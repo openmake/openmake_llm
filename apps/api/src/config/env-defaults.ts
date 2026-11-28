@@ -95,6 +95,7 @@ export const DEFAULT_CONFIG: EnvConfig = {
     googleApiKey: '',
     googleCseId: '',
     githubToken: '',
+    gitIngestGithubToken: '',
 
     // Documents
     documentTtlHours: 1,
