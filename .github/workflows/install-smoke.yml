@@ -125,7 +125,7 @@ jobs:
           check "LiteLLM 기본 모델 등록"          'curl -fsS -m 10 -H "Authorization: Bearer $(envv LLM_API_KEY)" http://127.0.0.1:$(envv OMK_LITELLM_PORT)/v1/models | grep -q smoke-model'
           check "LiteLLM 버전 고정 1.110.2"      '"$HOME/.openmake/online/litellm/venv/bin/python" -c "import importlib.metadata as m; assert m.version(\"litellm\")==\"1.110.2\""'
           check "SearXNG"                       'curl -fsS -m 5 "$(envv SEARXNG_URL)/healthz" >/dev/null'
-          check "운영 프로필"                     '[ "$(envv OMK_OPS_PROFILE)" = 1 ] && [ "$(envv AGENT_TASK_QUEUE_ENABLED)" = true ]'
+          check "운영 프로필"                     '[ "$(envv OMK_OPS_PROFILE)" = 1 ] && [ "$(envv LOCAL_EXECUTOR_ENABLED)" = true ]'
           check "VAPID 키"                      '[ -n "$(envv VAPID_PUBLIC_KEY)" ]'
           check "보안 쿠키(HTTPS)"               '[ "$(envv COOKIE_SECURE)" = true ] && [ "$(envv OMK_APP_URL)" = https://127.0.0.1 ]'
           check "이미지 없음 → 샌드박스 끔"         '[ "$(envv TASK_SANDBOX_ENABLED)" = false ]'
