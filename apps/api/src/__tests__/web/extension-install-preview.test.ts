@@ -87,3 +87,25 @@ describe('이름 설치 미리보기 — 플래그 OFF 면 이름 입력도 바�
         expect(read('addons/extension-curation/components/extensions-section.tsx')).toContain('<NamedInstallForm mode={catalogMode}');
     });
 });
+
+// 2026-11-29: 창을 닫았다 다른 항목으로 열면 첫 렌더에 직전 항목의 구성요소가 보이고 설치 버튼도 눌렸다
+describe('resultForTarget — 지금 대상의 결과만 보인다', () => {
+    const r = lib as unknown as {
+        resultForTarget: (result: unknown, target: unknown) => { preview: unknown; error: string | null; loading: boolean };
+    };
+    const a = { sourceId: 'c1', label: 'genkit' };
+    const b = { sourceId: 'c2', label: 'flutter' };
+    const previewA = { extension: { name: 'genkit' } };
+    it('다른 대상의 결과 → 미리보기 없음·로딩(설치 버튼 비활성 조건)', () => {
+        expect(r.resultForTarget({ target: a, preview: previewA, error: null }, b)).toEqual({ preview: null, error: null, loading: true });
+    });
+    it('같은 대상 객체의 결과만 보인다 — 같은 항목을 다시 열어도(새 대상 객체) 이전 결과는 쓰지 않는다', () => {
+        expect(r.resultForTarget({ target: a, preview: previewA, error: null }, a)).toEqual({ preview: previewA, error: null, loading: false });
+        expect(r.resultForTarget({ target: a, preview: previewA, error: null }, { ...a }).loading).toBe(true);
+    });
+    it('오류도 대상과 짝 · 대상 없음(닫힘)은 로딩 아님', () => {
+        expect(r.resultForTarget({ target: a, preview: null, error: 'x' }, a)).toEqual({ preview: null, error: 'x', loading: false });
+        expect(r.resultForTarget(null, null)).toEqual({ preview: null, error: null, loading: false });
+        expect(r.resultForTarget(null, a).loading).toBe(true);
+    });
+});

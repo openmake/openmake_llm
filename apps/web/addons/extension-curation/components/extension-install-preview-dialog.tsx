@@ -15,9 +15,11 @@ import {
   installableCounts,
   previewHintKey,
   previewRequest,
+  resultForTarget,
   splitWarning,
   type ExtensionInstallPreview,
   type InstallPreviewTarget,
+  type PreviewResult,
 } from "../install-preview";
 
 export function ExtensionInstallPreviewDialog({
@@ -31,23 +33,22 @@ export function ExtensionInstallPreviewDialog({
   onConfirm: (target: InstallPreviewTarget) => void;
 }) {
   const t = useTranslations("extensions.preview");
-  const [preview, setPreview] = useState<ExtensionInstallPreview | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  // 결과는 대상과 짝으로 둔다 — 다른 대상의 결과는 보이지 않는다(resultForTarget)
+  const [result, setResult] = useState<PreviewResult | null>(null);
 
   useEffect(() => {
     if (!target) return;
     let cancelled = false;
-    setPreview(null);
-    setError(null);
-    setLoading(true);
     const req = previewRequest(target);
     ApiClient.post<ApiSuccess<ExtensionInstallPreview>>(req.path, req.body)
-      .then((res) => { if (!cancelled) setPreview(res?.data ?? null); })
-      .catch((e: unknown) => { if (!cancelled) setError(e instanceof ApiError && e.message ? e.message : t("failed")); })
-      .finally(() => { if (!cancelled) setLoading(false); });
+      .then((res) => { if (!cancelled) setResult({ target, preview: res?.data ?? null, error: null }); })
+      .catch((e: unknown) => {
+        if (!cancelled) setResult({ target, preview: null, error: e instanceof ApiError && e.message ? e.message : t("failed") });
+      });
     return () => { cancelled = true; };
   }, [target, t]);
+
+  const { preview, error, loading } = resultForTarget(result, target);
 
   const counts = preview ? installableCounts(preview) : null;
   const blocked = !!preview?.existingInstall && !preview.existingInstall.sameSource;

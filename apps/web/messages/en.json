@@ -2245,7 +2245,7 @@
       },
       "agent": {
         "title": "Agent & MCP runtime",
-        "description": "External MCP tool-list refresh interval, parking approvals on timeout, queue priority cap. Applied immediately."
+        "description": "External MCP tool-list refresh interval, parking approvals on timeout, queue priority cap, server GitHub token for extension/skill installs (public repositories only). Applied immediately."
       },
       "slo": {
         "title": "SLO targets",

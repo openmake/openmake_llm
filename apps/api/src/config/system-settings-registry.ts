@@ -96,6 +96,7 @@ const ISSUE_URLS = {
     googleCloud: 'https://console.cloud.google.com/apis/credentials',
     googleCse: 'https://programmablesearchengine.google.com/controlpanel/all',
     github: 'https://github.com/settings/developers',
+    githubToken: 'https://github.com/settings/personal-access-tokens/new',
     kakao: 'https://developers.kakao.com/console/app',
     openrouter: 'https://openrouter.ai/settings/keys',
     ollamaCloud: 'https://ollama.com/settings/keys',
@@ -111,6 +112,9 @@ const BASE_SYSTEM_SETTINGS: SystemSettingDef[] = [
     { key: 'GITHUB_CLIENT_SECRET', group: 'oauth', secret: true, requiresRestart: false, validate: nonEmpty, issueUrl: ISSUE_URLS.github },
     { key: 'KAKAO_CLIENT_ID', group: 'oauth', secret: false, requiresRestart: false, validate: nonEmpty, issueUrl: ISSUE_URLS.kakao },
     { key: 'KAKAO_CLIENT_SECRET', group: 'oauth', secret: true, requiresRestart: false, validate: nonEmpty, issueUrl: ISSUE_URLS.kakao },
+
+    // ── 확장·스킬 git 설치 — 서버 공용 GitHub 토큰. 사용자 토큰이 없는 공개 저장소 조회에만 쓴다(비인증 한도 IP당 시간 60회 회피) ──
+    { key: 'GIT_INGEST_GITHUB_TOKEN', group: 'agent', secret: true, requiresRestart: false, validate: apiKeyLike, issueUrl: ISSUE_URLS.githubToken },
 
     // ── 웹 검색 (Google CSE) — 미설정 시 해당 검색 소스만 비활성. 지역·유료 공급원의 키는 그 add-on 이 기여한다 ──
     { key: 'GOOGLE_API_KEY', group: 'search', secret: true, requiresRestart: false, validate: apiKeyLike, issueUrl: ISSUE_URLS.googleCloud },
