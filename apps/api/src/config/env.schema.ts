@@ -235,6 +235,8 @@ export const envSchema = z
         GOOGLE_API_KEY: z.string().default(''),
         GOOGLE_CSE_ID: z.string().default(''),
         GITHUB_TOKEN: z.string().default(''),
+        // 확장·스킬 git 설치의 서버 공용 GitHub 토큰 — 사용자 토큰이 없을 때만, 공개 저장소에만 쓴다(git-fetcher)
+        GIT_INGEST_GITHUB_TOKEN: z.string().default(''),
         VAPID_PUBLIC_KEY: z.string().default(''),
         VAPID_PRIVATE_KEY: z.string().default(''),
         VAPID_SUBJECT: z.string().optional(),

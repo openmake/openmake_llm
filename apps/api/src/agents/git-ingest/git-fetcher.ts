@@ -7,7 +7,11 @@
  *
  * @module agents/git-ingest/git-fetcher
  */
+import { getConfig } from '../../config/env';
+import { createLogger } from '../../utils/logger';
+
 const GITHUB_API = 'https://api.github.com';
+const logger = createLogger('GitFetcher');
 
 /** git tree mode — 심링크 blob. 내용이 본문이 아니라 대상 경로라 raw fetch 로 설치할 수 없다. */
 const GIT_SYMLINK_MODE = '120000';
@@ -39,28 +43,108 @@ function readHeader(headers: unknown, name: string): string {
     return '';
 }
 
-export class GitFetcher {
-    constructor(private opts: { accessToken?: string; timeoutMs?: number } = {}) {}
+/** `/repos/{owner}/{repo}/…` 경로의 저장소 */
+function repoOfPath(path: string): { owner: string; repo: string } | null {
+    const m = /^\/repos\/([^/]+)\/([^/?]+)/.exec(path);
+    return m ? { owner: decodeURIComponent(m[1]), repo: decodeURIComponent(m[2]) } : null;
+}
 
-    private async req(path: string): Promise<Response> {
+/**
+ * 토큰 선택 규칙:
+ * - 호출자(사용자·카탈로그 원본)가 준 accessToken 이 있으면 그것만 쓴다(종전).
+ * - 없으면 서버 공용 토큰(GIT_INGEST_GITHUB_TOKEN)을 쓴다 — 비인증 한도(서버 IP 당 시간 60회)가 여러 사용자의
+ *   설치·미리보기·카탈로그 동기화에 공유돼 곧바로 GITHUB_RATE_LIMITED 가 나기 때문(2026-11-29 실측).
+ *   단 **공개 저장소에만**: 서버 토큰이 볼 수 있는 비공개 저장소를 아무 사용자나 설치·열람하지 못하게, 첫 호출 전에
+ *   저장소 공개 여부를 확인하고 비공개면 토큰이 없을 때와 같은 REPO_NOT_FOUND 로 막는다.
+ * - 서버 토큰이 거절되면(401 — 만료·폐기) 그 인스턴스는 비인증으로 이어 간다(설치가 토큰 사고로 멈추지 않게).
+ */
+export class GitFetcher {
+    private token: string | undefined;
+    private serverToken: boolean;
+    /** 저장소별 공개 확인 결과(서버 토큰 사용 시) — 같은 인스턴스 안에서 1회 */
+    private publicChecks = new Map<string, Promise<void>>();
+
+    constructor(private opts: { accessToken?: string; timeoutMs?: number } = {}) {
+        const own = opts.accessToken?.trim();
+        const server = own ? '' : getConfig().gitIngestGithubToken.trim();
+        this.token = own || server || undefined;
+        this.serverToken = !own && !!server;
+    }
+
+    private async rawReq(path: string, withAuth: boolean): Promise<Response> {
         const headers: Record<string, string> = {
             'Accept': 'application/vnd.github+json',
             'X-GitHub-Api-Version': '2022-11-28',
         };
-        if (this.opts.accessToken) headers['Authorization'] = `Bearer ${this.opts.accessToken}`;
+        if (withAuth && this.token) headers['Authorization'] = `Bearer ${this.token}`;
         const timeout = this.opts.timeoutMs ?? 30_000;
         const controller = new AbortController();
         const tid = setTimeout(() => controller.abort(), timeout);
         try {
-            const res = await fetch(`${GITHUB_API}${path}`, { headers, signal: controller.signal });
-            const rem = readHeader(res.headers, 'x-ratelimit-remaining');
-            if (res.status === 404) throw new Error(`REPO_NOT_FOUND: ${path}`);
-            if (res.status === 403 && rem === '0') {
-                throw new Error(`GITHUB_RATE_LIMITED: limit reset at ${readHeader(res.headers, 'x-ratelimit-reset') || '?'}`);
-            }
-            if (!res.ok) throw new Error(`UPSTREAM_FETCH_FAIL: ${res.status} ${path}`);
-            return res;
+            return await fetch(`${GITHUB_API}${path}`, { headers, signal: controller.signal });
         } finally { clearTimeout(tid); }
+    }
+
+    /** 서버 토큰이 401 이면 이 인스턴스에서 버리고 비인증으로 전환 — true 면 호출자가 다시 시도 */
+    private dropRejectedServerToken(status: number): boolean {
+        if (status !== 401 || !this.serverToken) return false;
+        logger.warn('GIT_INGEST_GITHUB_TOKEN 이 GitHub 에서 거절됐습니다(401) — 비인증 호출로 계속합니다. 토큰을 갱신하세요.');
+        this.token = undefined;
+        this.serverToken = false;
+        this.publicChecks.clear();
+        return true;
+    }
+
+    /** 서버 토큰을 쓰는 동안 비공개 저장소 접근 차단 — 토큰 없을 때와 같은 결과(REPO_NOT_FOUND) */
+    private assertPublicRepo(owner: string, repo: string): Promise<void> {
+        if (!this.serverToken) return Promise.resolve();
+        const key = `${owner}/${repo}`.toLowerCase();
+        // 저장소 키는 소문자(GitHub 은 대소문자 무시), 요청 경로는 호출자 표기 그대로
+        let check = this.publicChecks.get(key);
+        if (!check) {
+            check = (async () => {
+                const path = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+                const res = await this.rawReq(path, true);
+                if (this.dropRejectedServerToken(res.status)) return;
+                if (res.status === 404) throw new Error(`REPO_NOT_FOUND: ${path}`);
+                if (!res.ok) {
+                    this.throwRateLimited(res);
+                    throw new Error(`UPSTREAM_FETCH_FAIL: ${res.status} ${path}`);
+                }
+                const data = await res.json() as { private?: boolean; visibility?: string };
+                if (data.private !== false || (data.visibility && data.visibility !== 'public')) {
+                    throw new Error(`REPO_NOT_FOUND: ${path}`);
+                }
+            })();
+            this.publicChecks.set(key, check);
+            // 비공개·없음(REPO_NOT_FOUND)은 캐시해 다시 묻지 않고, 그 밖의 실패(네트워크·한도)는 다음 호출이 다시 확인
+            check.catch((e: unknown) => {
+                if (!(e instanceof Error && e.message.startsWith('REPO_NOT_FOUND'))) this.publicChecks.delete(key);
+            });
+        }
+        return check;
+    }
+
+    private throwRateLimited(res: Response): void {
+        if (res.status === 403 || res.status === 429) {
+            const rem = readHeader(res.headers, 'x-ratelimit-remaining');
+            if (rem === '0' || res.status === 429) {
+                const reset = readHeader(res.headers, 'x-ratelimit-reset') || '?';
+                const hint = this.token ? '' : ' (서버 공용 GitHub 토큰 GIT_INGEST_GITHUB_TOKEN 이 없어 비인증 한도 — 서버 IP 당 시간 60회)';
+                throw new Error(`GITHUB_RATE_LIMITED: limit reset at ${reset}${hint}`);
+            }
+        }
+    }
+
+    private async req(path: string): Promise<Response> {
+        const target = repoOfPath(path);
+        if (target) await this.assertPublicRepo(target.owner, target.repo);
+        let res = await this.rawReq(path, true);
+        if (this.dropRejectedServerToken(res.status)) res = await this.rawReq(path, false);
+        if (res.status === 404) throw new Error(`REPO_NOT_FOUND: ${path}`);
+        this.throwRateLimited(res);
+        if (!res.ok) throw new Error(`UPSTREAM_FETCH_FAIL: ${res.status} ${path}`);
+        return res;
     }
 
     /** branch/tag/SHA → 완전한 commit SHA. 7+ chars hex 면 그대로 반환 (GitHub 자동 확장). */
@@ -122,9 +206,11 @@ export class GitFetcher {
     /** raw content (UTF-8 text) — binary 미지원, maxBytes 초과 시 throw */
     async fetchFile(owner: string, repo: string, sha: string, path: string, maxBytes: number = 256 * 1024): Promise<string> {
         const rawUrl = `https://raw.githubusercontent.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${encodeURIComponent(sha)}/${path.split('/').map(encodeURIComponent).join('/')}`;
+        await this.assertPublicRepo(owner, repo);
         const headers: Record<string, string> = {};
-        if (this.opts.accessToken) headers['Authorization'] = `Bearer ${this.opts.accessToken}`;
-        const res = await fetch(rawUrl, { headers });
+        if (this.token) headers['Authorization'] = `Bearer ${this.token}`;
+        let res = await fetch(rawUrl, { headers });
+        if (this.dropRejectedServerToken(res.status)) res = await fetch(rawUrl);
         if (!res.ok) throw new Error(`UPSTREAM_FETCH_FAIL: ${res.status} ${rawUrl}`);
         // 1차: content-length 헤더로 빠른 차단 (있을 때만)
         const cl = parseInt(readHeader(res.headers, 'content-length') || '0', 10);

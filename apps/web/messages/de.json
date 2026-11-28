@@ -2245,7 +2245,7 @@
       },
       "agent": {
         "title": "Agent- & MCP-Laufzeit",
-        "description": "Aktualisierungsintervall externer MCP-Werkzeuglisten, Parken abgelaufener Freigaben, Obergrenze der Warteschlangenpriorität. Sofort wirksam."
+        "description": "Aktualisierungsintervall externer MCP-Werkzeuglisten, Parken abgelaufener Freigaben, Obergrenze der Warteschlangenpriorität, Server-GitHub-Token für Erweiterungs-/Skill-Installationen (nur öffentliche Repositories). Sofort wirksam."
       },
       "slo": {
         "title": "SLO-Ziele",

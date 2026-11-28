@@ -1,4 +1,5 @@
 import { GitFetcher } from '../git-fetcher';
+import { resetConfig } from '../../../config/env';
 
 describe('GitFetcher', () => {
     const origFetch = global.fetch;
@@ -110,5 +111,61 @@ describe('GitFetcher', () => {
         mockFetch.mockResolvedValueOnce({ ok: false, status: 403, headers: mkHeaders({ 'x-ratelimit-remaining': '0' }) });
         const f = new GitFetcher();
         await expect(f.resolveRef('foo', 'bar', 'main')).rejects.toThrow(/GITHUB_RATE_LIMITED/);
+    });
+
+    // 2026-11-29: 비인증 한도(서버 IP 당 시간 60회)가 사용자 전체에 공유돼 미리보기·설치가 GITHUB_RATE_LIMITED 로 막혔다
+    describe('서버 공용 토큰 GIT_INGEST_GITHUB_TOKEN', () => {
+        const ORIGINAL = process.env.GIT_INGEST_GITHUB_TOKEN;
+        beforeEach(() => { process.env.GIT_INGEST_GITHUB_TOKEN = 'srv-token'; resetConfig(); });
+        afterEach(() => {
+            if (ORIGINAL === undefined) delete process.env.GIT_INGEST_GITHUB_TOKEN; else process.env.GIT_INGEST_GITHUB_TOKEN = ORIGINAL;
+            resetConfig();
+        });
+        const ok = (body: unknown) => ({ ok: true, status: 200, json: async () => body, headers: mkHeaders() });
+        const auth = (call: unknown[]) => ((call[1] as { headers?: Record<string, string> } | undefined)?.headers ?? {})['Authorization'];
+
+        it('사용자 토큰이 없으면 서버 토큰 — 공개 확인 1회 후 같은 저장소 호출은 재확인 없음', async () => {
+            mockFetch
+                .mockResolvedValueOnce(ok({ private: false, visibility: 'public' }))   // 공개 확인
+                .mockResolvedValueOnce(ok({ object: { sha: 'sha1' } }))                 // refs/heads/main
+                .mockResolvedValueOnce(ok({ sha: 'sha1', tree: [], truncated: false })); // tree
+            const f = new GitFetcher();
+            await f.resolveRef('Foo', 'Bar', 'main');
+            await f.listTree('foo', 'bar', 'sha1');
+            expect(mockFetch).toHaveBeenCalledTimes(3);
+            expect(String(mockFetch.mock.calls[0][0])).toMatch(/\/repos\/Foo\/Bar$/);
+            for (const c of mockFetch.mock.calls) expect(auth(c)).toBe('Bearer srv-token');
+        });
+
+        it('비공개 저장소는 서버 토큰으로 열지 않는다 — 토큰 없을 때와 같은 REPO_NOT_FOUND, 본 요청 0회', async () => {
+            mockFetch.mockResolvedValueOnce(ok({ private: true, visibility: 'private' }));
+            const f = new GitFetcher();
+            await expect(f.resolveRef('foo', 'secret', 'main')).rejects.toThrow(/REPO_NOT_FOUND/);
+            await expect(f.fetchFile('foo', 'secret', 'sha1', 'README.md')).rejects.toThrow(/REPO_NOT_FOUND/);
+            expect(mockFetch).toHaveBeenCalledTimes(1);   // 거절 결과는 캐시 — raw 파일도 요청하지 않는다
+        });
+
+        it('사용자(원본) 토큰이 있으면 그것만 — 서버 토큰·공개 확인 없음(비공개 저장소 설치는 종전대로)', async () => {
+            mockFetch.mockResolvedValueOnce(ok({ object: { sha: 'sha1' } }));
+            const f = new GitFetcher({ accessToken: 'user-token' });
+            await f.resolveRef('foo', 'bar', 'main');
+            expect(mockFetch).toHaveBeenCalledTimes(1);
+            expect(auth(mockFetch.mock.calls[0])).toBe('Bearer user-token');
+        });
+
+        it('서버 토큰이 401 이면 비인증으로 계속한다', async () => {
+            mockFetch
+                .mockResolvedValueOnce({ ok: false, status: 401, headers: mkHeaders() })   // 공개 확인 — 토큰 거절
+                .mockResolvedValueOnce(ok({ object: { sha: 'sha1' } }));
+            const f = new GitFetcher();
+            await expect(f.resolveRef('foo', 'bar', 'main')).resolves.toBe('sha1');
+            expect(auth(mockFetch.mock.calls[1])).toBeUndefined();
+        });
+
+        it('토큰이 전혀 없으면 한도 오류에 서버 토큰 안내를 붙인다', async () => {
+            process.env.GIT_INGEST_GITHUB_TOKEN = ''; resetConfig();
+            mockFetch.mockResolvedValueOnce({ ok: false, status: 403, headers: mkHeaders({ 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '123' }) });
+            await expect(new GitFetcher().resolveRef('foo', 'bar', 'main')).rejects.toThrow(/GITHUB_RATE_LIMITED: limit reset at 123 \(서버 공용 GitHub 토큰 GIT_INGEST_GITHUB_TOKEN/);
+        });
     });
 });
