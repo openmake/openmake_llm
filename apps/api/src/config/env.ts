@@ -152,6 +152,8 @@ export interface EnvConfig {
     googleCseId: string;
     /** 네이버 검색 API 일일 호출 한도(무료 한도 가드, 0=무제한) */
     githubToken: string;
+    /** 확장·스킬 git 설치의 서버 공용 GitHub 토큰(GIT_INGEST_GITHUB_TOKEN) — 비인증 한도(IP당 시간 60회) 회피, 공개 저장소에만 사용 */
+    gitIngestGithubToken: string;
 
     // Documents
     documentTtlHours: number;
@@ -332,6 +334,7 @@ export function loadConfig(): EnvConfig {
         GOOGLE_API_KEY: env('GOOGLE_API_KEY'),
         GOOGLE_CSE_ID: env('GOOGLE_CSE_ID'),
         GITHUB_TOKEN: env('GITHUB_TOKEN'),
+        GIT_INGEST_GITHUB_TOKEN: env('GIT_INGEST_GITHUB_TOKEN'),
         DOCUMENT_TTL_HOURS: env('DOCUMENT_TTL_HOURS'),
         MAX_UPLOADED_DOCUMENTS: env('MAX_UPLOADED_DOCUMENTS'),
         MAX_CONVERSATION_SESSIONS: env('MAX_CONVERSATION_SESSIONS'),
@@ -490,6 +493,7 @@ export function loadConfig(): EnvConfig {
         googleApiKey: parsed.GOOGLE_API_KEY ?? DEFAULT_CONFIG.googleApiKey,
         googleCseId: parsed.GOOGLE_CSE_ID ?? DEFAULT_CONFIG.googleCseId,
         githubToken: parsed.GITHUB_TOKEN ?? DEFAULT_CONFIG.githubToken,
+        gitIngestGithubToken: parsed.GIT_INGEST_GITHUB_TOKEN ?? DEFAULT_CONFIG.gitIngestGithubToken,
 
         // Documents
         documentTtlHours: parsed.DOCUMENT_TTL_HOURS ?? DEFAULT_CONFIG.documentTtlHours,
