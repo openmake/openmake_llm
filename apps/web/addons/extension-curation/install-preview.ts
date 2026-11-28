@@ -102,3 +102,24 @@ export function previewRequest(target: InstallPreviewTarget): { path: string; bo
 export function namedInstallPreviewTarget(mode: "preview" | "direct", ref: string): InstallPreviewTarget | null {
   return mode === "preview" ? { kind: "named", ref, label: ref } : null;
 }
+
+/** 미리보기 조회 결과 — 어느 대상(설치 버튼 클릭 1회 = 대상 객체 1개)의 결과인지 함께 둔다 */
+export interface PreviewResult {
+  target: InstallPreviewTarget;
+  preview: ExtensionInstallPreview | null;
+  error: string | null;
+}
+
+/**
+ * 지금 열린 대상의 결과만 — 다른 대상의 결과는 없는 것(=로딩)으로 본다.
+ * 창을 닫았다 다른 항목으로 다시 열면 첫 렌더에 직전 항목의 미리보기가 남아 있었고, 그 순간 설치 버튼도 눌렸다
+ * (제목은 새 항목, 구성요소는 직전 항목 — 2026-11-29 에고라이트 실측).
+ */
+export function resultForTarget(
+  result: PreviewResult | null,
+  target: InstallPreviewTarget | null,
+): { preview: ExtensionInstallPreview | null; error: string | null; loading: boolean } {
+  if (!target) return { preview: null, error: null, loading: false };
+  if (!result || result.target !== target) return { preview: null, error: null, loading: true };
+  return { preview: result.preview, error: result.error, loading: false };
+}
