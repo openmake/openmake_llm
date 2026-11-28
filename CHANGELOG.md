@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.156.2](https://github.com/openmake/openmake_llm/compare/v1.156.1...v1.156.2) (2026-11-28)
+
+
+### 🐛 버그 수정
+
+* **extension-curation:** 설치 미리보기 창을 다른 항목으로 다시 열면 직전 항목의 구성요소가 보이고 설치가 눌리던 결함 ([b62e1ec](https://github.com/openmake/openmake_llm/commit/b62e1ec07f2383cb7fc6ed8d470cccda3a405b77))
+* **extensions:** 플러그인이 하나뿐인 마켓플레이스 원본은 이름 없이도 그 플러그인으로 설치 ([258bc36](https://github.com/openmake/openmake_llm/commit/258bc366bfbc00b5660e849029e3909fb69c5f44))
+* **git-ingest:** 서버 공용 GitHub 토큰(GIT_INGEST_GITHUB_TOKEN)으로 비인증 한도 회피 — 공개 저장소 전용 ([6f6d0bb](https://github.com/openmake/openmake_llm/commit/6f6d0bb6f24bae8bd1f104ac913ac4a0b8f47b7f))
+
 ## [1.156.1](https://github.com/openmake/openmake_llm/compare/v1.156.0...v1.156.1) (2026-11-28)
 
 
