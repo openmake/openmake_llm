@@ -22,7 +22,7 @@ const lastRun = new Map<BackgroundLoop, number>();
 function loopConfig(loop: BackgroundLoop): { enabled: boolean; periodMs: number } {
     switch (loop) {
         case 'lease_sweep': return { enabled: AGENT_TASK_LIMITS.LEASE_ENABLED, periodMs: AGENT_TASK_LIMITS.LEASE_SWEEP_MS };
-        case 'schedule_tick': return { enabled: AGENT_TASK_LIMITS.SCHEDULES_ENABLED, periodMs: AGENT_TASK_LIMITS.SCHEDULE_TICK_MS };
+        case 'schedule_tick': return { enabled: true, periodMs: AGENT_TASK_LIMITS.SCHEDULE_TICK_MS };
         case 'watchdog': return { enabled: AGENT_TASK_LIMITS.WATCHDOG_ENABLED, periodMs: AGENT_TASK_LIMITS.WATCHDOG_MS };
     }
 }

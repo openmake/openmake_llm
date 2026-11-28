@@ -1,6 +1,6 @@
 /**
  * 절차 스킬(skill_save / skill_run) 설정 — 이름 매칭 임계와 저장 전 평문 비밀 값 검사 패턴.
- * 기능 on/off 와 제안 개수는 AGENT_TASK_LIMITS(PROCEDURAL_SKILLS_ENABLED, PROCEDURAL_MAX_SUGGEST)에 있다.
+ * 제안 개수는 AGENT_TASK_LIMITS(PROCEDURAL_MAX_SUGGEST)에 있다.
  *
  * @module config/procedural-skill
  */

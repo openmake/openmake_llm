@@ -166,9 +166,8 @@ export async function runScheduleTick(nowMs = Date.now()): Promise<number> {
     }
 }
 
-/** 스케줄러 시작 — 플래그 ON 일 때만. schedulers/index.ts 가 호출. */
-export function startAgentTaskScheduleScheduler(): NodeJS.Timeout | null {
-    if (!AGENT_TASK_LIMITS.SCHEDULES_ENABLED) return null;
+/** 스케줄러 시작 — schedulers/index.ts 가 호출. */
+export function startAgentTaskScheduleScheduler(): NodeJS.Timeout {
     const timer = setInterval(() => { void runScheduleTick(); }, AGENT_TASK_LIMITS.SCHEDULE_TICK_MS);
     timer.unref();
     logger.info(`[Schedule] 스케줄러 시작 (tick ${AGENT_TASK_LIMITS.SCHEDULE_TICK_MS}ms)`);

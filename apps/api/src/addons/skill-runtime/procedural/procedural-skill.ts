@@ -239,7 +239,6 @@ async function findMatchingSkills(userId: string, goal: string): Promise<Matched
  * 유사 절차가 있으면 모델이 skill_run 으로 재추론 없이 재생하도록 유도한다.
  */
 export async function buildProceduralSkillBlock(userId: string, goal: string): Promise<string> {
-    if (!AGENT_TASK_LIMITS.PROCEDURAL_SKILLS_ENABLED) return '';
     const saveHint = PROCEDURAL_SAVE_HINT_LINES;
     try {
         const matches = await findMatchingSkills(userId, goal);

@@ -265,7 +265,7 @@ export class AgentTaskService {
             const subagentMcpTools = sandboxCfg.internalOnly ? splitInternalOnlyTools(mcpTools).kept : mcpTools;
             if (runtimeEnabled) {
                 try {
-                    // G4 위임 — 상세는 agent-task/delegate (SUBAGENT_ENABLED 시 depth=1 tool-loop 승격,
+                    // G4 위임 — 상세는 agent-task/delegate (depth=1 tool-loop,
                     // 토큰·승인대기는 부모 누적에 합산되어 runaway 가드·pause-aware 타임아웃 공유).
                     const delegateFn = buildDelegateFn({
                         client: this.client, userId, taskId, userCtx, sandboxCfg, mcpTools: subagentMcpTools, signal,

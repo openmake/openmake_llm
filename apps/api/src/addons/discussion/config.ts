@@ -191,15 +191,4 @@ export const INLINE_DISCUSSION = {
      * 검색 1회(~3-5초)가 추가되므로 지연이 문제면 false 로 끈다.
      */
     EVIDENCE: process.env.ORCH_DISCUSSION_EVIDENCE !== 'false',
-    /**
-     * Agent Task 스텝에서 start_discussion 노출 여부. **기본 OFF**.
-     *
-     * 채팅 배정(ENABLED)과 분리한 이유:
-     *  ① 수요 미확인 — 유사 기능인 spawn_agents 는 Agent Task 에서 역대 호출 0건이고,
-     *     실측 상위는 bash(247)·plan_update(179)·web_search(103) 로 위임/토론류가 없다.
-     *  ② 도구 수는 의식적으로 관리된다 — 작업 도구는 11종으로 고정돼 있고 테스트가 이를
-     *     단언한다(도구폭주 시 vLLM 문법 컴파일 101초 타임아웃 선례).
-     * 켜면 12종이 되므로, 필요한 운영에서만 명시적으로 활성화한다.
-     */
-    AGENT_TASK_ENABLED: process.env.AGENT_TASK_DISCUSSION === 'true',
 } as const;

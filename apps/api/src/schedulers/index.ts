@@ -260,13 +260,12 @@ export async function startAllSchedulers(): Promise<void> {
         logger.warn('종료 알림 재전송 등록 실패(무시):', err);
     }
 
-    // 8-C. Agent Task 스케줄/반복 트리거 — 플래그 ON 시 cron/interval due 스캔(tick 주기).
+    // 8-C. Agent Task 스케줄/반복 트리거 — cron/interval due 스캔(tick 주기).
     try {
-        const { AGENT_TASK_LIMITS } = await import('../config/runtime-limits');
-        if (AGENT_TASK_LIMITS.SCHEDULES_ENABLED) markLoopRegistered('schedule_tick'); // readiness 부팅 유예는 여기서부터(#1478) — 부팅 복구 뒤라 늦다
+        markLoopRegistered('schedule_tick'); // readiness 부팅 유예는 여기서부터(#1478) — 부팅 복구 뒤라 늦다
         const { startAgentTaskScheduleScheduler } = await import('../services/agent-task/schedule-runner');
-        const scheduleTimer = startAgentTaskScheduleScheduler();
-        if (scheduleTimer) { track(scheduleTimer); logger.debug('Agent Task 스케줄러 등록 완료'); }
+        track(startAgentTaskScheduleScheduler());
+        logger.debug('Agent Task 스케줄러 등록 완료');
     } catch (err) {
         logger.warn('Agent Task 스케줄러 등록 실패(무시):', err);
     }

@@ -136,10 +136,8 @@ export const discussionChatIntegration: ChatTurnIntegration = {
         }),
     },
 
-    // 채팅 경로와 같은 엔진을 쓴다(Evidence Package 공유 + 출처 첨부). 한 번에 40~50초가 들고 도구 스키마도
-    // 늘어나므로 전용 플래그(AGENT_TASK_DISCUSSION, 기본 OFF)일 때만 에이전트 작업 스텝에 노출한다.
+    // 채팅 경로와 같은 엔진을 쓴다(Evidence Package 공유 + 출처 첨부). 한 번에 40~50초가 든다.
     agentTaskTools() {
-        if (!INLINE_DISCUSSION.AGENT_TASK_ENABLED) return [];
         return [{
             tool: {
                 name: START_DISCUSSION_TOOL_NAME,

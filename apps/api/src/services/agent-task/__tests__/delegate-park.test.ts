@@ -14,10 +14,6 @@ import { buildDelegateFn, subagentCheckpointKey } from '../delegate';
 import { AgentTaskParked } from '../types';
 import { AGENT_TASK_LIMITS } from '../../../config/runtime-limits';
 
-const limits = AGENT_TASK_LIMITS as { SUBAGENT_ENABLED: boolean };
-const original = limits.SUBAGENT_ENABLED;
-beforeAll(() => { limits.SUBAGENT_ENABLED = true; });
-afterAll(() => { limits.SUBAGENT_ENABLED = original; });
 beforeEach(() => { jest.clearAllMocks(); });
 
 const fn = () => buildDelegateFn({

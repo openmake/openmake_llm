@@ -82,8 +82,8 @@ export async function assembleAgentTools(params: {
      * 프롬프트로 주입받는다(실측 1개). 나머지 스킬 라이브러리는 이 도구로만 닿을 수
      * 있는데, 카탈로그가 없으면 모델이 이름을 몰라 호출 자체를 못 한다 —
      * 실제로 load_skill 호출이 0건이었다(2026-07-26). 스키마 1종 추가라 도구 예산
-     * 영향은 무시할 수준이고, 기능 OFF(SKILL_AUTO_SELECT_ENABLED != 'true')거나
-     * 카탈로그가 비면 공용 헬퍼가 알아서 제거한다.
+     * 영향은 무시할 수준이고, 카탈로그가 비거나
+     * 조회에 실패하면 공용 헬퍼가 알아서 제거한다.
      */
     const withSkillCatalog = async (tools: ToolDefinition[]): Promise<ToolDefinition[]> => {
         const before = tools.length;
@@ -133,17 +133,14 @@ export async function assembleAgentTools(params: {
         // 2-A/5-4 동적 도구: 목표 관련성 top-K MCP 도구를 예산 내에서 합류. 호스트 실행이므로
         // extraToolNames 에 등록해 디스패치가 extra 도구와 동일하게 HITL 승인 게이트를 적용한다.
         // 관련성/유사도 임계 미만은 제외 → 문법 컴파일 폭주 재유발 없음.
-        let dynamicExtra: ToolDefinition[] = [];
-        if (AGENT_TASK_LIMITS.DYNAMIC_TOOLS_ENABLED) {
-            const budget = AGENT_TASK_LIMITS.DYNAMIC_TOOLS_BUDGET - sandboxTools.length - staticExtra.length;
-            const selectOpts = { budget, exclude: new Set<string>([...sandboxNames, ...extraToolNames]), costUserId: userId };
-            dynamicExtra = AGENT_TASK_LIMITS.DYNAMIC_TOOLS_MODE === 'embedding'
-                ? await selectRelevantToolsEmbedding(goal, mcpTools, selectOpts) // 실패 시 내부 키워드 폴백
-                : selectRelevantTools(goal, mcpTools, selectOpts);
-            for (const t of dynamicExtra) extraToolNames.add(t.function.name);
-            if (dynamicExtra.length > 0) {
-                logger.info(`[AgentTask] 동적 도구 ${dynamicExtra.length}개 합류 (${AGENT_TASK_LIMITS.DYNAMIC_TOOLS_MODE}, 예산 ${budget}, 총 ${sandboxTools.length + staticExtra.length + dynamicExtra.length})`);
-            }
+        const budget = AGENT_TASK_LIMITS.DYNAMIC_TOOLS_BUDGET - sandboxTools.length - staticExtra.length;
+        const selectOpts = { budget, exclude: new Set<string>([...sandboxNames, ...extraToolNames]), costUserId: userId };
+        const dynamicExtra: ToolDefinition[] = AGENT_TASK_LIMITS.DYNAMIC_TOOLS_MODE === 'embedding'
+            ? await selectRelevantToolsEmbedding(goal, mcpTools, selectOpts) // 실패 시 내부 키워드 폴백
+            : selectRelevantTools(goal, mcpTools, selectOpts);
+        for (const t of dynamicExtra) extraToolNames.add(t.function.name);
+        if (dynamicExtra.length > 0) {
+            logger.info(`[AgentTask] 동적 도구 ${dynamicExtra.length}개 합류 (${AGENT_TASK_LIMITS.DYNAMIC_TOOLS_MODE}, 예산 ${budget}, 총 ${sandboxTools.length + staticExtra.length + dynamicExtra.length})`);
         }
         return {
             tools: hideFloorDenied(await withSkillCatalog([...staticExtra, ...dynamicExtra, ...sandboxTools])),
