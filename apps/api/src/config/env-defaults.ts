@@ -80,7 +80,6 @@ export const DEFAULT_CONFIG: EnvConfig = {
     extensionCatalogSyncIntervalMs: 6 * 60 * 60 * 1000,
     extensionCatalogIndexEnabled: false,
     llmEnableReasoningEffort: false,
-    userModelRolesEnabled: false,
     thinkingSummaryEnabled: true,
     tailRoutingShadowEnabled: false,
     tailRouting2bEnabled: false,

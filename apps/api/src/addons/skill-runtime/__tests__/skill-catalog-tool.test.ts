@@ -29,16 +29,9 @@ const otherTool: ToolDefinition = {
 };
 
 describe('applySkillCatalog', () => {
-    const originalFlag = process.env.SKILL_AUTO_SELECT_ENABLED;
-
     beforeEach(() => {
         buildSkillCatalogMock.mockReset();
         recordAutoSelectMock.mockReset();
-        process.env.SKILL_AUTO_SELECT_ENABLED = 'true';
-    });
-    afterAll(() => {
-        if (originalFlag === undefined) delete process.env.SKILL_AUTO_SELECT_ENABLED;
-        else process.env.SKILL_AUTO_SELECT_ENABLED = originalFlag;
     });
 
     it('카탈로그를 description 에 실어 load_skill 을 합류시킨다', async () => {
@@ -59,19 +52,10 @@ describe('applySkillCatalog', () => {
         expect(recordAutoSelectMock).toHaveBeenCalledWith({ event: 'offered', userId: 'u7', catalogSize: 2 });
     });
 
-    it('노출하지 않으면(플래그 OFF·빈 카탈로그) 기록하지 않는다', async () => {
+    it('노출하지 않으면(빈 카탈로그) 기록하지 않는다', async () => {
         buildSkillCatalogMock.mockResolvedValue({ catalog: '', count: 0 });
         await applySkillCatalog([otherTool], [otherTool, loadSkillTool]);
-        process.env.SKILL_AUTO_SELECT_ENABLED = 'false';
-        await applySkillCatalog([otherTool], [otherTool, loadSkillTool]);
         expect(recordAutoSelectMock).not.toHaveBeenCalled();
-    });
-
-    it('플래그 OFF 면 load_skill 을 제거한다 (기능 OFF)', async () => {
-        process.env.SKILL_AUTO_SELECT_ENABLED = 'false';
-        const out = await applySkillCatalog([otherTool, loadSkillTool], [otherTool, loadSkillTool]);
-        expect(out.some((t) => t.function.name === 'load_skill')).toBe(false);
-        expect(buildSkillCatalogMock).not.toHaveBeenCalled();
     });
 
     it('카탈로그가 비면 제거한다 (빈 도구 노출 방지)', async () => {

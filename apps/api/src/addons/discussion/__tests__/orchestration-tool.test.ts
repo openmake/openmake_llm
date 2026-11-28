@@ -1,16 +1,6 @@
 /**
  * 오케스트레이션 자동 배정 (Stage 1) — 프리필터·도구 노출 게이트 단위 테스트.
- *
- * env 파생 상수(ORCHESTRATION_DISPATCH.ENABLED)는 requireActual+override mock 으로 고정
- * (프로젝트 관행 — env 의존 테스트 고정 패턴).
  */
-jest.mock('../../../config/runtime-limits', () => {
-    const actual = jest.requireActual('../../../config/runtime-limits');
-    return {
-        ...actual,
-        ORCHESTRATION_DISPATCH: { ...actual.ORCHESTRATION_DISPATCH, ENABLED: true },
-    };
-});
 
 import { START_DISCUSSION_TOOL_NAME } from '../chat-integration';
 import { detectOrchestrationIntents, buildExternalToolPlan } from '../../../services/chat-service/external-tool-plan';

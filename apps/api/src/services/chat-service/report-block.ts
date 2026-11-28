@@ -17,7 +17,6 @@
  */
 import { renderReport } from '../report/report-renderer';
 import { REPORT_TEMPLATES } from '../../config/report-templates';
-import { REPORT_PIPELINE } from '../../config/runtime-limits';
 import { createLogger } from '../../utils/logger';
 
 const logger = createLogger('ChatReportBlock');
@@ -66,10 +65,10 @@ function isRecord(v: unknown): v is Record<string, unknown> {
  *
  * Agent Task 완료 경로용 — 이후의 extractAndStripArtifacts 가 아티팩트를 추출·영속화한다.
  * 렌더하지 않으면 fence-fallback(≥15줄)이 원본 JSON 을 code 아티팩트로 잘못 영속화하므로,
- * 반드시 추출 **전에** 호출해야 한다. 플래그 OFF·블록 없음·렌더 실패면 원문 그대로 반환.
+ * 반드시 추출 **전에** 호출해야 한다. 블록 없음·렌더 실패면 원문 그대로 반환.
  */
 export function applyReportRender(raw: string): string {
-    if (!REPORT_PIPELINE.ENABLED || !raw) return raw;
+    if (!raw) return raw;
     const r = tryRenderReportBlock(raw);
     return r ? r.content + r.artifactAppend : raw;
 }

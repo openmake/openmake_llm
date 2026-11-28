@@ -459,12 +459,6 @@ export const ARTIFACT_INTENT_PATTERNS: readonly RegExp[] = [
     /웹\s?페이지(로|를)?\s*(만들|작성|생성|정리)/,
 ] as const;
 
-/** P1 보고서 파이프라인 — 보고서 의도 시 reportdata 데이터 계약 주입 + 결정적 템플릿 렌더. */
-export const REPORT_PIPELINE = {
-    /** 기본 OFF — 운영 .env 에서 REPORT_PIPELINE_ENABLED=true 로 활성화(카나리아 후 상시 ON). */
-    ENABLED: process.env.REPORT_PIPELINE_ENABLED === 'true',
-} as const;
-
 /**
  * 오픈디자인(open-design MCP) 산출물 결정적 에코 — 도구 루프에서 create_artifact 로
  * 워크스페이스에 저장한 HTML 을 모델이 최종 응답 <artifact> 로 옮기지 않는 문제(말로만

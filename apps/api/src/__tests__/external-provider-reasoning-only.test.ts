@@ -41,8 +41,6 @@ jest.mock('../config/runtime-limits', () => {
     return {
         ...actual,
         AGENT_LOOP_LIMITS: { ...actual.AGENT_LOOP_LIMITS, MAX_TURNS: 5, MAX_WALL_CLOCK_MS: 0 },
-        CHAT_SUBAGENT: { ...actual.CHAT_SUBAGENT, ENABLED: false },
-        AGENT_SPAWN: { ...actual.AGENT_SPAWN, ENABLED: false },
     };
 });
 

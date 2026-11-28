@@ -1,13 +1,11 @@
 /**
  * 자동 기억형성(#3 b) 설정 — 패턴·임계값·프롬프트 외부화(no-hardcoding).
  * ① 휴리스틱(무-LLM): 명시적 저장 의도 문장. ② LLM 추출: 대화당 1콜(vLLM 부하).
- * 둘 다 기본 OFF. 추출된 메모리는 즉시 active(자동 주입) — 사용자는 삭제로만 제거.
+ * ①은 항상, ②는 USER_MEMORY_LLM_EXTRACT(기본 OFF). 추출된 메모리는 즉시 active(자동 주입) — 사용자는 삭제로만 제거.
  *
  * @module config/memory-extraction
  */
 export const MEMORY_EXTRACTION = {
-    /** 휴리스틱(무-LLM) 추출 활성 — vLLM 부하 0. USER_MEMORY_AUTO_EXTRACT=true. 기본 OFF. */
-    heuristicEnabled: process.env.USER_MEMORY_AUTO_EXTRACT === 'true',
     /** LLM 추출 활성 — 사용자 메시지당 1콜(vLLM 부하). USER_MEMORY_LLM_EXTRACT=true. 기본 OFF. */
     llmEnabled: process.env.USER_MEMORY_LLM_EXTRACT === 'true',
     /** 사용자별 메모리 최대 개수(수동 저장과 공유 — 초과 시 자동형성 스킵). 컨트롤러와 동일 env. */

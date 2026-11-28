@@ -7,7 +7,7 @@ import type { ToolDefinition } from '../../llm/types';
 import { mergeToolsWithSkills } from '../chat-service/tool-merger';
 import { getAgentTaskSystemPrompt, getAgentTaskParallelGuide } from '../../prompts/agent-task-prompt';
 import { getReportGuideForTask } from '../../prompts/report-guide';
-import { REPORT_PIPELINE, REPORT_INTENT_PATTERNS, AGENT_SPAWN } from '../../config/runtime-limits';
+import { REPORT_INTENT_PATTERNS } from '../../config/runtime-limits';
 import { buildLearningBlock } from './task-learning';
 import { rankMemoriesForGoal } from './memory-rank';
 import { MEMORY_RANKING } from '../../config/agent-task-skill-memory';
@@ -54,7 +54,7 @@ export async function buildAgentTaskSystemContent(userId: string, goal: string, 
     // 보고서 파이프라인 (P1 Phase 2): goal 이 보고서 의도면 reportdata 계약 가이드를 주입한다.
     // 최종 답변의 reportdata 블록은 AgentTaskService 가 applyReportRender 로 렌더해 아티팩트화.
     const goalLang = /[가-힣]/.test(goal) ? 'ko' : 'en';
-    const reportGuide = REPORT_PIPELINE.ENABLED && REPORT_INTENT_PATTERNS.some((re) => re.test(goal))
+    const reportGuide = REPORT_INTENT_PATTERNS.some((re) => re.test(goal))
         ? getReportGuideForTask(goalLang)
         : '';
     if (reportGuide) logger.info(`[AgentTask] 보고서 의도 goal — reportdata 계약 가이드 주입: ${taskId}`);
@@ -65,8 +65,8 @@ export async function buildAgentTaskSystemContent(userId: string, goal: string, 
     // 단 채팅 전용 "산출물 전달" 절(응답 아티팩트로 직접, MCP create_artifact·위임 금지)은 뺀다 —
     // 에이전트 작업은 파일 산출·open-design 저장이 본업이라 위 작업 프롬프트의 저장 지시와 충돌한다.
     const artifactGuide = await buildArtifactGuideBlock(userId, goalLang, { deliverableClause: false });
-    // 병렬 분담 안내는 도구가 실제로 실릴 때만 — 없는 도구를 권하면 모델이 헛호출한다.
-    const parallelGuide = AGENT_SPAWN.ENABLED ? getAgentTaskParallelGuide() : '';
+    // 병렬 분담 안내
+    const parallelGuide = getAgentTaskParallelGuide();
     return getAgentTaskSystemPrompt()
         + parallelGuide
         + artifactGuide

@@ -34,7 +34,6 @@ interface SkillCatalogOptions {
 /**
  * 도구 목록의 `load_skill` 을 스킬 카탈로그가 실린 정의로 교체한다.
  *
- * - `SKILL_AUTO_SELECT_ENABLED !== 'true'` (기본): load_skill 을 목록에서 제거 (기능 OFF)
  * - 카탈로그가 비었거나 조회 실패: 제거 (graceful — 흐름 무영향)
  * - 정상: description 에 "## Skill Library (N)" 카탈로그를 덧붙인 정의로 교체
  *
@@ -47,7 +46,6 @@ export async function applySkillCatalog(
     opts: SkillCatalogOptions = {},
 ): Promise<ToolDefinition[]> {
     const without = tools.filter((t) => t.function.name !== LOAD_SKILL_TOOL_NAME);
-    if (process.env.SKILL_AUTO_SELECT_ENABLED !== 'true') return without;
 
     const base = allTools.find((t) => t.function.name === LOAD_SKILL_TOOL_NAME);
     if (!base) return without; // load_skill 미등록 — 노출 안 함

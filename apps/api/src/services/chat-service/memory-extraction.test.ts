@@ -82,7 +82,7 @@ jest.mock('../../data/repositories/user-memory-repository', () => ({
 jest.mock('../../data/models/unified-database', () => ({ getPool: () => ({}) }));
 jest.mock('../../config/memory-extraction', () => {
     const actual = jest.requireActual('../../config/memory-extraction');
-    return { ...actual, MEMORY_EXTRACTION: { ...actual.MEMORY_EXTRACTION, heuristicEnabled: true, llmEnabled: false, maxCount: 50 } };
+    return { ...actual, MEMORY_EXTRACTION: { ...actual.MEMORY_EXTRACTION, llmEnabled: false, maxCount: 50 } };
 });
 
 const { autoFormMemories } = require('./memory-extraction') as typeof import('./memory-extraction');

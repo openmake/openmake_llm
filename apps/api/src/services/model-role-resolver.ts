@@ -6,7 +6,7 @@
  * Role-based Multi-Agent Orchestration 의 정책 진입점.
  * 역할별 모델을 아래 우선순위로 해석해 실행용 LLMClient 를 만든다.
  *
- *   ① 사용자별 매핑 (model_assignments scope=userId, USER_MODEL_ROLES_ENABLED=true + userId 필요)
+ *   ① 사용자별 매핑 (model_assignments scope=userId, userId 필요)
  *      — 외부 provider fullId 허용. 그 사용자의 BYOK 키(user_external_api_keys)로
  *        OpenAI 호환 endpoint 에 직결한 LLMClient 를 생성.
  *   ② 전역 DB 매핑 (model_assignments scope=__global__ — Admin UI, 60s 캐시. 외부 fullId 는
@@ -88,7 +88,7 @@ interface ResolveRoleClientOptions {
     /**
      * 서버 공용 키 저장소 — 전역(env/DB) 티어의 외부 fullId 실행용.
      * 미주입 시 전역 외부 fullId 는 종전대로 로컬 강등. (사용자 티어와 무관 —
-     * USER_MODEL_ROLES_ENABLED 플래그의 게이트 대상이 아님, 운영자 opt-in 2중:
+     * 운영자 opt-in 2중:
      * 전역 매핑 설정 + 서버 키 등록)
      */
     serverKeysRepo?: ServerExternalKeysRepository;
@@ -307,7 +307,7 @@ export async function resolveRoleClient(
     const degradedReasons: string[] = [];
 
     // ① 사용자별 매핑
-    if (cfg.userModelRolesEnabled && opts.userId && opts.userMappingLookup) {
+    if (opts.userId && opts.userMappingLookup) {
         let mapped: string | null = null;
         try {
             mapped = await opts.userMappingLookup.getRoleModel(opts.userId, role);
@@ -444,10 +444,10 @@ export async function resolveRoleClientForUser(
     const opts: ResolveRoleClientOptions = { userId };
     try {
         const pool = getPool();
-        // 서버 키·전역 DB 매핑 티어는 사용자 플래그와 무관 (운영자 opt-in)
+        // 서버 키·전역 DB 매핑 티어는 사용자 티어와 무관 (운영자 opt-in)
         opts.serverKeysRepo = new ServerExternalKeysRepository(pool);
         opts.globalRolesRepo = new GlobalModelRolesRepository(pool);
-        if (userId && getConfig().userModelRolesEnabled) {
+        if (userId) {
             opts.userMappingLookup = new UserModelRolesRepository(pool);
             opts.externalKeysRepo = new ExternalKeysRepository(pool);
         }

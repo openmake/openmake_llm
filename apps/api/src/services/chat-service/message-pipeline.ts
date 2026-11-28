@@ -27,7 +27,7 @@ import { getExecutionPlanBuilder } from '../../chat/execution-plan-builder';
 import { normalizeStyle } from '../../chat/style';
 import { languageDetectionInput } from '../../chat/slash-command';
 import { resolveAnswerFormatProfile, getAnswerFormatGuard } from '../../chat/answer-format';
-import { REPORT_PIPELINE, REPORT_INTENT_PATTERNS } from '../../config/runtime-limits';
+import { REPORT_INTENT_PATTERNS } from '../../config/runtime-limits';
 import { ORCHESTRATOR } from '../../config/capabilities';
 import { runProviderGate, servedModelLabel } from './provider-gate';
 import { checkUserQuota } from '../../llm/user-quota';
@@ -44,7 +44,6 @@ import type { RequestContext } from './request-context';
 import { resolveSourceNumberBase } from '../../tools/web-search/format-sources';
 import { recordOrchestrationDispatch } from './orchestration-shadow-recorder';
 import { detectOrchestrationIntents } from './external-tool-plan';
-import { ORCHESTRATION_DISPATCH } from '../../config/runtime-limits';
 import { CHAT_RESULT_PROCESSORS, runResultProcessors } from '../../chat/processors';
 import { decideEgress } from '../../config/egress-policy';
 import { getEgressModeBlockedNotice } from '../../prompts/egress-notices';
@@ -231,19 +230,17 @@ export async function runMessagePipeline(svc: ChatService,
         const modeExternalClient = await resolveModeExternalClient(externalResolved, req.userId, activeMode);
 
         // Stage 2 셰도우 — 사용자 토글 턴에서 의도 패턴이 잡히는지(재현율 프록시) 적재.
-        if (ORCHESTRATION_DISPATCH.ENABLED) {
-            const intents = detectOrchestrationIntents(message);
-            recordOrchestrationDispatch({
-                userId, queryLength: (message || '').length,
-                telemetry: {
-                    addonToolIntent: intents.contributedTools.length > 0,
-                    taskDelegateIntent: intents.taskDelegate,
-                    exposed: [],
-                },
-                userMode: activeMode.id,
-                ...(message ? { message } : {}),
-            });
-        }
+        const intents = detectOrchestrationIntents(message);
+        recordOrchestrationDispatch({
+            userId, queryLength: (message || '').length,
+            telemetry: {
+                addonToolIntent: intents.contributedTools.length > 0,
+                taskDelegateIntent: intents.taskDelegate,
+                exposed: [],
+            },
+            userMode: activeMode.id,
+            ...(message ? { message } : {}),
+        });
 
         return applyResultProcessors(await activeMode.run({
             req,
@@ -458,7 +455,7 @@ export async function runMessagePipeline(svc: ChatService,
     // (kebab-case id)과 reportdata 계약 사이에서 혼란해 id 문자열만 출력하고 종료하는
     // 결함이 라이브에서 재현됨(2026-07-30 E2E 2회 — "kosdaq_report_v2" 24토큰 응답).
     let extReportGuide = '';
-    if (REPORT_PIPELINE.ENABLED && REPORT_INTENT_PATTERNS.some((re) => re.test(message || ''))) {
+    if (REPORT_INTENT_PATTERNS.some((re) => re.test(message || ''))) {
         const { getReportGuide } = await import('../../prompts/report-guide');
         extReportGuide = getReportGuide(extLang);
         extArtifactGuide = '';

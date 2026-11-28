@@ -172,12 +172,10 @@ async function insertRow(rec: AutoSelectRecord): Promise<void> {
 }
 
 /** 지금 이 프로세스가 읽은 자동 선택 플래그 — 운영 값 확인용(관리자 API 로 노출) */
-export function autoSelectFlags(): { enabled: boolean; topK: number; overflowOffer: boolean; usageLogEnabled: boolean } {
-    const enabled = process.env.SKILL_AUTO_SELECT_ENABLED === 'true';
+export function autoSelectFlags(): { topK: number; overflowOffer: boolean; usageLogEnabled: boolean } {
     return {
-        enabled,
         topK: Number(process.env.SKILL_AUTO_SELECT_TOP_K) || 3,
-        overflowOffer: enabled && process.env.SKILL_OVERFLOW_OFFER_ENABLED !== 'false',
+        overflowOffer: process.env.SKILL_OVERFLOW_OFFER_ENABLED !== 'false',
         usageLogEnabled: SKILL_USAGE_LOG.enabled,
     };
 }

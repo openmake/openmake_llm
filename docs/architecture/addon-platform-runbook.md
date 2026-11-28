@@ -107,9 +107,9 @@ git rev-parse HEAD                      # 릴리스 SHA 인지 확인(canary-dep
 export TEST_DATABASE_URL=<e2e DB URL>
 psql "$TEST_DATABASE_URL" -tAc "SELECT current_database()" | grep -q '_test$' || { echo "STOP: 일회용 DB 가 아니다"; exit 1; }
 ! lsof -nP -iTCP:<e2e API 포트> -sTCP:LISTEN || { echo "STOP: 포트 사용 중"; exit 1; }
-OMK_API_PORT=<e2e API 포트> PORT=<e2e API 포트> DATABASE_URL="$TEST_DATABASE_URL" USER_MEMORY_AUTO_EXTRACT=true ORG_CONTEXT_CACHE_TTL_MS=1000 \
-RL_GENERAL_IP=1000000 RL_GENERAL_USER=1000000 CAPABILITY_JOB_POLLER_ENABLED=false KNOWLEDGE_STORAGE_DIR=<일회용 경로> \
-AGENT_TASK_QUEUE_ENABLED=false AGENT_TASK_SCHEDULES_ENABLED=false AGENT_TASK_LEASE_ENABLED=false AGENT_TASK_BOOT_RECOVERY=false \
+OMK_API_PORT=<e2e API 포트> PORT=<e2e API 포트> DATABASE_URL="$TEST_DATABASE_URL" ORG_CONTEXT_CACHE_TTL_MS=1000 \
+RL_GENERAL_IP=1000000 RL_GENERAL_USER=1000000 KNOWLEDGE_STORAGE_DIR=<일회용 경로> \
+AGENT_TASK_QUEUE_ENABLED=false AGENT_TASK_LEASE_ENABLED=false AGENT_TASK_BOOT_RECOVERY=false \
 NODE_METRICS_ENABLED=false GATE_REPORT_ENABLED=false OTEL_ENABLED=false LLM_MODEL_PROBE_INTERVAL_MS=0 AGENT_SELF_IMPROVE_FIRST_RUN_DELAY_MS=86400000 \
 OPERATOR_WEBHOOK_URL= OPERATOR_WEBHOOK_URL_CRITICAL= OPERATOR_WEBHOOK_URL_WARNING= OPERATOR_WEBHOOK_URL_INFO= \
   nohup npm --workspace apps/api run start > <증거 디렉터리>/task-12/staging-e2e-api.log 2>&1 &
@@ -197,7 +197,7 @@ Expected: dry-run 이 시작 전 확인과 ①~④ 순서를 출력, 실제 실�
 
 | 단계 | 최소 시간 | 포함해야 하는 것 |
 |---|---|---|
-| 스테이징 | 24시간 | 하루 피크 시간대 1회, Knowledge 정리(cleanup) 주기 1회 이상, 예약 작업(`CAPABILITY_JOB_POLLER_ENABLED=true` 인 환경) 주기 1회 이상 |
+| 스테이징 | 24시간 | 하루 피크 시간대 1회, Knowledge 정리(cleanup) 주기 1회 이상, 예약 작업 주기 1회 이상 |
 | 운영 전환 직후(제한 관찰) | 24시간 | 피크 1회, §4 표 전 항목을 15분 간격 기록 |
 | 운영 전체 | 48시간 | 피크 2회, 주간 이하 빈도의 주기 작업은 실제로 돌았는지 로그로 확인 — 돌지 않았으면 "미관찰" 로 §11 표에 적는다(통과로 계산하지 않는다) |
 
@@ -362,9 +362,9 @@ export TEST_DATABASE_URL=postgresql://openmake:openmake_test@localhost:5433/open
 bash scripts/setup-test-db.sh
 (
 ! lsof -nP -iTCP:52438 -sTCP:LISTEN || { echo "STOP: 52438 사용 중 — 아래를 실행하지 않는다(정리 단계가 남의 프로세스를 끄게 된다)"; exit 1; }
-OMK_API_PORT=52438 PORT=52438 DATABASE_URL="$TEST_DATABASE_URL" USER_MEMORY_AUTO_EXTRACT=true ORG_CONTEXT_CACHE_TTL_MS=1000 \
-RL_GENERAL_IP=1000000 RL_GENERAL_USER=1000000 CAPABILITY_JOB_POLLER_ENABLED=false TS_NODE_TRANSPILE_ONLY=true KNOWLEDGE_STORAGE_DIR=/tmp/omk-e2e-knowledge \
-AGENT_TASK_QUEUE_ENABLED=false AGENT_TASK_SCHEDULES_ENABLED=false AGENT_TASK_LEASE_ENABLED=false AGENT_TASK_BOOT_RECOVERY=false \
+OMK_API_PORT=52438 PORT=52438 DATABASE_URL="$TEST_DATABASE_URL" ORG_CONTEXT_CACHE_TTL_MS=1000 \
+RL_GENERAL_IP=1000000 RL_GENERAL_USER=1000000 TS_NODE_TRANSPILE_ONLY=true KNOWLEDGE_STORAGE_DIR=/tmp/omk-e2e-knowledge \
+AGENT_TASK_QUEUE_ENABLED=false AGENT_TASK_LEASE_ENABLED=false AGENT_TASK_BOOT_RECOVERY=false \
 NODE_METRICS_ENABLED=false GATE_REPORT_ENABLED=false OTEL_ENABLED=false LLM_MODEL_PROBE_INTERVAL_MS=0 AGENT_SELF_IMPROVE_FIRST_RUN_DELAY_MS=86400000 \
 OPERATOR_WEBHOOK_URL= OPERATOR_WEBHOOK_URL_CRITICAL= OPERATOR_WEBHOOK_URL_WARNING= OPERATOR_WEBHOOK_URL_INFO= \
   nohup npm --workspace apps/api run dev > /tmp/omk-e2e-api.log 2>&1 &
