@@ -5,7 +5,7 @@
  * - DeepResearchService 생성 파라미터 검증
  * - UUID 세션 ID 생성 및 DB 저장
  * - executeResearch 호출 및 결과 포맷팅
- * - 문자 단위 스트리밍 (onToken 콜백)
+ * - 묶음 단위 스트리밍 (onToken 콜백)
  * - userId 조건부 처리 (guest / anon- / 유효 userId)
  * - onProgress 콜백 전달
  * - 에러 전파
@@ -274,7 +274,7 @@ describe('DeepResearchStrategy', () => {
             expect(mockFormat).toHaveBeenCalledWith(researchResult);
         });
 
-        test('포맷된 결과를 문자 단위로 onToken에 전달한다', async () => {
+        test('짧은 결과는 한 번에 onToken에 전달한다', async () => {
             const mockFormat = jest.fn().mockReturnValue('ABC');
             const tokens: string[] = [];
             const ctx = makeContext({
@@ -283,11 +283,11 @@ describe('DeepResearchStrategy', () => {
             });
             await strategy.execute(ctx);
 
-            expect(tokens).toEqual(['A', 'B', 'C']);
+            expect(tokens).toEqual(['ABC']);
         });
 
-        test('포맷된 결과의 모든 문자가 순서대로 전달된다', async () => {
-            const formatted = '안녕하세요!';
+        test('긴 결과는 묶음으로 나눠 순서대로 전달된다 — 글자마다 보내지 않는다', async () => {
+            const formatted = '안녕하세요!'.repeat(2_000);
             const mockFormat = jest.fn().mockReturnValue(formatted);
             const tokens: string[] = [];
             const ctx = makeContext({
@@ -296,7 +296,7 @@ describe('DeepResearchStrategy', () => {
             });
             await strategy.execute(ctx);
 
-            expect(tokens).toEqual([...formatted]);
+            expect(tokens.length).toBeLessThan(formatted.length / 10);
             expect(tokens.join('')).toBe(formatted);
         });
 

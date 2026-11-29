@@ -27,9 +27,6 @@ export const DISCUSSION_TOKEN_BUDGET = {
     },
 } as const;
 
-/** Discussion 결과 스트리밍 시 abort 체크 간격 (문자 N개마다) */
-export const DISCUSSION_STREAM_ABORT_CHECK_INTERVAL = parseInt(process.env.DISCUSSION_ABORT_CHECK_INTERVAL || '100', 10);
-
 /**
  * Discussion 응답 신뢰도 계산 파라미터
  * agents/discussion-engine.ts에서 참조

@@ -1,0 +1,56 @@
+/**
+ * 저장된 답변으로 화면의 마지막 답변을 채우는 판정(순수) — 연결이 끊긴 사이 답변이 완료돼
+ * 서버에 이어받을 스트림이 없을 때(resume_none) 쓴다.
+ */
+import type { SearchSourceRef } from "@openmake/shared-types";
+
+export interface WireMessage { id?: string | number; role: string; content: string; images?: string[]; thinking?: string; reasoningSummary?: string; sources?: SearchSourceRef[]; model?: string }
+
+interface LocalMessage {
+  role: string;
+  content: string;
+  notice?: boolean;
+  streaming?: boolean;
+  dbId?: string;
+  reasoning?: string;
+  reasoningSummary?: string;
+  sources?: SearchSourceRef[];
+  servedModel?: string;
+  agentTask?: unknown;
+}
+
+/**
+ * 저장본의 마지막이 **같은 질문에 대한 답변**일 때만 화면의 마지막 답변을 그 내용으로 바꾼 새 목록을 준다.
+ * 아니면 null — 답변이 저장되지 않았는데 이전 답변으로 덮지 않는다.
+ */
+export function mergeSavedAnswer<T extends LocalMessage>(local: readonly T[], saved: readonly WireMessage[]): T[] | null {
+  const answer = saved[saved.length - 1];
+  if (!answer || answer.role !== "assistant" || !answer.content) return null;
+  const dbId = answer.id !== undefined ? String(answer.id) : undefined;
+  if (dbId !== undefined && local.some((m) => m.dbId === dbId)) return null; // 이미 화면에 있는 지난 답변
+  const isTurn = (m: { role: string; notice?: boolean }) => !m.notice && (m.role === "user" || m.role === "assistant");
+  const localTurns = local.filter(isTurn);
+  const lastUser = [...localTurns].reverse().find((m) => m.role === "user");
+  const savedUser = [...saved].reverse().find((m) => m.role === "user");
+  if (!lastUser || !savedUser || lastUser.content !== savedUser.content) return null;
+
+  const patch: Partial<LocalMessage> = {
+    content: answer.content,
+    streaming: false,
+    ...(answer.thinking ? { reasoning: answer.thinking } : {}),
+    ...(answer.reasoningSummary ? { reasoningSummary: answer.reasoningSummary } : {}),
+    ...(answer.sources?.length ? { sources: answer.sources } : {}),
+    ...(answer.model ? { servedModel: answer.model } : {}),
+    ...(dbId !== undefined ? { dbId } : {}),
+  };
+  const next = [...local];
+  const target = localTurns[localTurns.length - 1];
+  if (target.role === "assistant") {
+    if (target.agentTask || target.dbId) return null;
+    const i = local.lastIndexOf(target);
+    next[i] = { ...target, ...patch };
+  } else {
+    next.splice(local.lastIndexOf(target) + 1, 0, { role: "assistant", ...patch } as T);
+  }
+  return next;
+}
