@@ -19,12 +19,12 @@ describe('builtin-registry', () => {
     it('기본은 전부 켜짐, env 에 적힌 id 만 꺼진다', () => {
         withDisabled(undefined, () => {
             const r = require('../builtin-registry');
-            expect(r.isBuiltinAddonEnabled('industry-pack')).toBe(true);
+            expect(r.isBuiltinAddonEnabled('connectors-pack')).toBe(true);
             expect(r.isBuiltinAddonEnabled('utility-pack')).toBe(true);
         });
-        withDisabled(' industry-pack , typo-pack', () => {
+        withDisabled(' connectors-pack , typo-pack', () => {
             const r = require('../builtin-registry');
-            expect(r.isBuiltinAddonEnabled('industry-pack')).toBe(false);
+            expect(r.isBuiltinAddonEnabled('connectors-pack')).toBe(false);
             expect(r.isBuiltinAddonEnabled('utility-pack')).toBe(true);
             expect(r.unknownDisabledIds()).toEqual(['typo-pack']);
         });
@@ -38,29 +38,21 @@ describe('builtin-registry', () => {
             .map((a: { id: string; manifest: { skillSourcePath: string } }) => [a.id, a.manifest.skillSourcePath]));
         expect(Object.keys(patterns).length).toBeGreaterThan(0);
         for (const pattern of Object.values(patterns)) expect(pattern).toContain('%');
-        const industry = like(patterns['industry-pack']);
-        expect(industry.test('agents/prompts/technology/software-engineer.md')).toBe(true);
-        expect(industry.test('agents/prompts/general-agent.md')).toBe(false);
-        expect(industry.test('agents/prompts/skill-author-system-prompt.ts')).toBe(false);
-        expect(industry.test('skills/karpathy-guidelines/SKILL.md')).toBe(false);
+        const utility = like(patterns['utility-pack']);
+        expect(utility.test('agents/utility-skills/translation.md')).toBe(true);
+        expect(utility.test('agents/prompts/general-agent.md')).toBe(false);
+        expect(utility.test('agents/prompts/skill-author-system-prompt.ts')).toBe(false);
+        expect(utility.test('skills/karpathy-guidelines/SKILL.md')).toBe(false);
     });
 });
 
-describe('팩 0개 배포', () => {
-    it('산업 팩이 켜져 있으면 산업 에이전트가 로드된다(대조군)', () => {
-        const agentIds = withDisabled(undefined, () => Object.keys(require('../../agents/agent-data').AGENTS));
-        expect(agentIds.length).toBeGreaterThan(50);
-    });
-
-    it('산업 팩을 끄면 general 만 남고 라우터·LLM 라우터 후보가 비어도 동작한다', async () => {
-        const mods = withDisabled('industry-pack,utility-pack', () => ({
+describe('에이전트를 싣는 팩이 없는 배포', () => {
+    it('general 만 남고 키워드 라우터가 general 을 고른다', async () => {
+        const mods = withDisabled(undefined, () => ({
             agentData: require('../../agents/agent-data'),
-            llmRouter: require('../../agents/llm-router'),
             keywordRouter: require('../../agents/keyword-router'),
         }));
         expect(Object.keys(mods.agentData.AGENTS)).toEqual(['general']);
-        expect(mods.llmRouter.getAgentSummaries()).toEqual([]);
-        expect(mods.llmRouter.isValidAgentId('software-engineer')).toBe(false);
         const selection = await mods.keywordRouter.routeToAgent('React 컴포넌트 성능을 최적화하는 방법을 알려줘');
         expect(selection.primaryAgent).toBe('general');
     });

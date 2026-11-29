@@ -33,7 +33,6 @@ const logger = createLogger('ModelRoles');
  * - research: Deep Research 직접 호출 경로 (채팅 진입 시엔 채팅 모델 상속)
  * - spawn:    spawn_agents 병렬 서브에이전트
  * - review:   code-review / security-review / plan-mode
- * - router:   산업 에이전트 라우팅 (agents/llm-router)
  * - summary:  thinking 요약 헤드라인 (chat-service/thinking-summarizer — 클로드 웹식 표시)
  * - planner:  멀티모달 오케스트레이터 계획(services/orchestrator/planner — 매 턴 1회 JSON, 작고 빠른 모델 권장)
  *
@@ -41,15 +40,14 @@ const logger = createLogger('ModelRoles');
  *  2026-07-15 classifier 제거 — Phase B 로 LLM classifier 경로 자체가 사라져 dead.
  *  동시에 role 목록을 실소비처 기준으로 확장 — Role-based Multi-Agent Orchestration)
  */
-export type ModelRole = 'chat' | 'agent' | 'judge' | 'research' | 'spawn' | 'review' | 'router' | 'summary' | 'planner';
+export type ModelRole = 'chat' | 'agent' | 'judge' | 'research' | 'spawn' | 'review' | 'summary' | 'planner';
 
 /** 전체 role 목록 — Zod enum/검증 재사용용 SoT (DB CHECK 정합: 073) */
-export const MODEL_ROLES: ReadonlyArray<ModelRole> = ['chat', 'agent', 'judge', 'research', 'spawn', 'review', 'router', 'summary', 'planner'];
+export const MODEL_ROLES: ReadonlyArray<ModelRole> = ['chat', 'agent', 'judge', 'research', 'spawn', 'review', 'summary', 'planner'];
 
 /**
  * 사용자별 매핑(model_assignments scope=userId) 배정을 허용하는 role.
  * - chat 제외: 채팅은 요청별 모델 선택(ModelSelector)이 이미 존재 — 매핑과 중복/충돌
- * - router 제외: agents/llm-router 는 전역 싱글톤 클라이언트 — 사용자별 배정 불가
  */
 export const USER_ASSIGNABLE_MODEL_ROLES: ReadonlyArray<ModelRole> = ['agent', 'judge', 'research', 'spawn', 'review', 'summary', 'planner'];
 
@@ -61,25 +59,8 @@ const ROLE_ENV_VAR: Record<ModelRole, string> = {
     research: 'OMK_RESEARCH_MODEL',
     spawn:    'OMK_SPAWN_MODEL',
     review:   'OMK_REVIEW_MODEL',
-    router:   'OMK_ROUTER_MODEL',
     summary:  'OMK_SUMMARY_MODEL',
     planner:  'OMK_PLANNER_MODEL',
-};
-
-/**
- * Legacy env var 폴백 매핑 — 신규 변수가 미설정이면 시도한다.
- * 운영 환경의 .env 가 갱신될 때까지 호환성을 유지하기 위함.
- *
- * 의도적 보존 (whitelisted legacy fallback):
- *   - router: 'OMK_UIR_MODEL'
- *       UIR (Unified Intent Router) 삭제 후 router role 만 별도 시스템(agents/llm-router)
- *       으로 살아남았다. 신규 권장: OMK_ROUTER_MODEL.
- *
- * 이 매핑은 *읽기 전용 호환 grace period* 이며, 운영자가 신규 변수로 전환하면 자동으로
- * legacy 키는 무시됩니다. 시간이 지나 운영 전수에서 신규 변수가 사용되면 별도 PR 에서 제거 가능.
- */
-const LEGACY_ROLE_ENV_VAR: Partial<Record<ModelRole, string>> = {
-    router: 'OMK_UIR_MODEL',
 };
 
 /** 로컬 canonical provider prefix — 'local-llm:tag' 형태 허용 (tag 로 해석) */
@@ -131,11 +112,6 @@ function roleFallback(_role: ModelRole): string {
 export function hasRoleEnvOverride(role: ModelRole): boolean {
     const primary = process.env[ROLE_ENV_VAR[role]];
     if (primary && primary.trim() !== '') return true;
-    const legacyEnvName = LEGACY_ROLE_ENV_VAR[role];
-    if (legacyEnvName) {
-        const legacyValue = process.env[legacyEnvName];
-        if (legacyValue && legacyValue.trim() !== '') return true;
-    }
     return false;
 }
 
@@ -144,24 +120,13 @@ export function hasRoleEnvOverride(role: ModelRole): boolean {
  *
  * 우선순위:
  *   1. 역할별 env var (OMK_CHAT_MODEL, OMK_AGENT_MODEL, ...)
- *   2. Legacy env var (OMK_UIR_MODEL → router)
- *   3. LLM_DEFAULT_MODEL
+ *   2. LLM_DEFAULT_MODEL
  */
 export function getModelForRole(role: ModelRole): string {
     const roleEnvName = ROLE_ENV_VAR[role];
     const roleEnvValue = process.env[roleEnvName];
     if (roleEnvValue && roleEnvValue.trim() !== '') {
         return roleEnvValue.trim();
-    }
-
-    // Legacy env var 폴백 — 신규 변수 미설정 시
-    const legacyEnvName = LEGACY_ROLE_ENV_VAR[role];
-    if (legacyEnvName) {
-        const legacyValue = process.env[legacyEnvName];
-        if (legacyValue && legacyValue.trim() !== '') {
-            logger.warn(`${legacyEnvName} 는 deprecated — ${roleEnvName} 사용 권장`);
-            return legacyValue.trim();
-        }
     }
 
     const defaultModel = process.env.LLM_DEFAULT_MODEL;

@@ -1,6 +1,5 @@
 import { listBuiltinAddonDefs } from '../builtin-registry';
 import { installPackSkills, loadPackSkills } from '../pack-skills';
-import { getIndustryAgentsData } from '../../agents/types';
 
 /** 스킬을 싣는 팩 — 보관용 source_path 패턴이 등록된 add-on */
 const SKILL_SOURCE_PATH: Readonly<Record<string, string | undefined>> = Object.fromEntries(listBuiltinAddonDefs().map(a => [a.id, a.manifest.skillSourcePath]));
@@ -29,35 +28,24 @@ describe('팩 스킬 정의', () => {
             expect(all.filter(s => s.pack !== id && pattern.test(s.sourcePath)).map(s => s.id)).toEqual([]);
         }
     });
-
-    it('산업 팩은 모든 산업 에이전트에 페르소나 스킬을 하나씩 배정한다', () => {
-        const agentIds = Object.values(getIndustryAgentsData()).flatMap(c => c.agents.map(a => a.id)).sort();
-        const assigned = loadPackSkills('industry-pack').map(s => s.assignToAgent).sort();
-        expect(assigned).toEqual(agentIds);
-    });
 });
 
 describe('installPackSkills', () => {
-    it('모든 스킬을 upsert 하고 배정 대상만 배정하며, 한 건의 실패가 나머지를 막지 않는다', async () => {
-        const skills = loadPackSkills('industry-pack');
+    it('모든 스킬을 upsert 하고, 한 건의 실패가 나머지를 막지 않는다', async () => {
+        const skills = loadPackSkills('utility-pack');
         const upserted: string[] = [];
-        const assigned: Array<[string, string, number | undefined]> = [];
         const store = {
-            upsertSystemSkill: async (id: string, input: { isPublic?: boolean; sourcePath?: string }) => {
+            upsertSystemSkill: async (id: string, input: { isPublic?: boolean }) => {
                 if (id === skills[0].id) throw new Error('boom');
                 expect(input.isPublic).toBe(true);
                 upserted.push(id);
             },
-            assignSkillToAgent: async (agentId: string, skillId: string, priority?: number) => { assigned.push([agentId, skillId, priority]); },
+            assignSkillToAgent: async () => { throw new Error('배정되면 안 된다'); },
         };
-        const result = await installPackSkills('industry-pack', store);
+        const result = await installPackSkills('utility-pack', store);
         expect(result.installed).toBe(skills.length - 1);
         expect(result.failed).toEqual([`${skills[0].id}: boom`]);
         expect(upserted).toHaveLength(skills.length - 1);
-        expect(assigned).toContainEqual([skills[1].assignToAgent, skills[1].id, 0]);
-
-        const utility = await installPackSkills('utility-pack', { ...store, assignSkillToAgent: async () => { throw new Error('배정되면 안 된다'); } });
-        expect(utility.failed).toEqual([]);
     });
 });
 

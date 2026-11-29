@@ -40,7 +40,7 @@ const router = Router();
 
 /**
  * GET /api/agents
- * 전체 에이전트 목록 — 시스템 산업 agent (industry-agents.json) 만.
+ * 전체 에이전트 목록 — 시스템 에이전트(general + 켜진 add-on 이 싣는 에이전트)만.
  * (2026-05-26: CustomAgentBuilder 제거. draft 목록은 /custom/drafts 사용)
  */
 router.get('/', requireAuth, asyncHandler(async (req: Request, res: Response) => {

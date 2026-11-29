@@ -19,11 +19,10 @@ describe('시스템 스킬·에이전트 영어 표시 이름', () => {
         expect(missing).toEqual([]);
     });
 
-    it('산업·범용·유틸리티 시스템 스킬만 영어로 옮기고 사용자·확장 스킬은 넣지 않는다', () => {
-        const names = ['소프트웨어 엔지니어 전문 스킬', GENERAL_SYSTEM_SKILL_NAME, '번역 전문가', 'karpathy-guidelines', '내가 만든 스킬'];
+    it('범용·유틸리티 시스템 스킬만 영어로 옮기고 사용자·확장 스킬은 넣지 않는다', () => {
+        const names = [GENERAL_SYSTEM_SKILL_NAME, '번역 전문가', 'karpathy-guidelines', '내가 만든 스킬'];
 
         expect(systemSkillNamesEn(names)).toEqual({
-            '소프트웨어 엔지니어 전문 스킬': 'Software Engineer Skill',
             '범용 AI 어시스턴트 스킬': 'General AI Assistant Skill',
             '번역 전문가': 'Translation Expert',
         });

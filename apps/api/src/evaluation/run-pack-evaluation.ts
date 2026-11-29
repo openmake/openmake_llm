@@ -1,7 +1,7 @@
 /**
  * 팩 검증 실행 (오픈웨이트 전환 S3) — "이 팩은 이 모델에서 검증됨" 을 만드는 러너. real 전용.
  *
- *   npm run eval:packs -- --real --models retired-chat-model [--packs industry-pack] [--limit 10]
+ *   npm run eval:packs -- --real --models retired-chat-model [--packs <packId>] [--limit 10]
  *
  * 켜진 add-on 이 동봉한 response 케이스(`addon:<id>` 태그)를 모델마다 실모델로 돌려 (팩 × 모델) 통과율을 낸다.
  * 결과는 `eval_runs`(runner=`pack`, variant=`addon:<id>`)에 남고(OMK_EVAL_RECORD_DB=true), 관리 화면의 "검증된 모델" 이 그 행을 읽는다.

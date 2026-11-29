@@ -22,6 +22,9 @@
     "scripts/bench/": "infra"
   },
   "deletedTests": {
+    "apps/api/src/addon-host/authoring/__tests__/industry-pack-skills.test.ts": "industry-pack 과 저작 컴파일러를 지우며 함께 삭제 — 팩 스킬 형식·설치는 apps/api/src/addon-host/__tests__/pack-skills.test.ts, 에이전트 배정은 apps/api/src/agents/__tests__/addon-agent-routing.test.ts 가 검증한다",
+    "apps/api/src/__tests__/llm-router.test.ts": "LLM 에이전트 라우팅(agents/llm-router.ts) 제거와 함께 삭제 — 결정적 라우팅은 apps/api/src/services/chat-service/__tests__/agent-resolver.test.ts 가 검증한다",
+    "apps/api/src/__tests__/llm-router-timeout.test.ts": "LLM 에이전트 라우팅(agents/llm-router.ts) 제거와 함께 삭제 — 결정적 라우팅은 apps/api/src/services/chat-service/__tests__/agent-resolver.test.ts 가 검증한다",
     "apps/api/src/addons/knowledge-runtime/__tests__/reindex-lease.test.ts": "전역 reindex(index-manager) 제거로 공간 재색인으로 흡수 — lease 검사(배치 삽입·전환 트랜잭션 앞, 0행이면 LeaseLostError)는 apps/api/src/addons/knowledge-runtime/__tests__/space-reindex.test.ts 가 검증한다",
     "apps/api/src/__tests__/routing-verifier.test.ts": "운영 import 0 인 chat/routing-verifier.ts(+ROUTING_VERIFICATION 설정)를 지우며 함께 삭제 — 남은 라우팅 지표 기록은 apps/api/src/data/repositories/__tests__/routing-metrics-repository.test.ts 가 검증한다",
     "apps/api/src/__tests__/db-helpers.test.ts": "운영 import 0 인 SQLite 시대 헬퍼 utils/db-helpers.ts 를 지우며 함께 삭제 — Postgres 저장소는 boolean·JSON 을 드라이버가 매핑하고 행 매핑은 저장소별 테스트가 본다",
@@ -29,6 +32,10 @@
     "apps/api/src/__tests__/circuit-breaker.test.ts": "운영 호출 0 인 노드 서킷 브레이커 cluster/circuit-breaker.ts(+tryWithFallback·CircuitOpenError·AllNodesFailedError)를 지우며 함께 삭제 — 남은 서킷(도구 서킷)은 apps/api/src/tool-contract/__tests__/tool-health-circuit.test.ts 가 검증한다"
   },
   "deletedSources": {
+    "apps/api/src/addon-host/authoring/build-packs.ts": ["apps/api/src/addon-host/__tests__/pack-skills.test.ts", "apps/api/src/agents/__tests__/addon-agent-routing.test.ts"],
+    "apps/api/src/addon-host/authoring/industry-pack-skills.ts": ["apps/api/src/addon-host/__tests__/pack-skills.test.ts", "apps/api/src/agents/__tests__/addon-agent-routing.test.ts"],
+    "apps/api/src/agents/llm-router.ts": ["apps/api/src/services/chat-service/__tests__/agent-resolver.test.ts", "apps/api/src/agents/__tests__/addon-agent-routing.test.ts"],
+    "apps/api/src/prompts/llm-router-system.ts": ["apps/api/src/services/chat-service/__tests__/agent-resolver.test.ts"],
     "apps/api/src/routes/marketplace-publish.routes.ts": [
       "apps/api/src/addons/extension-curation/__tests__/publish-routes.test.ts",
       "apps/api/src/__tests__/extension-sharing-addon-off.test.ts"
@@ -101,9 +108,7 @@
     "packages/shared-types/src/agent-task-isolation.ts": "web",
     "packages/shared-types/src/desktop-update.ts": "web",
     "packages/shared-types/src/default-model-selection.ts": "web",
-    "scripts/analyze-agent-routing.sh": "pipeline",
     "scripts/analyze-chat-timing.sh": "pipeline",
-    "scripts/compare-routing-effect.sh": "pipeline",
     "scripts/daily-routing-report.sh": "pipeline",
     "scripts/export-openapi.ts": "pipeline",
     "scripts/memory-report.sh": "pipeline",

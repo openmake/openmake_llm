@@ -1,6 +1,6 @@
 /**
  * Agent Types & Interfaces
- * 산업별 에이전트 타입 정의 (industry-agents.json — 18 카테고리 / 100 에이전트)
+ * 에이전트 타입 정의 (에이전트 목록은 켜진 add-on 의 매니페스트 components.agents)
  */
 
 import { createLogger } from '../utils/logger';

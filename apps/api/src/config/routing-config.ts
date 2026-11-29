@@ -1,152 +1,36 @@
 /**
  * ============================================================
- * Routing Config - LLM 라우팅 설정값 (No-Hardcoding Policy)
+ * Routing Config - 라우팅 설정값 (No-Hardcoding Policy)
  * ============================================================
  *
- * LLM 분류기, 에이전트 라우터, 복잡도 평가기의 설정값을 외부화합니다.
+ * 에이전트 라우터, 복잡도 평가기의 설정값을 외부화합니다.
  * 환경변수 오버라이드를 지원합니다.
  *
  * @module config/routing-config
  */
 
-// ── LLM Router 설정 ──────────────────────────────────────────
-
-/** LLM 라우터 temperature (결정적 응답용) (env: OMK_ROUTER_TEMPERATURE) */
-export const ROUTER_TEMPERATURE =
-    Number(process.env.OMK_ROUTER_TEMPERATURE ?? '0.1');
-
-/** LLM 라우터 최대 예측 토큰 수 (env: OMK_ROUTER_NUM_PREDICT) */
-export const ROUTER_NUM_PREDICT =
-    Number(process.env.OMK_ROUTER_NUM_PREDICT ?? '200');
-
-// ── Agent 라우팅 경량화 (선분류·캐시) — 2026-07-04 ───────────
-// LLM 라우팅은 채팅당 ~2-3s + ~2.7k 토큰 고정 비용. 아래 3단계로 호출을 절감:
-// 캐시 히트 → 키워드 선분류(고신뢰) → 短문장 직행, 그 외에만 LLM 라우팅.
-//
-// ⚠️ 이 LLM 라우팅은 레포에 유일하게 남은 **앞단 판단형** LLM 호출이다
-// (CLAUDE.md "LLM 판단 경계" 참고). 유지/제거는 실측으로 결정한다 —
-// **A/B 대조군에 새 플래그가 필요 없다**: `OMK_AGENT_KEYWORD_PRECLASSIFY_CONFIDENCE=0`
-// 으로 두면 키워드 결과가 항상 채택돼 LLM 라우팅 호출이 0 이 된다(폴백 경로와 동일 동작).
-// 비교 지표는 TTFT 와 응답 품질이되, 에이전트 선택이 스킬 바인딩(=도구 노출)까지
-// 결정하므로(agents/system-prompt.ts) 품질 쪽에 "도구 사용 여부"를 반드시 포함할 것.
-// 실측 2026-08-02(2일, 라우팅 54회): 短문장 직행 63% · LLM 호출 26% · 키워드 7% · 캐시 4%.
-//
-// ── A/B 대조군 실측 (2026-08-02, 골든셋 routing-accuracy 21건) ──────────────
-//   방법: OMK_AGENT_ROUTE_CACHE_ENABLED=false 로 캐시를 끄고 별도 프로세스 2개로 실행.
-//         A = 현재(임계 0.7), B = OMK_AGENT_KEYWORD_PRECLASSIFY_CONFIDENCE=0(LLM 0회).
-//
-//              정확도        라우팅 소요(합계)   LLM 발동
-//     A(LLM)   18/21  86%    34,413ms           17/21
-//     B(키워드) 20/21  95%       294ms            0/21
-//
-//   → LLM 라우팅이 **더 느리고 더 부정확**했다(117배 느리고 정확도 9%p 낮음).
-//     차이 4건 중 3건은 키워드가 이겼다. LLM 은 과하게 구체적인 에이전트를 고르는
-//     경향을 보였다(routing-015 product-manager↔ui-ux-designer, routing-016 physicist↔general).
-//     반대로 키워드가 general 로 놓친 1건(routing-023 nutritionist)은 LLM 이 잡았다.
-//   운영 측 비용: [ChatTiming] prep 기준 요청의 22.2% 에서 발동, 발동 시 p90 1,955ms.
-//
-//   스킬 바인딩(도구 노출) 축도 같이 쟀다 — 양쪽 모두 21/21 주입되어 **LLM 라우팅이
-//   있어야 스킬이 붙는다는 가정은 성립하지 않았다**. 다만 라우팅이 틀리면 그 에이전트의
-//   스킬이 통째로 잘못 붙는다(오답 시 관련 없는 컨텍스트 1,600~2,600자 주입, 반대로
-//   general 로 뭉개면 필요한 스킬을 놓침). 잘못된 스킬 주입: A 3건 / B 1건.
-//
-// ── 운영 트래픽 성격 (2026-08-02, 라우팅 129회) ─────────────────────────────
-//   경로: 短문장 직행 48% · 키워드 폴백 15% · 키워드 선분류 14% · LLM 라우팅 10% · 캐시 10%
-//   (재측정: scripts/analyze-agent-routing.sh — 첫 집계는 '키워드 폴백' 경로를 세지 못해
-//    비율이 어긋났다. LLM 발동 건수·성격 분해는 아래 그대로 유효하다.)
-//   LLM 발동 14건을 키워드 결과와 대조하면:
-//     · 키워드와 **같은 답** 5건 — 키워드가 이미 정답을 냈는데 신뢰도가 임계(0.7) 미달이라
-//       LLM 을 또 부른 순수 낭비 (건당 약 2초)
-//     · LLM 이 개선 4건 — 키워드가 general(0.3, 무매칭) 로 뭉갠 질의를 구체 에이전트로 승격
-//     · LLM 이 헛짚음 5건 — 예: "일본 금리 정책 검색해줘" → real-estate-analyst(신뢰도 0.95)
-//   즉 14건 중 9건(64%)에서 값을 하지 못했고, 갈리는 지점은 **키워드 신뢰도**였다:
-//     0.35~0.67 구간(9건)은 LLM 이 무익, 0.30(무매칭 5건)에서만 개선이 나왔다.
-//
-//   → 제거보다 **임계 조정**이 먼저다. AGENT_KEYWORD_PRECLASSIFY_CONFIDENCE 를
-//     0.7 → 0.35 로 낮추면 낭비 구간을 걷어내고 무매칭 질의에만 LLM 이 남는다(코드 변경 0).
-//
-// ── 임계 0.35 적용 결과 (2026-08-22 검토, 적용은 2026-08-02) ─────────────────
-//   운영 `.env` 에 OMK_AGENT_KEYWORD_PRECLASSIFY_CONFIDENCE=0.35 적용됨(기본값 0.7 은
-//   그대로 — 아래 상수의 fallback 은 미설정 배포용). 일일 집계 3일치(08-19~21, 라우팅
-//   473회 / LLM 발동 103건, scripts/daily-routing-report.sh):
-//
-//                        조정 전(08-02)      조정 후(08-19~21)
-//     순수 낭비           36% (5/14)         7~8% (8/103)
-//     무매칭에서 발동      36% (5/14)         78~85%
-//     LLM 발동 비중        10%                20~22%
-//
-//   → **의도대로 동작한다.** 낭비 구간(키워드가 이미 정답을 냈는데 신뢰도 미달로 LLM 을
-//     또 부르던 0.35~0.67)이 사라지고, 이제 사실상 "키워드가 무엇이든 매칭하면 채택,
-//     무매칭(0.3)이면 LLM" 게이트로 수렴했다. 발동 비중이 되레 는 것은 임계 탓이 아니라
-//     트래픽 성격 변화다(URL·첨부 PDF 질의 증가 — 키워드가 못 잡는 부류).
-//   비용: prep p50 은 69ms 로 무변(대다수 요청은 영향 없음), 발동분만 p90 ~2.3s.
-//
-//   남은 LLM 발동 60건 성격: 일반 텍스트 29 · 첨부/PDF 16 · URL 단독 13 · 테스트 2.
-//   법령 URL(law.go.kr→labor-lawyer 등)·직장내 성희롱 질의→labor-lawyer 처럼 키워드가
-//   general 로 뭉갤 질의를 구체 에이전트로 승격하는 값을 하고 있어 **제거는 반려**.
-//   다만 일반 콘텐츠 사이트 URL 단독(brunch·arca·chatgpt/share)은 도메인만 보고 임의로
-//   content-writer 를 고르는 경향이라, 더 줄이려면 'URL 단독 질의 LLM 스킵'이 다음 후보다
-//   (13/60 = 22%, 건당 ~2s — 이득이 크지 않아 measure-first 대상으로만 남긴다).
-//
-//   ⚠️ 표본 한계: 위 조정 전 수치(A/B 21건·운영 14건)는 여전히 작고 당일 테스트 질의가
-//   섞여 있다. 조정 후 3일치는 운영 트래픽이라 편향은 덜하나 기간이 짧다.
+// ── 에이전트 라우팅 (결정적) ─────────────────────────────────
 
 /** 라우팅 결과 LRU 캐시 사용 여부 (env: OMK_AGENT_ROUTE_CACHE_ENABLED, 기본 true) */
 export const AGENT_ROUTE_CACHE_ENABLED =
     (process.env.OMK_AGENT_ROUTE_CACHE_ENABLED ?? 'true') === 'true';
 
-/** 키워드 라우터 선분류 채택 임계 신뢰도 — 이상이면 LLM 라우팅 스킵
- *  (env: OMK_AGENT_KEYWORD_PRECLASSIFY_CONFIDENCE, 기본 0.7, 1 초과 값 = 사실상 비활성) */
-export const AGENT_KEYWORD_PRECLASSIFY_CONFIDENCE =
-    Number(process.env.OMK_AGENT_KEYWORD_PRECLASSIFY_CONFIDENCE ?? '0.7');
-
-/** 短문장 직행 길이 상한 — 이 길이 이하 + 키워드 신호 없음이면 'general' 직행
- *  (env: OMK_AGENT_SHORT_QUERY_MAX_CHARS, 기본 30, 0 = 비활성) */
-export const AGENT_SHORT_QUERY_MAX_CHARS =
-    Number(process.env.OMK_AGENT_SHORT_QUERY_MAX_CHARS ?? '30');
-
-/** 短문장 직행 시 "키워드 신호 없음"으로 간주할 신뢰도 상한 — 키워드 라우터의
- *  무매칭 기본값(general 0.3) 이하 (env: OMK_AGENT_SHORT_QUERY_KEYWORD_CEILING, 기본 0.3) */
-export const AGENT_SHORT_QUERY_KEYWORD_CEILING =
-    Number(process.env.OMK_AGENT_SHORT_QUERY_KEYWORD_CEILING ?? '0.3');
-
-// ── URL 단독 질의 LLM 스킵 (2026-08-22) ──────────────────────
-// 위 실측에서 남은 LLM 발동 60건 중 13건이 "URL 하나만 붙여넣은" 질의였다. 본문이
-// 없으니 LLM 이 볼 수 있는 건 도메인 문자열뿐이고, 실제로 brunch·arca·chatgpt/share
-// 같은 일반 콘텐츠 사이트는 근거 없이 content-writer 로 뭉쳤다(건당 ~2s 낭비).
-//
-// ⚠️ 단, 같은 13건 중 6건은 법령 포털(law.go.kr·easylaw.go.kr)이었고 LLM 이 법률
-// 에이전트로 올바로 승격했다. 일괄 스킵하면 이 값까지 잃는다 — 키워드 라우터는
-// 호스트명에서 신호를 전혀 못 잡는 것을 실측으로 확인했다(law/easylaw 모두 general 0.3).
-// 그래서 스킵과 함께 **도메인 힌트 맵**을 둔다: 알려진 도메인은 LLM 없이 결정적으로
-// 해당 에이전트로 보내고(0ms), 모르는 도메인만 general 로 보낸다.
-// 힌트가 LLM 보다 나은 이유 — 같은 답을 2초 없이 내고, 도메인당 답이 고정된다.
-
-/** URL 단독 질의에서 LLM 라우팅을 건너뛸지 (env: OMK_AGENT_URL_ONLY_SKIP, 기본 true) */
+/** 본문 없는 URL 단독 질의를 키워드 라우팅 없이 직행시킬지 (env: OMK_AGENT_URL_ONLY_SKIP, 기본 true) */
 export const AGENT_URL_ONLY_SKIP =
     (process.env.OMK_AGENT_URL_ONLY_SKIP ?? 'true') === 'true';
 
 /**
  * URL 단독 질의의 도메인 → 에이전트 힌트. 키는 호스트 접미사(서브도메인 무관 매칭).
- * 실측(2026-08-19~21) 에서 LLM 이 반복해서 같은 답을 낸 도메인만 넣는다 —
- * 추측으로 채우면 잘못된 스킬을 결정적으로 주입하게 되므로 근거 있는 것만.
- * env `OMK_AGENT_URL_DOMAIN_HINTS` 로 오버라이드 (형식: "domain=agentId,domain=agentId").
+ * 에이전트 id 는 add-on 콘텐츠라 기본값은 비어 있다 — env `OMK_AGENT_URL_DOMAIN_HINTS`
+ * (형식: "domain=agentId,domain=agentId")로만 채운다. 없는 에이전트 id 는 general 로 간다.
  */
 export const AGENT_URL_DOMAIN_HINTS: Record<string, string> = (() => {
-    const base: Record<string, string> = {
-        // 국가법령정보센터·찾기쉬운 생활법령 — 법령 원문 링크. LLM 은 labor/corporate 로
-        // 갈렸는데 둘 다 특정 분야 포털이 아니라, 분야 중립인 compliance-officer 로 둔다.
-        'law.go.kr': 'compliance-officer',
-        'easylaw.go.kr': 'compliance-officer',
-    };
-    const raw = process.env.OMK_AGENT_URL_DOMAIN_HINTS;
-    if (!raw) return base;
     const parsed: Record<string, string> = {};
-    for (const pair of raw.split(',')) {
+    for (const pair of (process.env.OMK_AGENT_URL_DOMAIN_HINTS ?? '').split(',')) {
         const [domain, agentId] = pair.split('=').map((s) => s.trim());
         if (domain && agentId) parsed[domain.toLowerCase()] = agentId;
     }
-    return Object.keys(parsed).length > 0 ? parsed : base;
+    return parsed;
 })();
 
 // ── Complexity Assessor 설정 ─────────────────────────────────

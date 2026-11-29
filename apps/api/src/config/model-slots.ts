@@ -55,7 +55,6 @@ export const MODEL_SLOTS: readonly ModelSlotDef[] = [
     { id: 'text.embed', group: 'multimodal', kind: 'modality', roles: [], capabilities: ['text.embed'], userAssignable: true },
     // 내부 — 화면에 내지 않는다(서버 기본값·전역 배정)
     { id: 'chat', group: null, kind: 'text', roles: ['chat'], capabilities: [], userAssignable: false },
-    { id: 'router', group: null, kind: 'text', roles: ['router'], capabilities: [], userAssignable: false },
 ];
 
 const BY_ID = new Map(MODEL_SLOTS.map((s) => [s.id, s]));

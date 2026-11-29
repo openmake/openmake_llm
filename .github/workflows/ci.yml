@@ -271,7 +271,7 @@ jobs:
         run: npm run check:i18n --workspace=apps/web
 
       # ─── Gate 5: Routing Evaluation ───
-      # 키워드 라우터 정확도 회귀 검출. 베이스라인 50% 임계값 미만 시 차단.
+      # 팩이 동봉한 라우팅 골든셋의 회귀 검출(50% 미만 차단). 라우팅 케이스를 싣는 내장 팩이 없으면 건너뛴다.
       # eval:augmented는 Ollama embedding 호출 필요로 CI에서 제외 (수동/스테이징 실행)
       - name: "Gate 5: Routing Evaluation (Golden Dataset)"
         working-directory: apps/api

@@ -59,7 +59,7 @@ describe('mountAddonRoutes', () => {
         expect(addons.find(a => a.id === 'skill-runtime')).toMatchObject({ enabled: false, kind: 'runtime' });
         expect(addons.find(a => a.id === 'notebooklm')).toMatchObject({ enabled: false, kind: 'integration' });
         expect(addons.find(a => a.id === 'kakao-map')).toMatchObject({ enabled: true, kind: 'integration' });
-        expect(addons.find(a => a.id === 'industry-pack')).toMatchObject({ enabled: true, kind: 'content' });
+        expect(addons.find(a => a.id === 'utility-pack')).toMatchObject({ enabled: true, kind: 'content' });
         // 기본 꺼짐 add-on 은 라우트는 걸리되(요청마다 게이트가 404) 목록에는 DB 상태(꺼짐)로 실린다
         expect(addons.find(a => a.id === 'extension-marketplace')).toMatchObject({ enabled: false, kind: 'integration' });
     });
@@ -73,7 +73,7 @@ describe('mountAddonRoutes', () => {
             const readsAfterFirst = spy.mock.calls.length;
             expect(listBuiltinAddons()).toBe(first);
             expect(spy.mock.calls.length).toBe(readsAfterFirst);
-            expect(first.map((a: { id: string }) => a.id)).toContain('industry-pack');
+            expect(first.map((a: { id: string }) => a.id)).toContain('utility-pack');
             spy.mockRestore();
         });
     });

@@ -31,14 +31,10 @@ function readNonNegativeMs(raw: string | undefined, fallback: number): number {
 export const LLM_TIMEOUTS = {
     /** 외부 키 검증의 1토큰 확인 호출 상한 (ms). 넘으면 "키 문제 아님"으로 본다. EXTERNAL_KEY_PING_TIMEOUT_MS */
     CREDENTIAL_PING_TIMEOUT_MS: parseInt(process.env.EXTERNAL_KEY_PING_TIMEOUT_MS || '15000', 10),
-    /** LLM 라우터 응답 대기 타임아웃 (ms) */
-    ROUTING_TIMEOUT_MS: 5000,
     /** Deep Research 개별 스크래핑 타임아웃 (ms) */
     SCRAPE_TIMEOUT_MS: 15000,
     /** 웹 스크래핑 기본 요청 타임아웃 (ms) */
     WEB_SCRAPE_TIMEOUT_MS: 30000,
-    /** 키워드 라우터 LLM 호출 타임아웃 (ms) — ROUTING_TIMEOUT_MS보다 높음 */
-    KEYWORD_ROUTING_TIMEOUT_MS: 10000,
     /** LLM 기반 쿼리 분류기 타임아웃 (ms) */
     CLASSIFIER_TIMEOUT_MS: 10000,
     /** fire-and-forget 메모리 추출 LLM 호출 타임아웃 (ms) */
