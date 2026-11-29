@@ -35,7 +35,7 @@ jest.mock('../runtime-ports/tool-runtime', () => ({
         onServerReady: jest.fn(), shutdown: jest.fn(),
     }),
 }));
-// env 파생 상수 고정 (jest .env 의존 테스트 방지): 턴 5, wall-clock 가드 off, 서브에이전트 도구 off
+// env 파생 상수 고정 (jest .env 의존 테스트 방지): 턴 5, wall-clock 가드 off
 jest.mock('../config/runtime-limits', () => {
     const actual = jest.requireActual('../config/runtime-limits');
     return {

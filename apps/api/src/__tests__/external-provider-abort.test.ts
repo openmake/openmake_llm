@@ -41,7 +41,7 @@ jest.mock('../services/chat-service/external-tool-exec', () => ({
     ...jest.requireActual('../services/chat-service/external-tool-exec'),
     recordExternalUsageFireAndForget: (...args: unknown[]) => mockRecordUsage(...args),
 }));
-// env 파생 상수 고정: 턴 5, wall-clock 가드 off, 서브에이전트·spawn off
+// env 파생 상수 고정: 턴 5, wall-clock 가드 off
 jest.mock('../config/runtime-limits', () => {
     const actual = jest.requireActual('../config/runtime-limits');
     return {
