@@ -9,7 +9,7 @@ jest.mock('../tool-selector', () => ({ selectRelevantTools: (_g: string, all: Ar
 jest.mock('../tool-selector-embedding', () => ({ selectRelevantToolsEmbedding: async () => [] }));
 jest.mock('../../../config/runtime-limits', () => {
     const actual = jest.requireActual('../../../config/runtime-limits');
-    return { ...actual, AGENT_TASK_LIMITS: { ...actual.AGENT_TASK_LIMITS, DYNAMIC_TOOLS_ENABLED: true, DYNAMIC_TOOLS_BUDGET: 40, DYNAMIC_TOOLS_MODE: 'keyword' } };
+    return { ...actual, AGENT_TASK_LIMITS: { ...actual.AGENT_TASK_LIMITS, DYNAMIC_TOOLS_BUDGET: 40, DYNAMIC_TOOLS_MODE: 'keyword' } };
 });
 
 import { assembleAgentTools } from '../tool-assembly';

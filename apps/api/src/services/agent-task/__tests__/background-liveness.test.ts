@@ -7,7 +7,7 @@ import * as live from '../background-liveness';
 
 const limits = AGENT_TASK_LIMITS as {
     LEASE_ENABLED: boolean; LEASE_SWEEP_MS: number;
-    SCHEDULES_ENABLED: boolean; SCHEDULE_TICK_MS: number;
+    SCHEDULE_TICK_MS: number;
     WATCHDOG_ENABLED: boolean; WATCHDOG_MS: number;
 };
 const saved = { ...limits };
@@ -16,7 +16,7 @@ const T0 = Date.UTC(2026, 9, 22, 0, 0, 0);
 beforeEach(() => {
     jest.useFakeTimers();
     jest.setSystemTime(T0);
-    Object.assign(limits, { LEASE_ENABLED: true, LEASE_SWEEP_MS: 30_000, SCHEDULES_ENABLED: true, SCHEDULE_TICK_MS: 60_000, WATCHDOG_ENABLED: true, WATCHDOG_MS: 60_000 });
+    Object.assign(limits, { LEASE_ENABLED: true, LEASE_SWEEP_MS: 30_000, SCHEDULE_TICK_MS: 60_000, WATCHDOG_ENABLED: true, WATCHDOG_MS: 60_000 });
     live.resetBackgroundLiveness(); // 실행·등록 기록을 비운다
 });
 afterEach(() => {
@@ -54,7 +54,6 @@ describe('getBackgroundLiveness', () => {
 
     it('꺼진 루프는 보지 않는다', () => {
         limits.LEASE_ENABLED = false;
-        limits.SCHEDULES_ENABLED = false;
         limits.WATCHDOG_ENABLED = false;
         const r = live.getBackgroundLiveness(T0 + 10 * 60_000);
         expect(r.loops.lease_sweep).toMatchObject({ enabled: false, ok: true });

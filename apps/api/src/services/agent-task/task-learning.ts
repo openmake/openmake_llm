@@ -54,7 +54,6 @@ export function renderLesson(s: LessonSource): string {
  * 유저 최근 terminal task 중 goal 유사도 상위 N 건(임계 이상, 자기 자신 제외).
  */
 export async function buildLearningBlock(userId: string, goal: string, excludeTaskId?: string): Promise<string> {
-    if (!AGENT_TASK_LIMITS.LEARNING_ENABLED) return '';
     try {
         const repo = new AgentTaskRepository(getPool());
         // 사람이 시킨 작업만 — 예약 실행과 환경 탓 실패(서버 재시작·모델 호출 오류)는 교훈 후보가 아니다.

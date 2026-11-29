@@ -13,7 +13,7 @@ const HOUR = 60 * 60 * 1000;
 /** 에이전트 작업 루프 플래그 — 등록 유예 테스트(#1478)가 바꾼다 */
 const mockAgentTaskLimits = {
     HITL_PARK_SWEEP_MS: 600_000, HITL_PARK_EXPIRE_SWEEP_MS: 60_000, LEASE_ENABLED: true, LEASE_SWEEP_MS: 30_000,
-    WATCHDOG_ENABLED: true, WATCHDOG_MS: 60_000, SCHEDULES_ENABLED: true, SCHEDULE_TICK_MS: 60_000,
+    WATCHDOG_ENABLED: true, WATCHDOG_MS: 60_000, SCHEDULE_TICK_MS: 60_000,
 };
 
 jest.mock('../../data/conversation-db', () => ({ startSessionCleanupScheduler: jest.fn(), stopSessionCleanupScheduler: jest.fn() }));
@@ -116,10 +116,10 @@ describe('startAllSchedulers — 루프 생존 유예는 등록 시각부터(#14
     });
 
     test('꺼진 루프는 등록하지 않는다 — 나중에 켜져도 등록 전이라 판정하지 않는다', async () => {
-        Object.assign(mockAgentTaskLimits, { LEASE_ENABLED: false, WATCHDOG_ENABLED: false, SCHEDULES_ENABLED: false });
+        Object.assign(mockAgentTaskLimits, { LEASE_ENABLED: false, WATCHDOG_ENABLED: false });
         await startAllSchedulers();
-        Object.assign(mockAgentTaskLimits, { LEASE_ENABLED: true, WATCHDOG_ENABLED: true, SCHEDULES_ENABLED: true });
+        Object.assign(mockAgentTaskLimits, { LEASE_ENABLED: true, WATCHDOG_ENABLED: true });
         const r = getBackgroundLiveness(Date.now() + HOUR);
-        for (const l of LOOPS) expect(r.loops[l]).toMatchObject({ enabled: true, lastRunAt: null, ok: true });
+        for (const l of ['lease_sweep', 'watchdog'] as const) expect(r.loops[l]).toMatchObject({ enabled: true, lastRunAt: null, ok: true });
     });
 });

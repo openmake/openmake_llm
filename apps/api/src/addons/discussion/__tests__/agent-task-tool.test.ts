@@ -11,6 +11,7 @@ jest.mock('../../../utils/logger', () => ({
 import { createTaskTools } from '../../../services/task-sandbox/tools';
 import { TaskPlan } from '../../../services/task-sandbox/planning';
 import type { TaskExecutor } from '../../../services/task-sandbox/executor';
+import { discussionChatIntegration } from '../chat-integration';
 import type { ContributedAgentTaskTool } from '../../../services/chat-service/turn-integrations';
 
 const fakeExecutor = { label: 'test', localWorkdir: null, exec: jest.fn() } as unknown as TaskExecutor;
@@ -51,25 +52,8 @@ describe('Agent Task — add-on 기여 도구', () => {
 });
 
 describe('discussion add-on 의 작업 도구 기여', () => {
-    const load = (flag: string | undefined) => {
-        const before = process.env.AGENT_TASK_DISCUSSION;
-        if (flag === undefined) delete process.env.AGENT_TASK_DISCUSSION; else process.env.AGENT_TASK_DISCUSSION = flag;
-        try {
-            let tools: ContributedAgentTaskTool[] = [];
-            jest.isolateModules(() => { tools = require('../chat-integration').discussionChatIntegration.agentTaskTools(); });
-            return tools;
-        } finally {
-            if (before === undefined) delete process.env.AGENT_TASK_DISCUSSION; else process.env.AGENT_TASK_DISCUSSION = before;
-        }
-    };
-
-    it('전용 플래그(AGENT_TASK_DISCUSSION)가 꺼져 있으면 기여하지 않는다 — 기본 OFF', () => {
-        expect(load(undefined)).toEqual([]);
-        expect(load('false')).toEqual([]);
-    });
-
-    it('플래그가 켜지면 start_discussion 을 기여하고, topic 이 없으면 오류를 돌려준다', async () => {
-        const tools = load('true');
+    it('start_discussion 을 기여하고, topic 이 없으면 오류를 돌려준다', async () => {
+        const tools: ContributedAgentTaskTool[] = discussionChatIntegration.agentTaskTools!();
         expect(tools.map(t => t.tool.name)).toEqual(['start_discussion']);
         expect((await tools[0].run({}, { userId: 'u1' })).isError).toBe(true);
     });
