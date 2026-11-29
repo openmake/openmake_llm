@@ -71,7 +71,7 @@ CI 모델 fixture는 네트워크·인증·채팅 연결 검증용입니다. 실
 `argv`는 신뢰된 운영자 설정이며 쉘 문자열로 평가하지 않습니다. **예시를 그대로 통과 검사로 사용하지 말고 실제 기능 시나리오를 지정**하세요. 모든 항목은 필수이며 빈 설정·미실행·실패는 검증 통과가 아닙니다. 검증 명령은 staging의 대상 앱에 맞는 테스트 계정을 사용해야 하며, CI 전용 `_test` DB fixture를 실사용 DB에 적용하지 않습니다.
 
 ```bash
-omk env pipeline staging                  # 설치 → 스모크 → 필수 검증 → hold
+omk env pipeline staging                  # 설치 → 스모크 → 필수 검증 → hold (승인된 커밋의 릴리스 메타데이터 커밋은 hold 없음)
 omk env pipeline staging --schedule '*/10 * * * *'
 omk env status staging
 # 사람이 staging을 실제로 사용하고 OK한 뒤, 확인했던 정확한 40자리 SHA로:
@@ -80,7 +80,7 @@ omk env approve staging --sha FULL_SHA --yes
 omk env verify staging --sha FULL_SHA --yes
 ```
 
-명령은 현재 HEAD·실행 중 빌드·디스크 빌드·고정 SHA·검증 결과가 일치하는지 검사합니다. 사람이 확인하는 중 자동 갱신을 허용하지 않습니다. 이전 통과 결과를 다른 SHA에 재사용하지 않습니다. 검증이 실패하면 local에 재현과 증거를 전달해 수정합니다. hold를 취소하고 재검증하려면 `omk env hold staging --release`를 명시적으로 실행합니다. 작업 잠금이 남으면 먼저 실행 중 프로세스를 확인하고 복구합니다.
+명령은 현재 HEAD·실행 중 빌드·디스크 빌드·고정 SHA·검증 결과가 일치하는지 검사합니다. 사람이 확인하는 중 자동 갱신을 허용하지 않습니다. 이전 통과 결과를 다른 SHA에 재사용하지 않습니다. 사람이 승인한 커밋 위에 버전·변경 로그 메타데이터만 더한 릴리스 커밋은 검증을 그대로 하되 hold를 걸지 않습니다(릴리스 게이트와 같은 규칙, 판정할 수 없으면 hold). 검증이 실패하면 local에 재현과 증거를 전달해 수정합니다. hold를 취소하고 재검증하려면 `omk env hold staging --release`를 명시적으로 실행합니다. 작업 잠금이 남으면 먼저 실행 중 프로세스를 확인하고 복구합니다.
 
 ## 릴리스 게이트와 운영
 
