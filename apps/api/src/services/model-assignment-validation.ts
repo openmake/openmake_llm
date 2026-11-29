@@ -16,6 +16,7 @@ import {
     createExternalProviderInstance,
     buildOAuthSessionPersist,
 } from '../providers/provider-router';
+import { summarizeProviderError } from '../providers/provider-error-summary';
 import { createClient } from '../llm';
 import { createLogger } from '../utils/logger';
 import { MODEL_PROBE } from '../config/model-defaults';
@@ -84,7 +85,7 @@ async function validateExternalAssignment(userId: string, fullId: string): Promi
         if (abort.signal.aborted) {
             return `'${fullId}' 모델이 ${Math.round(ASSIGNMENT_PROBE_TIMEOUT_MS / 1000)}초 안에 응답하지 않아 배정하지 않았습니다. 잠시 뒤 다시 시도하거나 다른 모델을 선택하세요`;
         }
-        return `'${fullId}' 모델은 현재 이 API 키로 응답하지 않습니다 (역할 수행 불가): ${msg.slice(0, 80)}`;
+        return `'${fullId}' 모델은 현재 이 API 키로 응답하지 않습니다 (역할 수행 불가): ${summarizeProviderError(msg)}`;
     }
     return null;
 }

@@ -93,6 +93,18 @@ describe('validateModelAssignment — 실호출 확인', () => {
         expect(await validateModelAssignment('3', 'nvidia:gone')).toContain('404 model not found');
     });
 
+    it('게이트웨이 표시에 밀려 이유가 잘리지 않는다', async () => {
+        streamChat.mockRejectedValue(new Error(
+            'OpenAI 호환 인증 실패: 403 litellm.APIError: APIError: OpenAIException - Error code: 403 - '
+            + "{'error': {'code': 'model_access_denied', 'message': '이 키로는 이 모델을 쓸 수 없습니다'}}"
+            + "\n\nLiteLLM: model group 'hasa/gone' failed with the error above. No fallback was attempted.\n",
+        ));
+        const reason = await validateModelAssignment('3', 'hasa:gone');
+        expect(reason).toContain('OpenAI 호환 인증 실패: 403 Error code: 403');
+        expect(reason).toContain('이 키로는 이 모델을 쓸 수 없습니다');
+        expect(reason).not.toMatch(/litellm/i);
+    });
+
     it('응답하면 통과', async () => {
         streamChat.mockResolvedValue({ content: 'pong' });
         expect(await validateModelAssignment('3', 'nvidia:ok')).toBeNull();
