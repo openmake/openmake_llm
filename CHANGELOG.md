@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.157.7](https://github.com/openmake/openmake_llm/compare/v1.157.6...v1.157.7) (2026-11-29)
+
+
+### 🐛 버그 수정
+
+* **env:** 승인한 커밋의 릴리스 메타데이터 커밋에는 staging hold 를 걸지 않는다 ([ecf037c](https://github.com/openmake/openmake_llm/commit/ecf037c8b456d6baf8089ae5b089af09bd7a7f99))
+
 ## [1.157.6](https://github.com/openmake/openmake_llm/compare/v1.157.5...v1.157.6) (2026-11-29)
 
 
