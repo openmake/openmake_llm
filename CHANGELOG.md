@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.157.2](https://github.com/openmake/openmake_llm/compare/v1.157.1...v1.157.2) (2026-11-29)
+
+
+### 🐛 버그 수정
+
+* **discussion:** 토론 출처에 무관한 문서가 붙지 않게 검색어·근거를 거른다 ([f55889f](https://github.com/openmake/openmake_llm/commit/f55889f98e7a118e18b67a85fdb975f4b528a54b))
+
 ## [1.157.1](https://github.com/openmake/openmake_llm/compare/v1.157.0...v1.157.1) (2026-11-29)
 
 
