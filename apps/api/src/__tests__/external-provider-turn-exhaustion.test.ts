@@ -34,14 +34,12 @@ jest.mock('../runtime-ports/tool-runtime', () => ({
         onServerReady: jest.fn(), shutdown: jest.fn(),
     }),
 }));
-// env 파생 상수 고정 (jest .env 의존 테스트 방지): 턴 5, wall-clock 가드 off, 서브에이전트 도구 off
+// env 파생 상수 고정 (jest .env 의존 테스트 방지): 턴 5, wall-clock 가드 off
 jest.mock('../config/runtime-limits', () => {
     const actual = jest.requireActual('../config/runtime-limits');
     return {
         ...actual,
         AGENT_LOOP_LIMITS: { ...actual.AGENT_LOOP_LIMITS, MAX_TURNS: 5, MAX_WALL_CLOCK_MS: 0 },
-        CHAT_SUBAGENT: { ...actual.CHAT_SUBAGENT, ENABLED: false },
-        AGENT_SPAWN: { ...actual.AGENT_SPAWN, ENABLED: false },
     };
 });
 
@@ -111,7 +109,8 @@ describe('External Provider — 턴 예산 소진 방어', () => {
     it('도구 호출 없이 즉시 답하면 추가 턴 없이 1회로 끝난다 (기존 동작 불변)', async () => {
         const calls: Array<{ hadTools: boolean }> = [];
         const resolved = makeResolved(calls);
-        // 첫 호출부터 도구 없이 답하도록: allowedTools 를 비워 tools 미전달 경로 사용
+        // 첫 호출부터 도구 없이 답하도록: 도구 미지원 모델 + allowedTools 비움(위임 도구는 도구 지원 모델에 항상 실린다)
+        resolved.provider.getCapabilities = () => ({ vision: false, toolCalling: false });
         const result = await streamFromExternalProvider(
             { currentUserContext: null, allowedTools: [] } as any,
             resolved,

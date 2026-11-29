@@ -1,5 +1,5 @@
 /**
- * 공통 Job 백그라운드 poller (Base·Add-on 통합 P07b, 2026-09-23) — `CAPABILITY_JOB_POLLER_ENABLED=true` 일 때만.
+ * 공통 Job 백그라운드 poller (Base·Add-on 통합 P07b, 2026-09-23).
  *
  * 한 tick: `claimDue`(lease + fencing token, SKIP LOCKED) → job 별로
  *   ① 실행 승인 재발급(job scope): 소유 add-on 이 꺼졌거나 상태를 알 수 없으면 네트워크 호출 없이 다음 주기로 미룬다
@@ -160,15 +160,14 @@ function defaultDeps(): PollerDeps {
     };
 }
 
-/** 부팅: 중단된 제출 복구(항상) + poller(플래그 ON 일 때만) */
-export async function startJobRuntime(): Promise<NodeJS.Timeout | null> {
+/** 부팅: 중단된 제출 복구 + poller */
+export async function startJobRuntime(): Promise<NodeJS.Timeout> {
     try {
         const n = await new JobRuntimeRepository(getPool()).recoverInterruptedSubmissions(JOB_RUNTIME.SUBMIT_RECOVERY_GRACE_MS);
         if (n > 0) logger.warn(`중단된 제출 ${n}건을 submission_unknown 으로 표시 — 자동 재제출하지 않습니다`);
     } catch (err) {
         logger.warn(`제출 복구 실패(계속): ${err instanceof Error ? err.message : String(err)}`);
     }
-    if (!JOB_RUNTIME.POLLER_ENABLED) return null;
     const deps = defaultDeps();
     let running = false;
     const timer = setInterval(() => {

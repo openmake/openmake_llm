@@ -17,7 +17,6 @@ import { SPAWN_AGENTS_TOOL_NAME } from '../agent-spawn/spawn-agents';
 import { LOOP_DETECTION, AGENT_LOOP_LIMITS, SPAWN_INTENT_PATTERNS, EXTERNAL_LLM_INPUT_TOKEN_BUDGET } from '../../config/runtime-limits';
 import { collectIntegrationSystemPromptParts, detectIntegrationIntents } from './turn-integrations';
 import { estimateMessageTokens, truncateMessagesPreservingSystem } from '../../llm/model-pool';
-import { AGENT_SPAWN } from '../../config/runtime-limits';
 import { buildExternalToolPlan, detectOrchestrationIntents, hasOrchestrationIntent } from './external-tool-plan';
 import { buildExternalMessages } from './external-messages';
 import { buildChatProvenance, classifyChatOutcome, recordChatRequestFireAndForget } from './chat-request-recorder';
@@ -94,8 +93,7 @@ export async function runExternalStream(
     const orchestration = detectOrchestrationIntents(req.message);
     // 병렬 위임 의도 — 매칭 턴에만 spawn_agents 사용 가이드를 주입한다 (도구는 상시 노출이나
     // description 의 보수적 경고 탓에 자발 채택이 0 이던 갭 보완).
-    const wantsSpawn = AGENT_SPAWN.ENABLED
-        && SPAWN_INTENT_PATTERNS.some((re) => re.test(req.message ?? ''));
+    const wantsSpawn = SPAWN_INTENT_PATTERNS.some((re) => re.test(req.message ?? ''));
 
 
     // 토큰 쿼터 정책(2026-07-26 결정): 이 경로는 LLMClient 를 우회하므로 로컬 쿼터

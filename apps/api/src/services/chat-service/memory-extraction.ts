@@ -119,14 +119,13 @@ export function isDuplicateMemory(content: string, existing: string[]): boolean 
 
 /**
  * 오케스트레이터 — user 메시지에서 자동 기억형성. 비차단·비throw(fire-and-forget 로 호출).
- * 플래그 OFF·guest·후보 없음·cap 초과 시 no-op.
+ * guest·후보 없음·cap 초과 시 no-op.
  */
 export async function autoFormMemories(params: { userId?: string; message: string; client?: LLMClient }): Promise<void> {
     const { userId, message, client } = params;
     if (!userId || userId === 'guest') return;
-    if (!MEMORY_EXTRACTION.heuristicEnabled && !MEMORY_EXTRACTION.llmEnabled) return;
     try {
-        const heur = MEMORY_EXTRACTION.heuristicEnabled ? extractHeuristicMemories(message) : [];
+        const heur = extractHeuristicMemories(message);
         const llm = MEMORY_EXTRACTION.llmEnabled && client ? await extractLLMMemories(client, message) : [];
         const candidates = [...new Set([...heur, ...llm])];
         if (candidates.length === 0) return;

@@ -38,7 +38,7 @@ router.get('/usage/summary', requireAuth, validateQuery(summaryQuerySchema), asy
 
 /**
  * 스킬 자동 선택(load_skill) 깔때기 + 이 서버 프로세스가 읽은 플래그 값.
- * flags 는 배포된 서버의 실제 값(SKILL_AUTO_SELECT_ENABLED 등)을 확인하는 용도다 — .env 파일이 아니라
+ * flags 는 배포된 서버의 실제 값(SKILL_OVERFLOW_OFFER_ENABLED 등)을 확인하는 용도다 — .env 파일이 아니라
  * 실행 중인 프로세스 기준이므로 재시작 전 변경은 반영되지 않는다.
  */
 router.get('/usage/auto-select', requireAuth, requireAdmin, validateQuery(summaryQuerySchema), asyncHandler(async (req: Request, res: Response) => {

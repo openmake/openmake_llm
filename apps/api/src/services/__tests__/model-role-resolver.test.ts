@@ -4,7 +4,6 @@ import type { UserModelRoleLookup } from '../model-role-resolver';
 // env 파생 config 고정 (requireActual + override 관행)
 const mockConfig = {
     llmDefaultModel: 'qwen3.6-35b-a3b',
-    userModelRolesEnabled: true,
 };
 jest.mock('../../config', () => ({
     ...jest.requireActual('../../config'),
@@ -72,7 +71,6 @@ const saved: Record<string, string | undefined> = {};
 beforeEach(() => {
     createdClients.length = 0;
     clearGlobalRolesCache();
-    mockConfig.userModelRolesEnabled = true;
     for (const k of ROLE_ENVS) {
         saved[k] = process.env[k];
         delete process.env[k];
@@ -197,17 +195,6 @@ describe('resolveRoleClient — 3단 폴백', () => {
         expect(r.degraded).toMatch(/조회 실패/);
     });
 
-    it('플래그 OFF → 사용자 매핑 무시 (회귀 무변화)', async () => {
-        mockConfig.userModelRolesEnabled = false;
-        const lookup = makeLookup('openrouter:openai/gpt-5');
-        const r = await resolveRoleClient('judge', {
-            userId: 'u1', userMappingLookup: lookup, externalKeysRepo: makeRepo(),
-        });
-        expect(lookup.getRoleModel).not.toHaveBeenCalled();
-        expect(r.source).toBe('default');
-        expect(r.providerId).toBe('local-llm');
-    });
-
     it('전역 env 에 외부 fullId + 서버 키 저장소 미주입 → 로컬 default 강등 + degraded', async () => {
         process.env.OMK_JUDGE_MODEL = 'openrouter:openai/gpt-5';
         const r = await resolveRoleClient('judge');
@@ -268,8 +255,7 @@ describe('resolveRoleClient — 서버 공용 키 (전역 티어, Phase A)', () 
         expect(r.degraded).toMatch(/잠금 상태/);
     });
 
-    it('사용자 매핑 플래그 OFF 여도 서버 티어 동작 (운영자 opt-in 독립)', async () => {
-        mockConfig.userModelRolesEnabled = false;
+    it('사용자 매핑 없이도 서버 티어 동작 (운영자 opt-in)', async () => {
         process.env.OMK_JUDGE_MODEL = 'openrouter:openai/gpt-5';
         const r = await resolveRoleClient('judge', { serverKeysRepo: makeServerRepo() });
         expect(r.providerId).toBe('openrouter');

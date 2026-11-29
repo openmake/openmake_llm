@@ -15,18 +15,11 @@ import * as path from 'path';
 
 const useReal = process.argv.includes('--real');
 
-/** mock 운영 플래그 프로필 — 운영 .env 에서 도구 노출에 영향을 주는 값(2026-09-17 기준) */
-const MOCK_PROFILE_ENV: Readonly<Record<string, string>> = {
-    ORCHESTRATION_AUTO_DISPATCH: 'true',
-    REPORT_PIPELINE_ENABLED: 'true',
-};
-
 if (useReal) {
     require('dotenv').config({ path: path.resolve(__dirname, '../../../../.env') });
 } else {
     process.env.NODE_ENV ??= 'test';
     process.env.JWT_SECRET ??= 'omk-eval-tools-offline-placeholder-secret-0000';
-    for (const [k, v] of Object.entries(MOCK_PROFILE_ENV)) process.env[k] ??= v;
 }
 
 import type { EvaluationSummary } from './types';

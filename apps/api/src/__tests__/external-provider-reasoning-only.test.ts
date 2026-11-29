@@ -35,14 +35,12 @@ jest.mock('../runtime-ports/tool-runtime', () => ({
         onServerReady: jest.fn(), shutdown: jest.fn(),
     }),
 }));
-// env 파생 상수 고정 (jest .env 의존 테스트 방지): 턴 5, wall-clock 가드 off, 서브에이전트 도구 off
+// env 파생 상수 고정 (jest .env 의존 테스트 방지): 턴 5, wall-clock 가드 off
 jest.mock('../config/runtime-limits', () => {
     const actual = jest.requireActual('../config/runtime-limits');
     return {
         ...actual,
         AGENT_LOOP_LIMITS: { ...actual.AGENT_LOOP_LIMITS, MAX_TURNS: 5, MAX_WALL_CLOCK_MS: 0 },
-        CHAT_SUBAGENT: { ...actual.CHAT_SUBAGENT, ENABLED: false },
-        AGENT_SPAWN: { ...actual.AGENT_SPAWN, ENABLED: false },
     };
 });
 

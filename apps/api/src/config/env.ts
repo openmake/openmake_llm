@@ -124,8 +124,6 @@ export interface EnvConfig {
     extensionCatalogIndexEnabled: boolean;
     /** vLLM `--reasoning-parser` 미설정 환경 등에서 extra_body.reasoning_effort 거절 방지 토글. */
     llmEnableReasoningEffort: boolean;
-    /** 사용자별 역할→모델 매핑(model_assignments scope=userId) 사용 토글 (기본 false=전역 env/default 만). */
-    userModelRolesEnabled: boolean;
     /** thinking 요약 헤드라인 생성 토글 (기본 true — 'summary' role 모델 1회 호출). */
     thinkingSummaryEnabled: boolean;
     /** Tail 라우팅 셰도우 모드 — 게이트 결정을 계산/적재만 하고 실행은 바꾸지 않음 (기본 false). */
@@ -322,7 +320,6 @@ export function loadConfig(): EnvConfig {
         EXTENSION_CATALOG_SYNC_INTERVAL_MS: env('EXTENSION_CATALOG_SYNC_INTERVAL_MS'),
         EXTENSION_CATALOG_INDEX_ENABLED: env('EXTENSION_CATALOG_INDEX_ENABLED'),
         LLM_ENABLE_REASONING_EFFORT: env('LLM_ENABLE_REASONING_EFFORT'),
-        USER_MODEL_ROLES_ENABLED: env('USER_MODEL_ROLES_ENABLED'),
         THINKING_SUMMARY_ENABLED: env('THINKING_SUMMARY_ENABLED'),
         TAIL_ROUTING_SHADOW_ENABLED: env('TAIL_ROUTING_SHADOW_ENABLED'),
         TAIL_ROUTING_STAGE2B_ENABLED: env('TAIL_ROUTING_STAGE2B_ENABLED'),
@@ -475,7 +472,6 @@ export function loadConfig(): EnvConfig {
             ? Number(parsed.EXTENSION_CATALOG_SYNC_INTERVAL_MS)
             : DEFAULT_CONFIG.extensionCatalogSyncIntervalMs,
         llmEnableReasoningEffort: (parsed.LLM_ENABLE_REASONING_EFFORT ?? 'false').toLowerCase() === 'true',
-        userModelRolesEnabled: (parsed.USER_MODEL_ROLES_ENABLED ?? 'false').toLowerCase() === 'true',
         thinkingSummaryEnabled: (parsed.THINKING_SUMMARY_ENABLED ?? 'true').toLowerCase() === 'true',
         tailRoutingShadowEnabled: (parsed.TAIL_ROUTING_SHADOW_ENABLED ?? 'false').toLowerCase() === 'true',
         tailRouting2bEnabled: (parsed.TAIL_ROUTING_STAGE2B_ENABLED ?? 'false').toLowerCase() === 'true',

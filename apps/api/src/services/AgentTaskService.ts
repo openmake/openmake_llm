@@ -20,7 +20,7 @@ import { initAgentRoleState, defaultAgentClient, runStateOf } from './agent-task
 import { getToolRuntime } from '../runtime-ports/tool-runtime';
 
 import { getUnifiedDatabase } from '../data/models/unified-database';
-import { AGENT_TASK_LIMITS, AGENT_SPAWN } from '../config/runtime-limits';
+import { AGENT_TASK_LIMITS } from '../config/runtime-limits';
 import { emitAgentTaskProgress } from '../utils/event-bus';
 import { getAgentTaskStuckNudge, getTaskSandboxGuidance, getLocalExecutorGuidance, getWorktreeIsolationNote } from '../prompts/agent-task-prompt';
 import { syncWorktreeIsolationNote } from '../prompts/agent-task-isolation-note';
@@ -273,14 +273,12 @@ export class AgentTaskService {
                         onPausedMs: (ms) => { pausedMs += ms; },
                         ...buildSubagentApprovalHooks({ userId, taskId, update, getCurStatus: () => curStatus, getTaskRuntime: () => taskRuntime }),
                     });
-                    // 병렬 fan-out(spawn_agents) — 플래그 ON 시에만 도구 노출(undefined 면 미노출).
-                    const spawnFn = AGENT_SPAWN.ENABLED
-                        ? buildTaskSpawnFn({
-                            client: this.client, userId, taskId, userCtx, sandboxCfg, mcpTools: subagentMcpTools, signal,
-                            onTokens: (n, m) => { totalTokens += n; cacheUsage.add(m); }, remainingTokens: () => AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS - totalTokens,
-                            onPausedMs: (ms) => { pausedMs += ms; },
-                        })
-                        : undefined;
+                    // 병렬 fan-out(spawn_agents)
+                    const spawnFn = buildTaskSpawnFn({
+                        client: this.client, userId, taskId, userCtx, sandboxCfg, mcpTools: subagentMcpTools, signal,
+                        onTokens: (n, m) => { totalTokens += n; cacheUsage.add(m); }, remainingTokens: () => AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS - totalTokens,
+                        onPausedMs: (ms) => { pausedMs += ms; },
+                    });
                     // add-on 이 기여한 작업 도구 노출은 상태 캐시(동기)로 거른다 — 이 프로세스에 채팅 턴이 없어도 최신 캐시를 보게 먼저 적재한다.
                     await ensureAddonStates();
                     taskRuntime = new TaskRuntime(taskId, userId, sandboxCfg, delegateFn, spawnFn, remoteExecutor, goal);

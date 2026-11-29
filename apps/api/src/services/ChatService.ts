@@ -204,8 +204,7 @@ export class ChatService {
     /**
      * 스킬 자동 호출(LLM self-select) — load_skill 도구에 active 스킬 카탈로그를 주입한다.
      *
-     * - SKILL_AUTO_SELECT_ENABLED!='true' (기본): load_skill 을 노출 목록에서 제거(기능 OFF).
-     * - ON: active 스킬을 "이름: 설명" 카탈로그로 만들어 load_skill description 에 붙여
+     * - active 스킬을 "이름: 설명" 카탈로그로 만들어 load_skill description 에 붙여
      *   request-scoped 로 교체. 모델이 카탈로그에서 관련 스킬을 골라 load_skill 호출.
      * - 이미 주입된 바인딩 스킬(reqCtx.skillBindings)은 카탈로그에서 제외(dedup).
      * - 카탈로그가 비거나 오류면 load_skill 제거(graceful) — 채팅 흐름 무영향.

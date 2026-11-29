@@ -59,7 +59,7 @@ export function createDelegationTools(
     };
 
     // ── 병렬 fan-out: spawn_agents — 독립 하위 작업 N개 병렬 위임 (services/agent-spawn).
-    //    AGENT_SPAWN.ENABLED 시에만 AgentTaskService 가 spawn 을 전달 → 미전달이면 도구 자체 미노출. ──
+    //    spawn 이 전달되지 않으면 도구 자체를 노출하지 않는다. ──
     const spawnAgentsTool: MCPToolDefinition = {
         tool: {
             name: SPAWN_AGENTS_TOOL_NAME,

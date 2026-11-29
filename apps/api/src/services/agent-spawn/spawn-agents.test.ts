@@ -10,7 +10,6 @@ import type { TaskSandboxConfig } from '../../config/task-sandbox';
 jest.mock('../../config/runtime-limits', () => ({
     ...jest.requireActual('../../config/runtime-limits'),
     AGENT_SPAWN: {
-        ENABLED: true,
         MAX_PARALLEL: 2,
         MAX_TASKS_PER_CALL: 3,
         MAX_CALLS_PER_MESSAGE: 1,

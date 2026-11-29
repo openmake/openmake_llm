@@ -23,8 +23,6 @@ export const CHAT_ASK_USER = {
 
 /** 채팅 서브에이전트(delegate_expert) — 채팅 도구 루프에서 전문가 위임(depth=1 tool-loop). */
 export const CHAT_SUBAGENT = {
-    /** 기본 OFF — 지연(위임 1회 = 서브 LLM 최대 3턴) UX 영향을 관찰 후 조정. CHAT_SUBAGENT_ENABLED=true. */
-    ENABLED: process.env.CHAT_SUBAGENT_ENABLED === 'true',
     /** 메시지당 위임 호출 캡(남용·지연 억제, 기본 1). CHAT_SUBAGENT_MAX_CALLS. */
     MAX_CALLS: parseInt(process.env.CHAT_SUBAGENT_MAX_CALLS || '1', 10),
 } as const;
@@ -32,8 +30,6 @@ export const CHAT_SUBAGENT = {
 /** 병렬 서브에이전트 fan-out(spawn_agents) — 하위 작업 N 개를 병렬 위임하는 범용 오케스트레이션.
  *  채팅·에이전트 작업 양 경로 공용 (services/agent-spawn). depth=1 — 서브가 재위임 불가. */
 export const AGENT_SPAWN = {
-    /** 기본 OFF — GPU 처리량 분할·지연 영향을 벤치 후 운영 활성화(사용자). AGENT_SPAWN_ENABLED=true. */
-    ENABLED: process.env.AGENT_SPAWN_ENABLED === 'true',
     /** 동시 실행 서브에이전트 수(기본 2) — vLLM 동시성 벤치 결과로 조정. AGENT_SPAWN_MAX_PARALLEL. */
     MAX_PARALLEL: parseInt(process.env.AGENT_SPAWN_MAX_PARALLEL || '2', 10),
     /** 1회 호출당 태스크 상한(기본 4) — 초과분은 잘라내고 결과에 명시(silent cap 금지). AGENT_SPAWN_MAX_TASKS. */
@@ -61,8 +57,6 @@ export const AGENT_SPAWN = {
  *    그대로 타고, 토론은 축소 프로파일(전문가 수·라운드 캡)로 실행.
  */
 export const ORCHESTRATION_DISPATCH = {
-    /** 기본 OFF — 셰도우 관찰(노출·호출 로그) 후 운영 활성화. ORCHESTRATION_AUTO_DISPATCH=true. */
-    ENABLED: process.env.ORCHESTRATION_AUTO_DISPATCH === 'true',
     /** 도구 결과 문자열 캡 — 토론 합성 결과의 컨텍스트 폭주 방지. */
     RESULT_CAP_CHARS: parseInt(process.env.ORCH_RESULT_CAP_CHARS || '8000', 10),
     /** 메시지당 오케스트레이션 도구 호출 캡(종류 무관 합산, 기본 1). */
@@ -531,11 +525,9 @@ export const GENERATED_ARTIFACT_LIMITS = {
 export const SERVER_KEY_MEDIA_RESERVE_TOKENS = parseInt(process.env.SERVER_KEY_MEDIA_RESERVE_TOKENS || '1000', 10);
 
 /**
- * 공통 Job Runtime(P07/P07b) — 백그라운드 poller 는 기본 OFF(lease·재시작·중복 실행자 시험을 통과한 뒤 켠다).
- * 꺼져 있으면 종전처럼 다음 요청이 같은 job 을 재조회한다. 부팅 복구(submitting → submission_unknown)는 항상 돈다.
+ * 공통 Job Runtime(P07/P07b) — 백그라운드 poller 와 부팅 복구(submitting → submission_unknown)가 항상 돈다.
  */
 export const JOB_RUNTIME = {
-    POLLER_ENABLED: process.env.CAPABILITY_JOB_POLLER_ENABLED === 'true',
     POLL_INTERVAL_MS: parseInt(process.env.CAPABILITY_JOB_POLL_INTERVAL_MS || '30000', 10),
     LEASE_TTL_MS: parseInt(process.env.CAPABILITY_JOB_LEASE_TTL_MS || '120000', 10),
     BATCH: parseInt(process.env.CAPABILITY_JOB_POLL_BATCH || '5', 10),
