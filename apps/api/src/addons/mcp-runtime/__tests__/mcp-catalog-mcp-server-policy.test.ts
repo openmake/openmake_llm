@@ -60,7 +60,7 @@ const KEYS = ['EXTENSION_MCP_SERVER_POLICY_ENFORCED', 'EXTENSION_MCP_SERVER_POLI
 const ORIGINAL = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
 function setEnv(vars: Partial<Record<typeof KEYS[number], string>>) {
     for (const k of KEYS) delete process.env[k];
-    Object.assign(process.env, vars);
+    Object.assign(process.env, { EXTENSION_MCP_SERVER_POLICY_ENFORCED: 'false', ...vars });
     resetConfig();
 }
 afterEach(() => {
