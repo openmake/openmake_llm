@@ -333,7 +333,7 @@ describe('startDiscussion() - enableFactCheck 설정', () => {
 
         const result = await engine.startDiscussion('주제', webSearchFn);
 
-        expect(webSearchFn).toHaveBeenCalledWith('주제', { maxResults: expect.any(Number) });
+        expect(webSearchFn).toHaveBeenCalledWith('주제', { maxResults: expect.any(Number), minTermRelevance: expect.any(Number) });
         expect(result.factChecked).toBe(true);
 
         // 합성(generateResponse) 호출 중 하나에 검색 결과가 근거 자료로 포함되어야 함

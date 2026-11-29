@@ -58,6 +58,19 @@ function tokenizeQueryTerms(query: string): string[] {
     );
 }
 
+/** 조사 내성 변형 — 3자 이상 단어는 마지막 글자를 뗀 형태도 본다 */
+function termVariants(term: string): string[] {
+    return term.length >= 3 ? [term, term.slice(0, -1)] : [term];
+}
+
+/** 백과를 보장 포함할 만큼 주제와 맞는가 — 제목에 쿼리 단어가 있거나 본문이 쿼리 단어를 충분히 덮는다 */
+function isRelevantReference(terms: string[], result: SearchResult): boolean {
+    if (terms.length === 0) return true;
+    const title = (result.title || '').toLowerCase();
+    return terms.some((t) => termVariants(t).some((v) => title.includes(v)))
+        || computeTermRelevance(terms, result) >= SEARCH_RELIABILITY.MIN_REFERENCE_TERM_RELEVANCE;
+}
+
 /**
  * 결과의 제목/스니펫이 쿼리 단어를 얼마나 포함하는지 0.0~1.0 으로 산출.
  * - 제목 매칭은 강한 신호(1.0), 스니펫만 매칭은 0.5.
@@ -69,15 +82,15 @@ function computeTermRelevance(terms: string[], result: SearchResult): number {
     const body = `${title} ${(result.snippet || '').toLowerCase()}`;
     let score = 0;
     for (const t of terms) {
-        const variants = t.length >= 3 ? [t, t.slice(0, -1)] : [t];
+        const variants = termVariants(t);
         if (variants.some((v) => title.includes(v))) score += 1.0;
         else if (variants.some((v) => body.includes(v))) score += 0.5;
     }
     return Math.min(1, score / terms.length);
 }
 
-export async function performWebSearch(query: string, options: { maxResults?: number; globalSearch?: boolean; language?: string; signal?: AbortSignal; preferRecent?: boolean; /** 원장 귀속 사용자(F25 PR-4) — 있으면 tool.web_search 1건 기록 */ costUserId?: string } = {}): Promise<SearchResult[]> {
-    const { maxResults = 30, globalSearch = true, signal, preferRecent = false } = options;
+export async function performWebSearch(query: string, options: { maxResults?: number; globalSearch?: boolean; language?: string; signal?: AbortSignal; preferRecent?: boolean; /** 쿼리 단어 관련도(0~1) 하한 — 미만인 결과는 버린다(기본 0 = 거르지 않음). 적은 수의 근거만 쓰는 호출부용 */ minTermRelevance?: number; /** 원장 귀속 사용자(F25 PR-4) — 있으면 tool.web_search 1건 기록 */ costUserId?: string } = {}): Promise<SearchResult[]> {
+    const { maxResults = 30, globalSearch = true, signal, preferRecent = false, minTermRelevance = 0 } = options;
     const language = resolveSearchLanguage(query, options.language);
 
     // 쿼리 길이 캡 — 장문 프롬프트 전체가 쿼리로 흘러오면 provider URI 한도에 걸린다
@@ -194,12 +207,17 @@ export async function performWebSearch(query: string, options: { maxResults?: nu
                 combinedScore += SEARCH_RELIABILITY.RECENCY_NEWS_BOOST;
             }
         }
-        return { result, combinedScore };
+        return { result, combinedScore, termRelevance };
     });
 
     scored.sort((a, b) => b.combinedScore - a.combinedScore);
 
-    const sortedResults = scored.map(s => s.result);
+    const sortedResults = scored
+        .filter(s => s.termRelevance >= minTermRelevance)
+        .map(s => s.result);
+    if (minTermRelevance > 0 && sortedResults.length < scored.length) {
+        logger.info(`관련도 ${minTermRelevance} 미만 ${scored.length - sortedResults.length}개 제외`);
+    }
     let ranked = applyPerDomainCap(
         sortedResults,
         maxResults,
@@ -223,7 +241,7 @@ export async function performWebSearch(query: string, options: { maxResults?: nu
         return ranked;
     }
     // 사실성 보강: 백과/레퍼런스 소스가 컷오프에서 누락되면 보장 포함 (현직 인물·직책 등 사실 질문 정확도)
-    return ensureReferenceResults(ranked, sortedResults, maxResults);
+    return ensureReferenceResults(ranked, sortedResults, maxResults, queryTerms);
 }
 
 /**
@@ -235,12 +253,17 @@ export async function performWebSearch(query: string, options: { maxResults?: nu
  *
  * @param ranked - applyPerDomainCap 적용 후 최종 후보 (점수 내림차순)
  * @param sortedResults - 점수 내림차순 전체 결과 풀
+ * 주제와 무관한 백과 문서는 보장하지 않는다 — 제목에 쿼리 단어가 있거나 본문이 쿼리 단어를 충분히 덮는 것만 넣는다
+ * ('주 4일 근무제' 질의에 '대한민국'·'미국 대통령 선거' 문서가 상위를 차지했다, 2026-11-29 실측).
+ *
  * @param maxResults - 최종 최대 개수
+ * @param queryTerms - 지시어를 뺀 쿼리 단어
  */
 function ensureReferenceResults(
     ranked: SearchResult[],
     sortedResults: SearchResult[],
     maxResults: number,
+    queryTerms: string[],
 ): SearchResult[] {
     const min = SEARCH_RELIABILITY.MIN_REFERENCE_RESULTS;
     if (min <= 0) return ranked;
@@ -259,7 +282,7 @@ function ensureReferenceResults(
 
     const inRanked = new Set(ranked.map(r => r.url));
     const additions = sortedResults
-        .filter(r => isReference(r) && !inRanked.has(r.url))
+        .filter(r => isReference(r) && !inRanked.has(r.url) && isRelevantReference(queryTerms, r))
         .slice(0, min - have);
     if (additions.length === 0) return ranked;
 
