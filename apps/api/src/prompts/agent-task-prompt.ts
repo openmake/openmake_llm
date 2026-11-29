@@ -75,7 +75,7 @@ export function getAgentTaskSystemPrompt(): string {
 }
 
 /**
- * 병렬 분담 안내 — `spawn_agents` 가 도구 목록에 실릴 때만 붙인다(`AGENT_SPAWN.ENABLED`).
+ * 병렬 분담 안내 — `spawn_agents` 가 도구 목록에 실릴 때만 붙인다.
  *
  * 도구는 작업 경로에서 이미 상시 노출되는데 시스템 프롬프트에 병렬 위임 언급이 전혀 없어,
  * 모델이 존재를 알면서도 고르지 않았다(운영 실측: 30일 호출 0건, 반면 유도 문구가 있는 채팅

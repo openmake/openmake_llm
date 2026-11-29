@@ -154,7 +154,7 @@ export const envSchema = z
         EXTERNAL_MODEL_POLICY: z.string().optional(),
         /** 로컬 브라우저 사이트 허용 목록 JSON(Companion P2) — 승인 없이 입력을 허용할 사이트. 형식 검증은 registry */
         BROWSER_SITE_POLICY: z.string().optional(),
-        /** 확장 원본 정책(M2, opt-in) — 해석·검증은 config/extension-source-policy · system-settings-registry */
+        /** 확장 원본 정책(M2, 기본 켜짐) — 해석·검증은 config/extension-source-policy · system-settings-registry */
         EXTENSION_SOURCE_POLICY_ENFORCED: z.string().optional(),
         EXTENSION_INSTALL_PREVIEW_ENABLED: z.string().optional(),
         EXTENSION_OCI_INSTALL_ENABLED: z.string().optional(),
@@ -172,7 +172,7 @@ export const envSchema = z
         STORAGE_GENERATED_DAILY_SNAPSHOT_ENABLED: z.string().optional(),
         EXTENSION_ARBITRARY_URL_INSTALL: z.string().optional(),
         EXTENSION_SOURCE_POLICY: z.string().optional(),
-        /** 확장 MCP 서버 정책(§8-3, opt-in) — 해석·검증은 config/extension-mcp-server-policy · system-settings-registry */
+        /** 확장 MCP 서버 정책(§8-3, 기본 켜짐) — 해석·검증은 config/extension-mcp-server-policy · system-settings-registry */
         EXTENSION_MCP_SERVER_POLICY_ENFORCED: z.string().optional(),
         EXTENSION_MCP_SERVER_POLICY: z.string().optional(),
         /** 확장 카탈로그 주기 동기화(M4, opt-in) — 해석은 config/env, 검증은 system-settings-registry */
@@ -188,13 +188,6 @@ export const envSchema = z
          */
         LLM_ENABLE_REASONING_EFFORT: z.string().default('false'),
         /**
-         * 사용자별 역할→모델 매핑 (Role-based Multi-Agent Orchestration) 토글.
-         * 'true' 면 로그인 사용자의 model_assignments(scope=userId) 매핑을 role 해석 1순위로 사용
-         * (외부 모델은 BYOK 키 필요, 실패 시 전역 env → 로컬 default 로 fail-open 폴백).
-         * 'false'(기본) 면 현행 동작과 동일 — 전역 env/default 만 사용.
-         */
-        USER_MODEL_ROLES_ENABLED: z.string().default('false'),
-        /**
          * thinking 요약 헤드라인 (클로드 웹식) — 생각 종료 시 'summary' role 모델이
          * 한 줄 요약을 생성해 WS thinking_summary 이벤트로 전송. 'false' 면 헤드라인 없이
          * 타임라인 UI 만 표시 (요약 LLM 호출 없음).
@@ -209,7 +202,7 @@ export const envSchema = z
          */
         TAIL_ROUTING_STAGE2B_ENABLED: z.string().default('false'),
         SEARCH_SEMANTIC_RERANK_SHADOW: z.string().default('false'),
-        SEARCH_SEMANTIC_RERANK_ENABLED: z.string().default('false'),
+        SEARCH_SEMANTIC_RERANK_ENABLED: z.string().default('true'),
         /**
          * LiteLLM 통합 게이트웨이로 inference 를 라우팅할 외부 provider id 콤마 목록
          * (예: 'openrouter,ollama-cloud,nvidia'). 빈값(기본) = 전부 direct.

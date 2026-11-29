@@ -1,6 +1,6 @@
 /**
  * 위임·서브에이전트(delegate / spawn_agents) 계약 설정 — 종료 사유 전달, 끝난 결과 재사용, 입력 품질 검사, 결과 형식 계약.
- * 병렬 위임 자체의 on/off·동시 수·결과 예산은 AGENT_SPAWN(runtime-limits)에 있다.
+ * 병렬 위임의 동시 수·결과 예산은 AGENT_SPAWN(runtime-limits)에 있다.
  *
  * @module config/agent-task-delegation
  */
@@ -48,7 +48,7 @@ export const AGENT_DELEGATION = {
      * 서브에이전트 실행 경로(runSubagent, 도구 없이 최종 답 단계)로 각 4회 돌렸다. 첫 응답 준수 19/20, 교정 1회 뒤 20/20.
      * 어긋난 1건은 배열을 객체로 감싼 답이었고 교정 요청으로 고쳐졌다. 첫 응답 20건 중 17건은 JSON 만, 3건은 코드 울타리에
      * 담겨 왔다(둘 다 추출된다). 도구를 쓴 뒤의 최종 답과 큰 스키마(상한 4000자 근처)는 재지 않았다.
-     * 도구 스키마 증가: spawn_agents 정의가 736자 → 887자(추정 +88토큰) — 병렬 위임(AGENT_SPAWN_ENABLED, 기본 꺼짐)이
+     * 도구 스키마 증가: spawn_agents 정의가 736자 → 887자(추정 +88토큰) — 병렬 위임(spawn_agents)이
      * 켜져 있을 때만 실린다.
      */
     OUTPUT_SCHEMA_ENABLED: process.env.AGENT_DELEGATION_OUTPUT_SCHEMA !== 'false',

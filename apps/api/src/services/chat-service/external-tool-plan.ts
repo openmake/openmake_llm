@@ -8,7 +8,7 @@
  *
  * - distractor 억제: 아티팩트/보고서 의도 → always-on 조회 도구 제외 (2026-06-23 통제실험)
  * - 통합(add-on) 의도 → 그 통합의 도구 강제(tool_choice), 명시 검색 의도 → web_search 강제
- * - 서브에이전트: delegate_expert(CHAT_SUBAGENT) · spawn_agents(AGENT_SPAWN)
+ * - 서브에이전트: delegate_expert · spawn_agents
  * - 오케스트레이션 자동 배정(Stage 1): 토론/작업위임 의도 프리필터 매칭 시에만
  *   start_discussion / delegate_agent_task 노출 (상시 노출 금지 — 도구폭주 방지)
  *
@@ -17,8 +17,8 @@
 import { getActiveChatTurnIntegrations } from './turn-integrations';
 import {
     EXTERNAL_LLM_TOOL_BLACKLIST, ARTIFACT_REQUEST_SUPPRESSED_TOOLS, ARTIFACT_INTENT_PATTERNS,
-    WEB_SEARCH_INTENT_PATTERNS, REPORT_PIPELINE, REPORT_INTENT_PATTERNS,
-    CHAT_SUBAGENT, AGENT_SPAWN, ORCHESTRATION_DISPATCH, TASK_DELEGATE_INTENT_PATTERNS,
+    WEB_SEARCH_INTENT_PATTERNS, REPORT_INTENT_PATTERNS,
+    TASK_DELEGATE_INTENT_PATTERNS,
     SPAWN_INTENT_PATTERNS, CHAT_TOOL_INTENT_GATE_ENABLED,
     PLAN_INTENT_PATTERNS, CHAT_ASK_USER,
 } from '../../config/runtime-limits';
@@ -45,7 +45,6 @@ export function hasOrchestrationIntent(o: OrchestrationIntents | undefined): boo
 
 /** PURE: 오케스트레이션 자동 배정 의도 감지 — 프롬프트 가이드 주입과 도구 노출이 공유. */
 export function detectOrchestrationIntents(message: string | undefined): OrchestrationIntents {
-    if (!ORCHESTRATION_DISPATCH.ENABLED) return { contributedTools: [], taskDelegate: false };
     const msg = message ?? '';
     return {
         contributedTools: contributedOrchestrationTools().filter((t) => t.detectIntent(msg)).map((t) => t.name),
@@ -59,7 +58,7 @@ export function detectOrchestrationIntents(message: string | undefined): Orchest
  */
 export function isArtifactIntentTurn(req: Pick<ChatMessageRequest, 'message' | 'artifactMode'>): boolean {
     const msg = req.message ?? '';
-    const wantsReport = REPORT_PIPELINE.ENABLED && REPORT_INTENT_PATTERNS.some((re) => re.test(msg));
+    const wantsReport = REPORT_INTENT_PATTERNS.some((re) => re.test(msg));
     return req.artifactMode === true || wantsReport || ARTIFACT_INTENT_PATTERNS.some((re) => re.test(msg));
 }
 
@@ -100,13 +99,13 @@ export function buildExternalToolPlan(params: {
                 && !(wantsArtifact && ARTIFACT_REQUEST_SUPPRESSED_TOOLS.includes(t.function.name))))
         : [];
     // 채팅 서브에이전트(chat-delegate): 전문가 위임 도구 노출 — 스키마 +1 은 문법 컴파일 무해.
-    if (CHAT_SUBAGENT.ENABLED && toolCalling) {
+    if (toolCalling) {
         tools.push(buildChatDelegateTool());
     }
     // 병렬 서브에이전트 fan-out(spawn_agents): 독립 하위 작업 N개 병렬 위임 — agent-spawn 공용 모듈.
     // spawn_agents 는 병렬 위임 의도(SPAWN_INTENT_PATTERNS) 턴에만 — 가이드 주입과 같은 게이트.
     // 게이트 OFF(CHAT_TOOL_INTENT_GATE_ENABLED=false) 면 종전대로 상시 노출.
-    if (AGENT_SPAWN.ENABLED && toolCalling
+    if (toolCalling
         && (!CHAT_TOOL_INTENT_GATE_ENABLED || SPAWN_INTENT_PATTERNS.some((re) => re.test(req.message ?? '')))) {
         tools.push(buildSpawnAgentsTool());
     }

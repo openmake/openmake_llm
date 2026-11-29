@@ -108,16 +108,14 @@ export class TaskRuntime {
         this.executor = executor ?? new TaskSandbox(taskId, cfg);
         this.seedPlanFromGoal(goal);
         // #1 절차 스킬: 저장/조회 훅은 스킬 포트가 userId 로 바인딩해 준다(재생 실행은 tools.ts 가 sandbox 로 수행).
-        // 플래그 OFF 이거나 스킬 add-on 이 없으면 미노출.
-        const procedural: ProceduralHooks | undefined = AGENT_TASK_LIMITS.PROCEDURAL_SKILLS_ENABLED
-            ? getSkillRuntime().proceduralHooks(this.userId)
-            : undefined;
+        // 스킬 add-on 이 없으면 미노출.
+        const procedural: ProceduralHooks | undefined = getSkillRuntime().proceduralHooks(this.userId);
         this.loadProcedure = procedural?.load;
         // Computer Use Stage 0: browser 액션 계측을 taskId/userId 로 바인딩해 주입(fire-and-forget).
         const browserMetrics = AGENT_TASK_LIMITS.BROWSER_METRICS_ENABLED
             ? (stdout: string) => recordBrowserMetric(this.taskId, this.userId, stdout)
             : undefined;
-        // 갭 C: add-on 이 기여한 작업 도구(예: 복수 전문가 토론). 노출 여부(플래그)는 add-on 이 판단한다 —
+        // 갭 C: add-on 이 기여한 작업 도구(예: 복수 전문가 토론). 노출 여부는 add-on 이 판단한다 —
         // 작업 도구는 고정 관리되며 기여분만큼 늘어난다. 통합 모듈은 AgentTaskService 를 끌어올 수 있어
         // 정적 import 하면 순환이 된다 — 생성 시점 require 로 끊는다. 실행은 호출마다 add-on 게이트를 거친다.
         const { getActiveAgentTaskTools } = require('../chat-service/turn-integrations') as typeof import('../chat-service/turn-integrations');

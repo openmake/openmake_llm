@@ -335,10 +335,8 @@ export const AGENT_TASK_LIMITS = {
     RECOVERY_MAX_ATTEMPTS: parseInt(process.env.AGENT_TASK_RECOVERY_MAX_ATTEMPTS || '3', 10),
     /** 동적 도구 서브셋팅(Phase 2-A) — 샌드박스 활성 시 목표 관련성 top-K MCP 도구를 예산 내에서
      *  샌드박스 도구에 합류(호스트 실행 + HITL 승인 게이트). 전체 카탈로그(~150)를 넘기면 vLLM
-     *  문법 컴파일이 폭주하므로 예산으로 캡한다. ⚠️ 기본 OFF — 활성화 전 문법 컴파일 지연 실측 필수.
-     *  AGENT_TASK_DYNAMIC_TOOLS=true 로 활성. */
-    DYNAMIC_TOOLS_ENABLED: process.env.AGENT_TASK_DYNAMIC_TOOLS === 'true',
-    /** 동적 도구 포함 시 LLM 에 노출하는 총 도구 수 상한(샌드박스+extra+동적). 보수적 기본(30) —
+     *  문법 컴파일이 폭주하므로 예산으로 캡한다.
+     *  동적 도구 포함 시 LLM 에 노출하는 총 도구 수 상한(샌드박스+extra+동적). 보수적 기본(30) —
      *  실측 후 상향. AGENT_TASK_DYNAMIC_TOOLS_BUDGET 로 오버라이드. */
     DYNAMIC_TOOLS_BUDGET: parseInt(process.env.AGENT_TASK_DYNAMIC_TOOLS_BUDGET || '30', 10),
     /** 도구 결과 데이터 래퍼 — 호스트·외부 도구(검색·MCP)와 browser 결과를 <tool_output> 으로 감싸고 뒤에 작업 목표를
@@ -410,10 +408,7 @@ export const AGENT_TASK_LIMITS = {
     /** 실패 큐 뷰(GET /queue/dead) 기본 조회 기간(일)·최대 행 수. AGENT_TASK_DEAD_QUEUE_DAYS / AGENT_TASK_DEAD_QUEUE_LIMIT */
     DEAD_QUEUE_DAYS: parseInt(process.env.AGENT_TASK_DEAD_QUEUE_DAYS || '7', 10),
     DEAD_QUEUE_LIMIT: parseInt(process.env.AGENT_TASK_DEAD_QUEUE_LIMIT || '100', 10),
-    /** 스케줄/반복 트리거(Phase 3-A) — cron/interval 로 task 를 반복 실행. 기본 OFF.
-     *  AGENT_TASK_SCHEDULES_ENABLED=true 로 활성. 스케줄러 tick 이 due 스케줄을 큐에 제출. */
-    SCHEDULES_ENABLED: process.env.AGENT_TASK_SCHEDULES_ENABLED === 'true',
-    /** 스케줄러 tick 주기(ms) — due 스케줄 스캔 간격. AGENT_TASK_SCHEDULE_TICK_MS(기본 60초). */
+    /** 스케줄/반복 트리거(Phase 3-A, cron/interval) — 스케줄러 tick 주기(ms) — due 스케줄 스캔 간격. AGENT_TASK_SCHEDULE_TICK_MS(기본 60초). */
     SCHEDULE_TICK_MS: parseInt(process.env.AGENT_TASK_SCHEDULE_TICK_MS || '', 10) || 60_000,
     /** 유저당 최대 스케줄 수. AGENT_TASK_SCHEDULE_MAX_PER_USER(기본 10). */
     SCHEDULE_MAX_PER_USER: parseInt(process.env.AGENT_TASK_SCHEDULE_MAX_PER_USER || '10', 10),
@@ -449,10 +444,8 @@ export const AGENT_TASK_LIMITS = {
      *  AGENT_TASK_SCHEDULE_PUBLISH_TZ(기본 Asia/Seoul). */
     SCHEDULE_PUBLISH_TZ: process.env.AGENT_TASK_SCHEDULE_PUBLISH_TZ || 'Asia/Seoul',
     /** 크로스-task 학습(Phase 5-2) — 유저 과거 유사 작업의 결과·도구·실패사유를 새 task system 에
-     *  주입(같은 실수 반복 방지). 무-LLM(키워드 유사도)·기존 테이블 파생. 기본 OFF.
-     *  AGENT_TASK_LEARNING_ENABLED=true 로 활성. */
-    LEARNING_ENABLED: process.env.AGENT_TASK_LEARNING_ENABLED === 'true',
-    /** 학습 조회 대상 — 유저 최근 terminal task 수(기본 30). */
+     *  주입(같은 실수 반복 방지). 무-LLM(키워드 유사도)·기존 테이블 파생.
+     *  학습 조회 대상 — 유저 최근 terminal task 수(기본 30). */
     LEARNING_LOOKBACK: parseInt(process.env.AGENT_TASK_LEARNING_LOOKBACK || '30', 10),
     /** 주입할 교훈 최대 건수(기본 3). */
     LEARNING_MAX_LESSONS: parseInt(process.env.AGENT_TASK_LEARNING_MAX_LESSONS || '3', 10),
@@ -460,10 +453,8 @@ export const AGENT_TASK_LIMITS = {
     LEARNING_MIN_SIMILARITY: parseFloat(process.env.AGENT_TASK_LEARNING_MIN_SIMILARITY || '0.2'),
     /** 재생 가능 절차 스킬(#1 Procedural Skill) — 성공한 액션 시퀀스를 저장(skill_save)하고
      *  유사 goal 에서 LLM 재추론 없이 재생(skill_run). agent_skills(category='procedural') 재사용,
-     *  신규 테이블 없음. skill_run 은 코드/브라우저를 실행하므로 승인 게이트상 high-risk. 기본 OFF.
-     *  AGENT_TASK_PROCEDURAL_SKILLS=true 로 활성. */
-    PROCEDURAL_SKILLS_ENABLED: process.env.AGENT_TASK_PROCEDURAL_SKILLS === 'true',
-    /** 재사용 후보로 system 에 제안할 절차 스킬 최대 건수(기본 3). */
+     *  신규 테이블 없음. skill_run 은 코드/브라우저를 실행하므로 승인 게이트상 high-risk.
+     *  재사용 후보로 system 에 제안할 절차 스킬 최대 건수(기본 3). */
     PROCEDURAL_MAX_SUGGEST: parseInt(process.env.AGENT_TASK_PROCEDURAL_MAX_SUGGEST || '3', 10),
     /** Computer Use Stage 0: browser 액션 계측(browser_action_metrics 079)을 기록한다.
      *  a11y 폴백 실효 + canvas 신호(selector·a11y 동시 실패)를 주-단위로 집계해 Stage 1
@@ -472,10 +463,7 @@ export const AGENT_TASK_LIMITS = {
     /** 산출물 검증 모드(Phase 5-3): 'syntax'(기본 — py_compile·node --check) | 'run'(샌드박스에서
      *  실제 실행 후 exit code 검사 — network none·자원캡 격리라 안전하나 부작용 있는 코드는 실행됨). */
     VERIFY_MODE: (process.env.AGENT_TASK_VERIFY_MODE === 'run' ? 'run' : 'syntax') as 'syntax' | 'run',
-    /** 서브에이전트 위임(Phase 5-1) — delegate 를 1-shot 자문에서 depth=1 미니 tool-loop 로 승격.
-     *  기본 OFF(기존 1-shot 유지). AGENT_TASK_SUBAGENT_ENABLED=true 로 활성. */
-    SUBAGENT_ENABLED: process.env.AGENT_TASK_SUBAGENT_ENABLED === 'true',
-    /** 서브에이전트 턴 상한(작게 — 재귀·폭주 방지, 기본 3). */
+    /** 서브에이전트 위임(Phase 5-1) — delegate 는 depth=1 미니 tool-loop 다. 서브에이전트 턴 상한(작게 — 재귀·폭주 방지, 기본 3). */
     SUBAGENT_MAX_TURNS: parseInt(process.env.AGENT_TASK_SUBAGENT_MAX_TURNS || '3', 10),
     /** 서브에이전트 1회 위임당 토큰 상한 — 부모 누적에 합산되어 부모 한도도 함께 적용(기본 100k). */
     SUBAGENT_MAX_TOKENS: parseInt(process.env.AGENT_TASK_SUBAGENT_MAX_TOKENS || '100000', 10),
@@ -509,8 +497,8 @@ export const AGENT_TASK_LIMITS = {
     REENTRY_UNKNOWN_OUTCOME_ASK: process.env.AGENT_TASK_REENTRY_UNKNOWN_OUTCOME_ASK !== 'false',
     /** 실행 기록 fail-closed — 부작용 도구의 실행 중 표식(172)이나 외부 도구 영수증(175)을 저장하지 못하면
      *  그 호출을 실행하지 않고 "기록 실패로 실행하지 않음" 을 도구 결과로 준다(기록 없는 부작용 = 재개 때 중복 실행 위험).
-     *  기본 OFF(종전 fail-open — 경고 로그만 남기고 실행). AGENT_TASK_RECORD_FAIL_CLOSED=true 로 켠다. */
-    RECORD_FAIL_CLOSED: process.env.AGENT_TASK_RECORD_FAIL_CLOSED === 'true',
+     *  기본 ON. AGENT_TASK_RECORD_FAIL_CLOSED=false 면 경고 로그만 남기고 실행한다(fail-open). */
+    RECORD_FAIL_CLOSED: process.env.AGENT_TASK_RECORD_FAIL_CLOSED !== 'false',
     /** 검증 strict(하네스 P1-4) — 완료 관문의 검증 종합이 failed(검증 실패를 재시도 상한 안에 못 고침)면 completed 가 아니라
      *  failed(verification_failed)로 끝낸다. 결과 불명(inconclusive)·미실시(not_run)는 막지 않고 verification_status 로만 남긴다.
      *  기본 OFF(종전 — 검증을 건너뛴 채 completed). AGENT_TASK_VERIFY_STRICT=true 로 켠다. */

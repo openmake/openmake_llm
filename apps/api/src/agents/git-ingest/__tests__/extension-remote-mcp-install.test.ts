@@ -66,7 +66,7 @@ function setFlag(on: boolean | undefined): void {
     resetConfig();
 }
 function setServerPolicy(policy: object | undefined): void {
-    if (policy === undefined) { delete process.env.EXTENSION_MCP_SERVER_POLICY_ENFORCED; delete process.env.EXTENSION_MCP_SERVER_POLICY; }
+    if (policy === undefined) { process.env.EXTENSION_MCP_SERVER_POLICY_ENFORCED = 'false'; delete process.env.EXTENSION_MCP_SERVER_POLICY; }
     else { process.env.EXTENSION_MCP_SERVER_POLICY_ENFORCED = 'true'; process.env.EXTENSION_MCP_SERVER_POLICY = JSON.stringify(policy); }
     resetConfig();
 }

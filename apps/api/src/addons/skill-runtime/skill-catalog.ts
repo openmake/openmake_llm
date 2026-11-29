@@ -20,10 +20,10 @@ export const SKILL_CATALOG_EXCLUDE_CATEGORIES: readonly string[] = ['procedural'
 
 /**
  * manifest 합계 상한을 넘은 턴에 후보를 목록으로 넘겨 모델이 load_skill 로 고르게 할지.
- * load_skill 이 노출될 때(SKILL_AUTO_SELECT_ENABLED)만 의미가 있다. 'false' 면 종전 결정적 규칙(id 순).
+ * SKILL_OVERFLOW_OFFER_ENABLED='false' 면 종전 결정적 규칙(id 순).
  */
 export function isSkillOfferEnabled(): boolean {
-    return process.env.SKILL_AUTO_SELECT_ENABLED === 'true' && process.env.SKILL_OVERFLOW_OFFER_ENABLED !== 'false';
+    return process.env.SKILL_OVERFLOW_OFFER_ENABLED !== 'false';
 }
 
 /** 상한 초과 경고는 대상 수가 같으면 한 번만 (매 턴 반복 방지) */

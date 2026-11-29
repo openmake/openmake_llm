@@ -2,9 +2,8 @@
  * Agent Task delegate 팩토리 — AgentTaskService 에서 분리 (파일 크기 가드).
  *
  * G4 위임: subgoal 을 적합 산업 전문가 페르소나에게 위임.
- *  - 기본(1-shot 자문): 재귀 루프 없이 텍스트 자문만.
- *  - SUBAGENT_ENABLED(5-1): depth=1 미니 tool-loop 로 승격 — 안전 도구 서브셋
- *    (호스트 화이트리스트, delegate 재귀 구조적 불가)으로 하위 목표를 실제 수행.
+ * depth=1 미니 tool-loop — 안전 도구 서브셋(호스트 화이트리스트, delegate 재귀 구조적 불가)으로
+ * 하위 목표를 실제 수행한다.
  *
  * @module services/agent-task/delegate
  */
@@ -13,7 +12,6 @@ import type { ToolDefinition, UsageMetrics } from '../../llm/types';
 import type { UserContext } from '../../tool-contract/types';
 import type { TaskSandboxConfig } from '../../config/task-sandbox';
 import type { DelegateFn } from '../task-sandbox/tools';
-import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
 import { routeToAgent } from '../../agents/keyword-router';
 import { getAgentSystemMessage } from '../../agents/system-prompt';
 import { createHash } from 'crypto';
@@ -67,56 +65,49 @@ export function buildDelegateFn(p: DelegateFactoryParams): DelegateFn {
         if (problem) return getDelegationRejection([problem]);
         const selection = await routeToAgent(role ? `[${role}] ${subgoal}` : subgoal);
         const { prompt } = await getAgentSystemMessage(selection, p.userId);
-        if (AGENT_TASK_LIMITS.SUBAGENT_ENABLED) {
-            // 서브 도구 = 부모 호스트 화이트리스트(extraTools)와 동일 선별(샌드박스 쓰기 도구 제외).
-            const subTools = p.sandboxCfg.extraTools
-                .map((n) => p.mcpTools.find((t) => t.function.name === n))
-                .filter((t): t is ToolDefinition => !!t);
-            // 승인 주차(173): 주차된 서브 대화가 있으면 그 지점에서 잇는다. 조회 실패는 처음부터 실행(fail-open).
-            const repo = new AgentTaskSubagentStepRepository(getUnifiedDatabase().getPool());
-            const ckptKey = subagentCheckpointKey(subgoal, role);
-            const saved = await repo.loadCheckpoint(p.taskId, ckptKey).catch((e) => {
-                logger.warn(`[${p.taskId}] 서브에이전트 체크포인트 조회 실패 — 처음부터 실행: ${e instanceof Error ? e.message : e}`);
-                return null;
-            });
-            const trace = new SubagentTrace(p.taskId, saved?.trace_id ?? newTraceId(), 'delegate', 0,
-                subagentLabel(role ?? selection.primaryAgent, subgoal), saved?.trace_seq ?? 0);
-            if (!saved) { trace.queued(subgoal); trace.started(); }
-            // 핸드오프 봉투(opt-in) — spawn_agents 와 같은 계약. 주차 뒤 재개면 이번 실행분의 도구 결과만 모인다.
-            const collector = AGENT_DELEGATION.HANDOFF_ENVELOPE_ENABLED ? new HandoffEvidenceCollector() : null;
-            let exit: SubagentExitReason | undefined;
-            const result = await runSubagent({
-                trace,
-                client: p.client, personaPrompt: prompt, subgoal,
-                tools: subTools, userCtx: p.userCtx, taskId: p.taskId,
-                sandboxCfg: p.sandboxCfg, signal: p.signal,
-                onTokens: p.onTokens, onPausedMs: p.onPausedMs,
-                ...(p.remainingTokens ? { remainingTokens: p.remainingTokens } : {}),
-                onApprovalPending: p.onApprovalPending, onApprovalDecided: p.onApprovalDecided,
-                onExit: (reason) => { exit = reason; },
-                ...(collector ? { onToolOutcome: collector.record } : {}),
-                park: {
-                    ...(saved ? { restored: { conversation: saved.conversation as ChatMessage[], turn: saved.turn, tokens: saved.tokens } } : {}),
-                    save: (s) => repo.saveCheckpoint({
-                        task_id: p.taskId, ckpt_key: ckptKey, conversation: s.conversation, turn: s.turn, tokens: s.tokens,
-                        trace_id: trace.position.traceId, trace_seq: trace.position.nextSeq,
-                    }),
-                },
-            });
-            // 서브가 끝났다 — 주차로 던져진 경우(AgentTaskParked)는 여기 오지 않아 체크포인트가 남는다.
-            await repo.deleteCheckpoint(p.taskId, ckptKey).catch(() => { /* 남아도 같은 위임이 다시 올 때만 쓰인다 */ });
-            if (!collector) return withNotice(result);
-            const envelope = buildHandoffEnvelope({
-                executionId: `${trace.position.traceId}#0`, exit, reused: false, evidence: collector.snapshot(), result,
-                approvalPolicy: p.sandboxCfg.approvalPolicy, toolsGranted: subTools.length,
-            });
-            trace.record('handoff', JSON.stringify(envelope));
-            return withNotice(`${getHandoffLine(envelope)}\n\n${result}`);
-        }
-        const r = await p.client.chat(
-            [{ role: 'system', content: prompt }, { role: 'user', content: subgoal }],
-            undefined, undefined, { think: false, signal: p.signal },
-        );
-        return withNotice(r.content ?? '');
+        // 서브 도구 = 부모 호스트 화이트리스트(extraTools)와 동일 선별(샌드박스 쓰기 도구 제외).
+        const subTools = p.sandboxCfg.extraTools
+            .map((n) => p.mcpTools.find((t) => t.function.name === n))
+            .filter((t): t is ToolDefinition => !!t);
+        // 승인 주차(173): 주차된 서브 대화가 있으면 그 지점에서 잇는다. 조회 실패는 처음부터 실행(fail-open).
+        const repo = new AgentTaskSubagentStepRepository(getUnifiedDatabase().getPool());
+        const ckptKey = subagentCheckpointKey(subgoal, role);
+        const saved = await repo.loadCheckpoint(p.taskId, ckptKey).catch((e) => {
+            logger.warn(`[${p.taskId}] 서브에이전트 체크포인트 조회 실패 — 처음부터 실행: ${e instanceof Error ? e.message : e}`);
+            return null;
+        });
+        const trace = new SubagentTrace(p.taskId, saved?.trace_id ?? newTraceId(), 'delegate', 0,
+            subagentLabel(role ?? selection.primaryAgent, subgoal), saved?.trace_seq ?? 0);
+        if (!saved) { trace.queued(subgoal); trace.started(); }
+        // 핸드오프 봉투(opt-in) — spawn_agents 와 같은 계약. 주차 뒤 재개면 이번 실행분의 도구 결과만 모인다.
+        const collector = AGENT_DELEGATION.HANDOFF_ENVELOPE_ENABLED ? new HandoffEvidenceCollector() : null;
+        let exit: SubagentExitReason | undefined;
+        const result = await runSubagent({
+            trace,
+            client: p.client, personaPrompt: prompt, subgoal,
+            tools: subTools, userCtx: p.userCtx, taskId: p.taskId,
+            sandboxCfg: p.sandboxCfg, signal: p.signal,
+            onTokens: p.onTokens, onPausedMs: p.onPausedMs,
+            ...(p.remainingTokens ? { remainingTokens: p.remainingTokens } : {}),
+            onApprovalPending: p.onApprovalPending, onApprovalDecided: p.onApprovalDecided,
+            onExit: (reason) => { exit = reason; },
+            ...(collector ? { onToolOutcome: collector.record } : {}),
+            park: {
+                ...(saved ? { restored: { conversation: saved.conversation as ChatMessage[], turn: saved.turn, tokens: saved.tokens } } : {}),
+                save: (s) => repo.saveCheckpoint({
+                    task_id: p.taskId, ckpt_key: ckptKey, conversation: s.conversation, turn: s.turn, tokens: s.tokens,
+                    trace_id: trace.position.traceId, trace_seq: trace.position.nextSeq,
+                }),
+            },
+        });
+        // 서브가 끝났다 — 주차로 던져진 경우(AgentTaskParked)는 여기 오지 않아 체크포인트가 남는다.
+        await repo.deleteCheckpoint(p.taskId, ckptKey).catch(() => { /* 남아도 같은 위임이 다시 올 때만 쓰인다 */ });
+        if (!collector) return withNotice(result);
+        const envelope = buildHandoffEnvelope({
+            executionId: `${trace.position.traceId}#0`, exit, reused: false, evidence: collector.snapshot(), result,
+            approvalPolicy: p.sandboxCfg.approvalPolicy, toolsGranted: subTools.length,
+        });
+        trace.record('handoff', JSON.stringify(envelope));
+        return withNotice(`${getHandoffLine(envelope)}\n\n${result}`);
     };
 }

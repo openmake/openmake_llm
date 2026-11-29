@@ -22,7 +22,7 @@ jest.mock('../../../auth', () => ({
 const summaryMock = jest.fn();
 jest.mock('../skill-usage-log', () => ({
     getSkillUsageSummary: jest.fn(async () => []),
-    autoSelectFlags: () => ({ enabled: true, topK: 3, overflowOffer: true, usageLogEnabled: true }),
+    autoSelectFlags: () => ({ topK: 3, overflowOffer: true, usageLogEnabled: true }),
     getAutoSelectSummary: (...a: unknown[]) => summaryMock(...a),
 }));
 
@@ -48,7 +48,7 @@ describe('GET /usage/auto-select', () => {
         const res = await get().set('x-test-user', '1').set('x-test-role', 'admin');
         expect(res.status).toBe(200);
         expect(summaryMock).toHaveBeenCalledWith(30);
-        expect(res.body.data).toMatchObject({ days: 30, flags: { enabled: true, topK: 3 }, offered: 4, callRate: 0.5 });
+        expect(res.body.data).toMatchObject({ days: 30, flags: { topK: 3 }, offered: 4, callRate: 0.5 });
     });
 
     it('days 범위를 벗어나면 400', async () => {

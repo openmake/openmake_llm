@@ -6,7 +6,7 @@
 import type { ExternalKeysRepository, ExternalApiKeyRow } from '../../data/repositories/external-keys-repo';
 import type { UserModelRoleLookup } from '../model-role-resolver';
 
-const mockConfig = { llmDefaultModel: 'qwen3.6-35b-a3b', userModelRolesEnabled: true, llmTimeout: 120000 };
+const mockConfig = { llmDefaultModel: 'qwen3.6-35b-a3b', llmTimeout: 120000 };
 jest.mock('../../config', () => ({
     ...jest.requireActual('../../config'),
     getConfig: () => mockConfig,

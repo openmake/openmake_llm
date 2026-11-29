@@ -55,11 +55,10 @@ describe('skill-usage-log — 자동 선택 측정', () => {
     });
 
     it('autoSelectFlags — 실행 중 프로세스의 값을 그대로 보고한다', () => {
-        process.env.SKILL_AUTO_SELECT_ENABLED = 'true';
         process.env.SKILL_AUTO_SELECT_TOP_K = '5';
         delete process.env.SKILL_OVERFLOW_OFFER_ENABLED;
-        expect(autoSelectFlags()).toMatchObject({ enabled: true, topK: 5, overflowOffer: true });
-        process.env.SKILL_AUTO_SELECT_ENABLED = 'false';
-        expect(autoSelectFlags()).toMatchObject({ enabled: false, overflowOffer: false });
+        expect(autoSelectFlags()).toMatchObject({ topK: 5, overflowOffer: true });
+        process.env.SKILL_OVERFLOW_OFFER_ENABLED = 'false';
+        expect(autoSelectFlags()).toMatchObject({ overflowOffer: false });
     });
 });

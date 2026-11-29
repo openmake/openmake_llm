@@ -1,6 +1,6 @@
 /**
  * autoFormMemories — 자동 저장 행이 audit(memory.auto_created)에 남는지, 본문은 싣지 않는지,
- * 저장이 없으면 audit 도 없는지. 게이트 env 는 모듈 로드 시 읽히므로 require 전에 켠다.
+ * 저장이 없으면 audit 도 없는지. LLM 추출 env 는 모듈 로드 시 읽히므로 require 전에 지운다.
  */
 const repoMock = {
     countActiveByUser: jest.fn().mockResolvedValue(0),
@@ -16,17 +16,15 @@ jest.mock('../AuditService', () => ({ getAuditService: () => ({ logAudit }) }));
 
 type Mod = typeof import('./memory-extraction');
 let mod: Mod;
-const saved = { auto: process.env.USER_MEMORY_AUTO_EXTRACT, llm: process.env.USER_MEMORY_LLM_EXTRACT };
+const saved = { llm: process.env.USER_MEMORY_LLM_EXTRACT };
 const flush = () => new Promise((r) => setImmediate(r));
 
 beforeAll(() => {
-    process.env.USER_MEMORY_AUTO_EXTRACT = 'true';
     delete process.env.USER_MEMORY_LLM_EXTRACT;
     jest.resetModules();
     mod = require('./memory-extraction') as Mod;
 });
 afterAll(() => {
-    if (saved.auto === undefined) delete process.env.USER_MEMORY_AUTO_EXTRACT; else process.env.USER_MEMORY_AUTO_EXTRACT = saved.auto;
     if (saved.llm === undefined) delete process.env.USER_MEMORY_LLM_EXTRACT; else process.env.USER_MEMORY_LLM_EXTRACT = saved.llm;
 });
 beforeEach(() => {

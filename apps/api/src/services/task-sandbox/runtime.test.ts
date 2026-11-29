@@ -1,4 +1,4 @@
-// add-on 기여 도구 고정 — 운영 .env 가 add-on 의 작업 도구(예: 토론, AGENT_TASK_DISCUSSION)를 켜면 도구 수가 늘어
+// add-on 기여 도구 고정 — add-on 이 작업 도구(예: 토론)를 기여하면 도구 수가 늘어
 // 아래 base 13종 단언이 깨진다. Base 계약을 검증하는 테스트이므로 통합을 0개로 고정해 env·add-on 과 무관하게 한다.
 // (기여 도구의 노출 자체는 addons/discussion/__tests__/agent-task-tool.test.ts 가 검증)
 import { __setChatTurnIntegrationsForTest } from '../chat-service/turn-integrations';
@@ -37,7 +37,7 @@ describe('TaskRuntime 도구/게이트 (샌드박스 미생성 — 게이트 로
 
     it('getLLMTools 13종 + isTaskTool', () => {
         const rt = new TaskRuntime('t1', 'u1', cfgNone);
-        // 절차 스킬 도구(skill_save/skill_run)는 AGENT_TASK_PROCEDURAL_SKILLS 플래그 게이트라 제외하고 base 11 검증.
+        // 절차 스킬 도구(skill_save/skill_run)는 스킬 add-on 이 등록됐을 때만 실리므로 제외하고 base 11 검증.
         // memory_save 는 늘 등록되지만 모델에 보여 줄지는 턴 관문이 정한다(turn-gate 의 withMemorySaveExposure) — 여기서도 제외.
         const names = rt.getLLMTools().map((t) => t.function.name).filter((n) => n !== 'skill_save' && n !== 'skill_run' && n !== 'memory_save');
         expect(names).toEqual(['bash', 'python_execute', 'str_replace_editor', 'file_ops', 'grep_code', 'repo_map', 'browser', 'plan_create', 'plan_update', 'plan_view', 'delegate', 'terminate', 'ask_human']);

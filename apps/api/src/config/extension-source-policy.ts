@@ -2,10 +2,10 @@
  * @module config/extension-source-policy
  * @description 확장 원본 정책(마켓플레이스 남은 개발계획 v3.7 M2) — 플래그·규칙 스키마.
  *
- * 전부 opt-in(기본 OFF = 종전 동작). 운영 기능 프로필(`scripts/setup/profiles/ops-features.env`)이 켠다.
+ * 강제는 기본 ON — 전역·조직 정책이 하나도 없으면 제한이 없다.
  * 값은 호출 시점에 `getConfig()`(system_settings overlay > env > 기본값)로 읽는다 — 관리자 설정 변경이 재시작 없이 닿는다.
  *
- * - `EXTENSION_SOURCE_POLICY_ENFORCED`  마스터 스위치. OFF 면 정책이 저장돼 있어도 검사하지 않는다.
+ * - `EXTENSION_SOURCE_POLICY_ENFORCED`  마스터 스위치(기본 ON). `false` 면 정책이 저장돼 있어도 검사하지 않는다.
  *                                       ON + 정책 조회 실패 = 마지막으로 적용한 정책 유지(없으면 거절).
  * - `EXTENSION_ARBITRARY_URL_INSTALL`   `allow`(기본, 종전) · `catalog-only`(등록된 카탈로그 원본만). ENFORCED 일 때만 의미.
  * - `EXTENSION_SOURCE_POLICY`           전역 원본 규칙 `{ allow?: Rule[], deny?: Rule[] }`(JSON). 조직 정책 같은 키와 층으로 겹친다.

@@ -9,7 +9,7 @@
  * 조회해 반환하고, 다음 턴에서 모델이 그 지침으로 답한다(progressive disclosure).
  *
  * 안전 원칙:
- * - 카탈로그 주입/노출은 SKILL_AUTO_SELECT_ENABLED 플래그로 게이팅(getAllowedTools).
+ * - 카탈로그 주입/노출은 applySkillCatalog 가 맡는다(getAllowedTools).
  * - 미매칭/오류는 throw 하지 않고 안내 텍스트 반환(채팅 흐름 무중단).
  *
  * @module mcp/load-skill-tool

@@ -112,11 +112,9 @@ describe('buildExternalToolPlan — spawn_agents 의도 게이팅 (프롬프트 
         .tools.map((t) => t.function.name);
 
     it('병렬 위임 의도 턴에만 spawn_agents 를 노출한다', () => {
-        // AGENT_SPAWN.ENABLED 가 꺼진 환경이면 양쪽 다 미노출 — 게이트 자체는 "의도 없으면 없다"로 고정
         expect(names('안녕하세요')).not.toContain('spawn_agents');
         const withIntent = names('세 가지 주제를 병렬로 조사해줘');
-        const { AGENT_SPAWN } = jest.requireActual('../../../config/runtime-limits');
-        if (AGENT_SPAWN.ENABLED) expect(withIntent).toContain('spawn_agents');
+        expect(withIntent).toContain('spawn_agents');
     });
 });
 

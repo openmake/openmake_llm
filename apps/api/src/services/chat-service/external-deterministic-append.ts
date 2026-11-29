@@ -10,7 +10,7 @@
  */
 import { createLogger } from '../../utils/logger';
 import { getActiveChatTurnIntegrations, type IntegrationBlocks } from './turn-integrations';
-import { MODEL_SOURCE_SECTION, REPORT_PIPELINE, WEB_SEARCH_INJECTION } from '../../config/runtime-limits';
+import { MODEL_SOURCE_SECTION, WEB_SEARCH_INJECTION } from '../../config/runtime-limits';
 import { tryRenderReportBlock } from './report-block';
 import { stripMissingGeneratedLinks } from './generated-link-guard';
 import { basename } from 'path';
@@ -349,13 +349,11 @@ export function appendDeterministicBlocks(input: DeterministicAppendInput): stri
     // 보고서 결정적 렌더 (P1 파이프라인) — 모델이 출력한 ```reportdata JSON 블록을 고정
     // 템플릿으로 렌더해 <artifact> 로 첨부한다(카카오맵·출처와 동일한 결정적 첨부 패턴).
     // 원문 JSON 블록은 히스토리에서 제거 — 라이브 스트림에 이미 나간 블록은 프론트가 접는다.
-    if (REPORT_PIPELINE.ENABLED) {
-        const report = tryRenderReportBlock(finalContent);
-        if (report) {
-            onToken(report.artifactAppend, undefined);
-            finalContent = report.content + report.artifactAppend;
-            logger.info(`📊 보고서 아티팩트 결정적 첨부: "${report.title}"`);
-        }
+    const report = tryRenderReportBlock(finalContent);
+    if (report) {
+        onToken(report.artifactAppend, undefined);
+        finalContent = report.content + report.artifactAppend;
+        logger.info(`📊 보고서 아티팩트 결정적 첨부: "${report.title}"`);
     }
 
     return finalContent;

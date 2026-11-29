@@ -91,7 +91,7 @@ export function createProceduralTools(
             },
         },
         handler: async (args): Promise<MCPToolResult> => {
-            if (!procedural) return h.textResult('절차 스킬 저장이 비활성화되어 있습니다 (AGENT_TASK_PROCEDURAL_SKILLS=false).', true);
+            if (!procedural) return h.textResult('절차 스킬 저장이 비활성화되어 있습니다 (스킬 기능이 꺼져 있음).', true);
             const name = h.str(args.name).trim();
             const kind = h.str(args.kind);
             if (!name) return h.textResult('name 이 필요합니다.', true);
@@ -151,7 +151,7 @@ export function createProceduralTools(
             },
         },
         handler: async (args): Promise<MCPToolResult> => {
-            if (!procedural) return h.textResult('절차 스킬 재생이 비활성화되어 있습니다 (AGENT_TASK_PROCEDURAL_SKILLS=false).', true);
+            if (!procedural) return h.textResult('절차 스킬 재생이 비활성화되어 있습니다 (스킬 기능이 꺼져 있음).', true);
             const skillId = h.str(args.skill_id).trim();
             if (!skillId) return h.textResult('skill_id 가 필요합니다.', true);
             const spec = await procedural.load(skillId).catch(() => null);

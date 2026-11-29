@@ -6,7 +6,7 @@
  * 대체 후보: ALTERNATES(fullId 목록, 선언 순) + 채팅 기본 모델(항상 마지막 후보). 후보 자신이 비정상이면 건너뛴다.
  * 표본이 부족한 후보는 "모름" 이라 막지 않는다 — 대신 같은 단가에선 실측이 있는 쪽이 앞선다.
  *
- * 기본 OFF(종전 — 고른 모델 그대로). MODEL_HEALTH_ROUTING_ENABLED=true 로 켠다.
+ * 기본 ON. MODEL_HEALTH_ROUTING_ENABLED=false 면 고른 모델 그대로 쓴다.
  *
  * @module config/model-health-routing
  */
@@ -17,7 +17,7 @@ const num = (v: string | undefined, def: number): number => {
 };
 
 export const MODEL_HEALTH_ROUTING = {
-    ENABLED: process.env.MODEL_HEALTH_ROUTING_ENABLED === 'true',
+    ENABLED: process.env.MODEL_HEALTH_ROUTING_ENABLED !== 'false',
     /** 집계 창(분) */
     WINDOW_MIN: num(process.env.MODEL_HEALTH_ROUTING_WINDOW_MIN, 15),
     /** 판정에 필요한 최소 표본 수 */

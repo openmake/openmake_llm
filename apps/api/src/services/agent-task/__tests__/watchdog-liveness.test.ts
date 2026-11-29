@@ -18,7 +18,7 @@ jest.mock('../task-queue', () => ({ getAgentTaskQueue: () => ({ stats: () => ({ 
 jest.mock('../../../monitoring/agent-task-alerts', () => ({ ...jest.requireActual('../../../monitoring/agent-task-alerts'), sendAgentTaskAlert: async () => undefined }));
 jest.mock('../../../monitoring/metrics', () => ({ getMetrics: () => ({ setGauge: () => undefined }) }));
 jest.mock('../shutdown-drain', () => ({ isAgentTaskShutdown: () => false }));
-const limits = { WATCHDOG_ENABLED: true, WATCHDOG_MS: 60_000, LEASE_ENABLED: false, SCHEDULES_ENABLED: false, STALE_MS: 900_000, QUEUE_BACKLOG_PENDING: 20, QUEUE_BACKLOG_WAIT_MS: 300_000, MODEL_WAIT_ALERT_MS: 1_800_000 };
+const limits = { WATCHDOG_ENABLED: true, WATCHDOG_MS: 60_000, LEASE_ENABLED: false, STALE_MS: 900_000, QUEUE_BACKLOG_PENDING: 20, QUEUE_BACKLOG_WAIT_MS: 300_000, MODEL_WAIT_ALERT_MS: 1_800_000 };
 jest.mock('../../../config/runtime-limits', () => ({ ...jest.requireActual('../../../config/runtime-limits'), AGENT_TASK_LIMITS: limits }));
 
 import { runWatchdogTick } from '../stale-watchdog';

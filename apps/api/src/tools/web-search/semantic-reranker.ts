@@ -6,8 +6,8 @@
  * 배정 모델(행위자 개인 → 전역, 외부 모델은 행위자 키) 임베딩 코사인 유사도로 재정렬한다.
  * 미배정·키 없음·실패는 기존 랭킹 유지(셰도우는 건너뜀).
  *
- * measure-first: 우선 **셰도우 모드**(실행 무변경, 재정렬 결과만 로깅)로 기존 랭킹 대비 개선폭을
- * 측정한 뒤 활성화한다. `SEARCH_SEMANTIC_RERANK_SHADOW=true` 일 때만 fire-and-forget 로 호출.
+ * 적용은 기본 켜짐(`SEARCH_SEMANTIC_RERANK_ENABLED=false` 로 끈다). 끈 상태에서 `SEARCH_SEMANTIC_RERANK_SHADOW=true` 면
+ * 실행은 바꾸지 않고 재정렬 결과만 로깅한다(fire-and-forget).
  *
  * @module mcp/web-search/semantic-reranker
  */
