@@ -18,3 +18,6 @@ export const PARAM_VALUE_MAX_CHARS = 64;
 
 /** 드롭다운 최소 폭 — 다른 설정 select 와 맞춘다 */
 export const SELECT_MIN_WIDTH_CLASS = "min-w-52";
+
+/** 로컬 모델 fullId 접두어 — 외부 모델과 달리 저장 전에 실제 호출로 확인하지 않는다 */
+export const LOCAL_MODEL_PREFIX = "local-llm:";

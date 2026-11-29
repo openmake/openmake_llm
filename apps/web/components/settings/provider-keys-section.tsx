@@ -117,6 +117,8 @@ export function ProviderKeysSection() {
   const [showForm, setShowForm] = useState(false);
   /** 연결 스트립에서 고른 공급자 — 폼을 그 공급자로 열어 준다(키 입력 또는 OAuth 로그인) */
   const [formProviderId, setFormProviderId] = useState<string | null>(null);
+  /** 칩으로 다른 공급자를 고를 때마다 올린다 — 앞 공급자에 입력하던 키가 새 공급자로 저장되지 않게 폼을 새로 연다 */
+  const [formSeq, setFormSeq] = useState(0);
   const [usage, setUsage] = useState<Record<string, ProviderUsage>>({});
   const [usageDays, setUsageDays] = useState(30);
   const [validating, setValidating] = useState<Record<string, boolean>>({});
@@ -252,6 +254,10 @@ export function ProviderKeysSection() {
   }
 
   const registered = providers.filter((p) => p.user_key);
+  // 폼이 보고 있는 공급자 — 칩 선택 표시와 폼 드롭다운이 같은 값을 본다
+  // ("새 키 추가" 로 열면 아직 연결하지 않은 첫 공급자)
+  const activeProviderId =
+    formProviderId ?? (providers.find((p) => !p.user_key) ?? providers[0])?.provider_id ?? "anthropic";
 
   return (
     <div className="space-y-6">
@@ -261,7 +267,9 @@ export function ProviderKeysSection() {
       {!loading && providers.length > 0 && (
         <ProviderStrip
           providers={providers}
+          activeId={showForm ? activeProviderId : null}
           onConnect={(id) => {
+            if (!showForm || id !== activeProviderId) setFormSeq((n) => n + 1);
             setFormProviderId(id);
             setShowForm(true);
           }}
@@ -270,9 +278,10 @@ export function ProviderKeysSection() {
 
       {showForm && (
         <AddKeyForm
-          key={formProviderId ?? "default"}
+          key={formSeq}
           providers={providers}
-          initialProviderId={formProviderId}
+          providerId={activeProviderId}
+          onProviderChange={setFormProviderId}
           onClose={() => setShowForm(false)}
           onSaved={async () => {
             setShowForm(false);
@@ -296,7 +305,14 @@ export function ProviderKeysSection() {
                 {t("loadError")}
               </span>
             )}
-            <Button size="sm" onClick={() => setShowForm((v) => !v)}>
+            <Button
+              size="sm"
+              onClick={() => {
+                setFormProviderId(null);
+                setFormSeq((n) => n + 1);
+                setShowForm((v) => !v);
+              }}
+            >
               {showForm ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
               {showForm ? t("close") : t("addKey")}
             </Button>
@@ -480,27 +496,45 @@ function KeyEnabledSwitch({
 /* ── 인라인 키 추가 폼 ──────────────────────────────────── */
 function AddKeyForm({
   providers,
-  initialProviderId,
+  providerId,
+  onProviderChange,
   onClose,
   onSaved,
 }: {
   providers: ProviderEntry[];
-  /** 연결 스트립에서 고른 공급자(없으면 첫 항목) */
-  initialProviderId?: string | null;
+  /** 연결 스트립·드롭다운이 함께 쓰는 선택 값(부모 소유) */
+  providerId: string;
+  onProviderChange: (providerId: string) => void;
   onClose: () => void;
   onSaved: () => void | Promise<void>;
 }) {
   const t = useTranslations("apiKeys");
-  const [providerId, setProviderId] = useState(
-    initialProviderId ?? providers[0]?.provider_id ?? "anthropic",
-  );
-  const [displayName, setDisplayName] = useState("");
+  const pt = useTranslations("providerKeys");
+  const formRef = useRef<HTMLDivElement>(null);
+  const keyOf = (id: string) => providers.find((p) => p.provider_id === id)?.user_key;
+  const [displayName, setDisplayName] = useState(keyOf(providerId)?.display_name ?? "");
   const [apiKey, setApiKey] = useState("");
-  const [baseUrl, setBaseUrl] = useState("");
+  const [baseUrl, setBaseUrl] = useState(keyOf(providerId)?.base_url ?? "");
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
+  // 폼이 화면 밖에서 열리면 칩을 눌러도 아무 일도 없는 것처럼 보인다
+  useEffect(() => {
+    formRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, []);
+
+  /** 공급자를 바꾸면 그 공급자에 저장된 이름·주소로 채운다(사용자가 고친 값은 그대로 둔다) */
+  function changeProvider(next: string) {
+    const prevKey = keyOf(providerId);
+    const nextKey = keyOf(next);
+    if (displayName === (prevKey?.display_name ?? "")) setDisplayName(nextKey?.display_name ?? "");
+    // 주소는 공급자마다 다르다 — 앞 공급자의 주소로 저장되지 않게 늘 바꾼다
+    setBaseUrl(nextKey?.base_url ?? "");
+    onProviderChange(next);
+  }
+
   const selected = providers.find((p) => p.provider_id === providerId);
+  const replacing = !!selected?.user_key;
   const isOAuthOnly =
     !!selected?.auth_methods &&
     selected.auth_methods.includes("oauth") &&
@@ -545,9 +579,13 @@ function AddKeyForm({
   }
 
   return (
+    <div ref={formRef}>
     <Card>
       <CardHeader className="flex items-center justify-between">
-        <CardTitle>{t("addKey")}</CardTitle>
+        <div>
+          <CardTitle>{replacing ? pt("editKey", { name: selected?.display_name ?? providerId }) : t("addKey")}</CardTitle>
+          {replacing && <p className="mt-1 text-xs text-muted">{pt("replaceNote")}</p>}
+        </div>
         <Button
           variant="ghost"
           size="icon"
@@ -572,7 +610,7 @@ function AddKeyForm({
               </span>
               <NativeSelect
                 value={providerId}
-                onChange={(e) => setProviderId(e.target.value)}
+                onChange={(e) => changeProvider(e.target.value)}
               >
                 {providers.map((p) => (
                   <option key={p.provider_id} value={p.provider_id}>
@@ -652,6 +690,7 @@ function AddKeyForm({
         </form>
       </CardContent>
     </Card>
+    </div>
   );
 }
 
@@ -816,9 +855,12 @@ function ProviderSiteLink({
 /* ── 연결 가능한 공급자 스트립 ────────────────────────────── */
 function ProviderStrip({
   providers,
+  activeId,
   onConnect,
 }: {
   providers: ProviderEntry[];
+  /** 폼이 열려 있는 공급자 — 칩에 선택 표시 */
+  activeId: string | null;
   onConnect: (providerId: string) => void;
 }) {
   const pt = useTranslations("providerKeys");
@@ -832,19 +874,21 @@ function ProviderStrip({
           const connected = !!p.user_key;
           const isOAuth =
             !!p.auth_methods?.includes("oauth") && !p.auth_methods.includes("api_key");
+          const active = p.provider_id === activeId;
           return (
             <li key={p.provider_id}>
               {/* Button size sm 스케일에 맞춘 조밀한 연결 칩 — h-8·text-xs·로고 16px */}
               <div
                 className={`inline-flex h-8 items-center gap-2 rounded-md border px-3 ${
                   connected ? "border-accent/40 bg-accent/5" : "border-border bg-surface"
-                }`}
+                } ${active ? "ring-2 ring-accent" : ""}`}
               >
                 <button
                   type="button"
                   onClick={() => onConnect(p.provider_id)}
-                  title={isOAuth ? pt("connectOAuth") : pt("connect")}
-                  className="inline-flex items-center gap-1.5 text-left"
+                  aria-pressed={active}
+                  title={connected ? pt("editKey", { name: p.display_name }) : isOAuth ? pt("connectOAuth") : pt("connect")}
+                  className="inline-flex cursor-pointer items-center gap-1.5 text-left"
                 >
                   {p.logo && (
                     <Image src={p.logo} alt="" width={16} height={16} className="h-4 w-4 shrink-0" />
