@@ -15,7 +15,7 @@
 #   ./openmake_llm.sh start      # 의존성 → 앱 순서로 기동 (빌드/마이그레이션 X)
 #                                # 기동 후 실시간 로그 스트리밍 지속 (Ctrl+C로 종료)
 #   ./openmake_llm.sh stop       # 앱 → 의존성 역순으로 정지
-#   ./openmake_llm.sh restart    # PM2 앱만 재시작 (코드 반영 X — 환경변수 변경 등)
+#   ./openmake_llm.sh restart    # PM2 앱(백엔드+프론트)만 재시작 (코드 반영 X — 환경변수 변경 등)
 #                                # 재시작 후 실시간 로그 스트리밍 지속 (Ctrl+C로 종료)
 #   ./openmake_llm.sh build      # npm run build (backend tsc + frontend Next.js build 산출물 생성)
 #   ./openmake_llm.sh migrate    # DB 마이그레이션 적용 (status로 사전 확인 권장)
@@ -422,7 +422,23 @@ restart_knowledge_worker_if_registered() {
     return 0
 }
 
+# 프론트(next)가 PM2 에 등록돼 있으면 지금 .env 로 다시 띄운다 (호출 전에 export_dotenv_for_pm2).
+# 미등록이면 건너뛴다. 실패하면 1 — pm2_restart_app 은 지우고 새로 등록하므로 실패한 프론트는 내려가 있을 수 있다.
+restart_front_if_registered() {
+    if ! pm2 jlist 2>/dev/null | grep -q "\"name\":\"$FRONT_APP_NAME\""; then
+        log_info "$FRONT_APP_NAME PM2 미등록 — 프론트 재시작 생략"
+        return 0
+    fi
+    if pm2_restart_app "$FRONT_APP_NAME"; then
+        log_ok "$FRONT_APP_NAME 재시작"
+        return 0
+    fi
+    log_err "$FRONT_APP_NAME restart 실패 — 'pm2 start ecosystem.config.js --only $FRONT_APP_NAME' 수동 확인 필요"
+    return 1
+}
+
 start_app() {
+    local front_rc=0
     log_step "Layer 3/3: OpenMake LLM (PM2)"
 
     # build 산출물 확인 — 백엔드(dist/cli.js) + 프론트(apps/web/.next/BUILD_ID) 둘 다 필요.
@@ -445,6 +461,9 @@ start_app() {
             log_err "$APP_NAME restart 실패"
             return 2
         }
+        # 프론트도 함께 — 빠뜨리면 .env 변경이 화면 서버에 닿지 않고, 멈춘 프론트는 멈춘 채로 남는다
+        # (2026-11-30 운영: restart 뒤에도 openmake-next 는 옛 프로세스 그대로였다).
+        restart_front_if_registered || front_rc=2
     else
         log_info "$APP_NAME 신규 시작 (ecosystem.config.js)"
         ( cd "$SCRIPT_DIR" && pm2 start ecosystem.config.js ) || {
@@ -453,7 +472,8 @@ start_app() {
         }
     fi
 
-    wait_for_app_with_logs "$APP_PORT" "OpenMake LLM"
+    wait_for_app_with_logs "$APP_PORT" "OpenMake LLM" || return 1
+    return "$front_rc"
 }
 
 stop_app() {
@@ -585,7 +605,7 @@ cmd_stop() {
 }
 
 cmd_restart() {
-    # 문서 명세대로 PM2 앱만 재시작 (의존성 Postgres/Redis는 그대로 유지).
+    # 문서 명세대로 PM2 앱(백엔드+프론트)만 재시작 (의존성 Postgres/Redis는 그대로 유지).
     # 코드 반영이 필요하면 deploy 사용.
     preflight
     start_app
@@ -1556,7 +1576,7 @@ OpenMake LLM 통합 서비스 매니저
             (LLM 추론은 외부 vLLM/LiteLLM 서버 사용 — 로컬 Ollama 기동 안 함)
             기동 완료 후 실시간 로그 스트리밍 지속 (Ctrl+C로 종료)
   stop      역순 정지
-  restart   PM2 앱만 재시작 (코드 반영 X — 환경변수 변경 등)
+  restart   PM2 앱(백엔드+프론트)만 재시작 (코드 반영 X — 환경변수 변경 등)
             재시작 후 실시간 로그 스트리밍 지속 (Ctrl+C로 종료)
 
 코드 변경 반영:
