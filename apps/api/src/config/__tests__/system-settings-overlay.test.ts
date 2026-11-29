@@ -92,6 +92,7 @@ describe('system-settings-registry', () => {
             else if (def.key === 'SLO_CHAT_TTFT_P95_MS') sample[def.key] = '783';
             else if (def.key.startsWith('OPERATOR_WEBHOOK') || def.key === 'OAUTH_REDIRECT_URI' || def.key === 'LLM_BASE_URL')
                 sample[def.key] = 'https://example.com/wired';
+            else if (def.key === 'SMTP_PORT') sample[def.key] = '2525';
             else if (def.key === 'VAPID_SUBJECT') sample[def.key] = 'mailto:wired@example.com';
             else sample[def.key] = `wired-${def.key.toLowerCase()}`;
         }
@@ -125,5 +126,20 @@ describe('system-settings-registry', () => {
 
         const anyKey = SETTING_DEFS_BY_KEY.get('GOOGLE_CLIENT_ID')!;
         expect(anyKey.validate.safeParse('').success).toBe(false);
+    });
+
+    it('SMTP 키는 운영 알림 그룹에서 즉시 반영하고 주소와 포트를 검증한다', () => {
+        const keys = ['SMTP_HOST', 'SMTP_PORT', 'SMTP_USER', 'SMTP_PASSWORD', 'ALERT_EMAIL_TO'];
+        for (const key of keys) {
+            expect(SETTING_DEFS_BY_KEY.get(key)).toMatchObject({
+                group: 'alerts', requiresRestart: false, secret: key === 'SMTP_PASSWORD',
+            });
+        }
+        const port = SETTING_DEFS_BY_KEY.get('SMTP_PORT')!.validate;
+        expect(port.safeParse('587').success).toBe(true);
+        expect(port.safeParse('65536').success).toBe(false);
+        const recipients = SETTING_DEFS_BY_KEY.get('ALERT_EMAIL_TO')!.validate;
+        expect(recipients.safeParse('ops@example.com, admin@example.com').success).toBe(true);
+        expect(recipients.safeParse('ops@example.com, invalid').success).toBe(false);
     });
 });

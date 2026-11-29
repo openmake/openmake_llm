@@ -33,6 +33,9 @@ const CREDENTIAL_PATTERNS: { re: RegExp; to: string }[] = [
 
 /** `SOME_KEY=값` / `"api_key": "값"` 형태 — 키 이름은 유지하고 값만 가린다. */
 const ASSIGNMENT_PATTERNS: { re: RegExp; to: string }[] = [
+    // SMTP 비밀번호는 짧거나 공백·이스케이프 문자를 포함해도 가린다.
+    { re: /(\bSMTP_PASSWORD\s*=\s*)(?!<redacted>)[^\r\n]+/g, to: '$1<redacted>' },
+    { re: /("(?:SMTP_PASSWORD|smtpPassword)"\s*:\s*)"(?:\\.|[^"\\])*"/g, to: '$1"<redacted>"' },
     // ENV 대입: 키에 KEY/TOKEN/SECRET/PASSWORD/PASSWD/PWD 가 들어간 경우만
     {
         re: /\b([A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD))=(?!<redacted)\S+/g,
