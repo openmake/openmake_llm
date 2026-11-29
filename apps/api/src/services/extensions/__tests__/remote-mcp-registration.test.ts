@@ -28,7 +28,7 @@ const input = (over: Partial<ExtensionRemoteMcpInput> = {}): ExtensionRemoteMcpI
 const POLICY_KEYS = ['EXTENSION_MCP_SERVER_POLICY_ENFORCED', 'EXTENSION_MCP_SERVER_POLICY'] as const;
 const ORIGINAL_POLICY = Object.fromEntries(POLICY_KEYS.map(k => [k, process.env[k]]));
 function setServerPolicy(enforced: boolean, policy?: object): void {
-    if (enforced) process.env.EXTENSION_MCP_SERVER_POLICY_ENFORCED = 'true'; else delete process.env.EXTENSION_MCP_SERVER_POLICY_ENFORCED;
+    if (enforced) process.env.EXTENSION_MCP_SERVER_POLICY_ENFORCED = 'true'; else process.env.EXTENSION_MCP_SERVER_POLICY_ENFORCED = 'false';
     if (policy) process.env.EXTENSION_MCP_SERVER_POLICY = JSON.stringify(policy); else delete process.env.EXTENSION_MCP_SERVER_POLICY;
     resetConfig();
 }

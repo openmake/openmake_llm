@@ -6,8 +6,8 @@
  * 작업·호출 id 로 정해지는 멱등 키를 외부 MCP 서버에 함께 보낸다 — 같은 호출을 다시 실행해도 키가 같아
  * 키를 지원하는 서버는 중복을 스스로 막는다.
  *
- * 저장 실패는 기본적으로 실행을 막지 않는다(fail-open, 경고 로그). AGENT_TASK_RECORD_FAIL_CLOSED=true 면
- * 시작 영수증 저장 실패가 AgentTaskRecordError 로 실행을 막는다(종료 기록 실패는 이미 실행한 뒤라 그대로 경고만).
+ * 시작 영수증 저장 실패는 AgentTaskRecordError 로 실행을 막는다(종료 기록 실패는 이미 실행한 뒤라 경고만).
+ * AGENT_TASK_RECORD_FAIL_CLOSED=false 면 시작 저장 실패도 경고 로그만 남기고 실행한다(fail-open).
  *
  * @module services/agent-task/tool-receipt
  */

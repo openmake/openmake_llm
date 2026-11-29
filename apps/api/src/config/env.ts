@@ -86,7 +86,7 @@ export interface EnvConfig {
     externalModelPolicy: string;
     /** 로컬 브라우저 사이트 허용 목록 원문(JSON {allow,deny}) — @openmake/config parseBrowserSitePolicy 가 파싱 */
     browserSitePolicy: string;
-    /** 확장 원본 정책(M2) 강제 — 기본 false(검사 없음). config/extension-source-policy 가 읽는다 */
+    /** 확장 원본 정책(M2) 강제 — 기본 true(false = 검사 없음). config/extension-source-policy 가 읽는다 */
     extensionSourcePolicyEnforced: boolean;
     /** 확장 설치 미리보기(M1b) — config/extension-install-preview */
     extensionInstallPreviewEnabled: boolean;
@@ -112,7 +112,7 @@ export interface EnvConfig {
     extensionArbitraryUrlInstall: 'allow' | 'catalog-only';
     /** 전역 확장 원본 규칙 원문(JSON {allow?,deny?}) — 빈 값 = 전역 층 없음 */
     extensionSourcePolicy: string;
-    /** 확장 MCP 서버 정책(§8-3) 강제 — 기본 false(검사 없음). config/extension-mcp-server-policy 가 읽는다 */
+    /** 확장 MCP 서버 정책(§8-3) 강제 — 기본 true(false = 검사 없음). config/extension-mcp-server-policy 가 읽는다 */
     extensionMcpServerPolicyEnforced: boolean;
     /** 전역 MCP 서버 매처 원문(JSON {allow?,deny?}) — 빈 값 = 전역 층 없음 */
     extensionMcpServerPolicy: string;
@@ -134,7 +134,7 @@ export interface EnvConfig {
     tailRouting2bEnabled: boolean;
     /** 웹검색 의미 리랭킹 셰도우 — text.embed 배정 모델 임베딩 리랭킹 결과를 로깅만 하고 실행은 안 바꿈 (기본 false). */
     searchSemanticRerankShadow: boolean;
-    /** 웹검색 의미 리랭킹 실제 적용 — text.embed 배정 모델 임베딩으로 상위 소스 순서를 재정렬 (기본 false, critical-path 지연). */
+    /** 웹검색 의미 리랭킹 실제 적용 — text.embed 배정 모델 임베딩으로 상위 소스 순서를 재정렬 (기본 true, critical-path 지연 — 끄기는 false). */
     searchSemanticRerankEnabled: boolean;
     /**
      * LiteLLM 통합 게이트웨이로 inference 를 라우팅할 외부 provider id 목록
@@ -449,7 +449,7 @@ export function loadConfig(): EnvConfig {
         externalModelPolicy: parsed.EXTERNAL_MODEL_POLICY ?? DEFAULT_CONFIG.externalModelPolicy,
         browserSitePolicy: parsed.BROWSER_SITE_POLICY ?? DEFAULT_CONFIG.browserSitePolicy,
         // 확장 원본 정책(M2) — 알 수 없는 값은 기본값(종전 동작). 부팅을 막지 않게 스키마는 문자열로 받는다
-        extensionSourcePolicyEnforced: parsed.EXTENSION_SOURCE_POLICY_ENFORCED === undefined ? DEFAULT_CONFIG.extensionSourcePolicyEnforced : parsed.EXTENSION_SOURCE_POLICY_ENFORCED === 'true',
+        extensionSourcePolicyEnforced: parsed.EXTENSION_SOURCE_POLICY_ENFORCED === undefined ? DEFAULT_CONFIG.extensionSourcePolicyEnforced : parsed.EXTENSION_SOURCE_POLICY_ENFORCED !== 'false',
         extensionInstallPreviewEnabled: parsed.EXTENSION_INSTALL_PREVIEW_ENABLED === undefined ? DEFAULT_CONFIG.extensionInstallPreviewEnabled : parsed.EXTENSION_INSTALL_PREVIEW_ENABLED === 'true',
         extensionOciInstallEnabled: parsed.EXTENSION_OCI_INSTALL_ENABLED === undefined ? DEFAULT_CONFIG.extensionOciInstallEnabled : parsed.EXTENSION_OCI_INSTALL_ENABLED === 'true',
         extensionOrgOwnedInstallEnabled: parsed.EXTENSION_ORG_OWNED_INSTALL_ENABLED === undefined ? DEFAULT_CONFIG.extensionOrgOwnedInstallEnabled : parsed.EXTENSION_ORG_OWNED_INSTALL_ENABLED === 'true',
@@ -465,7 +465,7 @@ export function loadConfig(): EnvConfig {
         extensionArbitraryUrlInstall: parsed.EXTENSION_ARBITRARY_URL_INSTALL === 'catalog-only' ? 'catalog-only' : DEFAULT_CONFIG.extensionArbitraryUrlInstall,
         extensionSourcePolicy: parsed.EXTENSION_SOURCE_POLICY ?? DEFAULT_CONFIG.extensionSourcePolicy,
         // 확장 MCP 서버 정책(§8-3) — 'true' 만 켠다(그 외 기본값 = 검사 없음)
-        extensionMcpServerPolicyEnforced: parsed.EXTENSION_MCP_SERVER_POLICY_ENFORCED === undefined ? DEFAULT_CONFIG.extensionMcpServerPolicyEnforced : parsed.EXTENSION_MCP_SERVER_POLICY_ENFORCED === 'true',
+        extensionMcpServerPolicyEnforced: parsed.EXTENSION_MCP_SERVER_POLICY_ENFORCED === undefined ? DEFAULT_CONFIG.extensionMcpServerPolicyEnforced : parsed.EXTENSION_MCP_SERVER_POLICY_ENFORCED !== 'false',
         extensionMcpServerPolicy: parsed.EXTENSION_MCP_SERVER_POLICY ?? DEFAULT_CONFIG.extensionMcpServerPolicy,
         // 확장 카탈로그 주기 동기화(M4) — 'true' 만 켠다, 간격은 양의 정수만(그 외 기본값)
         extensionCatalogAutoSyncEnabled: parsed.EXTENSION_CATALOG_AUTO_SYNC_ENABLED === 'true',
@@ -480,7 +480,7 @@ export function loadConfig(): EnvConfig {
         tailRoutingShadowEnabled: (parsed.TAIL_ROUTING_SHADOW_ENABLED ?? 'false').toLowerCase() === 'true',
         tailRouting2bEnabled: (parsed.TAIL_ROUTING_STAGE2B_ENABLED ?? 'false').toLowerCase() === 'true',
         searchSemanticRerankShadow: (parsed.SEARCH_SEMANTIC_RERANK_SHADOW ?? 'false').toLowerCase() === 'true',
-        searchSemanticRerankEnabled: (parsed.SEARCH_SEMANTIC_RERANK_ENABLED ?? 'false').toLowerCase() === 'true',
+        searchSemanticRerankEnabled: (parsed.SEARCH_SEMANTIC_RERANK_ENABLED ?? 'true').toLowerCase() !== 'false',
         llmGatewayProviders: (parsed.LLM_GATEWAY_PROVIDERS ?? '')
             .split(',')
             .map((s) => s.trim())
