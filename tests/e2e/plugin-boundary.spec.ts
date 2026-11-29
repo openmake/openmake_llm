@@ -2,7 +2,7 @@
  * Add-on 경계 e2e — Knowledge add-on 을 켜고 끄며 실제 HTTP·WS 경로가 같은 판정을 따르는지 본다.
  *
  * 대상: 격리 테스트 DB 에 붙인 e2e 전용 API(runbook 부록 B — :52438,
- *       ORG_CONTEXT_CACHE_TTL_MS=1000). 개발 스택을 대상으로 돌리지 않는다
+ *       USER_MEMORY_AUTO_EXTRACT=true, ORG_CONTEXT_CACHE_TTL_MS=1000). 개발 스택을 대상으로 돌리지 않는다
  *       (토글이 개발 DB 의 add-on 의도를 바꾼다).
  *   E2E_BASE_URL=http://localhost:52438 npx playwright test tests/e2e/plugin-boundary.spec.ts --project=chromium
  *
@@ -206,7 +206,7 @@ test('disabled: Space 연결 대화의 메시지는 전역 메모리로 가지 �
     const a = adminUser();
     const control = `${MARKER}A`;
     await runWsTurn(BASE, ORIGIN, a.authToken, { message: `${control} 는 내 프로젝트 코드명이야 기억해줘`, sessionId: plainSessionId }, WS_TURN_TIMEOUT_MS);
-    await expect.poll(() => countMemoriesContaining(a.userId, control), { timeout: MEMORY_WAIT_MS, message: '대조군(일반 대화)에서 메모리가 생기지 않았다' }).toBeGreaterThan(0);
+    await expect.poll(() => countMemoriesContaining(a.userId, control), { timeout: MEMORY_WAIT_MS, message: '대조군(일반 대화)에서 메모리가 생기지 않았다 — 대상 API 를 USER_MEMORY_AUTO_EXTRACT=true 로 띄웠는지 확인' }).toBeGreaterThan(0);
 
     const isolated = `${MARKER}B`;
     await runWsTurn(BASE, ORIGIN, a.authToken, { message: `${isolated} 는 내 프로젝트 코드명이야 기억해줘`, sessionId: boundSessionId }, WS_TURN_TIMEOUT_MS);
