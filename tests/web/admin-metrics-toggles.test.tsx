@@ -1,5 +1,5 @@
 /**
- * 관리자 지표 — 사용자 토글 표(PR-H1-2). 웹은 중립 필드 addonToolIntentTurns 를 읽고, 구 필드 discussionIntentTurns 는 쓰지 않는다.
+ * 관리자 지표 — 사용자 토글 표(PR-H1-2). 웹은 중립 필드 addonToolIntentTurns 를 읽는다.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -16,7 +16,7 @@ const routingGates = {
   orchestration: {
     totalTurns: 5, intentTurns: 0, exposedTurns: 0, calledTurns: 0, successTurns: 0, callRate: 0, successRate: 0,
     byTool: [],
-    toggles: [{ userMode: 'm', turns: 5, addonToolIntentTurns: 3, discussionIntentTurns: 999, taskDelegateIntentTurns: 1 }],
+    toggles: [{ userMode: 'm', turns: 5, addonToolIntentTurns: 3, taskDelegateIntentTurns: 1 }],
   },
   tailShadow: {
     totalDecisions: 0, tailDecisions: 0, tailRate: 0, labeledDecisions: 0, groundingFired: 0, groundingFixed: 0,

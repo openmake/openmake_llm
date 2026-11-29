@@ -1,6 +1,5 @@
 /**
- * 오케스트레이션 셰도우 적재 — 호환 기간(PR-H1-1)에는 add-on 도구 의도를 구 열(086)과 중립 열(196)에
- * 같은 값으로 이중 기록한다. 적재 실패는 경고만 남기고 채팅을 막지 않는다(fire-and-forget).
+ * 오케스트레이션 셰도우 적재 — add-on 도구 의도는 중립 열(196)에만 쓴다(구 열 086 은 DROP 예정). 적재 실패는 경고만 남기고 채팅을 막지 않는다(fire-and-forget).
  */
 const query = jest.fn();
 let poolAvailable = true;
@@ -18,18 +17,16 @@ const base = { requestId: 'r1', userId: 'u1', queryLength: 12, userMode: 'none',
 beforeEach(() => { jest.clearAllMocks(); poolAvailable = true; query.mockResolvedValue({ rows: [] }); });
 
 describe('recordOrchestrationDispatch', () => {
-    it.each([true, false])('add-on 도구 의도(%s)를 구 열과 중립 열에 같은 값으로 적재한다', async (intent) => {
+    it.each([true, false])('add-on 도구 의도(%s)를 중립 열에만 적재한다', async (intent) => {
         recordOrchestrationDispatch({ ...base, telemetry: { addonToolIntent: intent, taskDelegateIntent: false, exposed: [] } });
         await flush();
         expect(query).toHaveBeenCalledTimes(1);
         const [sql, params] = query.mock.calls[0] as [string, unknown[]];
         const cols = sql.slice(sql.indexOf('(') + 1, sql.indexOf(')')).split(',').map((c) => c.trim());
-        const legacy = cols.indexOf('discussion_intent');
         const neutral = cols.indexOf('addon_tool_intent');
-        expect(legacy).toBeGreaterThanOrEqual(0);
+        expect(cols).not.toContain('discussion_intent');
         expect(neutral).toBeGreaterThanOrEqual(0);
         expect(cols).toHaveLength(params.length);
-        expect(params[legacy]).toBe(intent);
         expect(params[neutral]).toBe(intent);
     });
 
