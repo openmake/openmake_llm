@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.157.6](https://github.com/openmake/openmake_llm/compare/v1.157.5...v1.157.6) (2026-11-29)
+
+
+### 🐛 버그 수정
+
+* **settings:** 모델 배정 거절 이유가 중간에 잘리던 문제를 고친다 ([79d36a7](https://github.com/openmake/openmake_llm/commit/79d36a72d924326ca7a638c04c76860d68ccde70))
+
 ## [1.157.5](https://github.com/openmake/openmake_llm/compare/v1.157.4...v1.157.5) (2026-11-29)
 
 
