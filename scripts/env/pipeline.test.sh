@@ -102,6 +102,37 @@ for code in 75 1; do
     [[ ! -f "$OMK_ROOT/staging/.pipeline/hold" ]] || { echo "FAIL: staging held after desktop $code"; exit 1; }
     [[ "$(cat "$TMP/order")" == $'update\nsmoke\ndesktop staging '"$sha" ]] || { echo "FAIL: staging validated after desktop $code"; exit 1; }
 done
+# 승인한 커밋 위에 릴리스 메타데이터만 더한 커밋은 검증 뒤 hold 를 걸지 않는다. 그 밖은 모두 hold.
+(
+    rel="$OMK_ROOT/rel/llm"; mkdir -p "$rel" "$OMK_ROOT/rel/.pipeline"; command git init -q "$rel"
+    commit() { command git -C "$rel" add -A; command git -C "$rel" -c user.name=t -c user.email=t@e commit -qm "$1"; command git -C "$rel" rev-parse HEAD; }
+    receipt() { printf '{"schemaVersion":1,"stage":"human-verify","sha":"%s","status":"%s"}\n' "$1" "${2:-passed}" > "$OMK_ROOT/rel/.pipeline/human-verification.json"; }
+    printf '{"packages":{".":{}}}\n' > "$rel/release-please-config.json"; printf '{"version":"1.0.0"}\n' > "$rel/package.json"; printf 'old\n' > "$rel/CHANGELOG.md"
+    approved="$(commit approved)"
+    printf '{"version":"1.0.1"}\n' > "$rel/package.json"; printf 'notes\n' > "$rel/CHANGELOG.md"; released="$(commit release)"
+    printf 'code\n' > "$rel/app.js"; coded="$(commit code)"
+    if pipeline_release_metadata_only rel "$released"; then echo 'FAIL: no receipt skipped the hold'; exit 1; fi
+    receipt "$approved"
+    pipeline_release_metadata_only rel "$released" || { echo 'FAIL: release metadata commit held'; exit 1; }
+    if pipeline_release_metadata_only rel "$coded"; then echo 'FAIL: code change skipped the hold'; exit 1; fi
+    if pipeline_release_metadata_only rel "$approved"; then echo 'FAIL: approved commit itself skipped the hold'; exit 1; fi
+    receipt "$released"
+    if pipeline_release_metadata_only rel "$approved"; then echo 'FAIL: older commit skipped the hold'; exit 1; fi
+    receipt "$approved" failed
+    if pipeline_release_metadata_only rel "$released"; then echo 'FAIL: failed receipt skipped the hold'; exit 1; fi
+    printf 'broken' > "$OMK_ROOT/rel/.pipeline/human-verification.json"
+    if pipeline_release_metadata_only rel "$released"; then echo 'FAIL: broken receipt skipped the hold'; exit 1; fi
+    receipt "$approved"
+    if ( SCRIPT_DIR="$TMP/nowhere"; pipeline_release_metadata_only rel "$released" ); then echo 'FAIL: missing checker skipped the hold'; exit 1; fi
+)
+(
+    pipeline_release_metadata_only() { [[ "$1 $2" == "staging $sha" ]]; }
+    cmd_env_hold staging --release; : > "$TMP/order"
+    pipeline_run staging
+    [[ "$(cat "$TMP/order")" == $'update\nsmoke\ndesktop staging '"$sha"$'\nvalidate' ]] || { echo 'FAIL: release metadata commit skipped validation'; exit 1; }
+    [[ ! -f "$OMK_ROOT/staging/.pipeline/hold" ]] || { echo 'FAIL: release metadata commit held'; exit 1; }
+)
+echo 'pipeline holds everything except release metadata on an approved commit'
 # Online chooses once; even if latest changes during update it uses captured commit.
 mkdir -p "$OMK_ROOT/online/llm"
 command git -C "$OMK_ROOT/online/llm" init -q
