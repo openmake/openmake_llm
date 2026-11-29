@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.157.0](https://github.com/openmake/openmake_llm/compare/v1.156.2...v1.157.0) (2026-11-29)
+
+
+### ✨ 기능
+
+* **config:** 안전·품질 스위치 5개를 기본 켜짐으로 (끄기 스위치는 유지) ([3ce3322](https://github.com/openmake/openmake_llm/commit/3ce33229a8c338833d9040e881f28eca0c13647c))
+
+
+### ♻️ 리팩터링
+
+* **agent-task:** 운영에서 늘 켜 쓰던 에이전트 작업 스위치 6개 제거 ([e5b44cb](https://github.com/openmake/openmake_llm/commit/e5b44cb769a715242875fc743cb209fc66d83d5a))
+* **chat:** 운영에서 늘 켜 쓰던 채팅·공통 스위치 8개 제거 ([372a0f9](https://github.com/openmake/openmake_llm/commit/372a0f96991f833307fc6d1d1745a4498f62e43e))
+
 ## [1.156.2](https://github.com/openmake/openmake_llm/compare/v1.156.1...v1.156.2) (2026-11-28)
 
 
