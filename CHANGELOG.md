@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.157.4](https://github.com/openmake/openmake_llm/compare/v1.157.3...v1.157.4) (2026-11-29)
+
+
+### 🐛 버그 수정
+
+* **llm:** 외부 provider 일시 차단(403)을 기다렸다 재시도하고 키별 분당 한도를 지킨다 ([56318ef](https://github.com/openmake/openmake_llm/commit/56318ef599c56a130ca29b2f840846d6b453599e))
+
 ## [1.157.3](https://github.com/openmake/openmake_llm/compare/v1.157.2...v1.157.3) (2026-11-29)
 
 
