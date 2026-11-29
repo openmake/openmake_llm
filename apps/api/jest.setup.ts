@@ -28,6 +28,13 @@ for (const key of DOTENV_IGNORED_KEYS) {
     if (!PRESET_ENV_KEYS.has(key)) delete process.env[key];
 }
 
+// 단위 테스트에는 DB 가 없다 — DB 를 읽어야 열리는(fail-closed) 기본 켜짐 검사는 여기서 끈다. 켜진 동작은 각 전용 테스트가
+// 'true' 를 명시해 검사하고, 코드 기본값은 config/__tests__/default-on-switches.test.ts 가 고정한다.
+const DB_FAIL_CLOSED_KEYS = ['AGENT_TASK_RECORD_FAIL_CLOSED', 'EXTENSION_SOURCE_POLICY_ENFORCED', 'EXTENSION_MCP_SERVER_POLICY_ENFORCED'];
+for (const key of DB_FAIL_CLOSED_KEYS) {
+    if (!PRESET_ENV_KEYS.has(key)) process.env[key] = 'false';
+}
+
 // jest 실행 시 NODE_ENV 강제 — token-crypto / config validator 가 test 모드로 작동
 process.env.NODE_ENV = 'test';
 

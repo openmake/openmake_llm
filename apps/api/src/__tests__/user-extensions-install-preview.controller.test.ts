@@ -70,7 +70,7 @@ function setEnv(k: (typeof KEYS)[number], v: string | undefined) {
 beforeEach(() => {
     jest.clearAllMocks();
     setEnv('EXTENSION_INGEST_ENABLED', 'true');
-    setEnv('EXTENSION_SOURCE_POLICY_ENFORCED', undefined);
+    setEnv('EXTENSION_SOURCE_POLICY_ENFORCED', 'false');
     setEnv('EXTENSION_SOURCE_POLICY', undefined);
     mockGetById.mockResolvedValue({ id: 'c1', url: 'https://github.com/pv/pack', enabled: true, plugins: [] });
 });

@@ -67,7 +67,7 @@ function remoteDraft(over: Record<string, unknown> = {}) {
 const ENV_KEYS = ['EXTENSION_REMOTE_MCP_ENABLED', 'EXTENSION_MCP_SERVER_POLICY_ENFORCED', 'EXTENSION_MCP_SERVER_POLICY'] as const;
 const ORIGINAL_ENV = Object.fromEntries(ENV_KEYS.map(k => [k, process.env[k]]));
 function setServerPolicy(policy: object | undefined): void {
-    if (policy === undefined) { delete process.env.EXTENSION_MCP_SERVER_POLICY_ENFORCED; delete process.env.EXTENSION_MCP_SERVER_POLICY; }
+    if (policy === undefined) { process.env.EXTENSION_MCP_SERVER_POLICY_ENFORCED = 'false'; delete process.env.EXTENSION_MCP_SERVER_POLICY; }
     else { process.env.EXTENSION_MCP_SERVER_POLICY_ENFORCED = 'true'; process.env.EXTENSION_MCP_SERVER_POLICY = JSON.stringify(policy); }
     resetConfig();
 }

@@ -59,7 +59,7 @@ export const DEFAULT_CONFIG: EnvConfig = {
     llmWeeklyTokenLimit: 5000000,
     externalModelPolicy: '',
     browserSitePolicy: '',
-    extensionSourcePolicyEnforced: false,
+    extensionSourcePolicyEnforced: true,
     extensionAgentBundleProvenance: false,
     extensionInstallPreviewEnabled: false,
     extensionOciInstallEnabled: false,
@@ -74,7 +74,7 @@ export const DEFAULT_CONFIG: EnvConfig = {
     storageGeneratedDailySnapshotEnabled: false,
     extensionArbitraryUrlInstall: 'allow',
     extensionSourcePolicy: '',
-    extensionMcpServerPolicyEnforced: false,
+    extensionMcpServerPolicyEnforced: true,
     extensionMcpServerPolicy: '',
     extensionCatalogAutoSyncEnabled: false,
     extensionCatalogSyncIntervalMs: 6 * 60 * 60 * 1000,
@@ -85,7 +85,7 @@ export const DEFAULT_CONFIG: EnvConfig = {
     tailRoutingShadowEnabled: false,
     tailRouting2bEnabled: false,
     searchSemanticRerankShadow: false,
-    searchSemanticRerankEnabled: false,
+    searchSemanticRerankEnabled: true,
     llmGatewayProviders: [] as string[],
 
     // Log

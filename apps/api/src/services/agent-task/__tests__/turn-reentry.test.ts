@@ -110,7 +110,7 @@ describe('markToolCallInFlight — 기록 실패', () => {
     const limits = AGENT_TASK_LIMITS as { RECORD_FAIL_CLOSED: boolean };
     afterEach(() => { limits.RECORD_FAIL_CLOSED = false; });
 
-    it('기본(fail-open)은 기록 실패를 삼킨다', async () => {
+    it('fail-open(RECORD_FAIL_CLOSED=false)이면 기록 실패를 삼킨다', async () => {
         setInFlightToolCall.mockRejectedValueOnce(new Error('db down'));
         await expect(markToolCallInFlight('t1', 'c1', 'od::create')).resolves.toBeUndefined();
     });

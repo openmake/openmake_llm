@@ -131,7 +131,7 @@ describe('previewExtensionSourcePolicy — 강제 ON 실제 차단 결과와 같
 
     it('강제 OFF 에서도 같은 판정으로 차단될 설치를 고른다(차단·조직 층·사용자별 해석)', async () => {
         process.env.EXTENSION_SOURCE_POLICY = JSON.stringify({ deny: [{ type: 'github', repo: 'evil/*' }, { type: 'hostPattern', pattern: '^example\\.com$' }] });
-        delete process.env.EXTENSION_SOURCE_POLICY_ENFORCED;
+        process.env.EXTENSION_SOURCE_POLICY_ENFORCED = 'false';
         resetConfig();
         listActiveForPreview.mockResolvedValue(rows);
         const result = await previewExtensionSourcePolicy(pool, deps);
