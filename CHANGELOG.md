@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.157.5](https://github.com/openmake/openmake_llm/compare/v1.157.4...v1.157.5) (2026-11-29)
+
+
+### 🐛 버그 수정
+
+* **settings:** 외부 공급자·모델을 골라도 선택되지 않은 것처럼 보이던 문제를 고친다 ([3c56407](https://github.com/openmake/openmake_llm/commit/3c564071b9bb64e169a5752547baf602d63c60ee))
+
 ## [1.157.4](https://github.com/openmake/openmake_llm/compare/v1.157.3...v1.157.4) (2026-11-29)
 
 
