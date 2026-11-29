@@ -23,9 +23,10 @@ import type { DiscussionStrategyContext } from './strategy-types';
 import { createLogger } from '../../utils/logger';
 import { sanitizePromptInput } from '../../utils/input-sanitizer';
 import { MODEL_CONTEXT_DEFAULTS } from '../../config/runtime-limits';
-import { DISCUSSION_TOKEN_BUDGET, DISCUSSION_STREAM_ABORT_CHECK_INTERVAL, DISCUSSION_CONCURRENCY, DISCUSSION_FACTCHECK } from './config';
+import { DISCUSSION_TOKEN_BUDGET, DISCUSSION_CONCURRENCY, DISCUSSION_FACTCHECK } from './config';
 import { resolvePromptLocale, type PromptLocaleCode } from '../../chat/language-policy';
 import { withSpan } from '../../observability/otel';
+import { emitCompletedAnswer } from '../../utils/emit-completed-answer';
 
 const logger = createLogger('DiscussionStrategy');
 
@@ -407,23 +408,15 @@ export class DiscussionStrategy implements ChatStrategy<DiscussionStrategyContex
 
             const fallbackResponse = localized.fallbackResponse;
 
-            for (const char of fallbackResponse) {
-                context.onToken(char);
-            }
+            emitCompletedAnswer(fallbackResponse, context.onToken);
 
             return { response: fallbackResponse };
         }
 
         const formattedResponse = context.formatDiscussionResult(result);
 
-        // 포맷팅된 결과를 스트리밍 전송 (100자마다 abort 체크 — 매 문자 체크는 오버헤드)
-        const ABORT_CHECK_INTERVAL = DISCUSSION_STREAM_ABORT_CHECK_INTERVAL;
-        for (let i = 0; i < formattedResponse.length; i++) {
-            if (i % ABORT_CHECK_INTERVAL === 0) {
-                checkAborted();
-            }
-            context.onToken(formattedResponse[i]);
-        }
+        // 완성된 결과를 묶음으로 전송 (묶음마다 abort 체크)
+        emitCompletedAnswer(formattedResponse, context.onToken, checkAborted);
 
         logger.info(`🎯 토론 완료: ${result.totalTime}ms, 참여자: ${result.participants.length}명`);
         logger.info('📊 컨텍스트 사용 현황:');

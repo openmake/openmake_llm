@@ -536,3 +536,10 @@ export const JOB_RUNTIME = {
     /** 결과 수집 연속 실패 상한 — 넘으면 collecting 에 멈춰 errorCode 만 남긴다(생성 실패로 닫지 않는다, 수동 재요청 가능) */
     COLLECT_MAX_RETRIES: parseInt(process.env.CAPABILITY_JOB_COLLECT_MAX_RETRIES || '5', 10),
 } as const;
+
+/**
+ * 이미 완성된 답변을 스트리밍 콜백으로 보낼 때의 묶음 크기(문자).
+ * 한 글자씩 보내면 긴 답변이 WS 메시지 수만 개로 몰려 브라우저가 밀리고 서버가 연결을 끊는다(2026-11-29 재현).
+ */
+const answerChunkChars = parseInt(process.env.COMPLETED_ANSWER_CHUNK_CHARS || '200', 10);
+export const COMPLETED_ANSWER_CHUNK_CHARS = answerChunkChars > 0 ? answerChunkChars : 200;

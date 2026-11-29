@@ -24,6 +24,7 @@ import { detectLanguage } from '../../chat/language-policy';
 import { LLM_TIMEOUTS } from '../../config/timeouts';
 import { RESEARCH_STRATEGY_PARAMS } from './config';
 import { sanitizePromptInput } from '../../utils/input-sanitizer';
+import { emitCompletedAnswer } from '../../utils/emit-completed-answer';
 
 const logger = createLogger('DeepResearchStrategy');
 
@@ -92,10 +93,8 @@ export class DeepResearchStrategy implements ChatStrategy<DeepResearchStrategyCo
             result = await researchService.executeResearch(sessionId, message, context.onProgress, context.req.abortSignal);
             const formattedResponse = context.formatResearchResult(result);
 
-            // 포맷팅된 보고서를 문자 단위로 스트리밍 전송
-            for (const char of formattedResponse) {
-                context.onToken(char);
-            }
+            // 완성된 보고서를 묶음으로 전송
+            emitCompletedAnswer(formattedResponse, context.onToken);
 
             logger.info(`🔬 Deep Research 완료: ${result.duration}ms, ${result.totalSteps} 단계`);
 
@@ -107,7 +106,7 @@ export class DeepResearchStrategy implements ChatStrategy<DeepResearchStrategyCo
             if (result) {
                 logger.info('🔬 Deep Research 보고서 완성 후 스트리밍 중단 — completed 유지');
                 const formattedResponse = context.formatResearchResult(result);
-                try { for (const char of formattedResponse) context.onToken(char); } catch { /* 연결 종료 무시 */ }
+                try { emitCompletedAnswer(formattedResponse, context.onToken); } catch { /* 연결 종료 무시 */ }
                 return { response: formattedResponse };
             }
 
@@ -126,7 +125,7 @@ export class DeepResearchStrategy implements ChatStrategy<DeepResearchStrategyCo
                 ? '연구가 취소되었습니다.'
                 : '연구 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.';
 
-            try { for (const char of fallbackResponse) context.onToken(char); } catch { /* 연결 종료 무시 */ }
+            try { emitCompletedAnswer(fallbackResponse, context.onToken); } catch { /* 연결 종료 무시 */ }
 
             return { response: fallbackResponse };
         }
