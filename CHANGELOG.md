@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.157.1](https://github.com/openmake/openmake_llm/compare/v1.157.0...v1.157.1) (2026-11-29)
+
+
+### ♻️ 리팩터링
+
+* **addons:** industry-pack 과 LLM 에이전트 라우팅 삭제 ([42b7f42](https://github.com/openmake/openmake_llm/commit/42b7f42162fab93b17cf0f163744c9d37261e7f5))
+
 ## [1.157.0](https://github.com/openmake/openmake_llm/compare/v1.156.2...v1.157.0) (2026-11-29)
 
 
