@@ -24,7 +24,7 @@ const local = { modelId: 'local-llm:fixture-chat', name: 'fixture-chat', provide
 const ext = { modelId: 'hasa:ext-model', name: 'ext-model', provider: 'hasa' };
 
 /** hold: 배정 GET 을 붙잡아 둘 약속, failGets: 배정 GET 을 실패시킨다, dims: 서버의 text.embed dimensions(PUT 이 바꾼다) */
-async function mount(server: { keyOn: boolean; dims?: string; hold?: Promise<void>; failGets?: boolean }) {
+async function mount(server: { keyOn: boolean; dims?: string; hold?: Promise<void>; failGets?: boolean; codePut?: () => Promise<Response> }) {
   const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/settings' });
   Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true });
   const originalFetch = globalThis.fetch;
@@ -48,6 +48,7 @@ async function mount(server: { keyOn: boolean; dims?: string; hold?: Promise<voi
         ],
       } });
     }
+    if (url.pathname === '/api/users/me/model-assignments/code' && init?.method === 'PUT' && server.codePut) return server.codePut();
     if (url.pathname === '/api/users/me/model-assignments/text.embed' && init?.method === 'PUT') {
       server.dims = (JSON.parse(String(init.body)) as { params?: { dimensions?: string } }).params?.dimensions;
       return Response.json({ success: true, data: {} });
@@ -169,6 +170,38 @@ test('params 저장 뒤 다시 읽기가 실패하면 고친 값을 그대로 �
     assert.equal(server.dims, '512');
     assert.equal(m.input(label).value, '512', '실패한 다시 읽기가 옛 서버 값(256)으로 되돌리지 않는다');
   } finally {
+    await m.cleanup();
+  }
+});
+
+async function choose(m: Awaited<ReturnType<typeof mount>>, title: string, value: string) {
+  await act(async () => {
+    const el = m.select(title);
+    Object.getOwnPropertyDescriptor(m.dom.window.HTMLSelectElement.prototype, 'value')!.set!.call(el, value);
+    el.dispatchEvent(new m.dom.window.Event('change', { bubbles: true }));
+  });
+}
+
+test('저장 확인 중에는 그 슬롯만 잠그고 고른 값을 보이며, 실패하면 그 슬롯에 사유를 보인다', async () => {
+  let release: (r: Response) => void = () => {};
+  const m = await mount({ keyOn: true, codePut: () => new Promise((r) => { release = r; }) });
+  try {
+    const code = k.slots.code.title;
+    const embed = k.slots.text_embed.title;
+    await choose(m, code, local.modelId);
+    assert.equal(m.select(code).value, local.modelId, '고른 값이 옛 값으로 돌아가지 않는다');
+    assert.equal(m.select(code).disabled, true);
+    assert.equal(m.select(embed).disabled, false, '다른 슬롯은 잠기지 않는다');
+
+    await act(async () => release(Response.json({ success: false, error: { message: '20초 안에 응답하지 않아' } }, { status: 400 })));
+    await m.flush();
+    assert.equal(m.select(code).value, ext.modelId, '실패하면 저장된 값으로 돌아간다');
+    assert.equal(m.select(code).disabled, false);
+    const row = m.select(code).closest('.rounded-lg.border.p-3');
+    assert.ok(row?.querySelector('[role="alert"]')?.textContent?.includes('응답하지 않아'), '그 슬롯 안에 사유가 보인다');
+  } finally {
+    release(Response.json({ success: true, data: {} })); // 중간에 실패해도 붙잡은 저장을 풀어 준다
+    await m.flush();
     await m.cleanup();
   }
 });

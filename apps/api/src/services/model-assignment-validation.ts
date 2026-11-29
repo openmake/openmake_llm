@@ -53,6 +53,7 @@ async function validateExternalAssignment(userId: string, fullId: string): Promi
     // provider 가 Cloudflare 403 으로 떨어진다 (2026-07-26 라이브에서 확인).
     const plaintextKey = await keysRepo.decryptKey(userId, providerId);
     if (!plaintextKey) return `'${providerId}' 키 복호화 실패`;
+    const abort = new AbortController();
     try {
         const provider = createExternalProviderInstance(
             keyRow,
@@ -61,7 +62,6 @@ async function validateExternalAssignment(userId: string, fullId: string): Promi
                 ? buildOAuthSessionPersist(keysRepo, userId, providerId)
                 : undefined,
         );
-        const abort = new AbortController();
         const timer = setTimeout(() => abort.abort(), ASSIGNMENT_PROBE_TIMEOUT_MS);
         timer.unref?.();
         try {
@@ -79,7 +79,11 @@ async function validateExternalAssignment(userId: string, fullId: string): Promi
         }
     } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
-        logger.warn(`모델 배정 probe 실패 (${fullId}): ${msg}`);
+        logger.warn(`모델 배정 probe 실패 (${fullId}): ${abort.signal.aborted ? `응답 없음(${ASSIGNMENT_PROBE_TIMEOUT_MS}ms)` : msg}`);
+        // 중단은 이 확인의 시간 상한뿐이다 — "호출 중단" 대신 무엇이 일어났는지 알린다
+        if (abort.signal.aborted) {
+            return `'${fullId}' 모델이 ${Math.round(ASSIGNMENT_PROBE_TIMEOUT_MS / 1000)}초 안에 응답하지 않아 배정하지 않았습니다. 잠시 뒤 다시 시도하거나 다른 모델을 선택하세요`;
+        }
         return `'${fullId}' 모델은 현재 이 API 키로 응답하지 않습니다 (역할 수행 불가): ${msg.slice(0, 80)}`;
     }
     return null;

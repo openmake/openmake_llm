@@ -27,6 +27,7 @@ import {
   DEFAULT_VALUE,
   EMBED_SLOT_ID,
   GROUP_ORDER,
+  LOCAL_MODEL_PREFIX,
   PARAM_VALUE_MAX_CHARS,
   SELECT_MIN_WIDTH_CLASS,
 } from "./model-assignments-constants";
@@ -65,9 +66,11 @@ export function ModelAssignmentsSection({ scope }: { scope: "user" | "global" })
   const textModels = query.data?.textModels ?? [];
   const modalityModels = query.data?.modalityModels ?? [];
   const loading = query.isLoading;
-  const [busySlot, setBusySlot] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
-  const error = actionError ?? (query.error ? (query.error instanceof Error ? query.error.message : t("loadError")) : null);
+  // 저장 중인 슬롯 → 고른 값. 외부 모델은 저장 전에 서버가 실제로 호출해 보므로(최대 수십 초) 그 슬롯만 잠그고,
+  // 그동안 고른 값을 보여 준다(옛 값으로 되돌아가면 "선택이 안 되는" 것처럼 보였다).
+  const [pending, setPending] = useState<Record<string, string>>({});
+  const [slotErrors, setSlotErrors] = useState<Record<string, string>>({});
+  const error = query.error ? (query.error instanceof Error ? query.error.message : t("loadError")) : null;
   // 슬롯별 params 초안 — 사용자가 고친 값만 둔다(보여 줄 값 = 초안 ?? 서버 값). 배경 다시 읽기가 입력을 날리지 않고,
   // 저장 성공 뒤 그 슬롯의 초안만 지운다.
   const [paramDrafts, setParamDrafts] = useState<Record<string, Record<string, string>>>({});
@@ -88,8 +91,8 @@ export function ModelAssignmentsSection({ scope }: { scope: "user" | "global" })
 
   /** 슬롯에 모델을 배정(fullId) 하거나 해제(DEFAULT_VALUE)한다. params 는 초안에서 비어있지 않은 값만 보낸다. */
   async function assign(slot: ModelSlotInfo, fullId: string) {
-    setBusySlot(slot.id);
-    setActionError(null);
+    setPending((p) => ({ ...p, [slot.id]: fullId }));
+    setSlotErrors((prev) => omitKey(prev, slot.id));
     try {
       if (fullId === DEFAULT_VALUE) {
         if (assignments.has(slot.id)) await ApiClient.del(`${base}/${slot.id}`);
@@ -104,16 +107,13 @@ export function ModelAssignmentsSection({ scope }: { scope: "user" | "global" })
       // 다시 읽기가 실패하면(refetch 는 throw 하지 않는다) 저장한 값 대신 옛 값이 남는다.
       const refetched = await query.refetch();
       if (!refetched.isError) {
-        setParamDrafts((d) => {
-          const next = { ...d };
-          delete next[slot.id];
-          return next;
-        });
+        setParamDrafts((d) => omitKey(d, slot.id));
       }
     } catch (e) {
-      setActionError(e instanceof Error ? e.message : t("saveFailed"));
+      const message = e instanceof Error ? e.message : t("saveFailed");
+      setSlotErrors((prev) => ({ ...prev, [slot.id]: message }));
     } finally {
-      setBusySlot(null);
+      setPending((p) => omitKey(p, slot.id));
     }
   }
 
@@ -172,8 +172,8 @@ export function ModelAssignmentsSection({ scope }: { scope: "user" | "global" })
                       eff={effective.get(slot.id)}
                       draft={draftFor(slot.id)}
                       saved={toStringMap(assignments.get(slot.id)?.params ?? {})}
-                      busy={busySlot === slot.id}
-                      disabledAll={busySlot !== null}
+                      pending={pending[slot.id]}
+                      saveError={slotErrors[slot.id]}
                       onAssign={(fullId) => void assign(slot, fullId)}
                       onParamChange={(key, v) => setParam(slot.id, key, v)}
                       onParamApply={() =>
@@ -231,8 +231,8 @@ function SlotRow({
   eff,
   draft,
   saved,
-  busy,
-  disabledAll,
+  pending,
+  saveError,
   onAssign,
   onParamChange,
   onParamApply,
@@ -245,8 +245,9 @@ function SlotRow({
   eff: ModelSlotEffective | undefined;
   draft: Record<string, string>;
   saved: Record<string, string>;
-  busy: boolean;
-  disabledAll: boolean;
+  /** 저장 중이면 고른 값 — 이 슬롯만 잠근다 */
+  pending: string | undefined;
+  saveError: string | undefined;
   onAssign: (fullId: string) => void;
   onParamChange: (key: string, value: string) => void;
   onParamApply: () => void;
@@ -256,7 +257,8 @@ function SlotRow({
   const label = t(`slots.${key}.title`);
   const empty = emptyChoiceLabels(slot.id, scope, t);
   const unavailable = !slot.available;
-  const selectDisabled = disabledAll || unavailable;
+  const busy = pending !== undefined;
+  const shown = pending ?? assigned;
   const dirty =
     assigned !== DEFAULT_VALUE && slot.paramKeys.length > 0 && !paramsEqual(saved, draft);
 
@@ -279,6 +281,16 @@ function SlotRow({
         </div>
         <p className="text-xs text-muted">{t(`slots.${key}.description`)}</p>
         <EffectiveLine eff={eff} t={t} />
+        {busy && (
+          <p className="text-xs text-muted" role="status">
+            {t(pending === DEFAULT_VALUE || pending.startsWith(LOCAL_MODEL_PREFIX) ? "saving" : "checkingModel")}
+          </p>
+        )}
+        {saveError && (
+          <p className="break-words text-xs text-danger" role="alert">
+            {saveError}
+          </p>
+        )}
         {slot.paramKeys.length > 0 && (
           <div className="flex flex-wrap items-center gap-2 pt-0.5">
             {slot.paramKeys.map((pk) => (
@@ -292,7 +304,7 @@ function SlotRow({
                 aria-label={`${label} ${pk}`}
                 maxLength={PARAM_VALUE_MAX_CHARS}
                 value={draft[pk] ?? ""}
-                disabled={assigned === DEFAULT_VALUE || busy || disabledAll}
+                disabled={assigned === DEFAULT_VALUE || busy}
                 onChange={(e) => onParamChange(pk, e.target.value)}
               />
             ))}
@@ -301,7 +313,7 @@ function SlotRow({
                 size="sm"
                 variant="ghost"
                 className="whitespace-nowrap"
-                disabled={busy || disabledAll}
+                disabled={busy}
                 onClick={onParamApply}
               >
                 <Save className="h-4 w-4" aria-hidden />
@@ -316,16 +328,16 @@ function SlotRow({
         {busy && <Loader2 className="h-4 w-4 animate-spin text-muted" aria-hidden />}
         <NativeSelect
           className={`w-auto ${SELECT_MIN_WIDTH_CLASS}`}
-          value={assigned}
-          disabled={selectDisabled}
+          value={shown}
+          disabled={busy || unavailable}
           aria-label={label}
           onChange={(e) => onAssign(e.target.value)}
         >
           <option value={DEFAULT_VALUE}>{empty.option}</option>
           {/* 저장된 배정이 필터된 목록 밖이면 값을 보존하는 옵션을 덧붙인다(구 model-roles 규칙) */}
-          {assigned !== DEFAULT_VALUE && !models.some((m) => m.modelId === assigned) && (
-            <option value={assigned}>
-              {assigned} {t("notInList")}
+          {shown !== DEFAULT_VALUE && !models.some((m) => m.modelId === shown) && (
+            <option value={shown}>
+              {shown} {t("notInList")}
             </option>
           )}
           {models.map((m) => (
@@ -335,7 +347,7 @@ function SlotRow({
             </option>
           ))}
         </NativeSelect>
-        {assigned !== DEFAULT_VALUE && !disabledAll && (
+        {assigned !== DEFAULT_VALUE && !busy && (
           <Button
             variant="ghost"
             size="sm"
@@ -386,6 +398,12 @@ function EffectiveLine({
 }
 
 /* ── params 유틸 ────────────────────────────────────────── */
+
+function omitKey<T>(map: Record<string, T>, key: string): Record<string, T> {
+  const next = { ...map };
+  delete next[key];
+  return next;
+}
 
 function toStringMap(params: Record<string, unknown>): Record<string, string> {
   const out: Record<string, string> = {};

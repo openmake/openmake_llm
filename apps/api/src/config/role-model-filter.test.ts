@@ -74,6 +74,22 @@ describe('isRoleAssignableModel', () => {
 });
 
 describe('isChatCapableModel (chatOnly — 컴포저/설정 기본 모델 목록)', () => {
+    it.each([
+        'hasa:cosyvoice3-0.5b', 'hasa:granite-guardian-3.1-8b', 'hasa:nemotron-safety-4b', 'nvidia:fastino/gliner2-pii',
+        'nvidia:nvidia/llama-3.1-nemoguard-8b-topic-control', 'nvidia:nvidia/llama-3.1-nemotron-safety-guard-8b-v3',
+        'nvidia:nvidia/riva-translate-4b-instruct-v2', 'nvidia:nvidia/ising-calibration-1.5-31b',
+        'nvidia:bigcode/starcoder2-15b', 'gemini:nano-banana-pro-preview',
+    ])('비채팅 모델 제외: %s', (modelId) => {
+        expect(isChatCapableModel({ modelId })).toBe(false);
+    });
+
+    it.each([
+        'hasa:gpt-oss-120b', 'hasa:nemotron-super-120b', 'hasa:qwen3-coder', 'nvidia:z-ai/glm-5.3-flash',
+        'nvidia:nvidia/nemotron-3-ultra-550b-a55b', 'gemini:gemini-2.5-flash', 'chatgpt:gpt-6.2-sol',
+    ])('채팅 모델 유지: %s', (modelId) => {
+        expect(isChatCapableModel({ modelId })).toBe(true);
+    });
+
     it('임베딩/이미지/음성은 제외', () => {
         expect(isChatCapableModel({ modelId: 'local-llm:bge-m3' })).toBe(false);
         expect(isChatCapableModel({ modelId: 'x:sdxl-2' })).toBe(false);
