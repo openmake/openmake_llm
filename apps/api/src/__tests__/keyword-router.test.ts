@@ -14,7 +14,7 @@ jest.mock('../utils/logger', () => ({
     }),
 }));
 
-// agent-data, topic-analyzer, llm-router mock (routeToAgent 테스트 제외)
+// agent-data, topic-analyzer mock (routeToAgent 테스트 제외)
 jest.mock('../agents/agent-data', () => ({
     AGENTS: {},
     industryData: {},
@@ -26,10 +26,6 @@ jest.mock('../agents/topic-analyzer', () => ({
         suggestedAgents: [],
         confidence: 0,
     }),
-}));
-jest.mock('../agents/llm-router', () => ({
-    routeWithLLM: jest.fn().mockResolvedValue(null),
-    isValidAgentId: jest.fn().mockReturnValue(false),
 }));
 
 import { detectPhase } from '../agents/keyword-router';

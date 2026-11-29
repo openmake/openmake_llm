@@ -24,10 +24,9 @@
  * 5. synthesizeFinalAnswer() - 모든 의견과 교차 검토를 종합하여 최종 답변 생성
  * 
  * @see agents/index.ts - 에이전트 정의 및 라우팅
- * @see agents/llm-router.ts - LLM 기반 에이전트 선택
  */
 
-import { getAgentById, Agent } from '../../agents/index';
+import type { Agent } from '../../agents/index';
 import { getRelatedAgentsForDiscussion } from './recommender';
 import { sanitizePromptInput } from '../../utils/input-sanitizer';
 import type { DiscussionConfig, DiscussionProgress, AgentOpinion, DiscussionResult } from './types';
@@ -35,7 +34,7 @@ import { createContextBuilder } from './context';
 import { createLogger } from '../../utils/logger';
 import { resolvePromptLocale } from '../../chat/language-policy';
 import { parallelBatch } from '../../workflow/graph-engine';
-import { DISCUSSION_CONFIDENCE, DISCUSSION_CONSISTENCY, DISCUSSION_CONCURRENCY, DISCUSSION_FACTCHECK, DISCUSSION_MIN_PROPOSERS, DISCUSSION_MAX_AGENTS_DEFAULT, DISCUSSION_FALLBACK_AGENTS } from './config';
+import { DISCUSSION_CONFIDENCE, DISCUSSION_CONSISTENCY, DISCUSSION_CONCURRENCY, DISCUSSION_FACTCHECK, DISCUSSION_MIN_PROPOSERS, DISCUSSION_MAX_AGENTS_DEFAULT } from './config';
 /**
  * 토론 주제 → 검색 쿼리 정규화.
  *
@@ -55,6 +54,7 @@ export interface DiscussionSearchResult {
     snippet?: string;
 }
 import {
+    DISCUSSION_PERSPECTIVES,
     DISCUSSION_SYSTEM_PROMPTS,
     DISCUSSION_LABELS,
     DISCUSSION_PROGRESS_MESSAGES,
@@ -144,15 +144,12 @@ export function createDiscussionEngine(
             logger.info(`컨텍스트 적용됨 (${fullContext.length}자)`);
         }
 
-        // 최소 제안자 수 보장
+        // 최소 제안자 수 보장 — 에이전트를 싣는 add-on 이 없거나 부족하면 기본 토론 관점으로 채운다
         if (experts.length < DISCUSSION_MIN_PROPOSERS) {
-            const fallbackAgents = DISCUSSION_FALLBACK_AGENTS;
-            for (const id of fallbackAgents) {
-                if (experts.length >= DISCUSSION_MIN_PROPOSERS) break;
-                const agent = getAgentById(id);
-                if (agent && !experts.find(e => e.id === id)) {
-                    experts.push(agent);
-                }
+            const fillTo = Math.max(agentLimit, DISCUSSION_MIN_PROPOSERS);
+            for (const perspective of DISCUSSION_PERSPECTIVES[locale]) {
+                if (experts.length >= fillTo) break;
+                experts.push({ ...perspective, keywords: [], category: 'general' });
             }
         }
 

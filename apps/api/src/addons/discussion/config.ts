@@ -108,27 +108,6 @@ export const DISCUSSION_CONCURRENCY = {
     MAX_PARALLEL_AGENTS: parseInt(process.env.DISCUSSION_MAX_PARALLEL_AGENTS || '5', 10),
 } as const;
 
-/**
- * 토론 도메인 카테고리 분류
- * agents/discussion-recommender.ts에서 참조
- */
-export const DISCUSSION_DOMAIN_CATEGORIES = {
-    TECH: ['프로그래밍/개발', '데이터/AI'] as readonly string[],
-    BUSINESS: ['비즈니스/창업', '금융/투자'] as readonly string[],
-    SOCIAL: ['사회/복지', '공공/정부'] as readonly string[],
-};
-
-/**
- * 도메인별 보완 에이전트 목록
- * agents/discussion-recommender.ts에서 참조
- */
-export const DISCUSSION_COMPLEMENTARY_AGENTS = {
-    TECH: ['software-engineer', 'devops-engineer', 'ai-ml-engineer', 'data-analyst'],
-    BUSINESS: ['business-strategist', 'financial-analyst', 'risk-manager', 'project-manager'],
-    SOCIAL: ['sociologist', 'social-policy-researcher', 'demographer', 'labor-economist', 'policy-analyst'],
-    DIVERSE: ['policy-analyst', 'business-strategist', 'data-analyst', 'educator', 'psychologist'],
-};
-
 /** 토론 의도 프리필터 — start_discussion 노출 게이트 (매칭 시에만 도구 노출).
  *
  *  2026-08-01 벤치마크(32건 라벨셋) 기반 교정: 초판은 재현율 65%·오탐 0 이었다.
@@ -159,17 +138,6 @@ export const DISCUSSION_TRUNCATION = {
 
 /** maxAgents 미지정(0) 시 전문가 선택 기본 상한 */
 export const DISCUSSION_MAX_AGENTS_DEFAULT = 20;
-
-/** 최소 제안자 수 미달 시 채워 넣는 보완 에이전트 — 도메인 무관 범용 폴백 */
-export const DISCUSSION_FALLBACK_AGENTS = ['business-strategist', 'data-analyst', 'project-manager', 'general'];
-
-/** 도메인 미분류(DIVERSE) 시 보완 에이전트 채움 범위 */
-export const DISCUSSION_DIVERSE_FALLBACK = {
-    /** 이 수 미만이면 DIVERSE 목록으로 채운다 */
-    MIN_RESULTS: 3,
-    /** 채우다 이 수에 도달하면 중단 */
-    MAX_RESULTS: 5,
-} as const;
 
 /** 토론의 LLM temperature */
 export const DISCUSSION_TEMPERATURES = {

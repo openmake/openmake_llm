@@ -83,8 +83,6 @@ export const TRUNCATION = {
  * 시스템 각 모듈의 항목 수/크기 제한
  */
 export const CAPACITY = {
-    /** LLM 라우터 입력 최대 문자 수 */
-    ROUTING_INPUT_MAX_CHARS: 10000,
     /** Analytics 쿼리 로그 최대 항목 수 */
     ANALYTICS_MAX_QUERY_LOG: 10000,
     /** Analytics 세션 로그 최대 항목 수 */
@@ -168,14 +166,8 @@ export const EXTERNAL_PROVIDER_THROTTLE = {
 } as const;
 
 // ============================================
-// LLM 라우터·judge 증거·언어 감지 기본값
+// judge 증거·언어 감지 기본값
 // ============================================
-
-/**
- * LLM 라우터 신뢰도 기본값
- * agents/llm-router.ts에서 참조
- */
-export const ROUTER_CONFIDENCE_FALLBACK = 0.85;
 
 /**
  * goal judge 증거 창에서 제외할 도구 — 결과가 ANSWER(terminate) 나 계획 스냅샷(plan_*) 과 중복이라
@@ -220,14 +212,7 @@ export const CACHE_CONFIG = {
     /**
      * 라우팅 캐시 TTL (ms) — 기본 24시간 (env: OMK_ROUTING_CACHE_TTL_MS).
      *
-     * 응답 캐시(10분)와 달리 길게 잡는다: 캐시 대상이 "질문 → 담당 에이전트"
-     * 매핑이라 시간이 지나도 상하지 않는다(에이전트 목록은 industry-agents.json
-     * 정적 데이터). 반면 미스 1건의 비용은 LLM 라우팅 왕복(~2-3s + ~2.7k 토큰)이라
-     * 비대칭적으로 비싸다.
-     *
-     * 실측 근거(2026-08-02): 60일 사용자 질문 779건의 정규화 후 중복률 27.2% 인데
-     * 캐시 적중은 4% 였다 — 반복 질문이 종전 TTL(20분) 안에 다시 오지 않았을 뿐이다.
-     * (같은 실측에서 구두점 제거 정규화는 중복률을 +0.7%p 만 올려 기각.)
+     * "질문 → 담당 에이전트" 매핑은 프로세스가 사는 동안 상하지 않아 길게 잡는다.
      */
     ROUTING_CACHE_TTL_MS: parseInt(process.env.OMK_ROUTING_CACHE_TTL_MS || String(24 * 60 * 60 * 1000), 10),
     /** 라우팅 캐시 최대 항목 수 (env: OMK_ROUTING_CACHE_MAX_SIZE) — 엔트리가 작아(agentId·confidence·ts) 넉넉히 잡는다 */

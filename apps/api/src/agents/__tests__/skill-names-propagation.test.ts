@@ -23,9 +23,14 @@ jest.mock('../../runtime-ports/skill-runtime', () => ({
 }));
 
 import { getAgentSystemMessage } from '../system-prompt';
+import { AGENTS } from '../agent-data';
 import type { AgentSelection } from '../index';
 
-const selection = { primaryAgent: 'software-engineer', category: 'technology', phase: 'planning' } as AgentSelection;
+// 내장 팩에는 에이전트를 싣는 것이 없다 — add-on 에이전트 하나를 카탈로그에 올려 검사한다
+AGENTS['fake-expert'] = { id: 'fake-expert', name: '가짜 전문가', nameEn: 'Fake Expert', description: 'd', keywords: [], emoji: '🧪', category: 'fake' };
+afterAll(() => { delete AGENTS['fake-expert']; });
+
+const selection = { primaryAgent: 'fake-expert', category: 'fake', phase: 'planning' } as AgentSelection;
 
 describe('getAgentSystemMessage — 스킬 이름 전파', () => {
     beforeEach(() => { buildManifestPrompt.mockReset(); });

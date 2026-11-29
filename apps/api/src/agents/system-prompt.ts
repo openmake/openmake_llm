@@ -279,7 +279,7 @@ ${applyPromptPlaceholders(promptTemplate.workingOn, { phase: getPhaseLabel(selec
 
     // 2. 파일 기반 프롬프트 로딩 (DB 스킬 없을 때만 - 중복 방지)
     if (!hasDbSkills) {
-        // 루트 폴더 프롬프트 (폴백 - 하위 호환성). 산업 에이전트 본문은 industry-pack 의 스킬로만 온다.
+        // 루트 폴더 프롬프트 (폴백 - 하위 호환성). add-on 이 싣는 에이전트의 본문은 그 팩의 스킬로만 온다.
         const rootPath = path.join(__dirname, 'prompts', `${agent.id}.md`);
         const promptPath = fs.existsSync(rootPath) ? rootPath : '';
 

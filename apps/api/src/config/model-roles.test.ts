@@ -10,7 +10,7 @@ import {
 
 const ROLE_ENVS = [
     'OMK_CHAT_MODEL', 'OMK_AGENT_MODEL', 'OMK_JUDGE_MODEL', 'OMK_RESEARCH_MODEL',
-    'OMK_SPAWN_MODEL', 'OMK_REVIEW_MODEL', 'OMK_ROUTER_MODEL', 'OMK_SUMMARY_MODEL', 'OMK_UIR_MODEL',
+    'OMK_SPAWN_MODEL', 'OMK_REVIEW_MODEL', 'OMK_SUMMARY_MODEL',
     'LLM_DEFAULT_MODEL',
 ];
 
@@ -33,8 +33,8 @@ describe('model-roles (Role-based Multi-Agent Orchestration)', () => {
     });
 
     describe('역할 목록', () => {
-        it('9개 역할 SoT — classifier 없음 (DB CHECK 119 정합)', () => {
-            expect(MODEL_ROLES).toEqual(['chat', 'agent', 'judge', 'research', 'spawn', 'review', 'router', 'summary', 'planner']);
+        it('8개 역할 SoT — classifier 없음', () => {
+            expect(MODEL_ROLES).toEqual(['chat', 'agent', 'judge', 'research', 'spawn', 'review', 'summary', 'planner']);
         });
     });
 
@@ -53,20 +53,10 @@ describe('model-roles (Role-based Multi-Agent Orchestration)', () => {
             expect(getModelForRole('chat')).toBe('qwen3.6-35b-a3b');
         });
 
-        it('router legacy OMK_UIR_MODEL 폴백 유지', () => {
-            process.env.OMK_UIR_MODEL = 'legacy-router';
-            expect(getModelForRole('router')).toBe('legacy-router');
-            process.env.OMK_ROUTER_MODEL = 'new-router';
-            expect(getModelForRole('router')).toBe('new-router');
-        });
-
-        it('hasRoleEnvOverride — env 설정 여부 판정 (legacy 포함)', () => {
+        it('hasRoleEnvOverride — env 설정 여부 판정', () => {
             expect(hasRoleEnvOverride('judge')).toBe(false);
             process.env.OMK_JUDGE_MODEL = 'x';
             expect(hasRoleEnvOverride('judge')).toBe(true);
-            expect(hasRoleEnvOverride('router')).toBe(false);
-            process.env.OMK_UIR_MODEL = 'y';
-            expect(hasRoleEnvOverride('router')).toBe(true);
         });
 
         it('getAllRoleModels — 전 역할 키 포함', () => {
