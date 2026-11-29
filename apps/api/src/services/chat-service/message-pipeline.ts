@@ -120,7 +120,7 @@ export async function runMessagePipeline(svc: ChatService,
         requestedModel: executionPlan?.requestedModel, userAgentId: req.userAgentId, userId: req.userId,
         userRole: req.userRole, fallbackModel: svc.client.model, onSystemEvent: _onSystemEvent,
     });
-    // 내부 전용 턴은 외부 모델 → 내부 기본 모델(chat-egress), 그 밖엔 최근 비정상인 모델 → 대체 후보(chat-health-route, 기본 끔).
+    // 내부 전용 턴은 외부 모델 → 내부 기본 모델(chat-egress), 그 밖엔 최근 비정상인 모델 → 대체 후보(chat-health-route, 기본 켜짐).
     const gateCtx = { fallbackModel: svc.client.model, userId: req.userId, userRole: req.userRole, lang: req.userLanguagePreference, onSystemEvent: _onSystemEvent };
     externalResolved = reqCtx.egressInternalOnly
         ? await enforceInternalOnlyModel(svc.providerRouter, externalResolved, { ...gateCtx, egress })

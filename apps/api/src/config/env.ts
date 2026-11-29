@@ -461,7 +461,7 @@ export function loadConfig(): EnvConfig {
         storageGeneratedDailySnapshotEnabled: parsed.STORAGE_GENERATED_DAILY_SNAPSHOT_ENABLED === undefined ? DEFAULT_CONFIG.storageGeneratedDailySnapshotEnabled : parsed.STORAGE_GENERATED_DAILY_SNAPSHOT_ENABLED === 'true',
         extensionArbitraryUrlInstall: parsed.EXTENSION_ARBITRARY_URL_INSTALL === 'catalog-only' ? 'catalog-only' : DEFAULT_CONFIG.extensionArbitraryUrlInstall,
         extensionSourcePolicy: parsed.EXTENSION_SOURCE_POLICY ?? DEFAULT_CONFIG.extensionSourcePolicy,
-        // 확장 MCP 서버 정책(§8-3) — 'true' 만 켠다(그 외 기본값 = 검사 없음)
+        // 확장 MCP 서버 정책(§8-3) — 기본 켜짐, 'false' 로만 끈다
         extensionMcpServerPolicyEnforced: parsed.EXTENSION_MCP_SERVER_POLICY_ENFORCED === undefined ? DEFAULT_CONFIG.extensionMcpServerPolicyEnforced : parsed.EXTENSION_MCP_SERVER_POLICY_ENFORCED !== 'false',
         extensionMcpServerPolicy: parsed.EXTENSION_MCP_SERVER_POLICY ?? DEFAULT_CONFIG.extensionMcpServerPolicy,
         // 확장 카탈로그 주기 동기화(M4) — 'true' 만 켠다, 간격은 양의 정수만(그 외 기본값)
