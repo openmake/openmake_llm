@@ -138,6 +138,16 @@ export const MODEL_CONTEXT_DEFAULTS = {
  * 외부 BYOK 모델을 병렬 호출할 때 provider 별 동시 요청 수를 제한하고 429 를 지수 백오프로 재시도.
  * provider 별 동시성은 카탈로그 maxConcurrentRequests 가 우선, 없으면 DEFAULT_CONCURRENCY.
  */
+/** env JSON(`{"provider":분당횟수}`) — 형식이 틀리면 무시하고 카탈로그 값을 쓴다 */
+function parseRpmOverrides(raw: string | undefined): Readonly<Record<string, number>> {
+    if (!raw) return {};
+    try {
+        const v: unknown = JSON.parse(raw);
+        if (!v || typeof v !== 'object' || Array.isArray(v)) return {};
+        return Object.fromEntries(Object.entries(v).filter((e): e is [string, number] => typeof e[1] === 'number' && e[1] >= 0));
+    } catch { return {}; }
+}
+
 export const EXTERNAL_PROVIDER_THROTTLE = {
     DEFAULT_CONCURRENCY: parseInt(process.env.EXTERNAL_PROVIDER_DEFAULT_CONCURRENCY || '3', 10),
     /** 429 재시도 횟수 (OpenAI SDK 자체 재시도와 별개 — SDK 는 짧은 백오프라 무료 키 분당 한도를 못 넘김) */
@@ -163,6 +173,19 @@ export const EXTERNAL_PROVIDER_THROTTLE = {
      * 슬롯 대기 시간은 에이전트 턴의 무응답 감시·호출 상한에 넣지 않는다(대기를 모델 장애로 보지 않게).
      */
     LOCAL_CONCURRENCY: parseInt(process.env.LOCAL_LLM_MAX_CONCURRENT || '0', 10),
+    /** provider 별 키당 분당 호출 한도 재정의 — 0 이면 그 provider 는 세지 않는다 */
+    RPM_OVERRIDES: parseRpmOverrides(process.env.EXTERNAL_PROVIDER_RPM_JSON),
+    /** 일시 차단(403) 뒤 기다렸다가 다시 보내는 횟수 — 거절을 쌓으면 차단이 길어지는 provider 가 있어 적게 */
+    BLOCK_RETRY_MAX: parseInt(process.env.EXTERNAL_PROVIDER_BLOCK_RETRY_MAX || '1', 10),
+    /** 차단이 이보다 길면 기다리지 않고 바로 실패한다 */
+    BLOCK_WAIT_MAX_MS: parseInt(process.env.EXTERNAL_PROVIDER_BLOCK_WAIT_MAX_MS || '90000', 10),
+    /** provider 가 알려 준 차단 해제 시각에 더하는 여유 */
+    BLOCK_WAIT_MARGIN_MS: parseInt(process.env.EXTERNAL_PROVIDER_BLOCK_WAIT_MARGIN_MS || '1000', 10),
+    /**
+     * 보낸 요청을 중간에 끊었을 때 슬롯을 늦게 놓는 시간 — upstream 은 아직 처리 중일 수 있어 바로 다음 요청을 보내면
+     * 동시 요청으로 거절된다. 카탈로그에 maxConcurrentRequests 를 선언한 provider 만 적용, 0 이면 끔.
+     */
+    ABORT_COOLDOWN_MS: parseInt(process.env.EXTERNAL_PROVIDER_ABORT_COOLDOWN_MS || '1500', 10),
 } as const;
 
 // ============================================

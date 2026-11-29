@@ -54,7 +54,7 @@ async function defaultLlmCall(userId: string | undefined): Promise<{ call: Plann
             messages,
             { num_predict: ORCHESTRATOR.PLANNER_MAX_TOKENS, temperature: ORCHESTRATOR_PLANNER.TEMPERATURE },
             undefined,
-            { think: false, format, signal },
+            { think: false, format, signal, maxPaceWaitMs: ORCHESTRATOR.PLANNER_MAX_PACE_WAIT_MS },
         );
         return r.content ?? '';
     };

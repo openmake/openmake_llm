@@ -11,6 +11,7 @@
 import { Agent, fetch as undiciFetch } from 'undici';
 import { LLM_TIMEOUT_MAX_MS, LLM_TIMEOUTS } from '../config/timeouts';
 import { AGENT_TASK_LIMITS } from '../config/runtime-limits-agent-task';
+import { withBlockHeaders } from './block-headers';
 
 export function createLlmTransport(timeoutMs: number): { fetch: typeof globalThis.fetch; close: () => Promise<void> } {
     const dispatcher = new Agent({ headersTimeout: timeoutMs, bodyTimeout: timeoutMs });
@@ -33,4 +34,5 @@ const LLM_TRANSPORT_TIMEOUT_MS = Math.max(
 );
 
 const sharedTransport = createLlmTransport(LLM_TRANSPORT_TIMEOUT_MS);
-export const llmFetch = sharedTransport.fetch;
+/** 403 이면 본문의 일시 차단 정보를 헤더로 옮긴다 — OpenAI SDK 오류는 본문의 `error` 값만 남기고 헤더는 보존한다 */
+export const llmFetch: typeof globalThis.fetch = async (input, init) => withBlockHeaders(await sharedTransport.fetch(input, init));

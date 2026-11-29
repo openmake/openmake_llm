@@ -7,13 +7,14 @@
  *  - 응답 본문 크기 상한(JSON·바이너리 공통)
  *  - provider 가 돌려준 외부 URL 재다운로드는 SSRF 고정 fetch(safeFetch) + content-type·크기 검증
  */
-import { withProviderSlot } from '../../llm/external-throttle';
+import { noteProviderBlock, withProviderSlot } from '../../llm/external-throttle';
 import { GATEWAY_NO_RETRY_HEADERS } from '../../llm/gateway-headers';
 import { safeFetch } from '../../security/ssrf-guard';
 import type { CapabilityTarget } from './capability-resolver';
 import { classifyLlmError, recordLlmRequestMetric } from '../../llm/request-metrics';
 
 import { isProviderKeyRejection, KEY_REJECTION_SCAN_CHARS } from '../../config/provider-key-rejection';
+import { parseTemporaryBlock } from '../../config/provider-temporary-block';
 
 export const HTTP_CALL_LIMITS = {
     /** JSON 응답 본문 상한 (b64 이미지 포함 — 1024² PNG ≈ 3MB×1.37) */
@@ -40,6 +41,8 @@ export class HttpCallError extends Error {
  * message 는 signal.reason 의 message 그대로(계측 error_code 가 바뀌지 않게).
  */
 export class QueueTimeoutError extends Error {
+    /** 요청을 보내지 않았다 — 슬롯을 늦게 놓을 이유가 없다(external-throttle) */
+    readonly requestNotSent = true;
     constructor(message: string) {
         super(message);
         this.name = 'TimeoutError';
@@ -131,6 +134,8 @@ async function measured<T>(target: CapabilityTarget, run: () => Promise<T>): Pro
  */
 function httpFailure(target: CapabilityTarget, status: number, buf: Buffer): HttpCallError {
     const text = buf.toString('utf8', 0, KEY_REJECTION_SCAN_CHARS);
+    const block = parseTemporaryBlock(status, text);
+    if (block) noteProviderBlock(target.providerId, block, upstreamKeyOf(target)); // 재시도는 하지 않는다 — 풀릴 때까지 다음 호출만 미룬다
     if (isProviderKeyRejection(status, text)) {
         return new HttpCallError(
             `HTTP ${status} provider '${target.providerId}' 가 API 키를 거절했습니다(무효 또는 만료). 설정 > 외부 API 키에서 '${target.providerId}' 키를 새 키로 교체해야 합니다. 같은 키로 다시 시도하지 마세요.`,
@@ -138,6 +143,11 @@ function httpFailure(target: CapabilityTarget, status: number, buf: Buffer): Htt
         );
     }
     return new HttpCallError(`HTTP ${status} ${text.slice(0, 160).replace(/\s+/g, ' ')}`, status);
+}
+
+/** 호출 조절 단위가 되는 upstream 키 — 게이트웨이 경유는 `x-api-key`(Authorization 은 게이트웨이 master), 직결은 Authorization */
+function upstreamKeyOf(target: CapabilityTarget): string | undefined {
+    return target.headers['x-api-key'] ?? (target.transport === 'direct' ? target.headers.Authorization?.replace(/^Bearer\s+/i, '') : undefined);
 }
 
 /**
@@ -160,7 +170,7 @@ async function inProviderSlot<T>(target: CapabilityTarget, signal: AbortSignal, 
             }
             started = true;
             return fn();
-        }, signal);
+        }, signal, upstreamKeyOf(target));
     } catch (err) {
         if (err instanceof QueueTimeoutError) throw err;
         if (isTimeoutAbort(signal)) {
