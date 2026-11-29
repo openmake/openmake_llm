@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.157.3](https://github.com/openmake/openmake_llm/compare/v1.157.2...v1.157.3) (2026-11-29)
+
+
+### 🐛 버그 수정
+
+* **chat:** 긴 토론 답변에서 화면이 멈추지 않게 묶어서 보내고, 끊긴 답변은 저장본으로 채운다 ([f232481](https://github.com/openmake/openmake_llm/commit/f23248148e38b29ae15e189b5380386159e968a4))
+
 ## [1.157.2](https://github.com/openmake/openmake_llm/compare/v1.157.1...v1.157.2) (2026-11-29)
 
 
