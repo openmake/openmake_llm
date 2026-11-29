@@ -562,7 +562,7 @@ printf 'LOG_LEVEL=debug\nDEFAULT_ADMIN_EMAIL=admin@example.com\nCORS_ORIGINS=htt
 scraper_venv_ensure() { dotenv_set "$1" SCRAPER_PYTHON_BIN "/stub/python3"; }   # 실제 uv 설치 대신
 ops_profile_apply "$OL" opsenv >/dev/null
 eq "profile: 기존 값 존중"       "$(dotenv_get "$OL/.env" LOG_LEVEL)" "debug"
-eq "profile: 기능 플래그 추가"   "$(dotenv_get "$OL/.env" AGENT_TASK_QUEUE_ENABLED)" "true"
+eq "profile: 기능 플래그 추가"   "$(dotenv_get "$OL/.env" TASK_SANDBOX_ENABLED)" "true"
 eq "profile: JSON 값 보존"       "$(dotenv_get "$OL/.env" LLM_REASONING_EFFORTS_JSON)" '{"qwen3.8":["low","medium","xhigh"],"bai:glm-5.3":["low","high"]}'
 eq "profile: 표시"               "$(dotenv_get "$OL/.env" OMK_OPS_PROFILE)" "1"
 eq "profile: 작업 공간"          "$(dotenv_get "$OL/.env" TASK_SANDBOX_ROOT)" "$OMK_ROOT/opsenv/task-workspaces"
