@@ -5,7 +5,7 @@ import * as search from '../runtime-limits-search';
 
 const CONTEXT_SYMBOLS = [
     'SCRAPE_ABORT_BUFFER_MS', 'HISTORY_SUMMARIZER', 'TRUNCATION', 'CAPACITY', 'MODEL_CONTEXT_DEFAULTS',
-    'EXTERNAL_PROVIDER_THROTTLE', 'ROUTER_CONFIDENCE_FALLBACK', 'JUDGE_EVIDENCE_EXCLUDED_TOOLS', 'LANGUAGE_THRESHOLDS',
+    'EXTERNAL_PROVIDER_THROTTLE', 'JUDGE_EVIDENCE_EXCLUDED_TOOLS', 'LANGUAGE_THRESHOLDS',
     'CACHE_CONFIG', 'RETRY_DEFAULTS', 'IDF_NORMALIZATION', 'PHASE_KEYWORDS', 'QUERY_ROW_LIMITS', 'PASSWORD_POLICY',
 ];
 const ATTACH_SYMBOLS = [
@@ -17,9 +17,9 @@ const SEARCH_SYMBOLS = [
 ];
 
 describe('runtime-limits 배럴 — context 분할', () => {
-    test('배럴은 분할 전 runtime-limits-context 의 26개 심볼을 모두 그대로 내보낸다', () => {
+    test('배럴은 분할 전 runtime-limits-context 의 25개 심볼을 모두 그대로 내보낸다', () => {
         const all = [...CONTEXT_SYMBOLS, ...ATTACH_SYMBOLS, ...SEARCH_SYMBOLS];
-        expect(all).toHaveLength(26);
+        expect(all).toHaveLength(25);
         for (const name of all) {
             expect(barrel).toHaveProperty(name);
         }

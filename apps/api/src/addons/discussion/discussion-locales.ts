@@ -721,6 +721,62 @@ export const DISCUSSION_ERROR_MESSAGES: Record<PromptLocaleCode, {
 };
 
 /**
+ * 기본 토론 관점 — 에이전트를 싣는 add-on 이 없어도 토론이 성립하도록 엔진이 채우는 참여자.
+ * 순서가 곧 선택 순서다(참여자가 적을 때 찬반이 먼저 갈리게).
+ */
+export const DISCUSSION_PERSPECTIVES: Record<PromptLocaleCode, ReadonlyArray<{ id: string; emoji: string; name: string; description: string }>> = {
+    ko: [
+        { id: 'perspective-opportunity', emoji: '💡', name: '기회·가치 분석', description: '주제가 가져올 이점과 가치, 추진해야 할 이유를 찾습니다' },
+        { id: 'perspective-risk', emoji: '⚠️', name: '위험·반론 검토', description: '숨은 위험과 반대 논리, 실패 조건을 드러냅니다' },
+        { id: 'perspective-feasibility', emoji: '🛠️', name: '실행 가능성 검토', description: '비용·일정·자원 등 현실의 제약에서 실행할 수 있는지 따집니다' },
+        { id: 'perspective-evidence', emoji: '🔎', name: '근거·데이터 검증', description: '주장의 근거와 자료의 신뢰도를 확인하고 모르는 것을 구분합니다' },
+        { id: 'perspective-stakeholder', emoji: '👥', name: '이해관계자 영향 분석', description: '영향을 받는 사람들의 입장과 장기적인 결과를 살핍니다' },
+    ],
+    en: [
+        { id: 'perspective-opportunity', emoji: '💡', name: 'Opportunity and Value Analysis', description: 'Finds the benefits, the value created, and the reasons to proceed' },
+        { id: 'perspective-risk', emoji: '⚠️', name: 'Risk and Counterargument Review', description: 'Surfaces hidden risks, opposing arguments, and conditions for failure' },
+        { id: 'perspective-feasibility', emoji: '🛠️', name: 'Feasibility Review', description: 'Examines whether it can be done under real limits of cost, time, and resources' },
+        { id: 'perspective-evidence', emoji: '🔎', name: 'Evidence and Data Verification', description: 'Checks the support behind each claim and separates what is known from what is not' },
+        { id: 'perspective-stakeholder', emoji: '👥', name: 'Stakeholder Impact Analysis', description: 'Considers the people affected and the long-term consequences' },
+    ],
+    ja: [
+        { id: 'perspective-opportunity', emoji: '💡', name: '機会・価値分析', description: 'テーマがもたらす利点と価値、進めるべき理由を見いだします' },
+        { id: 'perspective-risk', emoji: '⚠️', name: 'リスク・反論検討', description: '隠れたリスクと反対の論理、失敗の条件を明らかにします' },
+        { id: 'perspective-feasibility', emoji: '🛠️', name: '実現可能性の検討', description: '費用・日程・資源などの現実の制約の中で実行できるかを検討します' },
+        { id: 'perspective-evidence', emoji: '🔎', name: '根拠・データ検証', description: '主張の根拠と資料の信頼性を確認し、不明な点を区別します' },
+        { id: 'perspective-stakeholder', emoji: '👥', name: '利害関係者への影響分析', description: '影響を受ける人々の立場と長期的な結果を考察します' },
+    ],
+    zh: [
+        { id: 'perspective-opportunity', emoji: '💡', name: '机会与价值分析', description: '找出该主题带来的好处、价值以及应当推进的理由' },
+        { id: 'perspective-risk', emoji: '⚠️', name: '风险与反方论点审查', description: '揭示隐藏的风险、反对的理由和失败的条件' },
+        { id: 'perspective-feasibility', emoji: '🛠️', name: '可行性审查', description: '考察在成本、时间、资源等现实限制下能否实施' },
+        { id: 'perspective-evidence', emoji: '🔎', name: '证据与数据核实', description: '核对论点的依据与资料的可信度，区分已知与未知' },
+        { id: 'perspective-stakeholder', emoji: '👥', name: '利益相关者影响分析', description: '考虑受影响人群的立场与长期后果' },
+    ],
+    es: [
+        { id: 'perspective-opportunity', emoji: '💡', name: 'Análisis de oportunidades y valor', description: 'Identifica los beneficios, el valor y las razones para avanzar' },
+        { id: 'perspective-risk', emoji: '⚠️', name: 'Revisión de riesgos y objeciones', description: 'Expone riesgos ocultos, argumentos contrarios y condiciones de fracaso' },
+        { id: 'perspective-feasibility', emoji: '🛠️', name: 'Revisión de viabilidad', description: 'Examina si es realizable con los límites reales de costo, tiempo y recursos' },
+        { id: 'perspective-evidence', emoji: '🔎', name: 'Verificación de evidencia y datos', description: 'Comprueba el sustento de cada afirmación y separa lo conocido de lo desconocido' },
+        { id: 'perspective-stakeholder', emoji: '👥', name: 'Análisis del impacto en las partes interesadas', description: 'Considera a las personas afectadas y las consecuencias a largo plazo' },
+    ],
+    de: [
+        { id: 'perspective-opportunity', emoji: '💡', name: 'Chancen- und Nutzenanalyse', description: 'Findet Vorteile, Nutzen und Gründe für das Vorhaben' },
+        { id: 'perspective-risk', emoji: '⚠️', name: 'Prüfung von Risiken und Gegenargumenten', description: 'Deckt verborgene Risiken, Gegenargumente und Bedingungen des Scheiterns auf' },
+        { id: 'perspective-feasibility', emoji: '🛠️', name: 'Prüfung der Umsetzbarkeit', description: 'Untersucht die Umsetzung unter realen Grenzen von Kosten, Zeit und Ressourcen' },
+        { id: 'perspective-evidence', emoji: '🔎', name: 'Prüfung von Belegen und Daten', description: 'Prüft die Grundlage jeder Aussage und trennt Bekanntes von Unbekanntem' },
+        { id: 'perspective-stakeholder', emoji: '👥', name: 'Analyse der Auswirkungen auf Beteiligte', description: 'Betrachtet die Betroffenen und die langfristigen Folgen' },
+    ],
+    fr: [
+        { id: 'perspective-opportunity', emoji: '💡', name: 'Analyse des opportunités et de la valeur', description: 'Identifie les avantages, la valeur et les raisons d’avancer' },
+        { id: 'perspective-risk', emoji: '⚠️', name: 'Examen des risques et des objections', description: 'Met au jour les risques cachés, les contre-arguments et les conditions d’échec' },
+        { id: 'perspective-feasibility', emoji: '🛠️', name: 'Examen de la faisabilité', description: 'Vérifie si c’est réalisable avec les limites réelles de coût, de temps et de ressources' },
+        { id: 'perspective-evidence', emoji: '🔎', name: 'Vérification des preuves et des données', description: 'Contrôle le fondement de chaque affirmation et distingue le connu de l’inconnu' },
+        { id: 'perspective-stakeholder', emoji: '👥', name: 'Analyse de l’impact sur les parties prenantes', description: 'Considère les personnes concernées et les conséquences à long terme' },
+    ],
+};
+
+/**
  * 합의/충돌 평가 프롬프트 (영어 고정) — discussion-engine evaluateConsensus 에서 분리.
  * (No-Hardcoding: 인라인 프롬프트 외부화. 언어 무관 단일 프롬프트.)
  */

@@ -17,8 +17,6 @@
 
 /** 향후 Add-on 번들로 나갈 콘텐츠 자산 — 소스 안에서 이 문자열로 참조된다(import·readFileSync 공통). */
 export const ADDON_CONTENT_ASSET_PATTERNS: readonly RegExp[] = [
-    /industry-agents\.json/,
-    /routing-vocabulary\.json/,
     /\/pack-skills'/,
 ];
 
@@ -27,7 +25,6 @@ export const ADDON_CONTENT_ASSET_PATTERNS: readonly RegExp[] = [
  * 목표 상태는 `addon-host/` 의 내장 번들 로더 한 곳이다. 항목을 지우는 것은 언제나 환영, 추가는 금지.
  */
 export const CONTENT_REFERENCE_ALLOWLIST: readonly string[] = [
-    'addon-host/authoring/industry-pack-skills.ts',  // 저작 도구 (런타임 아님)
     'addon-host/index.ts',            // 내장 팩 설치의 유일한 부팅 진입점
     'agents/system-skill-names.ts',   // 팩 스킬 영어 표시 이름
 ];

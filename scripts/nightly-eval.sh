@@ -10,7 +10,7 @@
 #
 # 목적: CI 는 vLLM/LiteLLM 에 닿지 못해 mock 기반이다. 실모델 회귀(언어 정책,
 # 거절 환각, 형식 준수)는 게이트웨이가 있는 이 Mac 에서 nightly 로 감시한다.
-#   1) eval:routing            — 결정적 키워드 라우터 (골든셋 v0.8.0 baseline 77.5%)
+#   1) eval:routing            — 결정적 키워드 라우터 (라우팅 케이스를 싣는 팩이 없으면 건너뜀)
 #   2) eval:response (mock)    — 평가기/룰셋 자가 점검 (baseline 100%)
 #   3) eval:response --real    — LiteLLM 경유 실모델 (기본 limit 30 = response 전체:
 #      applyLimit 이 앞에서부터 자르므로 limit 을 줄이면 뒤쪽 신규 케이스가 빠진다)

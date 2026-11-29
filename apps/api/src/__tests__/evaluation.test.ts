@@ -180,7 +180,7 @@ describe('실제 골든셋 파일 무결성', () => {
         const dataset = loadGoldenDataset();
         expect(dataset.version).toBeTruthy();
         expect(dataset.cases.length).toBeGreaterThan(0);
-        // routing-accuracy 케이스가 적어도 1개 있어야 함
-        expect(dataset.cases.some((c) => c.category === 'routing-accuracy')).toBe(true);
+        // Base 골든셋은 response 케이스만 갖는다 — routing 케이스는 에이전트를 싣는 팩이 소유한다
+        expect(dataset.cases.some((c) => c.category === 'response-pattern')).toBe(true);
     });
 });

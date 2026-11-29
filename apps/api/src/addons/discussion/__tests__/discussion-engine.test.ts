@@ -53,6 +53,7 @@ jest.mock('../../../chat/language-policy', () => ({
 import { createDiscussionEngine } from '../engine';
 import type { DiscussionProgress } from '../engine';
 import { DISCUSSION_CONCURRENCY } from '../config';
+import { DISCUSSION_PERSPECTIVES, DISCUSSION_SYSTEM_PROMPTS } from '../discussion-locales';
 
 // ============================================================
 // 공통 픽스처
@@ -127,45 +128,31 @@ describe('selectExpertAgents()', () => {
         );
     });
 
-    test('에이전트 0명 반환 시 fallback 에이전트 추가 시도', async () => {
-        // 0명 반환 시 getAgentById로 fallback 채우기 시도
+    test('에이전트 0명이면 기본 토론 관점으로 채운다 (사용자 언어)', async () => {
         mockGetRelatedAgentsForDiscussion.mockResolvedValue([]);
-        const fallbackAgent: Partial<Agent> = {
-            id: 'general',
-            name: '일반 전문가',
-            emoji: '🌐',
-            description: '일반 전문가'
-        };
-        // fallback 첫 시도(business-strategist) → null, 두 번째(data-analyst) → null,
-        // 세 번째(project-manager) → null, 네 번째(general) → agent
-        mockGetAgentById
-            .mockReturnValueOnce(null)
-            .mockReturnValueOnce(null)
-            .mockReturnValueOnce(null)
-            .mockReturnValueOnce(fallbackAgent as Agent);
-
-        const engine = createDiscussionEngine(makeGenerateResponse());
+        const engine = createDiscussionEngine(makeGenerateResponse(), { maxAgents: 3, userLanguage: 'ko' });
         const experts = await engine.selectExpertAgents('테스트 주제');
 
-        expect(mockGetAgentById).toHaveBeenCalled();
-        // 최소 1명은 fallback으로 추가됨
-        expect(experts.length).toBeGreaterThanOrEqual(1);
+        expect(experts.map(e => e.id)).toEqual(['perspective-opportunity', 'perspective-risk', 'perspective-feasibility']);
+        expect(experts[0].name).toBe('기회·가치 분석');
     });
 
-    test('에이전트 1명 반환 시 2명 되도록 fallback 추가됨', async () => {
+    test('상한이 1이어도 최소 2명으로 토론이 성립한다', async () => {
+        mockGetRelatedAgentsForDiscussion.mockResolvedValue([]);
+        const engine = createDiscussionEngine(makeGenerateResponse(), { maxAgents: 1 });
+        expect(await engine.selectExpertAgents('주제')).toHaveLength(2);
+    });
+
+    test('add-on 에이전트가 1명뿐이면 그 뒤를 기본 관점으로 채운다', async () => {
         mockGetRelatedAgentsForDiscussion.mockResolvedValue([mockAgents[0]]);
-        const fallbackAgent: Partial<Agent> = {
-            id: 'data-analyst',
-            name: '데이터 분석가',
-            emoji: '📊',
-            description: '데이터 분석 전문가'
-        };
-        mockGetAgentById.mockReturnValueOnce(fallbackAgent as Agent);
+        const engine = createDiscussionEngine(makeGenerateResponse(), { maxAgents: 2 });
+        expect((await engine.selectExpertAgents('테스트 주제')).map(e => e.id)).toEqual(['agent-1', 'perspective-opportunity']);
+    });
 
-        const engine = createDiscussionEngine(makeGenerateResponse());
-        const experts = await engine.selectExpertAgents('테스트 주제');
-
-        expect(experts.length).toBeGreaterThanOrEqual(2);
+    test('모든 언어의 기본 관점은 같은 id·순서를 가진다', () => {
+        const ids = DISCUSSION_PERSPECTIVES.ko.map(p => p.id);
+        expect(ids.length).toBeGreaterThanOrEqual(2);
+        for (const list of Object.values(DISCUSSION_PERSPECTIVES)) expect(list.map(p => p.id)).toEqual(ids);
     });
 
     test('maxAgents=0 → agentLimit=20으로 설정됨', async () => {
@@ -314,20 +301,19 @@ describe('startDiscussion() - enableCrossReview 설정', () => {
     });
 
     test('enableCrossReview=true + opinions 1개 → crossReview 스킵됨 (opinions > 1 조건)', async () => {
-        // 에이전트 1명만 반환
-        mockGetRelatedAgentsForDiscussion.mockResolvedValue([mockAgents[0]]);
-        mockGetAgentById.mockReturnValue(null); // fallback 없음 → 1명으로 진행
-
-        const generateResponse = makeGenerateResponse('응답');
-        const engine = createDiscussionEngine(generateResponse, {
-            maxRounds: 1,
-            enableCrossReview: true
+        // 의견을 내는 데 성공한 참여자가 1명뿐이면 교차 검토를 하지 않는다
+        const generateResponse = jest.fn(async (system: string) => {
+            if (DISCUSSION_PERSPECTIVES.en.some(p => system.startsWith(`# ${p.emoji} ${p.name}`))) throw new Error('실패');
+            return '응답';
         });
+        mockGetRelatedAgentsForDiscussion.mockResolvedValue([mockAgents[0]]);
+        const engine = createDiscussionEngine(generateResponse, { maxRounds: 1, enableCrossReview: true });
 
-        await engine.startDiscussion('주제');
+        const result = await engine.startDiscussion('주제');
 
-        // 에이전트 1명 × 1라운드 = 1 + finalAnswer=1 = 2 (crossReview 없음)
-        expect(generateResponse).toHaveBeenCalledTimes(2);
+        expect(result.opinions).toHaveLength(1);
+        const systems = generateResponse.mock.calls.map(([system]) => system);
+        expect(systems).not.toContain(DISCUSSION_SYSTEM_PROMPTS.en.crossReview);
     });
 });
 
