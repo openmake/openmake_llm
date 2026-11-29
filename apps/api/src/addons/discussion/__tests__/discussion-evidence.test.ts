@@ -53,6 +53,27 @@ describe('toEvidenceQuery — 검색 쿼리 정규화', () => {
         expect(toEvidenceQuery('탄소세 도입 찬반')).toBe('탄소세 도입 찬반');
     });
 
+    it.each([
+        ['소규모 팀이 주 4일 근무제를 도입해야 하는지 토론해줘', '소규모 팀이 주 4일 근무제를 도입'],
+        ['원격 근무와 사무실 근무 중 무엇이 나은지 토론해줘', '원격 근무와 사무실 근무'],
+        ['기본소득에 대해 찬반 토론을 해주세요', '기본소득'],
+        ['Discuss whether schools should ban smartphones', 'schools should ban smartphones'],
+        ['Should schools ban smartphones, please discuss', 'Should schools ban smartphones'],
+        ['ベーシックインカムについて討論してください', 'ベーシックインカム'],
+        ['请讨论一下全民基本收入', '全民基本收入'],
+    ])('토론 지시문을 걷어낸다: %s', (topic, query) => {
+        expect(toEvidenceQuery(topic)).toBe(query);
+    });
+
+    it.each(['2024 presidential debate', 'debate club benefits', '논의하자는 제안의 효과', '찬반 논쟁 해결 방법'])('주제어를 깎지 않는다: %s', (topic) => {
+        expect(toEvidenceQuery(topic)).toBe(topic);
+    });
+
+    it('주제어로 쓴 토론은 남기고, 지시문만 있으면 원문을 쓴다', () => {
+        expect(toEvidenceQuery('초등학교 토론 교육의 효과')).toBe('초등학교 토론 교육의 효과');
+        expect(toEvidenceQuery('토론해줘')).toBe('토론해줘');
+    });
+
     it('빈 입력에도 안전하다', () => {
         expect(toEvidenceQuery('')).toBe('');
     });

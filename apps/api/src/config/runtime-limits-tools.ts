@@ -178,6 +178,11 @@ export const SEARCH_RELIABILITY = {
     /** 최종 결과에 보장 포함할 백과/레퍼런스 최소 개수. 0 이하면 비활성. env: SEARCH_MIN_REFERENCE. 기본 4. */
     MIN_REFERENCE_RESULTS: Number(process.env.SEARCH_MIN_REFERENCE ?? 4),
     /**
+     * 제목에 쿼리 단어가 없는 백과를 보장 포함할 관련도 하한(0~1 — 본문에만 있는 단어는 0.5, 0 = 종전처럼 무조건).
+     * 기본 0.5 = 모든 쿼리 단어가 본문에 있다. env: SEARCH_MIN_REFERENCE_TERM_RELEVANCE.
+     */
+    MIN_REFERENCE_TERM_RELEVANCE: Number(process.env.SEARCH_MIN_REFERENCE_TERM_RELEVANCE ?? 0.5),
+    /**
      * 시점 민감 쿼리(preferRecent)에서 RECENCY_PENALTY_DAYS 초과 소스에 combinedScore 레벨로
      * 직접 적용하는 강한 감산. scoreSearchResult 내부 recency(±0.1~0.2)는 RELIABILITY_WEIGHT(0.4)를
      * 곱하면 실효 ±0.04~0.08 로 미미해, 공식 도메인 부스트(+0.3)에 밀려 오래된 정부/공식 페이지가
