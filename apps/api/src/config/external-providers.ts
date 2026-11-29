@@ -68,6 +68,11 @@ interface ExternalProviderCatalogEntry {
      */
     maxConcurrentRequests?: number;
     /**
+     * 키 하나가 1분에 보낼 수 있는 요청 수 — 넘기기 전에 실행 클라이언트·capability 호출이 기다린다(llm/provider-pacer).
+     * 배포별 재정의는 env EXTERNAL_PROVIDER_RPM_JSON. 미지정이면 제한하지 않는다.
+     */
+    maxRequestsPerMinute?: number;
+    /**
      * OAuth 흐름 메타데이터 — authMethods 에 'oauth' 포함 시에만 활용.
      * Phase 1: 모든 entry 에서 undefined.
      */
@@ -281,6 +286,8 @@ export const EXTERNAL_PROVIDER_CATALOG: ReadonlyArray<ExternalProviderCatalogEnt
         sdkType: 'openai-compatible',
         // 2026-11-18: 동시 2건에서 403 security_policy_blocked('동시 요청 한도') 경고 실측 → 1
         maxConcurrentRequests: 1,
+        // 개발키 분당 10회(2026-09-26 확인). 2026-11-29 staging 에서 1분 10건 뒤의 호출부터 403 — 운영키는 env 로 늘린다
+        maxRequestsPerMinute: 10,
         defaultBaseUrl: 'https://open.hasa.re.kr/v1',
         keyPrefixPattern: 'sk-',
         validatePath: '/models',

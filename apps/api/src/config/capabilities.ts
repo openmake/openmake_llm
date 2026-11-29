@@ -339,6 +339,8 @@ export const ORCHESTRATOR = {
      * bai p95 5,248ms(이상치 1건 22.9s 는 이제 fail-open). 느린 모델을 배정했다면 env 로 늘린다.
      */
     PLANNER_TIMEOUT_MS: parseInt(process.env.ORCHESTRATOR_PLANNER_TIMEOUT_MS || '15000', 10),
+    /** 외부 planner 가 키별 호출 한도에 걸렸을 때 기다리는 상한 — 넘으면 보내지 않고 로컬 기본 모델로 넘긴다(매 턴 앞에 붙는 지연 방지) */
+    PLANNER_MAX_PACE_WAIT_MS: parseInt(process.env.ORCHESTRATOR_PLANNER_MAX_PACE_WAIT_MS || '1000', 10),
     /**
      * Planner 출력 상한 토큰. 400 은 multi 계획(설계서·스타일 프롬프트를 instruction 에 옮겨 적는 경우)이 988자에서 잘려
      * 재시도까지 전부 실패하고 fallback 으로 떨어졌다(2026-09-24 음악 요청 2회 실측). 800 은 외부 planner 실측 속도

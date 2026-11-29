@@ -21,6 +21,9 @@ import type { LLMClient } from './client';
 import { EXTERNAL_PROVIDER_THROTTLE } from '../config/runtime-limits';
 import { getProviderCatalogEntry } from '../config/external-providers';
 import { createLogger } from '../utils/logger';
+import { pacerKey, paceWaitMs, noteSent, noteBlocked, __resetPacerForTest } from './provider-pacer';
+import { blockFromError } from './block-headers';
+import type { TemporaryBlock } from '../config/provider-temporary-block';
 
 const logger = createLogger('ExternalThrottle');
 
@@ -101,14 +104,66 @@ function semaphoreFor(providerId: string): Semaphore {
  * 로컬(local-llm)은 LOCAL_LLM_MAX_CONCURRENT>0 일 때만 세마포어를 거치고, 0 이면 그대로 실행. 429 백오프는 하지 않는다 — 비스트림 단발 호출은
  * 호출부가 결과 코드를 그대로 사용자에게 안내한다(조용한 재시도로 이미지 생성이 수 분 늦어지는 것 방지).
  */
-export async function withProviderSlot<T>(providerId: string, fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+export async function withProviderSlot<T>(providerId: string, fn: () => Promise<T>, signal?: AbortSignal, apiKey?: string): Promise<T> {
     if (providerId === 'local-llm' && !localSlotsEnabled()) return fn();
-    const release = await semaphoreFor(providerId).acquire(signal);
-    try { return await fn(); } finally { release(); }
+    const key = pacerKey(providerId, apiKey);
+    const release = await acquireTurn(providerId, key, signal);
+    let cooldown = 0;
+    try {
+        noteSent(providerId, key, Date.now());
+        return await fn();
+    } catch (err) {
+        cooldown = abortCooldownMs(providerId, err, signal);
+        throw err;
+    } finally { releaseAfter(release, cooldown); }
+}
+
+/** capability 호출이 받은 일시 차단 기록 — 같은 키의 다음 호출이 풀릴 때까지 기다린다 */
+export function noteProviderBlock(providerId: string, block: TemporaryBlock, apiKey: string | undefined): void {
+    noteBlocked(pacerKey(providerId, apiKey), Date.now() + block.retryAfterMs + EXTERNAL_PROVIDER_THROTTLE.BLOCK_WAIT_MARGIN_MS);
+    logger.warn(`[${providerId}] 일시 차단 403 (code=${block.code}, 대기=${block.retryAfterMs}ms) — 재시도하지 않음`);
+}
+
+/** 호출 조절 때문에 호출자가 허용한 시간보다 오래 기다려야 한다 — 요청은 보내지 않았다 */
+export class ProviderPacedError extends Error {
+    readonly requestNotSent = true;
+    constructor(providerId: string, readonly waitMs: number) {
+        super(`'${providerId}' 호출 한도로 ${Math.ceil(waitMs / 1000)}초 기다려야 합니다`);
+        this.name = 'ProviderPacedError';
+    }
+}
+
+/**
+ * 슬롯 + 키별 호출 조절 — 조절로 기다리는 동안에는 슬롯을 놓는다(다른 사용자의 키를 막지 않게). 보낼 수 있을 때 슬롯을 쥔 채 돌아온다.
+ * maxPaceWaitMs 를 주면 그보다 오래 기다려야 할 때 ProviderPacedError.
+ */
+async function acquireTurn(providerId: string, key: string | undefined, signal?: AbortSignal, maxPaceWaitMs?: number): Promise<() => void> {
+    for (;;) {
+        const release = await semaphoreFor(providerId).acquire(signal);
+        const wait = paceWaitMs(providerId, key, Date.now());
+        if (wait <= 0) return release;
+        release();
+        if (maxPaceWaitMs !== undefined && wait > maxPaceWaitMs) throw new ProviderPacedError(providerId, wait);
+        logger.info(`[${providerId}] 호출 조절 — ${wait}ms 뒤에 보낸다`);
+        await sleep(wait, signal);
+    }
+}
+
+/** 보낸 요청을 끊었으면(호출자 취소·SDK 타임아웃) upstream 이 마저 끝낼 시간 동안 슬롯을 더 쥔다 */
+function abortCooldownMs(providerId: string, err: unknown, signal?: AbortSignal): number {
+    if (getProviderCatalogEntry(providerId)?.maxConcurrentRequests === undefined) return 0;
+    if ((err as { requestNotSent?: unknown } | null)?.requestNotSent === true) return 0;
+    const sdkTimeout = (err as { constructor?: { name?: string } } | null)?.constructor?.name === 'APIConnectionTimeoutError';
+    return signal?.aborted || sdkTimeout ? EXTERNAL_PROVIDER_THROTTLE.ABORT_COOLDOWN_MS : 0;
+}
+
+function releaseAfter(release: () => void, ms: number): void {
+    if (ms > 0) setTimeout(release, ms).unref?.();
+    else release();
 }
 
 /** 테스트용 — 세마포어 상태 초기화 */
-export function __resetExternalThrottleForTest(): void { semaphores.clear(); }
+export function __resetExternalThrottleForTest(): void { semaphores.clear(); __resetPacerForTest(); }
 
 export function is429(err: unknown): boolean {
     const e = err as { status?: unknown; statusCode?: unknown; message?: unknown } | null;
@@ -164,6 +219,11 @@ function signalOf(method: 'chat' | 'generate', args: unknown[]): AbortSignal | u
     return adv?.signal;
 }
 
+/** advancedOptions.maxPaceWaitMs — 호출 조절 대기를 이보다 오래 하느니 실패가 나은 호출자(다른 모델로 넘어가는 Planner)가 준다 */
+function maxPaceWaitOf(method: 'chat' | 'generate', args: unknown[]): number | undefined {
+    return (args[method === 'chat' ? 3 : 4] as { maxPaceWaitMs?: number } | undefined)?.maxPaceWaitMs;
+}
+
 /**
  * advancedOptions 의 대기 훅 — signalOf 와 같은 인덱스(chat args[3], generate args[4]).
  * 의미는 "슬롯·429 백오프 대기(모델이 일하지 않는 시간)" 의 시작(onSlotWait)·끝(onSlotAcquired) — 호출자가 이 구간을 호출 상한에서 뺀다.
@@ -194,25 +254,50 @@ export function getExternalClientHints(client: unknown): ExternalClientHints | n
  * `chat`·`generate` 만 가로채고 나머지 속성/메서드는 원본에 그대로 위임(this 는 원본 인스턴스).
  * 로컬(local-llm)은 LOCAL_LLM_MAX_CONCURRENT>0 일 때만 슬롯을 거친다 — 429 재시도·실행 힌트는 붙이지 않는다.
  */
-export function throttleExternalClient<T extends LLMClient>(client: T, providerId: string): T {
+export function throttleExternalClient<T extends LLMClient>(client: T, providerId: string, apiKey?: string): T {
     if (providerId === 'local-llm') return localSlotsEnabled() ? slotOnlyClient(client) : client;
     const sem = semaphoreFor(providerId);
-    const { RETRY_429_MAX } = EXTERNAL_PROVIDER_THROTTLE;
+    const key = pacerKey(providerId, apiKey);
+    const { RETRY_429_MAX, BLOCK_RETRY_MAX, BLOCK_WAIT_MAX_MS, BLOCK_WAIT_MARGIN_MS } = EXTERNAL_PROVIDER_THROTTLE;
 
     const wrap = (method: 'chat' | 'generate') => async (...args: unknown[]) => {
         const signal = signalOf(method, args);
         const hooks = slotHooksOf(method, args);
         hooks?.onSlotWait?.();
-        const release = await sem.acquire(signal);
+        const maxPaceWaitMs = maxPaceWaitOf(method, args);
+        let release = await acquireTurn(providerId, key, signal, maxPaceWaitMs);
+        let held = true;
+        let cooldown = 0;
         try {
             hooks?.onSlotAcquired?.();
-            for (let attempt = 0; ; attempt++) {
+            let blockRetries = 0;
+            for (let attempt = 0; ; ) {
                 try {
+                    noteSent(providerId, key, Date.now());
                     return await (client[method] as (...a: unknown[]) => Promise<unknown>).apply(client, args);
                 } catch (err) {
-                    if (!is429(err) || attempt >= RETRY_429_MAX || signal?.aborted) throw err;
-                    const wait = backoffMs(attempt, err);
-                    logger.warn(`[${providerId}] 429 — ${wait}ms 후 재시도 (${attempt + 1}/${RETRY_429_MAX}, 대기열 ${sem.waiting})`);
+                    const block = blockFromError(err);
+                    if (block) {
+                        const wait = block.retryAfterMs + BLOCK_WAIT_MARGIN_MS;
+                        noteBlocked(key, Date.now() + wait);
+                        const retry = key !== undefined && blockRetries < BLOCK_RETRY_MAX && wait <= BLOCK_WAIT_MAX_MS && !signal?.aborted;
+                        logger.warn(`[${providerId}] 일시 차단 403 (code=${block.code}, 대기=${block.retryAfterMs}ms) — ${retry ? `${wait}ms 후 재시도` : '재시도하지 않음'}`);
+                        if (!retry) throw err;
+                        blockRetries++;
+                        // 슬롯을 놓고 차단이 풀릴 때까지 기다린다 — 429 백오프와 같이 호출자의 호출 상한에서 뺀다
+                        release(); held = false;
+                        hooks?.onSlotWait?.();
+                        release = await acquireTurn(providerId, key, signal, maxPaceWaitMs);
+                        held = true;
+                        hooks?.onSlotAcquired?.();
+                        continue;
+                    }
+                    if (!is429(err) || attempt >= RETRY_429_MAX || signal?.aborted) {
+                        cooldown = abortCooldownMs(providerId, err, signal);
+                        throw err;
+                    }
+                    const wait = backoffMs(attempt++, err);
+                    logger.warn(`[${providerId}] 429 — ${wait}ms 후 재시도 (${attempt}/${RETRY_429_MAX}, 대기열 ${sem.waiting})`);
                     // 백오프 대기는 슬롯 대기와 같은 취급 — 호출자의 호출 상한을 멈췄다가 깨어나면 다시 건다
                     hooks?.onSlotWait?.();
                     await sleep(wait, signal);
@@ -220,7 +305,7 @@ export function throttleExternalClient<T extends LLMClient>(client: T, providerI
                 }
             }
         } finally {
-            release();
+            if (held) releaseAfter(release, cooldown);
         }
     };
 
