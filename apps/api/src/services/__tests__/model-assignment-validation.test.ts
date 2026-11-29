@@ -14,6 +14,12 @@ jest.mock('../../data/repositories/external-keys-repo', () => ({
     ExternalKeysRepository: jest.fn().mockImplementation(() => keysRepo),
 }));
 
+const streamChat = jest.fn();
+jest.mock('../../providers/provider-router', () => ({
+    createExternalProviderInstance: () => ({ streamChat }),
+    buildOAuthSessionPersist: jest.fn(),
+}));
+
 import { validateModelAssignment } from '../model-assignment-validation';
 
 describe('validateModelAssignment — 로컬 태그', () => {
@@ -58,5 +64,37 @@ describe('validateModelAssignment — 외부 키 켜짐 여부', () => {
     it('미등록 키 → 종전 문구', async () => {
         keysRepo.getByUserAndProvider.mockResolvedValue(null);
         expect(await validateModelAssignment('3', 'gemini:gemini-x')).toBe("'gemini' API 키를 먼저 등록하세요");
+    });
+});
+
+describe('validateModelAssignment — 실호출 확인', () => {
+    beforeEach(() => {
+        streamChat.mockReset();
+        keysRepo.getByUserAndProvider.mockReset().mockResolvedValue({ isActive: true, enabled: true, authMethod: 'api_key', baseUrl: null });
+        keysRepo.decryptKey.mockReset().mockResolvedValue('k');
+    });
+    afterEach(() => jest.useRealTimers());
+
+    it('시간 안에 응답이 없으면 "호출 중단" 대신 응답하지 않았다고 알린다', async () => {
+        jest.useFakeTimers();
+        streamChat.mockImplementation((req: { abortSignal: AbortSignal }) => new Promise((_, reject) => {
+            req.abortSignal.addEventListener('abort', () => reject(new Error('OpenAI 호환 호출 중단')));
+        }));
+        const result = validateModelAssignment('3', 'nvidia:z-ai/slow');
+        await jest.advanceTimersByTimeAsync(20_000);
+        const reason = await result;
+        expect(reason).toContain("'nvidia:z-ai/slow'");
+        expect(reason).toContain('초 안에 응답하지 않아');
+        expect(reason).not.toContain('호출 중단');
+    });
+
+    it('다른 오류는 그 사유를 그대로 알린다', async () => {
+        streamChat.mockRejectedValue(new Error('404 model not found'));
+        expect(await validateModelAssignment('3', 'nvidia:gone')).toContain('404 model not found');
+    });
+
+    it('응답하면 통과', async () => {
+        streamChat.mockResolvedValue({ content: 'pong' });
+        expect(await validateModelAssignment('3', 'nvidia:ok')).toBeNull();
     });
 });

@@ -116,3 +116,36 @@ test('N2: 늦게 온 옛 목록 응답은 무시하고 마지막 요청의 응�
     await m.cleanup();
   }
 });
+
+test('공급자 칩: 드롭다운을 바꾼 뒤 같은 칩을 다시 눌러도 그 공급자로 바뀌고 선택 표시가 따라온다', async () => {
+  const other = { ...provider(true), provider_id: 'openrouter', display_name: 'OpenRouter', user_key: null };
+  const m = await mount(() => Response.json({ success: true, data: { providers: [provider(true), other] } }));
+  const chip = (name: string) => [...document.querySelectorAll('ul button')].find((b) => b.textContent!.includes(name)) as HTMLButtonElement;
+  const select = () => document.querySelector('form select') as HTMLSelectElement;
+  const click = async (el: Element) => { await act(async () => { el.dispatchEvent(new m.dom.window.MouseEvent('click', { bubbles: true })); }); };
+  const keyInput = () => document.querySelector('form input[type="password"]') as HTMLInputElement;
+  const change = async (el: HTMLInputElement | HTMLSelectElement, value: string) => {
+    const proto = el.tagName === 'SELECT' ? m.dom.window.HTMLSelectElement.prototype : m.dom.window.HTMLInputElement.prototype;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(el, value);
+      el.dispatchEvent(new m.dom.window.Event(el.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
+    });
+  };
+  try {
+    assert.equal(chip('OpenRouter').getAttribute('aria-pressed'), 'false');
+    await click(chip('OpenRouter'));
+    assert.equal(select().value, 'openrouter');
+    assert.equal(chip('OpenRouter').getAttribute('aria-pressed'), 'true');
+
+    await change(select(), 'hasa');
+    assert.equal(chip('Hasa').getAttribute('aria-pressed'), 'true');
+    assert.ok(document.body.textContent!.includes(messages.providerKeys.replaceNote), '연결된 공급자는 교체임을 알린다');
+
+    await change(keyInput(), 'typed-for-hasa');
+    await click(chip('OpenRouter'));
+    assert.equal(select().value, 'openrouter', '같은 칩을 다시 눌러도 바뀐다');
+    assert.equal(keyInput().value, '', '앞 공급자에 입력한 키는 남지 않는다');
+  } finally {
+    await m.cleanup();
+  }
+});

@@ -37,7 +37,11 @@ const ROLE_MODEL_EXCLUDE_PATTERNS: readonly string[] = (
            'jev-decision',
            // 2026-10-02 Google AI(Gemini API) 카탈로그 — 영상(Veo)·음악(Lyria)·근거 답변(AQA) 모델
            // (임베딩·Imagen·TTS 는 위 'embed'·'image'·'tts' 가 이미 거른다)
-           'veo-', 'lyria', ':aqa', 'native-audio', '-live', 'robotics', 'computer-use']
+           'veo-', 'lyria', ':aqa', 'native-audio', '-live', 'robotics', 'computer-use', 'nano-banana',
+           // 2026-11-29 기본 모델 목록에 노출된 비채팅 모델 — 음성 합성·개체 인식·안전 분류기·번역 전용·
+           // 보정 전용·채팅 학습을 하지 않은 코드 완성 베이스 (hasa·nvidia 카탈로그 실측)
+           'cosyvoice', 'gliner', 'nemotron-safety', 'safety-guard', 'granite-guardian', 'nemoguard',
+           'riva-translate', 'ising-calibration', 'starcoder2']
 );
 
 /**
