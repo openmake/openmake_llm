@@ -148,6 +148,8 @@ export class LLMClient {
              */
             onSlotWait?: () => void;
             onSlotAcquired?: () => void;
+            /** 외부 provider 호출 조절(llm/provider-pacer) 대기의 상한 — 넘으면 보내지 않고 ProviderPacedError. 프록시만 읽는다 */
+            maxPaceWaitMs?: number;
         },
     ): Promise<ChatMessage & { metrics?: UsageMetrics }> {
         const reservation = await this.reserveQuota(messages, options?.num_predict);
@@ -429,5 +431,5 @@ export class LLMClient {
 export const createClient = (config?: Partial<LLMConfig>): LLMClient => {
     const client = new LLMClient(config);
     if (!config?.quotaExempt) return throttleExternalClient(client, 'local-llm');
-    return config.providerId ? throttleExternalClient(client, config.providerId) : client;
+    return config.providerId ? throttleExternalClient(client, config.providerId, config.apiKey) : client;
 };
