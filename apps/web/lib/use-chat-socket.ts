@@ -17,6 +17,7 @@ import { ApiClient, csrfHeaders, refreshOnce } from "./api-client";
 
 import { gaEvent, GA_EVENTS } from "./analytics";
 import { getAnonSessionId } from "./anon-session";
+import { recoverFinishedAnswer } from "./session-loader";
 import { CLIENT_TIMING } from "./config";
 import { announceAgentTaskChange } from "./agent-task-change";
 import { AUTH_RESTORED_EVENT } from "./auth-sync";
@@ -476,10 +477,27 @@ export function useChatSocket() {
         case "served_model":
           if (typeof data.model === "string" && data.model) setServedModel(data.model);
           break;
-        case "resume_none":
-          // 이어받을 스트림 없음(보관 만료 등) — 답변은 히스토리에 저장돼 있으니 안내만 남긴다.
-          appendMessage({ role: "system", notice: true, content: tRef.current("resumeNone") });
+        case "resume_none": {
+          // 이어받을 스트림 없음(끊긴 사이 완료·보관 만료 등) — 생성은 끝났으므로 진행 표시를 풀고,
+          // 저장된 답변이 있으면 그것으로 채운다. 없으면 안내만 남긴다.
+          // 끊길 때 생성 표시는 이미 껐다 — 지금 생성 중이면 그 사이 새로 보낸 요청이라 건드리지 않는다.
+          if (useAppStore.getState().isGenerating) break;
+          setStreaming(false);
+          setModeProgress(null);
+          setOrchestratorProgress(null);
+          setActiveTool(null);
+          flushPendingMcpResources();
+          useAppStore.getState().commitTurnToolCalls();
+          useAppStore.setState({ pendingChatApprovals: [] });
+          const lostSessionId = useAppStore.getState().currentSessionId;
+          void recoverFinishedAnswer().then((recovered) => {
+            const now = useAppStore.getState();
+            if (now.isGenerating) return; // 그 사이 새로 보냈다 — 그 턴이 끝날 때 정리된다
+            if (!recovered && now.currentSessionId === lostSessionId) appendMessage({ role: "system", notice: true, content: tRef.current("resumeNone") });
+            runDeferredAfterStream();
+          });
           break;
+        }
         case "done":
           // sessionId 는 session_created 이벤트가 담당(done 페이로드엔 없음).
           // cleanedContent 가 있으면 누적 본문을 placeholder 치환본으로 reset(아티팩트 이중 렌더 방지).

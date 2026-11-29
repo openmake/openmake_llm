@@ -2,12 +2,36 @@
  * 세션 메시지를 store 에 싣는 공용 로더 (F08 PR-6) — 분기(clone) 직후 새 세션으로 전환할 때 사용.
  * 사이드바·히스토리의 기존 로더와 같은 매핑(+ dbId: 분기 기준점 선택용 DB 메시지 id).
  */
-import type { ApiSuccess, ChatRole, SearchSourceRef } from "@openmake/shared-types";
+import type { ApiSuccess, ChatRole } from "@openmake/shared-types";
 import { ApiClient } from "./api-client";
 import { appendAnonSessionId } from "./anon-session";
+import { mergeSavedAnswer, type WireMessage } from "./saved-answer";
 import { useAppStore } from "./store";
 
-interface WireMessage { id?: string | number; role: string; content: string; images?: string[]; thinking?: string; reasoningSummary?: string; sources?: SearchSourceRef[]; model?: string }
+async function fetchSessionMessages(sid: string): Promise<WireMessage[]> {
+  const res = await ApiClient.get<ApiSuccess<{ messages?: WireMessage[] }>>(appendAnonSessionId(`/api/chat/sessions/${sid}/messages`));
+  return res?.data?.messages ?? [];
+}
+
+/**
+ * 끊긴 사이 완료돼 이어받을 수 없는 답변을 저장본으로 채운다(resume_none).
+ * 채웠으면 true — 저장된 답변이 없거나 그 사이 대화를 바꿨거나 새로 생성 중이면 화면을 건드리지 않고 false.
+ */
+export async function recoverFinishedAnswer(): Promise<boolean> {
+  const sid = useAppStore.getState().currentSessionId;
+  if (!sid) return false;
+  try {
+    const saved = await fetchSessionMessages(sid);
+    const st = useAppStore.getState();
+    if (st.currentSessionId !== sid || st.isGenerating) return false;
+    const next = mergeSavedAnswer(st.chatHistory, saved);
+    if (!next) return false;
+    st.setChatHistory(() => next);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export async function loadSessionIntoStore(sid: string): Promise<void> {
   const st = useAppStore.getState();
@@ -16,8 +40,7 @@ export async function loadSessionIntoStore(sid: string): Promise<void> {
   st.clearContextRefs();
   useAppStore.setState({ followupQueue: [] }); // 다른 대화의 대기 메시지가 이 대화로 나가지 않게
   try {
-    const res = await ApiClient.get<ApiSuccess<{ messages?: WireMessage[] }>>(appendAnonSessionId(`/api/chat/sessions/${sid}/messages`));
-    const msgs = res?.data?.messages ?? [];
+    const msgs = await fetchSessionMessages(sid);
     st.setChatHistory(() =>
       msgs
         .filter((m) => m.role === "user" || m.role === "assistant" || m.role === "system")
