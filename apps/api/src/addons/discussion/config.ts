@@ -82,7 +82,27 @@ export const DISCUSSION_FACTCHECK = {
      * (라이브 확인: 500자 주제 → SearXNG·Wiki·News·DDG 모두 0개).
      */
     QUERY_MAX_CHARS: parseInt(process.env.DISCUSSION_FACTCHECK_QUERY_MAX_CHARS || '80', 10),
+    /** 지시문을 걷어낸 검색어가 이보다 짧으면 과잉 제거로 보고 원문을 쓴다 */
+    QUERY_MIN_CHARS: 2,
+    /** 근거로 쓸 검색 결과의 쿼리 단어 관련도 하한(0~1) — 무관한 문서가 근거·출처로 실리지 않게 한다 */
+    MIN_TERM_RELEVANCE: parseFloat(process.env.DISCUSSION_FACTCHECK_MIN_TERM_RELEVANCE || '0.3'),
 } as const;
+
+/**
+ * 토론 주제에서 검색어가 아닌 토론 지시문 — 그대로 두면 검색 엔진이 지시 낱말까지 맞춰 무관한 문서를 돌려준다
+ * (2026-11-29 실측: "…도입해야 하는지 토론해줘" → 국가 문서·의회 회의록). 명사 용법("토론 교육")은 남긴다.
+ */
+export const DISCUSSION_QUERY_NOISE: readonly RegExp[] = [
+    /(에\s*(대해|대하여|관해)서?\s*)?(찬반\s*)?(토론|토의|논의|논쟁)(을|를)?\s*(해|하|벌여)\s*(줘|주세요|줄래|보자|봐|라|자|주십시오)+요?(?![가-힣])/g,
+    /(해야|돼야|되어야)\s*(하는지|할지|되는지|될지|하나|할까)(에)?(?![가-힣])/g,
+    /(중에서|중에|중)?\s*(무엇|뭐|어느\s*(것|쪽))(이|가)?\s*더?\s*(나은지|나을지|좋은지|좋을지|맞는지|옳은지)(?![가-힣])/g,
+    /^\s*(please\s+)?(discuss\s+(whether\s+|about\s+|on\s+)?|debate\s+(whether|about|on|if)\s+)/i,
+    /(,\s*(please\s+)?(debate|discuss)|\s+please\s+(debate|discuss)|\s+(debate|discuss)\s+(it|this|that))(\s+please)?\s*$/i,
+    /(について|に関して)?\s*(討論|議論|討議)\s*して(ください|くれ|ほしい)?/g,
+    /^\s*请?\s*(讨论|辩论)(一下)?/,
+    /^\s*(bitte\s+)?(diskutiere|debattiere)[nt]?\s+(bitte\s+)?/i,
+    /^\s*(debate\s+sobre|debatan|discute|discutan|débattez\s+de|discutez)\s+/i,
+];
 
 /**
  * Discussion 멀티에이전트 동시 실행 상한

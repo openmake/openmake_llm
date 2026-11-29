@@ -34,17 +34,20 @@ import { createContextBuilder } from './context';
 import { createLogger } from '../../utils/logger';
 import { resolvePromptLocale } from '../../chat/language-policy';
 import { parallelBatch } from '../../workflow/graph-engine';
-import { DISCUSSION_CONFIDENCE, DISCUSSION_CONSISTENCY, DISCUSSION_CONCURRENCY, DISCUSSION_FACTCHECK, DISCUSSION_MIN_PROPOSERS, DISCUSSION_MAX_AGENTS_DEFAULT } from './config';
+import { DISCUSSION_CONFIDENCE, DISCUSSION_CONSISTENCY, DISCUSSION_CONCURRENCY, DISCUSSION_FACTCHECK, DISCUSSION_QUERY_NOISE, DISCUSSION_MIN_PROPOSERS, DISCUSSION_MAX_AGENTS_DEFAULT } from './config';
 /**
  * 토론 주제 → 검색 쿼리 정규화.
  *
  * 주제는 모델이 작성하므로 "…분석하라. 주요 쟁점은 다음과 같다: 1) … 2) …" 처럼 수백 자가
  * 되는 경우가 있고, 그대로 검색하면 모든 백엔드가 0건을 반환한다(라이브 확인).
- * 첫 문장만 취하고 상한으로 자른다 — 핵심 키워드는 대개 첫 문장에 있다.
+ * 첫 문장만 취하고, 토론 지시문을 걷어낸 뒤 상한으로 자른다 — 핵심 키워드는 대개 첫 문장에 있다.
  */
 export function toEvidenceQuery(topic: string): string {
     const head = (topic || '').split(/[.?!\n:]/)[0]?.trim() || (topic || '').trim();
-    return head.slice(0, DISCUSSION_FACTCHECK.QUERY_MAX_CHARS).trim();
+    let query = head;
+    for (const noise of DISCUSSION_QUERY_NOISE) query = query.replace(noise, ' ');
+    query = query.replace(/\s+/g, ' ').trim();
+    return (query.length >= DISCUSSION_FACTCHECK.QUERY_MIN_CHARS ? query : head).slice(0, DISCUSSION_FACTCHECK.QUERY_MAX_CHARS).trim();
 }
 
 /** 토론 엔진에서 사용하는 웹 검색 결과 최소 인터페이스 */
@@ -353,7 +356,7 @@ ${contextInstructions}
      */
     async function startDiscussion(
         topic: string,
-        webSearchFn?: (query: string, opts?: { maxResults?: number }) => Promise<DiscussionSearchResult[]>
+        webSearchFn?: (query: string, opts?: { maxResults?: number; minTermRelevance?: number }) => Promise<DiscussionSearchResult[]>
     ): Promise<DiscussionResult> {
         const startTime = Date.now();
         const opinions: AgentOpinion[] = [];
@@ -381,7 +384,10 @@ ${contextInstructions}
             });
             try {
                 const query = toEvidenceQuery(topic);
-                evidence = (await webSearchFn(query, { maxResults: DISCUSSION_FACTCHECK.MAX_RESULTS })) ?? [];
+                evidence = (await webSearchFn(query, {
+                    maxResults: DISCUSSION_FACTCHECK.MAX_RESULTS,
+                    minTermRelevance: DISCUSSION_FACTCHECK.MIN_TERM_RELEVANCE,
+                })) ?? [];
                 logger.info(`Evidence Package 수집: ${evidence.length}건 (전문가 ${experts.length}명 공유, 쿼리="${query}")`);
             } catch (e) {
                 // fail-open — 근거 없이도 토론은 진행한다(종전 동작).
