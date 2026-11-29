@@ -102,6 +102,7 @@ export const MCP_SANDBOX_PID_LABEL_KEY = 'openmake.pid';
 import { resolveDocker } from '../../utils/docker-path';
 import { boolEnvDefault } from '../../config/secure-defaults';
 import { isControlEnvKey } from '../../security/spawn-env-policy';
+import { expandPluginDataVar, PLUGIN_VAR_UNSUPPORTED_CODE, unsupportedPluginVars, usesPluginDataVar } from '../../tool-contract/plugin-path-vars';
 import { needsPlaywrightBrowser, playwrightBrowsersFromEnv, wrapWithPlaywrightInstall } from './sandbox-playwright';
 export { resolveDocker };
 
@@ -112,6 +113,9 @@ export const MCP_SANDBOX_REQUIRED_CODE = 'MCP_SANDBOX_REQUIRED';
 /** 사용자 MCP 서버를 egress 프록시 없이 실행하지 않을 때의 거부 문구·code (사용자 MCP 서버 실행 격리 보강, 2026-11-08 점검). */
 export const MCP_SANDBOX_EGRESS_REQUIRED_MESSAGE = '사용자 MCP 서버는 egress 프록시 없이 실행하지 않습니다 — MCP_SANDBOX_USER_EGRESS 와 egress 프록시 이미지(infra/egress-proxy)·Docker 를 확인하세요';
 export const MCP_SANDBOX_EGRESS_REQUIRED_CODE = 'MCP_SANDBOX_EGRESS_REQUIRED';
+
+/** 컨테이너 안 플러그인 데이터 디렉토리(`${CLAUDE_PLUGIN_DATA}`) — 서버별 캐시 볼륨이라 쓰기 가능하고 재기동해도 남는다. */
+const PLUGIN_DATA_DIR = '/home/node/.cache/plugin-data';
 
 /** 환경에서 SandboxConfig 조립 (No-Hardcoding — env override). */
 export function defaultSandboxConfig(): SandboxConfig {
@@ -186,7 +190,7 @@ export function buildSandboxedEnv(input: SandboxInput): Record<string, string> {
     const out: Record<string, string> = {};
     const rewrite = loopbackRewriter(input);
     for (const [k, v] of Object.entries(serverEnv(input))) {
-        out[k] = rewrite(String(v));
+        out[k] = expandPluginDataVar(rewrite(String(v)), PLUGIN_DATA_DIR);
     }
     return out;
 }
@@ -261,8 +265,13 @@ export function buildDockerArgs(input: SandboxInput, cfg: SandboxConfig): string
     if (egress) a.push(...egressProxyEnvArgs(egress.proxyUrl));
     a.push(cfg.image);
     const rewrite = loopbackRewriter(input);
-    const command = rewrite(input.command);
-    const args = input.args.map((x) => rewrite(String(x)));
+    const toContainer = (s: string): string => expandPluginDataVar(rewrite(s), PLUGIN_DATA_DIR);
+    const command = toContainer(input.command);
+    const args = input.args.map((x) => toContainer(String(x)));
+    if (usesPluginDataVar(spawnValues(input))) {
+        // 데이터 디렉토리를 먼저 만든다 — npx --prefix 는 없는 디렉토리면 ENOENT 로 끝난다.
+        a.push('sh', '-c', 'mkdir -p "$1" && shift && exec "$@"', 'sh', PLUGIN_DATA_DIR);
+    }
     if (needsPlaywrightBrowser(input)) {
         // 브라우저 MCP 서버 — 스폰 전 Playwright 브라우저 설치와 원래 서버 실행(sandbox-playwright).
         const browsers = playwrightBrowsersFromEnv(input.env);
@@ -271,6 +280,17 @@ export function buildDockerArgs(input: SandboxInput, cfg: SandboxConfig): string
         a.push(command, ...args);
     }
     return a;
+}
+
+/** 플러그인 변수 검사 대상 — 실행 명령·인자·env 값 */
+function spawnValues(input: SandboxInput): string[] {
+    return [input.command, ...input.args.map(String), ...Object.values(input.env ?? {}).map(String)];
+}
+
+/** 값을 줄 수 없는 플러그인 변수가 남아 있으면 이름을 밝혀 거절한다(글자 그대로 실행하면 원인 없이 죽는다). */
+function assertPluginVarsResolvable(input: SandboxInput, sandboxed: boolean): void {
+    const names = unsupportedPluginVars(spawnValues(input), sandboxed);
+    if (names.length > 0) throw new Error(`${PLUGIN_VAR_UNSUPPORTED_CODE}: ${names.join(', ')}`);
 }
 
 /**
@@ -282,6 +302,7 @@ export function buildSandboxedCommand(input: SandboxInput, cfg: SandboxConfig = 
     // W3 S2·E1: 사용자 소유 서버는 환경과 무관하게 격리 없이 돌리지 않는다 — 샌드박스 꺼짐·docker 부재면 거부,
     // network='host' opt-out 도 무시하고 격리한다. 관리자 전역 서버(global)는 아래 종전 판정.
     const userOwned = input.ownerScope === 'user';
+    assertPluginVarsResolvable(input, cfg.enabled && (userOwned || input.network !== 'host'));
     if (userOwned && (!cfg.enabled || !cfg.dockerPath)) {
         throw Object.assign(new Error(MCP_SANDBOX_REQUIRED_MESSAGE), { code: MCP_SANDBOX_REQUIRED_CODE });
     }

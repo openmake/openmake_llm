@@ -2,7 +2,7 @@
  * 원격 MCP 서버 OAuth 라우트 — mount: `/api/mcp`
  *
  *   POST   /servers/:id/oauth/start   → { authorizationUrl }  (프론트가 브라우저를 이동)
- *   GET    /oauth/callback?code&state → 토큰 교환 → 서버 재연결 → 커넥터 탭으로 리디렉트
+ *   GET    /oauth/callback?code&state&iss → 토큰 교환 → 서버 재연결 → 커넥터 탭으로 리디렉트
  *   DELETE /servers/:id/oauth         → 토큰·등록 삭제(로그아웃) + 연결 정리
  *   GET    /oauth/client-metadata.json → CIMD 문서(MCP-4, 인증 없음 — 인가 서버가 가져간다. 꺼져 있으면 404)
  *
@@ -17,7 +17,7 @@
  * @module routes/mcp-oauth.routes
  */
 import { Router, type Request, type Response } from 'express';
-import { auth } from '@modelcontextprotocol/client';
+import { auth, IssuerMismatchError } from '@modelcontextprotocol/client';
 import { requireAuth } from '../../../auth';
 import { asyncHandler } from '../../../utils/error-handler';
 import { success, badRequest, notFound, forbidden, internalError } from '../../../utils/api-response';
@@ -99,6 +99,7 @@ mcpOAuthRouter.post('/servers/:id/oauth/start', requireAuth, asyncHandler(async 
 /** 인가 콜백 — code 를 토큰으로 바꾸고 서버를 다시 띄운 뒤 커넥터 탭으로 돌려보낸다 */
 mcpOAuthRouter.get('/oauth/callback', requireAuth, asyncHandler(async (req: Request, res: Response) => {
     const code = typeof req.query.code === 'string' ? req.query.code : '';
+    const iss = typeof req.query.iss === 'string' ? req.query.iss : undefined; // 발급자(RFC 9207) — SDK 가 대조한다
     const state = typeof req.query.state === 'string' ? req.query.state : '';
     const providerError = typeof req.query.error === 'string' ? req.query.error : '';
     if (providerError) { res.redirect(returnTo('error', { reason: providerError.slice(0, 64) })); return; }
@@ -116,7 +117,7 @@ mcpOAuthRouter.get('/oauth/callback', requireAuth, asyncHandler(async (req: Requ
     try {
         const provider = new McpOAuthProvider({ serverId: server.id, userId: record.userId });
         const scope = await provider.requestedScope();
-        const result = await auth(provider, { serverUrl: server.url, authorizationCode: code, fetchFn: createPinnedFetch(), ...(scope ? { scope } : {}) });
+        const result = await auth(provider, { serverUrl: server.url, authorizationCode: code, iss, fetchFn: createPinnedFetch(), ...(scope ? { scope } : {}) });
         if (result !== 'AUTHORIZED') throw new Error(`unexpected auth result: ${result}`);
         await provider.invalidateCredentials('verifier');
         logger.info(`OAuth 완료 s=${server.id} u=${record.userId}`);
@@ -132,7 +133,7 @@ mcpOAuthRouter.get('/oauth/callback', requireAuth, asyncHandler(async (req: Requ
     } catch (e) {
         const c = classifyConnectError(e);
         logger.warn(`OAuth 토큰 교환 실패 s=${server.id} u=${record.userId} [${c.code}] ${c.message}`);
-        res.redirect(returnTo('error', { reason: 'token_exchange_failed', server: server.name }));
+        res.redirect(returnTo('error', { reason: e instanceof IssuerMismatchError ? 'issuer_mismatch' : 'token_exchange_failed', server: server.name }));
     }
 }));
 
