@@ -18,7 +18,7 @@
  * @module mcp/env-placeholder
  */
 
-import { isExpandablePluginVar } from './plugin-path-vars';
+import { isExpandablePluginVar } from '../runtime-ports/plugin-path-vars';
 
 /** 값 전체가 `${...}` 형태이거나 비어 있으면 자리표시자. 실행 시 채워 주는 플러그인 경로 변수는 제외. */
 export function isEnvPlaceholder(value: string | undefined | null): boolean {

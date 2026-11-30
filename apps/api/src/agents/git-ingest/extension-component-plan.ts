@@ -9,7 +9,7 @@ import { parseMcpJsonFile, type NormalizedMcpServer } from './extension-manifest
 import { ADDON_PERMISSIONS, hasAddonPermission } from '../../config/addon-permissions';
 import { EXTENSION_INGEST } from '../../config/constants';
 import { PLUGIN_COMPONENT_LIMITS } from '../../config/skill-compat';
-import { unsupportedPluginVars } from '../../tool-contract/plugin-path-vars';
+import { unsupportedPluginVars } from '../../runtime-ports/plugin-path-vars';
 import type { ComponentContext } from './extension-components';
 
 /** 설치할 `commands/<name>.md` 경로(상한 적용) — 설치·미리보기 공용. 상한 초과는 ctx.warnings 에 남긴다. */

@@ -34,7 +34,7 @@ export type McpConnectErrorCode =
 export const MCP_CONNECT_ERROR_RULES: readonly { code: McpConnectErrorCode; pattern: RegExp }[] = [
     // 사용자 MCP 서버 격리 거부(mcp-runtime sandbox-docker 의 MCP_SANDBOX_REQUIRED·MCP_SANDBOX_EGRESS_REQUIRED 문구) — 관리자가 Docker·샌드박스·egress 프록시를 갖춰야 한다.
     { code: 'sandbox_required', pattern: /MCP_SANDBOX_REQUIRED|사용자 MCP 서버는 격리 없이 실행하지 않습니다|MCP_SANDBOX_EGRESS_REQUIRED|egress 프록시 없이 실행하지 않습니다/ },
-    // 이 환경이 값을 줄 수 없는 플러그인 경로 변수(tool-contract/plugin-path-vars) — 실행 전에 거절된다.
+    // 이 환경이 값을 줄 수 없는 플러그인 경로 변수(runtime-ports/plugin-path-vars) — 실행 전에 거절된다.
     { code: 'plugin_var_unsupported', pattern: /PLUGIN_VAR_UNSUPPORTED/ },
     { code: 'auth_required', pattern: /\b(401|403)\b|unauthorized|forbidden|invalid_token|missing_token|access token|authorization header/i },
     { code: 'not_found', pattern: /\b404\b|not found/i },

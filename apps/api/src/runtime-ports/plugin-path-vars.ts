@@ -6,9 +6,9 @@
  *   - `${CLAUDE_PLUGIN_ROOT}`·`${CLAUDE_PROJECT_DIR}` — 번들 파일·사용자 프로젝트 경로. 컨테이너에 없어 바꿀 수 없다.
  *
  * 바꾸지 못한 채 실행하면 글자 그대로 넘어가 서버가 원인 없이 죽는다(2026-11-30 chrome-devtools-mcp
- * `lstat '/home/node/${CLAUDE_PLUGIN_DATA}'`) — 실행 전에 이름을 밝혀 거절하고, 설치 때 미리 알린다.
+ * `lstat '/home/node/${CLAUDE_PLUGIN_DATA}'`) — 실행 전에 이름을 밝혀 거절하고, 설치 때 미리 알린다. Base(설치 판정)와 MCP 런타임이 함께 쓴다.
  *
- * @module tool-contract/plugin-path-vars
+ * @module runtime-ports/plugin-path-vars
  */
 const PLUGIN_DATA_VAR = '${CLAUDE_PLUGIN_DATA}';
 /** 이 환경에서 값을 줄 수 없는 변수 */

@@ -36,6 +36,24 @@ RUN apt-get update \
         fonts-liberation fonts-noto-cjk \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
 
+# ── Google Chrome(stable) — 브라우저를 스스로 내려받지 않는 MCP 서버용 ──
+# chrome-devtools-mcp 는 /opt/google/chrome/chrome 만 찾는다(없으면 연결은 되고 도구만 실패 — 2026-11-30).
+# 서명된 공식 apt 저장소에서 받는다(amd64·arm64). 새 버전은 이미지를 --no-cache 로 다시 빌드할 때 들어온다.
+# procps: chrome-devtools-mcp 가 ps 로 브라우저 프로세스를 찾는다.
+# 저장소·자동 갱신 설정은 지운다(런타임은 read-only). 실물은 chrome.real 로 옮기고 래퍼가 컨테이너용 옵션을 붙인다.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl gnupg procps \
+    && curl -fsSL https://dl.google.com/linux/linux_signing_key.pub | gpg --dearmor -o /usr/share/keyrings/google-chrome.gpg \
+    && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/google-chrome.gpg] https://dl.google.com/linux/chrome/deb/ stable main" \
+        > /etc/apt/sources.list.d/google-chrome.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends google-chrome-stable \
+    && mv /opt/google/chrome/chrome /opt/google/chrome/chrome.real \
+    && rm -f /etc/apt/sources.list.d/google-chrome* /etc/cron.daily/google-chrome \
+    && apt-get purge -y curl gnupg && apt-get autoremove -y \
+    && apt-get clean && rm -rf /var/lib/apt/lists/*
+COPY --chmod=0755 chrome-wrapper.sh /opt/google/chrome/chrome
+
 # 공식 node 이미지가 기본 제공하는 'node' 유저(uid 1000) 사용 — sandbox-docker 의 --user 1000:1000 과 일치.
 # (useradd 로 새 uid 1000 생성하면 node 와 충돌해 실패하므로 기존 유저 재사용)
 USER node

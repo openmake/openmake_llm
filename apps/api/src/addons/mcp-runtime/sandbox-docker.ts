@@ -102,7 +102,8 @@ export const MCP_SANDBOX_PID_LABEL_KEY = 'openmake.pid';
 import { resolveDocker } from '../../utils/docker-path';
 import { boolEnvDefault } from '../../config/secure-defaults';
 import { isControlEnvKey } from '../../security/spawn-env-policy';
-import { expandPluginDataVar, PLUGIN_VAR_UNSUPPORTED_CODE, unsupportedPluginVars, usesPluginDataVar } from '../../tool-contract/plugin-path-vars';
+import { expandPluginDataVar, PLUGIN_VAR_UNSUPPORTED_CODE, unsupportedPluginVars, usesPluginDataVar } from '../../runtime-ports/plugin-path-vars';
+import { sandboxResourceLimits } from './sandbox-browser';
 import { needsPlaywrightBrowser, playwrightBrowsersFromEnv, wrapWithPlaywrightInstall } from './sandbox-playwright';
 export { resolveDocker };
 
@@ -235,7 +236,8 @@ export function buildDockerArgs(input: SandboxInput, cfg: SandboxConfig): string
     a.push('--network', net);
     a.push('--cap-drop', 'ALL', '--security-opt', 'no-new-privileges');
     // --memory-swap = --memory 로 swap 차단(미설정 시 swap 으로 메모리 상한 우회 가능).
-    a.push('--pids-limit', String(cfg.pidsLimit), '--memory', cfg.memory, '--memory-swap', cfg.memory, '--cpus', cfg.cpus);
+    const limits = sandboxResourceLimits(input, cfg);
+    a.push('--pids-limit', String(limits.pidsLimit), '--memory', limits.memory, '--memory-swap', limits.memory, '--cpus', cfg.cpus);
     a.push('--user', cfg.user);
     // 고아 식별 라벨 — 소유 프로세스가 죽은 컨테이너를 부팅 스윕이 결정적으로 판정한다
     // (실사례: SIGKILL 이 docker CLI 만 죽이고 stdin EOF 를 무시하는 서버가 컨테이너로 잔존).
