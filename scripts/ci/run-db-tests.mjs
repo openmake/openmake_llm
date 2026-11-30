@@ -13,6 +13,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isEntrypoint } from './entrypoint.mjs';
 
 /** jest --testPathPatterns 값 — 파일 이름 규약 `*.db.test.ts` */
 export const DB_TEST_PATH_PATTERN = '\\.db\\.test\\.ts$';
@@ -77,6 +78,6 @@ function main() {
     }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isEntrypoint(import.meta.url)) {
     process.exitCode = main();
 }

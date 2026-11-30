@@ -12,6 +12,7 @@ import { once } from 'node:events';
 import { runSelectedE2E } from './feature-checks-e2e.mjs';
 import { runCommand, stopGroup } from './dev-checks-process.mjs';
 import { changedFiles } from './feature-checks.mjs';
+import { isEntrypoint } from './entrypoint.mjs';
 import { isolatedDatabase, startModelFixture, assertChat, assertHealthIdentity, MODEL } from './dev-checks-fixture.mjs';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
@@ -173,4 +174,4 @@ export async function main(sha, { output = resolve(root, 'logs/dev-checks.json')
     controller.signal.throwIfAborted();
   }
 }
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main(process.argv[2]).catch(error => { console.error(error.message); process.exitCode = 1; });
+if (isEntrypoint(import.meta.url)) main(process.argv[2]).catch(error => { console.error(error.message); process.exitCode = 1; });

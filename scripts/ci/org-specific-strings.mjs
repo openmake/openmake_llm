@@ -16,7 +16,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { isEntrypoint } from './entrypoint.mjs';
 
 export const EXCLUDE = [/^README(\.[A-Za-z-]+)?\.md$/, /^CHANGELOG\.md$/, /(^|\/)package-lock\.json$/, /^db\/migrations\/(?:rollbacks\/)?(?:0\d\d|1[0-8]\d|19[0-5])_[^/]*\.sql$/];
 
@@ -97,7 +97,7 @@ export function scanRepo(root, forbidden = []) {
     return out;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+if (isEntrypoint(import.meta.url)) {
     const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
     const forbidden = parseForbidden(process.env.OMK_FORBIDDEN_STRINGS);
     for (const n of shortForbidden(forbidden)) console.log(`조직 목록 #${n}: ${MIN_FORBIDDEN_LENGTH - 1}자 이하 항목은 정상 단어에 섞여 오탐이 나므로 검사하지 않는다 — 도메인·전체 이름처럼 더 긴 값으로 바꾼다`);

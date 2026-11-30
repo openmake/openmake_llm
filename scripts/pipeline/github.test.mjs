@@ -46,10 +46,11 @@ test('latest CI attempt must succeed at exact SHA', () => {
     assert.equal(latestCI([{ id: 3, head_sha: 'b', conclusion: 'success' }], 'a'), false);
 });
 test('missing automation credential fails actionably', () => assert.throws(() => requireToken({}), /OMK_AUTOMATION_TOKEN/));
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { metadataRange } from './github.mjs';
 test('per-commit gate rejects code edits even when later reverted and trusts baseline allowlist', () => {
     const cwd = process.cwd(), dir = mkdtempSync(join(tmpdir(), 'pipeline-metadata-'));
@@ -76,6 +77,39 @@ test('per-commit gate rejects code edits even when later reverted and trusts bas
     }
     finally {
         process.chdir(cwd);
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+test('the metadata-range command runs through a symlinked install and proves the exact range it passed', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pipeline-linked-'));
+    const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
+    const commit = (message) => {
+        git('add', '-A');
+        git('-c', 'user.email=test@example.com', '-c', 'user.name=test', '-c', 'commit.gpgsign=false', 'commit', '-qm', message);
+        return git('rev-parse', 'HEAD');
+    };
+    try {
+        git('init', '-q');
+        writeFileSync(join(dir, 'release-please-config.json'), JSON.stringify({ packages: { '.': {} } }));
+        writeFileSync(join(dir, 'package.json'), '{"version":"1.0.0"}');
+        writeFileSync(join(dir, 'code.js'), 'a');
+        const base = commit('initial');
+        writeFileSync(join(dir, 'package.json'), '{"version":"1.0.1"}');
+        const release = commit('release');
+        writeFileSync(join(dir, 'code.js'), 'b');
+        const code = commit('code');
+        symlinkSync(fileURLToPath(new URL('.', import.meta.url)), join(dir, 'linked'));
+        for (const script of [fileURLToPath(new URL('./github.mjs', import.meta.url)), join(dir, 'linked', 'github.mjs')]) {
+            const run = (head) => spawnSync(process.execPath, [script, 'metadata-range', base, head], { cwd: dir, encoding: 'utf8' });
+            const passed = run(release), blocked = run(code);
+            assert.equal(passed.status, 0, passed.stderr);
+            assert.equal(passed.stdout.trim(), `Metadata gate passed ${base}..${release}`);
+            assert.equal(blocked.status, 1);
+            assert.doesNotMatch(blocked.stdout, /passed/);
+            assert.equal(spawnSync(process.execPath, [script], { cwd: dir, encoding: 'utf8', env: { PATH: process.env.PATH } }).status, 1, 'no mode is an error, not a silent success');
+        }
+    }
+    finally {
         rmSync(dir, { recursive: true, force: true });
     }
 });

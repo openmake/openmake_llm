@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
+import { isEntrypoint } from '../ci/entrypoint.mjs';
 export function requireToken(env = process.env) {
     const token = env.OMK_AUTOMATION_TOKEN || env.OMK_PROMOTE_TOKEN;
     if (!token) {
@@ -285,10 +285,14 @@ export async function orchestrate(mode, commandGh, wait = sleep) {
         throw new Error(`Unknown mode ${mode}`);
     }
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isEntrypoint(import.meta.url)) {
     try {
         if (process.argv[2] === 'metadata-range') {
-            if (!metadataRange(process.argv[3], process.argv[4])) {
+            if (metadataRange(process.argv[3], process.argv[4])) {
+                // scripts/env/omk.sh 의 게이트는 이 줄이 있어야 통과로 본다 — 바꾸면 함께 고친다.
+                console.log(`Metadata gate passed ${process.argv[3]}..${process.argv[4]}`);
+            }
+            else {
                 process.exitCode = 1;
             }
         }

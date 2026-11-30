@@ -58,13 +58,12 @@ pipeline_verify_proof() {
 # True only when $2 adds nothing but release metadata to the commit a human last approved (same rule as the
 # release gate). Missing/failed receipt, the approved commit itself, or any checker error keeps the hold.
 pipeline_release_metadata_only() { # $1=env $2=installed SHA
-    local receipt base offending
+    local receipt base
     receipt="$(pipeline_dir "$1")/human-verification.json"
     [[ -f "$receipt" ]] || return 1
     base="$(node -e 'const v=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));if(v.schemaVersion===1&&v.stage==="human-verify"&&v.status==="passed")process.stdout.write(String(v.sha))' "$receipt" 2>/dev/null)" || return 1
     [[ "$base" =~ ^[a-f0-9]{40}$ && "$base" != "$2" ]] || return 1
-    offending="$(release_gate_offending "$(llm_dir "$1")" "$base" "$2")" || return 1
-    [[ -z "$offending" ]]
+    release_gate_offending "$(llm_dir "$1")" "$base" "$2" >/dev/null
 }
 # Publishes the release-asset dmg of the checkout's apps/desktop-native/VERSION when it is ahead of the served one.
 # Its failure never records an update failure: that marker would redeploy the product.

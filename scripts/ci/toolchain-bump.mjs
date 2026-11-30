@@ -11,6 +11,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isEntrypoint } from './entrypoint.mjs';
 
 const SEMVER = /^\d+\.\d+\.\d+$/;
 
@@ -120,6 +121,6 @@ async function main(argv) {
     process.stdout.write(`${JSON.stringify(list)}\n`);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (isEntrypoint(import.meta.url)) {
     main(process.argv.slice(2)).catch(e => { console.error(`toolchain-bump: ${e.message}`); process.exit(1); });
 }
