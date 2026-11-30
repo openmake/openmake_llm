@@ -272,12 +272,16 @@ release_meta_paths() { # $1=dir $2=커밋 → release-please 가 고치는 경�
         | grep -oE '"(path|changelog-path)"[[:space:]]*:[[:space:]]*"[^"]+"' | sed -E 's/.*:[[:space:]]*"([^"]+)"$/\1/' || true
 }
 # 경로만 보면 릴리스 커밋에 섞인 의존성 변경이 통과한다 — JSON 은 바뀐 줄이 버전뿐인지도 본다.
-release_gate_offending() { # Shared per-commit policy used by GitHub release automation.
+# GitHub 자동화와 같은 커밋별 규칙. 통과하면 0, 아니면 이유를 적고 1 — 출력이 비었다고 통과로 보지 않는다.
+release_gate_offending() { # $1=dir $2=확인한 커밋(전체 SHA) $3=올릴 커밋
     local checker output rc=0
     checker="$SCRIPT_DIR/../pipeline/github.mjs"
-    [[ -f "$checker" ]] || { printf '%s\n' 'Release metadata checker unavailable'; return; }
+    [[ -f "$checker" ]] || { printf '%s\n' 'Release metadata checker unavailable'; return 1; }
     output="$(cd "$1" && node "$checker" metadata-range "$2" "$3" 2>&1)" || rc=$?
-    [[ $rc -eq 0 ]] || printf '%s\n' "${output:-Release metadata check failed}"
+    # 종료 코드 0 만으로는 검사가 돌았는지 알 수 없다 — 검사기가 이 범위를 통과했다고 적은 줄이 있어야 통과다.
+    if [[ $rc -eq 0 ]] && grep -qxF "Metadata gate passed $2..$3" <<<"$output"; then return 0; fi
+    printf '%s\n' "${output:-Release metadata check failed}"
+    return 1
 }
 release_gate_fetch() { # $1=dir
     git -C "$1" fetch -q --prune origin "+$OMK_VERIFIED_REFS/*:$OMK_VERIFIED_REFS/*" 2>/dev/null
@@ -287,16 +291,16 @@ release_gate_check() { # $1=dir $2=태그 → 0 통과(GATE_VERIFIED=근거 커�
     local t v n near="" nearn=-1 off
     GATE_VERIFIED=""; GATE_REASON=""
     t="$(git -C "$1" rev-parse -q --verify "$2^{commit}" 2>/dev/null)" || { GATE_REASON="  $2 을(를) 찾을 수 없습니다"; return 1; }
-    for v in $(git -C "$1" for-each-ref --format='%(objectname)' "$OMK_VERIFIED_REFS/"); do
+    for v in $(git -C "$1" for-each-ref --sort=-committerdate --format='%(objectname)' "$OMK_VERIFIED_REFS/"); do   # 최근 확인부터
         git -C "$1" merge-base --is-ancestor "$v" "$t" 2>/dev/null || continue
-        if [[ -z "$(release_gate_offending "$1" "$v" "$t")" ]]; then GATE_VERIFIED="$v"; return 0; fi
+        if release_gate_offending "$1" "$v" "$t" >/dev/null; then GATE_VERIFIED="$v"; return 0; fi
         n="$(git -C "$1" rev-list --count "$v..$t")"
         if [[ $nearn -lt 0 || $n -lt $nearn ]]; then near="$v"; nearn="$n"; fi
     done
     if [[ -z "$near" ]]; then
         GATE_REASON="  $2 의 바탕이 되는 확인 기록이 없습니다 ($OMK_VERIFIED_REFS/*)"
     else
-        off="$(release_gate_offending "$1" "$near" "$t" | sed 's/^/      /')"
+        off="$(release_gate_offending "$1" "$near" "$t" | sed 's/^/      /')" || true
         GATE_REASON="  마지막으로 확인한 $(git -C "$1" rev-parse --short "$near") 뒤에 확인하지 않은 변경이 있습니다:
 $(git -C "$1" log --format='      %h %s' "$near..$t")
     릴리스 메타데이터가 아닌 변경:

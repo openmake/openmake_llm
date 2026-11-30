@@ -755,6 +755,11 @@ sed -i.bak 's#"apps/api/package.json"#"app.txt"#' "$GW/release-please-config.jso
 printf 'c\n' >> "$GW/app.txt"; gate_release 1.0.4
 git -C "$GC" fetch -q --tags; release_gate_fetch "$GC"
 ok "gate: 허용 목록을 넓히는 커밋 거부" '! release_gate_check "$GC" v1.0.4'
+# 설치 경로가 심볼릭 링크인 환경(운영)에서도 같은 판정이다
+ln -s "$HERE/../.." "$TMP/gate-linked"
+ok "gate: 링크 경로에서도 거부" '! ( SCRIPT_DIR="$TMP/gate-linked/scripts/env"; release_gate_check "$GC" v1.0.4 )'
+ok "gate: 링크 경로에서도 확인된 릴리스는 통과" '( SCRIPT_DIR="$TMP/gate-linked/scripts/env"; release_gate_check "$GC" v1.0.1 )'
+ok "gate: 검사기를 부를 수 없으면 거부"          '! ( unset -f release_gate_offending; release_gate_check "$GC" v1.0.1 ) 2>/dev/null'
 ok "gate: 없는 태그 거부"             '! release_gate_check "$GC" v9.9.9'
 # --force-unverified: 기록을 남기고 진행 / 없으면 종료 코드 2 로 끝낸다
 ( release_gate_enforce gateenv "$GC" v1.0.4 0 ) >/dev/null 2>&1; eq "enforce: 거부는 종료 코드 2" "$?" "2"

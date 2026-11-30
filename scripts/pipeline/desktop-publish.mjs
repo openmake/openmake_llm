@@ -7,11 +7,11 @@
 // 종료 코드: 0 완료·해당 없음(릴리스가 만들어지지 않는 버전의 건너뜀 포함) / 75 릴리스 자산 대기 / 1 실패·사용법.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { fileURLToPath } from 'node:url';
+import { isEntrypoint } from '../ci/entrypoint.mjs';
 import { parseArgs } from 'node:util';
 
 const DEFAULT_WEB = 'https://github.com';        // 공개 저장소 — 릴리스 자산은 토큰 없이 받는다(OMK_GITHUB_WEB 로 바꾼다)
@@ -349,7 +349,4 @@ export async function main(argv) {
     }
 }
 
-const invokedDirectly = (() => {
-    try { return Boolean(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)); } catch { return false; }
-})();
-if (invokedDirectly) process.exitCode = await main(process.argv.slice(2));
+if (isEntrypoint(import.meta.url)) process.exitCode = await main(process.argv.slice(2));

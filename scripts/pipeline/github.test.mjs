@@ -46,10 +46,11 @@ test('latest CI attempt must succeed at exact SHA', () => {
     assert.equal(latestCI([{ id: 3, head_sha: 'b', conclusion: 'success' }], 'a'), false);
 });
 test('missing automation credential fails actionably', () => assert.throws(() => requireToken({}), /OMK_AUTOMATION_TOKEN/));
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { metadataRange } from './github.mjs';
 test('per-commit gate rejects code edits even when later reverted and trusts baseline allowlist', () => {
     const cwd = process.cwd(), dir = mkdtempSync(join(tmpdir(), 'pipeline-metadata-'));
@@ -79,7 +80,88 @@ test('per-commit gate rejects code edits even when later reverted and trusts bas
         rmSync(dir, { recursive: true, force: true });
     }
 });
+test('the metadata-range command runs through a symlinked install and proves the exact range it passed', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pipeline-linked-'));
+    const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
+    const commit = (message) => {
+        git('add', '-A');
+        git('-c', 'user.email=test@example.com', '-c', 'user.name=test', '-c', 'commit.gpgsign=false', 'commit', '-qm', message);
+        return git('rev-parse', 'HEAD');
+    };
+    try {
+        git('init', '-q');
+        writeFileSync(join(dir, 'release-please-config.json'), JSON.stringify({ packages: { '.': {} } }));
+        writeFileSync(join(dir, 'package.json'), '{"version":"1.0.0"}');
+        writeFileSync(join(dir, 'code.js'), 'a');
+        const base = commit('initial');
+        writeFileSync(join(dir, 'package.json'), '{"version":"1.0.1"}');
+        const release = commit('release');
+        writeFileSync(join(dir, 'code.js'), 'b');
+        const code = commit('code');
+        symlinkSync(fileURLToPath(new URL('.', import.meta.url)), join(dir, 'linked'));
+        for (const script of [fileURLToPath(new URL('./github.mjs', import.meta.url)), join(dir, 'linked', 'github.mjs')]) {
+            const run = (head) => spawnSync(process.execPath, [script, 'metadata-range', base, head], { cwd: dir, encoding: 'utf8' });
+            const passed = run(release), blocked = run(code);
+            assert.equal(passed.status, 0, passed.stderr);
+            assert.equal(passed.stdout.trim(), `Metadata gate passed ${base}..${release}`);
+            assert.equal(blocked.status, 1);
+            assert.doesNotMatch(blocked.stdout, /passed/);
+            assert.equal(spawnSync(process.execPath, [script], { cwd: dir, encoding: 'utf8', env: { PATH: process.env.PATH } }).status, 1, 'no mode is an error, not a silent success');
+        }
+    }
+    finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+test('a lockfile larger than 1 MiB is still compared, not treated as missing', () => {
+    const cwd = process.cwd(), dir = mkdtempSync(join(tmpdir(), 'pipeline-lock-'));
+    const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
+    const lock = (version) => JSON.stringify({ version, filler: 'x'.repeat(1.5 * 1024 * 1024) });
+    git('init', '-q');
+    git('config', 'user.email', 'test@example.com');
+    git('config', 'user.name', 'test');
+    writeFileSync(join(dir, 'release-please-config.json'), '{"packages":{".":{}}}');
+    writeFileSync(join(dir, 'package-lock.json'), lock('1.0.0'));
+    git('add', '.');
+    git('commit', '-qm', 'verified');
+    const base = git('rev-parse', 'HEAD');
+    writeFileSync(join(dir, 'package-lock.json'), lock('1.0.1'));
+    git('commit', '-qam', 'release');
+    try {
+        process.chdir(dir);
+        assert.equal(metadataRange(base, git('rev-parse', 'HEAD')), true);
+    }
+    finally {
+        process.chdir(cwd);
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
 import { orchestrate } from './github.mjs';
+test('GitHub responses larger than 1 MiB do not stop promotion', async () => {
+    const saved = { ...process.env };
+    const dir = mkdtempSync(join(tmpdir(), 'pipeline-large-')), eventPath = join(dir, 'event.json'), log = join(dir, 'calls');
+    writeFileSync(eventPath, JSON.stringify({ workflow_run: { event: 'push', conclusion: 'success', head_branch: 'dev', head_sha: 'a' } }));
+    // 진짜 gh 자리에 두는 가짜 — 주입(commandGh)하면 기본 래퍼를 지나지 않는다.
+    writeFileSync(join(dir, 'gh'), `#!${process.execPath}
+const path = process.argv[3];
+require('node:fs').appendFileSync(${JSON.stringify(log)}, path + ' ');
+const reply = path.endsWith('/branches/dev') ? { commit: { sha: 'a' } }
+    : path.includes('/runs?') ? { workflow_runs: [{ id: 1, head_sha: 'a', conclusion: 'success' }] }
+    : path.endsWith('/protection') ? { required_status_checks: { strict: true, contexts: ['CI Gate (Test → Build → Size → Lint)'] } }
+    : { ahead_by: 0, files: [{ patch: 'x'.repeat(3 * 1024 * 1024) }] };
+process.stdout.write(JSON.stringify(reply));
+`, { mode: 0o755 });
+    Object.assign(process.env, { OMK_AUTOMATION_TOKEN: 'test-token', GITHUB_REPOSITORY: 'o/r', GITHUB_EVENT_PATH: eventPath, PATH: `${dir}:${process.env.PATH}` });
+    try {
+        await orchestrate('promote');
+        assert.match(readFileSync(log, 'utf8'), /compare\/main\.\.\.dev/);
+    }
+    finally {
+        for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
+        Object.assign(process.env, saved);
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
 test('trusted orchestration never enables merge after latest CI fails or head changes', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'pipeline-event-')), eventPath = join(dir, 'event.json');
     writeFileSync(eventPath, JSON.stringify({ workflow_run: { event: 'pull_request', conclusion: 'success', head_repository: { full_name: 'o/r' }, head_sha: 'a', pull_requests: [{ number: 1 }], id: 42 } }));
