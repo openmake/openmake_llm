@@ -27,6 +27,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { StringDecoder } from 'string_decoder';
 import type { MCPServerConfig, MCPConnectionStatus, MCPTool, MCPToolResult } from '../../tool-contract/types';
 import { buildSandboxedCommand } from './sandbox-docker';
+import { withStderrCause } from './connect-error';
 import { prepareSandboxConfig } from './sandbox-egress';
 import { needsPlaywrightBrowser } from './sandbox-playwright';
 import { stripControlEnv } from '../../security/spawn-env-policy';
@@ -153,8 +154,8 @@ export class ExternalMCPClient extends EventEmitter {
 
         try {
             this.authProvider = undefined;
-            this.transport = await this.createTransport();
             this.stderrTail = '';
+            this.transport = await this.createTransport();
             this.captureStderr(this.transport);
 
             // MCP-2 협상 방식 — legacy(기본)면 옵션·prior 를 넘기지 않아 종전과 같고, auto 면 탐지 후 폴백한다.
@@ -199,7 +200,9 @@ export class ExternalMCPClient extends EventEmitter {
             logger.info(`Connected to "${this.config.name}" — ${this.discoveredTools.length} tools discovered`);
             // 협상 관측(MCP-1) — 플래그 OFF 면 즉시 끝나고, 기다리지 않으며 실패해도 연결에 영향이 없다.
             void observeNegotiation(this.config, this.client, this.authProvider).catch(() => undefined);
-        } catch (error) {
+        } catch (cause) {
+            // 자식이 시작 중 죽으면 SDK 는 'Connection closed' 만 준다 — 자식이 남긴 출력에서 원인을 붙인다
+            const error = withStderrCause(cause, this.stderrTail, this.config.env);
             this.status = 'error';
             this.lastError = error instanceof Error ? error.message : String(error);
             this.discoveredTools = [];

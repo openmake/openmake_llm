@@ -942,7 +942,13 @@ export function ConnectorsSection() {
                             title={s.errorDetail ?? undefined}
                           >
                             <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
-                            <span>{t(`connectError.${s.errorCode}`)}</span>
+                            <span>
+                              {t(`connectError.${s.errorCode}`)}
+                              {/* 터치 기기는 hover 가 없다 — 원인을 본문에 보인다. 로그인 안내는 문구로 충분 */}
+                              {s.errorDetail && s.errorCode !== "auth_required" && (
+                                <span className="mt-0.5 block max-w-md whitespace-normal break-all font-mono text-[11px] text-muted">{s.errorDetail}</span>
+                              )}
+                            </span>
                             {s.errorCode === "auth_required" && (
                               <button
                                 type="button"

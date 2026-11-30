@@ -20,6 +20,8 @@ export type McpConnectErrorCode =
     | 'timeout'
     | 'protocol'
     | 'sandbox_required'
+    | 'plugin_var_unsupported'
+    | 'process_exited'
     | 'unknown';
 
 /**
@@ -32,6 +34,8 @@ export type McpConnectErrorCode =
 export const MCP_CONNECT_ERROR_RULES: readonly { code: McpConnectErrorCode; pattern: RegExp }[] = [
     // 사용자 MCP 서버 격리 거부(mcp-runtime sandbox-docker 의 MCP_SANDBOX_REQUIRED·MCP_SANDBOX_EGRESS_REQUIRED 문구) — 관리자가 Docker·샌드박스·egress 프록시를 갖춰야 한다.
     { code: 'sandbox_required', pattern: /MCP_SANDBOX_REQUIRED|사용자 MCP 서버는 격리 없이 실행하지 않습니다|MCP_SANDBOX_EGRESS_REQUIRED|egress 프록시 없이 실행하지 않습니다/ },
+    // 이 환경이 값을 줄 수 없는 플러그인 경로 변수(runtime-ports/plugin-path-vars) — 실행 전에 거절된다.
+    { code: 'plugin_var_unsupported', pattern: /PLUGIN_VAR_UNSUPPORTED/ },
     { code: 'auth_required', pattern: /\b(401|403)\b|unauthorized|forbidden|invalid_token|missing_token|access token|authorization header/i },
     { code: 'not_found', pattern: /\b404\b|not found/i },
     { code: 'timeout', pattern: /timeout|timed out|ETIMEDOUT|ESOCKETTIMEDOUT/i },
@@ -41,3 +45,10 @@ export const MCP_CONNECT_ERROR_RULES: readonly { code: McpConnectErrorCode; patt
 
 /** 원문 메시지를 화면에 실어 보낼 때의 길이 상한 — 스택/HTML 본문이 통째로 새는 것을 막는다. */
 export const MCP_CONNECT_ERROR_MAX_CHARS = 300;
+
+/** 연결 중 종료한 stdio 서버의 출력에서 오류 줄을 고르는 기준 — 배너·안내문 대신 원인 줄을 남긴다. */
+export const MCP_STDERR_CAUSE_RE = /error|exception|cannot|could not|no such|not found|denied|failed|missing|required/i;
+/** 원인을 담지 않는 상투 문구 줄(npm 꼬리 안내) — 고르지 않는다. */
+export const MCP_STDERR_NOISE_RE = /complete log of this run|not being able to find a file|log files were not written|rerun the command|^npm error (code|syscall|path|errno|enoent)?\s*(-?\d+|[A-Z]+|lstat|open|mkdir)?$/i;
+/** 오류 문구에 붙이는 서버 출력 길이 상한 */
+export const MCP_STDERR_SUMMARY_MAX_CHARS = 220;

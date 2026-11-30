@@ -1418,7 +1418,9 @@
       "timeout": "Connection timed out",
       "protocol": "MCP protocol response error",
       "sandbox_required": "Sandbox required — user MCP servers need the Docker sandbox (contact your administrator)",
-      "unknown": "Connection failed — hover for details"
+      "process_exited": "The server exited before it could start",
+      "plugin_var_unsupported": "Uses a plugin path variable this environment does not support, so it cannot run",
+      "unknown": "Connection failed"
     },
     "disabledLabel": "Disabled",
     "disable": "Disable",
