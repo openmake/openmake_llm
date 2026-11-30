@@ -20,6 +20,8 @@ export interface RequestContext {
     userContext: UserContext;
     /** 사용자 원문 메시지 — 의도 인식 도구 노출(특정 MCP 서버 언급 시 depth 우선)용. */
     message?: string;
+    /** 직전 답변 — 앞 답변이 낸 설치 후보에서 고르는 턴인지 본다 */
+    previousAnswer?: string;
     /** 통합(add-on)별 외부 컨텍스트 참조 — add-on id → 참조. 예: 컴포저에서 고정한 노트북. LLM 전용 채널에만 쓰인다(대화 저장 미포함) */
     contextRefs?: Record<string, { id: string; title: string }>;
     /** 사용자가 활성화한 MCP 도구 (undefined면 레거시 모드: 전체 허용) */

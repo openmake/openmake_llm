@@ -88,6 +88,15 @@ describe('compactWithHandoff', () => {
         expect(JSON.stringify(c)).toBe(before);
     });
 
+    it('버리는 메시지에 실린 사용자용 조각은 요약이 이어 싣는다', () => {
+        const c = conv();
+        c[3].toolAnswers = ['[설치 확인](/install/p1)'];
+        compactWithHandoff(c, 900, byChars);
+        c.push(...turn(5, 'bash', { command: 'git status' }, `[stdout]\n${'s'.repeat(900)}\n[exit=0 5ms]`));
+        compactWithHandoff(c, 900, byChars);
+        expect(c.filter((m) => m.toolAnswers).map((m) => [isHandoffSummary(m.content), m.toolAnswers])).toEqual([[true, ['[설치 확인](/install/p1)']]]);
+    });
+
     it('최근 턴 하나가 예산보다 커도 그 턴(assistant+tool)은 통째로 남긴다', () => {
         const c = conv();
         compactWithHandoff(c, 10, byChars);

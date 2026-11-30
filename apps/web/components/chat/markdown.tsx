@@ -8,8 +8,10 @@ import rehypeHighlight from "rehype-highlight";
 import { useTranslations } from "next-intl";
 import { Download } from "lucide-react";
 import { WEB_ADDONS } from "@/addons/registry";
+import { InstallPlanCard } from "@/components/install/install-card";
 import { CitationChip } from "./citation-chip";
 import { citationNumber, linkCitations } from "@/lib/citations";
+import { installPlanIdFromHref } from "@/lib/install-plan";
 import type { SearchSourceRef } from "@openmake/shared-types";
 
 /**
@@ -59,7 +61,11 @@ function MediaDownloadLink({ href }: { href: string }) {
 }
 
 function MarkdownLink({ ...props }: LinkProps) {
-  const kind = isGeneratedMedia(typeof props.href === "string" ? props.href : undefined);
+  const href = typeof props.href === "string" ? props.href : undefined;
+  // 설치 계획 링크는 카드로 — 그 자리에서 내용을 확인하고 설치한다
+  const planId = installPlanIdFromHref(href, typeof window === "undefined" ? undefined : window.location.origin);
+  if (planId) return <InstallPlanCard key={planId} planId={planId}>{props.children}</InstallPlanCard>;
+  const kind = isGeneratedMedia(href);
   if (kind === "audio" && props.href) {
     return (
       <span className="my-2 block">

@@ -230,7 +230,7 @@ export class McpCatalogRepository {
         const result = await this.pool.query<UserMcpServerRow>(
             `SELECT id, user_id, name, transport_type, command, args, env, url,
                     visibility, catalog_template_id, auto_spawn, enabled, sandbox_network, sandbox_bridge_allowed,
-                    created_at::text, updated_at::text
+                    extension_id, created_at::text, updated_at::text
              FROM mcp_servers WHERE id = $1`,
             [serverId],
         );
@@ -393,17 +393,33 @@ export class McpCatalogRepository {
      * ⚠️ 최신 행이 `running` 이면(= 그 뒤 성공적으로 떴다면) 낡은 실패를 보여주지 않도록
      *    제외한다. 안 그러면 지금 잘 도는 서버에 예전 에러가 계속 붙는다.
      */
-    /** 서버 사용 여부 토글 — 설정을 보존한 채 목록에서 치우는 용도(삭제의 되돌릴 수 있는 대안). */
-    async setServerEnabled(serverId: string, enabled: boolean): Promise<void> {
-        await this.pool.query(
-            `UPDATE mcp_servers SET enabled = $2, updated_at = NOW() WHERE id = $1`,
+    /**
+     * 서버 사용 여부 토글 — 설정을 보존한 채 목록에서 치우는 용도(삭제의 되돌릴 수 있는 대안).
+     * 승인 전(draft)·보관된(archived) 서버는 켜지 않는다(false) — 켜는 것은 승인이다.
+     * 사용자가 켠 서버는 더는 '권한 때문에 꺼진 서버' 가 아니다(나중에 직접 끄면 업데이트가 다시 켜지 않는다).
+     */
+    async setServerEnabled(serverId: string, enabled: boolean): Promise<boolean> {
+        const r = await this.pool.query(
+            `UPDATE mcp_servers
+                SET enabled = $2, manifest_meta = CASE WHEN $2 THEN manifest_meta - 'disabledByPermission' ELSE manifest_meta END, updated_at = NOW()
+              WHERE id = $1 AND (status = 'active' OR NOT $2)`,
             [serverId, enabled],
         );
+        return (r.rowCount ?? 0) > 0;
     }
 
     /** 자동 연결 토글 — TRUE 면 로그인/채팅 시작/재시작 복구 때 supervisor 가 spawn 한다. */
     async setServerAutoSpawn(serverId: string, autoSpawn: boolean): Promise<void> {
         await this.pool.query(`UPDATE mcp_servers SET auto_spawn = $2, updated_at = NOW() WHERE id = $1`, [serverId, autoSpawn]);
+    }
+
+    /** 이 사용자가 소유한 서버만 — 설치 결과의 연결 상태 조회용 */
+    async getOwnedServers(userId: string, serverIds: readonly string[]): Promise<Array<{ id: string; name: string; status: string; enabled: boolean }>> {
+        if (serverIds.length === 0) return [];
+        const r = await this.pool.query<{ id: string; name: string; status: string; enabled: boolean }>(
+            `SELECT id, name, status, enabled FROM mcp_servers WHERE user_id = $1 AND id = ANY($2::text[]) ORDER BY name`, [userId, [...serverIds]],
+        );
+        return r.rows;
     }
 
     async getLatestConnectErrors(

@@ -31,7 +31,6 @@ export interface ExtensionInventoryRow {
     source_url: string;
     source_ref: string;
     source_path: string;
-    source_hash: string;
     tracking_ref: string | null;
     status: ExtensionInventoryStatus;
     visibility: string;
@@ -106,7 +105,7 @@ export class ExtensionInventoryRepository extends BaseRepository {
         params.push(...where.params, limit);
         const r = await this.query<ExtensionInventoryRow>(
             `SELECT e.id, e.user_id, u.username, u.email, e.name, e.version, e.source_url, e.source_ref, e.source_path,
-                    e.source_hash, e.tracking_ref, e.status, e.visibility, e.org_id, e.permission_state,
+                    e.tracking_ref, e.status, e.visibility, e.org_id, e.permission_state,
                     a.state AS install_state, e.created_at, e.updated_at,
                     e.owner_org_id, o.name AS owner_org_name
                FROM user_extensions e
@@ -125,13 +124,13 @@ export class ExtensionInventoryRepository extends BaseRepository {
     async summarizeSources(filter: ExtensionInventoryFilter, max: number): Promise<ExtensionSourceSummaryRow[]> {
         const where = filterClause(filter, 1);
         const r = await this.query<ExtensionSourceSummaryRow>(
-            `SELECT e.source_url, COUNT(*)::int AS installs, COUNT(DISTINCT e.user_id)::int AS users,
+            `SELECT split_part(e.source_url, '?', 1) AS source_url, COUNT(*)::int AS installs, COUNT(DISTINCT e.user_id)::int AS users,
                     MAX(e.created_at) AS last_installed_at
                FROM user_extensions e
                LEFT JOIN users u ON u.id = e.user_id
               WHERE ${where.sql}
-              GROUP BY e.source_url
-              ORDER BY installs DESC, e.source_url
+              GROUP BY 1
+              ORDER BY installs DESC, 1
               LIMIT $${where.params.length + 1}`,
             [...where.params, max],
         );

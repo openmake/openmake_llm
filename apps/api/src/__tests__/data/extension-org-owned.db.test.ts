@@ -27,7 +27,8 @@ import { getAddonDataModules } from '../../addon-host/addon-data';
 import { listInstalledExtensionsBySources } from '../../data/extension-catalog-lookup';
 import { ExtensionInventoryRepository } from '../../data/repositories/extension-inventory-repository';
 import { removeOrgOwnedExtension, updateOrgOwnedExtension, type OrgOwnedDeps } from '../../services/extensions/org-owned-install';
-import type { ResolvedExtensionSource } from '../../agents/git-ingest/extension-source-resolver';
+import { removeExtension } from '../../install/remove';
+import type { InstallSource } from '../../install/source';
 
 const describeOrSkip = CONN ? describe : describe.skip;
 const TAG = randomUUID().slice(0, 8);
@@ -94,7 +95,7 @@ describeOrSkip('조직 소유 확장 (212, 실제 Postgres)', () => {
     it('⑤ 개인 경로는 조직 소유 행에 닿지 않는다(개인 조회·제거)', async () => {
         const repo = new UserExtensionRepository(mockPool);
         expect(await repo.getByIdForUser(orgRowId, ids.other, false)).toBeNull();
-        expect(await repo.remove(orgRowId, ids.other, false)).toBeNull();
+        expect(await removeExtension(mockPool, orgRowId, ids.other)).toBeNull();
         const r = await mockPool.query(`SELECT status FROM user_extensions WHERE id = $1`, [orgRowId]);
         expect(r.rows[0].status).toBe('active');
     });
@@ -104,9 +105,10 @@ describeOrSkip('조직 소유 확장 (212, 실제 Postgres)', () => {
         const deps: OrgOwnedDeps = {
             pool: mockPool,
             resolveSource: async () => ({
-                sha: 'c'.repeat(40), effectiveGitUrl: SRC.sourceUrl, effectiveTrackingRef: 'main', candidate: { path: SRC.sourcePath },
+                kind: 'git', address: SRC.sourceUrl, url: SRC.sourceUrl, commit: 'c'.repeat(40), trackingRef: 'main', path: SRC.sourcePath,
+                request: { url: SRC.sourceUrl, ref: 'main', path: null, choice: null, catalogSubpath: null, pinEntrySha: false },
                 manifest: { name: 'org-pack', version: '1.1.0', raw: {} }, warnings: [],
-            } as unknown as ResolvedExtensionSource),
+            } as unknown as InstallSource),
             activeOrg: async () => ({ orgId: ORG, orgRole: 'admin' }),
             audit,
         };

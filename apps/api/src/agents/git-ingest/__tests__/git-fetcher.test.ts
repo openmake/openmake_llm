@@ -165,7 +165,25 @@ describe('GitFetcher', () => {
         it('토큰이 전혀 없으면 한도 오류에 서버 토큰 안내를 붙인다', async () => {
             process.env.GIT_INGEST_GITHUB_TOKEN = ''; resetConfig();
             mockFetch.mockResolvedValueOnce({ ok: false, status: 403, headers: mkHeaders({ 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '123' }) });
-            await expect(new GitFetcher().resolveRef('foo', 'bar', 'main')).rejects.toThrow(/GITHUB_RATE_LIMITED: limit reset at 123 \(서버 공용 GitHub 토큰 GIT_INGEST_GITHUB_TOKEN/);
+            await expect(new GitFetcher().resolveRef('foo', 'bar', 'main')).rejects.toThrow(/GITHUB_RATE_LIMITED: GitHub 조회 한도를 넘었습니다\..*GIT_INGEST_GITHUB_TOKEN/);
+        });
+
+        // 종전에는 `limit reset at 1796057732` 가 설치 화면에 그대로 보였다
+        it('한도 오류는 언제 다시 되는지 분으로 적는다 — GitHub 이 준 숫자 시각을 그대로 보이지 않는다', async () => {
+            const inSeconds = (s: number) => String(Math.floor(Date.now() / 1000) + s);
+            const message = async (status: number, headers: Record<string, string>) => {
+                mockFetch.mockResolvedValueOnce({ ok: false, status, headers: mkHeaders(headers) });
+                const f = new GitFetcher({ accessToken: 'user-token' });
+                return f.resolveRef('foo', 'bar', 'main').then(() => '', (e: Error) => e.message);
+            };
+            const tail = '뒤에 다시 시도하거나 접근 토큰을 넣어 주세요.';
+            const head = 'GITHUB_RATE_LIMITED: GitHub 조회 한도를 넘었습니다. ';
+            expect(await message(403, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': inSeconds(36 * 60 + 30) })).toBe(`${head}약 37분 ${tail}`);
+            // 짧은 시간에 몰린 요청(secondary limit)은 retry-after 가 실제 대기다
+            expect(await message(429, { 'retry-after': '60', 'x-ratelimit-reset': inSeconds(3000) })).toBe(`${head}약 1분 ${tail}`);
+            // 이미 지난 시각·알 수 없는 값
+            expect(await message(403, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '123' })).toBe(`${head}약 1분 ${tail}`);
+            expect(await message(429, {})).toBe(`${head}잠시 ${tail}`);
         });
     });
 });

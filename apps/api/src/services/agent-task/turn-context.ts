@@ -16,6 +16,7 @@
 import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
 import { CONTEXT_FOLD_BATCH, CONTEXT_HANDOFF, CONTEXT_OVERFLOW_RETRY } from '../../config/agent-task-context';
 import { MODEL_POOL_CONFIG, resolveEffectiveContext } from '../../config/model-pool';
+import { returnsInstructions } from '../../tools/tool-results';
 import { foldOldToolResults } from './context-fold';
 import { compactWithHandoff } from './context-handoff';
 import { estimateConversationTokens, estimateToolSchemaTokens, calibrationScale, type UsageSample } from './context-estimate';
@@ -47,10 +48,11 @@ function inputBudgetFor(model: string): number | null {
 }
 
 /** 평소 접기의 설정값(묶음 임계는 context-fold 가 설정에서 읽는다). */
-const FOLD_OPTIONS = (): { keepTurns: number; minChars: number; headChars: number } => ({
+const FOLD_OPTIONS = (): Parameters<typeof foldOldToolResults>[1] => ({
     keepTurns: AGENT_TASK_LIMITS.CONTEXT_FOLD_KEEP_TURNS,
     minChars: AGENT_TASK_LIMITS.CONTEXT_FOLD_MIN_CHARS,
     headChars: AGENT_TASK_LIMITS.CONTEXT_FOLD_HEAD_CHARS,
+    keepTool: returnsInstructions,
 });
 
 /**
@@ -98,12 +100,7 @@ export function isContextOverflowError(err: unknown): boolean {
 function shrinkAfterOverflow(conversation: ChatMessage[], tools: ToolDefinition[]): boolean {
     const toolTokens = estimateToolSchemaTokens(tools);
     const target = Math.floor((estimateConversationTokens(conversation) + toolTokens) * CONTEXT_OVERFLOW_RETRY.SHRINK_RATIO) - toolTokens;
-    const fold = foldOldToolResults(conversation, {
-        keepTurns: CONTEXT_OVERFLOW_RETRY.FOLD_KEEP_TURNS,
-        minChars: AGENT_TASK_LIMITS.CONTEXT_FOLD_MIN_CHARS,
-        headChars: AGENT_TASK_LIMITS.CONTEXT_FOLD_HEAD_CHARS,
-        minBatchSavedChars: 0,
-    });
+    const fold = foldOldToolResults(conversation, { ...FOLD_OPTIONS(), keepTurns: CONTEXT_OVERFLOW_RETRY.FOLD_KEEP_TURNS, minBatchSavedChars: 0 });
     const { dropped } = compactWithHandoff(conversation, target, estimateConversationTokens);
     return fold.folded > 0 || dropped > 0;
 }

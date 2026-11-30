@@ -1,5 +1,5 @@
 /**
- * 스킬이 부르는 MCP 서버 부재 안내 (opt-in EXTENSION_MCP_DEPENDENCY_HINTS, 2026-11-28 ruflo 사례).
+ * 스킬이 부르는 MCP 서버 부재 안내 (2026-11-28 ruflo 사례).
  * 판정은 런타임 별칭 해석과 같은 규칙, 제공 플러그인은 같은 저장소의 MCP 정의 파일에서 찾는다.
  */
 import { buildMcpDependencyHints, mcpConfigServerKeys, providesKey, referencedMcpKeys, serverSatisfiesKey } from '../mcp-dependency-hint';
@@ -33,27 +33,25 @@ describe('PURE', () => {
     });
 });
 
-function ctx() {
-    const files: Record<string, string> = {
-        'plugins/ruflo-swarm/skills/s/SKILL.md': 'Call `mcp__plugin_ruflo-core_ruflo__swarm_init` and mcp__ruflo-federation__send.',
-        'plugins/ruflo-core/.mcp.json': '{"mcpServers":{"ruflo":{"command":"node"}}}',
-    };
-    return {
-        fetcher: { fetchFile: jest.fn(async (_o: string, _r: string, _s: string, p: string) => { if (p in files) return files[p]; throw new Error('404'); }) },
-        owner: 'ruvnet', repo: 'ruflo', sha: 's', root: 'plugins/ruflo-swarm/',
-        tree: { entries: ['plugins/ruflo-swarm/skills/s/SKILL.md', 'plugins/ruflo-core/.mcp.json'].map((path) => ({ path, size: 1 })) },
-    } as never;
-}
+const FILES: Record<string, string> = {
+    'plugins/ruflo-swarm/skills/s/SKILL.md': 'Call `mcp__plugin_ruflo-core_ruflo__swarm_init` and mcp__ruflo-federation__send.',
+    'plugins/ruflo-core/.mcp.json': '{"mcpServers":{"ruflo":{"command":"node"}}}',
+};
+const files = {
+    entries: Object.keys(FILES).map((path) => ({ path })),
+    root: 'plugins/ruflo-swarm/',
+    read: async (path: string) => { if (path in FILES) return FILES[path]; throw new Error('404'); },
+};
+const bodies = [FILES['plugins/ruflo-swarm/skills/s/SKILL.md']];
 
 describe('buildMcpDependencyHints', () => {
     it('없는 서버는 안내 — 제공 플러그인을 찾으면 그 디렉터리, 못 찾으면 일반 안내', async () => {
-        const hints = await buildMcpDependencyHints(ctx(), { skillPaths: ['plugins/ruflo-swarm/skills/s/SKILL.md'], serverNames: [] });
+        const hints = await buildMcpDependencyHints(files, { bodies, serverNames: [] });
         expect(hints).toHaveLength(2);
         expect(hints[0]).toMatch(/^MCP_SERVER_MISSING: .*'plugin_ruflo-core_ruflo'.*'plugins\/ruflo-core'/);
         expect(hints[1]).toMatch(/^MCP_SERVER_MISSING: .*'ruflo-federation'.*제공하는 확장을 먼저 설치/);
     });
     it('이미 있는 서버(종전 이름 포함)는 안내하지 않는다', async () => {
-        const hints = await buildMcpDependencyHints(ctx(), { skillPaths: ['plugins/ruflo-swarm/skills/s/SKILL.md'], serverNames: ['ruflo', 'ruflo-federation'] });
-        expect(hints).toEqual([]);
+        expect(await buildMcpDependencyHints(files, { bodies, serverNames: ['ruflo', 'ruflo-federation'] })).toEqual([]);
     });
 });

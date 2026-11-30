@@ -41,12 +41,13 @@ jest.mock('../config/runtime-limits', () => {
     };
 });
 
+import { contributeBuiltInTools, resetBuiltInToolContributions } from '../runtime-ports/builtin-tool-contributions';
 import { streamFromExternalProvider } from '../services/chat-service/external-fallback';
 
 const FINAL = '수집한 정보로 작성한 최종 답변입니다.';
 
-/** 도구가 주어지면 매번 *다른 인자* 로 web_search 를 호출하는 fake provider. */
-function makeResolved(seen: Array<{ hadTools: boolean; msgs: Array<{ role: string; content?: string }> }>) {
+/** 도구가 주어지면 매번 *다른 인자* 로 그 도구를 호출하는 fake provider. */
+function makeResolved(seen: Array<{ hadTools: boolean; msgs: Array<{ role: string; content?: string }> }>, tool = 'web_search') {
     let n = 0;
     return {
         providerId: 'local-llm',
@@ -62,7 +63,7 @@ function makeResolved(seen: Array<{ hadTools: boolean; msgs: Array<{ role: strin
                     // 인자를 매번 바꾼다 — 기존 doom-loop(도구+인자 해시)에는 걸리지 않는다.
                     return {
                         content: '', finishReason: 'tool_calls',
-                        toolCalls: [{ id: `t${n}`, name: 'web_search', args: { query: `검색어 ${n}` } }],
+                        toolCalls: [{ id: `t${n}`, name: tool, args: { query: `검색어 ${n}` } }],
                     };
                 }
                 cbs?.onToken?.(FINAL);
@@ -77,10 +78,10 @@ const webSearchTool = {
     function: { name: 'web_search', description: '웹 검색', parameters: { type: 'object', properties: {} } },
 };
 
-async function run(seen: Parameters<typeof makeResolved>[0]) {
+async function run(seen: Parameters<typeof makeResolved>[0], tool?: string) {
     return streamFromExternalProvider(
-        { currentUserContext: null, allowedTools: [webSearchTool] } as any,
-        makeResolved(seen),
+        { currentUserContext: null, allowedTools: [tool ? { ...webSearchTool, function: { ...webSearchTool.function, name: tool } } : webSearchTool] } as any,
+        makeResolved(seen, tool),
         { message: '엔비디아 주가 알려줘', userId: 'guest', history: [] } as any,
         () => {},
         {},
@@ -106,6 +107,18 @@ describe('External Provider — 같은 도구 반복 사용 가드', () => {
         const lastMsgs = seen[seen.length - 1]!.msgs;
         const warns = lastMsgs.filter(m => (m.content ?? '').includes('이미 3회 호출했습니다'));
         expect(warns).toHaveLength(1);
+    });
+
+    it('지침을 읽는 도구는 세지 않는다 — 긴 지침은 나눠 읽는다', async () => {
+        contributeBuiltInTools('test', [{
+            tool: { name: 'read_guide', description: '', inputSchema: { type: 'object', properties: {} } }, handler: async () => ({ content: [] }), returnsInstructions: true,
+        }]);
+        try {
+            const seen: Array<{ hadTools: boolean; msgs: Array<{ role: string; content?: string }> }> = [];
+            await run(seen, 'read_guide');
+            expect(seen.filter((s) => s.hadTools)).toHaveLength(8);
+            expect(seen[seen.length - 1]!.msgs.some((m) => /회 호출했습니다/.test(m.content ?? ''))).toBe(false);
+        } finally { resetBuiltInToolContributions(); }
     });
 
     it('차단 메시지는 도구 능력 부정을 막는 문구를 포함한다', async () => {

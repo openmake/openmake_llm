@@ -34,6 +34,24 @@ beforeEach(() => {
     for (const k of Object.keys(mockServerRow)) delete mockServerRow[k];
 });
 
+describe('connectGlobalServer — 꺼 둔 서버', () => {
+    it('연결하지 않는다', async () => {
+        Object.assign(mockServerRow, BASE_ROW, { enabled: false });
+        await expect(connectGlobalServer('mcp_global_1')).rejects.toMatchObject({ statusCode: 409, code: 'MCP_SERVER_DISABLED' });
+        expect(mockConnectServer).not.toHaveBeenCalled();
+    });
+});
+
+describe('connectGlobalServer — 연결 실패', () => {
+    it('상대가 준 상태 코드·본문을 밖으로 던지지 않는다', async () => {
+        Object.assign(mockServerRow, BASE_ROW, { transport_type: 'streamable-http', url: 'https://mcp.example.com/mcp' });
+        mockConnectServer.mockRejectedValueOnce(Object.assign(new Error('Error POSTing to endpoint: <html>secret page</html>'), { status: 401, data: { status: 401 } }));
+        const failure = await connectGlobalServer('mcp_global_1').catch((e: unknown) => e);
+        expect(failure).toMatchObject({ statusCode: 424, code: 'MCP_CONNECT_FAILED' });
+        expect((failure as Error).message).not.toMatch(/<|secret page/);
+    });
+});
+
 describe('connectGlobalServer — sandbox_network 전달', () => {
     it("호스트 opt-out 전역 서버는 config 에 sandbox_network:'host' 를 싣는다", async () => {
         Object.assign(mockServerRow, BASE_ROW, { sandbox_network: 'host' });

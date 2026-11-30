@@ -299,9 +299,10 @@ describe('runSpawnAgents 핸드오프 봉투 (AGENT_DELEGATION_HANDOFF_ENVELOPE)
 });
 
 describe('buildSpawnSubagentTools — depth=1 재귀 가드', () => {
-    it('spawn_agents·delegate 계열을 서브셋에서 제외한다', () => {
+    it('spawn_agents·delegate 계열과 설치(확인 화면은 부모의 결과에만 붙는다)를 서브셋에서 제외한다', () => {
         const subset = buildSpawnSubagentTools([
             llmTool('web_search'),
+            llmTool('install_extension'),
             llmTool(SPAWN_AGENTS_TOOL_NAME),
             llmTool('delegate_expert'),
             llmTool('delegate'),

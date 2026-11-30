@@ -7,6 +7,7 @@
  * @module runtime-ports/extension-remote-mcp
  */
 export { extensionRemoteMcpEnabled, EXTENSION_REMOTE_MCP_CODES } from '../config/extension-remote-mcp';
+export { extensionNetworkOpen } from '../services/extensions/extension-network';
 export {
     checkExtensionRemoteMcp,
     readRemoteRegistration,

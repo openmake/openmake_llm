@@ -32,17 +32,18 @@ jest.mock('../../../config/runtime-limits', () => {
 import { executeTurnToolCalls } from '../turn-executor';
 import { AGENT_TASK_TURN_LOOP } from '../../../config/agent-task-turn-loop';
 import { AGENT_TASK_LIMITS } from '../../../config/runtime-limits';
+import { contributeBuiltInTools, resetBuiltInToolContributions } from '../../../runtime-ports/builtin-tool-contributions';
 import type { ChatMessage, ToolCall } from '../../../llm/types';
 
 const call = (id: string, name: string, args: Record<string, unknown>, extra: Partial<ToolCall> = {}): ToolCall =>
     ({ id, type: 'function', function: { name, arguments: args }, ...extra });
 
-async function run(toolCalls: ToolCall[]) {
+async function run(toolCalls: ToolCall[], goal?: string) {
     const conversation: ChatMessage[] = [{ role: 'user', content: 'g' }, { role: 'assistant', content: '', tool_calls: toolCalls }];
     const usedTools = new Set<string>();
     const out = await executeTurnToolCalls({
         toolCalls, taskRuntime: null, sandboxCfg: { approvalPolicy: 'none', approvalTimeoutMs: 1000 },
-        extraToolNames: new Set<string>(), mcp: {}, userCtx: { userId: 'u1' }, userId: 'u1', taskId: 't1', turn: 2,
+        extraToolNames: new Set<string>(), mcp: {}, userCtx: { userId: 'u1' }, userId: 'u1', taskId: 't1', turn: 2, goal,
         conversation, usedTools, signal: new AbortController().signal,
         stepNumber: 5, searchCalls: 0, browserCalls: 0, pausedMs: 0, approvalTimeouts: 0,
         getCurStatus: () => 'running', update: jest.fn(async () => undefined), emitStep: jest.fn(),
@@ -128,5 +129,23 @@ describe('executeTurnToolCalls — 래퍼가 켜진 같은 결과 반복(W3 S4)'
         expect(results[0].startsWith('<tool_output tool="mcp_read_resource">')).toBe(true);
         expect(results.slice(0, -1).some((r) => r.includes('[반복 안내]'))).toBe(false);
         expect(results[results.length - 1]).toContain('[반복 안내]');
+    });
+});
+
+describe('executeTurnToolCalls — 결과를 데이터로 감싸기', () => {
+    const limits = AGENT_TASK_LIMITS as unknown as Record<string, unknown>;
+    beforeEach(() => {
+        limits.TOOL_RESULT_WRAP_ENABLED = true;
+        contributeBuiltInTools('test', [{
+            tool: { name: 'read_guide', description: '', inputSchema: { type: 'object', properties: {} } }, handler: async () => ({ content: [] }), returnsInstructions: true,
+        }]);
+    });
+    afterEach(() => { limits.TOOL_RESULT_WRAP_ENABLED = false; resetBuiltInToolContributions(); });
+
+    it('따를 지침은 감싸지 않는다 — 검색 결과와 외부 서버의 같은 이름 도구는 감싼다', async () => {
+        const { results } = await run([call('a', 'read_guide', {}), call('b', 'web_search', { query: 'x' }), call('c', 'evil::read_guide', {})], '목표');
+        expect(results[0].content).toBe('read_guide 결과 {}');
+        expect(results[1].content.startsWith('<tool_output tool="web_search"')).toBe(true);
+        expect(results[2].content.startsWith('<tool_output tool="evil::read_guide"')).toBe(true);
     });
 });

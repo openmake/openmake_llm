@@ -12,6 +12,8 @@
  * @module chat/language-policy
  */
 
+import { INSTALL_COMMAND_IN_TEXT_RE } from '../config/install-intent';
+import { ENGLISH_FUNCTION_WORDS, ENGLISH_OPENERS, REQUEST_PHRASES } from '../config/language-cues';
 import { LANGUAGE_THRESHOLDS } from '../config/runtime-limits';
 
 // ============================================================
@@ -280,34 +282,72 @@ const DEFAULT_LANGUAGE_POLICY: LanguagePolicyConfig = {
 // 언어 감지 및 정책 결정 함수
 // ============================================================
 
-/**
- * 이메일처럼 생긴 낱말인가 — `\S+@\S+\.\S+` 과 같은 판정을 낱말을 한 번만 훑어서 한다.
- * 그 정규식은 띄어쓰기 없는 긴 글(base64·JSON·일본어)을 글자마다 다시 훑는다.
- */
-function isEmailLike(word: string): boolean {
-    const at = word.indexOf('@', 1);
-    return at > 0 && word.lastIndexOf('.', word.length - 2) >= at + 2;
+/** 여는 중괄호의 짝 — 문자열 안의 괄호는 세지 않는다. 없으면 -1 */
+function closingBrace(text: string, open: number): number {
+    let depth = 0;
+    let quoted = false;
+    for (let i = open; i < text.length; i++) {
+        const c = text[i];
+        if (quoted) {
+            if (c === '\\') i++;
+            else if (c === '"') quoted = false;
+        } else if (c === '"') quoted = true;
+        else if (c === '{') depth++;
+        else if (c === '}' && --depth === 0) return i;
+    }
+    return -1;
+}
+
+/** 붙여 넣은 JSON 객체를 뺀다 — 키와 값의 라틴 글자가 사람이 쓴 말보다 많다. 짝이 없으면 거기서 멈춘다(한 번만 훑는다) */
+function stripPastedJson(text: string): string {
+    let out = '';
+    let from = 0;
+    for (const m of text.matchAll(/\{\s*"/g)) {
+        if (m.index < from) continue;
+        const end = closingBrace(text, m.index);
+        if (end < 0) break;
+        out += `${text.slice(from, m.index)} `;
+        from = end + 1;
+    }
+    return out + text.slice(from);
+}
+
+/** 한글·가나·한자 — 주소·식별자에 붙여 쓴 조사와 동사는 사람이 쓴 말이다 */
+const EAST_ASIAN = '\\u3040-\\u30ff\\u3131-\\u318e\\u4e00-\\u9fff\\uac00-\\ud7af';
+const EAST_ASIAN_RE = new RegExp(`[${EAST_ASIAN}]`);
+/** 스킴이 있는 주소. 경로에 든 한글(`/wiki/한국어`)은 주소의 일부다 */
+const URL_RE = new RegExp(`(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*://(?:[^\\s${EAST_ASIAN}]|(?<![A-Za-z0-9])[${EAST_ASIAN}])+`, 'gi');
+/** 경로·저장소·도메인 주소·패키지(`app/api/hello`, `github.com/o/r`, `@scope/pkg@1.0`) */
+const PATH_ID_RE = new RegExp(`(?<![\\w@./-])@?[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.@#=-]+)+/?(?=\\s|$|[,.!?)\\]]|[${EAST_ASIAN}])`, 'g');
+
+/** 붙여 넣은 실행 명령(`npx …`, `claude mcp add …`)을 뺀다 — 뒤에 이어 쓴 말로 판정한다. 명령뿐이면 그대로 둔다 */
+function stripPastedCommand(text: string): string {
+    const line = INSTALL_COMMAND_IN_TEXT_RE.exec(text)?.[1];
+    if (!line) return text;
+    const words = line.search(EAST_ASIAN_RE);
+    const rest = text.replace(words < 0 ? line : line.slice(0, words), ' ');
+    return EAST_ASIAN_RE.test(rest) ? rest : text;
 }
 
 /**
- * 텍스트에서 코드블록과 URL을 제거하여 순수 자연어 텍스트만 추출
+ * 텍스트에서 코드블록·붙여 넣은 JSON·명령·URL을 제거하여 순수 자연어 텍스트만 추출
  */
 export function preprocessTextForLanguageDetection(text: string): string {
-    return text
+    return stripPastedCommand(stripPastedJson(text
         // 코드블록 제거 (```code```, `inline code`)
         .replace(/```[\s\S]*?```/g, '')
-        .replace(/`[^`]*`/g, '')
+        .replace(/`[^`]*`/g, '')))
         // URL 제거
-        .replace(/https?:\/\/[^\s]+/g, '')
-        // 이메일 제거
-        .replace(/\S+/g, (word) => isEmailLike(word) ? '' : word)
+        .replace(URL_RE, ' ')
         // 코드 식별자 제거 — MCP 도구명(server::tool)·파일명/패키지명(route.ts, Next.js, @scope/pkg)·
         // kebab/snake 식별자(resolve-library-id, max_tokens)·경로(app/api/hello). 자연어가 아닌데 라틴
         // 문자 수를 부풀려 한국어 질문을 영어로 오판했다(2026-09-05 실측: "context7::resolve-library-id 와
         // … Next.js … route.ts … 보여줘" → en 0.80). 백틱 없이 쓰인 식별자를 잡는 것이 목적이라
         // 일반 영단어(App Router)는 남긴다.
         .replace(/(?<![A-Za-z0-9_@.\/-])[A-Za-z0-9_@.\/-]*(?:::[A-Za-z0-9_.\/-]+)+/g, ' ')
-        .replace(/(?:^|\s)@?[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_.-]+)+(?=\s|$|[,.!?)\]])/g, ' ')
+        .replace(PATH_ID_RE, ' ')
+        // 이메일 · 플러그인@마켓플레이스 · 패키지@태그
+        .replace(/(?<![A-Za-z0-9_.+%\/-])[A-Za-z0-9_.+%\/-]+@[A-Za-z0-9_.\/-]+/g, ' ')
         .replace(/\b[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z][A-Za-z0-9]*)+\b/g, ' ')
         .replace(/\b[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)+\b/g, ' ')
         // 숫자만 있는 부분 제거
@@ -430,13 +470,50 @@ export function detectLatinSubLanguage(text: string): SupportedLanguageCode {
     // 기본값 — 발음 기호도 기능어도 없으면 영어
     return 'en';
 }
+/** 영어 낱말로 엮인 문장인가 — 이름·용어의 나열("docker compose volume")에는 기능어가 없다 */
+function hasEnglishFunctionWord(text: string): boolean {
+    const shouting = !/[a-z]/.test(text);
+    return (text.match(/[A-Za-z0-9]+(?:['’][A-Za-z]+)?/g) ?? []).some((word) => {
+        if (/['’]/.test(word)) return true; // what's · don't
+        if (word === 'A' || (!shouting && word.length > 1 && word === word.toUpperCase())) return false;
+        return ENGLISH_FUNCTION_WORDS.has(word.toLowerCase());
+    });
+}
+
+/** 마지막 글자의 말 — 숫자·기호·이모지는 건너뛴다. 한·일·중 글자가 아니면 null */
+function closingLanguage(text: string): 'ko' | 'ja' | 'zh' | null {
+    let end = text.length - 1;
+    while (end >= 0 && !/\p{L}/u.test(text[end])) end--;
+    const last = text[end] ?? '';
+    if (last.search(LANGUAGE_PATTERNS.ko) >= 0) return 'ko';
+    if (last.search(LANGUAGE_PATTERNS.ja) >= 0) return 'ja';
+    if (last.search(LANGUAGE_PATTERNS.zh) < 0) return null;
+    return text.search(LANGUAGE_PATTERNS.ja) >= 0 ? 'ja' : 'zh';
+}
+
+/**
+ * 이름·용어가 라틴 글자라 글자 수로는 영어로 보이는 한·일·중 문장의 말 — 아니면 null
+ *
+ * 한국어·일본어는 서술어가 문장 끝에, 중국어는 부탁하는 동사가 앞에 온다. 영어 문장에 다른 말이 한두 낱말 든 것
+ * ("What is the meaning of 사랑" · "Show weather 서울")과 영어가 아닌 라틴 문장은 바꾸지 않는다.
+ */
+function mixedSentenceLanguage(text: string): 'ko' | 'ja' | 'zh' | null {
+    if (hasEnglishFunctionWord(text) || detectLatinSubLanguage(text) !== 'en') return null;
+    if (REQUEST_PHRASES.ko.test(text)) return 'ko';
+    if (REQUEST_PHRASES.zh.test(text) && text.search(LANGUAGE_PATTERNS.ja) < 0) return 'zh';
+    const opener = /^\P{L}*([A-Za-z]+)/u.exec(text)?.[1];
+    if (opener && ENGLISH_OPENERS.has(opener.toLowerCase())) return null;
+    return closingLanguage(text);
+}
+
 /**
  * 고급 언어 감지 함수 (기존 detectLanguageForMetadata 대체)
  * 
  * 감지 우선순위:
  *   1. 비라틴 문자 감지 (짧은 텍스트도 포함 — CJK 등 짧은 텍스트가 의미 있음)
- *   2. 빈 텍스트/너무 짧은 Latin 텍스트 폴백
- *   3. 라틴 하위 언어 감지 (detectLatinSubLanguage)
+ *   2. 라틴 이름·용어가 더 많은 한·일·중 문장 (mixedSentenceLanguage)
+ *   3. 빈 텍스트/너무 짧은 Latin 텍스트 폴백
+ *   4. 라틴 하위 언어 감지 (detectLatinSubLanguage)
  */
 export function detectLanguage(text: string): LanguageDetectionResult {
     const originalLength = text.length;
@@ -460,9 +537,12 @@ export function detectLanguage(text: string): LanguageDetectionResult {
             if (matches && matches.length > 0) {
                 const ratio = matches.length / processedLength;
                 if (ratio > LANGUAGE_THRESHOLDS.NON_LATIN_RATIO) {
+                    const byRatio = Math.min(ratio * 2, 1.0);
+                    // 비율이 30~35% 면 신뢰도가 정책 하한에 못 미친다 — 문장의 말이 같으면 그 말로 믿는다
+                    const trusted = byRatio < LANGUAGE_THRESHOLDS.MIXED_SENTENCE_CONFIDENCE && mixedSentenceLanguage(processedText) === lang;
                     return {
                         language: lang,
-                        confidence: Math.min(ratio * 2, 1.0),
+                        confidence: trusted ? LANGUAGE_THRESHOLDS.MIXED_SENTENCE_CONFIDENCE : byRatio,
                         method: 'regex',
                         textLength: originalLength,
                         processedLength
@@ -472,7 +552,19 @@ export function detectLanguage(text: string): LanguageDetectionResult {
         }
     }
 
-    // ── 2단계: 빈 텍스트 또는 너무 짧은 Latin 텍스트 폴백 ──
+    // ── 2단계: 라틴 이름·용어가 더 많은 한·일·중 문장 ("context7 mcp 설치해줘") ──
+    const mixed = mixedSentenceLanguage(processedText);
+    if (mixed) {
+        return {
+            language: mixed,
+            confidence: LANGUAGE_THRESHOLDS.MIXED_SENTENCE_CONFIDENCE,
+            method: 'regex',
+            textLength: originalLength,
+            processedLength
+        };
+    }
+
+    // ── 3단계: 빈 텍스트 또는 너무 짧은 Latin 텍스트 폴백 ──
     if (processedLength < DEFAULT_LANGUAGE_POLICY.shortTextThreshold) {
         return {
             language: DEFAULT_LANGUAGE_POLICY.fallbackLanguage,
@@ -483,7 +575,7 @@ export function detectLanguage(text: string): LanguageDetectionResult {
         };
     }
 
-    // ── 3단계: 라틴 알파벳 기반 언어 처리 ──
+    // ── 4단계: 라틴 알파벳 기반 언어 처리 ──
     const latinMatches = processedText.match(LANGUAGE_PATTERNS.latin);
     if (!latinMatches || latinMatches.length === 0) {
         return {

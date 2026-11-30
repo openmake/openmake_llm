@@ -14,6 +14,7 @@
  * @module chat/slash-command
  */
 
+import { INSTRUCTION_MAX_CHARS } from '../config/runtime-limits';
 import { createLogger } from '../utils/logger';
 import { getSkillRuntime } from '../runtime-ports/skill-runtime';
 
@@ -21,8 +22,6 @@ const logger = createLogger('SlashCommand');
 
 /** 기능 플래그 (기본 ON — 사용자가 '/' 를 입력해야만 동작하므로 opt-in 성격) */
 const SLASH_COMMANDS_ENABLED = process.env.SLASH_COMMANDS_ENABLED !== 'false';
-/** 주입할 스킬 content 최대 길이 */
-const SLASH_SKILL_CONTENT_MAX = Number(process.env.SLASH_SKILL_CONTENT_MAX ?? 8_000);
 
 /** 슬래시 명령 파싱 결과 */
 interface ParsedSlashCommand {
@@ -131,8 +130,8 @@ export function buildAugmentedMessage(skill: SlashSkill, rest: string): string {
     const safeName = skill.name.replace(/[<>"&]/g, '');
     // 외부 스킬의 `$ARGUMENTS`/`$1` 을 실제 인자로 치환 — 치환됐으면 본문 뒤 중복 첨부는 생략
     const substituted = substituteSkillArguments(skill.content, rest);
-    const content = substituted.content.length > SLASH_SKILL_CONTENT_MAX
-        ? substituted.content.slice(0, SLASH_SKILL_CONTENT_MAX) + '\n... (truncated)'
+    const content = substituted.content.length > INSTRUCTION_MAX_CHARS
+        ? `${substituted.content.slice(0, INSTRUCTION_MAX_CHARS)}\n… (전체 ${substituted.content.length}자 중 앞 ${INSTRUCTION_MAX_CHARS}자)`
         : substituted.content;
     const body = substituted.consumed
         ? (rest ? `위 스킬 지침을 요청 "${rest}" 에 적용해 주세요.` : '위 스킬 지침에 따라 진행해 주세요.')

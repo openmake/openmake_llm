@@ -120,6 +120,8 @@ interface DeterministicAppendInput {
     odArtifact?: OdArtifactCapture | null;
     /** 이 턴의 도구 출처(web_search 결과·읽은 페이지) — 호출 1회당 목록 1개, 결과가 나온 순서. 번호는 사전 주입 뒤로 이어진다. */
     toolSources?: SearchSourceRef[][];
+    /** 도구가 사용자에게 그대로 보이라고 낸 답변 조각(MCPToolResult.answer) */
+    answers?: readonly string[];
     req: ChatMessageRequest;
     ctx: StreamFromExternalContext;
 }
@@ -201,6 +203,14 @@ export function appendDeterministicBlocks(input: DeterministicAppendInput): stri
     if (scrubbed.removed > 0) {
         finalContent = scrubbed.content;
         logger.info(`🧹 통합 후처리로 ${scrubbed.removed}개 제거 (모델 환각 마크업)`);
+    }
+
+    // 도구가 낸 답변 조각 — 모델에게 주지 않은 글이라 여기서 붙인다(그것이 곧 답변인 턴은 이미 들어 있다)
+    const missingAnswers = [...new Set(input.answers ?? [])].filter((a) => !finalContent.includes(a));
+    if (missingAnswers.length > 0) {
+        const appended = (finalContent.trim() ? '\n\n' : '') + missingAnswers.join('\n\n');
+        onToken(appended, undefined);
+        finalContent += appended;
     }
 
     // 통합 블록도 동일하게 — LLM 이 옮기지 않았으면 결정적 첨부(라이브 stream + 저장 히스토리).

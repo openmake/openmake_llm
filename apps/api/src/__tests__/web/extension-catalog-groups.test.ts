@@ -39,10 +39,12 @@ describe('isGroupedCatalogView', () => {
 });
 
 describe('갤러리 배선(정적)', () => {
-    const src = fs.readFileSync(path.join(__dirname, '../../../../web/addons/extension-curation/components/extensions-section.tsx'), 'utf8');
+    const read = (name: string) => fs.readFileSync(path.join(__dirname, `../../../../web/addons/extension-curation/components/${name}`), 'utf8');
     it('응답의 groupSources 로만 묶음을 켜고, MCP 표시도 그 플래그 아래에만 있다', () => {
-        expect(src).toContain('setCatalogGrouping(catalogGroupingEnabled(res?.data))');
-        expect(src).toContain('{catalogGrouping && p.hasMcp && (');
+        const section = read('extensions-section.tsx');
+        expect(section).toContain('setCatalogGrouping(catalogGroupingEnabled(res?.data))');
+        expect(section).toContain('grouping={catalogGrouping}');
+        expect(read('catalog-browser.tsx')).toContain('{grouping && p.hasMcp && (');
     });
     it('번역 키 3개가 5개 언어에 있다', () => {
         for (const lang of ['ko', 'en', 'ja', 'zh', 'de']) {

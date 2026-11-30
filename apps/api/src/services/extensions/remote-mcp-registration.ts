@@ -5,7 +5,7 @@
  *     링크로컬·메타데이터 주소를 막는다. 호스트 확인(DNS) 실패는 설치 때는 통과(경고 — 오프라인 설치)·승인 때는 거절.
  *     연결 시점의 재검증·주소 고정은 종전대로 런타임의 `createPinnedFetch` 가 한다(DNS rebinding).
  *  ② MCP 서버 정책: §8-3(`services/extensions/mcp-server-policy`, `EXTENSION_MCP_SERVER_POLICY_ENFORCED`)의 게이트를
- *     그대로 쓴다 — 설치는 `collectMcpDrafts` 가 모든 서버에 대해 먼저 부르고, 승인은 `checkMcpServerPolicyAtApproval` 이
+ *     그대로 쓴다 — 설치 계획(`install/plan-mcp`)이 모든 서버에 대해 먼저 부르고, 승인은 `checkMcpServerPolicyAtApproval` 이
  *     같은 게이트로 다시 본다(설치 뒤 정책이 바뀐 경우). 정책 강제 OFF 면 허용(종전 동작).
  *  ③ 등록 기록(`buildRemoteRegistrationMeta` · `readRemoteRegistration`): 번들이 선언한 URL 을 그대로 고정한다.
  *     승인은 저장된 URL 이 이 값과 같은지 본다(`verifyRemoteRegistrationUrl`).
@@ -39,7 +39,7 @@ export interface ExtensionRemoteMcpInput {
 export type RemoteMcpPolicyDeps = ExtensionMcpServerPolicyDeps;
 
 /**
- * §8-3 확장 MCP 서버 정책(`EXTENSION_MCP_SERVER_POLICY_ENFORCED`)으로 승인 시점 판정 — 설치 시점은 `collectMcpDrafts` 가
+ * §8-3 확장 MCP 서버 정책(`EXTENSION_MCP_SERVER_POLICY_ENFORCED`)으로 승인 시점 판정 — 설치 시점은 설치 계획이
  * 같은 게이트를 이미 부른다(중복 감사 방지로 여기서는 승인만). 강제 OFF 면 게이트가 null 이라 허용(종전 동작).
  * 정책 조회 실패(적용 이력 없음)는 게이트가 `POLICY_UNAVAILABLE` 거절로 돌려준다(fail-closed).
  */
@@ -55,7 +55,7 @@ export async function checkMcpServerPolicyAtApproval(input: ExtensionRemoteMcpIn
 const SSRF_BLOCKED_PREFIX = 'SSRF blocked';
 
 /**
- * 네트워크 없는 정적 URL 검사 — 형식·https·URL 자격증명. 설치 미리보기(M1b, 네트워크 없음)도 이것만 쓴다.
+ * 네트워크 없는 정적 URL 검사 — 형식·https·URL 자격증명. 네트워크를 쓰지 않는다.
  * @returns 통과면 파싱한 URL, 아니면 거절 사유
  */
 export function checkRemoteMcpUrlStatic(rawUrl: string | null | undefined): { ok: true; url: URL } | { ok: false; code: string; reason: string } {

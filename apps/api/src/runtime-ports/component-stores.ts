@@ -10,17 +10,20 @@
  *
  * @module runtime-ports/component-stores
  */
+import { createHash } from 'crypto';
 import type { PoolClient } from 'pg';
+
+/** 값이 아니라 자리표시자인 접속 값 — 암호화하지 않는다 */
+export { isEnvPlaceholder } from '../tool-contract/env-placeholder';
 
 /** 저장 연산이 쓰는 DB 연결 — 풀 또는 트랜잭션 클라이언트 */
 export type StoreDb = Pick<PoolClient, 'query'>;
 
-/** 확장 수명주기 공통 — 설치 뒤 링크·상세·업데이트 전 회수·제거 */
+/** 확장 수명주기 공통 — 상세·제거 */
 export interface ExtensionLinkedStore {
-    link(extensionId: string, ids: readonly string[]): Promise<void>;
     listLinked(extensionId: string): Promise<Array<{ id: string; name: string; status: string; enabled?: boolean }>>;
-    /** 묶인 구성요소를 보관(archived)한다 — `unlink` 면 extension_id 도 끊는다(업데이트 전 회수) */
-    archiveLinked(extensionId: string, opts: { unlink: boolean }): Promise<void>;
+    /** 확장이 제거됐다 — 묶인 구성요소를 회수한다(스킬은 보관, MCP 서버는 삭제) */
+    removeLinked(extensionId: string): Promise<void>;
 }
 
 export interface ExportSkill {
@@ -43,19 +46,6 @@ export interface ExportMcpServer {
     env_keys: string[];
 }
 
-export interface ImportedSkillDraftInput {
-    id: string;
-    name: string;
-    description: string;
-    content: string;
-    category: string;
-    isPublic: boolean;
-    createdBy: string | null;
-    manifestMeta: Record<string, unknown>;
-    /** skill_manifests 동시 생성(실패해도 스킬은 남는다 — fail-soft) */
-    manifest: { version: string; rawYaml: string; checksum: string };
-}
-
 export interface ImportedSkillRow {
     id: string;
     name: string;
@@ -65,54 +55,61 @@ export interface ImportedSkillRow {
     manifest_meta: Record<string, unknown>;
 }
 
+/** 설치 엔진(`install/`)이 저장하는 스킬 하나 — 본문은 검토한 최종본(적응·번들 안내 포함)이다 */
+export interface InstalledSkillInput {
+    extensionId: string;
+    /** 원본 안의 구성요소 식별자(`skill:<경로>`) — 업데이트 때 같은 행을 찾는 열쇠 */
+    componentId: string;
+    name: string;
+    description: string;
+    content: string;
+    category: string;
+    createdBy: string;
+    /** active = 설치 확인이 곧 승인, draft = 사용자 확인 없이 들어온 설치(조직 배포) */
+    status: 'active' | 'draft';
+    manifestMeta: Record<string, unknown>;
+    manifest: { version: string; rawYaml: string; checksum: string };
+    assets: ReadonlyArray<{ relPath: string; contentType: string; content: Buffer }>;
+}
+
+/**
+ * 스킬 내용 지문 — 설명·본문·번들 파일(경로 + 바이트 sha256, 경로 바이트순). 스킬 저장소의 SQL 식과 같은 값이라
+ * 저장된 스킬과 설치 계획의 스킬을 값으로 비교할 수 있다(하나라도 바뀌면 달라진다).
+ */
+export function installedSkillFingerprint(
+    skill: { description: string; content: string; assets: ReadonlyArray<{ relPath: string; content: Buffer }> },
+): string {
+    const sha = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
+    const assets = [...skill.assets]
+        .sort((a, b) => Buffer.compare(Buffer.from(a.relPath), Buffer.from(b.relPath)))
+        .map((a) => `${a.relPath}:${sha(a.content)}`)
+        .join('\n');
+    return sha(`${skill.description}\u001f${skill.content}\u001e${assets}`);
+}
+
+export interface InstalledSkillRow {
+    id: string;
+    name: string;
+    status: string;
+    componentId: string | null;
+    /** 내용 지문(설명·본문·번들 파일) — `installedSkillFingerprint` 와 같은 식 */
+    fingerprint: string;
+}
+
 export interface SkillComponentStore extends ExtensionLinkedStore {
-    /** git 설치 중복 — 같은 사용자의 같은 출처 draft 가 창 안에 있으면 그 id */
-    findRecentImportDraft(userId: string, promptHash: string, windowHours: number): Promise<string | null>;
-    countUserDrafts(userId: string): Promise<number>;
-    createImportedDraft(input: ImportedSkillDraftInput): Promise<void>;
+    /** 설치 — 스킬·주입 manifest·번들 파일을 호출자의 연결(트랜잭션)로 한 번에 쓴다. 실패는 던진다(부분 설치 없음) */
+    insertInstalled(input: InstalledSkillInput): Promise<{ id: string }>;
+    /** 업데이트 — 같은 id 를 제자리에서 바꾼다(배정·바인딩 유지, 직전 내용은 수정 이력에 남긴다) */
+    replaceInstalled(id: string, input: InstalledSkillInput, replacedBy: string | null): Promise<void>;
+    /** 확장에 묶인 스킬과 내용 지문 — 업데이트 계획이 새것·바뀜·그대로를 가른다 */
+    listInstalled(extensionId: string): Promise<InstalledSkillRow[]>;
+    /** 새 판에 없거나 선택을 푼 스킬 — 배정을 걷고 보관하며 확장 링크를 끊는다 */
+    removeByIds(ids: readonly string[]): Promise<void>;
     getImportedSkill(skillId: string): Promise<ImportedSkillRow | null>;
-    exists(skillId: string): Promise<boolean>;
-    /** 에이전트에 배정 — 이미 있으면 그대로 */
-    assignToAgent(agentId: string, skillId: string, priority: number): Promise<void>;
-    upsertAsset(input: { skillId: string; relPath: string; contentType?: string; content: Buffer }): Promise<void>;
-    /** 본문 끝에 덧붙이고 skill_manifests.prompt_md·checksum 도 맞춘다(주입 SoT) */
-    appendToContent(skillId: string, block: string): Promise<void>;
-    /** 업데이트 전 — 이 확장의 승인된(active) 스킬 이름·배정. `withFingerprint`(opt-in)면 내용 지문(설명·본문·번들)도 계산한다(아니면 빈 문자열) */
-    snapshotApproved(extensionId: string, opts?: { withFingerprint?: boolean }): Promise<ApprovedSkillSnapshot[]>;
-    /**
-     * 업데이트 후 — 같은 이름으로 다시 들어온 스킬만 active 로 올리고 배정을 옮긴다. @returns 이어받은 스킬 id
-     * `requireSameContent`(opt-in, 기본 false = 종전 이름 기준)면 내용 지문도 같아야 하고, 바뀐 스킬은 draft 로 남는다.
-     */
-    carryOverApprovals(
-        installed: ReadonlyArray<{ skillId: string; name: string }>,
-        snapshot: ReadonlyArray<ApprovedSkillSnapshot>,
-        opts?: { requireSameContent?: boolean },
-    ): Promise<string[]>;
     /** 마켓 게시 후보 — 사용자가 직접 만든 active 스킬(확장 유래 제외) */
     listExportCandidates(userId: string): Promise<Array<Omit<ExportSkill, 'content' | 'manifest_meta'>>>;
     getForExport(userId: string, ids: readonly string[]): Promise<ExportSkill[]>;
     getAssetsForExport(skillIds: readonly string[]): Promise<ExportSkillAsset[]>;
-}
-
-/** 업데이트 승인 이어받기의 비교 기준 — 승인 당시의 내용 지문과 배정 */
-export interface ApprovedSkillSnapshot {
-    name: string;
-    /** 내용 지문 — 지문 비교 opt-in 이 아니면 빈 문자열 */
-    fingerprint: string;
-    assignments: ReadonlyArray<{ agentId: string; priority: number }>;
-}
-
-export interface McpServerDraftInput {
-    name: string;
-    transportType: 'stdio' | 'sse' | 'streamable-http';
-    command?: string | null;
-    args?: string[] | null;
-    env?: Record<string, string> | null;
-    url?: string | null;
-    createdBy: string;
-    manifestMeta: Record<string, unknown>;
-    /** docker 샌드박스 네트워크 — 미지정이면 컬럼 기본값(full). add-on 권한 집행이 'none' 을 넘긴다 */
-    sandboxNetwork?: 'full' | 'none';
 }
 
 export interface CatalogTemplateInstall {
@@ -159,7 +156,65 @@ export interface McpLinkedServerDetail {
     } | null;
 }
 
+/** 설치 엔진이 저장하는 MCP 서버 하나 */
+export interface InstalledMcpServerInput {
+    extensionId: string;
+    userId: string;
+    /** 원본 안의 서버 키 — 업데이트 때 같은 행을 찾는 열쇠(manifest_meta.serverKey) */
+    serverKey: string;
+    name: string;
+    transportType: 'stdio' | 'sse' | 'streamable-http';
+    command: string | null;
+    args: string[] | null;
+    url: string | null;
+    /** 선언 값 + 이번에 입력한 값 */
+    env: Record<string, string> | null;
+    /** 암호화해 저장할 env 키 */
+    sensitiveKeys: readonly string[];
+    sandboxNetwork: 'full' | 'none';
+    manifestMeta: Record<string, unknown>;
+    /** true = 설치 확인이 곧 승인(바로 사용), false = draft(사용자 확인 없이 들어온 설치) */
+    activate: boolean;
+}
+
+/** 설치된 서버를 바꾼다 */
+export interface ReplacedMcpServerInput extends Omit<InstalledMcpServerInput, 'name' | 'activate'> {
+    /** 저장된 값을 그대로 둘 env 키(값은 저장소 밖으로 나오지 않는다) */
+    keepEnvKeys: readonly string[];
+    /** 같은 서버인가 — 아니면 로그인과 관리자의 브리지 허용을 걷는다 */
+    sameTarget: boolean;
+}
+
+/** 확장에 묶인 MCP 서버 — env 는 값이 채워진 키 이름만 */
+export interface InstalledMcpServerRow {
+    id: string;
+    name: string;
+    status: string;
+    enabled: boolean;
+    serverKey: string | null;
+    transport: string;
+    command: string | null;
+    args: string[];
+    url: string | null;
+    /** 저장된 그대로 — 비밀 값은 암호문, 빈 자리는 자리표시자 */
+    env: Readonly<Record<string, string>>;
+    sandboxNetwork: string;
+    /** 네트워크 권한을 거두며 꺼 둔 서버 */
+    offByPermission: boolean;
+}
+
 export interface McpServerComponentStore extends ExtensionLinkedStore {
+    /**
+     * 설치할 서버 이름 — 후보 중 비어 있는 첫 이름. 보관된 행이 잡은 이름은 그 행을 비켜 주고 쓴다(지운 뒤 다시 설치해도 이름이 같다).
+     * 후보가 모두 쓰이면 마지막 후보에 번호를 붙인다.
+     */
+    claimName(userId: string, candidates: readonly string[]): Promise<string>;
+    insertInstalled(input: InstalledMcpServerInput): Promise<{ id: string }>;
+    /** 제자리 교체(사용자가 확인한 것이라 바로 쓴다) — id·이름·사용자가 끈 상태를 유지한다. 실행 설정이 그대로면 떠 있는 연결을 끊지 않아도 된다 */
+    replaceInstalled(id: string, input: ReplacedMcpServerInput): Promise<{ launchChanged: boolean }>;
+    listInstalled(extensionId: string): Promise<InstalledMcpServerRow[]>;
+    /** 새 판에 없거나 선택을 푼 서버 — 지운다. 접속 값과 로그인 토큰도 함께 없어진다 */
+    removeByIds(ids: readonly string[]): Promise<void>;
     /** 여러 확장의 MCP 서버 구성요소 + 협상 관측(있으면) — 관리자 현황용 읽기. 없으면 현황이 listLinked 로 대신한다 */
     listLinkedDetails?(extensionIds: readonly string[]): Promise<McpLinkedServerDetail[]>;
     /**
@@ -167,9 +222,6 @@ export interface McpServerComponentStore extends ExtensionLinkedStore {
      * 판정하는 읽기. 응답에는 싣지 않는다(미리보기는 정규화 식별만 돌려준다). 없으면 미리보기가 MCP 판정을 건너뛴다(unavailable).
      */
     listLinkedConnections?(extensionIds: readonly string[]): Promise<McpLinkedServerConnection[]>;
-    insertDraft(input: McpServerDraftInput): Promise<{ id: string }>;
-    /** (user_id, name) 이 이미 쓰였으면 그 id */
-    findIdByUserAndName(userId: string, name: string): Promise<string | null>;
     /** 사용자의 보관되지 않은 MCP 서버 이름(승인 대기 포함) — 설치 안내(스킬이 부르는 서버 유무)용 읽기. 없으면 안내를 건너뛴다 */
     listActiveNamesForUser?(userId: string): Promise<string[]>;
     /** 네트워크 권한이 닫혔다 — stdio 는 --network none, 원격은 끈다 */

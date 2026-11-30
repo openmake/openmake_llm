@@ -25,6 +25,7 @@ import { detectLanguage, type SupportedLanguageCode } from '../chat/language-pol
 import { applySlashCommand, mergeActivatedSkillNames, languageDetectionInput } from '../chat/slash-command';
 import { FILE_ATTACH_LIMITS } from '../config/runtime-limits';
 import { validateHistoryImages } from './ws-chat-history-images';
+import { detectInstallIntent } from '../services/chat-service/install-intent';
 import { buildFileContext, buildUrlContext, getCachedAttachContext, appendCachedAttachContext, collectMediaFiles } from '../services/chat-service/attach-context';
 import type { PdfVisionResult } from '../services/chat-service/pdf-vision';
 import { buildTurnAttachments } from '../services/chat-service/turn-attachments';
@@ -184,7 +185,8 @@ export async function handleChatMessage(
         // 메시지 내 URL 결정적 사전 분석 (2026-06-13) — 웹검색과 독립 I/O 이므로 병렬 시작.
         // 모델의 web_scrape 도구 호출에만 맡기면 비결정적(미호출 시 환각) — 사전 주입으로 보장.
         // 자체 검색·스크래핑으로 URL 을 다루는 모드는 사전 분석을 생략한다(입력 정책 urlPreanalysis=false).
-        const urlContextPromise = inputPolicy.urlPreanalysis
+        // 주소를 설치해 달라는 요청은 설치 엔진이 그 주소를 읽는다 — 페이지를 긁지 않는다.
+        const urlContextPromise = inputPolicy.urlPreanalysis && !detectInstallIntent(rawMessage).call
             ? buildUrlContext(rawMessage)
             : Promise.resolve('');
 

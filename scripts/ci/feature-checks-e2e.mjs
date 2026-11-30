@@ -5,8 +5,12 @@ import { fileURLToPath } from 'node:url';
 import { runCommand } from './dev-checks-process.mjs';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const manifest = JSON.parse(readFileSync(new URL('./feature-checks.manifest.json', import.meta.url)));
-export function selectE2E(files, config = manifest.e2e, checkout = root) {
-  const selected = new Set(files.filter(file => /^tests\/e2e\/.*\.spec\.ts$/.test(file)));
+// A removed spec has nothing to run. Like a deleted API test it needs a recorded reason ("deletedTests"); without one it still fails below.
+export function isDeletedE2E(file, deletedTests = manifest.deletedTests, checkout = root) {
+  return /^tests\/e2e\/.*\.spec\.ts$/.test(file) && Boolean(deletedTests?.[file]) && !existsSync(resolve(checkout, file));
+}
+export function selectE2E(files, config = manifest.e2e, checkout = root, deletedTests = manifest.deletedTests) {
+  const selected = new Set(files.filter(file => /^tests\/e2e\/.*\.spec\.ts$/.test(file) && !isDeletedE2E(file, deletedTests, checkout)));
   for (const [prefix, specs] of Object.entries(config?.sourcePrefixes || {})) {
     if (!prefix || prefix.includes('..') || !Array.isArray(specs) || !specs.length) throw new Error('Invalid E2E source-prefix mapping');
     if (files.some(file => file.startsWith(prefix))) for (const spec of specs) selected.add(spec);

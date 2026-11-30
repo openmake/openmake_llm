@@ -105,13 +105,7 @@ export function Sidebar() {
             "/api/agent-tasks/approvals/pending", opts);
           return r.data?.pending?.length ?? 0;
         }),
-        // Custom Agent draft(Git URL 가져오기) — /approvals 로 이관하며 합산에 포함 (2026-08-26)
-        count(async () => {
-          const r = await ApiClient.get<{ data: { total?: number; drafts?: unknown[] } }>(
-            "/api/agents/custom/drafts?target=user", opts);
-          return r.data?.total ?? r.data?.drafts?.length ?? 0;
-        }),
-        // 확장 설치로 들어온 Custom Agent 승인 대기 (206, 2026-11-25)
+        // 확인 없이 들어온 Custom Agent(조직 배포 등)의 승인 대기 (206)
         count(async () => {
           const r = await ApiClient.get<{ data: { total?: number } }>("/api/users/me/agents/pending", opts);
           return r.data?.total ?? 0;

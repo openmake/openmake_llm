@@ -108,18 +108,6 @@ export class UserAgentRepository extends BaseRepository {
         return result.rows[0] as UserAgent;
     }
 
-    /**
-     * 이름 중복 확인 — UNIQUE(user_id, name) 위반을 사전 회피하기 위한 조회.
-     * soft-delete(is_active=FALSE) 된 행도 제약 대상이라 포함해서 본다.
-     */
-    async existsByName(userId: string, name: string): Promise<boolean> {
-        const r = await this.query<{ one: number }>(
-            'SELECT 1 AS one FROM user_agents WHERE user_id = $1 AND name = $2 LIMIT 1',
-            [userId, name],
-        );
-        return r.rows.length > 0;
-    }
-
     async listByUser(userId: string, includeInactive = false): Promise<UserAgent[]> {
         const where = includeInactive ? '' : 'AND is_active = TRUE';
         const result = await this.query<UserAgent>(
@@ -248,7 +236,7 @@ export class UserAgentRepository extends BaseRepository {
 
     /**
      * pending 거절 — soft-delete(is_active=FALSE). 이름도 비켜 준다: UNIQUE(user_id, name) 은 soft-delete 행에도 걸려,
-     * 남겨 두면 같은 확장을 다시 설치할 때 에이전트가 랜덤 suffix 를 단다(archiveLinkedComponents 와 같은 규칙).
+     * 남겨 두면 같은 확장을 다시 설치할 때 에이전트가 랜덤 suffix 를 단다(확장 제거와 같은 규칙 — install/agent-store).
      */
     async reject(id: string, userId: string): Promise<boolean> {
         const result = await this.query<{ id: string }>(

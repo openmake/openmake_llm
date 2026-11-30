@@ -5,7 +5,8 @@
  *   × list · install · update · remove. 판정은 security/authorize 'org_extension' 한 곳이다.
  * 설치한 관리자가 아니어도 같은 조직 관리자면 업데이트·제거할 수 있고(설치자에게 개인 권한이 없다), 다른 조직에는 존재도 드러나지 않는다(404).
  */
-import type { ResolvedExtensionSource } from '../../../agents/git-ingest/extension-source-resolver';
+import type { InstallTarget } from '../../../install/service';
+import type { InstallSource } from '../../../install/source';
 import type { OrgOwnedExtensionRow } from '../../../data/repositories/org-owned-extension-repository';
 
 const store = new Map<string, OrgOwnedExtensionRow>();
@@ -60,16 +61,15 @@ const ACTORS: Record<Who, { actor: OrgOwnedActor; org: OrgContext | null }> = {
 };
 
 let sha = 'a'.repeat(40);
-const resolved = (name = 'acme-pack'): ResolvedExtensionSource => ({
-    sha,
-    effectiveGitUrl: 'https://github.com/acme/pack',
-    effectiveTrackingRef: 'main',
-    candidate: { path: '.claude-plugin/plugin.json' },
+const URL_ = 'https://github.com/acme/pack';
+const resolved = (name = 'acme-pack', over: Partial<InstallSource> = {}): InstallSource => ({
+    kind: 'git', address: URL_, url: URL_, commit: sha, path: '.claude-plugin/plugin.json', trackingRef: 'main',
+    request: { url: URL_, ref: 'main', path: null, choice: null, catalogSubpath: null, pinEntrySha: false },
     manifest: { name, version: sha.startsWith('a') ? '1.0.0' : '2.0.0', description: 'd', raw: { name } },
-    warnings: [],
-} as unknown as ResolvedExtensionSource);
+    warnings: [], ...over,
+} as unknown as InstallSource);
 
-const resolveSource = jest.fn(async (input: { gitUrl: string }) => resolved(input.gitUrl.endsWith('/other') ? 'acme-other' : 'acme-pack'));
+const resolveSource = jest.fn(async (target: InstallTarget, _userId: string): Promise<InstallSource> => resolved(target.address?.endsWith('/other') ? 'acme-other' : 'acme-pack'));
 const audit = jest.fn(async () => undefined);
 function deps(who: Who): OrgOwnedDeps {
     return { pool: {} as never, resolveSource, activeOrg: async () => ACTORS[who].org, audit };
@@ -77,7 +77,7 @@ function deps(who: Who): OrgOwnedDeps {
 
 /** org-a 소유 행 하나를 org-a 관리자가 설치해 둔다 */
 async function seed(): Promise<string> {
-    const r = await installOrgOwnedExtension(deps('orgAdmin'), ACTORS.orgAdmin.actor, { gitUrl: 'https://github.com/acme/pack' });
+    const r = await installOrgOwnedExtension(deps('orgAdmin'), ACTORS.orgAdmin.actor, { address: URL_ });
     return (r as OrgOwnedExtensionRow).id;
 }
 
@@ -106,7 +106,7 @@ describe('권한 매트릭스', () => {
         it(`${who}: install ${MATRIX[who].install} · update ${MATRIX[who].update} · remove ${MATRIX[who].remove}`, async () => {
             const { actor } = ACTORS[who];
             // install 은 자기 활성 조직 소유로(다른 조직 admin 은 자기 조직 org-b 에 설치 — 허용)
-            expect(await outcome(installOrgOwnedExtension(deps(who), actor, { gitUrl: 'https://github.com/acme/other' }))).toBe(MATRIX[who].install);
+            expect(await outcome(installOrgOwnedExtension(deps(who), actor, { address: 'https://github.com/acme/other' }))).toBe(MATRIX[who].install);
             const id = await seed();
             sha = 'b'.repeat(40);
             expect(await outcome(updateOrgOwnedExtension(deps(who), actor, id))).toBe(MATRIX[who].update);
@@ -115,7 +115,7 @@ describe('권한 매트릭스', () => {
     }
 
     it('권한이 없으면 원본 해석(네트워크) 전에 거절한다', async () => {
-        await outcome(installOrgOwnedExtension(deps('orgMember'), ACTORS.orgMember.actor, { gitUrl: 'https://github.com/acme/pack' }));
+        await outcome(installOrgOwnedExtension(deps('orgMember'), ACTORS.orgMember.actor, { address: URL_ }));
         expect(resolveSource).not.toHaveBeenCalled();
     });
 
@@ -158,17 +158,33 @@ describe('설치·업데이트·제거', () => {
 
     it('같은 조직 같은 이름은 409', async () => {
         await seed();
-        expect(await outcome(installOrgOwnedExtension(deps('orgOwner'), ACTORS.orgOwner.actor, { gitUrl: 'https://github.com/acme/pack' }))).toBe(409);
+        expect(await outcome(installOrgOwnedExtension(deps('orgOwner'), ACTORS.orgOwner.actor, { address: URL_ }))).toBe(409);
     });
 
-    it('원본 해석은 관리자 전용 원본을 열지 않는다(isAdmin:false) — 플랫폼 admin 이어도', async () => {
-        await installOrgOwnedExtension(deps('platformAdmin'), ACTORS.platformAdmin.actor, { gitUrl: 'local://x' });
-        expect(resolveSource).toHaveBeenCalledWith(expect.objectContaining({ isAdmin: false, gitUrl: 'local://x' }));
+    it('업데이트는 설치 기록에 남은 원본으로 다시 찾는다', async () => {
+        const id = await seed();
+        resolveSource.mockClear();
+        await updateOrgOwnedExtension(deps('orgAdmin'), ACTORS.orgAdmin.actor, id, { accessToken: 't' });
+        expect(resolveSource).toHaveBeenCalledWith({ shared: expect.objectContaining({ id, manifest: expect.objectContaining({ request: expect.objectContaining({ url: URL_ }) }) }), accessToken: 't' }, 'oa');
+    });
+
+    it('원본이 바뀌어 하나로 정할 수 없으면 업데이트하지 않는다', async () => {
+        const id = await seed();
+        resolveSource.mockResolvedValueOnce({ name: 'pack', choices: [{ name: 'a' }, { name: 'b' }] } as never);
+        await expect(updateOrgOwnedExtension(deps('orgAdmin'), ACTORS.orgAdmin.actor, id)).rejects.toMatchObject({ code: 'ORG_OWNED_SELECTION_REQUIRED' });
+    });
+
+    it('붙여 넣은 설정과 `?…` 가 붙은 주소는 조직에 공개하지 않는다 — 비밀이 있을 수 있다', async () => {
+        for (const over of [{ kind: 'config' as const, url: 'config:docs' }, { kind: 'remote' as const, url: 'https://mcp.acme.dev/mcp?key=secret' }]) {
+            resolveSource.mockResolvedValueOnce(resolved('docs', over));
+            await expect(installOrgOwnedExtension(deps('orgAdmin'), ACTORS.orgAdmin.actor, { address: over.url })).rejects.toMatchObject({ installCode: 'SOURCE_NOT_SHAREABLE', statusCode: 400 });
+        }
+        expect(store.size).toBe(0);
     });
 
     it('원본 해석 실패(비 AppError)는 400 ORG_OWNED_SOURCE_FAILED', async () => {
         resolveSource.mockRejectedValueOnce(new Error('FILE_NOT_FOUND'));
-        await expect(installOrgOwnedExtension(deps('orgAdmin'), ACTORS.orgAdmin.actor, { gitUrl: 'https://github.com/acme/pack' }))
+        await expect(installOrgOwnedExtension(deps('orgAdmin'), ACTORS.orgAdmin.actor, { address: URL_ }))
             .rejects.toMatchObject({ statusCode: 400, code: 'ORG_OWNED_SOURCE_FAILED' });
     });
 });

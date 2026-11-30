@@ -1,5 +1,5 @@
 /**
- * 확장 원본 정책(M2) 거절은 갤러리·카탈로그 라우트의 400 변환을 타지 않고 403 EXTENSION_SOURCE_BLOCKED 로 나간다(무DB).
+ * 확장 원본 정책(M2) 거절은 카탈로그 라우트의 400 변환을 타지 않고 403 EXTENSION_SOURCE_BLOCKED 로 나간다(무DB).
  * 카탈로그 등록 실패는 원본 정책 거절이 저장 전에 일어나 카탈로그 행을 만들지 않는다.
  */
 import { resetConfig } from '../config/env';
@@ -26,12 +26,14 @@ jest.mock('../data/repositories/extension-catalog-repository', () => ({
         insert: mockInsert,
         getById: mockGetById,
         listEnabled: async () => [],
+        recordSyncResult: async () => undefined,
     })),
 }));
 const mockFetcherFactory = jest.fn();
 jest.mock('../agents/git-ingest/git-fetcher', () => ({ GitFetcher: jest.fn().mockImplementation(() => mockFetcherFactory()) }));
 
 import { createUserExtensionsController } from '../controllers/user-extensions.controller';
+import { installRouter } from '../routes/install.routes';
 import { errorHandler } from '../utils/error-handler';
 import { resetExtensionSourcePolicyState } from '../services/extensions/source-policy';
 
@@ -42,6 +44,7 @@ function app(): express.Express {
     const a = express();
     a.use(express.json());
     a.use('/api/users/me/extensions', createUserExtensionsController());
+    a.use('/api/install', installRouter);
     a.use(errorHandler);
     return a;
 }
@@ -66,9 +69,12 @@ it('카탈로그 등록: 차단 원본 → 403 EXTENSION_SOURCE_BLOCKED, 원격 
     expect(mockInsert).not.toHaveBeenCalled();
 });
 
-it('카탈로그 설치: 등록된 원본이 이후 차단되면 403', async () => {
+it.each([
+    ['설치', '/api/install/plans', { catalogId: 'c1', plugin: 'x' }],
+    ['동기화', '/api/users/me/extensions/catalog/c1/sync', {}],
+])('카탈로그 %s: 등록된 원본이 이후 차단되면 403', async (_name, path, body) => {
     mockGetById.mockResolvedValue({ id: 'c1', url: 'https://github.com/evil/market', enabled: true, plugins: [] });
-    const res = await request(app()).post('/api/users/me/extensions/catalog/c1/install').send({ plugin: 'x' });
+    const res = await request(app()).post(path).send(body);
     expect(res.status).toBe(403);
     expect(res.body.error.code).toBe('EXTENSION_SOURCE_BLOCKED');
     expect(mockFetcherFactory).not.toHaveBeenCalled();

@@ -153,8 +153,8 @@ export class TaskRuntime {
      * 상한을 넘는 도구 결과를 작업 공간 파일로 보관하고 미리보기 + 경로 안내를 돌려준다(tool-result-spill, 기본 꺼짐).
      * 서버 샌드박스에서만 — 로컬 실행기의 작업 공간은 사용자 폴더라 쓰지 않는다. 보관하지 않았으면 null(호출부가 종전 절단).
      */
-    readonly spillLargeResult = (toolName: string, raw: string): Promise<string | null> => spillToolResult(toolName, raw, {
-        cap: MAX_TOOL_RESULT_CHARS, headRatio: TOOL_RESULT_TRUNCATION.HEAD_RATIO,
+    readonly spillLargeResult = (toolName: string, raw: string, cap = MAX_TOOL_RESULT_CHARS): Promise<string | null> => spillToolResult(toolName, raw, {
+        cap, headRatio: TOOL_RESULT_TRUNCATION.HEAD_RATIO,
         target: this.executor.localWorkdir !== null ? this.executor : null,
     });
 
@@ -186,6 +186,8 @@ export class TaskRuntime {
     async listWorkspace(strict = false): Promise<string[]> { return this.executor.listWorkspaceFiles(strict); }
     /** 입력 첨부 주입 등 호스트 측 workspace 파일 쓰기 — 경로 가드(safeRealWorkspacePath)+쿼터 적용. */
     async writeWorkspaceFile(relPath: string, content: string | Buffer): Promise<void> { return this.executor.writeFile(relPath, content); }
+    /** 호스트 측 workspace 파일 읽기 — 없으면 throw. */
+    async readWorkspaceFile(relPath: string): Promise<string> { return this.executor.readFile(relPath); }
 
     /** 시스템 임시 파일(검증 프로브 등) 정리 — 로컬 실행기에선 workspace 가 사용자 폴더다. */
     async deleteWorkspaceFile(relPath: string): Promise<void> { return this.executor.deleteFile(relPath); }

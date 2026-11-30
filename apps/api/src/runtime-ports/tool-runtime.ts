@@ -40,6 +40,22 @@ export type { ToolSummary, ToolUserInputContext, ToolUserInputResult } from '@op
 /** 보안 실행기(경로 샌드박스·인자 검사·감사, Base 거버넌스) — add-on 의 메타 도구(mcp_call)가 안쪽 도구 실행에 이 포트로 쓴다. */
 export { executeToolSecurely } from '../tool-contract/tool-execution-guard';
 
+/** 사용자 MCP 서버의 연결 상태 — 설치 결과 화면이 본다 */
+export interface McpServerConnection {
+    id: string;
+    name: string;
+    /** off 는 지금 쉬는 것(쓸 때 붙는다), disabled 는 꺼 둔 것(켜야 붙는다) */
+    state: 'connected' | 'connecting' | 'failed' | 'needs_sign_in' | 'off' | 'disabled';
+    toolCount?: number;
+    /** failed — 사유 코드(화면 문구의 열쇠)와 남은 원문 */
+    errorCode?: string;
+    error?: string;
+    /** needs_sign_in — 여기에 POST 하면 로그인 주소를 돌려준다 */
+    signInPath?: string;
+    /** disabled — 켤 수 있는 화면 */
+    managePath?: string;
+}
+
 export interface ToolRuntime {
     /** LLM function-calling 형식의 도구 목록. userContext 가 있으면 그 사용자의 외부 도구도 포함된다. */
     listLLMTools(userContext?: { userId: string }): Promise<ToolDefinition[]>;
@@ -67,6 +83,12 @@ export interface ToolRuntime {
      * 사용자 풀과 전역 registry 를 모두 본다. 반환 = 실제로 떠 있어서 닫은 서버 수. 내장 전용 런타임은 0.
      */
     releaseServers(userId: string, serverIds: readonly string[]): Promise<number>;
+    /** 사용자 서버를 띄우기 시작한다 — 기다리지 않고, 결과는 `describeServers` 로 본다. 외부 런타임이 없으면 아무 일도 없다 */
+    connectServers?(userId: string, serverIds: readonly string[]): Promise<void>;
+    /** 사용자 서버의 지금 연결 상태(소유한 것만) */
+    describeServers?(userId: string, serverIds: readonly string[]): Promise<McpServerConnection[]>;
+    /** 회수한 서버 — 연결을 닫고 그 서버만 쓰던 샌드박스 자원을 치운다. 실패해도 던지지 않는다 */
+    disposeServers?(userId: string, serverIds: readonly string[]): Promise<void>;
     /**
      * 특정 사용자 MCP 서버의 도구를 이름 그대로 호출 — **자기 서버를 소유한 통합 add-on** 이 쓴다
      * (네임스페이스 라우팅을 거치지 않는다). 외부 런타임이 없으면 `null` 을 돌려 호출부가 503 을 낸다.

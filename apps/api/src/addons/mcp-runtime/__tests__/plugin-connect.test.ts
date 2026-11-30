@@ -20,7 +20,6 @@ import { mcpOAuthRouter } from '../routes/mcp-oauth.routes';
 import { buildSandboxedCommand, buildSandboxedEnv, type SandboxConfig } from '../sandbox-docker';
 import { classifyConnectError, parseConnectError, serializeConnectError, withStderrCause } from '../connect-error';
 import { collectPlaceholderEnvKeys } from '../../../tool-contract/env-placeholder';
-import { planMcpEntries } from '../../../agents/git-ingest/extension-component-plan';
 
 async function callback(query: Record<string, unknown>): Promise<string> {
     const layer = (mcpOAuthRouter as any).stack.find((l: any) => l.route?.path === '/oauth/callback');
@@ -83,17 +82,6 @@ describe('플러그인 경로 변수', () => {
         expect(classifyConnectError(err)).toEqual({ code: 'plugin_var_unsupported', message: 'PLUGIN_VAR_UNSUPPORTED: ${CLAUDE_PLUGIN_ROOT}' });
         // 격리 없이 실행하는 전역 서버엔 데이터 디렉토리를 줄 수 없다
         expect(() => buildSandboxedCommand({ ...input([DATA]), ownerScope: 'global', network: 'host' }, cfg)).toThrow('PLUGIN_VAR_UNSUPPORTED');
-    });
-
-    it('설치·미리보기에서 미리 경고한다', async () => {
-        const warnings: string[] = [];
-        const base = { transportType: 'stdio' as const };
-        await planMcpEntries({ warnings } as never, [
-            { ...base, name: 'a', command: 'node', args: ['${CLAUDE_PLUGIN_ROOT}/s.js'] },
-            { ...base, name: 'b', command: 'npx', args: ['--prefix', DATA, 'p'] },
-        ] as never);
-        expect(warnings).toHaveLength(1);
-        expect(warnings[0]).toMatch(/^MCP_PLUGIN_VAR_UNSUPPORTED: MCP 서버 'a'/);
     });
 });
 

@@ -3,13 +3,10 @@
  * 사용자 풀(supervisor)과 전역 registry 를 모두 보고, 실제로 떠 있던 것만 센다. 한 서버 실패가 나머지를 막지 않는다.
  */
 const userClients = new Map<string, object>();
-const killUserServer = jest.fn(async (userId: string, id: string) => { userClients.delete(`${userId}:${id}`); });
+const killUserServer = jest.fn(async (userId: string, id: string) => userClients.delete(`${userId}:${id}`));
 let supervisorPresent = true;
 jest.mock('../lifecycle-supervisor', () => ({
-    getLifecycleSupervisor: () => (supervisorPresent ? {
-        getUserClient: (userId: string, id: string) => userClients.get(`${userId}:${id}`),
-        killUserServer,
-    } : null),
+    getLifecycleSupervisor: () => (supervisorPresent ? { killUserServer } : null),
 }));
 
 const globalClients = new Map<string, object>();
@@ -28,12 +25,11 @@ beforeEach(() => {
 });
 
 describe('mcpToolRuntime.releaseServers', () => {
-    it('사용자 풀에 떠 있는 서버만 닫고 닫은 수를 돌려준다', async () => {
+    it('닫은 수를 돌려준다 — 아직 풀에 없어도(시작 중일 수 있다) 멈추라고 한다', async () => {
         userClients.set('u1:s1', {});
         const closed = await mcpToolRuntime.releaseServers('u1', ['s1', 's2']);
         expect(closed).toBe(1);
-        expect(killUserServer).toHaveBeenCalledTimes(1);
-        expect(killUserServer).toHaveBeenCalledWith('u1', 's1');
+        expect(killUserServer.mock.calls).toEqual([['u1', 's1'], ['u1', 's2']]);
         expect(disconnectServer).not.toHaveBeenCalled();
     });
 

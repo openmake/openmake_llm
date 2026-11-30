@@ -263,11 +263,12 @@ private struct RichTextBlock: View {
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// 인라인(굵게/기울임/코드/링크)만 해석 — 블록은 위에서 이미 분해됨
+    /// 인라인(굵게/기울임/코드/링크)만 해석 — 블록은 위에서 이미 분해됨. 서버 안 주소(`/install/…`)는 서버에서 연다
     private func inline(_ text: String) -> AttributedString {
         (try? AttributedString(
             markdown: text,
-            options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+            options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace),
+            baseURL: AppConfig.serverURL))
             ?? AttributedString(text)
     }
 
@@ -458,7 +459,8 @@ struct MarkdownTableView: View {
     private func inline(_ text: String) -> AttributedString {
         (try? AttributedString(
             markdown: text,
-            options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+            options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace),
+            baseURL: AppConfig.serverURL))
             ?? AttributedString(text)
     }
 }

@@ -15,6 +15,8 @@ import { getUnifiedMCPClient } from '../index';
 import { getUnifiedDatabase } from '../../../data/models/unified-database';
 import { McpServerRepository } from '../data/mcp-server-repository';
 import { McpCatalogRepository } from '../data/mcp-catalog-repository';
+import { connectFailure } from '../connect-error';
+import { McpServerDisabledError } from '../server-disabled.error';
 import type { MCPConnectionStatus, MCPTransportType } from '../../../tool-contract/types';
 
 /** 연결 후 registry 상태를 돌려준다. 서버 row 가 없으면 null (호출자가 404). */
@@ -22,6 +24,7 @@ export async function connectGlobalServer(id: string): Promise<MCPConnectionStat
     const db = getUnifiedDatabase();
     const server = await new McpServerRepository(db.getPool()).getMcpServerById(id);
     if (!server) return null;
+    if (!server.enabled) throw new McpServerDisabledError();
 
     const decryptedEnv = await new McpCatalogRepository(db.getPool()).decryptEnvForSpawn(id);
 
@@ -39,6 +42,6 @@ export async function connectGlobalServer(id: string): Promise<MCPConnectionStat
         enabled: server.enabled,
         created_at: server.created_at,
         updated_at: server.updated_at,
-    });
+    }).catch((e: unknown) => { throw connectFailure(e, { remote: server.transport_type !== 'stdio' }); });
     return registry.getServerStatus(id);
 }

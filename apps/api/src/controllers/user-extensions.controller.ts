@@ -1,16 +1,11 @@
 /**
  * @module controllers/user-extensions
- * @description 확장 번들 (Agent Plugins v1) 설치 레코드 조회/제거 endpoints.
- *
- * 설치는 채팅 도구 `import_extension_from_git` 가 담당 — 이 컨트롤러는
- * 목록/상세/제거만 제공한다. 구성요소 승인은 기존 skill/MCP draft 경로 그대로.
+ * @description 설치된 확장 조회·업데이트 확인·제거와 큐레이션 카탈로그 관리. 설치는 `/api/install`(routes/install.routes)이 한다.
  *
  * Endpoints (모두 requireAuth):
  *   GET    /api/users/me/extensions                     — 본인 active 설치 목록
- *   POST   /api/users/me/extensions/catalog/:id/preview — 설치 미리보기(M1b, EXTENSION_INSTALL_PREVIEW_ENABLED — 쓰기·LLM 없음)
- *   POST   /api/users/me/extensions/catalog/:id/install — 카탈로그 소스의 플러그인을 본인 계정으로 설치
  *   GET    /api/users/me/extensions/:id                 — 상세 (구성요소 현재 상태 포함, 본인 소유)
- *   POST   /api/users/me/extensions/:id/update-check    — 원격 ref 비교 업데이트 확인 (Phase 2)
+ *   POST   /api/users/me/extensions/:id/update-check    — 원본에 새 판이 있는지 확인
  *   DELETE /api/users/me/extensions/:id                 — 제거 (구성요소 archive + soft remove, 소유자 한정)
  *
  * Admin (requireAdmin — 큐레이션 카탈로그 관리):
@@ -19,15 +14,13 @@
  *   POST   /api/users/me/extensions/catalog/:id/sync    — 스냅샷 재동기화 (응답에 sync_status·last_sync_error, M4)
  *   PUT    /api/users/me/extensions/catalog/:id/credential — 원본 접근 토큰 저장·삭제 (write-only, 암호화 — M4)
  *   PATCH  /api/users/me/extensions/catalog/:id         — 하위 경로(source_subpath)·이름 설치 별칭(alias)·정적 색인 주소(index_url) 지정 (M4·M5·M6)
- *   POST   /api/users/me/extensions/install-by-name    — `플러그인@마켓플레이스` 이름 설치 (M5, user-extensions-named.routes)
- *   POST   /api/users/me/extensions/preview-by-name    — 이름 설치 미리보기 (M1b 연장, EXTENSION_INSTALL_PREVIEW_ENABLED)
  *   DELETE /api/users/me/extensions/catalog/:id         — 소스 삭제
  *   GET|POST /api/users/me/extensions/org-owned · POST …/org-owned/:id/update · DELETE …/org-owned/:id
  *                                                      — 조직 소유 설치(P8, EXTENSION_ORG_OWNED_INSTALL_ENABLED — OFF 면 종전 라우트로)
  *
- * 공유·갤러리(`GET /gallery`·`POST /gallery/:id/install`·`PATCH /:id/visibility`)와 게시(`/api/marketplace`)는
+ * 공유·갤러리(`GET /gallery`·`POST /gallery/:id/plan`·`PATCH /:id/visibility`)와 게시(`/api/marketplace`)는
  * 큐레이션 add-on 의 라우트다(§8-2) — 앱이 add-on 라우트를 이 라우터보다 먼저 마운트하므로 `/gallery` 가 `/:id` 에 잡히지 않는다.
- * 저장소·원본 정책·카탈로그 관리·이름 설치는 Base 에 남는다(add-on 을 꺼도 정책이 강제돼야 한다).
+ * 저장소·원본 정책·카탈로그 관리·설치 엔진은 Base 에 남는다(add-on 을 꺼도 정책이 강제돼야 한다).
  *
  * ⚠️ 라우트 등록 순서: '/catalog*' 가 '/:id' 보다 먼저여야 한다 (Express 순차 매칭).
  *
@@ -40,25 +33,24 @@ import { z } from 'zod';
 import { requireAuth, requireAdmin } from '../auth/middleware';
 import { validate } from '../middlewares/validation';
 import { getPool } from '../data/models/unified-database';
-import { releaseLinkedMcpServers } from '../services/extensions/release-linked-mcp';
 import { UserExtensionRepository } from '../data/repositories/user-extension-repository';
 import { ExtensionCatalogRepository, toPublicCatalogSource } from '../data/repositories/extension-catalog-repository';
-import { buildExtensionIngestService } from '../services/extensions/ingest-service-factory';
+import { catalogSourceReader } from '../services/extensions/catalog-source';
 import { syncCatalogSource } from '../services/extensions/catalog-sync';
 import { EXTENSION_CATALOG_SYNC_LIMITS, normalizeCatalogSubpath } from '../config/extension-catalog-sync';
 import { CATALOG_INDEX_LIMITS, normalizeCatalogIndexUrl } from '../config/extension-catalog-index';
 import { encryptToken } from '../utils/token-crypto';
 import { NAMED_INSTALL_LIMITS, isValidMarketplaceAlias } from '../config/extension-named-install';
-import { registerNamedInstallRoutes } from './user-extensions-named.routes';
 import { registerOrgOwnedRoutes } from './user-extensions-org-owned.routes';
 import { applyDefaultCatalogAlias } from '../services/extensions/catalog-alias';
 import { createLogger } from '../utils/logger';
-import { removeExtensionInstallation } from '../services/addon/addon-state';
+import { asyncHandler } from '../utils/error-handler';
+import { removeExtension } from '../install/remove';
+import { InstallService } from '../install/service';
 import { requestUserId, toPublicExtension } from '../services/extensions/public-view';
 import { success, internalError, unauthorized, notFound, badRequest, conflict, error as apiError } from '../utils/api-response';
 import { decideExtensionRemoval, installedDeploymentInfo, recordExtensionRemoval } from '../services/extensions/org-deployment';
 import { ExtensionSourceBlockedError } from '../errors/extension-source-blocked.error';
-import { extensionInstallPreviewEnabled } from '../config/extension-install-preview';
 
 const updateCheckSchema = z.object({
     // private repo 접근/rate limit 우회용 (요청 한정 — DB 미저장)
@@ -91,12 +83,6 @@ const catalogPatchSchema = z.object({
     indexUrl: z.string().max(CATALOG_INDEX_LIMITS.URL_MAX_CHARS).nullable().optional(),
 }).refine((b) => b.sourceSubpath !== undefined || b.alias !== undefined || b.indexUrl !== undefined, '변경할 항목이 없습니다');
 
-const catalogInstallSchema = z.object({
-    // marketplace 소스면 플러그인 이름 필수, 단일 plugin.json 소스면 생략 가능
-    plugin: z.string().max(120).optional(),
-    accessToken: z.string().max(200).optional(),
-});
-
 const log = createLogger('UserExtensionsController');
 
 /** 원본 정책 거절(403 EXTENSION_SOURCE_BLOCKED)은 기존 400 변환을 타지 않고 전역 errorHandler 로 넘긴다 */
@@ -106,24 +92,6 @@ function rethrowPolicyError(err: unknown): void {
 
 const getUserId = requestUserId;
 const toPublic = toPublicExtension;
-
-/** ExtensionIngestService 조립 — services/extensions/ingest-service-factory (카탈로그 주기 동기화와 공용) */
-const buildIngestService = buildExtensionIngestService;
-
-/** 설치 결과 응답 — 카탈로그 설치·이름 설치 공용 */
-function installSummary(result: Extract<Awaited<ReturnType<Awaited<ReturnType<typeof buildIngestService>>['import']>>, { extensionId: string }>) {
-    return {
-        extensionId: result.extensionId,
-        name: result.name,
-        version: result.version,
-        updated: result.updated ?? false,
-        upToDate: (result.upToDate ?? false) || result.deduped,
-        skills: result.skills,
-        mcpServers: result.mcpServers,
-        agents: result.agents,
-        validationWarnings: result.validationWarnings,
-    };
-}
 
 export function createUserExtensionsController(): Router {
     const router = Router();
@@ -173,7 +141,7 @@ export function createUserExtensionsController(): Router {
             try { subpath = normalizeCatalogSubpath(body.sourceSubpath); } catch (e) {
                 res.status(400).json(badRequest(e instanceof Error ? e.message : String(e))); return;
             }
-            const service = await buildIngestService();
+            const service = catalogSourceReader();
             const snapshot = await service.fetchCatalogSnapshot(body.url.trim(), body.accessToken, { userId, action: 'catalog-register' }, subpath);
             const inserted = await repo.insert({
                 url: body.url.trim(),
@@ -204,7 +172,7 @@ export function createUserExtensionsController(): Router {
             const repo = new ExtensionCatalogRepository(getPool());
             const row = await repo.getById(req.params.id);
             if (!row) { res.status(404).json(notFound('카탈로그 소스 없음')); return; }
-            const service = await buildIngestService();
+            const service = catalogSourceReader();
             // accessToken(요청 한정) > 저장된 원본 토큰(M4) — GitHub API 무인증 rate limit(60/hr) 회피 (2026-08-16 실측)
             const body = req.body as z.infer<typeof catalogSyncSchema>;
             // 결과(sync_status·last_sync_error·last_sync_attempt_at)는 syncCatalogSource 가 기록한다 — 실패도 기록 후 다시 던진다
@@ -297,70 +265,8 @@ export function createUserExtensionsController(): Router {
         }
     });
 
-    // 이름 설치(M5)·그 미리보기 — user-extensions-named.routes (같은 설치 입력 namedInstallInput)
-    registerNamedInstallRoutes(router, { getUserId, rethrowPolicyError, installSummary });
     // 조직 소유 설치(P8, opt-in EXTENSION_ORG_OWNED_INSTALL_ENABLED) — OFF 면 next('route') 로 종전 라우트에 넘긴다
     registerOrgOwnedRoutes(router, { getUserId });
-
-    // 설치 미리보기(M1b, opt-in) — 쓰기·LLM 없이 설치될 구성요소·권한·원본·커밋·경고. 플래그 OFF 면 404(라우트가 없는 것과 같다)
-    router.post('/catalog/:id/preview', requireAuth, validate(catalogInstallSchema), async (req, res) => {
-        if (!extensionInstallPreviewEnabled()) { res.status(404).json(notFound('설치 미리보기가 꺼져 있습니다')); return; }
-        const userId = getUserId(req);
-        if (!userId) { res.status(401).json(unauthorized()); return; }
-        try {
-            const source = await new ExtensionCatalogRepository(getPool()).getById(req.params.id);
-            if (!source || !source.enabled) { res.status(404).json(notFound('카탈로그 소스 없음')); return; }
-            const body = req.body as z.infer<typeof catalogInstallSchema>;
-            const service = await buildIngestService();
-            // 설치(아래)와 같은 입력 — 설치자 본인 계정·isAdmin=false
-            const result = await service.preview({ userId, isAdmin: false, gitUrl: source.url, plugin: body.plugin, accessToken: body.accessToken, catalogSubpath: source.source_subpath ?? null });
-            if ('selectionRequired' in result && result.selectionRequired) {
-                const names = result.marketplace?.plugins.map(p => p.name).join(', ');
-                res.status(400).json(badRequest(`플러그인 이름을 지정하세요${names ? ` — 가능: ${names}` : ''}`));
-                return;
-            }
-            res.json(success(result));
-        } catch (err) {
-            rethrowPolicyError(err);
-            const msg = err instanceof Error ? err.message : String(err);
-            log.warn(`catalog preview 실패: ${msg}`);
-            res.status(400).json(badRequest(`설치 미리보기 실패: ${msg}`));
-        }
-    });
-
-    router.post('/catalog/:id/install', requireAuth, validate(catalogInstallSchema), async (req, res) => {
-        const userId = getUserId(req);
-        if (!userId) { res.status(401).json(unauthorized()); return; }
-        try {
-            const repo = new ExtensionCatalogRepository(getPool());
-            const source = await repo.getById(req.params.id);
-            if (!source || !source.enabled) { res.status(404).json(notFound('카탈로그 소스 없음')); return; }
-
-            const body = req.body as z.infer<typeof catalogInstallSchema>;
-            const service = await buildIngestService();
-            // 설치자 본인 계정으로 ingest — 갤러리 설치와 동일 시맨틱 (권한 상승 없음)
-            const result = await service.import({
-                userId,
-                isAdmin: false,
-                gitUrl: source.url,
-                plugin: body.plugin,
-                accessToken: body.accessToken,
-                catalogSubpath: source.source_subpath ?? null,
-            });
-            if ('selectionRequired' in result && result.selectionRequired) {
-                const names = result.marketplace?.plugins.map(p => p.name).join(', ');
-                res.status(400).json(badRequest(`플러그인 이름을 지정하세요${names ? ` — 가능: ${names}` : ''}`));
-                return;
-            }
-            log.info(`catalog install: ${source.id}/${body.plugin ?? '(single)'} → ${result.extensionId} (user=${userId})`);
-            res.json(success(installSummary(result)));
-        } catch (err) {
-            rethrowPolicyError(err);
-            const msg = err instanceof Error ? err.message : String(err);
-            log.warn(`catalog install 실패: ${msg}`);
-            res.status(400).json(badRequest(`카탈로그 설치 실패: ${msg}`));
-        }
-    });
 
     router.get('/:id', requireAuth, async (req, res) => {
         const userId = getUserId(req);
@@ -377,58 +283,30 @@ export function createUserExtensionsController(): Router {
         }
     });
 
-    router.post('/:id/update-check', requireAuth, validate(updateCheckSchema), async (req, res) => {
+    router.post('/:id/update-check', requireAuth, validate(updateCheckSchema), asyncHandler(async (req, res) => {
         const userId = getUserId(req);
         if (!userId) { res.status(401).json(unauthorized()); return; }
-        try {
-            const repo = new UserExtensionRepository(getPool());
-            const row = await repo.getByIdForUser(req.params.id, userId, false);
-            if (!row || row.status !== 'active') { res.status(404).json(notFound('확장 없음')); return; }
-
-            const service = await buildIngestService({ userId, isAdmin: isAdminRole(req.user?.role) });
-            const body = req.body as z.infer<typeof updateCheckSchema>;
-            const result = await service.checkForUpdate({
-                sourceUrl: row.source_url,
-                sourcePath: row.source_path,
-                currentRef: row.source_ref,
-                trackingRef: row.tracking_ref,
-                accessToken: body.accessToken,
-                userId,
-            });
-            res.json(success({ ...result, currentVersion: row.version }));
-        } catch (err) {
-            rethrowPolicyError(err);
-            // 원격 조회 실패(레포 삭제/권한/rate limit)는 사용자 입력 기인 — 400 으로 사유 전달
-            const msg = err instanceof Error ? err.message : String(err);
-            log.warn(`update-check 실패: ${msg}`);
-            res.status(400).json(badRequest(`업데이트 확인 실패: ${msg}`));
-        }
-    });
+        const body = req.body as z.infer<typeof updateCheckSchema>;
+        res.json(success(await new InstallService().checkUpdate(String(req.params.id), { userId, isAdmin: isAdminRole(req.user?.role) }, body.accessToken)));
+    }));
 
     router.delete('/:id', requireAuth, async (req, res) => {
         const userId = getUserId(req);
         if (!userId) { res.status(401).json(unauthorized()); return; }
         try {
-            const repo = new UserExtensionRepository(getPool());
             // 조직 배포 모드(§8-1, opt-in) — required 설치본은 일반 멤버가 지울 수 없다. 꺼져 있으면 언제나 허용(종전)
             const decision = await decideExtensionRemoval(req.params.id, userId, isAdminRole(req.user?.role));
             if (!decision.allowed) {
                 res.status(403).json(apiError('EXTENSION_REQUIRED', '조직이 필수로 배포한 확장은 지울 수 없습니다. 조직 관리자에게 문의하세요.'));
                 return;
             }
-            const removed = await repo.remove(req.params.id, userId, false);
+            const removed = await removeExtension(getPool(), req.params.id, userId);
             if (!removed) { res.status(404).json(notFound('확장 없음 또는 이미 제거됨')); return; }
             // 배포로 설치된 항목 — 지운 기록을 남겨 default_on 이 다시 설치하지 않게 한다(실패해도 제거는 유지)
             if (decision.link) {
                 await recordExtensionRemoval(decision.link).catch((e) => log.warn(`배포 제거 기록 실패 (제거는 완료): ${e instanceof Error ? e.message : String(e)}`));
             }
-            // 설치 상태 표에서도 지운다 — 남겨 두면 관리 화면이 지운 확장을 계속 보여 준다.
-            await removeExtensionInstallation(removed.id);
-            // 회수한(archived·enabled=false) MCP 서버의 떠 있는 연결을 닫는다 — 제거한 확장의 프로세스가 계속 돌지 않게.
-            // remove 는 링크를 남기므로(unlink=false) 지금 조회해도 대상이 나온다. 실패해도 제거는 유지.
-            const releasedServers = await releaseLinkedMcpServers(getPool(), removed.id, String(removed.user_id));
-            log.info(`확장 제거: userId=${userId} id=${removed.id} name=${removed.name} released=${releasedServers}`);
-            res.json(success({ extension: toPublic(removed), releasedServers }));
+            res.json(success({ extension: toPublic(removed) }));
         } catch (err) {
             log.error('remove 실패:', err);
             res.status(500).json(internalError('확장 제거 실패'));

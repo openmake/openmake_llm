@@ -13,8 +13,9 @@ import {
   useFocusTrap,
 } from "@/components/ui/primitives";
 import { AgentsTabs } from "@/components/hub-tabs";
+import { InstallDialog } from "@/components/install/install-dialog";
 import type { ApiSuccess } from "@openmake/shared-types";
-import { ApiClient, csrfHeaders } from "@/lib/api-client";
+import { ApiClient } from "@/lib/api-client";
 import { fetchModels, type ModelEntry } from "@/lib/models-api";
 import { useAppStore } from "@/lib/store";
 
@@ -211,150 +212,13 @@ function AgentForm({
   );
 }
 
-/* ── Git Ingest 폼 (Agent용) ──────────────────────────────── */
-function AgentGitIngestForm({
-  onClose,
-  onSaved,
-}: {
-  onClose: () => void;
-  onSaved: () => void | Promise<void>;
-}) {
-  const t = useTranslations("customAgents");
-  const [gitUrl, setGitUrl] = useState("");
-  const [gitRef, setGitRef] = useState("");
-  const [gitPath, setGitPath] = useState("");
-  const [accessToken, setAccessToken] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [progress, setProgress] = useState<string | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
-
-  async function handleImport() {
-    if (!gitUrl.trim()) { setFormError(t("gitUrlRequired")); return; }
-    setLoading(true);
-    setFormError(null);
-    setProgress(t("fetchingRepo"));
-
-    try {
-      const resp = await fetch("/api/agents/custom/import-from-git", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "Accept": "text/event-stream", ...(await csrfHeaders()) },
-        credentials: "include",
-        body: JSON.stringify({
-          gitUrl: gitUrl.trim(),
-          gitRef: gitRef.trim() || undefined,
-          gitPath: gitPath.trim() || undefined,
-          accessToken: accessToken.trim() || undefined,
-        }),
-      });
-
-      if (!resp.ok || !resp.body) {
-        const errText = await resp.text().catch(() => t("serverError"));
-        setFormError(t("importFailedStatus", { status: resp.status, error: errText }));
-        setLoading(false);
-        setProgress(null);
-        return;
-      }
-
-      const reader = resp.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const parts = buffer.split("\n\n");
-        buffer = parts.pop() ?? "";
-
-        for (const part of parts) {
-          const eventLine = part.split("\n").find((l) => l.startsWith("event:"));
-          const dataLine = part.split("\n").find((l) => l.startsWith("data:"));
-          if (!dataLine) continue;
-          const eventName = eventLine ? eventLine.replace("event:", "").trim() : "message";
-          const data = dataLine.replace("data:", "").trim();
-
-          try {
-            const parsed = JSON.parse(data) as Record<string, unknown>;
-            if (eventName === "progress") {
-              setProgress(t("processingManifest"));
-            } else if (eventName === "result") {
-              setProgress(t("done"));
-              setLoading(false);
-              await onSaved();
-              return;
-            } else if (eventName === "error") {
-              const errMsg = ((parsed as { error?: { message?: string } }).error?.message) || t("importFailed");
-              setFormError(errMsg);
-              setLoading(false);
-              setProgress(null);
-              return;
-            }
-          } catch {
-            // 무시
-          }
-        }
-      }
-      await onSaved();
-    } catch (err) {
-      setFormError(t("requestFailed", { error: err instanceof Error ? err.message : t("networkError") }));
-    } finally {
-      setLoading(false);
-      setProgress(null);
-    }
-  }
-
-  return (
-    <form onSubmit={(e) => { e.preventDefault(); void handleImport(); }} className="space-y-4">
-      <p className="text-sm text-muted">{t("gitIngestDescription")}</p>
-      <label className="block">
-        <span className="mb-1 block text-xs font-medium text-fg-2">{t("gitUrlLabel")}</span>
-        <input value={gitUrl} onChange={(e) => setGitUrl(e.target.value)} autoFocus
-          placeholder="https://github.com/owner/repo"
-          className="h-9 w-full rounded-md border border-border bg-surface px-3 text-sm text-fg outline-none focus:border-accent" />
-      </label>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className="block">
-          <span className="mb-1 block text-xs font-medium text-fg-2">{t("branchTagLabel")}</span>
-          <input value={gitRef} onChange={(e) => setGitRef(e.target.value)} placeholder="main"
-            className="h-9 w-full rounded-md border border-border bg-surface px-3 text-sm text-fg outline-none focus:border-accent" />
-        </label>
-        <label className="block">
-          <span className="mb-1 block text-xs font-medium text-fg-2">{t("filePathLabel")}</span>
-          <input value={gitPath} onChange={(e) => setGitPath(e.target.value)} placeholder="AGENT.md"
-            className="h-9 w-full rounded-md border border-border bg-surface px-3 text-sm text-fg outline-none focus:border-accent" />
-        </label>
-      </div>
-      <label className="block">
-        <span className="mb-1 block text-xs font-medium text-fg-2">{t("accessTokenLabel")}</span>
-        <input type="password" value={accessToken} onChange={(e) => setAccessToken(e.target.value)} placeholder="ghp_..."
-          className="h-9 w-full rounded-md border border-border bg-surface px-3 font-mono text-sm text-fg outline-none focus:border-accent" />
-      </label>
-      {progress && (
-        <div className="flex items-center gap-2 text-xs text-accent">
-          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          {progress}
-        </div>
-      )}
-      {formError && <p className="text-xs text-danger">{formError}</p>}
-      <div className="flex justify-end gap-2 pt-1">
-        <Button type="button" variant="outline" onClick={onClose} disabled={loading}>{t("cancel")}</Button>
-        <Button type="submit" disabled={loading}>
-          {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <GitBranch className="h-4 w-4" />}
-          {t("importButton")}
-        </Button>
-      </div>
-    </form>
-  );
-}
-
-/* ── Draft 탭 (에이전트용) ──────────────────────────────────── */
 /* ── 메인 페이지 ──────────────────────────────────────────── */
 export default function CustomAgentsPage() {
   const t = useTranslations("customAgents");
   const [agents, setAgents] = useState<CustomAgent[]>([]);
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
-  const [showGitIngest, setShowGitIngest] = useState(false);
+  const [showInstall, setShowInstall] = useState(false);
   const [editingAgent, setEditingAgent] = useState<CustomAgent | null>(null);
   const router = useRouter();
   const activeUserAgent = useAppStore((s) => s.activeUserAgent);
@@ -399,7 +263,6 @@ export default function CustomAgentsPage() {
 
   async function afterSave() {
     setShowCreate(false);
-    setShowGitIngest(false);
     setEditingAgent(null);
     await loadAgents();
   }
@@ -427,9 +290,9 @@ export default function CustomAgentsPage() {
         description={t("pageDescription")}
         actions={
           <>
-            <Button variant="outline" size="sm" onClick={() => setShowGitIngest(true)}>
+            <Button variant="outline" size="sm" onClick={() => setShowInstall(true)}>
               <GitBranch className="h-4 w-4" />
-              {t("importFromGit")}
+              {t("installButton")}
             </Button>
             <Button size="sm" onClick={() => setShowCreate(true)}>
               <Plus className="h-4 w-4" />{t("newAgent")}
@@ -563,9 +426,7 @@ export default function CustomAgentsPage() {
         )}
       </Modal>
 
-      <Modal open={showGitIngest} onClose={() => setShowGitIngest(false)} title={t("gitImportModalTitle")}>
-        <AgentGitIngestForm onClose={() => setShowGitIngest(false)} onSaved={afterSave} />
-      </Modal>
+      <InstallDialog open={showInstall} onClose={() => setShowInstall(false)} onApplied={() => void loadAgents()} />
     </>
   );
 }

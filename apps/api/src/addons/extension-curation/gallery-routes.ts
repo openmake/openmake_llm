@@ -2,7 +2,7 @@
  * 확장 갤러리·공유 토글 (큐레이션 add-on, §8-2 — 종전 Base `controllers/user-extensions.controller` 에서 경로·응답 그대로 이전)
  *
  *   GET   /api/users/me/extensions/gallery              — 워크스페이스 갤러리 (shared 확장 + admin 큐레이션 카탈로그)
- *   POST  /api/users/me/extensions/gallery/:id/install  — 갤러리 확장을 본인 계정으로 설치 (ingest 재실행)
+ *   POST  /api/users/me/extensions/gallery/:id/plan     — 갤러리 확장의 설치 계획(본인 권한으로 원본을 다시 읽는다)
  *   PATCH /api/users/me/extensions/:id/visibility       — 공유 토글 (소유자 한정)
  *
  * 앱은 add-on 라우트를 Base 확장 라우터보다 먼저 마운트하고 add-on 게이트(꺼짐 404 · 조직 allowlist 밖 403)를 지난다.
@@ -14,13 +14,13 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { isAdminRole, requireAuth, validate } from '../../runtime-ports/request-auth';
 import {
-    activeOrgFor, catalogSourceStore, ExtensionSourceBlockedError, galleryDeploymentModes, installSharedExtension,
+    activeOrgFor, catalogSourceStore, createSharedInstallPlan, galleryDeploymentModes, isShareableExtension,
     memberOrgIds, requestUserId, toPublicExtension, userExtensionStore,
 } from '../../runtime-ports/extension-sharing';
-import { extensionInstallPreviewEnabled } from '../../config/extension-install-preview';
 import { extensionGalleryGroupSourcesEnabled } from '../../config/extension-naming';
 import { createLogger } from '../../utils/logger';
 import { success, internalError, unauthorized, notFound, badRequest } from '../../utils/api-response';
+import { asyncHandler } from '../../utils/error-handler';
 
 const log = createLogger('UserExtensionsController');
 
@@ -28,15 +28,10 @@ const visibilitySchema = z.object({
     visibility: z.enum(['private', 'shared', 'organization']),
 });
 
-const galleryInstallSchema = z.object({
+const galleryPlanSchema = z.object({
     // 공유 확장이 private repo 인 경우 설치자 본인의 token (요청 한정 — DB 미저장)
     accessToken: z.string().max(200).optional(),
 });
-
-/** 원본 정책 거절(403 EXTENSION_SOURCE_BLOCKED)은 400 변환을 타지 않고 전역 errorHandler 로 넘긴다 */
-function rethrowPolicyError(err: unknown): void {
-    if (err instanceof ExtensionSourceBlockedError) throw err;
-}
 
 export function createGalleryRouter(): Router {
     const router = Router();
@@ -64,11 +59,9 @@ export function createGalleryRouter(): Router {
             } catch (err) {
                 log.warn('catalog 조회 실패 (갤러리는 계속):', err);
             }
-            // 설치 미리보기(M1b) — 켜져 있을 때만 필드를 싣는다(꺼져 있으면 응답 모양이 종전과 같다)
             // 다중 플러그인 원본 묶음(opt-in, 2026-11-28) — 켜져 있을 때만 필드를 싣는다(웹이 원본별 카드로 묶는다)
             res.json(success({
                 extensions, catalog,
-                ...(extensionInstallPreviewEnabled() ? { installPreview: true } : {}),
                 ...(extensionGalleryGroupSourcesEnabled() ? { groupSources: true } : {}),
             }));
         } catch (err) {
@@ -77,41 +70,14 @@ export function createGalleryRouter(): Router {
         }
     });
 
-    router.post('/:id/install', requireAuth, validate(galleryInstallSchema), async (req, res) => {
+    router.post('/:id/plan', requireAuth, validate(galleryPlanSchema), asyncHandler(async (req, res) => {
         const userId = requestUserId(req);
         if (!userId) { res.status(401).json(unauthorized()); return; }
-        try {
-            const shared = await userExtensionStore().getInstallableById(req.params.id, userId, await memberOrgIds(userId));
-            if (!shared) { res.status(404).json(notFound('공유 확장 없음')); return; }
-
-            const body = req.body as z.infer<typeof galleryInstallSchema>;
-            // 설치자 본인 계정으로 동일 소스 ingest 재실행 — 구성요소는 본인 소유 draft 로 생성 (조직 배포 조정과 같은 입력)
-            const result = await installSharedExtension(shared, userId, { isAdmin: isAdminRole(req.user?.role), accessToken: body.accessToken });
-            if ('selectionRequired' in result && result.selectionRequired) {
-                // 명시 gitPath 라 도달 불가 — 방어
-                res.status(400).json(badRequest('plugin.json 후보가 모호합니다'));
-                return;
-            }
-            log.info(`gallery install: ${req.params.id} → ${result.extensionId} (user=${userId}, updated=${!!result.updated}, upToDate=${!!result.upToDate})`);
-            res.json(success({
-                extensionId: result.extensionId,
-                name: result.name,
-                version: result.version,
-                updated: result.updated ?? false,
-                // deduped = 동일 ref 최근 설치 재사용 — 설치자 관점에선 "이미 최신"과 동일
-                upToDate: (result.upToDate ?? false) || result.deduped,
-                skills: result.skills,
-                mcpServers: result.mcpServers,
-                agents: result.agents,
-                validationWarnings: result.validationWarnings,
-            }));
-        } catch (err) {
-            rethrowPolicyError(err);
-            const msg = err instanceof Error ? err.message : String(err);
-            log.warn(`gallery install 실패: ${msg}`);
-            res.status(400).json(badRequest(`갤러리 설치 실패: ${msg}`));
-        }
-    });
+        const shared = await userExtensionStore().getInstallableById(String(req.params.id), userId, await memberOrgIds(userId));
+        if (!shared) { res.status(404).json(notFound('공유 확장 없음')); return; }
+        const body = req.body as z.infer<typeof galleryPlanSchema>;
+        res.json(success(await createSharedInstallPlan(shared, { userId, isAdmin: isAdminRole(req.user?.role) }, body.accessToken)));
+    }));
 
     return router;
 }
@@ -132,7 +98,13 @@ export function createVisibilityRouter(): Router {
                 res.status(400).json(badRequest('활성 조직이 없습니다. 먼저 조직을 선택하세요.'));
                 return;
             }
-            const row = await userExtensionStore().setVisibility(id, userId, body.visibility, activeOrg?.orgId ?? null);
+            const store = userExtensionStore();
+            const current = body.visibility === 'private' ? null : await store.getByIdForUser(id, userId, false);
+            if (current && !isShareableExtension(current)) {
+                res.status(400).json(badRequest('붙여 넣은 설정이나 값이 든 주소(?…)로 설치한 확장은 공유할 수 없습니다 — 저장소나 패키지 주소로 설치하세요'));
+                return;
+            }
+            const row = await store.setVisibility(id, userId, body.visibility, activeOrg?.orgId ?? null);
             if (!row) { res.status(404).json(notFound('확장 없음')); return; }
             log.info(`확장 visibility 변경: ${row.id} → ${body.visibility} (user=${userId})`);
             res.json(success({ extension: toPublicExtension(row) }));

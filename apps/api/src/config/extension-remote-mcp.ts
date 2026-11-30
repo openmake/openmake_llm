@@ -8,10 +8,10 @@
  * 켜면(관리 등록):
  *  - 설치: 번들이 선언한 URL 을 https·SSRF 가드로 검사하고(사설·루프백·메타데이터 주소는 설치에서 제외),
  *    선언값을 `manifest_meta.remoteRegistration.declaredUrl` 로 고정한다(사용자가 바꾸는 경로는 없다 — 헤더 주입 미지원 규약 유지).
- *  - 승인: 저장된 URL 이 선언값과 같은지, SSRF·정책을 다시 확인한 뒤 활성화하고, 연결은 OAuth 로그인 뒤로 미룬다(`oauthRequired`).
+ *  - 승인: 저장된 URL 이 선언값과 같은지, SSRF·정책을 다시 확인한 뒤 활성화하고 연결한다.
  *  - 연결: 승인 전(draft·archived) 서버는 수동 연결·OAuth 시작이 모두 거절된다 — 승인 전 연결 0.
  *
- * MCP 서버 매처 정책(§8-3, `EXTENSION_MCP_SERVER_POLICY_ENFORCED`)은 설치 때 `collectMcpDrafts` 가, 승인 때
+ * MCP 서버 매처 정책(§8-3, `EXTENSION_MCP_SERVER_POLICY_ENFORCED`)은 설치 계획(`install/plan-mcp`)이, 승인 때
  * `services/extensions/remote-mcp-registration` 의 `checkMcpServerPolicyAtApproval` 이 같은 게이트로 판정한다
  * (거절 코드 `EXTENSION_MCP_SERVER_BLOCKED` — 403).
  *

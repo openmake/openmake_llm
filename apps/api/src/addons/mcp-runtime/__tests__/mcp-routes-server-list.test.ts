@@ -5,7 +5,7 @@ jest.mock('../../../auth', () => ({
     requireAuth: (req: { user?: unknown }, _res: unknown, next: () => void) => { req.user = { id: 'u-1', role: 'user' }; next(); },
     optionalAuth: (_req: unknown, _res: unknown, next: () => void) => next(),
 }));
-const statuses: Array<{ serverId: string; status: string; toolCount: number }> = [];
+const statuses: Array<{ serverId: string; status: string; toolCount: number; error?: string }> = [];
 jest.mock('../index', () => ({ getUnifiedMCPClient: () => ({ getServerRegistry: () => ({ getAllStatuses: () => statuses }) }) }));
 jest.mock('../../../data/models/unified-database', () => ({ getUnifiedDatabase: () => ({ getPool: () => ({}) }) }));
 const rows: unknown[] = [];
@@ -68,6 +68,16 @@ describe('GET /api/mcp/servers — 노출·확장 정보', () => {
         statuses.push({ serverId: 'mcp_g', status: 'connected', toolCount: 2 });
         const res = await request(app).get('/api/mcp/servers');
         expect(res.body.data.servers[0].modelExposure).toMatchObject({ state: 'on_demand' });
+    });
+});
+
+describe('GET /api/mcp/servers — 실패 원인', () => {
+    it('로그인은 원격 서버에만 권한다 — 우리가 띄운 프로세스의 인증 실패는 로그인으로 풀리지 않는다', async () => {
+        rows.push(row({ id: 'mcp_g', user_id: null, visibility: 'global' }), row({ id: 'mcp_r', user_id: null, visibility: 'global', transport_type: 'streamable-http' }));
+        for (const serverId of ['mcp_g', 'mcp_r']) statuses.push({ serverId, status: 'error', toolCount: 0, error: '401 Unauthorized' });
+        const res = await request(app).get('/api/mcp/servers');
+        const codes = Object.fromEntries((res.body.data.servers as Array<{ id: string; connectionErrorCode: string }>).map((s) => [s.id, s.connectionErrorCode]));
+        expect(codes).toEqual({ mcp_g: 'unknown', mcp_r: 'auth_required' });
     });
 });
 

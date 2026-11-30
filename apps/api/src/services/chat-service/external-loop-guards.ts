@@ -10,6 +10,7 @@
 import { createLogger } from '../../utils/logger';
 import { LOOP_DETECTION, AGENT_LOOP_LIMITS } from '../../config/runtime-limits';
 import type { ChatMessage } from '../../llm';
+import { returnsInstructions } from '../../tools/tool-results';
 
 const logger = createLogger('ChatExternalProvider');
 
@@ -49,6 +50,8 @@ export function applyToolOveruseGuard(p: {
     messages: ChatMessage[];
 }): boolean {
     for (const tc of p.toolCalls) {
+        // 지침은 나눠 읽는 것이 정상이다(긴 본문 이어 보기·딸린 파일) — 같은 인자의 반복은 doom-loop 가드가 막는다
+        if (returnsInstructions(tc.name)) continue;
         p.toolUseCounts.set(tc.name, (p.toolUseCounts.get(tc.name) ?? 0) + 1);
     }
     const overusedTool = [...p.toolUseCounts.entries()]

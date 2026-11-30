@@ -8,7 +8,8 @@ import type { UserContext } from '../../tool-contract/types';
 import type { ExtractedArtifact } from '../../llm/artifact-parser';
 import type { ArtifactKind } from '../../data/repositories/artifact-repository';
 import { takeReportSource } from '../chat-service/report-block';
-import { MAX_TOOL_RESULT_CHARS, AGENT_TASK_LIMITS, TOOL_RESULT_TRUNCATION } from '../../config/runtime-limits';
+import { AGENT_TASK_LIMITS, TOOL_RESULT_TRUNCATION } from '../../config/runtime-limits';
+import { toolResultMaxChars } from '../../tools/tool-results';
 import { truncateToolResult } from './tool-result-truncate';
 import { toolContentToText } from '../../tool-contract/tool-content-text';
 import { recordToolResultTruncation } from '../tool-result-truncation-recorder';
@@ -105,20 +106,24 @@ export async function runTool(
     args: Record<string, unknown>,
     userCtx: UserContext,
     /** 상한을 넘는 결과를 작업 공간 파일로 보관(TaskRuntime.spillLargeResult) — 없거나 null 을 돌려주면 종전대로 절단한다. */
-    spill?: (toolName: string, raw: string) => Promise<string | null>,
+    spill?: (toolName: string, raw: string, cap: number) => Promise<string | null>,
     /** (2026-10-22 R4) 작업 중단 신호 — 외부 MCP 호출까지 내려가 진행 중 요청을 끊는다. */
     signal?: AbortSignal,
+    /** 사용자에게 그대로 보일 조각(tool-answers) */
+    onAnswer?: (answer: string) => void,
 ): Promise<string> {
     try {
         const r = await mcp.executeTool(name, args, userCtx, signal ? { signal } : undefined);
+        if (r.answer) onAnswer?.(r.answer);
         // 문자열/JSON 양쪽 모두 캡 적용 — 대형 결과가 통째로 대화에 들어가면
         // 컨텍스트·체크포인트가 부풀어 token_limit abort 로 작업이 실패한다.
         const raw = toolContentToText(r.content);
+        const cap = toolResultMaxChars(name);
         // G3 셰도우 계측 — 절단 발생률/폭 실측 (chunk-요약 도입 판단 게이트, fire-and-forget)
         recordToolResultTruncation({
-            path: 'agent_task', toolName: name, rawChars: raw.length, capChars: MAX_TOOL_RESULT_CHARS,
+            path: 'agent_task', toolName: name, rawChars: raw.length, capChars: cap,
         });
-        const text = (await spill?.(name, raw)) ?? truncateToolResult(raw, MAX_TOOL_RESULT_CHARS, TOOL_RESULT_TRUNCATION.HEAD_RATIO);
+        const text = (await spill?.(name, raw, cap)) ?? truncateToolResult(raw, cap, TOOL_RESULT_TRUNCATION.HEAD_RATIO);
         return r.isError ? `Error: ${text}` : text;
     } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);

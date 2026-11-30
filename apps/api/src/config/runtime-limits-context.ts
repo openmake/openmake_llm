@@ -215,6 +215,8 @@ export const LANGUAGE_THRESHOLDS = {
     LATIN_EN_CONFIDENCE: 0.8,
     /** 기타 라틴 알파벳 언어 신뢰도 */
     LATIN_OTHER_CONFIDENCE: 0.75,
+    /** 라틴 이름·용어가 더 많은 한·일·중 문장의 신뢰도 */
+    MIXED_SENTENCE_CONFIDENCE: 0.75,
     /** 언어 감지 최소 신뢰도 */
     MIN_CONFIDENCE: 0.7,
     /** 짧은 텍스트 판별 임계값 (language-policy 기본값) */

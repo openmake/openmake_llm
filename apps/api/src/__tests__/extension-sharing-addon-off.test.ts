@@ -3,7 +3,7 @@
  *
  * Base 는 add-on 이름을 모르므로 그 add-on 을 매니페스트의 라우트(`/api/users/me/extensions/gallery`)로 찾는다.
  *  - env 로 끄면(`ADDON_BUILTIN_DISABLED`) 그 라우트 셋은 마운트되지 않고 코드도 불러오지 않는다
- *  - 그래도 Base 확장 목록·원본 정책(M2) 403·채팅 설치 도구(import_extension_from_git)의 원본 정책 거절이 그대로 돈다
+ *  - 그래도 Base 확장 목록·설치 API·채팅 설치 도구의 원본 정책(M2) 거절이 그대로 돈다
  *  - 켜져 있으면 게이트(꺼짐 404 · 조직 allowlist 밖 403)를 지나 Base `/:id` 보다 먼저 갤러리를 답한다
  * 채팅·에이전트 작업·아티팩트는 내장 add-on 을 모두 끈 배포 테스트(all-builtin-addons-off·base-only-addons-off)가 고정한다.
  */
@@ -49,7 +49,8 @@ import { listBuiltinAddonDefs } from '../addon-host/builtin-registry';
 import { addonGuard, mountAddonRoutes } from '../addon-host/routes';
 import { loadAddonEntry } from '../addon-host/entry-loader';
 import { createUserExtensionsController } from '../controllers/user-extensions.controller';
-import { importExtensionFromGitTool } from '../tools/extension-ingest-tool';
+import { installRouter } from '../routes/install.routes';
+import { installTool } from '../tools/install-tool';
 import { errorHandler } from '../utils/error-handler';
 import { resetExtensionSourcePolicyState } from '../services/extensions/source-policy';
 
@@ -72,6 +73,7 @@ function baseApp(mountSharing: boolean): express.Express {
         for (const r of SHARING.manifest.entry!.routes!) a.use(r.mountPath, addonGuard(SHARING.id), loadAddonEntry<express.Router>(SHARING, r.module));
     }
     a.use('/api/users/me/extensions', createUserExtensionsController());
+    a.use('/api/install', installRouter);
     a.use(errorHandler);
     return a;
 }
@@ -114,18 +116,21 @@ describe('env 로 끈 배포', () => {
         expect(extRepo.listShared).not.toHaveBeenCalled();
     });
 
-    it('원본 정책(M2)은 그대로 강제된다 — 카탈로그 설치 403, 원격 조회 0', async () => {
+    it('원본 정책(M2)은 그대로 강제된다 — 카탈로그·주소 설치 계획 403, 원격 조회 0', async () => {
         mockGetById.mockResolvedValue({ id: 'c1', url: 'https://github.com/evil/market', enabled: true, plugins: [] });
-        const res = await request(baseApp(false)).post('/api/users/me/extensions/catalog/c1/install').send({ plugin: 'x' });
-        expect(res.status).toBe(403);
-        expect(res.body.error.code).toBe('EXTENSION_SOURCE_BLOCKED');
+        for (const body of [{ catalogId: 'c1', plugin: 'x' }, { address: 'https://github.com/evil/pack' }]) {
+            const res = await request(baseApp(false)).post('/api/install/plans').send(body);
+            expect(res.status).toBe(403);
+            expect(res.body.error.code).toBe('EXTENSION_SOURCE_BLOCKED');
+        }
         expect(mockFetcherFactory).not.toHaveBeenCalled();
     });
 
-    it('채팅 설치 도구도 원본 정책을 지난다 — 차단 원본은 설치 0', async () => {
-        const r = await importExtensionFromGitTool.handler({ gitUrl: 'https://github.com/evil/pack' }, { userId: 'u-1', role: 'user' } as never);
+    it('채팅 설치 도구도 원본 정책을 지난다 — 차단 원본은 계획 0', async () => {
+        const r = await installTool.handler({ address: 'https://github.com/evil/pack' }, { userId: 'u-1', role: 'user' } as never);
         expect(r.isError).toBe(true);
-        expect(r.content.map((c) => ('text' in c ? c.text : '')).join('\n')).toMatch(/EXTENSION_SOURCE_BLOCKED|차단|허용/);
+        expect(r.answer).toBeUndefined();
+        expect(r.content.map((c) => ('text' in c ? c.text : '')).join('\n')).toMatch(/차단|허용/);
         expect(mockFetcherFactory).not.toHaveBeenCalled();
     });
 });

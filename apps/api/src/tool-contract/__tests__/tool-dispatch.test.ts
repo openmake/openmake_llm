@@ -50,6 +50,15 @@ describe('dispatchTool — 내장 도구(외부 런타임 없음)', () => {
         expect(handler).not.toHaveBeenCalled();
     });
 
+    it('실패해도 도구가 사용자에게 보이라고 낸 답변은 남는다', async () => {
+        const failed: MCPToolResult = { content: [{ type: 'text', text: '찾지 못함' }], isError: true };
+        handler.mockResolvedValueOnce({ ...failed, answer: '[설치 화면 열기](/install?address=o%2Fr)' }).mockResolvedValueOnce(failed);
+        const r = await dispatchTool('fake_search', { query: 'x' }, undefined, { builtInTools });
+        const plain = await dispatchTool('fake_search', { query: 'x' }, undefined, { builtInTools });
+        expect([r.isError, r.answer, textOf(r).startsWith('찾지 못함')]).toEqual([true, '[설치 화면 열기](/install?address=o%2Fr)', true]);
+        expect(plain).not.toHaveProperty('answer');
+    });
+
     it('이미 중단된 신호면 훅·핸들러를 하나도 돌리지 않고 aborted 로 돌려준다(#1472)', async () => {
         const pre = jest.fn(() => ({}));
         registerToolHook({ id: 'spy', pre });

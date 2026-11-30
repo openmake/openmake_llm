@@ -1,23 +1,14 @@
 /**
- * MCP server draft 저장소 (Phase 4).
+ * 승인 대기 MCP 서버 저장소 — 사용자 확인 없이 들어온 설치(조직 배포)의 조회·승인·거절.
  *
- * 보안 보장:
- *   - insertDraft 는 항상 status='draft', enabled=false, visibility='user_private' 강제
- *   - approve 는 status='draft' → 'active' (enableImmediately 기본 true)
- *   - reject 는 status='draft' → 'archived'
- *   - 본인 row 또는 admin 만 approve/reject 가능
+ * 승인은 draft → active, 거절은 draft → archived 이고 본인 행 또는 관리자만 바꾼다. 행은 설치 엔진이
+ * 구성요소 저장(`mcp-server-component-store`)으로 만든다.
  *
- * 인덱스 활용:
- *   - listDrafts: idx_mcp_servers_draft_user (user_id, created_at DESC) WHERE status='draft'
- *   - findRecentDraftByHash: idx_mcp_servers_git_source_hash (manifest_meta->>'promptHash')
- *
- * @module data/repositories/mcp-server-draft-repository
+ * @module addons/mcp-runtime/data/mcp-server-draft-repository
  */
-import * as crypto from 'crypto';
 import { BaseRepository } from '../../../runtime-ports/db-access';
-import type { McpServerDraftInput } from '../../../runtime-ports/component-stores';
 import { encryptToken } from '../../../utils/token-crypto';
-import type { EnvInputHint } from '../../../tool-contract/env-placeholder';
+import { isEnvPlaceholder, type EnvInputHint } from '../../../tool-contract/env-placeholder';
 import { assertNoControlEnv } from './mcp-catalog-input';
 
 /**
@@ -32,8 +23,11 @@ function extractSensitiveEnvKeys(manifestMeta: Record<string, unknown> | null): 
     return new Set(hints.filter(h => h?.sensitive === true && typeof h.key === 'string').map(h => h.key));
 }
 
-/** 입력 모양은 구성요소 저장 계약과 같다(`runtime-ports/component-stores.ts`) */
-type InsertDraftInput = McpServerDraftInput;
+/** 선언된 필수 접속 값 중 아직 비어 있거나 자리표시자인 키 */
+export function missingRequiredEnv(manifestMeta: Record<string, unknown> | null, env: Record<string, string>): string[] {
+    const required = (manifestMeta as { requiredEnv?: string[] } | null)?.requiredEnv ?? [];
+    return required.filter((key) => isEnvPlaceholder(env[key]));
+}
 
 interface ApproveInput {
     id: string;
@@ -57,40 +51,13 @@ interface McpServerRow {
     status: 'draft' | 'active' | 'archived';
     manifest_meta: Record<string, unknown> | null;
     catalog_template_id: string | null;
+    extension_id: string | null;
     auto_spawn: boolean;
     created_at: Date;
     updated_at: Date;
 }
 
 export class McpServerDraftRepository extends BaseRepository {
-    async insertDraft(input: InsertDraftInput): Promise<McpServerRow> {
-        const id = `mcp-${crypto.randomUUID().slice(0, 8)}-${Date.now().toString(36)}`;
-        const r = await this.query<McpServerRow>(
-            `INSERT INTO mcp_servers (
-                id, name, transport_type, command, args, env, url,
-                enabled, visibility, user_id, status, manifest_meta,
-                catalog_template_id, auto_spawn, sandbox_network, created_at, updated_at
-             ) VALUES (
-                $1, $2, $3, $4, $5::jsonb, $6::jsonb, $7,
-                FALSE, 'user_private', $8, 'draft', $9::jsonb,
-                NULL, FALSE, COALESCE($10, 'full'), NOW(), NOW()
-             ) RETURNING *`,
-            [
-                id,
-                input.name,
-                input.transportType,
-                input.command ?? null,
-                JSON.stringify(input.args ?? null),
-                JSON.stringify(input.env ?? null),
-                input.url ?? null,
-                input.createdBy,
-                JSON.stringify(input.manifestMeta),
-                input.sandboxNetwork ?? null,
-            ]
-        );
-        return r.rows[0];
-    }
-
     async getById(id: string): Promise<McpServerRow | null> {
         const r = await this.query<McpServerRow>(
             `SELECT * FROM mcp_servers WHERE id=$1 LIMIT 1`,
@@ -108,15 +75,6 @@ export class McpServerDraftRepository extends BaseRepository {
             [userId, limit]
         );
         return r.rows;
-    }
-
-    async countDraftsForUser(userId: string): Promise<number> {
-        const r = await this.query<{ count: string }>(
-            `SELECT COUNT(*)::text AS count FROM mcp_servers
-              WHERE user_id=$1 AND status='draft'`,
-            [userId]
-        );
-        return parseInt(r.rows[0].count, 10);
     }
 
     /**
@@ -181,26 +139,6 @@ export class McpServerDraftRepository extends BaseRepository {
               WHERE id=$1
               RETURNING *`,
             [id]
-        );
-        return r.rows[0] ?? null;
-    }
-
-    /**
-     * windowHours 내 동일 promptHash 의 draft 가 있으면 그 row 반환 (dedupe).
-     */
-    async findRecentDraftByHash(
-        userId: string,
-        promptHash: string,
-        windowHours: number,
-    ): Promise<McpServerRow | null> {
-        const r = await this.query<McpServerRow>(
-            `SELECT * FROM mcp_servers
-              WHERE user_id=$1 AND status='draft'
-                AND manifest_meta->>'promptHash' = $2
-                AND created_at > NOW() - ($3 || ' hours')::INTERVAL
-              ORDER BY created_at DESC
-              LIMIT 1`,
-            [userId, promptHash, windowHours.toString()]
         );
         return r.rows[0] ?? null;
     }

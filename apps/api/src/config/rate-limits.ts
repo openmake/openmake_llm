@@ -194,20 +194,13 @@ export const RL_SKILL_CREATE_SHORT = {
 } as const;
 
 /**
- * MCP server Git ingest (Phase 4) 레이트 리밋.
- *
- * 적용: POST /api/mcp/servers/import-from-git
- * 비용: Git tree fetch + MCPSERVER.md fetch + LLM 컨벤션 audit + DB INSERT.
- *
- * 정책: 사용자당 시간당 N건 (역할별 차등 — 남용 방지). draft 상한 (MCP_INGEST.maxDraftsPerUser=20)
- *       과 함께 이중 보호.
+ * 확장 설치 레이트 리밋 — 계획 한 건마다 원본 저장소를 읽는다. 연결 상태 조회(GET)는 세지 않는다.
  */
-export const RL_MCP_INGEST = {
-    windowMs: 60 * 60 * 1000,  // 1시간
-    limits: {
-        user: Number(process.env.RL_MCP_INGEST_USER) || 15,
-        admin: Number(process.env.RL_MCP_INGEST_ADMIN) || 50,
-    },
+export const RL_INSTALL = {
+    windowMs: WINDOW_15M,
+    ipLimit: Number(process.env.RL_INSTALL_IP) || 120,
+    userLimit: Number(process.env.RL_INSTALL_USER) || 120,
+    planLimit: Number(process.env.RL_INSTALL_PLAN) || 40,
 } as const;
 
 /**
@@ -295,7 +288,7 @@ const _windowMsInvariant = [
     { name: 'RL_API_KEY_MGMT', cfg: RL_API_KEY_MGMT },
     { name: 'RL_SKILL_CREATE', cfg: RL_SKILL_CREATE },
     { name: 'RL_SKILL_CREATE_SHORT', cfg: RL_SKILL_CREATE_SHORT },
-    { name: 'RL_MCP_INGEST', cfg: RL_MCP_INGEST },
+    { name: 'RL_INSTALL', cfg: RL_INSTALL },
     { name: 'RL_PUSH', cfg: RL_PUSH },
     { name: 'RL_ADMIN', cfg: RL_ADMIN },
     { name: 'RL_METRICS', cfg: RL_METRICS },

@@ -16,6 +16,7 @@ import { callAgentTurnWithBudget } from './turn-call';
 import { isHandoffSummary } from './context-handoff';
 import { isFoldedToolResult } from './context-fold';
 import { CONTEXT_FOLD_BATCH } from '../../config/agent-task-context';
+import { contributeBuiltInTools, resetBuiltInToolContributions } from '../../runtime-ports/builtin-tool-contributions';
 import type { ChatMessage } from '../../llm/types';
 
 const call = callAgentTurnWithBudget as jest.Mock;
@@ -48,6 +49,20 @@ describe('callAgentTurnWithContext', () => {
         expect(isFoldedToolResult(c.filter((m) => m.role === 'tool')[0].content)).toBe(true);
         expect(call).toHaveBeenCalledTimes(1);
         expect(call.mock.calls[0][0].conversation).toBe(c);
+    });
+
+    it('불러온 지침은 오래돼도 접지 않는다', async () => {
+        contributeBuiltInTools('test', [{
+            tool: { name: 'read_guide', description: '', inputSchema: { type: 'object', properties: {} } }, handler: async () => ({ content: [] }), returnsInstructions: true,
+        }]);
+        try {
+            const c = conv(6, 2000);
+            const [guide, output] = c.filter((m) => m.role === 'tool');
+            guide.tool_name = 'read_guide';
+            await callAgentTurnWithContext(base(c));
+            expect(isFoldedToolResult(guide.content)).toBe(false);
+            expect(isFoldedToolResult(output.content)).toBe(true);
+        } finally { resetBuiltInToolContributions(); }
     });
 
     it('창을 넘으면 호출 전에 오래된 메시지를 인계 요약으로 바꾼다', async () => {

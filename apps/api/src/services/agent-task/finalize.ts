@@ -49,6 +49,7 @@ import { createLogger } from '../../utils/logger';
 import type { TaskRuntime } from '../task-sandbox/runtime';
 import type { TaskSandboxConfig } from '../../config/task-sandbox';
 import type { ChatMessage } from '../../llm/types';
+import { withToolAnswers } from './tool-answers';
 
 const logger = createLogger('AgentTaskService');
 
@@ -134,7 +135,7 @@ export async function finalizeMaxTurnsExhausted(p: {
     const lastExtracted = extractAndStripArtifacts(applyReportRender(lastRaw));
     const stepNumber = await persistArtifactSteps(p.taskId, lastExtracted.artifacts, p.stepNumber, p.userId);
     await maybePersistCodeDiff(p.taskRuntime, p.sandboxCfg, p.taskId, stepNumber, p.emitStep);
-    await p.update({ status: 'failed', error: 'max_turns_exhausted', result: lastExtracted.cleanedContent || lastRaw });
+    await p.update({ status: 'failed', error: 'max_turns_exhausted', result: withToolAnswers(lastExtracted.cleanedContent || lastRaw, p.conversation) });
     logger.warn(`[AgentTask] 턴 상한 종료(미완주): ${p.taskId} (${p.turnCeiling} 턴) — 재개하려면 max_turns 를 올려 resume 하세요.`);
 }
 
@@ -152,7 +153,7 @@ export async function finalizeTask(input: FinalizeInput): Promise<FinalizeOutcom
         ? (terminateSummary || extracted.cleanedContent || '작업을 완료했습니다.')
         : extracted.cleanedContent;
     const selfReportedIncomplete = rawBody.includes(AGENT_TASK_INCOMPLETE_MARKER);
-    const body = selfReportedIncomplete ? rawBody.replace(AGENT_TASK_INCOMPLETE_MARKER, '').trim() : rawBody;
+    const body = withToolAnswers(selfReportedIncomplete ? rawBody.replace(AGENT_TASK_INCOMPLETE_MARKER, '').trim() : rawBody, input.conversation);
     // C형 후단 판정: 실제 실행 증거가 있으면 자기신고도 대조한다. 확실한 달성 판정만 신고를 뒤집는다.
     const reviewIncomplete = selfReportedIncomplete && AGENT_TASK_LIMITS.GOAL_JUDGE_ENABLED && !!toolEvidence?.trim();
 

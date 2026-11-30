@@ -10,11 +10,9 @@
 import type { AddonRuntimeHandle } from '../../addon-host';
 import { registerToolRuntime } from '../../runtime-ports/tool-runtime';
 import { contributeBuiltInTools } from '../../runtime-ports/builtin-tool-contributions';
-import type { MCPToolDefinition } from '../../tool-contract/types';
 import { createLogger } from '../../utils/logger';
 import { mcpToolRuntime } from './runtime';
 import { mcpMetaTools } from './mcp-meta-tools';
-import { importMcpServerFromGitTool } from './mcp-server-ingest-tool';
 import { registerMcpInstallHints } from '../../runtime-ports/mcp-install-hints';
 import { mcpInstallHints } from './install-hints';
 import { registerMcpCatalogDraftWriter } from '../../runtime-ports/mcp-catalog-templates';
@@ -28,10 +26,7 @@ export async function startMcpRuntime(): Promise<AddonRuntimeHandle> {
     registerMcpInstallHints(mcpInstallHints);
     // 다른 add-on 의 "카탈로그로 올리기"(꺼진 초안) — 카탈로그 표는 이 add-on 만 쓴다
     registerMcpCatalogDraftWriter((input) => writeMcpCatalogDraft(input));
-    contributeBuiltInTools('mcp-runtime', [
-        ...mcpMetaTools,
-        importMcpServerFromGitTool as MCPToolDefinition,
-    ]);
+    contributeBuiltInTools('mcp-runtime', mcpMetaTools);
     logger.info('MCP Tool Runtime 등록 완료');
 
     // 외부 서버 연결·샌드박스 점검은 실패해도 서비스가 계속 뜬다(fail-open) — 호스트가 오류를 로그로 남긴다.
