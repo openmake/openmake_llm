@@ -59,7 +59,7 @@
     ],
     "devDependencies": {
         "@playwright/test": "^1.65.1",
-        "@types/node": "^26.6.6",
+        "@types/node": "^26.6.11",
         "@types/nodemailer": "^8.0.2",
         "@types/supertest": "^7.2.1",
         "autocannon": "^9.0.0",
@@ -72,7 +72,7 @@
         "ts-json-schema-generator": "^2.10.0",
         "typescript": "^6.0.3",
         "typescript7": "npm:typescript@^7.0.2",
-        "typescript-eslint": "^8.73.0"
+        "typescript-eslint": "^8.74.0"
     },
     "overrides": {
         "@hono/node-server": "^2.1.3",
