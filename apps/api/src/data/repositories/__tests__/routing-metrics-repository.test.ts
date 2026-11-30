@@ -30,7 +30,7 @@ describe('RoutingMetricsRepository', () => {
         expect(row.exposed_turns).toBe('58');
         const [sql, params] = (pool.query as jest.Mock).mock.calls[0];
         expect(sql).toMatch(/WHERE addon_tool_intent OR task_delegate_intent/);
-        expect(sql).not.toMatch(/discussion_intent/); // 구 열(086)은 DROP 예정 — 읽으면 안 된다
+        expect(sql).not.toMatch(/discussion_intent/); // 구 열(086)은 216 이 지웠다 — 읽으면 안 된다
         expect(sql).toMatch(/cardinality\(tools_exposed\) > 0/);
         expect(sql).toMatch(/tool_called IS NOT NULL/);
         expect(sql).toMatch(/\$1 \|\| ' days'/);

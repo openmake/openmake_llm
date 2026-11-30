@@ -5,7 +5,7 @@
  * 풀은 연결 1개·유휴 종료 없음이라 TEMP 표(구 열을 DROP 한 뒤의 열 구조)가 같은 연결에서 실제 표를 가린다 — 실제 표는 건드리지 않는다.
  * 전제: TEMP 표는 세션(연결) 범위라 풀을 `max:1`·`idleTimeoutMillis:0`(pg-pool 에서 0 = 유휴 종료 없음)으로 한 연결에 고정해야 보인다.
  * 구 열 discussion_intent(086)가 없는 표에서 적재(fire-and-forget 이라 폴링 대기)와 지표 집계가 모두 동작해야 한다 —
- * 다음 배포의 DROP COLUMN 이 안전하다는 근거.
+ * 마이그레이션 216 의 DROP COLUMN 뒤에도 동작한다는 근거.
  */
 import type { Pool } from 'pg';
 
