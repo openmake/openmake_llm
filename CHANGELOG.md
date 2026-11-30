@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.158.1](https://github.com/openmake/openmake_llm/compare/v1.158.0...v1.158.1) (2026-11-30)
+
+
+### 🐛 버그 수정
+
+* **pipeline:** 1 MiB 를 넘는 GitHub 응답과 잠금 파일에서 자동화가 멈추지 않게 한다 ([19c10cb](https://github.com/openmake/openmake_llm/commit/19c10cb4712ece8a8060dc0e01510d618f591457))
+* **release:** 운영 릴리스 게이트가 설치 경로의 심볼릭 링크와 무관하게 검사한다 ([60cd6b2](https://github.com/openmake/openmake_llm/commit/60cd6b24f1307b08ddad75a4da6baad50da75544))
+
 ## [1.158.0](https://github.com/openmake/openmake_llm/compare/v1.157.7...v1.158.0) (2026-11-30)
 
 
