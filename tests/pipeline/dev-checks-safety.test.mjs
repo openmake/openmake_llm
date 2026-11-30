@@ -40,7 +40,10 @@ for (const mode of ['timeout', 'abort']) test(`${mode} kills TERM-ignoring desce
     const promise = runCommand(process.execPath, ['-e', leaderCode], { timeoutMs: mode === 'timeout' ? 400 : 10000, graceMs: 100, signal: controller.signal, stdio: 'ignore' });
     const rejection = assert.rejects(promise, mode === 'timeout' ? /timed out/ : /aborted/);
     for (let i = 0; i < 100; i++) {
-      try { pid = Number(await readFile(pidFile)); break; } catch { await new Promise(resolve => setTimeout(resolve, 10)); }
+      // 파일이 만들어지고 내용이 적히기 전에 읽으면 빈 값(0)이다 — 값이 있을 때까지 기다린다.
+      try { pid = Number(await readFile(pidFile)); } catch { pid = undefined; }
+      if (pid) break;
+      await new Promise(resolve => setTimeout(resolve, 10));
     }
     assert.ok(pid, 'descendant started');
     if (mode === 'abort') controller.abort(new Error('aborted by test'));
