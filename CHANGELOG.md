@@ -1,5 +1,29 @@
 # Changelog
 
+## [1.158.0](https://github.com/openmake/openmake_llm/compare/v1.157.7...v1.158.0) (2026-11-30)
+
+
+### ✨ 기능
+
+* **mcp:** 실행 이미지에 Chrome 을 넣어 chrome-devtools 가 실제로 동작하게 하고 경로 변수 함수를 포트로 옮긴다 ([9309d49](https://github.com/openmake/openmake_llm/commit/9309d49628d4a5bdcb643856f24da85befde0a51))
+* **mcp:** 커넥터 카탈로그에 로그인 없는 context7 원격 주소를 추가한다 ([a04562b](https://github.com/openmake/openmake_llm/commit/a04562b0a67a8d88077b5d7789e2b05e7184a145))
+
+
+### 🐛 버그 수정
+
+* **chat:** 긴 글의 언어 판정이 글을 한 번만 훑는다 ([fa58447](https://github.com/openmake/openmake_llm/commit/fa5844717fc3140ac960eebdf438ee231511cca5))
+* **deps:** bump nginx in /infra/artifact-viewer ([03248c0](https://github.com/openmake/openmake_llm/commit/03248c03c0605469b3c629afe0ade19966189506))
+* **deps:** bump redis from 8.10.3-alpine to 8.12.0-alpine in /infra ([128c256](https://github.com/openmake/openmake_llm/commit/128c25601abf88a55f2afc36e758bb2a7fe8562b))
+* **deps:** bump the minor-and-patch group with 10 updates ([6a8279f](https://github.com/openmake/openmake_llm/commit/6a8279fe40b327a602663c12da7d10fe4e57fc20))
+* **deps:** litellm 1.110.2 → 1.111.1 ([e4c773c](https://github.com/openmake/openmake_llm/commit/e4c773c7094b84316bec9c16ebf31e7e25d7d8ca))
+* **env:** openmake_llm.sh restart 가 화면 서버(openmake-next)도 함께 다시 띄우게 한다 ([d1830bf](https://github.com/openmake/openmake_llm/commit/d1830bfb888919004cc46d611eefd7366659190d))
+* **mcp:** 확장으로 설치한 MCP 서버의 로그인·시작 실패를 고치고 원인을 보여준다 ([a2f989b](https://github.com/openmake/openmake_llm/commit/a2f989b10751a8e628cc1beb93bb1138c774edb1))
+
+
+### ♻️ 리팩터링
+
+* **metrics:** discussion_intent 구 열의 코드 참조를 제거한다 ([d5c53d2](https://github.com/openmake/openmake_llm/commit/d5c53d228b18e331073f0785505c210e034756dc))
+
 ## [1.157.7](https://github.com/openmake/openmake_llm/compare/v1.157.6...v1.157.7) (2026-11-29)
 
 
