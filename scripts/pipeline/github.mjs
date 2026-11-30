@@ -68,7 +68,9 @@ export function metadataOnly(before, after, path, allowed, lockWorkspaces = []) 
     }
 }
 const semver = value => typeof value === 'string' && /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.test(value);
-const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
+// 기본값 1 MiB 로는 큰 PR 의 응답(patch 포함)과 큰 잠금 파일을 읽다가 ENOBUFS 로 죽는다.
+const MAX_OUTPUT = 64 * 1024 * 1024;
+const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: MAX_OUTPUT }).trim();
 function blob(ref, path) {
     try {
         return git('show', `${ref}:${path}`);
@@ -122,7 +124,7 @@ export async function orchestrate(mode, commandGh, wait = sleep) {
     if (!/^[\w.-]+\/[\w.-]+$/.test(repo || '')) {
         throw new Error('GITHUB_REPOSITORY is required');
     }
-    const gh = commandGh || ((args) => execFileSync('gh', args, { encoding: 'utf8', env: { ...process.env, GH_TOKEN: token, GH_REPO: repo } }).trim());
+    const gh = commandGh || ((args) => execFileSync('gh', args, { encoding: 'utf8', maxBuffer: MAX_OUTPUT, env: { ...process.env, GH_TOKEN: token, GH_REPO: repo } }).trim());
     const api = (path) => JSON.parse(gh(['api', `repos/${repo}/${path}`]));
     const branch = (name) => api(`branches/${name}`).commit.sha;
     const ci = (sha, event) => latestCI(api(`actions/workflows/ci.yml/runs?head_sha=${sha}&event=${event}&per_page=100`).workflow_runs, sha);
