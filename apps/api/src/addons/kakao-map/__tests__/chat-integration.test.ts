@@ -9,15 +9,16 @@ import { appendDeterministicBlocks } from '../../../services/chat-service/extern
 
 const tool = (name: string) => ({ type: 'function' as const, function: { name, description: name, parameters: { type: 'object' as const, properties: {} } } });
 const KAKAO_TOOLS = [tool('kakao::search-places'), tool('kakao::find-route'), tool('web_search')];
+const TURN = { toolNames: KAKAO_TOOLS.map((t) => t.function.name), artifact: false };
 const BLOCK = '```kakaomap\n{"places":[{"name":"광화문","lat":37.57,"lng":126.97}]}\n```';
 
 afterEach(() => __setChatTurnIntegrationsForTest(null));
 
 describe('의도와 도구 강제', () => {
     it('지도 의도면 장소 검색을, 길찾기 의도면 경로 도구를 강제 포함한다', () => {
-        expect(kakao.forceIncludeTools!('강남역 근처 카페 지도')).toEqual([{ nameIncludes: 'search-places', reason: '지도 의도' }]);
-        expect(kakao.forceIncludeTools!('서울역까지 가는 길 알려줘').map(t => t.nameIncludes)).toContain('find-route');
-        expect(kakao.forceIncludeTools!('파이썬 정렬 알고리즘 설명해줘')).toEqual([]);
+        expect(kakao.forceIncludeTools!('강남역 근처 카페 지도', TURN)).toEqual([{ nameIncludes: 'search-places', reason: '지도 의도' }]);
+        expect(kakao.forceIncludeTools!('서울역까지 가는 길 알려줘', TURN).map(t => t.nameIncludes)).toContain('find-route');
+        expect(kakao.forceIncludeTools!('파이썬 정렬 알고리즘 설명해줘', TURN)).toEqual([]);
     });
 
     it('첫 턴 강제는 길찾기가 지도보다 우선한다', () => {

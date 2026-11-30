@@ -74,9 +74,9 @@ export async function builtinToolDefinitions(): Promise<ToolDefinition[]> {
 export async function exposedToolsFor(c: ToolSelectionCase, builtIns: ToolDefinition[]): Promise<{ names: string[]; forced?: string }> {
     const { filterRestrictedTools } = await import('../services/chat-service/tool-restrictions');
     const { selectTurnTools } = await import('../services/chat-service/chat-tool-selection');
-    const { buildExternalToolPlan, detectOrchestrationIntents } = await import('../services/chat-service/external-tool-plan');
+    const { buildExternalToolPlan, detectOrchestrationIntents, isArtifactIntentTurn } = await import('../services/chat-service/external-tool-plan');
     const allTools = filterRestrictedTools(builtIns, c.role ?? 'user');
-    const allowedTools = selectTurnTools({ allTools, merged: [], userMcpAutoOn: [], message: c.query });
+    const allowedTools = selectTurnTools({ allTools, merged: [], userMcpAutoOn: [], message: c.query, artifactTurn: isArtifactIntentTurn({ message: c.query }) });
     const plan = buildExternalToolPlan({
         allowedTools,
         req: { message: c.query } as never,

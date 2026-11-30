@@ -43,7 +43,7 @@ import { resolveMemoryLearning } from './memory-policy';
 import type { RequestContext } from './request-context';
 import { resolveSourceNumberBase } from '../../tools/web-search/format-sources';
 import { recordOrchestrationDispatch } from './orchestration-shadow-recorder';
-import { detectOrchestrationIntents } from './external-tool-plan';
+import { detectOrchestrationIntents, isArtifactIntentTurn } from './external-tool-plan';
 import { detectInstallIntent, previousAnswerOf } from './install-intent';
 import { CHAT_RESULT_PROCESSORS, runResultProcessors } from '../../chat/processors';
 import { decideEgress } from '../../config/egress-policy';
@@ -98,6 +98,7 @@ export async function runMessagePipeline(svc: ChatService,
         },
         message: req.message,
         previousAnswer: previousAnswerOf(req.history),
+        artifactTurn: isArtifactIntentTurn(req),
         // API Key 요청에서 enabledTools 미전달 시 내장 MCP 도구 비활성화(외부 서비스는 자체 도구 체계 사용)
         enabledTools: req.apiKeyId && !enabledTools ? {} : enabledTools,
         contextRefs: req.contextRefs,

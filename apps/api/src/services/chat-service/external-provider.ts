@@ -25,7 +25,7 @@ import { captureReplay } from '../../observability/replay-capture';
 import { createToolBatchState, runToolCallBatch } from './external-tool-batch';
 import { applyWallClockGuard, applyToolOveruseGuard } from './external-loop-guards';
 import { isOrchestrationTool } from './orchestration-dispatch';
-import { findAskUserCall, formatAskUserQuestion } from './ask-user';
+import { ASK_USER_TOOL_NAME, findAskUserCall, formatAskUserQuestion } from './ask-user';
 import type { ChatMessageRequest } from '../chat-service-types';
 import type { ResolvedProvider } from '../../providers/provider-router';
 
@@ -296,6 +296,12 @@ export async function runExternalStream(
                 onToken(`${separator}${question}`, undefined);
                 result = { ...result, content: `${result.content || ''}${separator}${question}`, toolCalls: [], finishReason: 'stop' };
                 break;
+            }
+            // 질문이 아닌 글로 ask_user 만 부른 턴은 산출물을 쓰려던 턴이다 — 그 호출을 버리고 도구 없이 다시 쓰게 한다(도구를 켜 두면 절반이 또 부른다).
+            if (result.toolCalls.every((tc) => tc.name === ASK_USER_TOOL_NAME)) {
+                logger.warn(`[AskUser] 질문이 아닌 호출 — 도구 비활성 턴으로 다시 작성 (turn ${turn + 1})`);
+                suppressTools = true;
+                continue;
             }
 
             // 동일 도구 배치 연속 반복 감지 (name + args hash 정렬 후 비교)
