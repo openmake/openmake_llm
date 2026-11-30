@@ -60,6 +60,16 @@
     "defaultEnabled": true
   },
   {
+    "id": "mcp-context7-remote",
+    "displayName": "Context7 (원격, 로그인 없음)",
+    "description": "Context7 공식 원격 MCP — 라이브러리·프레임워크의 최신 버전 문서와 코드 예제를 질의 시점에 조회(resolve-library-id → query-docs). 로그인·API 키 없이 사용하며 익명 사용 한도는 공개돼 있지 않음.",
+    "transportType": "streamable-http",
+    "urlTemplate": "https://mcp.context7.com/mcp",
+    "argsSchema": {},
+    "envSchema": {},
+    "defaultEnabled": true
+  },
+  {
     "id": "mcp-datago-fsc",
     "displayName": "공공데이터 · 금융위원회 기업 재무정보",
     "description": "법인등록번호로 기업의 요약 재무제표·재무상태표·손익계산서를 조회(get_summary_financial_statement/get_balance_sheet/get_income_statement/search_company_financial_info). data.go.kr 인증키 + 「금융위원회_기업 재무정보」 활용신청 필요.",
