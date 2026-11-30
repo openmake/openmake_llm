@@ -555,3 +555,15 @@ describe('detectLanguage — 한글 자모만 있는 입력 (2026-09-11 "ㅎㅇ"
         expect(detectLanguage('hi').language).toBe('en');
     });
 });
+describe('preprocess — 긴 입력', () => {
+    test.each([['a@', 2_000], ['{"m":"u@e"},', 600], ['a', 80_000], ['これは', 30_000], ['a.', 40_000], ['a::', 30_000], ['::', 40_000], [' ', 80_000], ['\n', 80_000]])(
+        '한 번만 훑는다: %j 를 %d 번', (unit, times) => {
+            const started = Date.now();
+            preprocessTextForLanguageDetection(unit.repeat(times));
+            expect(Date.now() - started).toBeLessThan(1_000);
+        });
+    test('이메일은 종전처럼 낱말째 걷어낸다', () => {
+        expect(preprocessTextForLanguageDetection('<user@example.com> 과 @scope/pkg@1.0, a@b@c.d 를 본다')).toBe('과 를 본다');
+        expect(preprocessTextForLanguageDetection('user@example @mention a@.b')).toBe('user@example @mention a@.b');
+    });
+});

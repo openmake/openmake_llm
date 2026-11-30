@@ -281,6 +281,15 @@ const DEFAULT_LANGUAGE_POLICY: LanguagePolicyConfig = {
 // ============================================================
 
 /**
+ * 이메일처럼 생긴 낱말인가 — `\S+@\S+\.\S+` 과 같은 판정을 낱말을 한 번만 훑어서 한다.
+ * 그 정규식은 띄어쓰기 없는 긴 글(base64·JSON·일본어)을 글자마다 다시 훑는다.
+ */
+function isEmailLike(word: string): boolean {
+    const at = word.indexOf('@', 1);
+    return at > 0 && word.lastIndexOf('.', word.length - 2) >= at + 2;
+}
+
+/**
  * 텍스트에서 코드블록과 URL을 제거하여 순수 자연어 텍스트만 추출
  */
 export function preprocessTextForLanguageDetection(text: string): string {
@@ -291,13 +300,13 @@ export function preprocessTextForLanguageDetection(text: string): string {
         // URL 제거
         .replace(/https?:\/\/[^\s]+/g, '')
         // 이메일 제거
-        .replace(/\S+@\S+\.\S+/g, '')
+        .replace(/\S+/g, (word) => isEmailLike(word) ? '' : word)
         // 코드 식별자 제거 — MCP 도구명(server::tool)·파일명/패키지명(route.ts, Next.js, @scope/pkg)·
         // kebab/snake 식별자(resolve-library-id, max_tokens)·경로(app/api/hello). 자연어가 아닌데 라틴
         // 문자 수를 부풀려 한국어 질문을 영어로 오판했다(2026-09-05 실측: "context7::resolve-library-id 와
         // … Next.js … route.ts … 보여줘" → en 0.80). 백틱 없이 쓰인 식별자를 잡는 것이 목적이라
         // 일반 영단어(App Router)는 남긴다.
-        .replace(/[A-Za-z0-9_@.\/-]*::[A-Za-z0-9_.\/-]+/g, ' ')
+        .replace(/(?<![A-Za-z0-9_@.\/-])[A-Za-z0-9_@.\/-]*(?:::[A-Za-z0-9_.\/-]+)+/g, ' ')
         .replace(/(?:^|\s)@?[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_.-]+)+(?=\s|$|[,.!?)\]])/g, ' ')
         .replace(/\b[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z][A-Za-z0-9]*)+\b/g, ' ')
         .replace(/\b[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)+\b/g, ' ')
