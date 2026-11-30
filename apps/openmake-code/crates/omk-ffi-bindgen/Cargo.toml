@@ -9,7 +9,7 @@ publish.workspace = true
 
 [dependencies]
 # omk-ffi 와 같은 판 글자.
-uniffi = { version = "=0.32.2", features = ["cli"] }
+uniffi = { version = "=0.33.0", features = ["cli"] }
 
 [lints]
 workspace = true
