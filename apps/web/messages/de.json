@@ -1418,7 +1418,9 @@
       "timeout": "Zeitüberschreitung bei der Verbindung",
       "protocol": "Fehler in der MCP-Protokollantwort",
       "sandbox_required": "Sandbox erforderlich — Benutzer-MCP-Server benötigen die Docker-Sandbox (wenden Sie sich an Ihren Administrator)",
-      "unknown": "Verbindung fehlgeschlagen — für Details den Mauszeiger darüber bewegen"
+      "process_exited": "Der Server wurde beim Start beendet",
+      "plugin_var_unsupported": "Verwendet eine hier nicht unterstützte Plugin-Pfadvariable und kann nicht ausgeführt werden",
+      "unknown": "Verbindung fehlgeschlagen"
     },
     "disabledLabel": "Deaktiviert",
     "disable": "Deaktivieren",

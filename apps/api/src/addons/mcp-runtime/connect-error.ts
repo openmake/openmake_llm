@@ -8,8 +8,38 @@
 import {
     MCP_CONNECT_ERROR_RULES,
     MCP_CONNECT_ERROR_MAX_CHARS,
+    MCP_STDERR_CAUSE_RE,
+    MCP_STDERR_NOISE_RE,
+    MCP_STDERR_SUMMARY_MAX_CHARS,
     type McpConnectErrorCode,
 } from '../../config/mcp-connect-errors';
+import { redactSecrets } from '../../utils/redact';
+
+/** 오류 문구와 서버 출력(stderr) 요약의 경계 — 분류는 앞부분만 본다(출력 속 '403' 등이 원인 코드를 바꾸지 않게). */
+const STDERR_MARK = ' — stderr: ';
+/** 이보다 짧은 env 값은 가리지 않는다 — 'true'·'1' 까지 지우면 문구가 망가진다 */
+const ENV_MASK_MIN_CHARS = 6;
+
+/** 서버 출력 끝부분에서 원인 줄만 추린다. 자격증명과 이 서버의 env 값은 가린다. */
+function summarizeStderr(tail: string, env: Record<string, string> = {}): string {
+     
+    let text = tail.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '');
+    // 긴 값부터 — 짧은 값이 긴 값의 일부면 먼저 가려져 나머지 조각이 남는다
+    const secrets = Object.values(env).filter((v) => v && v.length >= ENV_MASK_MIN_CHARS).sort((a, b) => b.length - a.length);
+    for (const v of secrets) text = text.split(v).join('***');
+    const lines = redactSecrets(text).split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !MCP_STDERR_NOISE_RE.test(l));
+    const causes = lines.filter((l) => MCP_STDERR_CAUSE_RE.test(l));
+    const picked = causes.length > 0 ? causes.join(' | ').slice(0, MCP_STDERR_SUMMARY_MAX_CHARS) : lines.join(' | ').slice(-MCP_STDERR_SUMMARY_MAX_CHARS);
+    return picked.trim();
+}
+
+/** 연결 실패 오류에 서버 출력 요약을 붙인다 — 출력이 없으면(원격 서버 등) 원래 오류 그대로. */
+export function withStderrCause(error: unknown, tail: string, env?: Record<string, string>): unknown {
+    const summary = summarizeStderr(tail, env);
+    if (!summary) return error;
+    const base = error instanceof Error ? error.message : String(error ?? '');
+    return Object.assign(new Error(`${base}${STDERR_MARK}${summary}`, { cause: error }), { code: (error as { code?: unknown } | null)?.code });
+}
 
 interface ClassifiedConnectError {
     /** 원인 코드 — 프론트 i18n 키로 쓰인다 */
@@ -32,8 +62,10 @@ export function classifyConnectError(error: unknown): ClassifiedConnectError {
         return { code: 'auth_required', message: (raw.trim() || 'OAuth 로그인이 필요합니다').slice(0, MCP_CONNECT_ERROR_MAX_CHARS) };
     }
     const message = raw.trim().slice(0, MCP_CONNECT_ERROR_MAX_CHARS);
-    const rule = MCP_CONNECT_ERROR_RULES.find((r) => r.pattern.test(raw));
-    return { code: rule?.code ?? 'unknown', message };
+    const mark = raw.indexOf(STDERR_MARK);
+    const own = mark >= 0 ? raw.slice(0, mark) : raw;
+    const rule = MCP_CONNECT_ERROR_RULES.find((r) => r.pattern.test(own));
+    return { code: rule?.code ?? (mark >= 0 ? 'process_exited' : 'unknown'), message };
 }
 
 /**

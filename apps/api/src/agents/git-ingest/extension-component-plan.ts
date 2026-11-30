@@ -9,6 +9,7 @@ import { parseMcpJsonFile, type NormalizedMcpServer } from './extension-manifest
 import { ADDON_PERMISSIONS, hasAddonPermission } from '../../config/addon-permissions';
 import { EXTENSION_INGEST } from '../../config/constants';
 import { PLUGIN_COMPONENT_LIMITS } from '../../config/skill-compat';
+import { unsupportedPluginVars } from '../../runtime-ports/plugin-path-vars';
 import type { ComponentContext } from './extension-components';
 
 /** 설치할 `commands/<name>.md` 경로(상한 적용) — 설치·미리보기 공용. 상한 초과는 ctx.warnings 에 남긴다. */
@@ -62,6 +63,10 @@ export async function planMcpEntries(
     if (mcpEntries.length > EXTENSION_INGEST.maxMcpServersPerExtension) {
         ctx.warnings.push(`MCP_SERVERS_TRUNCATED: ${mcpEntries.length}개 중 ${EXTENSION_INGEST.maxMcpServersPerExtension}개만 설치`);
         mcpEntries = mcpEntries.slice(0, EXTENSION_INGEST.maxMcpServersPerExtension);
+    }
+    for (const entry of mcpEntries) {
+        const names = unsupportedPluginVars([entry.command ?? '', ...(entry.args ?? []), ...Object.values(entry.env ?? {})].map(String));
+        if (names.length > 0) ctx.warnings.push(`MCP_PLUGIN_VAR_UNSUPPORTED: MCP 서버 '${entry.name}' 는 ${names.join(', ')} 경로가 필요해 이 서버에서는 연결되지 않습니다(번들 파일·프로젝트 폴더가 실행 환경에 없음)`);
     }
     return mcpEntries;
 }
