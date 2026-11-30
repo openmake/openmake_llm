@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 // Read-only activation audit. Secret values are never requested or printed.
 import { execFileSync } from 'node:child_process';
-import { resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { isEntrypoint } from '../ci/entrypoint.mjs';
 const CI = 'CI Gate (Test → Build → Size → Lint)';
 export function readiness({ repository, secrets, branches, workflows, defaultBranchFiles = [] }) {
     const checks = [
@@ -24,6 +23,6 @@ function main() {
     console.log(JSON.stringify(result, null, 2));
     process.exitCode = result.status === 'configured' ? 0 : 1;
 }
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isEntrypoint(import.meta.url)) {
     try { main(); } catch { console.error('Cannot audit GitHub activation: check repository name and read permissions for secrets metadata, protection and workflows. No settings changed.'); process.exitCode = 1; }
 }

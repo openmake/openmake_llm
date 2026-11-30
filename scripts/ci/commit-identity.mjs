@@ -13,8 +13,7 @@
  *   ... [--exclude <ref>]...   # 그 ref 에서 닿는 커밋은 뺀다(빈 값은 무시) — dev 쪽 검사가 main 커밋을 다시 판정하지 않게
  */
 import { execFileSync } from 'node:child_process';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { isEntrypoint } from './entrypoint.mjs';
 
 const ALLOWED = [
     /^(?:\d+\+)?[A-Za-z0-9-]+(?:\[bot\])?@users\.noreply\.github\.com$/,
@@ -57,7 +56,7 @@ export function checkIdentities(rows, forbiddenNames = []) {
 
 const FIELD_KO = { author: '작성자 메일', committer: '커미터 메일', trailer: '트레일러 메일·이름', name: '작성자·커미터 이름' };
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+if (isEntrypoint(import.meta.url)) {
     const positional = [];
     const excludes = [];
     const argv = process.argv.slice(2);

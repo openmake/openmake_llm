@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { selectE2E } from './feature-checks-e2e.mjs';
+import { isEntrypoint } from './entrypoint.mjs';
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 const manifest = JSON.parse(readFileSync(new URL('./feature-checks.manifest.json', import.meta.url)));
 // Jest bootstrap files are imported by no test, yet every apps/api suite runs through them: a change selects every suite.
@@ -207,7 +208,7 @@ export function runFeatures(files, options = {}) {
   }
   return { selection, relatedTests: [...tests].map(path => relative(root, path)), typeOnly, ...(hostSetup ? { hostSetup } : {}), ...(desktopHelper ? { desktopHelper } : {}) };
 }
-const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+const isMain = isEntrypoint(import.meta.url);
 if (isMain && process.argv[2] === '--select-only') {
   try {
     const sha = process.argv[3];

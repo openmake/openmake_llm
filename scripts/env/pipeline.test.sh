@@ -170,7 +170,18 @@ printf '{"version":"1.0.0","dependencies":{"x":"2"}}\n' > "$fixture/package.json
 command git -C "$fixture" add .; command git -C "$fixture" -c user.name=t -c user.email=t@e commit -qm unsafe
 printf '{"version":"1.0.0","dependencies":{"x":"1"}}\n' > "$fixture/package.json"
 command git -C "$fixture" add .; command git -C "$fixture" -c user.name=t -c user.email=t@e commit -qm revert
-[[ -n "$(release_gate_offending "$fixture" "$base" HEAD)" ]] || { echo 'FAIL: reverted dependency change accepted'; exit 1; }
+if release_gate_offending "$fixture" "$base" HEAD >/dev/null; then echo 'FAIL: reverted dependency change accepted'; exit 1; fi
+# 설치 경로가 심볼릭 링크여도(운영 호스트가 그렇다) 검사가 실제로 돈다 — 막을 것은 막고 통과할 것은 통과시킨다.
+ln -s "$HERE/../.." "$TMP/linked"
+if ( SCRIPT_DIR="$TMP/linked/scripts/env"; release_gate_offending "$fixture" "$base" HEAD >/dev/null ); then echo 'FAIL: unsafe range accepted through a symlinked install'; exit 1; fi
+rel="$OMK_ROOT/rel/llm"; approved="$(command git -C "$rel" rev-parse HEAD~2)"; released="$(command git -C "$rel" rev-parse HEAD~1)"
+( SCRIPT_DIR="$TMP/linked/scripts/env"; release_gate_offending "$rel" "$approved" "$released" ) || { echo 'FAIL: release metadata blocked through a symlinked install'; exit 1; }
+# 검사기가 그 범위를 통과했다고 적지 않으면 종료 코드 0 이어도 막는다.
+mkdir -p "$TMP/silent/pipeline" "$TMP/silent/env"
+printf '' > "$TMP/silent/pipeline/github.mjs"
+if ( SCRIPT_DIR="$TMP/silent/env"; release_gate_offending "$rel" "$approved" "$released" >/dev/null ); then echo 'FAIL: silent checker accepted'; exit 1; fi
+printf 'console.log("Metadata gate passed a..b");\n' > "$TMP/silent/pipeline/github.mjs"
+if ( SCRIPT_DIR="$TMP/silent/env"; release_gate_offending "$rel" "$approved" "$released" >/dev/null ); then echo 'FAIL: proof for another range accepted'; exit 1; fi
 [[ "$(pm2_names staging)" == *'omk-pipeline-staging'* ]] || { echo 'FAIL: reset/status do not manage pipeline schedule'; exit 1; }
 # Update failures cannot fall through to smoke/success, even in conditional callers.
 release_gate_check() { return 0; }
