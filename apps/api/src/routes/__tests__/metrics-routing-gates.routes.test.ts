@@ -1,6 +1,5 @@
 /**
- * GET /api/metrics/routing/gates — 사용자 토글 턴 표(toggles[])는 호환 기간(PR-H1-1)에 중립 필드
- * addonToolIntentTurns 와 구 필드 discussionIntentTurns 를 같은 값으로 함께 낸다(웹 관리자 화면은 PR-H1-2 에서 옮긴다).
+ * GET /api/metrics/routing/gates — 사용자 토글 턴 표(toggles[])는 중립 필드 addonToolIntentTurns 만 낸다.
  * asyncHandler 는 promise 를 기다리지 않으므로 라우터 스택의 마지막 핸들러를 직접 호출하고 흘려보낸다.
  */
 const repo = {
@@ -10,7 +9,7 @@ const repo = {
     })),
     getOrchestrationByTool: jest.fn(async () => []),
     getOrchestrationToggleRecall: jest.fn(async () => [
-        { user_mode: 'mode-a', turns: '5', addon_tool_intent_turns: '3', discussion_intent_turns: '3', task_delegate_intent_turns: '1' },
+        { user_mode: 'mode-a', turns: '5', addon_tool_intent_turns: '3', task_delegate_intent_turns: '1' },
     ]),
     getTailShadowSummary: jest.fn(async () => ({
         total_decisions: '0', tail_decisions: '0', labeled_decisions: '0',
@@ -38,11 +37,11 @@ function mockRes() {
     return res;
 }
 
-it('toggles[] 에 addonToolIntentTurns 와 discussionIntentTurns 가 같은 값으로 나온다', async () => {
+it('toggles[] 에 중립 필드 addonToolIntentTurns 만 나온다', async () => {
     const res = mockRes(); const next = jest.fn();
     await handler('/routing/gates')({ query: {} }, res, next);
     expect(next).not.toHaveBeenCalled();
     expect(res.body.data.orchestration.toggles).toEqual([
-        { userMode: 'mode-a', turns: 5, addonToolIntentTurns: 3, discussionIntentTurns: 3, taskDelegateIntentTurns: 1 },
+        { userMode: 'mode-a', turns: 5, addonToolIntentTurns: 3, taskDelegateIntentTurns: 1 },
     ]);
 });
