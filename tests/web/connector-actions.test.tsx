@@ -1,0 +1,141 @@
+/**
+ * 커넥터 목록의 동작 — 꺼 둔 서버는 '사용' 으로만 켜고, 동작 뒤에는 화면이 짐작하지 않고 목록을 다시 읽는다.
+ */
+import { fail, mount, ok, type Routes, type View } from './install-harness';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import React from 'react';
+import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
+import en from '../../apps/web/messages/en.json';
+import ko from '../../apps/web/messages/ko.json';
+import { ConnectorsSection } from '../../apps/web/addons/mcp-runtime/components/connectors-section';
+
+const m = ko.mcpServers;
+const LIST = '/api/mcp/servers';
+
+interface Row {
+  id: string; name: string; transport_type: 'stdio'; connectionStatus: string; toolCount: number; enabled: boolean;
+  auto_spawn: boolean; visibility: string; user_id: string | null; connectionErrorCode?: string | null; connectionError?: string | null;
+}
+const server = (over: Partial<Row> = {}): Row => ({
+  id: 's1', name: 'notes', transport_type: 'stdio', connectionStatus: 'disconnected', toolCount: 0, enabled: true,
+  auto_spawn: true, visibility: 'user_private', user_id: 'u1', ...over,
+});
+/** 서버가 아는 상태 — 요청이 바꾸면 다음 목록에 나온다 */
+function connectors(start: Row, over: Routes = {}, locale?: { locale: string; messages: object }) {
+  const state = { row: start };
+  const set = (next: Partial<Row>) => { state.row = { ...state.row, ...next }; return ok({}); };
+  const routes: Routes = {
+    [`GET ${LIST}`]: () => ok({ servers: [state.row] }),
+    [`PATCH ${LIST}/s1/enabled`]: (c) => set(c.body?.enabled ? { enabled: true } : { enabled: false, connectionStatus: 'disconnected', toolCount: 0 }),
+    [`PATCH ${LIST}/s1/auto-spawn`]: (c) => set({ auto_spawn: c.body?.auto_spawn === true, connectionStatus: 'connected', toolCount: 4 }),
+    [`POST ${LIST}/s1/connect`]: () => set({ connectionStatus: 'connected', toolCount: 4 }),
+    [`POST ${LIST}/s1/disconnect`]: () => set({ connectionStatus: 'disconnected', toolCount: 0 }),
+    ...over,
+  };
+  const router = { push() {}, replace() {}, refresh() {}, back() {}, forward() {}, prefetch() {} };
+  return { set, view: mount(<AppRouterContext.Provider value={router as never}><ConnectorsSection /></AppRouterContext.Provider>, routes, locale) };
+}
+const writes = (v: View) => v.calls.filter((c) => c.method !== 'GET').map((c) => `${c.method} ${c.path.replace(LIST, '')}`);
+const row = (v: View) => [...v.window.document.querySelectorAll('tbody tr')].find((tr) => tr.textContent?.includes('notes'))!;
+const labels = (v: View) => [...row(v).querySelectorAll('button')].map((b) => b.getAttribute('aria-label') ?? b.textContent?.trim());
+const press = (v: View, label: string) => v.click([...row(v).querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') ?? b.textContent?.trim()) === label)!);
+
+test('꺼 둔 서버 — 연결 버튼 대신 사용, 켜면 자동 연결인 서버는 바로 붙고 도구 수까지 보인다', async () => {
+  const v = await connectors(server({ enabled: false })).view;
+  try {
+    assert.match(row(v).textContent!, new RegExp(m.disabledLabel));
+    assert.ok(labels(v).includes(m.enable));
+    for (const hidden of [m.connect, m.disconnect, m.disable]) assert.ok(!labels(v).includes(hidden), hidden);
+    await press(v, m.enable);
+    await v.until(() => labels(v).includes(m.disconnect), '연결해제 버튼');
+    assert.deepEqual(writes(v), ['PATCH /s1/enabled', 'POST /s1/connect']);
+    assert.match(row(v).textContent!, new RegExp(`4.*${m.status.connected}`));
+    assert.ok(labels(v).includes(m.disable));
+  } finally { await v.cleanup(); }
+});
+
+test('자동 연결이 꺼진 서버는 켜기만 한다 — 연결은 직접', async () => {
+  const v = await connectors(server({ enabled: false, auto_spawn: false })).view;
+  try {
+    await press(v, m.enable);
+    await v.until(() => labels(v).includes(m.connect), '연결 버튼');
+    assert.deepEqual(writes(v), ['PATCH /s1/enabled']);
+  } finally { await v.cleanup(); }
+});
+
+test('전역 서버는 자동 연결 설정이 없어도 켜면 붙는다', async () => {
+  const v = await connectors(server({ enabled: false, auto_spawn: false, visibility: 'global', user_id: null })).view;
+  try {
+    await press(v, m.enable);
+    await v.until(() => labels(v).includes(m.disconnect), '연결해제 버튼');
+    assert.deepEqual(writes(v), ['PATCH /s1/enabled', 'POST /s1/connect']);
+  } finally { await v.cleanup(); }
+});
+
+test('연결에 실패하면 연결됨이라고 하지 않고 원인을 보인다', async () => {
+  const c = connectors(server(), {
+    [`POST ${LIST}/s1/connect`]: () => { c.set({ connectionErrorCode: 'unknown', connectionError: 'spawn npx ENOENT' }); return fail(500, 'INTERNAL_ERROR', 'x'); },
+  });
+  const v = await c.view;
+  try {
+    await press(v, m.connect);
+    await v.until(() => /ENOENT/.test(row(v).textContent!), '실패 원인');
+    assert.ok(labels(v).includes(m.connect));
+    assert.ok(!row(v).textContent!.includes(m.status.connected));
+  } finally { await v.cleanup(); }
+});
+
+test('켜는 요청이 거절되면 이유를 알리고 꺼진 채로 둔다', async () => {
+  const v = await connectors(server({ enabled: false }), {
+    [`PATCH ${LIST}/s1/enabled`]: () => fail(409, 'MCP_SERVER_NOT_APPROVED', '승인한 뒤 사용할 수 있습니다'),
+  }).view;
+  const alerts: string[] = [];
+  const before = (globalThis as { alert?: unknown }).alert;
+  Object.assign(globalThis, { alert: (t: string) => alerts.push(t) });
+  try {
+    await press(v, m.enable);
+    await v.until(() => alerts.length > 0, '알림');
+    assert.match(alerts[0], /승인한 뒤 사용할 수 있습니다/);
+    assert.deepEqual(writes(v), ['PATCH /s1/enabled']);
+    assert.ok(labels(v).includes(m.enable));
+  } finally { Object.assign(globalThis, { alert: before }); await v.cleanup(); }
+});
+
+test('로그인을 시작하지 못하면 화면 언어로 사유를 알린다 — 상대가 준 본문은 보이지 않는다', async () => {
+  const before = (globalThis as { alert?: unknown }).alert;
+  const answers = [
+    [() => fail(424, 'MCP_SIGN_IN_UNSUPPORTED', '이 서버는 브라우저 로그인을 받지 않습니다.'), '이 서버는 브라우저 로그인을 받지 않습니다.', en.install.codes.MCP_SIGN_IN_UNSUPPORTED],
+    [() => new Response('<html><body>502</body></html>', { status: 502 }), ko.install.requestFailed, en.install.requestFailed],
+    [() => Response.json({ success: false, error: 'MCP_SERVER_NOT_APPROVED', message: '승인한 뒤 로그인할 수 있습니다' }, { status: 409 }), '승인한 뒤 로그인할 수 있습니다', null],
+  ] as const;
+  for (const [answer, inKorean, inEnglish] of answers) {
+    for (const [locale, messages, shown] of [['ko', ko, inKorean], ['en', en, inEnglish]] as const) {
+      if (!shown) continue;
+      const alerts: string[] = [];
+      const v = await connectors(server({ connectionErrorCode: 'auth_required' }), { [`POST ${LIST}/s1/oauth/start`]: answer }, { locale, messages }).view;
+      Object.assign(globalThis, { alert: (t: string) => alerts.push(t) });
+      try {
+        await press(v, messages.mcpServers.oauthLogin);
+        await v.until(() => alerts.length > 0, '알림');
+        assert.ok(alerts[0].includes(shown), alerts[0]);
+        assert.ok(!alerts[0].includes('<'), alerts[0]);
+        if (locale === 'en') assert.ok(!/[가-힣]/.test(alerts[0]), alerts[0]);
+      } finally { Object.assign(globalThis, { alert: before }); await v.cleanup(); }
+    }
+  }
+});
+
+test('끄기·자동 연결·연결해제도 서버가 아는 상태로 다시 그린다', async () => {
+  const v = await connectors(server({ connectionStatus: 'connected', toolCount: 2 })).view;
+  try {
+    await press(v, m.disconnect);
+    await v.until(() => labels(v).includes(m.connect), '연결 버튼');
+    await press(v, m.autoSpawnOn);
+    await v.until(() => labels(v).includes(m.disconnect), '다시 연결됨');
+    assert.match(row(v).textContent!, /4/);
+    await press(v, m.disable);
+    await v.until(() => labels(v).includes(m.enable), '사용 버튼');
+    assert.deepEqual(writes(v), ['POST /s1/disconnect', 'PATCH /s1/auto-spawn', 'PATCH /s1/enabled']);
+  } finally { await v.cleanup(); }
+});

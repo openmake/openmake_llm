@@ -59,6 +59,8 @@ test('flag ON: inventory renders owner, commit, negotiation; tab appears', async
     assert.ok(!text.includes('a'.repeat(13)), 'commit must be shortened');
     assert.match(text, /srv: sse · none · 2025-11-25/);
     assert.match(text, /승인 대기 1/);
+    assert.match(text, /v1\.0\.0 · 권한 승인됨/);
+    assert.ok(!text.includes('HEAD'), 'no tracking ref — no branch label');
     assert.ok(document.querySelector('a[href="/admin/extensions"]'), 'admin tab shows when flag on');
     assert.equal(urls.find((u) => u.pathname === '/api/admin/extensions/inventory')!.searchParams.get('status'), 'active');
   } finally {
@@ -84,4 +86,6 @@ test('flag OFF: disabled notice and tab hidden', async () => {
 test('query string omits empty filters and keeps cursor', () => {
   assert.equal(inventoryQueryString({ q: ' ', userId: '', source: 'gh', status: '' }, 'c1', 10), 'source=gh&cursor=c1&limit=10');
   assert.equal(shortCommit('main'), 'main');
+  assert.equal(shortCommit('2026.11.27'), '2026.11.27');
+  assert.equal(shortCommit('b'.repeat(64)), 'b'.repeat(12));
 });

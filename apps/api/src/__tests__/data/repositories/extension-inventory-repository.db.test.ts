@@ -91,6 +91,14 @@ describeOrSkip('ExtensionInventoryRepository (TEMP 표)', () => {
         expect(s.map((x) => x.source_url)).not.toContain('https://example.com/x.zip');
     });
 
+    it('원본별 집계 — 주소에 든 접속 값은 싣지 않고 같은 원본으로 센다', async () => {
+        await client.query(`INSERT INTO user_extensions (id, user_id, name, source_url, created_at) VALUES
+            ('k1', 'u1', 'remote', 'https://mcp.example.com/mcp?api_key=one', NOW()), ('k2', 'u2', 'remote', 'https://mcp.example.com/mcp?api_key=two', NOW())`);
+        const s = await repo.summarizeSources({ source: 'mcp.example.com' }, 10);
+        await client.query(`DELETE FROM user_extensions WHERE id IN ('k1', 'k2')`);
+        expect(s).toEqual([expect.objectContaining({ source_url: 'https://mcp.example.com/mcp', installs: 2, users: 2 })]);
+    });
+
     it('정책 미리보기 대상은 활성 설치만', async () => {
         expect((await repo.listActiveForPreview(100)).map((r) => r.id)).toEqual(['e1', 'e2', 'e4']);
     });

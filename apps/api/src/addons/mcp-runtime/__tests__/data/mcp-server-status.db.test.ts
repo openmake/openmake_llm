@@ -19,7 +19,7 @@ describeOrSkip('McpCatalogRepository.getServerStatus (TEMP 표)', () => {
         await client.query(`CREATE TEMP TABLE mcp_servers (
             id TEXT PRIMARY KEY, user_id TEXT, name TEXT NOT NULL, transport_type TEXT NOT NULL, command TEXT, args JSONB, env JSONB,
             url TEXT, visibility TEXT NOT NULL DEFAULT 'user_private', catalog_template_id TEXT, auto_spawn BOOLEAN NOT NULL DEFAULT FALSE,
-            enabled BOOLEAN NOT NULL DEFAULT FALSE, sandbox_network TEXT, sandbox_bridge_allowed BOOLEAN, status TEXT,
+            enabled BOOLEAN NOT NULL DEFAULT FALSE, sandbox_network TEXT, sandbox_bridge_allowed BOOLEAN, status TEXT, extension_id TEXT,
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
         await client.query(`INSERT INTO mcp_servers (id, user_id, name, transport_type, url, status) VALUES
             ('s-draft', 'u1', 'a', 'streamable-http', 'https://mcp.example.com/mcp', 'draft'),

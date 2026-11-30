@@ -32,8 +32,8 @@ jest.mock('../data/repositories/extension-catalog-repository', () => {
     return { ...actual, ExtensionCatalogRepository: jest.fn().mockImplementation(() => mockRepo) };
 });
 const mockFetchSnapshot = jest.fn();
-jest.mock('../services/extensions/ingest-service-factory', () => ({
-    buildExtensionIngestService: async () => ({
+jest.mock('../services/extensions/catalog-source', () => ({
+    catalogSourceReader: () => ({
         fetchCatalogSnapshot: mockFetchSnapshot,
         translateCatalogSnapshot: async () => undefined,
     }),

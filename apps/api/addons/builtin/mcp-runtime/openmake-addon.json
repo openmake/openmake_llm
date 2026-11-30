@@ -34,7 +34,7 @@
       },
       {
         "mountPath": "/api/mcp/servers",
-        "module": "routes/mcp-server-ingest.mounted"
+        "module": "routes/mcp-server-drafts.routes#mcpServerDraftRouter"
       },
       {
         "mountPath": "/api/admin/mcp",

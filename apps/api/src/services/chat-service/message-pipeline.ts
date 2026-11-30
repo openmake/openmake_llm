@@ -44,6 +44,7 @@ import type { RequestContext } from './request-context';
 import { resolveSourceNumberBase } from '../../tools/web-search/format-sources';
 import { recordOrchestrationDispatch } from './orchestration-shadow-recorder';
 import { detectOrchestrationIntents } from './external-tool-plan';
+import { detectInstallIntent, previousAnswerOf } from './install-intent';
 import { CHAT_RESULT_PROCESSORS, runResultProcessors } from '../../chat/processors';
 import { decideEgress } from '../../config/egress-policy';
 import { getEgressModeBlockedNotice } from '../../prompts/egress-notices';
@@ -96,6 +97,7 @@ export async function runMessagePipeline(svc: ChatService,
             sourceNumberBase: resolveSourceNumberBase(req.sourceNumberBase, webSearchContext),
         },
         message: req.message,
+        previousAnswer: previousAnswerOf(req.history),
         // API Key 요청에서 enabledTools 미전달 시 내장 MCP 도구 비활성화(외부 서비스는 자체 도구 체계 사용)
         enabledTools: req.apiKeyId && !enabledTools ? {} : enabledTools,
         contextRefs: req.contextRefs,
@@ -434,6 +436,7 @@ export async function runMessagePipeline(svc: ChatService,
     // artifact-guide 주입 — 없으면 LLM 이 가이드(디자인시스템·<artifact> 형식)를 못 받아
     // fence-fallback 으로만 동작한다.
     const extLang = languagePolicy?.resolvedLanguage || 'en';
+    reqCtx.userContext.language = extLang; // 도구가 사용자에게 보일 문구를 만드는 언어
     let extArtifactGuide = await buildArtifactGuideBlock(userId, extLang);
     // 아티팩트 토글 ON: 가이드 "기본값"보다 강한 강제 지시 추가 (qwen 등이 산문으로
     // 끝내지 않고 반드시 <artifact> 산출물을 내도록 유도).
@@ -467,7 +470,8 @@ export async function runMessagePipeline(svc: ChatService,
     let orchestratorMedia: string[] | undefined;
     let orchestratorFields: Partial<import('./external-provider').StreamFromExternalContext> = {};
     // 내부 전용 턴은 오케스트레이터를 건너뛴다 — Planner·capability 배정이 외부 모델일 수 있다(반출 관문).
-    if (ORCHESTRATOR.ENABLED && !reqCtx.egressInternalOnly) {
+    // 설치 하나만 요청한 턴도 건너뛴다 — 할 일이 이미 정해져 있다.
+    if (ORCHESTRATOR.ENABLED && !reqCtx.egressInternalOnly && !detectInstallIntent(req.message, reqCtx.previousAnswer).call) {
         const { runOrchestrator, orchestratorStreamFields } = await import('../orchestrator/orchestrate');
         const outcome = await runOrchestrator({
             req, lang: extLang, userId, signal: req.abortSignal, sourceNumberBase: reqCtx.userContext.sourceNumberBase,

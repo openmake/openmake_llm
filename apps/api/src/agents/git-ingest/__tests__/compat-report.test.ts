@@ -1,9 +1,8 @@
 /**
  * 외부 호환 결과(P09) — 필수 도구 부재 실행 차단(T16)·인자 제한은 권한 확대 없이 검토 필요(T18)·allowed-tools 는 grant 아님·
- * `mcp__server__tool` 별칭(조사 ①)·본문 참조 번들 파일 수집의 경로 탈출 차단(조사 ②③).
+ * `mcp__server__tool` 별칭(조사 ①).
  */
 import { adaptSkillContent, extractDeclaredToolSpecs, mapClaudeTools, detectBodyToolNames, mcpAliasFor } from '../skill-compat';
-import { referencedBundlePaths } from '../extension-components';
 import { parseInstallableAddonManifest } from '../../../addon-host/manifest';
 
 describe('compat report', () => {
@@ -54,28 +53,5 @@ describe('compat report', () => {
     it('T17: 설치형 번들의 entry 선언은 종전처럼 거절', () => {
         const { errors } = parseInstallableAddonManifest(JSON.stringify({ id: 'x', name: 'x', version: '1.0.0', requires: { openmake: '>=1.0.0' }, scope: 'user', components: {}, entry: { runtime: 'boot#start' } }), '1.84.0');
         expect(errors.join(' ')).toMatch(/entry/);
-    });
-});
-
-describe('referencedBundlePaths', () => {
-    const entries = ['plug/skills/design/SKILL.md', 'plug/CONNECTORS.md', 'plug/skills/design/references/rules.md', 'plug/commands/review.md', 'plug/shared/style.md', 'secret.env', 'other/README.md']
-        .map(path => ({ path }));
-
-    it('../ 로 번들 루트 안 파일을 찾고 본문에 적힌 상대 경로로 돌려준다(조사 ②)', () => {
-        const body = 'See [connectors](../../CONNECTORS.md) and `references/rules.md`. Missing ./nope.md';
-        expect(referencedBundlePaths(body, 'plug/skills/design/SKILL.md', 'plug/', entries)).toEqual([
-            { repoPath: 'plug/CONNECTORS.md', relPath: '../../CONNECTORS.md' },
-            { repoPath: 'plug/skills/design/references/rules.md', relPath: 'references/rules.md' },
-        ]);
-    });
-
-    it('commands 변환분도 참조 파일을 수집한다(조사 ③)', () => {
-        expect(referencedBundlePaths('Follow ../shared/style.md strictly.', 'plug/commands/review.md', 'plug/', entries))
-            .toEqual([{ repoPath: 'plug/shared/style.md', relPath: '../shared/style.md' }]);
-    });
-
-    it('번들 루트 밖·URL·절대 경로는 버린다(path traversal 차단)', () => {
-        const body = '[x](../../../secret.env) [y](../../../other/README.md) [z](https://evil/x.md) [w](/etc/passwd)';
-        expect(referencedBundlePaths(body, 'plug/skills/design/SKILL.md', 'plug/', entries)).toEqual([]);
     });
 });

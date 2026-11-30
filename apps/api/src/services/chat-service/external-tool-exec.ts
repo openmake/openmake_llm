@@ -13,7 +13,8 @@
 import { createLogger } from '../../utils/logger';
 import { getActiveChatTurnIntegrations } from './turn-integrations';
 import { recordLlmCost } from '../cost/cost-ledger-service';
-import { MAX_TOOL_RESULT_CHARS, CHAT_TOOL_CARD } from '../../config/runtime-limits';
+import { CHAT_TOOL_CARD } from '../../config/runtime-limits';
+import { toolResultMaxChars } from '../../tools/tool-results';
 import { prepareToolArgs } from '../agent-task/tool-args';
 import { toolContentToText } from '../../tool-contract/tool-content-text';
 import { recordToolResultTruncation } from '../tool-result-truncation-recorder';
@@ -25,7 +26,7 @@ import type { ExternalProviderDeps } from './external-provider-types';
 const logger = createLogger('ChatExternalProvider');
 
 type ToolResources = Array<{ uri: string; mimeType?: string; text?: string }>;
-interface ToolSideOutput { resources: ToolResources; sources?: import('../../tools/web-search/types').SearchSourceRef[] }
+interface ToolSideOutput { resources: ToolResources; sources?: import('../../tools/web-search/types').SearchSourceRef[]; answer?: string }
 
 /** PURE: 화면에 보낼 길이로 자른다 — 넘으면 말줄임표를 붙인다. */
 function clip(text: string, max: number): string {
@@ -50,7 +51,7 @@ export function abortedToolResult(toolName: string): string {
 
 /**
  * 외부 LLM Tool Calling — MCP 도구 실행 + user sandbox. 끝나면 결과 요약(+리소스·출처)을 콜백으로 한 번 알린다.
- * toolSources 를 넘기면 이 호출의 출처 목록을 거기에 쌓는다 — 답변 끝 출처 목록의 번호표용(콜백 유무와 무관).
+ * toolSources·answers 를 넘기면 이 호출의 출처 목록·답변 조각을 거기에 쌓는다 — 답변 끝에 붙이는 데 쓴다(콜백 유무와 무관).
  * signal: 채팅 요청의 중단 신호(#1474) — 런타임 포트 → 라우터 → 외부 MCP 호출까지 그대로 내려간다.
  */
 export async function executeExternalTool(
@@ -59,11 +60,13 @@ export async function executeExternalTool(
     toolArgs: Record<string, unknown>,
     toolSources?: NonNullable<ToolSideOutput['sources']>[],
     signal?: AbortSignal,
+    answers?: string[],
 ): Promise<string> {
     const startedAt = Date.now();
     const side: ToolSideOutput = { resources: [] };
     const text = await runExternalTool(deps, toolName, toolArgs, side, signal);
     if (side.sources) toolSources?.push(side.sources);
+    if (side.answer) answers?.push(side.answer);
     if (deps.mcpToolResultCallback) {
         try {
             deps.mcpToolResultCallback({
@@ -109,14 +112,16 @@ async function runExternalTool(
             if (Array.isArray(result.sources) && result.sources.length > 0) side.sources = result.sources;
         }
 
+        if (result.answer) side.answer = result.answer;
         if (result.isError) {
             return `Error: ${toolContentToText(result.content)}`;
         }
+        const cap = toolResultMaxChars(toolName);
         if (typeof result.content === 'string') {
             // 문자열 분기는 캡 미적용 — 분모 확보를 위해 동일하게 계측한다 (G3).
             const contentStr: string = result.content;
             recordToolResultTruncation({
-                path: 'chat', toolName, rawChars: contentStr.length, capChars: MAX_TOOL_RESULT_CHARS,
+                path: 'chat', toolName, rawChars: contentStr.length, capChars: cap,
             });
             return contentStr;
         }
@@ -140,9 +145,9 @@ async function runExternalTool(
         const serialized = toolContentToText(result.content);
         // G3 셰도우 계측 — 8000자 절단 발생률/폭 실측 (chunk-요약 도입 판단 게이트)
         recordToolResultTruncation({
-            path: 'chat', toolName, rawChars: serialized.length, capChars: MAX_TOOL_RESULT_CHARS,
+            path: 'chat', toolName, rawChars: serialized.length, capChars: cap,
         });
-        return preservedPrefix + serialized.slice(0, MAX_TOOL_RESULT_CHARS);
+        return preservedPrefix + serialized.slice(0, cap);
     } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         logger.warn(`외부 LLM 도구 실행 실패 (${toolName}): ${msg}`);

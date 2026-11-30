@@ -96,6 +96,191 @@ describe('MCPLifecycleSupervisor', () => {
         await sv.spawnUserServer('u-1', 's-1');
         expect(factory).toHaveBeenCalledTimes(2);
     });
+
+    describe('시작 중인 서버 멈추기', () => {
+        /** disconnect() 하면 진행 중인 connect() 가 끊기는 클라이언트 */
+        function mkSlowFactory() {
+            const clients: Array<{ url: string | null; open(): void; disconnect: jest.Mock }> = [];
+            const factory = jest.fn().mockImplementation((config: { url?: string | null }) => {
+                let open!: () => void;
+                let fail!: (e: Error) => void;
+                const connecting = new Promise<void>((resolve, reject) => { open = resolve; fail = reject; });
+                connecting.catch(() => undefined);
+                const client = {
+                    connect: jest.fn(() => connecting),
+                    disconnect: jest.fn(async () => { fail(new Error('Connection closed')); }),
+                    on: jest.fn(), getPid: jest.fn().mockReturnValue(MOCK_PID), getStatus: () => ({ status: 'connected' }),
+                };
+                clients.push({ url: config.url ?? null, open, disconnect: client.disconnect });
+                return client;
+            });
+            return { factory, clients };
+        }
+        const started = async (factory: jest.Mock, n: number) => {
+            while (factory.mock.calls.length < n) await new Promise((r) => setTimeout(r, 1));
+        };
+        const statesOf = (repo: MockRepo) => repo.recordInstanceTransition.mock.calls.map((c) => c[2]);
+
+        test('연결 중에 멈추면 풀에 들어오지 않고, 실패가 아니라 멈춤으로 남는다', async () => {
+            const userPool = new UserMCPPool();
+            const repo = mkRepo();
+            repo.getServerById.mockImplementation(async (id: string) => mkRow({ id }));
+            const { factory, clients } = mkSlowFactory();
+            const sv = new MCPLifecycleSupervisor({ userPool, repo, clientFactory: factory });
+
+            const spawn = sv.spawnUserServer('u-1', 's-1').catch((e: Error) => e);
+            await started(factory, 1);
+            expect(await sv.killUserServer('u-1', 's-1')).toBe(true);
+
+            expect(await spawn).toBeInstanceOf(Error);
+            expect(clients[0].disconnect).toHaveBeenCalled();
+            expect(userPool.has('u-1', 's-1')).toBe(false);
+            expect(statesOf(repo)).toEqual(['starting', 'stopped']);
+            expect(await sv.killUserServer('u-1', 's-1')).toBe(false);
+        });
+
+        test('멈추는 사이 연결이 끝나 버려도 풀에 넣지 않고 닫는다', async () => {
+            const userPool = new UserMCPPool();
+            const repo = mkRepo();
+            repo.getServerById.mockImplementation(async (id: string) => mkRow({ id }));
+            let open!: () => void;
+            const disconnect = jest.fn(async () => open());
+            const factory = jest.fn().mockReturnValue({
+                connect: jest.fn(() => new Promise<void>((resolve) => { open = resolve; })), disconnect,
+                on: jest.fn(), getPid: jest.fn().mockReturnValue(MOCK_PID), getStatus: () => ({ status: 'connected' }),
+            });
+            const sv = new MCPLifecycleSupervisor({ userPool, repo, clientFactory: factory });
+
+            const spawn = sv.spawnUserServer('u-1', 's-1').catch((e: Error) => e);
+            await started(factory, 1);
+            await sv.killUserServer('u-1', 's-1');
+
+            expect(await spawn).toBeInstanceOf(Error);
+            expect(disconnect).toHaveBeenCalledTimes(2);
+            expect(userPool.has('u-1', 's-1')).toBe(false);
+            expect(statesOf(repo)).toEqual(['starting', 'stopped']);
+        });
+
+        test('띄우기 전에 멈추면 클라이언트를 만들지 않는다', async () => {
+            const userPool = new UserMCPPool();
+            const repo = mkRepo();
+            let loaded!: () => void;
+            repo.getServerById.mockImplementationOnce(async (id: string) => mkRow({ id }))
+                .mockImplementation((id: string) => new Promise((resolve) => { loaded = () => resolve(mkRow({ id })); }));
+            const { factory } = mkSlowFactory();
+            const sv = new MCPLifecycleSupervisor({ userPool, repo, clientFactory: factory });
+
+            const spawn = sv.spawnUserServer('u-1', 's-1').catch((e: Error) => e);
+            while (!loaded) await new Promise((r) => setTimeout(r, 1));
+            const kill = sv.killUserServer('u-1', 's-1');
+            loaded();
+            await kill;
+
+            expect(await spawn).toBeInstanceOf(Error);
+            expect(factory).not.toHaveBeenCalled();
+            expect(statesOf(repo)).toEqual(['stopped']);
+        });
+
+        test('서버를 끄면 연결 중인 것까지 닫고, 그 뒤의 시작은 띄우지 않는다', async () => {
+            const userPool = new UserMCPPool();
+            const repo = mkRepo();
+            repo.getServerById.mockImplementation(async (id: string) => mkRow({ id }));
+            const { factory, clients } = mkSlowFactory();
+            const sv = new MCPLifecycleSupervisor({ userPool, repo, clientFactory: factory });
+
+            const spawn = sv.spawnUserServer('u-1', 's-1').catch((e: Error) => e);
+            await started(factory, 1);
+            await sv.shutdownAll();
+
+            expect(clients[0].disconnect).toHaveBeenCalled();
+            expect(await spawn).toBeInstanceOf(Error);
+            await expect(sv.spawnUserServer('u-1', 's-2')).rejects.toThrow('멈췄습니다');
+            expect(factory).toHaveBeenCalledTimes(1);
+            expect(userPool.size()).toBe(0);
+        });
+
+        test('멈춘 뒤 다시 띄우면 바뀐 설정으로 새로 붙고, 옛 시작은 남지 않는다', async () => {
+            const userPool = new UserMCPPool();
+            const repo = mkRepo();
+            let url = 'https://old.example/mcp';
+            repo.getServerById.mockImplementation(async (id: string) => mkRow({ id, transport_type: 'streamable-http', command: null, url }));
+            const { factory, clients } = mkSlowFactory();
+            const sv = new MCPLifecycleSupervisor({ userPool, repo, clientFactory: factory });
+
+            const first = sv.spawnUserServer('u-1', 's-1').catch((e: Error) => e);
+            await started(factory, 1);
+            url = 'https://new.example/mcp';
+            const kill = sv.killUserServer('u-1', 's-1');
+            const second = sv.spawnUserServer('u-1', 's-1');
+            await kill;
+            await started(factory, 2);
+            clients[1].open();
+
+            expect(await first).toBeInstanceOf(Error);
+            const client = await second;
+            expect(clients.map((c) => c.url)).toEqual(['https://old.example/mcp', 'https://new.example/mcp']);
+            expect(userPool.get('u-1', 's-1')).toBe(client);
+            expect(clients[1].disconnect).not.toHaveBeenCalled();
+        });
+
+        test('로그아웃하면 그 사용자의 시작만 멈춘다', async () => {
+            const userPool = new UserMCPPool();
+            const repo = mkRepo();
+            repo.getServerById.mockImplementation(async (id: string) => mkRow({ id, user_id: id === 's-2' ? 'u-2' : 'u-1' }));
+            const { factory, clients } = mkSlowFactory();
+            const sv = new MCPLifecycleSupervisor({ userPool, repo, clientFactory: factory });
+
+            const mine = sv.spawnUserServer('u-1', 's-1').catch((e: Error) => e);
+            await started(factory, 1);
+            const other = sv.spawnUserServer('u-2', 's-2');
+            await started(factory, 2);
+            await sv.onUserLogout('u-1');
+            clients[1].open();
+
+            expect(await mine).toBeInstanceOf(Error);
+            await other;
+            expect([userPool.has('u-1', 's-1'), userPool.has('u-2', 's-2')]).toEqual([false, true]);
+            expect(repo.recordInstanceTransition).toHaveBeenCalledWith('s-1', 'u-1', 'stopped');
+        });
+
+        test('연결에 실패한 클라이언트는 닫는다 — 띄운 프로세스가 남지 않는다', async () => {
+            const repo = mkRepo();
+            repo.getServerById.mockImplementation(async (id: string) => mkRow({ id }));
+            const disconnect = jest.fn().mockResolvedValue(undefined);
+            const factory = jest.fn().mockReturnValue({ connect: jest.fn().mockRejectedValue(new Error('listTools 실패')), disconnect, on: jest.fn() });
+            const sv = new MCPLifecycleSupervisor({ userPool: new UserMCPPool(), repo, clientFactory: factory });
+
+            await expect(sv.spawnUserServer('u-1', 's-1')).rejects.toThrow('listTools 실패');
+            expect(disconnect).toHaveBeenCalledTimes(1);
+            expect(statesOf(repo)).toEqual(['starting', 'crashed']);
+        });
+
+        test('우리가 띄운 프로세스의 인증 실패는 로그인으로 풀리지 않는다 — 로그인 필요로 적지 않는다', async () => {
+            const recorded = async (transport_type: string) => {
+                const repo = mkRepo();
+                repo.getServerById.mockImplementation(async (id: string) => mkRow({ id, transport_type, url: 'https://mcp.example.com/mcp' }));
+                const factory = jest.fn().mockReturnValue({ connect: jest.fn().mockRejectedValue(new Error('401 Unauthorized')), disconnect: jest.fn().mockResolvedValue(undefined), on: jest.fn() });
+                await new MCPLifecycleSupervisor({ userPool: new UserMCPPool(), repo, clientFactory: factory }).spawnUserServer('u-1', 's-1').catch(() => undefined);
+                return repo.recordInstanceTransition.mock.calls.find((c: unknown[]) => c[2] === 'crashed')?.[4];
+            };
+            expect(await recorded('stdio')).toBe('[unknown] 401 Unauthorized');
+            expect(await recorded('streamable-http')).toBe('[auth_required] 401 Unauthorized');
+        });
+
+        test('상대가 준 상태 코드·본문은 밖으로 던지지 않는다', async () => {
+            const repo = mkRepo();
+            repo.getServerById.mockImplementation(async (id: string) => mkRow({ id, transport_type: 'streamable-http', url: 'https://mcp.example.com/mcp' }));
+            const refused = Object.assign(new Error('Error POSTing to endpoint: <html><body>secret page</body></html>'), { status: 401, data: { status: 401 } });
+            const factory = jest.fn().mockReturnValue({ connect: jest.fn().mockRejectedValue(refused), disconnect: jest.fn().mockResolvedValue(undefined), on: jest.fn() });
+            const sv = new MCPLifecycleSupervisor({ userPool: new UserMCPPool(), repo, clientFactory: factory });
+
+            const failure = await sv.spawnUserServer('u-1', 's-1').catch((e: unknown) => e);
+            expect(failure).toMatchObject({ statusCode: 424, code: 'MCP_CONNECT_FAILED', cause: refused });
+            expect((failure as Error).message).not.toMatch(/<|secret page/);
+            expect(repo.recordInstanceTransition).toHaveBeenCalledWith('s-1', 'u-1', 'crashed', undefined, expect.stringMatching(/^\[auth_required\] /));
+        });
+    });
+
     test('onUserLogin: auto_spawn=true + lifecycle=per_session 만 spawn', async () => {
         const userPool = new UserMCPPool();
         const repo = mkRepo();

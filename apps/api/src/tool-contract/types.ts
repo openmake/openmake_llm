@@ -110,6 +110,8 @@ export interface MCPTool {
 export interface MCPToolResult {
     /** 웹검색류 도구의 구조화 출처(F19.4) — 채팅 경로가 search_sources 이벤트로 내보내고 메시지에 영속한다(모델에는 안 간다) */
     sources?: import('../tools/web-search/types').SearchSourceRef[];
+    /** 사용자에게 그대로 보일 답변 조각(모델에는 안 간다) — 최종 답변에 빠져 있으면 끝에 붙이고, 이 호출 하나로 끝나는 턴이면 이것이 답변이다. 실패도 낼 수 있다(이어서 할 일) */
+    answer?: string;
     /** 결과 콘텐츠 배열 (하나 이상의 항목 포함) */
     content: Array<{
         /** 콘텐츠 타입: 텍스트, 이미지(base64), 또는 리소스 참조 */
@@ -205,6 +207,8 @@ export interface UserContext {
     auditTaskId?: string;
     /** 감사 근거 — 이 호출에 적용된 승인 정책(all·high-risk·none). 판정 자체는 승인 게이트가 하고 여기는 기록용이다. */
     approvalPolicy?: string;
+    /** 답변 언어(ko·en …) — 사용자에게 보일 문구(`MCPToolResult.answer`)를 만드는 도구가 쓴다. */
+    language?: string;
 }
 
 /** opts.signal — 호출자(채팅 요청·작업)의 중단 신호(#1474). 다른 도구를 부르는 내장 도구(mcp_call 등)가 그 호출로 넘긴다. 쓰지 않는 핸들러는 무시해도 된다. */
@@ -224,6 +228,11 @@ export interface MCPToolDefinition<T extends Record<string, unknown> = Record<st
     tool: MCPTool;
     /** 도구 실행 핸들러 함수 */
     handler: MCPToolHandler<T>;
+    /**
+     * 결과가 자료가 아니라 모델이 따를 지침이다(사용자가 설치한 스킬 본문 등) — 길이 상한이 넉넉하고, 에이전트 작업에서
+     * 데이터로 감싸거나 오래됐다고 접지 않는다. 내장 도구만 선언할 수 있다(외부 서버의 결과는 늘 자료다).
+     */
+    returnsInstructions?: boolean;
 }
 
 // ===== 외부 MCP 서버 관련 타입 =====

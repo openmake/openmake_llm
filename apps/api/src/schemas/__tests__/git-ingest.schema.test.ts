@@ -1,24 +1,4 @@
-import { importFromGitSchema, parseGitUrl } from '../git-ingest.schema';
-
-describe('importFromGitSchema', () => {
-    it('accepts minimum input (gitUrl only)', () => {
-        const r = importFromGitSchema.parse({ gitUrl: 'https://github.com/foo/bar' });
-        expect(r.target).toBe('user');
-    });
-    it('accepts owner/repo short form', () => {
-        const r = importFromGitSchema.parse({ gitUrl: 'foo/bar' });
-        expect(r.gitUrl).toBe('foo/bar');
-    });
-    it('rejects empty gitUrl', () => {
-        expect(() => importFromGitSchema.parse({ gitUrl: '' })).toThrow();
-    });
-    it('rejects gitUrl > 500 chars', () => {
-        expect(() => importFromGitSchema.parse({ gitUrl: 'a'.repeat(501) })).toThrow();
-    });
-    it('rejects gitPath with .. (path traversal guard)', () => {
-        expect(() => importFromGitSchema.parse({ gitUrl: 'foo/bar', gitPath: '../etc/passwd' })).toThrow();
-    });
-});
+import { parseGitUrl } from '../git-ingest.schema';
 
 describe('parseGitUrl', () => {
     it.each([
@@ -32,5 +12,26 @@ describe('parseGitUrl', () => {
     });
     it('returns null for invalid URL', () => {
         expect(parseGitUrl('not a url')).toBeNull();
+    });
+    it.each([
+        ['https://github.com/vercel/next.js', { owner: 'vercel', repo: 'next.js' }],
+        ['https://github.com/vercel/next.js.git', { owner: 'vercel', repo: 'next.js' }],
+        ['https://github.com/a/b?tab=readme', { owner: 'a', repo: 'b' }],
+        ['https://github.com/a/b#readme', { owner: 'a', repo: 'b' }],
+        ['https://github.com/a/..', null],
+    ])('점·질의가 든 주소: %s', (url, expected) => {
+        expect(parseGitUrl(url)).toEqual(expected);
+    });
+});
+
+describe('parseGitUrl — 호스트가 github.com 일 때만', () => {
+    it.each([
+        ['https://www.github.com/a/b', { owner: 'a', repo: 'b' }], ['http://github.com/a/b.git', { owner: 'a', repo: 'b' }], ['github.com/a/b', { owner: 'a', repo: 'b' }],
+        ['git+https://github.com/a/b.git#main', { owner: 'a', repo: 'b' }], ['ssh://git@github.com/a/b', { owner: 'a', repo: 'b' }], ['HTTPS://GitHub.com/a/b?tab=readme', { owner: 'a', repo: 'b' }],
+    ])('%s', (url, expected) => {
+        expect(parseGitUrl(url)).toMatchObject(expected);
+    });
+    it.each(['https://evil.example/github.com/a/b', 'https://notgithub.com/a/b', 'https://github.com.evil.example/a/b', 'https://evil.example/?x=github.com/a/b', 'https://github.com@evil.example/a/b'])('%s 는 저장소가 아니다', (url) => {
+        expect(parseGitUrl(url)).toBeNull();
     });
 });

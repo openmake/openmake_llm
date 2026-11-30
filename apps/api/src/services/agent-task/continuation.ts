@@ -28,6 +28,7 @@ import { dispatchAgentTask } from './task-queue';
 import type { TaskRuntime } from '../task-sandbox/runtime';
 import type { ContinuationInfo, ContinuationReason, LongRunningBudget, AgentTaskUserRole, AgentTaskInputFile, AgentTaskRunInput, AgentTaskThinkingLevel } from './types';
 import { CONTINUATION_NEXT_STEPS_HEADING, CONTINUATION_NO_NEXT_STEPS, getContinuationNextStepsPrompt, getContinuationNotice } from '../../prompts/agent-task-continuation';
+import { carryToolAnswers } from './tool-answers';
 
 const logger = createLogger('AgentTaskContinuation');
 
@@ -245,7 +246,7 @@ async function runContinuation(p: ContinueInput, track: ContinueTrack, abandon: 
     if (p.task.executor === 'local') continuation.worktreeKey = p.task.continuation?.worktreeKey ?? p.task.id;
     // fork 와 같은 시드: [원 system 그대로, 목표, 인계 요약+안내] — 체크포인트와 resume 둘 다 이 배열을 쓴다
     const systemMsg = p.conversation[0]?.role === 'system' ? p.conversation[0] : { role: 'system' as const, content: '' };
-    const seeded: ChatMessage[] = [systemMsg, { role: 'user', content: p.task.goal }, { role: 'user', content: `${summary}\n\n${getContinuationNotice(segmentIndex, p.reason)}` }];
+    const seeded: ChatMessage[] = [systemMsg, { role: 'user', content: p.task.goal }, { role: 'user', content: `${summary}\n\n${getContinuationNotice(segmentIndex, p.reason)}`, ...carryToolAnswers(p.conversation) }];
     // 선점과 완전한 후속을 한 트랜잭션으로(#1473) — forked_from·턴은 후속의 작업 공간 복원(initWorkspaceBaseline)이, 승인 정책·추론 수준은
     // 재개 실행이 행에서 읽는다. 소유권은 이 프로세스의 기존 owner·TTL — 디스패치된 실행이 같은 owner 로 이어 잡고, 디스패치 전에 죽으면
     // 만료 뒤 소유권 점검(R2)이 회수한다. 소유권을 끄면 비워 둔다(R2 가 없으니 레거시 R3 가 회수한다).

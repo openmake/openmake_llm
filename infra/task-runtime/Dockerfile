@@ -97,5 +97,12 @@ RUN npm install -g --no-fund --no-audit kordoc@^4 \
     && npm cache clean --force \
     && kordoc --version
 
+# 설치한 스킬의 스크립트가 부르는 것(2026-12-01, 공개 저장소 4곳의 스킬 400개 — defusedxml 36개·jq 23개 파일).
+# 문서 스킬(docx·pptx·xlsx)의 검증은 defusedxml 없이는 돌지 않는다. 앞의 큰 층을 다시 만들지 않게 마지막에 둔다.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends jq \
+    && apt-get clean && rm -rf /var/lib/apt/lists/* \
+    && VIRTUAL_ENV=/opt/pyenv uv pip install --no-cache defusedxml
+
 USER node
 WORKDIR /workspace

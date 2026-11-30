@@ -1,9 +1,8 @@
 /**
  * 이름 설치 `플러그인@마켓플레이스` 해석 (마켓플레이스 남은 개발계획 v3.7 M5).
  *
- * 등록 카탈로그(enabled) → 별칭 일치 원본 → 스냅샷 항목 이름 일치 → 설치 입력(원본 URL·plugin·하위 경로).
- * DB 만 읽는다 — 원격 호출·사용자 왕복 없음. 실제 설치는 종전 설치 엔진이 그 원본 URL 로 하므로
- * 원본 정책(M2)·교차 저장소 항목 검사·draft 승인이 그대로 적용된다.
+ * 등록 카탈로그(enabled) → 별칭 일치 원본 → 스냅샷 항목 이름 일치 → 원본 주소·플러그인·하위 경로.
+ * DB 만 읽는다 — 원격 호출 없음. 설치 엔진(`install/service`)이 그 원본 주소로 계획을 만든다.
  *
  * 모르는 이름은 **후보만** 안내한다(자동 치환 금지). 별칭 기본값은 스냅샷 `name` 이며, 명시 별칭이 우선한다 —
  * 별칭이 비어 있는 원본은 그 `name` 을 다른 원본이 별칭으로 쓰지 않고 같은 `name` 의 무별칭 원본이 하나일 때만 이름으로 잡힌다.
@@ -16,9 +15,8 @@ import {
     parseNamedInstallRef,
 } from '../../config/extension-named-install';
 import type { ExtensionCatalogRow } from '../../data/repositories/extension-catalog-repository';
-import type { ImportInput } from '../../agents/git-ingest/extension-ingest-types';
 
-/** 해석 결과 — ImportInput 에 그대로 넣는다 */
+/** 해석 결과 */
 export interface NamedInstallTarget {
     sourceId: string;
     marketplace: string;
@@ -118,24 +116,4 @@ export async function resolveNamedInstall(
 ): Promise<NamedInstallTarget> {
     if (!parseNamedInstallRef(ref)) return resolveNamedInstallFrom(ref, []);   // 형식 오류는 DB 조회 없이
     return resolveNamedInstallFrom(ref, await repo.listEnabled());
-}
-
-/**
- * PURE: 이름 설치 해석 결과 → 설치 엔진 입력. 이름 설치(`/install-by-name`)와 그 미리보기(`/preview-by-name`)가
- * **같은 입력**을 쓰게 하는 한 곳 — 미리보기 구성요소 = 실제 설치 Draft 구성요소의 전제다.
- * 설치자 본인 계정(isAdmin=false — 권한 상승 없음), 항목 고정 커밋 우선(pinEntrySha).
- */
-export function namedInstallInput(
-    target: NamedInstallTarget,
-    who: { userId: string; accessToken?: string },
-): ImportInput {
-    return {
-        userId: who.userId,
-        isAdmin: false,
-        gitUrl: target.gitUrl,
-        plugin: target.plugin,
-        accessToken: who.accessToken,
-        catalogSubpath: target.catalogSubpath,
-        pinEntrySha: true,
-    };
 }

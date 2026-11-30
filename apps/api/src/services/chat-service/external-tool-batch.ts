@@ -26,6 +26,7 @@ import type { ExternalProviderDeps, StreamFromExternalContext } from './external
 import type { SearchSourceRef } from '../../tools/web-search/types';
 import { withLanguageNote } from './tool-result-language';
 import { CHAT_TOOL_APPROVAL } from '../../config/chat-approval';
+import { INSTALL_TOOL_NAME } from '../../config/install';
 import { bringsExternalContent } from '../../config/tool-policy';
 import type { TaskSandboxApprovalPolicy } from '../../config/task-sandbox';
 import { requiresApproval, stripApprovalGatedTools } from '../task-sandbox/approval-gate';
@@ -69,6 +70,8 @@ interface ToolBatchState {
      * 답변 끝 출처 목록의 번호표에 사전 주입 출처와 함께 들어간다(external-deterministic-append).
      */
     toolSources: SearchSourceRef[][];
+    /** 도구가 사용자에게 그대로 보이라고 낸 답변 조각 — 최종 답변에 빠져 있으면 끝에 붙인다 */
+    answers: string[];
     /**
      * 외부 내용(검색·MCP·브라우저 결과)이 대화에 들어왔는가(W3 S3) — 켜지면 승인 정책이 읽기·제어 아닌 호출도 묻는다
      * (CHAT_TOOL_APPROVAL.TAINT_ENABLED). 한 번 켜지면 요청 끝까지 유지.
@@ -93,6 +96,7 @@ export function createToolBatchState(): ToolBatchState {
         integrationBlocks: {},
         odArtifact: null,
         toolSources: [],
+        answers: [],
         tainted: false,
         approvalWaitMs: 0,
         approvalUnanswered: false,
@@ -165,7 +169,7 @@ async function gateChatToolCall(p: {
 
 /**
  * 한 턴의 tool_calls 를 실행해 tool 메시지로 messages 에 push 한다.
- * messages·state 를 직접 변형한다(호출부와 공유).
+ * messages·state 를 직접 변형한다(호출부와 공유). 호출 순서대로 모델에게 준 결과를 돌려준다.
  */
 export async function runToolCallBatch(params: {
     deps: ExternalProviderDeps;
@@ -176,15 +180,16 @@ export async function runToolCallBatch(params: {
     messages: ChatMessage[];
     toolCalls: ExternalToolCall[];
     state: ToolBatchState;
-}): Promise<void> {
+}): Promise<string[]> {
     const { deps, req, ctx, tools, messages, toolCalls, state } = params;
+    const results: string[] = [];
 
     // 평가 dry-run(F26.2) — 호출은 관찰만 하고 실행하지 않는다. 결과 문구는 모델이 재호출 없이 마무리하도록 유도.
     if (req.evalToolObserver?.dryRun) {
         for (const tc of toolCalls) {
             messages.push({ role: 'tool', content: EVAL_DRY_RUN_TOOL_RESULT, tool_name: tc.name, tool_call_id: tc.id });
         }
-        return;
+        return results;
     }
 
     // 채팅 도구 승인(W3 S3) — 정책(채팅 기본 ∨ 조직 하한)은 배치당 1회 정한다. none 에서도 게이트는 돈다 — 해 없는 호출은
@@ -199,7 +204,8 @@ export async function runToolCallBatch(params: {
     const taintedFor = (name: string) => CHAT_TOOL_APPROVAL.TAINT_ENABLED && state.tainted && !CHAT_TOOL_APPROVAL.TAINT_EXEMPT_TOOLS.has(name);
     // 서브에이전트에는 승인 창이 없어(skipApprovalGate — 대기만 생략) 승인이 필요한 도구는 주지 않고, 실제 인자로 승인이 필요해지는
     // 호출은 서브가 같은 정책(parentPolicy)으로 거절한다 — 부모가 승인 뒤 직접 부른다(#1469).
-    const subagentTools = stripApprovalGatedTools(tools, policy);
+    // 설치 도구도 주지 않는다 — 확인 화면은 이 답변에만 붙는다.
+    const subagentTools = stripApprovalGatedTools(tools, policy).filter((t) => t.function.name !== INSTALL_TOOL_NAME);
     // 위임 경계의 오염 문맥 — 서브는 지금의 taint 를 물려받고, 외부 결과를 받으면 부모에 알려 다음 부모 호출도 오염 문맥으로 판정한다
     // (spawn_agents 는 제어 등급이라 이름만으로는 외부 결과를 알 수 없다). 판정 규칙은 같은 TAINT_ENABLED·예외 도구·requiresApproval.
     const subagentTaint = () => ({ inherited: state.tainted, onExternalOutput: () => { state.tainted = true; } });
@@ -209,7 +215,7 @@ export async function runToolCallBatch(params: {
     const parallelReadOnlyResults = await prefetchReadOnlyCalls(
         toolCalls,
         (tc) => !requiresApproval(policy, tc.name, tc.args as Record<string, unknown>, { taintedContext: taintedFor(tc.name) }),
-        (tc) => executeExternalTool(deps, tc.name, tc.args as Record<string, unknown>, state.toolSources, req.abortSignal),
+        (tc) => executeExternalTool(deps, tc.name, tc.args as Record<string, unknown>, state.toolSources, req.abortSignal, state.answers),
         { path: 'chat', ...(req.abortSignal ? { signal: req.abortSignal } : {}) },
     );
     // 요청 중단(#1474) — 앞선 호출·승인 대기 중에 끊겼으면 이 호출은 어느 분기(외부 도구·위임·병렬 위임·오케스트레이션)도
@@ -287,7 +293,7 @@ export async function runToolCallBatch(params: {
         } else {
             // 병렬 선실행된 읽기 전용 결과가 있으면 재실행 없이 소비.
             toolResult = parallelReadOnlyResults.get(tc.id)
-                ?? await executeExternalTool(deps, tc.name, tc.args as Record<string, unknown>, state.toolSources, req.abortSignal);
+                ?? await executeExternalTool(deps, tc.name, tc.args as Record<string, unknown>, state.toolSources, req.abortSignal, state.answers);
         }
         if (denied === null && bringsExternalContent(tc.name, tc.args as Record<string, unknown>)) state.tainted = true;
         // 오픈디자인 HTML 산출물 캡처 — 저장 성공한 자체완결 HTML 만, 마지막 것 유지.
@@ -302,6 +308,7 @@ export async function runToolCallBatch(params: {
         // 통합 블록 수집 + 모델용 텍스트에서 제거 — 큰 블록 JSON 을 컨텍스트에서 보면 qwen 이 블록을 반복
         // 복사(degeneration)한다. 블록은 최종 응답에 결정적으로 정확히 1회만 첨부한다.
         const modelFacingResult = extractIntegrationBlocks(toolResult, state.integrationBlocks);
+        results.push(modelFacingResult);
         // 도구 결과가 대상 언어와 다른 문자 체계(영문 문서·파일 조작 결과 등)면 말미에 언어 리마인더 —
         // 시스템 프롬프트 지시만으론 긴 영문 결과 뒤 답변이 영어로 드리프트(90일 실측 10.7%).
         const langCode = ctx.resolvedLanguage || req.userLanguagePreference;
@@ -312,4 +319,5 @@ export async function runToolCallBatch(params: {
             tool_call_id: tc.id,
         });
     }
+    return results;
 }

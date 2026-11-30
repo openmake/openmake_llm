@@ -35,10 +35,9 @@ import {
     allowsNetwork,
     approvePermissions,
     describePermissions,
-    evaluatePermissionState,
+    evaluateStored,
     permissionExcludedServers,
     revokePermissions,
-    type PermissionEvaluation,
 } from '../services/extensions/permission-state';
 
 const log = createLogger('UserExtensionPermissions');
@@ -75,15 +74,6 @@ function releaseLinkedServers(row: UserExtensionRow): Promise<number> {
     return releaseLinkedMcpServers(getPool(), row.id, String(row.user_id));
 }
 
-/** 저장된 상태 그대로의 판정 — 승인·철회 전후 네트워크 개방을 비교한다 */
-function currentEvaluation(row: UserExtensionRow): PermissionEvaluation {
-    return evaluatePermissionState({
-        state: row.permission_state,
-        granted: row.permissions_granted,
-        requested: row.permissions_requested,
-    });
-}
-
 export function createUserExtensionPermissionsController(): Router {
     const router = Router();
 
@@ -100,7 +90,7 @@ export function createUserExtensionPermissionsController(): Router {
         const loaded = await loadRow(req, res);
         if (!loaded) return;
         const { row, actor } = loaded;
-        const before = currentEvaluation(row);
+        const before = evaluateStored(row);
         const next = approvePermissions({ requested: row.permissions_requested });
         const permRepo = new UserExtensionPermissionRepository(getPool());
         const saved = await permRepo.saveReviewIfRequestedUnchanged(row.id, {
@@ -136,7 +126,7 @@ export function createUserExtensionPermissionsController(): Router {
         if (!loaded) return;
         const { row, actor } = loaded;
         const { permissions } = req.body as z.infer<typeof revokePermissionsSchema>;
-        const before = currentEvaluation(row);
+        const before = evaluateStored(row);
         const next = revokePermissions(
             { state: row.permission_state, granted: row.permissions_granted, requested: row.permissions_requested },
             permissions,

@@ -1,0 +1,286 @@
+{
+ "obra/superpowers": {
+  "paths": [
+   ".agents/plugins/marketplace.json",
+   ".antigravity-plugin/plugin.json",
+   ".claude-plugin/marketplace.json",
+   ".claude-plugin/plugin.json",
+   ".codex-plugin/plugin.json",
+   ".cursor-plugin/plugin.json",
+   ".devin-plugin/plugin.json",
+   ".kimi-plugin/plugin.json",
+   ".muse-plugin/marketplace.json",
+   ".muse-plugin/plugin.json",
+   "gemini-extension.json",
+   "skills/brainstorming/SKILL.md",
+   "skills/diagnosing-superpowers/SKILL.md",
+   "skills/dispatching-parallel-agents/SKILL.md",
+   "skills/executing-plans/SKILL.md",
+   "skills/finishing-a-development-branch/SKILL.md",
+   "skills/receiving-code-review/SKILL.md"
+  ],
+  "files": {
+   ".claude-plugin/marketplace.json": "{\"name\": \"superpowers-dev\", \"plugins\": [{\"name\": \"superpowers\", \"description\": \"Core skills library for Claude Code: TDD, debugging, collaboration patterns, and proven techniques\", \"version\": \"7.0.2\", \"source\": \"./\", \"author\": {\"name\": \"Jesse Vincent\", \"email\": \"jesse@fsck.com\"}}]}",
+   ".claude-plugin/plugin.json": "{\"name\": \"superpowers\", \"description\": \"Core skills library for Claude Code: TDD, debugging, collaboration patterns, and proven techniques\", \"version\": \"7.0.2\", \"author\": {\"name\": \"Jesse Vincent\", \"email\": \"jesse@fsck.com\"}, \"homepage\": \"https://github.com/obra/superpowers\", \"repository\": \"https://github.com/obra/superpowers\", \"license\": \"MIT\", \"keywords\": [\"skills\", \"tdd\", \"debugging\", \"collaboration\", \"best-practices\", \"workflows\"]}"
+  }
+ },
+ "anthropics/claude-plugins-official": {
+  "paths": [
+   ".claude-plugin/marketplace.json",
+   "external_plugins/asana/.claude-plugin/plugin.json",
+   "external_plugins/context7/.claude-plugin/plugin.json",
+   "external_plugins/context7/.mcp.json",
+   "external_plugins/discord/.claude-plugin/plugin.json",
+   "external_plugins/discord/.mcp.json",
+   "external_plugins/fakechat/.claude-plugin/plugin.json",
+   "external_plugins/fakechat/.mcp.json",
+   "external_plugins/firebase/.claude-plugin/plugin.json",
+   "external_plugins/firebase/.mcp.json",
+   "external_plugins/github/.claude-plugin/plugin.json",
+   "external_plugins/github/.mcp.json",
+   "external_plugins/gitlab/.claude-plugin/plugin.json",
+   "external_plugins/gitlab/.mcp.json",
+   "external_plugins/imessage/.claude-plugin/plugin.json",
+   "external_plugins/imessage/.mcp.json",
+   "external_plugins/laravel-boost/.claude-plugin/plugin.json",
+   "external_plugins/laravel-boost/.mcp.json",
+   "external_plugins/linear/.claude-plugin/plugin.json",
+   "external_plugins/linear/.mcp.json",
+   "external_plugins/playwright/.claude-plugin/plugin.json",
+   "external_plugins/playwright/.mcp.json",
+   "external_plugins/serena/.claude-plugin/plugin.json",
+   "external_plugins/serena/.mcp.json",
+   "external_plugins/telegram/.claude-plugin/plugin.json",
+   "external_plugins/telegram/.mcp.json",
+   "external_plugins/terraform/.claude-plugin/plugin.json",
+   "external_plugins/terraform/.mcp.json",
+   "plugins/agent-sdk-dev/.claude-plugin/plugin.json",
+   "plugins/champion-kit/.claude-plugin/plugin.json",
+   "plugins/clangd-lsp/.claude-plugin/plugin.json",
+   "plugins/claude-code-setup/.claude-plugin/plugin.json",
+   "plugins/claude-for-manufacturing/.claude-plugin/plugin.json",
+   "plugins/claude-for-manufacturing/.mcp.json",
+   "plugins/claude-md-management/.claude-plugin/plugin.json",
+   "plugins/claude-security/.claude-plugin/plugin.json",
+   "plugins/code-modernization/.claude-plugin/plugin.json",
+   "plugins/code-review/.claude-plugin/plugin.json",
+   "plugins/code-simplifier/.claude-plugin/plugin.json",
+   "plugins/commit-commands/.claude-plugin/plugin.json"
+  ],
+  "files": {
+   ".claude-plugin/marketplace.json": "{\"name\": \"claude-plugins-official\", \"plugins\": [{\"name\": \"42crunch-api-security-testing\", \"description\": \"Automate API security directly in Claude Code with 42Crunch - automatically audit OpenAPI specs, detect vulnerabilities aligned with OWASP API Security risks (including BOLA/BFLA), and apply AI-powered fixes. Designed for AI-assisted development workflows, it provides continuous guardrails through an audit->scan->remediate->validate loop, ensuring APIs meet enterprise security standards before deployment.\", \"author\": {\"name\": \"42Crunch\"}, \"category\": \"security\", \"source\": {\"source\": \"git-subdir\", \"url\": \"https://github.com/42Crunch-AI/claude-plugins.git\", \"path\": \"plugins/api-security-testing\", \"ref\": \"v1.5.5\", \"sha\": \"faf5305385de8afed9468904e8639be737aff39e\"}, \"homepage\": \"https://42crunch.com\"}, {\"name\": \"adobe-for-creativity\", \"description\": \"Harness Adobe's creative AI-powered tools to edit images, automate design workflows, and bring creative visions to life \\u2014 from background removal to vectorization and professional retouching.\", \"author\": {\"name\": \"Adobe\"}, \"category\": \"design\", \"source\": {\"source\": \"git-subdir\", \"url\": \"https://github.com/adobe/skills.git\", \"path\": \"plugins/creative-cloud/adobe-for-creativity\", \"ref\": \"main\", \"sha\": \"0f487c9b1b98d8e62dfc80ee4d28b29f5471261f\"}, \"homepage\": \"https://github.com/adobe/skills/tree/main/plugins/creative-cloud/adobe-for-creativity\"}, {\"name\": \"agent-sdk-dev\", \"description\": \"Development kit for working with the Claude Agent SDK\", \"author\": {\"name\": \"Anthropic\", \"email\": \"support@anthropic.com\"}, \"source\": \"./plugins/agent-sdk-dev\", \"category\": \"development\", \"homepage\": \"https://github.com/anthropics/claude-plugins-public/tree/main/plugins/agent-sdk-dev\"}]}"
+  }
+ },
+ "anthropics/skills": {
+  "paths": [
+   ".claude-plugin/marketplace.json",
+   "skills/academy-guide/SKILL.md",
+   "skills/algorithmic-art/SKILL.md",
+   "skills/brand-guidelines/SKILL.md",
+   "skills/canvas-design/SKILL.md",
+   "skills/claude-api/SKILL.md",
+   "skills/discernment-nudge/SKILL.md"
+  ],
+  "files": {
+   ".claude-plugin/marketplace.json": "{\"name\": \"anthropic-agent-skills\", \"plugins\": [{\"name\": \"document-skills\", \"description\": \"Collection of document processing suite including Excel, Word, PowerPoint, and PDF capabilities\", \"source\": \"./\", \"strict\": false, \"skills\": [\"./skills/xlsx\", \"./skills/docx\", \"./skills/pptx\", \"./skills/pdf\"]}, {\"name\": \"example-skills\", \"description\": \"Collection of example skills demonstrating various capabilities including skill creation, MCP building, visual design, algorithmic art, internal communications, web testing, artifact building, Slack GIFs, and theme styling\", \"source\": \"./\", \"strict\": false, \"skills\": [\"./skills/algorithmic-art\", \"./skills/brand-guidelines\", \"./skills/canvas-design\", \"./skills/doc-coauthoring\", \"./skills/frontend-design\", \"./skills/internal-comms\", \"./skills/mcp-builder\", \"./skills/skill-creator\", \"./skills/slack-gif-creator\", \"./skills/theme-factory\", \"./skills/web-artifacts-builder\", \"./skills/webapp-testing\"]}, {\"name\": \"claude-api\", \"description\": \"Claude API and SDK documentation skill for building LLM-powered applications\", \"source\": \"./\", \"strict\": false, \"skills\": [\"./skills/claude-api\"]}]}"
+  }
+ },
+ "upstash/context7": {
+  "paths": [
+   ".agents/plugins/marketplace.json",
+   ".claude-plugin/marketplace.json",
+   ".cursor-plugin/marketplace.json",
+   ".github/plugin/marketplace.json",
+   "gemini-extension.json",
+   "plugins/agent-plugins/context7/mcp.json",
+   "plugins/agent-plugins/context7/plugin.json",
+   "plugins/antigravity/context7/plugin.json",
+   "plugins/claude/context7/.claude-plugin/plugin.json",
+   "plugins/claude/context7/.mcp.json",
+   "plugins/codex/context7/.codex-plugin/plugin.json",
+   "plugins/codex/context7/.mcp.json",
+   "plugins/context7-power/mcp.json",
+   "plugins/copilot/context7/.mcp.json",
+   "plugins/copilot/context7/plugin.json",
+   "plugins/cursor/context7/.cursor-plugin/plugin.json",
+   "plugins/cursor/context7/mcp.json",
+   "server.json",
+   "skills/context7-cli/SKILL.md",
+   "skills/context7-mcp/SKILL.md",
+   "skills/find-docs/SKILL.md"
+  ],
+  "files": {
+   ".claude-plugin/marketplace.json": "{\"name\": \"context7-marketplace\", \"plugins\": [{\"name\": \"context7\", \"source\": \"./plugins/claude/context7\", \"description\": \"Up-to-date documentation lookup. Pull version-specific documentation and code examples directly from source repositories into your coding agent's context.\", \"version\": \"1.0.4\"}]}",
+   "plugins/claude/context7/.claude-plugin/plugin.json": "{\"name\": \"context7\", \"version\": \"1.0.4\", \"description\": \"Upstash Context7 MCP server for up-to-date documentation lookup. Pull version-specific documentation and code examples directly from source repositories into your coding agent's context.\", \"author\": {\"name\": \"Upstash\", \"email\": \"context7@upstash.com\", \"url\": \"https://upstash.com\"}, \"homepage\": \"https://context7.com\", \"repository\": \"https://github.com/upstash/context7\", \"license\": \"MIT\", \"keywords\": [\"documentation\", \"context\", \"mcp\", \"library-docs\"]}"
+  }
+ },
+ "stripe/ai": {
+  "paths": [
+   ".agents/plugins/marketplace.json",
+   ".claude-plugin/marketplace.json",
+   ".cursor-plugin/marketplace.json",
+   ".grok-plugin/marketplace.json",
+   "gemini-extension.json",
+   "providers/agent-plugins/plugin/mcp.json",
+   "providers/agent-plugins/plugin/plugin.json",
+   "providers/antigravity/plugin/plugin.json",
+   "providers/claude/plugin/.claude-plugin/plugin.json",
+   "providers/claude/plugin/.mcp.json",
+   "providers/cursor/plugin/.cursor-plugin/plugin.json",
+   "providers/cursor/plugin/mcp.json",
+   "providers/gemini/plugin/.gemini-plugin/plugin.json",
+   "providers/gemini/plugin/.mcp.json",
+   "providers/grok/plugin/.grok-plugin/plugin.json",
+   "providers/grok/plugin/.mcp.json",
+   "skills/connect-recommend/SKILL.md",
+   "skills/connect-required-verification-information/SKILL.md",
+   "skills/metronome/SKILL.md",
+   "skills/stripe-apps/SKILL.md",
+   "skills/stripe-best-practices/SKILL.md",
+   "skills/stripe-bfcm-dashboard/SKILL.md"
+  ],
+  "files": {
+   ".claude-plugin/marketplace.json": "{\"name\": \"stripe\", \"plugins\": [{\"name\": \"stripe\", \"source\": \"./providers/claude/plugin/\", \"description\": \"Stripe\", \"version\": \"0.15.5\", \"author\": {\"name\": \"Stripe\"}}]}",
+   "providers/claude/plugin/.claude-plugin/plugin.json": "{\"name\": \"stripe\", \"displayName\": \"Stripe\", \"description\": \"Stripe development plugin for Claude\", \"version\": \"0.15.5\", \"author\": {\"name\": \"Stripe\", \"url\": \"https://stripe.com\"}, \"homepage\": \"https://docs.stripe.com\", \"icon\": \"./assets/parallelogram.png\", \"mcpServers\": \"./.mcp.json\", \"documentationUrl\": \"https://docs.stripe.com\", \"supportUrl\": \"https://support.stripe.com\", \"privacyPolicyUrl\": \"https://stripe.com/privacy\", \"termsOfServiceUrl\": \"https://stripe.com/legal/ssa\", \"repository\": \"https://github.com/stripe/ai\", \"license\": \"MIT\", \"keywords\": [\"stripe\", \"payments\", \"webhooks\", \"api\", \"security\", \"subscriptions\", \"billing\", \"cards\"]}"
+  }
+ },
+ "microsoft/playwright-mcp": {
+  "paths": [
+   "server.json"
+  ],
+  "files": {
+   "server.json": "{\"$schema\": \"https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json\", \"name\": \"io.github.microsoft/playwright-mcp\", \"description\": \"Playwright Tools for MCP\", \"repository\": {\"url\": \"https://github.com/microsoft/playwright-mcp\", \"source\": \"github\"}, \"version\": \"0.0.86\", \"packages\": [{\"registryType\": \"npm\", \"identifier\": \"@playwright/mcp\", \"version\": \"0.0.86\", \"transport\": {\"type\": \"stdio\"}}]}"
+  }
+ },
+ "cloudflare/mcp-server-cloudflare": {
+  "paths": [
+   "server.json"
+  ],
+  "files": {
+   "server.json": "{\"$schema\": \"https://static.modelcontextprotocol.io/schemas/2025-07-09/server.schema.json\", \"name\": \"com.cloudflare.mcp/mcp\", \"description\": \"Cloudflare MCP servers\", \"status\": \"active\", \"repository\": {\"url\": \"https://github.com/cloudflare/mcp-server-cloudflare\", \"source\": \"github\"}, \"version\": \"1.0.0\", \"remotes\": [{\"url\": \"https://docs.mcp.cloudflare.com/mcp\", \"type\": \"streamable-http\"}, {\"url\": \"https://containers.mcp.cloudflare.com/mcp\", \"type\": \"streamable-http\", \"headers\": [{\"name\": \"Authorization\", \"description\": \"Optional Cloudflare API key for authentication if not using OAuth. Can use User or Account owned tokens as a Bearer token.\", \"is_required\": false, \"is_secret\": true}]}, {\"url\": \"https://browser.mcp.cloudflare.com/mcp\", \"type\": \"streamable-http\", \"headers\": [{\"name\": \"Authorization\", \"description\": \"Optional Cloudflare API key for authentication if not using OAuth. Can use User or Account owned tokens as a Bearer token.\", \"is_required\": false, \"is_secret\": true}]}, {\"url\": \"https://dex.mcp.cloudflare.com/mcp\", \"type\": \"streamable-http\", \"headers\": [{\"name\": \"Authorization\", \"description\": \"Optional Cloudflare API key for authentication if not using OAuth. Can use User or Account owned tokens as a Bearer token.\", \"is_required\": false, \"is_secret\": true}]}, {\"url\": \"https://casb.mcp.cloudflare.com/mcp\", \"type\": \"streamable-http\", \"headers\": [{\"name\": \"Authorization\", \"description\": \"Optional Cloudflare API key for authentication if not using OAuth. Can use User or Account owned tokens as a Bearer token.\", \"is_required\": false, \"is_secret\": true}]}, {\"url\": \"https://blog.mcp.cloudflare.com/mcp\", \"type\": \"streamable-http\"}]}"
+  }
+ },
+ "oraios/serena": {
+  "paths": [
+   "server.json",
+   "test/resources/repos/bsl/test_repo/.bsl-language-server.json"
+  ],
+  "files": {
+   "server.json": "{\"$schema\": \"https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json\", \"name\": \"io.github.oraios/serena\", \"title\": \"Serena MCP: the IDE for your agent\", \"description\": \"A powerful toolkit for coding, providing semantic retrieval and editing capabilities.\", \"version\": \"2.1.0\", \"repository\": {\"source\": \"github\", \"url\": \"https://github.com/oraios/serena\"}, \"packages\": [{\"registryType\": \"pypi\", \"identifier\": \"serena-agent\", \"version\": \"2.1.0\", \"transport\": {\"type\": \"stdio\"}, \"runtimeHint\": \"uvx\", \"runtimeArguments\": [{\"description\": \"Select the python version\", \"name\": \"-p\", \"value\": \"3.13\", \"type\": \"named\"}], \"packageArguments\": [{\"type\": \"positional\", \"value\": \"start-mcp-server\"}, {\"type\": \"positional\", \"value\": \"--project-from-cwd\", \"isRequired\": false}, {\"type\": \"named\", \"name\": \"--context\", \"isRequired\": false, \"default\": \"desktop-app\", \"description\": \"The name of a markdown file representing Serena's execution context, typically related to the executing client.  Allowed values are: agent, antigravity, chatgpt, claude-code, codex, context.template, copilot-cli, desktop-app, ide, jb-ai-assistant, jb-copilot-plugin, junie, oaicompat-agent, vscode \"}]}]}"
+  }
+ },
+ "modelcontextprotocol/servers": {
+  "paths": [
+   ".claude/skills/board-ops/SKILL.md",
+   ".claude/skills/client-smoke/SKILL.md",
+   ".mcp.json",
+   "src/everything/server.json",
+   "src/fetch/server.json",
+   "src/filesystem/server.json",
+   "src/git/server.json",
+   "src/memory/server.json",
+   "src/sequentialthinking/server.json",
+   "src/time/server.json"
+  ],
+  "files": {
+   "src/fetch/server.json": "{\"$schema\": \"https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json\", \"name\": \"io.github.modelcontextprotocol/server-fetch\", \"title\": \"Fetch\", \"description\": \"Fetches web content and converts it to Markdown for an LLM to read\", \"repository\": {\"url\": \"https://github.com/modelcontextprotocol/servers\", \"source\": \"github\", \"subfolder\": \"src/fetch\"}, \"packages\": [{\"registryType\": \"pypi\", \"identifier\": \"mcp-server-fetch\", \"transport\": {\"type\": \"stdio\"}}]}",
+   "src/filesystem/server.json": "{\"$schema\": \"https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json\", \"name\": \"io.github.modelcontextprotocol/server-filesystem\", \"title\": \"Filesystem\", \"description\": \"Read, write, search and edit files, with access limited to allowed directories or client Roots\", \"repository\": {\"url\": \"https://github.com/modelcontextprotocol/servers\", \"source\": \"github\", \"subfolder\": \"src/filesystem\"}, \"packages\": [{\"registryType\": \"npm\", \"identifier\": \"@modelcontextprotocol/server-filesystem\", \"transport\": {\"type\": \"stdio\"}, \"packageArguments\": [{\"type\": \"positional\", \"valueHint\": \"allowed_directory\", \"description\": \"A directory the server may read and write. Repeat for each directory to allow.\", \"format\": \"filepath\", \"isRequired\": true, \"isRepeated\": true}]}]}",
+   "src/memory/server.json": "{\"$schema\": \"https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json\", \"name\": \"io.github.modelcontextprotocol/server-memory\", \"title\": \"Memory\", \"description\": \"Persistent memory for an assistant, stored as a knowledge graph of entities and relations\", \"repository\": {\"url\": \"https://github.com/modelcontextprotocol/servers\", \"source\": \"github\", \"subfolder\": \"src/memory\"}, \"packages\": [{\"registryType\": \"npm\", \"identifier\": \"@modelcontextprotocol/server-memory\", \"transport\": {\"type\": \"stdio\"}}]}"
+  }
+ },
+ "supabase-community/supabase-mcp": {
+  "paths": [
+   "packages/mcp-server-supabase/server.json"
+  ],
+  "files": {
+   "packages/mcp-server-supabase/server.json": "{\"$schema\": \"https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json\", \"name\": \"com.supabase/mcp\", \"title\": \"Supabase\", \"description\": \"MCP server for interacting with the Supabase platform\", \"icons\": [{\"mimeType\": \"image/png\", \"sizes\": [\"16x16\"], \"src\": \"https://supabase.com/favicon/favicon-16x16.png\"}, {\"mimeType\": \"image/png\", \"sizes\": [\"32x32\"], \"src\": \"https://supabase.com/favicon/favicon-32x32.png\"}, {\"mimeType\": \"image/png\", \"sizes\": [\"48x48\"], \"src\": \"https://supabase.com/favicon/favicon-48x48.png\"}, {\"mimeType\": \"image/png\", \"sizes\": [\"96x96\"], \"src\": \"https://supabase.com/favicon/favicon-96x96.png\"}, {\"mimeType\": \"image/png\", \"sizes\": [\"128x128\"], \"src\": \"https://supabase.com/favicon/favicon-128.png\"}, {\"mimeType\": \"image/png\", \"sizes\": [\"180x180\"], \"src\": \"https://supabase.com/favicon/favicon-180x180.png\"}, {\"mimeType\": \"image/png\", \"sizes\": [\"196x196\"], \"src\": \"https://supabase.com/favicon/favicon-196x196.png\"}], \"repository\": {\"url\": \"https://github.com/supabase/mcp\", \"source\": \"github\", \"subfolder\": \"packages/mcp-server-supabase\"}, \"websiteUrl\": \"https://supabase.com/mcp\", \"version\": \"0.21.0\", \"remotes\": [{\"type\": \"streamable-http\", \"url\": \"https://mcp.supabase.com/mcp\"}], \"packages\": [{\"registryType\": \"npm\", \"registryBaseUrl\": \"https://registry.npmjs.org\", \"identifier\": \"@supabase/mcp-server-supabase\", \"version\": \"0.21.0\", \"transport\": {\"type\": \"stdio\"}, \"runtimeHint\": \"npx\", \"runtimeArguments\": [{\"type\": \"named\", \"name\": \"--project-ref\", \"description\": \"Supabase project reference ID\", \"format\": \"string\", \"isRequired\": false}, {\"type\": \"named\", \"name\": \"--read-only\", \"description\": \"Enable read-only mode\", \"format\": \"boolean\", \"isRequired\": false}, {\"type\": \"named\", \"name\": \"--features\", \"description\": \"Comma-separated list of features to enable\", \"format\": \"string\", \"isRequired\": false}, {\"type\": \"named\", \"name\": \"--api-url\", \"description\": \"Custom API URL\", \"format\": \"string\", \"isRequired\": false}], \"environmentVariables\": [{\"name\": \"SUPABASE_ACCESS_TOKEN\", \"description\": \"Personal access token for Supabase API\", \"format\": \"string\", \"isRequired\": true, \"isSecret\": true}]}]}"
+  }
+ },
+ "awslabs/mcp": {
+  "paths": [
+   "src/aurora-dsql-mcp-server/kiro_power/mcp.json",
+   "src/cloudwatch-mcp-server/skills/agentcore-investigation/mcp/.mcp.json",
+   "src/ecs-mcp-server/server.json",
+   "src/mysql-mcp-server/kiro_power/mcp.json",
+   "src/postgres-mcp-server/kiro_power/mcp.json"
+  ],
+  "files": {
+   "src/ecs-mcp-server/server.json": "{\"$schema\": \"https://static.modelcontextprotocol.io/schemas/2025-10-17/server.schema.json\", \"description\": \"Amazon ECS cluster management and troubleshooting\", \"name\": \"io.github.awslabs/ecs-mcp-server\", \"packages\": [{\"identifier\": \"mcp-proxy-for-aws\", \"packageArguments\": [{\"type\": \"positional\", \"value\": \"https://ecs-mcp.{region}.api.aws/mcp\", \"variables\": {\"region\": {\"default\": \"us-east-1\", \"description\": \"AWS region for ECS MCP service\", \"isRequired\": true}}}, {\"name\": \"--service\", \"type\": \"named\", \"value\": \"ecs-mcp\"}, {\"default\": \"default\", \"description\": \"AWS CLI profile to use for credentials\", \"name\": \"--profile\", \"type\": \"named\"}, {\"name\": \"--region\", \"type\": \"named\", \"value\": \"{region}\", \"variables\": {\"region\": {\"default\": \"us-east-1\", \"description\": \"AWS region\"}}}], \"registryBaseUrl\": \"https://pypi.org\", \"registryType\": \"pypi\", \"runtimeHint\": \"uvx\", \"transport\": {\"type\": \"stdio\"}, \"version\": \"1.1.1\"}], \"repository\": {\"source\": \"github\", \"subfolder\": \"src/ecs-mcp-server\", \"url\": \"https://github.com/awslabs/mcp\"}, \"title\": \"Amazon ECS MCP Server\", \"version\": \"1.0.0\", \"websiteUrl\": \"https://docs.aws.amazon.com/AmazonECS/latest/developerguide/ecs-mcp-getting-started.html\"}"
+  }
+ },
+ "vercel-labs/skills": {
+  "paths": [
+   ".automations/pr-labeling/skills/pr-labeling/SKILL.md",
+   ".automations/triage/skills/triage/SKILL.md",
+   "skills/find-skills/SKILL.md"
+  ],
+  "files": {}
+ },
+ "remotion-dev/skills": {
+  "paths": [
+   "skills/remotion-best-practices/SKILL.md",
+   "skills/remotion-captions/SKILL.md",
+   "skills/remotion-create/SKILL.md",
+   "skills/remotion-docs/SKILL.md",
+   "skills/remotion-elements/SKILL.md",
+   "skills/remotion-interactivity/SKILL.md"
+  ],
+  "files": {}
+ },
+ "makenotion/notion-mcp-server": {
+  "paths": [],
+  "files": {}
+ },
+ "tavily-ai/tavily-mcp": {
+  "paths": [],
+  "files": {}
+ },
+ "github/github-mcp-server": {
+  "paths": [
+   ".gemini-plugin/mcp.json",
+   ".gemini-plugin/plugin.json",
+   "agent-plugin/mcp.json",
+   "agent-plugin/plugin.json",
+   "gemini-extension.json",
+   "server.json"
+  ],
+  "files": {
+   "gemini-extension.json": "{\"name\": \"github\", \"version\": \"1.0.0\", \"mcpServers\": {\"github\": {\"description\": \"Connect AI assistants to GitHub - manage repos, issues, PRs, and workflows through natural language.\", \"httpUrl\": \"https://api.githubcopilot.com/mcp/\", \"headers\": {\"Authorization\": \"Bearer $GITHUB_MCP_PAT\"}}}}"
+  }
+ },
+ "exa-labs/exa-mcp-server": {
+  "paths": [
+   ".claude-plugin/marketplace.json",
+   ".claude-plugin/plugin.json",
+   "gemini-extension.json",
+   "mcp.json",
+   "plugin.json",
+   "plugins/exa/.claude-plugin/plugin.json",
+   "server.json",
+   "skills/exa-agent/SKILL.md",
+   "skills/search/SKILL.md"
+  ],
+  "files": {
+   ".claude-plugin/marketplace.json": "{\"name\": \"exa\", \"plugins\": [{\"name\": \"exa\", \"source\": \"./plugins/exa\", \"description\": \"Connect AI agents to Exa for web search, content fetching, and multi-step research.\", \"version\": \"3.5.1\", \"author\": {\"name\": \"Exa\", \"email\": \"hello@exa.ai\"}, \"homepage\": \"https://docs.exa.ai/reference/exa-mcp\", \"repository\": \"https://github.com/exa-labs/exa-mcp-server\", \"license\": \"MIT\", \"keywords\": [\"mcp\", \"exa\", \"search\", \"web-search\", \"agent\", \"research\"], \"category\": \"productivity\", \"mcpServers\": {\"exa\": {\"type\": \"http\", \"url\": \"https://mcp.exa.ai/mcp?client=claude-code-plugin\", \"headers\": {\"x-exa-source\": \"claude-code-plugin\"}}}}]}",
+   "plugins/exa/.claude-plugin/plugin.json": "{\"name\": \"exa\", \"description\": \"Exa web search, content fetching, and multi-step research via MCP tools and skills.\", \"version\": \"3.5.1\", \"author\": {\"name\": \"Exa\", \"email\": \"hello@exa.ai\"}, \"homepage\": \"https://docs.exa.ai/reference/exa-mcp\", \"repository\": \"https://github.com/exa-labs/exa-mcp-server\", \"license\": \"MIT\", \"icon\": \"./assets/icon.png\", \"privacyPolicyUrl\": \"https://exa.ai/privacy-policy\", \"mcpServers\": {\"exa\": {\"type\": \"http\", \"url\": \"https://mcp.exa.ai/mcp?client=claude-code-plugin\", \"headers\": {\"x-exa-source\": \"claude-code-plugin\"}}}}"
+  }
+ },
+ "browserbase/mcp-server-browserbase": {
+  "paths": [
+   "gemini-extension.json",
+   "server.json"
+  ],
+  "files": {
+   "gemini-extension.json": "{\"name\": \"mcp-server-browserbase\", \"version\": \"2.4.1\", \"mcpServers\": {\"mcp-server-browserbase\": {\"command\": \"npx\", \"args\": [\"@browserbasehq/mcp\"]}}}"
+  }
+ },
+ "firecrawl/firecrawl-mcp-server": {
+  "paths": [
+   "gemini-extension.json",
+   "server.json"
+  ],
+  "files": {
+   "gemini-extension.json": "{\"name\": \"firecrawl\", \"version\": \"3.42.0\", \"description\": \"Firecrawl MCP server: search, scrape, parse, crawl, map, and interact with the web, run Agent and Monitor jobs, search scientific papers (PubMed, bioRxiv, medRxiv, arXiv), and use hundreds of data providers in Firecrawl Alexandria.\", \"mcpServers\": {\"firecrawl\": {\"command\": \"npx\", \"args\": [\"-y\", \"firecrawl-mcp@3.42.0\"], \"env\": {\"FIRECRAWL_API_KEY\": \"${FIRECRAWL_API_KEY}\"}}}, \"settings\": [{\"name\": \"Firecrawl API Key\", \"description\": \"Your Firecrawl API key. Get one at https://firecrawl.dev/app/api-keys\", \"envVar\": \"FIRECRAWL_API_KEY\", \"sensitive\": true}]}"
+  }
+ }
+}

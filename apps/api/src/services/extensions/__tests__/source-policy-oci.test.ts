@@ -32,7 +32,7 @@ describe('describeExtensionSource — OCI', () => {
     it('같은 파서로 정규화(태그·digest 는 식별 아님), github.com/ 이 경로에 있어도 GitHub 으로 오인하지 않는다', () => {
         expect(describeExtensionSource('oci://GHCR.io:443/org/plugin:v1')).toEqual({ kind: 'oci', registry: 'ghcr.io', host: 'ghcr.io', repository: 'org/plugin', url: 'oci://ghcr.io/org/plugin' });
         expect(describeExtensionSource(`oci://ghcr.io/org/plugin@sha256:${'c'.repeat(64)}`)).toMatchObject({ kind: 'oci', url: 'oci://ghcr.io/org/plugin' });
-        expect(describeExtensionSource('oci://evil.example.com/github.com/openmake/x:v1', { gitFirst: true })).toMatchObject({ kind: 'oci', registry: 'evil.example.com' });
+        expect(describeExtensionSource('oci://evil.example.com/github.com/openmake/x:v1')).toMatchObject({ kind: 'oci', registry: 'evil.example.com' });
         expect(describeExtensionSource('oci://ghcr.io/Org/plugin:v1')).toBeNull();   // 문법 밖 = 원본 아님(설치도 거절)
     });
 

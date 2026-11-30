@@ -79,9 +79,9 @@ export function inventoryQueryString(f: InventoryFilter, cursor: string | null, 
   return p.toString();
 }
 
-/** 커밋 표시 — 40자 sha 는 앞 12자 */
+/** 커밋·내용 해시는 앞 12자, 버전은 그대로 */
 export function shortCommit(commit: string): string {
-  return /^[0-9a-f]{40}$/i.test(commit) ? commit.slice(0, 12) : commit;
+  return /^[0-9a-f]{40,64}$/i.test(commit) ? commit.slice(0, 12) : commit;
 }
 
 /** 확장의 MCP 서버 중 협상 관측이 있는 것만 "전송 · 인증 · 리비전" 한 줄로 */

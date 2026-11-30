@@ -8,12 +8,15 @@
  * 원본 식별 — 실제로 내려받는 곳 기준(설치 엔진과 같은 판정 순서): `.zip` URL·`internal://`·`local://` 은 비-git,
  * 나머지는 parseGitUrl 이 뽑은 GitHub `owner/repo`(fetcher 가 GitHub API 로 그 저장소를 받는다). GitHub 저장소 id 는
  * 소문자로 비교한다(GitHub 은 대소문자 무관). `ref` 는 요청한 추적 ref(HEAD 면 없음), `path` 는 원본 하위 경로
- * (지금 설치 경로엔 없음 — 카탈로그 하위 경로(M4)가 생기면 채운다). 설치할 파일 경로(gitPath)는 원본 식별이 아니다.
+ * (`/tree/…/dir`·카탈로그 하위 경로). 설치할 파일 경로(매니페스트)는 원본 식별이 아니다.
+ * 파일이 없는 원본 — `npm:`·`pypi:`·`registry:`(공식 레지스트리 이름)·`config:`(붙여 넣은 설정)·그 밖의 https 주소(원격 MCP).
+ * 규칙은 hostPattern 만 닿는다(npm = registry.npmjs.org, PyPI = pypi.org, 레지스트리·원격 = 그 호스트, 설정은 호스트가 없다).
  *
  * 매칭:
  *   - deny 를 먼저, 넓게: URL 정규화(호스트 소문자·`.git`·끝 `/`·`ssh://`·`git@host:` → https), github 규칙은 같은
  *     저장소의 git URL 도 막는다, ref·path 없는 규칙은 모든 ref·경로를, 원본에 ref 가 없으면(HEAD) ref 규칙도 막는다.
- *   - allow: 정확 일치(ref·path 가 같거나 양쪽 다 없음). hostPattern 만 정규식. 이름으로는 매칭하지 않는다.
+ *   - allow: ref 는 정확 일치(같거나 양쪽 다 없음), path 는 규칙에 있을 때 그 경로와 그 아래만. hostPattern 만 정규식. 이름으로는 매칭하지 않는다.
+ *   - path 가 있는 deny 는 그 경로·그 아래뿐 아니라 그 경로를 품는 위쪽 폴더의 설치도 막는다.
  *   - 층(전역·조직)마다 allow 가 있으면 **모든 층에서** 일치해야 한다. allow 미설정 = 제한 없음, `[]` = 전부 차단.
  *   - oci: 원본·규칙 모두 설치 엔진과 **같은 파서**(oci-reference)로 정규화한다(레지스트리 소문자·:443 제거·Docker Hub
  *     별칭 → docker.io, 문법 밖 입력은 원본으로 인정하지 않아 설치도 거절). repository 는 경로 구성요소 단위 접두
@@ -22,7 +25,7 @@
  *   - catalog 규칙은 그 카탈로그 원본 URL 자체에만 맞는다 — 마켓 항목이 가리키는 다른 저장소(entry)는 독립으로 검사한다
  *     (카탈로그만 허용해 둔 정책이 교차 저장소 항목으로 우회되지 않게).
  *   - `catalog-only`(EXTENSION_ARBITRARY_URL_INSTALL): 설치·업데이트·업데이트 확인의 원본은 등록(enabled) 카탈로그의
- *     URL 또는 그 스냅샷 항목의 교차 저장소 원본(`plugins[].source`)이어야 한다. 마켓 항목(entry)·내부 게시·로컬은
+ *     URL 또는 그 스냅샷 항목의 교차 저장소 원본(`plugins[].source`)이어야 한다 — 파일이 없는 원본도 URL 입력이라 막힌다. 마켓 항목(entry)·내부 게시·로컬은
  *     URL 입력이 아니라 대상이 아니다(allow/deny 는 그대로 적용). 카탈로그 등록·동기화는 관리자가 원본을 들이는 길이라 제외.
  *
  * fail-closed: 깨진 정책 값 = 그 층 `allow: []`. 조직 정책 조회 실패 = 그 사용자에게 마지막으로 적용한 조직 층 유지,
@@ -36,6 +39,7 @@ import { isInternalBundleUrl } from '../../agents/git-ingest/internal-bundle-fet
 import { isLocalSourceUrl } from '../../agents/git-ingest/local-directory-fetcher';
 import { isEnabledOciSourceUrl, normalizeOciRegistry, parseOciReference } from '../../agents/git-ingest/oci-reference';
 import { createLogger } from '../../utils/logger';
+import { MCP_REGISTRY_SERVER_URL, PACKAGE_ENDPOINTS } from '../../config/install-source';
 import {
     EXTENSION_SOURCE_POLICY_SETTINGS,
     type ArbitraryUrlInstallMode,
@@ -58,7 +62,12 @@ export type ExtensionSourceDescriptor =
     | { kind: 'archive'; host: string; url: string; urlNoQuery: string }
     | { kind: 'internal'; url: string }
     | { kind: 'local'; url: string }
-    | { kind: 'oci'; registry: string; host: string; repository: string; url: string };
+    | { kind: 'oci'; registry: string; host: string; repository: string; url: string }
+    /** 파일이 없는 원본 — 설정은 host 가 '' */
+    | { kind: 'package' | 'registry' | 'remote' | 'config'; host: string; url: string };
+
+/** URL 을 입력받는 원본 — catalog-only 의 대상 */
+const ADDRESSED_KINDS: ReadonlySet<ExtensionSourceDescriptor['kind']> = new Set(['github', 'archive', 'oci', 'package', 'registry', 'remote', 'config']);
 
 export interface CatalogRef { id: string; url: string; plugins?: Array<{ source?: string }> }
 
@@ -90,13 +99,33 @@ function hostOf(url: string): string {
     return m ? m[1].toLowerCase() : '';
 }
 
+/** 파일이 없는 원본의 주소 머리 → 종류·실제로 조회하는 호스트 */
+const FILELESS_SCHEMES: ReadonlyArray<{ scheme: string; kind: 'package' | 'registry' | 'config'; host: () => string }> = [
+    { scheme: 'npm:', kind: 'package', host: () => hostOf(PACKAGE_ENDPOINTS.npm('x', null)) },
+    { scheme: 'pypi:', kind: 'package', host: () => hostOf(PACKAGE_ENDPOINTS.pypi('x', null)) },
+    { scheme: 'registry:', kind: 'registry', host: () => hostOf(MCP_REGISTRY_SERVER_URL('x')) },
+    { scheme: 'config:', kind: 'config', host: () => '' },
+];
+
+/** 파일이 없는 원본 — 주소 머리로 정해지거나, 저장소·아카이브가 아닌 https 주소(원격 MCP) */
+function describeFileless(url: string): ExtensionSourceDescriptor | null {
+    const known = FILELESS_SCHEMES.find((f) => url.startsWith(f.scheme));
+    if (known) return { kind: known.kind, host: known.host(), url };
+    if (!/^https:\/\//i.test(url)) return null;
+    const n = normalizeSourceUrl(url);
+    return { kind: 'remote', host: hostOf(n), url: n };
+}
+
 /**
- * PURE: 원본 식별. `gitFirst` = parseGitUrl 을 비-git 판정보다 먼저(GitIngestService 단독 경로와 같은 순서).
+ * PURE: 원본 식별.
  * 판정 불가(INVALID_GIT_URL 이 될 입력)는 null — 설치 엔진이 네트워크 전에 거절한다.
  */
-export function describeExtensionSource(rawUrl: string, opts: { ref?: string | null; gitFirst?: boolean } = {}): ExtensionSourceDescriptor | null {
+export function describeExtensionSource(rawUrl: string, opts: { ref?: string | null; path?: string | null } = {}): ExtensionSourceDescriptor | null {
     const url = rawUrl.trim();
     const ref = opts.ref && opts.ref !== 'HEAD' ? opts.ref : undefined;
+    const path = opts.path?.replace(/^\/+|\/+$/g, '') || undefined;
+    const schemed = FILELESS_SCHEMES.some((f) => url.startsWith(f.scheme));
+    if (schemed) return describeFileless(url);
     // OCI(opt-in) — git 파서보다 먼저(경로에 github.com/ 이 든 OCI 참조가 GitHub 원본으로 오인되지 않게). 문법 밖이면 null
     if (isEnabledOciSourceUrl(url)) {
         const o = parseOciReference(url);
@@ -116,9 +145,9 @@ export function describeExtensionSource(rawUrl: string, opts: { ref?: string | n
         const p = parseGitUrl(url);
         if (!p) return null;
         const repo = `${p.owner}/${p.repo}`.toLowerCase();
-        return { kind: 'github', repo, owner: p.owner.toLowerCase(), host: GITHUB_HOST, url: `https://${GITHUB_HOST}/${repo}`, ...(ref ? { ref } : {}) };
+        return { kind: 'github', repo, owner: p.owner.toLowerCase(), host: GITHUB_HOST, url: `https://${GITHUB_HOST}/${repo}`, ...(ref ? { ref } : {}), ...(path ? { path } : {}) };
     };
-    return opts.gitFirst ? (git() ?? nonGit()) : (nonGit() ?? git());
+    return nonGit() ?? git() ?? describeFileless(url);
 }
 
 /** 원본의 동일성 키 — 카탈로그 소속 판정용 */
@@ -143,6 +172,12 @@ function repoMatches(ruleRepo: string, d: Extract<ExtensionSourceDescriptor, { k
     return d.repo === ruleRepo;
 }
 
+/** 경로가 그 폴더 자신이거나 그 아래인가 */
+function isWithin(path: string, dir: string): boolean {
+    const base = dir.replace(/^\.?\/+|\/+$/g, '');
+    return path === base || path.startsWith(`${base}/`);
+}
+
 /** PURE: 규칙 하나 ↔ 원본. mode deny = 넓게, allow = 정확. */
 export function ruleMatches(
     rule: ExtensionSourceRule,
@@ -158,10 +193,10 @@ export function ruleMatches(
             if (!repo || !repoMatches(repo, d)) return false;
             if (mode === 'deny') {
                 const refOk = rule.ref === undefined || d.ref === undefined || rule.ref === d.ref;
-                const pathOk = rule.path === undefined || d.path === undefined || d.path === rule.path || d.path.startsWith(`${rule.path.replace(/\/+$/, '')}/`);
+                const pathOk = rule.path === undefined || d.path === undefined || isWithin(d.path, rule.path) || isWithin(rule.path, d.path);
                 return refOk && pathOk;
             }
-            return rule.ref === d.ref && rule.path === d.path;
+            return rule.ref === d.ref && (rule.path === undefined || (d.path !== undefined && isWithin(d.path, rule.path)));
         }
         case 'archive': {
             if (d.kind !== 'archive') return false;
@@ -181,7 +216,7 @@ export function ruleMatches(
             return d.repository === prefix || d.repository.startsWith(`${prefix}/`);
         }
         case 'hostPattern': {
-            if (d.kind !== 'github' && d.kind !== 'archive' && d.kind !== 'oci') return false;
+            if (!('host' in d) || d.host === '') return false;
             try { return new RegExp(rule.pattern).test(d.host); } catch { return mode === 'deny'; }
         }
         case 'catalog': {
@@ -210,6 +245,11 @@ export function isCatalogMember(d: ExtensionSourceDescriptor, catalogs: CatalogR
     });
 }
 
+/** 설치한 사람이 아닌 이에게 보이거나 기록에 남는 원본 주소 — `?…` 에는 접속 값이 있을 수 있다 */
+export const publicSourceUrl = (url: string): string => url.split('?')[0];
+
+const shownSource = (s: ExtensionSourceDescriptor): string => publicSourceUrl(s.kind === 'github' && s.ref ? `${s.url}@${s.ref}` : s.url);
+
 /** PURE: 판정. deny(모든 층) → allow(층마다) → catalog-only. */
 export function evaluateExtensionSource(input: {
     source: ExtensionSourceDescriptor;
@@ -220,7 +260,7 @@ export function evaluateExtensionSource(input: {
 }): SourceVerdict {
     const { source, action, layers, catalogs } = input;
     const ctx = { action, catalogs };
-    const shown = source.kind === 'github' && source.ref ? `${source.url}@${source.ref}` : source.url;
+    const shown = shownSource(source);
     for (const layer of layers) {
         const hit = layer.deny.find((r) => ruleMatches(r, source, 'deny', ctx));
         if (hit) return { allowed: false, reason: 'DENIED', scope: layer.scope, rule: hit, source: shown };
@@ -232,7 +272,7 @@ export function evaluateExtensionSource(input: {
         }
     }
     if (input.arbitraryUrlInstall === 'catalog-only' && CATALOG_ONLY_ACTIONS.has(action)
-        && (source.kind === 'github' || source.kind === 'archive' || source.kind === 'oci') && !isCatalogMember(source, catalogs)) {
+        && ADDRESSED_KINDS.has(source.kind) && !isCatalogMember(source, catalogs)) {
         return { allowed: false, reason: 'CATALOG_ONLY', source: shown };
     }
     return { allowed: true };
@@ -282,7 +322,7 @@ export function resetExtensionSourcePolicyState(): void {
 
 export interface ExtensionSourceGate {
     /** PURE(해석된 정책 위): 원본 판정. 식별 불가 원본은 허용(설치 엔진이 INVALID_GIT_URL 로 네트워크 전에 거절) */
-    evaluate(req: { url: string; ref?: string | null; action: ExtensionSourceAction; gitFirst?: boolean }): SourceVerdict;
+    evaluate(req: { url: string; ref?: string | null; path?: string | null; action: ExtensionSourceAction }): SourceVerdict;
 }
 
 export interface LoadExtensionSourceGateOptions {
@@ -327,9 +367,9 @@ export async function loadExtensionSourceGate(
     }
     return {
         evaluate(req) {
-            const source = describeExtensionSource(req.url, { ref: req.ref, gitFirst: req.gitFirst });
+            const source = describeExtensionSource(req.url, { ref: req.ref, path: req.path });
             if (!source) return { allowed: true };
-            if (unavailable) return { allowed: false, reason: 'POLICY_UNAVAILABLE', source: source.url };
+            if (unavailable) return { allowed: false, reason: 'POLICY_UNAVAILABLE', source: shownSource(source) };
             return evaluateExtensionSource({ source, action: req.action, layers, catalogs, arbitraryUrlInstall: mode });
         },
     };
@@ -361,7 +401,7 @@ export async function checkCatalogSource(url: string, policy: CatalogSourcePolic
  * 설치 엔진 진입부의 단일 검사 — 네트워크·파일 작업 **전에** 부른다. 강제 OFF 면 아무 것도 하지 않는다(종전 동작).
  */
 export async function assertExtensionSourceAllowed(
-    req: { url: string; ref?: string | null; userId?: string; action: ExtensionSourceAction; gitFirst?: boolean },
+    req: { url: string; ref?: string | null; path?: string | null; userId?: string; action: ExtensionSourceAction },
     deps: ExtensionSourcePolicyDeps = defaultDeps,
 ): Promise<void> {
     const gate = await loadExtensionSourceGate(req.userId, deps);

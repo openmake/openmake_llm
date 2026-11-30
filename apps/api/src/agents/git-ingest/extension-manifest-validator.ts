@@ -59,6 +59,7 @@ const pluginManifestSchema = z.object({
             title: z.string().max(200).optional(),
             description: z.string().max(1000).optional(),
             sensitive: z.boolean().optional(),
+            required: z.boolean().optional().catch(undefined),
         }).loose(),
     ).optional(),
 });
@@ -83,7 +84,9 @@ export interface ExtensionManifest {
     skillPaths: string[];
     /** plugin.json `commands` 경로 필드 */
     commandPaths: string[];
-    /** 설치되지 않은 mcpServers 항목의 사유 + 무시된 필드 안내 (설치는 계속 진행) */
+    /** 쓸 수 없어 뺀 mcpServers 항목의 사유 (설치는 계속 진행) */
+    mcpErrors: string[];
+    /** 무시된 필드 안내 */
     mcpWarnings: string[];
     /** plugin.json `userConfig` — env 자리표시자의 입력 라벨·발급 안내 출처 */
     userConfig?: Record<string, UserConfigEntry>;
@@ -113,6 +116,20 @@ function toPathList(v: string | string[] | undefined): string[] {
     return typeof v === 'string' ? [v] : v;
 }
 
+/** 도구마다 다른 이름을 하나로 — Gemini `httpUrl` · Windsurf `serverUrl` · OpenCode `environment`·명령 배열 · Zed 명령 객체 */
+function canonicalEntry(raw: unknown): unknown {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
+    const e = raw as Record<string, unknown>;
+    const url = e.url ?? e.httpUrl ?? e.serverUrl;
+    const env = e.env ?? e.environment;
+    const own = Array.isArray(e.args) ? e.args : [];
+    const command = e.command as unknown;
+    const launch = Array.isArray(command) ? { command: command[0] as unknown, args: [...command.slice(1) as unknown[], ...own] }
+        : command && typeof command === 'object' ? { command: (command as Record<string, unknown>).path, args: (command as Record<string, unknown>).args ?? own }
+            : {};
+    return { ...e, ...launch, ...(url !== undefined ? { url } : {}), ...(env !== undefined ? { env } : {}) };
+}
+
 export function normalizeMcpServers(
     record: Record<string, unknown>,
 ): { servers: NormalizedMcpServer[]; errors: string[]; warnings: string[] } {
@@ -120,7 +137,7 @@ export function normalizeMcpServers(
     const errors: string[] = [];
     const warnings: string[] = [];
     for (const [name, rawEntry] of Object.entries(record)) {
-        const parsedEntry = mcpServerEntrySchema.safeParse(rawEntry);
+        const parsedEntry = mcpServerEntrySchema.safeParse(canonicalEntry(rawEntry));
         if (!parsedEntry.success) {
             errors.push(`${name}: ${parsedEntry.error.issues.map(i => `${i.path.join('.') || 'entry'} ${i.message}`).join(', ')}`);
             continue;
@@ -134,7 +151,7 @@ export function normalizeMcpServers(
         if (rawEntry && typeof rawEntry === 'object') {
             for (const [field, label] of Object.entries(UNSUPPORTED_MCP_FIELDS)) {
                 if (field in (rawEntry as Record<string, unknown>)) {
-                    warnings.push(`${name}: ${label}(${field}) 은 이 환경에서 지원되지 않아 무시됩니다`);
+                    warnings.push(`${name}: ${label}(${field}) — 지원하지 않아 옮기지 않습니다`);
                 }
             }
         }
@@ -176,7 +193,7 @@ export function validateExtensionManifest(jsonText: string): ValidationResult {
         };
     }
     // mcpServers 는 항목 단위 — 일부가 무효여도 매니페스트 자체는 유효로 본다
-    // (name/version 등 매니페스트 문법 오류만 실패). 사유는 mcpWarnings 로 전달.
+    // (name/version 등 매니페스트 문법 오류만 실패). 사유는 mcpErrors 로 전달.
     const rawServers = result.data.mcpServers;
     const norm = rawServers && typeof rawServers === 'object'
         ? normalizeMcpServers(rawServers as Record<string, unknown>)
@@ -191,7 +208,8 @@ export function validateExtensionManifest(jsonText: string): ValidationResult {
             mcpServersPath: typeof rawServers === 'string' ? rawServers : undefined,
             skillPaths: toPathList(result.data.skills),
             commandPaths: toPathList(result.data.commands),
-            mcpWarnings: [...norm.errors, ...norm.warnings],
+            mcpErrors: norm.errors,
+            mcpWarnings: norm.warnings,
             userConfig: result.data.userConfig as Record<string, UserConfigEntry> | undefined,
             raw: parsed as Record<string, unknown>,
         },
@@ -207,6 +225,8 @@ const marketplaceSourceSchema = z.union([
     z.object({
         source: z.string().max(50).optional(),
         url: z.string().max(500).optional(),
+        /** `{source:'github', repo:'owner/repo'}` */
+        repo: z.string().max(200).optional(),
         path: z.string().max(500).optional(),
         ref: z.string().max(200).optional(),
         // 고정 커밋 (Claude Code marketplace 규칙 — 40자 소문자 hex 만 채택, 그 밖의 값은 무시)
@@ -221,8 +241,15 @@ const marketplaceSchema = z.object({
         description: z.string().max(2000).optional(),
         source: marketplaceSourceSchema.optional(),
         category: z.string().max(100).optional(),
+        // 매니페스트 없이 항목에 적은 구성요소(`strict: false`) — 형태가 어긋나면 그 필드만 버린다
+        skills: pathListSchema.optional().catch(undefined),
+        commands: pathListSchema.optional().catch(undefined),
+        mcpServers: z.union([z.record(z.string().min(1).max(80), z.unknown()), z.string().min(1).max(500)]).optional().catch(undefined),
     })).max(500),
 });
+
+/** 저장소로 옮길 수 없는 항목 원본 — 패키지 배포본 */
+const PACKAGE_SOURCES: ReadonlySet<string> = new Set(['npm', 'pip', 'pypi']);
 
 interface MarketplacePluginEntry {
     name: string;
@@ -237,6 +264,12 @@ interface MarketplacePluginEntry {
     sha?: string;
     /** 마켓플레이스 분류 (카탈로그 UI 필터용 — 자유 문자열) */
     category?: string;
+    /** 저장소로 옮길 수 없는 원본의 종류(npm·pip) — 설치할 수 없다 */
+    unsupportedSource?: string;
+    /** 항목에 적힌 구성요소 */
+    skills?: string[];
+    commands?: string[];
+    mcpServers?: Record<string, unknown> | string;
 }
 
 interface MarketplaceIndex {
@@ -267,10 +300,12 @@ export function parseMarketplaceFile(jsonText: string): MarketplaceParseResult {
         let path: string | undefined;
         let ref: string | undefined;
         let sha: string | undefined;
+        let unsupportedSource: string | undefined;
         if (typeof p.source === 'string') {
             path = p.source;
         } else if (p.source) {
-            url = p.source.url;
+            url = p.source.url ?? (p.source.repo ? `https://github.com/${p.source.repo}` : undefined);
+            unsupportedSource = p.source.source && PACKAGE_SOURCES.has(p.source.source) ? p.source.source : undefined;
             path = p.source.path;
             ref = p.source.ref;
             sha = p.source.sha && PINNED_COMMIT_SHA_PATTERN.test(p.source.sha) ? p.source.sha : undefined;
@@ -280,13 +315,22 @@ export function parseMarketplaceFile(jsonText: string): MarketplaceParseResult {
             errors.push(`${p.name}: path traversal 차단 — .. 미허용`);
             continue;
         }
-        plugins.push({ name: p.name, description: p.description, url, path, ref, ...(sha ? { sha } : {}), category: p.category });
+        plugins.push({
+            name: p.name, description: p.description, url, path, ref, ...(sha ? { sha } : {}), category: p.category,
+            ...(unsupportedSource ? { unsupportedSource } : {}),
+            ...(p.skills !== undefined ? { skills: toPathList(p.skills) } : {}),
+            ...(p.commands !== undefined ? { commands: toPathList(p.commands) } : {}),
+            ...(p.mcpServers !== undefined ? { mcpServers: p.mcpServers } : {}),
+        });
     }
     if (plugins.length === 0) {
         return { ok: false, errors: errors.length > 0 ? errors : ['plugins 목록이 비어있음'] };
     }
     return { ok: true, marketplace: { name: result.data.name, plugins } };
 }
+
+/** 도구마다 다른 서버 목록 열쇠 */
+const MCP_FILE_KEYS = ['mcpServers', 'servers', 'context_servers'] as const;
 
 /**
  * 별도 mcp.json 파싱 ({ mcpServers: {...} } 또는 최상위가 곧 server record 인 축약형).
@@ -300,9 +344,7 @@ export function parseMcpJsonFile(jsonText: string): { servers: NormalizedMcpServ
         return { servers: [], errors: ['mcp.json 이 유효한 JSON 이 아님'], warnings: [] };
     }
     const obj = parsed as Record<string, unknown>;
-    const record = (obj && typeof obj === 'object' && obj.mcpServers && typeof obj.mcpServers === 'object')
-        ? obj.mcpServers
-        : obj;
+    const record = (obj && typeof obj === 'object' && MCP_FILE_KEYS.map((k) => obj[k]).find((v) => v && typeof v === 'object')) || obj;
     if (!record || typeof record !== 'object') {
         return { servers: [], errors: ['mcp.json 이 서버 목록 객체가 아님'], warnings: [] };
     }

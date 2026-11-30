@@ -324,6 +324,8 @@ export interface ChatMessage {
      * 외부 클라이언트(request-handler.ts:608) 가 history 로 보내올 수도 있음.
      */
     tool_call_id?: string;
+    /** 도구가 사용자에게 그대로 보이라고 한 조각(`MCPToolResult.answer`) — 모델에는 보내지 않는다. 에이전트 작업이 결과 끝에 붙인다 */
+    toolAnswers?: string[];
 }
 
 /**

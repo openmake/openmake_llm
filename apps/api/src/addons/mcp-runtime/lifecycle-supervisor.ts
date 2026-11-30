@@ -19,8 +19,9 @@ import { wrapEnvPlaceholdersAsShellRefs } from '../../tool-contract/env-placehol
 import type { ExternalMCPClient } from './external-client';
 import type { McpCatalogRepository, UserMcpServerRow } from './data/mcp-catalog-repository';
 import { createLogger } from '../../utils/logger';
-import { classifyConnectError, serializeConnectError } from './connect-error';
+import { classifyConnectError, connectFailure, serializeConnectError } from './connect-error';
 import { MCP_SANDBOX_EGRESS_REQUIRED_CODE, MCP_SANDBOX_REQUIRED_CODE } from './sandbox-docker';
+import { McpServerDisabledError } from './server-disabled.error';
 import { recordSecurityAudit } from '../../runtime-ports/audit-port';
 import { USER_POOL_IDLE_TTL_MS } from '../../config/timeouts';
 import { extensionRemoteMcpEnabled, EXTENSION_REMOTE_MCP_CODES } from '../../runtime-ports/extension-remote-mcp';
@@ -65,13 +66,26 @@ interface LifecycleSupervisor {
     onTaskEnd(userId: string, taskId: string): Promise<void>;
     sweepIdleUsers(now?: number): Promise<string[]>;
     spawnUserServer(userId: string, serverId: string): Promise<ExternalMCPClient>;
-    killUserServer(userId: string, serverId: string): Promise<void>;
+    /** 시작 중인 것까지 멈춘다 — 닫은 것이 있으면 true */
+    killUserServer(userId: string, serverId: string): Promise<boolean>;
     getUserClient(userId: string, serverId: string): ExternalMCPClient | undefined;
     restoreOnBoot(): Promise<void>;
     shutdownAll(): Promise<void>;
 }
 
 type ServerWithLifecycle = UserMcpServerRow & { lifecycle?: McpLifecycle };
+
+/** 진행 중인 서버 시작. `stopped` 면 연결되더라도 풀에 넣지 않고 닫는다 */
+interface Spawn {
+    userId: string;
+    serverId: string;
+    run: { stopped: boolean; client: ExternalMCPClient | null };
+    done: Promise<ExternalMCPClient>;
+}
+
+async function closeQuietly(client: ExternalMCPClient | null): Promise<void> {
+    try { await client?.disconnect(); } catch (e) { logger.warn(`연결 닫기 실패: ${e instanceof Error ? e.message : String(e)}`); }
+}
 
 /**
  * command/args 의 `{{env.KEY}}` placeholder 를 복호화된 env 값으로 치환.
@@ -88,7 +102,9 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
     /** 사용자별 진행 중 에이전트 작업(ensureUserServers ctx `task=<id>`) — onTaskEnd 가 지운다 */
     private readonly taskRefs = new Map<string, Set<string>>();
     /** 진행 중 spawn(user:server) — 동시 호출이 같은 Promise 를 공유해 컨테이너 이중 기동을 막는다 */
-    private readonly inFlightSpawns = new Map<string, Promise<ExternalMCPClient>>();
+    private readonly inFlightSpawns = new Map<string, Spawn>();
+    /** 종료를 시작했다 — 그 뒤의 시작은 띄우지 않는다 */
+    private closing = false;
 
     constructor(deps: SupervisorDeps) {
         this.userPool = deps.userPool;
@@ -115,8 +131,10 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
 
     async onUserLogout(userId: string): Promise<void> {
         logger.info(`onUserLogout u=${userId}: ${this.userPool.size()} 활성 풀`);
-        const entries = [...this.userPool.forUser(userId)];
-        for (const [serverId] of entries) {
+        const starting = [...this.inFlightSpawns.values()].filter((s) => s.userId === userId);
+        await Promise.all(starting.map((s) => this.stopSpawn(s)));
+        const serverIds = new Set([...starting.map((s) => s.serverId), ...[...this.userPool.forUser(userId)].map(([id]) => id)]);
+        for (const serverId of serverIds) {
             await this.repo.recordInstanceTransition(serverId, userId, 'stopped').catch(() => { /* noop */ });
         }
         await this.userPool.closeUser(userId);
@@ -237,13 +255,24 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
                 throw new Error(`${EXTENSION_REMOTE_MCP_CODES.NOT_APPROVED}: 승인되지 않은 서버는 연결할 수 없습니다 (s=${serverId} status=${status})`);
             }
         }
+        if (!server.enabled) throw new McpServerDisabledError();
         return this.safeSpawn(userId, serverId);
     }
 
-    async killUserServer(userId: string, serverId: string): Promise<void> {
-        if (!this.userPool.has(userId, serverId)) return;
+    async killUserServer(userId: string, serverId: string): Promise<boolean> {
+        const starting = this.inFlightSpawns.get(`${userId}:${serverId}`);
+        if (starting) await this.stopSpawn(starting);
+        if (!starting && !this.userPool.has(userId, serverId)) return false;
         await this.repo.recordInstanceTransition(serverId, userId, 'stopped').catch(() => { /* noop */ });
         await this.userPool.remove(userId, serverId);
+        return true;
+    }
+
+    /** 진행 중인 시작을 멈추고 끝나기를 기다린다 — 설정이 바뀌거나 지워진 서버가 뒤늦게 옛 설정으로 붙지 않게 */
+    private async stopSpawn(spawn: Spawn): Promise<void> {
+        spawn.run.stopped = true;
+        await closeQuietly(spawn.run.client);
+        await spawn.done.catch(() => undefined);
     }
 
     getUserClient(userId: string, serverId: string): ExternalMCPClient | undefined {
@@ -288,7 +317,9 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
     }
 
     async shutdownAll(): Promise<void> {
-        logger.info(`shutdownAll: 전체 풀 정리 (size=${this.userPool.size()})`);
+        this.closing = true;
+        logger.info(`shutdownAll: 전체 풀 정리 (size=${this.userPool.size()}, 시작 중 ${this.inFlightSpawns.size})`);
+        await Promise.all([...this.inFlightSpawns.values()].map((s) => this.stopSpawn(s)));
         // 풀만 닫으면 instance 행이 running 인 채로 남아 이력이 거짓이 된다 —
         // 다음 부팅의 closeOrphanInstances 가 보완하지만, graceful 종료에선 여기서 마감한다.
         await this.repo.closeOrphanInstances().catch(() => { /* 이력 실패는 종료를 막지 않는다 */ });
@@ -300,18 +331,22 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
      * 동시에 spawn 하면 둘 다 풀 검사(get)를 통과해 컨테이너 2개가 뜨고, userPool.add 가
      * 먼저 등록된 client 를 disconnect 없이 덮어써 프로세스가 누수됐다(2026-09-08 운영 실측 —
      * 같은 serverId 로 `spawn 완료` 2줄, pid 2개). 진행 중 Promise 를 키(user:server)로
-     * 공유해 두 번째 호출자가 같은 client 를 받게 한다.
+     * 공유해 두 번째 호출자가 같은 client 를 받게 한다. 멈추는 중인 시작은 공유하지 않고, 끝난 뒤 새로 띄운다.
      */
     private safeSpawn(userId: string, serverId: string): Promise<ExternalMCPClient> {
         const key = `${userId}:${serverId}`;
         const pending = this.inFlightSpawns.get(key);
-        if (pending) return pending;
-        const p = this.doSpawn(userId, serverId).finally(() => { this.inFlightSpawns.delete(key); });
-        this.inFlightSpawns.set(key, p);
-        return p;
+        if (pending && !pending.run.stopped) return pending.done;
+        const run: Spawn['run'] = { stopped: this.closing, client: null };
+        const before = pending?.done.catch(() => undefined) ?? Promise.resolve();
+        const done = before.then(() => this.doSpawn(userId, serverId, run))
+            .finally(() => { if (this.inFlightSpawns.get(key)?.run === run) this.inFlightSpawns.delete(key); });
+        this.inFlightSpawns.set(key, { userId, serverId, run, done });
+        return done;
     }
 
-    private async doSpawn(userId: string, serverId: string): Promise<ExternalMCPClient> {
+    private async doSpawn(userId: string, serverId: string, run: Spawn['run']): Promise<ExternalMCPClient> {
+        const stopped = () => new Error(`서버 시작을 멈췄습니다: ${serverId}`);
         // 멱등 가드 — 이미 풀에 "살아있는" 클라이언트가 있으면 재spawn 하지 않는다
         // (로그인 반복 시 자식 프로세스 중복 생성/누수 방지).
         // self-heal: transport 가 exit/error 로 죽었다고 표시된(status!=='connected')
@@ -368,8 +403,11 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
             tool_allowlist: toolAllowlist,
         };
 
+        if (run.stopped) throw stopped();
         await this.repo.recordInstanceTransition(serverId, userId, 'starting').catch(() => { /* noop */ });
+        if (run.stopped) throw stopped();
         const client = this.clientFactory(config);
+        run.client = client;
 
         // Crash detection — transport 의 exit/error 이벤트 forward
         const onExit = (code?: number, _signal?: NodeJS.Signals | null, reason?: string): void => {
@@ -391,7 +429,11 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
         try {
             await client.connect();
         } catch (e) {
-            const classified = classifyConnectError(e);
+            // 연결 절차 중간에 실패해도 띄운 프로세스가 남지 않게 닫는다
+            await closeQuietly(client);
+            if (run.stopped) throw stopped();
+            const failure = connectFailure(e, { remote: config.transport_type !== 'stdio' });
+            const classified = classifyConnectError(failure);
             logger.warn(`connect 실패 u=${userId} s=${serverId} code=${classified.code}: ${classified.message}`);
             await this.repo
                 .recordInstanceTransition(serverId, userId, 'crashed', undefined, serializeConnectError(classified))
@@ -401,7 +443,11 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
                 const reason = code === MCP_SANDBOX_REQUIRED_CODE ? 'sandbox_required' : 'egress_proxy_required';
                 void recordSecurityAudit({ action: 'mcp_server.spawn_refused', userId, resourceType: 'mcp_server', resourceId: serverId, details: { reason } });
             }
-            throw e;
+            throw failure;
+        }
+        if (run.stopped) {
+            await closeQuietly(client);
+            throw stopped();
         }
         this.userPool.add(userId, serverId, client);
         // pid 를 함께 남긴다 — 이게 없어서 운영 instance 행이 전부 pid NULL 이었고,

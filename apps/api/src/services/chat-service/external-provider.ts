@@ -12,6 +12,7 @@
  *
  * @module services/chat-service/external-provider
  */
+import { randomUUID } from 'crypto';
 import { createLogger } from '../../utils/logger';
 import { SPAWN_AGENTS_TOOL_NAME } from '../agent-spawn/spawn-agents';
 import { LOOP_DETECTION, AGENT_LOOP_LIMITS, SPAWN_INTENT_PATTERNS, EXTERNAL_LLM_INPUT_TOKEN_BUDGET } from '../../config/runtime-limits';
@@ -40,6 +41,7 @@ const logger = createLogger('ChatExternalProvider');
 export type { ExternalProviderDeps, StreamFromExternalContext } from './external-provider-types';
 import type { ExternalProviderDeps, ChatTimings, StreamFromExternalContext } from './external-provider-types';
 import { detectAnswerLanguageMismatch } from './tool-result-language';
+import { toolErrorMessage } from '../../tool-contract/tool-error-classifier';
 
 
 /**
@@ -135,7 +137,7 @@ export async function runExternalStream(
     const messages = buildExternalMessages({ req: effectiveReq, resolved, ctx, integrationPromptParts, orchestration, wantsSpawn, onPromptParts: (p) => { promptParts = p; } });
 
     // 도구 노출·억제·첫 턴 강제 결정은 external-tool-plan 으로 분리 (동작 동일).
-    const { tools, forcedFirstTurnToolName } = buildExternalToolPlan({
+    const { tools, forcedFirstTurnToolName, presetToolCall } = buildExternalToolPlan({
         allowedTools: deps.allowedTools,
         req,
         toolCalling: caps.toolCalling,
@@ -214,46 +216,51 @@ export async function runExternalStream(
             const fittedMessages = estimateMessageTokens(messages) > EXTERNAL_LLM_INPUT_TOKEN_BUDGET
                 ? truncateMessagesPreservingSystem(messages, EXTERNAL_LLM_INPUT_TOKEN_BUDGET)
                 : messages;
-            if (!timings.firstLlmCallAt) {
-                timings.firstLlmCallAt = Date.now();
-                // 사전 단계(에이전트 선택 뒤 ~ 첫 LLM 호출) 소요 — 외부 무응답 진단 시 사전 단계 지연을 배제하는 값
-                logger.debug(`[ExternalStream] pre ${resolved.fullId} preMs=${timings.firstLlmCallAt - timings.enteredAt}`);
+            const preset = turn === 0 ? presetToolCall : undefined;
+            if (preset) {
+                result = { content: '', toolCalls: [{ id: `call_${randomUUID()}`, ...preset }], usage: {}, finishReason: 'tool_calls' };
+            } else {
+                if (!timings.firstLlmCallAt) {
+                    timings.firstLlmCallAt = Date.now();
+                    // 사전 단계(에이전트 선택 뒤 ~ 첫 LLM 호출) 소요 — 외부 무응답 진단 시 사전 단계 지연을 배제하는 값
+                    logger.debug(`[ExternalStream] pre ${resolved.fullId} preMs=${timings.firstLlmCallAt - timings.enteredAt}`);
+                }
+                timings.turns++;
+                const replayTool = turn === 0 && forcedFirstTurnToolName && turnTools.length > 0 ? { type: 'function', function: { name: forcedFirstTurnToolName } } : undefined;
+                captureReplay(req.sessionId, { requestId: provenance.requestId, provider: resolved, messages: fittedMessages, tools: turnTools, tool_choice: replayTool, thinking: resolveThinking(req, caps.thinking) }); // 재현 번들(F24.7)
+                result = await resolved.provider.streamChat(
+                    {
+                        messages: fittedMessages,
+                        modelId: resolved.modelId,
+                        thinking: resolveThinking(req, caps.thinking),
+                        ...(turnTools.length > 0 ? { tools: turnTools } : {}),
+                        // 첫 턴만 도구 강제(통합 의도 또는 명시적 웹 검색) — 이후 턴은 auto(모델이 결과로 답변 작성).
+                        ...(turn === 0 && forcedFirstTurnToolName && turnTools.length > 0
+                            ? { tool_choice: { type: 'function' as const, function: { name: forcedFirstTurnToolName } } }
+                            : {}),
+                        ...(req.abortSignal ? { abortSignal: req.abortSignal } : {}),
+                    },
+                    {
+                        // 첫 청크는 content·thinking 중 먼저 오는 쪽 — 모델 큐잉+prefill 종료점.
+                        onToken: (token) => {
+                            if (!timings.firstChunkAt) timings.firstChunkAt = Date.now();
+                            onToken(token, undefined);
+                        },
+                        onThinking: (thinking) => {
+                            if (!timings.firstChunkAt) timings.firstChunkAt = Date.now();
+                            onToken('', thinking);
+                        },
+                        onUsage: (usage) => {
+                            deps.onUsage?.(usage);
+                            inputTokensTotal += usage.prompt_tokens ?? 0;
+                            outputTokensTotal += usage.completion_tokens ?? 0;
+                            if (usage.cost_usd_micros !== undefined) {
+                                directCostUsdMicrosTotal = (directCostUsdMicrosTotal ?? 0) + usage.cost_usd_micros;
+                            }
+                        },
+                    },
+                );
             }
-            timings.turns++;
-            const replayTool = turn === 0 && forcedFirstTurnToolName && turnTools.length > 0 ? { type: 'function', function: { name: forcedFirstTurnToolName } } : undefined;
-            captureReplay(req.sessionId, { requestId: provenance.requestId, provider: resolved, messages: fittedMessages, tools: turnTools, tool_choice: replayTool, thinking: resolveThinking(req, caps.thinking) }); // 재현 번들(F24.7)
-            result = await resolved.provider.streamChat(
-                {
-                    messages: fittedMessages,
-                    modelId: resolved.modelId,
-                    thinking: resolveThinking(req, caps.thinking),
-                    ...(turnTools.length > 0 ? { tools: turnTools } : {}),
-                    // 첫 턴만 도구 강제(통합 의도 또는 명시적 웹 검색) — 이후 턴은 auto(모델이 결과로 답변 작성).
-                    ...(turn === 0 && forcedFirstTurnToolName && turnTools.length > 0
-                        ? { tool_choice: { type: 'function' as const, function: { name: forcedFirstTurnToolName } } }
-                        : {}),
-                    ...(req.abortSignal ? { abortSignal: req.abortSignal } : {}),
-                },
-                {
-                    // 첫 청크는 content·thinking 중 먼저 오는 쪽 — 모델 큐잉+prefill 종료점.
-                    onToken: (token) => {
-                        if (!timings.firstChunkAt) timings.firstChunkAt = Date.now();
-                        onToken(token, undefined);
-                    },
-                    onThinking: (thinking) => {
-                        if (!timings.firstChunkAt) timings.firstChunkAt = Date.now();
-                        onToken('', thinking);
-                    },
-                    onUsage: (usage) => {
-                        deps.onUsage?.(usage);
-                        inputTokensTotal += usage.prompt_tokens ?? 0;
-                        outputTokensTotal += usage.completion_tokens ?? 0;
-                        if (usage.cost_usd_micros !== undefined) {
-                            directCostUsdMicrosTotal = (directCostUsdMicrosTotal ?? 0) + usage.cost_usd_micros;
-                        }
-                    },
-                },
-            );
             throwIfAborted(req, result.toolCalls?.length ?? 0);
 
             if (suppressTools || !result.toolCalls || result.toolCalls.length === 0) {
@@ -341,12 +348,23 @@ export async function runExternalStream(
             const approvalWaitBefore = state.approvalWaitMs;
             // 도구 호출 배치 실행(이미지 병렬 선실행 · 위임/오케스트레이션 분기와 호출 캡 ·
             // 결정적 첨부 블록 수집)은 external-tool-batch 로 분리.
-            await runToolCallBatch({
+            const toolResults = await runToolCallBatch({
                 deps, req, ctx, tools, messages, toolCalls: result.toolCalls, state,
             });
 
             // 승인 대기는 도구 시간이 아니다(W3 S3) — 이 배치에서 기다린 몫을 뺀다.
             timings.toolMs += Date.now() - toolBatchStartedAt - (state.approvalWaitMs - approvalWaitBefore);
+
+            // 정해진 호출이 답변까지 냈으면 그것이 답이다 — 모델을 부르지 않는다. 답변 없이 실패하면 모델이 사용자 말로 설명하고,
+            // 도구를 모르는 모델에게는 결과를 넘길 수 없어 그대로 답한다.
+            const presetAnswer = !preset ? '' : state.answers.join('\n\n') || (caps.toolCalling ? '' : toolResults.map(toolErrorMessage).join('\n'));
+            if (presetAnswer) {
+                throwIfAborted(req, 0);
+                if (!timings.firstChunkAt) timings.firstChunkAt = Date.now();
+                onToken(presetAnswer, undefined);
+                result = { ...result, content: presetAnswer, toolCalls: [], finishReason: 'stop' };
+                break;
+            }
 
             // 같은 도구 반복 사용 가드 (인자 무관, WARN/BREAK) — 상세는 external-loop-guards.
             if (applyToolOveruseGuard({ toolCalls: result.toolCalls, toolUseCounts, warnedTools, messages })) {
@@ -436,7 +454,8 @@ export async function runExternalStream(
     );
     recordChatRequestFireAndForget({ provenance, req, resolved, ctx, status: 'ok', inputTokens: inputTokensTotal, outputTokens: outputTokensTotal, costUsdMicros: directCostUsdMicrosTotal });
 
-    recordExternalUsageFireAndForget(deps, {
+    // 모델을 부르지 않은 턴(정해진 호출만으로 끝남)은 사용량이 없다
+    if (timings.turns > 0) recordExternalUsageFireAndForget(deps, {
         userId: req.userId,
         resolved,
         inputTokens: inputTokensTotal,
@@ -455,6 +474,7 @@ export async function runExternalStream(
         integrationBlocks: state.integrationBlocks,
         odArtifact: state.odArtifact,
         toolSources: state.toolSources,
+        answers: state.answers,
         req,
         ctx,
     });

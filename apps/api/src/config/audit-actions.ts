@@ -78,6 +78,10 @@ const BASE_AUDIT_ACTION_SEVERITY = {
     'quota.override_changed': 'warning',
     'cost_rate.changed': null,
     'addon.state_changed': null,
+    // 확장 설치·업데이트·제거 — 감사 기록만(알림 없음)
+    'extension.installed': null,
+    'extension.updated': null,
+    'extension.removed': null,
     // 설치형 확장 권한 재승인·철회(190) — 감사 기록만(알림 없음)
     'extension.permissions_approved': null,
     'extension.permissions_revoked': null,

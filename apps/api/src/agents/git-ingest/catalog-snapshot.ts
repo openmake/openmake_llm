@@ -1,7 +1,6 @@
 /**
  * 카탈로그 스냅샷 (admin 큐레이션 갤러리) — 소스 URL 의 플러그인 목록 + 설치 가능성 사전 판정.
  *
- * ExtensionIngestService.fetchCatalogSnapshot 의 구현부 (600줄 파일 가드 분할, 2026-08-16).
  * marketplace.json 이 있으면 그 목록, 없으면 plugin.json 스캔(상위 10개) 결과.
  * 설치는 하지 않는다 (extension_catalog_sources.plugins 스냅샷용).
  *
@@ -16,7 +15,7 @@
  *
  * 하위 경로(subpath, M4 — extension_catalog_sources.source_subpath): 저장소 안 그 디렉터리를 카탈로그 루트로 본다 —
  *   marketplace.json·plugin.json 탐색을 그 아래로 한정하고, 같은 저장소 항목의 경로는 그 루트 기준이다.
- *   없으면(null) 종전대로 저장소 루트. 설치(ExtensionIngestService.import 의 catalogSubpath)도 같은 규칙.
+ *   없으면(null) 저장소 루트. 설치 엔진(install/repository)도 같은 규칙.
  *
  * @module agents/git-ingest/catalog-snapshot
  */
@@ -27,8 +26,6 @@ import { scanForExtensionManifests, scanForMarketplaceManifests, resolveExtensio
 import { validateExtensionManifest, parseMarketplaceFile, type ExtensionManifest } from './extension-manifest-validator';
 import { EXTENSION_INGEST } from '../../config/constants';
 import { findExtensionManifestPath, hasInstallableComponents } from './extension-discovery';
-// 기존 import 경로 호환 재노출 (extension-ingest-service 등이 이 모듈에서 import)
-export { buildSkillDiscoveryPattern } from './extension-discovery';
 
 export interface CatalogSnapshot {
     name: string;
@@ -42,7 +39,7 @@ export interface CatalogSnapshot {
 
 interface CatalogSnapshotDeps {
     fetcherFactory: (opts: { accessToken?: string }) => GitFetcher;
-    /** .zip 아카이브 소스용 fetcher (ExtensionIngestService.makeArchiveFetcher 위임) */
+    /** .zip 아카이브 소스용 fetcher */
     archiveFetcherFor: (url: string) => GitFetcher;
     /** 원본 정책(M2) 강제 시 — 교차 저장소 항목 원본 판정. false 면 프로브(네트워크)하지 않는다 */
     isEntrySourceAllowed?: (url: string) => boolean;
@@ -81,7 +78,7 @@ export async function fetchCatalogSnapshot(
     if (!marketplace) {
         const tree = await fetcher.listTree(parsed.owner, parsed.repo, sha, EXTENSION_INGEST.maxTreeEntries);
         treeEntries = tree.entries;
-        const mkCandidates = scanForMarketplaceManifests(underPrefix(tree.entries, sp));
+        const mkCandidates = scanForMarketplaceManifests(underPrefix(tree.entries, sp), sp);
         if (mkCandidates.length > 0) {
             const mkRaw = await fetcher.fetchFile(parsed.owner, parsed.repo, sha, mkCandidates[0].path, EXTENSION_INGEST.marketplaceMaxBytes);
             const mk = parseMarketplaceFile(mkRaw);
@@ -170,7 +167,7 @@ async function probeInstallableAt(
     prefix: string,
     treeEntries: TreeEntry[] | null,
 ): Promise<boolean> {
-    // 설치 경로(extension-ingest-service)와 같은 함수로 판정한다 — 판정 true·설치 실패 불일치 차단.
+    // 설치 엔진과 같은 함수로 판정한다 — 판정 true·설치 실패 불일치 차단.
     if (treeEntries) {
         const manifestPath = findExtensionManifestPath(treeEntries, prefix);
         let manifest: ExtensionManifest | null = null;   // null = plugin.json 없음 → 마켓 엔트리로 합성 설치

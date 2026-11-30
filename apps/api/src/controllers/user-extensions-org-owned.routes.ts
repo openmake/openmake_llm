@@ -16,7 +16,8 @@ import { z } from 'zod';
 import { requireAuth } from '../auth/middleware';
 import { getPool } from '../data/models/unified-database';
 import { extensionOrgOwnedInstallEnabled } from '../config/extension-org-owned';
-import { buildExtensionIngestService } from '../services/extensions/ingest-service-factory';
+import { INSTALL_ADDRESS_MAX_CHARS } from '../config/install';
+import { InstallService } from '../install/service';
 import { activeOrgFor } from '../services/org/membership-cache';
 import {
     installOrgOwnedExtension, listOrgOwnedExtensions, removeOrgOwnedExtension, updateOrgOwnedExtension,
@@ -26,11 +27,11 @@ import type { OrgOwnedExtensionRow } from '../data/repositories/org-owned-extens
 import { ValidationError } from '../utils/error-handler';
 import { success, unauthorized } from '../utils/api-response';
 
-export const orgOwnedInstallSchema = z.object({
-    gitUrl: z.string().min(3).max(500),
-    gitRef: z.string().max(200).optional(),
-    gitPath: z.string().max(500).optional(),
-    plugin: z.string().max(120).optional(),
+const orgOwnedInstallSchema = z.object({
+    address: z.string().min(3).max(INSTALL_ADDRESS_MAX_CHARS),
+    choice: z.string().max(200).optional(),
+    ref: z.string().max(200).optional(),
+    path: z.string().max(500).optional(),
     accessToken: z.string().max(200).optional(),
 }).strict();
 
@@ -42,11 +43,10 @@ export interface OrgOwnedRouteDeps {
     serviceDeps?: () => Promise<OrgOwnedDeps>;
 }
 
-async function defaultServiceDeps(userId: string, isAdmin: boolean): Promise<OrgOwnedDeps> {
-    const ingest = await buildExtensionIngestService({ userId, isAdmin });
+async function defaultServiceDeps(): Promise<OrgOwnedDeps> {
     return {
         pool: getPool(),
-        resolveSource: (input) => ingest.resolveSource(input),
+        resolveSource: (target, userId) => new InstallService().resolve(target, { userId, isAdmin: false }),
         activeOrg: (uid) => activeOrgFor(uid),
         audit: async (a) => {
             const { getAuditService } = await import('../services/AuditService');
@@ -78,12 +78,12 @@ export function registerOrgOwnedRoutes(router: Router, deps: OrgOwnedRouteDeps):
         const userId = deps.getUserId(req);
         return userId ? { userId, role: req.user?.role } : null;
     };
-    const svc = (actor: OrgOwnedActor) => (deps.serviceDeps ? deps.serviceDeps() : defaultServiceDeps(actor.userId, actor.role === 'admin'));
+    const svc = () => (deps.serviceDeps ?? defaultServiceDeps)();
 
     router.get('/org-owned', gate, requireAuth, async (req, res) => {
         const actor = actorOf(req);
         if (!actor) { res.status(401).json(unauthorized()); return; }
-        const rows = await listOrgOwnedExtensions(await svc(actor), actor);
+        const rows = await listOrgOwnedExtensions(await svc(), actor);
         res.json(success({ extensions: rows.map(toPublicOrgOwned) }));
     });
 
@@ -91,8 +91,8 @@ export function registerOrgOwnedRoutes(router: Router, deps: OrgOwnedRouteDeps):
         const actor = actorOf(req);
         if (!actor) { res.status(401).json(unauthorized()); return; }
         const body = parse(orgOwnedInstallSchema, req.body);
-        const result = await installOrgOwnedExtension(await svc(actor), actor, body);
-        if ('selectionRequired' in result) { res.json(success(result)); return; }
+        const result = await installOrgOwnedExtension(await svc(), actor, body);
+        if ('choices' in result) { res.json(success({ choices: result })); return; }
         res.status(201).json(success({ extension: toPublicOrgOwned(result) }));
     });
 
@@ -100,14 +100,14 @@ export function registerOrgOwnedRoutes(router: Router, deps: OrgOwnedRouteDeps):
         const actor = actorOf(req);
         if (!actor) { res.status(401).json(unauthorized()); return; }
         const body = parse(orgOwnedUpdateSchema, req.body);
-        const r = await updateOrgOwnedExtension(await svc(actor), actor, String(req.params.id), body);
+        const r = await updateOrgOwnedExtension(await svc(), actor, String(req.params.id), body);
         res.json(success({ extension: toPublicOrgOwned(r.row), upToDate: r.upToDate, previousRef: r.previousRef, previousVersion: r.previousVersion }));
     });
 
     router.delete('/org-owned/:id', gate, requireAuth, async (req, res) => {
         const actor = actorOf(req);
         if (!actor) { res.status(401).json(unauthorized()); return; }
-        const removed = await removeOrgOwnedExtension(await svc(actor), actor, String(req.params.id));
+        const removed = await removeOrgOwnedExtension(await svc(), actor, String(req.params.id));
         res.json(success({ extension: toPublicOrgOwned(removed) }));
     });
 }

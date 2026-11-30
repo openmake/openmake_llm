@@ -112,6 +112,12 @@ export const APP_VERSION: string = rootPkg.version;
  */
 export const APP_USER_AGENT = 'OpenMake-AI';
 
+/**
+ * 상대 서버(설치 원본·원격 MCP·로그인 서버)를 읽지 못했을 때의 HTTP 상태.
+ * 502·504 는 쓰지 않는다 — 앞단 프록시(Cloudflare)가 그 본문을 자기 오류 화면으로 바꿔, 사유가 사용자에게 닿지 않는다.
+ */
+export const UPSTREAM_FAILED_STATUS = 424;
+
 // ============================================
 // Skill Creator (Phase 1) feature flags
 // ============================================
@@ -122,7 +128,7 @@ export const APP_USER_AGENT = 'OpenMake-AI';
  *
  * 사용 위치:
  *   - skills.routes.ts: /auto-create 진입 가드 (enabled, userTierEnabled)
- *   - skill-creator.ts: LLM 모델 / fallback / draft 상한 (authorModel/authorFallback/maxDraftsPerUser)
+ *   - skill-creator.ts: LLM 모델 / fallback (authorModel/authorFallback)
  *   - cleanup 스크립트 (예정): draftTtlDays
  */
 export const SKILL_CREATOR = {
@@ -131,147 +137,40 @@ export const SKILL_CREATOR = {
     authorModel: process.env.SKILL_AUTHOR_MODEL || '',
     authorFallback: process.env.SKILL_AUTHOR_FALLBACK === 'true',
     draftTtlDays: parseInt(process.env.SKILL_DRAFT_TTL_DAYS || '30', 10),
-    maxDraftsPerUser: parseInt(process.env.SKILL_AUTO_CREATE_MAX_DRAFTS_PER_USER || '50', 10),
     // E2E test seam — true 면 LLM 호출 우회, 결정론적 mock 매니페스트 반환.
     // 운영 환경에서는 절대 true 설정 금지 (보안 + 데이터 무결성).
     authorMock: process.env.SKILL_AUTHOR_MOCK === 'true',
-    // 중복 draft 제거 윈도우 — 동일 소스 재-ingest 시 N시간 내 중복 차단 (skill/agent/git ingest 공용)
+    // 같은 요청으로 만든 draft 를 다시 만들지 않는 시간
     dedupeWindowHours: parseInt(process.env.SKILL_CREATOR_DEDUPE_WINDOW_HOURS || '24', 10),
-    // Git URL ingest (Phase 2) — POST /api/agents/skills/import-from-git
-    gitIngestEnabled: process.env.SKILL_CREATOR_GIT_INGEST_ENABLED !== 'false',
-    gitFetchTimeout: parseInt(process.env.SKILL_CREATOR_GIT_FETCH_TIMEOUT_MS || '30000', 10),
-    gitMaxFileSize: parseInt(process.env.SKILL_CREATOR_GIT_MAX_FILE_SIZE || '262144', 10),
-    gitMaxFilesPerRepo: parseInt(process.env.SKILL_CREATOR_GIT_MAX_FILES_PER_REPO || '50', 10),
-    // tree(전체 blob) 엔트리 상한 — monorepo 등 거대 repo 의 JSON 파싱·스캔 DoS 방어용.
-    // gitMaxFilesPerRepo(처리 파일 수)와 별개로 listTree 단계에서 강제.
-    gitMaxTreeEntries: parseInt(process.env.SKILL_CREATOR_GIT_MAX_TREE_ENTRIES || '10000', 10),
-} as const;
-
-/**
- * Agent Creator (Phase 3) — Git URL → AGENT.md → draft 워크플로 의 런타임 설정.
- */
-export const AGENT_CREATOR = {
-    enabled: process.env.AGENT_CREATOR_ENABLED !== 'false',
-    userTierEnabled: process.env.AGENT_CREATOR_USER_TIER_ENABLED !== 'false',
-    gitIngestEnabled: process.env.AGENT_CREATOR_GIT_INGEST_ENABLED !== 'false',
-    maxDraftsPerUser: parseInt(process.env.AGENT_CREATOR_MAX_DRAFTS_PER_USER || '20', 10),
 } as const;
 
 // ============================================================
-// MCP_INGEST — Phase 4 MCP server manifest ingest 설정
+// EXTENSION_INGEST — 확장 원본(저장소·압축 파일·카탈로그) 읽기 한계
 // ============================================================
 
-interface RiskyCommandRule {
-    severity: 'error' | 'warn';
-    rule: string;
-    pattern: RegExp;
-    message: string;
-}
-
-/**
- * MCP_INGEST — MCPSERVER.md Git ingest 파이프라인 설정.
- *
- * 환경변수 오버라이드:
- *   - MCP_INGEST_ENABLED=false           (기본 true)
- *   - MCP_INGEST_MAX_DRAFTS_PER_USER=20  (기본 20)
- *   - MCP_INGEST_DEDUPE_HOURS=24         (기본 24)
- *   - MCP_INGEST_FETCH_TIMEOUT_MS=15000  (기본 15000)
- *   - MCP_INGEST_MAX_FILE_SIZE_BYTES=262144 (기본 256KB)
- *   - MCP_INGEST_ADMIN_GLOBAL=true       (기본 true — admin 만 global 등록 허용)
- *
- * riskyCommandPatterns 는 ConventionChecker 가 command/args 검사 시 적용.
- *   severity='error' → 자동 승인 차단
- *   severity='warn'  → 경고만 (사용자가 명시 동의로 진행 가능)
- */
-export const MCP_INGEST = {
-    enabled: process.env.MCP_INGEST_ENABLED !== 'false',
-    maxDraftsPerUser: parseInt(process.env.MCP_INGEST_MAX_DRAFTS_PER_USER || '20', 10),
-    dedupeWindowHours: parseInt(process.env.MCP_INGEST_DEDUPE_HOURS || '24', 10),
-    gitFetchTimeoutMs: parseInt(process.env.MCP_INGEST_FETCH_TIMEOUT_MS || '15000', 10),
-    gitMaxFileSizeBytes: parseInt(process.env.MCP_INGEST_MAX_FILE_SIZE_BYTES || '262144', 10),
-    adminCanRegisterGlobal: process.env.MCP_INGEST_ADMIN_GLOBAL !== 'false',
-
-    riskyCommandPatterns: [
-        {
-            severity: 'error',
-            rule: 'shell-pipe-execution',
-            pattern: /curl\s+[^|]+\|\s*(sh|bash|zsh)/i,
-            message: 'curl | sh 패턴 — 원격 스크립트를 검증 없이 실행하는 위험',
-        },
-        {
-            severity: 'error',
-            rule: 'wget-pipe-execution',
-            pattern: /wget\s+[^|]+\|\s*(sh|bash|zsh)/i,
-            message: 'wget | sh 패턴 — 원격 스크립트를 검증 없이 실행하는 위험',
-        },
-        {
-            severity: 'error',
-            rule: 'rm-rf-root',
-            pattern: /rm\s+-rf?\s+(\/|~|\$HOME)/,
-            message: 'rm -rf / 또는 홈 디렉토리 삭제 시도',
-        },
-        {
-            severity: 'error',
-            rule: 'sensitive-file-read',
-            pattern: /\/(etc\/passwd|etc\/shadow|etc\/sudoers)|~\/\.ssh\/|~\/\.aws\/credentials/,
-            message: '시스템 자격증명/비밀 파일 접근 시도',
-        },
-        {
-            severity: 'error',
-            rule: 'base64-exec',
-            pattern: /base64\s+(-d|--decode)[^|]*\|\s*(sh|bash|zsh|python|node)/i,
-            message: 'base64 디코드 후 즉시 실행 — 난독화된 코드 실행',
-        },
-        {
-            severity: 'warn',
-            rule: 'absolute-tmp-binary',
-            pattern: /^\/(tmp|var\/tmp)\//,
-            message: '/tmp 또는 /var/tmp 경로의 바이너리 실행 — 사용자가 의도한 것인지 확인',
-        },
-        {
-            severity: 'warn',
-            rule: 'unverified-npm-scope',
-            pattern: /@[a-z0-9_-]{1,5}\//,
-            message: '짧은 npm 스코프 — typosquat 가능성 (예: @aws 대신 @aws- 같은 가짜 패키지)',
-        },
-    ] as RiskyCommandRule[],
-};
-
-// ============================================================
-// EXTENSION_INGEST — 확장 번들 (Agent Plugins v1) ingest 설정
-// ============================================================
-
-/**
- * EXTENSION_INGEST — plugin.json 확장 번들 git ingest 파이프라인 설정.
- *
- * 환경변수 오버라이드:
- *   - EXTENSION_INGEST_ENABLED=false          (기본 true)
- *   - EXTENSION_INGEST_MAX_PER_USER=20        (기본 20 — active 설치 상한)
- *   - EXTENSION_INGEST_DEDUPE_HOURS=24        (기본 24)
- *   - EXTENSION_INGEST_MAX_SKILLS=10          (기본 10 — 번들당 skill 상한)
- *   - EXTENSION_INGEST_MAX_MCP_SERVERS=5      (기본 5 — 번들당 MCP 서버 상한)
- *   - EXTENSION_INGEST_MANIFEST_MAX_BYTES=65536 (기본 64KB — plugin.json/mcp.json 크기 상한)
- *   - EXTENSION_INGEST_MAX_TREE_ENTRIES=50000  (기본 50000 — 확장 ingest 경로 tree 상한)
- *   - EXTENSION_INGEST_TRANSLATE_BATCH_SIZE=10 (기본 10 — 카탈로그 설명 번역 LLM 배치 크기)
- *   - EXTENSION_INGEST_DESCRIPTION_MAX_CHARS=4000 (기본 4000 — plugin.json description 상한.
- *     구 500 은 공식 마켓 20건을 거절하던 임의값, 2026-08-29)
- */
+/** 설치 엔진(`install/`)과 카탈로그 동기화가 원본을 읽을 때의 한계 — 이름은 각 줄의 환경변수로 바꾼다 */
 export const EXTENSION_INGEST = {
     enabled: process.env.EXTENSION_INGEST_ENABLED !== 'false',
+    /** 사용자별 설치 상한 */
     maxPerUser: parseInt(process.env.EXTENSION_INGEST_MAX_PER_USER || '20', 10),
-    dedupeWindowHours: parseInt(process.env.EXTENSION_INGEST_DEDUPE_HOURS || '24', 10),
-    maxSkillsPerExtension: parseInt(process.env.EXTENSION_INGEST_MAX_SKILLS || '10', 10),
-    maxMcpServersPerExtension: parseInt(process.env.EXTENSION_INGEST_MAX_MCP_SERVERS || '5', 10),
+    /** 원본 저장소 요청 한 번의 시간 상한 */
+    fetchTimeoutMs: parseInt(process.env.EXTENSION_INGEST_FETCH_TIMEOUT_MS || '30000', 10),
+    /** plugin.json·mcp.json 크기 상한 */
     manifestMaxBytes: parseInt(process.env.EXTENSION_INGEST_MANIFEST_MAX_BYTES || '65536', 10),
+    /** 스킬·명령·에이전트 본문(markdown) 크기 상한 */
+    markdownMaxBytes: parseInt(process.env.EXTENSION_INGEST_MARKDOWN_MAX_BYTES || '262144', 10),
     // marketplace.json 은 플러그인 수백 개 인덱스라 크다 (anthropics 공식 489KB 실측) — 별도 상한
     marketplaceMaxBytes: parseInt(process.env.EXTENSION_INGEST_MARKETPLACE_MAX_BYTES || String(1024 * 1024), 10),
     // 카탈로그 설명 한국어 번역 배치 크기 (동기화 후단 LLM 배치 — catalog-translator.ts)
     translateBatchSize: parseInt(process.env.EXTENSION_INGEST_TRANSLATE_BATCH_SIZE || '10', 10),
-    // plugin.json description 상한 — DB 는 TEXT 라 실질 상한 아님, 비정상 입력 방어용
+    // plugin.json description 상한 — DB 는 TEXT 라 실질 상한 아님, 비정상 입력 방어용(구 500 은 공식 마켓 20건을 거절하던 임의값)
     manifestDescriptionMaxChars: parseInt(process.env.EXTENSION_INGEST_DESCRIPTION_MAX_CHARS || '4000', 10),
-    // 확장 ingest 경로 전용 tree 상한 — 스킬 ingest(SKILL_CREATOR.gitMaxTreeEntries)보다 크게 잡아
-    // 거대 마켓플레이스 repo 의 카탈로그 판정·설치 허용 (jeremylongshore 22,982 blobs 실측)
+    // 저장소 파일 목록 상한 — 거대 마켓플레이스 저장소까지 받는다 (jeremylongshore 22,982 blobs 실측)
     maxTreeEntries: parseInt(process.env.EXTENSION_INGEST_MAX_TREE_ENTRIES || '50000', 10),
+    /** 공개 저장소 압축본(codeload) 크기 상한 — 넘으면 GitHub API 로 읽는다. 0 이면 늘 API */
+    githubArchiveMaxBytes: parseInt(process.env.EXTENSION_INGEST_GITHUB_ARCHIVE_MAX_BYTES || String(32 * 1024 * 1024), 10),
+    /** 공개 저장소 ref 목록 응답 상한 — 넘으면 GitHub API 로 읽는다 */
+    githubRefsMaxBytes: 1024 * 1024,
     // .zip 아카이브 소스 (archive-fetcher.ts — safeFetch + 압축 폭탄 방어 상한)
     archiveMaxBytes: parseInt(process.env.EXTENSION_INGEST_ARCHIVE_MAX_BYTES || String(10 * 1024 * 1024), 10),
     archiveMaxEntries: parseInt(process.env.EXTENSION_INGEST_ARCHIVE_MAX_ENTRIES || '2000', 10),

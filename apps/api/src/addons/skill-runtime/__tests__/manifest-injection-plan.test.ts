@@ -5,8 +5,9 @@ import { planManifestInjection, manifestYamlField } from '../manifest-injection-
 
 const row = (id: string, chars: number, assigned_to = 'backend-developer') => ({ id, assigned_to, prompt_md: 'x'.repeat(chars) });
 const isPersona = (r: { id: string; assigned_to: string }) => r.id === `system-skill-${r.assigned_to}`;
-const base = { maxChars: 1000, perSkillMaxChars: 700, isPersona };
-// 페르소나 100 + ecc-a(700 절단 → 716) + karpathy 300 = 1,116 > 1,000
+const nameOf = (r: { id: string }) => r.id.toUpperCase();
+const base = { maxChars: 1000, perSkillMaxChars: 700, isPersona, nameOf };
+// 페르소나 100 + ecc-a(700 절단 + 안내) + karpathy 300 > 1,000
 const overflowRows = () => [row('ecc-a', 800), row('system-skill-karpathy-guidelines', 300), row('system-skill-backend-developer', 100)];
 
 describe('planManifestInjection', () => {
@@ -28,9 +29,15 @@ describe('planManifestInjection', () => {
     it('모델 선택을 끄면 종전 결정적 규칙 — 페르소나 → 순서대로, 넘치는 뒤쪽은 건너뛰고 개별 절단', () => {
         const p = planManifestInjection(overflowRows(), { ...base, offerOnOverflow: false });
         expect(p.injected.map((r) => r.id)).toEqual(['system-skill-backend-developer', 'ecc-a']);
-        expect(p.injected[1].prompt_md).toContain('... (truncated)');
+        expect(p.injected[1].prompt_md).toMatch(/^x{700}\n… \(전체 800자 중 앞 700자\)$/);
         expect(p.skipped.map((r) => r.id)).toEqual(['system-skill-karpathy-guidelines']);
         expect(p.offered).toEqual([]);
+    });
+
+    it('잘라 실은 스킬에는 전체를 보는 방법을 적는다 — 모델이 부를 수 없는 페르소나는 자른 사실만', () => {
+        const only = (r: ReturnType<typeof row>) => planManifestInjection([r], { ...base, offerOnOverflow: true }).injected[0].prompt_md;
+        expect(only(row('ecc-a', 800))).toMatch(/^x{700}\n… \(전체 800자 중 앞 700자 — 나머지는 load_skill 로 "ECC-A" 를 불러 확인하세요\)$/);
+        expect(only(row('system-skill-backend-developer', 900))).toMatch(/^x{700}\n… \(전체 900자 중 앞 700자\)$/);
     });
 
     it('후보가 페르소나뿐이면 넘쳐도 목록 없이 싣는다 (첫 행은 항상)', () => {

@@ -14,6 +14,8 @@ import { PageHeader, PageBody, Card, CardHeader, CardTitle, CardContent, Button,
 import { AdminTabs } from "@/components/hub-tabs";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { ApiClient, ApiError } from "@/lib/api-client";
+import { extensionPermissionView, permissionBadgeKey } from "@/lib/extension-permission-state";
+import { versionLabel } from "@/lib/install-plan";
 import {
   inventoryQueryString,
   negotiationSummary,
@@ -35,6 +37,7 @@ function isNotFound(e: unknown): boolean {
 
 export default function AdminExtensionsPage() {
   const t = useTranslations("adminExtensions");
+  const tPermissions = useTranslations("extensions.permissions");
   const [view, setView] = useState<View>("installs");
   const [draft, setDraft] = useState<InventoryFilter>(EMPTY_FILTER);
   const [filter, setFilter] = useState<InventoryFilter>(EMPTY_FILTER);
@@ -46,6 +49,11 @@ export default function AdminExtensionsPage() {
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<PolicyPreview | null>(null);
   const [previewing, setPreviewing] = useState(false);
+
+  const permissionLabel = (state: string): string => {
+    const key = permissionBadgeKey(extensionPermissionView({ permission_state: state }).kind);
+    return key ? tPermissions(key) : "";
+  };
 
   const fetchPage = useCallback(async (f: InventoryFilter, after: string | null) => {
     setLoading(true); setError(null);
@@ -130,10 +138,10 @@ export default function AdminExtensionsPage() {
                           {items.map((it) => (
                             <tr key={it.id}>
                               <Td><div className="text-sm">{it.owner.username ?? it.owner.id}</div><div className="text-[11px] text-muted">{it.owner.org ? t("orgOwner") : (it.owner.email ?? "")}</div></Td>
-                              <Td><div className="text-sm">{it.name}</div><div className="text-[11px] text-muted">v{it.version} · {it.permissionState}</div></Td>
+                              <Td><div className="text-sm">{it.name}</div><div className="text-[11px] text-muted">{[versionLabel(it.version) && `v${it.version}`, permissionLabel(it.permissionState)].filter(Boolean).join(" · ")}</div></Td>
                               <Td className="min-w-[16rem] max-w-[28rem]">
                                 <div className="break-all font-mono text-xs">{it.source.url}</div>
-                                <div className="text-[11px] text-muted">{it.source.trackingRef ?? "HEAD"} · {shortCommit(it.source.commit)}</div>
+                                <div className="text-[11px] text-muted">{[it.source.trackingRef, shortCommit(it.source.commit)].filter(Boolean).join(" · ")}</div>
                               </Td>
                               <Td className="whitespace-nowrap text-xs">
                                 {it.componentsUnavailable ? <span className="text-muted">{t("componentsUnavailable")}</span> : t("componentCounts", {

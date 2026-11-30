@@ -14,7 +14,7 @@ jest.mock('../../../config/runtime-limits', () => ({
 }));
 
 const row = (id: string, chars: number) => ({
-    id, version: '1.0.0', assigned_to: 'backend-developer',
+    id, name: `스킬 ${id}`, version: '1.0.0', assigned_to: 'backend-developer',
     prompt_md: `${id.toUpperCase()}:` + 'x'.repeat(chars),
     manifest_yaml: `name: ${id}\ncategory: technology`,
 });
@@ -45,7 +45,7 @@ describe('buildManifestPrompt — 주입 합계 상한', () => {
         rows = [row('huge', 5000), row('system-skill-backend-developer', 100)];
         const out = await manager().buildManifestPrompt('backend-developer', undefined, 'technology');
         expect(out!.skillNames).toEqual(['system-skill-backend-developer', 'huge']);
-        expect(out!.prompt).toContain('... (truncated)');
+        expect(out!.prompt).toContain('자 중 앞 700자)');
         expect(out!.prompt).toContain('SYSTEM-SKILL-BACKEND-DEVELOPER:');
     });
 
@@ -69,8 +69,9 @@ describe('buildManifestPrompt — 주입 합계 상한', () => {
         expect(out!.prompt).toContain('SYSTEM-SKILL-BACKEND-DEVELOPER:');
         expect(out!.prompt).not.toContain('ECC-A:');
         expect(out!.prompt).toContain('<skill_offer>');
-        expect(out!.prompt).toContain('- ecc-a (');
-        expect(out!.prompt).toContain('- system-skill-karpathy-guidelines (');
+        // 후보도 load_skill 이 찾는 이름으로 적는다
+        expect(out!.prompt).toContain('- 스킬 ecc-a (');
+        expect(out!.prompt).toContain('- 스킬 system-skill-karpathy-guidelines (');
         expect(out!.prompt).toContain('load_skill');
     });
 

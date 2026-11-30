@@ -8,7 +8,6 @@ import {
 } from '../../../config/extension-named-install';
 import { resolveNamedInstall, resolveNamedInstallFrom, effectiveAliases, NamedInstallError } from '../named-install';
 import { applyDefaultCatalogAlias } from '../catalog-alias';
-import { EXTENSION_IMPORT_INTENT_PATTERNS } from '../../../config/runtime-limits-services';
 import type { ExtensionCatalogRow } from '../../../data/repositories/extension-catalog-repository';
 
 function src(over: Partial<ExtensionCatalogRow>): ExtensionCatalogRow {
@@ -106,16 +105,5 @@ describe('applyDefaultCatalogAlias', () => {
         await applyDefaultCatalogAlias(repo, src({ name: 'Local' }));
         await applyDefaultCatalogAlias(repo, src({ name: '팀 카탈로그' }));
         expect(repo.setAlias).not.toHaveBeenCalled();
-    });
-});
-
-describe('설치 의도 게이트', () => {
-    const hit = (m: string) => EXTENSION_IMPORT_INTENT_PATTERNS.some((re) => re.test(m));
-    it('이름만 준 설치 요청도 도구를 노출한다', () => {
-        expect(hit('code-review@team-catalog 설치해줘')).toBe(true);
-        expect(hit('`lint@acme` install please')).toBe(true);
-    });
-    it('설치 동사 없는 이메일 문장은 잡지 않는다', () => {
-        expect(hit('user@example.com 으로 메일 보내줘')).toBe(false);
     });
 });

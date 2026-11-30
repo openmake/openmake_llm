@@ -16,6 +16,7 @@ import {
 import { foldedDigestOf, foldedHeadOf } from './context-fold';
 import { digestToolCall, findToolCallArgs, toolErrorLine } from './tool-digest';
 import type { ChatMessage } from '../../llm/types';
+import { carryToolAnswers } from './tool-answers';
 
 export function isHandoffSummary(content: string): boolean {
     return content.startsWith(HANDOFF_SUMMARY_MARKER);
@@ -151,7 +152,7 @@ export function compactWithHandoff(
     const dropped = conversation.slice(first, keepFrom);
     // 버릴 것이 없거나 앞선 요약 하나뿐이면 바꿔도 줄지 않는다.
     if (dropped.every((m) => m.role === 'user' && isHandoffSummary(m.content))) return { dropped: 0 };
-    const summary: ChatMessage = { role: 'user', content: buildHandoffSummary(dropped, anchor?.content ?? '') };
+    const summary: ChatMessage = { role: 'user', content: buildHandoffSummary(dropped, anchor?.content ?? ''), ...carryToolAnswers(dropped) };
     conversation.splice(first, dropped.length, summary);
     return { dropped: dropped.length };
 }

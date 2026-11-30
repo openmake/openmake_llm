@@ -56,6 +56,7 @@ async function mount(addons: { id: string; enabled: boolean }[]) {
   const labels = () => [...document.querySelectorAll('nav button')].map((b) => b.textContent?.trim());
   const cleanup = async () => {
     await act(async () => root.unmount());
+    queryClient.clear(); // 남은 캐시의 정리 타이머(5분)가 테스트 프로세스를 붙잡는다
     globalThis.fetch = originalFetch;
     dom.window.close();
   };

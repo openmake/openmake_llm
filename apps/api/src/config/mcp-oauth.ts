@@ -24,8 +24,8 @@ export const MCP_OAUTH_KV_PREFIX = {
 /** 동적 클라이언트 등록 시 AS 에 보내는 우리 클라이언트 정보 */
 export const MCP_OAUTH_CLIENT_NAME = 'OpenMake LLM';
 
-/** 콜백 후 사용자를 돌려보낼 프론트 경로 (커넥터 탭). 결과는 쿼리 `mcpOauth=ok|error` 로 전달 */
-export const MCP_OAUTH_RETURN_PATH = '/settings?tab=connectors';
+/** 서버를 켜고 끄는 프론트 경로 (커넥터 탭). OAuth 콜백도 여기로 돌려보내고 결과는 쿼리 `mcpOauth=ok|error` 로 전달한다 */
+export const MCP_SETTINGS_PATH = '/settings?tab=connectors';
 
 /**
  * 인가 서버에 등록할 redirect URL 의 origin.

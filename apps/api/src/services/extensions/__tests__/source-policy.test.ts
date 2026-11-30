@@ -27,8 +27,8 @@ afterEach(() => {
 const layer = (p: { allow?: ExtensionSourceRule[]; deny?: ExtensionSourceRule[] }, scope: 'global' | 'organization' = 'global'): ExtensionSourcePolicyLayer =>
     ({ ...(p.allow ? { allow: p.allow } : {}), deny: p.deny ?? [], scope });
 
-function verdict(url: string, layers: ExtensionSourcePolicyLayer[], opts: { ref?: string; action?: 'install' | 'entry' | 'catalog-sync'; catalogs?: CatalogRef[]; mode?: 'allow' | 'catalog-only' } = {}) {
-    const source = describeExtensionSource(url, { ref: opts.ref });
+function verdict(url: string, layers: ExtensionSourcePolicyLayer[], opts: { ref?: string; path?: string; action?: 'install' | 'entry' | 'catalog-sync'; catalogs?: CatalogRef[]; mode?: 'allow' | 'catalog-only' } = {}) {
+    const source = describeExtensionSource(url, { ref: opts.ref, path: opts.path });
     if (!source) throw new Error(`식별 불가: ${url}`);
     return evaluateExtensionSource({ source, action: opts.action ?? 'install', layers, catalogs: opts.catalogs ?? [], arbitraryUrlInstall: opts.mode ?? 'allow' });
 }
@@ -49,10 +49,19 @@ describe('describeExtensionSource — 설치 엔진과 같은 원본 식별', ()
         expect(describeExtensionSource('https://github.com/OpenMake/Pack', { ref: 'HEAD' })).toMatchObject({ kind: 'github', repo: 'openmake/pack' });
         expect(describeExtensionSource('openmake/pack', { ref: 'v1' })).toMatchObject({ kind: 'github', repo: 'openmake/pack', ref: 'v1' });
     });
-    it('.zip 은 비-git(기본), gitFirst 면 GitHub 우선(GitIngestService 단독 경로 순서)', () => {
-        const zip = 'https://github.com/a/b/archive/main.zip';
-        expect(describeExtensionSource(zip)?.kind).toBe('archive');
-        expect(describeExtensionSource(zip, { gitFirst: true })?.kind).toBe('github');
+    it('.zip 은 GitHub 주소라도 압축 파일 원본이다', () => {
+        expect(describeExtensionSource('https://github.com/a/b/archive/main.zip')?.kind).toBe('archive');
+    });
+    it('파일이 없는 원본 — 실제로 조회하는 호스트로 식별한다', () => {
+        expect(describeExtensionSource('npm:@a/b')).toEqual({ kind: 'package', host: 'registry.npmjs.org', url: 'npm:@a/b' });
+        expect(describeExtensionSource('pypi:a-b')).toMatchObject({ kind: 'package', host: 'pypi.org' });
+        expect(describeExtensionSource('registry:com.a/b')).toMatchObject({ kind: 'registry', host: 'registry.modelcontextprotocol.io' });
+        expect(describeExtensionSource('config:mine')).toEqual({ kind: 'config', host: '', url: 'config:mine' });
+        expect(describeExtensionSource('https://mcp.Example.com:8443/mcp')).toMatchObject({ kind: 'remote', host: 'mcp.example.com' });
+        expect(describeExtensionSource('https://evil.example.com/github.com/openmake/pack')).toMatchObject({ kind: 'remote', host: 'evil.example.com' });
+    });
+    it('GitHub 하위 폴더', () => {
+        expect(describeExtensionSource('https://github.com/a/b', { path: '/packs/one/' })).toMatchObject({ kind: 'github', repo: 'a/b', path: 'packs/one' });
     });
     it('internal·local·판정 불가', () => {
         expect(describeExtensionSource('internal://bundle/x1')?.kind).toBe('internal');
@@ -200,6 +209,7 @@ describe('정책 해석 — 플래그·fail-closed·감사', () => {
         process.env.EXTENSION_SOURCE_POLICY_ENFORCED = 'true'; resetConfig();
         const fail = deps({ loadOrgLayer: async () => { throw new Error('db down'); } });
         expect((await loadExtensionSourceGate('u1', fail))!.evaluate({ url: 'good/x', action: 'install' })).toMatchObject({ allowed: false, reason: 'POLICY_UNAVAILABLE' });
+        expect((await loadExtensionSourceGate('u1', fail))!.evaluate({ url: 'https://mcp.example.com/mcp?api_key=secret', action: 'install' })).toMatchObject({ source: 'https://mcp.example.com/mcp' });
 
         const ok = deps({ loadOrgLayer: async () => layer({ deny: [{ type: 'github', repo: 'evil/*' }] }, 'organization') });
         await loadExtensionSourceGate('u2', ok);   // 적용 이력
@@ -223,5 +233,38 @@ describe('정책 해석 — 플래그·fail-closed·감사', () => {
         process.env.EXTENSION_SOURCE_POLICY_ENFORCED = 'true'; resetConfig();
         process.env.EXTENSION_SOURCE_POLICY = '{"allow":[]}'; resetConfig();
         expect((await loadExtensionSourceGate('u1', deps()))!.evaluate({ url: '???', action: 'install' }).allowed).toBe(true);
+    });
+});
+
+describe('파일이 없는 원본', () => {
+    const host = (hostPattern: string): ExtensionSourceRule => ({ type: 'hostPattern', pattern: hostPattern });
+    it('hostPattern 규칙이 닿는다 — 설정은 호스트가 없어 규칙 밖', () => {
+        for (const [url, pattern] of [['npm:a', '^registry\\.npmjs\\.org$'], ['registry:com.a/b', 'modelcontextprotocol\\.io$'], ['https://mcp.a.dev/mcp', '\\.a\\.dev$']] as const) {
+            expect(verdict(url, [layer({ deny: [host(pattern)] })]).allowed).toBe(false);
+            expect(verdict(url, [layer({ allow: [host(pattern)] })]).allowed).toBe(true);
+            expect(verdict(url, [layer({ allow: [host('^github\\.com$')] })]).allowed).toBe(false);
+        }
+        expect(verdict('config:mine', [layer({ deny: [host('.*')] })]).allowed).toBe(true);
+        expect(verdict('config:mine', [layer({ allow: [host('.*')] })]).allowed).toBe(false);
+    });
+    it('카탈로그만 허용하면 모두 막힌다', () => {
+        for (const url of ['npm:a', 'pypi:a', 'registry:com.a/b', 'config:mine', 'https://mcp.a.dev/mcp']) expect(verdict(url, [], { mode: 'catalog-only' }).allowed).toBe(false);
+        for (const url of ['internal://bundle/x', 'local://p']) expect(verdict(url, [], { mode: 'catalog-only' }).allowed).toBe(true);
+    });
+});
+
+describe('하위 폴더 규칙', () => {
+    const rule = (path?: string): ExtensionSourceRule => ({ type: 'github', repo: 'a/b', ...(path ? { path } : {}) });
+    const at = (path: string | undefined, layers: ExtensionSourcePolicyLayer[]) => verdict('https://github.com/a/b', layers, path ? { path } : {}).allowed;
+    it('거부 — 그 폴더·아래·그 폴더를 품는 위쪽', () => {
+        const deny = [layer({ deny: [rule('packs/bad')] })];
+        expect([at('packs/bad', deny), at('packs/bad/x', deny), at('packs', deny), at(undefined, deny)]).toEqual([false, false, false, false]);
+        expect([at('packs/badge', deny), at('other', deny)]).toEqual([true, true]);
+    });
+    it('허용 — 그 폴더와 아래만', () => {
+        const allow = [layer({ allow: [rule('packs/good')] })];
+        expect([at('packs/good', allow), at('packs/good/x', allow)]).toEqual([true, true]);
+        expect([at('packs', allow), at(undefined, allow), at('packs/goods', allow)]).toEqual([false, false, false]);
+        expect(at('anything', [layer({ allow: [rule()] })])).toBe(true);
     });
 });

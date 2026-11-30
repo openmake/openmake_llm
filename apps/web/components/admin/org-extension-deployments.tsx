@@ -14,6 +14,7 @@ import { Layers, Plus, Trash2, X } from "lucide-react";
 import { Badge, Button, Table, Th, Td } from "@/components/ui/primitives";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { ApiClient, ApiError } from "@/lib/api-client";
+import { versionLabel } from "@/lib/install-plan";
 
 type Mode = "default_off" | "default_on" | "required";
 const MODES: Mode[] = ["default_off", "default_on", "required"];
@@ -137,7 +138,7 @@ export function OrgExtensionDeploymentsPanel({ orgId, members: memberLabels }: {
                 {items.map((it) => (
                   <tr key={it.extension_id}>
                     <Td>
-                      <span className="text-sm text-fg">{it.name}</span> <span className="font-mono text-[11px] text-muted">v{it.version}</span>
+                      <span className="text-sm text-fg">{it.name}</span> {versionLabel(it.version) && <span className="font-mono text-[11px] text-muted">v{it.version}</span>}
                       {it.mode !== "default_off" && <Badge tone="accent">{modeLabel(it.mode)}</Badge>}
                     </Td>
                     <Td>

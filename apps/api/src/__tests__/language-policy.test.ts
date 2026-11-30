@@ -537,6 +537,132 @@ describe('detectLanguage — 코드 식별자가 섞인 한국어 질문 (2026-0
         expect(out).toMatch(/App Router/);
     });
 });
+describe('detectLanguage — 설정 JSON 을 붙여 넣은 질문', () => {
+    const CONFIG = JSON.stringify({ mcpServers: { docs: { command: 'npx', args: ['-y', '@acme/docs-mcp@1.0.0'], env: { DOCS_TOKEN: 'put your token here' } } } }, null, 2);
+    test('사람이 쓴 말로 판정한다 — 설정의 앞이든 뒤든', () => {
+        expect(detectLanguage(`이 MCP 설정을 설치해줘 ${CONFIG}`).language).toBe('ko');
+        expect(detectLanguage(`${CONFIG}\n이거 설치해줘`).language).toBe('ko');
+        expect(detectLanguage(`Please install this MCP server configuration for me ${CONFIG}`).language).toBe('en');
+    });
+    test('설정만 보내면 기본 언어', () => {
+        expect(detectLanguage(CONFIG)).toMatchObject({ method: 'fallback', processedLength: 0 });
+    });
+    test('preprocess: 문자열 속 괄호는 세지 않고, 짝이 없으면 지우지 않는다', () => {
+        expect(preprocessTextForLanguageDetection('설정 {"a": "}{ \\" }", "b": {"c": 1}} 과 {"d": 2} 를 봐줘')).toBe('설정 과 를 봐줘');
+        expect(preprocessTextForLanguageDetection('깨진 {"a": 1 을 봐줘')).toBe('깨진 {"a": 1 을 봐줘');
+        expect(preprocessTextForLanguageDetection('집합 {가, 나} 를 설명해줘')).toBe('집합 {가, 나} 를 설명해줘');
+    });
+    test('짝이 없는 괄호가 많아도 한 번만 훑는다', () => {
+        const started = Date.now();
+        preprocessTextForLanguageDetection('{"a '.repeat(50_000));
+        expect(Date.now() - started).toBeLessThan(3_000);
+    });
+});
+describe('detectLanguage — 주소·명령을 붙여 넣은 부탁은 사람이 쓴 말로 판정한다', () => {
+    test.each([
+        'local://legal 설치해줘',
+        'npm:@playwright/mcp 설치해줘',
+        'superpowers@superpowers-marketplace 설치해줘',
+        'github.com/obra/superpowers 설치해줘',
+        'github.com/obra/superpowers/ 요약해줘',
+        'claude mcp add playwright npx @playwright/mcp@latest 이거 설치해줘',
+        '/plugin install superpowers@claude-plugins-official 설치해줘',
+        'npx -y @modelcontextprotocol/server-everything 설치해줘',
+        'https://github.com/obra/superpowers설치해줘',
+        'https://github.com/obra/superpowers를 설치해줘',
+        'git+https://github.com/obra/superpowers.git 설치해줘',
+        'github:anthropics/skills#main 설치해줘',
+        'anthropics/skills를 설치해줘',
+        'gildong.hong+work@example-company.com 으로 보내줘',
+        '(app/api/hello) 를 설명해줘',
+        'TCP/IP와 HTTP/2의 차이',
+    ])('ko: %s', (q) => expect(detectLanguage(q).language).toBe('ko'));
+
+    test.each([
+        'install https://github.com/obra/superpowers please',
+        'npx create-next-app fails with an error, how do I fix it in my project?',
+        'claude mcp add playwright npx @playwright/mcp@latest',
+        'Summarize https://ko.wikipedia.org/wiki/한국어 for me in two sentences',
+        'What does and/or mean in this contract clause?',
+        'Email user@example.com about the meeting tomorrow morning',
+        'github.com/obra/superpowers',
+    ])('en: %s', (q) => expect(detectLanguage(q).language).toBe('en'));
+
+    test('명령 뒤에 이어 쓴 다른 언어 문장은 지우지 않는다', () => {
+        expect(detectLanguage('npx create-next-app schlägt mit einem Fehler fehl, wie kann ich das in meinem Projekt beheben?').language).toBe('de');
+    });
+
+    test('ja·zh 도 붙여 쓴 조사·동사로 판정한다', () => {
+        expect(detectLanguage('https://github.com/obra/superpowersをインストールしてください').language).toBe('ja');
+        expect(detectLanguage('请安装github.com/obra/superpowers').language).toBe('zh');
+    });
+
+    test.each(['a', '@', 'a/', 'npx ', 'a:', 'http://', 'a@', '가', ' '])('긴 입력도 한 번만 훑는다: %j 반복', (unit) => {
+        const started = Date.now();
+        preprocessTextForLanguageDetection(unit.repeat(20_000));
+        expect(Date.now() - started).toBeLessThan(3_000);
+    });
+});
+describe('detectLanguage — 이름·용어가 라틴 글자라 글자 수로는 영어인 한·일·중 부탁', () => {
+    test.each([
+        'context7 mcp 설치해줘',
+        'playwright mcp 설치해줘',
+        'superpowers 설치해줘',
+        'React hooks 설명해줘!!',
+        'JavaScript closure 뭐야?! (2)',
+        'docker compose volume mount 안돼',
+        'kubernetes ingress nginx timeout 설정',
+        'Python list comprehension 예시 좀',
+        'API 뜻',
+        '123456789 + 987654321 계산',
+        // 부탁하는 말이 문장 끝이 아니거나 영어 동사가 앞에 있어도
+        '설치해줘 context7 mcp',
+        'write ahead log 설명해줘',
+        // 약어는 영어 기능어가 아니다
+        'IT trend 알려줘',
+        'US stock market 전망',
+        'Vitamin A 효능',
+    ])('ko: %s', (q) => expect(detectLanguage(q)).toMatchObject({ language: 'ko', confidence: 0.75 }));
+
+    test.each(['React hooks について教えて', 'docker compose とは', 'Next.js App Router の使い方', '添加 button component を作って'])('ja: %s', (q) => expect(detectLanguage(q).language).toBe('ja'));
+
+    test.each(['安装 context7 mcp', 'context7 mcp 安装', '解释 react hooks', 'playwright mcp server 怎么用'])('zh: %s', (q) => expect(detectLanguage(q).language).toBe('zh'));
+
+    test.each([
+        'What is the meaning of 사랑',
+        'How do I say thank you in Korean? 감사합니다',
+        'Translate this to English: 안녕하세요',
+        'Best restaurants near 홍대',
+        'Who won 2002 월드컵',
+        'How to pronounce 東京',
+        'WHAT IS THE MEANING OF 사랑',
+        "I don't like eating 김치",
+        "Don’t like eating 김치",
+        // 기능어가 없는 명령문
+        'Find flights Seoul 김포',
+        'Show weather 서울',
+        'Translate 사랑해',
+        // 다른 말로 끝나지 않는다
+        'What does 안녕하세요 mean?',
+        '김치 recipe ideas',
+    ])('영어 문장에 다른 말이 든 것은 영어: %s', (q) => expect(detectLanguage(q).language).toBe('en'));
+
+    test('영어가 아닌 라틴 문장은 바꾸지 않는다', () => {
+        expect(detectLanguage('Wie funktioniert 카카오톡').language).toBe('de');
+    });
+
+    test('글자 비율이 30~35% 여도 정책이 그 말로 답한다', () => {
+        const policy = { defaultLanguage: 'ko', enableDynamicResponse: true, minConfidenceThreshold: 0.7, shortTextThreshold: 20, fallbackLanguage: 'en', supportedLanguages: ['ko', 'en', 'ja', 'zh'] } satisfies LanguagePolicyConfig;
+        expect(determineLanguagePolicy('context7 mcp 서버 설치해줘', policy)).toMatchObject({ resolvedLanguage: 'ko', fallbackApplied: false });
+        expect(determineLanguagePolicy('React hooks について教えて', policy)).toMatchObject({ resolvedLanguage: 'ja', fallbackApplied: false });
+    });
+
+    test.each(['a', "a'", ' ', '1', 'a 가 '])('긴 입력도 한 번만 훑는다: %j 반복', (unit) => {
+        const started = Date.now();
+        detectLanguage(`${unit.repeat(50_000)}가`);
+        expect(Date.now() - started).toBeLessThan(3_000);
+    });
+});
 describe('detectLanguage — 한글 자모만 있는 입력 (2026-09-11 "ㅎㅇ" 영어 판정 정정)', () => {
     test('자모만 있는 인사·웃음·대답은 한국어로 판정한다', () => {
         for (const q of ['ㅎㅇ', 'ㅋㅋㅋ', 'ㅇㅇ']) {
@@ -562,8 +688,11 @@ describe('preprocess — 긴 입력', () => {
             preprocessTextForLanguageDetection(unit.repeat(times));
             expect(Date.now() - started).toBeLessThan(1_000);
         });
-    test('이메일은 종전처럼 낱말째 걷어낸다', () => {
-        expect(preprocessTextForLanguageDetection('<user@example.com> 과 @scope/pkg@1.0, a@b@c.d 를 본다')).toBe('과 를 본다');
-        expect(preprocessTextForLanguageDetection('user@example @mention a@.b')).toBe('user@example @mention a@.b');
+    test('이메일·패키지@태그는 걷어내고 사람이 쓴 말은 남긴다', () => {
+        const left = preprocessTextForLanguageDetection('<user@example.com> 과 @scope/pkg@1.0, a@b@c.d 를 본다');
+        expect(left).not.toMatch(/[A-Za-z0-9]/);
+        expect(left).toMatch(/과 .*를 본다$/);
+        expect(preprocessTextForLanguageDetection('user@example.com에게 보내줘')).toBe('에게 보내줘');
+        expect(preprocessTextForLanguageDetection('@mention 에게')).toBe('@mention 에게');
     });
 });

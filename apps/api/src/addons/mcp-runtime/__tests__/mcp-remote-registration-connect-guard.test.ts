@@ -2,10 +2,11 @@
  * 확장 번들 원격 MCP 관리 등록(P8, opt-in EXTENSION_REMOTE_MCP_ENABLED) — 승인 전 연결 0.
  *
  * 종전에는 draft(승인 전) 서버도 수동 연결(`POST /servers/:id/connect` → supervisor.spawnUserServer)·OAuth 시작이
- * 상태를 보지 않아 띄울 수 있었다. 플래그 ON 이면 active 가 아닌 서버는 둘 다 거절한다. OFF 면 종전 그대로(상태 조회도 없음).
+ * 상태를 보지 않아 띄울 수 있었다. 플래그 ON 이면 active 가 아닌 서버는 둘 다 거절한다. OFF 면 상태를 조회하지 않는다 —
+ * 꺼진 서버(승인 전은 늘 꺼져 있다)는 플래그와 무관하게 연결하지 않는다.
  */
 const mockAuth = jest.fn();
-jest.mock('@modelcontextprotocol/client', () => ({ auth: (...a: unknown[]) => mockAuth(...a) }));
+jest.mock('@modelcontextprotocol/client', () => ({ ...jest.requireActual('@modelcontextprotocol/client'), auth: (...a: unknown[]) => mockAuth(...a) }));
 const mockGetServerById = jest.fn();
 const mockGetServerStatus = jest.fn();
 jest.mock('../data/mcp-catalog-repository', () => ({
@@ -48,10 +49,10 @@ beforeEach(() => jest.clearAllMocks());
 
 const row = { id: 's-1', user_id: 'u-1', name: 'ext-cloud', transport_type: 'streamable-http', url: 'https://mcp.example.com/mcp', visibility: 'user_private', auto_spawn: false, enabled: false, command: null, args: [], env: {}, catalog_template_id: null, created_at: '', updated_at: '' };
 
-function supervisorWith(status: string | null) {
+function supervisorWith(status: string | null, enabled = false) {
     const repo = {
         listUserServers: jest.fn().mockResolvedValue([]),
-        getServerById: jest.fn().mockResolvedValue(row),
+        getServerById: jest.fn().mockResolvedValue({ ...row, enabled }),
         getServerStatus: jest.fn().mockResolvedValue(status),
         decryptEnvForSpawn: jest.fn().mockResolvedValue({}),
         recordInstanceTransition: jest.fn().mockResolvedValue(undefined),
@@ -68,11 +69,11 @@ function supervisorWith(status: string | null) {
 }
 
 describe('supervisor.spawnUserServer — 승인 전 연결 차단', () => {
-    it('플래그 OFF — 종전대로 draft 도 띄운다(상태 조회 없음)', async () => {
+    it('플래그 OFF — 상태는 보지 않지만 꺼진 서버(승인 전은 늘 꺼져 있다)는 띄우지 않는다', async () => {
         setFlag(undefined);
         const { sv, repo, factory } = supervisorWith('draft');
-        await sv.spawnUserServer('u-1', 's-1');
-        expect(factory).toHaveBeenCalledTimes(1);
+        await expect(sv.spawnUserServer('u-1', 's-1')).rejects.toMatchObject({ statusCode: 409, code: 'MCP_SERVER_DISABLED' });
+        expect(factory).not.toHaveBeenCalled();
         expect(repo.getServerStatus).not.toHaveBeenCalled();
     });
 
@@ -83,9 +84,12 @@ describe('supervisor.spawnUserServer — 승인 전 연결 차단', () => {
         expect(factory).not.toHaveBeenCalled();
     });
 
-    it('플래그 ON — active 서버는 띄운다', async () => {
+    it('플래그 ON — active 서버는 켜져 있을 때만 띄운다', async () => {
         setFlag(true);
-        const { sv, factory } = supervisorWith('active');
+        const off = supervisorWith('active');
+        await expect(off.sv.spawnUserServer('u-1', 's-1')).rejects.toMatchObject({ code: 'MCP_SERVER_DISABLED' });
+        expect(off.factory).not.toHaveBeenCalled();
+        const { sv, factory } = supervisorWith('active', true);
         await sv.spawnUserServer('u-1', 's-1');
         expect(factory).toHaveBeenCalledTimes(1);
     });

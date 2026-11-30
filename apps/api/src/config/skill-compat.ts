@@ -147,24 +147,50 @@ export const SKILL_REWRITE = {
     minLengthRatio: Number(process.env.SKILL_REWRITE_MIN_LENGTH_RATIO || '0.7'),
 } as const;
 
-/** 확장 번들에서 등가물로 변환·설치하는 구성요소 상한 (스킬/MCP 상한과 별개) */
-export const PLUGIN_COMPONENT_LIMITS = {
-    /** commands/*.md → 스킬 최대 개수 */
-    maxCommands: parseInt(process.env.EXTENSION_INGEST_MAX_COMMANDS || '10', 10),
-    /** agents/*.md → Custom Agent 최대 개수 */
-    maxAgents: parseInt(process.env.EXTENSION_INGEST_MAX_AGENTS || '10', 10),
-    /** 스킬 1개당 번들 파일(scripts/·references/·assets/) 최대 개수 */
-    maxAssetsPerSkill: parseInt(process.env.EXTENSION_INGEST_MAX_SKILL_ASSETS || '20', 10),
+/**
+ * 스킬과 함께 저장하는 번들 파일 상한.
+ * 근거(2026-12-01, 공개 저장소 4곳의 스킬·명령 400개): 파일이 있는 301개의 p95 30개·최대 97개, 합계 최대 1.3MB.
+ */
+export const SKILL_ASSET_LIMITS = {
+    /** 스킬 1개당 번들 파일 최대 개수 */
+    maxAssetsPerSkill: parseInt(process.env.EXTENSION_INGEST_MAX_SKILL_ASSETS || '100', 10),
     /** 번들 파일 1개 최대 바이트 */
     maxAssetBytes: parseInt(process.env.EXTENSION_INGEST_MAX_SKILL_ASSET_BYTES || String(256 * 1024), 10),
     /** 스킬 1개당 번들 파일 합계 최대 바이트 */
-    maxAssetTotalBytes: parseInt(process.env.EXTENSION_INGEST_MAX_SKILL_ASSET_TOTAL_BYTES || String(1024 * 1024), 10),
+    maxAssetTotalBytes: parseInt(process.env.EXTENSION_INGEST_MAX_SKILL_ASSET_TOTAL_BYTES || String(2 * 1024 * 1024), 10),
+} as const;
+
+/** 스킬에 딸린 파일을 고르는 규칙 */
+export const SKILL_ASSET_RULES = {
+    /** 스킬 폴더에서 먼저 담는 폴더 — 앞에 적은 것부터 */
+    folders: ['scripts', 'references', 'assets'],
+    /** 본문이 가리키면 같은 폴더의 파일도 담는다 */
+    scriptExtensions: new Set(['py', 'sh', 'bash', 'zsh', 'js', 'mjs', 'cjs', 'ts', 'rb', 'pl', 'php', 'lua', 'r', 'ps1']) as ReadonlySet<string>,
+    /** 텍스트로 저장할 수 없는 확장자. 여기 없는 파일은 받은 내용으로 판정한다(확장자 없는 스크립트도 담는다) */
+    binaryExtensions: new Set([
+        'png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ico', 'icns', 'tif', 'tiff', 'avif', 'heic', 'psd', 'ai', 'sketch', 'fig',
+        'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'ods', 'odp', 'epub',
+        'zip', 'gz', 'tgz', 'bz2', 'xz', 'zst', '7z', 'rar', 'tar', 'jar', 'war', 'whl', 'egg', 'dmg', 'iso', 'skill',
+        'woff', 'woff2', 'ttf', 'otf', 'eot',
+        'mp3', 'mp4', 'm4a', 'wav', 'ogg', 'flac', 'mov', 'avi', 'mkv', 'webm',
+        'exe', 'dll', 'so', 'dylib', 'bin', 'o', 'a', 'class', 'pyc', 'pyo', 'wasm', 'node',
+        'db', 'sqlite', 'sqlite3', 'parquet', 'arrow', 'npy', 'npz', 'pkl', 'pt', 'onnx', 'safetensors', 'gguf',
+    ]) as ReadonlySet<string>,
+    /** 사람이 쓴 파일이 아니다 — 알리지 않고 뺀다 */
+    ignoredNames: new Set([
+        '.DS_Store', 'Thumbs.db', 'desktop.ini', '.gitkeep', '.gitignore', '.gitattributes', '.git', 'node_modules',
+        '__pycache__', '.venv', 'venv', '.pytest_cache', '.mypy_cache', '.ruff_cache',
+    ]) as ReadonlySet<string>,
+    /** 담지 않은 파일을 알릴 때 이름을 적는 수 */
+    noticeNames: 3,
+    /** 본문 앞의 안내에 이름을 적는 수 */
+    indexNames: 40,
 } as const;
 
 /** Custom Agent 로 옮길 때 이 환경이 적용하지 않는 agents/*.md 프론트매터 필드 */
 export const UNSUPPORTED_AGENT_FIELDS: Readonly<Record<string, string>> = {
-    model: '모델 지정(Model 축이 담당)',
-    tools: '도구 화이트리스트',
+    model: '모델 지정',
+    tools: '도구 제한',
     color: '표시 색상',
     effort: '추론 강도',
     initialPrompt: '초기 프롬프트',

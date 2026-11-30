@@ -15,6 +15,7 @@ import { requiresApproval, getApprovalRegistry } from '../task-sandbox/approval-
 import { currentPlanStepIndex } from '../task-sandbox/planning';
 import { runTool, isSearchTool } from './task-steps';
 import { toolOutputSource, wrapUntrustedToolResult } from './tool-result-wrap';
+import { returnsInstructions } from '../../tools/tool-results';
 import { prepareToolArgs } from './tool-args';
 import { prefetchReadOnlyCalls } from '../tool-parallel';
 import { notifyApprovalPending } from './approval-pending';
@@ -161,14 +162,17 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
         return r.reason === 'user' ? getAgentTaskUnknownOutcomeDeclinedNotice(name, cause) : getAgentTaskUnknownOutcomeNotice(name);
     };
     // 모델에 보이는 도구 결과 — 샌드박스 밖에서 온 결과(호스트·외부 도구)와 browser 는 데이터로 감싼다(플래그 ON·목표가 있을 때만).
+    // 결과가 따를 지침인 도구(스킬 불러오기)는 감싸지 않는다 — 감싸면 지침을 따르지 말라는 안내가 붙는다.
     // 출처 태그(tool·server·url)는 호출 이름·인자에서 만든다(toolOutputSource).
     const forModel = (name: string, args: Record<string, unknown>, result: string): string =>
-        AGENT_TASK_LIMITS.TOOL_RESULT_WRAP_ENABLED && input.goal && (name === 'browser' || !taskRuntime?.isTaskTool(name))
+        AGENT_TASK_LIMITS.TOOL_RESULT_WRAP_ENABLED && input.goal && (name === 'browser' || !taskRuntime?.isTaskTool(name)) && !returnsInstructions(name)
             ? wrapUntrustedToolResult(result, input.goal, toolOutputSource(name, args))
             : result;
+    /** 다음에 기록할 도구 결과에 실을 조각(tool-answers) */
+    const answers: string[] = [];
     // 호스트·외부 도구 호출 — 공통 시간 상한을 걸고, 중단 신호가 오면 호출이 끝나기를 기다리지 않는다(tool-call-cap).
     const execTool = (name: string, args: Record<string, unknown>): Promise<string> => runWithToolCallCap(
-        () => runWithToolMediaSink(toolMediaSinkFor(taskRuntime), () => getToolRuntime().runWithUserInputContext(elicitCtx, () => runTool(mcp, name, args, userCtx, taskRuntime?.spillLargeResult, signal))),
+        () => runWithToolMediaSink(toolMediaSinkFor(taskRuntime), () => getToolRuntime().runWithUserInputContext(elicitCtx, () => runTool(mcp, name, args, userCtx, taskRuntime?.spillLargeResult, signal, (a) => answers.push(a)))),
         {
             capMs: AGENT_TASK_TURN_LOOP.TOOL_CALL_TIMEOUT_MS, signal, isWaitingForUser: () => waitingForUser > 0,
             onTimeout: () => { logger.warn(`[AgentTask] 도구 호출 시간 상한 초과: ${taskId} — ${name}`); return getToolCallTimeoutResult(name, AGENT_TASK_TURN_LOOP.TOOL_CALL_TIMEOUT_MS); },
@@ -332,6 +336,7 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
             content: forModel(name, args, toolResult),
             tool_name: name,
             tool_call_id: tc.id,
+            ...(answers.length > 0 ? { toolAnswers: answers.splice(0) } : {}),
         });
         await db.addAgentTaskStep({
             taskId,

@@ -9,11 +9,11 @@ import { OciFetcher, parseAuthChallenge, applyLayerEntries, type OciFetchImpl } 
 import { parseOciReference, isEnabledOciSourceUrl } from '../oci-reference';
 import { readTar } from '../tar-reader';
 import { isNonGitSourceUrl } from '../internal-bundle-fetcher';
-import { makeNonGitFetcher } from '../extension-ingest-helpers';
-import { resolveExtensionSource, isSelectionRequired } from '../extension-source-resolver';
+import { makeNonGitFetcher } from '../non-git-fetcher';
 import { safeFetch } from '../../../security/ssrf-guard';
-import { ExtensionIngestService } from '../extension-ingest-service';
-import type { GitFetcher } from '../git-fetcher';
+import { UserExtensionRepository, type UserExtensionRow } from '../../../data/repositories/user-extension-repository';
+import { sourceDeps } from '../../../install/__tests__/stubs';
+import { InstallService } from '../../../install/service';
 
 // ── tar·매니페스트 빌더 ──────────────────────────────────────────────────────────
 function header(name: string, size: number, type = '0', prefix = ''): Buffer {
@@ -266,63 +266,44 @@ describe('OciFetcher — 레지스트리 mock', () => {
     });
 });
 
-describe('설치 엔진 배선 — 플래그', () => {
-    const resolverDeps = (reg: Registry) => ({
+describe('설치 원본으로 읽기', () => {
+    const row = (currentRef: string) => ({
+        id: 'ext-1', user_id: 'u1', status: 'active', name: 'oci-demo', version: '1.2.3', manifest: {},
+        source_url: URL_TAG, source_path: '.claude-plugin/plugin.json', source_ref: currentRef, tracking_ref: null,
+    }) as unknown as UserExtensionRow;
+    const deps = (reg: () => Registry) => sourceDeps({
         fetcherFactory: () => { throw new Error('git fetcher 를 쓰면 안 된다'); },
-        makeArchiveFetcher: (u: string, s?: { accessToken?: string }) => makeNonGitFetcher(u, { ociFetch: fetchFor(reg) }, s) as GitFetcher,
+        makeArchiveFetcher: (u, s) => makeNonGitFetcher(u, { ociFetch: (x, i) => fetchFor(reg())(x, i) }, s),
     });
+    const service = (reg: () => Registry) => new InstallService({} as never, () => deps(reg));
+    const actor = { userId: 'u1', isAdmin: false };
+    afterEach(() => { setFlag(undefined); jest.restoreAllMocks(); });
 
-    it('OFF(기본): oci:// 는 원본이 아니다 — 종전처럼 INVALID_GIT_URL, 네트워크 0', async () => {
+    it('꺼져 있으면(기본) 원본이 아니다 — 네트워크 0', async () => {
         setFlag(undefined);
         expect(isEnabledOciSourceUrl(URL_TAG)).toBe(false);
         expect(isNonGitSourceUrl(URL_TAG)).toBe(false);
         const reg = makeRegistry([{ data: pluginLayer(), mediaType: TGZ }]);
-        await expect(resolveExtensionSource(resolverDeps(reg) as never, { gitUrl: URL_TAG, userId: 'u1' } as never)).rejects.toThrow(`INVALID_GIT_URL: ${URL_TAG}`);
+        await expect(service(() => reg).resolve({ address: URL_TAG }, actor)).rejects.toMatchObject({ installCode: 'OCI_INSTALL_DISABLED', statusCode: 403 });
         expect(reg.calls).toHaveLength(0);
     });
 
-    it('ON: 설치 해석이 OCI 원본을 읽고 sha 는 매니페스트 digest', async () => {
+    it('켜면 매니페스트 digest 를 고정 커밋으로 읽는다', async () => {
         setFlag('true');
-        try {
-            const reg = makeRegistry([{ data: pluginLayer(), mediaType: TGZ }]);
-            const r = await resolveExtensionSource(resolverDeps(reg) as never, { gitUrl: URL_TAG, userId: 'u1' } as never);
-            if (isSelectionRequired(r)) throw new Error('unexpected');
-            expect(r.isArchive).toBe(true);
-            expect(r.sha).toBe(reg.digest);
-            expect(r.effectiveTrackingRef).toBeNull();
-            expect(r.manifest.name).toBe('oci-demo');
-            // 같은 태그가 새 digest 를 가리키면 다시 풀었을 때 다른 sha(업데이트 확인의 근거)
-            const moved = makeRegistry([{ data: pluginLayer([{ name: 'bundle/README.md', body: 'v2' }]), mediaType: TGZ }]);
-            const latest = await makeNonGitFetcher(URL_TAG, { ociFetch: fetchFor(moved) }).resolveRef('', '', 'HEAD');
-            expect(latest).toBe(moved.digest);
-            expect(latest).not.toBe(reg.digest);
-        } finally {
-            setFlag(undefined);
-        }
+        const reg = makeRegistry([{ data: pluginLayer(), mediaType: TGZ }]);
+        const source = await service(() => reg).resolve({ address: URL_TAG }, actor);
+        expect(source).toMatchObject({ kind: 'oci', commit: reg.digest, trackingRef: null, manifest: { name: 'oci-demo' } });
     });
-});
 
-describe('ExtensionIngestService.checkForUpdate — OCI 태그의 새 digest', () => {
-    it('설치 digest 와 같으면 업데이트 없음, 태그가 새 digest 를 가리키면 updateAvailable + 새 버전', async () => {
+    it('업데이트 확인 — 같은 digest 면 최신, 태그가 새 digest 를 가리키면 새 판', async () => {
         setFlag('true');
-        try {
-            const reg = makeRegistry([{ data: pluginLayer(), mediaType: TGZ }]);
-            let current: Registry & { digest: string } = reg;
-            const svc = new ExtensionIngestService({
-                pool: {} as never,
-                llmClientFactory: () => { throw new Error('no llm'); },
-                fetcherFactory: () => { throw new Error('git fetcher 를 쓰면 안 된다'); },
-                ociFetch: (u, i) => fetchFor(current)(u, i),
-            });
-            const same = await svc.checkForUpdate({ sourceUrl: URL_TAG, sourcePath: '.claude-plugin/plugin.json', currentRef: reg.digest, trackingRef: null });
-            expect(same.updateAvailable).toBe(false);
-
-            const v2 = JSON.stringify({ name: 'oci-demo', version: '2.0.0' });
-            current = makeRegistry([{ data: zlib.gzipSync(tar([{ name: 'bundle/.claude-plugin/plugin.json', body: v2 }, { name: 'bundle/skills/hello/SKILL.md', body: SKILL }])), mediaType: TGZ }]);
-            const moved = await svc.checkForUpdate({ sourceUrl: URL_TAG, sourcePath: '.claude-plugin/plugin.json', currentRef: reg.digest, trackingRef: null });
-            expect(moved).toMatchObject({ updateAvailable: true, currentRef: reg.digest, latestRef: current.digest, latestVersion: '2.0.0' });
-        } finally {
-            setFlag(undefined);
-        }
+        const first = makeRegistry([{ data: pluginLayer(), mediaType: TGZ }]);
+        let current: Registry & { digest: string } = first;
+        jest.spyOn(UserExtensionRepository.prototype, 'getByIdForUser').mockResolvedValue(row(first.digest));
+        const svc = service(() => current);
+        expect((await svc.checkUpdate('ext-1', actor)).updateAvailable).toBe(false);
+        const v2 = JSON.stringify({ name: 'oci-demo', version: '2.0.0' });
+        current = makeRegistry([{ data: zlib.gzipSync(tar([{ name: 'bundle/.claude-plugin/plugin.json', body: v2 }, { name: 'bundle/skills/hello/SKILL.md', body: SKILL }])), mediaType: TGZ }]);
+        expect(await svc.checkUpdate('ext-1', actor)).toMatchObject({ updateAvailable: true, currentRef: first.digest, latestRef: current.digest, latestVersion: '2.0.0' });
     });
 });

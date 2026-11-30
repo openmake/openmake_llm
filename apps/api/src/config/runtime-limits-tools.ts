@@ -47,6 +47,13 @@ export const TOOL_RESULT_COMPACTION = {
 /** 도구 결과를 LLM 컨텍스트로 주입할 때 단일 결과 최대 문자 수 (외부 provider · agent task 공용). */
 export const MAX_TOOL_RESULT_CHARS = parseInt(process.env.MAX_TOOL_RESULT_CHARS || '8000', 10);
 
+/**
+ * 모델이 따를 지침 하나의 글자 상한 — 모델이 고른(load_skill) 스킬과 사용자가 부른(`/이름`) 스킬의 본문, 그 스킬에 딸린 파일.
+ * 근거(2026-11-30, 공개 스킬 저장소 13곳): SKILL.md 1,720개 중 8,000자를 넘는 것이 49.5%, p99 30,394자, 48,000자를 넘는 것은 2개.
+ * 딸린 파일 3,531개 중 8,000자를 넘는 것이 40.2%, 48,000자를 넘는 것은 1.0%. INSTRUCTION_MAX_CHARS
+ */
+export const INSTRUCTION_MAX_CHARS = parseInt(process.env.INSTRUCTION_MAX_CHARS || '48000', 10);
+
 /** 중첩 도구 인자 위험 패턴 검사(tool-execution-guard 의 detectDangerousArgsDeep) — 순회 최대 깊이. TOOL_ARG_SCAN_MAX_DEPTH(기본 8). */
 export const TOOL_ARG_SCAN_LIMITS = {
     MAX_DEPTH: parseInt(process.env.TOOL_ARG_SCAN_MAX_DEPTH || '', 10) || 8,
@@ -76,12 +83,6 @@ export const TOOL_RESULT_TRUNCATION = {
  * AGENT_TASK_FILE_VIEW_MAX_CHARS
  */
 export const FILE_VIEW_MAX_CHARS = parseInt(process.env.AGENT_TASK_FILE_VIEW_MAX_CHARS || '', 10) || Math.max(1000, MAX_TOOL_RESULT_CHARS - 500);
-
-/** Git-ingest 컨벤션 검사 시 LLM 입력 truncation 캡. */
-export const CONVENTION_CHECK_LIMITS = {
-    MANIFEST_YAML_MAX_CHARS: parseInt(process.env.CONVENTION_CHECK_YAML_MAX || '4000', 10),
-    PROMPT_BODY_MAX_CHARS: parseInt(process.env.CONVENTION_CHECK_BODY_MAX || '8000', 10),
-} as const;
 
 /** 대화 조회 limit (conversation-sessions / conversation-messages). */
 export const CONVERSATION_LIMITS = {

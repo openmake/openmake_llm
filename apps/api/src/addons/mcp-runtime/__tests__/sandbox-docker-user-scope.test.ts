@@ -130,7 +130,7 @@ describe('MCP 샌드박스 운영 기본값·사용자 서버 격리 (S2)', () =
     it('(f) 사용자 서버 spawn 이 MCP_SANDBOX_REQUIRED 로 거부되면 mcp_server.spawn_refused 감사 1건', async () => {
         const repo = {
             getServerById: jest.fn().mockResolvedValue({
-                id: 's-9', user_id: 'u-1', name: 's', transport_type: 'stdio', command: 'echo', args: [],
+                id: 's-9', user_id: 'u-1', name: 's', transport_type: 'stdio', command: 'echo', args: [], enabled: true,
             }),
             decryptEnvForSpawn: jest.fn().mockResolvedValue({}),
             recordInstanceTransition: jest.fn().mockResolvedValue(undefined),
@@ -138,7 +138,7 @@ describe('MCP 샌드박스 운영 기본값·사용자 서버 격리 (S2)', () =
         const refused = Object.assign(new Error(MCP_SANDBOX_REQUIRED_MESSAGE), { code: 'MCP_SANDBOX_REQUIRED' });
         const factory = jest.fn().mockReturnValue({ connect: jest.fn().mockRejectedValue(refused), on: jest.fn() });
         const sv = new MCPLifecycleSupervisor({ userPool: new UserMCPPool(), repo: repo as never, clientFactory: factory as never });
-        await expect(sv.spawnUserServer('u-1', 's-9')).rejects.toBe(refused);
+        await expect(sv.spawnUserServer('u-1', 's-9')).rejects.toMatchObject({ code: 'MCP_CONNECT_FAILED', cause: refused });
         expect(recordSecurityAudit).toHaveBeenCalledTimes(1);
         expect(recordSecurityAudit).toHaveBeenCalledWith({
             action: 'mcp_server.spawn_refused', userId: 'u-1', resourceType: 'mcp_server', resourceId: 's-9',
@@ -150,7 +150,7 @@ describe('MCP 샌드박스 운영 기본값·사용자 서버 격리 (S2)', () =
         (recordSecurityAudit as jest.Mock).mockClear();
         const repo = {
             getServerById: jest.fn().mockResolvedValue({
-                id: 's-9', user_id: 'u-1', name: 's', transport_type: 'stdio', command: 'echo', args: [],
+                id: 's-9', user_id: 'u-1', name: 's', transport_type: 'stdio', command: 'echo', args: [], enabled: true,
             }),
             decryptEnvForSpawn: jest.fn().mockResolvedValue({}),
             recordInstanceTransition: jest.fn().mockResolvedValue(undefined),
@@ -158,7 +158,7 @@ describe('MCP 샌드박스 운영 기본값·사용자 서버 격리 (S2)', () =
         const refused = Object.assign(new Error(MCP_SANDBOX_EGRESS_REQUIRED_MESSAGE), { code: 'MCP_SANDBOX_EGRESS_REQUIRED' });
         const factory = jest.fn().mockReturnValue({ connect: jest.fn().mockRejectedValue(refused), on: jest.fn() });
         const sv = new MCPLifecycleSupervisor({ userPool: new UserMCPPool(), repo: repo as never, clientFactory: factory as never });
-        await expect(sv.spawnUserServer('u-1', 's-9')).rejects.toBe(refused);
+        await expect(sv.spawnUserServer('u-1', 's-9')).rejects.toMatchObject({ code: 'MCP_CONNECT_FAILED', cause: refused });
         expect(recordSecurityAudit).toHaveBeenCalledTimes(1);
         expect(recordSecurityAudit).toHaveBeenCalledWith({
             action: 'mcp_server.spawn_refused', userId: 'u-1', resourceType: 'mcp_server', resourceId: 's-9',

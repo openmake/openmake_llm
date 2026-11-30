@@ -6,9 +6,6 @@ const startToolRuntime = jest.fn(async () => undefined);
 const registerToolRuntime = jest.fn();
 jest.mock('../runtime', () => ({ mcpToolRuntime: { shutdown: () => shutdown() } }));
 jest.mock('../mcp-meta-tools', () => ({ mcpMetaTools: [] }));
-jest.mock('../mcp-server-ingest-tool', () => ({
-    importMcpServerFromGitTool: { tool: { name: 'import_mcp_server', description: 'x', inputSchema: { type: 'object', properties: {} } }, handler: async () => ({ content: [] }) },
-}));
 jest.mock('../runtime-boot', () => ({ startToolRuntime: () => startToolRuntime() }));
 jest.mock('../../../runtime-ports/tool-runtime', () => ({ registerToolRuntime: (r: unknown) => registerToolRuntime(r) }));
 

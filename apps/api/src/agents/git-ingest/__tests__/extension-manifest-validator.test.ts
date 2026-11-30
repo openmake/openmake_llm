@@ -99,7 +99,7 @@ describe('extension-manifest-validator', () => {
         });
 
         // 항목 단위 관용 파싱 (2026-08-24): 무효 항목은 그 항목만 건너뛰고 사유를
-        // mcpWarnings 로 전달한다 — 과거엔 record 전체가 실패해 유효 서버까지 버려졌다.
+        // mcpErrors 로 전달한다 — 과거엔 record 전체가 실패해 유효 서버까지 버려졌다.
         it('레거시 SSE transport 는 그 항목만 건너뛰고 매니페스트는 유효', () => {
             const r = validateExtensionManifest(JSON.stringify({
                 name: 'my-plugin',
@@ -109,7 +109,7 @@ describe('extension-manifest-validator', () => {
             expect(r.ok).toBe(true);
             if (!r.ok) return;
             expect(r.manifest.mcpServers).toHaveLength(0);
-            expect(r.manifest.mcpWarnings.join(' ')).toContain('SSE');
+            expect(r.manifest.mcpErrors.join(' ')).toContain('SSE');
         });
 
         it('무효 항목 1개가 나머지 서버를 죽이지 않는다 (빈 url placeholder 실사례)', () => {
@@ -125,7 +125,7 @@ describe('extension-manifest-validator', () => {
             expect(r.ok).toBe(true);
             if (!r.ok) return;
             expect(r.manifest.mcpServers.map(s => s.name)).toEqual(['figma']);
-            expect(r.manifest.mcpWarnings).toHaveLength(2);
+            expect(r.manifest.mcpErrors).toHaveLength(2);
         });
 
         it('지원하지 않는 필드(oauth/headers)는 설치하되 경고', () => {
@@ -159,7 +159,51 @@ describe('extension-manifest-validator', () => {
         });
     });
 
+    describe('도구마다 다른 서버 표기', () => {
+        it('주소·환경변수·명령의 다른 이름을 하나로 읽는다', () => {
+            const r = normalizeMcpServers({
+                gemini: { httpUrl: 'https://a.dev/mcp' }, windsurf: { serverUrl: 'https://b.dev/mcp' },
+                opencode: { type: 'local', command: ['npx', '-y', 'pkg'], environment: { KEY: 'v' } },
+                zed: { command: { path: 'uvx', args: ['pkg'] } },
+            });
+            expect(r.servers).toEqual([
+                { name: 'gemini', transportType: 'streamable-http', url: 'https://a.dev/mcp' }, { name: 'windsurf', transportType: 'streamable-http', url: 'https://b.dev/mcp' },
+                expect.objectContaining({ name: 'opencode', command: 'npx', args: ['-y', 'pkg'], env: { KEY: 'v' } }), expect.objectContaining({ name: 'zed', command: 'uvx', args: ['pkg'] }),
+            ]);
+        });
+        it('서버 목록 열쇠', () => {
+            for (const key of ['mcpServers', 'servers', 'context_servers']) {
+                expect(parseMcpJsonFile(JSON.stringify({ [key]: { a: { command: 'npx', args: ['x'] } } })).servers).toHaveLength(1);
+            }
+        });
+        it('선택 입력 칸', () => {
+            const r = validateExtensionManifest(JSON.stringify({ name: 'a', version: '1.0.0', userConfig: { A: { required: false }, B: { required: 'yes' } } }));
+            expect(r.ok && r.manifest.userConfig).toMatchObject({ A: { required: false }, B: {} });
+        });
+    });
+
     describe('parseMarketplaceFile', () => {
+        it('고정 커밋은 40자 소문자 hex 만 받는다 — 짧은 값·브랜치 이름은 버린다', () => {
+            const pin = 'a1b2c3d4e5'.repeat(4);
+            const r = parseMarketplaceFile(JSON.stringify({ name: 'm', plugins: [pin, pin.toUpperCase(), pin.slice(0, 12), 'main'].map((sha, i) => ({
+                name: `p${i}`, source: { source: 'git-subdir', url: 'https://github.com/o/r', path: 'p', sha },
+            })) }));
+            expect(r.ok && r.marketplace.plugins.map((p) => p.sha)).toEqual([pin, undefined, undefined, undefined]);
+        });
+
+        it('GitHub 저장소를 이름으로 적은 원본은 같은 저장소가 아니라 그 저장소다', () => {
+            const r = parseMarketplaceFile(JSON.stringify({ name: 'm', plugins: [{ name: 'a', source: { source: 'github', repo: 'o/r', ref: 'v1' } }, { name: 'b', source: { source: 'npm', package: '@x/y' } }] }));
+            expect(r.ok && r.marketplace.plugins).toEqual([
+                expect.objectContaining({ name: 'a', url: 'https://github.com/o/r', ref: 'v1' }), expect.objectContaining({ name: 'b', url: undefined, unsupportedSource: 'npm' }),
+            ]);
+        });
+        it('항목에 적힌 구성요소', () => {
+            const r = parseMarketplaceFile(JSON.stringify({ name: 'm', plugins: [
+                { name: 'a', source: './', strict: false, skills: ['./skills/x'], commands: './commands', mcpServers: { s: { command: 'npx' } } }, { name: 'b', source: './', skills: 3, mcpServers: [] },
+            ] }));
+            expect(r.ok && r.marketplace.plugins[0]).toMatchObject({ skills: ['./skills/x'], commands: ['./commands'], mcpServers: { s: { command: 'npx' } } });
+            expect(r.ok && Object.keys(r.marketplace.plugins[1])).not.toEqual(expect.arrayContaining(['skills', 'mcpServers']));
+        });
         it('git-subdir 객체 소스 + 상대 경로 문자열 소스 정규화', () => {
             const r = parseMarketplaceFile(JSON.stringify({
                 name: 'my-market',

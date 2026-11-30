@@ -56,9 +56,4 @@ export const REGISTRY_LIMITS = {
     /** 실패 백오프: 기본·상한 */
     BACKOFF_BASE_MS: 60_000,
     BACKOFF_MAX_MS: 6 * 60 * 60 * 1000,
-    /** 저장 필드 길이 상한 */
-    MAX_TEXT: 2000,
-    MAX_REMOTES: 10,
-    MAX_PACKAGES: 10,
-    MAX_ENV_VARS: 30,
 } as const;

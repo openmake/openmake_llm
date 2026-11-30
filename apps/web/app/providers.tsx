@@ -8,7 +8,7 @@ import { syncAuthFromServer } from "@/lib/auth-sync";
 import { refreshOnce } from "@/lib/api-client";
 import { useAppStore } from "@/lib/store";
 import { CLIENT_TIMING } from "@/lib/config";
-import { takeShareReturnPath } from "@/lib/conversation-share";
+import { takeReturnPath } from "@/lib/login-return";
 
 /**
  * 앱 마운트 시 /api/auth/me 로 현재 로그인 사용자를 store 에 동기화.
@@ -24,12 +24,12 @@ function AuthSync() {
   const router = useRouter();
   const isLoggedIn = useAppStore((s) => !!s.auth.currentUser);
   useEffect(() => {
-    // 로그인 화면이 OAuth 직전에 보관한 공유 대화 경로 — 매 마운트에 꺼내 지우고, OAuth 복귀 화면에서
+    // 로그인 화면이 OAuth 직전에 보관한 돌아갈 경로 — 매 마운트에 꺼내 지우고, OAuth 복귀 화면에서
     // 로그인이 확인됐을 때만 이동한다(남은 값이 나중 새로고침에서 엉뚱하게 이동시키지 않게).
-    const shareReturn = takeShareReturnPath();
+    const returnPath = takeReturnPath();
     const oauthReturn = new URLSearchParams(window.location.search).get("auth") === "callback";
     void syncAuthFromServer().then((signedIn) => {
-      if (signedIn && oauthReturn && shareReturn) router.replace(shareReturn);
+      if (signedIn && oauthReturn && returnPath) router.replace(returnPath);
     });
   }, [router]);
   useEffect(() => {

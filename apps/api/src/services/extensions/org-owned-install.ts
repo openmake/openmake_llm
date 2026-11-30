@@ -7,9 +7,9 @@
  * 권한: security/authorize.assertCanAccess('org_extension', …) 한 곳(config/resource-policy). 요청자의 **활성 조직**
  * (멤버십으로 검증된 값)만 조직 컨텍스트가 된다 — 임의 org_id 를 받지 않는다.
  *
- * 설치는 설치 엔진과 **같은 원본 해석**(`ExtensionIngestService.resolveSource` — 원본 정책(M2)·URL 해석·매니페스트 검증,
- * 쓰기·LLM 없음)으로 원본·커밋(OCI 는 digest)을 고정하고 조직 소유 행 하나를 만든다. 구성요소는 만들지 않는다 —
- * 행은 조직의 갤러리 항목이고(visibility='organization', org_id = 소유 조직), 멤버는 종전 갤러리 설치로 자기 계정에 설치한다.
+ * 개인 설치와 **같은 원본 해석**(`InstallService.resolve` — 원본 정책(M2)·주소 해석·매니페스트 검증, 쓰기 없음)으로
+ * 원본·커밋(OCI 는 digest)을 고정하고 조직 소유 행 하나를 만든다. 구성요소는 만들지 않는다 —
+ * 행은 조직의 갤러리 항목이고(visibility='organization', org_id = 소유 조직), 멤버는 갤러리에서 자기 계정에 설치한다.
  * 모든 변경은 감사 기록(AuditService)을 남긴다.
  *
  * @module services/extensions/org-owned-install
@@ -21,8 +21,10 @@ import { AppError } from '../../utils/error-handler';
 import { createLogger } from '../../utils/logger';
 import { ORG_OWNED_LIST_LIMIT } from '../../config/extension-org-owned';
 import { OrgOwnedExtensionRepository, ORG_OWNED_NAME_CONFLICT, type OrgOwnedExtensionRow, type OrgOwnedSourceInput } from '../../data/repositories/org-owned-extension-repository';
-import type { ResolvedExtensionSource } from '../../agents/git-ingest/extension-source-resolver';
-import type { CandidateListResult, ImportInput } from '../../agents/git-ingest/extension-ingest-types';
+import { InstallError } from '../../errors/install.error';
+import type { InstallTarget } from '../../install/service';
+import { isChoices, isShareableSource, type InstallSource } from '../../install/source';
+import type { InstallChoices } from '../../install/types';
 import type { OrgContext } from '../org/membership-cache';
 import type { AuditAction } from '../../config/audit-actions';
 
@@ -33,6 +35,7 @@ export const ORG_OWNED_ERROR_CODES = {
     NOT_FOUND: 'ORG_OWNED_NOT_FOUND',
     NAME_CONFLICT: ORG_OWNED_NAME_CONFLICT,
     SELECTION_REQUIRED: 'ORG_OWNED_SELECTION_REQUIRED',
+    NOT_SHAREABLE: 'SOURCE_NOT_SHAREABLE',
     SOURCE_FAILED: 'ORG_OWNED_SOURCE_FAILED',
 } as const;
 
@@ -41,35 +44,33 @@ export interface OrgOwnedActor {
     role: string | null | undefined;
 }
 
+/** 설치할 주소 — 개인 설치와 같은 표기(저장소·패키지·이름 설치 …) */
 export interface OrgOwnedInstallInput {
-    gitUrl: string;
-    gitRef?: string;
-    gitPath?: string;
-    plugin?: string;
+    address: string;
+    /** 후보가 여럿일 때 고른 이름 */
+    choice?: string;
+    ref?: string;
+    path?: string;
     /** 비공개 원본 토큰 — 요청 한정(DB 미저장) */
     accessToken?: string;
 }
 
 export interface OrgOwnedDeps {
     pool: Pool;
-    /** 설치 엔진의 원본 해석(쓰기·LLM 없음) */
-    resolveSource: (input: ImportInput) => Promise<ResolvedExtensionSource | CandidateListResult>;
+    /** 설치 엔진의 원본 해석(쓰기 없음) — 관리자 전용 원본(local://)은 열지 않는다 */
+    resolveSource: (target: InstallTarget, userId: string) => Promise<InstallSource | InstallChoices>;
     activeOrg: (userId: string) => Promise<OrgContext | null>;
     audit: (input: { action: AuditAction; userId: string; resourceId: string; details: Record<string, unknown> }) => Promise<void>;
 }
 
 /** 원본 해석 실패 — 정책 거절(403) 등 AppError 는 그대로, 그 밖(원격 조회·매니페스트)은 400 */
-async function resolveOr400(deps: OrgOwnedDeps, input: ImportInput): Promise<ResolvedExtensionSource | CandidateListResult> {
+async function resolveOr400(deps: OrgOwnedDeps, userId: string, target: InstallTarget): Promise<InstallSource | InstallChoices> {
     try {
-        return await deps.resolveSource(input);
+        return await deps.resolveSource(target, userId);
     } catch (err) {
         if (err instanceof AppError) throw err;
         throw new AppError(`원본 해석 실패: ${err instanceof Error ? err.message : String(err)}`, 400, true, ORG_OWNED_ERROR_CODES.SOURCE_FAILED);
     }
-}
-
-function isCandidateList(r: ResolvedExtensionSource | CandidateListResult): r is CandidateListResult {
-    return 'selectionRequired' in r && r.selectionRequired === true;
 }
 
 async function accessContext(deps: OrgOwnedDeps, actor: OrgOwnedActor): Promise<AccessContext & { org: OrgContext | null }> {
@@ -78,21 +79,25 @@ async function accessContext(deps: OrgOwnedDeps, actor: OrgOwnedActor): Promise<
 }
 
 /** 원본 해석 결과 → 저장 값(source_hash 는 조직 축) */
-function sourceInput(orgId: string, r: ResolvedExtensionSource): OrgOwnedSourceInput {
+function sourceInput(orgId: string, r: InstallSource): OrgOwnedSourceInput {
+    if (!isShareableSource(r.url, r.request.url, r.address)) throw new InstallError(ORG_OWNED_ERROR_CODES.NOT_SHAREABLE, '붙여 넣은 설정이나 `?…` 가 붙은 주소는 조직에 공개할 수 없습니다 — 저장소나 패키지 주소로 설치하세요');
     const sourceHash = 'sha256:' + crypto.createHash('sha256')
-        .update(JSON.stringify({ org: orgId, url: r.effectiveGitUrl, sha: r.sha, path: r.candidate.path }))
+        .update(JSON.stringify({ org: orgId, url: r.url, sha: r.commit, path: r.path }))
         .digest('hex');
     return {
         name: r.manifest.name,
         version: r.manifest.version,
         description: r.manifest.description ?? null,
-        sourceUrl: r.effectiveGitUrl,
-        sourceRef: r.sha,
-        sourcePath: r.candidate.path,
+        sourceUrl: r.url,
+        sourceRef: r.commit,
+        sourcePath: r.path,
         sourceHash,
-        trackingRef: r.effectiveTrackingRef,
+        trackingRef: r.trackingRef,
         manifest: {
             plugin: r.manifest.raw,
+            declaredName: r.manifest.name,
+            request: r.request,
+            address: r.address,
             orgOwned: true,
             warnings: r.warnings,
             ...(r.addonPermissions !== undefined ? { addonPermissions: r.addonPermissions } : {}),
@@ -119,21 +124,13 @@ export async function installOrgOwnedExtension(
     deps: OrgOwnedDeps,
     actor: OrgOwnedActor,
     input: OrgOwnedInstallInput,
-): Promise<OrgOwnedExtensionRow | CandidateListResult> {
+): Promise<OrgOwnedExtensionRow | InstallChoices> {
     const ctx = await accessContext(deps, actor);
     if (!ctx.org) throw new AppError('활성 조직이 없습니다 — 조직을 선택한 뒤 설치하세요', 400, true, ORG_OWNED_ERROR_CODES.NO_ACTIVE_ORG);
     // 설치 = 그 조직 자원에 대한 쓰기(원본 해석·네트워크 전에 판정)
     assertCanAccess('org_extension', 'write', { ownerId: null, orgId: ctx.org.orgId }, ctx);
-    const resolved = await resolveOr400(deps, {
-        userId: actor.userId,
-        isAdmin: false,           // local:// 같은 관리자 전용 원본은 열지 않는다
-        gitUrl: input.gitUrl,
-        gitRef: input.gitRef,
-        gitPath: input.gitPath,
-        plugin: input.plugin,
-        accessToken: input.accessToken,
-    });
-    if (isCandidateList(resolved)) return resolved;
+    const resolved = await resolveOr400(deps, actor.userId, { ...input });
+    if (isChoices(resolved)) return resolved;
     let row: OrgOwnedExtensionRow;
     try {
         row = await new OrgOwnedExtensionRepository(deps.pool).insert(ctx.org.orgId, actor.userId, sourceInput(ctx.org.orgId, resolved));
@@ -172,17 +169,9 @@ export async function updateOrgOwnedExtension(
     const row = await loadForWrite(deps, actor, id, 'write');
     const previousRef = row.source_ref;
     const previousVersion = row.version;
-    const resolved = await resolveOr400(deps, {
-        userId: actor.userId,
-        isAdmin: false,
-        gitUrl: row.source_url,
-        gitRef: row.tracking_ref ?? undefined,
-        gitPath: row.source_path,
-        plugin: row.name,
-        accessToken: opts.accessToken,
-    });
-    if (isCandidateList(resolved)) throw new AppError('plugin.json 후보가 모호합니다', 400, true, ORG_OWNED_ERROR_CODES.SELECTION_REQUIRED);
-    if (resolved.sha === previousRef) return { row, upToDate: true, previousRef, previousVersion };
+    const resolved = await resolveOr400(deps, actor.userId, { shared: row, ...(opts.accessToken ? { accessToken: opts.accessToken } : {}) });
+    if (isChoices(resolved)) throw new AppError('원본이 바뀌어 어느 것인지 고를 수 없습니다 — 다시 설치하세요', 400, true, ORG_OWNED_ERROR_CODES.SELECTION_REQUIRED);
+    if (resolved.commit === previousRef) return { row, upToDate: true, previousRef, previousVersion };
     const next = sourceInput(row.owner_org_id, resolved);
     let updated: OrgOwnedExtensionRow | null;
     try {

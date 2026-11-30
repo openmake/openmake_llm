@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { Server, Boxes, Plus, Loader2, X, KeyRound, Pencil, Trash2, ClipboardCheck, AlertTriangle, Power, PowerOff, LogIn, LogOut, Zap, ZapOff } from "lucide-react";
+import { Server, Boxes, Plus, Loader2, X, KeyRound, Pencil, Trash2, ClipboardCheck, AlertTriangle, PowerOff, LogIn, LogOut, Zap, ZapOff } from "lucide-react";
 import {
   Button,
   Badge,
@@ -23,6 +23,9 @@ import { DeclaredExtensionBadges, ModelExposureBadge, ServerPermissionBadge, Tra
 import { parseDeclaredExtensions, type DeclaredExtensionView } from "../declared-extensions";
 import { parseTransportNotice, type TransportNoticeView } from "../transport-notice";
 import { cn } from "@/lib/utils";
+import { InstallDialog } from "@/components/install/install-dialog";
+import { useFailureText } from "@/components/install/install-messages";
+import { installFailure } from "@/lib/install-plan";
 import { McpInstancesPanel } from "@/addons/mcp-runtime/components/mcp-instances-panel";
 import { useAppStore } from "@/lib/store";
 
@@ -469,104 +472,6 @@ function EnvEditModal({
   );
 }
 
-/* ── Git URL 등록 모달 ──────────────────────────────────────── */
-function GitImportModal({
-  open,
-  onClose,
-  onSuccess,
-}: {
-  open: boolean;
-  onClose: () => void;
-  onSuccess: () => void;
-}) {
-  const t = useTranslations("mcpServers");
-  const [gitUrl, setGitUrl] = useState("");
-  const [accessToken, setAccessToken] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const trapRef = useFocusTrap<HTMLDivElement>(open, onClose);
-  if (!open) return null;
-
-  async function handleSubmit(e: React.SubmitEvent<HTMLFormElement>) {
-    e.preventDefault();
-    setSubmitting(true);
-    setError(null);
-    try {
-      await ApiClient.post("/api/mcp/servers/import-from-git", {
-        gitUrl,
-        ...(accessToken ? { accessToken } : {}),
-      });
-      setGitUrl("");
-      setAccessToken("");
-      onClose();
-      onSuccess();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t("importError"));
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-      <div ref={trapRef} role="dialog" aria-modal="true" tabIndex={-1} className="w-full max-w-md rounded-xl border border-border bg-surface p-6 shadow-xl outline-none">
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-base font-semibold text-fg">{t("importTitle")}</h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded p-1 text-muted hover:bg-surface-2 hover:text-fg"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
-          <div>
-            <label className="mb-1 block text-xs font-medium text-fg-2">
-              Git URL <span className="text-danger">*</span>
-            </label>
-            <Input
-              type="url"
-              required
-              value={gitUrl}
-              onChange={(e) => setGitUrl(e.target.value)}
-              placeholder="https://github.com/org/repo"
-              className="bg-app"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-fg-2">
-              {t("accessTokenLabel")}
-            </label>
-            <Input
-              type="password"
-              value={accessToken}
-              onChange={(e) => setAccessToken(e.target.value)}
-              placeholder="ghp_xxxx"
-              className="bg-app"
-            />
-          </div>
-          {error && (
-            <p className="rounded-md bg-danger-soft px-3 py-2 text-xs text-danger">
-              {error}
-            </p>
-          )}
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" size="sm" onClick={onClose}>
-              {t("cancel")}
-            </Button>
-            <Button type="submit" size="sm" disabled={submitting || !gitUrl}>
-              {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              {t("register")}
-            </Button>
-          </div>
-        </form>
-      </div>
-    </div>
-  );
-}
-
 const STATUS_META: Record<
   ConnStatus,
   { labelKey: string; tone: "success" | "warn" | "danger" }
@@ -587,9 +492,13 @@ type TabId = "servers" | "instances";
 
 export function ConnectorsSection() {
   const t = useTranslations("mcpServers");
+  const reasons = useTranslations("install.connection.reason");
+  const failureText = useFailureText();
   const router = useRouter();
   const [tab, setTab] = useState<TabId>("servers");
   const [modalOpen, setModalOpen] = useState(false);
+  /** 설치가 끝날 때마다 오른다 — 목록과 권한 배지를 다시 읽는다 */
+  const [reloads, setReloads] = useState(0);
   const [servers, setServers] = useState<McpServer[]>([]);
   const [loading, setLoading] = useState(true);
   /** 확장 id → 권한 상태 — 확장이 설치한 서버의 "권한 승인됨" 배지용. 조회 실패면 비어 있다(배지 생략) */
@@ -620,40 +529,30 @@ export function ConnectorsSection() {
   // env 교체 성공 — 백엔드가 기존 컨테이너를 정리했으므로(stale env 방지) 재연결 안내.
   function handleEnvUpdated(respawnRequired: boolean) {
     setEnvNotice(respawnRequired ? t("envSavedRespawn") : t("envSaved"));
-    if (respawnRequired) {
-      setServers((prev) =>
-        prev.map((s) => (s.id === envEditTarget?.id ? { ...s, status: "disconnected" } : s)),
-      );
-    }
+    void loadServers();
   }
 
-  async function handleConnect(id: string) {
+  /**
+   * 서버 하나에 하는 동작 — 끝나면 실패해도 목록을 다시 읽는다. 연결 여부·도구 수·실패 원인을
+   * 화면이 짐작하지 않고 서버가 아는 것을 보인다.
+   */
+  async function act(id: string, run: () => Promise<unknown>, onError?: (error: string) => void) {
     setActionLoading((prev) => ({ ...prev, [id]: true }));
     try {
-      await ApiClient.post<ApiEnvelope<{ status: string }>>(`/api/mcp/servers/${id}/connect`, {});
-      setServers((prev) =>
-        prev.map((s) => (s.id === id ? { ...s, status: "connected" } : s)),
-      );
-    } catch {
-      /* 실패 시 현상 유지 */
-    } finally {
-      setActionLoading((prev) => ({ ...prev, [id]: false }));
+      await run();
+    } catch (e) {
+      onError?.(e instanceof Error ? e.message : "");
     }
+    await loadServers();
+    setActionLoading((prev) => ({ ...prev, [id]: false }));
   }
 
-  async function handleDisconnect(id: string) {
-    setActionLoading((prev) => ({ ...prev, [id]: true }));
-    try {
-      await ApiClient.post<ApiEnvelope<{ disconnected: boolean }>>(`/api/mcp/servers/${id}/disconnect`, {});
-      setServers((prev) =>
-        prev.map((s) => (s.id === id ? { ...s, status: "disconnected" } : s)),
-      );
-    } catch {
-      /* 실패 시 현상 유지 */
-    } finally {
-      setActionLoading((prev) => ({ ...prev, [id]: false }));
-    }
-  }
+  const connect = (id: string) => ApiClient.post(`/api/mcp/servers/${id}/connect`, {});
+  const toggleFailed = (error: string) => alert(t("toggleFailed", { error } as never));
+
+  const handleConnect = (id: string) => act(id, () => connect(id));
+
+  const handleDisconnect = (id: string) => act(id, () => ApiClient.post(`/api/mcp/servers/${id}/disconnect`, {}));
 
   /**
    * 원격 MCP OAuth 로그인 — 백엔드가 인가 URL 을 만들어 주면 브라우저를 그리로 보낸다.
@@ -671,70 +570,29 @@ export function ConnectorsSection() {
       // 이미 유효한 토큰이 있어 갱신만 됐다 → 바로 연결
       await handleConnect(id);
     } catch (e) {
-      alert(t("oauthStartFailed", { error: e instanceof Error ? e.message : "" } as never));
+      alert(t("oauthStartFailed", { error: failureText(installFailure(e)) } as never));
     } finally {
       setActionLoading((prev) => ({ ...prev, [id]: false }));
     }
   }
 
-  async function handleOAuthLogout(id: string) {
-    setActionLoading((prev) => ({ ...prev, [id]: true }));
-    try {
-      await ApiClient.del(`/api/mcp/servers/${id}/oauth`);
-      setServers((prev) => prev.map((s) => (s.id === id ? { ...s, oauthConnected: false, status: "disconnected", toolCount: 0 } : s)));
-    } catch (e) {
-      alert(t("oauthStartFailed", { error: e instanceof Error ? e.message : "" } as never));
-    } finally {
-      setActionLoading((prev) => ({ ...prev, [id]: false }));
-    }
-  }
+  const handleOAuthLogout = (id: string) =>
+    act(id, () => ApiClient.del(`/api/mcp/servers/${id}/oauth`), (error) => alert(t("oauthStartFailed", { error } as never)));
 
   /**
    * 사용 여부 토글 — 끄면 목록에 남되 "사용 안 함"으로 표시되고 살아있는 연결도 정리된다.
    * 삭제와 달리 되돌릴 수 있어, 연결이 구조적으로 불가능한 서버를 치우는 데 쓴다.
+   * 켜면 자동 연결인 서버(전역 포함)는 다음 채팅을 기다리지 않고 바로 붙인다 — 실패 원인은 목록에 남는다.
    */
-  async function handleToggleEnabled(id: string, next: boolean) {
-    setActionLoading((prev) => ({ ...prev, [id]: true }));
-    try {
-      await ApiClient.patch<ApiEnvelope<{ enabled: boolean }>>(
-        `/api/mcp/servers/${id}/enabled`,
-        { enabled: next },
-      );
-      setServers((prev) =>
-        prev.map((s) =>
-          s.id === id
-            ? { ...s, enabled: next, status: next ? s.status : "disconnected", toolCount: next ? s.toolCount : 0 }
-            : s,
-        ),
-      );
-    } catch (e) {
-      alert(t("toggleFailed", { error: e instanceof Error ? e.message : "" } as never));
-    } finally {
-      setActionLoading((prev) => ({ ...prev, [id]: false }));
-    }
-  }
+  const handleToggleEnabled = (s: McpServer, next: boolean) =>
+    act(s.id, async () => {
+      await ApiClient.patch(`/api/mcp/servers/${s.id}/enabled`, { enabled: next });
+      if (next && (s.autoSpawn || s.isGlobal)) await connect(s.id).catch(() => undefined);
+    }, toggleFailed);
 
-  /**
-   * 자동 연결 토글 — 켜면 서버가 즉시 spawn 을 시도하고 `spawned` 로 결과를 알려준다
-   * (handleConnect 와 같은 낙관적 갱신; 실패 원인은 다음 목록 조회의 connectionError 로 보인다).
-   */
-  async function handleToggleAutoSpawn(id: string, next: boolean) {
-    setActionLoading((prev) => ({ ...prev, [id]: true }));
-    try {
-      const res = await ApiClient.patch<ApiEnvelope<{ auto_spawn: boolean; spawned: boolean }>>(
-        `/api/mcp/servers/${id}/auto-spawn`,
-        { auto_spawn: next },
-      );
-      const spawned = res?.data?.spawned === true;
-      setServers((prev) =>
-        prev.map((s) => (s.id === id ? { ...s, autoSpawn: next, status: spawned ? "connected" : s.status } : s)),
-      );
-    } catch (e) {
-      alert(t("toggleFailed", { error: e instanceof Error ? e.message : "" } as never));
-    } finally {
-      setActionLoading((prev) => ({ ...prev, [id]: false }));
-    }
-  }
+  /** 자동 연결 토글 — 켜면 서버가 즉시 spawn 을 시도한다(실패 원인은 목록에 남는다). */
+  const handleToggleAutoSpawn = (id: string, next: boolean) =>
+    act(id, () => ApiClient.patch(`/api/mcp/servers/${id}/auto-spawn`, { auto_spawn: next }), toggleFailed);
 
   /** 이름 변경·삭제 등 목록을 다시 읽어야 하는 동작을 위한 재조회.
    *  실패해도 화면을 비우지 않는다 — 목업 폴백은 두지 않는다(PR #634 이후 금지 패턴). */
@@ -781,17 +639,14 @@ export function ConnectorsSection() {
       cancelled = true;
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [reloads]);
 
   return (
     <Card>
-      <GitImportModal
+      <InstallDialog
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        onSuccess={() => {
-          // 설치분은 draft 로 들어가며 승인해야 연결된다 — 단일 승인 창구로 보낸다
-          router.push("/approvals");
-        }}
+        onApplied={() => setReloads((n) => n + 1)}
       />
       <RenameModal
         server={renameTarget}
@@ -943,7 +798,7 @@ export function ConnectorsSection() {
                           >
                             <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
                             <span>
-                              {t(`connectError.${s.errorCode}`)}
+                              {reasons(s.errorCode)}
                               {/* 터치 기기는 hover 가 없다 — 원인을 본문에 보인다. 로그인 안내는 문구로 충분 */}
                               {s.errorDetail && s.errorCode !== "auth_required" && (
                                 <span className="mt-0.5 block max-w-md whitespace-normal break-all font-mono text-[11px] text-muted">{s.errorDetail}</span>
@@ -976,16 +831,18 @@ export function ConnectorsSection() {
                           >
                             <Pencil className="h-4 w-4" />
                           </Button>
-                          <Button
-                            variant="outline"
-                            size="icon-sm"
-                            disabled={isActing}
-                            onClick={() => void handleToggleEnabled(s.id, !s.enabled)}
-                            aria-label={s.enabled ? t("disable") : t("enable")}
-                            title={s.enabled ? t("disableTitle") : t("enableTitle")}
-                          >
-                            {s.enabled ? <PowerOff className="h-4 w-4" /> : <Power className="h-4 w-4" />}
-                          </Button>
+                          {s.enabled && (
+                            <Button
+                              variant="outline"
+                              size="icon-sm"
+                              disabled={isActing}
+                              onClick={() => void handleToggleEnabled(s, false)}
+                              aria-label={t("disable")}
+                              title={t("disableTitle")}
+                            >
+                              <PowerOff className="h-4 w-4" />
+                            </Button>
+                          )}
                           {/* 전역 서버는 부팅 시 registry 가 띄우므로 이 축이 없다 */}
                           {!s.isGlobal && (
                             <Button
@@ -1022,7 +879,17 @@ export function ConnectorsSection() {
                               <KeyRound className="h-4 w-4" />
                             </Button>
                           )}
-                          {s.status === "connected" ? (
+                          {!s.enabled ? (
+                            <Button
+                              size="sm"
+                              disabled={isActing}
+                              onClick={() => void handleToggleEnabled(s, true)}
+                              title={t("enableTitle")}
+                            >
+                              {isActing && <Loader2 className="h-3 w-3 animate-spin" />}
+                              {t("enable")}
+                            </Button>
+                          ) : s.status === "connected" ? (
                             <Button
                               variant="outline"
                               size="sm"

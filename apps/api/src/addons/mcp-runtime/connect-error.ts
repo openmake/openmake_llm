@@ -1,18 +1,23 @@
 /**
- * MCP 연결 실패 메시지 → 원인 코드 분류 (순수 함수).
+ * MCP 연결 실패 — 메시지 → 원인 코드 분류와, 밖으로 내보낼 오류.
  *
- * 규칙표는 `config/mcp-connect-errors.ts`(L2). 여기는 판정만 한다.
+ * 규칙표는 `config/mcp-connect-errors.ts`(L2).
  *
  * @module mcp/connect-error
  */
 import {
     MCP_CONNECT_ERROR_RULES,
     MCP_CONNECT_ERROR_MAX_CHARS,
+    MCP_CONNECT_ERROR_SCAN_CHARS,
+    MCP_ERROR_MARKUP_RE,
+    MCP_ERROR_PAGE_TITLE_RE,
     MCP_STDERR_CAUSE_RE,
     MCP_STDERR_NOISE_RE,
     MCP_STDERR_SUMMARY_MAX_CHARS,
     type McpConnectErrorCode,
 } from '../../config/mcp-connect-errors';
+import { UPSTREAM_FAILED_STATUS } from '../../config/constants';
+import { AppError } from '../../utils/error-handler';
 import { redactSecrets } from '../../utils/redact';
 
 /** 오류 문구와 서버 출력(stderr) 요약의 경계 — 분류는 앞부분만 본다(출력 속 '403' 등이 원인 코드를 바꾸지 않게). */
@@ -48,24 +53,53 @@ interface ClassifiedConnectError {
     message: string;
 }
 
+/** 서버에 연결하지 못했다 — 상대가 준 상태 코드(401 등)와 본문은 우리 응답이 되지 않는다 */
+class McpConnectError extends AppError {
+    constructor(readonly failure: ClassifiedConnectError, readonly cause: unknown) {
+        super(`MCP 서버에 연결하지 못했습니다 — ${failure.message}`, UPSTREAM_FAILED_STATUS, true, 'MCP_CONNECT_FAILED');
+        this.name = 'McpConnectError';
+    }
+}
+
+/** SDK 의 HTTP 오류가 든 상태 코드 — 문구에는 없을 때가 많다 */
+function httpStatusOf(error: unknown): number | null {
+    const e = error as { status?: unknown; data?: { status?: unknown } } | null | undefined;
+    const status = e?.status ?? e?.data?.status;
+    return typeof status === 'number' ? status : null;
+}
+
+/** 오류 문구 — 상대가 준 웹 페이지는 제목만 남기고, 문구에 없는 상태 코드는 앞에 적는다 */
+function errorText(error: unknown): string {
+    const raw = (error instanceof Error ? error.message : String(error ?? '')).slice(0, MCP_CONNECT_ERROR_SCAN_CHARS);
+    const text = raw.replace(MCP_ERROR_MARKUP_RE, (page) => (MCP_ERROR_PAGE_TITLE_RE.exec(page)?.[1] ?? '').replace(/\s+/g, ' ').trim()).trim();
+    const status = httpStatusOf(error);
+    return status === null || text.includes(String(status)) ? text : `HTTP ${status}: ${text}`;
+}
+
 /**
- * 연결 실패 원인을 분류한다.
+ * 연결 실패 원인을 분류한다. `remote: false` 는 이 서버가 띄운 프로세스(stdio) — 인증 실패가 로그인으로 풀리지 않는다.
  *
  * 어떤 규칙에도 걸리지 않으면 `unknown` — **원문은 그대로 남긴다**. 분류 실패를
  * 빈 값으로 만들면 "원인 없음"과 구분되지 않아, 지금 고치려는 조용한 실패가 그대로 재현된다.
  */
-export function classifyConnectError(error: unknown): ClassifiedConnectError {
-    const raw = error instanceof Error ? error.message : String(error ?? '');
+export function classifyConnectError(error: unknown, { remote = true }: { remote?: boolean } = {}): ClassifiedConnectError {
+    if (error instanceof McpConnectError) return error.failure;
+    const raw = errorText(error);
     // SDK 의 UnauthorizedError 는 메시지가 빈 문자열일 수 있다(authProvider 가 REDIRECT 를 돌려준 경우)
     // — 패턴표로는 못 잡으므로 이름으로 먼저 본다.
-    if (error instanceof Error && error.name === 'UnauthorizedError') {
-        return { code: 'auth_required', message: (raw.trim() || 'OAuth 로그인이 필요합니다').slice(0, MCP_CONNECT_ERROR_MAX_CHARS) };
+    if (remote && error instanceof Error && error.name === 'UnauthorizedError') {
+        return { code: 'auth_required', message: (raw || 'OAuth 로그인이 필요합니다').slice(0, MCP_CONNECT_ERROR_MAX_CHARS) };
     }
-    const message = raw.trim().slice(0, MCP_CONNECT_ERROR_MAX_CHARS);
+    const message = raw.slice(0, MCP_CONNECT_ERROR_MAX_CHARS);
     const mark = raw.indexOf(STDERR_MARK);
     const own = mark >= 0 ? raw.slice(0, mark) : raw;
-    const rule = MCP_CONNECT_ERROR_RULES.find((r) => r.pattern.test(own));
+    const rule = MCP_CONNECT_ERROR_RULES.find((r) => (remote || r.code !== 'auth_required') && r.pattern.test(own));
     return { code: rule?.code ?? (mark >= 0 ? 'process_exited' : 'unknown'), message };
+}
+
+/** 연결 시도가 던진 것 → 밖으로 내보낼 오류. 우리가 거절한 것(권한·정책)은 그대로 둔다 */
+export function connectFailure(error: unknown, options?: { remote?: boolean }): AppError {
+    return error instanceof AppError ? error : new McpConnectError(classifyConnectError(error, options), error);
 }
 
 /**

@@ -9,6 +9,7 @@
  *
  * @module agents/manifest-injection-plan
  */
+import { LOAD_SKILL_TOOL_NAME } from './load-skill-tool';
 import { buildSkillOfferBlock } from './skill-offer';
 import { SKILL_CATALOG_DESC_MAX } from './skill-catalog';
 
@@ -34,21 +35,27 @@ interface PlanOptions<T extends PlanRow> {
     /** 모델이 load_skill 로 불러올 수 있을 때만 true — 아니면 종전 결정적 규칙 */
     offerOnOverflow: boolean;
     isPersona: (row: T) => boolean;
+    /** 모델이 load_skill 에 넣을 이름 */
+    nameOf: (row: T) => string;
 }
 
-function clip<T extends PlanRow>(row: T, max: number): T {
-    return row.prompt_md.length > max ? { ...row, prompt_md: `${row.prompt_md.slice(0, max)}\n... (truncated)` } : row;
+/** 개별 상한으로 자르고, 잘랐으면 그 사실과 (모델이 부를 수 있으면) 전체를 보는 방법을 적는다 */
+function clip<T extends PlanRow>(row: T, opts: PlanOptions<T>): T {
+    const { prompt_md: body } = row;
+    if (body.length <= opts.perSkillMaxChars) return row;
+    const rest = opts.offerOnOverflow && !opts.isPersona(row) ? ` — 나머지는 ${LOAD_SKILL_TOOL_NAME} 로 "${opts.nameOf(row)}" 를 불러 확인하세요` : '';
+    return { ...row, prompt_md: `${body.slice(0, opts.perSkillMaxChars)}\n… (전체 ${body.length}자 중 앞 ${opts.perSkillMaxChars}자${rest})` };
 }
 
 export function planManifestInjection<T extends PlanRow>(rows: readonly T[], opts: PlanOptions<T>): ManifestInjectionPlan<T> {
     // 페르소나(작음)가 먼저 — 상한에 밀리지 않게. 나머지는 입력 순서(priority → id) 유지.
     const personas = rows.filter((r) => opts.isPersona(r));
     const others = rows.filter((r) => !opts.isPersona(r));
-    const ordered = [...personas, ...others].map((r) => clip(r, opts.perSkillMaxChars));
+    const ordered = [...personas, ...others].map((r) => clip(r, opts));
     const total = ordered.reduce((sum, r) => sum + r.prompt_md.length, 0);
 
     if (opts.offerOnOverflow && others.length > 0 && total > opts.maxChars) {
-        const injected = personas.map((r) => clip(r, opts.perSkillMaxChars));
+        const injected = personas.map((r) => clip(r, opts));
         return { injected, skipped: [], offered: others, injectedChars: injected.reduce((sum, r) => sum + r.prompt_md.length, 0) };
     }
 
@@ -70,10 +77,10 @@ export function manifestYamlField(yaml: string, key: string): string | undefined
     return m?.[1]?.trim().replace(/^['"]|['"]$/g, '') || undefined;
 }
 
-/** 모델 선택 모드의 후보 목록 블록 — manifest 의 name·description(카탈로그와 같은 길이 상한)과 원본 크기 */
-export function buildManifestOfferBlock(offered: ReadonlyArray<PlanRow & { manifest_yaml: string }>): string {
+/** 모델 선택 모드의 후보 목록 블록 — 부를 이름, manifest 의 description(카탈로그와 같은 길이 상한)과 원본 크기 */
+export function buildManifestOfferBlock<T extends PlanRow & { manifest_yaml: string }>(offered: readonly T[], nameOf: (row: T) => string): string {
     return buildSkillOfferBlock(offered.map((r) => ({
-        name: manifestYamlField(r.manifest_yaml, 'name') || r.id,
+        name: nameOf(r),
         description: (manifestYamlField(r.manifest_yaml, 'description') ?? '').slice(0, SKILL_CATALOG_DESC_MAX),
         chars: r.prompt_md.length,
     })));

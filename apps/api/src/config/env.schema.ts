@@ -156,7 +156,6 @@ export const envSchema = z
         BROWSER_SITE_POLICY: z.string().optional(),
         /** 확장 원본 정책(M2, 기본 켜짐) — 해석·검증은 config/extension-source-policy · system-settings-registry */
         EXTENSION_SOURCE_POLICY_ENFORCED: z.string().optional(),
-        EXTENSION_INSTALL_PREVIEW_ENABLED: z.string().optional(),
         EXTENSION_OCI_INSTALL_ENABLED: z.string().optional(),
         EXTENSION_ORG_OWNED_INSTALL_ENABLED: z.string().optional(),
         EXTENSION_AGENT_BUNDLE_PROVENANCE: z.string().optional(),

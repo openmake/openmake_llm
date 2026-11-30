@@ -144,6 +144,13 @@ describe('continueAsNewSegment', () => {
         await entry.run();
         expect(executeMock.mock.calls[0][0].resume).toEqual({ conversation: cp.conversation, fromTurn: 0, fromStep: 0 });
     });
+    it('사용자에게 보일 조각은 후속 작업이 이어 싣는다', async () => {
+        const base = input();
+        base.conversation[3].toolAnswers = ['[설치 확인](/install/p1)'];
+        await continueAsNewSegment(base);
+        const seeded: ChatMessage[] = repo.createContinuationSuccessor.mock.calls[0][0].checkpoint.conversation;
+        expect(seeded.map((m) => m.toolAnswers)).toEqual([undefined, undefined, ['[설치 확인](/install/p1)']]);
+    });
     it('로컬 실행이면 후속 continuation.worktreeKey = 앞 세그먼트의 키(없으면 앞 세그먼트 id)', async () => {
         const base = input();
         const task = base.task as unknown as Record<string, unknown>;

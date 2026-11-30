@@ -1,176 +1,96 @@
 /**
- * McpServerDraftRepository — draft CRUD + dedupe.
- *
- * 사용자 결정: 메인 DB 직접 적용. unique UID + try/finally cleanup 으로 격리.
+ * 승인 대기 MCP 서버 저장소 — 실제 Postgres(TEST_DATABASE_URL, 일회용 DB 전용).
+ * 초안은 설치 엔진의 저장 연산(`insertInstalled({ activate: false })`)이 만든다.
  */
+import { randomUUID } from 'crypto';
 import { Pool } from 'pg';
-import { McpServerDraftRepository } from '../../data/mcp-server-draft-repository';
+import { McpServerDraftRepository, missingRequiredEnv } from '../../data/mcp-server-draft-repository';
+import { mcpServerComponentStore } from '../../data/mcp-server-component-store';
+import { decryptToken } from '../../../../utils/token-crypto';
 
-const CONN = process.env.TEST_DATABASE_URL || process.env.DATABASE_URL;
-const SUFFIX = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-const TEST_USER_ID = `test-mcp-draft-${SUFFIX}`;
-
+const CONN = process.env.TEST_DATABASE_URL;
+const TAG = randomUUID().slice(0, 8);
+const USER = `mcp-draft-${TAG}`;
+const EXT = `user-ext-mcp-draft-${TAG}`;
 const describeOrSkip = CONN ? describe : describe.skip;
 
 describeOrSkip('McpServerDraftRepository', () => {
     let pool: Pool;
     let repo: McpServerDraftRepository;
+    const draft = async (over: { env?: Record<string, string>; manifestMeta?: Record<string, unknown>; activate?: boolean } = {}): Promise<string> =>
+        (await mcpServerComponentStore(pool).insertInstalled({
+            extensionId: EXT, userId: USER, serverKey: 's', name: `d-${randomUUID().slice(0, 8)}`,
+            transportType: 'stdio', command: 'npx', args: ['-y', 'pkg@1.0.0'], url: null, env: {}, sensitiveKeys: [],
+            sandboxNetwork: 'full', manifestMeta: { source: 'extension' }, activate: false, ...over,
+        })).id;
+    const approve = (id: string, over: Partial<Parameters<McpServerDraftRepository['approve']>[0]> = {}) => repo.approve({ id, userId: USER, isAdmin: false, ...over });
 
     beforeAll(async () => {
         pool = new Pool({ connectionString: CONN });
         repo = new McpServerDraftRepository(pool);
+        await pool.query(`INSERT INTO users (id, username, password_hash, role) VALUES ($1, $1, 'x', 'user')`, [USER]);
         await pool.query(
-            `INSERT INTO users (id, username, password_hash, email, role)
-             VALUES ($1, $2, 'no-hash', $3, 'user')
-             ON CONFLICT (id) DO NOTHING`,
-            [TEST_USER_ID, TEST_USER_ID, `${TEST_USER_ID}@test.local`]
+            `INSERT INTO user_extensions (id, user_id, name, version, source_url, source_ref, source_path, source_hash, manifest)
+             VALUES ($1, $2, 'mcp-draft', '1.0.0', 'https://github.com/o/r', 'sha', 'plugin.json', 'h', '{}')`, [EXT, USER],
         );
     });
-
-    beforeEach(async () => {
-        await pool.query(`DELETE FROM mcp_servers WHERE user_id=$1`, [TEST_USER_ID]);
-    });
-
+    beforeEach(async () => { await pool.query(`DELETE FROM mcp_servers WHERE user_id = $1`, [USER]); });
     afterAll(async () => {
-        await pool.query(`DELETE FROM mcp_servers WHERE user_id=$1`, [TEST_USER_ID]);
-        await pool.query(`DELETE FROM users WHERE id=$1`, [TEST_USER_ID]);
+        await pool.query(`DELETE FROM mcp_servers WHERE user_id = $1`, [USER]);
+        await pool.query(`DELETE FROM user_extensions WHERE id = $1`, [EXT]);
+        await pool.query(`DELETE FROM users WHERE id = $1`, [USER]);
         await pool.end();
     });
 
-    test('insertDraft — 3중 잠금 (status=draft + enabled=false + visibility=user_private)', async () => {
-        const row = await repo.insertDraft({
-            name: `pg-test-${SUFFIX}`,
-            transportType: 'stdio',
-            command: 'npx',
-            args: ['-y', '@modelcontextprotocol/server-postgres'],
-            env: { DATABASE_URL: '${USER_DATABASE_URL}' },
-            url: null,
-            createdBy: TEST_USER_ID,
-            manifestMeta: { source: 'git-url', gitUrl: 'https://github.com/foo/bar' },
-        });
-        expect(row.status).toBe('draft');
-        expect(row.enabled).toBe(false);
-        expect(row.visibility).toBe('user_private');
-        expect(row.user_id).toBe(TEST_USER_ID);
-        expect(row.command).toBe('npx');
-        expect(row.args).toEqual(['-y', '@modelcontextprotocol/server-postgres']);
-        expect(row.manifest_meta).toMatchObject({ source: 'git-url' });
+    it('목록 — 본인의 초안만, 최신순(켜진 서버는 빠진다)', async () => {
+        const first = await draft();
+        await pool.query(`UPDATE mcp_servers SET created_at = NOW() - INTERVAL '1 minute' WHERE id = $1`, [first]);
+        const second = await draft();
+        await draft({ activate: true });
+        expect((await repo.listDrafts(USER)).map((d) => d.id)).toEqual([second, first]);
+        expect(await repo.listDrafts('someone-else')).toEqual([]);
     });
 
-    test('listDrafts — 본인의 draft 만, 최신순', async () => {
-        const d1 = await repo.insertDraft({
-            name: `d1-${SUFFIX}`, transportType: 'stdio', command: '/bin/true', args: [], env: {}, url: null,
-            createdBy: TEST_USER_ID, manifestMeta: { source: 'git-url', i: 1 },
-        });
-        await new Promise(r => setTimeout(r, 10));
-        const d2 = await repo.insertDraft({
-            name: `d2-${SUFFIX}`, transportType: 'stdio', command: '/bin/true', args: [], env: {}, url: null,
-            createdBy: TEST_USER_ID, manifestMeta: { source: 'git-url', i: 2 },
-        });
-        const list = await repo.listDrafts(TEST_USER_ID);
-        expect(list).toHaveLength(2);
-        expect(list[0].id).toBe(d2.id);
-        expect(list[1].id).toBe(d1.id);
+    it('승인 — 켜지고 입력한 값이 합쳐진다. 꺼진 채 들어온 자동 연결도 함께 켠다', async () => {
+        const id = await draft({ env: { LOG: 'info', DATABASE_URL: '${USER_DATABASE_URL}' } });
+        expect(await repo.getById(id)).toMatchObject({ status: 'draft', enabled: false, auto_spawn: false, visibility: 'user_private', user_id: USER });
+        const row = await approve(id, { envOverrides: { DATABASE_URL: 'postgres://user@host/db' } });
+        expect(row).toMatchObject({ status: 'active', enabled: true, auto_spawn: true, env: { LOG: 'info', DATABASE_URL: 'postgres://user@host/db' } });
     });
 
-    test('countDraftsForUser', async () => {
-        await repo.insertDraft({
-            name: `c1-${SUFFIX}`, transportType: 'stdio', command: '/bin/true', args: [], env: {}, url: null,
-            createdBy: TEST_USER_ID, manifestMeta: {},
-        });
-        expect(await repo.countDraftsForUser(TEST_USER_ID)).toBe(1);
+    it('승인 — 비밀로 선언된 값만 암호로 저장하고, 제어 env 는 거절한다', async () => {
+        const id = await draft({ manifestMeta: { envHints: [{ key: 'TOKEN', sensitive: true }, { key: 'MODE' }] } });
+        await expect(approve(id, { envOverrides: { NODE_OPTIONS: '--require x' } })).rejects.toThrow(/NODE_OPTIONS/);
+        const row = await approve(id, { envOverrides: { TOKEN: 'secret-value', MODE: 'fast' } });
+        expect(row?.env?.MODE).toBe('fast');
+        expect(row?.env?.TOKEN).not.toContain('secret-value');
+        expect(decryptToken(String(row?.env?.TOKEN))).toBe('secret-value');
     });
 
-    test('approve — draft → active + enabled=true + env merge', async () => {
-        const draft = await repo.insertDraft({
-            name: `approve-${SUFFIX}`, transportType: 'stdio', command: 'npx', args: [],
-            env: { LOG: 'info', DATABASE_URL: '${USER_DATABASE_URL}' },
-            url: null, createdBy: TEST_USER_ID, manifestMeta: {},
-        });
-        const approved = await repo.approve({
-            id: draft.id, userId: TEST_USER_ID, isAdmin: false,
-            envOverrides: { DATABASE_URL: 'postgres://user@host/db' },
-        });
-        expect(approved).not.toBeNull();
-        expect(approved!.status).toBe('active');
-        expect(approved!.enabled).toBe(true);
-        expect(approved!.env).toEqual({ LOG: 'info', DATABASE_URL: 'postgres://user@host/db' });
+    it('승인 — enableImmediately=false 면 꺼진 채', async () => {
+        expect(await approve(await draft(), { enableImmediately: false })).toMatchObject({ status: 'active', enabled: false });
     });
 
-    test('approve — draft 는 auto_spawn=false 로 들어오고 승인 시 true 가 된다', async () => {
-        const draft = await repo.insertDraft({
-            name: `autospawn-${SUFFIX}`, transportType: 'stdio', command: '/bin/true', args: [],
-            env: {}, url: null, createdBy: TEST_USER_ID, manifestMeta: {},
-        });
-        expect(draft.auto_spawn).toBe(false);
-        const approved = await repo.approve({ id: draft.id, userId: TEST_USER_ID, isAdmin: false });
-        expect(approved?.auto_spawn).toBe(true);
+    it('남의 초안은 바꾸지 못하고 관리자는 바꿀 수 있다', async () => {
+        const id = await draft();
+        expect(await approve(id, { userId: 'other-user' })).toBeNull();
+        expect(await repo.reject(id, 'other-user', false)).toBeNull();
+        expect((await approve(id, { userId: 'admin-user', isAdmin: true }))?.status).toBe('active');
     });
 
-    test('approve — 다른 user 의 row 는 null (admin=false)', async () => {
-        const draft = await repo.insertDraft({
-            name: `auth-${SUFFIX}`, transportType: 'stdio', command: '/bin/true', args: [],
-            env: {}, url: null, createdBy: TEST_USER_ID, manifestMeta: {},
-        });
-        expect(await repo.approve({ id: draft.id, userId: 'other-user', isAdmin: false })).toBeNull();
+    it('거절 — 보관된다. 이미 켜진 서버·이미 거절한 초안·없는 행은 null', async () => {
+        const id = await draft();
+        expect((await repo.reject(id, USER, false))?.status).toBe('archived');
+        expect(await repo.reject(id, USER, false)).toBeNull();
+        const active = await draft();
+        await approve(active);
+        expect(await repo.reject(active, USER, false)).toBeNull();
+        expect(await approve('nope')).toBeNull();
     });
+});
 
-    test('approve — admin 은 다른 user 의 row 도 가능', async () => {
-        const draft = await repo.insertDraft({
-            name: `admin-${SUFFIX}`, transportType: 'stdio', command: '/bin/true', args: [],
-            env: {}, url: null, createdBy: TEST_USER_ID, manifestMeta: {},
-        });
-        const result = await repo.approve({ id: draft.id, userId: 'admin-user', isAdmin: true });
-        expect(result?.status).toBe('active');
-    });
-
-    test('approve — enableImmediately=false 면 enabled=false 유지', async () => {
-        const draft = await repo.insertDraft({
-            name: `noenable-${SUFFIX}`, transportType: 'stdio', command: '/bin/true', args: [],
-            env: {}, url: null, createdBy: TEST_USER_ID, manifestMeta: {},
-        });
-        const result = await repo.approve({
-            id: draft.id, userId: TEST_USER_ID, isAdmin: false, enableImmediately: false,
-        });
-        expect(result?.status).toBe('active');
-        expect(result?.enabled).toBe(false);
-    });
-
-    test('reject — draft → archived', async () => {
-        const draft = await repo.insertDraft({
-            name: `reject-${SUFFIX}`, transportType: 'stdio', command: '/bin/true', args: [],
-            env: {}, url: null, createdBy: TEST_USER_ID, manifestMeta: {},
-        });
-        const result = await repo.reject(draft.id, TEST_USER_ID, false);
-        expect(result?.status).toBe('archived');
-    });
-
-    test('reject — 이미 active 인 row 는 null', async () => {
-        const draft = await repo.insertDraft({
-            name: `already-active-${SUFFIX}`, transportType: 'stdio', command: '/bin/true', args: [],
-            env: {}, url: null, createdBy: TEST_USER_ID, manifestMeta: {},
-        });
-        await repo.approve({ id: draft.id, userId: TEST_USER_ID, isAdmin: false });
-        expect(await repo.reject(draft.id, TEST_USER_ID, false)).toBeNull();
-    });
-
-    test('findRecentDraftByHash — 24h window 내 동일 hash', async () => {
-        const hash = `sha256:dedupe-${SUFFIX}`;
-        const draft = await repo.insertDraft({
-            name: `dedupe-${SUFFIX}`, transportType: 'stdio', command: '/bin/true', args: [],
-            env: {}, url: null, createdBy: TEST_USER_ID,
-            manifestMeta: { source: 'git-url', promptHash: hash },
-        });
-        const found = await repo.findRecentDraftByHash(TEST_USER_ID, hash, 24);
-        expect(found?.id).toBe(draft.id);
-    });
-
-    test('findRecentDraftByHash — 다른 hash 는 null', async () => {
-        await repo.insertDraft({
-            name: `no-match-${SUFFIX}`, transportType: 'stdio', command: '/bin/true', args: [],
-            env: {}, url: null, createdBy: TEST_USER_ID,
-            manifestMeta: { source: 'git-url', promptHash: 'sha256:other' },
-        });
-        expect(await repo.findRecentDraftByHash(TEST_USER_ID, `sha256:nope-${SUFFIX}`, 24)).toBeNull();
-    });
+it('비어 있거나 자리표시자인 필수 값', () => {
+    const meta = { requiredEnv: ['A', 'B', 'C'] };
+    expect(missingRequiredEnv(meta, { A: 'x', B: '${B}' })).toEqual(['B', 'C']);
+    expect(missingRequiredEnv(null, {})).toEqual([]);
 });

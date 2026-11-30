@@ -23,7 +23,6 @@ const ORG_ROW = { ...ROW, id: 'src-1', user_id: 'u-pub', visibility: 'organizati
 const mockRemove = jest.fn();
 jest.mock('../data/repositories/user-extension-repository', () => ({
     UserExtensionRepository: jest.fn().mockImplementation(() => ({
-        remove: mockRemove,
         listActiveForUser: jest.fn(async () => [ROW]),
         listShared: jest.fn(async () => [ORG_ROW]),
     })),
@@ -36,8 +35,7 @@ jest.mock('../services/org/membership-cache', () => ({
     membershipsFor: jest.fn(async () => [{ orgId: 'o1', role: 'member' }]),
     activeOrgFor: jest.fn(async () => ({ orgId: 'o1', orgRole: 'member' })),
 }));
-jest.mock('../services/addon/addon-state', () => ({ removeExtensionInstallation: jest.fn(async () => undefined) }));
-jest.mock('../services/extensions/release-linked-mcp', () => ({ releaseLinkedMcpServers: jest.fn(async () => 0) }));
+jest.mock('../install/remove', () => ({ removeExtension: (...a: unknown[]) => mockRemove(...a) }));
 
 // 배포 저장소 — 플래그 OFF 에선 한 번도 불리면 안 된다
 const depRepo = {
@@ -83,7 +81,7 @@ describe('플래그 OFF — 종전과 같다', () => {
     test('required 로 배포된 설치본이라도 제거된다(판정 없음)', async () => {
         const res = await request(app()).delete('/api/users/me/extensions/inst-1');
         expect(res.status).toBe(200);
-        expect(mockRemove).toHaveBeenCalledWith('inst-1', 'u-1', false);
+        expect(mockRemove).toHaveBeenCalledWith({}, 'inst-1', 'u-1');
         for (const fn of Object.values(depRepo)) expect(fn).not.toHaveBeenCalled();
     });
 });

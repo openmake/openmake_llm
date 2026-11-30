@@ -162,6 +162,9 @@ export function classifyToolError(message: string): ToolErrorClassification {
     return { ...DEFAULT_CLASSIFICATION };
 }
 
+/** 원문 뒤에 붙는 모델용 안내의 시작 */
+const GUIDANCE_HEAD = '\n[오류 유형: ';
+
 /**
  * 분류 결과를 모델에게 전달할 에러 텍스트로 포맷합니다.
  * 원문 메시지를 보존하면서 카테고리·재시도 가능성·교정 힌트를 덧붙입니다.
@@ -176,5 +179,10 @@ export function formatToolError(
 ): string {
     const c = classification ?? classifyToolError(rawMessage);
     const retryLabel = c.retryable ? ', 재시도 가능' : '';
-    return `${rawMessage}\n[오류 유형: ${c.category}${retryLabel}] ${c.hint}\n${ANTI_FABRICATION_GUIDANCE}`;
+    return `${rawMessage}${GUIDANCE_HEAD}${c.category}${retryLabel}] ${c.hint}\n${ANTI_FABRICATION_GUIDANCE}`;
+}
+
+/** 모델에게 준 오류 글에서 원문만 — 모델 없이 사용자에게 그대로 보일 때 쓴다 */
+export function toolErrorMessage(text: string): string {
+    return text.replace(/^Error:\s*/, '').split(GUIDANCE_HEAD)[0];
 }

@@ -10,7 +10,7 @@
  *   ③ reviewed·review_required — 요청이 승인 범위를 넘으면 review_required(넘는 것만 막고 기존 승인 범위 유지),
  *      넘지 않으면 reviewed(승인 기록은 그대로). 매니페스트가 사라진 업데이트는 레거시 묵시 권한을 요청한 것으로 본다 —
  *      매니페스트를 빼서 집행을 피할 수 없다.
- * DB·네트워크를 부르지 않는다. 저장은 UserExtensionPermissionRepository, 집행은 agents/git-ingest/extension-components.
+ * DB·네트워크를 부르지 않는다. 저장은 UserExtensionPermissionRepository, 집행은 설치 엔진(install/plan-mcp).
  *
  * @module services/extensions/permission-state
  */
@@ -106,6 +106,18 @@ export function evaluatePermissionState(input: PermissionStateInput): Permission
     };
 }
 
+/** 저장되는 권한 열 */
+export interface StoredPermissions {
+    permission_state: ExtensionPermissionState;
+    permissions_granted: readonly string[] | null;
+    permissions_requested: readonly string[] | null;
+}
+
+/** 저장된 상태 그대로의 판정 */
+export function evaluateStored(row: StoredPermissions): PermissionEvaluation {
+    return evaluatePermissionState({ state: row.permission_state, granted: row.permissions_granted, requested: row.permissions_requested });
+}
+
 /** 재승인 — 요청 권한 전부를 승인한다(매니페스트가 없으면 레거시 묵시 권한) */
 export function approvePermissions(input: { requested: readonly string[] | null }): PermissionEvaluation {
     const requested = normalizePermissions(input.requested);
@@ -132,17 +144,8 @@ export function allowsNetwork(evaluation: Pick<PermissionEvaluation, 'effective'
 }
 
 /** 저장 행 → 조회 응답. blocked 는 저장된 요청·승인으로 다시 계산한다 */
-export function describePermissions(row: {
-    permission_state: ExtensionPermissionState;
-    permissions_granted: readonly string[] | null;
-    permissions_requested: readonly string[] | null;
-    permissions_reviewed_at: Date | string | null;
-}): PermissionView {
-    const current = evaluatePermissionState({
-        state: row.permission_state,
-        granted: row.permissions_granted,
-        requested: row.permissions_requested,
-    });
+export function describePermissions(row: StoredPermissions & { permissions_reviewed_at: Date | string | null }): PermissionView {
+    const current = evaluateStored(row);
     return {
         state: row.permission_state,
         granted: normalizePermissions(row.permissions_granted),
@@ -159,7 +162,7 @@ function toIsoOrNull(value: Date | string | null): string | null {
     return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
-/** 권한 오류 코드 — extension-components 가 MCP 결과 error 앞에 붙인다 */
+/** 권한 오류 코드 — 설치 엔진이 설치 기록의 MCP 서버 error 앞에 붙인다 */
 const PERMISSION_ERROR_PATTERN = /^PERMISSION_(DENIED|REVIEW_REQUIRED)\b/;
 
 function isRecord(value: unknown): value is Record<string, unknown> {

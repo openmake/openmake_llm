@@ -25,7 +25,7 @@ import type { McpLinkedServerDetail } from '../../runtime-ports/component-stores
 import type { ExtensionSourceBlockDetail } from '../../errors/extension-source-blocked.error';
 import { createLogger } from '../../utils/logger';
 import { extensionOrgOwnedInstallEnabled } from '../../config/extension-org-owned';
-import { loadExtensionSourceGate, type ExtensionSourceGate, type ExtensionSourcePolicyDeps } from './source-policy';
+import { loadExtensionSourceGate, publicSourceUrl, type ExtensionSourceGate, type ExtensionSourcePolicyDeps } from './source-policy';
 import { EXTENSION_MCP_SERVER_POLICY_SETTINGS } from '../../config/extension-mcp-server-policy';
 import type { ExtensionMcpServerBlockDetail } from '../../errors/extension-mcp-server-blocked.error';
 import { loadExtensionMcpServerGate, type ExtensionMcpServerGate, type ExtensionMcpServerPolicyDeps } from './mcp-server-policy';
@@ -141,7 +141,7 @@ function toItem(row: ExtensionInventoryRow, comps: InventoryItem['components'], 
         version: row.version,
         status: row.status,
         owner: ownerOf(row),
-        source: { url: row.source_url, ref: row.source_ref, trackingRef: row.tracking_ref, path: row.source_path, commit: row.source_hash },
+        source: { url: publicSourceUrl(row.source_url), ref: row.source_ref, trackingRef: row.tracking_ref, path: row.source_path, commit: row.source_ref },
         visibility: row.visibility,
         orgId: row.org_id,
         permissionState: row.permission_state,
@@ -242,7 +242,7 @@ export async function previewExtensionSourcePolicy(pool: Pool, deps?: ExtensionS
                 extensionId: row.id,
                 name: row.name,
                 owner: shortOwnerOf(row),
-                source: { url: row.source_url, trackingRef: row.tracking_ref },
+                source: { url: publicSourceUrl(row.source_url), trackingRef: row.tracking_ref },
                 verdict: detail,
             });
         }

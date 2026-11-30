@@ -58,7 +58,7 @@ afterEach(() => {
 function row(over: Partial<ExtensionInventoryRow>): ExtensionInventoryRow {
     return {
         id: 'user-ext-1', user_id: 'u1', username: 'alice', email: 'a@x', name: 'pack', version: '1.0.0',
-        source_url: 'https://github.com/openmake/pack', source_ref: 'abc', source_path: '', source_hash: 'abc123',
+        source_url: 'https://github.com/openmake/pack', source_ref: 'abc123', source_path: '',
         tracking_ref: null, status: 'active', visibility: 'private', org_id: null, permission_state: 'granted',
         install_state: 'enabled', created_at: new Date('2026-11-27T01:00:00Z'), updated_at: new Date('2026-11-27T02:00:00Z'),
         ...over,
@@ -67,7 +67,9 @@ function row(over: Partial<ExtensionInventoryRow>): ExtensionInventoryRow {
 
 describe('listExtensionInventory', () => {
     it('구성요소·승인 집계·MCP 협상 열·다음 커서를 조립한다', async () => {
-        listPage.mockResolvedValue([row({ id: 'e1' }), row({ id: 'e2', created_at: new Date('2026-11-26T00:00:00Z') }), row({ id: 'e3' })]);
+        listPage.mockResolvedValue([
+            row({ id: 'e1' }), row({ id: 'e2', created_at: new Date('2026-11-26T00:00:00Z'), source_url: 'https://mcp.example.com/mcp?api_key=secret' }), row({ id: 'e3' }),
+        ]);
         skillsListLinked.mockImplementation(async (id: string) => id === 'e1' ? [{ id: 's1', name: 'sk', status: 'draft' }] : []);
         mcpListLinkedDetails.mockResolvedValue([{
             id: 'm1', extensionId: 'e1', name: 'srv', status: 'active', enabled: true, transport: 'sse',
@@ -86,6 +88,8 @@ describe('listExtensionInventory', () => {
         expect(e1.components.mcpServers[0]).toMatchObject({ transport: 'sse', negotiation: { protocolVersion: '2025-11-25' } });
         expect(e1.approval).toEqual({ draft: 1, active: 1, archived: 0, other: 0 });
         expect(page.items[1].approval).toEqual({ draft: 0, active: 0, archived: 1, other: 0 });
+        // 주소에 든 접속 값은 관리자에게도 보이지 않는다
+        expect(page.items[1].source.url).toBe('https://mcp.example.com/mcp');
         expect(page.sources).toEqual([{ sourceUrl: 'https://github.com/openmake/pack', installs: 3, users: 1, lastInstalledAt: '2026-11-27T01:00:00.000Z' }]);
         expect(e1.componentsUnavailable).toBeUndefined();
     });

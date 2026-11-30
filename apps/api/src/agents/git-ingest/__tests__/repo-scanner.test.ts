@@ -1,63 +1,46 @@
-import { scanForSkillManifests } from '../repo-scanner';
+/** 저장소 파일 목록에서 확장 매니페스트·마켓플레이스·설치할 수 없는 구성요소를 찾는다 */
+import { detectUnsupportedComponents, resolveExtensionRoot, scanForExtensionManifests, scanForMarketplaceManifests } from '../repo-scanner';
 import type { TreeEntry } from '../git-fetcher';
 
-const tree = (paths: string[]): TreeEntry[] =>
-    paths.map(p => ({ path: p, sha: 'x', size: 100, type: 'blob' as const }));
+const tree = (...paths: string[]): TreeEntry[] => paths.map((path) => ({ path, sha: 'x', size: 100, type: 'blob' as const }));
 
-describe('scanForSkillManifests', () => {
-    it('단일 root SKILL.md 후보 발견', () => {
-        const r = scanForSkillManifests(tree(['README.md', 'SKILL.md', 'src/foo.ts']));
-        expect(r).toHaveLength(1);
-        expect(r[0].path).toBe('SKILL.md');
+describe('확장 매니페스트', () => {
+    it('plugin.json(루트·하위·.claude-plugin)과 gemini-extension.json', () => {
+        const hits = scanForExtensionManifests(tree('plugin.json', 'packs/a/plugin.json', 'b/.claude-plugin/plugin.json', 'README.md', 'some-plugin.json', 'gemini-extension.json'));
+        expect(hits.map((c) => c.path)).toEqual(['plugin.json', 'packs/a/plugin.json', 'b/.claude-plugin/plugin.json', 'gemini-extension.json']);
     });
-    it('multi *.SKILL.md (대문자) + *.skill.md (소문자) 둘 다 감지', () => {
-        const r = scanForSkillManifests(tree([
-            'README.md', 'legal.SKILL.md', 'medical.skill.md', 'other.md', 'docs/api.md',
-        ]));
-        expect(r.map(c => c.path).sort()).toEqual(['legal.SKILL.md', 'medical.skill.md']);
-    });
-    it('skills/ 하위의 *.md 자동 후보 (관행)', () => {
-        const r = scanForSkillManifests(tree([
-            'skills/legal/SKILL.md', 'skills/medical/index.md', 'docs/foo.md',
-        ]));
-        expect(r.map(c => c.path).sort()).toEqual(['skills/legal/SKILL.md', 'skills/medical/index.md']);
-    });
-    it('지정 gitPath 가 있으면 그것만 선택 (자동 스캔 우회)', () => {
-        const r = scanForSkillManifests(tree(['README.md', 'foo.txt', 'bar/baz.md']), 'bar/baz.md');
-        expect(r).toHaveLength(1);
-        expect(r[0].path).toBe('bar/baz.md');
-    });
-    it('명시 gitPath 가 tree 에 없으면 빈 배열 (caller 가 NO_SKILL_FOUND 처리)', () => {
-        const r = scanForSkillManifests(tree(['README.md']), 'missing.md');
-        expect(r).toEqual([]);
-    });
-    it('빈 tree → 빈 배열', () => {
-        expect(scanForSkillManifests([])).toEqual([]);
+
+    it('매니페스트 위치에서 확장 루트를 정한다', () => {
+        expect(resolveExtensionRoot('plugin.json')).toBe('');
+        expect(resolveExtensionRoot('packs/a/plugin.json')).toBe('packs/a/');
+        expect(resolveExtensionRoot('.claude-plugin/plugin.json')).toBe('');
+        expect(resolveExtensionRoot('b/.claude-plugin/plugin.json')).toBe('b/');
     });
 });
 
-import { scanForAgentManifests } from '../repo-scanner';
+describe('마켓플레이스', () => {
+    it('표준 자리가 더 짧은 다른 도구용 디렉터리보다 먼저다(superpowers)', () => {
+        expect(scanForMarketplaceManifests(tree('.muse-plugin/marketplace.json', '.claude-plugin/marketplace.json'))[0].path).toBe('.claude-plugin/marketplace.json');
+    });
+    it('카탈로그 하위 경로에서도 그 루트 기준이다', () => {
+        expect(scanForMarketplaceManifests(tree('c/.x/marketplace.json', 'c/.claude-plugin/marketplace.json'), 'c/')[0].path).toBe('c/.claude-plugin/marketplace.json');
+    });
+    it('표준 자리가 없으면 가까운 것', () => {
+        expect(scanForMarketplaceManifests(tree('a/b/marketplace.json', 'a/marketplace.json'))[0].path).toBe('a/marketplace.json');
+    });
+});
 
-describe('scanForAgentManifests', () => {
-    it('root AGENT.md 후보 발견', () => {
-        const r = scanForAgentManifests(tree(['README.md', 'AGENT.md', 'src/foo.ts']));
-        expect(r).toHaveLength(1);
-        expect(r[0].path).toBe('AGENT.md');
+describe('설치할 수 없는 구성요소', () => {
+    it('라벨과 개수로 알린다 — commands·agents·skills 는 설치하므로 제외', () => {
+        expect(detectUnsupportedComponents(tree('commands/a.md', 'agents/x.md', 'hooks/hooks.json', 'skills/s/SKILL.md'), '')).toEqual(['훅(hooks) 1개']);
     });
-    it('multi *.AGENT.md / *.agent.md 둘 다 감지', () => {
-        const r = scanForAgentManifests(tree([
-            'legal.AGENT.md', 'medical.agent.md', 'docs/foo.md',
-        ]));
-        expect(r.map(c => c.path).sort()).toEqual(['legal.AGENT.md', 'medical.agent.md']);
+    it('확장 루트 밖은 보지 않는다', () => {
+        expect(detectUnsupportedComponents(tree('other/hooks/a.json', 'design/hooks/b.json'), 'design/')).toEqual(['훅(hooks) 1개']);
     });
-    it('agents/ 하위의 *.md 자동 후보', () => {
-        const r = scanForAgentManifests(tree([
-            'agents/legal/AGENT.md', 'agents/medical/index.md', 'docs/foo.md',
-        ]));
-        expect(r.map(c => c.path).sort()).toEqual(['agents/legal/AGENT.md', 'agents/medical/index.md']);
+    it('매니페스트에 선언한 것도 알린다', () => {
+        expect(detectUnsupportedComponents([], '', { contextFileName: 'GEMINI.md', excludeTools: ['x'] })).toEqual(['컨텍스트 파일 지정', '도구 제외 목록']);
     });
-    it('explicitPath 우선', () => {
-        const r = scanForAgentManifests(tree(['x.md']), 'x.md');
-        expect(r).toHaveLength(1);
+    it('없으면 빈 배열', () => {
+        expect(detectUnsupportedComponents(tree('skills/a/SKILL.md'), '', { name: 'x' })).toEqual([]);
     });
 });

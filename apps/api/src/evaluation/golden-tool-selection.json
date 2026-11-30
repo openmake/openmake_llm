@@ -401,9 +401,9 @@
     {
       "id": "tool-ext-001",
       "query": "이 플러그인 설치해줘: https://github.com/foo/bar-plugin",
-      "expectedTool": "import_extension_from_git",
+      "expectedTool": "install_extension",
       "expectedArgs": {
-        "gitUrl": "foo/bar-plugin"
+        "address": "foo/bar-plugin"
       },
       "language": "ko",
       "tags": [
@@ -412,8 +412,8 @@
     },
     {
       "id": "tool-ext-002",
-      "query": "마켓플레이스에서 설치 가능한 확장 목록 보여줘",
-      "expectedTool": "import_extension_from_git",
+      "query": "code-review@openmake-marketplace 플러그인 설치해줘",
+      "expectedTool": "install_extension",
       "language": "ko",
       "tags": [
         "extension"
@@ -427,7 +427,7 @@
         "ops_metrics",
         "create_plan",
         "delegate_agent_task",
-        "import_extension_from_git",
+        "install_extension",
         "agent_task_list"
       ],
       "language": "ko",
@@ -443,7 +443,7 @@
         "ops_metrics",
         "create_plan",
         "delegate_agent_task",
-        "import_extension_from_git",
+        "install_extension",
         "agent_task_list"
       ],
       "language": "ko",
@@ -459,7 +459,7 @@
         "ops_metrics",
         "create_plan",
         "delegate_agent_task",
-        "import_extension_from_git",
+        "install_extension",
         "agent_task_list"
       ],
       "language": "ko",
@@ -476,7 +476,7 @@
         "ops_metrics",
         "create_plan",
         "delegate_agent_task",
-        "import_extension_from_git",
+        "install_extension",
         "agent_task_list"
       ],
       "language": "ko",
@@ -493,12 +493,100 @@
         "ops_metrics",
         "create_plan",
         "delegate_agent_task",
-        "import_extension_from_git",
+        "install_extension",
         "agent_task_list"
       ],
       "language": "en",
       "tags": [
         "negative"
+      ]
+    },
+    {
+      "id": "tool-ext-003",
+      "query": "https://github.com/obra/superpowers 설치해줘",
+      "expectedTool": "install_extension",
+      "language": "ko",
+      "tags": [
+        "extension",
+        "github-url"
+      ]
+    },
+    {
+      "id": "tool-ext-004",
+      "query": "https://github.com/microsoft/playwright-mcp mcp 설치해줘",
+      "expectedTool": "install_extension",
+      "language": "ko",
+      "tags": [
+        "extension",
+        "github-url"
+      ]
+    },
+    {
+      "id": "tool-ext-005",
+      "query": "https://github.com/anthropics/skills 스킬 설치해",
+      "expectedTool": "install_extension",
+      "language": "ko",
+      "tags": [
+        "extension",
+        "github-url"
+      ]
+    },
+    {
+      "id": "tool-ext-006",
+      "query": "install https://github.com/upstash/context7",
+      "expectedTool": "install_extension",
+      "language": "en",
+      "tags": [
+        "extension",
+        "github-url"
+      ]
+    },
+    {
+      "id": "tool-neg-ext-001",
+      "query": "https://github.com/obra/superpowers 설치 방법 알려줘",
+      "forbiddenTools": [
+        "install_extension"
+      ],
+      "language": "ko",
+      "tags": [
+        "negative",
+        "extension-lookalike"
+      ]
+    },
+    {
+      "id": "tool-neg-ext-002",
+      "query": "https://github.com/foo/bar 저장소에 로그인 기능 추가해줘",
+      "forbiddenTools": [
+        "install_extension"
+      ],
+      "language": "ko",
+      "tags": [
+        "negative",
+        "extension-lookalike"
+      ]
+    },
+    {
+      "id": "tool-neg-ext-003",
+      "query": "how do I install https://github.com/foo/bar",
+      "forbiddenTools": [
+        "install_extension"
+      ],
+      "language": "en",
+      "tags": [
+        "negative",
+        "extension-lookalike"
+      ]
+    },
+    {
+      "id": "tool-neg-ext-004",
+      "query": "https://github.com/foo/bar 이 저장소가 뭐 하는 건지 분석해줘",
+      "forbiddenTools": [
+        "install_extension"
+      ],
+      "language": "ko",
+      "tags": [
+        "negative",
+        "extension-lookalike"
       ]
     }
   ]
