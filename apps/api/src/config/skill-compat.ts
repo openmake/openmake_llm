@@ -181,6 +181,8 @@ export const SKILL_ASSET_RULES = {
         '.DS_Store', 'Thumbs.db', 'desktop.ini', '.gitkeep', '.gitignore', '.gitattributes', '.git', 'node_modules',
         '__pycache__', '.venv', 'venv', '.pytest_cache', '.mypy_cache', '.ruff_cache',
     ]) as ReadonlySet<string>,
+    /** 본문에서 경로로 읽는 글의 최대 길이 — 더 긴 것은 번들 파일이 아니다. `../` 가 길게 이어진 글은 경로로 정리하는 시간이 길이의 제곱으로 는다 */
+    maxReferenceChars: 2048,
     /** 담지 않은 파일을 알릴 때 이름을 적는 수 */
     noticeNames: 3,
     /** 본문 앞의 안내에 이름을 적는 수 */

@@ -145,7 +145,7 @@ describe('본문이 가리키는 파일', () => {
     });
 
     it('아주 긴 본문도 금방 읽는다', () => {
-        const body = ['a', 'a/', '../', '<', '${', '$a', ']('].map((s) => s.repeat(100_000)).join('\n');
+        const body = ['a', 'a/', '../', '<', '${', '$a', ']('].map((s) => s.repeat(300_000)).join('\n');
         const started = Date.now();
         expect(picked(body)).toEqual([]);
         expect(Date.now() - started).toBeLessThan(2000);

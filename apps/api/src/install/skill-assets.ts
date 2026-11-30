@@ -112,9 +112,10 @@ function resolveReference(written: string, dir: string, root: string): string | 
 function referencesIn(body: string, dir: string, root: string, files: AssetFiles['sizes'], folders: ReadonlySet<string>): { files: Set<string>; folders: Set<string> } {
     const found = { files: new Set<string>(), folders: new Set<string>() };
     for (const [, link, word] of body.matchAll(REFERENCE_RE)) {
-        // 흔한 낱말은 경로가 아니다
-        if (link === undefined && !/[./]/.test(word)) continue;
-        const path = resolveReference(link ?? word, dir, root);
+        const written = link ?? word;
+        // 흔한 낱말과 지나치게 긴 글은 경로가 아니다
+        if (written.length > SKILL_ASSET_RULES.maxReferenceChars || (link === undefined && !/[./]/.test(word))) continue;
+        const path = resolveReference(written, dir, root);
         if (path === null) continue;
         if (files.has(path)) found.files.add(path);
         else if (folders.has(path)) found.folders.add(path);
