@@ -3,9 +3,7 @@
  *
  * @module addons/mcp-runtime/sign-in-error
  */
-import { RegistrationRejectedError } from '@modelcontextprotocol/client';
 import { UPSTREAM_FAILED_STATUS } from '../../config/constants';
-import { MCP_SIGN_IN_UNSUPPORTED_RE } from '../../config/mcp-connect-errors';
 import { AppError } from '../../utils/error-handler';
 import { classifyConnectError } from './connect-error';
 
@@ -22,11 +20,8 @@ export class McpSignInError extends AppError {
     }
 }
 
-/** 클라이언트 등록 요청이 거절됐다 — 5xx 는 등록을 안 받는 것이 아니라 잠깐의 장애다 */
-const registrationRefused = (e: unknown): boolean => e instanceof RegistrationRejectedError && e.status < 500;
-
 export function signInError(e: unknown): McpSignInError {
-    if (registrationRefused(e) || (e instanceof Error && MCP_SIGN_IN_UNSUPPORTED_RE.test(e.message))) return new McpSignInError('MCP_SIGN_IN_UNSUPPORTED');
     const { code } = classifyConnectError(e);
+    if (code === 'sign_in_unsupported') return new McpSignInError('MCP_SIGN_IN_UNSUPPORTED');
     return new McpSignInError(code === 'unreachable' || code === 'timeout' ? 'MCP_SIGN_IN_UNREACHABLE' : 'MCP_SIGN_IN_FAILED');
 }

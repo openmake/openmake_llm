@@ -2508,7 +2508,7 @@
       "hint": "本环境不支持的组件未被安装，外部格式的技能已自动添加工具名称对应说明。"
     },
     "detailFailed": "组件信息加载失败。",
-    "removeConfirm": "确定移除此扩展吗?其包含的技能与 MCP 服务器将被归档。",
+    "removeConfirm": "确定移除此扩展吗?技能和智能体将被归档，MCP 服务器会连同已保存的连接值和登录信息一并删除。",
     "removeAria": "移除扩展",
     "status": {
       "active": "已启用",
@@ -2721,6 +2721,7 @@
       },
       "reason": {
         "auth_required": "需要认证 — 该服务器要求 OAuth 登录",
+        "sign_in_unsupported": "该服务器不支持浏览器登录 — 需要访问密钥，或需由管理员先行注册",
         "not_found": "找不到端点 (404)",
         "unreachable": "无法连接到服务器",
         "timeout": "连接超时",

@@ -198,6 +198,26 @@ describe('truncateMessagesPreservingSystem — 앵커(첫 user=goal) 보호', ()
         expect(result[0]).toBe(sys); expect(result[1]).toBe(goal);
         expect(result.some((m) => m.role === 'tool')).toBe(false);
     });
+
+    it('앵커 바로 뒤에 남은 고아 tool 메시지도 제거된다 — 어느 예산에서 잘려도', () => {
+        const messages: ChatMessage[] = [sys, goal,
+            { role: 'assistant', content: '', tool_calls: ['t1', 't2'].map((id) => ({ id, type: 'function' as const, function: { name: 'x', arguments: {} } })) },
+            { role: 'tool' as const, content: '결과'.repeat(40), tool_call_id: 't1' },
+            { role: 'tool' as const, content: '결과'.repeat(40), tool_call_id: 't2' },
+            { role: 'assistant' as const, content: '마무리'.repeat(20) },
+            { role: 'user' as const, content: '다음' },
+        ];
+        // 대화가 tool 로 끝나는 에이전트 작업의 턴도 본다
+        for (const turns of [messages, messages.slice(0, 5)]) {
+            for (let budget = 0; budget <= estimateMessageTokens(messages) + 10; budget++) {
+                const result = truncateMessagesPreservingSystem(turns, budget);
+                const tools = result.flatMap((m, i) => (m.role === 'tool' ? [i] : []));
+                // 남은 tool 은 호출과 함께일 때뿐이다
+                expect([turns.length, budget, tools]).toEqual([turns.length, budget, result.some((m) => m.tool_calls) ? [3, 4] : []]);
+            }
+        }
+        expect(truncateMessagesPreservingSystem(messages, 1e6)).toEqual(messages);
+    });
 });
 
 describe('reduceToFit', () => {

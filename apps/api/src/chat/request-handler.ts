@@ -373,7 +373,7 @@ export class ChatRequestHandler {
         // onThinkingSummary 로 발행하고, 누적 원문은 저장 시 thinking 컬럼에 영속화.
         // 헤드라인 언어는 파이프라인(message-pipeline Step 1)과 같은 판정으로 정한다 — 결정 로그는 파이프라인이 남기므로 끈다.
         const summaryLanguage = resolveLanguagePolicy(
-            languageDetectionInput(originalMessage ?? rawMessage ?? message ?? '', message || ''),
+            languageDetectionInput(originalMessage ?? rawMessage ?? message ?? '', message || '', effectiveHistory),
             userLanguagePreference,
             { log: false },
         )?.resolvedLanguage;

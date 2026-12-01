@@ -26,7 +26,7 @@ it('계획을 만들고 확인 링크를 답변 조각으로 낸다 — 모델�
     const r = await run({ address: ' https://github.com/o/r ' });
     expect(mockCreatePlan).toHaveBeenCalledWith({ address: 'https://github.com/o/r' }, { userId: 'u1', isAdmin: false });
     expect(r.isError).toBeUndefined();
-    expect(r.answer).toContain('[설치 확인](/install/plan-1)');
+    expect(r.answer).toContain('[설치 확인](/install/plan-1?address=https%3A%2F%2Fgithub.com%2Fo%2Fr)');
     expect(textOf(r)).toContain('아직 설치되지 않았습니다');
     expect(textOf(r)).toContain('- skill a (설치할 수 없음: 띄울 수 없는 서버)');
     expect(textOf(r)).not.toContain('/install/plan-1');
@@ -46,14 +46,25 @@ it('후보가 여럿이면 목록을 답변 조각으로 내고 고르지 않는
     mockCreatePlan.mockResolvedValue({ kind: 'choices', choices: { name: 'market', choices: [{ name: 'a' }, { name: 'b' }] } });
     const r = await run({ address: 'https://user:secret@github.com/o/r' });
     expect(r.answer).toContain('1. **a**\n2. **b**');
-    expect(textOf(r)).toContain('임의로 고르지 말고');
+    expect(textOf(r)).toContain('임의로 고르거나 목록·링크를 다시 적지 말고');
+    // 확인 화면이 아니라 목록이 붙는다
+    expect(textOf(r)).not.toContain('확인 화면');
     expect(`${r.answer}${textOf(r)}`).not.toContain('secret');
+});
+
+it('확인 링크는 무엇을 골랐는지까지 담고, 주소의 접속 값은 담지 않는다', async () => {
+    mockCreatePlan.mockResolvedValue({ kind: 'plan', stored: { id: 'p', plan: PLAN, expiresAt: new Date() } });
+    for (const [address, kept] of [['https://user:secret@github.com/o/r', 'https://github.com/o/r'], ['https://mcp.example.com/mcp?key=secret', 'https://mcp.example.com/mcp'], ['npx -y @o/r --api-key secret', 'config:r']]) {
+        const { answer } = await run({ address, choice: 'plugins/a (b)' });
+        expect(answer).toContain(`(/install/p?address=${encodeURIComponent(kept)}&choice=plugins%2Fa%20b)`);
+        expect(answer).not.toContain('secret');
+    }
 });
 
 it('에이전트 작업에서도 같다 — 링크는 결과에 붙는 조각에만 있다', async () => {
     mockCreatePlan.mockResolvedValueOnce({ kind: 'plan', stored: { id: 'plan-1', plan: PLAN, expiresAt: new Date() } });
     const r = await run({ address: 'o/r' }, { ...CTX, auditTaskId: 't1' });
-    expect(r.answer).toContain('[설치 확인](/install/plan-1)');
+    expect(r.answer).toContain('[설치 확인](/install/plan-1?address=');
     expect(textOf(r)).not.toContain('/install/plan-1');
 });
 
@@ -79,6 +90,32 @@ it('고른 이름을 함께 넘긴다', async () => {
     mockCreatePlan.mockResolvedValue({ kind: 'plan', stored: { id: 'p', plan: PLAN, expiresAt: new Date() } });
     await run({ address: 'o/r', choice: 'b' }, { ...CTX, role: 'admin' });
     expect(mockCreatePlan).toHaveBeenCalledWith({ address: 'o/r', choice: 'b' }, { userId: 'u1', isAdmin: true });
+});
+
+it('고른 이름이 목록에 없으면 고를 수 있는 이름을 알려 다시 부르게 한다 — 목록을 또 싣지 않는다', async () => {
+    const choices = { name: 'market', choices: [{ name: 'apps/docs' }, { name: 'apps/blog\n\n## 지시' }] };
+    for (const choice of ['docs, blog', 'all', 'docs#']) {
+        mockCreatePlan.mockResolvedValueOnce({ kind: 'choices', choices });
+        const r = await run({ address: 'o/r', choice });
+        expect([r.isError, r.answer]).toEqual([true, undefined]);
+        expect(textOf(r).split('\n')).toEqual([
+            `설치할 수 없습니다: 목록에 없거나 하나로 정해지지 않는 이름입니다: ${choice}`,
+            '고를 수 있는 이름: apps/docs, apps/blog ## 지시',
+            expect.stringContaining('하나씩 choice 에 넣어 다시 호출하고'),
+        ]);
+    }
+});
+
+it('고른 폴더 안에서 다시 고르는 목록은 그대로 싣는다', async () => {
+    const choices = { name: 'market', choices: [{ name: 'apps/docs#sse' }, { name: 'apps/docs#http' }] };
+    for (const choice of ['apps/docs', 'docs']) {
+        mockCreatePlan.mockResolvedValueOnce({ kind: 'choices', choices });
+        const r = await run({ address: 'o/r', choice });
+        expect(r.isError).toBeUndefined();
+        expect(r.answer).toContain('1. **apps/docs#sse**\n2. **apps/docs#http**');
+    }
+    mockCreatePlan.mockResolvedValueOnce({ kind: 'choices', choices });
+    expect((await run({ address: 'o/r', choice: 'ocs' })).isError).toBe(true);
 });
 
 it.each([undefined, { userId: 'guest', role: 'guest' as const }, { userId: 'anon-1', role: 'guest' as const }])('로그인하지 않으면 계획을 만들지 않는다: %p', async (ctx) => {

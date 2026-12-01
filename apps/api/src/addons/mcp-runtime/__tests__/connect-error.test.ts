@@ -27,6 +27,20 @@ describe('classifyConnectError', () => {
         expect(r.message.length).toBeGreaterThan(0); // 원문이 비면 안내문으로 채운다
     });
 
+    it.each([
+        // api.githubcopilot.com/mcp (2026-12-01 staging)
+        'Incompatible auth server: does not support dynamic client registration',
+        'Version negotiation failed: Incompatible auth server: does not support dynamic client registration',
+        'Dynamic Client Registration rejected (HTTP 403): Access Denied',
+        'Dynamic Client Registration rejected (HTTP 404): Not Found',
+    ])('클라이언트 등록을 받지 않으면 sign_in_unsupported — 로그인을 눌러도 풀리지 않는다: %s', (msg) => {
+        expect(classifyConnectError(new Error(msg))).toEqual({ code: 'sign_in_unsupported', message: msg });
+    });
+
+    it.each(['Dynamic Client Registration rejected (HTTP 429): slow down', 'Dynamic Client Registration rejected (HTTP 503): busy'])('등록을 잠깐 거절한 것은 다시 해 볼 수 있다: %s', (msg) => {
+        expect(classifyConnectError(new Error(msg)).code).not.toBe('sign_in_unsupported');
+    });
+
     it('404 는 not_found', () => {
         expect(classifyConnectError(new Error('HTTP 404 Not Found')).code).toBe('not_found');
     });

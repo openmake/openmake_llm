@@ -2508,7 +2508,7 @@
       "hint": "Hier nicht unterstützte Komponenten wurden nicht installiert, und für andere Ökosysteme geschriebene Skills erhielten einen automatischen Hinweis zur Tool-Namen-Zuordnung."
     },
     "detailFailed": "Komponentendetails konnten nicht geladen werden.",
-    "removeConfirm": "Diese Erweiterung entfernen? Ihre Skills und MCP-Server werden archiviert.",
+    "removeConfirm": "Diese Erweiterung entfernen? Skills und Agenten werden archiviert. MCP-Server werden samt gespeicherten Werten und Anmeldungen gelöscht.",
     "removeAria": "Erweiterung entfernen",
     "status": {
       "active": "Aktiv",
@@ -2721,6 +2721,7 @@
       },
       "reason": {
         "auth_required": "Authentifizierung erforderlich — dieser Server benötigt eine OAuth-Anmeldung",
+        "sign_in_unsupported": "Dieser Server unterstützt keine Browser-Anmeldung — er benötigt einen Zugriffsschlüssel oder muss zuerst von einem Administrator registriert werden",
         "not_found": "Endpunkt nicht gefunden (404)",
         "unreachable": "Server nicht erreichbar",
         "timeout": "Zeitüberschreitung bei der Verbindung",
