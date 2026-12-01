@@ -1,10 +1,11 @@
 /**
- * 설치 요청 판정 — 어떤 문장에서 설치 도구를 보이고(expose)·부르게 하고(force)·바로 부르는가(call).
+ * 설치 요청 판정 — 어떤 문장에서 설치 도구를 보이고(expose)·부르게 하고(force)·바로 부르는가(calls).
  */
 import { buildExternalToolPlan } from '../external-tool-plan';
-import { choiceLabel, choicesAnswer } from '../../../install/answer';
+import { accessAnswer, choiceLabel, choicesAnswer } from '../../../install/answer';
+import { INSTALL_PICK_MAX, INSTALL_TALK_LOOKBACK } from '../../../config/install-intent';
 import { INSTALL_TOOL_NAME } from '../../../config/install';
-import { detectInstallIntent, previousAnswerOf } from '../install-intent';
+import { detectInstallIntent, installTalkOf } from '../install-intent';
 import { selectTurnTools } from '../chat-tool-selection';
 import { __setChatTurnIntegrationsForTest, type ChatTurnIntegration } from '../turn-integrations';
 import type { ChatMessageRequest } from '../../chat-service-types';
@@ -30,6 +31,17 @@ describe('설치 하나뿐인 요청 — 모델을 거치지 않고 바로 부�
         [`github.com/obra/superpowers 스킬 설치해줘`, 'github.com/obra/superpowers'],
         [`https://github.com/anthropics/skills/tree/main/skills/pdf 이 스킬 깔아줘`, 'https://github.com/anthropics/skills/tree/main/skills/pdf'],
         [`https://mcp.notion.com/mcp 연결해줘 mcp 서버`, 'https://mcp.notion.com/mcp'],
+        ['https://mcp.deepwiki.com/mcp 연결해줘', 'https://mcp.deepwiki.com/mcp'],
+        ['https://mcp.linear.app/sse 추가해 주세요', 'https://mcp.linear.app/sse'],
+        ['https://mcp.linear.app/sse 연결해 봐', 'https://mcp.linear.app/sse'],
+        ['https://learn.microsoft.com/api/mcp 등록 부탁해요', 'https://learn.microsoft.com/api/mcp'],
+        ['https://mcp.stripe.com 연동하자', 'https://mcp.stripe.com'],
+        ['https://gmailmcp.googleapis.com/mcp/v1 연결해', 'https://gmailmcp.googleapis.com/mcp/v1'],
+        ['connect to https://api.githubcopilot.com/mcp/', 'https://api.githubcopilot.com/mcp/'],
+        ['Can you add https://huggingface.co/mcp for me', 'https://huggingface.co/mcp'],
+        ['https://mcp.deepwiki.com/mcp に接続してください', 'https://mcp.deepwiki.com/mcp'],
+        ['请连接 https://mcp.deepwiki.com/mcp', 'https://mcp.deepwiki.com/mcp'],
+        ['Verbinde https://mcp.deepwiki.com/mcp', 'https://mcp.deepwiki.com/mcp'],
         [`anthropics/skills 스킬 설치해줘`, 'anthropics/skills'],
         ['@playwright/mcp 설치해줘', '@playwright/mcp'],
         ['npm:@upstash/context7-mcp 설치해줘', 'npm:@upstash/context7-mcp'],
@@ -41,19 +53,19 @@ describe('설치 하나뿐인 요청 — 모델을 거치지 않고 바로 부�
         ['https://github.com/upstash/context7 をインストールしてください', 'https://github.com/upstash/context7'],
         ['请安装 https://github.com/upstash/context7', 'https://github.com/upstash/context7'],
     ])('%s', (message, address) => {
-        expect(detectInstallIntent(message)).toEqual({ expose: true, force: true, call: { address } });
+        expect(detectInstallIntent(message)).toEqual({ expose: true, force: true, calls: [{ address }] });
     });
 
     it('다른 도구의 설치 명령을 그대로 붙여 넣으면 명령이 곧 설치 요청이다', () => {
         for (const line of ['npx skills add vercel-labs/agent-skills', '/plugin marketplace add obra/superpowers-marketplace', 'claude mcp add playwright npx @playwright/mcp@latest']) {
-            expect(detectInstallIntent(line).call).toEqual({ address: line });
+            expect(detectInstallIntent(line).calls).toEqual([{ address: line }]);
         }
     });
 
     it('붙여 넣은 설정은 설정 부분만 넘긴다', () => {
         const json = '{"mcpServers":{"pw":{"command":"npx","args":["-y","@playwright/mcp@0.0.80"]}}}';
-        expect(detectInstallIntent(`이거 설치해줘\n\`\`\`json\n${json}\n\`\`\``).call).toEqual({ address: json });
-        expect(detectInstallIntent(`${json} 설치해줘`).call).toEqual({ address: json });
+        expect(detectInstallIntent(`이거 설치해줘\n\`\`\`json\n${json}\n\`\`\``).calls).toEqual([{ address: json }]);
+        expect(detectInstallIntent(`${json} 설치해줘`).calls).toEqual([{ address: json }]);
     });
 });
 
@@ -67,7 +79,7 @@ describe('다른 요청이 섞였거나 대상이 둘 이상이면 모델이 이
         `remove the old one and install ${PW}`,
         `install the error tracking server ${PW} today`,
     ])('첫 턴에 부르게 한다: %s', (message) => {
-        expect(detectInstallIntent(message)).toEqual({ expose: true, force: true, call: null });
+        expect(detectInstallIntent(message)).toEqual({ expose: true, force: true, calls: [] });
     });
 
     it.each([
@@ -88,8 +100,12 @@ describe('다른 요청이 섞였거나 대상이 둘 이상이면 모델이 이
         `${PW} 설치해서 내 위치 알려줘`,
         `Install ${PW} and explain what it does`,
         '```json\n{"mcpServers":{"a":{"command":"npx"}}}\n```\n이 설정 봐줘',
+        // 엔드포인트를 붙여 달라는 말에 다른 일이 섞이면 모델이 고른다
+        'https://mcp.deepwiki.com/mcp 연결해서 이 저장소 위키를 써 봐',
+        'https://mcp.deepwiki.com/mcp 연결해서 목차 알려줘',
+        'add https://mcp.deepwiki.com/mcp to my README',
     ])('도구만 보인다: %s', (message) => {
-        expect(detectInstallIntent(message)).toEqual({ expose: true, force: false, call: null });
+        expect(detectInstallIntent(message)).toEqual({ expose: true, force: false, calls: [] });
     });
 });
 
@@ -125,17 +141,42 @@ describe('설치 요청이 아니다', () => {
         `run install.sh from ${PW}`,
         `write an install script for ${PW}`,
         `${PW} npm install 하는 법`,
+        'https://mcp.deepwiki.com/mcp 요약해줘',
+        'https://mcp.deepwiki.com/mcp 연결이 안 돼',
+        'https://mcp.deepwiki.com/mcp 연결해 봤어',
+        'https://mcp.deepwiki.com/mcp 연결해 봐도 안 나와',
+        'https://mcp.deepwiki.com/mcp 연결하고 나서 뭘 해야 해?',
+        "Why can't I connect https://mcp.deepwiki.com/mcp",
+        // 문서 화면·일반 주소는 MCP 엔드포인트가 아니다
+        'https://docs.example.com/mcp/guide 추가해줘',
+        'https://docs.example.com/mcp/guide 가져와',
+        'https://mcp.example.com/docs/intro 추가해줘',
+        'https://example.org/tools 연결해줘',
+        'https://docs.example.com/en/docs/mcp 가져와',
     ])('%s', (message) => {
-        expect(detectInstallIntent(message)).toEqual({ expose: false, force: false, call: null });
+        expect(detectInstallIntent(message)).toEqual({ expose: false, force: false, calls: [] });
     });
 });
 
 it.each([`${PW} 설치해서 쓰고 있어`, `${PW} 설치해 둔 거 어디 있어`, `${PW} 깔아 놓은 거 열어봐`])('이미 설치한 이야기는 스스로 부르지 않는다: %s', (message) => {
-    expect(detectInstallIntent(message)).toMatchObject({ force: false, call: null });
+    expect(detectInstallIntent(message)).toMatchObject({ force: false, calls: [] });
 });
 
 describe('앞 답변의 후보 목록에서 고르는 턴', () => {
-    const offered = choicesAnswer('https://github.com/o/market', { name: 'market', choices: [{ name: 'code-review', description: 'Reviews code' }, { name: 'plugins/deploy' }] }, 'ko');
+    const MARKET = 'https://github.com/o/market';
+    const listOf = (names: string[], address = MARKET) => choicesAnswer(address, { name: 'market', choices: names.map((name) => ({ name })) }, 'ko');
+    const offered = choicesAnswer(MARKET, { name: 'market', choices: [{ name: 'code-review', description: 'Reviews code' }, { name: 'plugins/deploy' }] }, 'ko');
+    const card = (name = 'x') => `**${name}** 설치를 준비했습니다 — MCP 서버 1개. 내용을 확인하고 설치를 누르면 설치됩니다.\n\n[설치 확인](/install/11111111-2222-3333-4444-555555555555)`;
+    /** 답변들이 차례로 오간 대화 — 답변 사이에는 사용자의 말이 있다 */
+    const after = (...answers: string[]) => installTalkOf(answers.flatMap((content) => [{ role: 'user', content: '…' }, { role: 'assistant', content }]));
+    const picked = (said: string, ...answers: string[]) => {
+        const { expose, force, calls } = detectInstallIntent(said, after(...answers));
+        // 바로 부르는 턴은 첫 턴에도 그 도구다
+        expect(force).toBe(calls.length > 0);
+        return calls.length > 0 ? calls.map((c) => c.choice) : expose ? 'open' : 'none';
+    };
+    const NAMES = ['docs', 'containers', 'browser', 'dex', 'casb', 'blog'];
+    const SIX = listOf(NAMES);
 
     it.each([
         ['1', 'code-review'],
@@ -147,45 +188,172 @@ describe('앞 답변의 후보 목록에서 고르는 턴', () => {
         ['`code-review` 로 해줘', 'code-review'],
         ['Code-Review 설치 부탁해', 'code-review'],
     ])('%s', (message, choice) => {
-        expect(detectInstallIntent(message, offered)).toEqual({ expose: true, force: true, call: { address: 'https://github.com/o/market', choice } });
+        expect(detectInstallIntent(message, after(offered))).toEqual({ expose: true, force: true, calls: [{ address: MARKET, choice }] });
     });
 
     it('목록에 없는 답이면 도구만 보인다', () => {
-        for (const said of ['9', '0', '2.5', '둘 다 무슨 차이야?', 'code-review 는 무슨 일을 해?', 'code-review 랑 deploy', 'my-code-review 설치해줘', 'deploy-tools']) {
-            expect(detectInstallIntent(said, offered)).toEqual({ expose: true, force: false, call: null });
+        for (const said of ['9', '0', '2.5', '1.2.3', '둘 다 무슨 차이야?', 'code-review 는 무슨 일을 해?', 'my-code-review 설치해줘', 'deploy-tools', 'deploy-2', '1 또는 2', 'deploy 말고 다른 거', '설치해줘', '네, 그럼 설치할게요']) {
+            expect([said, picked(said, offered)]).toEqual([said, 'open']);
         }
     });
 
     it('이름에 설치를 뜻하는 낱말·띄어쓰기·주소 모양이 있어도 고를 수 있다', () => {
         const names = ['skill-creator', 'install-helper', 'MCP Server', 'pdf', 'pdf forms', 'anthropics/pdf', 'owner/skill-x', '문서 도우미'];
-        const list = choicesAnswer('https://github.com/o/market', { name: 'market', choices: names.map((name) => ({ name })) }, 'ko');
-        const pick = (said: string) => detectInstallIntent(said, list).call?.choice;
-        for (const name of names) expect([name, pick(`${name} 설치해줘`), pick(name)]).toEqual([name, name, name]);
+        const list = listOf(names);
+        for (const name of names) expect([name, picked(`${name} 설치해줘`, list), picked(name, list)]).toEqual([name, [name], [name]]);
         // 두 곳의 마지막 조각이 같으면 온전한 이름이 이긴다
-        expect(pick('pdf')).toBe('pdf');
-        expect(pick('skill-x 로 설치해줘')).toBe('owner/skill-x');
+        expect(picked('pdf', list)).toEqual(['pdf']);
+        expect(picked('skill-x 로 설치해줘', list)).toEqual(['owner/skill-x']);
         // 질문은 고른 것이 아니다
-        expect(pick('skill-creator?')).toBeUndefined();
+        expect(picked('skill-creator?', list)).toBe('open');
+        // 긴 이름 속의 짧은 이름을 또 고르지 않는다
+        expect(picked('pdf, pdf forms', list)).toEqual(['pdf', 'pdf forms']);
+        expect(picked('pdf forms', list)).toEqual(['pdf forms']);
+        // 같은 조각으로 끝나는 이름이 둘이면 무엇인지 알 수 없다
+        expect(picked('pdf', listOf(['a/pdf', 'b/pdf']))).toBe('open');
+        expect(picked('a/pdf', listOf(['a/pdf', 'b/pdf']))).toEqual(['a/pdf']);
+        expect(picked('b', listOf(['a/', 'b']))).toEqual(['b']);
     });
 
     it('잘려서 적힌 이름도 그대로 고를 수 있다', () => {
         const long = `plugins/${'a'.repeat(200)}`;
         const list = choicesAnswer('o/r', { name: 'r', choices: [{ name: long }, { name: 'b' }] }, 'ko');
-        expect(detectInstallIntent('1', list).call).toEqual({ address: 'o/r', choice: choiceLabel(long) });
+        expect(detectInstallIntent('1', after(list)).calls).toEqual([{ address: 'o/r', choice: choiceLabel(long) }]);
     });
 
     it('고른 것이 아니면 새 주소로 본다', () => {
-        expect(detectInstallIntent('https://github.com/o/code-review 설치해줘', offered).call).toEqual({ address: 'https://github.com/o/code-review' });
+        expect(detectInstallIntent('https://github.com/o/code-review 설치해줘', after(offered)).calls).toEqual([{ address: 'https://github.com/o/code-review' }]);
     });
 
     it('새 주소를 주면 앞 목록을 보지 않는다', () => {
-        expect(detectInstallIntent(`${PW} 설치해줘`, offered).call).toEqual({ address: PW });
+        expect(detectInstallIntent(`${PW} 설치해줘`, after(offered)).calls).toEqual([{ address: PW }]);
     });
 
-    it('직전이 답변일 때만 후보로 본다', () => {
-        expect(previousAnswerOf([{ role: 'user', content: 'x' }, { role: 'assistant', content: offered }])).toBe(offered);
-        expect(previousAnswerOf([{ role: 'assistant', content: offered }, { role: 'user', content: 'x' }])).toBeUndefined();
-        expect(previousAnswerOf([])).toBeUndefined();
+    it.each([
+        ['docs, blog', ['docs', 'blog']],
+        ['blog, docs', ['blog', 'docs']],
+        ['docs랑 blog 설치해줘', ['docs', 'blog']],
+        ['docs와 blog를 설치해 주세요', ['docs', 'blog']],
+        ['docs하고 blog 둘 다', ['docs', 'blog']],
+        ['docs and blog please', ['docs', 'blog']],
+        ['docs と blog をお願いします', ['docs', 'blog']],
+        ['1, 6', ['docs', 'blog']],
+        ['1,6', ['docs', 'blog']],
+        ['1 6', ['docs', 'blog']],
+        ['6번이랑 1번 설치해줘', ['blog', 'docs']],
+        ['1번, 6번이요', ['docs', 'blog']],
+        ['1 and 6', ['docs', 'blog']],
+        ['1番と6番', ['docs', 'blog']],
+        ['docsとblogをお願いします', ['docs', 'blog']],
+        ['docs和blog', ['docs', 'blog']],
+        ['1번이랑6번', ['docs', 'blog']],
+        ['docs랑 6번', ['docs', 'blog']],
+        ['1. docs', ['docs']],
+        ['#2', ['containers']],
+        ['第2个', ['containers']],
+        ['2~4', ['containers', 'browser', 'dex']],
+        ['2-4번', ['containers', 'browser', 'dex']],
+        ['2번부터 4번까지 설치해줘', ['containers', 'browser', 'dex']],
+        ['2 to 4', ['containers', 'browser', 'dex']],
+        ['전부', NAMES],
+        ['전부 다 설치해줘', NAMES],
+        ['모두 깔아줘', NAMES],
+        ['다 설치해줘', NAMES],
+        ['install all', NAMES],
+        ['all of them please', NAMES],
+        ['全部', NAMES],
+        ['docs, docs, 1번', ['docs']],
+        ['네 docs로 할게요', ['docs']],
+    ])('한 번에 고른다: %s', (said, choices) => {
+        expect(picked(said, SIX)).toEqual(choices);
+    });
+
+    it.each([
+        'docs 빼고 전부', '1번 빼고', 'docs 말고 blog', 'docs 또는 blog', '3개만 추천해줘', '1~9', '0~6', '4~2', 'docs, 4~2', '1번이랑 9번', '둘 다', '나머지도', '2배 빠른 걸로', '2024-03 이후 것', '1/6',
+    ])('무엇을 골랐는지 분명하지 않으면 모델이 정한다: %s', (said) => {
+        expect(picked(said, SIX)).toBe('open');
+    });
+
+    it('둘뿐인 목록은 "둘 다" 로 고른다. 다 보이지 않은 목록은 "전부" 로 고르지 않는다', () => {
+        expect(picked('둘 다 설치해줘', offered)).toEqual(['code-review', 'plugins/deploy']);
+        expect(picked('both', offered)).toEqual(['code-review', 'plugins/deploy']);
+        const many = choicesAnswer(MARKET, { name: 'market', choices: Array.from({ length: 30 }, (_, i) => ({ name: `p${i + 1}` })) }, 'ko');
+        expect(picked('전부', many)).toBe('open');
+        expect(picked('3', many)).toEqual(['p3']);
+    });
+
+    it('한 번에 너무 많이 고르면 나눠서 처리하게 모델에 맡긴다', () => {
+        const names = Array.from({ length: INSTALL_PICK_MAX + 1 }, (_, i) => `p${i + 1}`);
+        expect(picked('전부', listOf(names))).toBe('open');
+        expect(picked(`1~${INSTALL_PICK_MAX}`, listOf(names))).toEqual(names.slice(0, INSTALL_PICK_MAX));
+    });
+
+    it('하나를 고른 뒤 같은 목록에서 또 고른다 — 사이에 낀 것이 확인 카드뿐이면', () => {
+        for (const talk of [[SIX, card()], [SIX, card('docs'), `준비했어요.\n\n${card()}\n\n${card('b')}`]]) {
+            for (const [said, choices] of [['docs', ['docs']], ['docs도', ['docs']], ['docs도 설치해줘', ['docs']], ['1번도', ['docs']], ['1번도 같이 깔아줘', ['docs']], ['그리고 docs랑 blog도', ['docs', 'blog']]] as const) {
+                expect([said, picked(said, ...talk)]).toEqual([said, choices]);
+            }
+            for (const said of ['나머지도 설치해줘', '나머지도', '마지막 것도', 'docs 는 뭐야?', '그것도 설치해줘', 'dex 말고 다른 거']) expect([said, picked(said, ...talk)]).toEqual([said, 'open']);
+            for (const said of ['고마워', '이제 뭐 하면 돼?', '3개월 뒤 날씨 알려줘', '9', 'docs-search 는 뭐야?', 'docs.example.com 은 어떤 곳이야?']) expect([said, picked(said, ...talk)]).toEqual([said, 'none']);
+        }
+        // 한도에 걸려 설치 화면을 안내한 답도 낀 것이 아니다
+        expect(picked('2', SIX, accessAnswer(MARKET, 'GITHUB_RATE_LIMITED', 'ko'))).toEqual(['containers']);
+        // 답을 받지 못한 말이 남아 있어도 같다
+        expect(detectInstallIntent('2', installTalkOf([{ role: 'assistant', content: SIX }, { role: 'user', content: '1' }])).calls).toEqual([{ address: MARKET, choice: 'containers' }]);
+    });
+
+    it('다른 답변이 끼면 이름을 대며 설치해 달라고 할 때만 바로 부른다 — 번호는 그 답변의 것일 수 있다', () => {
+        const said = '둘 다 문서를 읽는 서버입니다.';
+        expect(picked('docs 설치해줘', SIX, said)).toEqual(['docs']);
+        expect(picked('docs랑 blog 설치해줘', SIX, card(), said)).toEqual(['docs', 'blog']);
+        for (const vague of ['2', '2번 설치해줘', 'docs랑 2번 설치해줘', 'docs', '그럼 docs로', '이것도 설치해줘']) expect([vague, picked(vague, SIX, said)]).toEqual([vague, 'open']);
+        for (const other of ['고마워', '마지막으로 요약해줘', '전부 설명해줘']) expect([other, picked(other, SIX, said)]).toEqual([other, 'none']);
+    });
+
+    it('다른 번호 목록이 나왔으면 번호는 그 목록의 것이다 — 이 후보들을 다시 적은 목록은 다른 목록이 아니다', () => {
+        for (const fruit of ['1. **사과** — 좋습니다\n2. 바나나', '골라 보세요:\n\n  1) 사과\n  2) 바나나\n\n어느 것이 좋으세요?', '1. 공식 문서\n2. 블로그']) {
+            for (const talk of [[SIX, fruit], [SIX, card(), fruit], [SIX, fruit, card()], [SIX, fruit, '네, 그렇습니다.']]) {
+                for (const number of ['2', '2번', '1번도']) expect([number, picked(number, ...talk)]).toEqual([number, 'none']);
+                // 설치해 달라고 하거나 이름을 대면 이 목록의 이야기다
+                for (const said of ['2번 설치해줘', 'docs로', 'docs, 2번']) expect([said, picked(said, ...talk)]).toEqual([said, 'open']);
+                expect(picked('docs 설치해줘', ...talk)).toEqual(['docs']);
+            }
+            // 뒤에 다시 낸 목록의 번호는 그 목록의 것이다
+            expect(picked('2', SIX, fruit, SIX)).toEqual(['containers']);
+        }
+        const paths = listOf(['apps/docs', 'apps/blog']);
+        for (const [list, again] of [[SIX, '9번은 없습니다.\n\n1. docs\n2. containers'], [SIX, '1. **docs** — 공식 문서\n2. **blog** — 블로그'], [paths, '1. docs\n2. blog'], [SIX, '2024. 1 월의 일입니다']]) {
+            expect([again, picked('2', list, again)]).toEqual([again, 'open']);
+        }
+    });
+
+    it('오래된 목록은 보지 않는다', () => {
+        const others = (n: number) => Array.from({ length: n }, (_, i) => `다른 답변 ${i}`);
+        expect(picked('docs 설치해줘', SIX, ...others(INSTALL_TALK_LOOKBACK.OTHER_ANSWERS))).toEqual(['docs']);
+        expect(picked('docs 설치해줘', SIX, ...others(INSTALL_TALK_LOOKBACK.OTHER_ANSWERS + 1))).toBe('none');
+        expect(picked('docs', SIX, ...Array.from({ length: INSTALL_TALK_LOOKBACK.MESSAGES }, () => card()))).toBe('none');
+        // 길어서 읽지 않는 답변은 다른 답변이다
+        expect(picked('2', `${'가'.repeat(INSTALL_TALK_LOOKBACK.ANSWER_CHARS)}\n\n${SIX}`)).toBe('none');
+    });
+
+    it('목록이 여럿이면 마지막 것에서 고르고, 앞 목록의 이름을 말하면 도구가 보인다', () => {
+        const other = listOf(['alpha', 'beta'], 'https://github.com/o/other');
+        expect(detectInstallIntent('2', after(SIX, card(), other)).calls).toEqual([{ address: 'https://github.com/o/other', choice: 'beta' }]);
+        expect(picked('blog도', SIX, card(), other, card())).toBe('open');
+        expect(picked('6', SIX, card(), other, card())).toBe('none');
+    });
+
+    it('목록 없이 카드만 있어도 설치해 달라는 말이면 도구가 보인다', () => {
+        expect(picked('superpowers도 설치해줘', card())).toBe('open');
+        expect(picked('고마워', card())).toBe('none');
+        expect(picked('superpowers도 설치해줘', '다른 답변')).toBe('none');
+    });
+
+    it('대화 이력의 모양을 믿지 않는다', () => {
+        for (const history of [undefined, [], 'x', {}, [null], [undefined, { role: 'assistant' }], [{ role: 'assistant', content: 3 }], [{ role: 'user', content: SIX }]]) {
+            expect(installTalkOf(history as never)).toBeUndefined();
+        }
+        expect(installTalkOf([null, { role: 'assistant', content: SIX }, null] as never)).toMatchObject({ replying: true, atList: true });
     });
 });
 
@@ -193,29 +361,30 @@ describe('도구 노출과 첫 턴', () => {
     const names = [INSTALL_TOOL_NAME, 'web_search', 'create_plan'];
 
     it('설치 요청 턴에만 도구를 싣는다', () => {
-        const select = (message: string, previousAnswer?: string) => selectTurnTools({
-            allTools: [tool(INSTALL_TOOL_NAME)], merged: [], userMcpAutoOn: [], message, ...(previousAnswer ? { previousAnswer } : {}),
+        const select = (message: string, answer?: string) => selectTurnTools({
+            allTools: [tool(INSTALL_TOOL_NAME)], merged: [], userMcpAutoOn: [], message, installTalk: installTalkOf(answer ? [{ role: 'assistant', content: answer }] : []),
         }).map((t) => t.function.name);
         expect(select(`${PW} 설치해줘`)).toContain(INSTALL_TOOL_NAME);
         expect(select('안녕')).not.toContain(INSTALL_TOOL_NAME);
         expect(select('2', choicesAnswer('a/b', { name: 'b', choices: [{ name: 'x' }, { name: 'y' }] }, 'ko'))).toContain(INSTALL_TOOL_NAME);
+        expect(select('2')).not.toContain(INSTALL_TOOL_NAME);
     });
 
     it('설치만 요청하면 호출을 미리 만든다 — 도구를 모르는 모델이어도', () => {
-        const call = { name: INSTALL_TOOL_NAME, args: { address: PW } };
-        expect(plan(`${PW} 설치해줘`, names)).toMatchObject({ presetToolCall: call, forcedFirstTurnToolName: INSTALL_TOOL_NAME });
-        expect(plan(`${PW} 설치해줘`, names, { toolCalling: false })).toMatchObject({ tools: [], presetToolCall: call });
+        const presetToolCalls = [{ name: INSTALL_TOOL_NAME, args: { address: PW } }];
+        expect(plan(`${PW} 설치해줘`, names)).toMatchObject({ presetToolCalls, forcedFirstTurnToolName: INSTALL_TOOL_NAME });
+        expect(plan(`${PW} 설치해줘`, names, { toolCalling: false })).toMatchObject({ tools: [], presetToolCalls });
     });
 
     it('도구가 이 턴에 없으면(내부 전용 등) 만들지 않는다', () => {
         const p = plan(`${PW} 설치해줘`, ['web_search']);
-        expect(p.presetToolCall).toBeUndefined();
+        expect(p.presetToolCalls).toEqual([]);
         expect(p.forcedFirstTurnToolName).toBeUndefined();
     });
 
     it('다른 요청이 섞이면 첫 턴에 부르게만 한다', () => {
         const p = plan(`${PW} 설치해줘 그리고 캡처 하나 찍어줘`, names);
-        expect(p.presetToolCall).toBeUndefined();
+        expect(p.presetToolCalls).toEqual([]);
         expect(p.forcedFirstTurnToolName).toBe(INSTALL_TOOL_NAME);
     });
 
@@ -226,7 +395,7 @@ describe('도구 노출과 첫 턴', () => {
         for (const [word, other] of [['websearch', 'web_search'], ['create_plan', 'create_plan'], ['maps', 'maps_tool']]) {
             const address = `https://github.com/o/${word}`;
             expect(forced(`${address} 저장소 봐줘`)).toBe(other);
-            expect(plan(`${address} 설치해줘`, names)).toMatchObject({ presetToolCall: { args: { address } }, forcedFirstTurnToolName: INSTALL_TOOL_NAME });
+            expect(plan(`${address} 설치해줘`, names)).toMatchObject({ presetToolCalls: [{ args: { address } }], forcedFirstTurnToolName: INSTALL_TOOL_NAME });
             expect(forced(`회사에서 쓸 건데 ${address} 설치해줘`)).toBe(INSTALL_TOOL_NAME);
         }
         __setChatTurnIntegrationsForTest(null);
@@ -236,6 +405,7 @@ describe('도구 노출과 첫 턴', () => {
 
     it('앞 답변에서 고른 것을 그대로 부른다', () => {
         const history = [{ role: 'assistant', content: choicesAnswer('a/b', { name: 'b', choices: [{ name: 'x' }, { name: 'y' }] }, 'en') }];
-        expect(plan('2', names, { history }).presetToolCall).toEqual({ name: INSTALL_TOOL_NAME, args: { address: 'a/b', choice: 'y' } });
+        expect(plan('2', names, { history }).presetToolCalls).toEqual([{ name: INSTALL_TOOL_NAME, args: { address: 'a/b', choice: 'y' } }]);
+        expect(plan('y, x', names, { history }).presetToolCalls.map((c) => c.args.choice)).toEqual(['y', 'x']);
     });
 });

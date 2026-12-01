@@ -44,7 +44,7 @@ import type { RequestContext } from './request-context';
 import { resolveSourceNumberBase } from '../../tools/web-search/format-sources';
 import { recordOrchestrationDispatch } from './orchestration-shadow-recorder';
 import { detectOrchestrationIntents, isArtifactIntentTurn } from './external-tool-plan';
-import { detectInstallIntent, previousAnswerOf } from './install-intent';
+import { detectInstallIntent, installTalkOf } from './install-intent';
 import { CHAT_RESULT_PROCESSORS, runResultProcessors } from '../../chat/processors';
 import { decideEgress } from '../../config/egress-policy';
 import { getEgressModeBlockedNotice } from '../../prompts/egress-notices';
@@ -97,7 +97,7 @@ export async function runMessagePipeline(svc: ChatService,
             sourceNumberBase: resolveSourceNumberBase(req.sourceNumberBase, webSearchContext),
         },
         message: req.message,
-        previousAnswer: previousAnswerOf(req.history),
+        installTalk: installTalkOf(req.history),
         artifactTurn: isArtifactIntentTurn(req),
         // API Key 요청에서 enabledTools 미전달 시 내장 MCP 도구 비활성화(외부 서비스는 자체 도구 체계 사용)
         enabledTools: req.apiKeyId && !enabledTools ? {} : enabledTools,
@@ -181,7 +181,7 @@ export async function runMessagePipeline(svc: ChatService,
     // ── Step 1: 언어 정책 결정 ──
     // 언어 감지는 확장문이 아니라 원문(슬러그 뒤 인자) 기준 — 스킬 본문 언어가 질문 언어를 덮지 않게
     const languagePolicy = svc.resolveLanguagePolicy(
-        languageDetectionInput(originalMessage ?? message ?? '', message || ''), userLanguagePreference);
+        languageDetectionInput(originalMessage ?? message ?? '', message || '', req.history), userLanguagePreference);
 
     // 응답 후처리 체인 적용 헬퍼 — 일반 경로와 특수모드(Discussion/DeepResearch) 조기
     // return 이 동일하게 통과한다(조기 return 분기 조립 누락 함정 방지 — 2026-08-03 대칭화).
@@ -471,8 +471,8 @@ export async function runMessagePipeline(svc: ChatService,
     let orchestratorMedia: string[] | undefined;
     let orchestratorFields: Partial<import('./external-provider').StreamFromExternalContext> = {};
     // 내부 전용 턴은 오케스트레이터를 건너뛴다 — Planner·capability 배정이 외부 모델일 수 있다(반출 관문).
-    // 설치 하나만 요청한 턴도 건너뛴다 — 할 일이 이미 정해져 있다.
-    if (ORCHESTRATOR.ENABLED && !reqCtx.egressInternalOnly && !detectInstallIntent(req.message, reqCtx.previousAnswer).call) {
+    // 설치만 요청한 턴도 건너뛴다 — 할 일이 이미 정해져 있다.
+    if (ORCHESTRATOR.ENABLED && !reqCtx.egressInternalOnly && detectInstallIntent(req.message, reqCtx.installTalk).calls.length === 0) {
         const { runOrchestrator, orchestratorStreamFields } = await import('../orchestrator/orchestrate');
         const outcome = await runOrchestrator({
             req, lang: extLang, userId, signal: req.abortSignal, sourceNumberBase: reqCtx.userContext.sourceNumberBase,

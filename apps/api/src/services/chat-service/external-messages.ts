@@ -5,6 +5,8 @@
  *
  * @module services/chat-service/external-messages
  */
+import { INSTALL_TOOL_NAME } from '../../config/install';
+import { splitInstallAnswer } from '../../install/answer';
 import { buildExternalSystemPromptParts } from './external-system-prompt';
 import type { ChatMessage } from '../../llm';
 import type { ChatMessageRequest } from '../chat-service-types';
@@ -12,10 +14,27 @@ import type { ResolvedProvider } from '../../providers/provider-router';
 import type { StreamFromExternalContext } from './external-provider-types';
 import type { OrchestrationIntents } from './external-tool-plan';
 
+/** 설치 답변을 낸 턴을 도구를 부른 턴으로 되살린다 — 이력에는 글만 남아 있다(install/answer `splitInstallAnswer`). 설치 답변이 아니면 null */
+function installTurn(answer: string, at: number): ChatMessage[] | null {
+    const split = splitInstallAnswer(answer);
+    if (!split) return null;
+    const id = (n: number): string => `call_history_${at}_${n}`;
+    return [
+        {
+            role: 'assistant', content: '',
+            tool_calls: split.told.map(({ asked }, n) => ({ type: 'function' as const, id: id(n), function: { name: INSTALL_TOOL_NAME, arguments: { ...asked } } })),
+        },
+        ...split.told.map(({ result }, n): ChatMessage => ({ role: 'tool', content: JSON.stringify(result), tool_name: INSTALL_TOOL_NAME, tool_call_id: id(n) })),
+        ...(split.text ? [{ role: 'assistant' as const, content: split.text }] : []),
+    ];
+}
+
 /** 요청 1건의 messages 배열을 조립한다. */
 export function buildExternalMessages(params: {
     req: ChatMessageRequest;
     resolved: ResolvedProvider;
+    /** 도구 호출을 이해하는 모델인가 — 아니면 이력은 글 그대로 둔다 */
+    toolCalling: boolean;
     ctx: StreamFromExternalContext;
     /** 통합(add-on)이 이 턴에 넣는 시스템 프롬프트 조각 */
     integrationPromptParts: readonly string[];
@@ -41,7 +60,7 @@ export function buildExternalMessages(params: {
     // 근거 전문 + tools 요청 경로의 동일 대응: chat/external-tool-calling.ts
     const clientSystemParts: string[] = [];
 
-    for (const h of req.history ?? []) {
+    for (const [at, h] of (req.history ?? []).entries()) {
         if (h.role === 'system') {
             if (h.content) clientSystemParts.push(h.content);
             continue;
@@ -49,6 +68,11 @@ export function buildExternalMessages(params: {
         const role = h.role === 'user' || h.role === 'assistant'
             ? h.role
             : 'user';
+        const installed = params.toolCalling && role === 'assistant' && typeof h.content === 'string' ? installTurn(h.content, at) : null;
+        if (installed) {
+            messages.push(...installed);
+            continue;
+        }
         messages.push({
             role,
             content: h.content,

@@ -15,6 +15,7 @@
 /** 연결 실패 원인 코드 — 프론트 i18n 키와 1:1 대응한다. */
 export type McpConnectErrorCode =
     | 'auth_required'
+    | 'sign_in_unsupported'
     | 'not_found'
     | 'unreachable'
     | 'timeout'
@@ -23,6 +24,9 @@ export type McpConnectErrorCode =
     | 'plugin_var_unsupported'
     | 'process_exited'
     | 'unknown';
+
+/** 로그인 서버가 클라이언트 등록을 받지 않는다(SDK 문구) — 로그인을 눌러도 풀리지 않는다. 429·5xx 로 거절한 것은 잠깐의 장애다 */
+const SIGN_IN_UNSUPPORTED_RE = /does not support dynamic client registration|dynamic client registration rejected \(HTTP 4(?!08|25|29)\d\d\)/i;
 
 /**
  * 판정 규칙 — **위에서부터 먼저 맞는 것**을 채택한다(순서가 곧 우선순위).
@@ -36,6 +40,8 @@ export const MCP_CONNECT_ERROR_RULES: readonly { code: McpConnectErrorCode; patt
     { code: 'sandbox_required', pattern: /MCP_SANDBOX_REQUIRED|사용자 MCP 서버는 격리 없이 실행하지 않습니다|MCP_SANDBOX_EGRESS_REQUIRED|egress 프록시 없이 실행하지 않습니다/ },
     // 이 환경이 값을 줄 수 없는 플러그인 경로 변수(runtime-ports/plugin-path-vars) — 실행 전에 거절된다.
     { code: 'plugin_var_unsupported', pattern: /PLUGIN_VAR_UNSUPPORTED/ },
+    // 등록 거절 문구에도 403 이 들어 있다 — 인증보다 먼저 본다
+    { code: 'sign_in_unsupported', pattern: SIGN_IN_UNSUPPORTED_RE },
     { code: 'auth_required', pattern: /\b(401|403)\b|unauthorized|forbidden|invalid_token|missing_token|access token|authorization header/i },
     { code: 'not_found', pattern: /\b404\b|not found/i },
     { code: 'timeout', pattern: /timeout|timed out|ETIMEDOUT|ESOCKETTIMEDOUT/i },
@@ -50,9 +56,6 @@ export const MCP_CONNECT_ERROR_SCAN_CHARS = 4000;
 /** 상대가 웹 페이지·XML 로 답한 본문의 시작 */
 export const MCP_ERROR_MARKUP_RE = /<(?:!doctype|\?xml|html|head|body)\b[\s\S]*$/i;
 export const MCP_ERROR_PAGE_TITLE_RE = /<title[^>]{0,200}>([^<]{0,200})/i;
-
-/** 로그인 서버가 클라이언트 등록을 받지 않는다(SDK 문구) */
-export const MCP_SIGN_IN_UNSUPPORTED_RE = /does not support dynamic client registration/i;
 
 /** 연결 중 종료한 stdio 서버의 출력에서 오류 줄을 고르는 기준 — 배너·안내문 대신 원인 줄을 남긴다. */
 export const MCP_STDERR_CAUSE_RE = /error|exception|cannot|could not|no such|not found|denied|failed|missing|required/i;

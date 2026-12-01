@@ -27,6 +27,16 @@ export const INSTALL_BROAD_VERB_PATTERNS: readonly RegExp[] = [
     /追加|添加|連携|連接|连接|更新|\b(?:hinzufügen|verbinden|aktualisieren)\b/i,
 ];
 
+/** 원격 MCP 서버를 붙여 달라는 부탁 — 주소가 MCP 엔드포인트 모양이면 종류를 적지 않아도 설치 요청이다 */
+export const INSTALL_CONNECT_VERB_PATTERNS: readonly RegExp[] = [
+    /(?:연결|연동|추가|등록)\s*(?:좀\s*)?(?:(?:해|시켜)\s*(?:줘|주세요|주십시오|주실|주시|줄래|달라|봐(?!도|야)|놔|둬|[.!~]*\s*$)|하자|부탁|해서|하고(?!\s*(?:나서|나니|나면|난|있)))/i,
+    /\b(?:connect|add)\b/i,
+    /接続|連携|追加|连接|連接|添加|\b(?:verbinden?|hinzufügen)\b/i,
+];
+
+/** MCP 엔드포인트 모양 — 호스트의 한 칸이 mcp 이거나 경로가 /mcp·/sse 로 끝난다. 문서 화면(/mcp/guide)은 아니다 */
+export const MCP_ENDPOINT_URL_RE = /^https?:\/\/(?:(?:[\w-]+\.)*mcp\.[^/?#]+(?:\/(?:v\d+\/?)?)?|[^/?#]+(?:\/[^?#]*)?\/(?:mcp|sse)(?:\/v\d+)?\/?)(?:[?#]|$)/i;
+
 export const INSTALL_COMPONENT_WORD_RE = /확장|플러그인|스킬|커넥터|\bmcp\b|\bextensions?\b|\bplugins?\b|\bskills?\b|\bconnectors?\b|プラグイン|スキル|插件|技能/i;
 
 /** 부탁이 분명한 말 — 질문·검토가 섞여 있어도 도구는 보인다. "설치하고 나서·설치하고 있는데" 는 지난 일이다 */
@@ -67,8 +77,8 @@ export const INSTALL_PHRASE_RE = new RegExp([
     String.raw`(?:설치|추가|등록|연결|연동|업데이트|인스톨)\s*(?:좀\s*)?(?:(?:해|시켜|진행해)\s*(?:주세요|주십시오|주실래요|주시겠어요|주시겠습니까|줄래요?|줘요?|달라|봐(?:줘)?|놔(?:줘)?|둬)|하자|해라|해요?|부탁(?:해요?|드려요|드립니다|합니다)?|요청(?:합니다|드립니다)|바랍니다|바람)?`,
     String.raw`깔아\s*(?:주세요|줘요?)?|가져와\s*(?:주세요|줘요?)?`,
     String.raw`\b(?:(?:can|could|would)\s+you|i\s+want\s+to|let'?s|please|install|add|import|connect|update|set\s*up|for\s+me)\b`,
-    String.raw`(?:を\s*)?(?:インストール|追加|連携|更新)(?:して(?:ください)?|お願いします)?|(?:请|請|帮我|幫我)?(?:安装|安裝|添加|连接|連接|更新)(?:一下)?`,
-    String.raw`\bbitte\b|\b(?:installier(?:e|en)?|hinzufügen|verbinden|aktualisieren)\b`,
+    String.raw`(?:[をにへ]\s*)?(?:インストール|追加|接続|連携|更新)(?:して(?:ください)?|お願いします)?|(?:请|請|帮我|幫我)?(?:安装|安裝|添加|连接|連接|更新)(?:一下)?`,
+    String.raw`\bbitte\b|\b(?:installier(?:e|en)?|hinzufügen|verbinden?|aktualisieren)\b`,
 ].join('|'), 'giu');
 
 /** 설치할 것을 가리키는 말 */
@@ -80,6 +90,47 @@ export const INSTALL_FILLER_RE = new RegExp([
     // 남은 조사
     String.raw`(?<![가-힣])(?:을|를|로|으로|은|는|이|가|의|에|에서)(?![가-힣])`,
 ].join('|'), 'giu');
+
+/** 앞 답변의 후보 목록·설치 카드를 거슬러 찾는 범위 — 사이에 낀 다른 답변 수, 보는 메시지 수, 읽는 답변 길이 */
+export const INSTALL_TALK_LOOKBACK = { OTHER_ANSWERS: 4, MESSAGES: 60, ANSWER_CHARS: 20_000 } as const;
+
+/** 한 번에 고를 수 있는 수 — 넘으면 모델이 나눠서 처리한다. 보이는 후보 수보다 적어, 다 보이지 않은 목록의 "전부" 는 바로 부르지 않는다 */
+export const INSTALL_PICK_MAX = 10;
+
+/** 이름·번호 사이에 띄지 않고 낀 이음말("docsとblog"·"1번이랑6번") */
+export const INSTALL_PICK_JOINER_RE = /(?<=[A-Za-z0-9]\s?(?:번|番|号|號|个|個)?)(?:이랑|랑|하고|과|와|と|や|和)(?=\s?[A-Za-z0-9])/gu;
+
+/** 번호 뒤에 붙는 말 */
+const NUMBER_TAIL = String.raw`(?:\s?(?:번(?:째)?|番(?:目)?|号|號|个|個))?(?:까지|まで)?(?:이랑|랑|하고|과|와|도|만|으로|로|을|를|은|는|이요|요|이|가|で|を|と|も|に|和)?`;
+const NUMBER_EDGE = String.raw`(?![\p{L}\p{N}_/@-]|\.\d)`;
+
+/** "2" · "2번으로" · "第2个" — 낱말·소수·버전의 일부는 번호가 아니다 */
+export const INSTALL_PICK_NUMBER_RE = new RegExp(String.raw`(?<![\p{L}\p{N}._/@-])(?:第\s?)?(\d{1,3})${NUMBER_TAIL}${NUMBER_EDGE}`, 'gu');
+
+/** "1~3" · "1번부터 3번까지" */
+export const INSTALL_PICK_RANGE_RE = new RegExp(String.raw`(?<![\p{L}\p{N}._/@-])(\d{1,3})\s?(?:번|番)?\s?(?:~|～|–|—|-|…|부터|から|\bto\b|\bbis\b)\s?(\d{1,3})${NUMBER_TAIL}${NUMBER_EDGE}`, 'giu');
+
+/** 후보 모두 */
+export const INSTALL_PICK_ALL_RE = /(?<![가-힣])(?:전부|모두|전체)(?:\s*다)?(?:를|로)?(?![가-힣])|(?<![가-힣])다(?![가-힣])|\b(?:all|everything|alle|alles)\b(?:\s+of\s+them)?|全部|すべて|全て/giu;
+
+/** 후보 둘을 모두 */
+export const INSTALL_PICK_BOTH_RE = /(?<![가-힣])둘\s*다(?![가-힣])|\bboth\b|\bbeide\b|両方|两个都|兩個都/giu;
+
+/** 고르는 말에 곁들이는 말 — 이것과 설치를 뜻하는 어구만 남으면 고르기뿐인 말이다 */
+export const INSTALL_PICK_FILLER_RE = new RegExp([
+    String.raw`(?<![가-힣])(?:도|만|랑|이랑|하고|와|과|및|그리고|또|더|요|이요|거|것|꺼|걸|거로|걸로|것으로|같이|함께|먼저|우선|그럼|그러면|이번엔|이번에는|다음은|다음으로|네|넵|응|할게요?|할래요?|하자|갈게요?|고를게요?|고르자|선택(?:할게요?|해\s*줘|해\s*주세요)?)(?![가-힣])`,
+    String.raw`\b(?:also|too|as\s+well|then|now|next|ok(?:ay)?|yes|number|option|one|ones|i'?ll\s+(?:take|go\s+with)|i\s+want|go\s+with|let'?s|und|auch|nummer|ich\s+nehme)\b`,
+    String.raw`お願いします|ください|にします|也要|我要|选|選|[をとも和也]`,
+].join('|'), 'giu');
+
+/** 고르는 말 사이의 부호 */
+export const INSTALL_PICK_PUNCTUATION_RE = /[.!~,"'`*#&+·、，。：:()]/g;
+
+/** 답변에 적힌 번호 목록의 줄 */
+export const INSTALL_NUMBERED_LINE_RE = /^[ \t]{0,3}\d{1,3}[.)][ \t].*$/gm;
+
+/** 남은 후보를 가리키는 말 — 무엇인지는 모델이 정한다 */
+export const INSTALL_PICK_HINT_RE = /나머지|다른\s*(?:것|거|하나)|(?:첫|두|세|네|다섯)\s*번째|마지막|전부|모두|둘\s*다|\b(?:rest|others?|remaining|first|second|third|last|all|both)\b|残り|最後|最初|其他|剩下|最后|第[一二三四五]|\b(?:übrigen?|letzten?|ersten?|zweiten?)\b/iu;
 
 /** 실행·설치 명령의 첫 단어 — 문장 안에서 명령이 시작하는 자리 */
 export const INSTALL_COMMAND_IN_TEXT_RE = /(?:^|[\s:`])((?:npx|bunx|uvx|pnpm\s+dlx|yarn\s+dlx|pipx\s+run|uv\s+tool\s+run|(?:claude|codex|gemini|qwen|copilot|droid|opencode)\s+(?:mcp|plugin|extensions)|\/plugin)\s[^\n`]+)/i;

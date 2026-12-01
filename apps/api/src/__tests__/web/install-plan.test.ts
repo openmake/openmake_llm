@@ -49,7 +49,7 @@ describe('installPlanIdFromHref — 카드로 바꿀 링크', () => {
     it.each([
         [`/install/${ID}`, ID],
         [`/install/${ID}/`, ID],
-        [`/install/${ID}?from=chat#x`, ID],
+        [`/install/${ID}?address=https%3A%2F%2Fgithub.com%2Fo%2Fr&choice=a%2Fb#x`, ID],
         [`/install/${ID.toUpperCase()}`, ID],
         [`${ORIGIN}/install/${ID}`, ID],
     ])('%s → 계획 id', (href, want) => {

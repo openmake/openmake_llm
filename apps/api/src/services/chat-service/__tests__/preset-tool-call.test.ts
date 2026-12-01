@@ -15,6 +15,7 @@ jest.mock('../chat-approval', () => ({
 import { INSTALL_TOOL_NAME } from '../../../config/install';
 import type { ResolvedProvider } from '../../../providers/provider-router';
 import type { ChatMessage } from '../../../llm';
+import { choicesAnswer } from '../../../install/answer';
 import { streamFromExternalProvider } from '../external-fallback';
 
 const ADDRESS = 'https://github.com/microsoft/playwright-mcp';
@@ -23,7 +24,7 @@ const tool = (name: string) => ({ type: 'function' as const, function: { name, d
 
 interface Call { messages: ChatMessage[]; tools?: Array<{ function: { name: string } }>; tool_choice?: unknown }
 
-async function chat(message: string, o: { toolCalling?: boolean; replies?: string[]; abortSignal?: AbortSignal } = {}) {
+async function chat(message: string, o: { toolCalling?: boolean; replies?: string[]; abortSignal?: AbortSignal; history?: Array<{ role: string; content: string }> } = {}) {
     const calls: Call[] = [];
     const tokens: string[] = [];
     const replies = [...(o.replies ?? ['모델 답변'])];
@@ -46,7 +47,7 @@ async function chat(message: string, o: { toolCalling?: boolean; replies?: strin
         currentUserContext: userContext, allowedTools: [tool(INSTALL_TOOL_NAME)],
         providerRouter: { resolve: jest.fn(), getExternalKeysRepo: () => undefined },
     } as never;
-    const req = { message, userId: 'u1', userRole: 'user' as const, userLanguagePreference: 'ko', ...(o.abortSignal ? { abortSignal: o.abortSignal } : {}) };
+    const req = { message, userId: 'u1', userRole: 'user' as const, userLanguagePreference: 'ko', ...(o.abortSignal ? { abortSignal: o.abortSignal } : {}), ...(o.history ? { history: o.history } : {}) };
     const content = await streamFromExternalProvider(deps, resolved, req as never, (t) => { tokens.push(t); });
     return { content, calls, streamed: tokens.join(''), userContext };
 }
@@ -96,6 +97,52 @@ it('도구를 모르는 모델에게는 결과를 넘길 수 없어 이유를 �
     const r = await chat(`${ADDRESS} 설치해줘`, { toolCalling: false });
     expect(r.calls).toHaveLength(0);
     expect(r.content).toBe('설치할 수 없습니다: 저장소를 찾지 못했습니다');
+});
+
+describe('후보에서 여럿을 고른 턴', () => {
+    const history = [{ role: 'assistant', content: choicesAnswer(ADDRESS, { name: 'pw', choices: [{ name: 'a' }, { name: 'b' }, { name: 'c' }] }, 'ko') }];
+    const card = (name: string) => `**${name}** 설치를 준비했습니다.\n\n[설치 확인](/install/${name})`;
+    const planFor = (args: Record<string, unknown>) => ({ content: [{ type: 'text', text: `계획 ${String(args.choice)}` }], answer: card(String(args.choice)) });
+    const refusal = { isError: true, content: [{ type: 'text', text: '설치할 수 없습니다: 목록에 없는 이름입니다: b\n고를 수 있는 이름: a, c' }] };
+
+    it('고른 차례대로 하나씩 부르고 확인 카드를 모두 싣는다', async () => {
+        mockExecuteTool.mockImplementation(async (_name: string, args: Record<string, unknown>) => planFor(args));
+        for (const toolCalling of [true, false]) {
+            mockExecuteTool.mockClear();
+            const r = await chat('c랑 a 설치해줘', { history, toolCalling });
+            expect(mockExecuteTool.mock.calls.map((c) => c[1])).toEqual([{ address: ADDRESS, choice: 'c' }, { address: ADDRESS, choice: 'a' }]);
+            expect([r.calls.length, r.content]).toEqual([0, `${card('c')}\n\n${card('a')}`]);
+            expect(r.streamed).toBe(r.content);
+        }
+    });
+
+    it('하나라도 답변 없이 실패하면 모델이 이유를 설명하고, 된 것의 카드는 끝에 붙는다', async () => {
+        mockExecuteTool.mockImplementation(async (_name: string, args: Record<string, unknown>) => (args.choice === 'b' ? refusal : planFor(args)));
+        const r = await chat('a, b, c', { history, replies: ['b 는 고를 수 없었어요.'] });
+        expect(r.calls).toHaveLength(1);
+        // 앞서 목록을 낸 호출까지 넷, 호출마다 결과가 하나씩 있다
+        const called = r.calls[0].messages.flatMap((m) => m.tool_calls ?? []);
+        expect(called.map((c) => c.function.arguments)).toEqual([{ address: ADDRESS }, ...['a', 'b', 'c'].map((choice) => ({ address: ADDRESS, choice }))]);
+        expect(new Set(called.map((c) => c.id)).size).toBe(4);
+        expect(r.calls[0].messages.filter((m) => m.role === 'tool').map((m) => m.tool_call_id)).toEqual(called.map((c) => c.id));
+        expect(r.content).toBe(`b 는 고를 수 없었어요.\n\n${card('a')}\n\n${card('c')}`);
+        expect(r.streamed).toBe(r.content);
+    });
+
+    it('도구를 모르는 모델이면 된 것의 카드와 안 된 이유를 그대로 답한다', async () => {
+        mockExecuteTool.mockImplementation(async (_name: string, args: Record<string, unknown>) => (args.choice === 'b' ? refusal : planFor(args)));
+        const r = await chat('a, b', { history, toolCalling: false });
+        expect([r.calls.length, r.content]).toEqual([0, `${card('a')}\n\n설치할 수 없습니다: 목록에 없는 이름입니다: b`]);
+    });
+});
+
+it('모델이 보는 이력에서 앞의 설치 답변은 도구를 부른 턴이다 — 도구를 모르는 모델에게는 글 그대로 준다', async () => {
+    const history = [{ role: 'user', content: `${ADDRESS} 설치해줘` }, { role: 'assistant', content: choicesAnswer(ADDRESS, { name: 'pw', choices: [{ name: 'a' }, { name: 'b' }] }, 'ko') }];
+    for (const [toolCalling, roles] of [[true, ['user', 'assistant', 'tool', 'assistant', 'user']], [false, ['user', 'assistant', 'user']]] as const) {
+        const { calls } = await chat('고마워', { history, toolCalling });
+        expect(calls[0].messages.map((m) => m.role).filter((role) => role !== 'system')).toEqual(roles);
+        expect(JSON.stringify(calls[0].messages).includes('(/install?')).toBe(!toolCalling);
+    }
 });
 
 it('다른 요청이 섞이면 모델이 첫 턴에 도구를 부르고, 답변 조각은 끝에 붙는다', async () => {

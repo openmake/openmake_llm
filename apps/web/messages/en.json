@@ -2508,7 +2508,7 @@
       "hint": "Components unsupported here were not installed, and skills written for other ecosystems got an automatic tool-name mapping note."
     },
     "detailFailed": "Failed to load component details.",
-    "removeConfirm": "Remove this extension? Its skills and MCP servers will be archived.",
+    "removeConfirm": "Remove this extension? Its skills and agents are archived. Its MCP servers are deleted along with their saved values and sign-ins.",
     "removeAria": "Remove extension",
     "status": {
       "active": "Active",
@@ -2721,6 +2721,7 @@
       },
       "reason": {
         "auth_required": "Authentication required — this server needs OAuth sign-in",
+        "sign_in_unsupported": "This server does not accept browser sign-in — it needs an access key, or an administrator has to register it first",
         "not_found": "Endpoint not found (404)",
         "unreachable": "Cannot reach the server",
         "timeout": "Connection timed out",

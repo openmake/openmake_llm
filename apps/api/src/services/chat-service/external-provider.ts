@@ -134,10 +134,10 @@ export async function runExternalStream(
 
     // 메시지 배열 조립(시스템 프롬프트 + history + 현재 turn)은 external-messages 로 분리.
     let promptParts: { staticParts: string[]; dynamicParts: string[] } | undefined;
-    const messages = buildExternalMessages({ req: effectiveReq, resolved, ctx, integrationPromptParts, orchestration, wantsSpawn, onPromptParts: (p) => { promptParts = p; } });
+    const messages = buildExternalMessages({ req: effectiveReq, resolved, toolCalling: caps.toolCalling, ctx, integrationPromptParts, orchestration, wantsSpawn, onPromptParts: (p) => { promptParts = p; } });
 
     // 도구 노출·억제·첫 턴 강제 결정은 external-tool-plan 으로 분리 (동작 동일).
-    const { tools, forcedFirstTurnToolName, presetToolCall } = buildExternalToolPlan({
+    const { tools, forcedFirstTurnToolName, presetToolCalls } = buildExternalToolPlan({
         allowedTools: deps.allowedTools,
         req,
         toolCalling: caps.toolCalling,
@@ -216,9 +216,9 @@ export async function runExternalStream(
             const fittedMessages = estimateMessageTokens(messages) > EXTERNAL_LLM_INPUT_TOKEN_BUDGET
                 ? truncateMessagesPreservingSystem(messages, EXTERNAL_LLM_INPUT_TOKEN_BUDGET)
                 : messages;
-            const preset = turn === 0 ? presetToolCall : undefined;
-            if (preset) {
-                result = { content: '', toolCalls: [{ id: `call_${randomUUID()}`, ...preset }], usage: {}, finishReason: 'tool_calls' };
+            const presets = turn === 0 ? presetToolCalls : [];
+            if (presets.length > 0) {
+                result = { content: '', toolCalls: presets.map((call) => ({ id: `call_${randomUUID()}`, ...call })), usage: {}, finishReason: 'tool_calls' };
             } else {
                 if (!timings.firstLlmCallAt) {
                     timings.firstLlmCallAt = Date.now();
@@ -361,9 +361,11 @@ export async function runExternalStream(
             // 승인 대기는 도구 시간이 아니다(W3 S3) — 이 배치에서 기다린 몫을 뺀다.
             timings.toolMs += Date.now() - toolBatchStartedAt - (state.approvalWaitMs - approvalWaitBefore);
 
-            // 정해진 호출이 답변까지 냈으면 그것이 답이다 — 모델을 부르지 않는다. 답변 없이 실패하면 모델이 사용자 말로 설명하고,
-            // 도구를 모르는 모델에게는 결과를 넘길 수 없어 그대로 답한다.
-            const presetAnswer = !preset ? '' : state.answers.join('\n\n') || (caps.toolCalling ? '' : toolResults.map(toolErrorMessage).join('\n'));
+            // 정해진 호출이 모두 답변을 냈으면 그것이 답이다 — 모델을 부르지 않는다. 답변 없이 실패한 것이 있으면 모델이 사용자 말로 설명하고
+            // (나온 답변은 끝에 붙는다), 도구를 모르는 모델에게는 결과를 넘길 수 없어 그대로 답한다.
+            const unanswered = presets.length > state.answers.length;
+            const presetAnswer = presets.length === 0 || (unanswered && caps.toolCalling) ? ''
+                : [...state.answers, ...(unanswered ? toolResults.filter((r) => r.startsWith('Error:')).map((r) => toolErrorMessage(r).split('\n')[0]) : [])].join('\n\n');
             if (presetAnswer) {
                 throwIfAborted(req, 0);
                 if (!timings.firstChunkAt) timings.firstChunkAt = Date.now();

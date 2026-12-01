@@ -124,9 +124,10 @@ export function truncateMessagesPreservingSystem(
 
     // tool 메시지는 반드시 직전 assistant(tool_calls) 와 페어여야 한다(OpenAI 호환 규칙).
     // budget 절단 경계가 페어 중간에 걸려 kept 가 고아 tool 로 시작하면 provider 가 400 을
-    // 반환하므로, 선행 assistant 없이 선두에 남은 tool 메시지를 제거한다.
-    while (kept.length > 0 && kept[0].role === 'tool') {
-        kept.shift();
+    // 반환하므로, 선행 assistant 없이 선두(앵커를 고정했으면 그 뒤)에 남은 tool 메시지를 제거한다.
+    const head = anchor && kept[0] === anchor ? 1 : 0;
+    while (kept.length > head && kept[head].role === 'tool') {
+        kept.splice(head, 1);
     }
 
     return systemMsg ? [systemMsg, ...kept] : kept;

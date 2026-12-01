@@ -7,7 +7,7 @@
  *
  * @module services/chat-service/chat-tool-selection
  */
-import { detectInstallIntent } from './install-intent';
+import { detectInstallIntent, type InstallTalk } from './install-intent';
 import { INSTALL_TOOL_NAME } from '../../config/install';
 import { CHAT_ALWAYS_ON_TOOL_NAMES } from '../../tools/agent-task-tools';
 import { getActiveChatTurnIntegrations } from './turn-integrations';
@@ -29,8 +29,8 @@ export function selectTurnTools(params: {
     /** 설치한 사용자 MCP 자동 노출분 */
     userMcpAutoOn: ToolDefinition[];
     message?: string;
-    /** 직전 답변 — 설치 후보 목록에서 고르는 턴인지 본다 */
-    previousAnswer?: string;
+    /** 이 대화에서 이어지고 있는 설치 이야기 — 후보 목록에서 고르는 턴인지 본다 */
+    installTalk?: InstallTalk;
     tailWebGround?: boolean;
     /** 산출물을 이 답변에 바로 쓰는 턴 */
     artifactTurn?: boolean;
@@ -95,7 +95,7 @@ export function selectTurnTools(params: {
         }
     }
     // 설치 요청 턴에만 설치 도구를 싣는다 — 상시 노출이 아니고 토글도 없어, 싣지 않으면 모델이 다른 도구로 이탈한다
-    if (detectInstallIntent(msg, params.previousAnswer).expose) {
+    if (detectInstallIntent(msg, params.installTalk).expose) {
         const it = allTools.find((x) => x.function.name === INSTALL_TOOL_NAME);
         if (it && !finalCombined.some((x) => x.function.name === it.function.name)) {
             finalCombined = [...finalCombined, it];

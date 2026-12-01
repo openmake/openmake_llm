@@ -86,9 +86,9 @@ export async function handleChatMessage(
         onSkillApplied: (skillName) => explicitSkillNames.push(skillName),
     });
 
-    // 사용자 언어 감지 — 설정에서 선택한 언어를 우선, 없으면 메시지 기반 자동 감지
+    // 사용자 언어 감지 — 설정에서 선택한 언어를 우선, 없으면 메시지(말이 드러나지 않으면 대화) 기반 자동 감지
     const userLangPreference = (typeof msg.language === 'string' && msg.language.trim()) ? msg.language.trim() as SupportedLanguageCode : undefined;
-    const detectedLang = detectLanguage(languageDetectionInput(rawMessage, message));
+    const detectedLang = detectLanguage(languageDetectionInput(rawMessage, message, history));
     const userLang = userLangPreference || detectedLang.language;
 
     // 통합(add-on) 컨텍스트 참조(예: 고정한 노트북) — 여기서 message 에 주입하지 않는다(주입 시 대화 저장·
@@ -186,7 +186,7 @@ export async function handleChatMessage(
         // 모델의 web_scrape 도구 호출에만 맡기면 비결정적(미호출 시 환각) — 사전 주입으로 보장.
         // 자체 검색·스크래핑으로 URL 을 다루는 모드는 사전 분석을 생략한다(입력 정책 urlPreanalysis=false).
         // 주소를 설치해 달라는 요청은 설치 엔진이 그 주소를 읽는다 — 페이지를 긁지 않는다.
-        const urlContextPromise = inputPolicy.urlPreanalysis && !detectInstallIntent(rawMessage).call
+        const urlContextPromise = inputPolicy.urlPreanalysis && detectInstallIntent(rawMessage).calls.length === 0
             ? buildUrlContext(rawMessage)
             : Promise.resolve('');
 
