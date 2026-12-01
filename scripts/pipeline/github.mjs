@@ -110,6 +110,46 @@ export function metadataRange(base, head) {
     }
     return true;
 }
+// 병합을 기다리게 하지 않는 유일한 검사다(macOS 러너 부족으로 시작도 못 하는 일이 잦다). 이 검사만 예외다.
+const OPTIONAL_WORKFLOW = '.github/workflows/ci-macos.yml';
+// PR·push 검사가 아닌 실행(자동화 자신·예약)은 병합 판단에 넣지 않는다.
+const NON_CHECK_EVENTS = new Set(['workflow_run', 'schedule', 'workflow_dispatch', 'release']);
+const PASSED = new Set(['success', 'skipped', 'neutral']);
+// unstable 을 clean 처럼 다뤄도 되는가: 통과하지 못한 것이 선택 macOS 검사뿐이고, 그것도 시험이 실패한 것이 아니라
+// 대기 중이거나 러너를 받지 못해 시작하지 못했을 때만. iOS·openmake-code 등 다른 검사는 끝나서 통과해야 한다.
+// 읽지 못했거나 목록이 잘렸으면 병합하지 않는다.
+export function onlyOptionalUnfinished(response, sha, jobsOf) {
+    const runs = response?.workflow_runs;
+    if (!Array.isArray(runs) || !runs.length || (response.total_count ?? runs.length) > runs.length) {
+        return false;
+    }
+    const latest = new Map();
+    for (const run of runs) {
+        if (run.head_sha !== sha || NON_CHECK_EVENTS.has(run.event)) {
+            continue;
+        }
+        const key = `${run.path} ${run.event}`;
+        if (!latest.has(key) || latest.get(key).id < run.id) {
+            latest.set(key, run);
+        }
+    }
+    if (!latest.size) {
+        return false;
+    }
+    return [...latest.values()].every(run => {
+        if (PASSED.has(run.conclusion)) {
+            return true;
+        }
+        if (run.path !== OPTIONAL_WORKFLOW) {
+            return false;
+        }
+        if (!run.conclusion) {
+            return true;
+        }
+        const jobs = jobsOf(run.id);
+        return Array.isArray(jobs) && jobs.length > 0 && jobs.every(job => PASSED.has(job.conclusion) || job.conclusion === 'cancelled' && !(job.steps || []).length);
+    });
+}
 // GitHub 은 병합 상태를 조회 시점에 늦게 계산한다 — 직후 조회는 unknown(잠깐 blocked)일 수 있다.
 const MERGEABLE_RETRIES = 6;
 const MERGEABLE_RETRY_MS = 10_000;
@@ -129,6 +169,7 @@ export async function orchestrate(mode, commandGh, wait = sleep) {
     const branch = (name) => api(`branches/${name}`).commit.sha;
     const ci = (sha, event) => latestCI(api(`actions/workflows/ci.yml/runs?head_sha=${sha}&event=${event}&per_page=100`).workflow_runs, sha);
     const pulls = (base, head) => api(`pulls?state=open&base=${base}${head ? `&head=${repo.split('/')[0]}:${head}` : ''}&per_page=100`);
+    const optionalOnly = (sha) => onlyOptionalUnfinished(api(`actions/runs?head_sha=${sha}&per_page=100`), sha, id => api(`actions/runs/${id}/jobs?per_page=100`).jobs);
     const merge = async (pr, sha, expectedBase) => {
         for (let attempt = 0; ; attempt++) {
             const fresh = api(`pulls/${pr.number}`);
@@ -145,9 +186,7 @@ export async function orchestrate(mode, commandGh, wait = sleep) {
                 return;
             }
             const prCI = ci(sha, 'pull_request');
-            // 필수가 아닌 검사가 대기·실패 중이면 GitHub 는 'unstable' 을 준다. 병합은 허용되고
-            // 필수 CI Gate 통과는 위에서 확인했으므로 'clean' 과 같이 취급한다.
-            if (['clean', 'unstable'].includes(fresh.mergeable_state) && prCI) {
+            if (prCI && (fresh.mergeable_state === 'clean' || fresh.mergeable_state === 'unstable' && optionalOnly(sha))) {
                 break;
             }
             // PR CI 미완료는 다음 CI 완료 이벤트가 다시 부른다. dirty·draft 는 기다려도 clean 이 되지 않는다.

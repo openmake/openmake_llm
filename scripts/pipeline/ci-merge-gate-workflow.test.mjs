@@ -17,3 +17,12 @@ test('CI workflow ends with the required gate; macOS fixtures run in a separate 
     assert.match(macos, /push:\s*\n\s+branches: \[main, dev\]/);
     assert.match(macos, /runs-on: macos-latest/);
 });
+
+// 병합은 다른 검사(iOS·openmake-code)의 통과를 기다린다. 그 검사가 CI 보다 늦게 끝나도 다시 불려야 멈추지 않는다.
+test('auto-merge and promote re-evaluate when any gating workflow completes', () => {
+    const names = ['ci.yml', 'ci-macos.yml', 'ios.yml', 'openmake-code.yml'].map(file => /^name: (.+)$/m.exec(read(file))[1].trim());
+    for (const file of ['auto-merge.yml', 'promote.yml']) {
+        const listed = /workflow_run:[\s\S]*?workflows: \[([^\]]+)\]/.exec(read(file))[1].split(',').map(s => s.trim());
+        assert.deepEqual(listed.sort(), [...names].sort(), file);
+    }
+});

@@ -2,7 +2,8 @@
 name: promote
 on:
   workflow_run:
-    workflows: [CI]
+    # CI 보다 늦게 끝나는 검사가 마지막이어도 다시 판단한다(CI 완료에만 걸면 병합이 멈춘다). 이 검사들은 통과해야 병합한다.
+    workflows: [CI, CI macOS, iOS, openmake-code]
     types: [completed]
 permissions:
   contents: read

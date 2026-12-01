@@ -3,7 +3,8 @@ name: auto-merge
 # 예약 실행은 Dependabot PR 을 병합한다 — Dependabot 이 일으킨 CI 의 workflow_run 에는 저장소 비밀값이 오지 않는다.
 on:
   workflow_run:
-    workflows: [CI]
+    # CI 보다 늦게 끝나는 검사가 마지막이어도 다시 판단한다(CI 완료에만 걸면 병합이 멈춘다). 이 검사들은 통과해야 병합한다.
+    workflows: [CI, CI macOS, iOS, openmake-code]
     types: [completed]
   schedule:
     - cron: '17,47 * * * *'
