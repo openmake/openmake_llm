@@ -31,4 +31,10 @@ allow = [
     # copyleft. 수정 없이 링크·배포하며 소스 얻는 방법은 apps/desktop-native/THIRD_PARTY_NOTICES.md 로 알린다(D-231·D-244).
     "MPL-2.0",
 ]
+# 한 크레이트에만 허용한다 — 다른 크레이트가 같은 라이선스로 들어오면 여기서 다시 걸린다.
+exceptions = [
+    # target-lexicon — uniffi_parse_rs → uniffi_bindgen(바인딩 생성기) 아래. 빌드 시점 전용, 배포물 미포함(위 cargo tree 명령 출력에 없음).
+    # LLVM 예외는 Apache-2.0 의 고지 의무를 덜어 주는 추가 허락이다.
+    { crate = "target-lexicon", allow = ["Apache-2.0 WITH LLVM-exception"] },
+]
 confidence-threshold = 0.9
