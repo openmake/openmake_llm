@@ -114,6 +114,26 @@ eq "release: 로컬 브랜치 release" "$(git -C "$TMP/relc" rev-parse --abbrev-
 ok "release: 최신이면 behind 아님" '! release_behind "$TMP/relc"'
 ( cd "$GR" || exit; git -c user.email=t@t -c user.name=t commit -q --allow-empty -m b; git tag v1.11.0 )
 ok "release: 새 태그가 생기면 behind" 'release_behind "$TMP/relc" && [[ "$RELEASE_TAG" == "v1.11.0" ]]'
+# 설치 폴더에서 직접 커밋해 HEAD 가 릴리스보다 앞서거나 갈라지면 백업·배포 전에 멈춘다(빌드·재시작이 되풀이됐다, 2026-12-02).
+ok "release: 뒤처진 설치본은 통과" '( release_ff_guard "$TMP/relc" v1.11.0 )'
+RA="$(env_dir relahead)/llm"; mkdir -p "$(env_dir relahead)"; git clone -q "$GR" "$RA" 2>/dev/null; release_checkout "$RA" v1.11.0; printf 'OMK_TRACK=release\n' > "$RA/.env"
+printf '.env\n' >> "$RA/.git/info/exclude"; printf '#!/bin/sh\necho deploy >> "%s/relahead.calls"\n' "$TMP" > "$RA/openmake_llm.sh"; chmod 755 "$RA/openmake_llm.sh"; printf 'openmake_llm.sh\n' >> "$RA/.git/info/exclude"
+ok "release: 같은 커밋은 통과" '( release_ff_guard "$RA" v1.11.0 )'
+relahead_update() { : > "$TMP/relahead.calls"; ( set -e; load_toolchain() { :; }; env_backup_run() { echo backup >> "$TMP/relahead.calls"; }; dgx_lib_require() { echo dgx >> "$TMP/relahead.calls"; }; dgx_update_sync() { :; }; dgx_update_guard() { :; }; node_runtime_sync() { echo node >> "$TMP/relahead.calls"; }; restore_lockfiles() { :; }; searxng_ensure() { :; }; runtime_images_ensure() { :; }; ops_sandbox_guard() { :; }; dgx_update_apply() { :; }; bench_update() { :; }; cmd_env_update_unlocked relahead --yes "$@" ) >"$TMP/relahead.out" 2>&1; }
+git -C "$RA" -c user.name=t -c user.email=t@e commit -q --allow-empty -m direct; RAH="$(git -C "$RA" rev-parse HEAD)"
+ok "release: 앞선 설치본은 거부" '! ( release_ff_guard "$RA" v1.11.0 ) >/dev/null 2>&1'
+relahead_update && rc=0 || rc=$?
+ok "release: 앞선 설치본 update 는 실패" '[[ $rc -ne 0 ]] && grep -q "이전 커밋이 아닙니다" "$TMP/relahead.out"'
+eq "release: 앞선 설치본 update 는 백업·런타임·배포를 하지 않음" "$(cat "$TMP/relahead.calls")" ""
+relahead_update --redeploy && rc=0 || rc=$?
+eq "release: --redeploy 여도 앞선 설치본은 거부" "$([[ $rc -ne 0 ]] && echo no)|$(cat "$TMP/relahead.calls")|$(git -C "$RA" rev-parse HEAD)" "no||$RAH"
+( cd "$GR" || exit; git -c user.email=t@t -c user.name=t commit -q --allow-empty -m c; git tag v1.12.0 )
+relahead_update && rc=0 || rc=$?
+eq "release: 갈라진 설치본도 백업·배포 전에 거부" "$([[ $rc -ne 0 ]] && echo no)|$(cat "$TMP/relahead.calls")" "no|"
+git -C "$RA" reset -q --hard v1.11.0
+relahead_update && rc=0 || rc=$?
+eq "release: 되돌리면 정상 갱신" "$rc|$(git -C "$RA" rev-parse HEAD)|$(grep -cE '^(backup|deploy)$' "$TMP/relahead.calls")" "0|$(git -C "$GR" rev-parse v1.12.0)|2"
+rm -rf "$(env_dir relahead)"
 
 # ── 백업 위치: 환경 디렉터리 밖이 기본, .env 의 BACKUP_DIR 이 있으면 그쪽 ──
 eq "backup dir 기본" "$(backup_dir staging)" "$OMK_ROOT/backups/staging"
@@ -1143,7 +1163,7 @@ redeploy_probe() { # $1=트랙(release|"") $2=릴리스가 앞섰나(0|1) $3…=
       llm_dir() { echo "$RD"; }; bench_dir() { echo "$TMP/no-bench"; }; load_toolchain() { :; }
       dotenv_get() { [[ "$2" == OMK_TRACK ]] && echo "$RP_TRACK"; return 0; }
       release_behind() { [[ "$RP_BEHIND" == 1 ]]; }; repo_behind() { return 1; }
-      restore_lockfiles() { :; }; searxng_ensure() { :; }; env_backup_run() { :; }; release_gate_enforce() { :; }
+      restore_lockfiles() { :; }; searxng_ensure() { :; }; env_backup_run() { :; }; release_gate_enforce() { :; }; release_ff_guard() { :; }
       runtime_images_ensure() { RUNTIME_CHANGED=0; }; ops_sandbox_guard() { :; }; litellm_dir() { echo "$TMP/no-litellm"; }
       bench_update() { :; }; proxy_dir() { echo "$TMP/no-proxy"; }
       git() { case "$*" in *"merge -q --ff-only"*) return 0 ;; *"rev-parse HEAD"*) echo deadbeef ;; *) command git "$@" ;; esac; }
