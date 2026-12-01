@@ -335,6 +335,35 @@ test('selectRelatedTests excuses only unimported type-only API sources and still
   assert.deepEqual(report.typeOnly, [typesOnly]);
 });
 
+// In band, 1000+ suites pile up in one heap until it runs out (2026-12-01); more workers would share the one test database.
+test('related Jest tests run serially in one worker that the memory limit replaces', async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, realpathSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const { createRequire } = await import('node:module');
+  const { fileURLToPath } = await import('node:url');
+  const { runFeatures } = await import('../../scripts/ci/feature-checks.mjs');
+  const repo = fileURLToPath(new URL('../../', import.meta.url));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'omk-feature-worker-')));
+  try {
+    const source = 'apps/api/src/a.ts', related = join(root, 'apps/api/src/a.test.ts'), ran = join(root, 'ran.json');
+    mkdirSync(join(root, 'apps/api/src'), { recursive: true });
+    mkdirSync(join(root, 'node_modules/jest/bin'), { recursive: true });
+    writeFileSync(join(root, source), 'export const a = 1;\n');
+    writeFileSync(join(root, 'node_modules/jest/bin/jest.js'), `const fs = require('node:fs'); const args = process.argv.slice(2); const related = ${JSON.stringify(related)};
+if (args.includes('--listTests')) { console.log(JSON.stringify([related])); process.exit(0); }
+fs.writeFileSync(${JSON.stringify(ran)}, JSON.stringify(args));
+fs.writeFileSync(args[args.indexOf('--outputFile') + 1], JSON.stringify({ testResults: [{ name: related, assertionResults: [{ status: 'passed' }] }] }));
+`);
+    runFeatures([source], { cwd: root, stdio: 'ignore', env: childEnv, log: () => {} });
+    const args = JSON.parse(readFileSync(ran, 'utf8'));
+    assert.equal(args.includes('--maxWorkers=1'), true);
+    assert.equal(args.includes('--runInBand') || args.includes('-i'), false);
+    assert.equal(args.at(-1), related);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+  assert.ok(createRequire(import.meta.url)(join(repo, 'apps/api/jest.config.js')).workerIdleMemoryLimit);
+});
+
 // Same exemption against a real Jest graph: the broad `--testMatch` importer discovery (not a stub) decides it.
 test('selectRelatedTests with real Jest fails a type module imported by untested code and excuses an unreferenced one', async () => {
   const { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync, realpathSync, existsSync } = await import('node:fs');

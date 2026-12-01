@@ -17,6 +17,7 @@
 import { INSTRUCTION_MAX_CHARS } from '../config/runtime-limits';
 import { createLogger } from '../utils/logger';
 import { getSkillRuntime } from '../runtime-ports/skill-runtime';
+import { spokenText, type SpokenTurn } from './conversation-language';
 
 const logger = createLogger('SlashCommand');
 
@@ -117,13 +118,15 @@ export function stripSlashEnvelope(text: string): string {
  * 확장문으로 감지하면 **스킬 본문 언어가 사용자 질문 언어를 덮는다** — 영어 스킬을
  * 한국어로 호출하면 en(0.80) 으로 판정돼 답변이 영어로 나간다(실측). 그렇다고 원문을
  * 그대로 쓰면 `/slug` 만 친 경우 ASCII 슬러그를 보고 영어로 판정한다(반대 위험).
- * → 슬러그 뒤 인자가 있으면 **인자만**, 없으면 확장문(스킬 본문이 유일한 언어 신호).
- * 슬래시가 아니면 원문 그대로.
+ * → 슬러그 뒤 인자가 있으면 **인자만**. 슬래시가 아니면 원문 그대로.
+ *
+ * 그렇게 고른 글에 말이 드러나지 않으면("2"·"ok"·슬러그만) 대화 이력의 말을 따르고,
+ * 이력도 없으면 확장문(스킬 본문이 유일한 언어 신호)을 쓴다.
  */
-export function languageDetectionInput(rawMessage: string, expandedMessage: string): string {
+export function languageDetectionInput(rawMessage: string, expandedMessage: string, history?: readonly SpokenTurn[]): string {
     const parsed = parseSlashCommand(rawMessage);
-    if (!parsed) return rawMessage;
-    return parsed.rest || expandedMessage;
+    const said = parsed ? parsed.rest : rawMessage;
+    return spokenText(said, history) ?? (said || expandedMessage);
 }
 
 export function buildAugmentedMessage(skill: SlashSkill, rest: string): string {

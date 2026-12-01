@@ -42,6 +42,7 @@ describe('POST /servers/:id/oauth/start — 시작하지 못했을 때', () => {
         ['등록 주소 없음', rejected(404, 'Not Found'), 'MCP_SIGN_IN_UNSUPPORTED'],
         ['자동 등록을 받지 않는 인가 서버', new Error('Incompatible auth server: does not support dynamic client registration'), 'MCP_SIGN_IN_UNSUPPORTED'],
         ['등록 서버 장애', rejected(503, PAGE), 'MCP_SIGN_IN_FAILED'],
+        ['등록 요청이 너무 잦음', rejected(429, 'slow down'), 'MCP_SIGN_IN_FAILED'],
         ['연결 실패', new TypeError('fetch failed'), 'MCP_SIGN_IN_UNREACHABLE'],
         ['시간 초과', new Error('The operation timed out'), 'MCP_SIGN_IN_UNREACHABLE'],
         ['그 밖', new Error(`unexpected ${PAGE}`), 'MCP_SIGN_IN_FAILED'],

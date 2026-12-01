@@ -23,7 +23,7 @@ import {
     PLAN_INTENT_PATTERNS, CHAT_ASK_USER,
 } from '../../config/runtime-limits';
 import { INSTALL_TOOL_NAME } from '../../config/install';
-import { detectInstallIntent, previousAnswerOf } from './install-intent';
+import { detectInstallIntent, installTalkOf } from './install-intent';
 import { buildChatDelegateTool } from './chat-delegate';
 import { buildAskUserTool } from './ask-user';
 import { buildSpawnAgentsTool } from '../agent-spawn/spawn-agents';
@@ -68,8 +68,8 @@ interface ExternalToolPlan {
     tools: ToolDefinition[];
     /** 첫 턴 tool_choice 강제 대상 (통합 의도 > web_search 우선순위). */
     forcedFirstTurnToolName?: string;
-    /** 요청이 이 호출 하나로 정해진 턴 — 모델을 부르지 않고 먼저 실행한다 */
-    presetToolCall?: { name: string; args: Record<string, unknown> };
+    /** 요청이 이 호출들로 정해진 턴 — 모델을 부르지 않고 먼저 실행한다. 없으면 빈 배열 */
+    presetToolCalls: ReadonlyArray<{ name: string; args: Record<string, unknown> }>;
 }
 
 /**
@@ -141,15 +141,15 @@ export function buildExternalToolPlan(params: {
         logger.info(`[Artifact] 명시적 아티팩트 요청 감지 — distractor 도구${orchestration.taskDelegate ? '·delegate_agent_task' : ''} 억제 (잔여 도구 ${tools.length}종)`);
     }
     // 주소를 설치해 달라는 턴이면 설치 도구를 쓴다 — 노출만 하면 모델이 다른 도구(스크래핑·파일)로 이탈한다.
-    // 설치 하나뿐인 요청은 모델을 거치지 않고 바로 부른다. 도구는 확인할 계획만 만들고 설치는 사용자가 누를 때 된다.
+    // 설치뿐인 요청은 모델을 거치지 않고 바로 부른다. 도구는 확인할 계획만 만들고 설치는 사용자가 누를 때 된다.
     // 아래의 강제보다 먼저 본다 — 주소 속 단어(…-websearch)가 다른 도구를 부르지 않게.
-    const install = detectInstallIntent(req.message, previousAnswerOf(req.history));
-    const presetToolCall = install.call && allowedTools.some((t) => t.function.name === INSTALL_TOOL_NAME)
-        ? { name: INSTALL_TOOL_NAME, args: { ...install.call } }
-        : undefined;
+    const install = detectInstallIntent(req.message, installTalkOf(req.history));
+    const presetToolCalls = allowedTools.some((t) => t.function.name === INSTALL_TOOL_NAME)
+        ? install.calls.map((args) => ({ name: INSTALL_TOOL_NAME, args: { ...args } }))
+        : [];
     const forcedInstallToolName = install.force ? tools.find((t) => t.function.name === INSTALL_TOOL_NAME)?.function.name : undefined;
-    if (presetToolCall) {
-        logger.info(`[Install] 설치만 요청한 턴 — ${INSTALL_TOOL_NAME} 을 바로 부른다`);
+    if (presetToolCalls.length > 0) {
+        logger.info(`[Install] 설치만 요청한 턴 — ${INSTALL_TOOL_NAME} 을 바로 부른다 (${presetToolCalls.length}건)`);
     } else if (forcedInstallToolName) {
         logger.info(`[Install] 주소 설치 요청 — 첫 턴 tool_choice 강제: ${INSTALL_TOOL_NAME}`);
     }
@@ -193,6 +193,6 @@ export function buildExternalToolPlan(params: {
     return {
         tools,
         ...(forcedFirstTurnToolName ? { forcedFirstTurnToolName } : {}),
-        ...(presetToolCall ? { presetToolCall } : {}),
+        presetToolCalls,
     };
 }

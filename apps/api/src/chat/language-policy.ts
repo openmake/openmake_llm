@@ -480,6 +480,12 @@ function hasEnglishFunctionWord(text: string): boolean {
     });
 }
 
+/** 첫 낱말이 영어 명령문을 여는 말인가 */
+function startsInEnglish(text: string): boolean {
+    const first = /^\P{L}*([A-Za-z]+)/u.exec(text)?.[1];
+    return first !== undefined && ENGLISH_OPENERS.has(first.toLowerCase());
+}
+
 /** 마지막 글자의 말 — 숫자·기호·이모지는 건너뛴다. 한·일·중 글자가 아니면 null */
 function closingLanguage(text: string): 'ko' | 'ja' | 'zh' | null {
     let end = text.length - 1;
@@ -501,9 +507,7 @@ function mixedSentenceLanguage(text: string): 'ko' | 'ja' | 'zh' | null {
     if (hasEnglishFunctionWord(text) || detectLatinSubLanguage(text) !== 'en') return null;
     if (REQUEST_PHRASES.ko.test(text)) return 'ko';
     if (REQUEST_PHRASES.zh.test(text) && text.search(LANGUAGE_PATTERNS.ja) < 0) return 'zh';
-    const opener = /^\P{L}*([A-Za-z]+)/u.exec(text)?.[1];
-    if (opener && ENGLISH_OPENERS.has(opener.toLowerCase())) return null;
-    return closingLanguage(text);
+    return startsInEnglish(text) ? null : closingLanguage(text);
 }
 
 /**
@@ -630,6 +634,18 @@ export function detectLanguage(text: string): LanguageDetectionResult {
             processedLength
         };
     }
+}
+
+/** 라틴 낱말 하나 — 발음 기호가 있어도 이름·용어일 뿐이다("Mönchengladbach") */
+const LATIN_WORD_RE = /^[\p{Script=Latin}\p{N}'’._-]+$/u;
+
+/** 글에 말이 드러나는가 — 숫자·주소와 이름·용어의 나열("2" · "docs, blog" · "React Native")은 어느 말로 이야기하면서도 쓴다 */
+export function showsLanguage(text: string): boolean {
+    const { language, confidence, method } = detectLanguage(text);
+    const said = preprocessTextForLanguageDetection(text);
+    if (method === 'fallback' || LATIN_WORD_RE.test(said)) return false;
+    if (language !== 'en' && confidence >= DEFAULT_LANGUAGE_POLICY.minConfidenceThreshold) return true;
+    return hasEnglishFunctionWord(said) || startsInEnglish(said);
 }
 
 /**

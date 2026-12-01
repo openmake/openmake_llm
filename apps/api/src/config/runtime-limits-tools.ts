@@ -405,6 +405,15 @@ export const AGENT_TASK_INTENT_PATTERNS: readonly RegExp[] = [
 export const MCP_PROGRESSIVE_DISCLOSURE_ENABLED =
     process.env.MCP_PROGRESSIVE_DISCLOSURE_ENABLED !== 'false';
 
+/** 연결한 서비스나 다른 곳의 자료를 쓰라는 표현 — 서버가 아직 붙는 중이어도 메타 도구를 싣는다. */
+export const MCP_USE_INTENT_PATTERNS: readonly RegExp[] = [
+    /\bmcp\b|커넥터|connector|konnektor|コネクタ|连接器/i,
+    /(연동|연결)(된|한|해|돼)/,
+    /(에서|から|从)[^\n.?!。？！]{0,20}(가져|불러|읽|찾아|조회|取得|読|探|获取|读取|查)/,
+    /\b(fetch|pull|load|import|read|get)\b[^\n.?!]{0,40}\bfrom\b/i,
+    /\b(hole?|lade|lies|importiere|rufe?)\b[^\n.?!]{0,40}\b(aus|von)\b/i,
+];
+
 /**
  * 외부 MCP 도구 스키마에서 LLM 에게 숨기고 호출 인자에서도 걷어낼 인자 이름.
  * 호스트 연동 프로토콜용 불투명 값이라 모델이 지어내면 서버가 요청을 거절한다 — open-design 의

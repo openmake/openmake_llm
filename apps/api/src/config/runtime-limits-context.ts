@@ -223,6 +223,8 @@ export const LANGUAGE_THRESHOLDS = {
     SHORT_TEXT_LENGTH: 10,
     /** 짧은 텍스트 판별 임계값 (request-handler, language-resolver, context-engineering) */
     SHORT_TEXT_LENGTH_EXTENDED: 20,
+    /** 메시지에 말이 드러나지 않을 때 거슬러 보는 대화 이력 수 — 이력은 클라이언트가 보낸 값일 수 있다 */
+    HISTORY_LOOKBACK: 100,
 } as const;
 
 // ============================================

@@ -117,6 +117,7 @@ const BUILD_ONLY_UNIFFI: &[&str] = &[
     "uniffi_internal_macros",
     "uniffi_macros",
     "uniffi_meta",
+    "uniffi_parse_rs",
     "uniffi_udl",
 ];
 

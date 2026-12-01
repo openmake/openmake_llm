@@ -8,7 +8,7 @@
 import { buildExternalToolPlan } from '../external-tool-plan';
 import { runExternalStream } from '../external-provider';
 import { buildSubagentTools } from '../chat-delegate';
-import { ASK_USER_TOOL_NAME, buildAskUserTool, findAskUserCall, formatAskUserQuestion } from '../ask-user';
+import { ASK_USER_NOT_A_QUESTION, ASK_USER_TOOL_NAME, buildAskUserTool, findAskUserCall, formatAskUserQuestion } from '../ask-user';
 import { CHAT_ASK_USER } from '../../../config/runtime-limits';
 import type { ChatMessageRequest } from '../../chat-service-types';
 import type { ResolvedProvider } from '../../../providers/provider-router';
@@ -59,6 +59,17 @@ describe('formatAskUserQuestion / findAskUserCall', () => {
         expect(formatAskUserQuestion(null)).toBe('');
         expect(findAskUserCall([{ id: '1', name: ASK_USER_TOOL_NAME, args: { question: '' } }])).toBeUndefined();
         expect(findAskUserCall([{ id: '1', name: 'web_search', args: { query: 'q' } }])).toBeUndefined();
+    });
+
+    const isSent = (question: string) => findAskUserCall([{ id: '1', name: ASK_USER_TOOL_NAME, args: { question } }]) !== undefined;
+
+    it.each(['어느 도시인가요?', 'どの都市ですか？', '형식을 골라 주세요.\n1. 표\n2. 차트', '고르세요\n- 밝게\n- 어둡게'])('질문으로 본다: %s', (question) => {
+        expect(isSent(question)).toBe(true);
+    });
+
+    // 로컬 모델이 물을 것 없이 부를 때 실제로 보낸 글 (2026-12-01 staging·실측)
+    it.each(['테스트', 'test', '불필요 — 바로 작성하겠습니다.', '1. 하나뿐'])('질문이 아니다: %s', (question) => {
+        expect(isSent(question)).toBe(false);
     });
 });
 
@@ -122,6 +133,41 @@ describe('runExternalStream — ask_user 호출은 질문으로 턴을 끝낸다
         expect(streamChat).toHaveBeenCalledTimes(1);
         expect(out).toBe('미국은 시간대가 여러 개입니다.\n\n어느 도시 기준으로 할까요?\n1. 뉴욕\n2. 로스앤젤레스');
         expect(tokens.join('')).toBe(out);
+    });
+
+    const artifact = '<artifact id="clock" kind="html" title="시계"><html></html></artifact>';
+    const placeholder = { id: 'c1', name: ASK_USER_TOOL_NAME, args: { question: '테스트' } };
+    /** 첫 호출에 toolCalls 를, 그다음에 산출물을 낸다 — 보낸 요청을 모아 돌려준다 */
+    async function runAfter(toolCalls: Array<{ id: string; name: string; args: unknown }>) {
+        const sent: Array<{ tools: number; messages: Array<{ role: string; content: string; tool_name?: string }> }> = [];
+        const streamChat = jest.fn<ReturnType<StreamImpl>, Parameters<StreamImpl>>(async (opts, cb) => {
+            sent.push({ tools: opts.tools?.length ?? 0, messages: [...opts.messages] as never });
+            if (sent.length === 1) return { content: '', toolCalls, usage: {}, finishReason: 'tool_calls' };
+            cb.onToken?.(artifact);
+            return { content: artifact, toolCalls: [], usage: {}, finishReason: 'stop' };
+        });
+        const tokens: string[] = [];
+        const out = await runExternalStream(deps, makeResolved(streamChat), req, (t) => { if (t) tokens.push(t); });
+        return { sent, out, shown: tokens.join('') };
+    }
+
+    it('질문이 아닌 글로만 부르면 그 호출을 버리고, 같은 요청을 도구 없이 다시 쓰게 한다', async () => {
+        const { sent, out, shown } = await runAfter([placeholder]);
+        expect(sent).toHaveLength(2);
+        expect(sent[0].tools).toBeGreaterThan(0);
+        expect(sent[1]).toEqual({ tools: 0, messages: sent[0].messages });
+        expect(out).toBe(artifact);
+        expect(shown).toBe(artifact);
+    });
+
+    it('다른 도구와 함께 부르면 다른 도구는 실행하고, 그 글은 화면에 내보내지 않는다', async () => {
+        const { sent, out, shown } = await runAfter([placeholder, { id: 'c2', name: 'web_search', args: { query: '시간대' } }]);
+        const results = sent[1].messages.filter((m) => m.role === 'tool');
+        expect(sent[1].tools).toBeGreaterThan(0);
+        expect(results.map((m) => m.tool_name)).toEqual([ASK_USER_TOOL_NAME, 'web_search']);
+        expect(results[0].content).toContain(ASK_USER_NOT_A_QUESTION);
+        expect(out).toBe(artifact);
+        expect(shown).toBe(artifact);
     });
 
     it('본문 없이 질문만 오면 구분 개행 없이 질문이 곧 답변이다', async () => {

@@ -191,7 +191,8 @@ export class ChatService {
 
         // 상시 노출·의도 턴 강제 포함은 순수 함수로(F26.2 — 도구 선택 평가가 같은 판정을 쓴다)
         const finalCombined = selectTurnTools({
-            allTools, merged, userMcpAutoOn, message: reqCtx.message, previousAnswer: reqCtx.previousAnswer, tailWebGround: reqCtx.tailWebGround,
+            allTools, merged, userMcpAutoOn, message: reqCtx.message, installTalk: reqCtx.installTalk, tailWebGround: reqCtx.tailWebGround,
+            artifactTurn: reqCtx.artifactTurn,
         });
         const tools = await this.applySkillCatalog(finalCombined, allTools, reqCtx);
         // 내부 전용 턴(반출 관문) — 자료를 밖으로 보내는 도구는 노출하지 않는다(실행 게이트는 tool-dispatch 가 따로 막는다).

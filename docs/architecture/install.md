@@ -32,7 +32,7 @@
 
 진입점은 `service`(`InstallService`)다. API 는 `routes/install.routes.ts`(`/api/install/plans*`), 채팅 도구는 `tools/install-tool.ts`(`install_extension`), 화면 응답 모양은 `view`, 채팅 답변은 `answer`.
 
-확인 링크는 모델이 옮겨 적지 않는다. 도구가 `MCPToolResult.answer` 로 낸 조각을 채팅은 답변 끝에, 에이전트 작업은 결과 끝에 붙인다(`services/agent-task/tool-answers` — 재개·압축·이어가기를 지나도 남는다). 비공개 원본의 접근 토큰은 설치 화면에서만 받는다 — 토큰이 필요할 수 있는 거절(`config/install.ts` `INSTALL_ACCESS_CODES`)은 채팅에 설치 화면 링크를 낸다.
+확인 링크는 모델이 옮겨 적지 않는다. 도구가 `MCPToolResult.answer` 로 낸 조각을 채팅은 답변 끝에, 에이전트 작업은 결과 끝에 붙인다(`services/agent-task/tool-answers` — 재개·압축·이어가기를 지나도 남는다). 다음 턴의 모델에게는 그 답변을 글이 아니라 도구를 부른 턴으로 되살려 보낸다(`services/chat-service/external-messages`, `answer` `splitInstallAnswer`). 글로만 남기면 모델이 도구를 부르지 않고 그 글을 흉내 내 없는 계획의 링크를 지어낸다 — 확인 링크의 `?address=…&choice=…` 는 그 호출을 되살리는 데 쓴다. 비공개 원본의 접근 토큰은 설치 화면에서만 받는다 — 토큰이 필요할 수 있는 거절(`config/install.ts` `INSTALL_ACCESS_CODES`)은 채팅에 설치 화면 링크를 낸다.
 
 ## 3. 받는 주소
 

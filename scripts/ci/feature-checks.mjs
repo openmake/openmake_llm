@@ -159,7 +159,9 @@ export function runFeatures(files, options = {}) {
     const temporary = mkdtempSync(resolve(tmpdir(), 'omk-feature-jest-'));
     try {
       const report = resolve(temporary, 'report.json');
-      run(process.execPath, [resolve(root, 'node_modules/jest/bin/jest.js'), '--config', 'apps/api/jest.config.js', '--runInBand', '--json', '--outputFile', report, '--runTestsByPath', ...tests]);
+      // Serial (the files share one test database), but in a worker that jest.config's workerIdleMemoryLimit replaces:
+      // in band, the memory of 1000+ suites piles up in one process until the heap limit kills it.
+      run(process.execPath, [resolve(root, 'node_modules/jest/bin/jest.js'), '--config', 'apps/api/jest.config.js', '--maxWorkers=1', '--json', '--outputFile', report, '--runTestsByPath', ...tests]);
       assertExecuted(related, JSON.parse(readFileSync(report)));
     } finally { rmSync(temporary, { recursive: true, force: true }); }
   }
