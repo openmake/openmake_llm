@@ -1,53 +1,46 @@
 /**
- * 멀티에이전트 토론(Discussion) 회귀 스모크 E2E
+ * 채팅 모드(토론) 스모크 E2E — 요청의 `modes` 로 켠 모드가 턴을 가져가 토론 결과를 SSE 로 돌려주는지 본다.
  *
- * 목적: fan-out 동시성 상한 보강(`DISCUSSION_MAX_PARALLEL_AGENTS`, 기본 5) 적용 후에도
- *       토론 모드가 end-to-end 로 정상 동작(멀티에이전트 → 합성 → 응답)하는지 확인.
+ * - 답의 내용은 보지 않는다. 고정 응답 모델(CI 의 dev 점검)과 실제 모델 어느 쪽에서도 돈다(실제 모델이면 수 분).
+ * - 동시 실행 상한 같은 엔진 내부 동작은 단위 시험(apps/api/src/addons/discussion/__tests__)이 검증한다.
+ * - 토론은 근거 수집으로 웹 검색을 한 번 부른다 — 실패하거나 0건이어도 근거 없이 끝까지 간다.
  *
- * 범위 주의:
- * - 이 테스트는 "토론이 여전히 정상 작동"하는 **회귀 스모크**입니다.
- *   동시성 상한 값 자체(라운드 내 in-flight ≤ cap)는 서버 내부 동작이라 브라우저로 관측 불가하며,
- *   `backend/api/src/__tests__/discussion-engine.test.ts` 의 단위 테스트가 검증합니다.
- * - 실제 vLLM(LLM 백엔드)을 호출합니다 → 토큰 소비 + 수 분 소요.
- *   **반드시 변경분이 반영된 서버(rebuild + restart 이후)에 대해 실행**해야 의미가 있습니다.
+ * 실행:
+ *   PW_TEST_BASE_URL=http://localhost:52418 npx playwright test tests/e2e/discussion-smoke.spec.ts --project=chromium
+ *   (TEST_DATABASE_URL 은 tests/e2e/.env.e2e 또는 셸 — 이름이 _test 로 끝나는 격리 DB, 사용자 정리용)
  *
- * 트리거: POST /api/chat/stream (SSE) + { discussionMode: true }
- * 인증:   Pro 이상 등급 필요 → signupUser({ promoteAdmin: true })로 enterprise 승격
+ * CSRF: 서버 기본값(enforce)에서도 돌도록 쿠키 인증 요청에 Double-Submit 토큰을 붙인다(e2e-account).
  */
 
 import { test, expect } from '@playwright/test';
-import { signupUser, deleteUser, type GdprUserFixture } from './helpers/gdpr-fixtures';
+import { deleteUser } from './helpers/gdpr-fixtures';
+import { signupE2eAccount, type E2eAccount } from './helpers/e2e-account';
 
 const DISCUSSION_TIMEOUT_MS = 5 * 60 * 1000; // 토론은 다수 LLM 호출 → 넉넉한 타임아웃
+const TEST_PW = 'DiscussionE2E!2026';
 
-// REST /api/chat/stream 은 model 필수 (빈 model 자동 선택은 WS 경로 전용).
-// env 우선, 미설정 시 기본 카탈로그 모델 fallback.
-const MODEL = process.env.LLM_DEFAULT_MODEL || 'qwen3.6-35b-a3b';
+// 토론 결과 본문의 제목(addons/discussion/format.ts) — 이것이 있어야 일반 채팅이 아니라 토론이 답한 것이다.
+const DISCUSSION_RESULT_HEADING = '멀티 에이전트 토론 결과';
 
-test.describe('멀티에이전트 토론 회귀 스모크', () => {
-    let user: GdprUserFixture;
+test.describe('채팅 모드(토론) 스모크', () => {
+    let user: E2eAccount | undefined;
 
-    test.beforeAll(async ({ request }) => {
-        // 토론은 Pro 이상 등급 전용 → enterprise 로 승격된 유저 생성
-        user = await signupUser(request, { promoteAdmin: true });
+    test.beforeAll(async ({ baseURL }) => {
+        user = await signupE2eAccount(baseURL, { prefix: 'e2e-discussion', password: TEST_PW });
     });
 
     test.afterAll(async () => {
         if (user) await deleteUser(user.userId);
     });
 
-    test('discussionMode=true 요청이 에러 없이 토론 결과를 스트리밍한다', async ({ request }) => {
+    test('modes.discussion 요청이 에러 없이 토론 결과를 스트리밍한다', async ({ request }) => {
         test.setTimeout(DISCUSSION_TIMEOUT_MS);
 
         const resp = await request.post('/api/chat/stream', {
-            headers: {
-                cookie: user.cookies,
-                'content-type': 'application/json',
-            },
+            headers: user!.headers,
             data: {
                 message: '원격 근무와 사무실 근무 중 무엇이 팀 생산성에 더 유리한가?',
-                model: MODEL,
-                discussionMode: true,
+                modes: { discussion: true },
             },
             timeout: DISCUSSION_TIMEOUT_MS,
         });
@@ -79,11 +72,12 @@ test.describe('멀티에이전트 토론 회귀 스모크', () => {
         const doneEvent = events.find(e => e.done === true);
         expect(doneEvent, '완료(done:true) 이벤트가 수신되지 않음').toBeDefined();
 
-        // 3) 토론 산출물(토큰 누적 텍스트)이 의미 있는 길이여야 함
+        // 3) 토론이 답해야 하고(일반 채팅·토론 실패 안내가 아님) 산출물이 의미 있는 길이여야 함
         const fullText = events
             .filter(e => typeof e.token === 'string')
             .map(e => e.token as string)
             .join('');
+        expect(fullText).toContain(DISCUSSION_RESULT_HEADING);
         expect(fullText.length).toBeGreaterThan(200);
 
         // 4) 세션이 생성되어야 함 (DB 기록 확인)

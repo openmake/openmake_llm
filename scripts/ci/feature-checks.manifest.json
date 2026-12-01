@@ -212,6 +212,9 @@
   ],
   "e2e": {
     "specs": {
+      "tests/e2e/discussion-smoke.spec.ts": {
+        "target": "api"
+      },
       "tests/e2e/pipeline-basic.spec.ts": {
         "target": "api"
       }
