@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.159.2](https://github.com/openmake/openmake_llm/compare/v1.159.1...v1.159.2) (2026-12-01)
+
+
+### ♻️ 리팩터링
+
+* **chat:** 채팅 모드의 구 요청 필드·진행 이벤트·응답 필드를 없앤다 ([4f96610](https://github.com/openmake/openmake_llm/commit/4f966109ddbded30719bd224876c7e99cb5b8667))
+
 ## [1.159.1](https://github.com/openmake/openmake_llm/compare/v1.159.0...v1.159.1) (2026-12-01)
 
 
