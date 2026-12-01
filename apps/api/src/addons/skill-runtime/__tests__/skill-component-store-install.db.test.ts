@@ -64,7 +64,7 @@ describeOrSkip('skillComponentStore — 설치 연산', () => {
         const { id } = await store.insertInstalled(input());
         const rows = await store.listInstalled(EXT);
         expect(rows).toEqual([{
-            id, name: 'alpha', status: 'active', componentId: 'skill:skills/alpha/SKILL.md', fingerprint: installedSkillFingerprint(input()), toolBindings: [],
+            id, name: 'alpha', status: 'active', componentId: 'skill:skills/alpha/SKILL.md', fingerprint: installedSkillFingerprint(input()), toolBindings: [], uploadedVersions: {},
         }]);
         const manifest = (await pool.query(`SELECT version, prompt_md, checksum FROM skill_manifests WHERE id = $1`, [id])).rows;
         expect(manifest).toEqual([{ version: '1.0.0', prompt_md: '# alpha\n\n본문', checksum: 'c1' }]);

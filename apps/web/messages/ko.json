@@ -2899,6 +2899,7 @@
       "TEMPLATE_TRANSPORT_UNSUPPORTED": "이 항목은 더 이상 지원하지 않는 연결 방식(SSE)을 써서 설치할 수 없습니다.",
       "TEMPLATE_NOT_ALLOWED": "조직에서 허용하지 않은 카탈로그 항목입니다.",
       "SKILL_FILE_TOO_LARGE": "스킬 파일이 너무 큽니다.",
+      "SKILL_VERSION_EXISTS": "같은 버전을 이미 다른 내용으로 올렸습니다. 파일의 version 을 올려 다시 올려 주세요.",
       "SKILL_FILE_INVALID": "스킬 파일을 읽을 수 없습니다. 맨 앞의 설정 부분(YAML)에 이름과 설명이 있는지 확인해 주세요.",
       "UPLOAD_NOT_STORED": "올린 파일은 저장하지 않으므로 다시 확인할 수 없습니다. 스킬 라이브러리에서 파일을 다시 올려 주세요.",
       "SKILL_MCP_BUNDLES_IGNORED": "스킬에 적힌 MCP 서버는 연결하지 않습니다. 필요하면 따로 설치하세요({detail})."

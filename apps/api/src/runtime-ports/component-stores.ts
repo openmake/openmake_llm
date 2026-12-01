@@ -100,6 +100,8 @@ export interface InstalledSkillRow {
     fingerprint: string;
     /** 저장된 도구 사용 규칙(도구 이름순) */
     toolBindings: SkillToolBinding[];
+    /** 올린 적 있는 판 → 그때의 내용(올린 파일로 설치한 스킬만) */
+    uploadedVersions: Record<string, string>;
 }
 
 export interface SkillComponentStore extends ExtensionLinkedStore {

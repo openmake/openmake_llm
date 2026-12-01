@@ -2899,6 +2899,7 @@
       "TEMPLATE_TRANSPORT_UNSUPPORTED": "此项使用已不再支持的连接方式（SSE），无法安装。",
       "TEMPLATE_NOT_ALLOWED": "您的组织不允许使用此目录项。",
       "SKILL_FILE_TOO_LARGE": "技能文件过大。",
+      "SKILL_VERSION_EXISTS": "此版本已以不同内容上传过。请提高文件中的 version 后重新上传。",
       "SKILL_FILE_INVALID": "无法读取技能文件。请确认开头的设置（YAML）包含名称和描述。",
       "UPLOAD_NOT_STORED": "上传的文件不会保存，因此无法再次检查。请从技能库重新上传文件。",
       "SKILL_MCP_BUNDLES_IGNORED": "不会连接技能中列出的 MCP 服务器。如有需要请单独安装（{detail}）。"

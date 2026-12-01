@@ -418,7 +418,7 @@ it.each(['GITHUB_RATE_LIMITED', 'UPSTREAM_FETCH_FAIL', 'ARCHIVE_FETCH_FAIL', 'OC
 });
 
 describe('업데이트', () => {
-    const skillRow = (over: Partial<InstalledSkillRow>): InstalledSkillRow => ({ id: 'sk-1', name: 'a', status: 'active', componentId: 'skill:skills/a/SKILL.md', fingerprint: 'old', toolBindings: [], ...over });
+    const skillRow = (over: Partial<InstalledSkillRow>): InstalledSkillRow => ({ id: 'sk-1', name: 'a', status: 'active', componentId: 'skill:skills/a/SKILL.md', fingerprint: 'old', toolBindings: [], uploadedVersions: {}, ...over });
     const mcpRow = (over: Partial<InstalledMcpServerRow>): InstalledMcpServerRow => ({
         id: 'm-1', name: 's', status: 'active', enabled: true, serverKey: 's', transport: 'stdio', command: 'npx', args: ['-y', 'pkg@1.0.0'], url: null, env: { API_KEY: 'stored' }, sandboxNetwork: 'full', offByPermission: false, ...over,
     });

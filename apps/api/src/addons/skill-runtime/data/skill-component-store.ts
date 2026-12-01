@@ -105,14 +105,14 @@ export function skillComponentStore(db: StoreDb): SkillComponentStore {
         },
 
         async listInstalled(extensionId) {
-            const r = await db.query<{ id: string; name: string; status: string; component_id: string | null; fingerprint: string; bindings: SkillToolBinding[] }>(
-                `SELECT s.id, s.name, s.status, s.manifest_meta->>'componentId' AS component_id, ${SKILL_FINGERPRINT_SQL} AS fingerprint,
+            const r = await db.query<{ id: string; name: string; status: string; component_id: string | null; fingerprint: string; bindings: SkillToolBinding[]; uploaded: Record<string, string> | null }>(
+                `SELECT s.id, s.name, s.status, s.manifest_meta->>'componentId' AS component_id, s.manifest_meta->'uploadedVersions' AS uploaded, ${SKILL_FINGERPRINT_SQL} AS fingerprint,
                         COALESCE((SELECT json_agg(json_build_object('toolName', b.tool_name, 'mode', b.binding_mode, 'argsSchema', b.args_schema_json) ORDER BY b.tool_name COLLATE "C")
                                     FROM skill_tool_bindings b WHERE b.skill_id = s.id), '[]'::json) AS bindings
                    FROM agent_skills s WHERE s.extension_id = $1 ORDER BY s.name, s.id`,
                 [extensionId],
             );
-            return r.rows.map((x) => ({ id: x.id, name: x.name, status: x.status, componentId: x.component_id, fingerprint: x.fingerprint, toolBindings: x.bindings }));
+            return r.rows.map((x) => ({ id: x.id, name: x.name, status: x.status, componentId: x.component_id, fingerprint: x.fingerprint, toolBindings: x.bindings, uploadedVersions: x.uploaded ?? {} }));
         },
 
         async removeByIds(ids) {

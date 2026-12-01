@@ -10,6 +10,7 @@ import { discoverMarkdownComponents, discoverSkillPaths, symlinkedSkillPaths } f
 import { commandFileToSkillMarkdown } from '../agents/git-ingest/plugin-component-compat';
 import { INSTALL_PLAN, UNVERSIONED } from '../config/install';
 import { SKILL_ASSET_LIMITS } from '../config/skill-compat';
+import { InstallError } from '../errors/install.error';
 import { installedSkillFingerprint, type InstalledSkillRow, type SkillToolBinding } from '../runtime-ports/component-stores';
 import { publicSourceUrl } from '../services/extensions/source-policy';
 import { capListed, componentProblem, defaultSelected, keptNotes, mapConcurrent, readBody, toNotice, type PlanContext } from './plan-context';
@@ -146,6 +147,17 @@ function declaredBindings(declared: ReadonlyArray<{ tool_name: string; mode: Ski
     return [...byTool.values()].sort((a, b) => Buffer.compare(Buffer.from(a.toolName), Buffer.from(b.toolName)));
 }
 
+/** 올린 파일 — 한 판의 내용은 하나다. 고치려면 판을 올린다(판을 적지 않은 파일은 기본 판) */
+function uploadedVersions(parsed: PreparedSkill, row: InstalledSkillRow | null): Record<string, string> {
+    const { manifest, prompt_md } = parsed.validation;
+    const seen = row?.uploadedVersions ?? {};
+    const content = sha256(JSON.stringify([manifest, prompt_md]));
+    if (seen[manifest.version] !== undefined && seen[manifest.version] !== content) {
+        throw new InstallError('SKILL_VERSION_EXISTS', `스킬 "${manifest.name}" ${manifest.version} 은 이미 다른 내용으로 올렸습니다 — version 을 올려 다시 올리세요`);
+    }
+    return { ...seen, [manifest.version]: content };
+}
+
 function toPlanSkill(ctx: PlanContext, s: LoadedSkill, assets: PlanAsset[], row: InstalledSkillRow | null): PlanSkill {
     const manifest = s.parsed?.validation.manifest;
     const adapted = s.parsed?.adapted;
@@ -184,6 +196,7 @@ function toPlanSkill(ctx: PlanContext, s: LoadedSkill, assets: PlanAsset[], row:
             gitUrl: publicSourceUrl(ctx.source.url),
             gitRef: ctx.source.commit,
             gitPath: s.path,
+            ...(ctx.source.kind === 'upload' ? { uploadedVersions: uploadedVersions(s.parsed!, row) } : {}),
             // 저장소 안에서 이 번들(플러그인)이 있는 폴더
             ...(ctx.source.files.root ? { bundleRoot: ctx.source.files.root } : {}),
             ...(adapted.compat ? { compat: adapted.compat } : {}),

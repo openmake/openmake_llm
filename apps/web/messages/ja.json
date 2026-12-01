@@ -2899,6 +2899,7 @@
       "TEMPLATE_TRANSPORT_UNSUPPORTED": "この項目はサポートが終了した接続方式（SSE）を使うため、インストールできません。",
       "TEMPLATE_NOT_ALLOWED": "組織で許可されていないカタログ項目です。",
       "SKILL_FILE_TOO_LARGE": "スキルファイルが大きすぎます。",
+      "SKILL_VERSION_EXISTS": "同じバージョンが別の内容ですでにアップロードされています。ファイルの version を上げて、もう一度アップロードしてください。",
       "SKILL_FILE_INVALID": "スキルファイルを読み取れません。先頭の設定（YAML）に名前と説明があるか確認してください。",
       "UPLOAD_NOT_STORED": "アップロードしたファイルは保存されないため、再確認できません。スキルライブラリからもう一度アップロードしてください。",
       "SKILL_MCP_BUNDLES_IGNORED": "スキルに書かれた MCP サーバーには接続しません。必要な場合は別途インストールしてください（{detail}）。"

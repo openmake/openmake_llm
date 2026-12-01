@@ -143,29 +143,37 @@ describeOrSkip('카탈로그·업로드 설치', () => {
     });
 
     it('올린 스킬 — 다시 올리면 같은 행이 바뀌고 도구 규칙도 따라온다', async () => {
-        const md = (body: string, tool: string | null) => `---\nname: alpha\ndescription: d\nversion: 1.0.0\n${tool ? `tool_bindings:\n  - tool_name: ${tool}\n    mode: denied\n` : ''}---\n\n${body}\n`;
-        const upload = async (body: string, tool: string | null) => {
-            const { id, plan } = await planOf({ file: { name: 'alpha.md', content: md(body, tool) } });
+        const md = (body: string, tool: string | null, version: string | null) => `---\nname: alpha\ndescription: d\n${version ? `version: ${version}\n` : ''}${tool ? `tool_bindings:\n  - tool_name: ${tool}\n    mode: denied\n` : ''}---\n\n${body}\n`;
+        const upload = async (body: string, tool: string | null, version: string | null) => {
+            const { id, plan } = await planOf({ file: { name: 'alpha.md', content: md(body, tool, version) } });
             await apply(id);
             return plan;
         };
         const skills = () => q<{ id: string; status: string; content: string; is_public: boolean }>(`SELECT id, status, content, is_public FROM agent_skills WHERE created_by = $1`, [USER]);
         const bindings = async () => (await q<{ tool_name: string; binding_mode: string }>(
             `SELECT b.tool_name, b.binding_mode FROM skill_tool_bindings b JOIN agent_skills s ON s.id = b.skill_id WHERE s.created_by = $1`, [USER]));
-        expect((await upload('첫 번째 본문이다.', 'web_search')).mode).toBe('install');
+        expect((await upload('첫 번째 본문이다.', 'web_search', null)).mode).toBe('install');
         const [first] = await skills();
         expect(first).toMatchObject({ status: 'active', is_public: false, content: expect.stringContaining('첫 번째') });
         expect(await bindings()).toEqual([{ tool_name: 'web_search', binding_mode: 'denied' }]);
-        expect((await upload('두 번째 본문이다.', 'code_review')).mode).toBe('update');
+        expect((await upload('두 번째 본문이다.', 'code_review', '1.1.0')).mode).toBe('update');
         expect(await skills()).toEqual([{ ...first, content: expect.stringContaining('두 번째') }]);
         expect(await bindings()).toEqual([{ tool_name: 'code_review', binding_mode: 'denied' }]);
-        await upload('세 번째 본문이다.', null);
+        await upload('세 번째 본문이다.', null, '1.2.0');
         expect(await bindings()).toEqual([]);
         // 규칙만 바뀐 업로드도 반영된다
-        await upload('세 번째 본문이다.', 'web_search');
+        await upload('세 번째 본문이다.', 'web_search', '1.3.0');
         expect(await bindings()).toEqual([{ tool_name: 'web_search', binding_mode: 'denied' }]);
         // 같은 파일은 그대로다
-        expect((await planOf({ file: { name: 'alpha.md', content: md('세 번째 본문이다.', 'web_search') } })).plan.mode).toBe('current');
+        expect((await planOf({ file: { name: 'alpha.md', content: md('세 번째 본문이다.', 'web_search', '1.3.0') } })).plan.mode).toBe('current');
+        // 한 판의 내용은 하나다 — 지금 판도, 지난 판도, 판을 적지 않은 파일(1.0.0)도
+        for (const version of ['1.3.0', '1.1.0', '1.0.0', null]) {
+            await expect(planOf({ file: { name: 'alpha.md', content: md('다른 본문이다, 열 글자.', null, version) } })).rejects.toMatchObject({ installCode: 'SKILL_VERSION_EXISTS', statusCode: 409 });
+        }
+        await expect(planOf({ file: { name: 'alpha.md', content: md('세 번째 본문이다.', null, '1.3.0') } })).rejects.toMatchObject({ installCode: 'SKILL_VERSION_EXISTS' });
+        // 지난 판을 그때 내용 그대로 올리는 것은 된다
+        expect((await upload('두 번째 본문이다.', 'code_review', '1.1.0')).mode).toBe('update');
+        expect(await skills()).toEqual([{ ...first, content: expect.stringContaining('두 번째') }]);
         const [{ extension_id }] = await q<{ extension_id: string }>(`SELECT extension_id FROM agent_skills WHERE created_by = $1`, [USER]);
         await expect(planOf({ extensionId: extension_id })).rejects.toMatchObject({ installCode: 'UPLOAD_NOT_STORED' });
     });

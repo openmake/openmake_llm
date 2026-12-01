@@ -2899,6 +2899,7 @@
       "TEMPLATE_TRANSPORT_UNSUPPORTED": "Dieser Eintrag verwendet eine nicht mehr unterstützte Verbindungsart (SSE) und kann nicht installiert werden.",
       "TEMPLATE_NOT_ALLOWED": "Ihre Organisation erlaubt diesen Katalogeintrag nicht.",
       "SKILL_FILE_TOO_LARGE": "Die Skill-Datei ist zu groß.",
+      "SKILL_VERSION_EXISTS": "Diese Version wurde bereits mit anderem Inhalt hochgeladen. Erhöhen Sie die Version in der Datei und laden Sie sie erneut hoch.",
       "SKILL_FILE_INVALID": "Die Skill-Datei kann nicht gelesen werden. Prüfen Sie, ob die Einstellungen am Anfang (YAML) Name und Beschreibung enthalten.",
       "UPLOAD_NOT_STORED": "Hochgeladene Dateien werden nicht gespeichert und können nicht erneut geprüft werden. Laden Sie die Datei in der Skill-Bibliothek erneut hoch.",
       "SKILL_MCP_BUNDLES_IGNORED": "Im Skill aufgeführte MCP-Server werden nicht verbunden. Installieren Sie sie bei Bedarf separat ({detail})."
