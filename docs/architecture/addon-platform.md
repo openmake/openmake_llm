@@ -152,7 +152,7 @@ add-on 이 써도 되는 문은 `runtime-ports/*`(포트)·`addon-host`·`config
 
 ratchet 은 `ADDON_GATEWAYS`(`scripts/lint/addon-boundary-lib.mjs` — `runtime-ports`·`addon-host`·`config`·`utils`·`types`) 밖의 `apps/api/src` 전부와 다른 add-on 으로 가는 import 를 센다(2026-10-18 확장 — 종전 8개 계층만 세어 `tool-contract`·`llm`·`tools`·`agents` 등 126쌍이 보이지 않았다). 같은 add-on 안은 세지 않는다. `tool-contract`·`capability-contract` 는 Base 의 계약 계층이지만 add-on 문으로 열지 않고 동결해 두었다 — 포트·계약 패키지로 옮겨 가며 줄인다.
 
-공용 패키지 소스(`packages/*/src`)와 웹 번역 파일(`apps/web/messages`)의 add-on 고유 이름(`ADDON_SPECIFIC_NAME_PATTERNS`) 줄 수는 `SHARED_ASSET_ADDON_NAME_BASELINE`(`config/addon-boundary.ts`)에 파일별로 동결하고 `addon-boundary.test.ts` 가 같은지 본다(구 클라이언트 WS 계약·add-on 화면 문구 — 늘면 실패, 줄면 동결값도 낮춘다).
+공용 패키지 소스(`packages/*/src`)와 웹 번역 파일(`apps/web/messages`)의 add-on 고유 이름(`ADDON_SPECIFIC_NAME_PATTERNS`) 줄 수는 `SHARED_ASSET_ADDON_NAME_BASELINE`(`config/addon-boundary.ts`)에 파일별로 동결하고 `addon-boundary.test.ts` 가 같은지 본다(add-on API 응답 계약·add-on 화면 문구 — 늘면 실패, 줄면 동결값도 낮춘다).
 
 ## 8.6 Base 데이터 포트 (`runtime-ports/base-data-port.ts`)
 

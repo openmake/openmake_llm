@@ -179,7 +179,8 @@ public struct ChatStreamState: Sendable {
         case .mcpToolResult:
             setActivity("도구 결과를 검토하고 있어요", kind: .finalizing)
         case .chatModeProgress:
-            if case .progressClass(let p)? = event.progress, let message = p.message, !message.isEmpty {
+            // progress 모양은 모드가 정한다 — 화면에 그대로 보일 문구(message)만 읽는다
+            if case .anythingMap(let fields)? = event.progress, let message = fields["message"]?.value as? String, !message.isEmpty {
                 setActivity(message, kind: .agent)
             } else {
                 setActivity("요청한 모드로 처리하고 있어요", kind: .agent)

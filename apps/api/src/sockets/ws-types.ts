@@ -20,7 +20,7 @@ export interface WSMessage {
     sessionId?: string;
     anonSessionId?: string;
     userId?: string;
-    /** 켜진 채팅 모드(add-on) — add-on id → true. 구 클라이언트의 모드 불리언 필드는 모드가 선언한 이름으로만 읽는다(chat-modes.collectActiveModes) */
+    /** 켜진 채팅 모드(add-on) — add-on id → true (chat-modes.collectActiveModes) */
     modes?: Record<string, boolean>;
     /** 사용자가 웹 검색을 명시적으로 활성화했는지 여부 */
     webSearch?: boolean;

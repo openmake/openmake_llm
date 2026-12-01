@@ -14,9 +14,7 @@ const strategy = new DiscussionStrategy();
 export const discussionChatMode: ChatModeExtension = {
     id: 'discussion',
     label: 'Discussion',
-    legacyRequestFlag: 'discussionMode',
     availableOverRest: true,
-    progressEventType: 'discussion_progress',
     // 토론은 첨부·URL 컨텍스트를 그대로 쓴다. PDF vision 주입만 뺀다(특수 모드 공통).
     inputPolicy: { pdfVision: false, urlPreanalysis: true, reuseAttachContext: true },
 

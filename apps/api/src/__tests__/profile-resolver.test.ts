@@ -41,20 +41,19 @@ describe('buildExecutionPlan', () => {
         expect(plan.requestedModel).toBe('some-model-id');
     });
 
-    test('기본값 확인 — thinkingLevel, requiredTools, useDiscussion', () => {
+    test('기본값 확인 — thinkingLevel, requiredTools', () => {
         // Phase #I (2026-05-26): dead 필드 6개 제거됨 (useToolCalling, agentLoopMax,
         // loopStrategy, promptStrategy, contextStrategy, timeBudgetMs)
         const plan = buildExecutionPlan('any-model');
         expect(plan.thinkingLevel).toBe('medium');
         expect(plan.requiredTools).toEqual([]);
-        expect(plan.useDiscussion).toBe(false);
     });
 
-    // 2026-09-18 정리: strategy 계층(2026-07-18 폐기) 잔재 4개를 제거했다.
+    // 2026-09-18 정리: strategy 계층(2026-07-18 폐기) 잔재 4개, 2026-12-01: 항상 false 였던 useDiscussion 을 제거했다.
     // 되살아나면 소비처 없는 필드가 다시 계약에 실리므로 여기서 고정한다.
     test('제거된 dead 필드가 되살아나지 않는다', () => {
         const plan = buildExecutionPlan('any-model') as unknown as Record<string, unknown>;
-        for (const dead of ['profile', 'classifiedQueryType', 'generatorModel', 'verifierModel']) {
+        for (const dead of ['profile', 'classifiedQueryType', 'generatorModel', 'verifierModel', 'useDiscussion']) {
             expect(plan).not.toHaveProperty(dead);
         }
     });

@@ -65,7 +65,6 @@ router.get('/models', optionalAuth, asyncHandler(async (req: Request, res: Respo
         capabilities: {
             executionStrategy: 'single';
             thinking: 'off' | 'medium';
-            discussion: boolean;
             vision: boolean;
             toolCalling: boolean;
             streaming: boolean;
@@ -112,7 +111,6 @@ router.get('/models', optionalAuth, asyncHandler(async (req: Request, res: Respo
             capabilities: {
                 executionStrategy: 'single',
                 thinking: caps.thinking ? 'medium' : 'off',
-                discussion: false,
                 vision: caps.vision,
                 toolCalling: caps.toolCalling,
                 streaming: caps.streaming,
@@ -166,7 +164,6 @@ router.get('/models', optionalAuth, asyncHandler(async (req: Request, res: Respo
                                 capabilities: {
                                     executionStrategy: 'single',
                                     thinking: caps.thinking ? 'medium' : 'off',
-                                    discussion: false,
                                     vision: !!caps.vision,
                                     toolCalling: !!caps.toolCalling,
                                     streaming: !!caps.streaming,

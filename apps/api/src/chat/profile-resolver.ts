@@ -44,6 +44,7 @@ export type ExecutionStrategy = 'single';
  *   contextStrategy·timeBudgetMs (6개)
  * - 2026-09-18: profile·classifiedQueryType·generatorModel·verifierModel (4개,
  *   strategy 계층 폐기 잔재)
+ * - 2026-12-01: useDiscussion (항상 false — 특수 모드는 요청의 modes 가 정한다)
  */
 export interface ExecutionPlan {
     /** 원본 요청 모델명 */
@@ -54,9 +55,6 @@ export interface ExecutionPlan {
 
     /** thinking(추론) 강도 */
     thinkingLevel: 'off' | 'low' | 'medium' | 'high';
-
-    /** 토론(Discussion) 활성화 */
-    useDiscussion: boolean;
 
     /** 필수 도구 목록 */
     requiredTools: string[];
@@ -91,7 +89,6 @@ export function buildExecutionPlan(
         requestedModel,
         resolvedEngine: config.llmDefaultModel,
         thinkingLevel: 'medium',
-        useDiscussion: false,
         requiredTools: [],
         executionStrategy: 'single',
     };

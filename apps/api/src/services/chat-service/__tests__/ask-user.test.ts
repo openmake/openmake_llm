@@ -5,6 +5,16 @@
  * (생성 중엔 입력창이 잠긴다). ask_user 호출은 도구를 실행하지 않고 질문을 답변으로 내보낸 뒤
  * 턴을 끝내야 하며, 노출은 아티팩트·보고서 의도 턴에만 해야 한다.
  */
+// 도구는 실행하지 않는다 — 실제 web_search 는 외부 검색의 응답 시간에 시험 결과가 걸린다.
+const mockExecuteTool = jest.fn(async (_name: string) => ({ content: [{ type: 'text', text: '시간대 검색 결과' }] }));
+jest.mock('../../../runtime-ports/tool-runtime', () => ({
+    ...jest.requireActual('../../../runtime-ports/tool-runtime'),
+    getToolRuntime: () => ({
+        executeTool: (name: string) => mockExecuteTool(name),
+        normalizeToolCall: (name: string, args: Record<string, unknown>) => ({ name, args }),
+    }),
+}));
+
 import { buildExternalToolPlan } from '../external-tool-plan';
 import { runExternalStream } from '../external-provider';
 import { buildSubagentTools } from '../chat-delegate';
@@ -113,6 +123,8 @@ describe('runExternalStream — ask_user 호출은 질문으로 턴을 끝낸다
         userId: 'u1', userRole: 'user',
     } as unknown as ChatMessageRequest;
 
+    beforeEach(() => mockExecuteTool.mockClear());
+
     it('도구를 실행하지 않고 질문을 본문으로 내보낸 뒤 추가 LLM 호출 없이 끝난다', async () => {
         const streamChat = jest.fn<ReturnType<StreamImpl>, Parameters<StreamImpl>>(async (opts, cb) => {
             expect(opts.tools?.map((t) => t.function.name)).toContain(ASK_USER_TOOL_NAME);
@@ -131,6 +143,7 @@ describe('runExternalStream — ask_user 호출은 질문으로 턴을 끝낸다
         const out = await runExternalStream(deps, makeResolved(streamChat), req, (t) => { if (t) tokens.push(t); });
 
         expect(streamChat).toHaveBeenCalledTimes(1);
+        expect(mockExecuteTool).not.toHaveBeenCalled();
         expect(out).toBe('미국은 시간대가 여러 개입니다.\n\n어느 도시 기준으로 할까요?\n1. 뉴욕\n2. 로스앤젤레스');
         expect(tokens.join('')).toBe(out);
     });
@@ -164,8 +177,10 @@ describe('runExternalStream — ask_user 호출은 질문으로 턴을 끝낸다
         const { sent, out, shown } = await runAfter([placeholder, { id: 'c2', name: 'web_search', args: { query: '시간대' } }]);
         const results = sent[1].messages.filter((m) => m.role === 'tool');
         expect(sent[1].tools).toBeGreaterThan(0);
+        expect(mockExecuteTool.mock.calls).toEqual([['web_search']]);
         expect(results.map((m) => m.tool_name)).toEqual([ASK_USER_TOOL_NAME, 'web_search']);
         expect(results[0].content).toContain(ASK_USER_NOT_A_QUESTION);
+        expect(results[1].content).toContain('시간대 검색 결과');
         expect(out).toBe(artifact);
         expect(shown).toBe(artifact);
     });
