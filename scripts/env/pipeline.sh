@@ -124,6 +124,8 @@ pipeline_run() {
         captured="$(git -C "$ldir" rev-parse "$tag^{commit}")"
         release_gate_fetch "$ldir" || die 'Cannot fetch verification records'
         release_gate_check "$ldir" "$captured" || die "Unverified release $tag: $GATE_REASON"
+        # Refuse before the updater runs: a refusal is not a failed deployment and must not leave the redeploy marker.
+        release_ff_guard "$ldir" "$captured"
         # The child updater uses only this captured immutable commit.
         pipeline_update_step "$env" "$captured" || return $?
         [[ "$(git -C "$ldir" rev-parse HEAD)" == "$captured" ]] || die 'Installed release differs from captured tag'
