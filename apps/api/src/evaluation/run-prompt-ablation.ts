@@ -19,7 +19,8 @@
  * (과제는 네트워크 없는 샌드박스 안에서만 끝난다). 실행 사용자는 OMK_EVAL_ABLATION_USER_ID(기본 관리자 시드 계정).
  * 기본은 관문이 아니다 — 측정값을 logs/ 에 남기고 표로 찍는다. 반복 수가 적으면 차이를 결론으로 읽지 말 것.
  * --gate 를 주면 첫 조건의 완료율·과정 통과율이 임계(OMK_EVAL_AGENT_TASK_COMPLETED_THRESHOLD 기본 0.8,
- * OMK_EVAL_AGENT_TASK_PROCESS_THRESHOLD 기본 0.9) 미만일 때 종료 코드 1.
+ * OMK_EVAL_AGENT_TASK_PROCESS_THRESHOLD 기본 0.9)이나 정답 과제의 완료율이 임계(OMK_EVAL_AGENT_TASK_ANSWER_THRESHOLD 기본 0.8)
+ * 미만일 때 종료 코드 1.
  *
  * @module evaluation/run-prompt-ablation
  */
@@ -37,7 +38,7 @@ import { evaluateTrajectory, parseTrajectorySpec, stepsToTrajectory, type Trajec
 interface AblationCase {
     id: string; goal: string; maxTurns: number; spec: TrajectorySpec;
     files?: Array<{ name: string; type?: string; content: string }>;
-    /** 브라우저 과제만 — 최종 답변에 모두 들어 있어야 하는 정답 문자열. */
+    /** 최종 답변에 모두 들어 있어야 하는 정답 문자열 — 정답이 하나로 정해지는 과제만. */
     expectedAnswer?: { includes: string[] };
 }
 
@@ -52,6 +53,7 @@ const LOGS_DIR = path.join(__dirname, '../../logs');
 const DEFAULT_USER_ID = 'admin-default-001';
 const COMPLETED_THRESHOLD_DEFAULT = 0.8;
 const PROCESS_THRESHOLD_DEFAULT = 0.9;
+const ANSWER_THRESHOLD_DEFAULT = 0.8;
 
 function argValue(flag: string): string | undefined {
     const i = process.argv.indexOf(flag);
@@ -126,6 +128,7 @@ async function main(): Promise<void> {
     console.log(`\n프롬프트 규칙 제거 실험 — v${dataset.version}, 과제 ${cases.length}개 × 조건 ${dataset.variants.length}개 × ${repeats}회`);
     for (const s of summary) {
         console.log(`  ${s.variant}: 완료 ${(s.completedRate * 100).toFixed(0)}% · 과정 통과 ${(s.processPassRate * 100).toFixed(0)}% · `
+            + (s.answerPassRate === null ? '' : `정답 과제 ${(s.answerPassRate * 100).toFixed(0)}% · `)
             + `평균 ${Math.round(s.meanTokens)}토큰 · ${s.meanTurns.toFixed(1)}턴 · 도구 ${s.meanToolCalls.toFixed(1)}회 (n=${s.runs})`);
     }
     // 제거 전후 차이 — 과제별 짝 비교(보고만, 관문 판정 불변). 구간이 0 을 포함하면 차이를 결론으로 읽지 말 것.
@@ -142,6 +145,7 @@ async function main(): Promise<void> {
         const gate = gateAgentTaskSuite(summary, {
             completed: Number(process.env.OMK_EVAL_AGENT_TASK_COMPLETED_THRESHOLD ?? COMPLETED_THRESHOLD_DEFAULT),
             process: Number(process.env.OMK_EVAL_AGENT_TASK_PROCESS_THRESHOLD ?? PROCESS_THRESHOLD_DEFAULT),
+            answer: Number(process.env.OMK_EVAL_AGENT_TASK_ANSWER_THRESHOLD ?? ANSWER_THRESHOLD_DEFAULT),
         });
         for (const r of runs.filter((x) => x.status !== 'completed' || !x.processPassed || x.answerPassed === false)) {
             console.log(`  ✗ ${r.caseId}: ${r.status}${r.processPassed ? '' : `, 과정 실패(${r.rootFailures.join(', ')})`}${r.answerPassed === false ? ', 정답 불일치' : ''} — 작업 ${r.taskId}`);

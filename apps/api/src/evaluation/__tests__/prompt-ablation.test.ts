@@ -60,13 +60,18 @@ describe('summarizeAblation — 정답 문자열 판정이 있는 과제(브라�
 
     it('작업이 completed 여도 정답이 답변에 없으면 완료로 세지 않는다', () => {
         const s = summarizeAblation([run({ answerPassed: true }), run({ answerPassed: false }), run({}), run({ status: 'failed', answerPassed: true })]);
-        expect(s[0]).toMatchObject({ runs: 4, completedRate: 0.5 });
+        expect(s[0]).toMatchObject({ runs: 4, completedRate: 0.5, answerPassRate: 1 / 3 });
+        expect(summarizeAblation([run({})])[0].answerPassRate).toBeNull();
+    });
+    it('정답 과제를 모두 틀리면 나머지가 다 맞아도 관문에서 떨어진다', () => {
+        const runs = [...Array.from({ length: 12 }, () => run({})), run({ answerPassed: false }), run({ answerPassed: false })];
+        expect(gateAgentTaskSuite(summarizeAblation(runs), { completed: 0.8, process: 0.9, answer: 0.8 })).toEqual({ ok: false, failures: [expect.stringContaining('정답 과제')] });
     });
 });
 
 describe('gateAgentTaskSuite', () => {
-    const summary = (completedRate: number, processPassRate: number) => [{ variant: 'baseline', runs: 8, completedRate, processPassRate, meanTokens: 1, meanTurns: 1, meanToolCalls: 1 }];
-    const thresholds = { completed: 0.8, process: 0.9 };
+    const summary = (completedRate: number, processPassRate: number) => [{ variant: 'baseline', runs: 8, completedRate, processPassRate, answerPassRate: null, meanTokens: 1, meanTurns: 1, meanToolCalls: 1 }];
+    const thresholds = { completed: 0.8, process: 0.9, answer: 0.8 };
 
     it('완료율과 과정 통과율이 모두 임계 이상이면 통과', () => {
         expect(gateAgentTaskSuite(summary(0.875, 1), thresholds)).toEqual({ ok: true, failures: [] });
