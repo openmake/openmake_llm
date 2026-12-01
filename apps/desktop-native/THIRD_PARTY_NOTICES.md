@@ -4,9 +4,9 @@ OpenMake Code.app 실행 파일에 정적으로 링크되는 오픈소스 중 **
 
 | 크레이트 | 판 | 라이선스 | 소스 |
 |---|---|---|---|
-| `uniffi` 0.32.2 | 0.32.2 | MPL-2.0 | https://crates.io/crates/uniffi/0.32.2 · https://github.com/mozilla/uniffi-rs |
-| `uniffi_core` 0.32.2 | 0.32.2 | MPL-2.0 | https://crates.io/crates/uniffi_core/0.32.2 · https://github.com/mozilla/uniffi-rs |
-| `uniffi_pipeline` 0.32.2 | 0.32.2 | MPL-2.0 | https://crates.io/crates/uniffi_pipeline/0.32.2 · https://github.com/mozilla/uniffi-rs |
+| `uniffi` 0.33.0 | 0.33.0 | MPL-2.0 | https://crates.io/crates/uniffi/0.33.0 · https://github.com/mozilla/uniffi-rs |
+| `uniffi_core` 0.33.0 | 0.33.0 | MPL-2.0 | https://crates.io/crates/uniffi_core/0.33.0 · https://github.com/mozilla/uniffi-rs |
+| `uniffi_pipeline` 0.33.0 | 0.33.0 | MPL-2.0 | https://crates.io/crates/uniffi_pipeline/0.33.0 · https://github.com/mozilla/uniffi-rs |
 
 MPL-2.0 전문: https://www.mozilla.org/en-US/MPL/2.0/
 
