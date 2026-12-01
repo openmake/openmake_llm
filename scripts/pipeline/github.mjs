@@ -145,7 +145,9 @@ export async function orchestrate(mode, commandGh, wait = sleep) {
                 return;
             }
             const prCI = ci(sha, 'pull_request');
-            if (fresh.mergeable_state === 'clean' && prCI) {
+            // 필수가 아닌 검사가 대기·실패 중이면 GitHub 는 'unstable' 을 준다. 병합은 허용되고
+            // 필수 CI Gate 통과는 위에서 확인했으므로 'clean' 과 같이 취급한다.
+            if (['clean', 'unstable'].includes(fresh.mergeable_state) && prCI) {
                 break;
             }
             // PR CI 미완료는 다음 CI 완료 이벤트가 다시 부른다. dirty·draft 는 기다려도 clean 이 되지 않는다.

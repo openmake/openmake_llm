@@ -459,6 +459,31 @@ test('feature auto-merge re-reads a lagging mergeable_state and merges once it i
     }
 });
 
+test('feature auto-merge merges an unstable PR when the required CI passed', async () => {
+    const saved = {...process.env};
+    const dir = mkdtempSync(join(tmpdir(), 'pipeline-feature-unstable-')), eventPath = join(dir, 'event.json');
+    writeFileSync(eventPath, JSON.stringify({workflow_run: {event: 'pull_request', conclusion: 'success', head_repository: {full_name: 'o/r'}, head_sha: 'a', pull_requests: [{number: 1}], id: 42}}));
+    Object.assign(process.env, {OMK_AUTOMATION_TOKEN: 'test-token', GITHUB_REPOSITORY: 'o/r', GITHUB_EVENT_PATH: eventPath});
+    const calls = [];
+    try {
+        await orchestrate('feature', args => {
+            calls.push(args);
+            if (args[0] === 'pr') return '';
+            const path = args[1];
+            if (path.endsWith('/pulls/1')) return JSON.stringify({number: 1, state: 'open', draft: false, head: {sha: 'a', ref: 'docs/changelog', repo: {full_name: 'o/r'}}, base: {ref: 'dev'}, mergeable_state: 'unstable'});
+            if (path.includes('/runs?')) return JSON.stringify({workflow_runs: [{id: 2, head_sha: 'a', conclusion: 'success'}]});
+            if (args.includes('--slurp')) return JSON.stringify([[{filename: 'CHANGELOG.md', status: 'modified', changes: 1}]]);
+            if (path.endsWith('/protection')) return protectionJson;
+            throw new Error(`Unexpected ${args}`);
+        }, deferredCounter().wait);
+        assert.equal(calls.filter(args => args[0] === 'pr' && args[1] === 'merge').length, 1);
+    } finally {
+        for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
+        Object.assign(process.env, saved);
+        rmSync(dir, {recursive: true, force: true});
+    }
+});
+
 test('release merge re-reads a lagging mergeable_state and merges once it is clean', async () => {
     const saved = {...process.env}, cwd = process.cwd();
     const dir = mkdtempSync(join(tmpdir(), 'pipeline-release-retry-'));
