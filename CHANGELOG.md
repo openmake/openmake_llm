@@ -5,6 +5,8 @@
 
 ### 🐛 버그 수정
 
+* **agent-task:** 산출물 검증이 사용자 파일을 건드리거나 일부만 보고 통과하지 않게 한다 ([a5c31fe](https://github.com/openmake/openmake_llm/commit/a5c31fedc2eed5b547ad32ef2b26616ce9639bc6))
+* **eval:** 정답 과제를 모두 틀리면 과제 묶음 관문에서 떨어지게 한다 ([a9cf19f](https://github.com/openmake/openmake_llm/commit/a9cf19fd18359c2febb813d3c49b11b4f84ddd65))
 * **install:** 같은 버전을 다른 내용으로 올린 스킬 파일은 거절한다 ([d7a1db1](https://github.com/openmake/openmake_llm/commit/d7a1db13c8122de163422da1a155d7774d1e5d98))
 * **install:** 설치 감사 기록에 원본을 남긴다 ([4f413ba](https://github.com/openmake/openmake_llm/commit/4f413badb9fdff98364e64149e31d0e68c02f46b))
 
@@ -31,11 +33,17 @@
 ## [1.159.0](https://github.com/openmake/openmake_llm/compare/v1.158.1...v1.159.0) (2026-12-01)
 
 
+### ✨ 기능
+
+* **install:** 스킬·MCP 서버·플러그인을 주소 하나로 설치한다 ([33689bd](https://github.com/openmake/openmake_llm/commit/33689bd002c4ee3419dd073c575ca26099963cc4))
+
+
 ### 🐛 버그 수정
 
 * **chat:** 산출물을 쓰는 답변에서 뜻 없는 도구 호출을 줄인다 ([9ebe8ca](https://github.com/openmake/openmake_llm/commit/9ebe8ca3ac043161b94387ba45d311ca950e840c))
 * **deps:** bump uniffi from 0.32.2 to 0.33.0 in /apps/openmake-code ([f2bc8e4](https://github.com/openmake/openmake_llm/commit/f2bc8e4142414c1b2c947097213121066e9c680f))
 * **install:** 라이브에서 나온 설치 안내 다섯 가지를 고친다 ([5d67b6a](https://github.com/openmake/openmake_llm/commit/5d67b6aeffb501032bd5eadb1366af400b8b96a4))
+* **install:** 본문의 긴 상대 경로에서 설치 계획이 느려지지 않게 한다 ([fbb2143](https://github.com/openmake/openmake_llm/commit/fbb2143c3d01bd1d25932db4ca69e05681cd2781))
 * **openmake-code:** uniffi 0.33.0 의 새 크레이트와 고지 버전을 맞춘다 ([8f93f02](https://github.com/openmake/openmake_llm/commit/8f93f022056feeb232899ecfcded55a5ba31a176))
 * **openmake-code:** 빌드 전용 target-lexicon 의 라이선스를 그 크레이트에만 허용한다 ([33b2d36](https://github.com/openmake/openmake_llm/commit/33b2d360561003d40b518ecf7a54e72f102ffd40))
 
@@ -186,6 +194,8 @@
 
 ### ✨ 기능
 
+* **extensions:** OCI 레지스트리 확장 설치 (opt-in EXTENSION_OCI_INSTALL_ENABLED) ([9407ed0](https://github.com/openmake/openmake_llm/commit/9407ed03c7c85d0e15d2d3894939543725f49fd7))
+* **extensions:** 관리자 현황에 조직 소유 행의 소유자로 조직 이름 표시 (flag ON 만) ([84efdbc](https://github.com/openmake/openmake_llm/commit/84efdbca86fb678e75c5115168736f5d37e8c616))
 * **extensions:** 확장 공유·게시 라우트를 큐레이션 add-on 으로 이전 (§8-2, 1/2 API) ([e01d91a](https://github.com/openmake/openmake_llm/commit/e01d91aaab1ca118ca0b2751643a8c3a2658fc9f))
 * **extensions:** 확장 공유·게시 라우트를 큐레이션 add-on(extension-curation)으로 이전 (§8-2, 1/2 API) ([458918d](https://github.com/openmake/openmake_llm/commit/458918d04f3d9df5689e59d291d0f631aed53ef9))
 * **web:** 설정 확장 탭을 큐레이션 add-on 으로 이전 (§8-2, 2/2 웹) ([1dd45e8](https://github.com/openmake/openmake_llm/commit/1dd45e8d4a3e6429817484e36fa77c230213d79b))
@@ -224,6 +234,7 @@
 
 ### ✨ 기능
 
+* **extension-marketplace:** M7 MCP Registry 증분 동기화·큐레이션 (opt-in) ([05f2d2a](https://github.com/openmake/openmake_llm/commit/05f2d2a79baecf58bf21fe89389009b5bc789c50))
 * **extensions:** admin extension inventory and source-policy preview (M3) ([b88f8f6](https://github.com/openmake/openmake_llm/commit/b88f8f6027b06e8f6e7da06e7d4106e2f6e0aef3))
 * **extensions:** admin extension inventory and source-policy preview (M3) ([d236109](https://github.com/openmake/openmake_llm/commit/d2361095645f9e7aaa471678df0c5354d3dda8dc))
 
