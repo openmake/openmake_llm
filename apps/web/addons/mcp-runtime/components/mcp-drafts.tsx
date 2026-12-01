@@ -23,7 +23,9 @@ import { useCallback, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Check, X, Loader2, Server, AlertTriangle, KeyRound, Globe } from "lucide-react";
 import { Button, Badge, Card } from "@/components/ui/primitives";
+import { useFailureText } from "@/components/install/install-messages";
 import { ApiClient, ApiError } from "@/lib/api-client";
+import { installFailure } from "@/lib/install-plan";
 
 interface EnvHint {
   key: string;
@@ -40,7 +42,7 @@ interface DraftServer {
   transport_type?: string;
   url?: string | null;
   manifest_meta?: {
-    /** 원격 관리 등록(EXTENSION_REMOTE_MCP_ENABLED) — 번들 선언 URL 고정, 승인 뒤 OAuth 로그인으로 연결 */
+    /** 원격 관리 등록(EXTENSION_REMOTE_MCP_ENABLED) — 번들 선언 URL 고정 */
     remoteRegistration?: { declaredUrl?: string; urlLocked?: boolean; auth?: string };
     conventionFindings?: { severity: string; rule?: string; message?: string; source?: string }[];
     extensionName?: string;
@@ -53,6 +55,7 @@ interface DraftServer {
 
 export function McpDrafts({ onRefreshAction }: { onRefreshAction?: () => void }) {
   const t = useTranslations("approvals");
+  const failureText = useFailureText();
   const [drafts, setDrafts] = useState<DraftServer[]>([]);
   const [loading, setLoading] = useState(true);
   const [acting, setActing] = useState<Record<string, boolean>>({});
@@ -84,8 +87,8 @@ export function McpDrafts({ onRefreshAction }: { onRefreshAction?: () => void })
       // 승인만 env 를 싣는다 — 거부는 값이 필요 없다.
       const body = action === "approve" ? { envOverrides: envInputs[id] ?? {} } : {};
       const res = await ApiClient.post<{ oauthRequired?: boolean }>(`/api/mcp/servers/${id}/${action}`, body);
-      // 원격 관리 등록 — 승인만으로는 연결하지 않는다. 곧바로 OAuth 로그인으로 잇는다(콜백이 연결하고 커넥터 탭으로 돌아온다).
-      // 인가가 필요 없는 서버(authorized)는 바로 연결한다.
+      // 서버가 로그인을 요구했다 — 곧바로 OAuth 로그인으로 잇는다(콜백이 연결하고 커넥터 탭으로 돌아온다).
+      // 이미 로그인돼 있으면(authorized) 바로 연결한다.
       if (action === "approve" && res?.oauthRequired) {
         try {
           const start = await ApiClient.post<{ data?: { authorized?: boolean; authorizationUrl?: string | null } }>(
@@ -96,7 +99,7 @@ export function McpDrafts({ onRefreshAction }: { onRefreshAction?: () => void })
           }
           await ApiClient.post(`/api/mcp/servers/${encodeURIComponent(id)}/connect`, {});
         } catch (e) {
-          alert(t("mcp.oauthStartFailed", { error: e instanceof Error ? e.message : "" }));
+          alert(t("mcp.connectFailed", { error: failureText(installFailure(e)) }));
         }
       }
       await load();

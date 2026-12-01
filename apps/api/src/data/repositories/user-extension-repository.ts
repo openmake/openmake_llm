@@ -1,12 +1,7 @@
 /**
- * user_extensions 저장소 — 확장 번들 설치 레코드 (Phase 1).
+ * user_extensions 저장소 — 확장 설치 행의 조회·저장·공개범위.
  *
- * 구성요소(agent_skills/mcp_servers)는 extension_id 로 링크되고 자체 draft→approve
- * 라이프사이클을 유지한다. 이 저장소는 번들 단위 목록/제거만 담당.
- *
- * 보안 보장:
- *   - remove 는 소유자(또는 admin) 한정 + 링크된 구성요소를 archive (mcp 는 enabled=false 동반)
- *   - insert 는 항상 status='active' (구성요소 승인 여부와 무관한 설치 레코드)
+ * 구성요소는 `extension_id` 로 묶인다. 설치·업데이트·제거의 쓰기 순서는 설치 엔진(`install/`)이 트랜잭션으로 정한다.
  *
  * @module data/repositories/user-extension-repository
  */
@@ -14,9 +9,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { BaseRepository, type QueryParam } from './base-repository';
 import { getComponentStore } from '../../addon-host/addon-data';
 import type { ExtensionPermissionState } from '../../config/addon-permissions';
-import type { ApprovedSkillSnapshot } from '../../runtime-ports/component-stores';
 import { jsonbParam, type SavePermissionStateInput } from './user-extension-permission-repository';
-import { extensionAgentBundleProvenanceEnabled } from '../../config/extension-agent-provenance';
 
 export interface UserExtensionRow {
     id: string;
@@ -73,14 +66,6 @@ interface InsertExtensionInput {
 function permissionParams(p: SavePermissionStateInput): QueryParam[] {
     return [p.state, jsonbParam(p.granted), jsonbParam(p.requested), p.reviewedBy];
 }
-
-/**
- * Custom Agent 내용 지문 — 모델에 닿는 것(설명·시스템 프롬프트·모델·도구/스킬 허용 목록)이 하나라도 바뀌면 달라진다.
- * 업데이트 승인 이어받기의 비교 기준(스킬 지문과 같은 원칙 — skill-runtime `SKILL_FINGERPRINT_SQL`).
- */
-const AGENT_FINGERPRINT_SQL = `encode(sha256(convert_to(
-        coalesce(description, '') || chr(31) || system_prompt || chr(31) || coalesce(model, '') || chr(31)
-        || coalesce(allowed_tools::text, '') || chr(31) || coalesce(allowed_skills::text, ''), 'UTF8')), 'hex')`;
 
 export class UserExtensionRepository extends BaseRepository {
     /** 스킬·MCP 서버 구성요소는 각 add-on 소유 테이블 — 데이터 모듈의 저장 연산(같은 풀, SQL 동일)으로 다룬다(2026-10-18) */
@@ -161,94 +146,6 @@ export class UserExtensionRepository extends BaseRepository {
         return r.rows[0] ?? null;
     }
 
-    /** 링크 구성요소 archive (업데이트 시 구버전 정리 — remove 와 동일 규칙, 링크는 해제). */
-    /**
-     * 업데이트 전 스냅샷 — 이 확장의 **승인된(active) 스킬** 이름과 그 스킬의 배정(agent_id·priority).
-     * `archiveLinkedComponents` 가 구 행을 회수하기 **전에** 불러야 한다(회수 후엔 extension_id 가 NULL 이다).
-     */
-    async snapshotApprovedSkills(extensionId: string, opts?: { withFingerprint?: boolean }): Promise<ApprovedSkillSnapshot[]> {
-        return this.skills().snapshotApproved(extensionId, opts);
-    }
-
-    /**
-     * 업데이트 후 승인 이어주기 — 같은 소스의 새 버전에 **같은 이름**으로 다시 들어온 스킬만 active 로 올리고
-     * 종전 배정을 새 id 로 옮긴다. 새로 추가된 스킬은 draft 로 남아 사용자가 본다.
-     * `requireSameContent`(opt-in `EXTENSION_APPROVAL_FINGERPRINT`, 2026-11-25)면 내용 지문(설명·본문·번들)도 같아야 한다
-     * — 이름만 비교하면 바뀐 본문이 검토 없이 활성화된다.
-     * (2026-09-20: 업데이트하면 승인한 스킬이 전부 draft 로 돌아가 재승인 전까지 팩이 꺼지던 문제)
-     * ⚠️ 대상은 스킬(프롬프트 텍스트)뿐이다 — MCP 서버는 실행 코드라 업데이트마다 재승인을 받는다.
-     * @returns 승인을 이어받은 스킬 id
-     */
-    async carryOverSkillApprovals(
-        installed: ReadonlyArray<{ skillId: string; name: string }>,
-        snapshot: ReadonlyArray<ApprovedSkillSnapshot>,
-        opts?: { requireSameContent?: boolean },
-    ): Promise<string[]> {
-        return this.skills().carryOverApprovals(installed, snapshot, opts);
-    }
-
-    /**
-     * 업데이트 전 스냅샷 — 이 확장의 **승인된** Custom Agent 이름과 내용 지문(설명·시스템 프롬프트·모델·도구·스킬 허용 목록).
-     * `archiveLinkedComponents` 가 이름을 비키기 **전에** 불러야 한다.
-     */
-    async snapshotApprovedAgents(extensionId: string): Promise<Array<{ name: string; fingerprint: string }>> {
-        const r = await this.query<{ name: string; fingerprint: string }>(
-            `SELECT name, ${AGENT_FINGERPRINT_SQL} AS fingerprint
-               FROM user_agents
-              WHERE extension_id=$1 AND is_active=TRUE AND approval_status='approved'`,
-            [extensionId]
-        );
-        return r.rows;
-    }
-
-    /**
-     * 업데이트 후 — 같은 이름으로 다시 들어온 pending 에이전트를 approved 로 올린다(승인 대기 설치 opt-in 일 때만 쓰인다).
-     * `requireSameContent` 면 내용 지문도 같아야 하고, 바뀐 에이전트는 pending 으로 남아 재승인을 받는다. @returns 이어받은 id
-     */
-    async carryOverAgentApprovals(
-        installed: ReadonlyArray<{ agentId: string; storedName: string }>,
-        snapshot: ReadonlyArray<{ name: string; fingerprint: string }>,
-        opts?: { requireSameContent?: boolean },
-    ): Promise<string[]> {
-        const prev = new Map(snapshot.map(s => [s.name, s.fingerprint]));
-        const carried: string[] = [];
-        for (const a of installed) {
-            const fp = prev.get(a.storedName);
-            if (fp === undefined) continue;
-            if (opts?.requireSameContent && !fp) continue;
-            const r = await this.query<{ id: string }>(
-                opts?.requireSameContent
-                    ? `UPDATE user_agents SET approval_status='approved', updated_at=NOW()
-                        WHERE id=$1 AND approval_status='pending' AND ${AGENT_FINGERPRINT_SQL} = $2
-                        RETURNING id`
-                    : `UPDATE user_agents SET approval_status='approved', updated_at=NOW()
-                        WHERE id=$1 AND approval_status='pending'
-                        RETURNING id`,
-                opts?.requireSameContent ? [a.agentId, fp] : [a.agentId]
-            );
-            if (r.rows[0]) carried.push(a.agentId);
-        }
-        return carried;
-    }
-
-    async archiveLinkedComponents(extensionId: string): Promise<void> {
-        // 스킬(배정도 함께 — 남겨 두면 archived 스킬의 배정이 쌓이고 지운 스킬의 denied 바인딩이 계속 먹었다, 2026-09-20)·
-        // MCP 서버는 각 add-on 의 저장 연산으로 회수하고 링크도 끊는다.
-        await this.skills().archiveLinked(extensionId, { unlink: true });
-        await this.mcpServers().archiveLinked(extensionId, { unlink: true });
-        // Custom Agent 는 status 컬럼이 없다 — soft-delete 계약(is_active=FALSE)으로 회수한다.
-        // ⚠️ 이름도 함께 비켜준다: UNIQUE(user_id, name) 은 soft-delete 행에도 걸리므로,
-        // 이름을 남겨두면 재설치된 동명 에이전트가 매번 랜덤 suffix 를 달고 생성돼
-        // 사용자가 고르던 에이전트 이름이 업데이트마다 표류한다.
-        await this.query(
-            `UPDATE user_agents
-                SET is_active=FALSE, extension_id=NULL, updated_at=NOW(),
-                    name = name || '-archived-' || substr(md5(random()::text), 1, 6)
-              WHERE extension_id=$1`,
-            [extensionId]
-        );
-    }
-
     async getByIdForUser(id: string, userId: string, isAdmin: boolean): Promise<UserExtensionRow | null> {
         const r = await this.query<UserExtensionRow>(
             isAdmin
@@ -270,32 +167,6 @@ export class UserExtensionRepository extends BaseRepository {
         return r.rows;
     }
 
-    async countActiveForUser(userId: string): Promise<number> {
-        const r = await this.query<{ count: string }>(
-            `SELECT COUNT(*)::text AS count FROM user_extensions
-              WHERE user_id=$1 AND status='active'`,
-            [userId]
-        );
-        return parseInt(r.rows[0].count, 10);
-    }
-
-    /** windowHours 내 동일 source_hash 의 active 설치가 있으면 반환 (dedupe). */
-    async findRecentByHash(
-        userId: string,
-        sourceHash: string,
-        windowHours: number,
-    ): Promise<UserExtensionRow | null> {
-        const r = await this.query<UserExtensionRow>(
-            `SELECT * FROM user_extensions
-              WHERE user_id=$1 AND status='active' AND source_hash=$2
-                AND created_at > NOW() - ($3 || ' hours')::INTERVAL
-              ORDER BY created_at DESC
-              LIMIT 1`,
-            [userId, sourceHash, windowHours.toString()]
-        );
-        return r.rows[0] ?? null;
-    }
-
     /** 같은 이름의 active 설치 존재 여부 (partial unique 위반 사전 감지). */
     async findActiveByName(userId: string, name: string): Promise<UserExtensionRow | null> {
         const r = await this.query<UserExtensionRow>(
@@ -305,19 +176,6 @@ export class UserExtensionRepository extends BaseRepository {
             [userId, name]
         );
         return r.rows[0] ?? null;
-    }
-
-    /** ingest 로 생성된 구성요소를 확장에 링크. (구성요소 상한이 작아 개별 UPDATE — QueryParam 배열 미지원) */
-    async linkComponents(extensionId: string, skillIds: string[], mcpServerIds: string[], agentIds: string[] = []): Promise<void> {
-        if (skillIds.length > 0) await this.skills().link(extensionId, skillIds);
-        if (mcpServerIds.length > 0) await this.mcpServers().link(extensionId, mcpServerIds);
-        // Custom Agent (103, Phase 2) — 확장 유래 에이전트는 즉시 활성이라 상태 전이는 없고 링크만
-        for (const agentId of agentIds) {
-            await this.query(
-                `UPDATE user_agents SET extension_id=$1, updated_at=NOW() WHERE id=$2`,
-                [extensionId, agentId]
-            );
-        }
     }
 
     /**
@@ -378,44 +236,5 @@ export class UserExtensionRepository extends BaseRepository {
             mcpServers: servers.map(({ id, name, status, enabled }) => ({ id, name, status, enabled: enabled === true })),
             agents: agents.rows,
         };
-    }
-
-    /**
-     * 번들 제거 — 링크 구성요소 archive + 설치 레코드 soft remove.
-     * 소유자(또는 admin) 한정. 반환: 제거된 row 또는 null (권한/상태 불일치).
-     */
-    async remove(id: string, userId: string, isAdmin: boolean): Promise<UserExtensionRow | null> {
-        const existing = await this.getByIdForUser(id, userId, isAdmin);
-        if (!existing || existing.status !== 'active') return null;
-
-        // 스킬은 배정도 함께 걷는다 — archived 스킬에 배정이 남으면 도구 바인딩이 계속 따라온다(2026-09-20). 링크는 남긴다(제거 기록)
-        await this.skills().archiveLinked(id, { unlink: false });
-        if (extensionAgentBundleProvenanceEnabled()) {
-            // 출처·정리 opt-in(EXTENSION_AGENT_BUNDLE_PROVENANCE) — 한 번도 승인되지 않은 에이전트는 거절과 같은 규칙으로 이름도 비켜 준다
-            // (UNIQUE(user_id, name) 은 soft-delete 행에도 걸려, 남겨 두면 같은 확장을 다시 설치할 때 이름이 표류한다).
-            // 승인된 에이전트는 종전 그대로(이름 유지 — 제거 기록).
-            await this.query(
-                `UPDATE user_agents
-                    SET is_active=FALSE, updated_at=NOW(),
-                        name = CASE WHEN approval_status='pending' AND is_active
-                                    THEN name || '-removed-' || substr(md5(random()::text), 1, 6)
-                                    ELSE name END
-                  WHERE extension_id=$1`,
-                [id]
-            );
-        } else {
-            await this.query(
-                `UPDATE user_agents SET is_active=FALSE, updated_at=NOW() WHERE extension_id=$1`,
-                [id]
-            );
-        }
-        await this.mcpServers().archiveLinked(id, { unlink: false });
-        const r = await this.query<UserExtensionRow>(
-            `UPDATE user_extensions SET status='removed', updated_at=NOW()
-              WHERE id=$1 AND status='active'
-              RETURNING *`,
-            [id]
-        );
-        return r.rows[0] ?? null;
     }
 }

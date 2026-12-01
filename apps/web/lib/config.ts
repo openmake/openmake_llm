@@ -44,6 +44,10 @@ export const CLIENT_TIMING = {
    *  WS_LIVENESS_TIMEOUT_MS 보다 길어야 한다(죽은 소켓은 생존 확인이 먼저 버리고 재연결 경로로 간다) —
    *  설정값이 짧으면 하한(WS_LIVENESS_TIMEOUT_MS + 1초)을 쓴다 */
   WS_TERMINAL_WAIT_MS: Math.max(envNum(process.env.NEXT_PUBLIC_WS_TERMINAL_WAIT_MS, 15_000), WS_LIVENESS_TIMEOUT_MS + 1_000),
+  /** 설치한 MCP 서버의 연결 상태 재조회 간격(ms) — 첫 실행은 패키지를 받느라 오래 걸린다 */
+  INSTALL_POLL_MS: envNum(process.env.NEXT_PUBLIC_INSTALL_POLL_MS, 2_000),
+  /** 위 재조회 최대 횟수 — 기본값이면 1분. 그 뒤로는 사용자가 다시 확인한다 */
+  INSTALL_POLL_LIMIT: envNum(process.env.NEXT_PUBLIC_INSTALL_POLL_LIMIT, 30),
   /** react-query staleTime(ms) */
   QUERY_STALE_MS: envNum(process.env.NEXT_PUBLIC_QUERY_STALE_MS, 30_000),
 } as const;

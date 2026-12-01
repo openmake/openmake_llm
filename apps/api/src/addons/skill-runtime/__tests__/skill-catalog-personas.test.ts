@@ -35,9 +35,11 @@ describe('카탈로그 페르소나 제외', () => {
     it('카탈로그와 load_skill 조회가 같은 조건(페르소나 제외)으로 검색한다', async () => {
         const { mgr, searchSkills } = managerWith(SkillManager, [skill('s1', 'A')]);
         await mgr.buildSkillCatalog({ userId: 'u3' });
-        await mgr.buildSkillPromptForNames(['A'], 'u3');
+        await mgr.findSkillsByNames(['A'], 'u3');
 
         expect(searchSkills).toHaveBeenCalledTimes(2);
+        const [[catalog], [lookup]] = searchSkills.mock.calls as unknown as Array<[Record<string, unknown>]>;
+        expect(lookup).toEqual(catalog); // 카탈로그에 보이는 스킬은 모두 불러올 수 있다(상한에 걸리는 순서까지 같다)
         for (const call of searchSkills.mock.calls as unknown as Array<[Record<string, unknown>]>) {
             expect(call[0]).toEqual(expect.objectContaining({ excludeAgentPersonas: true }));
         }
@@ -83,7 +85,7 @@ describe('카탈로그에서 절차 스킬 제외', () => {
     it('카탈로그와 load_skill 조회 모두 절차 스킬(JSON 본문)을 빼고 검색한다', async () => {
         const { mgr, searchSkills } = managerWith(SkillManager, [skill('s1', 'A')]);
         await mgr.buildSkillCatalog({ userId: 'u3' });
-        await mgr.buildSkillPromptForNames(['A'], 'u3');
+        await mgr.findSkillsByNames(['A'], 'u3');
 
         for (const call of searchSkills.mock.calls as unknown as Array<[Record<string, unknown>]>) {
             expect(call[0]).toEqual(expect.objectContaining({ excludeCategories: ['procedural'] }));

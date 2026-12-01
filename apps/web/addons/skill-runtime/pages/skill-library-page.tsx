@@ -27,6 +27,7 @@ import {
   useFocusTrap,
 } from "@/components/ui/primitives";
 import { AgentsTabs } from "@/components/hub-tabs";
+import { InstallDialog } from "@/components/install/install-dialog";
 import { cn } from "@/lib/utils";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { ApiClient, csrfHeaders } from "@/lib/api-client";
@@ -415,145 +416,6 @@ function AutoCreateForm({
   );
 }
 
-/* ── Git URL Ingest 폼 ───────────────────────────────────── */
-function GitIngestForm({
-  onClose,
-  onSaved,
-}: {
-  onClose: () => void;
-  onSaved: () => void | Promise<void>;
-}) {
-  const t = useTranslations("skillLibrary");
-  const [gitUrl, setGitUrl] = useState("");
-  const [gitRef, setGitRef] = useState("");
-  const [gitPath, setGitPath] = useState("");
-  const [accessToken, setAccessToken] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [progress, setProgress] = useState<string | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
-
-  async function handleImport() {
-    if (!gitUrl.trim()) { setFormError(t("git.urlRequired")); return; }
-    setLoading(true);
-    setFormError(null);
-    setProgress(t("git.fetching"));
-
-    try {
-      const resp = await fetch("/api/agents/skills/import-from-git", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "Accept": "text/event-stream", ...(await csrfHeaders()) },
-        credentials: "include",
-        body: JSON.stringify({
-          gitUrl: gitUrl.trim(),
-          gitRef: gitRef.trim() || undefined,
-          gitPath: gitPath.trim() || undefined,
-          accessToken: accessToken.trim() || undefined,
-        }),
-      });
-
-      if (!resp.ok || !resp.body) {
-        const errText = await resp.text().catch(() => t("serverError"));
-        setFormError(t("failedStatus", { status: resp.status, error: errText }));
-        setLoading(false);
-        setProgress(null);
-        return;
-      }
-
-      const reader = resp.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const parts = buffer.split("\n\n");
-        buffer = parts.pop() ?? "";
-
-        for (const part of parts) {
-          const eventLine = part.split("\n").find((l) => l.startsWith("event:"));
-          const dataLine = part.split("\n").find((l) => l.startsWith("data:"));
-          if (!dataLine) continue;
-          const eventName = eventLine ? eventLine.replace("event:", "").trim() : "message";
-          const data = dataLine.replace("data:", "").trim();
-
-          try {
-            const parsed = JSON.parse(data) as Record<string, unknown>;
-            if (eventName === "progress") {
-              setProgress(t("git.validating"));
-            } else if (eventName === "result") {
-              setProgress(t("git.done"));
-              setLoading(false);
-              await onSaved();
-              return;
-            } else if (eventName === "error") {
-              const errMsg = ((parsed as { error?: { message?: string } }).error?.message) || t("git.importFailed");
-              setFormError(errMsg);
-              setLoading(false);
-              setProgress(null);
-              return;
-            }
-          } catch {
-            // 무시
-          }
-        }
-      }
-      await onSaved();
-    } catch (err) {
-      setFormError(t("requestFailed", { error: err instanceof Error ? err.message : t("networkError") }));
-    } finally {
-      setLoading(false);
-      setProgress(null);
-    }
-  }
-
-  return (
-    <form onSubmit={(e) => { e.preventDefault(); void handleImport(); }} className="space-y-4">
-      <p className="text-sm text-muted">{t("git.hint")}</p>
-      <label className="block">
-        <span className="mb-1 block text-xs font-medium text-fg-2">{t("git.urlLabel")}</span>
-        <input value={gitUrl} onChange={(e) => setGitUrl(e.target.value)} autoFocus
-          placeholder="https://github.com/owner/repo"
-          className="h-9 w-full rounded-md border border-border bg-surface px-3 text-sm text-fg outline-none focus:border-accent" />
-      </label>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className="block">
-          <span className="mb-1 block text-xs font-medium text-fg-2">{t("git.refLabel")}</span>
-          <input value={gitRef} onChange={(e) => setGitRef(e.target.value)}
-            placeholder="main"
-            className="h-9 w-full rounded-md border border-border bg-surface px-3 text-sm text-fg outline-none focus:border-accent" />
-        </label>
-        <label className="block">
-          <span className="mb-1 block text-xs font-medium text-fg-2">{t("git.pathLabel")}</span>
-          <input value={gitPath} onChange={(e) => setGitPath(e.target.value)}
-            placeholder="SKILL.md"
-            className="h-9 w-full rounded-md border border-border bg-surface px-3 text-sm text-fg outline-none focus:border-accent" />
-        </label>
-      </div>
-      <label className="block">
-        <span className="mb-1 block text-xs font-medium text-fg-2">{t("git.tokenLabel")}</span>
-        <input type="password" value={accessToken} onChange={(e) => setAccessToken(e.target.value)}
-          placeholder="ghp_..."
-          className="h-9 w-full rounded-md border border-border bg-surface px-3 font-mono text-sm text-fg outline-none focus:border-accent" />
-      </label>
-      {progress && (
-        <div className="flex items-center gap-2 text-xs text-accent">
-          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          {progress}
-        </div>
-      )}
-      {formError && <p className="text-xs text-danger">{formError}</p>}
-      <div className="flex justify-end gap-2 pt-1">
-        <Button type="button" variant="outline" onClick={onClose} disabled={loading}>{t("cancel")}</Button>
-        <Button type="submit" disabled={loading}>
-          {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <GitBranch className="h-4 w-4" />}
-          {t("git.submit")}
-        </Button>
-      </div>
-    </form>
-  );
-}
-
 /* ── 필터 칩 ──────────────────────────────────────────────── */
 function FilterChip({ label, count, active, onClick }: { label: string; count: number; active: boolean; onClick: () => void }) {
   return (
@@ -628,7 +490,6 @@ function SkillCard({
   );
 }
 
-/* ── Draft 탭 ─────────────────────────────────────────────── */
 /* ── 메인 페이지 ──────────────────────────────────────────── */
 export function SkillLibraryPage() {
   const t = useTranslations("skillLibrary");
@@ -643,7 +504,7 @@ export function SkillLibraryPage() {
   const [showCreate, setShowCreate] = useState(false);
   const [showUpload, setShowUpload] = useState(false);
   const [showAutoCreate, setShowAutoCreate] = useState(false);
-  const [showGitIngest, setShowGitIngest] = useState(false);
+  const [showInstall, setShowInstall] = useState(false);
   const [editingSkill, setEditingSkill] = useState<Skill | null>(null);
 
   const loadSkills = useCallback(async () => {
@@ -716,7 +577,6 @@ export function SkillLibraryPage() {
     setShowCreate(false);
     setShowUpload(false);
     setShowAutoCreate(false);
-    setShowGitIngest(false);
     setEditingSkill(null);
     await loadSkills();
   }
@@ -735,8 +595,8 @@ export function SkillLibraryPage() {
             <Button variant="outline" size="sm" onClick={() => setShowUpload(true)}>
               <Upload className="h-4 w-4" />{t("uploadButton")}
             </Button>
-            <Button variant="outline" size="sm" onClick={() => setShowGitIngest(true)}>
-              <GitBranch className="h-4 w-4" />{t("gitButton")}
+            <Button variant="outline" size="sm" onClick={() => setShowInstall(true)}>
+              <GitBranch className="h-4 w-4" />{t("installButton")}
             </Button>
             <Button variant="outline" size="sm" onClick={() => setShowAutoCreate(true)}>
               <Cpu className="h-4 w-4" />{t("autoButton")}
@@ -827,9 +687,7 @@ export function SkillLibraryPage() {
         <AutoCreateForm onClose={() => setShowAutoCreate(false)} onSaved={afterSave} />
       </Modal>
 
-      <Modal open={showGitIngest} onClose={() => setShowGitIngest(false)} title={t("modal.gitIngest")}>
-        <GitIngestForm onClose={() => setShowGitIngest(false)} onSaved={afterSave} />
-      </Modal>
+      <InstallDialog open={showInstall} onClose={() => setShowInstall(false)} onApplied={() => void loadSkills()} />
     </>
   );
 }

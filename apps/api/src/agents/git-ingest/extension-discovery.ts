@@ -1,5 +1,5 @@
 /**
- * 확장 구성요소 탐지 — 카탈로그 **판정**(catalog-snapshot)과 **설치**(extension-ingest-service)가
+ * 확장 구성요소 탐지 — 카탈로그 **판정**(catalog-snapshot)과 **설치**(install/)가
  * 같은 함수를 쓰게 하는 순수 모듈 (2026-08-29).
  *
  * 배경: 판정(`probeInstallableAt` — skills 디렉토리 존재만 봄)과 설치(plugin.json 스키마·경로)가
@@ -18,7 +18,7 @@
  */
 import type { ExtensionManifest } from './extension-manifest-validator';
 
-/** tree 엔트리 최소 형태 — git-fetcher 의 TreeEntry 와 extension-components 의 TreeLike 둘 다 만족 */
+/** tree 엔트리 최소 형태 — git-fetcher 의 TreeEntry 를 만족한다 */
 type PathEntry = { path: string; symlink?: boolean };
 
 /** 심링크 제외 — 모든 탐지 함수의 공통 전처리 */

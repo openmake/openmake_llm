@@ -10,8 +10,12 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 export interface ToolMediaSink {
+    /** 도구가 실행되는 서버 작업 공간인가 — 모델이 bash·파일 도구로 이 파일을 바로 쓸 수 있다 */
+    workspace?: boolean;
     /** 저장처가 경로 가드·쿼터를 적용한다. 전달 URL 이 있으면 반환하고, 실패하면 throw. */
     save(relPath: string, data: Buffer, media?: { kind: 'image' | 'audio'; mime: string }): Promise<void | string>;
+    /** 작업 공간의 파일을 읽는다 — 없으면 throw */
+    read?(relPath: string): Promise<string>;
 }
 
 const storage = new AsyncLocalStorage<ToolMediaSink>();
@@ -31,9 +35,9 @@ export function getToolMediaSink(): ToolMediaSink | undefined {
  * 도구 결과를 말없이 써 넣지 않는다.
  */
 export function toolMediaSinkFor(
-    runtime: { localWorkdir: string | null; writeWorkspaceFile(relPath: string, content: Buffer): Promise<void> } | null | undefined,
+    runtime: { localWorkdir: string | null; writeWorkspaceFile(relPath: string, content: Buffer): Promise<void>; readWorkspaceFile(relPath: string): Promise<string> } | null | undefined,
 ): ToolMediaSink | undefined {
     return runtime && runtime.localWorkdir !== null
-        ? { save: (relPath, data) => runtime.writeWorkspaceFile(relPath, data) }
+        ? { workspace: true, save: (relPath, data) => runtime.writeWorkspaceFile(relPath, data), read: (relPath) => runtime.readWorkspaceFile(relPath) }
         : undefined;
 }

@@ -42,7 +42,7 @@ jest.mock('../../data/repositories/agent-task-approval-repository', () => ({
 }));
 jest.mock('../../data/models/unified-database', () => ({ getPool: jest.fn(() => ({})) }));
 
-import { finalizeTask, type FinalizeInput } from './finalize';
+import { finalizeMaxTurnsExhausted, finalizeTask, type FinalizeInput } from './finalize';
 import { judgeGoal } from './goal-judge';
 import { persistArtifactSteps, persistJudgeStep, persistVerifySkippedStep } from './task-steps';
 import { verifyCodeArtifacts } from './deliverable-verify';
@@ -95,6 +95,24 @@ beforeEach(() => {
     jest.clearAllMocks();
     verifyMock.mockResolvedValue({ ok: true, status: 'passed', report: '' });
     mockListRejected.mockResolvedValue([]);
+});
+
+describe('도구가 사용자에게 보이라고 한 조각', () => {
+    const LINK = '[설치 확인](/install/plan-1)';
+    const conversation: ChatMessage[] = [{ role: 'tool', content: 'ok', tool_call_id: 'c1', toolAnswers: [LINK] }, { role: 'assistant', content: '여기까지 했습니다.' }];
+
+    it('완료·미완료·턴 상한 어느 결과에도 붙는다', async () => {
+        judgeMock.mockResolvedValue({ achieved: true, reason: '', raw: '' });
+        const done = input({ conversation });
+        await finalizeTask(done);
+        expect(lastUpdate(done)).toMatchObject({ status: 'completed', result: `작업을 마쳤습니다.\n\n${LINK}` });
+        const incomplete = input({ conversation, rawContent: `${AGENT_TASK_INCOMPLETE_MARKER}\n못 했습니다.` });
+        await finalizeTask(incomplete);
+        expect(lastUpdate(incomplete)).toMatchObject({ status: 'failed', result: expect.stringContaining(LINK) });
+        const base = input();
+        await finalizeMaxTurnsExhausted({ ...base, userId: '3', turnCeiling: 8, conversation });
+        expect(lastUpdate(base)).toMatchObject({ error: 'max_turns_exhausted', result: `여기까지 했습니다.\n\n${LINK}` });
+    });
 });
 
 describe('finalizeTask — 완료 관문 단일화(091)', () => {

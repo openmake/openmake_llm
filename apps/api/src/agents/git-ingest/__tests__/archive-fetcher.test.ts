@@ -4,17 +4,16 @@ import { safeFetch } from '../../../security/ssrf-guard';
 
 jest.mock('../../../security/ssrf-guard', () => ({ safeFetch: jest.fn() }));
 
-const LIMITS = { maxArchiveBytes: 1024 * 1024, maxEntries: 100, maxTotalBytes: 5 * 1024 * 1024 };
+const LIMITS = { maxArchiveBytes: 1024 * 1024, maxEntries: 100, maxTotalBytes: 5 * 1024 * 1024, timeoutMs: 5_000 };
 
 function mockZipResponse(files: Record<string, string>, contentLength?: number) {
     const zipped = zipSync(Object.fromEntries(Object.entries(files).map(([p, c]) => [p, strToU8(c)])));
-    (safeFetch as jest.Mock).mockResolvedValueOnce({
-        ok: true,
-        status: 200,
-        headers: { get: () => String(contentLength ?? zipped.byteLength) },
-        arrayBuffer: async () => zipped.buffer.slice(zipped.byteOffset, zipped.byteOffset + zipped.byteLength),
-    });
+    mockBody(zipped, { 'content-length': String(contentLength ?? zipped.byteLength) });
     return zipped;
+}
+
+function mockBody(body: Uint8Array | ReadableStream, headers: Record<string, string> = {}, status = 200) {
+    (safeFetch as jest.Mock).mockResolvedValueOnce(new Response(body as BodyInit, { status, headers }));
 }
 
 describe('isArchiveUrl / archivePseudoRepo', () => {
@@ -82,9 +81,47 @@ describe('ArchiveFetcher', () => {
         await expect(f.fetchFile('x', 'y', 'z', 'plugin.json', 3)).rejects.toThrow('ARCHIVE_FILE_TOO_LARGE');
     });
 
-    it('HTTP 실패 → ARCHIVE_FETCH_FAIL', async () => {
-        (safeFetch as jest.Mock).mockResolvedValueOnce({ ok: false, status: 404, headers: { get: () => '0' } });
-        const f = new ArchiveFetcher('https://example.com/ext.zip', LIMITS);
-        await expect(f.resolveRef('x', 'y', 'HEAD')).rejects.toThrow('ARCHIVE_FETCH_FAIL');
+    it('HTTP 실패 → ARCHIVE_FETCH_FAIL — 주소의 ?… 은 싣지 않는다', async () => {
+        mockBody(new Uint8Array(0), {}, 404);
+        const f = new ArchiveFetcher('https://example.com/ext.zip?token=abc', LIMITS);
+        await expect(f.resolveRef('x', 'y', 'HEAD')).rejects.toThrow(/^ARCHIVE_FETCH_FAIL: 404 https:\/\/example\.com\/ext\.zip$/);
+    });
+
+    it('내려받는 시간에 상한이 있다', async () => {
+        const signal = new AbortController().signal;
+        const timeout = jest.spyOn(AbortSignal, 'timeout').mockReturnValue(signal);
+        mockZipResponse({ 'plugin.json': '{}' });
+        await new ArchiveFetcher('https://example.com/ext.zip', { ...LIMITS, timeoutMs: 1_234 }).resolveRef('x', 'y', 'HEAD');
+        expect(timeout).toHaveBeenCalledWith(1_234);
+        expect((safeFetch as jest.Mock).mock.calls[0][1].signal).toBe(signal);
+        timeout.mockRestore();
+    });
+
+    it('크기를 밝히지 않고 보내도 상한에서 끊는다', async () => {
+        const chunk = 64 * 1024;
+        let sent = 0;
+        let cancelled = false;
+        mockBody(new ReadableStream({ pull(c) { sent += chunk; c.enqueue(new Uint8Array(chunk)); }, cancel() { cancelled = true; } }));
+        await expect(new ArchiveFetcher('https://example.com/ext.zip', LIMITS).resolveRef('x', 'y', 'HEAD')).rejects.toThrow('ARCHIVE_TOO_LARGE');
+        expect([sent <= LIMITS.maxArchiveBytes + 2 * chunk, cancelled]).toEqual([true, true]);
+    });
+
+    it('풀기 전에 적힌 크기로 거른다 — 압축 폭탄을 메모리에 풀지 않는다', async () => {
+        const zipped = zipSync({ 'plugin.json': strToU8('{}') });
+        const view = new DataView(zipped.buffer, zipped.byteOffset, zipped.byteLength);
+        // 중앙 디렉터리 엔트리(PK\x01\x02)의 원래 크기 자리
+        const central = Buffer.from(zipped).indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+        view.setUint32(central + 24, LIMITS.maxTotalBytes + 1, true);
+        mockBody(zipped);
+        await expect(new ArchiveFetcher('https://example.com/ext.zip', LIMITS).resolveRef('x', 'y', 'HEAD')).rejects.toThrow(/^ARCHIVE_TOO_LARGE: 해제 총 크기/);
+    });
+
+    it('압축하지 않은 엔트리는 원래 크기를 작게 적어도 담긴 크기로 센다', async () => {
+        // 버릴 엔트리라도 풀면 메모리를 쓴다
+        const zipped = zipSync({ '../big.txt': [strToU8('x'.repeat(5000)), { level: 0 }], 'plugin.json': strToU8('{}') });
+        const central = Buffer.from(zipped).indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+        new DataView(zipped.buffer, zipped.byteOffset, zipped.byteLength).setUint32(central + 24, 0, true);
+        mockBody(zipped);
+        await expect(new ArchiveFetcher('https://example.com/ext.zip', { ...LIMITS, maxTotalBytes: 4000 }).resolveRef('x', 'y', 'HEAD')).rejects.toThrow(/^ARCHIVE_TOO_LARGE: 해제 총 크기/);
     });
 });

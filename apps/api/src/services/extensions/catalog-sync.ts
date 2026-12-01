@@ -3,7 +3,7 @@
  *
  * 한 번의 동기화:
  *   1. 토큰 = 요청 한정 토큰 > 저장된 원본 토큰(암호문 복호화) > 없음. 저장 토큰은 이 함수 밖으로 나가지 않는다.
- *   2. 스냅샷 = ExtensionIngestService.fetchCatalogSnapshot(원본 정책 M2 검사 포함, 하위 경로 적용) → 전체 교체.
+ *   2. 스냅샷 = catalog-source 의 fetchCatalogSnapshot(원본 정책 M2 검사 포함, 하위 경로 적용) → 전체 교체.
  *   3. 결과 기록 = sync_status(ok·error·rate_limited)·last_sync_error(자격증명 마스킹)·last_sync_attempt_at.
  *   (M6) `EXTENSION_CATALOG_INDEX_ENABLED` + 원본 index_url 이면 2 대신 정적 색인 하나로 스냅샷을 만든다(요청 1회).
  *   색인을 쓸 수 없으면(받기 실패·형식·해시·저장소 불일치) 종전 방식으로 동기화하고, 성공(ok)이어도 last_sync_error 에
@@ -29,6 +29,7 @@ import type { ExtensionCatalogRow } from '../../data/repositories/extension-cata
 import type { CatalogSnapshot } from '../../agents/git-ingest/catalog-snapshot';
 import { CatalogIndexFallbackError } from '../../agents/git-ingest/catalog-index';
 import { applyDefaultCatalogAlias, type CatalogAliasRepo } from './catalog-alias';
+import type { CatalogSourcePolicyInput } from './source-policy';
 
 const logger = createLogger('ExtensionCatalogSync');
 
@@ -42,20 +43,20 @@ export interface CatalogSyncRepo {
     setAlias?: CatalogAliasRepo['setAlias'];
 }
 
-/** 이 모듈이 쓰는 설치 엔진 연산 (ExtensionIngestService 부분) */
+/** 카탈로그 원본 읽기 — 실제 구현은 catalog-source */
 export interface CatalogSyncService {
     fetchCatalogSnapshot(
         url: string,
         accessToken: string | undefined,
-        policy: { userId?: string; action: 'catalog-sync' },
+        policy: CatalogSourcePolicyInput,
         subpath?: string | null,
     ): Promise<CatalogSnapshot>;
     translateCatalogSnapshot(snapshot: CatalogSnapshot, previous?: CatalogSnapshot['plugins']): Promise<void>;
-    /** M6 정적 색인 스냅샷 — 없으면(구 구현) 색인을 쓰지 않는다 */
+    /** M6 정적 색인 스냅샷 */
     fetchCatalogSnapshotFromIndex?(
         indexUrl: string,
         catalogUrl: string,
-        policy: { userId?: string; action: 'catalog-sync' },
+        policy: CatalogSourcePolicyInput,
     ): Promise<CatalogSnapshot>;
 }
 
@@ -210,12 +211,12 @@ export async function runCatalogAutoSyncTick(deps: CatalogSyncDeps, now: number 
     return attempted;
 }
 
-/** 기본 의존성 — 실제 저장소·설치 엔진 (동적 import: 부팅 시 무거운 모듈을 미리 끌어오지 않게) */
+/** 기본 의존성 — 실제 저장소·원본 읽기 (동적 import: 부팅 시 무거운 모듈을 미리 끌어오지 않게) */
 async function defaultDeps(): Promise<CatalogSyncDeps> {
     const { getPool } = await import('../../data/models/unified-database');
     const { ExtensionCatalogRepository } = await import('../../data/repositories/extension-catalog-repository');
-    const { buildExtensionIngestService } = await import('./ingest-service-factory');
-    return { repo: new ExtensionCatalogRepository(getPool()), service: await buildExtensionIngestService() };
+    const { catalogSourceReader } = await import('./catalog-source');
+    return { repo: new ExtensionCatalogRepository(getPool()), service: catalogSourceReader() };
 }
 
 /** 주기 동기화 타이머 시작 — 켜짐 여부는 매 tick 에 읽는다. 이미 돌고 있으면 무시 */

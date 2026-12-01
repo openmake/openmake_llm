@@ -1,4 +1,4 @@
-import { classifyToolError, formatToolError, isConnectionDeathError } from '../tool-error-classifier';
+import { classifyToolError, formatToolError, isConnectionDeathError, toolErrorMessage } from '../tool-error-classifier';
 
 describe('classifyToolError', () => {
     it('권한 에러를 permission(비재시도)로 분류', () => {
@@ -97,6 +97,16 @@ describe('formatToolError', () => {
         expect(provider).toContain('지어내지 마세요');
         const perm = formatToolError('🔒 권한 없음');
         expect(perm).toContain('지어내지 마세요');
+    });
+});
+
+describe('toolErrorMessage', () => {
+    it('사용자에게는 모델용 안내를 뺀 원문만', () => {
+        for (const raw of ['설치할 수 없습니다: 저장소를 찾지 못했습니다: o/r', '외부 도구 타임아웃: x\n둘째 줄']) {
+            expect(toolErrorMessage(formatToolError(raw))).toBe(raw);
+            expect(toolErrorMessage(`Error: ${formatToolError(raw)}`)).toBe(raw);
+            expect(toolErrorMessage(raw)).toBe(raw);
+        }
     });
 });
 

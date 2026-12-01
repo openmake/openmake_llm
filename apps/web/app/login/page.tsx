@@ -10,7 +10,7 @@ import Image from "next/image";
 import { ApiClient, ApiError } from "@/lib/api-client";
 import { gaEvent, GA_EVENTS, markOAuthLoginPending } from "@/lib/analytics";
 import { syncAuthFromServer } from "@/lib/auth-sync";
-import { rememberShareReturnPath, safeShareReturnPath } from "@/lib/conversation-share";
+import { rememberReturnPath, safeReturnPath } from "@/lib/login-return";
 import { Button } from "@/components/ui/primitives";
 
 export default function LoginPage() {
@@ -28,15 +28,15 @@ export default function LoginPage() {
     setSsoClient(c && /^[a-z][a-z0-9_-]{0,31}$/.test(c) ? c : null);
   }, []);
   const ssoQuery = ssoClient ? `?client=${encodeURIComponent(ssoClient)}` : "";
-  // 공유 대화 거절 화면에서 온 로그인: 같은 origin 의 공유 대화 경로만 돌아간다(그 밖의 값은 무시).
+  // 공유 대화·설치 화면에서 온 로그인: 정해진 화면으로만 돌아간다(그 밖의 값은 무시).
   const [returnPath, setReturnPath] = useState<string | null>(null);
   useEffect(() => {
-    setReturnPath(safeShareReturnPath(new URLSearchParams(window.location.search).get("next")));
+    setReturnPath(safeReturnPath(new URLSearchParams(window.location.search).get("next")));
   }, []);
   // OAuth 는 전체 페이지 이동이라 next 가 사라진다 — 복귀 화면(AuthSync)이 꺼내 쓰도록 보관(SSO 클라이언트 로그인 제외).
   const startOAuth = (method: "google" | "github" | "kakao") => {
     markOAuthLoginPending(method);
-    if (!ssoClient) rememberShareReturnPath(returnPath);
+    if (!ssoClient) rememberReturnPath(returnPath);
   };
   const afterLogin = () => {
     // API 리다이렉트(SSO exchange code 발급) 주소라 Next 페이지 이동이 아니다 — 전체 이동이 필요하다.

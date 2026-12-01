@@ -13,7 +13,7 @@ export const ADDON_PERMISSIONS = {
     /**
      * 네트워크 사용. 집행: 설치형 번들의 stdio MCP 서버는 이 권한이 없으면 docker 샌드박스
      * `--network none` 으로 저장되고, 원격(HTTP) MCP 서버는 설치에서 제외된다
-     * (`agents/git-ingest/extension-components.ts` collectMcpDrafts).
+     * (`install/plan-mcp.ts`).
      */
     NETWORK_INTERNET: 'network:internet',
     /**

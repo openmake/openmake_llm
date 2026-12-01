@@ -145,7 +145,8 @@ export async function dispatchTool(
                     .map((c) => ('text' in c && typeof c.text === 'string' ? c.text : ''))
                     .filter(Boolean)
                     .join('\n') || '도구 실행 오류';
-                return fail(text);
+                // 실패를 정규화해도 사용자에게 보일 답변(이어서 할 일)은 그대로 간다
+                return result.answer ? { ...fail(text), answer: result.answer } : fail(text);
             }
             return ok(result);
         };

@@ -61,7 +61,6 @@ export const DEFAULT_CONFIG: EnvConfig = {
     browserSitePolicy: '',
     extensionSourcePolicyEnforced: true,
     extensionAgentBundleProvenance: false,
-    extensionInstallPreviewEnabled: false,
     extensionOciInstallEnabled: false,
     extensionOrgOwnedInstallEnabled: false,
     extensionRemoteMcpEnabled: false,

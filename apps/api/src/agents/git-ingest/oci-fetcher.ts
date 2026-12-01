@@ -27,6 +27,7 @@ import { safeFetch } from '../../security/ssrf-guard';
 import { createLogger } from '../../utils/logger';
 import { EXTENSION_OCI_LIMITS, OCI_INDEX_MEDIA_TYPES, OCI_LAYER_MEDIA_TYPES, OCI_MANIFEST_MEDIA_TYPES } from '../../config/extension-oci';
 import { collectArchiveFiles } from './archive-fetcher';
+import { readBodyCapped } from './capped-body';
 import { OCI_DIGEST_RE, parseOciReference, type OciReference } from './oci-reference';
 import { readTar } from './tar-reader';
 import type { TreeEntry, TreeResult } from './git-fetcher';
@@ -59,33 +60,6 @@ function defaultLimits(): OciFetcherLimits {
         maxEntries: L.maxEntries, maxTotalBytes: L.maxTotalBytes, tokenMaxBytes: L.tokenMaxBytes,
         requestTimeoutMs: L.requestTimeoutMs,
     };
-}
-
-/** 본문을 상한까지만 읽는다(content-length 를 믿지 않는다) */
-export async function readBodyCapped(res: Response, max: number, what: string): Promise<Uint8Array> {
-    const declared = parseInt(res.headers.get('content-length') || '0', 10);
-    if (declared > max) {
-        await res.body?.cancel().catch(() => undefined);
-        throw new Error(`OCI_TOO_LARGE: ${what} content-length ${declared} > ${max}`);
-    }
-    if (!res.body) return new Uint8Array(0);
-    const reader = res.body.getReader();
-    const chunks: Uint8Array[] = [];
-    let total = 0;
-    for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        total += value.byteLength;
-        if (total > max) {
-            await reader.cancel().catch(() => undefined);
-            throw new Error(`OCI_TOO_LARGE: ${what} > ${max}`);
-        }
-        chunks.push(value);
-    }
-    const out = new Uint8Array(total);
-    let o = 0;
-    for (const c of chunks) { out.set(c, o); o += c.byteLength; }
-    return out;
 }
 
 /** PURE: `WWW-Authenticate` 파싱 — `Bearer realm="…",service="…"` / `Basic realm="…"` */
@@ -222,7 +196,7 @@ export class OciFetcher {
             await tr.body?.cancel().catch(() => undefined);
             throw new Error(`OCI_AUTH_FAILED: 토큰 교환 ${tr.status}`);
         }
-        const body = await readBodyCapped(tr, this.limits.tokenMaxBytes, 'token');
+        const body = await readBodyCapped(tr, this.limits.tokenMaxBytes, 'OCI_TOO_LARGE: token');
         let parsed: { token?: unknown; access_token?: unknown };
         try { parsed = JSON.parse(Buffer.from(body).toString('utf-8')); } catch { throw new Error('OCI_AUTH_FAILED: 토큰 응답 형식 오류'); }
         const token = typeof parsed.token === 'string' ? parsed.token : (typeof parsed.access_token === 'string' ? parsed.access_token : '');
@@ -251,7 +225,7 @@ export class OciFetcher {
         const mres = await this.get(this.apiUrl(`manifests/${reference}`), [...OCI_MANIFEST_MEDIA_TYPES, ...OCI_INDEX_MEDIA_TYPES].join(', '));
         if (mres.status === 404) { await mres.body?.cancel().catch(() => undefined); throw new Error(`OCI_NOT_FOUND: ${this.ref.url}`); }
         if (!mres.ok) { await mres.body?.cancel().catch(() => undefined); throw new Error(`OCI_FETCH_FAIL: manifest ${mres.status}`); }
-        const mraw = await readBodyCapped(mres, this.limits.manifestMaxBytes, 'manifest');
+        const mraw = await readBodyCapped(mres, this.limits.manifestMaxBytes, 'OCI_TOO_LARGE: manifest');
         const digest = sha256Digest(mraw);
         // digest 로 지정했으면 받은 매니페스트가 정확히 그것이어야 한다(레지스트리가 다른 내용을 주는 것 차단)
         if (this.ref.digest && digest !== this.ref.digest) throw new Error(`OCI_DIGEST_MISMATCH: manifest ${digest} ≠ ${this.ref.digest}`);
@@ -262,7 +236,7 @@ export class OciFetcher {
         for (const layer of layers) {
             const bres = await this.get(this.apiUrl(`blobs/${layer.digest}`), '*/*');
             if (!bres.ok) { await bres.body?.cancel().catch(() => undefined); throw new Error(`OCI_FETCH_FAIL: blob ${bres.status}`); }
-            const blob = await readBodyCapped(bres, Math.min(layer.size, this.limits.maxBlobBytes), 'layer');
+            const blob = await readBodyCapped(bres, Math.min(layer.size, this.limits.maxBlobBytes), 'OCI_TOO_LARGE: layer');
             if (blob.byteLength !== layer.size) throw new Error(`OCI_DIGEST_MISMATCH: layer size ${blob.byteLength} ≠ ${layer.size}`);
             if (sha256Digest(blob) !== layer.digest) throw new Error(`OCI_DIGEST_MISMATCH: layer ${layer.digest}`);
             let tarBytes: Uint8Array;

@@ -53,6 +53,16 @@ describe('foldOldToolResults', () => {
         expect(c.filter((m) => m.role === 'tool')[1].content).not.toContain('.tool-results');
     });
 
+    it('keepTool 이 참인 도구의 결과는 오래돼도 접지 않는다(따를 지침)', () => {
+        const c = conv(4);
+        const [first, second] = c.filter((m) => m.role === 'tool');
+        first.tool_name = 'read_guide';
+        const before = first.content;
+        expect(foldOldToolResults(c, { ...OPTS, keepTool: (name) => name === 'read_guide' }).folded).toBe(1);
+        expect(first.content).toBe(before);
+        expect(isFoldedToolResult(second.content)).toBe(true);
+    });
+
     it('아직 keepTurns 를 넘는 턴이 없으면 아무 것도 접지 않는다', () => {
         const c = conv(2);
         expect(foldOldToolResults(c, OPTS)).toEqual({ folded: 0, savedChars: 0 });

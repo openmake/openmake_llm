@@ -37,7 +37,8 @@ import { slugify } from '../../chat/slash-command';
 import { recordSkillUsage } from './skill-usage-log';
 import { filterByAddonEntitlement } from './skill-entitlement-filter';
 import { shouldInjectManifestSkill } from './manifest-injection-filter';
-import { planManifestInjection, buildManifestOfferBlock } from './manifest-injection-plan';
+import { planManifestInjection, buildManifestOfferBlock, manifestYamlField } from './manifest-injection-plan';
+import { clipText, skillBlock } from './skill-load-text';
 import { SKILL_VERSION_LATEST_ORDER_SQL } from './data/skill-manifest-sync';
 import { SKILL_MANIFEST_INJECT_MAX_CHARS, SKILL_MANIFEST_PER_SKILL_MAX_CHARS } from '../../config/runtime-limits';
 import { SKILL_CATALOG_MAX_ITEMS, SKILL_CATALOG_EXCLUDE_PERSONAS, SKILL_CATALOG_EXCLUDE_CATEGORIES, formatSkillCatalog, warnIfCatalogTruncated } from './skill-catalog';
@@ -312,40 +313,28 @@ export class SkillManager {
     }
 
     /**
-     * \uc2a4\ud0ac \uc774\ub984 \ubaa9\ub85d \u2192 \uc804\uccb4 content \uc8fc\uc785 \ud504\ub86c\ud504\ud2b8. load_skill \ub3c4\uad6c \ud578\ub4e4\ub7ec\uc6a9.
-     * \uc774\ub984\uc740 \uce74\ud0c8\ub85c\uadf8\uc758 \uc815\ud655\ud55c \uc774\ub984(\ub300\uc18c\ubb38\uc790 \ubb34\uad00) \ub610\ub294 slug \uc640 \ub9e4\uce6d. topK \ub85c \uc0c1\ud55c.
-     * \uad8c\ud55c: public \ub610\ub294 \ubcf8\uc778 \uc18c\uc720 \uc2a4\ud0ac\ub9cc \ub178\ucd9c(buildSkillPromptForIds \uc640 \ub3d9\uc77c \uaddc\uce59).
+     * 이름으로 찾은 스킬(load_skill) — 카탈로그의 이름(대소문자 무관)이나 slug 와 맞는 것, 부른 순서대로 topK 개까지.
+     * 내 스킬과 공개 스킬만 본다. 같은 이름이면 내 것 → 시스템 → 다른 사용자가 공개한 것 순이다.
      */
-    async buildSkillPromptForNames(
-        names: string[], userId?: string, topK: number = SKILL_AUTO_SELECT_TOP_K,
-    ): Promise<{ prompt: string; matched: string[]; matchedIds: string[] }> {
-        if (!Array.isArray(names) || names.length === 0) return { prompt: '', matched: [], matchedIds: [] };
+    async findSkillsByNames(names: readonly string[], userId?: string, topK: number = SKILL_AUTO_SELECT_TOP_K): Promise<AgentSkill[]> {
+        if (names.length === 0) return [];
         const repo = await this.ensureInitialized();
-        // userId 전달로 본인 소유 비공개 스킬도 검색 대상에 포함 — 아래 visible 필터와 동일 규칙.
-        // 페르소나 제외도 카탈로그와 같게 둔다 — 카탈로그에 보이는 스킬이 상한(200)에 밀려 못 불러오는 일이 없게.
-        const result = await repo.searchSkills({
-            status: 'active', limit: SKILL_CATALOG_MAX_ITEMS, userId, excludeAgentPersonas: SKILL_CATALOG_EXCLUDE_PERSONAS,
+        // 카탈로그와 같은 조건 — 카탈로그에 보이는 스킬을 못 불러오는 일이 없게(페르소나·절차 스킬 제외, 내 비공개 스킬 포함)
+        const { skills } = await repo.searchSkills({
+            status: 'active', sortBy: 'name', limit: SKILL_CATALOG_MAX_ITEMS, userId, excludeAgentPersonas: SKILL_CATALOG_EXCLUDE_PERSONAS,
             excludeCategories: SKILL_CATALOG_EXCLUDE_CATEGORIES,
         });
-        const wanted = names.slice(0, Math.max(1, topK)).map((n) => String(n).toLowerCase().trim()).filter(Boolean);
-        const seen = new Set<string>();
-        const picked: AgentSkill[] = [];
-        for (const w of wanted) {
-            // slug 매칭은 slug 가 비지 않을 때만 — 순수 한글 이름은 slugify 가 '' 라
-            // ''==='' 로 서로 오매칭되므로(예: '전기 엔지니어' vs '보고서') 정확 이름 매칭으로 폴백.
-            const wSlug = slugify(w);
-            const hit = result.skills.find((s) =>
-                !seen.has(s.id) && (
-                    s.name.toLowerCase() === w ||
-                    (wSlug.length > 0 && slugify(s.name) === wSlug)
-                ));
-            if (hit) { seen.add(hit.id); picked.push(hit); }
+        const isMine = (s: AgentSkill): boolean => userId !== undefined && s.createdBy === userId;
+        const rank = (s: AgentSkill): number => (isMine(s) ? 0 : s.createdBy ? 2 : 1);
+        const visible = skills.filter((s) => isMine(s) || s.isPublic === true).sort((a, b) => rank(a) - rank(b));
+        const found = new Set<AgentSkill>();
+        for (const wanted of names.slice(0, Math.max(1, topK)).map((n) => n.toLowerCase().trim()).filter(Boolean)) {
+            // 순수 한글 이름은 slug 가 비어 서로 맞아 버린다 — 빈 slug 는 견주지 않는다
+            const slug = slugify(wanted);
+            const hit = visible.find((s) => !found.has(s) && (s.name.toLowerCase() === wanted || (slug.length > 0 && slugify(s.name) === slug)));
+            if (hit) found.add(hit);
         }
-        // 권한: public(isPublic) 또는 본인 소유(createdBy). rowToSkill 은 camelCase 매핑이며
-        // isPublic 기본 false 이므로 명시적 true 만 공개로 취급.
-        const visible = picked.filter((s) =>
-            s.isPublic === true || (userId !== undefined && s.createdBy === userId));
-        return { prompt: this.formatSkillsAsPrompt(visible), matched: visible.map((s) => s.name), matchedIds: visible.map((s) => s.id) };
+        return [...found];
     }
 
     /**
@@ -359,18 +348,7 @@ export class SkillManager {
         if (overload.overloaded) {
             logger.warn(`[Skill 과포화] ${overload.reasons.join('; ')} — 스킬 통합/축소 검토 권장`);
         }
-        const skillBlocks = skills
-            .map(s => {
-                const content = s.content.length > MAX_SKILL_CONTENT_LENGTH
-                    ? s.content.slice(0, MAX_SKILL_CONTENT_LENGTH) + '\n... (truncated)'
-                    : s.content;
-                const safeName = s.name.replace(/[<>"&]/g, '');
-                // triggers 활성화: manifestMeta.triggers 를 "적용 상황" 힌트로 노출 →
-                // 모델이 현재 질의가 이 스킬에 해당하는지 스스로 판단(description-steering).
-                const triggerHint = formatTriggerHint(s.manifestMeta);
-                return `<skill_context name="${safeName}">${triggerHint}\n${content}\n</skill_context>`;
-            })
-            .join('\n\n');
+        const skillBlocks = skills.map((s) => skillBlock({ ...s, content: clipText(s.content, MAX_SKILL_CONTENT_LENGTH) })).join('\n\n');
         return `\n\n## \uc801\uc6a9\ub41c \uc2a4\ud0ac\n${skillBlocks}`;
     }
 
@@ -435,11 +413,11 @@ export class SkillManager {
         // 필터가 다시 걸려 명시 배정이 무시된다. LIMIT 은 dedupe 뒤에 걸어 중복 행이 15 슬롯을
         // 소모하지 않게 한다 (2026-08-30 — 종전엔 JS dedupe 가 priority 순 첫 행을 남겼고 LIMIT 이 먼저였다).
         const sql = `
-            SELECT id, version, prompt_md, manifest_yaml, assigned_to, addon_id
+            SELECT id, name, version, prompt_md, manifest_yaml, assigned_to, addon_id
             FROM (
                 SELECT DISTINCT ON (sm.id)
                     sm.id, sm.version, sm.prompt_md, sm.manifest_yaml,
-                    asa.agent_id AS assigned_to, asa.priority, ags.addon_id
+                    asa.agent_id AS assigned_to, asa.priority, ags.addon_id, ags.name
                 FROM skill_manifests sm
                 INNER JOIN agent_skill_assignments asa ON asa.skill_id = sm.id
                 INNER JOIN agent_skills ags ON ags.id = sm.id AND ags.status = 'active'
@@ -453,9 +431,9 @@ export class SkillManager {
             ORDER BY priority DESC NULLS LAST, id ASC
             LIMIT 15
         `;
-        let rows: Array<{ id: string; version: string; prompt_md: string; manifest_yaml: string; assigned_to: string; addon_id: string | null }>;
+        let rows: Array<{ id: string; name: string; version: string; prompt_md: string; manifest_yaml: string; assigned_to: string; addon_id: string | null }>;
         try {
-            const result = await pool.query<{ id: string; version: string; prompt_md: string; manifest_yaml: string; assigned_to: string; addon_id: string | null }>(sql, params);
+            const result = await pool.query<(typeof rows)[number]>(sql, params);
             rows = result.rows;
         } catch (e) {
             logger.debug('skill_manifests 조회 실패 (021 마이그레이션 미적용?) — null', e);
@@ -479,24 +457,21 @@ export class SkillManager {
 
         // 주입 합계 상한 (프롬프트 다이어트 2026-09-05) — manifest-injection-plan.ts (순수): 페르소나 우선, 넘치면
         // 모델 선택(후보 목록 → load_skill) 또는 종전 결정적 규칙(순서대로 담고 나머지 건너뜀).
+        // 모델이 load_skill 로 부르는 이름 — 조회(findSkillsByNames)가 보는 저장 이름이라야 부를 수 있다
+        const nameOf = (r: { id: string; name: string }): string => r.name || r.id;
         const plan = planManifestInjection(filtered, {
             maxChars: SKILL_MANIFEST_INJECT_MAX_CHARS, perSkillMaxChars: SKILL_MANIFEST_PER_SKILL_MAX_CHARS,
             offerOnOverflow: options.offerOnOverflow === true,
             isPersona: (r) => r.id === AGENT_PERSONA_SKILL_ID_PREFIX + r.assigned_to,
+            nameOf,
         });
         const injectedRows = plan.injected;
         if (plan.skipped.length > 0) logger.info(`manifest 주입 상한(${SKILL_MANIFEST_INJECT_MAX_CHARS}자) — agent=${agentId} 주입 ${injectedRows.length}개(${plan.injectedChars}자), 건너뜀: ${plan.skipped.map(r => r.id).join(', ')}`);
         const blocks = injectedRows.map(r => {
-            const safeId = r.id.replace(/[<>"&]/g, '');
-            return `<skill_context name="${safeId}">\n${r.prompt_md}\n</skill_context>`;
+            const safeName = nameOf(r).replace(/[<>"&]/g, '');
+            return `<skill_context name="${safeName}">\n${r.prompt_md}\n</skill_context>`;
         });
-        // 표시용 이름 — manifest_yaml 의 name 을 쓰고, 없으면 id 로 대체.
-        // 저장된 manifest_yaml 은 fence('---') 없는 순수 yaml 이라 '^---' 전제 정규식은
-        // 항상 실패해 uuid id 가 그대로 표시되던 결함 수정 — 최상위 name: 키를 multiline 매칭.
-        const skillNames = injectedRows.map(r => {
-            const m = /^name:\s*([^\n]+)/m.exec(r.manifest_yaml);
-            return m?.[1]?.trim().replace(/^['"]|['"]$/g, '') || r.id;
-        });
+        const skillNames = injectedRows.map(r => manifestYamlField(r.manifest_yaml, 'name') || nameOf(r));
 
         // 사용 기록 — 주입된 스킬 id/version (개인 union 분은 아래서 추가)
         const injected: Array<{ skillId: string; skillVersion?: string }> = injectedRows.map(r => ({ skillId: r.id, skillVersion: r.version }));
@@ -514,10 +489,7 @@ export class SkillManager {
                     (!agentCategory || s.category === agentCategory || s.category === 'general'));
                 for (const s of userSkills.slice(0, Math.max(0, 15 - blocks.length))) {
                     const safeName = s.name.replace(/[<>"&]/g, '');
-                    const content = s.content.length > MAX_SKILL_CONTENT_LENGTH
-                        ? s.content.slice(0, MAX_SKILL_CONTENT_LENGTH) + '\n... (truncated)'
-                        : s.content;
-                    blocks.push(`<skill_context name="${safeName}">\n${content}\n</skill_context>`);
+                    blocks.push(`<skill_context name="${safeName}">\n${clipText(s.content, MAX_SKILL_CONTENT_LENGTH)}\n</skill_context>`);
                     skillNames.push(s.name);
                     injected.push({ skillId: s.id });
                 }
@@ -526,7 +498,7 @@ export class SkillManager {
             }
         }
         if (plan.offered.length > 0) {
-            blocks.push(buildManifestOfferBlock(plan.offered));
+            blocks.push(buildManifestOfferBlock(plan.offered, nameOf));
             logger.info(`manifest 합계 상한 초과 — 모델 선택: agent=${agentId} 후보 ${plan.offered.length}개 (${plan.offered.map(r => r.id).join(', ')})`);
         }
         recordSkillUsage(injected.map(i => ({ ...i, kind: 'inject' as const, userId, args: { agentId } })));

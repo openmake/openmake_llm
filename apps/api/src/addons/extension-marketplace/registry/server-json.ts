@@ -8,29 +8,18 @@
  *
  * @module addons/extension-marketplace/registry/server-json
  */
-import { OFFICIAL_META_KEY, PINNED_SERVER_SCHEMA, REGISTRY_LIMITS } from './constants';
+import { OFFICIAL_META_KEY, PINNED_SERVER_SCHEMA } from './constants';
+import {
+    declHttpUrl, declObject, declText, parseDeclaredPackages, parseDeclaredRemotes,
+    type DeclaredEnvVar, type DeclaredPackage, type DeclaredRemote,
+} from '../../../utils/mcp-server-declaration';
 
 export type RegistryStatus = 'active' | 'deprecated' | 'deleted';
 
-export interface RegistryRemote {
-    type: string;
-    url: string;
-}
-
-export interface RegistryEnvVar {
-    name: string;
-    description: string | null;
-    required: boolean;
-    secret: boolean;
-}
-
-export interface RegistryPackage {
-    registryType: string;
-    identifier: string;
-    version: string | null;
-    transport: string;
-    env: RegistryEnvVar[];
-}
+/** 선언 형식은 Base 공용(utils/mcp-server-declaration) — 저장소 설치와 같은 규칙이다 */
+export type RegistryRemote = DeclaredRemote;
+export type RegistryEnvVar = DeclaredEnvVar;
+export type RegistryPackage = DeclaredPackage;
 
 export interface RegistryEntry {
     serverName: string;
@@ -57,85 +46,20 @@ export type ParseResult =
 const NAME_PATTERN = /^[a-zA-Z0-9.-]+\/[a-zA-Z0-9._-]+$/;
 const STATUSES: ReadonlySet<string> = new Set(['active', 'deprecated', 'deleted']);
 
-function obj(v: unknown): Record<string, unknown> | null {
-    return v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : null;
-}
-
-function text(v: unknown, max: number = REGISTRY_LIMITS.MAX_TEXT): string | null {
-    if (typeof v !== 'string') return null;
-    const t = v.trim();
-    return t ? t.slice(0, max) : null;
-}
-
-/** http(s) 만 받는다 — 다른 스킴은 버린다 */
-function httpUrl(v: unknown): string | null {
-    const s = text(v);
-    if (!s) return null;
-    try {
-        const u = new URL(s);
-        return u.protocol === 'https:' || u.protocol === 'http:' ? u.toString() : null;
-    } catch {
-        return null;
-    }
-}
-
 function iso(v: unknown): string | null {
     if (typeof v !== 'string') return null;
     const t = Date.parse(v);
     return Number.isFinite(t) ? new Date(t).toISOString() : null;
 }
 
-function parseRemotes(v: unknown): RegistryRemote[] {
-    if (!Array.isArray(v)) return [];
-    const out: RegistryRemote[] = [];
-    for (const r of v.slice(0, REGISTRY_LIMITS.MAX_REMOTES)) {
-        const o = obj(r);
-        const type = text(o?.type, 40);
-        const url = httpUrl(o?.url);
-        if (type && url) out.push({ type, url });
-    }
-    return out;
-}
-
-function parseEnv(v: unknown): RegistryEnvVar[] {
-    if (!Array.isArray(v)) return [];
-    const out: RegistryEnvVar[] = [];
-    for (const e of v.slice(0, REGISTRY_LIMITS.MAX_ENV_VARS)) {
-        const o = obj(e);
-        const name = text(o?.name, 200);
-        if (!name || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) continue;
-        out.push({ name, description: text(o?.description, 500), required: o?.isRequired === true, secret: o?.isSecret === true });
-    }
-    return out;
-}
-
-function parsePackages(v: unknown): RegistryPackage[] {
-    if (!Array.isArray(v)) return [];
-    const out: RegistryPackage[] = [];
-    for (const p of v.slice(0, REGISTRY_LIMITS.MAX_PACKAGES)) {
-        const o = obj(p);
-        const registryType = text(o?.registryType, 40);
-        const identifier = text(o?.identifier, 300);
-        if (!registryType || !identifier) continue;
-        out.push({
-            registryType,
-            identifier,
-            version: text(o?.version, 100),
-            transport: text(obj(o?.transport)?.type, 40) ?? 'stdio',
-            env: parseEnv(o?.environmentVariables),
-        });
-    }
-    return out;
-}
-
 export function parseRegistryItem(item: unknown): ParseResult {
-    const root = obj(item);
-    const server = obj(root?.server);
+    const root = declObject(item);
+    const server = declObject(root?.server);
     if (!server) return { ok: false, reason: 'malformed' };
     if (server.$schema !== PINNED_SERVER_SCHEMA) return { ok: false, reason: 'unknown_schema' };
-    const serverName = text(server.name, 200);
-    const version = text(server.version, 100);
-    const meta = obj(obj(root?._meta)?.[OFFICIAL_META_KEY]);
+    const serverName = declText(server.name, 200);
+    const version = declText(server.version, 100);
+    const meta = declObject(declObject(root?._meta)?.[OFFICIAL_META_KEY]);
     const status = typeof meta?.status === 'string' && STATUSES.has(meta.status) ? meta.status as RegistryStatus : null;
     if (!serverName || !NAME_PATTERN.test(serverName) || !version || !status) return { ok: false, reason: 'malformed' };
     return {
@@ -145,14 +69,14 @@ export function parseRegistryItem(item: unknown): ParseResult {
             namespace: serverName.slice(0, serverName.indexOf('/')),
             version,
             schemaUrl: PINNED_SERVER_SCHEMA,
-            title: text(server.title, 200),
-            description: text(server.description),
-            websiteUrl: httpUrl(server.websiteUrl),
-            repositoryUrl: httpUrl(obj(server.repository)?.url),
-            remotes: parseRemotes(server.remotes),
-            packages: parsePackages(server.packages),
+            title: declText(server.title, 200),
+            description: declText(server.description),
+            websiteUrl: declHttpUrl(server.websiteUrl),
+            repositoryUrl: declHttpUrl(declObject(server.repository)?.url),
+            remotes: parseDeclaredRemotes(server.remotes),
+            packages: parseDeclaredPackages(server.packages),
             status,
-            statusMessage: text(meta?.statusMessage, 500),
+            statusMessage: declText(meta?.statusMessage, 500),
             isLatest: meta?.isLatest === true,
             publishedAt: iso(meta?.publishedAt),
             updatedAt: iso(meta?.updatedAt),

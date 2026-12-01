@@ -172,6 +172,12 @@ function isPublicPath(pathname: string): boolean {
   return PUBLIC_PATH_PREFIXES.some((p) => pathname.startsWith(p));
 }
 
+/** 로그인 화면으로 — 지금 화면을 알려 둔다(돌아갈 수 있는 화면인지는 로그인 화면이 판정한다). */
+function goToLogin(): void {
+  if (window.location.pathname === "/login") return;
+  window.location.href = `/login?next=${encodeURIComponent(window.location.pathname)}`;
+}
+
 async function request<T>(endpoint: string, options: ApiRequestOptions = {}, _isRetry = false, _networkRetried = false): Promise<T> {
   const { redirectOnUnauthorized = true, ...fetchOptions } = options;
   const method = (fetchOptions.method || "GET").toUpperCase();
@@ -217,10 +223,7 @@ async function request<T>(endpoint: string, options: ApiRequestOptions = {}, _is
       if (refreshed) {
         return request<T>(endpoint, options, true, _networkRetried);
       }
-      if (redirectOnUnauthorized && typeof window !== "undefined"
-        && window.location.pathname !== "/login" && !isPublicPath(window.location.pathname)) {
-        window.location.href = "/login";
-      }
+      if (redirectOnUnauthorized && typeof window !== "undefined" && !isPublicPath(window.location.pathname)) goToLogin();
     }
     const body = json as { error?: { message?: string }; message?: string } | null;
     throw new ApiError(res.status, body?.error?.message || body?.message || `요청 실패 (${res.status})`, json);
@@ -242,9 +245,7 @@ async function requestBlob(endpoint: string, _isRetry = false): Promise<Blob> {
     ) {
       const refreshed = await refreshOnce();
       if (refreshed) return requestBlob(endpoint, true);
-      if (typeof window !== "undefined" && window.location.pathname !== "/login") {
-        window.location.href = "/login";
-      }
+      if (typeof window !== "undefined") goToLogin();
     }
     throw new ApiError(res.status, `다운로드 실패 (${res.status})`, null);
   }

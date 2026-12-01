@@ -20,7 +20,7 @@ import { Router, type Request, type Response } from 'express';
 import { auth, IssuerMismatchError } from '@modelcontextprotocol/client';
 import { requireAuth } from '../../../auth';
 import { asyncHandler } from '../../../utils/error-handler';
-import { success, badRequest, notFound, forbidden, internalError } from '../../../utils/api-response';
+import { success, badRequest, notFound, forbidden } from '../../../utils/api-response';
 import { getUnifiedDatabase } from '../../../data/models/unified-database';
 import { McpCatalogRepository } from '../data/mcp-catalog-repository';
 import { McpOAuthRepository } from '../data/mcp-oauth-repository';
@@ -29,9 +29,10 @@ import { getLifecycleSupervisor } from '../lifecycle-supervisor';
 import { createPinnedFetch } from '../../../security/ssrf-guard';
 import { extensionRemoteMcpEnabled, EXTENSION_REMOTE_MCP_CODES } from '../../../runtime-ports/extension-remote-mcp';
 import { canStartStopServer } from './mcp-visibility';
-import { MCP_OAUTH_RETURN_PATH } from '../../../config/mcp-oauth';
+import { MCP_SETTINGS_PATH } from '../../../config/mcp-oauth';
 import { buildCimdDocument, MCP_OAUTH_CIMD_CACHE_MAX_AGE_SEC, MCP_OAUTH_CIMD_ROUTE } from '../oauth-cimd';
 import { classifyConnectError } from '../connect-error';
+import { McpSignInError, signInError } from '../sign-in-error';
 import { createLogger } from '../../../utils/logger';
 
 const logger = createLogger('McpOAuthRoutes');
@@ -40,7 +41,7 @@ export const mcpOAuthRouter = Router();
 /** 리디렉트 목적지 — 결과와 서버명을 쿼리로 싣는다 (상대경로라 open-redirect 없음) */
 function returnTo(result: 'ok' | 'error', extra: Record<string, string> = {}): string {
     const q = new URLSearchParams({ mcpOauth: result, ...extra });
-    return `${MCP_OAUTH_RETURN_PATH}&${q.toString()}`;
+    return `${MCP_SETTINGS_PATH}&${q.toString()}`;
 }
 
 /**
@@ -83,15 +84,17 @@ mcpOAuthRouter.post('/servers/:id/oauth/start', requireAuth, asyncHandler(async 
     // 재로그인을 강제하려면 먼저 DELETE 로 지운다.
     // 사전 등록 클라이언트(155)의 scope — 없으면 SDK 가 보호 리소스 메타의 scopes_supported 전체를 요청한다.
     const scope = await provider.requestedScope();
-    const result = await auth(provider, { serverUrl: target.server.url as string, fetchFn: createPinnedFetch(), ...(scope ? { scope } : {}) });
+    const result = await auth(provider, { serverUrl: target.server.url as string, fetchFn: createPinnedFetch(), ...(scope ? { scope } : {}) })
+        .catch((e: unknown) => {
+            const failure = signInError(e);
+            logger.warn(`OAuth 시작 실패 s=${target.server.id} u=${target.ownerId} [${failure.code}] ${classifyConnectError(e).message}`);
+            throw failure;
+        });
     if (result === 'AUTHORIZED') {
         res.json(success({ authorized: true, authorizationUrl: null }));
         return;
     }
-    if (!provider.capturedAuthorizationUrl) {
-        res.status(500).json(internalError('인가 URL 을 만들지 못했습니다'));
-        return;
-    }
+    if (!provider.capturedAuthorizationUrl) throw new McpSignInError('MCP_SIGN_IN_FAILED');
     logger.info(`OAuth start s=${target.server.id} u=${target.ownerId} → ${provider.capturedAuthorizationUrl.origin}`);
     res.json(success({ authorized: false, authorizationUrl: provider.capturedAuthorizationUrl.toString() }));
 }));

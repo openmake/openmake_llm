@@ -1,15 +1,14 @@
 /**
  * ArchiveFetcher — .zip 아카이브 URL 을 GitFetcher 와 동형(duck-typed) 인터페이스로 제공.
  *
- * 확장 ingest 파이프라인(ExtensionIngestService·체인 GitIngestService)이 git 저장소 대신
- * 아카이브 URL 로도 동작하게 한다:
+ * 설치 엔진(`install/`)과 카탈로그 동기화가 git 저장소 대신 아카이브 URL 도 읽게 한다:
  *   - resolveRef  → 아카이브 바이트의 sha256 (source_ref 로 영속 — 업데이트 확인은 재다운로드 해시 비교)
  *   - listTree    → zip 엔트리 목록 (공통 최상위 디렉토리 1겹 자동 제거 — GitHub 소스 zip 래핑 대응)
  *   - fetchFile   → zip 엔트리 텍스트
  *
  * 보안:
  *   - 다운로드는 security/ssrf-guard 의 safeFetch (내부망 차단 + DNS rebinding 방어 + 리다이렉트 검증)
- *   - 압축 크기/엔트리 수/파일당 크기/총 해제 크기 상한 (압축 폭탄 방어)
+ *   - 압축 크기·내려받는 시간·엔트리 수·파일당 크기·총 해제 크기 상한 (압축 폭탄은 풀기 전에 거른다)
  *   - zip-slip 차단: '..'/절대경로 엔트리 제외
  *
  * @module agents/git-ingest/archive-fetcher
@@ -18,6 +17,7 @@ import * as crypto from 'crypto';
 import { unzipSync } from 'fflate';
 import { safeFetch } from '../../security/ssrf-guard';
 import { createLogger } from '../../utils/logger';
+import { readBodyCapped } from './capped-body';
 import type { TreeEntry, TreeResult } from './git-fetcher';
 
 const logger = createLogger('ArchiveFetcher');
@@ -88,6 +88,8 @@ interface ArchiveFetcherLimits {
     maxEntries: number;
     /** 해제 후 총 크기 상한 (bytes) */
     maxTotalBytes: number;
+    /** 내려받기 시간 상한 */
+    timeoutMs: number;
 }
 
 export class ArchiveFetcher {
@@ -104,27 +106,29 @@ export class ArchiveFetcher {
     }
 
     private async doLoad(): Promise<{ sha: string; files: Map<string, Uint8Array> }> {
-        const res = await safeFetch(this.url);
-        if (!res.ok) throw new Error(`ARCHIVE_FETCH_FAIL: ${res.status} ${this.url}`);
-        const declared = parseInt(res.headers.get('content-length') || '0', 10);
-        if (declared > this.limits.maxArchiveBytes) {
-            throw new Error(`ARCHIVE_TOO_LARGE: content-length ${declared} > ${this.limits.maxArchiveBytes}`);
+        const { maxArchiveBytes, maxTotalBytes, timeoutMs } = this.limits;
+        const shown = this.url.split('?')[0]; // `?…` 에는 접근 값이 있을 수 있다
+        const res = await safeFetch(this.url, { signal: AbortSignal.timeout(timeoutMs) });
+        if (!res.ok) {
+            await res.body?.cancel().catch(() => undefined);
+            throw new Error(`ARCHIVE_FETCH_FAIL: ${res.status} ${shown}`);
         }
-        const buf = new Uint8Array(await res.arrayBuffer());
-        if (buf.byteLength > this.limits.maxArchiveBytes) {
-            throw new Error(`ARCHIVE_TOO_LARGE: ${buf.byteLength} > ${this.limits.maxArchiveBytes}`);
-        }
+        const buf = await readBodyCapped(res, maxArchiveBytes, 'ARCHIVE_TOO_LARGE: zip');
         const sha = crypto.createHash('sha256').update(buf).digest('hex');
 
         let raw: Record<string, Uint8Array>;
+        // 적힌 크기로 미리 거른다 — 다 풀어 본 뒤에는 이미 메모리를 쓴 것이다(압축된 것은 적힌 크기보다 많이 풀리지 않고,
+        // 압축하지 않은 것은 담긴 크기만큼이다)
+        let unpacked = 0;
         try {
-            raw = unzipSync(buf);
+            raw = unzipSync(buf, { filter: ({ originalSize, size }) => (unpacked += Math.max(originalSize, size)) <= maxTotalBytes });
         } catch (e) {
             throw new Error(`ARCHIVE_INVALID: zip 해제 실패 — ${e instanceof Error ? e.message : String(e)}`);
         }
+        if (unpacked > maxTotalBytes) throw new Error(`ARCHIVE_TOO_LARGE: 해제 총 크기 > ${maxTotalBytes} (압축 폭탄 의심)`);
 
         const files = collectArchiveFiles(Object.entries(raw), this.limits);
-        logger.info(`archive loaded: ${this.url} (${buf.byteLength}B, ${files.size} files, sha=${sha.slice(0, 8)})`);
+        logger.info(`archive loaded: ${shown} (${buf.byteLength}B, ${files.size} files, sha=${sha.slice(0, 8)})`);
         return { sha, files };
     }
 

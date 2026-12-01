@@ -11,6 +11,15 @@ describe('runTool — 중단 신호', () => {
         expect(executeTool).toHaveBeenCalledWith('x', {}, expect.anything(), { signal: ac.signal });
     });
 
+    it('도구가 사용자에게 보이라고 한 조각은 따로 넘긴다 — 실패한 호출도 같다', async () => {
+        const onAnswer = jest.fn();
+        const call = (result: Record<string, unknown>) => runTool({ executeTool: async () => result } as never, 'x', {}, { userId: 'u' } as never, undefined, undefined, onAnswer);
+        expect(await call({ content: [{ type: 'text', text: '준비했습니다' }], answer: '[설치 확인](/install/p1)' })).not.toContain('/install/p1');
+        expect(await call({ content: [{ type: 'text', text: '찾지 못함' }], isError: true, answer: '[설치 화면 열기](/install?address=o%2Fr)' })).toBe('Error: 찾지 못함');
+        await call({ content: 'ok' });
+        expect(onAnswer.mock.calls).toEqual([['[설치 확인](/install/p1)'], ['[설치 화면 열기](/install?address=o%2Fr)']]);
+    });
+
     it('signal 이 없으면 4번째 인자는 undefined 다', async () => {
         const executeTool = jest.fn().mockResolvedValue({ content: 'ok' });
         await runTool({ executeTool } as never, 'x', {}, { userId: 'u' } as never);

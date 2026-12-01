@@ -70,27 +70,8 @@ export const SQL_RESULT_LIMITS = {
 // Zod 입력 스키마 길이·개수 한계 (schemas/*)
 // ============================================================
 
-/** Git 인제스트 공통 필드(agent/extension/mcp-server ingest 공용) */
-const INGEST = {
-    /** gitUrl 최소/최대 길이 */
-    GIT_URL_MIN: 3,
-    GIT_URL_MAX: 500,
-    /** mcp-server ingest 는 별도 상·하한 */
-    MCP_GIT_URL_MIN: 3,
-    MCP_GIT_URL_MAX: 400,
-    /** gitRef 최대 길이 */
-    GIT_REF_MAX: 200,
-    /** gitPath 최대 길이 */
-    GIT_PATH_MAX: 500,
-    /** mcp-server ingest gitPath 최대 길이 */
-    MCP_GIT_PATH_MAX: 300,
-    /** accessToken 최대 길이(요청 한정, DB 미저장) */
-    ACCESS_TOKEN_MAX: 200,
-    /** plugin 식별자 최대 길이 */
-    PLUGIN_MAX: 120,
-    /** category 최대 길이 */
-    CATEGORY_MAX: 50,
-    /** env override 키/값 최대 길이 */
+/** 승인 대기 MCP 서버의 환경변수 입력 */
+const MCP_SERVER_DRAFT = {
     ENV_KEY_MAX: 200,
     ENV_VALUE_MAX: 2000,
 } as const;
@@ -101,7 +82,7 @@ const INGEST = {
  * 구조적 하한(min(0)/min(1))은 스키마에 그대로 두고 여기 두지 않는다.
  */
 export const SCHEMA_LIMITS = {
-    ingest: INGEST,
+    mcpServerDraft: MCP_SERVER_DRAFT,
 
     push: {
         /** endpoint URL 최대 길이 */

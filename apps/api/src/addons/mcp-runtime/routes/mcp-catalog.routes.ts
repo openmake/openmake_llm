@@ -10,7 +10,7 @@ import { resolveEffectivePolicy } from '../../../services/org/effective-policy';
 import { Router, Request, Response } from 'express';
 import { requireAuth } from '../../../auth';
 import { validateWithSecurity } from '../../../middlewares/validation';
-import { asyncHandler } from '../../../utils/error-handler';
+import { AppError, asyncHandler } from '../../../utils/error-handler';
 import { success, badRequest, forbidden, notFound } from '../../../utils/api-response';
 import { McpCatalogRepository } from '../data/mcp-catalog-repository';
 import { canRegisterServer, canStartStopServer } from './mcp-visibility';
@@ -20,6 +20,7 @@ import { getUnifiedDatabase } from '../../../data/models/unified-database';
 import { getLifecycleSupervisor } from '../lifecycle-supervisor';
 import { getUnifiedMCPClient } from '../index';
 import { connectGlobalServer } from './mcp-global-connect';
+import { McpServerDisabledError } from '../server-disabled.error';
 import { createLogger } from '../../../utils/logger';
 import { McpCatalogInputError } from '../../../security/spawn-env-policy';
 import { auditMcpServerCreated, auditMcpRegisterDenied } from './mcp-server-audit';
@@ -205,6 +206,7 @@ mcpCatalogRouter.post('/servers/:id/start', requireAuth, asyncHandler(async (req
         res.status(403).json(forbidden('start 권한 없음'));
         return;
     }
+    if (!server.enabled) throw new McpServerDisabledError();
     // 전역 서버는 유저풀이 아니라 전역 registry 로 — /connect 와 같은 경로(mcp-global-connect.ts).
     // 그전엔 `spawnUserServer(actor.id, …)` 로 보내 supervisor 가 `서버 소유자 불일치` 로 throw
     // → 500 + 전역 서버에 actor 명의 crashed 이력이 남았다(2026-08-25 noapi-google-search 실측).
@@ -214,6 +216,7 @@ mcpCatalogRouter.post('/servers/:id/start', requireAuth, asyncHandler(async (req
             logger.info(`start 성공(global) s=${server.id} actor=${actor.id}`);
             res.status(202).json(success({ status: status?.status ?? 'running' }));
         } catch (e) {
+            if (e instanceof AppError) throw e;
             const msg = e instanceof Error ? e.message : String(e);
             logger.error(`start 실패(global) s=${server.id}: ${msg}`);
             res.status(500).json({ ok: false, error: msg });
@@ -232,6 +235,7 @@ mcpCatalogRouter.post('/servers/:id/start', requireAuth, asyncHandler(async (req
         logger.info(`start 성공 s=${server.id} owner=${ownerId} actor=${actor.id}`);
         res.status(202).json(success({ status: 'running' }));
     } catch (e) {
+        if (e instanceof AppError) throw e;
         const msg = e instanceof Error ? e.message : String(e);
         logger.error(`start 실패 s=${server.id}: ${msg}`);
         await repo.recordInstanceTransition(server.id, actor.id, 'crashed', undefined, msg).catch(() => { /* noop */ });

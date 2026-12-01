@@ -11,6 +11,7 @@ import { SKILL_VERSION_LATEST_ORDER_SQL } from '../data/skill-manifest-sync';
 
 const MANIFEST_ROWS = [{
     id: 'user-3-presentation-designer',
+    name: '발표 자료',
     prompt_md: 'PRESENT_RULES',
     manifest_yaml: '---\nname: presentation-designer\ncategory: design\n---',
 }];
@@ -51,6 +52,13 @@ describe('buildManifestPrompt — 개인 지정 스킬 union', () => {
         expect(out!.skillNames).toEqual(expect.arrayContaining(['presentation-designer', 'design-critique']));
         expect(out!.prompt).toContain('CRITIQUE_RULES');
         expect(out!.prompt).toContain('PRESENT_RULES');
+    });
+
+    it('모델에는 load_skill 로 부를 수 있는 이름(저장 이름)을, 화면에는 manifest 의 이름을 보인다', async () => {
+        const out = await managerWithUserSkills([]).buildManifestPrompt('ui-ux-designer', '3', 'design');
+        expect(out!.prompt).toContain('<skill_context name="발표 자료">');
+        expect(out!.skillNames).toEqual(['presentation-designer']);
+        expect(capturedSql.find((q) => q.includes('FROM skill_manifests'))).toContain('ags.name');
     });
 
     it('카테고리가 다른(비 general) 개인 지정 스킬은 union 에서 제외한다', async () => {

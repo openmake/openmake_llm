@@ -9,6 +9,7 @@
  *  - 최근 KEEP_TURNS 개 assistant 메시지에 속한 tool 결과는 원문 유지(모델이 방금 본 것).
  *  - 그보다 오래된 tool 결과 중 MIN_CHARS 초과분을 앞부분 HEAD_CHARS + 안내 한 줄의 스텁으로 치환.
  *  - 이미 접힌 스텁(FOLD_MARKER 로 시작)은 건너뛴다(멱등).
+ *  - 결과가 따를 지침인 도구(스킬 불러오기)는 접지 않는다 — 작업이 끝날 때까지 지침이 남아야 한다.
  *  - 원문은 agent_task_steps.tool_result 에 그대로 남아 있다(사후 분석·UI 무영향).
  *
  * ⚠️ 스텁의 앞부분(HEAD_CHARS)을 남기는 이유: goal judge 증거창(buildJudgeToolEvidence)이 최근
@@ -32,6 +33,8 @@ interface FoldOptions {
     headChars: number;
     /** 이번에 새로 접어 회수할 글자 수가 이보다 적으면 접지 않는다(묶음). 생략하면 설정값(기본 0 = 매번 접음). */
     minBatchSavedChars?: number;
+    /** 이 도구의 결과는 접지 않는다(따를 지침 — 스킬 본문). */
+    keepTool?: (toolName: string) => boolean;
 }
 
 interface FoldStats {
@@ -104,6 +107,7 @@ export function foldOldToolResults(conversation: ChatMessage[], opts: FoldOption
         if (m.role !== 'tool') continue;
         const content = typeof m.content === 'string' ? m.content : '';
         if (content.length <= opts.minChars || isFoldedToolResult(content)) continue;
+        if (m.tool_name && opts.keepTool?.(m.tool_name)) continue;
         // 도구별 한 줄(무엇을 했고 결과가 어땠나) — 접힌 뒤에도 명령과 성패가 남는다(tool-digest).
         const stub = buildStub(m.tool_name, content, opts.headChars, digestToolCall(m.tool_name, findToolCallArgs(conversation, i), content));
         if (stub.length >= content.length) continue; // 접어서 이득이 없으면 원문 유지

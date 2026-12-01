@@ -7,7 +7,7 @@ import { resolve, relative } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { selectE2E } from './feature-checks-e2e.mjs';
+import { isDeletedE2E, selectE2E } from './feature-checks-e2e.mjs';
 import { isEntrypoint } from './entrypoint.mjs';
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 const manifest = JSON.parse(readFileSync(new URL('./feature-checks.manifest.json', import.meta.url)));
@@ -17,7 +17,7 @@ const JEST_BOOTSTRAP = ['apps/api/jest.config.js', 'apps/api/jest.setup.ts', 'ap
 export function selectFeatures(files) {
   const result = { api: [], web: false, pipeline: false, infra: false, bridge: false, discordBot: false, desktopWindows: false, desktopHelper: false, desktopBuild: false, cli: false, hostSetup: false, e2e: selectE2E(files) };
   for (const file of files) {
-    if (result.e2e.some(spec => spec.file === file)) continue;
+    if (result.e2e.some(spec => spec.file === file) || isDeletedE2E(file)) continue;
     if (JEST_BOOTSTRAP.includes(file)) { result.api.push(file); continue; }
     if (file.startsWith('apps/api/src/') && /\.[cm]?[jt]sx?$/.test(file)) { result.api.push(file); continue; }
     if (manifest.specs[file]) { result[manifest.specs[file]] = true; continue; }

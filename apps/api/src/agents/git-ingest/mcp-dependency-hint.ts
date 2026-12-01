@@ -1,5 +1,5 @@
 /**
- * 확장 설치 — 스킬이 부르는 MCP 서버가 없을 때의 안내 (opt-in `EXTENSION_MCP_DEPENDENCY_HINTS`, 2026-11-28).
+ * 확장 설치 — 스킬이 부르는 MCP 서버가 없을 때의 안내.
  *
  * 배경: Claude Code 마켓플레이스는 MCP 서버 하나를 여러 플러그인이 나눠 쓰는 구성이 흔하다(ruvnet/ruflo —
  * 서버 `ruflo` 는 `ruflo-core` 에만 정의돼 있고 46개 플러그인이 `mcp__ruflo__*` 도구를 부른다). 서버 없는
@@ -13,8 +13,7 @@
  * @module agents/git-ingest/mcp-dependency-hint
  */
 import { MCP_TOOL_ALIAS_PATTERN } from '../../config/skill-compat';
-import { SKILL_CREATOR } from '../../config/constants';
-import type { ComponentContext } from './extension-components';
+import { EXTENSION_INGEST } from '../../config/constants';
 
 /** 제공 플러그인을 찾으려고 읽는 MCP 정의 파일 상한 — 거대 마켓플레이스에서 요청이 불어나지 않게 */
 export const MCP_DEPENDENCY_PROVIDER_SCAN_MAX = 20;
@@ -59,25 +58,21 @@ const isMcpConfig = (p: string): boolean => /(^|\/)\.?mcp\.json$/.test(p);
 const pluginDirOf = (p: string): string => p.slice(0, Math.max(0, p.lastIndexOf('/'))) || '.';
 
 export async function buildMcpDependencyHints(
-    ctx: Pick<ComponentContext, 'fetcher' | 'owner' | 'repo' | 'sha' | 'tree' | 'root'>,
-    input: { skillPaths: readonly string[]; serverNames: readonly string[] },
+    files: { entries: ReadonlyArray<{ path: string }>; root: string; read(path: string, maxBytes: number): Promise<string> },
+    input: { bodies: readonly string[]; serverNames: readonly string[] },
 ): Promise<string[]> {
-    const maxSize = SKILL_CREATOR.gitMaxFileSize ?? 262144;
-    const bodies: string[] = [];
-    for (const p of input.skillPaths) {
-        try { bodies.push(await ctx.fetcher.fetchFile(ctx.owner, ctx.repo, ctx.sha, p, maxSize)); } catch { /* fail-open */ }
-    }
+    const { bodies } = input;
     const missing = referencedMcpKeys(bodies).filter((k) => !serverSatisfiesKey(input.serverNames, k));
+    if (missing.length === 0) return [];
     const original = new Map<string, string>();
     for (const b of bodies) for (const m of b.matchAll(MCP_TOOL_ALIAS_PATTERN)) if (!original.has(norm(m[1]))) original.set(norm(m[1]), m[1]);
-    if (missing.length === 0) return [];
 
     // 제공 플러그인 — 이 확장 밖(같은 저장소)의 MCP 정의 파일에서 키를 찾는다
     const providers = new Map<string, string>();
-    const files = ctx.tree.entries.map((e) => e.path).filter((p) => isMcpConfig(p) && !(ctx.root && p.startsWith(ctx.root)));
-    for (const p of files.slice(0, MCP_DEPENDENCY_PROVIDER_SCAN_MAX)) {
+    const configs = files.entries.map((e) => e.path).filter((p) => isMcpConfig(p) && !(files.root && p.startsWith(files.root)));
+    for (const p of configs.slice(0, MCP_DEPENDENCY_PROVIDER_SCAN_MAX)) {
         try {
-            const raw = await ctx.fetcher.fetchFile(ctx.owner, ctx.repo, ctx.sha, p, maxSize);
+            const raw = await files.read(p, EXTENSION_INGEST.markdownMaxBytes);
             const dir = pluginDirOf(p);
             for (const k of mcpConfigServerKeys(raw)) for (const m of missing) if (!providers.has(m) && providesKey(dir, k, m)) providers.set(m, dir);
         } catch { /* fail-open */ }

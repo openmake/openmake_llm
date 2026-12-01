@@ -7,7 +7,7 @@
  * 🔒 보안 — 이 페처는 **서버의 파일시스템을 읽는다**:
  *   ① 루트가 설정돼 있을 때만 동작한다(`ADDON_LOCAL_INSTALL_ROOT` 미설정 = 기능 off).
  *   ② 경로는 realpath 로 풀어 루트 안인지 확인한다 — 심링크 탈출·`..` 차단(어휘적 resolve 로는 못 막는다).
- *   ③ 호출부가 **관리자만** 쓰게 막는다(`extension-ingest-service`) — 임의 경로 읽기를 사용자에게 열지 않는다.
+ *   ③ 호출부가 **관리자만** 쓰게 막는다(`install/fetchers`) — 임의 경로 읽기를 사용자에게 열지 않는다.
  *   ④ 엔트리 수·총 크기 상한으로 거대한 트리를 거른다.
  *
  * @module agents/git-ingest/local-directory-fetcher

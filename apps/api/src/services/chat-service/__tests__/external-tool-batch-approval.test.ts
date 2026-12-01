@@ -234,7 +234,7 @@ describe('runToolCallBatch — 채팅 승인 게이트', () => {
             onPending: (p) => { void getChatApprovalRegistry().approve(p.approvalId); throw new Error('ws closed'); },
             onDecided: () => { throw new Error('ws closed'); },
         });
-        await expect(run([{ id: 't1', name: 'bash', args: { command: 'ls' } }])).resolves.toBeUndefined();
+        await expect(run([{ id: 't1', name: 'bash', args: { command: 'ls' } }])).resolves.toEqual(['ran']);
         expect(exec).toHaveBeenCalledTimes(1);
     });
 

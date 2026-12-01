@@ -54,6 +54,8 @@ export interface EnvInputHint {
     description?: string;
     /** 시크릿이면 입력 UI 를 마스킹한다 */
     sensitive?: boolean;
+    /** false = 비워 두어도 되는 값 */
+    required?: boolean;
 }
 
 /** plugin.json `userConfig` 스키마 중 이 환경이 쓰는 부분. */
@@ -61,6 +63,7 @@ export interface UserConfigEntry {
     title?: string;
     description?: string;
     sensitive?: boolean;
+    required?: boolean;
 }
 
 /**
@@ -84,6 +87,7 @@ export function buildEnvInputHints(
             title: entry?.title,
             description: entry?.description,
             sensitive: entry?.sensitive,
+            required: entry?.required,
         });
     }
     return hints;

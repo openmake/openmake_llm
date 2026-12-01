@@ -16,20 +16,11 @@ import { getCustomAgentBuilder } from '../agents/custom-builder';
 import { success, notFound } from '../utils/api-response';
 import { asyncHandler } from '../utils/error-handler';
 import { requireAuth, requireAdmin, optionalAuth } from '../auth';
-import { unauthorized } from '../utils/api-response';
 import { validate } from '../middlewares/validation';
 import {
     agentFeedbackSchema,
     abTestStartSchema
 } from '../schemas/agents.schema';
-import { importAgentFromGitSchema } from '../schemas/agent-ingest.schema';
-import { AgentIngestService } from '../agents/git-ingest/agent-ingest-service';
-import { EXTENSION_SOURCE_BLOCKED_CODE } from '../errors/extension-source-blocked.error';
-import { GitFetcher } from '../agents/git-ingest/git-fetcher';
-import { CustomAgentRepository } from '../data/repositories/custom-agent-repository';
-import { AGENT_CREATOR } from '../config/constants';
-import { LLMClient } from '../llm/client';
-import { getUnifiedDatabase } from '../data/models/unified-database';
 import { isAdminRole } from '../data/user-manager';
 
 const router = Router();
@@ -41,7 +32,7 @@ const router = Router();
 /**
  * GET /api/agents
  * 전체 에이전트 목록 — 시스템 에이전트(general + 켜진 add-on 이 싣는 에이전트)만.
- * (2026-05-26: CustomAgentBuilder 제거. draft 목록은 /custom/drafts 사용)
+ * (2026-05-26: CustomAgentBuilder 제거)
  */
 router.get('/', requireAuth, asyncHandler(async (req: Request, res: Response) => {
     const agents = getAllAgents();
@@ -67,18 +58,6 @@ router.get('/categories', requireAuth, asyncHandler(async (req: Request, res: Re
 router.get('/stats', requireAuth, asyncHandler(async (req: Request, res: Response) => {
     res.json(success(getAgentStats()));
 }));
-
-// ================================================
-// 커스텀 에이전트 CRUD 제거 (2026-05-26)
-// CustomAgentBuilder 가 my-agents 도입으로 dead 가 되어 라우트 일괄 제거:
-//   - GET /custom, /custom/list  → /custom/drafts 가 대체
-//   - POST /custom               → 본인 페르소나는 POST /api/users/me/agents 사용
-//   - POST /custom/:id/clone     → 미사용
-//   - PUT  /custom/:id           → 미사용
-//   - DELETE /custom/:id         → POST /custom/:id/reject (status=archived) 가 대체
-// Phase 3 Git URL Ingest 워크플로 (/custom/drafts, /custom/import-from-git,
-// /custom/:id/approve, /custom/:id/reject) 는 별도 — 본 파일 하단 유지.
-// ================================================
 
 // ================================================
 // 피드백 통계 (/:id 라우트보다 먼저 등록해야 Express 라우트 매칭 충돌 방지)
@@ -229,162 +208,6 @@ router.get('/:id', optionalAuth, asyncHandler(async (req: Request, res: Response
     }
 
     res.json(success(agent));
-}));
-
-// ================================================
-// Phase 3 — Git URL → Agent ingest (draft 워크플로)
-// ================================================
-
-function mapAgentIngestErrorToStatus(code: string): number {
-    if (code === EXTENSION_SOURCE_BLOCKED_CODE) return 403;   // 확장 원본 정책(M2)
-    switch (code) {
-        case 'INVALID_GIT_URL': case 'INVALID_REF': case 'INVALID_AGENT_MANIFEST': case 'INVALID_AGENT_TYPE': return 400;
-        case 'REPO_NOT_FOUND': return 404;
-        case 'NO_AGENT_FOUND': return 422;
-        case 'GITHUB_RATE_LIMITED': case 'DRAFT_LIMIT_EXCEEDED': return 429;
-        case 'FILE_TOO_LARGE': case 'UPSTREAM_FETCH_FAIL': return 502;
-        default: return 500;
-    }
-}
-
-/**
- * POST /api/agents/custom/import-from-git
- *
- * GitHub URL 에서 AGENT.md 매니페스트를 fetch → validate → chained skill
- * ingest → ConventionChecker → custom_agents INSERT (status='draft').
- *
- * Accept: text/event-stream → SSE / 그 외 → JSON.
- */
-router.post('/custom/import-from-git', requireAuth, validate(importAgentFromGitSchema), asyncHandler(async (req: Request, res: Response) => {
-    if (!AGENT_CREATOR.enabled || !AGENT_CREATOR.gitIngestEnabled) {
-        res.status(503).json({ success: false, error: { code: 'FEATURE_DISABLED' } });
-        return;
-    }
-    const userId = (req.user && 'userId' in req.user ? (req.user as { userId: string }).userId : req.user?.id?.toString());
-    if (!userId) { res.status(401).json(unauthorized('인증 필요')); return; }
-    const isAdmin = isAdminRole(req.user?.role);
-    if (!AGENT_CREATOR.userTierEnabled && !isAdmin) {
-        res.status(503).json({ success: false, error: { code: 'FEATURE_ADMIN_ONLY' } });
-        return;
-    }
-    const { gitUrl, gitRef, gitPath, accessToken, category } = req.body;
-    const service = new AgentIngestService({
-        pool: getUnifiedDatabase().getPool(),
-        llmClientFactory: (model: string) => new LLMClient(model ? { model } : {}),
-        fetcherFactory: (opts) => new GitFetcher({ accessToken: opts.accessToken }),
-    });
-
-    const wantsSSE = (req.headers.accept || '').includes('text/event-stream');
-    if (wantsSSE) {
-        res.setHeader('Content-Type', 'text/event-stream');
-        res.setHeader('Cache-Control', 'no-cache, no-transform');
-        res.setHeader('Connection', 'keep-alive');
-        res.setHeader('X-Accel-Buffering', 'no');
-        res.flushHeaders?.();
-        const heartbeat = setInterval(() => { try { res.write(`: heartbeat ${Date.now()}\n\n`); } catch { /* noop */ } }, 5_000);
-        res.write(`event: progress\ndata: ${JSON.stringify({ phase: 'fetch_started', ts: Date.now() })}\n\n`);
-        try {
-            const result = await service.import({ userId, isAdmin, gitUrl, gitRef, gitPath, accessToken, category });
-            clearInterval(heartbeat);
-            const ok = ('selectionRequired' in result && result.selectionRequired) || ('deduped' in result && result.deduped) ? 200 : 201;
-            res.write(`event: result\ndata: ${JSON.stringify({ success: true, status: ok, data: result })}\n\n`);
-            res.end();
-        } catch (e) {
-            clearInterval(heartbeat);
-            const msg = e instanceof Error ? e.message : String(e);
-            const code = msg.split(':')[0];
-            const httpStatus = mapAgentIngestErrorToStatus(code);
-            res.write(`event: error\ndata: ${JSON.stringify({ success: false, status: httpStatus, error: { code, message: msg } })}\n\n`);
-            res.end();
-        }
-        return;
-    }
-    try {
-        const result = await service.import({ userId, isAdmin, gitUrl, gitRef, gitPath, accessToken, category });
-        const ok = ('selectionRequired' in result && result.selectionRequired) || ('deduped' in result && result.deduped) ? 200 : 201;
-        res.status(ok).json(success(result));
-    } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e);
-        const code = msg.split(':')[0];
-        const httpStatus = mapAgentIngestErrorToStatus(code);
-        res.status(httpStatus).json({ success: false, error: { code, message: msg } });
-    }
-}));
-
-/**
- * GET /api/agents/custom/drafts — 본인 draft agent 목록 (admin 은 target=all 가능)
- */
-router.get('/custom/drafts', requireAuth, asyncHandler(async (req: Request, res: Response) => {
-    const userId = (req.user && 'userId' in req.user ? (req.user as { userId: string }).userId : req.user?.id?.toString());
-    if (!userId) { res.status(401).json(unauthorized('인증 필요')); return; }
-    const isAdmin = isAdminRole(req.user?.role);
-    const target = String(req.query.target ?? 'user') as 'user' | 'system' | 'all';
-    if ((target === 'system' || target === 'all') && !isAdmin) {
-        res.status(403).json({ error: 'ADMIN_REQUIRED', detail: `target=${target} 는 관리자 전용` });
-        return;
-    }
-    const repo = new CustomAgentRepository(getUnifiedDatabase().getPool());
-    const result = await repo.listDrafts({
-        target,
-        userId: target === 'user' ? userId : undefined,
-        limit: req.query.limit ? Number(req.query.limit) : undefined,
-        offset: req.query.offset ? Number(req.query.offset) : undefined,
-    });
-    res.json(success(result));
-}));
-
-/**
- * POST /api/agents/custom/:agentId/approve — draft → active (enabled=true)
- */
-router.post('/custom/:agentId/approve', requireAuth, asyncHandler(async (req: Request, res: Response) => {
-    const { agentId } = req.params;
-    const userId = (req.user && 'userId' in req.user ? (req.user as { userId: string }).userId : req.user?.id?.toString());
-    if (!userId) { res.status(401).json(unauthorized('인증 필요')); return; }
-    const repo = new CustomAgentRepository(getUnifiedDatabase().getPool());
-    const existing = await repo.getById(agentId);
-    if (!existing) { res.status(404).json(notFound('agent')); return; }
-    if (existing.status !== 'draft') {
-        res.status(409).json({ error: 'NOT_DRAFT', detail: `현재 status=${existing.status}` });
-        return;
-    }
-    try {
-        const updated = await repo.updateStatus(agentId, 'active', { userId, userRole: req.user?.role || 'user' });
-        res.json(success(updated));
-    } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e);
-        if (msg.includes('ADMIN_REQUIRED') || msg.includes('소유자')) {
-            res.status(403).json({ error: 'FORBIDDEN', detail: msg });
-            return;
-        }
-        res.status(500).json({ error: msg });
-    }
-}));
-
-/**
- * POST /api/agents/custom/:agentId/reject — draft → archived
- */
-router.post('/custom/:agentId/reject', requireAuth, asyncHandler(async (req: Request, res: Response) => {
-    const { agentId } = req.params;
-    const userId = (req.user && 'userId' in req.user ? (req.user as { userId: string }).userId : req.user?.id?.toString());
-    if (!userId) { res.status(401).json(unauthorized('인증 필요')); return; }
-    const repo = new CustomAgentRepository(getUnifiedDatabase().getPool());
-    const existing = await repo.getById(agentId);
-    if (!existing) { res.status(404).json(notFound('agent')); return; }
-    if (existing.status !== 'draft') {
-        res.status(409).json({ error: 'NOT_DRAFT', detail: `현재 status=${existing.status}` });
-        return;
-    }
-    try {
-        const updated = await repo.updateStatus(agentId, 'archived', { userId, userRole: req.user?.role || 'user' });
-        res.json(success(updated));
-    } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e);
-        if (msg.includes('ADMIN_REQUIRED') || msg.includes('소유자')) {
-            res.status(403).json({ error: 'FORBIDDEN', detail: msg });
-            return;
-        }
-        res.status(500).json({ error: msg });
-    }
 }));
 
 export default router;

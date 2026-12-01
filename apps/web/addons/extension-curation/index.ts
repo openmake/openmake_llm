@@ -1,6 +1,7 @@
 /**
- * extension-curation add-on (웹) — 설정 '확장' 탭: 내 확장·갤러리(공유 확장 + 큐레이션 카탈로그)·이름 설치·설치 미리보기·
- * 공유 토글·내부 게시·카탈로그 원본 관리(관리자)·권한 패널. 서버 add-on 이 같은 id 로 갤러리·공유·게시 라우트를 가진다(§8-2).
+ * extension-curation add-on (웹) — 설정 '확장' 탭: 내 확장·갤러리(공유 확장 + 큐레이션 카탈로그)·공유 토글·내부 게시·
+ * 카탈로그 원본 관리(관리자)·권한 패널. 설치는 Base 의 설치 대화상자(components/install)를 연다.
+ * 서버 add-on 이 같은 id 로 갤러리·공유·게시 라우트를 가진다(§8-2).
  * 기본 켜짐이라 `hideUntilEnabledKnown` 을 쓰지 않는다(조회 실패·로딩 중에도 탭이 보인다 — 종전 Base 탭과 같다).
  */
 import { Package } from "lucide-react";

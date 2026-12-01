@@ -22,7 +22,7 @@ export const EXTENSION_SOURCE_POLICY_KEYS = {
     POLICY: 'EXTENSION_SOURCE_POLICY',
 } as const;
 
-/** 거절 오류 코드 — HTTP 403. add-on 라우트가 메시지 접두어로 알아본다(runtime-ports/extension-source-policy 재노출) */
+/** 거절 오류 코드 — HTTP 403 */
 export const EXTENSION_SOURCE_BLOCKED_CODE = 'EXTENSION_SOURCE_BLOCKED';
 
 export const ARBITRARY_URL_INSTALL_MODES = ['allow', 'catalog-only'] as const;

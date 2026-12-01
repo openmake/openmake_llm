@@ -70,6 +70,7 @@ import { callAgentTurnWithContext } from './agent-task/turn-context';
 import { CacheUsageTally } from './agent-task/cache-usage';
 import { buildAgentTaskSystemContent, resolveSkillToolBindings } from './agent-task/skill-block';
 import { ensureAddonStates } from './addon/addon-state';
+import { detectLanguage } from '../chat/language-policy';
 
 // 기존 import 호환 재노출 — 타입/에러는 services/agent-task/types 로 분리 (파일 크기 가드).
 export { type AgentTaskInputFile } from './agent-task/types';
@@ -125,7 +126,7 @@ export class AgentTaskService {
         // 반출 판정(하네스 P0-2) — 로컬 실행기·민감도 기준. 역할 모델·실행기·감사가 같은 판정을 쓴다(agent-task/task-egress).
         const taskEgress = decideTaskEgress(input);
         // 디스패처의 실행 게이트가 읽는다(tool-contract/tool-dispatch) — 내부 전용이면 외부 도구 호출을 실행하지 않는다.
-        const userCtx: UserContext = { userId, role: userRole, auditTaskId: taskId, ...(taskEgress.internalOnly ? { egressInternalOnly: true } : {}) };
+        const userCtx: UserContext = { userId, role: userRole, auditTaskId: taskId, language: detectLanguage(goal).language, ...(taskEgress.internalOnly ? { egressInternalOnly: true } : {}) };
         // 'agent' role 해석 — 상세는 agent-task/role-client (생성자 model 명시 시 그대로 사용)
         const roleState = await initAgentRoleState(taskId, String(userId), this.explicitModel ? this.client : undefined, { internalOnly: taskEgress.internalOnly, hasImages: (input.images?.length ?? 0) > 0 });
         this.client = roleState.client;

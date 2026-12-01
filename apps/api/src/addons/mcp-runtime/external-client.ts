@@ -156,6 +156,8 @@ export class ExternalMCPClient extends EventEmitter {
             this.authProvider = undefined;
             this.stderrTail = '';
             this.transport = await this.createTransport();
+            // 전송을 준비하는 사이 disconnect() 됐다 — 서버를 띄우지 않는다
+            if ((this.status as string) === 'disconnected') throw new Error('연결을 시작하는 중에 닫혔습니다');
             this.captureStderr(this.transport);
 
             // MCP-2 협상 방식 — legacy(기본)면 옵션·prior 를 넘기지 않아 종전과 같고, auto 면 탐지 후 폴백한다.
@@ -215,8 +217,7 @@ export class ExternalMCPClient extends EventEmitter {
     /**
      * 연결 해제 및 프로세스 정리
      *
-     * SDK Client를 닫고, Transport를 정리하며,
-     * 검색된 도구 목록을 초기화합니다.
+     * SDK Client를 닫고, Transport를 정리하며, 검색된 도구 목록을 초기화합니다.
      */
     async disconnect(): Promise<void> {
         // close() 가 onclose 를 부르기 전에 상태를 내려 둔다 — 의도한 종료를 'exit' 로 오인하지 않게.
@@ -230,7 +231,6 @@ export class ExternalMCPClient extends EventEmitter {
             this.client = null;
         }
         this.transport = null;
-        this.status = 'disconnected';
         this.discoveredTools = [];
         logger.info(`Disconnected from "${this.config.name}"`);
     }

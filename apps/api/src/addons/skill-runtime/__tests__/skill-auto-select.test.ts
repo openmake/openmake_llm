@@ -1,5 +1,5 @@
 /**
- * 스킬 자동 호출(LLM self-select) 단위 테스트 — buildSkillCatalog / buildSkillPromptForNames.
+ * 스킬 자동 호출(LLM self-select) 단위 테스트 — buildSkillCatalog / findSkillsByNames.
  * private repo 를 가짜 구현으로 주입해 DB 없이 순수 로직(포맷·매칭·dedup·권한·topK)을 검증.
  */
 import { SkillManager } from '../skill-manager';
@@ -63,53 +63,48 @@ describe('buildSkillCatalog', () => {
     });
 });
 
-describe('buildSkillPromptForNames', () => {
+describe('findSkillsByNames', () => {
     const skills = [
-        skill({ id: 's1', name: '전기 엔지니어', content: 'ELEC' }),
-        skill({ id: 's2', name: '보고서 작성', content: 'REPORT' }),
-        skill({ id: 's3', name: 'Korean Medical Law', content: 'MEDLAW' }),
+        skill({ id: 's1', name: '전기 엔지니어' }),
+        skill({ id: 's2', name: '보고서 작성' }),
+        skill({ id: 's3', name: 'Korean Medical Law' }),
     ];
+    const ids = async (mgr: SkillManager, names: string[], userId?: string, topK?: number) =>
+        (await mgr.findSkillsByNames(names, userId, topK)).map((s) => s.id);
 
-    it('정확한 이름(대소문자 무관)으로 매칭해 content 를 주입한다', async () => {
+    it('정확한 이름(대소문자 무관)이나 slug 로, 부른 순서대로 찾는다', async () => {
         const mgr = managerWithSkills(skills);
-        const { prompt, matched } = await mgr.buildSkillPromptForNames(['전기 엔지니어']);
-        expect(matched).toEqual(['전기 엔지니어']);
-        expect(prompt).toContain('ELEC');
+        expect(await ids(mgr, ['korean medical law', '전기 엔지니어'])).toEqual(['s3', 's1']);
+        expect(await ids(mgr, ['korean-medical-law'])).toEqual(['s3']);
     });
 
-    it('slug 로도 매칭한다 (korean-medical-law → Korean Medical Law)', async () => {
+    it('topK 로 개수를 제한하고 같은 스킬은 한 번만 고른다', async () => {
         const mgr = managerWithSkills(skills);
-        const { matched } = await mgr.buildSkillPromptForNames(['korean-medical-law']);
-        expect(matched).toEqual(['Korean Medical Law']);
+        expect(await ids(mgr, ['전기 엔지니어', '보고서 작성', 'Korean Medical Law'], undefined, 2)).toEqual(['s1', 's2']);
+        expect(await ids(mgr, ['전기 엔지니어', '전기 엔지니어'])).toEqual(['s1']);
     });
 
-    it('topK 로 선택 개수를 제한한다', async () => {
-        const mgr = managerWithSkills(skills);
-        const { matched } = await mgr.buildSkillPromptForNames(
-            ['전기 엔지니어', '보고서 작성', 'Korean Medical Law'], undefined, 2,
-        );
-        expect(matched).toHaveLength(2);
+    it('비공개 스킬은 소유자만 찾는다', async () => {
+        const mgr = managerWithSkills([skill({ id: 'p1', name: '비공개', isPublic: false, createdBy: 'owner1' })]);
+        expect(await ids(mgr, ['비공개'], 'someone-else')).toEqual([]);
+        expect(await ids(mgr, ['비공개'])).toEqual([]);
+        expect(await ids(mgr, ['비공개'], 'owner1')).toEqual(['p1']);
     });
 
-    it('중복 이름은 한 번만 선택한다 (dedup)', async () => {
-        const mgr = managerWithSkills(skills);
-        const { matched } = await mgr.buildSkillPromptForNames(['전기 엔지니어', '전기 엔지니어']);
-        expect(matched).toEqual(['전기 엔지니어']);
+    it('같은 이름이면 내 것 → 시스템 → 다른 사용자가 공개한 것 순이다', async () => {
+        const mgr = managerWithSkills([
+            skill({ id: 'theirs', name: 'pdf', createdBy: 'stranger' }), skill({ id: 'system', name: 'pdf', createdBy: undefined }),
+            skill({ id: 'mine', name: 'pdf', isPublic: false, createdBy: 'me' }),
+        ]);
+        expect(await ids(mgr, ['pdf'], 'me')).toEqual(['mine']);
+        expect(await ids(mgr, ['pdf'], 'other')).toEqual(['system']);
+        expect(await ids(mgr, ['pdf'])).toEqual(['system']);
     });
 
-    it('비공개 스킬은 소유자가 아니면 제외한다', async () => {
-        const priv = [skill({ id: 'p1', name: '비공개', content: 'SECRET', isPublic: false, createdBy: 'owner1' })];
-        const mgr = managerWithSkills(priv);
-        const asOther = await mgr.buildSkillPromptForNames(['비공개'], 'someone-else');
-        expect(asOther.matched).toHaveLength(0);
-        const asOwner = await mgr.buildSkillPromptForNames(['비공개'], 'owner1');
-        expect(asOwner.matched).toEqual(['비공개']);
-    });
-
-    it('미매칭·빈 입력은 빈 결과를 반환한다', async () => {
+    it('빈 입력·없는 이름은 빈 결과', async () => {
         const mgr = managerWithSkills(skills);
-        expect((await mgr.buildSkillPromptForNames([])).matched).toHaveLength(0);
-        expect((await mgr.buildSkillPromptForNames(['없는스킬'])).matched).toHaveLength(0);
+        expect(await ids(mgr, [])).toEqual([]);
+        expect(await ids(mgr, ['없는스킬', ' '])).toEqual([]);
     });
 });
 
@@ -143,9 +138,9 @@ describe('searchSkills userId 전파 (비공개 확장 스킬 포함, 2026-08-16
         expect(searchSkills).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u3' }));
     });
 
-    it('buildSkillPromptForNames 가 userId 를 repo 검색에 전달한다', async () => {
+    it('findSkillsByNames 가 userId 를 repo 검색에 전달한다', async () => {
         const { mgr, searchSkills } = managerWithSpy([skill({ id: 's1', name: 'A' })]);
-        await mgr.buildSkillPromptForNames(['A'], 'u3');
+        await mgr.findSkillsByNames(['A'], 'u3');
         expect(searchSkills).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u3' }));
     });
 });

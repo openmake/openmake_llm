@@ -2,9 +2,9 @@
  * 큐레이션 add-on — 갤러리·갤러리 설치·공유 토글 (§8-2 이전, 무DB).
  * 종전 Base 라우트(`controllers/user-extensions.controller`)와 같은 경로·같은 응답을 고정한다:
  *  - 갤러리: 타인 user_id·내부 필드 비노출 + owned, 카탈로그는 enabled 원본만(조회 실패는 fail-open),
- *    installPreview 는 EXTENSION_INSTALL_PREVIEW_ENABLED 일 때만, deployment_mode 는 EXTENSION_ORG_DEPLOYMENT_MODES_ENABLED 일 때만
- *  - 갤러리 설치: 설치 판정 밖 404, 원본 정책 거절 403(전역 errorHandler), 그 밖 실패 400
- *  - 공유 토글: organization 은 활성 조직에만, 없는 확장 404
+ *    deployment_mode 는 EXTENSION_ORG_DEPLOYMENT_MODES_ENABLED 일 때만
+ *  - 갤러리 항목의 설치 계획: 설치 판정 밖 404, 원본 정책 거절 403·계획 거절은 그 코드의 상태(전역 errorHandler)
+ *  - 공유 토글: organization 은 활성 조직에만, 붙여 넣은 설정은 거절, 없는 확장 404
  */
 import express, { type Request, type Response, type NextFunction } from 'express';
 import request from 'supertest';
@@ -23,6 +23,7 @@ const ORG_ROW = { ...ROW, id: 'src-1', user_id: 'u-pub', visibility: 'organizati
 const repo = {
     listShared: jest.fn(async () => [ROW, ORG_ROW]),
     getInstallableById: jest.fn(),
+    getByIdForUser: jest.fn(async (): Promise<unknown> => ROW),
     setVisibility: jest.fn(),
 };
 jest.mock('../../../data/repositories/user-extension-repository', () => ({ UserExtensionRepository: jest.fn().mockImplementation(() => repo) }));
@@ -43,14 +44,15 @@ const depRepo = {
 jest.mock('../../../data/repositories/extension-org-deployment-repository', () => ({
     ExtensionOrgDeploymentRepository: jest.fn().mockImplementation(() => depRepo),
 }));
-const mockInstall = jest.fn();
-jest.mock('../../../services/extensions/shared-install', () => ({ installSharedExtension: (...a: unknown[]) => mockInstall(...a) }));
+const mockCreatePlan = jest.fn();
+jest.mock('../../../install/service', () => ({ InstallService: jest.fn().mockImplementation(() => ({ createPlan: mockCreatePlan })) }));
 
 import { createGalleryRouter, createVisibilityRouter } from '../gallery-routes';
 import { errorHandler } from '../../../utils/error-handler';
 import { ExtensionSourceBlockedError } from '../../../errors/extension-source-blocked.error';
+import { InstallError } from '../../../errors/install.error';
 
-const KEYS = ['EXTENSION_INSTALL_PREVIEW_ENABLED', 'EXTENSION_ORG_DEPLOYMENT_MODES_ENABLED', 'EXTENSION_GALLERY_GROUP_SOURCES'] as const;
+const KEYS = ['EXTENSION_ORG_DEPLOYMENT_MODES_ENABLED', 'EXTENSION_GALLERY_GROUP_SOURCES'] as const;
 const ORIGINAL = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
 function setEnv(k: (typeof KEYS)[number], v: string | undefined) {
     if (v === undefined) delete process.env[k]; else process.env[k] = v;
@@ -106,12 +108,6 @@ describe('GET /gallery', () => {
         expect(off.body.data).not.toHaveProperty('groupSources');
     });
 
-    it('설치 미리보기가 켜지면 installPreview:true', async () => {
-        setEnv('EXTENSION_INSTALL_PREVIEW_ENABLED', 'true');
-        const res = await request(app()).get('/api/users/me/extensions/gallery');
-        expect(res.body.data.installPreview).toBe(true);
-    });
-
     it('조직 배포 모드가 켜지면 조직 항목에 deployment_mode', async () => {
         setEnv('EXTENSION_ORG_DEPLOYMENT_MODES_ENABLED', 'true');
         mockActiveOrg.mockResolvedValueOnce({ orgId: 'o1', orgRole: 'member' });
@@ -121,34 +117,43 @@ describe('GET /gallery', () => {
     });
 });
 
-describe('POST /gallery/:id/install', () => {
-    it('설치 판정 밖이면 404 이고 설치하지 않는다', async () => {
+describe('POST /gallery/:id/plan', () => {
+    const PLAN = {
+        version: 1,
+        source: { kind: 'git', address: 'a/pack', url: ROW.source_url, commit: 'c1', path: ROW.source_path, trackingRef: null, request: { url: ROW.source_url } },
+        extension: { name: 'pack', declaredName: 'pack', version: '1.0.0', description: '' },
+        components: [], permissions: { requested: null, granted: null, blocked: [], state: 'legacy_unreviewed', reviewedNow: false },
+        existing: null, mode: 'install', publishOrgId: null, manifest: {}, notices: [],
+    };
+
+    it('설치 판정 밖이면 404 이고 원본을 읽지 않는다', async () => {
         repo.getInstallableById.mockResolvedValueOnce(null);
-        const res = await request(app()).post('/api/users/me/extensions/gallery/x/install').send({});
+        const res = await request(app()).post('/api/users/me/extensions/gallery/x/plan').send({});
         expect(res.status).toBe(404);
-        expect(mockInstall).not.toHaveBeenCalled();
+        expect(mockCreatePlan).not.toHaveBeenCalled();
     });
 
-    it('설치 결과 요약을 낸다(deduped = upToDate)', async () => {
+    it('설치하는 사람의 권한·토큰으로 계획을 만든다 — 아직 설치하지 않는다', async () => {
         repo.getInstallableById.mockResolvedValueOnce(ORG_ROW);
-        mockInstall.mockResolvedValueOnce({ extensionId: 'e9', name: 'pack', version: '1.0.0', deduped: true, skills: [], mcpServers: [], agents: [], validationWarnings: [] });
-        const res = await request(app()).post('/api/users/me/extensions/gallery/src-1/install').send({ accessToken: 't' });
+        mockCreatePlan.mockResolvedValueOnce({ kind: 'plan', stored: { id: 'p1', userId: 'u-1', status: 'ready', plan: PLAN, result: null, expiresAt: new Date('2026-12-01T00:00:00Z') } });
+        const res = await request(app()).post('/api/users/me/extensions/gallery/src-1/plan').send({ accessToken: 't' });
         expect(res.status).toBe(200);
-        expect(res.body.data).toEqual({ extensionId: 'e9', name: 'pack', version: '1.0.0', updated: false, upToDate: true, skills: [], mcpServers: [], agents: [], validationWarnings: [] });
+        expect(res.body.data.plan).toMatchObject({ id: 'p1', status: 'ready', extension: { name: 'pack', version: '1.0.0' } });
         expect(repo.getInstallableById).toHaveBeenCalledWith('src-1', 'u-1', ['o1']);
-        expect(mockInstall).toHaveBeenCalledWith(ORG_ROW, 'u-1', { isAdmin: false, accessToken: 't' });
+        expect(mockCreatePlan).toHaveBeenCalledWith({ shared: ORG_ROW, accessToken: 't' }, { userId: 'u-1', isAdmin: false });
+        expect(JSON.stringify(res.body)).not.toContain('u-pub');
     });
 
-    it('원본 정책 거절은 403 EXTENSION_SOURCE_BLOCKED, 그 밖 실패는 400', async () => {
+    it('원본 정책 거절은 403 EXTENSION_SOURCE_BLOCKED, 계획 거절은 그 코드의 상태', async () => {
         repo.getInstallableById.mockResolvedValue(ORG_ROW);
-        mockInstall.mockRejectedValueOnce(new ExtensionSourceBlockedError({ code: 'EXTENSION_SOURCE_BLOCKED', message: 'blocked', source: { type: 'github', value: 'a/pack' } } as never));
-        const blocked = await request(app()).post('/api/users/me/extensions/gallery/src-1/install').send({});
+        mockCreatePlan.mockRejectedValueOnce(new ExtensionSourceBlockedError({ code: 'EXTENSION_SOURCE_BLOCKED', message: 'blocked', source: { type: 'github', value: 'a/pack' } } as never));
+        const blocked = await request(app()).post('/api/users/me/extensions/gallery/src-1/plan').send({});
         expect(blocked.status).toBe(403);
         expect(blocked.body.error.code).toBe('EXTENSION_SOURCE_BLOCKED');
-        mockInstall.mockRejectedValueOnce(new Error('repo gone'));
-        const failed = await request(app()).post('/api/users/me/extensions/gallery/src-1/install').send({});
-        expect(failed.status).toBe(400);
-        expect(failed.body.error.message).toContain('갤러리 설치 실패: repo gone');
+        mockCreatePlan.mockRejectedValueOnce(new InstallError('REPO_NOT_FOUND', '저장소를 찾지 못했습니다'));
+        const failed = await request(app()).post('/api/users/me/extensions/gallery/src-1/plan').send({});
+        expect(failed.status).toBe(404);
+        expect(failed.body.error).toMatchObject({ code: 'REPO_NOT_FOUND', message: '저장소를 찾지 못했습니다' });
         repo.getInstallableById.mockReset();
     });
 });
@@ -168,6 +173,17 @@ describe('PATCH /:id/visibility', () => {
         expect(res.status).toBe(200);
         expect(repo.setVisibility).toHaveBeenCalledWith('inst-1', 'u-1', 'organization', 'o1');
         expect(res.body.data.extension).toEqual({ ...strip(ROW), visibility: 'organization', org_id: 'o1' });
+    });
+
+    it('붙여 넣은 설정이나 값이 든 주소로 설치한 확장은 공유하지 않는다 — 비공개로 되돌리는 것은 된다', async () => {
+        for (const source_url of ['config:docs', 'https://mcp.example.com/mcp?api_key=secret', 'https://example.com/pack.zip?token=secret']) {
+            repo.getByIdForUser.mockResolvedValueOnce({ ...ROW, source_url });
+            const res = await request(app()).patch('/api/users/me/extensions/inst-1/visibility').send({ visibility: 'shared' });
+            expect(res.status).toBe(400);
+        }
+        expect(repo.setVisibility).not.toHaveBeenCalled();
+        repo.setVisibility.mockResolvedValueOnce({ ...ROW, source_url: 'config:docs', visibility: 'private' });
+        expect((await request(app()).patch('/api/users/me/extensions/inst-1/visibility').send({ visibility: 'private' })).status).toBe(200);
     });
 
     it('없는(남의) 확장은 404, 잘못된 값은 400', async () => {

@@ -120,12 +120,8 @@ const analyzeImageTool: MCPToolDefinition = {
 import { webSearchTools } from './web-search';
 // 웹 스크래핑 MCP 도구 가져오기 (Firecrawl 대체 — API 키 불필요, 항상 활성)
 import { webScraperTools } from './web-scraper-tools';
-// Git URL → Skill 매니페스트 ingest (Phase 2.5) — GitHub URL → draft
-import { importSkillFromGitTool } from './git-ingest-tool';
-// Git URL → Agent 매니페스트 ingest (Phase 3.5) — chained skill ingest 포함
-import { importAgentFromGitTool } from './agent-ingest-tool';
-// Git URL → 확장 번들 (plugin.json, Agent Plugins v1) ingest — skill/MCP 서버 묶음 설치
-import { importExtensionFromGitTool } from './extension-ingest-tool';
+// 설치 — 주소 하나로 확장·스킬·MCP 서버의 설치 계획을 만든다(설치는 사용자가 확인할 때)
+import { installTool } from './install-tool';
 // 보안 리뷰 (P-2) — 코드 취약점 분석 (읽기 전용)
 import { securityReviewTool } from './security-review-tool';
 // Plan Mode (P-3) — 구현 전 읽기 전용 실행 계획 생성
@@ -154,9 +150,7 @@ const baseBuiltInTools: MCPToolDefinition[] = [
     ...webSearchTools,
     ...webScraperTools,
     ...agentTaskTools,
-    importSkillFromGitTool as MCPToolDefinition,
-    importAgentFromGitTool as MCPToolDefinition,
-    importExtensionFromGitTool as MCPToolDefinition,
+    installTool as MCPToolDefinition,
     securityReviewTool,
     createPlanTool,
     codeReviewTool,

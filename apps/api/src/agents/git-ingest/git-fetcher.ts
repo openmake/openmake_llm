@@ -7,6 +7,7 @@
  *
  * @module agents/git-ingest/git-fetcher
  */
+import { EXTENSION_INGEST } from '../../config/constants';
 import { getConfig } from '../../config/env';
 import { createLogger } from '../../utils/logger';
 
@@ -43,6 +44,14 @@ function readHeader(headers: unknown, name: string): string {
     return '';
 }
 
+/** 한도가 풀릴 때까지 남은 분 — GitHub 이 준 대기 초(retry-after)나 풀리는 시각(x-ratelimit-reset). 둘 다 없으면 null */
+function limitWaitMinutes(headers: unknown): number | null {
+    const retryAfter = Number(readHeader(headers, 'retry-after'));
+    const resetAt = Number(readHeader(headers, 'x-ratelimit-reset'));
+    const seconds = retryAfter > 0 ? retryAfter : resetAt > 0 ? resetAt - Date.now() / 1000 : NaN;
+    return Number.isFinite(seconds) ? Math.max(1, Math.ceil(seconds / 60)) : null;
+}
+
 /** `/repos/{owner}/{repo}/…` 경로의 저장소 */
 function repoOfPath(path: string): { owner: string; repo: string } | null {
     const m = /^\/repos\/([^/]+)\/([^/?]+)/.exec(path);
@@ -63,8 +72,10 @@ export class GitFetcher {
     private serverToken: boolean;
     /** 저장소별 공개 확인 결과(서버 토큰 사용 시) — 같은 인스턴스 안에서 1회 */
     private publicChecks = new Map<string, Promise<void>>();
+    private readonly timeoutMs: number;
 
-    constructor(private opts: { accessToken?: string; timeoutMs?: number } = {}) {
+    constructor(opts: { accessToken?: string; timeoutMs?: number } = {}) {
+        this.timeoutMs = opts.timeoutMs ?? EXTENSION_INGEST.fetchTimeoutMs;
         const own = opts.accessToken?.trim();
         const server = own ? '' : getConfig().gitIngestGithubToken.trim();
         this.token = own || server || undefined;
@@ -77,9 +88,8 @@ export class GitFetcher {
             'X-GitHub-Api-Version': '2022-11-28',
         };
         if (withAuth && this.token) headers['Authorization'] = `Bearer ${this.token}`;
-        const timeout = this.opts.timeoutMs ?? 30_000;
         const controller = new AbortController();
-        const tid = setTimeout(() => controller.abort(), timeout);
+        const tid = setTimeout(() => controller.abort(), this.timeoutMs);
         try {
             return await fetch(`${GITHUB_API}${path}`, { headers, signal: controller.signal });
         } finally { clearTimeout(tid); }
@@ -129,9 +139,9 @@ export class GitFetcher {
         if (res.status === 403 || res.status === 429) {
             const rem = readHeader(res.headers, 'x-ratelimit-remaining');
             if (rem === '0' || res.status === 429) {
-                const reset = readHeader(res.headers, 'x-ratelimit-reset') || '?';
-                const hint = this.token ? '' : ' (서버 공용 GitHub 토큰 GIT_INGEST_GITHUB_TOKEN 이 없어 비인증 한도 — 서버 IP 당 시간 60회)';
-                throw new Error(`GITHUB_RATE_LIMITED: limit reset at ${reset}${hint}`);
+                const minutes = limitWaitMinutes(res.headers);
+                const hint = this.token ? '' : ' 이 서버에는 공용 GitHub 토큰(GIT_INGEST_GITHUB_TOKEN)이 없어 서버 전체가 시간당 60회까지만 조회합니다.';
+                throw new Error(`GITHUB_RATE_LIMITED: GitHub 조회 한도를 넘었습니다. ${minutes ? `약 ${minutes}분` : '잠시'} 뒤에 다시 시도하거나 접근 토큰을 넣어 주세요.${hint}`);
             }
         }
     }
@@ -209,8 +219,9 @@ export class GitFetcher {
         await this.assertPublicRepo(owner, repo);
         const headers: Record<string, string> = {};
         if (this.token) headers['Authorization'] = `Bearer ${this.token}`;
-        let res = await fetch(rawUrl, { headers });
-        if (this.dropRejectedServerToken(res.status)) res = await fetch(rawUrl);
+        const signal = AbortSignal.timeout(this.timeoutMs);
+        let res = await fetch(rawUrl, { headers, signal });
+        if (this.dropRejectedServerToken(res.status)) res = await fetch(rawUrl, { signal });
         if (!res.ok) throw new Error(`UPSTREAM_FETCH_FAIL: ${res.status} ${rawUrl}`);
         // 1차: content-length 헤더로 빠른 차단 (있을 때만)
         const cl = parseInt(readHeader(res.headers, 'content-length') || '0', 10);

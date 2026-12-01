@@ -22,6 +22,8 @@ import {
     SPAWN_INTENT_PATTERNS, CHAT_TOOL_INTENT_GATE_ENABLED,
     PLAN_INTENT_PATTERNS, CHAT_ASK_USER,
 } from '../../config/runtime-limits';
+import { INSTALL_TOOL_NAME } from '../../config/install';
+import { detectInstallIntent, previousAnswerOf } from './install-intent';
 import { buildChatDelegateTool } from './chat-delegate';
 import { buildAskUserTool } from './ask-user';
 import { buildSpawnAgentsTool } from '../agent-spawn/spawn-agents';
@@ -66,6 +68,8 @@ interface ExternalToolPlan {
     tools: ToolDefinition[];
     /** 첫 턴 tool_choice 강제 대상 (통합 의도 > web_search 우선순위). */
     forcedFirstTurnToolName?: string;
+    /** 요청이 이 호출 하나로 정해진 턴 — 모델을 부르지 않고 먼저 실행한다 */
+    presetToolCall?: { name: string; args: Record<string, unknown> };
 }
 
 /**
@@ -136,11 +140,24 @@ export function buildExternalToolPlan(params: {
     if (wantsArtifact && toolCalling) {
         logger.info(`[Artifact] 명시적 아티팩트 요청 감지 — distractor 도구${orchestration.taskDelegate ? '·delegate_agent_task' : ''} 억제 (잔여 도구 ${tools.length}종)`);
     }
+    // 주소를 설치해 달라는 턴이면 설치 도구를 쓴다 — 노출만 하면 모델이 다른 도구(스크래핑·파일)로 이탈한다.
+    // 설치 하나뿐인 요청은 모델을 거치지 않고 바로 부른다. 도구는 확인할 계획만 만들고 설치는 사용자가 누를 때 된다.
+    // 아래의 강제보다 먼저 본다 — 주소 속 단어(…-websearch)가 다른 도구를 부르지 않게.
+    const install = detectInstallIntent(req.message, previousAnswerOf(req.history));
+    const presetToolCall = install.call && allowedTools.some((t) => t.function.name === INSTALL_TOOL_NAME)
+        ? { name: INSTALL_TOOL_NAME, args: { ...install.call } }
+        : undefined;
+    const forcedInstallToolName = install.force ? tools.find((t) => t.function.name === INSTALL_TOOL_NAME)?.function.name : undefined;
+    if (presetToolCall) {
+        logger.info(`[Install] 설치만 요청한 턴 — ${INSTALL_TOOL_NAME} 을 바로 부른다`);
+    } else if (forcedInstallToolName) {
+        logger.info(`[Install] 주소 설치 요청 — 첫 턴 tool_choice 강제: ${INSTALL_TOOL_NAME}`);
+    }
     // 통합(add-on) 의도 시 첫 턴에 그 통합의 도구를 강제 호출(tool_choice)한다 — 넛지만으론 qwen 이
     // web_search/자체아티팩트로 이탈한다. 등록 순서대로 첫 건이 이긴다.
     const toolNames = tools.map((t) => t.function.name);
     let forcedIntegrationToolName: string | undefined;
-    if (toolCalling) {
+    if (toolCalling && !forcedInstallToolName) {
         for (const integration of getActiveChatTurnIntegrations()) {
             forcedIntegrationToolName = integration.forcedFirstTurnTool?.(req.message ?? '', toolNames);
             if (forcedIntegrationToolName) {
@@ -152,7 +169,7 @@ export function buildExternalToolPlan(params: {
     // 명시적 웹 검색 요청이면 첫 턴에 web_search 를 강제한다 — 봇 히스토리에 남은
     // "검색 불가/오프라인" 자기 발언 재주입 시 qwen 이 시스템 지시로도 교정되지 않고
     // 도구 호출을 거부하는 환각의 결정적 차단 (카카오 tool_choice 강제와 동일 선례).
-    const forcedWebSearchToolName = !forcedIntegrationToolName
+    const forcedWebSearchToolName = !forcedInstallToolName && !forcedIntegrationToolName
         && (WEB_SEARCH_INTENT_PATTERNS.some((re) => re.test(req.message ?? '')) || tailWebGround === true)
         ? tools.find((t) => t.function.name === 'web_search')?.function.name
         : undefined;
@@ -164,17 +181,18 @@ export function buildExternalToolPlan(params: {
     // 명시적 계획수립 요청이면 첫 턴에 create_plan 을 강제한다 — 넛지만으론 qwen 이
     // 도구 대신 자체 계획 텍스트로 이탈해 review role(계획 모델 배정)이 발동하지 않는다
     // (web_search tool_choice 강제와 동일 선례). 도구는 getAllowedTools 강제 포함으로 실려온다.
-    const forcedPlanToolName = !forcedIntegrationToolName && !forcedWebSearchToolName
+    const forcedPlanToolName = !forcedInstallToolName && !forcedIntegrationToolName && !forcedWebSearchToolName
         && PLAN_INTENT_PATTERNS.some((re) => re.test(req.message ?? ''))
         ? tools.find((t) => t.function.name === 'create_plan')?.function.name
         : undefined;
     if (forcedPlanToolName) {
         logger.info('[PlanMode] 계획수립 의도 — 첫 턴 tool_choice 강제: create_plan');
     }
-    const forcedFirstTurnToolName = forcedIntegrationToolName ?? forcedWebSearchToolName ?? forcedPlanToolName;
+    const forcedFirstTurnToolName = forcedInstallToolName ?? forcedIntegrationToolName ?? forcedWebSearchToolName ?? forcedPlanToolName;
 
     return {
         tools,
         ...(forcedFirstTurnToolName ? { forcedFirstTurnToolName } : {}),
+        ...(presetToolCall ? { presetToolCall } : {}),
     };
 }

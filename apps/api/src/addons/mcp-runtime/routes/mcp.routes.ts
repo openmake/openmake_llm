@@ -29,7 +29,7 @@ import { Router, Request, Response } from 'express';
 import { getUnifiedMCPClient } from '../index';
 import { requireAuth } from '../../../auth';
 import { success, badRequest, unauthorized, forbidden, notFound, internalError } from '../../../utils/api-response';
-import { asyncHandler } from '../../../utils/error-handler';
+import { asyncHandler, AppError } from '../../../utils/error-handler';
 import { getUnifiedDatabase } from '../../../data/models/unified-database';
 import { McpServerRepository } from '../data/mcp-server-repository';
 import type { MCPTransportType, MCPConnectionStatus } from '../../../tool-contract/types';
@@ -45,6 +45,7 @@ import { McpCatalogRepository } from '../data/mcp-catalog-repository';
 import { McpOAuthRepository } from '../data/mcp-oauth-repository';
 import { canRegisterServer, canViewServer, canDeleteServer, canStartStopServer, canUpdateServerEnv } from './mcp-visibility';
 import { connectGlobalServer } from './mcp-global-connect';
+import { assertNetworkPermitted } from '../server-network';
 import { renameMcpServer } from './mcp-server-rename';
 import { getAuditService } from '../../../services/AuditService';
 import { validateOutboundUrl } from '../../../security/ssrf-guard';
@@ -158,7 +159,7 @@ export const mcpRouter = Router();
           const effective = userStatus || regStatus;
           // 살아있는 client 의 에러가 우선. 없을 때만 영속된 마지막 실패로 폴백한다
           // (연결된 서버에는 낡은 실패를 붙이지 않는다 — repo 쪽에서 이미 제외).
-          const live = effective?.error ? classifyConnectError(new Error(effective.error)) : null;
+          const live = effective?.error ? classifyConnectError(new Error(effective.error), { remote: server.transport_type !== 'stdio' }) : null;
           // 지금 연결돼 있으면 영속된 옛 오류(instances 이력)는 싣지 않는다 — 부팅 시 붙는 전역
           // 서버는 새 instance 행을 만들지 않아, 며칠 전 crashed 행이 "연결됨" 옆에 계속 보였다
           // (2026-08-27 점검: noapi-google-search 08-25 소유자 불일치 문구 잔존).
@@ -336,14 +337,14 @@ export const mcpRouter = Router();
           return;
       }
 
-      await repo.setServerEnabled(id, enabled);
-
-      if (!enabled && server.user_id) {
-          const supervisor = getLifecycleSupervisor();
-          if (supervisor) {
-              await supervisor.killUserServer(String(server.user_id), id).catch((e: unknown) =>
-                  logger.warn(`사용 안 함 전환 시 정리 실패(전환은 유지): ${id}: ${e instanceof Error ? e.message : String(e)}`));
-          }
+      if (enabled) await assertNetworkPermitted(db.getPool(), server);
+      if (!(await repo.setServerEnabled(id, enabled))) throw new AppError('승인된 서버만 사용할 수 있습니다', 409, true, EXTENSION_REMOTE_MCP_CODES.NOT_APPROVED);
+      if (!enabled) {
+          const closing = server.user_id
+              ? getLifecycleSupervisor()?.killUserServer(String(server.user_id), id)
+              : getUnifiedMCPClient().getServerRegistry().disconnectServer(id);
+          await Promise.resolve(closing).catch((e: unknown) =>
+              logger.warn(`사용 안 함 전환 시 정리 실패(전환은 유지): ${id}: ${e instanceof Error ? e.message : String(e)}`));
       }
 
       res.json(success({ id, enabled }));

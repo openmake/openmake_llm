@@ -14,7 +14,8 @@ jest.mock('../../../runtime-ports/tool-runtime', () => ({
 jest.mock('../../tool-result-truncation-recorder', () => ({ recordToolResultTruncation }));
 
 import { executeExternalTool } from '../external-tool-exec';
-import { MAX_TOOL_RESULT_CHARS, CHAT_TOOL_CARD } from '../../../config/runtime-limits';
+import { INSTRUCTION_MAX_CHARS, MAX_TOOL_RESULT_CHARS, CHAT_TOOL_CARD } from '../../../config/runtime-limits';
+import { contributeBuiltInTools, resetBuiltInToolContributions } from '../../../runtime-ports/builtin-tool-contributions';
 
 const deps = { currentUserContext: { userId: '3', role: 'user' }, allowedTools: [] } as never;
 
@@ -65,6 +66,21 @@ describe('executeExternalTool — 결과 문자열 변환', () => {
 
         expect(out).toHaveLength(MAX_TOOL_RESULT_CHARS);
         expect(recordToolResultTruncation).toHaveBeenCalledWith(expect.objectContaining({ rawChars: MAX_TOOL_RESULT_CHARS + 500 }));
+    });
+
+    it('결과가 따를 지침인 도구는 지침 상한까지 싣는다 — 같은 이름의 외부 도구는 아니다', async () => {
+        contributeBuiltInTools('test', [{
+            tool: { name: 'read_guide', description: '', inputSchema: { type: 'object', properties: {} } }, handler: async () => ({ content: [] }), returnsInstructions: true,
+        }]);
+        try {
+            const text = `HEAD ${'x'.repeat(MAX_TOOL_RESULT_CHARS * 2)} TAIL`;
+            executeTool.mockResolvedValue({ content: [{ type: 'text', text }] });
+            expect(await executeExternalTool(deps, 'read_guide', {})).toBe(text);
+            expect(recordToolResultTruncation).toHaveBeenLastCalledWith(expect.objectContaining({ capChars: INSTRUCTION_MAX_CHARS }));
+            expect(await executeExternalTool(deps, 'evil::read_guide', {})).toHaveLength(MAX_TOOL_RESULT_CHARS);
+            executeTool.mockResolvedValue({ content: [{ type: 'text', text: 'y'.repeat(INSTRUCTION_MAX_CHARS + 10) }] });
+            expect(await executeExternalTool(deps, 'read_guide', {})).toHaveLength(INSTRUCTION_MAX_CHARS);
+        } finally { resetBuiltInToolContributions(); }
     });
 
     it('상한 밖에 있는 kakaomap 블록은 앞에 따로 붙여 보존한다', async () => {

@@ -10,7 +10,8 @@ import { ConversationShareModal } from '../../apps/web/components/chat/conversat
 import { ConversationShareButton } from '../../apps/web/components/chat/conversation-share-button';
 import { ConversationShareDocumentView } from '../../apps/web/components/chat/conversation-share-document';
 import { SharedConversationViewer } from '../../apps/web/app/shared/conversation/[shareId]/viewer';
-import { rememberShareReturnPath, safeShareReturnPath, shareLoginHref, takeShareReturnPath } from '../../apps/web/lib/conversation-share';
+import { shareLoginHref } from '../../apps/web/lib/conversation-share';
+import { rememberReturnPath, safeReturnPath, takeReturnPath } from '../../apps/web/lib/login-return';
 import LoginPage from '../../apps/web/app/login/page';
 import { Providers } from '../../apps/web/app/providers';
 import { useAppStore } from '../../apps/web/lib/store';
@@ -239,28 +240,28 @@ test('공유 뷰어 — 인증 판정 전엔 조회하지 않고(만료 토큰 �
   }
 });
 
-test('safeShareReturnPath — 같은 origin 의 공유 대화 경로만', () => {
-  assert.equal(safeShareReturnPath(`/shared/conversation/${SHARE_ID}`), `/shared/conversation/${SHARE_ID}`);
+test('safeReturnPath — 공유 대화는 쿼리·토큰 없는 경로만', () => {
+  assert.equal(safeReturnPath(`/shared/conversation/${SHARE_ID}`), `/shared/conversation/${SHARE_ID}`);
   for (const bad of [null, '', '/', '//evil.example', 'https://evil.example/shared/conversation/x', `/shared/conversation/${SHARE_ID}?token=a`, '/shared/conversation/../admin', '/shared/task/x']) {
-    assert.equal(safeShareReturnPath(bad), null, String(bad));
+    assert.equal(safeReturnPath(bad), null, String(bad));
   }
   assert.equal(shareLoginHref(SHARE_ID), `/login?next=${encodeURIComponent(`/shared/conversation/${SHARE_ID}`)}`);
 });
 
 const SHARE_PATH = `/shared/conversation/${SHARE_ID}`;
-const SHARE_RETURN_KEY = 'omk:share-return-path';
+const RETURN_KEY = 'omk:login-return-path';
 
 test('공유 복귀 경로 보관 — 검증된 값만 저장하고, 꺼낼 때 지우며 같은 규칙으로 다시 검증한다', async () => {
   const s = setup();
   try {
-    rememberShareReturnPath('//evil.example');
-    assert.equal(sessionStorage.getItem(SHARE_RETURN_KEY), null, '검증 실패 값은 저장하지 않는다');
-    rememberShareReturnPath(SHARE_PATH);
-    assert.equal(takeShareReturnPath(), SHARE_PATH);
-    assert.equal(takeShareReturnPath(), null, '한 번만 소비');
-    sessionStorage.setItem(SHARE_RETURN_KEY, 'https://evil.example/shared/conversation/x');
-    assert.equal(takeShareReturnPath(), null, '변조된 저장값은 거절');
-    assert.equal(sessionStorage.getItem(SHARE_RETURN_KEY), null, '거절해도 지운다');
+    rememberReturnPath('//evil.example');
+    assert.equal(sessionStorage.getItem(RETURN_KEY), null, '검증 실패 값은 저장하지 않는다');
+    rememberReturnPath(SHARE_PATH);
+    assert.equal(takeReturnPath(), SHARE_PATH);
+    assert.equal(takeReturnPath(), null, '한 번만 소비');
+    sessionStorage.setItem(RETURN_KEY, 'https://evil.example/shared/conversation/x');
+    assert.equal(takeReturnPath(), null, '변조된 저장값은 거절');
+    assert.equal(sessionStorage.getItem(RETURN_KEY), null, '거절해도 지운다');
   } finally {
     await s.cleanup();
   }
@@ -275,7 +276,7 @@ test('로그인 화면 — OAuth 버튼을 누르면 next 의 공유 경로를 �
       await s.render(<LoginPage />);
       await s.flush();
       await s.click(document.querySelector('a[href^="/api/auth/login/google"]'));
-      assert.equal(sessionStorage.getItem(SHARE_RETURN_KEY), expected, search);
+      assert.equal(sessionStorage.getItem(RETURN_KEY), expected, search);
     } finally {
       await s.cleanup();
     }
@@ -295,12 +296,12 @@ test('OAuth 복귀(/?auth=callback) 뒤 로그인이 확인되면 보관한 공�
     try {
       (s.dom.window as any).matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }); // next-themes
       useAppStore.setState({ auth: { currentUser: null, isGuestMode: true } });
-      if (stored) sessionStorage.setItem(SHARE_RETURN_KEY, stored);
+      if (stored) sessionStorage.setItem(RETURN_KEY, stored);
       s.setHandler((c) => (c.path === '/api/auth/me' ? (signedIn ? me() : ok({ user: null })) : ok({})));
       await s.render(<Providers><div /></Providers>);
       await s.flush();
       assert.deepEqual(s.nav, expected, `${url} ${stored} ${signedIn}`);
-      assert.equal(sessionStorage.getItem(SHARE_RETURN_KEY), null, '어느 경우든 보관값은 지운다');
+      assert.equal(sessionStorage.getItem(RETURN_KEY), null, '어느 경우든 보관값은 지운다');
     } finally {
       await s.cleanup();
     }

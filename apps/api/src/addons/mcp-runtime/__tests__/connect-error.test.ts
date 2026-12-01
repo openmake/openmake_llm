@@ -5,7 +5,8 @@
  * 원격 MCP 엔드포인트가 OAuth 없이 접근하면 401 을 준다. 이 셋이 `auth_required` 로
  * 분류되지 않으면 화면에 다시 원인 없는 "연결 안 됨"만 남는다.
  */
-import { classifyConnectError, serializeConnectError, parseConnectError } from '../connect-error';
+import { classifyConnectError, connectFailure, serializeConnectError, parseConnectError } from '../connect-error';
+import { McpServerDisabledError } from '../server-disabled.error';
 import { MCP_SANDBOX_EGRESS_REQUIRED_MESSAGE, MCP_SANDBOX_REQUIRED_MESSAGE } from '../sandbox-docker';
 
 describe('classifyConnectError', () => {
@@ -61,6 +62,38 @@ describe('classifyConnectError', () => {
         expect(classifyConnectError(null).code).toBe('unknown');
     });
 
+    describe('HTTP 오류', () => {
+        const httpError = (status: number, text: string) => Object.assign(new Error(`Error POSTing to endpoint: ${text}`), { name: 'SdkHttpError', data: { status, text } });
+        const page = (title: string) => `<!DOCTYPE html>\n<html><head><title>${title}</title></head><body>access token 404 ${'x'.repeat(5000)}</body></html>`;
+
+        it('상태 코드는 문구에 없어도 분류에 쓰고 앞에 적는다', () => {
+            expect(classifyConnectError(httpError(403, 'nope'))).toEqual({ code: 'auth_required', message: 'HTTP 403: Error POSTing to endpoint: nope' });
+            expect(classifyConnectError(httpError(404, '{"detail":"gone"}')).code).toBe('not_found');
+            expect(classifyConnectError(Object.assign(new Error('Server returned 401 after re-authentication'), { status: 401 })).message).toBe('Server returned 401 after re-authentication');
+        });
+
+        it('웹 페이지로 답하면 제목만 남긴다 — 본문의 낱말이 원인을 바꾸지 않는다', () => {
+            expect(classifyConnectError(httpError(500, page('Service  Error')))).toEqual({ code: 'unknown', message: 'HTTP 500: Error POSTing to endpoint: Service Error' });
+            expect(classifyConnectError(httpError(403, '<html><body>denied</body></html>'))).toEqual({ code: 'auth_required', message: 'HTTP 403: Error POSTing to endpoint:' });
+            expect(classifyConnectError(new Error(`Dynamic Client Registration rejected (HTTP 403): ${page('Access Denied')}`)).message)
+                .toBe('Dynamic Client Registration rejected (HTTP 403): Access Denied');
+            expect(classifyConnectError(new Error('<?xml version="1.0"?><Error><Code>AccessDenied</Code></Error>')).message).not.toContain('<');
+        });
+
+        it('닫히지 않은 태그가 많아도 오래 걸리지 않는다', () => {
+            const started = Date.now();
+            classifyConnectError(new Error(`Error: <html>${'<title>'.repeat(200_000)}`));
+            expect(Date.now() - started).toBeLessThan(1000);
+        });
+    });
+
+    it('이 서버가 띄운 프로세스(stdio)의 인증 실패는 로그인으로 풀리지 않는다 — 문구를 그대로 남긴다', () => {
+        expect(classifyConnectError(new Error('MCP error -32000: Unauthorized: API_KEY is invalid'), { remote: false }))
+            .toEqual({ code: 'unknown', message: 'MCP error -32000: Unauthorized: API_KEY is invalid' });
+        expect(classifyConnectError(Object.assign(new Error('x'), { name: 'UnauthorizedError' }), { remote: false }).code).toBe('unknown');
+        expect(classifyConnectError(new Error('Request timed out'), { remote: false }).code).toBe('timeout');
+    });
+
     it('원문이 길어도 상한을 넘기지 않는다 (HTML 본문 통째 유출 방지)', () => {
         const r = classifyConnectError(new Error('x'.repeat(5000)));
         expect(r.message.length).toBe(300);
@@ -81,5 +114,31 @@ describe('serialize/parse 라운드트립', () => {
     it('빈 값은 null — "원인 없음"과 구분된다', () => {
         expect(parseConnectError(null)).toBeNull();
         expect(parseConnectError('')).toBeNull();
+    });
+});
+
+describe('connectFailure — 상대가 준 상태 코드·본문을 우리 응답으로 내보내지 않는다', () => {
+    const refused = Object.assign(new Error('Error POSTing to endpoint: <html><head><title>Sign in</title></head><body>secret page</body></html>'), { status: 401, data: { status: 401 } });
+
+    it('424 로 답하고, 본문 대신 정리한 사유를 싣는다', () => {
+        const failure = connectFailure(refused);
+        expect(failure).toMatchObject({ statusCode: 424, code: 'MCP_CONNECT_FAILED', cause: refused });
+        expect((failure as { status?: unknown }).status).toBeUndefined();
+        expect(failure.message).toContain('HTTP 401');
+        expect(failure.message).not.toMatch(/<|secret page/);
+    });
+
+    it('다시 분류해도 사유가 같다', () => {
+        expect(classifyConnectError(connectFailure(refused))).toEqual(classifyConnectError(refused));
+        const unauthorized = Object.assign(new Error(''), { name: 'UnauthorizedError' });
+        expect(classifyConnectError(connectFailure(unauthorized)).code).toBe('auth_required');
+        // 우리가 띄운 프로세스의 인증 실패는 로그인으로 풀리지 않는다 — 감싼 뒤에도 그대로
+        const own = new Error('HTTP 401');
+        expect(classifyConnectError(connectFailure(own, { remote: false })).code).toBe(classifyConnectError(own, { remote: false }).code);
+    });
+
+    it('우리가 거절한 것은 그대로 둔다', () => {
+        const disabled = new McpServerDisabledError();
+        expect(connectFailure(disabled)).toBe(disabled);
     });
 });

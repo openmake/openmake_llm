@@ -6,7 +6,7 @@
  * 화면에는 그냥 "연결 안 됨"으로만 보였다. 승인은 성공했는데 도구가 영원히 0개인 상태를
  * 사용자가 알아챌 방법이 없었다 (2026-08-25 라이브 확인: Linear·Asana·Slack·Figma·Atlassian).
  *
- * 여기서는 **패턴 → 코드** 대응만 둔다. 문구는 프론트 i18n(`mcpServers.connectError.*`)이
+ * 여기서는 **패턴 → 코드** 대응만 둔다. 문구는 프론트 i18n(`install.connection.reason.*`)이
  * 담당한다 — 백엔드가 한국어 문장을 만들면 다국어에서 다시 갈라진다.
  *
  * @module config/mcp-connect-errors
@@ -45,6 +45,14 @@ export const MCP_CONNECT_ERROR_RULES: readonly { code: McpConnectErrorCode; patt
 
 /** 원문 메시지를 화면에 실어 보낼 때의 길이 상한 — 스택/HTML 본문이 통째로 새는 것을 막는다. */
 export const MCP_CONNECT_ERROR_MAX_CHARS = 300;
+/** 오류 문구에서 살펴보는 길이 — 상대가 준 본문은 길이 제한이 없다 */
+export const MCP_CONNECT_ERROR_SCAN_CHARS = 4000;
+/** 상대가 웹 페이지·XML 로 답한 본문의 시작 */
+export const MCP_ERROR_MARKUP_RE = /<(?:!doctype|\?xml|html|head|body)\b[\s\S]*$/i;
+export const MCP_ERROR_PAGE_TITLE_RE = /<title[^>]{0,200}>([^<]{0,200})/i;
+
+/** 로그인 서버가 클라이언트 등록을 받지 않는다(SDK 문구) */
+export const MCP_SIGN_IN_UNSUPPORTED_RE = /does not support dynamic client registration/i;
 
 /** 연결 중 종료한 stdio 서버의 출력에서 오류 줄을 고르는 기준 — 배너·안내문 대신 원인 줄을 남긴다. */
 export const MCP_STDERR_CAUSE_RE = /error|exception|cannot|could not|no such|not found|denied|failed|missing|required/i;

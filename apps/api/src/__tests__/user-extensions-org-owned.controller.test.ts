@@ -15,7 +15,8 @@ jest.mock('../auth/middleware', () => ({
     requireAdmin: (_req: Request, _res: Response, next: NextFunction) => next(),
 }));
 const mockQuery = jest.fn();
-jest.mock('../data/models/unified-database', () => ({ getPool: () => ({ query: mockQuery }), getUnifiedDatabase: () => ({ getPool: () => ({ query: mockQuery }) }) }));
+const mockPool = { query: mockQuery, connect: async () => ({ query: mockQuery, release: () => undefined }) };
+jest.mock('../data/models/unified-database', () => ({ getPool: () => mockPool, getUnifiedDatabase: () => ({ getPool: () => mockPool }) }));
 const mockActiveOrg = jest.fn();
 jest.mock('../services/org/membership-cache', () => ({
     activeOrgFor: (...a: unknown[]) => mockActiveOrg(...a),
@@ -24,9 +25,7 @@ jest.mock('../services/org/membership-cache', () => ({
 const mockLogAudit = jest.fn(async () => undefined);
 jest.mock('../services/AuditService', () => ({ getAuditService: () => ({ logAudit: mockLogAudit }) }));
 const mockResolve = jest.fn();
-jest.mock('../services/extensions/ingest-service-factory', () => ({
-    buildExtensionIngestService: async () => ({ resolveSource: mockResolve }),
-}));
+jest.mock('../install/service', () => ({ InstallService: jest.fn().mockImplementation(() => ({ resolve: mockResolve })) }));
 
 import { createUserExtensionsController } from '../controllers/user-extensions.controller';
 import { errorHandler } from '../utils/error-handler';
@@ -81,7 +80,7 @@ describe('플래그 OFF — 종전과 같다', () => {
     });
 
     it('POST /org-owned 는 라우트 없음(404) — 설치·감사 없음', async () => {
-        const res = await request(app()).post('/api/users/me/extensions/org-owned').send({ gitUrl: 'https://github.com/acme/pack' });
+        const res = await request(app()).post('/api/users/me/extensions/org-owned').send({ address: 'https://github.com/acme/pack' });
         expect(res.status).toBe(404);
         expect(mockResolve).not.toHaveBeenCalled();
         expect(mockLogAudit).not.toHaveBeenCalled();
@@ -107,11 +106,12 @@ describe('플래그 ON', () => {
     it('조직 admin 설치 → 201, 행은 조직 소유·설치자 id 비노출, 감사 1건', async () => {
         mockActiveOrg.mockResolvedValue({ orgId: 'org-a', orgRole: 'admin' });
         mockResolve.mockResolvedValue({
-            sha: 'a'.repeat(40), effectiveGitUrl: 'https://github.com/acme/pack', effectiveTrackingRef: 'main',
-            candidate: { path: '.claude-plugin/plugin.json' }, manifest: { name: 'acme-pack', version: '1.0.0', raw: {} }, warnings: [],
+            kind: 'git', address: 'https://github.com/acme/pack', url: 'https://github.com/acme/pack', commit: 'a'.repeat(40), trackingRef: 'main',
+            path: '.claude-plugin/plugin.json', manifest: { name: 'acme-pack', version: '1.0.0', raw: {} }, warnings: [],
+            request: { url: 'https://github.com/acme/pack', ref: 'main', path: null, choice: null, catalogSubpath: null, pinEntrySha: false },
         });
         mockQuery.mockImplementation(async (sql: string) => (/INSERT INTO user_extensions/.test(sql) ? { rows: [ORG_ROW] } : { rows: [] }));
-        const res = await request(app()).post('/api/users/me/extensions/org-owned').send({ gitUrl: 'https://github.com/acme/pack' });
+        const res = await request(app()).post('/api/users/me/extensions/org-owned').send({ address: 'https://github.com/acme/pack' });
         expect(res.status).toBe(201);
         expect(res.body.data.extension).toMatchObject({ id: 'ext-org-1', orgOwned: true, owner_org_id: 'org-a' });
         expect(res.body.data.extension).not.toHaveProperty('installed_by_user_id');
@@ -119,11 +119,23 @@ describe('플래그 ON', () => {
         const insert = mockQuery.mock.calls.find((c) => /INSERT INTO user_extensions/.test(String(c[0])));
         expect((insert?.[1] as unknown[]).slice(1, 3)).toEqual(['org-a', 'u-1']);
         expect(mockLogAudit).toHaveBeenCalledWith(expect.objectContaining({ action: 'extension.org_owned_installed', userId: 'u-1', resourceId: 'ext-org-1' }));
+        // 관리자 전용 원본(local://)은 조직 공개에서 열지 않는다
+        expect(mockResolve).toHaveBeenCalledWith({ address: 'https://github.com/acme/pack' }, { userId: 'u-1', isAdmin: false });
+    });
+
+    it('후보가 여럿이면 저장하지 않고 후보를 돌려준다', async () => {
+        mockActiveOrg.mockResolvedValue({ orgId: 'org-a', orgRole: 'admin' });
+        mockResolve.mockResolvedValue({ name: 'market', choices: [{ name: 'a' }, { name: 'b' }] });
+        const res = await request(app()).post('/api/users/me/extensions/org-owned').send({ address: 'https://github.com/acme/pack' });
+        expect(res.status).toBe(200);
+        expect(res.body.data.choices).toMatchObject({ name: 'market', choices: [{ name: 'a' }, { name: 'b' }] });
+        expect(mockQuery.mock.calls.some((c) => /INSERT INTO user_extensions/.test(String(c[0])))).toBe(false);
+        expect(mockLogAudit).not.toHaveBeenCalled();
     });
 
     it('조직 member 설치 → 403, 원본 해석 없음', async () => {
         mockActiveOrg.mockResolvedValue({ orgId: 'org-a', orgRole: 'member' });
-        const res = await request(app()).post('/api/users/me/extensions/org-owned').send({ gitUrl: 'https://github.com/acme/pack' });
+        const res = await request(app()).post('/api/users/me/extensions/org-owned').send({ address: 'https://github.com/acme/pack' });
         expect(res.status).toBe(403);
         expect(mockResolve).not.toHaveBeenCalled();
     });
@@ -138,7 +150,7 @@ describe('플래그 ON', () => {
 
     it('알 수 없는 본문 필드 → 400', async () => {
         mockActiveOrg.mockResolvedValue({ orgId: 'org-a', orgRole: 'admin' });
-        const res = await request(app()).post('/api/users/me/extensions/org-owned').send({ gitUrl: 'https://github.com/acme/pack', orgId: 'org-z' });
+        const res = await request(app()).post('/api/users/me/extensions/org-owned').send({ address: 'https://github.com/acme/pack', orgId: 'org-z' });
         expect(res.status).toBe(400);
     });
 });

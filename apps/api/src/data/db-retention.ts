@@ -147,6 +147,12 @@ async function runRetention(): Promise<void> {
             }
         }
 
+        // 6-b. 확인하지 않았거나 보관 기간이 지난 설치 계획(217) — 만료 시각은 만들 때·적용할 때 정해진다
+        const planResult = await pool.query('DELETE FROM extension_install_plans WHERE expires_at < NOW()');
+        if ((planResult.rowCount ?? 0) > 0) {
+            logger.info(`[DbRetention] 설치 계획 ${planResult.rowCount}건 정리 완료`);
+        }
+
         // 7. audit_logs PII 익명화 (Article 5(1)(c) data minimization)
         // 보존: action / user_id / resource_* / timestamp (Article 30 record of processing)
         // 제거: ip_address / user_agent column + details.actor (PR #87 의 email/role)

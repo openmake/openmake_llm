@@ -12,6 +12,7 @@
 import type { McpCatalogDraftInput } from '../../../runtime-ports/mcp-catalog-templates';
 import type { StoredRegistryEntry } from './registry-repository';
 import type { RegistryEnvVar } from './server-json';
+import { isFixedHttpsUrl, pinnedPackageLaunch } from '../../../utils/mcp-server-declaration';
 
 export type PromoteReason = 'TOMBSTONED' | 'NOT_APPROVED' | 'NO_SUPPORTED_INSTALL';
 
@@ -19,9 +20,6 @@ export type PromotePlan = { ok: true; input: McpCatalogDraftInput } | { ok: fals
 
 const ID_PREFIX = 'mcp-reg-';
 const ID_MAX = 100;
-const NPM_NAME = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
-const PYPI_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
-const PINNED_VERSION = /^[0-9A-Za-z][0-9A-Za-z.+_-]*$/;
 const REMOTE_PREFERENCE: readonly string[] = ['streamable-http', 'sse'];
 
 /** 서버 이름 → 카탈로그 id(`mcp-reg-<slug>`) — 소문자·숫자·하이픈만, 길이 상한 */
@@ -58,18 +56,15 @@ export function planCatalogDraft(entry: StoredRegistryEntry): PromotePlan {
         description: description(entry),
     };
     for (const type of REMOTE_PREFERENCE) {
-        const remote = entry.remotes.find(r => r.type === type && !/[{}]/.test(r.url) && r.url.startsWith('https://'));
+        const remote = entry.remotes.find(r => r.type === type && isFixedHttpsUrl(r.url));
         if (remote) {
             return { ok: true, input: { ...base, transportType: type as McpCatalogDraftInput['transportType'], urlTemplate: remote.url } };
         }
     }
     for (const pkg of entry.packages) {
-        if (pkg.transport !== 'stdio' || !pkg.version || pkg.version === 'latest' || !PINNED_VERSION.test(pkg.version)) continue;
-        if (pkg.registryType === 'npm' && NPM_NAME.test(pkg.identifier)) {
-            return { ok: true, input: { ...base, transportType: 'stdio', commandTemplate: `npx -y ${pkg.identifier}@${pkg.version}`, envSchema: envSchema(pkg.env) } };
-        }
-        if (pkg.registryType === 'pypi' && PYPI_NAME.test(pkg.identifier)) {
-            return { ok: true, input: { ...base, transportType: 'stdio', commandTemplate: `uvx ${pkg.identifier}==${pkg.version}`, envSchema: envSchema(pkg.env) } };
+        const launch = pinnedPackageLaunch(pkg);
+        if (launch) {
+            return { ok: true, input: { ...base, transportType: 'stdio', commandTemplate: [launch.command, ...launch.args].join(' '), envSchema: envSchema(pkg.env) } };
         }
     }
     return { ok: false, reason: 'NO_SUPPORTED_INSTALL' };

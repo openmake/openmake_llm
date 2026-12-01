@@ -2,8 +2,8 @@
  * 조직 확장 배포 모드 — 조정(reconcile)·제거 판정·응답 장식 (마켓플레이스 계획 v3.7 §8-1).
  *
  * 조정: 멤버의 **활성 조직**에 공개된 항목마다 모드를 해석해(config/extension-org-deployment `resolveDeploymentMode`)
- * default_on·required 이면 그 멤버 계정으로 설치한다. 설치는 갤러리 설치와 같은 엔진(`installSharedExtension`)이라
- * 스킬·MCP 서버는 멤버 소유 draft 로 들어와 각자 승인한다(MCP 재승인·스킬 승인 이어받기 규칙도 그대로 — ingest 가 적용).
+ * default_on·required 이면 그 멤버 계정으로 설치한다. 사람이 설치 화면에서 확인한 것이 아니므로 스킬·에이전트·MCP 서버는
+ * 멤버 소유 승인 대기로 들어와 각자 승인한다(`InstallService.installForApproval`).
  * 한 번만 설치되는 것은 DB claim(`extension_org_member_installs`) 이 보장한다 — 두 조정이 겹쳐도 행을 잡은 쪽만 설치한다.
  *
  * 조정 시점: 조직 전환(PUT active-organization) · 모드 저장 직후(그 조직) · 주기 tick(TICK_MS). 전부 fire-and-forget.
@@ -41,8 +41,8 @@ type Repo = Pick<ExtensionOrgDeploymentRepository,
 
 export interface OrgDeploymentDeps {
     repo: Repo;
-    /** 공유 확장을 그 사용자 계정으로 설치 — 기본은 갤러리 설치와 같은 `installSharedExtension` */
-    install: (shared: UserExtensionRow, userId: string) => Promise<{ extensionId?: string; selectionRequired?: boolean }>;
+    /** 공유 확장을 그 사용자 계정에 승인 대기로 설치 */
+    install: (shared: UserExtensionRow, userId: string) => Promise<{ extensionId: string }>;
     activeOrg: (userId: string) => Promise<OrgContext | null>;
     memberships: (userId: string) => Promise<OrgMembership[]>;
 }
@@ -50,12 +50,12 @@ export interface OrgDeploymentDeps {
 async function defaultDeps(): Promise<OrgDeploymentDeps> {
     const { getPool } = await import('../../data/models/unified-database');
     const { ExtensionOrgDeploymentRepository } = await import('../../data/repositories/extension-org-deployment-repository');
-    const { installSharedExtension } = await import('./shared-install');
+    const { InstallService } = await import('../../install/service');
     const { activeOrgFor, membershipsFor } = await import('../org/membership-cache');
     return {
         repo: new ExtensionOrgDeploymentRepository(getPool()),
         // 조정은 사용자 요청이 아니다 — 관리자 스코프를 주지 않는다(내부 번들도 본인·공유 게시분만)
-        install: (shared, userId) => installSharedExtension(shared, userId, { isAdmin: false }) as Promise<{ extensionId?: string; selectionRequired?: boolean }>,
+        install: (shared, userId) => new InstallService().installForApproval({ shared }, { userId, isAdmin: false }),
         activeOrg: activeOrgFor,
         memberships: membershipsFor,
     };
@@ -100,11 +100,10 @@ export async function reconcileMemberDeployments(
             });
             if (!claimed) continue;
             try {
-                const result = await deps.install(row, userId);
-                if (result.selectionRequired || !result.extensionId) throw new Error('설치할 plugin.json 을 고를 수 없습니다');
-                await deps.repo.markInstalled(row.id, userId, result.extensionId);
+                const { extensionId } = await deps.install(row, userId);
+                await deps.repo.markInstalled(row.id, userId, extensionId);
                 summary.installed++;
-                logger.info(`조직 배포 설치: source=${row.id} → ${result.extensionId} (user=${userId}, org=${ctx.orgId}, mode=${mode})`);
+                logger.info(`조직 배포 설치: source=${row.id} → ${extensionId} (user=${userId}, org=${ctx.orgId}, mode=${mode})`);
             } catch (e) {
                 const msg = redactSecrets(e instanceof Error ? e.message : String(e)).slice(0, L.ERROR_MAX_CHARS);
                 await deps.repo.markFailed(row.id, userId, msg);
