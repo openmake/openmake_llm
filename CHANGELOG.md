@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.159.3](https://github.com/openmake/openmake_llm/compare/v1.159.2...v1.159.3) (2026-12-01)
+
+
+### 🐛 버그 수정
+
+* **install:** 같은 버전을 다른 내용으로 올린 스킬 파일은 거절한다 ([d7a1db1](https://github.com/openmake/openmake_llm/commit/d7a1db13c8122de163422da1a155d7774d1e5d98))
+* **install:** 설치 감사 기록에 원본을 남긴다 ([4f413ba](https://github.com/openmake/openmake_llm/commit/4f413badb9fdff98364e64149e31d0e68c02f46b))
+
+
+### ♻️ 리팩터링
+
+* **install:** 카탈로그 설치와 스킬 파일 업로드를 설치 흐름 하나로 옮긴다 ([b3b976d](https://github.com/openmake/openmake_llm/commit/b3b976dc20630ee2845ce65eb2b59d659b6ff59f))
+
 ## [1.159.2](https://github.com/openmake/openmake_llm/compare/v1.159.1...v1.159.2) (2026-12-01)
 
 
