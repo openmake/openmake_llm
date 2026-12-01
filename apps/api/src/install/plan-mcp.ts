@@ -28,7 +28,7 @@ import { encryptToken } from '../utils/token-crypto';
 import { checkMcpServerStatic, isBlockedByConvention, type ConventionFinding } from './command-rules';
 import { isSameTarget } from './mcp-target';
 import { capListed, defaultSelected, keptNotes, mapConcurrent, type PlanContext } from './plan-context';
-import { prepareLaunch } from './plan-mcp-launch';
+import { prepareLaunch, type PreparedLaunch } from './plan-mcp-launch';
 import type { DeclaredServer } from './source';
 import type { InstallNotice, McpTransport, PlanMcpInput, PlanMcpServer } from './types';
 
@@ -120,7 +120,8 @@ async function findProblem(
     }
     const empty = blanks([spec.command ?? '', ...spec.args]);
     if (empty.length > 0) return { code: 'MCP_ARG_INPUT_UNSUPPORTED', message: `실행 인자에 채워야 하는 자리(${empty.join(', ')})가 있어 연결할 수 없습니다 — 환경 변수로 받는 서버만 값을 넣을 수 있습니다` };
-    return launch ?? runnerProblem(spec);
+    // 관리자가 등록한 실행 명령이다 — 샌드박스 이미지에 든 실행기인지는 관리자가 안다
+    return ctx.source.template ? null : launch ?? runnerProblem(spec);
 }
 
 /** 실행 환경을 바꾸는 환경변수는 옮기지 않는다 — 저장할 수도, 실행할 때 쓸 수도 없는 값이다 */
@@ -141,6 +142,12 @@ function declaredEnv(ctx: PlanContext, server: NormalizedMcpServer): Pick<PlanMc
 
 /** 사용자가 채우는 칸 — `keep` 은 저장된 값을 이어 쓰는 키 */
 function inputsOf(ctx: PlanContext, server: NormalizedMcpServer, sealed: readonly string[], keep: ReadonlySet<string>): PlanMcpInput[] {
+    const { template } = ctx.source;
+    // 저장된 값을 이어 쓰면 기본값은 쓰이지 않는다
+    if (template) {
+        return template.inputs.map(({ defaultValue, ...i }) => (keep.has(i.key) || defaultValue === undefined
+            ? { ...i, satisfied: keep.has(i.key) } : { ...i, satisfied: true, defaultValue }));
+    }
     const inputs: PlanMcpInput[] = buildEnvInputHints(server.env, ctx.source.manifest.userConfig).map((h) => ({
         key: h.key,
         ...(h.title ? { title: h.title } : {}),
@@ -153,13 +160,17 @@ function inputsOf(ctx: PlanContext, server: NormalizedMcpServer, sealed: readonl
     return [...inputs, ...sealed.map((key) => ({ key, sensitive: true, required: true, satisfied: true }))];
 }
 
+/** 관리자가 등록한 실행 명령은 적힌 그대로 쓴다 */
+const launchOf = (ctx: PlanContext, server: NormalizedMcpServer): Promise<PreparedLaunch> =>
+    (ctx.source.template ? Promise.resolve({ server, notes: [], problem: null }) : prepareLaunch(server, ctx.packages));
+
 export async function planMcpServers(ctx: PlanContext): Promise<PlanMcpServer[]> {
     const declared = await collectServers(ctx);
     if (declared.length === 0) return [];
     const gate = await loadExtensionMcpServerGate(ctx.userId);
     const network = networkDecision(ctx);
     const rows = new Map((ctx.previous?.mcpServers ?? []).filter((r) => r.serverKey !== null).map((r) => [r.serverKey!, r]));
-    const prepared = await mapConcurrent(declared, async (d) => ({ d, launch: await prepareLaunch(d.server, ctx.packages) }));
+    const prepared = await mapConcurrent(declared, async (d) => ({ d, launch: await launchOf(ctx, d.server) }));
     const out: PlanMcpServer[] = [];
     for (const { d, launch } of prepared) {
         const server = dropControlEnv(ctx, launch.server);
@@ -235,6 +246,7 @@ function toPlanServer(ctx: PlanContext, i: {
         keepEnvKeys: inputs.filter((x) => x.satisfied && keep.has(x.key) && !(x.key in sealedEnv)).map((x) => x.key),
         sandboxNetwork,
         nameCandidates: mcpServerNameCandidates(ctx.extensionName, server.name),
+        catalogTemplateId: ctx.source.template?.id ?? null,
         manifestMeta: {
             version: '1.0',
             source: 'extension',
@@ -250,6 +262,7 @@ function toPlanServer(ctx: PlanContext, i: {
             blockedByConvention: isBlockedByConvention(i.findings),
             requiredEnv: inputs.filter((x) => x.required).map((x) => x.key),
             envHints: inputs.map(({ key, title, description, sensitive }) => ({ key, title, description, sensitive })),
+            ...(ctx.source.template ? { catalogTemplateId: ctx.source.template.id } : {}),
         },
     };
 }

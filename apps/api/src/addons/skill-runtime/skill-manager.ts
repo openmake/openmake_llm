@@ -406,7 +406,7 @@ export class SkillManager {
         // agent_skills.status='active' 게이트 — git-ingest 가 draft 시점에 manifest 를 함께
         // 만들므로(2026-08-16 근본 개선) 승인 전 draft·확장 제거/업데이트로 archived 된
         // 스킬의 잔존 manifest 가 주입되지 않게 막는다. 할당된 manifest 는 전부
-        // agent_skills 행을 가진다(ManifestImporter placeholder·git-ingest 동시 INSERT).
+        // agent_skills 행을 가진다(git-ingest 동시 INSERT).
         //
         // 같은 스킬이 여러 배정(에이전트 + __global__ + user:)으로 중복 조회되면 DISTINCT ON 으로
         // 스킬당 1행만 남기되 **비-global 배정 행을 우선**한다 — global 행이 남으면 카테고리

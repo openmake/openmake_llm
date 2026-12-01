@@ -1,7 +1,7 @@
 /**
  * 설치 API — 주소를 계획으로 바꾸고, 사람이 확인한 계획을 적용한다.
  *
- *   POST   /api/install/plans                  — 계획 만들기(주소 | 카탈로그 원본 | 설치된 확장). 후보가 여럿이면 choices
+ *   POST   /api/install/plans                  — 계획 만들기(주소 | 카탈로그 원본 | 설치된 확장 | 카탈로그 항목 | 올린 스킬 파일). 후보가 여럿이면 choices
  *   GET    /api/install/plans/:id              — 계획 또는 적용 결과 + 연결 상태
  *   GET    /api/install/plans/:id/component    — 구성요소 하나의 내용(?componentId=)
  *   POST   /api/install/plans/:id/apply        — 고른 구성요소와 입력 값으로 설치
@@ -35,13 +35,21 @@ const createSchema = z.object({
     /** 카탈로그 원본 안의 플러그인 이름 — choice 와 같다 */
     plugin: z.string().max(300).optional(),
     extensionId: z.string().min(1).max(120).optional(),
+    /** 관리자가 등록한 카탈로그 항목 — 이름은 도구 이름 앞에 붙는다 */
+    template: z.object({
+        id: z.string().min(1).max(120),
+        name: z.string().min(1).max(80).regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/, 'name 은 영숫자/언더스코어/하이픈만 허용'),
+        args: z.record(z.string().max(120), z.union([z.string().max(512), z.number(), z.boolean()])).optional(),
+    }).strict().optional(),
+    /** 올린 스킬 파일 — 크기는 원본 해석이 본다(SKILL_FILE_TOO_LARGE) */
+    file: z.object({ name: z.string().min(1).max(200), content: z.string().min(1) }).strict().optional(),
     choice: z.string().max(300).optional(),
     path: z.string().max(500).optional(),
     ref: z.string().max(200).optional(),
     accessToken: z.string().max(200).optional(),
 }).strict().refine(
-    (b) => [b.address, b.catalogId, b.extensionId].filter((x) => x !== undefined).length === 1,
-    'address·catalogId·extensionId 중 하나만 보내세요',
+    (b) => [b.address, b.catalogId, b.extensionId, b.template, b.file].filter((x) => x !== undefined).length === 1,
+    'address·catalogId·extensionId·template·file 중 하나만 보내세요',
 );
 
 const applySchema = z.object({

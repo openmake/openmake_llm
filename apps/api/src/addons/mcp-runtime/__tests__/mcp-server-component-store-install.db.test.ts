@@ -20,7 +20,7 @@ const input = (over: Partial<InstalledMcpServerInput> = {}): InstalledMcpServerI
     extensionId: EXT, userId: USER, serverKey: 'docs', name: 'docs',
     transportType: 'stdio', command: 'npx', args: ['-y', 'docs-mcp@1.0.0'], url: null,
     env: { TOKEN: 'secret-value', MODE: 'fast' }, sensitiveKeys: ['TOKEN'],
-    sandboxNetwork: 'full', manifestMeta: { version: '1.0', source: 'install' }, activate: true,
+    sandboxNetwork: 'full', catalogTemplateId: null, manifestMeta: { version: '1.0', source: 'install' }, activate: true,
     ...over,
 });
 

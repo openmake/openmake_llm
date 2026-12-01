@@ -164,7 +164,7 @@ export function createMcpServerDraftRouter(pool: () => Pool = getPool): Router {
             logger.info(`mcp-server approved: ${req.params.id} (user=${userId})`);
             auditMcpServerCreated(req, { id: approved.id, name: approved.name, source: 'git_ingest' });
 
-            // 승인 즉시 spawn — from-catalog 설치와 대칭. 그전엔 DB 만 갱신하고 끝나서 첫 연결이
+            // 승인 즉시 spawn — 설치와 대칭. 그전엔 DB 만 갱신하고 끝나서 첫 연결이
             // 다음 로그인/채팅 시작으로 미뤄졌다(그마저 auto_spawn=FALSE 로 막혀 영영 안 붙었음,
             // 2026-08-26). best-effort: 실패해도 승인은 유지되고 원인은 instance 이력(connectionError)
             // 으로 보이며 다음 ensureUserServers 가 멱등 재시도한다. 풀 소유자는 승인자가 아니라

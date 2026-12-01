@@ -80,6 +80,7 @@ export function sourceDeps(over: Partial<SourceDeps> & { git?: GitFetcher } = {}
         packageReadme: async () => null,
         probeRemote: async () => 'mcp',
         registryServer: async () => null,
+        serverTemplate: async () => null,
         ...over,
     };
 }

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { Search, Boxes, Download, Loader2, Server } from "lucide-react";
+import { Search, Boxes, Download, Server } from "lucide-react";
 import {
   Button,
   Badge,
@@ -14,16 +14,20 @@ import {
 } from "@/components/ui/primitives";
 import type { ApiSuccess as ApiEnvelope } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
+import type { InstallTarget } from "@/lib/install-plan";
+import { InstallDialog } from "@/components/install/install-dialog";
 import { DeclaredExtensionBadges, TransportNoticeBadge } from "../components/server-status-badges";
 
 import {
-  buildInstallPayload,
   hasMissingRequired,
+  installTarget,
   mapTemplate,
   type ApiCatalogTemplate,
   type CatalogEntry,
-  type InstallField,
 } from "./mcp-catalog-fields";
+
+/** 서버 이름 — 도구 이름 앞에 붙는다(설치 API 와 같은 규칙) */
+const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
 
 export function McpCatalogPage() {
   const t = useTranslations("mcpCatalog");
@@ -32,13 +36,11 @@ export function McpCatalogPage() {
   const [query, setQuery] = useState("");
   const [entries, setEntries] = useState<CatalogEntry[]>([]);
   const [loading, setLoading] = useState(true);
-  const [installing, setInstalling] = useState<Record<string, boolean>>({});
-  const [installError, setInstallError] = useState<Record<string, string>>({});
-  // 설치 전 자격증명(env) 입력이 필요한 항목의 인라인 폼 상태.
+  // 이름과 실행 인자를 받는 인라인 폼
   const [configuringId, setConfiguringId] = useState<string | null>(null);
-  const [envDraft, setEnvDraft] = useState<Record<string, string>>({});
-  // 서버 실행 인자(args_schema) 입력 — env 와 키가 겹칠 수 있어 따로 둔다.
   const [argDraft, setArgDraft] = useState<Record<string, string>>({});
+  // 확인 중인 설치
+  const [installing, setInstalling] = useState<{ id: string; target: InstallTarget } | null>(null);
   // 설치 이름 — 같은 템플릿을 여러 접속처에 설치할 수 있으므로 인스턴스마다 이름을 받는다.
   const [nameDraft, setNameDraft] = useState("");
   // 이미 설치된 인스턴스 이름 — 기본 이름 제안 시 충돌 회피에 쓴다.
@@ -75,7 +77,7 @@ export function McpCatalogPage() {
 
   /**
    * 이미 쓰고 있는 이름을 피해 기본 이름을 제안한다 — 같은 템플릿을 두 번째로 설치할 때
-   * `mcp-postgres-2` 처럼. 이름은 (user_id, name) 유니크라 충돌하면 서버가 409 를 낸다.
+   * `mcp-postgres-2` 처럼. 같은 이름으로 다시 설치하면 그 설치가 바뀐다.
    */
   function suggestName(e: CatalogEntry): string {
     const base = e.id.replace(/[^a-zA-Z0-9_-]/g, "-");
@@ -87,52 +89,19 @@ export function McpCatalogPage() {
     return base;
   }
 
-  // 설치 시작: 이름(필수) + 자격증명(있으면)을 받는 인라인 폼을 연다.
-  // 종전에는 env 가 없으면 곧장 설치하면서 이름을 템플릿 id 로 고정해, 같은 템플릿을
-  // 두 번 설치할 수 없었다(두 번째가 유니크 제약에 걸림).
+  // 이름(필수)과 실행 인자를 받고 설치 확인으로 넘어간다 — 접속 값은 그 화면이 묻는다
   function beginInstall(e: CatalogEntry) {
-    setInstallError((prev) => ({ ...prev, [e.id]: "" }));
     setConfiguringId(e.id);
     setNameDraft(suggestName(e));
-    setEnvDraft(Object.fromEntries(e.envFields.map((f) => [f.key, ""])));
     setArgDraft(Object.fromEntries(e.argFields.map((f) => [f.key, ""])));
   }
 
-  async function doInstall(
-    e: CatalogEntry,
-    args: Record<string, string>,
-    env: Record<string, string>,
-    name: string,
-  ) {
-    setInstalling((prev) => ({ ...prev, [e.id]: true }));
-    setInstallError((prev) => ({ ...prev, [e.id]: "" }));
-    try {
-      // 카탈로그 설치 전용 라우트 — 백엔드가 template_id 로 command/args/env 를 채운다.
-      // (일반 POST /servers 는 stdio 시 command 필수라 400 — from-catalog 가 정답)
-      // env 의 secret 필드는 백엔드 createFromCatalog 가 AES-256-GCM 으로 암호화 저장.
-      // args(args_schema 필수 항목 — 예: Filesystem 의 root_path)도 함께 보낸다. 빠지면 서버가 400.
-      // 빈 칸은 보내지 않고, args 는 스키마 type 으로 변환한다(buildInstallPayload).
-      await ApiClient.post("/api/mcp/servers/from-catalog", buildInstallPayload(e, args, env, name));
-      setEntries((prev) =>
-        prev.map((item) =>
-          item.id === e.id ? { ...item, installed: true } : item,
-        ),
-      );
-      void loadInstalled(); // 다음 추가 설치의 기본 이름 제안이 새 이름을 피하도록
-      setConfiguringId((cur) => (cur === e.id ? null : cur));
-    } catch {
-      setInstallError((prev) => ({
-        ...prev,
-        [e.id]: t("installError"),
-      }));
-    } finally {
-      setInstalling((prev) => ({ ...prev, [e.id]: false }));
-    }
+  function onApplied() {
+    const id = installing?.id;
+    setEntries((prev) => prev.map((item) => (item.id === id ? { ...item, installed: true } : item)));
+    setConfiguringId(null);
+    void loadInstalled(); // 다음 추가 설치의 기본 이름 제안이 새 이름을 피하도록
   }
-
-  // 필드 종류(arg/env)에 맞는 입력 상태
-  const draftOf = (f: InstallField) => (f.kind === "arg" ? argDraft : envDraft);
-  const setDraftOf = (f: InstallField) => (f.kind === "arg" ? setArgDraft : setEnvDraft);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -218,37 +187,33 @@ export function McpCatalogPage() {
                       <Button
                         size="sm"
                         variant={e.installed ? "outline" : "default"}
-                        disabled={installing[e.id]}
                         onClick={() => beginInstall(e)}
                       >
-                        {installing[e.id] ? (
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                        ) : (
-                          <Download className="h-4 w-4" />
-                        )}
+                        <Download className="h-4 w-4" />
                         {e.installed ? t("installAnother") : t("install")}
                       </Button>
                     </div>
 
-                    {/* 설치 입력 폼 — 실행 인자(args_schema, 예: Filesystem 루트 경로) 다음에 자격증명(env_schema, Notion·GitHub 등) */}
+                    {/* 설치 입력 폼 — 이름과 실행 인자(args_schema, 예: Filesystem 루트 경로) */}
                     {configuringId === e.id && (
                       <div className="flex flex-col gap-2 rounded-md border border-border bg-surface-2 p-3">
                         <p className="text-xs font-medium text-fg">
-                          {e.envFields.length > 0 ? t("credentialsTitle") : t("installFormTitle")}
+                          {t("installFormTitle")}
                         </p>
                         <label className="flex flex-col gap-1">
                           <span className="text-xs text-fg-2">{t("nameLabel")}</span>
                           <input
                             value={nameDraft}
                             onChange={(ev) => setNameDraft(ev.target.value)}
-                            pattern="[A-Za-z0-9_-]+"
+                            pattern={NAME_RE.source}
+                            maxLength={80}
                             placeholder="mcp-postgres-analytics"
                             className="h-8 w-full rounded-md border border-border bg-surface px-2 font-mono text-xs text-fg placeholder:text-muted focus:border-accent focus:outline-none"
                           />
                           <span className="text-[11px] text-muted">{t("nameHint")}</span>
                         </label>
-                        {[...e.argFields, ...e.envFields].map((f) => (
-                          <label key={`${f.kind}:${f.key}`} className="flex flex-col gap-1">
+                        {e.argFields.map((f) => (
+                          <label key={f.key} className="flex flex-col gap-1">
                             <span className="text-xs text-fg-2">
                               {f.title}
                               {!f.required && (
@@ -256,15 +221,10 @@ export function McpCatalogPage() {
                               )}
                             </span>
                             <input
-                              type={f.secret ? "password" : "text"}
+                              type="text"
                               autoComplete="off"
-                              value={draftOf(f)[f.key] ?? ""}
-                              onChange={(ev) =>
-                                setDraftOf(f)((prev) => ({
-                                  ...prev,
-                                  [f.key]: ev.target.value,
-                                }))
-                              }
+                              value={argDraft[f.key] ?? ""}
+                              onChange={(ev) => setArgDraft((prev) => ({ ...prev, [f.key]: ev.target.value }))}
                               placeholder={f.description || f.key}
                               className="h-8 w-full rounded-md border border-border bg-surface px-2 text-xs text-fg placeholder:text-muted focus:border-accent focus:outline-none"
                             />
@@ -280,27 +240,14 @@ export function McpCatalogPage() {
                           </Button>
                           <Button
                             size="sm"
-                            disabled={
-                              installing[e.id] ||
-                              !/^[A-Za-z0-9_-]+$/.test(nameDraft) ||
-                              hasMissingRequired(e.argFields, argDraft) ||
-                              hasMissingRequired(e.envFields, envDraft)
-                            }
-                            onClick={() => doInstall(e, argDraft, envDraft, nameDraft)}
+                            disabled={!NAME_RE.test(nameDraft) || hasMissingRequired(e.argFields, argDraft)}
+                            onClick={() => setInstalling({ id: e.id, target: installTarget(e, argDraft, nameDraft) })}
                           >
-                            {installing[e.id] ? (
-                              <Loader2 className="h-4 w-4 animate-spin" />
-                            ) : (
-                              <Download className="h-4 w-4" />
-                            )}
+                            <Download className="h-4 w-4" />
                             {t("install")}
                           </Button>
                         </div>
                       </div>
-                    )}
-
-                    {installError[e.id] && (
-                      <p className="text-xs text-danger">{installError[e.id]}</p>
                     )}
                   </div>
                 </CardContent>
@@ -309,6 +256,8 @@ export function McpCatalogPage() {
           </div>
         )}
       </PageBody>
+
+      <InstallDialog open={installing !== null} onClose={() => setInstalling(null)} target={installing?.target} onApplied={onApplied} />
     </>
   );
 }

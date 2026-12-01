@@ -5,6 +5,7 @@
  */
 import { GithubFetcher } from '../agents/git-ingest/github-fetcher';
 import { makeNonGitFetcher } from '../agents/git-ingest/non-git-fetcher';
+import { getComponentStore } from '../addon-host/addon-data';
 import { getPool } from '../data/models/unified-database';
 import { MarketplaceBundleRepository } from '../data/repositories/marketplace-bundle-repository';
 import { fetchRegistryServer } from './mcp-registry';
@@ -27,5 +28,6 @@ export function installSourceDeps(scope: { userId: string; isAdmin: boolean }): 
         packageReadme: fetchPackageReadme,
         probeRemote: probeRemoteMcp,
         registryServer: fetchRegistryServer,
+        serverTemplate: async (id, args) => await getComponentStore('mcpServers', getPool()).renderCatalogTemplate?.(id, args) ?? null,
     };
 }

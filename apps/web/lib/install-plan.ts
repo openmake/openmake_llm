@@ -48,6 +48,8 @@ export interface InstallInput {
   required: boolean;
   /** 이미 값이 있다 — 비워 두어도 된다 */
   satisfied: boolean;
+  /** 비워 두면 쓰는 값 */
+  defaultValue?: string;
 }
 
 export interface InstallMcpServer extends ComponentBase {
@@ -146,6 +148,10 @@ export type InstallTarget =
   | { address: string }
   | { catalogId: string; plugin?: string }
   | { extensionId: string }
+  /** 관리자가 등록한 카탈로그 항목 — 이름은 도구 이름 앞에 붙는다 */
+  | { template: { id: string; name: string; args?: Record<string, string> } }
+  /** 올린 스킬 파일 */
+  | { file: { name: string; content: string } }
   /** 같은 응답을 주는 다른 계획 API — 그 기능을 가진 화면이 경로를 준다 */
   | { endpoint: string };
 
@@ -279,12 +285,21 @@ export function canApply(plan: ReadyPlan, selected: ReadonlySet<string>, values:
 
 /* ── 다시 만들기 ────────────────────────────────────────── */
 
+/** 주소로 적을 수 없는 원본 — 붙여 넣은 설정, 카탈로그에서 고른 값, 올린 파일 */
+const ADDRESSLESS_KINDS: ReadonlySet<string> = new Set(["config", "template", "upload"]);
+
+/** 서버가 원본을 다시 읽을 수 있는가 — 올린 파일은 저장하지 않는다 */
+export function canRefetch(sourceKind: string | undefined): boolean {
+  return sourceKind !== "upload";
+}
+
 /**
- * 같은 원본으로 계획을 다시 만드는 대상. 붙여 넣은 설정은 값이 저장되지 않아 다시 만들 수 없다(null — 주소부터 다시).
+ * 같은 원본으로 계획을 다시 만드는 대상. 주소만으로 되찾을 수 없는 원본은 다시 만들 수 없다(null — 처음부터 다시).
  */
 export function replanTarget(plan: ReadyPlan): InstallTarget | null {
+  if (!canRefetch(plan.source.kind)) return null;
   if (plan.mode !== "install" && plan.existing) return { extensionId: plan.existing.extensionId };
-  return plan.source.kind === "config" ? null : { address: plan.source.address };
+  return ADDRESSLESS_KINDS.has(plan.source.kind) ? null : { address: plan.source.address };
 }
 
 /** 이 코드면 계획을 다시 만들어야 한다 */
@@ -431,7 +446,7 @@ export function versionLabel(version: string): string {
 }
 
 /** 이 종류의 리비전은 내용에서 계산한 값이라 사람이 알아볼 것이 없다 */
-const COMPUTED_REVISION_KINDS: ReadonlySet<string> = new Set(["remote", "config"]);
+const COMPUTED_REVISION_KINDS: ReadonlySet<string> = new Set(["remote", "config", "template", "upload"]);
 
 /** 원본의 어느 시점인가 — 버전과 같은 값이면 되풀이하지 않는다 */
 export function revisionLabel({ source, extension, existing, mode }: Pick<ReadyPlan, "source" | "extension" | "existing" | "mode">): string {
@@ -447,9 +462,9 @@ export function installedLabels(ext: { version: string; source_ref: string; mani
   return { version: versionLabel(ext.version), revision: revision === ext.version ? "" : revision };
 }
 
-/** 남에게 공개할 수 있는 확장인가 — 붙여 넣은 설정과 주소의 `?…` 에는 접속 값이 있을 수 있어 서버도 거절한다 */
+/** 남에게 공개할 수 있는 확장인가 — 올린 파일은 되찾을 수 없고, 붙여 넣은 설정과 주소의 `?…` 에는 접속 값이 있을 수 있어 서버도 거절한다 */
 export function isShareable(ext: { source_url: string }): boolean {
-  return !ext.source_url.startsWith("config:") && !ext.source_url.includes("?");
+  return !/^(config|upload):/.test(ext.source_url) && !ext.source_url.includes("?");
 }
 
 /** MCP 서버가 실제로 하는 일 한 줄 */

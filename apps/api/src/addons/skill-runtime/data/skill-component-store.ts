@@ -10,7 +10,7 @@
 import * as crypto from 'crypto';
 import type { Pool } from 'pg';
 import type {
-    SkillComponentStore, StoreDb, ExportSkill, ExportSkillAsset, ImportedSkillRow, InstalledSkillInput,
+    SkillComponentStore, StoreDb, ExportSkill, ExportSkillAsset, ImportedSkillRow, InstalledSkillInput, SkillToolBinding,
 } from '../../../runtime-ports/component-stores';
 import { withRetry } from '../../../runtime-ports/db-access';
 import { SkillAssetRepository } from './skill-asset-repository';
@@ -48,6 +48,20 @@ export function skillComponentStore(db: StoreDb): SkillComponentStore {
          VALUES ($1, $2, $3, $4, $5, NULL, $6, FALSE, NOW())`,
         [id, input.manifest.version, input.manifest.rawYaml, input.content, input.manifest.checksum, input.createdBy],
     );
+    /** 도구 사용 규칙을 입력과 같게 맞춘다 — 주입 manifest 행(판)에 묶인다 */
+    const writeBindings = async (id: string, input: InstalledSkillInput): Promise<void> => {
+        await db.query(`DELETE FROM skill_tool_bindings WHERE skill_id = $1`, [id]);
+        if (input.toolBindings.length === 0) return;
+        const version = (await db.query<{ version: string }>(
+            `SELECT version FROM skill_manifests WHERE id = $1 ORDER BY created_at DESC LIMIT 1`, [id],
+        )).rows[0]?.version;
+        for (const b of input.toolBindings) {
+            await db.query(
+                `INSERT INTO skill_tool_bindings (skill_id, skill_version, tool_name, binding_mode, args_schema_json) VALUES ($1, $2, $3, $4, $5)`,
+                [id, version, b.toolName, b.mode, b.argsSchema ? JSON.stringify(b.argsSchema) : null],
+            );
+        }
+    };
 
     return {
         async insertInstalled(input) {
@@ -60,6 +74,7 @@ export function skillComponentStore(db: StoreDb): SkillComponentStore {
             );
             // 시스템 프롬프트 주입의 SoT 는 skill_manifests 라 함께 쓴다 — 트랜잭션 안이라 실패하면 설치 전체를 되돌린다
             await insertManifest(id, input);
+            await writeBindings(id, input);
             await writeAssets(id, input.assets);
             return { id };
         },
@@ -85,16 +100,19 @@ export function skillComponentStore(db: StoreDb): SkillComponentStore {
                 [id, input.manifest.rawYaml, input.content, input.manifest.checksum],
             );
             if ((updated.rowCount ?? 0) === 0) await insertManifest(id, input);
+            await writeBindings(id, input);
             await writeAssets(id, input.assets);
         },
 
         async listInstalled(extensionId) {
-            const r = await db.query<{ id: string; name: string; status: string; component_id: string | null; fingerprint: string }>(
-                `SELECT s.id, s.name, s.status, s.manifest_meta->>'componentId' AS component_id, ${SKILL_FINGERPRINT_SQL} AS fingerprint
+            const r = await db.query<{ id: string; name: string; status: string; component_id: string | null; fingerprint: string; bindings: SkillToolBinding[]; uploaded: Record<string, string> | null }>(
+                `SELECT s.id, s.name, s.status, s.manifest_meta->>'componentId' AS component_id, s.manifest_meta->'uploadedVersions' AS uploaded, ${SKILL_FINGERPRINT_SQL} AS fingerprint,
+                        COALESCE((SELECT json_agg(json_build_object('toolName', b.tool_name, 'mode', b.binding_mode, 'argsSchema', b.args_schema_json) ORDER BY b.tool_name COLLATE "C")
+                                    FROM skill_tool_bindings b WHERE b.skill_id = s.id), '[]'::json) AS bindings
                    FROM agent_skills s WHERE s.extension_id = $1 ORDER BY s.name, s.id`,
                 [extensionId],
             );
-            return r.rows.map((x) => ({ id: x.id, name: x.name, status: x.status, componentId: x.component_id, fingerprint: x.fingerprint }));
+            return r.rows.map((x) => ({ id: x.id, name: x.name, status: x.status, componentId: x.component_id, fingerprint: x.fingerprint, toolBindings: x.bindings, uploadedVersions: x.uploaded ?? {} }));
         },
 
         async removeByIds(ids) {

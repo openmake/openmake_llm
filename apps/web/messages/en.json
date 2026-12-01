@@ -836,13 +836,10 @@
       "instructionsPlaceholder": "Describe in detail what this skill should do..."
     },
     "upload": {
-      "fileRequired": "Select a file.",
-      "successDetail": "Upload complete: {id} v{version}",
-      "success": "Upload complete",
-      "failed": "Upload failed: {error}",
+      "failed": "The file could not be read.",
       "hint": "Upload a .SKILL or .md YAML frontmatter file. (max 256KB)",
       "fileLabel": "Select file",
-      "submit": "Upload"
+      "submit": "Next"
     },
     "auto": {
       "purposeRequired": "Enter a purpose.",
@@ -1472,8 +1469,6 @@
     "kindServer": "Server",
     "installed": "Installed",
     "install": "Install",
-    "installError": "Installation failed. Please try again.",
-    "credentialsTitle": "Enter credentials to install",
     "cancel": "Cancel",
     "installAnother": "Install another",
     "optionalTag": "(optional)",
@@ -2898,7 +2893,16 @@
       "ORG_SCOPE_WILL_STAY_PRIVATE": "This is an organization extension, but you have no active organization. Installing it keeps it private to you.",
       "ORG_SCOPE_NOT_SHAREABLE": "This is an organization extension, but its address contains a value (?…), so it isn't published to your organization.",
       "ORG_SCOPE_PUBLISHED": "Published to the extension gallery of your active organization.",
-      "ORG_SCOPE_NO_ACTIVE_ORG": "This is an organization extension, but your active organization is missing or has changed, so it was installed for you only."
+      "ORG_SCOPE_NO_ACTIVE_ORG": "This is an organization extension, but your active organization is missing or has changed, so it was installed for you only.",
+      "TEMPLATE_NOT_FOUND": "This catalog item was not found. An administrator may have turned it off or removed it.",
+      "TEMPLATE_INPUT_INVALID": "The settings for this item are not valid. Check for missing or unsupported values.",
+      "TEMPLATE_TRANSPORT_UNSUPPORTED": "This item uses a connection type that is no longer supported (SSE), so it cannot be installed.",
+      "TEMPLATE_NOT_ALLOWED": "Your organization does not allow this catalog item.",
+      "SKILL_FILE_TOO_LARGE": "The skill file is too large.",
+      "SKILL_VERSION_EXISTS": "This version was already uploaded with different content. Increase the version in the file and upload it again.",
+      "SKILL_FILE_INVALID": "The skill file cannot be read. Check that the settings at the top (YAML) include a name and description.",
+      "UPLOAD_NOT_STORED": "Uploaded files are not stored, so this cannot be checked again. Upload the file again from the skill library.",
+      "SKILL_MCP_BUNDLES_IGNORED": "MCP servers listed in the skill are not connected. Install them separately if needed ({detail})."
     }
   },
   "mcpInstances": {

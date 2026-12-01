@@ -9,14 +9,14 @@
  * @module mcp/server-registry
  * @description
  * - DB(mcp_servers 테이블)에서 활성 서버 설정 로드 및 자동 연결
- * - 서버 등록(DB 저장 + 연결), 해제(연결 끊기 + DB 삭제)
+ * - 서버 해제(연결 끊기 + DB 삭제)
  * - 연결된 서버의 도구를 ToolRouter에 자동 등록
  * - 전체/개별 서버 연결 상태 모니터링 및 ping
  * - Graceful shutdown 시 전체 서버 연결 해제
  *
  * 생명주기:
  * 1. 앱 초기화: initializeFromDB() → DB에서 enabled 서버 로드 → 각 서버 connectServer()
- * 2. 런타임: registerServer() / unregisterServer() → 동적 추가/제거
+ * 2. 런타임: unregisterServer() → 제거
  * 3. 종료: disconnectAll() → 모든 연결 정리
  */
 
@@ -28,7 +28,6 @@ import type { MCPServerRow, McpServerRowSource } from './data/mcp-server-reposit
 import { decryptToken } from '../../utils/token-crypto';
 import { MCP_GLOBAL_RECONNECT } from '../../config/timeouts';
 import { createLogger } from '../../utils/logger';
-import { assertNoControlEnv } from './data/mcp-catalog-input';
 
 const logger = createLogger('MCPRegistry');
 
@@ -156,48 +155,6 @@ export class MCPServerRegistry {
         } catch (error) {
             logger.error('Failed to initialize from DB:', error);
         }
-    }
-
-    /**
-     * 새 서버 등록 (DB 저장 + 연결)
-     *
-     * DB에 서버 설정을 저장하고, enabled 상태이면 즉시 연결을 시도합니다.
-     * 연결 실패해도 DB 등록은 유지됩니다.
-     *
-     * @param config - 등록할 서버 설정
-     * @param db - MCP 서버 행 저장소(`McpServerRepository`)
-     * @returns 서버 연결 상태
-     */
-    async registerServer(config: MCPServerConfig, db: McpServerRowSource): Promise<MCPConnectionStatus> {
-        // 제어 env 는 저장 전에 거부한다(spawn 의 strip 은 과거 행 방어선) — McpCatalogInputError → 라우트 400
-        assertNoControlEnv(config.env);
-        // DB에 저장
-        await db.createMcpServer({
-            id: config.id,
-            name: config.name,
-            transport_type: config.transport_type,
-            command: config.command || null,
-            args: config.args || null,
-            env: config.env || null,
-            url: config.url || null,
-            enabled: config.enabled,
-        });
-
-        // 활성화 시 연결
-        if (config.enabled) {
-            try {
-                await this.connectServer(config.id, config);
-            } catch {
-                // 연결 실패해도 등록은 유지
-            }
-        }
-
-        return this.getServerStatus(config.id) || {
-            serverId: config.id,
-            serverName: config.name,
-            status: 'disconnected',
-            toolCount: 0,
-        };
     }
 
     /**

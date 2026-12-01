@@ -32,26 +32,24 @@ import { success, badRequest, unauthorized, forbidden, notFound, internalError }
 import { asyncHandler, AppError } from '../../../utils/error-handler';
 import { getUnifiedDatabase } from '../../../data/models/unified-database';
 import { McpServerRepository } from '../data/mcp-server-repository';
-import type { MCPTransportType, MCPConnectionStatus } from '../../../tool-contract/types';
+import type { MCPConnectionStatus } from '../../../tool-contract/types';
 import { getLifecycleSupervisor } from '../lifecycle-supervisor';
 import { removeSandboxCacheVolume } from '../sandbox-bootstrap';
 import { createLogger } from '../../../utils/logger';
 import { classifyConnectError, parseConnectError } from '../connect-error';
 import { exposureOfServer } from '../model-exposure';
 import { validate, validateWithSecurity } from '../../../middlewares/validation';
-import { mcpToolExecuteSchema, mcpServerCreateSchema, mcpServerEnvUpdateSchema,
+import { mcpToolExecuteSchema, mcpServerEnvUpdateSchema,
     mcpServerEnabledUpdateSchema, mcpServerAutoSpawnUpdateSchema, mcpServerRenameSchema } from '../../../schemas/mcp.schema';
 import { McpCatalogRepository } from '../data/mcp-catalog-repository';
 import { McpOAuthRepository } from '../data/mcp-oauth-repository';
-import { canRegisterServer, canViewServer, canDeleteServer, canStartStopServer, canUpdateServerEnv } from './mcp-visibility';
+import { canViewServer, canDeleteServer, canStartStopServer, canUpdateServerEnv } from './mcp-visibility';
 import { connectGlobalServer } from './mcp-global-connect';
 import { assertNetworkPermitted } from '../server-network';
 import { renameMcpServer } from './mcp-server-rename';
 import { getAuditService } from '../../../services/AuditService';
-import { validateOutboundUrl } from '../../../security/ssrf-guard';
 import { extensionRemoteMcpEnabled, EXTENSION_REMOTE_MCP_CODES } from '../../../runtime-ports/extension-remote-mcp';
-import { auditMcpServerCreated, auditMcpServerDeleted, auditMcpDeleteDenied, auditMcpRegisterDenied, auditMcpUrlBlocked } from './mcp-server-audit';
-import { McpCatalogInputError } from '../data/mcp-catalog-input';
+import { auditMcpServerDeleted, auditMcpDeleteDenied } from './mcp-server-audit';
 import { transportNoticeFields } from '../transport-notices';
 import { serverExtensionLookup } from '../extension-awareness';
 import { McpNegotiationRepository } from '../data/mcp-negotiation-repository';
@@ -186,87 +184,6 @@ export const mcpRouter = Router();
       res.json(success({ servers: serversWithStatus, total: serversWithStatus.length }));
   }));
 
-  // 새 외부 서버 등록 (POST) — visibility 분기:
-  //   global (admin) | user_private | user_shared (사용자는 카탈로그 템플릿만)
-  mcpRouter.post('/servers', requireAuth, validateWithSecurity(mcpServerCreateSchema, { preserveFormattingFields: ['env'] }), asyncHandler(async (req: Request, res: Response) => {
-      const userId = String(req.user?.id ?? '');
-      const role = req.user?.role ?? 'user';
-      const actor = { id: userId, role };
-      const {
-          name, transport_type, command, args, env, url, enabled,
-          visibility = 'global', catalog_template_id,
-      } = req.body as {
-          name: string;
-          transport_type: 'stdio' | 'sse' | 'streamable-http';
-          command?: string;
-          args?: string[];
-          env?: Record<string, string>;
-          url?: string;
-          enabled?: boolean;
-          visibility?: 'global' | 'user_private' | 'user_shared';
-          catalog_template_id?: string;
-      };
-
-      const check = canRegisterServer(actor, { visibility, catalog_template_id });
-      if (!check.allowed) {
-          auditMcpRegisterDenied(req, check.reason, { visibility });
-          res.status(403).json(forbidden(check.reason));
-          return;
-      }
-
-      // 🔒 비-global(user_private/user_shared)은 body 의 임의 command/args/env 를 그대로 spawn 하는
-      // RCE 경로이자 전역 ToolRouter 노출 경로다. 사용자 서버는 command 를 body 가 아닌 카탈로그
-      // 템플릿에서만 취하는 POST /api/mcp/servers/from-catalog 로만 등록해야 한다. 이 레거시 라우트는
-      // admin 이 관리하는 global 서버 등록 전용으로 제한한다.
-      if (visibility !== 'global') {
-          auditMcpRegisterDenied(req, 'non_global_on_legacy_route', { visibility });
-          res.status(403).json(forbidden(
-              '사용자 서버(user_private/user_shared)는 POST /api/mcp/servers/from-catalog 로 등록하세요 (임의 stdio command 금지)',
-          ));
-          return;
-      }
-
-      // SSRF guard — sse/http URL 등록 시 외부 호스트 검증
-      if ((transport_type === 'sse' || transport_type === 'streamable-http') && url) {
-          try {
-              await validateOutboundUrl(url);
-          } catch (e) {
-              auditMcpUrlBlocked(req, url, e);
-              res.status(400).json(badRequest(`URL 거부: ${e instanceof Error ? e.message : String(e)}`));
-              return;
-          }
-      }
-
-      const id = `mcp_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
-      const config = {
-          id,
-          name: name.trim(),
-          transport_type: transport_type as MCPTransportType,
-          command: command || undefined,
-          args: args || undefined,
-          env: env || undefined,
-          url: url || undefined,
-          enabled: enabled !== false,
-          created_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-      };
-
-      const db = getUnifiedDatabase();
-      const registry = getUnifiedMCPClient().getServerRegistry();
-      // 여기 도달하면 visibility === 'global' (admin) — 즉시 spawn(connect 포함).
-      let status: MCPConnectionStatus;
-      try {
-          status = await registry.registerServer(config, new McpServerRepository(db.getPool()));
-      } catch (e) {
-          // 제어 env 키(NODE_OPTIONS·GIT_DIR 등) — 저장 전에 거부된 입력 오류(키 이름만, 값 미노출)
-          if (e instanceof McpCatalogInputError) { res.status(400).json(badRequest(e.message)); return; }
-          throw e;
-      }
-
-      auditMcpServerCreated(req, { id, name: config.name, source: 'manual' });
-      res.status(201).json(success({ server: config, connectionStatus: status, ...transportNoticeFields(config.transport_type, config.url) }));
-  }));
-
   // 서버 제거 (DELETE) — 소유자 + admin
   mcpRouter.delete('/servers/:id', requireAuth, asyncHandler(async (req: Request, res: Response) => {
       const userId = String(req.user?.id ?? '');
@@ -354,7 +271,7 @@ export const mcpRouter = Router();
    * PATCH /api/mcp/servers/:id/auto-spawn  { auto_spawn }
    * 자동 연결 토글 — 사용자 소유 서버 전용(전역은 부팅 시 registry 가 띄우므로 이 축이 없다).
    *
-   * 켜면 다음 로그인/채팅 시작을 기다리지 않고 바로 spawn 을 시도한다(from-catalog 설치와
+   * 켜면 다음 로그인/채팅 시작을 기다리지 않고 바로 spawn 을 시도한다(설치와
    * 같은 규칙). spawn 실패는 토글 결과를 뒤집지 않는다 — 실패 원인은 instance 이력에 남아
    * 목록의 connectionError 로 보이고, 다음 ensureUserServers 가 멱등 재시도한다.
    */

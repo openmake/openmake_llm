@@ -76,6 +76,18 @@ describe('설치 API', () => {
         expect(mockService.createPlan.mock.calls[0][0].address).toBe(address);
     });
 
+    it('카탈로그 항목과 올린 파일 — 파일 내용은 글자 그대로', async () => {
+        const template = { id: 'mcp-docs', name: 'Team_Docs', args: { region: 'kr', port: 80, on: true } };
+        await request(app()).post('/api/install/plans').send({ template });
+        expect(mockService.createPlan).toHaveBeenLastCalledWith({ template }, { userId: 'u-1', isAdmin: false });
+        const file = { name: 'a.SKILL', content: '---\nname: a\ntool_bindings:\n  - tool_name: x\n    mode: denied\n---\n\n    code  <script>\n' };
+        await request(app()).post('/api/install/plans').send({ file });
+        expect(mockService.createPlan).toHaveBeenLastCalledWith({ file }, { userId: 'u-1', isAdmin: false });
+        for (const body of [{ template: { ...template, name: 'a b' } }, { template: { id: 'x' } }, { template, file }, { template: { ...template, args: { a: { b: 1 } } } }, { file: { ...file, content: '' } }]) {
+            expect((await request(app()).post('/api/install/plans').send(body)).status).toBe(400);
+        }
+    });
+
     it('후보가 여럿이면 고를 목록', async () => {
         mockService.createPlan.mockResolvedValueOnce({ kind: 'choices', choices: { name: 'm', choices: [{ name: 'one' }] } });
         expect((await request(app()).post('/api/install/plans').send({ address: 'a/b' })).body.data).toEqual({ choices: { name: 'm', choices: [{ name: 'one' }] } });

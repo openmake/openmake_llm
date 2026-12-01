@@ -12,6 +12,7 @@ import { PathnameContext, SearchParamsContext } from 'next/dist/shared/lib/hooks
 import ko from '../../apps/web/messages/ko.json';
 import { ExtensionsSection } from '../../apps/web/addons/extension-curation/components/extensions-section';
 import { ConnectorsSection } from '../../apps/web/addons/mcp-runtime/components/connectors-section';
+import { McpCatalogPage } from '../../apps/web/addons/mcp-runtime/pages/mcp-catalog-page';
 import { SkillLibraryPage } from '../../apps/web/addons/skill-runtime/pages/skill-library-page';
 import CustomAgentsPage from '../../apps/web/app/(workspace)/custom-agents/page';
 import { useAppStore } from '../../apps/web/lib/store';
@@ -168,13 +169,16 @@ test('확장 탭: 공개할 수 없는 원본에는 공유 버튼이 없고, 바
     { ...ext, id: 'cfg', name: 'pasted-kit', source_url: 'config:pasted-kit' },
     { ...ext, id: 'url', name: 'keyed-kit', source_url: 'https://mcp.example.com/mcp?key=1' },
     { ...ext, id: 'old', name: 'public-kit', source_url: 'config:public-kit', visibility: 'shared' },
+    { ...ext, id: 'up', name: 'uploaded-kit', source_url: 'upload:uploaded-kit', manifest: { sourceKind: 'upload' } },
   ];
   const v = await mount(<Providers path="/settings"><ExtensionsSection /></Providers>, {
     ...extensionRoutes, [`GET ${EXT}`]: () => ok({ extensions }), [`PATCH ${EXT}/git/visibility`]: () => fail(400, 'BAD_REQUEST', 'x'),
   });
   try {
     const share = (name: string) => inRow(v, name, ko.extensions.share.toggleAria);
-    assert.deepEqual(extensions.map((e) => share(e.name) !== undefined), [true, false, false, true]);
+    assert.deepEqual(extensions.map((e) => share(e.name) !== undefined), [true, false, false, true, false]);
+    assert.equal(inRow(v, 'uploaded-kit', ko.extensions.update.checkAria), undefined, '올린 파일은 다시 읽을 수 없다');
+    assert.ok(inRow(v, 'git-kit', ko.extensions.update.checkAria));
     await v.click(share('git-kit'));
     assert.equal(v.window.document.querySelector('[role="alert"]')!.textContent, ko.extensions.share.failed);
   } finally { await v.cleanup(); }
@@ -212,3 +216,59 @@ for (const s of SCREENS) {
     } finally { await v.cleanup(); }
   });
 }
+
+test('MCP 카탈로그: 이름과 실행 인자를 받아 설치 확인을 연다 — 접속 값은 확인 화면이 묻는다', async () => {
+  const template = {
+    id: 'mcp-docs', display_name: 'Docs', transport_type: 'stdio',
+    args_schema: { required: ['region'], properties: { region: { title: '지역' } } }, env_schema: { required: ['KEY'], properties: { KEY: { title: '비밀 키', secret: true } } },
+  };
+  const v = await mount(<Providers path="/mcp-catalog"><McpCatalogPage /></Providers>, {
+    ...INSTALL,
+    'GET /api/mcp/catalog': () => ok({ templates: [template] }),
+    'GET /api/mcp/servers': () => ok({ servers: [{ name: 'mcp-docs' }] }),
+  });
+  try {
+    await v.click(v.button(ko.mcpCatalog.install));
+    const [name, region] = [...v.window.document.querySelectorAll<HTMLInputElement>('label input')];
+    assert.equal(name.value, 'mcp-docs-2', '쓰고 있는 이름을 피한다');
+    assert.ok(!v.text().includes('비밀 키'));
+    const submit = () => [...v.window.document.querySelectorAll('button')].filter((b) => b.textContent?.trim() === ko.mcpCatalog.install).at(-1)!;
+    assert.equal(submit().disabled, true, '필수 인자');
+    await v.type(region, 'kr');
+    await v.type(name, '-bad');
+    assert.equal(submit().disabled, true, '서버 이름 규칙');
+    await v.type(name, 'Team_Docs');
+    await v.click(submit());
+    assert.deepEqual(bodies(v), [{ template: { id: 'mcp-docs', name: 'Team_Docs', args: { region: 'kr' } } }]);
+    const before = reads(v, '/api/mcp/servers');
+    await v.click(inDialog(v, m.apply.install));
+    assert.equal(reads(v, '/api/mcp/servers'), before + 1);
+    assert.ok(v.text().includes(ko.mcpCatalog.installed));
+    await v.click(inDialog(v, m.close));
+    assert.equal(dialog(v), null);
+    assert.deepEqual(v.intlErrors, []);
+    assert.ok(!v.calls.some((c) => c.path.includes('from-catalog')));
+  } finally { await v.cleanup(); }
+});
+
+test('스킬 라이브러리: 고른 파일의 내용으로 설치 확인을 연다', async () => {
+  const v = await mount(<Providers path="/skill-library"><SkillLibraryPage /></Providers>, {
+    ...INSTALL, 'GET /api/agents/skills': () => ok({ skills: [], total: 0 }),
+  });
+  try {
+    const content = '---\nname: a\n---\n\n    본문  그대로\n';
+    await v.click(v.byText('button', ko.skillLibrary.uploadButton)!);
+    const input = v.window.document.querySelector<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(input, 'files', { value: [{ name: 'a.SKILL', text: async () => content }] });
+    input.dispatchEvent(new v.window.Event('change', { bubbles: true }));
+    await v.settle();
+    await v.click(v.byText('button', ko.skillLibrary.upload.submit)!);
+    assert.deepEqual(bodies(v), [{ file: { name: 'a.SKILL', content } }]);
+    const before = reads(v, '/api/agents/skills');
+    await v.click(inDialog(v, m.apply.install));
+    assert.equal(reads(v, '/api/agents/skills'), before + 1);
+    await v.click(inDialog(v, m.close));
+    assert.equal(dialog(v), null);
+    assert.deepEqual(v.intlErrors, []);
+  } finally { await v.cleanup(); }
+});

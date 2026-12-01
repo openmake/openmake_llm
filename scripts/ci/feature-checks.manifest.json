@@ -22,6 +22,13 @@
     "scripts/bench/": "infra"
   },
   "deletedTests": {
+    "apps/api/src/addons/mcp-runtime/__tests__/mcp-catalog-mcp-server-policy.test.ts": "카탈로그 설치·스킬 업로드·관리자 직접 등록을 설치 흐름(주소 → 계획 → 확인 → 적용) 하나로 옮기며 옛 경로와 함께 삭제 — MCP 서버 정책은 apps/api/src/install/__tests__/plan-mcp-gates.test.ts, 카탈로그 항목은 apps/api/src/install/__tests__/local-sources.test.ts 이 검증한다",
+    "apps/api/src/addons/mcp-runtime/__tests__/mcp-catalog-routes-audit-wiring.test.ts": "카탈로그 설치·스킬 업로드·관리자 직접 등록을 설치 흐름(주소 → 계획 → 확인 → 적용) 하나로 옮기며 옛 경로와 함께 삭제 — 허용 목록 거절과 감사 기록은 apps/api/src/install/__tests__/local-sources.test.ts 이 검증한다",
+    "apps/api/src/addons/mcp-runtime/__tests__/mcp-routes-control-env.test.ts": "카탈로그 설치·스킬 업로드·관리자 직접 등록을 설치 흐름(주소 → 계획 → 확인 → 적용) 하나로 옮기며 옛 경로와 함께 삭제 — 등록 경로가 없어졌다 — 제어 환경변수를 입력 칸에서 빼는 것은 apps/api/src/addons/mcp-runtime/__tests__/data/mcp-server-template.test.ts 가 검증한다",
+    "apps/api/src/addons/mcp-runtime/__tests__/server-registry-control-env.test.ts": "카탈로그 설치·스킬 업로드·관리자 직접 등록을 설치 흐름(주소 → 계획 → 확인 → 적용) 하나로 옮기며 옛 경로와 함께 삭제 — 등록 경로가 없어졌다 — 제어 환경변수 거절은 apps/api/src/addons/mcp-runtime/__tests__/data/mcp-server-template.test.ts 와 mcp-catalog-repository.test.ts 가 검증한다",
+    "apps/api/src/addons/skill-runtime/__tests__/manifest-importer.test.ts": "카탈로그 설치·스킬 업로드·관리자 직접 등록을 설치 흐름(주소 → 계획 → 확인 → 적용) 하나로 옮기며 옛 경로와 함께 삭제 — 올린 스킬의 저장·도구 규칙은 apps/api/src/__tests__/data/install-local-sources.db.test.ts 와 apps/api/src/install/__tests__/local-sources.test.ts 이 검증한다",
+    "apps/api/src/addons/skill-runtime/__tests__/mcp-bundles-notice.test.ts": "카탈로그 설치·스킬 업로드·관리자 직접 등록을 설치 흐름(주소 → 계획 → 확인 → 적용) 하나로 옮기며 옛 경로와 함께 삭제 — 연결하지 않는다는 안내는 apps/api/src/install/__tests__/local-sources.test.ts 이 검증한다",
+    "apps/api/src/addons/skill-runtime/__tests__/skills-routes-upload.test.ts": "카탈로그 설치·스킬 업로드·관리자 직접 등록을 설치 흐름(주소 → 계획 → 확인 → 적용) 하나로 옮기며 옛 경로와 함께 삭제 — 올린 파일의 요청 검사는 apps/api/src/__tests__/install.routes.test.ts, 설치는 apps/api/src/install/__tests__/local-sources.test.ts 이 검증한다",
     "apps/api/src/addon-host/authoring/__tests__/industry-pack-skills.test.ts": "industry-pack 과 저작 컴파일러를 지우며 함께 삭제 — 팩 스킬 형식·설치는 apps/api/src/addon-host/__tests__/pack-skills.test.ts, 에이전트 배정은 apps/api/src/agents/__tests__/addon-agent-routing.test.ts 가 검증한다",
     "apps/api/src/__tests__/llm-router.test.ts": "LLM 에이전트 라우팅(agents/llm-router.ts) 제거와 함께 삭제 — 결정적 라우팅은 apps/api/src/services/chat-service/__tests__/agent-resolver.test.ts 가 검증한다",
     "apps/api/src/__tests__/llm-router-timeout.test.ts": "LLM 에이전트 라우팅(agents/llm-router.ts) 제거와 함께 삭제 — 결정적 라우팅은 apps/api/src/services/chat-service/__tests__/agent-resolver.test.ts 가 검증한다",
@@ -72,6 +79,8 @@
     "tests/e2e/mcp-server-ingest.spec.ts": "없어진 구 웹 화면(#mcp-import-from-git-btn)을 누르던 시나리오라 실행되지 않았다 — 설치 흐름은 apps/api/src/__tests__/install.routes.test.ts 와 tests/web/install-flow.test.tsx 가 검증한다"
   },
   "deletedSources": {
+    "apps/api/src/addons/skill-runtime/manifest-importer.ts": ["apps/api/src/install/__tests__/local-sources.test.ts", "apps/api/src/__tests__/data/install-local-sources.db.test.ts"],
+    "apps/api/src/addons/skill-runtime/mcp-bundles-notice.ts": ["apps/api/src/install/__tests__/local-sources.test.ts", "apps/api/src/__tests__/data/install-local-sources.db.test.ts"],
     "apps/api/src/addon-host/authoring/build-packs.ts": ["apps/api/src/addon-host/__tests__/pack-skills.test.ts", "apps/api/src/agents/__tests__/addon-agent-routing.test.ts"],
     "apps/api/src/addon-host/authoring/industry-pack-skills.ts": ["apps/api/src/addon-host/__tests__/pack-skills.test.ts", "apps/api/src/agents/__tests__/addon-agent-routing.test.ts"],
     "apps/api/src/agents/llm-router.ts": ["apps/api/src/services/chat-service/__tests__/agent-resolver.test.ts", "apps/api/src/agents/__tests__/addon-agent-routing.test.ts"],

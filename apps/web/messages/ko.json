@@ -836,13 +836,10 @@
       "instructionsPlaceholder": "이 스킬이 수행할 작업을 상세히 기술하세요..."
     },
     "upload": {
-      "fileRequired": "파일을 선택하세요.",
-      "successDetail": "업로드 완료: {id} v{version}",
-      "success": "업로드 완료",
-      "failed": "업로드 실패: {error}",
+      "failed": "파일을 읽지 못했습니다.",
       "hint": ".SKILL 또는 .md YAML frontmatter 파일을 업로드합니다. (최대 256KB)",
       "fileLabel": "파일 선택",
-      "submit": "업로드"
+      "submit": "다음"
     },
     "auto": {
       "purposeRequired": "목적을 입력하세요.",
@@ -1472,8 +1469,6 @@
     "kindServer": "서버",
     "installed": "설치됨",
     "install": "설치",
-    "installError": "설치 실패. 다시 시도해 주세요.",
-    "credentialsTitle": "설치하려면 자격 증명을 입력하세요",
     "cancel": "취소",
     "installAnother": "추가 설치",
     "optionalTag": "(선택)",
@@ -2898,7 +2893,16 @@
       "ORG_SCOPE_WILL_STAY_PRIVATE": "조직용 확장이지만 활성 조직이 없습니다. 설치하면 나만 쓰는 확장이 됩니다.",
       "ORG_SCOPE_NOT_SHAREABLE": "조직용 확장이지만 주소에 값(?…)이 들어 있어 조직에 공개하지 않습니다.",
       "ORG_SCOPE_PUBLISHED": "활성 조직의 확장 갤러리에 공개했습니다.",
-      "ORG_SCOPE_NO_ACTIVE_ORG": "조직용 확장이지만 활성 조직이 없거나 바뀌어 나만 쓰는 확장으로 설치했습니다."
+      "ORG_SCOPE_NO_ACTIVE_ORG": "조직용 확장이지만 활성 조직이 없거나 바뀌어 나만 쓰는 확장으로 설치했습니다.",
+      "TEMPLATE_NOT_FOUND": "카탈로그에서 이 항목을 찾지 못했습니다. 관리자가 껐거나 지웠을 수 있습니다.",
+      "TEMPLATE_INPUT_INVALID": "이 항목의 설정 값이 맞지 않습니다. 빠지거나 쓸 수 없는 값이 있는지 확인해 주세요.",
+      "TEMPLATE_TRANSPORT_UNSUPPORTED": "이 항목은 더 이상 지원하지 않는 연결 방식(SSE)을 써서 설치할 수 없습니다.",
+      "TEMPLATE_NOT_ALLOWED": "조직에서 허용하지 않은 카탈로그 항목입니다.",
+      "SKILL_FILE_TOO_LARGE": "스킬 파일이 너무 큽니다.",
+      "SKILL_VERSION_EXISTS": "같은 버전을 이미 다른 내용으로 올렸습니다. 파일의 version 을 올려 다시 올려 주세요.",
+      "SKILL_FILE_INVALID": "스킬 파일을 읽을 수 없습니다. 맨 앞의 설정 부분(YAML)에 이름과 설명이 있는지 확인해 주세요.",
+      "UPLOAD_NOT_STORED": "올린 파일은 저장하지 않으므로 다시 확인할 수 없습니다. 스킬 라이브러리에서 파일을 다시 올려 주세요.",
+      "SKILL_MCP_BUNDLES_IGNORED": "스킬에 적힌 MCP 서버는 연결하지 않습니다. 필요하면 따로 설치하세요({detail})."
     }
   },
   "mcpInstances": {

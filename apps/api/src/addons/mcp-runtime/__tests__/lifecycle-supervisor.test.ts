@@ -66,7 +66,7 @@ const mkRow = (overrides: Record<string, unknown>) => ({
 
 describe('MCPLifecycleSupervisor', () => {
 
-    test('safeSpawn: 같은 서버 동시 spawn 은 1회만 기동하고 같은 client 를 돌려준다 (from-catalog 즉시 spawn + ensureUserServers 경합)', async () => {
+    test('safeSpawn: 같은 서버 동시 spawn 은 1회만 기동하고 같은 client 를 돌려준다 (설치 직후 spawn + ensureUserServers 경합)', async () => {
         const userPool = new UserMCPPool();
         const repo = mkRepo();
         repo.getServerById.mockImplementation(async (id: string) => mkRow({ id, lifecycle: 'per_session' }));
