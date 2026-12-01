@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.159.1](https://github.com/openmake/openmake_llm/compare/v1.159.0...v1.159.1) (2026-12-01)
+
+
+### 🐛 버그 수정
+
+* **chat:** 설치를 여러 개 고르면 두 번째부터 승인을 묻던 것을 고친다 ([cdd46ff](https://github.com/openmake/openmake_llm/commit/cdd46ff49a23a464fbfb7826c77370ba288fce99))
+* **deps:** cross-spawn 7.0.6 → 7.1.2 (GHSA-ghv9-86vm-4v8m) ([0ab41f5](https://github.com/openmake/openmake_llm/commit/0ab41f51d3cd83bede0d09244c049256b4c09fd0))
+
 ## [1.159.0](https://github.com/openmake/openmake_llm/compare/v1.158.1...v1.159.0) (2026-12-01)
 
 
