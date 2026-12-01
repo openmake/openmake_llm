@@ -1,0 +1,50 @@
+# macOS 전용 호스트 정리 픽스처. 이름을 CI 와 분리해, 이 잡이 큐에 남아도 CI 워크플로의
+# 완료 이벤트(자동 병합·승격의 트리거)가 지연되지 않게 한다. 필수 검사는 ci.yml 의 CI Gate 뿐이다.
+name: CI macOS
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+
+concurrency:
+  group: ci-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mac-host-repair:
+    name: macOS host repair fixtures
+    runs-on: macos-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: '.node-version'
+      - name: Host repair fixtures (system bash 3.2)
+        run: |
+          node --test scripts/ci/docker-config-reconcile.test.mjs
+          /bin/bash scripts/setup/mac-toolchain.test.sh
+          /bin/bash scripts/setup/mac-host-repair.test.sh
+          /bin/bash scripts/setup/mac-pm2-boot.test.sh
+          /bin/bash scripts/setup/colima-boot-guard.test.sh
+      # 운영 Mac 은 Homebrew bash 5(patsub_replacement 기본 켜짐)로 설치기를 돌릴 수 있다 — 같은 시험을 그 셸로도 돌린다.
+      # (이 러너는 일회용 CI 기계다. 실제 호스트의 소프트웨어는 바꾸지 않는다.)
+      - name: Host repair fixtures (Homebrew bash 5)
+        run: |
+          brew list --formula bash >/dev/null 2>&1 || HOMEBREW_NO_AUTO_UPDATE=1 brew install bash
+          B5="$(brew --prefix)/bin/bash"
+          "$B5" -c 'shopt -q patsub_replacement' || { echo "patsub_replacement is not on in $("$B5" --version | head -1)"; exit 1; }
+          # Homebrew bin 에 다른 버전 node 가 있을 수 있다 — setup-node 가 맞춘 node 를 bash 5 디렉터리보다 앞에 둔다.
+          NODE_BIN="$(command -v node)" || { echo "setup-node node not on PATH"; exit 1; }
+          NODE_DIR="$(dirname "$NODE_BIN")"
+          PATH="$NODE_DIR:$(dirname "$B5"):$PATH" "$B5" scripts/setup/mac-toolchain.test.sh
+          PATH="$NODE_DIR:$(dirname "$B5"):$PATH" "$B5" scripts/setup/mac-host-repair.test.sh
+          PATH="$NODE_DIR:$(dirname "$B5"):$PATH" BASH5="$B5" "$B5" scripts/setup/mac-pm2-boot.test.sh
