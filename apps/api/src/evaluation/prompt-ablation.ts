@@ -66,6 +66,8 @@ export interface AblationVariantSummary {
     runs: number;
     completedRate: number;
     processPassRate: number;
+    /** 정답이 정의된 과제만의 완료율 — 그런 과제가 없으면 null */
+    answerPassRate: number | null;
     meanTokens: number;
     meanTurns: number;
     meanToolCalls: number;
@@ -80,10 +82,12 @@ export function summarizeAblation(runs: readonly AblationRun[]): AblationVariant
     const mean = (xs: number[]): number => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
     return variants.map((variant) => {
         const rs = runs.filter((r) => r.variant === variant);
+        const answered = rs.filter((r) => r.answerPassed !== undefined);
         return {
             variant, runs: rs.length,
             completedRate: mean(rs.map((r) => (isCompleted(r) ? 1 : 0))),
             processPassRate: mean(rs.map((r) => (r.processPassed ? 1 : 0))),
+            answerPassRate: answered.length > 0 ? mean(answered.map((r) => (isCompleted(r) ? 1 : 0))) : null,
             meanTokens: mean(rs.map((r) => r.totalTokens)),
             meanTurns: mean(rs.map((r) => r.turns)),
             meanToolCalls: mean(rs.map((r) => r.toolCalls)),
@@ -92,12 +96,12 @@ export function summarizeAblation(runs: readonly AblationRun[]): AblationVariant
 }
 
 /**
- * PURE: 과제 묶음 관문 — 기준 조건(첫 조건)의 완료율·과정 통과율이 임계 이상인지. 야간 회귀 감시용(run-prompt-ablation --gate).
+ * PURE: 과제 묶음 관문 — 기준 조건(첫 조건)의 완료율·과정 통과율·정답 과제 완료율이 임계 이상인지. 야간 회귀 감시용(run-prompt-ablation --gate).
  * 실행이 없으면 실패다 — 돌지 않은 평가가 통과로 보이지 않게.
  */
 export function gateAgentTaskSuite(
     summary: readonly AblationVariantSummary[],
-    thresholds: { completed: number; process: number },
+    thresholds: { completed: number; process: number; answer: number },
 ): { ok: boolean; failures: string[] } {
     const base = summary[0];
     if (!base || base.runs === 0) return { ok: false, failures: ['실행된 과제가 없습니다'] };
@@ -105,6 +109,8 @@ export function gateAgentTaskSuite(
     const pct = (x: number): string => `${(x * 100).toFixed(0)}%`;
     if (base.completedRate < thresholds.completed) failures.push(`완료율 ${pct(base.completedRate)} < 임계 ${pct(thresholds.completed)}`);
     if (base.processPassRate < thresholds.process) failures.push(`과정 검사 통과율 ${pct(base.processPassRate)} < 임계 ${pct(thresholds.process)}`);
+    // 정답 과제는 수가 적어 전체 완료율에 묻힌다 — 따로 본다.
+    if (base.answerPassRate !== null && base.answerPassRate < thresholds.answer) failures.push(`정답 과제 완료율 ${pct(base.answerPassRate)} < 임계 ${pct(thresholds.answer)}`);
     return { ok: failures.length === 0, failures };
 }
 
