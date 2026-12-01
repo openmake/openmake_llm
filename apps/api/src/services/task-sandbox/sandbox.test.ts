@@ -309,6 +309,9 @@ describe('task-sandbox pure functions', () => {
             expect(joined).toContain('--memory');
             expect(joined).toContain('--cpus');
         });
+        it('컨테이너 안의 모든 git 이 소유자 검사를 건너뛴다 — 이미지 이름 앞의 환경변수로', () => {
+            expect(args.slice(0, args.indexOf(cfg.image)).join(' ')).toContain('-e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=*');
+        });
         it('network none 매핑', () => {
             expect(buildRunArgs('n', '/w', { ...cfg, network: 'none' }).join(' ')).toContain('--network none');
         });

@@ -38,6 +38,11 @@ export function isTextContent(content: string): boolean {
 }
 
 const folderOf = (path: string): string => path.slice(0, path.lastIndexOf('/') + 1);
+/** 스크립트인가 — 확장자로 알거나, 스크립트 폴더에 있는 확장자 없는 파일(`scripts/task-start`) */
+function isScript(path: string): boolean {
+    const [name, folder = ''] = path.split('/').reverse();
+    return SKILL_ASSET_RULES.scriptExtensions.has(extensionOf(path)) || (!name.includes('.') && SKILL_ASSET_RULES.scriptFolders.has(folder));
+}
 const SKILL_FILE_RE = /(^|\/)SKILL\.md$/i;
 
 /** 번들의 파일 — 목록은 얕은 것부터, 같으면 이름순 */
@@ -130,7 +135,7 @@ function candidatePaths(files: AssetFiles, root: string, skill: SkillSource): Se
     const mentioned = referencesIn(skill.body, dir, root, files.sizes, new Set(standard));
 
     // 스크립트는 옆의 파일을 불러온다. 스킬을 담은 폴더는 다른 것과 함께 쓰는 자리라 빼고 본다
-    const scripts = [...mentioned.files].filter((p) => SKILL_ASSET_RULES.scriptExtensions.has(extensionOf(p)));
+    const scripts = [...mentioned.files].filter(isScript);
     const beside = [...new Set(scripts.map(folderOf))].filter((f) => !dir.startsWith(f)).flatMap((f) => files.inFolder.get(f) ?? []);
 
     // commands/ 와 저장소 루트도 함께 쓰는 폴더다 — 본문이 말하는 것만

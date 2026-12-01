@@ -22,6 +22,14 @@ export function sanitizeId(id: string): string {
 }
 
 /**
+ * 컨테이너 안의 모든 git(에이전트의 bash·스크립트)이 소유자 검사를 건너뛴다. bind mount 의 소유자는 컨테이너 사용자와
+ * 다르게 보일 수 있고, Colima(virtiofs)에서는 같은 폴더가 1000 이었다가 0 으로 바뀌어 커밋이 되던 저장소가
+ * `dubious ownership` 으로 거절된다(2026-12-02 실측). 컨테이너에는 작업 하나·사용자 하나뿐이라 지킬 다른 사용자가 없다.
+ * 하위 폴더의 복제본·worktree 도 같아 경로를 가리지 않는다. 루트가 읽기 전용이라 설정 파일 대신 환경변수로 준다.
+ */
+const GIT_SAFE_DIRECTORY_ENV = ['GIT_CONFIG_COUNT=1', 'GIT_CONFIG_KEY_0=safe.directory', 'GIT_CONFIG_VALUE_0=*'] as const;
+
+/**
  * PURE: 영속 컨테이너 `docker run` 인자 조립 (유닛테스트 대상).
  * mcp/sandbox-docker buildDockerArgs 보안 플래그를 영속(-d + tail) 형태로 미러.
  */
@@ -42,6 +50,7 @@ export function buildRunArgs(
     a.push('--read-only', '--tmpfs', '/tmp:rw,exec', '--tmpfs', '/run:rw');
     a.push('-v', `${hostWorkdir}:${WORKSPACE}:rw`);
     a.push('-w', WORKSPACE);
+    for (const kv of GIT_SAFE_DIRECTORY_ENV) a.push('-e', kv);
     a.push(cfg.image, 'tail', '-f', '/dev/null');
     return a;
 }
@@ -85,9 +94,10 @@ export function browserRunContainerName(taskId: string): string {
  * PURE: 컨테이너 안에서 파일을 쓰는 `docker exec` 인자 (유닛테스트 대상). 내용은 stdin 으로 넘긴다.
  * 경로는 셸 문자열에 넣지 않고 위치 인자($1)로 넘긴다 — 공백·메타문자가 있어도 명령으로 해석되지 않는다.
  */
-export function buildWriteArgs(containerName: string, containerPath: string, opts: { atomic?: boolean } = {}): string[] {
+export function buildWriteArgs(containerName: string, containerPath: string, opts: { atomic?: boolean; executable?: boolean } = {}): string[] {
+    const exec = opts.executable ? ' && chmod 755 "$1"' : '';
     if (!opts.atomic) {
-        return ['exec', '-i', containerName, 'sh', '-c', 'mkdir -p "$(dirname "$1")" && cat > "$1"', 'sh', containerPath];
+        return ['exec', '-i', containerName, 'sh', '-c', 'mkdir -p "$(dirname "$1")" && cat > "$1"' + exec, 'sh', containerPath];
     }
     // 원자적 교체(TASK_SANDBOX_ATOMIC_WRITE) — 같은 폴더 임시 파일에 다 쓴 뒤 mv. 기존 파일이 있으면 그 권한 비트를
     // stat 으로 읽어 임시 파일에 chmod 해 실행 비트를 잃지 않는다. 실패하면 임시 파일을 지우고 실패를 돌려준다(호출부가
@@ -96,7 +106,7 @@ export function buildWriteArgs(containerName: string, containerPath: string, opt
     // 둘 다 받고(-L: 심링크면 대상 권한), chmod 는 virtiofs 에서도 지켜진다.
     const script = 'd="$(dirname "$1")"; mkdir -p "$d" || exit 1; t="$d/' + ATOMIC_WRITE_TMP_PREFIX + '$(basename "$1").$$"; '
         + 'cat > "$t" && { [ ! -f "$1" ] || chmod "$(stat -L -c %a "$1" 2>/dev/null || stat -L -f %Lp "$1")" "$t"; } '
-        + '&& mv -f "$t" "$1" || { rm -f "$t"; exit 1; }';
+        + '&& mv -f "$t" "$1" || { rm -f "$t"; exit 1; }' + exec;
     return ['exec', '-i', containerName, 'sh', '-c', script, 'sh', containerPath];
 }
 

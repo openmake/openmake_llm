@@ -19,10 +19,13 @@ function openNoFollow(abs: string): Promise<FileHandle> {
     return open(abs, NO_FOLLOW_WRITE_FLAGS, 0o644);
 }
 
-export async function writeFileNoFollow(abs: string, content: string | Buffer): Promise<void> {
+const EXECUTABLE_MODE = 0o755;
+
+export async function writeFileNoFollow(abs: string, content: string | Buffer, opts: { executable?: boolean } = {}): Promise<void> {
     const fh = await openNoFollow(abs);
     try {
         await fh.writeFile(content);
+        if (opts.executable) await fh.chmod(EXECUTABLE_MODE);
     } finally {
         await fh.close();
     }
@@ -36,7 +39,7 @@ export const ATOMIC_WRITE_TMP_PREFIX = '.omk-write-';
  * 기존 파일의 권한 비트(실행 권한 등)를 이어받고, 새 파일은 0o644. 임시 파일은 O_EXCL|O_NOFOLLOW 로 만들고
  * 실패하면 지운다. rename 은 같은 파일시스템 안의 교체라 원자적이다(같은 폴더에 만들기 때문).
  */
-export async function writeFileAtomicNoFollow(abs: string, content: string | Buffer): Promise<void> {
+export async function writeFileAtomicNoFollow(abs: string, content: string | Buffer, opts: { executable?: boolean } = {}): Promise<void> {
     let mode = 0o644;
     try {
         const st = await lstat(abs);
@@ -52,7 +55,7 @@ export async function writeFileAtomicNoFollow(abs: string, content: string | Buf
     try {
         try {
             await fh.writeFile(content);
-            await fh.chmod(mode); // umask 와 무관하게 원래 권한으로
+            await fh.chmod(opts.executable ? EXECUTABLE_MODE : mode); // umask 와 무관하게 원래 권한으로
             await fh.sync();
         } finally {
             await fh.close();
