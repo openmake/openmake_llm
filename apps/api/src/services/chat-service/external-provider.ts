@@ -34,6 +34,7 @@ import { recordExternalUsageFireAndForget } from './external-tool-exec';
 import { resolveModelCapabilities } from './model-capabilities';
 import { markModelUnusableFireAndForget } from './external-model-availability';
 import { appendDeterministicBlocks } from './external-deterministic-append';
+import { withoutAnsweredChoices } from './install-intent';
 
 const logger = createLogger('ChatExternalProvider');
 
@@ -137,7 +138,7 @@ export async function runExternalStream(
     const messages = buildExternalMessages({ req: effectiveReq, resolved, toolCalling: caps.toolCalling, ctx, integrationPromptParts, orchestration, wantsSpawn, onPromptParts: (p) => { promptParts = p; } });
 
     // 도구 노출·억제·첫 턴 강제 결정은 external-tool-plan 으로 분리 (동작 동일).
-    const { tools, forcedFirstTurnToolName, presetToolCalls } = buildExternalToolPlan({
+    const { tools, forcedFirstTurnToolName, presetToolCalls, presetOnly, presetsAfter } = buildExternalToolPlan({
         allowedTools: deps.allowedTools,
         req,
         toolCalling: caps.toolCalling,
@@ -186,7 +187,8 @@ export async function runExternalStream(
     const warnedTools = new Set<string>();
     // 도구 배치가 누적하는 값(호출 집계·결정적 첨부 블록)은
     // external-tool-batch 가 소유한다 — 각 필드의 의미는 그 모듈의 ToolBatchState 참고.
-    const state = createToolBatchState();
+    const said = req.originalMessage ?? req.message;
+    const state = createToolBatchState(said);
     // 오케스트레이터 산출물(성공분만) — 모델이 최종 응답에서 빠뜨려도 결정적으로 첨부한다
     if (ctx.orchestratorMedia?.length) state.generatedMediaMarkdowns.push(...ctx.orchestratorMedia);
     // 오케스트레이터 검색 출처 — 도구 출처와 같이 번호표(state.toolSources, 시도마다 새 state)에 넣고, 화면·저장(search_sources)은
@@ -199,6 +201,10 @@ export async function runExternalStream(
         } catch (e) { logger.warn(`오케스트레이터 출처 콜백 실패: ${e instanceof Error ? e.message : String(e)}`); }
     }
 
+
+    // 모델을 부르지 않고 실행할 호출 — presetsEnd 면 그 결과로 답이 끝난다
+    let nextPresets = presetToolCalls;
+    let presetsEnd = presetOnly;
 
     try {
         for (let turn = 0; turn < MAX_TOOL_TURNS; turn++) {
@@ -216,7 +222,8 @@ export async function runExternalStream(
             const fittedMessages = estimateMessageTokens(messages) > EXTERNAL_LLM_INPUT_TOKEN_BUDGET
                 ? truncateMessagesPreservingSystem(messages, EXTERNAL_LLM_INPUT_TOKEN_BUDGET)
                 : messages;
-            const presets = turn === 0 ? presetToolCalls : [];
+            const presets = nextPresets;
+            nextPresets = [];
             if (presets.length > 0) {
                 result = { content: '', toolCalls: presets.map((call) => ({ id: `call_${randomUUID()}`, ...call })), usage: {}, finishReason: 'tool_calls' };
             } else {
@@ -352,6 +359,7 @@ export async function runExternalStream(
             // 도구 실행 시간 누적 — TTFT 분해에서 "모델이 느린가 / 도구가 느린가"를 가른다.
             const toolBatchStartedAt = Date.now();
             const approvalWaitBefore = state.approvalWaitMs;
+            const answersBefore = state.answers.length;
             // 도구 호출 배치 실행(이미지 병렬 선실행 · 위임/오케스트레이션 분기와 호출 캡 ·
             // 결정적 첨부 블록 수집)은 external-tool-batch 로 분리.
             const toolResults = await runToolCallBatch({
@@ -361,11 +369,17 @@ export async function runExternalStream(
             // 승인 대기는 도구 시간이 아니다(W3 S3) — 이 배치에서 기다린 몫을 뺀다.
             timings.toolMs += Date.now() - toolBatchStartedAt - (state.approvalWaitMs - approvalWaitBefore);
 
-            // 정해진 호출이 모두 답변을 냈으면 그것이 답이다 — 모델을 부르지 않는다. 답변 없이 실패한 것이 있으면 모델이 사용자 말로 설명하고
-            // (나온 답변은 끝에 붙는다), 도구를 모르는 모델에게는 결과를 넘길 수 없어 그대로 답한다.
-            const unanswered = presets.length > state.answers.length;
-            const presetAnswer = presets.length === 0 || (unanswered && caps.toolCalling) ? ''
-                : [...state.answers, ...(unanswered ? toolResults.filter((r) => r.startsWith('Error:')).map((r) => toolErrorMessage(r).split('\n')[0]) : [])].join('\n\n');
+            // 다른 말이 섞인 요청 — 나머지가 방금 읽은 것에서 고르는 말이면 마저 부르고 끝난다. 아니면 모델이 결과를 받아 이어 간다
+            if (presets.length > 0 && !presetsEnd) {
+                nextPresets = presetsAfter(state.answers[answersBefore]);
+                presetsEnd = nextPresets.length > 0;
+                if (presetsEnd) continue;
+            }
+            // 요청이 정해진 호출뿐이고 모두 답변을 냈으면 그것이 답이다 — 모델을 부르지 않는다. 답변 없이 실패한 것이 있으면 모델이 사용자 말로
+            // 설명하고(나온 답변은 끝에 붙는다), 도구를 모르는 모델에게는 결과를 넘길 수 없어 그대로 답한다.
+            const unanswered = presets.length > state.answers.length - answersBefore;
+            const presetAnswer = presets.length === 0 || !presetsEnd || (unanswered && caps.toolCalling) ? ''
+                : [...withoutAnsweredChoices(state.answers, said), ...(unanswered ? toolResults.filter((r) => r.startsWith('Error:')).map((r) => toolErrorMessage(r).split('\n')[0]) : [])].join('\n\n');
             if (presetAnswer) {
                 throwIfAborted(req, 0);
                 if (!timings.firstChunkAt) timings.firstChunkAt = Date.now();
@@ -482,7 +496,7 @@ export async function runExternalStream(
         integrationBlocks: state.integrationBlocks,
         odArtifact: state.odArtifact,
         toolSources: state.toolSources,
-        answers: state.answers,
+        answers: withoutAnsweredChoices(state.answers, said),
         req,
         ctx,
     });

@@ -4,7 +4,11 @@
 import { InstallError } from '../../errors/install.error';
 
 const mockCreatePlan = jest.fn();
-jest.mock('../../install/service', () => ({ InstallService: jest.fn(() => ({ createPlan: mockCreatePlan })) }));
+/** 설치 엔진의 어떤 기능이 쓰였나 */
+const mockUsed: string[] = [];
+jest.mock('../../install/service', () => ({
+    InstallService: jest.fn(() => new Proxy({}, { get: (_t, name) => { mockUsed.push(String(name)); return mockCreatePlan; } })),
+}));
 
 import { installTool } from '../install-tool';
 
@@ -19,7 +23,7 @@ const PLAN = {
     ],
 };
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => { jest.clearAllMocks(); mockUsed.length = 0; });
 
 it('계획을 만들고 확인 링크를 답변 조각으로 낸다 — 모델에게는 링크를 주지 않는다', async () => {
     mockCreatePlan.mockResolvedValue({ kind: 'plan', stored: { id: 'plan-1', plan: PLAN, expiresAt: new Date() } });
@@ -30,6 +34,24 @@ it('계획을 만들고 확인 링크를 답변 조각으로 낸다 — 모델�
     expect(textOf(r)).toContain('아직 설치되지 않았습니다');
     expect(textOf(r)).toContain('- skill a (설치할 수 없음: 띄울 수 없는 서버)');
     expect(textOf(r)).not.toContain('/install/plan-1');
+});
+
+it('무엇을 부르든 설치 엔진에서는 계획 만들기만 쓴다 — 확인 전에는 아무것도 설치하지 않는다', async () => {
+    const outcomes = [
+        () => mockCreatePlan.mockResolvedValueOnce({ kind: 'plan', stored: { id: 'p', plan: PLAN, expiresAt: new Date() } }),
+        () => mockCreatePlan.mockResolvedValueOnce({ kind: 'plan', stored: { id: 'p', plan: { ...PLAN, mode: 'update' }, expiresAt: new Date() } }),
+        () => mockCreatePlan.mockResolvedValueOnce({ kind: 'choices', choices: { name: 'market', choices: [{ name: 'a' }, { name: 'b' }] } }),
+        () => mockCreatePlan.mockRejectedValueOnce(new InstallError('CONVENTION_BLOCKED', '막힌 명령')),
+        () => mockCreatePlan.mockRejectedValueOnce(new Error('boom')),
+    ];
+    // 모델이 인자를 더 넣어도 계획을 만드는 데 쓰는 것은 주소와 고른 이름뿐이다
+    const extra = { planId: 'p', apply: true, activate: true, confirm: true, extensionId: 'e1', accessToken: 't', selected: ['mcp:pw'], env: { K: 'v' } };
+    for (const outcome of outcomes) {
+        outcome();
+        await run({ address: 'o/r', choice: 'a', ...extra });
+    }
+    expect(mockUsed).toEqual(outcomes.map(() => 'createPlan'));
+    expect(mockCreatePlan.mock.calls).toEqual(outcomes.map(() => [{ address: 'o/r', choice: 'a' }, { userId: 'u1', isAdmin: false }]));
 });
 
 it('이미 설치된 것은 최신인지, 판은 같은데 설치된 내용이 다른지 가려 알린다', async () => {

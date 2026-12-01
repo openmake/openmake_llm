@@ -1,7 +1,7 @@
 /**
  * 설치 주소 해석 — 사용자가 넣을 수 있는 모양마다 원본 하나로 정해지고, 정할 수 없으면 무엇을 넣어야 하는지 알려 준다.
  */
-import { describeAddress, parseInstallAddress, type InstallAddress } from '../address';
+import { addressPlace, describeAddress, parseInstallAddress, type InstallAddress } from '../address';
 
 const git = (owner: string, repo: string, extra: Partial<{ ref: string | null; path: string | null; tail: string[] | null }> = {}): InstallAddress => ({
     kind: 'git', owner, repo, url: `https://github.com/${owner}/${repo}`, ref: null, path: null, tail: null, ...extra,
@@ -193,6 +193,23 @@ describe('설정·명령', () => {
         ]);
         // 정식 표기를 다시 읽어도 같은 원본이다
         for (const input of ['https://github.com/o/r/tree/main/packs/x', 'npm:@a/b@1.0.0', 'com.notion/mcp', 'plug@market']) expect(shown(shown(input))).toBe(shown(input));
+    });
+
+    it('닿는 곳 — 같은 저장소·패키지는 표기·폴더·버전이 달라도 같은 곳이다', () => {
+        for (const input of ['https://github.com/O/r', 'o/R', 'https://github.com/o/r.git', 'http://www.github.com/o/r/', ' github.com/o/r ', 'https://github.com/o/r/tree/main/packs/x', 'o/r@v2', 'github:o/r/dir#v1', 'git@github.com:o/r.git']) {
+            expect([input, addressPlace(input)]).toEqual([input, 'https://github.com/o/r']);
+        }
+        for (const input of ['npm:@a/b@1.0.0', '@a/b', 'npx -y @a/b@2.0.0', 'https://www.npmjs.com/package/@a/b']) expect([input, addressPlace(input)]).toEqual([input, 'npm:@a/b']);
+    });
+
+    it('닿는 곳 — 그 밖의 주소는 글자까지 같아야 같은 곳이고, 이름이 비슷한 다른 원본은 다른 곳이다', () => {
+        const places = [
+            'https://github.com/o/r', 'https://github.com/o/r2', 'https://github.com/o2/r', 'npm:r', 'pypi:r', 'com.o/r', 'r@o',
+            'https://mcp.a.dev/mcp', 'https://mcp.a.dev/mcp?to=1', 'https://mcp.a.dev/mcp?to=2', 'https://mcp.a.dev/Mcp', 'https://a.dev/o/r.zip', 'https://a.dev/O/r.zip',
+            '{"mcpServers":{"a":{"command":"npx","args":["-y","b"],"env":{"K":"1"}}}}', '{"mcpServers":{"a":{"command":"npx","args":["-y","b"],"env":{"K":"2"}}}}', '모르겠어요', '',
+        ].map(addressPlace);
+        expect(new Set(places).size).toBe(places.length);
+        expect(addressPlace('  https://mcp.a.dev/mcp?to=1 ')).toBe(addressPlace('https://mcp.a.dev/mcp?to=1'));
     });
 
     it('읽을 수 없는 설정은 이유를 알려 준다', () => {

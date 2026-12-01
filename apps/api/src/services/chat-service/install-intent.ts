@@ -1,7 +1,7 @@
 /**
  * 설치 요청 판정 — 순수 함수. 규칙은 config/install-intent, 주소 해석은 install/address.
  *
- * 세 단계다: 설치 도구를 보인다(expose) → 첫 턴에 부르게 한다(force) → 요청이 설치뿐이라 모델을 거치지 않고 부른다(calls).
+ * 세 단계다: 설치 도구를 보인다(expose) → 대상이 확실해 그 인자로 먼저 부른다(calls) → 요청이 설치뿐이라 그 결과가 답이다(only).
  * 헷갈리면 아래 단계로 내려간다 — 어느 단계든 사람이 확인하기 전에는 아무것도 설치되지 않는다.
  *
  * @module services/chat-service/install-intent
@@ -14,17 +14,17 @@ import {
     INSTALL_PICK_HINT_RE, INSTALL_PICK_JOINER_RE, INSTALL_PICK_MAX, INSTALL_PICK_NUMBER_RE, INSTALL_PICK_PUNCTUATION_RE, INSTALL_PICK_RANGE_RE,
     INSTALL_REQUEST_RE, INSTALL_TALK_LOOKBACK, INSTALL_TOOL_INTENT_PATTERNS, INSTALL_URL_RE, INSTALL_VERB_PATTERNS, MCP_ENDPOINT_URL_RE, TRAILING_SENTENCE_RE,
 } from '../../config/install-intent';
-import { installChoicesIn, isInstallAnswer, type OfferedChoices } from '../../install/answer';
-import { parseInstallAddress, type InstallAddress } from '../../install/address';
+import { installChoicesIn, isInstallAnswer, splitInstallAnswer, type OfferedChoices } from '../../install/answer';
+import { addressPlace, parseInstallAddress, type InstallAddress } from '../../install/address';
 import { looksLikePastedConfig } from '../../install/pasted-config';
 
 export interface InstallIntent {
     /** 설치 도구를 보인다 */
     expose: boolean;
-    /** 대상이 확실하다 — 첫 턴에 설치 도구를 부르게 한다 */
-    force: boolean;
-    /** 요청이 설치뿐이다 — 이 인자들로 바로 부른다(후보에서 여럿을 고르면 하나씩). 비어 있으면 모델이 처리한다 */
+    /** 대상이 확실하다 — 모델을 거치지 않고 이 인자들로 먼저 부른다(후보에서 여럿을 고르면 하나씩) */
     calls: ReadonlyArray<{ address: string; choice?: string }>;
+    /** 요청이 설치뿐이다 — 부른 결과가 그대로 답이다. 아니면 모델이 결과를 받아 나머지를 처리한다 */
+    only: boolean;
 }
 
 /** 이 대화에서 이어지고 있는 설치 이야기 */
@@ -50,8 +50,8 @@ interface Target {
     command?: boolean;
 }
 
-const NONE: InstallIntent = { expose: false, force: false, calls: [] };
-const EXPOSED: InstallIntent = { expose: true, force: false, calls: [] };
+const NONE: InstallIntent = { expose: false, calls: [], only: false };
+const EXPOSED: InstallIntent = { expose: true, calls: [], only: false };
 const some = (patterns: readonly RegExp[], text: string): boolean => patterns.some((re) => re.test(text));
 
 /** 문장에서 주소로 보이는 부분 하나 — 없거나 여럿이면 null */
@@ -154,7 +154,7 @@ function pickFromTalk(text: string, talk: InstallTalk): InstallIntent | null {
     // 다른 이야기가 끼었으면 번호는 그 이야기의 것일 수 있다 — 이름을 대며 설치해 달라고 할 때만 부른다
     const sure = talk.replying || (picks.named && !picks.numbered && some(INSTALL_VERB_PATTERNS, text));
     if (picks.only && sure && picks.names.length <= INSTALL_PICK_MAX) {
-        return { expose: true, force: true, calls: picks.names.map((choice) => ({ address: latest.address, choice })) };
+        return { expose: true, calls: picks.names.map((choice) => ({ address: latest.address, choice })), only: true };
     }
     const byNumber = picks.numbered && picks.names.length > 0 && !talk.renumbered;
     const about = picks.named || byNumber || earlier.some((list) => mentions(text, list)) || (talk.replying && INSTALL_PICK_HINT_RE.test(text));
@@ -188,6 +188,43 @@ export function installTalkOf(history: ReadonlyArray<{ role: string; content?: u
     return lists.length > 0 || cards > 0 ? { lists, ...latest } : undefined;
 }
 
+/** 요청으로 읽을 글 — 긴 글은 붙여 넣은 자료라 설치 요청으로 보지 않는다 */
+function requestText(message: string | undefined): string {
+    const text = (message ?? '').trim();
+    return text.length > INSTALL_ADDRESS_MAX_CHARS ? '' : text;
+}
+
+/** 주소를 뺀 나머지 말 */
+function besidesAddress(message: string | undefined): string {
+    const text = requestText(message);
+    return findTarget(text)?.rest ?? text;
+}
+
+/** 사용자가 이 메시지에 주소로 적은 곳인가 */
+export function wroteAddressOf(message: string | undefined, place: string): boolean {
+    return requestText(message).match(INSTALL_URL_RE)?.some((address) => addressPlace(address) === place) ?? false;
+}
+
+/** 주소를 읽어 후보 목록이 나왔을 때 이어 부를 호출 — 나머지가 그 목록에서 고르는 말뿐일 때만 */
+export function picksAfterReading(message: string | undefined, answer: string | undefined): InstallIntent['calls'] {
+    const talk = installTalkOf([{ role: 'assistant', content: answer }]);
+    return (talk ? pickFromTalk(besidesAddress(message), talk) : null)?.calls ?? [];
+}
+
+/**
+ * 답에 실을 설치 결과 — 고르라는 목록 뒤에 같은 주소에서 사용자가 이 메시지에서 고른 것만 이어 나왔으면 그 목록은 뺀다(이미 답한 질문이다).
+ * 모델이 스스로 고른 것이 있으면 남긴다 — 사용자가 나머지를 보고 다시 고른다.
+ */
+export function withoutAnsweredChoices(answers: readonly string[], message: string | undefined): string[] {
+    const told = answers.map((answer) => splitInstallAnswer(answer)?.told ?? []);
+    return answers.filter((_, i) => !told[i].some(({ asked: { address }, result: { choices: names } }) => {
+        if (!names) return false;
+        const chosen = told.slice(i + 1).flat().filter(({ asked }) => asked.address === address).map(({ asked }) => asked.choice ?? '');
+        const said = picksIn(besidesAddress(message), { address, names }).names;
+        return chosen.length > 0 && chosen.every((choice) => said.includes(choice));
+    }));
+}
+
 export function detectInstallIntent(message: string | undefined, talk?: InstallTalk): InstallIntent {
     const text = (message ?? '').trim();
     if (!text) return NONE;
@@ -197,7 +234,7 @@ export function detectInstallIntent(message: string | undefined, talk?: InstallT
     if (text.length > INSTALL_ADDRESS_MAX_CHARS) return exposed;
     // 다른 도구의 설치 명령을 그대로 붙여 넣은 문장 — 명령이 곧 설치 요청이다
     if (!text.includes('\n') && (some(FOREIGN_INSTALL_COMMANDS, text) || (COMMAND_START_RE.test(text) && /\smcp\s+add/.test(text)))) {
-        return parseInstallAddress(text).kind === 'unsupported' ? exposed : { expose: true, force: true, calls: [{ address: text }] };
+        return parseInstallAddress(text).kind === 'unsupported' ? exposed : { expose: true, calls: [{ address: text }], only: true };
     }
     // 후보 이름에는 주소처럼 보이는 것(owner/skill)이 있다 — 고른 것인지를 먼저 본다
     const picked = talk ? pickFromTalk(text, talk) : null;
@@ -218,5 +255,5 @@ export function detectInstallIntent(message: string | undefined, talk?: InstallT
     const only = !/[\p{L}\p{N}]/u.test(besidesInstall(target.rest));
     // 명령·엔드포인트 옆에 다른 일이 적혀 있으면 그것을 설치하라는 말인지 알 수 없다
     if ((connects || (target.command && !named)) && !only) return EXPOSED;
-    return { expose: true, force: true, calls: only ? [{ address: target.text }] : [] };
+    return { expose: true, calls: [{ address: target.text }], only };
 }
