@@ -464,6 +464,37 @@ describeOrSkip('설치 적용', () => {
         expect((await servers())[0]).toMatchObject({ status: 'active', enabled: true });
     });
 
+    it('계획을 만드는 것만으로는 아무것도 설치되지 않는다 — 설치된 것도 그대로다', async () => {
+        await install(source(V1, 'sha-1'));
+        const owned = (sql: string) => q(sql, [USER]);
+        const everything = async () => ({
+            skills: await owned('SELECT * FROM agent_skills WHERE created_by = $1 ORDER BY id'),
+            manifests: await owned('SELECT m.* FROM skill_manifests m JOIN agent_skills s ON s.id = m.id WHERE s.created_by = $1 ORDER BY m.id, m.version'),
+            agents: await owned('SELECT * FROM user_agents WHERE user_id = $1 ORDER BY id'),
+            servers: await owned('SELECT * FROM mcp_servers WHERE user_id = $1 ORDER BY id'),
+            extensions: await owned('SELECT * FROM user_extensions WHERE user_id = $1 ORDER BY id'),
+            states: await owned(`SELECT * FROM addon_installations WHERE addon_id IN (SELECT 'ext:' || id FROM user_extensions WHERE user_id = $1) ORDER BY addon_id`),
+        });
+        const before = await everything();
+        expect([before.skills.length, before.agents.length, before.servers.length, before.extensions.length, before.states.length]).toEqual([3, 1, 1, 1, 1]);
+        expect(before.manifests.length).toBeGreaterThan(0);
+        mockAudits.length = 0;
+        mockRuntime.released.length = 0; mockRuntime.connected.length = 0; mockRuntime.disposed.length = 0;
+
+        // 새 판으로의 업데이트 · 같은 판 · 새 확장 · 패키지
+        await planOf(source(V2, 'sha-2'));
+        await planOf(source(V1, 'sha-1'));
+        await planOf(source(V2, 'sha-3', { url: 'https://github.com/acme/other', address: 'https://github.com/acme/other', repo: 'other' }, { name: 'other' }));
+        const created = await new InstallService(mockPool, () => sourceDeps({ packages: packagesOf({ 'npm:notes-mcp': { version: '1.0.0', bins: ['notes-mcp'] } }) }))
+            .createPlan({ address: 'npx -y notes-mcp' }, { userId: USER, isAdmin: false });
+        expect(created.kind).toBe('plan');
+
+        expect(await everything()).toEqual(before);
+        expect([mockAudits, mockRuntime]).toEqual([[], { released: [], connected: [], disposed: [] }]);
+        expect(await q(`SELECT status, count(*)::int AS n FROM extension_install_plans WHERE user_id = $1 GROUP BY status ORDER BY status`, [USER]))
+            .toEqual([{ status: 'applied', n: 1 }, { status: 'ready', n: 4 }]);
+    });
+
     it('확인하지 않은 계획은 사용자당 상한까지만 — 오래된 것부터 지운다', async () => {
         const first = await planOf(source(V1, 'sha-1'));
         await mockPool.query(`UPDATE extension_install_plans SET created_at = NOW() - interval '1 hour' WHERE id = $1`, [first.id]);

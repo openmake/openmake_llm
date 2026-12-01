@@ -308,6 +308,17 @@ export function describeAddress(a: InstallAddress): string {
     }
 }
 
+/** 이 주소를 읽을 때 닿는 곳 — 같은 저장소의 다른 폴더·버전은 같은 곳이다. 어디인지 알 수 없으면 적힌 글 그대로 */
+export function addressPlace(input: string): string {
+    const a = parseInstallAddress(input);
+    switch (a.kind) {
+        case 'git': return a.url.toLowerCase();
+        case 'package': return `${a.registryType}:${a.identifier}`;
+        case 'config': case 'unsupported': return input.trim();
+        default: return describeAddress(a);
+    }
+}
+
 export function parseInstallAddress(input: string): InstallAddress {
     const text = input.trim();
     if (!text) return unsupported('ADDRESS_EMPTY');

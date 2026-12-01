@@ -23,7 +23,7 @@ import {
     PLAN_INTENT_PATTERNS, CHAT_ASK_USER,
 } from '../../config/runtime-limits';
 import { INSTALL_TOOL_NAME } from '../../config/install';
-import { detectInstallIntent, installTalkOf } from './install-intent';
+import { detectInstallIntent, installTalkOf, picksAfterReading, type InstallIntent } from './install-intent';
 import { buildChatDelegateTool } from './chat-delegate';
 import { buildAskUserTool } from './ask-user';
 import { buildSpawnAgentsTool } from '../agent-spawn/spawn-agents';
@@ -64,12 +64,20 @@ export function isArtifactIntentTurn(req: Pick<ChatMessageRequest, 'message' | '
     return req.artifactMode === true || wantsReport || ARTIFACT_INTENT_PATTERNS.some((re) => re.test(msg));
 }
 
+type PresetToolCalls = ReadonlyArray<{ name: string; args: Record<string, unknown> }>;
+
+const installCalls = (calls: InstallIntent['calls']): PresetToolCalls => calls.map((args) => ({ name: INSTALL_TOOL_NAME, args: { ...args } }));
+
 interface ExternalToolPlan {
     tools: ToolDefinition[];
     /** 첫 턴 tool_choice 강제 대상 (통합 의도 > web_search 우선순위). */
     forcedFirstTurnToolName?: string;
-    /** 요청이 이 호출들로 정해진 턴 — 모델을 부르지 않고 먼저 실행한다. 없으면 빈 배열 */
-    presetToolCalls: ReadonlyArray<{ name: string; args: Record<string, unknown> }>;
+    /** 모델을 부르지 않고 먼저 실행할 호출. 없으면 빈 배열 */
+    presetToolCalls: PresetToolCalls;
+    /** 요청이 그 호출들뿐이다 — 낸 답변이 그대로 답이다. 아니면 모델이 결과를 받아 이어 간다 */
+    presetOnly: boolean;
+    /** 먼저 부른 것이 낸 답변을 보고 이어 부를 호출 — 요청이 이것으로 끝나지 않으면 빈 배열(모델이 이어 간다) */
+    presetsAfter: (answer: string | undefined) => PresetToolCalls;
 }
 
 /**
@@ -140,24 +148,23 @@ export function buildExternalToolPlan(params: {
     if (wantsArtifact && toolCalling) {
         logger.info(`[Artifact] 명시적 아티팩트 요청 감지 — distractor 도구${orchestration.taskDelegate ? '·delegate_agent_task' : ''} 억제 (잔여 도구 ${tools.length}종)`);
     }
-    // 주소를 설치해 달라는 턴이면 설치 도구를 쓴다 — 노출만 하면 모델이 다른 도구(스크래핑·파일)로 이탈한다.
-    // 설치뿐인 요청은 모델을 거치지 않고 바로 부른다. 도구는 확인할 계획만 만들고 설치는 사용자가 누를 때 된다.
+    // 주소를 설치해 달라는 턴이면 사용자가 적은 그 주소로 설치 도구를 먼저 부른다 — 모델에게 맡기면 다른 도구(스크래핑·파일)로
+    // 이탈하거나 페이지에서 본 다른 주소를 부른다. 도구는 확인할 계획만 만들고 설치는 사용자가 누를 때 된다.
+    // 설치뿐이면 그 결과가 답이고, 다른 말이 섞였으면 이 턴에 그 도구를 쓰는 모델이 결과를 받아 이어 간다.
     // 아래의 강제보다 먼저 본다 — 주소 속 단어(…-websearch)가 다른 도구를 부르지 않게.
     const install = detectInstallIntent(req.message, installTalkOf(req.history));
-    const presetToolCalls = allowedTools.some((t) => t.function.name === INSTALL_TOOL_NAME)
-        ? install.calls.map((args) => ({ name: INSTALL_TOOL_NAME, args: { ...args } }))
+    const presetToolCalls = (install.only ? allowedTools : tools).some((t) => t.function.name === INSTALL_TOOL_NAME)
+        ? installCalls(install.calls)
         : [];
-    const forcedInstallToolName = install.force ? tools.find((t) => t.function.name === INSTALL_TOOL_NAME)?.function.name : undefined;
-    if (presetToolCalls.length > 0) {
-        logger.info(`[Install] 설치만 요청한 턴 — ${INSTALL_TOOL_NAME} 을 바로 부른다 (${presetToolCalls.length}건)`);
-    } else if (forcedInstallToolName) {
-        logger.info(`[Install] 주소 설치 요청 — 첫 턴 tool_choice 강제: ${INSTALL_TOOL_NAME}`);
+    const installFirst = presetToolCalls.length > 0;
+    if (installFirst) {
+        logger.info(`[Install] ${install.only ? '설치만 요청한 턴' : '주소 설치 요청'} — ${INSTALL_TOOL_NAME} 을 먼저 부른다 (${presetToolCalls.length}건)`);
     }
     // 통합(add-on) 의도 시 첫 턴에 그 통합의 도구를 강제 호출(tool_choice)한다 — 넛지만으론 qwen 이
     // web_search/자체아티팩트로 이탈한다. 등록 순서대로 첫 건이 이긴다.
     const toolNames = tools.map((t) => t.function.name);
     let forcedIntegrationToolName: string | undefined;
-    if (toolCalling && !forcedInstallToolName) {
+    if (toolCalling && !installFirst) {
         for (const integration of getActiveChatTurnIntegrations()) {
             forcedIntegrationToolName = integration.forcedFirstTurnTool?.(req.message ?? '', toolNames);
             if (forcedIntegrationToolName) {
@@ -169,7 +176,7 @@ export function buildExternalToolPlan(params: {
     // 명시적 웹 검색 요청이면 첫 턴에 web_search 를 강제한다 — 봇 히스토리에 남은
     // "검색 불가/오프라인" 자기 발언 재주입 시 qwen 이 시스템 지시로도 교정되지 않고
     // 도구 호출을 거부하는 환각의 결정적 차단 (카카오 tool_choice 강제와 동일 선례).
-    const forcedWebSearchToolName = !forcedInstallToolName && !forcedIntegrationToolName
+    const forcedWebSearchToolName = !installFirst && !forcedIntegrationToolName
         && (WEB_SEARCH_INTENT_PATTERNS.some((re) => re.test(req.message ?? '')) || tailWebGround === true)
         ? tools.find((t) => t.function.name === 'web_search')?.function.name
         : undefined;
@@ -181,18 +188,20 @@ export function buildExternalToolPlan(params: {
     // 명시적 계획수립 요청이면 첫 턴에 create_plan 을 강제한다 — 넛지만으론 qwen 이
     // 도구 대신 자체 계획 텍스트로 이탈해 review role(계획 모델 배정)이 발동하지 않는다
     // (web_search tool_choice 강제와 동일 선례). 도구는 getAllowedTools 강제 포함으로 실려온다.
-    const forcedPlanToolName = !forcedInstallToolName && !forcedIntegrationToolName && !forcedWebSearchToolName
+    const forcedPlanToolName = !installFirst && !forcedIntegrationToolName && !forcedWebSearchToolName
         && PLAN_INTENT_PATTERNS.some((re) => re.test(req.message ?? ''))
         ? tools.find((t) => t.function.name === 'create_plan')?.function.name
         : undefined;
     if (forcedPlanToolName) {
         logger.info('[PlanMode] 계획수립 의도 — 첫 턴 tool_choice 강제: create_plan');
     }
-    const forcedFirstTurnToolName = forcedInstallToolName ?? forcedIntegrationToolName ?? forcedWebSearchToolName ?? forcedPlanToolName;
+    const forcedFirstTurnToolName = forcedIntegrationToolName ?? forcedWebSearchToolName ?? forcedPlanToolName;
 
     return {
         tools,
         ...(forcedFirstTurnToolName ? { forcedFirstTurnToolName } : {}),
         presetToolCalls,
+        presetOnly: install.only,
+        presetsAfter: (answer) => installCalls(picksAfterReading(req.message, answer)),
     };
 }
