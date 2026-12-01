@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.159.4](https://github.com/openmake/openmake_llm/compare/v1.159.3...v1.159.4) (2026-12-01)
+
+
+### 🐛 버그 수정
+
+* **pipeline:** 선택적 macOS 검사가 자동 병합을 막지 않게 한다 ([e2f08fc](https://github.com/openmake/openmake_llm/commit/e2f08fc3b89bf8314b8786fba9e7fed0271bc719))
+* **pipeline:** 실패한 iOS·openmake-code 검사를 지나쳐 자동 병합하지 않는다 ([b93b2c9](https://github.com/openmake/openmake_llm/commit/b93b2c9e9b0a787d2511db75ac2c5bcfc24a6677))
+
 ## [1.159.3](https://github.com/openmake/openmake_llm/compare/v1.159.2...v1.159.3) (2026-12-01)
 
 
