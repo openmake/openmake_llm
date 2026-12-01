@@ -1,5 +1,5 @@
 // VERIFY_MODE 는 .env 의 AGENT_TASK_VERIFY_MODE 에 좌우된다(운영 'run').
-// 이 스위트는 기본 모드(syntax: py_compile · node --check)를 검증하므로 고정해 결정적으로 만든다.
+// 이 스위트는 기본 모드(syntax: python compile · node --check)를 검증하므로 고정해 결정적으로 만든다.
 jest.mock('../../config/runtime-limits', () => {
     const actual = jest.requireActual('../../config/runtime-limits');
     return {
@@ -54,12 +54,12 @@ describe('verifyCodeArtifacts', () => {
         expect(cmds).toHaveLength(0);
     });
 
-    it('파이썬 통과 → ok, py_compile 실행', async () => {
+    it('파이썬 통과 → ok, 컴파일만 실행', async () => {
         const { runtime, cmds } = fakeRuntime(() => OK);
         const r = await verifyCodeArtifacts(runtime, [artifact({ lang: 'python' })]);
         expect(r.ok).toBe(true);
         expect(r.status).toBe('passed');
-        expect(cmds[0]).toContain('py_compile');
+        expect(cmds[0]).toMatch(/^python3 -c "import sys; compile\(/);
     });
 
     it('문법 오류 → ok=false + stderr 리포트', async () => {
@@ -71,13 +71,27 @@ describe('verifyCodeArtifacts', () => {
         expect(r.report).toContain('분석 스크립트');
     });
 
-    it('검증 프로브 파일은 검사 후 삭제된다 (성공·실패 모두)', async () => {
-        const ok = fakeRuntime(() => OK);
-        await verifyCodeArtifacts(ok.runtime, [artifact({ lang: 'python' })]);
-        expect(ok.deletes).toEqual(['.verify_0.py']);
-        const fail = fakeRuntime(() => FAIL);
-        await verifyCodeArtifacts(fail.runtime, [artifact({ lang: 'python' })]);
-        expect(fail.deletes).toEqual(['.verify_0.py']);
+    it('쓴 파일만 지운다 — 실행마다 다른 이름이라 사용자 폴더의 파일과 겹치지 않는다', async () => {
+        const names = new Set<string>();
+        for (const exec of [() => OK, () => FAIL, () => { throw new Error('docker down'); }]) {
+            const { runtime, writes, deletes, cmds } = fakeRuntime(exec);
+            await verifyCodeArtifacts(runtime, [artifact({}), artifact({ lang: 'js' })]);
+            expect(deletes).toEqual(writes.map((w) => w.path));
+            expect(cmds.every((c, n) => c.endsWith(` ${writes[n].path}`))).toBe(true);
+            for (const { path } of writes) { expect(path).toMatch(/^\.verify_[0-9a-f-]{36}_\d\.(py|js)$/); names.add(path); }
+        }
+        expect(names.size).toBe(6);
+    });
+
+    it('사용자 폴더에 있던 .verify_0.py 는 그대로다', async () => {
+        const files = new Map([['.verify_0.py', 'mine']]);
+        const runtime = {
+            writeWorkspaceFile: async (path: string, content: string) => { files.set(path, content); },
+            execRaw: async () => OK,
+            deleteWorkspaceFile: async (path: string) => { files.delete(path); },
+        } as unknown as TaskRuntime;
+        await verifyCodeArtifacts(runtime, [artifact({})]);
+        expect([...files]).toEqual([['.verify_0.py', 'mine']]);
     });
 
     it('js 는 node --check 로 검사', async () => {
@@ -98,6 +112,25 @@ describe('verifyCodeArtifacts', () => {
         const r = await verifyCodeArtifacts(runtime, [artifact({ lang: 'python' })]);
         expect(r.ok).toBe(true);
         expect(r.status).toBe('inconclusive');
+    });
+
+    it('일부만 검사하고 나머지는 예외 → 판정불가', async () => {
+        let n = 0;
+        const { runtime } = fakeRuntime(() => { if (n++ > 0) throw new Error('docker down'); return OK; });
+        expect(await verifyCodeArtifacts(runtime, [artifact({}), artifact({})])).toEqual({ ok: true, status: 'inconclusive', report: '' });
+    });
+
+    it('검사 도중 중단 → 판정불가', async () => {
+        const ac = new AbortController();
+        const { runtime, cmds } = fakeRuntime(() => { ac.abort(); return OK; });
+        expect((await verifyCodeArtifacts(runtime, [artifact({}), artifact({})], ac.signal)).status).toBe('inconclusive');
+        expect(cmds).toHaveLength(1);
+    });
+
+    it('일부가 예외여도 실패가 하나라도 있으면 failed', async () => {
+        let n = 0;
+        const { runtime } = fakeRuntime(() => { if (n++ > 0) throw new Error('docker down'); return FAIL; });
+        expect((await verifyCodeArtifacts(runtime, [artifact({}), artifact({})])).status).toBe('failed');
     });
 
     it('aborted signal → 즉시 ok', async () => {
