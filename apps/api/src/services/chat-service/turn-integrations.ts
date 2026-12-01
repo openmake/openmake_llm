@@ -78,6 +78,14 @@ export interface TurnContextContribution {
     systemPromptPart?: string;
 }
 
+/** 도구를 고르는 턴 */
+export interface ToolSelectionTurn {
+    /** 이 사용자가 부를 수 있는 모든 도구 이름 — 이 턴에 싣지 않는 것까지 */
+    toolNames: readonly string[];
+    /** 산출물을 이 답변에 바로 쓰는 턴 — 로컬 모델은 상시 도구가 보이면 뜻 없이 부르고 그만큼 산출물이 늦는다 */
+    artifact: boolean;
+}
+
 export interface ChatTurnIntegration {
     /** add-on id */
     id: string;
@@ -100,8 +108,8 @@ export interface ChatTurnIntegration {
     listHiddenSessionIds?(userId: string): Promise<string[]>;
     /** 이 턴이 통합의 의도 턴인가 — 프롬프트 지문·관측 플래그에 그대로 실린다 */
     detectIntent?(message: string): boolean;
-    /** cap·relevance 선택과 무관하게 포함할 도구 (이름 부분 일치). 의도와 무관하게 메시지로 판정한다. */
-    forceIncludeTools?(message: string): Array<{ nameIncludes: string; reason: string }>;
+    /** cap·relevance 선택과 무관하게 포함할 도구 (이름 부분 일치). 의도와 무관하게 메시지와 턴 정보로 판정한다. */
+    forceIncludeTools?(message: string, turn: ToolSelectionTurn): Array<{ nameIncludes: string; reason: string }>;
     /** 첫 턴 tool_choice 강제 대상 — 없으면 undefined */
     forcedFirstTurnTool?(message: string, toolNames: readonly string[]): string | undefined;
     /** 시스템 프롬프트에 덧붙일 조각 */

@@ -32,6 +32,8 @@ export function selectTurnTools(params: {
     /** 직전 답변 — 설치 후보 목록에서 고르는 턴인지 본다 */
     previousAnswer?: string;
     tailWebGround?: boolean;
+    /** 산출물을 이 답변에 바로 쓰는 턴 */
+    artifactTurn?: boolean;
 }): ToolDefinition[] {
     const { allTools, merged, userMcpAutoOn, tailWebGround } = params;
     const msg = params.message ?? '';
@@ -56,8 +58,9 @@ export function selectTurnTools(params: {
     // 통합(add-on)이 의도 턴에 요구하는 도구를 강제 포함한다 — cap/relevance 선택에서 누락돼도
     // 그 통합의 렌더 체인(도구포함→tool_choice강제→블록주입)이 끊기지 않게 한다.
     let finalCombined = combined;
+    const turn = { toolNames: allTools.map((t) => t.function.name), artifact: params.artifactTurn === true };
     for (const integration of getActiveChatTurnIntegrations()) {
-        for (const { nameIncludes, reason } of integration.forceIncludeTools?.(msg) ?? []) {
+        for (const { nameIncludes, reason } of integration.forceIncludeTools?.(msg, turn) ?? []) {
             const t = allTools.find((x) => x.function.name.includes(nameIncludes));
             if (t && !finalCombined.some((x) => x.function.name === t.function.name)) {
                 finalCombined = [...finalCombined, t];
