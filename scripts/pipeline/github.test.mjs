@@ -459,7 +459,8 @@ test('feature auto-merge re-reads a lagging mergeable_state and merges once it i
     }
 });
 
-test('feature auto-merge merges an unstable PR when the required CI passed', async () => {
+// 검사 구성만 바꿔 가며 unstable PR 하나를 병합하는지 본다.
+const unstableFeatureMerges = async (runs, jobs = []) => {
     const saved = {...process.env};
     const dir = mkdtempSync(join(tmpdir(), 'pipeline-feature-unstable-')), eventPath = join(dir, 'event.json');
     writeFileSync(eventPath, JSON.stringify({workflow_run: {event: 'pull_request', conclusion: 'success', head_repository: {full_name: 'o/r'}, head_sha: 'a', pull_requests: [{number: 1}], id: 42}}));
@@ -471,17 +472,56 @@ test('feature auto-merge merges an unstable PR when the required CI passed', asy
             if (args[0] === 'pr') return '';
             const path = args[1];
             if (path.endsWith('/pulls/1')) return JSON.stringify({number: 1, state: 'open', draft: false, head: {sha: 'a', ref: 'docs/changelog', repo: {full_name: 'o/r'}}, base: {ref: 'dev'}, mergeable_state: 'unstable'});
-            if (path.includes('/runs?')) return JSON.stringify({workflow_runs: [{id: 2, head_sha: 'a', conclusion: 'success'}]});
+            if (path.includes('/workflows/ci.yml/runs?')) return JSON.stringify({workflow_runs: [{id: 2, head_sha: 'a', conclusion: 'success'}]});
+            if (path.includes('/jobs?')) return JSON.stringify({jobs});
+            if (path.includes('/actions/runs?')) return JSON.stringify(runs);
             if (args.includes('--slurp')) return JSON.stringify([[{filename: 'CHANGELOG.md', status: 'modified', changes: 1}]]);
             if (path.endsWith('/protection')) return protectionJson;
             throw new Error(`Unexpected ${args}`);
         }, deferredCounter().wait);
-        assert.equal(calls.filter(args => args[0] === 'pr' && args[1] === 'merge').length, 1);
     } finally {
         for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
         Object.assign(process.env, saved);
         rmSync(dir, {recursive: true, force: true});
     }
+    return calls.filter(args => args[0] === 'pr' && args[1] === 'merge').length;
+};
+const workflowRun = (file, conclusion, over = {}) => ({id: 10, head_sha: 'a', event: 'pull_request', path: `.github/workflows/${file}`, conclusion, ...over});
+const runsOf = (...workflow_runs) => ({total_count: workflow_runs.length, workflow_runs});
+const ciPassed = workflowRun('ci.yml', 'success');
+
+test('unstable merges only while the optional macOS check is unfinished or never got a runner', async () => {
+    assert.equal(await unstableFeatureMerges(runsOf(ciPassed, workflowRun('ci-macos.yml', null))), 1);
+    assert.equal(await unstableFeatureMerges(runsOf(ciPassed, workflowRun('ci-macos.yml', 'failure')), [{conclusion: 'cancelled', steps: []}]), 1);
+    // 예약·자동화 실행과 다른 커밋의 실행은 보지 않는다.
+    assert.equal(await unstableFeatureMerges(runsOf(ciPassed, workflowRun('ci-macos.yml', null), workflowRun('promote.yml', 'failure', {event: 'workflow_run'}), workflowRun('ios.yml', 'failure', {head_sha: 'b'}))), 1);
+    // 다시 돌려 통과한 검사는 최신 실행만 본다(목록 순서와 무관).
+    assert.equal(await unstableFeatureMerges(runsOf(ciPassed, workflowRun('ci-macos.yml', null), workflowRun('ios.yml', 'success', {id: 12}), workflowRun('ios.yml', 'failure', {id: 11}))), 1);
+});
+
+test('unstable never merges past a failed or unfinished iOS, openmake-code or real macOS check', async () => {
+    const macPending = workflowRun('ci-macos.yml', null);
+    for (const file of ['ios.yml', 'openmake-code.yml']) {
+        for (const conclusion of ['failure', 'cancelled', 'timed_out', null]) {
+            assert.equal(await unstableFeatureMerges(runsOf(ciPassed, macPending, workflowRun(file, conclusion))), 0, `${file} ${conclusion}`);
+        }
+    }
+    // 한쪽 이벤트(push)만 실패해도 막는다.
+    assert.equal(await unstableFeatureMerges(runsOf(ciPassed, macPending, workflowRun('ios.yml', 'success'), workflowRun('ios.yml', 'failure', {event: 'push'}))), 0);
+    // 다시 돌려 실패한 검사는 먼저 통과했어도 막는다.
+    assert.equal(await unstableFeatureMerges(runsOf(ciPassed, macPending, workflowRun('ios.yml', 'success', {id: 11}), workflowRun('ios.yml', 'failure', {id: 12}))), 0);
+    // macOS 시험이 실제로 돌아 실패하거나 도중에 끊긴 것은 러너 부족이 아니다.
+    const macFailed = workflowRun('ci-macos.yml', 'failure');
+    assert.equal(await unstableFeatureMerges(runsOf(ciPassed, macFailed), [{conclusion: 'failure', steps: [{name: 'x'}]}]), 0);
+    assert.equal(await unstableFeatureMerges(runsOf(ciPassed, macFailed), [{conclusion: 'cancelled', steps: [{name: 'x'}]}]), 0);
+    assert.equal(await unstableFeatureMerges(runsOf(ciPassed, macFailed), []), 0);
+});
+
+test('unstable does not merge when the check list is empty, truncated or unreadable', async () => {
+    assert.equal(await unstableFeatureMerges(runsOf()), 0);
+    assert.equal(await unstableFeatureMerges({}), 0);
+    assert.equal(await unstableFeatureMerges({total_count: 101, workflow_runs: [ciPassed]}), 0);
+    assert.equal(await unstableFeatureMerges(runsOf(workflowRun('ci.yml', 'success', {head_sha: 'b'}))), 0);
 });
 
 test('release merge re-reads a lagging mergeable_state and merges once it is clean', async () => {
