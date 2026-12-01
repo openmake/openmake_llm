@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.159.0](https://github.com/openmake/openmake_llm/compare/v1.158.1...v1.159.0) (2026-12-01)
+
+
+### 🐛 버그 수정
+
+* **chat:** 산출물을 쓰는 답변에서 뜻 없는 도구 호출을 줄인다 ([9ebe8ca](https://github.com/openmake/openmake_llm/commit/9ebe8ca3ac043161b94387ba45d311ca950e840c))
+* **deps:** bump uniffi from 0.32.2 to 0.33.0 in /apps/openmake-code ([f2bc8e4](https://github.com/openmake/openmake_llm/commit/f2bc8e4142414c1b2c947097213121066e9c680f))
+* **install:** 라이브에서 나온 설치 안내 다섯 가지를 고친다 ([5d67b6a](https://github.com/openmake/openmake_llm/commit/5d67b6aeffb501032bd5eadb1366af400b8b96a4))
+* **openmake-code:** uniffi 0.33.0 의 새 크레이트와 고지 버전을 맞춘다 ([8f93f02](https://github.com/openmake/openmake_llm/commit/8f93f022056feeb232899ecfcded55a5ba31a176))
+* **openmake-code:** 빌드 전용 target-lexicon 의 라이선스를 그 크레이트에만 허용한다 ([33b2d36](https://github.com/openmake/openmake_llm/commit/33b2d360561003d40b518ecf7a54e72f102ffd40))
+
 ## [1.158.1](https://github.com/openmake/openmake_llm/compare/v1.158.0...v1.158.1) (2026-11-30)
 
 
