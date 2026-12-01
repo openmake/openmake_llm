@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.159.5](https://github.com/openmake/openmake_llm/compare/v1.159.4...v1.159.5) (2026-12-01)
+
+
+### 🐛 버그 수정
+
+* **env:** 설치본이 릴리스보다 앞서면 백업·빌드·재시작 전에 멈춘다 ([5fcbdd4](https://github.com/openmake/openmake_llm/commit/5fcbdd4b56648db93f975d5c1bec911f48e6db74))
+
 ## [1.159.4](https://github.com/openmake/openmake_llm/compare/v1.159.3...v1.159.4) (2026-12-01)
 
 
