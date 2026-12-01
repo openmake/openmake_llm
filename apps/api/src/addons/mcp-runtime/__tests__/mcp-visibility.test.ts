@@ -1,4 +1,4 @@
-import { canRegisterServer, canViewServer, canDeleteServer } from '../routes/mcp-visibility';
+import { canViewServer, canDeleteServer } from '../routes/mcp-visibility';
 import type { UserMcpServerRow } from '../data/mcp-catalog-repository';
 import type { Actor } from '../routes/mcp-visibility';
 
@@ -25,29 +25,6 @@ function mkServer(overrides: Partial<UserMcpServerRow>): UserMcpServerRow {
         ...overrides,
     };
 }
-
-describe('canRegisterServer', () => {
-    test('admin: global 등록 가능 (catalog_template_id 없어도)', () => {
-        expect(canRegisterServer(adminActor, { visibility: 'global' })).toEqual({ allowed: true });
-    });
-
-    test('user: global 등록 거부', () => {
-        const r = canRegisterServer(userA, { visibility: 'global' });
-        expect(r.allowed).toBe(false);
-        if (!r.allowed) expect(r.reason).toMatch(/global/i);
-    });
-
-    test('user: catalog_template_id 없으면 거부', () => {
-        const r = canRegisterServer(userA, { visibility: 'user_private' });
-        expect(r.allowed).toBe(false);
-        if (!r.allowed) expect(r.reason).toMatch(/catalog/i);
-    });
-
-    test('user: catalog_template_id 있으면 user_private 허용', () => {
-        const r = canRegisterServer(userA, { visibility: 'user_private', catalog_template_id: 'mcp-filesystem' });
-        expect(r.allowed).toBe(true);
-    });
-});
 
 describe('canViewServer', () => {
     test('global 서버는 모두 조회 가능', () => {

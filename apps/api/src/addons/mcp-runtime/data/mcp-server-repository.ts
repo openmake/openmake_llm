@@ -74,31 +74,6 @@ export class McpServerRepository extends BaseRepository {
         } as MCPServerRow;
     }
 
-    async createMcpServer(server: Omit<MCPServerRow, 'created_at' | 'updated_at'>): Promise<MCPServerRow> {
-        const result = await this.query(
-            `INSERT INTO mcp_servers (id, name, transport_type, command, args, env, url, enabled)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-            RETURNING *`,
-            [
-                server.id,
-                server.name,
-                server.transport_type,
-                server.command,
-                server.args ? JSON.stringify(server.args) : null,
-                server.env ? JSON.stringify(server.env) : null,
-                server.url,
-                server.enabled
-            ]
-        );
-        const row = result.rows[0] as DbRow;
-        return {
-            ...row,
-            args: (row.args as string[] | null) || null,
-            env: (row.env as Record<string, string> | null) || null,
-            enabled: !!row.enabled
-        } as MCPServerRow;
-    }
-
     async updateMcpServer(id: string, updates: Partial<Pick<MCPServerRow, 'name' | 'transport_type' | 'command' | 'args' | 'env' | 'url' | 'enabled'>>): Promise<MCPServerRow | null> {
         const sets: string[] = ['updated_at = NOW()'];
         const params: QueryParam[] = [];
@@ -157,4 +132,4 @@ export class McpServerRepository extends BaseRepository {
 }
 
 /** 서버 등록부가 쓰는 연산만 — 테스트가 가짜를 넘기기 쉽게 좁힌다 */
-export type McpServerRowSource = Pick<McpServerRepository, 'getGlobalMcpServers' | 'createMcpServer' | 'deleteMcpServer'>;
+export type McpServerRowSource = Pick<McpServerRepository, 'getGlobalMcpServers' | 'deleteMcpServer'>;

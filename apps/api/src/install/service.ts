@@ -5,7 +5,6 @@
  * @module install/service
  */
 import type { Pool } from 'pg';
-import { EXTENSION_INGEST } from '../config/constants';
 import { UNVERSIONED } from '../config/install';
 import { getPool } from '../data/models/unified-database';
 import { ExtensionCatalogRepository } from '../data/repositories/extension-catalog-repository';
@@ -25,8 +24,11 @@ import { installSourceDeps } from './fetchers';
 import { readInstallRecord } from './install-record';
 import { buildInstallPlan } from './plan';
 import { InstallPlanRepository, type StoredInstallPlan } from './plan-repository';
+import { assertIngestEnabled } from './policy';
 import { resolveInstallSource } from './resolve';
-import { isChoices, SOURCE_SCHEMES, sourceKindOf, type InstallSource, type SourceDeps, type SourceRequest } from './source';
+import { isChoices, SOURCE_SCHEMES, sourceKindOf, type InstallSource, type SourceDeps, type SourceRequest, type UploadedFile } from './source';
+import { templateUrl } from './template-source';
+import { uploadUrl } from './upload-source';
 import type { InstallChoices, PlanComponent, StoredSourceRequest } from './types';
 
 const logger = createLogger('InstallService');
@@ -44,6 +46,10 @@ export interface InstallTarget {
     shared?: StoredExtension;
     /** 설치된 확장의 업데이트 */
     extensionId?: string;
+    /** 관리자가 등록한 카탈로그 항목 — 이름과 실행 인자를 정한다 */
+    template?: { id: string; name: string; args?: Readonly<Record<string, string | number | boolean>> };
+    /** 올린 스킬 파일 */
+    file?: UploadedFile;
     /** 후보 목록에서 고른 이름·경로 */
     choice?: string;
     path?: string;
@@ -101,6 +107,15 @@ export class InstallService {
             if (!source || !source.enabled) throw new InstallError('CATALOG_SOURCE_NOT_FOUND', '카탈로그 원본을 찾지 못했습니다');
             return { ...base, isAdmin: false, url: source.url, address: target.choice ? `${target.choice}@${source.alias ?? source.name ?? source.url}` : source.url, catalogSubpath: source.source_subpath ?? null };
         }
+        if (target.template) {
+            const { id, name, args = {} } = target.template;
+            const url = templateUrl(id, Object.fromEntries(Object.entries(args).map(([k, v]) => [k, String(v)])));
+            return { ...base, url, address: templateUrl(id, {}), choice: name };
+        }
+        if (target.file) {
+            const url = uploadUrl(target.file);
+            return { ...base, url, address: url, file: target.file };
+        }
         return this.addressRequest(target.address ?? '', base);
     }
 
@@ -130,9 +145,10 @@ export class InstallService {
 
     /** 원본을 읽는다 — 아무것도 저장하지 않는다 */
     async resolve(target: InstallTarget, actor: InstallActor): Promise<InstallSource | InstallChoices> {
-        if (!EXTENSION_INGEST.enabled) throw new InstallError('EXTENSION_INGEST_DISABLED', '확장 설치가 꺼져 있습니다');
         try {
-            return await resolveInstallSource(this.deps(actor), await this.sourceRequest(target, actor));
+            const req = await this.sourceRequest(target, actor);
+            assertIngestEnabled(req.url);
+            return await resolveInstallSource(this.deps(actor), req);
         } catch (e) {
             throw toInstallError(e);
         }
@@ -166,10 +182,11 @@ export class InstallService {
 
     /** 원본을 읽어 계획을 만든다 — 아무것도 설치하지 않는다 */
     async createPlan(target: InstallTarget, actor: InstallActor): Promise<CreatedPlan> {
-        if (!EXTENSION_INGEST.enabled) throw new InstallError('EXTENSION_INGEST_DISABLED', '확장 설치가 꺼져 있습니다');
         try {
             const deps = this.deps(actor);
-            const source = await resolveInstallSource(deps, await this.sourceRequest(target, actor));
+            const req = await this.sourceRequest(target, actor);
+            assertIngestEnabled(req.url);
+            const source = await resolveInstallSource(deps, req);
             if (isChoices(source)) return { kind: 'choices', choices: source };
             const plan = await buildInstallPlan(this.pool, source, {
                 userId: actor.userId, packages: deps.packages, ...(target.extensionId ? { extensionId: target.extensionId } : {}),

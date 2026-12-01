@@ -98,7 +98,7 @@ function InputField({
         required={mustFill}
         aria-invalid={invalid || undefined}
         aria-describedby={input.description ? `${id}-help` : undefined}
-        placeholder={input.satisfied ? t("saved") : undefined}
+        placeholder={input.defaultValue ?? (input.satisfied ? t("saved") : undefined)}
         onChange={(e) => onValue(input.key, e.target.value)}
         className="bg-app font-mono"
       />

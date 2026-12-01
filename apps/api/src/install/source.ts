@@ -7,6 +7,7 @@ import type { GitFetcher, TreeEntry } from '../agents/git-ingest/git-fetcher';
 import { isNonGitSourceUrl } from '../agents/git-ingest/internal-bundle-fetcher';
 import type { ExtensionManifest, NormalizedMcpServer } from '../agents/git-ingest/extension-manifest-validator';
 import { hasOciScheme } from '../agents/git-ingest/oci-reference';
+import type { McpServerTemplate } from '../runtime-ports/component-stores';
 import type { PackageLookup, PackageReadme } from './package-registry';
 import type { PastedConfig } from './pasted-config';
 import type { RemoteProbe } from './remote-probe';
@@ -52,6 +53,8 @@ export interface InstallSource {
     /** 동봉한 openmake-addon.json 의 권한 — 없으면 undefined(집행 없음) */
     addonPermissions: readonly string[] | undefined;
     addonScope: string | undefined;
+    /** 관리자가 등록한 카탈로그 템플릿 — 실행 명령은 관리자가 정한 것이고 입력 칸도 템플릿이 정한다 */
+    template?: McpServerTemplate;
     /** `CODE: 메시지` */
     warnings: string[];
 }
@@ -78,7 +81,11 @@ export interface SourceRequest {
     within?: string | null;
     /** 붙여 넣은 설정 — 저장하지 않는다 */
     config?: PastedConfig;
+    /** 올린 스킬 파일 — 저장하지 않는다 */
+    file?: UploadedFile;
 }
+
+export interface UploadedFile { name: string; content: string }
 
 /** 원본을 읽는 수단(테스트에서 바꿔 끼운다) */
 export interface SourceDeps {
@@ -90,6 +97,8 @@ export interface SourceDeps {
     probeRemote: RemoteProbe;
     /** 공식 레지스트리의 server.json — 없으면 null */
     registryServer(name: string): Promise<Record<string, unknown> | null>;
+    /** 실행 인자를 채운 카탈로그 템플릿 — 없거나 꺼져 있으면 null */
+    serverTemplate(id: string, args: Readonly<Record<string, string>>): Promise<McpServerTemplate | null>;
 }
 
 export function storedRequest(req: SourceRequest): StoredSourceRequest {
@@ -100,16 +109,22 @@ export function storedRequest(req: SourceRequest): StoredSourceRequest {
 }
 
 /** 파일이 없는 원본의 주소 머리 */
-export const SOURCE_SCHEMES = { npm: 'npm:', pypi: 'pypi:', registry: 'registry:', config: 'config:' } as const;
+export const SOURCE_SCHEMES = { npm: 'npm:', pypi: 'pypi:', registry: 'registry:', config: 'config:', template: 'template:', upload: 'upload:' } as const;
 
-/** 남에게 공개할 수 있는 주소들인가 — 붙여 넣은 설정의 실행 인자와 주소의 `?…` 에는 비밀이 있을 수 있다. 공개하면 요청한 주소도 남에게 간다 */
+/** 사람이 주소로 넣는 것이 아니라 이 서버가 가진 화면에서 오는 원본 — 밖의 코드를 받아 오지 않으므로 원본 정책·확장 받기 설정의 대상이 아니다 */
+const LOCAL_KINDS: ReadonlySet<InstallSourceKind> = new Set(['template', 'upload']);
+export const isLocalSource = (url: string): boolean => LOCAL_KINDS.has(sourceKindOf(url));
+
+/** 남에게 공개할 수 있는 주소들인가 — 올린 파일은 되찾을 수 없고, 붙여 넣은 설정의 실행 인자와 주소의 `?…` 에는 비밀이 있을 수 있다. 공개하면 요청한 주소도 남에게 간다 */
 export const isShareableSource = (...urls: ReadonlyArray<string | null | undefined>): boolean =>
-    urls.every((url) => !url || (!url.startsWith(SOURCE_SCHEMES.config) && !url.includes('?')));
+    urls.every((url) => !url || (!url.startsWith(SOURCE_SCHEMES.config) && !url.startsWith(SOURCE_SCHEMES.upload) && !url.includes('?')));
 
 export function sourceKindOf(url: string): InstallSourceKind {
     if (url.startsWith(SOURCE_SCHEMES.npm) || url.startsWith(SOURCE_SCHEMES.pypi)) return 'package';
     if (url.startsWith(SOURCE_SCHEMES.registry)) return 'registry';
     if (url.startsWith(SOURCE_SCHEMES.config)) return 'config';
+    if (url.startsWith(SOURCE_SCHEMES.template)) return 'template';
+    if (url.startsWith(SOURCE_SCHEMES.upload)) return 'upload';
     if (url.startsWith('internal://')) return 'internal';
     if (url.startsWith('local://')) return 'local';
     if (hasOciScheme(url)) return 'oci';

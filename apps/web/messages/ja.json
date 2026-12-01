@@ -836,13 +836,10 @@
       "instructionsPlaceholder": "このスキルが実行する作業を詳しく記述してください..."
     },
     "upload": {
-      "fileRequired": "ファイルを選択してください。",
-      "successDetail": "アップロード完了: {id} v{version}",
-      "success": "アップロード完了",
-      "failed": "アップロード失敗: {error}",
+      "failed": "ファイルを読み取れませんでした。",
       "hint": ".SKILL または .md YAML frontmatter ファイルをアップロードします。（最大 256KB）",
       "fileLabel": "ファイル選択",
-      "submit": "アップロード"
+      "submit": "次へ"
     },
     "auto": {
       "purposeRequired": "目的を入力してください。",
@@ -1472,8 +1469,6 @@
     "kindServer": "サーバー",
     "installed": "インストール済み",
     "install": "インストール",
-    "installError": "インストールに失敗しました。もう一度お試しください。",
-    "credentialsTitle": "インストールするには認証情報を入力してください",
     "cancel": "キャンセル",
     "installAnother": "追加インストール",
     "optionalTag": "(任意)",
@@ -2898,7 +2893,15 @@
       "ORG_SCOPE_WILL_STAY_PRIVATE": "組織向けの拡張ですが、アクティブな組織がありません。インストールすると自分専用になります。",
       "ORG_SCOPE_NOT_SHAREABLE": "組織向けの拡張ですが、アドレスに値(?…)が含まれているため、組織には公開しません。",
       "ORG_SCOPE_PUBLISHED": "アクティブな組織の拡張ギャラリーに公開しました。",
-      "ORG_SCOPE_NO_ACTIVE_ORG": "組織向けの拡張ですが、アクティブな組織がないか変わったため、自分専用としてインストールしました。"
+      "ORG_SCOPE_NO_ACTIVE_ORG": "組織向けの拡張ですが、アクティブな組織がないか変わったため、自分専用としてインストールしました。",
+      "TEMPLATE_NOT_FOUND": "このカタログ項目が見つかりません。管理者が無効にしたか削除した可能性があります。",
+      "TEMPLATE_INPUT_INVALID": "この項目の設定値が正しくありません。不足している値や使えない値がないか確認してください。",
+      "TEMPLATE_TRANSPORT_UNSUPPORTED": "この項目はサポートが終了した接続方式（SSE）を使うため、インストールできません。",
+      "TEMPLATE_NOT_ALLOWED": "組織で許可されていないカタログ項目です。",
+      "SKILL_FILE_TOO_LARGE": "スキルファイルが大きすぎます。",
+      "SKILL_FILE_INVALID": "スキルファイルを読み取れません。先頭の設定（YAML）に名前と説明があるか確認してください。",
+      "UPLOAD_NOT_STORED": "アップロードしたファイルは保存されないため、再確認できません。スキルライブラリからもう一度アップロードしてください。",
+      "SKILL_MCP_BUNDLES_IGNORED": "スキルに書かれた MCP サーバーには接続しません。必要な場合は別途インストールしてください（{detail}）。"
     }
   },
   "mcpInstances": {

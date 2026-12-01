@@ -1,7 +1,7 @@
 /**
  * MCP 서버 spawn 환경 정책 — 사용자 입력 env 가 런타임·패키지 관리자·동적 로더를 제어하지 못하게 한다.
  *
- * 카탈로그 등록(from-catalog)·env 교체(updateEnv)에서 입력을 거부하고, 실행기(호스트 spawn·docker
+ * 카탈로그 설치·env 교체(updateEnv)에서 입력을 거부하고, 실행기(호스트 spawn·docker
  * 샌드박스)에서도 한 번 더 걷어낸다(심층 방어 — 과거에 저장된 행도 막는다). 2026-10-09 점검 ④.
  *
  * HOME 은 포함하지 않는다 — 카탈로그 env_schema default 가 readonly 샌드박스의 캐시 경로로 쓴다.

@@ -7,7 +7,7 @@ import { NoticeList } from "@/components/install/install-messages";
 import { Button } from "@/components/ui/primitives";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
-import { installedLabels, isShareable, parseNotice, versionLabel, type InstallTarget } from "@/lib/install-plan";
+import { installedLabels, canRefetch, isShareable, parseNotice, versionLabel, type InstallTarget } from "@/lib/install-plan";
 import { useAppStore } from "@/lib/store";
 import type { ExtensionComponents, ExtensionVisibility, UserExtension } from "../types";
 import { DeploymentModeBadge } from "./extension-deployment-badge";
@@ -271,19 +271,21 @@ export function InstalledExtensions({
                     )}
                   </Button>
                 )}
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={t("update.checkAria")}
-                  disabled={check?.state === "checking"}
-                  onClick={() => void checkUpdate(ext.id)}
-                >
-                  {check?.state === "checking" ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <RefreshCw className="h-4 w-4" />
-                  )}
-                </Button>
+                {canRefetch(ext.manifest?.sourceKind) && (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={t("update.checkAria")}
+                    disabled={check?.state === "checking"}
+                    onClick={() => void checkUpdate(ext.id)}
+                  >
+                    {check?.state === "checking" ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <RefreshCw className="h-4 w-4" />
+                    )}
+                  </Button>
+                )}
                 <Button
                   variant="ghost"
                   size="icon"
@@ -323,12 +325,14 @@ export function InstalledExtensions({
                         onExtensions((list) => list.map((e) => (e.id === ext.id ? { ...e, ...patch } : e)))
                       }
                     />
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                      <Button variant="outline" size="sm" onClick={() => onInstall({ extensionId: ext.id })}>
-                        {t("manageComponents")}
-                      </Button>
-                      <p className="min-w-0 flex-1 text-xs text-muted">{t("manageHint")}</p>
-                    </div>
+                    {canRefetch(ext.manifest?.sourceKind) && (
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                        <Button variant="outline" size="sm" onClick={() => onInstall({ extensionId: ext.id })}>
+                          {t("manageComponents")}
+                        </Button>
+                        <p className="min-w-0 flex-1 text-xs text-muted">{t("manageHint")}</p>
+                      </div>
+                    )}
                   </>
                 ) : (
                   <p className="text-xs text-muted">{t("detailFailed")}</p>

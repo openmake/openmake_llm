@@ -7,6 +7,7 @@
  * @module install/types
  */
 import type { ExtensionPermissionState } from '../config/addon-permissions';
+import type { SkillToolBinding } from '../runtime-ports/component-stores';
 
 export type InstallComponentKind = 'skill' | 'agent' | 'mcp';
 
@@ -48,6 +49,7 @@ export interface PlanSkill extends PlanComponentBase {
     content: string;
     category: string;
     manifest: { version: string; rawYaml: string; checksum: string };
+    toolBindings: SkillToolBinding[];
     manifestMeta: Record<string, unknown>;
     assets: PlanAsset[];
 }
@@ -71,6 +73,8 @@ export interface PlanMcpInput {
     required: boolean;
     /** 이미 값이 있다(업데이트에서 저장된 값 유지, 붙여 넣은 설정에 들어 있던 값) — 비워 두어도 된다 */
     satisfied: boolean;
+    /** 비워 두면 쓰는 값 */
+    defaultValue?: string;
 }
 
 export type McpTransport = 'stdio' | 'streamable-http';
@@ -92,11 +96,13 @@ export interface PlanMcpServer extends PlanComponentBase {
     sandboxNetwork: 'full' | 'none';
     nameCandidates: string[];
     manifestMeta: Record<string, unknown>;
+    /** 카탈로그 템플릿으로 설치하는 서버 */
+    catalogTemplateId: string | null;
 }
 
 export type PlanComponent = PlanSkill | PlanAgent | PlanMcpServer;
 
-export type InstallSourceKind = 'git' | 'archive' | 'internal' | 'local' | 'oci' | 'package' | 'remote' | 'registry' | 'config';
+export type InstallSourceKind = 'git' | 'archive' | 'internal' | 'local' | 'oci' | 'package' | 'remote' | 'registry' | 'config' | 'template' | 'upload';
 
 /** 업데이트 때 같은 원본을 다시 찾는 값 — 사람이 고른 것까지 포함한다. 자격증명은 저장하지 않는다 */
 export interface StoredSourceRequest {

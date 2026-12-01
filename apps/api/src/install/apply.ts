@@ -53,6 +53,7 @@ export interface AppliedInstall {
 
 const STATE_SOURCE: Readonly<Record<InstallSourceKind, AddonSource>> = {
     git: 'git', archive: 'zip', internal: 'marketplace', local: 'local', oci: 'oci', package: 'git', remote: 'git', registry: 'git', config: 'git',
+    template: 'marketplace', upload: 'zip',
 };
 
 const stale = (why: string): InstallError => new InstallError('INSTALL_PLAN_STALE', `${why} — 설치 내용을 다시 확인하세요`);
@@ -127,6 +128,9 @@ function collectEnv(
                 env[input.key] = `\${${input.key}}`;
             } else if (input.required && !input.satisfied) {
                 missing.push({ componentId: s.id, key: input.key });
+            } else if (input.defaultValue !== undefined && !keep.has(input.key)) {
+                env[input.key] = input.defaultValue;
+                if (input.sensitive) sensitiveKeys.add(input.key);
             }
         }
         out.set(s.id, { env, sensitiveKeys: [...sensitiveKeys], keepEnvKeys: [...keep], entered });
@@ -198,6 +202,7 @@ function skillInput(ctx: WriteContext, c: PlanSkill): InstalledSkillInput {
     return {
         extensionId: ctx.extensionId, componentId: c.id, name: c.name, description: c.description, content: c.content, category: c.category,
         createdBy: ctx.userId, status: ctx.activate ? 'active' : 'draft', manifestMeta: c.manifestMeta, manifest: c.manifest,
+        toolBindings: c.toolBindings,
         assets: c.assets.map((a) => ({ relPath: a.relPath, contentType: a.contentType, content: Buffer.from(a.content) })),
     };
 }
@@ -232,7 +237,8 @@ async function writeServers(ctx: WriteContext): Promise<void> {
         const input = {
             extensionId: ctx.extensionId, userId: ctx.userId, serverKey: c.serverKey, transportType: c.transport,
             command: c.command, args: c.transport === 'stdio' ? c.args : null, url: c.url,
-            env: values.env, sensitiveKeys: values.sensitiveKeys, sandboxNetwork: c.sandboxNetwork, manifestMeta: c.manifestMeta, activate: ctx.activate,
+            env: values.env, sensitiveKeys: values.sensitiveKeys, sandboxNetwork: c.sandboxNetwork, manifestMeta: c.manifestMeta, catalogTemplateId: c.catalogTemplateId,
+            activate: ctx.activate,
         };
         // 그대로인 서버는 쓰지 않는다
         if (row && (c.change !== 'same' || values.entered || row.status !== 'active')) {

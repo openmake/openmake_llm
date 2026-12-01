@@ -1,5 +1,5 @@
 /**
- * MCP 카탈로그 / from-catalog / instance Zod 스키마.
+ * MCP 카탈로그 / instance Zod 스키마.
  *
  */
 import { z } from 'zod';
@@ -24,18 +24,6 @@ export const McpCatalogTemplateSchema = z.object({
     tool_allowlist: z.array(z.string()).nullable().optional(),
 });
 export type McpCatalogTemplate = z.infer<typeof McpCatalogTemplateSchema>;
-
-export const McpFromCatalogPayloadSchema = z.object({
-    template_id: z.string().min(1).max(C.TEMPLATE_ID_MAX),
-    name: z.string().min(1).max(C.NAME_MAX).regex(/^[a-zA-Z0-9_-]+$/, {
-        message: 'name 은 영숫자/언더스코어/하이픈만 허용',
-    }),
-    visibility: McpVisibilitySchema.default('user_private'),
-    args: z.record(z.string(), z.unknown()).default({}),
-    env: z.record(z.string(), z.string()).default({}),
-    auto_spawn: z.boolean().default(true),
-});
-export type McpFromCatalogPayload = z.infer<typeof McpFromCatalogPayloadSchema>;
 
 export const McpInstanceStatusSchema = z.enum(['starting', 'running', 'stopped', 'crashed']);
 export type McpInstanceStatus = z.infer<typeof McpInstanceStatusSchema>;

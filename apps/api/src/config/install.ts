@@ -43,6 +43,9 @@ export const INSTALL_INPUT_MAX_CHARS = 8192;
 /** 주소 입력 상한 — 붙여넣은 설정 JSON 까지 받는다 */
 export const INSTALL_ADDRESS_MAX_CHARS = 20_000;
 
+/** 올린 스킬 파일이 계획 안에서 갖는 이름 */
+export const UPLOADED_SKILL_PATH = 'SKILL.md';
+
 /** 채팅의 설치 도구 이름 */
 export const INSTALL_TOOL_NAME = 'install_extension';
 

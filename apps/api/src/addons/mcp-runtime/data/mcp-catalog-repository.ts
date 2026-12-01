@@ -3,10 +3,6 @@
  *
  * 핵심 동작:
  *   - listCatalog(): 활성화된 전체 템플릿 반환 (제한 없음)
- *   - createFromCatalog: 카탈로그 템플릿 + 사용자 입력 args/env → mcp_servers INSERT
- *     - args_schema 의 properties 기반 render → mcp_servers.args (JSONB)
- *     - env_schema 의 secret=true 필드는 token-crypto AES-256-GCM 암호화 (v1:...)
- *     - url_template 의 {key} → 사용자 args 로 substitute
  *   - listUserServers: 본인 + global visibility 서버 반환 (env 는 응답 시 *** 마스킹)
  *   - recordInstanceTransition: lifecycle-supervisor (Phase 7) 가 호출
  *
@@ -14,29 +10,20 @@
 import type { Pool } from 'pg';
 import { disabledCatalogTemplateIds } from '../../../addon-host/pack-catalog';
 import { encryptToken, decryptToken } from '../../../utils/token-crypto';
-import { createLogger } from '../../../utils/logger';
 import { SQL_RESULT_LIMITS } from '../../../config/http-data-limits';
 import { isControlEnvKey, McpCatalogInputError } from '../../../security/spawn-env-policy';
-import { validateCatalogInput } from './mcp-catalog-input';
 import {
-    applyEnvDefaults,
-    encryptEnv,
     isPidAlive,
     SERVER_INSTANCE_METRICS_SQL,
     USER_INSTANCES_SUMMARY_SQL,
     maskEnv,
-    renderArgs,
-    renderUrl,
     type UserMcpServerRow,
 } from './mcp-catalog-helpers';
 import type {
     McpCatalogTemplate,
-    McpFromCatalogPayload,
     McpInstance,
     McpInstanceStatus,
 } from '../schemas/mcp-catalog.schema';
-
-const logger = createLogger('McpCatalogRepository');
 
 export type { UserMcpServerRow } from './mcp-catalog-helpers';
 
@@ -110,48 +97,6 @@ export class McpCatalogRepository {
         return result.rows[0] ?? null;
     }
 
-    async createFromCatalog(
-        payload: McpFromCatalogPayload,
-        template: McpCatalogTemplate,
-        userId: string,
-    ): Promise<UserMcpServerRow> {
-        validateCatalogInput(template, payload);
-        const id = `mcp_${userId}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-        const args = renderArgs(template, payload.args);
-        const env = encryptEnv(template, applyEnvDefaults(template, payload.env));
-        const url = renderUrl(template, payload.args);
-        // command_template 의 첫 토큰만 command 컬럼에 저장 (예: "npx -y firecrawl-mcp" → "npx").
-        // 나머지 토큰은 renderArgs 가 args 로 분리. child_process.spawn 은 command 가 단일 실행파일이어야 함.
-        const commandOnly = template.transport_type === 'stdio'
-            ? ((template.command_template ?? '').split(/\s+/).filter(Boolean)[0] ?? null)
-            : null;
-
-        const result = await this.pool.query<UserMcpServerRow>(
-            `INSERT INTO mcp_servers
-             (id, user_id, name, transport_type, command, args, env, url,
-              visibility, catalog_template_id, auto_spawn, enabled, created_at, updated_at)
-             VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9, $10, $11, TRUE, NOW(), NOW())
-             RETURNING id, user_id, name, transport_type, command, args, env, url,
-                       visibility, catalog_template_id, auto_spawn, enabled,
-                       created_at::text, updated_at::text`,
-            [
-                id,
-                userId,
-                payload.name,
-                template.transport_type,
-                commandOnly,
-                JSON.stringify(args),
-                JSON.stringify(env),
-                url,
-                payload.visibility,
-                template.id,
-                payload.auto_spawn,
-            ],
-        );
-        logger.info(`사용자 MCP 서버 등록: ${id} (template=${template.id}, user=${userId})`);
-        return maskEnv(result.rows[0]!);
-    }
-
     async deleteUserServer(serverId: string, userId: string, isAdmin: boolean): Promise<boolean> {
         const where = isAdmin ? 'id = $1' : 'id = $1 AND user_id = $2';
         const params = isAdmin ? [serverId] : [serverId, userId];
@@ -166,7 +111,7 @@ export class McpCatalogRepository {
      * (허용 키 = 카탈로그 env_schema.properties ∪ 기존 env 키): 임의 키를 넣어 spawn 환경을
      * 오염시키는 경로를 차단하기 위함.
      *
-     * secret 판정은 createFromCatalog 의 encryptEnv 와 같은 기준(env_schema.secret)에 더해
+     * secret 판정은 env_schema.secret 에 더해
      * **기존 값이 이미 암호문(v1:)이면 secret 으로 간주**한다 — 템플릿이 없거나(수동 등록)
      * 스키마가 바뀐 서버에서 암호문이 평문으로 격하되는 것을 막는다.
      *

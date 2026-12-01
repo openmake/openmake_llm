@@ -5,11 +5,12 @@
  * @module install/plan-skills
  */
 import { createHash } from 'crypto';
+import { isDeepStrictEqual } from 'util';
 import { discoverMarkdownComponents, discoverSkillPaths, symlinkedSkillPaths } from '../agents/git-ingest/extension-discovery';
 import { commandFileToSkillMarkdown } from '../agents/git-ingest/plugin-component-compat';
 import { INSTALL_PLAN, UNVERSIONED } from '../config/install';
 import { SKILL_ASSET_LIMITS } from '../config/skill-compat';
-import { installedSkillFingerprint, type InstalledSkillRow } from '../runtime-ports/component-stores';
+import { installedSkillFingerprint, type InstalledSkillRow, type SkillToolBinding } from '../runtime-ports/component-stores';
 import { publicSourceUrl } from '../services/extensions/source-policy';
 import { capListed, componentProblem, defaultSelected, keptNotes, mapConcurrent, readBody, toNotice, type PlanContext } from './plan-context';
 import { assetContentType, assetFiles, assetIndexBlock, assetWarnings, isTextContent, selectAssets, type AssetPick, type AssetSkip } from './skill-assets';
@@ -60,6 +61,12 @@ function compatNotes({ adapted: { report, compat } }: PreparedSkill): InstallNot
     return notes;
 }
 
+/** 스킬 안에 적힌 MCP 서버는 띄우지 않는다 — 서버는 따로 확인하고 설치한다 */
+function bundleNotes({ validation: { manifest } }: PreparedSkill): InstallNotice[] {
+    const names = manifest.mcp_bundles.map((b) => b.server_name).join(', ');
+    return names ? [{ code: 'SKILL_MCP_BUNDLES_IGNORED', message: `스킬에 적힌 MCP 서버(${names})는 연결하지 않습니다 — 필요하면 따로 설치하세요`, detail: names }] : [];
+}
+
 async function loadSkill(ctx: PlanContext, ref: SkillRef): Promise<LoadedSkill> {
     const base = { ...ref, id: componentId(ref) };
     const fallbackName = ref.fromCommand
@@ -69,8 +76,8 @@ async function loadSkill(ctx: PlanContext, ref: SkillRef): Promise<LoadedSkill> 
         const raw = await readBody(ctx, ref.path);
         const content = ref.fromCommand ? commandFileToSkillMarkdown(ref.path, raw).content : raw;
         const warnings: string[] = [];
-        const parsed = await prepareSkillContent(content, ref.path, ctx.source.repo, warnings);
-        return { ...base, parsed, notes: [...warnings.map(toNotice), ...compatNotes(parsed)], problem: null, name: parsed.validation.manifest.name };
+        const parsed = await prepareSkillContent(content, ref.path, ctx.source.repo, warnings, ctx.userId);
+        return { ...base, parsed, notes: [...warnings.map(toNotice), ...compatNotes(parsed), ...bundleNotes(parsed)], problem: null, name: parsed.validation.manifest.name };
     } catch (e) {
         return { ...base, parsed: null, notes: [], problem: componentProblem(e), name: fallbackName };
     }
@@ -132,6 +139,13 @@ export async function planSkills(ctx: PlanContext): Promise<PlanSkill[]> {
     return loaded.map((s) => toPlanSkill(ctx, s, assets.get(s.id) ?? [], rows.get(s.id) ?? null));
 }
 
+/** 도구 사용 규칙 — 같은 도구는 먼저 적힌 것, 이름순(저장된 것과 견준다) */
+function declaredBindings(declared: ReadonlyArray<{ tool_name: string; mode: SkillToolBinding['mode']; args_schema?: Record<string, unknown> }>): SkillToolBinding[] {
+    const byTool = new Map<string, SkillToolBinding>();
+    for (const b of declared) if (!byTool.has(b.tool_name)) byTool.set(b.tool_name, { toolName: b.tool_name, mode: b.mode, argsSchema: b.args_schema ?? null });
+    return [...byTool.values()].sort((a, b) => Buffer.compare(Buffer.from(a.toolName), Buffer.from(b.toolName)));
+}
+
 function toPlanSkill(ctx: PlanContext, s: LoadedSkill, assets: PlanAsset[], row: InstalledSkillRow | null): PlanSkill {
     const manifest = s.parsed?.validation.manifest;
     const adapted = s.parsed?.adapted;
@@ -141,6 +155,7 @@ function toPlanSkill(ctx: PlanContext, s: LoadedSkill, assets: PlanAsset[], row:
     const fingerprint = installedSkillFingerprint({
         description, content, assets: assets.map((a) => ({ relPath: a.relPath, content: Buffer.from(a.content, 'utf8') })),
     });
+    const toolBindings = declaredBindings(manifest?.tool_bindings ?? []);
     const archived = row?.status === 'archived';
     const state = { declared: ctx.source.isDeclared(s.path) && !blockedRun, blocked: !!s.problem, row: row ? { archived } : null };
     return {
@@ -154,11 +169,13 @@ function toPlanSkill(ctx: PlanContext, s: LoadedSkill, assets: PlanAsset[], row:
         selected: defaultSelected(ctx, s.id, state),
         ...(s.problem ? { blocked: s.problem } : {}),
         notes: [...s.notes, ...keptNotes(state)],
-        change: !row ? 'new' : row.fingerprint === fingerprint && row.name === s.name && !archived ? 'same' : 'changed',
+        change: !row ? 'new'
+            : row.fingerprint === fingerprint && row.name === s.name && isDeepStrictEqual(row.toolBindings, toolBindings) && !archived ? 'same' : 'changed',
         existingId: row?.id ?? null,
         content,
         category: manifest?.category ?? 'general',
         manifest: { version: manifest?.version ?? UNVERSIONED, rawYaml: s.parsed?.validation.raw_yaml ?? '', checksum: sha256(content) },
+        toolBindings,
         manifestMeta: adapted ? {
             version: '1.0',
             source: 'extension',

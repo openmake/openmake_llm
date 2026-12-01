@@ -836,13 +836,10 @@
       "instructionsPlaceholder": "详细描述该技能要执行的操作..."
     },
     "upload": {
-      "fileRequired": "请选择文件。",
-      "successDetail": "上传完成：{id} v{version}",
-      "success": "上传完成",
-      "failed": "上传失败：{error}",
+      "failed": "无法读取文件。",
       "hint": "上传 .SKILL 或 .md YAML frontmatter 文件。（最大 256KB）",
       "fileLabel": "选择文件",
-      "submit": "上传"
+      "submit": "下一步"
     },
     "auto": {
       "purposeRequired": "请输入目的。",
@@ -1472,8 +1469,6 @@
     "kindServer": "服务器",
     "installed": "已安装",
     "install": "安装",
-    "installError": "安装失败，请重试。",
-    "credentialsTitle": "请输入凭据以安装",
     "cancel": "取消",
     "installAnother": "再次安装",
     "optionalTag": "（可选）",
@@ -2898,7 +2893,15 @@
       "ORG_SCOPE_WILL_STAY_PRIVATE": "这是组织扩展，但没有当前组织。安装后仅供你个人使用。",
       "ORG_SCOPE_NOT_SHAREABLE": "这是组织扩展，但地址中包含值（?…），因此不会发布到组织。",
       "ORG_SCOPE_PUBLISHED": "已发布到当前组织的扩展库。",
-      "ORG_SCOPE_NO_ACTIVE_ORG": "这是组织扩展，但当前组织不存在或已变更，因此仅为你个人安装。"
+      "ORG_SCOPE_NO_ACTIVE_ORG": "这是组织扩展，但当前组织不存在或已变更，因此仅为你个人安装。",
+      "TEMPLATE_NOT_FOUND": "找不到此目录项。管理员可能已将其关闭或删除。",
+      "TEMPLATE_INPUT_INVALID": "此项的设置值无效。请检查是否有缺失或不可用的值。",
+      "TEMPLATE_TRANSPORT_UNSUPPORTED": "此项使用已不再支持的连接方式（SSE），无法安装。",
+      "TEMPLATE_NOT_ALLOWED": "您的组织不允许使用此目录项。",
+      "SKILL_FILE_TOO_LARGE": "技能文件过大。",
+      "SKILL_FILE_INVALID": "无法读取技能文件。请确认开头的设置（YAML）包含名称和描述。",
+      "UPLOAD_NOT_STORED": "上传的文件不会保存，因此无法再次检查。请从技能库重新上传文件。",
+      "SKILL_MCP_BUNDLES_IGNORED": "不会连接技能中列出的 MCP 服务器。如有需要请单独安装（{detail}）。"
     }
   },
   "mcpInstances": {

@@ -35,7 +35,7 @@ async function draft(manifestMeta: Record<string, unknown> = {}): Promise<string
     const { id } = await mcpServerComponentStore(pool).insertInstalled({
         extensionId: EXT, userId: USER, serverKey: 'pg', name: `pg-${randomUUID().slice(0, 6)}`,
         transportType: 'stdio', command: 'npx', args: ['-y', 'pg-mcp@1.0.0'], url: null,
-        env: { DATABASE_URL: '${USER_DATABASE_URL}' }, sensitiveKeys: ['DATABASE_URL'], sandboxNetwork: 'full',
+        env: { DATABASE_URL: '${USER_DATABASE_URL}' }, sensitiveKeys: ['DATABASE_URL'], sandboxNetwork: 'full', catalogTemplateId: null,
         manifestMeta: { source: 'extension', requiredEnv: ['DATABASE_URL'], envHints: [{ key: 'DATABASE_URL', sensitive: true }], ...manifestMeta },
         activate: false,
     });
@@ -91,7 +91,7 @@ describeOrSkip('승인 대기 MCP 서버', () => {
     it('확장의 네트워크 권한이 닫혀 있으면 원격 서버는 켜지도 승인하지도 않는다 — 다시 승인하면 된다', async () => {
         const { id } = await mcpServerComponentStore(pool).insertInstalled({
             extensionId: EXT, userId: USER, serverKey: 'cloud', name: `cloud-${randomUUID().slice(0, 6)}`, transportType: 'streamable-http',
-            command: null, args: null, url: 'https://mcp.example.com/mcp', env: {}, sensitiveKeys: [], sandboxNetwork: 'full',
+            command: null, args: null, url: 'https://mcp.example.com/mcp', env: {}, sensitiveKeys: [], sandboxNetwork: 'full', catalogTemplateId: null,
             manifestMeta: { source: 'extension' }, activate: false,
         });
         const local = await draft();

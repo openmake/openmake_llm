@@ -7,7 +7,7 @@ import {
     describeMcpServer,
     evaluateMcpServer,
     loadExtensionMcpServerGate,
-    assertMcpServerAllowed,
+    recordMcpServerBlocked,
     resetExtensionMcpServerPolicyState,
     type ExtensionMcpServerPolicyDeps,
     type McpServerSpec,
@@ -19,7 +19,6 @@ import {
     type ExtensionMcpServerRule,
 } from '../../../config/extension-mcp-server-policy';
 import { parseOrgPolicyRows } from '../../org/effective-policy';
-import { ExtensionMcpServerBlockedError } from '../../../errors/extension-mcp-server-blocked.error';
 
 const KEYS = ['EXTENSION_MCP_SERVER_POLICY_ENFORCED', 'EXTENSION_MCP_SERVER_POLICY'] as const;
 const ORIGINAL = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
@@ -321,7 +320,6 @@ describe('정책 해석 — 강제 플래그·fail-closed', () => {
         resetConfig();
         const d = deps();
         expect(await loadExtensionMcpServerGate('u1', d)).toBeNull();
-        await expect(assertMcpServerAllowed({ userId: 'u1', origin: 'catalog', server: () => { throw new Error('평가되면 안 된다'); } }, d)).resolves.toBeUndefined();
         expect(d.loadOrgLayer).not.toHaveBeenCalled();
     });
     it('force = 강제 OFF 여도 같은 판정(미리보기)', async () => {
@@ -348,19 +346,15 @@ describe('정책 해석 — 강제 플래그·fail-closed', () => {
         expect(gate!.evaluate(stdio('npx bad'))).toMatchObject({ allowed: false, reason: 'DENIED', scope: 'organization' });
         expect(gate!.evaluate(stdio('npx good')).allowed).toBe(true);
     });
-    it('assert — 거절은 403 + 감사(식별 문자열만)', async () => {
+    it('거절 기록 — 감사에는 식별 문자열만, 감사가 실패해도 거절은 그대로', async () => {
         enforce('{"deny":[{"type":"url","url":"https://evil.com"}]}');
         const d = deps();
-        const err = await assertMcpServerAllowed({ userId: 'u1', origin: 'git-ingest', server: { name: 's', ...remote('https://evil.com/mcp?token=SECRET') } }, d).catch((e) => e);
-        expect(err).toBeInstanceOf(ExtensionMcpServerBlockedError);
-        expect(err.statusCode).toBe(403);
-        expect(err.message).toMatch(/^EXTENSION_MCP_SERVER_BLOCKED: /);
-        expect(err.message).not.toContain('SECRET');
-        expect(d.audit).toHaveBeenCalledWith('u1', 'git-ingest', expect.objectContaining({ reason: 'DENIED', server: 'https://evil.com/mcp', name: 's' }));
-    });
-    it('감사 실패는 거절을 바꾸지 않는다', async () => {
-        enforce('{"allow":[]}');
-        await expect(assertMcpServerAllowed({ origin: 'catalog', server: stdio('npx x') }, deps({ audit: jest.fn(async () => { throw new Error('x'); }) })))
-            .rejects.toBeInstanceOf(ExtensionMcpServerBlockedError);
+        const verdict = (await loadExtensionMcpServerGate('u1', d))!.evaluate({ name: 's', ...remote('https://evil.com/mcp?token=SECRET') });
+        if (verdict.allowed) throw new Error('막혀야 한다');
+        const expected = { reason: 'DENIED', server: 'https://evil.com/mcp', name: 's' };
+        expect(await recordMcpServerBlocked('u1', 'extension-install', verdict, d)).toMatchObject(expected);
+        expect(d.audit).toHaveBeenCalledWith('u1', 'extension-install', expect.objectContaining(expected));
+        expect(JSON.stringify(d.audit.mock.calls)).not.toContain('SECRET');
+        await expect(recordMcpServerBlocked('u1', 'extension-install', verdict, deps({ audit: jest.fn(async () => { throw new Error('x'); }) }))).resolves.toMatchObject(expected);
     });
 });

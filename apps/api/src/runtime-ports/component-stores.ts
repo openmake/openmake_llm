@@ -55,6 +55,8 @@ export interface ImportedSkillRow {
     manifest_meta: Record<string, unknown>;
 }
 
+export interface SkillToolBinding { toolName: string; mode: 'required' | 'allowed' | 'denied'; argsSchema: Record<string, unknown> | null }
+
 /** 설치 엔진(`install/`)이 저장하는 스킬 하나 — 본문은 검토한 최종본(적응·번들 안내 포함)이다 */
 export interface InstalledSkillInput {
     extensionId: string;
@@ -69,6 +71,8 @@ export interface InstalledSkillInput {
     status: 'active' | 'draft';
     manifestMeta: Record<string, unknown>;
     manifest: { version: string; rawYaml: string; checksum: string };
+    /** 스킬이 선언한 도구 사용 규칙 — 교체하면 새 선언으로 바뀐다 */
+    toolBindings: readonly SkillToolBinding[];
     assets: ReadonlyArray<{ relPath: string; contentType: string; content: Buffer }>;
 }
 
@@ -94,6 +98,8 @@ export interface InstalledSkillRow {
     componentId: string | null;
     /** 내용 지문(설명·본문·번들 파일) — `installedSkillFingerprint` 와 같은 식 */
     fingerprint: string;
+    /** 저장된 도구 사용 규칙(도구 이름순) */
+    toolBindings: SkillToolBinding[];
 }
 
 export interface SkillComponentStore extends ExtensionLinkedStore {
@@ -125,6 +131,29 @@ export interface CatalogTemplateInstall {
     /** 이전 판의 연결 필드 — 관리자가 고치지 않은 행을 지금 판으로 이관할 때 비교한다 */
     supersedes?: ReadonlyArray<{ transportType: 'stdio' | 'sse' | 'streamable-http'; commandTemplate?: string; urlTemplate?: string }>;
     defaultEnabled: boolean;
+}
+
+/** 카탈로그 템플릿이 받는 접속 값 한 칸 */
+export interface McpTemplateInput {
+    key: string;
+    title?: string;
+    description?: string;
+    sensitive: boolean;
+    required: boolean;
+    /** 비워 두면 쓰는 값 */
+    defaultValue?: string;
+}
+
+/** 실행 인자를 채운 카탈로그 템플릿 — 이대로 저장되고 실행된다 */
+export interface McpServerTemplate {
+    id: string;
+    displayName: string;
+    description: string;
+    transport: 'stdio' | 'sse' | 'streamable-http';
+    command: string | null;
+    args: string[];
+    url: string | null;
+    inputs: McpTemplateInput[];
 }
 
 /** MCP 서버 정책 미리보기(§8-3)가 판정하는 연결 설정 — env 는 읽지 않는다 */
@@ -173,6 +202,8 @@ export interface InstalledMcpServerInput {
     sensitiveKeys: readonly string[];
     sandboxNetwork: 'full' | 'none';
     manifestMeta: Record<string, unknown>;
+    /** 카탈로그 템플릿으로 설치한 서버 — 도구 노출 범위·접속 값 교체·통합 연결이 이 값으로 찾는다 */
+    catalogTemplateId: string | null;
     /** true = 설치 확인이 곧 승인(바로 사용), false = draft(사용자 확인 없이 들어온 설치) */
     activate: boolean;
 }
@@ -230,6 +261,8 @@ export interface McpServerComponentStore extends ExtensionLinkedStore {
     restoreNetworkForExtension(extensionId: string): Promise<number>;
     listExportCandidates(userId: string): Promise<ExportMcpServer[]>;
     getForExport(userId: string, ids: readonly string[]): Promise<ExportMcpServer[]>;
+    /** 켜져 있는 카탈로그 템플릿을 실행 인자까지 채워 돌려준다 — 없거나 꺼져 있으면 null. 잘못된 인자는 McpCatalogInputError */
+    renderCatalogTemplate?(id: string, args: Readonly<Record<string, string>>): Promise<McpServerTemplate | null>;
     /** 팩 카탈로그 템플릿 — 이미 있는 행(관리자 수정 포함)은 덮어쓰지 않는다 */
     installCatalogTemplate(template: CatalogTemplateInstall): Promise<void>;
     /**

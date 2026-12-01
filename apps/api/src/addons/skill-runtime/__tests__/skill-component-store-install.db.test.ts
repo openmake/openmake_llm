@@ -25,6 +25,7 @@ const input = (over: Partial<InstalledSkillInput> = {}): InstalledSkillInput => 
     status: 'active',
     manifestMeta: { version: '1.0', source: 'install' },
     manifest: { version: '1.0.0', rawYaml: 'name: alpha\n', checksum: 'c1' },
+    toolBindings: [],
     // 대소문자·기호가 섞인 경로 — 지문의 정렬이 로케일이 아니라 바이트순이어야 한다
     assets: [
         { relPath: 'scripts/run.sh', contentType: 'text/x-shellscript', content: Buffer.from('echo 1\n') },
@@ -63,7 +64,7 @@ describeOrSkip('skillComponentStore — 설치 연산', () => {
         const { id } = await store.insertInstalled(input());
         const rows = await store.listInstalled(EXT);
         expect(rows).toEqual([{
-            id, name: 'alpha', status: 'active', componentId: 'skill:skills/alpha/SKILL.md', fingerprint: installedSkillFingerprint(input()),
+            id, name: 'alpha', status: 'active', componentId: 'skill:skills/alpha/SKILL.md', fingerprint: installedSkillFingerprint(input()), toolBindings: [],
         }]);
         const manifest = (await pool.query(`SELECT version, prompt_md, checksum FROM skill_manifests WHERE id = $1`, [id])).rows;
         expect(manifest).toEqual([{ version: '1.0.0', prompt_md: '# alpha\n\n본문', checksum: 'c1' }]);

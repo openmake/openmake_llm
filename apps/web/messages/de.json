@@ -836,13 +836,10 @@
       "instructionsPlaceholder": "Beschreiben Sie ausführlich, was dieser Skill tun soll…"
     },
     "upload": {
-      "fileRequired": "Wählen Sie eine Datei aus.",
-      "successDetail": "Upload abgeschlossen: {id} v{version}",
-      "success": "Upload abgeschlossen",
-      "failed": "Upload fehlgeschlagen: {error}",
+      "failed": "Die Datei konnte nicht gelesen werden.",
       "hint": "Laden Sie eine .SKILL- oder .md-Datei mit YAML-Frontmatter hoch. (max. 256 KB)",
       "fileLabel": "Datei auswählen",
-      "submit": "Hochladen"
+      "submit": "Weiter"
     },
     "auto": {
       "purposeRequired": "Geben Sie einen Zweck ein.",
@@ -1472,8 +1469,6 @@
     "kindServer": "Server",
     "installed": "Installiert",
     "install": "Installieren",
-    "installError": "Installation fehlgeschlagen. Bitte versuchen Sie es erneut.",
-    "credentialsTitle": "Anmeldedaten zur Installation eingeben",
     "cancel": "Abbrechen",
     "installAnother": "Weiteren installieren",
     "optionalTag": "(optional)",
@@ -2898,7 +2893,15 @@
       "ORG_SCOPE_WILL_STAY_PRIVATE": "Dies ist eine Organisationserweiterung, Sie haben aber keine aktive Organisation. Sie wird nur für Sie installiert.",
       "ORG_SCOPE_NOT_SHAREABLE": "Dies ist eine Organisationserweiterung, aber ihre Adresse enthält einen Wert (?…). Sie wird daher nicht in Ihrer Organisation veröffentlicht.",
       "ORG_SCOPE_PUBLISHED": "In der Erweiterungsgalerie Ihrer aktiven Organisation veröffentlicht.",
-      "ORG_SCOPE_NO_ACTIVE_ORG": "Dies ist eine Organisationserweiterung, die aktive Organisation fehlt aber oder hat sich geändert. Sie wurde nur für Sie installiert."
+      "ORG_SCOPE_NO_ACTIVE_ORG": "Dies ist eine Organisationserweiterung, die aktive Organisation fehlt aber oder hat sich geändert. Sie wurde nur für Sie installiert.",
+      "TEMPLATE_NOT_FOUND": "Dieser Katalogeintrag wurde nicht gefunden. Möglicherweise wurde er von einem Administrator deaktiviert oder entfernt.",
+      "TEMPLATE_INPUT_INVALID": "Die Einstellungen für diesen Eintrag sind ungültig. Prüfen Sie, ob Werte fehlen oder nicht zulässig sind.",
+      "TEMPLATE_TRANSPORT_UNSUPPORTED": "Dieser Eintrag verwendet eine nicht mehr unterstützte Verbindungsart (SSE) und kann nicht installiert werden.",
+      "TEMPLATE_NOT_ALLOWED": "Ihre Organisation erlaubt diesen Katalogeintrag nicht.",
+      "SKILL_FILE_TOO_LARGE": "Die Skill-Datei ist zu groß.",
+      "SKILL_FILE_INVALID": "Die Skill-Datei kann nicht gelesen werden. Prüfen Sie, ob die Einstellungen am Anfang (YAML) Name und Beschreibung enthalten.",
+      "UPLOAD_NOT_STORED": "Hochgeladene Dateien werden nicht gespeichert und können nicht erneut geprüft werden. Laden Sie die Datei in der Skill-Bibliothek erneut hoch.",
+      "SKILL_MCP_BUNDLES_IGNORED": "Im Skill aufgeführte MCP-Server werden nicht verbunden. Installieren Sie sie bei Bedarf separat ({detail})."
     }
   },
   "mcpInstances": {
