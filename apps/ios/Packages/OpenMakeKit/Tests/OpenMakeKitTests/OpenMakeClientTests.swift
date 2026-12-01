@@ -262,7 +262,7 @@ final class OpenMakeClientTests: XCTestCase {
     func testModelCatalogDecodes() async throws {
         store.save(AuthTokens(access: "at", refresh: "rt"))
         MockURLProtocol.script("/api/models", .init(status: 200, json:
-            #"{"success":true,"data":{"defaultModel":"local-llm:m1","models":[{"name":"M1","modelId":"local-llm:m1","description":"로컬","provider":"local-llm","capabilities":{"executionStrategy":"single","thinking":"medium","discussion":false,"vision":true,"toolCalling":true,"streaming":true}}],"imageModel":null},"meta":\#(Self.meta)}"#))
+            #"{"success":true,"data":{"defaultModel":"local-llm:m1","models":[{"name":"M1","modelId":"local-llm:m1","description":"로컬","provider":"local-llm","capabilities":{"executionStrategy":"single","thinking":"medium","vision":true,"toolCalling":true,"streaming":true}}],"imageModel":null},"meta":\#(Self.meta)}"#))
 
         let catalog = try await client.modelCatalog()
         XCTAssertEqual(catalog.defaultModel, "local-llm:m1")

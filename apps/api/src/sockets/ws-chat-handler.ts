@@ -160,7 +160,7 @@ export async function handleChatMessage(
         // 바이너리 문서(PDF/docx/xlsx/pptx 등)는 base64(data)를 텍스트로 추출해 content 를 채운다.
         // (무거운 파서는 첨부가 있을 때만 lazy 로딩)
         // PDF 하이브리드(2026-08-19): 추출(data 소거) 전 앞쪽 페이지 vision 렌더 주입 — 이미지 생성과 채팅 모드(add-on, 입력 정책 pdfVision=false) 제외
-        // 켜진 채팅 모드(add-on)와 그 입력 정책 — 구 클라이언트의 모드 불리언 필드도 모드가 선언한 이름으로 받는다.
+        // 켜진 채팅 모드(add-on)와 그 입력 정책
         const activeModes = collectActiveModes(msg as unknown as Record<string, unknown>);
         const inputPolicy = resolveActiveMode(activeModes)?.inputPolicy ?? DEFAULT_INPUT_POLICY;
         let mediaFiles: import('../services/chat-service-types').MediaFileInput[] = [];
@@ -339,12 +339,8 @@ export async function handleChatMessage(
             format: msg.format as import('../llm').FormatOption,
             onAgentSelected: (agent) => out({ type: 'agent_selected', agent }),
             onServedModel: (served) => { selectedModel = served; emitServedModel(served); }, // 실제 응답 모델 — 오류 경로 라벨도 갱신
-            // 진행 이벤트 이중 송출(PR-H1-1) — 구 이벤트(type 은 그 모드가 정한 이름)를 먼저, 이어서 중립 chat_mode_progress.
-            // 구 소비자(웹·iOS)는 미지 type 을 무시한다. 구 이벤트는 소비자 전환(PR-H1-2·3) 뒤 PR-H1-4 에서 제거
             onModeProgress: (modeId, progress) => {
-                const mode = getChatModes().find((m) => m.id === modeId);
-                if (!mode) return;
-                out({ type: mode.progressEventType, progress } as never);
+                if (!getChatModes().some((m) => m.id === modeId)) return;
                 out({ type: 'chat_mode_progress', modeId, progress: progress as Record<string, unknown>, messageId });
             },
             onSkillsActivated: (skillNames) => {

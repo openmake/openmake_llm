@@ -1,6 +1,5 @@
 /**
- * 채팅 모드 진행 이벤트(PR-H1-1) — 모드 진행 1틱마다 구 이벤트(모드가 선언한 progressEventType)를 먼저,
- * 이어서 중립 이벤트 `chat_mode_progress{modeId}` 를 보낸다(이중 송출). 구 소비자는 미지 type 을 무시하므로 영향이 없다.
+ * 채팅 모드 진행 이벤트 — 모드를 가리지 않는 `chat_mode_progress{modeId}` 하나로만 나간다(모드별 이벤트 이름은 없다).
  */
 import type { WebSocket } from 'ws';
 
@@ -25,7 +24,7 @@ import type { ExtendedWebSocket, WSMessage } from '../ws-types';
 import type { ChatRequestParams } from '../../chat/request-handler-types';
 
 const MODE: ChatModeExtension = {
-    id: 'mode-x', label: 'Mode X', availableOverRest: false, progressEventType: 'mode_x_progress',
+    id: 'mode-x', label: 'Mode X', availableOverRest: false,
     inputPolicy: { ...DEFAULT_INPUT_POLICY, pdfVision: false }, run: async () => '',
 };
 
@@ -42,17 +41,15 @@ async function runWith(onProcess: (p: ChatRequestParams) => void) {
     return sent;
 }
 
-it('진행 1틱에 구 이벤트와 chat_mode_progress 가 순서대로 나간다', async () => {
+it('진행 1틱에 chat_mode_progress 하나만 나간다', async () => {
     const progress = { phase: 'step', progress: 40 };
     const sent = await runWith((p) => p.onModeProgress?.('mode-x', progress));
-    const ticks = sent.filter((e) => e.type === 'mode_x_progress' || e.type === 'chat_mode_progress');
-    expect(ticks).toEqual([
-        { type: 'mode_x_progress', progress },
+    expect(sent.filter((e) => 'progress' in e)).toEqual([
         { type: 'chat_mode_progress', modeId: 'mode-x', progress, messageId: expect.any(String) },
     ]);
 });
 
-it('등록되지 않은 모드의 진행은 어느 이벤트로도 나가지 않는다', async () => {
+it('등록되지 않은 모드의 진행은 나가지 않는다', async () => {
     const sent = await runWith((p) => p.onModeProgress?.('unknown-mode', { progress: 1 }));
-    expect(sent.some((e) => e.type === 'chat_mode_progress' || e.type === 'mode_x_progress')).toBe(false);
+    expect(sent.some((e) => 'progress' in e)).toBe(false);
 });

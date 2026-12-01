@@ -14,9 +14,7 @@ const strategy = new DeepResearchStrategy();
 export const deepResearchChatMode: ChatModeExtension = {
     id: 'deep-research',
     label: 'DeepResearch',
-    legacyRequestFlag: 'deepResearchMode',
     availableOverRest: false,
-    progressEventType: 'research_progress',
     // REST /api/research 와 같은 역할 배정을 먼저 따른다(외부로 해석될 때만).
     modelRole: 'research',
     // 리서치 파이프라인은 message 만 쓴다 — 자체 검색·스크래핑이 URL 을 다루고 첨부 컨텍스트는 소비하지 않는다.

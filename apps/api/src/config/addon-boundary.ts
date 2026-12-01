@@ -65,21 +65,15 @@ export const ADDON_NAME_ALLOWED_PREFIXES: readonly string[] = ['addons/', 'addon
  * DB 스키마의 컬럼·저장값, 공개 REST 응답 필드가 여기에 해당한다(이름을 바꾸려면 2단계 마이그레이션이나
  * API 버전 변경이 필요하다). 새 항목을 더하려면 같은 수준의 사유가 있어야 한다.
  */
-export const ADDON_NAME_CONTRACT_EXCEPTIONS: Readonly<Record<string, string>> = {
-    'chat/profile-resolver.ts': '공개 REST 응답의 실행 계획 필드 useDiscussion (항상 false, 계약 유지) — 구 필드 유지 중, PR-H1-4 에서 제거',
-    'routes/chat.routes.ts': '공개 REST 응답 필드 discussion (항상 false, 계약 유지) — 구 필드 유지 중, PR-H1-4 에서 제거',
-    'routes/model.routes.ts': '공개 REST 응답의 모델 capability 필드 discussion (항상 false, 계약 유지) — 구 필드 유지 중, PR-H1-4 에서 제거',
-    'swagger/schemas-core.ts': '위 REST 응답 필드의 OpenAPI 스키마 (iOS Kit 생성 입력) — 구 필드 유지 중(PR-H1-3 에서 required 해제), PR-H1-4 에서 제거',
-};
+export const ADDON_NAME_CONTRACT_EXCEPTIONS: Readonly<Record<string, string>> = {};
 
 /**
  * 코드 밖의 공용 자산(저장소 루트 기준) — 공용 패키지 소스(`packages/*\/src`)와 웹 번역 파일(`apps/web/messages`)에 남은
- * add-on 고유 이름 줄 수 (2026-10-18 범위 확장 시점 동결). 구 클라이언트·iOS WS 계약 필드와 add-on 화면 문구라 당장 옮길 곳이
+ * add-on 고유 이름 줄 수 (2026-10-18 범위 확장 시점 동결). add-on 의 API 응답 계약과 add-on 화면 문구라 당장 옮길 곳이
  * 없어 남겼다 — **줄어들기만 한다**(래칫). 늘리려면 계약 예외와 같은 수준의 사유가 있어야 하고, 줄었으면 여기 값도 낮춘다.
  * 목록에 없는 파일은 0 이어야 한다.
  */
 export const SHARED_ASSET_ADDON_NAME_BASELINE: Readonly<Record<string, number>> = {
-    'packages/shared-types/src/index.ts': 3,      // WS 채팅 구 필드·진행 이벤트 type(토론·딥리서치)
     'packages/shared-types/src/knowledge.ts': 11, // Knowledge Space API 응답 계약(웹 add-on ↔ API add-on)
     'apps/web/messages/de.json': 24,
     'apps/web/messages/en.json': 25,

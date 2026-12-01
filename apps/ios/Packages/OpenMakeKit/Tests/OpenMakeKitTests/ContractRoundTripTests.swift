@@ -37,20 +37,17 @@ final class ContractRoundTripTests: XCTestCase {
         XCTAssertEqual(payload.data.refreshToken, "rt")
     }
 
-    func testModelCapabilitiesDecodesWithDeprecatedDiscussion() throws {
-        // 서버는 PR-H1-4 까지 discussion=false 를 계속 보낸다
-        let json = #"{"executionStrategy":"single","thinking":"off","discussion":false,"vision":false,"toolCalling":true,"streaming":true}"#.data(using: .utf8)!
-        let caps = try OpenMakeJSON.decoder().decode(Components.Schemas.ModelCapabilities.self, from: json)
-        XCTAssertEqual(caps.discussion, false)
-        XCTAssertTrue(caps.toolCalling)
-    }
-
-    func testModelCapabilitiesDecodesWithoutDiscussion() throws {
-        // PR-H1-3 에서 required 해제 — 필드가 없어도 디코딩된다
+    func testModelCapabilitiesDecodes() throws {
         let json = #"{"executionStrategy":"single","thinking":"off","vision":false,"toolCalling":true,"streaming":true}"#.data(using: .utf8)!
         let caps = try OpenMakeJSON.decoder().decode(Components.Schemas.ModelCapabilities.self, from: json)
-        XCTAssertNil(caps.discussion)
         XCTAssertTrue(caps.streaming)
+    }
+
+    func testModelCapabilitiesIgnoresFieldRemovedFromContract() throws {
+        // 구 서버는 계약에서 없어진 필드(discussion)를 아직 보낸다 — 여분 필드는 무시한다
+        let json = #"{"executionStrategy":"single","thinking":"off","discussion":false,"vision":false,"toolCalling":true,"streaming":true}"#.data(using: .utf8)!
+        let caps = try OpenMakeJSON.decoder().decode(Components.Schemas.ModelCapabilities.self, from: json)
+        XCTAssertTrue(caps.toolCalling)
     }
 
     // MARK: WS (quicktype)

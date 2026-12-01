@@ -122,7 +122,7 @@ public struct WsServerEvent: Codable {
     public let reason: ApprovalRejectReason?
     public let resources: [MCPToolResource]?
     public let modeID: String?
-    public let progress: ProgressUnion?
+    public let progress: Progress?
     public let artifact: ArtifactMeta?
     public let delta: String?
     public let id: String?
@@ -200,7 +200,7 @@ public struct WsServerEvent: Codable {
         case waitReason = "waitReason"
     }
 
-    public init(token: String?, type: WsServerEventType, messageID: String?, summary: SummaryUnion?, issues: String?, sessionID: String?, model: String?, buildID: String?, message: String?, captureID: String?, expiresAt: ExpiresAt?, ttlHours: Double?, payload: Payload?, cleanedContent: String?, deduplicated: Bool?, metrics: Metrics?, taskSuggestion: TaskSuggestion?, streamID: String?, content: String?, finished: Bool?, gap: Bool?, lastSeq: Double?, servedModel: String?, thinking: String?, t: Double?, sources: [SearchSourceRef]?, errorType: String?, keysInCooldown: Double?, resetTime: String?, retryAfter: Double?, totalKeys: Double?, capabilities: WsServerCapabilities?, data: JSONAny?, agent: Agent?, skillNames: [String]?, skillNamesEn: [String: String]?, toolName: String?, approvalID: String?, args: [String: JSONAny]?, riskClass: ToolRiskClass?, decision: Decision?, reason: ApprovalRejectReason?, resources: [MCPToolResource]?, modeID: String?, progress: ProgressUnion?, artifact: ArtifactMeta?, delta: String?, id: String?, currentTurn: Double?, isolation: AgentTaskIsolation?, seq: Double?, status: String?, step: Step?, taskID: String?, ts: Double?, waitReason: String?) {
+    public init(token: String?, type: WsServerEventType, messageID: String?, summary: SummaryUnion?, issues: String?, sessionID: String?, model: String?, buildID: String?, message: String?, captureID: String?, expiresAt: ExpiresAt?, ttlHours: Double?, payload: Payload?, cleanedContent: String?, deduplicated: Bool?, metrics: Metrics?, taskSuggestion: TaskSuggestion?, streamID: String?, content: String?, finished: Bool?, gap: Bool?, lastSeq: Double?, servedModel: String?, thinking: String?, t: Double?, sources: [SearchSourceRef]?, errorType: String?, keysInCooldown: Double?, resetTime: String?, retryAfter: Double?, totalKeys: Double?, capabilities: WsServerCapabilities?, data: JSONAny?, agent: Agent?, skillNames: [String]?, skillNamesEn: [String: String]?, toolName: String?, approvalID: String?, args: [String: JSONAny]?, riskClass: ToolRiskClass?, decision: Decision?, reason: ApprovalRejectReason?, resources: [MCPToolResource]?, modeID: String?, progress: Progress?, artifact: ArtifactMeta?, delta: String?, id: String?, currentTurn: Double?, isolation: AgentTaskIsolation?, seq: Double?, status: String?, step: Step?, taskID: String?, ts: Double?, waitReason: String?) {
         self.token = token
         self.type = type
         self.messageID = messageID
@@ -323,7 +323,7 @@ public extension WsServerEvent {
         reason: ApprovalRejectReason?? = nil,
         resources: [MCPToolResource]?? = nil,
         modeID: String?? = nil,
-        progress: ProgressUnion?? = nil,
+        progress: Progress?? = nil,
         artifact: ArtifactMeta?? = nil,
         delta: String?? = nil,
         id: String?? = nil,
@@ -857,9 +857,9 @@ public extension Payload {
     }
 }
 
-public enum ProgressUnion: Codable {
+public enum Progress: Codable {
+    case anythingMap([String: JSONAny])
     case double(Double)
-    case progressClass(ProgressClass)
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()
@@ -867,133 +867,22 @@ public enum ProgressUnion: Codable {
             self = .double(x)
             return
         }
-        if let x = try? container.decode(ProgressClass.self) {
-            self = .progressClass(x)
+        if let x = try? container.decode([String: JSONAny].self) {
+            self = .anythingMap(x)
             return
         }
-        throw DecodingError.typeMismatch(ProgressUnion.self, DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "Wrong type for ProgressUnion"))
+        throw DecodingError.typeMismatch(Progress.self, DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "Wrong type for Progress"))
     }
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.singleValueContainer()
         switch self {
+        case .anythingMap(let x):
+            try container.encode(x)
         case .double(let x):
             try container.encode(x)
-        case .progressClass(let x):
-            try container.encode(x)
         }
     }
-}
-
-// MARK: - ProgressClass
-public struct ProgressClass: Codable {
-    public let agentEmoji: String?
-    public let currentAgent: String?
-    public let message: String?
-    public let phase: Phase?
-    public let progress: Double?
-    public let roundNumber: Double?
-    public let totalRounds: Double?
-    public let currentLoop: Double?
-    public let currentStep: String?
-    public let sessionID: String?
-    public let status: String?
-    public let totalLoops: Double?
-
-    public enum CodingKeys: String, CodingKey {
-        case agentEmoji = "agentEmoji"
-        case currentAgent = "currentAgent"
-        case message = "message"
-        case phase = "phase"
-        case progress = "progress"
-        case roundNumber = "roundNumber"
-        case totalRounds = "totalRounds"
-        case currentLoop = "currentLoop"
-        case currentStep = "currentStep"
-        case sessionID = "sessionId"
-        case status = "status"
-        case totalLoops = "totalLoops"
-    }
-
-    public init(agentEmoji: String?, currentAgent: String?, message: String?, phase: Phase?, progress: Double?, roundNumber: Double?, totalRounds: Double?, currentLoop: Double?, currentStep: String?, sessionID: String?, status: String?, totalLoops: Double?) {
-        self.agentEmoji = agentEmoji
-        self.currentAgent = currentAgent
-        self.message = message
-        self.phase = phase
-        self.progress = progress
-        self.roundNumber = roundNumber
-        self.totalRounds = totalRounds
-        self.currentLoop = currentLoop
-        self.currentStep = currentStep
-        self.sessionID = sessionID
-        self.status = status
-        self.totalLoops = totalLoops
-    }
-}
-
-// MARK: ProgressClass convenience initializers and mutators
-
-public extension ProgressClass {
-    init(data: Data) throws {
-        self = try newJSONDecoder().decode(ProgressClass.self, from: data)
-    }
-
-    init(_ json: String, using encoding: String.Encoding = .utf8) throws {
-        guard let data = json.data(using: encoding) else {
-            throw NSError(domain: "JSONDecoding", code: 0, userInfo: nil)
-        }
-        try self.init(data: data)
-    }
-
-    init(fromURL url: URL) throws {
-        try self.init(data: try Data(contentsOf: url))
-    }
-
-    func with(
-        agentEmoji: String?? = nil,
-        currentAgent: String?? = nil,
-        message: String?? = nil,
-        phase: Phase?? = nil,
-        progress: Double?? = nil,
-        roundNumber: Double?? = nil,
-        totalRounds: Double?? = nil,
-        currentLoop: Double?? = nil,
-        currentStep: String?? = nil,
-        sessionID: String?? = nil,
-        status: String?? = nil,
-        totalLoops: Double?? = nil
-    ) -> ProgressClass {
-        return ProgressClass(
-            agentEmoji: agentEmoji ?? self.agentEmoji,
-            currentAgent: currentAgent ?? self.currentAgent,
-            message: message ?? self.message,
-            phase: phase ?? self.phase,
-            progress: progress ?? self.progress,
-            roundNumber: roundNumber ?? self.roundNumber,
-            totalRounds: totalRounds ?? self.totalRounds,
-            currentLoop: currentLoop ?? self.currentLoop,
-            currentStep: currentStep ?? self.currentStep,
-            sessionID: sessionID ?? self.sessionID,
-            status: status ?? self.status,
-            totalLoops: totalLoops ?? self.totalLoops
-        )
-    }
-
-    func jsonData() throws -> Data {
-        return try newJSONEncoder().encode(self)
-    }
-
-    func jsonString(encoding: String.Encoding = .utf8) throws -> String? {
-        return String(data: try self.jsonData(), encoding: encoding)
-    }
-}
-
-public enum Phase: String, Codable {
-    case complete = "complete"
-    case discussing = "discussing"
-    case reviewing = "reviewing"
-    case selecting = "selecting"
-    case synthesizing = "synthesizing"
 }
 
 /// 승인 거절 사유 — 백엔드 approval-gate 의 ApprovalRejectReason 과 같은 값(user: 사람이 거절, timeout: 무응답 만료,
@@ -1369,13 +1258,11 @@ public enum WsServerEventType: String, Codable {
     case chatApprovalPending = "chat_approval_pending"
     case chatModeProgress = "chat_mode_progress"
     case debugRetained = "debug_retained"
-    case discussionProgress = "discussion_progress"
     case done = "done"
     case error = "error"
     case mcpToolResult = "mcp_tool_result"
     case mcpToolStart = "mcp_tool_start"
     case pong = "pong"
-    case researchProgress = "research_progress"
     case resumeNone = "resume_none"
     case searchSources = "search_sources"
     case servedModel = "served_model"
@@ -1406,12 +1293,6 @@ public struct WsChatRequest: Codable {
     public let clientRequestID: String?
     /// 통합(add-on)별 외부 컨텍스트 참조 — add-on id → 참조. 컴포저의 컨텍스트 선택기가 보낸다(백엔드가 LLM 전용 채널에 접두 주입)
     public let contextRefs: [String: ContextRef]?
-    /// 구 필드(modes 도입 2026-09-19 전) — 새 클라이언트는 modes 를 쓴다. 구 클라이언트(iOS) 호환용으로 서버가 읽는다(PR-H1-4 에서
-    /// 제거)
-    public let deepResearchMode: Bool?
-    /// 구 필드(modes 도입 2026-09-19 전) — 새 클라이언트는 modes 를 쓴다. 구 클라이언트(iOS) 호환용으로 서버가 읽는다(PR-H1-4 에서
-    /// 제거)
-    public let discussionMode: Bool?
     public let enabledTools: [String: Bool]?
     /// 첨부 텍스트 파일 — 백엔드가 fileContext 채널로 LLM 에 주입
     public let files: [WsAttachedFile]?
@@ -1457,8 +1338,6 @@ public struct WsChatRequest: Codable {
         case client = "client"
         case clientRequestID = "clientRequestId"
         case contextRefs = "contextRefs"
-        case deepResearchMode = "deepResearchMode"
-        case discussionMode = "discussionMode"
         case enabledTools = "enabledTools"
         case files = "files"
         case history = "history"
@@ -1481,15 +1360,13 @@ public struct WsChatRequest: Codable {
         case webSearch = "webSearch"
     }
 
-    public init(anonSessionID: String?, approvalCards: Bool?, artifactMode: Bool?, client: Client?, clientRequestID: String?, contextRefs: [String: ContextRef]?, deepResearchMode: Bool?, discussionMode: Bool?, enabledTools: [String: Bool]?, files: [WsAttachedFile]?, history: [History]?, imageMode: Bool?, images: [String]?, lane: String?, memoryLearning: Bool?, message: String, model: String?, modes: [String: Bool]?, notebook: Notebook?, saveHistory: Bool?, sessionID: String?, streamID: String?, style: Style?, thinkingMode: Bool?, type: RequestType, userAgentID: String?, userLocation: UserLocation?, webSearch: Bool?) {
+    public init(anonSessionID: String?, approvalCards: Bool?, artifactMode: Bool?, client: Client?, clientRequestID: String?, contextRefs: [String: ContextRef]?, enabledTools: [String: Bool]?, files: [WsAttachedFile]?, history: [History]?, imageMode: Bool?, images: [String]?, lane: String?, memoryLearning: Bool?, message: String, model: String?, modes: [String: Bool]?, notebook: Notebook?, saveHistory: Bool?, sessionID: String?, streamID: String?, style: Style?, thinkingMode: Bool?, type: RequestType, userAgentID: String?, userLocation: UserLocation?, webSearch: Bool?) {
         self.anonSessionID = anonSessionID
         self.approvalCards = approvalCards
         self.artifactMode = artifactMode
         self.client = client
         self.clientRequestID = clientRequestID
         self.contextRefs = contextRefs
-        self.deepResearchMode = deepResearchMode
-        self.discussionMode = discussionMode
         self.enabledTools = enabledTools
         self.files = files
         self.history = history
@@ -1538,8 +1415,6 @@ public extension WsChatRequest {
         client: Client?? = nil,
         clientRequestID: String?? = nil,
         contextRefs: [String: ContextRef]?? = nil,
-        deepResearchMode: Bool?? = nil,
-        discussionMode: Bool?? = nil,
         enabledTools: [String: Bool]?? = nil,
         files: [WsAttachedFile]?? = nil,
         history: [History]?? = nil,
@@ -1568,8 +1443,6 @@ public extension WsChatRequest {
             client: client ?? self.client,
             clientRequestID: clientRequestID ?? self.clientRequestID,
             contextRefs: contextRefs ?? self.contextRefs,
-            deepResearchMode: deepResearchMode ?? self.deepResearchMode,
-            discussionMode: discussionMode ?? self.discussionMode,
             enabledTools: enabledTools ?? self.enabledTools,
             files: files ?? self.files,
             history: history ?? self.history,

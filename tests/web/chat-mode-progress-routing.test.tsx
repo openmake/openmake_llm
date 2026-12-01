@@ -1,6 +1,6 @@
 /**
- * 채팅 모드 진행 이벤트 라우팅(PR-H1-2) — 웹은 중립 이벤트 chat_mode_progress 의 modeId 로 add-on 을 찾는다.
- * 구 이벤트 이름(discussion_progress·research_progress)은 웹이 모른다(무시).
+ * 채팅 모드 진행 이벤트 라우팅 — 웹은 chat_mode_progress 의 modeId 로 add-on 을 찾는다.
+ * 모드별 이름의 이벤트는 계약에 없다(와도 무시).
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -100,7 +100,7 @@ test('chat_mode_progress(modeId=deep-research) — deep-research 모드로 간�
   }
 });
 
-test('구 이벤트 discussion_progress 만 오면 무시한다', async () => {
+test('모드별 이름의 진행 이벤트는 무시한다', async () => {
   const h = await mountSocket();
   try {
     await h.send({ type: 'discussion_progress', progress: discussionProgress });

@@ -307,16 +307,6 @@
         "webSearch": {
           "type": "boolean"
         },
-        "deepResearchMode": {
-          "type": "boolean",
-          "description": "구 필드(modes 도입 2026-09-19 전) — 새 클라이언트는 modes 를 쓴다. 구 클라이언트(iOS) 호환용으로 서버가 읽는다(PR-H1-4 에서 제거)",
-          "deprecated": true
-        },
-        "discussionMode": {
-          "type": "boolean",
-          "description": "구 필드(modes 도입 2026-09-19 전) — 새 클라이언트는 modes 를 쓴다. 구 클라이언트(iOS) 호환용으로 서버가 읽는다(PR-H1-4 에서 제거)",
-          "deprecated": true
-        },
         "thinkingMode": {
           "type": "boolean",
           "description": "Sequential Thinking 모드 (UI thinkingEnabled 토글)"
@@ -1160,57 +1150,6 @@
           "properties": {
             "type": {
               "type": "string",
-              "const": "discussion_progress"
-            },
-            "progress": {
-              "type": "object",
-              "properties": {
-                "phase": {
-                  "type": "string",
-                  "enum": [
-                    "selecting",
-                    "discussing",
-                    "reviewing",
-                    "synthesizing",
-                    "complete"
-                  ]
-                },
-                "currentAgent": {
-                  "type": "string"
-                },
-                "agentEmoji": {
-                  "type": "string"
-                },
-                "message": {
-                  "type": "string"
-                },
-                "progress": {
-                  "type": "number"
-                },
-                "roundNumber": {
-                  "type": "number"
-                },
-                "totalRounds": {
-                  "type": "number"
-                }
-              },
-              "required": [
-                "phase",
-                "message",
-                "progress"
-              ]
-            }
-          },
-          "required": [
-            "type",
-            "progress"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "type": {
-              "type": "string",
               "const": "artifact_start"
             },
             "artifact": {
@@ -1342,45 +1281,6 @@
             "status",
             "progress",
             "currentTurn"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "type": {
-              "type": "string",
-              "const": "research_progress"
-            },
-            "progress": {
-              "type": "object",
-              "properties": {
-                "sessionId": {
-                  "type": "string"
-                },
-                "status": {
-                  "type": "string"
-                },
-                "currentLoop": {
-                  "type": "number"
-                },
-                "totalLoops": {
-                  "type": "number"
-                },
-                "currentStep": {
-                  "type": "string"
-                },
-                "progress": {
-                  "type": "number"
-                },
-                "message": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "required": [
-            "type",
-            "progress"
           ]
         }
       ]
