@@ -28,11 +28,13 @@ import type { SearchSourceRef } from '../../tools/web-search/types';
 import { withLanguageNote } from './tool-result-language';
 import { CHAT_TOOL_APPROVAL } from '../../config/chat-approval';
 import { INSTALL_TOOL_NAME } from '../../config/install';
+import { addressPlace } from '../../install/address';
 import { bringsExternalContent } from '../../config/tool-policy';
 import type { TaskSandboxApprovalPolicy } from '../../config/task-sandbox';
 import { requiresApproval, stripApprovalGatedTools } from '../task-sandbox/approval-gate';
 import { floorDeniedUnderPolicy } from '../task-sandbox/approval-floor';
 import { hasChatApprovalChannel, rejectWithoutApprovalChannel, requestChatApproval, resolveChatApprovalPolicy } from './chat-approval';
+import { wroteAddressOf } from './install-intent';
 import { getChatApprovalDeniedResult } from '../../prompts/chat-approval';
 import { createLogger } from '../../utils/logger';
 
@@ -78,6 +80,10 @@ interface ToolBatchState {
      * (CHAT_TOOL_APPROVAL.TAINT_ENABLED). 한 번 켜지면 요청 끝까지 유지.
      */
     tainted: boolean;
+    /** 사용자가 이 메시지에 쓴 글 — 스킬 명령이 펼친 글이 아니라 원문. */
+    said: string;
+    /** 이 요청에서 설치하려고 이미 읽은 곳. */
+    installPlaces: Set<string>;
     /** 승인 대기로 흐른 시간 누적(ms, W3 S3) — 사람이 결정하는 시간이라 도구 루프 wall-clock 예산·도구 시간(toolMs)에서 뺀다. */
     approvalWaitMs: number;
     /**
@@ -88,7 +94,7 @@ interface ToolBatchState {
 }
 
 /** 빈 배치 상태 — 요청 1건마다 새로 만든다. */
-export function createToolBatchState(): ToolBatchState {
+export function createToolBatchState(said = ''): ToolBatchState {
     return {
         delegateCalls: 0,
         spawnCalls: 0,
@@ -99,9 +105,19 @@ export function createToolBatchState(): ToolBatchState {
         toolSources: [],
         answers: [],
         tainted: false,
+        said,
+        installPlaces: new Set(),
         approvalWaitMs: 0,
         approvalUnanswered: false,
     };
+}
+
+/** PURE: 설치 준비 호출이 읽을 곳 */
+const installPlaceOf = (tc: ExternalToolCall): string => addressPlace(String((tc.args as { address?: unknown } | undefined)?.address ?? ''));
+
+/** PURE: 외부 내용을 보고 새로 고른 곳인가 — 사용자가 이 메시지에 적은 곳과 이 요청에서 이미 읽은 곳은 아니다 */
+function isNewInstallPlace(place: string, { said, installPlaces }: ToolBatchState): boolean {
+    return !installPlaces.has(place) && !wroteAddressOf(said, place);
 }
 
 /** 승인 알림 콜백(WS 전송) 실패가 대기·실행을 깨지 않게 — onPending 은 레지스트리 Promise 안에서 돈다. */
@@ -202,7 +218,12 @@ export async function runToolCallBatch(params: {
         hasPendingCallback: !!deps.chatApprovalPendingCallback, userId, role: userCtx.role, approvalCards: req.approvalCards,
     });
     // 오염 문맥 — 읽기성 조회 예외(TAINT_EXEMPT_TOOLS)는 taint 로 묻지 않는다(자기 등급이 승인 대상이면 그대로 묻는다).
-    const taintedFor = (name: string) => CHAT_TOOL_APPROVAL.TAINT_ENABLED && state.tainted && !CHAT_TOOL_APPROVAL.TAINT_EXEMPT_TOOLS.has(name);
+    // 설치 준비는 주소를 인자로 받아 예외에 넣지 않는다 — 대신 외부 내용을 본 뒤에 고른 새로운 곳일 때만 묻는다. 한 번에 고른 여럿은 서로의
+    // 결과를 보고 정해진 것이 아니라 배치가 시작할 때의 문맥으로 본다. 어느 쪽이든 이 도구는 확인할 계획만 만든다(설치는 사람이 확인 화면에서
+    // 누를 때 된다 — tools/install-tool).
+    const taintedAtStart = state.tainted;
+    const inTaintedContext = (tc: ExternalToolCall) => (tc.name === INSTALL_TOOL_NAME ? taintedAtStart && isNewInstallPlace(installPlaceOf(tc), state) : state.tainted);
+    const taintedFor = (tc: ExternalToolCall) => CHAT_TOOL_APPROVAL.TAINT_ENABLED && inTaintedContext(tc) && !CHAT_TOOL_APPROVAL.TAINT_EXEMPT_TOOLS.has(tc.name);
     // 서브에이전트에는 승인 창이 없어(skipApprovalGate — 대기만 생략) 승인이 필요한 도구는 주지 않고, 실제 인자로 승인이 필요해지는
     // 호출은 서브가 같은 정책(parentPolicy)으로 거절한다 — 부모가 승인 뒤 직접 부른다(#1469).
     // 설치 도구도 주지 않는다 — 확인 화면은 이 답변에만 붙는다.
@@ -215,7 +236,7 @@ export async function runToolCallBatch(params: {
     // 순차 루프가 원래 호출 순서대로 배치한다. 승인이 필요한 호출은 선실행하지 않는다(루프에서 묻는다).
     const parallelReadOnlyResults = await prefetchReadOnlyCalls(
         toolCalls,
-        (tc) => !requiresApproval(policy, tc.name, tc.args as Record<string, unknown>, { taintedContext: taintedFor(tc.name) }),
+        (tc) => !requiresApproval(policy, tc.name, tc.args as Record<string, unknown>, { taintedContext: taintedFor(tc) }),
         (tc) => executeExternalTool(deps, tc.name, tc.args as Record<string, unknown>, state.toolSources, req.abortSignal, state.answers),
         { path: 'chat', ...(req.abortSignal ? { signal: req.abortSignal } : {}) },
     );
@@ -234,7 +255,7 @@ export async function runToolCallBatch(params: {
         const denied = tc.name === ASK_USER_TOOL_NAME ? ASK_USER_NOT_A_QUESTION
             : parallelReadOnlyResults.has(tc.id) ? null
             : await gateChatToolCall({
-                deps, req, tc, policy, taintedContext: taintedFor(tc.name), hasChannel, userId,
+                deps, req, tc, policy, taintedContext: taintedFor(tc), hasChannel, userId,
                 langCode: ctx.resolvedLanguage || req.userLanguagePreference, state,
             });
         if (denied === null && skipIfAborted(tc)) continue; // 승인 대기 중 중단 — 승인이 났어도 실행하지 않는다(거절이면 그 문구를 그대로 쓴다)
@@ -300,6 +321,7 @@ export async function runToolCallBatch(params: {
                 ?? await executeExternalTool(deps, tc.name, tc.args as Record<string, unknown>, state.toolSources, req.abortSignal, state.answers);
         }
         if (denied === null && bringsExternalContent(tc.name, tc.args as Record<string, unknown>)) state.tainted = true;
+        if (denied === null && tc.name === INSTALL_TOOL_NAME) state.installPlaces.add(installPlaceOf(tc));
         // 오픈디자인 HTML 산출물 캡처 — 저장 성공한 자체완결 HTML 만, 마지막 것 유지.
         // mcp_call 메타 도구 경유 간접 호출도 server::tool 로 정규화해 동일 캡처한다.
         if (OD_ARTIFACT_ECHO.ENABLED) {

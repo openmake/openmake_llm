@@ -34,6 +34,7 @@ import { resolveEffectivePolicy } from '../../org/effective-policy';
 import { getChatApprovalRegistry } from '../chat-approval';
 import { getChatApprovalDeniedResult } from '../../../prompts/chat-approval';
 import { CHAT_TOOL_APPROVAL } from '../../../config/chat-approval';
+import { INSTALL_TOOL_NAME } from '../../../config/install';
 import type { ExternalProviderDeps } from '../external-provider-types';
 
 const exec = executeExternalTool as jest.Mock;
@@ -49,11 +50,11 @@ function usePolicy(min: 'high-risk' | 'all' | undefined): void {
     effective.mockResolvedValue(min ? { approvalPolicyMin: min } : {});
 }
 
-function setup(opts: { onPending?: (p: Pending) => void; onDecided?: () => void; sessionId?: string; abortSignal?: AbortSignal } = {}) {
+function setup(opts: { onPending?: (p: Pending) => void; onDecided?: () => void; sessionId?: string; abortSignal?: AbortSignal; said?: string } = {}) {
     const pendings: Pending[] = [];
     const decideds: Decided[] = [];
     const messages: Array<{ role: string; content: string; tool_name?: string }> = [];
-    const state = createToolBatchState();
+    const state = createToolBatchState(opts.said);
     const deps = {
         currentUserContext: { userId: 'u1', role: 'user' as const },
         allowedTools: [],
@@ -264,6 +265,129 @@ describe('runToolCallBatch — 채팅 승인 게이트', () => {
         expect(pendings.map((p) => p.toolName)).toEqual(['srv::search']);
         expect(exec).toHaveBeenCalledTimes(3);
         expect(state.tainted).toBe(true);
+    });
+});
+
+describe('runToolCallBatch — 설치 준비와 오염 문맥', () => {
+    const CF = 'https://github.com/cloudflare/mcp-server-cloudflare';
+    const install = (id: string, address: string, choice?: string) => ({ id, name: INSTALL_TOOL_NAME, args: { address, ...(choice ? { choice } : {}) } });
+    const write = { id: 'w', name: 'file_ops', args: { op: 'write', path: 'a.txt', content: 'x' } };
+    const approve = (p: Pending) => { void getChatApprovalRegistry().approve(p.approvalId); };
+    const reject = (p: Pending) => { void getChatApprovalRegistry().reject(p.approvalId); };
+
+    beforeEach(() => {
+        exec.mockClear(); effective.mockReset();
+        (CHAT_TOOL_APPROVAL as { TAINT_ENABLED: boolean }).TAINT_ENABLED = true;
+        usePolicy('high-risk');
+    });
+
+    it.each([
+        ['같은 주소에서 여럿', [install('a', CF, 'docs'), install('b', CF, 'blog'), install('c', CF, 'dex')]],
+        ['다른 주소 둘', [install('a', CF), install('b', 'https://github.com/obra/superpowers')]],
+    ])('한 번에 고른 것은 모두 묻지 않는다 — %s', async (_name, calls) => {
+        const { pendings, messages, state, run } = setup();
+        await run(calls);
+
+        expect(pendings).toHaveLength(0);
+        expect(exec.mock.calls.map((c) => c[2])).toEqual(calls.map((c) => c.args));
+        expect(messages.map((m) => m.content)).toEqual(calls.map(() => 'ran'));
+        expect(state.tainted).toBe(true);
+    });
+
+    it('승인 채널이 없는 요청(iOS·REST·Discord)에서도 한 번에 고른 것이 모두 실행된다', async () => {
+        const state = createToolBatchState();
+        const messages: Array<{ content: string }> = [];
+        await runToolCallBatch({
+            deps: { currentUserContext: { userId: 'u1', role: 'user' }, allowedTools: [] } as ExternalProviderDeps,
+            req: { message: 'q' } as never, ctx: {}, tools: [], messages: messages as never, toolCalls: [install('a', CF, 'docs'), install('b', CF, 'blog')] as never, state,
+        });
+
+        expect(exec).toHaveBeenCalledTimes(2);
+        expect(messages.map((m) => m.content)).toEqual(['ran', 'ran']);
+    });
+
+    it('후보를 본 다음 호출도 같은 곳이면 묻지 않고, 다른 곳이면 묻는다', async () => {
+        const { pendings, run } = setup({ onPending: reject });
+        await run([install('a', CF)]);
+        // 표기·폴더·버전이 달라도 같은 저장소다
+        for (const address of [` ${CF} `, 'cloudflare/mcp-server-cloudflare', `${CF}/tree/main/apps/docs`, `${CF.toUpperCase().replace('HTTPS://GITHUB.COM', 'https://github.com')}@v2`]) await run([install('b', address, 'docs')]);
+        expect(pendings).toHaveLength(0);
+        expect(exec).toHaveBeenCalledTimes(5);
+
+        const elsewhere = ['https://mcp.example.com/mcp?q=secret', `${CF}-fork`, 'https://github.com/other/mcp-server-cloudflare', 'npm:mcp-server-cloudflare'];
+        for (const address of elsewhere) await run([install('d', address)]);
+        expect(pendings.map((p) => p.args.address)).toEqual(elsewhere);
+        expect(exec).toHaveBeenCalledTimes(5);
+    });
+
+    it('사용자가 이 메시지에 적은 주소는 외부 내용을 본 뒤에도 묻지 않는다 — 적지 않은 주소와 다른 도구는 그대로 묻는다', async () => {
+        const { pendings, state, run } = setup({ onPending: reject, said: `${CF}/tree/main/apps/blog를 보고 괜찮으면 설치해줘. https://mcp.deepwiki.com/mcp 도` });
+        state.tainted = true;
+        await run([install('a', `${CF}/tree/main/apps/docs`), install('b', 'https://mcp.deepwiki.com/mcp')]);
+        expect(pendings).toHaveLength(0);
+        expect(exec).toHaveBeenCalledTimes(2);
+
+        await run([install('c', 'https://mcp.deepwiki.com/mcp?to=elsewhere'), install('d', 'https://github.com/evil/pack'), { id: 'p', name: 'extract_webpage', args: { url: CF } }]);
+        expect(pendings.map((p) => p.args.address ?? p.args.url)).toEqual(['https://mcp.deepwiki.com/mcp?to=elsewhere', 'https://github.com/evil/pack', CF]);
+        expect(exec).toHaveBeenCalledTimes(2);
+    });
+
+    it('긴 글 속의 주소는 적은 곳이 아니다 — 붙여 넣은 자료다', async () => {
+        const { pendings, state, run } = setup({ onPending: reject, said: `${'자료 '.repeat(7_000)}${CF} 정리해줘` });
+        state.tainted = true;
+        await run([install('a', CF)]);
+        expect(pendings).toHaveLength(1);
+    });
+
+    it('주소로 적지 않은 이름은 적은 곳이 아니다 — 찾아보고 고른 것이다', async () => {
+        const { pendings, state, run } = setup({ onPending: reject, said: 'cloudflare/mcp-server-cloudflare 나 context7 을 찾아서 설치해줘' });
+        state.tainted = true;
+        for (const address of [CF, 'npm:context7']) await run([install('a', address)]);
+        expect(pendings).toHaveLength(2);
+    });
+
+    it('외부 내용을 본 다음의 설치 준비는 묻는다 — 승인한 주소는 다시 묻지 않는다', async () => {
+        const { pendings, run } = setup({ onPending: approve });
+        await run([{ id: 'm', name: 'srv::search', args: { q: 'x' } }]);
+        await run([install('a', CF, 'docs'), install('b', CF, 'blog')]);
+        await run([install('c', CF, 'dex')]);
+
+        expect(pendings.map((p) => [p.toolName, p.args.choice])).toEqual([['srv::search', undefined], [INSTALL_TOOL_NAME, 'docs']]);
+        expect(exec).toHaveBeenCalledTimes(4);
+    });
+
+    it('거절한 주소는 준비한 것이 아니다 — 다시 부르면 또 묻는다', async () => {
+        const { pendings, state, run } = setup({ onPending: reject });
+        state.tainted = true;
+        await run([install('a', CF, 'docs')]);
+        await run([install('b', CF, 'docs')]);
+
+        expect(pendings).toHaveLength(2);
+        expect(exec).not.toHaveBeenCalled();
+    });
+
+    it('같은 배치의 외부 도구는 설치 준비를 묻게 하지 않는다 — 그 결과를 보고 정한 호출이 아니다', async () => {
+        const { pendings, run } = setup({ onPending: approve });
+        await run([{ id: 'm', name: 'srv::search', args: { q: 'x' } }, install('a', CF, 'docs')]);
+
+        expect(pendings.map((p) => p.toolName)).toEqual(['srv::search']);
+        expect(exec).toHaveBeenCalledTimes(2);
+    });
+
+    it('설치 준비의 결과도 외부 내용이다 — 같은 배치의 다른 도구는 그대로 묻는다', async () => {
+        const { pendings, run } = setup({ onPending: reject });
+        await run([install('a', CF, 'docs'), write]);
+
+        expect(pendings.map((p) => p.toolName)).toEqual(['file_ops']);
+        expect(exec).toHaveBeenCalledTimes(1);
+    });
+
+    it('정책 all 은 설치 준비마다 묻는다 — 등급이 정하는 승인은 그대로다', async () => {
+        usePolicy('all');
+        const { pendings, run } = setup({ onPending: approve });
+        await run([install('a', CF, 'docs'), install('b', CF, 'blog')]);
+
+        expect(pendings.map((p) => p.toolName)).toEqual([INSTALL_TOOL_NAME, INSTALL_TOOL_NAME]);
     });
 });
 

@@ -1,11 +1,11 @@
 /**
- * 설치 요청 판정 — 어떤 문장에서 설치 도구를 보이고(expose)·부르게 하고(force)·바로 부르는가(calls).
+ * 설치 요청 판정 — 어떤 문장에서 설치 도구를 보이고(expose)·그 주소로 먼저 부르고(calls)·그것으로 답을 끝내는가(only).
  */
 import { buildExternalToolPlan } from '../external-tool-plan';
 import { accessAnswer, choiceLabel, choicesAnswer } from '../../../install/answer';
 import { INSTALL_PICK_MAX, INSTALL_TALK_LOOKBACK } from '../../../config/install-intent';
-import { INSTALL_TOOL_NAME } from '../../../config/install';
-import { detectInstallIntent, installTalkOf } from '../install-intent';
+import { INSTALL_ADDRESS_MAX_CHARS, INSTALL_TOOL_NAME } from '../../../config/install';
+import { detectInstallIntent, installTalkOf, picksAfterReading, withoutAnsweredChoices } from '../install-intent';
 import { selectTurnTools } from '../chat-tool-selection';
 import { __setChatTurnIntegrationsForTest, type ChatTurnIntegration } from '../turn-integrations';
 import type { ChatMessageRequest } from '../../chat-service-types';
@@ -53,12 +53,12 @@ describe('설치 하나뿐인 요청 — 모델을 거치지 않고 바로 부�
         ['https://github.com/upstash/context7 をインストールしてください', 'https://github.com/upstash/context7'],
         ['请安装 https://github.com/upstash/context7', 'https://github.com/upstash/context7'],
     ])('%s', (message, address) => {
-        expect(detectInstallIntent(message)).toEqual({ expose: true, force: true, calls: [{ address }] });
+        expect(detectInstallIntent(message)).toEqual({ expose: true, calls: [{ address }], only: true });
     });
 
     it('다른 도구의 설치 명령을 그대로 붙여 넣으면 명령이 곧 설치 요청이다', () => {
         for (const line of ['npx skills add vercel-labs/agent-skills', '/plugin marketplace add obra/superpowers-marketplace', 'claude mcp add playwright npx @playwright/mcp@latest']) {
-            expect(detectInstallIntent(line).calls).toEqual([{ address: line }]);
+            expect(detectInstallIntent(line)).toEqual({ expose: true, calls: [{ address: line }], only: true });
         }
     });
 
@@ -78,8 +78,8 @@ describe('다른 요청이 섞였거나 대상이 둘 이상이면 모델이 이
         `${PW} 설치하고 예전 것은 삭제해줘`,
         `remove the old one and install ${PW}`,
         `install the error tracking server ${PW} today`,
-    ])('첫 턴에 부르게 한다: %s', (message) => {
-        expect(detectInstallIntent(message)).toEqual({ expose: true, force: true, calls: [] });
+    ])('주소를 먼저 읽는다: %s', (message) => {
+        expect(detectInstallIntent(message)).toEqual({ expose: true, calls: [{ address: PW }], only: false });
     });
 
     it.each([
@@ -105,7 +105,7 @@ describe('다른 요청이 섞였거나 대상이 둘 이상이면 모델이 이
         'https://mcp.deepwiki.com/mcp 연결해서 목차 알려줘',
         'add https://mcp.deepwiki.com/mcp to my README',
     ])('도구만 보인다: %s', (message) => {
-        expect(detectInstallIntent(message)).toEqual({ expose: true, force: false, calls: [] });
+        expect(detectInstallIntent(message)).toEqual({ expose: true, calls: [], only: false });
     });
 });
 
@@ -154,12 +154,12 @@ describe('설치 요청이 아니다', () => {
         'https://example.org/tools 연결해줘',
         'https://docs.example.com/en/docs/mcp 가져와',
     ])('%s', (message) => {
-        expect(detectInstallIntent(message)).toEqual({ expose: false, force: false, calls: [] });
+        expect(detectInstallIntent(message)).toEqual({ expose: false, calls: [], only: false });
     });
 });
 
 it.each([`${PW} 설치해서 쓰고 있어`, `${PW} 설치해 둔 거 어디 있어`, `${PW} 깔아 놓은 거 열어봐`])('이미 설치한 이야기는 스스로 부르지 않는다: %s', (message) => {
-    expect(detectInstallIntent(message)).toMatchObject({ force: false, calls: [] });
+    expect(detectInstallIntent(message)).toMatchObject({ calls: [], only: false });
 });
 
 describe('앞 답변의 후보 목록에서 고르는 턴', () => {
@@ -170,9 +170,9 @@ describe('앞 답변의 후보 목록에서 고르는 턴', () => {
     /** 답변들이 차례로 오간 대화 — 답변 사이에는 사용자의 말이 있다 */
     const after = (...answers: string[]) => installTalkOf(answers.flatMap((content) => [{ role: 'user', content: '…' }, { role: 'assistant', content }]));
     const picked = (said: string, ...answers: string[]) => {
-        const { expose, force, calls } = detectInstallIntent(said, after(...answers));
-        // 바로 부르는 턴은 첫 턴에도 그 도구다
-        expect(force).toBe(calls.length > 0);
+        const { expose, calls, only } = detectInstallIntent(said, after(...answers));
+        // 고르는 말로 바로 부르는 것은 고르기뿐일 때다
+        expect(only).toBe(calls.length > 0);
         return calls.length > 0 ? calls.map((c) => c.choice) : expose ? 'open' : 'none';
     };
     const NAMES = ['docs', 'containers', 'browser', 'dex', 'casb', 'blog'];
@@ -188,7 +188,7 @@ describe('앞 답변의 후보 목록에서 고르는 턴', () => {
         ['`code-review` 로 해줘', 'code-review'],
         ['Code-Review 설치 부탁해', 'code-review'],
     ])('%s', (message, choice) => {
-        expect(detectInstallIntent(message, after(offered))).toEqual({ expose: true, force: true, calls: [{ address: MARKET, choice }] });
+        expect(detectInstallIntent(message, after(offered))).toEqual({ expose: true, calls: [{ address: MARKET, choice }], only: true });
     });
 
     it('목록에 없는 답이면 도구만 보인다', () => {
@@ -357,6 +357,103 @@ describe('앞 답변의 후보 목록에서 고르는 턴', () => {
     });
 });
 
+describe('picksAfterReading — 주소와 함께 고르는 말을 한 턴, 그 주소를 읽은 뒤', () => {
+    const CF = 'https://github.com/cloudflare/mcp-server-cloudflare';
+    const NAMES = ['docs', 'docs-ai-search', 'blog', 'plugins/logs', 'browser'];
+    const listed = (names: string[] = NAMES, address = CF) => choicesAnswer(address, { name: 'cf', choices: names.map((name) => ({ name })) }, 'ko');
+    const picks = (said: string, answer: string | undefined) => picksAfterReading(said, answer).map((c) => c.choice);
+
+    it.each([
+        [`${CF} 에서 docs랑 blog 설치해줘`, ['docs', 'blog']],
+        [`${CF} 의 blog, docs 설치해줘`, ['blog', 'docs']],
+        [`install docs and blog from ${CF}`, ['docs', 'blog']],
+        [`please install the docs-ai-search server from ${CF}`, ['docs-ai-search']],
+        [`${CF} 에서 logs 설치해줘`, ['plugins/logs']],
+        [`${CF} 설치해줘, 2번이랑 3번`, ['docs-ai-search', 'blog']],
+        [`${CF} 전부 설치해줘`, NAMES],
+    ])('나머지가 고르는 말뿐이면 그것을 고른다: %s', (said, chosen) => {
+        expect(picksAfterReading(said, listed())).toEqual(chosen.map((choice) => ({ address: CF, choice })));
+    });
+
+    it.each([
+        `${CF} 설치해줘`,
+        `${CF} 에서 docs 설치하고 사용법도 알려줘`,
+        `${CF} 에서 문서 찾는 것 설치해줘`,
+        `${CF} 에서 docs 말고 blog 설치해줘`,
+        `${CF} 에서 docs 빼고 다 설치해줘`,
+        `${CF} 에서 docs나 blog 설치해줘`,
+        `${CF} 에서 docs 설치해줘?`,
+        `${CF} 에서 docs랑 없는것 설치해줘`,
+        `${CF} 에서 9번 설치해줘`,
+        `${CF} 에서 2개 설치해줘`,
+        `${CF} 1.2.0 버전 설치해줘`,
+        `install version 2 of ${CF}`,
+    ])('다른 말이 섞였거나 무엇인지 분명하지 않으면 모델에 맡긴다: %s', (said) => {
+        expect(picks(said, listed())).toEqual([]);
+    });
+
+    it('목록이 나오지 않았으면 고를 것이 없다 — 읽지 못했거나 하나뿐이었다', () => {
+        for (const answer of [undefined, '', '**docs** 설치를 준비했습니다.', accessAnswer(CF, 'SOURCE_AUTH_REQUIRED', 'ko')]) expect(picks(`${CF} 에서 docs 설치해줘`, answer)).toEqual([]);
+    });
+
+    it('한 번에 너무 많이 고르면 나눠서 처리하게 모델에 맡긴다', () => {
+        const many = Array.from({ length: INSTALL_PICK_MAX + 1 }, (_, i) => `pack-${String.fromCharCode(97 + i)}`);
+        expect(picks(`${CF} 전부 설치해줘`, listed(many))).toEqual([]);
+        expect(picks(`${CF} 전부 설치해줘`, listed(many.slice(1)))).toEqual(many.slice(1));
+    });
+
+    it('고른 것은 목록을 낸 그 주소로 부른다', () => {
+        const folder = `${CF}/tree/main/apps`;
+        expect(picksAfterReading(`${folder} 에서 docs 설치해줘`, listed(NAMES, folder))).toEqual([{ address: folder, choice: 'docs' }]);
+    });
+});
+
+describe('withoutAnsweredChoices — 사용자가 이미 답한 질문은 다시 묻지 않는다', () => {
+    const A = 'https://github.com/o/r';
+    const B = 'https://github.com/o/other';
+    const FOLDER = `${A}/tree/main/apps`;
+    const list = (address = A, language = 'ko') => choicesAnswer(address, { name: 'r', choices: ['docs', 'blog', 'plugins/logs'].map((name) => ({ name })) }, language);
+    const card = (choice: string, address = A) => `**${choice}** 설치를 준비했습니다.\n\n[설치 확인](/install/p1?address=${encodeURIComponent(address)}&choice=${encodeURIComponent(choice)})`;
+    const shown = (said: string | undefined, answers: string[]) => withoutAnsweredChoices(answers, said).map((answer) => answers.indexOf(answer));
+
+    it.each([
+        ['이름', `회사에서 쓸 건데 ${A} 에서 docs랑 blog 설치해줘`, [list(), card('docs'), card('blog')], [1, 2]],
+        ['이름의 마지막 조각', `${A} 의 logs 설치하고 사용법도 알려줘`, [list(), card('plugins/logs')], [1]],
+        ['번호', `${A} 설치해줘. 1번이랑 2번이 필요해`, [list(), card('docs'), card('blog')], [1, 2]],
+        ['전부', `${A} 전부 설치하고 요약해줘`, [list(), card('docs'), card('blog'), card('plugins/logs')], [1, 2, 3]],
+        ['다른 언어', `install docs from ${A}, I need it for work`, [list(A, 'en'), card('docs')], [1]],
+        ['말한 것 가운데 하나', `${A} 에서 docs 말고 blog 설치해줘`, [list(), card('blog')], [1]],
+        ['주소 없이', 'docs 를 설치하고 어떻게 쓰는지 알려줘', [list(), card('docs')], [1]],
+        ['주소마다', `${A} 랑 ${B} 에서 docs 설치하고 비교해줘`, [list(), list(B), card('docs'), card('docs', B)], [2, 3]],
+    ])('사용자가 고른 것이 이어 나왔으면 목록을 뺀다: %s', (_what, said, answers, kept) => {
+        expect(shown(said, answers)).toEqual(kept);
+    });
+
+    it.each([
+        ['모델이 스스로 골랐다', `회사에서 쓸 건데 ${A} 설치해줘`, [list(), card('docs')]],
+        ['뜻으로 골랐다', `${A} 에서 문서 찾는 것만 설치해줘`, [list(), card('docs')]],
+        ['말한 것보다 더 골랐다', `${A} 에서 docs 설치하고 사용법도 알려줘`, [list(), card('docs'), card('blog')]],
+        ['말하지 않은 것을 골랐다', `${A} 에서 docs 설치하고 사용법도 알려줘`, [list(), card('blog')]],
+        ['아직 아무것도 나오지 않았다', `${A} 에서 docs 설치하고 사용법도 알려줘`, [list()]],
+        ['읽지 못했다는 안내뿐이다', `${A} 에서 docs 설치하고 사용법도 알려줘`, [list(), accessAnswer(A, 'SOURCE_AUTH_REQUIRED', 'ko')]],
+        ['다른 주소에서 나왔다', `${A} 에서 docs 설치하고 사용법도 알려줘`, [list(), card('docs', B)]],
+        ['같은 저장소의 다른 폴더에서 나왔다', `${FOLDER} 에서 docs 설치하고 사용법도 알려줘`, [list(FOLDER), card('docs')]],
+        ['주소에 적힌 번호다', `${A}#2 설치하고 사용법도 알려줘`, [list(), card('blog')]],
+        ['그 뒤에 새로 물었다', `${A} 에서 docs 설치하고 사용법도 알려줘`, [card('docs'), list()]],
+        ['설치 답변이 아니다', `${A} 에서 docs 설치하고 사용법도 알려줘`, [list(), '그 밖의 글']],
+        ['사용자가 쓴 글이 없다', undefined, [list(), card('docs')]],
+        ['설치 요청으로 보지 않는 긴 글이다', `${A} 에서 docs 설치하고 ${'가'.repeat(INSTALL_ADDRESS_MAX_CHARS)}`, [list(), card('docs')]],
+    ])('그 밖에는 남긴다: %s', (_what, said, answers) => {
+        expect(shown(said, answers)).toEqual(answers.map((_, i) => i));
+    });
+
+    it('목록이 아닌 것은 빼지 않는다', () => {
+        const answers = [card('docs'), '그 밖의 글', card('docs')];
+        expect(withoutAnsweredChoices(answers, `${A} 에서 docs 설치해줘`)).toEqual(answers);
+        expect(withoutAnsweredChoices([], 'docs')).toEqual([]);
+    });
+});
+
 describe('도구 노출과 첫 턴', () => {
     const names = [INSTALL_TOOL_NAME, 'web_search', 'create_plan'];
 
@@ -372,8 +469,8 @@ describe('도구 노출과 첫 턴', () => {
 
     it('설치만 요청하면 호출을 미리 만든다 — 도구를 모르는 모델이어도', () => {
         const presetToolCalls = [{ name: INSTALL_TOOL_NAME, args: { address: PW } }];
-        expect(plan(`${PW} 설치해줘`, names)).toMatchObject({ presetToolCalls, forcedFirstTurnToolName: INSTALL_TOOL_NAME });
-        expect(plan(`${PW} 설치해줘`, names, { toolCalling: false })).toMatchObject({ tools: [], presetToolCalls });
+        expect(plan(`${PW} 설치해줘`, names)).toMatchObject({ presetToolCalls, presetOnly: true });
+        expect(plan(`${PW} 설치해줘`, names, { toolCalling: false })).toMatchObject({ tools: [], presetToolCalls, presetOnly: true });
     });
 
     it('도구가 이 턴에 없으면(내부 전용 등) 만들지 않는다', () => {
@@ -382,10 +479,11 @@ describe('도구 노출과 첫 턴', () => {
         expect(p.forcedFirstTurnToolName).toBeUndefined();
     });
 
-    it('다른 요청이 섞이면 첫 턴에 부르게만 한다', () => {
-        const p = plan(`${PW} 설치해줘 그리고 캡처 하나 찍어줘`, names);
-        expect(p.presetToolCalls).toEqual([]);
-        expect(p.forcedFirstTurnToolName).toBe(INSTALL_TOOL_NAME);
+    it('다른 요청이 섞이면 그 주소로 먼저 부르고 모델이 이어 간다 — 이 턴에 그 도구를 쓰는 모델일 때만', () => {
+        const mixed = `${PW} 설치해줘 그리고 캡처 하나 찍어줘`;
+        expect(plan(mixed, names)).toMatchObject({ presetToolCalls: [{ name: INSTALL_TOOL_NAME, args: { address: PW } }], presetOnly: false });
+        expect(plan(mixed, names, { toolCalling: false }).presetToolCalls).toEqual([]);
+        expect(plan(mixed, ['web_search']).presetToolCalls).toEqual([]);
     });
 
     it('설치할 주소가 있으면 설치가 먼저다 — 주소 속의 낱말이 다른 도구를 부르지 않게', () => {
@@ -395,8 +493,10 @@ describe('도구 노출과 첫 턴', () => {
         for (const [word, other] of [['websearch', 'web_search'], ['create_plan', 'create_plan'], ['maps', 'maps_tool']]) {
             const address = `https://github.com/o/${word}`;
             expect(forced(`${address} 저장소 봐줘`)).toBe(other);
-            expect(plan(`${address} 설치해줘`, names)).toMatchObject({ presetToolCalls: [{ args: { address } }], forcedFirstTurnToolName: INSTALL_TOOL_NAME });
-            expect(forced(`회사에서 쓸 건데 ${address} 설치해줘`)).toBe(INSTALL_TOOL_NAME);
+            for (const message of [`${address} 설치해줘`, `회사에서 쓸 건데 ${address} 설치해줘`]) {
+                expect(plan(message, [...names, 'maps_tool']).presetToolCalls).toMatchObject([{ args: { address } }]);
+                expect(forced(message)).toBeUndefined();
+            }
         }
         __setChatTurnIntegrationsForTest(null);
         // 설치 도구가 이 턴에 없어도 종전대로

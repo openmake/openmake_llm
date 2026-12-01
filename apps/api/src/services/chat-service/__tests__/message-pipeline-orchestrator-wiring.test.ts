@@ -26,6 +26,7 @@ jest.mock('../turn-integrations', () => ({
 
 import { runMessagePipeline } from '../message-pipeline';
 import { ORCHESTRATOR } from '../../../config/capabilities';
+import { choicesAnswer } from '../../../install/answer';
 import type { StreamFromExternalContext } from '../external-provider-types';
 import type { RequestContext } from '../request-context';
 
@@ -80,5 +81,17 @@ describe('runMessagePipeline — 오케스트레이터 출처 배선', () => {
         expect(captured.ctx!.orchestratorBlockInjected).toBeUndefined();
         expect(captured.ctx!.sourceContextText).toBe(captured.ctx!.enhancedMessage);
         expect(captured.reqCtx!.userContext.sourceNumberBase).toBe(10);
+    });
+
+    const LISTED = [{ role: 'assistant', content: choicesAnswer('https://github.com/o/r', { name: 'r', choices: [{ name: 'docs' }, { name: 'blog' }] }, 'ko') }];
+    it.each([
+        ['설치만 부탁했다', 'https://github.com/o/r 설치해줘', undefined, 0],
+        ['고르기만 했다', 'docs, blog', LISTED, 0],
+        ['다른 말이 섞였다', 'https://github.com/o/r 설치해줘. 로고 그림도 하나 그려줘', undefined, 1],
+        ['설치가 아니다', 'https://github.com/o/r 요약해줘', undefined, 1],
+    ])('할 일이 설치로 정해진 턴은 계획을 세우지 않는다: %s', async (_what, message, history, planned) => {
+        runOrchestrator.mockResolvedValue({ mode: 'simple', mediaMarkdowns: [], plannerMs: 1 });
+        await runMessagePipeline(fakeService({}), { message, history, userId: 'u1', userRole: 'user' } as never, () => undefined);
+        expect(runOrchestrator).toHaveBeenCalledTimes(planned);
     });
 });
