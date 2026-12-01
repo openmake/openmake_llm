@@ -6,6 +6,7 @@ import type { McpServerTemplate } from '../../runtime-ports/component-stores';
 import { McpCatalogInputError } from '../../security/spawn-env-policy';
 import { buildInstallPlan } from '../plan';
 import { recheckPolicies } from '../policy';
+import { planSummary } from '../view';
 import { InstallService, type InstallTarget } from '../service';
 import { isShareableSource, isChoices, type SourceDeps } from '../source';
 import { parseTemplateUrl, templateUrl } from '../template-source';
@@ -76,6 +77,11 @@ describe('카탈로그 템플릿', () => {
             inputs: [{ key: 'DOCS_KEY', required: true, satisfied: false }, { key: 'HOME', required: false, satisfied: true, defaultValue: '/cache' }],
         });
         expect(mcp(p).blocked).toBeUndefined();
+        const withDefault = { ...DOCS, inputs: [...DOCS.inputs, { key: 'SECRET', sensitive: true, required: false, defaultValue: 'hidden-default' }] };
+        serverTemplate.mockResolvedValueOnce(withDefault);
+        const view = JSON.stringify(planSummary('p1', await plan(template()), new Date(0)));
+        expect(view).toContain('/cache');
+        expect(view).not.toContain('hidden-default');
         // 패키지 레지스트리에 묻지 않는다 — 버전은 관리자가 정했다
         expect(packages.asked).toEqual([]);
         expect(p.source).toMatchObject({ kind: 'template', url: 'template:mcp-docs', address: 'template:mcp-docs' });

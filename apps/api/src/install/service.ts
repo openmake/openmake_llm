@@ -228,7 +228,7 @@ export class InstallService {
             resourceType: 'extension',
             resourceId: result.extensionId,
             details: {
-                name: result.name, version: result.version, planId: applied.planId, confirmed: req.activate !== false,
+                name: result.name, version: result.version, source: applied.source, planId: applied.planId, confirmed: req.activate !== false,
                 skills: result.skills.length, agents: result.agents.length, mcpServers: result.mcpServers.map((s) => s.name), removed: result.removed.length,
             },
         }).catch((e) => logger.warn(`설치 감사 기록 실패(설치는 유지): ${e instanceof Error ? e.message : String(e)}`));

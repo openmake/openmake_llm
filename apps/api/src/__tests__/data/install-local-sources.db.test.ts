@@ -15,9 +15,10 @@ const CONN = process.env.TEST_DATABASE_URL;
 const describeOrSkip = CONN ? describe : describe.skip;
 
 let mockPool: Pool;
+const mockAudits: unknown[] = [];
 jest.mock('../../data/models/unified-database', () => ({
     getPool: () => mockPool,
-    getUnifiedDatabase: () => ({ getPool: () => mockPool, logAudit: async () => undefined }),
+    getUnifiedDatabase: () => ({ getPool: () => mockPool, logAudit: async (a: unknown) => { mockAudits.push(a); } }),
 }));
 jest.mock('../../runtime-ports/tool-runtime', () => ({
     ...jest.requireActual('../../runtime-ports/tool-runtime'),
@@ -59,6 +60,7 @@ describeOrSkip('카탈로그·업로드 설치', () => {
     });
     beforeEach(async () => {
         await cleanup();
+        mockAudits.length = 0;
         await mockPool.query(
             `INSERT INTO mcp_server_catalog (id, display_name, description, transport_type, command_template, args_schema, env_schema, is_enabled, tool_allowlist)
              VALUES ($1, 'Docs', '문서', 'stdio', 'uvx --with mcp<2 docs-mcp', $2::jsonb, $3::jsonb, TRUE, $4::jsonb)`,
@@ -80,7 +82,10 @@ describeOrSkip('카탈로그·업로드 설치', () => {
             name: 'Team_Docs', command: 'uvx', args: ['--with', 'mcp<2', 'docs-mcp', '--region=kr'], catalog_template_id: TEMPLATE,
             status: 'active', enabled: true, auto_spawn: true, visibility: 'user_private', env: { HOME: '/cache' },
         });
+        expect(row.env.DOCS_KEY).toMatch(/^v1:/);
         expect(decryptToken(row.env.DOCS_KEY)).toBe('first-secret');
+        expect(mockAudits).toEqual([expect.objectContaining({ action: 'extension.installed', userId: USER, details: expect.objectContaining({ source: `template:${TEMPLATE}`, mcpServers: ['Team_Docs'] }) })]);
+        expect(JSON.stringify(mockAudits)).not.toMatch(/first-secret|region/);
         expect(await q(`SELECT source FROM addon_installations WHERE addon_id = $1`, [`ext:${result.extensionId}`])).toEqual([{ source: 'marketplace' }]);
         const [ext] = await q<{ source_url: string; manifest: unknown }>(`SELECT source_url, manifest FROM user_extensions WHERE id = $1`, [result.extensionId]);
         expect(ext.source_url).toBe(`template:${TEMPLATE}`);

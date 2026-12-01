@@ -17,6 +17,7 @@ import { InstallError, InstallInputMissingError, type MissingInput } from '../er
 import type { InstalledSkillInput } from '../runtime-ports/component-stores';
 import { allowsNetwork, evaluateStored } from '../services/extensions/permission-state';
 import { activeOrgFor } from '../services/org/membership-cache';
+import { publicSourceUrl } from '../services/extensions/source-policy';
 import { isEnvPlaceholder } from '../tool-contract/env-placeholder';
 import { decryptToken } from '../utils/token-crypto';
 import { archiveAgents, insertAgent, lockLinkedAgents, replaceAgent } from './agent-store';
@@ -42,6 +43,8 @@ export interface ApplyRequest {
 
 export interface AppliedInstall {
     planId: string;
+    /** 설치한 원본 — 남에게 보일 수 있는 표기 */
+    source: string;
     result: InstallResult;
     /** 지금 켜져 있어야 하는 MCP 서버 */
     activeServerIds: string[];
@@ -353,7 +356,7 @@ async function write(client: PoolClient, req: ApplyRequest, selected: ReadonlySe
         addonId: `ext:${extensionId}`, name: plan.extension.name, version: plan.extension.version, kind: 'extension', source: STATE_SOURCE[plan.source.kind],
     });
     await plans.markApplied(planId, { extensionId, result: ctx.result });
-    return { planId, result: ctx.result, ...ctx.servers };
+    return { planId, source: publicSourceUrl(plan.source.url), result: ctx.result, ...ctx.servers };
 }
 
 /** 저장 계층이 "그 행이 없다" 고 던지는 것 — 계획을 만든 뒤 지워졌다 */
