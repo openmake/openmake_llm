@@ -10,9 +10,6 @@
 import type { LLMClient } from '../../llm';
 import type { ChatMessageRequest } from '../chat-service-types';
 import { loadEnabledChatModes } from '../../addon-host/chat-modes';
-import { createLogger } from '../../utils/logger';
-
-const logger = createLogger('chat-modes');
 
 /** 모드가 입력 전처리에 요구하는 것 — 일반 채팅은 전부 true·거절 없음 */
 export interface ChatModeInputPolicy {
@@ -41,12 +38,8 @@ export interface ChatModeExtension {
     id: string;
     /** 로그용 이름 */
     label: string;
-    /** 구 클라이언트가 보내는 요청 불리언 필드 이름 — WS·REST 에서 이 필드가 true 면 모드를 켠 것으로 받는다 */
-    legacyRequestFlag?: string;
     /** REST 채팅(`POST /api/chat`)에서도 켤 수 있는가 — false 면 WS 전용(장시간 모드는 전용 REST API 를 둔다) */
     availableOverRest: boolean;
-    /** 진행 이벤트의 WS `type` — 클라이언트의 그 모드 UI 가 구독하는 이름 */
-    progressEventType: string;
     /** 이 모드의 모델을 컴포저 선택보다 먼저 찾을 역할(role) 이름 — 외부로 해석될 때만 채택 */
     modelRole?: string;
     inputPolicy: ChatModeInputPolicy;
@@ -68,23 +61,13 @@ export function __setChatModesForTest(list: ChatModeExtension[] | null): void {
     modes = list;
 }
 
-/**
- * 요청 본문(WS chat 메시지·REST body)에서 켜진 모드를 모은다 — 등록된 모드의 것만 받는다.
- * 새 필드 `modes[<id>]` 가 우선이고, 없으면 모드가 선언한 구 불리언 필드를 본다.
- * 구 필드로 켜진 턴은 info 로그 1줄을 남긴다(구 계약 지원 종료 판단용 관측, PR-H1-1) — 사용자·본문은 싣지 않는다.
- */
+/** 요청 본문(WS chat 메시지·REST body)의 `modes[<id>]` 에서 켜진 모드를 모은다 — 등록된 모드의 것만 받는다. */
 export function collectActiveModes(body: Record<string, unknown>, transport: 'ws' | 'rest' = 'ws'): Record<string, boolean> | undefined {
     const incoming = (body.modes && typeof body.modes === 'object' ? body.modes : {}) as Record<string, unknown>;
     const out: Record<string, boolean> = {};
     for (const mode of getChatModes()) {
         if (transport === 'rest' && !mode.availableOverRest) continue;
-        const explicit = incoming[mode.id];
-        if (typeof explicit === 'boolean') {
-            if (explicit) out[mode.id] = true;
-        } else if (mode.legacyRequestFlag && body[mode.legacyRequestFlag] === true) {
-            logger.info(`legacy flag ${mode.legacyRequestFlag} → ${mode.id} (${transport})`);
-            out[mode.id] = true;
-        }
+        if (incoming[mode.id] === true) out[mode.id] = true;
     }
     return Object.keys(out).length > 0 ? out : undefined;
 }
@@ -97,11 +80,6 @@ export function resolveActiveMode(activeModes: Record<string, boolean> | undefin
 
 /** 일반 채팅의 입력 정책 */
 export const DEFAULT_INPUT_POLICY: ChatModeInputPolicy = { pdfVision: true, urlPreanalysis: true, reuseAttachContext: true };
-
-/** REST 채팅 스키마가 받을 모드 필드 이름 — 구 불리언 필드(REST 가용 모드만). 일반 필드 `modes` 는 스키마가 따로 받는다. */
-export function restLegacyModeFlags(): string[] {
-    return getChatModes().filter((m) => m.availableOverRest && m.legacyRequestFlag).map((m) => m.legacyRequestFlag as string);
-}
 
 /** 내장 도구 설명에 붙일 모드 안내 — 켜진 모드가 기여한 문장을 등록 순서로 잇는다(모드가 없으면 빈 문자열). */
 export function toolDescriptionHint(toolName: string): string {

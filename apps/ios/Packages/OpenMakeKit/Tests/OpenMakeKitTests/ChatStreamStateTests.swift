@@ -161,15 +161,24 @@ final class ChatStreamStateTests: XCTestCase {
         XCTAssertEqual(state.activityKind, .agent)
     }
 
-    func testLegacyModeProgressEventsAreIgnored() {
-        // 앱은 구 이벤트 이름을 모른다 — 서버 이중 송출 중에도 같은 문구가 두 번 쌓이지 않는다(PR-H1-3)
+    func testChatModeProgressAcceptsAnyModeShape() {
+        // progress 모양은 모드가 정한다 — 앱이 모르는 모드의 값이어도 message 를 그대로 보인다
         var state = ChatStreamState()
-        state.apply(event(#"{"type":"chat_mode_progress","modeId":"discussion","progress":{"message":"라운드 1/3"}}"#))
-        state.apply(event(#"{"type":"research_progress","progress":{"message":"x"}}"#))
-        XCTAssertEqual(state.statusText, "라운드 1/3")
-        state.apply(event(#"{"type":"discussion_progress","progress":{"message":"y","phase":"discussing","progress":10}}"#))
-        XCTAssertEqual(state.statusText, "라운드 1/3")
-        XCTAssertEqual(state.activityLog.count, 1)
+        state.apply(event(#"{"type":"chat_mode_progress","modeId":"mode-x","progress":{"phase":"custom-phase","message":"준비 중","steps":[1,2],"detail":{"a":true},"ratio":null}}"#))
+        XCTAssertEqual(state.statusText, "준비 중")
+        state.apply(event(#"{"type":"chat_mode_progress","modeId":"mode-x","progress":{"message":{"ko":"문자열이 아님"}}}"#))
+        XCTAssertEqual(state.statusText, "요청한 모드로 처리하고 있어요")
+        XCTAssertEqual(state.activityKind, .agent)
+    }
+
+    func testModeSpecificProgressEventsFromOlderServersAreIgnored() {
+        // 모드별 이벤트는 계약에서 없어졌다 — 아직 함께 보내는 구 서버에 붙어도 앱은 무시한다
+        for legacy in [
+            #"{"type":"research_progress","progress":{"message":"x"}}"#,
+            #"{"type":"discussion_progress","progress":{"message":"y","phase":"discussing","progress":10}}"#,
+        ] {
+            XCTAssertNil(WsEventDecoder.decode(Data(legacy.utf8)), legacy)
+        }
     }
 
     func testActivatedSkillsAreVisibleUntilNextQuestion() {

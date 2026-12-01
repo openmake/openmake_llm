@@ -23,8 +23,7 @@
  * - 'token'              - AI 응답 스트리밍 토큰
  * - 'session_created'    - 새 세션 ID 알림
  * - 'agent_selected'     - 에이전트 선택 알림
- * - 'discussion_progress'- 토론 진행 상황
- * - 'research_progress'  - 딥 리서치 진행 상황
+ * - 'chat_mode_progress' - 채팅 모드(add-on) 진행 상황
  * - 'done'               - 생성 완료
  * - 'aborted'            - 생성 중단 확인
  * - 'error'              - 오류 메시지

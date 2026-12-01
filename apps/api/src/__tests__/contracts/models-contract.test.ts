@@ -83,6 +83,7 @@ jest.mock('../../config/external-providers', () => ({
 // chatOnly/usableOnly 가 비채팅 로컬 모델을 실제로 거르는지까지 이 테스트가 고정한다.
 
 import modelRouter from '../../routes/model.routes';
+import { coreSchemas } from '../../swagger/schemas-core';
 
 describe('Models 응답 계약', () => {
     let app: express.Express;
@@ -162,6 +163,15 @@ describe('Models 응답 계약', () => {
             });
             expect(ids(r)).toContain('gemini:gemini-2.5-flash');
             expectContract('/api/models', 'get', '200', r.body);
+        });
+
+        test('모델 capability 는 계약이 선언한 필드만 싣는다 (로컬·외부 공통)', async () => {
+            geminiKey.enabled = true;
+            const r = await request(app).get('/api/models').set('x-test-user', 'u1');
+            const models = r.body.data.models as Array<{ provider: string; capabilities: Record<string, unknown> }>;
+            expect([...new Set(models.map((m) => m.provider))].sort()).toEqual(['gemini', 'local-llm']);
+            const declared = Object.keys(coreSchemas.ModelCapabilities.properties).sort();
+            for (const m of models) expect(Object.keys(m.capabilities).sort()).toEqual(declared);
         });
 
         test('선호 조회 실패 → 필드 null, 응답 200·목록 그대로', async () => {

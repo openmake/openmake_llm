@@ -1,79 +1,59 @@
 /**
  * 채팅 모드 확장점 — 요청에서 모드를 모으는 규칙과 우선순위. 실제 모드 구성(addon-host)으로 검증한다.
  */
-const mockModeLog = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() };
-jest.mock('../../../utils/logger', () => {
-    const actual = jest.requireActual('../../../utils/logger');
-    return { ...actual, createLogger: (category: string) => (category === 'chat-modes' ? mockModeLog : actual.createLogger(category)) };
-});
+import { chatRequestSchema } from '../../../schemas/chat.schema';
+import { __setChatModesForTest, collectActiveModes, getChatModes, resolveActiveMode, DEFAULT_INPUT_POLICY } from '../chat-modes';
 
-import { __setChatModesForTest, collectActiveModes, getChatModes, resolveActiveMode, restLegacyModeFlags, DEFAULT_INPUT_POLICY } from '../chat-modes';
+/** 없앤 요청 필드(모드별 불리언) — 모드는 modes[<id>] 로만 켠다 */
+const REMOVED_FLAGS = { discussionMode: true, deepResearchMode: true };
 
 afterEach(() => __setChatModesForTest(null));
 
 describe('collectActiveModes', () => {
-    it('새 필드 modes 와 구 불리언 필드를 같은 결과로 받는다', () => {
-        const ids = getChatModes().map((m) => m.id);
-        expect(ids.length).toBeGreaterThanOrEqual(2);
+    it('modes 에서 true 인 모드만 켠다', () => {
+        expect(getChatModes().length).toBeGreaterThanOrEqual(2);
         for (const mode of getChatModes()) {
             expect(collectActiveModes({ modes: { [mode.id]: true } })).toEqual({ [mode.id]: true });
-            expect(collectActiveModes({ [mode.legacyRequestFlag as string]: true })).toEqual({ [mode.id]: true });
+            expect(collectActiveModes({ modes: { [mode.id]: false } })).toBeUndefined();
         }
     });
 
-    it('새 필드의 명시적 false 는 구 필드의 true 보다 우선한다', () => {
-        const mode = getChatModes()[0];
-        expect(collectActiveModes({ modes: { [mode.id]: false }, [mode.legacyRequestFlag as string]: true })).toBeUndefined();
-    });
-
     it('등록되지 않은 모드 id 와 불리언이 아닌 값은 버린다', () => {
+        const mode = getChatModes()[0];
         expect(collectActiveModes({ modes: { 'unknown-mode': true } })).toBeUndefined();
+        expect(collectActiveModes({ modes: { [mode.id]: 'true' } })).toBeUndefined();
         expect(collectActiveModes({ modes: 'x' })).toBeUndefined();
         expect(collectActiveModes({})).toBeUndefined();
     });
 
-    it('REST 에서는 REST 가용 모드만 받는다 — 나머지는 새 필드로 와도 무시', () => {
-        const restOnly = getChatModes().filter((m) => m.availableOverRest);
-        const wsOnly = getChatModes().filter((m) => !m.availableOverRest);
-        expect(restOnly.length).toBeGreaterThan(0);
-        expect(wsOnly.length).toBeGreaterThan(0);
-        for (const mode of wsOnly) {
-            expect(collectActiveModes({ modes: { [mode.id]: true }, [mode.legacyRequestFlag as string]: true }, 'rest')).toBeUndefined();
-            expect(restLegacyModeFlags()).not.toContain(mode.legacyRequestFlag);
+    it('없앤 불리언 필드는 모드를 켜지도, modes 의 결과를 바꾸지도 않는다 (WS·REST)', () => {
+        const restMode = getChatModes().find((m) => m.availableOverRest)!;
+        for (const transport of ['ws', 'rest'] as const) {
+            expect(collectActiveModes({ ...REMOVED_FLAGS }, transport)).toBeUndefined();
+            expect(collectActiveModes({ ...REMOVED_FLAGS, modes: { [restMode.id]: true } }, transport)).toEqual({ [restMode.id]: true });
         }
-        for (const mode of restOnly) expect(restLegacyModeFlags()).toContain(mode.legacyRequestFlag);
     });
 
-    it('모드가 0개면(add-on 전부 꺼짐) 어떤 필드도 모드를 켜지 못한다', () => {
-        const flags = getChatModes().map((m) => m.legacyRequestFlag as string);
+    it('REST 요청 스키마는 없앤 불리언 필드를 버리고 modes 는 남긴다 (400 이 아니다)', () => {
+        const restMode = getChatModes().find((m) => m.availableOverRest)!;
+        const parsed = chatRequestSchema.parse({ message: 'hi', modes: { [restMode.id]: true }, ...REMOVED_FLAGS }) as Record<string, unknown>;
+        expect(parsed.modes).toEqual({ [restMode.id]: true });
+        for (const flag of Object.keys(REMOVED_FLAGS)) expect(parsed).not.toHaveProperty(flag);
+    });
+
+    it('REST 에서는 REST 가용 모드만 받는다', () => {
+        const restModes = getChatModes().filter((m) => m.availableOverRest);
+        const wsOnly = getChatModes().filter((m) => !m.availableOverRest);
+        expect(restModes.length).toBeGreaterThan(0);
+        expect(wsOnly.length).toBeGreaterThan(0);
+        for (const mode of restModes) expect(collectActiveModes({ modes: { [mode.id]: true } }, 'rest')).toEqual({ [mode.id]: true });
+        for (const mode of wsOnly) expect(collectActiveModes({ modes: { [mode.id]: true } }, 'rest')).toBeUndefined();
+    });
+
+    it('모드가 0개면(add-on 전부 꺼짐) modes 로도 켜지지 않는다', () => {
+        const all = Object.fromEntries(getChatModes().map((m) => [m.id, true]));
         __setChatModesForTest([]);
-        expect(collectActiveModes(Object.fromEntries(flags.map((f) => [f, true])))).toBeUndefined();
-        expect(restLegacyModeFlags()).toEqual([]);
-    });
-});
-
-describe('구 필드 사용 관측 로그 (PR-H1-1)', () => {
-    beforeEach(() => mockModeLog.info.mockClear());
-
-    it('구 불리언 필드로 켜지면 info 로그 1줄 — 필드·모드 id·전송만 싣는다', () => {
-        const mode = getChatModes()[0];
-        const flag = mode.legacyRequestFlag as string;
-        collectActiveModes({ [flag]: true, message: '본문은 싣지 않는다', userId: 'u-1' });
-        expect(mockModeLog.info).toHaveBeenCalledTimes(1);
-        expect(mockModeLog.info.mock.calls[0]).toEqual([`legacy flag ${flag} → ${mode.id} (ws)`]);
-    });
-
-    it('modes 로 켜지면 로그가 없다', () => {
-        const mode = getChatModes()[0];
-        collectActiveModes({ modes: { [mode.id]: true } }, 'rest');
-        expect(mockModeLog.info).not.toHaveBeenCalled();
-    });
-
-    it('둘 다 있으면 modes 가 우선하고 로그가 없다(회귀)', () => {
-        const mode = getChatModes()[0];
-        expect(collectActiveModes({ modes: { [mode.id]: true }, [mode.legacyRequestFlag as string]: true })).toEqual({ [mode.id]: true });
-        expect(collectActiveModes({ modes: { [mode.id]: false }, [mode.legacyRequestFlag as string]: true })).toBeUndefined();
-        expect(mockModeLog.info).not.toHaveBeenCalled();
+        expect(collectActiveModes({ modes: all })).toBeUndefined();
     });
 });
 
