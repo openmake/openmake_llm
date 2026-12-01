@@ -257,6 +257,14 @@ release_behind() { # $1=dir → 새 릴리스가 있으면 0. RELEASE_TAG 에 �
     [[ "$(git -C "$1" rev-parse HEAD)" != "$(git -C "$1" rev-parse "$RELEASE_TAG^{commit}")" ]]
 }
 RELEASE_TAG=""
+# 릴리스로 앞으로만 갈 수 있어야 갱신한다. 설치본이 릴리스보다 앞서거나 갈라졌으면(설치 폴더에서 직접 커밋한 경우)
+# ff 병합은 아무것도 바꾸지 않고 성공한다 — 백업·빌드·재시작을 되풀이하기 전에 멈춘다. 되돌리는 일은 사람이 한다.
+release_ff_guard() { # $1=dir $2=릴리스(태그·커밋)
+    local head
+    head="$(git -C "$1" rev-parse --verify -q 'HEAD^{commit}')" || die "설치본의 HEAD 를 읽을 수 없습니다: $1"
+    if git -C "$1" merge-base --is-ancestor "$head" "$2" 2>/dev/null; then return 0; fi
+    die "설치본 ${head:0:8} 이(가) 릴리스 $2 의 이전 커밋이 아닙니다 — 아무것도 바꾸지 않았습니다. $1 을(를) 릴리스 커밋으로 되돌린 뒤 다시 실행하세요 (앞선 커밋이 원격에 있는지 먼저 확인)"
+}
 
 # ── 릴리스 게이트 ────────────────────────────────────────────────────────────
 # staging 에서 확인한 커밋만 online 에 올린다. `omk env verify <env>` 가 확인한 커밋을 origin 의
@@ -2131,6 +2139,7 @@ cmd_env_update_unlocked() {
         [[ -d "$bdir/.git" ]] && repo_behind "$bdir" && need=1
         [[ $need -eq 1 ]] || { log_info "$env 최신 — 갱신 없음"; return 0; }
     fi
+    if [[ "$track" == "release" ]] && release_behind "$ldir"; then release_ff_guard "$ldir" "$RELEASE_TAG"; fi
     # 게이트는 무엇이든 바꾸기 전에 본다 — 거부되면 환경은 지금 버전 그대로 돈다.
     if [[ "$track" == "release" && "$(dotenv_get "$ldir/.env" OMK_RELEASE_GATE)" == "1" ]] && release_behind "$ldir"; then
         release_gate_enforce "$env" "$ldir" "$RELEASE_TAG" "$force_unverified"

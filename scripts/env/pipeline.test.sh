@@ -158,6 +158,12 @@ rc=0; ( export DESKTOP_RC=75; pipeline_run online ) || rc=$?
 command git -C "$online" tag -f v1.0.0 "$captured_test" >/dev/null; : > "$TMP/online-order"
 rc=0; ( pipeline_identity() { return 3; }; pipeline_run online ) || rc=$?
 [[ "$rc" == 3 && ! -s "$TMP/online-order" ]] || { echo "FAIL: online published after identity failure ($rc)"; exit 1; }
+# 앞선 설치본은 갱신기를 부르지 않고 멈춘다 — 실패 표식도 남지 않아 되돌린 뒤 쓸데없는 재배포가 없다.
+command git -C "$online" tag -f v1.0.0 "$captured_test" >/dev/null; command git -C "$online" reset -q --hard "$captured_test"; : > "$TMP/online-order"
+command git -C "$online" -c user.name=test -c user.email=t@example.com commit -q --allow-empty -m direct
+if ( pipeline_update_step() { printf 'update\n' >> "$TMP/online-order"; }; pipeline_run online ) >/dev/null 2>&1; then echo 'FAIL: install ahead of the release accepted'; exit 1; fi
+[[ ! -s "$TMP/online-order" && ! -f "$(update_failed_marker online)" ]] || { echo 'FAIL: install ahead of the release reached the updater'; exit 1; }
+command git -C "$online" reset -q --hard "$captured_test"
 release_gate_check() { GATE_REASON=unverified; return 1; }
 if ( pipeline_run online ) >/dev/null 2>&1; then echo 'FAIL: unverified release allowed'; exit 1; fi
 echo 'pipeline identity, staging and captured release checks passed'
