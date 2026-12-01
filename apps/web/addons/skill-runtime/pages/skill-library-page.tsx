@@ -221,35 +221,24 @@ function SkillForm({
   );
 }
 
-/* ── 파일 업로드 폼 ──────────────────────────────────────── */
+/* ── 파일 업로드 폼 — 고른 파일은 설치 확인으로 넘긴다 ───── */
 function UploadForm({
   onClose,
-  onSaved,
+  onFile,
 }: {
   onClose: () => void;
-  onSaved: () => void | Promise<void>;
+  onFile: (file: { name: string; content: string }) => void;
 }) {
   const t = useTranslations("skillLibrary");
   const [file, setFile] = useState<File | null>(null);
-  const [uploading, setUploading] = useState(false);
-  const [result, setResult] = useState<string | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
 
-  async function handleUpload() {
-    if (!file) { setFormError(t("upload.fileRequired")); return; }
-    setUploading(true);
-    setFormError(null);
+  async function next() {
+    if (!file) return;
     try {
-      const fd = new FormData();
-      fd.append("file", file);
-      const res = await ApiClient.post<ApiSuccess<{ skill_id: string; version: string; inserted: boolean }>>("/api/agents/skills/upload", fd);
-      const d = res?.data;
-      setResult(d ? t("upload.successDetail", { id: d.skill_id, version: d.version }) : t("upload.success"));
-      await onSaved();
-    } catch (err) {
-      setFormError(t("upload.failed", { error: err instanceof Error ? err.message : t("serverError") }));
-    } finally {
-      setUploading(false);
+      onFile({ name: file.name, content: await file.text() });
+    } catch {
+      setFailed(true);
     }
   }
 
@@ -259,15 +248,14 @@ function UploadForm({
       <label className="block">
         <span className="mb-1 block text-xs font-medium text-fg-2">{t("upload.fileLabel")}</span>
         <input type="file" accept=".skill,.md"
-          onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+          onChange={(e) => { setFile(e.target.files?.[0] ?? null); setFailed(false); }}
           className="text-sm text-fg-2 file:mr-3 file:rounded-md file:border-0 file:bg-surface-2 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-fg hover:file:bg-surface-3" />
       </label>
-      {result && <p className="text-xs text-success">{result}</p>}
-      {formError && <p className="text-xs text-danger">{formError}</p>}
+      {failed && <p role="alert" className="text-xs text-danger">{t("upload.failed")}</p>}
       <div className="flex justify-end gap-2">
         <Button variant="outline" onClick={onClose}>{t("cancel")}</Button>
-        <Button onClick={() => void handleUpload()} disabled={!file || uploading}>
-          {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+        <Button onClick={() => void next()} disabled={!file}>
+          <Upload className="h-4 w-4" />
           {t("upload.submit")}
         </Button>
       </div>
@@ -504,6 +492,7 @@ export function SkillLibraryPage() {
   const [showCreate, setShowCreate] = useState(false);
   const [showUpload, setShowUpload] = useState(false);
   const [showAutoCreate, setShowAutoCreate] = useState(false);
+  const [uploaded, setUploaded] = useState<{ name: string; content: string } | null>(null);
   const [showInstall, setShowInstall] = useState(false);
   const [editingSkill, setEditingSkill] = useState<Skill | null>(null);
 
@@ -680,7 +669,7 @@ export function SkillLibraryPage() {
       </Modal>
 
       <Modal open={showUpload} onClose={() => setShowUpload(false)} title={t("modal.upload")}>
-        <UploadForm onClose={() => setShowUpload(false)} onSaved={afterSave} />
+        <UploadForm onClose={() => setShowUpload(false)} onFile={(file) => { setShowUpload(false); setUploaded(file); }} />
       </Modal>
 
       <Modal open={showAutoCreate} onClose={() => setShowAutoCreate(false)} title={t("modal.autoCreate")}>
@@ -688,6 +677,12 @@ export function SkillLibraryPage() {
       </Modal>
 
       <InstallDialog open={showInstall} onClose={() => setShowInstall(false)} onApplied={() => void loadSkills()} />
+      <InstallDialog
+        open={uploaded !== null}
+        onClose={() => setUploaded(null)}
+        target={uploaded ? { file: uploaded } : undefined}
+        onApplied={() => void loadSkills()}
+      />
     </>
   );
 }

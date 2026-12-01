@@ -32,6 +32,8 @@ const NAME_SUFFIX_MAX = 50;
 
 /** 같은 원본인가 — 저장소는 owner/repo, 그 밖은 주소 */
 function sameSource(row: UserExtensionRow, source: InstallSource): boolean {
+    // 같은 템플릿을 이름을 달리해 여러 번 설치한다
+    if (source.kind === 'template') return row.source_url === source.url && readInstallRecord(row.manifest).request?.choice === source.request.choice;
     if (source.kind !== 'git') return row.source_url === source.url;
     const parsed = parseGitUrl(row.source_url);
     return !!parsed && parsed.owner.toLowerCase() === source.owner.toLowerCase() && parsed.repo.toLowerCase() === source.repo.toLowerCase();
@@ -56,6 +58,9 @@ function freeExtensionName(source: InstallSource, taken: ReadonlySet<string>): s
     }
     throw new InstallError('EXTENSION_NAME_TAKEN', `"${base}" 이름으로 설치할 수 없습니다 — 같은 이름의 확장이 너무 많습니다`);
 }
+
+/** 설치했던 구성요소를 모두 지웠다 — 확장 이름만 남았으므로 다시 설치하는 것은 새 설치와 같다 */
+const isEmptied = (p: PreviousInstall): boolean => p.skills.length === 0 && p.mcpServers.length === 0 && p.agents.length === 0;
 
 async function loadPrevious(pool: Pool, row: UserExtensionRow): Promise<PreviousInstall> {
     const record = readInstallRecord(row.manifest);
@@ -128,12 +133,14 @@ export async function buildInstallPlan(pool: Pool, source: InstallSource, req: P
         granted: existing?.permissions_granted ?? null,
         requested: source.addonPermissions ?? null,
     });
+    const installed = existing ? await loadPrevious(pool, existing) : null;
+    const emptied = !req.extensionId && installed !== null && isEmptied(installed);
     const ctx: PlanContext = {
         source,
         userId: req.userId,
         extensionName: existing?.name ?? freeExtensionName(source, new Set(rows.map((r) => r.name))),
         permission,
-        previous: existing ? await loadPrevious(pool, existing) : null,
+        previous: emptied ? null : installed,
         packages: req.packages,
         now: new Date().toISOString(),
         warnings: [...source.warnings],
@@ -187,7 +194,7 @@ export async function buildInstallPlan(pool: Pool, source: InstallSource, req: P
             permissionState: existing.permission_state ?? 'legacy_unreviewed',
             permissionsGranted: existing.permissions_granted ?? null,
         } : null,
-        mode: !existing ? 'install' : isCurrent(existing, source, components) ? 'current' : 'update',
+        mode: !existing || emptied ? 'install' : isCurrent(existing, source, components) ? 'current' : 'update',
         publishOrgId: organization?.publishOrgId ?? null,
         manifest: source.manifest.raw,
         notices: [...removalNotices(removals), ...ctx.warnings.map(toNotice)],

@@ -23,7 +23,7 @@ import { planServerJson } from './server-json';
 import { SOURCE_SCHEMES, sourceKindOf, storedRequest, type InstallSource, type SourceDeps, type SourceRequest } from './source';
 import type { InstallChoices } from './types';
 
-const digest = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 40);
+export const digest = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 40);
 
 interface Built {
     owner: string;
@@ -34,7 +34,7 @@ interface Built {
     warnings?: string[];
 }
 
-function sourceOf(req: SourceRequest, b: Built): InstallSource {
+export function sourceOf(req: SourceRequest, b: Built): InstallSource {
     return {
         kind: sourceKindOf(req.url), address: req.address, url: req.url, commit: b.commit, path: b.path, trackingRef: req.ref ?? null,
         request: storedRequest(req), owner: b.owner, repo: b.repo,

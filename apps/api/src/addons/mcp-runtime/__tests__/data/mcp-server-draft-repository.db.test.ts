@@ -21,7 +21,7 @@ describeOrSkip('McpServerDraftRepository', () => {
         (await mcpServerComponentStore(pool).insertInstalled({
             extensionId: EXT, userId: USER, serverKey: 's', name: `d-${randomUUID().slice(0, 8)}`,
             transportType: 'stdio', command: 'npx', args: ['-y', 'pkg@1.0.0'], url: null, env: {}, sensitiveKeys: [],
-            sandboxNetwork: 'full', manifestMeta: { source: 'extension' }, activate: false, ...over,
+            sandboxNetwork: 'full', catalogTemplateId: null, manifestMeta: { source: 'extension' }, activate: false, ...over,
         })).id;
     const approve = (id: string, over: Partial<Parameters<McpServerDraftRepository['approve']>[0]> = {}) => repo.approve({ id, userId: USER, isAdmin: false, ...over });
 

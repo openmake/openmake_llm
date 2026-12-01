@@ -1,10 +1,9 @@
 /**
- * McpCatalogRepository 의 행 타입·순수 헬퍼 (args/url 렌더, env 기본값·암호화·마스킹, pid 생존 확인)
+ * McpCatalogRepository 의 행 타입·순수 헬퍼 (args/url 렌더, env 마스킹, pid 생존 확인)
  * 와 instance metrics 집계 SQL.
  * mcp-catalog-repository.ts 에서 분리 — 동작은 그대로.
  */
 import { McpCatalogInputError } from './mcp-catalog-input';
-import { encryptToken } from '../../../utils/token-crypto';
 import type { McpCatalogTemplate, McpVisibility } from '../schemas/mcp-catalog.schema';
 
 export interface UserMcpServerRow {
@@ -35,7 +34,7 @@ const MAX_CATALOG_ARG_VALUE_LENGTH = 512;
 /**
  * 카탈로그 인자 값 검증(E5) — `--key=value` 의 value 에 옵션 모양·공백·제어문자를 싣지 못하게 한다.
  * 문자열·숫자·불리언만 받고, 렌더한 문자열(String(v))이 512자 이하·공백/제어문자 없음·`-` 로 시작하지 않아야 한다.
- * 값은 메시지에 넣지 않는다. 키 검증(args_schema.properties)은 validateCatalogInput 이 맡는다.
+ * 값은 메시지에 넣지 않는다. 키 검증(args_schema.properties)은 validateCatalogArgs 가 맡는다.
  * @throws {McpCatalogInputError} 라우트 400
  */
 export function assertCatalogArgValue(key: string, v: unknown): string {
@@ -49,45 +48,20 @@ export function assertCatalogArgValue(key: string, v: unknown): string {
     return s;
 }
 
-export function renderArgs(template: McpCatalogTemplate, args: Record<string, unknown>): unknown[] {
+export function renderArgs(template: McpCatalogTemplate, args: Readonly<Record<string, unknown>>): unknown[] {
     if (template.transport_type !== 'stdio') return [];
     const baseArgs = (template.command_template ?? '').split(/\s+/).slice(1).filter(Boolean);
     const userArgs = Object.entries(args).map(([k, v]) => `--${k}=${assertCatalogArgValue(k, v)}`);
     return [...baseArgs, ...userArgs];
 }
 
-export function renderUrl(template: McpCatalogTemplate, args: Record<string, unknown>): string | null {
+export function renderUrl(template: McpCatalogTemplate, args: Readonly<Record<string, unknown>>): string | null {
     if (template.transport_type === 'stdio') return null;
     let url = template.url_template ?? '';
     for (const [k, v] of Object.entries(args)) {
         url = url.replace(`{${k}}`, encodeURIComponent(String(v)));
     }
     return url || null;
-}
-
-/**
- * env_schema properties 의 `default` 를 미입력 키에 채운다 (설치 시 1회, 값은 평문 그대로).
- * 설치 폼은 `required` 키만 입력받으므로, 서버가 동작하는 데 필요하지만 사용자가 알 필요 없는
- * 고정 env(예: readonly 샌드박스에서 SQLite 캐시 경로를 캐시 볼륨으로 돌리는 HOME)를 카탈로그가
- * 선언할 수 있다. 사용자가 명시한 값이 우선한다.
- */
-export function applyEnvDefaults(template: McpCatalogTemplate, env: Record<string, string>): Record<string, string> {
-    const props = (template.env_schema as { properties?: Record<string, { default?: unknown }> }).properties ?? {};
-    const merged: Record<string, string> = { ...env };
-    for (const [k, p] of Object.entries(props)) {
-        if (merged[k] === undefined && typeof p?.default === 'string') merged[k] = p.default;
-    }
-    return merged;
-}
-
-export function encryptEnv(template: McpCatalogTemplate, env: Record<string, string>): Record<string, string> {
-    const envSchema = template.env_schema as { properties?: Record<string, { secret?: boolean }> };
-    const encrypted: Record<string, string> = {};
-    for (const [k, v] of Object.entries(env)) {
-        const isSecret = envSchema.properties?.[k]?.secret === true;
-        encrypted[k] = isSecret ? encryptToken(v) : v;
-    }
-    return encrypted;
 }
 
 export function maskEnv(row: UserMcpServerRow): UserMcpServerRow {

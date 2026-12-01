@@ -212,10 +212,7 @@
     ],
     "mcp-runtime/routes/mcp-catalog.routes.ts": [
       "auth",
-      "data/models/unified-database",
-      "middlewares/validation",
-      "security/spawn-env-policy",
-      "services/org/effective-policy"
+      "data/models/unified-database"
     ],
     "mcp-runtime/routes/mcp-global-connect.ts": [
       "data/models/unified-database",
@@ -238,7 +235,6 @@
       "data/models/unified-database",
       "middlewares/validation",
       "schemas/mcp.schema",
-      "security/ssrf-guard",
       "services/AuditService",
       "tool-contract/types"
     ],
@@ -333,9 +329,6 @@
       "data/models/unified-database",
       "tool-contract/types"
     ],
-    "skill-runtime/manifest-importer.ts": [
-      "schemas/skill-manifest.schema"
-    ],
     "skill-runtime/procedural/procedural-dormancy.ts": [
       "data/models/unified-database"
     ],
@@ -370,9 +363,7 @@
       "schemas/agents.schema"
     ],
     "skill-runtime/routes/skills.routes.ts": [
-      "agents/git-ingest/skill-compat",
       "agents/git-ingest/skill-rewriter",
-      "agents/manifest-validator",
       "auth",
       "auth/ownership",
       "data/models/unified-database",

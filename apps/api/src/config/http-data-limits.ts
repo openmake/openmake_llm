@@ -123,13 +123,6 @@ export const SCHEMA_LIMITS = {
     },
 
     mcp: {
-        /** command 최대 길이 */
-        COMMAND_MAX: 1000,
-        /** args 원소 최대 길이 / 개수 상한 */
-        ARG_MAX: 500,
-        ARGS_COUNT_MAX: 50,
-        /** catalog_template_id 최대 길이 */
-        CATALOG_TEMPLATE_ID_MAX: 200,
         /** env 키/값 최대 길이 / 한 번에 변경 가능한 키 수 */
         ENV_KEY_MAX: 100,
         ENV_VALUE_MAX: 10000,

@@ -152,7 +152,7 @@ export const SKILL_CREATOR = {
 export const EXTENSION_INGEST = {
     enabled: process.env.EXTENSION_INGEST_ENABLED !== 'false',
     /** 사용자별 설치 상한 */
-    maxPerUser: parseInt(process.env.EXTENSION_INGEST_MAX_PER_USER || '20', 10),
+    maxPerUser: parseInt(process.env.EXTENSION_INGEST_MAX_PER_USER || '50', 10),
     /** 원본 저장소 요청 한 번의 시간 상한 */
     fetchTimeoutMs: parseInt(process.env.EXTENSION_INGEST_FETCH_TIMEOUT_MS || '30000', 10),
     /** plugin.json·mcp.json 크기 상한 */

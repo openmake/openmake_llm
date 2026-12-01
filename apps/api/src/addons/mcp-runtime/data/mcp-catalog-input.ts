@@ -1,17 +1,16 @@
 /**
- * MCP 카탈로그 from-catalog 입력 검증.
+ * MCP 카탈로그 템플릿 입력 검증.
  *
  * 핵심 동작:
- *   - validateCatalogInput: args 는 args_schema.properties 키·원시값만, env 는 env_schema.properties 키만 허용
- *   - 제어 env 키(spawn-env-policy)는 스키마가 선언해도 거부
- *   - assertNoControlEnv: 수동 등록·git ingest 승인 등 다른 저장 경로가 쓰는 같은 제어 키 검사
+ *   - validateCatalogArgs: 실행 인자는 args_schema.properties 키만 허용
+ *   - assertNoControlEnv: 값 수정·초안 승인이 쓰는 같은 제어 키 검사
  *
  */
 import { isControlEnvKey, McpCatalogInputError } from '../../../security/spawn-env-policy';
-import type { McpCatalogTemplate, McpFromCatalogPayload } from '../schemas/mcp-catalog.schema';
+import type { McpCatalogTemplate } from '../schemas/mcp-catalog.schema';
 
-// 수동 등록·ingest 라우트가 이 모듈 하나로 검사와 오류 형식을 쓰게 다시 내보낸다(add-on 경계 — 새 Base import 없이).
-export { McpCatalogInputError };
+// 라우트와 템플릿 렌더가 이 모듈 하나로 검사와 오류 형식을 쓰게 다시 내보낸다(add-on 경계 — 새 Base import 없이).
+export { isControlEnvKey, McpCatalogInputError };
 
 /**
  * 저장 전 제어 env 검사 — 제어 키(spawn-env-policy)가 있으면 키 이름만 담아 McpCatalogInputError(라우트 400)를 던진다.
@@ -33,21 +32,13 @@ function schemaOf(raw: unknown): { keys: Set<string>; required: string[] } {
 }
 
 /**
- * from-catalog 입력 검증(2026-10-09 점검 ④) — args 는 args_schema.properties 안의 키·원시값만,
- * env 는 env_schema.properties 안의 키만 받고, 제어 env 키(spawn-env-policy)는 스키마가 선언해도 거부한다.
+ * 템플릿 실행 인자 검증 — args_schema.properties 안의 키만, 필수는 빠짐없이. 값의 모양은 렌더(assertCatalogArgValue)가 본다.
  * @throws {McpCatalogInputError}
  */
-export function validateCatalogInput(template: McpCatalogTemplate, payload: McpFromCatalogPayload): void {
-    const args = schemaOf(template.args_schema);
-    const badArgKeys = Object.keys(payload.args).filter((k) => !args.keys.has(k));
-    if (badArgKeys.length > 0) throw new McpCatalogInputError(`허용되지 않은 args 키: ${badArgKeys.join(', ')}`);
-    const missingArgs = args.required.filter((k) => payload.args[k] === undefined);
-    if (missingArgs.length > 0) throw new McpCatalogInputError(`필수 args 누락: ${missingArgs.join(', ')}`);
-    const badArgValues = Object.entries(payload.args).filter(([, v]) => !['string', 'number', 'boolean'].includes(typeof v)).map(([k]) => k);
-    if (badArgValues.length > 0) throw new McpCatalogInputError(`args 값은 문자열·숫자·불리언만 허용: ${badArgValues.join(', ')}`);
-
-    const env = schemaOf(template.env_schema);
-    assertNoControlEnv(payload.env);
-    const badEnvKeys = Object.keys(payload.env).filter((k) => !env.keys.has(k));
-    if (badEnvKeys.length > 0) throw new McpCatalogInputError(`허용되지 않은 환경변수 키: ${badEnvKeys.join(', ')}`);
+export function validateCatalogArgs(template: Pick<McpCatalogTemplate, 'args_schema'>, args: Readonly<Record<string, unknown>>): void {
+    const schema = schemaOf(template.args_schema);
+    const unknown = Object.keys(args).filter((k) => !schema.keys.has(k));
+    if (unknown.length > 0) throw new McpCatalogInputError(`허용되지 않은 args 키: ${unknown.join(', ')}`);
+    const missing = schema.required.filter((k) => args[k] === undefined);
+    if (missing.length > 0) throw new McpCatalogInputError(`필수 args 누락: ${missing.join(', ')}`);
 }

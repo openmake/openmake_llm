@@ -7,7 +7,12 @@ import type { McpServerConnection } from '../runtime-ports/tool-runtime';
 import { INSTALL_PLAN } from '../config/install';
 import type { StoredInstallPlan } from './plan-repository';
 import type { CreatedPlan } from './service';
-import type { InstallPlan, InstallResult, PlanComponent } from './types';
+import type { InstallPlan, InstallResult, PlanComponent, PlanMcpInput } from './types';
+
+/** 비밀 칸의 기본값은 내보내지 않는다 */
+function inputView({ defaultValue, ...i }: PlanMcpInput) {
+    return defaultValue === undefined || i.sensitive ? i : { ...i, defaultValue };
+}
 
 function componentView(c: PlanComponent) {
     const base = {
@@ -20,7 +25,7 @@ function componentView(c: PlanComponent) {
         case 'agent':
             return { ...base, path: c.path, storedName: c.storedName, bytes: Buffer.byteLength(c.systemPrompt) };
         case 'mcp':
-            return { ...base, transport: c.transport, command: c.command, args: c.args, url: c.url, inputs: c.inputs, sandboxNetwork: c.sandboxNetwork };
+            return { ...base, transport: c.transport, command: c.command, args: c.args, url: c.url, inputs: c.inputs.map(inputView), sandboxNetwork: c.sandboxNetwork };
     }
 }
 

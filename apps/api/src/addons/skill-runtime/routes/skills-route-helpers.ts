@@ -2,13 +2,11 @@
  * Skills Routes 보조 — skills.routes.ts 에서 분리한 순수 헬퍼 (max-lines 가드).
  *
  * - skillCreateKeyGen: Skill Creator rate limiter 키 생성기
- * - skillUpload: .SKILL 업로드 multer
  *
  * @module addons/skill-runtime/routes/skills-route-helpers
  */
 
 import { Request } from 'express';
-import multer from 'multer';
 import { ipKeyGenerator } from 'express-rate-limit';
 
 export function skillCreateKeyGen(prefix: string) {
@@ -19,17 +17,3 @@ export function skillCreateKeyGen(prefix: string) {
         return uid ? `${prefix}:user:${uid}` : `${prefix}:ip:${ipKeyGenerator(req.ip || 'unknown')}`;
     };
 }
-
-// .SKILL 업로드 multer (memoryStorage, 256KB 제한, P5-D7)
-export const skillUpload = multer({
-    storage: multer.memoryStorage(),
-    limits: { fileSize: 256 * 1024 },
-    fileFilter: (_req, file, cb) => {
-        const lower = file.originalname.toLowerCase();
-        if (lower.endsWith('.skill') || lower.endsWith('.md')) {
-            cb(null, true);
-        } else {
-            cb(new Error('.SKILL 또는 .md 파일만 허용됩니다'));
-        }
-    },
-});

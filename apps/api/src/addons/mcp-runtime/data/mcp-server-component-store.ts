@@ -13,6 +13,7 @@ import { isEnvPlaceholder, type ExportMcpServer, type InstalledMcpServerInput, t
 import { withRetry } from '../../../runtime-ports/db-access';
 import { encryptToken } from '../../../utils/token-crypto';
 import { assertNoControlEnv } from './mcp-catalog-input';
+import { renderServerTemplate } from './mcp-server-template';
 
 const EXPORT_COLUMNS = `id, name, transport_type, command, args, url,
                     COALESCE((SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(COALESCE(env, '{}'::jsonb)) k), '{}') AS env_keys`;
@@ -73,12 +74,12 @@ export function mcpServerComponentStore(db: StoreDb): McpServerComponentStore {
                  ) VALUES (
                     $1, $2, $3, $4, $5::jsonb, $6::jsonb, $7,
                     $8, 'user_private', $9, $10, $11::jsonb,
-                    NULL, $8, $12, $13, NOW(), NOW()
+                    $14, $8, $12, $13, NOW(), NOW()
                  )`,
                 [
                     id, input.name, input.transportType, input.command, JSON.stringify(input.args), JSON.stringify(storedEnv(input)), input.url,
                     input.activate, input.userId, input.activate ? 'active' : 'draft', installedMeta(input),
-                    input.sandboxNetwork, input.extensionId,
+                    input.sandboxNetwork, input.extensionId, input.catalogTemplateId,
                 ],
             );
             return { id };
@@ -97,7 +98,7 @@ export function mcpServerComponentStore(db: StoreDb): McpServerComponentStore {
             await db.query(
                 `UPDATE mcp_servers
                     SET transport_type = $2, command = $3, args = $4::jsonb, env = $5::jsonb, url = $6, manifest_meta = $7::jsonb,
-                        sandbox_network = $8, extension_id = $9,
+                        sandbox_network = $8, extension_id = $9, catalog_template_id = $11,
                         -- 이미 쓰던 서버는 사용자가 정한 대로 둔다. 권한 때문에 꺼졌던 것은 이 확인으로 다시 켠다
                         enabled = CASE WHEN status = 'active' AND NOT COALESCE(manifest_meta, '{}'::jsonb) ? 'disabledByPermission' THEN enabled ELSE TRUE END,
                         auto_spawn = CASE WHEN status = 'active' THEN auto_spawn ELSE TRUE END,
@@ -107,7 +108,7 @@ export function mcpServerComponentStore(db: StoreDb): McpServerComponentStore {
                   WHERE id = $1`,
                 [
                     id, next.transport_type, next.command, JSON.stringify(next.args), JSON.stringify(next.env), next.url,
-                    installedMeta(input), next.sandbox_network, input.extensionId, input.sameTarget,
+                    installedMeta(input), next.sandbox_network, input.extensionId, input.sameTarget, input.catalogTemplateId,
                 ],
             );
             // 다른 서버가 됐다 — 앞 서버에 한 로그인을 보내지 않는다
@@ -137,6 +138,8 @@ export function mcpServerComponentStore(db: StoreDb): McpServerComponentStore {
         async removeByIds(ids) {
             if (ids.length > 0) await db.query(`DELETE FROM mcp_servers WHERE id = ANY($1::text[])`, [[...ids]]);
         },
+
+        renderCatalogTemplate: (id, args) => renderServerTemplate(db, id, args),
 
         async restrictNetworkForExtension(extensionId) {
             const sandboxed = await retried(

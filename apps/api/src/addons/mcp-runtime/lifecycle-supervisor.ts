@@ -117,7 +117,7 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
         const targets = servers.filter(s =>
             s.user_id === userId &&
             // lifecycle 미지정(컬럼 부재) 서버는 per_session 으로 간주 — safeSpawn 의
-            // 기본값(?? 'per_session')과 동일 규칙. strict 비교만 하면 from-catalog 로
+            // 기본값(?? 'per_session')과 동일 규칙. strict 비교만 하면 카탈로그로
             // 등록된 auto_spawn 서버가 재시작/재로그인 후 영원히 복구되지 않는다.
             (((s as ServerWithLifecycle).lifecycle ?? 'per_session') === 'per_session') &&
             s.auto_spawn === true &&
@@ -327,7 +327,7 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
     }
 
     /**
-     * 동시 호출 dedupe — from-catalog 즉시 spawn 과 채팅의 ensureUserServers 가 같은 서버를
+     * 동시 호출 dedupe — 설치 즉시 spawn 과 채팅의 ensureUserServers 가 같은 서버를
      * 동시에 spawn 하면 둘 다 풀 검사(get)를 통과해 컨테이너 2개가 뜨고, userPool.add 가
      * 먼저 등록된 client 를 disconnect 없이 덮어써 프로세스가 누수됐다(2026-09-08 운영 실측 —
      * 같은 serverId 로 `spawn 완료` 2줄, pid 2개). 진행 중 Promise 를 키(user:server)로

@@ -35,7 +35,7 @@ import {
     type ExtensionMcpServerPolicyLayer,
     type ExtensionMcpServerRule,
 } from '../../config/extension-mcp-server-policy';
-import { ExtensionMcpServerBlockedError, type ExtensionMcpServerBlockDetail } from '../../errors/extension-mcp-server-blocked.error';
+import type { ExtensionMcpServerBlockDetail } from '../../errors/extension-mcp-server-blocked.error';
 import {
     broadPath,
     describeMcpServer,
@@ -57,7 +57,7 @@ export type { Invocation, McpServerDescriptor, McpServerSpec, PackageId } from '
 const logger = createLogger('ExtensionMcpServerPolicy');
 
 /** 검사 지점 — 감사 기록에 남긴다 */
-export type McpServerPolicyOrigin = 'extension-install' | 'extension-approve' | 'git-ingest' | 'catalog';
+export type McpServerPolicyOrigin = 'extension-install' | 'extension-approve';
 
 export type McpServerVerdict = { allowed: true } | ({ allowed: false } & ExtensionMcpServerBlockDetail);
 
@@ -242,19 +242,4 @@ export async function recordMcpServerBlocked(
     logger.warn(`MCP 서버 거절: ${detail.reason} ${detail.name ?? ''} ${detail.server} (origin=${origin}, user=${userId ?? '-'})`);
     try { await deps.audit(userId, origin, detail); } catch (e) { logger.warn('MCP 서버 거절 감사 기록 실패:', e); }
     return detail;
-}
-
-/**
- * 단일 서버 등록 경로의 검사 — 저장·spawn·연결 **전에** 부른다. 강제 OFF 면 아무 것도 하지 않는다(종전 동작).
- * 거절이면 감사 기록 후 ExtensionMcpServerBlockedError(403).
- */
-export async function assertMcpServerAllowed(
-    req: { userId?: string; origin: McpServerPolicyOrigin; server: McpServerSpec | (() => McpServerSpec) },
-    deps: ExtensionMcpServerPolicyDeps = defaultDeps,
-): Promise<void> {
-    const gate = await loadExtensionMcpServerGate(req.userId, deps);
-    if (!gate) return;
-    const verdict = gate.evaluate(typeof req.server === 'function' ? req.server() : req.server);
-    if (verdict.allowed) return;
-    throw new ExtensionMcpServerBlockedError(await recordMcpServerBlocked(req.userId, req.origin, verdict, deps));
 }
