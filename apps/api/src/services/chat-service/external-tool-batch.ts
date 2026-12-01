@@ -12,6 +12,7 @@
  */
 import { CHAT_SUBAGENT, AGENT_SPAWN, ORCHESTRATION_DISPATCH, OD_ARTIFACT_ECHO } from '../../config/runtime-limits';
 import { extractIntegrationBlocks, type IntegrationBlocks } from './turn-integrations';
+import { ASK_USER_NOT_A_QUESTION, ASK_USER_TOOL_NAME } from './ask-user';
 import { CHAT_DELEGATE_TOOL_NAME, runChatDelegate } from './chat-delegate';
 import { SPAWN_AGENTS_TOOL_NAME, runChatSpawnAgents } from '../agent-spawn/spawn-agents';
 import { isOrchestrationTool, runOrchestrationTool } from './orchestration-dispatch';
@@ -228,11 +229,14 @@ export async function runToolCallBatch(params: {
     for (const tc of toolCalls) {
         let toolResult: string;
         if (skipIfAborted(tc)) continue;
+        // 질문이면 앞에서 턴이 끝났다 — 여기까지 온 ask_user 는 실행할 것이 없다.
         // 선실행된 호출은 이미 실행됐다(배치 시작 시점의 문맥에서 승인 불요로 판정) — 다시 묻지 않는다.
-        const denied = parallelReadOnlyResults.has(tc.id) ? null : await gateChatToolCall({
-            deps, req, tc, policy, taintedContext: taintedFor(tc.name), hasChannel, userId,
-            langCode: ctx.resolvedLanguage || req.userLanguagePreference, state,
-        });
+        const denied = tc.name === ASK_USER_TOOL_NAME ? ASK_USER_NOT_A_QUESTION
+            : parallelReadOnlyResults.has(tc.id) ? null
+            : await gateChatToolCall({
+                deps, req, tc, policy, taintedContext: taintedFor(tc.name), hasChannel, userId,
+                langCode: ctx.resolvedLanguage || req.userLanguagePreference, state,
+            });
         if (denied === null && skipIfAborted(tc)) continue; // 승인 대기 중 중단 — 승인이 났어도 실행하지 않는다(거절이면 그 문구를 그대로 쓴다)
         if (denied !== null) {
             toolResult = denied;

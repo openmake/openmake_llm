@@ -2,9 +2,10 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import {
-    loadToolSelectionDataset, matchExpectedArgs, judgeExposure, judgeObservedCalls, runToolSelectionEvaluation,
+    exposedToolsFor, loadToolSelectionDataset, matchExpectedArgs, judgeExposure, judgeObservedCalls, runToolSelectionEvaluation,
     type ToolSelectionCase,
 } from '../tool-selection-evaluator';
+import { __setChatTurnIntegrationsForTest } from '../../services/chat-service/turn-integrations';
 
 describe('tool-selection-evaluator', () => {
     it('기본 골든셋이 로드되고 49건 · id 유일', () => {
@@ -44,6 +45,17 @@ describe('tool-selection-evaluator', () => {
         expect(judgeObservedCalls(c, [{ name: 'web_search', args: { query: 'nasdaq' } }])).toMatch(/인자 query/);
         expect(judgeObservedCalls(c, [])).toMatch(/미호출.*없음/);
         expect(judgeObservedCalls({ id: 'n', query: 'q', forbiddenTools: ['web_search'] }, [{ name: 'web_search', args: {} }])).toMatch(/금지 도구 호출/);
+    });
+
+    it('mock 판정은 산출물 턴을 운영과 같이 본다', async () => {
+        const seen: boolean[] = [];
+        __setChatTurnIntegrationsForTest([{ id: 'test', forceIncludeTools: (_m, turn) => { seen.push(turn.artifact); return []; } }]);
+        try {
+            for (const query of ['할 일 목록 화면을 html 로 만들어줘', '할 일 정리하는 법 알려줘']) await exposedToolsFor({ id: 'x', query }, []);
+        } finally {
+            __setChatTurnIntegrationsForTest(null);
+        }
+        expect(seen).toEqual([true, false]);
     });
 
     it('real 모드 러너 — 관찰기 결과로 판정, 예외는 실패 케이스로 기록', async () => {

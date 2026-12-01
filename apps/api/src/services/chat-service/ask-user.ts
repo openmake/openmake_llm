@@ -5,6 +5,7 @@
  * 멈추지 않고(생성 중엔 입력창이 잠긴다) 스스로 가정해 진행했다. 이 도구는 스트림 안에서
  * 대기하지 않는다 — 호출되면 external-provider 루프가 도구를 실행하지 않고 질문을 답변 본문으로
  * 내보낸 뒤 턴을 종료하며, 사용자의 답은 다음 턴 history 로 이어진다(WS·UI·iOS 변경 없음).
+ * 질문이 아닌 글로 부르면 턴을 끝내지 않고 이어서 쓰게 한다 — 로컬 모델은 물을 것이 없어도 "테스트" 같은 글로 부르고, 그 글이 곧 답변이 됐다.
  *
  * @module services/chat-service/ask-user
  */
@@ -35,9 +36,17 @@ export function buildAskUserTool(): ToolDefinition {
     };
 }
 
-/** PURE: 도구 배치에서 ask_user 호출을 찾는다(질문이 비어 있으면 없는 것으로 — 일반 경로에서 오류 결과를 받는다). */
+/** 다른 도구와 함께 온, 질문이 아닌 호출의 결과 */
+export const ASK_USER_NOT_A_QUESTION = '사용자에게 물을 질문이 아니어서 보내지 않았습니다. 물을 것이 없으면 합리적인 기본값으로 산출물을 작성하세요.';
+
+/** 물음표가 있거나 고를 것이 둘 이상이면 질문이다 */
+const QUESTION_MARK = /[?？؟]/;
+const OPTION_LINE = /^\s*(?:\d{1,2}[.)]|[-*•])\s+\S/gm;
+const isQuestion = (text: string): boolean => QUESTION_MARK.test(text) || (text.match(OPTION_LINE) ?? []).length >= 2;
+
+/** PURE: 도구 배치에서 사용자에게 보낼 질문을 찾는다. */
 export function findAskUserCall<T extends { name: string; args: unknown }>(toolCalls: readonly T[]): T | undefined {
-    return toolCalls.find((tc) => tc.name === ASK_USER_TOOL_NAME && formatAskUserQuestion(tc.args) !== '');
+    return toolCalls.find((tc) => tc.name === ASK_USER_TOOL_NAME && isQuestion(formatAskUserQuestion(tc.args)));
 }
 
 /** PURE: 인자에서 질문 본문을 꺼내 다듬는다 — 공백 정리·상한 절단. 문자열이 아니면 ''. */

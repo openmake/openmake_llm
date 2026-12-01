@@ -8,17 +8,21 @@
  * @module addons/mcp-runtime/chat-integration
  */
 import type { ChatTurnIntegration } from '../../services/chat-service/turn-integrations';
-import { MCP_PROGRESSIVE_DISCLOSURE_ENABLED, MCP_RESOURCE_INTENT_PATTERNS, CHAT_TOOL_INTENT_GATE_ENABLED } from '../../config/runtime-limits';
-import { MCP_META_TOOL_NAMES, MCP_RESOURCE_META_TOOL_NAMES } from './mcp-meta-tools';
+import { MCP_PROGRESSIVE_DISCLOSURE_ENABLED, MCP_RESOURCE_INTENT_PATTERNS, MCP_USE_INTENT_PATTERNS, CHAT_TOOL_INTENT_GATE_ENABLED } from '../../config/runtime-limits';
+import { isServerToolName, MCP_META_TOOL_NAMES, MCP_RESOURCE_META_TOOL_NAMES } from './mcp-meta-tools';
 
 export const mcpRuntimeChatIntegration: ChatTurnIntegration = {
     id: 'mcp-runtime',
     /**
      * 메타 도구는 플래그가 켜져 있으면 상시, resources/prompts 메타 도구(F13.2)는 의도 턴에만
      * (상시 노출은 프롬프트 팽창 — 게이트 OFF 면 의도 판정 없이 포함).
+     *
+     * 산출물을 바로 쓰는 턴에는 찾아볼 서버가 있거나 다른 곳의 자료를 쓰라고 한 때만 싣는다 — 로컬 모델은 이 도구들이 보이면
+     * 산출물 대신 먼저 불러 본다(2026-12-01 실측: 첫 턴에 도구를 부른 비율 38%, 빼면 11%).
      */
-    forceIncludeTools(message: string) {
+    forceIncludeTools(message, { toolNames, artifact }) {
         if (!MCP_PROGRESSIVE_DISCLOSURE_ENABLED) return [];
+        if (artifact && !toolNames.some(isServerToolName) && !MCP_USE_INTENT_PATTERNS.some((re) => re.test(message))) return [];
         const resourceWanted = !CHAT_TOOL_INTENT_GATE_ENABLED || MCP_RESOURCE_INTENT_PATTERNS.some((re) => re.test(message));
         const names = [...MCP_META_TOOL_NAMES, ...(resourceWanted ? MCP_RESOURCE_META_TOOL_NAMES : [])];
         return names.map(name => ({ nameIncludes: name, reason: 'mcp-progressive-disclosure' }));

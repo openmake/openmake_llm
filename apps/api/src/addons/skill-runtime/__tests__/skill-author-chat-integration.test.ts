@@ -8,6 +8,7 @@ import { SKILL_AUTHOR_GUIDE_CONTENT } from '../prompts';
 
 // 형 일치 고정 — 통합 파일은 래칫 때문에 Base 타입을 import 하지 않는다
 const typed: ChatTurnIntegration = skillAuthorChatIntegration;
+const TURN = { toolNames: [], artifact: false };
 
 const INTENT = [
     '한국 의료법 자문 스킬 만들어줘',
@@ -42,7 +43,7 @@ describe('skillAuthorChatIntegration', () => {
         delete process.env.SKILL_AUTHOR_INTENT_ENABLED;
         const m = INTENT[0];
         expect(typed.detectIntent?.(m)).toBe(false);
-        expect(typed.forceIncludeTools?.(m)).toEqual([]);
+        expect(typed.forceIncludeTools?.(m, TURN)).toEqual([]);
         expect(typed.systemPromptParts?.({ message: m })).toEqual([]);
     });
 
@@ -50,14 +51,14 @@ describe('skillAuthorChatIntegration', () => {
         process.env.SKILL_AUTHOR_INTENT_ENABLED = 'true';
         const m = INTENT[0];
         expect(typed.detectIntent?.(m)).toBe(true);
-        expect(typed.forceIncludeTools?.(m)).toEqual([{ nameIncludes: 'create_skill', reason: '스킬 작성 의도' }]);
+        expect(typed.forceIncludeTools?.(m, TURN)).toEqual([{ nameIncludes: 'create_skill', reason: '스킬 작성 의도' }]);
         expect(typed.systemPromptParts?.({ message: m })).toEqual([SKILL_AUTHOR_GUIDE_CONTENT]);
     });
 
     it('플래그 ON — 의도 아닌 턴엔 싣지 않는다(상시 노출 금지)', () => {
         process.env.SKILL_AUTHOR_INTENT_ENABLED = 'true';
         const m = NON_INTENT[0];
-        expect(typed.forceIncludeTools?.(m)).toEqual([]);
+        expect(typed.forceIncludeTools?.(m, TURN)).toEqual([]);
         expect(typed.systemPromptParts?.({ message: m })).toEqual([]);
     });
 });
