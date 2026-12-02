@@ -8,8 +8,6 @@ import { WEB_ADDON_PAGES, renderAddonPage } from '../../apps/web/addons/pages';
 import { SpaceDetail } from '../../apps/web/addons/knowledge/pages/space-detail';
 import { SpaceListView } from '../../apps/web/addons/knowledge/pages/space-list';
 import { ResearchPage } from '../../apps/web/addons/deep-research/pages/research-page';
-import { SkillLibraryPage } from '../../apps/web/addons/skill-runtime/pages/skill-library-page';
-import { McpCatalogPage } from '../../apps/web/addons/mcp-runtime/pages/mcp-catalog-page';
 import { AdminMcpCatalogPage } from '../../apps/web/addons/mcp-runtime/pages/admin-mcp-catalog-page';
 import { McpMonitoringPage } from '../../apps/web/addons/mcp-runtime/pages/admin-mcp-monitoring-page';
 import { WEB_ADDONS } from '../../apps/web/addons/registry';
@@ -49,9 +47,9 @@ test('/research 는 딥리서치 화면, 하위 경로는 없다', () => {
   assert.equal(renderAddonPage(['research', 'x'], {}), null);
 });
 
-test('/skill-library·/mcp-catalog 는 그 add-on 화면, 하위 경로는 없다', () => {
-  assert.equal(element(renderAddonPage(['skill-library'], {})).type, SkillLibraryPage);
-  assert.equal(element(renderAddonPage(['mcp-catalog'], {})).type, McpCatalogPage);
+test('/skill-library·/mcp-catalog 는 확장 워크스페이스로 연결하고 하위 경로는 만들지 않는다', () => {
+  assert.equal(redirectTarget(() => renderAddonPage(['skill-library'], {})), '/extensions?type=skill');
+  assert.equal(redirectTarget(() => renderAddonPage(['mcp-catalog'], {})), '/extensions?view=discover&source=templates');
   assert.equal(renderAddonPage(['skill-library', 'x'], {}), null);
   assert.equal(renderAddonPage(['mcp-catalog', 'x'], {}), null);
 });
@@ -64,7 +62,7 @@ test('관리자 영역 화면은 /admin/* 에서만 — 같은 이름의 workspa
 });
 
 test('구 딥링크(/mcp-servers·/mcp-monitoring)는 옮긴 자리로 보낸다', () => {
-  assert.equal(redirectTarget(() => renderAddonPage(['mcp-servers'], {})), '/settings?tab=connectors');
+  assert.equal(redirectTarget(() => renderAddonPage(['mcp-servers'], {})), '/extensions?type=mcp');
   assert.equal(redirectTarget(() => renderAddonPage(['mcp-monitoring'], {})), '/admin/mcp-monitoring');
   assert.equal(renderAddonPage(['mcp-servers', 'x'], {}), null);
 });
@@ -80,11 +78,12 @@ test('허브 탭·관리자 바로가기·`/` 메뉴 전체 보기로 끼운 add
     ...WEB_ADDONS.flatMap((a) => a.adminQuickLinks ?? []).map((q) => q.href),
     ...WEB_ADDONS.flatMap((a) => (a.slashMenu ? [a.slashMenu.viewAllHref] : [])),
   ];
-  for (const expected of ['/research', '/skill-library', '/admin/mcp-monitoring', '/admin/mcp-catalog', '/mcp-catalog']) {
+  for (const expected of ['/research', '/admin/mcp-monitoring', '/admin/mcp-catalog', '/extensions?type=skill', '/extensions?view=discover&source=templates']) {
     assert.ok(hrefs.includes(expected), expected);
   }
   for (const href of hrefs) {
-    assert.notEqual(renderHref(href), null, `${href} 를 렌더할 화면이 없다`);
+    if (href.startsWith('/extensions?')) assert.ok(existsSync(resolve('apps/web/app/(workspace)/extensions/page.tsx')));
+    else assert.notEqual(renderHref(href), null, `${href} 를 렌더할 화면이 없다`);
   }
 });
 
@@ -95,8 +94,7 @@ test('add-on 이 끼우는 승인 섹션·설정 탭의 id 는 서로 겹치지 
   assert.equal(new Set(tabs).size, tabs.length);
   // Base 승인 섹션(tasks·agents)·설정 탭과도 겹치지 않는다
   for (const id of ['tasks', 'agents']) assert.ok(!sections.includes(id), id);
-  // 확장 탭(extensions)은 §8-2 부터 큐레이션 add-on 의 탭이다 — 종전 딥링크 ?tab=extensions 를 이어받는다
-  for (const id of ['general', 'model', 'interface', 'notifications', 'memory', 'privacy', 'security']) assert.ok(!tabs.includes(id), id);
+  for (const id of ['general', 'model', 'interface', 'notifications', 'memory', 'privacy', 'security', 'extensions', 'connectors']) assert.ok(!tabs.includes(id), id);
   // `/` 메뉴는 첫 번째 것만 쓰이므로 둘 이상이면 조용히 무시된다
   assert.ok(WEB_ADDONS.filter((a) => a.slashMenu).length <= 1);
 });

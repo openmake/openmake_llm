@@ -26,6 +26,7 @@ export function CatalogBrowser({
   onCatalog,
   onReload,
   onInstall,
+  query,
 }: {
   catalog: CatalogSource[];
   /** 다중 플러그인 원본 묶음(opt-in) */
@@ -34,6 +35,7 @@ export function CatalogBrowser({
   /** 원본을 등록·동기화했다 — 목록을 새로 읽는다 */
   onReload: () => void;
   onInstall: (target: InstallTarget) => void;
+  query: string;
 }) {
   const t = useTranslations("extensions");
   const locale = useLocale();
@@ -44,8 +46,12 @@ export function CatalogBrowser({
   /** 동기화 후 관리 패널(상태 표시) 재조회 신호 */
   const [catalogAdminTick, setCatalogAdminTick] = useState(0);
   const [catalogCategory, setCatalogCategory] = useState("");
-  const [catalogSearch, setCatalogSearch] = useState("");
   const [catalogPage, setCatalogPage] = useState(0);
+  const [lastQuery, setLastQuery] = useState(query);
+  if (lastQuery !== query) {
+    setLastQuery(query);
+    setCatalogPage(0);
+  }
   const isAdmin = useAppStore((s) => s.auth.currentUser?.role === "admin");
 
   // 파생값: 설치 가능 항목 평면화 → 소스 필터 → 카테고리 필터 → 페이지
@@ -64,14 +70,14 @@ export function CatalogBrowser({
   const categoryScoped = catalogCategory
     ? sourceScoped.filter((e) => (e.plugin.category ?? UNCATEGORIZED) === catalogCategory)
     : sourceScoped;
-  const searchQuery = catalogSearch.trim().toLowerCase();
+  const searchQuery = query.trim().toLowerCase();
   // 묶음 화면 — 플러그인 여럿인 원본은 카드 한 줄로, 평면 목록에서는 뺀다(카드를 누르면 원본 선택으로 들어간다)
   const groupedView = isGroupedCatalogView(grouping, catalogSource || catalogCategory, searchQuery);
   const groupCards = groupedView ? catalogGroups(catalog) : [];
   const groupedIds = new Set(groupCards.map((g) => g.id));
   const catalogFilteredAll = searchQuery
     ? categoryScoped.filter((e) =>
-        [e.plugin.name, e.plugin.description, e.plugin.description_ko, e.plugin.category]
+        [e.plugin.name, e.plugin.description, e.plugin.description_ko, e.plugin.category, e.srcName]
           .some((v) => v?.toLowerCase().includes(searchQuery)),
       )
     : categoryScoped;
@@ -190,16 +196,6 @@ export function CatalogBrowser({
                 ))}
               </select>
             )}
-            <input
-              value={catalogSearch}
-              aria-label={t("catalog.searchAria")}
-              placeholder={t("catalog.searchPlaceholder")}
-              onChange={(e) => {
-                setCatalogSearch(e.target.value);
-                setCatalogPage(0);
-              }}
-              className={CATALOG_SELECT_CLS + " placeholder:text-muted"}
-            />
             {isAdmin && selectedSource && (
               <>
                 <Button

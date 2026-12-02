@@ -1,20 +1,15 @@
-/**
- * 설치를 시작하는 화면들 — 확장 탭(주소·카탈로그·공유·업데이트), 커넥터, 스킬 라이브러리, 커스텀 에이전트가
- * 모두 같은 설치 대화상자(내용 확인 → 설치)를 열고, 설치가 끝나면 자기 목록을 다시 읽는다.
- */
-import { ADDRESS, PLAN_ID, appliedPlan, fail, mount, ok, readyPlan, skill, type Routes, type View } from './install-harness';
+/** 기존 주소·공유·카탈로그·업데이트 설치 진입점의 계약을 통합 워크스페이스에서 검증한다. */
+import { ADDRESS, PLAN_ID, appliedPlan, fail, mcp, mount, ok, readyPlan, skill, type Routes, type View } from './install-harness';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import React, { type ReactNode } from 'react';
+import React, { useState, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
 import { PathnameContext, SearchParamsContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime';
 import ko from '../../apps/web/messages/ko.json';
-import { ExtensionsSection } from '../../apps/web/addons/extension-curation/components/extensions-section';
-import { ConnectorsSection } from '../../apps/web/addons/mcp-runtime/components/connectors-section';
-import { McpCatalogPage } from '../../apps/web/addons/mcp-runtime/pages/mcp-catalog-page';
-import { SkillLibraryPage } from '../../apps/web/addons/skill-runtime/pages/skill-library-page';
 import CustomAgentsPage from '../../apps/web/app/(workspace)/custom-agents/page';
+import { ExtensionsWorkspace } from '../../apps/web/components/extensions/extensions-workspace';
+import { readExtensionLocation } from '../../apps/web/lib/extensions-workspace';
 import { useAppStore } from '../../apps/web/lib/store';
 
 const m = ko.install;
@@ -31,13 +26,17 @@ const INSTALL: Routes = {
 // gcTime 0 — 기본값(5분)이면 그 타이머 때문에 테스트 프로세스가 끝나지 않는다
 const queryClient = () => new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
 
-function Providers({ children, path }: { children: ReactNode; path: string }) {
-  const router = { push() {}, replace() {}, refresh() {}, back() {}, forward() {}, prefetch() {} };
+function Providers({ children, path }: { children?: ReactNode; path: string }) {
+  const [target, navigate] = useState(path);
+  const [client] = useState(queryClient);
+  const router = { push: navigate, replace: navigate, refresh() {}, back() {}, forward() {}, prefetch() {} };
+  const location = new URL(target, 'http://localhost');
+  const workspace = readExtensionLocation(Object.fromEntries(location.searchParams));
   return (
     <AppRouterContext.Provider value={router as never}>
-      <PathnameContext.Provider value={path}>
-        <SearchParamsContext.Provider value={new URLSearchParams() as never}>
-          <QueryClientProvider client={queryClient()}>{children}</QueryClientProvider>
+      <PathnameContext.Provider value={location.pathname}>
+        <SearchParamsContext.Provider value={location.searchParams as never}>
+          <QueryClientProvider client={client}>{children ?? <ExtensionsWorkspace {...workspace} />}</QueryClientProvider>
         </SearchParamsContext.Provider>
       </PathnameContext.Provider>
     </AppRouterContext.Provider>
@@ -75,7 +74,7 @@ const ext = {
 };
 const extensionRoutes: Routes = {
   ...INSTALL,
-  'GET /api/addons': () => ok({ addons: [{ id: 'extension-curation', enabled: true }] }),
+  'GET /api/addons': () => ok({ addons: [{ id: 'extension-curation', enabled: true }, { id: 'mcp-runtime', enabled: false }, { id: 'skill-runtime', enabled: false }] }),
   [`GET ${EXT}`]: () => ok({ extensions: [ext, { ...ext, id: 'e2', name: 'plain', version: '0.0.0' }] }),
   [`GET ${EXT}/e1`]: () => ok({ components: { skills: [{ id: 's', name: 'review', status: 'active' }], mcpServers: [], agents: [] } }),
   [`POST ${EXT}/e1/update-check`]: () => ok({ updateAvailable: true, latestVersion: '2.0.0' }),
@@ -93,9 +92,10 @@ const extensionRoutes: Routes = {
   [`POST ${EXT}/gallery/shared%2F1/plan`]: () => ok({ plan: ready }),
   'GET /api/marketplace/publish/candidates': () => ok({ skills: [], agents: [], mcpServers: [] }),
 };
-const extensionsTab = () => mount(<Providers path="/settings"><ExtensionsSection /></Providers>, extensionRoutes);
+const extensionsTab = (view: 'installed' | 'discover' = 'installed') =>
+  mount(<Providers path={view === 'discover' ? '/extensions?view=discover' : '/extensions?type=plugin'} />, extensionRoutes);
 
-test('확장 탭: 주소로 설치하면 설치된 목록을 다시 읽는다', async () => {
+test('확장 워크스페이스: 주소로 설치하면 설치된 목록을 다시 읽는다', async () => {
   const v = await extensionsTab();
   try {
     await v.click(v.button(ko.extensions.installButton));
@@ -110,8 +110,8 @@ test('확장 탭: 주소로 설치하면 설치된 목록을 다시 읽는다', 
   } finally { await v.cleanup(); }
 });
 
-test('확장 탭: 카탈로그는 원본 id 로, 플러그인이 여럿인 원본은 이름까지 보낸다', async () => {
-  const v = await extensionsTab();
+test('확장 워크스페이스: 카탈로그는 원본 id 로, 플러그인이 여럿인 원본은 이름까지 보낸다', async () => {
+  const v = await extensionsTab('discover');
   try {
     assert.ok(!v.text().includes('empty'), '설치할 것이 없는 항목은 보이지 않는다');
     await v.click(inRow(v, 'beta', ko.extensions.gallery.install));
@@ -122,8 +122,8 @@ test('확장 탭: 카탈로그는 원본 id 로, 플러그인이 여럿인 원�
   } finally { await v.cleanup(); }
 });
 
-test('확장 탭: 공유된 확장은 공유 판정을 하는 갤러리 API 로 계획을 만든다', async () => {
-  const v = await extensionsTab();
+test('확장 워크스페이스: 공유된 확장은 공유 판정을 하는 갤러리 API 로 계획을 만든다', async () => {
+  const v = await extensionsTab('discover');
   try {
     await v.click(inRow(v, 'team-kit', ko.extensions.gallery.install));
     assert.deepEqual(bodies(v, `${EXT}/gallery/shared%2F1/plan`), [{}]);
@@ -132,7 +132,7 @@ test('확장 탭: 공유된 확장은 공유 판정을 하는 갤러리 API 로 
   } finally { await v.cleanup(); }
 });
 
-test('확장 탭: 업데이트와 구성요소 고르기는 설치된 확장의 계획을 연다', async () => {
+test('확장 워크스페이스: 업데이트와 구성요소 고르기는 설치된 확장의 계획을 연다', async () => {
   const v = await extensionsTab();
   try {
     await v.click(inRow(v, 'kit', ko.extensions.update.checkAria));
@@ -148,13 +148,13 @@ test('확장 탭: 업데이트와 구성요소 고르기는 설치된 확장의 
     assert.equal(toggle.getAttribute('aria-expanded'), 'true');
     assert.ok(!v.text().includes('0.0.0'), '버전을 적지 않은 원본');
     assert.ok(v.text().includes(`${m.codes.ASSET_BINARY_SKIPPED} (2)`) && v.text().includes('훅은 옮기지 않았습니다'), '설치할 때의 안내');
-    await v.click(inRow(v, 'kit', ko.extensions.manageComponents));
+    await v.click(v.button(ko.extensions.manageComponents));
     assert.deepEqual(bodies(v), [{ extensionId: 'e1' }, { extensionId: 'e1' }]);
   } finally { await v.cleanup(); }
 });
 
-test('확장 탭: 사람이 알아볼 것이 없는 버전·리비전은 적지 않는다', async () => {
-  const v = await extensionsTab();
+test('확장 워크스페이스: 사람이 알아볼 것이 없는 버전·리비전은 적지 않는다', async () => {
+  const v = await extensionsTab('discover');
   try {
     const row = (name: string) => [...v.window.document.querySelectorAll('li')].find((el) => el.textContent?.includes(name))!.textContent!;
     assert.ok(row('team-kit').includes('v1.0.0') && row('team-kit').includes('@abcdef0'));
@@ -163,7 +163,7 @@ test('확장 탭: 사람이 알아볼 것이 없는 버전·리비전은 적지 
   } finally { await v.cleanup(); }
 });
 
-test('확장 탭: 공개할 수 없는 원본에는 공유 버튼이 없고, 바꾸지 못하면 알린다', async () => {
+test('확장 워크스페이스: 공개할 수 없는 원본에는 공유 버튼이 없고, 바꾸지 못하면 알린다', async () => {
   const extensions = [
     { ...ext, id: 'git', name: 'git-kit' },
     { ...ext, id: 'cfg', name: 'pasted-kit', source_url: 'config:pasted-kit' },
@@ -171,7 +171,7 @@ test('확장 탭: 공개할 수 없는 원본에는 공유 버튼이 없고, 바
     { ...ext, id: 'old', name: 'public-kit', source_url: 'config:public-kit', visibility: 'shared' },
     { ...ext, id: 'up', name: 'uploaded-kit', source_url: 'upload:uploaded-kit', manifest: { sourceKind: 'upload' } },
   ];
-  const v = await mount(<Providers path="/settings"><ExtensionsSection /></Providers>, {
+  const v = await mount(<Providers path="/extensions?type=plugin" />, {
     ...extensionRoutes, [`GET ${EXT}`]: () => ok({ extensions }), [`PATCH ${EXT}/git/visibility`]: () => fail(400, 'BAD_REQUEST', 'x'),
   });
   try {
@@ -186,13 +186,13 @@ test('확장 탭: 공개할 수 없는 원본에는 공유 버튼이 없고, 바
 
 /* ── 다른 화면 ───────────────────────────────────────── */
 
-const SCREENS: { name: string; path: string; ui: ReactNode; button: string; list: string; routes: Routes }[] = [
+const SCREENS: { name: string; path: string; ui?: ReactNode; button: string; list: string; routes: Routes }[] = [
   {
-    name: '커넥터', path: '/settings', ui: <ConnectorsSection />, button: ko.mcpServers.addServer, list: '/api/mcp/servers',
+    name: 'MCP', path: '/extensions?type=mcp', button: ko.extensions.installButton, list: '/api/mcp/servers',
     routes: { 'GET /api/mcp/servers': () => ok({ servers: [] }), [`GET ${EXT}`]: () => ok({ extensions: [] }) },
   },
   {
-    name: '스킬 라이브러리', path: '/skill-library', ui: <SkillLibraryPage />, button: ko.skillLibrary.installButton, list: '/api/agents/skills',
+    name: '스킬', path: '/extensions?type=skill', button: ko.extensions.installButton, list: '/api/agents/skills',
     routes: { 'GET /api/agents/skills': () => ok({ skills: [], total: 0 }) },
   },
   {
@@ -217,58 +217,97 @@ for (const s of SCREENS) {
   });
 }
 
-test('MCP 카탈로그: 이름과 실행 인자를 받아 설치 확인을 연다 — 접속 값은 확인 화면이 묻는다', async () => {
-  const template = {
-    id: 'mcp-docs', display_name: 'Docs', transport_type: 'stdio',
-    args_schema: { required: ['region'], properties: { region: { title: '지역' } } }, env_schema: { required: ['KEY'], properties: { KEY: { title: '비밀 키', secret: true } } },
-  };
-  const v = await mount(<Providers path="/mcp-catalog"><McpCatalogPage /></Providers>, {
-    ...INSTALL,
-    'GET /api/mcp/catalog': () => ok({ templates: [template] }),
-    'GET /api/mcp/servers': () => ok({ servers: [{ name: 'mcp-docs' }] }),
+test('확장 둘러보기: MCP 템플릿은 이름·인자로 계획을 만들고 공통 검토에서 비밀값을 입력한다', async () => {
+  const servers = [{ id: 's1', name: 'docs', catalog_template_id: 'docs' }];
+  const pending = readyPlan({ components: [
+    mcp('Team_Docs', { inputs: [{ key: 'KEY', sensitive: true, required: true, satisfied: false }] }),
+  ] });
+  const v = await mount(<Providers path="/extensions?view=discover&source=templates" />, {
+    'GET /api/addons': () => ok({ addons: [{ id: 'mcp-runtime', enabled: true }] }),
+    'GET /api/mcp/servers': () => ok({ servers }),
+    'GET /api/mcp/catalog': () => ok({ templates: [{
+      id: 'docs', display_name: 'Docs', transport_type: 'stdio',
+      args_schema: { required: ['limit'], properties: { limit: { type: 'number', title: 'Limit' } } },
+    }] }),
+    [`POST ${PLANS}`]: () => ok({ plan: pending }),
+    [`POST ${PLANS}/${PLAN_ID}/apply`]: () => {
+      servers.push({ id: 's2', name: 'Team_Docs', catalog_template_id: 'docs' });
+      return ok({ plan: appliedPlan([]) });
+    },
   });
   try {
-    await v.click(v.button(ko.mcpCatalog.install));
-    const [name, region] = [...v.window.document.querySelectorAll<HTMLInputElement>('label input')];
-    assert.equal(name.value, 'mcp-docs-2', '쓰고 있는 이름을 피한다');
-    assert.ok(!v.text().includes('비밀 키'));
-    const submit = () => [...v.window.document.querySelectorAll('button')].filter((b) => b.textContent?.trim() === ko.mcpCatalog.install).at(-1)!;
-    assert.equal(submit().disabled, true, '필수 인자');
-    await v.type(region, 'kr');
+    await v.click(v.button(ko.mcpCatalog.installAnother));
+    const [name, limit] = [...dialog(v)!.querySelectorAll('input')];
+    assert.equal(name.value, 'docs-2');
+    assert.ok(inDialog(v, ko.mcpCatalog.install).disabled);
+    assert.equal(dialog(v)!.querySelector('input[type="password"]'), null);
+    await v.type(limit, '3');
     await v.type(name, '-bad');
-    assert.equal(submit().disabled, true, '서버 이름 규칙');
+    assert.ok(inDialog(v, ko.mcpCatalog.install).disabled);
     await v.type(name, 'Team_Docs');
-    await v.click(submit());
-    assert.deepEqual(bodies(v), [{ template: { id: 'mcp-docs', name: 'Team_Docs', args: { region: 'kr' } } }]);
-    const before = reads(v, '/api/mcp/servers');
+    await v.click(inDialog(v, ko.mcpCatalog.install));
+    assert.deepEqual(bodies(v), [{ template: { id: 'docs', name: 'Team_Docs', args: { limit: '3' } } }]);
+    const key = dialog(v)!.querySelector<HTMLInputElement>('input[type="password"]')!;
+    assert.ok(key, '공통 설치 검토가 필수 비밀값을 묻는다');
+    await v.type(key, 'test-placeholder');
     await v.click(inDialog(v, m.apply.install));
-    assert.equal(reads(v, '/api/mcp/servers'), before + 1);
-    assert.ok(v.text().includes(ko.mcpCatalog.installed));
+    assert.deepEqual(bodies(v, `${PLANS}/${PLAN_ID}/apply`)[0]?.env, { 'mcp:Team_Docs': { KEY: 'test-placeholder' } });
     await v.click(inDialog(v, m.close));
     assert.equal(dialog(v), null);
+    assert.ok(v.button(ko.mcpCatalog.installAnother));
+    assert.ok(!v.calls.some((call) => call.path.includes('from-catalog')));
     assert.deepEqual(v.intlErrors, []);
-    assert.ok(!v.calls.some((c) => c.path.includes('from-catalog')));
   } finally { await v.cleanup(); }
 });
 
-test('스킬 라이브러리: 고른 파일의 내용으로 설치 확인을 연다', async () => {
-  const v = await mount(<Providers path="/skill-library"><SkillLibraryPage /></Providers>, {
-    ...INSTALL, 'GET /api/agents/skills': () => ok({ skills: [], total: 0 }),
+test('확장 만들기: 스킬 업로드가 파일을 공통 설치 검토로 넘긴다', async () => {
+  const v = await mount(<Providers path="/extensions?view=create" />, {
+    ...INSTALL,
+    'GET /api/addons': () => ok({ addons: [{ id: 'extension-curation', enabled: false }, { id: 'skill-runtime', enabled: true }] }),
+    'GET /api/marketplace/publish/candidates': extensionRoutes['GET /api/marketplace/publish/candidates'],
   });
   try {
     const content = '---\nname: a\n---\n\n    본문  그대로\n';
-    await v.click(v.byText('button', ko.skillLibrary.uploadButton)!);
+    await v.click(v.button(ko.skillLibrary.uploadButton));
     const input = v.window.document.querySelector<HTMLInputElement>('input[type="file"]')!;
     Object.defineProperty(input, 'files', { value: [{ name: 'a.SKILL', text: async () => content }] });
     input.dispatchEvent(new v.window.Event('change', { bubbles: true }));
     await v.settle();
-    await v.click(v.byText('button', ko.skillLibrary.upload.submit)!);
+    await v.click(v.button(ko.skillLibrary.upload.submit));
     assert.deepEqual(bodies(v), [{ file: { name: 'a.SKILL', content } }]);
-    const before = reads(v, '/api/agents/skills');
     await v.click(inDialog(v, m.apply.install));
-    assert.equal(reads(v, '/api/agents/skills'), before + 1);
     await v.click(inDialog(v, m.close));
     assert.equal(dialog(v), null);
     assert.deepEqual(v.intlErrors, []);
+  } finally { await v.cleanup(); }
+});
+
+test('꺼진 확장의 선택된 뷰는 해당 API를 다시 부르지 않고 사용할 수 없다고 표시한다', async () => {
+  const v = await mount(<Providers path="/extensions?type=skill" />, {
+    'GET /api/addons': () => ok({ addons: [{ id: 'skill-runtime', enabled: false }] }),
+  });
+  try {
+    await v.until(() => v.text().includes(ko.extensionWorkspace.unavailable), '꺼진 스킬 보기 안내');
+    const before = reads(v, '/api/agents/skills');
+    await v.settle();
+    assert.equal(reads(v, '/api/agents/skills'), before);
+    assert.ok(!v.text().includes(ko.skillLibrary.emptyTitle));
+  } finally { await v.cleanup(); }
+});
+
+test('플러그인에서 연결되는 스킬 편집은 목록의 첫 페이지 밖에서도 열 수 있다', async () => {
+  const first = { id: 'other', name: 'Other skill', description: 'An earlier result', createdBy: '7' };
+  const target = { ...first, id: 'linked', name: 'Linked skill', content: '# Edit me' };
+  const v = await mount(<Providers path="/extensions?type=skill&item=linked&action=edit" />, {
+    'GET /api/addons': () => ok({ addons: [{ id: 'skill-runtime', enabled: true }] }),
+    'GET /api/agents/skills?limit=200': () => ok({ skills: [first], total: 2 }),
+    'GET /api/agents/skills?limit=200&offset=1': () => ok({ skills: [target], total: 2 }),
+    'GET /api/agents/skills/user-assigned': () => ok([]),
+  });
+  try {
+    await v.until(() => !!dialog(v), '스킬 편집');
+    assert.equal(dialog(v)?.querySelector('input')?.value, 'Linked skill');
+    assert.equal(v.calls.filter((call) => call.path.startsWith('/api/agents/skills?')).length, 2);
+    assert.ok(!v.text().includes('Other skill'));
   } finally { await v.cleanup(); }
 });

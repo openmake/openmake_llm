@@ -3,18 +3,20 @@
 import { useState, useEffect } from "react";
 import { usePathname } from "next/navigation";
 import Link from "next/link";
-import { MessageSquare, Sparkles, Menu, X, LogIn } from "lucide-react";
+import { MessageSquare, Sparkles, Menu, X, LogIn, Package } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Sidebar } from "./sidebar";
 import { useAppStore } from "@/lib/store";
 import { NAV_ROLE_RANK, type NavRole } from "@/lib/nav";
 import { cn } from "@/lib/utils";
 import { useFocusTrap } from "@/components/ui/primitives";
+import { EXTENSIONS_PATH } from "@/lib/extensions-workspace";
 
 /** 모바일: 하단 탭바(44px+ 터치 타깃) + "메뉴" 탭으로 전체 드로어. 데스크탑(lg)은 고정 사이드바. */
 const TABS: { labelKey: string; href: string; icon: typeof MessageSquare; minRole: NavRole }[] = [
   { labelKey: "chat", href: "/", icon: MessageSquare, minRole: "guest" },
   { labelKey: "agent", href: "/agent-tasks", icon: Sparkles, minRole: "user" },
+  { labelKey: "extensions", href: EXTENSIONS_PATH, icon: Package, minRole: "user" },
 ];
 
 export function MobileSidebar() {
@@ -61,6 +63,7 @@ export function MobileSidebar() {
           <Link
             key={tab.href}
             href={tab.href}
+            aria-current={isActive(tab.href) ? "page" : undefined}
             className={cn(
               "flex min-h-[52px] flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition",
               isActive(tab.href) ? "text-accent" : "text-muted hover:text-fg",

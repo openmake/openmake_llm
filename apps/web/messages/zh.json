@@ -4,6 +4,7 @@
   },
   "nav": {
     "items": {
+      "extensions": "扩展",
       "apiAccess": "API 访问",
       "chat": "聊天",
       "agentTasks": "智能体任务",
@@ -83,6 +84,7 @@
     }
   },
   "mobileNav": {
+    "extensions": "扩展",
     "chat": "聊天",
     "agent": "智能体",
     "login": "登录",
@@ -2457,6 +2459,33 @@
     "title": "找不到页面",
     "description": "您访问的页面不存在或已被移动。",
     "backHome": "返回首页"
+  },
+  "extensionWorkspace": {
+    "title": "扩展",
+    "installed": "已安装",
+    "discover": "探索",
+    "create": "创建",
+    "approvals": "待审批",
+    "search": "搜索名称和描述",
+    "type": "类型",
+    "source": "来源",
+    "all": "全部",
+    "plugin": "插件",
+    "skill": "技能",
+    "mcp": "MCP 服务器",
+    "shared": "工作区共享",
+    "curated": "精选目录",
+    "templates": "MCP 模板",
+    "showAllItems": "返回列表",
+    "loading": "正在加载…",
+    "signIn": "请登录以管理扩展",
+    "unavailable": "此视图中没有可用的扩展功能。",
+    "loadFailed": "无法加载列表。",
+    "retry": "重试",
+    "itemMissing": "找不到此项目。",
+    "noMatches": "没有符合搜索条件的项目。",
+    "pluginCatalog": "插件目录",
+    "createSkill": "创建技能"
   },
   "extensions": {
     "title": "扩展管理",

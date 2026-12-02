@@ -1,9 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { Server, Boxes, Plus, Loader2, X, KeyRound, Pencil, Trash2, ClipboardCheck, AlertTriangle, PowerOff, LogIn, LogOut, Zap, ZapOff } from "lucide-react";
+import { Server, Loader2, X, KeyRound, Pencil, Trash2, AlertTriangle, PowerOff, LogIn, LogOut, Zap, ZapOff } from "lucide-react";
 import {
   Button,
   Badge,
@@ -23,7 +22,8 @@ import { DeclaredExtensionBadges, ModelExposureBadge, ServerPermissionBadge, Tra
 import { parseDeclaredExtensions, type DeclaredExtensionView } from "../declared-extensions";
 import { parseTransportNotice, type TransportNoticeView } from "../transport-notice";
 import { cn } from "@/lib/utils";
-import { InstallDialog } from "@/components/install/install-dialog";
+import { matchesExtensionSearch } from "@/lib/extensions-workspace";
+import type { ExtensionWorkspacePanelProps } from "../../types";
 import { useFailureText } from "@/components/install/install-messages";
 import { installFailure } from "@/lib/install-plan";
 import { McpInstancesPanel } from "@/addons/mcp-runtime/components/mcp-instances-panel";
@@ -31,8 +31,7 @@ import { useAppStore } from "@/lib/store";
 
 /**
  * MCP 서버(커넥터) 관리 — 구 /mcp-servers 페이지 본문을 설정 '커넥터' 탭으로 흡수한 것
- * (2026-07-17 사이드바 2차 통폐합). 구 라우트 /mcp-servers 는 /settings?tab=connectors 로 redirect.
- * 카탈로그(/mcp-catalog)는 독립 라우트로 유지 — 상단 버튼으로 오간다.
+ * 확장 워크스페이스의 MCP 연결 관리. 구 경로는 같은 화면으로 이동한다.
  */
 
 /* ── 타입 ────────────────────────────────────────────────── */
@@ -490,17 +489,19 @@ const TRANSPORT_TONE: Record<Transport, "accent" | "neutral"> = {
 /** Draft(승인 대기) 탭은 `/approvals` 로 이관됨 — 아래 주석 참고 (2026-08-25). */
 type TabId = "servers" | "instances";
 
-export function ConnectorsSection() {
+export function ConnectorsSection({
+  query = "",
+  itemId,
+  refreshKey = 0,
+}: Partial<Pick<ExtensionWorkspacePanelProps, "query" | "itemId" | "refreshKey">> = {}) {
   const t = useTranslations("mcpServers");
   const reasons = useTranslations("install.connection.reason");
   const failureText = useFailureText();
-  const router = useRouter();
+  const workspaceText = useTranslations("extensionWorkspace");
   const [tab, setTab] = useState<TabId>("servers");
-  const [modalOpen, setModalOpen] = useState(false);
-  /** 설치가 끝날 때마다 오른다 — 목록과 권한 배지를 다시 읽는다 */
-  const [reloads, setReloads] = useState(0);
   const [servers, setServers] = useState<McpServer[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   /** 확장 id → 권한 상태 — 확장이 설치한 서버의 "권한 승인됨" 배지용. 조회 실패면 비어 있다(배지 생략) */
   const [extPermissions, setExtPermissions] = useState<Record<string, string | null>>({});
   const [actionLoading, setActionLoading] = useState<Record<string, boolean>>({});
@@ -516,7 +517,8 @@ export function ConnectorsSection() {
     const server = params.get("server") ?? "";
     setEnvNotice(result === "ok" ? t("oauthOk", { server } as never) : t("oauthFailed", { server, reason: params.get("reason") ?? "" } as never));
     params.delete("mcpOauth"); params.delete("server"); params.delete("reason");
-    window.history.replaceState(null, "", `${window.location.pathname}?${params.toString()}`);
+    const remaining = params.toString();
+    window.history.replaceState(null, "", `${window.location.pathname}${remaining ? `?${remaining}` : ""}`);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -556,7 +558,7 @@ export function ConnectorsSection() {
 
   /**
    * 원격 MCP OAuth 로그인 — 백엔드가 인가 URL 을 만들어 주면 브라우저를 그리로 보낸다.
-   * 콜백이 끝나면 커넥터 탭으로 돌아오며 ?mcpOauth=ok|error 로 결과를 알린다.
+   * 콜백이 끝나면 확장의 MCP 목록으로 돌아오며 ?mcpOauth=ok|error 로 결과를 알린다.
    */
   async function handleOAuthLogin(id: string) {
     setActionLoading((prev) => ({ ...prev, [id]: true }));
@@ -597,13 +599,14 @@ export function ConnectorsSection() {
   /** 이름 변경·삭제 등 목록을 다시 읽어야 하는 동작을 위한 재조회.
    *  실패해도 화면을 비우지 않는다 — 목업 폴백은 두지 않는다(PR #634 이후 금지 패턴). */
   async function loadServers() {
+    setLoadFailed(false);
     try {
       const res = await ApiClient.get<ApiEnvelope<{ servers: ApiMcpServer[] }>>(
         "/api/mcp/servers",
       );
       setServers((res?.data?.servers ?? []).map((s) => mapServer(s, t)));
     } catch {
-      // 401·네트워크 실패 등 → 기존 목록 유지
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
@@ -611,6 +614,7 @@ export function ConnectorsSection() {
 
   useEffect(() => {
     let cancelled = false;
+    setLoadFailed(false);
     (async () => {
       try {
         const res = await ApiClient.get<ApiEnvelope<{ servers: ApiMcpServer[] }>>(
@@ -630,7 +634,7 @@ export function ConnectorsSection() {
             .catch(() => { /* 권한 배지만 생략 — 목록은 그대로 */ });
         }
       } catch {
-        // 401·네트워크 실패 등 → 빈 목록 (그전엔 하드코딩 목업 5종이 실렌더됐다)
+        if (!cancelled) setLoadFailed(true);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -639,15 +643,14 @@ export function ConnectorsSection() {
       cancelled = true;
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reloads]);
+  }, [refreshKey]);
+
+  const visibleServers = itemId ? servers.filter((server) => server.id === itemId) :
+    servers.filter((server) => matchesExtensionSearch(query, server.name, server.transport));
+  const activeTab = itemId ? "servers" : tab;
 
   return (
     <Card>
-      <InstallDialog
-        open={modalOpen}
-        onClose={() => setModalOpen(false)}
-        onApplied={() => setReloads((n) => n + 1)}
-      />
       <RenameModal
         server={renameTarget}
         onClose={() => setRenameTarget(null)}
@@ -667,21 +670,6 @@ export function ConnectorsSection() {
         <div>
           <CardTitle>{t("title")}</CardTitle>
           <p className="mt-0.5 text-xs text-muted">{t("description")}</p>
-        </div>
-        <div className="flex items-center gap-2">
-          {/* 구 Draft 탭 자리 — 승인은 /approvals 한 곳으로 모았다 (2026-08-25) */}
-          <Button variant="outline" size="sm" onClick={() => router.push("/approvals")}>
-            <ClipboardCheck className="h-4 w-4" />
-            {t("pendingApprovals")}
-          </Button>
-          <Button variant="outline" size="sm" onClick={() => router.push("/mcp-catalog")}>
-            <Boxes className="h-4 w-4" />
-            {t("catalog")}
-          </Button>
-          <Button size="sm" onClick={() => setModalOpen(true)}>
-            <Plus className="h-4 w-4" />
-            {t("addServer")}
-          </Button>
         </div>
       </CardHeader>
 
@@ -704,10 +692,12 @@ export function ConnectorsSection() {
             <button
               key={tabId}
               type="button"
+              aria-pressed={activeTab === tabId}
+              disabled={!!itemId && tabId === "instances"}
               onClick={() => setTab(tabId)}
               className={cn(
                 "rounded-pill px-4 py-1.5 text-xs font-medium transition",
-                tab === tabId
+                activeTab === tabId
                   ? "bg-surface text-fg shadow-1"
                   : "text-muted hover:text-fg",
               )}
@@ -718,7 +708,7 @@ export function ConnectorsSection() {
         </div>
 
         {/* 서버 목록 탭 */}
-        {tab === "servers" && (
+        {activeTab === "servers" && (
         <div className="overflow-x-auto rounded-lg border border-border">
           <Table>
             <thead>
@@ -740,16 +730,23 @@ export function ConnectorsSection() {
                     <div className="py-12 text-center text-muted">{t("loading")}</div>
                   </Td>
                 </tr>
-              ) : servers.length === 0 ? (
+              ) : loadFailed ? (
+                <tr><Td colSpan={6}>
+                  <p role="alert" className="p-4 text-sm text-danger">
+                    {workspaceText("loadFailed")}{" "}
+                    <button type="button" className="underline" onClick={() => void loadServers()}>{workspaceText("retry")}</button>
+                  </p>
+                </Td></tr>
+              ) : visibleServers.length === 0 ? (
                 <tr>
                   <Td colSpan={6}>
                     <div className="py-12 text-center text-muted">
-                      {t("emptyServers")}
+                      {itemId ? workspaceText("itemMissing") : query ? workspaceText("noMatches") : t("emptyServers")}
                     </div>
                   </Td>
                 </tr>
               ) : (
-                servers.map((s) => {
+                visibleServers.map((s) => {
                   const meta = STATUS_META[s.status];
                   const isActing = actionLoading[s.id] ?? false;
                   return (
@@ -955,7 +952,7 @@ export function ConnectorsSection() {
         )}
 
         {/* 인스턴스 상태 탭 — 프로세스 lifecycle(시작·중지·pid 헬스체크) */}
-        {tab === "instances" && (
+        {activeTab === "instances" && (
           <McpInstancesPanel servers={servers.map((s) => ({ id: s.id, name: s.name }))} />
         )}
       </CardContent>

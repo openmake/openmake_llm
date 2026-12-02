@@ -5,5 +5,10 @@
  */
 import { JSDOM } from 'jsdom';
 
-const dom = new JSDOM('');
-Object.assign(globalThis, { window: dom.window, document: dom.window.document });
+const dom = new JSDOM('', { pretendToBeVisual: true });
+Object.assign(globalThis, {
+  window: dom.window,
+  document: dom.window.document,
+  requestAnimationFrame: dom.window.requestAnimationFrame.bind(dom.window),
+  cancelAnimationFrame: dom.window.cancelAnimationFrame.bind(dom.window),
+});
