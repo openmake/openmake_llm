@@ -7,9 +7,11 @@
  * 조직 owner/admin·시스템 admin 이 전용 화면에서 편집한다.
  */
 import { useCallback, useEffect, useState } from "react";
+import NextLink from "next/link";
+import { Link } from "@astryxdesign/core/Link";
 import { useTranslations } from "next-intl";
 import { Plus, Trash2, X } from "lucide-react";
-import { Badge, Button, Table, Th, Td } from "@/components/ui/primitives";
+import { Badge, Button, Card, CardContent, PageBody, PageHeader, Table, Th, Td } from "@/components/ui/primitives";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { ApiClient, ApiError } from "@/lib/api-client";
 import { versionLabel } from "@/lib/install-plan";
@@ -32,7 +34,21 @@ interface MemberOption { userId: string; label: string }
 const inputCls = "h-9 w-full rounded-md border border-border bg-surface-2 px-2 text-sm text-fg focus:border-accent focus:outline-none";
 const selectCls = "h-8 rounded-md border border-border bg-surface-2 px-2 text-xs text-fg focus:border-accent focus:outline-none";
 
-export function OrgExtensionDeploymentsPanel({ orgId }: { orgId: string }) {
+export function OrganizationExtensionsScreen({ orgId }: { orgId: string }) {
+  const t = useTranslations("orgExtensionDeployments");
+  return (
+    <>
+      <PageHeader title={t("title")} actions={<Link as={NextLink} href="/settings?tab=general">{t("organizationSettings")}</Link>} />
+      <PageBody>
+        <Card>
+          <CardContent><OrgExtensionDeploymentsPanel orgId={orgId} /></CardContent>
+        </Card>
+      </PageBody>
+    </>
+  );
+}
+
+function OrgExtensionDeploymentsPanel({ orgId }: { orgId: string }) {
   const t = useTranslations("orgExtensionDeployments");
   const [items, setItems] = useState<Item[]>([]);
   const [groups, setGroups] = useState<Group[]>([]);
