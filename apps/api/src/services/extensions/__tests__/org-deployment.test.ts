@@ -11,7 +11,6 @@ import {
     galleryDeploymentModes,
     installedDeploymentInfo,
     reconcileMemberDeployments,
-    recordExtensionRemoval,
     resetOrgDeploymentState,
     runOrgDeploymentReconcile,
     type OrgDeploymentDeps,
@@ -45,7 +44,7 @@ function makeDeps(opts: { inputs: MemberDeploymentInputRow[]; role?: OrgMembersh
         return { extensionId: id };
     });
     const repo = {
-        listMemberInputs: jest.fn(async () => opts.inputs),
+        listMemberInputs: jest.fn(async (_userId?: string, _orgId?: string) => opts.inputs),
         listReconcileCandidates: jest.fn(async () => [{ user_id: 'u-m', org_id: 'o1' }]),
         claimInstall: jest.fn(async (s: string, u: string, org: string, mode: DeploymentMode) => {
             const cur = installs.get(key(s, u));
@@ -64,13 +63,15 @@ function makeDeps(opts: { inputs: MemberDeploymentInputRow[]; role?: OrgMembersh
         markFailed: jest.fn(async (s: string, u: string, err: string) => {
             const row = installs.get(key(s, u))!; row.state = 'failed'; row.last_error = err;
         }),
-        markUserRemoved: jest.fn(async (s: string, u: string) => {
-            const row = installs.get(key(s, u))!; row.state = 'user_removed';
-            if (row.installed_extension_id) activeInstalls.delete(row.installed_extension_id);
+        markInstalledExtensionRemoved: jest.fn(async (id: string, u: string) => {
+            for (const row of installs.values()) {
+                if (row.user_id === u && row.installed_extension_id === id) row.state = 'user_removed';
+            }
+            activeInstalls.delete(id);
         }),
-        findByInstalledExtension: jest.fn(async (inst: string, u: string) =>
-            [...installs.values()].find((r) => r.installed_extension_id === inst && r.user_id === u) ?? null),
-        listInstallsForUser: jest.fn(async (u: string) => [...installs.values()].filter((r) => r.user_id === u && r.installed_extension_id)),
+        listInstallsForUser: jest.fn(async (u: string, id?: string) =>
+            [...installs.values()].filter((r) => r.user_id === u && r.state === 'installed'
+                && r.installed_extension_id && (id === undefined || r.installed_extension_id === id))),
     };
     const activeOrgId = opts.activeOrg === undefined ? 'o1' : opts.activeOrg;
     const deps: OrgDeploymentDeps = {
@@ -94,7 +95,7 @@ describe('플래그 OFF — 종전과 같다', () => {
         const { deps, repo, install } = makeDeps({ inputs: [source('s1', 'u-pub', 'required')] });
         expect(await reconcileMemberDeployments('u-m', { deps })).toEqual({ orgId: null, installed: 0, failed: 0 });
         expect(await runOrgDeploymentReconcile({ deps })).toEqual({ members: 0, installed: 0, failed: 0 });
-        expect(await decideExtensionRemoval('inst-x', 'u-m', false, { deps })).toEqual({ allowed: true, link: null, mode: null });
+        expect(await decideExtensionRemoval('inst-x', 'u-m', false, { deps })).toEqual({ allowed: true, mode: null });
         expect(await installedDeploymentInfo('u-m', false, { deps })).toBeNull();
         expect(await galleryDeploymentModes('u-m', { deps })).toBeNull();
         expect(install).not.toHaveBeenCalled();
@@ -165,11 +166,11 @@ describe('제거 — 기록·거절', () => {
     }
 
     test('default_on 을 멤버가 지우면 user_removed 로 남고 다시 설치하지 않는다', async () => {
-        const { deps, install, instId } = await installedFor('default_on');
+        const { deps, install, instId, repo } = await installedFor('default_on');
         const d = await decideExtensionRemoval(instId, 'u-m', false, { deps });
         expect(d.allowed).toBe(true);
         expect(d.mode).toBe('default_on');
-        await recordExtensionRemoval(d.link!, { deps });
+        await repo.markInstalledExtensionRemoved(instId, 'u-m');
         await reconcileMemberDeployments('u-m', { deps });
         expect(install).toHaveBeenCalledTimes(1);
     });
@@ -179,16 +180,38 @@ describe('제거 — 기록·거절', () => {
         const d = await decideExtensionRemoval(instId, 'u-m', false, { deps });
         expect(d).toMatchObject({ allowed: false, mode: 'required' });
         const info = await installedDeploymentInfo('u-m', false, { deps });
-        expect(info?.get(instId)).toEqual({ mode: 'required', removable: false });
+        expect(info?.get(instId)).toMatchObject({ mode: 'required', removable: false });
     });
 
     test.each([['owner'], ['admin']] as const)('required 는 조직 %s 가 지울 수 있고, 모드가 남아 있으면 다시 설치된다', async (role) => {
-        const { deps, install, instId } = await installedFor('required', role);
+        const { deps, install, instId, repo } = await installedFor('required', role);
         const d = await decideExtensionRemoval(instId, 'u-m', false, { deps });
         expect(d.allowed).toBe(true);
-        await recordExtensionRemoval(d.link!, { deps });
+        await repo.markInstalledExtensionRemoved(instId, 'u-m');
         await reconcileMemberDeployments('u-m', { deps });
         expect(install).toHaveBeenCalledTimes(2);
+    });
+
+    test.each([false, true])('공유 설치본은 모든 조직의 규칙에서 제거를 판정한다 (reverse=%s)', async (reverse) => {
+        const { deps, repo, instId, installs } = await installedFor('default_on', 'owner');
+        const [optional] = installs.values();
+        const required = { ...optional, source_extension_id: 's2', org_id: 'o2' };
+        repo.listInstallsForUser.mockResolvedValue(reverse ? [required, optional] : [optional, required]);
+        repo.listMemberInputs.mockImplementation(async (_userId?: string, orgId?: string) =>
+            orgId === 'o2' ? [source('s2', 'u-pub', 'required')] : [source('s1', 'u-pub', 'default_on')]);
+        (deps.memberships as jest.Mock).mockResolvedValue([
+            { orgId: 'o1', role: 'owner', name: 'Org' },
+            { orgId: 'o2', role: 'member', name: 'Other org' },
+        ]);
+        expect((await installedDeploymentInfo('u-m', false, { deps }))?.get(instId)).toEqual({
+            mode: 'required',
+            removable: false,
+            organizations: [
+                { id: 'o1', name: 'Org', mode: 'default_on' },
+                { id: 'o2', name: 'Other org', mode: 'required' },
+            ],
+        });
+        expect(await decideExtensionRemoval(instId, 'u-m', false, { deps })).toEqual({ allowed: false, mode: 'required' });
     });
 
     test('required 는 시스템 admin 이 지울 수 있다', async () => {
@@ -198,7 +221,7 @@ describe('제거 — 기록·거절', () => {
 
     test('배포 설치본이 아니면 판정 없이 허용(종전)', async () => {
         const { deps } = makeDeps({ inputs: [] });
-        expect(await decideExtensionRemoval('manual-ext', 'u-m', false, { deps })).toEqual({ allowed: true, link: null, mode: null });
+        expect(await decideExtensionRemoval('manual-ext', 'u-m', false, { deps })).toEqual({ allowed: true, mode: null });
     });
 
     test('조직을 떠났으면 required 라도 지울 수 있다', async () => {

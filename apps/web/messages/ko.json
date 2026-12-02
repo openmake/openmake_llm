@@ -5,7 +5,7 @@
   "nav": {
     "items": {
       "extensions": "확장",
-      "apiAccess": "API 액세스",
+      "apiAccess": "OpenMake API 키",
       "chat": "채팅",
       "agentTasks": "에이전트 작업",
       "customAgents": "커스텀 에이전트",
@@ -15,13 +15,13 @@
       "settings": "설정",
       "usage": "사용량",
       "admin": "관리자",
-      "analytics": "애널리틱스",
-      "conversationsAdmin": "전체 대화",
+      "analytics": "사용량 분석",
+      "conversationsAdmin": "대화·작업 기록",
       "auditLog": "감사 로그",
-      "metrics": "메트릭",
+      "metrics": "런타임 메트릭",
       "alerts": "알림",
-      "mcpCatalogAdmin": "MCP 카탈로그 관리",
-      "mcpRegistry": "MCP 레지스트리",
+      "mcpCatalogAdmin": "MCP 템플릿",
+      "mcpRegistry": "외부 MCP 레지스트리",
       "modelRolesAdmin": "모델 배정 관리",
       "systemSettingsAdmin": "시스템 설정",
       "developer": "개발자",
@@ -34,10 +34,10 @@
       "sloAdmin": "SLO",
       "evaluationsAdmin": "평가 이력",
       "quotaRequestsAdmin": "쿼터 승인",
-      "addonsAdmin": "Add-on",
-      "extensionsAdmin": "확장 현황"
+      "addonsAdmin": "서버 기능 모듈",
+      "extensionsAdmin": "확장 설치 현황"
     },
-    "pendingApprovals": "승인 대기 {count}건 — 에이전트 작업이 사용자 승인을 기다리고 있습니다"
+    "pendingApprovals": "승인 대기 {count}건"
   },
   "activity": {
     "title": "지금 하는 일",
@@ -106,9 +106,9 @@
       "general": "일반",
       "model": "모델 & 응답",
       "interface": "인터페이스",
-      "notifications": "알림",
+      "notifications": "브라우저 알림",
       "privacy": "개인정보",
-      "security": "보안",
+      "security": "계정 보안",
       "memory": "메모리",
       "connectors": "커넥터",
       "extensions": "확장"
@@ -157,7 +157,7 @@
     },
     "responseStyle": {
       "title": "응답 스타일",
-      "description": "응답의 자세함 정도를 조절합니다."
+      "description": "저장한 값은 계정 기본값입니다. 채팅에서 빠르게 바꾼 값은 이 브라우저에서 적용됩니다."
     },
     "customInstructions": {
       "title": "사용자 지시문 (Custom Instructions)",
@@ -178,7 +178,7 @@
     "pushToggleFailed": "푸시 알림 설정을 저장하지 못했습니다.",
     "memoryLearning": {
       "title": "장기 기억 활용",
-      "description": "저장된 장기 기억을 대화에 참고합니다. 끄면 이번 대화에서 저장된 기억을 사용하지 않습니다."
+      "description": "이 옵션을 끄면 대화에 저장된 메모리를 적용하거나 새 메모리를 자동 학습하지 않습니다. 기존 메모리는 아래에서 관리할 수 있습니다."
     },
     "passwordChange": {
       "title": "비밀번호 변경"
@@ -230,10 +230,11 @@
       "roleOwner": "소유자",
       "roleAdmin": "관리자",
       "roleMember": "멤버"
-    }
+    },
+    "saveFailed": "변경한 설정을 저장하지 못했습니다."
   },
   "apiAccess": {
-    "title": "API 액세스",
+    "title": "OpenMake API 키",
     "subtitle": "외부 애플리케이션에서 OpenMake API를 호출할 개발자 API 키를 발급·관리합니다.",
     "createTitle": "새 API 키 발급",
     "namePlaceholder": "키 이름 (예: my-app)",
@@ -1224,10 +1225,9 @@
     "pageTitle": "커스텀 에이전트",
     "pageDescription": "나만의 시스템 프롬프트로 특화된 에이전트를 정의합니다.",
     "newAgent": "새 에이전트",
-    "installButton": "주소로 설치",
     "loading": "불러오는 중...",
     "emptyTitle": "아직 커스텀 에이전트가 없습니다",
-    "emptyDescription": "직접 만들거나 주소로 설치해 특화된 에이전트를 추가하세요.",
+    "emptyDescription": "새 에이전트를 만들어 채팅에 사용하세요.",
     "createNewAgent": "새 에이전트 만들기",
     "systemPromptHeading": "시스템 프롬프트",
     "edit": "편집",
@@ -1278,7 +1278,8 @@
     "orgBadge": "조직",
     "visibilityAria": "에이전트 공개 범위",
     "viewSystemPrompt": "시스템 프롬프트 보기",
-    "agentOrigin": "출처: {source}"
+    "agentOrigin": "출처: {source}",
+    "itemUnavailable": "이 에이전트를 열 수 없습니다."
   },
   "research": {
     "pageTitle": "딥 리서치 히스토리",
@@ -1458,7 +1459,8 @@
         "auth": "이 서버는 인증 확장을 선언했습니다. OpenMake 는 이 확장을 쓰지 않고 기존 OAuth 로 로그인합니다.",
         "unknown": "이 서버가 OpenMake 가 모르는 MCP 확장을 선언했습니다. 서버의 기본 도구는 그대로 쓸 수 있습니다."
       }
-    }
+    },
+    "dismissNotice": "닫기"
   },
   "mcpCatalog": {
     "pageTitle": "MCP 카탈로그",
@@ -1569,7 +1571,6 @@
     "delete": "삭제",
     "active": "활성",
     "inactive": "비활성",
-    "statusNormal": "정상",
     "editUser": "사용자 편집",
     "deleteTitle": "사용자 삭제",
     "deleteConfirm": "정말 삭제하시겠습니까?",
@@ -1591,21 +1592,17 @@
       "guest": "게스트"
     },
     "quickLinks": {
-      "models": {
-        "title": "모델 · MCP 설정",
-        "desc": "모델 프리셋과 도구 카탈로그"
-      },
-      "system": {
-        "title": "시스템 상태",
-        "desc": "노드·서비스 헬스 모니터링"
+      "mcpCatalog": {
+        "title": "MCP 템플릿",
+        "desc": "사용자용 MCP 템플릿과 연결 설정을 관리합니다."
       }
     },
     "stats": {
       "totalUsers": "총 사용자",
-      "activeSessions": "활성 세션",
+      "activeUsers": "활성 사용자",
       "todayRequests": "오늘 요청",
       "systemStatus": "시스템 상태",
-      "allNodesNormal": "모든 노드 정상"
+      "viewSystem": "상태 보기"
     },
     "col": {
       "id": "ID",
@@ -1626,7 +1623,7 @@
     }
   },
   "adminAnalytics": {
-    "title": "애널리틱스",
+    "title": "사용량 분석",
     "description": "대화량, 사용자, 토큰 소비 추세를 분석합니다.",
     "dailyConversations": "일별 대화량",
     "recentDaysCaption": "최근 {days}일 · 일자별",
@@ -1694,8 +1691,8 @@
     }
   },
   "adminConversations": {
-    "title": "전체 대화 조회",
-    "description": "모든 사용자·게스트의 대화 히스토리를 조회합니다",
+    "title": "대화·작업 기록",
+    "description": "모든 사용자와 게스트의 대화, 에이전트 작업, 리서치 기록을 조회합니다.",
     "countBadge": "{count}개 세션",
     "searchPlaceholder": "제목·사용자 검색",
     "guest": "게스트",
@@ -1803,7 +1800,7 @@
     "empty": "조건에 맞는 로그가 없습니다."
   },
   "adminMetrics": {
-    "title": "시스템 메트릭",
+    "title": "런타임 메트릭",
     "lastUpdated": "마지막 갱신 {time}",
     "subtitle": "시스템 상태 및 리소스 실시간 모니터링",
     "refresh": "새로고침",
@@ -1977,7 +1974,7 @@
     "deleteConfirm": "정말 삭제하시겠습니까?",
     "deleteError": "삭제 실패. 다시 시도해 주세요.",
     "delete": "삭제",
-    "pageTitle": "MCP 카탈로그 관리",
+    "pageTitle": "MCP 템플릿",
     "pageDescription": "사용자에게 제공되는 MCP 서버 템플릿을 관리합니다.",
     "addTemplate": "템플릿 추가",
     "colName": "이름",
@@ -2036,7 +2033,7 @@
     "toggleFailed": "켜기/끄기 실패: {error}"
   },
   "apiKeys": {
-    "title": "API 키",
+    "title": "개인 외부 공급자 키",
     "description": "외부 LLM 공급자(Anthropic / OpenAI 호환) 키를 등록하고 관리합니다.",
     "addKey": "새 키 추가",
     "close": "닫기",
@@ -2110,7 +2107,7 @@
     "saveFailed": "저장에 실패했습니다.",
     "keyDeleteConfirm": "''{provider}'' 서버 공용 키를 삭제할까요? 해당 provider 의 전역 매핑은 로컬 모델로 폴백됩니다.",
     "serverKeys": {
-      "title": "서버 공용 외부 키",
+      "title": "서버 공용 키",
       "description": "운영자 소유 키 — 전역 역할 매핑에서만 사용됩니다(사용자별 매핑·채팅은 개인 BYOK 키 사용). 일 토큰 상한 초과 시 자동으로 로컬 모델로 폴백됩니다.",
       "provider": "공급자",
       "dailyLimit": "일 토큰 상한",
@@ -2363,7 +2360,24 @@
     "statementLive": "집계 중",
     "statementEmpty": "이 달의 기록이 없습니다.",
     "statementQty": "수량",
-    "statementTotal": "합계"
+    "statementTotal": "합계",
+    "monthlyCoverage": "원장에 기록된 토큰 · {from}부터 {to} 전까지 (UTC). 요청·오류·응답 시간은 계측된 모델 호출 기준입니다.",
+    "globalWindowTokens": "서버 토큰 사용 · 시간당 {hourly} · 주간 {weekly}",
+    "quotaRequestHistory": "쿼터 신청 내역",
+    "quotaGrants": "추가 부여 내역",
+    "quotaRequestFailed": "증액 신청에 실패했습니다.",
+    "quotaHistoryFailed": "신청 또는 부여 내역을 불러올 수 없습니다.",
+    "quotaRequestStatus": {
+      "pending": "대기 중",
+      "approved": "승인됨",
+      "rejected": "반려됨",
+      "expired": "만료됨"
+    },
+    "quotaWindow": {
+      "hourly": "시간",
+      "weekly": "주간",
+      "monthly": "월간"
+    }
   },
   "developer": {
     "pageTitle": "개발자 문서",
@@ -2371,7 +2385,7 @@
     "apiInfo": {
       "title": "API 기본 정보",
       "apiVersionLabel": "API 버전",
-      "versionBlock": "/v1  — OpenAI 호환 엔드포인트\n/api — OpenMake 전용 엔드포인트",
+      "versionBlock": "/api/v1  — OpenAI 호환 엔드포인트\n/api — OpenMake 전용 엔드포인트",
       "description": "OpenMake LLM API는 OpenAI Chat Completions API와 호환됩니다. 기존 OpenAI SDK를 <code>baseURL</code>만 변경하여 바로 사용할 수 있습니다."
     },
     "auth": {
@@ -2383,7 +2397,7 @@
     },
     "models": {
       "title": "모델 목록",
-      "description": "사용 가능한 모델 목록은 <code>GET /api/models</code>로 조회하거나, 채팅 페이지의 모델 선택기를 참고하세요.",
+      "description": "사용 가능한 모델 목록은 <code>GET /api/v1/models</code>로 조회하거나, 채팅 페이지의 모델 선택기를 참고하세요.",
       "brandIdLabel": "브랜드 모델 ID"
     },
     "brandModels": {
@@ -2397,17 +2411,24 @@
     "steps": {
       "apiKey": {
         "title": "API 키 발급",
-        "description": "API 액세스 페이지(/api-access)에서 새 API 키를 생성합니다."
+        "description": "OpenMake API 키를 발급한 뒤 환경 변수에 설정하세요."
       },
       "chatCompletion": {
         "title": "채팅 완성 요청",
-        "description": "OpenAI 호환 /v1/chat/completions 엔드포인트에 요청을 보냅니다."
+        "description": "OpenAI 호환 /api/v1/chat/completions 엔드포인트에 요청을 보냅니다."
       },
       "streaming": {
         "title": "스트리밍 응답",
         "description": "stream: true 를 추가하면 SSE 스트림으로 토큰을 실시간 수신합니다."
+      },
+      "models": {
+        "title": "모델 목록 조회",
+        "description": "요청 예제에서 MODEL_ID_FROM_LIST를 이 목록의 모델 id로 바꾸세요."
       }
-    }
+    },
+    "quickStart": "빠른 시작",
+    "openApiReference": "OpenAPI 명세 보기",
+    "manageApiKey": "OpenMake API 키"
   },
   "memory": {
     "title": "메모리",
@@ -2465,7 +2486,6 @@
     "installed": "설치됨",
     "discover": "둘러보기",
     "create": "만들기",
-    "approvals": "승인 대기",
     "search": "이름·설명 검색",
     "type": "유형",
     "source": "출처",
@@ -2712,7 +2732,7 @@
     },
     "use": {
       "skill": "채팅에서 /스킬이름 으로 부르거나, 관련 질문에 자동으로 쓰입니다.",
-      "agent": "커스텀 에이전트 화면에서 골라 채팅에 씁니다.",
+      "agent": "커스텀 에이전트에서 열기",
       "mcp": "연결되면 채팅과 에이전트 작업에서 도구를 쓸 수 있습니다."
     },
     "kinds": {
@@ -3035,7 +3055,8 @@
       "escalateHint": "조직 소유자/관리자에게 넘깁니다",
       "elicitHint": "{server} 서버의 입력 요청 · 항목: {fields}",
       "elicitJsonHint": "항목이 둘 이상이면 JSON 으로 답하세요: {example}"
-    }
+    },
+    "itemUnavailable": "이 승인은 대기 목록에서 찾을 수 없습니다."
   },
   "chatApproval": {
     "title": "도구 실행 승인 필요",
@@ -3378,11 +3399,11 @@
     }
   },
   "adminAddons": {
-    "title": "Add-on",
+    "title": "서버 기능 모듈",
     "description": "설치된 add-on 과 상태. 끄면 전용 API 는 즉시 404 가 되고, 런타임 등록(도구·스킬 주입·채팅 모드)은 재시작 후 반영됩니다.",
     "loadError": "불러오기에 실패했습니다.",
     "saveFailed": "변경에 실패했습니다.",
-    "listTitle": "설치 목록",
+    "listTitle": "모듈 상태",
     "empty": "발견된 add-on 이 없습니다.",
     "addon": "Add-on",
     "kind": "종류",
@@ -3426,7 +3447,7 @@
   },
   "adminExtensions": {
     "orgOwner": "조직 소유",
-    "title": "확장 현황",
+    "title": "확장 설치 현황",
     "description": "사용자별 설치 확장과 원본·커밋·구성요소·승인 상태, MCP 서버 협상 방식을 봅니다. 원본 정책을 켜기 전에 무엇이 막히는지 미리 확인할 수 있습니다.",
     "loadError": "불러오지 못했습니다.",
     "disabled": "확장 현황이 꺼져 있습니다. 시스템 설정에서 EXTENSION_ADMIN_INVENTORY_ENABLED 를 켜면 볼 수 있습니다.",
@@ -3877,7 +3898,7 @@
     "snapshotOnly": "카탈로그 스냅샷만으로 판정 — 설치하면 내용까지 확인합니다"
   },
   "marketRegistry": {
-    "pageTitle": "MCP 레지스트리",
+    "pageTitle": "외부 MCP 레지스트리",
     "pageDescription": "공식 MCP Registry 사본을 검토해 승인·숨김하고, 승인한 항목을 꺼진 MCP 카탈로그 초안으로 올립니다.",
     "never": "없음",
     "syncOn": "동기화 켜짐",
@@ -3947,7 +3968,7 @@
     "noItems": "이 조직에 공개된 확장이 없습니다.",
     "item": "확장",
     "defaultMode": "기본값",
-    "installed": "설치됨",
+    "installed": "배포 설치 수",
     "defaultModeAria": "{name} 기본 배포 모드",
     "groupModeAria": "{name} — {group} 그룹 덮어쓰기",
     "inherit": "기본값 따름",
@@ -3956,6 +3977,24 @@
       "default_off": "갤러리에만",
       "default_on": "자동 설치",
       "required": "필수"
+    },
+    "manage": "확장 배포 관리",
+    "organizationSettings": "조직 설정",
+    "loading": "배포 설정을 불러오는 중입니다.",
+    "unavailable": "이 조직의 배포 설정을 열 수 없습니다.",
+    "loadFailed": "배포 설정을 불러오지 못했습니다.",
+    "retry": "다시 시도"
+  },
+  "adminNavigation": {
+    "label": "관리자 메뉴",
+    "groups": {
+      "overview": "개요",
+      "usage": "사용 현황",
+      "health": "서비스 상태",
+      "ai": "모델·확장",
+      "tasks": "작업 운영",
+      "accounts": "조직·비용",
+      "system": "시스템·보안"
     }
   }
 }

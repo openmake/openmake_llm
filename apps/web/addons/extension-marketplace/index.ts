@@ -9,7 +9,6 @@ import { VerdictBadge } from "./components/verdict-badge";
 export const extensionMarketplaceAddon: WebAddon = {
   id: "extension-marketplace",
   galleryItemBadges: [{ order: 10, Component: VerdictBadge }],
-  // 관리자 허브 — MCP 카탈로그(85) 바로 뒤
-  hubTabs: [{ hub: "admin", href: "/admin/mcp-registry", labelKey: "nav.items.mcpRegistry", order: 86 }],
+  hubTabs: [{ hub: "admin", adminSection: "ai", href: "/admin/mcp-registry", labelKey: "nav.items.mcpRegistry", order: 26 }],
   hideUntilEnabledKnown: true,
 };

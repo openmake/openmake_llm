@@ -12,6 +12,7 @@
  *
  * @see app/(workspace)/approvals/page.tsx
  */
+import { ApprovalTarget, approvalTargetAnchor } from "./approval-target";
 import { ApprovalArgsFull, ApprovalPreview, ApprovalSiteUploads, ApprovalSiteWrites, isMemorySaveApproval, summarizeApprovalArgs } from "./approval-args";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
@@ -56,7 +57,7 @@ interface OrgMember { user_id: string; role: string }
 
 const ARGS_SUMMARY_MAX_CHARS = 300;
 
-export function TaskApprovals({ onRefreshAction }: { onRefreshAction?: () => void }) {
+export function TaskApprovals({ onRefreshAction, targetId }: { onRefreshAction?: () => void; targetId?: string }) {
   const t = useTranslations("approvals");
   const [items, setItems] = useState<PendingItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -130,7 +131,7 @@ export function TaskApprovals({ onRefreshAction }: { onRefreshAction?: () => voi
       <p className="mb-2 text-xs font-medium text-muted">{t("tasks.recentTitle")}</p>
       <div className="space-y-1">
         {recent.map((d) => (
-          <div key={d.approvalId} className="flex items-center justify-between gap-2 rounded-md border border-line bg-bg-1 px-3 py-2 text-xs">
+          <div key={d.approvalId} id={d.approvalId === targetId ? approvalTargetAnchor(d.approvalId) : undefined} tabIndex={d.approvalId === targetId ? -1 : undefined} className="flex items-center justify-between gap-2 rounded-md border border-line bg-bg-1 px-3 py-2 text-xs">
             <span className="min-w-0 truncate">
               <span className="font-mono">{d.toolName}</span> · {d.status === "revoked" ? t("tasks.revoked") : d.consumedAt ? t("tasks.consumed") : t("tasks.approvedPending")}
               {d.decidedAt ? ` · ${new Date(d.decidedAt).toLocaleTimeString()}` : ""}
@@ -153,9 +154,11 @@ export function TaskApprovals({ onRefreshAction }: { onRefreshAction?: () => voi
     </div>
   );
 
+  const target = targetId ? <ApprovalTarget target={targetId} listed={[...items, ...recent].some((row) => row.approvalId === targetId)} /> : null;
   if (items.length === 0) {
     return (
       <>
+        {target}
         <p className="py-6 text-center text-sm text-muted">{t("tasks.empty")}</p>
         {recentSection}
       </>
@@ -164,6 +167,7 @@ export function TaskApprovals({ onRefreshAction }: { onRefreshAction?: () => voi
 
   return (
     <div className="space-y-2">
+      {target}
       {items.map((a) => {
         const isQuestion = isQuestionApproval(a.toolName);
         const elicit = elicitationHint(a.toolName, a.args);
@@ -171,7 +175,7 @@ export function TaskApprovals({ onRefreshAction }: { onRefreshAction?: () => voi
         const summary = summarizeApprovalArgs(a.args, ARGS_SUMMARY_MAX_CHARS, a.toolName);
         const acting = busy === a.approvalId;
         return (
-          <Card key={a.approvalId} className="p-4">
+          <Card key={a.approvalId} id={a.approvalId === targetId ? approvalTargetAnchor(a.approvalId) : undefined} tabIndex={a.approvalId === targetId ? -1 : undefined} className="p-4">
             <div className="mb-2 flex flex-wrap items-center gap-2">
               <Badge tone={isQuestion ? "accent" : "warn"}>
                 {isQuestion ? t("tasks.question") : t("tasks.tool")}

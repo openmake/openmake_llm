@@ -4,7 +4,7 @@
  * ============================================================
  *
  * 인증된 사용자를 대상으로 API 사용량 요약 및 일간 통계를 제공합니다.
- * ApiUsageTracker의 영구 저장된 통계를 기반으로 응답합니다.
+ * 본인 원장과 요청 계측을 기반으로 응답합니다.
  *
  * @module routes/usage.routes
  * @description
@@ -13,13 +13,14 @@
  * - GET /api/usage/quota - 본인 토큰 쿼터 잔여 (인증)
  *
  * @requires requireAuth - JWT 인증 미들웨어
- * @requires ApiUsageTracker - API 사용량 추적기
  */
 
 import { Router, Request, Response } from 'express';
-import { getApiUsageTracker } from '../llm';
-import { getUserQuotaStatus } from '../llm/user-quota';
-import { success } from '../utils/api-response';
+import { CostLedgerRepository } from '../data/repositories/cost-ledger-repository';
+import { LlmRequestMetricRepository } from '../data/repositories/llm-request-metric-repository';
+import { currentMonth, monthRange } from '../services/cost/statement-service';
+import { currentBucket, getUserQuotaStatus } from '../llm/user-quota';
+import { success, unauthorized } from '../utils/api-response';
 import { requireAuth } from '../auth';
 import { asyncHandler } from '../utils/error-handler';
 import { getPool } from '../data/models/unified-database';
@@ -50,44 +51,45 @@ function parseDays(raw: unknown, fallback = 7): number {
     return Math.min(365, Math.max(1, n));
 }
 
-/**
- * API 사용량 통계 요약 조회
- * GET /api/usage
- */
+const DAILY_CHART_DAYS = 14;
+const DAY_MS = 86_400_000;
+
+/** 본인 월간 토큰(UTC, 비용 원장)과 14일 추이, 본인 요청 계측. */
 router.get('/', asyncHandler(async (req: Request, res: Response) => {
-    const tracker = getApiUsageTracker();
-    const summary = tracker.getSummary();
-    const uptime = Math.round(process.uptime());
-
-    // usage-tracker 는 modelUsage/totalRequests 를 미추적(하드코딩 {}/0)이라 사용량 페이지의
-    // "모델별 사용 비중"·"요청 수"가 비어있었다. 페이지는 allTime.modelUsage/totalRequests 를
-    // 읽으므로(내 계정 기준), 본인 전체 대화(conversation_messages, 일별 차트와 동일 소스)에서
-    // 모델별 토큰 + 요청 수(assistant 메시지 수)를 집계해 채운다.
     const userId = getUserId(req);
-    let modelUsage: Record<string, number> = {};
-    let totalRequests = 0;
-    let enriched = false;
-    if (userId) {
-        try {
-            const rows = await new ConversationRepository(getPool()).getUserModelUsage(userId);
-            for (const row of rows) {
-                if (Number(row.tokens) > 0) modelUsage[row.model] = Number(row.tokens);
-                totalRequests += Number(row.requests);
-            }
-            enriched = true;
-        } catch { /* 집계 실패 시 tracker 기본값 유지 */ modelUsage = {}; }
-    }
+    if (!userId) { res.status(401).json(unauthorized()); return; }
 
-    // allTime 타입엔 modelUsage 가 없어 인라인 조립으로 병합(프론트는 allTime.modelUsage/totalRequests 소비).
+    const now = new Date();
+    const period = monthRange(currentMonth(now.getTime()))!;
+    const today = new Date(now.toISOString().slice(0, 10));
+    const chartStart = new Date(today.getTime() - (DAILY_CHART_DAYS - 1) * DAY_MS);
+    const from = chartStart < period.from ? chartStart : period.from;
+    const chartStartDay = chartStart.toISOString().slice(0, 10);
+    const pool = getPool();
+    const [rows, requestMetrics] = await Promise.all([
+        new CostLedgerRepository(pool).llmTokensByDay(userId, from, period.to),
+        new LlmRequestMetricRepository(pool).summarizeByUser(userId, period.from, period.to),
+    ]);
+    const models = new Map<string, number>();
+    const daily = new Map<string, number>();
+    let totalTokens = 0;
+    for (const { date, model, tokens: rawTokens } of rows) {
+        const tokens = Number(rawTokens);
+        if (date >= period.periodStart) {
+            totalTokens += tokens;
+            models.set(model, (models.get(model) ?? 0) + tokens);
+        }
+        if (date >= chartStartDay) {
+            daily.set(date, (daily.get(date) ?? 0) + tokens);
+        }
+    }
     res.json(success({
-        ...summary,
-        ...(enriched
-            ? {
-                today: { ...summary.today, modelUsage, totalRequests },
-                allTime: { ...summary.allTime, modelUsage, totalRequests },
-            }
-            : {}),
-        uptime,
+        periodStart: period.periodStart,
+        periodEnd: period.periodEnd,
+        totalTokens,
+        modelUsage: Object.fromEntries(models),
+        daily: [...daily].map(([date, tokens]) => ({ date, tokens })),
+        requestMetrics,
     }));
 }));
 
@@ -123,8 +125,9 @@ router.get('/daily', asyncHandler(async (req: Request, res: Response) => {
  */
 router.get('/quota', asyncHandler(async (req: Request, res: Response) => {
     const userId = getUserId(req);
-    const quota = await getUserQuotaStatus(userId ?? undefined, Date.now());
-    res.json(success({ quota }));
+    const now = Date.now();
+    const quota = await getUserQuotaStatus(userId ?? undefined, now);
+    res.json(success({ quota, weeklyBucket: currentBucket('weekly', now) }));
 }));
 
 /**

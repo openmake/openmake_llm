@@ -49,7 +49,7 @@ import { removeExtension } from '../install/remove';
 import { InstallService } from '../install/service';
 import { requestUserId, toPublicExtension } from '../services/extensions/public-view';
 import { success, internalError, unauthorized, notFound, badRequest, conflict, error as apiError } from '../utils/api-response';
-import { decideExtensionRemoval, installedDeploymentInfo, recordExtensionRemoval } from '../services/extensions/org-deployment';
+import { decideExtensionRemoval, installedDeploymentInfo } from '../services/extensions/org-deployment';
 import { ExtensionSourceBlockedError } from '../errors/extension-source-blocked.error';
 
 const updateCheckSchema = z.object({
@@ -302,10 +302,6 @@ export function createUserExtensionsController(): Router {
             }
             const removed = await removeExtension(getPool(), req.params.id, userId);
             if (!removed) { res.status(404).json(notFound('확장 없음 또는 이미 제거됨')); return; }
-            // 배포로 설치된 항목 — 지운 기록을 남겨 default_on 이 다시 설치하지 않게 한다(실패해도 제거는 유지)
-            if (decision.link) {
-                await recordExtensionRemoval(decision.link).catch((e) => log.warn(`배포 제거 기록 실패 (제거는 완료): ${e instanceof Error ? e.message : String(e)}`));
-            }
             res.json(success({ extension: toPublic(removed) }));
         } catch (err) {
             log.error('remove 실패:', err);

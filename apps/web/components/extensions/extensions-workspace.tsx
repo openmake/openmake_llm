@@ -69,12 +69,7 @@ export function ExtensionsWorkspace({
       <PageHeader
         title={t("title")}
         actions={user && (
-          <HStack gap={2} wrap="wrap" hAlign="end">
-            <Link href="/approvals" className="text-sm text-fg-2 underline-offset-4 hover:underline">
-              {t("approvals")}
-            </Link>
-            <Button variant="primary" label={installText("installButton")} onClick={() => setInstall({})} />
-          </HStack>
+          <Button variant="primary" label={installText("installButton")} onClick={() => setInstall({})} />
         )}
       />
       <PageBody>
@@ -119,8 +114,8 @@ export function ExtensionsWorkspace({
                       : sources.map((candidate) => <option key={candidate} value={candidate}>{t(candidate)}</option>)}
                   </select>
                 </label>
-                {item && view === "installed" && (
-                  <Link href={extensionWorkspacePath({ type })} className="text-sm text-accent underline">{t("showAllItems")}</Link>
+                {item && (
+                  <Link href={extensionWorkspacePath({ view, type, source })} className="text-sm text-accent underline">{t("showAllItems")}</Link>
                 )}
               </HStack>
             )}
@@ -130,7 +125,7 @@ export function ExtensionsWorkspace({
                 view={view}
                 source={source}
                 query={search}
-                itemId={type === panelType || (!type && panelType === "plugin") ? item : undefined}
+                itemId={type === panelType || (!type && panelType === (source === "templates" ? "mcp" : "plugin")) ? item : undefined}
                 edit={type === panelType && edit}
                 refreshKey={refreshKey}
                 onRefresh={refresh}

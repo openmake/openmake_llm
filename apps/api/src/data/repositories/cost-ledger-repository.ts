@@ -42,6 +42,18 @@ export class CostLedgerRepository extends BaseRepository {
         return (r.rowCount ?? 0) > 0;
     }
 
+    async llmTokensByDay(userId: string, from: Date, to: Date): Promise<Array<{ date: string; model: string; tokens: string }>> {
+        const result = await this.query<{ date: string; model: string; tokens: string }>(
+            `SELECT to_char(occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS date, rate_key AS model, SUM(quantity)::text AS tokens
+               FROM cost_ledger
+              WHERE user_id = $1 AND occurred_at >= $2 AND occurred_at < $3
+                AND kind IN ('llm.local', 'llm.external') AND unit IN ('token_in', 'token_out', 'token_think')
+              GROUP BY 1, 2 ORDER BY 1, 2`,
+            [userId, from.toISOString(), to.toISOString()],
+        );
+        return result.rows;
+    }
+
     /** 사용자 기간 합계 (kind·rate_key 별). */
     async summarizeByUser(userId: string, from: Date, to: Date): Promise<CostSummaryRow[]> {
         const r = await this.query<CostSummaryRow>(

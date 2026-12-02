@@ -34,17 +34,24 @@ export function readExtensionLocation(query: Record<string, string | string[] | 
   } satisfies ExtensionLocation;
 }
 
-export function legacyExtensionSettingsPath(query: Record<string, string | string[] | undefined>) {
-  if (query.tab === "extensions") return extensionWorkspacePath({ type: "plugin" });
-  if (query.tab !== "connectors") return null;
+type LegacyQuery = Readonly<Record<string, string | string[] | undefined>>;
 
-  // 기존 OAuth 콜백과 저장된 설치 카드가 모두 이 주소를 쓴다.
-  const destination = new URL(extensionWorkspacePath({ type: "mcp" }), "http://localhost");
+export function legacyExtensionPath(query: LegacyQuery, location: ExtensionLocation): string {
+  const item = readExtensionLocation(query).item;
+  const path = extensionWorkspacePath({ ...location, item, edit: query.action === "edit" });
+  if (location.type !== "mcp") return path;
+  const destination = new URL(path, "http://localhost");
   for (const name of ["mcpOauth", "server", "reason"]) {
     const value = query[name];
     if (typeof value === "string") destination.searchParams.set(name, value);
   }
   return destination.pathname + destination.search;
+}
+
+export function legacyExtensionSettingsPath(query: LegacyQuery) {
+  if (query.tab === "extensions") return legacyExtensionPath(query, { type: "plugin" });
+  if (query.tab === "connectors") return legacyExtensionPath(query, { type: "mcp" });
+  return null;
 }
 
 export function matchesExtensionSearch(query: string, ...values: (string | null | undefined)[]): boolean {

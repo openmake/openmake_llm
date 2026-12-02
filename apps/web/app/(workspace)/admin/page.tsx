@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
-import { Shield, Gauge, ArrowRight, Pencil, Trash2, Plus, X, Loader2 } from "lucide-react";
+import { Shield, ArrowRight, Pencil, Trash2, Plus, X, Loader2 } from "lucide-react";
 import {
   PageHeader,
   PageBody,
@@ -55,11 +55,6 @@ function fmtDate(s?: string | null) {
   const d = new Date(s);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
-
-/** Base 바로가기 — 순서 값은 10 단위. 켜진 add-on 의 바로가기(`adminQuickLinks`)는 그 사이 값으로 끼운다 */
-const QUICK_LINKS = [
-  { href: "/admin/metrics", titleKey: "quickLinks.system.title", descKey: "quickLinks.system.desc", icon: Gauge },
-];
 
 /* ── 모달 공통 래퍼 ─────────────────────────────────────────── */
 function Modal({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
@@ -279,15 +274,11 @@ export default function AdminPage() {
   const t = useTranslations("admin");
   const tRoot = useTranslations();
   const enabledAddons = useEnabledWebAddons();
-  const quickLinks = [
-    ...QUICK_LINKS.map((q, i) => ({ href: q.href, title: t(q.titleKey), desc: t(q.descKey), Icon: q.icon, order: (i + 1) * 10 })),
-    ...enabledAddons.flatMap((a) => a.adminQuickLinks ?? []).map((q) => ({
-      href: q.href, title: tRoot(q.titleKey), desc: tRoot(q.descKey), Icon: q.Icon, order: q.order,
-    })),
-  ].sort((a, b) => a.order - b.order);
+  const quickLinks = enabledAddons.flatMap((a) => a.adminQuickLinks ?? [])
+    .sort((a, b) => a.order - b.order);
   // 실데이터만 표시 — API 응답 전/실패 시 가짜 값을 실적처럼 보여주지 않는다.
   const [users, setUsers] = useState<AdminUser[]>([]);
-  const [stats, setStats] = useState({ total: 0, active: 0, today: 0, status: t("statusNormal") });
+  const [stats, setStats] = useState<Record<"total" | "active" | "today", number | null>>({ total: null, active: null, today: null });
   const [guardianPending, setGuardianPending] = useState<GuardianPending[]>([]);
   const [approvingIds, setApprovingIds] = useState<Set<string>>(new Set());
 
@@ -389,31 +380,35 @@ export default function AdminPage() {
 
       <PageBody>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {/* 값은 실데이터. 트렌드 델타(+12/+5.2%/+18.4%)는 실 비교 소스가 없어 제거(가짜 표시 방지).
-              시스템 상태의 "모든 노드 정상"은 트렌드가 아니라 실 상태 라벨이라 유지. */}
-          <StatCard label={t("stats.totalUsers")} value={stats.total.toLocaleString()} />
-          <StatCard label={t("stats.activeSessions")} value={stats.active.toLocaleString()} />
-          <StatCard label={t("stats.todayRequests")} value={stats.today.toLocaleString()} />
-          <StatCard label={t("stats.systemStatus")} value={stats.status} delta={t("stats.allNodesNormal")} />
+          <StatCard label={t("stats.totalUsers")} value={stats.total?.toLocaleString() ?? "—"} />
+          <StatCard label={t("stats.activeUsers")} value={stats.active?.toLocaleString() ?? "—"} />
+          <StatCard label={t("stats.todayRequests")} value={stats.today?.toLocaleString() ?? "—"} />
+          <Link href="/admin/metrics" className="rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">
+            <StatCard label={t("stats.systemStatus")} value={t("stats.viewSystem")} />
+          </Link>
         </div>
 
-        <h2 className="mt-8 mb-3 text-sm font-semibold text-fg-2">{t("quickLinksHeading")}</h2>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {quickLinks.map((q) => (
-            <Link key={q.href} href={q.href} className="group">
-              <Card className="h-full p-5 transition hover:border-border-strong hover:shadow-2">
-                <div className="flex items-start justify-between">
-                  <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-accent-soft text-accent">
-                    <q.Icon className="h-5 w-5" />
-                  </span>
-                  <ArrowRight className="h-4 w-4 text-faint transition group-hover:translate-x-0.5 group-hover:text-accent" />
-                </div>
-                <p className="mt-4 text-sm font-semibold text-fg">{q.title}</p>
-                <p className="mt-1 text-xs text-muted">{q.desc}</p>
-              </Card>
-            </Link>
-          ))}
-        </div>
+        {quickLinks.length > 0 && (
+          <>
+            <h2 className="mt-8 mb-3 text-sm font-semibold text-fg-2">{t("quickLinksHeading")}</h2>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {quickLinks.map((q) => (
+                <Link key={q.href} href={q.href} className="group">
+                  <Card className="h-full p-5 transition hover:border-border-strong hover:shadow-2">
+                    <div className="flex items-start justify-between">
+                      <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-accent-soft text-accent">
+                        <q.Icon className="h-5 w-5" />
+                      </span>
+                      <ArrowRight className="h-4 w-4 text-faint transition group-hover:translate-x-0.5 group-hover:text-accent" aria-hidden="true" />
+                    </div>
+                    <p className="mt-4 text-sm font-semibold text-fg">{tRoot(q.titleKey)}</p>
+                    <p className="mt-1 text-xs text-muted">{tRoot(q.descKey)}</p>
+                  </Card>
+                </Link>
+              ))}
+            </div>
+          </>
+        )}
 
         <Card className="mt-8">
           <CardHeader className="flex items-center justify-between">

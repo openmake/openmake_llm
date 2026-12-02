@@ -14,9 +14,11 @@
  * 스킬·MCP 서버 섹션은 그 구성요소를 소유한 add-on(`skill-runtime`·`mcp-runtime`)이 `approvalSections` 로 끼운다
  * (2026-10-18) — Base 섹션은 에이전트 작업(10)·Custom Agent(40)뿐이다.
  */
-import { useMemo, useState, type ReactNode } from "react";
+import { Suspense, useMemo, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { workspaceTargetId } from "@/lib/workspace-targets";
 import { Bot, ExternalLink, ShieldQuestion } from "lucide-react";
 import { PageHeader, PageBody } from "@/components/ui/primitives";
 import { TaskApprovals } from "@/components/approvals/task-approvals";
@@ -25,8 +27,15 @@ import { useEnabledWebAddons } from "@/addons/registry";
 import { cn } from "@/lib/utils";
 
 export default function ApprovalsPage() {
+  return <Suspense><ApprovalsScreen /></Suspense>;
+}
+
+function ApprovalsScreen() {
   const t = useTranslations("approvals");
   const tRoot = useTranslations();
+  const query = useSearchParams();
+  const section = query?.get("section");
+  const target = workspaceTargetId(query?.get("item") ?? null);
   // 한쪽에서 승인하면 다른 섹션의 개수 표시도 갱신되도록 공용 리프레시 키를 쓴다
   const [, setTick] = useState(0);
   const refresh = () => setTick((n) => n + 1);
@@ -46,7 +55,7 @@ export default function ApprovalsPage() {
             {t("tasks.title")}
           </h2>
           <p className="text-xs text-muted">{t("tasks.hint")}</p>
-          <TaskApprovals onRefreshAction={refresh} />
+          <TaskApprovals onRefreshAction={refresh} targetId={section === "tasks" ? target : undefined} />
         </>
       ),
     },
@@ -60,7 +69,7 @@ export default function ApprovalsPage() {
             {tRoot(sec.titleKey)}
           </h2>
           <p className="text-xs text-muted">{tRoot(sec.hintKey)}</p>
-          <sec.Component onRefreshAction={refresh} />
+          <sec.Component onRefreshAction={refresh} targetId={section === sec.id ? target : undefined} />
         </>
       ),
     })),
@@ -84,7 +93,7 @@ export default function ApprovalsPage() {
               <ExternalLink className="h-3.5 w-3.5" />
             </Link>
           </div>
-          <CustomAgentDrafts onRefreshAction={refresh} />
+          <CustomAgentDrafts onRefreshAction={refresh} targetId={section === "agents" ? target : undefined} />
         </>
       ),
     },
@@ -96,6 +105,7 @@ export default function ApprovalsPage() {
       <PageHeader title={t("title")} description={t("description")} />
 
       <PageBody className="space-y-6">
+        {section && target && !sections.some((entry) => entry.id === section) && <p role="status" className="text-sm text-muted">{t("itemUnavailable")}</p>}
         {sections.map((sec, i) => (
           <section id={`approval-${sec.id}`} key={sec.id} className={cn("space-y-3", i > 0 && "border-t border-border pt-6")}>
             {sec.node}

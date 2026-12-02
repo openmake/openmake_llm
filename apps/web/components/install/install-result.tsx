@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { CheckCircle2, Loader2 } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -16,6 +16,7 @@ import {
   type InstallFailure,
   type InstalledItem,
 } from "@/lib/install-plan";
+import { InstallResultAgentLink } from "./install-result-agent-link";
 import { FailureBox, NoticeList } from "./install-messages";
 import { useConnectionPolling } from "./use-connection-polling";
 
@@ -74,7 +75,7 @@ function ConnectionRow({ connection: c, busy, onSignIn }: { connection: InstallC
   );
 }
 
-function ItemList({ label, items, hint, showChange }: { label: string; items: readonly InstalledItem[]; hint: string; showChange: boolean }) {
+function ItemList({ label, items, hint, showChange, renderItem }: { label: string; items: readonly InstalledItem[]; hint: ReactNode; showChange: boolean; renderItem?: (id: string, label: string) => ReactNode }) {
   const t = useTranslations("install.component");
   if (items.length === 0) return null;
   return (
@@ -83,7 +84,10 @@ function ItemList({ label, items, hint, showChange }: { label: string; items: re
         {label} <span className="text-xs font-normal text-muted">{items.length}</span>
       </h4>
       <p className="mt-0.5 break-words text-sm text-fg-2">
-        {items.map((i) => (showChange ? `${i.name} (${t(`change.${i.change}`)})` : i.name)).join(", ")}
+        {items.map((i, index) => {
+          const name = showChange ? `${i.name} (${t(`change.${i.change}`)})` : i.name;
+          return <span key={i.id}>{index > 0 && ", "}{renderItem?.(i.id, name) ?? name}</span>;
+        })}
       </p>
       <p className="mt-0.5 text-xs text-muted">{hint}</p>
     </div>
@@ -151,7 +155,13 @@ export function InstallResult({
       </div>
 
       <ItemList label={t("kinds.skill")} items={result.skills} hint={t("use.skill")} showChange={showChange} />
-      <ItemList label={t("kinds.agent")} items={result.agents} hint={t("use.agent")} showChange={showChange} />
+      <ItemList
+        label={t("kinds.agent")}
+        items={result.agents}
+        hint={t("use.agent")}
+        renderItem={(id, label) => <InstallResultAgentLink planId={plan.id} agentId={id} label={label} />}
+        showChange={showChange}
+      />
       {result.mcpServers.length > 0 && (
         <div>
           <h4 className="mb-1.5 text-sm font-semibold text-fg">

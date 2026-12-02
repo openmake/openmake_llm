@@ -33,7 +33,7 @@ interface InstalledInstance {
 
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
 
-export function McpCatalogPanel({ query, refreshKey, onInstall }: ExtensionWorkspacePanelProps) {
+export function McpCatalogPanel({ query, itemId, refreshKey, onInstall }: ExtensionWorkspacePanelProps) {
   const t = useTranslations("mcpCatalog");
   const workspaceText = useTranslations("extensionWorkspace");
   const [entries, setEntries] = useState<CatalogEntry[]>([]);
@@ -114,9 +114,9 @@ export function McpCatalogPanel({ query, refreshKey, onInstall }: ExtensionWorks
   const filtered = useMemo(() => {
     const installed = new Set(instances.map((instance) => instance.catalog_template_id));
     return entries
-      .filter((entry) => matchesExtensionSearch(query, entry.name, entry.provider, entry.description))
+      .filter((entry) => itemId ? entry.id === itemId : matchesExtensionSearch(query, entry.name, entry.provider, entry.description))
       .map((entry) => ({ ...entry, installed: installed.has(entry.id) }));
-  }, [entries, instances, query]);
+  }, [entries, instances, itemId, query]);
 
   return (
     <Card>
@@ -131,7 +131,7 @@ export function McpCatalogPanel({ query, refreshKey, onInstall }: ExtensionWorks
           </p>
         ) : filtered.length === 0 ? (
           <Card className="p-12 text-center text-muted">
-            {query ? workspaceText("noMatches") : t("emptyState")}
+            {itemId ? workspaceText("itemMissing") : query ? workspaceText("noMatches") : t("emptyState")}
           </Card>
         ) : (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">

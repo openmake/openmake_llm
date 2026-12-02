@@ -5,7 +5,7 @@
   "nav": {
     "items": {
       "extensions": "Extensions",
-      "apiAccess": "API Access",
+      "apiAccess": "OpenMake API keys",
       "chat": "Chat",
       "agentTasks": "Agent Tasks",
       "customAgents": "Custom Agents",
@@ -15,13 +15,13 @@
       "settings": "Settings",
       "usage": "Usage",
       "admin": "Admin",
-      "analytics": "Analytics",
-      "conversationsAdmin": "Conversations",
+      "analytics": "Usage analytics",
+      "conversationsAdmin": "Conversation & task history",
       "auditLog": "Audit Log",
-      "metrics": "Metrics",
+      "metrics": "Runtime metrics",
       "alerts": "Alerts",
-      "mcpCatalogAdmin": "MCP Catalog Admin",
-      "mcpRegistry": "MCP Registry",
+      "mcpCatalogAdmin": "MCP templates",
+      "mcpRegistry": "External MCP registry",
       "modelRolesAdmin": "Model Assignments Admin",
       "systemSettingsAdmin": "System Settings",
       "developer": "Developer",
@@ -34,10 +34,10 @@
       "sloAdmin": "SLO",
       "evaluationsAdmin": "Evaluations",
       "quotaRequestsAdmin": "Quota Approvals",
-      "addonsAdmin": "Add-ons",
-      "extensionsAdmin": "Extensions"
+      "addonsAdmin": "Server modules",
+      "extensionsAdmin": "Extension installations"
     },
-    "pendingApprovals": "{count} pending approval(s) — agent tasks are waiting for your approval"
+    "pendingApprovals": "{count} approvals pending"
   },
   "activity": {
     "title": "Activity",
@@ -106,9 +106,9 @@
       "general": "General",
       "model": "Model & Response",
       "interface": "Interface",
-      "notifications": "Notifications",
+      "notifications": "Browser notifications",
       "privacy": "Privacy",
-      "security": "Security",
+      "security": "Account security",
       "memory": "Memory",
       "connectors": "Connectors",
       "extensions": "Extensions"
@@ -157,7 +157,7 @@
     },
     "responseStyle": {
       "title": "Response style",
-      "description": "Adjust how detailed responses are."
+      "description": "The saved value is your account default. Quick changes in chat apply in this browser."
     },
     "customInstructions": {
       "title": "Custom Instructions",
@@ -178,7 +178,7 @@
     "pushToggleFailed": "Could not update push notification settings.",
     "memoryLearning": {
       "title": "Use long-term memory",
-      "description": "References your saved long-term memories in the conversation. Turn off to exclude saved memories from this chat."
+      "description": "Turning this off stops applying saved memories to conversations and learning new memories automatically. You can still manage existing memories below."
     },
     "passwordChange": {
       "title": "Change password"
@@ -230,10 +230,11 @@
       "roleOwner": "Owner",
       "roleAdmin": "Admin",
       "roleMember": "Member"
-    }
+    },
+    "saveFailed": "Could not save the changed settings."
   },
   "apiAccess": {
-    "title": "API Access",
+    "title": "OpenMake API keys",
     "subtitle": "Issue and manage developer API keys for calling the OpenMake API from external apps.",
     "createTitle": "Create a new API key",
     "namePlaceholder": "Key name (e.g. my-app)",
@@ -1224,10 +1225,9 @@
     "pageTitle": "Custom Agents",
     "pageDescription": "Define specialized agents with your own system prompts.",
     "newAgent": "New Agent",
-    "installButton": "Install from address",
     "loading": "Loading...",
     "emptyTitle": "No custom agents yet",
-    "emptyDescription": "Create one yourself or install one from an address to add a specialized agent.",
+    "emptyDescription": "Create an agent to use in chat.",
     "createNewAgent": "Create New Agent",
     "systemPromptHeading": "System Prompt",
     "edit": "Edit",
@@ -1278,7 +1278,8 @@
     "orgBadge": "Org",
     "visibilityAria": "Agent visibility",
     "viewSystemPrompt": "View system prompt",
-    "agentOrigin": "Source: {source}"
+    "agentOrigin": "Source: {source}",
+    "itemUnavailable": "This agent is unavailable."
   },
   "research": {
     "pageTitle": "Deep Research History",
@@ -1458,7 +1459,8 @@
         "auth": "This server declares an auth extension. OpenMake doesn't use it and signs in with its existing OAuth flow.",
         "unknown": "This server declares an MCP extension OpenMake doesn't recognize. The server's basic tools still work."
       }
-    }
+    },
+    "dismissNotice": "Dismiss"
   },
   "mcpCatalog": {
     "pageTitle": "MCP Catalog",
@@ -1569,7 +1571,6 @@
     "delete": "Delete",
     "active": "Active",
     "inactive": "Inactive",
-    "statusNormal": "Normal",
     "editUser": "Edit User",
     "deleteTitle": "Delete User",
     "deleteConfirm": "Are you sure you want to delete?",
@@ -1591,21 +1592,17 @@
       "guest": "Guest"
     },
     "quickLinks": {
-      "models": {
-        "title": "Model · MCP Settings",
-        "desc": "Model presets and tool catalog"
-      },
-      "system": {
-        "title": "System Status",
-        "desc": "Node and service health monitoring"
+      "mcpCatalog": {
+        "title": "MCP templates",
+        "desc": "Manage MCP templates and connection settings for users."
       }
     },
     "stats": {
       "totalUsers": "Total Users",
-      "activeSessions": "Active Sessions",
+      "activeUsers": "Active users",
       "todayRequests": "Today's Requests",
       "systemStatus": "System Status",
-      "allNodesNormal": "All nodes normal"
+      "viewSystem": "View status"
     },
     "col": {
       "id": "ID",
@@ -1626,7 +1623,7 @@
     }
   },
   "adminAnalytics": {
-    "title": "Analytics",
+    "title": "Usage analytics",
     "description": "Analyze trends in conversations, users, and token consumption.",
     "dailyConversations": "Daily Conversations",
     "recentDaysCaption": "Last {days} days · daily",
@@ -1694,8 +1691,8 @@
     }
   },
   "adminConversations": {
-    "title": "All Conversations",
-    "description": "Browse conversation history across all users and guests",
+    "title": "Conversation & task history",
+    "description": "Review conversations, agent tasks, and research across users and guests.",
     "countBadge": "{count} sessions",
     "searchPlaceholder": "Search title or user",
     "guest": "Guest",
@@ -1803,7 +1800,7 @@
     "empty": "No logs match the filters."
   },
   "adminMetrics": {
-    "title": "System Metrics",
+    "title": "Runtime metrics",
     "lastUpdated": "Last updated {time}",
     "subtitle": "Real-time monitoring of system status and resources",
     "refresh": "Refresh",
@@ -1977,7 +1974,7 @@
     "deleteConfirm": "Are you sure you want to delete this?",
     "deleteError": "Delete failed. Please try again.",
     "delete": "Delete",
-    "pageTitle": "MCP Catalog Management",
+    "pageTitle": "MCP templates",
     "pageDescription": "Manage MCP server templates offered to users.",
     "addTemplate": "Add Template",
     "colName": "Name",
@@ -2036,7 +2033,7 @@
     "toggleFailed": "Could not switch the key: {error}"
   },
   "apiKeys": {
-    "title": "API Keys",
+    "title": "Personal provider keys",
     "description": "Register and manage keys for external LLM providers (Anthropic / OpenAI-compatible).",
     "addKey": "Add Key",
     "close": "Close",
@@ -2110,7 +2107,7 @@
     "saveFailed": "Failed to save.",
     "keyDeleteConfirm": "Delete the server key for ''{provider}''? Global mappings for this provider will fall back to the local model.",
     "serverKeys": {
-      "title": "Server-shared External Keys",
+      "title": "Shared server keys",
       "description": "Operator-owned keys — used only by global role mappings (per-user mappings and chat use personal BYOK keys). Calls fall back to the local model when the daily token limit is exceeded.",
       "provider": "Provider",
       "dailyLimit": "Daily token limit",
@@ -2363,7 +2360,24 @@
     "statementLive": "in progress",
     "statementEmpty": "No records this month.",
     "statementQty": "Qty",
-    "statementTotal": "Total"
+    "statementTotal": "Total",
+    "monthlyCoverage": "Recorded tokens · {from} through the start of {to} (UTC). Request counts, errors, and latency cover measured model calls.",
+    "globalWindowTokens": "Server tokens · Hourly {hourly} · Weekly {weekly}",
+    "quotaRequestHistory": "Quota requests",
+    "quotaGrants": "Additional quota grants",
+    "quotaRequestFailed": "Could not request additional quota.",
+    "quotaHistoryFailed": "Could not load all quota requests or grants.",
+    "quotaRequestStatus": {
+      "pending": "Pending",
+      "approved": "Approved",
+      "rejected": "Rejected",
+      "expired": "Expired"
+    },
+    "quotaWindow": {
+      "hourly": "Hourly",
+      "weekly": "Weekly",
+      "monthly": "Monthly"
+    }
   },
   "developer": {
     "pageTitle": "Developer Docs",
@@ -2371,7 +2385,7 @@
     "apiInfo": {
       "title": "API Basics",
       "apiVersionLabel": "API Version",
-      "versionBlock": "/v1  — OpenAI-compatible endpoints\n/api — OpenMake-specific endpoints",
+      "versionBlock": "/api/v1  — OpenAI-compatible endpoints\n/api — OpenMake-specific endpoints",
       "description": "The OpenMake LLM API is compatible with the OpenAI Chat Completions API. You can use your existing OpenAI SDK right away by changing only the <code>baseURL</code>."
     },
     "auth": {
@@ -2383,7 +2397,7 @@
     },
     "models": {
       "title": "Model List",
-      "description": "Retrieve the list of available models with <code>GET /api/models</code>, or check the model selector on the chat page.",
+      "description": "Retrieve the list of available models with <code>GET /api/v1/models</code>, or check the model selector on the chat page.",
       "brandIdLabel": "Brand Model IDs"
     },
     "brandModels": {
@@ -2397,17 +2411,24 @@
     "steps": {
       "apiKey": {
         "title": "Issue an API Key",
-        "description": "Create a new API key on the the API Access page (/api-access) page."
+        "description": "Create an OpenMake API key and set it in the environment variable."
       },
       "chatCompletion": {
         "title": "Chat Completion Request",
-        "description": "Send a request to the OpenAI-compatible /v1/chat/completions endpoint."
+        "description": "Send a request to the OpenAI-compatible /api/v1/chat/completions endpoint."
       },
       "streaming": {
         "title": "Streaming Responses",
         "description": "Add stream: true to receive tokens in real time as an SSE stream."
+      },
+      "models": {
+        "title": "List models",
+        "description": "Replace MODEL_ID_FROM_LIST in the request examples with an id from this list."
       }
-    }
+    },
+    "quickStart": "Quick start",
+    "openApiReference": "View the OpenAPI specification",
+    "manageApiKey": "OpenMake API keys"
   },
   "memory": {
     "title": "Memory",
@@ -2465,7 +2486,6 @@
     "installed": "Installed",
     "discover": "Discover",
     "create": "Create",
-    "approvals": "Pending approvals",
     "search": "Search names and descriptions",
     "type": "Type",
     "source": "Source",
@@ -2712,7 +2732,7 @@
     },
     "use": {
       "skill": "Call them in chat with /skill-name, or let them apply automatically on related questions.",
-      "agent": "Choose them on the custom agents page to use them in chat.",
+      "agent": "Open Custom Agents",
       "mcp": "Once connected, their tools are available in chat and agent tasks."
     },
     "kinds": {
@@ -3035,7 +3055,8 @@
       "escalateHint": "Hand off to an organization owner/admin",
       "elicitHint": "Input requested by {server} · fields: {fields}",
       "elicitJsonHint": "For more than one field, answer in JSON: {example}"
-    }
+    },
+    "itemUnavailable": "This approval is no longer available in the list."
   },
   "chatApproval": {
     "title": "Tool execution approval required",
@@ -3378,11 +3399,11 @@
     }
   },
   "adminAddons": {
-    "title": "Add-ons",
+    "title": "Server modules",
     "description": "Installed add-ons and their state. Disabling returns 404 for their APIs immediately; runtime registration (tools, skill injection, chat modes) applies after a restart.",
     "loadError": "Failed to load.",
     "saveFailed": "Failed to update.",
-    "listTitle": "Installed",
+    "listTitle": "Module status",
     "empty": "No add-ons discovered.",
     "addon": "Add-on",
     "kind": "Kind",
@@ -3426,7 +3447,7 @@
   },
   "adminExtensions": {
     "orgOwner": "Organization-owned",
-    "title": "Extensions",
+    "title": "Extension installations",
     "description": "Installed extensions per user with source, commit, components, approval state, and how each MCP server negotiated. Preview what a source policy would block before enforcing it.",
     "loadError": "Failed to load.",
     "disabled": "Extension inventory is off. Turn on EXTENSION_ADMIN_INVENTORY_ENABLED in system settings to view it.",
@@ -3877,7 +3898,7 @@
     "snapshotOnly": "Judged from the catalog snapshot only — install to check contents"
   },
   "marketRegistry": {
-    "pageTitle": "MCP Registry",
+    "pageTitle": "External MCP registry",
     "pageDescription": "Review the copy of the official MCP Registry, approve or hide entries, and promote approved ones to disabled MCP catalog drafts.",
     "never": "never",
     "syncOn": "Sync on",
@@ -3947,7 +3968,7 @@
     "noItems": "No extensions are shared with this organization.",
     "item": "Extension",
     "defaultMode": "Default",
-    "installed": "Installed",
+    "installed": "Deployed installs",
     "defaultModeAria": "Default deployment mode for {name}",
     "groupModeAria": "{name} — override for group {group}",
     "inherit": "Use default",
@@ -3956,6 +3977,24 @@
       "default_off": "Gallery only",
       "default_on": "Auto-install",
       "required": "Required"
+    },
+    "manage": "Manage extension deployments",
+    "organizationSettings": "Organization settings",
+    "loading": "Loading deployment settings.",
+    "unavailable": "Deployment settings are unavailable for this organization.",
+    "loadFailed": "Could not load deployment settings.",
+    "retry": "Retry"
+  },
+  "adminNavigation": {
+    "label": "Admin navigation",
+    "groups": {
+      "overview": "Overview",
+      "usage": "Usage",
+      "health": "Service health",
+      "ai": "Models & extensions",
+      "tasks": "Task operations",
+      "accounts": "Organizations & costs",
+      "system": "System & security"
     }
   }
 }

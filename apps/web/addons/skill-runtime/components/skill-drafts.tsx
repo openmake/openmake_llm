@@ -9,6 +9,7 @@
  *
  * @see app/(workspace)/approvals/page.tsx
  */
+import { ApprovalTarget, approvalTargetAnchor } from "@/components/approvals/approval-target";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Check, X, Loader2, Wand2, Package, Library } from "lucide-react";
@@ -69,7 +70,7 @@ type RewriteState =
   | { state: "applying" }
   | { state: "failed" };
 
-export function SkillDrafts({ onRefreshAction }: { onRefreshAction?: () => void }) {
+export function SkillDrafts({ onRefreshAction, targetId }: { onRefreshAction?: () => void; targetId?: string }) {
   const t = useTranslations("skillLibrary");
   const [drafts, setDrafts] = useState<Skill[]>([]);
   const [loading, setLoading] = useState(true);
@@ -221,14 +222,16 @@ export function SkillDrafts({ onRefreshAction }: { onRefreshAction?: () => void 
     );
   }
 
+  const target = targetId ? <ApprovalTarget target={targetId} listed={drafts.some((row) => row.id === targetId)} /> : null;
   if (drafts.length === 0) {
-    return (
+    return <>
+      {target}
       <div className="grid place-items-center py-16 text-center">
         <Library className="mb-3 h-8 w-8 text-faint" />
         <p className="text-sm font-medium text-fg-2">{t("draft.emptyTitle")}</p>
         <p className="mt-1 text-sm text-muted">{t("draft.emptyDesc")}</p>
       </div>
-    );
+    </>;
   }
 
   const allIds = drafts.map((d) => d.id);
@@ -236,6 +239,7 @@ export function SkillDrafts({ onRefreshAction }: { onRefreshAction?: () => void 
 
   return (
     <div className="space-y-3">
+      {target}
       {/* 일괄 처리 바 — 선택이 있을 때만 액션을 노출해 오조작을 줄인다 */}
       <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-surface-2 px-3 py-2">
         <label className="flex cursor-pointer items-center gap-2 text-xs text-fg-2">
@@ -280,7 +284,7 @@ export function SkillDrafts({ onRefreshAction }: { onRefreshAction?: () => void 
           </div>
 
           {g.items.map((d) => (
-            <Card key={d.id} className="p-4">
+            <Card key={d.id} id={d.id === targetId ? approvalTargetAnchor(d.id) : undefined} tabIndex={d.id === targetId ? -1 : undefined} className="p-4">
               <div className="flex items-start justify-between gap-3">
                 <input
                   type="checkbox"

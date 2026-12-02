@@ -102,7 +102,7 @@ describeOrSkip('ExtensionOrgDeploymentRepository (208·209)', () => {
         await ext(id('inst-m1-req'), U.m1, 'private', null);
         await repo.markInstalled(src, U.m1, id('inst-m1-req'));
         expect(await repo.claimInstall(src, U.m1, O1, 'required', T)).toBeNull();
-        expect((await repo.findByInstalledExtension(id('inst-m1-req'), U.m1))?.state).toBe('installed');
+        expect((await repo.listInstallsForUser(U.m1, id('inst-m1-req')))[0]?.state).toBe('installed');
         expect((await repo.listOrgItems(O1)).find((x) => x.extension_id === src)?.installed_count).toBe(1);
 
         // required 인데 설치본이 다른 경로로 지워졌으면 다시 잡는다
@@ -116,7 +116,7 @@ describeOrSkip('ExtensionOrgDeploymentRepository (208·209)', () => {
         expect(await repo.claimInstall(src, U.m1, O1, 'default_on', T)).not.toBeNull();
         await ext(id('inst-m1-on'), U.m1, 'private', null);
         await repo.markInstalled(src, U.m1, id('inst-m1-on'));
-        await repo.markUserRemoved(src, U.m1);
+        await repo.markInstalledExtensionRemoved(id('inst-m1-on'), U.m1);
         expect(await repo.claimInstall(src, U.m1, O1, 'default_on', T)).toBeNull();
         expect(await repo.claimInstall(src, U.m1, O1, 'required', T)).not.toBeNull();
 
@@ -135,6 +135,28 @@ describeOrSkip('ExtensionOrgDeploymentRepository (208·209)', () => {
         expect(await repo.claimInstall(src, U.m1, O1, 'default_on', T)).toBeNull();
         await pool.query(`UPDATE extension_org_member_installs SET updated_at = NOW() - INTERVAL '1 hour' WHERE source_extension_id = $1 AND user_id = $2`, [src, U.m1]);
         expect(await repo.claimInstall(src, U.m1, O1, 'default_on', T)).not.toBeNull();
+    });
+
+    it('같은 설치본의 배포 기록을 모두 제거하고 설치 수에서 제외한다', async () => {
+        const copy = id('reuse-m2');
+        const first = id('reuse-1');
+        const second = id('reuse-2');
+        await ext(copy, U.m2, 'private', null);
+        await ext(first, U.pub, 'organization', O1);
+        await ext(second, U.pub, 'organization', O1);
+        await repo.claimInstall(first, U.m2, O1, 'default_on', T);
+        await repo.claimInstall(second, U.m2, O1, 'required', T);
+        await repo.markInstalled(first, U.m2, copy);
+        await repo.markInstalled(second, U.m2, copy);
+        expect(await repo.listInstallsForUser(U.m2, copy)).toHaveLength(2);
+
+        await repo.markInstalledExtensionRemoved(copy, U.m2);
+        expect(await repo.listInstallsForUser(U.m2, copy)).toHaveLength(0);
+        const items = await repo.listOrgItems(O1);
+        expect(items.find((item) => item.extension_id === first)?.installed_count).toBe(0);
+        expect(items.find((item) => item.extension_id === second)?.installed_count).toBe(0);
+        expect(await repo.claimInstall(first, U.m2, O1, 'default_on', T)).toBeNull();
+        expect(await repo.claimInstall(second, U.m2, O1, 'required', T)).not.toBeNull();
     });
 
     it('⑤ 주기 조정 대상 — 활성 조직이 그 조직이고 자동 설치 값이 있는 멤버만', async () => {
