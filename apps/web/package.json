@@ -1,6 +1,6 @@
 {
   "name": "@openmake/web",
-  "version": "1.159.5",
+  "version": "1.160.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
