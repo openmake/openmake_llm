@@ -27,7 +27,7 @@ describe('MCP Registry 관리자 화면 배선', () => {
         expect(read('addons/extension-marketplace/pages/index.tsx')).toMatch(/path: "mcp-registry", area: "admin"/);
         expect(read('addons/pages.ts')).toMatch(/extensionMarketplacePages/);
         const idx = read('addons/extension-marketplace/index.ts');
-        expect(idx).toMatch(/hub: "admin", href: "\/admin\/mcp-registry"/);
+        expect(idx).toMatch(/hub: "admin", adminSection: "ai", href: "\/admin\/mcp-registry"/);
         expect(idx).toMatch(/hideUntilEnabledKnown: true/);
     });
 
