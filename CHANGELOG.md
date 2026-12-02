@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.161.0](https://github.com/openmake/openmake_llm/compare/v1.160.0...v1.161.0) (2026-12-02)
+
+
+### ✨ 기능
+
+* **web:** 계정 설정과 관리자 작업 흐름을 통합한다 ([de73b3b](https://github.com/openmake/openmake_llm/commit/de73b3bce4730113c00e1666e83d33f102d7ddf0))
+* **web:** 관리자 메뉴와 확장 설치 동선을 정리한다 ([bc42e5f](https://github.com/openmake/openmake_llm/commit/bc42e5f3488f5cd659c3fd256107716ebb6c1cff))
+
+
+### 🐛 버그 수정
+
+* **deps:** 철회된 pin-project-lite 버전을 교체한다 ([f39102b](https://github.com/openmake/openmake_llm/commit/f39102b592c1913d0f19e43ac23f712b9ce66bea))
+* **web:** 조직 배포 편집기 진입과 개발자 예제를 검증한다 ([c63b681](https://github.com/openmake/openmake_llm/commit/c63b68137f4dc482086f040027350522489f71c7))
+
 ## [1.160.0](https://github.com/openmake/openmake_llm/compare/v1.159.5...v1.160.0) (2026-12-02)
 
 
