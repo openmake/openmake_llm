@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { CheckCircle2, PackagePlus } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { Button } from "@/components/ui/primitives";
+import { InstallReviewAction } from "./install-review-action";
 import { getInstallPlan } from "@/lib/install-api";
 import {
   COMPONENT_KINDS,
@@ -85,9 +85,12 @@ function CardBody({ plan, onOpen }: { plan: InstallPlanView; onOpen: () => void 
           {[applied ? t("card.installed") : t(`mode.${planState(plan)}`), ...parts, ...states].join(" · ")}
         </span>
       </span>
-      <Button type="button" size="sm" variant={applied ? "outline" : "default"} onClick={onOpen}>
-        {applied ? t("card.showResult") : t(`card.review.${planState(plan)}`)}
-      </Button>
+      <InstallReviewAction
+        planId={plan.id}
+        isResult={applied}
+        label={applied ? t("card.showResult") : t(`card.review.${planState(plan)}`)}
+        onOpen={onOpen}
+      />
     </span>
   );
 }

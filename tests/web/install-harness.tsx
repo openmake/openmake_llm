@@ -104,8 +104,17 @@ export async function mount(
   const virtualConsole = new VirtualConsole();
   virtualConsole.on('jsdomError', (e) => { if (/navigation/i.test(e.message)) left++; });
   const dom = new JSDOM('<!doctype html><div id="root"></div>', { url, pretendToBeVisual: true, virtualConsole });
+  // JSDOM has the dialog element but doesn't implement its top-layer methods.
+  const dialog = dom.window.HTMLDialogElement.prototype;
+  dialog.showModal ??= function () { this.open = true; };
+  dialog.close ??= function () { this.open = false; };
   Object.assign(globalThis, {
-    window: dom.window, self: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true,
+    window: dom.window, self: dom.window, document: dom.window.document,
+    Node: dom.window.Node, Element: dom.window.Element, HTMLElement: dom.window.HTMLElement,
+    getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+    requestAnimationFrame: dom.window.requestAnimationFrame.bind(dom.window),
+    cancelAnimationFrame: dom.window.cancelAnimationFrame.bind(dom.window),
+    IS_REACT_ACT_ENVIRONMENT: true,
   });
   const originalFetch = globalThis.fetch;
   const calls: Call[] = [];

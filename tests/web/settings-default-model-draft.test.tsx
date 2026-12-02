@@ -14,7 +14,7 @@ import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared
 import { SearchParamsContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime';
 
 import messages from '../../apps/web/messages/ko.json';
-import SettingsPage from '../../apps/web/app/(workspace)/settings/page';
+import SettingsPage from '../../apps/web/app/(workspace)/settings/settings-screen';
 import { useAppStore } from '../../apps/web/lib/store';
 
 const GEMINI = 'gemini:gemini-2.5-flash';

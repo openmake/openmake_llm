@@ -37,7 +37,7 @@ export default async function RootLayout({
   // NEXT_LOCALE 쿠키 → Accept-Language → ko (i18n/request.ts 에서 결정)
   const locale = await getLocale();
   return (
-    <html lang={locale} suppressHydrationWarning>
+    <html lang={locale} data-astryx-theme="neutral" suppressHydrationWarning>
       <body className="min-h-dvh bg-app text-fg antialiased">
         <GoogleAnalytics />
         <NextIntlClientProvider>

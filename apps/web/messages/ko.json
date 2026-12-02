@@ -4,6 +4,7 @@
   },
   "nav": {
     "items": {
+      "extensions": "확장",
       "apiAccess": "API 액세스",
       "chat": "채팅",
       "agentTasks": "에이전트 작업",
@@ -83,6 +84,7 @@
     }
   },
   "mobileNav": {
+    "extensions": "확장",
     "chat": "채팅",
     "agent": "에이전트",
     "login": "로그인",
@@ -2457,6 +2459,33 @@
     "title": "페이지를 찾을 수 없습니다",
     "description": "요청하신 페이지가 존재하지 않거나 이동되었습니다.",
     "backHome": "홈으로 돌아가기"
+  },
+  "extensionWorkspace": {
+    "title": "확장",
+    "installed": "설치됨",
+    "discover": "둘러보기",
+    "create": "만들기",
+    "approvals": "승인 대기",
+    "search": "이름·설명 검색",
+    "type": "유형",
+    "source": "출처",
+    "all": "전체",
+    "plugin": "플러그인",
+    "skill": "스킬",
+    "mcp": "MCP 서버",
+    "shared": "워크스페이스 공유",
+    "curated": "큐레이션 카탈로그",
+    "templates": "MCP 템플릿",
+    "showAllItems": "목록으로 돌아가기",
+    "loading": "불러오는 중…",
+    "signIn": "확장을 관리하려면 로그인하세요",
+    "unavailable": "이 화면에서 사용할 수 있는 확장 기능이 없습니다.",
+    "loadFailed": "목록을 불러오지 못했습니다.",
+    "retry": "다시 시도",
+    "itemMissing": "이 항목을 찾을 수 없습니다.",
+    "noMatches": "검색 조건에 맞는 항목이 없습니다.",
+    "pluginCatalog": "플러그인 카탈로그",
+    "createSkill": "스킬 만들기"
   },
   "extensions": {
     "title": "확장 관리",

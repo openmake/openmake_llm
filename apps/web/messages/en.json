@@ -4,6 +4,7 @@
   },
   "nav": {
     "items": {
+      "extensions": "Extensions",
       "apiAccess": "API Access",
       "chat": "Chat",
       "agentTasks": "Agent Tasks",
@@ -83,6 +84,7 @@
     }
   },
   "mobileNav": {
+    "extensions": "Extensions",
     "chat": "Chat",
     "agent": "Agents",
     "login": "Sign in",
@@ -2457,6 +2459,33 @@
     "title": "Page not found",
     "description": "The page you are looking for doesn't exist or has been moved.",
     "backHome": "Back to home"
+  },
+  "extensionWorkspace": {
+    "title": "Extensions",
+    "installed": "Installed",
+    "discover": "Discover",
+    "create": "Create",
+    "approvals": "Pending approvals",
+    "search": "Search names and descriptions",
+    "type": "Type",
+    "source": "Source",
+    "all": "All",
+    "plugin": "Plugins",
+    "skill": "Skills",
+    "mcp": "MCP servers",
+    "shared": "Workspace shares",
+    "curated": "Curated catalogs",
+    "templates": "MCP templates",
+    "showAllItems": "Back to list",
+    "loading": "Loading…",
+    "signIn": "Sign in to manage extensions",
+    "unavailable": "No extension features are available in this view.",
+    "loadFailed": "Could not load the list.",
+    "retry": "Retry",
+    "itemMissing": "This item could not be found.",
+    "noMatches": "No items match your search.",
+    "pluginCatalog": "Plugin catalogs",
+    "createSkill": "Create a skill"
   },
   "extensions": {
     "title": "Extensions",

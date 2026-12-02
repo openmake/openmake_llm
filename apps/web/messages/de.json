@@ -4,6 +4,7 @@
   },
   "nav": {
     "items": {
+      "extensions": "Erweiterungen",
       "apiAccess": "API-Zugriff",
       "chat": "Chat",
       "agentTasks": "Agentenaufgaben",
@@ -83,6 +84,7 @@
     }
   },
   "mobileNav": {
+    "extensions": "Erweiterungen",
     "chat": "Chat",
     "agent": "Agents",
     "login": "Anmelden",
@@ -2457,6 +2459,33 @@
     "title": "Seite nicht gefunden",
     "description": "Die gesuchte Seite existiert nicht oder wurde verschoben.",
     "backHome": "Zurück zur Startseite"
+  },
+  "extensionWorkspace": {
+    "title": "Erweiterungen",
+    "installed": "Installiert",
+    "discover": "Entdecken",
+    "create": "Erstellen",
+    "approvals": "Offene Freigaben",
+    "search": "Namen und Beschreibungen suchen",
+    "type": "Typ",
+    "source": "Quelle",
+    "all": "Alle",
+    "plugin": "Plugins",
+    "skill": "Skills",
+    "mcp": "MCP-Server",
+    "shared": "Im Arbeitsbereich geteilt",
+    "curated": "Kuratierte Kataloge",
+    "templates": "MCP-Vorlagen",
+    "showAllItems": "Zurück zur Liste",
+    "loading": "Wird geladen…",
+    "signIn": "Melden Sie sich an, um Erweiterungen zu verwalten",
+    "unavailable": "In dieser Ansicht sind keine Erweiterungsfunktionen verfügbar.",
+    "loadFailed": "Die Liste konnte nicht geladen werden.",
+    "retry": "Erneut versuchen",
+    "itemMissing": "Dieser Eintrag wurde nicht gefunden.",
+    "noMatches": "Keine Einträge entsprechen Ihrer Suche.",
+    "pluginCatalog": "Plugin-Kataloge",
+    "createSkill": "Skill erstellen"
   },
   "extensions": {
     "title": "Erweiterungen",

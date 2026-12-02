@@ -4,6 +4,7 @@
   },
   "nav": {
     "items": {
+      "extensions": "拡張機能",
       "apiAccess": "API アクセス",
       "chat": "チャット",
       "agentTasks": "エージェントタスク",
@@ -83,6 +84,7 @@
     }
   },
   "mobileNav": {
+    "extensions": "拡張機能",
     "chat": "チャット",
     "agent": "エージェント",
     "login": "ログイン",
@@ -2457,6 +2459,33 @@
     "title": "ページが見つかりません",
     "description": "お探しのページは存在しないか、移動された可能性があります。",
     "backHome": "ホームに戻る"
+  },
+  "extensionWorkspace": {
+    "title": "拡張機能",
+    "installed": "インストール済み",
+    "discover": "探す",
+    "create": "作成",
+    "approvals": "承認待ち",
+    "search": "名前・説明を検索",
+    "type": "種類",
+    "source": "提供元",
+    "all": "すべて",
+    "plugin": "プラグイン",
+    "skill": "スキル",
+    "mcp": "MCP サーバー",
+    "shared": "ワークスペース共有",
+    "curated": "キュレーションカタログ",
+    "templates": "MCP テンプレート",
+    "showAllItems": "一覧に戻る",
+    "loading": "読み込み中…",
+    "signIn": "拡張機能を管理するにはログインしてください",
+    "unavailable": "この画面で利用できる拡張機能はありません。",
+    "loadFailed": "一覧を読み込めませんでした。",
+    "retry": "再試行",
+    "itemMissing": "この項目は見つかりませんでした。",
+    "noMatches": "検索条件に一致する項目がありません。",
+    "pluginCatalog": "プラグインカタログ",
+    "createSkill": "スキルを作成"
   },
   "extensions": {
     "title": "拡張機能の管理",

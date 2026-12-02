@@ -42,7 +42,7 @@ describe('갤러리 배선(정적)', () => {
     const read = (name: string) => fs.readFileSync(path.join(__dirname, `../../../../web/addons/extension-curation/components/${name}`), 'utf8');
     it('응답의 groupSources 로만 묶음을 켜고, MCP 표시도 그 플래그 아래에만 있다', () => {
         const section = read('extensions-section.tsx');
-        expect(section).toContain('setCatalogGrouping(catalogGroupingEnabled(res?.data))');
+        expect(section).toContain('setCatalogGrouping(catalogGroupingEnabled(result?.data))');
         expect(section).toContain('grouping={catalogGrouping}');
         expect(read('catalog-browser.tsx')).toContain('{grouping && p.hasMcp && (');
     });

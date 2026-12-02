@@ -7,6 +7,8 @@
  * `GET /api/addons` 로 판정해 숨기고, 상품 구성에서 빼려면 레지스트리에서 그 add-on 을 제외해 빌드한다.
  */
 import type { ComponentType, ReactNode } from "react";
+import type { ExtensionSource, ExtensionType, ExtensionView } from "@/lib/extensions-workspace";
+import type { InstallTarget } from "@/lib/install-plan";
 
 /** 메시지 본문에서 add-on 이 가져가 직접 렌더하는 블록 */
 export interface MessageBlockExtension {
@@ -114,6 +116,11 @@ export interface WebAddon {
   hubTabs?: readonly HubTabExtension[];
   approvalSections?: readonly ApprovalSectionExtension[];
   settingsTabs?: readonly SettingsTabExtension[];
+  extensionWorkspace?: {
+    type: ExtensionType;
+    views: readonly ExtensionView[];
+    Component: ComponentType<ExtensionWorkspacePanelProps>;
+  };
   adminQuickLinks?: readonly AdminQuickLinkExtension[];
   galleryItemBadges?: readonly GalleryItemBadgeExtension[];
   /** 입력창 `/` 메뉴 — 켜진 add-on 중 첫 번째 것만 쓴다 */
@@ -124,6 +131,18 @@ export interface WebAddon {
    * 목록 응답에 이 add-on 의 id 가 없을 때도 숨긴다.
    */
   hideUntilEnabledKnown?: boolean;
+}
+
+export interface ExtensionWorkspacePanelProps {
+  view: ExtensionView;
+  source?: ExtensionSource;
+  query: string;
+  itemId?: string;
+  edit?: boolean;
+  refreshKey: number;
+  onRefresh: () => void;
+  onInstall: (target: InstallTarget) => void;
+  onSelectItem: (id: string | undefined) => void;
 }
 
 /** 승인함(/approvals) 섹션 — Base 섹션(에이전트 작업 10 · Custom Agent 40) 사이에 순서 값으로 들어간다 */
