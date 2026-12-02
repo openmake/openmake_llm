@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.160.0](https://github.com/openmake/openmake_llm/compare/v1.159.5...v1.160.0) (2026-12-02)
+
+
+### ✨ 기능
+
+* **web:** 확장 설치와 관리를 한 화면으로 모은다 ([#2158](https://github.com/openmake/openmake_llm/issues/2158)) ([0abfe8c](https://github.com/openmake/openmake_llm/commit/0abfe8c741f7897b28512d03f5894ecb32bbbf00))
+
 ## [1.159.5](https://github.com/openmake/openmake_llm/compare/v1.159.4...v1.159.5) (2026-12-01)
 
 
