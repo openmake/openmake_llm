@@ -69,12 +69,7 @@ export function ExtensionsWorkspace({
       <PageHeader
         title={t("title")}
         actions={user && (
-          <HStack gap={2} wrap="wrap" hAlign="end">
-            <Link href="/approvals" className="text-sm text-fg-2 underline-offset-4 hover:underline">
-              {t("approvals")}
-            </Link>
-            <Button variant="primary" label={installText("installButton")} onClick={() => setInstall({})} />
-          </HStack>
+          <Button variant="primary" label={installText("installButton")} onClick={() => setInstall({})} />
         )}
       />
       <PageBody>

@@ -15,13 +15,13 @@
       "settings": "설정",
       "usage": "사용량",
       "admin": "관리자",
-      "analytics": "애널리틱스",
-      "conversationsAdmin": "전체 대화",
+      "analytics": "사용량 분석",
+      "conversationsAdmin": "대화·작업 기록",
       "auditLog": "감사 로그",
-      "metrics": "메트릭",
+      "metrics": "런타임 메트릭",
       "alerts": "알림",
-      "mcpCatalogAdmin": "MCP 카탈로그 관리",
-      "mcpRegistry": "MCP 레지스트리",
+      "mcpCatalogAdmin": "MCP 템플릿",
+      "mcpRegistry": "외부 MCP 레지스트리",
       "modelRolesAdmin": "모델 배정 관리",
       "systemSettingsAdmin": "시스템 설정",
       "developer": "개발자",
@@ -34,10 +34,10 @@
       "sloAdmin": "SLO",
       "evaluationsAdmin": "평가 이력",
       "quotaRequestsAdmin": "쿼터 승인",
-      "addonsAdmin": "Add-on",
-      "extensionsAdmin": "확장 현황"
+      "addonsAdmin": "서버 기능 모듈",
+      "extensionsAdmin": "확장 설치 현황"
     },
-    "pendingApprovals": "승인 대기 {count}건 — 에이전트 작업이 사용자 승인을 기다리고 있습니다"
+    "pendingApprovals": "승인 대기 {count}건"
   },
   "activity": {
     "title": "지금 하는 일",
@@ -1224,10 +1224,9 @@
     "pageTitle": "커스텀 에이전트",
     "pageDescription": "나만의 시스템 프롬프트로 특화된 에이전트를 정의합니다.",
     "newAgent": "새 에이전트",
-    "installButton": "주소로 설치",
     "loading": "불러오는 중...",
     "emptyTitle": "아직 커스텀 에이전트가 없습니다",
-    "emptyDescription": "직접 만들거나 주소로 설치해 특화된 에이전트를 추가하세요.",
+    "emptyDescription": "새 에이전트를 만들어 채팅에 사용하세요.",
     "createNewAgent": "새 에이전트 만들기",
     "systemPromptHeading": "시스템 프롬프트",
     "edit": "편집",
@@ -1569,7 +1568,6 @@
     "delete": "삭제",
     "active": "활성",
     "inactive": "비활성",
-    "statusNormal": "정상",
     "editUser": "사용자 편집",
     "deleteTitle": "사용자 삭제",
     "deleteConfirm": "정말 삭제하시겠습니까?",
@@ -1591,21 +1589,17 @@
       "guest": "게스트"
     },
     "quickLinks": {
-      "models": {
-        "title": "모델 · MCP 설정",
-        "desc": "모델 프리셋과 도구 카탈로그"
-      },
-      "system": {
-        "title": "시스템 상태",
-        "desc": "노드·서비스 헬스 모니터링"
+      "mcpCatalog": {
+        "title": "MCP 템플릿",
+        "desc": "사용자용 MCP 템플릿과 연결 설정을 관리합니다."
       }
     },
     "stats": {
       "totalUsers": "총 사용자",
-      "activeSessions": "활성 세션",
+      "activeUsers": "활성 사용자",
       "todayRequests": "오늘 요청",
       "systemStatus": "시스템 상태",
-      "allNodesNormal": "모든 노드 정상"
+      "viewSystem": "상태 보기"
     },
     "col": {
       "id": "ID",
@@ -1626,7 +1620,7 @@
     }
   },
   "adminAnalytics": {
-    "title": "애널리틱스",
+    "title": "사용량 분석",
     "description": "대화량, 사용자, 토큰 소비 추세를 분석합니다.",
     "dailyConversations": "일별 대화량",
     "recentDaysCaption": "최근 {days}일 · 일자별",
@@ -1694,8 +1688,8 @@
     }
   },
   "adminConversations": {
-    "title": "전체 대화 조회",
-    "description": "모든 사용자·게스트의 대화 히스토리를 조회합니다",
+    "title": "대화·작업 기록",
+    "description": "모든 사용자와 게스트의 대화, 에이전트 작업, 리서치 기록을 조회합니다.",
     "countBadge": "{count}개 세션",
     "searchPlaceholder": "제목·사용자 검색",
     "guest": "게스트",
@@ -1803,7 +1797,7 @@
     "empty": "조건에 맞는 로그가 없습니다."
   },
   "adminMetrics": {
-    "title": "시스템 메트릭",
+    "title": "런타임 메트릭",
     "lastUpdated": "마지막 갱신 {time}",
     "subtitle": "시스템 상태 및 리소스 실시간 모니터링",
     "refresh": "새로고침",
@@ -1977,7 +1971,7 @@
     "deleteConfirm": "정말 삭제하시겠습니까?",
     "deleteError": "삭제 실패. 다시 시도해 주세요.",
     "delete": "삭제",
-    "pageTitle": "MCP 카탈로그 관리",
+    "pageTitle": "MCP 템플릿",
     "pageDescription": "사용자에게 제공되는 MCP 서버 템플릿을 관리합니다.",
     "addTemplate": "템플릿 추가",
     "colName": "이름",
@@ -2465,7 +2459,6 @@
     "installed": "설치됨",
     "discover": "둘러보기",
     "create": "만들기",
-    "approvals": "승인 대기",
     "search": "이름·설명 검색",
     "type": "유형",
     "source": "출처",
@@ -2712,7 +2705,7 @@
     },
     "use": {
       "skill": "채팅에서 /스킬이름 으로 부르거나, 관련 질문에 자동으로 쓰입니다.",
-      "agent": "커스텀 에이전트 화면에서 골라 채팅에 씁니다.",
+      "agent": "커스텀 에이전트에서 열기",
       "mcp": "연결되면 채팅과 에이전트 작업에서 도구를 쓸 수 있습니다."
     },
     "kinds": {
@@ -3378,11 +3371,11 @@
     }
   },
   "adminAddons": {
-    "title": "Add-on",
+    "title": "서버 기능 모듈",
     "description": "설치된 add-on 과 상태. 끄면 전용 API 는 즉시 404 가 되고, 런타임 등록(도구·스킬 주입·채팅 모드)은 재시작 후 반영됩니다.",
     "loadError": "불러오기에 실패했습니다.",
     "saveFailed": "변경에 실패했습니다.",
-    "listTitle": "설치 목록",
+    "listTitle": "모듈 상태",
     "empty": "발견된 add-on 이 없습니다.",
     "addon": "Add-on",
     "kind": "종류",
@@ -3426,7 +3419,7 @@
   },
   "adminExtensions": {
     "orgOwner": "조직 소유",
-    "title": "확장 현황",
+    "title": "확장 설치 현황",
     "description": "사용자별 설치 확장과 원본·커밋·구성요소·승인 상태, MCP 서버 협상 방식을 봅니다. 원본 정책을 켜기 전에 무엇이 막히는지 미리 확인할 수 있습니다.",
     "loadError": "불러오지 못했습니다.",
     "disabled": "확장 현황이 꺼져 있습니다. 시스템 설정에서 EXTENSION_ADMIN_INVENTORY_ENABLED 를 켜면 볼 수 있습니다.",
@@ -3877,7 +3870,7 @@
     "snapshotOnly": "카탈로그 스냅샷만으로 판정 — 설치하면 내용까지 확인합니다"
   },
   "marketRegistry": {
-    "pageTitle": "MCP 레지스트리",
+    "pageTitle": "외부 MCP 레지스트리",
     "pageDescription": "공식 MCP Registry 사본을 검토해 승인·숨김하고, 승인한 항목을 꺼진 MCP 카탈로그 초안으로 올립니다.",
     "never": "없음",
     "syncOn": "동기화 켜짐",
@@ -3956,6 +3949,18 @@
       "default_off": "갤러리에만",
       "default_on": "자동 설치",
       "required": "필수"
+    }
+  },
+  "adminNavigation": {
+    "label": "관리자 메뉴",
+    "groups": {
+      "overview": "개요",
+      "usage": "사용 현황",
+      "health": "서비스 상태",
+      "ai": "모델·확장",
+      "tasks": "작업 운영",
+      "accounts": "조직·비용",
+      "system": "시스템·보안"
     }
   }
 }

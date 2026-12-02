@@ -12,8 +12,6 @@ import {
   Card,
   useFocusTrap,
 } from "@/components/ui/primitives";
-import { AgentsTabs } from "@/components/hub-tabs";
-import { InstallDialog } from "@/components/install/install-dialog";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
 import { fetchModels, type ModelEntry } from "@/lib/models-api";
@@ -218,7 +216,6 @@ export default function CustomAgentsPage() {
   const [agents, setAgents] = useState<CustomAgent[]>([]);
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
-  const [showInstall, setShowInstall] = useState(false);
   const [editingAgent, setEditingAgent] = useState<CustomAgent | null>(null);
   const router = useRouter();
   const activeUserAgent = useAppStore((s) => s.activeUserAgent);
@@ -288,19 +285,12 @@ export default function CustomAgentsPage() {
       <PageHeader
         title={t("pageTitle")}
         description={t("pageDescription")}
-        actions={
-          <>
-            <Button variant="outline" size="sm" onClick={() => setShowInstall(true)}>
-              <GitBranch className="h-4 w-4" />
-              {t("installButton")}
-            </Button>
-            <Button size="sm" onClick={() => setShowCreate(true)}>
-              <Plus className="h-4 w-4" />{t("newAgent")}
-            </Button>
-          </>
-        }
+        actions={agents.length > 0 && (
+          <Button size="sm" onClick={() => setShowCreate(true)}>
+            <Plus className="h-4 w-4" />{t("newAgent")}
+          </Button>
+        )}
       />
-      <AgentsTabs />
 
       <PageBody>
         {loading ? (
@@ -426,7 +416,6 @@ export default function CustomAgentsPage() {
         )}
       </Modal>
 
-      <InstallDialog open={showInstall} onClose={() => setShowInstall(false)} onApplied={() => void loadAgents()} />
     </>
   );
 }

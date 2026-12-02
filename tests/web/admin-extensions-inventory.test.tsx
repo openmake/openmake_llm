@@ -5,6 +5,7 @@ import { JSDOM } from 'jsdom';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { NextIntlClientProvider } from 'next-intl';
+import { PathnameContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import messages from '../../apps/web/messages/ko.json';
 import AdminExtensionsPage from '../../apps/web/app/(workspace)/admin/extensions/page';
@@ -23,7 +24,7 @@ const ITEM = {
 
 async function mount(enabled: boolean) {
   const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/admin/extensions' });
-  Object.assign(globalThis, { window: dom.window, self: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true });
+  Object.assign(globalThis, { window: dom.window, self: dom.window, document: dom.window.document, getComputedStyle: dom.window.getComputedStyle.bind(dom.window), IS_REACT_ACT_ENVIRONMENT: true });
   useAppStore.setState({ authResolved: true, auth: { currentUser: { id: 'admin', role: 'admin' } as never, isGuestMode: false } });
   const urls: URL[] = [];
   globalThis.fetch = async (input) => {
@@ -37,11 +38,13 @@ async function mount(enabled: boolean) {
     return Response.json({ success: true, data: {} });
   };
   const root = createRoot(document.getElementById('root')!);
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   await act(async () => {
     root.render(
       <QueryClientProvider client={queryClient}>
-        <NextIntlClientProvider locale="ko" messages={messages} timeZone="Asia/Seoul"><AdminExtensionsPage /></NextIntlClientProvider>
+        <PathnameContext.Provider value="/admin/extensions">
+          <NextIntlClientProvider locale="ko" messages={messages} timeZone="Asia/Seoul"><AdminExtensionsPage /></NextIntlClientProvider>
+        </PathnameContext.Provider>
       </QueryClientProvider>,
     );
   });

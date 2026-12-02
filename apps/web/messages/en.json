@@ -15,13 +15,13 @@
       "settings": "Settings",
       "usage": "Usage",
       "admin": "Admin",
-      "analytics": "Analytics",
-      "conversationsAdmin": "Conversations",
+      "analytics": "Usage analytics",
+      "conversationsAdmin": "Conversation & task history",
       "auditLog": "Audit Log",
-      "metrics": "Metrics",
+      "metrics": "Runtime metrics",
       "alerts": "Alerts",
-      "mcpCatalogAdmin": "MCP Catalog Admin",
-      "mcpRegistry": "MCP Registry",
+      "mcpCatalogAdmin": "MCP templates",
+      "mcpRegistry": "External MCP registry",
       "modelRolesAdmin": "Model Assignments Admin",
       "systemSettingsAdmin": "System Settings",
       "developer": "Developer",
@@ -34,10 +34,10 @@
       "sloAdmin": "SLO",
       "evaluationsAdmin": "Evaluations",
       "quotaRequestsAdmin": "Quota Approvals",
-      "addonsAdmin": "Add-ons",
-      "extensionsAdmin": "Extensions"
+      "addonsAdmin": "Server modules",
+      "extensionsAdmin": "Extension installations"
     },
-    "pendingApprovals": "{count} pending approval(s) — agent tasks are waiting for your approval"
+    "pendingApprovals": "{count} approvals pending"
   },
   "activity": {
     "title": "Activity",
@@ -1224,10 +1224,9 @@
     "pageTitle": "Custom Agents",
     "pageDescription": "Define specialized agents with your own system prompts.",
     "newAgent": "New Agent",
-    "installButton": "Install from address",
     "loading": "Loading...",
     "emptyTitle": "No custom agents yet",
-    "emptyDescription": "Create one yourself or install one from an address to add a specialized agent.",
+    "emptyDescription": "Create an agent to use in chat.",
     "createNewAgent": "Create New Agent",
     "systemPromptHeading": "System Prompt",
     "edit": "Edit",
@@ -1569,7 +1568,6 @@
     "delete": "Delete",
     "active": "Active",
     "inactive": "Inactive",
-    "statusNormal": "Normal",
     "editUser": "Edit User",
     "deleteTitle": "Delete User",
     "deleteConfirm": "Are you sure you want to delete?",
@@ -1591,21 +1589,17 @@
       "guest": "Guest"
     },
     "quickLinks": {
-      "models": {
-        "title": "Model · MCP Settings",
-        "desc": "Model presets and tool catalog"
-      },
-      "system": {
-        "title": "System Status",
-        "desc": "Node and service health monitoring"
+      "mcpCatalog": {
+        "title": "MCP templates",
+        "desc": "Manage MCP templates and connection settings for users."
       }
     },
     "stats": {
       "totalUsers": "Total Users",
-      "activeSessions": "Active Sessions",
+      "activeUsers": "Active users",
       "todayRequests": "Today's Requests",
       "systemStatus": "System Status",
-      "allNodesNormal": "All nodes normal"
+      "viewSystem": "View status"
     },
     "col": {
       "id": "ID",
@@ -1626,7 +1620,7 @@
     }
   },
   "adminAnalytics": {
-    "title": "Analytics",
+    "title": "Usage analytics",
     "description": "Analyze trends in conversations, users, and token consumption.",
     "dailyConversations": "Daily Conversations",
     "recentDaysCaption": "Last {days} days · daily",
@@ -1694,8 +1688,8 @@
     }
   },
   "adminConversations": {
-    "title": "All Conversations",
-    "description": "Browse conversation history across all users and guests",
+    "title": "Conversation & task history",
+    "description": "Review conversations, agent tasks, and research across users and guests.",
     "countBadge": "{count} sessions",
     "searchPlaceholder": "Search title or user",
     "guest": "Guest",
@@ -1803,7 +1797,7 @@
     "empty": "No logs match the filters."
   },
   "adminMetrics": {
-    "title": "System Metrics",
+    "title": "Runtime metrics",
     "lastUpdated": "Last updated {time}",
     "subtitle": "Real-time monitoring of system status and resources",
     "refresh": "Refresh",
@@ -1977,7 +1971,7 @@
     "deleteConfirm": "Are you sure you want to delete this?",
     "deleteError": "Delete failed. Please try again.",
     "delete": "Delete",
-    "pageTitle": "MCP Catalog Management",
+    "pageTitle": "MCP templates",
     "pageDescription": "Manage MCP server templates offered to users.",
     "addTemplate": "Add Template",
     "colName": "Name",
@@ -2465,7 +2459,6 @@
     "installed": "Installed",
     "discover": "Discover",
     "create": "Create",
-    "approvals": "Pending approvals",
     "search": "Search names and descriptions",
     "type": "Type",
     "source": "Source",
@@ -2712,7 +2705,7 @@
     },
     "use": {
       "skill": "Call them in chat with /skill-name, or let them apply automatically on related questions.",
-      "agent": "Choose them on the custom agents page to use them in chat.",
+      "agent": "Open Custom Agents",
       "mcp": "Once connected, their tools are available in chat and agent tasks."
     },
     "kinds": {
@@ -3378,11 +3371,11 @@
     }
   },
   "adminAddons": {
-    "title": "Add-ons",
+    "title": "Server modules",
     "description": "Installed add-ons and their state. Disabling returns 404 for their APIs immediately; runtime registration (tools, skill injection, chat modes) applies after a restart.",
     "loadError": "Failed to load.",
     "saveFailed": "Failed to update.",
-    "listTitle": "Installed",
+    "listTitle": "Module status",
     "empty": "No add-ons discovered.",
     "addon": "Add-on",
     "kind": "Kind",
@@ -3426,7 +3419,7 @@
   },
   "adminExtensions": {
     "orgOwner": "Organization-owned",
-    "title": "Extensions",
+    "title": "Extension installations",
     "description": "Installed extensions per user with source, commit, components, approval state, and how each MCP server negotiated. Preview what a source policy would block before enforcing it.",
     "loadError": "Failed to load.",
     "disabled": "Extension inventory is off. Turn on EXTENSION_ADMIN_INVENTORY_ENABLED in system settings to view it.",
@@ -3877,7 +3870,7 @@
     "snapshotOnly": "Judged from the catalog snapshot only — install to check contents"
   },
   "marketRegistry": {
-    "pageTitle": "MCP Registry",
+    "pageTitle": "External MCP registry",
     "pageDescription": "Review the copy of the official MCP Registry, approve or hide entries, and promote approved ones to disabled MCP catalog drafts.",
     "never": "never",
     "syncOn": "Sync on",
@@ -3956,6 +3949,18 @@
       "default_off": "Gallery only",
       "default_on": "Auto-install",
       "required": "Required"
+    }
+  },
+  "adminNavigation": {
+    "label": "Admin navigation",
+    "groups": {
+      "overview": "Overview",
+      "usage": "Usage",
+      "health": "Service health",
+      "ai": "Models & extensions",
+      "tasks": "Task operations",
+      "accounts": "Organizations & costs",
+      "system": "System & security"
     }
   }
 }

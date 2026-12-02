@@ -176,12 +176,12 @@ export function PageHeader({
   actions?: React.ReactNode;
 }) {
   return (
-    <div className="flex items-start justify-between gap-4 border-b border-border px-6 py-5">
-      <div className="min-w-0">
-        <h1 className="truncate text-xl font-bold text-fg">{title}</h1>
-        {description && <p className="mt-1 truncate text-sm text-muted">{description}</p>}
+    <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3 border-b border-border px-4 py-5 sm:flex-nowrap sm:px-6">
+      <div className="min-w-0 max-w-full">
+        <h1 className="break-words text-xl font-bold text-fg sm:truncate">{title}</h1>
+        {description && <p className="mt-1 break-words text-sm text-muted sm:truncate">{description}</p>}
       </div>
-      {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+      {actions && <div className="flex flex-wrap items-center gap-2 sm:shrink-0">{actions}</div>}
     </div>
   );
 }

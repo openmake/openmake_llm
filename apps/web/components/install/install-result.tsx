@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { CheckCircle2, Loader2 } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -16,6 +16,7 @@ import {
   type InstallFailure,
   type InstalledItem,
 } from "@/lib/install-plan";
+import { InstallResultAgentLink } from "./install-result-agent-link";
 import { FailureBox, NoticeList } from "./install-messages";
 import { useConnectionPolling } from "./use-connection-polling";
 
@@ -74,7 +75,7 @@ function ConnectionRow({ connection: c, busy, onSignIn }: { connection: InstallC
   );
 }
 
-function ItemList({ label, items, hint, showChange }: { label: string; items: readonly InstalledItem[]; hint: string; showChange: boolean }) {
+function ItemList({ label, items, hint, showChange }: { label: string; items: readonly InstalledItem[]; hint: ReactNode; showChange: boolean }) {
   const t = useTranslations("install.component");
   if (items.length === 0) return null;
   return (
@@ -151,7 +152,12 @@ export function InstallResult({
       </div>
 
       <ItemList label={t("kinds.skill")} items={result.skills} hint={t("use.skill")} showChange={showChange} />
-      <ItemList label={t("kinds.agent")} items={result.agents} hint={t("use.agent")} showChange={showChange} />
+      <ItemList
+        label={t("kinds.agent")}
+        items={result.agents}
+        hint={<InstallResultAgentLink planId={plan.id} label={t("use.agent")} />}
+        showChange={showChange}
+      />
       {result.mcpServers.length > 0 && (
         <div>
           <h4 className="mb-1.5 text-sm font-semibold text-fg">

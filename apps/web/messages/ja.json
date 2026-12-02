@@ -15,13 +15,13 @@
       "settings": "設定",
       "usage": "使用量",
       "admin": "管理者",
-      "analytics": "アナリティクス",
-      "conversationsAdmin": "会話一覧",
+      "analytics": "利用分析",
+      "conversationsAdmin": "会話・タスク履歴",
       "auditLog": "監査ログ",
-      "metrics": "メトリクス",
+      "metrics": "ランタイム指標",
       "alerts": "アラート",
-      "mcpCatalogAdmin": "MCPカタログ管理",
-      "mcpRegistry": "MCPレジストリ",
+      "mcpCatalogAdmin": "MCP テンプレート",
+      "mcpRegistry": "外部 MCP レジストリ",
       "modelRolesAdmin": "モデル割り当て管理",
       "systemSettingsAdmin": "システム設定",
       "developer": "開発者",
@@ -34,10 +34,10 @@
       "sloAdmin": "SLO",
       "evaluationsAdmin": "評価履歴",
       "quotaRequestsAdmin": "クォータ承認",
-      "addonsAdmin": "アドオン",
-      "extensionsAdmin": "拡張の利用状況"
+      "addonsAdmin": "サーバーモジュール",
+      "extensionsAdmin": "拡張のインストール状況"
     },
-    "pendingApprovals": "承認待ち {count}件 — エージェント作業がユーザーの承認を待っています"
+    "pendingApprovals": "承認待ち {count} 件"
   },
   "activity": {
     "title": "現在の作業",
@@ -1224,10 +1224,9 @@
     "pageTitle": "カスタムエージェント",
     "pageDescription": "独自のシステムプロンプトで特化したエージェントを定義します。",
     "newAgent": "新規エージェント",
-    "installButton": "アドレスからインストール",
     "loading": "読み込み中...",
     "emptyTitle": "カスタムエージェントはまだありません",
-    "emptyDescription": "自分で作成するか、アドレスからインストールして特化したエージェントを追加してください。",
+    "emptyDescription": "新しいエージェントを作成してチャットで使用できます。",
     "createNewAgent": "新規エージェントを作成",
     "systemPromptHeading": "システムプロンプト",
     "edit": "編集",
@@ -1569,7 +1568,6 @@
     "delete": "削除",
     "active": "有効",
     "inactive": "無効",
-    "statusNormal": "正常",
     "editUser": "ユーザー編集",
     "deleteTitle": "ユーザー削除",
     "deleteConfirm": "本当に削除しますか？",
@@ -1591,21 +1589,17 @@
       "guest": "ゲスト"
     },
     "quickLinks": {
-      "models": {
-        "title": "モデル・MCP 設定",
-        "desc": "モデルプリセットとツールカタログ"
-      },
-      "system": {
-        "title": "システム状態",
-        "desc": "ノード・サービスのヘルス監視"
+      "mcpCatalog": {
+        "title": "MCP テンプレート",
+        "desc": "ユーザー向けの MCP テンプレートと接続設定を管理します。"
       }
     },
     "stats": {
       "totalUsers": "総ユーザー数",
-      "activeSessions": "アクティブセッション",
+      "activeUsers": "アクティブユーザー",
       "todayRequests": "本日のリクエスト",
       "systemStatus": "システム状態",
-      "allNodesNormal": "すべてのノードが正常"
+      "viewSystem": "状態を表示"
     },
     "col": {
       "id": "ID",
@@ -1626,7 +1620,7 @@
     }
   },
   "adminAnalytics": {
-    "title": "アナリティクス",
+    "title": "利用分析",
     "description": "会話量、ユーザー、トークン消費の傾向を分析します。",
     "dailyConversations": "日別会話量",
     "recentDaysCaption": "直近 {days} 日 · 日別",
@@ -1694,8 +1688,8 @@
     }
   },
   "adminConversations": {
-    "title": "全会話の閲覧",
-    "description": "すべてのユーザー・ゲストの会話履歴を閲覧します",
+    "title": "会話・タスク履歴",
+    "description": "ユーザーとゲストの会話、エージェントタスク、リサーチの履歴を確認します。",
     "countBadge": "{count}件のセッション",
     "searchPlaceholder": "タイトル・ユーザーを検索",
     "guest": "ゲスト",
@@ -1803,7 +1797,7 @@
     "empty": "条件に一致するログはありません。"
   },
   "adminMetrics": {
-    "title": "システムメトリクス",
+    "title": "ランタイム指標",
     "lastUpdated": "最終更新 {time}",
     "subtitle": "システム状態とリソースのリアルタイム監視",
     "refresh": "更新",
@@ -1977,7 +1971,7 @@
     "deleteConfirm": "本当に削除しますか？",
     "deleteError": "削除に失敗しました。もう一度お試しください。",
     "delete": "削除",
-    "pageTitle": "MCPカタログ管理",
+    "pageTitle": "MCP テンプレート",
     "pageDescription": "ユーザーに提供するMCPサーバーテンプレートを管理します。",
     "addTemplate": "テンプレートを追加",
     "colName": "名前",
@@ -2465,7 +2459,6 @@
     "installed": "インストール済み",
     "discover": "探す",
     "create": "作成",
-    "approvals": "承認待ち",
     "search": "名前・説明を検索",
     "type": "種類",
     "source": "提供元",
@@ -2712,7 +2705,7 @@
     },
     "use": {
       "skill": "チャットで /スキル名 で呼び出すか、関連する質問で自動的に使われます。",
-      "agent": "カスタムエージェント画面で選んでチャットで使います。",
+      "agent": "カスタムエージェントを開く",
       "mcp": "接続されると、チャットとエージェント作業でツールを使えます。"
     },
     "kinds": {
@@ -3378,11 +3371,11 @@
     }
   },
   "adminAddons": {
-    "title": "アドオン",
+    "title": "サーバーモジュール",
     "description": "インストール済みアドオンと状態。無効化すると専用 API は即座に 404 になり、ランタイム登録（ツール・スキル注入・チャットモード）は再起動後に反映されます。",
     "loadError": "読み込みに失敗しました。",
     "saveFailed": "変更に失敗しました。",
-    "listTitle": "インストール一覧",
+    "listTitle": "モジュールの状態",
     "empty": "検出されたアドオンがありません。",
     "addon": "アドオン",
     "kind": "種類",
@@ -3426,7 +3419,7 @@
   },
   "adminExtensions": {
     "orgOwner": "組織所有",
-    "title": "拡張の利用状況",
+    "title": "拡張のインストール状況",
     "description": "ユーザーごとのインストール済み拡張と、ソース・コミット・コンポーネント・承認状態、MCP サーバーのネゴシエーション方式を確認します。ソースポリシーを有効にする前に、何がブロックされるかを確認できます。",
     "loadError": "読み込めませんでした。",
     "disabled": "拡張の利用状況はオフです。システム設定で EXTENSION_ADMIN_INVENTORY_ENABLED を有効にすると表示されます。",
@@ -3877,7 +3870,7 @@
     "snapshotOnly": "カタログのスナップショットのみで判定 — インストールすると内容も確認します"
   },
   "marketRegistry": {
-    "pageTitle": "MCPレジストリ",
+    "pageTitle": "外部 MCP レジストリ",
     "pageDescription": "公式MCP Registryのコピーを確認して承認・非表示にし、承認した項目を無効状態のMCPカタログ下書きとして追加します。",
     "never": "なし",
     "syncOn": "同期オン",
@@ -3956,6 +3949,18 @@
       "default_off": "ギャラリーのみ",
       "default_on": "自動インストール",
       "required": "必須"
+    }
+  },
+  "adminNavigation": {
+    "label": "管理者メニュー",
+    "groups": {
+      "overview": "概要",
+      "usage": "利用状況",
+      "health": "サービス状態",
+      "ai": "モデル・拡張",
+      "tasks": "タスク運用",
+      "accounts": "組織・費用",
+      "system": "システム・セキュリティ"
     }
   }
 }

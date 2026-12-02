@@ -15,13 +15,13 @@
       "settings": "Einstellungen",
       "usage": "Nutzung",
       "admin": "Admin",
-      "analytics": "Analysen",
-      "conversationsAdmin": "Unterhaltungen",
+      "analytics": "Nutzungsanalyse",
+      "conversationsAdmin": "Gesprächs- und Aufgabenverlauf",
       "auditLog": "Audit-Protokoll",
-      "metrics": "Metriken",
+      "metrics": "Laufzeitmetriken",
       "alerts": "Warnungen",
-      "mcpCatalogAdmin": "MCP-Katalog-Admin",
-      "mcpRegistry": "MCP-Registry",
+      "mcpCatalogAdmin": "MCP-Vorlagen",
+      "mcpRegistry": "Externes MCP-Register",
       "modelRolesAdmin": "Modellzuweisungs-Admin",
       "systemSettingsAdmin": "Systemeinstellungen",
       "developer": "Entwickler",
@@ -34,10 +34,10 @@
       "sloAdmin": "SLO",
       "evaluationsAdmin": "Evaluierungen",
       "quotaRequestsAdmin": "Kontingent-Freigaben",
-      "addonsAdmin": "Add-ons",
-      "extensionsAdmin": "Erweiterungen"
+      "addonsAdmin": "Servermodule",
+      "extensionsAdmin": "Installierte Erweiterungen"
     },
-    "pendingApprovals": "{count} ausstehende Freigabe(n) — Agentenaufgaben warten auf Ihre Freigabe"
+    "pendingApprovals": "{count} ausstehende Genehmigungen"
   },
   "activity": {
     "title": "Aktivität",
@@ -1224,10 +1224,9 @@
     "pageTitle": "Benutzerdefinierte Agenten",
     "pageDescription": "Definieren Sie spezialisierte Agenten mit eigenen System-Prompts.",
     "newAgent": "Neuer Agent",
-    "installButton": "Von Adresse installieren",
     "loading": "Wird geladen…",
     "emptyTitle": "Noch keine benutzerdefinierten Agenten",
-    "emptyDescription": "Erstellen Sie selbst einen oder installieren Sie einen von einer Adresse, um einen spezialisierten Agenten hinzuzufügen.",
+    "emptyDescription": "Erstelle einen Agenten für den Chat.",
     "createNewAgent": "Neuen Agenten erstellen",
     "systemPromptHeading": "System-Prompt",
     "edit": "Bearbeiten",
@@ -1569,7 +1568,6 @@
     "delete": "Löschen",
     "active": "Aktiv",
     "inactive": "Inaktiv",
-    "statusNormal": "Normal",
     "editUser": "Benutzer bearbeiten",
     "deleteTitle": "Benutzer löschen",
     "deleteConfirm": "Möchten Sie wirklich löschen?",
@@ -1591,21 +1589,17 @@
       "guest": "Gast"
     },
     "quickLinks": {
-      "models": {
-        "title": "Modell- · MCP-Einstellungen",
-        "desc": "Modellvorlagen und Tool-Katalog"
-      },
-      "system": {
-        "title": "Systemstatus",
-        "desc": "Zustandsüberwachung von Knoten und Diensten"
+      "mcpCatalog": {
+        "title": "MCP-Vorlagen",
+        "desc": "MCP-Vorlagen und Verbindungseinstellungen für Nutzer verwalten."
       }
     },
     "stats": {
       "totalUsers": "Benutzer gesamt",
-      "activeSessions": "Aktive Sitzungen",
+      "activeUsers": "Aktive Nutzer",
       "todayRequests": "Anfragen heute",
       "systemStatus": "Systemstatus",
-      "allNodesNormal": "Alle Knoten normal"
+      "viewSystem": "Status ansehen"
     },
     "col": {
       "id": "ID",
@@ -1626,7 +1620,7 @@
     }
   },
   "adminAnalytics": {
-    "title": "Analysen",
+    "title": "Nutzungsanalyse",
     "description": "Analysieren Sie Trends bei Unterhaltungen, Benutzern und Token-Verbrauch.",
     "dailyConversations": "Tägliche Unterhaltungen",
     "recentDaysCaption": "Letzte {days} Tage · täglich",
@@ -1694,8 +1688,8 @@
     }
   },
   "adminConversations": {
-    "title": "Alle Unterhaltungen",
-    "description": "Durchsuchen Sie den Unterhaltungsverlauf über alle Benutzer und Gäste hinweg",
+    "title": "Gesprächs- und Aufgabenverlauf",
+    "description": "Gespräche, Agentenaufgaben und Recherchen von Nutzern und Gästen einsehen.",
     "countBadge": "{count} Sitzungen",
     "searchPlaceholder": "Titel oder Benutzer suchen",
     "guest": "Gast",
@@ -1803,7 +1797,7 @@
     "empty": "Keine Protokolle entsprechen den Filtern."
   },
   "adminMetrics": {
-    "title": "Systemmetriken",
+    "title": "Laufzeitmetriken",
     "lastUpdated": "Zuletzt aktualisiert {time}",
     "subtitle": "Echtzeitüberwachung von Systemstatus und Ressourcen",
     "refresh": "Aktualisieren",
@@ -1977,7 +1971,7 @@
     "deleteConfirm": "Möchten Sie dies wirklich löschen?",
     "deleteError": "Löschen fehlgeschlagen. Bitte versuchen Sie es erneut.",
     "delete": "Löschen",
-    "pageTitle": "MCP-Katalogverwaltung",
+    "pageTitle": "MCP-Vorlagen",
     "pageDescription": "Verwalten Sie die MCP-Servervorlagen, die Benutzern angeboten werden.",
     "addTemplate": "Vorlage hinzufügen",
     "colName": "Name",
@@ -2465,7 +2459,6 @@
     "installed": "Installiert",
     "discover": "Entdecken",
     "create": "Erstellen",
-    "approvals": "Offene Freigaben",
     "search": "Namen und Beschreibungen suchen",
     "type": "Typ",
     "source": "Quelle",
@@ -2712,7 +2705,7 @@
     },
     "use": {
       "skill": "Im Chat mit /skill-name aufrufen oder bei verwandten Fragen automatisch anwenden lassen.",
-      "agent": "Auf der Seite der benutzerdefinierten Agenten auswählen und im Chat verwenden.",
+      "agent": "Benutzerdefinierte Agenten öffnen",
       "mcp": "Nach der Verbindung stehen die Tools im Chat und in Agentenaufgaben zur Verfügung."
     },
     "kinds": {
@@ -3378,11 +3371,11 @@
     }
   },
   "adminAddons": {
-    "title": "Add-ons",
+    "title": "Servermodule",
     "description": "Installierte Add-ons und ihr Status. Beim Deaktivieren liefern ihre APIs sofort 404; die Laufzeit-Registrierung (Tools, Skill-Injektion, Chat-Modi) greift erst nach einem Neustart.",
     "loadError": "Laden fehlgeschlagen.",
     "saveFailed": "Änderung fehlgeschlagen.",
-    "listTitle": "Installiert",
+    "listTitle": "Modulstatus",
     "empty": "Keine Add-ons gefunden.",
     "addon": "Add-on",
     "kind": "Art",
@@ -3426,7 +3419,7 @@
   },
   "adminExtensions": {
     "orgOwner": "Organisationseigen",
-    "title": "Erweiterungen",
+    "title": "Installierte Erweiterungen",
     "description": "Installierte Erweiterungen pro Benutzer mit Quelle, Commit, Komponenten, Freigabestatus und der Aushandlung jedes MCP-Servers. Vor dem Erzwingen einer Quellrichtlinie lässt sich prüfen, was sie blockieren würde.",
     "loadError": "Laden fehlgeschlagen.",
     "disabled": "Die Erweiterungsübersicht ist aus. Aktivieren Sie EXTENSION_ADMIN_INVENTORY_ENABLED in den Systemeinstellungen.",
@@ -3877,7 +3870,7 @@
     "snapshotOnly": "Nur anhand des Katalog-Snapshots bewertet — nach der Installation wird auch der Inhalt geprüft"
   },
   "marketRegistry": {
-    "pageTitle": "MCP-Registry",
+    "pageTitle": "Externes MCP-Register",
     "pageDescription": "Kopie der offiziellen MCP Registry prüfen, Einträge freigeben oder ausblenden und freigegebene als deaktivierte MCP-Katalogentwürfe übernehmen.",
     "never": "nie",
     "syncOn": "Synchronisierung an",
@@ -3956,6 +3949,18 @@
       "default_off": "Nur Galerie",
       "default_on": "Automatisch installieren",
       "required": "Erforderlich"
+    }
+  },
+  "adminNavigation": {
+    "label": "Administratornavigation",
+    "groups": {
+      "overview": "Übersicht",
+      "usage": "Nutzung",
+      "health": "Dienststatus",
+      "ai": "Modelle und Erweiterungen",
+      "tasks": "Aufgabenbetrieb",
+      "accounts": "Organisationen und Kosten",
+      "system": "System und Sicherheit"
     }
   }
 }
