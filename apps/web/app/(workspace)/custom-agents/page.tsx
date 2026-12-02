@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useCallback, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Bot, Plus, Pencil, Trash2, GitBranch, X, Loader2, Check, MessageSquare, Users, Share2 } from "lucide-react";
 import {
@@ -15,6 +15,7 @@ import {
 import type { ApiSuccess } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
 import { fetchModels, type ModelEntry } from "@/lib/models-api";
+import { workspaceTargetId } from "@/lib/workspace-targets";
 import { useAppStore } from "@/lib/store";
 
 /* ── 타입 ────────────────────────────────────────────────── */
@@ -212,12 +213,24 @@ function AgentForm({
 
 /* ── 메인 페이지 ──────────────────────────────────────────── */
 export default function CustomAgentsPage() {
+  return <Suspense><CustomAgentsScreen /></Suspense>;
+}
+
+function CustomAgentsScreen() {
   const t = useTranslations("customAgents");
   const [agents, setAgents] = useState<CustomAgent[]>([]);
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
-  const [editingAgent, setEditingAgent] = useState<CustomAgent | null>(null);
+  const [localEditor, setEditingAgent] = useState<CustomAgent | null>(null);
   const router = useRouter();
+  const search = useSearchParams();
+  const targetId = workspaceTargetId(search?.get("item") ?? null);
+  const target = agents.find((agent) => agent.id === targetId);
+  const editingAgent = localEditor ?? (targetId ? target ?? null : null);
+  function closeEditor() {
+    setEditingAgent(null);
+    if (targetId) router.replace("/custom-agents", { scroll: false });
+  }
   const activeUserAgent = useAppStore((s) => s.activeUserAgent);
   const activeOrgId = useAppStore((s) => s.auth.currentUser?.activeOrgId ?? null);
   const setActiveUserAgent = useAppStore((s) => s.setActiveUserAgent);
@@ -260,7 +273,7 @@ export default function CustomAgentsPage() {
 
   async function afterSave() {
     setShowCreate(false);
-    setEditingAgent(null);
+    closeEditor();
     await loadAgents();
   }
 
@@ -293,6 +306,7 @@ export default function CustomAgentsPage() {
       />
 
       <PageBody>
+        {!loading && targetId && !target && <p role="status" className="mb-3 text-sm text-muted">{t("itemUnavailable")}</p>}
         {loading ? (
           <div className="grid place-items-center py-24 text-center">
             <Bot className="mb-3 h-8 w-8 animate-pulse text-faint" />
@@ -410,9 +424,9 @@ export default function CustomAgentsPage() {
         <AgentForm onClose={() => setShowCreate(false)} onSaved={afterSave} />
       </Modal>
 
-      <Modal open={!!editingAgent} onClose={() => setEditingAgent(null)} title={t("editModalTitle")}>
+      <Modal open={!!editingAgent} onClose={closeEditor} title={t("editModalTitle")}>
         {editingAgent && (
-          <AgentForm initial={editingAgent} onClose={() => setEditingAgent(null)} onSaved={afterSave} />
+          <AgentForm initial={editingAgent} onClose={closeEditor} onSaved={afterSave} />
         )}
       </Modal>
 

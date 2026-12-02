@@ -2,6 +2,7 @@
 
 import NextLink from "next/link";
 import { Link } from "@astryxdesign/core/Link";
+import { customAgentPath } from "@/lib/workspace-targets";
 import { z } from "zod";
 
 const CATALOG_ID = "openmake.cc:install-result";
@@ -12,7 +13,7 @@ const agentLinkSurface = z.strictObject({
   createSurface: z.strictObject({
     surfaceId: z.string(),
     catalogId: z.literal(CATALOG_ID),
-    dataModel: z.strictObject({ label: z.string() }),
+    dataModel: z.strictObject({ label: z.string(), agentId: z.string().min(1).max(200) }),
     components: z.tuple([z.strictObject({
       id: z.literal("root"),
       component: z.literal("CustomAgentsLink"),
@@ -27,17 +28,17 @@ function AgentLinkSurface({ message }: { message: z.infer<typeof agentLinkSurfac
   if (!parsed.success) return null;
   const { dataModel, components: [link] } = parsed.data.createSurface;
   const bindings = { "/label": dataModel.label };
-  return <Link as={NextLink} href={link.href} hasUnderline>{bindings[link.label["@path"]]}</Link>;
+  return <Link as={NextLink} href={customAgentPath(dataModel.agentId)} hasUnderline>{bindings[link.label["@path"]]}</Link>;
 }
 
-export function InstallResultAgentLink({ planId, label }: { planId: string; label: string }) {
+export function InstallResultAgentLink({ planId, agentId, label }: { planId: string; agentId: string; label: string }) {
   return (
     <AgentLinkSurface message={{
       version: "1.0",
       createSurface: {
-        surfaceId: `install-result-agents-${planId}`,
+        surfaceId: `install-result-agents-${planId}-${agentId}`,
         catalogId: CATALOG_ID,
-        dataModel: { label },
+        dataModel: { label, agentId },
         components: [{
           id: "root",
           component: "CustomAgentsLink",

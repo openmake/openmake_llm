@@ -49,6 +49,7 @@ import { requireApiKey, requireScope } from '../../middlewares/api-key-auth';
 import { API_KEY_SCOPES } from '../../config/api-key-scopes';
 import { apiKeyRateLimiter, apiKeyTPMLimiter } from '../../middlewares/api-key-limiter';
 import { asyncHandler } from '../../utils/error-handler';
+import { ApiKeyRepository } from '../../data/repositories/api-key-repository';
 import { getApiKeyService } from '../../services/ApiKeyService';
 
 const v1Router = Router();
@@ -76,7 +77,7 @@ v1Router.use(apiKeyTPMLimiter);
  * GET /api/v1/usage — API Key 전체 사용량 요약
  * 인증: API Key (X-API-Key 또는 Bearer)
  */
-v1Router.get('/usage', requireApiKey, asyncHandler(async (req, res) => {
+v1Router.get('/usage', asyncHandler(async (req, res) => {
     const keyId = req.apiKeyId;
     const keyRecord = req.apiKeyRecord;
 
@@ -108,7 +109,7 @@ v1Router.get('/usage', requireApiKey, asyncHandler(async (req, res) => {
  * 인증: API Key (X-API-Key 또는 Bearer)
  * 쿼리: ?days=7
  */
-v1Router.get('/usage/daily', requireApiKey, asyncHandler(async (req, res) => {
+v1Router.get('/usage/daily', asyncHandler(async (req, res) => {
     const keyId = req.apiKeyId;
     const keyRecord = req.apiKeyRecord;
 
@@ -117,12 +118,21 @@ v1Router.get('/usage/daily', requireApiKey, asyncHandler(async (req, res) => {
         return;
     }
 
-    const days = parseInt(req.query.days as string) || 7;
-    const service = getApiKeyService();
-    const stats = await service.getUsageStats(keyId, keyRecord.user_id);
+    const requestedDays = Number.parseInt(String(req.query.days ?? ''), 10);
+    const days = Number.isFinite(requestedDays) ? Math.max(1, Math.min(365, requestedDays)) : 7;
+    const [stats, daily] = await Promise.all([
+        getApiKeyService().getUsageStats(keyId, keyRecord.user_id),
+        new ApiKeyRepository(getPool()).getApiKeyDailyUsage(keyId, days),
+    ]);
 
     res.json(success({
         period: `last_${days}_days`,
+        usage_scope: 'lifetime',
+        daily,
+        period_usage: {
+            total_requests: daily.reduce((sum, day) => sum + day.requests, 0),
+            total_tokens: daily.reduce((sum, day) => sum + day.tokens, 0),
+        },
         usage: {
             total_requests: stats?.totalRequests ?? 0,
             total_tokens: stats?.totalTokens ?? 0,

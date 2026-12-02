@@ -5,7 +5,7 @@
   "nav": {
     "items": {
       "extensions": "拡張機能",
-      "apiAccess": "API アクセス",
+      "apiAccess": "OpenMake API キー",
       "chat": "チャット",
       "agentTasks": "エージェントタスク",
       "customAgents": "カスタムエージェント",
@@ -106,9 +106,9 @@
       "general": "一般",
       "model": "モデルと応答",
       "interface": "インターフェース",
-      "notifications": "通知",
+      "notifications": "ブラウザー通知",
       "privacy": "プライバシー",
-      "security": "セキュリティ",
+      "security": "アカウントのセキュリティ",
       "memory": "メモリ",
       "connectors": "コネクタ",
       "extensions": "拡張機能"
@@ -157,7 +157,7 @@
     },
     "responseStyle": {
       "title": "応答スタイル",
-      "description": "応答の詳しさを調整します。"
+      "description": "保存した値はアカウントの既定値です。チャットでの切り替えはこのブラウザーに適用されます。"
     },
     "customInstructions": {
       "title": "カスタム指示（Custom Instructions）",
@@ -178,7 +178,7 @@
     "pushToggleFailed": "プッシュ通知の設定を保存できませんでした。",
     "memoryLearning": {
       "title": "長期記憶の活用",
-      "description": "保存された長期記憶を会話で参照します。オフにするとこの会話で保存済みの記憶を使用しません。"
+      "description": "オフにすると、保存済みのメモリの会話への適用と新しいメモリの自動学習が停止します。既存のメモリは以下で管理できます。"
     },
     "passwordChange": {
       "title": "パスワード変更"
@@ -230,10 +230,11 @@
       "roleOwner": "オーナー",
       "roleAdmin": "管理者",
       "roleMember": "メンバー"
-    }
+    },
+    "saveFailed": "変更した設定を保存できませんでした。"
   },
   "apiAccess": {
-    "title": "API アクセス",
+    "title": "OpenMake API キー",
     "subtitle": "外部アプリから OpenMake API を呼び出すための開発者 API キーを発行・管理します。",
     "createTitle": "新しい API キーを発行",
     "namePlaceholder": "キー名 (例: my-app)",
@@ -1277,7 +1278,8 @@
     "orgBadge": "組織",
     "visibilityAria": "エージェントの公開範囲",
     "viewSystemPrompt": "システムプロンプトを表示",
-    "agentOrigin": "出典: {source}"
+    "agentOrigin": "出典: {source}",
+    "itemUnavailable": "このエージェントを開けません。"
   },
   "research": {
     "pageTitle": "ディープリサーチ履歴",
@@ -1457,7 +1459,8 @@
         "auth": "このサーバーは認証拡張を宣言しています。OpenMake はこの拡張を使わず既存の OAuth でログインします。",
         "unknown": "このサーバーは OpenMake が認識しない MCP 拡張を宣言しています。サーバーの基本ツールはそのまま使えます。"
       }
-    }
+    },
+    "dismissNotice": "閉じる"
   },
   "mcpCatalog": {
     "pageTitle": "MCPカタログ",
@@ -2030,7 +2033,7 @@
     "toggleFailed": "オン/オフの切り替えに失敗しました: {error}"
   },
   "apiKeys": {
-    "title": "APIキー",
+    "title": "個人用プロバイダーキー",
     "description": "外部LLMプロバイダー(Anthropic / OpenAI互換)のキーを登録・管理します。",
     "addKey": "新しいキーを追加",
     "close": "閉じる",
@@ -2104,7 +2107,7 @@
     "saveFailed": "保存に失敗しました。",
     "keyDeleteConfirm": "''{provider}'' のサーバーキーを削除しますか?このプロバイダーのグローバル割り当てはローカルモデルにフォールバックします。",
     "serverKeys": {
-      "title": "サーバー共有外部キー",
+      "title": "サーバー共有キー",
       "description": "運用者所有のキー — グローバルロール割り当てでのみ使用されます(ユーザー別割り当てとチャットは個人のBYOKキーを使用)。日次トークン上限を超えるとローカルモデルへ自動フォールバックします。",
       "provider": "プロバイダー",
       "dailyLimit": "日次トークン上限",
@@ -2357,7 +2360,24 @@
     "statementLive": "集計中",
     "statementEmpty": "この月の記録はありません。",
     "statementQty": "数量",
-    "statementTotal": "合計"
+    "statementTotal": "合計",
+    "monthlyCoverage": "記録済みトークン · {from} から {to} の開始まで（UTC）。リクエスト数、エラー、応答時間は計測済みのモデル呼び出しが対象です。",
+    "globalWindowTokens": "サーバートークン · 時間 {hourly} · 週 {weekly}",
+    "quotaRequestHistory": "クォータ申請履歴",
+    "quotaGrants": "追加付与履歴",
+    "quotaRequestFailed": "クォータの増額を申請できませんでした。",
+    "quotaHistoryFailed": "申請または付与の履歴を読み込めませんでした。",
+    "quotaRequestStatus": {
+      "pending": "保留中",
+      "approved": "承認済み",
+      "rejected": "却下",
+      "expired": "期限切れ"
+    },
+    "quotaWindow": {
+      "hourly": "時間",
+      "weekly": "週",
+      "monthly": "月"
+    }
   },
   "developer": {
     "pageTitle": "開発者ドキュメント",
@@ -2365,7 +2385,7 @@
     "apiInfo": {
       "title": "API 基本情報",
       "apiVersionLabel": "API バージョン",
-      "versionBlock": "/v1  — OpenAI 互換エンドポイント\n/api — OpenMake 専用エンドポイント",
+      "versionBlock": "/api/v1  — OpenAI 互換エンドポイント\n/api — OpenMake 専用エンドポイント",
       "description": "OpenMake LLM API は OpenAI Chat Completions API と互換性があります。既存の OpenAI SDK は <code>baseURL</code> を変更するだけですぐに利用できます。"
     },
     "auth": {
@@ -2377,7 +2397,7 @@
     },
     "models": {
       "title": "モデル一覧",
-      "description": "利用可能なモデル一覧は <code>GET /api/models</code> で取得するか、チャットページのモデルセレクターを参照してください。",
+      "description": "利用可能なモデル一覧は <code>GET /api/v1/models</code> で取得するか、チャットページのモデルセレクターを参照してください。",
       "brandIdLabel": "ブランドモデル ID"
     },
     "brandModels": {
@@ -2391,17 +2411,24 @@
     "steps": {
       "apiKey": {
         "title": "API キーの発行",
-        "description": "API アクセスページ(/api-access)で新しい API キーを作成します。"
+        "description": "OpenMake API キーを発行し、環境変数に設定してください。"
       },
       "chatCompletion": {
         "title": "チャット補完リクエスト",
-        "description": "OpenAI 互換の /v1/chat/completions エンドポイントにリクエストを送信します。"
+        "description": "OpenAI 互換の /api/v1/chat/completions エンドポイントにリクエストを送信します。"
       },
       "streaming": {
         "title": "ストリーミング応答",
         "description": "stream: true を追加すると、SSE ストリームでトークンをリアルタイムに受信します。"
+      },
+      "models": {
+        "title": "モデル一覧を取得",
+        "description": "リクエスト例の MODEL_ID_FROM_LIST を、この一覧にあるモデル ID に置き換えてください。"
       }
-    }
+    },
+    "quickStart": "クイックスタート",
+    "openApiReference": "OpenAPI 仕様を表示",
+    "manageApiKey": "OpenMake API キー"
   },
   "memory": {
     "title": "メモリ",
@@ -3028,7 +3055,8 @@
       "escalateHint": "組織のオーナー/管理者に引き継ぎます",
       "elicitHint": "{server} サーバーからの入力リクエスト · 項目: {fields}",
       "elicitJsonHint": "項目が複数ある場合は JSON で回答してください: {example}"
-    }
+    },
+    "itemUnavailable": "この承認は一覧から開けません。"
   },
   "chatApproval": {
     "title": "ツール実行の承認が必要です",
@@ -3940,7 +3968,7 @@
     "noItems": "この組織に公開された拡張はありません。",
     "item": "拡張",
     "defaultMode": "既定",
-    "installed": "インストール済み",
+    "installed": "配布済み件数",
     "defaultModeAria": "{name} の既定の配布モード",
     "groupModeAria": "{name} — グループ {group} の上書き",
     "inherit": "既定に従う",
@@ -3949,7 +3977,13 @@
       "default_off": "ギャラリーのみ",
       "default_on": "自動インストール",
       "required": "必須"
-    }
+    },
+    "manage": "拡張の配布を管理",
+    "organizationSettings": "組織設定",
+    "loading": "配布設定を読み込んでいます。",
+    "unavailable": "この組織の配布設定を開けません。",
+    "loadFailed": "配布設定を読み込めませんでした。",
+    "retry": "再試行"
   },
   "adminNavigation": {
     "label": "管理者メニュー",

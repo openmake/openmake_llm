@@ -1,5 +1,6 @@
 "use client";
 
+import { approvalTargetPath } from "@/lib/workspace-targets";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Activity, ChevronDown, Loader2 } from "lucide-react";
@@ -84,7 +85,7 @@ export function ActivityStatus() {
             <section>
               <p className="px-2 pt-1 text-[11px] font-medium text-warn">{t("needsInput")}</p>
               {summary.needsInput.map((n) => (
-                <Link key={n.approvalId} href="/approvals" className={itemClass}>
+                <Link key={n.approvalId} href={approvalTargetPath("tasks", n.approvalId)} className={itemClass}>
                   <span className="line-clamp-2">{n.question ?? t("approvalFor", { tool: n.toolName })}</span>
                   {n.goal && <span className="block truncate text-[11px] text-faint">{n.goal}</span>}
                 </Link>

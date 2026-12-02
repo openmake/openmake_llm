@@ -16,6 +16,7 @@
  */
 
 import { Router, Request, Response } from 'express';
+import { developerQuickStartCommands } from '@openmake/shared-types';
 import { success } from '../utils/api-response';
 
 const router = Router();
@@ -28,11 +29,11 @@ const router = Router();
 function publicBaseUrl(req: Request): string {
     const envUrl = process.env.OMK_APP_URL?.trim().replace(/\/$/, '');
     if (envUrl) return envUrl;
-    // req.protocol / req.hostname 은 `trust proxy` 설정(TRUSTED_PROXIES)에 따라서만 x-forwarded-* 를
+    // req.protocol / req.host 은 `trust proxy` 설정(TRUSTED_PROXIES)에 따라서만 x-forwarded-* 를
     // 반영한다 — 헤더를 직접 읽으면 신뢰하지 않는 클라이언트도 문서의 예시 주소를 바꿔 넣을 수 있다.
     const proto = req.protocol === 'http' ? 'http' : 'https';
-    const rawHost = req.hostname || 'localhost';
-    const host = /^[a-z0-9.-]+$/i.test(rawHost) ? rawHost : 'localhost';
+    const rawHost = req.host || 'localhost';
+    const host = /^(?:[a-z0-9.-]+|\[[0-9a-f:.]+\])(?::[0-9]{1,5})?$/i.test(rawHost) ? rawHost : 'localhost';
     return `${proto}://${host}`;
 }
 
@@ -69,27 +70,15 @@ router.get('/api-reference', (req: Request, res: Response) => {
  */
 router.get('/quickstart', (req: Request, res: Response) => {
     const base = publicBaseUrl(req);
+    const examples = developerQuickStartCommands(base);
     res.json(success({
         title: 'Quick Start Guide',
+        baseUrl: base,
         steps: [
-            {
-                step: 1,
-                title: 'API Key 발급',
-                description: 'POST /api/v1/api-keys 를 호출하여 API Key를 생성합니다.',
-                curl: `curl -X POST ${base}/api/v1/api-keys -H 'Content-Type: application/json' -H 'Authorization: Bearer YOUR_JWT_TOKEN' -d '{"name": "my-app-key"}'`,
-            },
-            {
-                step: 2,
-                title: '모델 목록 조회',
-                description: 'GET /api/v1/models 를 호출하여 사용 가능한 모델을 확인합니다.',
-                curl: `curl ${base}/api/v1/models`,
-            },
-            {
-                step: 3,
-                title: 'Chat 요청',
-                description: 'POST /api/v1/chat 를 호출하여 대화를 시작합니다.',
-                curl: `curl -X POST ${base}/api/v1/chat -H 'X-API-Key: omk_live_YOUR_KEY' -H 'Content-Type: application/json' -d '{"model": "openmake_llm", "message": "Hello!"}'`,
-            },
+            { step: 1, title: 'OpenMake API 키 발급', description: '개발자 메뉴에서 API 키를 발급합니다.', href: '/api-access' },
+            { step: 2, title: '모델 목록 조회', description: 'GET /api/v1/models 로 사용할 모델을 확인합니다.', curl: examples.models },
+            { step: 3, title: '채팅 요청', description: '모델 목록의 id를 예제의 MODEL_ID_FROM_LIST 자리에 넣고 POST /api/v1/chat/completions 로 응답을 요청합니다.', curl: examples.chatCompletion },
+            { step: 4, title: '스트리밍 응답', description: 'stream: true 로 토큰을 실시간으로 받습니다.', curl: examples.streaming },
         ],
         documentation_url: `${base}/developer`,
     }));

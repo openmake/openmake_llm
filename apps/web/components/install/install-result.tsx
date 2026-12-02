@@ -75,7 +75,7 @@ function ConnectionRow({ connection: c, busy, onSignIn }: { connection: InstallC
   );
 }
 
-function ItemList({ label, items, hint, showChange }: { label: string; items: readonly InstalledItem[]; hint: ReactNode; showChange: boolean }) {
+function ItemList({ label, items, hint, showChange, renderItem }: { label: string; items: readonly InstalledItem[]; hint: ReactNode; showChange: boolean; renderItem?: (id: string, label: string) => ReactNode }) {
   const t = useTranslations("install.component");
   if (items.length === 0) return null;
   return (
@@ -84,7 +84,10 @@ function ItemList({ label, items, hint, showChange }: { label: string; items: re
         {label} <span className="text-xs font-normal text-muted">{items.length}</span>
       </h4>
       <p className="mt-0.5 break-words text-sm text-fg-2">
-        {items.map((i) => (showChange ? `${i.name} (${t(`change.${i.change}`)})` : i.name)).join(", ")}
+        {items.map((i, index) => {
+          const name = showChange ? `${i.name} (${t(`change.${i.change}`)})` : i.name;
+          return <span key={i.id}>{index > 0 && ", "}{renderItem?.(i.id, name) ?? name}</span>;
+        })}
       </p>
       <p className="mt-0.5 text-xs text-muted">{hint}</p>
     </div>
@@ -155,7 +158,8 @@ export function InstallResult({
       <ItemList
         label={t("kinds.agent")}
         items={result.agents}
-        hint={<InstallResultAgentLink planId={plan.id} label={t("use.agent")} />}
+        hint={t("use.agent")}
+        renderItem={(id, label) => <InstallResultAgentLink planId={plan.id} agentId={id} label={label} />}
         showChange={showChange}
       />
       {result.mcpServers.length > 0 && (

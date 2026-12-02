@@ -10,6 +10,7 @@
  *
  * @module services/cost/cost-ledger-service
  */
+import { randomUUID } from 'node:crypto';
 import { createLogger } from '../../utils/logger';
 import { getPool } from '../../data/models/unified-database';
 import { CostRateRepository } from '../../data/repositories/cost-rate-repository';
@@ -101,11 +102,12 @@ export interface CostEntry {
     ctx?: CostContext;
     meta?: Record<string, unknown>;
     idempotencyKey?: string | null;
+    occurredAt?: Date;
 }
 
 /** 원장 1행 적재 (fire-and-forget). quantity 0 은 기록하지 않는다. */
 export function recordCost(entry: CostEntry): void {
-    void recordCostAsync(entry).catch((e) => logger.warn(`원장 적재 실패 (무시): ${entry.kind}/${entry.rateKey}`, e));
+    void recordCostAsync(entry, entry.occurredAt?.getTime()).catch((e) => logger.warn(`원장 적재 실패 (무시): ${entry.kind}/${entry.rateKey}`, e));
 }
 
 export async function recordCostAsync(entry: CostEntry, now: number = Date.now()): Promise<void> {
@@ -125,7 +127,7 @@ export async function recordCostAsync(entry: CostEntry, now: number = Date.now()
         usdMicrosPerUnit: rate, costUsdMicros: cost, costOwner: entry.costOwner,
         agentId: entry.ctx?.agentId ?? null, sessionId: entry.ctx?.sessionId ?? getCostSessionId() ?? null,
         requestId: entry.ctx?.requestId ?? getRequestId() ?? null, feature: entry.ctx?.feature ?? null,
-        meta: entry.meta, idempotencyKey: entry.idempotencyKey ?? null,
+        meta: entry.meta, idempotencyKey: entry.idempotencyKey ?? null, occurredAt: entry.occurredAt,
     };
     const inserted = await new CostLedgerRepository(getPool()).insert(row);
     // 월 비용 버킷(136) — 사용자·조직 비용 예산 검사 재료. cost_owner 가 byok(사용자 본인 과금)여도 예산 관점에선 지출이다.
@@ -152,16 +154,25 @@ export function recordLlmCost(input: {
     /** provider 가 준 확정 비용(micros, 합계) — 출력 토큰 행에 실린다 */
     directCostUsdMicros?: number;
     ctx?: CostContext;
+    /** 같은 계측 이벤트를 재전달하는 호출자는 같은 ID를 넘긴다. */
+    usageEventId?: string;
 }): void {
     const kind: CostKind = input.external ? 'llm.external' : 'llm.local';
-    const base = { userId: input.userId, kind, rateKey: input.model, costOwner: input.costOwner, ctx: input.ctx };
+    const eventId = input.usageEventId ?? randomUUID();
+    const occurredAt = new Date();
+    const record = (unit: CostUnit, quantity: number, directCostUsdMicros?: number, meta?: Record<string, unknown>): void => {
+        recordCost({
+            userId: input.userId, kind, rateKey: input.model, costOwner: input.costOwner, ctx: input.ctx,
+            unit, quantity, directCostUsdMicros, meta, occurredAt, idempotencyKey: `llm:${eventId}:${unit}`,
+        });
+    };
     if (input.directCostUsdMicros !== undefined) {
-        // 확정 비용은 한 행으로(수량 = 총 토큰) — 단가 재계산 없음
-        recordCost({ ...base, unit: 'token_out', quantity: input.promptTokens + input.completionTokens + (input.thinkingTokens ?? 0),
-            directCostUsdMicros: input.directCostUsdMicros, meta: { promptTokens: input.promptTokens, completionTokens: input.completionTokens } });
+        // 확정 비용은 한 행으로 기록한다. 이 행의 수량은 전체 토큰이다.
+        record('token_out', input.promptTokens + input.completionTokens + (input.thinkingTokens ?? 0),
+            input.directCostUsdMicros, { promptTokens: input.promptTokens, completionTokens: input.completionTokens });
         return;
     }
-    recordCost({ ...base, unit: 'token_in', quantity: input.promptTokens });
-    recordCost({ ...base, unit: 'token_out', quantity: input.completionTokens });
-    if (input.thinkingTokens) recordCost({ ...base, unit: 'token_think', quantity: input.thinkingTokens });
+    record('token_in', input.promptTokens);
+    record('token_out', input.completionTokens);
+    if (input.thinkingTokens) record('token_think', input.thinkingTokens);
 }

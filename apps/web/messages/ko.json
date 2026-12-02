@@ -5,7 +5,7 @@
   "nav": {
     "items": {
       "extensions": "확장",
-      "apiAccess": "API 액세스",
+      "apiAccess": "OpenMake API 키",
       "chat": "채팅",
       "agentTasks": "에이전트 작업",
       "customAgents": "커스텀 에이전트",
@@ -106,9 +106,9 @@
       "general": "일반",
       "model": "모델 & 응답",
       "interface": "인터페이스",
-      "notifications": "알림",
+      "notifications": "브라우저 알림",
       "privacy": "개인정보",
-      "security": "보안",
+      "security": "계정 보안",
       "memory": "메모리",
       "connectors": "커넥터",
       "extensions": "확장"
@@ -157,7 +157,7 @@
     },
     "responseStyle": {
       "title": "응답 스타일",
-      "description": "응답의 자세함 정도를 조절합니다."
+      "description": "저장한 값은 계정 기본값입니다. 채팅에서 빠르게 바꾼 값은 이 브라우저에서 적용됩니다."
     },
     "customInstructions": {
       "title": "사용자 지시문 (Custom Instructions)",
@@ -178,7 +178,7 @@
     "pushToggleFailed": "푸시 알림 설정을 저장하지 못했습니다.",
     "memoryLearning": {
       "title": "장기 기억 활용",
-      "description": "저장된 장기 기억을 대화에 참고합니다. 끄면 이번 대화에서 저장된 기억을 사용하지 않습니다."
+      "description": "이 옵션을 끄면 대화에 저장된 메모리를 적용하거나 새 메모리를 자동 학습하지 않습니다. 기존 메모리는 아래에서 관리할 수 있습니다."
     },
     "passwordChange": {
       "title": "비밀번호 변경"
@@ -230,10 +230,11 @@
       "roleOwner": "소유자",
       "roleAdmin": "관리자",
       "roleMember": "멤버"
-    }
+    },
+    "saveFailed": "변경한 설정을 저장하지 못했습니다."
   },
   "apiAccess": {
-    "title": "API 액세스",
+    "title": "OpenMake API 키",
     "subtitle": "외부 애플리케이션에서 OpenMake API를 호출할 개발자 API 키를 발급·관리합니다.",
     "createTitle": "새 API 키 발급",
     "namePlaceholder": "키 이름 (예: my-app)",
@@ -1277,7 +1278,8 @@
     "orgBadge": "조직",
     "visibilityAria": "에이전트 공개 범위",
     "viewSystemPrompt": "시스템 프롬프트 보기",
-    "agentOrigin": "출처: {source}"
+    "agentOrigin": "출처: {source}",
+    "itemUnavailable": "이 에이전트를 열 수 없습니다."
   },
   "research": {
     "pageTitle": "딥 리서치 히스토리",
@@ -1457,7 +1459,8 @@
         "auth": "이 서버는 인증 확장을 선언했습니다. OpenMake 는 이 확장을 쓰지 않고 기존 OAuth 로 로그인합니다.",
         "unknown": "이 서버가 OpenMake 가 모르는 MCP 확장을 선언했습니다. 서버의 기본 도구는 그대로 쓸 수 있습니다."
       }
-    }
+    },
+    "dismissNotice": "닫기"
   },
   "mcpCatalog": {
     "pageTitle": "MCP 카탈로그",
@@ -2030,7 +2033,7 @@
     "toggleFailed": "켜기/끄기 실패: {error}"
   },
   "apiKeys": {
-    "title": "API 키",
+    "title": "개인 외부 공급자 키",
     "description": "외부 LLM 공급자(Anthropic / OpenAI 호환) 키를 등록하고 관리합니다.",
     "addKey": "새 키 추가",
     "close": "닫기",
@@ -2104,7 +2107,7 @@
     "saveFailed": "저장에 실패했습니다.",
     "keyDeleteConfirm": "''{provider}'' 서버 공용 키를 삭제할까요? 해당 provider 의 전역 매핑은 로컬 모델로 폴백됩니다.",
     "serverKeys": {
-      "title": "서버 공용 외부 키",
+      "title": "서버 공용 키",
       "description": "운영자 소유 키 — 전역 역할 매핑에서만 사용됩니다(사용자별 매핑·채팅은 개인 BYOK 키 사용). 일 토큰 상한 초과 시 자동으로 로컬 모델로 폴백됩니다.",
       "provider": "공급자",
       "dailyLimit": "일 토큰 상한",
@@ -2357,7 +2360,24 @@
     "statementLive": "집계 중",
     "statementEmpty": "이 달의 기록이 없습니다.",
     "statementQty": "수량",
-    "statementTotal": "합계"
+    "statementTotal": "합계",
+    "monthlyCoverage": "원장에 기록된 토큰 · {from}부터 {to} 전까지 (UTC). 요청·오류·응답 시간은 계측된 모델 호출 기준입니다.",
+    "globalWindowTokens": "서버 토큰 사용 · 시간당 {hourly} · 주간 {weekly}",
+    "quotaRequestHistory": "쿼터 신청 내역",
+    "quotaGrants": "추가 부여 내역",
+    "quotaRequestFailed": "증액 신청에 실패했습니다.",
+    "quotaHistoryFailed": "신청 또는 부여 내역을 불러올 수 없습니다.",
+    "quotaRequestStatus": {
+      "pending": "대기 중",
+      "approved": "승인됨",
+      "rejected": "반려됨",
+      "expired": "만료됨"
+    },
+    "quotaWindow": {
+      "hourly": "시간",
+      "weekly": "주간",
+      "monthly": "월간"
+    }
   },
   "developer": {
     "pageTitle": "개발자 문서",
@@ -2365,7 +2385,7 @@
     "apiInfo": {
       "title": "API 기본 정보",
       "apiVersionLabel": "API 버전",
-      "versionBlock": "/v1  — OpenAI 호환 엔드포인트\n/api — OpenMake 전용 엔드포인트",
+      "versionBlock": "/api/v1  — OpenAI 호환 엔드포인트\n/api — OpenMake 전용 엔드포인트",
       "description": "OpenMake LLM API는 OpenAI Chat Completions API와 호환됩니다. 기존 OpenAI SDK를 <code>baseURL</code>만 변경하여 바로 사용할 수 있습니다."
     },
     "auth": {
@@ -2377,7 +2397,7 @@
     },
     "models": {
       "title": "모델 목록",
-      "description": "사용 가능한 모델 목록은 <code>GET /api/models</code>로 조회하거나, 채팅 페이지의 모델 선택기를 참고하세요.",
+      "description": "사용 가능한 모델 목록은 <code>GET /api/v1/models</code>로 조회하거나, 채팅 페이지의 모델 선택기를 참고하세요.",
       "brandIdLabel": "브랜드 모델 ID"
     },
     "brandModels": {
@@ -2391,17 +2411,24 @@
     "steps": {
       "apiKey": {
         "title": "API 키 발급",
-        "description": "API 액세스 페이지(/api-access)에서 새 API 키를 생성합니다."
+        "description": "OpenMake API 키를 발급한 뒤 환경 변수에 설정하세요."
       },
       "chatCompletion": {
         "title": "채팅 완성 요청",
-        "description": "OpenAI 호환 /v1/chat/completions 엔드포인트에 요청을 보냅니다."
+        "description": "OpenAI 호환 /api/v1/chat/completions 엔드포인트에 요청을 보냅니다."
       },
       "streaming": {
         "title": "스트리밍 응답",
         "description": "stream: true 를 추가하면 SSE 스트림으로 토큰을 실시간 수신합니다."
+      },
+      "models": {
+        "title": "모델 목록 조회",
+        "description": "요청 예제에서 MODEL_ID_FROM_LIST를 이 목록의 모델 id로 바꾸세요."
       }
-    }
+    },
+    "quickStart": "빠른 시작",
+    "openApiReference": "OpenAPI 명세 보기",
+    "manageApiKey": "OpenMake API 키"
   },
   "memory": {
     "title": "메모리",
@@ -3028,7 +3055,8 @@
       "escalateHint": "조직 소유자/관리자에게 넘깁니다",
       "elicitHint": "{server} 서버의 입력 요청 · 항목: {fields}",
       "elicitJsonHint": "항목이 둘 이상이면 JSON 으로 답하세요: {example}"
-    }
+    },
+    "itemUnavailable": "이 승인은 대기 목록에서 찾을 수 없습니다."
   },
   "chatApproval": {
     "title": "도구 실행 승인 필요",
@@ -3940,7 +3968,7 @@
     "noItems": "이 조직에 공개된 확장이 없습니다.",
     "item": "확장",
     "defaultMode": "기본값",
-    "installed": "설치됨",
+    "installed": "배포 설치 수",
     "defaultModeAria": "{name} 기본 배포 모드",
     "groupModeAria": "{name} — {group} 그룹 덮어쓰기",
     "inherit": "기본값 따름",
@@ -3949,7 +3977,13 @@
       "default_off": "갤러리에만",
       "default_on": "자동 설치",
       "required": "필수"
-    }
+    },
+    "manage": "확장 배포 관리",
+    "organizationSettings": "조직 설정",
+    "loading": "배포 설정을 불러오는 중입니다.",
+    "unavailable": "이 조직의 배포 설정을 열 수 없습니다.",
+    "loadFailed": "배포 설정을 불러오지 못했습니다.",
+    "retry": "다시 시도"
   },
   "adminNavigation": {
     "label": "관리자 메뉴",

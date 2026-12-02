@@ -25,7 +25,7 @@ import { requireAuth } from '../auth/middleware';
 import { asyncHandler, AuthorizationError } from '../utils/error-handler';
 import { success, badRequest, notFound, conflict } from '../utils/api-response';
 import { getPool } from '../data/models/unified-database';
-import { OrganizationRepository } from '../data/repositories/organization-repository';
+import { OrganizationRepository, type Organization } from '../data/repositories/organization-repository';
 import { ExtensionOrgDeploymentRepository } from '../data/repositories/extension-org-deployment-repository';
 import { membershipsFor } from '../services/org/membership-cache';
 import { assertCanAccess } from '../security/authorize';
@@ -48,17 +48,18 @@ const groupNameSchema = z.object({ name: z.string().trim().min(1).max(EXTENSION_
 const orgRepo = () => new OrganizationRepository(getPool());
 const repo = () => new ExtensionOrgDeploymentRepository(getPool());
 
-/** 플래그 → 조직 존재 → 권한. 통과하면 true, 응답을 보냈으면 false */
-async function gate(req: Request, res: Response, action: ResourceAction): Promise<boolean> {
-    if (!extensionOrgDeploymentModesEnabled()) { res.status(404).json(notFound('조직 확장 배포 모드가 꺼져 있습니다')); return false; }
+/** 플래그 → 조직 존재 → 권한. 통과한 조직을 반환한다. */
+async function gate(req: Request, res: Response, action: ResourceAction): Promise<Organization | null> {
+    if (!extensionOrgDeploymentModesEnabled()) { res.status(404).json(notFound('조직 확장 배포 모드가 꺼져 있습니다')); return null; }
     const orgId = req.params.id;
-    if (!(await orgRepo().get(orgId))) { res.status(404).json(notFound('조직을 찾을 수 없습니다.')); return false; }
+    const org = await orgRepo().get(orgId);
+    if (!org) { res.status(404).json(notFound('조직을 찾을 수 없습니다.')); return null; }
     const userId = String(req.user!.id);
     // 판정 대상 조직 = 경로의 조직(활성 조직이 아니어도 그 조직의 역할로 판정한다 — 관리 화면은 조직을 골라 들어온다)
     const m = req.user!.role === 'admin' ? undefined : (await membershipsFor(userId)).find((x) => x.orgId === orgId);
     assertCanAccess('org_extension_deployment', action, { ownerId: null, orgId },
         { userId, role: req.user!.role, orgId: m?.orgId ?? null, orgRole: m?.role ?? null });
-    return true;
+    return org;
 }
 
 /** 항목이 이 조직에 공개된 active 항목인지 — 없음 404, 다른 조직(또는 공개 해제) 403 */
@@ -94,11 +95,12 @@ export const organizationExtensionDeploymentsRouter = Router();
 const r = organizationExtensionDeploymentsRouter;
 
 r.get('/:id/extension-deployments', requireAuth, asyncHandler(async (req: Request, res: Response) => {
-    if (!(await gate(req, res, 'read'))) return;
+    const org = await gate(req, res, 'read');
+    if (!org) return;
     const [items, groups, members] = await Promise.all([
         repo().listOrgItems(req.params.id), repo().listGroups(req.params.id), repo().listOrgMembers(req.params.id),
     ]);
-    res.json(success({ items, groups, members, modes: DEPLOYMENT_MODES }));
+    res.json(success({ organization: { id: org.id, name: org.name }, items, groups, members, modes: DEPLOYMENT_MODES }));
 }));
 
 r.put('/:id/extension-deployments/:extensionId', requireAuth, asyncHandler(async (req: Request, res: Response) => {

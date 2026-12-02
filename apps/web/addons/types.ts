@@ -153,7 +153,7 @@ export interface ApprovalSectionExtension {
   /** next-intl 전체 키 */
   titleKey: string;
   hintKey: string;
-  Component: ComponentType<{ onRefreshAction: () => void }>;
+  Component: ComponentType<{ onRefreshAction: () => void; targetId?: string }>;
   /**
    * 사이드바 승인 배지에 더할 대기 건수. 요청은 `redirectOnUnauthorized: false` 로 보내 인증 만료를 ApiError(401)로 던진다 —
    * 사이드바가 그 신호로 로그인 상태를 다시 맞춘다(삼키면 만료 탭이 폴링을 멈추지 않는다).

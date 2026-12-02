@@ -160,6 +160,8 @@ export class ExtensionOrgDeploymentRepository extends BaseRepository {
                                 JOIN organization_groups g ON g.id = gm.group_id AND g.org_id = $1
                                WHERE gm.extension_id = ue.id), '{}'::jsonb) AS group_modes,
                     (SELECT COUNT(*) FROM extension_org_member_installs i
+                       JOIN user_extensions x ON x.id = i.installed_extension_id AND x.status = 'active'
+                       JOIN organization_members m ON m.user_id = i.user_id AND m.org_id = i.org_id
                       WHERE i.source_extension_id = ue.id AND i.org_id = $1 AND i.state = 'installed') AS installed_count
                FROM user_extensions ue
                LEFT JOIN extension_org_deployments d ON d.extension_id = ue.id AND d.org_id = $1
@@ -315,28 +317,21 @@ export class ExtensionOrgDeploymentRepository extends BaseRepository {
         );
     }
 
-    /** 멤버가 지웠다 — default_on 은 다시 설치하지 않는다(required 는 claim 이 다시 잡는다) */
-    async markUserRemoved(sourceExtensionId: string, userId: string): Promise<void> {
+    /** 같은 설치본을 재사용한 모든 배포 기록에 제거를 남긴다. */
+    async markInstalledExtensionRemoved(installedExtensionId: string, userId: string): Promise<void> {
         await this.query(
-            `UPDATE extension_org_member_installs SET state = 'user_removed', updated_at = NOW()
-              WHERE source_extension_id = $1 AND user_id = $2`,
-            [sourceExtensionId, userId]
-        );
-    }
-
-    /** 멤버 설치본 → 기록 (제거 판정·목록 표시) */
-    async findByInstalledExtension(installedExtensionId: string, userId: string): Promise<MemberInstallRow | null> {
-        const r = await this.query<MemberInstallRow>(
-            `SELECT * FROM extension_org_member_installs WHERE installed_extension_id = $1 AND user_id = $2 LIMIT 1`,
+            `UPDATE extension_org_member_installs SET state = 'user_removed', last_error = NULL, updated_at = NOW()
+              WHERE installed_extension_id = $1 AND user_id = $2`,
             [installedExtensionId, userId]
         );
-        return r.rows[0] ?? null;
     }
 
-    async listInstallsForUser(userId: string): Promise<MemberInstallRow[]> {
+    async listInstallsForUser(userId: string, installedExtensionId?: string): Promise<MemberInstallRow[]> {
         const r = await this.query<MemberInstallRow>(
-            `SELECT * FROM extension_org_member_installs WHERE user_id = $1 AND installed_extension_id IS NOT NULL`,
-            [userId]
+            `SELECT * FROM extension_org_member_installs
+              WHERE user_id = $1 AND installed_extension_id IS NOT NULL
+                AND ($2::text IS NULL OR installed_extension_id = $2) AND state = 'installed'`,
+            [userId, installedExtensionId ?? null]
         );
         return r.rows;
     }

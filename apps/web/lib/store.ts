@@ -180,7 +180,10 @@ export interface Artifact {
   taskId?: string;
 }
 
-type ChatStyle = "concise" | "default" | "verbose";
+export type ChatStyle = "concise" | "default" | "verbose";
+export function isChatStyle(value: unknown): value is ChatStyle {
+  return value === "default" || value === "concise" || value === "verbose";
+}
 
 /** 추론 강도 — thinkingEnabled 가 켜졌을 때만 의미. 백엔드 ws `thinkingLevel` 계약과 1:1. */
 type ThinkingLevel = "low" | "medium" | "high";
@@ -269,6 +272,7 @@ interface AppState {
   /** selectedModel 을 기록한 사용자 id — 저장 안 된 값 넘기기는 같은 사용자일 때만 한다(계정 전환 누수 방지). null = 모름(구 버전 값) */
   selectedModelOwner: string | null;
   style: ChatStyle;
+  styleOwnerId: string | null;
 
   // 인증
   auth: { currentUser: AuthUser | null; isGuestMode: boolean };
@@ -417,6 +421,7 @@ export const useAppStore = create<AppState>()(
   selectedModel: "default",
   selectedModelOwner: null,
   style: "default",
+  styleOwnerId: null,
 
   auth: { currentUser: null, isGuestMode: true },
   authResolved: false,
@@ -680,8 +685,9 @@ export const useAppStore = create<AppState>()(
   cycleStyle: () =>
     set((s) => ({
       style: STYLE_ORDER[(STYLE_ORDER.indexOf(s.style) + 1) % STYLE_ORDER.length],
+      styleOwnerId: s.auth.currentUser?.id ?? null,
     })),
-  setStyle: (m) => set({ style: m }),
+  setStyle: (style) => set((s) => ({ style, styleOwnerId: s.auth.currentUser?.id ?? null })),
   cycleThinkingLevel: () =>
     set((s) => ({
       thinkingLevel:
@@ -699,7 +705,7 @@ export const useAppStore = create<AppState>()(
         typeof window !== "undefined" ? window.localStorage : noopStorage,
       ),
       // 사용자 환경설정만 영속화 — 채팅/아티팩트 등 휘발성 세션 상태는 제외
-      partialize: (s) => ({ selectedModel: s.selectedModel, selectedModelOwner: s.selectedModelOwner, style: s.style, thinkingLevel: s.thinkingLevel, answerVerification: s.answerVerification, activeUserAgent: s.activeUserAgent }),
+      partialize: (s) => ({ selectedModel: s.selectedModel, selectedModelOwner: s.selectedModelOwner, style: s.style, styleOwnerId: s.styleOwnerId, thinkingLevel: s.thinkingLevel, answerVerification: s.answerVerification, activeUserAgent: s.activeUserAgent }),
     },
   ),
 );

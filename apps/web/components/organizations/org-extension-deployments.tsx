@@ -4,13 +4,11 @@
  * 조직 확장 배포 모드·그룹 패널 (마켓플레이스 계획 v3.7 §8-1).
  * 조직 공개 확장마다 배포 기본값(default_off·default_on·required)과 그룹별 덮어쓰기를 고르고, 조직 내 그룹·멤버를 관리한다.
  * 해석(그룹 덮어쓰기 > 기본값, 여러 그룹이면 가장 강한 값)은 서버(config/extension-org-deployment)가 한다.
- * REST: /api/organizations/:id/{extension-deployments,groups}* — 플래그 EXTENSION_ORG_DEPLOYMENT_MODES_ENABLED 가 꺼져 있으면
- * 404 라 이 패널은 아무것도 그리지 않는다. 조직 owner/admin·시스템 admin 만 쓸 수 있다(그 외 403 → 그리지 않음).
- * /admin/organizations(시스템 관리자)와 설정 → 일반의 조직 카드(조직 관리자)가 함께 쓴다. ApiClient 만 쓴다.
+ * 조직 owner/admin·시스템 admin 이 전용 화면에서 편집한다.
  */
 import { useCallback, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
-import { Layers, Plus, Trash2, X } from "lucide-react";
+import { Plus, Trash2, X } from "lucide-react";
 import { Badge, Button, Table, Th, Td } from "@/components/ui/primitives";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { ApiClient, ApiError } from "@/lib/api-client";
@@ -34,13 +32,13 @@ interface MemberOption { userId: string; label: string }
 const inputCls = "h-9 w-full rounded-md border border-border bg-surface-2 px-2 text-sm text-fg focus:border-accent focus:outline-none";
 const selectCls = "h-8 rounded-md border border-border bg-surface-2 px-2 text-xs text-fg focus:border-accent focus:outline-none";
 
-/** `members` 를 주면 그 표시 이름을 쓰고(관리자 콘솔 — 이메일 포함), 없으면 서버가 준 조직 멤버(username)를 쓴다 */
-export function OrgExtensionDeploymentsPanel({ orgId, members: memberLabels }: { orgId: string; members?: MemberOption[] }) {
+export function OrgExtensionDeploymentsPanel({ orgId }: { orgId: string }) {
   const t = useTranslations("orgExtensionDeployments");
   const [items, setItems] = useState<Item[]>([]);
   const [groups, setGroups] = useState<Group[]>([]);
   const [orgMembers, setOrgMembers] = useState<MemberOption[]>([]);
-  const [available, setAvailable] = useState<boolean | null>(null);
+  const [availability, setAvailability] = useState<"loading" | "ready" | "unavailable" | "failed">("loading");
+  const [organizationName, setOrganizationName] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [newGroup, setNewGroup] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -48,15 +46,14 @@ export function OrgExtensionDeploymentsPanel({ orgId, members: memberLabels }: {
   const base = `/api/organizations/${encodeURIComponent(orgId)}`;
   const load = useCallback(async () => {
     try {
-      const r = await ApiClient.get<ApiSuccess<{ items: Item[]; groups: Group[]; members?: Array<{ user_id: string; username: string }> }>>(`${base}/extension-deployments`);
+      const r = await ApiClient.get<ApiSuccess<{ organization?: { name: string }; items: Item[]; groups: Group[]; members?: Array<{ user_id: string; username: string }> }>>(`${base}/extension-deployments`);
       setItems(r?.data?.items ?? []);
       setGroups(r?.data?.groups ?? []);
       setOrgMembers((r?.data?.members ?? []).map((m) => ({ userId: m.user_id, label: m.username })));
-      setAvailable(true);
+      setOrganizationName(r.data?.organization?.name);
+      setAvailability("ready");
     } catch (e) {
-      // 꺼짐(404)·권한 없음(403) — 패널을 그리지 않는다
-      if (e instanceof ApiError && (e.status === 404 || e.status === 403)) setAvailable(false);
-      else { setAvailable(true); setError(e instanceof Error ? e.message : String(e)); }
+      setAvailability(e instanceof ApiError && (e.status === 404 || e.status === 403) ? "unavailable" : "failed");
     }
   }, [base]);
   useEffect(() => { void load(); }, [load]);
@@ -68,15 +65,22 @@ export function OrgExtensionDeploymentsPanel({ orgId, members: memberLabels }: {
     finally { setBusy(false); }
   }
 
-  if (!available) return null;
+  if (availability === "loading") return <p role="status" className="text-sm text-muted">{t("loading")}</p>;
+  if (availability === "unavailable") return <p role="status" className="text-sm text-muted">{t("unavailable")}</p>;
+  if (availability === "failed") return (
+    <div className="space-y-3">
+      <p role="alert" className="text-sm text-danger">{t("loadFailed")}</p>
+      <Button variant="outline" size="sm" onClick={() => void load()}>{t("retry")}</Button>
+    </div>
+  );
 
-  const members = memberLabels && memberLabels.length > 0 ? memberLabels : orgMembers;
+  const members = orgMembers;
   const label = (userId: string) => members.find((m) => m.userId === userId)?.label ?? userId;
   const modeLabel = (m: Mode) => t(`modes.${m}`);
 
   return (
     <div className="space-y-4" data-testid="org-extension-deployments">
-      <p className="flex items-center gap-1.5 text-xs font-medium text-fg"><Layers className="h-3.5 w-3.5" /> {t("title")}</p>
+      {organizationName && <h2 className="text-base font-semibold text-fg">{organizationName}</h2>}
       <p className="text-[11px] text-muted">{t("description")}</p>
       {error && <p className="text-xs text-danger" role="alert">{error}</p>}
 

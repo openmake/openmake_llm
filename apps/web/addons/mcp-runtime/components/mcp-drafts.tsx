@@ -19,6 +19,7 @@
  * @see app/(workspace)/approvals/page.tsx
  * @see apps/api/src/mcp/env-placeholder.ts
  */
+import { ApprovalTarget, approvalTargetAnchor } from "@/components/approvals/approval-target";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Check, X, Loader2, Server, AlertTriangle, KeyRound, Globe } from "lucide-react";
@@ -53,7 +54,7 @@ interface DraftServer {
   };
 }
 
-export function McpDrafts({ onRefreshAction }: { onRefreshAction?: () => void }) {
+export function McpDrafts({ onRefreshAction, targetId }: { onRefreshAction?: () => void; targetId?: string }) {
   const t = useTranslations("approvals");
   const failureText = useFailureText();
   const [drafts, setDrafts] = useState<DraftServer[]>([]);
@@ -128,12 +129,17 @@ export function McpDrafts({ onRefreshAction }: { onRefreshAction?: () => void })
     );
   }
 
+  const target = targetId ? <ApprovalTarget target={targetId} listed={drafts.some((row) => row.id === targetId)} /> : null;
   if (drafts.length === 0) {
-    return <p className="py-6 text-center text-sm text-muted">{t("mcp.empty")}</p>;
+    return <>
+      {target}
+      <p className="py-6 text-center text-sm text-muted">{t("mcp.empty")}</p>
+    </>;
   }
 
   return (
     <div className="space-y-2">
+      {target}
       {drafts.map((d) => {
         // 정적 룰의 error 만 실제 차단 사유다 (LLM findings 는 warn 강등)
         const risky = d.manifest_meta?.conventionFindings?.some(
@@ -144,7 +150,7 @@ export function McpDrafts({ onRefreshAction }: { onRefreshAction?: () => void })
         const hints = d.manifest_meta?.envHints ?? [];
         const missing = envErrors[d.id] ?? [];
         return (
-          <Card key={d.id} className="p-4">
+          <Card key={d.id} id={d.id === targetId ? approvalTargetAnchor(d.id) : undefined} tabIndex={d.id === targetId ? -1 : undefined} className="p-4">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0 flex-1">
                 <div className="mb-1 flex flex-wrap items-center gap-2">

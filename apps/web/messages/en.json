@@ -5,7 +5,7 @@
   "nav": {
     "items": {
       "extensions": "Extensions",
-      "apiAccess": "API Access",
+      "apiAccess": "OpenMake API keys",
       "chat": "Chat",
       "agentTasks": "Agent Tasks",
       "customAgents": "Custom Agents",
@@ -106,9 +106,9 @@
       "general": "General",
       "model": "Model & Response",
       "interface": "Interface",
-      "notifications": "Notifications",
+      "notifications": "Browser notifications",
       "privacy": "Privacy",
-      "security": "Security",
+      "security": "Account security",
       "memory": "Memory",
       "connectors": "Connectors",
       "extensions": "Extensions"
@@ -157,7 +157,7 @@
     },
     "responseStyle": {
       "title": "Response style",
-      "description": "Adjust how detailed responses are."
+      "description": "The saved value is your account default. Quick changes in chat apply in this browser."
     },
     "customInstructions": {
       "title": "Custom Instructions",
@@ -178,7 +178,7 @@
     "pushToggleFailed": "Could not update push notification settings.",
     "memoryLearning": {
       "title": "Use long-term memory",
-      "description": "References your saved long-term memories in the conversation. Turn off to exclude saved memories from this chat."
+      "description": "Turning this off stops applying saved memories to conversations and learning new memories automatically. You can still manage existing memories below."
     },
     "passwordChange": {
       "title": "Change password"
@@ -230,10 +230,11 @@
       "roleOwner": "Owner",
       "roleAdmin": "Admin",
       "roleMember": "Member"
-    }
+    },
+    "saveFailed": "Could not save the changed settings."
   },
   "apiAccess": {
-    "title": "API Access",
+    "title": "OpenMake API keys",
     "subtitle": "Issue and manage developer API keys for calling the OpenMake API from external apps.",
     "createTitle": "Create a new API key",
     "namePlaceholder": "Key name (e.g. my-app)",
@@ -1277,7 +1278,8 @@
     "orgBadge": "Org",
     "visibilityAria": "Agent visibility",
     "viewSystemPrompt": "View system prompt",
-    "agentOrigin": "Source: {source}"
+    "agentOrigin": "Source: {source}",
+    "itemUnavailable": "This agent is unavailable."
   },
   "research": {
     "pageTitle": "Deep Research History",
@@ -1457,7 +1459,8 @@
         "auth": "This server declares an auth extension. OpenMake doesn't use it and signs in with its existing OAuth flow.",
         "unknown": "This server declares an MCP extension OpenMake doesn't recognize. The server's basic tools still work."
       }
-    }
+    },
+    "dismissNotice": "Dismiss"
   },
   "mcpCatalog": {
     "pageTitle": "MCP Catalog",
@@ -2030,7 +2033,7 @@
     "toggleFailed": "Could not switch the key: {error}"
   },
   "apiKeys": {
-    "title": "API Keys",
+    "title": "Personal provider keys",
     "description": "Register and manage keys for external LLM providers (Anthropic / OpenAI-compatible).",
     "addKey": "Add Key",
     "close": "Close",
@@ -2104,7 +2107,7 @@
     "saveFailed": "Failed to save.",
     "keyDeleteConfirm": "Delete the server key for ''{provider}''? Global mappings for this provider will fall back to the local model.",
     "serverKeys": {
-      "title": "Server-shared External Keys",
+      "title": "Shared server keys",
       "description": "Operator-owned keys — used only by global role mappings (per-user mappings and chat use personal BYOK keys). Calls fall back to the local model when the daily token limit is exceeded.",
       "provider": "Provider",
       "dailyLimit": "Daily token limit",
@@ -2357,7 +2360,24 @@
     "statementLive": "in progress",
     "statementEmpty": "No records this month.",
     "statementQty": "Qty",
-    "statementTotal": "Total"
+    "statementTotal": "Total",
+    "monthlyCoverage": "Recorded tokens · {from} through the start of {to} (UTC). Request counts, errors, and latency cover measured model calls.",
+    "globalWindowTokens": "Server tokens · Hourly {hourly} · Weekly {weekly}",
+    "quotaRequestHistory": "Quota requests",
+    "quotaGrants": "Additional quota grants",
+    "quotaRequestFailed": "Could not request additional quota.",
+    "quotaHistoryFailed": "Could not load all quota requests or grants.",
+    "quotaRequestStatus": {
+      "pending": "Pending",
+      "approved": "Approved",
+      "rejected": "Rejected",
+      "expired": "Expired"
+    },
+    "quotaWindow": {
+      "hourly": "Hourly",
+      "weekly": "Weekly",
+      "monthly": "Monthly"
+    }
   },
   "developer": {
     "pageTitle": "Developer Docs",
@@ -2365,7 +2385,7 @@
     "apiInfo": {
       "title": "API Basics",
       "apiVersionLabel": "API Version",
-      "versionBlock": "/v1  — OpenAI-compatible endpoints\n/api — OpenMake-specific endpoints",
+      "versionBlock": "/api/v1  — OpenAI-compatible endpoints\n/api — OpenMake-specific endpoints",
       "description": "The OpenMake LLM API is compatible with the OpenAI Chat Completions API. You can use your existing OpenAI SDK right away by changing only the <code>baseURL</code>."
     },
     "auth": {
@@ -2377,7 +2397,7 @@
     },
     "models": {
       "title": "Model List",
-      "description": "Retrieve the list of available models with <code>GET /api/models</code>, or check the model selector on the chat page.",
+      "description": "Retrieve the list of available models with <code>GET /api/v1/models</code>, or check the model selector on the chat page.",
       "brandIdLabel": "Brand Model IDs"
     },
     "brandModels": {
@@ -2391,17 +2411,24 @@
     "steps": {
       "apiKey": {
         "title": "Issue an API Key",
-        "description": "Create a new API key on the the API Access page (/api-access) page."
+        "description": "Create an OpenMake API key and set it in the environment variable."
       },
       "chatCompletion": {
         "title": "Chat Completion Request",
-        "description": "Send a request to the OpenAI-compatible /v1/chat/completions endpoint."
+        "description": "Send a request to the OpenAI-compatible /api/v1/chat/completions endpoint."
       },
       "streaming": {
         "title": "Streaming Responses",
         "description": "Add stream: true to receive tokens in real time as an SSE stream."
+      },
+      "models": {
+        "title": "List models",
+        "description": "Replace MODEL_ID_FROM_LIST in the request examples with an id from this list."
       }
-    }
+    },
+    "quickStart": "Quick start",
+    "openApiReference": "View the OpenAPI specification",
+    "manageApiKey": "OpenMake API keys"
   },
   "memory": {
     "title": "Memory",
@@ -3028,7 +3055,8 @@
       "escalateHint": "Hand off to an organization owner/admin",
       "elicitHint": "Input requested by {server} · fields: {fields}",
       "elicitJsonHint": "For more than one field, answer in JSON: {example}"
-    }
+    },
+    "itemUnavailable": "This approval is no longer available in the list."
   },
   "chatApproval": {
     "title": "Tool execution approval required",
@@ -3940,7 +3968,7 @@
     "noItems": "No extensions are shared with this organization.",
     "item": "Extension",
     "defaultMode": "Default",
-    "installed": "Installed",
+    "installed": "Deployed installs",
     "defaultModeAria": "Default deployment mode for {name}",
     "groupModeAria": "{name} — override for group {group}",
     "inherit": "Use default",
@@ -3949,7 +3977,13 @@
       "default_off": "Gallery only",
       "default_on": "Auto-install",
       "required": "Required"
-    }
+    },
+    "manage": "Manage extension deployments",
+    "organizationSettings": "Organization settings",
+    "loading": "Loading deployment settings.",
+    "unavailable": "Deployment settings are unavailable for this organization.",
+    "loadFailed": "Could not load deployment settings.",
+    "retry": "Retry"
   },
   "adminNavigation": {
     "label": "Admin navigation",

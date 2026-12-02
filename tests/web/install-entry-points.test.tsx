@@ -228,8 +228,8 @@ test('에이전트 주소 설치는 확장에서 검토하고 결과에서 커�
   try {
     await v.click(v.button(ko.extensions.installButton));
     await installByAddress(v);
-    const resultLink = dialog(v)?.querySelector('a[href="/custom-agents"]');
-    assert.equal(resultLink?.textContent?.trim(), m.use.agent);
+    const resultLink = dialog(v)?.querySelector('a[href="/custom-agents?item=a1"]');
+    assert.equal(resultLink?.textContent?.trim(), 'reviewer');
     assert.deepEqual(v.intlErrors, []);
   } finally { await v.cleanup(); }
 });
