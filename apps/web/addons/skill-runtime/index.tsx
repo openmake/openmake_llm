@@ -1,10 +1,12 @@
 /**
  * skill-runtime add-on (웹) — 스킬 라이브러리 화면·확장 설치분 스킬 승인 섹션·입력창 `/` 스킬 메뉴 (2026-10-18).
  * 서버의 스킬 런타임·저장(`agent_skills` 등)을 소유한 add-on 과 같은 id 라, 서버에서 꺼지면 `useEnabledWebAddons` 가
- * 진입점(에이전트 허브 탭·승인 섹션·배지 합산·`/` 메뉴)을 함께 걷는다. 화면(`/skill-library`)은 pages/index.tsx → addons/pages.ts.
+ * 진입점(확장 워크스페이스·승인 섹션·배지 합산·`/` 메뉴)을 함께 걷는다. 화면(`/skill-library`)은 pages/index.tsx → addons/pages.ts.
  */
 import { Puzzle } from "lucide-react";
 import { ApiClient } from "@/lib/api-client";
+import { extensionWorkspacePath } from "@/lib/extensions-workspace";
+import { SkillWorkspacePanel } from "./pages/skill-library-page";
 import type { SlashMenuViewProps, WebAddon } from "../types";
 import { SkillDrafts } from "./components/skill-drafts";
 import { SlashSkillMenu } from "./components/slash-skill-menu";
@@ -26,8 +28,7 @@ function SlashView(p: SlashMenuViewProps) {
 
 export const skillRuntimeAddon: WebAddon = {
   id: "skill-runtime",
-  // 에이전트 허브 — 커스텀 에이전트(10) 다음
-  hubTabs: [{ hub: "agents", href: "/skill-library", labelKey: "nav.items.skillLibrary", order: 20 }],
+  extensionWorkspace: { type: "skill", views: ["installed", "create"], Component: SkillWorkspacePanel },
   // 승인함 — 에이전트 작업(10) 다음, MCP 서버(30) 앞
   approvalSections: [
     {
@@ -50,7 +51,7 @@ export const skillRuntimeAddon: WebAddon = {
     fetch: fetchSkills,
     arrangeGrouped: (items) => groupSkillsByCategory(items as SkillSummary[]),
     insertText: (item) => `/${skillSlug((item as SkillSummary).name)} `,
-    viewAllHref: "/skill-library",
+    viewAllHref: extensionWorkspacePath({ type: "skill" }),
     View: SlashView,
   },
 };

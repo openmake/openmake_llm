@@ -273,6 +273,7 @@ export function Sidebar() {
             <li key={item.href}>
               <Link
                 href={item.href}
+                aria-current={isActive(item.href) ? "page" : undefined}
                 className={cn(
                   "flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13px] transition",
                   isActive(item.href)

@@ -97,7 +97,7 @@ export default function ApprovalsPage() {
 
       <PageBody className="space-y-6">
         {sections.map((sec, i) => (
-          <section key={sec.id} className={cn("space-y-3", i > 0 && "border-t border-border pt-6")}>
+          <section id={`approval-${sec.id}`} key={sec.id} className={cn("space-y-3", i > 0 && "border-t border-border pt-6")}>
             {sec.node}
           </section>
         ))}

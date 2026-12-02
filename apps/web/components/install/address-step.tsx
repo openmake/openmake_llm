@@ -82,7 +82,7 @@ export function AddressStep({
         <Textarea
           id={`${fieldId}-address`}
           rows={2}
-          autoFocus
+          autoFocus={!onClose}
           spellCheck={false}
           autoCapitalize="off"
           autoCorrect="off"

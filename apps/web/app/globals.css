@@ -1,4 +1,24 @@
+@layer reset, theme, base, astryx-base, astryx-theme, components, utilities;
+
 @import "tailwindcss";
+@import "@astryxdesign/core/astryx.css";
+@import "@astryxdesign/theme-neutral/theme.css";
+
+/* Astryx controls use the same palette and typography as the workspace. */
+html[data-astryx-theme="neutral"] {
+  --color-accent: var(--accent);
+  --color-accent-muted: var(--accent-soft);
+  --color-text-accent: var(--accent);
+  --color-icon-accent: var(--accent);
+  --color-on-accent: var(--accent-fg);
+  --color-background-body: var(--bg);
+  --color-background-surface: var(--surface);
+  --color-background-popover: var(--surface);
+  --color-text-primary: var(--fg);
+  --color-text-secondary: var(--muted);
+  --font-family-body: var(--sans);
+  --font-family-heading: var(--display);
+}
 
 /* =========================================================================
    Instrument 디자인 토큰 — 라이트 퍼스트 · 코발트 단일 프라이머리 · 시안 보조

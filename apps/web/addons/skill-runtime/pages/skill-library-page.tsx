@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
+import { useRouter } from "next/navigation";
 import {
   Library,
   Plus,
@@ -12,26 +12,25 @@ import {
   Trash2,
   X,
   Star,
-  GitBranch,
   Cpu,
   Loader2,
   Download,
-  ClipboardCheck,
 } from "lucide-react";
 import {
   Button,
   Badge,
-  PageHeader,
-  PageBody,
   Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
   useFocusTrap,
 } from "@/components/ui/primitives";
-import { AgentsTabs } from "@/components/hub-tabs";
-import { InstallDialog } from "@/components/install/install-dialog";
 import { cn } from "@/lib/utils";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { ApiClient, csrfHeaders } from "@/lib/api-client";
 import { CATEGORY_KEYS, type Translate } from "@/lib/skill-categories";
+import { extensionWorkspacePath, matchesExtensionSearch } from "@/lib/extensions-workspace";
+import type { ExtensionWorkspacePanelProps } from "../../types";
 import { SkillRevisionsPanel } from "../components/skill-revisions-panel";
 
 /* ── 카테고리 라벨 (id → i18n 키) ──────────────────────────── */
@@ -90,7 +89,7 @@ function categoryLabel(t: Translate, id: string): string {
 }
 
 const ALL = "all";
-const TAB_ACTIVE = "active";
+const SKILL_PAGE_SIZE = 200;
 
 /* ── 오버레이 모달 컴포넌트 ──────────────────────────────── */
 function Modal({
@@ -479,33 +478,51 @@ function SkillCard({
 }
 
 /* ── 메인 페이지 ──────────────────────────────────────────── */
-export function SkillLibraryPage() {
+export function SkillWorkspacePanel({ view, query, itemId, edit, refreshKey, onRefresh, onInstall }: ExtensionWorkspacePanelProps) {
   const t = useTranslations("skillLibrary");
+  const workspaceText = useTranslations("extensionWorkspace");
   const router = useRouter();
   const [skills, setSkills] = useState<Skill[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [active, setActive] = useState<string>(ALL);
-  const [tab, setTab] = useState<string>(TAB_ACTIVE);
   const [assignedIds, setAssignedIds] = useState<Set<string>>(new Set());
 
   // 모달 상태
   const [showCreate, setShowCreate] = useState(false);
   const [showUpload, setShowUpload] = useState(false);
   const [showAutoCreate, setShowAutoCreate] = useState(false);
-  const [uploaded, setUploaded] = useState<{ name: string; content: string } | null>(null);
-  const [showInstall, setShowInstall] = useState(false);
   const [editingSkill, setEditingSkill] = useState<Skill | null>(null);
 
-  const loadSkills = useCallback(async () => {
+  const loadSkills = useCallback(async (signal?: AbortSignal) => {
+    setLoadFailed(false);
+    setLoading(true);
     try {
-      const res = await ApiClient.get<SkillsResponse>("/api/agents/skills?limit=200");
-      setSkills((res?.data?.skills ?? []).map(mapSkill));
+      const params = new URLSearchParams({ limit: String(SKILL_PAGE_SIZE) });
+      let offset = 0;
+      // A deep link can point to a component outside the first page of the library.
+      for (;;) {
+        if (offset) params.set("offset", String(offset));
+        const res = await ApiClient.get<SkillsResponse>(`/api/agents/skills?${params}`, { signal });
+        if (signal?.aborted) return;
+        const page = res?.data?.skills ?? [];
+        if (!itemId) {
+          setSkills(page.map(mapSkill));
+          break;
+        }
+        const match = page.find((skill) => skill.id === itemId);
+        offset += page.length;
+        if (match || !page.length || offset >= (res?.data?.total ?? offset)) {
+          setSkills(match ? [mapSkill(match)] : []);
+          break;
+        }
+      }
     } catch {
-      // 401·네트워크 실패: 목업 폴백 유지
+      if (!signal?.aborted) setLoadFailed(true);
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
-  }, []);
+  }, [itemId]);
 
   const loadAssigned = useCallback(async () => {
     try {
@@ -518,13 +535,12 @@ export function SkillLibraryPage() {
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      await Promise.all([loadSkills(), loadAssigned()]);
-      if (cancelled) return;
-    })();
-    return () => { cancelled = true; };
-  }, [loadSkills, loadAssigned]);
+    if (view !== "installed") return;
+    const request = new AbortController();
+    void loadSkills(request.signal);
+    void loadAssigned();
+    return () => request.abort();
+  }, [loadSkills, loadAssigned, refreshKey, view]);
 
   const categories = useMemo(() => {
     const counts = new Map<string, number>();
@@ -532,7 +548,15 @@ export function SkillLibraryPage() {
     return Array.from(counts.entries()).map(([id, count]) => ({ id, label: categoryLabel(t, id), count }));
   }, [skills, t]);
 
-  const filtered = active === ALL ? skills : skills.filter((s) => s.category === active);
+  const searched = skills.filter((skill) => matchesExtensionSearch(query, skill.name, skill.description, skill.extensionName));
+  const filtered = itemId ? skills.filter((skill) => skill.id === itemId) :
+    active === ALL ? searched : searched.filter((skill) => skill.category === active);
+  const editorSkill = editingSkill ?? (edit && itemId ? filtered[0] : undefined);
+
+  function closeEditor() {
+    setEditingSkill(null);
+    if (edit) router.replace(extensionWorkspacePath({ type: "skill", item: itemId }), { scroll: false });
+  }
 
   async function handleDelete(skill: Skill) {
     if (!window.confirm(t("deleteConfirm", { name: skill.name }))) return;
@@ -566,123 +590,95 @@ export function SkillLibraryPage() {
     setShowCreate(false);
     setShowUpload(false);
     setShowAutoCreate(false);
-    setEditingSkill(null);
-    await loadSkills();
+    closeEditor();
+    onRefresh();
   }
 
   return (
     <>
-      <PageHeader
-        title={t("pageTitle")}
-        description={t("pageDescription")}
-        actions={
-          <>
-            {/* 구 Draft 탭 자리 — 승인은 /approvals 한 곳으로 모았다 (2026-08-25) */}
-            <Button variant="outline" size="sm" onClick={() => router.push("/approvals")}>
-              <ClipboardCheck className="h-4 w-4" />{t("approvalsButton")}
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => setShowUpload(true)}>
-              <Upload className="h-4 w-4" />{t("uploadButton")}
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => setShowInstall(true)}>
-              <GitBranch className="h-4 w-4" />{t("installButton")}
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => setShowAutoCreate(true)}>
-              <Cpu className="h-4 w-4" />{t("autoButton")}
-            </Button>
-            <Button size="sm" onClick={() => setShowCreate(true)}>
-              <Plus className="h-4 w-4" />{t("newButton")}
-            </Button>
-          </>
-        }
-      />
-      <AgentsTabs />
-
-      {/* 탭 */}
-      <div className="flex gap-4 border-b border-border px-6 pt-3">
-        {[{ id: TAB_ACTIVE, label: t("tabs.active") }].map((tabItem) => (
-          <button key={tabItem.id} onClick={() => setTab(tabItem.id)}
-            className={cn(
-              "pb-2 text-sm font-medium transition border-b-2",
-              tab === tabItem.id
-                ? "border-accent text-accent"
-                : "border-transparent text-muted hover:text-fg",
-            )}>
-            {tabItem.label}
-          </button>
-        ))}
-      </div>
-
-      <PageBody>
-        {(
-          <>
-            {/* 카테고리 필터 */}
-            <div className="mb-5 flex flex-wrap gap-2">
-              <FilterChip label={t("filterAll")} count={skills.length} active={active === ALL} onClick={() => setActive(ALL)} />
-              {categories.map((c) => (
-                <FilterChip key={c.id} label={c.label} count={c.count} active={active === c.id} onClick={() => setActive(c.id)} />
-              ))}
+      <Card>
+        <CardHeader><CardTitle>{workspaceText(view === "create" ? "createSkill" : "skill")}</CardTitle></CardHeader>
+        <CardContent>
+          {view === "create" ? (
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" onClick={() => setShowCreate(true)}>
+                <Plus className="h-4 w-4" />{t("newButton")}
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => setShowUpload(true)}>
+                <Upload className="h-4 w-4" />{t("uploadButton")}
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => setShowAutoCreate(true)}>
+                <Cpu className="h-4 w-4" />{t("autoButton")}
+              </Button>
             </div>
-
-            {loading ? (
-              <div className="grid place-items-center py-24 text-center">
-                <Library className="mb-3 h-8 w-8 animate-pulse text-faint" />
-                <p className="text-sm text-muted">{t("loading")}</p>
-              </div>
-            ) : filtered.length === 0 ? (
-              <div className="grid place-items-center py-24 text-center">
-                <Library className="mb-3 h-8 w-8 text-faint" />
-                <p className="text-sm font-medium text-fg-2">{t("emptyTitle")}</p>
-                <p className="mt-1 text-sm text-muted">{t("emptyDesc")}</p>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                {filtered.map((s) => (
-                  <SkillCard
-                    key={s.id}
-                    skill={s}
-                    assigned={assignedIds.has(s.id)}
-                    onEdit={setEditingSkill}
-                    onDelete={handleDelete}
-                    onToggleAssign={handleToggleAssign}
-                    onExport={handleExport}
-                  />
-                ))}
-              </div>
-            )}
-          </>
-        )}
-      </PageBody>
+          ) : (
+            <>
+              {!itemId && categories.length > 0 && (
+                <div className="mb-5 flex flex-wrap gap-2">
+                  <FilterChip label={t("filterAll")} count={searched.length} active={active === ALL} onClick={() => setActive(ALL)} />
+                  {categories.map((c) => (
+                    <FilterChip key={c.id} label={c.label} count={searched.filter((skill) => skill.category === c.id).length} active={active === c.id} onClick={() => setActive(c.id)} />
+                  ))}
+                </div>
+              )}
+              {loading ? (
+                <div className="grid place-items-center py-24 text-center">
+                  <Library className="mb-3 h-8 w-8 animate-pulse text-faint" />
+                  <p className="text-sm text-muted">{t("loading")}</p>
+                </div>
+              ) : loadFailed ? (
+                <p role="alert" className="text-sm text-danger">
+                  {workspaceText("loadFailed")}{" "}
+                  <button type="button" className="underline" onClick={() => void loadSkills()}>{workspaceText("retry")}</button>
+                </p>
+              ) : filtered.length === 0 ? (
+                <div className="grid place-items-center py-24 text-center">
+                  <Library className="mb-3 h-8 w-8 text-faint" />
+                  <p className="text-sm font-medium text-fg-2">{itemId ? workspaceText("itemMissing") : query ? workspaceText("noMatches") : t("emptyTitle")}</p>
+                  {!itemId && !query && <p className="mt-1 text-sm text-muted">{t("emptyDesc")}</p>}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                  {filtered.map((s) => (
+                    <SkillCard
+                      key={s.id}
+                      skill={s}
+                      assigned={assignedIds.has(s.id)}
+                      onEdit={setEditingSkill}
+                      onDelete={handleDelete}
+                      onToggleAssign={handleToggleAssign}
+                      onExport={handleExport}
+                    />
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </CardContent>
+      </Card>
 
       {/* 모달들 */}
       <Modal open={showCreate} onClose={() => setShowCreate(false)} title={t("modal.create")}>
         <SkillForm onClose={() => setShowCreate(false)} onSaved={afterSave} />
       </Modal>
 
-      <Modal open={!!editingSkill} onClose={() => setEditingSkill(null)} title={t("modal.edit")}>
-        {editingSkill && (
+      <Modal open={!!editorSkill} onClose={closeEditor} title={t("modal.edit")}>
+        {editorSkill && (
           <>
-            <SkillForm initial={editingSkill} onClose={() => setEditingSkill(null)} onSaved={afterSave} />
-            <SkillRevisionsPanel skillId={editingSkill.id} onRestored={afterSave} />
+            <SkillForm initial={editorSkill} onClose={closeEditor} onSaved={afterSave} />
+            <SkillRevisionsPanel skillId={editorSkill.id} onRestored={afterSave} />
           </>
         )}
       </Modal>
 
       <Modal open={showUpload} onClose={() => setShowUpload(false)} title={t("modal.upload")}>
-        <UploadForm onClose={() => setShowUpload(false)} onFile={(file) => { setShowUpload(false); setUploaded(file); }} />
+        <UploadForm onClose={() => setShowUpload(false)} onFile={(file) => { setShowUpload(false); onInstall({ file }); }} />
       </Modal>
 
       <Modal open={showAutoCreate} onClose={() => setShowAutoCreate(false)} title={t("modal.autoCreate")}>
         <AutoCreateForm onClose={() => setShowAutoCreate(false)} onSaved={afterSave} />
       </Modal>
 
-      <InstallDialog open={showInstall} onClose={() => setShowInstall(false)} onApplied={() => void loadSkills()} />
-      <InstallDialog
-        open={uploaded !== null}
-        onClose={() => setUploaded(null)}
-        target={uploaded ? { file: uploaded } : undefined}
-        onApplied={() => void loadSkills()}
-      />
     </>
   );
 }
