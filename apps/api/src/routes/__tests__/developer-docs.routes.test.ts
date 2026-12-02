@@ -1,7 +1,7 @@
 import express from 'express';
 import request from 'supertest';
 import developerDocsRouter from '../developer-docs.routes';
-import { developerQuickStartCommands } from '../../../../../packages/shared-types/src/developer-quickstart';
+import { developerQuickStartCommands } from '@openmake/shared-types';
 
 describe('developer Quick Start', () => {
     const origin = 'http://localhost:3010';
