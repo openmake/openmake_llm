@@ -14,6 +14,7 @@ import {
   Badge,
   Button,
 } from "@/components/ui/primitives";
+import { ConfigTransfer } from "@/components/admin/config-transfer";
 import { AdminTabs } from "@/components/hub-tabs";
 import { BROWSER_SITE_POLICY_SETTING_KEY, BrowserSitePolicyEditor } from "@/components/admin/browser-site-policy-editor";
 import type { ApiSuccess } from "@openmake/shared-types";
@@ -292,6 +293,7 @@ export default function AdminSystemSettingsPage() {
 
       <p className="text-xs text-muted">{t("priorityNote")}</p>
       <SettingsHistory />
+      <ConfigTransfer />
         </div>
       </PageBody>
     </>

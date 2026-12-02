@@ -221,13 +221,33 @@ export class ApiKeyRepository extends BaseRepository {
 
     async recordApiKeyUsage(keyId: string, tokens: number): Promise<void> {
         await this.query(
-            `UPDATE user_api_keys 
-            SET total_requests = total_requests + 1, 
-                total_tokens = total_tokens + $1,
-                last_used_at = NOW()
-            WHERE id = $2`,
-            [tokens, keyId]
+            `WITH recorded AS (
+                 UPDATE user_api_keys
+                    SET total_requests = COALESCE(total_requests, 0) + 1,
+                        total_tokens = COALESCE(total_tokens, 0) + $2, last_used_at = NOW()
+                  WHERE id = $1 RETURNING id, last_used_at
+             )
+             INSERT INTO api_usage (date, api_key_id, requests, tokens)
+             SELECT (last_used_at AT TIME ZONE 'UTC')::date, id, 1, $2 FROM recorded
+             ON CONFLICT (date, api_key_id) DO UPDATE SET
+                 requests = COALESCE(api_usage.requests, 0) + EXCLUDED.requests,
+                 tokens = COALESCE(api_usage.tokens, 0) + EXCLUDED.tokens,
+                 updated_at = NOW()`,
+            [keyId, tokens],
         );
+    }
+
+    async getApiKeyDailyUsage(keyId: string, days: number): Promise<Array<{ date: string; requests: number; tokens: number }>> {
+        const result = await this.query<{ date: string; requests: number; tokens: number }>(
+            `SELECT to_char(date, 'YYYY-MM-DD') AS date, COALESCE(requests, 0) AS requests, COALESCE(tokens, 0) AS tokens
+               FROM api_usage
+              WHERE api_key_id = $1
+                AND date > (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date - $2::integer
+                AND date <= (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date
+              ORDER BY date`,
+            [keyId, days],
+        );
+        return result.rows;
     }
 
     async getApiKeyUsageStats(keyId: string): Promise<{

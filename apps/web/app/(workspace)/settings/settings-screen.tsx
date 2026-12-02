@@ -8,7 +8,6 @@ import {
   Settings,
   Bot,
   Brain,
-  Palette,
   Bell,
   ShieldCheck,
   Save,
@@ -16,7 +15,6 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import {
-  Badge,
   Button,
   Card,
   CardHeader,
@@ -32,7 +30,7 @@ import type { ApiSuccess } from "@openmake/shared-types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { enablePushSubscription, isPushRegistrationRejected, syncExistingPushSubscription } from "@/lib/push-subscribe";
 import { ApiClient, ApiError } from "@/lib/api-client";
-import { useAppStore } from "@/lib/store";
+import { isChatStyle, useAppStore, type ChatStyle } from "@/lib/store";
 import { fetchModels } from "@/lib/models-api";
 import { isFallbackStatus } from "@/lib/default-model-sync";
 import { cn } from "@/lib/utils";
@@ -51,7 +49,6 @@ import { useEnabledWebAddons } from "@/addons/registry";
 const BASE_TABS: { id: string; labelKey: string; icon: LucideIcon; order: number }[] = [
   { id: "general", labelKey: "tabs.general", icon: Settings, order: 10 },
   { id: "model", labelKey: "tabs.model", icon: Bot, order: 20 },
-  { id: "interface", labelKey: "tabs.interface", icon: Palette, order: 30 },
   { id: "notifications", labelKey: "tabs.notifications", icon: Bell, order: 40 },
   { id: "memory", labelKey: "tabs.memory", icon: Brain, order: 50 },
   { id: "privacy", labelKey: "tabs.privacy", icon: ShieldCheck, order: 70 },
@@ -64,6 +61,12 @@ const RESPONSE_STYLES = [
   { value: "default", labelKey: "responseStyles.default" },
   { value: "verbose", labelKey: "responseStyles.verbose" },
 ] as const;
+
+type SettingsScope = "model" | "memory" | "privacy";
+type Preferences = { defaultModel: string; responseStyle: ChatStyle; saveHistory: boolean; memoryLearning: boolean };
+type SavedPreferences = { userId: string; value: Preferences };
+type SavedInstructions = { userId: string; value: string };
+type SaveFeedback = { saving: boolean; error?: boolean; time?: string };
 
 const THEMES = [
   { value: "system", labelKey: "themes.system" },
@@ -155,10 +158,12 @@ function Segment<T extends string>({
   value,
   onChange,
   options,
+  disabled = false,
 }: {
   value: T;
   onChange: (v: T) => void;
   options: readonly { value: T; label: string }[];
+  disabled?: boolean;
 }) {
   return (
     <div className="inline-flex w-full rounded-md border border-border bg-surface-2 p-0.5">
@@ -166,6 +171,8 @@ function Segment<T extends string>({
         <button
           key={o.value}
           type="button"
+          disabled={disabled}
+          aria-pressed={o.value === value}
           onClick={() => onChange(o.value)}
           className={cn(
             "flex-1 rounded px-3 py-1.5 text-xs font-medium transition",
@@ -203,13 +210,11 @@ export default function SettingsPage() {
   // 뒤로가기/앞으로가기로 ?tab= 이 바뀌면 상태 동기화 (탭 클릭은 selectTab 이 URL 에 반영)
   useEffect(() => {
     const p = searchParams.get("tab");
-    if (p) setTab(p);
+    setTab(p ?? "general");
   }, [searchParams]);
   // 모르는 탭(꺼진 add-on 의 탭 포함)은 일반 탭으로 연다
   const activeTab = tabs.some((t) => t.id === tab) ? tab : "general";
   const addonTab = addonTabs.find((t) => t.id === activeTab);
-  // 행 단위로 즉시 저장하는 탭은 공용 저장 버튼이 그 탭의 내용을 저장하지 않아 숨긴다
-  const tabOwnsSaving = addonTab?.ownsSaving ?? false;
 
   // 일반 / 모델
   // 기본 모델 편집값은 화면 지역 상태(초기값 = 서버 선호) — store `selectedModel` 은 채팅이 보내는 값이라 저장 전엔
@@ -217,9 +222,8 @@ export default function SettingsPage() {
   // 채팅 반영은 저장 뒤 `["models"]` 재조회 → 서버 판정 → 컴포저(lib/default-model-sync)가 한다.
   const [draftModel, setDraftModel] = useState("default");
   const queryClient = useQueryClient();
-  // 응답 스타일 — composer 사이클 버튼과 동일한 store.style 을 단일 소스로 사용(영속화됨).
-  const responseStyle = useAppStore((s) => s.style);
-  const setResponseStyle = useAppStore((s) => s.setStyle);
+  // 계정 기본값의 편집은 채팅의 빠른 설정에 영향을 주지 않는다.
+  const [responseStyle, setResponseStyle] = useState<ChatStyle>("default");
   const setPrivacyPrefs = useAppStore((s) => s.setPrivacyPrefs);
   // 게스트(비로그인)는 기본 모델만 사용 가능 — 외부 provider(Ollama/OpenRouter)는 가입 이용자 전용.
   const isGuest = !useAppStore((s) => s.auth.currentUser);
@@ -280,11 +284,13 @@ export default function SettingsPage() {
   const [pwSaving, setPwSaving] = useState(false);
   const [pwMessage, setPwMessage] = useState<{ text: string; ok: boolean } | null>(null);
 
-  const [loading, setLoading] = useState(true);
-  // 설정 조회가 실패(429·네트워크)하면 화면은 기본값이다 — 그 상태로 저장하면 저장값을 덮어쓰므로 막는다.
-  const [loadFailed, setLoadFailed] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [savedAt, setSavedAt] = useState<string | null>(null);
+  const [savedPreferences, setSavedPreferences] = useState<SavedPreferences | null>(null);
+  const [savedInstructions, setSavedInstructions] = useState<SavedInstructions | null>(null);
+  const [preferencesError, setPreferencesError] = useState(false);
+  const [instructionsError, setInstructionsError] = useState(false);
+  const [feedback, setFeedback] = useState<Partial<Record<SettingsScope, SaveFeedback>>>({});
+  const prefs = savedPreferences?.userId === currentUserIdForModels ? savedPreferences.value : null;
+  const instructions = savedInstructions?.userId === currentUserIdForModels ? savedInstructions.value : null;
   const [exporting, setExporting] = useState(false);
   // 동의(consent) 상태 + 철회/재동의
   const [consents, setConsents] = useState<{ type: string; granted: boolean; version: string; locale?: string }[]>([]);
@@ -403,46 +409,44 @@ export default function SettingsPage() {
     }
   }
 
-  // custom-instructions + preferences 서버 로드 (language 는 NEXT_LOCALE 쿠키로 별도 처리)
   useEffect(() => {
-    let alive = true;
-    (async () => {
-      try {
-        const res = await ApiClient.get<
-          ApiSuccess<{ customInstructions: string | null }>
-        >("/api/users/me/custom-instructions");
-        const ci = res?.data?.customInstructions;
-        if (alive && typeof ci === "string") setCustomInstructions(ci);
-      } catch {
-        // 비로그인/네트워크 실패 — 빈 값 유지, 저장은 막는다
-        if (alive) setLoadFailed(true);
-      }
-      try {
-        const pres = await ApiClient.get<ApiSuccess<{ preferences: Record<string, unknown> }>>(
-          "/api/users/me/preferences",
-        );
-        const p = pres?.data?.preferences ?? {};
-        if (alive) {
-          if (typeof p.defaultModel === "string") setDraftModel(p.defaultModel);
-          if (p.responseStyle === "concise" || p.responseStyle === "default" || p.responseStyle === "verbose")
-            setResponseStyle(p.responseStyle);
-          const sh = typeof p.saveHistory === "boolean" ? p.saveHistory : true;
-          const ml = typeof p.memoryLearning === "boolean" ? p.memoryLearning : true;
-          setSaveHistory(sh);
-          setMemoryLearning(ml);
-          setPrivacyPrefs({ saveHistory: sh, memoryLearning: ml });
-        }
-      } catch {
-        // 실패 — 기본값 유지, 저장은 막는다
-        if (alive) setLoadFailed(true);
-      } finally {
-        if (alive) setLoading(false);
-      }
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [setResponseStyle, setPrivacyPrefs]);
+    setSavedPreferences(null);
+    setSavedInstructions(null);
+    setPreferencesError(false);
+    setInstructionsError(false);
+    setFeedback({});
+    if (!currentUserIdForModels) return;
+    const userId = currentUserIdForModels;
+    const controller = new AbortController();
+    const options = { signal: controller.signal };
+    void ApiClient.get<ApiSuccess<{ customInstructions: string | null }>>("/api/users/me/custom-instructions", options)
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        const value = res.data?.customInstructions ?? "";
+        setCustomInstructions(value);
+        setSavedInstructions({ userId, value });
+      })
+      .catch(() => { if (!controller.signal.aborted) setInstructionsError(true); });
+
+    void ApiClient.get<ApiSuccess<{ preferences: Record<string, unknown> }>>("/api/users/me/preferences", options)
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        const p = res.data?.preferences ?? {};
+        const value: Preferences = {
+          defaultModel: typeof p.defaultModel === "string" ? p.defaultModel : "default",
+          responseStyle: isChatStyle(p.responseStyle) ? p.responseStyle : "default",
+          saveHistory: typeof p.saveHistory === "boolean" ? p.saveHistory : true,
+          memoryLearning: typeof p.memoryLearning === "boolean" ? p.memoryLearning : true,
+        };
+        setDraftModel(value.defaultModel);
+        setResponseStyle(value.responseStyle);
+        setSaveHistory(value.saveHistory);
+        setMemoryLearning(value.memoryLearning);
+        setSavedPreferences({ userId, value });
+      })
+      .catch(() => { if (!controller.signal.aborted) setPreferencesError(true); });
+    return () => controller.abort();
+  }, [currentUserIdForModels]);
 
   // 동의(consent) 상태 로드
   useEffect(() => {
@@ -461,29 +465,74 @@ export default function SettingsPage() {
     };
   }, []);
 
-  async function handleSave() {
-    setSaving(true);
-    try {
-      const trimmed = customInstructions.trim();
-      await ApiClient.put("/api/users/me/custom-instructions", {
-        customInstructions: trimmed.length > 0 ? trimmed : null,
-      });
-      // defaultModel/responseStyle/개인정보 영속화 (language 는 NEXT_LOCALE 쿠키, 테마는 next-themes).
-      await ApiClient.put("/api/users/me/preferences", {
-        defaultModel: draftModel,
-        responseStyle,
-        saveHistory,
-        memoryLearning,
-      });
-      // 개인정보 설정은 채팅 WS 메시지로 전송돼 즉시 적용되도록 store 에 반영.
-      setPrivacyPrefs({ saveHistory, memoryLearning });
-      void queryClient.invalidateQueries({ queryKey: ["models"] });
-      setSavedAt(new Date().toLocaleTimeString(bcp47));
-    } catch {
-      setSavedAt(null);
-    } finally {
-      setSaving(false);
+  const modelPatch: Partial<Preferences> = {};
+  if (prefs && draftModel !== prefs.defaultModel) modelPatch.defaultModel = draftModel;
+  if (prefs && responseStyle !== prefs.responseStyle) modelPatch.responseStyle = responseStyle;
+  const patches = {
+    model: modelPatch,
+    memory: prefs && memoryLearning !== prefs.memoryLearning ? { memoryLearning } : {},
+    privacy: prefs && saveHistory !== prefs.saveHistory ? { saveHistory } : {},
+  };
+  const instructionDraft = customInstructions.trim();
+  const instructionChanged = instructions !== null && instructionDraft !== instructions.trim();
+
+  async function handleSave(scope: SettingsScope) {
+    const userId = currentUserIdForModels;
+    if (!userId || feedback[scope]?.saving) return;
+    const patch: Partial<Preferences> = patches[scope];
+    const operations: Promise<void>[] = [];
+    const isCurrentUser = () => useAppStore.getState().auth.currentUser?.id === userId;
+    const shouldSaveInstructions = scope === "model" && instructionChanged;
+    if (!shouldSaveInstructions && !Object.keys(patch).length) return;
+
+    setFeedback((state) => ({ ...state, [scope]: { saving: true } }));
+    if (shouldSaveInstructions) {
+      operations.push(ApiClient.put("/api/users/me/custom-instructions", { customInstructions: instructionDraft || null })
+        .then(() => {
+          if (isCurrentUser()) setSavedInstructions({ userId, value: instructionDraft });
+        }));
     }
+    if (Object.keys(patch).length) {
+      operations.push(ApiClient.put("/api/users/me/preferences", patch).then(() => {
+        if (!isCurrentUser()) return;
+        setSavedPreferences((saved) => saved?.userId === userId ? { userId, value: { ...saved.value, ...patch } } : saved);
+        if (patch.defaultModel !== undefined) void queryClient.invalidateQueries({ queryKey: ["models"] });
+        if (patch.responseStyle !== undefined) useAppStore.getState().setStyle(patch.responseStyle);
+        if (patch.saveHistory !== undefined || patch.memoryLearning !== undefined) {
+          setPrivacyPrefs({
+            ...(patch.saveHistory !== undefined ? { saveHistory: patch.saveHistory } : {}),
+            ...(patch.memoryLearning !== undefined ? { memoryLearning: patch.memoryLearning } : {}),
+          });
+        }
+      }));
+    }
+
+    const results = await Promise.allSettled(operations);
+    if (!isCurrentUser()) return;
+    const error = results.some((result) => result.status === "rejected");
+    setFeedback((state) => ({
+      ...state,
+      [scope]: { saving: false, error, time: error ? undefined : new Date().toLocaleTimeString(bcp47) },
+    }));
+  }
+
+  function saveControls(scope: SettingsScope) {
+    if (!currentUserIdForModels) return null;
+    const status = feedback[scope];
+    const changed = Object.keys(patches[scope]).length > 0 || (scope === "model" && instructionChanged);
+    return (
+      <div className="flex flex-wrap items-center justify-end gap-3 py-4">
+        {(preferencesError || (scope === "model" && instructionsError)) && (
+          <span role="alert" className="text-xs text-danger">{tSettings("loadFailedSaveBlocked")}</span>
+        )}
+        {status?.error && <span role="alert" className="text-xs text-danger">{tSettings("saveFailed")}</span>}
+        {status?.time && <span role="status" className="text-xs text-muted">{tSettings("savedAt", { time: status.time })}</span>}
+        <Button onClick={() => void handleSave(scope)} disabled={status?.saving || !changed}>
+          {status?.saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+          {tSettings("saveButton")}
+        </Button>
+      </div>
+    );
   }
 
   async function handleExport() {
@@ -577,26 +626,7 @@ export default function SettingsPage() {
       <PageHeader
         title={tSettings("pageTitle")}
         description={tSettings("pageDescription")}
-        actions={
-          <div className="flex items-center gap-3">
-            {loadFailed && !tabOwnsSaving && (
-              <span className="text-xs text-danger">{tSettings("loadFailedSaveBlocked")}</span>
-            )}
-            {savedAt && (
-              <span className="text-xs text-muted">{tSettings("savedAt", { time: savedAt })}</span>
-            )}
-            {!tabOwnsSaving && (
-              <Button onClick={handleSave} disabled={saving || loading || loadFailed}>
-                {saving ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Save className="h-4 w-4" />
-                )}
-                {tSettings("saveButton")}
-              </Button>
-            )}
-          </div>
-        }
+
       />
 
       <PageBody className="flex flex-col gap-6 lg:flex-row">
@@ -649,6 +679,19 @@ export default function SettingsPage() {
                       )}
                     />
                   </FieldRow>
+                  <FieldRow
+                    title={tSettings("theme.title")}
+                    description={tSettings("theme.description")}
+                  >
+                    <Select
+                      value={theme}
+                      onChange={setTheme}
+                      options={THEMES.map((th) => ({
+                        value: th.value,
+                        label: tSettings(th.labelKey),
+                      }))}
+                    />
+                  </FieldRow>
                 </CardContent>
               </Card>
             )}
@@ -675,7 +718,7 @@ export default function SettingsPage() {
                           {tSettings("guestModelNotice")}
                         </p>
                       </div>
-                    ) : allModels.length ? (
+                    ) : prefs && allModels.length ? (
                       <div className="flex flex-col gap-1.5">
                         <ModelPicker
                           models={allModels}
@@ -698,21 +741,9 @@ export default function SettingsPage() {
                     ) : (
                       <Select
                         value=""
-                        onChange={setDraftModel}
+                        onChange={() => {}}
                         options={[{ value: "", label: tSettings("modelLoading") }]}
                       />
-                    )}
-                  </FieldRow>
-                  <FieldRow
-                    title={tSettings("imageGeneration.title")}
-                    description={tSettings("imageGeneration.description")}
-                  >
-                    {modelsData?.imageModel ? (
-                      <Badge tone="neutral">
-                        <span className="font-mono">{modelsData.imageModel}</span>
-                      </Badge>
-                    ) : (
-                      <span className="text-sm text-muted">{tSettings("notConfigured")}</span>
                     )}
                   </FieldRow>
                   <FieldRow
@@ -721,6 +752,7 @@ export default function SettingsPage() {
                   >
                     <Segment
                       value={responseStyle}
+                      disabled={!prefs}
                       onChange={setResponseStyle}
                       options={RESPONSE_STYLES.map((s) => ({
                         value: s.value,
@@ -736,7 +768,8 @@ export default function SettingsPage() {
                       {tSettings("customInstructions.description")}
                     </p>
                     <Textarea
-                      value={customInstructions}
+                      value={instructions === null ? "" : customInstructions}
+                      disabled={instructions === null}
                       onChange={(e) =>
                         setCustomInstructions(
                           e.target.value.slice(0, CUSTOM_INSTRUCTIONS_MAX),
@@ -753,34 +786,12 @@ export default function SettingsPage() {
                       })}
                     </p>
                   </div>
+                  {saveControls("model")}
                 </CardContent>
               </Card>
               <ProviderKeysSection />
               <ModelAssignmentsSection scope="user" />
               </>
-            )}
-
-            {activeTab === "interface" && (
-              <Card>
-                <CardHeader>
-                  <CardTitle>{tSettings("tabs.interface")}</CardTitle>
-                </CardHeader>
-                <CardContent className="py-0">
-                  <FieldRow
-                    title={tSettings("theme.title")}
-                    description={tSettings("theme.description")}
-                  >
-                    <Select
-                      value={theme}
-                      onChange={setTheme}
-                      options={THEMES.map((th) => ({
-                        value: th.value,
-                        label: tSettings(th.labelKey),
-                      }))}
-                    />
-                  </FieldRow>
-                </CardContent>
-              </Card>
             )}
 
             {activeTab === "notifications" && (
@@ -805,6 +816,7 @@ export default function SettingsPage() {
                       <div className="flex flex-col items-end gap-1">
                         <div className="flex items-center gap-2">
                           <Toggle
+                            label={tSettings("pushAlerts.title")}
                             checked={pushAlerts}
                             disabled={pushLoading}
                             onChange={(v) => void handlePushToggle(v)}
@@ -826,7 +838,28 @@ export default function SettingsPage() {
               </Card>
             )}
 
-            {activeTab === "memory" && <MemorySection />}
+            {activeTab === "memory" && (
+              <>
+                <Card>
+                  <CardHeader><CardTitle>{tSettings("memoryLearning.title")}</CardTitle></CardHeader>
+                  <CardContent className="py-0">
+                  <FieldRow
+                    title={tSettings("memoryLearning.title")}
+                    description={tSettings("memoryLearning.description")}
+                  >
+                    <Toggle
+                      checked={memoryLearning}
+                      disabled={!prefs}
+                      label={tSettings("memoryLearning.title")}
+                      onChange={setMemoryLearning}
+                    />
+                  </FieldRow>
+                    {saveControls("memory")}
+                  </CardContent>
+                </Card>
+                <MemorySection />
+              </>
+            )}
 
 
             {addonTab && <addonTab.Component />}
@@ -838,19 +871,10 @@ export default function SettingsPage() {
                 </CardHeader>
                 <CardContent className="py-0">
                   <FieldRow
-                    title={tSettings("memoryLearning.title")}
-                    description={tSettings("memoryLearning.description")}
-                  >
-                    <Toggle
-                      checked={memoryLearning}
-                      onChange={setMemoryLearning}
-                    />
-                  </FieldRow>
-                  <FieldRow
                     title={tSettings("saveHistory.title")}
                     description={tSettings("saveHistory.descriptionPrivacy")}
                   >
-                    <Toggle checked={saveHistory} onChange={setSaveHistory} />
+                    <Toggle checked={saveHistory} disabled={!prefs} label={tSettings("saveHistory.title")} onChange={setSaveHistory} />
                   </FieldRow>
                   <FieldRow
                     title={tSettings("dataExport.title")}
@@ -889,6 +913,7 @@ export default function SettingsPage() {
                   {consents.length > 0 && (
                     <p className="pb-3 pt-1 text-xs text-muted">{tSettings("consent.note")}</p>
                   )}
+                  {saveControls("privacy")}
                 </CardContent>
               </Card>
             )}
@@ -962,8 +987,10 @@ function Toggle({
   checked,
   onChange,
   disabled = false,
+  label,
 }: {
   checked: boolean;
+  label?: string;
   onChange: (v: boolean) => void;
   disabled?: boolean;
 }) {
@@ -971,6 +998,7 @@ function Toggle({
     <button
       type="button"
       role="switch"
+      aria-label={label}
       aria-checked={checked}
       disabled={disabled}
       onClick={() => onChange(!checked)}

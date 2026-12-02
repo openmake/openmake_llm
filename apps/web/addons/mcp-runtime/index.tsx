@@ -5,7 +5,6 @@
  */
 import { Boxes, Server } from "lucide-react";
 import { ApiClient } from "@/lib/api-client";
-import { extensionWorkspacePath } from "@/lib/extensions-workspace";
 import type { ExtensionWorkspacePanelProps, WebAddon } from "../types";
 import { ConnectorsSection } from "./components/connectors-section";
 import { McpDrafts } from "./components/mcp-drafts";
@@ -17,10 +16,9 @@ function McpWorkspacePanel(props: ExtensionWorkspacePanelProps) {
 
 export const mcpRuntimeAddon: WebAddon = {
   id: "mcp-runtime",
-  // 관리자 허브 — 모니터링은 평가(60)와 감사 로그(70) 사이, 카탈로그는 알림(80)과 모델 역할(90) 사이(종전 자리)
   hubTabs: [
-    { hub: "admin", href: "/admin/mcp-monitoring", labelKey: "nav.items.mcpMonitoring", order: 65 },
-    { hub: "admin", href: "/admin/mcp-catalog", labelKey: "nav.items.mcpCatalogAdmin", order: 85 },
+    { hub: "admin", adminSection: "health", href: "/admin/mcp-monitoring", labelKey: "nav.items.mcpMonitoring", order: 40 },
+    { hub: "admin", adminSection: "ai", href: "/admin/mcp-catalog", labelKey: "nav.items.mcpCatalogAdmin", order: 24 },
   ],
   // 승인함 — 스킬(20) 다음, Custom Agent(40) 앞. 승인 후 연결되어야 채팅에서 도구로 쓰인다
   approvalSections: [
@@ -40,6 +38,6 @@ export const mcpRuntimeAddon: WebAddon = {
   extensionWorkspace: { type: "mcp", views: ["installed", "discover"], Component: McpWorkspacePanel },
   // 관리자 대시보드 — 시스템(10) 앞
   adminQuickLinks: [
-    { href: extensionWorkspacePath({ view: "discover", source: "templates" }), order: 5, titleKey: "admin.quickLinks.models.title", descKey: "admin.quickLinks.models.desc", Icon: Boxes },
+    { href: "/admin/mcp-catalog", order: 5, titleKey: "admin.quickLinks.mcpCatalog.title", descKey: "admin.quickLinks.mcpCatalog.desc", Icon: Boxes },
   ],
 };

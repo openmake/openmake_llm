@@ -29,7 +29,6 @@ import { getLifecycleSupervisor } from '../lifecycle-supervisor';
 import { createPinnedFetch } from '../../../security/ssrf-guard';
 import { extensionRemoteMcpEnabled, EXTENSION_REMOTE_MCP_CODES } from '../../../runtime-ports/extension-remote-mcp';
 import { canStartStopServer } from './mcp-visibility';
-import { MCP_SETTINGS_PATH } from '../../../config/mcp-oauth';
 import { buildCimdDocument, MCP_OAUTH_CIMD_CACHE_MAX_AGE_SEC, MCP_OAUTH_CIMD_ROUTE } from '../oauth-cimd';
 import { classifyConnectError } from '../connect-error';
 import { McpSignInError, signInError } from '../sign-in-error';
@@ -41,7 +40,8 @@ export const mcpOAuthRouter = Router();
 /** 리디렉트 목적지 — 결과와 서버명을 쿼리로 싣는다 (상대경로라 open-redirect 없음) */
 function returnTo(result: 'ok' | 'error', extra: Record<string, string> = {}): string {
     const q = new URLSearchParams({ mcpOauth: result, ...extra });
-    return `${MCP_SETTINGS_PATH}&${q.toString()}`;
+    q.set("type", "mcp");
+    return `/extensions?${q.toString()}`;
 }
 
 /**
@@ -105,7 +105,12 @@ mcpOAuthRouter.get('/oauth/callback', requireAuth, asyncHandler(async (req: Requ
     const iss = typeof req.query.iss === 'string' ? req.query.iss : undefined; // 발급자(RFC 9207) — SDK 가 대조한다
     const state = typeof req.query.state === 'string' ? req.query.state : '';
     const providerError = typeof req.query.error === 'string' ? req.query.error : '';
-    if (providerError) { res.redirect(returnTo('error', { reason: providerError.slice(0, 64) })); return; }
+    if (providerError) {
+        const denied = state ? await consumeMcpOAuthState(state) : null;
+        const item = denied && denied.userId === String(req.user?.id ?? '') ? denied.serverId : null;
+        res.redirect(returnTo('error', { reason: providerError.slice(0, 64), ...(item ? { item } : {}) }));
+        return;
+    }
     if (!code || !state) { res.redirect(returnTo('error', { reason: 'missing_code_or_state' })); return; }
 
     const record = await consumeMcpOAuthState(state);
@@ -115,7 +120,7 @@ mcpOAuthRouter.get('/oauth/callback', requireAuth, asyncHandler(async (req: Requ
 
     const repo = new McpCatalogRepository(getUnifiedDatabase().getPool());
     const server = await repo.getServerById(record.serverId);
-    if (!server?.url) { res.redirect(returnTo('error', { reason: 'server_not_found' })); return; }
+    if (!server?.url) { res.redirect(returnTo('error', { reason: 'server_not_found', item: record.serverId })); return; }
 
     try {
         const provider = new McpOAuthProvider({ serverId: server.id, userId: record.userId });
@@ -132,11 +137,11 @@ mcpOAuthRouter.get('/oauth/callback', requireAuth, asyncHandler(async (req: Requ
             await supervisor.spawnUserServer(record.userId, server.id).catch((e: unknown) =>
                 logger.warn(`OAuth 후 재연결 실패 s=${server.id}: ${classifyConnectError(e).message}`));
         }
-        res.redirect(returnTo('ok', { server: server.name }));
+        res.redirect(returnTo('ok', { item: server.id, server: server.name }));
     } catch (e) {
         const c = classifyConnectError(e);
         logger.warn(`OAuth 토큰 교환 실패 s=${server.id} u=${record.userId} [${c.code}] ${c.message}`);
-        res.redirect(returnTo('error', { reason: e instanceof IssuerMismatchError ? 'issuer_mismatch' : 'token_exchange_failed', server: server.name }));
+        res.redirect(returnTo('error', { reason: e instanceof IssuerMismatchError ? 'issuer_mismatch' : 'token_exchange_failed', item: server.id, server: server.name }));
     }
 }));
 

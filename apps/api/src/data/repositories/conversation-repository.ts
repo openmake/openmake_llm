@@ -107,21 +107,6 @@ export class ConversationRepository extends BaseRepository {
         return result.rows;
     }
 
-    /** 본인 모델별 토큰 합계 + 요청 수(assistant 메시지 수) */
-    async getUserModelUsage(userId: string): Promise<Array<{ model: string; tokens: string; requests: string }>> {
-        const result = await this.query<{ model: string; tokens: string; requests: string }>(
-            `SELECT COALESCE(m.model, 'default') AS model,
-                    COALESCE(SUM(m.tokens), 0) AS tokens,
-                    COUNT(*) FILTER (WHERE m.role = 'assistant') AS requests
-             FROM conversation_messages m
-             JOIN conversation_sessions s ON m.session_id = s.id
-             WHERE s.user_id = $1
-             GROUP BY 1`,
-            [userId]
-        );
-        return result.rows;
-    }
-
     /**
      * 본인 토큰 사용량 기간 버킷 집계 — 가상 비용 환산(usage /cost)용.
      *

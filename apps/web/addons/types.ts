@@ -153,7 +153,7 @@ export interface ApprovalSectionExtension {
   /** next-intl 전체 키 */
   titleKey: string;
   hintKey: string;
-  Component: ComponentType<{ onRefreshAction: () => void }>;
+  Component: ComponentType<{ onRefreshAction: () => void; targetId?: string }>;
   /**
    * 사이드바 승인 배지에 더할 대기 건수. 요청은 `redirectOnUnauthorized: false` 로 보내 인증 만료를 ApiError(401)로 던진다 —
    * 사이드바가 그 신호로 로그인 상태를 다시 맞춘다(삼키면 만료 탭이 폴링을 멈추지 않는다).
@@ -213,17 +213,17 @@ export interface SlashMenuExtension {
 }
 
 /** 허브 탭 바(components/hub-tabs.tsx) — 허브 이름은 Base 가 정한다 */
-export type HubId = "history" | "agents" | "developer" | "admin";
+export type AdminNavigationSection = "overview" | "usage" | "health" | "ai" | "tasks" | "accounts" | "system";
+export type HubId = "history" | "developer" | "admin";
 
 /** 허브 탭 바에 add-on 화면(보통 `pages.ts` 에 등록한 URL)을 끼운다. 꺼진 add-on 의 탭은 보이지 않는다 */
-export interface HubTabExtension {
-  hub: HubId;
+export type HubTabExtension = {
   href: string;
   /** next-intl 전체 키(예: "pageTabs.research") */
   labelKey: string;
   /** Base 탭은 10 단위(10·20·30…) — 그 사이 값으로 위치를 정한다 */
   order: number;
-}
+} & ({ hub: Exclude<HubId, "admin"> } | { hub: "admin"; adminSection: AdminNavigationSection });
 
 /** add-on 화면 렌더 입력 — 경로는 `path` 뒤의 조각만, 쿼리는 Next 의 searchParams 그대로 */
 export interface WebAddonPageProps {

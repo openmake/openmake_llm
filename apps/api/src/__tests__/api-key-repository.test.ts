@@ -237,7 +237,7 @@ describe('ApiKeyRepository', () => {
 
             expect(mockPool.query).toHaveBeenCalledWith(
                 expect.stringContaining('total_requests'),
-                [100, 'key-1']
+                ['key-1', 100]
             );
         });
     });

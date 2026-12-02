@@ -1019,6 +1019,40 @@
         }
       }
     },
+    "/api/v1/usage/daily": {
+      "get": {
+        "tags": [
+          "API Keys"
+        ],
+        "summary": "API Key 일별 사용량",
+        "description": "현재 키에 대해 UTC 기준으로 기록된 일별 사용량(daily)과 기간 합계(period_usage)를 반환합니다. 기존 usage 필드는 누적 통계입니다. 토큰 합계는 기록된 토큰만 포함합니다.",
+        "security": [
+          {
+            "apiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 365,
+              "default": 7
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "일별·기간 사용량 및 누적 통계"
+          },
+          "401": {
+            "description": "API Key 인증 필요"
+          }
+        }
+      }
+    },
     "/api/health": {
       "get": {
         "tags": [

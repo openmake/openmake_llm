@@ -22,6 +22,7 @@ import { asyncHandler } from '../utils/error-handler';
 import { success, badRequest, notFound } from '../utils/api-response';
 import { getPool } from '../data/models/unified-database';
 import { OrganizationRepository } from '../data/repositories/organization-repository';
+import { extensionOrgDeploymentModesEnabled } from '../config/extension-org-deployment';
 import { clearOrgMembershipCache } from '../services/org/membership-cache';
 
 const slugSchema = z.string().trim().min(2).max(64).regex(/^[a-z0-9][a-z0-9-]*$/, 'slug 는 소문자·숫자·하이픈');
@@ -35,7 +36,7 @@ adminOrganizationsRouter.use('/organizations', requireAuth, requireAdmin);
 const repo = (): OrganizationRepository => new OrganizationRepository(getPool());
 
 adminOrganizationsRouter.get('/organizations', asyncHandler(async (_req: Request, res: Response) => {
-    res.json(success({ organizations: await repo().list() }));
+    res.json(success({ organizations: await repo().list(), extensionDeploymentsEnabled: extensionOrgDeploymentModesEnabled() }));
 }));
 
 adminOrganizationsRouter.post('/organizations', validate(createSchema), asyncHandler(async (req: Request, res: Response) => {

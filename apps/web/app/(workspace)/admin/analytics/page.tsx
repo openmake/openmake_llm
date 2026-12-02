@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { SystemTokenMonitor } from "@/components/admin/system-token-monitor";
 import { useTranslations } from "next-intl";
 import { LineChart } from "lucide-react";
 import {
@@ -42,13 +43,6 @@ function modelBar(name: string): string {
   return MODEL_BAR[key ?? "auto"];
 }
 
-function fmtTokens(n: number): string {
-  if (n >= 1e9) return `${(n / 1e9).toFixed(1)}B`;
-  if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
-  if (n >= 1e3) return `${(n / 1e3).toFixed(1)}K`;
-  return String(n);
-}
-
 const PERIOD_DAYS: Record<Period, number> = { "7d": 7, "30d": 30, "90d": 90 };
 const WEEKDAY_KEYS = ["weekday.0", "weekday.1", "weekday.2", "weekday.3", "weekday.4", "weekday.5", "weekday.6"];
 
@@ -82,7 +76,6 @@ export default function AdminAnalyticsPage() {
   const [period, setPeriod] = useState<Period>("7d");
   // 실데이터 오버레이 (가능한 지표만): null 이면 "—"
   const [liveUsers, setLiveUsers] = useState<string | null>(null);
-  const [liveTokens, setLiveTokens] = useState<string | null>(null);
   // 실데이터 차트: null 이면 빈 상태
   const [liveDaily, setLiveDaily] = useState<{ label: string; value: number }[] | null>(null);
   const [liveModels, setLiveModels] = useState<{ name: string; pct: number; color: string }[] | null>(null);
@@ -101,18 +94,9 @@ export default function AdminAnalyticsPage() {
     let alive = true;
     (async () => {
       try {
-        const [us, mt] = await Promise.allSettled([
-          // GET /api/admin/users/stats → { data: { activeUsers, ... } }
-          ApiClient.get<{ data?: { activeUsers?: number } }>("/api/admin/users/stats"),
-          // GET /api/metrics → { data: { usage: { weekly: { totalTokens } } } }
-          ApiClient.get<{ data?: { usage?: { weekly?: { totalTokens?: number } } } }>("/api/metrics"),
-        ]);
-        if (!alive) return;
-        if (us.status === "fulfilled" && us.value.data?.activeUsers != null) {
-          setLiveUsers(us.value.data.activeUsers.toLocaleString());
-        }
-        if (mt.status === "fulfilled" && mt.value.data?.usage?.weekly?.totalTokens != null) {
-          setLiveTokens(fmtTokens(mt.value.data.usage.weekly.totalTokens));
+        const result = await ApiClient.get<{ data?: { activeUsers?: number } }>("/api/admin/users/stats");
+        if (alive && result.data?.activeUsers != null) {
+          setLiveUsers(result.data.activeUsers.toLocaleString());
         }
       } catch {
         /* 401/실패 시 목업 유지 */
@@ -228,8 +212,10 @@ export default function AdminAnalyticsPage() {
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {/* 값은 실데이터만. 총 대화·평균 응답은 실 소스가 없어 타일 자체를 뺐다(항상 목업이었음). */}
           <StatCard label={t("stats.activeUsers")} value={liveUsers ?? "—"} />
-          <StatCard label={t("stats.consumedTokens")} value={liveTokens ?? "—"} />
+
         </div>
+
+        <div className="mt-6"><SystemTokenMonitor /></div>
 
         <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-3">
           <Card className="lg:col-span-2">

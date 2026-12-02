@@ -23,12 +23,10 @@ import {
     EXTENSION_ORG_DEPLOYMENT_LIMITS,
     extensionOrgDeploymentModesEnabled,
     resolveDeploymentMode,
+    strongerMode,
     type DeploymentMode,
 } from '../../config/extension-org-deployment';
-import type {
-    ExtensionOrgDeploymentRepository,
-    MemberInstallRow,
-} from '../../data/repositories/extension-org-deployment-repository';
+import type { ExtensionOrgDeploymentRepository } from '../../data/repositories/extension-org-deployment-repository';
 import type { UserExtensionRow } from '../../data/repositories/user-extension-repository';
 import type { OrgContext } from '../org/membership-cache';
 import type { OrgMembership } from '../../data/repositories/organization-repository';
@@ -36,8 +34,8 @@ import type { OrgMembership } from '../../data/repositories/organization-reposit
 const logger = createLogger('ExtensionOrgDeployment');
 
 type Repo = Pick<ExtensionOrgDeploymentRepository,
-    'listMemberInputs' | 'claimInstall' | 'markInstalled' | 'markFailed' | 'markUserRemoved'
-    | 'findByInstalledExtension' | 'listInstallsForUser' | 'listReconcileCandidates'>;
+    'listMemberInputs' | 'claimInstall' | 'markInstalled' | 'markFailed'
+    | 'listInstallsForUser' | 'listReconcileCandidates'>;
 
 export interface OrgDeploymentDeps {
     repo: Repo;
@@ -172,76 +170,57 @@ export function stopOrgDeploymentReconcile(): void {
 
 // ── 멤버 쪽 판정 (제거·응답 장식) ───────────────────────────────
 
-/** 멤버에게 적용되는 모드 — 그 조직 멤버가 아니거나 원본이 더 이상 그 조직에 공개돼 있지 않으면 default_off */
-async function modeFor(deps: OrgDeploymentDeps, userId: string, link: MemberInstallRow, list: OrgMembership[]): Promise<DeploymentMode> {
-    if (!list.some((m) => m.orgId === link.org_id)) return DEFAULT_DEPLOYMENT_MODE;
-    const row = (await deps.repo.listMemberInputs(userId, link.org_id)).find((r) => r.id === link.source_extension_id);
-    return row ? resolveDeploymentMode(row.item_mode, row.group_modes) : DEFAULT_DEPLOYMENT_MODE;
+export interface InstalledDeploymentInfo {
+    mode: DeploymentMode;
+    removable: boolean;
+    organizations: Array<{ id: string; name: string; mode: DeploymentMode }>;
 }
 
-/** 그 조직에서 required 를 지울 수 있는 역할 — 조직 owner/admin(시스템 admin 은 호출부가 먼저 통과시킨다) */
-function canOverrideRequired(list: OrgMembership[], orgId: string): boolean {
-    const m = list.find((x) => x.orgId === orgId);
-    return !!m && (m.role === 'owner' || m.role === 'admin');
+/** 목록 표시와 제거에 같은 판정을 적용한다. 한 설치본을 여러 원본·조직이 재사용할 수 있다. */
+export async function installedDeploymentInfo(
+    userId: string,
+    isSystemAdmin: boolean,
+    opts: { deps?: OrgDeploymentDeps; installedExtensionId?: string } = {},
+): Promise<Map<string, InstalledDeploymentInfo> | null> {
+    if (!extensionOrgDeploymentModesEnabled()) return null;
+    const deps = opts.deps ?? await defaultDeps();
+    const links = await deps.repo.listInstallsForUser(userId, opts.installedExtensionId);
+    const out = new Map<string, InstalledDeploymentInfo>();
+    if (links.length === 0) return out;
+    const memberships = new Map((await deps.memberships(userId)).map((m) => [m.orgId, m]));
+    const orgIds = [...new Set(links.map((link) => link.org_id))].filter((id) => memberships.has(id));
+    const modesByOrg = new Map(await Promise.all(orgIds.map(async (id) => {
+        const rows = await deps.repo.listMemberInputs(userId, id);
+        return [id, new Map(rows.map((row) => [row.id, resolveDeploymentMode(row.item_mode, row.group_modes)]))] as const;
+    })));
+
+    for (const link of links) {
+        if (!link.installed_extension_id) continue;
+        const membership = memberships.get(link.org_id);
+        const mode = modesByOrg.get(link.org_id)?.get(link.source_extension_id);
+        if (!membership || mode === undefined) continue;
+        const info = out.get(link.installed_extension_id) ?? { mode: DEFAULT_DEPLOYMENT_MODE, removable: true, organizations: [] };
+        info.mode = strongerMode(info.mode, mode);
+        if (mode === 'required' && !isSystemAdmin && membership.role !== 'owner' && membership.role !== 'admin') {
+            info.removable = false;
+        }
+        const org = info.organizations.find((candidate) => candidate.id === membership.orgId);
+        if (org) org.mode = strongerMode(org.mode, mode);
+        else info.organizations.push({ id: membership.orgId, name: membership.name, mode });
+        out.set(link.installed_extension_id, info);
+    }
+    for (const info of out.values()) info.organizations.sort((a, b) => a.id.localeCompare(b.id));
+    return out;
 }
 
-export interface RemovalDecision {
-    allowed: boolean;
-    /** 배포로 설치된 항목이면 그 기록 — 제거 뒤 user_removed 로 남긴다 */
-    link: MemberInstallRow | null;
-    mode: DeploymentMode | null;
-}
-
-/** 설치본 제거 판정 — 플래그 OFF·배포 설치본이 아니면 언제나 허용(종전) */
 export async function decideExtensionRemoval(
     installedExtensionId: string,
     userId: string,
     isSystemAdmin: boolean,
     opts: { deps?: OrgDeploymentDeps } = {},
-): Promise<RemovalDecision> {
-    if (!extensionOrgDeploymentModesEnabled()) return { allowed: true, link: null, mode: null };
-    const deps = opts.deps ?? await defaultDeps();
-    const link = await deps.repo.findByInstalledExtension(installedExtensionId, userId);
-    if (!link) return { allowed: true, link: null, mode: null };
-    const list = await deps.memberships(userId);
-    const mode = await modeFor(deps, userId, link, list);
-    const allowed = mode !== 'required' || isSystemAdmin || canOverrideRequired(list, link.org_id);
-    return { allowed, link, mode };
-}
-
-/** 제거가 끝난 뒤 — default_on 이 다시 설치하지 않게 기록한다(required 는 조정이 다시 잡는다) */
-export async function recordExtensionRemoval(link: MemberInstallRow, opts: { deps?: OrgDeploymentDeps } = {}): Promise<void> {
-    const deps = opts.deps ?? await defaultDeps();
-    await deps.repo.markUserRemoved(link.source_extension_id, link.user_id);
-}
-
-export interface InstalledDeploymentInfo {
-    mode: DeploymentMode;
-    /** false 면 화면이 제거 버튼을 비활성화한다(required + 일반 멤버) */
-    removable: boolean;
-}
-
-/** 설치 목록 장식 — 배포로 설치된 행만 installedExtensionId → {mode, removable}. 플래그 OFF 면 null(필드를 싣지 않는다) */
-export async function installedDeploymentInfo(
-    userId: string,
-    isSystemAdmin: boolean,
-    opts: { deps?: OrgDeploymentDeps } = {},
-): Promise<Map<string, InstalledDeploymentInfo> | null> {
-    if (!extensionOrgDeploymentModesEnabled()) return null;
-    const deps = opts.deps ?? await defaultDeps();
-    const links = await deps.repo.listInstallsForUser(userId);
-    const out = new Map<string, InstalledDeploymentInfo>();
-    if (links.length === 0) return out;
-    const list = await deps.memberships(userId);
-    for (const link of links) {
-        if (!link.installed_extension_id) continue;
-        const mode = await modeFor(deps, userId, link, list);
-        out.set(link.installed_extension_id, {
-            mode,
-            removable: mode !== 'required' || isSystemAdmin || canOverrideRequired(list, link.org_id),
-        });
-    }
-    return out;
+): Promise<{ allowed: boolean; mode: DeploymentMode | null }> {
+    const info = (await installedDeploymentInfo(userId, isSystemAdmin, { ...opts, installedExtensionId }))?.get(installedExtensionId);
+    return { allowed: info?.removable ?? true, mode: info?.mode ?? null };
 }
 
 /** 갤러리 장식 — 활성 조직에 공개된 항목의 이 멤버 적용 모드(source id → mode). 플래그 OFF 면 null */

@@ -78,9 +78,10 @@ test('허브 탭·관리자 바로가기·`/` 메뉴 전체 보기로 끼운 add
     ...WEB_ADDONS.flatMap((a) => a.adminQuickLinks ?? []).map((q) => q.href),
     ...WEB_ADDONS.flatMap((a) => (a.slashMenu ? [a.slashMenu.viewAllHref] : [])),
   ];
-  for (const expected of ['/research', '/admin/mcp-monitoring', '/admin/mcp-catalog', '/extensions?type=skill', '/extensions?view=discover&source=templates']) {
+  for (const expected of ['/research', '/admin/mcp-monitoring', '/admin/mcp-catalog', '/extensions?type=skill']) {
     assert.ok(hrefs.includes(expected), expected);
   }
+  assert.ok(WEB_ADDONS.flatMap((a) => a.adminQuickLinks ?? []).every(({ href }) => href.startsWith('/admin/')));
   for (const href of hrefs) {
     if (href.startsWith('/extensions?')) assert.ok(existsSync(resolve('apps/web/app/(workspace)/extensions/page.tsx')));
     else assert.notEqual(renderHref(href), null, `${href} 를 렌더할 화면이 없다`);

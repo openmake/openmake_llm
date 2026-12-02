@@ -7,6 +7,7 @@
  *
  * @see app/(workspace)/approvals/page.tsx
  */
+import { ApprovalTarget, approvalTargetAnchor } from "@/components/approvals/approval-target";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Bot, Check, X } from "lucide-react";
@@ -29,7 +30,7 @@ type PendingUserAgentsResponse = ApiSuccess<{ agents: ApiPendingUserAgent[]; tot
 
 const sourceOf = (d: ApiPendingUserAgent) => formatExtensionOrigin(d.extension_source_url, d.extension_source_ref);
 
-export function CustomAgentDrafts({ onRefreshAction }: { onRefreshAction?: () => void }) {
+export function CustomAgentDrafts({ onRefreshAction, targetId }: { onRefreshAction?: () => void; targetId?: string }) {
   const t = useTranslations("customAgents");
   const [drafts, setDrafts] = useState<ApiPendingUserAgent[]>([]);
   const [loading, setLoading] = useState(true);
@@ -69,14 +70,19 @@ export function CustomAgentDrafts({ onRefreshAction }: { onRefreshAction?: () =>
     return <p className="py-6 text-center text-sm text-muted">{t("loadingDrafts")}</p>;
   }
 
+  const target = targetId ? <ApprovalTarget target={targetId} listed={drafts.some((row) => row.id === targetId)} /> : null;
   if (drafts.length === 0) {
-    return <p className="py-6 text-center text-sm text-muted">{t("noDraftsTitle")}</p>;
+    return <>
+      {target}
+      <p className="py-6 text-center text-sm text-muted">{t("noDraftsTitle")}</p>
+    </>;
   }
 
   return (
     <div className="space-y-3">
+      {target}
       {drafts.map((d) => (
-        <Card key={d.id} className="p-4">
+        <Card key={d.id} id={d.id === targetId ? approvalTargetAnchor(d.id) : undefined} tabIndex={d.id === targetId ? -1 : undefined} className="p-4">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0 flex-1">
               <div className="mb-1 flex items-center gap-2">

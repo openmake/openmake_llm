@@ -186,7 +186,7 @@ test('확장 워크스페이스: 공개할 수 없는 원본에는 공유 버튼
 
 /* ── 다른 화면 ───────────────────────────────────────── */
 
-const SCREENS: { name: string; path: string; ui?: ReactNode; button: string; list: string; routes: Routes }[] = [
+const SCREENS: { name: string; path: string; button: string; list: string; routes: Routes }[] = [
   {
     name: 'MCP', path: '/extensions?type=mcp', button: ko.extensions.installButton, list: '/api/mcp/servers',
     routes: { 'GET /api/mcp/servers': () => ok({ servers: [] }), [`GET ${EXT}`]: () => ok({ extensions: [] }) },
@@ -195,15 +195,11 @@ const SCREENS: { name: string; path: string; ui?: ReactNode; button: string; lis
     name: '스킬', path: '/extensions?type=skill', button: ko.extensions.installButton, list: '/api/agents/skills',
     routes: { 'GET /api/agents/skills': () => ok({ skills: [], total: 0 }) },
   },
-  {
-    name: '커스텀 에이전트', path: '/custom-agents', ui: <CustomAgentsPage />, button: ko.customAgents.installButton, list: '/api/users/me/agents',
-    routes: { 'GET /api/users/me/agents': () => ok({ agents: [] }), 'GET /api/models': () => ok({ models: [], defaultModel: 'm' }) },
-  },
 ];
 
 for (const s of SCREENS) {
   test(`${s.name}: 같은 설치 대화상자를 열고, 설치가 끝나면 목록을 다시 읽는다`, async () => {
-    const v = await mount(<Providers path={s.path}>{s.ui}</Providers>, { ...INSTALL, ...s.routes });
+    const v = await mount(<Providers path={s.path} />, { ...INSTALL, ...s.routes });
     try {
       await v.click(v.button(s.button));
       const before = reads(v, s.list);
@@ -216,6 +212,39 @@ for (const s of SCREENS) {
     } finally { await v.cleanup(); }
   });
 }
+
+test('에이전트 주소 설치는 확장에서 검토하고 결과에서 커스텀 에이전트로 이동한다', async () => {
+  const readyAgentPlan = readyPlan({ components: [{
+    id: 'agent:reviewer', kind: 'agent', name: 'reviewer', description: '', selected: true, change: 'new', notes: [],
+    path: 'agents/reviewer.md', storedName: 'reviewer', bytes: 20,
+  }] });
+  const applied = appliedPlan([]);
+  applied.result.agents = [{ id: 'a1', name: 'reviewer', change: 'new' }];
+  const v = await mount(<Providers path="/extensions" />, {
+    ...extensionRoutes,
+    [`POST ${PLANS}`]: () => ok({ plan: readyAgentPlan }),
+    [`POST ${PLANS}/${PLAN_ID}/apply`]: () => ok({ plan: applied }),
+  });
+  try {
+    await v.click(v.button(ko.extensions.installButton));
+    await installByAddress(v);
+    const resultLink = dialog(v)?.querySelector('a[href="/custom-agents?item=a1"]');
+    assert.equal(resultLink?.textContent?.trim(), 'reviewer');
+    assert.deepEqual(v.intlErrors, []);
+  } finally { await v.cleanup(); }
+});
+
+test('커스텀 에이전트의 빈 목록에서는 만들기 버튼을 한 번만 보여 준다', async () => {
+  const v = await mount(<Providers path="/custom-agents"><CustomAgentsPage /></Providers>, {
+    'GET /api/users/me/agents': () => ok({ agents: [] }),
+  });
+  try {
+    assert.ok(v.button(ko.customAgents.createNewAgent));
+    assert.equal(v.byText('button', ko.customAgents.newAgent), undefined);
+    assert.equal(v.byText('button', ko.extensions.installButton), undefined);
+    assert.deepEqual(v.intlErrors, []);
+  } finally { await v.cleanup(); }
+});
 
 test('확장 둘러보기: MCP 템플릿은 이름·인자로 계획을 만들고 공통 검토에서 비밀값을 입력한다', async () => {
   const servers = [{ id: 's1', name: 'docs', catalog_template_id: 'docs' }];

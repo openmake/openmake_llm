@@ -1,5 +1,6 @@
 "use client";
 
+import { approvalTargetPath, customAgentPath } from "@/lib/workspace-targets";
 import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
@@ -239,6 +240,9 @@ export function InstalledExtensions({
                   )}
                   <ExtensionPermissionBadge ext={ext} />
                   <DeploymentModeBadge mode={ext.org_deployment?.mode} />
+                  {ext.org_deployment?.organizations?.filter((org) => org.mode !== "default_off").map((org) => (
+                    <span className="text-xs text-muted" key={org.id}>{org.name}</span>
+                  ))}
                   {shareFailed === ext.id && (
                     <span role="alert" className="text-xs text-danger">{t("share.failed")}</span>
                   )}
@@ -329,16 +333,16 @@ export function InstalledExtensions({
                   Icon={Puzzle}
                   label={t("skills")}
                   items={comp.skills}
-                  hrefFor={(id, status) => status === "draft" ? "/approvals#approval-skills" : extensionWorkspacePath({ type: "skill", item: id, edit: true })}
+                  hrefFor={(id, status) => status === "draft" ? approvalTargetPath("skills", id) : extensionWorkspacePath({ type: "skill", item: id, edit: true })}
                 />
                 <ComponentGroup
                   Icon={Server}
                   label={t("mcpServers")}
                   items={comp.mcpServers}
-                  hrefFor={(id, status) => status === "draft" ? "/approvals#approval-mcp" : extensionWorkspacePath({ type: "mcp", item: id })}
+                  hrefFor={(id, status) => status === "draft" ? approvalTargetPath("mcp", id) : extensionWorkspacePath({ type: "mcp", item: id })}
                 />
                 {!!comp.agents?.length && (
-                  <ComponentGroup Icon={Bot} label={t("agents")} items={comp.agents} hrefFor={(_, status) => status === "draft" ? "/approvals#approval-agents" : "/custom-agents"} />
+                  <ComponentGroup Icon={Bot} label={t("agents")} items={comp.agents} hrefFor={(id, status) => status === "draft" ? approvalTargetPath("agents", id) : customAgentPath(id)} />
                 )}
                 {hasDraft(comp) && <p className="text-xs text-muted">{t("approvalHint")}</p>}
               </>

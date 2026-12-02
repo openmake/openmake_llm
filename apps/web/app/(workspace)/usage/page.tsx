@@ -20,33 +20,16 @@ import type { ApiSuccess } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
 import { toBcp47 } from "@/i18n/config";
 import { cn } from "@/lib/utils";
+import { QuotaBar, type QuotaWindow } from "@/components/usage/quota-bar";
 
-/* ── 타입 (백엔드 /api/usage 응답) ──────────────────────── */
-interface PeriodStats {
-  totalTokens: number;
-  totalRequests: number;
-  avgResponseTime: number;
-  totalErrors: number;
-  modelUsage?: Record<string, number>;
-}
 interface UsageSummary {
-  today: PeriodStats;
-  weekly: PeriodStats;
-  allTime: PeriodStats;
+  periodStart: string;
+  periodEnd: string;
+  totalTokens: number;
+  modelUsage: Record<string, number>;
+  daily: Array<{ date: string; tokens: number }>;
+  requestMetrics: { requests: number; errors: number; avgResponseTime: number } | null;
 }
-/* 백엔드 /api/usage/daily 는 본인 conversation_messages 집계 ({ date, tokens, messages }) 를 반환.
-   목업/기존 필드(totalTokens 등) 와 호환되도록 양쪽 필드 모두 옵셔널로 둠. */
-interface DailyRow {
-  date: string;
-  tokens?: number;
-  messages?: number;
-  totalRequests?: number;
-  totalTokens?: number;
-  totalErrors?: number;
-  avgResponseTime?: number;
-}
-/* 실데이터(tokens) ↔ 목업(totalTokens) 통합 접근자 */
-const rowTokens = (r: DailyRow) => r.tokens ?? r.totalTokens ?? 0;
 
 /* 모델 프로파일 → 모델색 매핑 */
 const MODEL_BAR: Record<string, string> = {
@@ -66,8 +49,6 @@ function modelBar(name: string): string {
 const fmtNum = (n: number | undefined, locale: string) =>
   n != null ? Number(n).toLocaleString(locale) : "-";
 const fmtMs = (n?: number) => (n != null && n > 0 ? `${Math.round(n)}ms` : "-");
-const fmtCost = (n?: number) =>
-  n != null ? `$${n.toFixed(4)}` : "-";
 
 /* ── 가상 비용 환산 섹션 (일/월/년) — "상용 API 였다면 얼마" (실제 과금 아님) ── */
 interface CostBucket {
@@ -189,8 +170,7 @@ function CostEstimateSection() {
     <Card>
       <CardHeader className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <CardTitle>{t("costTitle")}</CardTitle>
-          <p className="mt-0.5 text-xs text-muted">{t("costSubtitle")}</p>
+            <p className="mt-0.5 text-xs text-muted">{t("costSubtitle")}</p>
         </div>
         <div className="flex gap-1">
           {TABS.map(({ key, labelKey }) => (
@@ -264,81 +244,82 @@ function CostEstimateSection() {
 /* ── 내 토큰 쿼터 섹션 (per-user, GET /api/usage/quota) ───────
    LLMClient 가 실제 검사하는 llm/user-quota 버킷을 그대로 읽는다.
    quota=null(비인증·KVStore 장애) 또는 limit<=0(무제한) 이면 섹션 미표시. */
-interface QuotaWindow {
-  used: number;
-  limit: number;
-  remaining: number;
-  resetAt: number;
-}
 interface QuotaStatus {
-  hourly: QuotaWindow;
-  weekly: QuotaWindow;
+  hourly: QuotaWindow & { resetAt: number };
+  weekly: QuotaWindow & { resetAt: number };
 }
 
-function QuotaBar({
-  label,
-  win,
-  locale,
-  resetLabel,
-}: {
-  label: string;
-  win: QuotaWindow;
-  locale: string;
-  resetLabel: string;
-}) {
-  const pct = win.limit > 0 ? Math.min(100, Math.round((win.used / win.limit) * 100)) : 0;
-  const tone = pct >= 90 ? "bg-danger" : pct >= 70 ? "bg-warn" : "bg-accent";
-  return (
-    <div>
-      <div className="mb-1.5 flex items-baseline justify-between gap-2">
-        <span className="text-xs font-medium text-fg-2">{label}</span>
-        <span className="font-mono text-xs text-muted">
-          {fmtNum(win.used, locale)} / {fmtNum(win.limit, locale)} ({pct}%)
-        </span>
-      </div>
-      <div className="h-2 w-full overflow-hidden rounded-pill bg-surface-2">
-        <div className={cn("h-full rounded-pill transition-[width]", tone)} style={{ width: `${Math.max(1, pct)}%` }} />
-      </div>
-      <p className="mt-1 text-[11px] text-faint">{resetLabel}</p>
-    </div>
-  );
+interface OverageRequest {
+  id: string;
+  status: "pending" | "approved" | "rejected" | "expired";
+  requested_amount: string | number;
+  granted_amount: string | number | null;
+  window: "hourly" | "weekly" | "monthly";
+  created_at: string;
+  bucket: string;
+}
+interface QuotaGrant {
+  id: string;
+  amount: string | number;
+  window: OverageRequest["window"];
+  bucket: string;
 }
 
 function MyQuotaSection() {
   const t = useTranslations("usage");
   const locale = toBcp47(useLocale());
   const [quota, setQuota] = useState<QuotaStatus | null>(null);
-  // 초과 승인 요청(135) — 주간 한도의 50% 를 기본 요청량으로. pending 이 있으면 서버가 그 id 를 돌려준다.
-  const [requested, setRequested] = useState<string | null>(null);
-  async function requestOverage() {
-    if (!quota) return;
-    const amount = Math.max(1, Math.ceil(quota.weekly.limit * 0.5));
-    try {
-      const r = await ApiClient.post<ApiSuccess<{ request: { id: string; status: string } }>>("/api/usage/overage-requests", { window: "weekly", requestedAmount: amount });
-      setRequested(r?.data?.request?.status ?? "pending");
-    } catch (e) { setRequested(e instanceof Error ? e.message : "error"); }
-  }
-
-  useEffect(() => {
-    let alive = true;
-    void ApiClient.get<ApiSuccess<{ quota: QuotaStatus | null }>>("/api/usage/quota")
-      .then((res) => {
-        if (alive) setQuota(res?.data?.quota ?? null);
-      })
-      .catch(() => {
-        /* 비로그인/오류 — 섹션 미표시 */
-      });
-    return () => {
-      alive = false;
-    };
+  const [weeklyBucket, setWeeklyBucket] = useState<string>();
+  const [requests, setRequests] = useState<OverageRequest[]>([]);
+  const [grants, setGrants] = useState<QuotaGrant[]>([]);
+  const [requestError, setRequestError] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [historyError, setHistoryError] = useState(false);
+  const reload = useCallback(async (signal?: AbortSignal) => {
+    const [q, r, g] = await Promise.allSettled([
+      ApiClient.get<ApiSuccess<{ quota: QuotaStatus | null; weeklyBucket?: string }>>("/api/usage/quota", { signal }),
+      ApiClient.get<ApiSuccess<{ requests: OverageRequest[] }>>("/api/usage/overage-requests", { signal }),
+      ApiClient.get<ApiSuccess<{ grants: QuotaGrant[] }>>("/api/usage/grants", { signal }),
+    ]);
+    if (signal?.aborted) return;
+    if (q.status === "fulfilled") {
+      setQuota(q.value.data?.quota ?? null);
+      setWeeklyBucket(q.value.data?.weeklyBucket);
+    }
+    if (r.status === "fulfilled") setRequests(r.value.data?.requests ?? []);
+    if (g.status === "fulfilled") setGrants(g.value.data?.grants ?? []);
+    setHistoryError(r.status === "rejected" || g.status === "rejected");
   }, []);
 
-  // 두 윈도우 모두 무제한이면 보여줄 것이 없다
-  if (!quota || (quota.hourly.limit <= 0 && quota.weekly.limit <= 0)) return null;
+  useEffect(() => {
+    const controller = new AbortController();
+    void reload(controller.signal);
+    return () => controller.abort();
+  }, [reload]);
 
-  const fmtReset = (ms: number) =>
-    t("quotaResetAt", { time: new Date(ms).toLocaleTimeString(locale) });
-  const exceeded = quota.hourly.remaining === 0 && quota.hourly.limit > 0;
+  async function requestOverage() {
+    if (!quota || submitting) return;
+    setSubmitting(true);
+    setRequestError(false);
+    try {
+      const amount = Math.max(1, Math.ceil(quota.weekly.limit * 0.5));
+      const r = await ApiClient.post<ApiSuccess<{ request: OverageRequest | null }>>("/api/usage/overage-requests", { window: "weekly", requestedAmount: amount });
+      const request = r.data?.request;
+      if (request) setRequests((previous) => [request, ...previous.filter((row) => row.id !== request.id)]);
+      await reload();
+    } catch {
+      setRequestError(true);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  if ((!quota || (quota.hourly.limit <= 0 && quota.weekly.limit <= 0)) && !requests.length && !grants.length && !historyError) return null;
+  const fmtReset = (ms: number) => t("quotaResetAt", { time: new Date(ms).toLocaleTimeString(locale) });
+  const exceeded = quota?.hourly.remaining === 0 && quota.hourly.limit > 0;
+  const pending = requests.some((row) => row.window === "weekly" && row.bucket === weeklyBucket && row.status === "pending");
+  const windowLabel = (window: OverageRequest["window"]) => t(`quotaWindow.${window}`);
+  const formatDate = (date: string) => new Date(date).toLocaleDateString(locale);
 
   return (
     <Card>
@@ -347,7 +328,7 @@ function MyQuotaSection() {
         <p className="mt-0.5 text-xs text-muted">{t("quotaSubtitle")}</p>
       </CardHeader>
       <CardContent className="space-y-4">
-        {quota.hourly.limit > 0 && (
+        {quota && quota.hourly.limit > 0 && (
           <QuotaBar
             label={t("quotaHourly")}
             win={quota.hourly}
@@ -355,7 +336,7 @@ function MyQuotaSection() {
             resetLabel={fmtReset(quota.hourly.resetAt)}
           />
         )}
-        {quota.weekly.limit > 0 && (
+        {quota && quota.weekly.limit > 0 && (
           <QuotaBar
             label={t("quotaWeekly")}
             win={quota.weekly}
@@ -368,209 +349,38 @@ function MyQuotaSection() {
             {t("quotaExceeded")}
           </p>
         )}
-        <div className="mt-3 flex items-center gap-2">
-          <button type="button" onClick={() => void requestOverage()} className="rounded-md border border-border px-2 py-1 text-xs text-fg hover:bg-surface-2">
-            {t("quotaRequestMore")}
-          </button>
-          {requested && <span className="text-[11px] text-muted">{requested === "pending" ? t("quotaRequestPending") : requested}</span>}
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
-/* ── 시스템 토큰 모니터링 섹션 (관리자 전용) ────────────────── */
-interface MonitoringCosts {
-  today: {
-    totalCost: number;
-    byModel: Record<string, number>;
-    totalTokens: number;
-    totalRequests: number;
-  };
-  weekly: {
-    totalTokens: number;
-    totalRequests: number;
-    estimatedCost: number;
-  };
-  priceTable: Record<string, { input: number; output: number }>;
-}
-
-interface MonitoringDailyDatasets {
-  requests: number[];
-  tokens: number[];
-  errors: number[];
-  avgResponseTime: number[];
-}
-
-interface MonitoringDaily {
-  labels: string[];
-  datasets: MonitoringDailyDatasets;
-}
-
-interface MonitoringHourly {
-  labels: string[];
-  datasets: { requests: number[]; tokens: number[] };
-}
-
-/** 전역 tracker 기준 쿼터(GET /api/monitoring/quota) — per-user 와 다른 관측치라 admin 섹션에만 둔다. */
-interface MonitoringQuota {
-  hourly: { used: number; limit: number; remaining: number };
-  weekly: { used: number; limit: number; remaining: number };
-}
-
-function SystemTokenMonitor() {
-  const t = useTranslations("usage");
-  const locale = toBcp47(useLocale());
-  const [costs, setCosts] = useState<MonitoringCosts | null>(null);
-  const [daily, setDaily] = useState<MonitoringDaily | null>(null);
-  const [hourly, setHourly] = useState<MonitoringHourly | null>(null);
-  const [quota, setQuota] = useState<MonitoringQuota | null>(null);
-  const [visible, setVisible] = useState(false);
-
-  useEffect(() => {
-    let alive = true;
-    (async () => {
-      try {
-        const [costsRes, dailyRes, hourlyRes, quotaRes] = await Promise.all([
-          ApiClient.get<{ data: MonitoringCosts }>("/api/monitoring/costs"),
-          ApiClient.get<{ data: MonitoringDaily }>("/api/monitoring/usage/daily?days=7"),
-          ApiClient.get<{ data: MonitoringHourly }>("/api/monitoring/usage/hourly"),
-          ApiClient.get<{ data: MonitoringQuota }>("/api/monitoring/quota"),
-        ]);
-        if (!alive) return;
-        setCosts(costsRes?.data ?? null);
-        setDaily(dailyRes?.data ?? null);
-        setHourly(hourlyRes?.data ?? null);
-        setQuota(quotaRes?.data ?? null);
-        setVisible(true);
-      } catch {
-        // 401/비관리자 → 섹션 숨김
-      }
-    })();
-    return () => { alive = false; };
-  }, []);
-
-  if (!visible) return null;
-
-  const maxDailyTokens = Math.max(
-    1,
-    ...(daily?.datasets.tokens ?? []),
-  );
-  const maxHourlyTokens = Math.max(
-    1,
-    ...(hourly?.datasets.tokens ?? []),
-  );
-
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{t("systemMonitorTitle")}</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-6">
-        {/* 비용 StatCard 4개 */}
-        {costs && (
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <StatCard
-              label={t("stat.todayCost")}
-              value={fmtCost(costs.today.totalCost)}
-            />
-            <StatCard
-              label={t("stat.todayTokens")}
-              value={fmtNum(costs.today.totalTokens, locale)}
-            />
-            <StatCard
-              label={t("stat.weekTokens")}
-              value={fmtNum(costs.weekly.totalTokens, locale)}
-            />
-            <StatCard
-              label={t("stat.weekEstCost")}
-              value={fmtCost(costs.weekly.estimatedCost)}
-            />
-          </div>
+        {quota && quota.weekly.limit > 0 && (
+          <Button size="sm" variant="outline" disabled={submitting || pending} onClick={() => void requestOverage()}>
+            {t(pending ? "quotaRequestPending" : "quotaRequestMore")}
+          </Button>
         )}
-
-        {/* 전역 쿼터 소진율 (서버 전체 기준 — 개인 쿼터와 별개) */}
-        {quota && (quota.hourly.limit > 0 || quota.weekly.limit > 0) && (
-          <div className="space-y-4">
-            <p className="text-xs font-medium text-fg-2">{t("globalQuotaTitle")}</p>
-            {quota.hourly.limit > 0 && (
-              <QuotaBar
-                label={t("quotaHourly")}
-                win={{ ...quota.hourly, resetAt: 0 }}
-                locale={locale}
-                resetLabel={t("globalQuotaNote")}
-              />
-            )}
-            {quota.weekly.limit > 0 && (
-              <QuotaBar
-                label={t("quotaWeekly")}
-                win={{ ...quota.weekly, resetAt: 0 }}
-                locale={locale}
-                resetLabel={t("globalQuotaNote")}
-              />
-            )}
-          </div>
+        {requestError && <p role="alert" className="text-xs text-danger">{t("quotaRequestFailed")}</p>}
+        {historyError && <p role="status" className="text-xs text-muted">{t("quotaHistoryFailed")}</p>}
+        {!!requests.length && (
+          <section>
+            <h3 className="mb-2 text-sm font-medium">{t("quotaRequestHistory")}</h3>
+            <ul className="divide-y divide-border text-xs">
+              {requests.map((row) => (
+                <li key={row.id} className="flex flex-wrap items-baseline justify-between gap-x-3 py-2">
+                  <span>{formatDate(row.created_at)} · {windowLabel(row.window)} · {fmtNum(Number(row.requested_amount), locale)}</span>
+                  <span>{t(`quotaRequestStatus.${row.status}`)}{row.granted_amount !== null && ` · ${fmtNum(Number(row.granted_amount), locale)}`}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
-
-        {/* 일별 토큰 바 차트 */}
-        {daily && daily.labels.length > 0 && (
-          <div>
-            <p className="mb-3 text-xs font-medium text-fg-2">{t("dailyTokens7d")}</p>
-            <div className="flex h-36 items-end gap-1.5">
-              {daily.labels.map((label, i) => {
-                const tokens = daily.datasets.tokens[i] ?? 0;
-                const pct = Math.max(2, Math.round((tokens / maxDailyTokens) * 100));
-                return (
-                  <div
-                    key={label}
-                    className="group flex h-full flex-1 flex-col items-center justify-end gap-1"
-                    title={t("tokenTooltip", { date: label, count: fmtNum(tokens, locale) })}
-                  >
-                    <span className="text-[10px] text-faint opacity-0 transition group-hover:opacity-100">
-                      {fmtNum(tokens, locale)}
-                    </span>
-                    <div
-                      className="w-full rounded-t bg-accent-soft transition group-hover:bg-accent"
-                      style={{ height: `${pct}%` }}
-                    />
-                    <span className="font-mono text-[9px] text-faint">
-                      {label.slice(-5)}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {/* 시간별 토큰 바 차트 */}
-        {hourly && hourly.labels.length > 0 && (
-          <div>
-            <p className="mb-3 text-xs font-medium text-fg-2">{t("hourlyTokens")}</p>
-            <div className="flex h-28 items-end gap-0.5">
-              {hourly.labels.map((label, i) => {
-                const tokens = hourly.datasets.tokens[i] ?? 0;
-                const pct = Math.max(2, Math.round((tokens / maxHourlyTokens) * 100));
-                return (
-                  <div
-                    key={label}
-                    className="group flex h-full flex-1 flex-col items-center justify-end gap-0.5"
-                    title={t("tokenTooltip", { date: label, count: fmtNum(tokens, locale) })}
-                  >
-                    <div
-                      className="w-full rounded-t bg-success-soft transition group-hover:bg-success"
-                      style={{ height: `${pct}%` }}
-                    />
-                    {i % 4 === 0 && (
-                      <span className="font-mono text-[8px] text-faint">
-                        {label}
-                      </span>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
+        {!!grants.length && (
+          <section>
+            <h3 className="mb-2 text-sm font-medium">{t("quotaGrants")}</h3>
+            <ul className="divide-y divide-border text-xs">
+              {grants.map((row) => (
+                <li key={row.id} className="flex flex-wrap items-baseline justify-between gap-x-3 py-2">
+                  <span>{windowLabel(row.window)} · {row.bucket}</span>
+                  <span>+{fmtNum(Number(row.amount), locale)}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
       </CardContent>
     </Card>
@@ -581,7 +391,6 @@ export default function UsagePage() {
   const t = useTranslations("usage");
   const locale = toBcp47(useLocale());
   const [summary, setSummary] = useState<UsageSummary | null>(null);
-  const [daily, setDaily] = useState<DailyRow[]>([]);
   const [loading, setLoading] = useState(true);
   // 로드 실패(401·네트워크) 표시 — 그전엔 사인파 목업 14일치가 실렌더됐다
   const [loadError, setLoadError] = useState(false);
@@ -590,18 +399,11 @@ export default function UsagePage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [usageRes, dailyRes] = await Promise.all([
-        ApiClient.get<ApiSuccess<UsageSummary>>("/api/usage"),
-        ApiClient.get<ApiSuccess<{ daily: DailyRow[] }>>(
-          "/api/usage/daily?days=14",
-        ),
-      ]);
+      const usageRes = await ApiClient.get<ApiSuccess<UsageSummary>>("/api/usage");
       setSummary(usageRes?.data ?? null);
-      setDaily(dailyRes?.data?.daily ?? []);
       setLoadError(false);
     } catch {
       setSummary(null);
-      setDaily([]);
       setLoadError(true);
     } finally {
       setUpdatedAt(new Date().toLocaleTimeString(locale));
@@ -613,10 +415,11 @@ export default function UsagePage() {
     queueMicrotask(() => void load());
   }, [load]);
 
-  const month = summary?.allTime;
-  const modelUsage = month?.modelUsage ?? {};
+  const daily = summary?.daily ?? [];
+  const metrics = summary?.requestMetrics;
+  const modelUsage = summary?.modelUsage ?? {};
   const modelTotal = Object.values(modelUsage).reduce((a, b) => a + b, 0);
-  const maxDailyTokens = Math.max(1, ...daily.map((d) => rowTokens(d)));
+  const maxDailyTokens = Math.max(1, ...daily.map((d) => d.tokens));
 
   return (
     <>
@@ -648,30 +451,35 @@ export default function UsagePage() {
               <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
                 <StatCard
                   label={t("stat.monthTokens")}
-                  value={fmtNum(month?.totalTokens, locale)}
+                  value={fmtNum(summary?.totalTokens, locale)}
                 />
                 <StatCard
                   label={t("stat.requests")}
-                  value={fmtNum(month?.totalRequests, locale)}
+                  value={fmtNum(metrics?.requests, locale)}
                 />
                 <StatCard
                   label={t("stat.avgLatency")}
-                  value={fmtMs(month?.avgResponseTime)}
+                  value={fmtMs(metrics?.avgResponseTime)}
                 />
                 <StatCard
                   label={t("stat.errors")}
-                  value={fmtNum(month?.totalErrors, locale)}
-                  delta={month?.totalErrors ? t("delta.warning") : t("delta.normal")}
-                  deltaTone={month?.totalErrors ? "danger" : "success"}
+                  value={fmtNum(metrics?.errors, locale)}
                 />
               </div>
+
+              {summary && (
+                <p className="text-xs text-muted">{t("monthlyCoverage", { from: summary.periodStart, to: summary.periodEnd })}</p>
+              )}
 
               {/* 내 토큰 쿼터 잔여 (per-user, 실제 enforcement 소스) */}
               <MyQuotaSection />
               <StatementSection />
 
               {/* 가상 비용 환산 (일/월/년) — 상용 API 였다면 얼마 */}
-              <CostEstimateSection />
+              <details className="rounded-lg border border-border bg-surface px-4 py-3">
+                <summary className="cursor-pointer text-sm font-medium text-fg">{t("costTitle")}</summary>
+                <div className="mt-3"><CostEstimateSection /></div>
+              </details>
 
               {/* 일별 사용량 추이 (CSS 바 차트) */}
               <Card>
@@ -686,7 +494,7 @@ export default function UsagePage() {
                   ) : (
                     <div className="flex h-44 items-end gap-1.5">
                       {daily.map((d) => {
-                        const tokens = rowTokens(d);
+                        const tokens = d.tokens;
                         const pct = Math.max(
                           2,
                           Math.round((tokens / maxDailyTokens) * 100),
@@ -714,9 +522,6 @@ export default function UsagePage() {
                   )}
                 </CardContent>
               </Card>
-
-              {/* 시스템 토큰 모니터링 */}
-              <SystemTokenMonitor />
 
               {/* 모델별 사용 비중 */}
               <Card>

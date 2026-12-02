@@ -518,7 +518,7 @@ export function ConnectorsSection({
     setEnvNotice(result === "ok" ? t("oauthOk", { server } as never) : t("oauthFailed", { server, reason: params.get("reason") ?? "" } as never));
     params.delete("mcpOauth"); params.delete("server"); params.delete("reason");
     const remaining = params.toString();
-    window.history.replaceState(null, "", `${window.location.pathname}${remaining ? `?${remaining}` : ""}`);
+    window.history.replaceState(null, "", `${window.location.pathname}${remaining ? `?${remaining}` : ""}${window.location.hash}`);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -676,9 +676,10 @@ export function ConnectorsSection({
       <CardContent>
         {envNotice && (
           <div className="mb-4 flex items-start justify-between gap-3 rounded-md border border-border bg-surface-2 px-3 py-2 text-xs text-fg-2">
-            <span>{envNotice}</span>
+            <span role="status">{envNotice}</span>
             <button
               type="button"
+              aria-label={t("dismissNotice")}
               onClick={() => setEnvNotice(null)}
               className="rounded p-0.5 text-muted hover:text-fg"
             >

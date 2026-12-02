@@ -7,12 +7,12 @@ import { redirect } from "next/navigation";
 import type { WebAddonPage } from "../../types";
 import { AdminMcpCatalogPage } from "./admin-mcp-catalog-page";
 import { McpMonitoringPage } from "./admin-mcp-monitoring-page";
-import { extensionWorkspacePath } from "@/lib/extensions-workspace";
+import { legacyExtensionPath } from "@/lib/extensions-workspace";
 
 export const mcpRuntimePages: readonly WebAddonPage[] = [
-  { path: "mcp-catalog", render: ({ segments }) => (segments.length === 0 ? redirect(extensionWorkspacePath({ view: "discover", source: "templates" })) : null) },
+  { path: "mcp-catalog", render: ({ segments, searchParams }) => (segments.length === 0 ? redirect(legacyExtensionPath(searchParams, { view: "discover", source: "templates" })) : null) },
   // MCP 서버 관리는 설정 '커넥터' 탭으로 흡수됨 (2026-07-17 사이드바 2차 통폐합) — 딥링크 호환
-  { path: "mcp-servers", render: ({ segments }) => (segments.length === 0 ? redirect(extensionWorkspacePath({ type: "mcp" })) : null) },
+  { path: "mcp-servers", render: ({ segments, searchParams }) => (segments.length === 0 ? redirect(legacyExtensionPath(searchParams, { type: "mcp" })) : null) },
   // MCP 모니터링은 관리자 허브(/admin/*) 하위로 이동 (2026-08-26) — 딥링크 호환
   { path: "mcp-monitoring", render: ({ segments }) => (segments.length === 0 ? redirect("/admin/mcp-monitoring") : null) },
   { path: "mcp-catalog", area: "admin", render: ({ segments }) => (segments.length === 0 ? <AdminMcpCatalogPage /> : null) },

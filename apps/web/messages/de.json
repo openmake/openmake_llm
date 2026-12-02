@@ -5,7 +5,7 @@
   "nav": {
     "items": {
       "extensions": "Erweiterungen",
-      "apiAccess": "API-Zugriff",
+      "apiAccess": "OpenMake-API-Schlüssel",
       "chat": "Chat",
       "agentTasks": "Agentenaufgaben",
       "customAgents": "Benutzerdefinierte Agents",
@@ -15,13 +15,13 @@
       "settings": "Einstellungen",
       "usage": "Nutzung",
       "admin": "Admin",
-      "analytics": "Analysen",
-      "conversationsAdmin": "Unterhaltungen",
+      "analytics": "Nutzungsanalyse",
+      "conversationsAdmin": "Gesprächs- und Aufgabenverlauf",
       "auditLog": "Audit-Protokoll",
-      "metrics": "Metriken",
+      "metrics": "Laufzeitmetriken",
       "alerts": "Warnungen",
-      "mcpCatalogAdmin": "MCP-Katalog-Admin",
-      "mcpRegistry": "MCP-Registry",
+      "mcpCatalogAdmin": "MCP-Vorlagen",
+      "mcpRegistry": "Externes MCP-Register",
       "modelRolesAdmin": "Modellzuweisungs-Admin",
       "systemSettingsAdmin": "Systemeinstellungen",
       "developer": "Entwickler",
@@ -34,10 +34,10 @@
       "sloAdmin": "SLO",
       "evaluationsAdmin": "Evaluierungen",
       "quotaRequestsAdmin": "Kontingent-Freigaben",
-      "addonsAdmin": "Add-ons",
-      "extensionsAdmin": "Erweiterungen"
+      "addonsAdmin": "Servermodule",
+      "extensionsAdmin": "Installierte Erweiterungen"
     },
-    "pendingApprovals": "{count} ausstehende Freigabe(n) — Agentenaufgaben warten auf Ihre Freigabe"
+    "pendingApprovals": "{count} ausstehende Genehmigungen"
   },
   "activity": {
     "title": "Aktivität",
@@ -106,9 +106,9 @@
       "general": "Allgemein",
       "model": "Modell & Antwort",
       "interface": "Oberfläche",
-      "notifications": "Benachrichtigungen",
+      "notifications": "Browser-Benachrichtigungen",
       "privacy": "Datenschutz",
-      "security": "Sicherheit",
+      "security": "Kontosicherheit",
       "memory": "Erinnerungen",
       "connectors": "Konnektoren",
       "extensions": "Erweiterungen"
@@ -157,7 +157,7 @@
     },
     "responseStyle": {
       "title": "Antwortstil",
-      "description": "Legen Sie fest, wie ausführlich Antworten sein sollen."
+      "description": "Der gespeicherte Wert ist der Kontostandard. Änderungen direkt im Chat gelten in diesem Browser."
     },
     "customInstructions": {
       "title": "Benutzerdefinierte Anweisungen",
@@ -178,7 +178,7 @@
     "pushToggleFailed": "Die Push-Benachrichtigungseinstellung konnte nicht gespeichert werden.",
     "memoryLearning": {
       "title": "Langzeit-Erinnerungen verwenden",
-      "description": "Verweist in der Unterhaltung auf Ihre gespeicherten Langzeit-Erinnerungen. Deaktivieren Sie dies, um gespeicherte Erinnerungen aus diesem Chat auszuschließen."
+      "description": "Wenn diese Option deaktiviert ist, werden gespeicherte Erinnerungen nicht mehr angewendet und keine neuen automatisch gelernt. Bestehende Erinnerungen können unten verwaltet werden."
     },
     "passwordChange": {
       "title": "Passwort ändern"
@@ -230,10 +230,11 @@
       "roleOwner": "Inhaber",
       "roleAdmin": "Admin",
       "roleMember": "Mitglied"
-    }
+    },
+    "saveFailed": "Geänderte Einstellungen konnten nicht gespeichert werden."
   },
   "apiAccess": {
-    "title": "API-Zugriff",
+    "title": "OpenMake-API-Schlüssel",
     "subtitle": "Entwickler-API-Schlüssel zum Aufruf der OpenMake-API aus externen Apps erstellen und verwalten.",
     "createTitle": "Neuen API-Schlüssel erstellen",
     "namePlaceholder": "Schlüsselname (z. B. my-app)",
@@ -1224,10 +1225,9 @@
     "pageTitle": "Benutzerdefinierte Agenten",
     "pageDescription": "Definieren Sie spezialisierte Agenten mit eigenen System-Prompts.",
     "newAgent": "Neuer Agent",
-    "installButton": "Von Adresse installieren",
     "loading": "Wird geladen…",
     "emptyTitle": "Noch keine benutzerdefinierten Agenten",
-    "emptyDescription": "Erstellen Sie selbst einen oder installieren Sie einen von einer Adresse, um einen spezialisierten Agenten hinzuzufügen.",
+    "emptyDescription": "Erstelle einen Agenten für den Chat.",
     "createNewAgent": "Neuen Agenten erstellen",
     "systemPromptHeading": "System-Prompt",
     "edit": "Bearbeiten",
@@ -1278,7 +1278,8 @@
     "orgBadge": "Org",
     "visibilityAria": "Sichtbarkeit des Agenten",
     "viewSystemPrompt": "System-Prompt anzeigen",
-    "agentOrigin": "Quelle: {source}"
+    "agentOrigin": "Quelle: {source}",
+    "itemUnavailable": "Dieser Agent ist nicht verfügbar."
   },
   "research": {
     "pageTitle": "Deep-Research-Verlauf",
@@ -1458,7 +1459,8 @@
         "auth": "Dieser Server deklariert eine Auth-Erweiterung. OpenMake nutzt sie nicht und meldet sich mit dem bestehenden OAuth an.",
         "unknown": "Dieser Server deklariert eine MCP-Erweiterung, die OpenMake nicht kennt. Die Basis-Tools des Servers funktionieren weiterhin."
       }
-    }
+    },
+    "dismissNotice": "Schließen"
   },
   "mcpCatalog": {
     "pageTitle": "MCP-Katalog",
@@ -1569,7 +1571,6 @@
     "delete": "Löschen",
     "active": "Aktiv",
     "inactive": "Inaktiv",
-    "statusNormal": "Normal",
     "editUser": "Benutzer bearbeiten",
     "deleteTitle": "Benutzer löschen",
     "deleteConfirm": "Möchten Sie wirklich löschen?",
@@ -1591,21 +1592,17 @@
       "guest": "Gast"
     },
     "quickLinks": {
-      "models": {
-        "title": "Modell- · MCP-Einstellungen",
-        "desc": "Modellvorlagen und Tool-Katalog"
-      },
-      "system": {
-        "title": "Systemstatus",
-        "desc": "Zustandsüberwachung von Knoten und Diensten"
+      "mcpCatalog": {
+        "title": "MCP-Vorlagen",
+        "desc": "MCP-Vorlagen und Verbindungseinstellungen für Nutzer verwalten."
       }
     },
     "stats": {
       "totalUsers": "Benutzer gesamt",
-      "activeSessions": "Aktive Sitzungen",
+      "activeUsers": "Aktive Nutzer",
       "todayRequests": "Anfragen heute",
       "systemStatus": "Systemstatus",
-      "allNodesNormal": "Alle Knoten normal"
+      "viewSystem": "Status ansehen"
     },
     "col": {
       "id": "ID",
@@ -1626,7 +1623,7 @@
     }
   },
   "adminAnalytics": {
-    "title": "Analysen",
+    "title": "Nutzungsanalyse",
     "description": "Analysieren Sie Trends bei Unterhaltungen, Benutzern und Token-Verbrauch.",
     "dailyConversations": "Tägliche Unterhaltungen",
     "recentDaysCaption": "Letzte {days} Tage · täglich",
@@ -1694,8 +1691,8 @@
     }
   },
   "adminConversations": {
-    "title": "Alle Unterhaltungen",
-    "description": "Durchsuchen Sie den Unterhaltungsverlauf über alle Benutzer und Gäste hinweg",
+    "title": "Gesprächs- und Aufgabenverlauf",
+    "description": "Gespräche, Agentenaufgaben und Recherchen von Nutzern und Gästen einsehen.",
     "countBadge": "{count} Sitzungen",
     "searchPlaceholder": "Titel oder Benutzer suchen",
     "guest": "Gast",
@@ -1803,7 +1800,7 @@
     "empty": "Keine Protokolle entsprechen den Filtern."
   },
   "adminMetrics": {
-    "title": "Systemmetriken",
+    "title": "Laufzeitmetriken",
     "lastUpdated": "Zuletzt aktualisiert {time}",
     "subtitle": "Echtzeitüberwachung von Systemstatus und Ressourcen",
     "refresh": "Aktualisieren",
@@ -1977,7 +1974,7 @@
     "deleteConfirm": "Möchten Sie dies wirklich löschen?",
     "deleteError": "Löschen fehlgeschlagen. Bitte versuchen Sie es erneut.",
     "delete": "Löschen",
-    "pageTitle": "MCP-Katalogverwaltung",
+    "pageTitle": "MCP-Vorlagen",
     "pageDescription": "Verwalten Sie die MCP-Servervorlagen, die Benutzern angeboten werden.",
     "addTemplate": "Vorlage hinzufügen",
     "colName": "Name",
@@ -2036,7 +2033,7 @@
     "toggleFailed": "Umschalten fehlgeschlagen: {error}"
   },
   "apiKeys": {
-    "title": "API-Schlüssel",
+    "title": "Persönliche Anbieterschlüssel",
     "description": "Registrieren und verwalten Sie Schlüssel für externe LLM-Anbieter (Anthropic / OpenAI-kompatibel).",
     "addKey": "Schlüssel hinzufügen",
     "close": "Schließen",
@@ -2110,7 +2107,7 @@
     "saveFailed": "Speichern fehlgeschlagen.",
     "keyDeleteConfirm": "Server-Schlüssel für „{provider}“ löschen? Globale Zuordnungen für diesen Anbieter fallen auf das lokale Modell zurück.",
     "serverKeys": {
-      "title": "Servergeteilte externe Schlüssel",
+      "title": "Gemeinsame Serverschlüssel",
       "description": "Betreibereigene Schlüssel — nur von globalen Rollenzuordnungen verwendet (Zuordnungen pro Nutzer und Chat nutzen persönliche BYOK-Schlüssel). Bei Überschreiten des täglichen Token-Limits fallen Aufrufe auf das lokale Modell zurück.",
       "provider": "Anbieter",
       "dailyLimit": "Tägliches Token-Limit",
@@ -2363,7 +2360,24 @@
     "statementLive": "laufend",
     "statementEmpty": "Keine Einträge in diesem Monat.",
     "statementQty": "Menge",
-    "statementTotal": "Summe"
+    "statementTotal": "Summe",
+    "monthlyCoverage": "Erfasste Tokens · vom {from} bis zum Beginn des {to} (UTC). Anfragen, Fehler und Antwortzeiten beziehen sich auf gemessene Modellaufrufe.",
+    "globalWindowTokens": "Server-Tokens · Stunde {hourly} · Woche {weekly}",
+    "quotaRequestHistory": "Kontingentanträge",
+    "quotaGrants": "Zusätzlich gewährtes Kontingent",
+    "quotaRequestFailed": "Zusätzliches Kontingent konnte nicht angefordert werden.",
+    "quotaHistoryFailed": "Anträge oder Gewährungen konnten nicht vollständig geladen werden.",
+    "quotaRequestStatus": {
+      "pending": "Ausstehend",
+      "approved": "Genehmigt",
+      "rejected": "Abgelehnt",
+      "expired": "Abgelaufen"
+    },
+    "quotaWindow": {
+      "hourly": "Stündlich",
+      "weekly": "Wöchentlich",
+      "monthly": "Monatlich"
+    }
   },
   "developer": {
     "pageTitle": "Entwicklerdokumentation",
@@ -2371,7 +2385,7 @@
     "apiInfo": {
       "title": "API-Grundlagen",
       "apiVersionLabel": "API-Version",
-      "versionBlock": "/v1  — OpenAI-kompatible Endpunkte\n/api — OpenMake-spezifische Endpunkte",
+      "versionBlock": "/api/v1  — OpenAI-kompatible Endpunkte\n/api — OpenMake-spezifische Endpunkte",
       "description": "Die OpenMake LLM API ist mit der OpenAI Chat Completions API kompatibel. Sie können Ihr vorhandenes OpenAI SDK sofort verwenden, indem Sie nur die <code>baseURL</code> ändern."
     },
     "auth": {
@@ -2383,7 +2397,7 @@
     },
     "models": {
       "title": "Modellliste",
-      "description": "Rufen Sie die Liste der verfügbaren Modelle mit <code>GET /api/models</code> ab oder prüfen Sie die Modellauswahl auf der Chat-Seite.",
+      "description": "Rufen Sie die Liste der verfügbaren Modelle mit <code>GET /api/v1/models</code> ab oder prüfen Sie die Modellauswahl auf der Chat-Seite.",
       "brandIdLabel": "Marken-Modell-IDs"
     },
     "brandModels": {
@@ -2397,17 +2411,24 @@
     "steps": {
       "apiKey": {
         "title": "API-Schlüssel ausstellen",
-        "description": "Erstellen Sie einen neuen API-Schlüssel auf der Seite API-Zugriff (/api-access)."
+        "description": "Erstellen Sie einen OpenMake-API-Schlüssel und setzen Sie ihn in der Umgebungsvariable."
       },
       "chatCompletion": {
         "title": "Chat-Completion-Anfrage",
-        "description": "Senden Sie eine Anfrage an den OpenAI-kompatiblen Endpunkt /v1/chat/completions."
+        "description": "Senden Sie eine Anfrage an den OpenAI-kompatiblen Endpunkt /api/v1/chat/completions."
       },
       "streaming": {
         "title": "Streaming-Antworten",
         "description": "Fügen Sie stream: true hinzu, um Token in Echtzeit als SSE-Stream zu empfangen."
+      },
+      "models": {
+        "title": "Modelle auflisten",
+        "description": "Ersetzen Sie MODEL_ID_FROM_LIST in den Anfragebeispielen durch eine Modell-ID aus dieser Liste."
       }
-    }
+    },
+    "quickStart": "Schnellstart",
+    "openApiReference": "OpenAPI-Spezifikation anzeigen",
+    "manageApiKey": "OpenMake-API-Schlüssel"
   },
   "memory": {
     "title": "Erinnerungen",
@@ -2465,7 +2486,6 @@
     "installed": "Installiert",
     "discover": "Entdecken",
     "create": "Erstellen",
-    "approvals": "Offene Freigaben",
     "search": "Namen und Beschreibungen suchen",
     "type": "Typ",
     "source": "Quelle",
@@ -2712,7 +2732,7 @@
     },
     "use": {
       "skill": "Im Chat mit /skill-name aufrufen oder bei verwandten Fragen automatisch anwenden lassen.",
-      "agent": "Auf der Seite der benutzerdefinierten Agenten auswählen und im Chat verwenden.",
+      "agent": "Benutzerdefinierte Agenten öffnen",
       "mcp": "Nach der Verbindung stehen die Tools im Chat und in Agentenaufgaben zur Verfügung."
     },
     "kinds": {
@@ -3035,7 +3055,8 @@
       "escalateHint": "An Inhaber/Admin der Organisation übergeben",
       "elicitHint": "Eingabeanfrage von {server} · Felder: {fields}",
       "elicitJsonHint": "Bei mehreren Feldern bitte als JSON antworten: {example}"
-    }
+    },
+    "itemUnavailable": "Diese Genehmigung ist nicht in der Liste verfügbar."
   },
   "chatApproval": {
     "title": "Freigabe für Tool-Ausführung erforderlich",
@@ -3378,11 +3399,11 @@
     }
   },
   "adminAddons": {
-    "title": "Add-ons",
+    "title": "Servermodule",
     "description": "Installierte Add-ons und ihr Status. Beim Deaktivieren liefern ihre APIs sofort 404; die Laufzeit-Registrierung (Tools, Skill-Injektion, Chat-Modi) greift erst nach einem Neustart.",
     "loadError": "Laden fehlgeschlagen.",
     "saveFailed": "Änderung fehlgeschlagen.",
-    "listTitle": "Installiert",
+    "listTitle": "Modulstatus",
     "empty": "Keine Add-ons gefunden.",
     "addon": "Add-on",
     "kind": "Art",
@@ -3426,7 +3447,7 @@
   },
   "adminExtensions": {
     "orgOwner": "Organisationseigen",
-    "title": "Erweiterungen",
+    "title": "Installierte Erweiterungen",
     "description": "Installierte Erweiterungen pro Benutzer mit Quelle, Commit, Komponenten, Freigabestatus und der Aushandlung jedes MCP-Servers. Vor dem Erzwingen einer Quellrichtlinie lässt sich prüfen, was sie blockieren würde.",
     "loadError": "Laden fehlgeschlagen.",
     "disabled": "Die Erweiterungsübersicht ist aus. Aktivieren Sie EXTENSION_ADMIN_INVENTORY_ENABLED in den Systemeinstellungen.",
@@ -3877,7 +3898,7 @@
     "snapshotOnly": "Nur anhand des Katalog-Snapshots bewertet — nach der Installation wird auch der Inhalt geprüft"
   },
   "marketRegistry": {
-    "pageTitle": "MCP-Registry",
+    "pageTitle": "Externes MCP-Register",
     "pageDescription": "Kopie der offiziellen MCP Registry prüfen, Einträge freigeben oder ausblenden und freigegebene als deaktivierte MCP-Katalogentwürfe übernehmen.",
     "never": "nie",
     "syncOn": "Synchronisierung an",
@@ -3947,7 +3968,7 @@
     "noItems": "Mit dieser Organisation sind keine Erweiterungen geteilt.",
     "item": "Erweiterung",
     "defaultMode": "Standard",
-    "installed": "Installiert",
+    "installed": "Bereitgestellte Installationen",
     "defaultModeAria": "Standard-Bereitstellungsmodus für {name}",
     "groupModeAria": "{name} — Überschreibung für Gruppe {group}",
     "inherit": "Standard verwenden",
@@ -3956,6 +3977,24 @@
       "default_off": "Nur Galerie",
       "default_on": "Automatisch installieren",
       "required": "Erforderlich"
+    },
+    "manage": "Erweiterungsbereitstellung verwalten",
+    "organizationSettings": "Organisationseinstellungen",
+    "loading": "Bereitstellungseinstellungen werden geladen.",
+    "unavailable": "Die Bereitstellungseinstellungen dieser Organisation sind nicht verfügbar.",
+    "loadFailed": "Bereitstellungseinstellungen konnten nicht geladen werden.",
+    "retry": "Erneut versuchen"
+  },
+  "adminNavigation": {
+    "label": "Administratornavigation",
+    "groups": {
+      "overview": "Übersicht",
+      "usage": "Nutzung",
+      "health": "Dienststatus",
+      "ai": "Modelle und Erweiterungen",
+      "tasks": "Aufgabenbetrieb",
+      "accounts": "Organisationen und Kosten",
+      "system": "System und Sicherheit"
     }
   }
 }

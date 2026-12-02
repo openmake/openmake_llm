@@ -139,6 +139,9 @@
     "apps/api/src/tools/git-ingest-tool.ts": ["apps/api/src/tools/__tests__/install-tool.test.ts"]
   },
   "fixedTests": {
+    "packages/shared-types/src/developer-quickstart.ts": [
+      "apps/api/src/routes/__tests__/developer-docs.routes.test.ts"
+    ],
     "apps/api/src/evaluation/run-tool-selection-evaluation.ts": ["apps/api/src/evaluation/__tests__/tool-selection-evaluator.test.ts"],
     "apps/api/src/addons/mcp-runtime/__tests__/fixtures/negotiation-legacy-server.mjs": [
       "apps/api/src/addons/mcp-runtime/__tests__/external-client-protocol-negotiation.test.ts"

@@ -3,7 +3,7 @@ import { ApiClient, ApiError, refreshOnce } from "./api-client";
 import { getAnonSessionId, resetAnonSessionId } from "./anon-session";
 import { isUuid } from "./local-id";
 import { flushOAuthLoginPending, gaSetVisitor } from "./analytics";
-import { useAppStore } from "./store";
+import { isChatStyle, useAppStore } from "./store";
 import { CLIENT_TIMING } from "./config";
 import { adoptLegacyModelOwner } from "./default-model-sync";
 
@@ -150,6 +150,14 @@ async function syncAuthOnce(): Promise<boolean> {
     isGuestMode: false,
   });
   // GA4 방문자 식별 — user_id + user_type(admin/user/guest). OAuth 복귀 시 login 이벤트 flush.
+  const userId = String(u.id);
+  const state = useAppStore.getState();
+  if (continued && state.styleOwnerId === null) {
+    // 기존 브라우저의 빠른 설정 값을 이어받는다.
+    useAppStore.setState({ styleOwnerId: userId });
+  } else if (state.styleOwnerId !== userId) {
+    useAppStore.setState({ style: "default", styleOwnerId: null });
+  }
   const role = u.role === "admin" || u.role === "guest" ? u.role : "user";
   gaSetVisitor(String(u.id), role);
   flushOAuthLoginPending();
@@ -165,7 +173,10 @@ async function syncAuthOnce(): Promise<boolean> {
   // 방문하지 않아도 채팅 WS 메시지가 사용자의 저장/학습 설정을 존중하도록.
   void ApiClient.get<{ data: { preferences: Record<string, unknown> } }>("/api/users/me/preferences")
     .then((pres) => {
+      const state = useAppStore.getState();
+      if (state.auth.currentUser?.id !== userId) return;
       const p = pres?.data?.preferences ?? {};
+      if (state.styleOwnerId !== userId) state.setStyle(isChatStyle(p.responseStyle) ? p.responseStyle : "default");
       const patch: { saveHistory?: boolean; memoryLearning?: boolean } = {};
       if (typeof p.saveHistory === "boolean") patch.saveHistory = p.saveHistory;
       if (typeof p.memoryLearning === "boolean") patch.memoryLearning = p.memoryLearning;
