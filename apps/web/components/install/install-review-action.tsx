@@ -1,67 +1,105 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
-import { A2uiSurface, createComponentImplementation } from "@a2ui/react";
-import { Catalog, MessageProcessor } from "@a2ui/web_core";
-import { CommonSchemas } from "@a2ui/web_core/v1_0";
 import { Button } from "@astryxdesign/core/Button";
-import { z } from "zod/v3";
+import { z } from "zod";
 
+const CATALOG_ID = "openmake.cc:install-review";
 const OPEN_INSTALL_REVIEW = "openInstallReview";
 
-const InstallReviewButton = createComponentImplementation({
-  name: "InstallReviewButton",
-  schema: z.object({
-    label: CommonSchemas.DynamicString,
-    isResult: z.boolean(),
-    action: CommonSchemas.Action,
+// A2UI v1.0의 createSurface 중 설치 검토 카탈로그만 받는다.
+// 공식 웹 SDK가 Zod 3에 의존하는 동안 이 표면은 앱의 Zod 4로 검증한다.
+const installReviewSurfaceSchema = z.strictObject({
+  version: z.literal("1.0"),
+  createSurface: z.strictObject({
+    surfaceId: z.string(),
+    catalogId: z.literal(CATALOG_ID),
+    sendDataModel: z.literal(false),
+    dataModel: z.strictObject({ planId: z.string(), label: z.string() }),
+    components: z.tuple([z.strictObject({
+      id: z.literal("root"),
+      component: z.literal("InstallReviewButton"),
+      label: z.strictObject({ "@path": z.literal("/label") }),
+      isResult: z.boolean(),
+      action: z.strictObject({
+        event: z.strictObject({
+          name: z.literal(OPEN_INSTALL_REVIEW),
+          context: z.strictObject({ planId: z.strictObject({ "@path": z.literal("/planId") }) }),
+        }),
+      }),
+    })]),
   }),
-}, ({ props }) => (
-  <Button size="sm" variant={props.isResult ? "secondary" : "primary"} label={props.label} onClick={() => void props.action()} />
-));
+});
 
-const catalog = new Catalog("openmake.cc:install-review", "1.0", [InstallReviewButton], []);
+type InstallReviewSurfaceMessage = z.infer<typeof installReviewSurfaceSchema>;
 
-export function InstallReviewAction({
-  planId,
-  label,
-  isResult,
-  onOpen,
-}: {
+interface InstallReviewActionMessage {
+  version: "1.0";
+  action: {
+    name: typeof OPEN_INSTALL_REVIEW;
+    surfaceId: string;
+    sourceComponentId: "root";
+    timestamp: string;
+    context: { planId: string };
+  };
+}
+
+function InstallReviewSurface({ message, onAction }: {
+  message: InstallReviewSurfaceMessage;
+  onAction: (event: InstallReviewActionMessage) => void;
+}) {
+  const parsed = installReviewSurfaceSchema.safeParse(message);
+  if (!parsed.success) return null;
+  const { surfaceId, components: [button], dataModel } = parsed.data.createSurface;
+  const bindings = { "/label": dataModel.label, "/planId": dataModel.planId };
+  const event = button.action.event;
+
+  return (
+    <Button
+      size="sm"
+      variant={button.isResult ? "secondary" : "primary"}
+      label={bindings[button.label["@path"]]}
+      onClick={() => onAction({
+        version: parsed.data.version,
+        action: {
+          name: event.name,
+          surfaceId,
+          sourceComponentId: button.id,
+          timestamp: new Date().toISOString(),
+          context: { planId: bindings[event.context.planId["@path"]] },
+        },
+      })}
+    />
+  );
+}
+
+export function InstallReviewAction({ planId, label, isResult, onOpen }: {
   planId: string;
   label: string;
   isResult: boolean;
   onOpen: () => void;
 }) {
-  // 채팅이 전달한 계획 링크와 소유권 검증을 통과한 계획을 기반으로 고정 카탈로그 표면을 만든다.
-  const surface = useMemo(() => {
-    const surfaceId = `install-review-${planId}`;
-    const processor = new MessageProcessor([catalog]);
-    processor.processMessages([{
-      version: "1.0",
-      createSurface: {
-        surfaceId,
-        catalogId: catalog.id,
-        sendDataModel: false,
-        dataModel: { planId, label },
-        components: [{
-          id: "root",
-          component: "InstallReviewButton",
-          label: { "@path": "/label" },
-          isResult,
-          action: { event: { name: OPEN_INSTALL_REVIEW, context: { planId: { "@path": "/planId" } } } },
-        }],
-      },
-    }]);
-    return processor.model.surfacesMap.get(surfaceId);
-  }, [planId, label, isResult]);
-
-  useEffect(() => {
-    const subscription = surface?.onAction.subscribe((action) => {
-      if (action.name === OPEN_INSTALL_REVIEW && action.sourceComponentId === "root" && action.context.planId === planId) onOpen();
-    });
-    return () => subscription?.unsubscribe();
-  }, [surface, planId, onOpen]);
-
-  return surface ? <A2uiSurface surface={surface} /> : <Button size="sm" label={label} onClick={onOpen} />;
+  const surfaceId = `install-review-${planId}`;
+  return (
+    <InstallReviewSurface
+      message={{
+        version: "1.0",
+        createSurface: {
+          surfaceId,
+          catalogId: CATALOG_ID,
+          sendDataModel: false,
+          dataModel: { planId, label },
+          components: [{
+            id: "root",
+            component: "InstallReviewButton",
+            label: { "@path": "/label" },
+            isResult,
+            action: { event: { name: OPEN_INSTALL_REVIEW, context: { planId: { "@path": "/planId" } } } },
+          }],
+        },
+      }}
+      onAction={({ action }) => {
+        if (action.surfaceId === surfaceId && action.context.planId === planId) onOpen();
+      }}
+    />
+  );
 }

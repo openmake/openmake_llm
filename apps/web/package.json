@@ -10,8 +10,6 @@
     "check:i18n": "node scripts/check-i18n-keys.mjs"
   },
   "dependencies": {
-    "@a2ui/react": "0.17.0",
-    "@a2ui/web_core": "0.17.0",
     "@astryxdesign/core": "0.7.17",
     "@astryxdesign/theme-neutral": "0.7.17",
     "@fontsource-variable/noto-sans-kr": "^5.3.1",
@@ -33,7 +31,7 @@
     "rehype-highlight": "^7.0.2",
     "remark-gfm": "^4.0.1",
     "tailwind-merge": "^3.7.1",
-    "zod": "3.25.76",
+    "zod": "4.6.7",
     "zustand": "^5.1.0"
   },
   "devDependencies": {
