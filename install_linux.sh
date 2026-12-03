@@ -843,9 +843,9 @@ ensure_ports() {
 
     # 앱(API)/웹 포트 — PM2 로 도는 호스트 프로세스라 소유 판정은 PM2 등록 여부로 한다.
     v="$(env_value PORT)"; [[ -n "$v" ]] && APP_PORT="$v"
-    v="$(env_value OMK_WEB_PORT)"
-    [[ -n "$v" ]] || v="$(env_value OMK_APP_URL | sed -nE 's|.*:([0-9]+)/?$|\1|p')"
-    [[ -n "$v" ]] && WEB_PORT="$v"
+    # shellcheck source=/dev/null
+    . "$SCRIPT_DIR/scripts/lib/web-port.sh"
+    WEB_PORT="$(omk_resolve_web_port "$(env_value OMK_WEB_PORT)" "$(env_value OMK_APP_URL)" "$WEB_PORT")"
 
     local alt
     if port_in_use "$APP_PORT" && ! pm2_has_app "$APP_NAME"; then

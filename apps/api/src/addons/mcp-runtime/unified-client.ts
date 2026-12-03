@@ -12,7 +12,6 @@
  * - UserContext 기반 샌드박스 경로 변환
  * - Sequential Thinking 메시지 적용
  * - 외부 MCP 서버 초기화 (DB 연동)
- * - 외부 MCP 서버 초기화 (DB 연동)
  * - 싱글톤 인스턴스 제공
  *
  * 계층 구조:
@@ -50,7 +49,6 @@ export class UnifiedMCPClient {
     /** 내장 MCP 서버 (JSON-RPC 도구 처리) */
     private server: MCPServer;
     /** 내장 + 외부 도구 통합 라우터 */
-    /** 내장 + 외부 도구 통합 라우터 */
     private toolRouter: ToolRouter;
     /** 외부 MCP 서버 연결 관리자 */
     private serverRegistry: MCPServerRegistry;
@@ -72,10 +70,6 @@ export class UnifiedMCPClient {
     /**
      * 등록된 도구 수 조회
      */
-
-    /**
-     * 등록된 도구 수 조회
-     */
     getToolCount(): number {
         return this.server.getTools().length;
     }
@@ -86,35 +80,6 @@ export class UnifiedMCPClient {
     getToolList(): string[] {
         return this.server.getTools().map(t => t.name);
     }
-
-    /**
-     * 도구 카테고리별 분류
-     */
-    getToolsByCategory(): Record<string, string[]> {
-        const tools = this.server.getTools();
-        const categories: Record<string, string[]> = {
-            file: [],
-            command: [],
-            search: []
-        };
-
-        for (const tool of tools) {
-            if (tool.name.includes('file')) {
-                categories.file.push(tool.name);
-            } else if (tool.name.includes('command')) {
-                categories.command.push(tool.name);
-            } else if (tool.name.includes('search')) {
-                categories.search.push(tool.name);
-            }
-        }
-
-        return categories;
-    }
-
-    // (제거됨) executeTool() — sanitize 검증 없이 server.handleRequest('tools/call') 를 호출하던
-    //   미사용 경로. canonical 은 executeToolWithContext (sandbox·인자 sanitize 적용).
-    // (제거됨) handleMCPRequest() — 미구현 SSE 핸들러용 dead code. 네트워크로 MCP 를 노출하려면
-    //   handleRequest 진입점에 UserContext 존재 검증을 먼저 강제할 것.
 
     /**
      * 상태 초기화

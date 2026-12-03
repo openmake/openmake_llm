@@ -109,13 +109,6 @@ export class McpCatalogRepository {
         return result.rows[0] ?? null;
     }
 
-    async deleteUserServer(serverId: string, userId: string, isAdmin: boolean): Promise<boolean> {
-        const where = isAdmin ? 'id = $1' : 'id = $1 AND user_id = $2';
-        const params = isAdmin ? [serverId] : [serverId, userId];
-        const result = await this.pool.query(`DELETE FROM mcp_servers WHERE ${where}`, params);
-        return (result.rowCount ?? 0) > 0;
-    }
-
     /**
      * 기존 서버의 env 값 교체 (자격증명 로테이션).
      *

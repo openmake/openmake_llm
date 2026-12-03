@@ -546,12 +546,22 @@ find_free_port() { # $1=start
     for ((i = 0; i < 200; i++)); do port_in_use "$p" || { printf '%s' "$p"; return 0; }; p=$((p + 1)); done
     return 1
 }
-# llm .env 에서 API/웹 포트. 웹 포트는 install.sh 규칙대로 OMK_WEB_PORT 또는 OMK_APP_URL 끝 포트.
+# llm .env 에서 API/웹 포트. 웹 포트는 OMK_WEB_PORT 또는 OMK_APP_URL 의 authority 포트.
 llm_api_port() { local v; v="$(dotenv_get "$1/.env" PORT)"; printf '%s' "${v:-52416}"; }
 llm_web_port() {
-    local v; v="$(dotenv_get "$1/.env" OMK_WEB_PORT)"
-    [[ -n "$v" ]] || v="$(dotenv_get "$1/.env" OMK_APP_URL | sed -nE 's|.*:([0-9]+)/?$|\1|p')"
-    printf '%s' "${v:-3000}"
+    local v url lib="$1/scripts/lib/web-port.sh"
+    v="$(dotenv_get "$1/.env" OMK_WEB_PORT)"
+    url="$(dotenv_get "$1/.env" OMK_APP_URL)"
+    [[ -z "$SCRIPT_DIR" || ! -f "$SCRIPT_DIR/../lib/web-port.sh" ]] || lib="$SCRIPT_DIR/../lib/web-port.sh"
+    if [[ -f "$lib" ]]; then
+        # shellcheck source=/dev/null
+        . "$lib"
+        omk_resolve_web_port "$v" "$url"
+    else
+        # 예전 설치본을 대상으로 curl | bash 에서 단독 실행한 경우.
+        [[ -n "$v" ]] || v="$(printf '%s' "$url" | sed -nE 's|.*:([0-9]+)/?$|\1|p')"
+        printf '%s' "${v:-3000}"
+    fi
 }
 
 # ── git ──────────────────────────────────────────────────────────────────────

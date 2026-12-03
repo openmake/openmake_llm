@@ -49,17 +49,6 @@ interface FeedbackRecord {
     };
 }
 
-/** 세션별 피드백 레코드 (DB 조회 결과) */
-interface FeedbackRow {
-    id: number;
-    message_id: string;
-    session_id: string;
-    user_id: string | null;
-    signal: FeedbackSignal;
-    routing_metadata: Record<string, unknown> | null;
-    created_at: string;
-}
-
 /** 피드백 집계 통계 */
 interface FeedbackStats {
     /** 전체 피드백 수 */
@@ -100,35 +89,6 @@ export class FeedbackRepository {
              VALUES ($1, $2, $3, $4, $5)`,
             [messageId, sessionId, userId ?? null, signal, metadataJson]
         );
-    }
-
-    /**
-     * 특정 세션의 피드백 목록을 반환합니다.
-     * @param sessionId - 조회할 세션 ID
-     * @param userId - (선택) 특정 사용자의 피드백만 필터링
-     */
-    async getFeedbackBySession(sessionId: string, userId?: string): Promise<FeedbackRow[]> {
-        if (userId) {
-            const result = await this.pool.query<FeedbackRow>(
-                `SELECT id, message_id, session_id, user_id, signal, routing_metadata, created_at
-                 FROM message_feedback
-                 WHERE session_id = $1 AND user_id = $2
-                 ORDER BY created_at ASC
-                 LIMIT $3`,
-                [sessionId, userId, 500]
-            );
-            return result.rows;
-        }
-
-        const result = await this.pool.query<FeedbackRow>(
-            `SELECT id, message_id, session_id, user_id, signal, routing_metadata, created_at
-             FROM message_feedback
-             WHERE session_id = $1
-             ORDER BY created_at ASC
-             LIMIT $2`,
-            [sessionId, 500]
-        );
-        return result.rows;
     }
 
     /**

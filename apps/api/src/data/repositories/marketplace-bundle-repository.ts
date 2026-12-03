@@ -92,11 +92,4 @@ export class MarketplaceBundleRepository {
         const row = r.rows[0];
         return row ? this.toLoadedBundle(row) : null;
     }
-
-    async getByOwnerAndName(ownerId: string, name: string): Promise<MarketplaceBundleRow | null> {
-        const r = await this.pool.query<MarketplaceBundleRow>(
-            `SELECT id, owner_id, name, version, description, category, sha, total_bytes, created_at, updated_at
-               FROM marketplace_bundles WHERE owner_id = $1 AND name = $2`, [ownerId, name]);
-        return r.rows[0] ?? null;
-    }
 }

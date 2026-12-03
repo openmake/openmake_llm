@@ -35,7 +35,8 @@ import type {
     PromptMetadata,
 } from './context-types';
 
-import { xmlTag, examplesSection } from './context-xml-helpers';
+import { xmlTag } from './context-xml-helpers';
+import { KNOWLEDGE_CUTOFF } from '../config/knowledge-cutoff';
 
 // Presets (buildAssistantPrompt, buildCoderPrompt, buildReasoningPrompt, createDynamicMetadata)
 // are exported directly from './context-engineering-presets' to avoid circular dependency.
@@ -83,20 +84,15 @@ import {
  *   .build();
  */
 export class ContextEngineeringBuilder {
-    private metadata: PromptMetadata;
+    private metadata: Omit<PromptMetadata, 'knowledgeCutoff'> & { knowledgeCutoff?: string };
     private pillars: Partial<FourPillarPrompt> = {};
-    private additionalSections: string[] = [];
-    private enableThinking: boolean = true;
-    private examples: Array<{ input: string; output: string }> = [];
 
     constructor() {
         // 기본 메타데이터 설정
         const now = new Date();
         this.metadata = {
             currentDate: now.toISOString().split('T')[0],
-            knowledgeCutoff: '2024-12',
-            userLanguage: 'en',
-            requestTimestamp: now.toISOString()
+            userLanguage: 'en'
         };
     }
 
@@ -144,37 +140,13 @@ export class ContextEngineeringBuilder {
     }
 
     /**
-     * Few-shot 예시 추가
-     */
-    addExample(input: string, output: string): this {
-        this.examples.push({ input, output });
-        return this;
-    }
-
-    /**
-     * 추가 섹션 추가
-     */
-    addSection(section: string): this {
-        this.additionalSections.push(section);
-        return this;
-    }
-
-    /**
-     * 사고 과정 활성화/비활성화
-     */
-    setThinkingEnabled(enabled: boolean): this {
-        this.enableThinking = enabled;
-        return this;
-    }
-
-    /**
      * 4-Pillar Framework (Role, Constraints, Goal, OutputFormat)를 기반으로
      * 최종 시스템 프롬프트를 빌드합니다.
      *
      * Prefix Cache 최적화 (Cloud LLM):
      * - Phase 1 (STATIC): Role → Constraints → OutputFormat → Interlock → Reminder
      *   요청 간 동일한 정적 섹션을 앞에 배치하여 implicit prefix caching 활용
-     * - Phase 2 (DYNAMIC): Metadata → Examples → CustomSections → Goal
+     * - Phase 2 (DYNAMIC): Metadata → Goal
      *   요청마다 변하는 동적 섹션을 뒤에 배치
      *
      * @returns 조립된 전체 시스템 프롬프트 문자열 (XML 태깅 구획화 적용)
@@ -196,9 +168,7 @@ export class ContextEngineeringBuilder {
         sections.push(this.buildOutputFormatSection());
 
         // 4. [Process] 소프트 인터락 — 사고 프로세스 강제
-        if (this.enableThinking) {
-            sections.push(this.buildSoftInterlockSection());
-        }
+        sections.push(this.buildSoftInterlockSection());
 
         // 5. [Reinforcement] 최종 리마인더 — Double Recency
         sections.push(this.buildFinalReminder());
@@ -209,15 +179,7 @@ export class ContextEngineeringBuilder {
         // 6. [Context] 메타데이터 — 날짜, 세션, 모델 정보
         sections.push(this.buildMetadataSection());
 
-        // 7. [Examples] Few-shot 예시
-        if (this.examples.length > 0) {
-            sections.push(examplesSection(this.examples));
-        }
-
-        // 9. [Agentic] 추가 동적 섹션
-        sections.push(...this.additionalSections);
-
-        // 10. [Task] 과업 목표
+        // 7. [Task] 과업 목표
         if (this.pillars.goal) {
             sections.push(xmlTag('goal', this.pillars.goal, undefined, false));
         }
@@ -230,13 +192,14 @@ export class ContextEngineeringBuilder {
      */
     private buildMetadataSection(): string {
         const L = this.getLabels();
+        const cutoff = this.metadata.knowledgeCutoff ?? KNOWLEDGE_CUTOFF[this.getLocale() === 'ko' ? 'ko' : 'en'];
         const languageInstructions = this.metadata.languagePolicy
             ? generateLanguageInstructions(this.metadata.languagePolicy)
             : `${LANGUAGE_DISPLAY_NAMES[this.metadata.userLanguage] || this.metadata.userLanguage}: ${getLanguageTemplate(this.metadata.userLanguage).languageRule}`;
 
         return `<metadata>
 ${L.currentDate}: ${this.metadata.currentDate}
-${L.knowledgeCutoff}: ${this.metadata.knowledgeCutoff}
+${L.knowledgeCutoff}: ${cutoff}
 ${L.responseLang}: ${languageInstructions}
 ${this.metadata.modelName ? `${L.model}: ${this.metadata.modelName}` : ''}
 </metadata>`;

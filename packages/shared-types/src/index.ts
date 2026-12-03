@@ -408,11 +408,6 @@ export type WsServerEvent =
       /** 서버가 이벤트를 낸 시각(epoch ms) */
       ts?: number;
     };
-
-/* ── 응답 페이로드 헬퍼 타입 ─────────────────────────────────────────── */
-export interface SessionsPayload {
-  sessions: ConversationSession[];
-}
 /** 조직 역할 (127) */
 export type OrgRole = "owner" | "admin" | "member";
 

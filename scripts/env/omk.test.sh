@@ -537,6 +537,11 @@ printf 'PORT=52417\nOMK_APP_URL=http://localhost:3010\nPOSTGRES_PORT=5433\n' > "
 eq "api port"          "$(llm_api_port "$L")" "52417"
 eq "web port from url" "$(llm_web_port "$L")" "3010"
 eq "defaults"          "$(llm_api_port "$TMP/none")|$(llm_web_port "$TMP/none")" "52416|3000"
+PORT_LLM="$TMP/web-ports"; mkdir -p "$PORT_LLM"
+printf 'OMK_WEB_PORT=invalid\nOMK_APP_URL=https://[::1]:8443/work:9999\n' > "$PORT_LLM/.env"
+eq "web port from URL authority, not path" "$(llm_web_port "$PORT_LLM")" "8443"
+printf 'OMK_WEB_PORT=65536\nOMK_APP_URL=https://example.org/work:9999\n' > "$PORT_LLM/.env"
+eq "invalid web port and numeric path fall back to default" "$(llm_web_port "$PORT_LLM")" "3000"
 
 # ── bench .env: 짝 맞는 값만 채우고, 재실행해도 포트가 안 바뀐다 ──
 B="$OMK_ROOT/staging/bench"; mkdir -p "$B"

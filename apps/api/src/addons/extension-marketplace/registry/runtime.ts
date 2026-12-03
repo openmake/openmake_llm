@@ -12,7 +12,7 @@ import { readSettingValue } from '../../../config/env';
 import { getPool } from '../../../runtime-ports/db-access';
 import { createLogger } from '../../../utils/logger';
 import { REGISTRY_LIMITS, REGISTRY_SOURCE_ID, REGISTRY_SYNC_FLAG, registryBaseUrl } from './constants';
-import { defaultRegistryFetch, type RegistryFetch } from './registry-client';
+import { defaultRegistryFetch } from './registry-client';
 import { RegistryRepository } from './registry-repository';
 import { runRegistrySync, type SyncOutcome } from './sync';
 
@@ -35,12 +35,6 @@ let inflight: Promise<SyncOutcome> | null = null;
 let controller: AbortController | null = null;
 let stopped = false;
 
-/** 테스트가 요청 함수를 바꾼다 */
-let fetchImpl: RegistryFetch = defaultRegistryFetch;
-export function setRegistryFetchForTest(f: RegistryFetch | null): void {
-    fetchImpl = f ?? defaultRegistryFetch;
-}
-
 /** tick 1회(또는 관리자 "지금 동기화" — force 면 주기를 기다리지 않는다). 이미 돌고 있으면 그 결과를 기다린다 */
 export function triggerRegistrySync(opts: { force?: boolean } = {}): Promise<SyncOutcome> {
     if (inflight) return inflight;
@@ -50,7 +44,7 @@ export function triggerRegistrySync(opts: { force?: boolean } = {}): Promise<Syn
     inflight = runRegistrySync({
         enabled: registrySyncEnabled,
         repo: () => new RegistryRepository(getPool(), REGISTRY_SOURCE_ID),
-        fetch: fetchImpl,
+        fetch: defaultRegistryFetch,
         baseUrl: registryBaseUrl(),
         now: Date.now,
         signal,
@@ -104,5 +98,4 @@ export function resetRegistryRuntimeForTest(): void {
     stopped = false;
     inflight = null;
     controller = null;
-    fetchImpl = defaultRegistryFetch;
 }

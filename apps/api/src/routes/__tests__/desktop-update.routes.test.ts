@@ -157,11 +157,13 @@ describe('GET /api/desktop/config', () => {
 });
 
 describe('resolveDesktopPorts — 웹 포트 규칙은 resolve-ports.cjs 와 같다', () => {
-    it('OMK_WEB_PORT → OMK_APP_URL 끝의 포트 → 3000', async () => {
+    it('OMK_WEB_PORT → OMK_APP_URL 호스트 포트 → 기본 포트', async () => {
         const { resolveDesktopPorts } = await import('../../config/desktop-update');
         expect(resolveDesktopPorts(52418, { OMK_WEB_PORT: '3010', OMK_APP_URL: 'https://chat.example.com:8443' })).toEqual({ apiPort: 52418, webPort: 3010 });
         expect(resolveDesktopPorts(52416, { OMK_APP_URL: 'http://host:33000/' })).toEqual({ apiPort: 52416, webPort: 33000 });
         expect(resolveDesktopPorts(52416, { OMK_APP_URL: 'https://chat.example.com' })).toEqual({ apiPort: 52416, webPort: 3000 });
+        expect(resolveDesktopPorts(52416, { OMK_APP_URL: 'https://chat.example.com/preview:8999' })).toEqual({ apiPort: 52416, webPort: 3000 });
+        expect(resolveDesktopPorts(52416, { OMK_WEB_PORT: '3010bad', OMK_APP_URL: 'https://[::1]:8443/app' })).toEqual({ apiPort: 52416, webPort: 8443 });
         expect(resolveDesktopPorts(52416, {})).toEqual({ apiPort: 52416, webPort: 3000 });
     });
 });

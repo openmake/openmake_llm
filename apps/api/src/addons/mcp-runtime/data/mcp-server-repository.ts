@@ -4,7 +4,7 @@
  *
  * @module addons/mcp-runtime/data/mcp-server-repository
  */
-import { BaseRepository, type QueryParam } from '../../../runtime-ports/db-access';
+import { BaseRepository } from '../../../runtime-ports/db-access';
 import { QUERY_ROW_LIMITS } from '../../../config/runtime-limits';
 
 type DbRow = Record<string, unknown>;
@@ -63,57 +63,6 @@ export class McpServerRepository extends BaseRepository {
 
     async getMcpServerById(id: string): Promise<MCPServerRow | null> {
         const result = await this.query('SELECT * FROM mcp_servers WHERE id = $1', [id]);
-        const row = result.rows[0] as DbRow | undefined;
-        if (!row) return null;
-
-        return {
-            ...row,
-            args: (row.args as string[] | null) || null,
-            env: (row.env as Record<string, string> | null) || null,
-            enabled: !!row.enabled
-        } as MCPServerRow;
-    }
-
-    async updateMcpServer(id: string, updates: Partial<Pick<MCPServerRow, 'name' | 'transport_type' | 'command' | 'args' | 'env' | 'url' | 'enabled'>>): Promise<MCPServerRow | null> {
-        const sets: string[] = ['updated_at = NOW()'];
-        const params: QueryParam[] = [];
-        let paramIdx = 1;
-
-        if (updates.name !== undefined) {
-            sets.push(`name = $${paramIdx++}`);
-            params.push(updates.name);
-        }
-        if (updates.transport_type !== undefined) {
-            sets.push(`transport_type = $${paramIdx++}`);
-            params.push(updates.transport_type);
-        }
-        if (updates.command !== undefined) {
-            sets.push(`command = $${paramIdx++}`);
-            params.push(updates.command);
-        }
-        if (updates.args !== undefined) {
-            sets.push(`args = $${paramIdx++}`);
-            params.push(updates.args ? JSON.stringify(updates.args) : null);
-        }
-        if (updates.env !== undefined) {
-            sets.push(`env = $${paramIdx++}`);
-            params.push(updates.env ? JSON.stringify(updates.env) : null);
-        }
-        if (updates.url !== undefined) {
-            sets.push(`url = $${paramIdx++}`);
-            params.push(updates.url);
-        }
-        if (updates.enabled !== undefined) {
-            sets.push(`enabled = $${paramIdx++}`);
-            params.push(updates.enabled);
-        }
-
-        params.push(id);
-        const result = await this.query(
-            `UPDATE mcp_servers SET ${sets.join(', ')} WHERE id = $${paramIdx} RETURNING *`,
-            params
-        );
-
         const row = result.rows[0] as DbRow | undefined;
         if (!row) return null;
 

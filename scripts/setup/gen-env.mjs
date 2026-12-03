@@ -31,6 +31,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import portSettings from '../../packages/config/src/ports.cjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
@@ -60,10 +61,10 @@ const env = (key, fallback) => {
     return v !== undefined && v !== '' ? v : fallback;
 };
 
-const PORT = env('OMK_PORT', '52416');
-const WEB_PORT = env('OMK_WEB_PORT', '3000');
-const PG_PORT = env('OMK_POSTGRES_PORT', '5432');
-const REDIS_PORT = env('OMK_REDIS_PORT', '6379');
+const PORT = env('OMK_PORT', String(portSettings.PORTS.API));
+const WEB_PORT = env('OMK_WEB_PORT', String(portSettings.PORTS.WEB));
+const PG_PORT = env('OMK_POSTGRES_PORT', String(portSettings.PORTS.POSTGRES));
+const REDIS_PORT = env('OMK_REDIS_PORT', String(portSettings.PORTS.REDIS));
 const ADMIN_USERNAME = env('OMK_ADMIN_USERNAME', 'admin');
 const ADMIN_EMAIL = env('OMK_ADMIN_EMAIL', 'admin@example.com');
 const LLM_BASE_URL = env('OMK_LLM_BASE_URL', 'http://localhost:4000');

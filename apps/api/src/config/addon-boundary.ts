@@ -74,7 +74,7 @@ export const ADDON_NAME_CONTRACT_EXCEPTIONS: Readonly<Record<string, string>> = 
  * 목록에 없는 파일은 0 이어야 한다.
  */
 export const SHARED_ASSET_ADDON_NAME_BASELINE: Readonly<Record<string, number>> = {
-    'packages/shared-types/src/knowledge.ts': 11, // Knowledge Space API 응답 계약(웹 add-on ↔ API add-on)
+    'packages/shared-types/src/knowledge.ts': 5, // Knowledge Space API 응답 계약(웹 add-on ↔ API add-on)
     'apps/web/messages/de.json': 21,
     'apps/web/messages/en.json': 22,
     'apps/web/messages/ja.json': 10,

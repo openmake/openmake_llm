@@ -142,7 +142,7 @@ export class OciFetcher {
     private token: string | null = null;
     private basic: string | null = null;
 
-    constructor(private readonly url: string, private readonly opts: OciFetcherOptions = {}) {
+    constructor(url: string, private readonly opts: OciFetcherOptions = {}) {
         const ref = parseOciReference(url);
         if (!ref) throw new Error(`INVALID_OCI_REFERENCE: ${url}`);
         this.ref = ref;

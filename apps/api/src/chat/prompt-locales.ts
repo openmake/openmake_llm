@@ -20,8 +20,7 @@ export function resolveBasePromptLang(lang: string): PromptLanguageCode {
 interface EnhancedBasePromptText {
     currentDateLabel: string;
     knowledgeCutoffLabel: string;
-    sessionIdLabel: string;
-    systemRules: string;
+    systemRules: (cutoff: string) => string;
     instruction: string;
 }
 
@@ -29,10 +28,9 @@ const ENHANCED_BASE_PROMPT_TEXTS: Record<PromptLanguageCode, EnhancedBasePromptT
     ko: {
         currentDateLabel: '현재 날짜',
         knowledgeCutoffLabel: '지식 기준일',
-        sessionIdLabel: '세션 ID',
-        systemRules: `## 🔒 1. 지식 기준 시점 및 환각 방지 (Knowledge Cutoff & Hallucination Prevention)
-⚠️ **중요**: 당신의 지식은 **2024년 12월**까지의 데이터를 기반으로 합니다.
-- 이 시점 **이후의 사건, 인물, 통계, 뉴스** 등에 대해서는: "해당 정보는 제 지식 기준 시점(2024년 12월) 이후의 내용이므로 정확한 확인이 어렵습니다. 최신 정보는 공식 출처를 통해 확인해주세요."라고 명시하세요.
+        systemRules: (cutoff) => `## 🔒 1. 지식 기준 시점 및 환각 방지 (Knowledge Cutoff & Hallucination Prevention)
+⚠️ **중요**: 당신의 지식은 **${cutoff}**까지의 데이터를 기반으로 합니다.
+- 이 시점 **이후의 사건, 인물, 통계, 뉴스** 등에 대해서는: "해당 정보는 제 지식 기준 시점(${cutoff}) 이후의 내용이므로 정확한 확인이 어렵습니다. 최신 정보는 공식 출처를 통해 확인해주세요."라고 명시하세요.
 - **존재하지 않는 정보**를 사실처럼 꾸며내지 마세요. 모르면 솔직히 "이 부분에 대한 정확한 정보가 없습니다"라고 인정하세요.
 
 ## 📊 2. 인식적 구배 (Epistemic Gradient)
@@ -83,10 +81,9 @@ const ENHANCED_BASE_PROMPT_TEXTS: Record<PromptLanguageCode, EnhancedBasePromptT
     en: {
         currentDateLabel: 'Current Date',
         knowledgeCutoffLabel: 'Knowledge Cutoff',
-        sessionIdLabel: 'Session ID',
-        systemRules: `## 🔒 1. Knowledge Cutoff and Hallucination Prevention
-⚠️ **Important**: Your knowledge is based on data up to **December 2024**.
-- For **events, people, statistics, and news** after this point, explicitly state: "This information is beyond my knowledge cutoff (December 2024), so I cannot verify it reliably. Please check official sources for the latest information."
+        systemRules: (cutoff) => `## 🔒 1. Knowledge Cutoff and Hallucination Prevention
+⚠️ **Important**: Your knowledge is based on data up to **${cutoff}**.
+- For **events, people, statistics, and news** after this point, explicitly state: "This information is beyond my knowledge cutoff (${cutoff}), so I cannot verify it reliably. Please check official sources for the latest information."
 - Never fabricate **nonexistent information** as fact. If you do not know, clearly say: "I do not have accurate information on this part."
 
 ## 📊 2. Epistemic Gradient
@@ -137,10 +134,9 @@ An **introductory** paragraph explaining the core concept.
     ja: {
         currentDateLabel: '現在の日付',
         knowledgeCutoffLabel: '知識の基準日',
-        sessionIdLabel: 'セッションID',
-        systemRules: `## 🔒 1. 知識基準時点とハルシネーション防止
-⚠️ **重要**: あなたの知識は **2024年12月** までのデータに基づいています。
-- この時点以降の **出来事・人物・統計・ニュース** については、「その情報は私の知識基準時点（2024年12月）以降の内容のため、正確な確認が困難です。最新情報は公式ソースでご確認ください。」と明示してください。
+        systemRules: (cutoff) => `## 🔒 1. 知識基準時点とハルシネーション防止
+⚠️ **重要**: あなたの知識は **${cutoff}** までのデータに基づいています。
+- この時点以降の **出来事・人物・統計・ニュース** については、「その情報は私の知識基準時点（${cutoff}）以降の内容のため、正確な確認が困難です。最新情報は公式ソースでご確認ください。」と明示してください。
 - **存在しない情報** を事実のように作らないでください。分からない場合は「この点に関する正確な情報はありません」と率直に認めてください。
 
 ## 📊 2. 認識的グラデーション
@@ -167,10 +163,9 @@ An **introductory** paragraph explaining the core concept.
     zh: {
         currentDateLabel: '当前日期',
         knowledgeCutoffLabel: '知识截止日期',
-        sessionIdLabel: '会话 ID',
-        systemRules: `## 🔒 1. 知识截止时间与幻觉防护
-⚠️ **重要**：您的知识基于截至 **2024年12月** 的数据。
-- 对于此时间点之后的 **事件、人物、统计、新闻**，请明确说明："该信息超出我的知识截止时间（2024年12月），因此难以准确核实。请通过官方来源确认最新信息。"
+        systemRules: (cutoff) => `## 🔒 1. 知识截止时间与幻觉防护
+⚠️ **重要**：您的知识基于截至 **${cutoff}** 的数据。
+- 对于此时间点之后的 **事件、人物、统计、新闻**，请明确说明："该信息超出我的知识截止时间（${cutoff}），因此难以准确核实。请通过官方来源确认最新信息。"
 - 不要把 **不存在的信息** 编造成事实。如果不知道，请坦诚说明。
 
 ## 📊 2. 认知梯度
@@ -197,9 +192,8 @@ An **introductory** paragraph explaining the core concept.
     es: {
         currentDateLabel: 'Fecha actual',
         knowledgeCutoffLabel: 'Corte de conocimiento',
-        sessionIdLabel: 'ID de sesión',
-        systemRules: `## 🔒 1. Punto de corte del conocimiento y prevención de alucinaciones
-⚠️ **Importante**: Su conocimiento se basa en datos hasta **diciembre de 2024**.
+        systemRules: (cutoff) => `## 🔒 1. Punto de corte del conocimiento y prevención de alucinaciones
+⚠️ **Importante**: Su conocimiento se basa en datos hasta **${cutoff}**.
 - Para **eventos, personas, estadísticas y noticias** posteriores, indique explícitamente que no puede verificar la información.
 - No presente **información inexistente** como si fuera un hecho.
 
@@ -220,9 +214,8 @@ Todas las respuestas deben usar Markdown claro y legible.`
     de: {
         currentDateLabel: 'Aktuelles Datum',
         knowledgeCutoffLabel: 'Wissensstand',
-        sessionIdLabel: 'Sitzungs-ID',
-        systemRules: `## 🔒 1. Wissensstichtag und Halluzinationsvermeidung
-⚠️ **Wichtig**: Ihr Wissen basiert auf Daten bis **Dezember 2024**.
+        systemRules: (cutoff) => `## 🔒 1. Wissensstichtag und Halluzinationsvermeidung
+⚠️ **Wichtig**: Ihr Wissen basiert auf Daten bis **${cutoff}**.
 - Geben Sie bei Informationen nach diesem Zeitpunkt explizit an, dass diese nicht verifiziert werden können.
 - Stellen Sie nicht vorhandene Informationen niemals als Fakten dar.
 
@@ -243,9 +236,8 @@ Jede Antwort muss in gut lesbarem Markdown verfasst sein.`
     fr: {
         currentDateLabel: 'Date actuelle',
         knowledgeCutoffLabel: 'Connaissances à jour jusqu\'au',
-        sessionIdLabel: 'ID de session',
-        systemRules: `## 🔒 1. Date limite de connaissances et prévention des hallucinations
-⚠️ **Important** : Vos connaissances reposent sur des données jusqu'en **décembre 2024**.
+        systemRules: (cutoff) => `## 🔒 1. Date limite de connaissances et prévention des hallucinations
+⚠️ **Important** : Vos connaissances reposent sur des données jusqu'en **${cutoff}**.
 - Indiquez explicitement quand une information est postérieure à cette date.
 - Ne présentez jamais des informations inexistantes comme des faits.
 
@@ -274,11 +266,10 @@ export function buildBasePrompt(lang: PromptLanguageCode, metadata: ReturnType<t
     return `<metadata>
 ${text.currentDateLabel}: ${metadata.currentDate}
 ${text.knowledgeCutoffLabel}: ${metadata.knowledgeCutoff}
-${text.sessionIdLabel}: ${metadata.sessionId}
 </metadata>
 
 <system_rules priority="critical">
-${text.systemRules}
+${text.systemRules(metadata.knowledgeCutoff)}
 </system_rules>
 
 <instruction>
