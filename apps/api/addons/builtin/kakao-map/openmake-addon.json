@@ -9,9 +9,7 @@
   "scope": "system",
   "kind": "integration",
   "order": 50,
-  "components": {
-    "mcpCatalog": "./mcp-catalog.json"
-  },
+  "components": {},
   "entry": {
     "chatIntegration": "chat-integration#kakaoMapChatIntegration",
     "routes": [

@@ -13,17 +13,17 @@ describe('팩 MCP 카탈로그', () => {
         expect(new Set(all.map(t => t.id)).size).toBe(all.length);
     });
 
-    it('통합 기능의 MCP 서버 템플릿은 그 add-on 이 싣는다', () => {
-        expect(loadPackCatalog('kakao-map').map(t => t.id)).toEqual(['mcp-kakao']);
+    it('지도 표시 팩은 폐기된 MCP 서버를 다시 등록하지 않는다', () => {
+        expect(loadPackCatalog('kakao-map')).toEqual([]);
         expect(loadPackCatalog('notebooklm').map(t => t.id)).toEqual(['mcp-notebooklm']);
     });
 
-    it('마이그레이션 163 의 백필 id 는 모두 팩이 싣는 템플릿이다 (백필만 있고 소유 add-on 이 없으면 끌 수 없다)', () => {
+    it('마이그레이션 163 의 백필 id 는 폐기된 템플릿을 제외하면 모두 팩에 있다', () => {
         const sql = fs.readFileSync(path.resolve(__dirname, '../../../../../db/migrations/163_addon_installed_items.sql'), 'utf-8');
         const backfilled = [...sql.matchAll(/\('([a-z-]+)', 'mcp-catalog', '([^']+)'\)/g)].map(m => `${m[1]}/${m[2]}`).sort();
         const owned = new Set(all.map(t => `${t.addon}/${t.id}`));
         expect(backfilled.length).toBeGreaterThan(0);
-        expect(backfilled.filter(k => !owned.has(k))).toEqual([]);
+        expect(backfilled.filter(k => !owned.has(k))).toEqual(['kakao-map/mcp-kakao']);
     });
 });
 
@@ -81,8 +81,8 @@ describe('disabledCatalogTemplateIds', () => {
     it('꺼진 add-on 의 템플릿 id 만 돌려준다', () => {
         const before = process.env[ENV_KEY];
         try {
-            process.env[ENV_KEY] = 'kakao-map';
-            jest.isolateModules(() => expect(require('../pack-catalog').disabledCatalogTemplateIds()).toEqual(['mcp-kakao']));
+            process.env[ENV_KEY] = 'notebooklm';
+            jest.isolateModules(() => expect(require('../pack-catalog').disabledCatalogTemplateIds()).toEqual(['mcp-notebooklm']));
             delete process.env[ENV_KEY];
             jest.isolateModules(() => expect(require('../pack-catalog').disabledCatalogTemplateIds()).toEqual([]));
         } finally {
