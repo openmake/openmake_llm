@@ -22,6 +22,8 @@
     "scripts/bench/": "infra"
   },
   "deletedTests": {
+    "apps/api/src/addons/kakao-map/__tests__/chat-integration.test.ts": "Kakao Map 내장 모듈과 지도 블록 생성 기능 삭제 — 남은 내장 모듈과 라우트 목록은 addon-host/__tests__/routes.test.ts가 검증한다",
+    "apps/api/src/addons/kakao-map/__tests__/hallucinated-map-html.test.ts": "Kakao Map 전용 후처리와 함께 삭제 — 내장 모듈 제거는 addon-host/__tests__/routes.test.ts가 검증한다",
     "apps/api/src/addons/mcp-runtime/__tests__/mcp-catalog-mcp-server-policy.test.ts": "카탈로그 설치·스킬 업로드·관리자 직접 등록을 설치 흐름(주소 → 계획 → 확인 → 적용) 하나로 옮기며 옛 경로와 함께 삭제 — MCP 서버 정책은 apps/api/src/install/__tests__/plan-mcp-gates.test.ts, 카탈로그 항목은 apps/api/src/install/__tests__/local-sources.test.ts 이 검증한다",
     "apps/api/src/addons/mcp-runtime/__tests__/mcp-catalog-routes-audit-wiring.test.ts": "카탈로그 설치·스킬 업로드·관리자 직접 등록을 설치 흐름(주소 → 계획 → 확인 → 적용) 하나로 옮기며 옛 경로와 함께 삭제 — 허용 목록 거절과 감사 기록은 apps/api/src/install/__tests__/local-sources.test.ts 이 검증한다",
     "apps/api/src/addons/mcp-runtime/__tests__/mcp-routes-control-env.test.ts": "카탈로그 설치·스킬 업로드·관리자 직접 등록을 설치 흐름(주소 → 계획 → 확인 → 적용) 하나로 옮기며 옛 경로와 함께 삭제 — 등록 경로가 없어졌다 — 제어 환경변수를 입력 칸에서 빼는 것은 apps/api/src/addons/mcp-runtime/__tests__/data/mcp-server-template.test.ts 가 검증한다",
@@ -79,6 +81,10 @@
     "tests/e2e/mcp-server-ingest.spec.ts": "없어진 구 웹 화면(#mcp-import-from-git-btn)을 누르던 시나리오라 실행되지 않았다 — 설치 흐름은 apps/api/src/__tests__/install.routes.test.ts 와 tests/web/install-flow.test.tsx 가 검증한다"
   },
   "deletedSources": {
+    "apps/api/src/addons/kakao-map/chat-integration.ts": ["apps/api/src/addon-host/__tests__/routes.test.ts", "apps/api/src/services/chat-service/__tests__/external-system-prompt-location.test.ts", "apps/api/src/services/chat-service/__tests__/external-tool-exec.test.ts"],
+    "apps/api/src/addons/kakao-map/config.ts": ["apps/api/src/addon-host/__tests__/routes.test.ts"],
+    "apps/api/src/addons/kakao-map/embed.routes.ts": ["apps/api/src/addon-host/__tests__/routes.test.ts"],
+    "apps/api/src/addons/kakao-map/prompts.ts": ["apps/api/src/services/chat-service/__tests__/external-system-prompt-location.test.ts"],
     "apps/api/src/addons/skill-runtime/manifest-importer.ts": ["apps/api/src/install/__tests__/local-sources.test.ts", "apps/api/src/__tests__/data/install-local-sources.db.test.ts"],
     "apps/api/src/addons/skill-runtime/mcp-bundles-notice.ts": ["apps/api/src/install/__tests__/local-sources.test.ts", "apps/api/src/__tests__/data/install-local-sources.db.test.ts"],
     "apps/api/src/addon-host/authoring/build-packs.ts": ["apps/api/src/addon-host/__tests__/pack-skills.test.ts", "apps/api/src/agents/__tests__/addon-agent-routing.test.ts"],

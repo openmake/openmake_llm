@@ -14,6 +14,7 @@ jest.mock('../../../runtime-ports/tool-runtime', () => ({
 jest.mock('../../tool-result-truncation-recorder', () => ({ recordToolResultTruncation }));
 
 import { executeExternalTool } from '../external-tool-exec';
+import { __setChatTurnIntegrationsForTest } from '../turn-integrations';
 import { INSTRUCTION_MAX_CHARS, MAX_TOOL_RESULT_CHARS, CHAT_TOOL_CARD } from '../../../config/runtime-limits';
 import { contributeBuiltInTools, resetBuiltInToolContributions } from '../../../runtime-ports/builtin-tool-contributions';
 
@@ -83,13 +84,26 @@ describe('executeExternalTool — 결과 문자열 변환', () => {
         } finally { resetBuiltInToolContributions(); }
     });
 
-    it('상한 밖에 있는 kakaomap 블록은 앞에 따로 붙여 보존한다', async () => {
-        const block = '```kakaomap\n{"places":[]}\n```';
-        executeTool.mockResolvedValue({ content: [{ type: 'text', text: `${'y'.repeat(MAX_TOOL_RESULT_CHARS)}\n${block}` }] });
+    it('통합이 지정한 블록은 상한 밖이어도 앞에 붙여 보존한다', async () => {
+        const block = '[fixture-result]';
+        const text = 'y'.repeat(MAX_TOOL_RESULT_CHARS);
+        executeTool.mockResolvedValue({ content: [{ type: 'text', text: `${text}\n${block}` }] });
+        __setChatTurnIntegrationsForTest([{
+            id: 'fixture-integration',
+            preserveFromRawResult: raw => raw.endsWith(block) ? `${block}\n\n` : undefined,
+        }]);
+        try {
+            expect(await executeExternalTool(deps, 'fixture::fetch', {})).toBe(`${block}\n\n${text}`);
+        } finally {
+            __setChatTurnIntegrationsForTest(null);
+        }
+    });
 
-        const out = await executeExternalTool(deps, 'kakao::search-places', {});
+    it('잘린 Kakao Map 블록을 더 이상 도구 결과 앞에 붙이지 않는다', async () => {
+        const text = 'y'.repeat(MAX_TOOL_RESULT_CHARS);
+        executeTool.mockResolvedValue({ content: [{ type: 'text', text: `${text}\n\`\`\`kakaomap\n{"places":[]}\n\`\`\`` }] });
 
-        expect(out.startsWith(`${block}\n\n`)).toBe(true);
+        expect(await executeExternalTool(deps, 'fixture::fetch', {})).toBe(text);
     });
 });
 
