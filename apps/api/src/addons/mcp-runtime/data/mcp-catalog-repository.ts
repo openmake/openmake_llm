@@ -97,18 +97,6 @@ export class McpCatalogRepository {
         return Array.isArray(list) && list.length > 0 ? list : null;
     }
 
-    /** 특정 카탈로그 템플릿으로 설치된 유저 서버 1개 조회 (composer NotebookLM 연동 등) — 최신 설치 우선 */
-    async findUserServerByTemplate(userId: string, templateId: string): Promise<{ id: string; name: string } | null> {
-        const result = await this.pool.query<{ id: string; name: string }>(
-            `SELECT id, name FROM mcp_servers
-             WHERE user_id = $1 AND catalog_template_id = $2 AND enabled = TRUE
-             ORDER BY created_at DESC
-             LIMIT 1`,
-            [userId, templateId],
-        );
-        return result.rows[0] ?? null;
-    }
-
     /**
      * 기존 서버의 env 값 교체 (자격증명 로테이션).
      *
