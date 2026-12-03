@@ -13,8 +13,8 @@ describe('팩 MCP 카탈로그', () => {
         expect(new Set(all.map(t => t.id)).size).toBe(all.length);
     });
 
-    it('지도 표시 팩은 폐기된 MCP 서버를 다시 등록하지 않는다', () => {
-        expect(loadPackCatalog('kakao-map')).toEqual([]);
+    it('폐기된 Kakao MCP 서버가 어떤 팩에도 없고 NotebookLM 템플릿은 유지된다', () => {
+        expect(all.map(t => t.id)).not.toContain('mcp-kakao');
         expect(loadPackCatalog('notebooklm').map(t => t.id)).toEqual(['mcp-notebooklm']);
     });
 

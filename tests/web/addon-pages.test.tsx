@@ -124,3 +124,8 @@ test('add-on 화면 경로는 Base 의 정적 라우트·다른 add-on 과 겹�
   const keys = WEB_ADDON_PAGES.map((p) => `${p.area ?? 'workspace'}:${p.path}`);
   assert.equal(new Set(keys).size, keys.length);
 });
+
+test('서버가 이전 버전이어도 웹 빌드에 Kakao Map 렌더러는 없고 Discord 설정은 유지된다', () => {
+  assert.equal(WEB_ADDONS.find((addon) => addon.id === 'kakao-map'), undefined);
+  assert.ok(WEB_ADDONS.find((addon) => addon.id === 'discord')?.settingsGroups?.some(({ group }) => group === 'discord'));
+});

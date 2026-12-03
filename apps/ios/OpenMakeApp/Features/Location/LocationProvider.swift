@@ -2,7 +2,7 @@
 //
 // 원칙: **옵트인 + 턴 단위** — 항상 추적하지 않고, 사용자가 컴포저의 위치 버튼을 켠
 // 턴에만 1회 위치를 얻어 WsChatRequest.userLocation 으로 첨부한다. 서버는 system
-// 컨텍스트에 결정적 주입해 카카오 search-places(x=lng, y=lat) 좌표 검색을 가능하게 한다.
+// 컨텍스트에 위치 정보를 넣어 주변 장소 질문에 사용할 수 있게 한다.
 // 위치는 서버에 저장되지 않는다(턴 단위 system 채널).
 import Foundation
 import CoreLocation

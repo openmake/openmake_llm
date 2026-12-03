@@ -19,8 +19,7 @@ import type { SearchSourceRef } from "@openmake/shared-types";
  * (rehype-raw 미사용) XSS 안전 — 기존 sanitize.js 화이트리스트 역할을 대체.
  * GFM(표/체크박스/취소선) + 코드 하이라이트 지원.
  *
- * 추가: add-on 이 등록한 펜스 블록(예: 지도 블록)은 그 add-on 의 컴포넌트로 렌더한다 (addons/registry).
- * 카카오 도구 결과가 동봉한 블록으로, 채팅 안에 실제 카카오 지도를 표시한다.
+ * add-on 이 등록한 펜스 블록은 해당 add-on 의 컴포넌트로 렌더한다 (addons/registry).
  *
  * 추가(P1 보고서 파이프라인): ```reportdata 펜스 블록(보고서 데이터 JSON)은 대형 JSON 이
  * 그대로 노출되지 않게 접는다. 스트리밍 중(미닫힘)은 진행 칩, 닫힌 블록은 접힌 details —
