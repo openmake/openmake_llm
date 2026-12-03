@@ -177,6 +177,7 @@
     ".npm-version": "pipeline",
     "scripts/lib/node-version.sh": "pipeline",
     "scripts/lib/web-port.sh": ["pipeline", "hostSetup"],
+    "scripts/setup/linux-web-port.test.sh": "hostSetup",
     "apps/desktop-native/lib/node-bundle.sh": "desktopBuild",
     "apps/desktop-native/lib/node-bundle.test.mjs": "desktopBuild",
     "apps/desktop-native/lib/ffi.sh": "desktopBuild",

@@ -37,6 +37,7 @@ eq "OMK_WEB_PORT 한 줄" "$(grep -c '^OMK_WEB_PORT=' "$TMP/.env")" "1"
 mkdir -p "$TMP/scripts"
 ln -s "$HERE/../lib" "$TMP/scripts/lib"
 port_in_use() { return 1; }
+# shellcheck disable=SC2034 # the extracted ensure_ports function consumes these settings
 SKIP_DOCKER=0 APP_PORT=52416 PG_PORT=5432 RD_PORT=6379 WEB_PORT=3010
 printf 'OMK_WEB_PORT=broken\nOMK_APP_URL=https://[::1]:8443/work:9999\n' > "$TMP/.env"
 ensure_ports
