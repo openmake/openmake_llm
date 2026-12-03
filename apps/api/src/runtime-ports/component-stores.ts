@@ -239,6 +239,8 @@ export interface InstalledMcpServerRow {
 }
 
 export interface McpServerComponentStore extends ExtensionLinkedStore {
+    /** 저장된 계획을 적용할 때 관리자가 껐거나 폐기한 템플릿인지 다시 확인하고, 쓰기 트랜잭션이 끝날 때까지 행을 잠근다. */
+    lockInstallableCatalogTemplate(id: string): Promise<boolean>;
     /**
      * 설치할 서버 이름 — 후보 중 비어 있는 첫 이름. 보관된 행이 잡은 이름은 그 행을 비켜 주고 쓴다(지운 뒤 다시 설치해도 이름이 같다).
      * 후보가 모두 쓰이면 마지막 후보에 번호를 붙인다.

@@ -158,6 +158,17 @@ describeOrSkip('mcp-catalog-admin.routes', () => {
         expect(after.status).toBe(404);
     });
 
+    test('폐기된 템플릿의 OAuth 클라이언트 삭제 요청은 기존 연결의 등록 정보를 지우지 않는다', async () => {
+        const { id } = VALID_PAYLOAD;
+        await request(app).post('/api/admin/mcp/catalog').send(VALID_PAYLOAD).expect(201);
+        await pool.query('INSERT INTO mcp_catalog_oauth_clients (catalog_id, client_id) VALUES ($1, $2)', [id, 'fixture-client']);
+        await pool.query('UPDATE mcp_server_catalog SET retired_at = NOW(), is_enabled = false WHERE id = $1', [id]);
+
+        await request(app).delete(`/api/admin/mcp/catalog/${id}/oauth-client`).expect(404);
+        const saved = await pool.query('SELECT client_id FROM mcp_catalog_oauth_clients WHERE catalog_id = $1', [id]);
+        expect(saved.rows).toEqual([{ client_id: 'fixture-client' }]);
+    });
+
     test('DELETE /admin/mcp/catalog/:id — 없으면 404', async () => {
         const r = await request(app).delete(`/api/admin/mcp/catalog/nonexistent-${SUFFIX}`);
         expect(r.status).toBe(404);

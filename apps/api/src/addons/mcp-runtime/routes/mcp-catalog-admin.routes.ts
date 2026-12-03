@@ -140,6 +140,7 @@ mcpCatalogAdminRouter.put('/catalog/:id/oauth-client', asyncHandler(async (req: 
 }));
 
 mcpCatalogAdminRouter.delete('/catalog/:id/oauth-client', asyncHandler(async (req: Request, res: Response) => {
+    if (!(await catalogExists(req.params.id))) { res.status(404).json(notFound('catalog template')); return; }
     const removed = await new McpCatalogOAuthClientRepository(getUnifiedDatabase().getPool()).delete(req.params.id);
     if (!removed) { res.status(404).json(notFound('oauth client')); return; }
     await getAuditService().logAudit({

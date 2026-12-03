@@ -113,15 +113,6 @@ interface ApiMcpServer {
   declaredExtensions?: unknown;
 }
 
-/** 카탈로그 템플릿의 env 스키마 — 설치 후 미설정 선택 항목을 찾는 데만 쓴다. */
-interface ApiCatalogTemplate {
-  id: string;
-  env_schema?: {
-    required?: string[];
-    properties?: Record<string, { description?: string; secret?: boolean }>;
-  };
-}
-
 interface CatalogEnvField {
   key: string;
   secret: boolean;
@@ -345,25 +336,19 @@ function EnvEditModal({
     setValues(server?.envValues ?? {});
     setError(null);
     setExtraFields([]);
-    const templateId = server?.catalogTemplateId;
-    if (!templateId) return;
+    if (!server?.catalogTemplateId) return;
+    const serverId = server.id;
     let cancelled = false;
     // 설치 때 비워둔 선택 항목(Slack 채널 제한·CircleCI 베이스 URL 등)을 나중에 채울 수 있게
     // 템플릿 스키마에서 미설정 키만 추가 입력으로 연다. 실패는 조용히 무시(기존 키 편집은 그대로 된다).
     void (async () => {
       try {
-        const res = await ApiClient.get<ApiEnvelope<{ templates: ApiCatalogTemplate[] }>>("/api/mcp/catalog");
+        const res = await ApiClient.get<ApiEnvelope<{ fields: CatalogEnvField[] }>>(`/api/mcp/servers/${encodeURIComponent(serverId)}/env`);
         if (cancelled) return;
-        const tpl = res?.data?.templates?.find((x) => x.id === templateId);
-        const props = tpl?.env_schema?.properties ?? {};
-        const known = new Set(server?.envKeys ?? []);
-        setExtraFields(
-          Object.entries(props)
-            .filter(([key]) => !known.has(key))
-            .map(([key, meta]) => ({ key, secret: meta?.secret === true, description: meta?.description })),
-        );
+        const known = new Set(server.envKeys);
+        setExtraFields((res?.data?.fields ?? []).filter(({ key }) => !known.has(key)));
       } catch {
-        /* 카탈로그 조회 실패는 무시 — 기존 키 편집 경로는 영향 없음 */
+        /* 메타데이터 조회 실패는 무시 — 기존 키 편집 경로는 영향 없음 */
       }
     })();
     return () => { cancelled = true; };

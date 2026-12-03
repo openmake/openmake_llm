@@ -42,6 +42,7 @@ import { validate, validateWithSecurity } from '../../../middlewares/validation'
 import { mcpToolExecuteSchema, mcpServerEnvUpdateSchema,
     mcpServerEnabledUpdateSchema, mcpServerAutoSpawnUpdateSchema, mcpServerRenameSchema } from '../../../schemas/mcp.schema';
 import { McpCatalogRepository } from '../data/mcp-catalog-repository';
+import { isControlEnvKey } from '../data/mcp-catalog-input';
 import { McpOAuthRepository } from '../data/mcp-oauth-repository';
 import { canViewServer, canDeleteServer, canStartStopServer, canUpdateServerEnv } from './mcp-visibility';
 import { connectGlobalServer } from './mcp-global-connect';
@@ -316,6 +317,25 @@ export const mcpRouter = Router();
       res.json(success({ id, auto_spawn: autoSpawn, spawned }));
   }));
 
+  mcpRouter.get('/servers/:id/env', requireAuth, asyncHandler(async (req: Request, res: Response) => {
+      const id = req.params.id;
+      const actor = { id: String(req.user?.id ?? ''), role: req.user?.role ?? 'user' };
+      const repo = new McpCatalogRepository(getUnifiedDatabase().getPool());
+      const server = await repo.getServerById(id);
+      if (!server) { res.status(404).json(notFound('서버')); return; }
+      if (!canUpdateServerEnv(actor, server)) {
+          res.status(403).json(forbidden('해당 서버의 환경변수를 변경할 권한이 없습니다'));
+          return;
+      }
+      const template = await repo.getInstalledCatalogEnvSchema(id);
+      const schema = template?.env_schema as { properties?: Record<string, { secret?: unknown; description?: unknown }> } | undefined;
+      const fields = Object.entries(schema?.properties ?? {}).filter(([key]) => !isControlEnvKey(key)).map(([key, meta]) => ({
+          key, secret: meta?.secret === true,
+          ...(typeof meta?.description === 'string' ? { description: meta.description } : {}),
+      }));
+      res.json(success({ fields }));
+  }));
+
   mcpRouter.patch('/servers/:id/env', requireAuth, validateWithSecurity(mcpServerEnvUpdateSchema, { preserveFormattingFields: ['env'] }), asyncHandler(async (req: Request, res: Response) => {
       const userId = String(req.user?.id ?? '');
       const role = req.user?.role ?? 'user';
@@ -336,7 +356,7 @@ export const mcpRouter = Router();
       }
 
       const template = server.catalog_template_id
-          ? await repo.getCatalogTemplate(server.catalog_template_id)
+          ? await repo.getInstalledCatalogEnvSchema(id)
           : null;
 
       let updated;

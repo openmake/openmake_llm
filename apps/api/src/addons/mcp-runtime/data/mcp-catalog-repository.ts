@@ -35,7 +35,7 @@ export class McpCatalogRepository {
             `SELECT id, display_name, description, transport_type, command_template,
                     args_schema, env_schema, url_template, is_enabled, tool_allowlist
              FROM mcp_server_catalog
-             WHERE is_enabled = TRUE AND NOT (id = ANY($1::text[]))
+             WHERE is_enabled = TRUE AND retired_at IS NULL AND NOT (id = ANY($1::text[]))
              ORDER BY display_name`,
             [disabledCatalogTemplateIds()], // 꺼진 add-on 의 템플릿은 가린다(행은 그대로)
         );
@@ -47,8 +47,20 @@ export class McpCatalogRepository {
             `SELECT id, display_name, description, transport_type, command_template,
                     args_schema, env_schema, url_template, is_enabled, tool_allowlist
              FROM mcp_server_catalog
-             WHERE id = $1 AND is_enabled = TRUE AND NOT (id = ANY($2::text[]))`,
+             WHERE id = $1 AND is_enabled = TRUE AND retired_at IS NULL AND NOT (id = ANY($2::text[]))`,
             [id, disabledCatalogTemplateIds()],
+        );
+        return result.rows[0] ?? null;
+    }
+
+    /** 기존 연결의 자격증명 교체 전용 — 폐기된 템플릿도 환경변수 스키마만 유지한다. */
+    async getInstalledCatalogEnvSchema(serverId: string): Promise<Pick<McpCatalogTemplate, 'env_schema'> | null> {
+        const result = await this.pool.query<Pick<McpCatalogTemplate, 'env_schema'>>(
+            `SELECT c.env_schema FROM mcp_servers s
+               JOIN mcp_server_catalog c ON c.id = s.catalog_template_id
+              WHERE s.id = $1 AND (c.retired_at IS NOT NULL
+                  OR (c.is_enabled = TRUE AND NOT (c.id = ANY($2::text[]))))`,
+            [serverId, disabledCatalogTemplateIds()],
         );
         return result.rows[0] ?? null;
     }
@@ -135,7 +147,7 @@ export class McpCatalogRepository {
     async updateEnv(
         serverId: string,
         patch: Record<string, string>,
-        template: McpCatalogTemplate | null,
+        template: Pick<McpCatalogTemplate, 'env_schema'> | null,
     ): Promise<UserMcpServerRow | null> {
         const current = await this.pool.query<{ env: Record<string, string> | null }>(
             `SELECT env FROM mcp_servers WHERE id = $1`,
