@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.161.6](https://github.com/openmake/openmake_llm/compare/v1.161.5...v1.161.6) (2026-12-03)
+
+
+### 🐛 버그 수정
+
+* 로컬 코드 정리의 포트·언어·애드온 호환성 보완 ([e9a9b49](https://github.com/openmake/openmake_llm/commit/e9a9b49e9a7d2f5cebf480740ae795003c1c0850))
+
+
+### ♻️ 리팩터링
+
+* **addons:** remove OpenMake Utility Pack ([25bec97](https://github.com/openmake/openmake_llm/commit/25bec971094aa528f36fde212031aafa4a34e072))
+* 사용하지 않는 코드와 중복 설정 정리 ([e9908d0](https://github.com/openmake/openmake_llm/commit/e9908d02c67298bc39b650d150dca685146e549f))
+
 ## [1.161.5](https://github.com/openmake/openmake_llm/compare/v1.161.4...v1.161.5) (2026-12-03)
 
 
