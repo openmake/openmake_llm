@@ -6,7 +6,6 @@
  * 제거한 뒤 다시 설치하면 이름이 같다.
  */
 import { Pool } from 'pg';
-import { SkillAssignmentRepository } from '../../addons/skill-runtime/data/skill-assignment-repository';
 import { validateExtensionManifest } from '../../agents/git-ingest/extension-manifest-validator';
 import { applyInstallPlan } from '../../install/apply';
 import { fakeGit, latest, packagesOf, sourceDeps, superpowersHookEntries } from '../../install/__tests__/stubs';
@@ -151,29 +150,31 @@ describeOrSkip('설치 적용', () => {
             s.files.entries = [...s.files.entries, ...superpowersHookEntries];
             return s;
         };
-        const assignments = new SkillAssignmentRepository(mockPool);
+        const assignedIds = async (userId: string) => (await q<{ skill_id: string }>(
+            `SELECT skill_id FROM agent_skill_assignments WHERE agent_id = $1`, [`user:${userId}`])).map((row) => row.skill_id);
         const original = packageAt('sha-1');
         const draftPlan = await planOf(original);
         const draft = await service().applyPlan({ userId: USER, planId: draftPlan.id, activate: false });
         const extensionId = draft.result.extensionId;
         const intro = draft.result.skills.find((s) => s.name === 'using-superpowers')!;
-        expect(await assignments.getUserSkillIds(USER)).toEqual([]);
+        expect(await assignedIds(USER)).toEqual([]);
 
         const confirmed = await planOf(original, USER, extensionId);
         await service().applyPlan({ userId: USER, planId: confirmed.id });
-        expect(await assignments.getUserSkills(USER)).toMatchObject([{ id: intro.id, name: 'using-superpowers' }]);
-        expect(await assignments.getUserSkills(OTHER)).toEqual([]);
+        expect(await assignedIds(USER)).toEqual([intro.id]);
+        expect(await assignedIds(OTHER)).toEqual([]);
+        expect(await skills()).toContainEqual(expect.objectContaining({ id: intro.id, name: 'using-superpowers', status: 'active' }));
 
-        await assignments.removeSkillFromUser(USER, intro.id);
+        await mockPool.query(`DELETE FROM agent_skill_assignments WHERE agent_id = $1 AND skill_id = $2`, [`user:${USER}`, intro.id]);
         const update = await planOf(packageAt('sha-2'), USER, extensionId);
         expect(update.plan.components.find((c) => c.name === 'using-superpowers')).toMatchObject({ change: 'changed' });
         await service().applyPlan({ userId: USER, planId: update.id });
-        expect(await assignments.getUserSkillIds(USER)).toEqual([]);
+        expect(await assignedIds(USER)).toEqual([]);
 
-        await assignments.assignSkillToUser(USER, intro.id);
+        await mockPool.query(`INSERT INTO agent_skill_assignments (agent_id, skill_id, priority) VALUES ($1, $2, 0)`, [`user:${USER}`, intro.id]);
         const adjust = await planOf(packageAt('sha-2'), USER, extensionId);
         await service().applyPlan({ userId: USER, planId: adjust.id, select: ['skill:skills/alpha/SKILL.md'] });
-        expect(await assignments.getUserSkillIds(USER)).toEqual([]);
+        expect(await assignedIds(USER)).toEqual([]);
     });
 
     it('업데이트 — 같은 행을 제자리에서 바꾸고, 저장된 접속 값·배정·이름을 유지한다', async () => {
