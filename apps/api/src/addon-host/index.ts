@@ -4,7 +4,7 @@
  * 부팅 절차(계획서 7.1)를 단계별 결과로 돌린다:
  *   ① 매니페스트 발견·strict 검증 → ② 앱 버전 호환 검증 → ③ env + DB 의도(`desired_state`)로 대상 확정 →
  *   ④ 허용된 add-on 의 migration → ⑤ 성공한 add-on 만 런타임 진입점(`entry.runtime`) 호출 →
- *   ⑥ 팩 설치(스킬·카탈로그) → ⑦ 대상 밖 add-on 의 시스템 스킬 보관.
+ *   ⑥ 선언한 MCP 카탈로그 템플릿 설치.
  * **실패한 add-on 의 후속 단계는 명시적으로 차단한다** — 버전 불일치·migration 실패는 그 add-on 의 런타임을 시작하지
  * 않고 `addon_installations` 에 `last_failure_code` 로 남긴다(관리자 의도 `desired_state` 는 건드리지 않는다).
  * 다른 add-on 은 계속 시작한다. 서버 기동 자체는 막지 않는다.
@@ -23,7 +23,6 @@ import { ADDON_PERMISSIONS, hasAddonPermission } from '../config/addon-permissio
 import { loadAddonEntry } from './entry-loader';
 import { installPackCatalog, CATALOG_SUPERSEDE_MIGRATE_FLAG } from './pack-catalog';
 import { readSettingValue } from '../config/env';
-import { installPackSkills } from './pack-skills';
 import { recordAddonBootCandidates, setAddonRuntimeStatus } from './activation';
 import { ensureLegacyCapabilityBridge, LEGACY_BRIDGE_CAPABILITIES } from './legacy-capability-bridge';
 import { checkCapabilityOwnership } from '../capability-contract/registry';
@@ -48,13 +47,8 @@ export interface AddonBootResult {
     reason?: string;
 }
 
-async function installBuiltinPack(id: string): Promise<void> {
+async function installBuiltinCatalog(id: string): Promise<void> {
     const { getUnifiedDatabase } = await import('../data/models/unified-database');
-    const { SkillRepository } = await import('../addons/skill-runtime/data/skill-repository');
-    const { installed, failed } = await installPackSkills(id, new SkillRepository(getUnifiedDatabase().getPool()));
-    if (installed > 0 || failed.length > 0) logger.info(`내장 팩 '${id}' 스킬 설치: ${installed}개 성공, ${failed.length}개 실패`);
-    for (const reason of failed) logger.error(`내장 팩 '${id}' 스킬 설치 실패 — ${reason}`);
-
     const { AddonInstallRepository } = await import('../data/repositories/addon-install-repository');
     const catalog = await installPackCatalog(id, new AddonInstallRepository(getUnifiedDatabase().getPool()), {
         upgradeSuperseded: readSettingValue(CATALOG_SUPERSEDE_MIGRATE_FLAG) === 'true',
@@ -62,16 +56,6 @@ async function installBuiltinPack(id: string): Promise<void> {
     if (catalog.installed.length > 0) logger.info(`내장 팩 '${id}' 카탈로그 템플릿 신규 설치: ${catalog.installed.join(', ')}`);
     if (catalog.upgraded.length > 0) logger.info(`내장 팩 '${id}' 카탈로그 템플릿 이전 판 이관: ${catalog.upgraded.join(', ')}`);
     for (const reason of catalog.failed) logger.error(`내장 팩 '${id}' 카탈로그 설치 실패 — ${reason}`);
-}
-
-async function archiveDisabledAddonSkills(addon: BuiltinAddon): Promise<void> {
-    const id = addon.id;
-    const sourcePathLike = addon.manifest.skillSourcePath;
-    if (!sourcePathLike) return; // 스킬을 싣지 않는 add-on (통합 기능)
-    const { getUnifiedDatabase } = await import('../data/models/unified-database');
-    const { SkillRepository } = await import('../addons/skill-runtime/data/skill-repository');
-    const archived = await new SkillRepository(getUnifiedDatabase().getPool()).archiveSystemSkillsBySourcePath(sourcePathLike);
-    logger.info(`내장 팩 '${id}' 꺼짐 — 시스템 스킬 ${archived}개 보관`);
 }
 
 /**
@@ -164,7 +148,7 @@ function defaultBootDeps(): AddonBootDeps {
 
 /**
  * ①~⑤ — 대상 확정부터 런타임 시작까지. 순수 절차라 deps 를 주입해 테스트한다.
- * 반환은 add-on 별 최종 단계(팩 설치·보관은 호출부가 이 결과로 나눈다).
+ * 반환은 add-on 별 최종 단계이며 호출부는 이 결과로 카탈로그 설치 대상을 고른다.
  */
 export async function bootAddons(candidates: readonly BuiltinAddon[], deps: AddonBootDeps): Promise<AddonBootResult[]> {
     const results = new Map<string, AddonBootResult>();
@@ -324,14 +308,10 @@ export async function startAddonHost(deps: AddonBootDeps = defaultBootDeps()): P
     const readyAddons = listBuiltinAddonDefs().filter(a => ready.has(a.id));
     await verifyAddonModelRequirements(readyAddons);
 
-    // ⑥ 팩 설치는 준비된 add-on 만 — 백그라운드, 실패는 로그(fail-open)
+    // ⑥ 카탈로그를 선언한 준비 완료 add-on 만 백그라운드에서 설치한다.
     for (const addon of readyAddons) {
-        installBuiltinPack(addon.id).catch((err: unknown) => logger.error(`내장 팩 '${addon.id}' 설치 실패:`, err));
-    }
-    // ⑦ 대상 밖(env 꺼짐·의도 disabled·실패) add-on 의 시스템 스킬 보관 — 다시 켜면 시더의 upsert 가 active 로 되돌린다
-    for (const addon of listBuiltinAddonDefs()) {
-        if (ready.has(addon.id)) continue;
-        archiveDisabledAddonSkills(addon).catch((err: unknown) => logger.error(`내장 팩 '${addon.id}' 스킬 보관 실패:`, err));
+        if (!addon.manifest.components.mcpCatalog) continue;
+        installBuiltinCatalog(addon.id).catch((err: unknown) => logger.error(`내장 팩 '${addon.id}' 카탈로그 설치 실패:`, err));
     }
     return results;
 }

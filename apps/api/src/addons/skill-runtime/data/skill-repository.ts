@@ -303,27 +303,17 @@ export class SkillRepository extends BaseRepository {
     }
 
     /**
-     * source_path LIKE 패턴으로 시스템 스킬(created_by IS NULL)을 일괄 보관 — 꺼진 내장 팩의 주입을 멈춘다
-     * (addon-host). 다시 켜면 upsertSystemSkill 이 active 로 되돌린다.
-     * @returns 보관된 행 수
-     */
-    async archiveSystemSkillsBySourcePath(sourcePathLike: string): Promise<number> {
-        const sql = `UPDATE agent_skills SET status = 'archived', updated_at = $1 WHERE created_by IS NULL AND status = 'active' AND source_path LIKE $2`;
-        return (await this.query(sql, [new Date().toISOString(), sourcePathLike])).rowCount ?? 0;
-    }
-
-    /**
      * 시스템 스킬 업서트 (upsert) - 결정적 ID로 생성 또는 업데이트
      * 서버 시작 시 에이전트 스킬 자동 등록에 사용됩니다.
-     * source_path를 기준으로 기존 스킬을 찾아 업데이트하거나 새로 생성합니다.
+     * ID로 기존 스킬을 찾아 업데이트하거나 새로 생성합니다.
      */
-    async upsertSystemSkill(id: string, input: CreateSkillInput & { addonId?: string }): Promise<AgentSkill> {
+    async upsertSystemSkill(id: string, input: CreateSkillInput): Promise<AgentSkill> {
         const nowIso = new Date().toISOString();
         // 시스템 스킬 재시드 = active 강제. 누군가 system skill 을 archived 로 바꿔도
         // 부트스트랩 재실행 시 자동 복구됨 (시스템 스킬은 늘 active 가 invariant).
         const result = await this.query(
-            `INSERT INTO agent_skills (id, name, description, content, category, is_public, created_by, created_at, updated_at, source_repo, source_path, status, addon_id)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'active', $12)
+            `INSERT INTO agent_skills (id, name, description, content, category, is_public, created_by, created_at, updated_at, source_repo, source_path, status)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'active')
              ON CONFLICT (id) DO UPDATE
              SET name = EXCLUDED.name,
                  description = EXCLUDED.description,
@@ -333,7 +323,7 @@ export class SkillRepository extends BaseRepository {
                  updated_at = EXCLUDED.updated_at,
                  source_path = EXCLUDED.source_path,
                  status = 'active',
-                 addon_id = EXCLUDED.addon_id
+                 addon_id = NULL
              RETURNING id, name, description, content, category, is_public, created_by, created_at, updated_at, source_repo, source_path, status, manifest_meta`,
             [
                 id,
@@ -347,8 +337,6 @@ export class SkillRepository extends BaseRepository {
                 nowIso,
                 input.sourceRepo ?? null,
                 input.sourcePath ?? null,
-                // 소유 add-on — 사용권(entitlement) 으로 주입을 거르는 기준 (165)
-                input.addonId ?? null,
             ]
         );
         await this.syncManifest({ id, name: input.name, description: input.description, category: input.category ?? 'general',

@@ -112,7 +112,7 @@ describe('disabledCatalogTemplateIds', () => {
     it('꺼진 add-on 의 템플릿 id 만 돌려준다', () => {
         const before = process.env[ENV_KEY];
         try {
-            process.env[ENV_KEY] = 'utility-pack';
+            process.env[ENV_KEY] = 'fixture-pack';
             jest.isolateModules(() => expect(require('../pack-catalog').disabledCatalogTemplateIds()).toEqual([]));
             delete process.env[ENV_KEY];
             jest.isolateModules(() => expect(require('../pack-catalog').disabledCatalogTemplateIds()).toEqual([]));

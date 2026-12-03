@@ -20,38 +20,25 @@ describe('builtin-registry', () => {
         withDisabled(undefined, () => {
             const r = require('../builtin-registry');
             expect(r.isBuiltinAddonEnabled('discord')).toBe(true);
-            expect(r.isBuiltinAddonEnabled('utility-pack')).toBe(true);
+            expect(r.isBuiltinAddonEnabled('skill-runtime')).toBe(true);
         });
         withDisabled(' discord , typo-pack', () => {
             const r = require('../builtin-registry');
             expect(r.isBuiltinAddonEnabled('discord')).toBe(false);
-            expect(r.isBuiltinAddonEnabled('utility-pack')).toBe(true);
+            expect(r.isBuiltinAddonEnabled('skill-runtime')).toBe(true);
             expect(r.unknownDisabledIds()).toEqual(['typo-pack']);
         });
     });
 
-    it('Connectors Pack은 빠지고 Utility Pack은 계속 제공한다', () => {
+    it('제거된 팩을 발견하지 않고 스킬 런타임은 제공한다', () => {
         withDisabled(undefined, () => {
             const r = require('../builtin-registry');
             expect(r.builtinAddonIds()).not.toContain('connectors-pack');
-            expect(r.builtinAddonIds()).toContain('utility-pack');
+            expect(r.builtinAddonIds()).not.toContain('utility-pack');
+            expect(r.builtinAddonIds()).toContain('skill-runtime');
         });
     });
 
-    it('보관 대상 source_path 패턴은 LIKE 패턴이며 Base 스킬 경로는 걸리지 않는다', () => {
-        const r = require('../builtin-registry');
-        const like = (pattern: string) => new RegExp('^' + pattern.split('%').map(p => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$');
-        const patterns: Record<string, string> = Object.fromEntries(r.listBuiltinAddonDefs()
-            .filter((a: { manifest: { skillSourcePath?: string } }) => a.manifest.skillSourcePath)
-            .map((a: { id: string; manifest: { skillSourcePath: string } }) => [a.id, a.manifest.skillSourcePath]));
-        expect(Object.keys(patterns).length).toBeGreaterThan(0);
-        for (const pattern of Object.values(patterns)) expect(pattern).toContain('%');
-        const utility = like(patterns['utility-pack']);
-        expect(utility.test('agents/utility-skills/translation.md')).toBe(true);
-        expect(utility.test('agents/prompts/general-agent.md')).toBe(false);
-        expect(utility.test('agents/prompts/skill-author-system-prompt.ts')).toBe(false);
-        expect(utility.test('skills/karpathy-guidelines/SKILL.md')).toBe(false);
-    });
 });
 
 describe('에이전트를 싣는 팩이 없는 배포', () => {

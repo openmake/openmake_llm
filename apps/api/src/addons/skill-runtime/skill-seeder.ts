@@ -1,8 +1,5 @@
 /**
- * Base 스킬 시더 — 팩과 무관하게 항상 있어야 하는 시스템 스킬 (general 에이전트 · skill-author-guide).
- *
- * 산업·유틸리티 스킬은 여기서 만들지 않는다 — 내장 팩의 `skills.json` 을 addon-host 가 설치한다
- * (addon-host/pack-skills.ts, 2026-09-19 이전). 멱등 upsert, 실패는 서버 시작을 막지 않는다.
+ * Base 스킬 시더 — general 에이전트 스킬과 skill-author-guide를 멱등 등록한다.
  *
  * @module agents/skill-seeder
  */
