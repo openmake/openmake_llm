@@ -79,11 +79,6 @@ export interface ConversationSharePreviewResponse {
   baseRevision: number;
 }
 
-export interface ConversationSharePublishRequest {
-  previewId: string;
-  confirmed: true;
-}
-
 export type ConversationSharePublishResponse = ConversationShareState;
 
 export interface ConversationShareRevokeResponse {

@@ -4,7 +4,6 @@
  */
 
 export type KnowledgeScopeType = "user" | "organization";
-export type KnowledgeSpaceStatus = "active" | "deleting" | "tombstoned" | "purged";
 export type KnowledgeVersionStatus =
   | "uploaded" | "validating" | "extracting" | "chunking" | "embedding" | "verifying" | "ready" | "failed";
 
@@ -83,9 +82,6 @@ export interface KnowledgeSpaceDetail extends KnowledgeSpaceSummary {
   documents: KnowledgeDocument[];
   conversations: KnowledgeConversation[];
 }
-
-/** GET /api/knowledge/spaces */
-export interface KnowledgeSpaceListResponse { spaces: KnowledgeSpaceSummary[] }
 /** POST /api/knowledge/spaces 입력 — scope 생략 시 개인, organization 은 활성 조직만 */
 export interface KnowledgeSpaceCreateInput {
   name: string;
@@ -109,15 +105,6 @@ export interface KnowledgeSpaceMemory {
   createdAt: string;
   updatedAt: string;
 }
-/** GET /api/knowledge/spaces/:id/memories */
-export interface KnowledgeMemoryListResponse { memories: KnowledgeSpaceMemory[] }
-/** POST·PATCH /api/knowledge/spaces/:id/memories[/:memId] 입력 */
-export interface KnowledgeMemoryInput { content: string }
-/** POST·PATCH /api/knowledge/spaces/:id/memories[/:memId] 응답 */
-export interface KnowledgeMemoryResponse { memory: KnowledgeSpaceMemory }
-
-/** POST /api/knowledge/spaces/:id/conversations — 새 대화를 만들고 Space 에 연결한다 */
-export interface KnowledgeNewConversationResponse { sessionId: string }
 /** GET /api/knowledge/bindings/:sessionId — 대화 상단 배너용(표시일 뿐 권한 근거가 아니다) */
 export interface KnowledgeBindingResponse { space: { id: string; name: string; icon: string | null } | null }
 
@@ -143,13 +130,6 @@ export interface KnowledgeCapabilities {
 
 /** POST /api/knowledge/spaces/:id/reindex 202 — 현재 설정 모델로 공간을 다시 색인한다 */
 export interface KnowledgeReindexResponse { jobId: string; indexId: string }
-
-/** POST·PATCH /api/knowledge/spaces[/:id] 응답 */
-export interface KnowledgeSpaceResponse { space: KnowledgeSpaceSummary }
-/** GET /api/knowledge/spaces/:id 응답 */
-export interface KnowledgeSpaceDetailResponse { space: KnowledgeSpaceDetail }
-/** POST /api/knowledge/spaces/:id/documents 응답 (중복 원본은 409 DUPLICATE_DOCUMENT) */
-export interface KnowledgeDocumentResponse { document: KnowledgeDocument }
 
 /** GET /api/knowledge/spaces/:id/chunks/:chunkId — 인용 미리보기 */
 export interface KnowledgeChunkPreview {

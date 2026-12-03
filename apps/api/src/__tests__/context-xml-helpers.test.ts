@@ -1,12 +1,8 @@
 /**
  * context-xml-helpers.ts 단위 테스트
- * xmlTag, examplesSection 검증
  */
 
-import {
-    xmlTag,
-    examplesSection,
-} from '../chat/context-xml-helpers';
+import { xmlTag } from '../chat/context-xml-helpers';
 
 // ===== xmlTag =====
 
@@ -58,54 +54,5 @@ describe('xmlTag', () => {
     test('닫는 태그 형식', () => {
         const result = xmlTag('test', 'content');
         expect(result).toMatch(/<\/test>$/);
-    });
-});
-
-// ===== examplesSection =====
-
-describe('examplesSection', () => {
-    test('<examples> 태그로 래핑', () => {
-        const examples = [{ input: '질문', output: '답변' }];
-        const result = examplesSection(examples);
-        expect(result).toMatch(/^<examples>/);
-        expect(result).toMatch(/<\/examples>$/);
-    });
-
-    test('예시 번호 포함', () => {
-        const examples = [
-            { input: '입력 1', output: '출력 1' },
-            { input: '입력 2', output: '출력 2' },
-        ];
-        const result = examplesSection(examples);
-        expect(result).toContain('### 예시 1');
-        expect(result).toContain('### 예시 2');
-    });
-
-    test('입력/출력 모두 포함', () => {
-        const examples = [{ input: '사용자 질문', output: 'AI 답변' }];
-        const result = examplesSection(examples);
-        expect(result).toContain('입력: 사용자 질문');
-        expect(result).toContain('출력: AI 답변');
-    });
-
-    test('내부 콘텐츠 이스케이프 없음 (few-shot 예시는 신뢰됨)', () => {
-        const examples = [{ input: '<b>bold</b>', output: '<em>em</em>' }];
-        const result = examplesSection(examples);
-        expect(result).toContain('<b>bold</b>');
-    });
-
-    test('빈 배열 처리', () => {
-        const result = examplesSection([]);
-        expect(result).toContain('<examples>');
-        expect(result).toContain('</examples>');
-    });
-
-    test('여러 예시 사이 구분선(\n\n)', () => {
-        const examples = [
-            { input: 'q1', output: 'a1' },
-            { input: 'q2', output: 'a2' },
-        ];
-        const result = examplesSection(examples);
-        expect(result).toContain('\n\n');
     });
 });

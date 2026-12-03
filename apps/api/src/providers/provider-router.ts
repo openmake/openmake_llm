@@ -12,7 +12,6 @@
 
 import {
     IProvider,
-    ProviderModel,
     parseFullModelId,
 } from './i-provider';
 import { ProviderError } from './provider-errors';
@@ -280,16 +279,5 @@ export class ProviderRouter {
             modelId,
             fullId: fullModelId,
         };
-    }
-
-    /**
-     * 사용 가능한 모든 모델 목록을 반환합니다.
-     *
-     * 외부 provider(openai-compatible)의 모델 카탈로그는 여기서 만들지 않는다 — `model.routes`
-     * 가 사용자 BYOK 로 provider `/v1/models` 를 호출해 TTL 캐시로 제공한다. 유일하게 여기서
-     * 정적 카탈로그를 반환하던 anthropic direct 어댑터는 제거됐다(2026-08-23, 사용처 0).
-     */
-    async listAllModels(_ctx: ProviderRouterContext): Promise<ProviderModel[]> {
-        return this.deps.localProvider.listModels();
     }
 }

@@ -10,6 +10,7 @@
 
 import { z } from 'zod';
 import { SERVER_CONFIG } from './constants';
+import { DEFAULT_CONFIG } from './env-defaults';
 import { LLM_TIMEOUT_MAX_MS } from './timeouts';
 
 // Language configuration types
@@ -113,15 +114,15 @@ export const envSchema = z
         GITHUB_CLIENT_SECRET: z.string().default(''),
         KAKAO_CLIENT_ID: z.string().default(''),
         KAKAO_CLIENT_SECRET: z.string().default(''),
-        OAUTH_REDIRECT_URI: z.string().default(`http://localhost:${SERVER_CONFIG.DEFAULT_PORT}/api/auth/callback/google`),
+        OAUTH_REDIRECT_URI: z.string().default(DEFAULT_CONFIG.oauthRedirectUri),
         /** 원격 MCP OAuth 콜백 origin 강제 (선택) — config/mcp-oauth.ts */
         MCP_OAUTH_REDIRECT_BASE: z.string().url().optional(),
 
         // CORS
-        CORS_ORIGINS: z.string().default(`http://localhost:${SERVER_CONFIG.DEFAULT_PORT}`),
+        CORS_ORIGINS: z.string().default(DEFAULT_CONFIG.corsOrigins),
 
         // LLM Backend (vLLM via LiteLLM proxy)
-        LLM_BASE_URL: z.url().default('http://localhost:4000'),
+        LLM_BASE_URL: z.url().default(DEFAULT_CONFIG.llmBaseUrl),
         LLM_API_KEY: z.string().default('sk-no-key'),
         LLM_DEFAULT_MODEL: z.string().min(1).default('qwen3.8-flash-next'),
         LLM_TIMEOUT: positiveIntWithDefault(120000).refine((value) => value <= LLM_TIMEOUT_MAX_MS, {

@@ -4,7 +4,6 @@
  * ============================================================
  * 
  * context-engineering.ts에서 사용하는 XML 태그 래핑 함수를 분리한 모듈입니다.
- * xmlTag, examplesSection을 제공합니다.
  * 
  * @module chat/context-xml-helpers
  * @see chat/context-engineering - 이 헬퍼들을 사용하는 메인 모듈
@@ -41,14 +40,4 @@ export function xmlTag(
         : '';
     const safeContent = escapeContent ? escapeXml(content) : content;
     return `<${tagName}${attrStr}>\n${safeContent}\n</${tagName}>`;
-}
-
-/**
- * 예시 섹션 생성 (Few-shot, 내부 콘텐츠 — 이스케이프 불필요)
- */
-export function examplesSection(examples: Array<{ input: string; output: string }>): string {
-    const content = examples.map((ex, i) =>
-        `### 예시 ${i + 1}\n입력: ${ex.input}\n출력: ${ex.output}`
-    ).join('\n\n');
-    return xmlTag('examples', content, undefined, false);
 }

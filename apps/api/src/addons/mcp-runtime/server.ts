@@ -7,7 +7,7 @@
  * AI 모델이 외부 도구(tools)를 호출할 수 있도록 표준화된 인터페이스를 제공합니다.
  * 
  * 주요 기능:
- * - 도구 등록/해제 (registerTool, unregisterTool)
+ * - 도구 등록 (registerTool)
  * - JSON-RPC 요청 처리 (handleRequest)
  * - STDIO 기반 통신 (start, stop)
  * 
@@ -112,15 +112,6 @@ export class MCPServer {
      */
     registerTool(toolDef: MCPToolDefinition): void {
         this.tools.set(toolDef.tool.name, toolDef);
-    }
-
-    /**
-     * 등록된 도구를 제거합니다.
-     *
-     * @param name - 제거할 도구 이름
-     */
-    unregisterTool(name: string): void {
-        this.tools.delete(name);
     }
 
     /**

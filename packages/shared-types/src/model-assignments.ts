@@ -51,6 +51,3 @@ export interface ModelAssignmentInput {
   model: string;
   params?: Record<string, unknown>;
 }
-
-/** PUT 응답 */
-export interface ModelAssignmentResponse { assignment: ModelSlotAssignment }

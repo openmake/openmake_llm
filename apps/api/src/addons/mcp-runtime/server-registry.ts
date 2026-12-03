@@ -333,27 +333,6 @@ export class MCPServerRegistry {
     }
 
     /**
-     * 서버 연결 상태를 ping으로 확인
-     *
-     * @param serverId - ping할 서버 ID
-     * @returns 정상 응답이면 true, 미연결이면 false
-     */
-    async pingServer(serverId: string): Promise<boolean> {
-        const client = this.connections.get(serverId);
-        if (!client) return false;
-        return client.ping();
-    }
-
-    /**
-     * 활성 연결 수 반환
-     *
-     * @returns 현재 연결된 외부 서버 수
-     */
-    getConnectionCount(): number {
-        return this.connections.size;
-    }
-
-    /**
      * 특정 서버의 ExternalMCPClient 인스턴스 반환
      *
      * 테스트 또는 디버깅 목적으로 직접 클라이언트에 접근할 때 사용합니다.

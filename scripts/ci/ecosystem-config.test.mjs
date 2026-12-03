@@ -33,6 +33,12 @@ test('resolve-ports exposes webListenHost as a string, empty when unset', () => 
     assert.equal(evaluate(script, { WEB_LISTEN_HOST: ' 127.0.0.1 ' }), '127.0.0.1');
 });
 
+test('Next uses the validated port from the app URL authority when the override is invalid', () => {
+    const script = "console.log(JSON.stringify(require('./scripts/resolve-ports.cjs').webPort));";
+    assert.equal(evaluate(script, { OMK_WEB_PORT: '3001bad', OMK_APP_URL: 'https://[::1]:8443/path:9999' }), '8443');
+    assert.equal(evaluate(script, { OMK_WEB_PORT: '65536', OMK_APP_URL: 'https://example.com/path:9999' }), '3000');
+});
+
 // 로그 기본 경로(2026-11-08 점검 후속 보강): OMK_LOG_DIR 가 없으면 공용 임시 폴더가 아니라 저장소 logs/ 아래.
 const LOG_FILES = "const c = require('./ecosystem.config.js'); console.log(JSON.stringify(c.apps.flatMap(a => [a.out_file, a.error_file])));";
 
