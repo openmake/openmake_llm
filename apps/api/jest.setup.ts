@@ -21,8 +21,7 @@ const PRESET_ENV_KEYS = new Set(Object.keys(process.env));
 dotenv.config({ path: ENV_PATH });
 
 // 배포 구성 키는 .env 에서 받지 않는다 — 테스트 결과가 그 장비의 운영 구성에 따라 달라지지 않게.
-// 예: 로컬 .env 에 ADDON_BUILTIN_DISABLED=utility-pack,… 를 두면 팩 데이터를 전제로 한 7개 suite 가
-// 실패했다(2026-11-26, CI 는 .env 가 없어 통과). 명령줄로 직접 준 값(`ADDON_BUILTIN_DISABLED=x npx jest`)은 그대로 둔다.
+// 명령줄로 직접 준 값(`ADDON_BUILTIN_DISABLED=x npx jest`)은 그대로 둔다.
 const DOTENV_IGNORED_KEYS = ['ADDON_BUILTIN_DISABLED'];
 for (const key of DOTENV_IGNORED_KEYS) {
     if (!PRESET_ENV_KEYS.has(key)) delete process.env[key];

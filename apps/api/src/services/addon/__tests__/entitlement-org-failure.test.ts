@@ -30,7 +30,7 @@ import { clearOrgPolicyCache, resolveEffectivePolicy } from '../../org/effective
 
 const DOWN = new Error('db down');
 const member = { orgId: 'org1', name: 'org1', slug: 'org1', role: 'member' as const, monthlyTokenBudget: null };
-// 조직 org1 은 'other-pack' 만 허용한다 — utility-pack 은 조직 허용 목록 밖
+// 조직 org1 은 'other-pack' 만 허용한다 — fixture-pack 은 조직 허용 목록 밖
 const allowlistRows = [{ key: 'ADDON_ALLOWLIST', value: ['other-pack'] }];
 
 beforeEach(() => {
@@ -38,7 +38,7 @@ beforeEach(() => {
     __resetAddonStateCacheForTest();
     clearOrgMembershipCache();
     clearOrgPolicyCache();
-    listStateRows.mockResolvedValue([{ addon_id: 'utility-pack', state: 'enabled' }]);
+    listStateRows.mockResolvedValue([{ addon_id: 'fixture-pack', state: 'enabled' }]);
     getPreferences.mockResolvedValue({ activeOrgId: 'org1' });
     listMembershipsForUser.mockResolvedValue([member]);
     listOrgPolicies.mockResolvedValue(allowlistRows);
@@ -46,66 +46,66 @@ beforeEach(() => {
 
 describe('조직 축 하위 조회 실패 → state-unknown (허용으로 읽지 않는다)', () => {
     it('정상이면 허용 목록 밖은 not-entitled (실제 조직 계층을 지난다)', async () => {
-        expect(await checkAddonEntitlement('utility-pack', 'u1')).toBe('not-entitled');
+        expect(await checkAddonEntitlement('fixture-pack', 'u1')).toBe('not-entitled');
     });
 
     it('사용자 preferences 조회 실패', async () => {
         getPreferences.mockRejectedValue(DOWN);
-        expect(await checkAddonEntitlement('utility-pack', 'u1')).toBe('state-unknown');
+        expect(await checkAddonEntitlement('fixture-pack', 'u1')).toBe('state-unknown');
     });
 
     it('멤버십 조회 실패', async () => {
         listMembershipsForUser.mockRejectedValue(DOWN);
-        expect(await checkAddonEntitlement('utility-pack', 'u1')).toBe('state-unknown');
+        expect(await checkAddonEntitlement('fixture-pack', 'u1')).toBe('state-unknown');
     });
 
     it('조직 정책 조회 실패', async () => {
         listOrgPolicies.mockRejectedValue(DOWN);
-        expect(await checkAddonEntitlement('utility-pack', 'u1')).toBe('state-unknown');
+        expect(await checkAddonEntitlement('fixture-pack', 'u1')).toBe('state-unknown');
     });
 
     it('장애 중 fail-open 호출이 만든 "조직 없음"을 캐시해 두지 않는다 — 복구 뒤 바로 허용 목록이 적용된다', async () => {
         listMembershipsForUser.mockRejectedValue(DOWN);
         // 다른 경로(외부 모델 정책 등)의 fail-open 조회 — 글로벌만 적용
         expect((await resolveEffectivePolicy('u1')).orgId).toBeNull();
-        expect(await checkAddonEntitlement('utility-pack', 'u1')).toBe('state-unknown');
+        expect(await checkAddonEntitlement('fixture-pack', 'u1')).toBe('state-unknown');
         listMembershipsForUser.mockResolvedValue([member]);
-        expect(await checkAddonEntitlement('utility-pack', 'u1')).toBe('not-entitled');
+        expect(await checkAddonEntitlement('fixture-pack', 'u1')).toBe('not-entitled');
     });
 });
 
 describe('조직 지정 판정(scope.orgId) — 접수 때 저장한 조직 기준 (외부 리뷰 A3)', () => {
     const org2 = { ...member, orgId: 'org2', name: 'org2', slug: 'org2' };
     beforeEach(() => {
-        // 지금 활성 조직은 org2(제한 없음), 작업은 org1(utility-pack 금지)에서 접수됐다
+        // 지금 활성 조직은 org2(제한 없음), 작업은 org1(fixture-pack 금지)에서 접수됐다
         getPreferences.mockResolvedValue({ activeOrgId: 'org2' });
         listMembershipsForUser.mockResolvedValue([member, org2]);
         listOrgPolicies.mockImplementation(async (orgId: string) => (orgId === 'org1' ? allowlistRows : []));
     });
 
     it('활성 조직을 바꿔도 저장된 조직의 허용 목록으로 판정한다', async () => {
-        expect(await checkAddonEntitlement('utility-pack', 'u1')).toBe('ok'); // 라우트 게이트(활성 조직 org2)
-        expect(await checkAddonEntitlement('utility-pack', 'u1', { orgId: 'org1' })).toBe('not-entitled');
+        expect(await checkAddonEntitlement('fixture-pack', 'u1')).toBe('ok'); // 라우트 게이트(활성 조직 org2)
+        expect(await checkAddonEntitlement('fixture-pack', 'u1', { orgId: 'org1' })).toBe('not-entitled');
     });
 
     it('저장된 조직이 허용하면 활성 조직이 금지해도 실행한다', async () => {
         listOrgPolicies.mockImplementation(async (orgId: string) => (orgId === 'org2' ? allowlistRows : []));
-        expect(await checkAddonEntitlement('utility-pack', 'u1')).toBe('not-entitled');
-        expect(await checkAddonEntitlement('utility-pack', 'u1', { orgId: 'org1' })).toBe('ok');
+        expect(await checkAddonEntitlement('fixture-pack', 'u1')).toBe('not-entitled');
+        expect(await checkAddonEntitlement('fixture-pack', 'u1', { orgId: 'org1' })).toBe('ok');
     });
 
     it('그 조직을 떠났으면 not-entitled', async () => {
         listMembershipsForUser.mockResolvedValue([org2]);
-        expect(await checkAddonEntitlement('utility-pack', 'u1', { orgId: 'org1' })).toBe('not-entitled');
+        expect(await checkAddonEntitlement('fixture-pack', 'u1', { orgId: 'org1' })).toBe('not-entitled');
     });
 
     it('멤버십·조직 정책을 못 읽으면 state-unknown', async () => {
         listMembershipsForUser.mockRejectedValue(DOWN);
-        expect(await checkAddonEntitlement('utility-pack', 'u1', { orgId: 'org1' })).toBe('state-unknown');
+        expect(await checkAddonEntitlement('fixture-pack', 'u1', { orgId: 'org1' })).toBe('state-unknown');
         clearOrgMembershipCache();
         listMembershipsForUser.mockResolvedValue([member, org2]);
         listOrgPolicies.mockRejectedValue(DOWN);
-        expect(await checkAddonEntitlement('utility-pack', 'u1', { orgId: 'org1' })).toBe('state-unknown');
+        expect(await checkAddonEntitlement('fixture-pack', 'u1', { orgId: 'org1' })).toBe('state-unknown');
     });
 });
 
