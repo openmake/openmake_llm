@@ -99,14 +99,6 @@ export class AgentTaskLifecycleRepository extends BaseRepository {
         return r.rows;
     }
 
-    async getAgentTaskEvents(taskId: string, limit = 200): Promise<Array<{ id: number; from_status: string | null; to_status: string; reason: string | null; created_at: string }>> {
-        const r = await this.query<{ id: number; from_status: string | null; to_status: string; reason: string | null; created_at: string }>(
-            'SELECT id, from_status, to_status, reason, created_at FROM agent_task_events WHERE task_id = $1 ORDER BY id ASC LIMIT $2',
-            [taskId, limit],
-        );
-        return r.rows;
-    }
-
     /**
      * 부팅 복구 대상 조회 — 재시작으로 in-process 루프가 소멸한 task.
      * schema-initializer 가 부팅 시 running/paused 를 failed('server restarted') 로 먼저 마킹하므로

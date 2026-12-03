@@ -28,7 +28,3 @@ export interface AdminBridgeDevicesResponse {
   enabled: boolean;
   users: AdminBridgeUserDevices[];
 }
-
-export interface AdminBridgeDisconnectResponse {
-  disconnected: true;
-}

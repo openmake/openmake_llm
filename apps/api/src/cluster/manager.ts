@@ -258,27 +258,6 @@ export class ClusterManager extends EventEmitter {
     }
 
     /**
-     * 특정 모델을 가진 노드 조회
-     *
-     * 지정된 모델이 설치된 온라인 노드들을 반환합니다.
-     * 모델명은 부분 일치로 검색됩니다.
-     *
-     * @param modelName - 검색할 모델 이름 (부분 일치)
-     * @returns 해당 모델을 가진 온라인 노드 배열
-     *
-     * @example
-     * ```typescript
-     * const llamaNodes = cluster.getNodesWithModel('llama');
-     * // llama3, llama2, codellama 등 'llama'가 포함된 모델을 가진 노드들 반환
-     * ```
-     */
-    getNodesWithModel(modelName: string): ClusterNode[] {
-        return this.getOnlineNodes().filter(n =>
-            n.models.some(m => m.includes(modelName))
-        );
-    }
-
-    /**
      * 노드의 LLM 클라이언트 가져오기 (싱글톤 -- 공유)
      *
      * 주의: 이 클라이언트는 싱글톤이므로 setModel()을 호출하면

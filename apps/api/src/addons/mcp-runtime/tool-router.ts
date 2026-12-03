@@ -491,34 +491,4 @@ export class ToolRouter implements ExternalToolDispatch {
             logger.info(`Unregistered ${keysToRemove.length} tools for serverId: ${serverId}`);
         }
     }
-
-    /**
-     * 등록된 외부 도구 수
-     *
-     * @returns 현재 등록된 외부 도구의 총 수
-     */
-    getExternalToolCount(): number {
-        return this.externalTools.size;
-    }
-
-    /**
-     * 내장 도구 수
-     *
-     * @returns builtInTools 배열의 길이
-     */
-    getBuiltInToolCount(): number {
-        return getBuiltInTools().length;
-    }
-
-    /**
-     * 특정 도구가 외부 도구인지 확인
-     *
-     * 도구 이름에 네임스페이스 구분자('::')가 포함되어 있는지 검사합니다.
-     *
-     * @param name - 확인할 도구 이름
-     * @returns 외부 도구이면 true
-     */
-    isExternalTool(name: string): boolean {
-        return name.includes(MCP_NAMESPACE_SEPARATOR);
-    }
 }

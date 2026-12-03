@@ -21,6 +21,7 @@ import {
 } from './language-policy';
 import type { PromptMetadata } from './context-types';
 import { LANGUAGE_THRESHOLDS } from '../config/runtime-limits';
+import { KNOWLEDGE_CUTOFF } from '../config/knowledge-cutoff';
 
 /**
  * 기본 어시스턴트 프롬프트 빌더
@@ -145,8 +146,7 @@ export function createDynamicMetadata(
 
     return {
         currentDate: now.toISOString().split('T')[0],
-        knowledgeCutoff: '2024-12',
-        userLanguage: detectedLanguage.resolvedLanguage,
-        requestTimestamp: now.toISOString()
+        knowledgeCutoff: KNOWLEDGE_CUTOFF[detectedLanguage.resolvedLanguage === 'ko' ? 'ko' : 'en'],
+        userLanguage: detectedLanguage.resolvedLanguage
     };
 }

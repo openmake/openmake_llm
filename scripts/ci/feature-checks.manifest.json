@@ -82,6 +82,7 @@
     "tests/e2e/mcp-server-ingest.spec.ts": "없어진 구 웹 화면(#mcp-import-from-git-btn)을 누르던 시나리오라 실행되지 않았다 — 설치 흐름은 apps/api/src/__tests__/install.routes.test.ts 와 tests/web/install-flow.test.tsx 가 검증한다"
   },
   "deletedSources": {
+    "apps/api/src/utils/json-parser.ts": ["apps/api/src/__tests__/keyword-router.test.ts", "apps/api/src/__tests__/query-classifier.test.ts"],
     "apps/api/src/addons/notebooklm/chat-integration.ts": ["apps/api/src/addon-host/__tests__/routes.test.ts"],
     "apps/api/src/addons/notebooklm/config.ts": ["apps/api/src/addon-host/__tests__/routes.test.ts"],
     "apps/api/src/addons/notebooklm/notebook-context.ts": ["apps/api/src/addon-host/__tests__/routes.test.ts"],
@@ -160,6 +161,9 @@
     "apps/api/src/addons/mcp-runtime/__tests__/fixtures/negotiation-modern-server.mjs": [
       "apps/api/src/addons/mcp-runtime/__tests__/external-client-protocol-negotiation.test.ts"
     ],
+    "packages/plugin-contracts/src/actor.ts": [
+      "apps/api/src/__tests__/plugin-contracts-compat.test.ts"
+    ],
     "packages/plugin-contracts/src/contributions.ts": [
       "apps/api/src/__tests__/plugin-contracts-compat.test.ts"
     ],
@@ -194,7 +198,9 @@
     "packages/config/src/browser-flow.ts": "bridge",
     "packages/config/src/browser-site-policy.ts": "bridge",
     "packages/config/src/index.ts": "bridge",
+    "packages/config/src/ports.cjs": ["pipeline", "hostSetup"],
     "packages/shared-types/src/index.ts": "web",
+    "packages/shared-types/src/admin-local-bridge.ts": "web",
     "packages/shared-types/src/knowledge.ts": "web",
     "packages/shared-types/src/model-assignments.ts": "web",
     "packages/shared-types/src/mcp-monitoring.ts": "web",

@@ -9,12 +9,20 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const SOURCE = fileURLToPath(new URL('./gen-env.mjs', import.meta.url));
+const PORTS_SOURCE = fileURLToPath(new URL('../../packages/config/src/ports.cjs', import.meta.url));
 
-function generate(t, extraEnv = {}) {
+function setupFixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'omk-gen-env-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   mkdirSync(join(root, 'scripts/setup'), { recursive: true });
   copyFileSync(SOURCE, join(root, 'scripts/setup/gen-env.mjs'));
+  mkdirSync(join(root, 'packages/config/src'), { recursive: true });
+  copyFileSync(PORTS_SOURCE, join(root, 'packages/config/src/ports.cjs'));
+  return root;
+}
+
+function generate(t, extraEnv = {}) {
+  const root = setupFixture(t);
   // Only PATH from the caller — no OMK_* input leaks in, and HOME points into the temporary root.
   const env = { PATH: process.env.PATH, HOME: join(root, 'home'), ...extraEnv };
   const result = spawnSync(process.execPath, [join(root, 'scripts/setup/gen-env.mjs'), '--quiet'], { cwd: root, env, encoding: 'utf8' });
@@ -43,10 +51,7 @@ test('a fresh .env gets a Redis password and REDIS_URL carries the same password
 });
 
 test('repairing an existing .env never adds a Redis password (existing installs keep running without one)', t => {
-  const root = mkdtempSync(join(tmpdir(), 'omk-gen-env-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  mkdirSync(join(root, 'scripts/setup'), { recursive: true });
-  copyFileSync(SOURCE, join(root, 'scripts/setup/gen-env.mjs'));
+  const root = setupFixture(t);
   writeFileSync(join(root, '.env'), 'PORT=52416\n');
   const env = { PATH: process.env.PATH, HOME: join(root, 'home') };
   const result = spawnSync(process.execPath, [join(root, 'scripts/setup/gen-env.mjs'), '--quiet'], { cwd: root, env, encoding: 'utf8' });
