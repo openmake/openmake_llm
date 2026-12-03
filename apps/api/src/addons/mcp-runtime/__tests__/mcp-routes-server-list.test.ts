@@ -8,10 +8,13 @@ jest.mock('../../../auth', () => ({
 const statuses: Array<{ serverId: string; status: string; toolCount: number; error?: string }> = [];
 jest.mock('../index', () => ({ getUnifiedMCPClient: () => ({ getServerRegistry: () => ({ getAllStatuses: () => statuses }) }) }));
 jest.mock('../../../data/models/unified-database', () => ({ getUnifiedDatabase: () => ({ getPool: () => ({}) }) }));
-const rows: unknown[] = [];
+const rows: Array<{ id: string }> = [];
+const getEnvSchema = jest.fn();
 jest.mock('../data/mcp-catalog-repository', () => ({
     McpCatalogRepository: jest.fn().mockImplementation(() => ({
         listUserServers: async () => rows,
+        getServerById: async (id: string) => rows.find(r => r.id === id) ?? null,
+        getInstalledCatalogEnvSchema: getEnvSchema,
         getLatestConnectErrors: async () => new Map(),
     })),
 }));
@@ -42,7 +45,7 @@ const row = (over: Record<string, unknown>) => ({
     enabled: true, auto_spawn: true, extension_id: null, env: null, ...over,
 });
 
-beforeEach(() => { rows.length = 0; statuses.length = 0; userClients.clear(); declared.clear(); declaredLookup.mockClear(); });
+beforeEach(() => { rows.length = 0; statuses.length = 0; userClients.clear(); declared.clear(); declaredLookup.mockClear(); getEnvSchema.mockReset(); });
 
 describe('GET /api/mcp/servers — 노출·확장 정보', () => {
     it('연결된 사용자 서버는 on_mention, 확장 설치분은 extension_id 를 싣는다', async () => {
@@ -139,5 +142,27 @@ describe('GET /api/mcp/servers — 선언 확장 (MCP-5)', () => {
         const res = await request(app).get('/api/mcp/servers');
         expect(res.status).toBe(200);
         expect(res.body.data.servers[0]).not.toHaveProperty('declaredExtensions');
+    });
+});
+
+
+describe('GET /api/mcp/servers/:id/env', () => {
+    it('설치된 서버의 템플릿이 폐기되어도 편집 메타데이터만 제공한다', async () => {
+        rows.push(row({ id: 'mcp_retired', catalog_template_id: 'mcp-circleci', env: { TOKEN: 'private' } }));
+        getEnvSchema.mockResolvedValue({ env_schema: { properties: {
+            TOKEN: { secret: true }, OPTIONAL_URL: { description: 'Optional URL', default: 'hidden' },
+            NODE_OPTIONS: { description: 'control key' },
+        } } });
+        const result = await request(app).get('/api/mcp/servers/mcp_retired/env').expect(200);
+        expect(result.body.data.fields).toEqual([
+            { key: 'TOKEN', secret: true }, { key: 'OPTIONAL_URL', secret: false, description: 'Optional URL' },
+        ]);
+        expect(result.text).not.toMatch(/private|hidden|NODE_OPTIONS/);
+    });
+
+    it('다른 사용자의 공유 서버 설정은 조회할 수 없다', async () => {
+        rows.push(row({ id: 'mcp_other', user_id: 'u-other', visibility: 'user_shared' }));
+        await request(app).get('/api/mcp/servers/mcp_other/env').expect(403);
+        expect(getEnvSchema).not.toHaveBeenCalled();
     });
 });

@@ -244,8 +244,12 @@ async function writeServers(ctx: WriteContext): Promise<void> {
             env: values.env, sensitiveKeys: values.sensitiveKeys, sandboxNetwork: c.sandboxNetwork, manifestMeta: c.manifestMeta, catalogTemplateId: c.catalogTemplateId,
             activate: ctx.activate,
         };
-        // 그대로인 서버는 쓰지 않는다
-        if (row && (c.change !== 'same' || values.entered || row.status !== 'active')) {
+        // 그대로인 서버는 쓰지 않는다. 쓰는 경우에만 저장된 계획의 템플릿을 재검사한다.
+        const replacing = row && (c.change !== 'same' || values.entered || row.status !== 'active');
+        if ((!row || replacing) && c.catalogTemplateId !== null && !await store.lockInstallableCatalogTemplate(c.catalogTemplateId)) {
+            throw new InstallError('TEMPLATE_NOT_FOUND', '설치 계획을 만든 뒤 카탈로그 항목이 제거되거나 비활성화됐습니다');
+        }
+        if (row && replacing) {
             const sameTarget = isSameTarget(row, c);
             if (!sameTarget && values.keepEnvKeys.length > 0) throw stale(`MCP 서버 "${c.name}" 이(가) 그 사이 바뀌었습니다`);
             const saved = await store.replaceInstalled(row.id, { ...input, keepEnvKeys: values.keepEnvKeys, sameTarget });

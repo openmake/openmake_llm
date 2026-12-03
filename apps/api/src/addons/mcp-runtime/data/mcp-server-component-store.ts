@@ -49,6 +49,13 @@ export function mcpServerComponentStore(db: StoreDb): McpServerComponentStore {
         withRetry(() => db.query<T>(sql, params), { operation: sql.substring(0, 50) });
 
     return {
+        async lockInstallableCatalogTemplate(id) {
+            const result = await db.query(
+                'SELECT id FROM mcp_server_catalog WHERE id = $1 AND is_enabled AND retired_at IS NULL FOR SHARE', [id],
+            );
+            return result.rows.length > 0;
+        },
+
         async claimName(userId, candidates) {
             const bases = candidates.map((c) => c.slice(0, SERVER_NAME_MAX));
             const last = bases[bases.length - 1];
@@ -294,7 +301,7 @@ export function mcpServerComponentStore(db: StoreDb): McpServerComponentStore {
                 const r = await db.query(
                     `UPDATE mcp_server_catalog
                         SET transport_type = $2, command_template = $3, url_template = $4
-                      WHERE id = $1
+                      WHERE id = $1 AND retired_at IS NULL
                         AND transport_type = $5
                         AND command_template IS NOT DISTINCT FROM $6
                         AND url_template IS NOT DISTINCT FROM $7`,

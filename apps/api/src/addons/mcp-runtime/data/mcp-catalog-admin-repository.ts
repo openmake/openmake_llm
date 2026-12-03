@@ -40,24 +40,25 @@ type UpdateCatalogTemplatePatch = Partial<{
 export class McpCatalogAdminRepository {
     constructor(private pool: Pool) {}
 
-    /** admin 전용 — disabled 포함 전체 catalog */
+    /** admin 전용 — 비활성 포함, 폐기 항목 제외 */
     async listAllForAdmin(): Promise<McpCatalogTemplate[]> {
         const result = await this.pool.query<McpCatalogTemplate>(
             `SELECT id, display_name, description, transport_type, command_template,
                     args_schema, env_schema, url_template, is_enabled
              FROM mcp_server_catalog
+             WHERE retired_at IS NULL
              ORDER BY is_enabled DESC, id`,
         );
         return result.rows;
     }
 
-    /** admin 전용 — disabled 포함 단건 */
+    /** admin 전용 — 비활성 포함, 폐기 항목 제외 */
     async getCatalogTemplateForAdmin(id: string): Promise<McpCatalogTemplate | null> {
         const result = await this.pool.query<McpCatalogTemplate>(
             `SELECT id, display_name, description, transport_type, command_template,
                     args_schema, env_schema, url_template, is_enabled
              FROM mcp_server_catalog
-             WHERE id = $1`,
+             WHERE id = $1 AND retired_at IS NULL`,
             [id],
         );
         return result.rows[0] ?? null;
@@ -114,7 +115,7 @@ export class McpCatalogAdminRepository {
         const result = await this.pool.query<McpCatalogTemplate>(
             `UPDATE mcp_server_catalog
                 SET ${sets.join(', ')}
-              WHERE id = $${idx}
+              WHERE id = $${idx} AND retired_at IS NULL
               RETURNING id, display_name, description, transport_type, command_template,
                         args_schema, env_schema, url_template, is_enabled`,
             params,
@@ -124,7 +125,7 @@ export class McpCatalogAdminRepository {
 
     async deleteCatalogTemplate(id: string): Promise<boolean> {
         const result = await this.pool.query(
-            `DELETE FROM mcp_server_catalog WHERE id = $1`,
+            `DELETE FROM mcp_server_catalog WHERE id = $1 AND retired_at IS NULL`,
             [id],
         );
         return (result.rowCount ?? 0) > 0;

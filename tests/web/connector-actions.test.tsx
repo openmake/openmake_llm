@@ -16,6 +16,7 @@ const LIST = '/api/mcp/servers';
 interface Row {
   id: string; name: string; transport_type: 'stdio'; connectionStatus: string; toolCount: number; enabled: boolean;
   auto_spawn: boolean; visibility: string; user_id: string | null; connectionErrorCode?: string | null; connectionError?: string | null;
+  catalog_template_id?: string; env?: Record<string, string>;
 }
 const server = (over: Partial<Row> = {}): Row => ({
   id: 's1', name: 'notes', transport_type: 'stdio', connectionStatus: 'disconnected', toolCount: 0, enabled: true,
@@ -137,5 +138,20 @@ test('끄기·자동 연결·연결해제도 서버가 아는 상태로 다시 �
     await press(v, m.disable);
     await v.until(() => labels(v).includes(m.enable), '사용 버튼');
     assert.deepEqual(writes(v), ['POST /s1/disconnect', 'PATCH /s1/auto-spawn', 'PATCH /s1/enabled']);
+  } finally { await v.cleanup(); }
+});
+
+
+test('설치된 서버의 추가 자격증명 필드는 신규 설치 카탈로그 없이도 편집할 수 있다', async () => {
+  const v = await connectors(server({ catalog_template_id: 'mcp-circleci', env: { TEST_TOKEN: '***' } }), {
+    [`GET ${LIST}/s1/env`]: () => ok({ fields: [
+      { key: 'TEST_TOKEN', secret: true }, { key: 'OPTIONAL_URL', secret: false },
+    ] }),
+  }).view;
+  try {
+    await press(v, m.envEdit);
+    await v.until(() => !!v.window.document.querySelector('[role="dialog"]')?.textContent?.includes('OPTIONAL_URL'), '추가 필드');
+    assert.ok(v.calls.some(c => c.method === 'GET' && c.path === `${LIST}/s1/env`));
+    assert.ok(!v.calls.some(c => c.path === '/api/mcp/catalog'));
   } finally { await v.cleanup(); }
 });

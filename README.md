@@ -192,7 +192,7 @@ docker --context colima-openmake build -t openmake-task-runtime:latest infra/tas
 
 **Built-in tools** — 23 tools for web search and fact-checking, page extraction and crawling, image analysis and OCR, planning, code and security review, skill loading, and Git importers. Most tools are offered only on turns that need them, which keeps prompts small.
 
-**MCP** — install servers from the catalog (Tavily, Context7, Notion, NotebookLM, OpenDART, and more) or register your own. Each stdio server can run in its own Docker container with dropped capabilities, a non-root user, and an optional read-only filesystem; remote servers sign in with OAuth.
+**MCP** — install servers from the catalog or register your own. Each stdio server can run in its own Docker container with dropped capabilities, a non-root user, and an optional read-only filesystem; remote servers sign in with OAuth.
 
 **Skills & extensions** — install plugins, skills, custom agents, and MCP servers from Git, a zip, or a marketplace. Claude Code conventions — tool names, `$ARGUMENTS`, `commands/`, `agents/`, bundled scripts — are adapted on install, and anything that needs review lands in the Approvals inbox.
 

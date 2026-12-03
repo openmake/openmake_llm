@@ -192,7 +192,7 @@ docker build -t openmake-task-runtime:latest infra/task-runtime
 
 **内置工具**——共 23 个，涵盖网络搜索与事实核查、网页提取与抓取、图像分析与 OCR、规划、代码与安全审查、技能加载以及从 Git 导入。大多数工具只在需要的轮次提供，以保持提示精简。
 
-**MCP**——从目录（Tavily、Context7、Notion、NotebookLM、OpenDART 等）安装服务器，或自行注册。每个 stdio 服务器都可以在各自的 Docker 容器中运行，去除特权、使用非 root 用户，并可选只读文件系统；远程服务器通过 OAuth 登录。
+**MCP**——从目录安装服务器，或自行注册。每个 stdio 服务器都可以在各自的 Docker 容器中运行，去除特权、使用非 root 用户，并可选只读文件系统；远程服务器通过 OAuth 登录。
 
 **技能与扩展**——从 Git、zip 或市场安装插件、技能、自定义智能体和 MCP 服务器。Claude Code 的约定（工具名、`$ARGUMENTS`、`commands/`、`agents/`、附带脚本）会在安装时自动适配，需要审核的内容都会进入审批页面。
 
