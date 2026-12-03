@@ -60,7 +60,7 @@ export interface ChatModeExtension {
   Icon: ComponentType<{ className?: string }>;
   /** `composer` 네임스페이스의 토글 라벨 키 */
   labelKey: string;
-  /** 토글 시트·칩에서의 자리 — Base 토글(생각 20 · 답변 검증 30 · 에이전트 50) 사이에 끼운다 */
+  /** 토글 시트·칩에서의 자리 — Base 토글(생각 20 · 에이전트 50) 사이에 끼운다 */
   toggleOrder: number;
   /** 분석 이벤트의 chat_mode 값 */
   analyticsName: string;
