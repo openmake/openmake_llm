@@ -98,7 +98,7 @@ A simple question goes straight to your chat model. A request that needs more �
 - **Chat with a local model** while a separate vision model reads the images you attach.
 - **Ask for an image, a voice reading, or a transcript** — each request goes to the model assigned to that capability.
 - **Hand an agent a goal** — it plans, browses, edits files, runs code in a Docker sandbox, and stops for approval before risky steps.
-- **Connect external services through MCP** (Notion, Context7, Tavily, NotebookLM, and more) or install Claude Code–style plugins and skills.
+- **Connect external services through MCP** or install Claude Code–style plugins and skills.
 - **Run agent work on a folder on your own machine** through the OpenMake Code app or the OpenMake Code CLI.
 
 | Domain | What it covers |

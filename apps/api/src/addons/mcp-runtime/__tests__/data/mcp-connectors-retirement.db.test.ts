@@ -19,7 +19,7 @@ const SOURCE = 'retirement-test-unrelated';
 const INSTALLED = 'retirement-test-existing';
 const ENV_SCHEMA = { properties: { API_TOKEN: { type: 'string', secret: true } } };
 
-describeDb('Connectors Pack retirement', () => {
+describeDb('Built-in MCP template retirement', () => {
     const pool = new Pool({ connectionString: CONN });
     afterAll(() => pool.end());
 
@@ -38,7 +38,7 @@ describeDb('Connectors Pack retirement', () => {
                   FROM unnest($1::text[]) AS ids(id)
                 ON CONFLICT (id) DO UPDATE SET is_enabled = true, retired_at = NULL,
                     env_schema = EXCLUDED.env_schema, tool_allowlist = EXCLUDED.tool_allowlist`,
-                [[...TEMPLATE_IDS, SOURCE], JSON.stringify(ENV_SCHEMA)]);
+                [[...TEMPLATE_IDS, SOURCE, 'mcp-notebooklm'], JSON.stringify(ENV_SCHEMA)]);
             await client.query(`INSERT INTO mcp_servers (id, name, transport_type, url, catalog_template_id, enabled)
                 VALUES ($1, $1, 'streamable-http', 'https://mcp.example.com/', $2, true),
                        ('retirement-test-direct', 'retirement-test-direct', 'streamable-http', 'https://other.example.com/', NULL, true)`,
@@ -80,6 +80,32 @@ describeDb('Connectors Pack retirement', () => {
             await expect(catalog.getCatalogToolAllowlist(ID)).resolves.toEqual(['read_only']);
             await expect(catalog.getInstalledCatalogEnvSchema(INSTALLED)).resolves.toEqual({ env_schema: ENV_SCHEMA });
             await expect(oauth.getForServer(INSTALLED)).resolves.toMatchObject({ clientId: 'fixture-client' });
+        } finally {
+            try { await client.query('ROLLBACK'); } finally { client.release(); }
+        }
+    });
+
+    it('NotebookLM 템플릿은 숨기되 기존 연결과 도구 허용 목록은 그대로 둔다', async () => {
+        const client = await pool.connect();
+        const db = client as unknown as Pool;
+        const catalog = new McpCatalogRepository(db);
+        const id = 'mcp-notebooklm';
+        const installed = 'retirement-test-notebook';
+        try {
+            await client.query('BEGIN');
+            await client.query(`INSERT INTO mcp_server_catalog
+                (id, display_name, transport_type, command_template, tool_allowlist, is_enabled)
+                VALUES ($1, 'Notebook Fixture', 'stdio', 'notebooklm-mcp', '["notebook_query"]'::jsonb, true)
+                ON CONFLICT (id) DO UPDATE SET is_enabled = true, retired_at = NULL, tool_allowlist = EXCLUDED.tool_allowlist`, [id]);
+            await client.query(`INSERT INTO mcp_servers (id, name, transport_type, command, catalog_template_id, enabled)
+                VALUES ($1, $1, 'stdio', 'notebooklm-mcp', $2, true)`, [installed, id]);
+            expect(await catalog.getCatalogTemplate(id)).not.toBeNull();
+            const sql = readFileSync(resolve(__dirname, '../../../../../../../db/migrations/220_retire_notebooklm_addon.sql'), 'utf8');
+            await client.query(sql);
+            await expect(catalog.getCatalogTemplate(id)).resolves.toBeNull();
+            await expect(new McpCatalogAdminRepository(db).getCatalogTemplateForAdmin(id)).resolves.toBeNull();
+            await expect(catalog.getServerById(installed)).resolves.toMatchObject({ enabled: true, catalog_template_id: id });
+            await expect(catalog.getCatalogToolAllowlist(id)).resolves.toEqual(['notebook_query']);
         } finally {
             try { await client.query('ROLLBACK'); } finally { client.release(); }
         }

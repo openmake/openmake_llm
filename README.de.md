@@ -100,7 +100,7 @@ Eine einfache Frage geht direkt an Ihr Chat-Modell. Eine Anfrage, die mehr brauc
 - **Mit einem lokalen Modell chatten**, während ein separates Vision-Modell die angehängten Bilder liest.
 - **Ein Bild, eine Sprachausgabe oder eine Transkription anfordern** — jede Anfrage geht an das Modell, das dieser Fähigkeit zugewiesen ist.
 - **Einem Agenten ein Ziel übergeben** — er plant, recherchiert im Web, bearbeitet Dateien, führt Code in einer Docker-Sandbox aus und wartet vor riskanten Schritten auf eine Freigabe.
-- **Externe Dienste über MCP anbinden** (Notion, Context7, Tavily, NotebookLM und weitere) oder Plugins und Skills im Claude-Code-Format installieren.
+- **Externe Dienste über MCP anbinden** oder Plugins und Skills im Claude-Code-Format installieren.
 - **Agentenarbeit in einem Ordner auf Ihrem eigenen Rechner ausführen** — mit der App OpenMake Code oder der OpenMake Code CLI.
 
 | Bereich | Umfang |
