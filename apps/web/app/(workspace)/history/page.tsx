@@ -5,14 +5,14 @@ import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { Clock, Search, MessageSquare, Trash2, Bot, Users, FolderInput, Folder, Tag } from "lucide-react";
-import type { ApiSuccess, ConversationFolder, SearchSourceRef } from "@openmake/shared-types";
+import type { ApiSuccess, ConversationFolder } from "@openmake/shared-types";
 import { Badge, PageHeader, Card } from "@/components/ui/primitives";
 import { HistoryTabs } from "@/components/hub-tabs";
 import { ApiClient } from "@/lib/api-client";
 import { toBcp47 } from "@/i18n/config";
 import { appendAnonSessionId } from "@/lib/anon-session";
 import { useAppStore } from "@/lib/store";
-import type { ChatRole } from "@/lib/store";
+import { openChatSession } from "@/lib/open-chat-session";
 import { FolderRail, type HistoryFilter } from "@/components/history/folder-rail";
 import { SessionOrganizeDialog } from "@/components/history/session-organize-dialog";
 
@@ -157,7 +157,7 @@ export default function HistoryPage() {
   const locale = toBcp47(useLocale());
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { setChatHistory, setCurrentSessionId, setArtifacts, clearChat, auth } = useAppStore();
+  const { clearChat, auth } = useAppStore();
   const currentSessionId = useAppStore((s) => s.currentSessionId);
   // 실데이터만 — 그전엔 폐기된 brand profile(Pro/Think/Vision) 이름을 단 목업 6건이 401 시 실렌더됐다
   const [sessions, setSessions] = useState<Session[]>([]);
@@ -245,26 +245,9 @@ export default function HistoryPage() {
     }
   };
 
-  // 대화 클릭 → 해당 세션 메시지 로드 + 채팅 화면으로 전환 (sidebar openSession 과 동일 패턴).
+  // 대화 클릭 → 해당 세션 메시지 로드 + 채팅 화면으로 전환.
   const openSession = async (sid: string) => {
-    setArtifacts([]); // 이전 세션 아티팩트 비움 → 패널이 새 세션 것 재복원
-    setCurrentSessionId(sid);
-    // 노트북 컨텍스트는 대화 스코프 — 다른 대화로 누수 방지 (sidebar openSession 과 동일)
-    useAppStore.getState().clearContextRefs();
-    try {
-      const res = await ApiClient.get<
-        ApiSuccess<{ messages?: Array<{ role: string; content: string; images?: string[]; sources?: SearchSourceRef[] }> }>
-      >(appendAnonSessionId(`/api/chat/sessions/${sid}/messages`));
-      const msgs = res?.data?.messages ?? [];
-      setChatHistory(() =>
-        msgs
-          .filter((m) => m.role === "user" || m.role === "assistant" || m.role === "system")
-          .map((m) => ({ role: m.role as ChatRole, content: m.content, images: m.images, ...(m.sources?.length ? { sources: m.sources } : {}) })),
-      );
-    } catch {
-      /* 조회 실패 — 무시 */
-    }
-    router.push("/");
+    if (await openChatSession(sid)) router.push("/");
   };
 
   useEffect(() => {

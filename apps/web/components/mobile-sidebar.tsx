@@ -23,12 +23,13 @@ export function MobileSidebar() {
   const t = useTranslations("mobileNav");
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
+  const chatEpoch = useAppStore((s) => s.chatEpoch);
   const user = useAppStore((s) => s.auth.currentUser);
   const roleRank = NAV_ROLE_RANK[user?.role ?? "guest"];
   const tabs = TABS.filter((tab) => roleRank >= NAV_ROLE_RANK[tab.minRole]);
 
-  // 라우트 이동 시 드로어 자동 닫기
-  useEffect(() => setOpen(false), [pathname]);
+  // 채팅 화면에서 새 대화를 열면 URL 이 그대로여도 드로어를 닫는다.
+  useEffect(() => setOpen(false), [pathname, chatEpoch]);
   // 드로어 focus trap·Escape 닫기(F19.8)
   const drawerRef = useFocusTrap<HTMLDivElement>(open, () => setOpen(false));
 

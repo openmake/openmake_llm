@@ -8,58 +8,16 @@
  */
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import type { ApiSuccess, SearchSourceRef } from "@openmake/shared-types";
 import { useAppStore } from "@/lib/store";
-import type { ChatRole } from "@/lib/store";
-import { ApiClient } from "@/lib/api-client";
-import { appendAnonSessionId } from "@/lib/anon-session";
+import { openChatSession } from "@/lib/open-chat-session";
 import { knowledgeApi } from "./api";
-
-interface LoadedMessage {
-  id?: string | number;
-  role: string;
-  content: string;
-  images?: string[];
-  thinking?: string;
-  reasoningSummary?: string;
-  sources?: SearchSourceRef[];
-  /** 응답 모델(assistant 행은 실제로 답한 모델) */
-  model?: string;
-}
 
 export function useSessionActions() {
   const router = useRouter();
   const queryClient = useQueryClient();
 
   const openSession = async (sessionId: string) => {
-    const s = useAppStore.getState();
-    s.setArtifacts([]);
-    s.setCurrentSessionId(sessionId);
-    s.clearContextRefs();
-    try {
-      const res = await ApiClient.get<ApiSuccess<{ messages?: LoadedMessage[] }>>(
-        appendAnonSessionId(`/api/chat/sessions/${sessionId}/messages`),
-      );
-      const msgs = res?.data?.messages ?? [];
-      s.setChatHistory(() =>
-        msgs
-          .filter((m) => m.role === "user" || m.role === "assistant" || m.role === "system")
-          .map((m) => ({
-            role: m.role as ChatRole,
-            content: m.content,
-            images: m.images,
-            reasoning: m.thinking || undefined,
-            reasoningSummary: m.reasoningSummary || undefined,
-            ...(m.sources?.length ? { sources: m.sources } : {}),
-            // 이 답변을 실제로 생성한 모델(저장된 served model) — 사용자 행의 model 은 요청 모델이라 쓰지 않는다
-            ...(m.role === "assistant" && m.model ? { servedModel: m.model } : {}),
-            dbId: m.id !== undefined ? String(m.id) : undefined,
-          })),
-      );
-    } catch {
-      /* 메시지 조회 실패 — 빈 대화로 진행 */
-    }
-    router.push("/");
+    if (await openChatSession(sessionId)) router.push("/");
   };
 
   /** 새 대화: 서버가 세션을 만들고 Space 에 연결한다 → 빈 채팅으로 그 세션을 연다. */

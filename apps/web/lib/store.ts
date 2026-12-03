@@ -608,6 +608,7 @@ export const useAppStore = create<AppState>()(
       isGenerating: false,
       chatHistory: [],
       currentSessionId: null,
+      inputDraft: "",
       activeAgent: null,
       activeSkills: [],
       contextRefs: {},
