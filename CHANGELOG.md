@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.161.3](https://github.com/openmake/openmake_llm/compare/v1.161.2...v1.161.3) (2026-12-03)
+
+
+### 🐛 버그 수정
+
+* Kakao Map 내장 모듈 제거 ([2cc36c1](https://github.com/openmake/openmake_llm/commit/2cc36c180575217007c361711d14e1f066205226))
+
 ## [1.161.2](https://github.com/openmake/openmake_llm/compare/v1.161.1...v1.161.2) (2026-12-03)
 
 
