@@ -84,10 +84,6 @@ export const mcpToolRuntime: ToolRuntime = {
         return client.callTool(toolName, args);
     },
 
-    async findUserServerByTemplate(userId: string, templateId: string): Promise<{ id: string; name: string } | null> {
-        return new McpCatalogRepository(getPool()).findUserServerByTemplate(userId, templateId);
-    },
-
     async onUserLogin(userId: string): Promise<void> {
         await withSupervisor('onUserLogin', sv => sv.onUserLogin(userId));
     },
