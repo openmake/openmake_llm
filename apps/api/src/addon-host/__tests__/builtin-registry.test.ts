@@ -19,12 +19,12 @@ describe('builtin-registry', () => {
     it('기본은 전부 켜짐, env 에 적힌 id 만 꺼진다', () => {
         withDisabled(undefined, () => {
             const r = require('../builtin-registry');
-            expect(r.isBuiltinAddonEnabled('notebooklm')).toBe(true);
+            expect(r.isBuiltinAddonEnabled('discord')).toBe(true);
             expect(r.isBuiltinAddonEnabled('utility-pack')).toBe(true);
         });
-        withDisabled(' notebooklm , typo-pack', () => {
+        withDisabled(' discord , typo-pack', () => {
             const r = require('../builtin-registry');
-            expect(r.isBuiltinAddonEnabled('notebooklm')).toBe(false);
+            expect(r.isBuiltinAddonEnabled('discord')).toBe(false);
             expect(r.isBuiltinAddonEnabled('utility-pack')).toBe(true);
             expect(r.unknownDisabledIds()).toEqual(['typo-pack']);
         });

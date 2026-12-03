@@ -43,12 +43,12 @@ describe('mountAddonRoutes', () => {
             '/api/mcp', '/api/mcp', '/api/mcp', '/api/mcp/servers', '/api/admin/mcp', '/api/admin/mcp',
             '/api/knowledge',
             '/api/users/me/extensions/gallery', '/api/users/me/extensions/:id/visibility', '/api/marketplace',
-            '/api/extension-marketplace', '/api/mcp', '/api/integrations/discord', '/api/research',
+            '/api/extension-marketplace', '/api/integrations/discord', '/api/research',
         ]);
     });
 
     it('꺼진 add-on 의 라우트는 마운트되지 않고, 목록 API 는 항상 마운트된다', async () => {
-        const { paths, addons: pending } = mountWith('notebooklm,discord,skill-runtime,mcp-runtime');
+        const { paths, addons: pending } = mountWith('discord,skill-runtime,mcp-runtime');
         const addons = await pending;
         expect(paths).toEqual([
             '/api/addons', '/api/knowledge',
@@ -57,7 +57,7 @@ describe('mountAddonRoutes', () => {
         ]);
         expect(addons.find(a => a.id === 'mcp-runtime')).toMatchObject({ enabled: false, kind: 'runtime' });
         expect(addons.find(a => a.id === 'skill-runtime')).toMatchObject({ enabled: false, kind: 'runtime' });
-        expect(addons.find(a => a.id === 'notebooklm')).toMatchObject({ enabled: false, kind: 'integration' });
+        expect(addons.find(a => a.id === 'discord')).toMatchObject({ enabled: false, kind: 'integration' });
         expect(addons.find(a => a.id === 'utility-pack')).toMatchObject({ enabled: true, kind: 'content' });
         // 기본 꺼짐 add-on 은 라우트는 걸리되(요청마다 게이트가 404) 목록에는 DB 상태(꺼짐)로 실린다
         expect(addons.find(a => a.id === 'extension-marketplace')).toMatchObject({ enabled: false, kind: 'integration' });
@@ -70,6 +70,12 @@ describe('mountAddonRoutes', () => {
         expect(addons.find(a => a.id === 'kakao-map')).toBeUndefined();
         expect(paths).toContain('/api/integrations/discord');
         expect(addons.find(a => a.id === 'discord')).toMatchObject({ enabled: true, kind: 'integration' });
+    });
+
+    it('NotebookLM은 내장 모듈 목록과 채팅 노트북 라우트에서 빠진다', async () => {
+        const { paths, addons: pending } = mountWith(undefined);
+        expect((await pending).map(addon => addon.id)).not.toContain('notebooklm');
+        expect(paths.filter(path => path === '/api/mcp')).toHaveLength(3);
     });
 
     it('목록은 한 번만 만들어 재사용한다 (요청마다 매니페스트를 다시 읽지 않는다)', () => {

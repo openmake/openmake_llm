@@ -83,7 +83,7 @@ ENV PATH=/home/node/.local/bin:${PATH}
 # ── NotebookLM MCP 서버(notebooklm-mcp-cli) — 이미지에 baked ─────────────────
 # jacob-bd/notebooklm-mcp-cli (PyPI). 쿠키 기반 내부 RPC 호출이라 런타임 브라우저가
 # 불필요 — 인증은 NOTEBOOKLM_COOKIES env(-e 주입)만으로 초기화된다.
-# 카탈로그(db/migrations/075_mcp_notebooklm_catalog.sql)는 `notebooklm-mcp` 로 실행.
+# 이미 등록된 MCP 서버가 계속 실행되도록 유지한다(내장 템플릿은 마이그레이션 220에서 폐기).
 # 런타임 uvx-fetch 없이 즉시 spawn 하도록 사전설치(버전 고정).
 RUN uv tool install notebooklm-mcp-cli==0.9.14
 

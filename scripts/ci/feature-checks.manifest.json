@@ -22,6 +22,7 @@
     "scripts/bench/": "infra"
   },
   "deletedTests": {
+    "apps/api/src/addons/notebooklm/chat-integration.test.ts": "NotebookLM 내장 노트북 선택기와 턴 통합을 제거했다. 내장 목록·라우트 제거는 addon-host/__tests__/routes.test.ts에서 검증한다",
     "apps/api/src/addons/kakao-map/__tests__/chat-integration.test.ts": "Kakao Map 내장 모듈과 지도 블록 생성 기능 삭제 — 남은 내장 모듈과 라우트 목록은 addon-host/__tests__/routes.test.ts가 검증한다",
     "apps/api/src/addons/kakao-map/__tests__/hallucinated-map-html.test.ts": "Kakao Map 전용 후처리와 함께 삭제 — 내장 모듈 제거는 addon-host/__tests__/routes.test.ts가 검증한다",
     "apps/api/src/addons/mcp-runtime/__tests__/mcp-catalog-mcp-server-policy.test.ts": "카탈로그 설치·스킬 업로드·관리자 직접 등록을 설치 흐름(주소 → 계획 → 확인 → 적용) 하나로 옮기며 옛 경로와 함께 삭제 — MCP 서버 정책은 apps/api/src/install/__tests__/plan-mcp-gates.test.ts, 카탈로그 항목은 apps/api/src/install/__tests__/local-sources.test.ts 이 검증한다",
@@ -81,6 +82,10 @@
     "tests/e2e/mcp-server-ingest.spec.ts": "없어진 구 웹 화면(#mcp-import-from-git-btn)을 누르던 시나리오라 실행되지 않았다 — 설치 흐름은 apps/api/src/__tests__/install.routes.test.ts 와 tests/web/install-flow.test.tsx 가 검증한다"
   },
   "deletedSources": {
+    "apps/api/src/addons/notebooklm/chat-integration.ts": ["apps/api/src/addon-host/__tests__/routes.test.ts"],
+    "apps/api/src/addons/notebooklm/config.ts": ["apps/api/src/addon-host/__tests__/routes.test.ts"],
+    "apps/api/src/addons/notebooklm/notebook-context.ts": ["apps/api/src/addon-host/__tests__/routes.test.ts"],
+    "apps/api/src/addons/notebooklm/routes.ts": ["apps/api/src/addon-host/__tests__/routes.test.ts"],
     "apps/api/src/addons/kakao-map/chat-integration.ts": ["apps/api/src/addon-host/__tests__/routes.test.ts", "apps/api/src/services/chat-service/__tests__/external-system-prompt-location.test.ts", "apps/api/src/services/chat-service/__tests__/external-tool-exec.test.ts"],
     "apps/api/src/addons/kakao-map/config.ts": ["apps/api/src/addon-host/__tests__/routes.test.ts"],
     "apps/api/src/addons/kakao-map/embed.routes.ts": ["apps/api/src/addon-host/__tests__/routes.test.ts"],

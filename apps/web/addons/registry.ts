@@ -13,13 +13,12 @@ import { extensionCurationAddon } from "./extension-curation";
 import { extensionMarketplaceAddon } from "./extension-marketplace";
 import { knowledgeAddon } from "./knowledge";
 import { mcpRuntimeAddon } from "./mcp-runtime";
-import { notebooklmAddon } from "./notebooklm";
 import { skillRuntimeAddon } from "./skill-runtime";
 import { selectEnabledWebAddons } from "./enabled-filter";
 import type { WebAddon } from "./types";
 
 export const WEB_ADDONS: readonly WebAddon[] = [
-  notebooklmAddon, discordAddon, discussionAddon, deepResearchAddon, knowledgeAddon, skillRuntimeAddon, mcpRuntimeAddon,
+  discordAddon, discussionAddon, deepResearchAddon, knowledgeAddon, skillRuntimeAddon, mcpRuntimeAddon,
   extensionCurationAddon, extensionMarketplaceAddon,
 ];
 
