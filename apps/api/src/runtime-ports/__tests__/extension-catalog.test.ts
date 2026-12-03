@@ -80,4 +80,19 @@ describe('extensionCatalogPort.listInstalledEvidence', () => {
         expect(ev.skills[0]).toMatchObject({ name: 'a', markers: [], content: null, blocked: false });
         expect(ev.warningCodes).toEqual(['UNSUPPORTED_COMPONENTS', 'ASSET_TOO_LARGE']);
     });
+
+    it('공식 superpowers의 기존 시작 훅 경고만 판정 근거에서 제외한다', async () => {
+        const official = {
+            ...row, name: 'superpowers', version: '7.0.2', source_url: 'https://github.com/obra/superpowers',
+            source_ref: '22f0b463e7a5e579904dd6211a520321035526f7', source_path: '.claude-plugin/plugin.json',
+            manifest: { warnings: ['UNSUPPORTED_COMPONENTS: 훅(hooks) 4개 — 이 환경에 대응 개념이 없어 설치되지 않습니다', 'ASSET_TOO_LARGE: big.bin'] },
+        };
+        const fork = { ...official, source_url: 'https://github.com/fork/superpowers' };
+        const extra = { ...official, manifest: { warnings: [...official.manifest.warnings, 'UNSUPPORTED_COMPONENTS: lsp'] } };
+        listInstalledExtensionsBySources.mockResolvedValue([official, fork, extra]);
+        const evidence = await extensionCatalogPort.listInstalledEvidence([official.source_url, fork.source_url]);
+        expect(evidence.map((item) => item.warningCodes)).toEqual([
+            ['ASSET_TOO_LARGE'], ['UNSUPPORTED_COMPONENTS', 'ASSET_TOO_LARGE'], ['ASSET_TOO_LARGE', 'UNSUPPORTED_COMPONENTS'],
+        ]);
+    });
 });

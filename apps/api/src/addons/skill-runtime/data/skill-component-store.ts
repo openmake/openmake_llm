@@ -62,6 +62,14 @@ export function skillComponentStore(db: StoreDb): SkillComponentStore {
             );
         }
     };
+    const assignToOwner = async (id: string, input: InstalledSkillInput): Promise<void> => {
+        if (!input.assignToOwner || input.status !== 'active') return;
+        await db.query(
+            `INSERT INTO agent_skill_assignments (agent_id, skill_id, priority)
+             VALUES ($1, $2, 0) ON CONFLICT (agent_id, skill_id) DO NOTHING`,
+            [`user:${input.createdBy}`, id],
+        );
+    };
 
     return {
         async insertInstalled(input) {
@@ -76,6 +84,7 @@ export function skillComponentStore(db: StoreDb): SkillComponentStore {
             await insertManifest(id, input);
             await writeBindings(id, input);
             await writeAssets(id, input.assets);
+            await assignToOwner(id, input);
             return { id };
         },
 
@@ -102,6 +111,7 @@ export function skillComponentStore(db: StoreDb): SkillComponentStore {
             if ((updated.rowCount ?? 0) === 0) await insertManifest(id, input);
             await writeBindings(id, input);
             await writeAssets(id, input.assets);
+            await assignToOwner(id, input);
         },
 
         async listInstalled(extensionId) {

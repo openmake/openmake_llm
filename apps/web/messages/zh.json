@@ -2930,6 +2930,7 @@
       "SKILL_SYMLINK_SKIPPED": "无法安装以符号链接形式存在的技能。",
       "SKILL_NAME_DERIVED": "没有名称的技能将使用文件夹名称。",
       "SKILL_REQUIRED_TOOL_MISSING": "此技能所需的工具在本环境中不可用，无法运行（{detail}）。",
+      "SKILL_SESSION_START": "此技能提供会话开始时的指引。首次安装时会自动为你启用，可在技能设置中修改。",
       "SKILL_TOOL_MISSING": "使用本环境没有的工具的步骤无法执行（{detail}）。",
       "SKILL_TOOL_LIMITS_NOT_ENFORCED": "技能设定的工具参数限制不会生效（{detail}）。",
       "ASSET_BINARY_SKIPPED": "已略过非文本的附带文件。",

@@ -2930,6 +2930,7 @@
       "SKILL_SYMLINK_SKIPPED": "Skills, die symbolische Links sind, können nicht installiert werden.",
       "SKILL_NAME_DERIVED": "Skills ohne Namen verwenden den Ordnernamen.",
       "SKILL_REQUIRED_TOOL_MISSING": "Ein für diesen Skill erforderliches Tool ist hier nicht verfügbar, daher kann er nicht ausgeführt werden ({detail}).",
+      "SKILL_SESSION_START": "Dieser Skill enthält Anweisungen für den Sitzungsstart. Bei einer Neuinstallation wird er automatisch für Sie aktiviert. Sie können dies in den Skill-Einstellungen ändern.",
       "SKILL_TOOL_MISSING": "Schritte mit hier nicht verfügbaren Tools können nicht ausgeführt werden ({detail}).",
       "SKILL_TOOL_LIMITS_NOT_ENFORCED": "Die im Skill festgelegten Einschränkungen für Tool-Argumente werden nicht angewendet ({detail}).",
       "ASSET_BINARY_SKIPPED": "Beigefügte Dateien, die kein Text sind, wurden ausgelassen.",

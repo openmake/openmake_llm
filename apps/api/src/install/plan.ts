@@ -22,6 +22,7 @@ import { ORG_SCOPE_PREVIEW, toNotice, type InstalledAgentRow, type PlanContext, 
 import { planMcpServers } from './plan-mcp';
 import { planSkills } from './plan-skills';
 import { isShareableSource, type InstallSource } from './source';
+import { adaptSuperpowersSessionStart } from './superpowers-session-start';
 import type { InstallNotice, InstallPlan, PlanComponent } from './types';
 
 const logger = createLogger('InstallPlan');
@@ -146,12 +147,13 @@ export async function buildInstallPlan(pool: Pool, source: InstallSource, req: P
         warnings: [...source.warnings],
     };
     if (permission.blocked.length > 0) ctx.warnings.push(`PERMISSION_REVIEW_REQUIRED: ${permission.blocked.join(', ')} — 이전에 승인한 범위보다 넓어 재승인 전까지 막힙니다`);
-    const unsupported = detectUnsupportedComponents([...source.files.entries], source.files.root, source.manifest.raw);
     const organization = !existing && source.addonScope === 'organization' ? await organizationOf(source, req.userId) : null;
     if (organization) ctx.warnings.push(organization.warning);
+    const skills = await planSkills(ctx);
+    const coveredHooks = await adaptSuperpowersSessionStart(source, skills);
+    const unsupported = detectUnsupportedComponents(source.files.entries.filter((entry) => !coveredHooks.has(entry.path)), source.files.root, source.manifest.raw);
     if (unsupported.length > 0) ctx.warnings.push(`UNSUPPORTED_COMPONENTS: ${unsupported.join(', ')} — 이 환경에 대응 개념이 없어 설치되지 않습니다`);
 
-    const skills = await planSkills(ctx);
     const agents = await planAgents(ctx);
     const mcpServers = await planMcpServers(ctx);
     const components: PlanComponent[] = [...skills, ...agents, ...mcpServers];

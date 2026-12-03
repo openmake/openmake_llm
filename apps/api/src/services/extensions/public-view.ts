@@ -4,6 +4,7 @@
  * @module services/extensions/public-view
  */
 import type { UserExtensionRow } from '../../data/repositories/user-extension-repository';
+import { superpowersManifestWithCurrentSupport } from '../../install/superpowers-session-start';
 import { membershipsFor } from '../org/membership-cache';
 
 /**
@@ -13,7 +14,8 @@ import { membershipsFor } from '../org/membership-cache';
 export function toPublicExtension(row: UserExtensionRow) {
     const { source_hash: _hash, user_id: _uid, permissions_reviewed_by: _reviewer, ...rest } = row as UserExtensionRow & { owner_org_id?: string | null; installed_by_user_id?: string | null };
     const { owner_org_id: ownerOrg, installed_by_user_id: _installer, ...base } = rest;
-    return ownerOrg ? { ...base, orgOwned: true } : base;
+    const displayed = { ...base, manifest: superpowersManifestWithCurrentSupport(row) };
+    return ownerOrg ? { ...displayed, orgOwned: true } : displayed;
 }
 
 /** 요청자가 멤버인 조직 id — 조직에 공개된 확장의 갤러리 노출·설치 판정에 쓴다 (조회 실패는 빈 목록 = 조직 공개분만 안 보인다) */
