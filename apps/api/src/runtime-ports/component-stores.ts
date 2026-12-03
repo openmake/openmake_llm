@@ -69,6 +69,8 @@ export interface InstalledSkillInput {
     createdBy: string;
     /** active = 설치 확인이 곧 승인, draft = 사용자 확인 없이 들어온 설치(조직 배포) */
     status: 'active' | 'draft';
+    /** 최초 활성 설치 때만 소유자의 개인 자동 적용에 추가한다 */
+    assignToOwner?: true;
     manifestMeta: Record<string, unknown>;
     manifest: { version: string; rawYaml: string; checksum: string };
     /** 스킬이 선언한 도구 사용 규칙 — 교체하면 새 선언으로 바뀐다 */

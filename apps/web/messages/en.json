@@ -2930,6 +2930,7 @@
       "SKILL_SYMLINK_SKIPPED": "Skills that are symbolic links cannot be installed.",
       "SKILL_NAME_DERIVED": "Skills without a name use their folder name.",
       "SKILL_REQUIRED_TOOL_MISSING": "This skill needs a tool that is not available here, so it cannot run ({detail}).",
+      "SKILL_SESSION_START": "This skill provides session-start instructions. A fresh install enables it automatically for you. You can change this in skill settings.",
       "SKILL_TOOL_MISSING": "Steps that use tools not available here cannot be carried out ({detail}).",
       "SKILL_TOOL_LIMITS_NOT_ENFORCED": "The tool argument limits set by the skill are not enforced ({detail}).",
       "ASSET_BINARY_SKIPPED": "Bundled files that are not text were left out.",
