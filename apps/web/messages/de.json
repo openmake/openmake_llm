@@ -332,19 +332,6 @@
     },
     "modelLabel": "Modell auswählen",
     "modelAuto": "Auto",
-    "notebooks": {
-      "button": "Notebooks",
-      "heading": "NotebookLM-Notebooks",
-      "loading": "Notebooks werden geladen …",
-      "empty": "Keine Notebooks",
-      "error": "Notebooks konnten nicht geladen werden. Falls Ihre NotebookLM-Verbindung (Cookies) abgelaufen ist, stellen Sie sie im Katalog erneut her.",
-      "notInstalled": "NotebookLM ist nicht verbunden",
-      "installCta": "Im MCP-Katalog verbinden",
-      "refresh": "Aktualisieren",
-      "clear": "Notebook-Kontext löschen",
-      "sourceCount": "{count} Quellen",
-      "select": "Notebook auswählen"
-    },
     "approvalMode": {
       "label": "Freigabe:",
       "manual": "Manuell",

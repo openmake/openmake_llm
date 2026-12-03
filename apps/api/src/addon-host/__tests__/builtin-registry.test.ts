@@ -19,14 +19,22 @@ describe('builtin-registry', () => {
     it('기본은 전부 켜짐, env 에 적힌 id 만 꺼진다', () => {
         withDisabled(undefined, () => {
             const r = require('../builtin-registry');
-            expect(r.isBuiltinAddonEnabled('connectors-pack')).toBe(true);
+            expect(r.isBuiltinAddonEnabled('discord')).toBe(true);
             expect(r.isBuiltinAddonEnabled('utility-pack')).toBe(true);
         });
-        withDisabled(' connectors-pack , typo-pack', () => {
+        withDisabled(' discord , typo-pack', () => {
             const r = require('../builtin-registry');
-            expect(r.isBuiltinAddonEnabled('connectors-pack')).toBe(false);
+            expect(r.isBuiltinAddonEnabled('discord')).toBe(false);
             expect(r.isBuiltinAddonEnabled('utility-pack')).toBe(true);
             expect(r.unknownDisabledIds()).toEqual(['typo-pack']);
+        });
+    });
+
+    it('Connectors Pack은 빠지고 Utility Pack은 계속 제공한다', () => {
+        withDisabled(undefined, () => {
+            const r = require('../builtin-registry');
+            expect(r.builtinAddonIds()).not.toContain('connectors-pack');
+            expect(r.builtinAddonIds()).toContain('utility-pack');
         });
     });
 

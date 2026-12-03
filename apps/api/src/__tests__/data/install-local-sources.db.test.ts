@@ -92,6 +92,13 @@ describeOrSkip('카탈로그·업로드 설치', () => {
         expect(JSON.stringify(ext.manifest)).not.toContain('first-secret');
     });
 
+    it('미리보기 뒤에 폐기된 템플릿은 보관 중인 계획으로도 새로 설치할 수 없다', async () => {
+        const { id } = await planOf(template('retired'));
+        await mockPool.query('UPDATE mcp_server_catalog SET retired_at = NOW(), is_enabled = false WHERE id = $1', [TEMPLATE]);
+        await expect(apply(id, key('retired', 'fixture-secret'))).rejects.toMatchObject({ installCode: 'TEMPLATE_NOT_FOUND' });
+        expect(await servers()).toEqual([]);
+    });
+
     it('같은 템플릿을 이름을 달리해 여러 번, 같은 이름이면 제자리 업데이트', async () => {
         await apply((await planOf(template('a'))).id, key('a', 'secret-a'));
         await apply((await planOf(template('b', { region: 'us' }))).id, key('b', 'secret-b'));

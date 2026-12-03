@@ -100,7 +100,7 @@ Eine einfache Frage geht direkt an Ihr Chat-Modell. Eine Anfrage, die mehr brauc
 - **Mit einem lokalen Modell chatten**, während ein separates Vision-Modell die angehängten Bilder liest.
 - **Ein Bild, eine Sprachausgabe oder eine Transkription anfordern** — jede Anfrage geht an das Modell, das dieser Fähigkeit zugewiesen ist.
 - **Einem Agenten ein Ziel übergeben** — er plant, recherchiert im Web, bearbeitet Dateien, führt Code in einer Docker-Sandbox aus und wartet vor riskanten Schritten auf eine Freigabe.
-- **Externe Dienste über MCP anbinden** (Notion, Context7, Tavily, NotebookLM und weitere) oder Plugins und Skills im Claude-Code-Format installieren.
+- **Externe Dienste über MCP anbinden** oder Plugins und Skills im Claude-Code-Format installieren.
 - **Agentenarbeit in einem Ordner auf Ihrem eigenen Rechner ausführen** — mit der App OpenMake Code oder der OpenMake Code CLI.
 
 | Bereich | Umfang |
@@ -193,7 +193,7 @@ docker build -t openmake-task-runtime:latest infra/task-runtime
 
 **Integrierte Tools** — 23 Tools für Websuche und Faktenprüfung, Seitenextraktion und Crawling, Bildanalyse und OCR, Planung, Code- und Sicherheitsreview, das Laden von Skills sowie Git-Importe. Die meisten Tools werden nur in Runden angeboten, die sie brauchen — so bleiben Prompts klein.
 
-**MCP** — installieren Sie Server aus dem Katalog (Tavily, Context7, Notion, NotebookLM, OpenDART und weitere) oder registrieren Sie eigene. Jeder stdio-Server kann in einem eigenen Docker-Container laufen — mit entzogenen Capabilities, Nicht-Root-Nutzer und optional schreibgeschütztem Dateisystem; Remote-Server melden sich per OAuth an.
+**MCP** — installieren Sie Server aus dem Katalog oder registrieren Sie eigene. Jeder stdio-Server kann in einem eigenen Docker-Container laufen — mit entzogenen Capabilities, Nicht-Root-Nutzer und optional schreibgeschütztem Dateisystem; Remote-Server melden sich per OAuth an.
 
 **Skills & Erweiterungen** — installieren Sie Plugins, Skills, eigene Agenten und MCP-Server aus Git, einem Zip-Archiv oder einem Marketplace. Claude-Code-Konventionen — Tool-Namen, `$ARGUMENTS`, `commands/`, `agents/`, mitgelieferte Skripte — werden bei der Installation angepasst, und alles, was eine Prüfung braucht, landet im Freigaben-Postfach.
 

@@ -129,3 +129,8 @@ test('서버가 이전 버전이어도 웹 빌드에 Kakao Map 렌더러는 없�
   assert.equal(WEB_ADDONS.find((addon) => addon.id === 'kakao-map'), undefined);
   assert.ok(WEB_ADDONS.find((addon) => addon.id === 'discord')?.settingsGroups?.some(({ group }) => group === 'discord'));
 });
+
+
+test('NotebookLM 선택기는 더 이상 웹 빌드에 등록되지 않는다', () => {
+  assert.equal(WEB_ADDONS.find((addon) => addon.id === 'notebooklm'), undefined);
+});

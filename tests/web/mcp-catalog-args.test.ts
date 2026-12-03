@@ -7,7 +7,7 @@ import {
   type ApiCatalogTemplate,
 } from '../../apps/web/addons/mcp-runtime/pages/mcp-catalog-fields';
 
-// connectors-pack/mcp-catalog.json 의 mcp-filesystem 과 같은 모양(argsSchema required root_path)
+// 관리자 등록 파일시스템 템플릿과 같은 모양(argsSchema required root_path)
 const filesystem: ApiCatalogTemplate = {
   id: 'mcp-filesystem',
   display_name: 'Filesystem (sandbox)',

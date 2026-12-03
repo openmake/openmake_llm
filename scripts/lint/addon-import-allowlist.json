@@ -286,12 +286,6 @@
       "services/orchestrator/orchestrate",
       "services/orchestrator/plan-schema"
     ],
-    "notebooklm/chat-integration.ts": [
-      "services/chat-service/turn-integrations"
-    ],
-    "notebooklm/routes.ts": [
-      "auth"
-    ],
     "search-providers/external-search-apis.ts": [
       "tools/web-search/providers",
       "tools/web-search/types"
