@@ -16,13 +16,7 @@ export const AUTH = {
   REFRESH_COOKIE_NAME: "refresh_token",
 } as const;
 
-/** 기본 포트 (개발). 운영은 Nginx 단일 도메인. */
-export const PORTS = {
-  WEB: 3000, // apps/web (Next)
-  API: 52416, // apps/api (Express)
-  POSTGRES: 5432, // docker (외부 분리)
-  REDIS: 6379, // docker (외부 분리)
-} as const;
+export { PORTS, resolveWebPort } from "./ports.cjs";
 
 /** 변경(mutating) 메서드 — CSRF 헤더 주입 대상. */
 export const MUTATING_METHODS = ["POST", "PUT", "PATCH", "DELETE"] as const;

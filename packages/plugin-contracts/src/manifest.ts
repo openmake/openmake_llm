@@ -46,7 +46,7 @@ export interface AddonManifestDTO {
     kind?: AddonKind;
     /** 로드 순서(작을수록 먼저) */
     order?: number;
-    /** 이 add-on 이 소유한 시스템 스킬의 `source_path` LIKE 패턴 */
+    /** @deprecated 기존 설치형 매니페스트와의 호환을 위해 유지한다. */
     skillSourcePath?: string;
     components: {
         skills?: string;

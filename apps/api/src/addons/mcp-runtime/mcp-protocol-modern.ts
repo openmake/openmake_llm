@@ -26,9 +26,6 @@
 /** 우리 서버가 수용하는 modern-era 리비전 (최신 우선). */
 export const MCP_MODERN_PROTOCOL_VERSIONS: readonly string[] = ['2026-07-28'];
 
-/** modern era 의 첫 리비전 — 이 값 이상이면 modern 으로 본다(리비전 문자열은 날짜라 사전순 비교). */
-const FIRST_MODERN_PROTOCOL_VERSION = '2026-07-28';
-
 export const PROTOCOL_VERSION_META_KEY = 'io.modelcontextprotocol/protocolVersion';
 export const SERVER_INFO_META_KEY = 'io.modelcontextprotocol/serverInfo';
 
@@ -46,10 +43,6 @@ const ENV_FLAG = 'MCP_SERVER_MODERN_PROTOCOL';
 
 export function isModernServingEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
     return (env[ENV_FLAG] ?? '').trim().toLowerCase() === 'true';
-}
-
-export function isModernRevision(version: unknown): version is string {
-    return typeof version === 'string' && version >= FIRST_MODERN_PROTOCOL_VERSION;
 }
 
 /** 요청 `params._meta` 봉투의 프로토콜 리비전. 봉투가 없으면 undefined(= legacy 요청). */

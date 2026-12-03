@@ -97,11 +97,7 @@ export const addonManifestSchema = z.object({
     kind: z.enum(ADDON_KINDS).optional(),
     /** 로드 순서(작을수록 먼저) — "첫 건이 이기는" 확장점(첫 턴 도구 강제·모드 선점)의 우선순위. 같으면 id 순 */
     order: z.number().int().min(0).max(100000).optional(),
-    /**
-     * 이 add-on 이 소유한 시스템 스킬의 `source_path` LIKE 패턴 — 끄면 여기 걸리는 시스템 스킬을 보관한다.
-     * `skills.json` 의 `sourcePath` 와 짝(`pack-skills.test.ts` 가 확인). ⚠️ id 접두사(`system-skill-`)로 고르지 말 것 —
-     * Base 스킬(general·author-guide)과 수동 등록 시스템 스킬이 같은 접두사를 쓴다.
-     */
+    /** 기존 설치형 매니페스트의 호환성을 위해 허용하는 시스템 스킬 경로 필드. */
     skillSourcePath: z.string().min(3).max(200).optional(),
     components: z.object({
         skills: z.string().optional(),

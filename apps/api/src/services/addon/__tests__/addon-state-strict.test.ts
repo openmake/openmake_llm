@@ -18,7 +18,7 @@ beforeEach(() => {
     __resetAddonStateCacheForTest();
     delete process.env[ENV_KEY];
     listRows.mockResolvedValue([
-        { addon_id: 'utility-pack', state: 'enabled' },
+        { addon_id: 'fixture-pack', state: 'enabled' },
         { addon_id: 'sleeping-pack', state: 'disabled' },
         { addon_id: 'broken-pack', state: 'failed' },
         { addon_id: 'fresh-pack', state: 'installed' },
@@ -36,13 +36,13 @@ function moveClockPastTtl(base: number): void {
 
 describe('readAddonEnabledStrict', () => {
     it('env 로 끈 add-on 은 DB 를 묻지 않고 enabled:false', async () => {
-        process.env[ENV_KEY] = 'utility-pack';
-        expect(await readAddonEnabledStrict('utility-pack')).toEqual({ known: true, enabled: false, state: 'env_disabled' });
+        process.env[ENV_KEY] = 'fixture-pack';
+        expect(await readAddonEnabledStrict('fixture-pack')).toEqual({ known: true, enabled: false, state: 'env_disabled' });
         expect(listRows).not.toHaveBeenCalled();
     });
 
     it('DB 의도 enabled → enabled:true, disabled → enabled:false', async () => {
-        expect(await readAddonEnabledStrict('utility-pack')).toEqual({ known: true, enabled: true, state: 'enabled' });
+        expect(await readAddonEnabledStrict('fixture-pack')).toEqual({ known: true, enabled: true, state: 'enabled' });
         expect(await readAddonEnabledStrict('sleeping-pack')).toEqual({ known: true, enabled: false, state: 'disabled' });
     });
 
@@ -57,26 +57,26 @@ describe('readAddonEnabledStrict', () => {
 
     it('캐시가 없고 적재가 실패하면 known:false (켜짐으로 읽지 않는다)', async () => {
         listRows.mockRejectedValue(new Error('DB 장애'));
-        const v = await readAddonEnabledStrict('utility-pack');
+        const v = await readAddonEnabledStrict('fixture-pack');
         expect(v.known).toBe(false);
         if (!v.known) expect(v.reason).toContain('DB 장애');
     });
 
     it('TTL 안의 캐시는 DB 를 다시 묻지 않는다', async () => {
-        await readAddonEnabledStrict('utility-pack');
+        await readAddonEnabledStrict('fixture-pack');
         listRows.mockRejectedValue(new Error('DB 장애'));
         expect(await readAddonEnabledStrict('sleeping-pack')).toEqual({ known: true, enabled: false, state: 'disabled' });
         expect(listRows).toHaveBeenCalledTimes(1);
     });
 
     it('동시 호출은 적재 1회로 합친다', async () => {
-        await Promise.all([readAddonEnabledStrict('utility-pack'), readAddonEnabledStrict('sleeping-pack'), readAddonEnabledStrict('x')]);
+        await Promise.all([readAddonEnabledStrict('fixture-pack'), readAddonEnabledStrict('sleeping-pack'), readAddonEnabledStrict('x')]);
         expect(listRows).toHaveBeenCalledTimes(1);
     });
 
     it('fail-open 경로(ensureAddonStates)와 inflight 를 공유해도 그쪽은 던지지 않는다', async () => {
         listRows.mockRejectedValue(new Error('DB 장애'));
-        const [strict] = await Promise.all([readAddonEnabledStrict('utility-pack'), ensureAddonStates()]);
+        const [strict] = await Promise.all([readAddonEnabledStrict('fixture-pack'), ensureAddonStates()]);
         expect(strict.known).toBe(false);
         expect(listRows).toHaveBeenCalledTimes(1);
     });
@@ -84,21 +84,21 @@ describe('readAddonEnabledStrict', () => {
     it('만료된 캐시는 다시 읽는다', async () => {
         const base = 1_000_000;
         jest.spyOn(Date, 'now').mockReturnValue(base);
-        expect(await readAddonEnabledStrict('utility-pack')).toEqual({ known: true, enabled: true, state: 'enabled' });
+        expect(await readAddonEnabledStrict('fixture-pack')).toEqual({ known: true, enabled: true, state: 'enabled' });
         expect(listRows).toHaveBeenCalledTimes(1);
         moveClockPastTtl(base);
-        listRows.mockResolvedValue([{ addon_id: 'utility-pack', state: 'disabled' }]);
-        expect(await readAddonEnabledStrict('utility-pack')).toEqual({ known: true, enabled: false, state: 'disabled' });
+        listRows.mockResolvedValue([{ addon_id: 'fixture-pack', state: 'disabled' }]);
+        expect(await readAddonEnabledStrict('fixture-pack')).toEqual({ known: true, enabled: false, state: 'disabled' });
         expect(listRows).toHaveBeenCalledTimes(2);
     });
 
     it('만료된 캐시 + 재적재 실패 → known:false (옛 값으로 답하지 않는다)', async () => {
         const base = 1_000_000;
         jest.spyOn(Date, 'now').mockReturnValue(base);
-        expect(await readAddonEnabledStrict('utility-pack')).toEqual({ known: true, enabled: true, state: 'enabled' });
+        expect(await readAddonEnabledStrict('fixture-pack')).toEqual({ known: true, enabled: true, state: 'enabled' });
         moveClockPastTtl(base);
         listRows.mockRejectedValue(new Error('DB 장애'));
-        const v = await readAddonEnabledStrict('utility-pack');
+        const v = await readAddonEnabledStrict('fixture-pack');
         expect(v.known).toBe(false);
         expect(listRows).toHaveBeenCalledTimes(2);
     });
@@ -110,7 +110,7 @@ describe('clearAddonStateCache 와 동기 판정', () => {
         expect(isAddonEnabledSync('sleeping-pack')).toBe(false);
         clearAddonStateCache();
         expect(isAddonEnabledSync('sleeping-pack')).toBe(false);
-        expect(isAddonEnabledSync('utility-pack')).toBe(true);
+        expect(isAddonEnabledSync('fixture-pack')).toBe(true);
     });
 
     it('비운 뒤 다음 조회는 DB 를 다시 읽는다', async () => {
@@ -131,14 +131,14 @@ describe('clearAddonStateCache 와 동기 판정', () => {
         let resolveFirst!: (rows: unknown[]) => void;
         listRows.mockReset();
         listRows.mockImplementationOnce(() => new Promise((r) => { resolveFirst = r; }));
-        listRows.mockResolvedValueOnce([{ addon_id: 'utility-pack', state: 'disabled' }]);
+        listRows.mockResolvedValueOnce([{ addon_id: 'fixture-pack', state: 'disabled' }]);
         const pending = ensureAddonStates();
         while (listRows.mock.calls.length === 0) await new Promise((r) => setImmediate(r)); // 쿼리가 시작된 뒤
-        clearAddonStateCache(); // 관리자가 utility-pack 을 껐다 — 진행 중인 적재는 쓰기 전 스냅숏
-        resolveFirst([{ addon_id: 'utility-pack', state: 'enabled' }]);
+        clearAddonStateCache(); // 관리자가 fixture-pack 을 껐다 — 진행 중인 적재는 쓰기 전 스냅숏
+        resolveFirst([{ addon_id: 'fixture-pack', state: 'enabled' }]);
         await pending;
         expect(listRows).toHaveBeenCalledTimes(2);
-        expect(isAddonEnabledSync('utility-pack')).toBe(false);
-        expect(await readAddonEnabledStrict('utility-pack')).toEqual({ known: true, enabled: false, state: 'disabled' });
+        expect(isAddonEnabledSync('fixture-pack')).toBe(false);
+        expect(await readAddonEnabledStrict('fixture-pack')).toEqual({ known: true, enabled: false, state: 'disabled' });
     });
 });

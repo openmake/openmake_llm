@@ -443,37 +443,5 @@ export interface ShowModelResponse {
     capabilities?: string[];
 }
 
-/**
- * 실행 중인 모델 정보 (LLMClient.ps)
- * @interface RunningModel
- */
-export interface RunningModel {
-    /** 모델 이름 */
-    name: string;
-    /** 모델 식별자 */
-    model: string;
-    /** 모델 크기 (바이트) */
-    size: number;
-    /** 모델 해시 다이제스트 */
-    digest: string;
-    /** 모델 상세 정보 */
-    details?: ModelDetails;
-    /** 모델 만료 시각 (ISO 8601) */
-    expires_at?: string;
-    /** VRAM 사용량 (바이트) */
-    size_vram?: number;
-    /** 현재 할당된 컨텍스트 길이 (토큰 수) */
-    context_length?: number;
-}
-
-/**
- * 실행 중인 모델 목록 응답 (LLMClient.ps)
- * @interface PsResponse
- */
-export interface PsResponse {
-    /** 실행 중인 모델 목록 */
-    models: RunningModel[];
-}
-
 // (구 Model Presets re-export 및 GPT-OSS/Gemini 헬퍼 함수 블록은 호출처 0건으로
 //  제거됨 — 2026-08-22. 프리셋 정의는 config/llm-parameters.ts 가 SoT.)

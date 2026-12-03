@@ -82,17 +82,12 @@ export interface OutputFormat {
 export interface PromptMetadata {
     /** 현재 날짜 (YYYY-MM-DD) */
     currentDate: string;
-    /** 지식 기준일 (예: '2024-12') */
+    /** 모델 지식 기준일 표시 */
     knowledgeCutoff: string;
-    /** 세션 ID (대화 추적용) */
-    sessionId?: string;
-    /** 사용자 언어 설정 */
     /** 사용자 언어 설정 */
     userLanguage: import('./language-policy').SupportedLanguageCode;
     /** 언어 정책 결정 결과 (선택적) */
     languagePolicy?: import('./language-policy').LanguagePolicyDecision;
-    /** 요청 타임스탬프 (ISO 8601) */
-    requestTimestamp: string;
     /** 사용 중인 모델명 */
     modelName?: string;
 }

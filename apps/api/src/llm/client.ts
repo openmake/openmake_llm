@@ -12,7 +12,7 @@
  *   - embed()      → /v1/embeddings
  *   - listModels() → /v1/models
  *   - isAvailable()→ /v1/models 호출 성공 여부
- *   - showModel/listRunningModels — vLLM 미지원, 호환을 위해 빈 응답
+ *   - showModel — vLLM 미지원, 호환을 위해 빈 응답
  *   - webSearch/webFetch — MCP 도구 어댑터 위임
  *
  * @module llm/client
@@ -51,7 +51,6 @@ import type {
     UsageMetrics,
     ListModelsResponse,
     ShowModelResponse,
-    PsResponse,
     WebSearchResponse,
     WebFetchResponse,
 } from './types';
@@ -384,19 +383,6 @@ export class LLMClient {
         };
     }
 
-    /** vLLM 미지원 — listModels() 결과를 RunningModel 형태로 정규화 */
-    async listRunningModels(): Promise<PsResponse> {
-        const list = await this.listModels();
-        return {
-            models: list.models.map((m) => ({
-                name: m.name,
-                model: m.name,
-                size: 0,
-                digest: '',
-            })),
-        };
-    }
-
     async isAvailable(): Promise<boolean> {
         try {
             await this.openai.models.list();
@@ -404,11 +390,6 @@ export class LLMClient {
         } catch {
             return false;
         }
-    }
-
-    /** Generate API context 와의 호환 — vLLM stateless, no-op */
-    clearContext(): void {
-        // no-op
     }
 
     async webSearch(query: string, maxResults = 5): Promise<WebSearchResponse> {

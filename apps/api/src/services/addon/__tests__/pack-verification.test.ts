@@ -8,8 +8,8 @@ const row = (variant: string, model: string, pass_rate: number, total_cases = 6)
 
 describe('groupPackVerifications', () => {
     it('add-on id 별로 묶고 하한 미만은 verified=false, verified 가 먼저 온다', () => {
-        const m = groupPackVerifications([row('addon:utility-pack', 'zeta', 0.5), row('addon:utility-pack', 'alpha', 1)], 0.8);
-        expect(m.get('utility-pack')?.map((v) => `${v.model}:${v.verified}`)).toEqual(['alpha:true', 'zeta:false']);
+        const m = groupPackVerifications([row('addon:fixture-pack', 'zeta', 0.5), row('addon:fixture-pack', 'alpha', 1)], 0.8);
+        expect(m.get('fixture-pack')?.map((v) => `${v.model}:${v.verified}`)).toEqual(['alpha:true', 'zeta:false']);
     });
 
     it('팩 태그가 아닌 variant·케이스 0건 실행은 버린다 (0/0 을 검증됨으로 읽지 않는다)', () => {

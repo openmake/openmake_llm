@@ -73,7 +73,7 @@ const HOST_SETUP_FILES = [
   'scripts/setup/docker-config-reconcile.cjs', 'scripts/setup/fake-launchctl.test-lib.sh', 'scripts/setup/gen-env.mjs', 'scripts/setup/gen-env.test.mjs', 'scripts/setup/linux-install-verify.test.sh', 'scripts/setup/mac-host-repair.sh', 'scripts/setup/mac-host-repair.test.sh',
   'scripts/setup/mac-pm2-boot.sh', 'scripts/setup/mac-pm2-boot.test.sh', 'scripts/setup/mac-toolchain.test.sh',
   'scripts/setup/mac/30-toolchain.sh', 'scripts/setup/mac/60-app.sh', 'scripts/setup/mac/80-finish.sh', 'scripts/setup/pm2-boot-guard.sh',
-  'scripts/lib/pm2-save.sh',
+  'scripts/lib/pm2-save.sh', 'scripts/lib/web-port.sh', 'scripts/setup/linux-web-port.test.sh',
 ];
 test('each changed host setup file selects the host setup suite; unknown setup sources still fail closed', () => {
   for (const file of HOST_SETUP_FILES) assert.equal(selectFeatures([file]).hostSetup, true, file);
@@ -83,9 +83,11 @@ test('each changed host setup file selects the host setup suite; unknown setup s
   }
 });
 
-const HOST_FIXTURES = ['scripts/ci/docker-config-reconcile.test.mjs', 'scripts/setup/mac-toolchain.test.sh',
+const HOST_PORTABLE_FIXTURES = ['scripts/ci/docker-config-reconcile.test.mjs', 'scripts/setup/mac-toolchain.test.sh',
   'scripts/setup/colima-selection.test.sh', 'scripts/setup/gen-env.test.mjs', 'scripts/setup/linux-install-verify.test.sh',
-  'scripts/setup/colima-boot-guard.test.sh', 'scripts/setup/mac-host-repair.test.sh', 'scripts/setup/mac-pm2-boot.test.sh'];
+  'scripts/setup/linux-web-port.test.sh'];
+const HOST_MAC_FIXTURES = ['scripts/setup/colima-boot-guard.test.sh', 'scripts/setup/mac-host-repair.test.sh', 'scripts/setup/mac-pm2-boot.test.sh'];
+const HOST_FIXTURES = [...HOST_PORTABLE_FIXTURES, ...HOST_MAC_FIXTURES];
 // Tiny stand-in fixtures that only record that they ran (and can be told to fail).
 // The child `node --test` must not inherit this runner's test context, or it reports instead of running.
 const childEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== 'NODE_TEST_CONTEXT'));
@@ -111,8 +113,8 @@ test('host setup runs the fixed portable fixtures on Linux and does not claim th
   const { readFileSync } = await import('node:fs');
   const { root, log } = await fakeHostRoot(t);
   const report = runFeatures(['scripts/setup/mac-host-repair.sh'], { cwd: root, platform: 'linux', stdio: 'ignore', env: childEnv });
-  assert.deepEqual(readFileSync(log, 'utf8').trim().split('\n'), HOST_FIXTURES.slice(0, 5));
-  assert.deepEqual(report.hostSetup, { platform: 'linux', executed: HOST_FIXTURES.slice(0, 5), delegatedToMacJob: HOST_FIXTURES.slice(5) });
+  assert.deepEqual(readFileSync(log, 'utf8').trim().split('\n'), HOST_PORTABLE_FIXTURES);
+  assert.deepEqual(report.hostSetup, { platform: 'linux', executed: HOST_PORTABLE_FIXTURES, delegatedToMacJob: HOST_MAC_FIXTURES });
 });
 
 test('host setup on macOS also runs the Colima guard, host repair and PM2 boot suites', async t => {

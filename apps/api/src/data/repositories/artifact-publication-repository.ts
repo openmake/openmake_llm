@@ -100,14 +100,6 @@ export class ArtifactPublicationRepository extends BaseRepository {
         return r.rows[0] ?? null;
     }
 
-    async getByShareToken(token: string): Promise<ArtifactPublicationRow | null> {
-        const r = await this.query<ArtifactPublicationRow>(
-            'SELECT * FROM artifact_publications WHERE share_token = $1',
-            [token]
-        );
-        return r.rows[0] ?? null;
-    }
-
     async getByArtifact(sessionId: string, artifactId: string): Promise<ArtifactPublicationRow | null> {
         const r = await this.query<ArtifactPublicationRow>(
             'SELECT * FROM artifact_publications WHERE session_id = $1 AND artifact_id = $2',

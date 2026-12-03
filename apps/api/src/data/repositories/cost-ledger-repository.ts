@@ -65,15 +65,6 @@ export class CostLedgerRepository extends BaseRepository {
         return r.rows;
     }
 
-    /** 사용자 기간 총액(micros). */
-    async totalByUser(userId: string, from: Date, to: Date): Promise<number> {
-        const r = await this.query<{ total: string | null }>(
-            `SELECT SUM(cost_usd_micros)::text AS total FROM cost_ledger WHERE user_id = $1 AND occurred_at >= $2 AND occurred_at < $3`,
-            [userId, from.toISOString(), to.toISOString()],
-        );
-        return Number(r.rows[0]?.total ?? 0);
-    }
-
     /** 주체별 기간 합계 — user|org|system(전체). 라인 = kind×rate_key×unit. */
     async summarizeBySubject(subjectType: 'user' | 'org' | 'system', subjectId: string, from: Date, to: Date): Promise<Array<CostSummaryRow & { unit: string }>> {
         const where = subjectType === 'user' ? 'user_id = $3' : subjectType === 'org' ? 'org_id = $3' : '$3 = $3';

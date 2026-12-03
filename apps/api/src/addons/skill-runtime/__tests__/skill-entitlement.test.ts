@@ -32,25 +32,25 @@ beforeEach(() => { entitledAddonIds.mockReset(); });
 
 describe('buildManifestPrompt — add-on 사용권', () => {
     it('사용권 있는 팩의 스킬은 그대로 주입된다', async () => {
-        rows = [row('industry-a', 'utility-pack')];
-        entitledAddonIds.mockResolvedValue(new Set(['utility-pack']));
+        rows = [row('industry-a', 'fixture-pack')];
+        entitledAddonIds.mockResolvedValue(new Set(['fixture-pack']));
 
         const out = await manager().buildManifestPrompt('__global__', 'u1', 'general');
 
         expect(out).not.toBeNull();
         expect(out!.prompt).toContain('INDUSTRY-A:');
-        expect(entitledAddonIds).toHaveBeenCalledWith(['utility-pack'], 'u1');
+        expect(entitledAddonIds).toHaveBeenCalledWith(['fixture-pack'], 'u1');
     });
 
     it('사용권 없는 팩의 스킬은 빠진다 — 남은 게 없으면 주입 자체가 없다(조직 허용 목록 밖)', async () => {
-        rows = [row('industry-a', 'utility-pack')];
+        rows = [row('industry-a', 'fixture-pack')];
         entitledAddonIds.mockResolvedValue(new Set<string>());
 
         expect(await manager().buildManifestPrompt('__global__', 'u1', 'general')).toBeNull();
     });
 
     it('Base 스킬(addon_id 없음)은 사용권과 무관하게 남는다', async () => {
-        rows = [row('industry-a', 'utility-pack'), row('base-skill', null)];
+        rows = [row('industry-a', 'fixture-pack'), row('base-skill', null)];
         entitledAddonIds.mockResolvedValue(new Set<string>());
 
         const out = await manager().buildManifestPrompt('__global__', 'u1', 'general');
@@ -70,7 +70,7 @@ describe('buildManifestPrompt — add-on 사용권', () => {
     });
 
     it('사용권 판정이 실패하면 주입을 유지한다(fail-open)', async () => {
-        rows = [row('industry-a', 'utility-pack')];
+        rows = [row('industry-a', 'fixture-pack')];
         entitledAddonIds.mockRejectedValue(new Error('정책 조회 실패'));
 
         const out = await manager().buildManifestPrompt('__global__', 'u1', 'general');

@@ -27,13 +27,13 @@ beforeEach(() => { enabled.length = 0; });
 
 describe('loadEnabledPackEvalCases', () => {
     it('케이스 id 를 add-on 으로 네임스페이스하고 태그를 붙인다', () => {
-        pack('utility-pack', JSON.stringify({ cases: [{ id: 'mfg-1', category: 'routing-accuracy', query: '공정 불량률' }] }));
+        pack('fixture-pack', JSON.stringify({ cases: [{ id: 'mfg-1', category: 'routing-accuracy', query: '공정 불량률' }] }));
 
         const cases = loadEnabledPackEvalCases();
 
         expect(cases).toHaveLength(1);
-        expect(cases[0].id).toBe('utility-pack:mfg-1');
-        expect(cases[0].tags).toContain('addon:utility-pack');
+        expect(cases[0].id).toBe('fixture-pack:mfg-1');
+        expect(cases[0].tags).toContain('addon:fixture-pack');
     });
 
     it('evals 를 선언하지 않은 add-on 은 아무것도 내지 않는다', () => {

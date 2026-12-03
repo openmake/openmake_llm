@@ -13,10 +13,10 @@
  *   generator, agent, writer, researcher, translator, consultant, security)
  * - getEnhancedBasePrompt(): 공통 기반 프롬프트 (지식 기준일, 인식적 구배, 언어 규칙, 안전 가드레일)
  * - detectPromptType(): 가중치 기반 스코어링으로 질문에 최적화된 역할 자동 감지
- * - buildSystemPrompt(): 기반 프롬프트 + 역할 프롬프트 조합
+ * - getSystemPrompt(): 기반 프롬프트 + 역할 프롬프트 조합
  * 
  * 프롬프트 생성 파이프라인:
- * detectPromptType() -> getEnhancedBasePrompt() + SYSTEM_PROMPTS[type] -> buildSystemPrompt()
+ * detectPromptType() -> getSystemPrompt()
  * 
  * @see chat/context-engineering.ts - 4-Pillar Framework 기반 프롬프트 빌더
 
@@ -52,7 +52,7 @@ import type { PromptType } from './prompt-templates';
 
 function getEnhancedBasePrompt(userLanguage: string = 'en'): string {
     const lang = resolveBasePromptLang(userLanguage);
-    const metadata = createDynamicMetadata('', 'en');
+    const metadata = createDynamicMetadata('', lang);
     return buildBasePrompt(lang, metadata);
 }
 
@@ -96,7 +96,7 @@ function getResponseDiscipline(userLanguage: string): string {
  * 외부 provider (Gemini/OpenAI/Anthropic 등) 의 system prompt 조립에 사용할 가드 묶음.
  *
  * 도입 (2026-05-26): `streamFromExternalProvider` 가 자체 조립 흐름을 가져서
- * 내부 buildSystemPrompt 를 거치지 않아 Identity Guard + Response Discipline
+ * 내부 getSystemPrompt 를 거치지 않아 Identity Guard + Response Discipline
  * 가 미적용이던 문제 해결. 외부 모델 (Gemini 등) 도 동일 형식 절제 + 정체성
  * 가드 적용.
  */
@@ -115,50 +115,28 @@ function getUntrustedContentGuard(userLanguage: string): string {
 }
 
 /**
- * 시스템 프롬프트를 빌드합니다.
- * includeBase=true이면 정체성 가드 + 공통 기반 프롬프트 + 역할 프롬프트를 조합합니다.
+ * 정체성 가드와 역할별 시스템 프롬프트를 조합합니다.
  *
  * @param type - 프롬프트 역할 유형 (기본: 'assistant')
- * @param includeBase - 공통 기반 프롬프트 포함 여부 (기본: true)
  * @returns 조합된 시스템 프롬프트 문자열
  */
-function buildSystemPrompt(type: PromptType = 'assistant', includeBase: boolean = true, userLanguage: string = 'en'): string {
-    // Use language-aware prompt builders for supported types
+function getSystemPrompt(type: PromptType, userLanguage: string): string {
     const promptLocale = resolvePromptLocale(userLanguage);
-    if (includeBase) {
-        const guard = getIdentityGuard(userLanguage) + getResponseDiscipline(userLanguage);
-        let rolePrompt: string;
-        switch (type) {
-            case 'assistant':
-                rolePrompt = buildAssistantPrompt(promptLocale);
-                return guard + rolePrompt;
-            case 'coder':
-                rolePrompt = buildCoderPrompt(promptLocale);
-                return guard + rolePrompt;
-            case 'reasoning':
-                rolePrompt = buildReasoningPrompt(promptLocale);
-                return guard + rolePrompt;
-            default:
-                // Fallback to original static prompts for other types
-                return `${guard}${getEnhancedBasePrompt(userLanguage)}
+    const guard = getIdentityGuard(userLanguage) + getResponseDiscipline(userLanguage);
+    switch (type) {
+        case 'assistant':
+            return guard + buildAssistantPrompt(promptLocale);
+        case 'coder':
+            return guard + buildCoderPrompt(promptLocale);
+        case 'reasoning':
+            return guard + buildReasoningPrompt(promptLocale);
+        default:
+            return `${guard}${getEnhancedBasePrompt(userLanguage)}
 
 ## 🤖 ${getRoleLabel(userLanguage)}: ${getPromptTypeDescription(type, userLanguage)}
 
 ${getLocalizedSystemPrompt(type, userLanguage)}`;
-        }
     }
-    return getLocalizedSystemPrompt(type, userLanguage);
-}
-
-/**
- * 기반 프롬프트가 포함된 전체 시스템 프롬프트를 반환합니다.
- * buildSystemPrompt(type, true)의 단축 함수입니다.
- * 
- * @param type - 프롬프트 역할 유형 (기본: 'assistant')
- * @returns 전체 시스템 프롬프트
- */
-function getSystemPrompt(type: PromptType = 'assistant', userLanguage: string = 'en'): string {
-    return buildSystemPrompt(type, true, userLanguage);
 }
 
 /**
