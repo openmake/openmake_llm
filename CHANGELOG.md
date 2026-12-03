@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.161.2](https://github.com/openmake/openmake_llm/compare/v1.161.1...v1.161.2) (2026-12-03)
+
+
+### 🐛 버그 수정
+
+* 내장 Kakao Map MCP 연결을 제거 ([037ac55](https://github.com/openmake/openmake_llm/commit/037ac55fb903800a9367c9b17ee3472b22fe7311))
+
 ## [1.161.1](https://github.com/openmake/openmake_llm/compare/v1.161.0...v1.161.1) (2026-12-03)
 
 
