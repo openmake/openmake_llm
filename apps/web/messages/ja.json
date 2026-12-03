@@ -320,8 +320,7 @@
       "discussion": "ディスカッション",
       "thinking": "思考",
       "deepResearch": "ディープリサーチ",
-      "agent": "エージェント",
-      "verification": "回答の検証"
+      "agent": "エージェント"
     },
     "slashMenu": {
       "heading": "スキルを呼び出す",

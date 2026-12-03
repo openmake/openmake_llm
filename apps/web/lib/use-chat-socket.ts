@@ -874,8 +874,6 @@ export function useChatSocket() {
         thinkingMode: s.thinkingEnabled,
         // 추론 강도 — 토글이 켜진 경우에만 의미(서버가 thinkingMode=false 면 무시).
         ...(s.thinkingEnabled ? { thinkingLevel: s.thinkingLevel } : {}),
-        // 답변 검증 — 켠 경우에만 요청(서버도 ANSWER_VERIFICATION_ENABLED 로 게이트).
-        ...(s.answerVerification ? { verifyAnswer: true } : {}),
         style: s.style,
         enabledTools: s.mcpToolsEnabled,
         // add-on 컨텍스트 참조 — 접두 주입은 백엔드(그 add-on 의 채팅 통합) 담당

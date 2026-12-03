@@ -320,8 +320,7 @@
       "discussion": "Diskussion",
       "thinking": "Nachdenken",
       "deepResearch": "Deep Research",
-      "agent": "Agent",
-      "verification": "Antwort prüfen"
+      "agent": "Agent"
     },
     "slashMenu": {
       "heading": "Skill aufrufen",
