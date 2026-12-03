@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.161.1](https://github.com/openmake/openmake_llm/compare/v1.161.0...v1.161.1) (2026-12-03)
+
+
+### 🐛 버그 수정
+
+* **web:** 새 대화 전환 시 이전 상태를 초기화한다 ([91d8697](https://github.com/openmake/openmake_llm/commit/91d86970ecb9fb273bba5bff4521a99b2f47f662))
+
 ## [1.161.0](https://github.com/openmake/openmake_llm/compare/v1.160.0...v1.161.0) (2026-12-02)
 
 
