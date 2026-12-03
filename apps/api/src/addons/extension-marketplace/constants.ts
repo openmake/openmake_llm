@@ -7,7 +7,7 @@
  */
 
 /** 판정 규칙 버전 — 규칙이 바뀌면 올린다 */
-export const VERDICT_VERSION = 1;
+export const VERDICT_VERSION = 2;
 
 /** 판정 캐시 수명(ms) — 기본 6시간. env 로 바꾼다(최소 1분) */
 export const VERDICT_TTL_MS = Math.max(60_000, Number.parseInt(process.env.EXTENSION_VERDICT_TTL_MS || '', 10) || 6 * 60 * 60 * 1000);

@@ -53,8 +53,8 @@ async function readBlobHash(source: InstallSource, path: string): Promise<string
     }
 }
 
-/** Keep historical install records intact while rendering the old warning against current support. */
-export function superpowersManifestForDisplay(row: Pick<UserExtensionRow, 'source_url' | 'source_ref' | 'source_path' | 'manifest'>): UserExtensionRow['manifest'] {
+/** Translate the legacy warning against current support without altering the install record. */
+export function superpowersManifestWithCurrentSupport(row: Pick<UserExtensionRow, 'source_url' | 'source_ref' | 'source_path' | 'manifest'>): UserExtensionRow['manifest'] {
     const { manifest } = row;
     if (row.source_ref !== VERIFIED_REVISION || row.source_path !== MANIFEST_PATH
         || !/^https:\/\/github\.com\/obra\/superpowers(?:\.git)?\/?$/i.test(row.source_url)

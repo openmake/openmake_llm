@@ -4,7 +4,7 @@
  * @module services/extensions/public-view
  */
 import type { UserExtensionRow } from '../../data/repositories/user-extension-repository';
-import { superpowersManifestForDisplay } from '../../install/superpowers-session-start';
+import { superpowersManifestWithCurrentSupport } from '../../install/superpowers-session-start';
 import { membershipsFor } from '../org/membership-cache';
 
 /**
@@ -14,7 +14,7 @@ import { membershipsFor } from '../org/membership-cache';
 export function toPublicExtension(row: UserExtensionRow) {
     const { source_hash: _hash, user_id: _uid, permissions_reviewed_by: _reviewer, ...rest } = row as UserExtensionRow & { owner_org_id?: string | null; installed_by_user_id?: string | null };
     const { owner_org_id: ownerOrg, installed_by_user_id: _installer, ...base } = rest;
-    const displayed = { ...base, manifest: superpowersManifestForDisplay(row) };
+    const displayed = { ...base, manifest: superpowersManifestWithCurrentSupport(row) };
     return ownerOrg ? { ...displayed, orgOwned: true } : displayed;
 }
 

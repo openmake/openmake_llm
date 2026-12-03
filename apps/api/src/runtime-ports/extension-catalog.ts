@@ -11,6 +11,7 @@
 import { getComponentStore } from '../addon-host/addon-data';
 import { getPool } from '../data/models/unified-database';
 import { getCatalogSourceRow, listInstalledExtensionsBySources } from '../data/extension-catalog-lookup';
+import { superpowersManifestWithCurrentSupport } from '../install/superpowers-session-start';
 
 export interface CatalogPluginView {
     name: string;
@@ -179,7 +180,7 @@ export const extensionCatalogPort: ExtensionCatalogPort = {
         const rows = await listInstalledExtensionsBySources(sourceUrls);
         const out: InstalledExtensionEvidence[] = [];
         for (const row of rows) {
-            const manifest = rec(row.manifest);
+            const manifest = superpowersManifestWithCurrentSupport({ ...row, manifest: rec(row.manifest) });
             const plugin = rec(manifest.plugin);
             const components = rec(manifest.components);
             const skills = await Promise.all(arr(components.skills).slice(0, EVIDENCE_SKILLS_PER_EXTENSION_MAX).map(skillEvidence));
