@@ -145,6 +145,7 @@ export function Composer() {
   // 이미지 → base64 vision, 그 외 → 텍스트(캡 적용). 모든 파일 타입 허용.
   const addFiles = async (list: FileList | null) => {
     if (!list || list.length === 0) return;
+    const { chatEpoch } = useAppStore.getState();
     const nextFiles = [...files];
     const nextImages = [...images];
     let total = nextFiles.reduce((n, f) => n + (f.content?.length ?? 0), 0);
@@ -190,6 +191,7 @@ export function Composer() {
         });
       }
     }
+    if (useAppStore.getState().chatEpoch !== chatEpoch) return;
     setFiles(nextFiles);
     setImages(nextImages);
   };
@@ -276,6 +278,22 @@ export function Composer() {
   // 탐색 경로를 따라 쌓여야 folderRel 검증을 통과한다. 재접속 후 이전 선택 경로 직행 금지).
   const [folderPickerOpen, setFolderPickerOpen] = useState(false);
   const [folderBrowsePath, setFolderBrowsePath] = useState("");
+
+  // 같은 URL에서 새 대화로 전환해도 이전 입력과 첨부를 이어받지 않는다.
+  useEffect(() => useAppStore.subscribe((state, previous) => {
+    if (state.chatEpoch === previous.chatEpoch) return;
+    setText("");
+    setFiles([]);
+    setImages([]);
+    setDragging(false);
+    setSlashDismissed(false);
+    setPlusMenuOpen(false);
+    setModeSheetOpen(false);
+    setOpenContextPicker(null);
+    setFolderPickerOpen(false);
+    if (taRef.current) taRef.current.style.height = "auto";
+  }), []);
+
   // 다중 디바이스(101): 선택 디바이스가 있으면 그것, 없으면 최근 접속(마지막) 디바이스로 고정.
   // 선택기가 안 뜨는 단일 디바이스에서도 명시 deviceId 를 작업에 실어 create↔execute 간
   // "최근 접속" 폴백이 다른 디바이스로 튀는 것을 막는다(서버 M3 회귀 차단).

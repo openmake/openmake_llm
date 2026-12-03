@@ -17,9 +17,9 @@ import {
 } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import type { ApiSuccess, SearchSourceRef } from "@openmake/shared-types";
+import type { ApiSuccess } from "@openmake/shared-types";
 import { useAppStore } from "@/lib/store";
-import type { ChatRole } from "@/lib/store";
+import { openChatSession } from "@/lib/open-chat-session";
 import { visibleNavItems } from "@/lib/nav";
 import { EXTERNAL_LINKS } from "@/lib/external-links";
 import { ApiClient, ApiError } from "@/lib/api-client";
@@ -66,8 +66,7 @@ export function Sidebar() {
   const pathname = usePathname();
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { clearChat, auth, setAuth, setChatHistory, setCurrentSessionId, setArtifacts } =
-    useAppStore();
+  const { clearChat, auth, setAuth } = useAppStore();
   const user = auth.currentUser;
   const currentSessionId = useAppStore((s) => s.currentSessionId);
   const [query, setQuery] = useState("");
@@ -136,36 +135,7 @@ export function Sidebar() {
 
   // 지난 대화 클릭 → 해당 세션 메시지 로드 + 채팅 화면으로 전환.
   const openSession = async (sid?: string) => {
-    if (!sid) return;
-    setArtifacts([]); // 이전 세션 아티팩트 비움 → 패널이 새 세션 것 재복원
-    setCurrentSessionId(sid);
-    // 노트북 컨텍스트는 대화 스코프 — 다른 대화로 누수 방지
-    useAppStore.getState().clearContextRefs();
-    try {
-      const res = await ApiClient.get<
-        ApiSuccess<{ messages?: Array<{ id?: string | number; role: string; content: string; images?: string[]; thinking?: string; reasoningSummary?: string; sources?: SearchSourceRef[]; model?: string }> }>
-      >(appendAnonSessionId(`/api/chat/sessions/${sid}/messages`));
-      const msgs = res?.data?.messages ?? [];
-      setChatHistory(() =>
-        msgs
-          .filter((m) => m.role === "user" || m.role === "assistant" || m.role === "system")
-          .map((m) => ({
-            role: m.role as ChatRole,
-            content: m.content,
-            images: m.images,
-            // 영속화된 생각 과정 — 재열람 시 타임라인 표시 (접힘 상태)
-            reasoning: m.thinking || undefined,
-            reasoningSummary: m.reasoningSummary || undefined,
-            ...(m.sources?.length ? { sources: m.sources } : {}),
-            // 이 답변을 실제로 생성한 모델(저장된 served model) — 사용자 행의 model 은 요청 모델이라 쓰지 않는다
-            ...(m.role === "assistant" && m.model ? { servedModel: m.model } : {}),
-            dbId: m.id !== undefined ? String(m.id) : undefined,
-          })),
-      );
-    } catch {
-      /* 조회 실패 — 무시 */
-    }
-    if (pathname !== "/") router.push("/");
+    if (sid && (await openChatSession(sid)) && pathname !== "/") router.push("/");
   };
 
   // 최근 대화 삭제 — 백엔드 DELETE /api/chat/sessions/:sid (소유자/익명 소유 검증).
