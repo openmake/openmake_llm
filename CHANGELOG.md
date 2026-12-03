@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.161.4](https://github.com/openmake/openmake_llm/compare/v1.161.3...v1.161.4) (2026-12-03)
+
+
+### 🐛 버그 수정
+
+* NotebookLM 내장 모듈 제거 ([1464e3d](https://github.com/openmake/openmake_llm/commit/1464e3dea080eb03a79a93d48acf92ac79490fdc))
+* 내장 MCP Connectors Pack 템플릿 제거 ([2d7b612](https://github.com/openmake/openmake_llm/commit/2d7b6124e98eff33bc7e17d3f8e4956e39e38c96))
+
 ## [1.161.3](https://github.com/openmake/openmake_llm/compare/v1.161.2...v1.161.3) (2026-12-03)
 
 
