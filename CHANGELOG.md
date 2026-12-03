@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.161.5](https://github.com/openmake/openmake_llm/compare/v1.161.4...v1.161.5) (2026-12-03)
+
+
+### 🐛 버그 수정
+
+* **web:** 채팅 도구에서 답변 검증 제거 ([cdfba3c](https://github.com/openmake/openmake_llm/commit/cdfba3c93de183e35d3b554a28e3e22619ad244c))
+
 ## [1.161.4](https://github.com/openmake/openmake_llm/compare/v1.161.3...v1.161.4) (2026-12-03)
 
 
