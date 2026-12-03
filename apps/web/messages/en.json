@@ -320,8 +320,7 @@
       "discussion": "Discussion",
       "thinking": "Thinking",
       "deepResearch": "Deep Research",
-      "agent": "Agent",
-      "verification": "Verify answer"
+      "agent": "Agent"
     },
     "slashMenu": {
       "heading": "Invoke skill",

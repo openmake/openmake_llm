@@ -14,7 +14,7 @@ import {
   X,
   Lock,
   Plus,
-  FolderOpen, ShieldCheck, ListPlus, AlertTriangle } from "lucide-react";
+  FolderOpen, ListPlus, AlertTriangle } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -224,7 +224,6 @@ export function Composer() {
     selectedModel,
     style,
     thinkingLevel,
-    answerVerification,
     inputDraft,
     toggle,
     setAgentApprovalMode,
@@ -495,7 +494,6 @@ export function Composer() {
   // 일반 도구·아티팩트를 무시한다(앰버 신호). 자리는 order 로 정한다(모드가 Base 토글 사이에 끼어든다).
   const TOGGLES = [
     { key: "thinkingEnabled", on: thinkingEnabled, icon: Brain, label: t("toggle.thinking"), order: 20, intercept: false, flip: () => toggle("thinkingEnabled") },
-    { key: "answerVerification", on: answerVerification, icon: ShieldCheck, label: t("toggle.verification"), order: 30, intercept: false, flip: () => toggle("answerVerification") },
     { key: "agentTaskMode", on: agentTaskMode, icon: Sparkles, label: t("toggle.agent"), order: 50, intercept: false, flip: () => toggle("agentTaskMode") },
     ...modeAddons.map((addon) => ({
       key: `mode:${addon.id}`,

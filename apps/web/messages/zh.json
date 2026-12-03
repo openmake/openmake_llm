@@ -320,8 +320,7 @@
       "discussion": "讨论",
       "thinking": "思考",
       "deepResearch": "深度研究",
-      "agent": "智能体",
-      "verification": "验证回答"
+      "agent": "智能体"
     },
     "slashMenu": {
       "heading": "调用技能",

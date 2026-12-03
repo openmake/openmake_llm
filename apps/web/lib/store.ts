@@ -245,8 +245,6 @@ interface AppState {
   thinkingEnabled: boolean;
   /** 추론 강도 — thinkingEnabled=true 일 때 전송. 모델별 지원값 정규화는 서버 담당. */
   thinkingLevel: ThinkingLevel;
-  /** 답변 검증 — 켜면 done 이후 judge 모델이 1회 점검(비용 발생). 기본 off. */
-  answerVerification: boolean;
   /** 켜진 채팅 모드의 add-on id — 모드끼리·에이전트 작업 모드와 상호배타. 요청에 modes[<id>]=true 로 실린다 */
   activeChatMode: string | null;
   agentTaskMode: boolean;
@@ -333,12 +331,7 @@ interface AppState {
   /** 완료된 아티팩트들을 패널 자동 오픈 없이 store 에 등록(dedup by id) — 에이전트 작업 인라인용. */
   registerArtifacts: (list: Artifact[]) => void;
 
-  toggle: (
-    key:
-      | "thinkingEnabled"
-      | "answerVerification"
-      | "agentTaskMode",
-  ) => void;
+  toggle: (key: "thinkingEnabled" | "agentTaskMode") => void;
   setSelectedModel: (m: string, owner: string | null) => void;
   setAgentApprovalMode: (m: "all" | "high-risk" | "none") => void;
   setAgentThinkingLevel: (v: AgentThinkingLevel) => void;
@@ -405,7 +398,6 @@ export const useAppStore = create<AppState>()(
 
   thinkingEnabled: true, // 기본 ON — tool calling 중 추론(thinking) 과정을 화면에 노출
   thinkingLevel: "medium",
-  answerVerification: false,
   activeChatMode: null,
   agentTaskMode: false,
   agentApprovalMode: "all",
@@ -664,7 +656,7 @@ export const useAppStore = create<AppState>()(
     set((s) => {
       const next = !s[key];
       // primary 모드를 켤 때만 나머지 primary 모드를 자동 off (상호배타).
-      // 끄는 경우·비-primary(thinking·답변 검증) 토글은 단순 flip.
+      // 끄는 경우·비-primary(thinking) 토글은 단순 flip.
       if (next && (PRIMARY_MODE_KEYS as readonly string[]).includes(key)) {
         const cleared: Record<string, boolean> = {};
         for (const k of PRIMARY_MODE_KEYS) {
@@ -706,7 +698,7 @@ export const useAppStore = create<AppState>()(
         typeof window !== "undefined" ? window.localStorage : noopStorage,
       ),
       // 사용자 환경설정만 영속화 — 채팅/아티팩트 등 휘발성 세션 상태는 제외
-      partialize: (s) => ({ selectedModel: s.selectedModel, selectedModelOwner: s.selectedModelOwner, style: s.style, styleOwnerId: s.styleOwnerId, thinkingLevel: s.thinkingLevel, answerVerification: s.answerVerification, activeUserAgent: s.activeUserAgent }),
+      partialize: (s) => ({ selectedModel: s.selectedModel, selectedModelOwner: s.selectedModelOwner, style: s.style, styleOwnerId: s.styleOwnerId, thinkingLevel: s.thinkingLevel, activeUserAgent: s.activeUserAgent }),
     },
   ),
 );

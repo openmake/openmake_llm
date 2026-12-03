@@ -320,8 +320,7 @@
       "discussion": "토론",
       "thinking": "Thinking",
       "deepResearch": "딥 리서치",
-      "agent": "에이전트",
-      "verification": "답변 검증"
+      "agent": "에이전트"
     },
     "slashMenu": {
       "heading": "스킬 호출",
