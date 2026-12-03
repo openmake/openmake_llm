@@ -149,8 +149,8 @@ export interface WsChatRequest {
   userAgentId?: string;
   /**
    * 기기 GPS 현재 위치 (폰 기능 2단계, 옵트인) — 클라이언트가 위치 관련 턴에만 첨부.
-   * 서버는 system 컨텍스트에 결정적 주입해 카카오 search-places(x=lng, y=lat) 좌표 검색을
-   * 가능하게 한다. 저장하지 않는 턴 단위 값.
+   * 서버는 주변 장소 질문에 참고할 수 있도록 system 컨텍스트에 결정적으로 주입한다.
+   * 저장하지 않는 턴 단위 값.
    */
   userLocation?: { lat: number; lng: number };
   /**

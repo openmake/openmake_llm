@@ -131,9 +131,6 @@
       "services/orchestrator/plan-schema",
       "services/orchestrator/types"
     ],
-    "kakao-map/chat-integration.ts": [
-      "services/chat-service/turn-integrations"
-    ],
     "knowledge-runtime/chat-integration.ts": [
       "services/chat-service/turn-integrations"
     ],

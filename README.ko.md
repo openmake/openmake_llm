@@ -193,7 +193,7 @@ docker build -t openmake-task-runtime:latest infra/task-runtime
 
 **내장 도구** — 웹 검색·팩트체크, 페이지 추출·크롤링, 이미지 분석·OCR, 계획, 코드·보안 리뷰, 스킬 불러오기, Git 가져오기 등 23종. 대부분의 도구는 필요한 턴에만 노출해 프롬프트를 작게 유지합니다.
 
-**MCP** — 카탈로그(Tavily, Context7, Notion, NotebookLM, 카카오맵, OpenDART 등)에서 서버를 설치하거나 직접 등록합니다. stdio 서버는 각자 Docker 컨테이너에서 권한 제거·비루트 사용자·선택적 읽기 전용 파일시스템으로 돌릴 수 있고, 원격 서버는 OAuth 로 로그인합니다.
+**MCP** — 카탈로그(Tavily, Context7, Notion, NotebookLM, OpenDART 등)에서 서버를 설치하거나 직접 등록합니다. stdio 서버는 각자 Docker 컨테이너에서 권한 제거·비루트 사용자·선택적 읽기 전용 파일시스템으로 돌릴 수 있고, 원격 서버는 OAuth 로 로그인합니다.
 
 **스킬·확장** — 플러그인, 스킬, 커스텀 에이전트, MCP 서버를 Git·zip·마켓플레이스에서 설치합니다. Claude Code 관례(도구 이름, `$ARGUMENTS`, `commands/`, `agents/`, 동봉 스크립트)는 설치할 때 이 환경에 맞게 바뀌고, 검토가 필요한 것은 모두 승인 화면으로 갑니다.
 

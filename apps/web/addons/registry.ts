@@ -11,7 +11,6 @@ import { discordAddon } from "./discord";
 import { discussionAddon } from "./discussion";
 import { extensionCurationAddon } from "./extension-curation";
 import { extensionMarketplaceAddon } from "./extension-marketplace";
-import { kakaoMapAddon } from "./kakao-map";
 import { knowledgeAddon } from "./knowledge";
 import { mcpRuntimeAddon } from "./mcp-runtime";
 import { notebooklmAddon } from "./notebooklm";
@@ -20,7 +19,7 @@ import { selectEnabledWebAddons } from "./enabled-filter";
 import type { WebAddon } from "./types";
 
 export const WEB_ADDONS: readonly WebAddon[] = [
-  kakaoMapAddon, notebooklmAddon, discordAddon, discussionAddon, deepResearchAddon, knowledgeAddon, skillRuntimeAddon, mcpRuntimeAddon,
+  notebooklmAddon, discordAddon, discussionAddon, deepResearchAddon, knowledgeAddon, skillRuntimeAddon, mcpRuntimeAddon,
   extensionCurationAddon, extensionMarketplaceAddon,
 ];
 
