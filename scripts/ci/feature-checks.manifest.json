@@ -161,9 +161,6 @@
     "apps/api/src/addons/mcp-runtime/__tests__/fixtures/negotiation-modern-server.mjs": [
       "apps/api/src/addons/mcp-runtime/__tests__/external-client-protocol-negotiation.test.ts"
     ],
-    "packages/plugin-contracts/src/actor.ts": [
-      "apps/api/src/__tests__/plugin-contracts-compat.test.ts"
-    ],
     "packages/plugin-contracts/src/contributions.ts": [
       "apps/api/src/__tests__/plugin-contracts-compat.test.ts"
     ],
@@ -179,6 +176,7 @@
     ".pm2-version": "pipeline",
     ".npm-version": "pipeline",
     "scripts/lib/node-version.sh": "pipeline",
+    "scripts/lib/web-port.sh": ["pipeline", "hostSetup"],
     "apps/desktop-native/lib/node-bundle.sh": "desktopBuild",
     "apps/desktop-native/lib/node-bundle.test.mjs": "desktopBuild",
     "apps/desktop-native/lib/ffi.sh": "desktopBuild",

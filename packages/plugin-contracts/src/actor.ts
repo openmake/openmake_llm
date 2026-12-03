@@ -8,6 +8,9 @@
  *
  * @module plugin-contracts/actor
  */
+export const ACTOR_KINDS = ['user', 'org', 'system'] as const;
+export type ActorKind = typeof ACTOR_KINDS[number];
+
 export interface UserActor {
     kind: 'user';
     userId: string;

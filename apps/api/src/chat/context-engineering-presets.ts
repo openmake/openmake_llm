@@ -142,7 +142,7 @@ export function createDynamicMetadata(
         shortTextThreshold: LANGUAGE_THRESHOLDS.SHORT_TEXT_LENGTH_EXTENDED,
         fallbackLanguage: 'en',
         supportedLanguages: ['ko', 'en', 'ja', 'zh', 'es', 'fr', 'de', 'pt', 'ru', 'ar', 'hi', 'it', 'nl', 'sv', 'da', 'no', 'fi', 'th', 'vi', 'tr']
-    });
+    }, userPreference);
 
     return {
         currentDate: now.toISOString().split('T')[0],
