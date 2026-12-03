@@ -2930,6 +2930,7 @@
       "SKILL_SYMLINK_SKIPPED": "심볼릭 링크로 된 스킬은 설치할 수 없습니다.",
       "SKILL_NAME_DERIVED": "이름이 적혀 있지 않은 스킬은 폴더 이름을 씁니다.",
       "SKILL_REQUIRED_TOOL_MISSING": "이 스킬에 꼭 필요한 도구가 이 환경에 없어 실행할 수 없습니다({detail}).",
+      "SKILL_SESSION_START": "세션 시작 지침입니다. 새로 설치하면 개인 자동 적용에 추가되며, 스킬 설정에서 관리할 수 있습니다.",
       "SKILL_TOOL_MISSING": "이 환경에 없는 도구를 쓰는 단계는 수행할 수 없습니다({detail}).",
       "SKILL_TOOL_LIMITS_NOT_ENFORCED": "스킬이 정한 도구 인자 제한은 적용되지 않습니다({detail}).",
       "ASSET_BINARY_SKIPPED": "텍스트가 아닌 딸린 파일은 뺐습니다.",

@@ -10,12 +10,13 @@ import { installedSkillFingerprint } from '../../runtime-ports/component-stores'
 import { registerMcpInstallHints } from '../../runtime-ports/mcp-install-hints';
 import { validateExtensionManifest } from '../../agents/git-ingest/extension-manifest-validator';
 import { UserExtensionRepository, type UserExtensionRow } from '../../data/repositories/user-extension-repository';
+import { toPublicExtension } from '../../services/extensions/public-view';
 import { agentHash } from '../install-record';
 import type { PackageLookup } from '../package-registry';
 import { buildInstallPlan } from '../plan';
 import type { InstallSource } from '../source';
 import type { InstallPlan, PlanAgent, PlanMcpServer, PlanSkill } from '../types';
-import { latest, packagesOf } from './stubs';
+import { latest, packagesOf, superpowersHookEntries } from './stubs';
 
 const mockSkillRows: InstalledSkillRow[] = [];
 const mockMcpRows: InstalledMcpServerRow[] = [];
@@ -90,6 +91,70 @@ const agent = (p: InstallPlan, name: string) => p.components.find((c): c is Plan
 const mcp = (p: InstallPlan, key: string) => p.components.find((c): c is PlanMcpServer => c.kind === 'mcp' && c.serverKey === key)!;
 const mcpJson = (servers: Record<string, unknown>) => ({ '.mcp.json': JSON.stringify({ mcpServers: servers }) });
 const noteCodes = (c: InstallPlan['components'][number]) => c.notes.map((n) => n.code);
+
+describe('superpowers 세션 시작 훅 호환', () => {
+    function bundle() {
+        const s = source({ 'skills/using-superpowers/SKILL.md': skillMd('using-superpowers') }, {
+            owner: 'obra', repo: 'superpowers',
+        }, { name: 'superpowers', version: '7.0.2' });
+        s.files.entries = [...s.files.entries, ...superpowersHookEntries];
+        return s;
+    }
+
+    it('검증된 네 파일을 스킬의 세션 시작 지침으로 옮기고 추가 훅은 경고한다', async () => {
+        const s = bundle();
+        const plan = await build(s);
+        expect(skill(plan, 'using-superpowers')).toMatchObject({ selected: true, sessionStart: true });
+        expect(noteCodes(skill(plan, 'using-superpowers'))).toContain('SKILL_SESSION_START');
+        expect(plan.notices.map((n) => n.code)).not.toContain('UNSUPPORTED_COMPONENTS');
+
+        s.files.entries = [...s.files.entries, { path: 'hooks/post-tool', sha: 'other', size: 1, type: 'blob' }];
+        const extra = await build(s);
+        expect(skill(extra, 'using-superpowers').sessionStart).toBe(true);
+        expect(extra.notices).toContainEqual(expect.objectContaining({
+            code: 'UNSUPPORTED_COMPONENTS', message: expect.stringContaining('훅(hooks) 1개'),
+        }));
+    });
+
+    it('원본이 다른 포크와 변경되거나 심볼릭 링크인 훅은 대응하지 않는다', async () => {
+        const fork = { ...bundle(), owner: 'fork' };
+        const changed = bundle();
+        const symlink = bundle();
+        for (const [s, fields] of [[changed, { sha: 'different' }], [symlink, { symlink: true }]] as const) {
+            s.files.entries = s.files.entries.map((entry) => entry.path === 'hooks/session-start' ? { ...entry, ...fields } : entry);
+        }
+        for (const s of [fork, changed, symlink]) {
+            const plan = await build(s);
+            expect(skill(plan, 'using-superpowers').sessionStart).toBeUndefined();
+            expect(plan.notices.map((n) => n.code)).toContain('UNSUPPORTED_COMPONENTS');
+        }
+    });
+
+    it('ZIP 목록에 해시가 없으면 본문을 읽고 검증에 실패한 훅은 경고한다', async () => {
+        const s = bundle();
+        s.files.entries = s.files.entries.map((entry) => ({ ...entry, sha: '' }));
+        const read = s.files.read;
+        s.files.read = jest.fn(async (path, limit) => path === 'hooks/hooks-cursor.json' ? 'unverified hook' : read(path, limit));
+        const plan = await build(s);
+        expect(s.files.read).toHaveBeenCalledWith('hooks/hooks-cursor.json', 8192);
+        expect(skill(plan, 'using-superpowers').sessionStart).toBeUndefined();
+        expect(plan.notices.map((n) => n.code)).toContain('UNSUPPORTED_COMPONENTS');
+    });
+
+    it('설치된 공식 리비전의 이전 경고만 화면에서 제외한다', () => {
+        const warning = 'UNSUPPORTED_COMPONENTS: 훅(hooks) 4개 — 이 환경에 대응 개념이 없어 설치되지 않습니다';
+        const unrelated = 'ASSET_TOO_LARGE: example.txt';
+        const installed = row({
+            source_url: 'https://github.com/obra/superpowers',
+            source_ref: '22f0b463e7a5e579904dd6211a520321035526f7',
+            manifest: { warnings: [warning, unrelated] },
+        });
+        expect(toPublicExtension(installed).manifest.warnings).toEqual([unrelated]);
+        expect(installed.manifest.warnings).toEqual([warning, unrelated]);
+        expect(toPublicExtension({ ...installed, source_url: 'https://github.com/fork/superpowers' }).manifest).toBe(installed.manifest);
+        expect(toPublicExtension({ ...installed, source_ref: 'different' }).manifest).toBe(installed.manifest);
+    });
+});
 
 describe('새 설치', () => {
     it('스킬 — 저장할 최종 본문(호환 안내 + 딸린 파일 목록)과 번들 파일을 담는다', async () => {

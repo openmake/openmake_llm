@@ -190,7 +190,7 @@ async function writeSkills(ctx: WriteContext): Promise<void> {
         else {
             id = row.id;
             // 그대로인 스킬은 쓰지 않는다 — 수정 이력을 늘리지 않는다
-            if (c.change !== 'same' || row.status !== 'active') await store.replaceInstalled(id, skillInput(ctx, c), ctx.userId);
+            if (c.change !== 'same' || row.status !== 'active') await store.replaceInstalled(id, skillInput(ctx, c, row.status === 'active'), ctx.userId);
         }
         ctx.rowIds.set(c.id, id);
         ctx.result.skills.push({ id, name: c.name, change: c.change });
@@ -201,10 +201,11 @@ async function writeSkills(ctx: WriteContext): Promise<void> {
     ctx.result.removed.push(...gone.map((r) => ({ kind: 'skill' as const, name: r.name })));
 }
 
-function skillInput(ctx: WriteContext, c: PlanSkill): InstalledSkillInput {
+function skillInput(ctx: WriteContext, c: PlanSkill, alreadyActive = false): InstalledSkillInput {
     return {
         extensionId: ctx.extensionId, componentId: c.id, name: c.name, description: c.description, content: c.content, category: c.category,
         createdBy: ctx.userId, status: ctx.activate ? 'active' : 'draft', manifestMeta: c.manifestMeta, manifest: c.manifest,
+        ...(c.sessionStart && ctx.activate && !alreadyActive ? { assignToOwner: true as const } : {}),
         toolBindings: c.toolBindings,
         assets: c.assets.map((a) => ({ relPath: a.relPath, contentType: a.contentType, content: Buffer.from(a.content) })),
     };

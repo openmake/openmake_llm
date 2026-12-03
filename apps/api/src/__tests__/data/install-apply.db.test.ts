@@ -6,9 +6,10 @@
  * 제거한 뒤 다시 설치하면 이름이 같다.
  */
 import { Pool } from 'pg';
+import { SkillAssignmentRepository } from '../../addons/skill-runtime/data/skill-assignment-repository';
 import { validateExtensionManifest } from '../../agents/git-ingest/extension-manifest-validator';
 import { applyInstallPlan } from '../../install/apply';
-import { fakeGit, latest, packagesOf, sourceDeps } from '../../install/__tests__/stubs';
+import { fakeGit, latest, packagesOf, sourceDeps, superpowersHookEntries } from '../../install/__tests__/stubs';
 import { readInstallRecord } from '../../install/install-record';
 import { buildInstallPlan } from '../../install/plan';
 import type { UserExtensionRow } from '../../data/repositories/user-extension-repository';
@@ -138,6 +139,41 @@ describeOrSkip('설치 적용', () => {
         expect(stored).toMatchObject({ status: 'applied', plan: null, extensionId: applied.result.extensionId, result: { name: 'pack', mode: 'install' } });
         expect(JSON.stringify((await extension(applied.result.extensionId)).manifest)).not.toContain('first-secret');
         expect(await service().connections(stored)).toEqual([expect.objectContaining({ id: docs.id, state: 'connected', toolCount: 2 })]);
+    });
+
+    it('superpowers — 초안 확인 후 소유자에게만 배정하며 업데이트에서는 해제한 설정을 유지한다', async () => {
+        const url = 'https://github.com/obra/superpowers';
+        const packageAt = (commit: string) => {
+            const s = source({
+                'skills/using-superpowers/SKILL.md': skillMd('using-superpowers', `세션 시작 지침의 본문입니다. 판 번호 ${commit}.`),
+                'skills/alpha/SKILL.md': V1['skills/alpha/SKILL.md'],
+            }, commit, { address: url, url, owner: 'obra', repo: 'superpowers' }, { name: 'superpowers', version: '7.0.2' });
+            s.files.entries = [...s.files.entries, ...superpowersHookEntries];
+            return s;
+        };
+        const assignments = new SkillAssignmentRepository(mockPool);
+        const original = packageAt('sha-1');
+        const draftPlan = await planOf(original);
+        const draft = await service().applyPlan({ userId: USER, planId: draftPlan.id, activate: false });
+        const extensionId = draft.result.extensionId;
+        const intro = draft.result.skills.find((s) => s.name === 'using-superpowers')!;
+        expect(await assignments.getUserSkillIds(USER)).toEqual([]);
+
+        const confirmed = await planOf(original, USER, extensionId);
+        await service().applyPlan({ userId: USER, planId: confirmed.id });
+        expect(await assignments.getUserSkills(USER)).toMatchObject([{ id: intro.id, name: 'using-superpowers' }]);
+        expect(await assignments.getUserSkills(OTHER)).toEqual([]);
+
+        await assignments.removeSkillFromUser(USER, intro.id);
+        const update = await planOf(packageAt('sha-2'), USER, extensionId);
+        expect(update.plan.components.find((c) => c.name === 'using-superpowers')).toMatchObject({ change: 'changed' });
+        await service().applyPlan({ userId: USER, planId: update.id });
+        expect(await assignments.getUserSkillIds(USER)).toEqual([]);
+
+        await assignments.assignSkillToUser(USER, intro.id);
+        const adjust = await planOf(packageAt('sha-2'), USER, extensionId);
+        await service().applyPlan({ userId: USER, planId: adjust.id, select: ['skill:skills/alpha/SKILL.md'] });
+        expect(await assignments.getUserSkillIds(USER)).toEqual([]);
     });
 
     it('업데이트 — 같은 행을 제자리에서 바꾸고, 저장된 접속 값·배정·이름을 유지한다', async () => {

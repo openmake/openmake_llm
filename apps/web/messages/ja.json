@@ -2930,6 +2930,7 @@
       "SKILL_SYMLINK_SKIPPED": "シンボリックリンクのスキルはインストールできません。",
       "SKILL_NAME_DERIVED": "名前のないスキルにはフォルダー名を使います。",
       "SKILL_REQUIRED_TOOL_MISSING": "このスキルに必要なツールがこの環境にないため、実行できません（{detail}）。",
+      "SKILL_SESSION_START": "セッション開始時の指示を提供するスキルです。新規インストールすると自動適用が有効になり、スキル設定で変更できます。",
       "SKILL_TOOL_MISSING": "この環境にないツールを使う手順は実行できません（{detail}）。",
       "SKILL_TOOL_LIMITS_NOT_ENFORCED": "スキルが定めたツール引数の制限は適用されません（{detail}）。",
       "ASSET_BINARY_SKIPPED": "テキストでない付属ファイルは除外しました。",

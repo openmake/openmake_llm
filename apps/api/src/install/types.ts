@@ -45,6 +45,8 @@ export interface PlanSkill extends PlanComponentBase {
     path: string;
     /** `commands/<이름>.md` 를 스킬로 바꾼 것 */
     fromCommand: boolean;
+    /** 검증된 세션 시작 지침 — 처음 활성화할 때 개인 자동 적용에 추가한다 */
+    sessionStart?: true;
     /** 저장할 본문 — 호환 안내·딸린 파일 안내까지 붙은 최종본 */
     content: string;
     category: string;

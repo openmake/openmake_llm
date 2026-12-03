@@ -5,6 +5,13 @@ import type { LaunchPackage } from '../launch-command';
 import type { PackageInfo, PackageLookup, PackageLookupResult } from '../package-registry';
 import type { SourceDeps } from '../source';
 
+export const superpowersHookEntries: TreeEntry[] = [
+    { path: 'hooks/hooks-cursor.json', sha: '84e6d33874ab5926035e35bc13dccf21244bb079', size: 1, type: 'blob' },
+    { path: 'hooks/hooks.json', sha: '8b33bbe5d85ae3545a22e9e9e3ab227cb0e2295e', size: 1, type: 'blob' },
+    { path: 'hooks/run-hook.cmd', sha: '45010215c0a644c031685b25a18deb43f15e81ca', size: 1, type: 'blob' },
+    { path: 'hooks/session-start', sha: 'd88e50f0f2a45dbe4a8e72c20cb61ea38366bacd', size: 1, type: 'blob' },
+];
+
 export const packageInfo = (over: Partial<PackageInfo> = {}): PackageInfo => ({
     version: '9.9.9', repositories: [], mcp: true, bins: null, description: null, deprecated: null, ...over,
 });
