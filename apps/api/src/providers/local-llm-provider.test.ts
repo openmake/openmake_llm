@@ -118,3 +118,24 @@ describe('LocalLLMProvider 문맥 초과', () => {
         expect(client.chat).toHaveBeenCalledTimes(1);
     });
 });
+
+describe('LocalLLMProvider 사용자 쿼터', () => {
+    // 2026-12-01: 쿼터 초과가 UPSTREAM_ERROR 로 감싸져 "외부 LLM 제공자의 일시적 오류"(REST 502)로 안내됐다.
+    it('쿼터 초과는 감싸지 않고 QuotaExceededError 그대로 올린다(재시도 없음)', async () => {
+        const { QuotaExceededError } = await import('../errors/quota-exceeded.error');
+        const quotaErr = new QuotaExceededError('hourly', 1200, 1000);
+        const client = { model: 'stub-model', chat: jest.fn().mockRejectedValue(quotaErr) };
+        const provider = new LocalLLMProvider(client as never);
+        await expect(provider.streamChat({ modelId: 'stub-model', messages: [{ role: 'user', content: 'x' }] } as never, {})).rejects.toBe(quotaErr);
+        expect(client.chat).toHaveBeenCalledTimes(1);
+    });
+
+    it('쿼터 저장소 장애(fail-closed)도 QuotaUnavailableError 그대로 올린다', async () => {
+        const { QuotaUnavailableError } = await import('../errors/quota-unavailable.error');
+        const unavailable = new QuotaUnavailableError();
+        const client = { model: 'stub-model', chat: jest.fn().mockRejectedValue(unavailable) };
+        const provider = new LocalLLMProvider(client as never);
+        await expect(provider.streamChat({ modelId: 'stub-model', messages: [{ role: 'user', content: 'x' }] } as never, {})).rejects.toBe(unavailable);
+        expect(client.chat).toHaveBeenCalledTimes(1);
+    });
+});

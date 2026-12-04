@@ -17,6 +17,7 @@ jest.mock('../../llm/client', () => ({
 import chatRouter from '../../routes/chat.routes';
 import { ChatRequestHandler } from '../../chat/request-handler';
 import { ProviderError, PROVIDER_ERROR_HTTP_STATUS } from '../../providers/provider-errors';
+import { QuotaExceededError } from '../../errors/quota-exceeded.error';
 
 type Layer = { route?: { path: string; stack: Array<{ handle: (req: Request, res: Response) => Promise<void> }> } };
 const streamHandler = () => {
@@ -56,6 +57,18 @@ describe('POST /api/chat/stream — ProviderError → SSE code', () => {
             status: PROVIDER_ERROR_HTTP_STATUS.MODEL_ACCESS_RESTRICTED,
         }]);
         expect(events[0].status).toBe(403);
+    });
+
+    it('사용자 쿼터 초과는 code RATE_LIMITED 와 status 429 를 이벤트로 내보낸다', async () => {
+        const quotaErr = new QuotaExceededError('hourly', 1200, 1000);
+        spy = jest.spyOn(ChatRequestHandler, 'processChat').mockRejectedValue(quotaErr);
+        expect(await invoke()).toEqual([{
+            error: quotaErr.message,
+            code: 'RATE_LIMITED',
+            status: 429,
+            quotaType: 'hourly',
+            retryAfter: quotaErr.retryAfterSeconds,
+        }]);
     });
 
     it('ProviderError 가 아닌 오류는 종전처럼 일반 문구만 내보낸다(code 없음)', async () => {
