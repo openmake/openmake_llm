@@ -3,7 +3,7 @@
 import { Fragment, useMemo, useState } from "react";
 import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown";
 import type { ComponentPropsWithoutRef, ReactNode } from "react";
-import remarkGfm from "remark-gfm";
+import { GFM_REMARK_PLUGINS } from "@/lib/markdown-plugins";
 import rehypeHighlight from "rehype-highlight";
 import { useTranslations } from "next-intl";
 import { Download } from "lucide-react";
@@ -275,7 +275,7 @@ function MarkdownText({ text, sources }: { text: string; sources?: SearchSourceR
   if (!cleaned) return null;
   return (
     <ReactMarkdown
-      remarkPlugins={[remarkGfm]}
+      remarkPlugins={GFM_REMARK_PLUGINS}
       rehypePlugins={[rehypeHighlight]}
       components={components}
     >
