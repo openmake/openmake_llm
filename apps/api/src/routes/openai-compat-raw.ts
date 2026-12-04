@@ -25,6 +25,7 @@ import type { ChatMessage, ToolDefinition, UsageMetrics } from '../llm/types';
 import { OpenAICompatService, type OpenAIChatCompletionRequest, type OpenAIMessage } from '../services/OpenAICompatService';
 import { createLogger } from '../utils/logger';
 import { abortOnClientDisconnect } from '../utils/abort-on-client-disconnect';
+import { openAICompatQuotaEvent, rejectExhaustedQuotaBeforeStream, sendOpenAICompatQuotaError } from './openai-compat-quota-error';
 
 const log = createLogger('OpenAICompatRaw');
 
@@ -115,6 +116,8 @@ export async function handleRawCompletion(
     };
 
     if (body.stream === true) {
+        // 로컬 모델의 이미 소진된 사용자 쿼터는 헤더 전에 429·503 (원본 호출은 강등 없이 LLMClient 가 바로 예약한다)
+        if (await rejectExhaustedQuotaBeforeStream(res, { userId: opts.userId, localModel: target.kind === 'local', degradable: false })) return;
         res.setHeader('Content-Type', 'text/event-stream');
         res.setHeader('Cache-Control', 'no-cache');
         res.setHeader('Connection', 'keep-alive');
@@ -131,13 +134,14 @@ export async function handleRawCompletion(
     } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         log.warn(`raw 호출 실패 (${body.model}): ${message}`);
+        // 사용자 쿼터 초과·쿼터 저장소 장애는 upstream 실패(502)가 아니다 — 일반 경로와 같은 429·503 / 오류 이벤트
         if (body.stream === true) {
             if (!abortSignal.aborted) {
-                res.write(`data: ${JSON.stringify({ error: { message, type: 'upstream_error' } })}\n\n`);
+                res.write(`data: ${JSON.stringify(openAICompatQuotaEvent(err) ?? { error: { message, type: 'upstream_error' } })}\n\n`);
                 res.write(OpenAICompatService.buildDoneEvent());
             }
             res.end();
-        } else {
+        } else if (!sendOpenAICompatQuotaError(res, err)) {
             res.status(502).json({ error: { message, type: 'upstream_error', code: 'raw_upstream_failed' } });
         }
         return;
