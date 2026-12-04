@@ -5,6 +5,7 @@
  * @module sockets/ws-chat-locales
  */
 import type { ProviderErrorCode } from '../providers/provider-errors';
+import { QUOTA_TYPE_UNIT, type QuotaType } from '../errors/quota-exceeded.error';
 
 // 다국어 시사 키워드 맵
 export const CURRENT_EVENTS_KEYWORDS: Record<string, string[]> = {
@@ -29,14 +30,143 @@ export const WEB_SEARCH_TEMPLATES: Record<string, { header: string; instruction:
 };
 
 // 다국어 에러 메시지 템플릿
-export const WS_ERROR_MESSAGES: Record<string, { quotaExceeded: string; genericError: string; partialInterrupted: string }> = {
-    ko: { quotaExceeded: 'API 할당량이 초과되었습니다', genericError: '처리 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.', partialInterrupted: '오류로 응답이 중단되었습니다. 위 내용은 중단 시점까지의 부분 응답입니다.' },
-    en: { quotaExceeded: 'API quota exceeded', genericError: 'An error occurred while processing. Please try again later.', partialInterrupted: 'The response was interrupted by an error. The content above is partial, up to the point of interruption.' },
-    ja: { quotaExceeded: 'API割り当て量を超過しました', genericError: '処理中にエラーが発生しました。しばらくしてからもう一度お試しください。', partialInterrupted: 'エラーにより応答が中断されました。上記は中断時点までの部分的な応答です。' },
-    zh: { quotaExceeded: 'API配额已超出', genericError: '处理过程中发生错误，请稍后重试。', partialInterrupted: '响应因错误而中断。以上内容为中断时点之前的部分响应。' },
-    es: { quotaExceeded: 'Se ha superado la cuota de API', genericError: 'Se produjo un error durante el procesamiento. Por favor, inténtelo de nuevo más tarde.', partialInterrupted: 'La respuesta fue interrumpida por un error. El contenido anterior es parcial, hasta el punto de la interrupción.' },
-    de: { quotaExceeded: 'API-Kontingent überschritten', genericError: 'Bei der Verarbeitung ist ein Fehler aufgetreten. Bitte versuchen Sie es später erneut.', partialInterrupted: 'Die Antwort wurde durch einen Fehler unterbrochen. Der obige Inhalt ist eine Teilantwort bis zum Zeitpunkt der Unterbrechung.' },
-    fr: { quotaExceeded: 'Quota d\'API dépassé', genericError: 'Une erreur est survenue lors du traitement. Veuillez réessayer ultérieurement.', partialInterrupted: 'La réponse a été interrompue par une erreur. Le contenu ci-dessus est partiel, jusqu\'au point d\'interruption.' },
+export const WS_ERROR_MESSAGES: Record<string, { genericError: string; partialInterrupted: string }> = {
+    ko: { genericError: '처리 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.', partialInterrupted: '오류로 응답이 중단되었습니다. 위 내용은 중단 시점까지의 부분 응답입니다.' },
+    en: { genericError: 'An error occurred while processing. Please try again later.', partialInterrupted: 'The response was interrupted by an error. The content above is partial, up to the point of interruption.' },
+    ja: { genericError: '処理中にエラーが発生しました。しばらくしてからもう一度お試しください。', partialInterrupted: 'エラーにより応答が中断されました。上記は中断時点までの部分的な応答です。' },
+    zh: { genericError: '处理过程中发生错误，请稍后重试。', partialInterrupted: '响应因错误而中断。以上内容为中断时点之前的部分响应。' },
+    es: { genericError: 'Se produjo un error durante el procesamiento. Por favor, inténtelo de nuevo más tarde.', partialInterrupted: 'La respuesta fue interrumpida por un error. El contenido anterior es parcial, hasta el punto de la interrupción.' },
+    de: { genericError: 'Bei der Verarbeitung ist ein Fehler aufgetreten. Bitte versuchen Sie es später erneut.', partialInterrupted: 'Die Antwort wurde durch einen Fehler unterbrochen. Der obige Inhalt ist eine Teilantwort bis zum Zeitpunkt der Unterbrechung.' },
+    fr: { genericError: 'Une erreur est survenue lors du traitement. Veuillez réessayer ultérieurement.', partialInterrupted: 'La réponse a été interrompue par une erreur. Le contenu ci-dessus est partiel, jusqu\'au point d\'interruption.' },
+};
+
+/**
+ * 사용자 사용량 한도 초과(WS errorType `quota_exceeded`) 안내 — 한도 종류·사용량(단위)·다시 시도할 수 있는 시점.
+ * 자리표시자: template 의 {exceeded}·{usage}·{retryAfter}, 사용량의 {used}·{limit}, retryAfter 의 {duration}.
+ * 숫자·통화·기간(분/시간/일)은 locale 로 Intl 서식을 맞춘다 — 기간 단위 낱말은 Intl 이 언어별로 붙인다.
+ */
+export interface QuotaExceededLocale {
+    /** Intl 서식 로케일 */
+    locale: string;
+    /** 한 문장 — {exceeded} ({usage}). {retryAfter} 의 언어별 어순·문장부호 */
+    template: string;
+    /** 한도 종류별 문장 — 영문 키(hourly 등)를 그대로 내지 않는다 */
+    exceeded: Record<QuotaType, string>;
+    /** 토큰 한도의 사용량 */
+    tokenUsage: string;
+    /** 비용 예산의 사용량 — {used}·{limit} 은 통화 서식 */
+    costUsage: string;
+    /** retryAfter 가 있을 때만 붙는다 */
+    retryAfter: string;
+}
+
+export const WS_QUOTA_EXCEEDED_MESSAGES: Record<string, QuotaExceededLocale> = {
+    ko: {
+        locale: 'ko-KR',
+        template: '{exceeded} ({usage}). {retryAfter}',
+        exceeded: {
+            hourly: '시간당 토큰 사용 한도를 초과했습니다',
+            weekly: '주간 토큰 사용 한도를 초과했습니다',
+            both: '시간당·주간 토큰 사용 한도를 초과했습니다',
+            org_monthly: '조직의 월간 토큰 예산을 초과했습니다',
+            cost_monthly: '월간 비용 예산을 초과했습니다',
+            org_cost_monthly: '조직의 월간 비용 예산을 초과했습니다',
+        },
+        tokenUsage: '{used} / {limit} 토큰',
+        costUsage: '{used} / {limit}',
+        retryAfter: '약 {duration} 후 다시 시도할 수 있습니다.',
+    },
+    en: {
+        locale: 'en-US',
+        template: '{exceeded} ({usage}). {retryAfter}',
+        exceeded: {
+            hourly: 'You have exceeded your hourly token limit',
+            weekly: 'You have exceeded your weekly token limit',
+            both: 'You have exceeded your hourly and weekly token limits',
+            org_monthly: 'Your organization\'s monthly token budget has been exceeded',
+            cost_monthly: 'You have exceeded your monthly cost budget',
+            org_cost_monthly: 'Your organization\'s monthly cost budget has been exceeded',
+        },
+        tokenUsage: '{used} / {limit} tokens',
+        costUsage: '{used} / {limit}',
+        retryAfter: 'You can try again in about {duration}.',
+    },
+    ja: {
+        locale: 'ja-JP',
+        template: '{exceeded}（{usage}）。{retryAfter}',
+        exceeded: {
+            hourly: '1時間あたりのトークン使用上限を超えました',
+            weekly: '週間のトークン使用上限を超えました',
+            both: '1時間あたり・週間のトークン使用上限を超えました',
+            org_monthly: '組織の月間トークン予算を超えました',
+            cost_monthly: '月間の費用予算を超えました',
+            org_cost_monthly: '組織の月間費用予算を超えました',
+        },
+        tokenUsage: '{used} / {limit} トークン',
+        costUsage: '{used} / {limit}',
+        retryAfter: '約{duration}後に再試行できます。',
+    },
+    zh: {
+        locale: 'zh-CN',
+        template: '{exceeded}（{usage}）。{retryAfter}',
+        exceeded: {
+            hourly: '已超出每小时令牌使用上限',
+            weekly: '已超出每周令牌使用上限',
+            both: '已超出每小时及每周令牌使用上限',
+            org_monthly: '已超出组织的每月令牌预算',
+            cost_monthly: '已超出每月费用预算',
+            org_cost_monthly: '已超出组织的每月费用预算',
+        },
+        tokenUsage: '{used} / {limit} 令牌',
+        costUsage: '{used} / {limit}',
+        retryAfter: '约{duration}后可重试。',
+    },
+    es: {
+        locale: 'es-ES',
+        template: '{exceeded} ({usage}). {retryAfter}',
+        exceeded: {
+            hourly: 'Ha superado su límite de tokens por hora',
+            weekly: 'Ha superado su límite semanal de tokens',
+            both: 'Ha superado sus límites de tokens por hora y semanal',
+            org_monthly: 'Se ha superado el presupuesto mensual de tokens de su organización',
+            cost_monthly: 'Ha superado su presupuesto mensual de costes',
+            org_cost_monthly: 'Se ha superado el presupuesto mensual de costes de su organización',
+        },
+        tokenUsage: '{used} / {limit} tokens',
+        costUsage: '{used} / {limit}',
+        retryAfter: 'Podrá volver a intentarlo en aproximadamente {duration}.',
+    },
+    de: {
+        locale: 'de-DE',
+        template: '{exceeded} ({usage}). {retryAfter}',
+        exceeded: {
+            hourly: 'Ihr stündliches Token-Limit wurde überschritten',
+            weekly: 'Ihr wöchentliches Token-Limit wurde überschritten',
+            both: 'Ihr stündliches und wöchentliches Token-Limit wurden überschritten',
+            org_monthly: 'Das monatliche Token-Budget Ihrer Organisation wurde überschritten',
+            cost_monthly: 'Ihr monatliches Kostenbudget wurde überschritten',
+            org_cost_monthly: 'Das monatliche Kostenbudget Ihrer Organisation wurde überschritten',
+        },
+        tokenUsage: '{used} / {limit} Token',
+        costUsage: '{used} / {limit}',
+        // "in etwa 2 Tage" 는 격이 틀리므로(Tagen) 주격으로 끝나는 문형을 쓴다
+        retryAfter: 'Wartezeit bis zum nächsten Versuch: etwa {duration}.',
+    },
+    fr: {
+        locale: 'fr-FR',
+        template: '{exceeded} ({usage}). {retryAfter}',
+        exceeded: {
+            hourly: 'Vous avez dépassé votre limite horaire de jetons',
+            weekly: 'Vous avez dépassé votre limite hebdomadaire de jetons',
+            both: 'Vous avez dépassé vos limites horaire et hebdomadaire de jetons',
+            org_monthly: 'Le budget mensuel de jetons de votre organisation a été dépassé',
+            cost_monthly: 'Vous avez dépassé votre budget mensuel de coûts',
+            org_cost_monthly: 'Le budget mensuel de coûts de votre organisation a été dépassé',
+        },
+        tokenUsage: '{used} / {limit} jetons',
+        costUsage: '{used} / {limit}',
+        retryAfter: 'Vous pourrez réessayer dans environ {duration}.',
+    },
 };
 
 // 외부 provider(Anthropic/OpenRouter 등) ProviderError 다국어 메시지
@@ -179,4 +309,35 @@ export function getLocalizedTemplate<T>(map: Record<string, T>, lang: string): T
 export function providerErrorMessage(lang: string, code: ProviderErrorCode, status?: number): string {
     if (code === 'UPSTREAM_ERROR' && status === 400) return getLocalizedTemplate(WS_PROVIDER_REJECTED_MESSAGES, lang);
     return getLocalizedTemplate(WS_PROVIDER_ERROR_MESSAGES, lang)[code];
+}
+
+/** 비용 예산 표시 — 원장 단위(USD micros)를 USD 통화 서식으로 */
+const USD_MICROS_PER_USD = 1_000_000;
+const COST_CURRENCY = 'USD';
+/** 재시도 시점 표시 단위 — 큰 단위부터, 그 단위로 1 이상이면 그 단위로 반올림 */
+const RETRY_DURATION_UNITS = [['day', 86_400], ['hour', 3_600], ['minute', 60]] as const;
+
+function fillTemplate(template: string, vars: Record<string, string>): string {
+    return Object.entries(vars).reduce((text, [key, value]) => text.replaceAll(`{${key}}`, value), template);
+}
+
+function formatRetryDuration(seconds: number, locale: string): string {
+    const [unit, size] = RETRY_DURATION_UNITS.find(([, s]) => seconds >= s) ?? RETRY_DURATION_UNITS[RETRY_DURATION_UNITS.length - 1];
+    const value = Math.max(1, Math.round(seconds / size));
+    return new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'long' }).format(value);
+}
+
+/** 사용량 한도 초과 안내 — 한도 종류 문장 + 사용량(토큰 수 또는 비용) + retryAfter 가 있으면 다시 시도할 수 있는 시점 */
+export function quotaExceededMessage(lang: string, quota: { quotaType: QuotaType; used: number; limit: number; retryAfterSeconds?: number }): string {
+    const t = getLocalizedTemplate(WS_QUOTA_EXCEEDED_MESSAGES, lang);
+    const isCost = QUOTA_TYPE_UNIT[quota.quotaType] === 'usd_micros';
+    const number = isCost
+        ? new Intl.NumberFormat(t.locale, { style: 'currency', currency: COST_CURRENCY })
+        : new Intl.NumberFormat(t.locale);
+    const show = (n: number): string => number.format(isCost ? n / USD_MICROS_PER_USD : n);
+    const usage = fillTemplate(isCost ? t.costUsage : t.tokenUsage, { used: show(quota.used), limit: show(quota.limit) });
+    const retryAfter = quota.retryAfterSeconds && quota.retryAfterSeconds > 0
+        ? fillTemplate(t.retryAfter, { duration: formatRetryDuration(quota.retryAfterSeconds, t.locale) })
+        : '';
+    return fillTemplate(t.template, { exceeded: t.exceeded[quota.quotaType], usage, retryAfter }).trim();
 }
