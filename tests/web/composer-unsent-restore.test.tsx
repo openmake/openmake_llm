@@ -1,7 +1,9 @@
 /**
- * 소켓이 끝내 열리지 않아 보내지 못한 메시지를 입력창에 되돌릴 때(use-chat-socket WS_SEND_WAIT_MS) — 실제 컴포저로 본다.
+ * 소켓이 열리기를 기다리다 보내지 못한 메시지를 입력창에 되돌릴 때(use-chat-socket WS_SEND_WAIT_MS) — 실제 컴포저로 본다.
  *  - 본문만이 아니라 첨부(파일·이미지)도 입력창에 돌아오고, 다시 보내면 그 첨부가 그대로 간다.
  *  - 기다리는 동안 입력창에 새로 쓴 글·붙인 첨부는 지우지 않는다 — 되돌린 것(먼저 쓴 것)이 앞, 새 것이 뒤.
+ *  - 시간 초과만이 아니라 기다리는 중에 중단(Stop)해도 같다 — 말풍선을 걷고 입력창에 되돌린다(끊김 안내는 없다).
+ *  - 기다리는 중에 컴포저가 사라지면(페이지 이동) 보내지 않은 말풍선만 걷는다 — 되돌릴 입력창이 없다.
  *  - 바꾼 전송 흐름이 일반 전송·후속 대기열·재생성·새 대화를 바꾸지 않는다.
  */
 import './dom-before-react';
@@ -63,7 +65,11 @@ interface Harness {
   attach: (...files: File[]) => Promise<void>;
   type: (value: string) => Promise<void>;
   send: () => Promise<void>;
+  stop: () => Promise<void>;
   queue: () => Promise<void>;
+  /** 컴포저를 화면에서 내린다(페이지 이동) / 다시 올린다 */
+  leave: () => Promise<void>;
+  comeBack: () => Promise<void>;
   serverSays: (event: Record<string, unknown>) => Promise<void>;
   waitPastSendWait: () => Promise<void>;
   file: (name: string, body: string, type: string) => File;
@@ -84,13 +90,16 @@ async function withComposer(fn: (h: Harness) => Promise<void>) {
   useAppStore.setState({ inputDraft: '', followupQueue: [], agentTaskMode: false, activeChatMode: null });
   const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0, retry: false } } });
   const router = { push() {}, replace() {}, refresh() {}, back() {}, forward() {}, prefetch() {} };
+  const tree = (withComposer: boolean) => (
+    <AppRouterContext.Provider value={router as never}>
+      <PathnameContext.Provider value="/">
+        <QueryClientProvider client={client}>{withComposer ? <Composer /> : null}</QueryClientProvider>
+      </PathnameContext.Provider>
+    </AppRouterContext.Provider>
+  );
   try {
     const view = await mount(
-      <AppRouterContext.Provider value={router as never}>
-        <PathnameContext.Provider value="/">
-          <QueryClientProvider client={client}><Composer /></QueryClientProvider>
-        </PathnameContext.Provider>
-      </AppRouterContext.Provider>,
+      tree(true),
       { 'GET /api/models': () => ok({ models: [] }), 'GET /api/addons': () => ok({ addons: [] }) },
     );
     // 컴포저가 첨부를 FileReader 로 읽는다 — JSDOM 의 것(JSDOM 의 File 만 읽는다)
@@ -118,6 +127,13 @@ async function withComposer(fn: (h: Harness) => Promise<void>) {
           assert.ok(el && !el.disabled, '전송 버튼이 눌린다');
           await view.click(el);
         },
+        stop: async () => {
+          const el = button(ko.composer.stop);
+          assert.ok(el, '생성 중이라 중단 버튼이 있다');
+          await view.click(el);
+        },
+        leave: () => view.rerender(tree(false)),
+        comeBack: () => view.rerender(tree(true)),
         queue: async () => {
           const el = button(ko.composer.followupQueue.add);
           assert.ok(el, '대기열 버튼이 있다');
@@ -284,5 +300,80 @@ test('기다리는 중에 새 대화를 열면 보내지도, 이전 입력을 �
     assert.equal(h.textarea().value, '');
     assert.deepEqual(h.chips(), []);
     assert.equal(notices().length, 0);
+  });
+});
+
+test('기다리는 중에 중단하면 보내지 않고, 말풍선을 걷어 본문·파일·이미지를 입력창에 되돌린다', async () => {
+  await withComposer(async (h) => {
+    await h.attach(h.file('notes.txt', '첨부 본문', 'text/plain'), h.file('photo.png', 'png-bytes', 'image/png'));
+    await h.type('멈출 질문');
+    await h.send();
+    assert.equal(history().some((m) => m.role === 'user'), true, '보낸 것처럼 말풍선을 띄운다');
+
+    await h.stop();
+    assert.equal(useAppStore.getState().isGenerating, false);
+    assert.equal(history().some((m) => m.role === 'user'), false, '보내지 않은 말풍선을 걷는다');
+    assert.equal(h.textarea().value, '멈출 질문', '본문이 돌아온다');
+    assert.deepEqual(h.chips(), [removeLabel('photo.png'), removeLabel('notes.txt')], '파일·이미지가 돌아온다');
+    assert.equal(useAppStore.getState().inputDraft, '', '입력창 드래프트로 덮어쓰지 않는다');
+    assert.equal(notices().length, 0, '사용자가 멈춘 것이라 끊김 안내는 붙이지 않는다');
+
+    // 기다림 시간이 지나도 한 번 더 되돌리지 않고, 그 뒤 열려도 멈춘 메시지는 보내지 않는다
+    await h.waitPastSendWait();
+    assert.equal(h.textarea().value, '멈출 질문');
+    assert.equal(h.chips().length, 2);
+    assert.equal(notices().length, 0);
+    await act(async () => h.ws().open());
+    assert.equal(h.ws().chats().length, 0);
+    assert.equal(h.ws().sent.some((m) => m.type === 'abort'), false, '서버에 멈출 생성이 없다');
+
+    // 되돌아온 그대로 다시 보낼 수 있다
+    await h.send();
+    const [chat] = h.ws().chats();
+    assert.equal(chat.message, '멈출 질문');
+    assert.deepEqual((chat.files as Array<{ name: string }>).map((f) => f.name), ['notes.txt']);
+    assert.equal((chat.images as string[]).length, 1);
+  });
+});
+
+test('기다리는 중에 중단 — 그 사이 새로 쓴 글·붙인 첨부는 남기고, 되돌린 것을 앞에 둔다', async () => {
+  await withComposer(async (h) => {
+    await h.attach(h.file('first.txt', '1', 'text/plain'));
+    await h.type('첫 질문');
+    await h.send();
+    await h.type('이어서 쓰던 글');
+    await h.attach(h.file('second.txt', '2', 'text/plain'));
+
+    await h.stop();
+    assert.equal(h.textarea().value, '첫 질문\n\n이어서 쓰던 글');
+    assert.deepEqual(h.chips(), [removeLabel('first.txt'), removeLabel('second.txt')]);
+    assert.equal(history().some((m) => m.role === 'user'), false);
+  });
+});
+
+test('기다리는 중에 컴포저가 사라지면(페이지 이동) 보내지 않은 말풍선만 걷는다', async () => {
+  await withComposer(async (h) => {
+    await h.attach(h.file('notes.txt', '첨부 본문', 'text/plain'));
+    await h.type('떠나며 남긴 질문');
+    await h.send();
+    const waiting = h.ws();
+    assert.equal(history().some((m) => m.role === 'user'), true);
+
+    await h.leave();
+    assert.equal(useAppStore.getState().isGenerating, false, '생성 중 표시를 푼다');
+    assert.equal(history().some((m) => m.role === 'user'), false, '대화에 보내지 않은 말풍선이 남지 않는다');
+    assert.equal(useAppStore.getState().inputDraft, '', '되돌릴 입력창이 없다 — 드래프트에도 넣지 않는다');
+
+    // 기다림 시간이 지나도 안내·되돌리기가 없고, 그 소켓이 늦게 열려도 보내지 않는다
+    await h.waitPastSendWait();
+    assert.equal(notices().length, 0);
+    await act(async () => waiting.open());
+    assert.equal(waiting.chats().length, 0);
+
+    // 돌아오면 빈 입력창에서 시작한다
+    await h.comeBack();
+    assert.equal(h.textarea().value, '');
+    assert.deepEqual(h.chips(), []);
+    assert.deepEqual(history(), []);
   });
 });

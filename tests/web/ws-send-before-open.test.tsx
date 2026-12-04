@@ -4,7 +4,9 @@
  *  - 열리기 전에 보낸 메시지는 들고 있다가 소켓이 열리면 보낸다(안내 없음, 말풍선·생성 중 표시는 바로).
  *  - 재연결 대기 중(닫힘)에 보내면 백오프를 기다리지 않고 바로 다시 열어 보낸다.
  *  - 기다리는 시간(WS_SEND_WAIT_MS) 안에 열리지 않으면 말풍선을 걷고 본문을 입력창에 되돌린 뒤 안내한다.
- *  - 기다리는 중에 중단하거나 대화를 지우면 그 메시지는 보내지 않는다.
+ *  - 기다리는 중에 중단하면 보내지 않고, 시간 초과와 같게 말풍선을 걷어 입력창에 되돌린다(끊김 안내는 없다).
+ *  - 기다리는 중에 대화를 지우면 그 메시지는 보내지 않는다.
+ *  - 기다리는 중에 훅(컴포저)이 언마운트되면 보내지 않고 말풍선만 걷는다(되돌릴 입력창이 없다).
  *  - 재생성(failIfDisconnected)은 기다리지 않고 종전처럼 바로 실패한다(호출부가 대화를 원복한다).
  *  - 생성 중에 끊겨 이어받을 답변이 있으면 기다리지 않는다 — resume 과 함께 나가면 서버가 그 답변을 끊고 화면이 섞인다.
  *    종전처럼 안내하고, 컴포저는 보내지 못한 입력을 그대로 둔다.
@@ -93,6 +95,7 @@ async function mountHook() {
     hook: () => hook.current!,
     advance: async (ms: number) => { await act(async () => { mock.timers.tick(ms); }); },
     run: async (fn: () => void) => { await act(async () => { fn(); }); },
+    unmount: async () => { await act(async () => root.unmount()); },
     done: async () => {
       await act(async () => root.unmount());
       dom.window.close();
@@ -179,18 +182,57 @@ test('기다리는 시간 안에 열리지 않으면 말풍선을 걷고 입력�
   }
 });
 
-test('기다리는 중에 중단하면 보내지 않는다', async () => {
+test('기다리는 중에 중단하면 보내지 않고, 말풍선을 걷어 입력창에 되돌린다', async () => {
   const h = await mountHook();
   try {
     const ws = FakeWebSocket.all[0];
     await h.run(() => { h.hook().sendChat('취소할 질문'); });
     await h.run(() => h.hook().abort());
     assert.equal(useAppStore.getState().isGenerating, false);
+    assert.equal(history().some((m) => m.role === 'user'), false, '보내지 않은 말풍선을 걷는다');
+    assert.equal(useAppStore.getState().inputDraft, '취소할 질문', 'onUnsent 가 없으면 본문을 드래프트로 되돌린다');
+    assert.equal(notices().length, 0, '사용자가 멈춘 것이라 끊김 안내는 붙이지 않는다');
     await h.run(() => ws.open());
     assert.equal(ws.chats().length, 0);
     assert.equal(ws.sent.some((m) => m.type === 'abort'), false, '서버에 멈출 생성이 없다');
     await h.advance(60_000);
     assert.equal(notices().length, 0);
+  } finally {
+    await h.done();
+  }
+});
+
+test('기다리는 중에 중단하면 호출부의 되돌리기(onUnsent)를 부른다 — 본문을 드래프트로 덮어쓰지 않는다', async () => {
+  const h = await mountHook();
+  try {
+    let restored = 0;
+    await h.run(() => { h.hook().sendChat('첨부와 함께', undefined, undefined, undefined, { onUnsent: () => { restored++; } }); });
+    await h.run(() => h.hook().abort());
+    assert.equal(restored, 1);
+    assert.equal(useAppStore.getState().inputDraft, '');
+    await h.advance(60_000);
+    assert.equal(restored, 1, '기다림 시간이 지나도 한 번 더 부르지 않는다');
+  } finally {
+    await h.done();
+  }
+});
+
+test('기다리는 중에 언마운트되면 보내지 않고 말풍선만 걷는다', async () => {
+  const h = await mountHook();
+  try {
+    const ws = FakeWebSocket.all[0];
+    let restored = 0;
+    await h.run(() => { h.hook().sendChat('떠나며 남긴 질문', undefined, undefined, undefined, { onUnsent: () => { restored++; } }); });
+    await h.unmount();
+    assert.equal(useAppStore.getState().isGenerating, false, '생성 중 표시를 푼다');
+    assert.equal(history().some((m) => m.role === 'user'), false, '대화에 보내지 않은 말풍선이 남지 않는다');
+    assert.equal(restored, 0, '되돌릴 입력창이 없다');
+    assert.equal(useAppStore.getState().inputDraft, '');
+    await h.advance(60_000);
+    assert.equal(notices().length, 0);
+    assert.equal(restored, 0);
+    await h.run(() => ws.open());
+    assert.equal(ws.chats().length, 0);
   } finally {
     await h.done();
   }

@@ -200,7 +200,7 @@ export function Composer() {
   const removeFile = (id: string) => setFiles((prev) => prev.filter((f) => f.id !== id));
   const removeImage = (id: string) => setImages((prev) => prev.filter((i) => i.id !== id));
 
-  // 보낸 메시지를 소켓이 끝내 열리지 않아 보내지 못했다(use-chat-socket onUnsent) — 그때의 본문·첨부를 입력창에 되돌린다.
+  // 보낸 메시지가 소켓이 열리기를 기다리다 보내지 않고 끝났다(시간 초과·그 사이 중단, use-chat-socket onUnsent) — 그때의 본문·첨부를 입력창에 되돌린다.
   // 그 사이 새로 쓴 글·붙인 첨부는 지우지 않고 되돌린 것 뒤에 잇는다(lib/composer-restore).
   const restoreUnsent = (sent: { text: string; files: AttachedFileUI[]; images: typeof images }) => {
     setText((current) => mergeRestoredText(sent.text, current));
