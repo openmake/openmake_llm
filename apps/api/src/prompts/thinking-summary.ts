@@ -3,7 +3,8 @@
  * @description thinking 요약 헤드라인 프롬프트 — 클로드 웹식 표시.
  *
  * 생각(내부 추론) 원문을 받아 "무엇을 했는지" 한 문장 과거형 헤드라인을 만든다.
- * 예: "근거리 이동 수단 선택지를 비교 검토했습니다"
+ * 예시 문장은 프롬프트에 넣지 않는다 — 생각이 짧으면 모델이 예시를 그대로 답한다(2026-12-02, 스킬 파일을 인용한 턴에
+ * "근거리 이동 수단…" 이 나왔다). 말투만 정한다.
  * 응답 언어(파이프라인 판정값)로 출력한다. 한국어 프롬프트에 "질문과 같은 언어" 규칙만 두면
  * 영어 질문에도 한국어 헤드라인이 나와(2026-09-14) 한국어 외 언어는 대상 언어를 명시한 영어 프롬프트를 쓴다.
  */
@@ -20,8 +21,8 @@ export function getThinkingSummaryMessages(
     if (language && language !== 'ko') {
         const target = LANGUAGE_DISPLAY_NAMES[language] ?? language;
         const tense = mode === 'progress'
-            ? '- One sentence in the present progressive, under 80 characters (e.g. "Comparing short-distance travel options")'
-            : '- One sentence in the past tense, under 80 characters (e.g. "Compared short-distance travel options")';
+            ? '- One sentence in the present progressive, under 80 characters'
+            : '- One sentence in the past tense, under 80 characters';
         return {
             system: [
                 "You summarize an AI's internal reasoning into a one-line headline.",
@@ -35,8 +36,8 @@ export function getThinkingSummaryMessages(
         };
     }
     const tense = mode === 'progress'
-        ? '- 현재진행형 서술 한 문장, 40자 이내 (예: "근거리 이동 수단 선택지를 비교하는 중입니다")'
-        : '- 정중한 과거형 서술 한 문장, 40자 이내 (예: "근거리 이동 수단 선택지를 비교 검토했습니다")';
+        ? '- 현재진행형 서술 한 문장, 40자 이내 ("…하는 중입니다" 로 끝맺음)'
+        : '- 정중한 과거형 서술 한 문장, 40자 이내 ("…했습니다" 로 끝맺음)';
     return {
         system: [
             '당신은 AI 의 내부 추론 과정을 한 줄 헤드라인으로 요약하는 도우미입니다.',

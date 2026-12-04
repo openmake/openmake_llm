@@ -27,7 +27,8 @@ const SCHEMA = `t_last_admin_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
 const CLEANUP_TABLES: Array<[string, string]> = [
     ['user_memories', 'user_id'], ['model_assignments', 'scope'],
     ['orchestrator_runs', 'user_id'], ['orchestrator_jobs', 'user_id'], ['external_connections', 'user_id'],
-    ['user_api_keys', 'user_id'], ['message_feedback', 'user_id'], ['research_sessions', 'user_id'],
+    ['user_api_keys', 'user_id'], ['message_feedback', 'user_id'], ['agent_feedback', 'user_id'], ['agent_usage_logs', 'user_id'],
+    ['research_sessions', 'user_id'],
     ['conversation_sessions', 'user_id'],
 ];
 
