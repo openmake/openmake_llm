@@ -15,7 +15,7 @@ const logger = createLogger('TokenBlacklist');
 export const BLACKLIST_REASONS = ['revoked', 'rotated'] as const;
 export type BlacklistReason = typeof BLACKLIST_REASONS[number];
 
-/** token_blacklist.reason 열 정의 — CREATE·ALTER 공용(db/init/002-schema.sql·legacy-schema.ts·마이그레이션 195 와 같은 값) */
+/** token_blacklist.reason 열 정의 — CREATE·ALTER 공용(db/init/002-schema.sql·마이그레이션 195 와 같은 값) */
 const REASON_COLUMN_SQL = "reason TEXT NOT NULL DEFAULT 'revoked'";
 
 /**

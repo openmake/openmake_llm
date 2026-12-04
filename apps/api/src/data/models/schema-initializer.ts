@@ -4,7 +4,7 @@
  * ============================================================
  *
  * unified-database.ts 에서 추출. 서버 시작 시 1회 실행:
- *   1. 002-schema.sql 파일 탐색 → 없으면 LEGACY_SCHEMA fallback
+ *   1. 002-schema.sql 파일 탐색 → 없으면 Fail-Fast(경로 목록을 담은 오류)
  *   2. 전체 스키마 적용 (CREATE TABLE IF NOT EXISTS)
  *   3. agent_usage_logs FK migration (ON DELETE SET NULL)
  *   4. pg_trgm 트라이그램 인덱스 생성 (확장 미지원 시 skip)
@@ -16,7 +16,6 @@ import * as path from 'path';
 import type { Pool } from 'pg';
 import { withRetry } from '../retry-wrapper';
 import { createLogger } from '../../utils/logger';
-import { LEGACY_SCHEMA } from './legacy-schema';
 import { parkedTaskCondition } from '../repositories/agent-task-repository';
 import { leaseOwner } from '../../config/lease-owner';
 import { claimableLeaseSql } from '../repositories/agent-task-lease-sql';
@@ -27,7 +26,9 @@ const SCHEMA_FILE_RELATIVE_PATH = 'db/init/002-schema.sql';
 
 /**
  * 002-schema.sql 파일 탐색 (cwd / __dirname 상대 경로 모두 시도).
- * 발견 실패 시 LEGACY_SCHEMA (inline) fallback.
+ * 못 찾으면 throw 한다 — 앱은 늘 레포 트리(db/init·db/migrations)와 함께 돈다(src·dist 모두 레포 루트의 db/ 로 풀린다).
+ * 예전 인라인 폴백(LEGACY_SCHEMA)은 baseline 과 어긋난 옛 스키마를 만들었고, 그런 환경에서는
+ * 바로 뒤 마이그레이션 디렉터리도 없어 부팅이 어차피 실패했다.
  */
 function getSchemaSql(): { schema: string; source: string } {
     const candidatePaths = [
@@ -48,8 +49,9 @@ function getSchemaSql(): { schema: string; source: string } {
         }
     }
 
-    logger.warn('Schema SQL file not found; falling back to LEGACY_SCHEMA');
-    return { schema: LEGACY_SCHEMA, source: 'inline:LEGACY_SCHEMA' };
+    throw new Error(
+        `Unable to locate baseline schema ${SCHEMA_FILE_RELATIVE_PATH}. Checked: ${candidatePaths.join(', ')}`
+    );
 }
 
 /**

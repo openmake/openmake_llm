@@ -46,7 +46,7 @@ function fmt(s: string, locale: string) {
   });
 }
 
-// 백엔드 audit_logs 스키마 (legacy-schema.ts): timestamp/action/user_id/
+// 백엔드 audit_logs 스키마 (db/init/002-schema.sql): timestamp/action/user_id/
 // resource_type/resource_id/details/ip_address/user_agent.
 // 주의: audit_logs 에는 severity·actor·target 컬럼이 없음 — UI 의 actor 는 user_id,
 // target 은 resource_type+resource_id 로 조립, severity 는 백엔드 미제공이라 'info' 고정.
