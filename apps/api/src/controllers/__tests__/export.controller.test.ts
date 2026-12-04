@@ -73,14 +73,23 @@ describe('export controller — user_memories', () => {
     });
 
     it('한 카테고리 조회가 실패하면 빈 배열로 계속하되 _meta 에 실패를 드러낸다', async () => {
-        armPool('custom_agents');
+        armPool('conversation_sessions');
         const res = await request(app).get('/api/users/me/export').expect(200);
         const body = JSON.parse(res.text);
-        expect(body.customAgents).toEqual([]);
-        expect(body._meta.failedCategories).toEqual(['custom_agents']);
+        expect(body.conversationSessions).toEqual([]);
+        expect(body._meta.failedCategories).toEqual(['conversation_sessions']);
         expect(body._meta.partial).toBe(true);
         // 다른 카테고리는 영향 없음
         expect(body.userMemories).toHaveLength(2);
+    });
+
+    it('쓰는 곳이 없는 옛 custom_agents 표는 조회하지 않는다', async () => {
+        armPool();
+        const res = await request(app).get('/api/users/me/export').expect(200);
+        const body = JSON.parse(res.text);
+        expect(query.mock.calls.some(([sql]) => String(sql).includes('custom_agents'))).toBe(false);
+        expect(body).not.toHaveProperty('customAgents');
+        expect(body._meta.counts).not.toHaveProperty('customAgents');
     });
 
     it('user_memories 조회 실패도 조용히 0 으로 위장되지 않는다', async () => {

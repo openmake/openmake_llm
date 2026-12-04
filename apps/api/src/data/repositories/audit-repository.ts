@@ -129,7 +129,6 @@ export class AuditRepository extends BaseRepository {
             UNION ALL SELECT 'api_usage', COUNT(*) FROM api_usage
             UNION ALL SELECT 'agent_usage_logs', COUNT(*) FROM agent_usage_logs
             UNION ALL SELECT 'agent_feedback', COUNT(*) FROM agent_feedback
-            UNION ALL SELECT 'custom_agents', COUNT(*) FROM custom_agents
             UNION ALL SELECT 'audit_logs', COUNT(*) FROM audit_logs
             UNION ALL SELECT 'alert_history', COUNT(*) FROM alert_history`
         );
