@@ -56,7 +56,7 @@ describe('openai-compat 사용자 쿼터 오류', () => {
     };
 
     it('토큰 한도 초과는 429 + Retry-After, OpenAI 형식 type·code', async () => {
-        const err = new QuotaExceededError('hourly', 1200, 1000);
+        const err = new QuotaExceededError('hourly', 1200, 1000, 1800);
         rejectWith(err);
         const res = await send(false);
         expect(res.status).toBe(429);
@@ -67,7 +67,7 @@ describe('openai-compat 사용자 쿼터 오류', () => {
     });
 
     it('비용 예산 초과는 429 insufficient_quota · 문구의 단위는 토큰이 아니라 USD micros', async () => {
-        rejectWith(new QuotaExceededError('cost_monthly', 2_000_000, 1_000_000));
+        rejectWith(new QuotaExceededError('cost_monthly', 2_000_000, 1_000_000, 1_000_000));
         const res = await send(false);
         expect(res.status).toBe(429);
         expect(res.body.error).toMatchObject({ type: 'insufficient_quota', code: 'insufficient_quota' });
@@ -86,7 +86,7 @@ describe('openai-compat 사용자 쿼터 오류', () => {
     });
 
     it('스트리밍은 헤더가 이미 나가 200 이지만 오류 이벤트에 type·code 를 싣는다', async () => {
-        const err = new QuotaExceededError('weekly', 5000, 4000);
+        const err = new QuotaExceededError('weekly', 5000, 4000, 400_000);
         rejectWith(err);
         const res = await send(true);
         expect(res.status).toBe(200);

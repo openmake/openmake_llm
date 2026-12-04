@@ -60,7 +60,7 @@ describe('POST /api/chat/stream — ProviderError → SSE code', () => {
     });
 
     it('사용자 쿼터 초과는 code RATE_LIMITED 와 status 429 를 이벤트로 내보낸다', async () => {
-        const quotaErr = new QuotaExceededError('hourly', 1200, 1000);
+        const quotaErr = new QuotaExceededError('hourly', 1200, 1000, 1800);
         spy = jest.spyOn(ChatRequestHandler, 'processChat').mockRejectedValue(quotaErr);
         expect(await invoke()).toEqual([{
             error: quotaErr.message,

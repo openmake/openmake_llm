@@ -100,7 +100,7 @@ describe('handleRawCompletion', () => {
     });
 
     test('로컬 모델의 사용자 쿼터 초과는 502 가 아니라 429 + Retry-After', async () => {
-        const err = new QuotaExceededError('hourly', 1200, 1000);
+        const err = new QuotaExceededError('hourly', 1200, 1000, 1800);
         localChat.mockRejectedValue(err);
         const r = await request(appWith('11')).post('/v1/chat/completions')
             .send({ model: 'retired-chat-model', messages: [{ role: 'user', content: 'hi' }] });
@@ -116,7 +116,7 @@ describe('handleRawCompletion', () => {
         expect(r.status).toBe(503);
         expect(r.body.error.code).toBe('quota_unavailable');
 
-        localChat.mockRejectedValue(new QuotaExceededError('weekly', 10, 5));
+        localChat.mockRejectedValue(new QuotaExceededError('weekly', 10, 5, 400_000));
         const s = await request(appWith('11')).post('/v1/chat/completions')
             .send({ model: 'retired-chat-model', messages: [{ role: 'user', content: 'hi' }], stream: true });
         const events = s.text.split('\n\n').filter((l) => l.startsWith('data: ')).map((l) => l.slice(6));

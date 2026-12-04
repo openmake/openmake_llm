@@ -92,7 +92,7 @@ describe('sendChatError — QuotaExceededError', () => {
     it('다듬은 안내 문구와 기존 필드(errorType·retryAfter·approvalRequestId)를 보낸다', () => {
         const out = jest.fn();
         const log = { warn: jest.fn(), error: jest.fn() } as unknown as ReturnType<typeof createLogger>;
-        const err = new QuotaExceededError('hourly', 1200, 1000);
+        const err = new QuotaExceededError('hourly', 1200, 1000, 1800);
         err.approvalRequestId = 'req-1';
         sendChatError(err, {
             out, log, userLang: 'ko', validSessionId: undefined, message: 'hi',

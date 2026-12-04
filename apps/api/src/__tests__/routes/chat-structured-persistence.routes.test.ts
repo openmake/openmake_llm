@@ -102,7 +102,7 @@ describe('POST /api/chat/structured — 대화 기록 영속화', () => {
 
     it('사용자 쿼터 초과는 429 RATE_LIMITED 와 Retry-After 로 응답한다', async () => {
         const { QuotaExceededError } = await import('../../errors/quota-exceeded.error');
-        const quotaErr = new QuotaExceededError('hourly', 1200, 1000);
+        const quotaErr = new QuotaExceededError('hourly', 1200, 1000, 1800);
         composeStructuredAnswer.mockRejectedValue(quotaErr);
 
         const res = await post({ message: '안녕', anonSessionId: 'anon-xyz' });
