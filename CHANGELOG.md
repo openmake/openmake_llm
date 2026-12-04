@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.161.9](https://github.com/openmake/openmake_llm/compare/v1.161.8...v1.161.9) (2026-12-04)
+
+
+### 🐛 버그 수정
+
+* **web:** 대화 조회가 실패하면 이전 대화로 되돌린다 ([1aa0395](https://github.com/openmake/openmake_llm/commit/1aa0395d50100cc25da2f8a7698a0e8fc0fe8236))
+
+
+### ♻️ 리팩터링
+
+* **agents:** 결과가 늘 0 인 A/B 테스트 라우트를 지운다 ([5b1a5a3](https://github.com/openmake/openmake_llm/commit/5b1a5a3a38c9a5a4c0ff42e0a66cc0f42ddfc388))
+
 ## [1.161.8](https://github.com/openmake/openmake_llm/compare/v1.161.7...v1.161.8) (2026-12-04)
 
 
@@ -54,6 +66,8 @@
 ### 🐛 버그 수정
 
 * Kakao Map 내장 모듈 제거 ([2cc36c1](https://github.com/openmake/openmake_llm/commit/2cc36c180575217007c361711d14e1f066205226))
+* superpowers 마켓플레이스의 이전 훅 경고를 갱신 ([0d1d156](https://github.com/openmake/openmake_llm/commit/0d1d1562bf285ffeb76ce5e67f46b127627f4a8b))
+* superpowers 시작 훅을 스킬 자동 적용에 연결 ([ad58422](https://github.com/openmake/openmake_llm/commit/ad58422b6fd344c4d85682301cf4f783b97bc8fc))
 
 ## [1.161.2](https://github.com/openmake/openmake_llm/compare/v1.161.1...v1.161.2) (2026-12-03)
 
