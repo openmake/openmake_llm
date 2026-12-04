@@ -893,8 +893,10 @@ export function useChatSocket() {
     ): boolean => {
       const s = useAppStore.getState();
       const hasFiles = Array.isArray(files) && files.length > 0;
-      // 텍스트가 비어도 첨부 파일만으로 전송 가능
-      if ((!message.trim() && !hasFiles) || s.isGenerating) return false;
+      const hasImages = Array.isArray(images) && images.length > 0;
+      // 텍스트가 비어도 첨부(파일·이미지)만으로 전송 가능 — 서버(ws-chat-handler)도 본문·이미지·파일 중 하나만 있으면 받는다.
+      // 종전엔 이미지를 세지 않아, 컴포저 전송 버튼은 켜졌는데 이미지만 붙인 메시지가 나가지 않았다.
+      if ((!message.trim() && !hasFiles && !hasImages) || s.isGenerating) return false;
 
       // 소켓이 OPEN 이 아니면 send() 가 payload 를 조용히 폐기(CLOSED)하거나 throw(CONNECTING)한다.
       // 그대로 보내지 않고, 아래에서 만든 요청을 들고 있다가 열리면 보낸다(pendingSendRef) — 종전엔 안내만 붙이고

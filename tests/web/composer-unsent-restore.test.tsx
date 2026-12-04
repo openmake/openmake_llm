@@ -4,6 +4,7 @@
  *  - 기다리는 동안 입력창에 새로 쓴 글·붙인 첨부는 지우지 않는다 — 되돌린 것(먼저 쓴 것)이 앞, 새 것이 뒤.
  *  - 시간 초과만이 아니라 기다리는 중에 중단(Stop)해도 같다 — 말풍선을 걷고 입력창에 되돌린다(끊김 안내는 없다).
  *  - 기다리는 중에 컴포저가 사라지면(페이지 이동) 보내지 않은 말풍선만 걷는다 — 되돌릴 입력창이 없다.
+ *  - 이미지만 붙인 메시지도 보낸다(종전엔 전송 버튼은 켜졌는데 나가지 않았다) — 끝내 열리지 않으면 이미지가 돌아온다.
  *  - 바꾼 전송 흐름이 일반 전송·후속 대기열·재생성·새 대화를 바꾸지 않는다.
  */
 import './dom-before-react';
@@ -375,5 +376,28 @@ test('기다리는 중에 컴포저가 사라지면(페이지 이동) 보내지 
     assert.equal(h.textarea().value, '');
     assert.deepEqual(h.chips(), []);
     assert.deepEqual(history(), []);
+  });
+});
+
+test('이미지만 붙여도 보낸다 — 끝내 열리지 않으면 이미지가 입력창에 돌아오고, 열리면 그대로 나간다', async () => {
+  await withComposer(async (h) => {
+    await h.attach(h.file('photo.png', 'png-bytes', 'image/png'));
+    await h.send();
+    assert.equal(useAppStore.getState().isGenerating, true, '본문 없이 이미지만으로도 보낸다(열리기를 기다린다)');
+    assert.deepEqual(h.chips(), [], '보낸 순간에는 입력을 비운다');
+
+    await h.view.until(() => notices().length === 1, '끊김 안내');
+    assert.deepEqual(h.chips(), [removeLabel('photo.png')], '이미지가 돌아온다');
+    assert.equal(h.textarea().value, '');
+
+    await act(async () => h.ws().open());
+    await h.send();
+    const [chat] = h.ws().chats();
+    assert.equal(chat.message, '');
+    assert.equal((chat.images as string[]).length, 1);
+    assert.match((chat.images as string[])[0], /^data:image\/png;base64,/);
+    assert.deepEqual(h.chips(), []);
+    const sentBubble = history().find((m) => m.role === 'user');
+    assert.equal(sentBubble?.images?.length, 1, '보낸 메시지에 이미지가 실린다');
   });
 });
