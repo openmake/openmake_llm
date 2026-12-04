@@ -404,6 +404,7 @@
     "mediaDownload": "下载",
     "loadExternalImage": "加载外部图片",
     "externalImageHost": "来自 {host} 的图片",
+    "attachedImageAlt": "{count, plural, =1 {附加的图片} other {附加的图片 {index}/{count}}}",
     "reportBuilding": "正在生成报告…",
     "reportData": "报告数据",
     "reasoningLabel": "思考过程",

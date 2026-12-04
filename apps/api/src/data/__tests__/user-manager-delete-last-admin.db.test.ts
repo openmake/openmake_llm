@@ -27,7 +27,8 @@ const SCHEMA = `t_last_admin_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
 const CLEANUP_TABLES: Array<[string, string]> = [
     ['user_memories', 'user_id'], ['model_assignments', 'scope'],
     ['orchestrator_runs', 'user_id'], ['orchestrator_jobs', 'user_id'], ['external_connections', 'user_id'],
-    ['user_api_keys', 'user_id'], ['message_feedback', 'user_id'], ['research_sessions', 'user_id'],
+    ['user_api_keys', 'user_id'], ['message_feedback', 'user_id'], ['agent_feedback', 'user_id'], ['agent_usage_logs', 'user_id'],
+    ['research_sessions', 'user_id'],
     ['conversation_sessions', 'user_id'],
 ];
 
@@ -51,6 +52,10 @@ describeOrSkip('UserManager.deleteUser — 마지막 활성 관리자 동시 삭
             created_at TIMESTAMPTZ DEFAULT NOW(), updated_at TIMESTAMPTZ DEFAULT NOW(),
             last_login TIMESTAMPTZ, is_active BOOLEAN DEFAULT TRUE, tokens_valid_after TIMESTAMPTZ)`);
         for (const [table, col] of CLEANUP_TABLES) await admin.query(`CREATE TABLE ${SCHEMA}.${table} (${col} TEXT)`);
+        // 삭제 대신 삭제 표시하는 표 — 조건 열·표시 열·돌려받는 파일명(COMMIT 뒤 디스크에서 지운다)
+        await admin.query(`CREATE TABLE ${SCHEMA}.generated_artifacts (file_name TEXT, owner_user_id TEXT, deleted_at TIMESTAMPTZ)`);
+        // 예약 리포트 게시 slug 를 모으는 표(사용자 행과 함께 CASCADE 로 지워지기 전에 읽는다)
+        await admin.query(`CREATE TABLE ${SCHEMA}.agent_task_schedules (user_id TEXT, publish_slug TEXT)`);
 
         pool = new Pool({ connectionString: CONN, max: 4, options: `-c search_path=${SCHEMA}` });
         (getPool as jest.Mock).mockReturnValue(pool);

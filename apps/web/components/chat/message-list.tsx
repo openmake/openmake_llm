@@ -24,6 +24,7 @@ import { LiveSubagentPanel } from "@/components/agent-tasks/subagent-panel";
 import { Markdown } from "./markdown";
 import { StructuredAnswer } from "./structured-answer";
 import { ServedModelBadge } from "./served-model-badge";
+import { UserMessageImages, bubbleImages } from "./user-message-images";
 import { ToolCallCards } from "./tool-call-cards";
 import { ChatApprovalCards } from "./chat-approval-card";
 import { McpResourceCard, decodeMcpResources } from "@/components/chat/mcp-resource-card";
@@ -233,6 +234,27 @@ function ArtifactBuilding() {
       <FileCode2 className="h-4 w-4 animate-pulse text-accent" />
       {t("artifactBuilding")}
     </span>
+  );
+}
+
+/**
+ * user 메시지 — 붙인 이미지 썸네일(있으면) 아래에 본문 말풍선.
+ * 이미지만 보낸 메시지는 빈 말풍선 없이 썸네일만 그린다. 그릴 이미지도 없으면(다시 연 대화 — 서버가 이미지를
+ * 저장하지 않는다) 종전처럼 본문 말풍선을 그린다.
+ */
+function UserMessage({ content, images }: { content: string; images?: string[] }) {
+  const shown = bubbleImages(images);
+  return (
+    <div className="flex justify-end">
+      <div className="flex max-w-[80%] flex-col items-end gap-1.5">
+        {shown.length > 0 && <UserMessageImages images={shown} />}
+        {(content.trim().length > 0 || shown.length === 0) && (
+          <div className="max-w-full whitespace-pre-wrap break-words rounded-2xl rounded-tr-sm bg-accent-soft px-4 py-2.5 text-sm text-fg">
+            {content}
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -937,11 +959,7 @@ export function MessageList() {
       <StreamStatusAnnouncer />
       {chatHistory.map((m, i) =>
         m.role === "user" ? (
-          <div key={i} className="flex justify-end">
-            <div className="max-w-[80%] whitespace-pre-wrap break-words rounded-2xl rounded-tr-sm bg-accent-soft px-4 py-2.5 text-sm text-fg">
-              {m.content}
-            </div>
-          </div>
+          <UserMessage key={i} content={m.content} images={m.images} />
         ) : m.role === "system" ? (
           <SystemMessage key={i} content={m.content} />
         ) : (

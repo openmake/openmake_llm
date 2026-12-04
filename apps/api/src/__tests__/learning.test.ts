@@ -332,6 +332,21 @@ describe('AgentLearningSystem', () => {
     // getFeedbacks
     // ----------------------------------------------------------
 
+    describe('forgetUser()', () => {
+        test('그 사용자의 피드백만 메모리에서 빼고 뺀 수를 돌려준다(게스트·다른 사용자는 남는다)', () => {
+            injectFeedbacks(system, [
+                makeFeedback({ userId: 'gone', query: '지울 질문 1' }),
+                makeFeedback({ userId: 'stay', query: '남을 질문' }),
+                makeFeedback({ userId: 'gone', query: '지울 질문 2', rating: 1, comment: '틀림' }),
+                makeFeedback({ query: '게스트 질문' }),
+            ]);
+            expect(system.forgetUser('gone')).toBe(2);
+            expect(system.getFeedbacks().map(f => f.query).sort()).toEqual(['게스트 질문', '남을 질문']);
+            expect(system.analyzeFailurePatterns('test-agent')).toEqual([]);
+            expect(system.forgetUser('gone')).toBe(0);
+        });
+    });
+
     describe('getFeedbacks()', () => {
         test('agentId 없으면 전체 피드백 반환', () => {
             injectFeedbacks(system, [

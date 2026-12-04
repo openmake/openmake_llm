@@ -173,7 +173,7 @@ public extension WsChatRequest {
             client: .ios,
             // 멱등 키(140) — 재전송돼도 서버가 같은 요청으로 판정한다.
             clientRequestID: UUID().uuidString,
-            // add-on 컨텍스트 참조(웹 컴포저의 노트북 선택 등) — iOS 는 선택 UI 가 없어 보내지 않는다.
+            // add-on 컨텍스트 참조(add-on id → 참조, 웹은 add-on 이 컴포저에 등록한 컨텍스트 선택기로 고른다) — iOS 는 선택 UI 가 없어 보내지 않는다.
             contextRefs: nil,
             enabledTools: nil,
             files: files,
@@ -186,7 +186,6 @@ public extension WsChatRequest {
             model: model,
             // 채팅 모드(add-on id → true)
             modes: modes,
-            notebook: nil,
             saveHistory: saveHistory,
             sessionID: sessionId,
             // 클라이언트 지정 스트림 ID(정확한 재개용) — iOS 는 쓰지 않아 보내지 않는다(서버가 UUID 를 발급).

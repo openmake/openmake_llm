@@ -21,7 +21,7 @@ import {
 } from './language-policy';
 import type { PromptMetadata } from './context-types';
 import { LANGUAGE_THRESHOLDS } from '../config/runtime-limits';
-import { KNOWLEDGE_CUTOFF } from '../config/knowledge-cutoff';
+import { knowledgeCutoffFor } from '../config/knowledge-cutoff';
 
 /**
  * 기본 어시스턴트 프롬프트 빌더
@@ -146,7 +146,8 @@ export function createDynamicMetadata(
 
     return {
         currentDate: now.toISOString().split('T')[0],
-        knowledgeCutoff: KNOWLEDGE_CUTOFF[detectedLanguage.resolvedLanguage === 'ko' ? 'ko' : 'en'],
+        // 표기는 판정 언어를 따른다 — 기반 프롬프트(buildBasePrompt)와 같이 표기가 없는 언어는 영어
+        knowledgeCutoff: knowledgeCutoffFor(detectedLanguage.resolvedLanguage),
         userLanguage: detectedLanguage.resolvedLanguage
     };
 }

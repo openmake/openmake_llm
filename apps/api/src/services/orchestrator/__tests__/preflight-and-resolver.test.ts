@@ -5,8 +5,8 @@ jest.mock('../../../config/capabilities', () => ({ ...jest.requireActual('../../
 jest.mock('../../../data/models/unified-database', () => ({ getPool: () => ({}) }));
 const quota = { exceeded: false };
 jest.mock('../../../llm/user-quota', () => ({
-    checkUserQuota: async () => { if (quota.exceeded) { const { QuotaExceededError } = jest.requireActual('../../../errors/quota-exceeded.error'); throw new QuotaExceededError('hourly', 10, 5); } },
-    reserveUserQuota: async () => { if (quota.exceeded) { const { QuotaExceededError } = jest.requireActual('../../../errors/quota-exceeded.error'); throw new QuotaExceededError('hourly', 10, 5); } return null; },
+    checkUserQuota: async () => { if (quota.exceeded) { const { QuotaExceededError } = jest.requireActual('../../../errors/quota-exceeded.error'); throw new QuotaExceededError('hourly', 10, 5, 1800); } },
+    reserveUserQuota: async () => { if (quota.exceeded) { const { QuotaExceededError } = jest.requireActual('../../../errors/quota-exceeded.error'); throw new QuotaExceededError('hourly', 10, 5, 1800); } return null; },
     settleUserQuota: async () => undefined,
     recordUserUsage: async () => undefined,
 }));

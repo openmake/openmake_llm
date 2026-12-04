@@ -62,3 +62,24 @@ export async function publishScheduleOutput(
     logger.info(`[Publish] 게시 완료: ${url} (${html.length} bytes, 보관본 ${dated})`);
     return url;
 }
+
+/**
+ * 게시본 디렉토리(<루트>/<slug>/)를 통째로 지운다 — 계정 삭제 때 그 사용자의 공개 게시본을 거둔다.
+ * slug 는 게시와 같은 규칙(SLUG_RE)으로만 받고, 루트 바로 아래의 실제 디렉토리만 지운다(심링크는 따라가지 않는다 —
+ * 다른 slug·루트 밖을 가리킬 수 있다). 없으면 false, 규칙 위반은 throw(호출자가 로그).
+ */
+export async function removePublishedScheduleOutput(slug: string): Promise<boolean> {
+    if (!SLUG_RE.test(slug)) throw new Error(`잘못된 게시 slug: ${slug}`);
+    const dir = path.join(AGENT_TASK_LIMITS.SCHEDULE_PUBLISH_DIR, slug);
+    let st: Awaited<ReturnType<typeof fs.lstat>>;
+    try {
+        st = await fs.lstat(dir);
+    } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'ENOENT') return false;
+        throw err;
+    }
+    if (!st.isDirectory()) throw new Error(`게시 slug 가 실제 디렉토리가 아닙니다(심링크 등): ${slug}`);
+    await fs.rm(dir, { recursive: true, force: true });
+    logger.info(`[Publish] 게시본 삭제: ${AGENT_TASK_LIMITS.SCHEDULE_PUBLISH_URL_PREFIX}/${slug}/`);
+    return true;
+}
