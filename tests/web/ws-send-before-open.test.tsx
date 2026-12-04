@@ -8,6 +8,8 @@
  *  - 기다리는 중에 대화를 지우면 그 메시지는 보내지 않는다.
  *  - 기다리는 중에 훅(컴포저)이 언마운트되면 보내지 않고 말풍선만 걷는다(되돌릴 입력창이 없다).
  *  - 재생성(failIfDisconnected)은 기다리지 않고 종전처럼 바로 실패한다(호출부가 대화를 원복한다).
+ *  - 기다리는 중에 세션이 복원되면 생성 중이라 재핸드셰이크를 미룬다 — 보내지 않고 끝나면(중단·시간 초과·대화 지우기)
+ *    미뤄 둔 재핸드셰이크를 바로 한다(다음 답변이 끝날 때까지 밀리면 다시 보낸 메시지가 옛 인증 소켓으로 나간다).
  *  - 생성 중에 끊겨 이어받을 답변이 있으면 기다리지 않는다 — resume 과 함께 나가면 서버가 그 답변을 끊고 화면이 섞인다.
  *    종전처럼 안내하고, 컴포저는 보내지 못한 입력을 그대로 둔다.
  */
@@ -23,6 +25,8 @@ import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared
 import { PathnameContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime';
 import ko from '../../apps/web/messages/ko.json';
 import { Composer } from '../../apps/web/components/chat/composer';
+import { AUTH_RESTORED_EVENT } from '../../apps/web/lib/auth-sync';
+import { CLIENT_TIMING } from '../../apps/web/lib/config';
 import { useChatSocket } from '../../apps/web/lib/use-chat-socket';
 import { useAppStore } from '../../apps/web/lib/store';
 import { mount, ok } from './install-harness';
@@ -260,6 +264,30 @@ test('기다리는 중에 대화를 지우면 보내지 않고, 다음 답변을
     await h.done();
   }
 });
+
+for (const end of ['중단', '시간 초과', '대화 지우기'] as const) {
+  test(`기다리는 중에 미뤄 둔 재핸드셰이크(세션 복원)는 보내지 않고 끝나면(${end}) 바로 한다`, async () => {
+    const h = await mountHook();
+    try {
+      const handshake = FakeWebSocket.all[0]; // 세션이 복원되기 전에 연 핸드셰이크
+      await h.run(() => { h.hook().sendChat('세션 복원 중 질문'); });
+      await h.run(() => { window.dispatchEvent(new window.Event(AUTH_RESTORED_EVENT)); });
+      assert.equal(handshake.readyState, 0, '생성 중이라 재핸드셰이크를 미룬다');
+
+      if (end === '중단') await h.run(() => h.hook().abort());
+      else if (end === '시간 초과') await h.advance(CLIENT_TIMING.WS_SEND_WAIT_MS);
+      else await h.run(() => useAppStore.getState().clearChat());
+      assert.equal(handshake.readyState, 3, '보내지 않았으니 끊을 답변이 없다 — 미뤄 둔 재핸드셰이크를 지금 한다');
+      await h.advance(CLIENT_TIMING.WS_RECONNECT_BASE_MS);
+      assert.equal(FakeWebSocket.all.length, 2, '새 핸드셰이크를 연다');
+      const fresh = FakeWebSocket.all[1];
+      await h.run(() => fresh.open());
+      assert.equal(fresh.chats().length, 0, '거둔 메시지는 보내지 않는다');
+    } finally {
+      await h.done();
+    }
+  });
+}
 
 test('재생성(failIfDisconnected)은 기다리지 않고 바로 실패한다', async () => {
   const h = await mountHook();
