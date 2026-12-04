@@ -404,6 +404,7 @@
     "mediaDownload": "Download",
     "loadExternalImage": "Load external image",
     "externalImageHost": "Image from {host}",
+    "attachedImageAlt": "{count, plural, =1 {Attached image} other {Attached image {index} of {count}}}",
     "reportBuilding": "Building report…",
     "reportData": "Report data",
     "reasoningLabel": "Reasoning",

@@ -404,6 +404,7 @@
     "mediaDownload": "다운로드",
     "loadExternalImage": "외부 이미지 불러오기",
     "externalImageHost": "{host} 의 이미지",
+    "attachedImageAlt": "{count, plural, =1 {첨부한 이미지} other {첨부한 이미지 {index}/{count}}}",
     "reportBuilding": "보고서 생성 중…",
     "reportData": "보고서 데이터",
     "reasoningLabel": "생각 과정",
