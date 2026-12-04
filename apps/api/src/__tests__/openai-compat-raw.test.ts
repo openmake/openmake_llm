@@ -18,8 +18,16 @@ jest.mock('../llm/client', () => ({ createClient: () => ({ chat: localChat }) })
 const repo = { getByUserAndProvider: jest.fn(), decryptKey: jest.fn() };
 jest.mock('../data/repositories/external-keys-repo', () => ({ ExternalKeysRepository: function () { return repo; } }));
 jest.mock('../data/models/unified-database', () => ({ getPool: () => ({}) }));
+// 스트리밍 헤더 전 쿼터 검사(예약 없음) — 판정 자체는 user-quota-assert-available 시험
+const assertQuota = jest.fn(async (..._a: unknown[]): Promise<void> => undefined);
+jest.mock('../llm/user-quota', () => ({
+    ...jest.requireActual('../llm/user-quota'),
+    assertUserQuotaAvailable: (...a: unknown[]) => assertQuota(...a),
+}));
 
 import { handleRawCompletion, isRawRequest, resolveRawTarget, toChatMessages } from '../routes/openai-compat-raw';
+import { QuotaExceededError } from '../errors/quota-exceeded.error';
+import { QuotaUnavailableError } from '../errors/quota-unavailable.error';
 
 function appWith(userId: string | null) {
     const app = express();
@@ -52,6 +60,7 @@ describe('raw 판정·해석', () => {
 describe('handleRawCompletion', () => {
     beforeEach(() => {
         streamChat.mockReset(); localChat.mockReset();
+        assertQuota.mockReset(); assertQuota.mockResolvedValue(undefined);
         repo.getByUserAndProvider.mockResolvedValue({ providerId: 'hasa', authMethod: 'api_key' });
         repo.decryptKey.mockResolvedValue('sk-plain');
     });
@@ -95,6 +104,54 @@ describe('handleRawCompletion', () => {
             .send({ model: 'hasa:solar-open-100b', messages: [{ role: 'user', content: 'hi' }] });
         expect(r.status).toBe(502);
         expect(r.body.error.message).toContain('upstream 404');
+    });
+
+    test('로컬 모델의 사용자 쿼터 초과는 502 가 아니라 429 + Retry-After', async () => {
+        const err = new QuotaExceededError('hourly', 1200, 1000, 1800);
+        localChat.mockRejectedValue(err);
+        const r = await request(appWith('11')).post('/v1/chat/completions')
+            .send({ model: 'retired-chat-model', messages: [{ role: 'user', content: 'hi' }] });
+        expect(r.status).toBe(429);
+        expect(r.headers['retry-after']).toBe(String(err.retryAfterSeconds));
+        expect(r.body).toEqual({ error: { message: err.message, type: 'tokens', code: 'rate_limit_exceeded' } });
+    });
+
+    test('쿼터 저장소 장애는 503, 스트리밍 쿼터 초과는 오류 이벤트에 type·code', async () => {
+        localChat.mockRejectedValue(new QuotaUnavailableError());
+        const r = await request(appWith('11')).post('/v1/chat/completions')
+            .send({ model: 'retired-chat-model', messages: [{ role: 'user', content: 'hi' }] });
+        expect(r.status).toBe(503);
+        expect(r.body.error.code).toBe('quota_unavailable');
+
+        localChat.mockRejectedValue(new QuotaExceededError('weekly', 10, 5, 400_000));
+        const s = await request(appWith('11')).post('/v1/chat/completions')
+            .send({ model: 'retired-chat-model', messages: [{ role: 'user', content: 'hi' }], stream: true });
+        const events = s.text.split('\n\n').filter((l) => l.startsWith('data: ')).map((l) => l.slice(6));
+        expect(events[events.length - 1]).toBe('[DONE]');
+        expect(JSON.parse(events[events.length - 2]).error).toMatchObject({ type: 'tokens', code: 'rate_limit_exceeded' });
+    });
+
+    test('스트리밍 + 로컬: 이미 소진된 한도는 SSE 헤더 전에 429, 모델을 부르지 않는다', async () => {
+        assertQuota.mockRejectedValue(new QuotaExceededError('hourly', 1000, 1000, 900));
+        const r = await request(appWith('11')).post('/v1/chat/completions')
+            .send({ model: 'retired-chat-model', messages: [{ role: 'user', content: 'hi' }], stream: true });
+        expect(r.status).toBe(429);
+        expect(r.headers['content-type']).toMatch(/application\/json/);
+        expect(r.headers['retry-after']).toBe('900');
+        expect(assertQuota).toHaveBeenCalledWith('11', expect.any(Number));
+        expect(localChat).not.toHaveBeenCalled();
+    });
+
+    test('헤더 전 검사는 스트리밍 + 로컬 + 인증 사용자만 — 외부·비스트리밍·비인증은 검사하지 않는다', async () => {
+        streamChat.mockResolvedValue({ content: 'x', usage: {}, finishReason: 'stop' });
+        localChat.mockResolvedValue({ role: 'assistant', content: 'x', metrics: {} });
+        await request(appWith('11')).post('/v1/chat/completions')
+            .send({ model: 'hasa:solar-open-100b', messages: [{ role: 'user', content: 'hi' }], stream: true });
+        await request(appWith('11')).post('/v1/chat/completions')
+            .send({ model: 'retired-chat-model', messages: [{ role: 'user', content: 'hi' }] });
+        await request(appWith(null)).post('/v1/chat/completions')
+            .send({ model: 'retired-chat-model', messages: [{ role: 'user', content: 'hi' }], stream: true });
+        expect(assertQuota).not.toHaveBeenCalled();
     });
 
     test('로컬 모델: LLMClient.chat 직접 호출, 도구 호출은 OpenAI 형식', async () => {
