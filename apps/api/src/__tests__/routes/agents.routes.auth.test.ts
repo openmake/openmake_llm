@@ -1,5 +1,5 @@
 /**
- * agents.routes — 분석·A/B 라우트 관리자 전용, 에이전트 단건 조회 소유권 확인 (인증 보강, 2026-11-07 점검).
+ * agents.routes — 분석 라우트 관리자 전용, 에이전트 단건 조회 소유권 확인 (인증 보강, 2026-11-07 점검).
  */
 import express from 'express';
 import request from 'supertest';
@@ -49,9 +49,6 @@ const CUSTOM_AGENTS: Record<string, { id: string; name: string; description: str
 jest.mock('../../agents/custom-builder', () => ({
     getCustomAgentBuilder: () => ({
         getCustomAgent: (id: string) => CUSTOM_AGENTS[id],
-        startABTest: () => ({ id: 't1' }),
-        getAllABTests: () => [],
-        getABTestResult: (id: string) => (id === 't1' ? { id: 't1' } : undefined),
     }),
 }));
 
@@ -65,8 +62,6 @@ const ADMIN_GETS = [
     '/api/agents/a1/quality',
     '/api/agents/a1/failures',
     '/api/agents/a1/improvements',
-    '/api/agents/abtest',
-    '/api/agents/abtest/t1',
 ];
 
 describe('agents.routes 인증·권한', () => {
@@ -102,11 +97,12 @@ describe('agents.routes 인증·권한', () => {
         });
     });
 
-    test('POST /abtest/start — 일반 사용자 403, 관리자 201', async () => {
-        const body = { agentA: 'a', agentB: 'b' };
-        expect((await request(app).post('/api/agents/abtest/start').send(body)).status).toBe(401);
-        expect((await request(app).post('/api/agents/abtest/start').set('x-test-user', 'u1').send(body)).status).toBe(403);
-        expect((await request(app).post('/api/agents/abtest/start').set('x-test-user', 'adm').set('x-test-role', 'admin').send(body)).status).toBe(201);
+    // A/B 테스트 라우트는 결과를 기록하는 곳이 없어 늘 0 이라 지웠다 — 관리자에게도 없다.
+    test('A/B 테스트 라우트는 없다 (관리자도 404)', async () => {
+        const admin = (r: request.Test) => r.set('x-test-user', 'adm').set('x-test-role', 'admin');
+        expect((await admin(request(app).post('/api/agents/abtest/start')).send({ agentA: 'a', agentB: 'b' })).status).toBe(404);
+        expect((await admin(request(app).get('/api/agents/abtest'))).status).toBe(404);
+        expect((await admin(request(app).get('/api/agents/abtest/t1'))).status).toBe(404);
     });
 
     describe('GET /:id 소유권', () => {

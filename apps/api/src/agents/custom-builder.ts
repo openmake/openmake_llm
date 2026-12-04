@@ -1,12 +1,12 @@
 /**
  * ============================================================
- * Custom Agent Builder - 커스텀 에이전트 조회, A/B 테스트
+ * Custom Agent Builder - 커스텀 에이전트 조회
  * ============================================================
  *
  * 부팅 시 `custom_agents` 테이블을 메모리로 읽어 두고 `GET /api/agents/:id` 가 시스템 에이전트에 없는 id 를
- * 여기서 찾는다. A/B 테스트는 메모리에만 두는 시작·조회 API 다(관리자).
+ * 여기서 찾는다.
  *
- * 생성·수정·삭제·복제와 프롬프트 파일 저장, A/B 결과 기록·완료 메서드는 호출처가 없어 지웠다 —
+ * 생성·수정·삭제·복제와 프롬프트 파일 저장은 호출처가 없어, A/B 테스트는 결과를 기록하는 곳이 없어 지웠다 —
  * 사용자 정의 에이전트는 `user_agents`(Custom Agent, `chat/execution-plan-builder.ts`)가 맡는다.
  *
  * @module agents/custom-builder
@@ -37,31 +37,6 @@ interface CustomAgentConfig {
 }
 
 /**
- * A/B 테스트 결과 인터페이스
- * 두 에이전트 간 성능 비교 결과를 저장합니다.
- */
-interface ABTestResult {
-    testId: string;
-    agentA: string;
-    agentB: string;
-    totalQueries: number;
-    results: {
-        agentAWins: number;
-        agentBWins: number;
-        ties: number;
-    };
-    metrics: {
-        agentAAvgTime: number;
-        agentBAvgTime: number;
-        agentAAvgRating: number;
-        agentBAvgRating: number;
-    };
-    winner: 'A' | 'B' | 'tie';
-    startedAt: Date;
-    completedAt?: Date;
-}
-
-/**
  * 커스텀 에이전트 빌더 클래스
  *
  * 싱글톤 패턴으로 getCustomAgentBuilder()를 통해 인스턴스에 접근합니다.
@@ -70,7 +45,6 @@ interface ABTestResult {
  */
 class CustomAgentBuilder {
     private customAgents: Map<string, CustomAgentConfig> = new Map();
-    private abTests: Map<string, ABTestResult> = new Map();
 
     constructor() {
         this.loadFromDB().catch((err: unknown) => logger.error('Failed to load custom agents from DB:', err));
@@ -119,56 +93,10 @@ class CustomAgentBuilder {
     }
 
     /**
-     * A/B 테스트 시작
-     */
-    startABTest(agentA: string, agentB: string): ABTestResult {
-        const testId = `ab-${Date.now()}`;
-
-        const test: ABTestResult = {
-            testId,
-            agentA,
-            agentB,
-            totalQueries: 0,
-            results: {
-                agentAWins: 0,
-                agentBWins: 0,
-                ties: 0
-            },
-            metrics: {
-                agentAAvgTime: 0,
-                agentBAvgTime: 0,
-                agentAAvgRating: 0,
-                agentBAvgRating: 0
-            },
-            winner: 'tie',
-            startedAt: new Date()
-        };
-
-        this.abTests.set(testId, test);
-        logger.info(`A/B 테스트 시작: ${testId} (${agentA} vs ${agentB})`);
-
-        return test;
-    }
-
-    /**
      * 단일 커스텀 에이전트 조회
      */
     getCustomAgent(agentId: string): CustomAgentConfig | undefined {
         return this.customAgents.get(agentId);
-    }
-
-    /**
-     * A/B 테스트 결과 조회
-     */
-    getABTestResult(testId: string): ABTestResult | undefined {
-        return this.abTests.get(testId);
-    }
-
-    /**
-     * 모든 A/B 테스트 조회
-     */
-    getAllABTests(): ABTestResult[] {
-        return Array.from(this.abTests.values());
     }
 }
 
