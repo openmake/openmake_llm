@@ -404,6 +404,7 @@
     "mediaDownload": "ダウンロード",
     "loadExternalImage": "外部画像を読み込む",
     "externalImageHost": "{host} の画像",
+    "attachedImageAlt": "{count, plural, =1 {添付した画像} other {添付した画像 {index}/{count}}}",
     "reportBuilding": "レポートを生成中…",
     "reportData": "レポートデータ",
     "reasoningLabel": "思考プロセス",
