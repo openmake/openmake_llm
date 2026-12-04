@@ -96,6 +96,16 @@ export async function startAllSchedulers(): Promise<void> {
         logger.warn('생성 미디어 스윕 등록 실패 (계속):', err);
     }
 
+    // 6-b2. 메시지 첨부 이미지 고아 스윕(225, 부팅 1회 + 주기) — 대화·계정 삭제 경로가 바로 지우지 못한 것(CASCADE·실패)의 뒤처리
+    try {
+        const { sweepOrphanMessageImages } = await import('../data/message-images');
+        const sweepMessageImages = () => { void sweepOrphanMessageImages().catch((e: unknown) => logger.warn('메시지 이미지 고아 스윕 실패 (다음 주기 재시도):', e)); };
+        sweepMessageImages();
+        track(setInterval(sweepMessageImages, CLEANUP_INTERVALS.MAINTENANCE_SWEEP_MS));
+    } catch (err) {
+        logger.warn('메시지 이미지 고아 스윕 등록 실패 (계속):', err);
+    }
+
     // 6-c. 공통 Job Runtime — 중단된 제출 복구(항상) + 백그라운드 poller
     try {
         const { startJobRuntime } = await import('../services/job-poller');

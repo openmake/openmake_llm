@@ -23,6 +23,7 @@ import {
     rowToSession
 } from './conversation-types';
 import { loadMessagesForSessions } from './conversation-messages';
+import { linkClonedMessageImages, removeSessionImages } from './message-images';
 import { CONVERSATION_LIMITS, SESSION_BRANCH } from '../config/runtime-limits';
 import { SQL_RESULT_LIMITS } from '../config/http-data-limits';
 
@@ -61,11 +62,13 @@ async function enforceMaxSessions(userId?: string, anonSessionId?: string): Prom
     if (cnt <= MAX_SESSIONS) return;
 
     const excess = cnt - MAX_SESSIONS;
-    await pool.query(`
+    const evicted = await pool.query<{ id: string; user_id: string | null }>(`
         DELETE FROM conversation_sessions WHERE id IN (
             SELECT id FROM conversation_sessions WHERE ${ownerClause} ORDER BY updated_at ASC LIMIT $2
         )
+        RETURNING id, user_id
     `, [ownerParam, excess]);
+    await removeSessionImages(evicted.rows ?? []); // 첨부 이미지 파일(225)
 
     logger.info(`[ConversationSessions] Cleaned ${excess} sessions (owner-scoped, limit: ${MAX_SESSIONS})`);
 }
@@ -386,11 +389,12 @@ export async function updateSessionOrganization(sessionId: string, patch: { fold
 }
 
 /**
- * 세션 삭제 (CASCADE로 메시지 함께 삭제)
+ * 세션 삭제 (CASCADE로 메시지 함께 삭제) — 메시지 첨부 이미지 파일(225)도 함께 지운다
  */
 export async function deleteSession(id: string): Promise<boolean> {
     const pool = getPool();
-    const result = await pool.query('DELETE FROM conversation_sessions WHERE id = $1', [id]);
+    const result = await pool.query<{ id: string; user_id: string | null }>('DELETE FROM conversation_sessions WHERE id = $1 RETURNING id, user_id', [id]);
+    await removeSessionImages(result.rows ?? []);
     return (result.rowCount || 0) > 0;
 }
 
@@ -402,10 +406,11 @@ export async function deleteSession(id: string): Promise<boolean> {
  */
 export async function deleteAllSessionsByUserId(userId: string): Promise<number> {
     const pool = getPool();
-    const result = await pool.query(
-        'DELETE FROM conversation_sessions WHERE user_id = $1',
+    const result = await pool.query<{ id: string; user_id: string | null }>(
+        'DELETE FROM conversation_sessions WHERE user_id = $1 RETURNING id, user_id',
         [userId]
     );
+    await removeSessionImages(result.rows ?? []); // 첨부 이미지 파일(225) — 지운 세션 것만(그 사이 새로 만든 대화는 남긴다)
     const count = result.rowCount || 0;
     if (count > 0) {
         logger.info(`[ConversationSessions] Deleted all ${count} sessions for user ${userId}`);
@@ -473,10 +478,11 @@ export async function cleanupOldSessions(days: number): Promise<number> {
     const pool = getPool();
     const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
 
-    const result = await pool.query(
-        'DELETE FROM conversation_sessions WHERE updated_at < $1',
+    const result = await pool.query<{ id: string; user_id: string | null }>(
+        'DELETE FROM conversation_sessions WHERE updated_at < $1 RETURNING id, user_id',
         [cutoff]
     );
+    await removeSessionImages(result.rows ?? []); // 첨부 이미지 파일(225)
 
     const count = result.rowCount || 0;
     if (count > 0) {
@@ -493,31 +499,48 @@ export function buildCloneMetadata(parentSessionId: string, parentMessageId: str
 /**
  * 세션 복제(F08 PR-6) — 부모 메시지(선택: uptoMessageId 까지)를 새 세션으로 복사한다. 단일 트랜잭션.
  * client_message_id 는 복사하지 않는다(140 유니크는 세션 단위라 충돌은 없지만 멱등 키는 원 요청에만 의미가 있다).
+ *
+ * 첨부 이미지(225)는 **같은 소유자의 복제에서만** 함께 복사한다 — 메타를 복사하고 파일은 새 세션 디렉토리로 하드 링크(안 되면 복사)해,
+ * 어느 쪽을 지워도 다른 쪽은 남는다. 소유자가 다른 복제(관리자가 남의 대화를 복제)·익명 복제는 이미지를 싣지 않는다 —
+ * 원 소유자가 계정을 지워도 남의 세션에 그 사람의 이미지 사본이 남지 않게. 파일 잇기는 커밋 전에 하고, 커밋이 실패하면 지운다
+ * (못 지운 것은 고아 스윕이 뒤처리). 잇지 못한 장은 다시 연 대화에서 404 다(복제는 실패시키지 않는다).
  */
 export async function cloneSession(
     srcId: string,
     opts: { uptoMessageId?: number | null; title?: string | null; userId?: string; anonSessionId?: string },
 ): Promise<{ id: string; copied: number; title: string } | null> {
     const pool = getPool();
-    const src = await pool.query<{ title: string }>('SELECT title FROM conversation_sessions WHERE id = $1', [srcId]);
+    const src = await pool.query<{ title: string; user_id?: string | null }>('SELECT title, user_id FROM conversation_sessions WHERE id = $1', [srcId]);
     if (!src.rows[0]) return null;
     const id = uuidv4();
     const title = (opts.title && opts.title.trim()) || `${src.rows[0].title} (분기)`;
     const now = new Date();
-    const copied = await withRetry(() => withTransaction(pool, async (client) => {
-        await client.query(
-            `INSERT INTO conversation_sessions (id, user_id, anon_session_id, title, created_at, updated_at, metadata)
-             VALUES ($1, $2, $3, $4, $5, $5, $6)`,
-            [id, opts.userId || null, opts.anonSessionId || null, title, now.toISOString(), JSON.stringify(buildCloneMetadata(srcId, opts.uptoMessageId ? String(opts.uptoMessageId) : null, now))],
-        );
-        const r = await client.query(
-            `INSERT INTO conversation_messages (session_id, role, content, model, agent_id, thinking, tokens, response_time_ms, created_at, reasoning_summary)
-             SELECT $1, role, content, model, agent_id, thinking, tokens, response_time_ms, created_at, reasoning_summary
-             FROM (SELECT * FROM conversation_messages WHERE session_id = $2 AND ($3::int IS NULL OR id <= $3::int) ORDER BY created_at ASC, id ASC LIMIT $4) m`,
-            [id, srcId, opts.uptoMessageId ?? null, SESSION_BRANCH.CLONE_MAX_MESSAGES],
-        );
-        return r.rowCount ?? 0;
-    }), { operation: 'cloneSession' });
+    const imageOwner = opts.userId && src.rows[0].user_id === opts.userId ? opts.userId : null;
+    let copied: number;
+    try {
+        copied = await withRetry(() => withTransaction(pool, async (client) => {
+            await client.query(
+                `INSERT INTO conversation_sessions (id, user_id, anon_session_id, title, created_at, updated_at, metadata)
+                 VALUES ($1, $2, $3, $4, $5, $5, $6)`,
+                [id, opts.userId || null, opts.anonSessionId || null, title, now.toISOString(), JSON.stringify(buildCloneMetadata(srcId, opts.uptoMessageId ? String(opts.uptoMessageId) : null, now))],
+            );
+            const r = await client.query(
+                `INSERT INTO conversation_messages (session_id, role, content, model, agent_id, thinking, tokens, response_time_ms, created_at, reasoning_summary, images)
+                 SELECT $1, role, content, model, agent_id, thinking, tokens, response_time_ms, created_at, reasoning_summary, CASE WHEN $5::boolean THEN images END
+                 FROM (SELECT * FROM conversation_messages WHERE session_id = $2 AND ($3::int IS NULL OR id <= $3::int) ORDER BY created_at ASC, id ASC LIMIT $4) m
+                 RETURNING images`,
+                [id, srcId, opts.uptoMessageId ?? null, SESSION_BRANCH.CLONE_MAX_MESSAGES, imageOwner !== null],
+            );
+            if (imageOwner) {
+                const copiedImages = ((r.rows ?? []) as Array<{ images?: unknown }>).map((row) => row.images).filter((v) => v != null);
+                await linkClonedMessageImages(imageOwner, srcId, id, copiedImages);
+            }
+            return r.rowCount ?? 0;
+        }), { operation: 'cloneSession' });
+    } catch (err) {
+        if (imageOwner) await removeSessionImages([{ id, user_id: imageOwner }]);
+        throw err;
+    }
     return { id, copied, title };
 }
 

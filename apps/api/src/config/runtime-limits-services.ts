@@ -398,6 +398,26 @@ export const MESSAGE_SOURCES_LIMITS = {
     MAX_SNIPPET_CHARS: 400,
 } as const;
 
+/**
+ * 사용자 메시지 첨부 이미지 저장(225, 2026-12-05) — 다시 연 대화의 말풍선 썸네일용.
+ * 장수·크기 상한은 runtime-limits-attach 의 FILE_ATTACH_LIMITS 를 그대로 쓴다(MAX_IMAGES · MAX_IMAGE_DATAURL_CHARS 의 원본 바이트).
+ *
+ * data/message-images · data/message-image-files 에서 참조
+ */
+export const CHAT_MESSAGE_IMAGES = {
+    /** 저장 루트 — 공개 정적 root 밖. 비우면 `<cwd>/data/chat-message-images` */
+    get DIR(): string { return process.env.CHAT_MESSAGE_IMAGES_DIR?.trim() ?? ''; },
+    /** 고아 스윕 유예(ms) — 행 갱신 전에 쓴 파일·복제 중인 디렉토리를 지우지 않게, 이보다 최근 것은 건드리지 않는다 */
+    ORPHAN_GRACE_MS: parseInt(process.env.CHAT_MESSAGE_IMAGES_ORPHAN_GRACE_MS || '3600000', 10),
+    /** 고아 스윕이 DB 에 한 번에 묻는 세션 수 */
+    SWEEP_BATCH: 500,
+    /**
+     * 저장할 형식(바이트로 확인한 값) → 확장자. 래스터만 — svg 같은 능동 콘텐츠는 같은 출처로 내려주지 않으려고 저장하지 않는다.
+     * 여기 없는 형식은 모델에는 그대로 가지만 다시 연 대화에는 보이지 않는다.
+     */
+    STORABLE_TYPES: { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' } as Readonly<Record<string, string>>,
+} as const;
+
 /** 디버그 큐 재현 번들(F24.7, 144) — 세션별 마지막 LLM 요청 본문을 메모리에 잠깐 들고 있다가 오류·신고 시 보관. */
 export const REPLAY_CAPTURE = {
     ENABLED: process.env.REPLAY_CAPTURE_ENABLED !== 'false',

@@ -93,6 +93,8 @@ import {
 } from './index';
 import { setupSwaggerRoutes } from '../swagger';
 import { createClusterController, createHealthController, createAuthController, createAdminController, createSessionController } from '../controllers';
+import { chatMessageImagesRouter } from './chat-message-images.routes';
+import { CHAT_SESSIONS_API_BASE } from '../data/message-image-refs';
 import { ClusterManager } from '../cluster/manager';
 import { bootstrapServices } from '../bootstrap';
 import { getConfig } from '../config';
@@ -320,6 +322,8 @@ export function setupApiRoutes(
     });
     // 🆕 세션/대화 라우트 — /api/chat 보다 먼저 마운트 (Express 라우팅 명시성 보장)
     const sessionController = createSessionController();
+    // 메시지 첨부 이미지(225) — 조회 응답의 같은 출처 경로(data/message-image-refs)와 같은 접두. 세션 컨트롤러와 경로가 겹치지 않는다
+    app.use(CHAT_SESSIONS_API_BASE, chatMessageImagesRouter);
     app.use('/api/chat/sessions', sessionController);
     app.use('/api/chat/conversations', sessionController);
     // 🆕 /api/chat/feedback 는 /api/chat 보다 먼저 마운트해야 Express가 올바르게 매칭

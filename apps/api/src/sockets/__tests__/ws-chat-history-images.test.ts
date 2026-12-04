@@ -28,6 +28,10 @@ describe('validateHistoryImages', () => {
         expect(validateHistoryImages([{ role: 'user', content: 'a', images: many(10) }, { role: 'user', content: 'b', images: many(10) }], 1, limits))
             .toEqual({ ok: false, message: '이미지는 최대 20개까지 첨부할 수 있습니다' });
     });
+    it('저장 이미지 경로(225 — 다시 연 대화)는 합계에 세지 않는다(유입 단계에서 버린다)', () => {
+        const stored = Array.from({ length: 20 }, (_, i) => `/api/chat/sessions/s/messages/${i + 1}/images/0`);
+        expect(validateHistoryImages([{ role: 'user', content: 'a', images: stored }, { role: 'user', content: 'b', images: many(19) }], 1, limits)).toEqual({ ok: true });
+    });
     it('원소 길이가 상한을 넘으면 실패', () => {
         expect(validateHistoryImages([{ role: 'user', content: 'a', images: ['x'.repeat(101)] }], 0, limits))
             .toEqual({ ok: false, message: '이미지 데이터가 너무 큽니다' });
@@ -51,5 +55,20 @@ describe('handleChatMessage — history 이미지 초과', () => {
         await handleChatMessage(ws, msg, { cluster: {} as never, extWs, logger: log });
         expect(sent).toEqual([{ type: 'error', message: `이미지는 최대 ${FILE_ATTACH_LIMITS.MAX_IMAGES}개까지 첨부할 수 있습니다` }]);
         expect(extWs._abortController).toBeNull();
+    });
+
+    it('현재 턴의 저장 이미지 경로는 세지 않는다 — 다시 연 대화를 그대로 되돌려 보내도 상한 오류가 나지 않는다', async () => {
+        const sent: Array<Record<string, unknown>> = [];
+        const ws = { OPEN: 1, readyState: 1, send: (raw: string) => sent.push(JSON.parse(raw)) } as unknown as WebSocket;
+        const extWs = { ...ws, _abortController: null } as unknown as ExtendedWebSocket;
+        const log = { info: jest.fn(), debug: jest.fn(), warn: jest.fn(), error: jest.fn() } as never;
+        const stored = Array.from({ length: FILE_ATTACH_LIMITS.MAX_IMAGES }, (_, i) => `/api/chat/sessions/s/messages/1/images/${i}`);
+        const msg = {
+            type: 'chat', message: '', images: stored,
+            history: [{ role: 'user', content: '그림', images: many(FILE_ATTACH_LIMITS.MAX_IMAGES) }],
+        } as WSMessage;
+        // 저장 경로만 있는 현재 턴 = 이미지 없음 → 빈 메시지 검사에서 멈춘다(상한 오류가 아니다 — 종전 다시 연 대화와 같다)
+        await handleChatMessage(ws, msg, { cluster: {} as never, extWs, logger: log });
+        expect(sent).toEqual([{ type: 'error', message: '메시지가 필요합니다' }]);
     });
 });
