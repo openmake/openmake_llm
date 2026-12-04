@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.161.10](https://github.com/openmake/openmake_llm/compare/v1.161.9...v1.161.10) (2026-12-04)
+
+
+### ♻️ 리팩터링
+
+* **agents:** 쓰는 곳이 없는 custom_agents 를 읽지 않는다 ([79bb18c](https://github.com/openmake/openmake_llm/commit/79bb18c9d9d26048b7b125f2a3f245bc8f1f930c))
+* **chat:** 아무 클라이언트도 요청하지 않는 답변 검증을 서버·웹에서 지운다 ([70403be](https://github.com/openmake/openmake_llm/commit/70403bed988189c86137e812620a51ba47a1eeeb))
+
 ## [1.161.9](https://github.com/openmake/openmake_llm/compare/v1.161.8...v1.161.9) (2026-12-04)
 
 
