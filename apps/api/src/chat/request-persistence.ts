@@ -18,6 +18,7 @@ import { getConversationDB } from '../data/conversation-db';
 import { adoptFirstMessageTitle, DEFAULT_SESSION_TITLE } from '../data/conversation-sessions';
 import { SESSION_TITLE_FROM_MESSAGE_CHARS } from '../config/service-limits';
 import { recordAuditLog } from '../data/conversation-audit';
+import { persistUserMessageImages } from '../data/message-images';
 import { createLogger } from '../utils/logger';
 
 const log = createLogger('ChatRequestPersistence');
@@ -114,6 +115,11 @@ export async function saveUserMessage(
     model?: string,
     saveHistory: boolean = true,
     clientRequestId?: string,
+    /**
+     * 붙인 이미지(225) — 로그인 사용자가 소유한 세션이면 파일로 저장해 다시 연 대화에 보인다(익명 세션은 저장하지 않는다).
+     * 저장 실패는 채팅을 막지 않는다(로그). 모델 입력에는 영향이 없다.
+     */
+    attachments?: { images?: readonly string[] },
 ): Promise<void> {
     // 1. 감사 로그 — 항상 (실패해도 채팅 흐름 유지)
     await recordAuditLog({
@@ -128,7 +134,12 @@ export async function saveUserMessage(
     // 2. 본문 저장 — saveHistory=true 일 때만
     if (saveHistory) {
         const conversationDb = getConversationDB();
-        await conversationDb.addMessage(sessionId, 'user', message, { model, tokensUsed: estimateTokens(message), ...(clientRequestId ? { clientMessageId: clientRequestId } : {}) });
+        const saved = await conversationDb.addMessage(sessionId, 'user', message, { model, tokensUsed: estimateTokens(message), ...(clientRequestId ? { clientMessageId: clientRequestId } : {}) });
+        // 3. 붙인 이미지 — 새로 넣은 행에만(멱등 재전송으로 기존 행을 돌려받았으면 이미 처리됐다)
+        if (saved && !saved.deduplicated && attachments?.images?.length) {
+            await persistUserMessageImages({ sessionId, messageId: saved.id, images: attachments.images })
+                .catch((e) => log.warn(`첨부 이미지 저장 실패(대화는 계속, 다시 연 대화에 이미지 없음): ${e instanceof Error ? e.message : String(e)}`));
+        }
     }
 }
 

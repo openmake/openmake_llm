@@ -11,6 +11,7 @@
 import { z } from 'zod';
 import { secureOptionalTextSchema, secureTextSchema } from './security.schema';
 import { FILE_ATTACH_LIMITS } from '../config/runtime-limits';
+import { countInlineImages } from '../data/message-image-refs';
 import { SCHEMA_LIMITS } from '../config/http-data-limits';
 
 const { chat: CH } = SCHEMA_LIMITS;
@@ -145,8 +146,9 @@ export const chatRequestSchema = z.object({
         lng: z.number().min(-180).max(180),
     }).optional(),
 }).superRefine((req, ctx) => {
-    // 요청 전체(현재 턴 + history) 이미지 수 상한 — WS(ws-chat-history-images)와 같은 계약(2026-11-08 멀티턴 vision)
-    const total = (req.images?.length ?? 0) + (req.history ?? []).reduce((n, m) => n + (m.images?.length ?? 0), 0);
+    // 요청 전체(현재 턴 + history) 이미지 수 상한 — WS(ws-chat-history-images)와 같은 계약(2026-11-08 멀티턴 vision).
+    // 저장 이미지 경로(225 — 다시 연 대화의 이미지)는 유입 단계에서 버리므로 세지 않는다(chat/inbound-images)
+    const total = countInlineImages(req.images) + (req.history ?? []).reduce((n, m) => n + countInlineImages(m.images), 0);
     if (total > FILE_ATTACH_LIMITS.MAX_IMAGES) {
         ctx.addIssue({ code: 'custom', path: ['images'], message: `이미지는 최대 ${FILE_ATTACH_LIMITS.MAX_IMAGES}개까지 첨부할 수 있습니다` });
     }

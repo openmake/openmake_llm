@@ -25,6 +25,7 @@ import { Markdown } from "./markdown";
 import { StructuredAnswer } from "./structured-answer";
 import { ServedModelBadge } from "./served-model-badge";
 import { UserMessageImages, bubbleImages } from "./user-message-images";
+import { inlineImages } from "@/lib/chat-history-wire";
 import { ToolCallCards } from "./tool-call-cards";
 import { ChatApprovalCards } from "./chat-approval-card";
 import { McpResourceCard, decodeMcpResources } from "@/components/chat/mcp-resource-card";
@@ -239,8 +240,8 @@ function ArtifactBuilding() {
 
 /**
  * user 메시지 — 붙인 이미지 썸네일(있으면) 아래에 본문 말풍선.
- * 이미지만 보낸 메시지는 빈 말풍선 없이 썸네일만 그린다. 그릴 이미지도 없으면(다시 연 대화 — 서버가 이미지를
- * 저장하지 않는다) 종전처럼 본문 말풍선을 그린다.
+ * 이미지만 보낸 메시지는 빈 말풍선 없이 썸네일만 그린다. 다시 연 대화의 이미지는 서버가 돌려준 같은 출처 경로다(225 —
+ * 로그인 사용자의 대화만 저장). 그릴 이미지도 없으면(익명 대화·저장 형식 밖) 종전처럼 본문 말풍선을 그린다.
  */
 function UserMessage({ content, images }: { content: string; images?: string[] }) {
   const shown = bubbleImages(images);
@@ -895,7 +896,8 @@ export function MessageList() {
   const regenerate = () => {
     if (regenSourceIndex < 0 || useAppStore.getState().isGenerating) return;
     const um = chatHistory[regenSourceIndex];
-    requestResend({ fromIndex: regenSourceIndex, content: um.content, images: um.images });
+    // 다시 연 대화의 이미지(서버 경로)는 다시 보내지 않는다 — 이번 브라우저에서 붙인 data URL 만(종전과 같은 모델 입력)
+    requestResend({ fromIndex: regenSourceIndex, content: um.content, images: inlineImages(um.images) });
   };
 
   if (chatHistory.length === 0) {

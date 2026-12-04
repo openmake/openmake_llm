@@ -267,7 +267,7 @@ describe('ConversationDB', () => {
 
             expect(success).toBe(true);
             expect(mockPool.query).toHaveBeenCalledWith(
-                'DELETE FROM conversation_sessions WHERE id = $1',
+                'DELETE FROM conversation_sessions WHERE id = $1 RETURNING id, user_id',
                 ['s1']
             );
         });
@@ -281,7 +281,7 @@ describe('ConversationDB', () => {
 
             expect(count).toBe(10);
             expect(mockPool.query).toHaveBeenCalledWith(
-                'DELETE FROM conversation_sessions WHERE user_id = $1',
+                'DELETE FROM conversation_sessions WHERE user_id = $1 RETURNING id, user_id',
                 ['u1']
             );
         });

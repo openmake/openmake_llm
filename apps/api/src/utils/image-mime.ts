@@ -54,3 +54,15 @@ export function buildImageDataUrl(img: string): string | undefined {
     // raw base64 — magic number 로 MIME 추론.
     return `data:${inferImageMime(img)};base64,${img}`;
 }
+
+/**
+ * 바이트의 magic number 로 래스터 이미지 형식을 확인한다 — PNG·JPEG·GIF·WEBP 만, 그 밖(svg·heic·모르는 형식)은 null.
+ * `inferImageMime` 과 달리 폴백이 없다 — 저장·내려주기처럼 "모르면 받지 않는" 경로용(data/message-image-files).
+ */
+export function sniffRasterImageMime(bytes: Buffer): string | null {
+    if (bytes.length >= 8 && bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+    if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+    if (bytes.length >= 6 && /^GIF8[79]a$/.test(bytes.toString('ascii', 0, 6))) return 'image/gif';
+    if (bytes.length >= 12 && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
+    return null;
+}

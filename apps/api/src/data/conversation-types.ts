@@ -8,6 +8,8 @@
  * @module data/conversation-types
  */
 
+import { messageImageUrls } from './message-image-refs';
+
 /**
  * 대화 세션 인터페이스 (프론트엔드 호환 camelCase)
  * @interface ConversationSession
@@ -62,6 +64,8 @@ export interface ConversationMessage {
     reasoningSummary?: string;
     /** 웹검색 출처(F19.4, 156) — 본문 [N] 인용 미리보기 */
     sources?: import('../tools/web-search/types').SearchSourceRef[];
+    /** 사용자 메시지에 붙인 이미지(225) — 같은 출처 경로(소유자·관리자만 받는다, routes/chat-message-images). 없으면 필드 없음 */
+    images?: string[];
 }
 
 /**
@@ -129,6 +133,8 @@ export interface MessageRow {
     created_at: string;
     /** 156 — 적용 전 DB 에는 없다 */
     sources?: unknown;
+    /** 225 — 첨부 이미지 메타(data/message-image-refs). 적용 전 DB 에는 없다 */
+    images?: unknown;
 }
 
 /**
@@ -145,7 +151,14 @@ export function rowToMessage(row: MessageRow): ConversationMessage {
         thinking: row.thinking || undefined,
         reasoningSummary: row.reasoning_summary || undefined,
         ...(Array.isArray(row.sources) && row.sources.length > 0 ? { sources: row.sources as import('../tools/web-search/types').SearchSourceRef[] } : {}),
+        ...imagesField(row),
     };
+}
+
+/** 저장된 첨부 이미지 → 같은 출처 경로(225). 없으면 필드를 싣지 않는다 */
+function imagesField(row: MessageRow): { images?: string[] } {
+    const images = row.images == null ? undefined : messageImageUrls(row.session_id, row.id, row.images);
+    return images ? { images } : {};
 }
 
 /**

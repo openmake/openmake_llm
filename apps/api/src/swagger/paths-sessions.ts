@@ -242,11 +242,37 @@ export const sessionPaths = {
             }
         }
     },
+    '/api/chat/sessions/{sessionId}/messages/{messageId}/images/{index}': {
+        get: {
+            tags: ['Chat'],
+            summary: '사용자 메시지에 붙인 이미지 받기',
+            description: '메시지 이력의 `images` 가 가리키는 원본(225). 대화 소유자·관리자만 받는다(쿠키 또는 Bearer). 저장 때 바이트로 확인한 png·jpeg·webp·gif 만 있다.',
+            security: [{ bearerAuth: [] }],
+            parameters: [
+                sessionIdParam,
+                { name: 'messageId', in: 'path', required: true, schema: { type: 'integer' }, description: '메시지 id' },
+                { name: 'index', in: 'path', required: true, schema: { type: 'integer', minimum: 0 }, description: '붙인 순서(0부터)' }
+            ],
+            responses: {
+                '200': {
+                    description: '이미지 원본',
+                    content: {
+                        'image/png': { schema: { type: 'string', format: 'binary' } },
+                        'image/jpeg': { schema: { type: 'string', format: 'binary' } },
+                        'image/webp': { schema: { type: 'string', format: 'binary' } },
+                        'image/gif': { schema: { type: 'string', format: 'binary' } }
+                    }
+                },
+                '403': failureResponse('접근 권한 없음'),
+                '404': failureResponse('이미지 없음')
+            }
+        }
+    },
     '/api/chat/sessions/{sessionId}/clone': {
         post: {
             tags: ['Chat'],
             summary: '세션 복제(분기)',
-            description: '세션을 새 세션으로 복제합니다. `uptoMessageId` 를 주면 그 메시지까지만 복사해 "여기서 분기" 가 됩니다(F08, 2026-09-17). 원본은 바뀌지 않으며 새 세션 metadata 에 parentSessionId/parentMessageId 가 기록됩니다.',
+            description: '세션을 새 세션으로 복제합니다. `uptoMessageId` 를 주면 그 메시지까지만 복사해 "여기서 분기" 가 됩니다(F08, 2026-09-17). 원본은 바뀌지 않으며 새 세션 metadata 에 parentSessionId/parentMessageId 가 기록됩니다. 메시지에 붙인 이미지(225)는 원본 소유자가 직접 복제할 때만 함께 복사합니다.',
             security: [{ bearerAuth: [] }],
             parameters: [sessionIdParam],
             requestBody: {

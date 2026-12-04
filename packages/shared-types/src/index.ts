@@ -90,6 +90,10 @@ export interface ChatMessage {
   content: string;
   model?: string;
   tokens?: number;
+  /**
+   * 붙인 이미지 — 이번 브라우저에서 붙인 것은 data URL, 이력 조회(다시 연 대화)는 같은 출처 경로
+   * (`/api/chat/sessions/:sid/messages/:mid/images/:n`, 225 — 소유자·관리자만). 같은 출처 경로는 모델에 다시 싣지 않는다.
+   */
   images?: string[];
   created_at?: string;
   /** assistant 답변의 웹검색 출처(156) — 히스토리 payload(클라→서버)에는 싣지 않는다 */

@@ -276,7 +276,8 @@ export class ChatRequestHandler {
         const persistContent = saveHistory !== false;
         // 저장도 사용자 발화 기준 — 확장문(스킬 본문 수천 자)을 저장하면 히스토리에 그대로 보이고
         // 다음 턴 history 로 재전송돼 토큰까지 낭비된다.
-        await saveUserMessage(currentSessionId, auditUserId, userFacingMessage, maskedModel, persistContent, params.clientRequestId);
+        // 붙인 이미지는 로그인 사용자가 소유한 대화에만 파일로 남긴다(225 — 다시 연 대화의 말풍선용, 모델 입력과 무관)
+        await saveUserMessage(currentSessionId, auditUserId, userFacingMessage, maskedModel, persistContent, params.clientRequestId, { images });
 
         // 저장 대기 중 중단됐으면 늦은 세션 알림·모델 실행 없이 기존 ABORTED 경로로 끝낸다.
         if (abortSignal?.aborted) throw new Error('ABORTED');

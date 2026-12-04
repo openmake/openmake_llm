@@ -29,6 +29,7 @@ import { withTransaction } from './retry-wrapper';
 import { assertNotLastActiveAdmin } from './last-admin-guard';
 import { AppError } from '../utils/error-handler';
 import { buildUpdateUserStatement } from './user-manager-update';
+import { removeUserMessageImages } from './message-images';
 
 const logger = createLogger('UserManager');
 
@@ -516,6 +517,8 @@ class UserManagerImpl {
             const deleted = (result.rowCount || 0) > 0;
 
             await client.query('COMMIT');
+            // 메시지 첨부 이미지 파일(225) — 소유자 디렉토리째. 파일은 되돌릴 수 없어 커밋 뒤에 지우고, 던지지 않는다(실패는 로그·고아 스윕)
+            if (deleted) await removeUserMessageImages(userId);
             if (deleted) getLocalBridgeRegistry().disconnectByUser(userId, 'account_deleted');
             if (deleted) emitUserAuthRevoked({ userId, reason: 'account_deleted' });
             return deleted;

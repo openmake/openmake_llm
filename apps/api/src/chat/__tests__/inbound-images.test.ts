@@ -70,6 +70,30 @@ describe('resolveInboundImages', () => {
     });
 });
 
+describe('저장 이미지 경로(225 — 다시 연 대화)', () => {
+    const STORED = '/api/chat/sessions/s-1/messages/42/images/0';
+
+    it('현재 턴에서 빼고 나머지는 그대로 — 모델로 가지 않고 raw base64 로 오인하지 않는다', async () => {
+        expect(await resolveInboundImages([STORED, DATA_URL], freshOpts())).toEqual([DATA_URL]);
+        expect(await resolveInboundImages([STORED], freshOpts())).toEqual([]);
+        expect(mockDownload).not.toHaveBeenCalled();
+    });
+
+    it('history 에서 저장 경로만 있던 항목은 images 키를 뺀다(종전 다시 연 대화와 같은 모델 입력)', async () => {
+        const out = await resolveHistoryImages([
+            { role: 'user', content: '봐', images: [STORED, '/api/chat/sessions/s-1/messages/42/images/1'] },
+            { role: 'user', content: '이것도', images: [STORED, DATA_URL] },
+        ], freshOpts());
+        expect(out).toEqual([{ role: 'user', content: '봐' }, { role: 'user', content: '이것도', images: [DATA_URL] }]);
+    });
+
+    it('예산을 쓰지 않는다', async () => {
+        const budget = { remaining: 0 };
+        await expect(resolveInboundImages([STORED, STORED], { budget })).resolves.toEqual([]);
+        expect(budget.remaining).toBe(0);
+    });
+});
+
 describe('resolveHistoryImages', () => {
     it('images 가 있는 항목만 바꾸고 없는 항목은 같은 참조를 둔다', async () => {
         mockDownload.mockResolvedValue({ bytes: Buffer.from('xyz'), contentType: 'image/jpeg' });

@@ -33,6 +33,7 @@ import { buildWebSearchContext } from '../tools/web-search/build-search-context'
 import { createTurnSourceEmitter, parseUserLocation } from './ws-chat-sources';
 import { createServedModelEmitter, getInFlightStreamRegistry, resolveStreamKey } from './ws-stream-registry';
 import { isAutoModel } from '../services/chat-service/agent-model-override';
+import { countInlineImages } from '../data/message-image-refs';
 
 /**
  * AI 채팅 메시지를 처리합니다.
@@ -50,7 +51,8 @@ export async function handleChatMessage(
     const { cluster, extWs, logger: log } = options;
 
     // 문서 docId: 2026-05-19 제거. images (base64 vision) + files (텍스트 내용/메타) 직접 지원.
-    const hasImages = Array.isArray(msg.images) && msg.images.length > 0;
+    // 저장 이미지 경로(225 — 다시 연 대화의 이미지)는 유입 단계에서 버리므로(chat/inbound-images) 이미지로 세지 않는다
+    const hasImages = Array.isArray(msg.images) && countInlineImages(msg.images) > 0;
     const hasFiles = Array.isArray(msg.files) && msg.files.length > 0;
     const hasMessage = typeof msg.message === 'string' && msg.message.trim() !== '';
 
@@ -66,7 +68,7 @@ export async function handleChatMessage(
         return;
     }
     // history 이미지(멀티턴 vision) — 항목별 형식·길이와 요청 전체(현재 턴 + history) 개수 상한
-    const historyImages = validateHistoryImages(msg.history, hasImages ? (msg.images as unknown[]).length : 0);
+    const historyImages = validateHistoryImages(msg.history, hasImages ? countInlineImages(msg.images as unknown[]) : 0);
     if (!historyImages.ok) { ws.send(JSON.stringify({ type: 'error', message: historyImages.message })); return; }
     if (hasFiles && (msg.files as unknown[]).length > FILE_ATTACH_LIMITS.MAX_FILES) {
         ws.send(JSON.stringify({ type: 'error', message: `파일은 최대 ${FILE_ATTACH_LIMITS.MAX_FILES}개까지 첨부할 수 있습니다` }));

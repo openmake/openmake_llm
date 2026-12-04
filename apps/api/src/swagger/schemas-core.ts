@@ -88,7 +88,7 @@ export const coreSchemas = {
             content: { type: 'string' },
             model: { type: 'string' },
             tokens: { type: 'integer' },
-            images: { type: 'array', items: { type: 'string' }, description: 'dataURL 이미지 목록' },
+            images: { type: 'array', items: { type: 'string' }, description: '사용자 메시지에 붙인 이미지(225) — 같은 출처 경로 목록(`GET /api/chat/sessions/{sessionId}/messages/{messageId}/images/{index}`, 대화 소유자·관리자만). 로그인 사용자의 대화에 저장된 래스터 이미지만 싣고, 없으면 필드가 없다. 요청 history 로 되돌려 보내도 서버는 모델 입력에서 뺀다' },
             created_at: { type: 'string' },
             sources: { type: 'array', items: { $ref: '#/components/schemas/SearchSourceRef' }, description: 'assistant 답변의 웹검색 출처(156) — 본문 [N] 과 같은 번호' }
         }

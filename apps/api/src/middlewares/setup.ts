@@ -35,6 +35,7 @@ import {
     corsMiddleware
 } from './index';
 import { requestIdMiddleware } from './request-id';
+import { skipMessageImageReads } from './message-image-limiter';
 import { errorHandler, notFoundHandler } from '../utils/error-handler';
 import { getConfig } from '../config';
 import { buildPermissionsPolicyHeader, HSTS_POLICY } from '../config/security';
@@ -155,7 +156,8 @@ export function setupParsersAndLimiting(app: Application): void {
 
     // 세분화된 엔드포인트별 rate limiter — 비용/위험도 순서대로 적용
     app.use('/api/auth/', authLimiter);
-    app.use('/api/chat', chatLimiter);
+    // 메시지 첨부 이미지 받기(225 — 다시 연 대화의 썸네일 묶음)는 채팅 예산에서 빼고 전용 리미터(routes/chat-message-images)가 센다
+    app.use('/api/chat', skipMessageImageReads(chatLimiter));
     app.use('/api/research', researchLimiter);
     app.use('/api/upload', uploadLimiter);
     // 청크 업로드 — 파일 하나가 청크 수십 개로 쪼개져 오므로 전용(고상한) 리미터

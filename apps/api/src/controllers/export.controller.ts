@@ -8,7 +8,7 @@
  *
  * 카테고리 병렬 조회:
  *   1. users — 계정 정보 + 사용자가 쓴 값·설정(custom_instructions·preferences 등). 비밀값·계정 보안 상태는 제외
- *   2. conversation_sessions + 그 안의 messages
+ *   2. conversation_sessions + 그 안의 messages — 메시지 첨부 이미지(225)는 원본 대신 같은 출처 경로·형식·크기·sha256
  *   3. user_agents (Custom Agent — user_id 본인 소유 행만, 응답 키 customAgents)
  *   4. user_memories (user_id 본인)
  *   5. add-on 소유 데이터 — 각 add-on 의 데이터 모듈(예: 스킬 add-on 의 skillManifests·agentSkills, 응답 키 동일)
@@ -30,6 +30,7 @@ import { createLogger } from '../utils/logger';
 import { internalError, badRequest } from '../utils/api-response';
 import type { QueryResultRow } from 'pg';
 import { isAdminRole } from '../data/user-manager';
+import { exportMessageImageRefs } from '../data/message-image-refs';
 
 const log = createLogger('ExportController');
 
@@ -102,6 +103,21 @@ async function collectAddonUserData(userId: string, failed: string[]): Promise<R
     return merged;
 }
 
+/**
+ * 메시지 행의 images(225 — 내부 파일명이 든 메타)를 내보내기 형식으로 바꾼다. 원본 바이트는 싣지 않는다 —
+ * 메시지당 최대 FILE_ATTACH_LIMITS.MAX_IMAGES 장이라 한 JSON 에 담으면 응답이 수 GB 가 될 수 있다.
+ */
+function withExportedImages(session: Record<string, unknown>): Record<string, unknown> {
+    if (!Array.isArray(session.messages)) return session;
+    const sessionId = String(session.id);
+    return {
+        ...session,
+        messages: (session.messages as Array<Record<string, unknown>>).map((m) => (m && m.images != null
+            ? { ...m, images: exportMessageImageRefs(sessionId, String(m.id), m.images) }
+            : m)),
+    };
+}
+
 async function collectUserData(userId: string): Promise<Record<string, unknown>> {
     const pool = getPool();
     const failed: string[] = [];
@@ -153,7 +169,7 @@ async function collectUserData(userId: string): Promise<Record<string, unknown>>
         timestamp: new Date().toISOString(),
         version: '1.0',
         user: user[0] || null,
-        conversationSessions: sessions,
+        conversationSessions: sessions.map(withExportedImages),
         ...addonData,
         customAgents,
         userMemories: memories,
@@ -167,7 +183,8 @@ async function collectUserData(userId: string): Promise<Record<string, unknown>>
             /** 조회에 실패해 빈 배열로 대체된 카테고리 — 비어 있지 않으면 부분 export. */
             failedCategories: failed,
             partial: failed.length > 0,
-            note: 'GDPR Article 20 right to data portability. consent_logs, 비밀번호 해시·API 키·provider 키·OAuth 토큰은 보안상 미포함.',
+            note: 'GDPR Article 20 right to data portability. consent_logs, 비밀번호 해시·API 키·provider 키·OAuth 토큰은 보안상 미포함. '
+                + '메시지 첨부 이미지는 원본 대신 url·형식·크기·sha256 만 싣는다 — 원본은 로그인한 채 url 로 받는다.',
         },
     };
 }
