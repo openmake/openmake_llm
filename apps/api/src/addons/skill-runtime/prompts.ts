@@ -5,7 +5,7 @@
  * @module addons/skill-runtime/prompts
  */
 
-/** general 에이전트 시스템 스킬 content (sourcePath: agents/prompts/general-agent.md) */
+/** general 에이전트 시스템 스킬 content (저장 sourcePath 는 옛 파일 위치 `agents/prompts/general-agent.md` — 파일은 없다) */
 export const GENERAL_AGENT_SKILL_CONTENT = `# 🤖 범용 AI 어시스턴트 전문 스킬 지침
 
 ## 전문가 정의
