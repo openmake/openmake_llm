@@ -6,6 +6,7 @@
  */
 import type { ProviderErrorCode } from '../providers/provider-errors';
 import { QUOTA_TYPE_UNIT, type QuotaType } from '../errors/quota-exceeded.error';
+import { QUOTA_UNAVAILABLE_PUBLIC_MESSAGES } from '../errors/quota-unavailable.error';
 
 // 다국어 시사 키워드 맵
 export const CURRENT_EVENTS_KEYWORDS: Record<string, string[]> = {
@@ -30,14 +31,16 @@ export const WEB_SEARCH_TEMPLATES: Record<string, { header: string; instruction:
 };
 
 // 다국어 에러 메시지 템플릿
-export const WS_ERROR_MESSAGES: Record<string, { genericError: string; partialInterrupted: string }> = {
-    ko: { genericError: '처리 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.', partialInterrupted: '오류로 응답이 중단되었습니다. 위 내용은 중단 시점까지의 부분 응답입니다.' },
-    en: { genericError: 'An error occurred while processing. Please try again later.', partialInterrupted: 'The response was interrupted by an error. The content above is partial, up to the point of interruption.' },
-    ja: { genericError: '処理中にエラーが発生しました。しばらくしてからもう一度お試しください。', partialInterrupted: 'エラーにより応答が中断されました。上記は中断時点までの部分的な応答です。' },
-    zh: { genericError: '处理过程中发生错误，请稍后重试。', partialInterrupted: '响应因错误而中断。以上内容为中断时点之前的部分响应。' },
-    es: { genericError: 'Se produjo un error durante el procesamiento. Por favor, inténtelo de nuevo más tarde.', partialInterrupted: 'La respuesta fue interrumpida por un error. El contenido anterior es parcial, hasta el punto de la interrupción.' },
-    de: { genericError: 'Bei der Verarbeitung ist ein Fehler aufgetreten. Bitte versuchen Sie es später erneut.', partialInterrupted: 'Die Antwort wurde durch einen Fehler unterbrochen. Der obige Inhalt ist eine Teilantwort bis zum Zeitpunkt der Unterbrechung.' },
-    fr: { genericError: 'Une erreur est survenue lors du traitement. Veuillez réessayer ultérieurement.', partialInterrupted: 'La réponse a été interrompue par une erreur. Le contenu ci-dessus est partiel, jusqu\'au point d\'interruption.' },
+// quotaUnavailable: 쿼터 저장소 장애(errorType `quota_unavailable`) 공개 문구 — 설정 이름(QUOTA_FAIL_MODE) 없음.
+// ko·en 은 QuotaUnavailableError 의 공개 문구(REST·SSE 의 message, OpenAI 호환 503 본문)를 그대로 쓴다.
+export const WS_ERROR_MESSAGES: Record<string, { genericError: string; partialInterrupted: string; quotaUnavailable: string }> = {
+    ko: { genericError: '처리 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.', partialInterrupted: '오류로 응답이 중단되었습니다. 위 내용은 중단 시점까지의 부분 응답입니다.', quotaUnavailable: QUOTA_UNAVAILABLE_PUBLIC_MESSAGES.ko },
+    en: { genericError: 'An error occurred while processing. Please try again later.', partialInterrupted: 'The response was interrupted by an error. The content above is partial, up to the point of interruption.', quotaUnavailable: QUOTA_UNAVAILABLE_PUBLIC_MESSAGES.en },
+    ja: { genericError: '処理中にエラーが発生しました。しばらくしてからもう一度お試しください。', partialInterrupted: 'エラーにより応答が中断されました。上記は中断時点までの部分的な応答です。', quotaUnavailable: '使用量上限の確認サービスを一時的に利用できません。しばらくしてからもう一度お試しください。' },
+    zh: { genericError: '处理过程中发生错误，请稍后重试。', partialInterrupted: '响应因错误而中断。以上内容为中断时点之前的部分响应。', quotaUnavailable: '用量上限检查服务暂时不可用，请稍后重试。' },
+    es: { genericError: 'Se produjo un error durante el procesamiento. Por favor, inténtelo de nuevo más tarde.', partialInterrupted: 'La respuesta fue interrumpida por un error. El contenido anterior es parcial, hasta el punto de la interrupción.', quotaUnavailable: 'El servicio de límites de uso no está disponible temporalmente. Por favor, inténtelo de nuevo en unos momentos.' },
+    de: { genericError: 'Bei der Verarbeitung ist ein Fehler aufgetreten. Bitte versuchen Sie es später erneut.', partialInterrupted: 'Die Antwort wurde durch einen Fehler unterbrochen. Der obige Inhalt ist eine Teilantwort bis zum Zeitpunkt der Unterbrechung.', quotaUnavailable: 'Der Dienst für Nutzungslimits ist vorübergehend nicht verfügbar. Bitte versuchen Sie es in Kürze erneut.' },
+    fr: { genericError: 'Une erreur est survenue lors du traitement. Veuillez réessayer ultérieurement.', partialInterrupted: 'La réponse a été interrompue par une erreur. Le contenu ci-dessus est partiel, jusqu\'au point d\'interruption.', quotaUnavailable: 'Le service de limites d\'utilisation est temporairement indisponible. Veuillez réessayer dans quelques instants.' },
 };
 
 /**
