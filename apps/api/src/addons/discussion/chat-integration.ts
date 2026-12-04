@@ -18,6 +18,7 @@ import { createLogger } from '../../utils/logger';
 import type { ChatTurnIntegration } from '../../services/chat-service/turn-integrations';
 import { createDiscussionEngine, type DiscussionSearchResult } from './engine';
 import { buildDiscussionSourcesBlock, extractDiscussionSources, wrapDiscussionSources } from './sources';
+import { DISCUSSION_PROMPT_GUIDE_CLAUSE } from './discussion-locales';
 
 const logger = createLogger('OrchestrationDispatch');
 
@@ -127,7 +128,7 @@ export const discussionChatIntegration: ChatTurnIntegration = {
         name: START_DISCUSSION_TOOL_NAME,
         detectIntent: (message) => DISCUSSION_INTENT_PATTERNS.some((re) => re.test(message)),
         buildTool: buildStartDiscussionTool,
-        promptGuideClause: 'start_discussion 은 관점이 갈리는 주제의 결론을 만들 때',
+        promptGuideClause: DISCUSSION_PROMPT_GUIDE_CLAUSE,
         exposureLog: '토론 의도 감지',
         run: ({ args, userLanguage, signal }) => runStartDiscussion({
             args,
