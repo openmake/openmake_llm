@@ -7,9 +7,14 @@
  * 단일 JSON 으로 export.
  *
  * 카테고리 병렬 조회:
- *   1. conversation_sessions + 그 안의 messages
- *   2. user_memories (user_id 본인)
- *   3. add-on 소유 데이터 — 각 add-on 의 데이터 모듈(예: 스킬 add-on 의 skillManifests·agentSkills, 응답 키 동일)
+ *   1. users — 계정 정보 + 사용자가 쓴 값·설정(custom_instructions·preferences 등). 비밀값·계정 보안 상태는 제외
+ *   2. conversation_sessions + 그 안의 messages
+ *   3. user_agents (Custom Agent — user_id 본인 소유 행만, 응답 키 customAgents)
+ *   4. user_memories (user_id 본인)
+ *   5. add-on 소유 데이터 — 각 add-on 의 데이터 모듈(예: 스킬 add-on 의 skillManifests·agentSkills, 응답 키 동일)
+ *
+ * ⚠️ 비밀값은 싣지 않는다 — 비밀번호 해시·API 키 해시(user_api_keys)·암호화된 provider 키(user_external_api_keys)·
+ * OAuth 토큰(external_connections)·푸시 토큰. 컬럼은 `SELECT *` 대신 이름으로 고른다(나중에 붙는 컬럼이 새지 않게).
  *
  * Rate limit: RL_GDPR_EXPORT (시간당 사용자별 N회).
  *
@@ -112,8 +117,14 @@ async function collectUserData(userId: string): Promise<Record<string, unknown>>
         }
     };
 
-    const [user, sessions, memories, addonData] = await Promise.all([
-        safeQuery<Record<string, unknown>>('user', `SELECT id, username, email, role, created_at FROM users WHERE id = $1`, [userId]),
+    const [user, sessions, customAgents, memories, addonData] = await Promise.all([
+        safeQuery<Record<string, unknown>>('user',
+            // 사용자가 쓴 값·설정만 더한다. password_hash 와 계정 보안 상태(failed_login_count·locked_until·
+            // tokens_valid_after), 시스템이 정하는 minor_status 는 싣지 않는다.
+            `SELECT id, username, email, role, created_at,
+                    birth_date, custom_instructions, preferences, artifacts_enabled
+             FROM users WHERE id = $1`,
+            [userId]),
         safeQuery<Record<string, unknown>>('conversation_sessions',
             `SELECT s.id, s.title, s.created_at, s.updated_at,
                 COALESCE(
@@ -122,6 +133,13 @@ async function collectUserData(userId: string): Promise<Record<string, unknown>>
                     '[]'::json
                 ) AS messages
              FROM conversation_sessions s WHERE s.user_id = $1 ORDER BY s.created_at DESC LIMIT 500`,
+            [userId]),
+        safeQuery<Record<string, unknown>>('user_agents',
+            // Custom Agent — 본인 소유 행만(user_id). 인스턴스·조직 공개라 본인이 쓸 수 있는 남의 에이전트는 싣지 않는다.
+            // 삭제(soft-delete, is_active=FALSE)·승인 대기(approval_status) 행도 본인 데이터라 그 컬럼으로 구분해 포함.
+            `SELECT id, name, description, system_prompt, allowed_tools, allowed_skills, icon, model,
+                    visibility, org_id, is_active, approval_status, extension_id, usage_count, created_at, updated_at
+             FROM user_agents WHERE user_id = $1 ORDER BY created_at DESC`,
             [userId]),
         safeQuery<Record<string, unknown>>('user_memories',
             // 034 스키마(content/source/is_active). 삭제(tombstone) 행도 본인 데이터라 is_active 로 구분해 포함.
@@ -137,17 +155,19 @@ async function collectUserData(userId: string): Promise<Record<string, unknown>>
         user: user[0] || null,
         conversationSessions: sessions,
         ...addonData,
+        customAgents,
         userMemories: memories,
         _meta: {
             counts: {
                 conversationSessions: sessions.length,
                 ...Object.fromEntries(Object.entries(addonData).map(([k, rows]) => [k, rows.length])),
+                customAgents: customAgents.length,
                 userMemories: memories.length,
             },
             /** 조회에 실패해 빈 배열로 대체된 카테고리 — 비어 있지 않으면 부분 export. */
             failedCategories: failed,
             partial: failed.length > 0,
-            note: 'GDPR Article 20 right to data portability. consent_logs, api_keys (암호화) 는 보안상 미포함.',
+            note: 'GDPR Article 20 right to data portability. consent_logs, 비밀번호 해시·API 키·provider 키·OAuth 토큰은 보안상 미포함.',
         },
     };
 }
