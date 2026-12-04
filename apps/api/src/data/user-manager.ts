@@ -22,6 +22,7 @@ import { getPool } from './models/unified-database';
 import { getConfig } from '../config/env';
 import { createLogger } from '../utils/logger';
 import { getLocalBridgeRegistry } from '../services/local-bridge/registry';
+import { getAgentLearningSystem } from '../agents/learning';
 import { isLockoutActive, recordFailedLogin, recordSuccessfulLogin, selectLoginRow } from './user-login-lockout';
 import { updateUsersInvalidatingTokens } from './user-manager-token-invalidation';
 import { emitRevokedIfUpdated, emitUserAuthRevoked, prepareUpdateUserRevocations } from './user-manager-auth-revocation';
@@ -504,6 +505,10 @@ class UserManagerImpl {
             // 오케스트레이터 셰도우(계획 원문·user_id) — 계정 삭제 시 함께 제거
             await client.query('DELETE FROM orchestrator_runs WHERE user_id = $1', [userId]);
             await client.query('DELETE FROM orchestrator_jobs WHERE user_id = $1', [userId]);
+            // 생성 산출물 — owner_user_id 는 FK SET NULL 이고 읽기 판정은 소유자 NULL 을 게스트 산출물로 보고 공개한다
+            // (runtime-ports/artifact-store). 사용자 행을 지우기 전에 삭제 표시해 링크가 404 가 되게 한다. 디스크 파일은
+            // 보존 스윕(services/generated-media-retention)이 TTL 이 지나면 지운다.
+            await client.query('UPDATE generated_artifacts SET deleted_at = NOW() WHERE owner_user_id = $1 AND deleted_at IS NULL', [userId]);
 
             await client.query('DELETE FROM external_connections WHERE user_id = $1', [userId]);
             await client.query('DELETE FROM user_api_keys WHERE user_id = $1', [userId]);
@@ -518,6 +523,8 @@ class UserManagerImpl {
             await client.query('COMMIT');
             if (deleted) getLocalBridgeRegistry().disconnectByUser(userId, 'account_deleted');
             if (deleted) emitUserAuthRevoked({ userId, reason: 'account_deleted' });
+            // 자가개선 메모리 사본(부팅 때만 DB 에서 다시 채운다) — 이 프로세스 것만 비운다(agents/learning forgetUser 주석)
+            if (deleted) getAgentLearningSystem().forgetUser(userId);
             return deleted;
         } catch (err) {
             await client.query('ROLLBACK');
