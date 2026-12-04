@@ -561,6 +561,7 @@
       "done": "応答が完了しました"
     },
     "jumpToLatest": "最新へ",
+    "openSessionFailed": "会話を読み込めませんでした。しばらくしてからもう一度お試しください。",
     "toolCards": {
       "label": "ツール呼び出し",
       "running": "実行中",

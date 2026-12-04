@@ -63,6 +63,7 @@ function sessionGroupKey(updatedAt?: string): SessionGroupKey {
 export function Sidebar() {
   const t = useTranslations("sidebar");
   const tNav = useTranslations("nav");
+  const tChat = useTranslations("chat");
   const pathname = usePathname();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -135,7 +136,10 @@ export function Sidebar() {
 
   // 지난 대화 클릭 → 해당 세션 메시지 로드 + 채팅 화면으로 전환.
   const openSession = async (sid?: string) => {
-    if (sid && (await openChatSession(sid)) && pathname !== "/") router.push("/");
+    if (!sid) return;
+    const result = await openChatSession(sid);
+    if (result === "failed") window.alert(tChat("openSessionFailed"));
+    else if (result === "opened" && pathname !== "/") router.push("/");
   };
 
   // 최근 대화 삭제 — 백엔드 DELETE /api/chat/sessions/:sid (소유자/익명 소유 검증).

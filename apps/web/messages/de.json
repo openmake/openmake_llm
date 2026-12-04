@@ -561,6 +561,7 @@
       "done": "Antwort fertig"
     },
     "jumpToLatest": "Zum Neuesten",
+    "openSessionFailed": "Die Unterhaltung konnte nicht geladen werden. Bitte versuchen Sie es in Kürze erneut.",
     "toolCards": {
       "label": "Tool-Aufrufe",
       "running": "Läuft",

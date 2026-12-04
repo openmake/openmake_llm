@@ -22,9 +22,42 @@ test('a saved conversation cannot overwrite a new chat after its response arrive
   useAppStore.getState().clearChat();
   delayed.resolve({ data: { messages: [{ role: 'user', content: 'old conversation' }] } });
 
-  assert.equal(await load, false);
+  assert.equal(await load, 'superseded');
   assert.equal(useAppStore.getState().currentSessionId, null);
   assert.deepEqual(useAppStore.getState().chatHistory, []);
+});
+
+test('a failed lookup puts the previous conversation back so its history is not sent under the new session', async (t) => {
+  t.mock.method(ApiClient, 'get', async () => { throw new Error('offline'); });
+  const store = useAppStore.getState();
+  store.clearChat();
+  store.setCurrentSessionId('previous');
+  store.setChatHistory(() => [{ role: 'user', content: 'previous conversation' }]);
+  store.setArtifacts([{ id: 'a1', kind: 'document', title: 'Doc', lang: null, content: 'x' }]);
+  store.setContextRef('notes', { id: 'n1', title: 'Notes' });
+
+  assert.equal(await openChatSession('saved'), 'failed');
+
+  const after = useAppStore.getState();
+  assert.equal(after.currentSessionId, 'previous');
+  assert.deepEqual(after.chatHistory.map((m) => m.content), ['previous conversation']);
+  assert.deepEqual(after.artifacts.map((a) => a.id), ['a1']);
+  assert.equal(after.activeArtifactId, 'a1');
+  assert.deepEqual(after.contextRefs, { notes: { id: 'n1', title: 'Notes' } });
+});
+
+test('a failed lookup after New Chat leaves the new chat alone', async (t) => {
+  const delayed = Promise.withResolvers<never>();
+  t.mock.method(ApiClient, 'get', () => delayed.promise);
+  useAppStore.getState().clearChat();
+  useAppStore.getState().setCurrentSessionId('previous');
+
+  const load = openChatSession('saved');
+  useAppStore.getState().clearChat();
+  delayed.reject(new Error('offline'));
+
+  assert.equal(await load, 'superseded');
+  assert.equal(useAppStore.getState().currentSessionId, null);
 });
 
 test('reopening a conversation keeps the result of the newest request', async (t) => {
@@ -34,10 +67,10 @@ test('reopening a conversation keeps the result of the newest request', async (t
   get.mock.mockImplementationOnce(() => delayed.promise);
 
   const first = openChatSession('saved');
-  assert.equal(await openChatSession('saved'), true);
+  assert.equal(await openChatSession('saved'), 'opened');
   delayed.resolve({ data: { messages: [{ role: 'assistant', content: 'outdated' }] } });
 
-  assert.equal(await first, false);
+  assert.equal(await first, 'superseded');
   const [message] = useAppStore.getState().chatHistory;
   assert.equal(message.content, latest.content);
   assert.equal(message.dbId, '7');
