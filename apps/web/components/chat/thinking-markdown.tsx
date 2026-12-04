@@ -2,7 +2,7 @@
 
 import { memo } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { GFM_REMARK_PLUGINS } from "@/lib/markdown-plugins";
 
 /**
  * 사고(thinking) 패널용 제한 마크다운 — 굵게·기울임·취소선·코드·목록·인용만 요소로 그린다.
@@ -29,7 +29,7 @@ const COMPONENTS: Components = {
 export const ThinkingMarkdown = memo(function ThinkingMarkdown({ text }: { text: string }) {
   return (
     <div className="min-w-0 space-y-1 break-words leading-relaxed text-muted">
-      <ReactMarkdown remarkPlugins={[remarkGfm]} allowedElements={ALLOWED} unwrapDisallowed components={COMPONENTS}>
+      <ReactMarkdown remarkPlugins={GFM_REMARK_PLUGINS} allowedElements={ALLOWED} unwrapDisallowed components={COMPONENTS}>
         {text}
       </ReactMarkdown>
     </div>
