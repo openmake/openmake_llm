@@ -12,13 +12,11 @@
 import { Router, Request, Response } from 'express';
 import { getAllAgents, getAgentById, getAgentCategories, getAgentStats } from '../agents';
 import { getAgentLearningSystem } from '../agents/learning';
-import { getCustomAgentBuilder } from '../agents/custom-builder';
 import { success, notFound } from '../utils/api-response';
 import { asyncHandler } from '../utils/error-handler';
 import { requireAuth, requireAdmin, optionalAuth } from '../auth';
 import { validate } from '../middlewares/validation';
 import { agentFeedbackSchema } from '../schemas/agents.schema';
-import { isAdminRole } from '../data/user-manager';
 
 const router = Router();
 
@@ -129,33 +127,11 @@ router.get('/:id/improvements', requireAuth, requireAdmin, asyncHandler(async (r
 
 /**
  * GET /api/agents/:id
- * 특정 에이전트 조회 — 소유자가 있는 커스텀 에이전트는 소유자·관리자만 (인증 보강, 2026-11-07 점검)
+ * 시스템 에이전트(general + 켜진 add-on 이 싣는 에이전트) 하나를 조회한다. 없으면 404.
+ * 옛 `custom_agents` 표는 쓰는 곳이 없어(0행) 더 이상 읽지 않는다 — 사용자 정의 에이전트는 `/api/users/me/agents`(`user_agents`).
  */
 router.get('/:id', optionalAuth, asyncHandler(async (req: Request, res: Response) => {
-    const agentId = req.params.id;
-
-    // 시스템 에이전트 먼저 확인
-    let agent = getAgentById(agentId);
-
-    // 없으면 커스텀 에이전트 확인
-    if (!agent) {
-        const customBuilder = getCustomAgentBuilder();
-        const customAgent = customBuilder.getCustomAgent(agentId);
-        const requesterId = (req.user && 'userId' in req.user ? (req.user as { userId: string }).userId : req.user?.id?.toString());
-        const canView = !customAgent?.createdBy
-            || customAgent.createdBy === requesterId
-            || isAdminRole(req.user?.role);
-        if (customAgent && canView) {
-            agent = {
-                id: customAgent.id,
-                name: customAgent.name,
-                description: customAgent.description,
-                keywords: customAgent.keywords,
-                emoji: customAgent.emoji || '🤖',
-                category: customAgent.category
-            };
-        }
-    }
+    const agent = getAgentById(req.params.id);
 
     if (!agent) {
         return res.status(404).json(notFound('에이전트'));

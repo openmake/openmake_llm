@@ -488,10 +488,7 @@ class UserManagerImpl {
             await client.query('BEGIN');
             await assertNotLastActiveAdmin(client, userId, { is_active: false });
 
-            // ── 1. 커스텀 에이전트 정리 ──
-            await client.query('DELETE FROM custom_agents WHERE created_by = $1', [userId]);
-
-            // ── 1-a. add-on 데이터 의무 — add-on 이 소유한 테이블의 정리(예: 스킬의 GDPR 비공개 전환)는 그 add-on 이 하고,
+            // ── 1. add-on 데이터 의무 — add-on 이 소유한 테이블의 정리(예: 스킬의 GDPR 비공개 전환)는 그 add-on 이 하고,
             // 꺼진 add-on 도 호스트가 불러온다. 모듈을 불러오지 못했거나 정리가 실패하면 삭제 전체를 되돌린다(fail-closed —
             // 정리 없이 사용자 행만 지우면 FK SET NULL 로 남의 데이터가 system 소유로 바뀔 수 있다).
             for (const { addonId, data, error } of getAddonDataModules()) {

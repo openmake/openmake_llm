@@ -25,7 +25,7 @@ const SCHEMA = `t_last_admin_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
 
 /** deleteUser 가 정리하는 표 — 조건 열만 둔다 */
 const CLEANUP_TABLES: Array<[string, string]> = [
-    ['custom_agents', 'created_by'], ['user_memories', 'user_id'], ['model_assignments', 'scope'],
+    ['user_memories', 'user_id'], ['model_assignments', 'scope'],
     ['orchestrator_runs', 'user_id'], ['orchestrator_jobs', 'user_id'], ['external_connections', 'user_id'],
     ['user_api_keys', 'user_id'], ['message_feedback', 'user_id'], ['research_sessions', 'user_id'],
     ['conversation_sessions', 'user_id'],
