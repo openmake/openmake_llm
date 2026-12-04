@@ -1,5 +1,50 @@
 # Changelog
 
+## [1.161.11](https://github.com/openmake/openmake_llm/compare/v1.161.10...v1.161.11) (2026-12-04)
+
+
+### 🐛 버그 수정
+
+* **agent-task:** 예약 리포트 게시 slug 를 스케줄 하나만 쓰게 한다 ([53a3499](https://github.com/openmake/openmake_llm/commit/53a3499cb017d3d47e9d5516fe6f9f9eda2fa071))
+* **artifact-viewer:** 물결표 한 개는 취소선으로 그리지 않고 marked 판을 고정한다 ([a0f0e54](https://github.com/openmake/openmake_llm/commit/a0f0e5422c0ac5f6633c01b8e3e268d36705554c))
+* **artifact-viewer:** 뷰어 라이브러리를 모두 판·sha256 으로 고정하고 omk env update 가 vendor 를 맞춘다 ([71e54c0](https://github.com/openmake/openmake_llm/commit/71e54c002a7ecc4ee075c395f565160806a0315c))
+* **artifacts:** 계정 삭제 때 생성 파일·예약 리포트 게시본을 지우고, 소유자가 사라져도 산출물이 공개되지 않게 한다 ([1de88ba](https://github.com/openmake/openmake_llm/commit/1de88ba42ec5df70d6a8d75b4fd995bd02e502d7))
+* **chat:** 한국어 외 언어 프롬프트에 그 언어의 지식 기준일 표기를 싣는다 ([d42056d](https://github.com/openmake/openmake_llm/commit/d42056dc94dfac1a95fede189e46f4f10b452008))
+* **chat:** 한국어 외 판정 언어의 메인 채팅 프롬프트에 한국어 고정 지시를 싣지 않는다 ([c3fe5f8](https://github.com/openmake/openmake_llm/commit/c3fe5f89c13f291e74a70b2062f60feee71343e7))
+* **deep-research:** 보고서 작성 중 진행 이벤트를 글자 수 간격으로만 보낸다 ([1f51092](https://github.com/openmake/openmake_llm/commit/1f5109208bb94ac3e3fe7b28ab9434437f94b752))
+* **env:** omk 밖에서 띄운 뷰어도 omk env update 가 vendor 를 맞춘다 ([9663a0c](https://github.com/openmake/openmake_llm/commit/9663a0c4d807d4ed6dd97bb592e42e89a15615d9))
+* **export:** 내 데이터 내보내기에 Custom Agent·사용자 설정을 담는다 ([347f40b](https://github.com/openmake/openmake_llm/commit/347f40b513832a56007e74ed43cf252710bd4e8a))
+* **export:** 대화 폴더·모델 배정·작업 템플릿을 담고 add-on 키가 Base 키를 덮지 못하게 한다 ([23e93b4](https://github.com/openmake/openmake_llm/commit/23e93b44766dc6d579224eafe4c5e3eac82a07d3))
+* **openai-compat:** 사용자 쿼터 초과를 429, 쿼터 저장소 장애를 503 으로 응답한다 ([3ffed56](https://github.com/openmake/openmake_llm/commit/3ffed5691217250fa911bd59333449eda0f28775))
+* **prompts:** 사고 요약 프롬프트에서 예시 문장을 빼고 말투만 정한다 ([84c132c](https://github.com/openmake/openmake_llm/commit/84c132c1369174d0782cce08608d6fb1b9bd5e47))
+* **quota:** 구조화 답변의 쿼터 저장소 장애를 503 으로 응답한다 ([38414aa](https://github.com/openmake/openmake_llm/commit/38414aa0e5731dfc3908142c945a8ce65fcb3cc2))
+* **quota:** 로컬 모델의 사용량 한도 초과를 제공자 오류로 안내하지 않는다 ([c5e6309](https://github.com/openmake/openmake_llm/commit/c5e6309a24cb1fc4ce9ca3df830d83e823a1ab21))
+* **quota:** 스트리밍 시작 전 소진된 쿼터를 429 로 거절하고 저장소 장애 응답을 맞춘다 ([b0b644f](https://github.com/openmake/openmake_llm/commit/b0b644fd3b6e03bfe8a41baa713c8736e2791f1f))
+* **quota:** 쿼터 저장소 장애 안내에서 설정 이름을 빼고 원문은 내부 로그에만 남긴다 ([fc37583](https://github.com/openmake/openmake_llm/commit/fc3758366d83dd97189586cc5d3fd5b3b16b15c8))
+* **quota:** 쿼터 초과의 Retry-After 를 그 한도의 버킷 경계까지 남은 시간으로 맞춘다 ([608eb3a](https://github.com/openmake/openmake_llm/commit/608eb3a44f0fe65e14d8ef738e34b29eccfbf37f))
+* **task-sandbox:** 작업 컨테이너의 git 이 소유자 검사로 거절되지 않게 한다 ([62c18b4](https://github.com/openmake/openmake_llm/commit/62c18b460b01cff4a4bebd7ba86298fe7f6ff614))
+* **users:** 계정 삭제 때 다른 스케줄도 쓰는 게시 slug 를 남기는 분기를 방어용으로 되살린다 ([6c5fa4d](https://github.com/openmake/openmake_llm/commit/6c5fa4d7f39b3f0c0a7768b840cc33b0ddf22e89))
+* **users:** 계정을 지우면 그 사용자의 생성 산출물이 공개로 바뀌지 않게 한다 ([0e147a1](https://github.com/openmake/openmake_llm/commit/0e147a1638c6c83dba0b8e1e4cce292bd9472dfa))
+* **users:** 계정을 지우면 피드백·사용 로그에 남은 사용자 글도 지운다 ([2109064](https://github.com/openmake/openmake_llm/commit/2109064a64af76ec31627fd9348a2033a22018d1))
+* **web:** 끊긴 답변을 이어받기 전에 보낸 새 질문은 기다리지 않고 입력창에 남긴다 ([a496846](https://github.com/openmake/openmake_llm/commit/a49684645eb50b0a95750fa1b0d4b012a998225a))
+* **web:** 물결표 한 개는 취소선으로 그리지 않는다 ([6957c2c](https://github.com/openmake/openmake_llm/commit/6957c2cf35bbfeca09f2b2589fef375426a90ede))
+* **web:** 사용자 말풍선에 그 메시지에 붙인 이미지를 썸네일로 그린다 ([4179056](https://github.com/openmake/openmake_llm/commit/41790561ef7f6d36d6e0d8e927abec60059827c9))
+* **web:** 소켓이 열리기 전에 보낸 첫 메시지를 버리지 않고 열리면 보낸다 ([d395a17](https://github.com/openmake/openmake_llm/commit/d395a1742b5db4601c7c057b4bd06c18698cea19))
+* **web:** 연결 시간 초과로 되돌릴 때 첨부도 입력창에 돌려놓고 그 사이 쓴 글은 지우지 않는다 ([7082f41](https://github.com/openmake/openmake_llm/commit/7082f415dd7968f8807673c9d0e1c76b80244f9d))
+* **web:** 연결을 기다리는 중에 다른 대화로 전환하면 보내지 않은 입력을 입력창에 되돌린다 ([54cc136](https://github.com/openmake/openmake_llm/commit/54cc136772d6fbd4b06d6760bd09d5721b58b8bd))
+* **web:** 연결을 기다리는 중에 중단하면 입력창에 되돌리고, 컴포저가 사라지면 말풍선을 걷는다 ([3c810db](https://github.com/openmake/openmake_llm/commit/3c810db858596e29a52c343b6797cf3b1f08133f))
+* **web:** 연결을 기다리던 채팅을 보내지 않고 끝내면 미뤄 둔 재핸드셰이크를 바로 한다 ([c77bce0](https://github.com/openmake/openmake_llm/commit/c77bce06cce3952bf39d273bf54fa96575be5059))
+* **web:** 열린 대화를 다시 열어도 아티팩트 칩이 제목을 잃지 않게 한다 ([f6d0b0c](https://github.com/openmake/openmake_llm/commit/f6d0b0cb16f8dafcf3af4b95d40ab81d980d583f))
+* **web:** 이미지만 붙인 메시지도 보낸다 ([84bfc15](https://github.com/openmake/openmake_llm/commit/84bfc15a3243c0022e33f12bfba3cd3e122e595b))
+* **ws:** 사용량 한도 초과 안내에 한도 종류·단위·다시 시도할 수 있는 시점을 담는다 ([baf5faf](https://github.com/openmake/openmake_llm/commit/baf5fafa36016a258d0c5c2254d12c1acd828a00))
+
+
+### ♻️ 리팩터링
+
+* **chat:** WS 구 컨텍스트 필드 `notebook` 과 `legacyWsContextField` 훅을 없앤다 ([b99a75a](https://github.com/openmake/openmake_llm/commit/b99a75a62fe74f25128e3d3ea786900a31a7012e))
+* **db:** baseline 과 어긋난 인라인 폴백 스키마를 지우고 파일이 없으면 멈춘다 ([abac5ea](https://github.com/openmake/openmake_llm/commit/abac5eaaf4c645fec19e2850be1b2cc378d7c885))
+* **db:** 쓰지 않는 custom_agents 표를 지운다 (222) ([dcecd75](https://github.com/openmake/openmake_llm/commit/dcecd753941287148c2c7bf2ebadd33e0657be02))
+
 ## [1.161.10](https://github.com/openmake/openmake_llm/compare/v1.161.9...v1.161.10) (2026-12-04)
 
 
