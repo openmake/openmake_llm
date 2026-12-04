@@ -1,0 +1,230 @@
+/**
+ * 소켓이 열리기 전에 보낸 채팅(2026-12-05 운영 관측) — 페이지를 연 직후(핸드셰이크 중)나 재연결 중에 보낸 첫 메시지가
+ * "서버와 연결이 끊겼습니다" 안내만 남기고 버려졌다(입력창도 비워져 대화가 만들어지지 않았다).
+ *  - 열리기 전에 보낸 메시지는 들고 있다가 소켓이 열리면 보낸다(안내 없음, 말풍선·생성 중 표시는 바로).
+ *  - 재연결 대기 중(닫힘)에 보내면 백오프를 기다리지 않고 바로 다시 열어 보낸다.
+ *  - 기다리는 시간(WS_SEND_WAIT_MS) 안에 열리지 않으면 말풍선을 걷고 본문을 입력창에 되돌린 뒤 안내한다.
+ *  - 기다리는 중에 중단하거나 대화를 지우면 그 메시지는 보내지 않는다.
+ *  - 재생성(failIfDisconnected)은 기다리지 않고 종전처럼 바로 실패한다(호출부가 대화를 원복한다).
+ */
+import assert from 'node:assert/strict';
+import test, { mock } from 'node:test';
+import { JSDOM } from 'jsdom';
+import React, { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { NextIntlClientProvider } from 'next-intl';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import ko from '../../apps/web/messages/ko.json';
+import { useChatSocket } from '../../apps/web/lib/use-chat-socket';
+import { useAppStore } from '../../apps/web/lib/store';
+
+class FakeWebSocket {
+  static readonly CONNECTING = 0;
+  static readonly OPEN = 1;
+  static readonly CLOSING = 2;
+  static readonly CLOSED = 3;
+  static all: FakeWebSocket[] = [];
+  readonly CONNECTING = 0;
+  readonly OPEN = 1;
+  readonly CLOSING = 2;
+  readonly CLOSED = 3;
+  readyState = 0;
+  sent: Array<Record<string, unknown>> = [];
+  onopen: (() => void) | null = null;
+  onmessage: ((ev: { data: string }) => void) | null = null;
+  onclose: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  constructor(readonly url: string) {
+    FakeWebSocket.all.push(this);
+  }
+  send(data: string) {
+    if (this.readyState !== 1) throw new Error('InvalidStateError');
+    this.sent.push(JSON.parse(data));
+  }
+  close() {
+    if (this.readyState === 3) return;
+    this.readyState = 3;
+    this.onclose?.();
+  }
+  open() {
+    this.readyState = 1;
+    this.onopen?.();
+  }
+  chats() {
+    return this.sent.filter((m) => m.type === 'chat');
+  }
+}
+
+type Hook = ReturnType<typeof useChatSocket>;
+const DISCONNECTED = ko.chatSocket.disconnected;
+
+async function mountHook() {
+  mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 0 });
+  const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/' });
+  FakeWebSocket.all = [];
+  Object.assign(globalThis, {
+    window: dom.window, self: dom.window, document: dom.window.document, location: dom.window.location,
+    localStorage: dom.window.localStorage, sessionStorage: dom.window.sessionStorage, WebSocket: FakeWebSocket, IS_REACT_ACT_ENVIRONMENT: true,
+  });
+  useAppStore.getState().clearChat();
+  useAppStore.setState({ inputDraft: '', followupQueue: [] });
+  const hook: { current: Hook | null } = { current: null };
+  function Probe() {
+    hook.current = useChatSocket();
+    return null;
+  }
+  const root: Root = createRoot(document.getElementById('root')!);
+  const queryClient = new QueryClient();
+  await act(async () => {
+    root.render(
+      <QueryClientProvider client={queryClient}>
+        <NextIntlClientProvider locale="ko" messages={ko} timeZone="Asia/Seoul"><Probe /></NextIntlClientProvider>
+      </QueryClientProvider>,
+    );
+  });
+  return {
+    hook: () => hook.current!,
+    advance: async (ms: number) => { await act(async () => { mock.timers.tick(ms); }); },
+    run: async (fn: () => void) => { await act(async () => { fn(); }); },
+    done: async () => {
+      await act(async () => root.unmount());
+      dom.window.close();
+      mock.timers.reset();
+    },
+  };
+}
+
+const history = () => useAppStore.getState().chatHistory;
+const notices = () => history().filter((m) => m.role === 'system' && m.content === DISCONNECTED);
+
+test('페이지를 연 직후(연결 중) 보낸 첫 메시지는 소켓이 열리면 보낸다', async () => {
+  const h = await mountHook();
+  try {
+    const ws = FakeWebSocket.all[0];
+    assert.equal(ws.readyState, 0, '아직 연결 중');
+    let accepted = false;
+    await h.run(() => { accepted = h.hook().sendChat('첫 질문'); });
+    assert.equal(accepted, true, '보낸 것으로 받는다');
+    assert.equal(notices().length, 0, '끊김 안내를 붙이지 않는다');
+    assert.deepEqual(history().map((m) => [m.role, m.content]), [['user', '첫 질문']]);
+    assert.equal(useAppStore.getState().isGenerating, true);
+    assert.equal(ws.chats().length, 0);
+
+    await h.run(() => ws.open());
+    assert.equal(ws.chats().length, 1, '열리자마자 보낸다');
+    assert.equal(ws.chats()[0].message, '첫 질문');
+    assert.equal(ws.sent.some((m) => m.type === 'resume'), false, '이어받기를 묻지 않는다');
+
+    await h.advance(60_000);
+    assert.equal(ws.chats().length, 1, '한 번만 보낸다');
+    assert.equal(history().some((m) => m.role === 'user'), true, '기다림 시간이 지나도 말풍선은 그대로');
+    assert.equal(useAppStore.getState().inputDraft, '');
+  } finally {
+    await h.done();
+  }
+});
+
+test('재연결 대기 중에 보낸 메시지는 바로 다시 열어 보낸다', async () => {
+  const h = await mountHook();
+  try {
+    const first = FakeWebSocket.all[0];
+    await h.run(() => first.open());
+    await h.run(() => first.close()); // 세션 복원 재핸드셰이크·네트워크 끊김 — 1초 뒤 재연결 예약
+    assert.equal(FakeWebSocket.all.length, 1);
+
+    await h.run(() => { h.hook().sendChat('끊긴 사이 질문'); });
+    assert.equal(FakeWebSocket.all.length, 2, '백오프를 기다리지 않고 다시 연다');
+    assert.equal(notices().length, 0);
+    const second = FakeWebSocket.all[1];
+
+    // 새 소켓도 열리기 전에 닫힌다 — 메시지를 버리지 않고 다음 연결을 기다린다
+    await h.run(() => second.close());
+    assert.equal(useAppStore.getState().isGenerating, true, '생성 중 표시를 유지한다');
+    await h.advance(1_000);
+    const third = FakeWebSocket.all[2];
+    await h.run(() => third.open());
+    assert.equal(third.chats().length, 1);
+    assert.equal(third.chats()[0].message, '끊긴 사이 질문');
+    assert.equal(third.sent.some((m) => m.type === 'resume'), false, '보내지 않은 요청을 이어받으려 하지 않는다');
+  } finally {
+    await h.done();
+  }
+});
+
+test('기다리는 시간 안에 열리지 않으면 말풍선을 걷고 입력창에 되돌린 뒤 안내한다', async () => {
+  const h = await mountHook();
+  try {
+    await h.run(() => { h.hook().sendChat('닿지 못한 질문'); });
+    await h.advance(14_999);
+    assert.equal(useAppStore.getState().isGenerating, true);
+    await h.advance(1);
+    assert.equal(useAppStore.getState().isGenerating, false);
+    assert.equal(history().some((m) => m.role === 'user'), false, '보내지 못한 말풍선을 남기지 않는다');
+    assert.equal(notices().length, 1);
+    assert.equal(useAppStore.getState().inputDraft, '닿지 못한 질문');
+
+    // 그 뒤에 열려도 이미 되돌린 메시지는 보내지 않는다
+    const ws = FakeWebSocket.all[0];
+    await h.run(() => ws.open());
+    assert.equal(ws.chats().length, 0);
+  } finally {
+    await h.done();
+  }
+});
+
+test('기다리는 중에 중단하면 보내지 않는다', async () => {
+  const h = await mountHook();
+  try {
+    const ws = FakeWebSocket.all[0];
+    await h.run(() => { h.hook().sendChat('취소할 질문'); });
+    await h.run(() => h.hook().abort());
+    assert.equal(useAppStore.getState().isGenerating, false);
+    await h.run(() => ws.open());
+    assert.equal(ws.chats().length, 0);
+    assert.equal(ws.sent.some((m) => m.type === 'abort'), false, '서버에 멈출 생성이 없다');
+    await h.advance(60_000);
+    assert.equal(notices().length, 0);
+  } finally {
+    await h.done();
+  }
+});
+
+test('기다리는 중에 대화를 지우면 보내지 않고, 다음 답변을 버리지도 않는다', async () => {
+  const h = await mountHook();
+  try {
+    const ws = FakeWebSocket.all[0];
+    await h.run(() => { h.hook().sendChat('지울 질문'); });
+    await h.run(() => useAppStore.getState().clearChat());
+    await h.run(() => ws.open());
+    assert.equal(ws.chats().length, 0);
+    assert.deepEqual(history(), []);
+
+    // 새 대화의 답변은 그대로 그려진다
+    await h.run(() => { h.hook().sendChat('새 질문'); });
+    assert.equal(ws.chats().length, 1);
+    await h.run(() => ws.onmessage?.({ data: JSON.stringify({ type: 'token', token: '답', streamId: 's1', seq: 1 }) }));
+    assert.equal(history().some((m) => m.role === 'assistant' && m.content === '답'), true);
+    await h.advance(15_000); // 지운 메시지의 기다림 시간이 지나도 안내·되돌리기가 없다
+    assert.equal(notices().length, 0);
+    assert.equal(useAppStore.getState().inputDraft, '');
+  } finally {
+    await h.done();
+  }
+});
+
+test('재생성(failIfDisconnected)은 기다리지 않고 바로 실패한다', async () => {
+  const h = await mountHook();
+  try {
+    const ws = FakeWebSocket.all[0];
+    let accepted = true;
+    await h.run(() => { accepted = h.hook().sendChat('다시', undefined, undefined, undefined, { failIfDisconnected: true }); });
+    assert.equal(accepted, false);
+    assert.equal(notices().length, 1);
+    assert.equal(history().some((m) => m.role === 'user'), false);
+    assert.equal(useAppStore.getState().isGenerating, false);
+    await h.run(() => ws.open());
+    assert.equal(ws.chats().length, 0);
+  } finally {
+    await h.done();
+  }
+});
