@@ -12,7 +12,7 @@
  * - AnalyticsSystem   - 사용 패턴 분석 및 통계
  * - AlertSystem       - 시스템 이벤트 알림 및 경고
  * - AgentLearning     - RLHF 기반 에이전트 성능 추적
- * - CustomAgentBuilder - custom_agents 조회·A/B 테스트
+ * - CustomAgentBuilder - custom_agents 조회
  *
  * @requires cache - LRU 캐시 시스템
  * @requires monitoring/analytics - 분석 시스템
