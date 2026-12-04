@@ -132,11 +132,6 @@ export interface ChatTurnIntegration {
     orchestrationTool?: ContributedOrchestrationTool;
     /** 에이전트 작업 스텝에 기여하는 도구 — 노출 여부(플래그)는 add-on 이 판단해 빈 배열로 끈다 */
     agentTaskTools?(): ContributedAgentTaskTool[];
-    /**
-     * 구 클라이언트 호환 — `contextRefs` 도입 전 WS chat 메시지가 이 통합의 참조를 실어 보내던 최상위 필드 이름.
-     * 서버는 그 필드의 값을 `contextRefs[<id>]` 로 옮겨 받는다(iOS·캐시된 구 웹). 새 통합은 쓰지 않는다.
-     */
-    legacyWsContextField?: string;
 }
 
 let integrations: ChatTurnIntegration[] | null = null;
@@ -229,14 +224,13 @@ function sanitizeContextRef(raw: unknown): { id: string; title: string } | undef
 
 /**
  * WS chat 메시지에서 통합 컨텍스트 참조를 모은다 — 등록된 통합의 것만 받는다(모르는 add-on id 는 버린다).
- * 새 필드 `contextRefs` 가 우선이고, 없으면 통합이 선언한 구 최상위 필드를 본다.
+ * 참조는 `contextRefs[<add-on id>]` 로만 받는다.
  */
 export function collectContextRefs(msg: Record<string, unknown>): Record<string, { id: string; title: string }> | undefined {
     const incoming = (msg.contextRefs && typeof msg.contextRefs === 'object' ? msg.contextRefs : {}) as Record<string, unknown>;
     const out: Record<string, { id: string; title: string }> = {};
     for (const integration of getChatTurnIntegrations()) {
-        const ref = sanitizeContextRef(incoming[integration.id])
-            ?? (integration.legacyWsContextField ? sanitizeContextRef(msg[integration.legacyWsContextField]) : undefined);
+        const ref = sanitizeContextRef(incoming[integration.id]);
         if (ref) out[integration.id] = ref;
     }
     return Object.keys(out).length > 0 ? out : undefined;

@@ -292,9 +292,15 @@ describe('순수 동기 훅의 상태 캐시 게이트 (getActiveChatTurnIntegra
         expect(hidden).toHaveBeenCalledTimes(1);
     });
 
-    it('꺼진 add-on 의 컨텍스트 참조도 collectContextRefs 가 옮겨 받는다(구 필드 포함)', () => {
+    it('꺼진 add-on 의 컨텍스트 참조도 collectContextRefs 가 받는다', () => {
         isAddonEnabledSync.mockImplementation(() => false);
-        __setChatTurnIntegrationsForTest([{ id: 'off', legacyWsContextField: 'notebook' }]);
-        expect(collectContextRefs({ notebook: { id: 'n1', title: 'T' } })).toEqual({ off: { id: 'n1', title: 'T' } });
+        __setChatTurnIntegrationsForTest([{ id: 'off' }]);
+        expect(collectContextRefs({ contextRefs: { off: { id: 'n1', title: 'T' } } })).toEqual({ off: { id: 'n1', title: 'T' } });
+    });
+
+    it('참조는 contextRefs 로만 받는다 — 메시지 최상위의 다른 필드는 참조로 읽지 않는다', () => {
+        // 통합이 구 최상위 필드 이름을 선언해도(지워진 훅) 읽지 않는다
+        __setChatTurnIntegrationsForTest([{ id: 'off', legacyWsContextField: 'notebook' } as never]);
+        expect(collectContextRefs({ notebook: { id: 'n1', title: 'T' }, off: { id: 'n2', title: 'T' } })).toBeUndefined();
     });
 });
