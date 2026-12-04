@@ -561,6 +561,7 @@
       "done": "응답이 완료되었습니다"
     },
     "jumpToLatest": "최신으로",
+    "openSessionFailed": "대화를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.",
     "toolCards": {
       "label": "도구 호출",
       "running": "실행 중",

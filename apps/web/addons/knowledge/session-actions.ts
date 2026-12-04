@@ -7,6 +7,7 @@
  * (use-chat-socket 은 전송 시 store.currentSessionId 를 읽는다).
  */
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAppStore } from "@/lib/store";
 import { openChatSession } from "@/lib/open-chat-session";
@@ -15,9 +16,12 @@ import { knowledgeApi } from "./api";
 export function useSessionActions() {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const tChat = useTranslations("chat");
 
   const openSession = async (sessionId: string) => {
-    if (await openChatSession(sessionId)) router.push("/");
+    const result = await openChatSession(sessionId);
+    if (result === "failed") window.alert(tChat("openSessionFailed"));
+    else if (result === "opened") router.push("/");
   };
 
   /** 새 대화: 서버가 세션을 만들고 Space 에 연결한다 → 빈 채팅으로 그 세션을 연다. */
