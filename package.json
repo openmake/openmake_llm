@@ -67,6 +67,7 @@
         "esbuild": "0.28.2",
         "eslint": "^10.15.0",
         "jest": "^30.5.2",
+        "marked": "15.0.12",
         "playwright": "^1.65.1",
         "supertest": "^7.3.2",
         "ts-json-schema-generator": "^2.10.0",
