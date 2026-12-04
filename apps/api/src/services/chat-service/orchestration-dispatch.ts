@@ -30,6 +30,7 @@ import type { ChatTurnAttachments } from '../chat-service-types';
 import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
 import { createLogger } from '../../utils/logger';
 import { isAdminRole } from '../../data/user-manager';
+import { DELEGATE_GUIDE_CLAUSE, orchestrationGuide, type ChatDirectiveLocale } from '../../prompts/chat-turn-directives';
 
 const logger = createLogger('OrchestrationDispatch');
 
@@ -46,26 +47,21 @@ export function isOrchestrationTool(name: string): boolean {
         || getChatTurnIntegrations().some((i) => i.orchestrationTool?.name === name);
 }
 
-/** 배정 가이드에서 위임 도구를 설명하는 절 */
-const DELEGATE_GUIDE_CLAUSE = 'delegate_agent_task 는 파일 산출·코드 실행이 필요할 때';
-
 /**
  * 시스템 프롬프트에 주입하는 배정 가이드 — 해당 의도 프리필터 매칭 턴에만 주입된다.
  * 도구별 설명 절은 기여 도구(등록 순서) → 위임 도구 순으로 잇는다.
  * includeDelegate=false(위임 도구가 이 턴에 노출되지 않음 — 예: 아티팩트 의도 턴)면 위임 절을 빼고,
  * 남는 절이 없으면 '' 를 돌려준다(없는 도구를 권하지 않는다).
+ * locale 은 지시문 언어(`chatDirectiveLocale`) — 문구와 절을 같은 언어로 고른다. 기본은 한국어.
  */
-export function buildOrchestrationPromptGuide(opts: { includeDelegate?: boolean } = {}): string {
+export function buildOrchestrationPromptGuide(opts: { includeDelegate?: boolean; locale?: ChatDirectiveLocale } = {}): string {
+    const locale = opts.locale ?? 'ko';
     const clauses = [
-        ...contributedOrchestrationTools().map((t) => t.promptGuideClause),
-        ...(opts.includeDelegate !== false ? [DELEGATE_GUIDE_CLAUSE] : []),
+        ...contributedOrchestrationTools().map((t) => t.promptGuideClause[locale]),
+        ...(opts.includeDelegate !== false ? [DELEGATE_GUIDE_CLAUSE[locale]] : []),
     ];
     if (clauses.length === 0) return '';
-    return '\n\n[오케스트레이션 배정]\n'
-        + '- 이 턴에 제공된 오케스트레이션 도구는 사용자 요청 유형과 이미 일치한다고 판단되어 노출된 것입니다. '
-        + '해당 도구가 다루는 작업이면 그 도구로 처리하고, 결과를 사용자에게 정리해 전달하세요.\n'
-        + `- ${clauses.join(', ')} 사용합니다.\n`
-        + '- 도구가 다루지 않는 요청이면 평소처럼 직접 답하세요.';
+    return orchestrationGuide(locale, clauses);
 }
 
 export function buildDelegateAgentTaskTool(): ToolDefinition {
