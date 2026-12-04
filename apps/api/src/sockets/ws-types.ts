@@ -99,8 +99,6 @@ export interface WSMessage {
     exact?: boolean;
     /** 통합(add-on)별 외부 컨텍스트 참조 — add-on id → 참조. 컴포저의 컨텍스트 선택기가 보낸다 */
     contextRefs?: Record<string, { id: string; title: string }>;
-    /** @deprecated contextRefs 도입 전 클라이언트용 — 통합이 선언한 구 필드로만 읽힌다(turn-integrations.collectContextRefs) */
-    notebook?: { id: string; title: string } | null;
     /** Phase 3.4 (2026-05-26): 메시지 편집 분기 — 새 session 의 부모 추적 */
     branchFromSessionId?: string;
     branchFromMessageId?: string;
