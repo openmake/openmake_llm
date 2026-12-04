@@ -12,14 +12,16 @@
  *  - 산출물 수기 편집 금지 — TS SoT 수정 후 본 스크립트로 재생성.
  *  - env 비의존: info.version 은 앱 버전이 아닌 계약 버전(CONTRACT_VERSION),
  *    servers 는 미포함 (클라이언트가 serverURL 을 주입 — 배포 URL 하드코딩 방지).
- *  - breaking change 는 파일 추가(v2)로만 — 기존 v1 파일의 호환 파괴 변경 금지.
+ *  - breaking change 는 파일 추가(v2)로 — 기존 v1 파일의 호환 파괴 변경 금지.
+ *    예외: 사용 중단을 표시하고 현행 클라이언트가 보내지 않음을 확인한 필드는 v1 에서 삭제할 수 있다
+ *    (PR 본문에 확인 근거 기재, 자세히는 packages/api-contracts/README.md).
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { createGenerator } from 'ts-json-schema-generator';
 import { API_DESCRIPTION, specTags, specPaths, specComponents } from '../apps/api/src/swagger/spec-core';
 
-/** REST/WS 계약 버전 — 릴리스(APP_VERSION)와 독립. breaking change 시에만 v2 파일 추가 */
+/** REST/WS 계약 버전 — 릴리스(APP_VERSION)와 독립. breaking change 는 v2 파일 추가로(사용 중단 필드의 v1 삭제 예외는 packages/api-contracts/README.md) */
 const CONTRACT_VERSION = '1.0.0';
 
 const ROOT = path.resolve(__dirname, '..');
