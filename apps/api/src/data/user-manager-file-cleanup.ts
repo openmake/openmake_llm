@@ -20,7 +20,7 @@ const logger = createLogger('UserManager');
 export interface DeletedUserFiles {
     /** 삭제 표시한 생성 산출물 파일명 */
     artifactFiles: string[];
-    /** 지울 예약 리포트 게시 slug — slug 는 스케줄 하나만 쓴다(224) */
+    /** 지울 예약 리포트 게시 slug — 다른 사용자(또는 소유자 없는) 스케줄도 쓰는 slug 는 빠져 있다(224 인덱스가 있으면 그런 slug 는 없다) */
     publishSlugs: string[];
 }
 
@@ -34,8 +34,17 @@ export async function collectDeletedUserFiles(client: PoolClient, userId: string
     );
     // 예약 리포트 게시본 — slug 는 스케줄 하나만 쓴다(224, 대소문자 무시 유일 인덱스) — 그 사용자 스케줄의 slug 디렉토리는
     // 그 사용자 것뿐이다.
+    // NOT EXISTS 는 방어 분기다 — 224 인덱스가 있으면 닿지 않는다(다른 스케줄이 같은 slug 를 가질 수 없다). 224 만 롤백되고 이 코드가
+    // 남았거나 인덱스가 없는 환경에서 다른 사용자(또는 소유자 없는) 스케줄도 같은 slug 를 쓰면, 그 디렉토리는 그쪽 게시본이기도 해서
+    // 남긴다. 비교는 224 처럼 대소문자를 가리지 않는다(운영 Mac 의 APFS 에선 `Daily`·`daily` 가 같은 디렉토리). DISTINCT 도 인덱스가
+    // 없을 때만 의미가 있다(한 사용자의 두 스케줄이 같은 slug).
     const slugs = await client.query<{ publish_slug: string }>(
-        'SELECT publish_slug FROM agent_task_schedules WHERE user_id = $1 AND publish_slug IS NOT NULL',
+        `SELECT DISTINCT s.publish_slug FROM agent_task_schedules s
+          WHERE s.user_id = $1 AND s.publish_slug IS NOT NULL
+            AND NOT EXISTS (
+                SELECT 1 FROM agent_task_schedules o
+                 WHERE lower(o.publish_slug) = lower(s.publish_slug) AND o.user_id IS DISTINCT FROM $1
+            )`,
         [userId],
     );
     return { artifactFiles: artifacts.rows.map((r) => r.file_name), publishSlugs: slugs.rows.map((r) => r.publish_slug) };
