@@ -1310,8 +1310,6 @@ public struct WsChatRequest: Codable {
     public let model: String?
     /// 켜진 채팅 모드(add-on) — add-on id → true. 서버가 일반 채팅 대신 그 모드로 턴을 처리한다
     public let modes: [String: Bool]?
-    /// 구 필드(contextRefs 도입 2026-09-19 전) — 새 클라이언트는 보내지 않는다. 구 클라이언트 호환용으로만 서버가 읽는다
-    public let notebook: Notebook?
     /// 개인정보: false 면 백엔드가 대화 기록 저장을 생략 (설정 페이지 토글). 기본 true
     public let saveHistory: Bool?
     public let sessionID: String?
@@ -1348,7 +1346,6 @@ public struct WsChatRequest: Codable {
         case message = "message"
         case model = "model"
         case modes = "modes"
-        case notebook = "notebook"
         case saveHistory = "saveHistory"
         case sessionID = "sessionId"
         case streamID = "streamId"
@@ -1360,7 +1357,7 @@ public struct WsChatRequest: Codable {
         case webSearch = "webSearch"
     }
 
-    public init(anonSessionID: String?, approvalCards: Bool?, artifactMode: Bool?, client: Client?, clientRequestID: String?, contextRefs: [String: ContextRef]?, enabledTools: [String: Bool]?, files: [WsAttachedFile]?, history: [History]?, imageMode: Bool?, images: [String]?, lane: String?, memoryLearning: Bool?, message: String, model: String?, modes: [String: Bool]?, notebook: Notebook?, saveHistory: Bool?, sessionID: String?, streamID: String?, style: Style?, thinkingMode: Bool?, type: RequestType, userAgentID: String?, userLocation: UserLocation?, webSearch: Bool?) {
+    public init(anonSessionID: String?, approvalCards: Bool?, artifactMode: Bool?, client: Client?, clientRequestID: String?, contextRefs: [String: ContextRef]?, enabledTools: [String: Bool]?, files: [WsAttachedFile]?, history: [History]?, imageMode: Bool?, images: [String]?, lane: String?, memoryLearning: Bool?, message: String, model: String?, modes: [String: Bool]?, saveHistory: Bool?, sessionID: String?, streamID: String?, style: Style?, thinkingMode: Bool?, type: RequestType, userAgentID: String?, userLocation: UserLocation?, webSearch: Bool?) {
         self.anonSessionID = anonSessionID
         self.approvalCards = approvalCards
         self.artifactMode = artifactMode
@@ -1377,7 +1374,6 @@ public struct WsChatRequest: Codable {
         self.message = message
         self.model = model
         self.modes = modes
-        self.notebook = notebook
         self.saveHistory = saveHistory
         self.sessionID = sessionID
         self.streamID = streamID
@@ -1425,7 +1421,6 @@ public extension WsChatRequest {
         message: String? = nil,
         model: String?? = nil,
         modes: [String: Bool]?? = nil,
-        notebook: Notebook?? = nil,
         saveHistory: Bool?? = nil,
         sessionID: String?? = nil,
         streamID: String?? = nil,
@@ -1453,7 +1448,6 @@ public extension WsChatRequest {
             message: message ?? self.message,
             model: model ?? self.model,
             modes: modes ?? self.modes,
-            notebook: notebook ?? self.notebook,
             saveHistory: saveHistory ?? self.saveHistory,
             sessionID: sessionID ?? self.sessionID,
             streamID: streamID ?? self.streamID,
@@ -1676,59 +1670,6 @@ public enum ChatRole: String, Codable {
     case assistant = "assistant"
     case system = "system"
     case user = "user"
-}
-
-// MARK: - Notebook
-public struct Notebook: Codable {
-    public let id: String
-    public let title: String
-
-    public enum CodingKeys: String, CodingKey {
-        case id = "id"
-        case title = "title"
-    }
-
-    public init(id: String, title: String) {
-        self.id = id
-        self.title = title
-    }
-}
-
-// MARK: Notebook convenience initializers and mutators
-
-public extension Notebook {
-    init(data: Data) throws {
-        self = try newJSONDecoder().decode(Notebook.self, from: data)
-    }
-
-    init(_ json: String, using encoding: String.Encoding = .utf8) throws {
-        guard let data = json.data(using: encoding) else {
-            throw NSError(domain: "JSONDecoding", code: 0, userInfo: nil)
-        }
-        try self.init(data: data)
-    }
-
-    init(fromURL url: URL) throws {
-        try self.init(data: try Data(contentsOf: url))
-    }
-
-    func with(
-        id: String? = nil,
-        title: String? = nil
-    ) -> Notebook {
-        return Notebook(
-            id: id ?? self.id,
-            title: title ?? self.title
-        )
-    }
-
-    func jsonData() throws -> Data {
-        return try newJSONEncoder().encode(self)
-    }
-
-    func jsonString(encoding: String.Encoding = .utf8) throws -> String? {
-        return String(data: try self.jsonData(), encoding: encoding)
-    }
 }
 
 /// 응답 스타일 — 백엔드 chat/style.ts 가 system prompt 앞에 style guard 를 prepend (concise=간결,
