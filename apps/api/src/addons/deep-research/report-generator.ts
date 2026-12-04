@@ -7,7 +7,7 @@
  */
 
 import { type LLMClient } from '../../llm';
-import { RESEARCH_TIMEOUTS } from './config';
+import { RESEARCH_DEFAULTS, RESEARCH_TIMEOUTS } from './config';
 import { RESEARCH_TEMPERATURES } from './config';
 import type { SearchResult } from '../../tools/web-search';
 import type { ResearchConfig, SubTopic } from './types';
@@ -188,12 +188,17 @@ export async function generateReport(params: {
     try {
         // 스트리밍 호출 — 토큰이 흐르는 동안 진행을 보고(85% 공백 해소)하고, 누적 출력으로
         // stall 여부를 가시화한다. onToken 모드에서도 client 는 최종 content 를 누적 반환한다.
+        // 진행 보고는 토큰마다가 아니라 누적 글자 수가 간격을 넘을 때만 한다(이벤트 과다 방지).
         let accumulatedChars = 0;
+        let reportedChars = 0;
+        const progressStep = Math.max(1, RESEARCH_DEFAULTS.REPORT_PROGRESS_CHAR_STEP);
         const response = await reportClient.chat(
             [{ role: 'user', content: withSkillContext(prompt, params.skillBlock ?? '') }],
             { temperature: RESEARCH_TEMPERATURES.SYNTHESIS },
             (token) => {
                 accumulatedChars += token.length;
+                if (accumulatedChars - reportedChars < progressStep) return;
+                reportedChars = accumulatedChars;
                 onReportProgress?.(accumulatedChars);
             },
             { think: false, signal: reportSignal },

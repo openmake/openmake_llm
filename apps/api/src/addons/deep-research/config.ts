@@ -60,6 +60,11 @@ export const RESEARCH_DEFAULTS = {
     MIN_CONTENT_FOR_FULL_SYNTHESIS: 1000,
     /** 보고서 생성 진행률 추정용 예상 출력 글자 수 (라이브 관측 ~20K자 기준, progress 표시 전용) */
     REPORT_EXPECTED_CHARS: 20000,
+    /**
+     * 보고서 생성 진행 이벤트 간격 (누적 글자 수). 토큰마다 보내면 보고서 한 편에 진행 이벤트가
+     * 수천 개(2026-12-01 로컬 라이브 2,759개 — 약 5자마다) 나가 WS 이어받기 링을 넘긴다.
+     */
+    REPORT_PROGRESS_CHAR_STEP: 200,
     /** 검색 쿼리 최대 단어 수 (초과 시 잘림) */
     SEARCH_QUERY_MAX_WORDS: 10,
     /**
