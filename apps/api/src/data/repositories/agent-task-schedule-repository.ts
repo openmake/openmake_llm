@@ -28,7 +28,8 @@ export interface AgentTaskSchedule {
     retry_at?: string | null;
     /** 이번 정규 발화에서 쓴 재실행 횟수(181). */
     retry_attempt?: number;
-    /** 설정 시 완료 산출물을 정적 공개 경로(<slug>/latest.html)로 게시. NULL 이면 게시 안 함. */
+    /** 설정 시 완료 산출물을 정적 공개 경로(<slug>/latest.html)로 게시. NULL 이면 게시 안 함.
+     *  스케줄 하나만 쓴다(224 — 대소문자 무시 유일 인덱스). API 로 정하는 경로는 없다(관리자 SQL). */
     publish_slug?: string | null;
     created_at: string;
     updated_at: string;

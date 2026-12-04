@@ -27,6 +27,7 @@ import { useDefaultModelSync, isFallbackStatus } from "@/lib/default-model-sync"
 import { ApiClient } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 import { canQueueFollowup, FOLLOWUP_QUEUE_MAX } from "@/lib/followup-queue";
+import { mergeRestoredAttachments, mergeRestoredText } from "@/lib/composer-restore";
 import { detectFileTaskIntent, detectPresentationChatIntent } from "@/lib/file-task-intent";
 import { detectReportTaskIntent } from "@/lib/report-task-intent";
 import { SLASH_COMMAND_DEBOUNCE_MS } from "@/lib/constants/ui-limits";
@@ -198,6 +199,14 @@ export function Composer() {
 
   const removeFile = (id: string) => setFiles((prev) => prev.filter((f) => f.id !== id));
   const removeImage = (id: string) => setImages((prev) => prev.filter((i) => i.id !== id));
+
+  // 보낸 메시지가 소켓이 열리기를 기다리다 보내지 않고 끝났다(시간 초과·그 사이 중단·다른 대화로 전환, use-chat-socket onUnsent) — 그때의 본문·첨부를 입력창에 되돌린다.
+  // 그 사이 새로 쓴 글·붙인 첨부는 지우지 않고 되돌린 것 뒤에 잇는다(lib/composer-restore).
+  const restoreUnsent = (sent: { text: string; files: AttachedFileUI[]; images: typeof images }) => {
+    setText((current) => mergeRestoredText(sent.text, current));
+    setFiles((current) => mergeRestoredAttachments(sent.files, current));
+    setImages((current) => mergeRestoredAttachments(sent.images, current));
+  };
 
 
   // 로컬 vLLM + 등록된 외부 LLM(OpenRouter 등) 통합 모델 목록
@@ -443,12 +452,16 @@ export function Composer() {
       // add-on 컨텍스트 참조 — 접두 주입은 백엔드(그 add-on 의 채팅 통합)가 한다.
       // 가로채기 모드(토론/딥리서치)는 도구를 우회하므로 미전송 — 칩은 흐림 표시로 안내.
       const contextApplies = !activeChatMode;
-      sendChat(
-        text.trim(),
+      const submitted = { text: text.trim(), files, images };
+      const accepted = sendChat(
+        submitted.text,
         images.length ? images.map((i) => i.dataUrl) : undefined,
         files.length ? files : undefined,
         contextApplies ? contextRefs : undefined,
+        { onUnsent: () => restoreUnsent(submitted) },
       );
+      // 보내지 못했으면(끊긴 답변의 이어받기를 기다리는 중 등 — sendChat 이 안내를 붙인다) 입력·첨부를 그대로 둔다
+      if (!accepted) return;
     }
     setText("");
     setFiles([]);
