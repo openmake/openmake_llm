@@ -1,0 +1,254 @@
+/**
+ * 소켓이 열리기를 기다리다 보내지 못한 메시지를 입력창에 되돌릴 때(use-chat-socket WS_SEND_WAIT_MS) — 실제 컴포저로 본다.
+ *  - 본문만이 아니라 첨부(파일·이미지)도 입력창에 돌아오고, 다시 보내면 그 첨부가 그대로 간다.
+ *  - 기다리는 동안 입력창에 새로 쓴 글·붙인 첨부는 지우지 않는다 — 되돌린 것(먼저 쓴 것)이 앞, 새 것이 뒤.
+ *  - 시간 초과만이 아니라 기다리는 중에 중단(Stop)해도 같다 — 말풍선을 걷고 입력창에 되돌린다(끊김 안내는 없다).
+ *  - 기다리는 중에 컴포저가 사라지면(페이지 이동) 보내지 않은 말풍선만 걷는다 — 되돌릴 입력창이 없다.
+ *  - 이미지만 붙인 메시지도 보낸다(종전엔 전송 버튼은 켜졌는데 나가지 않았다) — 끝내 열리지 않으면 이미지가 돌아온다.
+ *  - 바꾼 전송 흐름이 일반 전송·후속 대기열·재생성·새 대화(되돌리지 않는다)를 바꾸지 않는다.
+ *  다른 대화로 전환할 때는 composer-unsent-switch.test.tsx 가 본다.
+ */
+import './dom-before-react';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { act } from 'react';
+import { useAppStore } from '../../apps/web/lib/store';
+import { DISCONNECTED, history, notices, removeLabel, withComposer } from './composer-socket-harness';
+
+test('끝내 열리지 않으면 본문·파일·이미지가 입력창에 돌아오고, 다시 보내면 첨부가 그대로 간다', async () => {
+  await withComposer(async (h) => {
+    await h.attach(h.file('notes.txt', '첨부 본문', 'text/plain'), h.file('photo.png', 'png-bytes', 'image/png'));
+    await h.type('첨부 내용 요약해줘');
+    await h.send();
+    assert.equal(h.textarea().value, '', '보낸 순간에는 입력창을 비운다');
+    assert.deepEqual(h.chips(), []);
+    assert.equal(useAppStore.getState().isGenerating, true, '열리기를 기다린다');
+
+    await h.view.until(() => notices().length === 1, '끊김 안내');
+    assert.equal(h.textarea().value, '첨부 내용 요약해줘', '본문이 돌아온다');
+    assert.deepEqual(h.chips(), [removeLabel('photo.png'), removeLabel('notes.txt')], '파일·이미지가 돌아온다');
+    assert.equal(history().some((m) => m.role === 'user'), false, '보내지 못한 말풍선은 걷는다');
+    assert.equal(useAppStore.getState().inputDraft, '', '입력창 드래프트로 덮어쓰지 않는다');
+    assert.equal(useAppStore.getState().isGenerating, false);
+
+    // 연결되면 되돌아온 그대로 다시 보낼 수 있다
+    await act(async () => h.ws().open());
+    await h.send();
+    const [chat] = h.ws().chats();
+    assert.equal(chat.message, '첨부 내용 요약해줘');
+    assert.deepEqual((chat.files as Array<{ name: string; content?: string }>).map((f) => [f.name, f.content]), [['notes.txt', '첨부 본문']]);
+    assert.equal((chat.images as string[]).length, 1);
+    assert.match((chat.images as string[])[0], /^data:image\/png;base64,/);
+    assert.equal(h.textarea().value, '');
+    assert.deepEqual(h.chips(), []);
+  });
+});
+
+test('기다리는 동안 새로 쓴 글·붙인 첨부는 지우지 않는다 — 되돌린 것이 앞, 새 것이 뒤', async () => {
+  await withComposer(async (h) => {
+    await h.attach(h.file('first.txt', '1', 'text/plain'));
+    await h.type('첫 질문');
+    await h.send();
+
+    // 열리기를 기다리는 사이 다음 글을 쓰고 첨부를 붙인다
+    await h.type('이어서 쓰던 글');
+    await h.attach(h.file('second.txt', '2', 'text/plain'));
+
+    await h.view.until(() => notices().length === 1, '끊김 안내');
+    assert.equal(h.textarea().value, '첫 질문\n\n이어서 쓰던 글');
+    assert.deepEqual(h.chips(), [removeLabel('first.txt'), removeLabel('second.txt')]);
+  });
+});
+
+test('일반 전송 — 열린 소켓이면 바로 보내고 입력을 비우며, 기다림 시간이 지나도 되돌리지 않는다', async () => {
+  await withComposer(async (h) => {
+    await act(async () => h.ws().open());
+    await h.attach(h.file('notes.txt', '첨부 본문', 'text/plain'));
+    await h.type('바로 가는 질문');
+    await h.send();
+    assert.deepEqual(h.ws().chats().map((c) => c.message), ['바로 가는 질문']);
+    assert.equal((h.ws().chats()[0].files as unknown[]).length, 1);
+
+    await h.type('다음 글');
+    await h.waitPastSendWait();
+    assert.equal(h.textarea().value, '다음 글');
+    assert.deepEqual(h.chips(), []);
+    assert.equal(notices().length, 0);
+  });
+});
+
+test('열리기를 기다리다 열리면 보내고, 그 뒤 기다림 시간이 지나도 되돌리지 않는다', async () => {
+  await withComposer(async (h) => {
+    await h.attach(h.file('notes.txt', '첨부 본문', 'text/plain'));
+    await h.type('조금 늦게 가는 질문');
+    await h.send();
+    await act(async () => h.ws().open());
+    assert.deepEqual(h.ws().chats().map((c) => c.message), ['조금 늦게 가는 질문']);
+
+    await h.waitPastSendWait();
+    assert.equal(h.textarea().value, '');
+    assert.deepEqual(h.chips(), []);
+    assert.equal(notices().length, 0);
+  });
+});
+
+test('후속 대기열 — 답변 중에 쓴 글은 대기열에 들어갔다가 답변이 끝나면 나간다', async () => {
+  await withComposer(async (h) => {
+    await act(async () => h.ws().open());
+    await h.type('첫 질문');
+    await h.send();
+    await h.type('이어지는 질문');
+    await h.queue();
+    assert.equal(h.textarea().value, '', '대기열에 넣으면 입력창을 비운다');
+    assert.deepEqual(useAppStore.getState().followupQueue.map((q) => q.text), ['이어지는 질문']);
+    assert.deepEqual(h.ws().chats().map((c) => c.message), ['첫 질문']);
+
+    await h.serverSays({ type: 'token', token: '답', streamId: 's1', seq: 1 });
+    await h.serverSays({ type: 'done', messageId: 'm1', streamId: 's1', seq: 2 });
+    assert.deepEqual(h.ws().chats().map((c) => c.message), ['첫 질문', '이어지는 질문']);
+    assert.deepEqual(useAppStore.getState().followupQueue, []);
+
+    await h.waitPastSendWait();
+    assert.equal(h.textarea().value, '');
+    assert.equal(notices().length, 0);
+  });
+});
+
+test('재생성 — 소켓이 열려 있지 않으면 바로 실패해 대화를 원복하고, 입력창의 글은 건드리지 않는다', async () => {
+  await withComposer(async (h) => {
+    await act(async () => useAppStore.getState().setChatHistory(() => [
+      { role: 'user', content: '원래 질문' },
+      { role: 'assistant', content: '원래 답' },
+    ]));
+    await h.type('쓰던 글');
+    await act(async () => useAppStore.getState().requestResend({ fromIndex: 0, content: '원래 질문' }));
+    await h.view.settle();
+    assert.deepEqual(history().map((m) => m.content), ['원래 질문', '원래 답', DISCONNECTED], '되감은 대화를 원복한다');
+    assert.equal(useAppStore.getState().isGenerating, false);
+
+    await h.waitPastSendWait();
+    assert.equal(h.textarea().value, '쓰던 글');
+    assert.equal(notices().length, 1);
+
+    // 열려 있으면 그대로 다시 보낸다
+    await act(async () => h.ws().open());
+    await act(async () => useAppStore.getState().requestResend({ fromIndex: 0, content: '원래 질문' }));
+    await h.view.settle();
+    assert.deepEqual(h.ws().chats().map((c) => c.message), ['원래 질문']);
+    assert.equal(h.textarea().value, '쓰던 글');
+  });
+});
+
+test('기다리는 중에 새 대화를 열면 보내지도, 이전 입력을 되돌리지도 않는다', async () => {
+  await withComposer(async (h) => {
+    await h.attach(h.file('notes.txt', '첨부 본문', 'text/plain'));
+    await h.type('버릴 질문');
+    await h.send();
+    await act(async () => useAppStore.getState().clearChat());
+
+    await h.waitPastSendWait();
+    await act(async () => h.ws().open());
+    assert.equal(h.ws().chats().length, 0);
+    assert.equal(h.textarea().value, '');
+    assert.deepEqual(h.chips(), []);
+    assert.equal(notices().length, 0);
+  });
+});
+
+test('기다리는 중에 중단하면 보내지 않고, 말풍선을 걷어 본문·파일·이미지를 입력창에 되돌린다', async () => {
+  await withComposer(async (h) => {
+    await h.attach(h.file('notes.txt', '첨부 본문', 'text/plain'), h.file('photo.png', 'png-bytes', 'image/png'));
+    await h.type('멈출 질문');
+    await h.send();
+    assert.equal(history().some((m) => m.role === 'user'), true, '보낸 것처럼 말풍선을 띄운다');
+
+    await h.stop();
+    assert.equal(useAppStore.getState().isGenerating, false);
+    assert.equal(history().some((m) => m.role === 'user'), false, '보내지 않은 말풍선을 걷는다');
+    assert.equal(h.textarea().value, '멈출 질문', '본문이 돌아온다');
+    assert.deepEqual(h.chips(), [removeLabel('photo.png'), removeLabel('notes.txt')], '파일·이미지가 돌아온다');
+    assert.equal(useAppStore.getState().inputDraft, '', '입력창 드래프트로 덮어쓰지 않는다');
+    assert.equal(notices().length, 0, '사용자가 멈춘 것이라 끊김 안내는 붙이지 않는다');
+
+    // 기다림 시간이 지나도 한 번 더 되돌리지 않고, 그 뒤 열려도 멈춘 메시지는 보내지 않는다
+    await h.waitPastSendWait();
+    assert.equal(h.textarea().value, '멈출 질문');
+    assert.equal(h.chips().length, 2);
+    assert.equal(notices().length, 0);
+    await act(async () => h.ws().open());
+    assert.equal(h.ws().chats().length, 0);
+    assert.equal(h.ws().sent.some((m) => m.type === 'abort'), false, '서버에 멈출 생성이 없다');
+
+    // 되돌아온 그대로 다시 보낼 수 있다
+    await h.send();
+    const [chat] = h.ws().chats();
+    assert.equal(chat.message, '멈출 질문');
+    assert.deepEqual((chat.files as Array<{ name: string }>).map((f) => f.name), ['notes.txt']);
+    assert.equal((chat.images as string[]).length, 1);
+  });
+});
+
+test('기다리는 중에 중단 — 그 사이 새로 쓴 글·붙인 첨부는 남기고, 되돌린 것을 앞에 둔다', async () => {
+  await withComposer(async (h) => {
+    await h.attach(h.file('first.txt', '1', 'text/plain'));
+    await h.type('첫 질문');
+    await h.send();
+    await h.type('이어서 쓰던 글');
+    await h.attach(h.file('second.txt', '2', 'text/plain'));
+
+    await h.stop();
+    assert.equal(h.textarea().value, '첫 질문\n\n이어서 쓰던 글');
+    assert.deepEqual(h.chips(), [removeLabel('first.txt'), removeLabel('second.txt')]);
+    assert.equal(history().some((m) => m.role === 'user'), false);
+  });
+});
+
+test('기다리는 중에 컴포저가 사라지면(페이지 이동) 보내지 않은 말풍선만 걷는다', async () => {
+  await withComposer(async (h) => {
+    await h.attach(h.file('notes.txt', '첨부 본문', 'text/plain'));
+    await h.type('떠나며 남긴 질문');
+    await h.send();
+    const waiting = h.ws();
+    assert.equal(history().some((m) => m.role === 'user'), true);
+
+    await h.leave();
+    assert.equal(useAppStore.getState().isGenerating, false, '생성 중 표시를 푼다');
+    assert.equal(history().some((m) => m.role === 'user'), false, '대화에 보내지 않은 말풍선이 남지 않는다');
+    assert.equal(useAppStore.getState().inputDraft, '', '되돌릴 입력창이 없다 — 드래프트에도 넣지 않는다');
+
+    // 기다림 시간이 지나도 안내·되돌리기가 없고, 그 소켓이 늦게 열려도 보내지 않는다
+    await h.waitPastSendWait();
+    assert.equal(notices().length, 0);
+    await act(async () => waiting.open());
+    assert.equal(waiting.chats().length, 0);
+
+    // 돌아오면 빈 입력창에서 시작한다
+    await h.comeBack();
+    assert.equal(h.textarea().value, '');
+    assert.deepEqual(h.chips(), []);
+    assert.deepEqual(history(), []);
+  });
+});
+
+test('이미지만 붙여도 보낸다 — 끝내 열리지 않으면 이미지가 입력창에 돌아오고, 열리면 그대로 나간다', async () => {
+  await withComposer(async (h) => {
+    await h.attach(h.file('photo.png', 'png-bytes', 'image/png'));
+    await h.send();
+    assert.equal(useAppStore.getState().isGenerating, true, '본문 없이 이미지만으로도 보낸다(열리기를 기다린다)');
+    assert.deepEqual(h.chips(), [], '보낸 순간에는 입력을 비운다');
+
+    await h.view.until(() => notices().length === 1, '끊김 안내');
+    assert.deepEqual(h.chips(), [removeLabel('photo.png')], '이미지가 돌아온다');
+    assert.equal(h.textarea().value, '');
+
+    await act(async () => h.ws().open());
+    await h.send();
+    const [chat] = h.ws().chats();
+    assert.equal(chat.message, '');
+    assert.equal((chat.images as string[]).length, 1);
+    assert.match((chat.images as string[])[0], /^data:image\/png;base64,/);
+    assert.deepEqual(h.chips(), []);
+    const sentBubble = history().find((m) => m.role === 'user');
+    assert.equal(sentBubble?.images?.length, 1, '보낸 메시지에 이미지가 실린다');
+  });
+});

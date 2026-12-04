@@ -108,6 +108,33 @@ export function resolveWsUrl(): string {
 /** store 의 대화 메시지 한 건(store 가 타입을 내보내지 않아 상태에서 꺼낸다) */
 type ChatMessage = ReturnType<typeof useAppStore.getState>["chatHistory"][number];
 
+/** 소켓이 열리기를 기다리며 들고 있는 채팅(아직 서버에 보내지 않았다) */
+interface PendingSend {
+  payload: WsChatRequest;
+  /** 보낸 것처럼 띄운 말풍선(과 가로채기 안내) — 보내지 않고 끝나면 걷는다 */
+  added: ChatMessage[];
+  /** onUnsent 가 없을 때 inputDraft 로 되돌릴 본문 */
+  draft: string;
+  onUnsent?: () => void;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+/**
+ * 들고 있던 채팅을 보내지 않고 거둔다 — 생성 중 표시를 풀고 보내지 않은 말풍선을 걷는다. 거둘 것이 없으면(null) false.
+ * restore 면 입력도 입력창에 되돌린다: onUnsent 를 준 호출부는 본문·첨부를 직접 되돌리고, 없으면 본문만 inputDraft 로.
+ */
+function withdrawUnsent(pending: PendingSend | null, restore: boolean): boolean {
+  if (!pending) return false;
+  const { setChatHistory, setInputDraft, setStreaming } = useAppStore.getState();
+  setStreaming(false);
+  setChatHistory((prev) => prev.filter((m) => !pending.added.includes(m)));
+  if (restore) {
+    if (pending.onUnsent) pending.onUnsent();
+    else if (pending.draft) setInputDraft(pending.draft);
+  }
+  return true;
+}
+
 export function useChatSocket() {
   const t = useTranslations("chatSocket");
   // 스트림 종료 시 사이드바/히스토리의 대화 목록 캐시를 무효화하기 위한 핸들.
@@ -165,14 +192,24 @@ export function useChatSocket() {
   // 전송에 성공했을 때만 대기열에서 뺀다(소켓이 닫혀 실패하면 남는다).
   const sendChatRef = useRef<(message: string, images?: string[], files?: AttachedFileUI[], contextRefs?: Record<string, { id: string; title: string }>) => boolean>(() => false);
   // 소켓이 열리기 전에 보낸 채팅(페이지를 연 직후·재연결 중) — 버리지 않고 들고 있다가 열리면 보낸다.
-  // 화면은 보낸 것과 같게(말풍선·생성 중) 두고, WS_SEND_WAIT_MS 안에 열리지 않으면 말풍선을 걷고 입력창에 되돌린다.
-  const pendingSendRef = useRef<{ payload: WsChatRequest; added: ChatMessage[]; draft: string; timer: ReturnType<typeof setTimeout> } | null>(null);
+  // 화면은 보낸 것과 같게(말풍선·생성 중) 두고, WS_SEND_WAIT_MS 안에 열리지 않거나 그 사이 사용자가 중단하거나 다른 대화로
+  // 전환하면 말풍선을 걷고 입력창에 되돌린다(withdrawUnsent). 컴포저가 사라지면(언마운트) 말풍선만 걷고, 새 대화는 되돌리지 않는다.
+  const pendingSendRef = useRef<PendingSend | null>(null);
   const takePendingSend = () => {
     const pending = pendingSendRef.current;
     if (!pending) return null;
     pendingSendRef.current = null;
     clearTimeout(pending.timer);
     return pending;
+  };
+  // 열리기를 기다리던 채팅이 보내지 않고 끝났다(시간 초과·중단·대화 지우기·전환) — 그 사이 생성 중이라 미뤄 둔
+  // 재핸드셰이크(세션 복원·토큰 갱신, reconnectAfterRefreshRef)를 지금 한다. 미룬 까닭(흐르는 답변을 끊지 않기)이 없어졌는데
+  // 그대로 두면 다음 답변이 끝날 때까지 밀려, 그 사이 다시 보낸 메시지가 옛 인증(게스트) 소켓으로 나간다.
+  const runDeferredReconnect = () => {
+    if (!reconnectAfterRefreshRef.current) return;
+    reconnectAfterRefreshRef.current = false;
+    reconnectRef.current = 0;
+    wsRef.current?.close();
   };
   const sendNextFollowup = () => {
     const s = useAppStore.getState();
@@ -789,8 +826,9 @@ export function useChatSocket() {
       // established" 를 찍는다(개발 모드 StrictMode 가 effect 를 정리했다 다시 실행할 때마다 발생).
       // 진짜 언마운트면 onopen 이 unmountedRef 를 보고 닫고, 재실행이면 connect() 가 이 소켓을 그대로 쓴다.
       if (wsRef.current?.readyState !== WebSocket.CONNECTING) wsRef.current?.close();
-      // 열리기를 기다리던 채팅은 이 훅과 함께 끝난다 — 생성 중 표시가 전역 store 에 남지 않게 푼다.
-      if (takePendingSend()) useAppStore.getState().setStreaming(false);
+      // 열리기를 기다리던 채팅은 이 훅과 함께 끝난다 — 생성 중 표시를 풀고, 보내지 않은 말풍선이 전역 store 의 대화에 남지 않게 걷는다.
+      // 입력은 되돌리지 않는다 — 되돌릴 입력창(컴포저)이 함께 사라진다.
+      withdrawUnsent(takePendingSend(), false);
     };
   }, [connect]);
 
@@ -846,19 +884,26 @@ export function useChatSocket() {
       files?: AttachedFileUI[],
       contextRefs?: Record<string, { id: string; title: string }>,
       // failIfDisconnected: 소켓이 열려 있지 않으면 기다리지 않고 바로 실패(false) — 재생성처럼 실패 시 호출부가 원복하는 경로용
-      opts?: { failIfDisconnected?: boolean },
+      // onUnsent: 소켓이 열리기를 기다리다 보내지 않고 끝났을 때(WS_SEND_WAIT_MS 시간 초과·그 사이 중단·다른 대화로 전환) 부른다 — 호출부가 입력(본문·첨부)을 되돌린다.
+      //   주지 않으면 본문만 inputDraft 로 되돌린다(입력창의 글을 덮어쓴다).
+      opts?: { failIfDisconnected?: boolean; onUnsent?: () => void },
     ): boolean => {
       const s = useAppStore.getState();
       const hasFiles = Array.isArray(files) && files.length > 0;
-      // 텍스트가 비어도 첨부 파일만으로 전송 가능
-      if ((!message.trim() && !hasFiles) || s.isGenerating) return false;
+      const hasImages = Array.isArray(images) && images.length > 0;
+      // 텍스트가 비어도 첨부(파일·이미지)만으로 전송 가능 — 서버(ws-chat-handler)도 본문·이미지·파일 중 하나만 있으면 받는다.
+      // 종전엔 이미지를 세지 않아, 컴포저 전송 버튼은 켜졌는데 이미지만 붙인 메시지가 나가지 않았다.
+      if ((!message.trim() && !hasFiles && !hasImages) || s.isGenerating) return false;
 
       // 소켓이 OPEN 이 아니면 send() 가 payload 를 조용히 폐기(CLOSED)하거나 throw(CONNECTING)한다.
       // 그대로 보내지 않고, 아래에서 만든 요청을 들고 있다가 열리면 보낸다(pendingSendRef) — 종전엔 안내만 붙이고
       // 버려, 페이지를 연 직후(핸드셰이크 중)·재연결 중의 첫 전송이 사라졌다(2026-12-05 운영 관측).
       const ws = wsRef.current;
       const open = !!ws && ws.readyState === WebSocket.OPEN;
-      if (!open && opts?.failIfDisconnected) {
+      // 생성 중에 끊겨 재연결 뒤 이어받을 답변이 있으면(pendingResumeRef) 기다리지 않는다 — 열릴 때 resume 과 함께 나가면
+      // 서버는 새 요청으로 그 답변을 끊고(같은 키의 이전 스트림 폐기), 화면엔 옛 답변 스냅샷이 새 질문 아래에 그려져
+      // 새 답변이 그 뒤에 이어 붙는다. 종전처럼 안내하고 false — 컴포저는 입력을 그대로 둔다.
+      if (!open && (opts?.failIfDisconnected || pendingResumeRef.current)) {
         appendMessage({ role: "system", notice: true, content: tRef.current("disconnected") });
         connect();
         return false;
@@ -914,16 +959,12 @@ export function useChatSocket() {
         ws.send(JSON.stringify(payload));
       } else {
         const timer = setTimeout(() => {
-          const pending = takePendingSend();
-          if (!pending) return;
-          // 끝내 열리지 않았다 — 보내지 못한 말풍선을 걷고 본문을 입력창에 되돌린 뒤 안내한다(첨부는 되돌리지 못한다).
-          const { setChatHistory: restoreHistory, setInputDraft, setStreaming: stop } = useAppStore.getState();
-          stop(false);
-          restoreHistory((prev) => prev.filter((m) => !pending.added.includes(m)));
-          if (pending.draft) setInputDraft(pending.draft);
+          // 끝내 열리지 않았다 — 보내지 못한 말풍선을 걷고 입력을 입력창에 되돌린 뒤 안내한다.
+          if (!withdrawUnsent(takePendingSend(), true)) return;
           appendMessage({ role: "system", notice: true, content: tRef.current("disconnected") });
+          runDeferredReconnect();
         }, CLIENT_TIMING.WS_SEND_WAIT_MS);
-        pendingSendRef.current = { payload, added, draft: message, timer };
+        pendingSendRef.current = { payload, added, draft: message, onUnsent: opts?.onUnsent, timer };
         connect(); // 닫힌 채 재연결 대기 중이면 지금 다시 연다(연결 중이면 무동작)
       }
 
@@ -949,8 +990,9 @@ export function useChatSocket() {
 
   const abort = useCallback(() => {
     // 아직 서버에 보내지 않은 채팅(소켓이 열리기를 기다리는 중)이면 보내지 않고 끝낸다 — 서버에 멈출 생성이 없다.
-    if (takePendingSend()) {
-      useAppStore.getState().setStreaming(false);
+    // 시간 초과와 같게 말풍선을 걷고 입력을 입력창에 되돌린다(사용자가 멈춘 것이라 끊김 안내는 붙이지 않는다).
+    if (withdrawUnsent(takePendingSend(), true)) {
+      runDeferredReconnect();
       return;
     }
     // 생성 중이면 기억해 둔다 — 소켓이 죽어 있었다면 재연결 뒤 resume 다음에 다시 보낸다(ws-pending-abort).
@@ -968,9 +1010,15 @@ export function useChatSocket() {
     const switched = prev.isGenerating && state.currentSessionId !== null
       && state.currentSessionId !== prev.currentSessionId && !adoptingSessionIdRef.current;
     if (!cleared && !switched) return;
-    // 열리기를 기다리던 채팅은 그 대화와 함께 버린다 — 서버에 가지 않았으니 걸러낼 스트림도 없다.
+    // 열리기를 기다리던 채팅은 보내지 않는다 — 서버에 가지 않았으니 걸러낼 스트림도 없다.
+    //  - 다른 대화로 전환: 보내지 않은 말풍선을 이전 대화에서 걷고(새로 연 대화에 섞이지 않게) 본문·첨부를 입력창에 되돌린다(중단과 같다).
+    //    전환은 입력창을 비우지 않는다(컴포저는 새 대화에서만 비운다) — 그대로 두면 쓴 메시지가 말없이 사라진다.
+    //  - 새 대화(지우기): 되돌리지 않는다 — 새 대화는 빈 입력창에서 시작한다(컴포저가 이전 입력·첨부를 비우는 규칙).
     const unsent = takePendingSend();
-    if (!unsent) discardRef.current = discardOnReset(discardRef.current, prev.isGenerating, activeStreamIdRef.current);
+    if (unsent) {
+      withdrawUnsent(unsent, switched);
+      runDeferredReconnect();
+    } else discardRef.current = discardOnReset(discardRef.current, prev.isGenerating, activeStreamIdRef.current);
     if (prev.isGenerating && wsRef.current?.readyState === WebSocket.OPEN) wsRef.current.send(JSON.stringify({ type: "abort" }));
     if (switched) useAppStore.getState().setStreaming(false); // 지우기는 clearChat 이 이미 끈다
     if (switched) useAppStore.setState({ pendingChatApprovals: [] }); // 이전 대화의 승인 카드를 남기지 않는다(지우기는 clearChat 이 비운다)
