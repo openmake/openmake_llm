@@ -18,7 +18,7 @@
  */
 import * as fs from 'fs';
 import * as path from 'path';
-import { ADDON_MANIFEST_FILENAME, addonManifestSchema, type AddonDefaultState, type AddonManifest } from './manifest';
+import { ADDON_MANIFEST_FILENAME, builtinAddonManifestSchema, type AddonDefaultState, type AddonManifest } from './manifest';
 
 /** `order` 를 적지 않은 add-on 의 순서 — 명시한 것 뒤, 서로는 id 순 */
 const DEFAULT_ADDON_ORDER = 100000;
@@ -58,7 +58,7 @@ function discover(): { addons: BuiltinAddon[]; invalid: string[] } {
         const manifestPath = path.join(dir, ADDON_MANIFEST_FILENAME);
         if (!fs.existsSync(manifestPath)) continue;
         try {
-            const manifest = addonManifestSchema.parse(JSON.parse(fs.readFileSync(manifestPath, 'utf-8')));
+            const manifest = builtinAddonManifestSchema.parse(JSON.parse(fs.readFileSync(manifestPath, 'utf-8')));
             if (manifest.id !== entry.name) throw new Error(`매니페스트 id '${manifest.id}' 가 디렉토리 이름과 다르다`);
             addons.push({ id: manifest.id, dir, manifest });
         } catch (err) {

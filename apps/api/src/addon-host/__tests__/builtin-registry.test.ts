@@ -39,6 +39,35 @@ describe('builtin-registry', () => {
         });
     });
 
+    it('components.skills 를 선언한 내장 add-on 은 발견에서 빼고 사유를 남긴다', () => {
+        const manifest = (id: string, components: Record<string, string>) => JSON.stringify({
+            id, name: id, version: '1.0.0', requires: { openmake: '>=1.0.0' }, scope: 'system', components,
+        });
+        const manifests: Record<string, string> = {
+            'fake-plain': manifest('fake-plain', {}),
+            'fake-skills': manifest('fake-skills', { skills: './skills' }),
+        };
+        const manifestOwner = (p: unknown): string | undefined => /([^/\\]+)[/\\]openmake-addon\.json$/.exec(String(p))?.[1];
+        try {
+            jest.isolateModules(() => {
+                jest.doMock('fs', () => {
+                    const actual = jest.requireActual<typeof import('fs')>('fs');
+                    return {
+                        ...actual,
+                        readdirSync: () => Object.keys(manifests).map((name) => ({ name, isDirectory: () => true })),
+                        existsSync: (p: string) => (manifestOwner(p) ?? '') in manifests || actual.existsSync(p),
+                        readFileSync: (p: string, enc: BufferEncoding) => manifests[manifestOwner(p) ?? ''] ?? actual.readFileSync(p, enc),
+                    };
+                });
+                const r = require('../builtin-registry');
+                expect(r.builtinAddonIds()).toEqual(['fake-plain']);
+                expect(r.invalidBuiltinAddons()).toEqual([expect.stringMatching(/^fake-skills: [\s\S]*내장 add-on 은 스킬을 싣지 않는다/)]);
+            });
+        } finally {
+            jest.dontMock('fs');
+        }
+    });
+
 });
 
 describe('에이전트를 싣는 팩이 없는 배포', () => {

@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { addonManifestSchema, satisfiesOpenmakeRange, parseInstallableAddonManifest } from '../manifest';
+import { addonManifestSchema, builtinAddonManifestSchema, satisfiesOpenmakeRange, parseInstallableAddonManifest } from '../manifest';
 import { builtinAddonIds, builtinAddonDir, invalidBuiltinAddons } from '../builtin-registry';
 
 const APP_VERSION: string = JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'package.json'), 'utf-8')).version;
@@ -12,7 +12,7 @@ describe('내장 팩 매니페스트', () => {
     });
 
     it.each(builtinAddonIds())('%s — 스키마에 맞고 id 가 디렉토리와 같으며 현재 버전과 호환된다', id => {
-        const manifest = addonManifestSchema.parse(JSON.parse(fs.readFileSync(path.join(builtinAddonDir(id), 'openmake-addon.json'), 'utf-8')));
+        const manifest = builtinAddonManifestSchema.parse(JSON.parse(fs.readFileSync(path.join(builtinAddonDir(id), 'openmake-addon.json'), 'utf-8')));
         expect(manifest.id).toBe(id);
         expect(manifest.scope).toBe('system');
         expect(satisfiesOpenmakeRange(APP_VERSION, manifest.requires.openmake)).toBe(true);
@@ -29,6 +29,14 @@ describe('내장 팩 매니페스트', () => {
         for (const key of ['server', 'ui']) {
             expect(addonManifestSchema.safeParse({ ...base, components: { [key]: './x' } }).success).toBe(false);
         }
+    });
+
+    it('내장 add-on 은 components.skills 를 거절한다 (읽는 설치기가 없어 선언한 스킬이 조용히 빠진다)', () => {
+        const base = { id: 'x', name: 'x', version: '1.0.0', requires: { openmake: '>=1.0.0' }, scope: 'system' };
+        const rejected = builtinAddonManifestSchema.safeParse({ ...base, components: { skills: './skills' } });
+        expect(rejected.success).toBe(false);
+        expect(rejected.error?.issues.map(i => i.path.join('.'))).toEqual(['components.skills']);
+        expect(builtinAddonManifestSchema.safeParse({ ...base, components: { agents: './agents.json' } }).success).toBe(true);
     });
 
     it('permissions 는 집행 지점이 있는 어휘만 받는다 (선언만 있는 권한은 거짓 안심)', () => {
@@ -62,6 +70,12 @@ describe('설치형 add-on 매니페스트 (확장 설치 경로)', () => {
 
     it('내장과 같은 스키마를 통과하면 설치를 막지 않는다', () => {
         expect(parseInstallableAddonManifest(JSON.stringify(base), '1.75.0').errors).toEqual([]);
+    });
+
+    it('components.skills 를 동봉한 공개 팩은 내장 전용 제약과 달리 그대로 설치할 수 있다', () => {
+        const { errors, manifest } = parseInstallableAddonManifest(JSON.stringify({ ...base, scope: 'organization' }), '1.75.0');
+        expect(errors).toEqual([]);
+        expect(manifest?.components.skills).toBe('./skills');
     });
 
     it('인프로세스 코드 진입점·system 범위·호환 범위 밖은 거절한다', () => {
