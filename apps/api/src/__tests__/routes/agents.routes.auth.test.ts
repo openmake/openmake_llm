@@ -1,5 +1,5 @@
 /**
- * agents.routes — 분석 라우트 관리자 전용, 에이전트 단건 조회 소유권 확인 (인증 보강, 2026-11-07 점검).
+ * agents.routes — 분석 라우트 관리자 전용(인증 보강, 2026-11-07 점검), 단건 조회는 시스템 에이전트만.
  */
 import express from 'express';
 import request from 'supertest';
@@ -42,18 +42,9 @@ jest.mock('../../agents/learning', () => ({
     }),
 }));
 
-const CUSTOM_AGENTS: Record<string, { id: string; name: string; description: string; keywords: string[]; category: string; createdBy?: string }> = {
-    'owned-agent': { id: 'owned-agent', name: '소유', description: 'd', keywords: [], category: 'c', createdBy: 'u2' },
-    'system-custom': { id: 'system-custom', name: '적재', description: 'd', keywords: [], category: 'c' },
-};
-jest.mock('../../agents/custom-builder', () => ({
-    getCustomAgentBuilder: () => ({
-        getCustomAgent: (id: string) => CUSTOM_AGENTS[id],
-    }),
-}));
-
-jest.mock('../../data/models/unified-database', () => ({ getUnifiedDatabase: () => ({ getPool: () => ({}) }) }));
-jest.mock('../../data/user-manager', () => ({ isAdminRole: (role: string | null | undefined) => role === 'admin' }));
+// 라우트가 DB 를 읽지 않는다는 것을 고정한다 — 풀을 꺼내기만 해도 시험이 실패한다.
+const getPool = jest.fn(() => { throw new Error('agents.routes 는 DB 를 읽지 않는다'); });
+jest.mock('../../data/models/unified-database', () => ({ getUnifiedDatabase: () => ({ getPool }), getPool }));
 
 import agentsRouter from '../../routes/agents.routes';
 
@@ -105,20 +96,18 @@ describe('agents.routes 인증·권한', () => {
         expect((await admin(request(app).get('/api/agents/abtest/t1'))).status).toBe(404);
     });
 
-    describe('GET /:id 소유권', () => {
-        test('소유자가 있는 커스텀 에이전트 — 비인증·다른 사용자는 404', async () => {
+    // 옛 custom_agents 표는 쓰는 곳이 없어(0행) 읽지 않는다 — 시스템 에이전트에 없는 id 는 누구에게나 404.
+    describe('GET /:id', () => {
+        test('시스템 에이전트는 비인증도 200', async () => {
+            const res = await request(app).get('/api/agents/sys-agent');
+            expect(res.status).toBe(200);
+            expect(res.body.data.id).toBe('sys-agent');
+        });
+        test('시스템 에이전트에 없는 id 는 관리자도 404 이고 DB 를 읽지 않는다', async () => {
             expect((await request(app).get('/api/agents/owned-agent')).status).toBe(404);
-            expect((await request(app).get('/api/agents/owned-agent').set('x-test-user', 'u1')).status).toBe(404);
-        });
-        test('소유자가 있는 커스텀 에이전트 — 소유자·관리자는 200', async () => {
-            const owner = await request(app).get('/api/agents/owned-agent').set('x-test-user', 'u2');
-            expect(owner.status).toBe(200);
-            expect(owner.body.data.id).toBe('owned-agent');
-            expect((await request(app).get('/api/agents/owned-agent').set('x-test-user', 'adm').set('x-test-role', 'admin')).status).toBe(200);
-        });
-        test('소유자가 없는 커스텀 에이전트·시스템 에이전트는 비인증도 200', async () => {
-            expect((await request(app).get('/api/agents/system-custom')).status).toBe(200);
-            expect((await request(app).get('/api/agents/sys-agent')).status).toBe(200);
+            expect((await request(app).get('/api/agents/owned-agent').set('x-test-user', 'u2')).status).toBe(404);
+            expect((await request(app).get('/api/agents/owned-agent').set('x-test-user', 'adm').set('x-test-role', 'admin')).status).toBe(404);
+            expect(getPool).not.toHaveBeenCalled();
         });
     });
 });

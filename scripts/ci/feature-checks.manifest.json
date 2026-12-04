@@ -153,7 +153,8 @@
     "apps/api/src/services/extensions/shared-install.ts": ["apps/api/src/install/__tests__/service.test.ts", "apps/api/src/addons/extension-curation/__tests__/gallery-routes.test.ts"],
     "apps/api/src/tools/agent-ingest-tool.ts": ["apps/api/src/tools/__tests__/install-tool.test.ts"],
     "apps/api/src/tools/extension-ingest-tool.ts": ["apps/api/src/tools/__tests__/install-tool.test.ts"],
-    "apps/api/src/tools/git-ingest-tool.ts": ["apps/api/src/tools/__tests__/install-tool.test.ts"]
+    "apps/api/src/tools/git-ingest-tool.ts": ["apps/api/src/tools/__tests__/install-tool.test.ts"],
+    "apps/api/src/agents/custom-builder.ts": ["apps/api/src/__tests__/routes/agents.routes.auth.test.ts"]
   },
   "fixedTests": {
     "packages/shared-types/src/developer-quickstart.ts": [
