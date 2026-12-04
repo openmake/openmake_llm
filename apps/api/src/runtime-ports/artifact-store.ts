@@ -6,8 +6,10 @@
  * `generated_artifacts` 행을 **먼저** 만든다 — 행 없는 파일은 서빙되지 않는다.
  *
  * 접근 판정(`resolveArtifactForRead`):
- *   - 레코드 있음 → 소유자 본인·관리자·유효한 전달 티켓만. `deleted_at` 이면 없음. 소유자 NULL(게스트 생성)은 신원이 없어
- *     종전처럼 공개 — 코드로 묶을 소유자가 없는 유일한 예외이며 `guest_public` 으로 드러낸다.
+ *   - 레코드 있음 → 소유자 본인·관리자·유효한 전달 티켓만. `deleted_at` 이면 없음. 게스트 생성물(`owner_kind = 'guest'`, 223)은
+ *     신원이 없어 종전처럼 공개 — 코드로 묶을 소유자가 없는 유일한 예외이며 `guest_public` 으로 드러낸다.
+ *     공개 여부는 owner_kind 로만 정한다 — 소유자 NULL 로 정하지 않는다. owner_user_id 는 users FK ON DELETE SET NULL 이라
+ *     소유자 계정이 어떤 경로로 지워져도 NULL 이 되는데, 그 행은 'user' 그대로라 공개되지 않는다(관리자만 읽는다).
  *   - 레코드 없음 + 공개 root 에 파일 있음 → **격리**(`isolated`): 소유권 미상 종전 파일은 지우지 않고 공개 접근만 끊는다(12.1, T27).
  *   - `reports/` 하위(예약 리포트 게시)는 이 포트의 대상이 아니다(핸들러가 static 으로 넘긴다).
  * 전달 티켓: bearer 전용 클라이언트(iOS)가 `<img>` 로 못 싣는 쿠키 대신 짧은 수명·경로 고정 HMAC 토큰을 쿼리(`t`)로 붙인다.
@@ -91,9 +93,11 @@ export async function saveGeneratedArtifact(scope: ArtifactScope, input: SaveArt
     if (!/^(image|audio|video)\//.test(mime)) throw new Error(`허용되지 않는 산출물 형식: ${mime}`);
     const fileName = newGeneratedFileName(input.prefix, input.ext);
     const sha256 = crypto.createHash('sha256').update(input.bytes).digest('hex');
+    const ownerUserId = scope.userId ?? null;
     const row = await new GeneratedArtifactsRepository(getPool()).insert({
-        fileName, ownerUserId: scope.userId ?? null, sessionId: scope.sessionId ?? null, mime, sizeBytes: input.bytes.length, sha256,
-        storage: 'private', capability: scope.capability ?? null,
+        // 게스트(요청에 신원이 없음)는 저장할 때 표시한다 — 읽기 판정은 이 표시로만 공개를 정한다(223)
+        fileName, ownerUserId, ownerKind: ownerUserId === null ? 'guest' : 'user', sessionId: scope.sessionId ?? null, mime,
+        sizeBytes: input.bytes.length, sha256, storage: 'private', capability: scope.capability ?? null,
     });
     const { urlPath } = writeGeneratedFilePrivate(fileName, input.bytes);
     return { id: String(row.id), mimeType: mime, fileName, sizeBytes: input.bytes.length, displayCategory: input.kind, urlPath };
@@ -130,7 +134,8 @@ export async function resolveArtifactForRead(name: string, viewer: ArtifactViewe
     }
     if (row.deletedAt) return { ok: false, status: 404, reason: 'deleted' };
     const mime = row.mime || mimeForExt(name.split('.').pop() ?? '');
-    if (row.ownerUserId === null) return { ok: true, absPath: located.absPath, mime, row, reason: 'guest_public' };
+    // 소유자 NULL 로 판정하지 않는다 — 계정이 지워져 NULL 이 된 user 행은 아래로 내려가 공개되지 않는다(223)
+    if (row.ownerKind === 'guest') return { ok: true, absPath: located.absPath, mime, row, reason: 'guest_public' };
     if (viewer.ticket && verifyDeliveryTicket(name, viewer.ticket)) return { ok: true, absPath: located.absPath, mime, row, reason: 'ticket' };
     if (!viewer.userId) return { ok: false, status: 401, reason: 'auth_required' };
     if (viewer.isAdmin) return { ok: true, absPath: located.absPath, mime, row, reason: 'admin' };

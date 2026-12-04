@@ -2,6 +2,7 @@
  * 예약 task 산출물 게시(publishScheduleOutput) — workspace 의 report.html 을 <게시 루트>/<slug>/{날짜,latest}.html 로 복사한다.
  * 게시 대상 아님·잘못된 slug·산출물 없음 → null(throw 없음). 게시 디렉터리 쓰기 실패는 reject 한다 —
  * 호출자(schedule-runner publishCompleted)가 try/catch 로 삼키는 계약이다.
+ * 게시본 삭제(removePublishedScheduleOutput, 계정 삭제용) — 루트 바로 아래 실제 디렉토리만 지우고, 잘못된 slug·심링크는 거절한다.
  */
 import * as fs from 'fs/promises';
 import * as os from 'os';
@@ -19,7 +20,7 @@ jest.mock('../../../utils/logger', () => ({
     createLogger: () => ({ debug: jest.fn(), info: jest.fn(), warn: (m: string) => warn(m), error: jest.fn() }),
 }));
 
-import { publishScheduleOutput } from '../schedule-publish';
+import { publishScheduleOutput, removePublishedScheduleOutput } from '../schedule-publish';
 
 let scratch: string;
 let workspace: string;
@@ -154,5 +155,34 @@ describe('publishScheduleOutput — 게시', () => {
         await fs.writeFile(blocker, 'not a dir');
         mockLimits.SCHEDULE_PUBLISH_DIR = path.join(blocker, 'reports');
         await expect(publishScheduleOutput('daily', workspace, NOW)).rejects.toThrow(/ENOTDIR|EEXIST/);
+    });
+});
+
+describe('removePublishedScheduleOutput — 계정 삭제 때 게시본 디렉토리를 지운다', () => {
+    it('그 slug 의 디렉토리를 통째로 지우고 true — 다른 slug 는 남는다', async () => {
+        await writeReport('a');
+        await publishScheduleOutput('mine', workspace, NOW);
+        await publishScheduleOutput('other', workspace, NOW);
+        await expect(removePublishedScheduleOutput('mine')).resolves.toBe(true);
+        expect(await exists(path.join(publishDir, 'mine'))).toBe(false);
+        expect(await exists(path.join(publishDir, 'other', 'latest.html'))).toBe(true);
+    });
+
+    it('없으면 false(게시 루트가 없어도)', async () => {
+        await expect(removePublishedScheduleOutput('never')).resolves.toBe(false);
+    });
+
+    it.each(['../escape', 'a/b', '', 'a.b'])('잘못된 slug %p 는 거절하고 아무것도 지우지 않는다', async (slug) => {
+        await fs.mkdir(path.join(scratch, 'public', 'escape'), { recursive: true });
+        await expect(removePublishedScheduleOutput(slug)).rejects.toThrow(/잘못된 게시 slug/);
+        expect(await exists(path.join(scratch, 'public', 'escape'))).toBe(true);
+    });
+
+    it('slug 가 심링크면 따라가지 않고 거절한다 — 가리키는 디렉토리는 남는다', async () => {
+        await writeReport('a');
+        await publishScheduleOutput('target', workspace, NOW);
+        await fs.symlink(path.join(publishDir, 'target'), path.join(publishDir, 'link'));
+        await expect(removePublishedScheduleOutput('link')).rejects.toThrow(/실제 디렉토리가 아닙니다/);
+        expect(await exists(path.join(publishDir, 'target', 'latest.html'))).toBe(true);
     });
 });
