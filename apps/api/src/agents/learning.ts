@@ -383,6 +383,19 @@ export class AgentLearningSystem {
     }
 
     /**
+     * 계정 삭제 — 그 사용자의 피드백(질문·답변·코멘트)을 메모리 사본에서 뺀다. DB 행 정리는 deleteUser 가 하지만
+     * 메모리는 부팅 때만 DB 에서 다시 채워지므로(hydrateFromDb), 빼지 않으면 재시작 전까지 실패 패턴 예시(관리자 화면)와
+     * 집계에 남는다. ⚠️ 이 프로세스의 메모리만 비운다 — 여러 프로세스가 각자 사본을 들면(cluster) 다른 프로세스는 재시작 때 정리된다.
+     *
+     * @returns 뺀 피드백 수
+     */
+    forgetUser(userId: string): number {
+        const before = this.feedbacks.length;
+        this.feedbacks = this.feedbacks.filter(f => f.userId !== userId);
+        return before - this.feedbacks.length;
+    }
+
+    /**
      * 자기개선 루프: 저품질 에이전트의 실패 패턴을 분석하고
      * 개선 제안을 장기 메모리에 저장하여 향후 라우팅/프롬프트에 반영합니다.
      * 주기적 호출 권장 (예: 일 1회).
