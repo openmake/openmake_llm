@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.161.7](https://github.com/openmake/openmake_llm/compare/v1.161.6...v1.161.7) (2026-12-03)
+
+
+### ♻️ 리팩터링
+
+* **mcp:** 사용하지 않는 템플릿 기반 서버 조회 제거 ([568f2e9](https://github.com/openmake/openmake_llm/commit/568f2e9f6a6db6ee056babd641bcd5950d5eaac8))
+
 ## [1.161.6](https://github.com/openmake/openmake_llm/compare/v1.161.5...v1.161.6) (2026-12-03)
 
 
