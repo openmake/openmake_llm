@@ -106,7 +106,8 @@ describeOrSkip('메시지 첨부 이미지 저장(225) — 일회용 스키마 +
             birth_date DATE, custom_instructions TEXT, preferences JSONB, artifacts_enabled BOOLEAN)`);
         await admin.query(`CREATE TABLE ${SCHEMA}.conversation_sessions (
             id TEXT PRIMARY KEY, user_id TEXT REFERENCES ${SCHEMA}.users(id) ON DELETE CASCADE, anon_session_id TEXT, title TEXT,
-            created_at TIMESTAMPTZ DEFAULT NOW(), updated_at TIMESTAMPTZ DEFAULT NOW(), metadata JSONB, version INTEGER NOT NULL DEFAULT 1)`);
+            created_at TIMESTAMPTZ DEFAULT NOW(), updated_at TIMESTAMPTZ DEFAULT NOW(), metadata JSONB, version INTEGER NOT NULL DEFAULT 1,
+            folder_id TEXT, tags TEXT[] NOT NULL DEFAULT '{}')`); // 157 — 내보내기가 폴더·태그를 함께 읽는다
         await admin.query(`CREATE TABLE ${SCHEMA}.conversation_messages (
             id SERIAL PRIMARY KEY, session_id TEXT NOT NULL REFERENCES ${SCHEMA}.conversation_sessions(id) ON DELETE CASCADE,
             role TEXT NOT NULL CHECK (role IN ('user', 'assistant', 'system')), content TEXT NOT NULL, model TEXT, agent_id TEXT,
@@ -303,6 +304,7 @@ describeOrSkip('메시지 첨부 이미지 저장(225) — 일회용 스키마 +
         const refs = await rowImages(messageId);
         const res = await request(app).get('/api/users/me/export').set('x-test-user', asUser('u9'));
         expect(res.status).toBe(200);
+        expect(res.body._meta.failedCategories).toEqual([]); // 조회 실패로 빈 배열이 된 카테고리가 없어야 아래 비교가 뜻이 있다
         const body = JSON.stringify(res.body);
         const session = res.body.conversationSessions.find((s: { id: string }) => s.id === sessionId);
         expect(session.messages[0].images).toEqual([{
