@@ -50,8 +50,14 @@ export function sendChatError(error: unknown, ctx: {
             ...(error.approvalRequestId ? { approvalRequestId: error.approvalRequestId } : {}),
         });
     } else if (error instanceof QuotaUnavailableError) {
-        log.error('[Chat] 쿼터 저장소 장애 (fail-closed):', error.message);
-        safeSend({ type: 'error', message: `⚠️ ${error.message}`, errorType: 'quota_unavailable', retryAfter: error.retryAfterSeconds });
+        // 안내는 사용자 언어의 공개 문구(설정 이름 없음) — 설정 이름이 든 원문은 로그에만
+        log.error('[Chat] 쿼터 저장소 장애 (fail-closed):', error.internalMessage);
+        safeSend({
+            type: 'error',
+            message: `⚠️ ${getLocalizedTemplate(WS_ERROR_MESSAGES, userLang).quotaUnavailable}`,
+            errorType: 'quota_unavailable',
+            retryAfter: error.retryAfterSeconds,
+        });
     } else if (error instanceof ProviderError) {
         // 외부 provider(Anthropic/OpenRouter) 에러 — 코드별 사용자 친화 메시지로 분류
         // raw upstream 메시지(error.message)는 stack/credential 누출 위험으로 노출하지 않음
