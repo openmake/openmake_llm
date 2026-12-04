@@ -18,7 +18,7 @@
 import { Router, Request, Response } from 'express';
 import { collectActiveModes } from '../services/chat-service/chat-modes';
 import { ClusterManager } from '../cluster/manager';
-import { success, serviceUnavailable, unauthorized, forbidden } from '../utils/api-response';
+import { success, serviceUnavailable, unauthorized, forbidden, ErrorCodes } from '../utils/api-response';
 import { asyncHandler } from '../utils/error-handler';
 import { optionalAuth } from '../auth';
 import { isPersistableUserId } from '../utils/user-id-validation';
@@ -33,6 +33,8 @@ import { AppError } from '../utils/error-handler';
 import { parseFullModelId } from '../providers/i-provider';
 import { ProviderRouter } from '../providers/provider-router';
 import { ProviderError, PROVIDER_ERROR_HTTP_STATUS } from '../providers/provider-errors';
+import { QuotaExceededError } from '../errors/quota-exceeded.error';
+import { QuotaUnavailableError } from '../errors/quota-unavailable.error';
 import { LocalLLMProvider } from '../providers/local-llm-provider';
 import { ExternalKeysRepository } from '../data/repositories/external-keys-repo';
 import { getPool } from '../data/models/unified-database';
@@ -240,6 +242,10 @@ router.post('/stream', optionalApiKey, optionalAuth, chatRateLimiter, validateWi
             logger.warn(`[stream] ChatRequestError: ${error.message}`);
         } else if (error instanceof ProviderError) {
             logger.warn(`[stream] ProviderError (${error.code}): ${error.message}`);
+        } else if (error instanceof QuotaExceededError) {
+            logger.warn(`[stream] 쿼터 초과: ${error.message}`);
+        } else if (error instanceof QuotaUnavailableError) {
+            logger.error(`[stream] 쿼터 저장소 장애 (fail-closed): ${error.message}`);
         } else {
             logger.error('[stream] 스트리밍 처리 실패:', error);
         }
@@ -250,6 +256,12 @@ router.post('/stream', optionalApiKey, optionalAuth, chatRateLimiter, validateWi
                 // REST(글로벌 errorHandler)·WS 와 같은 code 를 SSE 이벤트에도 싣는다 — 정책 차단(403) 등이
                 // 일반 오류 문구로만 나가던 누락(2026-09-16). SSE 는 헤더가 이미 나갔으므로 status 는 페이로드로.
                 res.write(`data: ${JSON.stringify({ error: error.message, code: error.code, status: PROVIDER_ERROR_HTTP_STATUS[error.code] })}\n\n`);
+            } else if (error instanceof QuotaExceededError) {
+                // 사용자 쿼터 초과 — REST(글로벌 errorHandler)의 429 RATE_LIMITED 와 같은 내용을 SSE 페이로드로.
+                res.write(`data: ${JSON.stringify({ error: error.message, code: ErrorCodes.RATE_LIMITED, status: 429, quotaType: error.quotaType, retryAfter: error.retryAfterSeconds })}\n\n`);
+            } else if (error instanceof QuotaUnavailableError) {
+                // 쿼터 저장소 장애(QUOTA_FAIL_MODE=closed) — 글로벌 errorHandler 의 503 SERVICE_UNAVAILABLE 과 같은 내용
+                res.write(`data: ${JSON.stringify({ error: error.message, code: ErrorCodes.SERVICE_UNAVAILABLE, status: 503, retryAfter: error.retryAfterSeconds })}\n\n`);
             } else {
                 res.write(`data: ${JSON.stringify({ error: '스트리밍 중 오류가 발생했습니다' })}\n\n`);
             }
@@ -426,6 +438,11 @@ router.post('/structured', optionalApiKey, optionalAuth, chatRateLimiter, asyncH
         if (abortSignal.aborted) return; // 클라이언트 중단 — 끊긴 연결에 에러 응답 불필요(spurious 500 방지)
         if (err instanceof ProviderError) {
             res.status(PROVIDER_ERROR_HTTP_STATUS[err.code] ?? 502).json({ error: err.message, code: err.code });
+            return;
+        }
+        if (err instanceof QuotaExceededError) {
+            res.set('Retry-After', String(err.retryAfterSeconds));
+            res.status(429).json({ error: err.message, code: ErrorCodes.RATE_LIMITED });
             return;
         }
         // AppError(예: 422 스키마 검증 실패) 및 기타 — 직접 JSON 으로 매핑.
