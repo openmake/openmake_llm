@@ -282,3 +282,18 @@ export function browserDestGuardEnv(env: NodeJS.ProcessEnv = process.env): strin
     const allowed = (env.SSRF_ALLOWED_HOSTS ?? '').trim();
     return allowed ? [`BROWSER_GUARD_ALLOWED_HOSTS=${allowed}`] : [];
 }
+
+/**
+ * 작업 컨테이너(영속 샌드박스)에 넘기는 git 설정(`-e` 값 목록) — 컨테이너 안의 모든 git(에이전트의 bash·스크립트)이
+ * 저장소 소유자 검사(safe.directory)를 건너뛴다. bind mount 의 소유자는 컨테이너 사용자와 다르게 보일 수 있고,
+ * Colima(virtiofs)에서는 같은 폴더가 1000 이었다가 0 으로 바뀌어 보여 커밋이 되던 저장소가 `dubious ownership` 으로
+ * 거절된다(2026-12-02 실측). 컨테이너에는 작업 하나·사용자 하나뿐이라 지킬 다른 사용자가 없고, 하위 폴더의 복제본·
+ * worktree 도 같아 경로를 가리지 않는다(`*`). 루트가 읽기 전용이라 설정 파일 대신 환경변수(명령줄 범위 설정 — git 은
+ * safe.directory 를 이 범위에서도 읽는다)로 준다. 서버가 정하는 값이라 사용자 env 의 GIT_CONFIG_* 차단
+ * (security/spawn-env-policy — MCP 카탈로그 입력)과는 별개다.
+ */
+export const TASK_SANDBOX_GIT_ENV: readonly string[] = [
+    'GIT_CONFIG_COUNT=1',
+    'GIT_CONFIG_KEY_0=safe.directory',
+    'GIT_CONFIG_VALUE_0=*',
+];
