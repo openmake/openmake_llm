@@ -5,7 +5,7 @@
  *   토큰 한도(시간·주·조직 월)는 토큰 rate limit(`tokens` / `rate_limit_exceeded`),
  *   비용 예산은 잔여 한도 소진(`insufficient_quota`).
  * - 쿼터 저장소 장애(QuotaUnavailableError, QUOTA_FAIL_MODE=closed) → 503 + Retry-After. 외부 클라이언트에는
- *   설정 이름이 없는 공개 문구를 내고, 원문은 내부 로그에만 남긴다(REST errorHandler 문구는 그대로).
+ *   설정 이름이 없는 공개 문구(영문 — REST·SSE·WS 의 공개 문구와 같은 뜻)를 내고, 원문은 내부 로그에만 남긴다.
  *
  * 스트리밍은 헤더(첫 청크) 전에 이미 소진된 한도를 검사해 429·503 으로 낸다(rejectExhaustedQuotaBeforeStream).
  * 헤더가 나간 뒤 생기는 초과는 상태를 바꿀 수 없어 같은 본문을 SSE 오류 이벤트로만 싣는다.
@@ -14,7 +14,7 @@
  */
 import type { Response } from 'express';
 import { QuotaExceededError, QUOTA_TYPE_UNIT } from '../errors/quota-exceeded.error';
-import { QuotaUnavailableError } from '../errors/quota-unavailable.error';
+import { QuotaUnavailableError, QUOTA_UNAVAILABLE_PUBLIC_MESSAGES } from '../errors/quota-unavailable.error';
 import { assertUserQuotaAvailable } from '../llm/user-quota';
 import { getConfig } from '../config';
 import { createLogger } from '../utils/logger';
@@ -42,8 +42,13 @@ const QUOTA_UNAVAILABLE_SHAPE = {
     status: 503,
     type: 'server_error',
     code: 'quota_unavailable',
-    message: 'The usage quota service is temporarily unavailable. Please try again shortly.',
+    message: QUOTA_UNAVAILABLE_PUBLIC_MESSAGES.en,
 } as const;
+
+/** 내부 로그 문구 — 저장소 장애는 설정 이름이 든 원문(공개 문구인 message 가 아니라) */
+function quotaLogText(error: unknown): string {
+    return error instanceof QuotaUnavailableError ? error.internalMessage : (error as Error).message;
+}
 
 /** 사용자 쿼터 오류면 OpenAI 형식 응답 정보, 아니면 null */
 export function toOpenAICompatQuotaError(error: unknown): OpenAICompatQuotaError | null {
@@ -66,7 +71,7 @@ export function toOpenAICompatQuotaError(error: unknown): OpenAICompatQuotaError
 export function sendOpenAICompatQuotaError(res: Response, error: unknown): boolean {
     const quota = toOpenAICompatQuotaError(error);
     if (!quota) return false;
-    log.warn(`사용자 쿼터 오류 (${quota.status}): ${(error as Error).message}`); // 원문(설정 이름 포함)은 내부 로그에만
+    log.warn(`사용자 쿼터 오류 (${quota.status}): ${quotaLogText(error)}`); // 원문(설정 이름 포함)은 내부 로그에만
     res.set('Retry-After', String(quota.retryAfterSeconds));
     res.status(quota.status).json(quota.body);
     return true;
@@ -76,7 +81,7 @@ export function sendOpenAICompatQuotaError(res: Response, error: unknown): boole
 export function openAICompatQuotaEvent(error: unknown): OpenAICompatErrorBody | null {
     const quota = toOpenAICompatQuotaError(error);
     if (!quota) return null;
-    log.warn(`사용자 쿼터 오류 (스트리밍, ${quota.status}): ${(error as Error).message}`);
+    log.warn(`사용자 쿼터 오류 (스트리밍, ${quota.status}): ${quotaLogText(error)}`);
     return quota.body;
 }
 

@@ -280,8 +280,9 @@ export async function checkUserQuota(userId: string | undefined, now: number): P
     } catch (e) {
         if (e instanceof QuotaExceededError) throw e;
         if (cfg.quotaFailMode === 'closed') {
-            logger.error('per-user quota check 저장소 장애 (fail-closed):', e);
-            throw new QuotaUnavailableError(e);
+            const unavailable = new QuotaUnavailableError(e);
+            logger.error(`per-user quota check 저장소 장애 — ${unavailable.internalMessage}:`, e); // 원문은 로그에만(message 는 공개 문구)
+            throw unavailable;
         }
         logger.warn('per-user quota check 실패 (fail-open):', e);
     }
@@ -362,8 +363,9 @@ export async function reserveUserQuota(userId: string | undefined, estimate: num
         // 정산이 이 증가분을 볼 수 없으므로, 남겨 두면 버킷이 영구히 부풀어 있다(환불 자체는 best-effort).
         await refund(store, applied, est);
         if (cfg.quotaFailMode === 'closed') {
-            logger.error('per-user quota 저장소 장애 (fail-closed):', e);
-            throw new QuotaUnavailableError(e);
+            const unavailable = new QuotaUnavailableError(e);
+            logger.error(`per-user quota 저장소 장애 — ${unavailable.internalMessage}:`, e); // 원문은 로그에만(message 는 공개 문구)
+            throw unavailable;
         }
         logger.warn('per-user quota 예약 실패 (fail-open):', e);
         return { userId, estimate: 0, keys: [] };
