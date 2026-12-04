@@ -117,6 +117,13 @@ describe('processChat onSessionReady', () => {
         expect(ready).toHaveBeenCalledWith('s-new-0001');
     });
 
+    it('사용자 메시지 저장에 유입 처리한 이미지를 넘긴다(225 — 저장 이미지 경로는 빠진 뒤)', async () => {
+        const DATA_URL = 'data:image/png;base64,iVBORw0KGgo=';
+        await ChatRequestHandler.processChat(params({ images: [DATA_URL, '/api/chat/sessions/s/messages/1/images/0'] }));
+        expect(mockSaveUser.mock.calls[0][6]).toEqual({ images: [DATA_URL] });
+        expect(mockProcessMessage.mock.calls[0][0].images).toEqual([DATA_URL]);
+    });
+
     it('비소유 세션 접근 거부면 알림·저장·모델 실행이 없다', async () => {
         mockEnsureSession.mockRejectedValue(new Error('SESSION_ACCESS_DENIED'));
         await expect(ChatRequestHandler.processChat(params({ sessionId: 's-other-user' }))).rejects.toMatchObject({ statusCode: 403 });

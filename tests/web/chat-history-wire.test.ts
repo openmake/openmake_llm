@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { CHAT_MAX_IMAGES, toWireHistory } from '../../apps/web/lib/chat-history-wire';
+import { CHAT_MAX_IMAGES, inlineImages, toWireHistory } from '../../apps/web/lib/chat-history-wire';
 
 const imgs = (n: number, tag: string) => Array.from({ length: n }, (_, i) => `data:image/png;base64,${tag}${i}`);
 
@@ -70,4 +70,32 @@ test('컴포저 첨부 상한은 CHAT_MAX_IMAGES(서버 MAX_IMAGES 와 같은 20
   const src = readFileSync(join(process.cwd(), 'apps/web/components/chat/composer.tsx'), 'utf8');
   assert.ok(src.includes('CHAT_MAX_IMAGES'), 'composer 가 CHAT_MAX_IMAGES 를 import 해 쓴다');
   assert.ok(!/const MAX_IMAGES\s*=/.test(src), 'composer 에 별도 MAX_IMAGES 상수가 없다');
+});
+
+// 225 — 다시 연 대화의 이미지는 서버가 돌려준 같은 출처 경로(말풍선 표시용)다. 모델에는 다시 싣지 않는다(종전과 같은 입력).
+const stored = (n: number) => Array.from({ length: n }, (_, i) => `/api/chat/sessions/s-1/messages/7/images/${i}`);
+
+test('inlineImages 는 data URL 만 남기고, 남는 게 없으면 undefined', () => {
+  assert.deepEqual(inlineImages(['data:image/png;base64,a', ...stored(2)]), ['data:image/png;base64,a']);
+  assert.equal(inlineImages(stored(2)), undefined);
+  assert.equal(inlineImages([]), undefined);
+  assert.equal(inlineImages(undefined), undefined);
+});
+
+test('다시 연 대화의 이미지(같은 출처 경로)는 history 에 싣지 않고 예산도 쓰지 않는다', () => {
+  const fresh = imgs(19, 'f');
+  const out = toWireHistory([
+    { role: 'user', content: 'q1', images: fresh },
+    { role: 'assistant', content: 'a1' },
+    { role: 'user', content: 'q2', images: stored(3) },
+    { role: 'user', content: 'q3', images: [...stored(1), 'data:image/png;base64,z'] },
+  ], 0, 20);
+  assert.ok(!('images' in out[2]), '경로만 있던 메시지는 images 키가 없다');
+  assert.deepEqual(out[3].images, ['data:image/png;base64,z']);
+  assert.deepEqual(out[0].images, fresh, '경로는 예산을 쓰지 않아 앞선 19장이 그대로 실린다');
+});
+
+test('다시 생성(regenerate)도 data URL 만 다시 보낸다', () => {
+  const src = readFileSync(join(process.cwd(), 'apps/web/components/chat/message-list.tsx'), 'utf8');
+  assert.match(src, /requestResend\(\{[^}]*images: inlineImages\(um\.images\)/);
 });

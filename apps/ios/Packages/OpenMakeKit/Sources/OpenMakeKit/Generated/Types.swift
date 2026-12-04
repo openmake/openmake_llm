@@ -144,9 +144,16 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /api/chat/sessions/{sessionId}/messages`.
     /// - Remark: Generated from `#/paths//api/chat/sessions/{sessionId}/messages/get`.
     func get_sol_api_sol_chat_sol_sessions_sol__lcub_sessionId_rcub__sol_messages(_ input: Operations.get_sol_api_sol_chat_sol_sessions_sol__lcub_sessionId_rcub__sol_messages.Input) async throws -> Operations.get_sol_api_sol_chat_sol_sessions_sol__lcub_sessionId_rcub__sol_messages.Output
+    /// 사용자 메시지에 붙인 이미지 받기
+    ///
+    /// 메시지 이력의 `images` 가 가리키는 원본(225). 대화 소유자·관리자만 받는다(쿠키 또는 Bearer). 저장 때 바이트로 확인한 png·jpeg·webp·gif 만 있다.
+    ///
+    /// - Remark: HTTP `GET /api/chat/sessions/{sessionId}/messages/{messageId}/images/{index}`.
+    /// - Remark: Generated from `#/paths//api/chat/sessions/{sessionId}/messages/{messageId}/images/{index}/get`.
+    func get_sol_api_sol_chat_sol_sessions_sol__lcub_sessionId_rcub__sol_messages_sol__lcub_messageId_rcub__sol_images_sol__lcub_index_rcub_(_ input: Operations.get_sol_api_sol_chat_sol_sessions_sol__lcub_sessionId_rcub__sol_messages_sol__lcub_messageId_rcub__sol_images_sol__lcub_index_rcub_.Input) async throws -> Operations.get_sol_api_sol_chat_sol_sessions_sol__lcub_sessionId_rcub__sol_messages_sol__lcub_messageId_rcub__sol_images_sol__lcub_index_rcub_.Output
     /// 세션 복제(분기)
     ///
-    /// 세션을 새 세션으로 복제합니다. `uptoMessageId` 를 주면 그 메시지까지만 복사해 "여기서 분기" 가 됩니다(F08, 2026-09-17). 원본은 바뀌지 않으며 새 세션 metadata 에 parentSessionId/parentMessageId 가 기록됩니다.
+    /// 세션을 새 세션으로 복제합니다. `uptoMessageId` 를 주면 그 메시지까지만 복사해 "여기서 분기" 가 됩니다(F08, 2026-09-17). 원본은 바뀌지 않으며 새 세션 metadata 에 parentSessionId/parentMessageId 가 기록됩니다. 메시지에 붙인 이미지(225)는 원본 소유자가 직접 복제할 때만 함께 복사합니다.
     ///
     /// - Remark: HTTP `POST /api/chat/sessions/{sessionId}/clone`.
     /// - Remark: Generated from `#/paths//api/chat/sessions/{sessionId}/clone/post`.
@@ -439,9 +446,24 @@ extension APIProtocol {
             headers: headers
         ))
     }
+    /// 사용자 메시지에 붙인 이미지 받기
+    ///
+    /// 메시지 이력의 `images` 가 가리키는 원본(225). 대화 소유자·관리자만 받는다(쿠키 또는 Bearer). 저장 때 바이트로 확인한 png·jpeg·webp·gif 만 있다.
+    ///
+    /// - Remark: HTTP `GET /api/chat/sessions/{sessionId}/messages/{messageId}/images/{index}`.
+    /// - Remark: Generated from `#/paths//api/chat/sessions/{sessionId}/messages/{messageId}/images/{index}/get`.
+    public func get_sol_api_sol_chat_sol_sessions_sol__lcub_sessionId_rcub__sol_messages_sol__lcub_messageId_rcub__sol_images_sol__lcub_index_rcub_(
+        path: Operations.get_sol_api_sol_chat_sol_sessions_sol__lcub_sessionId_rcub__sol_messages_sol__lcub_messageId_rcub__sol_images_sol__lcub_index_rcub_.Input.Path,
+        headers: Operations.get_sol_api_sol_chat_sol_sessions_sol__lcub_sessionId_rcub__sol_messages_sol__lcub_messageId_rcub__sol_images_sol__lcub_index_rcub_.Input.Headers = .init()
+    ) async throws -> Operations.get_sol_api_sol_chat_sol_sessions_sol__lcub_sessionId_rcub__sol_messages_sol__lcub_messageId_rcub__sol_images_sol__lcub_index_rcub_.Output {
+        try await get_sol_api_sol_chat_sol_sessions_sol__lcub_sessionId_rcub__sol_messages_sol__lcub_messageId_rcub__sol_images_sol__lcub_index_rcub_(Operations.get_sol_api_sol_chat_sol_sessions_sol__lcub_sessionId_rcub__sol_messages_sol__lcub_messageId_rcub__sol_images_sol__lcub_index_rcub_.Input(
+            path: path,
+            headers: headers
+        ))
+    }
     /// 세션 복제(분기)
     ///
-    /// 세션을 새 세션으로 복제합니다. `uptoMessageId` 를 주면 그 메시지까지만 복사해 "여기서 분기" 가 됩니다(F08, 2026-09-17). 원본은 바뀌지 않으며 새 세션 metadata 에 parentSessionId/parentMessageId 가 기록됩니다.
+    /// 세션을 새 세션으로 복제합니다. `uptoMessageId` 를 주면 그 메시지까지만 복사해 "여기서 분기" 가 됩니다(F08, 2026-09-17). 원본은 바뀌지 않으며 새 세션 metadata 에 parentSessionId/parentMessageId 가 기록됩니다. 메시지에 붙인 이미지(225)는 원본 소유자가 직접 복제할 때만 함께 복사합니다.
     ///
     /// - Remark: HTTP `POST /api/chat/sessions/{sessionId}/clone`.
     /// - Remark: Generated from `#/paths//api/chat/sessions/{sessionId}/clone/post`.
@@ -800,7 +822,7 @@ public enum Components {
             public var model: Swift.String?
             /// - Remark: Generated from `#/components/schemas/ChatMessage/tokens`.
             public var tokens: Swift.Int?
-            /// dataURL 이미지 목록
+            /// 사용자 메시지에 붙인 이미지(225) — 같은 출처 경로 목록(`GET /api/chat/sessions/{sessionId}/messages/{messageId}/images/{index}`, 대화 소유자·관리자만). 로그인 사용자의 대화에 저장된 래스터 이미지만 싣고, 없으면 필드가 없다. 요청 history 로 되돌려 보내도 서버는 모델 입력에서 뺀다
             ///
             /// - Remark: Generated from `#/components/schemas/ChatMessage/images`.
             public var images: [Swift.String]?
@@ -818,7 +840,7 @@ public enum Components {
             ///   - content:
             ///   - model:
             ///   - tokens:
-            ///   - images: dataURL 이미지 목록
+            ///   - images: 사용자 메시지에 붙인 이미지(225) — 같은 출처 경로 목록(`GET /api/chat/sessions/{sessionId}/messages/{messageId}/images/{index}`, 대화 소유자·관리자만). 로그인 사용자의 대화에 저장된 래스터 이미지만 싣고, 없으면 필드가 없다. 요청 history 로 되돌려 보내도 서버는 모델 입력에서 뺀다
             ///   - created_at:
             ///   - sources: assistant 답변의 웹검색 출처(156) — 본문 [N] 과 같은 번호
             public init(
@@ -6334,9 +6356,345 @@ public enum Operations {
             }
         }
     }
+    /// 사용자 메시지에 붙인 이미지 받기
+    ///
+    /// 메시지 이력의 `images` 가 가리키는 원본(225). 대화 소유자·관리자만 받는다(쿠키 또는 Bearer). 저장 때 바이트로 확인한 png·jpeg·webp·gif 만 있다.
+    ///
+    /// - Remark: HTTP `GET /api/chat/sessions/{sessionId}/messages/{messageId}/images/{index}`.
+    /// - Remark: Generated from `#/paths//api/chat/sessions/{sessionId}/messages/{messageId}/images/{index}/get`.
+    public enum get_sol_api_sol_chat_sol_sessions_sol__lcub_sessionId_rcub__sol_messages_sol__lcub_messageId_rcub__sol_images_sol__lcub_index_rcub_ {
+        public static let id: Swift.String = "get/api/chat/sessions/{sessionId}/messages/{messageId}/images/{index}"
+        public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/chat/sessions/{sessionId}/messages/{messageId}/images/{index}/GET/path`.
+            public struct Path: Sendable, Hashable {
+                /// 세션 ID
+                ///
+                /// - Remark: Generated from `#/paths/api/chat/sessions/{sessionId}/messages/{messageId}/images/{index}/GET/path/sessionId`.
+                public var sessionId: Swift.String
+                /// 메시지 id
+                ///
+                /// - Remark: Generated from `#/paths/api/chat/sessions/{sessionId}/messages/{messageId}/images/{index}/GET/path/messageId`.
+                public var messageId: Swift.Int
+                /// 붙인 순서(0부터)
+                ///
+                /// - Remark: Generated from `#/paths/api/chat/sessions/{sessionId}/messages/{messageId}/images/{index}/GET/path/index`.
+                public var index: Swift.Int
+                /// Creates a new `Path`.
+                ///
+                /// - Parameters:
+                ///   - sessionId: 세션 ID
+                ///   - messageId: 메시지 id
+                ///   - index: 붙인 순서(0부터)
+                public init(
+                    sessionId: Swift.String,
+                    messageId: Swift.Int,
+                    index: Swift.Int
+                ) {
+                    self.sessionId = sessionId
+                    self.messageId = messageId
+                    self.index = index
+                }
+            }
+            public var path: Operations.get_sol_api_sol_chat_sol_sessions_sol__lcub_sessionId_rcub__sol_messages_sol__lcub_messageId_rcub__sol_images_sol__lcub_index_rcub_.Input.Path
+            /// - Remark: Generated from `#/paths/api/chat/sessions/{sessionId}/messages/{messageId}/images/{index}/GET/header`.
+            public struct Headers: Sendable, Hashable {
+                public var accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.get_sol_api_sol_chat_sol_sessions_sol__lcub_sessionId_rcub__sol_messages_sol__lcub_messageId_rcub__sol_images_sol__lcub_index_rcub_.AcceptableContentType>]
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - accept:
+                public init(accept: [OpenAPIRuntime.AcceptHeaderContentType<Operations.get_sol_api_sol_chat_sol_sessions_sol__lcub_sessionId_rcub__sol_messages_sol__lcub_messageId_rcub__sol_images_sol__lcub_index_rcub_.AcceptableContentType>] = .defaultValues()) {
+                    self.accept = accept
+                }
+            }
+            public var headers: Operations.get_sol_api_sol_chat_sol_sessions_sol__lcub_sessionId_rcub__sol_messages_sol__lcub_messageId_rcub__sol_images_sol__lcub_index_rcub_.Input.Headers
+            /// Creates a new `Input`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            ///   - headers:
+            public init(
+                path: Operations.get_sol_api_sol_chat_sol_sessions_sol__lcub_sessionId_rcub__sol_messages_sol__lcub_messageId_rcub__sol_images_sol__lcub_index_rcub_.Input.Path,
+                headers: Operations.get_sol_api_sol_chat_sol_sessions_sol__lcub_sessionId_rcub__sol_messages_sol__lcub_messageId_rcub__sol_images_sol__lcub_index_rcub_.Input.Headers = .init()
+            ) {
+                self.path = path
+                self.headers = headers
+            }
+        }
+        @frozen public enum Output: Sendable, Hashable {
+            public struct Ok: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/chat/sessions/{sessionId}/messages/{messageId}/images/{index}/GET/responses/200/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/chat/sessions/{sessionId}/messages/{messageId}/images/{index}/GET/responses/200/content/image\/png`.
+                    case png(OpenAPIRuntime.HTTPBody)
+                    /// The associated value of the enum case if `self` is `.png`.
+                    ///
+                    /// - Throws: An error if `self` is not `.png`.
+                    /// - SeeAlso: `.png`.
+                    public var png: OpenAPIRuntime.HTTPBody {
+                        get throws {
+                            switch self {
+                            case let .png(body):
+                                return body
+                            default:
+                                try throwUnexpectedResponseBody(
+                                    expectedContent: "image/png",
+                                    body: self
+                                )
+                            }
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/chat/sessions/{sessionId}/messages/{messageId}/images/{index}/GET/responses/200/content/image\/jpeg`.
+                    case jpeg(OpenAPIRuntime.HTTPBody)
+                    /// The associated value of the enum case if `self` is `.jpeg`.
+                    ///
+                    /// - Throws: An error if `self` is not `.jpeg`.
+                    /// - SeeAlso: `.jpeg`.
+                    public var jpeg: OpenAPIRuntime.HTTPBody {
+                        get throws {
+                            switch self {
+                            case let .jpeg(body):
+                                return body
+                            default:
+                                try throwUnexpectedResponseBody(
+                                    expectedContent: "image/jpeg",
+                                    body: self
+                                )
+                            }
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/chat/sessions/{sessionId}/messages/{messageId}/images/{index}/GET/responses/200/content/image\/webp`.
+                    case image_webp(OpenAPIRuntime.HTTPBody)
+                    /// The associated value of the enum case if `self` is `.image_webp`.
+                    ///
+                    /// - Throws: An error if `self` is not `.image_webp`.
+                    /// - SeeAlso: `.image_webp`.
+                    public var image_webp: OpenAPIRuntime.HTTPBody {
+                        get throws {
+                            switch self {
+                            case let .image_webp(body):
+                                return body
+                            default:
+                                try throwUnexpectedResponseBody(
+                                    expectedContent: "image/webp",
+                                    body: self
+                                )
+                            }
+                        }
+                    }
+                    /// - Remark: Generated from `#/paths/api/chat/sessions/{sessionId}/messages/{messageId}/images/{index}/GET/responses/200/content/image\/gif`.
+                    case image_gif(OpenAPIRuntime.HTTPBody)
+                    /// The associated value of the enum case if `self` is `.image_gif`.
+                    ///
+                    /// - Throws: An error if `self` is not `.image_gif`.
+                    /// - SeeAlso: `.image_gif`.
+                    public var image_gif: OpenAPIRuntime.HTTPBody {
+                        get throws {
+                            switch self {
+                            case let .image_gif(body):
+                                return body
+                            default:
+                                try throwUnexpectedResponseBody(
+                                    expectedContent: "image/gif",
+                                    body: self
+                                )
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.get_sol_api_sol_chat_sol_sessions_sol__lcub_sessionId_rcub__sol_messages_sol__lcub_messageId_rcub__sol_images_sol__lcub_index_rcub_.Output.Ok.Body
+                /// Creates a new `Ok`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.get_sol_api_sol_chat_sol_sessions_sol__lcub_sessionId_rcub__sol_messages_sol__lcub_messageId_rcub__sol_images_sol__lcub_index_rcub_.Output.Ok.Body) {
+                    self.body = body
+                }
+            }
+            /// 이미지 원본
+            ///
+            /// - Remark: Generated from `#/paths//api/chat/sessions/{sessionId}/messages/{messageId}/images/{index}/get/responses/200`.
+            ///
+            /// HTTP response code: `200 ok`.
+            case ok(Operations.get_sol_api_sol_chat_sol_sessions_sol__lcub_sessionId_rcub__sol_messages_sol__lcub_messageId_rcub__sol_images_sol__lcub_index_rcub_.Output.Ok)
+            /// The associated value of the enum case if `self` is `.ok`.
+            ///
+            /// - Throws: An error if `self` is not `.ok`.
+            /// - SeeAlso: `.ok`.
+            public var ok: Operations.get_sol_api_sol_chat_sol_sessions_sol__lcub_sessionId_rcub__sol_messages_sol__lcub_messageId_rcub__sol_images_sol__lcub_index_rcub_.Output.Ok {
+                get throws {
+                    switch self {
+                    case let .ok(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "ok",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct Forbidden: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/chat/sessions/{sessionId}/messages/{messageId}/images/{index}/GET/responses/403/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/chat/sessions/{sessionId}/messages/{messageId}/images/{index}/GET/responses/403/content/application\/json`.
+                    case json(Components.Schemas.ApiFailure)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.ApiFailure {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.get_sol_api_sol_chat_sol_sessions_sol__lcub_sessionId_rcub__sol_messages_sol__lcub_messageId_rcub__sol_images_sol__lcub_index_rcub_.Output.Forbidden.Body
+                /// Creates a new `Forbidden`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.get_sol_api_sol_chat_sol_sessions_sol__lcub_sessionId_rcub__sol_messages_sol__lcub_messageId_rcub__sol_images_sol__lcub_index_rcub_.Output.Forbidden.Body) {
+                    self.body = body
+                }
+            }
+            /// 접근 권한 없음
+            ///
+            /// - Remark: Generated from `#/paths//api/chat/sessions/{sessionId}/messages/{messageId}/images/{index}/get/responses/403`.
+            ///
+            /// HTTP response code: `403 forbidden`.
+            case forbidden(Operations.get_sol_api_sol_chat_sol_sessions_sol__lcub_sessionId_rcub__sol_messages_sol__lcub_messageId_rcub__sol_images_sol__lcub_index_rcub_.Output.Forbidden)
+            /// The associated value of the enum case if `self` is `.forbidden`.
+            ///
+            /// - Throws: An error if `self` is not `.forbidden`.
+            /// - SeeAlso: `.forbidden`.
+            public var forbidden: Operations.get_sol_api_sol_chat_sol_sessions_sol__lcub_sessionId_rcub__sol_messages_sol__lcub_messageId_rcub__sol_images_sol__lcub_index_rcub_.Output.Forbidden {
+                get throws {
+                    switch self {
+                    case let .forbidden(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "forbidden",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct NotFound: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/chat/sessions/{sessionId}/messages/{messageId}/images/{index}/GET/responses/404/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/chat/sessions/{sessionId}/messages/{messageId}/images/{index}/GET/responses/404/content/application\/json`.
+                    case json(Components.Schemas.ApiFailure)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.ApiFailure {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.get_sol_api_sol_chat_sol_sessions_sol__lcub_sessionId_rcub__sol_messages_sol__lcub_messageId_rcub__sol_images_sol__lcub_index_rcub_.Output.NotFound.Body
+                /// Creates a new `NotFound`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.get_sol_api_sol_chat_sol_sessions_sol__lcub_sessionId_rcub__sol_messages_sol__lcub_messageId_rcub__sol_images_sol__lcub_index_rcub_.Output.NotFound.Body) {
+                    self.body = body
+                }
+            }
+            /// 이미지 없음
+            ///
+            /// - Remark: Generated from `#/paths//api/chat/sessions/{sessionId}/messages/{messageId}/images/{index}/get/responses/404`.
+            ///
+            /// HTTP response code: `404 notFound`.
+            case notFound(Operations.get_sol_api_sol_chat_sol_sessions_sol__lcub_sessionId_rcub__sol_messages_sol__lcub_messageId_rcub__sol_images_sol__lcub_index_rcub_.Output.NotFound)
+            /// The associated value of the enum case if `self` is `.notFound`.
+            ///
+            /// - Throws: An error if `self` is not `.notFound`.
+            /// - SeeAlso: `.notFound`.
+            public var notFound: Operations.get_sol_api_sol_chat_sol_sessions_sol__lcub_sessionId_rcub__sol_messages_sol__lcub_messageId_rcub__sol_images_sol__lcub_index_rcub_.Output.NotFound {
+                get throws {
+                    switch self {
+                    case let .notFound(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "notFound",
+                            response: self
+                        )
+                    }
+                }
+            }
+            /// Undocumented response.
+            ///
+            /// A response with a code that is not documented in the OpenAPI document.
+            case undocumented(statusCode: Swift.Int, OpenAPIRuntime.UndocumentedPayload)
+        }
+        @frozen public enum AcceptableContentType: AcceptableProtocol {
+            case png
+            case jpeg
+            case image_webp
+            case image_gif
+            case json
+            case other(Swift.String)
+            public init?(rawValue: Swift.String) {
+                switch rawValue.lowercased() {
+                case "image/png":
+                    self = .png
+                case "image/jpeg":
+                    self = .jpeg
+                case "image/webp":
+                    self = .image_webp
+                case "image/gif":
+                    self = .image_gif
+                case "application/json":
+                    self = .json
+                default:
+                    self = .other(rawValue)
+                }
+            }
+            public var rawValue: Swift.String {
+                switch self {
+                case let .other(string):
+                    return string
+                case .png:
+                    return "image/png"
+                case .jpeg:
+                    return "image/jpeg"
+                case .image_webp:
+                    return "image/webp"
+                case .image_gif:
+                    return "image/gif"
+                case .json:
+                    return "application/json"
+                }
+            }
+            public static var allCases: [Self] {
+                [
+                    .png,
+                    .jpeg,
+                    .image_webp,
+                    .image_gif,
+                    .json
+                ]
+            }
+        }
+    }
     /// 세션 복제(분기)
     ///
-    /// 세션을 새 세션으로 복제합니다. `uptoMessageId` 를 주면 그 메시지까지만 복사해 "여기서 분기" 가 됩니다(F08, 2026-09-17). 원본은 바뀌지 않으며 새 세션 metadata 에 parentSessionId/parentMessageId 가 기록됩니다.
+    /// 세션을 새 세션으로 복제합니다. `uptoMessageId` 를 주면 그 메시지까지만 복사해 "여기서 분기" 가 됩니다(F08, 2026-09-17). 원본은 바뀌지 않으며 새 세션 metadata 에 parentSessionId/parentMessageId 가 기록됩니다. 메시지에 붙인 이미지(225)는 원본 소유자가 직접 복제할 때만 함께 복사합니다.
     ///
     /// - Remark: HTTP `POST /api/chat/sessions/{sessionId}/clone`.
     /// - Remark: Generated from `#/paths//api/chat/sessions/{sessionId}/clone/post`.

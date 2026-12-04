@@ -22,4 +22,12 @@ describe('chatRequestSchema.history[].images', () => {
         expect(() => chatRequestSchema.parse({ message: 'x', images: [img], history: hist(n) })).toThrow();
         expect(() => chatRequestSchema.parse({ message: 'x', images: [img], history: hist(n - 1) })).not.toThrow();
     });
+    it('저장 이미지 경로(225 — 다시 연 대화)는 요청 전체 합에 세지 않는다', () => {
+        const n = FILE_ATTACH_LIMITS.MAX_IMAGES;
+        const stored = Array.from({ length: n }, (_, i) => `/api/chat/sessions/s/messages/1/images/${i}`);
+        expect(() => chatRequestSchema.parse({
+            message: 'x', images: [img, ...stored.slice(0, n - 1)],
+            history: [{ role: 'user', content: '앞', images: stored }, { role: 'user', content: '뒤', images: Array.from({ length: n - 1 }, () => img) }],
+        })).not.toThrow();
+    });
 });

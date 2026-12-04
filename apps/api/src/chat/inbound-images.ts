@@ -5,10 +5,15 @@
  * 서버가 안전 fetch(downloadProviderUrl → safeFetch)로 받아 data URL 로 바꾸고, 그 밖의 스킴은 거부한다.
  * 이후 LLM 경계(utils/image-mime)에는 data URL·raw base64 만 도착한다.
  *
+ * 저장 이미지 경로(225 — 다시 연 대화의 메시지 이미지, `data/message-image-refs`)는 버린다. 클라이언트가 불러온 이력을 그대로
+ * 되돌려 보내도(iOS 는 이력의 images 를 history 에 싣는다) 모델 입력은 종전과 같다 — 다시 연 대화의 이미지는 모델에 다시 싣지 않는다.
+ * 버리지 않으면 스킴 없는 문자열이라 raw base64 로 오인돼 깨진 이미지가 모델로 간다.
+ *
  * @module chat/inbound-images
  */
 import { downloadProviderUrl } from '../services/orchestrator/http-call';
 import { FILE_ATTACH_LIMITS } from '../config/runtime-limits';
+import { isStoredMessageImageUrl } from '../data/message-image-refs';
 import { createLogger } from '../utils/logger';
 
 const log = createLogger('InboundImages');
@@ -71,17 +76,22 @@ async function resolveOne(img: string, opts: InboundImageOptions): Promise<strin
     return img;
 }
 
-/** 요청 이미지 목록을 data URL·raw base64 로 정규화한다. 비었거나 전부 data/raw 면 fetch 없이 같은 내용 */
+/** 요청 이미지 목록을 data URL·raw base64 로 정규화한다. 비었거나 전부 data/raw 면 fetch 없이 같은 내용. 저장 이미지 경로는 뺀다 */
 export async function resolveInboundImages(images: string[] | undefined, opts: InboundImageOptions): Promise<string[] | undefined> {
     if (!images || images.length === 0) return images;
-    return Promise.all(images.map((img) => resolveOne(img, opts)));
+    const inline = images.filter((img) => !isStoredMessageImageUrl(img));
+    if (inline.length < images.length) log.debug(`저장 이미지 경로 ${images.length - inline.length}개 제외(모델에 다시 싣지 않음)`);
+    return Promise.all(inline.map((img) => resolveOne(img, opts)));
 }
 
-/** history 중 images 가 있는 항목만 새 객체로 바꾸고, 없는 항목은 같은 참조를 둔다 */
+/** history 중 images 가 있는 항목만 새 객체로 바꾸고, 없는 항목은 같은 참조를 둔다. 저장 이미지 경로만 있던 항목은 images 를 뺀다 */
 export async function resolveHistoryImages<T extends { images?: string[] }>(history: T[] | undefined, opts: InboundImageOptions): Promise<T[] | undefined> {
     if (!history) return history;
     return Promise.all(history.map(async (h) => {
         if (!h.images || h.images.length === 0) return h;
-        return { ...h, images: await resolveInboundImages(h.images, opts) };
+        const images = await resolveInboundImages(h.images, opts);
+        if (images && images.length > 0) return { ...h, images };
+        const { images: _dropped, ...rest } = h;
+        return rest as T;
     }));
 }
