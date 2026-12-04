@@ -35,6 +35,24 @@ describe('export controller — add-on 소유 데이터', () => {
         expect(body._meta.failedCategories).toEqual([]);
     });
 
+    it('add-on 데이터 모듈이 하나도 없어도 Base 카테고리(customAgents·userMemories 등)는 실린다', async () => {
+        dataModules.mockReturnValue([]);
+        const body = JSON.parse((await request(app).get('/api/users/me/export').expect(200)).text);
+        expect(body.conversationSessions).toEqual([]);
+        expect(body.customAgents).toEqual([]);
+        expect(body.userMemories).toEqual([]);
+        expect(body._meta.counts).toEqual({ conversationSessions: 0, customAgents: 0, userMemories: 0 });
+        expect(body._meta.failedCategories).toEqual([]);
+    });
+
+    it('add-on 키와 Base 의 customAgents 는 counts 에 함께 실린다', async () => {
+        dataModules.mockReturnValue([
+            { addonId: 'a', data: { exportUserData: async () => ({ alphaRows: [1] }) }, error: null },
+        ]);
+        const body = JSON.parse((await request(app).get('/api/users/me/export').expect(200)).text);
+        expect(body._meta.counts).toEqual({ conversationSessions: 0, alphaRows: 1, customAgents: 0, userMemories: 0 });
+    });
+
     it('모듈을 불러오지 못했거나 조회가 실패한 add-on 은 addon:<id> 로 드러내고 나머지는 계속한다', async () => {
         dataModules.mockReturnValue([
             { addonId: 'broken', data: null, error: 'Cannot find module' },

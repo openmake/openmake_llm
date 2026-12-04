@@ -3,6 +3,10 @@
  * 빈 배열로 위장되지 않고 `_meta.failedCategories` 로 드러나는지.
  * 배경: 2026-05-26 ~ 2026-09-07 user_memories 쿼리가 DROP 된 옛 컬럼을 조회해 매번 실패했고
  * catch 가 `[]` 로 바꿔 counts 0 으로 나갔다(조용한 실패). requireAuth/pool/audit mock, supertest.
+ *
+ * 2026-12-05: 사용자가 쓴 Custom Agent(user_agents)·users 의 사용자 작성 컬럼(custom_instructions·preferences 등)이
+ * 내보내기에 없었다(삭제는 지우는데 내보내기는 안 담음). 가짜 pool 은 SELECT 목록에 적힌 컬럼만 돌려줘서,
+ * `SELECT *` 로 바뀌면 행에 섞어 둔 비밀값이 응답에 새어 시험이 실패한다.
  */
 import express from 'express';
 import request from 'supertest';
@@ -16,6 +20,11 @@ jest.mock('../../data/user-manager', () => ({ isAdminRole: () => false }));
 const query = jest.fn();
 jest.mock('../../data/models/unified-database', () => ({ getPool: () => ({ query }) }));
 jest.mock('../../services/AuditService', () => ({ getAuditService: () => ({ logAudit: jest.fn().mockResolvedValue(undefined) }) }));
+// 시간당 한도(user 5회)는 이 시험의 대상이 아니다 — 한 사용자(u1)로 요청이 5건을 넘으므로 429 가 나지 않게 넉넉히 둔다.
+jest.mock('../../config/rate-limits', () => ({
+    ...jest.requireActual('../../config/rate-limits'),
+    RL_GDPR_EXPORT: { windowMs: 60 * 60 * 1000, limits: { user: 1000, admin: 1000 } },
+}));
 
 import { createExportController } from '../export.controller';
 
@@ -27,14 +36,52 @@ const MEMORY_ROWS = [
     { id: 'm2', user_id: 'u1', content: '삭제된 기억', source: 'explicit', is_active: false },
 ];
 
+/** 표에 저장된 행 전체 — 비밀값·계정 보안 상태까지 들어 있다. 응답에는 SELECT 로 고른 컬럼만 나가야 한다. */
+const SECRET = 'SECRET-DO-NOT-EXPORT';
+const USER_ROW = {
+    id: 'u1', username: 'alice', email: 'u1@x', role: 'user', created_at: '2026-01-01T00:00:00Z',
+    birth_date: '2000-01-01', custom_instructions: '한국어로 짧게 답해 줘', preferences: { theme: 'dark', responseStyle: 'concise' },
+    artifacts_enabled: true,
+    password_hash: SECRET, failed_login_count: 3, locked_until: '2026-12-31T00:00:00Z', tokens_valid_after: '2026-12-01T00:00:00Z',
+    minor_status: 'adult',
+};
+const AGENT_ROWS = [
+    {
+        id: 'a1', user_id: 'u1', name: '번역가', description: '영한 번역', system_prompt: '너는 번역가다', allowed_tools: [], allowed_skills: [],
+        icon: null, model: null, visibility: 'organization', org_id: 'org1', is_active: true, approval_status: 'approved',
+        extension_id: null, usage_count: 4, created_at: '2026-02-01T00:00:00Z', updated_at: '2026-02-02T00:00:00Z',
+    },
+    {
+        id: 'a2', user_id: 'u1', name: '지운 에이전트', description: null, system_prompt: '옛 지시문', allowed_tools: [], allowed_skills: [],
+        icon: null, model: null, visibility: 'private', org_id: null, is_active: false, approval_status: 'approved',
+        extension_id: null, usage_count: 0, created_at: '2026-01-15T00:00:00Z', updated_at: '2026-01-16T00:00:00Z',
+    },
+];
+
+/** `SELECT a, b, c FROM` 의 컬럼만 남긴다(`*` 면 전부) — 쿼리가 고른 컬럼만 응답에 나가는지 보려고. */
+function pickSelected(sql: string, row: Record<string, unknown>): Record<string, unknown> {
+    const list = /^\s*SELECT\s+([\s\S]+?)\s+FROM\s/i.exec(sql)?.[1] ?? '*';
+    if (list.trim() === '*') return { ...row };
+    const cols = list.split(',').map((c) => c.trim());
+    return Object.fromEntries(cols.filter((c) => c in row).map((c) => [c, row[c]]));
+}
+
 /** 테이블별 응답 — failTable 에 해당하는 쿼리는 throw. */
 function armPool(failTable?: string) {
     query.mockImplementation(async (sql: string) => {
         if (failTable && sql.includes(`FROM ${failTable}`)) throw new Error(`column does not exist (${failTable})`);
         if (sql.includes('FROM user_memories')) return { rows: MEMORY_ROWS };
-        if (sql.includes('FROM users ')) return { rows: [{ id: 'u1', email: 'u1@x' }] };
+        if (sql.includes('FROM user_agents')) return { rows: AGENT_ROWS.map((r) => pickSelected(sql, r)) };
+        if (sql.includes('FROM users ')) return { rows: [pickSelected(sql, USER_ROW)] };
         return { rows: [] };
     });
+}
+
+/** 표 이름이 FROM 에 오는 쿼리의 SQL·인자 */
+function callFor(table: string): [string, unknown[]] {
+    const call = query.mock.calls.find(([sql]) => new RegExp(`FROM ${table}\\b`).test(String(sql)));
+    expect(call).toBeDefined();
+    return call as [string, unknown[]];
 }
 
 beforeEach(() => query.mockReset());
@@ -83,13 +130,12 @@ describe('export controller — user_memories', () => {
         expect(body.userMemories).toHaveLength(2);
     });
 
-    it('쓰는 곳이 없는 옛 custom_agents 표는 조회하지 않는다', async () => {
+    it('쓰는 곳이 없는 옛 custom_agents 표는 조회하지 않는다 — customAgents 는 user_agents 에서 온다', async () => {
         armPool();
         const res = await request(app).get('/api/users/me/export').expect(200);
         const body = JSON.parse(res.text);
         expect(query.mock.calls.some(([sql]) => String(sql).includes('custom_agents'))).toBe(false);
-        expect(body).not.toHaveProperty('customAgents');
-        expect(body._meta.counts).not.toHaveProperty('customAgents');
+        expect(body.customAgents.map((a: { id: string }) => a.id)).toEqual(['a1', 'a2']);
     });
 
     it('user_memories 조회 실패도 조용히 0 으로 위장되지 않는다', async () => {
@@ -100,5 +146,65 @@ describe('export controller — user_memories', () => {
         expect(body._meta.counts.userMemories).toBe(0);
         expect(body._meta.failedCategories).toContain('user_memories');
         expect(body._meta.partial).toBe(true);
+    });
+});
+
+describe('export controller — 사용자가 쓴 Custom Agent·설정', () => {
+    it('Custom Agent 는 본인 소유 user_agents 행만(user_id = $1) customAgents 로 싣는다', async () => {
+        armPool();
+        const res = await request(app).get('/api/users/me/export').expect(200);
+        const [sql, params] = callFor('user_agents');
+        // WHERE 는 소유자 하나뿐 — 인스턴스·조직 공개라 본인이 쓸 수 있는 남의 에이전트(visibility OR 절)는 싣지 않는다.
+        const where = /\bWHERE\b([\s\S]*?)(?:\bORDER\b|$)/i.exec(sql)?.[1] ?? '';
+        expect(where.trim()).toBe('user_id = $1');
+        expect(params).toEqual(['u1']);
+
+        const body = JSON.parse(res.text);
+        expect(body.customAgents).toHaveLength(2);
+        expect(body.customAgents[0]).toMatchObject({
+            name: '번역가', description: '영한 번역', system_prompt: '너는 번역가다', visibility: 'organization', is_active: true,
+        });
+        // soft-delete 행도 본인 데이터 — is_active 로 구분해 포함
+        expect(body.customAgents[1]).toMatchObject({ name: '지운 에이전트', is_active: false });
+        expect(body._meta.counts.customAgents).toBe(2);
+        expect(body._meta.failedCategories).toEqual([]);
+    });
+
+    it('user_agents 조회가 실패하면 빈 배열로 계속하되 _meta 에 드러낸다', async () => {
+        armPool('user_agents');
+        const body = JSON.parse((await request(app).get('/api/users/me/export').expect(200)).text);
+        expect(body.customAgents).toEqual([]);
+        expect(body._meta.counts.customAgents).toBe(0);
+        expect(body._meta.failedCategories).toEqual(['user_agents']);
+        expect(body._meta.partial).toBe(true);
+        expect(body.userMemories).toHaveLength(2);
+    });
+
+    it('users 의 사용자 작성 값·설정(custom_instructions·preferences·birth_date·artifacts_enabled)을 싣는다', async () => {
+        armPool();
+        const body = JSON.parse((await request(app).get('/api/users/me/export').expect(200)).text);
+        expect(body.user).toEqual({
+            id: 'u1', username: 'alice', email: 'u1@x', role: 'user', created_at: '2026-01-01T00:00:00Z',
+            birth_date: '2000-01-01', custom_instructions: '한국어로 짧게 답해 줘',
+            preferences: { theme: 'dark', responseStyle: 'concise' }, artifacts_enabled: true,
+        });
+        const [, params] = callFor('users');
+        expect(params).toEqual(['u1']);
+    });
+
+    it('비밀값·계정 보안 상태는 싣지 않는다 — users 행에 있어도, 비밀값 표는 조회도 하지 않는다', async () => {
+        armPool();
+        const res = await request(app).get('/api/users/me/export').expect(200);
+        const body = JSON.parse(res.text);
+        for (const col of ['password_hash', 'failed_login_count', 'locked_until', 'tokens_valid_after', 'minor_status']) {
+            expect(body.user).not.toHaveProperty(col);
+        }
+        expect(res.text).not.toContain(SECRET);
+        const sqls = query.mock.calls.map(([sql]) => String(sql));
+        // API 키 해시·암호화된 provider 키·OAuth 토큰·푸시 토큰이 든 표
+        for (const table of ['user_api_keys', 'user_external_api_keys', 'external_connections', 'mobile_push_tokens', 'push_subscriptions']) {
+            expect(sqls.some((q) => new RegExp(`\\b${table}\\b`).test(q))).toBe(false);
+        }
+        expect(sqls.some((q) => /\bpassword_hash\b|\bkey_hash\b|\bencrypted_|\baccess_token\b|\brefresh_token\b/.test(q))).toBe(false);
     });
 });
