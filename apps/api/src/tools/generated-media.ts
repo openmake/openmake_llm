@@ -68,3 +68,25 @@ export function locateGeneratedFile(name: string): { absPath: string; storage: '
     const pub = resolveInside(resolveGeneratedDir(), name);
     return pub ? { absPath: pub, storage: 'legacy_public' } : null;
 }
+
+/**
+ * 산출물 파일을 디스크에서 지운다 — 경로는 `locateGeneratedFile`(이름 패턴·디렉토리 밖·심링크 탈출 차단)로만 해석한다.
+ * 이미 없는 파일은 건너뛴다. 실패는 던지지 않고 돌려준다 — 호출자가 로그로 남기고, 보존 스윕이 삭제 표시된 행의 파일을 뒤처리한다.
+ * 소유 레코드의 삭제 표시(`deleted_at`)는 호출자 몫이다.
+ */
+export async function removeGeneratedFiles(names: readonly string[]): Promise<{ removed: string[]; failed: Array<{ name: string; error: string }> }> {
+    const removed: string[] = [];
+    const failed: Array<{ name: string; error: string }> = [];
+    for (const name of names) {
+        const located = locateGeneratedFile(name);
+        if (!located) continue;
+        try {
+            await fs.promises.unlink(located.absPath);
+            removed.push(name);
+        } catch (err) {
+            if ((err as NodeJS.ErrnoException).code === 'ENOENT') continue;
+            failed.push({ name, error: err instanceof Error ? err.message : String(err) });
+        }
+    }
+    return { removed, failed };
+}
