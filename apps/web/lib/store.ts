@@ -31,11 +31,6 @@ interface ChatMessage extends Pick<SharedChatMessage, "role" | "content" | "imag
   reasoning?: string;
   /** 추론 요약 헤드라인 — 생각 종료 시 별도 모델이 생성 (ws thinking_summary, 클로드 웹식) */
   reasoningSummary?: string;
-  /**
-   * 답변 검증 지적 — done 이후 judge 모델이 1회 점검한 결과(ws answer_verification).
-   * 지적이 없으면 이벤트가 오지 않으므로 이 필드도 비어 있다. 자동 수정은 하지 않는다.
-   */
-  verificationIssues?: string;
   /** 구조화 답변 데이터 (structuredMode=true 시 REST /api/chat/structured 응답). 있으면 카드 UI 로 렌더. */
   structured?: StructuredAnswerData;
   /** 에이전트 작업이 승인 대기(paused)일 때 표시할 대기 중 도구 호출 — 채팅 인라인 승인. */
@@ -289,7 +284,6 @@ interface AppState {
   setServedModel: (model: string) => void;
   appendThinking: (token: string) => void;
   setThinkingSummary: (summary: string) => void;
-  setVerificationIssues: (issues: string) => void;
   setMessageSources: (sources: SearchSourceRef[]) => void;
   setStreaming: (v: boolean) => void;
   setCurrentSessionId: (id: string | null) => void;
@@ -508,18 +502,6 @@ export const useAppStore = create<AppState>()(
       if (last && last.role === "assistant" && last.streaming) hist[hist.length - 1] = { ...last, sources };
       else hist.push(newStreamingAssistant(s, { content: "", sources }));
       return { chatHistory: hist, pendingServedModel: null };
-    }),
-  setVerificationIssues: (issues) =>
-    set((s) => {
-      // done 이후 도착 — 마지막 assistant 메시지에 부착.
-      const hist = [...s.chatHistory];
-      for (let i = hist.length - 1; i >= 0; i--) {
-        if (hist[i].role === "assistant") {
-          hist[i] = { ...hist[i], verificationIssues: issues };
-          break;
-        }
-      }
-      return { chatHistory: hist };
     }),
   setThinkingSummary: (summary) =>
     set((s) => {

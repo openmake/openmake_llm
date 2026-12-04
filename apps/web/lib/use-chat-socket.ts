@@ -180,7 +180,6 @@ export function useChatSocket() {
     setServedModel,
     appendThinking,
     setThinkingSummary,
-    setVerificationIssues,
     setMessageSources,
     setStreaming,
     setCurrentSessionId,
@@ -457,10 +456,6 @@ export function useChatSocket() {
           break;
         case "thinking_summary":
           if (typeof data.summary === "string" && data.summary) setThinkingSummary(data.summary);
-          break;
-        // 답변 검증 지적 — done 이후 도착. 지적이 없으면 이벤트 자체가 오지 않는다.
-        case "answer_verification":
-          if (typeof data.issues === "string" && data.issues) setVerificationIssues(data.issues);
           break;
         case "session_created":
           if (data.sessionId) adoptStreamSessionId(data.sessionId);

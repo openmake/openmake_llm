@@ -23,7 +23,6 @@ jest.mock('../../services/chat-service/turn-integrations', () => ({
 }));
 jest.mock('../../chat/request-idempotency', () => ({ claimClientRequestShared: async () => ({}) }));
 jest.mock('../../chat/model-selector', () => ({ selectOptimalModel: async () => ({ model: 'm1', reason: '' }) }));
-jest.mock('../../services/chat-service/answer-verifier', () => ({ dispatchAnswerVerification: () => undefined }));
 jest.mock('../../data/conversation-debug-queue', () => ({ enqueueDebugCapture: async () => null, DEBUG_QUEUE_TTL_MS: { 'auto-error': 1 } }));
 jest.mock('../../runtime-ports/tool-runtime', () => ({ getToolRuntime: () => ({ onChatStart: async () => undefined, onChatEnd: async () => undefined }) }));
 jest.mock('../../llm', () => ({ createClient: () => ({ model: 'engine-m' }) }));
