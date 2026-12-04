@@ -396,6 +396,16 @@ export async function settleUserQuota(reservation: QuotaReservation | null, actu
 }
 
 /**
+ * 예약 없이 한도만 판정 — reserveUserQuota(예약 0)와 같은 판정(승인 grants·월 비용·조직 예산 포함, 누적치 ≥ 한도)이고
+ * 버킷을 올리지 않는다(정산할 것도 없다). checkUserQuota 는 grants 를 보지 않아 승인 받은 사용자를 거절할 수 있다.
+ * 응답을 시작하기 전에 이미 소진된 한도를 거절할 때 쓴다(OpenAI 호환 스트리밍 — 헤더가 나간 뒤엔 상태를 못 바꾼다).
+ * 실제 예약은 종전대로 LLMClient 가 한 번 한다.
+ */
+export async function assertUserQuotaAvailable(userId: string | undefined, now: number): Promise<void> {
+    await reserveUserQuota(userId, 0, now);
+}
+
+/**
  * 사용량 기록 — hour/week 버킷에 토큰 누적 + TTL 설정. fire-and-forget 용 (fail-open).
  */
 export async function recordUserUsage(userId: string | undefined, tokens: number, now: number): Promise<void> {

@@ -18,6 +18,7 @@ import chatRouter from '../../routes/chat.routes';
 import { ChatRequestHandler } from '../../chat/request-handler';
 import { ProviderError, PROVIDER_ERROR_HTTP_STATUS } from '../../providers/provider-errors';
 import { QuotaExceededError } from '../../errors/quota-exceeded.error';
+import { QuotaUnavailableError } from '../../errors/quota-unavailable.error';
 
 type Layer = { route?: { path: string; stack: Array<{ handle: (req: Request, res: Response) => Promise<void> }> } };
 const streamHandler = () => {
@@ -68,6 +69,17 @@ describe('POST /api/chat/stream — ProviderError → SSE code', () => {
             status: 429,
             quotaType: 'hourly',
             retryAfter: quotaErr.retryAfterSeconds,
+        }]);
+    });
+
+    it('쿼터 저장소 장애(fail-closed)는 글로벌 errorHandler 와 같은 SERVICE_UNAVAILABLE·503·retryAfter 이벤트', async () => {
+        const unavailable = new QuotaUnavailableError(new Error('redis down'));
+        spy = jest.spyOn(ChatRequestHandler, 'processChat').mockRejectedValue(unavailable);
+        expect(await invoke()).toEqual([{
+            error: unavailable.message,
+            code: 'SERVICE_UNAVAILABLE',
+            status: 503,
+            retryAfter: unavailable.retryAfterSeconds,
         }]);
     });
 

@@ -25,7 +25,7 @@ import type { ChatMessage, ToolDefinition, UsageMetrics } from '../llm/types';
 import { OpenAICompatService, type OpenAIChatCompletionRequest, type OpenAIMessage } from '../services/OpenAICompatService';
 import { createLogger } from '../utils/logger';
 import { abortOnClientDisconnect } from '../utils/abort-on-client-disconnect';
-import { openAICompatQuotaEvent, sendOpenAICompatQuotaError } from './openai-compat-quota-error';
+import { openAICompatQuotaEvent, rejectExhaustedQuotaBeforeStream, sendOpenAICompatQuotaError } from './openai-compat-quota-error';
 
 const log = createLogger('OpenAICompatRaw');
 
@@ -116,6 +116,8 @@ export async function handleRawCompletion(
     };
 
     if (body.stream === true) {
+        // 로컬 모델의 이미 소진된 사용자 쿼터는 헤더 전에 429·503 (원본 호출은 강등 없이 LLMClient 가 바로 예약한다)
+        if (await rejectExhaustedQuotaBeforeStream(res, { userId: opts.userId, localModel: target.kind === 'local', degradable: false })) return;
         res.setHeader('Content-Type', 'text/event-stream');
         res.setHeader('Cache-Control', 'no-cache');
         res.setHeader('Connection', 'keep-alive');
