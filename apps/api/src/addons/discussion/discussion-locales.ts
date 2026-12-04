@@ -777,6 +777,16 @@ export const DISCUSSION_PERSPECTIVES: Record<PromptLocaleCode, ReadonlyArray<{ i
 };
 
 /**
+ * 채팅 오케스트레이션 배정 가이드에 싣는 start_discussion 의 절 — 지시문 언어별(한국어 외 판정 언어는 en).
+ * Base(orchestration-dispatch)가 다른 도구의 절과 이어 한 문장으로 만든다. 언어 키는 계약
+ * (turn-integrations `ContributedOrchestrationTool.promptGuideClause`)과 같다.
+ */
+export const DISCUSSION_PROMPT_GUIDE_CLAUSE: Readonly<Record<'ko' | 'en', string>> = {
+    ko: 'start_discussion 은 관점이 갈리는 주제의 결론을 만들 때',
+    en: 'start_discussion to reach a conclusion on a topic where perspectives diverge',
+};
+
+/**
  * 합의/충돌 평가 프롬프트 (영어 고정) — discussion-engine evaluateConsensus 에서 분리.
  * (No-Hardcoding: 인라인 프롬프트 외부화. 언어 무관 단일 프롬프트.)
  */
