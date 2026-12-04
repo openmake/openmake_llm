@@ -1627,7 +1627,8 @@ runtime_images_remove() { # $1=env — 환경별 태그만 지운다. :latest �
 # 운영 서버와 같은 구성을 새 호스트에 만들 때 필요한 것들이다. 전부 멱등이고, 실패는 설치를 멈추지 않는다.
 #   .env 키:  OMK_OPS_PROFILE=1      --ops-profile 로 설치한 환경 (update 때 프로필의 새 키를 덧붙인다)
 #            OMK_HTTPS_HOST=<host>   --https-host 로 켠 내부망 HTTPS (proxy_render 가 caddy.d/<env>-https.caddy 를 쓴다)
-#            OMK_ARTIFACT_VIEWER=1   --artifact-viewer 로 켠 환경 (update 때 뷰어 vendor 를 새 소스에 맞춘다)
+#            OMK_ARTIFACT_VIEWER=1   --artifact-viewer 로 켠 환경 (update 때 뷰어 vendor 를 새 소스에 맞춘다 — omk 밖에서
+#                                    띄운 뷰어도 ARTIFACT_VIEWER_ENABLED=true 이고 vendor 폴더가 있으면 맞춘다, viewer_vendor_refresh)
 readonly OPS_PROFILE_REL="scripts/setup/profiles/ops-features.env"
 readonly DGX_CHAT_PORT=8002 DGX_EMBED_PORT=8003 DGX_MUSIC_PORT=8005
 # DGX 감지 라이브러리 — OMK_DGX_LEGACY_MODEL(옛 기본 served-model-name)·dgx_model_check·dgx_served_models·dgx_resolve_model.
@@ -1953,15 +1954,27 @@ viewer_ensure() { # $1=llm dir
     dotenv_ensure "$envf" ARTIFACT_VIEWER_SIGNING_KEY "$(gen_secret)"
     log_ok "artifact-viewer → $origin"
 }
-# 'omk env update' — 뷰어를 켠 환경(viewer_ensure 와 같은 판정)은 배포마다 vendor 를 새 소스에 맞춘다. bootstrap.js 는 백엔드
-# BOOTSTRAP_VERSION(?v=) 과 짝이고 라이브러리는 fetch-vendor.sh 의 고정 판이다 — 이미 맞으면 받지 않는다(네트워크 없음).
+# 'omk env update' — 뷰어 환경은 배포마다 vendor 를 새 소스에 맞춘다. bootstrap.js 는 백엔드 BOOTSTRAP_VERSION(?v=) 과
+# 짝이고 라이브러리는 fetch-vendor.sh 의 고정 판이다 — 이미 맞으면 받지 않는다(네트워크 없음). 뷰어 환경은 API 가 :52416 이고
+#   OMK_ARTIFACT_VIEWER=1          --artifact-viewer 로 설치한 환경(viewer_ensure 와 같은 판정) — vendor 가 없으면 만든다
+#   ARTIFACT_VIEWER_ENABLED=true   omk 밖에서 뷰어를 띄운 환경(운영 등) — <data>/vendor 가 이미 있을 때만. 없으면 뷰어가
+#                                  다른 경로를 쓰거나 없는 것이므로 새로 깔지 않고 경고만 한다.
+# :52416 이 아닌 환경은 nginx.conf 의 인가 대상이 아니라 뷰어를 쓸 수 없다 — 데이터 경로를 함께 쓰는 다른 환경이
+# bootstrap.js 를 제 판으로 덮지 않게 건너뛴다(omk 설치는 경고를 설치 때 했다).
 # 실패는 다른 선택 기능처럼 경고만 하고 갱신을 계속한다: 앱은 이미 새 판으로 떴고, 받지 못한 라이브러리는 있던 파일이 남는다.
 # 컨테이너는 데이터 디렉토리를 그대로 읽으므로 재기동하지 않는다.
 viewer_vendor_refresh() { # $1=llm dir
-    local ldir="$1" data
-    [[ "$(dotenv_get "$ldir/.env" OMK_ARTIFACT_VIEWER)" == "1" ]] || return 0
-    [[ "$(llm_api_port "$ldir")" == "$VIEWER_API_PORT" ]] || return 0   # viewer_ensure 가 설치하지 않은 환경(경고는 설치 때 했다)
-    data="$(viewer_data_dir "$ldir")" || { log_warn "artifact-viewer 데이터 경로를 읽지 못해 vendor 를 맞추지 않았습니다 ($ldir/.env)"; return 0; }
+    local ldir="$1" envf="$1/.env" data manual=0
+    if [[ "$(dotenv_get "$envf" OMK_ARTIFACT_VIEWER)" != "1" ]]; then
+        [[ "$(dotenv_get "$envf" ARTIFACT_VIEWER_ENABLED)" == "true" ]] || return 0   # 백엔드와 같은 판정(=== 'true')
+        manual=1
+    fi
+    [[ "$(llm_api_port "$ldir")" == "$VIEWER_API_PORT" ]] || return 0
+    data="$(viewer_data_dir "$ldir")" || { log_warn "artifact-viewer 데이터 경로를 읽지 못해 vendor 를 맞추지 않았습니다 ($envf)"; return 0; }
+    if [[ $manual -eq 1 && ! -d "$data/vendor" ]]; then
+        log_warn "ARTIFACT_VIEWER_ENABLED=true 인데 $data/vendor 가 없어 vendor 를 맞추지 않았습니다 — 뷰어 컨테이너의 /srv 마운트 원본이 이 경로인지 확인하세요. 이 경로가 맞으면 한 번: cd '$ldir' && ARTIFACT_VIEWER_DATA_DIR='$data' bash infra/artifact-viewer/fetch-vendor.sh"
+        return 0
+    fi
     if viewer_vendor_sync "$ldir" "$data"; then
         log_ok "artifact-viewer vendor → $data/vendor"
     else

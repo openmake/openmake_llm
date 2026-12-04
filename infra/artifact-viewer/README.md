@@ -54,10 +54,19 @@ docker --context colima-openmake compose --env-file .env -f infra/artifact-viewe
 curl -s -o /dev/null -w "%{http_code}\n" http://localhost:8088/vendor/bootstrap.js   # 200
 ```
 
-`omk env update` 는 뷰어를 켠 환경(`.env` 의 `OMK_ARTIFACT_VIEWER=1`, 기본 인스턴스)에서 배포 뒤 1) 을
-돌려 vendor 를 새 소스에 맞춘다 — 고정 판이 그대로면 받지 않고(네트워크 없음) bootstrap.js 만 저장소와 맞춘다.
-받지 못하면 경고만 하고 갱신을 계속한다(그 라이브러리는 있던 파일이 남는다 — 경고에 나온 명령으로 다시 돌린다).
-컨테이너는 데이터 디렉토리를 그대로 읽으므로 재기동은 필요 없다. omk 밖에서 띄운 뷰어는 1) 을 직접 다시 실행한다.
+`omk env update` 는 뷰어 환경에서 배포 뒤 1) 을 돌려 vendor 를 새 소스에 맞춘다 — 고정 판이 그대로면 받지 않고
+(네트워크 없음) bootstrap.js 만 저장소와 맞춘다. 뷰어 환경은 API 가 `:52416`(기본 인스턴스)이고 `.env` 가 다음 중 하나다.
+
+| `.env` | 뷰어 | vendor 폴더가 없으면 |
+|---|---|---|
+| `OMK_ARTIFACT_VIEWER=1` | `omk env install --artifact-viewer` 로 설치 | 만든다(설치와 같다) |
+| `ARTIFACT_VIEWER_ENABLED=true` (위 키 없음) | 위 기동 절차로 omk 밖에서 띄움 | 만들지 않고 경고만 한다 |
+
+데이터 경로는 백엔드와 같은 규칙(셸 env → `.env` 의 `ARTIFACT_VIEWER_DATA_DIR` → `<repo>/data/artifact-viewer`)으로
+정한다. omk 밖에서 띄운 뷰어인데 경고가 나오면 컨테이너의 `/srv` 마운트 원본(아래)이 그 경로인지부터 본다 — 맞으면
+경고에 나온 명령을 한 번 돌리면 그다음 update 부터 맞춘다. 받지 못하면 경고만 하고 갱신을 계속한다(그 라이브러리는
+있던 파일이 남는다 — 경고에 나온 명령으로 다시 돌린다). 컨테이너는 데이터 디렉토리를 그대로 읽으므로 재기동은 필요
+없다. omk 밖(직접 `git pull` 등)으로 올린 환경은 1) 을 직접 다시 실행한다.
 bootstrap.js 를 고칠 때는 백엔드 `artifact-viewer-service.ts` 의 `BOOTSTRAP_VERSION` 도 올린다.
 
 라이브러리는 `fetch-vendor.sh` 의 `*_VERSION`·`*_SHA256` 으로 고정한다. 올릴 때는 주소의 판과 sha256(npm 패키지 안

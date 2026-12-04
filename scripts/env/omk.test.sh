@@ -142,6 +142,18 @@ printf 'OMK_TRACK=release\nOMK_ARTIFACT_VIEWER=1\nPORT=52416\n' > "$RA/.env"
 eq "release: 뷰어 환경은 배포 뒤 vendor 를 맞춘다" "$rc|$(grep -E '^(deploy|vendor:)' "$TMP/relahead.calls" | tr '\n' ' ')" "0|deploy vendor:$RA/data/artifact-viewer "
 ( unset ARTIFACT_VIEWER_DATA_DIR; relahead_update ) && rc=0 || rc=$?
 eq "release: 최신이어도(배포 없음) vendor 는 확인한다" "$rc|$(grep -E '^(deploy|vendor:)' "$TMP/relahead.calls" | tr '\n' ' ')" "0|vendor:$RA/data/artifact-viewer "
+# omk 밖에서 띄운 뷰어(운영 — ARTIFACT_VIEWER_ENABLED=true, OMK_ARTIFACT_VIEWER 없음)는 vendor 폴더가 이미 있을 때만 맞춘다.
+printf 'data/\n' >> "$RA/.git/info/exclude"
+printf 'OMK_TRACK=release\nARTIFACT_VIEWER_ENABLED=true\nPORT=52416\n' > "$RA/.env"
+mkdir -p "$RA/data/artifact-viewer/a"   # 백엔드가 게시물만 써 둔 상태 — vendor 없음
+( cd "$GR" || exit; git -c user.email=t@t -c user.name=t commit -q --allow-empty -m e; git tag v1.14.0 )
+( unset ARTIFACT_VIEWER_DATA_DIR; relahead_update ) && rc=0 || rc=$?
+eq "release: 손으로 띄운 뷰어는 vendor 폴더가 없으면 배포만 하고 vendor 를 깔지 않는다" "$rc|$(grep -E '^(deploy|vendor:)' "$TMP/relahead.calls" | tr '\n' ' ')|$([[ -e "$RA/data/artifact-viewer/vendor" ]] && echo made)" "0|deploy |"
+ok "release: vendor 폴더가 없다는 경고를 남긴다" 'grep -q "WARN.*ARTIFACT_VIEWER_ENABLED=true 인데 .*vendor 가 없어" "$TMP/relahead.out"'
+mkdir -p "$RA/data/artifact-viewer/vendor"
+( cd "$GR" || exit; git -c user.email=t@t -c user.name=t commit -q --allow-empty -m f; git tag v1.15.0 )
+( unset ARTIFACT_VIEWER_DATA_DIR; relahead_update ) && rc=0 || rc=$?
+eq "release: 손으로 띄운 뷰어도 vendor 폴더가 있으면 배포 뒤 vendor 를 맞춘다" "$rc|$(grep -E '^(deploy|vendor:)' "$TMP/relahead.calls" | tr '\n' ' ')" "0|deploy vendor:$RA/data/artifact-viewer "
 rm -rf "$(env_dir relahead)"
 
 # ── 백업 위치: 환경 디렉터리 밖이 기본, .env 의 BACKUP_DIR 이 있으면 그쪽 ──
@@ -1267,9 +1279,10 @@ VD="$(viewer_data_probe "$TMP/from-file" '')"
 eq "viewer: 명시적인 빈 shell 환경이면 backend 기본 경로 사용" "$(printf '%s\n' "$VD" | head -2)" "$(printf 'vendor:%s\ncompose:%s' "$TMP/viewer-probe/data/artifact-viewer" "$TMP/viewer-probe/data/artifact-viewer")"
 
 # ── 뷰어 vendor 갱신 (update): 뷰어 환경만 fetch-vendor.sh 를 부르고, 실패해도 갱신을 멈추지 않는다 ──
-vendor_probe() { # $1=.env 내용 $2=fetch-vendor.sh 종료 코드 → "부른 기록|함수 종료 코드", 화면 출력은 $TMP/vendor-probe/out
+vendor_probe() { # $1=.env 내용 $2=fetch-vendor.sh 종료 코드 [$3=미리 만들 폴더(llm 폴더 기준)] → "부른 기록|함수 종료 코드", 화면 출력은 $TMP/vendor-probe/out
     local probe="$TMP/vendor-probe"
     rm -rf "$probe"; mkdir -p "$probe/infra/artifact-viewer"
+    [[ -z "${3:-}" ]] || mkdir -p "$probe/$3"
     printf '%b' "$1" > "$probe/.env"
     cat > "$probe/infra/artifact-viewer/fetch-vendor.sh" <<'EOF'
 #!/usr/bin/env bash
@@ -1290,6 +1303,19 @@ ok "vendor: 뷰어를 켜지 않은 환경은 아무것도 출력하지 않는�
 eq "vendor: 뷰어가 설치되지 않는 포트(기본 인스턴스 아님)는 부르지 않는다" "$(vendor_probe 'OMK_ARTIFACT_VIEWER=1\nPORT=52417\n' 0)" "|0"
 eq "vendor: 받기 실패여도 갱신은 계속(종료 0)" "$(vendor_probe 'OMK_ARTIFACT_VIEWER=1\nPORT=52416\n' 1)" "vendor:$VP/data/artifact-viewer |0"
 ok "vendor: 실패는 경고와 다시 돌릴 명령을 남긴다" 'grep -q "WARN.*vendor 를 맞추지 못했습니다.*fetch-vendor.sh" "$VP/out" && grep -q "mermaid.min.js 을 받지 못했습니다" "$VP/out"'
+eq "vendor: omk 로 설치한 뷰어는 vendor 폴더가 없어도 맞춘다(ARTIFACT_VIEWER_ENABLED 와 함께여도)" "$(vendor_probe 'OMK_ARTIFACT_VIEWER=1\nARTIFACT_VIEWER_ENABLED=true\nPORT=52416\n' 0)" "vendor:$VP/data/artifact-viewer |0"
+# omk 밖에서 띄운 뷰어(운영 — ARTIFACT_VIEWER_ENABLED=true, OMK_ARTIFACT_VIEWER 없음): 데이터 경로에 vendor 폴더가 이미 있을 때만
+eq "vendor: 손으로 띄운 뷰어는 vendor 폴더가 있으면 맞춘다" "$(vendor_probe 'ARTIFACT_VIEWER_ENABLED=true\nPORT=52416\n' 0 data/artifact-viewer/vendor)" "vendor:$VP/data/artifact-viewer |0"
+ok "vendor: 손으로 띄운 뷰어도 맞췄으면 알린다" 'grep -q "artifact-viewer vendor → $VP/data/artifact-viewer/vendor" "$VP/out"'
+eq "vendor: 손으로 띄운 뷰어 — 따옴표 값·.env 의 상대 경로" "$(vendor_probe 'ARTIFACT_VIEWER_ENABLED="true"\nPORT=52416\nARTIFACT_VIEWER_DATA_DIR=data/pub\n' 0 data/pub/vendor)" "vendor:$VP/data/pub |0"
+eq "vendor: 손으로 띄운 뷰어인데 vendor 폴더가 없으면 부르지도 만들지도 않는다" "$(vendor_probe 'ARTIFACT_VIEWER_ENABLED=true\nPORT=52416\n' 0 data/artifact-viewer/a)|$([[ -e "$VP/data/artifact-viewer/vendor" ]] && echo made)" "|0|"
+ok "vendor: vendor 폴더가 없으면 확인할 것과 돌릴 명령을 경고한다" 'grep -q "WARN.*ARTIFACT_VIEWER_ENABLED=true 인데 $VP/data/artifact-viewer/vendor 가 없어.*/srv 마운트.*fetch-vendor.sh" "$VP/out"'
+eq "vendor: .env 의 다른 경로에 vendor 가 없으면 기본 경로에 있어도 부르지 않는다" "$(vendor_probe 'ARTIFACT_VIEWER_ENABLED=true\nPORT=52416\nARTIFACT_VIEWER_DATA_DIR=data/pub\n' 0 data/artifact-viewer/vendor)" "|0"
+eq "vendor: ARTIFACT_VIEWER_ENABLED 가 true 가 아니면 부르지 않는다(백엔드와 같은 판정)" "$(vendor_probe 'ARTIFACT_VIEWER_ENABLED=TRUE\nPORT=52416\n' 0 data/artifact-viewer/vendor)" "|0"
+ok "vendor: ARTIFACT_VIEWER_ENABLED 가 true 가 아니면 아무것도 출력하지 않는다" '[[ ! -s "$VP/out" ]]'
+eq "vendor: 손으로 띄운 뷰어도 :52416 이 아니면 부르지 않는다(데이터 경로를 함께 쓰는 다른 환경)" "$(vendor_probe 'ARTIFACT_VIEWER_ENABLED=true\nPORT=52417\n' 0 data/artifact-viewer/vendor)" "|0"
+ok "vendor: :52416 이 아니면 아무것도 출력하지 않는다" '[[ ! -s "$VP/out" ]]'
+eq "vendor: 손으로 띄운 뷰어도 받기 실패여도 갱신은 계속(종료 0)" "$(vendor_probe 'ARTIFACT_VIEWER_ENABLED=true\nPORT=52416\n' 1 data/artifact-viewer/vendor)" "vendor:$VP/data/artifact-viewer |0"
 
 # ── dev sync: 로컬 dev 를 origin/dev 로 ff-only 만 (임시 bare 원격, 네트워크 없음) ──
 # 0=최신·앞으로 옮김·건너뛸 이유가 없는 경우, 3=옮기지 못함(변경 사항·갈라짐·다른 작업 트리) — 어느 쪽이든 아무것도 지우지 않는다.

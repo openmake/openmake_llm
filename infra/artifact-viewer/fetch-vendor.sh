@@ -3,7 +3,8 @@
 # 라이브러리는 전부 판과 sha256 을 고정한다. 이미 그 판(같은 sha256)이 있으면 받지 않고, 받은 내용이 다르거나 받지
 # 못하면 있던 파일을 그대로 둔다. bootstrap.js(저장소 SoT, 백엔드 BOOTSTRAP_VERSION 과 짝)는 라이브러리 실패와
 # 상관없이 맞춘다. 하나라도 실패하면 끝에 exit 1.
-# 'omk env update' 가 뷰어 환경(OMK_ARTIFACT_VIEWER=1)에서 배포마다 부른다 — 고정 판이 그대로면 네트워크를 쓰지 않는다.
+# 'omk env update' 가 뷰어 환경(OMK_ARTIFACT_VIEWER=1, 또는 ARTIFACT_VIEWER_ENABLED=true 이고 vendor 폴더가 이미 있는 곳)에서
+# 배포마다 부른다 — 고정 판이 그대로면 네트워크를 쓰지 않는다.
 #   bash infra/artifact-viewer/fetch-vendor.sh           # 준비 (없거나 다른 파일만 받는다)
 #   bash infra/artifact-viewer/fetch-vendor.sh --check   # 확인만 — 받지도 쓰지도 않는다. 고정 판과 다르면 exit 1
 set -euo pipefail
