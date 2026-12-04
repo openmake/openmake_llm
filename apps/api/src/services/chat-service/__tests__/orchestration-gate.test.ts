@@ -27,7 +27,7 @@ beforeEach(() => {
         id: 'discussion',
         orchestrationTool: {
             name: 'start_discussion', detectIntent: () => true, buildTool: () => ({}) as never,
-            promptGuideClause: 'c', exposureLog: 'e', run,
+            promptGuideClause: { ko: 'c', en: 'c' }, exposureLog: 'e', run,
         },
     }]);
 });

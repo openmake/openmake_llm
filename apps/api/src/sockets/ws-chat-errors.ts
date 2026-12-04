@@ -9,7 +9,7 @@ import { QuotaExceededError } from '../errors/quota-exceeded.error';
 import { QuotaUnavailableError } from '../errors/quota-unavailable.error';
 import { ProviderError } from '../providers/provider-errors';
 import { createLogger } from '../utils/logger';
-import { WS_ERROR_MESSAGES, providerErrorMessage, getLocalizedTemplate } from './ws-chat-locales';
+import { WS_ERROR_MESSAGES, providerErrorMessage, quotaExceededMessage, getLocalizedTemplate } from './ws-chat-locales';
 import type { WsChatOut } from './ws-chat-artifacts';
 
 export function sendChatError(error: unknown, ctx: {
@@ -44,7 +44,7 @@ export function sendChatError(error: unknown, ctx: {
         log.warn('[Chat] API 할당량 초과:', error.message);
         safeSend({
             type: 'error',
-            message: `⚠️ ${getLocalizedTemplate(WS_ERROR_MESSAGES, userLang).quotaExceeded} (${error.quotaType}). ${error.used}/${error.limit}.`,
+            message: `⚠️ ${quotaExceededMessage(userLang, error)}`,
             errorType: 'quota_exceeded',
             retryAfter: error.retryAfterSeconds,
             ...(error.approvalRequestId ? { approvalRequestId: error.approvalRequestId } : {}),
