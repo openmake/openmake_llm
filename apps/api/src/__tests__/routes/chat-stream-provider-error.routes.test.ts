@@ -18,7 +18,7 @@ import chatRouter from '../../routes/chat.routes';
 import { ChatRequestHandler } from '../../chat/request-handler';
 import { ProviderError, PROVIDER_ERROR_HTTP_STATUS } from '../../providers/provider-errors';
 import { QuotaExceededError } from '../../errors/quota-exceeded.error';
-import { QuotaUnavailableError } from '../../errors/quota-unavailable.error';
+import { QuotaUnavailableError, QUOTA_UNAVAILABLE_PUBLIC_MESSAGES } from '../../errors/quota-unavailable.error';
 
 type Layer = { route?: { path: string; stack: Array<{ handle: (req: Request, res: Response) => Promise<void> }> } };
 const streamHandler = () => {
@@ -72,15 +72,17 @@ describe('POST /api/chat/stream — ProviderError → SSE code', () => {
         }]);
     });
 
-    it('쿼터 저장소 장애(fail-closed)는 글로벌 errorHandler 와 같은 SERVICE_UNAVAILABLE·503·retryAfter 이벤트', async () => {
+    it('쿼터 저장소 장애(fail-closed)는 글로벌 errorHandler 와 같은 SERVICE_UNAVAILABLE·503·retryAfter 이벤트 — 문구에 설정 이름 없음', async () => {
         const unavailable = new QuotaUnavailableError(new Error('redis down'));
         spy = jest.spyOn(ChatRequestHandler, 'processChat').mockRejectedValue(unavailable);
-        expect(await invoke()).toEqual([{
-            error: unavailable.message,
+        const events = await invoke();
+        expect(events).toEqual([{
+            error: QUOTA_UNAVAILABLE_PUBLIC_MESSAGES.ko,
             code: 'SERVICE_UNAVAILABLE',
             status: 503,
             retryAfter: unavailable.retryAfterSeconds,
         }]);
+        expect(JSON.stringify(events)).not.toContain('QUOTA_FAIL_MODE');
     });
 
     it('ProviderError 가 아닌 오류는 종전처럼 일반 문구만 내보낸다(code 없음)', async () => {

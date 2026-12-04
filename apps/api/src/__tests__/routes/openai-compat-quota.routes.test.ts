@@ -2,14 +2,14 @@
  * openai-compat /chat/completions — 사용자 쿼터 오류는 500 이 아니라 OpenAI 형식 429·503 (Retry-After).
  * 쿼터 초과(QuotaExceededError)는 LLMClient 의 쿼터 예약에서 나와 processChat 밖으로 올라온다.
  * stream:true 는 헤더 전에 이미 소진된 한도를 검사해 429·503 으로 낸다(예약 없이 — 실제 예약은 LLMClient 한 번).
- * 503 은 설정 이름(QUOTA_FAIL_MODE)을 외부에 내지 않고 원문은 내부 로그에만 남긴다.
+ * 503 은 설정 이름(QUOTA_FAIL_MODE)을 외부에 내지 않고 원문은 내부 로그에만 남긴다(REST errorHandler 도 같은 뜻의 공개 문구).
  */
 import express, { type NextFunction, type Request, type Response } from 'express';
 import request from 'supertest';
 import { ChatRequestHandler } from '../../chat/request-handler';
 import type { ClusterManager } from '../../cluster/manager';
 import { QuotaExceededError } from '../../errors/quota-exceeded.error';
-import { QuotaUnavailableError } from '../../errors/quota-unavailable.error';
+import { QuotaUnavailableError, QUOTA_UNAVAILABLE_PUBLIC_MESSAGES } from '../../errors/quota-unavailable.error';
 import { errorHandler } from '../../utils/error-handler';
 import { resetConfig } from '../../config/env';
 
@@ -118,17 +118,19 @@ describe('openai-compat 사용자 쿼터 오류', () => {
         expect(res.status).toBe(503);
         expect(res.headers['retry-after']).toBe(String(err.retryAfterSeconds));
         expect(res.body.error).toMatchObject({ type: 'server_error', code: 'quota_unavailable' });
-        expect(res.body.error.message).not.toBe(err.message);
+        expect(res.body.error.message).toBe(QUOTA_UNAVAILABLE_PUBLIC_MESSAGES.en);
         expect(JSON.stringify(res.body)).not.toContain('QUOTA_FAIL_MODE');
         expect(mockQuotaLog).toHaveBeenCalledWith(expect.stringContaining('QUOTA_FAIL_MODE=closed'));
     });
 
-    it('REST 글로벌 errorHandler 의 503 문구는 그대로(원문)', () => {
+    it('REST 글로벌 errorHandler 의 503 도 설정 이름 없는 공개 문구 — OpenAI 호환 본문(영문)과 같은 뜻의 한국어', () => {
         const err = new QuotaUnavailableError();
         const res = { set: jest.fn(), status: jest.fn().mockReturnThis(), json: jest.fn() } as unknown as Response;
         errorHandler(err, { path: '/api/chat' } as Request, res, jest.fn());
         expect(res.status).toHaveBeenCalledWith(503);
-        expect((res.json as jest.Mock).mock.calls[0][0].error.message).toBe(err.message);
+        const body = (res.json as jest.Mock).mock.calls[0][0];
+        expect(body.error.message).toBe(QUOTA_UNAVAILABLE_PUBLIC_MESSAGES.ko);
+        expect(JSON.stringify(body)).not.toContain('QUOTA_FAIL_MODE');
     });
 
     it('헤더 전 검사를 통과한 뒤 예약에서 생긴 초과는 200 + 오류 이벤트에 type·code', async () => {

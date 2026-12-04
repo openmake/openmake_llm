@@ -146,9 +146,9 @@ export function errorHandler(
         return;
     }
 
-    // ── QuotaUnavailableError → 503 (QUOTA_FAIL_MODE=closed) ──
+    // ── QuotaUnavailableError → 503 (QUOTA_FAIL_MODE=closed) — 응답은 공개 문구(message), 설정 이름이 든 원문은 로그에만 ──
     if (err instanceof QuotaUnavailableError) {
-        logger.error(`Quota store unavailable: ${err.message}`, { path: req.path });
+        logger.error(`Quota store unavailable: ${err.internalMessage}`, { path: req.path });
         res.set('Retry-After', String(err.retryAfterSeconds));
         res.status(503).json(apiError(ErrorCodes.SERVICE_UNAVAILABLE, err.message, { retryAfter: err.retryAfterSeconds }));
         return;
