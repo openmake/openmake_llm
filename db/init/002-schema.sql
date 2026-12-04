@@ -98,23 +98,6 @@ CREATE TABLE IF NOT EXISTS agent_prompt_suggestions (
 );
 CREATE INDEX IF NOT EXISTS idx_prompt_suggestions_agent ON agent_prompt_suggestions(agent_id, status);
 
--- 커스텀 에이전트 테이블
-CREATE TABLE IF NOT EXISTS custom_agents (
-    id TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    description TEXT,
-    system_prompt TEXT NOT NULL,
-    keywords JSONB,
-    category TEXT,
-    emoji TEXT DEFAULT '🤖',
-    temperature REAL,
-    max_tokens INTEGER,
-    created_by TEXT REFERENCES users(id) ON DELETE CASCADE,
-    enabled BOOLEAN DEFAULT TRUE,
-    created_at TIMESTAMPTZ DEFAULT NOW(),
-    updated_at TIMESTAMPTZ DEFAULT NOW()
-);
-
 -- 시스템 감사 로그 테이블
 CREATE TABLE IF NOT EXISTS audit_logs (
     id SERIAL PRIMARY KEY,
@@ -510,10 +493,6 @@ CREATE INDEX IF NOT EXISTS idx_research_steps_session_number ON research_steps(s
 CREATE INDEX IF NOT EXISTS idx_connections_user_service ON external_connections(user_id, service_type);
 
 -- Phase 3-DBA: Additional index coverage for tables missing indexes
--- custom_agents: queried by created_by
-CREATE INDEX IF NOT EXISTS idx_custom_agents_created_by ON custom_agents(created_by);
-CREATE INDEX IF NOT EXISTS idx_custom_agents_enabled ON custom_agents(enabled);
-
 -- push_subscriptions_store: queried by user_id for subscription lookup
 CREATE INDEX IF NOT EXISTS idx_push_subs_user_id ON push_subscriptions_store(user_id);
 
