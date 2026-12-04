@@ -245,7 +245,7 @@ router.post('/stream', optionalApiKey, optionalAuth, chatRateLimiter, validateWi
         } else if (error instanceof QuotaExceededError) {
             logger.warn(`[stream] 쿼터 초과: ${error.message}`);
         } else if (error instanceof QuotaUnavailableError) {
-            logger.error(`[stream] 쿼터 저장소 장애 (fail-closed): ${error.message}`);
+            logger.error(`[stream] 쿼터 저장소 장애 (fail-closed): ${error.internalMessage}`);
         } else {
             logger.error('[stream] 스트리밍 처리 실패:', error);
         }
@@ -260,7 +260,8 @@ router.post('/stream', optionalApiKey, optionalAuth, chatRateLimiter, validateWi
                 // 사용자 쿼터 초과 — REST(글로벌 errorHandler)의 429 RATE_LIMITED 와 같은 내용을 SSE 페이로드로.
                 res.write(`data: ${JSON.stringify({ error: error.message, code: ErrorCodes.RATE_LIMITED, status: 429, quotaType: error.quotaType, retryAfter: error.retryAfterSeconds })}\n\n`);
             } else if (error instanceof QuotaUnavailableError) {
-                // 쿼터 저장소 장애(QUOTA_FAIL_MODE=closed) — 글로벌 errorHandler 의 503 SERVICE_UNAVAILABLE 과 같은 내용
+                // 쿼터 저장소 장애(QUOTA_FAIL_MODE=closed) — 글로벌 errorHandler 의 503 SERVICE_UNAVAILABLE 과 같은 내용.
+                // error.message 는 공개 문구(설정 이름 없음) — 원문(internalMessage)은 위 로그에만
                 res.write(`data: ${JSON.stringify({ error: error.message, code: ErrorCodes.SERVICE_UNAVAILABLE, status: 503, retryAfter: error.retryAfterSeconds })}\n\n`);
             } else {
                 res.write(`data: ${JSON.stringify({ error: '스트리밍 중 오류가 발생했습니다' })}\n\n`);
@@ -443,6 +444,14 @@ router.post('/structured', optionalApiKey, optionalAuth, chatRateLimiter, asyncH
         if (err instanceof QuotaExceededError) {
             res.set('Retry-After', String(err.retryAfterSeconds));
             res.status(429).json({ error: err.message, code: ErrorCodes.RATE_LIMITED });
+            return;
+        }
+        if (err instanceof QuotaUnavailableError) {
+            // 쿼터 저장소 장애(QUOTA_FAIL_MODE=closed) — 글로벌 errorHandler·SSE 와 같은 503 SERVICE_UNAVAILABLE.
+            // err.message 는 공개 문구(설정 이름 없음) — 원문(internalMessage)은 이 로그에만
+            logger.error(`[structured] 쿼터 저장소 장애 (fail-closed): ${err.internalMessage}`);
+            res.set('Retry-After', String(err.retryAfterSeconds));
+            res.status(503).json({ error: err.message, code: ErrorCodes.SERVICE_UNAVAILABLE });
             return;
         }
         // AppError(예: 422 스키마 검증 실패) 및 기타 — 직접 JSON 으로 매핑.
