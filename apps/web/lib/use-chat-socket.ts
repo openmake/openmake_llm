@@ -164,8 +164,9 @@ export function useChatSocket() {
   // 전송에 성공했을 때만 대기열에서 뺀다(소켓이 닫혀 실패하면 남는다).
   const sendChatRef = useRef<(message: string, images?: string[], files?: AttachedFileUI[], contextRefs?: Record<string, { id: string; title: string }>) => boolean>(() => false);
   // 소켓이 열리기 전에 보낸 채팅(페이지를 연 직후·재연결 중) — 버리지 않고 들고 있다가 열리면 보낸다.
-  // 화면은 보낸 것과 같게(말풍선·생성 중) 두고, WS_SEND_WAIT_MS 안에 열리지 않으면 말풍선을 걷고 입력창에 되돌린다.
-  const pendingSendRef = useRef<{ payload: WsChatRequest; added: ChatMessage[]; draft: string; timer: ReturnType<typeof setTimeout> } | null>(null);
+  // 화면은 보낸 것과 같게(말풍선·생성 중) 두고, WS_SEND_WAIT_MS 안에 열리지 않으면 말풍선을 걷고 입력창에 되돌린다
+  // (onUnsent 를 준 호출부는 본문·첨부를 직접 되돌리고, 없으면 본문만 inputDraft 로).
+  const pendingSendRef = useRef<{ payload: WsChatRequest; added: ChatMessage[]; draft: string; onUnsent?: () => void; timer: ReturnType<typeof setTimeout> } | null>(null);
   const takePendingSend = () => {
     const pending = pendingSendRef.current;
     if (!pending) return null;
@@ -849,7 +850,9 @@ export function useChatSocket() {
       files?: AttachedFileUI[],
       contextRefs?: Record<string, { id: string; title: string }>,
       // failIfDisconnected: 소켓이 열려 있지 않으면 기다리지 않고 바로 실패(false) — 재생성처럼 실패 시 호출부가 원복하는 경로용
-      opts?: { failIfDisconnected?: boolean },
+      // onUnsent: 소켓이 WS_SEND_WAIT_MS 안에 열리지 않아 끝내 보내지 못했을 때 부른다 — 호출부가 입력(본문·첨부)을 되돌린다.
+      //   주지 않으면 본문만 inputDraft 로 되돌린다(입력창의 글을 덮어쓴다).
+      opts?: { failIfDisconnected?: boolean; onUnsent?: () => void },
     ): boolean => {
       const s = useAppStore.getState();
       const hasFiles = Array.isArray(files) && files.length > 0;
@@ -922,14 +925,15 @@ export function useChatSocket() {
         const timer = setTimeout(() => {
           const pending = takePendingSend();
           if (!pending) return;
-          // 끝내 열리지 않았다 — 보내지 못한 말풍선을 걷고 본문을 입력창에 되돌린 뒤 안내한다(첨부는 되돌리지 못한다).
+          // 끝내 열리지 않았다 — 보내지 못한 말풍선을 걷고 입력(호출부가 준 되돌리기, 없으면 본문만)을 입력창에 되돌린 뒤 안내한다.
           const { setChatHistory: restoreHistory, setInputDraft, setStreaming: stop } = useAppStore.getState();
           stop(false);
           restoreHistory((prev) => prev.filter((m) => !pending.added.includes(m)));
-          if (pending.draft) setInputDraft(pending.draft);
+          if (pending.onUnsent) pending.onUnsent();
+          else if (pending.draft) setInputDraft(pending.draft);
           appendMessage({ role: "system", notice: true, content: tRef.current("disconnected") });
         }, CLIENT_TIMING.WS_SEND_WAIT_MS);
-        pendingSendRef.current = { payload, added, draft: message, timer };
+        pendingSendRef.current = { payload, added, draft: message, onUnsent: opts?.onUnsent, timer };
         connect(); // 닫힌 채 재연결 대기 중이면 지금 다시 연다(연결 중이면 무동작)
       }
 
