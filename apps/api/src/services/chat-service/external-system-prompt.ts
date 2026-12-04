@@ -15,10 +15,16 @@ import { getCurrentDate } from '../../utils/datetime';
 import { getStyleGuard, normalizeStyle } from '../../chat/style';
 import { buildOrchestrationPromptGuide } from './orchestration-dispatch';
 import { hasOrchestrationIntent, isArtifactIntentTurn, type OrchestrationIntents } from './external-tool-plan';
-import { SPAWN_PROMPT_GUIDE } from '../agent-spawn/spawn-agents';
 import { LANGUAGE_DISPLAY_NAMES, resolvePromptLocale, type SupportedLanguageCode } from '../../chat/language-policy';
 import type { StreamFromExternalContext } from './external-provider-types';
 import { CHAT_STYLE_GUARD_AFTER_STATIC } from '../../config/runtime-limits-tools';
+import {
+    chatDirectiveLocale,
+    modelIdentityDirective,
+    spawnPromptGuide,
+    userLocationDirective,
+    webSearchGroundingDirective,
+} from '../../prompts/chat-turn-directives';
 
 type ExternalSystemPromptParams = {
     req: ChatMessageRequest;
@@ -108,6 +114,8 @@ export function buildExternalSystemPromptParts(params: ExternalSystemPromptParam
     }
 
     const langCode = ctx.resolvedLanguage || req.userLanguagePreference;
+    // 아래 고정 지시문(grounding·모델·위치·배정·병렬 위임)의 언어 — 날짜·반환각·도구 능력 지시와 같은 규칙(ko 외 en)
+    const directiveLocale = chatDirectiveLocale(langCode);
 
     // 시간 컨텍스트 (2026-07-04): 일반 채팅 system 에 현재 날짜가 어디에도 없어, 모델이
     // 학습 컷오프나 검색 스니펫의 기사 날짜를 "오늘"로 오인하는 팩트 결함이 있었다
@@ -146,9 +154,7 @@ export function buildExternalSystemPromptParts(params: ExternalSystemPromptParam
     // 무시하고 단정적 오답을 내는 것을 완화 — 최신 사실이 검색 결과에 없으면 추측 대신
     // 불확실성을 인정하도록 유도 (system 채널이라 응답 절제 가드보다 우선 적용).
     if (req.webSearchContext) {
-        const groundingDirective =
-            '제공된 웹 검색 결과를 최우선 근거로 삼아 정확히 답변하세요. 검색 결과에 없는 사실' +
-            '(특히 최신 인물·직위·날짜 등 시의성 정보)은 추측하지 말고, 확인되지 않으면 모른다고 답하세요.';
+        const groundingDirective = webSearchGroundingDirective(directiveLocale);
         systemPromptParts.push(
             ctx.enhancedMessage
                 ? groundingDirective
@@ -156,22 +162,15 @@ export function buildExternalSystemPromptParts(params: ExternalSystemPromptParam
         );
     }
 
-    systemPromptParts.push(
-        `[현재 사용 중인 모델: ${resolved.fullId}] ` +
-        `사용자가 모델/provider 정보를 묻는 경우 위 식별자를 그대로 알려주세요.`,
-    );
+    systemPromptParts.push(modelIdentityDirective(directiveLocale, resolved.fullId));
 
     // 기기 GPS 위치 (폰 기능 2단계, 옵트인) — 클라이언트가 위치 관련 턴에만 첨부한 좌표를
     // 결정적 주입한다. 전 provider 공통 단일 경로(이 함수)라 로컬/외부 대칭이 보장된다.
     // 턴 단위 값이며 대화 저장에는 남지 않는다(system 채널).
     if (req.userLocation) {
         const { lat, lng } = req.userLocation;
-        systemPromptParts.push(
-            `[사용자 현재 위치 — 기기 GPS] 위도 ${lat.toFixed(6)}, 경도 ${lng.toFixed(6)}. ` +
-            '"내 주변"·"근처"·"현재 위치" 류 질문은 이 좌표를 기준으로 답하세요. ' +
-            getActiveChatTurnIntegrations().map((i) => i.userLocationHint?.() ?? '').join('') +
-            '좌표 값 자체를 답변 본문에 나열하지는 마세요.',
-        );
+        const hint = getActiveChatTurnIntegrations().map((i) => i.userLocationHint?.() ?? '').join('');
+        systemPromptParts.push(userLocationDirective(directiveLocale, lat, lng, hint));
     }
 
     // 통합(add-on) 넛지 — 의도 턴에 그 통합의 도구를 우선 쓰도록 하는 조각 (예: 지도 통합).
@@ -184,6 +183,7 @@ export function buildExternalSystemPromptParts(params: ExternalSystemPromptParam
     if (hasOrchestrationIntent(orchestration)) {
         const guide = buildOrchestrationPromptGuide({
             includeDelegate: orchestration?.taskDelegate === true && !isArtifactIntentTurn(req),
+            locale: directiveLocale,
         }).trim();
         if (guide) systemPromptParts.push(guide);
     }
@@ -191,7 +191,7 @@ export function buildExternalSystemPromptParts(params: ExternalSystemPromptParam
     // 병렬 위임 의도 — 매칭 턴에만 spawn_agents 사용 가이드 주입 (오케스트레이션 가이드와
     // 동일 관용구: 상시 주입 금지, 도구 description 의 보수적 경고와 균형).
     if (wantsSpawn) {
-        systemPromptParts.push(SPAWN_PROMPT_GUIDE.trim());
+        systemPromptParts.push(spawnPromptGuide(directiveLocale).trim());
     }
 
     // 응답 언어 — 시스템 프롬프트 맨 끝에 배치(가장 최근 = attention 우위).
