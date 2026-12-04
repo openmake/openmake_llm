@@ -10,6 +10,7 @@ import { PORTS } from "@openmake/config";
 import { nextFollowup } from "./followup-queue";
 import { acceptStreamEvent, cursorAfterResume, resumeCursorFields, EMPTY_STREAM_CURSOR, type StreamCursor } from "./ws-seq";
 import { createWsLiveness } from "./ws-liveness";
+import { wsErrorText } from "./ws-error-text";
 import { clearsPendingAbort, messagesOnReopen } from "./ws-pending-abort";
 import { discardOnReset, discardOnSend, filterStreamEvent, EMPTY_DISCARD, type StreamDiscardState } from "./stream-discard";
 import { useAppStore, type PendingApproval, type AgentTaskState } from "./store";
@@ -523,11 +524,7 @@ export function useChatSocket() {
           // system 이 되어 잔존 플래그를 못 집는다(커서 깜빡임·피드백 버튼 미표시 회귀).
           setStreaming(false);
           flushPendingMcpResources();
-          let errMsg = data.message ?? tRef.current("unknownError");
-          if (typeof data.retryAfter === "number" && data.retryAfter > 0) {
-            const sec = Math.ceil(data.retryAfter);
-            errMsg += ` (약 ${sec}초 후 재시도 가능 / retry in ~${sec}s)`;
-          }
+          const errMsg = wsErrorText(data, tRef.current("unknownError"));
           appendMessage({
             role: "system",
             notice: true,
