@@ -6,7 +6,10 @@
  *  - 기다리는 시간(WS_SEND_WAIT_MS) 안에 열리지 않으면 말풍선을 걷고 본문을 입력창에 되돌린 뒤 안내한다.
  *  - 기다리는 중에 중단하거나 대화를 지우면 그 메시지는 보내지 않는다.
  *  - 재생성(failIfDisconnected)은 기다리지 않고 종전처럼 바로 실패한다(호출부가 대화를 원복한다).
+ *  - 생성 중에 끊겨 이어받을 답변이 있으면 기다리지 않는다 — resume 과 함께 나가면 서버가 그 답변을 끊고 화면이 섞인다.
+ *    종전처럼 안내하고, 컴포저는 보내지 못한 입력을 그대로 둔다.
  */
+import './dom-before-react';
 import assert from 'node:assert/strict';
 import test, { mock } from 'node:test';
 import { JSDOM } from 'jsdom';
@@ -14,9 +17,13 @@ import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { NextIntlClientProvider } from 'next-intl';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
+import { PathnameContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime';
 import ko from '../../apps/web/messages/ko.json';
+import { Composer } from '../../apps/web/components/chat/composer';
 import { useChatSocket } from '../../apps/web/lib/use-chat-socket';
 import { useAppStore } from '../../apps/web/lib/store';
+import { mount, ok } from './install-harness';
 
 class FakeWebSocket {
   static readonly CONNECTING = 0;
@@ -226,5 +233,84 @@ test('재생성(failIfDisconnected)은 기다리지 않고 바로 실패한다',
     assert.equal(ws.chats().length, 0);
   } finally {
     await h.done();
+  }
+});
+
+const OLD_TOKEN = JSON.stringify({ type: 'token', token: '옛 답', streamId: 's-old', seq: 1 });
+
+test('생성 중에 끊겨 이어받을 답변이 있으면 새 질문을 기다리지 않고 종전처럼 안내한다', async () => {
+  const h = await mountHook();
+  try {
+    // 답변이 흐르는 중에 끊긴다 — 서버는 유예 동안 계속 생성하고, 재연결 뒤 이어받는다
+    const first = FakeWebSocket.all[0];
+    await h.run(() => first.open());
+    await h.run(() => { h.hook().sendChat('옛 질문'); });
+    await h.run(() => first.onmessage?.({ data: OLD_TOKEN }));
+    await h.run(() => first.close());
+    assert.equal(useAppStore.getState().isGenerating, false);
+    let accepted = true;
+    await h.run(() => { accepted = h.hook().sendChat('새 질문'); });
+    assert.equal(accepted, false, '보내지 않는다');
+    assert.equal(notices().length, 1);
+    assert.equal(history().some((m) => m.role === 'user' && m.content === '새 질문'), false, '말풍선을 남기지 않는다');
+    assert.equal(useAppStore.getState().isGenerating, false);
+
+    const second = FakeWebSocket.all[FakeWebSocket.all.length - 1];
+    assert.notEqual(second, FakeWebSocket.all[0], '바로 다시 연다');
+    await h.run(() => second.open());
+    assert.equal(second.sent.some((m) => m.type === 'resume'), true, '끊긴 답변은 그대로 이어받는다');
+    assert.equal(second.chats().length, 0, '새 질문을 이어받기와 함께 보내지 않는다 — 서버가 옛 답변을 끊고 화면이 섞인다');
+    await h.advance(60_000);
+    assert.equal(useAppStore.getState().inputDraft, '');
+  } finally {
+    await h.done();
+  }
+});
+
+test('컴포저 — 보내지 못한 메시지는 입력창에 남는다', async () => {
+  const originalWebSocket = globalThis.WebSocket;
+  const originalLocation = Object.getOwnPropertyDescriptor(globalThis, 'location');
+  FakeWebSocket.all = [];
+  globalThis.WebSocket = FakeWebSocket as unknown as typeof WebSocket;
+  Object.defineProperty(globalThis, 'location', { value: new URL('http://localhost/'), configurable: true });
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0, retry: false } } });
+  const router = { push() {}, replace() {}, refresh() {}, back() {}, forward() {}, prefetch() {} };
+  useAppStore.getState().clearChat();
+  useAppStore.setState({ inputDraft: '', followupQueue: [] });
+  try {
+    const view = await mount(
+      <AppRouterContext.Provider value={router as never}>
+        <PathnameContext.Provider value="/">
+          <QueryClientProvider client={client}><Composer /></QueryClientProvider>
+        </PathnameContext.Provider>
+      </AppRouterContext.Provider>,
+      { 'GET /api/models': () => ok({ models: [] }), 'GET /api/addons': () => ok({ addons: [] }) },
+    );
+    try {
+      const composer = view.window.document.querySelector('textarea')!;
+      const submit = async (text: string) => {
+        await view.type(composer, text);
+        await view.press(composer, 'Enter');
+      };
+      const first = FakeWebSocket.all[0];
+      await act(async () => first.open());
+      await submit('옛 질문');
+      assert.equal(first.chats().length, 1);
+      assert.equal(composer.value, '');
+      await act(async () => first.onmessage?.({ data: OLD_TOKEN }));
+      await act(async () => first.close()); // 답변 중 끊김 — 재연결 뒤 이어받을 답변이 있다
+
+      await submit('새 질문');
+      assert.equal(composer.value, '새 질문', '보내지 못한 입력을 비우지 않는다');
+      assert.equal(notices().length, 1);
+      assert.equal(FakeWebSocket.all.flatMap((ws) => ws.chats()).length, 1, '새 질문은 나가지 않았다');
+    } finally {
+      await view.cleanup();
+    }
+  } finally {
+    client.clear();
+    globalThis.WebSocket = originalWebSocket;
+    if (originalLocation) Object.defineProperty(globalThis, 'location', originalLocation);
+    else Reflect.deleteProperty(globalThis, 'location');
   }
 });

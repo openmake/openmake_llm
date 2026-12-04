@@ -443,12 +443,14 @@ export function Composer() {
       // add-on 컨텍스트 참조 — 접두 주입은 백엔드(그 add-on 의 채팅 통합)가 한다.
       // 가로채기 모드(토론/딥리서치)는 도구를 우회하므로 미전송 — 칩은 흐림 표시로 안내.
       const contextApplies = !activeChatMode;
-      sendChat(
+      const sent = sendChat(
         text.trim(),
         images.length ? images.map((i) => i.dataUrl) : undefined,
         files.length ? files : undefined,
         contextApplies ? contextRefs : undefined,
       );
+      // 보내지 못했으면(끊긴 답변의 이어받기를 기다리는 중 등 — sendChat 이 안내를 붙인다) 입력·첨부를 그대로 둔다
+      if (!sent) return;
     }
     setText("");
     setFiles([]);

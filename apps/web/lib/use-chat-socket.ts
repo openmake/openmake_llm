@@ -861,7 +861,10 @@ export function useChatSocket() {
       // 버려, 페이지를 연 직후(핸드셰이크 중)·재연결 중의 첫 전송이 사라졌다(2026-12-05 운영 관측).
       const ws = wsRef.current;
       const open = !!ws && ws.readyState === WebSocket.OPEN;
-      if (!open && opts?.failIfDisconnected) {
+      // 생성 중에 끊겨 재연결 뒤 이어받을 답변이 있으면(pendingResumeRef) 기다리지 않는다 — 열릴 때 resume 과 함께 나가면
+      // 서버는 새 요청으로 그 답변을 끊고(같은 키의 이전 스트림 폐기), 화면엔 옛 답변 스냅샷이 새 질문 아래에 그려져
+      // 새 답변이 그 뒤에 이어 붙는다. 종전처럼 안내하고 false — 컴포저는 입력을 그대로 둔다.
+      if (!open && (opts?.failIfDisconnected || pendingResumeRef.current)) {
         appendMessage({ role: "system", notice: true, content: tRef.current("disconnected") });
         connect();
         return false;
