@@ -13,6 +13,7 @@ import { listAvailableModels } from '../chat/profile-resolver';
 import { resolveLocalModelId } from '../config/local-model-alias';
 import { parseFullModelId } from '../providers/i-provider';
 import { ProviderError } from '../providers/provider-errors';
+import { openAICompatQuotaEvent, sendOpenAICompatQuotaError } from './openai-compat-quota-error';
 import { getProviderCatalogEntry } from '../config/external-providers';
 import { ExternalKeysRepository } from '../data/repositories/external-keys-repo';
 import { OpenAICompatSessionRepository } from '../data/repositories/oaicompat-session-repo';
@@ -416,7 +417,8 @@ openaiCompatRouter.post('/chat/completions', asyncHandler(async (req: Request, r
         } catch (error) {
             if (!abortSignal.aborted) {
                 const message = error instanceof Error ? error.message : 'streaming error';
-                res.write(`data: ${JSON.stringify({ error: { message } })}\n\n`);
+                // 사용자 쿼터 오류는 200 헤더가 이미 나가 상태를 못 바꾸므로 OpenAI 형식 type·code 로 구분한다
+                res.write(`data: ${JSON.stringify(openAICompatQuotaEvent(error) ?? { error: { message } })}\n\n`);
                 res.write(OpenAICompatService.buildDoneEvent());
             }
             res.end();
@@ -493,6 +495,9 @@ openaiCompatRouter.post('/chat/completions', asyncHandler(async (req: Request, r
             openaiError(res, 413, error.message);
             return;
         }
+
+        // 사용자 쿼터 초과 429 · 쿼터 저장소 장애 503 (Retry-After) — 종전엔 아래 500 으로 나갔다
+        if (sendOpenAICompatQuotaError(res, error)) return;
 
         const message = error instanceof Error ? error.message : 'Request failed';
         openaiError(res, 500, message);

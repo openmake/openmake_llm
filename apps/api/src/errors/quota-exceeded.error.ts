@@ -13,8 +13,28 @@
  */
 import { QUOTA_RETRY_AFTER } from '../config/timeouts';
 
-/** 'org_monthly' = 조직 월 예산(127) — 멤버 합산 사용량이 organizations.monthly_token_budget 을 넘음. */
-export type QuotaType = 'hourly' | 'weekly' | 'both' | 'org_monthly' | 'cost_monthly' | 'org_cost_monthly';
+/**
+ * 한도 종류 — 'org_monthly' = 조직 월 예산(127) — 멤버 합산 사용량이 organizations.monthly_token_budget 을 넘음.
+ * cost_* 는 USD micros, 나머지는 토큰. 런타임 목록은 사용자 안내 로케일의 누락 검사에 쓴다.
+ */
+export const QUOTA_TYPES = ['hourly', 'weekly', 'both', 'org_monthly', 'cost_monthly', 'org_cost_monthly'] as const;
+export type QuotaType = typeof QUOTA_TYPES[number];
+
+/** 한도 종류별 used·limit 의 단위 — 비용 예산(136)은 원장과 같은 USD micros */
+export const QUOTA_TYPE_UNIT: Record<QuotaType, 'tokens' | 'usd_micros'> = {
+    hourly: 'tokens',
+    weekly: 'tokens',
+    both: 'tokens',
+    org_monthly: 'tokens',
+    cost_monthly: 'usd_micros',
+    org_cost_monthly: 'usd_micros',
+};
+
+/** API 응답용 영문 오류 문구의 단위 표기 */
+const QUOTA_UNIT_LABEL: Record<'tokens' | 'usd_micros', string> = {
+    tokens: 'tokens',
+    usd_micros: 'USD micros',
+};
 
 export class QuotaExceededError extends Error {
     public readonly quotaType: QuotaType;
@@ -25,10 +45,10 @@ export class QuotaExceededError extends Error {
     public approvalRequestId?: string;
 
     constructor(quotaType: QuotaType, used: number, limit: number) {
-        // 단위는 **토큰** — user-quota.ts 가 llmHourlyTokenLimit/llmWeeklyTokenLimit(토큰 수)로
+        // 단위는 **토큰**(비용 예산은 USD micros) — user-quota.ts 가 llmHourlyTokenLimit/llmWeeklyTokenLimit(토큰 수)로
         // 검사한다. 예전 문구가 "requests used" 라 요청 수로 읽혀, 업스트림 프로바이더의
-        // 요청 쿼터 초과로 오진하기 쉬웠다.
-        const message = `API quota exceeded (${quotaType}): ${used}/${limit} tokens used`;
+        // 요청 쿼터 초과로 오진하기 쉬웠다. 이 문구는 REST·OpenAI 호환 API 응답에 그대로 실린다.
+        const message = `API quota exceeded (${quotaType}): ${used}/${limit} ${QUOTA_UNIT_LABEL[QUOTA_TYPE_UNIT[quotaType]]} used`;
         super(message);
         this.name = 'QuotaExceededError';
         this.quotaType = quotaType;

@@ -20,6 +20,8 @@ jest.mock('../data/repositories/external-keys-repo', () => ({ ExternalKeysReposi
 jest.mock('../data/models/unified-database', () => ({ getPool: () => ({}) }));
 
 import { handleRawCompletion, isRawRequest, resolveRawTarget, toChatMessages } from '../routes/openai-compat-raw';
+import { QuotaExceededError } from '../errors/quota-exceeded.error';
+import { QuotaUnavailableError } from '../errors/quota-unavailable.error';
 
 function appWith(userId: string | null) {
     const app = express();
@@ -95,6 +97,31 @@ describe('handleRawCompletion', () => {
             .send({ model: 'hasa:solar-open-100b', messages: [{ role: 'user', content: 'hi' }] });
         expect(r.status).toBe(502);
         expect(r.body.error.message).toContain('upstream 404');
+    });
+
+    test('로컬 모델의 사용자 쿼터 초과는 502 가 아니라 429 + Retry-After', async () => {
+        const err = new QuotaExceededError('hourly', 1200, 1000);
+        localChat.mockRejectedValue(err);
+        const r = await request(appWith('11')).post('/v1/chat/completions')
+            .send({ model: 'retired-chat-model', messages: [{ role: 'user', content: 'hi' }] });
+        expect(r.status).toBe(429);
+        expect(r.headers['retry-after']).toBe(String(err.retryAfterSeconds));
+        expect(r.body).toEqual({ error: { message: err.message, type: 'tokens', code: 'rate_limit_exceeded' } });
+    });
+
+    test('쿼터 저장소 장애는 503, 스트리밍 쿼터 초과는 오류 이벤트에 type·code', async () => {
+        localChat.mockRejectedValue(new QuotaUnavailableError());
+        const r = await request(appWith('11')).post('/v1/chat/completions')
+            .send({ model: 'retired-chat-model', messages: [{ role: 'user', content: 'hi' }] });
+        expect(r.status).toBe(503);
+        expect(r.body.error.code).toBe('quota_unavailable');
+
+        localChat.mockRejectedValue(new QuotaExceededError('weekly', 10, 5));
+        const s = await request(appWith('11')).post('/v1/chat/completions')
+            .send({ model: 'retired-chat-model', messages: [{ role: 'user', content: 'hi' }], stream: true });
+        const events = s.text.split('\n\n').filter((l) => l.startsWith('data: ')).map((l) => l.slice(6));
+        expect(events[events.length - 1]).toBe('[DONE]');
+        expect(JSON.parse(events[events.length - 2]).error).toMatchObject({ type: 'tokens', code: 'rate_limit_exceeded' });
     });
 
     test('로컬 모델: LLMClient.chat 직접 호출, 도구 호출은 OpenAI 형식', async () => {
