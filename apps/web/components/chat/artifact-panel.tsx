@@ -333,22 +333,29 @@ export function ArtifactPanel() {
     [clampWidth],
   );
 
-  // 세션 진입 시 영속 아티팩트 복원 (메모리에 없을 때만 — 라이브 스트림 보호)
+  // 세션 진입 시 영속 아티팩트 복원 (메모리에 없을 때만).
+  // 세션 id 가 바뀔 때만이 아니라 목록이 비워질 때도 다시 돈다 — 대화 열기는 목록을 비우고 id 를 정하는데,
+  // 지금 열린 대화를 사이드바에서 다시 열면 id 가 그대로라 빈 목록이 남아 칩이 제목 대신 "아티팩트"로 보였다(2026-11-25).
+  // 조회를 기다리는 사이 스트림이 올린 아티팩트는 덮지도 버리지도 않고 저장본 뒤에 이어 붙인다.
+  const hasArtifacts = artifacts.length > 0;
   useEffect(() => {
-    if (!currentSessionId) return;
-    if (useAppStore.getState().artifacts.length > 0) return;
-    let alive = true;
-    (async () => {
+    if (!currentSessionId || hasArtifacts) return;
+    const sid = currentSessionId;
+    void (async () => {
       try {
         const res = await ApiClient.get<{ data?: { artifacts?: PersistedArtifact[] } }>(
-          appendAnonSessionId(`/api/sessions/${currentSessionId}/artifacts`),
+          appendAnonSessionId(`/api/sessions/${sid}/artifacts`),
           { redirectOnUnauthorized: false },
         );
-        if (!alive) return;
         const rows = res.data?.artifacts ?? [];
-        if (rows.length > 0) {
-          setArtifacts(
-            rows.map((r) => ({
+        const now = useAppStore.getState();
+        // 그사이 다른 대화로 옮겼거나 새 대화가 됐으면 이 대화의 저장본을 올리지 않는다.
+        if (rows.length === 0 || now.currentSessionId !== sid) return;
+        const liveIds = new Set(now.artifacts.map((a) => a.id));
+        setArtifacts([
+          ...rows
+            .filter((r) => !liveIds.has(r.artifact_id))
+            .map((r) => ({
               id: r.artifact_id,
               kind: r.kind,
               title: r.title ?? r.artifact_id,
@@ -356,16 +363,13 @@ export function ArtifactPanel() {
               content: r.content,
               streaming: false,
             })),
-          );
-        }
+          ...now.artifacts,
+        ]);
       } catch {
         /* 미인증/없음 → 무시 */
       }
     })();
-    return () => {
-      alive = false;
-    };
-  }, [currentSessionId, setArtifacts]);
+  }, [currentSessionId, hasArtifacts, setArtifacts]);
 
   const active = artifacts.find((a) => a.id === activeArtifactId) ?? artifacts[artifacts.length - 1];
 
