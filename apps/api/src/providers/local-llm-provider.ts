@@ -31,6 +31,8 @@ import {
 } from './i-provider';
 import { ProviderError } from './provider-errors';
 import { ContextOverflowError } from '../errors/context-overflow.error';
+import { QuotaExceededError } from '../errors/quota-exceeded.error';
+import { QuotaUnavailableError } from '../errors/quota-unavailable.error';
 import { toFormatOption } from './local-response-format';
 import type { LLMClient } from '../llm';
 import type { ToolCall, UsageMetrics } from '../llm';
@@ -276,6 +278,13 @@ export class LocalLLMProvider implements IProvider {
             // 문맥 초과는 입력 크기로 정해지는 결과라 다른 로컬 별칭으로 재시도해도 들어가지 않는다.
             if (err instanceof ContextOverflowError) {
                 throw new ProviderError('CONTEXT_TOO_LARGE', err.message, err);
+            }
+
+            // 사용자 쿼터 초과·쿼터 저장소 장애는 모델 서버 문제가 아니다 — UPSTREAM_ERROR 로 감싸면
+            // "외부 LLM 제공자의 일시적 오류"(502)로 안내돼 원인을 가린다. 그대로 올려 REST 429/503 ·
+            // WS quota_exceeded 안내를 타게 하고, 다른 로컬 별칭으로의 재시도도 하지 않는다.
+            if (err instanceof QuotaExceededError || err instanceof QuotaUnavailableError) {
+                throw err;
             }
 
             // [분기 2] self fast-fail abort — SDK 가 'Request was aborted' 등 임의 메시지로 throw 해도

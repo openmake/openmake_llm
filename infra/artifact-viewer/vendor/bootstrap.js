@@ -61,6 +61,7 @@
           var div = document.createElement("div");
           div.className = "av-md";
           /* global marked */
+          if (window.marked && typeof marked.use === "function") marked.use({ tokenizer: { del: doubleTildeDel } });
           div.innerHTML = (window.marked && (marked.parse ? marked.parse(content) : marked(content))) || esc(content);
           root.appendChild(div);
         }).catch(function (e) { fail(e.message); });
@@ -119,6 +120,15 @@
     }
   } catch (e) {
     fail(e && e.message ? e.message : String(e));
+  }
+
+  // marked 의 GFM 취소선은 `~한 개~` 도 받아 "3~5개 … 10~20분" 사이를 지운다. 웹(remark-gfm
+  // singleTilde:false)과 같게 `~~두 개~~` 만 취소선으로 본다 — 규칙은 marked GFM del 의 `~~?` 를 `~~` 로 좁힌 것.
+  // 맞지 않으면 undefined 를 돌려준다(false 면 marked 가 기본 규칙을 다시 돌린다) → 물결표는 글자로 남는다.
+  function doubleTildeDel(src) {
+    var cap = /^~~(?=[^\s~])((?:\\.|[^\\])*?(?:\\.|[^\s~\\]))~~(?=[^~]|$)/.exec(src);
+    if (!cap) return undefined;
+    return { type: "del", raw: cap[0], text: cap[1], tokens: this.lexer.inlineTokens(cap[1]) };
   }
 
   function renderCsv(text) {
