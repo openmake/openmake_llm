@@ -1,6 +1,6 @@
 {
   "name": "@openmake/web",
-  "version": "1.161.9",
+  "version": "1.161.10",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -10,8 +10,8 @@
     "check:i18n": "node scripts/check-i18n-keys.mjs"
   },
   "dependencies": {
-    "@astryxdesign/core": "0.7.17",
-    "@astryxdesign/theme-neutral": "0.7.17",
+    "@astryxdesign/core": "0.7.18",
+    "@astryxdesign/theme-neutral": "0.7.18",
     "@fontsource-variable/noto-sans-kr": "^5.3.1",
     "@fontsource-variable/space-grotesk": "^5.3.0",
     "@fontsource/ibm-plex-mono": "^5.3.0",
@@ -35,7 +35,7 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
-    "@astryxdesign/cli": "0.7.17",
+    "@astryxdesign/cli": "0.7.18",
     "@tailwindcss/postcss": "^4.3.5",
     "@types/node": "^26",
     "@types/react": "^19.3.3",

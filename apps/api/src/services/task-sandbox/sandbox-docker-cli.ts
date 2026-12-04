@@ -7,7 +7,7 @@
 import { spawn } from 'child_process';
 import { cappedUtf8Text } from '../../utils/capped-utf8-text';
 import { randomUUID } from 'crypto';
-import { browserDestGuardEnv, type TaskSandboxConfig } from '../../config/task-sandbox';
+import { browserDestGuardEnv, TASK_SANDBOX_GIT_ENV, type TaskSandboxConfig } from '../../config/task-sandbox';
 import { BROWSER_RUN } from '../../config/agent-task-browser-web';
 import type { ExecResult } from './executor';
 import { SANDBOX_WORKSPACE_DIR } from './workspace-path';
@@ -42,6 +42,8 @@ export function buildRunArgs(
     a.push('--read-only', '--tmpfs', '/tmp:rw,exec', '--tmpfs', '/run:rw');
     a.push('-v', `${hostWorkdir}:${WORKSPACE}:rw`);
     a.push('-w', WORKSPACE);
+    // git 소유자 검사 해제 — docker exec 로 띄우는 셸·스크립트가 모두 물려받는다(TASK_SANDBOX_GIT_ENV 주석).
+    for (const kv of TASK_SANDBOX_GIT_ENV) a.push('-e', kv);
     a.push(cfg.image, 'tail', '-f', '/dev/null');
     return a;
 }
