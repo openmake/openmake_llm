@@ -1,5 +1,6 @@
 /**
  * Artifact Store (P04) — 소유권 판정: 사용자 간 차단(T10)·소유권 미상 종전 파일 격리(T27)·삭제본 미반환·전달 티켓.
+ * 공개는 owner_kind 'guest' 만(223) — 소유자 NULL 인 user 행(계정이 지워짐)은 공개되지 않는다.
  */
 jest.mock('../../config', () => ({ getConfig: () => ({ jwtSecret: 'test-secret' }) }));
 jest.mock('../../data/models/unified-database', () => ({ getPool: () => ({}) }));
@@ -57,9 +58,16 @@ describe('resolveArtifactForRead', () => {
         expect(await resolveArtifactForRead('t.png', { ticket: issueDeliveryTicket('t.png') })).toMatchObject({ ok: true, reason: 'ticket' });
     });
 
-    it('게스트 생성물(소유자 NULL)은 신원이 없어 공개 — 명시된 유일한 예외', async () => {
-        files.set('g.png', 'private'); rows.set('g.png', { fileName: 'g.png', ownerUserId: null, mime: 'image/png', deletedAt: null });
+    it('게스트 생성물(owner_kind guest)은 신원이 없어 공개 — 명시된 유일한 예외', async () => {
+        files.set('g.png', 'private'); rows.set('g.png', { fileName: 'g.png', ownerUserId: null, ownerKind: 'guest', mime: 'image/png', deletedAt: null });
         expect(await resolveArtifactForRead('g.png', {})).toMatchObject({ ok: true, reason: 'guest_public' });
+    });
+
+    it('소유자 계정이 지워져 소유자 NULL 이 된 user 산출물은 공개되지 않는다(223) — 익명 401·다른 사용자 403·관리자만', async () => {
+        files.set('o.png', 'private'); rows.set('o.png', { fileName: 'o.png', ownerUserId: null, ownerKind: 'user', mime: 'image/png', deletedAt: null });
+        expect(await resolveArtifactForRead('o.png', {})).toMatchObject({ ok: false, status: 401, reason: 'auth_required' });
+        expect(await resolveArtifactForRead('o.png', { userId: 'B' })).toMatchObject({ ok: false, status: 403, reason: 'forbidden' });
+        expect(await resolveArtifactForRead('o.png', { userId: 'X', isAdmin: true })).toMatchObject({ ok: true, reason: 'admin' });
     });
 });
 
@@ -68,8 +76,14 @@ describe('saveGeneratedArtifact', () => {
         const ref = await saveGeneratedArtifact({ userId: 'A', sessionId: 's1', capability: 'image.generate' }, { kind: 'image', prefix: 'img', ext: 'png', bytes: PNG, mime: 'image/jpeg' });
         expect(ref.urlPath).toMatch(/^\/generated\/img-\d+-[0-9a-f]{8}\.png$/);
         expect(ref.mimeType).toBe('image/png');
-        expect(inserted[0]).toMatchObject({ ownerUserId: 'A', sessionId: 's1', storage: 'private', capability: 'image.generate', mime: 'image/png', sizeBytes: PNG.length });
+        expect(inserted[0]).toMatchObject({ ownerUserId: 'A', ownerKind: 'user', sessionId: 's1', storage: 'private', capability: 'image.generate', mime: 'image/png', sizeBytes: PNG.length });
         expect(files.get(ref.fileName)).toBe('private');
+    });
+
+    it('신원 없는 요청(게스트)의 산출물은 저장할 때 guest 로 표시한다 — 공개 판정의 유일한 근거', async () => {
+        const ref = await saveGeneratedArtifact({ sessionId: 's2' }, { kind: 'image', prefix: 'img', ext: 'png', bytes: PNG, mime: 'image/png' });
+        expect(inserted[0]).toMatchObject({ ownerUserId: null, ownerKind: 'guest', sessionId: 's2' });
+        expect(await resolveArtifactForRead(ref.fileName, {})).toMatchObject({ ok: true, reason: 'guest_public' });
     });
 
     it('능동 콘텐츠·빈 바이트는 거절', async () => {
