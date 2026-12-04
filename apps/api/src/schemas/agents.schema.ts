@@ -30,16 +30,6 @@ export const agentFeedbackSchema = z.object({
 });
 
 /**
- * A/B 테스트 시작 스키마
- * @property {string} agentA - 에이전트 A ID (필수)
- * @property {string} agentB - 에이전트 B ID (필수)
- */
-export const abTestStartSchema = z.object({
-    agentA: z.string().min(1, 'agentA는 필수입니다'),
-    agentB: z.string().min(1, 'agentB는 필수입니다'),
-});
-
-/**
  * 에이전트/사용자 스킬 할당 스키마
  * @property {number} [priority] - 스킬 우선순위 (0~100, 기본값 0)
  */

@@ -3,7 +3,7 @@
  * Agent Routes - AI 에이전트 관리 API 라우트
  * ============================================================
  *
- * 시스템/커스텀 에이전트 CRUD, RLHF 피드백 수집, 품질 분석(관리자), A/B 테스트(관리자)를 담당하는 REST API입니다.
+ * 시스템/커스텀 에이전트 조회, RLHF 피드백 수집, 품질 분석(관리자)을 담당하는 REST API입니다.
  * 스킬 CRUD 와 에이전트-스킬 연결 라우트는 skill-runtime add-on 으로 분리되었습니다 (2026-09-19).
  *
  * @module routes/agents.routes
@@ -17,10 +17,7 @@ import { success, notFound } from '../utils/api-response';
 import { asyncHandler } from '../utils/error-handler';
 import { requireAuth, requireAdmin, optionalAuth } from '../auth';
 import { validate } from '../middlewares/validation';
-import {
-    agentFeedbackSchema,
-    abTestStartSchema
-} from '../schemas/agents.schema';
+import { agentFeedbackSchema } from '../schemas/agents.schema';
 import { isAdminRole } from '../data/user-manager';
 
 const router = Router();
@@ -129,49 +126,6 @@ router.get('/:id/improvements', requireAuth, requireAdmin, asyncHandler(async (r
     const learningSystem = getAgentLearningSystem();
     res.json(success(learningSystem.suggestPromptImprovements(agentId, currentPrompt)));
 }));
-
-// ================================================
-// A/B 테스트
-// ================================================
-
-/**
- * POST /api/agents/abtest/start
- * A/B 테스트 시작 (관리자)
- */
-router.post('/abtest/start', requireAuth, requireAdmin, validate(abTestStartSchema), asyncHandler(async (req: Request, res: Response) => {
-    const { agentA, agentB } = req.body;
-
-    const customBuilder = getCustomAgentBuilder();
-    const test = customBuilder.startABTest(agentA, agentB);
-
-    res.status(201).json(success(test));
-}));
-
-/**
- * GET /api/agents/abtest
- * A/B 테스트 목록 (관리자)
- */
-router.get('/abtest', requireAuth, requireAdmin, asyncHandler(async (req: Request, res: Response) => {
-    const customBuilder = getCustomAgentBuilder();
-    res.json(success(customBuilder.getAllABTests()));
-}));
-
-/**
- * GET /api/agents/abtest/:testId
- * A/B 테스트 결과 조회 (관리자)
- */
-router.get('/abtest/:testId', requireAuth, requireAdmin, asyncHandler(async (req: Request, res: Response) => {
-    const testId = req.params.testId;
-    const customBuilder = getCustomAgentBuilder();
-    const result = customBuilder.getABTestResult(testId);
-
-    if (!result) {
-        return res.status(404).json(notFound('테스트'));
-    }
-
-    res.json(success(result));
-}));
-
 
 /**
  * GET /api/agents/:id
