@@ -191,8 +191,8 @@ export function useChatSocket() {
   // 전송에 성공했을 때만 대기열에서 뺀다(소켓이 닫혀 실패하면 남는다).
   const sendChatRef = useRef<(message: string, images?: string[], files?: AttachedFileUI[], contextRefs?: Record<string, { id: string; title: string }>) => boolean>(() => false);
   // 소켓이 열리기 전에 보낸 채팅(페이지를 연 직후·재연결 중) — 버리지 않고 들고 있다가 열리면 보낸다.
-  // 화면은 보낸 것과 같게(말풍선·생성 중) 두고, WS_SEND_WAIT_MS 안에 열리지 않거나 그 사이 사용자가 중단하면
-  // 말풍선을 걷고 입력창에 되돌린다(withdrawUnsent). 컴포저가 사라지면(언마운트) 말풍선만 걷는다.
+  // 화면은 보낸 것과 같게(말풍선·생성 중) 두고, WS_SEND_WAIT_MS 안에 열리지 않거나 그 사이 사용자가 중단하거나 다른 대화로
+  // 전환하면 말풍선을 걷고 입력창에 되돌린다(withdrawUnsent). 컴포저가 사라지면(언마운트) 말풍선만 걷고, 새 대화는 되돌리지 않는다.
   const pendingSendRef = useRef<PendingSend | null>(null);
   const takePendingSend = () => {
     const pending = pendingSendRef.current;
@@ -887,7 +887,7 @@ export function useChatSocket() {
       files?: AttachedFileUI[],
       contextRefs?: Record<string, { id: string; title: string }>,
       // failIfDisconnected: 소켓이 열려 있지 않으면 기다리지 않고 바로 실패(false) — 재생성처럼 실패 시 호출부가 원복하는 경로용
-      // onUnsent: 소켓이 열리기를 기다리다 보내지 않고 끝났을 때(WS_SEND_WAIT_MS 시간 초과·그 사이 중단) 부른다 — 호출부가 입력(본문·첨부)을 되돌린다.
+      // onUnsent: 소켓이 열리기를 기다리다 보내지 않고 끝났을 때(WS_SEND_WAIT_MS 시간 초과·그 사이 중단·다른 대화로 전환) 부른다 — 호출부가 입력(본문·첨부)을 되돌린다.
       //   주지 않으면 본문만 inputDraft 로 되돌린다(입력창의 글을 덮어쓴다).
       opts?: { failIfDisconnected?: boolean; onUnsent?: () => void },
     ): boolean => {
@@ -1013,10 +1013,15 @@ export function useChatSocket() {
     const switched = prev.isGenerating && state.currentSessionId !== null
       && state.currentSessionId !== prev.currentSessionId && !adoptingSessionIdRef.current;
     if (!cleared && !switched) return;
-    // 열리기를 기다리던 채팅은 그 대화와 함께 버린다 — 서버에 가지 않았으니 걸러낼 스트림도 없다.
+    // 열리기를 기다리던 채팅은 보내지 않는다 — 서버에 가지 않았으니 걸러낼 스트림도 없다.
+    //  - 다른 대화로 전환: 보내지 않은 말풍선을 이전 대화에서 걷고(새로 연 대화에 섞이지 않게) 본문·첨부를 입력창에 되돌린다(중단과 같다).
+    //    전환은 입력창을 비우지 않는다(컴포저는 새 대화에서만 비운다) — 그대로 두면 쓴 메시지가 말없이 사라진다.
+    //  - 새 대화(지우기): 되돌리지 않는다 — 새 대화는 빈 입력창에서 시작한다(컴포저가 이전 입력·첨부를 비우는 규칙).
     const unsent = takePendingSend();
-    if (unsent) runDeferredReconnect();
-    else discardRef.current = discardOnReset(discardRef.current, prev.isGenerating, activeStreamIdRef.current);
+    if (unsent) {
+      withdrawUnsent(unsent, switched);
+      runDeferredReconnect();
+    } else discardRef.current = discardOnReset(discardRef.current, prev.isGenerating, activeStreamIdRef.current);
     if (prev.isGenerating && wsRef.current?.readyState === WebSocket.OPEN) wsRef.current.send(JSON.stringify({ type: "abort" }));
     if (switched) useAppStore.getState().setStreaming(false); // 지우기는 clearChat 이 이미 끈다
     if (switched) useAppStore.setState({ pendingChatApprovals: [] }); // 이전 대화의 승인 카드를 남기지 않는다(지우기는 clearChat 이 비운다)

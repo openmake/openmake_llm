@@ -5,7 +5,8 @@
  *  - 재연결 대기 중(닫힘)에 보내면 백오프를 기다리지 않고 바로 다시 열어 보낸다.
  *  - 기다리는 시간(WS_SEND_WAIT_MS) 안에 열리지 않으면 말풍선을 걷고 본문을 입력창에 되돌린 뒤 안내한다.
  *  - 기다리는 중에 중단하면 보내지 않고, 시간 초과와 같게 말풍선을 걷어 입력창에 되돌린다(끊김 안내는 없다).
- *  - 기다리는 중에 대화를 지우면 그 메시지는 보내지 않는다.
+ *  - 기다리는 중에 대화를 지우면 그 메시지는 보내지 않는다(새 대화는 빈 입력창에서 시작한다 — 되돌리지 않는다).
+ *  - 기다리는 중에 다른 대화로 전환하면 보내지 않고, 중단과 같게 말풍선을 걷어 입력창에 되돌린다.
  *  - 기다리는 중에 훅(컴포저)이 언마운트되면 보내지 않고 말풍선만 걷는다(되돌릴 입력창이 없다).
  *  - 재생성(failIfDisconnected)은 기다리지 않고 종전처럼 바로 실패한다(호출부가 대화를 원복한다).
  *  - 기다리는 중에 세션이 복원되면 생성 중이라 재핸드셰이크를 미룬다 — 보내지 않고 끝나면(중단·시간 초과·대화 지우기)
@@ -242,6 +243,28 @@ test('기다리는 중에 언마운트되면 보내지 않고 말풍선만 걷�
   }
 });
 
+test('기다리는 중에 다른 대화로 전환하면 보내지 않고, 말풍선을 걷어 호출부의 되돌리기(onUnsent)를 부른다', async () => {
+  const h = await mountHook();
+  try {
+    const ws = FakeWebSocket.all[0];
+    let restored = 0;
+    await h.run(() => useAppStore.getState().setCurrentSessionId('previous'));
+    await h.run(() => { h.hook().sendChat('전환 전 질문', undefined, undefined, undefined, { onUnsent: () => { restored++; } }); });
+    await h.run(() => useAppStore.getState().setCurrentSessionId('other'));
+    assert.equal(restored, 1);
+    assert.equal(useAppStore.getState().isGenerating, false);
+    assert.equal(history().some((m) => m.role === 'user'), false, '이전 대화에서 보내지 않은 말풍선을 걷는다');
+    assert.equal(notices().length, 0);
+    await h.advance(60_000);
+    assert.equal(restored, 1, '기다림 시간이 지나도 한 번 더 부르지 않는다');
+    await h.run(() => ws.open());
+    assert.equal(ws.chats().length, 0);
+    assert.equal(ws.sent.some((m) => m.type === 'abort'), false, '서버에 멈출 생성이 없다');
+  } finally {
+    await h.done();
+  }
+});
+
 test('기다리는 중에 대화를 지우면 보내지 않고, 다음 답변을 버리지도 않는다', async () => {
   const h = await mountHook();
   try {
@@ -265,7 +288,7 @@ test('기다리는 중에 대화를 지우면 보내지 않고, 다음 답변을
   }
 });
 
-for (const end of ['중단', '시간 초과', '대화 지우기'] as const) {
+for (const end of ['중단', '시간 초과', '대화 지우기', '대화 전환'] as const) {
   test(`기다리는 중에 미뤄 둔 재핸드셰이크(세션 복원)는 보내지 않고 끝나면(${end}) 바로 한다`, async () => {
     const h = await mountHook();
     try {
@@ -276,7 +299,8 @@ for (const end of ['중단', '시간 초과', '대화 지우기'] as const) {
 
       if (end === '중단') await h.run(() => h.hook().abort());
       else if (end === '시간 초과') await h.advance(CLIENT_TIMING.WS_SEND_WAIT_MS);
-      else await h.run(() => useAppStore.getState().clearChat());
+      else if (end === '대화 지우기') await h.run(() => useAppStore.getState().clearChat());
+      else await h.run(() => useAppStore.getState().setCurrentSessionId('other'));
       assert.equal(handshake.readyState, 3, '보내지 않았으니 끊을 답변이 없다 — 미뤄 둔 재핸드셰이크를 지금 한다');
       await h.advance(CLIENT_TIMING.WS_RECONNECT_BASE_MS);
       assert.equal(FakeWebSocket.all.length, 2, '새 핸드셰이크를 연다');
