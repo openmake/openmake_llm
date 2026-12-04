@@ -129,4 +129,19 @@ describe('배정 가이드 문구', () => {
             + '- 도구가 다루지 않는 요청이면 평소처럼 직접 답하세요.',
         );
     });
+
+    it('한국어 외 판정 언어(en 지시문)면 기여 도구의 절도 영어로 이어 한글이 없다', () => {
+        const { buildOrchestrationPromptGuide } = require('../../../services/chat-service/orchestration-dispatch');
+        const guide: string = buildOrchestrationPromptGuide({ locale: 'en' });
+        expect(guide).toBe(
+            '\n\n[Orchestration assignment]\n'
+            + '- The orchestration tools provided in this turn were exposed because they were judged to already match '
+            + 'the type of the user\'s request. If the request is work that one of these tools handles, handle it with '
+            + 'that tool and give the user an organized summary of the result.\n'
+            + '- Use start_discussion to reach a conclusion on a topic where perspectives diverge, '
+            + 'delegate_agent_task when the work requires producing files or running code.\n'
+            + '- If no tool covers the request, answer directly as usual.',
+        );
+        expect(guide).not.toMatch(/[\uAC00-\uD7AF]/);
+    });
 });
