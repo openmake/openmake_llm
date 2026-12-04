@@ -2,13 +2,12 @@
 // marked 의 GFM 취소선이 `~한 개~` 도 받기 때문이다(웹은 #2213 에서 remark-gfm singleTilde:false 로 고쳤다).
 // 운영 뷰어가 서빙하는 것과 같은 바이트(fetch-vendor.sh 가 판·sha256 으로 고정한 marked.min.js)와
 // 저장소의 bootstrap.js 를 JSDOM 페이지에 <script src> 로 올려 `~~두 개~~` 만 취소선으로 그리는지 본다.
+// fetch-vendor.sh 의 받기·확인 동작은 fetch-vendor.test.mjs 가 본다.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, chmodSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { JSDOM, requestInterceptor } from 'jsdom';
@@ -79,48 +78,4 @@ test('fetch-vendor.sh 가 받는 marked 판·sha256 은 시험한 판(루트 dev
   assert.equal(rootPkg.devDependencies.marked, version, '루트 devDependencies.marked 를 같은 판으로 고정한다');
   assert.equal(require('marked/package.json').version, version, '설치된 marked 가 고정한 판이 아니다 — npm ci');
   assert.equal(sha256(MARKED), pinned('MARKED_SHA256'), 'MARKED_SHA256 은 그 판 marked.min.js 의 sha256 이다');
-});
-
-// curl 대신 받은 주소를 적고 marked 는 FAKE_MARKED 내용을, 그 밖은 빈 스텁을 쓰는 가짜를 PATH 앞에 둔다.
-function runFetchVendor(dataDir, fakeMarked) {
-  const bin = mkdtempSync(join(tmpdir(), 'viewer-fake-curl-'));
-  const log = join(bin, 'urls.log');
-  writeFileSync(join(bin, 'curl'), `#!/usr/bin/env bash
-out=""; url=""
-while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift ;; -*) ;; *) url="$1" ;; esac; shift; done
-echo "$url" >> "$FAKE_CURL_LOG"
-case "$url" in *marked*) cat "$FAKE_MARKED" > "$out" ;; *) printf 'stub' > "$out" ;; esac
-`);
-  chmodSync(join(bin, 'curl'), 0o755);
-  try {
-    const result = spawnSync('bash', [FETCH_VENDOR], {
-      encoding: 'utf8',
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ARTIFACT_VIEWER_DATA_DIR: dataDir, FAKE_CURL_LOG: log, FAKE_MARKED: fakeMarked },
-    });
-    return { ...result, urls: existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : [] };
-  } finally {
-    rmSync(bin, { recursive: true, force: true });
-  }
-}
-
-test('fetch-vendor.sh 는 고정한 판의 주소에서 받고, sha256 이 다르면 있던 파일을 덮지 않고 실패한다', () => {
-  const data = mkdtempSync(join(tmpdir(), 'viewer-vendor-'));
-  const vendor = join(data, 'vendor');
-  try {
-    const ok = runFetchVendor(data, MARKED);
-    assert.equal(ok.status, 0, ok.stderr);
-    assert.ok(ok.urls.includes(`https://cdn.jsdelivr.net/npm/marked@${pinned('MARKED_VERSION')}/marked.min.js`), ok.urls.join('\n'));
-    assert.equal(sha256(join(vendor, 'marked.min.js')), sha256(MARKED));
-    assert.equal(sha256(join(vendor, 'bootstrap.js')), sha256(BOOTSTRAP));
-
-    const tampered = join(data, 'tampered.js');
-    writeFileSync(tampered, 'window.marked = { parse: function () { return "바뀐 판"; } };');
-    const bad = runFetchVendor(data, tampered);
-    assert.notEqual(bad.status, 0, '내용이 다른 marked 를 받고도 성공했다');
-    assert.match(bad.stderr, /sha256/);
-    assert.equal(sha256(join(vendor, 'marked.min.js')), sha256(MARKED), '있던 marked.min.js 를 덮었다');
-    assert.deepEqual(readdirSync(vendor).filter((f) => f.endsWith('.download')), [], '받다 만 파일이 남았다');
-  } finally {
-    rmSync(data, { recursive: true, force: true });
-  }
 });

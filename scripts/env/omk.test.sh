@@ -133,6 +133,15 @@ eq "release: 갈라진 설치본도 백업·배포 전에 거부" "$([[ $rc -ne 
 git -C "$RA" reset -q --hard v1.11.0
 relahead_update && rc=0 || rc=$?
 eq "release: 되돌리면 정상 갱신" "$rc|$(git -C "$RA" rev-parse HEAD)|$(grep -cE '^(backup|deploy)$' "$TMP/relahead.calls")" "0|$(git -C "$GR" rev-parse v1.12.0)|2"
+# 뷰어 환경은 배포 뒤 vendor 를 새 소스(bootstrap.js·고정 라이브러리)에 맞춘다 — 최신이라 배포가 없어도 확인한다(맞으면 받지 않는다).
+mkdir -p "$RA/infra/artifact-viewer"; printf 'infra/\n' >> "$RA/.git/info/exclude"
+printf '#!/usr/bin/env bash\necho "vendor:$ARTIFACT_VIEWER_DATA_DIR" >> "%s/relahead.calls"\n' "$TMP" > "$RA/infra/artifact-viewer/fetch-vendor.sh"
+printf 'OMK_TRACK=release\nOMK_ARTIFACT_VIEWER=1\nPORT=52416\n' > "$RA/.env"
+( cd "$GR" || exit; git -c user.email=t@t -c user.name=t commit -q --allow-empty -m d; git tag v1.13.0 )
+( unset ARTIFACT_VIEWER_DATA_DIR; relahead_update ) && rc=0 || rc=$?
+eq "release: 뷰어 환경은 배포 뒤 vendor 를 맞춘다" "$rc|$(grep -E '^(deploy|vendor:)' "$TMP/relahead.calls" | tr '\n' ' ')" "0|deploy vendor:$RA/data/artifact-viewer "
+( unset ARTIFACT_VIEWER_DATA_DIR; relahead_update ) && rc=0 || rc=$?
+eq "release: 최신이어도(배포 없음) vendor 는 확인한다" "$rc|$(grep -E '^(deploy|vendor:)' "$TMP/relahead.calls" | tr '\n' ' ')" "0|vendor:$RA/data/artifact-viewer "
 rm -rf "$(env_dir relahead)"
 
 # ── 백업 위치: 환경 디렉터리 밖이 기본, .env 의 BACKUP_DIR 이 있으면 그쪽 ──
@@ -1256,6 +1265,31 @@ VD="$(viewer_data_probe '' __UNSET__ 'ARTIFACT_VIEWER_DATA_DIR="/data/hash # fil
 eq "viewer: 따옴표 내부 hash 는 보존하고 외부 주석만 제거" "$(printf '%s\n' "$VD" | head -2)" "$(printf 'vendor:/data/hash # file\ncompose:/data/hash # file')"
 VD="$(viewer_data_probe "$TMP/from-file" '')"
 eq "viewer: 명시적인 빈 shell 환경이면 backend 기본 경로 사용" "$(printf '%s\n' "$VD" | head -2)" "$(printf 'vendor:%s\ncompose:%s' "$TMP/viewer-probe/data/artifact-viewer" "$TMP/viewer-probe/data/artifact-viewer")"
+
+# ── 뷰어 vendor 갱신 (update): 뷰어 환경만 fetch-vendor.sh 를 부르고, 실패해도 갱신을 멈추지 않는다 ──
+vendor_probe() { # $1=.env 내용 $2=fetch-vendor.sh 종료 코드 → "부른 기록|함수 종료 코드", 화면 출력은 $TMP/vendor-probe/out
+    local probe="$TMP/vendor-probe"
+    rm -rf "$probe"; mkdir -p "$probe/infra/artifact-viewer"
+    printf '%b' "$1" > "$probe/.env"
+    cat > "$probe/infra/artifact-viewer/fetch-vendor.sh" <<'EOF'
+#!/usr/bin/env bash
+printf 'vendor:%s ' "${ARTIFACT_VIEWER_DATA_DIR:-UNSET}" >> "$VENDOR_PROBE_LOG"
+[[ "$VENDOR_PROBE_RC" == 0 ]] || echo "✗ mermaid.min.js 을 받지 못했습니다" >&2
+exit "$VENDOR_PROBE_RC"
+EOF
+    local rc=0; : > "$probe/calls"
+    ( unset ARTIFACT_VIEWER_DATA_DIR; export VENDOR_PROBE_LOG="$probe/calls" VENDOR_PROBE_RC="$2"; viewer_vendor_refresh "$probe" ) > "$probe/out" 2>&1 || rc=$?
+    printf '%s|%s' "$(cat "$probe/calls")" "$rc"
+}
+VP="$TMP/vendor-probe"
+eq "vendor: 뷰어 환경은 데이터 경로로 부른다" "$(vendor_probe 'OMK_ARTIFACT_VIEWER=1\nPORT=52416\n' 0)" "vendor:$VP/data/artifact-viewer |0"
+ok "vendor: 맞췄으면 알린다" 'grep -q "artifact-viewer vendor → $VP/data/artifact-viewer/vendor" "$VP/out"'
+eq "vendor: .env 의 상대 경로는 llm 폴더 기준" "$(vendor_probe 'OMK_ARTIFACT_VIEWER=1\nPORT=52416\nARTIFACT_VIEWER_DATA_DIR=data/pub\n' 0)" "vendor:$VP/data/pub |0"
+eq "vendor: 뷰어를 켜지 않은 환경은 부르지 않는다" "$(vendor_probe 'PORT=52416\n' 0)" "|0"
+ok "vendor: 뷰어를 켜지 않은 환경은 아무것도 출력하지 않는다" '[[ ! -s "$VP/out" ]]'
+eq "vendor: 뷰어가 설치되지 않는 포트(기본 인스턴스 아님)는 부르지 않는다" "$(vendor_probe 'OMK_ARTIFACT_VIEWER=1\nPORT=52417\n' 0)" "|0"
+eq "vendor: 받기 실패여도 갱신은 계속(종료 0)" "$(vendor_probe 'OMK_ARTIFACT_VIEWER=1\nPORT=52416\n' 1)" "vendor:$VP/data/artifact-viewer |0"
+ok "vendor: 실패는 경고와 다시 돌릴 명령을 남긴다" 'grep -q "WARN.*vendor 를 맞추지 못했습니다.*fetch-vendor.sh" "$VP/out" && grep -q "mermaid.min.js 을 받지 못했습니다" "$VP/out"'
 
 # ── dev sync: 로컬 dev 를 origin/dev 로 ff-only 만 (임시 bare 원격, 네트워크 없음) ──
 # 0=최신·앞으로 옮김·건너뛸 이유가 없는 경우, 3=옮기지 못함(변경 사항·갈라짐·다른 작업 트리) — 어느 쪽이든 아무것도 지우지 않는다.

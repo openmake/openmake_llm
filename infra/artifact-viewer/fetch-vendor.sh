@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
-# 뷰어 오리진에 self-host 할 라이브러리 + bootstrap.js 를 data/vendor 에 준비.
-# 외부 CDN 0 (라이브러리를 뷰어 오리진에서 직접 서빙) 을 위해 1회 다운로드.
+# 뷰어 오리진에 self-host 할 라이브러리 + bootstrap.js 를 data/vendor 에 준비한다(외부 CDN 0 — 뷰어 오리진에서 서빙).
+# 라이브러리는 전부 판과 sha256 을 고정한다. 이미 그 판(같은 sha256)이 있으면 받지 않고, 받은 내용이 다르거나 받지
+# 못하면 있던 파일을 그대로 둔다. bootstrap.js(저장소 SoT, 백엔드 BOOTSTRAP_VERSION 과 짝)는 라이브러리 실패와
+# 상관없이 맞춘다. 하나라도 실패하면 끝에 exit 1.
+# 'omk env update' 가 뷰어 환경(OMK_ARTIFACT_VIEWER=1)에서 배포마다 부른다 — 고정 판이 그대로면 네트워크를 쓰지 않는다.
+#   bash infra/artifact-viewer/fetch-vendor.sh           # 준비 (없거나 다른 파일만 받는다)
+#   bash infra/artifact-viewer/fetch-vendor.sh --check   # 확인만 — 받지도 쓰지도 않는다. 고정 판과 다르면 exit 1
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -8,42 +13,101 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 DATA_DIR="${ARTIFACT_VIEWER_DATA_DIR:-$HERE/../../data/artifact-viewer}"
 VENDOR="$DATA_DIR/vendor"
 
-# marked 는 판과 sha256 을 고정한다. 버전 없는 주소는 marked.min.js 가 패키지 루트에 있던 마지막 판(15.x — 16 부터
-# lib/ 로 옮겨졌다)을 주고, 판이 바뀌면 bootstrap.js 의 취소선 규칙(물결표 두 개만)을 시험한 판과 달라진다.
-# 올릴 때는 루트 package.json 의 devDependencies.marked 와 함께 바꾼다 — viewer-markdown.test.mjs 가 셋을 맞춰 본다.
+CHECK=0
+case "${1:-}" in
+  "") ;;
+  --check) CHECK=1 ;;
+  *) echo "사용법: $0 [--check]" >&2; exit 2 ;;
+esac
+
+# 고정 판 — 주소의 판과 sha256(npm 패키지 안 그 파일의 sha256)을 함께 바꾼다. CDN 이 만들어 주는 파일(jsDelivr 의
+# 자동 .min.js 등)은 바이트가 바뀔 수 있어 쓰지 않고 패키지에 든 파일만 받는다(chart.js 4.4.0 에는 chart.umd.min.js 가
+# 없다 — 이미 압축된 dist/chart.umd.js 를 그 이름으로 둔다). /vendor 는 판 없는 이름이라 7일 캐시(nginx.conf)가 끝나야
+# 이미 본 브라우저에 새 판이 닿는다.
+MERMAID_VERSION="11.17.2"
+MERMAID_SHA256="581ed7d74bd9048d0e3a91363927d72ef22942d7722546b27f7cc29e35390eb8"
+CHARTJS_VERSION="4.4.0"
+CHARTJS_SHA256="321e3a3fa98da4aaa957d10be57cbb514de0989eed8f9d726b5d05902cd01904"
+REACT_VERSION="18.3.1"   # react·react-dom 은 같은 판이어야 한다
+REACT_SHA256="d949f1c3687aedadcedac85261865f29b17cd273997e7f6b2bfc53b2f9d4c4dd"
+REACT_DOM_SHA256="35f4f974f4b2bcd44da73963347f8952e341f83909e4498227d4e26b98f66f0d"
+BABEL_VERSION="8.1.5"
+BABEL_SHA256="3e74b35e2b1e4ce72d6e0a7434d8dcec06c51470d5a13c44cad60be3f2b8eb2e"
+# marked 는 패키지 루트에 marked.min.js 가 있던 마지막 판(15.x — 16 부터 lib/ 로 옮겨졌다)이고, bootstrap.js 의 취소선
+# 규칙(물결표 두 개만)을 시험한 판이다. 올릴 때는 루트 package.json 의 devDependencies.marked 와 함께 바꾼다 —
+# viewer-markdown.test.mjs 가 셋을 맞춰 본다.
 MARKED_VERSION="15.0.12"
 MARKED_SHA256="3e7e7d7feb3e5d58cb6c804f68ab5c24cc7e5eb6270fd6e5cbb9124739217d0c"
 
-mkdir -p "$VENDOR"
-
-fetch() { echo "  → $2"; curl -fsSL "$1" -o "$VENDOR/$2"; }
-
 sha256_of() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
 
-# $1=url $2=파일 $3=sha256 — 받은 내용이 다르면 있던 파일을 그대로 두고 실패한다.
-fetch_pinned() {
-  local tmp="$VENDOR/.$2.download" got
-  echo "  → $2 (sha256 확인)"
-  curl -fsSL "$1" -o "$tmp" || { rm -f "$tmp"; return 1; }
-  got="$(sha256_of "$tmp")"
-  if [[ "$got" != "$3" ]]; then
-    rm -f "$tmp"
-    echo "✗ $2 의 sha256 이 다릅니다 — 기대 $3, 받은 것 $got ($1)" >&2
-    return 1
+FAILED=()
+FETCHED=0
+KEPT=0
+PARTIAL=""
+trap '[[ -z "$PARTIAL" ]] || rm -f "$PARTIAL"' EXIT
+
+# $1=파일 $2=주소 $3=sha256 — 같은 sha256 이 이미 있으면 건너뛴다. 받은 내용이 다르거나 받지 못하면 있던 파일을 그대로 둔다.
+pinned() {
+  local file="$1" url="$2" want="$3" dest="$VENDOR/$1" got=""
+  [[ ! -f "$dest" ]] || got="$(sha256_of "$dest")"
+  if [[ "$got" == "$want" ]]; then
+    echo "  = $file (고정 판 그대로)"; KEPT=$((KEPT + 1)); return 0
   fi
-  mv -f "$tmp" "$VENDOR/$2"
+  if [[ $CHECK -eq 1 ]]; then
+    echo "✗ $file 이 고정 판이 아닙니다 — 기대 $want, 지금 ${got:-없음}" >&2
+    FAILED+=("$file"); return 0
+  fi
+  PARTIAL="$VENDOR/.$file.download"
+  echo "  → $file (받아서 sha256 확인)"
+  if ! curl -fsSL --connect-timeout 15 --max-time 300 --retry 2 "$url" -o "$PARTIAL"; then
+    rm -f "$PARTIAL"; PARTIAL=""
+    echo "✗ $file 을 받지 못했습니다 ($url)" >&2
+    FAILED+=("$file"); return 0
+  fi
+  got="$(sha256_of "$PARTIAL")"
+  if [[ "$got" != "$want" ]]; then
+    rm -f "$PARTIAL"; PARTIAL=""
+    echo "✗ $file 의 sha256 이 다릅니다 — 기대 $want, 받은 것 $got ($url)" >&2
+    FAILED+=("$file"); return 0
+  fi
+  mv -f "$PARTIAL" "$dest"; PARTIAL=""
+  FETCHED=$((FETCHED + 1))
 }
 
-echo "라이브러리 다운로드 → $VENDOR"
-fetch "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"            mermaid.min.js
-fetch "https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"      chart.umd.min.js
-fetch "https://unpkg.com/react@18/umd/react.production.min.js"                 react.production.min.js
-fetch "https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"         react-dom.production.min.js
-fetch "https://unpkg.com/@babel/standalone/babel.min.js"                       babel.min.js
-fetch_pinned "https://cdn.jsdelivr.net/npm/marked@$MARKED_VERSION/marked.min.js" marked.min.js "$MARKED_SHA256"
+[[ $CHECK -eq 1 ]] || mkdir -p "$VENDOR"
+echo "라이브러리 (판·sha256 고정) → $VENDOR"
+pinned mermaid.min.js              "https://cdn.jsdelivr.net/npm/mermaid@$MERMAID_VERSION/dist/mermaid.min.js"  "$MERMAID_SHA256"
+pinned chart.umd.min.js            "https://cdn.jsdelivr.net/npm/chart.js@$CHARTJS_VERSION/dist/chart.umd.js"   "$CHARTJS_SHA256"
+pinned react.production.min.js     "https://unpkg.com/react@$REACT_VERSION/umd/react.production.min.js"         "$REACT_SHA256"
+pinned react-dom.production.min.js "https://unpkg.com/react-dom@$REACT_VERSION/umd/react-dom.production.min.js" "$REACT_DOM_SHA256"
+pinned babel.min.js                "https://unpkg.com/@babel/standalone@$BABEL_VERSION/babel.min.js"            "$BABEL_SHA256"
+pinned marked.min.js               "https://cdn.jsdelivr.net/npm/marked@$MARKED_VERSION/marked.min.js"          "$MARKED_SHA256"
 
-# 우리 렌더러 (repo SoT → vendor)
-cp "$HERE/vendor/bootstrap.js" "$VENDOR/bootstrap.js"
-echo "  → bootstrap.js (repo)"
+# 우리 렌더러 (repo SoT → vendor) — 라이브러리를 받지 못했어도 맞춘다. 백엔드가 새 BOOTSTRAP_VERSION(?v=) 으로 뜬 뒤
+# 옛 bootstrap.js 가 남아 있으면 그 주소로 브라우저에 최대 7일 캐시된다. 옛 게시물(옛 ?v=)도 같은 파일을 받는다.
+if cmp -s "$HERE/vendor/bootstrap.js" "$VENDOR/bootstrap.js"; then
+  echo "  = bootstrap.js (저장소와 같음)"
+elif [[ $CHECK -eq 1 ]]; then
+  echo "✗ bootstrap.js 가 저장소의 것과 다릅니다 ($HERE/vendor/bootstrap.js)" >&2
+  FAILED+=("bootstrap.js")
+else
+  PARTIAL="$VENDOR/.bootstrap.js.download"
+  cp "$HERE/vendor/bootstrap.js" "$PARTIAL"
+  mv -f "$PARTIAL" "$VENDOR/bootstrap.js"; PARTIAL=""
+  echo "  → bootstrap.js (repo)"
+fi
 
-echo "✓ vendor 준비 완료: $VENDOR"
+if [[ ${#FAILED[@]} -gt 0 ]]; then
+  if [[ $CHECK -eq 1 ]]; then
+    echo "✗ 고정 판과 다른 파일: ${FAILED[*]} — 맞추려면 --check 없이 다시 실행하세요" >&2
+  else
+    echo "✗ vendor 준비 실패: ${FAILED[*]} — 그 파일은 있던 것을 그대로 둡니다. 고친 뒤 다시 실행하세요" >&2
+  fi
+  exit 1
+fi
+if [[ $CHECK -eq 1 ]]; then
+  echo "✓ vendor 가 고정 판과 같습니다: $VENDOR"
+else
+  echo "✓ vendor 준비 완료: $VENDOR (받음 $FETCHED · 그대로 $KEPT)"
+fi

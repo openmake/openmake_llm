@@ -43,7 +43,7 @@
 #                           --dgx-host H      DGX vLLM(:8002 채팅·:8003 임베딩·:8005 음악)을 게이트웨이 업스트림으로 + 연결 확인
 #                           --https-host H    내부망 HTTPS (Caddy tls internal · :443) — 사내 기기는 루트 인증서를 한 번 신뢰 등록
 #                           --artifact-viewer 아티팩트 공유 뷰어 (기본 인스턴스 전용) · --discord-token T  Discord 봇 (이 서버 전용 새 토큰)
-#   omk env update  <env> [--if-behind] [--no-backup] [--force-unverified] [--redeploy] [--report]   # llm(ff-only→build→migrate→restart) → bench → proxy (--redeploy: 최신이어도 다시 배포)
+#   omk env update  <env> [--if-behind] [--no-backup] [--force-unverified] [--redeploy] [--report]   # llm(ff-only→build→migrate→restart) → 뷰어 vendor → bench → proxy (--redeploy: 최신이어도 다시 배포)
 #                                                       # --report: 갱신 → 스모크 → 그 커밋에 결과 표지(autoupdate 가 쓴다)
 #   omk env smoke   <env> [--report]                    # health · 빌드본의 API 포트 · /generated · 로그인 · /ready(LLM·DB·기본 모델)
 #                                                        # + 채팅 1회(릴리스를 따르는 환경은 빼고 쓰기 없는 검사만). 실패하면 종료 코드 3
@@ -1627,7 +1627,7 @@ runtime_images_remove() { # $1=env — 환경별 태그만 지운다. :latest �
 # 운영 서버와 같은 구성을 새 호스트에 만들 때 필요한 것들이다. 전부 멱등이고, 실패는 설치를 멈추지 않는다.
 #   .env 키:  OMK_OPS_PROFILE=1      --ops-profile 로 설치한 환경 (update 때 프로필의 새 키를 덧붙인다)
 #            OMK_HTTPS_HOST=<host>   --https-host 로 켠 내부망 HTTPS (proxy_render 가 caddy.d/<env>-https.caddy 를 쓴다)
-#            OMK_ARTIFACT_VIEWER=1   --artifact-viewer 로 켠 환경
+#            OMK_ARTIFACT_VIEWER=1   --artifact-viewer 로 켠 환경 (update 때 뷰어 vendor 를 새 소스에 맞춘다)
 readonly OPS_PROFILE_REL="scripts/setup/profiles/ops-features.env"
 readonly DGX_CHAT_PORT=8002 DGX_EMBED_PORT=8003 DGX_MUSIC_PORT=8005
 # DGX 감지 라이브러리 — OMK_DGX_LEGACY_MODEL(옛 기본 served-model-name)·dgx_model_check·dgx_served_models·dgx_resolve_model.
@@ -1914,6 +1914,20 @@ https_export_root_ca() {
 }
 
 # ── artifact-viewer (선택) ───────────────────────────────────────────────────
+# 백엔드·compose 와 같은 데이터 경로 — 셸 env(빈 값이면 기본) → .env → <llm>/data/artifact-viewer, 상대 경로는 llm 폴더 기준.
+viewer_data_dir() { # $1=llm dir
+    local ldir="$1" data="${ARTIFACT_VIEWER_DATA_DIR:-}"
+    if [[ -z "${ARTIFACT_VIEWER_DATA_DIR+x}" ]]; then
+        data="$(node -e 'const fs = require("node:fs"); const { parseEnv } = require("node:util"); process.stdout.write(parseEnv(fs.readFileSync(process.argv[1], "utf8")).ARTIFACT_VIEWER_DATA_DIR || "")' "$ldir/.env")" || return 1
+    fi
+    [[ -n "$data" ]] || data="data/artifact-viewer"
+    case "$data" in /*) ;; *) data="$ldir/$data" ;; esac
+    printf '%s' "$data"
+}
+# 라이브러리(판·sha256 고정 — 이미 맞으면 받지 않는다)와 bootstrap.js 를 <data>/vendor 에. 실패의 자세한 내용은 stderr 로 나온다.
+viewer_vendor_sync() { # $1=llm dir $2=data dir
+    ( cd "$1" && ARTIFACT_VIEWER_DATA_DIR="$2" bash infra/artifact-viewer/fetch-vendor.sh >/dev/null )
+}
 viewer_ensure() { # $1=llm dir
     local ldir="$1" envf="$1/.env" host origin data
     [[ "$(dotenv_get "$envf" OMK_ARTIFACT_VIEWER)" == "1" ]] || return 0
@@ -1923,13 +1937,8 @@ viewer_ensure() { # $1=llm dir
     fi
     has docker && docker info >/dev/null 2>&1 || { log_warn "docker 를 쓸 수 없어 artifact-viewer 를 건너뜁니다"; return 0; }
     log_step "artifact-viewer"
-    data="${ARTIFACT_VIEWER_DATA_DIR:-}"
-    if [[ -z "${ARTIFACT_VIEWER_DATA_DIR+x}" ]]; then
-        data="$(node -e 'const fs = require("node:fs"); const { parseEnv } = require("node:util"); process.stdout.write(parseEnv(fs.readFileSync(process.argv[1], "utf8")).ARTIFACT_VIEWER_DATA_DIR || "")' "$envf")" || return 1
-    fi
-    [[ -n "$data" ]] || data="data/artifact-viewer"
-    case "$data" in /*) ;; *) data="$ldir/$data" ;; esac
-    ( cd "$ldir" && ARTIFACT_VIEWER_DATA_DIR="$data" bash infra/artifact-viewer/fetch-vendor.sh >/dev/null ) || { log_warn "artifact-viewer 라이브러리 준비 실패 — 건너뜁니다"; return 0; }
+    data="$(viewer_data_dir "$ldir")" || return 1
+    viewer_vendor_sync "$ldir" "$data" || { log_warn "artifact-viewer 라이브러리 준비 실패 — 건너뜁니다"; return 0; }
     ( cd "$ldir" && ARTIFACT_VIEWER_DATA_DIR="$data" ARTIFACT_VIEWER_PORT="$VIEWER_PORT" docker compose --env-file "$envf" -p openmake-artifact-viewer \
         -f infra/artifact-viewer/docker-compose.yml up -d >/dev/null ) || { log_warn "artifact-viewer 기동 실패 — 건너뜁니다"; return 0; }
     host="$(dotenv_get "$envf" OMK_HTTPS_HOST)"
@@ -1943,6 +1952,22 @@ viewer_ensure() { # $1=llm dir
     dotenv_set "$envf" ARTIFACT_VIEWER_ORIGIN "$origin"
     dotenv_ensure "$envf" ARTIFACT_VIEWER_SIGNING_KEY "$(gen_secret)"
     log_ok "artifact-viewer → $origin"
+}
+# 'omk env update' — 뷰어를 켠 환경(viewer_ensure 와 같은 판정)은 배포마다 vendor 를 새 소스에 맞춘다. bootstrap.js 는 백엔드
+# BOOTSTRAP_VERSION(?v=) 과 짝이고 라이브러리는 fetch-vendor.sh 의 고정 판이다 — 이미 맞으면 받지 않는다(네트워크 없음).
+# 실패는 다른 선택 기능처럼 경고만 하고 갱신을 계속한다: 앱은 이미 새 판으로 떴고, 받지 못한 라이브러리는 있던 파일이 남는다.
+# 컨테이너는 데이터 디렉토리를 그대로 읽으므로 재기동하지 않는다.
+viewer_vendor_refresh() { # $1=llm dir
+    local ldir="$1" data
+    [[ "$(dotenv_get "$ldir/.env" OMK_ARTIFACT_VIEWER)" == "1" ]] || return 0
+    [[ "$(llm_api_port "$ldir")" == "$VIEWER_API_PORT" ]] || return 0   # viewer_ensure 가 설치하지 않은 환경(경고는 설치 때 했다)
+    data="$(viewer_data_dir "$ldir")" || { log_warn "artifact-viewer 데이터 경로를 읽지 못해 vendor 를 맞추지 않았습니다 ($ldir/.env)"; return 0; }
+    if viewer_vendor_sync "$ldir" "$data"; then
+        log_ok "artifact-viewer vendor → $data/vendor"
+    else
+        log_warn "artifact-viewer vendor 를 맞추지 못했습니다 — 받지 못한 라이브러리는 있던 파일이 쓰입니다. 고친 뒤: cd '$ldir' && ARTIFACT_VIEWER_DATA_DIR='$data' bash infra/artifact-viewer/fetch-vendor.sh"
+    fi
+    return 0
 }
 
 # ── Discord 봇 (선택) ────────────────────────────────────────────────────────
@@ -2191,6 +2216,8 @@ cmd_env_update_unlocked() {
         local force=(); [[ $redeploy -eq 0 ]] || force=(--force)
         ( cd "$ldir" && ./openmake_llm.sh update --yes ${force[@]+"${force[@]}"} < /dev/null | cat ) || die "openmake_llm.sh update 실패 ($env)"
     fi
+    # 아티팩트 뷰어 — 방금 뜬 백엔드의 bootstrap.js 와 고정 라이브러리로 vendor 를 맞춘다(배포가 없었어도 확인, 맞으면 그대로).
+    viewer_vendor_refresh "$ldir"
     # 운영 프로필로 설치한 환경은 새 버전 프로필에 추가된 키를 덧붙인다(있는 값은 그대로).
     OPS_CHANGED=0
     [[ "$(dotenv_get "$ldir/.env" OMK_OPS_PROFILE)" != "1" ]] || ops_profile_apply "$ldir" "$env"

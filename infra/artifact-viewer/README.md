@@ -11,8 +11,9 @@ publish 된 artifact 를 **self-contained HTML** 로 export → **별도 오리�
 | `docker-compose.yml` | 하드닝 nginx(`read_only`/`cap_drop`/`no-new-privileges`), `:8088` 노출, data 디렉토리 read-only 서빙 |
 | `nginx.conf` | strict CSP 헤더(frame-ancestors 등) + `/a/<pubId>/` auth_request + `/vendor/` 공개 |
 | `vendor/bootstrap.js` | 데이터 아일랜드 → 종류별 렌더 (svg/mermaid/chart/react/markdown/csv/code) |
-| `fetch-vendor.sh` | 라이브러리(mermaid/chart/react/babel/marked) + bootstrap 을 `data/vendor` 에 준비 — marked 는 판·sha256 고정 |
-| `viewer-markdown.test.mjs` | 고정한 marked 로 markdown 을 그려 `~~두 개~~` 만 취소선인지, 고정 판·sha256 이 맞는지 확인 (`npm run test:infra`) |
+| `fetch-vendor.sh` | 라이브러리(mermaid/chart/react/babel/marked) + bootstrap 을 `data/vendor` 에 준비 — 라이브러리는 전부 판·sha256 고정, 이미 맞으면 받지 않음, `--check` 는 확인만 |
+| `fetch-vendor.test.mjs` | 고정 목록이 bootstrap.js 가 부르는 파일과 같은지, 맞으면 받지 않는지, 실패 때 있던 파일을 두고 bootstrap.js 는 맞추는지 (`npm run test:infra`) |
+| `viewer-markdown.test.mjs` | 고정한 marked 로 markdown 을 그려 `~~두 개~~` 만 취소선인지, marked 고정 판·sha256 이 devDependency 와 맞는지 확인 (`npm run test:infra`) |
 
 페이지별 `script-src`(해시 / `'self'` / react `'unsafe-eval'`)는 각 `index.html` 의 `<meta>` CSP 가
 전담하므로 nginx 는 종류별 분기가 필요 없다.
@@ -36,8 +37,10 @@ ARTIFACT_VIEWER_SIGNING_KEY=<운영 랜덤키>              # 미설정 시 JWT_
 # vendor 준비에도 그 경로를 전달한다(.env 파일 자체를 source 하지 않는다).
 # export ARTIFACT_VIEWER_DATA_DIR=/path/to/data
 
-# 1) 라이브러리 + bootstrap 준비 (1회 / 업데이트 시)
+# 1) 라이브러리 + bootstrap 준비 (1회 / 업데이트 시 — 고정 판이 이미 있으면 받지 않는다)
 bash infra/artifact-viewer/fetch-vendor.sh
+# 확인만 (받지도 쓰지도 않는다 — 고정 판·저장소 bootstrap.js 와 다르면 exit 1)
+bash infra/artifact-viewer/fetch-vendor.sh --check
 
 # 2) nginx 뷰어 컨테이너 기동
 docker --context colima-openmake compose --env-file .env -f infra/artifact-viewer/docker-compose.yml up -d  # macOS
@@ -51,13 +54,17 @@ docker --context colima-openmake compose --env-file .env -f infra/artifact-viewe
 curl -s -o /dev/null -w "%{http_code}\n" http://localhost:8088/vendor/bootstrap.js   # 200
 ```
 
-`omk env update` 는 vendor 를 다시 준비하지 않는다. `vendor/bootstrap.js` 나 고정한 라이브러리 판이
-바뀐 릴리스는 서버마다 1) 을 다시 실행해야 뷰어에 반영된다(컨테이너는 데이터 디렉토리를 그대로 읽으므로 재기동은
-필요 없다). bootstrap.js 를 고칠 때는 백엔드 `artifact-viewer-service.ts` 의 `BOOTSTRAP_VERSION` 도 올린다.
+`omk env update` 는 뷰어를 켠 환경(`.env` 의 `OMK_ARTIFACT_VIEWER=1`, 기본 인스턴스)에서 배포 뒤 1) 을
+돌려 vendor 를 새 소스에 맞춘다 — 고정 판이 그대로면 받지 않고(네트워크 없음) bootstrap.js 만 저장소와 맞춘다.
+받지 못하면 경고만 하고 갱신을 계속한다(그 라이브러리는 있던 파일이 남는다 — 경고에 나온 명령으로 다시 돌린다).
+컨테이너는 데이터 디렉토리를 그대로 읽으므로 재기동은 필요 없다. omk 밖에서 띄운 뷰어는 1) 을 직접 다시 실행한다.
+bootstrap.js 를 고칠 때는 백엔드 `artifact-viewer-service.ts` 의 `BOOTSTRAP_VERSION` 도 올린다.
 
-marked 는 `fetch-vendor.sh` 의 `MARKED_VERSION`·`MARKED_SHA256` 으로 고정한다. 올릴 때는 루트
-`package.json` 의 `devDependencies.marked` 를 같은 판으로 바꾸고 `npm run test:infra` 로 확인한다
-(16 부터 패키지 루트의 `marked.min.js` 가 없어 경로도 바뀐다).
+라이브러리는 `fetch-vendor.sh` 의 `*_VERSION`·`*_SHA256` 으로 고정한다. 올릴 때는 주소의 판과 sha256(npm 패키지 안
+그 파일의 sha256 — jsDelivr 가 만들어 주는 `.min.js` 처럼 패키지에 없는 파일은 쓰지 않는다)을 함께 바꾸고
+`npm run test:infra` 로 확인한다. `/vendor/*.js` 는 판 없는 이름이라 이미 본 브라우저에는 7일 캐시가 끝나야 새 판이
+닿는다. marked 는 루트 `package.json` 의 `devDependencies.marked` 도 같은 판으로 바꾼다(16 부터 패키지 루트의
+`marked.min.js` 가 없어 경로도 바뀐다).
 
 Docker 엔진을 옮긴 뒤에는 `docker inspect openmake-artifact-viewer` 의 `/srv`
 마운트 원본이 백엔드의 `ARTIFACT_VIEWER_DATA_DIR` 과 같은지 확인한다. 미설정 시
