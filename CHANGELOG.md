@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.161.9](https://github.com/openmake/openmake_llm/compare/v1.161.8...v1.161.9) (2026-12-04)
+
+
+### 🐛 버그 수정
+
+* **web:** 대화 조회가 실패하면 이전 대화로 되돌린다 ([1aa0395](https://github.com/openmake/openmake_llm/commit/1aa0395d50100cc25da2f8a7698a0e8fc0fe8236))
+
 ## [1.161.8](https://github.com/openmake/openmake_llm/compare/v1.161.7...v1.161.8) (2026-12-04)
 
 
