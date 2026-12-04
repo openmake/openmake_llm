@@ -446,6 +446,14 @@ router.post('/structured', optionalApiKey, optionalAuth, chatRateLimiter, asyncH
             res.status(429).json({ error: err.message, code: ErrorCodes.RATE_LIMITED });
             return;
         }
+        if (err instanceof QuotaUnavailableError) {
+            // 쿼터 저장소 장애(QUOTA_FAIL_MODE=closed) — 글로벌 errorHandler·SSE 와 같은 503 SERVICE_UNAVAILABLE.
+            // err.message 는 공개 문구(설정 이름 없음) — 원문(internalMessage)은 이 로그에만
+            logger.error(`[structured] 쿼터 저장소 장애 (fail-closed): ${err.internalMessage}`);
+            res.set('Retry-After', String(err.retryAfterSeconds));
+            res.status(503).json({ error: err.message, code: ErrorCodes.SERVICE_UNAVAILABLE });
+            return;
+        }
         // AppError(예: 422 스키마 검증 실패) 및 기타 — 직접 JSON 으로 매핑.
         const status = err instanceof AppError ? err.statusCode : 500;
         const code = err instanceof AppError && err.code ? err.code : 'STRUCTURED_ERROR';
