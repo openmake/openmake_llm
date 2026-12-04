@@ -7,7 +7,7 @@
  * raw HTML 은 렌더하지 않고(skipHtml), 링크는 라벨 텍스트만, 이미지는 제외 표시만 — 외부 리소스 자동 로드·클릭 이동이 없다.
  */
 import ReactMarkdown, { type Components } from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { GFM_REMARK_PLUGINS } from "@/lib/markdown-plugins";
 import { useTranslations } from "next-intl";
 import type { ConversationShareDocumentV1 } from "@openmake/shared-types";
 import { cn } from "@/lib/utils";
@@ -31,7 +31,7 @@ export function ConversationShareDocumentView({ document, className }: { documen
           <li key={i} className={cn("rounded-lg border border-border px-3 py-2", m.role === "user" ? "bg-surface-2" : "bg-surface")}>
             <p className="mb-1 text-xs font-medium text-muted">{m.role === "user" ? t("roleUser") : t("roleAssistant")}</p>
             <div className="prose prose-sm max-w-none break-words text-sm text-fg-2">
-              <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={components}>
+              <ReactMarkdown remarkPlugins={GFM_REMARK_PLUGINS} skipHtml components={components}>
                 {m.content}
               </ReactMarkdown>
             </div>
