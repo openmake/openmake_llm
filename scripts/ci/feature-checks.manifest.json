@@ -84,6 +84,8 @@
     "apps/api/src/services/chat-service/answer-verifier.test.ts": "어느 클라이언트도 verifyAnswer 를 보내지 않아(웹 메뉴는 이미 없고 iOS·CLI 도 보내지 않음) 쓰이지 않던 답변 검증(judge 1회 점검)을 서버·웹에서 지웠다 — 웹이 verifyAnswer 를 보내지 않는 것은 tests/web/chat-tools.test.tsx 가, 채팅 WS 경로는 sockets/__tests__/ws-chat-language.test.ts·ws-chat-session-continuity.test.ts 가 검증한다"
   },
   "deletedSources": {
+    "apps/api/src/services/chat-service/answer-verifier.ts": ["apps/api/src/sockets/__tests__/ws-chat-language.test.ts", "apps/api/src/sockets/__tests__/ws-chat-session-continuity.test.ts"],
+    "apps/api/src/prompts/answer-verification.ts": ["apps/api/src/sockets/__tests__/ws-chat-language.test.ts"],
     "apps/api/src/utils/json-parser.ts": ["apps/api/src/__tests__/keyword-router.test.ts", "apps/api/src/__tests__/query-classifier.test.ts"],
     "apps/api/src/addons/notebooklm/chat-integration.ts": ["apps/api/src/addon-host/__tests__/routes.test.ts"],
     "apps/api/src/addons/notebooklm/config.ts": ["apps/api/src/addon-host/__tests__/routes.test.ts"],
@@ -151,9 +153,7 @@
     "apps/api/src/services/extensions/shared-install.ts": ["apps/api/src/install/__tests__/service.test.ts", "apps/api/src/addons/extension-curation/__tests__/gallery-routes.test.ts"],
     "apps/api/src/tools/agent-ingest-tool.ts": ["apps/api/src/tools/__tests__/install-tool.test.ts"],
     "apps/api/src/tools/extension-ingest-tool.ts": ["apps/api/src/tools/__tests__/install-tool.test.ts"],
-    "apps/api/src/tools/git-ingest-tool.ts": ["apps/api/src/tools/__tests__/install-tool.test.ts"],
-    "apps/api/src/services/chat-service/answer-verifier.ts": ["apps/api/src/sockets/__tests__/ws-chat-language.test.ts", "apps/api/src/sockets/__tests__/ws-chat-session-continuity.test.ts"],
-    "apps/api/src/prompts/answer-verification.ts": ["apps/api/src/sockets/__tests__/ws-chat-language.test.ts"]
+    "apps/api/src/tools/git-ingest-tool.ts": ["apps/api/src/tools/__tests__/install-tool.test.ts"]
   },
   "fixedTests": {
     "packages/shared-types/src/developer-quickstart.ts": [
