@@ -9,7 +9,7 @@
  *  ③ 자가개선 메모리 사본에서도 그 사용자의 피드백이 빠진다
  *  ④ 계정 삭제 때 그 사용자의 파일을 디스크에서도 바로 지운다(다른 사용자·게스트 파일은 남는다)
  *  ⑤ 바로 지우기가 실패해도 삭제는 성공하고(링크는 404 deleted), 보존 스윕이 삭제 표시된 행의 파일을 뒤처리한다
- *  ⑥ 그 사용자가 공개 게시한 예약 리포트 디렉토리도 지운다 — 같은 slug 를 다른 사용자도 쓰면 남긴다
+ *  ⑥ 그 사용자가 공개 게시한 예약 리포트 디렉토리도 지운다 — slug 는 스케줄 하나만 쓴다(224 — 다른 사용자가 같은 slug 를 쓸 수 없다)
  *  ⑦ deleteUser 를 거치지 않고 사용자 행이 지워져도(직접 SQL) 산출물은 공개되지 않는다 · guest 표시 행은 소유자를 가질 수 없다
  */
 import { Pool } from 'pg';
@@ -182,16 +182,19 @@ describeOrSkip('UserManager.deleteUser — 생성 산출물·예약 리포트·�
         expect({ mine: onDisk(mine.fileName), live: onDisk(live.fileName) }).toEqual({ mine: false, live: true });
     });
 
-    it('⑥ 그 사용자가 공개 게시한 예약 리포트 디렉토리를 지운다 — 같은 slug 를 다른 사용자도 쓰면 남긴다', async () => {
-        const own = `own-${TAG}`, shared = `shared-${TAG}`, theirs = `theirs-${TAG}`;
+    it('⑥ 그 사용자가 공개 게시한 예약 리포트 디렉토리를 지운다 — slug 는 스케줄 하나만 써서 다른 사용자 게시본은 남는다', async () => {
+        const ownA = `own-a-${TAG}`, ownB = `own-b-${TAG}`, theirs = `theirs-${TAG}`;
         const schedule = (owner: string, slug: string) => mockPool.query(
             `INSERT INTO agent_task_schedules (id, user_id, goal, interval_seconds, next_run_at, publish_slug) VALUES ($1, $2, 'g', 3600, NOW(), $3)`,
             [`sch-${randomUUID()}`, owner, slug]);
-        await schedule(ids.report, own);
-        await schedule(ids.report, shared);
-        await schedule(ids.reportOther, shared);
+        await schedule(ids.report, ownA);
+        await schedule(ids.report, ownB);
         await schedule(ids.reportOther, theirs);
-        for (const slug of [own, shared, theirs]) {
+        // 다른 사용자는 같은 slug(대소문자만 다른 것 포함)를 쓸 수 없다(224) — 그래서 삭제는 다른 스케줄을 확인하지 않고 지운다
+        for (const slug of [ownA, ownA.toUpperCase()]) {
+            await expect(schedule(ids.reportOther, slug)).rejects.toMatchObject({ code: '23505', constraint: 'uq_agent_task_schedules_publish_slug' });
+        }
+        for (const slug of [ownA, ownB, theirs]) {
             fs.mkdirSync(path.join(PUBLISH_DIR, slug), { recursive: true });
             fs.writeFileSync(path.join(PUBLISH_DIR, slug, 'latest.html'), `<p>${slug}</p>`);
         }
@@ -199,14 +202,14 @@ describeOrSkip('UserManager.deleteUser — 생성 산출물·예약 리포트·�
         expect(await getUserManager().deleteUser(ids.report)).toBe(true);
 
         expect({
-            own: fs.existsSync(path.join(PUBLISH_DIR, own)),
-            shared: fs.existsSync(path.join(PUBLISH_DIR, shared, 'latest.html')),
+            ownA: fs.existsSync(path.join(PUBLISH_DIR, ownA)),
+            ownB: fs.existsSync(path.join(PUBLISH_DIR, ownB)),
             theirs: fs.existsSync(path.join(PUBLISH_DIR, theirs, 'latest.html')),
-        }).toEqual({ own: false, shared: true, theirs: true });
+        }).toEqual({ ownA: false, ownB: false, theirs: true });
         // 스케줄 행은 사용자 행과 함께 CASCADE 로 지워졌다 — 남은 건 다른 사용자 것뿐
         const left = await mockPool.query(
-            `SELECT user_id, publish_slug FROM agent_task_schedules WHERE publish_slug = ANY($1::text[]) ORDER BY publish_slug`, [[own, shared, theirs]]);
-        expect(left.rows).toEqual([{ user_id: ids.reportOther, publish_slug: shared }, { user_id: ids.reportOther, publish_slug: theirs }]);
+            `SELECT user_id, publish_slug FROM agent_task_schedules WHERE lower(publish_slug) = ANY($1::text[]) ORDER BY publish_slug`, [[ownA, ownB, theirs]]);
+        expect(left.rows).toEqual([{ user_id: ids.reportOther, publish_slug: theirs }]);
     });
 
     it('⑦ deleteUser 를 거치지 않고 사용자 행이 지워져도 산출물은 공개되지 않는다 · guest 표시 행은 소유자를 가질 수 없다', async () => {

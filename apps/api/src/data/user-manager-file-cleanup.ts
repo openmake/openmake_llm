@@ -20,7 +20,7 @@ const logger = createLogger('UserManager');
 export interface DeletedUserFiles {
     /** 삭제 표시한 생성 산출물 파일명 */
     artifactFiles: string[];
-    /** 지울 예약 리포트 게시 slug — 다른 스케줄도 쓰는 slug 는 빠져 있다 */
+    /** 지울 예약 리포트 게시 slug — slug 는 스케줄 하나만 쓴다(224) */
     publishSlugs: string[];
 }
 
@@ -32,14 +32,10 @@ export async function collectDeletedUserFiles(client: PoolClient, userId: string
         'UPDATE generated_artifacts SET deleted_at = NOW() WHERE owner_user_id = $1 AND deleted_at IS NULL RETURNING file_name',
         [userId],
     );
-    // 예약 리포트 게시본 — publish_slug 는 유일하지 않다. 다른 사용자(또는 소유자 없는) 스케줄이 같은 slug 를 쓰면
-    // 그 디렉토리는 그쪽 게시본이기도 해서 남긴다.
+    // 예약 리포트 게시본 — slug 는 스케줄 하나만 쓴다(224, 대소문자 무시 유일 인덱스) — 그 사용자 스케줄의 slug 디렉토리는
+    // 그 사용자 것뿐이다.
     const slugs = await client.query<{ publish_slug: string }>(
-        `SELECT DISTINCT s.publish_slug FROM agent_task_schedules s
-          WHERE s.user_id = $1 AND s.publish_slug IS NOT NULL
-            AND NOT EXISTS (
-                SELECT 1 FROM agent_task_schedules o WHERE o.publish_slug = s.publish_slug AND o.user_id IS DISTINCT FROM $1
-            )`,
+        'SELECT publish_slug FROM agent_task_schedules WHERE user_id = $1 AND publish_slug IS NOT NULL',
         [userId],
     );
     return { artifactFiles: artifacts.rows.map((r) => r.file_name), publishSlugs: slugs.rows.map((r) => r.publish_slug) };
