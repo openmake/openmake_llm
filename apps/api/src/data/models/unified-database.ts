@@ -72,7 +72,7 @@ export { _API_KEY_LIMITS as API_KEY_LIMITS };
  *
  * @class UnifiedDatabase
  * @description
- * - 서버 시작 시 스키마 자동 초기화 (SQL 파일 또는 LEGACY_SCHEMA 폴백)
+ * - 서버 시작 시 스키마 자동 초기화 (baseline SQL 파일 — 없으면 Fail-Fast)
  * - pg Pool 기반 커넥션 풀링 (statement_timeout: 30s, idle_timeout: 30s)
  * - 7개 Repository 위임: User, Conversation, Memory, Research, ApiKey, Audit, External
  * - withRetry 래퍼를 통한 일시적 연결 오류 자동 재시도
