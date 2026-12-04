@@ -247,7 +247,9 @@ export default function HistoryPage() {
 
   // 대화 클릭 → 해당 세션 메시지 로드 + 채팅 화면으로 전환.
   const openSession = async (sid: string) => {
-    if (await openChatSession(sid)) router.push("/");
+    const result = await openChatSession(sid);
+    if (result === "failed") window.alert(tChat("openSessionFailed"));
+    else if (result === "opened") router.push("/");
   };
 
   useEffect(() => {

@@ -16,10 +16,24 @@ interface LoadedMessage {
 
 let latestLoad = 0;
 
-/** Load a saved conversation. Callers navigate only if the selection is still current. */
-export async function openChatSession(sessionId: string): Promise<boolean> {
+/**
+ * - `opened`: the conversation is now shown; callers may navigate to the chat.
+ * - `superseded`: a newer selection or New Chat took over while loading; do nothing.
+ * - `failed`: the lookup failed and the previous conversation was put back; tell the user.
+ */
+export type OpenChatSessionResult = "opened" | "superseded" | "failed";
+
+/** Load a saved conversation. Callers navigate only on `opened`. */
+export async function openChatSession(sessionId: string): Promise<OpenChatSessionResult> {
   const load = ++latestLoad;
-  const { chatEpoch, setArtifacts, setCurrentSessionId, clearContextRefs, setChatHistory } = useAppStore.getState();
+  const before = useAppStore.getState();
+  const { chatEpoch, setArtifacts, setCurrentSessionId, clearContextRefs, setChatHistory } = before;
+  const previous = {
+    currentSessionId: before.currentSessionId,
+    artifacts: before.artifacts,
+    activeArtifactId: before.activeArtifactId,
+    contextRefs: before.contextRefs,
+  };
   setArtifacts([]);
   setCurrentSessionId(sessionId);
   clearContextRefs();
@@ -31,25 +45,29 @@ export async function openChatSession(sessionId: string): Promise<boolean> {
     );
     messages = response?.data?.messages ?? [];
   } catch {
-    // Keep the current behavior on a failed lookup.
+    // Handled below as a failed lookup.
   }
 
   const current = useAppStore.getState();
-  if (load !== latestLoad || chatEpoch !== current.chatEpoch || sessionId !== current.currentSessionId) return false;
-  if (messages) {
-    const history = messages
-      .filter((message) => message.role === "user" || message.role === "assistant" || message.role === "system")
-      .map((message) => ({
-        role: message.role as ChatRole,
-        content: message.content,
-        images: message.images,
-        reasoning: message.thinking || undefined,
-        reasoningSummary: message.reasoningSummary || undefined,
-        ...(message.sources?.length ? { sources: message.sources } : {}),
-        ...(message.role === "assistant" && message.model ? { servedModel: message.model } : {}),
-        dbId: message.id !== undefined ? String(message.id) : undefined,
-      }));
-    setChatHistory(() => history);
+  if (load !== latestLoad || chatEpoch !== current.chatEpoch || sessionId !== current.currentSessionId) return "superseded";
+  if (!messages) {
+    // The screen still shows the previous conversation. Keeping the new session id would send that
+    // conversation's history under this session on the next message, so switch back to it.
+    useAppStore.setState(previous);
+    return "failed";
   }
-  return true;
+  const history = messages
+    .filter((message) => message.role === "user" || message.role === "assistant" || message.role === "system")
+    .map((message) => ({
+      role: message.role as ChatRole,
+      content: message.content,
+      images: message.images,
+      reasoning: message.thinking || undefined,
+      reasoningSummary: message.reasoningSummary || undefined,
+      ...(message.sources?.length ? { sources: message.sources } : {}),
+      ...(message.role === "assistant" && message.model ? { servedModel: message.model } : {}),
+      dbId: message.id !== undefined ? String(message.id) : undefined,
+    }));
+  setChatHistory(() => history);
+  return "opened";
 }

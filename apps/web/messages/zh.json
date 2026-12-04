@@ -561,6 +561,7 @@
       "done": "回答已完成"
     },
     "jumpToLatest": "回到最新",
+    "openSessionFailed": "无法加载此对话，请稍后重试。",
     "toolCards": {
       "label": "工具调用",
       "running": "运行中",

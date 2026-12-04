@@ -561,6 +561,7 @@
       "done": "Response complete"
     },
     "jumpToLatest": "Jump to latest",
+    "openSessionFailed": "Couldn't load this conversation. Please try again in a moment.",
     "toolCards": {
       "label": "Tool calls",
       "running": "Running",
