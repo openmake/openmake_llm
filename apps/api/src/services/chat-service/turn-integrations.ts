@@ -35,8 +35,11 @@ export interface ContributedOrchestrationTool {
     name: string;
     detectIntent(message: string): boolean;
     buildTool(): import('../../llm/types').ToolDefinition;
-    /** 배정 가이드의 한 절 — "<도구> 은 ~할 때" (여러 도구의 절을 이어 한 문장으로 만든다) */
-    promptGuideClause: string;
+    /**
+     * 배정 가이드의 한 절 — 지시문 언어별(한국어 외 판정 언어는 en). 여러 도구의 절을 이어 한 문장으로 만든다.
+     * ko 는 "<도구> 은 ~할 때", en 은 "Use …" 뒤에 이어지는 "<tool> to/when …" 꼴.
+     */
+    promptGuideClause: Readonly<Record<import('../../prompts/chat-turn-directives').ChatDirectiveLocale, string>>;
     /** 노출 로그 문구 */
     exposureLog: string;
     /** 실패는 'Error: …' 문자열로 돌려준다(채팅 루프를 죽이지 않는다) */
