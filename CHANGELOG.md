@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.161.8](https://github.com/openmake/openmake_llm/compare/v1.161.7...v1.161.8) (2026-12-04)
+
+
+### 🐛 버그 수정
+
+* **addon-host:** 내장 add-on 매니페스트의 components.skills 를 거절한다 ([36dadfb](https://github.com/openmake/openmake_llm/commit/36dadfbdd75ad790b7e5ed9cb7473367f48a90f5))
+
+
+### ♻️ 리팩터링
+
+* **agents:** CustomAgentBuilder 의 호출처 없는 메서드를 지운다 ([528f5aa](https://github.com/openmake/openmake_llm/commit/528f5aa052725953be90faf2b587bf336a69fe87))
+* **agents:** 쓰이지 않는 에이전트 프롬프트 파일 폴백과 prompts/*.md 19개를 지운다 ([3557358](https://github.com/openmake/openmake_llm/commit/3557358b7f92aa9223e3291ab0cf44e02f2f2a6c))
+
 ## [1.161.7](https://github.com/openmake/openmake_llm/compare/v1.161.6...v1.161.7) (2026-12-03)
 
 
