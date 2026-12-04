@@ -41,6 +41,7 @@ export async function seedBaseSkills(signal?: AbortSignal): Promise<void> {
                 content: GENERAL_AGENT_SKILL_CONTENT,
                 category: 'general',
                 isPublic: true,
+                // 옛 파일 위치를 적은 저장값(agent_skills.source_path) — 그 파일은 지워졌고 본문은 GENERAL_AGENT_SKILL_CONTENT 다.
                 sourcePath: 'agents/prompts/general-agent.md',
             });
 

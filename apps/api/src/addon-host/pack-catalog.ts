@@ -11,7 +11,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { z } from 'zod';
 import { builtinAddonIds, builtinAddonDir, isBuiltinAddonEnabled } from './builtin-registry';
-import { addonManifestSchema } from './manifest';
+import { builtinAddonManifestSchema } from './manifest';
 
 const catalogTemplateSchema = z.object({
     id: z.string().min(1).max(120),
@@ -51,7 +51,7 @@ export function loadPackCatalog(id: string): PackCatalogTemplate[] {
     const cached = cache.get(id);
     if (cached) return cached;
     const dir = builtinAddonDir(id);
-    const manifest = addonManifestSchema.parse(JSON.parse(fs.readFileSync(path.join(dir, 'openmake-addon.json'), 'utf-8')));
+    const manifest = builtinAddonManifestSchema.parse(JSON.parse(fs.readFileSync(path.join(dir, 'openmake-addon.json'), 'utf-8')));
     const rel = manifest.components.mcpCatalog;
     const templates = rel ? z.array(catalogTemplateSchema).parse(JSON.parse(fs.readFileSync(path.join(dir, rel), 'utf-8'))) : [];
     cache.set(id, templates);

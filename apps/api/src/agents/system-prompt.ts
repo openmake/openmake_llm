@@ -3,17 +3,17 @@
  * 시스템 프롬프트 생성 모듈
  * ============================================================
  *
- * 에이전트 선택 결과에 따른 시스템 프롬프트를 생성한다.
- * 스킬 주입 우선순위:
- *   1. DB 스킬 (agent_skills 테이블) - skill-seeder로 자동 등록된 전문 지침
- *   2. 파일 기반 프롬프트 (prompts/{category}/{id}.md) - DB 스킬 없을 때 폴백
+ * 에이전트 선택 결과에 따른 시스템 프롬프트를 생성한다. 구성:
+ *   1. 머리말 — 에이전트 정의의 이름·설명·키워드 + 언어 규칙
+ *   2. 그 에이전트·카테고리에 배정된 스킬 — 스킬 런타임 포트(manifest, 없으면 legacy agent_skills).
+ *      `general` 의 본문은 스킬 시더가 시드·배정하는 시스템 스킬(`system-skill-general`)이다.
  *
- * DB 스킬이 존재하면 파일 기반 로딩을 건너뛰어 콘텐츠 중복을 방지한다.
+ * 에이전트 정의(add-on `components.agents` 포함)에는 본문 필드가 없고 내장 add-on 은 스킬을 싣지 않는다 —
+ * 배정된 스킬이 없는 에이전트는 머리말만 받는다(스킬 런타임이 꺼지면 `general` 도). 종전의 파일 폴백
+ * (`agents/prompts/{id}.md`)은 걸리는 파일이 없어(`general.md` 없음, dist 에 `.md` 미복사) 파일과 함께 없앴다.
  *
  * @module agents/system-prompt
  */
-import * as fs from 'fs';
-import * as path from 'path';
 import { AgentSelection, AgentPhase } from './types';
 import { AGENTS } from './agent-data';
 import { createLogger } from '../utils/logger';
@@ -36,7 +36,6 @@ interface AgentPromptTemplate {
     workingOn: string;
     guidelines: string;
     guidelineItems: [string, string, string];
-    detailGuidance: string;
 }
 
 const AGENT_PROMPT_TEMPLATES: Record<PromptLanguageCode, AgentPromptTemplate> = {
@@ -49,8 +48,7 @@ const AGENT_PROMPT_TEMPLATES: Record<PromptLanguageCode, AgentPromptTemplate> = 
             '전문 분야에 맞는 정확하고 실용적인 답변을 제공합니다.',
             '구체적인 예시와 함께 설명합니다.',
             '필요한 경우 추가 질문을 통해 요구사항을 명확히 합니다.'
-        ],
-        detailGuidance: '상세 지침'
+        ]
     },
     en: {
         role: 'Role',
@@ -61,8 +59,7 @@ const AGENT_PROMPT_TEMPLATES: Record<PromptLanguageCode, AgentPromptTemplate> = 
             'Provide accurate and practical answers aligned with your specialty.',
             'Explain with concrete examples whenever helpful.',
             'When needed, ask follow-up questions to clarify requirements.'
-        ],
-        detailGuidance: 'Detailed Instructions'
+        ]
     },
     ja: {
         role: '役割',
@@ -73,8 +70,7 @@ const AGENT_PROMPT_TEMPLATES: Record<PromptLanguageCode, AgentPromptTemplate> = 
             '専門分野に沿った正確で実用的な回答を提供してください。',
             '必要に応じて、具体例を添えて説明してください。',
             '必要な場合は、追加質問で要件を明確にしてください。'
-        ],
-        detailGuidance: '詳細ガイド'
+        ]
     },
     zh: {
         role: '角色',
@@ -85,8 +81,7 @@ const AGENT_PROMPT_TEMPLATES: Record<PromptLanguageCode, AgentPromptTemplate> = 
             '提供符合专业领域的准确且实用的回答。',
             '在有帮助时，结合具体示例进行说明。',
             '在必要时，通过补充提问明确需求。'
-        ],
-        detailGuidance: '详细说明'
+        ]
     },
     es: {
         role: 'Rol',
@@ -97,8 +92,7 @@ const AGENT_PROMPT_TEMPLATES: Record<PromptLanguageCode, AgentPromptTemplate> = 
             'Proporcione respuestas precisas y prácticas, acordes con su especialidad.',
             'Explique con ejemplos concretos cuando sea útil.',
             'Si es necesario, formule preguntas de seguimiento para aclarar los requisitos.'
-        ],
-        detailGuidance: 'Instrucciones Detalladas'
+        ]
     },
     de: {
         role: 'Rolle',
@@ -109,8 +103,7 @@ const AGENT_PROMPT_TEMPLATES: Record<PromptLanguageCode, AgentPromptTemplate> = 
             'Geben Sie prazise und praxisnahe Antworten im Rahmen Ihres Fachgebiets.',
             'Erlautern Sie Inhalte bei Bedarf mit konkreten Beispielen.',
             'Stellen Sie bei Bedarf Ruckfragen, um Anforderungen zu klaren.'
-        ],
-        detailGuidance: 'Detaillierte Hinweise'
+        ]
     },
     fr: {
         role: 'Rôle',
@@ -121,8 +114,7 @@ const AGENT_PROMPT_TEMPLATES: Record<PromptLanguageCode, AgentPromptTemplate> = 
             'Fournissez des réponses précises et pratiques dans votre domaine d\'expertise.',
             'Expliquez avec des exemples concrets lorsque c\'est utile.',
             'Si nécessaire, posez des questions de suivi pour clarifier les exigences.'
-        ],
-        detailGuidance: 'Instructions détaillées'
+        ]
     }
 };
 
@@ -204,10 +196,7 @@ function applyPromptPlaceholders(template: string, values: Record<string, string
 /**
  * 에이전트 선택 결과에 따른 시스템 프롬프트 생성
  *
- * 스킬 주입 우선순위:
- * 1. DB 스킬 (skill-seeder로 자동 등록된 전문 지침) - 있으면 파일 로딩 생략
- * 2. 파일 기반 프롬프트 (DB 스킬 없을 때 폴백)
- *    - 루트 폴더: prompts/{agent-id}.md (폴백 - 하위 호환성)
+ * 머리말 뒤에 그 에이전트·카테고리에 배정된 스킬을 붙인다(구성은 모듈 머리 주석).
  *
  * @param selection - routeToAgent() 결과의 에이전트 선택 정보
  * @param userId - 사용자 ID (개인 스킬 포함 여부 결정)
@@ -245,17 +234,15 @@ ${applyPromptPlaceholders(promptTemplate.workingOn, { phase: getPhaseLabel(selec
 
     let result = basePrompt;
 
-    // 1. DB 스킬 주입 시도 (최우선)
+    // 1. DB 스킬 주입
     //    1a. manifest 모델 (021 마이그레이션) 우선 — Anthropic Skills 동형
     //    1b. legacy agent_skills fallback — manifest 미사용/미적용 환경 호환
-    let hasDbSkills = false;
     const skillNames: string[] = [];
     try {
         // 상한을 넘는 턴은 후보 목록만 싣고 모델이 load_skill 로 고른다 (load_skill 노출 시)
         const manifest = await getSkillRuntime().buildManifestPrompt(agent.id, userId, agent.category, query, { offerOnOverflow: getSkillRuntime().isOfferEnabled() });
         if (manifest) {
             result += manifest.prompt;
-            hasDbSkills = true;
             // 주입된 스킬 이름을 반드시 돌려준다 — 종전에는 여기서 이름을 버려 호출부의
             // onSkillsActivated 가 한 번도 호출되지 않았다(프론트 "스킬 활성화" 미표시).
             skillNames.push(...manifest.skillNames);
@@ -268,7 +255,6 @@ ${applyPromptPlaceholders(promptTemplate.workingOn, { phase: getPhaseLabel(selec
                 const skillPrompt = await getSkillRuntime().buildSkillPrompt(agent.id, userId, agent.category);
                 if (skillPrompt) {
                     result += skillPrompt;
-                    hasDbSkills = true;
                     logger.info(`DB 스킬 (legacy) 주입됨: ${agent.name} (${agent.id}) [${skillNames.join(', ')}]`);
                 }
             }
@@ -277,26 +263,7 @@ ${applyPromptPlaceholders(promptTemplate.workingOn, { phase: getPhaseLabel(selec
         logger.warn(`DB 스킬 주입 실패: ${agent.name}`, e);
     }
 
-    // 2. 파일 기반 프롬프트 로딩 (DB 스킬 없을 때만 - 중복 방지)
-    if (!hasDbSkills) {
-        // 루트 폴더 프롬프트 (폴백 - 하위 호환성). add-on 이 싣는 에이전트의 본문은 그 팩의 스킬로만 온다.
-        const rootPath = path.join(__dirname, 'prompts', `${agent.id}.md`);
-        const promptPath = fs.existsSync(rootPath) ? rootPath : '';
-
-        try {
-            if (promptPath && fs.existsSync(promptPath)) {
-                const customPrompt = fs.readFileSync(promptPath, 'utf-8');
-                if (customPrompt) {
-                    result += `\n\n## ${promptTemplate.detailGuidance}\n${customPrompt}`;
-                    logger.info(`파일 프롬프트 로드 성공: ${agent.name} (${promptPath})`);
-                }
-            }
-        } catch (e) {
-            logger.warn(`파일 프롬프트 로드 실패: ${agent.name}`, e);
-        }
-    }
-
-    // 3. Harness 자가개선 주입 (flag OFF 기본) — 관리자 승인된 개선 지침만 just-in-time 으로 추가.
+    // 2. Harness 자가개선 주입 (flag OFF 기본) — 관리자 승인된 개선 지침만 just-in-time 으로 추가.
     if (AGENT_IMPROVEMENT_INJECTION_ENABLED) {
         try {
             const { getAgentLearningSystem } = await import('./learning');
