@@ -80,7 +80,8 @@
     "apps/api/src/agents/git-ingest/__tests__/plugin-agent-approval.test.ts": "설치 체계 재설계(주소 → 계획 → 확인 → 적용)로 옛 설치 경로를 지우며 함께 삭제 — 에이전트 승인은 apps/api/src/__tests__/data/install-apply.db.test.ts 와 apps/api/src/__tests__/data/repositories/extension-agent-approval-lifecycle.db.test.ts 가 검증한다",
     "apps/api/src/data/repositories/__tests__/custom-agent-repository.test.ts": "설치 체계 재설계(주소 → 계획 → 확인 → 적용)로 옛 설치 경로를 지우며 함께 삭제 — custom_agents 초안 저장소를 없앴다. 에이전트 저장은 apps/api/src/__tests__/data/install-apply.db.test.ts 가 검증한다",
     "apps/api/src/data/repositories/__tests__/extension-approval-carryover.test.ts": "설치 체계 재설계(주소 → 계획 → 확인 → 적용)로 옛 설치 경로를 지우며 함께 삭제 — 업데이트 때 사용 상태 이어받기는 apps/api/src/__tests__/data/install-apply.db.test.ts 가 검증한다",
-    "tests/e2e/mcp-server-ingest.spec.ts": "없어진 구 웹 화면(#mcp-import-from-git-btn)을 누르던 시나리오라 실행되지 않았다 — 설치 흐름은 apps/api/src/__tests__/install.routes.test.ts 와 tests/web/install-flow.test.tsx 가 검증한다"
+    "tests/e2e/mcp-server-ingest.spec.ts": "없어진 구 웹 화면(#mcp-import-from-git-btn)을 누르던 시나리오라 실행되지 않았다 — 설치 흐름은 apps/api/src/__tests__/install.routes.test.ts 와 tests/web/install-flow.test.tsx 가 검증한다",
+    "apps/api/src/services/chat-service/answer-verifier.test.ts": "어느 클라이언트도 verifyAnswer 를 보내지 않아(웹 메뉴는 이미 없고 iOS·CLI 도 보내지 않음) 쓰이지 않던 답변 검증(judge 1회 점검)을 서버·웹에서 지웠다 — 웹이 verifyAnswer 를 보내지 않는 것은 tests/web/chat-tools.test.tsx 가, 채팅 WS 경로는 sockets/__tests__/ws-chat-language.test.ts·ws-chat-session-continuity.test.ts 가 검증한다"
   },
   "deletedSources": {
     "apps/api/src/utils/json-parser.ts": ["apps/api/src/__tests__/keyword-router.test.ts", "apps/api/src/__tests__/query-classifier.test.ts"],
@@ -150,7 +151,9 @@
     "apps/api/src/services/extensions/shared-install.ts": ["apps/api/src/install/__tests__/service.test.ts", "apps/api/src/addons/extension-curation/__tests__/gallery-routes.test.ts"],
     "apps/api/src/tools/agent-ingest-tool.ts": ["apps/api/src/tools/__tests__/install-tool.test.ts"],
     "apps/api/src/tools/extension-ingest-tool.ts": ["apps/api/src/tools/__tests__/install-tool.test.ts"],
-    "apps/api/src/tools/git-ingest-tool.ts": ["apps/api/src/tools/__tests__/install-tool.test.ts"]
+    "apps/api/src/tools/git-ingest-tool.ts": ["apps/api/src/tools/__tests__/install-tool.test.ts"],
+    "apps/api/src/services/chat-service/answer-verifier.ts": ["apps/api/src/sockets/__tests__/ws-chat-language.test.ts", "apps/api/src/sockets/__tests__/ws-chat-session-continuity.test.ts"],
+    "apps/api/src/prompts/answer-verification.ts": ["apps/api/src/sockets/__tests__/ws-chat-language.test.ts"]
   },
   "fixedTests": {
     "packages/shared-types/src/developer-quickstart.ts": [

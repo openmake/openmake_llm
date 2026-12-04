@@ -545,9 +545,6 @@
       "UPSTREAM_ERROR": "上游错误",
       "UPSTREAM_TIMEOUT": "响应超时"
     },
-    "verification": {
-      "title": "验证发现的问题"
-    },
     "branchHere": "从此处分支",
     "branchFailed": "分支失败：{error}",
     "citation": {

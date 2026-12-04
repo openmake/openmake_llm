@@ -33,7 +33,6 @@ jest.mock('../../chat/slash-command', () => ({
     applySlashCommand: async (m: string) => m, mergeActivatedSkillNames: (a: string[]) => a, languageDetectionInput: (r: string) => r,
 }));
 jest.mock('../../chat/model-selector', () => ({ selectOptimalModel: async () => ({ model: 'm1', reason: '' }) }));
-jest.mock('../../services/chat-service/answer-verifier', () => ({ dispatchAnswerVerification: () => undefined }));
 jest.mock('../../data/conversation-debug-queue', () => ({
     enqueueDebugCapture: (...a: unknown[]) => mockEnqueueDebugCapture(...a), DEBUG_QUEUE_TTL_MS: { 'auto-error': 1 },
 }));

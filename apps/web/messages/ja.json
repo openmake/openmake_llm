@@ -545,9 +545,6 @@
       "UPSTREAM_ERROR": "アップストリームエラー",
       "UPSTREAM_TIMEOUT": "応答タイムアウト"
     },
-    "verification": {
-      "title": "検証で指摘された点"
-    },
     "branchHere": "ここから分岐",
     "branchFailed": "分岐に失敗: {error}",
     "citation": {
