@@ -172,32 +172,9 @@ CREATE TABLE IF NOT EXISTS agent_usage_logs (
     error_message TEXT
 );
 
-CREATE TABLE IF NOT EXISTS custom_agents (
-    id TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    description TEXT,
-    system_prompt TEXT NOT NULL,
-    keywords JSONB,
-    category TEXT,
-    emoji TEXT DEFAULT '\uD83E\uDD16',
-    temperature REAL,
-    max_tokens INTEGER,
-    created_by TEXT REFERENCES users(id) ON DELETE CASCADE,
-    enabled BOOLEAN DEFAULT TRUE,
-    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('draft','active','archived')),
-    manifest_meta JSONB,
-    created_at TIMESTAMPTZ DEFAULT NOW(),
-    updated_at TIMESTAMPTZ DEFAULT NOW()
-);
-
-CREATE INDEX IF NOT EXISTS idx_custom_agents_status_created_by
-    ON custom_agents (status, created_by)
-    WHERE status = 'draft';
-
--- custom_agents 이후에 정의하여 FK 참조 가능
 CREATE TABLE IF NOT EXISTS agent_feedback (
     id TEXT PRIMARY KEY,
-    agent_id TEXT NOT NULL REFERENCES custom_agents(id) ON DELETE CASCADE,
+    agent_id TEXT NOT NULL,
     user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
     rating INTEGER NOT NULL CHECK (rating >= 1 AND rating <= 5),
     comment TEXT,
