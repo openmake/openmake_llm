@@ -1,7 +1,9 @@
 /**
  * 사용자 메시지 첨부 이미지 저장(225) — 실제 Postgres + 실제 파일 시스템.
  * TEST_DATABASE_URL 이 없으면 skip 한다(로컬 본 DB·운영에 붙지 않는다 — 일회용 컨테이너 전용).
- * 일회용 스키마를 만들고 search_path 로 가린 뒤 끝나면 지운다. 이미지 루트는 임시 디렉토리(CHAT_MESSAGE_IMAGES_DIR).
+ * 일회용 스키마에 users·conversation_sessions·conversation_messages 를 만들어 search_path 앞에 두고(다른 테스트 행과 섞이지 않게)
+ * 끝나면 지운다. 그 밖의 표(계정 삭제가 정리하는 표들)는 뒤의 public — scripts/setup-test-db.sh 가 적재한 전체 스키마 — 로 간다.
+ * 이미지 루트는 임시 디렉토리(CHAT_MESSAGE_IMAGES_DIR).
  *
  *  ① 저장: 파일로 쓰고 행엔 메타만, 조회는 같은 출처 경로   ② 익명 세션·저장 형식 아님은 저장 안 함   ③ 같은 행에 두 번 저장 안 함
  *  ④ 라우트: 소유자·관리자만, 응답 헤더, 404 들          ⑤ 대화 삭제·전체 삭제·보존 정리         ⑥ 계정 삭제
@@ -63,13 +65,6 @@ const PNG_DATA_URL = `data:image/png;base64,${PNG_B64}`;
 const JPEG_BYTES = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0xff, 0xd9]);
 const SVG_DATA_URL = `data:image/svg+xml;base64,${Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>').toString('base64')}`;
 
-/** deleteUser 가 정리하는 표 — 조건 열만 둔다(conversation_sessions 는 아래에서 실제 모양으로) */
-const CLEANUP_TABLES: Array<[string, string]> = [
-    ['user_memories', 'user_id'], ['model_assignments', 'scope'],
-    ['orchestrator_runs', 'user_id'], ['orchestrator_jobs', 'user_id'], ['external_connections', 'user_id'],
-    ['user_api_keys', 'user_id'], ['message_feedback', 'user_id'], ['research_sessions', 'user_id'],
-];
-
 const asUser = (id: string, role = 'user') => JSON.stringify({ id, role });
 
 describeOrSkip('메시지 첨부 이미지 저장(225) — 일회용 스키마 + 임시 디렉토리', () => {
@@ -118,9 +113,8 @@ describeOrSkip('메시지 첨부 이미지 저장(225) — 일회용 스키마 +
             thinking TEXT, reasoning_summary TEXT, tokens INTEGER, response_time_ms INTEGER, created_at TIMESTAMPTZ DEFAULT NOW(),
             client_message_id TEXT, sources JSONB)`);
         await admin.query(`CREATE UNIQUE INDEX ON ${SCHEMA}.conversation_messages (session_id, client_message_id, role) WHERE client_message_id IS NOT NULL`);
-        for (const [table, col] of CLEANUP_TABLES) await admin.query(`CREATE TABLE ${SCHEMA}.${table} (${col} TEXT)`);
 
-        pool = new Pool({ connectionString: CONN, max: 4, options: `-c search_path=${SCHEMA}` });
+        pool = new Pool({ connectionString: CONN, max: 4, options: `-c search_path=${SCHEMA},public` });
         (getPool as jest.Mock).mockReturnValue(pool);
         // 225 — 두 번 적용해도 같다(멱등, ⑪)
         const migration = fs.readFileSync(path.resolve(__dirname, '../../../../../db/migrations/225_conversation_message_images.sql'), 'utf8');
