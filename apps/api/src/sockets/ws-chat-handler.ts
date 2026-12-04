@@ -9,7 +9,6 @@ import { collectContextRefs, collectTurnContexts } from '../services/chat-servic
 import * as crypto from 'crypto';
 import { ClusterManager } from '../cluster/manager';
 import { selectOptimalModel } from '../chat/model-selector';
-import { dispatchAnswerVerification } from '../services/chat-service/answer-verifier';
 import { resolveCleanedContent } from './ws-chat-completion';
 import { ChatRequestHandler } from '../chat/request-handler';
 import { claimClientRequestShared } from '../chat/request-idempotency';
@@ -430,17 +429,6 @@ export async function handleChatMessage(
             metrics: { tokensPerSec, tokenCount },
             ...(cleanedContent !== undefined ? { cleanedContent } : {}),
             ...(result.taskSuggestion ? { taskSuggestion: result.taskSuggestion } : {}),
-        });
-
-        // 답변 검증 (선택) — done 이후 judge 모델이 1회 점검하고 **지적만** 보낸다(자동 수정 없음).
-        dispatchAnswerVerification({
-            requested: msg.verifyAnswer === true,
-            userMessage: typeof msg.message === 'string' ? msg.message : '',
-            answer: cleanedContent ?? result.response ?? partialAssistantResponse ?? '',
-            ...(extWs._authenticatedUserId ? { userId: extWs._authenticatedUserId } : {}),
-            ...(userLangPreference ? { userLanguage: userLangPreference } : {}),
-        }, (issues) => {
-            out({ type: 'answer_verification', issues, messageId });
         });
 
     } catch (error: unknown) {

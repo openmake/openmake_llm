@@ -545,9 +545,6 @@
       "UPSTREAM_ERROR": "upstream error",
       "UPSTREAM_TIMEOUT": "response timeout"
     },
-    "verification": {
-      "title": "Issues found by verification"
-    },
     "branchHere": "Branch from here",
     "branchFailed": "Branch failed: {error}",
     "citation": {
