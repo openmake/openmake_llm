@@ -508,6 +508,10 @@ class UserManagerImpl {
             await client.query('DELETE FROM external_connections WHERE user_id = $1', [userId]);
             await client.query('DELETE FROM user_api_keys WHERE user_id = $1', [userId]);
             await client.query('DELETE FROM message_feedback WHERE user_id = $1', [userId]);
+            // 사용자가 쓴 글(피드백 코멘트·질문·답변, 사용 로그의 질문·응답 미리보기) — FK 가 ON DELETE SET NULL 이라
+            // 지우지 않으면 user_id 만 NULL 이 된 채 글이 남는다. 자가개선 집계는 이 행만큼 줄어든다(agents/learning).
+            await client.query('DELETE FROM agent_feedback WHERE user_id = $1', [userId]);
+            await client.query('DELETE FROM agent_usage_logs WHERE user_id = $1', [userId]);
             await client.query('DELETE FROM research_sessions WHERE user_id = $1', [userId]);
             await client.query('DELETE FROM conversation_sessions WHERE user_id = $1', [userId]);
 
