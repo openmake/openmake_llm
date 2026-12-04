@@ -8,6 +8,7 @@ import { getAnonSessionId } from "./anon-session";
 import { CLIENT_TIMING } from "./config";
 import { resolveWsUrl } from "./use-chat-socket";
 import { createWsLiveness } from "./ws-liveness";
+import { wsErrorText } from "./ws-error-text";
 import { uuid } from "./local-id";
 
 /**
@@ -428,11 +429,7 @@ export function useCompareLane(lane: CompareLaneId): CompareLane {
           break;
         case "error": {
           if (visible) {
-            let errMsg = data.message ?? tRef.current("unknownError");
-            if (typeof data.retryAfter === "number" && data.retryAfter > 0) {
-              const sec = Math.ceil(data.retryAfter);
-              errMsg += ` (약 ${sec}초 후 재시도 가능 / retry in ~${sec}s)`;
-            }
+            const errMsg = wsErrorText(data, tRef.current("unknownError"));
             const text = tRef.current("error", { message: errMsg });
             patchLastAssistant((m) => ({
               ...m,

@@ -36,7 +36,7 @@ import type {
 } from './context-types';
 
 import { xmlTag } from './context-xml-helpers';
-import { KNOWLEDGE_CUTOFF } from '../config/knowledge-cutoff';
+import { knowledgeCutoffFor } from '../config/knowledge-cutoff';
 
 // Presets (buildAssistantPrompt, buildCoderPrompt, buildReasoningPrompt, createDynamicMetadata)
 // are exported directly from './context-engineering-presets' to avoid circular dependency.
@@ -192,7 +192,7 @@ export class ContextEngineeringBuilder {
      */
     private buildMetadataSection(): string {
         const L = this.getLabels();
-        const cutoff = this.metadata.knowledgeCutoff ?? KNOWLEDGE_CUTOFF[this.getLocale() === 'ko' ? 'ko' : 'en'];
+        const cutoff = this.metadata.knowledgeCutoff ?? knowledgeCutoffFor(this.getLocale());
         const languageInstructions = this.metadata.languagePolicy
             ? generateLanguageInstructions(this.metadata.languagePolicy)
             : `${LANGUAGE_DISPLAY_NAMES[this.metadata.userLanguage] || this.metadata.userLanguage}: ${getLanguageTemplate(this.metadata.userLanguage).languageRule}`;
