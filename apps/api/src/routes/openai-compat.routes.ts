@@ -13,11 +13,12 @@ import { listAvailableModels } from '../chat/profile-resolver';
 import { resolveLocalModelId } from '../config/local-model-alias';
 import { parseFullModelId } from '../providers/i-provider';
 import { ProviderError } from '../providers/provider-errors';
+import { openAICompatQuotaEvent, rejectExhaustedQuotaBeforeStream, sendOpenAICompatQuotaError } from './openai-compat-quota-error';
 import { getProviderCatalogEntry } from '../config/external-providers';
 import { ExternalKeysRepository } from '../data/repositories/external-keys-repo';
 import { OpenAICompatSessionRepository } from '../data/repositories/oaicompat-session-repo';
 import { getPool } from '../data/models/unified-database';
-import { handleRawCompletion, isRawRequest } from './openai-compat-raw';
+import { handleRawCompletion, isRawRequest, resolveRawTarget } from './openai-compat-raw';
 import { OPENAI_COMPAT_SESSION } from '../config/openai-compat';
 import { createLogger } from '../utils/logger';
 import { abortOnClientDisconnect } from '../utils/abort-on-client-disconnect';
@@ -332,6 +333,9 @@ openaiCompatRouter.post('/chat/completions', asyncHandler(async (req: Request, r
     const abortSignal = abortOnClientDisconnect(res);
 
     if (body.stream === true) {
+        // 이미 소진된 사용자 쿼터는 헤더(200) 전에 429·503 — 헤더가 나간 뒤 생기는 초과는 아래 오류 이벤트
+        const quotaCheck = { userId: userContext.authenticatedUserId, localModel: resolveRawTarget(body.model).kind === 'local', degradable: true };
+        if (await rejectExhaustedQuotaBeforeStream(res, quotaCheck)) return;
         res.setHeader('Content-Type', 'text/event-stream');
         res.setHeader('Cache-Control', 'no-cache');
         res.setHeader('Connection', 'keep-alive');
@@ -416,7 +420,8 @@ openaiCompatRouter.post('/chat/completions', asyncHandler(async (req: Request, r
         } catch (error) {
             if (!abortSignal.aborted) {
                 const message = error instanceof Error ? error.message : 'streaming error';
-                res.write(`data: ${JSON.stringify({ error: { message } })}\n\n`);
+                // 사용자 쿼터 오류는 200 헤더가 이미 나가 상태를 못 바꾸므로 OpenAI 형식 type·code 로 구분한다
+                res.write(`data: ${JSON.stringify(openAICompatQuotaEvent(error) ?? { error: { message } })}\n\n`);
                 res.write(OpenAICompatService.buildDoneEvent());
             }
             res.end();
@@ -493,6 +498,9 @@ openaiCompatRouter.post('/chat/completions', asyncHandler(async (req: Request, r
             openaiError(res, 413, error.message);
             return;
         }
+
+        // 사용자 쿼터 초과 429 · 쿼터 저장소 장애 503 (Retry-After) — 종전엔 아래 500 으로 나갔다
+        if (sendOpenAICompatQuotaError(res, error)) return;
 
         const message = error instanceof Error ? error.message : 'Request failed';
         openaiError(res, 500, message);

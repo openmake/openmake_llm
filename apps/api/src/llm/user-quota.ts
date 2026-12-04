@@ -18,7 +18,7 @@ import { getKeyValueStore } from '../storage';
 import { getConfig } from '../config';
 import { budgetedOrgsFor, clearOrgMembershipCache, activeOrgFor, membershipsFor, type BudgetedOrg } from '../services/org/membership-cache';
 import { createLogger } from '../utils/logger';
-import { QuotaExceededError } from '../errors/quota-exceeded.error';
+import { QuotaExceededError, QUOTA_TYPE_WINDOW, type QuotaType, type QuotaWindow } from '../errors/quota-exceeded.error';
 import { QuotaUnavailableError } from '../errors/quota-unavailable.error';
 import { grantsFor, maybeCreateRollover, ensureOverageRequest, subjectGrantsFor } from '../services/cost/quota-grants';
 import { effectiveUserLimits } from '../services/cost/quota-overrides';
@@ -51,7 +51,7 @@ function monthKey(userId: string, now: number): string {
 const MONTH_TTL_MS = 62 * 24 * 60 * 60 * 1000;
 
 /** 윈도우별 현재 버킷 id — grants·초과 요청 키와 동일 규약 (135). */
-export function currentBucket(window: 'hourly' | 'weekly' | 'monthly', now: number): string {
+export function currentBucket(window: QuotaWindow, now: number): string {
     if (window === 'hourly') return String(Math.floor(now / HOUR_MS));
     if (window === 'weekly') return String(Math.floor(now / WEEK_MS));
     return monthBucket(now);
@@ -70,6 +70,29 @@ export function monthWindow(now: number): { from: Date; to: Date } {
     const from = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1));
     const to = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1));
     return { from, to };
+}
+
+/** 윈도우별 현재 버킷이 넘어가는 시각(ms epoch, UTC) — 버킷 키(hourKey·weekKey·monthBucket)와 같은 경계 */
+const WINDOW_RESET_AT: Record<QuotaWindow, (now: number) => number> = {
+    hourly: (now) => (Math.floor(now / HOUR_MS) + 1) * HOUR_MS,
+    weekly: (now) => weekWindow(now).to.getTime(),
+    monthly: (now) => monthWindow(now).to.getTime(),
+};
+const MS_PER_SECOND = 1000;
+
+/** 한도가 풀리는 시각 — 조회(getUserQuotaStatus 의 resetAt)와 초과 오류의 Retry-After 가 같은 식을 쓴다 */
+export function quotaWindowResetAt(window: QuotaWindow, now: number): number {
+    return WINDOW_RESET_AT[window](now);
+}
+
+/** 한도가 풀릴 때까지 남은 초 (올림, 최소 1) — QuotaExceededError.retryAfterSeconds */
+export function secondsUntilQuotaReset(window: QuotaWindow, now: number): number {
+    return Math.max(1, Math.ceil((quotaWindowResetAt(window, now) - now) / MS_PER_SECOND));
+}
+
+/** 한도 종류의 버킷 경계까지 남은 초를 담은 초과 오류 */
+function quotaExceeded(quotaType: QuotaType, used: number, limit: number, now: number): QuotaExceededError {
+    return new QuotaExceededError(quotaType, used, limit, secondsUntilQuotaReset(QUOTA_TYPE_WINDOW[quotaType], now));
 }
 
 
@@ -131,12 +154,12 @@ export async function checkOrgBudget(userId: string, now: number): Promise<void>
         if (org.budget > 0) {
             const used = (await store.get<number>(orgMonthKey(org.orgId, now))) ?? 0;
             const limit = await orgEffectiveBudget(org.orgId, org.budget, 'tokens', now);
-            if (typeof used === 'number' && used >= limit) throw new QuotaExceededError('org_monthly', used, limit);
+            if (typeof used === 'number' && used >= limit) throw quotaExceeded('org_monthly', used, limit, now);
         }
         if (org.costBudgetMicros > 0) {
             const used = (await store.get<number>(orgCostMonthKey(org.orgId, now))) ?? 0;
             const limit = await orgEffectiveBudget(org.orgId, org.costBudgetMicros, 'cost_micros', now);
-            if (typeof used === 'number' && used >= limit) throw new QuotaExceededError('org_cost_monthly', used, limit);
+            if (typeof used === 'number' && used >= limit) throw quotaExceeded('org_cost_monthly', used, limit, now);
         }
         return;
     }
@@ -148,12 +171,12 @@ export async function checkOrgBudget(userId: string, now: number): Promise<void>
         if (org.budget > 0) {
             const used = await sumOf(org.memberIds.map((m) => monthKey(m, now)));
             const limit = await orgEffectiveBudget(org.orgId, org.budget, 'tokens', now);
-            if (used >= limit) throw new QuotaExceededError('org_monthly', used, limit);
+            if (used >= limit) throw quotaExceeded('org_monthly', used, limit, now);
         }
         if (org.costBudgetMicros > 0) {
             const used = await sumOf(org.memberIds.map((m) => costMonthKey(m, now)));
             const limit = await orgEffectiveBudget(org.orgId, org.costBudgetMicros, 'cost_micros', now);
-            if (used >= limit) throw new QuotaExceededError('org_cost_monthly', used, limit);
+            if (used >= limit) throw quotaExceeded('org_cost_monthly', used, limit, now);
         }
     }
 }
@@ -169,7 +192,7 @@ export async function checkUserCostBudget(userId: string, now: number): Promise<
         ? base + await subjectGrantsFor('user', userId, 'cost_micros', 'monthly', monthBucket(now), now)
         : base;
     const used = (await getKeyValueStore().get<number>(costMonthKey(userId, now))) ?? 0;
-    if (typeof used === 'number' && used >= budget) throw new QuotaExceededError('cost_monthly', used, budget);
+    if (typeof used === 'number' && used >= budget) throw quotaExceeded('cost_monthly', used, budget, now);
 }
 
 /** 조회용 윈도우 상태 — resetAt 은 현재 calendar bucket 이 넘어가는 시각(ms epoch). */
@@ -214,12 +237,12 @@ export async function getUserQuotaStatus(userId: string | undefined, now: number
             hourly: toWindow(
                 typeof hUsed === 'number' ? hUsed : 0,
                 limits.hourlyTokenLimit,
-                (Math.floor(now / HOUR_MS) + 1) * HOUR_MS,
+                quotaWindowResetAt('hourly', now),
             ),
             weekly: toWindow(
                 typeof wUsed === 'number' ? wUsed : 0,
                 limits.weeklyTokenLimit,
-                (Math.floor(now / WEEK_MS) + 1) * WEEK_MS,
+                quotaWindowResetAt('weekly', now),
             ),
         };
     } catch (e) {
@@ -247,10 +270,10 @@ export async function checkUserQuota(userId: string | undefined, now: number): P
         const weekly = typeof wUsed === 'number' ? wUsed : 0;
 
         if (hourlyLimit > 0 && hourly >= hourlyLimit) {
-            throw new QuotaExceededError('hourly', hourly, hourlyLimit);
+            throw quotaExceeded('hourly', hourly, hourlyLimit, now);
         }
         if (weeklyLimit > 0 && weekly >= weeklyLimit) {
-            throw new QuotaExceededError('weekly', weekly, weeklyLimit);
+            throw quotaExceeded('weekly', weekly, weeklyLimit, now);
         }
         await checkUserCostBudget(userId, now);
         await checkOrgBudget(userId, now);
@@ -307,7 +330,7 @@ export async function reserveUserQuota(userId: string | undefined, estimate: num
             // 한도 판정은 "이 요청 포함" — est 가 0 이면 종전 checkUserQuota 와 같은 누적치 비교
             if (est > 0 ? usedNum > effectiveLimit : usedNum >= effectiveLimit) {
                 await refund(store, applied, est);
-                const err = new QuotaExceededError(step.type, Math.max(0, usedNum - est), effectiveLimit);
+                const err = quotaExceeded(step.type, Math.max(0, usedNum - est), effectiveLimit, now);
                 if (QUOTA_GRANTS.OVERAGE_AUTO_REQUEST) {
                     err.approvalRequestId = await ensureOverageRequest(userId, step.type, step.bucket,
                         Math.ceil(step.limit * QUOTA_GRANTS.OVERAGE_AUTO_REQUEST_RATIO), 'auto', true);
@@ -370,6 +393,16 @@ export async function settleUserQuota(reservation: QuotaReservation | null, actu
     } catch (e) {
         logger.warn('per-user quota 정산 실패 (무시):', e);
     }
+}
+
+/**
+ * 예약 없이 한도만 판정 — reserveUserQuota(예약 0)와 같은 판정(승인 grants·월 비용·조직 예산 포함, 누적치 ≥ 한도)이고
+ * 버킷을 올리지 않는다(정산할 것도 없다). checkUserQuota 는 grants 를 보지 않아 승인 받은 사용자를 거절할 수 있다.
+ * 응답을 시작하기 전에 이미 소진된 한도를 거절할 때 쓴다(OpenAI 호환 스트리밍 — 헤더가 나간 뒤엔 상태를 못 바꾼다).
+ * 실제 예약은 종전대로 LLMClient 가 한 번 한다.
+ */
+export async function assertUserQuotaAvailable(userId: string | undefined, now: number): Promise<void> {
+    await reserveUserQuota(userId, 0, now);
 }
 
 /**
