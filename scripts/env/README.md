@@ -181,7 +181,7 @@ omk env install <env> [--ref BR] [--bench [--bench-ref BR]] [--public-url URL] [
                       [--qwen-vllm-base U --bge-vllm-base U --vllm-api-key K]
                       [--llm-base-url U --llm-api-key K --llm-model M] [--autoupdate|--no-autoupdate] [--release-gate]
                       [--ops-profile] [--dgx-host H] [--https-host H] [--artifact-viewer] [--discord-token T]
-omk env update  <env> [--if-behind] [--no-backup] [--force-unverified] [--report]   # llm(ff-only → build → migrate → restart) → bench → proxy
+omk env update  <env> [--if-behind] [--no-backup] [--force-unverified] [--report]   # llm(ff-only → build → migrate → restart) → 뷰어 vendor → bench → proxy
 omk env smoke   <env> [--report]        # health · 빌드본의 API 포트 · /generated · 로그인 · /ready · 채팅 1회(릴리스 환경은 제외) (--report: 그 커밋에 결과 표지)
 omk env verify  <env> [--list]          # 확인을 마친 커밋을 origin 에 기록 (릴리스 게이트)
 omk env reset   <env> [--keep-data] [--keep-env] [--purge-images] [--reinstall] [--yes]
@@ -285,7 +285,7 @@ omk 를 직접 쓸 때도 같은 옵션을 줄 수 있다. **주지 않으면 �
 | `--ops-profile` | `scripts/setup/profiles/ops-features.env` 의 운영 기능 플래그 중 **없는 키만** 덧붙인다(에이전트 작업 큐·예약·서브에이전트, 메모리 추출, 보고서, 샌드박스 등 — 코드 기본값은 대부분 꺼짐). 웹 푸시 VAPID 키 생성, `TASK_SANDBOX_ROOT` 를 환경 디렉터리로, 스크래퍼 파이썬(curl_cffi) 가상환경. 런타임 이미지가 없으면 샌드박스 스위치를 끈다 | `OMK_OPS_PROFILE=1` (update 때 새 프로필 키를 덧붙인다) |
 | `--dgx-host H` | DGX vLLM `:8002`(채팅)·`:8003`(임베딩)·`:8005`(음악)을 게이트웨이 업스트림으로, 앱의 `LLM_TOKENIZE_URL`·`VLLM_METRICS_URLS`·`SSRF_ALLOWED_HOSTS`·기본 모델(`OMK_DGX_MODEL`, 기본 qwen3.8-flash-next — [모델 바꾸기](#dgx-채팅-모델-바꾸기--정식-이름--옛-이름-호환)), 연결 확인(HTTP 코드). 키는 `--vllm-api-key` | `litellm.env` 의 `OMK_DGX_MODEL` |
 | `--https-host H` | 내부망 HTTPS — 프록시가 `:443`(Linux 는 설치 스크립트가 caddy 에 `setcap cap_net_bind_service` 를 준다) 에서 `caddy.d/<env>-https.caddy`(`tls internal`)로 같은 라우팅을 한다. 공개 주소·CORS·secure cookie 설정, 루트 인증서를 `$OMK_ROOT/https/openmake-internal-root.crt` 로 내보낸다(사용자 기기마다 1회 신뢰 등록) | `OMK_HTTPS_HOST` |
-| `--artifact-viewer` | 아티팩트 공유 뷰어(nginx 컨테이너 `:8088`, HTTPS 면 `:8443`). nginx.conf 가 백엔드 `:52416` 고정이라 기본 인스턴스 전용 | `OMK_ARTIFACT_VIEWER=1` |
+| `--artifact-viewer` | 아티팩트 공유 뷰어(nginx 컨테이너 `:8088`, HTTPS 면 `:8443`). nginx.conf 가 백엔드 `:52416` 고정이라 기본 인스턴스 전용 | `OMK_ARTIFACT_VIEWER=1` (update 때 `infra/artifact-viewer/fetch-vendor.sh` 로 vendor 를 새 소스에 맞춘다 — 고정 판이 그대로면 받지 않고, 실패는 경고만. 이 옵션 없이 손으로 띄운 뷰어도 `ARTIFACT_VIEWER_ENABLED=true` 이고 데이터 경로에 `vendor/` 가 이미 있으면 맞춘다 — 없으면 새로 깔지 않고 경고만) |
 | `--discord-token T` | Discord 봇 빌드·등록. 앱 API 키(discord 스코프)는 설치 후 발급해 `DISCORD_BOT_API_KEY` 에 넣는다 — 운영 봇 토큰 재사용 금지(두 서버가 같은 봇으로 붙는다) | — |
 
 LiteLLM 버전은 omk 의 `OMK_LITELLM_VERSION`(기본 1.111.1)으로 고정한다 — 설치와 `omk env update` 모두 venv 의 버전이 다르면 옆에 새 venv 를 만들어 성공할 때만 바꿔 끼운다(옛 것은 `venv.prev`). 1.102 부터 `/v1/models` 가 1.100.1 보다 약 50% 느리다(2026-11-21 같은 config 로컬 실측 p50 28→43ms, 동시 10건 280→433ms) — 1.102 때 운영이 롤백한 회귀가 1.110.2 에서도 고쳐지지 않았다.
