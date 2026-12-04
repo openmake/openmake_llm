@@ -375,7 +375,7 @@ export function Composer() {
     if (s.isGenerating) return;
     const snapshot = s.chatHistory;
     s.setChatHistory((prev) => prev.slice(0, resendRequest.fromIndex));
-    if (!sendChat(resendRequest.content, resendRequest.images)) {
+    if (!sendChat(resendRequest.content, resendRequest.images, undefined, undefined, { failIfDisconnected: true })) {
       useAppStore
         .getState()
         .setChatHistory((prev) => [...snapshot, ...prev.slice(resendRequest.fromIndex)]);
