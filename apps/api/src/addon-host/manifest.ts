@@ -1,7 +1,8 @@
 /**
  * Add-on 매니페스트 `openmake-addon.json` — 설치·활성화 단위의 신원과 호환 범위 (Add-on 전환 P2, 2026-09-18).
  *
- * 지금 소비처는 내장 팩 부팅 검증뿐이다. 구성요소(skills·mcp·agents) 해석은 기존 Agent Plugins v1 경로
+ * 소비처는 내장 add-on 발견(`builtinAddonManifestSchema`)과 설치형 번들 검증(`parseInstallableAddonManifest`)이다.
+ * 설치형의 구성요소(skills·mcp·agents) 해석은 기존 Agent Plugins v1 경로
  * (`agents/git-ingest/extension-manifest-validator.ts` 의 plugin.json)가 맡고, 이 파일은 그 위에 얹는
  * 식별·호환·범위 축만 정의한다. `server`·`ui` 구성요소는 받지 않는다 — 설치형의 인프로세스 코드 로딩은
  * 열지 않았다(strict 로 거절). `migrations` 는 2026-09-19 부터 받는다(add-on 전용 스키마, 네임스페이스 분리).
@@ -100,6 +101,7 @@ export const addonManifestSchema = z.object({
     /** 기존 설치형 매니페스트의 호환성을 위해 허용하는 시스템 스킬 경로 필드. */
     skillSourcePath: z.string().min(3).max(200).optional(),
     components: z.object({
+        /** 설치형 번들의 스킬 위치 표기. 내장 add-on 은 거절한다(`builtinAddonManifestSchema`). */
         skills: z.string().optional(),
         agents: z.string().optional(),
         mcp: z.string().optional(),
@@ -144,6 +146,22 @@ export const addonManifestSchema = z.object({
 }).strict();
 
 export type AddonManifest = z.infer<typeof addonManifestSchema>;
+
+/**
+ * 내장 add-on 매니페스트 — 공통 계약에 내장 전용 제약을 더한다.
+ * 내장 add-on 의 스킬 설치기는 없어졌다(2026-12-04). `components.skills` 를 받아 주면 선언한 스킬이 아무 오류 없이
+ * 설치되지 않으므로 발견 단계에서 거절한다(`invalidBuiltinAddons()` 로 드러난다). 설치형 번들은 이 필드를 동봉한
+ * 공개 팩이 있어 `addonManifestSchema` 그대로 받는다 — 설치형의 스킬은 plugin.json·디렉토리 탐색이 찾는다.
+ */
+export const builtinAddonManifestSchema = addonManifestSchema.superRefine((manifest, ctx) => {
+    if (manifest.components.skills !== undefined) {
+        ctx.addIssue({
+            code: 'custom',
+            path: ['components', 'skills'],
+            message: '내장 add-on 은 스킬을 싣지 않는다 — 시스템 스킬은 Base 시더가, 그 밖의 스킬은 확장 설치가 들인다',
+        });
+    }
+});
 
 /**
  * 설치형 확장(Git·ZIP·마켓플레이스)에 동봉된 `openmake-addon.json` 검증 — 내장 add-on 과 **같은 계약**을 쓴다.
