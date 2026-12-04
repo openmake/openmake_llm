@@ -309,6 +309,17 @@ describe('task-sandbox pure functions', () => {
             expect(joined).toContain('--memory');
             expect(joined).toContain('--cpus');
         });
+        it('컨테이너 안의 모든 git 이 소유자 검사를 건너뛴다 — 이미지 이름 앞의 환경변수로', () => {
+            expect(args.slice(0, args.indexOf(cfg.image)).join(' '))
+                .toContain('-e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=*');
+        });
+        it('git 설정을 넣어도 격리 옵션은 그대로다 — network none·memory 와 같은 memory-swap', () => {
+            expect(args.slice(5, 7)).toEqual(['--network', 'none']);
+            expect(joined).toContain(`--memory ${cfg.memory} --memory-swap ${cfg.memory}`);
+            expect(joined).toContain(`--user ${cfg.user}`);
+            expect(joined).toContain('--read-only --tmpfs /tmp:rw,exec --tmpfs /run:rw');
+            expect(joined).toContain('--cap-drop ALL --security-opt no-new-privileges');
+        });
         it('network none 매핑', () => {
             expect(buildRunArgs('n', '/w', { ...cfg, network: 'none' }).join(' ')).toContain('--network none');
         });
@@ -346,6 +357,9 @@ describe('task-sandbox pure functions', () => {
                 ['BROWSER_GUARD_ALLOWED_HOSTS=rag.internal,127.0.0.1:9100']);
             expect(r.join(' ')).toContain('-e BROWSER_GUARD_ALLOWED_HOSTS=rag.internal,127.0.0.1:9100');
             expect(r.slice(-4)).toEqual([cfg.image, 'node', '/opt/browser/browser-runner.mjs', '.browser-actions.json']);
+        });
+        it('작업 컨테이너의 git 설정은 브라우저 일회성 컨테이너에 붙지 않는다', () => {
+            expect(buildBrowserRunArgs('/tmp/ws/abc', '.browser-actions.json', cfg).join(' ')).not.toContain('GIT_CONFIG');
         });
     });
 
