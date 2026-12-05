@@ -63,6 +63,47 @@ function termVariants(term: string): string[] {
     return term.length >= 3 ? [term, term.slice(0, -1)] : [term];
 }
 
+/** 결과 URL 의 호스트(소문자, `www.` 제거) — 파싱 실패면 빈 문자열 */
+function resultHost(url: string): string {
+    try {
+        return new URL(url).hostname.toLowerCase().replace(/^www\./, '');
+    } catch {
+        return '';
+    }
+}
+
+/** 백과/레퍼런스 소스(REFERENCE_DOMAINS)인가 */
+function isReferenceResult(r: SearchResult): boolean {
+    const host = resultHost(r.url);
+    return host !== '' && SEARCH_RELIABILITY.REFERENCE_DOMAINS.some(d => host.includes(d));
+}
+
+/**
+ * 검색어가 `site:` 로 지정한 범위 도메인들(소문자, 앞의 `www.`·`*.`·`.`, 스킴·경로·포트·따옴표를 뗀 것) — 없으면 빈 배열.
+ * `site:a.com OR site:b.com` 처럼 여럿이면 모두. 제외 연산자 `-site:` 는 범위가 아니다(SEARCH_RELIABILITY.SITE_SCOPE_OPERATOR).
+ */
+export function extractSiteScopes(query: string): string[] {
+    const scopes: string[] = [];
+    for (const m of query.matchAll(new RegExp(SEARCH_RELIABILITY.SITE_SCOPE_OPERATOR.source, 'gi'))) {
+        const domain = m[1]
+            .replace(/^["']+|["']+$/g, '')
+            .replace(/^https?:\/\//i, '')
+            .split('/')[0]
+            .replace(/:\d+$/, '')
+            .replace(/^[*.]+/, '')
+            .replace(/^www\./i, '')
+            .replace(/[.,;]+$/, '')
+            .toLowerCase();
+        if (domain && !scopes.includes(domain)) scopes.push(domain);
+    }
+    return scopes;
+}
+
+/** 호스트가 범위 도메인 중 하나이거나 그 하위 도메인인가 (`site:x.com` → `help.x.com` 포함, `terms.naver.com` 제외) */
+function inSiteScope(host: string, scopes: readonly string[]): boolean {
+    return scopes.some(d => host === d || host.endsWith(`.${d}`));
+}
+
 /** 백과를 보장 포함할 만큼 주제와 맞는가 — 제목에 쿼리 단어가 있거나 본문이 쿼리 단어를 충분히 덮는다 */
 function isRelevantReference(terms: string[], result: SearchResult): boolean {
     if (terms.length === 0) return true;
@@ -218,8 +259,18 @@ export async function performWebSearch(query: string, options: { maxResults?: nu
     if (minTermRelevance > 0 && sortedResults.length < scored.length) {
         logger.info(`관련도 ${minTermRelevance} 미만 ${scored.length - sortedResults.length}개 제외`);
     }
+    // `site:` 로 범위를 지정한 검색은 범위 밖 백과 결과를 쓰지 않는다 — 결과로도, 아래 백과 보장 풀로도.
+    // site: 를 무시하는 provider 가 낸 백과 문서가, 결과가 적은 범위 검색에서는 상한에 걸리지 않고 그대로 남는다
+    // (2026-12-05 운영: `site:x.com cosmoshub …` 에 네이버 지식백과 "독립신문 1897년(영문)" — 단어 겹침만으로 섞였다).
+    const siteScopes = extractSiteScopes(query);
+    const scopedResults = siteScopes.length > 0
+        ? sortedResults.filter(r => !isReferenceResult(r) || inSiteScope(resultHost(r.url), siteScopes))
+        : sortedResults;
+    if (scopedResults.length < sortedResults.length) {
+        logger.info(`site: 범위(${siteScopes.join(', ')}) 밖 백과 ${sortedResults.length - scopedResults.length}개 제외`);
+    }
     let ranked = applyPerDomainCap(
-        sortedResults,
+        scopedResults,
         maxResults,
         SEARCH_RELIABILITY.MAX_PER_DOMAIN,
     );
@@ -241,7 +292,7 @@ export async function performWebSearch(query: string, options: { maxResults?: nu
         return ranked;
     }
     // 사실성 보강: 백과/레퍼런스 소스가 컷오프에서 누락되면 보장 포함 (현직 인물·직책 등 사실 질문 정확도)
-    return ensureReferenceResults(ranked, sortedResults, maxResults, queryTerms);
+    return ensureReferenceResults(ranked, scopedResults, maxResults, queryTerms);
 }
 
 /**
@@ -268,21 +319,12 @@ function ensureReferenceResults(
     const min = SEARCH_RELIABILITY.MIN_REFERENCE_RESULTS;
     if (min <= 0) return ranked;
 
-    const isReference = (r: SearchResult): boolean => {
-        try {
-            const host = new URL(r.url).hostname.toLowerCase();
-            return SEARCH_RELIABILITY.REFERENCE_DOMAINS.some(d => host.includes(d));
-        } catch {
-            return false;
-        }
-    };
-
-    const have = ranked.filter(isReference).length;
+    const have = ranked.filter(isReferenceResult).length;
     if (have >= min) return ranked;
 
     const inRanked = new Set(ranked.map(r => r.url));
     const additions = sortedResults
-        .filter(r => isReference(r) && !inRanked.has(r.url) && isRelevantReference(queryTerms, r))
+        .filter(r => isReferenceResult(r) && !inRanked.has(r.url) && isRelevantReference(queryTerms, r))
         .slice(0, min - have);
     if (additions.length === 0) return ranked;
 
