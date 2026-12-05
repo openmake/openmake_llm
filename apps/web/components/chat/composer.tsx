@@ -30,6 +30,7 @@ import { canQueueFollowup, FOLLOWUP_QUEUE_MAX } from "@/lib/followup-queue";
 import { mergeRestoredAttachments, mergeRestoredText } from "@/lib/composer-restore";
 import { detectFileTaskIntent, detectPresentationChatIntent } from "@/lib/file-task-intent";
 import { detectReportTaskIntent } from "@/lib/report-task-intent";
+import { rerouteTaskToChat } from "@/lib/agent-task-chat-reroute";
 import { SLASH_COMMAND_DEBOUNCE_MS } from "@/lib/constants/ui-limits";
 import { uuid } from "@/lib/local-id";
 import { groupBridgeDevicesByHost } from "@/lib/bridge-devices";
@@ -103,7 +104,7 @@ function readFileBase64(file: File): Promise<string> {
 export function Composer() {
   const t = useTranslations("composer");
   const tSettings = useTranslations("settings");
-  const { sendChat, abort, startAgentTask } = useChatSocket();
+  const { sendChat, abort, startAgentTask, delegateAgentTask } = useChatSocket();
   const router = useRouter();
   const [text, setText] = useState("");
   const [files, setFiles] = useState<AttachedFileUI[]>([]);
@@ -391,6 +392,20 @@ export function Composer() {
     }
   }, [resendRequest, sendChat]);
 
+  // "채팅으로 다시 보내기"(자동 위임 작업 카드) — 소켓은 이 컴포넌트만 가지므로 여기서 처리한다(lib/agent-task-chat-reroute).
+  // sendChat 으로 바로 보내 아래 submit() 의 자동 위임 판정을 거치지 않는다 — 같은 문장이 다시 위임되지 않는다.
+  // 카드(와 버튼)가 사라지므로 보냈으면 포커스를 입력창으로 옮긴다.
+  const chatReroute = useAppStore((s) => s.chatReroute);
+  useEffect(() => {
+    if (chatReroute?.phase !== "requested") return;
+    void rerouteTaskToChat(chatReroute.taskId, (message, rerouteImages, rerouteFiles) => {
+      const s = useAppStore.getState();
+      return sendChat(message, rerouteImages, rerouteFiles, s.activeChatMode ? undefined : s.contextRefs, { failIfDisconnected: true });
+    }).then((outcome) => {
+      if (outcome === "sent") taRef.current?.focus();
+    });
+  }, [chatReroute, sendChat]);
+
   const followupQueue = useAppStore((s) => s.followupQueue);
   const removeFollowup = useAppStore((s) => s.removeFollowup);
   // 답변 중에 보낸 텍스트 메시지는 대기열에 넣는다 — 답변이 끝나면 순서대로 나간다(lib/followup-queue).
@@ -431,12 +446,14 @@ export function Composer() {
       // 인라인 AgentTaskCard 가 그대로 렌더(별도 모드 전환 없음). 순수 읽기/요약은 채팅 유지.
       // 승인정책: 자동 위임은 매끄러움 우선으로 high-risk(파일 읽기/쓰기는 자동, bash/python/
       // 파일삭제만 1회 승인). 사용자가 Skip(none, 전부 자동)을 골랐다면 그 의도를 존중.
+      // 카드에 위임 까닭과 "채팅으로 다시 보내기" 를 그린다(같은 첨부로 채팅에 다시 보낸다).
       const delegationApproval = agentApprovalMode === "none" ? "none" : "high-risk";
-      void startAgentTask(
+      void delegateAgentTask(
+        "file",
         text.trim(),
+        delegationApproval,
         files,
         images.length ? images.map((i) => i.dataUrl) : undefined,
-        delegationApproval,
       );
     } else if (
       !activeChatMode &&
@@ -446,8 +463,9 @@ export function Composer() {
       // 요청은 채팅(도구 5턴 예산) 대신 에이전트 작업으로. 백엔드가 goal 의 보고서 의도를
       // 감지해 reportdata 계약 주입 → 완료 시 고정 템플릿 아티팩트가 칩으로 인라인 도착.
       // 승인정책은 Option B 와 동일(high-risk — web_search 등 조사 도구는 자동).
+      // 카드에 위임 까닭과 "채팅으로 다시 보내기" 를 그린다 — 문구만 보고 바꾼 경로라 사용자가 되돌릴 수 있게.
       const reportApproval = agentApprovalMode === "none" ? "none" : "high-risk";
-      void startAgentTask(text.trim(), undefined, undefined, reportApproval);
+      void delegateAgentTask("report", text.trim(), reportApproval);
     } else {
       // add-on 컨텍스트 참조 — 접두 주입은 백엔드(그 add-on 의 채팅 통합)가 한다.
       // 가로채기 모드(토론/딥리서치)는 도구를 우회하므로 미전송 — 칩은 흐림 표시로 안내.
