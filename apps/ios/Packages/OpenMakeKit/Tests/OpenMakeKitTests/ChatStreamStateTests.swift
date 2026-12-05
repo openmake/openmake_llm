@@ -272,5 +272,34 @@ final class ChatSourcesTests: XCTestCase {
     func testContractRefRoundTrip() {
         let item = ChatSourceItem(n: 3, title: "T", url: "https://x.example", snippet: "s", source: nil)
         XCTAssertEqual(ChatSourceItem(item.contractRef), item)
+        let www = ChatSourceItem(n: 4, title: "T", url: "https://www.x.example/a", snippet: "s", source: "label.example")
+        XCTAssertEqual(ChatSourceItem(www.contractRef), www)
+    }
+
+    /// 2026-12-05 운영 라이브 — 원문 기사 링크(huffingtonpost.kr)인데 출처 목록 도메인만 검색 provider 라벨이었다.
+    /// 스트리밍(WS)·저장된 대화(REST) 둘 다 실제 열리는 주소의 도메인을 보인다.
+    func testDomainComesFromOpenedUrlNotProviderLabel() {
+        let liveUrl = "https://www.huffingtonpost.kr/article/261995"
+        var state = ChatStreamState()
+        state.begin()
+        state.apply(decode(#"{"type":"search_sources","sources":[{"n":86,"title":"철도노조 총파업 예고","url":"https://www.huffingtonpost.kr/article/261995","snippet":"","source":"naver.com"}]}"#))
+        XCTAssertEqual(state.sources.first?.url, liveUrl)
+        XCTAssertEqual(state.sources.first?.domain, "huffingtonpost.kr")
+
+        let stored = Components.Schemas.SearchSourceRef(n: 86, title: "철도노조 총파업 예고", url: liveUrl, snippet: "", source: "naver.com")
+        XCTAssertEqual(ChatSourceItem(stored).domain, "huffingtonpost.kr")
+    }
+
+    func testDomainRuleMatchesWebAndServer() {
+        func domain(_ url: String, _ source: String? = nil) -> String {
+            ChatSourceItem(n: 1, title: "T", url: url, snippet: "", source: source).domain
+        }
+        XCTAssertEqual(domain("https://WWW.Example.COM/a"), "example.com")
+        XCTAssertEqual(domain("https://n.news.example.com/x", "label.example"), "n.news.example.com")
+        XCTAssertEqual(domain("http://www2.example.com/"), "www2.example.com")
+        // 주소에 호스트가 없으면 source(앱 상대 딥링크의 라벨), 그것도 없으면 주소 그대로
+        XCTAssertEqual(domain("/knowledge/s1?doc=d&chunk=c", "사내 규정"), "사내 규정")
+        XCTAssertEqual(domain("mailto:a@example.com", "메일"), "메일")
+        XCTAssertEqual(domain("not-a-url"), "not-a-url")
     }
 }

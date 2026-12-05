@@ -1,4 +1,4 @@
-import { formatSearchSources, toSourceRefs } from '../format-sources';
+import { formatSearchSources, sourceRefDomain, toSourceRefs } from '../format-sources';
 
 const results = [
     { title: '첫째', url: 'https://a.example/1', snippet: '가'.repeat(30), source: 'searxng' },
@@ -25,9 +25,39 @@ describe('toSourceRefs — formatSearchSources 와 같은 번호·캡', () => {
         expect(refs[2].snippet).toBe('');
     });
 
-    it('source 는 도메인이 아니면 URL 호스트로(표시 라벨 규칙 동일)', () => {
+    it('source 는 provider 라벨이 아니라 결과 주소의 도메인이다(라벨이 도메인 꼴이어도)', () => {
         const refs = toSourceRefs(results);
-        expect(refs.map((r) => r.source)).toEqual(['a.example', 'naver.com', 'google.com']);
+        expect(refs.map((r) => r.source)).toEqual(['a.example', 'b.example', 'c.example']);
+    });
+});
+
+describe('출처 표시 도메인 — 실제 열리는 주소에서 뽑는다 (2026-12-05 운영 라이브: 팝오버 도메인만 provider 도메인)', () => {
+    it('라이브 모양 — 원문 기사 주소 + provider 도메인 라벨이면 원문 도메인(앞 www. 제거)', () => {
+        const [ref] = toSourceRefs([{ title: '철도노조 총파업 예고', url: 'https://www.huffingtonpost.kr/article/261995', snippet: '', source: 'search-provider.example' }]);
+        expect(ref.url).toBe('https://www.huffingtonpost.kr/article/261995');
+        expect(ref.source).toBe('huffingtonpost.kr');
+    });
+
+    it('호스트는 소문자, 하위 도메인은 www. 만 뗀다', () => {
+        expect(sourceRefDomain('https://WWW.Example.COM/a')).toBe('example.com');
+        expect(sourceRefDomain('https://n.news.example.com/x')).toBe('n.news.example.com');
+        expect(sourceRefDomain('http://www2.example.com/')).toBe('www2.example.com');
+    });
+
+    it('주소에 호스트가 없으면(상대 주소·http 아님) 종전 provider 라벨 규칙으로 폴백', () => {
+        expect(sourceRefDomain('/knowledge/s1?doc=d')).toBeUndefined();
+        expect(sourceRefDomain('mailto:a@example.com')).toBeUndefined();
+        const refs = toSourceRefs([
+            { title: 'A', url: 'not-a-url', snippet: '', source: 'label.example' },
+            { title: 'B', url: 'not-a-url', snippet: '' },
+        ]);
+        expect(refs[0].source).toBe('label.example');
+        expect(refs[1]).not.toHaveProperty('source');
+    });
+
+    it('라벨이 없는 결과(읽은 페이지)는 종전대로 source 를 싣지 않는다 — 표시 쪽이 주소에서 뽑는다', () => {
+        const [ref] = toSourceRefs([{ title: 'P', url: 'https://www.blog.example/post', snippet: '본문' }]);
+        expect(ref).not.toHaveProperty('source');
     });
 });
 
