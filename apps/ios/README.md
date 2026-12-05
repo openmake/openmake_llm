@@ -41,7 +41,8 @@ cd apps/ios && xcodebuild -project OpenMakeApp.xcodeproj -scheme OpenMakeApp \
 
 앱이 붙을 서버는 실행 환경변수 `OPENMAKE_SERVER_URL` > 빌드 설정 `OPENMAKE_SERVER_URL`(→ `Info.plist` 의
 `OpenMakeServerURL = $(OPENMAKE_SERVER_URL)`) > `http://localhost:52416` 순으로 정한다. 코드에 운영 주소를 두지 않으므로
-배포 빌드는 빌드 설정으로 값을 준다. 비워 두면 localhost 로 붙는다.
+배포 빌드는 빌드 설정으로 값을 준다. 비워 두면 localhost 로 붙는다. 실행 환경변수는 Xcode 에서 실행할 때만
+들어가므로 TestFlight·App Store 빌드에는 빌드 설정 값만 쓰인다(TestFlight 스크립트는 아래 절처럼 이 값을 필수로 받는다).
 
 ```bash
 # 빌드 명령에 직접
@@ -75,11 +76,13 @@ APNs 키가 비어 있으면 서버의 기존 Web Push는 그대로 동작하고
 ② App Store Connect 에 앱 등록 (번들 ID `cc.openmake.chat`) ③ Team ID 확인.
 
 ```bash
-DEVELOPMENT_TEAM=<TEAMID> ./apps/ios/scripts/archive-testflight.sh
+DEVELOPMENT_TEAM=<TEAMID> OPENMAKE_SERVER_URL=https://chat.example.com ./apps/ios/scripts/archive-testflight.sh
 ```
 
-아카이브(Release, Automatic signing + `-allowProvisioningUpdates`) 후
-`ExportOptions.plist(destination=upload)` 로 App Store Connect 에 직접 업로드된다.
+`OPENMAKE_SERVER_URL` 은 필수다(`https://` 로 시작). 저장소에는 서버 주소 기본값이 없어 비우면 TestFlight 빌드가
+`localhost` 로 붙으므로, 스크립트는 값이 없으면 오류로 끝나고 받은 값을 `xcodebuild` 빌드 설정 인자로 넘긴다.
+아카이브(Release, Automatic signing + `-allowProvisioningUpdates`) 뒤 아카이브의 `Info.plist` 에 그 주소가
+들어갔는지 확인하고, 맞을 때만 `ExportOptions.plist(destination=upload)` 로 App Store Connect 에 직접 업로드한다.
 
 저장소의 `project.pbxproj` 에는 팀 ID 를 두지 않는다(`DEVELOPMENT_TEAM = ""`). 실기기 Debug 실행은 Xcode
 타깃 > Signing & Capabilities 에서 팀을 골라 쓰되 그 변경은 커밋하지 않고, TestFlight 는 위처럼
