@@ -27,11 +27,16 @@
   function esc(s) {
     return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   }
+  // /vendor 라이브러리 캐시 키 — 파일 이름 → ?v= 값. fetch-vendor.sh 가 이 파일을 vendor 로 옮길 때 아래 자리표시를
+  // 고정 판 표에서 나온 값(받아 둔 파일의 sha256 앞자리)으로 채운다. /vendor 는 7일 캐시라 판이 바뀌면 주소가 바뀌어야
+  // 이미 본 브라우저도 새 판을 받는다. 저장소 파일 그대로(채우지 않음)면 비어 있어 ?v= 없이 부른다.
+  var VENDOR_V = {/*@vendor-v@*/};
   // 동적 <script src="/vendor/..."> 로드 — script-src 'self' 라 허용됨.
   function load(src) {
     return new Promise(function (res, rej) {
       var s = document.createElement("script");
-      s.src = src; s.onload = res; s.onerror = function () { rej(new Error("로드 실패: " + src)); };
+      var v = VENDOR_V[src.replace(/^\/vendor\//, "")];
+      s.src = v ? src + "?v=" + v : src; s.onload = res; s.onerror = function () { rej(new Error("로드 실패: " + src)); };
       document.head.appendChild(s);
     });
   }
