@@ -16,6 +16,7 @@ import { memoizedWebSearch } from './search-memo';
 import { formatSearchSources, toSourceRefs } from './format-sources';
 import { registerPageSource } from './page-source';
 import { describeFetchError } from './providers';
+import { finalPageUrl } from '../../utils/fetched-page-url';
 
 /**
  * 웹 검색 MCP 도구 (web_search)
@@ -118,7 +119,8 @@ export const extractWebpageTool: MCPToolDefinition = {
             // 채팅 턴이면 읽은 페이지를 출처 1건으로 등록 — 번호가 없으면 모델이 이 내용을 검색 결과 번호로 인용한다
             const title = /<title[^>]*>([^<]*)<\/title>/i.exec(html)?.[1].replace(/\s+/g, ' ');
             // 오류 응답(403 등)의 본문은 출처가 아니다 — 번호를 주면 모델이 오류 페이지를 근거처럼 인용한다
-            const pageSource = response.ok === false ? undefined : registerPageSource(context, { title, url, text: content });
+            // 출처 주소는 리디렉션을 따라간 끝 주소(이동이 없으면 요청 주소 그대로) — 요청 주소와 둘로 등록하지 않는다
+            const pageSource = response.ok === false ? undefined : registerPageSource(context, { title, url: finalPageUrl(url, response.url), text: content });
             if (pageSource) return { content: [{ type: 'text', text: `${pageSource.header}\n\n${content}` }], sources: pageSource.sources };
             return { content: [{ type: 'text', text: content }] };
         } catch (e) {

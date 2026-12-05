@@ -26,6 +26,7 @@ import { WEB_SCRAPE_LIMITS } from '../config/core-runtime-limits';
 import { resolveStructuredSource, resolveBlockedSource, tryRssFallback } from './web-scraper-handlers';
 import { impersonateFetch } from './impersonate-fetch';
 import { renderPageHtml } from './web-scraper-playwright';
+import { finalPageUrl } from './fetched-page-url';
 
 /** Cloudflare 등 봇 챌린지 안내 페이지 여부 — 제목 패턴 부분일치 (config 관리). */
 export function isBotChallengeResult(result: Pick<ScrapeResult, 'title'>): boolean {
@@ -113,6 +114,11 @@ export interface ScrapeResult {
     markdown: string;
     title: string;
     links: string[];
+    /**
+     * 가져오기가 리디렉션을 따라가 다른 주소에서 본문을 받았을 때 그 끝 주소(출처 표기용). 1단계(safeFetch)만 안다 —
+     * 다른 단계(구조화·차단우회·Playwright·임퍼소네이션·RSS)와 이동이 없던 가져오기는 비워 둔다(호출부는 요청 주소를 쓴다).
+     */
+    finalUrl?: string;
 }
 
 interface ScrapeOptions {
@@ -327,7 +333,9 @@ async function scrapeWithFetch(
         }
 
         const html = await response.text();
-        return parseHtmlToMarkdown(html, url, onlyMainContent);
+        const result = parseHtmlToMarkdown(html, url, onlyMainContent);
+        const finalUrl = finalPageUrl(url, response.url);
+        return finalUrl === url ? result : { ...result, finalUrl };
     } finally {
         clearTimeout(timeoutHandle);
     }
