@@ -26,8 +26,10 @@ public enum ChatSourceFilter {
     /// 웹 `linkCitations(content, sourceCount)` 가 칩으로 바꾸는 인용 번호 — 같은 판정을 옮긴 것:
     /// - 코드펜스(```…```, 닫히지 않으면 끝까지)·인라인 코드(`…`) 안은 보지 않는다
     /// - 라벨 마커 `[출처 3]`·`[Source 1, 2]`·`[출처 11, 출처 16]` — 번호가 하나라도 1…sourceCount 밖이면 그 마커 전체를 버린다
-    /// - `[N]`(1~2자리, 1…sourceCount) — 바로 뒤에 `(` 가 오는 링크 글자(`[12](url)`)와
+    /// - `[N]`(1…sourceCount) — 바로 뒤에 `(` 가 오는 링크 글자(`[12](url)`)와
     ///   참조형 링크 `[텍스트][N]` 은 제외(앞도 숫자 인용이면 연속 인용 `[1][2]` 로 둘 다 인정)
+    /// - 번호 자릿수는 묶지 않는다 — 한 턴의 출처가 100건을 넘으면 `[출처 114]` 가 나온다(서버 `TURN_SOURCES_MAX`).
+    ///   `[404]`·`[2026]` 같은 본문 숫자는 범위 검사가 거른다. 웹 `citations.ts`·서버 `CITATION_MARKER_SRC` 와 같은 규칙
     public static func citedNumbers(in content: String, sourceCount: Int) -> Set<Int> {
         guard !content.isEmpty, sourceCount > 0 else { return [] }
         var cited = Set<Int>()
@@ -56,11 +58,11 @@ public enum ChatSourceFilter {
     private static let codeSpan = regex(#"(```[\s\S]*?(?:```|\z)|`[^`\n]*`)"#)
     /// 웹 `LABELED_CITE_RE`(대소문자 무시)
     private static let labeledCite = regex(
-        #"\["# + space + "*(?:" + labelAlt + ")" + space + "*([0-9]{1,2}(?:" + space + "*[,·、]" + space
-            + "*(?:(?:" + labelAlt + ")" + space + "*)?[0-9]{1,2})*)" + space + #"*\](?!\()"#,
+        #"\["# + space + "*(?:" + labelAlt + ")" + space + "*([0-9]+(?:" + space + "*[,·、]" + space
+            + "*(?:(?:" + labelAlt + ")" + space + "*)?[0-9]+)*)" + space + #"*\](?!\()"#,
         options: [.caseInsensitive])
     /// 웹 `CITE_RE`
-    private static let plainCite = regex(#"\[([0-9]{1,2})\](?!\()"#)
+    private static let plainCite = regex(#"\[([0-9]+)\](?!\()"#)
     private static let digitRun = regex("[0-9]+")
 
     private static func regex(_ pattern: String, options: NSRegularExpression.Options = []) -> NSRegularExpression {
@@ -73,6 +75,7 @@ public enum ChatSourceFilter {
     private static func collect(_ text: String, max: Int, into cited: inout Set<Int>) {
         let labeled = transformLabeled(text, max: max, into: &cited) as NSString
         for match in plainCite.matches(in: labeled as String, range: NSRange(location: 0, length: labeled.length)) {
+            // Int 로 못 담는 긴 숫자(nil)는 범위 밖 — 웹 `Number()` 는 큰 수가 되어 범위 검사에서 떨어진다
             guard let n = Int(labeled.substring(with: match.range(at: 1))), n >= 1, n <= max else { continue }
             let offset = match.range.location
             if offset > 0, labeled.character(at: offset - 1) == UInt16(UInt8(ascii: "]")) {
@@ -81,7 +84,7 @@ public enum ChatSourceFilter {
                 let prev = open == NSNotFound
                     ? ""
                     : labeled.substring(with: NSRange(location: open + 1, length: offset - 1 - (open + 1)))
-                guard isOneOrTwoDigits(prev) else { continue }
+                guard isDigits(prev) else { continue }
             }
             cited.insert(n)
         }
@@ -95,8 +98,9 @@ public enum ChatSourceFilter {
         for match in labeledCite.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
             out += ns.substring(with: NSRange(location: cursor, length: match.range.location - cursor))
             let list = ns.substring(with: match.range(at: 1))
+            // Int 로 못 담는 긴 숫자는 0(범위 밖)으로 — 빼 버리면 남은 번호만으로 마커가 유효해져 웹과 갈린다
             let nums = digitRun.matches(in: list, range: NSRange(location: 0, length: (list as NSString).length))
-                .compactMap { Int((list as NSString).substring(with: $0.range)) }
+                .map { Int((list as NSString).substring(with: $0.range)) ?? 0 }
             if nums.contains(where: { $0 < 1 || $0 > max }) {
                 out += ns.substring(with: match.range)
             } else {
@@ -109,8 +113,9 @@ public enum ChatSourceFilter {
         return out
     }
 
-    private static func isOneOrTwoDigits(_ s: String) -> Bool {
-        (1...2).contains(s.utf16.count) && s.utf8.allSatisfy { (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) }
+    /// 웹 `/^\d+$/` — 비어 있지 않고 ASCII 숫자만
+    private static func isDigits(_ s: String) -> Bool {
+        !s.isEmpty && s.utf8.allSatisfy { (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) }
     }
 
     // MARK: - 본문에 나온 주소
