@@ -53,9 +53,10 @@ const DEFAULT_USER_URL_READ_TOOLS = ['extract_webpage', 'web_scrape'] as const;
 /**
  * 오염 문맥에서도 **이 답변에서 검색 provider 가 돌려준 결과 주소와 정확히 같은 주소** 를 읽을 때는 taint 로 묻지 않는 페이지 읽기 도구(기본) — 인자 `url` 이 읽을 곳이다.
  * 결과 주소는 모델이 외부 내용을 본 뒤 지어낸 것이 아니라 provider 가 정한 것이라 새 데이터를 실어 나를 수 없다(쿼리·경로·하위 경로가 하나라도 다르면 다른 주소 —
- * `config/message-urls.exactUrlKey`). 근거로 삼는 결과는 **오염 전에 고른 검색어** 의 결과뿐이다 — 사전 주입 검색·오케스트레이터 `web.search`·오염 전에 부른
- * `SEARCH_RESULT_TOOLS`. 오염 뒤의 검색은 검색어를 외부 내용이 고르게 할 수 있어(`site:<공격자 사이트> <비밀>` → 공격자 페이지가 결과) 근거가 아니고,
- * 읽은 페이지가 등록한 출처(`readPage` — 리디렉션 끝 주소)도 근거가 아니다.
+ * `config/message-urls.exactUrlKey`). 근거로 삼는 결과는 **오염 전에 고른 검색어** 의 결과 — 사전 주입 검색·오케스트레이터 `web.search`·오염 전에 부른
+ * `SEARCH_RESULT_TOOLS` — 와, 오염 뒤 검색어 규칙(범위·모양)을 통과했거나 사용자가 승인한 오염 뒤 검색의 결과다(아래 SEARCH_RESULT_POSTTAINT — 읽는 수 상한).
+ * 오염 뒤 검색 중 규칙에 걸린 채 승인 없이 나간 것(정책 none)·규칙을 끈 채 나간 것은 검색어를 외부 내용이 고르게 할 수 있어(`site:<공격자 사이트> <비밀>`
+ * → 공격자 페이지가 결과) 근거가 아니고, 읽은 페이지가 등록한 출처(`readPage` — 리디렉션 끝 주소)도 근거가 아니다.
  * 2026-12-05 운영 v1.162.10: "오늘 한국 주요 뉴스 3가지" 에서 `web_search` 결과(출처 29번)의 기사 주소를 그대로 읽는 `extract_webpage` 가 승인 카드를 2분 기다렸다
  * (카드를 못 그리는 iOS·REST 는 바로 거절). 사용자 결정 "자동승인".
  * ⚠️ taint 판정만 바꾼다 — 정책 all 은 그대로 묻고, 읽은 결과는 여전히 대화를 오염시킨다.
@@ -68,6 +69,37 @@ const DEFAULT_SEARCH_RESULT_READ_TOOLS = DEFAULT_USER_URL_READ_TOOLS;
  * 운영에서 넓힐 값이 아니라(넓히면 근거가 바뀐다) env 로 받지 않는다.
  */
 const SEARCH_RESULT_TOOLS: ReadonlySet<string> = new Set(['web_search']);
+
+/**
+ * 오염 **뒤** 검색의 결과 주소도 위 완화(검색 결과 주소 그대로 읽기)의 근거로 삼는다 — 모델은 보통 검색을 두세 번 한 뒤 기사를 읽어, 오염 전 결과만으로는
+ * 실사용에서 거의 닿지 않았다. 2026-12-06 운영 v1.162.12: "오늘 한국 주요 뉴스를 찾아서, 그중 기사 두 건은 … 직접 열어 읽은 뒤" 에서 사전 검색 3회 →
+ * `web_search` 3회 → 세 번째 검색(오염 뒤)의 결과 주소를 쿼리까지 그대로 읽는 `extract_webpage` 가 120초 카드 뒤 거절, 나머지도 대기 없이 거절돼 기사를
+ * 한 건도 못 읽었다. 사용자 결정(2026-12-06) "인정해".
+ * 근거가 되는 오염 뒤 검색(services/chat-service/chat-taint-rules `batchTaintJudge().resultBasis`):
+ *  - 오염 뒤 검색어 규칙(TAINTED_QUERY)의 **범위·모양 판정이 켜진 채** 그 규칙을 통과해 승인 없이 나간 검색, 또는 사용자가 카드에서 승인한 검색.
+ *    거절된 검색은 결과가 없다. 범위(SCOPE_CHECK)나 모양(SHAPE_CHECK) 판정을 env 로 끄면 오염 뒤 검색은 **사용자가 승인한 것만** 근거가 된다 —
+ *    `site:<공격자 사이트>`·주소 검색어가 승인 없이 나가 공격자 페이지가 결과가 되기 때문이다. 길이·횟수 상한(MAX_CHARS·MAX_WORDS·MAX_CALLS)은
+ *    검색어에 실리는 양을 묶을 뿐 결과가 어디를 가리키는지와 무관해 꺼도 이 판정은 그대로다(읽는 수는 아래 MAX_READS 가 따로 묶는다).
+ *  - 결과 목록의 주소만 — 읽은 페이지가 등록한 출처(리디렉션 끝 주소)·페이지 본문 속 링크는 근거가 아니다(오염 전 근거와 같은 규칙).
+ *  - 오염 뒤 결과의 호스트는 오염 뒤 검색어 범위 판정의 "아는 호스트" 가 **아니다**(그것은 오염 전 결과·사용자 원문만) — 오염 뒤 결과로 고른 공격자 호스트를
+ *    다음 검색의 `site:` 로 쓰는 사슬을 막는다. 사용자가 쓴 `site:` 사이트의 쿼리 읽기 판정(USER_SITE_READ)의 근거도 아니다.
+ *  - 배치 단위 — 한 번에 부른 읽기는 같은 배치의 검색 결과를 보지 못하고 골랐으니 그 결과로는 면제하지 않는다(배치가 시작할 때의 근거로 본다).
+ * 결과 주소의 데이터 꼴(USER_SITE_READ 의 쿼리·경로 판정)은 보지 않는다 — 주소를 provider 가 정했고 정확히 같아야 해 모델이 데이터를 실을 수 없으며,
+ * 정상 기사 주소(`?code=GA6b12953e94833`·Google News 중계 주소)가 걸린다. 공격자가 검색어로 결과를 자기가 색인시킨 페이지로 끌 수는 있어 "어느 결과를
+ * 읽었나" 가 새는 통로로 남는다 — 그래서 이 근거로만 묻지 않는 읽기의 수를 한 답변에서 MAX_READS 로 묶는다.
+ * ⚠️ taint 판정만 바꾼다 — 정책 all 은 그대로 묻고, 읽은 결과는 여전히 대화를 오염시킨다.
+ */
+const SEARCH_RESULT_POSTTAINT = {
+    /** 오염 뒤 검색 결과를 근거로 삼는가 — CHAT_TOOL_APPROVAL_SEARCH_RESULT_POSTTAINT(false 로 끄면 오염 전 검색 결과만 근거 — #2298 의 동작) */
+    ENABLED: boolEnvDefault(process.env.CHAT_TOOL_APPROVAL_SEARCH_RESULT_POSTTAINT, true, true),
+    /**
+     * 한 답변(부모+서브에이전트 합계)에서 **오염 뒤 검색 결과만을 근거로** 묻지 않고 읽는 수 상한 — 넘으면 묻는다. 오염 전 결과·사용자가 적은 주소·
+     * 사용자가 쓴 `site:` 사이트로 묻지 않는 읽기는 세지 않는다. CHAT_TOOL_APPROVAL_SEARCH_RESULT_POSTTAINT_MAX_READS.
+     * 0 = 오염 뒤 결과 읽기는 늘 묻는다(위 ENABLED=false 와 같은 효과 — USER_SITE_READ.MAX_QUERY_READS 처럼 끄는 쪽이 넓히는 쪽이라 0 이 가장 엄격하다).
+     * 기본 5 — 기사 2~5건 읽기는 통과하고, "어느 결과를 골랐나" 로 새는 양을 한 답변에 약 5 × log2(결과 수) 비트로 묶는다.
+     */
+    MAX_READS: nonNegativeIntOr(process.env.CHAT_TOOL_APPROVAL_SEARCH_RESULT_POSTTAINT_MAX_READS, 5),
+} as const;
 
 /**
  * 오염 뒤 검색어 규칙 — 예외 도구(TAINT_EXEMPT_TOOLS: web_search·fact_check)는 오염 뒤에도 묻지 않고 나가서, 외부 내용에 심긴 지시가 대화 속 내용을
@@ -212,6 +244,8 @@ export const CHAT_TOOL_APPROVAL = {
     SEARCH_RESULT_READ_TOOLS: parseToolNameSet(process.env.CHAT_TOOL_APPROVAL_SEARCH_RESULT_READ_TOOLS, DEFAULT_SEARCH_RESULT_READ_TOOLS),
     /** 결과 주소를 위 완화의 근거로 쓰는 검색 도구(env 없음) — 위 SEARCH_RESULT_TOOLS 참고 */
     SEARCH_RESULT_TOOLS,
+    /** 오염 뒤 검색 결과도 위 완화의 근거로 삼을 때의 조건·상한 — 위 SEARCH_RESULT_POSTTAINT 참고 */
+    SEARCH_RESULT_POSTTAINT,
     /** 사용자가 이 메시지에 쓴 `site:` 의 사이트를 읽을 때의 완화 — 위 USER_SITE_READ 참고(services/chat-service/chat-taint-rules readsUserSite) */
     USER_SITE_READ,
     /** 오염 뒤 검색어 규칙 — 위 TAINTED_QUERY 참고(services/chat-service/chat-taint-rules) */
