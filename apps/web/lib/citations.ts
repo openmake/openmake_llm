@@ -12,6 +12,8 @@
  * - 출처가 없으면 원문 그대로
  */
 
+import { SOURCE_RELAY_HOSTS } from "./constants/source-relay-hosts";
+
 export const CITE_HREF_PREFIX = "#cite-";
 
 const CODE_SPLIT_RE = /(```[\s\S]*?(?:```|$)|`[^`\n]*`)/g;
@@ -60,14 +62,31 @@ export function citationNumber(href: string | undefined): number | null {
 }
 
 /**
+ * 도메인 꼴 — 소문자 호스트 이름(점으로 나뉜 칸, 끝은 글자 TLD). 언론사 이름 글자(`조선일보`)·대문자가 섞인 이름(`Chosun.com`)은
+ * 아니다(저장된 옛 대화의 Google News 출처 `source`). 서버 `format-sources.ts`·iOS `ChatSourceItem` 의 같은 이름 정규식과 짝이다.
+ */
+const DOMAIN_SHAPE_RE = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,63}$/;
+
+/**
  * 표시용 도메인 — **실제 열리는 주소**(http·https)의 호스트(소문자, 앞 `www.` 제거)가 먼저다. `source` 는 주소에 호스트가 없을
  * 때만 쓴다(앱 상대 딥링크 출처의 라벨). 저장된 대화의 `source` 엔 검색 provider 라벨이 들어 있을 수 있어(원문 기사 링크인데
- * 도메인만 provider 도메인 — 2026-12-05 운영 라이브) 주소에서 뽑는다. 서버 `sourceRefDomain`·iOS `ChatSourceItem.domain` 과 같은 규칙.
+ * 도메인만 provider 도메인 — 2026-12-05 운영 라이브) 주소에서 뽑는다.
+ * 예외 하나: 주소의 호스트가 중계 호스트(`SOURCE_RELAY_HOSTS` — Google News 리디렉션)이고 `source` 가 그 호스트와 다른 도메인 꼴이면
+ * `source`(서버가 RSS `<source url>` 에서 실은 언론사 도메인, 앞 `www.` 제거). 서버 `sourceRefDomain`·`relayOriginDomain`·
+ * iOS `ChatSourceItem.displayDomain` 과 같은 규칙.
  */
 export function sourceDomain(source: { url: string; source?: string }): string {
   try {
     const u = new URL(source.url);
-    if ((u.protocol === "http:" || u.protocol === "https:") && u.hostname) return u.hostname.toLowerCase().replace(/^www\./, "");
+    if ((u.protocol === "http:" || u.protocol === "https:") && u.hostname) {
+      const host = u.hostname.toLowerCase().replace(/^www\./, "");
+      const origin = source.source;
+      if (SOURCE_RELAY_HOSTS.includes(host) && origin && DOMAIN_SHAPE_RE.test(origin)) {
+        const domain = origin.replace(/^www\./, "");
+        if (domain !== host) return domain;
+      }
+      return host;
+    }
   } catch {
     // 주소가 아니면 아래 폴백
   }

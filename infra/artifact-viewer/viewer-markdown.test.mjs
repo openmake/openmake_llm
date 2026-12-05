@@ -71,6 +71,22 @@ test('물결표 두 개로 감싼 글은 취소선으로 그린다', async () =>
   assert.doesNotMatch(out, /~~/);
 });
 
+// 서버가 저장 전에 아티팩트의 인용을 푼 꼴(apps/api chat/artifact-citations — `[출처 1]` → `[\[1\]](주소)` + 끝 출처 목록)이
+// 게시 뷰어에서도 `[1]` 글자의 링크로 보이는지(2026-12-05 운영 v1.162.9 라이브: 아티팩트 안의 `[출처 N]` 이 글자로 남았다).
+test('인용을 푼 링크 `[\\[1\\]](주소)` 는 `[1]` 글자의 링크로, 끝 출처 목록은 제목 링크로 그린다', async () => {
+  const out = await renderMarkdown([
+    '관련 게시물 없음 [\\[1\\]](https://forum.cosmos.network/)',
+    '',
+    '---',
+    '',
+    '**출처**',
+    '- **1.** [Cosmos Hub Forum](https://forum.cosmos.network/)',
+  ].join('\n'));
+  assert.match(out, /관련 게시물 없음 <a href="https:\/\/forum\.cosmos\.network\/">\[1\]<\/a>/);
+  assert.match(out, /<strong>1\.<\/strong> <a href="https:\/\/forum\.cosmos\.network\/">Cosmos Hub Forum<\/a>/);
+  assert.doesNotMatch(out, /\\\[/);
+});
+
 test('fetch-vendor.sh 가 받는 marked 판·sha256 은 시험한 판(루트 devDependencies.marked)과 같다', () => {
   const version = pinned('MARKED_VERSION');
   assert.match(version ?? '', /^\d+\.\d+\.\d+$/, 'MARKED_VERSION 은 정확한 판이어야 한다');

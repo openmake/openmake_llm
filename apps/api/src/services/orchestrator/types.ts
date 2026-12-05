@@ -56,6 +56,8 @@ export interface TaskSource {
     url: string;
     snippet: string;
     source?: string;
+    /** 중계 주소(Google News 리디렉션)일 때 원 게시처 주소(SearchResult.siteUrl) — 출처 조립(toSourceRefs)이 그 호스트를 표시 도메인으로 쓴다 */
+    siteUrl?: string;
 }
 
 export interface TaskUsage {

@@ -302,4 +302,38 @@ final class ChatSourcesTests: XCTestCase {
         XCTAssertEqual(domain("mailto:a@example.com", "메일"), "메일")
         XCTAssertEqual(domain("not-a-url"), "not-a-url")
     }
+
+    /// 2026-12-05 운영 v1.162.9 라이브 — Google News 기사(칩 65, `… - 조선일보`)의 도메인이 `news.google.com` 이었다.
+    /// 서버가 RSS `<source url>` 의 언론사 도메인을 `source` 에 싣는다 — 주소가 중계 호스트일 때만 그것을 보이고, 링크는 그대로다.
+    func testRelayUrlShowsPublisherDomainFromSource() {
+        let liveUrl = "https://news.google.com/rss/articles/CBMihwFBVV95cUxOZDk3?oc=5"
+        var state = ChatStreamState()
+        state.begin()
+        state.apply(decode(#"{"type":"search_sources","sources":[{"n":65,"title":"尹 ‘평양 무인기 침투’ 2심 - 조선일보","url":"https://news.google.com/rss/articles/CBMihwFBVV95cUxOZDk3?oc=5","snippet":"출처: 조선일보","source":"chosun.com"}]}"#))
+        XCTAssertEqual(state.sources.first?.url, liveUrl)
+        XCTAssertEqual(state.sources.first?.domain, "chosun.com")
+
+        let stored = Components.Schemas.SearchSourceRef(n: 65, title: "尹 ‘평양 무인기 침투’ 2심 - 조선일보", url: liveUrl, snippet: "", source: "chosun.com")
+        let item = ChatSourceItem(stored)
+        XCTAssertEqual(item.domain, "chosun.com")
+        XCTAssertEqual(ChatSourceItem(item.contractRef), item)
+    }
+
+    /// 저장된 옛 대화의 Google News 출처 `source` 는 언론사 이름 글자(이름에 점이 있으면 그 이름)·`news.google.com` — 도메인처럼 보이지 않게 폴백한다.
+    /// 중계 호스트가 아닌 주소는 #2287 규칙 그대로(주소 호스트가 먼저). 서버 `relayOriginDomain`·웹 `sourceDomain` 과 같은 입력·같은 결과.
+    func testRelayRuleMatchesWebAndServer() {
+        func domain(_ url: String, _ source: String? = nil) -> String {
+            ChatSourceItem(n: 1, title: "T", url: url, snippet: "", source: source).domain
+        }
+        let g = "https://news.google.com/rss/articles/CBMi1?oc=5"
+        XCTAssertEqual(domain(g, "chosun.com"), "chosun.com")
+        XCTAssertEqual(domain(g, "www.hani.co.kr"), "hani.co.kr")
+        XCTAssertEqual(domain(g, "조선일보"), "news.google.com")
+        XCTAssertEqual(domain(g, "Chosun.com"), "news.google.com")
+        XCTAssertEqual(domain(g, "news.google.com"), "news.google.com")
+        XCTAssertEqual(domain(g), "news.google.com")
+        XCTAssertEqual(domain("https://www.huffingtonpost.kr/article/261995", "naver.com"), "huffingtonpost.kr")
+        XCTAssertEqual(domain("https://example.com/a", "chosun.com"), "example.com")
+        XCTAssertEqual(ChatSourceItem.relayHosts, ["news.google.com"])
+    }
 }

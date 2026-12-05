@@ -43,6 +43,13 @@ export function recordMessageSources(messageId: string, sources: SearchSourceRef
     return normalized;
 }
 
+/** 지우지 않고 본다 — 아티팩트 저장(request-artifacts)이 assistant 행 저장보다 먼저 같은 턴의 출처를 읽는다. */
+export function peekMessageSources(messageId: string | undefined, now = Date.now()): SearchSourceRef[] | undefined {
+    if (!messageId) return undefined;
+    const v = pending.get(messageId);
+    return v && now - v.at <= MESSAGE_SOURCES_LIMITS.TTL_MS ? v.sources : undefined;
+}
+
 /** 저장 시 1회 꺼낸다(꺼내면 지운다). */
 export function takeMessageSources(messageId: string | undefined, now = Date.now()): SearchSourceRef[] | undefined {
     if (!messageId) return undefined;
