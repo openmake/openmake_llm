@@ -131,6 +131,11 @@ export function setupSecurity(app: Application): void {
  * Rate limiting, CORS, 로깅 미들웨어를 설정합니다.
  */
 export function setupParsersAndLimiting(app: Application): void {
+    // 요청 id·요청 로그는 맨 앞 — 아래 파서(400·413)와 리미터(429)가 끝낸 응답도 남게 한다.
+    // 종전엔 리미터 뒤에 걸려 그 응답들이 로그에 전혀 남지 않았다(2026-12-05 대화 삭제 실패 조사).
+    app.use(requestIdMiddleware);
+    app.use(requestLogger);
+
     // Body parsers + cookie parser — 라우트 마운트(setupApiRoutes)보다 먼저 등록되어야 한다.
     // ⚠️ 이전엔 setupStaticFiles 끝에 있었으나, FRONTEND_REDIRECT_URL 설정 시 그 함수가
     //    early return 하면서 express.json·cookieParser 등록이 통째로 스킵됐다.
@@ -188,8 +193,6 @@ export function setupParsersAndLimiting(app: Application): void {
     });
 
     app.use(corsMiddleware);
-    app.use(requestIdMiddleware);
-    app.use(requestLogger);
     app.use(analyticsMiddleware);
 }
 

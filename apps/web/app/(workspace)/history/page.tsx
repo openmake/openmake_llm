@@ -9,6 +9,7 @@ import type { ApiSuccess, ConversationFolder } from "@openmake/shared-types";
 import { Badge, PageHeader, Card } from "@/components/ui/primitives";
 import { HistoryTabs } from "@/components/hub-tabs";
 import { ApiClient } from "@/lib/api-client";
+import { describeRequestFailure, requestFailureText, type RequestFailure } from "@/lib/request-failure";
 import { toBcp47 } from "@/i18n/config";
 import { appendAnonSessionId } from "@/lib/anon-session";
 import { useAppStore } from "@/lib/store";
@@ -154,6 +155,7 @@ const GROUP_ORDER: DateGroup[] = ["today", "yesterday", "week", "older"];
 export default function HistoryPage() {
   const t = useTranslations("history");
   const tChat = useTranslations("chat"); // 작업 상태·"에이전트 작업" 라벨 재사용 (nav 라벨 재사용 관행)
+  const tFailure = useTranslations("requestFailure");
   const locale = toBcp47(useLocale());
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -174,6 +176,8 @@ export default function HistoryPage() {
   const [filter, setFilter] = useState<HistoryFilter>({});
   const [allTags, setAllTags] = useState<string[]>([]);
   const [organizing, setOrganizing] = useState<Session | null>(null);
+  /** 목록을 서버에서 다시 받게 하는 신호 — 삭제가 응답 없이 끝났을 때(서버에선 이미 지워졌을 수 있다) */
+  const [reloadTick, setReloadTick] = useState(0);
   const filterActive = !!(filter.folderId || filter.tag);
 
   const loadFolders = async () => {
@@ -220,13 +224,23 @@ export default function HistoryPage() {
   // 세션 단건 삭제 — 백엔드 DELETE /api/chat/sessions/:sid (소유자/익명 소유 검증).
   const deleteSession = async (s: Session) => {
     if (!window.confirm(t("deleteConfirm", { title: s.title }))) return;
+    let failure: RequestFailure | null = null;
     try {
       await ApiClient.del(appendAnonSessionId(`/api/chat/sessions/${s.id}`));
+    } catch (err) {
+      failure = describeRequestFailure(err);
+    }
+    if (!failure) {
       setSessions((prev) => prev.filter((x) => x.id !== s.id));
       if (s.id === currentSessionId) clearChat();
-      void queryClient.invalidateQueries({ queryKey: ["conversations"] });
-    } catch {
-      window.alert(t("deleteError"));
+    } else {
+      // 실패해도 목록은 서버 기준으로 다시 받는다 — 응답 전에 끊긴 요청은 이미 지워졌을 수 있다(사이드바와 같은 규칙)
+      setReloadTick((n) => n + 1);
+    }
+    void queryClient.invalidateQueries({ queryKey: ["conversations"] });
+    if (failure) {
+      console.error("[history] 대화 삭제 실패", { sessionId: s.id, ...failure });
+      window.alert(`${t("deleteError")}\n${requestFailureText(failure, tFailure)}`);
     }
   };
 
@@ -284,9 +298,9 @@ export default function HistoryPage() {
       cancelled = true;
     };
     // locale/t 변경 시 라벨 재매핑 위해 재조회, viewAll 토글·폴더/태그 필터 변경 시 범위 재조회,
-    // 사용자 전환(토큰 복구 전 게스트 → 로그인) 시 게스트 빈 목록이 굳지 않게 재조회
+    // 사용자 전환(토큰 복구 전 게스트 → 로그인) 시 게스트 빈 목록이 굳지 않게 재조회, 결과를 모르는 삭제 뒤 재조회(reloadTick)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [t, tChat, locale, viewAll, filter.folderId, filter.tag, myUserId]);
+  }, [t, tChat, locale, viewAll, filter.folderId, filter.tag, myUserId, reloadTick]);
 
   // 본문 검색 — 서버 ?q= (제목+메시지 ILIKE). 제목 클라 필터에 매칭 세션 id 를 합류시키고,
   // 메인 목록(limit=100) 밖의 매칭 세션은 별도(searchExtras)로 목록에 병합한다.
