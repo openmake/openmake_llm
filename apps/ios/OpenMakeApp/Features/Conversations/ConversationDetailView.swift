@@ -375,9 +375,7 @@ private struct MessageRow: View {
                 Spacer(minLength: 48)
                 VStack(alignment: .trailing, spacing: 4) {
                     if let images = message.images, !images.isEmpty {
-                        Label("사진 \(images.count)장", systemImage: "photo.on.rectangle")
-                            .font(.caption2)
-                            .foregroundStyle(Instrument.muted)
+                        UserMessageImageStrip(sources: images)
                     }
                     Text(message.content)
                         .font(.system(size: 15))

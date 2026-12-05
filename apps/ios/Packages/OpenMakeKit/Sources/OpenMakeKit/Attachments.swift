@@ -64,6 +64,14 @@ public enum DataURL {
         "data:\(mimeType);base64,\(data.base64EncodedString())"
     }
 
+    /// `data:<mime>;base64,<본문>` → 바이트. base64 data URL 이 아니면 nil(방금 보낸 사진을 말풍선에 그릴 때)
+    public static func decode(_ dataURL: String) -> Data? {
+        guard dataURL.hasPrefix("data:"), let comma = dataURL.firstIndex(of: ",") else { return nil }
+        let header = dataURL[dataURL.index(dataURL.startIndex, offsetBy: 5)..<comma]
+        guard header.lowercased().hasSuffix(";base64") else { return nil }
+        return Data(base64Encoded: String(dataURL[dataURL.index(after: comma)...]), options: .ignoreUnknownCharacters)
+    }
+
     /// magic bytes 기반 이미지 MIME 판별 (미지 포맷은 jpeg 폴백)
     public static func imageMimeType(of data: Data) -> String {
         if data.starts(with: [0x89, 0x50, 0x4E, 0x47]) { return "image/png" }

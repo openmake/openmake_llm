@@ -40,4 +40,14 @@ final class AttachmentsTests: XCTestCase {
         let url = DataURL.encode(jpeg, mimeType: "image/jpeg")
         XCTAssertTrue(url.hasPrefix("data:image/jpeg;base64,"))
     }
+
+    /// 방금 보낸 사진(data URL)을 말풍선 썸네일로 그릴 때 — 저장 경로·외부 주소는 해독하지 않는다
+    func testDataURLDecodeRoundTripsOnlyBase64DataURLs() {
+        let jpeg = Data([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10])
+        XCTAssertEqual(DataURL.decode(DataURL.encode(jpeg, mimeType: "image/jpeg")), jpeg)
+        XCTAssertEqual(DataURL.decode("data:image/png;BASE64,iVBORw=="), Data([0x89, 0x50, 0x4E, 0x47]))
+        XCTAssertNil(DataURL.decode("data:image/svg+xml,<svg/>"))
+        XCTAssertNil(DataURL.decode("/api/chat/sessions/s/messages/1/images/0"))
+        XCTAssertNil(DataURL.decode("https://example.com/a.png"))
+    }
 }

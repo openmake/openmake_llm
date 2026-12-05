@@ -202,3 +202,68 @@ struct ServerImageView<Success: View>: View {
         }
     }
 }
+
+/// 사용자 말풍선의 첨부 사진 — 방금 보낸 사진(data URL)은 바로, 다시 연 대화의 사진(서버 저장 경로, 225)은
+/// 로그인으로 받아 썸네일로 그린다. 웹(`user-message-images.tsx`)과 같이 서버 밖 주소는 그리지 않는다.
+/// 그릴 수 있는 것이 하나도 없으면 종전처럼 "사진 N장" 만 보인다.
+struct UserMessageImageStrip: View {
+    let sources: [String]
+    var side: CGFloat = 88
+
+    private enum Item {
+        case local(UIImage)
+        case server(URL)
+    }
+
+    var body: some View {
+        let items = sources.compactMap(item(for:))
+        if items.isEmpty {
+            Label("사진 \(sources.count)장", systemImage: "photo.on.rectangle")
+                .font(.caption2)
+                .foregroundStyle(Instrument.muted)
+        } else {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                        thumbnail(item)
+                    }
+                }
+            }
+            .frame(maxWidth: side * 3 + 12, alignment: .trailing)
+            .fixedSize(horizontal: items.count <= 3, vertical: false)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("첨부 사진 \(items.count)장")
+        }
+    }
+
+    @ViewBuilder
+    private func thumbnail(_ item: Item) -> some View {
+        switch item {
+        case .local(let image):
+            thumbnailImage(image)
+        case .server(let url):
+            ServerImageView(url: url, style: .thumbnail(side)) { image in
+                thumbnailImage(image)
+            }
+        }
+    }
+
+    private func thumbnailImage(_ image: UIImage) -> some View {
+        Image(uiImage: image)
+            .resizable()
+            .scaledToFill()
+            .frame(width: side, height: side)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Instrument.border))
+    }
+
+    private func item(for source: String) -> Item? {
+        if let data = DataURL.decode(source), let image = UIImage(data: data) {
+            return .local(image)
+        }
+        if let url = ServerMediaURLResolver.resolve(source: source, serverURL: AppConfig.serverURL) {
+            return .server(url)
+        }
+        return nil
+    }
+}
