@@ -13,6 +13,12 @@
  *  3. 결과를 WEB_SEARCH_INJECTION 캡으로 포맷해 컨텍스트 문자열 생성.
  *  4. 시사질의인데 외부 데이터 0건이면 환각 방지 안전망 문구 주입.
  *
+ * 사용자가 준 주소(URL)는 검색어 낱말로 넘기지 않는다(2026-12-05 운영 v1.162.4: "https://forum.cosmos.network 과
+ * https://x.com/cosmoshub 를 조사해서 … 최근 1개월 …" 이 주소째 검색어가 되어 네이버 25건이 전부 무관 — 나무위키
+ * 논란 문서·주식 글이 출처 1~18 로 저장됐다). 주소를 준 턴은 그 주소를 읽는 턴이라(URL 사전 분석·상시 노출
+ * `extract_webpage`) 시사 낱말로 저절로 켜진 사전 검색은 하지 않고, 사용자가 켠 웹 검색(webSearchEnabled)만
+ * 주소를 뺀 말로 검색한다. 주소가 없는 메시지의 검색어는 종전과 같다.
+ *
  * @module mcp/web-search/build-search-context
  */
 import { performWebSearch } from './search-orchestrator';
@@ -28,8 +34,19 @@ import {
 } from '../../sockets/ws-chat-locales';
 import { createLogger } from '../../utils/logger';
 import { decideEgress } from '../../config/egress-policy';
+import { MESSAGE_URL_PATTERN, URL_STRIPPED_QUERY_MIN_CHARS } from '../../config/message-urls';
 
 const logger = createLogger('WebSearchContext');
+
+/**
+ * 사전 검색어 — 사용자가 준 주소는 낱말로 넘기지 않는다. 주소가 없으면 종전 그대로(`cleanSearchQuery(message)`).
+ * 주소를 빼고 남은 말이 `URL_STRIPPED_QUERY_MIN_CHARS` 보다 짧으면 undefined(검색하지 않음).
+ */
+function preSearchQuery(message: string, hasUserUrls: boolean): string | undefined {
+    if (!hasUserUrls) return cleanSearchQuery(message);
+    const query = cleanSearchQuery(message.replace(MESSAGE_URL_PATTERN, ' '));
+    return query.length >= URL_STRIPPED_QUERY_MIN_CHARS ? query : undefined;
+}
 
 interface BuildWebSearchContextResult {
     /** system 채널에 주입할 웹검색 컨텍스트 문자열 (없으면 ''). */
@@ -70,9 +87,18 @@ export async function buildWebSearchContext(opts: {
     const internalOnly = !explicitlyDisabled && (webSearchEnabled || isCurrentEventsQuery) && decideEgress({ texts: [message] }).internalOnly;
     if (internalOnly) logger.info('[Egress] 내부 전용 메시지 — 사전 웹 검색 건너뜀');
 
-    if (!explicitlyDisabled && !internalOnly && (webSearchEnabled || isCurrentEventsQuery)) {
+    // 주소를 준 턴 — 시사 낱말로 저절로 켜진 사전 검색은 하지 않는다(읽을 곳을 사용자가 정했다). 사용자가 켠 웹 검색은
+    // 주소를 뺀 말로 돌고, 남은 말이 없으면 하지 않는다. 주소가 없으면 종전 그대로.
+    const userUrlCount = message?.match(MESSAGE_URL_PATTERN)?.length ?? 0;
+    const searchWanted = !explicitlyDisabled && !internalOnly && (webSearchEnabled || isCurrentEventsQuery);
+    const searchQuery = searchWanted && (userUrlCount === 0 || webSearchEnabled)
+        ? preSearchQuery(message, userUrlCount > 0)
+        : undefined;
+    const skippedForUserUrls = searchWanted && searchQuery === undefined;
+    if (skippedForUserUrls) logger.info(`[WebSearch] 주소를 준 턴(${userUrlCount}개) — 사전 검색 건너뜀`);
+
+    if (searchQuery !== undefined) {
         try {
-            const searchQuery = cleanSearchQuery(message);
             const searchResults = await performWebSearch(searchQuery, {
                 maxResults: WEB_SEARCH_INJECTION.COLLECT_MAX_RESULTS,
                 language: userLang,
@@ -103,7 +129,9 @@ export async function buildWebSearchContext(opts: {
     }
 
     // 시사 질의인데 외부 데이터를 얻지 못한 경우 환각 방지 안전망 주입.
-    if (isCurrentEventsQuery && !webSearchContext) {
+    // 주소 때문에 사전 검색을 하지 않은 턴은 그 페이지가 근거다(URL 사전 분석 본문·실패 안내) — "웹 검색 결과가 없다·켜 달라"
+    // 는 안내를 붙이지 않는다. 사용자가 끈 검색·반출 관문으로 막힌 검색은 종전대로 안내한다.
+    if (isCurrentEventsQuery && !webSearchContext && !skippedForUserUrls) {
         const warning = getStaleDataWarning(userLang);
         webSearchContext = `\n\n## ⚠️ ${warning.header}\n${warning.instruction}\n`;
     }
