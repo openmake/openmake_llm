@@ -12,6 +12,14 @@
 * **web:** 웹소켓 오류의 재시도 안내를 화면 언어에 맞게 표시한다 ([#2248](https://github.com/openmake/openmake_llm/issues/2248)) ([48f40b8](https://github.com/openmake/openmake_llm/commit/48f40b84ca67a6dfc2326c964363105501653406))
 * **web:** 웹소켓 오류의 재시도 안내를 화면 언어에 맞게 표시한다 ([#2248](https://github.com/openmake/openmake_llm/issues/2248)) ([761dd77](https://github.com/openmake/openmake_llm/commit/761dd77dfec3052202e411b86f0a1d2866de9e98))
 
+### 📝 이 판 다음(1.162.3)에 실리는 변경
+
+자동 노트에서 빠지는 커밋이다(1.162.2 릴리스 커밋보다 먼저 만들어져 release-please 가 건너뛴다). 코드는 1.162.3 에 들어 있다.
+
+* **web:** 채팅 헤더에 보고 있는 대화의 제목을 보인다 ([fbb6061](https://github.com/openmake/openmake_llm/commit/fbb6061e9)) — [#2253](https://github.com/openmake/openmake_llm/pull/2253)
+* **web:** 사이드바 로고는 지금 대화를 유지하고 "새 대화"만 초기화한다는 것을 시험으로 고정한다 ([e400983](https://github.com/openmake/openmake_llm/commit/e40098303)) — [#2253](https://github.com/openmake/openmake_llm/pull/2253)
+* **chat:** WS 오류 안내를 화면 언어로 낸다 ([1dee2d9](https://github.com/openmake/openmake_llm/commit/1dee2d922)) — [#2254](https://github.com/openmake/openmake_llm/pull/2254)
+
 ## [1.162.1](https://github.com/openmake/openmake_llm/compare/v1.162.0...v1.162.1) (2026-12-05)
 
 
