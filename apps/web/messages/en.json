@@ -759,6 +759,7 @@
     "interceptNotice": "An intercept mode (Discussion / Deep Research / Image) is on, so tools (analysis/search) and artifacts are not applied in this response.",
     "error": "Error: {message}",
     "unknownError": "Unknown error",
+    "withRetryAfter": "{message} (you can try again in about {seconds, plural, one {# second} other {# seconds}})",
     "disconnected": "_(Disconnected from the server. Reconnecting — please try sending again shortly.)_",
     "resumeNone": "_(No response to resume. If it finished, it is saved in the conversation history.)_",
     "taskIdMissing": "No taskId in the task creation response",
