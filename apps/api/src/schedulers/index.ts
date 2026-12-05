@@ -14,11 +14,15 @@ import { startPeriodicCleanup, stopPeriodicCleanup } from '../utils/token-cleanu
 import { createLogger } from '../utils/logger';
 import { CLEANUP_INTERVALS } from '../config/timeouts';
 import { markLoopRegistered } from '../services/agent-task/background-liveness';
+import { singleFlight } from './single-flight';
 
 const logger = createLogger('Schedulers');
 
 /** 전역 타이머 관리 */
 const activeTimers: NodeJS.Timeout[] = [];
+
+/** 돌고 있는 주기 작업에 종료를 알릴 신호 — 타이머를 멈춰도 이미 시작한 스윕은 남으므로 stopAllSchedulers 가 abort 한다 */
+const activeAborts: AbortController[] = [];
 
 /** 등록한 타이머를 stopAllSchedulers 가 멈출 수 있게 모은다. 프로세스 종료는 막지 않는다(unref). */
 function track(timer: NodeJS.Timeout): void {
@@ -96,10 +100,15 @@ export async function startAllSchedulers(): Promise<void> {
         logger.warn('생성 미디어 스윕 등록 실패 (계속):', err);
     }
 
-    // 6-b2. 메시지 첨부 이미지 고아 스윕(225, 부팅 1회 + 주기) — 대화·계정 삭제 경로가 바로 지우지 못한 것(CASCADE·실패)의 뒤처리
+    // 6-b2. 메시지 첨부 이미지 고아 스윕(225, 부팅 1회 + 주기) — 대화·계정 삭제 경로가 바로 지우지 못한 것(CASCADE·실패)과
+    //       그 경로를 거치지 않은 삭제(사용자·세션·메시지 행 직접 삭제)의 뒤처리. 앞 회차가 끝나지 않았으면 이번 회차는 건너뛰고,
+    //       종료 때는 돌고 있는 회차도 다음 묶음 전에 멈춘다(DB 를 닫은 뒤까지 돌지 않게).
     try {
         const { sweepOrphanMessageImages } = await import('../data/message-images');
-        const sweepMessageImages = () => { void sweepOrphanMessageImages().catch((e: unknown) => logger.warn('메시지 이미지 고아 스윕 실패 (다음 주기 재시도):', e)); };
+        const stop = new AbortController();
+        activeAborts.push(stop);
+        const sweepMessageImages = singleFlight(() => sweepOrphanMessageImages(Date.now(), { signal: stop.signal }), stop.signal,
+            (e: unknown) => logger.warn('메시지 이미지 고아 스윕 실패 (다음 주기 재시도):', e));
         sweepMessageImages();
         track(setInterval(sweepMessageImages, CLEANUP_INTERVALS.MAINTENANCE_SWEEP_MS));
     } catch (err) {
@@ -518,6 +527,9 @@ export function stopAllSchedulers(): void {
         clearInterval(timer);
     }
     activeTimers.length = 0;
+
+    // 5. 돌고 있는 주기 작업에 종료 알림(메시지 이미지 고아 스윕 — 다음 묶음·다음 삭제 전에 멈춘다)
+    for (const controller of activeAborts.splice(0)) controller.abort();
 
     logger.info('모든 백그라운드 스케줄러 종료 완료');
 }
