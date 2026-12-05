@@ -7,6 +7,16 @@
 
 * **quota:** 구조화 답변의 쿼터 오류를 공용 errorHandler 로 넘겨 본문에 retryAfter 를 싣는다 ([5f51580](https://github.com/openmake/openmake_llm/commit/5f515805e8f8da105ef3ef137fced8ac3339d015))
 
+### 📝 이 판 다음(1.162.2)에 실리는 변경
+
+자동 노트에서 빠지는 커밋이다(1.162.1 릴리스 커밋보다 먼저 만들어져 release-please 가 건너뛴다). 코드는 1.162.2 에 들어 있다.
+
+* **chat:** 메시지 이미지 고아 스윕의 판정을 떼어 고정하고 종료 때 돌던 회차를 멈춘다 ([779265a](https://github.com/openmake/openmake_llm/commit/779265a9b)) — [#2244](https://github.com/openmake/openmake_llm/pull/2244)
+* **artifact-viewer:** /vendor 라이브러리·bootstrap.js 에 고정 판에서 나온 캐시 키를 붙인다 ([fceb074](https://github.com/openmake/openmake_llm/commit/fceb074aa)) — [#2246](https://github.com/openmake/openmake_llm/pull/2246)
+* **env:** omk 로 설치한 뷰어는 컨테이너 설정이 바뀌었을 때만 omk env update 가 다시 올린다 ([030a17c](https://github.com/openmake/openmake_llm/commit/030a17caa)) — [#2246](https://github.com/openmake/openmake_llm/pull/2246)
+* **ci:** Gate 0.5 shellcheck 에 아티팩트 뷰어 fetch-vendor.sh 를 넣는다 ([b45c75e](https://github.com/openmake/openmake_llm/commit/b45c75e3e)) — [#2246](https://github.com/openmake/openmake_llm/pull/2246)
+* **web:** WS 오류의 재시도 꼬리말을 화면 언어로 낸다 ([8904cb8](https://github.com/openmake/openmake_llm/commit/8904cb87a)) — [#2248](https://github.com/openmake/openmake_llm/pull/2248)
+
 ## [1.162.0](https://github.com/openmake/openmake_llm/compare/v1.161.11...v1.162.0) (2026-12-05)
 
 
