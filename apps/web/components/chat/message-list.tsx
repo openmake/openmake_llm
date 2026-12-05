@@ -885,9 +885,10 @@ export function MessageList() {
     const sid = useAppStore.getState().currentSessionId;
     if (!sid) return;
     try {
-      const r = await ApiClient.post<{ data?: { session?: { id: string } } }>(appendAnonSessionId(`/api/chat/sessions/${sid}/clone`), { uptoMessageId: Number(dbId) });
+      const r = await ApiClient.post<{ data?: { session?: { id: string; title?: string | null } } }>(appendAnonSessionId(`/api/chat/sessions/${sid}/clone`), { uptoMessageId: Number(dbId) });
       const newId = r?.data?.session?.id;
-      if (newId) await loadSessionIntoStore(newId);
+      // 분기한 대화는 다음 답변이 끝날 때까지 "최근 대화" 목록에 없다 — 헤더 제목은 응답의 제목으로
+      if (newId) await loadSessionIntoStore(newId, { title: r?.data?.session?.title ?? undefined });
     } catch (err) {
       alert(t("branchFailed", { error: err instanceof Error ? err.message : "" }));
     }

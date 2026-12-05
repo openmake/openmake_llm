@@ -29,7 +29,7 @@ function SpaceRow({
   name: string;
   icon: string | null;
   currentSessionId: string | null;
-  openSession: (sessionId: string) => void;
+  openSession: SidebarSectionProps["openSession"];
 }) {
   const t = useTranslations("knowledge");
   const [expanded, setExpanded] = useState(false);
@@ -81,7 +81,7 @@ function SpaceRow({
               <li key={c.sessionId}>
                 <button
                   type="button"
-                  onClick={() => openSession(c.sessionId)}
+                  onClick={() => openSession(c.sessionId, c.title ?? undefined)}
                   className={cn(
                     "w-full truncate rounded-md px-2 py-1 text-left text-[12px] leading-tight transition",
                     active
