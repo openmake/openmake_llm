@@ -398,9 +398,14 @@ export const WS_PROVIDER_REJECTED_MESSAGES: Record<string, string> = {
     fr: 'Le modèle sélectionné a rejeté cette requête. Réessayer donnera le même résultat : choisissez un autre modèle ou modifiez la requête.',
 };
 
-/** 언어 코드로 템플릿 맵에서 값을 조회 — 미지원 언어는 en, 그것도 없으면 첫 항목 fallback */
+/**
+ * 언어 코드로 템플릿 맵에서 값을 조회 — 미지원 언어는 en, 그것도 없으면 첫 항목 fallback.
+ * 언어 코드는 클라이언트가 보낸 검증 안 된 문자열일 수 있다(WS 설정 언어) — 맵의 자기 키일 때만 쓴다
+ * (`toString`·`constructor`·`__proto__` 같은 프로토타입 키는 모르는 언어처럼 en).
+ */
 export function getLocalizedTemplate<T>(map: Record<string, T>, lang: string): T {
-    return map[lang] || map['en'] || Object.values(map)[0];
+    const own = Object.prototype.hasOwnProperty.call(map, lang) ? map[lang] : undefined;
+    return own || map['en'] || Object.values(map)[0];
 }
 
 /**

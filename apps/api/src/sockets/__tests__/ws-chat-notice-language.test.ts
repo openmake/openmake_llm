@@ -31,7 +31,11 @@ jest.mock('../../data/conversation-debug-queue', () => ({ enqueueDebugCapture: a
 jest.mock('../../runtime-ports/tool-runtime', () => ({ getToolRuntime: () => ({ onChatStart: async () => undefined, onChatEnd: async () => undefined }) }));
 
 import { handleChatMessage } from '../ws-chat-handler';
-import { WS_ERROR_MESSAGES, WS_REQUEST_ERROR_MESSAGES, requestErrorMessage, resolveNoticeLanguage } from '../ws-chat-locales';
+import {
+    CURRENT_EVENTS_KEYWORDS, WEB_SEARCH_TEMPLATES, WS_ERROR_MESSAGES, WS_PROVIDER_ERROR_MESSAGES, WS_PROVIDER_REJECTED_MESSAGES,
+    WS_QUOTA_EXCEEDED_MESSAGES, WS_REQUEST_ERROR_MESSAGES, getLocalizedTemplate, requestErrorMessage, resolveNoticeLanguage,
+} from '../ws-chat-locales';
+import { WS_CONNECTION_ERROR_MESSAGES } from '../ws-connection-locales';
 import { QuotaUnavailableError } from '../../errors/quota-unavailable.error';
 import { FILE_ATTACH_LIMITS } from '../../config/runtime-limits';
 import { getChatModes } from '../../services/chat-service/chat-modes';
@@ -101,6 +105,33 @@ describe('resolveNoticeLanguage', () => {
             expect(resolveNoticeLanguage(ui, 'ja')).toBe('ja');
         },
     );
+});
+
+describe('getLocalizedTemplate', () => {
+    // 호출부가 넘기는 언어별 맵 전부 — 채팅 모드(add-on)의 첨부 거절 문구 포함
+    const maps: Array<[string, Record<string, unknown>]> = [
+        ['CURRENT_EVENTS_KEYWORDS', CURRENT_EVENTS_KEYWORDS],
+        ['WEB_SEARCH_TEMPLATES', WEB_SEARCH_TEMPLATES],
+        ['WS_ERROR_MESSAGES', WS_ERROR_MESSAGES],
+        ['WS_REQUEST_ERROR_MESSAGES', WS_REQUEST_ERROR_MESSAGES],
+        ['WS_QUOTA_EXCEEDED_MESSAGES', WS_QUOTA_EXCEEDED_MESSAGES],
+        ['WS_PROVIDER_ERROR_MESSAGES', WS_PROVIDER_ERROR_MESSAGES],
+        ['WS_PROVIDER_REJECTED_MESSAGES', WS_PROVIDER_REJECTED_MESSAGES],
+        ['WS_CONNECTION_ERROR_MESSAGES', WS_CONNECTION_ERROR_MESSAGES],
+        ...getChatModes().flatMap((m) => m.inputPolicy.rejectFileAttachmentsMessages
+            ? [[`${m.id}.rejectFileAttachmentsMessages`, m.inputPolicy.rejectFileAttachmentsMessages] as [string, Record<string, unknown>]]
+            : []),
+    ];
+    const fallback = (map: Record<string, unknown>) => map.en ?? Object.values(map)[0];
+
+    it.each(maps)('%s: 맵에 있는 언어는 그 값, 모르는 언어는 en', (_name, map) => {
+        for (const lang of Object.keys(map)) expect(getLocalizedTemplate(map, lang)).toBe(map[lang]);
+        expect(getLocalizedTemplate(map, 'xx')).toBe(fallback(map));
+    });
+
+    it.each(['toString', 'constructor', '__proto__', 'hasOwnProperty', 'valueOf'])('프로토타입 키(%s)는 모르는 언어처럼 en', (lang) => {
+        for (const [, map] of maps) expect(getLocalizedTemplate(map, lang)).toBe(fallback(map));
+    });
 });
 
 describe('WS 핸들러 — 오류 안내는 화면 언어, 답변 언어는 그대로', () => {
@@ -233,6 +264,21 @@ describe('WS 핸들러 — 처리 전 거절·일일 한도도 오류 안내 언
         expect(nonString.params.originalMessage).toBe('');
         expect([nonString.params.message, nonString.params.originalMessage, nonString.params.images])
             .toEqual([emptyText.params.message, emptyText.params.originalMessage, emptyText.params.images]);
+    });
+
+    // 설정 언어(language)는 검증하지 않은 문자열이다 — 맵의 프로토타입 키가 오면 모르는 언어처럼 en 문구로 안내한다
+    it.each(['toString', 'constructor', '__proto__'])('설정 언어가 프로토타입 키(%s)여도 거절 안내는 문구를 가진 error 로 나간다', async (language) => {
+        expect(await rejectedTurn({ message: KO_MESSAGE, files: tooManyFiles(), language } as Partial<WSMessage>))
+            .toBe(`You can attach up to ${files} files.`);
+        expect(await rejectedTurn({ message: '', language } as Partial<WSMessage>)).toBe('Please enter a message.');
+        // 답변 언어를 정한 뒤의 거절 — 채팅 모드(add-on) 첨부 거절, 일일 한도({limit} 자리)
+        const mode = getChatModes().find((m) => m.inputPolicy.rejectFileAttachmentsMessages);
+        expect(mode).toBeDefined();
+        expect(await rejectedTurn({
+            message: KO_MESSAGE, modes: { [mode!.id]: true }, files: [{ name: 'a.txt', content: 'hello' }], language,
+        } as Partial<WSMessage>)).toBe(mode!.inputPolicy.rejectFileAttachmentsMessages!.en);
+        rateLimited.mockReturnValue({ limit: 20 });
+        expect(await rejectedTurn({ message: KO_MESSAGE, language } as Partial<WSMessage>)).toBe('You have reached the daily chat limit (20 per day).');
     });
 
     it('첨부를 거절하는 채팅 모드(add-on)의 거절 안내도 오류 안내 언어 — 화면 언어 없으면 답변 언어', async () => {
