@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.162.1](https://github.com/openmake/openmake_llm/compare/v1.162.0...v1.162.1) (2026-12-05)
+
+
+### 🐛 버그 수정
+
+* **quota:** 구조화 답변의 쿼터 오류를 공용 errorHandler 로 넘겨 본문에 retryAfter 를 싣는다 ([5f51580](https://github.com/openmake/openmake_llm/commit/5f515805e8f8da105ef3ef137fced8ac3339d015))
+
 ## [1.162.0](https://github.com/openmake/openmake_llm/compare/v1.161.11...v1.162.0) (2026-12-05)
 
 
