@@ -433,25 +433,15 @@ router.post('/structured', optionalApiKey, optionalAuth, chatRateLimiter, asyncH
             ...(savedSessionId ? { sessionId: savedSessionId } : {}),
         }));
     } catch (err) {
-        // 이 엔드포인트는 항상 JSON 으로 응답한다 — 글로벌 핸들러/Express 기본(비-JSON "Internal Server Error")
-        // 으로 위임하지 않아, 프론트(ApiClient.JSON.parse)가 어떤 실패에도 파싱 가능한 본문을 받게 한다.
+        // 이 엔드포인트는 항상 JSON 으로 응답한다 — Express 기본(비-JSON "Internal Server Error")으로 떨어뜨리지 않아,
+        // 프론트(ApiClient.JSON.parse)가 어떤 실패에도 파싱 가능한 본문을 받게 한다.
         if (res.headersSent) return; // abort 등으로 이미 응답 시작 — 중복 전송 방지
         if (abortSignal.aborted) return; // 클라이언트 중단 — 끊긴 연결에 에러 응답 불필요(spurious 500 방지)
+        // 쿼터 초과(429)·쿼터 저장소 장애(503)는 글로벌 errorHandler 가 JSON 으로 응답한다 — REST /api/chat 과 같은
+        // Retry-After 헤더와 본문 error.details.retryAfter(초). 저장소 장애의 원문(설정 이름)은 errorHandler 로그에만.
+        if (err instanceof QuotaExceededError || err instanceof QuotaUnavailableError) throw err;
         if (err instanceof ProviderError) {
             res.status(PROVIDER_ERROR_HTTP_STATUS[err.code] ?? 502).json({ error: err.message, code: err.code });
-            return;
-        }
-        if (err instanceof QuotaExceededError) {
-            res.set('Retry-After', String(err.retryAfterSeconds));
-            res.status(429).json({ error: err.message, code: ErrorCodes.RATE_LIMITED });
-            return;
-        }
-        if (err instanceof QuotaUnavailableError) {
-            // 쿼터 저장소 장애(QUOTA_FAIL_MODE=closed) — 글로벌 errorHandler·SSE 와 같은 503 SERVICE_UNAVAILABLE.
-            // err.message 는 공개 문구(설정 이름 없음) — 원문(internalMessage)은 이 로그에만
-            logger.error(`[structured] 쿼터 저장소 장애 (fail-closed): ${err.internalMessage}`);
-            res.set('Retry-After', String(err.retryAfterSeconds));
-            res.status(503).json({ error: err.message, code: ErrorCodes.SERVICE_UNAVAILABLE });
             return;
         }
         // AppError(예: 422 스키마 검증 실패) 및 기타 — 직접 JSON 으로 매핑.
