@@ -65,8 +65,18 @@ curl -s -o /dev/null -w "%{http_code}\n" http://localhost:8088/vendor/bootstrap.
 데이터 경로는 백엔드와 같은 규칙(셸 env → `.env` 의 `ARTIFACT_VIEWER_DATA_DIR` → `<repo>/data/artifact-viewer`)으로
 정한다. omk 밖에서 띄운 뷰어인데 경고가 나오면 컨테이너의 `/srv` 마운트 원본(아래)이 그 경로인지부터 본다 — 맞으면
 경고에 나온 명령을 한 번 돌리면 그다음 update 부터 맞춘다. 받지 못하면 경고만 하고 갱신을 계속한다(그 라이브러리는
-있던 파일이 남는다 — 경고에 나온 명령으로 다시 돌린다). 컨테이너는 데이터 디렉토리를 그대로 읽으므로 재기동은 필요
-없다. omk 밖(직접 `git pull` 등)으로 올린 환경은 1) 을 직접 다시 실행한다.
+있던 파일이 남는다 — 경고에 나온 명령으로 다시 돌린다). 컨테이너는 데이터 디렉토리를 그대로 읽으므로 vendor 때문에
+재기동할 일은 없다. omk 밖(직접 `git pull` 등)으로 올린 환경은 1) 을 직접 다시 실행한다.
+
+컨테이너 설정(`docker-compose.yml` 의 nginx 이미지 등·`nginx.conf`)이 바뀌었을 때:
+
+- `OMK_ARTIFACT_VIEWER=1`(omk 설치) — `omk env update` 가 다시 올린다. omk 는 두 파일의 cksum 을 컨테이너 라벨
+  `omk.src` 로 남겨 두고(`OMK_VIEWER_SRC`) 지금 파일과 같으면 아무것도 하지 않는다. 다르면 새 설정을 새 이미지에서
+  `nginx -t` 로 확인한 뒤에만 `compose up -d` 로 다시 만들고, 통과하지 못하면 떠 있는 컨테이너를 그대로 두고 경고한다.
+  컨테이너가 omk 의 compose 프로젝트(`openmake-artifact-viewer`)가 아니면 손대지 않는다.
+- omk 밖에서 띄운 뷰어 — update 는 컨테이너를 건드리지 않는다. 직접 다시 만든다(`nginx.conf` 는 파일 하나를 마운트해
+  `up -d` 만으로는 바뀌지 않는다 — compose 가 바뀐 것을 모른다):
+  `docker --context colima-openmake compose --env-file .env -f infra/artifact-viewer/docker-compose.yml up -d --force-recreate`
 
 라이브러리는 `fetch-vendor.sh` 의 `*_VERSION`·`*_SHA256` 으로 고정한다. 올릴 때는 주소의 판과 sha256(npm 패키지 안
 그 파일의 sha256 — jsDelivr 가 만들어 주는 `.min.js` 처럼 패키지에 없는 파일은 쓰지 않는다)을 함께 바꾸고

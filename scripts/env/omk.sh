@@ -1628,7 +1628,8 @@ runtime_images_remove() { # $1=env — 환경별 태그만 지운다. :latest �
 #   .env 키:  OMK_OPS_PROFILE=1      --ops-profile 로 설치한 환경 (update 때 프로필의 새 키를 덧붙인다)
 #            OMK_HTTPS_HOST=<host>   --https-host 로 켠 내부망 HTTPS (proxy_render 가 caddy.d/<env>-https.caddy 를 쓴다)
 #            OMK_ARTIFACT_VIEWER=1   --artifact-viewer 로 켠 환경 (update 때 뷰어 vendor 를 새 소스에 맞춘다 — omk 밖에서
-#                                    띄운 뷰어도 ARTIFACT_VIEWER_ENABLED=true 이고 vendor 폴더가 있으면 맞춘다, viewer_vendor_refresh)
+#                                    띄운 뷰어도 ARTIFACT_VIEWER_ENABLED=true 이고 vendor 폴더가 있으면 맞춘다, viewer_vendor_refresh.
+#                                    컨테이너 설정이 바뀌었으면 이 키의 뷰어만 다시 올린다, viewer_container_refresh)
 readonly OPS_PROFILE_REL="scripts/setup/profiles/ops-features.env"
 readonly DGX_CHAT_PORT=8002 DGX_EMBED_PORT=8003 DGX_MUSIC_PORT=8005
 # DGX 감지 라이브러리 — OMK_DGX_LEGACY_MODEL(옛 기본 served-model-name)·dgx_model_check·dgx_served_models·dgx_resolve_model.
@@ -1646,6 +1647,8 @@ dgx_lib_require() { # $1=llm dir — 이미 불러왔으면 그대로, 아니면
 OMK_DGX_MODEL="${OMK_DGX_MODEL:-}"
 readonly VIEWER_PORT=8088 VIEWER_HTTPS_PORT=8443
 readonly VIEWER_API_PORT=52416   # infra/artifact-viewer/nginx.conf 의 인가 호출 대상 — 기본 인스턴스만 맞는다
+# omk 가 띄우는 뷰어의 compose 프로젝트와 컨테이너 이름(docker-compose.yml 의 container_name)
+readonly VIEWER_PROJECT=openmake-artifact-viewer VIEWER_CONTAINER=openmake-artifact-viewer
 readonly HTTPS_PORT=443
 OPS_CHANGED=0
 
@@ -1929,6 +1932,20 @@ viewer_data_dir() { # $1=llm dir
 viewer_vendor_sync() { # $1=llm dir $2=data dir
     ( cd "$1" && ARTIFACT_VIEWER_DATA_DIR="$2" bash infra/artifact-viewer/fetch-vendor.sh >/dev/null )
 }
+# 뷰어 컨테이너 설정의 cksum — docker-compose.yml·nginx.conf. 올릴 때 omk.src 라벨로 남겨 update 가 바뀌었는지 가린다.
+viewer_src_hash() { cat "$1/infra/artifact-viewer/docker-compose.yml" "$1/infra/artifact-viewer/nginx.conf" 2>/dev/null | cksum | tr ' ' '-' || true; }   # $1=llm dir
+# 뷰어 compose — 데이터 경로·포트·설정 cksum(OMK_VIEWER_SRC → omk.src 라벨)을 넘긴다. compose 의 변수 치환은 셸 환경이 --env-file 보다 앞선다.
+viewer_compose() { # $1=llm dir $2=data dir $3..=compose 하위 명령
+    local ldir="$1" data="$2" src; shift 2
+    src="$(viewer_src_hash "$ldir")"
+    ( cd "$ldir" && ARTIFACT_VIEWER_DATA_DIR="$data" ARTIFACT_VIEWER_PORT="$VIEWER_PORT" OMK_VIEWER_SRC="$src" \
+        docker compose --env-file "$ldir/.env" -p "$VIEWER_PROJECT" -f infra/artifact-viewer/docker-compose.yml "$@" )
+}
+# 새 nginx.conf 가 그 이미지에서 뜨는지 — 컨테이너와 같은 인가 대상 이름(host.docker.internal)을 붙여 nginx -t 만 돌린다. 이미지는 이때 받는다.
+viewer_nginx_check() { # $1=llm dir $2=이미지 → 실패면 nginx 출력
+    local conf; conf="$(cd "$1/infra/artifact-viewer" && pwd -P)/nginx.conf" || return 1
+    docker run --rm --add-host host.docker.internal:host-gateway -v "$conf:/etc/nginx/conf.d/default.conf:ro" "$2" nginx -t 2>&1
+}
 viewer_ensure() { # $1=llm dir
     local ldir="$1" envf="$1/.env" host origin data
     [[ "$(dotenv_get "$envf" OMK_ARTIFACT_VIEWER)" == "1" ]] || return 0
@@ -1940,8 +1957,7 @@ viewer_ensure() { # $1=llm dir
     log_step "artifact-viewer"
     data="$(viewer_data_dir "$ldir")" || return 1
     viewer_vendor_sync "$ldir" "$data" || { log_warn "artifact-viewer 라이브러리 준비 실패 — 건너뜁니다"; return 0; }
-    ( cd "$ldir" && ARTIFACT_VIEWER_DATA_DIR="$data" ARTIFACT_VIEWER_PORT="$VIEWER_PORT" docker compose --env-file "$envf" -p openmake-artifact-viewer \
-        -f infra/artifact-viewer/docker-compose.yml up -d >/dev/null ) || { log_warn "artifact-viewer 기동 실패 — 건너뜁니다"; return 0; }
+    viewer_compose "$ldir" "$data" up -d >/dev/null || { log_warn "artifact-viewer 기동 실패 — 건너뜁니다"; return 0; }
     host="$(dotenv_get "$envf" OMK_HTTPS_HOST)"
     if [[ -n "$host" ]]; then
         origin="https://$host:$VIEWER_HTTPS_PORT"
@@ -1982,6 +1998,42 @@ viewer_vendor_refresh() { # $1=llm dir
         log_warn "artifact-viewer vendor 를 맞추지 못했습니다 — 받지 못한 라이브러리는 있던 파일이 쓰입니다. 고친 뒤: cd '$ldir' && ARTIFACT_VIEWER_DATA_DIR='$data' bash infra/artifact-viewer/fetch-vendor.sh"
     fi
     return 0
+}
+# 'omk env update' — omk 로 설치한 뷰어(OMK_ARTIFACT_VIEWER=1, API :52416)만, 컨테이너 설정(docker-compose.yml 의 이미지 등·
+# nginx.conf)이 바뀌었을 때만 다시 올린다. 바뀌었는지는 컨테이너의 omk.src 라벨(올릴 때 두 파일의 cksum — viewer_compose)과
+# 지금 파일을 견줘 가린다 — 같으면 아무것도 하지 않는다. 'compose up -d' 만으로는 안 된다: nginx.conf 는 파일 하나를 bind
+# mount 해서 내용이 바뀌어도 compose 의 config-hash 가 그대로라 다시 만들지 않고, 떠 있는 컨테이너는 옛 파일을 본다 — 라벨
+# 값이 바뀌어야 compose 가 다시 만든다.
+#   - 손으로 띄운 뷰어(운영 — ARTIFACT_VIEWER_ENABLED=true 만)는 판정 키가 없어 docker 를 부르지도 않는다. 키가 있어도
+#     컨테이너가 omk 의 compose 프로젝트($VIEWER_PROJECT)가 아니면 손대지 않는다.
+#   - 다시 올리기 전에 새 설정을 새 이미지에서 nginx -t 로 확인한다(이미지도 이때 받는다) — 통과하지 못하면 떠 있는
+#     컨테이너를 그대로 둔다. 실패는 다른 선택 기능처럼 경고만 하고 갱신을 계속한다.
+viewer_container_refresh() { # $1=llm dir
+    local ldir="$1" envf="$1/.env" labels project cur src data image out
+    [[ "$(dotenv_get "$envf" OMK_ARTIFACT_VIEWER)" == "1" ]] || return 0
+    [[ "$(llm_api_port "$ldir")" == "$VIEWER_API_PORT" ]] || return 0
+    has docker && docker info >/dev/null 2>&1 || { log_warn "docker 를 쓸 수 없어 artifact-viewer 컨테이너 설정을 확인하지 못했습니다"; return 0; }
+    labels="$(docker container inspect -f '{{index .Config.Labels "com.docker.compose.project"}}|{{index .Config.Labels "omk.src"}}' "$VIEWER_CONTAINER" 2>/dev/null)" \
+        || { log_warn "artifact-viewer 컨테이너($VIEWER_CONTAINER)가 없어 설정을 확인하지 못했습니다 — 다시 띄우려면 'omk env install' 을 다시 실행하세요"; return 0; }
+    project="${labels%%|*}"; cur="${labels#*|}"
+    if [[ "$project" != "$VIEWER_PROJECT" ]]; then
+        log_warn "컨테이너 $VIEWER_CONTAINER 는 omk 가 띄운 것이 아닙니다(compose 프로젝트 '${project:-없음}') — 설정을 바꾸지 않습니다"
+        return 0
+    fi
+    src="$(viewer_src_hash "$ldir")"
+    [[ "$cur" != "$src" ]] || return 0
+    data="$(viewer_data_dir "$ldir")" || { log_warn "artifact-viewer 데이터 경로를 읽지 못해 컨테이너 설정을 반영하지 않았습니다 ($envf)"; return 0; }
+    image="$(viewer_compose "$ldir" "$data" config --images 2>/dev/null | head -1)" || image=""
+    [[ -n "$image" ]] || { log_warn "artifact-viewer compose 의 이미지를 읽지 못해 컨테이너 설정을 반영하지 않았습니다"; return 0; }
+    if ! out="$(viewer_nginx_check "$ldir" "$image")"; then
+        log_warn "artifact-viewer 의 새 설정이 $image 에서 nginx -t 를 통과하지 못해 떠 있는 컨테이너를 그대로 둡니다: $(printf '%s' "$out" | tail -2 | tr '\n' ' ')"
+        return 0
+    fi
+    if ! viewer_compose "$ldir" "$data" up -d >/dev/null; then
+        log_warn "artifact-viewer 컨테이너를 다시 올리지 못했습니다 — 확인: cd '$ldir' && docker compose -p $VIEWER_PROJECT -f infra/artifact-viewer/docker-compose.yml ps"
+        return 0
+    fi
+    log_ok "artifact-viewer 컨테이너 설정 반영 (docker-compose.yml·nginx.conf 가 바뀜 — $image)"
 }
 
 # ── Discord 봇 (선택) ────────────────────────────────────────────────────────
@@ -2232,6 +2284,8 @@ cmd_env_update_unlocked() {
     fi
     # 아티팩트 뷰어 — 방금 뜬 백엔드의 bootstrap.js 와 고정 라이브러리로 vendor 를 맞춘다(배포가 없었어도 확인, 맞으면 그대로).
     viewer_vendor_refresh "$ldir"
+    # omk 로 설치한 뷰어는 컨테이너 설정(docker-compose.yml·nginx.conf)이 바뀌었을 때만 다시 올린다.
+    viewer_container_refresh "$ldir"
     # 운영 프로필로 설치한 환경은 새 버전 프로필에 추가된 키를 덧붙인다(있는 값은 그대로).
     OPS_CHANGED=0
     [[ "$(dotenv_get "$ldir/.env" OMK_OPS_PROFILE)" != "1" ]] || ops_profile_apply "$ldir" "$env"
