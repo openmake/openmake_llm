@@ -317,8 +317,12 @@ private struct ChatTranscriptView: View {
 
     private func loadPhotos() async {
         for item in photoItems {
-            if let data = try? await item.loadTransferable(type: Data.self) {
-                pendingImages.append(DataURL.encode(data, mimeType: DataURL.imageMimeType(of: data)))
+            // HEIC 등 서버가 저장하지 않는 형식은 JPEG 로 바꿔 보낸다(PhotoAttachmentEncoder)
+            if let data = try? await item.loadTransferable(type: Data.self),
+               let dataURL = PhotoAttachmentEncoder.dataURL(for: data) {
+                pendingImages.append(dataURL)
+            } else {
+                attachError = "사진을 읽지 못했습니다"
             }
         }
         photoItems = []
@@ -375,9 +379,7 @@ private struct MessageRow: View {
                 Spacer(minLength: 48)
                 VStack(alignment: .trailing, spacing: 4) {
                     if let images = message.images, !images.isEmpty {
-                        Label("사진 \(images.count)장", systemImage: "photo.on.rectangle")
-                            .font(.caption2)
-                            .foregroundStyle(Instrument.muted)
+                        UserMessageImageStrip(sources: images)
                     }
                     Text(message.content)
                         .font(.system(size: 15))

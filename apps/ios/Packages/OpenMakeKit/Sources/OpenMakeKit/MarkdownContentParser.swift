@@ -107,16 +107,58 @@ public enum MarkdownContentParser {
     }
 }
 
+/// 본문·이력 속 주소를 서버 기준 절대 URL 로 — 서버와 scheme·host·port 가 같을 때만.
+enum SameOriginURL {
+    static func resolve(_ source: String, serverURL: URL) -> URL? {
+        guard let resolved = URL(string: source, relativeTo: serverURL)?.absoluteURL,
+              isSameOrigin(resolved, serverURL) else { return nil }
+        return resolved
+    }
+
+    static func isSameOrigin(_ url: URL, _ serverURL: URL) -> Bool {
+        url.scheme?.lowercased() == serverURL.scheme?.lowercased()
+            && url.host?.lowercased() == serverURL.host?.lowercased()
+            && url.port == serverURL.port
+    }
+}
+
 /// `/generated/*` 미디어 경로를 서버 절대 URL 로 — 같은 origin 의 /generated/ 만 허용
 /// (본문에 섞인 외부 URL 을 서버 자격증명 컨텍스트로 열지 않는다).
+/// 2026-09-23(P04)부터 서버는 이 경로를 **소유자 인증**(쿠키·Bearer·전달 티켓)이 있어야 내려준다 — 받을 때는
+/// `OpenMakeClient.mediaData(at:)`(Bearer) 또는 `generatedDeliveryURL(for:)`(티켓)를 쓴다.
 public enum GeneratedMediaURLResolver {
     public static func resolve(source: String, serverURL: URL) -> URL? {
-        guard let resolved = URL(string: source, relativeTo: serverURL)?.absoluteURL,
-              resolved.scheme?.lowercased() == serverURL.scheme?.lowercased(),
-              resolved.host?.lowercased() == serverURL.host?.lowercased(),
-              resolved.port == serverURL.port,
+        guard let resolved = SameOriginURL.resolve(source, serverURL: serverURL),
               resolved.path.hasPrefix("/generated/") else { return nil }
         return resolved
+    }
+
+    /// `/generated/<name>` 한 단계 파일명 — 전달 티켓을 받을 수 있는 주소만(서버 `GENERATED_NAME_PATTERN`). 그 밖은 nil.
+    public static func fileName(of url: URL, serverURL: URL) -> String? {
+        guard SameOriginURL.isSameOrigin(url, serverURL) else { return nil }
+        let path = url.path
+        guard path.hasPrefix("/generated/") else { return nil }
+        let name = String(path.dropFirst("/generated/".count))
+        guard !name.isEmpty, name != ".", name != "..",
+              name.unicodeScalars.allSatisfy({ fileNameScalars.contains($0) }) else { return nil }
+        return name
+    }
+
+    private static let fileNameScalars = CharacterSet(
+        charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-")
+}
+
+/// 서버가 소유자 인증으로 내려주는 이미지 주소 — 생성 산출물(`/generated/…`)과 사용자 메시지 첨부 이미지
+/// (`/api/chat/sessions/{sid}/messages/{mid}/images/{idx}`, 225 — 메시지 이력의 `images`). 같은 출처의 이 두 모양만
+/// Bearer 를 실어 받는다 — 그 밖의 주소는 nil.
+public enum ServerMediaURLResolver {
+    public static func resolve(source: String, serverURL: URL) -> URL? {
+        guard let resolved = SameOriginURL.resolve(source, serverURL: serverURL) else { return nil }
+        let path = resolved.path
+        if path.hasPrefix("/generated/") { return resolved }
+        // 서버 `data/message-image-refs` `STORED_IMAGE_URL_RE` 와 같은 모양
+        let isMessageImage = path.wholeMatch(of: #/\/api\/chat\/sessions\/[^\/?#]+\/messages\/\d+\/images\/\d+/#) != nil
+        return isMessageImage ? resolved : nil
     }
 }
 

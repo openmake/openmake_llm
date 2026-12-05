@@ -345,49 +345,100 @@ private struct RichTextBlock: View {
     }
 }
 
+/// 본문 이미지 `![alt](src)` — 서버 이미지(생성 산출물 등)는 로그인(Bearer)으로 받고, 외부 주소는 눌러야 불러온다.
+/// 종전 `AsyncImage` 는 인증을 싣지 못해 소유자 전용 `/generated/…` 가 401 로 실패했다(2026-12-05).
 private struct GeneratedImageView: View {
     let alt: String
     let source: String
 
     var body: some View {
-        AsyncImage(url: imageURL) { phase in
-            switch phase {
-            case .empty:
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(Instrument.surface2)
-                    .aspectRatio(4 / 3, contentMode: .fit)
-                    .overlay { ProgressView().tint(Instrument.accent) }
-            case .success(let image):
-                VStack(alignment: .leading, spacing: 6) {
-                    image
-                        .resizable()
-                        .scaledToFit()
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Instrument.border))
-                    if let imageURL {
-                        GeneratedMediaSaveButton(url: imageURL) {
-                            Label("다운로드", systemImage: "arrow.down.circle")
-                                .font(.system(size: 12.5, weight: .medium))
-                                .foregroundStyle(Instrument.muted)
+        Group {
+            if let serverURL {
+                ServerImageView(url: serverURL) { image in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFit()
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Instrument.border))
+                        if GeneratedMediaURLResolver.resolve(source: source, serverURL: AppConfig.serverURL) != nil {
+                            GeneratedMediaSaveButton(url: serverURL) {
+                                Label("다운로드", systemImage: "arrow.down.circle")
+                                    .font(.system(size: 12.5, weight: .medium))
+                                    .foregroundStyle(Instrument.muted)
+                            }
                         }
                     }
                 }
-            case .failure:
-                ContentUnavailableView(
-                    "이미지를 불러오지 못했습니다",
-                    systemImage: "photo.badge.exclamationmark",
-                    description: Text(source))
-                    .frame(minHeight: 160)
-                    .background(Instrument.surface2, in: RoundedRectangle(cornerRadius: 12))
-            @unknown default:
-                EmptyView()
+            } else if let externalURL {
+                ExternalImageView(url: externalURL)
+            } else {
+                // 서버 밖·https 아닌 주소 — 불러오지 않고 원문만
+                Text("![\(alt)](\(source))")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Instrument.muted)
+                    .textSelection(.enabled)
             }
         }
         .accessibilityLabel(alt.isEmpty ? "생성된 이미지" : alt)
     }
 
-    private var imageURL: URL? {
-        GeneratedImageURLResolver.resolve(source: source, serverURL: AppConfig.serverURL)
+    private var serverURL: URL? {
+        ServerMediaURLResolver.resolve(source: source, serverURL: AppConfig.serverURL)
+    }
+
+    /// 서버 밖 https 이미지 — 웹과 같이 누르기 전엔 요청하지 않는다(외부 서버에 열람 사실이 가지 않게)
+    private var externalURL: URL? {
+        guard let url = URL(string: source), url.scheme?.lowercased() == "https", url.host != nil else { return nil }
+        return url
+    }
+}
+
+/// 외부 이미지 — 누르면 불러온다. 앱의 로그인 정보는 싣지 않는다(서버 밖 주소).
+private struct ExternalImageView: View {
+    let url: URL
+    @State private var revealed = false
+
+    var body: some View {
+        if revealed {
+            AsyncImage(url: url) { phase in
+                switch phase {
+                case .success(let image):
+                    image
+                        .resizable()
+                        .scaledToFit()
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Instrument.border))
+                case .failure:
+                    Label("외부 이미지를 불러오지 못했습니다 · \(url.host ?? "")", systemImage: "photo.badge.exclamationmark")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(Instrument.muted)
+                default:
+                    RoundedRectangle(cornerRadius: 12)
+                        .fill(Instrument.surface2)
+                        .aspectRatio(4 / 3, contentMode: .fit)
+                        .overlay { ProgressView().tint(Instrument.accent) }
+                }
+            }
+        } else {
+            Button {
+                revealed = true
+            } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Label("외부 이미지 불러오기", systemImage: "photo")
+                        .font(.system(size: 13, weight: .medium))
+                    Text(url.host ?? "")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Instrument.muted)
+                        .lineLimit(1)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Instrument.surface2, in: RoundedRectangle(cornerRadius: 12))
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Instrument.fg)
+        }
     }
 }
 
