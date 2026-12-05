@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.162.3](https://github.com/openmake/openmake_llm/compare/v1.162.2...v1.162.3) (2026-12-05)
+
+
+### 🐛 버그 수정
+
+* **chat:** 웹소켓 오류 안내를 화면 언어에 맞게 표시한다 ([#2254](https://github.com/openmake/openmake_llm/issues/2254)) ([3fc6fcd](https://github.com/openmake/openmake_llm/commit/3fc6fcdbe21f488e9d7c4224587ac5d43f4351e8))
+* **chat:** 웹소켓 오류 안내를 화면 언어에 맞게 표시한다 ([#2254](https://github.com/openmake/openmake_llm/issues/2254)) ([298038b](https://github.com/openmake/openmake_llm/commit/298038b5178ed93f49f87248f149c952a10c8086))
+* **web:** 채팅 헤더에 현재 대화의 제목을 표시하고 사이드바 로고 동작을 테스트로 확인한다 ([#2253](https://github.com/openmake/openmake_llm/issues/2253)) ([3fc6fcd](https://github.com/openmake/openmake_llm/commit/3fc6fcdbe21f488e9d7c4224587ac5d43f4351e8))
+* **web:** 채팅 헤더에 현재 대화의 제목을 표시하고 사이드바 로고 동작을 테스트로 확인한다 ([#2253](https://github.com/openmake/openmake_llm/issues/2253)) ([298038b](https://github.com/openmake/openmake_llm/commit/298038b5178ed93f49f87248f149c952a10c8086))
+
 ## [1.162.2](https://github.com/openmake/openmake_llm/compare/v1.162.1...v1.162.2) (2026-12-05)
 
 
