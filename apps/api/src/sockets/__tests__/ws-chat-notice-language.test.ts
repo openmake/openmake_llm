@@ -198,6 +198,11 @@ describe('WS 핸들러 — 처리 전 거절·일일 한도도 오류 안내 언
             .toBe(`You can attach up to ${files} files.`);
     });
 
+    it('message 가 문자열이 아니어도(숫자·객체) 예외 없이 거절 안내가 나간다', async () => {
+        expect(await rejectedTurn({ message: 123, uiLanguage: 'en' } as unknown as Partial<WSMessage>)).toBe('Please enter a message.');
+        expect(await rejectedTurn({ message: { text: 'hi' } } as unknown as Partial<WSMessage>)).toBe('메시지가 필요합니다');
+    });
+
     it('빈 메시지(화면 ja)·현재 턴 이미지 초과(화면 zh)·history 이미지 형식 오류(화면 de)', async () => {
         expect(await rejectedTurn({ message: '', uiLanguage: 'ja' })).toBe('メッセージを入力してください。');
         const img = 'data:image/png;base64,AAAA';
