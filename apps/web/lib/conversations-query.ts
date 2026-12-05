@@ -6,3 +6,23 @@
 export function conversationsQueryKey(userId: string | null | undefined): readonly [string, string] {
   return ["conversations", userId ?? "guest"];
 }
+
+/** "최근 대화" 목록의 한 줄 — GET /api/chat/conversations 의 sessions[] (이 키의 캐시에 담기는 모양). */
+export interface ConversationRow {
+  id?: string;
+  sessionId?: string;
+  title?: string;
+  name?: string;
+  updatedAt?: string;
+  createdAt?: string;
+}
+
+/** 목록에서 그 대화의 제목. 대화가 목록에 없거나 제목이 비었으면 undefined — 부르는 쪽이 대신할 문구를 고른다. */
+export function conversationTitleFrom(
+  rows: readonly ConversationRow[] | undefined,
+  sessionId: string | null | undefined,
+): string | undefined {
+  if (!sessionId || !rows) return undefined;
+  const row = rows.find((r) => (r.id ?? r.sessionId) === sessionId);
+  return row?.title?.trim() || row?.name?.trim() || undefined;
+}

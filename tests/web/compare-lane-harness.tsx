@@ -9,9 +9,14 @@ import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { NextIntlClientProvider } from 'next-intl';
 import ko from '../../apps/web/messages/ko.json';
+import en from '../../apps/web/messages/en.json';
 import { useCompareLane, type CompareLane } from '../../apps/web/lib/use-compare-lane';
 
 export type Msg = Record<string, unknown>;
+
+/** 화면 언어 — 기본은 ko. 요청에 싣는 화면 언어(uiLanguage) 시험만 en 으로 띄운다 */
+const MESSAGES = { ko, en };
+export type HarnessLocale = keyof typeof MESSAGES;
 
 export class FakeWebSocket {
   static readonly CONNECTING = 0;
@@ -74,7 +79,7 @@ test.afterEach(async () => {
   if (active) await active.done(); // 실패한 테스트도 렌더·가짜 시간을 정리한다
 });
 
-async function mount(): Promise<Harness> {
+async function mount(locale: HarnessLocale): Promise<Harness> {
   mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
   const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/' });
   FakeWebSocket.all = [];
@@ -90,7 +95,7 @@ async function mount(): Promise<Harness> {
   }
   const root: Root = createRoot(document.getElementById('root')!);
   await act(async () => {
-    root.render(<NextIntlClientProvider locale="ko" messages={ko} timeZone="Asia/Seoul"><Probe /></NextIntlClientProvider>);
+    root.render(<NextIntlClientProvider locale={locale} messages={MESSAGES[locale]} timeZone="Asia/Seoul"><Probe /></NextIntlClientProvider>);
   });
   // 훅 순서대로 a, b 의 첫 소켓이 만들어진다 — 이후 소켓은 레인별 url 이 같아 순서로 구분한다
   const byLane = new Map<FakeWebSocket, 'a' | 'b'>([[FakeWebSocket.all[0], 'a'], [FakeWebSocket.all[1], 'b']]);
@@ -125,8 +130,8 @@ async function mount(): Promise<Harness> {
 export const expectLane = (h: Harness, l: 'a' | 'b') => (h as Harness & { expect: (l: 'a' | 'b') => void }).expect(l);
 
 /** 두 레인 소켓을 열고 새 서버 init 을 받는다 */
-export async function connected(): Promise<Harness> {
-  const h = await mount();
+export async function connected(locale: HarnessLocale = 'ko'): Promise<Harness> {
+  const h = await mount(locale);
   await h.run(() => {
     for (const l of ['a', 'b'] as const) {
       h.last(l).open();
