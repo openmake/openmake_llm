@@ -55,7 +55,7 @@ export async function handleChatMessage(
     const hasImages = Array.isArray(msg.images) && countInlineImages(msg.images) > 0;
     const hasFiles = Array.isArray(msg.files) && msg.files.length > 0;
     // WS 는 입력을 스키마로 검증하지 않는다 — 문자열이 아닌 message(숫자·객체)는 빈 메시지로 본다.
-    // 빈 메시지 판정과 거절 안내의 언어 감지가 같은 값을 읽어야 거절 안내가 예외 없이 나간다
+    // 빈 메시지 판정·거절 안내의 언어 감지·아래 원문(rawMessage)이 모두 이 값을 읽는다 — 어느 단계에서도 예외가 나지 않는다
     const messageText = typeof msg.message === 'string' ? msg.message.trim() : '';
     const hasMessage = messageText !== '';
     // 설정에서 선택한 답변 언어(없으면 아래에서 메시지로 감지)
@@ -91,7 +91,7 @@ export async function handleChatMessage(
     // 비슬래시/미매칭/비활성은 원문 그대로(무영향·무비용), 오류는 graceful(원문 유지).
     const slashUserId = extWs._authenticatedUserId !== undefined ? String(extWs._authenticatedUserId) : undefined;
     const explicitSkillNames: string[] = [];
-    const rawMessage = (msg.message ?? '').trim(); // 사전 웹검색·URL 분석용 원문 — slash-expansion-not-search-query.test.ts
+    const rawMessage = messageText; // 사전 웹검색·URL 분석용 원문(문자열이 아니면 빈 글) — slash-expansion-not-search-query.test.ts
     const message = await applySlashCommand(rawMessage, {
         userId: slashUserId,
         onSkillApplied: (skillName) => explicitSkillNames.push(skillName),

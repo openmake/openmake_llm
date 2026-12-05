@@ -224,6 +224,17 @@ describe('WS 핸들러 — 처리 전 거절·일일 한도도 오류 안내 언
         expect(await turn({ history: [{ role: 'user', content: KO_MESSAGE }] })).toBe('메시지가 필요합니다');
     });
 
+    it('문자열이 아닌 message 에 유효한 이미지가 붙으면 "빈 글 + 이미지" 요청과 같게 처리 경로로 들어간다', async () => {
+        const images = ['data:image/png;base64,AAAA'];
+        const emptyText = await failTurn({ message: '', images });
+        savedAssistant.mockReset(); // failTurn 은 한 턴에 저장 1회를 단언한다
+        const nonString = await failTurn({ message: 123, images } as unknown as Partial<WSMessage>);
+        expect(nonString.params.message).toBe('');
+        expect(nonString.params.originalMessage).toBe('');
+        expect([nonString.params.message, nonString.params.originalMessage, nonString.params.images])
+            .toEqual([emptyText.params.message, emptyText.params.originalMessage, emptyText.params.images]);
+    });
+
     it('첨부를 거절하는 채팅 모드(add-on)의 거절 안내도 오류 안내 언어 — 화면 언어 없으면 답변 언어', async () => {
         const mode = getChatModes().find((m) => m.inputPolicy.rejectFileAttachmentsMessages);
         expect(mode).toBeDefined();
