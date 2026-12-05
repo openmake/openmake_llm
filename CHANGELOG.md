@@ -12,6 +12,12 @@
 
 * **changelog:** 1.162.11 노트를 보완하고 1.162.12 에 실리는 변경([#2300](https://github.com/openmake/openmake_llm/issues/2300))을 적는다 ([551b626](https://github.com/openmake/openmake_llm/commit/551b6264dbca29dcd6345a3eb4931e7257b42ff8))
 
+### 📝 이 판 다음(1.162.13)에 실리는 변경
+
+자동 노트에서 빠지는 커밋이다(1.162.12 릴리스 병합 커밋보다 먼저 만들어져 release-please 가 건너뛴다). 코드는 1.162.13 에 들어 있다.
+
+* **chat-approval:** 사용자가 site: 로 지목한 사이트의 페이지 읽기는 오염 뒤에도 묻지 않는다 ([432e966](https://github.com/openmake/openmake_llm/commit/432e96696)) — [#2308](https://github.com/openmake/openmake_llm/pull/2308)
+
 ## [1.162.11](https://github.com/openmake/openmake_llm/compare/v1.162.10...v1.162.11) (2026-12-05)
 
 
