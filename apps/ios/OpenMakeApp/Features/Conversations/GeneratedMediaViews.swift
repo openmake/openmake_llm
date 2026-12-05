@@ -46,7 +46,9 @@ struct GeneratedMediaSaveButton<Label: View>: View {
         downloading = true
         defer { downloading = false }
         do {
-            let (temp, response) = try await URLSession.shared.download(from: url)
+            // 생성 산출물은 소유자 인증이 있어야 내려온다 — 전달 티켓 주소로 받는다(인증 없는 주소는 401)
+            let deliveryURL = try await ServerMediaLoader.shared.deliveryURL(for: url)
+            let (temp, response) = try await URLSession.shared.download(from: deliveryURL)
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
                 failed = true
                 return
@@ -75,10 +77,64 @@ struct ActivityShareSheet: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
+/// 생성 영상 재생 칸 — AVPlayer 는 요청 헤더를 실을 수 없어 서버 전달 티켓 주소로 재생한다(인증 없는 주소는 401)
+private struct GeneratedVideoPlayer: View {
+    let url: URL
+    @State private var player: AVPlayer?
+    @State private var failure: MediaLoadFailure?
+    @State private var attempt = 0
+
+    var body: some View {
+        Group {
+            if let player {
+                VideoPlayer(player: player)
+            } else if let failure {
+                VStack(spacing: 6) {
+                    Text("영상을 불러오지 못했습니다")
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(Instrument.fg)
+                    Text(failure.message)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Instrument.muted)
+                        .multilineTextAlignment(.center)
+                    if failure.isRetryable {
+                        Button {
+                            self.failure = nil
+                            attempt += 1
+                        } label: {
+                            Label("다시 시도", systemImage: "arrow.clockwise")
+                                .font(.system(size: 12.5, weight: .medium))
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(Instrument.accent)
+                    }
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Instrument.surface2)
+            } else {
+                Instrument.surface2.overlay { ProgressView().tint(Instrument.accent) }
+            }
+        }
+        .frame(height: 210)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .task(id: attempt) {
+            guard player == nil else { return }
+            do {
+                player = AVPlayer(url: try await ServerMediaLoader.shared.deliveryURL(for: url))
+            } catch is CancellationError {
+            } catch {
+                failure = ServerMediaLoader.failure(of: error)
+            }
+        }
+    }
+}
+
 struct GeneratedVideoCard: View {
     let title: String
     let source: String
     @Environment(\.openURL) private var openURL
+    @State private var openFailed = false
 
     private var url: URL? { GeneratedMediaURLResolver.resolve(source: source, serverURL: AppConfig.serverURL) }
     private var ext: String { (source.split(separator: "?").first.map(String.init) ?? source).components(separatedBy: ".").last?.lowercased() ?? "" }
@@ -87,9 +143,7 @@ struct GeneratedVideoCard: View {
         if let url {
             VStack(alignment: .leading, spacing: 8) {
                 if nativePlayableVideo.contains(ext) {
-                    VideoPlayer(player: AVPlayer(url: url))
-                        .frame(height: 210)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                    GeneratedVideoPlayer(url: url)
                 } else {
                     // WebM — 앱 내 재생 불가. 열기(Safari)와 공유(저장·AirDrop)로 제공한다.
                     HStack(spacing: 10) {
@@ -112,7 +166,14 @@ struct GeneratedVideoCard: View {
                 }
                 HStack(spacing: 8) {
                     Button {
-                        openURL(url)
+                        // Safari 엔 앱 로그인이 없다 — 전달 티켓 주소(서버 기본 10분)를 넘긴다
+                        Task {
+                            if let deliveryURL = try? await ServerMediaLoader.shared.deliveryURL(for: url) {
+                                openURL(deliveryURL)
+                            } else {
+                                openFailed = true
+                            }
+                        }
                     } label: {
                         Label("Safari 에서 열기", systemImage: "safari")
                     }
@@ -129,6 +190,9 @@ struct GeneratedVideoCard: View {
             .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Instrument.border))
             .accessibilityElement(children: .contain)
             .accessibilityLabel("생성된 영상 \(cleanTitle)")
+            .alert("영상을 열지 못했습니다", isPresented: $openFailed) {
+                Button("확인", role: .cancel) {}
+            }
         } else {
             // 서버 origin 밖 링크 — 자격증명 컨텍스트로 열지 않고 텍스트로만
             Text("[\(title)](\(source))")
@@ -149,6 +213,8 @@ struct GeneratedAudioCard: View {
     let source: String
     @State private var player: AVPlayer?
     @State private var isPlaying = false
+    @State private var preparing = false
+    @State private var failure: MediaLoadFailure?
 
     private var url: URL? { GeneratedMediaURLResolver.resolve(source: source, serverURL: AppConfig.serverURL) }
 
@@ -156,23 +222,37 @@ struct GeneratedAudioCard: View {
         if let url {
             HStack(spacing: 12) {
                 Button {
-                    toggle(url: url)
+                    Task { await toggle(url: url) }
                 } label: {
-                    Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(Instrument.accentFg)
-                        .frame(width: 40, height: 40)
-                        .background(Instrument.accent, in: Circle())
+                    Group {
+                        if preparing {
+                            ProgressView().tint(Instrument.accentFg)
+                        } else {
+                            Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                                .font(.system(size: 15, weight: .bold))
+                                .foregroundStyle(Instrument.accentFg)
+                        }
+                    }
+                    .frame(width: 40, height: 40)
+                    .background(Instrument.accent, in: Circle())
                 }
+                .disabled(preparing)
                 .accessibilityLabel(isPlaying ? "일시정지" : "재생")
                 VStack(alignment: .leading, spacing: 2) {
                     Text(cleanTitle)
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Instrument.fg)
-                    Text(url.lastPathComponent)
-                        .font(Instrument.mono(size: 11))
-                        .foregroundStyle(Instrument.muted)
-                        .lineLimit(1)
+                    if let failure {
+                        Text("재생하지 못했습니다 · \(failure.message)")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(Instrument.muted)
+                            .lineLimit(2)
+                    } else {
+                        Text(url.lastPathComponent)
+                            .font(Instrument.mono(size: 11))
+                            .foregroundStyle(Instrument.muted)
+                            .lineLimit(1)
+                    }
                 }
                 Spacer(minLength: 0)
                 GeneratedMediaSaveButton(url: url) {
@@ -204,9 +284,20 @@ struct GeneratedAudioCard: View {
         return trimmed.isEmpty ? "음성" : trimmed
     }
 
-    private func toggle(url: URL) {
+    private func toggle(url: URL) async {
         if player == nil {
-            let created = AVPlayer(url: url)
+            // AVPlayer 는 요청 헤더를 실을 수 없다 — 전달 티켓 주소(서버 기본 10분)로 재생한다
+            preparing = true
+            defer { preparing = false }
+            let playable: URL
+            do {
+                playable = try await ServerMediaLoader.shared.deliveryURL(for: url)
+                failure = nil
+            } catch {
+                failure = ServerMediaLoader.failure(of: error)
+                return
+            }
+            let created = AVPlayer(url: playable)
             player = created
             NotificationCenter.default.addObserver(
                 forName: .AVPlayerItemDidPlayToEndTime, object: created.currentItem, queue: .main
