@@ -22,11 +22,11 @@ describe('validateHistoryImages', () => {
     });
     it('항목 하나가 상한을 넘으면 실패', () => {
         expect(validateHistoryImages([{ role: 'user', content: 'a', images: many(21) }], 0, limits))
-            .toEqual({ ok: false, message: '이미지는 최대 20개까지 첨부할 수 있습니다' });
+            .toEqual({ ok: false, error: 'tooManyImages', vars: { max: 20 } });
     });
     it('요청 전체 합이 상한을 넘으면 실패(현재 1 + history 20)', () => {
         expect(validateHistoryImages([{ role: 'user', content: 'a', images: many(10) }, { role: 'user', content: 'b', images: many(10) }], 1, limits))
-            .toEqual({ ok: false, message: '이미지는 최대 20개까지 첨부할 수 있습니다' });
+            .toEqual({ ok: false, error: 'tooManyImages', vars: { max: 20 } });
     });
     it('저장 이미지 경로(225 — 다시 연 대화)는 합계에 세지 않는다(유입 단계에서 버린다)', () => {
         const stored = Array.from({ length: 20 }, (_, i) => `/api/chat/sessions/s/messages/${i + 1}/images/0`);
@@ -34,11 +34,11 @@ describe('validateHistoryImages', () => {
     });
     it('원소 길이가 상한을 넘으면 실패', () => {
         expect(validateHistoryImages([{ role: 'user', content: 'a', images: ['x'.repeat(101)] }], 0, limits))
-            .toEqual({ ok: false, message: '이미지 데이터가 너무 큽니다' });
+            .toEqual({ ok: false, error: 'imageTooLarge' });
     });
     it('원소가 문자열이 아니거나 images 가 배열이 아니면 실패', () => {
-        expect(validateHistoryImages([{ role: 'user', content: 'a', images: [1] }], 0, limits).ok).toBe(false);
-        expect(validateHistoryImages([{ role: 'user', content: 'a', images: 'x' }], 0, limits).ok).toBe(false);
+        expect(validateHistoryImages([{ role: 'user', content: 'a', images: [1] }], 0, limits)).toEqual({ ok: false, error: 'invalidImageFormat' });
+        expect(validateHistoryImages([{ role: 'user', content: 'a', images: 'x' }], 0, limits)).toEqual({ ok: false, error: 'invalidImageFormat' });
     });
 });
 

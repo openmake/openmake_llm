@@ -763,7 +763,8 @@
     "disconnected": "_(与服务器的连接已断开。正在重新连接，请稍后重新发送。)_",
     "resumeNone": "_(没有可继续接收的回复。若已完成，则已保存在对话记录中。)_",
     "taskIdMissing": "任务创建响应中缺少 taskId",
-    "agentTaskStartFailed": "无法启动智能体任务：{message}"
+    "agentTaskStartFailed": "无法启动智能体任务：{message}",
+    "debugRetained": "对话错误详情将保留约{hours}小时用于调试。"
   },
   "skillLibrary": {
     "cancel": "取消",

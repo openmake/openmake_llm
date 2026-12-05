@@ -18,6 +18,7 @@
 import type { RawData, WebSocket } from 'ws';
 import { WS_LIMITS } from '../config/timeouts';
 import { createLogger } from '../utils/logger';
+import { connectionErrorFrame } from './ws-connection-locales';
 
 const log = createLogger('WSEarly');
 
@@ -37,9 +38,9 @@ function frameSize(data: RawData): number {
 
 /**
  * 연결 콜백 진입 직후 호출한다. 반환한 버퍼는 반드시 `attach()` 또는 `discard()` 로 끝내야
- * 임시 리스너가 남지 않는다.
+ * 임시 리스너가 남지 않는다. noticeLanguage 는 상한 초과 안내의 언어(연결 주소의 화면 언어, 없으면 한국어).
  */
-export function bufferEarlyMessages(ws: WebSocket): EarlyMessageBuffer {
+export function bufferEarlyMessages(ws: WebSocket, noticeLanguage?: string): EarlyMessageBuffer {
     const frames: RawData[] = [];
     let bytes = 0;
 
@@ -55,7 +56,7 @@ export function bufferEarlyMessages(ws: WebSocket): EarlyMessageBuffer {
             // 일부만 담고 나머지를 버리면 순서가 깨진 채 재생된다 — 통째로 거부하고 이유를 알린다.
             log.warn(`인증 전 프레임이 상한을 넘어 연결 종료 (상한 ${WS_LIMITS.EARLY_BUFFER_MAX_FRAMES}건/${WS_LIMITS.EARLY_BUFFER_MAX_BYTES}B, 도착 ${frames.length + 1}건/${bytes + size}B)`);
             stop();
-            try { ws.send(JSON.stringify({ type: 'error', message: '인증이 끝나기 전에 보낸 메시지가 너무 많거나 큽니다. 연결 후 init 을 받고 다시 보내세요.' })); } catch { /* 이미 닫혔으면 무시 */ }
+            try { ws.send(connectionErrorFrame(noticeLanguage, 'earlyBufferOverflow')); } catch { /* 이미 닫혔으면 무시 */ }
             try { ws.close(1009, 'early_buffer_overflow'); } catch { /* already closing */ }
             return;
         }

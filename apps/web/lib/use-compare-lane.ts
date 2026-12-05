@@ -225,7 +225,7 @@ export function useCompareLane(lane: CompareLaneId): CompareLane {
     if (unmountedRef.current) return;
     if (wsRef.current && wsRef.current.readyState <= 1) return;
 
-    const ws = new WebSocket(resolveWsUrl());
+    const ws = new WebSocket(resolveWsUrl(localeRef.current));
     wsRef.current = ws;
     // 이 연결의 서버가 정확 이어받기를 지원하는지 — init 으로 연결마다 배운다(이전 연결의 값을 쓰지 않는다).
     let exactResume = false;

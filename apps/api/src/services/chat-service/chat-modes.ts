@@ -19,8 +19,11 @@ export interface ChatModeInputPolicy {
     urlPreanalysis: boolean;
     /** 이전 턴의 첨부·링크 컨텍스트 재주입 */
     reuseAttachContext: boolean;
-    /** 설정돼 있으면 파일 첨부가 있는 요청을 이 문구로 거절한다(무음 폐기 대신 명시 거부) */
-    rejectFileAttachmentsMessage?: string;
+    /**
+     * 설정돼 있으면 파일 첨부가 있는 요청을 거절한다(무음 폐기 대신 명시 거부).
+     * 언어 코드 → 문구 — WS 오류 안내 언어(화면 언어, 없으면 답변 언어)로 고르고, 없는 언어는 en.
+     */
+    rejectFileAttachmentsMessages?: Record<string, string>;
 }
 
 export interface ChatModeRunParams {

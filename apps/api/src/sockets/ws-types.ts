@@ -129,6 +129,8 @@ export interface ExtendedWebSocket extends WebSocket {
     /** API key 인증 실패 사유(ws-auth) — 게스트로 떨어진 브리지 연결을 닫을 때 쓴다. */
     _authFailure?: BridgeAuthFailure;
     _clientIp?: string;
+    /** 연결 단계 오류 안내의 언어 — 연결 주소의 화면 언어 쿼리, chat 의 uiLanguage 로 갱신(ws-connection-locales) */
+    _noticeLanguage?: string;
     _connectedAtMs?: number;
     _lastActivityAtMs?: number;
     _messageCount?: number;

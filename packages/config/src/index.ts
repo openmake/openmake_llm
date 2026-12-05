@@ -18,6 +18,15 @@ export const AUTH = {
 
 export { PORTS, resolveWebPort } from "./ports.cjs";
 
+/**
+ * WS 연결 주소의 쿼리 — 웹이 연결할 때 화면 언어를 싣는다(`?uiLanguage=en`). 서버는 chat 요청보다 먼저
+ * 나가는 연결 단계 오류 안내(Origin 거부·연결 한도·토큰 만료·메시지 형식 등)를 그 언어로 낸다.
+ * 없거나 서버에 문구가 없는 값이면 한국어(종전). 연결 중 화면 언어가 바뀌면 chat 요청의 uiLanguage 가 덮어쓴다.
+ */
+export const WS_CONNECT_QUERY = {
+  UI_LANGUAGE: "uiLanguage",
+} as const;
+
 /** 변경(mutating) 메서드 — CSRF 헤더 주입 대상. */
 export const MUTATING_METHODS = ["POST", "PUT", "PATCH", "DELETE"] as const;
 

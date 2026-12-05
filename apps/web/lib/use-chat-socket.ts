@@ -6,7 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
 import type { AgentTaskIsolation, WsChatRequest, WsServerEvent, WsAttachedFile, WsStreamEnvelope } from "@openmake/shared-types";
 import { isolationFromEvent, isolationFromTask, isIsolationOnlyUpdate, startTerminalFetch, isLatestTerminalFetch } from "./agent-task-isolation";
-import { PORTS } from "@openmake/config";
+import { PORTS, WS_CONNECT_QUERY } from "@openmake/config";
 import { nextFollowup } from "./followup-queue";
 import { acceptStreamEvent, cursorAfterResume, resumeCursorFields, EMPTY_STREAM_CURSOR, type StreamCursor } from "./ws-seq";
 import { createWsLiveness } from "./ws-liveness";
@@ -87,8 +87,18 @@ async function uploadFileInChunks(file: File): Promise<string> {
  *
  * URL: dev 는 NEXT_PUBLIC_WS_URL(ws://localhost:52416, same-site 쿠키 전송),
  *      운영은 same-origin(location.host) → Nginx 업그레이드 프록시.
+ * uiLanguage 를 주면 쿼리로 싣는다 — 서버가 chat 요청보다 먼저 나가는 연결 단계 오류 안내
+ * (연결 한도·토큰 만료 등)를 화면 언어로 낸다(@openmake/config WS_CONNECT_QUERY).
  */
-export function resolveWsUrl(): string {
+export function resolveWsUrl(uiLanguage?: string): string {
+  const base = resolveWsBaseUrl();
+  if (!uiLanguage) return base;
+  const url = new URL(base);
+  url.searchParams.set(WS_CONNECT_QUERY.UI_LANGUAGE, uiLanguage);
+  return url.toString();
+}
+
+function resolveWsBaseUrl(): string {
   const env = process.env.NEXT_PUBLIC_WS_URL;
   if (env) return env;
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
@@ -252,7 +262,7 @@ export function useChatSocket() {
     if (unmountedRef.current) return;
     if (wsRef.current && wsRef.current.readyState <= 1) return;
 
-    const ws = new WebSocket(resolveWsUrl());
+    const ws = new WebSocket(resolveWsUrl(localeRef.current));
     wsRef.current = ws;
 
     // 끊김 처리 — onclose 와 죽은 소켓 버리기(dropSocket)가 함께 쓴다. 소켓마다 한 번만 돈다.
@@ -649,7 +659,7 @@ export function useChatSocket() {
           appendMessage({
             role: "system",
             notice: true,
-            content: `대화 오류가 디버깅을 위해 약 ${data.ttlHours}시간 보관됩니다. / Error details retained ~${data.ttlHours}h for debugging.`,
+            content: tRef.current("debugRetained", { hours: data.ttlHours }), // 화면 언어(종전엔 한국어·영어를 함께 박은 문구)
           });
           break;
         case "system_event":
