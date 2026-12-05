@@ -108,6 +108,16 @@ export function redactSecrets(input: string): string {
     return out;
 }
 
+/** PURE: 자격증명 형태(redactSecrets 가 가리는 값)가 들어 있는가 — 채팅 승인의 오염 뒤 검색어 판정(chat-taint-rules)이 같은 패턴을 쓴다. */
+export function hasCredential(input: string): boolean {
+    return !!input && redactSecrets(input) !== input;
+}
+
+/** PURE: 이메일 주소(redactText 가 가리는 꼴)가 들어 있는가 — `search` 는 g 플래그의 lastIndex 를 쓰지 않는다. */
+export function hasEmailAddress(input: string): boolean {
+    return !!input && input.search(EMAIL_RE) >= 0;
+}
+
 /** 길이 캡 — 공유 문서가 통째로 커지는 것을 막는다. 잘리면 표시를 남긴다. */
 export function capText(input: string, max: number): string {
     if (!input || input.length <= max) return input;

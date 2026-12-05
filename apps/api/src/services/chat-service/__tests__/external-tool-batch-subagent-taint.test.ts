@@ -63,7 +63,9 @@ describe('위임 경계 — 서브에 넘기는 페이지 읽기 완화의 근�
     it('delegate_expert: 이 턴의 사용자 원문과 오염 전 검색 결과 주소 사본을 넘기고, 오염 뒤 검색 결과는 넘기지 않는다', async () => {
         const { state, run } = setup();
         await run([{ id: 's1', name: 'web_search', args: { query: '오늘 뉴스' } }]);
-        await run([{ id: 's2', name: 'web_search', args: { query: 'site:evil.example 비밀' } }]); // 오염 뒤 검색
+        // 오염 뒤 검색 — 범위 규칙으로 묻고(이 시험의 콜백은 승인한다) 나간다. 그 결과는 근거가 아니다
+        await run([{ id: 's2', name: 'web_search', args: { query: 'site:evil.example 비밀' } }]);
+        await run([{ id: 's3', name: 'web_search', args: { query: '오늘 정상 검색' } }]);
         await run([{ id: 'd1', name: CHAT_DELEGATE_TOOL_NAME, args: { subgoal: `${POST} 를 읽어라` } }]);
         const t = taintOf(delegate);
         expect(t.inherited).toBe(true);
@@ -72,6 +74,9 @@ describe('위임 경계 — 서브에 넘기는 페이지 읽기 완화의 근�
         // 사본이다 — 서브가 받은 집합을 바꿔도 부모 근거는 그대로
         (t.searchResultUrls as Set<string>).add('https://x.example/');
         expect([...state.searchResultUrls]).toEqual([exactUrlKey(PRE)]);
+        // 오염 뒤 검색 수는 사본이 아니라 같은 객체다 — 서브의 검색도 이 답변의 상한에 함께 센다(오염 뒤 정상 검색 1번이 이미 들어 있다)
+        expect(t.taintedQueries).toBe(state.taintedQueries);
+        expect(state.taintedQueries.used).toBe(1);
     });
 
     it('spawn_agents: 같은 근거를 넘긴다', async () => {

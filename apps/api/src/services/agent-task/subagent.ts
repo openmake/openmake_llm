@@ -25,7 +25,8 @@ import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
 import { requiresApproval, getApprovalRegistry, auditAutoRejected } from '../task-sandbox/approval-gate';
 import { bringsExternalContent } from '../../config/tool-policy';
 import { CHAT_TOOL_APPROVAL } from '../../config/chat-approval';
-import { noteSearchResultUrls, taintApplies } from '../chat-service/chat-taint-rules';
+import { batchTaintJudge, noteSearchResultUrls, taintApplies, type TaintedQueryBudget, type TaintedQueryRule } from '../chat-service/chat-taint-rules';
+import { getChatApprovalDeniedResult } from '../../prompts/chat-approval';
 import { floorDeniedUnderPolicy } from '../task-sandbox/approval-floor';
 import { runWithCostSession } from '../../utils/cost-attribution-context';
 import { runTool } from './task-steps';
@@ -59,7 +60,12 @@ export interface SubagentChatTaint {
     said?: string;
     /** 부모가 오염 전에 모은 검색 결과 주소(exactUrlKey) — 서브는 이 사본에서 시작해 자신의 오염 전 검색 결과를 더한다. */
     searchResultUrls?: ReadonlySet<string>;
+    /** 이 답변의 오염 뒤 검색 수 — 부모와 모든 서브가 같은 객체를 센다(chat-taint-rules 의 횟수 상한). 없으면 이 서브만 센다. */
+    taintedQueries?: TaintedQueryBudget;
 }
+
+/** 한 배치의 도구 호출 — taint 판정(batchTaintJudge)은 이 객체를 열쇠로 쓴다. */
+interface CallItem { id: string | undefined; name: string; args: Record<string, unknown>; tc: ToolCall }
 
 interface SubagentParams {
     client: LLMClient;
@@ -153,30 +159,38 @@ export async function runSubagent(p: SubagentParams): Promise<string> {
     // 오염 문맥(채팅 경로만) — 물려받은 taint 에서 시작해 외부 결과를 받으면 켠다(되돌리지 않는다). 판정은 부모 채팅 루프와 같은 함수다
     // (chat-taint-rules.taintApplies — 예외 도구, 부모 턴 사용자가 적은 주소·오염 전 검색 결과 주소 그대로 읽기). 결과 주소 근거는 서브마다
     // 따로 둔다(spawn_agents 의 형제 서브가 같은 chatTaint 를 받는다) — 부모의 사본에서 시작해 이 서브가 오염되지 않은 배치에서 한 검색의 결과만 더한다.
+    // 오염 뒤 검색어 규칙도 같은 판정기다 — 배치마다 runCalls 가 판정기를 새로 만든다(배치 시작 문맥, 검색 수는 부모와 같은 객체).
     let tainted = p.chatTaint?.inherited ?? false;
     const taintCtx = { said: p.chatTaint?.said ?? '', searchResultUrls: new Set(p.chatTaint?.searchResultUrls ?? []) };
-    const taintedFor = (name: string, args: Record<string, unknown>): boolean => !!p.chatTaint && CHAT_TOOL_APPROVAL.TAINT_ENABLED && tainted
-        && taintApplies(name, args, taintCtx);
+    const queryBudget: TaintedQueryBudget = p.chatTaint?.taintedQueries ?? { used: 0 };
+    let judge: { applies: (c: CallItem) => boolean; queryRule: (c: CallItem) => TaintedQueryRule | undefined } = {
+        applies: (c) => taintApplies(c.name, c.args, taintCtx), queryRule: () => undefined,
+    };
+    const taintedFor = (c: CallItem): boolean => !!p.chatTaint && CHAT_TOOL_APPROVAL.TAINT_ENABLED && tainted && judge.applies(c);
     const noteResult = (name: string, args: Record<string, unknown>): void => {
         if (!p.chatTaint || !bringsExternalContent(name, args)) return;
         tainted = true;
         p.chatTaint.onExternalOutput?.();
     };
-    const approvalOpts = (name: string, args: Record<string, unknown>) => ({ deviceGatesShell: p.sandboxCfg.deviceGatesShell, taintedContext: taintedFor(name, args) });
+    const approvalOpts = (c: CallItem) => ({ deviceGatesShell: p.sandboxCfg.deviceGatesShell, taintedContext: taintedFor(c) });
     /**
      * 실행 전 권한 거절 — 거절이면 모델에 줄 결과, 아니면 null. 두 실행 경로(선실행·순차)가 실행 직전에 똑같이 부른다.
      * 노출 목록 밖 이름은 늘 거절. 채팅 서브(skipApprovalGate)는 승인이 필요하면 대기 없이 거절하고 기존 무인 거절 감사를 남긴다.
+     * 오염 뒤 검색어 규칙에 걸린 검색은 부모 채팅과 같은 검색어 문구(고칠 곳·더 검색하지 말 것)를 준다.
      */
-    const childRejection = (name: string, args: Record<string, unknown>): string | null => {
+    const childRejection = (c: CallItem): string | null => {
+        const { name, args } = c;
         if (!exposed.has(name)) {
             logger.warn(`[Subagent] 받지 않은 도구 호출 거절: ${name}`);
             return getSubagentToolNotExposedNotice(name);
         }
-        if (!p.sandboxCfg.skipApprovalGate || !requiresApproval(p.sandboxCfg.approvalPolicy, name, args, approvalOpts(name, args))) return null;
+        if (!p.sandboxCfg.skipApprovalGate || !requiresApproval(p.sandboxCfg.approvalPolicy, name, args, approvalOpts(c))) return null;
         const input = { taskId: p.taskId, userId: String(p.userCtx.userId), toolName: name, args };
         const floor = floorDeniedUnderPolicy(p.sandboxCfg.approvalPolicy, name, args);
         auditAutoRejected(input, floor ? 'policy_floor' : 'unattended', floor);
-        return floor ? getApprovalRejectedNotice(name, 'policy_floor') : getSubagentApprovalRequiredNotice(name);
+        const queryRule = judge.queryRule(c);
+        if (floor) return getApprovalRejectedNotice(name, 'policy_floor');
+        return queryRule ? getChatApprovalDeniedResult(name, 'unattended', detectLanguage(p.subgoal).language, queryRule) : getSubagentApprovalRequiredNotice(name);
     };
 
     try {
@@ -258,9 +272,11 @@ export async function runSubagent(p: SubagentParams): Promise<string> {
     /** 도구 호출 실행 — 승인이 주차되면 그 호출 앞에서 대화를 남기고 던진다. */
     async function runCalls(calls: ToolCall[], turn: number): Promise<void> {
         {
-            const result = { tool_calls: calls };
+            const items: CallItem[] = calls.map((tc) => ({ id: tc.id, name: tc.function.name, args: (tc.function.arguments ?? {}) as Record<string, unknown>, tc }));
             // 검색 결과 주소는 이 배치가 시작할 때 오염되지 않았을 때만 근거로 남긴다 — 한 번에 부른 호출은 배치 시작 문맥에서 정해졌다(부모 루프와 같다).
+            // 오염 뒤 검색어 규칙도 이 배치의 시작 문맥으로 판정한다(chat-taint-rules.batchTaintJudge — 부모 루프와 같은 함수).
             const taintedAtStart = tainted;
+            judge = batchTaintJudge(items, { taintedAtStart: !!p.chatTaint && taintedAtStart, ctx: taintCtx, budget: queryBudget });
             const sourcesOf = (name: string) => (p.chatTaint && !taintedAtStart && CHAT_TOOL_APPROVAL.SEARCH_RESULT_TOOLS.has(name)
                 ? (sources: Array<{ url: string; readPage?: boolean }>) => noteSearchResultUrls(taintCtx, sources)
                 : undefined);
@@ -276,14 +292,13 @@ export async function runSubagent(p: SubagentParams): Promise<string> {
             };
             // 읽기 전용 도구 병렬 선실행 — 승인 필요 호출은 자동 승인 작업에서만(부모 루프와 같은 규칙).
             const prefetched = await prefetchReadOnlyCalls(
-                result.tool_calls.map((tc) => ({ id: tc.id, name: tc.function.name, tc })),
+                items,
                 // 받은 도구만, 채팅 서브는 승인이 필요 없는 호출만 선실행한다(나머지는 아래 순차 경로가 거절한다).
-                ({ name, tc }) => exposed.has(name) && (!requiresApproval(p.sandboxCfg.approvalPolicy, name,
-                    (tc.function.arguments ?? {}) as Record<string, unknown>, approvalOpts(name, (tc.function.arguments ?? {}) as Record<string, unknown>))
-                    || (!p.sandboxCfg.skipApprovalGate && getApprovalRegistry().autoApproves(p.taskId, name, (tc.function.arguments ?? {}) as Record<string, unknown>))),
-                async ({ name, tc }) => {
-                    const args = (tc.function.arguments ?? {}) as Record<string, unknown>;
-                    const denied = childRejection(name, args);
+                (c) => exposed.has(c.name) && (!requiresApproval(p.sandboxCfg.approvalPolicy, c.name, c.args, approvalOpts(c))
+                    || (!p.sandboxCfg.skipApprovalGate && getApprovalRegistry().autoApproves(p.taskId, c.name, c.args))),
+                async (c) => {
+                    const { name, args, tc } = c;
+                    const denied = childRejection(c);
                     if (denied !== null) { prefetchDenied.add(tc.id ?? ''); return denied; }
                     if (!p.sandboxCfg.skipApprovalGate && requiresApproval(p.sandboxCfg.approvalPolicy, name, args, { deviceGatesShell: p.sandboxCfg.deviceGatesShell })) {
                         const r = await getApprovalRegistry().request(
@@ -297,9 +312,8 @@ export async function runSubagent(p: SubagentParams): Promise<string> {
                 },
                 { path: 'subagent', ...(p.signal ? { signal: p.signal } : {}) },
             );
-            for (const tc of result.tool_calls) {
-                const name = tc.function.name;
-                const args = (tc.function.arguments ?? {}) as Record<string, unknown>;
+            for (const c of items) {
+                const { name, args, tc } = c;
                 const pre = tc.id !== undefined ? prefetched.get(tc.id) : undefined;
                 if (pre !== undefined) {
                     // 선실행 결과는 원래 순서대로 소비하면서 taint 를 켠다 — 같은 응답의 뒤 호출(쓰기 등)이 그 결과 뒤에 판정되게.
@@ -309,7 +323,7 @@ export async function runSubagent(p: SubagentParams): Promise<string> {
                     conversation.push({ role: 'tool', content: pre, tool_name: name, tool_call_id: tc.id });
                     continue;
                 }
-                const denied = childRejection(name, args);
+                const denied = childRejection(c);
                 if (denied !== null) {
                     reportOutcome(name, denied, true);
                     p.trace?.record('tool_result', denied, name);

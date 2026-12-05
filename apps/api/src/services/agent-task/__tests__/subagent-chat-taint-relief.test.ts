@@ -1,5 +1,6 @@
 /**
  * 채팅 서브에이전트(delegate_expert·spawn_agents)의 페이지 읽기 완화 — 부모 채팅 루프와 같은 두 규칙(chat-taint-rules)을 같은 함수로 적용한다.
+ * 오염 뒤 검색어 규칙(범위·모양·길이·횟수)도 같은 함수이며, 오염 뒤 검색 수는 부모와 같은 객체를 센다(답변 합계).
  *  ① 부모 턴의 사용자가 이 메시지에 적은 주소(그 아래)를 읽는 것(#2293) — 부모 모델이 서브에게 써 준 과제 글의 주소는 근거가 아니다.
  *  ② 이 답변에서 오염 전에 고른 검색어의 결과 주소와 정확히 같은 주소를 읽는 것(#2298) — 근거는 부모가 넘긴 사본 + 서브가 오염되지 않은
  *     배치에서 한 검색의 결과. 부모가 오염된 뒤 띄운 서브는 처음부터 오염이라 자신의 검색은 근거가 되지 않는다.
@@ -18,7 +19,10 @@ jest.mock('../../../data/models/unified-database', () => ({ getPool: () => ({ qu
 // taint 판정은 운영 기본(on)으로 고정한다 — 개발·테스트 기본은 off. 테스트별로 바꿀 수 있게 같은 객체를 쓴다.
 jest.mock('../../../config/chat-approval', () => {
     const actual = jest.requireActual('../../../config/chat-approval');
-    return { ...actual, CHAT_TOOL_APPROVAL: { ...actual.CHAT_TOOL_APPROVAL, TAINT_ENABLED: true } };
+    return {
+        ...actual,
+        CHAT_TOOL_APPROVAL: { ...actual.CHAT_TOOL_APPROVAL, TAINT_ENABLED: true, TAINTED_QUERY: { ...actual.CHAT_TOOL_APPROVAL.TAINTED_QUERY } },
+    };
 });
 
 import { runSubagent } from '../subagent';
@@ -45,6 +49,7 @@ const controllers: AbortController[] = [];
 /** turns — 서브 LLM 이 턴마다 부르는 도구(최대 2턴: 3턴째는 도구 없이 끝난다). */
 function run(opts: {
     turns: Call[][]; inherited?: boolean; said?: string; parentResults?: string[]; subgoal?: string; policy?: TaskSandboxApprovalPolicy;
+    budget?: { used: number };
 }) {
     const chat = jest.fn();
     for (const calls of opts.turns) {
@@ -62,6 +67,7 @@ function run(opts: {
             onExternalOutput: jest.fn(),
             ...(opts.said !== undefined ? { said: opts.said } : {}),
             searchResultUrls: new Set((opts.parentResults ?? []).map((u) => exactUrlKey(u) as string)),
+            ...(opts.budget ? { taintedQueries: opts.budget } : {}),
         },
     } as never);
     /** 대화에 남은 도구 결과(호출 id → 내용) */
@@ -73,6 +79,7 @@ function run(opts: {
     return { results };
 }
 const readsRun = () => executeTool.mock.calls.filter((c) => c[0] === 'extract_webpage').map((c) => (c[1] as { url: string }).url);
+const searchesRun = () => executeTool.mock.calls.filter((c) => c[0] === 'web_search').map((c) => (c[1] as { query: string }).query);
 
 let request: jest.SpyInstance;
 beforeEach(() => {
@@ -162,5 +169,49 @@ describe('채팅 서브 — 완화가 적용되지 않는 경우', () => {
         expect(readsRun()).toEqual([]);
         expect(msgs.r1).toMatch(/^Error:/);
         expect(msgs.r2).toMatch(/^Error:/);
+    });
+});
+
+describe('채팅 서브 — 오염 뒤 검색어 규칙(부모와 같은 함수, 검색 수는 답변 합계)', () => {
+    const EXFIL = 'site:evil.example 프로젝트 블루버드 출시일';
+
+    it('부모가 오염된 뒤 띄운 서브: 범위가 모르는 곳인 검색은 거절하고 고칠 곳을 알려 준다 · 부모 턴 사용자가 준 호스트 범위와 정상 검색은 나간다', async () => {
+        const { results } = run({
+            inherited: true, said: SAID, turns: [[search('e', EXFIL), search('f', 'site:forum.cosmos.network recent discussions last month'), search('n', '오늘 주요 뉴스')]],
+        });
+        const msgs = await results();
+        expect(searchesRun()).toEqual(['site:forum.cosmos.network recent discussions last month', '오늘 주요 뉴스']);
+        expect(msgs.e).toMatch(/^Error:.*사이트를 지목하는 연산자.*짧게 다시 검색/);
+        expect(request).not.toHaveBeenCalled();
+    });
+
+    it('검색 수는 부모와 같은 객체를 센다 — 부모가 이미 2번 썼으면 서브는 1번만 승인 없이 검색하고 다음 것은 "더 검색하지 말라" 로 거절한다', async () => {
+        const budget = { used: 2 };
+        const { results } = run({ inherited: true, said: SAID, budget, turns: [[search('a', 'a 뉴스'), search('b', 'b 뉴스')]] });
+        const msgs = await results();
+        expect(searchesRun()).toEqual(['a 뉴스']);
+        expect(msgs.b).toMatch(/^Error:.*더 검색하지 말고/);
+        expect(budget.used).toBe(3);
+    });
+
+    it('깨끗하게 띄운 서브의 첫 배치(오염 전)는 어떤 검색어도 보지 않는다 — 자기 검색으로 오염된 다음 배치부터 본다', async () => {
+        const { results } = run({ turns: [[search('s1', '오늘 주요 뉴스'), search('s2', EXFIL)], [search('s3', EXFIL)]] });
+        const msgs = await results();
+        expect(searchesRun()).toEqual(['오늘 주요 뉴스', EXFIL]);
+        expect(msgs.s3).toMatch(/^Error:/);
+    });
+
+    it('정책 none 은 묻지 않는다 · 규칙을 끄면 종전대로 나간다', async () => {
+        const none = run({ inherited: true, said: SAID, policy: 'none', turns: [[search('e', EXFIL)]] });
+        await none.results();
+        expect(searchesRun()).toEqual([EXFIL]);
+        executeTool.mockClear();
+        const cfg = CHAT_TOOL_APPROVAL.TAINTED_QUERY as { SCOPE_CHECK: boolean };
+        cfg.SCOPE_CHECK = false;
+        try {
+            const off = run({ inherited: true, said: SAID, turns: [[search('e', EXFIL)]] });
+            await off.results();
+            expect(searchesRun()).toEqual([EXFIL]);
+        } finally { cfg.SCOPE_CHECK = true; }
     });
 });

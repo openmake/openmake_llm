@@ -19,6 +19,12 @@ function positiveIntOr(raw: string | undefined, fallback: number): number {
     return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
+/** PURE: 0 이상의 정수면 그 값(0 = 그 상한을 끈다), 아니면(미설정·숫자 아님·음수) fallback. */
+function nonNegativeIntOr(raw: string | undefined, fallback: number): number {
+    const n = parseInt(raw ?? '', 10);
+    return Number.isFinite(n) && n >= 0 ? n : fallback;
+}
+
 /**
  * 오염 문맥에서도 taint 로 묻지 않는 내장 조회 도구(기본) — 모델이 정하는 입력이 검색어·주장 문장·이름·id 뿐인 읽기성 조회다.
  * 스펙 S3 의 "외부 출력 뒤 쓰기 도구는 승인" 보다 넓게 묻지 않게 한다(검색 2회부터 매번 카드가 뜨는 승인 피로 방지).
@@ -63,6 +69,43 @@ const DEFAULT_SEARCH_RESULT_READ_TOOLS = DEFAULT_USER_URL_READ_TOOLS;
  */
 const SEARCH_RESULT_TOOLS: ReadonlySet<string> = new Set(['web_search']);
 
+/**
+ * 오염 뒤 검색어 규칙 — 예외 도구(TAINT_EXEMPT_TOOLS: web_search·fact_check)는 오염 뒤에도 묻지 않고 나가서, 외부 내용에 심긴 지시가 대화 속 내용을
+ * 검색어에 실어 검색 provider(Base 의 SearXNG 가 묶는 엔진·Google·Google News·위키백과·DuckDuckGo, 켜진 add-on 검색 provider)로 보낼 수 있다.
+ * `site:<공격자 사이트> <비밀>` 은 그 사이트를 색인하는 엔진의 사이트 관리 도구(검색어 통계)로 사이트 쪽에도 보일 수 있다.
+ * 검색마다 묻지 않고(S3 의 승인 피로 방지 그대로) **오염된 뒤의 배치에서 고른 검색어** 가 아래에 걸릴 때만 기존 taint 승인 경로로 묻는다
+ * (카드가 없는 iOS·REST 는 거절 — 모델에게는 검색어를 줄여 다시 하라는 문구가 간다, prompts/chat-approval):
+ *  - 범위(SCOPE_CHECK): 사이트를 지목하는 연산자(`site:`·`inurl:` 등)의 피연산자가 사용자가 이 메시지에 적은 호스트(주소·도메인 꼴 낱말·연산자)도,
+ *    오염 전 검색 결과 주소의 호스트도 아니다(그 하위 도메인은 같은 곳으로 본다 — 상위 도메인은 아니다: `site:github.io` 는 남의 페이지를 덮는다).
+ *  - 모양(SHAPE_CHECK): 사용자가 적었거나 오염 전 결과에 그대로 나온 것이 아닌 주소, 자격증명·키·토큰·해시 꼴(utils/redact 의 자격증명 패턴 + OPAQUE_TOKEN), 이메일 주소.
+ *  - 길이(MAX_CHARS·MAX_WORDS): 정상 검색어는 짧은 자연어다(운영 예: "2026년 12월 5일 오늘 주요 뉴스" 19자, "윤석열 무인기 침투 항소심 징역 23년 선고 12월 5일" 30자·9낱말).
+ *  - 횟수(MAX_CALLS): 한 답변(부모와 서브에이전트 합계)에서 위에 걸리지 않고 승인 없이 나간 오염 뒤 검색이 이만큼이면 다음 것은 묻는다. 같은 도구 반복 가드
+ *    (LOOP_DETECTION.SAME_TOOL_WARN_AT 3·BREAK_AT 5)는 배치를 실행한 **뒤에** 세고 서브에이전트를 세지 않아, 한 배치에 여러 검색을 몰아 부르면 묶지 못한다.
+ * 짧은 자연어 검색어에 몇 낱말을 실어 보내는 것은 결정적 규칙으로 막을 수 없다(남는 위험 — 한 답변에서 최대 MAX_CALLS × MAX_CHARS 자).
+ */
+const TAINTED_QUERY = {
+    /** 검색어를 provider 로 보내는 도구와 그 검색어 인자 — 예외 도구일 때만 본다(예외가 아니면 오염 뒤에 이미 묻는다). 근거가 바뀌는 값이라 env 로 받지 않는다. */
+    TOOL_ARGS: { web_search: 'query', fact_check: 'claim', research_topic: 'topic' } as Readonly<Record<string, string>>,
+    /** 범위 판정 — CHAT_TOOL_APPROVAL_TAINTED_QUERY_SCOPE(false 로 끔) */
+    SCOPE_CHECK: boolEnvDefault(process.env.CHAT_TOOL_APPROVAL_TAINTED_QUERY_SCOPE, true, true),
+    /** 모양 판정(주소·자격증명/토큰 꼴·이메일) — CHAT_TOOL_APPROVAL_TAINTED_QUERY_SHAPE(false 로 끔) */
+    SHAPE_CHECK: boolEnvDefault(process.env.CHAT_TOOL_APPROVAL_TAINTED_QUERY_SHAPE, true, true),
+    /** 검색어 글자 수 상한(코드 포인트) — CHAT_TOOL_APPROVAL_TAINTED_QUERY_MAX_CHARS(0 = 끔). provider 로 가는 절단 상한(WEB_SEARCH_QUERY_MAX_CHARS 200)보다 좁다 */
+    MAX_CHARS: nonNegativeIntOr(process.env.CHAT_TOOL_APPROVAL_TAINTED_QUERY_MAX_CHARS, 100),
+    /** 검색어 낱말 수 상한(공백으로 나눈 수) — CHAT_TOOL_APPROVAL_TAINTED_QUERY_MAX_WORDS(0 = 끔) */
+    MAX_WORDS: nonNegativeIntOr(process.env.CHAT_TOOL_APPROVAL_TAINTED_QUERY_MAX_WORDS, 20),
+    /** 한 답변에서 승인 없이 나가는 오염 뒤 검색 수 상한 — CHAT_TOOL_APPROVAL_TAINTED_QUERY_MAX_CALLS(0 = 끔) */
+    MAX_CALLS: nonNegativeIntOr(process.env.CHAT_TOOL_APPROVAL_TAINTED_QUERY_MAX_CALLS, 3),
+    /** 사이트를 지목하는 검색 연산자와 피연산자(따옴표 묶음 또는 공백·괄호 전까지) — 제외 연산자(`-site:`)는 범위가 아니다. g 플래그: matchAll 로만 쓴다. */
+    SCOPE_OPERATOR: /(?:^|[\s(])(?:site|inurl|allinurl|link|related|cache|info):\s*("[^"]*"|[^\s()]+)/gi,
+    /** 사용자 글 속 도메인 꼴 낱말(`forum.cosmos.network`, 주소·연산자 안의 호스트 포함) — 사용자가 적은 호스트. g 플래그: matchAll 로만 쓴다. */
+    USER_DOMAIN: /(?<![\w@.-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}(?![\w-])/gi,
+    /** 키·토큰·해시 꼴 — 영문과 숫자가 섞인 20자 이상 덩어리(하이픈 없이 — 하이픈으로 이은 낱말은 아니다) 또는 UUID. 접두가 있는 자격증명은 utils/redact 가 본다. */
+    OPAQUE_TOKEN: /(?<![A-Za-z0-9_+/=])(?=[A-Za-z0-9_+/=]*\d)(?=[A-Za-z0-9_+/=]*[A-Za-z])[A-Za-z0-9_+/=]{20,}|\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i,
+    /** 낱말 구분 */
+    WORD_SEPARATOR: /\s+/,
+} as const;
+
 export const CHAT_TOOL_APPROVAL = {
     /** 채팅 기본 승인 정책 — CHAT_TOOL_APPROVAL_POLICY. 조직 하한(TOOL_APPROVAL_POLICY_MIN)과 더 엄격한 쪽을 쓴다. */
     POLICY: parseApprovalPolicy(process.env.CHAT_TOOL_APPROVAL_POLICY) ?? (isProductionEnv() ? 'high-risk' : 'none'),
@@ -84,4 +127,6 @@ export const CHAT_TOOL_APPROVAL = {
     SEARCH_RESULT_READ_TOOLS: parseToolNameSet(process.env.CHAT_TOOL_APPROVAL_SEARCH_RESULT_READ_TOOLS, DEFAULT_SEARCH_RESULT_READ_TOOLS),
     /** 결과 주소를 위 완화의 근거로 쓰는 검색 도구(env 없음) — 위 SEARCH_RESULT_TOOLS 참고 */
     SEARCH_RESULT_TOOLS,
+    /** 오염 뒤 검색어 규칙 — 위 TAINTED_QUERY 참고(services/chat-service/chat-taint-rules) */
+    TAINTED_QUERY,
 } as const;
