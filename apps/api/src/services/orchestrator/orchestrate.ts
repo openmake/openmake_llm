@@ -48,6 +48,8 @@ import { RESULT_BLOCK_LABELS } from '../../config/orchestrator-result-block';
 import { WEB_SEARCH_TEMPLATES, getLocalizedTemplate } from '../../sockets/ws-chat-locales';
 import { formatSearchSources, toSourceRefs } from '../../tools/web-search/format-sources';
 import type { SearchSourceRef } from '../../tools/web-search/types';
+import { stripInstructionNoise, searchQueryFromInstruction, withoutUrls } from '../../tools/web-search/query-cleaner';
+import { messageUrls, URL_STRIPPED_QUERY_MIN_CHARS } from '../../config/message-urls';
 
 const logger = createLogger('Orchestrator');
 
@@ -172,6 +174,66 @@ export function applyPlanInputHooks(plan: ValidatedPlan, message: string): Valid
     });
     plan.levels = plan.levels.map((level) => level.map((t) => plan.tasks.find((x) => x.id === t.id) ?? t));
     return plan;
+}
+
+/**
+ * 사용자가 읽을 주소를 준 턴의 검색 작업 — Planner 가 적은 검색어에서 주소를 빼고, 빼고 나면 검색할 말이 없는 작업은 계획에서 뺀다.
+ * 주소를 준 턴은 그 주소를 읽는 턴이다(URL 사전 분석·상시 노출 `extract_webpage`) — 주소 문자열을 검색어로 쓰면 검색 엔진이 슬러그를
+ * 낱말로 풀어 무관한 문서가 턴 출처로 붙는다(2026-12-05 운영 v1.162.9: 포럼 글 주소 하나를 준 요약 요청에서 Planner 가 주소 자체를
+ * `web.search` 검색어로 적어 bipm·icann·iso·arxiv 8건이 출처 1~8 로 등록됐다 — 로컬 Planner 로 같은 계획이 재현된다).
+ * - 주소가 없는 메시지의 계획은 그대로다. 주소가 든 메시지라도 검색어에 주소가 없는 작업(`site:` 범위 검색·주제어 검색)은 그대로다.
+ * - 검색어(비었으면 실행기가 쓰는 사용자 메시지)에 주소가 있으면 주소를 뺀 말로 바꾸고, 지시 문구를 걷으면 남는 말이 없으면 작업을 뺀다.
+ *   `site:` 의 피연산자로 쓴 주소는 범위라 남긴다. 사용자가 "다른 자료도 찾아봐" 처럼 검색을 시킨 경우는 Planner 가 주제어를 적는다(그대로 검색).
+ * - 뺀 작업을 참조하던 작업은 그 참조를 지운다. 남은 작업이 없거나 텍스트 하나뿐이면 simple — 종전 채팅 경로가 주소를 읽고 답한다.
+ * LLM 호출 없는 결정적 보정이다(판단 경계 A형 추가 아님).
+ */
+export function withoutAddressSearches(plan: ValidatedPlan, message: string): ValidatedPlan {
+    if (messageUrls(message).length === 0) return plan;
+    const dropped = new Set<string>();
+    const rewritten = new Map<string, string>();
+    for (const t of plan.tasks) {
+        if (t.capability !== 'web.search') continue;
+        const { query, removed } = withoutUrls(t.instruction || message);
+        if (removed === 0) continue; // 검색어에 주소가 없다 — Planner 의 검색어 그대로
+        // 검색어를 비운 작업은 실행기가 사용자 메시지로 검색한다 — 주소를 준 턴의 그 메시지는 주소를 읽어 달라는 요청이라 검색어가 아니다
+        if (!t.instruction || stripInstructionNoise(searchQueryFromInstruction(query)).length < URL_STRIPPED_QUERY_MIN_CHARS) {
+            dropped.add(t.id);
+        } else {
+            rewritten.set(t.id, query);
+        }
+    }
+    if (dropped.size === 0 && rewritten.size === 0) return plan;
+    if (dropped.size > 0) logger.info(`[Orchestrator] 주소를 준 턴 — 주소만 든 검색 작업 ${dropped.size}개 뺌`);
+    const kept = plan.tasks.filter((t) => !dropped.has(t.id));
+    const fallbackSimple = (): ValidatedPlan => {
+        const v = validatePlan({ complexity: 'simple', language: plan.language, synthesis: false, tasks: [{ id: 't1', capability: 'text.reason', input: { instruction: message.slice(0, ORCHESTRATOR.PLANNER_MESSAGE_MAX_CHARS) } }] }, new Set(), new Set(['text.reason']));
+        return v.ok ? v.plan : plan;
+    };
+    if (kept.length === 0) return fallbackSimple();
+    const raw = {
+        complexity: kept.length === 1 && kept[0].capability.startsWith('text.') ? 'simple' : 'multi',
+        language: plan.language,
+        synthesis: plan.synthesis,
+        tasks: kept.map((t) => ({
+            id: t.id,
+            capability: t.capability,
+            input: {
+                ...t.extra,
+                instruction: rewritten.get(t.id) ?? t.instruction,
+                ...(t.text ? { text: t.text } : {}),
+                attachments: t.attachments,
+                refs: t.refs.filter((r) => !dropped.has(r)),
+            },
+            depends_on: t.dependsOn.filter((d) => !dropped.has(d)),
+        })),
+    };
+    // 이미 검증된 작업을 다시 검증해 레벨·의존을 새로 만든다 — 첨부·기능 집합은 계획에 있던 그대로
+    const v = validatePlan(raw, new Set(kept.flatMap((t) => t.attachments)), new Set(kept.map((t) => t.capability)));
+    if (!v.ok) {
+        logger.warn(`[Orchestrator] 주소 검색 작업을 뺀 계획 재검증 실패(${v.reason}) — 종전 경로로`);
+        return fallbackSimple();
+    }
+    return v.plan;
 }
 
 function toPlannerMeta(atts: Map<string, OrchestratorAttachment>): PlannerAttachmentMeta[] {
@@ -361,7 +423,11 @@ export async function runOrchestrator(input: RunOrchestratorInput): Promise<Orch
         record({ requestId: input.requestId, userId, plannerModel: planned.model, plannerMs: planned.ms, plannerOk: false, plannerError: planned.error, outcome: 'fallback' });
         return { mode: 'fallback', contextBlock: fallbackNote(lang, planned.error ?? 'unknown'), mediaMarkdowns: [], plannerMs: planned.ms };
     }
-    const plan = applyPlanInputHooks(coerceJobFollowup(planned.plan, attachments, req.message ?? ''), req.message ?? '');
+    // 주소 판정은 사용자 원문으로 — 슬래시 스킬이 펼친 글 속 주소는 사용자가 준 주소가 아니다
+    const plan = withoutAddressSearches(
+        applyPlanInputHooks(coerceJobFollowup(planned.plan, attachments, req.message ?? ''), req.message ?? ''),
+        req.originalMessage ?? req.message ?? '',
+    );
     onProgress?.({ type: 'orchestrator_plan', complexity: plan.complexity, tasks: plan.tasks.map((t) => ({ id: t.id, capability: t.capability, instruction: t.instruction.slice(0, 160) })) });
 
     if (plan.complexity === 'simple') {

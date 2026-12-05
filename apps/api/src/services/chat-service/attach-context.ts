@@ -14,7 +14,7 @@ import { LRUCache } from 'lru-cache';
 import { createLogger } from '../../utils/logger';
 import { decideEgress } from '../../config/egress-policy';
 import { FILE_ATTACH_LIMITS, URL_ANALYZE_LIMITS, ATTACH_CACHE_LIMITS, SCRAPE_ABORT_BUFFER_MS } from '../../config/runtime-limits';
-import { MESSAGE_URL_PATTERN } from '../../config/message-urls';
+import { MESSAGE_URL_PATTERN, trimUrlEnd } from '../../config/message-urls';
 
 const logger = createLogger('AttachContext');
 
@@ -30,20 +30,6 @@ export interface AttachedFileInput {
     size?: number;
     /** 클라이언트가 전송 전 캡으로 내용을 절단했음 (절단 안내문 부착용) */
     truncated?: boolean;
-}
-
-/** URL 끝에 붙은 문장부호 제거 (예: "...com." / "...com,") */
-const URL_TRAILING_PUNCT_PATTERN = /[.,;:!?]+$/;
-
-/** 추출된 URL 끝의 문장부호와 짝이 맞지 않는 닫는 괄호를 제거한다. */
-function trimUrlEnd(raw: string): string {
-    let url = raw.replace(URL_TRAILING_PUNCT_PATTERN, '');
-    // 괄호 짝 검사: 닫는 괄호가 여는 괄호보다 많을 때만 끝 ')' 제거 (균형 괄호는 URL 일부)
-    while (url.endsWith(')') &&
-        (url.match(/\(/g) || []).length < (url.match(/\)/g) || []).length) {
-        url = url.slice(0, -1).replace(URL_TRAILING_PUNCT_PATTERN, '');
-    }
-    return url;
 }
 
 /**
