@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.162.5](https://github.com/openmake/openmake_llm/compare/v1.162.4...v1.162.5) (2026-12-05)
+
+
+### 🐛 버그 수정
+
+* **chat:** WS 거절 안내가 문자열이 아닌 message 에서도 나가게 한다 ([293a92c](https://github.com/openmake/openmake_llm/commit/293a92c6b3452015e5aeb466ec0cbadb50780a4b))
+* **chat:** 문자열이 아닌 message 에 첨부가 붙어도 WS 채팅이 예외 없이 처리된다 ([d210188](https://github.com/openmake/openmake_llm/commit/d2101886abf19d3f3064be76fed48f355a8706ee))
+* **chat:** 문자열이 아닌 message 에서도 WS 처리 전 거절 안내가 나가게 한다 ([7df094f](https://github.com/openmake/openmake_llm/commit/7df094fa342f84f12790d0db60dca642abf6d708))
+* **chat:** 설정 언어가 프로토타입 키여도 WS 안내 문구를 찾는다 ([319e646](https://github.com/openmake/openmake_llm/commit/319e646810a406385c9b7ccc22d2090d3254c8d8))
+
 ## [1.162.4](https://github.com/openmake/openmake_llm/compare/v1.162.3...v1.162.4) (2026-12-05)
 
 

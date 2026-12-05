@@ -12,6 +12,7 @@
  * @module chat/language-policy
  */
 
+import { supportedLanguageSchema } from '../config/env.schema';
 import { INSTALL_COMMAND_IN_TEXT_RE } from '../config/install-intent';
 import { ENGLISH_FUNCTION_WORDS, ENGLISH_OPENERS, REQUEST_PHRASES } from '../config/language-cues';
 import { LANGUAGE_THRESHOLDS } from '../config/runtime-limits';
@@ -646,6 +647,19 @@ export function showsLanguage(text: string): boolean {
     if (method === 'fallback' || LATIN_WORD_RE.test(said)) return false;
     if (language !== 'en' && confidence >= DEFAULT_LANGUAGE_POLICY.minConfidenceThreshold) return true;
     return hasEnglishFunctionWord(said) || startsInEnglish(said);
+}
+
+/**
+ * 요청이 싣고 온 설정 언어(검증 안 된 값)를 지원 언어 코드로 — 요청이 들어오는 자리에서 한 번 거른다.
+ * 지원 목록(config/env.schema `supportedLanguageSchema`)에 정확히 있는 값만 그 코드(앞뒤 공백 무시),
+ * 그 밖(모르는 코드·`en-US` 같은 변형·대문자·`toString` 같은 프로토타입 키·빈 글·문자열이 아닌 값)은 undefined = 설정 언어 없음(메시지로 감지).
+ * 변형을 대표 코드로 바꾸지 않는다 — 답변 파이프라인(`determineLanguagePolicy`)도 정확히 일치하는 코드만 설정으로 본다.
+ * 거르지 않으면 원래 값이 검색 지역·최신 정보 경고 같은 `map[lang]` 조회에 닿는다(프로토타입 키면 함수·`undefined` 가 프롬프트·검색 주소에 들어간다).
+ */
+export function normalizeLanguagePreference(value: unknown): SupportedLanguageCode | undefined {
+    if (typeof value !== 'string') return undefined;
+    const parsed = supportedLanguageSchema.safeParse(value.trim());
+    return parsed.success ? parsed.data : undefined;
 }
 
 /**

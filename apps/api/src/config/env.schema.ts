@@ -14,7 +14,8 @@ import { DEFAULT_CONFIG } from './env-defaults';
 import { LLM_TIMEOUT_MAX_MS } from './timeouts';
 
 // Language configuration types
-const supportedLanguageSchema = z.enum([
+/** 지원 언어 코드 — 응답 언어 env(DEFAULT_RESPONSE_LANGUAGE 등)와 요청의 설정 언어 입구 정규화(chat/language-policy normalizeLanguagePreference)가 함께 쓴다 */
+export const supportedLanguageSchema = z.enum([
     'ko', 'en', 'ja', 'zh', 'es', 'fr', 'de', 'pt', 'ru', 'ar',
     'hi', 'it', 'nl', 'sv', 'da', 'no', 'fi', 'th', 'vi', 'tr'
 ]);

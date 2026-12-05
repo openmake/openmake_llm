@@ -20,7 +20,7 @@ import { WS_ERROR_MESSAGES, getLocalizedTemplate, requestErrorMessage, resolveNo
 import { createArtifactStreamEmitter, replayFallbackArtifacts } from './ws-chat-artifacts';
 import { sendChatError } from './ws-chat-errors';
 import { systemSkillNamesEn } from '../agents/system-skill-names';
-import { detectLanguage, type SupportedLanguageCode } from '../chat/language-policy';
+import { detectLanguage, normalizeLanguagePreference } from '../chat/language-policy';
 import { applySlashCommand, mergeActivatedSkillNames, languageDetectionInput } from '../chat/slash-command';
 import { FILE_ATTACH_LIMITS } from '../config/runtime-limits';
 import { validateHistoryImages } from './ws-chat-history-images';
@@ -58,8 +58,9 @@ export async function handleChatMessage(
     // 빈 메시지 판정·거절 안내의 언어 감지·아래 원문(rawMessage)이 모두 이 값을 읽는다 — 어느 단계에서도 예외가 나지 않는다
     const messageText = typeof msg.message === 'string' ? msg.message.trim() : '';
     const hasMessage = messageText !== '';
-    // 설정에서 선택한 답변 언어(없으면 아래에서 메시지로 감지)
-    const userLangPreference = (typeof msg.language === 'string' && msg.language.trim()) ? msg.language.trim() as SupportedLanguageCode : undefined;
+    // 설정에서 선택한 답변 언어(없으면 아래에서 메시지로 감지) — 지원 언어 코드만, 그 밖(모르는 값·변형·프로토타입 키·문자열 아님)은 설정 없음.
+    // 이 값이 검색 문맥·턴 문맥·오류 안내·답변 파이프라인으로 그대로 가므로 여기서 한 번 거른다
+    const userLangPreference = normalizeLanguagePreference(msg.language);
     // 처리 전 거절 — 안내 언어는 거절할 때만 정한다(화면 언어, 없거나 모르는 값이면 답변 언어)
     const reject = (key: WsRequestErrorKey, vars?: Record<string, number>): void => {
         const answerLang = userLangPreference || detectLanguage(languageDetectionInput(messageText, messageText, msg.history)).language;

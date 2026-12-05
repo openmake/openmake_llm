@@ -266,19 +266,19 @@ describe('WS 핸들러 — 처리 전 거절·일일 한도도 오류 안내 언
             .toEqual([emptyText.params.message, emptyText.params.originalMessage, emptyText.params.images]);
     });
 
-    // 설정 언어(language)는 검증하지 않은 문자열이다 — 맵의 프로토타입 키가 오면 모르는 언어처럼 en 문구로 안내한다
-    it.each(['toString', 'constructor', '__proto__'])('설정 언어가 프로토타입 키(%s)여도 거절 안내는 문구를 가진 error 로 나간다', async (language) => {
+    // 설정 언어(language)는 입구에서 지원 언어 코드로 거른다(normalizeLanguagePreference) — 프로토타입 키는 language 를
+    // 안 보낸 요청과 같은 안내(메시지 감지 언어)로 나간다. 종전(입구 정규화 전)엔 맵의 모르는 키처럼 en 문구였다
+    it.each(['toString', 'constructor', '__proto__'])('설정 언어가 프로토타입 키(%s)여도 거절 안내는 language 를 안 보낸 요청과 같다', async (language) => {
         expect(await rejectedTurn({ message: KO_MESSAGE, files: tooManyFiles(), language } as Partial<WSMessage>))
-            .toBe(`You can attach up to ${files} files.`);
-        expect(await rejectedTurn({ message: '', language } as Partial<WSMessage>)).toBe('Please enter a message.');
+            .toBe(`파일은 최대 ${files}개까지 첨부할 수 있습니다`);
+        expect(await rejectedTurn({ message: '', language } as Partial<WSMessage>)).toBe('Please enter a message.'); // 빈 글은 감지 폴백(en) — language 없음과 같다
         // 답변 언어를 정한 뒤의 거절 — 채팅 모드(add-on) 첨부 거절, 일일 한도({limit} 자리)
         const mode = getChatModes().find((m) => m.inputPolicy.rejectFileAttachmentsMessages);
         expect(mode).toBeDefined();
-        expect(await rejectedTurn({
-            message: KO_MESSAGE, modes: { [mode!.id]: true }, files: [{ name: 'a.txt', content: 'hello' }], language,
-        } as Partial<WSMessage>)).toBe(mode!.inputPolicy.rejectFileAttachmentsMessages!.en);
+        const modeTurn = { message: KO_MESSAGE, modes: { [mode!.id]: true }, files: [{ name: 'a.txt', content: 'hello' }] } as Partial<WSMessage>;
+        expect(await rejectedTurn({ ...modeTurn, language } as Partial<WSMessage>)).toBe(mode!.inputPolicy.rejectFileAttachmentsMessages!.ko);
         rateLimited.mockReturnValue({ limit: 20 });
-        expect(await rejectedTurn({ message: KO_MESSAGE, language } as Partial<WSMessage>)).toBe('You have reached the daily chat limit (20 per day).');
+        expect(await rejectedTurn({ message: KO_MESSAGE, language } as Partial<WSMessage>)).toBe(requestErrorMessage('ko', 'dailyChatLimit', { limit: 20 }));
     });
 
     it('첨부를 거절하는 채팅 모드(add-on)의 거절 안내도 오류 안내 언어 — 화면 언어 없으면 답변 언어', async () => {
