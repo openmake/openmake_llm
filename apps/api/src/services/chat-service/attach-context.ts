@@ -14,6 +14,7 @@ import { LRUCache } from 'lru-cache';
 import { createLogger } from '../../utils/logger';
 import { decideEgress } from '../../config/egress-policy';
 import { FILE_ATTACH_LIMITS, URL_ANALYZE_LIMITS, ATTACH_CACHE_LIMITS, SCRAPE_ABORT_BUFFER_MS } from '../../config/runtime-limits';
+import { MESSAGE_URL_PATTERN } from '../../config/message-urls';
 
 const logger = createLogger('AttachContext');
 
@@ -30,14 +31,6 @@ export interface AttachedFileInput {
     /** 클라이언트가 전송 전 캡으로 내용을 절단했음 (절단 안내문 부착용) */
     truncated?: boolean;
 }
-
-/**
- * 메시지 본문에서 http(s) URL 을 추출하는 패턴.
- * 공백/꺾쇠/따옴표/대괄호 전까지를 URL 로 간주한다.
- * 닫는 괄호 ')' 는 URL 문자로 허용 — 위키피디아류 "..._(city)" 보존,
- * 마크다운 [텍스트](URL) 의 닫는 괄호는 trimUrlEnd 가 짝 검사로 제거.
- */
-const MESSAGE_URL_PATTERN = /https?:\/\/[^\s<>"'\]]+/g;
 
 /** URL 끝에 붙은 문장부호 제거 (예: "...com." / "...com,") */
 const URL_TRAILING_PUNCT_PATTERN = /[.,;:!?]+$/;
