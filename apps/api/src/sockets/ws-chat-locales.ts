@@ -30,6 +30,24 @@ export const WEB_SEARCH_TEMPLATES: Record<string, { header: string; instruction:
     fr: { header: 'Résultats de recherche web', instruction: 'Voici les résultats les plus récents de la recherche web. Pour les faits primaires vérifiables (personnes, fonctions, dates, chiffres actuels), vous DEVEZ suivre les résultats de recherche même s\'ils contredisent vos connaissances d\'entraînement — vos données d\'entraînement sont simplement obsolètes, et vous ne devez pas écarter les résultats comme une « faute de frappe » ou une « erreur ». En revanche, pour les interprétations, évaluations, prévisions ou affirmations non vérifiées/sensationnelles reposant sur une seule source de faible qualité (blog personnel, forum, site inconnu), ne les présentez pas comme des faits établis ; signalez-les comme non vérifiées. En bref : privilégiez les résultats de recherche pour les faits vérifiables et n\'appliquez le jugement critique qu\'aux affirmations et interprétations. N\'inventez rien qui ne figure pas dans les résultats. Citez en outre les sources utilisées à l\'aide de leur numéro sous la forme [Source 1], [Source 2]. Ne citez QUE des numéros figurant réellement dans les résultats ci-dessous — n\'inventez jamais un numéro de source absent de la liste. N\'écrivez PAS vous-même de liste ou de section « Sources » — le système ajoute automatiquement une liste exacte à partir des numéros cités :', sourceLabel: 'Source', contentLabel: 'Contenu', locale: 'fr-FR' },
 };
 
+/**
+ * 답변 끝 출처 목록(머리줄은 위 `sourceLabel`)의 항목 꼴 — 언어와 무관하다. services/chat-service/external-deterministic-append 가 쓴다.
+ * - `numbered`: 본문 인용이 하나라도 실린 목록. 번호는 원래 출처 번호다 — 본문 `[출처 N]`·웹 칩 `sources[n - 1]`·iOS 출처 목록과 같다.
+ *   글머리 목록 + 굵은 번호인 까닭: `N. ` 순서 목록이면 마크다운이 첫 번호만 따라 1,2,3 으로 다시 매기고(인용 [출처 8] ↔ 목록 "3."),
+ *   1 로 시작하지 않으면 목록이 안 되어 한 문단으로 뭉친다(2026-10-12 라이브).
+ * - `plain`: 인용된 항목이 하나도 없는 목록 — 가리킬 본문 마커가 없으니 번호를 쓰지 않는다. 원래 번호를 쓰면 `27.` 부터 시작해
+ *   앞 26개가 빠진 목록처럼 보였다(2026-12-05 사용자 결정).
+ */
+export const SOURCE_LIST_ITEM_TEMPLATES = {
+    numbered: '- **{n}.** [{title}]({url})',
+    plain: '- [{title}]({url})',
+} as const;
+
+/** 출처 목록 항목 한 줄 — 자리 채우기는 한 번에 한다(제목에 `{url}` 같은 글자가 있어도 다시 바뀌지 않게). */
+export function sourceListItem(kind: keyof typeof SOURCE_LIST_ITEM_TEMPLATES, vars: { n: string; title: string; url: string }): string {
+    return SOURCE_LIST_ITEM_TEMPLATES[kind].replace(/\{(n|title|url)\}/g, (_, key: 'n' | 'title' | 'url') => vars[key]);
+}
+
 // 다국어 에러 메시지 템플릿
 // quotaUnavailable: 쿼터 저장소 장애(errorType `quota_unavailable`) 공개 문구 — 설정 이름(QUOTA_FAIL_MODE) 없음.
 // ko·en 은 QuotaUnavailableError 의 공개 문구(REST·SSE 의 message, OpenAI 호환 503 본문)를 그대로 쓴다.
