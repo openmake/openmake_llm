@@ -10,7 +10,9 @@
 	<string>upload</string>
 	<key>uploadSymbols</key>
 	<true/>
+	<!-- false: 올릴 때 Xcode 가 빌드 번호를 바꾸지 않는다(기본값 YES). 빌드 번호는 project.pbxproj 의
+	     CURRENT_PROJECT_VERSION 그대로 올라가며, 같은 번호가 이미 있으면 업로드가 거절되니 올릴 때마다 올린다. -->
 	<key>manageAppVersionAndBuildNumber</key>
-	<true/>
+	<false/>
 </dict>
 </plist>

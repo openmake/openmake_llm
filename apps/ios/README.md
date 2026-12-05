@@ -84,6 +84,9 @@ DEVELOPMENT_TEAM=<TEAMID> OPENMAKE_SERVER_URL=https://chat.example.com ./apps/io
 아카이브(Release, Automatic signing + `-allowProvisioningUpdates`) 뒤 아카이브의 `Info.plist` 에 그 주소가
 들어갔는지 확인하고, 맞을 때만 `ExportOptions.plist(destination=upload)` 로 App Store Connect 에 직접 업로드한다.
 
+빌드 번호는 `project.pbxproj` 의 값 그대로 올라가며(`ExportOptions.plist` 의 `manageAppVersionAndBuildNumber = false`),
+같은 번호가 이미 있으면 업로드가 거절되니 올릴 때마다 `CURRENT_PROJECT_VERSION` 을 올린다.
+
 저장소의 `project.pbxproj` 에는 팀 ID 를 두지 않는다(`DEVELOPMENT_TEAM = ""`). 실기기 Debug 실행은 Xcode
 타깃 > Signing & Capabilities 에서 팀을 골라 쓰되 그 변경은 커밋하지 않고, TestFlight 는 위처럼
 `DEVELOPMENT_TEAM=<TEAMID>` 환경변수로 준다.

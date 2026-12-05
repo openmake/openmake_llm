@@ -87,6 +87,10 @@ ok "정상 → 팀 ID 도 넘긴다" 'calls | grep -qxF "DEVELOPMENT_TEAM=TEAMX"
 eq "정상 → 아카이브 Info.plist 의 주소" "$(/usr/libexec/PlistBuddy -c 'Print :OpenMakeServerURL' "$APP_PLIST")" "$SPECIAL"
 ok "정상 → 업로드(exportArchive)까지 간다" '[[ -f "$ST/uploaded" ]]'
 eq "정상 → xcodebuild 두 번(archive·export)" "$(calls | grep -c '^--$')" "2"
+# 업로드에 넘긴 ExportOptions 는 빌드 번호를 바꾸지 않는다 — pbxproj 의 CURRENT_PROJECT_VERSION 그대로 올라간다
+EXPORT_OPTS="$(calls | awk 'p { print; exit } $0 == "-exportOptionsPlist" { p = 1 }')"
+eq "정상 → 업로드는 스크립트 옆 ExportOptions.plist 를 쓴다" "$EXPORT_OPTS" "$IOS/ExportOptions.plist"
+eq "정상 → ExportOptions manageAppVersionAndBuildNumber=false" "$(/usr/libexec/PlistBuddy -c 'Print :manageAppVersionAndBuildNumber' "$EXPORT_OPTS" 2>&1)" "false"
 
 # 빌드가 값을 넣지 못하면(아카이브 Info.plist 가 비면) 업로드하지 않는다
 run DEVELOPMENT_TEAM=TEAMX OPENMAKE_SERVER_URL="$URL" FAKE_DROP_SETTING=1; rc=$?
