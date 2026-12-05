@@ -3,14 +3,22 @@
  * 에러 종류별 사용자 메시지 분류 + 일반 오류의 디버그 자동 보존(B4).
  * @module sockets/ws-chat-errors
  */
-import { ChatRequestError } from '../chat/request-handler';
+import { ChatRequestError, type ChatRequestErrorCode } from '../chat/request-handler';
 import { enqueueDebugCapture, DEBUG_QUEUE_TTL_MS } from '../data/conversation-debug-queue';
 import { QuotaExceededError } from '../errors/quota-exceeded.error';
 import { QuotaUnavailableError } from '../errors/quota-unavailable.error';
 import { ProviderError } from '../providers/provider-errors';
 import { createLogger } from '../utils/logger';
-import { WS_ERROR_MESSAGES, providerErrorMessage, quotaExceededMessage, getLocalizedTemplate } from './ws-chat-locales';
+import { WS_ERROR_MESSAGES, providerErrorMessage, quotaExceededMessage, getLocalizedTemplate, requestErrorMessage, type WsRequestErrorKey } from './ws-chat-locales';
 import type { WsChatOut } from './ws-chat-artifacts';
+
+/** 요청 거절 종류 → 오류 안내 문구 — 종류가 없는 ChatRequestError 는 원문(message)을 그대로 보낸다 */
+const CHAT_REQUEST_ERROR_NOTICES: Record<ChatRequestErrorCode, WsRequestErrorKey> = {
+    session_forbidden: 'sessionForbidden',
+    inbound_image_too_many: 'imageUrlTooMany',
+    inbound_image_fetch_failed: 'imageUrlFetchFailed',
+    inbound_image_unsupported_scheme: 'imageUrlUnsupported',
+};
 
 export function sendChatError(error: unknown, ctx: {
     out: WsChatOut;
@@ -39,7 +47,8 @@ export function sendChatError(error: unknown, ctx: {
 
     if (error instanceof ChatRequestError) {
         log.warn('[Chat] 요청 처리 에러:', error.message);
-        safeSend({ type: 'error', message: error.message });
+        const notice = error.code ? CHAT_REQUEST_ERROR_NOTICES[error.code] : undefined;
+        safeSend({ type: 'error', message: notice ? requestErrorMessage(userLang, notice) : error.message });
     } else if (error instanceof QuotaExceededError) {
         log.warn('[Chat] API 할당량 초과:', error.message);
         safeSend({

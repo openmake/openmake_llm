@@ -34,6 +34,7 @@ import { handleChatMessage } from '../ws-chat-handler';
 import { WS_ERROR_MESSAGES, WS_REQUEST_ERROR_MESSAGES, requestErrorMessage, resolveNoticeLanguage } from '../ws-chat-locales';
 import { QuotaUnavailableError } from '../../errors/quota-unavailable.error';
 import { FILE_ATTACH_LIMITS } from '../../config/runtime-limits';
+import { getChatModes } from '../../services/chat-service/chat-modes';
 import type { ExtendedWebSocket, WSMessage } from '../ws-types';
 import type { ChatRequestParams } from '../../chat/request-handler-types';
 
@@ -148,6 +149,10 @@ describe('WS_REQUEST_ERROR_MESSAGES — 처리 전 거절 안내', () => {
         invalidImageFormat: '이미지 형식이 올바르지 않습니다',
         imageTooLarge: '이미지 데이터가 너무 큽니다',
         dailyChatLimit: '일일 채팅 제한 초과 ({limit}회/일)',
+        sessionForbidden: '이 세션에 접근할 권한이 없습니다',
+        imageUrlTooMany: '이미지 주소가 너무 많습니다',
+        imageUrlFetchFailed: '이미지 주소를 가져올 수 없습니다',
+        imageUrlUnsupported: '지원하지 않는 이미지 주소 형식입니다',
     };
 
     it('다른 WS 안내와 같은 7개 언어, ko 는 종전 문구 그대로', () => {
@@ -200,6 +205,17 @@ describe('WS 핸들러 — 처리 전 거절·일일 한도도 오류 안내 언
         expect(await rejectedTurn({ message: KO_MESSAGE, images, uiLanguage: 'zh' })).toBe(`最多可附加${FILE_ATTACH_LIMITS.MAX_IMAGES}张图片。`);
         const history = [{ role: 'user', content: '그림', images: [1] }] as unknown as WSMessage['history'];
         expect(await rejectedTurn({ message: KO_MESSAGE, history, uiLanguage: 'de' })).toBe('Das Bildformat ist ungültig.');
+    });
+
+    it('첨부를 거절하는 채팅 모드(add-on)의 거절 안내도 오류 안내 언어 — 화면 언어 없으면 답변 언어', async () => {
+        const mode = getChatModes().find((m) => m.inputPolicy.rejectFileAttachmentsMessages);
+        expect(mode).toBeDefined();
+        const messages = mode!.inputPolicy.rejectFileAttachmentsMessages!;
+        const turn = (extra: Partial<WSMessage>) => rejectedTurn({
+            message: KO_MESSAGE, modes: { [mode!.id]: true }, files: [{ name: 'a.txt', content: 'hello' }], ...extra,
+        } as Partial<WSMessage>);
+        expect(await turn({ uiLanguage: 'en' })).toBe(messages.en);
+        expect(await turn({})).toBe(messages.ko);
     });
 
     it.each([

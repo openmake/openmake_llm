@@ -42,7 +42,7 @@ import { validateBranchMeta } from './request-branch-meta';
 import { handleToolCallingPath } from './tool-calling-path';
 import { createThinkingSummarySession } from '../services/chat-service/thinking-summarizer';
 import { getConversationDB } from '../data/conversation-db';
-import { resolveInboundImages, resolveHistoryImages, InboundImageError } from './inbound-images';
+import { resolveInboundImages, resolveHistoryImages, InboundImageError, type InboundImageErrorCode } from './inbound-images';
 import { FILE_ATTACH_LIMITS } from '../config/runtime-limits';
 import type {
     ChatUserContext,
@@ -227,7 +227,7 @@ export class ChatRequestHandler {
         // 0. 이미지 입력 정규화 — 주소 형태는 서버가 받아 data URL 로(2026-11-08 점검). 세션·저장 전에 실패시킨다.
         const imageOpts = { signal: abortSignal, budget: { remaining: FILE_ATTACH_LIMITS.MAX_IMAGES } };
         const [images, history] = await Promise.all([resolveInboundImages(rawImages, imageOpts), resolveHistoryImages(rawHistory, imageOpts)])
-            .catch((e) => { throw e instanceof InboundImageError ? new ChatRequestError(e.message, 400) : e; });
+            .catch((e) => { throw e instanceof InboundImageError ? new ChatRequestError(e.message, 400, `inbound_image_${e.code}`) : e; });
 
         // 1. ExecutionPlan 해석
         const { plan, engineModel } = ChatRequestHandler.buildPlan(model || '');
@@ -260,7 +260,7 @@ export class ChatRequestHandler {
             );
         } catch (e) {
             if (e instanceof Error && e.message === 'SESSION_ACCESS_DENIED') {
-                throw new ChatRequestError('이 세션에 접근할 권한이 없습니다', 403);
+                throw new ChatRequestError('이 세션에 접근할 권한이 없습니다', 403, 'session_forbidden');
             }
             throw e;
         }
@@ -467,6 +467,9 @@ export class ChatRequestHandler {
 
 }
 
+/** 요청을 거절한 종류 — WS 는 이 값으로 안내를 오류 안내 언어로 고른다(REST 는 message 그대로) */
+export type ChatRequestErrorCode = 'session_forbidden' | `inbound_image_${InboundImageErrorCode}`;
+
 /**
  * 채팅 요청 처리 에러
  * HTTP 상태 코드를 포함하여 핸들러에서 적절한 응답 생성을 지원합니다.
@@ -474,10 +477,13 @@ export class ChatRequestHandler {
 export class ChatRequestError extends Error {
     /** HTTP 상태 코드 */
     public readonly statusCode: number;
+    /** 거절 종류(있으면) — 언어별 안내를 고르는 열쇠 */
+    public readonly code?: ChatRequestErrorCode;
 
-    constructor(message: string, statusCode: number) {
+    constructor(message: string, statusCode: number, code?: ChatRequestErrorCode) {
         super(message);
         this.name = 'ChatRequestError';
         this.statusCode = statusCode;
+        this.code = code;
     }
 }

@@ -43,8 +43,9 @@ export const WS_ERROR_MESSAGES: Record<string, { genericError: string; partialIn
     fr: { genericError: 'Une erreur est survenue lors du traitement. Veuillez réessayer ultérieurement.', partialInterrupted: 'La réponse a été interrompue par une erreur. Le contenu ci-dessus est partiel, jusqu\'au point d\'interruption.', quotaUnavailable: 'Le service de limites d\'utilisation est temporairement indisponible. Veuillez réessayer dans quelques instants.' },
 };
 
-/** 처리 전에 거절한 WS chat 요청의 안내 종류 — 입력 검증과 일일 채팅 한도 */
-export type WsRequestErrorKey = 'messageRequired' | 'tooManyImages' | 'tooManyFiles' | 'invalidImageFormat' | 'imageTooLarge' | 'dailyChatLimit';
+/** 거절한 WS chat 요청의 안내 종류 — 입력 검증·일일 채팅 한도·요청 거절(ChatRequestError.code: 세션 권한·이미지 주소) */
+export type WsRequestErrorKey = 'messageRequired' | 'tooManyImages' | 'tooManyFiles' | 'invalidImageFormat' | 'imageTooLarge' | 'dailyChatLimit'
+    | 'sessionForbidden' | 'imageUrlTooMany' | 'imageUrlFetchFailed' | 'imageUrlUnsupported';
 
 /**
  * 처리 전 거절 안내(2026-12-05) — 오류 안내 언어(`resolveNoticeLanguage`)로 고른다. ko 는 종전 문구 그대로다.
@@ -58,6 +59,10 @@ export const WS_REQUEST_ERROR_MESSAGES: Record<string, Record<WsRequestErrorKey,
         invalidImageFormat: '이미지 형식이 올바르지 않습니다',
         imageTooLarge: '이미지 데이터가 너무 큽니다',
         dailyChatLimit: '일일 채팅 제한 초과 ({limit}회/일)',
+        sessionForbidden: '이 세션에 접근할 권한이 없습니다',
+        imageUrlTooMany: '이미지 주소가 너무 많습니다',
+        imageUrlFetchFailed: '이미지 주소를 가져올 수 없습니다',
+        imageUrlUnsupported: '지원하지 않는 이미지 주소 형식입니다',
     },
     en: {
         messageRequired: 'Please enter a message.',
@@ -66,6 +71,10 @@ export const WS_REQUEST_ERROR_MESSAGES: Record<string, Record<WsRequestErrorKey,
         invalidImageFormat: 'The image format is invalid.',
         imageTooLarge: 'The image data is too large.',
         dailyChatLimit: 'You have reached the daily chat limit ({limit} per day).',
+        sessionForbidden: 'You do not have access to this conversation.',
+        imageUrlTooMany: 'Too many image URLs.',
+        imageUrlFetchFailed: 'Could not fetch the image from the URL.',
+        imageUrlUnsupported: 'This image URL format is not supported.',
     },
     ja: {
         messageRequired: 'メッセージを入力してください。',
@@ -74,6 +83,10 @@ export const WS_REQUEST_ERROR_MESSAGES: Record<string, Record<WsRequestErrorKey,
         invalidImageFormat: '画像の形式が正しくありません。',
         imageTooLarge: '画像データが大きすぎます。',
         dailyChatLimit: '1日のチャット上限（1日{limit}回）を超えました。',
+        sessionForbidden: 'この会話にアクセスする権限がありません。',
+        imageUrlTooMany: '画像URLが多すぎます。',
+        imageUrlFetchFailed: '画像URLから画像を取得できませんでした。',
+        imageUrlUnsupported: 'この画像URLの形式には対応していません。',
     },
     zh: {
         messageRequired: '请输入消息。',
@@ -82,6 +95,10 @@ export const WS_REQUEST_ERROR_MESSAGES: Record<string, Record<WsRequestErrorKey,
         invalidImageFormat: '图片格式不正确。',
         imageTooLarge: '图片数据过大。',
         dailyChatLimit: '已超出每日聊天次数上限（每天{limit}次）。',
+        sessionForbidden: '您无权访问此对话。',
+        imageUrlTooMany: '图片网址过多。',
+        imageUrlFetchFailed: '无法从网址获取图片。',
+        imageUrlUnsupported: '不支持此图片网址格式。',
     },
     es: {
         messageRequired: 'Escriba un mensaje.',
@@ -90,6 +107,10 @@ export const WS_REQUEST_ERROR_MESSAGES: Record<string, Record<WsRequestErrorKey,
         invalidImageFormat: 'El formato de la imagen no es válido.',
         imageTooLarge: 'Los datos de la imagen son demasiado grandes.',
         dailyChatLimit: 'Ha superado el límite diario de chat ({limit} al día).',
+        sessionForbidden: 'No tiene acceso a esta conversación.',
+        imageUrlTooMany: 'Hay demasiadas URL de imágenes.',
+        imageUrlFetchFailed: 'No se pudo obtener la imagen de la URL.',
+        imageUrlUnsupported: 'Este formato de URL de imagen no es compatible.',
     },
     de: {
         messageRequired: 'Bitte geben Sie eine Nachricht ein.',
@@ -98,6 +119,10 @@ export const WS_REQUEST_ERROR_MESSAGES: Record<string, Record<WsRequestErrorKey,
         invalidImageFormat: 'Das Bildformat ist ungültig.',
         imageTooLarge: 'Die Bilddaten sind zu groß.',
         dailyChatLimit: 'Sie haben das tägliche Chat-Limit überschritten ({limit} pro Tag).',
+        sessionForbidden: 'Sie haben keinen Zugriff auf diese Unterhaltung.',
+        imageUrlTooMany: 'Zu viele Bild-URLs.',
+        imageUrlFetchFailed: 'Das Bild konnte nicht von der URL abgerufen werden.',
+        imageUrlUnsupported: 'Dieses Bild-URL-Format wird nicht unterstützt.',
     },
     fr: {
         messageRequired: 'Veuillez saisir un message.',
@@ -106,6 +131,10 @@ export const WS_REQUEST_ERROR_MESSAGES: Record<string, Record<WsRequestErrorKey,
         invalidImageFormat: 'Le format de l\'image n\'est pas valide.',
         imageTooLarge: 'Les données de l\'image sont trop volumineuses.',
         dailyChatLimit: 'Vous avez dépassé la limite quotidienne de messages ({limit} par jour).',
+        sessionForbidden: 'Vous n\'avez pas accès à cette conversation.',
+        imageUrlTooMany: 'Trop d\'URL d\'images.',
+        imageUrlFetchFailed: 'Impossible de récupérer l\'image depuis l\'URL.',
+        imageUrlUnsupported: 'Ce format d\'URL d\'image n\'est pas pris en charge.',
     },
 };
 

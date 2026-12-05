@@ -23,7 +23,16 @@ export const deepResearchChatMode: ChatModeExtension = {
         pdfVision: false,
         urlPreanalysis: false,
         reuseAttachContext: false,
-        rejectFileAttachmentsMessage: '딥 리서치 모드에서는 파일 첨부를 지원하지 않습니다. 첨부를 제거하거나 일반 채팅으로 질문해 주세요.',
+        // 언어별 — WS 오류 안내 언어로 고른다(2026-12-05). ko 는 종전 문구 그대로
+        rejectFileAttachmentsMessages: {
+            ko: '딥 리서치 모드에서는 파일 첨부를 지원하지 않습니다. 첨부를 제거하거나 일반 채팅으로 질문해 주세요.',
+            en: 'Deep research mode does not support file attachments. Remove the attachments or ask in a regular chat.',
+            ja: 'ディープリサーチモードではファイルの添付に対応していません。添付を外すか、通常のチャットで質問してください。',
+            zh: '深度研究模式不支持文件附件。请移除附件，或在普通聊天中提问。',
+            es: 'El modo de investigación profunda no admite archivos adjuntos. Quite los adjuntos o pregunte en un chat normal.',
+            de: 'Der Deep-Research-Modus unterstützt keine Dateianhänge. Entfernen Sie die Anhänge oder stellen Sie die Frage in einem normalen Chat.',
+            fr: 'Le mode de recherche approfondie ne prend pas en charge les pièces jointes. Retirez-les ou posez votre question dans un chat normal.',
+        },
     },
 
     // 다출처 수집 도구를 쓰려는 모델에게, 다단계 리서치는 이 모드가 맡는다는 것을 알린다

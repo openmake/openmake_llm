@@ -187,8 +187,8 @@ export async function handleChatMessage(
         const fileContext = buildFileContext(msg.files);
 
         // 첨부를 소비하지 않는 모드는 무음 폐기 대신 명시 거부한다 — 첨부가 반영된 것처럼 보이는 UX 기만 방지 (2026-06-13)
-        if (inputPolicy.rejectFileAttachmentsMessage && fileContext) {
-            out({ type: 'error', message: inputPolicy.rejectFileAttachmentsMessage });
+        if (inputPolicy.rejectFileAttachmentsMessages && fileContext) {
+            out({ type: 'error', message: getLocalizedTemplate(inputPolicy.rejectFileAttachmentsMessages, noticeLang) });
             return;
         }
 

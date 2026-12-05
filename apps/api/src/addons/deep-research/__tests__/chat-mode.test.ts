@@ -11,6 +11,7 @@ jest.mock('../strategy', () => ({
 
 import { __setChatModesForTest, collectActiveModes, getChatModes, type ChatModeRunParams } from '../../../services/chat-service/chat-modes';
 import { deepResearchChatMode } from '../chat-mode';
+import { WS_ERROR_MESSAGES } from '../../../sockets/ws-chat-locales';
 
 function params(overrides: Partial<ChatModeRunParams> = {}): ChatModeRunParams {
     return {
@@ -60,7 +61,10 @@ describe('deep-research 채팅 모드', () => {
         expect(body).toContain('총 3단계 연구, 1개 소스');
     });
 
-    it('첨부를 쓰지 않으므로 파일 첨부를 문구로 거절한다', () => {
-        expect(deepResearchChatMode.inputPolicy.rejectFileAttachmentsMessage).toContain('파일 첨부를 지원하지 않습니다');
+    it('첨부를 쓰지 않으므로 파일 첨부를 문구로 거절한다 — WS 안내와 같은 7개 언어, ko 는 종전 문구', () => {
+        const messages = deepResearchChatMode.inputPolicy.rejectFileAttachmentsMessages ?? {};
+        expect(Object.keys(messages).sort()).toEqual(Object.keys(WS_ERROR_MESSAGES).sort());
+        for (const text of Object.values(messages)) expect(text.trim()).not.toBe('');
+        expect(messages.ko).toBe('딥 리서치 모드에서는 파일 첨부를 지원하지 않습니다. 첨부를 제거하거나 일반 채팅으로 질문해 주세요.');
     });
 });
