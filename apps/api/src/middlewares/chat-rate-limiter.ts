@@ -243,16 +243,22 @@ export function chatRateLimiter(req: Request, res: Response, next: NextFunction)
     next();
 }
 
+/** WS 채팅이 일일 한도를 넘었을 때 — 안내 문구는 호출부(WS 핸들러)가 오류 안내 언어로 고른다 */
+export interface ChatRateLimitExceeded {
+    /** 역할의 하루 채팅 횟수 한도 */
+    limit: number;
+}
+
 /**
  * WebSocket용 레이트 체크 함수 (비동기 — DB 읽기/쓰기를 await)
- * @returns null if allowed, error message string if rate limited
+ * @returns 허용이면 null, 한도를 넘었으면 그 한도
  */
 export async function checkChatRateLimit(
     userId: string | null,
     role: string,
     anonSessionId?: string,
     clientIp?: string
-): Promise<string | null> {
+): Promise<ChatRateLimitExceeded | null> {
     const normalizedAnonSessionId = typeof anonSessionId === 'string' ? anonSessionId.trim() : '';
     const normalizedIp = typeof clientIp === 'string' ? clientIp.trim() : '';
     // 게스트 키는 IP 를 우선한다 — anonSessionId 는 클라이언트가 생성/회전할 수 있어 일일 한도를
@@ -296,7 +302,7 @@ export async function checkChatRateLimit(
     await saveToDB(key, entry);
 
     if (entry.count > limit) {
-        return `일일 채팅 제한 초과 (${limit}회/일)`;
+        return { limit };
     }
 
     return null;

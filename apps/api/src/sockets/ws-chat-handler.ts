@@ -16,7 +16,7 @@ import { checkChatRateLimit } from '../middlewares/chat-rate-limiter';
 import { createLogger } from '../utils/logger';
 import { logChatSuccessMetrics } from './chat-metrics-log';
 import { WSMessage, ExtendedWebSocket } from './ws-types';
-import { WS_ERROR_MESSAGES, getLocalizedTemplate, resolveNoticeLanguage } from './ws-chat-locales';
+import { WS_ERROR_MESSAGES, getLocalizedTemplate, requestErrorMessage, resolveNoticeLanguage, type WsRequestErrorKey } from './ws-chat-locales';
 import { createArtifactStreamEmitter, replayFallbackArtifacts } from './ws-chat-artifacts';
 import { sendChatError } from './ws-chat-errors';
 import { systemSkillNamesEn } from '../agents/system-skill-names';
@@ -55,23 +55,31 @@ export async function handleChatMessage(
     const hasImages = Array.isArray(msg.images) && countInlineImages(msg.images) > 0;
     const hasFiles = Array.isArray(msg.files) && msg.files.length > 0;
     const hasMessage = typeof msg.message === 'string' && msg.message.trim() !== '';
+    // 설정에서 선택한 답변 언어(없으면 아래에서 메시지로 감지)
+    const userLangPreference = (typeof msg.language === 'string' && msg.language.trim()) ? msg.language.trim() as SupportedLanguageCode : undefined;
+    // 처리 전 거절 — 안내 언어는 거절할 때만 정한다(화면 언어, 없거나 모르는 값이면 답변 언어)
+    const reject = (key: WsRequestErrorKey, vars?: Record<string, number>): void => {
+        const said = (msg.message ?? '').trim();
+        const answerLang = userLangPreference || detectLanguage(languageDetectionInput(said, said, msg.history)).language;
+        ws.send(JSON.stringify({ type: 'error', message: requestErrorMessage(resolveNoticeLanguage(msg.uiLanguage, answerLang), key, vars) }));
+    };
 
     if (!hasMessage && !hasImages && !hasFiles) {
-        ws.send(JSON.stringify({ type: 'error', message: '메시지가 필요합니다' }));
+        reject('messageRequired');
         return;
     }
 
     // 첨부 개수 상한 — REST/agent-task 스키마(FILE_ATTACH_LIMITS)와 동일 계약을 WS 채팅에도 적용한다.
     // WS 는 Zod 검증을 거치지 않아 개수 캡이 비어 있었고, 대량 배열로 파이프라인 자원을 소모할 수 있었다.
     if (hasImages && (msg.images as unknown[]).length > FILE_ATTACH_LIMITS.MAX_IMAGES) {
-        ws.send(JSON.stringify({ type: 'error', message: `이미지는 최대 ${FILE_ATTACH_LIMITS.MAX_IMAGES}개까지 첨부할 수 있습니다` }));
+        reject('tooManyImages', { max: FILE_ATTACH_LIMITS.MAX_IMAGES });
         return;
     }
     // history 이미지(멀티턴 vision) — 항목별 형식·길이와 요청 전체(현재 턴 + history) 개수 상한
     const historyImages = validateHistoryImages(msg.history, hasImages ? countInlineImages(msg.images as unknown[]) : 0);
-    if (!historyImages.ok) { ws.send(JSON.stringify({ type: 'error', message: historyImages.message })); return; }
+    if (!historyImages.ok) { reject(historyImages.error, historyImages.vars); return; }
     if (hasFiles && (msg.files as unknown[]).length > FILE_ATTACH_LIMITS.MAX_FILES) {
-        ws.send(JSON.stringify({ type: 'error', message: `파일은 최대 ${FILE_ATTACH_LIMITS.MAX_FILES}개까지 첨부할 수 있습니다` }));
+        reject('tooManyFiles', { max: FILE_ATTACH_LIMITS.MAX_FILES });
         return;
     }
 
@@ -88,9 +96,10 @@ export async function handleChatMessage(
     });
 
     // 사용자 언어 감지 — 설정에서 선택한 언어를 우선, 없으면 메시지(말이 드러나지 않으면 대화) 기반 자동 감지
-    const userLangPreference = (typeof msg.language === 'string' && msg.language.trim()) ? msg.language.trim() as SupportedLanguageCode : undefined;
     const detectedLang = detectLanguage(languageDetectionInput(rawMessage, message, history));
     const userLang = userLangPreference || detectedLang.language;
+    // 오류 안내(error 이벤트)의 언어 — 화면 언어, 없거나 모르는 값이면 답변 언어. 답변·저장되는 부분 응답 안내는 userLang 그대로
+    const noticeLang = resolveNoticeLanguage(msg.uiLanguage, userLang);
 
     // 통합(add-on) 컨텍스트 참조(예: 고정한 노트북) — 여기서 message 에 주입하지 않는다(주입 시 대화 저장·
     // 재로드 말풍선·사이드바 제목에 접두가 남음). message-pipeline 이 LLM 전용 enhancedMessage 채널에
@@ -146,14 +155,14 @@ export async function handleChatMessage(
         );
 
         // 채팅 레이트 리밋 체크
-        const rateLimitError = await checkChatRateLimit(
+        const rateLimited = await checkChatRateLimit(
             extWs._authenticatedUserId,
             userContext.userRole,
             userContext.anonSessionId,
             extWs._clientIp,
         );
-        if (rateLimitError) {
-            out({ type: 'error', message: rateLimitError });
+        if (rateLimited) {
+            out({ type: 'error', message: requestErrorMessage(noticeLang, 'dailyChatLimit', { limit: rateLimited.limit }) });
             return;
         }
         // 첨부 파일(이미지 외) → LLM 주입용 컨텍스트 (transient — DB 미저장, webSearchContext 와 동급 채널)
@@ -474,7 +483,7 @@ export async function handleChatMessage(
 
         sendChatError(error, {
             // 화면에 그리는 안내는 화면 언어로(없으면 답변 언어) — 위 부분 응답 안내는 답변과 함께 저장되니 답변 언어 그대로
-            out, log, userLang: resolveNoticeLanguage(msg.uiLanguage, userLang), validSessionId, message,
+            out, log, userLang: noticeLang, validSessionId, message,
             authenticatedUserId: extWs._authenticatedUserId,
             selectedModel, tokenCount, partialAssistantResponse,
         });
