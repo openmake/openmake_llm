@@ -99,5 +99,18 @@ ok "아카이브 주소 비어 있음 → 업로드 안 함" '[[ ! -f "$ST/uploa
 ok "아카이브 주소 비어 있음 → 이유를 알린다" 'grep -q "업로드하지 않습니다" "$OUT"'
 eq "아카이브 주소 비어 있음 → archive 한 번만" "$(calls | grep -c '^--$')" "1"
 
+# 앱 설정 — 업로드 검증이 거절한 누락이 다시 생기지 않게 pbxproj 를 본다(CI 는 실제 아카이브를 만들지 않는다).
+# iPhone·iPad 앱은 iPad 멀티태스킹 때문에 네 방향을 다 선언해야 한다("No orientations were specified … To support iPad
+# multitasking"). Info.plist 는 GENERATE_INFOPLIST_FILE 로 INFOPLIST_KEY_… 빌드 설정에서 만들어지므로(→ UISupportedInterfaceOrientations~ipad)
+# Info.plist 를 생성하는 설정(앱 타깃 Debug·Release)마다 iPad 키에 네 값이 다 있어야 한다.
+PBX="$HERE/../OpenMakeApp.xcodeproj/project.pbxproj"
+APP_CONFIGS="$(grep -cE '^[[:space:]]*GENERATE_INFOPLIST_FILE = YES;' "$PBX")"
+IPAD_ORIENT="$(grep -E '^[[:space:]]*INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = ' "$PBX")"
+eq "pbxproj → Info.plist 를 생성하는 앱 설정 Debug·Release" "$APP_CONFIGS" "2"
+eq "pbxproj → 설정마다 iPad 방향 선언" "$(printf '%s\n' "$IPAD_ORIENT" | grep -c .)" "$APP_CONFIGS"
+for o in Portrait PortraitUpsideDown LandscapeLeft LandscapeRight; do
+    eq "pbxproj → iPad 방향 UIInterfaceOrientation$o (설정마다)" "$(printf '%s\n' "$IPAD_ORIENT" | grep -cE "[\" ]UIInterfaceOrientation${o}[\" ]")" "$APP_CONFIGS"
+done
+
 printf '\narchive-testflight.test: %d passed, %d failed (bash %s)\n' "$PASS" "$FAIL" "$BASH_VERSION"
 [[ $FAIL -eq 0 ]]
