@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.162.9](https://github.com/openmake/openmake_llm/compare/v1.162.8...v1.162.9) (2026-12-05)
+
+
+### 🐛 버그 수정
+
+* **ios:** 개인정보 매니페스트에 UserDefaults 사유를 선언한다 ([99264b8](https://github.com/openmake/openmake_llm/commit/99264b82a15347449ab786884ed1b0a270b92bd5))
+
 ## [1.162.8](https://github.com/openmake/openmake_llm/compare/v1.162.7...v1.162.8) (2026-12-05)
 
 
