@@ -45,6 +45,13 @@
 * **db:** baseline 과 어긋난 인라인 폴백 스키마를 지우고 파일이 없으면 멈춘다 ([abac5ea](https://github.com/openmake/openmake_llm/commit/abac5eaaf4c645fec19e2850be1b2cc378d7c885))
 * **db:** 쓰지 않는 custom_agents 표를 지운다 (222) ([dcecd75](https://github.com/openmake/openmake_llm/commit/dcecd753941287148c2c7bf2ebadd33e0657be02))
 
+### 📝 이 판 다음(1.162.0)에 실리는 변경
+
+자동 노트에서 빠지는 커밋이다(1.161.11 릴리스 커밋보다 먼저 만들어져 release-please 가 건너뛴다). 코드는 1.162.0 에 들어 있다.
+
+* **chat:** 사용자 메시지에 붙인 이미지를 파일로 저장해 다시 연 대화에도 보인다 ([346cf56](https://github.com/openmake/openmake_llm/commit/346cf564b)) — [#2236](https://github.com/openmake/openmake_llm/pull/2236), 마이그레이션 225
+* **config:** 메시지 이미지 저장 설정을 첨부 제한 파일에서 서비스 제한 파일로 옮긴다 ([b5e11e4](https://github.com/openmake/openmake_llm/commit/b5e11e47c))
+
 ## [1.161.10](https://github.com/openmake/openmake_llm/compare/v1.161.9...v1.161.10) (2026-12-04)
 
 
