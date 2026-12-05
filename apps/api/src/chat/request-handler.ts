@@ -342,6 +342,7 @@ export class ChatRequestHandler {
             history: effectiveHistory,
             images,
             webSearchContext,
+            ...(params.injectedSearchResultUrls?.length ? { injectedSearchResultUrls: params.injectedSearchResultUrls } : {}),
             fileContext,
             ...(sourceNumberBase ? { sourceNumberBase } : {}),
             ...(turnSystemPromptPart ? { turnSystemPromptPart } : {}),

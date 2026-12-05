@@ -60,6 +60,8 @@ export interface ChatRequestParams {
     sessionId?: string;
     /** 웹 검색 컨텍스트 */
     webSearchContext?: string;
+    /** 사전 주입 웹 검색이 이 턴에 보인 결과 주소 — 서버가 검색한 경로(WS)만 채운다(ChatMessageRequest.injectedSearchResultUrls) */
+    injectedSearchResultUrls?: string[];
     /** 첨부 파일 컨텍스트 (텍스트 파일 내용/바이너리 메타 — transient, DB 미저장) */
     fileContext?: string;
     /** 이 턴 시작 때 이미 붙은 출처 수 — 도구 출처 번호의 기준(UserContext.sourceNumberBase) */
