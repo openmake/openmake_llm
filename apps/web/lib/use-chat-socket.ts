@@ -13,7 +13,7 @@ import { createWsLiveness } from "./ws-liveness";
 import { wsErrorText } from "./ws-error-text";
 import { clearsPendingAbort, messagesOnReopen } from "./ws-pending-abort";
 import { discardOnReset, discardOnSend, filterStreamEvent, EMPTY_DISCARD, type StreamDiscardState } from "./stream-discard";
-import { useAppStore, type PendingApproval, type AgentTaskState } from "./store";
+import { useAppStore, type PendingApproval, type AgentTaskState, type AgentTaskAutoDelegation } from "./store";
 import { ApiClient, csrfHeaders, refreshOnce } from "./api-client";
 
 import { gaEvent, GA_EVENTS } from "./analytics";
@@ -21,6 +21,7 @@ import { getAnonSessionId } from "./anon-session";
 import { recoverFinishedAnswer } from "./session-loader";
 import { CLIENT_TIMING } from "./config";
 import { announceAgentTaskChange } from "./agent-task-change";
+import { trackAgentTaskStart } from "./agent-task-chat-reroute";
 import { AUTH_RESTORED_EVENT } from "./auth-sync";
 import { uuid } from "./local-id";
 import { toWireHistory } from "./chat-history-wire";
@@ -1056,6 +1057,8 @@ export function useChatSocket() {
       localFolderRel?: string | null,
       /** 추론 수준(184) — off/미지정은 보내지 않는다(종전 동작·구버전 서버 호환). */
       thinkingLevel?: "off" | "low" | "medium" | "high",
+      /** 토글이 아니라 문구를 보고 자동 위임했으면 그 까닭 — 카드에 위임 안내·"채팅으로 다시 보내기" 를 그린다(delegateAgentTask). */
+      autoDelegated?: AgentTaskAutoDelegation,
     ) => {
       const goal = message.trim();
       const s = useAppStore.getState();
@@ -1134,17 +1137,20 @@ export function useChatSocket() {
           with_attachment: (files?.length ?? 0) > 0 || (images?.length ?? 0) > 0 ? "yes" : "no",
         });
         // 진행상황 카드 — agent_task_progress 이벤트로 taskId 로 식별해 라이브 업데이트.
+        // 자동 위임이면 까닭을 싣고, 파일 위임은 "채팅으로 다시 보내기" 가 다시 보낼 첨부도 둔다(lib/agent-task-chat-reroute).
         appendMessage({
           role: "assistant",
           taskId,
           content: "",
-          agentTask: { goal, status: "pending", currentTurn: 0, progress: 0 },
+          agentTask: { goal, status: "pending", currentTurn: 0, progress: 0, ...(autoDelegated ? { autoDelegated } : {}) },
+          ...(autoDelegated === "file" ? { rerouteAttachments: { files, images } } : {}),
         });
         // 서버가 중복 요청으로 판정해 기존 작업을 돌려줬고 이미 시작된 상태면 다시 실행하지 않는다.
         const alreadyStarted = created?.data?.deduplicated === true && created.data.task?.status !== "pending";
+        if (alreadyStarted) return;
         // 승인 3모드 — all(기본)이면 전역 정책이므로 미전송, 그 외만 이 실행에 override 전달.
         // 추론 수준도 같은 규칙 — off(기본)면 미전송, 그 외만 전달.
-        if (!alreadyStarted) await ApiClient.post(
+        const execution = ApiClient.post(
           `/api/agent-tasks/${taskId}/execute`,
           {
             ...(approvalPolicy && approvalPolicy !== "all" ? { approvalPolicy } : {}),
@@ -1160,6 +1166,9 @@ export function useChatSocket() {
           void ApiClient.post(`/api/agent-tasks/${taskId}/cancel`, {}).catch(() => { /* 취소 실패 — 작업 목록에서 정리할 수 있다 */ });
           throw e;
         });
+        // "채팅으로 다시 보내기" 는 시작 요청이 끝난 뒤에 취소한다 — 먼저 취소하면 늦게 닿은 execute 가 그 작업을 다시 돌린다
+        trackAgentTaskStart(taskId, execution);
+        await execution;
       } catch (e) {
         appendMessage({
           role: "assistant",
@@ -1172,7 +1181,19 @@ export function useChatSocket() {
     [appendMessage],
   );
 
+  // 문구를 보고 자동 위임(컴포저 submit — 조사형 보고서·첨부 파일 가공) — 토글과 같은 작업에 위임 까닭만 더한다.
+  const delegateAgentTask = useCallback(
+    (
+      reason: AgentTaskAutoDelegation,
+      message: string,
+      approvalPolicy: "high-risk" | "none",
+      files?: AttachedFileUI[],
+      images?: string[],
+    ) => startAgentTask(message, files, images, approvalPolicy, undefined, undefined, undefined, undefined, reason),
+    [startAgentTask],
+  );
+
   useEffect(() => { sendChatRef.current = sendChat; }, [sendChat]);
 
-  return { connected, sendChat, abort, startAgentTask };
+  return { connected, sendChat, abort, startAgentTask, delegateAgentTask };
 }

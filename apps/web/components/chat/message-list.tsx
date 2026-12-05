@@ -12,6 +12,7 @@ import { Bot, MessagesSquare, Telescope, Brain, Sparkles, FileCode2, LoaderCircl
 import { ThinkingTimeline } from "@/components/chat/thinking-timeline";
 import { SteeringInput } from "@/components/chat/steering-input";
 import { DiffView } from "@/components/chat/diff-view";
+import { AutoDelegationNotice } from "@/components/chat/auto-delegation-notice";
 import { loadSessionIntoStore } from "@/lib/session-loader";
 import { appendAnonSessionId } from "@/lib/anon-session";
 import { useAppStore, type PendingApproval, type AgentTaskState } from "@/lib/store";
@@ -438,6 +439,8 @@ function AgentTaskCard({ task, approvals, taskId }: { task: AgentTaskState; appr
           {t((task.status === "paused" && task.waitReason ? WAIT_REASON_BADGE[task.waitReason] : undefined) ?? cfg.badgeKey)}{cfg.tone !== "ok" && task.currentTurn > 0 ? ` · ${t("agentTask.turn", { turn: task.currentTurn })}` : ""}
         </span>
       </div>
+      {/* 문구를 보고 자동 위임한 작업 — 까닭과 "채팅으로 다시 보내기"(토글로 시작한 작업엔 없다) */}
+      {task.autoDelegated && <AutoDelegationNotice taskId={taskId} reason={task.autoDelegated} status={task.status} />}
       <div className="flex flex-col gap-2.5 px-3.5 py-3">
         {task.goal && (
           <p className="break-words text-xs text-muted"><span className="font-semibold text-fg-2">{t("agentTask.goal")}</span>&nbsp; {task.goal}</p>

@@ -7,6 +7,7 @@ import type {
   SearchSourceRef,
   ToolRiskClass,
   UserRole,
+  WsAttachedFile,
 } from "@openmake/shared-types";
 import { enqueueFollowup, removeFollowup, type QueuedFollowup } from "./followup-queue";
 import { startToolCall, finishToolCall, settleToolCalls, type ToolCallView, type ToolCallSummary } from "./tool-calls";
@@ -53,6 +54,26 @@ interface ChatMessage extends Pick<SharedChatMessage, "role" | "content" | "imag
   servedModel?: string;
   /** 웹검색 출처(F19.4) — 본문 [N] 인용 칩. ws search_sources 또는 히스토리 로드. 히스토리 payload 에는 싣지 않는다 */
   sources?: SearchSourceRef[];
+  /**
+   * 첨부 파일 작업으로 자동 위임한 카드 — "채팅으로 다시 보내기" 가 같은 첨부를 채팅으로 다시 보낼 때 쓴다.
+   * 그리지 않고 히스토리 payload 에도 싣지 않는다(새로 고치면 카드와 함께 사라진다).
+   */
+  rerouteAttachments?: { files?: Array<WsAttachedFile & { rawFile?: File }>; images?: string[] };
+}
+
+/**
+ * 토글이 아니라 문구를 보고 에이전트 작업으로 보낸 까닭 — 카드에 위임 안내와 "채팅으로 다시 보내기" 를 그린다.
+ * report: 조사형 보고서(lib/report-task-intent) · file: 첨부 + 파일 가공 의도(lib/file-task-intent, Option B)
+ */
+export type AgentTaskAutoDelegation = "report" | "file";
+
+/** "채팅으로 다시 보내기" 진행 — 카드(MessageList)가 요청하고 소켓을 가진 Composer 가 처리한다(lib/agent-task-chat-reroute). */
+export interface ChatRerouteState {
+  taskId: string;
+  /** requested: 눌렀다 · working: 취소·전송 중 · failed: 실패(카드가 까닭을 보인다) */
+  phase: "requested" | "working" | "failed";
+  /** cancel: 작업을 멈추지 못했다(채팅으로 보내지 않았다) · send: 채팅으로 보내지 못했다 */
+  failure?: "cancel" | "send";
 }
 
 /** 에이전트 작업 인라인 카드 상태. */
@@ -78,6 +99,8 @@ export interface AgentTaskState {
   lastStep?: { stepType: string; toolName?: string; preview?: string };
   /** 로컬 실행 worktree 격리 상태(200) — 서버 값(진행 이벤트·작업 조회)을 그대로. 없으면 표시 없음. */
   isolation?: AgentTaskIsolation;
+  /** 문구를 보고 자동 위임한 작업이면 그 까닭 — 토글로 시작한 작업엔 없다. */
+  autoDelegated?: AgentTaskAutoDelegation;
 }
 
 /** 에이전트 작업 도구 호출 승인 대기 (백엔드 approval-gate PendingApproval 대응). */
@@ -230,6 +253,8 @@ interface AppState {
    * fromIndex 이후 히스토리를 잘라낸 뒤 content/images 를 재전송한다.
    */
   resendRequest: { fromIndex: number; content: string; images?: string[] } | null;
+  /** 자동 위임 작업을 채팅으로 다시 보내기 — 카드가 요청하고 Composer 가 처리한다. 대화를 지우면 비운다 */
+  chatReroute: ChatRerouteState | null;
   /** 답변 중에 보낸 후속 메시지 대기열 — 답변이 끝나면 use-chat-socket 이 순서대로 하나씩 보낸다(lib/followup-queue) */
   followupQueue: QueuedFollowup[];
   /** 지금 답변에서 모델이 부른 도구 — 답변이 끝나면 그 답변 메시지의 toolCalls 로 옮긴다 */
@@ -316,6 +341,7 @@ interface AppState {
   commitTurnToolCalls: () => void;
   requestResend: (r: { fromIndex: number; content: string; images?: string[] }) => void;
   clearResendRequest: () => void;
+  setChatReroute: (r: ChatRerouteState | null) => void;
   setPrivacyPrefs: (patch: { saveHistory?: boolean; memoryLearning?: boolean }) => void;
   /** WS done 시 마지막 assistant 메시지에 서버 messageId 부여(+cleanedContent 시 본문 reset) — 피드백 전송용. */
   finalizeLastAssistant: (messageId: string, cleanedContent?: string) => void;
@@ -389,6 +415,7 @@ export const useAppStore = create<AppState>()(
   pendingServedModel: null,
   activeTool: null,
   resendRequest: null,
+  chatReroute: null,
   followupQueue: [],
   turnToolCalls: [],
   pendingChatApprovals: [],
@@ -582,6 +609,7 @@ export const useAppStore = create<AppState>()(
     }),
   requestResend: (r) => set({ resendRequest: r }),
   clearResendRequest: () => set({ resendRequest: null }),
+  setChatReroute: (r) => set({ chatReroute: r }),
   clearChat: () =>
     set((s) => ({
       // 흐르던 답변은 버린다 — 소켓 훅이 chatEpoch 변화를 보고 서버에 중단을 보내고 남은 이벤트를 거른다
@@ -599,6 +627,7 @@ export const useAppStore = create<AppState>()(
       pendingServedModel: null,
       activeTool: null,
       resendRequest: null,
+      chatReroute: null,
       followupQueue: [],
       turnToolCalls: [],
       pendingChatApprovals: [],

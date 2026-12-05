@@ -458,7 +458,14 @@
       "turn": "Turn {turn}",
       "goal": "Goal",
       "outputs": "Outputs",
-      "downloadFailed": "Download failed: {error}"
+      "downloadFailed": "Download failed: {error}",
+      "autoDelegatedReport": "Sent as an agent task because this looks like a research report request.",
+      "autoDelegatedFile": "Sent as an agent task because this looks like work on your attached files.",
+      "rerouteToChat": "Send to chat instead",
+      "rerouting": "Sending to chat…",
+      "rerouteCancelFailed": "Couldn't stop the task, so nothing was sent to chat. Please try again.",
+      "rerouteSendFailed": "Couldn't send to chat. Check your connection and try again.",
+      "rerouteWaitAnswer": "Available once the current answer finishes."
     },
     "research": {
       "inProgress": "Deep research in progress",

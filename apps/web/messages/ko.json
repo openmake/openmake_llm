@@ -458,7 +458,14 @@
       "turn": "턴 {turn}",
       "goal": "목표",
       "outputs": "산출물",
-      "downloadFailed": "다운로드 실패: {error}"
+      "downloadFailed": "다운로드 실패: {error}",
+      "autoDelegatedReport": "보고서 조사 요청이라 에이전트 작업으로 보냈어요.",
+      "autoDelegatedFile": "첨부 파일 작업 요청이라 에이전트 작업으로 보냈어요.",
+      "rerouteToChat": "채팅으로 다시 보내기",
+      "rerouting": "채팅으로 보내는 중…",
+      "rerouteCancelFailed": "작업을 멈추지 못해 채팅으로 보내지 않았어요. 다시 눌러 주세요.",
+      "rerouteSendFailed": "채팅으로 보내지 못했어요. 연결을 확인한 뒤 다시 눌러 주세요.",
+      "rerouteWaitAnswer": "지금 답변이 끝나면 누를 수 있어요."
     },
     "research": {
       "inProgress": "딥 리서치 진행 중",
