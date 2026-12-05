@@ -193,6 +193,8 @@ public extension WsChatRequest {
             style: style,
             thinkingMode: thinkingMode,
             type: .chat,
+            // 화면 언어(서버 오류 안내의 언어만 정한다) — iOS 는 아직 보내지 않는다(서버는 종전대로 답변 언어로 안내).
+            uiLanguage: nil,
             userAgentID: userAgentId,
             userLocation: userLocation,
             webSearch: webSearch)
