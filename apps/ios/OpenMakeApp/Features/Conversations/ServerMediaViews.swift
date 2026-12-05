@@ -195,9 +195,9 @@ struct ServerImageView<Success: View>: View {
         do {
             let image = try await ServerMediaLoader.shared.image(for: url)
             phase = .loaded(image)
-        } catch is CancellationError {
-            // 화면에서 사라지며 취소됨 — 다음에 보일 때 다시 받는다
         } catch {
+            // 화면에서 사라지며 취소됨 — 실패로 보이지 않고 다음에 보일 때 다시 받는다
+            if Task.isCancelled || error is CancellationError { return }
             phase = .failed(ServerMediaLoader.failure(of: error))
         }
     }

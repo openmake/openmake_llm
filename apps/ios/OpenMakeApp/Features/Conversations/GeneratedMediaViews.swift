@@ -120,10 +120,12 @@ private struct GeneratedVideoPlayer: View {
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .task(id: attempt) {
             guard player == nil else { return }
+            failure = nil
             do {
                 player = AVPlayer(url: try await ServerMediaLoader.shared.deliveryURL(for: url))
-            } catch is CancellationError {
             } catch {
+                // 화면에서 사라지며 취소된 것은 실패로 보이지 않는다 — 다시 보일 때 다시 받는다
+                if Task.isCancelled || error is CancellationError { return }
                 failure = ServerMediaLoader.failure(of: error)
             }
         }
