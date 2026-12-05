@@ -194,8 +194,8 @@ export class TaskSandbox implements TaskExecutor {
     }
 
     /** workspace 내 파일 쓰기 (호스트 bind-mount 직접). 경로 가드(어휘+실경로) + 디스크 쿼터 적용.
-     *  Buffer 입력은 바이너리 그대로 기록(입력 첨부 원본 주입용). */
-    async writeFile(relPath: string, content: string | Buffer): Promise<void> {
+     *  Buffer 입력은 바이너리 그대로 기록(입력 첨부 원본 주입용). `executable` 이면 실행 권한(EXECUTABLE_FILE_MODE)을 준다 — 컨테이너·호스트 쓰기 모두. */
+    async writeFile(relPath: string, content: string | Buffer, opts: { executable?: boolean } = {}): Promise<void> {
         const abs = await safeRealWorkspacePath(this.hostWorkdir, relPath);
         const size = await dirSizeBytes(this.hostWorkdir, this.cfg.workspaceQuota + 1);
         if (size + Buffer.byteLength(content) > this.cfg.workspaceQuota) {
@@ -205,13 +205,13 @@ export class TaskSandbox implements TaskExecutor {
             // 컨테이너 안에서 쓴다 — 호스트가 쓰면 컨테이너가 약 1초 동안 예전 크기로 읽는다(Colima virtiofs).
             // 경로 검사는 위에서 호스트 실경로로 마쳤다. 여기서는 같은 파일의 컨테이너 쪽 경로만 만든다.
             const rel = relative(await realpath(resolve(this.hostWorkdir)), abs).split(sep).join('/');
-            const r = await runProcess(this.cfg.dockerPath, buildWriteArgs(this.containerName, `${WORKSPACE}/${rel}`, { atomic: this.cfg.atomicWrite === true }),
+            const r = await runProcess(this.cfg.dockerPath, buildWriteArgs(this.containerName, `${WORKSPACE}/${rel}`, { atomic: this.cfg.atomicWrite === true, executable: opts.executable === true }),
                 { timeoutMs: this.cfg.execTimeoutMs, outputCap: 4096, input: content });
             if (r.exitCode === 0) return;
             logger.warn(`[${this.taskId}] 컨테이너 쓰기 실패 → 호스트에서 씁니다 (${relPath}): ${(r.stderr || r.stdout).trim().slice(0, 200)}`);
         }
         await mkdir(dirname(abs), { recursive: true });
-        await (this.cfg.atomicWrite ? writeFileAtomicNoFollow : writeFileNoFollow)(abs, content);
+        await (this.cfg.atomicWrite ? writeFileAtomicNoFollow : writeFileNoFollow)(abs, content, opts);
     }
 
     /** 호스트 파일을 workspace 로 복사 (대용량 입력 첨부 — Buffer 메모리 적재 없이 fs copy).

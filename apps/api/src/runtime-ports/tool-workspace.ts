@@ -10,8 +10,8 @@ import { getToolMediaSink } from '../utils/tool-media-sink';
 export interface ToolWorkspace {
     /** 작업 공간의 파일 — 없거나 읽지 못하면 null */
     read(relPath: string): Promise<string | null>;
-    /** 작업 공간 상대 경로에 쓴다 — 경로 검사·용량 상한은 작업 공간이 적용하고, 어기면 throw */
-    write(relPath: string, data: Buffer): Promise<void>;
+    /** 작업 공간 상대 경로에 쓴다 — 경로 검사·용량 상한은 작업 공간이 적용하고, 어기면 throw. `executable` 이면 실행 권한을 주어 쓴다(작업 공간이 지원할 때) */
+    write(relPath: string, data: Buffer, opts?: { executable?: boolean }): Promise<void>;
 }
 
 export function getToolWorkspace(): ToolWorkspace | undefined {
@@ -20,6 +20,8 @@ export function getToolWorkspace(): ToolWorkspace | undefined {
         read: async (relPath) => {
             try { return await sink.read?.(relPath) ?? null; } catch { return null; }
         },
-        write: async (relPath, data) => { await sink.save(relPath, data); },
+        write: async (relPath, data, opts) => {
+            await (opts?.executable && sink.saveExecutable ? sink.saveExecutable(relPath, data) : sink.save(relPath, data));
+        },
     } : undefined;
 }

@@ -12,7 +12,7 @@ import { BROWSER_RUN } from '../../config/agent-task-browser-web';
 import type { ExecResult } from './executor';
 import { SANDBOX_WORKSPACE_DIR } from './workspace-path';
 import { tapOutput } from './live-terminal';
-import { ATOMIC_WRITE_TMP_PREFIX } from './sandbox-host-write'; // 셸 문자열에 그대로 들어간다 — 따옴표·$ 없는 리터럴만
+import { ATOMIC_WRITE_TMP_PREFIX, EXECUTABLE_FILE_MODE } from './sandbox-host-write'; // 셸 문자열에 그대로 들어간다 — 따옴표·$ 없는 리터럴만
 
 const WORKSPACE = SANDBOX_WORKSPACE_DIR;
 
@@ -87,17 +87,21 @@ export function browserRunContainerName(taskId: string): string {
  * PURE: 컨테이너 안에서 파일을 쓰는 `docker exec` 인자 (유닛테스트 대상). 내용은 stdin 으로 넘긴다.
  * 경로는 셸 문자열에 넣지 않고 위치 인자($1)로 넘긴다 — 공백·메타문자가 있어도 명령으로 해석되지 않는다.
  */
-export function buildWriteArgs(containerName: string, containerPath: string, opts: { atomic?: boolean } = {}): string[] {
+export function buildWriteArgs(containerName: string, containerPath: string, opts: { atomic?: boolean; executable?: boolean } = {}): string[] {
+    // 실행 권한(`executable`)은 chmod 로 준다 — virtiofs 에서도 지켜진다(아래 ⚠️). 값은 호스트 쓰기와 같은 상수(8진 숫자라 셸에 그대로 넣는다)
+    const chmodExec = (file: string): string => `chmod ${EXECUTABLE_FILE_MODE.toString(8)} "${file}"`;
     if (!opts.atomic) {
-        return ['exec', '-i', containerName, 'sh', '-c', 'mkdir -p "$(dirname "$1")" && cat > "$1"', 'sh', containerPath];
+        return ['exec', '-i', containerName, 'sh', '-c', 'mkdir -p "$(dirname "$1")" && cat > "$1"' + (opts.executable ? ` && ${chmodExec('$1')}` : ''), 'sh', containerPath];
     }
     // 원자적 교체(TASK_SANDBOX_ATOMIC_WRITE) — 같은 폴더 임시 파일에 다 쓴 뒤 mv. 기존 파일이 있으면 그 권한 비트를
     // stat 으로 읽어 임시 파일에 chmod 해 실행 비트를 잃지 않는다. 실패하면 임시 파일을 지우고 실패를 돌려준다(호출부가
     // 호스트 쓰기로 넘어간다). ⚠️ `cp -p` 로 권한을 옮기지 말 것 — Colima virtiofs 바인드 마운트에서 cp -p 는 성공(0)을
     // 돌려주면서 사본을 0600 으로 만든다(2026-11-24 staging 실측: 덮어쓴 파일이 0644 → 0600). stat 은 GNU(-c %a)·BSD(-f %Lp)
-    // 둘 다 받고(-L: 심링크면 대상 권한), chmod 는 virtiofs 에서도 지켜진다.
+    // 둘 다 받고(-L: 심링크면 대상 권한), chmod 는 virtiofs 에서도 지켜진다. 실행 권한을 주는 쓰기는 기존 권한 대신 그 권한을
+    // 임시 파일에 준다 — 바꿔 끼우기 전이라 권한 없는 순간이 보이지 않는다.
+    const keepMode = opts.executable ? chmodExec('$t') : '{ [ ! -f "$1" ] || chmod "$(stat -L -c %a "$1" 2>/dev/null || stat -L -f %Lp "$1")" "$t"; }';
     const script = 'd="$(dirname "$1")"; mkdir -p "$d" || exit 1; t="$d/' + ATOMIC_WRITE_TMP_PREFIX + '$(basename "$1").$$"; '
-        + 'cat > "$t" && { [ ! -f "$1" ] || chmod "$(stat -L -c %a "$1" 2>/dev/null || stat -L -f %Lp "$1")" "$t"; } '
+        + `cat > "$t" && ${keepMode} `
         + '&& mv -f "$t" "$1" || { rm -f "$t"; exit 1; }';
     return ['exec', '-i', containerName, 'sh', '-c', script, 'sh', containerPath];
 }

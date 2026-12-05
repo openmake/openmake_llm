@@ -19,10 +19,14 @@ function openNoFollow(abs: string): Promise<FileHandle> {
     return open(abs, NO_FOLLOW_WRITE_FLAGS, 0o644);
 }
 
-export async function writeFileNoFollow(abs: string, content: string | Buffer): Promise<void> {
+/** 실행 권한을 주어 쓸 때의 권한 — 호스트 쓰기와 컨테이너 쓰기(buildWriteArgs)가 같은 값을 쓴다. 작업 공간 루트가 0o700 이라 다른 계정에는 보이지 않는다 */
+export const EXECUTABLE_FILE_MODE = 0o755;
+
+export async function writeFileNoFollow(abs: string, content: string | Buffer, opts: { executable?: boolean } = {}): Promise<void> {
     const fh = await openNoFollow(abs);
     try {
         await fh.writeFile(content);
+        if (opts.executable) await fh.chmod(EXECUTABLE_FILE_MODE); // fd 에 거는 chmod — 연 뒤 심링크로 바뀌어도 따라가지 않는다
     } finally {
         await fh.close();
     }
@@ -33,10 +37,11 @@ export const ATOMIC_WRITE_TMP_PREFIX = '.omk-write-';
 
 /**
  * 원자적 교체 쓰기 — 대상이 심링크면 writeFileNoFollow 와 같이 ELOOP 로 거부한다(대상 파일을 건드리지 않는다).
- * 기존 파일의 권한 비트(실행 권한 등)를 이어받고, 새 파일은 0o644. 임시 파일은 O_EXCL|O_NOFOLLOW 로 만들고
+ * 기존 파일의 권한 비트(실행 권한 등)를 이어받고, 새 파일은 0o644(`executable` 이면 둘 다 EXECUTABLE_FILE_MODE — 바꿔 끼우기 전에
+ * 임시 파일에 주어 권한 없는 순간이 보이지 않는다). 임시 파일은 O_EXCL|O_NOFOLLOW 로 만들고
  * 실패하면 지운다. rename 은 같은 파일시스템 안의 교체라 원자적이다(같은 폴더에 만들기 때문).
  */
-export async function writeFileAtomicNoFollow(abs: string, content: string | Buffer): Promise<void> {
+export async function writeFileAtomicNoFollow(abs: string, content: string | Buffer, opts: { executable?: boolean } = {}): Promise<void> {
     let mode = 0o644;
     try {
         const st = await lstat(abs);
@@ -52,7 +57,7 @@ export async function writeFileAtomicNoFollow(abs: string, content: string | Buf
     try {
         try {
             await fh.writeFile(content);
-            await fh.chmod(mode); // umask 와 무관하게 원래 권한으로
+            await fh.chmod(opts.executable ? EXECUTABLE_FILE_MODE : mode); // umask 와 무관하게 원래 권한으로
             await fh.sync();
         } finally {
             await fh.close();
