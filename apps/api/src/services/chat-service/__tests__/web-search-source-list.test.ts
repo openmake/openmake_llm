@@ -4,6 +4,11 @@
  * 배경(2026-10-12 로컬 라이브): 도구 출처는 사전 주입 건수 뒤 번호(11~)를 받는데 번호표는 사전 주입
  * 컨텍스트에서만 만들어, 모델이 단 [출처 11]~ 인용이 죽은 마커로 지워지고 무관한 사전 검색 10건 전체가 붙었다.
  */
+const mockInfo = jest.fn();
+jest.mock('../../../utils/logger', () => ({
+    createLogger: () => ({ info: mockInfo, warn: jest.fn(), error: jest.fn(), debug: jest.fn() }),
+}));
+
 import { appendDeterministicBlocks } from '../external-deterministic-append';
 import { WEB_SEARCH_INJECTION } from '../../../config/runtime-limits';
 import { sourceListItem } from '../../../sockets/ws-chat-locales';
@@ -142,8 +147,8 @@ describe('appendDeterministicBlocks — 사전 주입 + 도구 검색 출처', (
 
 /**
  * 사전 주입 없이 모델이 web_search 도구만 부른 턴 — 번호표는 도구 출처(1~)뿐이다.
- * 인용이 있으면 사전 검색 턴과 같은 규칙으로 붙이고, 인용이 없으면 아무것도 붙이지 않는다
- * (모델이 extract_webpage 로 읽은 페이지를 `출처: A, B` 평문으로 직접 쓴 답에 검색 결과 10건이 덧붙는 소음 방지).
+ * 인용이 있으면 사전 검색 턴과 같은 규칙으로 붙이고, 인용이 없으면 읽은 페이지만 번호 없이 붙인다.
+ * 읽은 페이지도 없으면 아무것도 붙이지 않는다(검색 결과만으로는 근거 표시가 없다 — 검색 결과 10건이 덧붙는 소음 방지).
  */
 describe('appendDeterministicBlocks — 도구 검색만 돈 턴', () => {
     it('인용이 있으면 인용된 도구 출처만 목록으로 붙는다', () => {
@@ -203,7 +208,7 @@ describe('appendDeterministicBlocks — 도구 검색만 돈 턴', () => {
     });
 
     // extract_webpage·web_scrape 가 읽은 페이지도 출처 1건으로 등록된다 — 링크를 주고 "요약해줘" 한 턴처럼 읽기 도구만 돈 턴.
-    // 라벨 인용이 있을 때만 목록이 붙고, 인용이 없거나 라벨 없는 [1] 만 있으면 본문 그대로다.
+    // 라벨 인용이 있으면 번호 목록, 인용이 없거나 라벨 없는 [1] 만 있으면 읽은 페이지를 번호 없이 붙인다(본문은 그대로).
     it('읽은 페이지 1건만 있는 턴 — [출처 1] 로 인용하면 그 페이지가 목록에 붙는다', () => {
         const page: SearchSourceRef[] = [{ n: 1, title: 'Bun 1.3', url: 'https://bun.sh/blog/bun-v1.3', snippet: 's', readPage: true }];
         const { out, streamed } = run('Bun 1.3 이 나왔다 [출처 1].', { toolSources: [page] });
@@ -211,12 +216,13 @@ describe('appendDeterministicBlocks — 도구 검색만 돈 턴', () => {
         expect(streamed).toContain('**출처**\n- **1.** [Bun 1.3](https://bun.sh/blog/bun-v1.3)');
     });
 
-    it('읽은 페이지 1건만 있는 턴 — 인용이 없거나 라벨 없는 [1] 만 있으면 아무것도 붙이지 않는다', () => {
+    // 2026-12-05 결정 변경: 종전엔 아무것도 붙이지 않았다 — 주소를 준 턴이 사전 검색을 건너뛰면서(#2268) 읽은 글의 출처가 사라졌다
+    it('읽은 페이지 1건만 있는 턴 — 인용이 없거나 라벨 없는 [1] 만 있으면 그 페이지를 번호 없이 붙인다', () => {
         const page: SearchSourceRef[] = [{ n: 1, title: 'Bun 1.3', url: 'https://bun.sh/blog/bun-v1.3', snippet: 's', readPage: true }];
         for (const body of ['링크의 글을 요약하면 이렇다.', '요약하면 이렇다 [1].']) {
             const { out, streamed } = run(body, { toolSources: [page] });
-            expect(out).toBe(body);
-            expect(streamed).toBe('');
+            expect(out).toBe(`${body}${streamed}`);
+            expect(streamed).toBe('\n\n---\n\n**출처**\n- [Bun 1.3](https://bun.sh/blog/bun-v1.3)');
         }
     });
 
@@ -381,12 +387,92 @@ describe('appendDeterministicBlocks — 출처 목록은 인용한 것과 읽은
         expect(out).not.toContain('https://pre.example/');
     });
 
-    it('도구 검색만 돈 턴도 인용이 있으면 인용 안 한 읽은 페이지를 붙인다 — 인용이 없으면 종전대로 아무것도 붙이지 않는다', () => {
+    // 2026-12-05 결정 변경: 인용이 없을 때 종전엔 아무것도 붙이지 않았다 — 사전 주입 턴과 같이 읽은 페이지만 붙인다
+    it('도구 검색만 돈 턴도 인용이 있으면 인용 안 한 읽은 페이지를 붙인다 — 인용이 없으면 읽은 페이지만 번호 없이', () => {
         const cited = run('최신 수치 [출처 2].', { toolSources: [toolSearch(1, 10), readPage(11, 'https://page.example/11')] });
         expect(listedNums(cited.out)).toEqual([2, 11]);
 
         const none = run('링크의 글을 요약하면 이렇다.', { toolSources: [toolSearch(1, 10), readPage(11, 'https://page.example/11')] });
-        expect(none.out).toBe('링크의 글을 요약하면 이렇다.');
-        expect(none.streamed).toBe('');
+        expectUnnumberedList(none.out, ['https://page.example/11']);
+        expect(none.out).not.toContain('https://tool.example/');
+    });
+});
+
+/**
+ * 사전 주입이 없는 턴의 읽은 페이지 (2026-12-05 운영 v1.162.7 라이브 테스트).
+ * 주소를 준 질문은 사전 검색을 건너뛰어(#2268) 도구 검색만 도는 턴이 됐고, "인용이 없으면 읽은 페이지만"(#2267)은
+ * 사전 주입 턴에만 걸려 있어 — 포럼을 읽고 쓴 답 끝에 출처 목록이 아예 없었다.
+ */
+describe('appendDeterministicBlocks — 사전 주입 없는 턴의 읽은 페이지', () => {
+    /** 라이브 질문 A 의 모양 — web_search 2회(포럼 검색 1~8, 무관한 X 도움말·백과 9~13) + 읽은 포럼 페이지 14·15 */
+    function liveTurnA() {
+        const forumSearch: SearchSourceRef[] = Array.from({ length: 8 }, (_, i) => ({ n: i + 1, title: `Cosmos forum hit ${i + 1}`, url: `https://forum.cosmos.network/t/hit-${i + 1}`, snippet: 's' }));
+        const xSearch: SearchSourceRef[] = [
+            ...[9, 10, 11].map((n) => ({ n, title: `X 고객센터 ${n}`, url: `https://help.x.com/ko/using-x/${n}`, snippet: 's' })),
+            ...[12, 13].map((n) => ({ n, title: `독립신문 ${n} (영문)`, url: `https://terms.naver.com/entry.naver?docId=${n}`, snippet: 's' })),
+        ];
+        const pages = [
+            readPage(14, 'https://forum.cosmos.network/top?period=monthly', 'Top topics'),
+            readPage(15, 'https://forum.cosmos.network/latest', 'Latest topics'),
+        ];
+        return [forumSearch, xSearch, ...pages];
+    }
+    const BODY_A = '## 최근 1개월 주요 주제\n\n1. ATOM 토큰 경제 개편 논의가 가장 활발했다.\n2. ICS 종료 논의.';
+
+    beforeEach(() => mockInfo.mockClear());
+
+    it('① 라이브 A: 검색 2회 + 읽은 페이지 2건, 인용 0 — 읽은 페이지 2건만 번호 없이 붙고 로그를 남긴다', () => {
+        const { out, streamed } = run(BODY_A, { toolSources: liveTurnA() });
+        expectUnnumberedList(out, ['https://forum.cosmos.network/top?period=monthly', 'https://forum.cosmos.network/latest']);
+        expect(streamed).toBe('\n\n---\n\n**출처**\n- [Top topics](https://forum.cosmos.network/top?period=monthly)\n- [Latest topics](https://forum.cosmos.network/latest)');
+        expect(out).toBe(`${BODY_A}${streamed}`);
+        expect(out).not.toContain('help.x.com');
+        expect(out).not.toContain('terms.naver.com');
+        expect(out).not.toContain('https://forum.cosmos.network/t/hit-');
+        expect(mockInfo).toHaveBeenCalledWith(expect.stringContaining('🔗 웹검색 출처 2개 자동 첨부 (서버 canonical, 읽은 페이지, 인용 0·읽은 페이지 2, 번호 없음)'));
+    });
+
+    it('② 라이브 C: 글 하나를 읽고 요약 — 읽은 페이지 1건만 번호 없이 붙는다', () => {
+        const url = 'https://forum.cosmos.network/t/cosmos-hub-roadmap-1-of-4/17664';
+        const body = '- 첫째 요점.\n- 둘째 요점.\n- 셋째 요점.';
+        const { out } = run(body, { toolSources: [readPage(1, url, 'Cosmos Hub Roadmap (1 of 4)')] });
+        expectUnnumberedList(out, [url]);
+        expect(out.startsWith(body)).toBe(true);
+        expect(mockInfo).toHaveBeenCalledWith(expect.stringContaining('🔗 웹검색 출처 1개 자동 첨부'));
+    });
+
+    it('③ 읽은 페이지가 없고 인용도 없으면 종전대로 목록이 없다 — 검색 결과는 덧붙이지 않는다', () => {
+        const [forumSearch, xSearch] = liveTurnA();
+        const { out, streamed } = run(BODY_A, { toolSources: [forumSearch, xSearch] });
+        expect(out).toBe(BODY_A);
+        expect(streamed).toBe('');
+        expect(mockInfo).not.toHaveBeenCalledWith(expect.stringContaining('🔗'));
+    });
+
+    it('④ 모델이 출처 섹션을 직접 썼으면 읽은 페이지가 있어도 건드리지 않는다(종전)', () => {
+        const bodies = [
+            `${BODY_A}\n\n출처:\n- [Top topics](https://forum.cosmos.network/top?period=monthly)\n- [Latest](https://forum.cosmos.network/latest)`,
+            `${BODY_A}\n\n참고 출처: Cosmos 포럼 인기 글, 최신 글`,
+            `${BODY_A}\n\n## 출처\n- Cosmos 포럼`,
+        ];
+        for (const body of bodies) {
+            const { out, streamed } = run(body, { toolSources: liveTurnA() });
+            expect(out).toBe(body);
+            expect(streamed).toBe('');
+        }
+    });
+
+    it('⑤ 라벨 인용이 있으면 종전대로 번호 목록 — 인용한 것 뒤에 인용하지 않은 읽은 페이지, 인용 안 한 검색 결과는 없다', () => {
+        const { out } = run(`${BODY_A}\n\n최신 글 목록 기준 [출처 15]. 배경 [출처 3].`, { toolSources: liveTurnA() });
+        expect(listedNums(out)).toEqual([15, 3, 14]);
+        expect(listedItems(out).every((item) => item.n !== null)).toBe(true);
+        expect(out).not.toContain('help.x.com');
+    });
+
+    // 판단(2026-12-05): 본문에 이미 링크로 적은 읽은 페이지도 목록에 그대로 싣는다 — 사전 주입 턴(#2267)과 같은 규칙
+    it('본문이 읽은 페이지를 링크로 이미 적었어도 목록은 그대로 붙는다(출처 섹션이 아니면 중복을 걸러내지 않는다)', () => {
+        const body = '[인기 글](https://forum.cosmos.network/top?period=monthly)과 [최신 글](https://forum.cosmos.network/latest)을 보면 토큰 경제 논의가 가장 많다.';
+        const { out } = run(body, { toolSources: liveTurnA() });
+        expectUnnumberedList(out, ['https://forum.cosmos.network/top?period=monthly', 'https://forum.cosmos.network/latest']);
     });
 });
