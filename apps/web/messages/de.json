@@ -759,6 +759,7 @@
     "interceptNotice": "Ein Abfangmodus (Diskussion / Deep Research / Bild) ist aktiv, daher werden Tools (Analyse/Suche) und Artefakte in dieser Antwort nicht angewendet.",
     "error": "Fehler: {message}",
     "unknownError": "Unbekannter Fehler",
+    "withRetryAfter": "{message} (Wartezeit bis zum nächsten Versuch: etwa {seconds, plural, one {# Sekunde} other {# Sekunden}})",
     "disconnected": "_(Verbindung zum Server getrennt. Verbindung wird wiederhergestellt — bitte versuchen Sie es in Kürze erneut.)_",
     "resumeNone": "_(Keine Antwort zum Fortsetzen. Falls sie abgeschlossen wurde, ist sie im Unterhaltungsverlauf gespeichert.)_",
     "taskIdMissing": "Keine taskId in der Antwort zur Aufgabenerstellung",

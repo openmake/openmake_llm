@@ -119,7 +119,7 @@ ok "release: 뒤처진 설치본은 통과" '( release_ff_guard "$TMP/relc" v1.1
 RA="$(env_dir relahead)/llm"; mkdir -p "$(env_dir relahead)"; git clone -q "$GR" "$RA" 2>/dev/null; release_checkout "$RA" v1.11.0; printf 'OMK_TRACK=release\n' > "$RA/.env"
 printf '.env\n' >> "$RA/.git/info/exclude"; printf '#!/bin/sh\necho deploy >> "%s/relahead.calls"\n' "$TMP" > "$RA/openmake_llm.sh"; chmod 755 "$RA/openmake_llm.sh"; printf 'openmake_llm.sh\n' >> "$RA/.git/info/exclude"
 ok "release: 같은 커밋은 통과" '( release_ff_guard "$RA" v1.11.0 )'
-relahead_update() { : > "$TMP/relahead.calls"; ( set -e; load_toolchain() { :; }; env_backup_run() { echo backup >> "$TMP/relahead.calls"; }; dgx_lib_require() { echo dgx >> "$TMP/relahead.calls"; }; dgx_update_sync() { :; }; dgx_update_guard() { :; }; node_runtime_sync() { echo node >> "$TMP/relahead.calls"; }; restore_lockfiles() { :; }; searxng_ensure() { :; }; runtime_images_ensure() { :; }; ops_sandbox_guard() { :; }; dgx_update_apply() { :; }; bench_update() { :; }; cmd_env_update_unlocked relahead --yes "$@" ) >"$TMP/relahead.out" 2>&1; }
+relahead_update() { : > "$TMP/relahead.calls"; ( set -e; load_toolchain() { :; }; env_backup_run() { echo backup >> "$TMP/relahead.calls"; }; dgx_lib_require() { echo dgx >> "$TMP/relahead.calls"; }; dgx_update_sync() { :; }; dgx_update_guard() { :; }; node_runtime_sync() { echo node >> "$TMP/relahead.calls"; }; restore_lockfiles() { :; }; searxng_ensure() { :; }; runtime_images_ensure() { :; }; ops_sandbox_guard() { :; }; dgx_update_apply() { :; }; bench_update() { :; }; viewer_container_refresh() { echo ctr >> "$TMP/relahead.calls"; }; cmd_env_update_unlocked relahead --yes "$@" ) >"$TMP/relahead.out" 2>&1; }
 git -C "$RA" -c user.name=t -c user.email=t@e commit -q --allow-empty -m direct; RAH="$(git -C "$RA" rev-parse HEAD)"
 ok "release: 앞선 설치본은 거부" '! ( release_ff_guard "$RA" v1.11.0 ) >/dev/null 2>&1'
 relahead_update && rc=0 || rc=$?
@@ -140,6 +140,8 @@ printf 'OMK_TRACK=release\nOMK_ARTIFACT_VIEWER=1\nPORT=52416\n' > "$RA/.env"
 ( cd "$GR" || exit; git -c user.email=t@t -c user.name=t commit -q --allow-empty -m d; git tag v1.13.0 )
 ( unset ARTIFACT_VIEWER_DATA_DIR; relahead_update ) && rc=0 || rc=$?
 eq "release: 뷰어 환경은 배포 뒤 vendor 를 맞춘다" "$rc|$(grep -E '^(deploy|vendor:)' "$TMP/relahead.calls" | tr '\n' ' ')" "0|deploy vendor:$RA/data/artifact-viewer "
+# 뷰어 컨테이너 설정(docker-compose.yml·nginx.conf)은 vendor 다음에 확인한다 — 판정은 아래 viewer_container_refresh 단위 시험.
+eq "release: update 는 vendor 를 맞춘 뒤 뷰어 컨테이너 설정을 확인한다" "$(grep -E '^(deploy|vendor:.*|ctr)$' "$TMP/relahead.calls" | tr '\n' ' ')" "deploy vendor:$RA/data/artifact-viewer ctr "
 ( unset ARTIFACT_VIEWER_DATA_DIR; relahead_update ) && rc=0 || rc=$?
 eq "release: 최신이어도(배포 없음) vendor 는 확인한다" "$rc|$(grep -E '^(deploy|vendor:)' "$TMP/relahead.calls" | tr '\n' ' ')" "0|vendor:$RA/data/artifact-viewer "
 # omk 밖에서 띄운 뷰어(운영 — ARTIFACT_VIEWER_ENABLED=true, OMK_ARTIFACT_VIEWER 없음)는 vendor 폴더가 이미 있을 때만 맞춘다.
@@ -1316,6 +1318,69 @@ ok "vendor: ARTIFACT_VIEWER_ENABLED 가 true 가 아니면 아무것도 출력�
 eq "vendor: 손으로 띄운 뷰어도 :52416 이 아니면 부르지 않는다(데이터 경로를 함께 쓰는 다른 환경)" "$(vendor_probe 'ARTIFACT_VIEWER_ENABLED=true\nPORT=52417\n' 0 data/artifact-viewer/vendor)" "|0"
 ok "vendor: :52416 이 아니면 아무것도 출력하지 않는다" '[[ ! -s "$VP/out" ]]'
 eq "vendor: 손으로 띄운 뷰어도 받기 실패여도 갱신은 계속(종료 0)" "$(vendor_probe 'ARTIFACT_VIEWER_ENABLED=true\nPORT=52416\n' 1 data/artifact-viewer/vendor)" "vendor:$VP/data/artifact-viewer |0"
+
+# ── 뷰어 컨테이너 설정 (update): omk 로 설치한 뷰어만, docker-compose.yml·nginx.conf 가 바뀌었을 때만 다시 올린다 ──
+# docker 는 전부 가짜다(실제 컨테이너를 건드리지 않는다). 부른 것을 한 줄씩 적는다:
+#   info · inspect · compose <하위 명령> src=<OMK_VIEWER_SRC> data=<ARTIFACT_VIEWER_DATA_DIR> · run <인자>
+ctr_probe() { # $1=.env 내용 $2=컨테이너 라벨 "프로젝트|omk.src"(__NONE__=컨테이너 없음, __SRC__=지금 파일의 cksum) [$3=docker info 종료 코드 $4=nginx -t 종료 코드 $5=up 종료 코드] → "기록(;로 이음)|함수 종료 코드", 화면 출력은 $TMP/ctr-probe/out
+    # 가짜 docker 가 읽는 값은 viewer_container_refresh 의 local 과 이름이 겹치지 않게 ctr_ 를 붙인다(bash 는 동적 범위).
+    local probe="$TMP/ctr-probe" ctr_info_rc="${3:-0}" ctr_check_rc="${4:-0}" ctr_up_rc="${5:-0}" ctr_labels rc=0
+    rm -rf "$probe"; mkdir -p "$probe/infra/artifact-viewer"
+    printf 'services: {}\n' > "$probe/infra/artifact-viewer/docker-compose.yml"
+    printf 'server {}\n' > "$probe/infra/artifact-viewer/nginx.conf"
+    printf '%b' "$1" > "$probe/.env"
+    ctr_labels="${2//__SRC__/$(viewer_src_hash "$probe")}"
+    : > "$probe/calls"
+    ( unset ARTIFACT_VIEWER_DATA_DIR OMK_VIEWER_SRC
+      docker() {
+          case "$1" in
+              info) echo info >> "$probe/calls"; return "$ctr_info_rc" ;;
+              container) echo inspect >> "$probe/calls"; [[ "$ctr_labels" != __NONE__ ]] || return 1; printf '%s\n' "$ctr_labels" ;;
+              compose) # compose --env-file <f> -p <프로젝트> -f <파일> <하위 명령…>
+                  printf 'compose %s -p %s %s src=%s data=%s\n' "$3" "$5" "${*:8}" "${OMK_VIEWER_SRC:-}" "${ARTIFACT_VIEWER_DATA_DIR:-}" >> "$probe/calls"
+                  if [[ "$8" == config ]]; then echo "nginx:9.9.9-alpine"; return 0; fi
+                  return "$ctr_up_rc" ;;
+              run) printf 'run %s\n' "${*:2}" >> "$probe/calls"; [[ "$ctr_check_rc" == 0 ]] || echo "nginx: [emerg] unknown directive" >&2; return "$ctr_check_rc" ;;
+          esac
+          return 0
+      }
+      viewer_container_refresh "$probe" ) > "$probe/out" 2>&1 || rc=$?
+    printf '%s|%s' "$(tr '\n' ';' < "$probe/calls")" "$rc"
+}
+CP="$TMP/ctr-probe"; CPR="$(mkdir -p "$CP" && cd "$CP" && pwd -P)"
+ctr_src() { printf 'services: {}\nserver {}\n' | cksum | tr ' ' '-'; }   # ctr_probe 가 만드는 두 파일의 cksum
+CSRC="$(ctr_src)"
+CTR_REUP="info;inspect;compose $CP/.env -p openmake-artifact-viewer config --images src=$CSRC data=$CP/data/artifact-viewer;run --rm --add-host host.docker.internal:host-gateway -v $CPR/infra/artifact-viewer/nginx.conf:/etc/nginx/conf.d/default.conf:ro nginx:9.9.9-alpine nginx -t;compose $CP/.env -p openmake-artifact-viewer up -d src=$CSRC data=$CP/data/artifact-viewer;"
+eq "ctr: 설정 cksum 은 compose 파일 다음 nginx.conf" "$(mkdir -p "$CP/infra/artifact-viewer" && printf 'services: {}\n' > "$CP/infra/artifact-viewer/docker-compose.yml" && printf 'server {}\n' > "$CP/infra/artifact-viewer/nginx.conf" && viewer_src_hash "$CP")" "$CSRC"
+eq "ctr: 설정이 그대로면(라벨 = 지금 cksum) 다시 올리지 않는다" "$(ctr_probe 'OMK_ARTIFACT_VIEWER=1\nPORT=52416\n' 'openmake-artifact-viewer|__SRC__')" "info;inspect;|0"
+ok "ctr: 설정이 그대로면 아무것도 출력하지 않는다" '[[ ! -s "$CP/out" ]]'
+eq "ctr: nginx.conf 등이 바뀌었으면(라벨이 옛 cksum) 새 이미지로 nginx -t 를 본 뒤 새 cksum 으로 다시 올린다" "$(ctr_probe 'OMK_ARTIFACT_VIEWER=1\nPORT=52416\n' 'openmake-artifact-viewer|1-2')" "$CTR_REUP|0"
+ok "ctr: 다시 올렸으면 알린다" 'grep -q "OK.*artifact-viewer 컨테이너 설정 반영.*nginx:9.9.9-alpine" "$CP/out"'
+eq "ctr: 라벨이 없는 컨테이너(이 기능 전에 띄움)도 한 번 다시 올린다" "$(ctr_probe 'OMK_ARTIFACT_VIEWER=1\nPORT=52416\n' 'openmake-artifact-viewer|')" "$CTR_REUP|0"
+eq "ctr: .env 의 데이터 경로로 올린다" "$(ctr_probe 'OMK_ARTIFACT_VIEWER=1\nPORT=52416\nARTIFACT_VIEWER_DATA_DIR=data/pub\n' 'openmake-artifact-viewer|1-2' | tr ';' '\n' | grep ' up -d ' | sed 's/.* data=//')" "$CP/data/pub"
+eq "ctr: 손으로 띄운 뷰어(ARTIFACT_VIEWER_ENABLED=true 만)는 docker 를 부르지도 않는다" "$(ctr_probe 'ARTIFACT_VIEWER_ENABLED=true\nPORT=52416\n' 'artifact-viewer|')" "|0"
+ok "ctr: 손으로 띄운 뷰어는 아무것도 출력하지 않는다" '[[ ! -s "$CP/out" ]]'
+eq "ctr: 뷰어를 켜지 않은 환경은 docker 를 부르지 않는다" "$(ctr_probe 'PORT=52416\n' 'openmake-artifact-viewer|1-2')" "|0"
+eq "ctr: :52416 이 아니면 docker 를 부르지 않는다" "$(ctr_probe 'OMK_ARTIFACT_VIEWER=1\nPORT=52417\n' 'openmake-artifact-viewer|1-2')" "|0"
+eq "ctr: 키가 있어도 omk 프로젝트가 아닌 컨테이너(손으로 띄운 compose)는 건드리지 않는다" "$(ctr_probe 'OMK_ARTIFACT_VIEWER=1\nPORT=52416\n' 'artifact-viewer|')" "info;inspect;|0"
+ok "ctr: omk 것이 아니라는 경고" 'grep -q "WARN.*openmake-artifact-viewer 는 omk 가 띄운 것이 아닙니다.*artifact-viewer" "$CP/out"'
+eq "ctr: 컨테이너가 없으면 만들지 않는다" "$(ctr_probe 'OMK_ARTIFACT_VIEWER=1\nPORT=52416\n' __NONE__)" "info;inspect;|0"
+ok "ctr: 컨테이너가 없다는 경고와 다시 띄울 방법" 'grep -q "WARN.*컨테이너(openmake-artifact-viewer)가 없어.*omk env install" "$CP/out"'
+eq "ctr: docker 를 쓸 수 없으면 경고만" "$(ctr_probe 'OMK_ARTIFACT_VIEWER=1\nPORT=52416\n' 'openmake-artifact-viewer|1-2' 1)" "info;|0"
+ok "ctr: docker 를 쓸 수 없다는 경고" 'grep -q "WARN.*docker 를 쓸 수 없어 artifact-viewer 컨테이너 설정을" "$CP/out"'
+eq "ctr: 새 설정이 nginx -t 를 통과하지 못하면 떠 있는 컨테이너를 그대로 둔다(up 없음, 종료 0)" "$(ctr_probe 'OMK_ARTIFACT_VIEWER=1\nPORT=52416\n' 'openmake-artifact-viewer|1-2' 0 1 | tr ';' '\n' | grep -c ' up -d ')|$(ctr_probe 'OMK_ARTIFACT_VIEWER=1\nPORT=52416\n' 'openmake-artifact-viewer|1-2' 0 1 | sed 's/.*|//')" "0|0"
+ok "ctr: nginx -t 실패는 nginx 출력과 함께 경고" 'grep -q "WARN.*nginx -t 를 통과하지 못해 떠 있는 컨테이너를 그대로 둡니다.*unknown directive" "$CP/out"'
+eq "ctr: 다시 올리기에 실패해도 갱신은 계속(종료 0)" "$(ctr_probe 'OMK_ARTIFACT_VIEWER=1\nPORT=52416\n' 'openmake-artifact-viewer|1-2' 0 0 1)" "$CTR_REUP|0"
+ok "ctr: 다시 올리기 실패는 확인 명령과 함께 경고" 'grep -q "WARN.*컨테이너를 다시 올리지 못했습니다.*compose -p openmake-artifact-viewer" "$CP/out" && ! grep -q "설정 반영" "$CP/out"'
+# 설치(viewer_ensure)도 같은 cksum 라벨로 띄운다 — 설치 직후의 update 가 다시 올리지 않게.
+VE="$TMP/viewer-src-probe"; mkdir -p "$VE/infra/artifact-viewer"; printf 'OMK_ARTIFACT_VIEWER=1\nPORT=52416\n' > "$VE/.env"
+printf 'services: {}\n' > "$VE/infra/artifact-viewer/docker-compose.yml"; printf 'server {}\n' > "$VE/infra/artifact-viewer/nginx.conf"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$VE/infra/artifact-viewer/fetch-vendor.sh"
+( unset ARTIFACT_VIEWER_DATA_DIR OMK_VIEWER_SRC; docker() { [[ "$1" != compose ]] || printf 'src=%s\n' "${OMK_VIEWER_SRC:-}" >> "$VE/calls"; return 0; }; viewer_ensure "$VE" >/dev/null 2>&1 )
+eq "ctr: 설치도 설정 cksum 을 OMK_VIEWER_SRC 로 넘긴다" "$(cat "$VE/calls" 2>/dev/null)" "src=$CSRC"
+# 저장소의 compose 파일이 그 값을 라벨로 받는다(손으로 띄우면 빈 값).
+ok "ctr: docker-compose.yml 이 OMK_VIEWER_SRC 를 omk.src 라벨로 받는다" 'grep -qF "omk.src: \"\${OMK_VIEWER_SRC:-}\"" "$HERE/../../infra/artifact-viewer/docker-compose.yml"'
+ok "ctr: docker-compose.yml 의 container_name 이 omk 가 보는 이름이다" 'grep -qE "^    container_name: $VIEWER_CONTAINER$" "$HERE/../../infra/artifact-viewer/docker-compose.yml"'
 
 # ── dev sync: 로컬 dev 를 origin/dev 로 ff-only 만 (임시 bare 원격, 네트워크 없음) ──
 # 0=최신·앞으로 옮김·건너뛸 이유가 없는 경우, 3=옮기지 못함(변경 사항·갈라짐·다른 작업 트리) — 어느 쪽이든 아무것도 지우지 않는다.

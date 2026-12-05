@@ -759,6 +759,7 @@
     "interceptNotice": "拦截模式（讨论・深度研究・图像）已开启，本次回复不会应用工具（分析・搜索）与工件。",
     "error": "错误：{message}",
     "unknownError": "未知错误",
+    "withRetryAfter": "{message}（约{seconds}秒后可重试）",
     "disconnected": "_(与服务器的连接已断开。正在重新连接，请稍后重新发送。)_",
     "resumeNone": "_(没有可继续接收的回复。若已完成，则已保存在对话记录中。)_",
     "taskIdMissing": "任务创建响应中缺少 taskId",

@@ -580,7 +580,9 @@ export function useChatSocket() {
           // system 이 되어 잔존 플래그를 못 집는다(커서 깜빡임·피드백 버튼 미표시 회귀).
           setStreaming(false);
           flushPendingMcpResources();
-          const errMsg = wsErrorText(data, tRef.current("unknownError"));
+          const errMsg = wsErrorText(data, tRef.current("unknownError"), (message, seconds) =>
+            tRef.current("withRetryAfter", { message, seconds }),
+          );
           appendMessage({
             role: "system",
             notice: true,
