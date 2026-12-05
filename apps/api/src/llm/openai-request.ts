@@ -11,9 +11,7 @@ import type {
     FormatOption,
 } from './types';
 import { buildImageDataUrl } from '../utils/image-mime';
-import { capPromptImages } from './prompt-image-cap';
-import { LLM_PROMPT_IMAGE_LIMITS } from '../config/runtime-limits';
-import { resolveModelProfile } from '../config/model-profiles';
+import { capPromptImages, resolvePromptImageCap } from './prompt-image-cap';
 import { LOCAL_PRESERVE_THINKING_ENABLED } from '../config/llm-parameters';
 import { createLogger } from '../utils/logger';
 
@@ -49,12 +47,8 @@ export const REASONING_DETAILS_PROVIDER = 'openrouter';
 
 export function toOpenAIMessages(messages: ChatMessage[], modelId?: string, opts?: { providerId?: string }): unknown[] {
     // 로컬 vLLM `--limit-mm-per-prompt` 페어 — history 포함 총량을 상한에 맞춘다(초과 시 400).
-    // 상한은 서빙 설정과 짝이라 모델 프로필이 적었으면 그 값, 아니면 전역 기본값.
-    // 운영자가 env 로 명시했으면 그 값이 이긴다(서빙 설정을 임시로 바꾼 경우의 즉시 대응 수단).
-    const imageCap = process.env.LLM_PROMPT_IMAGE_CAP
-        ? LLM_PROMPT_IMAGE_LIMITS.MAX_PER_REQUEST
-        : (resolveModelProfile(modelId).maxPromptImages ?? LLM_PROMPT_IMAGE_LIMITS.MAX_PER_REQUEST);
-    const { messages: capped } = capPromptImages(messages, imageCap);
+    // 상한(프로필 maxPromptImages > 전역, env 명시가 우선)은 resolvePromptImageCap 한 곳에서 정한다.
+    const { messages: capped } = capPromptImages(messages, resolvePromptImageCap(modelId));
     return capped.map((m, idx) => {
         if (m.role === 'tool') {
             return {

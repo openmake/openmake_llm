@@ -8,6 +8,7 @@ const mockSaveUser = jest.fn();
 const mockSaveAssistant = jest.fn();
 const mockProcessMessage = jest.fn();
 const mockToolPath = jest.fn();
+const mockLoadStored = jest.fn();
 
 jest.mock('../../utils/logger', () => ({
     createLogger: () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() }),
@@ -42,6 +43,7 @@ jest.mock('../request-artifacts', () => ({
     persistResponseArtifacts: async (r: string) => ({ cleanedResponse: r, extractedArtifacts: [] }),
 }));
 jest.mock('../request-branch-meta', () => ({ validateBranchMeta: async () => undefined }));
+jest.mock('../../data/message-images', () => ({ loadStoredMessageImages: (...a: unknown[]) => mockLoadStored(...a) }));
 jest.mock('../../services/chat-service/thinking-summarizer', () => ({
     createThinkingSummarySession: () => ({ startFinal: async () => undefined, onThinking: () => undefined, getThinking: () => '' }),
 }));
@@ -76,6 +78,8 @@ beforeEach(() => {
     mockSaveUser.mockResolvedValue(undefined);
     mockSaveAssistant.mockResolvedValue('msg-1');
     mockProcessMessage.mockResolvedValue('응답');
+    mockLoadStored.mockImplementation(async (_sid: string, addrs: Array<{ messageId: number; index: number }>) =>
+        new Map(addrs.map((a) => [`${a.messageId}:${a.index}`, `data:image/png;base64,LOADED${a.messageId}`])));
 });
 
 describe('processChat onSessionReady', () => {
@@ -124,9 +128,33 @@ describe('processChat onSessionReady', () => {
         expect(mockProcessMessage.mock.calls[0][0].images).toEqual([DATA_URL]);
     });
 
-    it('비소유 세션 접근 거부면 알림·저장·모델 실행이 없다', async () => {
+    it('다시 연 대화의 이력 이미지: 세션 확보 뒤 요청 세션의 저장 경로만 읽어 history 에 싣고, 모델에 저장 경로는 가지 않는다', async () => {
+        const DATA_URL = 'data:image/png;base64,iVBORw0KGgo=';
+        await ChatRequestHandler.processChat(params({
+            sessionId: 's-existing-01',
+            images: [DATA_URL],
+            history: [
+                { role: 'user', content: '이 사진', images: ['/api/chat/sessions/s-existing-01/messages/5/images/0', '/api/chat/sessions/s-other/messages/6/images/0'] },
+                { role: 'assistant', content: '고양이' },
+            ],
+        }));
+        expect(mockLoadStored).toHaveBeenCalledTimes(1);
+        expect(mockLoadStored.mock.calls[0][0]).toBe('s-existing-01');
+        expect(mockLoadStored.mock.calls[0][1]).toEqual([{ sessionId: 's-existing-01', messageId: 5, index: 0 }]);
+        expect(mockEnsureSession.mock.invocationCallOrder[0]).toBeLessThan(mockLoadStored.mock.invocationCallOrder[0]);
+        const sent = mockProcessMessage.mock.calls[0][0];
+        expect(sent.history[0].images).toEqual(['data:image/png;base64,LOADED5']);
+        expect(sent.images).toEqual([DATA_URL]);
+        expect(JSON.stringify(sent.history)).not.toContain('/api/chat/sessions/');
+    });
+
+    it('비소유 세션 접근 거부면 알림·저장·모델 실행이 없다(이력 저장 이미지도 읽지 않는다)', async () => {
         mockEnsureSession.mockRejectedValue(new Error('SESSION_ACCESS_DENIED'));
-        await expect(ChatRequestHandler.processChat(params({ sessionId: 's-other-user' }))).rejects.toMatchObject({ statusCode: 403, code: 'session_forbidden' });
+        await expect(ChatRequestHandler.processChat(params({
+            sessionId: 's-other-user',
+            history: [{ role: 'user', content: 'q', images: ['/api/chat/sessions/s-other-user/messages/5/images/0'] }],
+        }))).rejects.toMatchObject({ statusCode: 403, code: 'session_forbidden' });
+        expect(mockLoadStored).not.toHaveBeenCalled();
         expect(ready).not.toHaveBeenCalled();
         expect(mockSaveUser).not.toHaveBeenCalled();
         expect(mockProcessMessage).not.toHaveBeenCalled();

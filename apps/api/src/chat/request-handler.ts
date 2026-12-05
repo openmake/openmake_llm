@@ -43,6 +43,7 @@ import { handleToolCallingPath } from './tool-calling-path';
 import { createThinkingSummarySession } from '../services/chat-service/thinking-summarizer';
 import { getConversationDB } from '../data/conversation-db';
 import { resolveInboundImages, resolveHistoryImages, InboundImageError, type InboundImageErrorCode } from './inbound-images';
+import { attachStoredHistoryImages } from './history-stored-images';
 import { FILE_ATTACH_LIMITS } from '../config/runtime-limits';
 import type {
     ChatUserContext,
@@ -226,7 +227,7 @@ export class ChatRequestHandler {
 
         // 0. 이미지 입력 정규화 — 주소 형태는 서버가 받아 data URL 로(2026-11-08 점검). 세션·저장 전에 실패시킨다.
         const imageOpts = { signal: abortSignal, budget: { remaining: FILE_ATTACH_LIMITS.MAX_IMAGES } };
-        const [images, history] = await Promise.all([resolveInboundImages(rawImages, imageOpts), resolveHistoryImages(rawHistory, imageOpts)])
+        const [images, inboundHistory] = await Promise.all([resolveInboundImages(rawImages, imageOpts), resolveHistoryImages(rawHistory, imageOpts)])
             .catch((e) => { throw e instanceof InboundImageError ? new ChatRequestError(e.message, 400, `inbound_image_${e.code}`) : e; });
 
         // 1. ExecutionPlan 해석
@@ -264,6 +265,10 @@ export class ChatRequestHandler {
             }
             throw e;
         }
+
+        // 3-1. 다시 연 대화의 이력 이미지 — history 의 저장 이미지 경로를 요청 세션(위에서 접근 검사를 마친 것)의 것만 저장 파일에서 읽어
+        //      싣는다(이미지 총량 상한 안에서, 읽지 못하면 빼고 진행). 이 단계를 지나면 history 에 저장 경로가 남지 않는다.
+        const history = await attachStoredHistoryImages(inboundHistory, { sessionId: currentSessionId, currentImageCount: images?.length ?? 0, modelId: client.model });
 
         // 4. 사용자 메시지 저장
         const maskedModel = client.model;

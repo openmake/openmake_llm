@@ -92,7 +92,8 @@ export interface ChatMessage {
   tokens?: number;
   /**
    * 붙인 이미지 — 이번 브라우저에서 붙인 것은 data URL, 이력 조회(다시 연 대화)는 같은 출처 경로
-   * (`/api/chat/sessions/:sid/messages/:mid/images/:n`, 225 — 소유자·관리자만). 같은 출처 경로는 모델에 다시 싣지 않는다.
+   * (`/api/chat/sessions/:sid/messages/:mid/images/:n`, 225 — 소유자·관리자만). 같은 출처 경로를 history 로 보내면 서버가 요청 세션의 것만
+   * 저장 파일에서 읽어 모델에 싣는다(이미지 총량 상한 안에서). 현재 턴 images 의 경로는 뺀다.
    */
   images?: string[];
   created_at?: string;
@@ -121,7 +122,7 @@ export interface WsChatRequest {
   /** 클라이언트 발급 멱등 키(140) — 같은 id 재전송은 새 생성 없이 이전 messageId 로 done 만 다시 온다 */
   clientRequestId?: string;
   model?: string;
-  /** images: 이전 턴의 이미지(data URL) — 멀티턴 vision 용, 요청 전체 이미지 수는 images 와 합쳐 MAX_IMAGES 이하 */
+  /** images: 이전 턴의 이미지(data URL, 또는 다시 연 대화의 저장 이미지 경로 — 서버가 요청 세션의 것만 읽어 싣는다) — 멀티턴 vision 용, 요청 전체 data URL 수는 images 와 합쳐 MAX_IMAGES 이하(경로는 세지 않는다) */
   history?: Array<{ role: ChatRole; content: string; images?: string[] }>;
   sessionId?: string | null;
   /** Browser-scoped anonymous owner id for guest sessions. */

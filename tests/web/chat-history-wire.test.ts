@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { CHAT_MAX_IMAGES, inlineImages, toWireHistory } from '../../apps/web/lib/chat-history-wire';
+import { CHAT_MAX_IMAGES, historyImages, inlineImages, toWireHistory } from '../../apps/web/lib/chat-history-wire';
 
 const imgs = (n: number, tag: string) => Array.from({ length: n }, (_, i) => `data:image/png;base64,${tag}${i}`);
 
@@ -72,7 +72,8 @@ test('컴포저 첨부 상한은 CHAT_MAX_IMAGES(서버 MAX_IMAGES 와 같은 20
   assert.ok(!/const MAX_IMAGES\s*=/.test(src), 'composer 에 별도 MAX_IMAGES 상수가 없다');
 });
 
-// 225 — 다시 연 대화의 이미지는 서버가 돌려준 같은 출처 경로(말풍선 표시용)다. 모델에는 다시 싣지 않는다(종전과 같은 입력).
+// 225 — 다시 연 대화의 이미지는 서버가 돌려준 같은 출처 경로다. history 로는 싣고(서버가 요청 세션의 것만 저장 파일에서 읽어 모델에 싣는다),
+// 다시 생성의 현재 턴으로는 싣지 않는다.
 const stored = (n: number) => Array.from({ length: n }, (_, i) => `/api/chat/sessions/s-1/messages/7/images/${i}`);
 
 test('inlineImages 는 data URL 만 남기고, 남는 게 없으면 undefined', () => {
@@ -82,17 +83,24 @@ test('inlineImages 는 data URL 만 남기고, 남는 게 없으면 undefined', 
   assert.equal(inlineImages(undefined), undefined);
 });
 
-test('다시 연 대화의 이미지(같은 출처 경로)는 history 에 싣지 않고 예산도 쓰지 않는다', () => {
-  const fresh = imgs(19, 'f');
+test('historyImages 는 data URL 과 저장 이미지 경로만 남기고(외부 주소·다른 경로 제외), 남는 게 없으면 undefined', () => {
+  assert.deepEqual(historyImages(['data:image/png;base64,a', ...stored(2), 'https://x.example/a.png', '/api/chat/sessions/s-1/messages/7']), ['data:image/png;base64,a', ...stored(2)]);
+  assert.equal(historyImages(['https://x.example/a.png']), undefined);
+  assert.equal(historyImages([]), undefined);
+  assert.equal(historyImages(undefined), undefined);
+});
+
+test('다시 연 대화의 이미지(같은 출처 경로)도 history 에 싣고 예산을 쓴다 — 최신 메시지부터, 메시지 단위로', () => {
+  const fresh = imgs(17, 'f');
   const out = toWireHistory([
     { role: 'user', content: 'q1', images: fresh },
     { role: 'assistant', content: 'a1' },
     { role: 'user', content: 'q2', images: stored(3) },
     { role: 'user', content: 'q3', images: [...stored(1), 'data:image/png;base64,z'] },
   ], 0, 20);
-  assert.ok(!('images' in out[2]), '경로만 있던 메시지는 images 키가 없다');
-  assert.deepEqual(out[3].images, ['data:image/png;base64,z']);
-  assert.deepEqual(out[0].images, fresh, '경로는 예산을 쓰지 않아 앞선 19장이 그대로 실린다');
+  assert.deepEqual(out[3].images, [...stored(1), 'data:image/png;base64,z']);
+  assert.deepEqual(out[2].images, stored(3));
+  assert.ok(!('images' in out[0]), '남은 예산 16 < 17 — 가장 오래된 메시지는 이미지 없이');
 });
 
 test('다시 생성(regenerate)도 data URL 만 다시 보낸다', () => {

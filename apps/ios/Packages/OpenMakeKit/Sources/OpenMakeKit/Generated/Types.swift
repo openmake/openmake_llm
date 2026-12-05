@@ -822,7 +822,7 @@ public enum Components {
             public var model: Swift.String?
             /// - Remark: Generated from `#/components/schemas/ChatMessage/tokens`.
             public var tokens: Swift.Int?
-            /// 사용자 메시지에 붙인 이미지(225) — 같은 출처 경로 목록(`GET /api/chat/sessions/{sessionId}/messages/{messageId}/images/{index}`, 대화 소유자·관리자만). 로그인 사용자의 대화에 저장된 래스터 이미지만 싣고, 없으면 필드가 없다. 요청 history 로 되돌려 보내도 서버는 모델 입력에서 뺀다
+            /// 사용자 메시지에 붙인 이미지(225) — 같은 출처 경로 목록(`GET /api/chat/sessions/{sessionId}/messages/{messageId}/images/{index}`, 대화 소유자·관리자만). 로그인 사용자의 대화에 저장된 래스터 이미지만 싣고, 없으면 필드가 없다. 요청 history 로 되돌려 보내면 서버가 요청 세션의 것만 저장 파일에서 읽어 모델 입력에 싣는다(이미지 총량 상한 안에서 최신 메시지부터 — 다른 세션의 경로와 현재 턴 images 의 경로는 뺀다)
             ///
             /// - Remark: Generated from `#/components/schemas/ChatMessage/images`.
             public var images: [Swift.String]?
@@ -840,7 +840,7 @@ public enum Components {
             ///   - content:
             ///   - model:
             ///   - tokens:
-            ///   - images: 사용자 메시지에 붙인 이미지(225) — 같은 출처 경로 목록(`GET /api/chat/sessions/{sessionId}/messages/{messageId}/images/{index}`, 대화 소유자·관리자만). 로그인 사용자의 대화에 저장된 래스터 이미지만 싣고, 없으면 필드가 없다. 요청 history 로 되돌려 보내도 서버는 모델 입력에서 뺀다
+            ///   - images: 사용자 메시지에 붙인 이미지(225) — 같은 출처 경로 목록(`GET /api/chat/sessions/{sessionId}/messages/{messageId}/images/{index}`, 대화 소유자·관리자만). 로그인 사용자의 대화에 저장된 래스터 이미지만 싣고, 없으면 필드가 없다. 요청 history 로 되돌려 보내면 서버가 요청 세션의 것만 저장 파일에서 읽어 모델 입력에 싣는다(이미지 총량 상한 안에서 최신 메시지부터 — 다른 세션의 경로와 현재 턴 images 의 경로는 뺀다)
             ///   - created_at:
             ///   - sources: assistant 답변의 웹검색 출처(156) — 본문 [N] 과 같은 번호
             public init(

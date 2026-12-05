@@ -79,17 +79,22 @@ describe('저장 이미지 경로(225 — 다시 연 대화)', () => {
         expect(mockDownload).not.toHaveBeenCalled();
     });
 
-    it('history 에서 저장 경로만 있던 항목은 images 키를 뺀다(종전 다시 연 대화와 같은 모델 입력)', async () => {
+    it('history 의 저장 경로는 자리 그대로 둔다 — 세션 확보 뒤 chat/history-stored-images 가 바꾸거나 버린다', async () => {
         const out = await resolveHistoryImages([
             { role: 'user', content: '봐', images: [STORED, '/api/chat/sessions/s-1/messages/42/images/1'] },
             { role: 'user', content: '이것도', images: [STORED, DATA_URL] },
         ], freshOpts());
-        expect(out).toEqual([{ role: 'user', content: '봐' }, { role: 'user', content: '이것도', images: [DATA_URL] }]);
+        expect(out).toEqual([
+            { role: 'user', content: '봐', images: [STORED, '/api/chat/sessions/s-1/messages/42/images/1'] },
+            { role: 'user', content: '이것도', images: [STORED, DATA_URL] },
+        ]);
+        expect(mockDownload).not.toHaveBeenCalled();
     });
 
-    it('예산을 쓰지 않는다', async () => {
+    it('주소 예산을 쓰지 않는다(현재 턴·history 모두)', async () => {
         const budget = { remaining: 0 };
         await expect(resolveInboundImages([STORED, STORED], { budget })).resolves.toEqual([]);
+        await expect(resolveHistoryImages([{ role: 'user', content: 'x', images: [STORED] }], { budget })).resolves.toEqual([{ role: 'user', content: 'x', images: [STORED] }]);
         expect(budget.remaining).toBe(0);
     });
 });
