@@ -166,6 +166,8 @@ export const SKILL_ASSET_RULES = {
     folders: ['scripts', 'references', 'assets'],
     /** 본문이 가리키면 같은 폴더의 파일도 담는다 */
     scriptExtensions: new Set(['py', 'sh', 'bash', 'zsh', 'js', 'mjs', 'cjs', 'ts', 'rb', 'pl', 'php', 'lua', 'r', 'ps1']) as ReadonlySet<string>,
+    /** 이 이름의 폴더에 있으면 확장자가 없는 파일도 스크립트다 — 다른 폴더의 LICENSE·Makefile 은 아니다 */
+    scriptFolders: new Set(['scripts', 'bin']) as ReadonlySet<string>,
     /** 텍스트로 저장할 수 없는 확장자. 여기 없는 파일은 받은 내용으로 판정한다(확장자 없는 스크립트도 담는다) */
     binaryExtensions: new Set([
         'png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ico', 'icns', 'tif', 'tiff', 'avif', 'heic', 'psd', 'ai', 'sketch', 'fig',

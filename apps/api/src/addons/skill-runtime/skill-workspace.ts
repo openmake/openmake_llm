@@ -19,6 +19,12 @@ export interface SkillFile { path: string; content: Buffer }
 /** `root` = 번들(플러그인) 폴더, `dir` = 스킬 폴더 — 작업 공간 상대 경로 */
 export interface PlacedSkill { root: string; dir: string }
 
+/**
+ * `#!` 로 시작하는 파일 — 본문이 경로만 적어 직접 실행시키므로 실행 권한을 준다(`scripts/task-start` 처럼 확장자가 없어도).
+ * 이름·폴더가 아니라 내용으로 본다 — 커널이 직접 실행할 수 있는 것만 실행 권한을 받는다. 앞 2바이트만 본다(BOM 이 앞에 붙으면 커널도 실행하지 않는다).
+ */
+const isExecutable = (content: Buffer): boolean => content.subarray(0, 2).toString('latin1') === '#!';
+
 /** 놓을 자리 — 같은 이름의 스킬이 섞이지 않게 id 끝을 붙인다 */
 export function skillPlace(skill: { id: string; name: string; manifestMeta?: Record<string, unknown> }): PlacedSkill {
     const slug = skill.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'skill';
@@ -48,7 +54,7 @@ export async function placeSkillFiles(
         await workspace.write(`${ROOT}/.gitignore`, Buffer.from('*\n'));
         for (const f of files) {
             const target = posix.join(place.dir, f.path);
-            if (target.startsWith(`${place.root}/`)) await workspace.write(target, f.content);
+            if (target.startsWith(`${place.root}/`)) await workspace.write(target, f.content, { executable: isExecutable(f.content) });
         }
         await workspace.write(`${place.root}/${MARKER}`, Buffer.from(version));
         return place;
