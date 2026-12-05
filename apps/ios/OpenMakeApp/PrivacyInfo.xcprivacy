@@ -4,7 +4,7 @@
 <dict>
 	<!-- 앱 개인정보 매니페스트 — App Store Connect 는 사유를 밝혀야 하는 API(required reason API)를 쓰는 앱에
 	     이 파일의 사유 선언을 요구한다. 앱 폴더는 동기화 그룹이라 이 파일이 그대로 앱 번들에 복사된다.
-	     추적(광고 식별자·추적 도메인)은 쓰지 않는다. -->
+	     추적(광고 식별자·추적 도메인)은 쓰지 않는다. 수집 데이터 종류(아래 NSPrivacyCollectedDataTypes)도 함께 밝힌다. -->
 	<key>NSPrivacyTracking</key>
 	<false/>
 	<key>NSPrivacyTrackingDomains</key>
@@ -19,6 +19,81 @@
 			<key>NSPrivacyAccessedAPITypeReasons</key>
 			<array>
 				<string>CA92.1</string>
+			</array>
+		</dict>
+	</array>
+	<!-- 수집 데이터 — 앱이 OpenMake 서버로 보내는 것만 적는다. App Store Connect '앱 개인정보' 답변과 같아야 한다.
+	     모두 로그인한 계정의 요청으로 보내므로 계정에 연결(Linked)되고, 추적·분석·광고 목적은 없다(앱 기능만).
+	     넣지 않은 것: 오디오(음성 입력은 Speech 프레임워크가 글자로 바꾸고 서버엔 글자만 간다 — Apple 이 처리하는
+	     부분은 Apple 이 밝힌다), 기기 ID(원격 푸시 OpenMakeRemotePushEnabled = false 라 토큰을 보내지 않는다),
+	     이름(로그인·Google 로그인 모두 이메일만 쓴다), 진단·크래시(수집 SDK 없음). -->
+	<key>NSPrivacyCollectedDataTypes</key>
+	<array>
+		<!-- 이메일: 이메일 로그인(LoginView → POST /api/auth/login). Google 로그인도 서버가 이메일로 계정을 만든다. -->
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypeEmailAddress</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<true/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+			</array>
+		</dict>
+		<!-- 사용자 ID: 서버가 준 계정 ID 에 묶인 토큰(Keychain)으로 모든 요청을 보낸다. -->
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypeUserID</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<true/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+			</array>
+		</dict>
+		<!-- 그 밖의 사용자 콘텐츠: 채팅 본문(음성 입력으로 받아 적은 글 포함), 첨부한 문서(텍스트·PDF 등),
+		     에이전트 작업 목표, 대화 제목·폴더·태그. 서버가 대화 기록으로 저장한다. -->
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypeOtherUserContent</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<true/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+			</array>
+		</dict>
+		<!-- 사진: 사진 보관함(PhotosPicker, 이미지만)·카메라로 첨부한 사진. 서버가 대화 이미지로 저장한다. 영상 첨부는 없다. -->
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypePhotosorVideos</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<true/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+			</array>
+		</dict>
+		<!-- 정밀 위치: 위치 첨부를 켠 턴에만 위도·경도를 소수점 그대로 보낸다(Apple 기준 소수 셋째 자리 이상 = 정밀).
+		     서버는 저장하지 않고 그 턴의 모델 지시문에만 넣지만, 외부 모델 제공자로 갈 수 있어 수집으로 적는다. -->
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypePreciseLocation</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<true/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
 			</array>
 		</dict>
 	</array>
