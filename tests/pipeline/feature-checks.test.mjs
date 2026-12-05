@@ -13,7 +13,7 @@ test('web and known pipeline spec use fixed suites, unknown specs fail closed', 
   assert.throws(() => selectFeatures(['docs/specs/new-feature.md']), /Unmapped/);
 });
 test('documentation only does not invent changed feature coverage', () => {
-  assert.deepEqual(selectFeatures(['README.md']), { api: [], web: false, pipeline: false, infra: false, bridge: false, discordBot: false, desktopWindows: false, desktopHelper: false, desktopBuild: false, cli: false, hostSetup: false, e2e: [] });
+  assert.deepEqual(selectFeatures(['README.md']), { api: [], web: false, pipeline: false, infra: false, bridge: false, discordBot: false, desktopWindows: false, desktopHelper: false, desktopBuild: false, cli: false, hostSetup: false, iosScripts: false, e2e: [] });
   assert.deepEqual(selectFeatures(['apps/api/src/evaluation/README.md']).api, []);
   assert.deepEqual(selectFeatures(['apps/api/src/evaluation/redteam/golden-redteam.json']).api, []);
   assert.deepEqual(selectFeatures(['packages/api-client/package.json']).api, []);
@@ -564,5 +564,103 @@ test('desktop build runs the node-bundle and ffi fixtures on every platform and 
     if (failing) assert.throws(run, /failed \(1\)/);
     else run();
     assert.deepEqual(readFileSync(log, 'utf8').split('\n').filter(Boolean).sort(), ['ffi', 'node-bundle']);
+  }
+});
+
+// iOS 스크립트(apps/ios/scripts, npm workspaces 밖): 정확한 세 파일만 매핑한다 — 새 스크립트는 검사가 정해질 때까지 Unmapped.
+// TestFlight 시험은 PlistBuddy·plutil 이 있어야 해 macOS 에서만 돌고, 그 밖에서는 iOS 워크플로(ios.yml)에 맡긴다 — hostSetup 의 macOnly 와 같은 방식.
+// 생성 스크립트는 시험이 없다 — ios.yml 의 Codegen drift 게이트가 돌리므로 어느 플랫폼에서도 여기서 돌았다고 적지 않는다.
+const IOS_TESTFLIGHT_FIXTURE = 'apps/ios/scripts/archive-testflight.test.sh';
+const IOS_CODEGEN_SCRIPT = 'apps/ios/scripts/generate-openmakekit.sh';
+const IOS_SCRIPT_FILES = ['apps/ios/scripts/archive-testflight.sh', IOS_TESTFLIGHT_FIXTURE, IOS_CODEGEN_SCRIPT];
+
+test('each iOS script selects the iOS script suite; other iOS files pass as before and new scripts stay unmapped', () => {
+  for (const file of IOS_SCRIPT_FILES) {
+    const selection = selectFeatures([file]);
+    assert.equal(selection.iosScripts, true, file);
+    assert.deepEqual(selection.api, [], file);
+  }
+  for (const file of ['apps/ios/README.md', 'apps/ios/ExportOptions.plist', 'apps/ios/OpenMakeApp.xcodeproj/project.pbxproj', 'apps/ios/OpenMakeApp/App/AppConfig.swift']) {
+    assert.equal(selectFeatures([file]).iosScripts, false, file);
+  }
+  for (const file of ['apps/ios/scripts/new.sh', 'apps/ios/scripts/new.test.sh']) assert.throws(() => selectFeatures([file]), /Unmapped changed source/, file);
+});
+
+// Root reproducer: the TestFlight server-URL change set that the PR selection rejected as "Unmapped changed source".
+test('the TestFlight server URL change set selects the iOS script suite', () => {
+  const selection = selectFeatures(['apps/ios/OpenMakeApp.xcodeproj/project.pbxproj', 'apps/ios/README.md', 'apps/ios/ExportOptions.plist', 'apps/ios/scripts/archive-testflight.sh', IOS_TESTFLIGHT_FIXTURE]);
+  assert.equal(selection.iosScripts, true);
+  assert.deepEqual(selection.api, []);
+});
+
+async function fakeIosRoot(t, { failing, missing } = {}) {
+  const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const root = mkdtempSync(join(tmpdir(), 'omk-ios-scripts-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const log = join(root, 'ran.log');
+  for (const file of [IOS_TESTFLIGHT_FIXTURE, IOS_CODEGEN_SCRIPT]) {
+    if (file === missing) continue;
+    mkdirSync(join(root, file, '..'), { recursive: true });
+    writeFileSync(join(root, file), `printf '%s\\n' ${JSON.stringify(file)} >> ${JSON.stringify(log)}\nexit ${file === failing ? 1 : 0}\n`);
+  }
+  return { root, log };
+}
+
+test('iOS scripts on Linux run nothing and delegate the TestFlight fixture and the codegen drift to the iOS workflow', async t => {
+  const { runFeatures } = await import('../../scripts/ci/feature-checks.mjs');
+  const { existsSync } = await import('node:fs');
+  const { root, log } = await fakeIosRoot(t);
+  const report = runFeatures(['apps/ios/scripts/archive-testflight.sh'], { cwd: root, platform: 'linux', stdio: 'ignore', env: childEnv });
+  assert.equal(existsSync(log), false);
+  assert.deepEqual(report.iosScripts, { platform: 'linux', executed: [], delegatedToMacJob: [IOS_TESTFLIGHT_FIXTURE, IOS_CODEGEN_SCRIPT] });
+});
+
+test('iOS scripts on macOS run the TestFlight fixture but never claim the codegen script ran', async t => {
+  const { runFeatures } = await import('../../scripts/ci/feature-checks.mjs');
+  const { readFileSync } = await import('node:fs');
+  const { root, log } = await fakeIosRoot(t);
+  const report = runFeatures([IOS_CODEGEN_SCRIPT], { cwd: root, platform: 'darwin', stdio: 'ignore', env: childEnv });
+  assert.deepEqual(readFileSync(log, 'utf8').trim().split('\n'), [IOS_TESTFLIGHT_FIXTURE]);
+  assert.deepEqual(report.iosScripts, { platform: 'darwin', executed: [IOS_TESTFLIGHT_FIXTURE], delegatedToMacJob: [IOS_CODEGEN_SCRIPT] });
+});
+
+test('iOS scripts fail when the TestFlight fixture fails on macOS or a required check is missing on any platform', async t => {
+  const { runFeatures } = await import('../../scripts/ci/feature-checks.mjs');
+  const { existsSync } = await import('node:fs');
+  const files = ['apps/ios/scripts/archive-testflight.sh'];
+  const failing = await fakeIosRoot(t, { failing: IOS_TESTFLIGHT_FIXTURE });
+  assert.throws(() => runFeatures(files, { cwd: failing.root, platform: 'darwin', stdio: 'ignore', env: childEnv }), /failed \(1\)/);
+  for (const missing of [IOS_TESTFLIGHT_FIXTURE, IOS_CODEGEN_SCRIPT]) {
+    for (const platform of ['linux', 'darwin']) {
+      const fake = await fakeIosRoot(t, { missing });
+      assert.throws(() => runFeatures(files, { cwd: fake.root, platform, stdio: 'ignore', env: childEnv }), new RegExp(`Missing required iOS script check: ${missing.replaceAll('.', '\\.')}`), `${missing} on ${platform}`);
+      assert.equal(existsSync(fake.log), false, 'nothing runs before all checks are present');
+    }
+  }
+});
+
+test('without iOS script changes the report carries no iOS script payload', async () => {
+  const { runFeatures } = await import('../../scripts/ci/feature-checks.mjs');
+  assert.equal('iosScripts' in runFeatures(['README.md'], { stdio: 'ignore', env: childEnv }), false);
+});
+
+// 위임은 iOS 워크플로가 그 검사를 실제로 돌릴 때만 참이다 — apps/ios 를 바꾼 PR·dev/main 푸시마다 macOS 러너에서.
+test('the iOS workflow runs every iOS script check the selection delegates to it', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { iosScriptTests } = await import('../../scripts/ci/feature-checks.mjs');
+  const workflow = readFileSync(new URL('../../.github/workflows/ios.yml', import.meta.url), 'utf8');
+  for (const event of ['push', 'pull_request']) {
+    const block = new RegExp(`^  ${event}:\\n    branches: \\[main, dev\\]\\n    paths:\\n((?:      - .+\\n)+)`, 'm').exec(workflow);
+    assert.ok(block, event);
+    assert.match(block[1], /^      - 'apps\/ios\/\*\*'$/m, event);
+  }
+  assert.match(workflow, /runs-on: macos-latest/);
+  const { macOnly, macJobOnly } = iosScriptTests();
+  for (const file of macOnly) assert.match(workflow, new RegExp(`^\\s+run: bash ${file.replaceAll('.', '\\.')}$`, 'm'), file);
+  // 생성 스크립트: 다시 생성한 뒤 Generated 가 바뀌었으면 실패하는 단계.
+  for (const file of macJobOnly) {
+    assert.match(workflow, new RegExp(`^\\s+\\./${file.replaceAll('.', '\\.')}\\n\\s+DRIFT=\\$\\(git status --porcelain -- apps/ios/Packages/OpenMakeKit/Sources/OpenMakeKit/Generated\\)`, 'm'), file);
   }
 });
