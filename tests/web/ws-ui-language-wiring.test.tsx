@@ -2,6 +2,7 @@
  * WS chat 요청에 화면 언어(uiLanguage)가 실리는지 — 채팅(useChatSocket)과 비교 레인(useCompareLane) 두 호출부.
  * 서버는 이 값으로 오류 안내(error 이벤트 message)의 언어만 정한다. 답변 언어 설정(language)은 웹이 싣지 않는다(종전대로 메시지로 감지).
  * 연결 주소에도 같은 값을 쿼리(?uiLanguage=)로 싣는다 — chat 보다 먼저 나가는 연결 단계 오류 안내용(2026-12-05).
+ * 웹이 직접 그리는 debug_retained(오류 본문 임시 보관) 안내도 화면 언어다 — 종전엔 한국어·영어를 함께 박은 문구.
  */
 import './dom-before-react';
 import assert from 'node:assert/strict';
@@ -154,4 +155,24 @@ test('비교 레인: 두 레인의 연결 주소에 화면 언어를 싣는다',
   const h = await connected('en');
   for (const lane of ['a', 'b'] as const) assert.equal(uiOf(h.sockets(lane)[0].url), 'en', lane);
   await h.done();
+});
+
+test('채팅: debug_retained(오류 본문 임시 보관) 안내를 화면 언어로 그린다 — 두 언어를 섞지 않는다', async () => {
+  const cases = [
+    ['ko', 24, '대화 오류가 디버깅을 위해 약 24시간 보관됩니다.'],
+    ['en', 24, 'Error details are retained for about 24 hours for debugging.'],
+    ['en', 1, 'Error details are retained for about 1 hour for debugging.'],
+    ['ja', 24, '会話のエラー内容はデバッグのため約24時間保管されます。'],
+  ] as const;
+  for (const [locale, ttlHours, expected] of cases) {
+    const h = await mountChat(locale);
+    try {
+      await h.serverSays({ type: 'debug_retained', captureId: 'cap-1', expiresAt: '2026-12-06T00:00:00.000Z', ttlHours });
+      const last = useAppStore.getState().chatHistory.at(-1);
+      assert.equal(last?.role, 'system', locale);
+      assert.equal(last?.content, expected, `${locale} ${ttlHours}`);
+    } finally {
+      await h.done();
+    }
+  }
 });

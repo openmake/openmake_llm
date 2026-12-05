@@ -763,7 +763,8 @@
     "disconnected": "_(Verbindung zum Server getrennt. Verbindung wird wiederhergestellt — bitte versuchen Sie es in Kürze erneut.)_",
     "resumeNone": "_(Keine Antwort zum Fortsetzen. Falls sie abgeschlossen wurde, ist sie im Unterhaltungsverlauf gespeichert.)_",
     "taskIdMissing": "Keine taskId in der Antwort zur Aufgabenerstellung",
-    "agentTaskStartFailed": "Start der Agentenaufgabe fehlgeschlagen: {message}"
+    "agentTaskStartFailed": "Start der Agentenaufgabe fehlgeschlagen: {message}",
+    "debugRetained": "Fehlerdetails werden zur Fehlersuche etwa {hours, plural, one {# Stunde} other {# Stunden}} aufbewahrt."
   },
   "skillLibrary": {
     "cancel": "Abbrechen",

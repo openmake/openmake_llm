@@ -659,7 +659,7 @@ export function useChatSocket() {
           appendMessage({
             role: "system",
             notice: true,
-            content: `대화 오류가 디버깅을 위해 약 ${data.ttlHours}시간 보관됩니다. / Error details retained ~${data.ttlHours}h for debugging.`,
+            content: tRef.current("debugRetained", { hours: data.ttlHours }), // 화면 언어(종전엔 한국어·영어를 함께 박은 문구)
           });
           break;
         case "system_event":

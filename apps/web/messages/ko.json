@@ -763,7 +763,8 @@
     "disconnected": "_(서버와 연결이 끊겼습니다. 재연결 중이니 잠시 후 다시 전송해 주세요.)_",
     "resumeNone": "_(이어받을 응답이 없습니다. 답변이 완료됐다면 대화 기록에 저장돼 있습니다.)_",
     "taskIdMissing": "작업 생성 응답에 taskId 가 없습니다",
-    "agentTaskStartFailed": "에이전트 작업을 시작하지 못했습니다: {message}"
+    "agentTaskStartFailed": "에이전트 작업을 시작하지 못했습니다: {message}",
+    "debugRetained": "대화 오류가 디버깅을 위해 약 {hours}시간 보관됩니다."
   },
   "skillLibrary": {
     "cancel": "취소",
