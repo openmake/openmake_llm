@@ -69,6 +69,13 @@ describe('executeTurnToolCalls — 도구 결과 미디어 저장처', () => {
         }
     });
 
+    it('실행 권한을 주라는 쓰기는 작업 공간까지 전해진다', async () => {
+        const rt = runtime('/tmp/ws/t1');
+        runTool.mockImplementationOnce(async () => { await getToolWorkspace()?.write('.skills/a.sh', Buffer.from('y'), { executable: true }); return 'ok'; });
+        await run(rt);
+        expect(rt.writeWorkspaceFile).toHaveBeenCalledWith('.skills/a.sh', Buffer.from('y'), { executable: true });
+    });
+
     it('놓은 파일을 되읽는다 — 없거나 읽지 못하면 null', async () => {
         const seen: unknown[] = [];
         runTool.mockImplementationOnce(async () => {
