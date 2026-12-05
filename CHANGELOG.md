@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.162.12](https://github.com/openmake/openmake_llm/compare/v1.162.11...v1.162.12) (2026-12-05)
+
+
+### ✨ 기능
+
+* **chat:** 다시 연 대화에서 이어 물을 때 앞선 메시지의 저장 이미지를 이력으로 모델에 싣는다 ([f91932e](https://github.com/openmake/openmake_llm/commit/f91932ed3e4d127f7fec3891cc1232aa86d30877))
+
+
+### 📝 문서
+
+* **changelog:** 1.162.11 노트를 보완하고 1.162.12 에 실리는 변경([#2300](https://github.com/openmake/openmake_llm/issues/2300))을 적는다 ([551b626](https://github.com/openmake/openmake_llm/commit/551b6264dbca29dcd6345a3eb4931e7257b42ff8))
+
 ## [1.162.11](https://github.com/openmake/openmake_llm/compare/v1.162.10...v1.162.11) (2026-12-05)
 
 
