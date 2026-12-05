@@ -308,6 +308,16 @@ export function getLocalizedTemplate<T>(map: Record<string, T>, lang: string): T
     return map[lang] || map['en'] || Object.values(map)[0];
 }
 
+/**
+ * WS 오류 안내의 언어 — 클라이언트가 보낸 화면 언어(`uiLanguage`)에 안내 문구가 있으면 그 언어, 없거나 모르는 값이면 답변 언어.
+ * 답변 언어(설정 `language`·메시지 감지)는 바꾸지 않는다. 화면에 그리는 오류 안내만 화면 언어를 따른다.
+ */
+export function resolveNoticeLanguage(uiLanguage: unknown, userLang: string): string {
+    if (typeof uiLanguage !== 'string') return userLang;
+    const lang = uiLanguage.trim();
+    return Object.prototype.hasOwnProperty.call(WS_ERROR_MESSAGES, lang) ? lang : userLang;
+}
+
 /** 외부 provider 오류의 사용자 안내 — 코드별 문구, 단 요청이 거절된 400(UPSTREAM_ERROR + status 400)은 거절 안내 */
 export function providerErrorMessage(lang: string, code: ProviderErrorCode, status?: number): string {
     if (code === 'UPSTREAM_ERROR' && status === 400) return getLocalizedTemplate(WS_PROVIDER_REJECTED_MESSAGES, lang);
