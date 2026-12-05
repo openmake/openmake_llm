@@ -64,12 +64,13 @@ describe('performWebSearch — site: 범위 밖 백과', () => {
         expect((await performWebSearch('cosmoshub recent tweets price')).map(r => r.url)).toContain(independent(1).url);
     });
 
-    it('범위 밖이어도 백과가 아닌 결과는 그대로 둔다(이번 수정 범위 밖)', async () => {
+    it('범위 밖이면 백과가 아닌 결과도 뺀다(2026-12-05 v1.162.9 — 웹문서도 범위를 무시한 provider 의 결과다, site-scope-results.test)', async () => {
         const other = { title: 'Cosmos price news', url: 'https://news.example/cosmos', snippet: 'recent price impact' };
         search.mockResolvedValue([xProfile, other, independent(1)]);
         const urls = (await performWebSearch(X_QUERY)).map(r => r.url);
-        expect(urls).toContain(other.url);
+        expect(urls).not.toContain(other.url);
         expect(urls).not.toContain(independent(1).url);
+        expect(urls).toEqual([xProfile.url]);
     });
 });
 

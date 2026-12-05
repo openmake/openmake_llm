@@ -47,6 +47,9 @@ public actor OpenMakeClient {
 
     public var isAuthenticated: Bool { tokenStore.load() != nil }
 
+    /// 요청을 보내는 서버 주소 — 본문 속 상대 경로를 절대 주소로 만들 때 기준
+    public nonisolated var serverURL: URL { config.serverURL }
+
     /// WS 핸드셰이크(Bearer) 등 외부 전송 계층용 현재 access token
     public var accessToken: String? { tokenStore.load()?.access }
 

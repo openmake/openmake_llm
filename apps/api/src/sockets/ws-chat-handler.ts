@@ -426,7 +426,7 @@ export async function handleChatMessage(
 
         // Fallback artifacts (2026-05-26): incremental parser 가 못 잡은 raw code fence 가
         // 후처리에서 추출됐을 수 있음 — request-handler 의 result.artifacts 를 WS 로 발행.
-        // 명시적 <artifact> 는 위 스트리밍 parser 가 이미 보냈으므로 중복 replay 하지 않음.
+        // 명시적 <artifact> 는 위 스트리밍 parser 가 이미 보냈으므로 중복 replay 하지 않음 — 저장 전에 본문이 바뀐 것(rewritten)만 저장본으로 다시.
         // 클라이언트는 동일한 artifact_start/chunk/end 시퀀스로 패널 자동 오픈.
         if (result.artifacts && result.artifacts.length > 0) {
             replayFallbackArtifacts(out, messageId, result.artifacts, streamedArtifactIds);

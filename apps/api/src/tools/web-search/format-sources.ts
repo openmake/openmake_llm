@@ -8,6 +8,7 @@
  * @module mcp/web-search/format-sources
  */
 import type { SearchResult, SearchSourceRef } from './types';
+import { SOURCE_RELAY_HOSTS } from '../../config/source-relay-hosts';
 
 interface FormatSourcesOptions {
     /** 주입할 상위 결과 수 (0/미지정 = 무제한) */
@@ -33,7 +34,7 @@ interface FormatSourcesOptions {
     numberOffset?: number;
 }
 
-type SourceLike = Pick<SearchResult, 'title' | 'url' | 'snippet'> & Partial<Pick<SearchResult, 'source'>>;
+type SourceLike = Pick<SearchResult, 'title' | 'url' | 'snippet'> & Partial<Pick<SearchResult, 'source' | 'siteUrl'>>;
 
 /**
  * showSource 표시용 라벨 정규화 — source 가 도메인 형태가 아니면(searxng 같은 엔진
@@ -65,6 +66,25 @@ export function sourceRefDomain(url: string): string | undefined {
     return undefined;
 }
 
+/**
+ * 도메인 꼴 — 소문자 호스트 이름(점으로 나뉜 칸, 끝은 글자 TLD). 언론사 이름 글자(`조선일보`)·대문자가 섞인 이름(`Chosun.com`)은
+ * 아니다 — 저장된 옛 대화의 Google News 출처 `source` 엔 그런 이름이 들어 있다(#2287 전: 이름에 점이 있으면 이름 그대로).
+ * 웹 `lib/citations.ts`·iOS `ChatSourceItem` 의 같은 이름 정규식과 짝이다.
+ */
+const DOMAIN_SHAPE_RE = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,63}$/;
+
+/**
+ * 중계 주소의 원 출처 도메인 — 열리는 주소의 호스트(`sourceRefDomain`)가 중계 호스트(`SOURCE_RELAY_HOSTS` — Google News 리디렉션)이고
+ * 후보가 그 호스트와 다른 도메인 꼴이면 후보(앞 `www.` 제거), 아니면 undefined. #2287 의 "주소 호스트가 먼저" 규칙의 결정적 예외다.
+ * 서버는 provider 가 준 원 게시처 주소(`SearchResult.siteUrl`)의 호스트를, 웹 `sourceDomain`·iOS `ChatSourceItem.displayDomain` 은 저장·전송된
+ * `source` 를 후보로 같은 규칙을 쓴다.
+ */
+export function relayOriginDomain(urlHost: string | undefined, candidate: string | undefined): string | undefined {
+    if (!urlHost || !candidate || !SOURCE_RELAY_HOSTS.includes(urlHost) || !DOMAIN_SHAPE_RE.test(candidate)) return undefined;
+    const domain = candidate.replace(/^www\./, '');
+    return domain !== urlHost ? domain : undefined;
+}
+
 /** code point 기준 snippet 컷 — formatSearchSources 와 같은 규칙 */
 function capSnippet(snippet: string, maxSnippetChars: number, suffix: string): string {
     if (maxSnippetChars > 0 && [...snippet].length > maxSnippetChars) return [...snippet].slice(0, maxSnippetChars).join('') + suffix;
@@ -74,13 +94,16 @@ function capSnippet(snippet: string, maxSnippetChars: number, suffix: string): s
 /**
  * 구조화 출처(F19.4) — formatSearchSources 에 준 것과 **같은 결과 배열·maxResults·snippet 캡** 을 넘겨야 [N] 번호가 맞는다.
  * `source`(계약: 결과 도메인, 표시용)는 결과 주소의 도메인(`sourceRefDomain`)이고, 주소에 호스트가 없을 때만 provider 라벨이다.
+ * 예외: 주소가 중계 주소(Google News 리디렉션)이고 provider 가 원 게시처 주소(`siteUrl` — RSS `<source url>`)를 알려 줬으면 그 호스트(`relayOriginDomain`).
  * 라벨이 없는 결과(읽은 페이지)는 종전대로 `source` 를 싣지 않는다 — 표시 쪽이 주소에서 같은 규칙으로 뽑는다.
  */
 export function toSourceRefs(results: SourceLike[], opts: Pick<FormatSourcesOptions, 'maxResults' | 'maxSnippetChars' | 'snippetSuffix' | 'numberOffset'> = {}): SearchSourceRef[] {
     const { maxResults = 0, maxSnippetChars = 0, snippetSuffix = '', numberOffset = 0 } = opts;
     const limited = maxResults > 0 ? results.slice(0, maxResults) : results;
     return limited.map((r, i) => {
-        const source = r.source ? (sourceRefDomain(r.url) ?? displaySourceLabel(r.source, r.url)) : undefined;
+        const host = sourceRefDomain(r.url);
+        const origin = r.siteUrl ? relayOriginDomain(host, sourceRefDomain(r.siteUrl)) : undefined;
+        const source = origin ?? (r.source ? (host ?? displaySourceLabel(r.source, r.url)) : undefined);
         return { n: numberOffset + i + 1, title: r.title, url: r.url, snippet: capSnippet(r.snippet || '', maxSnippetChars, snippetSuffix), ...(source ? { source } : {}) };
     });
 }

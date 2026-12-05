@@ -104,6 +104,14 @@ function inSiteScope(host: string, scopes: readonly string[]): boolean {
     return scopes.some(d => host === d || host.endsWith(`.${d}`));
 }
 
+/** 결과가 `site:` 범위 안인가 — 결과 URL 또는 중계 주소의 원 게시처(siteUrl, Google News)가 범위 도메인(하위 포함)이다 */
+function resultInSiteScope(r: SearchResult, scopes: readonly string[]): boolean {
+    return [r.url, r.siteUrl].some((u) => {
+        const host = u ? resultHost(u) : '';
+        return host !== '' && inSiteScope(host, scopes);
+    });
+}
+
 /** 백과를 보장 포함할 만큼 주제와 맞는가 — 제목에 쿼리 단어가 있거나 본문이 쿼리 단어를 충분히 덮는다 */
 function isRelevantReference(terms: string[], result: SearchResult): boolean {
     if (terms.length === 0) return true;
@@ -259,15 +267,17 @@ export async function performWebSearch(query: string, options: { maxResults?: nu
     if (minTermRelevance > 0 && sortedResults.length < scored.length) {
         logger.info(`관련도 ${minTermRelevance} 미만 ${scored.length - sortedResults.length}개 제외`);
     }
-    // `site:` 로 범위를 지정한 검색은 범위 밖 백과 결과를 쓰지 않는다 — 결과로도, 아래 백과 보장 풀로도.
-    // site: 를 무시하는 provider 가 낸 백과 문서가, 결과가 적은 범위 검색에서는 상한에 걸리지 않고 그대로 남는다
-    // (2026-12-05 운영: `site:x.com cosmoshub …` 에 네이버 지식백과 "독립신문 1897년(영문)" — 단어 겹침만으로 섞였다).
+    // `site:` 로 범위를 지정한 검색은 범위 밖 결과를 쓰지 않는다 — 결과로도, 아래 백과 보장 풀로도.
+    // site: 를 무시하는 provider(네이버·다음 웹문서·백과)는 범위와 무관한 문서를 내고, 결과가 적은 범위 검색에서는 그것이
+    // 상한에 걸리지 않고 그대로 출처가 된다 — 백과(2026-12-05 운영 v1.162.4: `site:x.com cosmoshub …` 에 지식백과 "독립신문 1897년(영문)")와
+    // 웹문서(v1.162.9: `site:forum.cosmos.network …` 에 forum.astar.network·hyra.network 등 네이버 웹문서 7건) 모두.
+    // 범위는 연산자 의미대로 하위 도메인을 포함한다(`site:x.com` → help.x.com 은 범위 안).
     const siteScopes = extractSiteScopes(query);
     const scopedResults = siteScopes.length > 0
-        ? sortedResults.filter(r => !isReferenceResult(r) || inSiteScope(resultHost(r.url), siteScopes))
+        ? sortedResults.filter(r => resultInSiteScope(r, siteScopes))
         : sortedResults;
     if (scopedResults.length < sortedResults.length) {
-        logger.info(`site: 범위(${siteScopes.join(', ')}) 밖 백과 ${sortedResults.length - scopedResults.length}개 제외`);
+        logger.info(`site: 범위(${siteScopes.join(', ')}) 밖 ${sortedResults.length - scopedResults.length}개 제외`);
     }
     let ranked = applyPerDomainCap(
         scopedResults,

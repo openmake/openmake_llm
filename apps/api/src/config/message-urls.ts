@@ -1,6 +1,8 @@
 /**
  * 사용자 메시지 속 http(s) 주소 판정 — URL 사전 분석(`services/chat-service/attach-context`)과
- * 사전 웹 검색(`tools/web-search/build-search-context`)이 같은 판정을 쓴다(읽는 주소와 검색어에서 빼는 주소가 어긋나지 않게).
+ * 사전 웹 검색(`tools/web-search/build-search-context`)·오케스트레이터 검색 작업(`services/orchestrator/orchestrate`)·
+ * 채팅 도구 승인(`services/chat-service/external-tool-batch`)이 같은 판정을 쓴다(읽는 주소와 검색어에서 빼는 주소,
+ * 사용자가 준 주소로 보는 곳이 어긋나지 않게).
  *
  * @module config/message-urls
  */
@@ -9,7 +11,7 @@
  * 메시지 본문에서 http(s) URL 을 찾는 패턴.
  * 공백/꺾쇠/따옴표/대괄호 전까지를 URL 로 간주한다.
  * 닫는 괄호 ')' 는 URL 문자로 허용 — 위키피디아류 "..._(city)" 보존,
- * 마크다운 [텍스트](URL) 의 닫는 괄호는 attach-context 의 trimUrlEnd 가 짝 검사로 제거.
+ * 마크다운 [텍스트](URL) 의 닫는 괄호는 `trimUrlEnd` 가 짝 검사로 제거.
  *
  * 되추적 없음: 고정 접두(`http`·`s?`·`://`) 뒤에 한 문자 묶음의 탐욕 반복 하나뿐이고 그 뒤에 이어 맞출 것이 없어,
  * 시작 위치마다 상수 시간에 판정이 끝난다 — 긴 글에서도 선형.
@@ -20,5 +22,69 @@ export const MESSAGE_URL_PATTERN = /https?:\/\/[^\s<>"'\]]+/g;
 /**
  * 주소를 뺀 사전 검색어가 이보다 짧으면 사전 검색을 하지 않는다 — 주소만 있던 메시지("https://… 과 https://…")에서
  * 남은 조사 한 글자로 검색하지 않게. 값은 `cleanSearchQuery` 의 과잉 제거 판정(2자)과 같다.
+ * 오케스트레이터 검색 작업도 같은 하한으로 "주소를 빼면 검색할 말이 없다" 를 판정한다.
  */
 export const URL_STRIPPED_QUERY_MIN_CHARS = 2;
+
+/** URL 끝에 붙은 문장부호 (예: "...com." / "...com,") */
+const URL_TRAILING_PUNCT_PATTERN = /[.,;:!?]+$/;
+const OPEN_PAREN = /\(/g;
+const CLOSE_PAREN = /\)/g;
+
+/**
+ * 검색어 안에서 `site:` 연산자의 피연산자 자리 — 이 바로 뒤의 주소는 범위 지정이라 검색어에서 빼지 않는다
+ * (`site:https://forum.example.org topics` 는 범위 검색이다. 범위 판정은 search-orchestrator `extractSiteScopes`).
+ */
+export const SITE_OPERAND_TAIL = /(?:^|[\s(])site:\s*$/i;
+
+/** 주소 범위 판정용 정규화 — 앞의 `www.`·호스트 끝 점·경로 끝 슬래시 */
+const WWW_PREFIX = /^www\./;
+const HOST_TRAILING_DOT = /\.$/;
+const PATH_TRAILING_SLASHES = /\/+$/;
+
+/** PURE: 추출된 URL 끝의 문장부호와 짝이 맞지 않는 닫는 괄호를 제거한다. */
+export function trimUrlEnd(raw: string): string {
+    let url = raw.replace(URL_TRAILING_PUNCT_PATTERN, '');
+    // 괄호 짝 검사: 닫는 괄호가 여는 괄호보다 많을 때만 끝 ')' 제거 (균형 괄호는 URL 일부)
+    while (url.endsWith(')') &&
+        (url.match(OPEN_PAREN) || []).length < (url.match(CLOSE_PAREN) || []).length) {
+        url = url.slice(0, -1).replace(URL_TRAILING_PUNCT_PATTERN, '');
+    }
+    return url;
+}
+
+/** PURE: 메시지에 적힌 http(s) 주소 — 끝 문장부호·짝 없는 괄호를 떼고 중복을 뺀 것(적힌 순서). */
+export function messageUrls(message: string | undefined): string[] {
+    return [...new Set((message ?? '').match(MESSAGE_URL_PATTERN)?.map(trimUrlEnd) ?? [])];
+}
+
+/** 주소의 범위 — 호스트(소문자, `www.`·끝 점 제거, 기본이 아닌 포트 포함) + 경로(소문자, 끝 슬래시 제거 — 첫 화면은 빈 문자열). */
+interface UrlScope { host: string; path: string }
+
+function urlScopeOf(raw: string): UrlScope | null {
+    try {
+        const u = new URL(trimUrlEnd(raw.trim()));
+        if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+        const hostname = u.hostname.toLowerCase().replace(HOST_TRAILING_DOT, '').replace(WWW_PREFIX, '');
+        if (!hostname) return null;
+        return { host: u.port ? `${hostname}:${u.port}` : hostname, path: u.pathname.replace(PATH_TRAILING_SLASHES, '').toLowerCase() };
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * PURE: `url` 이 사용자가 이 메시지에 적은 주소이거나 그 아래 페이지인가 — 같은 호스트(정확히 같음, 하위 도메인은 다른 곳)이고
+ * 경로가 적은 주소의 경로와 같거나 그 아래다. 첫 화면 주소(`https://forum.example.org`)를 적었으면 그 호스트의 모든 페이지,
+ * `https://x.com/someone` 을 적었으면 `x.com/someone/…` 만이다(`x.com/other`·`help.x.com` 은 아니다). 쿼리·조각·스킴은 보지 않는다.
+ * 해석할 수 없는 주소는 false(보수 판정).
+ */
+export function isWithinMessageUrls(message: string | undefined, url: string): boolean {
+    const target = urlScopeOf(url);
+    if (!target) return false;
+    return messageUrls(message).some((given) => {
+        const scope = urlScopeOf(given);
+        return !!scope && scope.host === target.host
+            && (target.path === scope.path || target.path.startsWith(`${scope.path}/`));
+    });
+}

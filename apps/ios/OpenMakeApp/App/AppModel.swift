@@ -75,6 +75,8 @@ final class AppModel {
             configuration: .init(serverURL: AppConfig.serverURL),
             tokenStore: store)
         NotificationManager.shared.bind(client: self.client)
+        // 생성 이미지 등 소유자 전용 서버 미디어를 이 클라이언트의 로그인(Bearer)으로 받는다
+        ServerMediaLoader.shared.bind(client: self.client)
     }
 
     /// 앱 시작 시 저장된 세션 확인 (Keychain 토큰 → me)
@@ -116,6 +118,7 @@ final class AppModel {
 
     func login(email: String, password: String) async throws {
         let user = try await client.login(email: email, password: password)
+        ServerMediaLoader.shared.reset()
         authState = .loggedIn(user)
         await NotificationManager.shared.activate()
     }
@@ -123,12 +126,15 @@ final class AppModel {
     /// OAuth exchange code → 로그인 (축 2 계약 — `openmake://auth/callback?code=` 수신 후)
     func exchangeLogin(code: String) async throws {
         let user = try await client.exchange(code: code)
+        ServerMediaLoader.shared.reset()
         authState = .loggedIn(user)
         await NotificationManager.shared.activate()
     }
 
     func logout() async {
         await client.logout()
+        // 받아 둔 이미지는 메모리에만 있다 — 다음 계정에 보이지 않게 비운다
+        ServerMediaLoader.shared.reset()
         authState = .loggedOut
         modelCatalog = nil
         agents = []
