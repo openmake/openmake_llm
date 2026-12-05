@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.162.11](https://github.com/openmake/openmake_llm/compare/v1.162.10...v1.162.11) (2026-12-05)
+
+
+### 🐛 버그 수정
+
+* **api:** 요청 로그에 전체 경로를 남기고 리미터·파서 거절과 대화 삭제를 기록한다 ([a294db5](https://github.com/openmake/openmake_llm/commit/a294db5e4299c4f807b22244d0218d34f8d0d82d))
+* **chat-approval:** 이 답변의 검색 결과 주소를 그대로 읽는 페이지 읽기는 오염 문맥에서도 묻지 않는다 ([81b89c9](https://github.com/openmake/openmake_llm/commit/81b89c9365f4bc3d1762b5862484fbdf77cdcc0d))
+* **web:** 대화 삭제 실패 시 원인을 알리고 목록을 서버 기준으로 다시 받는다 ([36f676f](https://github.com/openmake/openmake_llm/commit/36f676f68b061421fae1d04a29374179290940f0))
+
 ## [1.162.10](https://github.com/openmake/openmake_llm/compare/v1.162.9...v1.162.10) (2026-12-05)
 
 
