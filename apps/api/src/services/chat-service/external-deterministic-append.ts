@@ -268,17 +268,19 @@ export function appendDeterministicBlocks(input: DeterministicAppendInput): stri
         // (2026-12-05 운영: 포럼을 extract_webpage 로 읽고 쓴 답 끝에, 인용이 없다는 이유로 가장 최근 web_search 의 X 도움말·
         // 백과 결과가 읽은 페이지와 함께 붙었다). 저장·전송하는 sources 배열은 그대로 둔다 — 웹 칩이 `sources[n - 1]` 로 찾는다.
         const readPageNums = [...new Set(toolSources.flat().filter((s) => s.readPage === true).map((s) => String(s.n)))];
-        // 인용이 없을 때 붙일 기본 목록 — 읽은 페이지가 있으면 그것만. 읽은 페이지도 없으면 종전 그대로(목록이 비지 않게):
-        // 도구 검색이 돈 턴은 가장 최근 검색의 상위 N건(모델이 마지막에 보고 쓴 근거),
-        // 도구 검색이 없던 턴은 번호표 전체(= 사전 주입 전체, 기존 동작). 사전 주입 없이 도구 검색만 돈 턴은
-        // 기본 목록이 없다 — 모델이 읽은 페이지를 `출처: A, B` 평문으로 직접 쓴 답에 검색 결과가 덧붙는 소음 방지.
+        // 인용이 없을 때 붙일 기본 목록 — 읽은 페이지가 있으면 사전 주입 여부와 상관없이 그것만(2026-12-05 운영 v1.162.7:
+        // 주소를 준 턴은 사전 검색을 건너뛰어 "사전 주입 없는 턴"이 됐고, 그 턴의 읽은 페이지 목록이 통째로 사라졌다).
+        // 읽은 페이지도 없으면 사전 주입 턴은 종전 그대로(목록이 비지 않게): 도구 검색이 돈 턴은 가장 최근 검색의 상위 N건
+        // (모델이 마지막에 보고 쓴 근거), 도구 검색이 없던 턴은 번호표 전체(= 사전 주입 전체, 기존 동작).
+        // 사전 주입 없이 도구 검색만 돈 턴은 목록이 없다 — 인용되지도 읽히지도 않은 검색 결과는 근거가 아니다
+        // (모델이 읽은 페이지를 `출처: A, B` 평문으로 직접 쓴 답에 검색 결과가 덧붙는 소음 방지. 직접 쓴 섹션은 위 alreadyHasSources 가 거른다).
         // 1건짜리 목록은 검색으로 치지 않는다(종전 판정 — 읽은 페이지는 위 readPage 로 따로 고른다) — 최근 검색 뒤의 것을 덧붙인다.
         const lastSearchIdx = toolSources.map((list) => list.length > 1).lastIndexOf(true);
         const lastToolSearch = lastSearchIdx >= 0 ? toolSources[lastSearchIdx] : undefined;
-        const defaultNums = !hasInjectedSources
-            ? []
-            : readPageNums.length > 0
-                ? readPageNums
+        const defaultNums = readPageNums.length > 0
+            ? readPageNums
+            : !hasInjectedSources
+                ? []
                 : [
                     ...(lastToolSearch
                         ? (WEB_SEARCH_INJECTION.MAX_RESULTS > 0 ? lastToolSearch.slice(0, WEB_SEARCH_INJECTION.MAX_RESULTS) : lastToolSearch).map((s) => String(s.n))
