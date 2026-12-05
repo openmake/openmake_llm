@@ -64,6 +64,13 @@ jest.mock('../../data/repositories/artifact-execution-repository', () => ({
     ArtifactExecutionRepository: class { deleteOlderThan = async () => 0; },
 }));
 jest.mock('../../monitoring/gate-report', () => ({ startGateReportScheduler: () => setInterval(() => undefined, HOUR) }));
+/** 메시지 이미지 고아 스윕 — 회차마다 끝을 시험이 정한다(겹침·종료 신호를 본다) */
+const mockSweepRuns: Array<{ signal?: AbortSignal; finish: () => void }> = [];
+jest.mock('../../data/message-images', () => ({
+    sweepOrphanMessageImages: jest.fn((_now: number, opts: { signal?: AbortSignal } = {}) => new Promise<{ removedDirs: number; removedFiles: number }>((resolve) => {
+        mockSweepRuns.push({ signal: opts.signal, finish: () => resolve({ removedDirs: 0, removedFiles: 0 }) });
+    })),
+}));
 jest.mock('../../agents/learning', () => ({
     getAgentLearningSystem: () => ({ hydrateFromDb: async () => undefined, runSelfImprovementCycle: async () => ({ suggestions: 0, improvedAgents: [] }) }),
 }));
@@ -121,5 +128,42 @@ describe('startAllSchedulers — 루프 생존 유예는 등록 시각부터(#14
         Object.assign(mockAgentTaskLimits, { LEASE_ENABLED: true, WATCHDOG_ENABLED: true });
         const r = getBackgroundLiveness(Date.now() + HOUR);
         for (const l of ['lease_sweep', 'watchdog'] as const) expect(r.loops[l]).toMatchObject({ enabled: true, lastRunAt: null, ok: true });
+    });
+});
+
+describe('메시지 이미지 고아 스윕 — 겹쳐 돌지 않고, 종료 때 돌던 회차에 중단을 알린다', () => {
+    const flush = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
+    beforeEach(() => { mockSweepRuns.length = 0; });
+    afterEach(() => { stopAllSchedulers(); jest.restoreAllMocks(); });
+
+    test('앞 회차가 끝나기 전의 주기 발화는 건너뛰고, stopAllSchedulers 는 돌던 회차의 signal 을 중단하며 그 뒤 발화는 시작하지 않는다', async () => {
+        const { CLEANUP_INTERVALS } = jest.requireActual('../../config/timeouts');
+        const setIntervalSpy = jest.spyOn(global, 'setInterval');
+        await startAllSchedulers();
+        expect(mockSweepRuns).toHaveLength(1); // 부팅 1회
+        const maintenance = setIntervalSpy.mock.calls
+            .filter(([, ms]) => ms === CLEANUP_INTERVALS.MAINTENANCE_SWEEP_MS)
+            .map(([fn]) => fn as () => void);
+        const fireAll = () => { for (const fn of maintenance) fn(); };
+
+        fireAll(); // 부팅 회차가 아직 돈다 — 새 회차를 열지 않는다
+        await flush();
+        expect(mockSweepRuns).toHaveLength(1);
+
+        mockSweepRuns[0].finish();
+        await flush();
+        fireAll();
+        await flush();
+        expect(mockSweepRuns).toHaveLength(2);
+        const running = mockSweepRuns[1];
+        expect(running.signal?.aborted).toBe(false);
+
+        stopAllSchedulers();
+        expect(running.signal?.aborted).toBe(true);
+        running.finish();
+        await flush();
+        fireAll(); // 타이머를 멈춘 뒤 남은 발화가 와도 시작하지 않는다
+        await flush();
+        expect(mockSweepRuns).toHaveLength(2);
     });
 });
