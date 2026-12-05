@@ -43,6 +43,12 @@ describe('담는 순서와 범위', () => {
         expect(select(files, '../bin/run.py 와 c.sh 를 실행한다.', { path: 'plug/commands/a.md', root: 'plug/', fromCommand: true }).picks).toEqual(['../bin/run.py', 'c.sh', '../bin/lib.py']);
     });
 
+    it('확장자 없는 스크립트 옆의 파일도 담는다 — 스크립트 폴더에 있을 때만', () => {
+        const files = same(['skills/other/SKILL.md', 'skills/other/scripts/sdd-workspace', 'skills/other/scripts/sdd-repo', 'skills/other/scripts/task-brief', 'docs/LICENSE', 'docs/a.md']);
+        expect(select(files, '`../other/scripts/sdd-workspace` 를 실행하고 ../../docs/LICENSE 를 따른다.').picks)
+            .toEqual(['../other/scripts/sdd-workspace', '../../docs/LICENSE', '../other/scripts/sdd-repo', '../other/scripts/task-brief']);
+    });
+
     it('저장소 루트의 스킬은 폴더를 저장소와 함께 쓴다 — 본문이 말하는 것만', () => {
         const files = same(['SKILL.md', 'scripts/release.sh', 'references/a.md', 'assets/b.md', 'src/c.ts']);
         const root = { path: 'SKILL.md' };

@@ -6,7 +6,7 @@ import { mkdtemp, mkdir, writeFile, readFile, symlink, rm, stat, chmod, readdir 
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { execFile } from 'child_process';
-import { writeFileAtomicNoFollow, ATOMIC_WRITE_TMP_PREFIX } from '../sandbox-host-write';
+import { writeFileAtomicNoFollow, writeFileNoFollow, ATOMIC_WRITE_TMP_PREFIX } from '../sandbox-host-write';
 import { buildWriteArgs } from '../sandbox-docker-cli';
 import { TaskSandbox } from '../sandbox';
 import { getTaskSandboxConfig } from '../../../config/task-sandbox';
@@ -100,6 +100,57 @@ describe('buildWriteArgs atomic (컨테이너 쓰기)', () => {
         expect(await readFile(p, 'utf8')).toBe('v2\n');
         expect((await stat(p)).mode & 0o777).toBe(0o644);
         expect(await leftovers(base)).toEqual([]);
+    });
+});
+
+describe('실행 권한을 주어 쓰기', () => {
+    const mode = async (p: string) => (await stat(p)).mode & 0o777;
+
+    it('호스트 쓰기 — 두 방식 모두 0755, 있던 파일에도', async () => {
+        for (const [name, write] of [['plain', writeFileNoFollow], ['atomic', writeFileAtomicNoFollow]] as const) {
+            const p = join(base, name);
+            await write(p, '#!/bin/sh\n');
+            expect(await mode(p)).toBe(0o644);
+            await write(p, '#!/bin/sh\n', { executable: true });
+            expect(await mode(p)).toBe(0o755);
+        }
+    });
+
+    it('컨테이너 쓰기 — 스크립트를 실제 sh 로 돌리면 0755, 있던 0644 파일에도', async () => {
+        for (const atomic of [false, true]) {
+            const dir = join(base, `c ${atomic}`);
+            const p = join(dir, 'run;me');
+            const write = (content: string, executable: boolean) => new Promise<void>((resolve, reject) => {
+                const child = execFile('sh', ['-c', buildWriteArgs('c', 'x', { atomic, executable })[5], 'sh', p], (err) => (err ? reject(err) : resolve()));
+                child.stdin?.end(content);
+            });
+            await write('#!/bin/sh\n', true);
+            expect(await readFile(p, 'utf8')).toBe('#!/bin/sh\n');
+            expect(await mode(p)).toBe(0o755);
+            await chmod(p, 0o644);
+            await write('#!/bin/sh\necho 2\n', true);
+            expect(await readFile(p, 'utf8')).toBe('#!/bin/sh\necho 2\n');
+            expect(await mode(p)).toBe(0o755);
+            expect(await leftovers(dir)).toEqual([]);
+        }
+    });
+
+    it('실행 권한을 주지 않는 컨테이너 쓰기는 종전 스크립트 그대로다', () => {
+        for (const atomic of [false, true]) {
+            expect(buildWriteArgs('c', 'x', { atomic, executable: false })).toEqual(buildWriteArgs('c', 'x', { atomic }));
+            expect(buildWriteArgs('c', 'x', { atomic })[5]).not.toContain('755');
+        }
+    });
+
+    it('TaskSandbox.writeFile 이 옵션을 넘긴다 — 호스트 쓰기 두 방식 모두', async () => {
+        for (const atomicWrite of [false, true]) {
+            const sb = new TaskSandbox(`aw-exec-${atomicWrite}`, { ...getTaskSandboxConfig(), workspaceRoot: join(base, 'ws-exec'), atomicWrite });
+            await mkdir(sb.hostWorkdir, { recursive: true });
+            await sb.writeFile('scripts/run', '#!/bin/sh\n', { executable: true });
+            await sb.writeFile('scripts/plain', '#!/bin/sh\n');
+            expect(await mode(join(sb.hostWorkdir, 'scripts/run'))).toBe(0o755);
+            expect(await mode(join(sb.hostWorkdir, 'scripts/plain'))).toBe(0o644);
+        }
     });
 });
 

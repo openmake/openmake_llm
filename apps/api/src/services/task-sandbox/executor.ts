@@ -123,8 +123,8 @@ export interface TaskExecutor {
     /** 로컬 기기 유실 신호(원격 실행기만 구현) — 읽으면 지워진다. 기기 대기 주차 판단용(agent-task/device-wait). */
     consumeDeviceLoss?(): import('../local-bridge/device-errors').DeviceLoss | null;
 
-    /** workspace 상대경로에 파일 쓰기 — 경로 가드 + 디스크 쿼터 적용. */
-    writeFile(relPath: string, content: string | Buffer): Promise<void>;
+    /** workspace 상대경로에 파일 쓰기 — 경로 가드 + 디스크 쿼터 적용. executable 은 서버 샌드박스만 따른다. */
+    writeFile(relPath: string, content: string | Buffer, opts?: { executable?: boolean }): Promise<void>;
 
     /** 호스트 파일을 workspace 로 복사(대용량 첨부 — Buffer 미적재 스트리밍). */
     importFile(relPath: string, srcAbsPath: string): Promise<void>;
