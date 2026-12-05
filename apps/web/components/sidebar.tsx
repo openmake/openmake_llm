@@ -32,16 +32,7 @@ import { ThemeToggle } from "./theme-toggle";
 import { ActivityStatus } from "./activity-status";
 import { cn } from "@/lib/utils";
 import { useEnabledWebAddons } from "@/addons/registry";
-import { conversationsQueryKey } from "@/lib/conversations-query";
-
-interface SessionRow {
-  id?: string;
-  sessionId?: string;
-  title?: string;
-  name?: string;
-  updatedAt?: string;
-  createdAt?: string;
-}
+import { conversationsQueryKey, type ConversationRow } from "@/lib/conversations-query";
 
 /** OpenWork형 날짜 그룹 — 최근 대화를 시간대별로 묶어 밀도 있게 표시. */
 type SessionGroupKey = "today" | "yesterday" | "previous7Days" | "older";
@@ -167,12 +158,12 @@ export function Sidebar() {
   };
 
   // 최근 대화 — /api/chat/conversations ({data:{sessions:[]}}). 실패/빈이면 목록 숨김.
-  const { data: sessions = [] } = useQuery<SessionRow[]>({
+  const { data: sessions = [] } = useQuery<ConversationRow[]>({
     queryKey: conversationsQueryKey(user?.id),
     queryFn: async () => {
       // excludeHidden=true — 프로젝트(Knowledge)에 연결된 대화는 최근 대화 목록에서 빼고 프로젝트 섹션에만 둔다.
       // 서버 측 필터라 페이지가 짧아지지 않는다. /history 는 이 플래그 없이 호출해 전부 보여준다.
-      const res = await ApiClient.get<ApiSuccess<{ sessions?: SessionRow[] }>>(
+      const res = await ApiClient.get<ApiSuccess<{ sessions?: ConversationRow[] }>>(
         appendAnonSessionId("/api/chat/conversations?excludeHidden=true"),
       );
       return res?.data?.sessions ?? [];

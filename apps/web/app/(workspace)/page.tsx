@@ -7,6 +7,7 @@ import { ArtifactToggle } from "@/components/chat/artifact-toggle";
 import { ConversationShareButton } from "@/components/chat/conversation-share-button";
 import { ChatContextBanners } from "@/components/chat/chat-context-banners";
 import { ChatScrollArea } from "@/components/chat/chat-scroll-area";
+import { ChatHeaderTitle } from "@/components/chat/chat-header-title";
 
 export default async function ChatPage() {
   const t = await getTranslations();
@@ -15,7 +16,7 @@ export default async function ChatPage() {
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-14 items-center justify-between border-b border-border px-5">
           <div className="min-w-0">
-            <h1 className="truncate text-sm font-semibold text-fg">{t("sidebar.newChat")}</h1>
+            <ChatHeaderTitle />
             <p className="truncate text-xs text-faint">{t("nav.items.chat")}</p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
