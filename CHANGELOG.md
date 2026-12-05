@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.162.7](https://github.com/openmake/openmake_llm/compare/v1.162.6...v1.162.7) (2026-12-05)
+
+
+### 🐛 버그 수정
+
+* **ios:** TestFlight 스크립트가 서버 주소를 필수로 받아 빌드 설정으로 넘긴다 ([68ad804](https://github.com/openmake/openmake_llm/commit/68ad8047b75dc932238816329efcb93c030bc80a))
+
 ## [1.162.6](https://github.com/openmake/openmake_llm/compare/v1.162.5...v1.162.6) (2026-12-05)
 
 
