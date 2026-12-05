@@ -416,7 +416,11 @@ export class ChatRequestHandler {
         const responseTime = endTime - startTime;
 
         // 6·6.5 Artifacts 후처리·유령 placeholder 가드 — request-artifacts.ts
-        const { cleanedResponse, extractedArtifacts } = await persistResponseArtifacts(response, currentSessionId, userContext);
+        // 문서형 아티팩트의 인용은 이 턴의 출처(clientMessageId 로 모은 것)로 저장 전에 링크로 푼다 — 목록 라벨은 답변 언어
+        const { cleanedResponse, extractedArtifacts } = await persistResponseArtifacts(response, currentSessionId, userContext, {
+            clientMessageId: params.clientMessageId,
+            language: summaryLanguage,
+        });
 
         // 7. AI 응답 저장 — placeholder 적용된 cleanedResponse 사용
         void summarySession.startFinal(); // 안전망: 응답 토큰 없이 종료된 경우에도 최종 요약

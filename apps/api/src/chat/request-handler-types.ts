@@ -248,8 +248,10 @@ export interface ChatResult {
      * - 명시적 `<artifact>` 태그 → 그대로 변환
      * - Fallback: 긴 (≥15줄) code fence → 자동 artifact 변환 (Qwen instruction-follow 실패 대응)
      * ws-handler 가 done 직전 WS 이벤트로 발행 → 클라이언트 패널 자동 오픈.
+     * `rewritten` = 서버가 저장 전에 본문을 고쳐(인용 → 출처 링크, chat/artifact-citations) 스트리밍된 본문과 다르다 —
+     * ws-handler 가 이미 스트리밍한 아티팩트라도 저장본으로 다시 보낸다. 내부 신호라 REST·OpenAI 호환 응답에는 싣지 않는다.
      */
-    artifacts?: Array<{ id: string; kind: string; title: string; lang: string | null; version: number; content: string }>;
+    artifacts?: Array<{ id: string; kind: string; title: string; lang: string | null; version: number; content: string; rewritten?: true }>;
     /** 이번 턴에 delegate_agent_task 로 위임한 백그라운드 작업 — REST 응답 message.agent_tasks (없으면 생략) */
     agentTasks?: Array<{ id: string; goal: string; status: 'created' | 'duplicate' }>;
 }
