@@ -1,4 +1,6 @@
-import { capPromptImages } from '../prompt-image-cap';
+import { capPromptImages, resolvePromptImageCap } from '../prompt-image-cap';
+import { LLM_PROMPT_IMAGE_LIMITS } from '../../config/runtime-limits';
+import { resetModelProfileCache } from '../../config/model-profiles';
 import type { ChatMessage } from '../types';
 
 const img = (n: number): string[] => Array.from({ length: n }, (_, i) => `img${i}`);
@@ -51,5 +53,33 @@ describe('capPromptImages', () => {
     it('cap <= 0 이면 비활성', () => {
         const msgs: ChatMessage[] = [{ role: 'user', content: 'a', images: img(30) }];
         expect(capPromptImages(msgs, 0).messages).toBe(msgs);
+    });
+});
+
+describe('resolvePromptImageCap — wire 변환과 이력 이미지 예산(chat/history-stored-images)이 같은 값을 쓴다', () => {
+    const prev = { cap: process.env.LLM_PROMPT_IMAGE_CAP, profiles: process.env.LLM_MODEL_PROFILES_JSON };
+    const restore = (k: 'LLM_PROMPT_IMAGE_CAP' | 'LLM_MODEL_PROFILES_JSON', v: string | undefined) => { if (v === undefined) delete process.env[k]; else process.env[k] = v; };
+    afterEach(() => {
+        restore('LLM_PROMPT_IMAGE_CAP', prev.cap);
+        restore('LLM_MODEL_PROFILES_JSON', prev.profiles);
+        resetModelProfileCache();
+    });
+
+    it('모델 프로필의 maxPromptImages 가 있으면 그 값, 없으면 전역 기본값', () => {
+        delete process.env.LLM_PROMPT_IMAGE_CAP;
+        process.env.LLM_MODEL_PROFILES_JSON = JSON.stringify({ 'cap-test-model': { maxPromptImages: 3 } });
+        resetModelProfileCache();
+        expect(resolvePromptImageCap('cap-test-model-v1')).toBe(3);
+        expect(resolvePromptImageCap('no-profile-model')).toBe(LLM_PROMPT_IMAGE_LIMITS.MAX_PER_REQUEST);
+        expect(resolvePromptImageCap(undefined)).toBe(LLM_PROMPT_IMAGE_LIMITS.MAX_PER_REQUEST);
+    });
+
+    it('env LLM_PROMPT_IMAGE_CAP 을 명시하면 프로필보다 우선한다', () => {
+        jest.isolateModules(() => {
+            process.env.LLM_PROMPT_IMAGE_CAP = '5';
+            process.env.LLM_MODEL_PROFILES_JSON = JSON.stringify({ 'cap-test-model': { maxPromptImages: 3 } });
+            const isolated = require('../prompt-image-cap') as typeof import('../prompt-image-cap');
+            expect(isolated.resolvePromptImageCap('cap-test-model-v1')).toBe(5);
+        });
     });
 });

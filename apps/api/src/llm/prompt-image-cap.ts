@@ -14,9 +14,23 @@
  * @module llm/prompt-image-cap
  */
 import type { ChatMessage } from './types';
+import { LLM_PROMPT_IMAGE_LIMITS } from '../config/runtime-limits';
+import { resolveModelProfile } from '../config/model-profiles';
 import { createLogger } from '../utils/logger';
 
 const log = createLogger('PromptImageCap');
+
+/**
+ * 요청당 프롬프트 이미지 상한 — 서빙 설정과 짝이라 모델 프로필이 적었으면 그 값(`maxPromptImages`), 아니면 전역 기본값.
+ * 운영자가 env `LLM_PROMPT_IMAGE_CAP` 을 명시했으면 그 값이 이긴다(서빙 설정을 임시로 바꾼 경우의 즉시 대응 수단).
+ * wire 변환(llm/openai-request toOpenAIMessages)과 이력 이미지를 싣는 쪽(chat/history-stored-images)이 같은 값을 쓴다.
+ * 0 이하면 상한 없음(capPromptImages 와 같은 뜻).
+ */
+export function resolvePromptImageCap(modelId?: string): number {
+    return process.env.LLM_PROMPT_IMAGE_CAP
+        ? LLM_PROMPT_IMAGE_LIMITS.MAX_PER_REQUEST
+        : (resolveModelProfile(modelId).maxPromptImages ?? LLM_PROMPT_IMAGE_LIMITS.MAX_PER_REQUEST);
+}
 
 /** wire 변환이 이미지를 싣는 역할 — toOpenAIMessages 와 동일 조건 유지 */
 function carriesImages(m: ChatMessage): boolean {

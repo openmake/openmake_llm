@@ -3,6 +3,7 @@
  */
 import {
     countInlineImages, exportMessageImageRefs, isStoredMessageImageUrl, messageImageUrl, messageImageUrls, parseMessageImageRefs,
+    parseStoredMessageImageUrl,
 } from '../message-image-refs';
 
 const FILE = `${'a'.repeat(32)}.png`;
@@ -53,5 +54,20 @@ describe('parseMessageImageRefs·messageImageUrls·exportMessageImageRefs', () =
         const out = exportMessageImageRefs('s', 3, [ref()]);
         expect(out).toEqual([{ url: '/api/chat/sessions/s/messages/3/images/0', mime: 'image/png', sizeBytes: 10, sha256: 'f'.repeat(64) }]);
         expect(JSON.stringify(out)).not.toContain(FILE);
+    });
+});
+
+describe('parseStoredMessageImageUrl', () => {
+    it('messageImageUrl 이 만든 경로를 자리(세션·메시지·장)로 되돌린다 — 인코딩한 세션 id 도', () => {
+        expect(parseStoredMessageImageUrl(messageImageUrl('s-1', 42, 3))).toEqual({ sessionId: 's-1', messageId: 42, index: 3 });
+        expect(parseStoredMessageImageUrl(messageImageUrl('a b', 7, 0))).toEqual({ sessionId: 'a b', messageId: 7, index: 0 });
+    });
+
+    it('경로가 아니거나 성분이 틀리면 null', () => {
+        for (const v of [
+            undefined, 42, 'data:image/png;base64,AAAA', '/api/chat/sessions/s/messages/1/images/0?x=1',
+            '/api/chat/sessions/s/messages/x/images/0', '/api/chat/sessions/%E0%A4%A/messages/1/images/0',
+            `/api/chat/sessions/s/messages/${'9'.repeat(20)}/images/0`,
+        ]) expect(parseStoredMessageImageUrl(v)).toBeNull();
     });
 });

@@ -6,24 +6,28 @@
  * - 조회 응답: 같은 출처 경로(`messageImageUrl`) — routes/chat-message-images 가 세션 접근 검사(소유자·관리자) 뒤 내려준다.
  * - 정리: 대화 삭제·전체 삭제·보존 정리·소유자별 상한 축출(data/conversation-sessions)과 계정 삭제(data/user-manager)가 디렉토리를
  *   바로 지우고, 그 밖의 경로(CASCADE·실패한 정리)는 고아 스윕(`sweepOrphanMessageImages`)이 뒤처리한다.
- * - 모델에 다시 싣지 않는다: 다시 연 대화의 이미지(같은 출처 경로)는 요청 history·images 로 돌아와도 버린다(chat/inbound-images) —
- *   멀티턴 이력의 이미지 동작은 종전 그대로다.
+ * - 이력으로 다시 싣기: 다시 연 대화에서 이어 물으면 요청 history 의 같은 출처 경로를 요청 세션의 것만 이 파일에서 읽어 data URL 로
+ *   바꾼다(`loadStoredMessageImages` ← chat/history-stored-images, 이미지 총량 상한 안에서). 현재 턴 images 로 온 경로는 버린다.
  *
  * @module data/message-images
  */
+import * as fs from 'node:fs';
 import { getPool } from './models/unified-database';
 import { CHAT_MESSAGE_IMAGES, FILE_ATTACH_LIMITS } from '../config/runtime-limits';
 import { createLogger } from '../utils/logger';
+import { sniffRasterImageMime } from '../utils/image-mime';
 import { decideSessionImageDirSweep, type MessageImageRef, parseMessageImageRefs } from './message-image-refs';
 import {
     decodeStorableImage,
     linkSessionImageFiles,
     listImageFilesOlderThan,
     listSessionImageDirs,
+    maxStoredImageBytes,
     removeEmptyOwnerDirs,
     removeSessionImageDir,
     removeSessionImageFiles,
     removeUserImageDir,
+    resolveSessionImageFile,
     sessionImageDir,
     writeSessionImageFiles,
     type DecodedImage,
@@ -78,6 +82,40 @@ export async function getMessageImageRef(sessionId: string, messageId: number, i
     );
     if (!r.rows[0]) return null;
     return parseMessageImageRefs(r.rows[0].images)[index] ?? null;
+}
+
+/**
+ * 한 세션의 저장 이미지 여러 장을 data URL 로 읽는다 — 다시 연 대화의 이력 이미지를 모델에 다시 싣는 쪽(chat/history-stored-images)이 쓴다.
+ * 세션 접근 검사는 호출자 몫이다(요청 세션 — chat/request-persistence ensureSession 을 지난 것만 넘긴다).
+ * 메시지가 그 세션 것이 아니거나 자리에 저장된 장이 없거나 파일이 없거나 디렉토리 밖이면 그 장은 빠진다. 읽은 바이트는 저장 때와 같은
+ * 기준(크기 상한·바이트로 확인한 래스터 형식)으로 다시 확인한다. 결과 키는 `${messageId}:${index}`. 던진다(DB 실패 등 — 호출자가 잡는다).
+ */
+export async function loadStoredMessageImages(sessionId: string, addresses: ReadonlyArray<{ messageId: number; index: number }>): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    if (addresses.length === 0) return out;
+    const pool = getPool();
+    const owner = (await pool.query<{ user_id: string | null }>('SELECT user_id FROM conversation_sessions WHERE id = $1', [sessionId])).rows[0]?.user_id;
+    if (!sessionImageDir(owner, sessionId)) return out;
+    const messageIds = [...new Set(addresses.map((a) => a.messageId))];
+    const rows = (await pool.query<{ id: number; images: unknown }>(
+        'SELECT id, images FROM conversation_messages WHERE session_id = $1 AND id = ANY($2::int[]) AND images IS NOT NULL',
+        [sessionId, messageIds],
+    )).rows;
+    const refsByMessage = new Map(rows.map((r) => [Number(r.id), parseMessageImageRefs(r.images)]));
+    const max = maxStoredImageBytes();
+    await Promise.all(addresses.map(async ({ messageId, index }) => {
+        const ref = refsByMessage.get(messageId)?.[index];
+        const file = ref ? resolveSessionImageFile(owner, sessionId, ref.file) : null;
+        if (!file) return;
+        try {
+            const bytes = await fs.promises.readFile(file);
+            const mime = bytes.length > 0 && bytes.length <= max ? sniffRasterImageMime(bytes) : null;
+            if (mime && CHAT_MESSAGE_IMAGES.STORABLE_TYPES[mime]) out.set(`${messageId}:${index}`, `data:${mime};base64,${bytes.toString('base64')}`);
+        } catch (err) {
+            logger.warn(`저장 이미지를 읽지 못함 — 그 장은 빼고 진행 (session=${sessionId} message=${messageId}): ${errText(err)}`);
+        }
+    }));
+    return out;
 }
 
 /** 지운 세션들의 이미지 디렉토리를 지운다 — 던지지 않는다(실패는 로그, 고아 스윕이 뒤처리) */

@@ -279,7 +279,7 @@
               "content"
             ]
           },
-          "description": "images: 이전 턴의 이미지(data URL) — 멀티턴 vision 용, 요청 전체 이미지 수는 images 와 합쳐 MAX_IMAGES 이하"
+          "description": "images: 이전 턴의 이미지(data URL, 또는 다시 연 대화의 저장 이미지 경로 — 서버가 요청 세션의 것만 읽어 싣는다) — 멀티턴 vision 용, 요청 전체 data URL 수는 images 와 합쳐 MAX_IMAGES 이하(경로는 세지 않는다)"
         },
         "sessionId": {
           "type": [
