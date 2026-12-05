@@ -304,7 +304,11 @@ router.post('/structured', optionalApiKey, optionalAuth, chatRateLimiter, asyncH
     // 출력 언어: 명시적 선호(userLanguage) 우선, 없으면 메시지 내용으로 감지.
     // (WS 채팅 경로와 동일 정책 — 브라우저 로케일에 의존하지 않아 en-* 브라우저의
     //  한국어 사용자가 영어 답변을 받던 비대칭을 제거.)
-    const userLanguage: string = req.body.userLanguage || detectLanguage(message).language;
+    // 문자열이 아닌 값(숫자·객체·배열)은 선호 없음 — 종전엔 구조화 합성의 toLowerCase 에서 500 이었다.
+    // 문자열은 종전대로 그대로 쓴다: 지원 목록 밖 변형(ko-KR·KO·en-US)도 지금 구조화 답변 언어(ko/en)를 정하므로
+    // 지원 언어 정규화(normalizeLanguagePreference)로 바꾸면 그 요청의 답변 언어가 달라진다.
+    const rawUserLanguage: unknown = req.body.userLanguage;
+    const userLanguage: string = (typeof rawUserLanguage === 'string' && rawUserLanguage) || detectLanguage(message).language;
 
     // 사용자 중단(abort) — 클라이언트가 fetch 를 취소해 응답 전에 연결이 닫히면 upstream LLM 호출도 끊는다.
     const abortSignal = abortOnClientDisconnect(res);
