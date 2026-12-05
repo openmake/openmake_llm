@@ -429,7 +429,9 @@ export function useCompareLane(lane: CompareLaneId): CompareLane {
           break;
         case "error": {
           if (visible) {
-            const errMsg = wsErrorText(data, tRef.current("unknownError"));
+            const errMsg = wsErrorText(data, tRef.current("unknownError"), (message, seconds) =>
+              tRef.current("withRetryAfter", { message, seconds }),
+            );
             const text = tRef.current("error", { message: errMsg });
             patchLastAssistant((m) => ({
               ...m,
