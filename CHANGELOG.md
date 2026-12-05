@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.162.2](https://github.com/openmake/openmake_llm/compare/v1.162.1...v1.162.2) (2026-12-05)
+
+
+### 🐛 버그 수정
+
+* **artifact-viewer:** 뷰어 캐시 키를 고정 버전에 맞추고 업데이트 시 변경된 컨테이너 설정을 적용한다 ([#2246](https://github.com/openmake/openmake_llm/issues/2246)) ([48f40b8](https://github.com/openmake/openmake_llm/commit/48f40b84ca67a6dfc2326c964363105501653406))
+* **artifact-viewer:** 뷰어 캐시 키를 고정 버전에 맞추고 업데이트 시 변경된 컨테이너 설정을 적용한다 ([#2246](https://github.com/openmake/openmake_llm/issues/2246)) ([761dd77](https://github.com/openmake/openmake_llm/commit/761dd77dfec3052202e411b86f0a1d2866de9e98))
+* **chat:** 대화 이미지 정리 작업의 삭제 조건을 검증하고 서비스 종료 시 실행 중인 회차를 중단한다 ([#2244](https://github.com/openmake/openmake_llm/issues/2244)) ([48f40b8](https://github.com/openmake/openmake_llm/commit/48f40b84ca67a6dfc2326c964363105501653406))
+* **chat:** 대화 이미지 정리 작업의 삭제 조건을 검증하고 서비스 종료 시 실행 중인 회차를 중단한다 ([#2244](https://github.com/openmake/openmake_llm/issues/2244)) ([761dd77](https://github.com/openmake/openmake_llm/commit/761dd77dfec3052202e411b86f0a1d2866de9e98))
+* **web:** 웹소켓 오류의 재시도 안내를 화면 언어에 맞게 표시한다 ([#2248](https://github.com/openmake/openmake_llm/issues/2248)) ([48f40b8](https://github.com/openmake/openmake_llm/commit/48f40b84ca67a6dfc2326c964363105501653406))
+* **web:** 웹소켓 오류의 재시도 안내를 화면 언어에 맞게 표시한다 ([#2248](https://github.com/openmake/openmake_llm/issues/2248)) ([761dd77](https://github.com/openmake/openmake_llm/commit/761dd77dfec3052202e411b86f0a1d2866de9e98))
+
 ## [1.162.1](https://github.com/openmake/openmake_llm/compare/v1.162.0...v1.162.1) (2026-12-05)
 
 
