@@ -5,7 +5,8 @@
 # 가짜 xcodebuild 는 받은 인자를 기록하고, archive 면 빌드 설정 인자 OPENMAKE_SERVER_URL=… 을 Info.plist 에
 # 펼친 것처럼 아카이브를 만든다(FAKE_DROP_SETTING=1 이면 값이 안 들어간 빌드를 흉내 낸다).
 # 스크립트가 PlistBuddy 로 아카이브를 확인하므로 macOS 에서만 돈다.
-# 끝에서는 업로드 검증이 보는 앱 설정(pbxproj 의 iPad 화면 방향 선언·개인정보 매니페스트 사유)도 고정한다.
+# 끝에서는 업로드 검증이 보는 앱 설정(pbxproj 의 화면 방향 선언 — iPad 네 방향·iPhone 세로, 수출 규정 선언,
+# 개인정보 매니페스트의 사유·수집 데이터 종류)도 고정한다.
 #   bash apps/ios/scripts/archive-testflight.test.sh
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -112,12 +113,35 @@ eq "pbxproj → 설정마다 iPad 방향 선언" "$(printf '%s\n' "$IPAD_ORIENT"
 for o in Portrait PortraitUpsideDown LandscapeLeft LandscapeRight; do
     eq "pbxproj → iPad 방향 UIInterfaceOrientation$o (설정마다)" "$(printf '%s\n' "$IPAD_ORIENT" | grep -cE "[\" ]UIInterfaceOrientation${o}[\" ]")" "$APP_CONFIGS"
 done
+# iPhone 은 세로 고정이다(→ UISupportedInterfaceOrientations~iphone). 로그인·모델 비교 화면 등이 가로 레이아웃을
+# 갖추지 않아 세로 하나만 선언한다 — 가로를 다시 열려면 그 화면들부터 가로에 맞춘다.
+IPHONE_ORIENT="$(grep -E '^[[:space:]]*INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = ' "$PBX")"
+eq "pbxproj → 설정마다 iPhone 방향 선언" "$(printf '%s\n' "$IPHONE_ORIENT" | grep -c .)" "$APP_CONFIGS"
+eq "pbxproj → iPhone 은 세로만(UIInterfaceOrientationPortrait 하나, 설정마다)" "$(printf '%s\n' "$IPHONE_ORIENT" | grep -cE '= "?UIInterfaceOrientationPortrait"?;$')" "$APP_CONFIGS"
+# 수출 규정 — OS 가 제공하는 면제 암호화(HTTPS·Keychain)만 쓴다고 선언해 업로드마다 묻지 않게 한다
+# (→ ITSAppUsesNonExemptEncryption = false). 암호화 코드를 새로 넣으면 이 선언이 여전히 맞는지 다시 판단한다.
+eq "pbxproj → 수출 규정 ITSAppUsesNonExemptEncryption = NO (설정마다)" "$(grep -cE '^[[:space:]]*INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;' "$PBX")" "$APP_CONFIGS"
 # 사유를 밝혀야 하는 API — 앱 코드가 UserDefaults(@AppStorage 포함)를 쓰면 개인정보 매니페스트에 사유가 있어야 한다
 # (없으면 App Store Connect 가 올린 빌드를 처리 단계에서 받지 않는다, ITMS-91053).
 if grep -rqE '@AppStorage|UserDefaults[.(]' --include='*.swift' "$HERE/../OpenMakeApp" "$HERE/../Packages/OpenMakeKit/Sources"; then
     # plutil 의 JSON 은 한 줄이라 두 grep 이 같은 문서에서 카테고리와 사유를 함께 찾는다
     ok "개인정보 매니페스트 → UserDefaults 사유 CA92.1" 'plutil -convert json -o - "$HERE/../OpenMakeApp/PrivacyInfo.xcprivacy" 2>/dev/null | grep -F "\"NSPrivacyAccessedAPICategoryUserDefaults\"" | grep -qF "\"CA92.1\""'
 fi
+# 수집 데이터 — 앱이 서버로 보내는 기능이 있으면 매니페스트에 그 종류가 있어야 한다(App Store Connect '앱 개인정보'
+# 답변과 짝이다). 기능을 새로 붙이면(영상 첨부·원격 푸시 등) 매니페스트와 답변을 함께 고친다.
+MANIFEST_JSON="$(plutil -convert json -o - "$HERE/../OpenMakeApp/PrivacyInfo.xcprivacy" 2>/dev/null)"
+collects() { printf '%s' "$MANIFEST_JSON" | grep -qF "\"NSPrivacyCollectedDataType\":\"NSPrivacyCollectedDataType$1\""; }
+app_uses() { grep -rqE "$1" --include='*.swift' "$HERE/../OpenMakeApp" "$HERE/../Packages/OpenMakeKit/Sources"; }
+if app_uses 'func login\(email:'; then
+    ok "개인정보 매니페스트 → 이메일 로그인 → 이메일 주소" 'collects EmailAddress'
+    ok "개인정보 매니페스트 → 계정 로그인 → 사용자 ID" 'collects UserID'
+fi
+if app_uses 'WsChatRequest\('; then ok "개인정보 매니페스트 → 채팅 본문 → 그 밖의 사용자 콘텐츠" 'collects OtherUserContent'; fi
+if app_uses 'PhotosPicker\(|UIImagePickerController\('; then ok "개인정보 매니페스트 → 사진 첨부 → 사진·영상" 'collects PhotosorVideos'; fi
+# 위치 첨부는 위도·경도를 소수점 그대로 보낸다 — Apple 기준(소수 셋째 자리 이상) 정밀 위치
+if app_uses 'CLLocationManager\('; then ok "개인정보 매니페스트 → 위치 첨부 → 정밀 위치" 'collects PreciseLocation'; fi
+# NSPrivacyTracking=false 와 맞게, 추적에 쓰는 수집 항목이 없어야 한다
+ok "개인정보 매니페스트 → 추적에 쓰는 수집 항목 없음" '[[ -n "$MANIFEST_JSON" ]] && ! printf "%s" "$MANIFEST_JSON" | grep -qF "\"NSPrivacyCollectedDataTypeTracking\":true"'
 
 printf '\narchive-testflight.test: %d passed, %d failed (bash %s)\n' "$PASS" "$FAIL" "$BASH_VERSION"
 [[ $FAIL -eq 0 ]]
