@@ -7,6 +7,15 @@
 
 * **ios:** 개인정보 매니페스트에 UserDefaults 사유를 선언한다 ([99264b8](https://github.com/openmake/openmake_llm/commit/99264b82a15347449ab786884ed1b0a270b92bd5))
 
+### 📝 이 판 다음(1.162.10)에 실리는 변경
+
+자동 노트에서 빠지는 커밋이다(1.162.9 릴리스 커밋보다 먼저 만들어져 release-please 가 건너뛴다). 코드는 1.162.10 에 들어 있다.
+
+* **ios:** iPhone 화면 방향을 세로 하나로 고정한다 ([251053d](https://github.com/openmake/openmake_llm/commit/251053d5f)) — [#2285](https://github.com/openmake/openmake_llm/pull/2285)
+* **ios:** 수출 규정 선언(면제 암호화만 사용)을 넣어 업로드마다 묻지 않게 한다 ([93f36b2](https://github.com/openmake/openmake_llm/commit/93f36b262)) — [#2285](https://github.com/openmake/openmake_llm/pull/2285)
+* **ios:** 개인정보 매니페스트에 수집 데이터 종류를 밝힌다 ([ba0b66c](https://github.com/openmake/openmake_llm/commit/ba0b66cba)) — [#2285](https://github.com/openmake/openmake_llm/pull/2285)
+* **chat:** 인용 출처의 표시 도메인을 실제 열리는 주소에서 뽑는다 ([dc21378](https://github.com/openmake/openmake_llm/commit/dc2137846)) — [#2287](https://github.com/openmake/openmake_llm/pull/2287)
+
 ## [1.162.8](https://github.com/openmake/openmake_llm/compare/v1.162.7...v1.162.8) (2026-12-05)
 
 

@@ -11,6 +11,7 @@
  * @module mcp/web-search/query-cleaner
  */
 import { stripSlashEnvelope } from '../../chat/slash-command';
+import { MESSAGE_URL_PATTERN, SITE_OPERAND_TAIL } from '../../config/message-urls';
 
 /** 제거 대상 대화체 지시 문구 패턴 (한국어 중심). 보수적으로만 — 핵심 명사는 보존. */
 const INSTRUCTION_NOISE: readonly RegExp[] = [
@@ -52,14 +53,37 @@ export function cleanSearchQuery(raw: string): string {
     // 슬래시 스킬 확장 봉투를 먼저 벗긴다 — 호출부가 원문을 넘기는 것이 1차 방어선이지만,
     // 새더라도 스킬 프롬프트 수천 자가 검색어가 되지 않도록 여기서 한 번 더 막는다.
     const original = stripSlashEnvelope((raw || '').trim());
-    let q = original;
+    const q = stripInstructionNoise(original);
+    return q.length >= 2 ? q : original;
+}
+
+/**
+ * 대화체 지시 문구를 걷어낸 나머지 — `cleanSearchQuery` 와 같은 제거이되 과잉 제거 안전망(원문 반환)이 없다.
+ * "검색할 말이 남았는가" 를 판정할 때 쓴다(빈 문자열이면 지시뿐이었다).
+ */
+export function stripInstructionNoise(raw: string): string {
+    let q = (raw || '').trim();
     for (const re of INSTRUCTION_NOISE) q = q.replace(re, ' ');
-    q = q
+    return q
         .replace(/\s+/g, ' ')
         .replace(/^[\s.?!,]+/g, '')
         .replace(/[\s.?!,]+$/g, '')
         .trim();
-    return q.length >= 2 ? q : original;
+}
+
+/**
+ * 검색어에서 http(s) 주소를 뺀다 — 주소 문자열은 검색 엔진에 낱말로 풀려 무관한 문서를 부른다(2026-12-05 운영: Planner 가
+ * 포럼 글 주소 자체를 검색어로 써 Daum 웹문서가 표준·단위 문서 10건을 냈다). `site:` 연산자의 피연산자로 쓴 주소는
+ * 범위 지정이라 남긴다. 공백은 하나로 접고, 뺀 주소 수를 함께 돌려준다(0 이면 검색어 그대로).
+ */
+export function withoutUrls(query: string): { query: string; removed: number } {
+    let removed = 0;
+    const stripped = (query || '').replace(MESSAGE_URL_PATTERN, (url: string, offset: number, whole: string) => {
+        if (SITE_OPERAND_TAIL.test(whole.slice(0, offset))) return url;
+        removed++;
+        return ' ';
+    });
+    return { query: stripped.replace(/\s+/g, ' ').trim(), removed };
 }
 
 /** 계획기 지시문 앞머리의 영어 검색 동사구 — "Search (the web|in English) for"·"Find the"·"Look up" */

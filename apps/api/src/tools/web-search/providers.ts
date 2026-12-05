@@ -238,13 +238,16 @@ export async function searchGoogleNews(query: string, language: string = 'en', s
                 const sourcePlainMatch = sourceCdataMatch ? null : itemContent.match(/<source[^>]*>([\s\S]*?)<\/source>/i);
                 const rawSource = sourceCdataMatch?.[1] || sourcePlainMatch?.[1] || 'news.google.com';
                 const source = decodeXmlEntities(rawSource).replace(/<[^>]+>/g, '').trim() || 'news.google.com';
+                // 원 게시처 주소 — 기사 링크는 news.google.com 중계 주소라 site: 범위 판정은 이 주소로 한다
+                const siteUrl = decodeXmlEntities(WEB_SEARCH_TOOL_LIMITS.GOOGLE_NEWS_SOURCE_URL_ATTR.exec(itemContent)?.[1] ?? '').trim();
 
                 if (title && /^https?:\/\//i.test(link)) {
                     results.push({
                         title,
                         url: link,
                         snippet: `출처: ${source}`,
-                        source
+                        source,
+                        ...(/^https?:\/\//i.test(siteUrl) ? { siteUrl } : {}),
                     });
                     count++;
                 }
