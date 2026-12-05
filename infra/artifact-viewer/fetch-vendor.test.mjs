@@ -1,6 +1,6 @@
 // fetch-vendor.sh — 뷰어 라이브러리를 판·sha256 으로 고정해 data/vendor 에 받는다. 'omk env update' 가 배포마다 부르므로
 // ① 이미 고정 판이면 받지 않고 ② 받지 못하거나 내용이 다르면 그 파일은 있던 것을 두고 ③ bootstrap.js 는 그래도 저장소에
-// 맞추고 ④ --check 는 받지도 쓰지도 않는다. 네트워크는 쓰지 않는다 — curl 은 PATH 앞에 둔 가짜다.
+// 맞추고(라이브러리 캐시 키 ?v= 를 채워서) ④ --check 는 받지도 쓰지도 않는다. 네트워크는 쓰지 않는다 — curl 은 PATH 앞에 둔 가짜다.
 // 고정 sha256 은 실제 라이브러리 바이트 없이는 맞출 수 없으므로, 동작 시험은 스크립트 사본의 *_SHA256 값만 가짜 내용의
 // sha256 으로 바꿔 돌린다(그 밖의 줄은 원본 그대로). 실제 고정 값으로는 받는 주소와 실패 경로를 본다.
 import { test } from 'node:test';
@@ -11,12 +11,12 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { JSDOM, requestInterceptor } from 'jsdom';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const SCRIPT = readFileSync(join(HERE, 'fetch-vendor.sh'), 'utf8');
 const BOOTSTRAP = join(HERE, 'vendor/bootstrap.js');
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
-const fileSha = (file) => sha256(readFileSync(file));
 
 // 스크립트의 고정 값(NAME="…")과 받는 줄(pinned <파일> "<주소>" "$<SHA 변수>")을 읽는다.
 const VARS = Object.fromEntries([...SCRIPT.matchAll(/^([A-Z_]+_(?:VERSION|SHA256))="([^"]*)"/gm)].map((m) => [m[1], m[2]]));
@@ -27,6 +27,16 @@ const PINS = [...SCRIPT.matchAll(/^pinned\s+(\S+)\s+"([^"]+)"\s+"\$([A-Z0-9_]+)"
   url: template.replace(/\$([A-Z0-9_]+)/g, (_, name) => VARS[name] ?? `<${name} 없음>`),
 }));
 const fake = (url) => `fake:${url}`;
+
+// vendor 에 있어야 할 bootstrap.js — 저장소 파일의 /*@vendor-v@*/ 자리에 "파일":"sha256 앞 12자" 를 고정 목록 순서로 채운 것.
+// shas: 파일 → 그 파일 내용의 sha256 (vendor 에 없는 파일은 빼고 넘긴다)
+const VKEY_LEN = 12;
+const PLACEHOLDER = '/*@vendor-v@*/';
+function renderedBootstrap(shas) {
+  const keys = PINS.filter((p) => shas[p.file]).map((p) => `"${p.file}":"${shas[p.file].slice(0, VKEY_LEN)}"`).join(',');
+  return readFileSync(BOOTSTRAP, 'utf8').replace(PLACEHOLDER, keys);
+}
+const fakeShas = () => Object.fromEntries(PINS.map((p) => [p.file, sha256(fake(p.url))]));
 
 // curl 대신: 받은 주소를 적고, FAKE_FAIL 이 든 주소는 exit 22, FAKE_WRONG 이 든 주소는 다른 내용, 그 밖은 "fake:<주소>".
 function fakeCurlDir() {
@@ -79,6 +89,14 @@ function withTmp(fn) {
     rmSync(dir, { recursive: true, force: true });
   }
 }
+async function withTmpAsync(fn) {
+  const dir = mkdtempSync(join(tmpdir(), 'viewer-vendor-'));
+  try {
+    return await fn(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 test('bootstrap.js 가 부르는 라이브러리는 전부 정확한 판·sha256 으로 고정돼 있다', () => {
   const loaded = [...readFileSync(BOOTSTRAP, 'utf8').matchAll(/load\("\/vendor\/([^"]+)"\)/g)].map((m) => m[1]);
@@ -98,6 +116,9 @@ test('bootstrap.js 가 부르는 라이브러리는 전부 정확한 판·sha256
   // 확인 없이 받는 길이 없어야 한다 — curl 은 pinned() 안의 한 곳뿐이다.
   const curls = SCRIPT.split('\n').filter((line) => !/^\s*#/.test(line) && /\bcurl\s/.test(line));
   assert.equal(curls.length, 1, curls.join('\n'));
+  // 캐시 키 자리는 하나 — fetch-vendor.sh 가 채우는 곳이다. 키 길이는 스크립트와 시험이 같다.
+  assert.equal(readFileSync(BOOTSTRAP, 'utf8').split(PLACEHOLDER).length - 1, 1, `bootstrap.js 에 ${PLACEHOLDER} 가 꼭 하나 있어야 한다`);
+  assert.match(SCRIPT, new RegExp(`^VKEY_LEN=${VKEY_LEN}$`, 'm'));
 });
 
 test('실제 고정 값: 고정한 주소에서만 받고, 내용이 다르면 있던 파일을 두고 실패하되 bootstrap.js 는 맞춘다', () => withTmp((data) => {
@@ -112,7 +133,9 @@ test('실제 고정 값: 고정한 주소에서만 받고, 내용이 다르면 �
   for (const pin of PINS) assert.match(r.stderr, new RegExp(`${pin.file.replace(/\./g, '\\.')} 의 sha256 이 다릅니다`));
   assert.match(r.stderr, /vendor 준비 실패/);
   assert.equal(readFileSync(join(vendor, 'mermaid.min.js'), 'utf8'), 'old mermaid', '있던 mermaid.min.js 를 덮었다');
-  assert.equal(fileSha(join(vendor, 'bootstrap.js')), fileSha(BOOTSTRAP), '라이브러리 실패로 bootstrap.js 를 맞추지 않았다');
+  // 캐시 키는 실제로 남은 파일의 것 — 받지 못한 고정 판의 sha256 을 쓰면 옛 내용이 새 키로 브라우저에 캐시된다. 없는 파일은 키도 없다.
+  assert.equal(readFileSync(join(vendor, 'bootstrap.js'), 'utf8'), renderedBootstrap({ 'mermaid.min.js': sha256('old mermaid') }),
+    '라이브러리 실패로 bootstrap.js 를 맞추지 않았거나, 남은 파일과 다른 캐시 키를 적었다');
   assert.deepEqual(readdirSync(vendor).sort(), ['bootstrap.js', 'mermaid.min.js'], '확인하지 못한 파일이 생겼다');
 }));
 
@@ -125,13 +148,14 @@ test('이미 고정 판이면 받지 않고, --check 는 받지도 쓰지도 않
   assert.equal(first.status, 0, first.stderr);
   assert.deepEqual(first.urls, PINS.map((p) => p.url));
   for (const pin of PINS) assert.equal(readFileSync(join(vendor, pin.file), 'utf8'), fake(pin.url));
-  assert.equal(fileSha(join(vendor, 'bootstrap.js')), fileSha(BOOTSTRAP));
+  assert.equal(readFileSync(join(vendor, 'bootstrap.js'), 'utf8'), renderedBootstrap(fakeShas()));
   assert.match(first.stdout, new RegExp(`받음 ${PINS.length} · 그대로 0`));
 
   const second = run(script, data);
   assert.equal(second.status, 0, second.stderr);
   assert.deepEqual(second.urls, [], '고정 판이 그대로인데 다시 받았다');
   assert.match(second.stdout, new RegExp(`받음 0 · 그대로 ${PINS.length}`));
+  assert.match(second.stdout, /= bootstrap\.js/, '같은 판인데 bootstrap.js 를 다시 썼다');
 
   const before = snapshot(vendor);
   const check = run(script, data, { args: ['--check'] });
@@ -149,12 +173,90 @@ test('이미 고정 판이면 받지 않고, --check 는 받지도 쓰지도 않
   assert.match(drift.stderr, /babel\.min\.js 이 고정 판이 아닙니다/);
   assert.match(drift.stderr, /bootstrap\.js 가 저장소의 것과 다릅니다/);
   assert.equal(readFileSync(join(vendor, 'babel.min.js'), 'utf8'), 'tampered', '--check 가 파일을 고쳤다');
+  assert.equal(readFileSync(join(vendor, 'bootstrap.js'), 'utf8'), 'old bootstrap', '--check 가 bootstrap.js 를 고쳤다');
 
   const repair = run(script, data);
   assert.equal(repair.status, 0, repair.stderr);
   assert.deepEqual(repair.urls, [babel.url]);
   assert.equal(readFileSync(join(vendor, 'babel.min.js'), 'utf8'), fake(babel.url));
-  assert.equal(fileSha(join(vendor, 'bootstrap.js')), fileSha(BOOTSTRAP));
+  assert.equal(readFileSync(join(vendor, 'bootstrap.js'), 'utf8'), renderedBootstrap(fakeShas()));
+
+  // 저장소 그대로(캐시 키를 채우지 않은) bootstrap.js 는 고정 판과 다른 것으로 본다.
+  copyFileSync(BOOTSTRAP, join(vendor, 'bootstrap.js'));
+  const raw = run(script, data, { args: ['--check'] });
+  assert.equal(raw.status, 1);
+  assert.match(raw.stderr, /bootstrap\.js 가 저장소의 것과 다릅니다/);
+}));
+
+test('라이브러리 판을 올리면 저장소 bootstrap.js 가 그대로여도 vendor 의 bootstrap.js(캐시 키)가 바뀐다', () => withTmp((dir) => {
+  const script = fakePinnedCopy(join(dir, 'av'));
+  const data = join(dir, 'data');
+  const vendor = join(data, 'vendor');
+  assert.equal(run(script, data).status, 0);
+  const before = readFileSync(join(vendor, 'bootstrap.js'), 'utf8');
+
+  // mermaid 판만 올린 사본 — 주소가 바뀌어 가짜 내용(과 그 sha256)도 바뀐다. bootstrap.js 는 같은 저장소 파일이다.
+  const mermaid = PINS.find((p) => p.file === 'mermaid.min.js');
+  const nextUrl = mermaid.url.replace(`@${VARS.MERMAID_VERSION}/`, '@99.0.0/');
+  const text = readFileSync(script, 'utf8')
+    .replace(/^MERMAID_VERSION="[^"]*"/m, 'MERMAID_VERSION="99.0.0"')
+    .replace(/^MERMAID_SHA256="[0-9a-f]{64}"/m, `MERMAID_SHA256="${sha256(fake(nextUrl))}"`);
+  writeFileSync(script, text);
+
+  const bumped = run(script, data);
+  assert.equal(bumped.status, 0, bumped.stderr);
+  assert.deepEqual(bumped.urls, [nextUrl], '올린 판만 받아야 한다');
+  assert.match(bumped.stdout, /→ bootstrap\.js/);
+  const after = readFileSync(join(vendor, 'bootstrap.js'), 'utf8');
+  assert.notEqual(after, before, '라이브러리 판이 바뀌었는데 bootstrap.js 가 그대로다 — 브라우저가 옛 판을 7일 캐시한다');
+  assert.equal(after, renderedBootstrap({ ...fakeShas(), 'mermaid.min.js': sha256(fake(nextUrl)) }));
+}));
+
+// 브라우저에서: vendor 의 bootstrap.js 는 라이브러리를 ?v=<그 파일 sha256 앞 12자> 로 부르고, 저장소 그대로면 ?v= 없이 부른다.
+// /vendor 는 nginx 대신 파일로 답하고 그 밖의 요청은 404(밖으로 나가지 않는다). marked 는 받은 주소만 보면 되므로 작은 대역이다.
+async function requestedLibraryUrls(bootstrapFile) {
+  const requested = [];
+  const island = JSON.stringify({ kind: 'markdown', lang: null, content: '# 제목' });
+  const dom = new JSDOM(`<!doctype html><html><head></head><body>
+<div id="__av_root"></div>
+<script type="application/json" id="__av_data">${island}</script>
+<script src="/vendor/bootstrap.js?v=test"></script>
+</body></html>`, {
+    url: 'https://viewer.test/a/pub-1/',
+    runScripts: 'dangerously',
+    resources: {
+      interceptors: [requestInterceptor((request) => {
+        const url = new URL(request.url);
+        if (url.pathname === '/vendor/bootstrap.js') {
+          return new Response(readFileSync(bootstrapFile), { headers: { 'Content-Type': 'application/javascript' } });
+        }
+        if (url.pathname.startsWith('/vendor/')) {
+          requested.push(`${url.pathname}${url.search}`);
+          return new Response('window.marked = { parse: function (s) { return "<p>" + s + "</p>"; } };',
+            { headers: { 'Content-Type': 'application/javascript' } });
+        }
+        return new Response('', { status: 404 });
+      })],
+    },
+  });
+  try {
+    const root = dom.window.document.getElementById('__av_root');
+    for (let i = 0; i < 200 && !root.querySelector('.av-md'); i++) await new Promise((r) => setTimeout(r, 10));
+    assert.ok(root.querySelector('.av-md'), `markdown 이 그려지지 않았다: ${root.innerHTML || '(빈 화면)'}`);
+    return requested;
+  } finally {
+    dom.window.close();
+  }
+}
+
+test('브라우저는 vendor 의 bootstrap.js 가 채운 캐시 키로 라이브러리를 부른다', () => withTmpAsync(async (dir) => {
+  const script = fakePinnedCopy(join(dir, 'av'));
+  const data = join(dir, 'data');
+  assert.equal(run(script, data).status, 0);
+  const marked = PINS.find((p) => p.file === 'marked.min.js');
+  assert.deepEqual(await requestedLibraryUrls(join(data, 'vendor', 'bootstrap.js')),
+    [`/vendor/marked.min.js?v=${sha256(fake(marked.url)).slice(0, VKEY_LEN)}`]);
+  assert.deepEqual(await requestedLibraryUrls(BOOTSTRAP), ['/vendor/marked.min.js'], '캐시 키가 없으면 ?v= 없이 불러야 한다');
 }));
 
 test('받지 못하거나 내용이 다른 파일만 있던 것을 두고, 나머지와 bootstrap.js 는 맞춘 뒤 실패한다', () => withTmp((dir) => {
@@ -175,6 +277,11 @@ test('받지 못하거나 내용이 다른 파일만 있던 것을 두고, 나�
     const kept = pin.file === 'babel.min.js' || pin.file === 'mermaid.min.js';
     assert.equal(readFileSync(join(vendor, pin.file), 'utf8'), kept ? `old:${pin.file}` : fake(pin.url), pin.file);
   }
-  assert.equal(fileSha(join(vendor, 'bootstrap.js')), fileSha(BOOTSTRAP));
+  // 있던 것을 둔 두 파일은 그 파일의 sha256 으로, 나머지는 받은 고정 판의 sha256 으로 캐시 키를 채운다.
+  assert.equal(readFileSync(join(vendor, 'bootstrap.js'), 'utf8'), renderedBootstrap({
+    ...fakeShas(),
+    'babel.min.js': sha256('old:babel.min.js'),
+    'mermaid.min.js': sha256('old:mermaid.min.js'),
+  }));
   assert.deepEqual(leftovers(vendor), [], '받다 만 파일이 남았다');
 }));

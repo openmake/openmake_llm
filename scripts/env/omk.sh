@@ -1954,8 +1954,9 @@ viewer_ensure() { # $1=llm dir
     dotenv_ensure "$envf" ARTIFACT_VIEWER_SIGNING_KEY "$(gen_secret)"
     log_ok "artifact-viewer → $origin"
 }
-# 'omk env update' — 뷰어 환경은 배포마다 vendor 를 새 소스에 맞춘다. bootstrap.js 는 백엔드 BOOTSTRAP_VERSION(?v=) 과
-# 짝이고 라이브러리는 fetch-vendor.sh 의 고정 판이다 — 이미 맞으면 받지 않는다(네트워크 없음). 뷰어 환경은 API 가 :52416 이고
+# 'omk env update' — 뷰어 환경은 배포마다 vendor 를 새 소스에 맞춘다. 라이브러리는 fetch-vendor.sh 의 고정 판이고
+# bootstrap.js 는 저장소 파일에 그 캐시 키(?v=)를 채운 것이다 — 이미 맞으면 받지 않는다(네트워크 없음). 백엔드는 게시할 때
+# 서빙 중인 bootstrap.js 의 sha256 으로 그 주소의 ?v= 를 만든다. 뷰어 환경은 API 가 :52416 이고
 #   OMK_ARTIFACT_VIEWER=1          --artifact-viewer 로 설치한 환경(viewer_ensure 와 같은 판정) — vendor 가 없으면 만든다
 #   ARTIFACT_VIEWER_ENABLED=true   omk 밖에서 뷰어를 띄운 환경(운영 등) — <data>/vendor 가 이미 있을 때만. 없으면 뷰어가
 #                                  다른 경로를 쓰거나 없는 것이므로 새로 깔지 않고 경고만 한다.

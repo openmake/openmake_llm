@@ -10,9 +10,9 @@ publish 된 artifact 를 **self-contained HTML** 로 export → **별도 오리�
 |---|---|
 | `docker-compose.yml` | 하드닝 nginx(`read_only`/`cap_drop`/`no-new-privileges`), `:8088` 노출, data 디렉토리 read-only 서빙 |
 | `nginx.conf` | strict CSP 헤더(frame-ancestors 등) + `/a/<pubId>/` auth_request + `/vendor/` 공개 |
-| `vendor/bootstrap.js` | 데이터 아일랜드 → 종류별 렌더 (svg/mermaid/chart/react/markdown/csv/code) |
+| `vendor/bootstrap.js` | 데이터 아일랜드 → 종류별 렌더 (svg/mermaid/chart/react/markdown/csv/code). 라이브러리 캐시 키 자리(`/*@vendor-v@*/`)는 fetch-vendor.sh 가 채운다 |
 | `fetch-vendor.sh` | 라이브러리(mermaid/chart/react/babel/marked) + bootstrap 을 `data/vendor` 에 준비 — 라이브러리는 전부 판·sha256 고정, 이미 맞으면 받지 않음, `--check` 는 확인만 |
-| `fetch-vendor.test.mjs` | 고정 목록이 bootstrap.js 가 부르는 파일과 같은지, 맞으면 받지 않는지, 실패 때 있던 파일을 두고 bootstrap.js 는 맞추는지 (`npm run test:infra`) |
+| `fetch-vendor.test.mjs` | 고정 목록이 bootstrap.js 가 부르는 파일과 같은지, 맞으면 받지 않는지, 실패 때 있던 파일을 두고 bootstrap.js 는 맞추는지, 캐시 키(`?v=`)가 남은 파일의 sha256 에서 나오는지 (`npm run test:infra`) |
 | `viewer-markdown.test.mjs` | 고정한 marked 로 markdown 을 그려 `~~두 개~~` 만 취소선인지, marked 고정 판·sha256 이 devDependency 와 맞는지 확인 (`npm run test:infra`) |
 
 페이지별 `script-src`(해시 / `'self'` / react `'unsafe-eval'`)는 각 `index.html` 의 `<meta>` CSP 가
@@ -39,7 +39,7 @@ ARTIFACT_VIEWER_SIGNING_KEY=<운영 랜덤키>              # 미설정 시 JWT_
 
 # 1) 라이브러리 + bootstrap 준비 (1회 / 업데이트 시 — 고정 판이 이미 있으면 받지 않는다)
 bash infra/artifact-viewer/fetch-vendor.sh
-# 확인만 (받지도 쓰지도 않는다 — 고정 판·저장소 bootstrap.js 와 다르면 exit 1)
+# 확인만 (받지도 쓰지도 않는다 — 고정 판·저장소 bootstrap.js(캐시 키를 채운 것)와 다르면 exit 1)
 bash infra/artifact-viewer/fetch-vendor.sh --check
 
 # 2) nginx 뷰어 컨테이너 기동
@@ -55,7 +55,7 @@ curl -s -o /dev/null -w "%{http_code}\n" http://localhost:8088/vendor/bootstrap.
 ```
 
 `omk env update` 는 뷰어 환경에서 배포 뒤 1) 을 돌려 vendor 를 새 소스에 맞춘다 — 고정 판이 그대로면 받지 않고
-(네트워크 없음) bootstrap.js 만 저장소와 맞춘다. 뷰어 환경은 API 가 `:52416`(기본 인스턴스)이고 `.env` 가 다음 중 하나다.
+(네트워크 없음) bootstrap.js 만 저장소(+ 캐시 키)와 맞춘다. 뷰어 환경은 API 가 `:52416`(기본 인스턴스)이고 `.env` 가 다음 중 하나다.
 
 | `.env` | 뷰어 | vendor 폴더가 없으면 |
 |---|---|---|
@@ -67,13 +67,24 @@ curl -s -o /dev/null -w "%{http_code}\n" http://localhost:8088/vendor/bootstrap.
 경고에 나온 명령을 한 번 돌리면 그다음 update 부터 맞춘다. 받지 못하면 경고만 하고 갱신을 계속한다(그 라이브러리는
 있던 파일이 남는다 — 경고에 나온 명령으로 다시 돌린다). 컨테이너는 데이터 디렉토리를 그대로 읽으므로 재기동은 필요
 없다. omk 밖(직접 `git pull` 등)으로 올린 환경은 1) 을 직접 다시 실행한다.
-bootstrap.js 를 고칠 때는 백엔드 `artifact-viewer-service.ts` 의 `BOOTSTRAP_VERSION` 도 올린다.
 
 라이브러리는 `fetch-vendor.sh` 의 `*_VERSION`·`*_SHA256` 으로 고정한다. 올릴 때는 주소의 판과 sha256(npm 패키지 안
 그 파일의 sha256 — jsDelivr 가 만들어 주는 `.min.js` 처럼 패키지에 없는 파일은 쓰지 않는다)을 함께 바꾸고
-`npm run test:infra` 로 확인한다. `/vendor/*.js` 는 판 없는 이름이라 이미 본 브라우저에는 7일 캐시가 끝나야 새 판이
-닿는다. marked 는 루트 `package.json` 의 `devDependencies.marked` 도 같은 판으로 바꾼다(16 부터 패키지 루트의
+`npm run test:infra` 로 확인한다. marked 는 루트 `package.json` 의 `devDependencies.marked` 도 같은 판으로 바꾼다(16 부터 패키지 루트의
 `marked.min.js` 가 없어 경로도 바뀐다).
+
+`/vendor` 는 7일 캐시(`nginx.conf`)라 주소에 캐시 키(`?v=`)를 붙여 내용이 바뀌면 바로 새로 받게 한다. 손으로 올리는
+번호는 없다.
+
+- 라이브러리: `fetch-vendor.sh` 가 vendor 로 옮긴 `bootstrap.js` 의 `/*@vendor-v@*/` 자리에 `"파일":"sha256 앞 12자"` 를
+  채운다 — vendor 에 실제로 남은 파일의 값이라, 판을 올려 새 파일을 받으면 키가 바뀌고 받지 못해 옛 파일이 남으면 옛
+  키 그대로다(옛 내용이 새 키로 캐시되지 않는다). bootstrap.js 는 `/vendor/<파일>?v=<키>` 로 부른다.
+- bootstrap.js: 백엔드(`artifact-viewer-service.ts`)가 게시할 때 **지금 서빙 중인** `<데이터>/vendor/bootstrap.js` 의
+  sha256 앞 12자를 `?v=` 로 적는다. 그래서 bootstrap.js 를 고치거나 라이브러리 판을 올리면(위 키가 바뀌어 파일이
+  바뀐다) 새로 게시하는 페이지는 바로 새 렌더러와 새 라이브러리를 받는다. vendor 가 없으면 `?v=` 없이 적는다.
+- **이미 게시된 페이지**: `index.html` 은 게시·재게시·(최신 노출이면) 새 버전 저장 때만 다시 만든다. 그 밖의 페이지는
+  적힌 옛 주소(`bootstrap.js?v=7` 같은)로 지금의 bootstrap.js 를 받으므로, 그 주소를 이미 캐시한 브라우저에는 캐시가
+  끝난 뒤(받은 때부터 최대 7일) 새 렌더러·새 라이브러리가 닿는다. 캐시하지 않은 브라우저는 바로 받는다.
 
 Docker 엔진을 옮긴 뒤에는 `docker inspect openmake-artifact-viewer` 의 `/srv`
 마운트 원본이 백엔드의 `ARTIFACT_VIEWER_DATA_DIR` 과 같은지 확인한다. 미설정 시
