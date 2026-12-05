@@ -15,7 +15,7 @@ import { tryRenderReportBlock } from './report-block';
 import { stripMissingGeneratedLinks } from './generated-link-guard';
 import { basename } from 'path';
 import { getToolRuntime } from '../../runtime-ports/tool-runtime';
-import { WEB_SEARCH_TEMPLATES, getLocalizedTemplate } from '../../sockets/ws-chat-locales';
+import { WEB_SEARCH_TEMPLATES, getLocalizedTemplate, sourceListItem } from '../../sockets/ws-chat-locales';
 import type { ChatMessageRequest } from '../chat-service-types';
 import type { StreamFromExternalContext } from './external-provider-types';
 import { parseInjectedSources } from '../../tools/web-search/format-sources';
@@ -307,26 +307,29 @@ export function appendDeterministicBlocks(input: DeterministicAppendInput): stri
         }
         if (!alreadyHasSources) {
             // canonical 목록 첨부 — 인용된 번호가 있으면 그 소스 + 인용 안 한 읽은 페이지(정밀), 없으면 기본 목록(defaultNums).
-            // 번호는 인라인 인용과 일치하도록 원본 소스 번호를 유지한다 (재번호 시 [출처 3]↔목록 불일치·웹 칩 sources[n - 1] 불일치).
+            // 번호는 인라인 인용과 일치하도록 원본 소스 번호를 유지한다 (재번호 시 [출처 3]↔목록 불일치·웹 칩 sources[n - 1] 불일치) —
+            // 다시 매기지 않는 대신, 가리킬 인용이 없는 목록은 번호를 아예 쓰지 않는다(아래 itemKind).
             const targetNums = citedNums.length > 0
                 ? [...citedNums, ...readPageNums.filter((n) => !citedNums.includes(n))]
                 : defaultNums;
-            const entries: string[] = [];
+            const picked: Array<{ n: string; title: string; url: string }> = [];
             const seen = new Set<string>();
             for (const n of targetNums) {
                 const { title, url } = numToSource.get(n)!;
                 if (url && !seen.has(url)) {
                     seen.add(url);
-                    // 글머리 목록 + 굵은 번호 — `N. ` 순서 목록으로 쓰면 마크다운이 첫 번호만 따라 1,2,3 으로 다시 매기고
-                    // (인용 [출처 8] ↔ 목록 "3."), 1 로 시작하지 않으면 목록이 안 되어 한 문단으로 뭉친다(2026-10-12 라이브).
-                    entries.push(`- **${n}.** [${title || url}](${url})`);
+                    picked.push({ n, title: title || url, url });
                 }
             }
+            // 인용된 항목이 하나라도 실린 목록만 번호를 쓴다 — 인용이 없는 목록(읽은 페이지만·종전 기본 목록)은 번호 없이.
+            // 한 목록 안에 번호 있는 항목과 없는 항목을 섞지 않는다(인용 턴에 덧붙는 읽은 페이지도 번호를 둔다). 꼴은 SOURCE_LIST_ITEM_TEMPLATES.
+            const itemKind = picked.some((p) => citedNums.includes(p.n)) ? 'numbered' : 'plain';
+            const entries = picked.map((p) => sourceListItem(itemKind, p));
             if (entries.length > 0) {
                 const block = `\n\n---\n\n**${srcLabel}**\n${entries.join('\n')}`;
                 onToken(block, undefined);
                 finalContent += block;
-                logger.info(`🔗 웹검색 출처 ${entries.length}개 자동 첨부 (서버 canonical${citedNums.length > 0 ? ', 인용 기반' : readPageNums.length > 0 ? ', 읽은 페이지' : ''}, 인용 ${citedNums.length}·읽은 페이지 ${readPageNums.length})`);
+                logger.info(`🔗 웹검색 출처 ${entries.length}개 자동 첨부 (서버 canonical${citedNums.length > 0 ? ', 인용 기반' : readPageNums.length > 0 ? ', 읽은 페이지' : ''}, 인용 ${citedNums.length}·읽은 페이지 ${readPageNums.length}${itemKind === 'plain' ? ', 번호 없음' : ''})`);
             }
         } else {
             // 모델이 목록 작성 금지 지시를 무시하고 섹션을 만든 경우 — 인용 번호별로 해당
