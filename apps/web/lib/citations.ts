@@ -59,12 +59,17 @@ export function citationNumber(href: string | undefined): number | null {
   return Number.isInteger(n) && n > 0 ? n : null;
 }
 
-/** 표시용 도메인 — source 우선, 없으면 URL 호스트 */
+/**
+ * 표시용 도메인 — **실제 열리는 주소**(http·https)의 호스트(소문자, 앞 `www.` 제거)가 먼저다. `source` 는 주소에 호스트가 없을
+ * 때만 쓴다(앱 상대 딥링크 출처의 라벨). 저장된 대화의 `source` 엔 검색 provider 라벨이 들어 있을 수 있어(원문 기사 링크인데
+ * 도메인만 provider 도메인 — 2026-12-05 운영 라이브) 주소에서 뽑는다. 서버 `sourceRefDomain`·iOS `ChatSourceItem.domain` 과 같은 규칙.
+ */
 export function sourceDomain(source: { url: string; source?: string }): string {
-  if (source.source) return source.source;
   try {
-    return new URL(source.url).hostname;
+    const u = new URL(source.url);
+    if ((u.protocol === "http:" || u.protocol === "https:") && u.hostname) return u.hostname.toLowerCase().replace(/^www\./, "");
   } catch {
-    return source.url;
+    // 주소가 아니면 아래 폴백
   }
+  return source.source || source.url;
 }

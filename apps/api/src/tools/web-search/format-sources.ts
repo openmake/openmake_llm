@@ -50,6 +50,21 @@ function displaySourceLabel(source: string | undefined, url: string): string | u
     }
 }
 
+/**
+ * 구조화 출처의 표시 도메인 — **실제 열리는 주소**(http·https)의 호스트(소문자, 앞 `www.` 제거). 주소에 호스트가 없으면 undefined.
+ * 결과의 `source` 는 검색 provider 라벨이라(뉴스 검색이 원문 기사 주소를 주면서 라벨은 provider 도메인) 칩 팝오버의 도메인이
+ * 링크와 어긋났다(2026-12-05 운영 라이브). 웹 `lib/citations.ts` `sourceDomain`·iOS `ChatSourceItem.domain` 과 같은 규칙이다.
+ */
+export function sourceRefDomain(url: string): string | undefined {
+    try {
+        const u = new URL(url);
+        if ((u.protocol === 'http:' || u.protocol === 'https:') && u.hostname) return u.hostname.toLowerCase().replace(/^www\./, '');
+    } catch {
+        // 주소가 아니면 호출부가 provider 라벨로 폴백한다
+    }
+    return undefined;
+}
+
 /** code point 기준 snippet 컷 — formatSearchSources 와 같은 규칙 */
 function capSnippet(snippet: string, maxSnippetChars: number, suffix: string): string {
     if (maxSnippetChars > 0 && [...snippet].length > maxSnippetChars) return [...snippet].slice(0, maxSnippetChars).join('') + suffix;
@@ -58,12 +73,14 @@ function capSnippet(snippet: string, maxSnippetChars: number, suffix: string): s
 
 /**
  * 구조화 출처(F19.4) — formatSearchSources 에 준 것과 **같은 결과 배열·maxResults·snippet 캡** 을 넘겨야 [N] 번호가 맞는다.
+ * `source`(계약: 결과 도메인, 표시용)는 결과 주소의 도메인(`sourceRefDomain`)이고, 주소에 호스트가 없을 때만 provider 라벨이다.
+ * 라벨이 없는 결과(읽은 페이지)는 종전대로 `source` 를 싣지 않는다 — 표시 쪽이 주소에서 같은 규칙으로 뽑는다.
  */
 export function toSourceRefs(results: SourceLike[], opts: Pick<FormatSourcesOptions, 'maxResults' | 'maxSnippetChars' | 'snippetSuffix' | 'numberOffset'> = {}): SearchSourceRef[] {
     const { maxResults = 0, maxSnippetChars = 0, snippetSuffix = '', numberOffset = 0 } = opts;
     const limited = maxResults > 0 ? results.slice(0, maxResults) : results;
     return limited.map((r, i) => {
-        const source = displaySourceLabel(r.source, r.url);
+        const source = r.source ? (sourceRefDomain(r.url) ?? displaySourceLabel(r.source, r.url)) : undefined;
         return { n: numberOffset + i + 1, title: r.title, url: r.url, snippet: capSnippet(r.snippet || '', maxSnippetChars, snippetSuffix), ...(source ? { source } : {}) };
     });
 }
