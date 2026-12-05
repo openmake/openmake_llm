@@ -244,7 +244,7 @@ private struct ChatTranscriptView: View {
                             AssistantHead()
                             MarkdownText(content: chat.streamingText + " ▍")
                             if let served = chat.streamingModel { ServedModelCaption(model: served) }
-                            SourcesDisclosure(items: chat.streamingSources)
+                            SourcesDisclosure(content: chat.streamingText, sources: chat.streamingSources)
                         }
                     }
                     // 멀티모달 작업 목록 — 이미지·영상·음성 capability 작업의 상태(웹 진행 배너 대응)
@@ -398,7 +398,7 @@ private struct MessageRow: View {
                 MarkdownText(content: message.content)
                 // 이 답변을 실제로 생성한 모델(히스토리는 저장된 응답 model, 방금 받은 답은 served_model)
                 if let served = message.model, !served.isEmpty { ServedModelCaption(model: served) }
-                SourcesDisclosure(items: (message.sources ?? []).map(ChatSourceItem.init))
+                SourcesDisclosure(content: message.content, sources: (message.sources ?? []).map(ChatSourceItem.init))
                 // 본문은 길게 누르면 텍스트 선택이라 메뉴를 겹치지 않고 답변 아래 작은 메뉴로 둔다
                 if let onBranch {
                     Menu {
@@ -417,10 +417,17 @@ private struct MessageRow: View {
     }
 }
 
-/// 답변 웹검색 출처(F19.4) — 본문 [N] 과 같은 번호의 접이식 목록. 웹의 인용 팝오버 대신 목록으로 보인다
+/// 답변 웹검색 출처(F19.4) — 본문 [N] 과 같은 번호의 접이식 목록. 웹의 인용 팝오버 대신 목록으로 보인다.
+/// 저장된 sources 전체가 아니라 본문이 쓴 것(인용 마커가 가리킨 번호 · 본문에 주소가 나온 출처)만 보이고, 걸러서 0개면 숨긴다
+/// (`ChatSourceFilter` — 웹 인용 칩과 같은 판정). 스트리밍 중엔 지금까지 도착한 본문으로 거른다 — 마커·끝 목록이 오는 만큼 늘고,
+/// 끝나면 저장된 답과 같은 목록이 된다(전체를 보였다가 끝에 줄어드는 일이 없다).
 private struct SourcesDisclosure: View {
     let items: [ChatSourceItem]
     @State private var expanded = false
+
+    init(content: String, sources: [ChatSourceItem]) {
+        items = ChatSourceFilter.visibleSources(in: content, from: sources)
+    }
 
     var body: some View {
         if !items.isEmpty {
