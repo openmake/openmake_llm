@@ -81,7 +81,8 @@ export const webScrapeTool: MCPToolDefinition = {
             }
 
             // 채팅 턴이면 읽은 페이지를 출처 1건으로 등록(extract_webpage 와 같은 처리) — 요약(await) 뒤에 번호를 받는다
-            const pageSource = registerPageSource(context, { title: result.title, url, text: result.markdown });
+            // 출처 주소는 가져오기가 리디렉션을 따라간 끝 주소(알 수 없으면 요청 주소 그대로)
+            const pageSource = registerPageSource(context, { title: result.title, url: result.finalUrl ?? url, text: result.markdown });
             return {
                 content: [{ type: 'text', text: `${pageSource ? `${pageSource.header}\n\n` : ''}**${result.title || url}** 스크래핑 완료\n\n${content}` }],
                 isError: false,
