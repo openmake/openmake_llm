@@ -59,8 +59,7 @@ export async function handleChatMessage(
     const userLangPreference = (typeof msg.language === 'string' && msg.language.trim()) ? msg.language.trim() as SupportedLanguageCode : undefined;
     // 처리 전 거절 — 안내 언어는 거절할 때만 정한다(화면 언어, 없거나 모르는 값이면 답변 언어)
     const reject = (key: WsRequestErrorKey, vars?: Record<string, number>): void => {
-        // WS 는 입력을 검증하지 않는다 — message 가 문자열이 아니어도(숫자·객체) 거절 안내는 나가야 한다
-        const said = typeof msg.message === 'string' ? msg.message.trim() : '';
+        const said = (msg.message ?? '').trim();
         const answerLang = userLangPreference || detectLanguage(languageDetectionInput(said, said, msg.history)).language;
         ws.send(JSON.stringify({ type: 'error', message: requestErrorMessage(resolveNoticeLanguage(msg.uiLanguage, answerLang), key, vars) }));
     };
