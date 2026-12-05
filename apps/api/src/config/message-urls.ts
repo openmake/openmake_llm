@@ -2,7 +2,7 @@
  * 사용자 메시지 속 http(s) 주소 판정 — URL 사전 분석(`services/chat-service/attach-context`)과
  * 사전 웹 검색(`tools/web-search/build-search-context`)·오케스트레이터 검색 작업(`services/orchestrator/orchestrate`)·
  * 채팅 도구 승인(`services/chat-service/external-tool-batch`)이 같은 판정을 쓴다(읽는 주소와 검색어에서 빼는 주소,
- * 사용자가 준 주소로 보는 곳이 어긋나지 않게).
+ * 사용자가 준 주소로 보는 곳이 어긋나지 않게). 채팅 도구 승인의 "검색 결과 주소와 정확히 같은 주소" 비교(`exactUrlKey`)도 여기 둔다.
  *
  * @module config/message-urls
  */
@@ -68,6 +68,23 @@ function urlScopeOf(raw: string): UrlScope | null {
         const hostname = u.hostname.toLowerCase().replace(HOST_TRAILING_DOT, '').replace(WWW_PREFIX, '');
         if (!hostname) return null;
         return { host: u.port ? `${hostname}:${u.port}` : hostname, path: u.pathname.replace(PATH_TRAILING_SLASHES, '').toLowerCase() };
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * PURE: 두 주소가 **정확히 같은 주소** 인지 비교하는 열쇠 — 스킴 + 호스트(+기본이 아닌 포트) + 경로 + 쿼리.
+ * 정규화는 최소로 한다: 끝 문장부호·짝 없는 괄호(`trimUrlEnd`), 조각(`#…`), 경로 끝 슬래시만 떼고, 호스트 대소문자·기본 포트는 `URL` 이 정한 대로 둔다.
+ * 위 `urlScopeOf`(사용자가 준 주소의 범위)와 달리 `www.` 를 떼지 않고 경로 대소문자를 바꾸지 않으며 **쿼리를 그대로 비교** 한다 — 그 차이에 데이터를 실을 수 있다
+ * (채팅 승인의 검색 결과 주소 완화 — `config/chat-approval` SEARCH_RESULT_READ_TOOLS).
+ * http(s) 가 아니거나 해석할 수 없거나 사용자 정보(`user@`)가 든 주소는 null — 어느 주소와도 같은 주소로 보지 않는다.
+ */
+export function exactUrlKey(raw: string): string | null {
+    try {
+        const u = new URL(trimUrlEnd(raw.trim()));
+        if ((u.protocol !== 'http:' && u.protocol !== 'https:') || !u.hostname || u.username || u.password) return null;
+        return `${u.protocol}//${u.host}${u.pathname.replace(PATH_TRAILING_SLASHES, '')}${u.search}`;
     } catch {
         return null;
     }
