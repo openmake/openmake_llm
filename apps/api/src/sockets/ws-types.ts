@@ -77,6 +77,8 @@ export interface WSMessage {
     userRole?: string;
     /** 사용자 선호 언어 (설정 페이지에서 선택) */
     language?: string;
+    /** 화면 언어(웹 UI 로케일) — 오류 안내(error 이벤트 message)의 언어만 정한다. 답변 언어에는 쓰지 않는다 (2026-12-05) */
+    uiLanguage?: string;
     /** 구조화된 출력 형식 ('json' 또는 JSON Schema 객체) */
     format?: 'json' | Record<string, unknown>;
     /** Phase A (2026-05-26): 응답 스타일 (concise/default/verbose) */

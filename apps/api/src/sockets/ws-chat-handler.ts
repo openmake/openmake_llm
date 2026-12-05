@@ -16,7 +16,7 @@ import { checkChatRateLimit } from '../middlewares/chat-rate-limiter';
 import { createLogger } from '../utils/logger';
 import { logChatSuccessMetrics } from './chat-metrics-log';
 import { WSMessage, ExtendedWebSocket } from './ws-types';
-import { WS_ERROR_MESSAGES, getLocalizedTemplate } from './ws-chat-locales';
+import { WS_ERROR_MESSAGES, getLocalizedTemplate, resolveNoticeLanguage } from './ws-chat-locales';
 import { createArtifactStreamEmitter, replayFallbackArtifacts } from './ws-chat-artifacts';
 import { sendChatError } from './ws-chat-errors';
 import { systemSkillNamesEn } from '../agents/system-skill-names';
@@ -473,7 +473,8 @@ export async function handleChatMessage(
         });
 
         sendChatError(error, {
-            out, log, userLang, validSessionId, message,
+            // 화면에 그리는 안내는 화면 언어로(없으면 답변 언어) — 위 부분 응답 안내는 답변과 함께 저장되니 답변 언어 그대로
+            out, log, userLang: resolveNoticeLanguage(msg.uiLanguage, userLang), validSessionId, message,
             authenticatedUserId: extWs._authenticatedUserId,
             selectedModel, tokenCount, partialAssistantResponse,
         });

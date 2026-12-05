@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import type { WsChatRequest, WsServerEvent } from "@openmake/shared-types";
 import { useAppStore } from "./store";
 import { getAnonSessionId } from "./anon-session";
@@ -95,9 +95,12 @@ export function useCompareLane(lane: CompareLaneId): CompareLane {
   // 콜백이 stale 클로저에 t 를 가두지 않도록 ref 경유(렌더 중 쓰기 금지 → effect 에서 갱신).
   const tRef = useRef(t);
   const tCompareRef = useRef(tCompare);
+  const locale = useLocale();
+  const localeRef = useRef(locale);
   useEffect(() => {
     tRef.current = t;
     tCompareRef.current = tCompare;
+    localeRef.current = locale;
   });
 
   const wsRef = useRef<WebSocket | null>(null);
@@ -560,6 +563,8 @@ export function useCompareLane(lane: CompareLaneId): CompareLane {
         // 멀티턴 맥락은 레인별 history 로 클라이언트가 직접 실어 보내므로 세션 없이도 이어진다.
         saveHistory: false,
         memoryLearning: false,
+        // 화면 언어 — 서버 오류 안내의 언어만 정한다. 메인 훅과 동일.
+        uiLanguage: localeRef.current,
       };
       ws.send(JSON.stringify(payload));
     },

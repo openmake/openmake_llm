@@ -1,11 +1,49 @@
 # Changelog
 
+## [1.162.3](https://github.com/openmake/openmake_llm/compare/v1.162.2...v1.162.3) (2026-12-05)
+
+
+### 🐛 버그 수정
+
+* **chat:** 웹소켓 오류 안내를 화면 언어에 맞게 표시한다 ([#2254](https://github.com/openmake/openmake_llm/issues/2254)) ([3fc6fcd](https://github.com/openmake/openmake_llm/commit/3fc6fcdbe21f488e9d7c4224587ac5d43f4351e8))
+* **web:** 채팅 헤더에 현재 대화의 제목을 표시하고 사이드바 로고 동작을 테스트로 확인한다 ([#2253](https://github.com/openmake/openmake_llm/issues/2253)) ([3fc6fcd](https://github.com/openmake/openmake_llm/commit/3fc6fcdbe21f488e9d7c4224587ac5d43f4351e8))
+
+## [1.162.2](https://github.com/openmake/openmake_llm/compare/v1.162.1...v1.162.2) (2026-12-05)
+
+
+### 🐛 버그 수정
+
+* **artifact-viewer:** 뷰어 캐시 키를 고정 버전에 맞추고 업데이트 시 변경된 컨테이너 설정을 적용한다 ([#2246](https://github.com/openmake/openmake_llm/issues/2246)) ([48f40b8](https://github.com/openmake/openmake_llm/commit/48f40b84ca67a6dfc2326c964363105501653406))
+* **artifact-viewer:** 뷰어 캐시 키를 고정 버전에 맞추고 업데이트 시 변경된 컨테이너 설정을 적용한다 ([#2246](https://github.com/openmake/openmake_llm/issues/2246)) ([761dd77](https://github.com/openmake/openmake_llm/commit/761dd77dfec3052202e411b86f0a1d2866de9e98))
+* **chat:** 대화 이미지 정리 작업의 삭제 조건을 검증하고 서비스 종료 시 실행 중인 회차를 중단한다 ([#2244](https://github.com/openmake/openmake_llm/issues/2244)) ([48f40b8](https://github.com/openmake/openmake_llm/commit/48f40b84ca67a6dfc2326c964363105501653406))
+* **chat:** 대화 이미지 정리 작업의 삭제 조건을 검증하고 서비스 종료 시 실행 중인 회차를 중단한다 ([#2244](https://github.com/openmake/openmake_llm/issues/2244)) ([761dd77](https://github.com/openmake/openmake_llm/commit/761dd77dfec3052202e411b86f0a1d2866de9e98))
+* **web:** 웹소켓 오류의 재시도 안내를 화면 언어에 맞게 표시한다 ([#2248](https://github.com/openmake/openmake_llm/issues/2248)) ([48f40b8](https://github.com/openmake/openmake_llm/commit/48f40b84ca67a6dfc2326c964363105501653406))
+* **web:** 웹소켓 오류의 재시도 안내를 화면 언어에 맞게 표시한다 ([#2248](https://github.com/openmake/openmake_llm/issues/2248)) ([761dd77](https://github.com/openmake/openmake_llm/commit/761dd77dfec3052202e411b86f0a1d2866de9e98))
+
+### 📝 이 판 다음(1.162.3)에 실리는 변경
+
+자동 노트에서 빠지는 커밋이다(1.162.2 릴리스 커밋보다 먼저 만들어져 release-please 가 건너뛴다). 코드는 1.162.3 에 들어 있다.
+
+* **web:** 채팅 헤더에 보고 있는 대화의 제목을 보인다 ([fbb6061](https://github.com/openmake/openmake_llm/commit/fbb6061e9)) — [#2253](https://github.com/openmake/openmake_llm/pull/2253)
+* **web:** 사이드바 로고는 지금 대화를 유지하고 "새 대화"만 초기화한다는 것을 시험으로 고정한다 ([e400983](https://github.com/openmake/openmake_llm/commit/e40098303)) — [#2253](https://github.com/openmake/openmake_llm/pull/2253)
+* **chat:** WS 오류 안내를 화면 언어로 낸다 ([1dee2d9](https://github.com/openmake/openmake_llm/commit/1dee2d922)) — [#2254](https://github.com/openmake/openmake_llm/pull/2254)
+
 ## [1.162.1](https://github.com/openmake/openmake_llm/compare/v1.162.0...v1.162.1) (2026-12-05)
 
 
 ### 🐛 버그 수정
 
 * **quota:** 구조화 답변의 쿼터 오류를 공용 errorHandler 로 넘겨 본문에 retryAfter 를 싣는다 ([5f51580](https://github.com/openmake/openmake_llm/commit/5f515805e8f8da105ef3ef137fced8ac3339d015))
+
+### 📝 이 판 다음(1.162.2)에 실리는 변경
+
+자동 노트에서 빠지는 커밋이다(1.162.1 릴리스 커밋보다 먼저 만들어져 release-please 가 건너뛴다). 코드는 1.162.2 에 들어 있다.
+
+* **chat:** 메시지 이미지 고아 스윕의 판정을 떼어 고정하고 종료 때 돌던 회차를 멈춘다 ([779265a](https://github.com/openmake/openmake_llm/commit/779265a9b)) — [#2244](https://github.com/openmake/openmake_llm/pull/2244)
+* **artifact-viewer:** /vendor 라이브러리·bootstrap.js 에 고정 판에서 나온 캐시 키를 붙인다 ([fceb074](https://github.com/openmake/openmake_llm/commit/fceb074aa)) — [#2246](https://github.com/openmake/openmake_llm/pull/2246)
+* **env:** omk 로 설치한 뷰어는 컨테이너 설정이 바뀌었을 때만 omk env update 가 다시 올린다 ([030a17c](https://github.com/openmake/openmake_llm/commit/030a17caa)) — [#2246](https://github.com/openmake/openmake_llm/pull/2246)
+* **ci:** Gate 0.5 shellcheck 에 아티팩트 뷰어 fetch-vendor.sh 를 넣는다 ([b45c75e](https://github.com/openmake/openmake_llm/commit/b45c75e3e)) — [#2246](https://github.com/openmake/openmake_llm/pull/2246)
+* **web:** WS 오류의 재시도 꼬리말을 화면 언어로 낸다 ([8904cb8](https://github.com/openmake/openmake_llm/commit/8904cb87a)) — [#2248](https://github.com/openmake/openmake_llm/pull/2248)
 
 ## [1.162.0](https://github.com/openmake/openmake_llm/compare/v1.161.11...v1.162.0) (2026-12-05)
 
