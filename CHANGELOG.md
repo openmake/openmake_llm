@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.162.4](https://github.com/openmake/openmake_llm/compare/v1.162.3...v1.162.4) (2026-12-05)
+
+
+### 📝 문서
+
+* **changelog:** 채팅 헤더 제목과 웹소켓 오류 안내의 v1.162.3 변경 기록을 보완한다 ([#2256](https://github.com/openmake/openmake_llm/issues/2256)) ([a39a354](https://github.com/openmake/openmake_llm/commit/a39a35494fba88427cbaaa327c262b20e0f22f77))
+
 ## [1.162.3](https://github.com/openmake/openmake_llm/compare/v1.162.2...v1.162.3) (2026-12-05)
 
 
