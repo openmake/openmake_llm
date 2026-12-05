@@ -4,7 +4,10 @@
  */
 type ChatApprovalModule = typeof import('../chat-approval');
 
-const KEYS = ['NODE_ENV', 'CHAT_TOOL_APPROVAL_POLICY', 'CHAT_TOOL_APPROVAL_TIMEOUT_MS', 'CHAT_TOOL_APPROVAL_TAINT', 'CHAT_TOOL_APPROVAL_TAINT_EXEMPT'] as const;
+const KEYS = [
+    'NODE_ENV', 'CHAT_TOOL_APPROVAL_POLICY', 'CHAT_TOOL_APPROVAL_TIMEOUT_MS', 'CHAT_TOOL_APPROVAL_TAINT', 'CHAT_TOOL_APPROVAL_TAINT_EXEMPT',
+    'CHAT_TOOL_APPROVAL_SEARCH_RESULT_POSTTAINT', 'CHAT_TOOL_APPROVAL_SEARCH_RESULT_POSTTAINT_MAX_READS',
+] as const;
 
 function loadWith(env: Partial<Record<(typeof KEYS)[number], string>>): ChatApprovalModule {
     for (const k of KEYS) {
@@ -68,6 +71,16 @@ describe('CHAT_TOOL_APPROVAL (W3 S3)', () => {
         const set = loadWith({ NODE_ENV: 'production', CHAT_TOOL_APPROVAL_TAINT_EXEMPT: ' fact_check , load_skill,' }).CHAT_TOOL_APPROVAL.TAINT_EXEMPT_TOOLS;
         expect([...set].sort()).toEqual(['fact_check', 'load_skill']);
         expect(loadWith({ NODE_ENV: 'production', CHAT_TOOL_APPROVAL_TAINT_EXEMPT: '' }).CHAT_TOOL_APPROVAL.TAINT_EXEMPT_TOOLS.size).toBe(0);
+    });
+
+    it('오염 뒤 검색 결과 근거 — 기본 켜짐·읽는 수 5, false 로 끄고 0 은 늘 묻기(잘못된 값은 기본)', () => {
+        expect(loadWith({ NODE_ENV: 'production' }).CHAT_TOOL_APPROVAL.SEARCH_RESULT_POSTTAINT).toEqual({ ENABLED: true, MAX_READS: 5 });
+        expect(loadWith({ NODE_ENV: 'test' }).CHAT_TOOL_APPROVAL.SEARCH_RESULT_POSTTAINT).toEqual({ ENABLED: true, MAX_READS: 5 });
+        expect(loadWith({
+            NODE_ENV: 'production', CHAT_TOOL_APPROVAL_SEARCH_RESULT_POSTTAINT: 'false', CHAT_TOOL_APPROVAL_SEARCH_RESULT_POSTTAINT_MAX_READS: '0',
+        }).CHAT_TOOL_APPROVAL.SEARCH_RESULT_POSTTAINT).toEqual({ ENABLED: false, MAX_READS: 0 });
+        expect(loadWith({ NODE_ENV: 'production', CHAT_TOOL_APPROVAL_SEARCH_RESULT_POSTTAINT_MAX_READS: '-1' }).CHAT_TOOL_APPROVAL.SEARCH_RESULT_POSTTAINT.MAX_READS).toBe(5);
+        expect(loadWith({ NODE_ENV: 'production', CHAT_TOOL_APPROVAL_SEARCH_RESULT_POSTTAINT_MAX_READS: '8' }).CHAT_TOOL_APPROVAL.SEARCH_RESULT_POSTTAINT.MAX_READS).toBe(8);
     });
 
     it('parseApprovalPolicy — all|high-risk|none 만 받는다', () => {

@@ -458,7 +458,14 @@
       "turn": "Runde {turn}",
       "goal": "Ziel",
       "outputs": "Ausgaben",
-      "downloadFailed": "Download fehlgeschlagen: {error}"
+      "downloadFailed": "Download fehlgeschlagen: {error}",
+      "autoDelegatedReport": "Als Rechercheauftrag für einen Bericht erkannt und daher als Agentenaufgabe gesendet.",
+      "autoDelegatedFile": "Als Aufgabe mit den angehängten Dateien erkannt und daher als Agentenaufgabe gesendet.",
+      "rerouteToChat": "Stattdessen im Chat senden",
+      "rerouting": "Wird an den Chat gesendet…",
+      "rerouteCancelFailed": "Die Aufgabe konnte nicht gestoppt werden, daher wurde nichts an den Chat gesendet. Bitte versuchen Sie es erneut.",
+      "rerouteSendFailed": "Senden an den Chat fehlgeschlagen. Bitte prüfen Sie die Verbindung und versuchen Sie es erneut.",
+      "rerouteWaitAnswer": "Verfügbar, sobald die aktuelle Antwort fertig ist."
     },
     "research": {
       "inProgress": "Deep Research läuft",

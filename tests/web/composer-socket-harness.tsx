@@ -9,6 +9,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
 import { PathnameContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime';
 import { Composer } from '../../apps/web/components/chat/composer';
+import { MessageList } from '../../apps/web/components/chat/message-list';
 import { CLIENT_TIMING } from '../../apps/web/lib/config';
 import { useAppStore } from '../../apps/web/lib/store';
 import ko from '../../apps/web/messages/ko.json';
@@ -70,8 +71,11 @@ export interface Harness {
   file: (name: string, body: string, type: string) => File;
 }
 
-/** 실제 컴포저를 가짜 소켓과 함께 그린다 — routes 로 그 시험에 필요한 REST 응답을 더한다 */
-export async function withComposer(fn: (h: Harness) => Promise<void>, routes: Routes = {}) {
+/**
+ * 실제 컴포저를 가짜 소켓과 함께 그린다 — routes 로 그 시험에 필요한 REST 응답을 더한다.
+ * withMessages 면 메시지 목록(MessageList)도 컴포저 위에 함께 그린다(카드의 버튼 → 컴포저가 처리하는 흐름).
+ */
+export async function withComposer(fn: (h: Harness) => Promise<void>, routes: Routes = {}, { withMessages = false }: { withMessages?: boolean } = {}) {
   const originalWebSocket = globalThis.WebSocket;
   const originalFileReader = (globalThis as { FileReader?: unknown }).FileReader;
   const originalLocation = Object.getOwnPropertyDescriptor(globalThis, 'location');
@@ -89,7 +93,10 @@ export async function withComposer(fn: (h: Harness) => Promise<void>, routes: Ro
   const tree = (withComposer: boolean) => (
     <AppRouterContext.Provider value={router as never}>
       <PathnameContext.Provider value="/">
-        <QueryClientProvider client={client}>{withComposer ? <Composer /> : null}</QueryClientProvider>
+        <QueryClientProvider client={client}>
+          {withMessages ? <MessageList /> : null}
+          {withComposer ? <Composer /> : null}
+        </QueryClientProvider>
       </PathnameContext.Provider>
     </AppRouterContext.Provider>
   );
@@ -100,6 +107,8 @@ export async function withComposer(fn: (h: Harness) => Promise<void>, routes: Ro
     );
     // 컴포저가 첨부를 FileReader 로 읽는다 — JSDOM 의 것(JSDOM 의 File 만 읽는다)
     Object.assign(globalThis, { FileReader: view.window.FileReader });
+    // 메시지 목록은 새 내용을 따라 굴린다 — JSDOM 에는 없다
+    view.window.HTMLElement.prototype.scrollIntoView ??= () => {};
     const doc = view.window.document;
     const textarea = () => doc.querySelector('textarea')!;
     const chips = () => [...doc.querySelectorAll<HTMLButtonElement>('button[aria-label$=" 첨부 제거"]')].map((b) => b.getAttribute('aria-label')!);

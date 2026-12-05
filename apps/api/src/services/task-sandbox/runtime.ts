@@ -185,7 +185,7 @@ export class TaskRuntime {
     /** 산출물 회수용 — workspace 파일 목록(상대경로, 재귀). */
     async listWorkspace(strict = false): Promise<string[]> { return this.executor.listWorkspaceFiles(strict); }
     /** 입력 첨부 주입 등 호스트 측 workspace 파일 쓰기 — 경로 가드(safeRealWorkspacePath)+쿼터 적용. */
-    async writeWorkspaceFile(relPath: string, content: string | Buffer): Promise<void> { return this.executor.writeFile(relPath, content); }
+    async writeWorkspaceFile(relPath: string, content: string | Buffer, opts?: { executable?: boolean }): Promise<void> { return this.executor.writeFile(relPath, content, opts); }
     /** 호스트 측 workspace 파일 읽기 — 없으면 throw. */
     async readWorkspaceFile(relPath: string): Promise<string> { return this.executor.readFile(relPath); }
 
