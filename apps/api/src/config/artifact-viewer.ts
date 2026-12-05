@@ -62,3 +62,8 @@ export const ARTIFACT_VIEWER = {
 export function viewerArtifactDir(pubId: string): string {
     return `${ARTIFACT_VIEWER.dataDir}/a/${pubId}`;
 }
+
+/** 뷰어가 /vendor/{file} 로 서빙하는 파일의 절대경로 (fetch-vendor.sh 가 준비). */
+export function viewerVendorFile(file: string): string {
+    return `${ARTIFACT_VIEWER.dataDir}/vendor/${file}`;
+}

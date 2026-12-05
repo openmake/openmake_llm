@@ -8,7 +8,7 @@
  *  ① 저장: 파일로 쓰고 행엔 메타만, 조회는 같은 출처 경로   ② 익명 세션·저장 형식 아님은 저장 안 함   ③ 같은 행에 두 번 저장 안 함
  *  ④ 라우트: 소유자·관리자만, 응답 헤더, 404 들          ⑤ 대화 삭제·전체 삭제·보존 정리         ⑥ 계정 삭제
  *  ⑦ 복제(같은 소유자만 잇는다)                          ⑧ 고아 스윕                              ⑨ 데이터 내보내기
- *  ⑩ 소유자별 상한 축출                                  ⑪ 마이그레이션 225 멱등
+ *  ⑩ 소유자별 상한 축출                                  ⑪ 마이그레이션 225 멱등            ⑫ 우회 삭제(사용자·세션·메시지 행 직접 삭제) 뒤 고아 스윕
  */
 // 소유자별 세션 상한(⑩) — conversation-sessions 가 import 때 읽는다
 process.env.MAX_CONVERSATION_SESSIONS = '3';
@@ -297,6 +297,49 @@ describeOrSkip('메시지 첨부 이미지 저장(225) — 일회용 스키마 +
         expect(fs.existsSync(wrongOwner)).toBe(false);
         expect(fs.existsSync(path.join(root, 'someone-else'))).toBe(false); // 빈 소유자 디렉토리
         expect(filesIn(sessionDir('u8', live.sessionId))).toEqual([liveFile]);
+    });
+
+    it('⑫ 우회 삭제 뒤 고아 스윕: 사용자·세션·메시지 행을 SQL 로 직접 지우면 남은 파일만 지우고, 살아 있는 행이 가리키는 파일은 모두 남는다', async () => {
+        const kept = await userMessageWithImages('u12', [PNG_DATA_URL, JPEG_BYTES.toString('base64')]);
+        const droppedMsg = await addMessage(kept.sessionId, 'user', '', {});
+        await persistUserMessageImages({ sessionId: kept.sessionId, messageId: droppedMsg!.id, images: [PNG_DATA_URL] });
+        const droppedFile = (await rowImages(droppedMsg!.id))[0].file;
+        const sessionGone = await userMessageWithImages('u12b', [PNG_DATA_URL]); // 소유자별 세션 상한(3)에 걸리지 않게 다른 사용자
+        const userGone = await userMessageWithImages('u12gone', [PNG_DATA_URL]);
+        // 같은 소유자의 복제 — 파일이 하드 링크로 이어진 사본도 살아 있는 행이 가리킨다
+        const clone = await cloneSession(kept.sessionId, { userId: 'u12' });
+        expect(clone).not.toBeNull();
+
+        // deleteUser·deleteSession 을 거치지 않는 삭제(CASCADE 로 세션·메시지 행도 지워진다)
+        await pool.query('DELETE FROM conversation_messages WHERE id = $1', [Number(droppedMsg!.id)]);
+        await pool.query('DELETE FROM conversation_sessions WHERE id = $1', [sessionGone.sessionId]);
+        await pool.query('DELETE FROM users WHERE id = $1', ['u12gone']);
+        expect((await pool.query('SELECT 1 FROM conversation_sessions WHERE id = $1', [userGone.sessionId])).rowCount).toBe(0);
+
+        // 유예 안 — 아무것도 지우지 않는다
+        expect(await sweepOrphanMessageImages(Date.now())).toEqual({ removedDirs: 0, removedFiles: 0 });
+        const later = Date.now() + CHAT_MESSAGE_IMAGES.ORPHAN_GRACE_MS + 60_000;
+        expect(await sweepOrphanMessageImages(later, { batchSize: 1 })).toEqual({ removedDirs: 2, removedFiles: 1 });
+
+        expect(fs.existsSync(path.join(sessionDir('u12', kept.sessionId), droppedFile))).toBe(false);
+        expect(fs.existsSync(sessionDir('u12b', sessionGone.sessionId))).toBe(false);
+        expect(fs.existsSync(path.join(root, 'u12gone'))).toBe(false); // 세션 디렉토리를 지운 뒤 빈 소유자 디렉토리도(유예가 지난 시각 기준)
+
+        // 판정: 남은 세션의 모든 행이 가리키는 위치(<세션 소유자>/<세션>/<file>)에 파일이 있고, 라우트로 받을 수 있다
+        const live = await pool.query<{ id: number; session_id: string; images: Array<{ file: string }>; user_id: string }>(
+            `SELECT m.id, m.session_id, m.images, s.user_id FROM conversation_messages m JOIN conversation_sessions s ON s.id = m.session_id
+              WHERE m.session_id = ANY($1::text[]) AND m.images IS NOT NULL ORDER BY m.id`,
+            [[kept.sessionId, clone!.id]],
+        );
+        // 원본 1행(지운 메시지 제외) + 복제 2행(지우기 전에 복제해 지운 메시지의 사본도 살아 있다)
+        expect(live.rows.map((r) => r.session_id).sort()).toEqual([kept.sessionId, clone!.id, clone!.id].sort());
+        for (const row of live.rows) {
+            for (const [i, img] of row.images.entries()) {
+                expect(fs.existsSync(path.join(sessionDir(row.user_id, row.session_id), img.file))).toBe(true);
+                const res = await request(app).get(`${CHAT_SESSIONS_API_BASE}/${row.session_id}/messages/${row.id}/images/${i}`).set('x-test-user', asUser('u12'));
+                expect(res.status).toBe(200);
+            }
+        }
     });
 
     it('⑨ 데이터 내보내기: 메시지 이미지는 url·형식·크기·sha256 만 — 원본·내부 파일명은 싣지 않는다', async () => {

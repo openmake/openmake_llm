@@ -132,6 +132,8 @@ jobs:
       # shellcheck warning 이상 0건을 강제한다 — 도입 시점 클린 실측(지적 4건 전부 수정).
       # 전체 설치 완주는 별도 주간 워크플로우(install-smoke.yml — 러너 15분급이라 per-PR 과대).
       # 환경 매니저 omk(scripts/env) 도 같은 배포 진입점이라 같은 기준으로 본다 — 순수 함수 테스트는 수 초.
+      # 아티팩트 뷰어 vendor 준비(infra/artifact-viewer/fetch-vendor.sh)도 'omk env update' 가 배포마다 부르므로 shellcheck 에 넣는다
+      # (동작 시험은 npm run test:infra 의 fetch-vendor.test.mjs).
       - name: "Gate 0.5: Installer Lint"
         run: |
           bash -n install.sh
@@ -161,7 +163,8 @@ jobs:
             scripts/setup/mac-host-repair.sh scripts/setup/mac-host-repair.test.sh scripts/setup/fake-launchctl.test-lib.sh \
             scripts/setup/mac-pm2-boot.sh scripts/setup/pm2-boot-guard.sh scripts/setup/mac-pm2-boot.test.sh \
             scripts/setup/colima-boot-guard.test.sh \
-            scripts/backups/*.sh scripts/airgap/*.sh
+            scripts/backups/*.sh scripts/airgap/*.sh \
+            infra/artifact-viewer/fetch-vendor.sh
           for f in scripts/env/*.test.sh; do bash "$f"; done
           bash scripts/setup/mac-toolchain.test.sh
           bash scripts/setup/mac-host-repair.test.sh

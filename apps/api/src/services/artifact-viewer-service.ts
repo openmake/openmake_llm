@@ -17,7 +17,7 @@
  */
 import { createHash, createHmac, timingSafeEqual } from 'crypto';
 import { promises as fs } from 'fs';
-import { ARTIFACT_VIEWER, viewerArtifactDir } from '../config/artifact-viewer';
+import { ARTIFACT_VIEWER, viewerArtifactDir, viewerVendorFile } from '../config/artifact-viewer';
 import { getPool } from '../data/models/unified-database';
 import type { ArtifactVisibility, ArtifactPublicationRow } from '../data/repositories/artifact-publication-repository';
 import type { ArtifactRow } from '../data/repositories/artifact-repository';
@@ -78,14 +78,25 @@ function chromeBar(input: BuildInput): string {
 }
 
 /**
- * 뷰어 오리진에 self-host 된 라이브러리 경로.
- * bootstrap.js(우리 코드)는 변경되므로 캐시버스팅 버전 부여 — /vendor 가 immutable 캐시라
- * 버전 없이는 갱신이 전파되지 않는다. bootstrap.js 수정 시 BOOTSTRAP_VERSION 을 올린다.
+ * 뷰어 오리진에 self-host 된 렌더러(bootstrap.js) 주소.
+ * /vendor 는 7일 캐시라 내용이 바뀌면 주소(?v=)가 바뀌어야 이미 본 브라우저도 새 파일을 받는다. ?v= 는 뷰어가
+ * 지금 서빙하는 {dataDir}/vendor/bootstrap.js 의 sha256 앞자리다 — fetch-vendor.sh 가 그 파일에 라이브러리 캐시 키
+ * (고정 판 sha256 앞자리)를 채워 두므로 bootstrap.js 를 고치거나 라이브러리 판을 올리면 손으로 올릴 번호 없이 바뀐다.
+ * 서빙 중인 파일에서 계산하므로 배포 직후 vendor 를 맞추기 전에 게시해도 새 주소에 옛 내용이 캐시되지 않는다.
+ * 읽지 못하면(vendor 미준비 — 그 상태로는 어차피 그려지지 않는다) ?v= 없이 둔다.
  */
-const BOOTSTRAP_VERSION = '7';
-const VENDOR = {
-    bootstrap: `/vendor/bootstrap.js?v=${BOOTSTRAP_VERSION}`,
-};
+const BOOTSTRAP_FILE = 'bootstrap.js';
+const BOOTSTRAP_CACHE_KEY_LEN = 12;
+async function bootstrapSrc(): Promise<string> {
+    const base = `/vendor/${BOOTSTRAP_FILE}`;
+    try {
+        const body = await fs.readFile(viewerVendorFile(BOOTSTRAP_FILE));
+        return `${base}?v=${createHash('sha256').update(body).digest('hex').slice(0, BOOTSTRAP_CACHE_KEY_LEN)}`;
+    } catch (e) {
+        logger.warn(`뷰어 vendor 의 ${BOOTSTRAP_FILE} 를 읽지 못해 캐시 키 없이 게시합니다 (fetch-vendor.sh 로 준비): ${e instanceof Error ? e.message : e}`);
+        return base;
+    }
+}
 
 /**
  * 빌드 결과 — HTML 문자열 + 이 페이지가 react(unsafe-eval) 경로인지 여부.
@@ -114,10 +125,10 @@ function resolveRenderKind(kind: string, lang: string | null): string {
  * - html  : 아티팩트 자체가 문서 → 인라인 스크립트 sha256 화이트리스트 + chrome 주입
  * - 그 외 : 우리 템플릿 + data island + vendored bootstrap('self') 렌더
  */
-function buildViewerHtml(input: BuildInput): BuiltViewer {
+async function buildViewerHtml(input: BuildInput): Promise<BuiltViewer> {
     const renderKind = resolveRenderKind(input.kind, input.lang);
     if (renderKind === 'html') return buildHtmlKind(input);
-    return buildTemplatedKind({ ...input, kind: renderKind });
+    return buildTemplatedKind({ ...input, kind: renderKind }, await bootstrapSrc());
 }
 
 /** html 종류 — 아티팩트 문서에 chrome + 해시 CSP 주입. */
@@ -154,7 +165,7 @@ function buildHtmlKind(input: BuildInput): BuiltViewer {
 }
 
 /** 그 외 종류 — 템플릿 + data island + vendored bootstrap. */
-function buildTemplatedKind(input: BuildInput): BuiltViewer {
+function buildTemplatedKind(input: BuildInput, bootstrap: string): BuiltViewer {
     const needsUnsafeEval = input.kind === 'react' && ARTIFACT_VIEWER.reactNeedsUnsafeEval;
     const scriptSrcParts = ["'self'"];
     if (needsUnsafeEval) scriptSrcParts.push("'unsafe-eval'");
@@ -179,7 +190,7 @@ function buildTemplatedKind(input: BuildInput): BuiltViewer {
 ${chromeBar(input)}
 <div id="__av_root"></div>
 ${dataIsland}
-<script src="${VENDOR.bootstrap}"></script>
+<script src="${escHtml(bootstrap)}"></script>
 </body>
 </html>`;
     return { html, needsUnsafeEval };
@@ -217,7 +228,7 @@ function cspContent(scriptSrc: string): string {
 export async function exportPublication(input: BuildInput): Promise<void> {
     const dir = viewerArtifactDir(input.pubId);
     await fs.mkdir(dir, { recursive: true });
-    const built = buildViewerHtml(input);
+    const built = await buildViewerHtml(input);
     await fs.writeFile(`${dir}/index.html`, built.html, 'utf8');
     logger.info(`뷰어 export: pub=${input.pubId} kind=${input.kind} unsafeEval=${built.needsUnsafeEval}`);
 }
