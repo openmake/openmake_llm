@@ -381,7 +381,7 @@ export function SpaceDetail({
                   <li key={c.sessionId} className="group flex items-center gap-2 rounded-md border border-border px-3 py-2">
                     <button
                       type="button"
-                      onClick={() => void openSession(c.sessionId)}
+                      onClick={() => void openSession(c.sessionId, c.title ?? undefined)}
                       className="min-w-0 flex-1 truncate text-left text-sm text-fg-2 transition hover:text-fg"
                     >
                       {c.title || t("untitledConversation")}

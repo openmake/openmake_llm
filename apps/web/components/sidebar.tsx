@@ -125,10 +125,10 @@ export function Sidebar() {
     return () => document.removeEventListener("pointerdown", onPointerDown);
   }, [menuOpen]);
 
-  // 지난 대화 클릭 → 해당 세션 메시지 로드 + 채팅 화면으로 전환.
-  const openSession = async (sid?: string) => {
+  // 지난 대화 클릭 → 해당 세션 메시지 로드 + 채팅 화면으로 전환. title 은 그 항목의 제목(채팅 헤더용).
+  const openSession = async (sid?: string, title?: string) => {
     if (!sid) return;
-    const result = await openChatSession(sid);
+    const result = await openChatSession(sid, { title });
     if (result === "failed") window.alert(tChat("openSessionFailed"));
     else if (result === "opened" && pathname !== "/") router.push("/");
   };
@@ -266,7 +266,7 @@ export function Sidebar() {
             key={section.id}
             query={query}
             currentSessionId={currentSessionId}
-            openSession={(sid) => void openSession(sid)}
+            openSession={(sid, title) => void openSession(sid, title)}
           />
         ))}
 
@@ -290,7 +290,7 @@ export function Sidebar() {
                       <li key={sid ?? i} className="group relative">
                         <button
                           type="button"
-                          onClick={() => openSession(sid)}
+                          onClick={() => openSession(sid, s.title ?? s.name)}
                           className={cn(
                             "w-full truncate rounded-md px-2.5 py-1.5 text-left text-[13px] leading-tight transition group-hover:pr-8",
                             active

@@ -245,9 +245,9 @@ export default function HistoryPage() {
     }
   };
 
-  // 대화 클릭 → 해당 세션 메시지 로드 + 채팅 화면으로 전환.
-  const openSession = async (sid: string) => {
-    const result = await openChatSession(sid);
+  // 대화 클릭 → 해당 세션 메시지 로드 + 채팅 화면으로 전환. title 은 목록의 제목(채팅 헤더용 — 최근 대화 밖이어도 보이게).
+  const openSession = async (sid: string, title: string) => {
+    const result = await openChatSession(sid, { title });
     if (result === "failed") window.alert(tChat("openSessionFailed"));
     else if (result === "opened") router.push("/");
   };
@@ -435,7 +435,7 @@ export default function HistoryPage() {
                       onClick={() =>
                         s.kind === "task"
                           ? router.push(`/agent-tasks?task=${s.id}`)
-                          : void openSession(s.id)
+                          : void openSession(s.id, s.title)
                       }
                       className="group flex cursor-pointer items-start gap-3 p-4 transition hover:border-border-strong hover:shadow-2"
                     >
