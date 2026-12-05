@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.162.10](https://github.com/openmake/openmake_llm/compare/v1.162.9...v1.162.10) (2026-12-05)
+
+
+### 📝 문서
+
+* **changelog:** 1.162.10 에 실리는 변경([#2285](https://github.com/openmake/openmake_llm/issues/2285)·[#2287](https://github.com/openmake/openmake_llm/issues/2287))을 변경 기록에 적는다 ([9ed26e2](https://github.com/openmake/openmake_llm/commit/9ed26e253c590710e81acdec5219956e00875481))
+
 ## [1.162.9](https://github.com/openmake/openmake_llm/compare/v1.162.8...v1.162.9) (2026-12-05)
 
 
