@@ -22,7 +22,7 @@ import { buildExternalToolPlan, detectOrchestrationIntents, hasOrchestrationInte
 import { buildExternalMessages } from './external-messages';
 import { buildChatProvenance, classifyChatOutcome, recordChatRequestFireAndForget } from './chat-request-recorder';
 import { captureReplay } from '../../observability/replay-capture';
-import { createToolBatchState, runToolCallBatch } from './external-tool-batch';
+import { createToolBatchState, noteSearchResultUrls, runToolCallBatch } from './external-tool-batch';
 import { applyWallClockGuard, applyToolOveruseGuard } from './external-loop-guards';
 import { isOrchestrationTool } from './orchestration-dispatch';
 import { ASK_USER_TOOL_NAME, findAskUserCall, formatAskUserQuestion } from './ask-user';
@@ -194,6 +194,9 @@ export async function runExternalStream(
     // 오케스트레이터 검색 출처 — 도구 출처와 같이 번호표(state.toolSources, 시도마다 새 state)에 넣고, 화면·저장(search_sources)은
     // 도구와 같은 콜백으로 턴에 한 번만 알린다(폴백 재시도가 같은 ctx 로 다시 돈다)
     for (const list of ctx.orchestratorSources ?? []) if (list.length > 0) state.toolSources.push(list);
+    // 도구 루프 전에 모델이 본 검색 결과(오케스트레이터 검색·사전 주입 검색)는 검색어를 사용자 말에서 골랐다 — 그 주소 그대로 읽는 것은 오염 뒤에도 묻지 않는다
+    noteSearchResultUrls(state, (ctx.orchestratorSources ?? []).flat());
+    noteSearchResultUrls(state, (req.injectedSearchResultUrls ?? []).map((url) => ({ url })));
     if (ctx.orchestratorSources?.length && !ctx.orchestratorSourcesEmitted && deps.mcpToolResultCallback) {
         ctx.orchestratorSourcesEmitted = true;
         try {

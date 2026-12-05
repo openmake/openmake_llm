@@ -83,6 +83,12 @@
       "older": "Older"
     }
   },
+  "requestFailure": {
+    "http": "Server response: HTTP {status}",
+    "httpWithCode": "Server response: HTTP {status} · {code}",
+    "network": "No response from the server — the connection dropped or the request was interrupted. The request may already have been processed.",
+    "unknown": "Unexpected error ({name})"
+  },
   "mobileNav": {
     "extensions": "Extensions",
     "chat": "Chat",

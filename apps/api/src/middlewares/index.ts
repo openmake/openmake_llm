@@ -36,7 +36,19 @@ export {
 // ================================================
 
 /**
- * 요청 로깅 미들웨어
+ * 로그에 남길 요청 경로 — 마운트 접두까지 담은 전체 경로, 쿼리는 뺀다(공유 토큰·익명 세션 id 가 쿼리로 온다).
+ * `req.path` 는 하위 라우터 안에서 끝난 응답이면 마운트 접두가 잘린 채라(`/api/chat/sessions/:id` → `/:id`)
+ * 어느 API 의 실패인지 알 수 없었다(2026-12-05 대화 삭제 실패 조사).
+ */
+export function requestLogPath(req: Pick<Request, 'originalUrl' | 'url'>): string {
+    const raw = req.originalUrl || req.url || '';
+    const q = raw.indexOf('?');
+    return q >= 0 ? raw.slice(0, q) : raw;
+}
+
+/**
+ * 요청 로깅 미들웨어 — 4xx·5xx 는 warn, 나머지는 debug.
+ * 리미터·본문 파서보다 먼저 걸어야 그들이 끝낸 응답(429·400·413)도 남는다(`setupParsersAndLimiting`).
  */
 export function requestLogger(req: Request, res: Response, next: NextFunction) {
     const start = Date.now();
@@ -45,7 +57,7 @@ export function requestLogger(req: Request, res: Response, next: NextFunction) {
         const duration = Date.now() - start;
         const logLevel = res.statusCode >= 400 ? 'warn' : 'debug';
 
-        logger[logLevel](`${req.method} ${req.path} ${res.statusCode} ${duration}ms`);
+        logger[logLevel](`${req.method} ${requestLogPath(req)} ${res.statusCode} ${duration}ms`);
     });
 
     next();

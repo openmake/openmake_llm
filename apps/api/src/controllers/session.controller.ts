@@ -387,6 +387,11 @@ class SessionController {
 
               const deleted = await conversationDb.deleteSession(sessionId);
               historySummaryCache.invalidate(sessionId);
+              // 지운 기록 — 성공 응답은 요청 로그에 debug 로만 남아 운영 로그로는 삭제 요청이 서버에 닿았는지 알 수 없었다(2026-12-05).
+              // deleted=false 는 이미 없는 세션(관리자 권한으로 통과한 재시도 등). 익명 세션 id 는 소유 증명이라 남기지 않는다.
+              // 경로 값은 그대로 찍지 않는다 — 관리자는 없는 id 로도 여기까지 오므로 줄바꿈 등으로 로그 줄을 위조할 수 있다.
+              const loggedId = String(sessionId).replace(/[^\w.:-]/g, '_');
+              log.info(`[SessionController] 세션 삭제 sessionId=${loggedId} deleted=${deleted} by=${req.user?.id ? `user:${req.user.id}` : 'anon'}`);
               res.json(success({ deleted }));
           }));
 
