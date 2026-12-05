@@ -75,7 +75,7 @@ export interface WSMessage {
      */
     files?: Array<{ id: string; name: string; type: string; content?: string; data?: string; size?: number; truncated?: boolean }>;
     userRole?: string;
-    /** 사용자 선호 언어 (설정 페이지에서 선택) */
+    /** 사용자 선호 언어 (설정 페이지에서 선택) — 핸들러가 지원 언어 코드만 받는다(그 밖은 설정 없음, normalizeLanguagePreference) */
     language?: string;
     /** 화면 언어(웹 UI 로케일) — 오류 안내(error 이벤트 message)의 언어만 정한다. 답변 언어에는 쓰지 않는다 (2026-12-05) */
     uiLanguage?: string;
