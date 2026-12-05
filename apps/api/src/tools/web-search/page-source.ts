@@ -28,6 +28,8 @@ export function registerPageSource(
     return {
         // 본문은 도구 결과에 이미 있으니 머리말에는 snippet 을 싣지 않는다
         header: formatSearchSources([{ ...entry, snippet: '' }], { numberOffset }),
-        sources: toSourceRefs([entry], { maxSnippetChars: WEB_SEARCH_TOOL_LIMITS.SNIPPET_CHARS, snippetSuffix: '...', numberOffset }),
+        // readPage: 검색 결과로만 뜬 항목과 구분 — 답변 끝 출처 목록이 읽은 페이지는 남긴다(external-deterministic-append)
+        sources: toSourceRefs([entry], { maxSnippetChars: WEB_SEARCH_TOOL_LIMITS.SNIPPET_CHARS, snippetSuffix: '...', numberOffset })
+            .map((s) => ({ ...s, readPage: true })),
     };
 }
