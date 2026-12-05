@@ -54,13 +54,15 @@ export async function handleChatMessage(
     // 저장 이미지 경로(225 — 다시 연 대화의 이미지)는 유입 단계에서 버리므로(chat/inbound-images) 이미지로 세지 않는다
     const hasImages = Array.isArray(msg.images) && countInlineImages(msg.images) > 0;
     const hasFiles = Array.isArray(msg.files) && msg.files.length > 0;
-    const hasMessage = typeof msg.message === 'string' && msg.message.trim() !== '';
+    // WS 는 입력을 스키마로 검증하지 않는다 — 문자열이 아닌 message(숫자·객체)는 빈 메시지로 본다.
+    // 빈 메시지 판정과 거절 안내의 언어 감지가 같은 값을 읽어야 거절 안내가 예외 없이 나간다
+    const messageText = typeof msg.message === 'string' ? msg.message.trim() : '';
+    const hasMessage = messageText !== '';
     // 설정에서 선택한 답변 언어(없으면 아래에서 메시지로 감지)
     const userLangPreference = (typeof msg.language === 'string' && msg.language.trim()) ? msg.language.trim() as SupportedLanguageCode : undefined;
     // 처리 전 거절 — 안내 언어는 거절할 때만 정한다(화면 언어, 없거나 모르는 값이면 답변 언어)
     const reject = (key: WsRequestErrorKey, vars?: Record<string, number>): void => {
-        const said = (msg.message ?? '').trim();
-        const answerLang = userLangPreference || detectLanguage(languageDetectionInput(said, said, msg.history)).language;
+        const answerLang = userLangPreference || detectLanguage(languageDetectionInput(messageText, messageText, msg.history)).language;
         ws.send(JSON.stringify({ type: 'error', message: requestErrorMessage(resolveNoticeLanguage(msg.uiLanguage, answerLang), key, vars) }));
     };
 

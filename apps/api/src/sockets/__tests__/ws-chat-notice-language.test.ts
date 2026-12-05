@@ -207,6 +207,23 @@ describe('WS 핸들러 — 처리 전 거절·일일 한도도 오류 안내 언
         expect(await rejectedTurn({ message: KO_MESSAGE, history, uiLanguage: 'de' })).toBe('Das Bildformat ist ungültig.');
     });
 
+    // WS 는 입력을 스키마로 검증하지 않는다 — 문자열이 아닌 message 는 빈 메시지로 보고 거절 안내를 낸다.
+    // 화면·설정 언어가 둘 다 없으면 빈 글의 감지 결과(en)가 되므로 기대 문구는 화면 언어로 고정한다
+    it.each([
+        ['숫자', 123],
+        ['객체', { text: 'hi' }],
+        ['배열', ['hi']],
+    ])('message 가 문자열이 아니어도(%s) 예외 없이 거절 안내가 나간다', async (_label, message) => {
+        const turn = (extra: Record<string, unknown>) => rejectedTurn({ message, ...extra } as unknown as Partial<WSMessage>);
+        expect(await turn({ uiLanguage: 'en' })).toBe('Please enter a message.');
+        expect(await turn({ uiLanguage: 'ko' })).toBe('메시지가 필요합니다');
+        // 자리표시자가 있는 거절(현재 턴 이미지 초과)도 같다
+        const images = Array.from({ length: FILE_ATTACH_LIMITS.MAX_IMAGES + 1 }, () => 'data:image/png;base64,AAAA');
+        expect(await turn({ images, uiLanguage: 'en' })).toBe(`You can attach up to ${FILE_ATTACH_LIMITS.MAX_IMAGES} images.`);
+        // 화면 언어가 없으면 대화에서 말이 드러난 사용자 메시지의 언어
+        expect(await turn({ history: [{ role: 'user', content: KO_MESSAGE }] })).toBe('메시지가 필요합니다');
+    });
+
     it('첨부를 거절하는 채팅 모드(add-on)의 거절 안내도 오류 안내 언어 — 화면 언어 없으면 답변 언어', async () => {
         const mode = getChatModes().find((m) => m.inputPolicy.rejectFileAttachmentsMessages);
         expect(mode).toBeDefined();
