@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.162.6](https://github.com/openmake/openmake_llm/compare/v1.162.5...v1.162.6) (2026-12-05)
+
+
+### 🐛 버그 수정
+
+* **chat:** 답변 끝 출처 목록에 인용한 것과 읽은 페이지만 싣기 ([5c70500](https://github.com/openmake/openmake_llm/commit/5c705005b3c12889a7bdd1f12be099d3cd5a1f7d))
+* **search:** site: 로 범위를 지정한 검색에서 범위 밖 백과 결과 빼기 ([0f82ea4](https://github.com/openmake/openmake_llm/commit/0f82ea4c872cf6be4b90de2209bbfcc42a559146))
+
 ## [1.162.5](https://github.com/openmake/openmake_llm/compare/v1.162.4...v1.162.5) (2026-12-05)
 
 
