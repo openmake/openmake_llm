@@ -53,6 +53,41 @@ export function messageImageUrls(sessionId: string, messageId: string | number, 
     return urls.length > 0 ? urls : undefined;
 }
 
+/** 고아 스윕이 세션 디렉토리 하나에 내리는 판정 */
+export type SessionImageDirSweepDecision =
+    | { kind: 'keep' }
+    | { kind: 'remove-dir' }
+    | { kind: 'remove-files'; files: string[] };
+
+/**
+ * 고아 스윕의 판정 — 세션 디렉토리 `<dirOwnerUserId>/<세션>` 하나를 어떻게 할지(파일 시스템·DB 를 모른다, 순수 함수).
+ *
+ * 살아 있는 행이 가리키는 파일 = `<그 세션 행의 user_id>/<세션 id>/<행 images 의 file>` 이다(라우트·복제가 쓰는 위치).
+ * 이 판정은 그 파일을 어떤 입력에서도 지우지 않는다:
+ * - 세션 행의 소유자가 이 디렉토리의 소유자와 같으면 디렉토리는 남기고, 어느 행도 가리키지 않으며 유예보다 오래된 파일만 지운다.
+ * - 세션 행이 없거나(삭제 — 메시지 행도 CASCADE 로 없다) 소유자가 다르면(소유자 없는 세션 포함) 이 디렉토리는 어느 행의 위치도
+ *   아니다 — 디렉토리째 지우되, 디렉토리를 유예 안에 손댔으면(커밋 전의 복제·막 만든 디렉토리) 남긴다.
+ */
+export function decideSessionImageDirSweep(input: {
+    /** 디렉토리 이름의 소유자 id */
+    dirOwnerUserId: string;
+    dirMtimeMs: number;
+    cutoffMs: number;
+    /** 세션 행의 user_id — 행이 없으면 undefined, 소유자 없는 세션이면 null */
+    sessionOwner: string | null | undefined;
+    /** 이 세션의 메시지 행들이 가리키는 파일 이름 */
+    referenced: ReadonlySet<string>;
+    /** 디렉토리 안 저장 파일 중 cutoff 보다 오래된 것의 이름 */
+    staleFiles: readonly string[];
+}): SessionImageDirSweepDecision {
+    const { dirOwnerUserId, dirMtimeMs, cutoffMs, sessionOwner, referenced, staleFiles } = input;
+    if (sessionOwner === undefined || sessionOwner !== dirOwnerUserId) {
+        return dirMtimeMs < cutoffMs ? { kind: 'remove-dir' } : { kind: 'keep' };
+    }
+    const files = staleFiles.filter((f) => MESSAGE_IMAGE_FILE_PATTERN.test(f) && !referenced.has(f));
+    return files.length > 0 ? { kind: 'remove-files', files } : { kind: 'keep' };
+}
+
 /** 데이터 내보내기용 — 원본 바이트 대신 같은 출처 경로와 메타(내부 파일명은 싣지 않는다) */
 export function exportMessageImageRefs(sessionId: string, messageId: string | number, raw: unknown): Array<{ url: string; mime: string; sizeBytes: number; sha256: string }> {
     return parseMessageImageRefs(raw).flatMap((ref, i) => (ref

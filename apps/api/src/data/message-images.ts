@@ -14,7 +14,7 @@
 import { getPool } from './models/unified-database';
 import { CHAT_MESSAGE_IMAGES, FILE_ATTACH_LIMITS } from '../config/runtime-limits';
 import { createLogger } from '../utils/logger';
-import { type MessageImageRef, parseMessageImageRefs } from './message-image-refs';
+import { decideSessionImageDirSweep, type MessageImageRef, parseMessageImageRefs } from './message-image-refs';
 import {
     decodeStorableImage,
     linkSessionImageFiles,
@@ -117,17 +117,25 @@ export async function linkClonedMessageImages(ownerUserId: string, srcSessionId:
 }
 
 /**
- * 고아 스윕 — 세션이 없거나 소유자가 다른 세션 디렉토리, 어느 메시지도 가리키지 않는 파일을 지운다.
+ * 고아 스윕 — 세션이 없거나 소유자가 다른 세션 디렉토리, 어느 메시지도 가리키지 않는 파일을 지운다(판정은
+ * `decideSessionImageDirSweep` — 살아 있는 행이 가리키는 파일은 지우지 않는다). 계정 삭제(deleteUser)·대화 삭제 함수를 거치지 않은
+ * 삭제(사용자·세션 행 직접 삭제와 그 CASCADE, 메시지 행 삭제)가 남긴 파일을 뒤처리한다.
  * 유예(ORPHAN_GRACE_MS)보다 최근에 손댄 것은 건드리지 않는다(행 갱신 전의 새 파일·커밋 전의 복제 디렉토리).
+ * signal 이 중단되면(서버 종료 — schedulers stopAllSchedulers) 다음 묶음·다음 삭제 전에 멈춘다.
  */
-export async function sweepOrphanMessageImages(now = Date.now()): Promise<{ removedDirs: number; removedFiles: number }> {
+export async function sweepOrphanMessageImages(
+    now = Date.now(),
+    opts: { signal?: AbortSignal; batchSize?: number } = {},
+): Promise<{ removedDirs: number; removedFiles: number }> {
     const cutoff = now - CHAT_MESSAGE_IMAGES.ORPHAN_GRACE_MS;
+    const batchSize = Math.max(1, opts.batchSize ?? CHAT_MESSAGE_IMAGES.SWEEP_BATCH);
+    const stopped = () => opts.signal?.aborted === true;
     const dirs = listSessionImageDirs();
     let removedDirs = 0;
     let removedFiles = 0;
     const pool = getPool();
-    for (let i = 0; i < dirs.length; i += CHAT_MESSAGE_IMAGES.SWEEP_BATCH) {
-        const batch = dirs.slice(i, i + CHAT_MESSAGE_IMAGES.SWEEP_BATCH);
+    for (let i = 0; i < dirs.length && !stopped(); i += batchSize) {
+        const batch = dirs.slice(i, i + batchSize);
         const ids = batch.map((d) => d.sessionId);
         const owners = new Map((await pool.query<{ id: string; user_id: string | null }>(
             'SELECT id, user_id FROM conversation_sessions WHERE id = ANY($1::text[])', [ids],
@@ -141,16 +149,28 @@ export async function sweepOrphanMessageImages(now = Date.now()): Promise<{ remo
             referenced.set(r.session_id, set);
         }
         for (const d of batch) {
-            const owner = owners.get(d.sessionId);
-            if (owner === undefined || owner !== d.ownerUserId) {
-                if (d.mtimeMs >= cutoff) continue;
+            if (stopped()) break;
+            const sessionOwner = owners.get(d.sessionId);
+            const decision = decideSessionImageDirSweep({
+                dirOwnerUserId: d.ownerUserId,
+                dirMtimeMs: d.mtimeMs,
+                cutoffMs: cutoff,
+                sessionOwner,
+                referenced: referenced.get(d.sessionId) ?? new Set<string>(),
+                // 소유자가 같은 디렉토리만 파일 단위로 본다(다른 판정은 파일 목록이 필요 없다)
+                staleFiles: sessionOwner === d.ownerUserId ? listImageFilesOlderThan(d.dir, cutoff) : [],
+            });
+            if (decision.kind === 'remove-dir') {
                 try { await removeSessionImageDir(d.ownerUserId, d.sessionId); removedDirs += 1; } catch (err) { logger.warn(`고아 세션 이미지 디렉토리 정리 실패(다음 주기 재시도): ${errText(err)}`); }
-                continue;
+            } else if (decision.kind === 'remove-files') {
+                await removeSessionImageFiles(d.dir, decision.files);
+                removedFiles += decision.files.length;
             }
-            const keep = referenced.get(d.sessionId) ?? new Set<string>();
-            const stale = listImageFilesOlderThan(d.dir, cutoff).filter((f) => !keep.has(f));
-            if (stale.length > 0) { await removeSessionImageFiles(d.dir, stale); removedFiles += stale.length; }
         }
+    }
+    if (stopped()) {
+        logger.info(`메시지 이미지 고아 정리를 중단함(서버 종료) — 지금까지 세션 디렉토리 ${removedDirs} · 파일 ${removedFiles}`);
+        return { removedDirs, removedFiles };
     }
     removeEmptyOwnerDirs(cutoff);
     if (removedDirs > 0 || removedFiles > 0) logger.info(`메시지 이미지 고아 정리: 세션 디렉토리 ${removedDirs} · 파일 ${removedFiles}`);
