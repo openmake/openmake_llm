@@ -14,6 +14,8 @@ export interface ToolMediaSink {
     workspace?: boolean;
     /** 저장처가 경로 가드·쿼터를 적용한다. 전달 URL 이 있으면 반환하고, 실패하면 throw. */
     save(relPath: string, data: Buffer, media?: { kind: 'image' | 'audio'; mime: string }): Promise<void | string>;
+    /** 실행 권한을 주어 저장한다 — 작업 공간만 */
+    saveExecutable?(relPath: string, data: Buffer): Promise<void>;
     /** 작업 공간의 파일을 읽는다 — 없으면 throw */
     read?(relPath: string): Promise<string>;
 }
@@ -35,9 +37,14 @@ export function getToolMediaSink(): ToolMediaSink | undefined {
  * 도구 결과를 말없이 써 넣지 않는다.
  */
 export function toolMediaSinkFor(
-    runtime: { localWorkdir: string | null; writeWorkspaceFile(relPath: string, content: Buffer): Promise<void>; readWorkspaceFile(relPath: string): Promise<string> } | null | undefined,
+    runtime: { localWorkdir: string | null; writeWorkspaceFile(relPath: string, content: Buffer, opts?: { executable?: boolean }): Promise<void>; readWorkspaceFile(relPath: string): Promise<string> } | null | undefined,
 ): ToolMediaSink | undefined {
     return runtime && runtime.localWorkdir !== null
-        ? { workspace: true, save: (relPath, data) => runtime.writeWorkspaceFile(relPath, data), read: (relPath) => runtime.readWorkspaceFile(relPath) }
+        ? {
+            workspace: true,
+            save: (relPath, data) => runtime.writeWorkspaceFile(relPath, data),
+            saveExecutable: (relPath, data) => runtime.writeWorkspaceFile(relPath, data, { executable: true }),
+            read: (relPath) => runtime.readWorkspaceFile(relPath),
+        }
         : undefined;
 }

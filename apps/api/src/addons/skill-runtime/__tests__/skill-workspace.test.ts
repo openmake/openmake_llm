@@ -32,6 +32,17 @@ it('스킬 폴더 기준 상대 경로 그대로 놓는다 — 번들의 다른 
     expect(Object.keys(written).pop()).toBe(MARKER);
 });
 
+it('`#!` 로 시작하는 파일은 실행 권한을 주어 놓는다', async () => {
+    const executable: string[] = [];
+    const plain: string[] = [];
+    await runWithToolMediaSink({
+        workspace: true, save: async (p) => { plain.push(p); }, saveExecutable: async (p) => { executable.push(p); },
+    }, () => placeSkillFiles(SKILL, async () => [file('scripts/task-start', '#!/usr/bin/env bash\necho hi'), file('a.md', '# 제목'), file('empty', '')]));
+    const dir = `${ROOT}/skills/brainstorming`;
+    expect(executable).toEqual([`${dir}/scripts/task-start`]);
+    expect(plain).toEqual(['.skills/.gitignore', `${dir}/a.md`, `${dir}/empty`, MARKER]);
+});
+
 it('이미 놓은 판이면 읽지도 다시 쓰지도 않는다 — 작업이 고친 파일을 덮어쓰지 않는다', async () => {
     const read = jest.fn(async () => [file('scripts/start.sh')]);
     const same = await inWorkspace(() => placeSkillFiles(SKILL, read), { before: { [MARKER]: VERSION } });
