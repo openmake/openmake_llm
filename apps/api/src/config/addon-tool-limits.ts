@@ -25,6 +25,11 @@ export const WEB_SEARCH_TOOL_LIMITS = {
     WIKIPEDIA_MAX_RESULTS: 5,
     /** Google News RSS 파싱 항목 상한 */
     GOOGLE_NEWS_MAX_ITEMS: 10,
+    /**
+     * Google News RSS 항목의 원 게시처 주소(`<source url="https://www.yna.co.kr">연합뉴스</source>`) — 1번 그룹.
+     * 기사 링크가 news.google.com 중계 주소라 `site:` 범위 판정은 이 주소로 한다(SearchResult.siteUrl).
+     */
+    GOOGLE_NEWS_SOURCE_URL_ATTR: /<source\b[^>]*\burl="([^"]+)"/i,
     /** DuckDuckGo 관련 주제의 제목 폴백 절단 길이 */
     DDG_TITLE_MAX_CHARS: 80,
 } as const;

@@ -43,6 +43,11 @@ export interface SearchResult {
     fullContent?: string;
     /** 검색 소스 도메인 (예: 'google.com', 'wikipedia.org') */
     source: string;
+    /**
+     * 결과 URL 이 중계 주소일 때 원 게시처의 주소(Google News RSS `<source url>` — 기사 링크는 news.google.com 이다).
+     * `site:` 범위 판정에 결과 URL 과 함께 쓴다(search-orchestrator). 결과 URL 이 곧 게시처면 없다.
+     */
+    siteUrl?: string;
     /** 게시 날짜 */
     date?: string;
     /** 품질 점수 (0-1) */

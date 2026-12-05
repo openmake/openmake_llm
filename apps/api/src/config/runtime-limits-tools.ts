@@ -185,8 +185,9 @@ export const SEARCH_RELIABILITY = {
     MIN_REFERENCE_TERM_RELEVANCE: Number(process.env.SEARCH_MIN_REFERENCE_TERM_RELEVANCE ?? 0.5),
     /**
      * 검색어의 범위 지정 연산자 `site:도메인` — 1번 그룹 = 도메인(경로가 붙어도 된다). 제외 연산자 `-site:` 는 범위가 아니라 잡지 않는다.
-     * 범위를 지정한 검색은 그 도메인 밖의 백과(REFERENCE_DOMAINS) 결과를 쓰지 않는다 — 백과 보장으로 끼우지도, 결과로 남기지도 않는다
-     * (2026-12-05 운영: `site:x.com cosmoshub …` 검색 결과에 네이버 지식백과 "독립신문 1897년(영문)" 이 섞여 답변 출처로 붙었다).
+     * 범위를 지정한 검색은 그 도메인(하위 도메인 포함) 밖의 결과를 쓰지 않는다 — 백과 보장으로 끼우지도, 결과로 남기지도 않는다
+     * (2026-12-05 운영: `site:x.com cosmoshub …` 에 네이버 지식백과 "독립신문 1897년(영문)", `site:forum.cosmos.network …` 에
+     * forum.astar.network 등 네이버 웹문서가 섞여 답변 출처로 붙었다 — site: 를 무시하는 provider 의 결과).
      * 플래그 없이 둔다 — 쓰는 쪽이 전역 플래그로 새로 만든다(공유 RegExp 의 lastIndex 상태를 피한다).
      */
     SITE_SCOPE_OPERATOR: /(?:^|[\s(])site:\s*([^\s()]+)/,
