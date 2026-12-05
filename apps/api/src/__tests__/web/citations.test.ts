@@ -122,19 +122,23 @@ describe('web citations', () => {
         });
     });
 
-    describe('중계 주소(Google News)의 표시 도메인 — 서버·웹 짝', () => {
-        /** 도메인 꼴 정규식 원문 — 서버·웹은 `const DOMAIN_SHAPE_RE = /…/` */
+    describe('중계 주소(Google News)의 표시 도메인 — 서버·웹·iOS 짝', () => {
+        /** 세 곳의 도메인 꼴 정규식 원문 — 서버·웹은 `const DOMAIN_SHAPE_RE = /…/`, iOS 는 `domainShapePattern = #"…"#` */
         const patternIn = (file: string, re: RegExp) => re.exec(readFileSync(join(REPO, file), 'utf8'))?.[1];
+        const SWIFT = 'apps/ios/Packages/OpenMakeKit/Sources/OpenMakeKit/ChatSources.swift';
 
-        it('중계 호스트 목록은 서버·웹이 같다', () => {
+        it('중계 호스트 목록은 세 곳이 같다', () => {
             expect([...WEB_RELAY_HOSTS]).toEqual([...SOURCE_RELAY_HOSTS]);
+            const swiftList = /static let relayHosts: \[String\] = \[([^\]]*)\]/.exec(readFileSync(join(REPO, SWIFT), 'utf8'))?.[1] ?? '';
+            expect([...swiftList.matchAll(/"([^"]+)"/g)].map((m) => m[1])).toEqual([...SOURCE_RELAY_HOSTS]);
             expect(SOURCE_RELAY_HOSTS).toContain('news.google.com');
         });
 
-        it('도메인 꼴 정규식은 서버·웹이 같다', () => {
+        it('도메인 꼴 정규식은 세 곳이 같다', () => {
             const server = patternIn('apps/api/src/tools/web-search/format-sources.ts', /const DOMAIN_SHAPE_RE = \/(.+)\/;/);
             expect(server).toBeTruthy();
             expect(patternIn('apps/web/lib/citations.ts', /const DOMAIN_SHAPE_RE = \/(.+)\/;/)).toBe(server);
+            expect(patternIn(SWIFT, /static let domainShapePattern = #"(.+)"#/)).toBe(server);
         });
 
         it('같은 입력에 서버(source 조립)와 웹(표시)이 같은 도메인을 낸다', () => {
