@@ -1296,7 +1296,8 @@ public struct WsChatRequest: Codable {
     public let enabledTools: [String: Bool]?
     /// 첨부 텍스트 파일 — 백엔드가 fileContext 채널로 LLM 에 주입
     public let files: [WsAttachedFile]?
-    /// images: 이전 턴의 이미지(data URL) — 멀티턴 vision 용, 요청 전체 이미지 수는 images 와 합쳐 MAX_IMAGES 이하
+    /// images: 이전 턴의 이미지(data URL, 또는 다시 연 대화의 저장 이미지 경로 — 서버가 요청 세션의 것만 읽어 싣는다) — 멀티턴 vision 용,
+    /// 요청 전체 data URL 수는 images 와 합쳐 MAX_IMAGES 이하(경로는 세지 않는다)
     public let history: [History]?
     /// 이미지 생성 모드 — ON 이면 메시지를 프롬프트로 이미지를 직접 생성
     public let imageMode: Bool?

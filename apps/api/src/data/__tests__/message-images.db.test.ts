@@ -9,6 +9,7 @@
  *  ④ 라우트: 소유자·관리자만, 응답 헤더, 404 들          ⑤ 대화 삭제·전체 삭제·보존 정리         ⑥ 계정 삭제
  *  ⑦ 복제(같은 소유자만 잇는다)                          ⑧ 고아 스윕                              ⑨ 데이터 내보내기
  *  ⑩ 소유자별 상한 축출                                  ⑪ 마이그레이션 225 멱등            ⑫ 우회 삭제(사용자·세션·메시지 행 직접 삭제) 뒤 고아 스윕
+ *  ⑬ 이력 이미지 읽기(다시 연 대화에서 이어 물을 때 모델에 다시 싣는 data URL)
  */
 // 소유자별 세션 상한(⑩) — conversation-sessions 가 import 때 읽는다
 process.env.MAX_CONVERSATION_SESSIONS = '3';
@@ -46,7 +47,7 @@ import { Pool } from 'pg';
 import { getPool } from '../models/unified-database';
 import { addMessage, getMessages } from '../conversation-messages';
 import { cleanupOldSessions, cloneSession, createSession, deleteAllSessionsByUserId, deleteSession, getSession } from '../conversation-sessions';
-import { persistUserMessageImages, sweepOrphanMessageImages } from '../message-images';
+import { loadStoredMessageImages, persistUserMessageImages, sweepOrphanMessageImages } from '../message-images';
 import { CHAT_SESSIONS_API_BASE } from '../message-image-refs';
 import { getUserManager } from '../user-manager';
 import { chatMessageImagesRouter } from '../../routes/chat-message-images.routes';
@@ -340,6 +341,39 @@ describeOrSkip('메시지 첨부 이미지 저장(225) — 일회용 스키마 +
                 expect(res.status).toBe(200);
             }
         }
+    });
+
+    it('⑬ 이력 이미지 읽기: 그 세션 메시지의 저장 파일만 data URL 로 — 다른 세션 메시지·없는 자리·지워진 파일·바뀐 바이트는 빠진다', async () => {
+        const a = await userMessageWithImages('u13', [PNG_DATA_URL, JPEG_BYTES.toString('base64')]);
+        const b = await userMessageWithImages('u13', [PNG_DATA_URL]);
+        const tampered = await addMessage(a.sessionId, 'user', '', {});
+        await persistUserMessageImages({ sessionId: a.sessionId, messageId: tampered!.id, images: [PNG_DATA_URL] });
+        const gone = await addMessage(a.sessionId, 'user', '', {});
+        await persistUserMessageImages({ sessionId: a.sessionId, messageId: gone!.id, images: [PNG_DATA_URL] });
+        const dir = sessionDir('u13', a.sessionId);
+        fs.writeFileSync(path.join(dir, (await rowImages(tampered!.id))[0].file), '<svg xmlns="http://www.w3.org/2000/svg"></svg>');
+        fs.rmSync(path.join(dir, (await rowImages(gone!.id))[0].file));
+
+        const mid = Number(a.messageId);
+        const loaded = await loadStoredMessageImages(a.sessionId, [
+            { messageId: mid, index: 0 }, { messageId: mid, index: 1 }, { messageId: mid, index: 2 },
+            { messageId: Number(b.messageId), index: 0 }, // 다른 세션의 메시지
+            { messageId: Number(tampered!.id), index: 0 }, { messageId: Number(gone!.id), index: 0 },
+        ]);
+        expect([...loaded.keys()].sort()).toEqual([`${mid}:0`, `${mid}:1`]);
+        expect(loaded.get(`${mid}:0`)).toBe(`data:image/png;base64,${Buffer.from(PNG_B64, 'base64').toString('base64')}`);
+        expect(loaded.get(`${mid}:1`)).toBe(`data:image/jpeg;base64,${JPEG_BYTES.toString('base64')}`);
+
+        // 같은 소유자의 복제 — 파일 이름이 원본과 같아도 복제 세션의 메시지 id 로 원본 세션을 물으면 빠진다(메시지가 그 세션 것이 아니다)
+        const clone = await cloneSession(a.sessionId, { userId: 'u13' });
+        const cloneMid = Number((await pool.query('SELECT id FROM conversation_messages WHERE session_id = $1 ORDER BY id LIMIT 1', [clone!.id])).rows[0].id);
+        expect((await loadStoredMessageImages(a.sessionId, [{ messageId: cloneMid, index: 0 }])).size).toBe(0);
+        expect([...(await loadStoredMessageImages(clone!.id, [{ messageId: cloneMid, index: 0 }])).keys()]).toEqual([`${cloneMid}:0`]);
+
+        // 익명 세션(소유자 없음)은 저장 디렉토리가 없다 — 빈 결과
+        const anon = await createSession(undefined, '익명', undefined, 'anon-13');
+        expect((await loadStoredMessageImages(anon.id, [{ messageId: mid, index: 0 }])).size).toBe(0);
+        expect((await loadStoredMessageImages(a.sessionId, [])).size).toBe(0);
     });
 
     it('⑨ 데이터 내보내기: 메시지 이미지는 url·형식·크기·sha256 만 — 원본·내부 파일명은 싣지 않는다', async () => {

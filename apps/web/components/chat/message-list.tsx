@@ -897,7 +897,7 @@ export function MessageList() {
   const regenerate = () => {
     if (regenSourceIndex < 0 || useAppStore.getState().isGenerating) return;
     const um = chatHistory[regenSourceIndex];
-    // 다시 연 대화의 이미지(서버 경로)는 다시 보내지 않는다 — 이번 브라우저에서 붙인 data URL 만(종전과 같은 모델 입력)
+    // 현재 턴은 이번 브라우저에서 붙인 data URL 만 — 다시 연 대화의 이미지(서버 경로)는 현재 턴으로 다시 읽지 않는다(이력으로만 싣는다)
     requestResend({ fromIndex: regenSourceIndex, content: um.content, images: inlineImages(um.images) });
   };
 

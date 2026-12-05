@@ -24,11 +24,30 @@ export function messageImageUrl(sessionId: string, messageId: string | number, i
     return `${CHAT_SESSIONS_API_BASE}/${encodeURIComponent(sessionId)}/messages/${messageId}/images/${index}`;
 }
 
-const STORED_IMAGE_URL_RE = /^\/api\/chat\/sessions\/[^/?#]+\/messages\/\d+\/images\/\d+$/;
+const STORED_IMAGE_URL_RE = /^\/api\/chat\/sessions\/([^/?#]+)\/messages\/(\d+)\/images\/(\d+)$/;
 
 /** 이 서버가 돌려준 저장 이미지 경로인가 — 클라이언트가 다시 연 대화의 이미지를 요청에 되돌려 보낸 경우 */
 export function isStoredMessageImageUrl(value: unknown): boolean {
     return typeof value === 'string' && STORED_IMAGE_URL_RE.test(value);
+}
+
+/** 저장 이미지 경로가 가리키는 자리 — 세션 id·메시지 id·몇 번째 장 */
+export interface StoredMessageImageAddress {
+    sessionId: string;
+    messageId: number;
+    index: number;
+}
+
+/** 저장 이미지 경로 → 자리. 경로가 아니거나 성분이 틀리면 null(세션 id 는 `messageImageUrl` 이 인코딩한 것을 되돌린다) */
+export function parseStoredMessageImageUrl(value: unknown): StoredMessageImageAddress | null {
+    if (typeof value !== 'string') return null;
+    const m = STORED_IMAGE_URL_RE.exec(value);
+    if (!m) return null;
+    let sessionId: string;
+    try { sessionId = decodeURIComponent(m[1]); } catch { return null; }
+    const messageId = Number(m[2]);
+    const index = Number(m[3]);
+    return Number.isSafeInteger(messageId) && Number.isSafeInteger(index) ? { sessionId, messageId, index } : null;
 }
 
 /** 개수 상한 검사용 — 저장 이미지 경로는 세지 않는다(유입 단계에서 버린다, chat/inbound-images) */
