@@ -34,6 +34,7 @@ jest.mock('../../llm/client', () => ({
 }));
 
 import chatRouter from '../../routes/chat.routes';
+import { errorHandler } from '../../utils/error-handler';
 
 const MARKDOWN = '# 제목\n\n답변 본문';
 const COMPOSED = {
@@ -46,6 +47,7 @@ const mkApp = () => {
     const app = express();
     app.use(express.json());
     app.use('/api/chat', chatRouter);
+    app.use(errorHandler); // 운영과 같이 마지막에 — 쿼터 오류는 라우트가 던지고 여기서 응답한다
     return app;
 };
 
@@ -100,19 +102,26 @@ describe('POST /api/chat/structured — 대화 기록 영속화', () => {
         expect(res.body?.data?.sessionId).toBeUndefined();
     });
 
-    it('사용자 쿼터 초과는 429 RATE_LIMITED 와 Retry-After 로 응답한다', async () => {
+    it('사용자 쿼터 초과는 글로벌 errorHandler 의 429 RATE_LIMITED — Retry-After 헤더와 본문 retryAfter(초)', async () => {
         const { QuotaExceededError } = await import('../../errors/quota-exceeded.error');
         const quotaErr = new QuotaExceededError('hourly', 1200, 1000, 1800);
+        quotaErr.approvalRequestId = 'req-1';
         composeStructuredAnswer.mockRejectedValue(quotaErr);
 
         const res = await post({ message: '안녕', anonSessionId: 'anon-xyz' });
 
         expect(res.status).toBe(429);
-        expect(res.headers['retry-after']).toBe(String(quotaErr.retryAfterSeconds));
-        expect(res.body).toEqual({ error: quotaErr.message, code: 'RATE_LIMITED' });
+        expect(res.headers['retry-after']).toBe('1800');
+        // REST /api/chat 과 같은 본문 — 한도 종류·사용량·다시 시도까지 남은 초·승인 요청 id
+        expect(res.body.success).toBe(false);
+        expect(res.body.error).toEqual({
+            code: 'RATE_LIMITED',
+            message: quotaErr.message,
+            details: { quotaType: 'hourly', used: 1200, limit: 1000, retryAfter: 1800, approvalRequestId: 'req-1' },
+        });
     });
 
-    it('쿼터 저장소 장애는 503 SERVICE_UNAVAILABLE 과 Retry-After 로 응답한다(500 STRUCTURED_ERROR 아님)', async () => {
+    it('쿼터 저장소 장애는 글로벌 errorHandler 의 503 SERVICE_UNAVAILABLE — Retry-After 헤더와 본문 retryAfter(초)', async () => {
         const { QuotaUnavailableError, QUOTA_UNAVAILABLE_PUBLIC_MESSAGES } = await import('../../errors/quota-unavailable.error');
         const unavailable = new QuotaUnavailableError(new Error('kv down'));
         composeStructuredAnswer.mockRejectedValue(unavailable);
@@ -121,7 +130,22 @@ describe('POST /api/chat/structured — 대화 기록 영속화', () => {
 
         expect(res.status).toBe(503);
         expect(res.headers['retry-after']).toBe(String(unavailable.retryAfterSeconds));
-        expect(res.body).toEqual({ error: QUOTA_UNAVAILABLE_PUBLIC_MESSAGES.ko, code: 'SERVICE_UNAVAILABLE' });
+        expect(res.body.success).toBe(false);
+        expect(res.body.error).toEqual({
+            code: 'SERVICE_UNAVAILABLE',
+            message: QUOTA_UNAVAILABLE_PUBLIC_MESSAGES.ko,
+            details: { retryAfter: unavailable.retryAfterSeconds },
+        });
         expect(JSON.stringify(res.body)).not.toContain('QUOTA_FAIL_MODE');
+    });
+
+    it('쿼터가 아닌 오류는 종전대로 라우트가 { error, code } 로 응답한다', async () => {
+        composeStructuredAnswer.mockRejectedValue(new Error('boom'));
+
+        const res = await post({ message: '안녕', anonSessionId: 'anon-xyz' });
+
+        expect(res.status).toBe(500);
+        expect(res.headers['retry-after']).toBeUndefined();
+        expect(res.body).toEqual({ error: 'boom', code: 'STRUCTURED_ERROR' });
     });
 });
