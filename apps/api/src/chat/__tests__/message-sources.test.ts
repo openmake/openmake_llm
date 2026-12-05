@@ -27,4 +27,11 @@ describe('message-sources', () => {
         recordMessageSources('m3', [], 0);
         expect(takeMessageSources('m3', 1)).toBeUndefined();
     });
+
+    // 읽은 페이지 표시(readPage)는 답변 끝 출처 목록을 고르는 서버 내부용이다 — 저장·전송하는 배열의 모양·순서는 그대로(웹 칩은 sources[n - 1])
+    it('정규화 — 서버 내부 표시 readPage 는 빼고, 순서와 번호는 그대로 둔다', () => {
+        const n = normalizeSources([src(1), { ...src(2), readPage: true }, src(3)]);
+        expect(n).toEqual([src(1), src(2), src(3)]);
+        expect(n.some((s) => 'readPage' in s)).toBe(false);
+    });
 });
