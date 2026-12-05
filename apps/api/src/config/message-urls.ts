@@ -42,6 +42,14 @@ const WWW_PREFIX = /^www\./;
 const HOST_TRAILING_DOT = /\.$/;
 const PATH_TRAILING_SLASHES = /\/+$/;
 
+/** `site:` 피연산자 정규화 — 둘레 따옴표·스킴·포트·앞의 `*.`/`.`·`www.`·끝 문장부호(경로는 첫 `/` 에서 자른다) */
+const OPERAND_QUOTES = /^["']+|["']+$/g;
+const OPERAND_SCHEME = /^https?:\/\//i;
+const OPERAND_PORT = /:\d+$/;
+const OPERAND_WILDCARD_PREFIX = /^[*.]+/;
+const OPERAND_WWW_PREFIX = /^www\./i;
+const OPERAND_TRAILING_PUNCT = /[.,;]+$/;
+
 /** PURE: 추출된 URL 끝의 문장부호와 짝이 맞지 않는 닫는 괄호를 제거한다. */
 export function trimUrlEnd(raw: string): string {
     let url = raw.replace(URL_TRAILING_PUNCT_PATTERN, '');
@@ -71,6 +79,28 @@ function urlScopeOf(raw: string): UrlScope | null {
     } catch {
         return null;
     }
+}
+
+/**
+ * PURE: 검색 연산자(`site:` 등)의 피연산자를 범위 도메인으로 — 소문자, 둘레 따옴표·스킴·경로·포트·앞의 `*.`/`.`·`www.`·끝 문장부호를 뗀 것(없으면 빈 문자열).
+ * 검색의 `site:` 범위 거르기(`tools/web-search/search-orchestrator` extractSiteScopes)와 채팅 승인의 오염 뒤 검색어 범위 판정(`services/chat-service/chat-taint-rules`)이 같은 정규화를 쓴다.
+ */
+export function siteOperandDomain(raw: string): string {
+    return raw
+        .replace(OPERAND_QUOTES, '')
+        .replace(OPERAND_SCHEME, '')
+        .split('/')[0]
+        .replace(OPERAND_PORT, '')
+        .replace(OPERAND_WILDCARD_PREFIX, '')
+        .replace(OPERAND_WWW_PREFIX, '')
+        .replace(OPERAND_TRAILING_PUNCT, '')
+        .toLowerCase();
+}
+
+/** PURE: 주소의 호스트 — 소문자, `www.`·끝 점 제거(포트 없이). http(s) 가 아니거나 해석할 수 없으면 null. */
+export function urlHost(raw: string): string | null {
+    const scope = urlScopeOf(raw);
+    return scope ? scope.host.replace(OPERAND_PORT, '') : null;
 }
 
 /**

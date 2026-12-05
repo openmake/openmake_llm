@@ -16,6 +16,7 @@ import { SEARCH_ESCALATION, SEARCH_RELIABILITY, WEB_SEARCH_INJECTION } from '../
 import { resolveSearchLanguage } from './search-language';
 import { getConfig } from '../../config/env';
 import { logSemanticRerankShadow, rerankBySemantics } from './semantic-reranker';
+import { siteOperandDomain } from '../../config/message-urls';
 
 const logger = createLogger('WebSearch');
 
@@ -85,15 +86,7 @@ function isReferenceResult(r: SearchResult): boolean {
 export function extractSiteScopes(query: string): string[] {
     const scopes: string[] = [];
     for (const m of query.matchAll(new RegExp(SEARCH_RELIABILITY.SITE_SCOPE_OPERATOR.source, 'gi'))) {
-        const domain = m[1]
-            .replace(/^["']+|["']+$/g, '')
-            .replace(/^https?:\/\//i, '')
-            .split('/')[0]
-            .replace(/:\d+$/, '')
-            .replace(/^[*.]+/, '')
-            .replace(/^www\./i, '')
-            .replace(/[.,;]+$/, '')
-            .toLowerCase();
+        const domain = siteOperandDomain(m[1]);
         if (domain && !scopes.includes(domain)) scopes.push(domain);
     }
     return scopes;
