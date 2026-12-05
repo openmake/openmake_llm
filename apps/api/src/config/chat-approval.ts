@@ -44,6 +44,25 @@ export function parseToolNameSet(raw: string | undefined, fallback: readonly str
  */
 const DEFAULT_USER_URL_READ_TOOLS = ['extract_webpage', 'web_scrape'] as const;
 
+/**
+ * 오염 문맥에서도 **이 답변에서 검색 provider 가 돌려준 결과 주소와 정확히 같은 주소** 를 읽을 때는 taint 로 묻지 않는 페이지 읽기 도구(기본) — 인자 `url` 이 읽을 곳이다.
+ * 결과 주소는 모델이 외부 내용을 본 뒤 지어낸 것이 아니라 provider 가 정한 것이라 새 데이터를 실어 나를 수 없다(쿼리·경로·하위 경로가 하나라도 다르면 다른 주소 —
+ * `config/message-urls.exactUrlKey`). 근거로 삼는 결과는 **오염 전에 고른 검색어** 의 결과뿐이다 — 사전 주입 검색·오케스트레이터 `web.search`·오염 전에 부른
+ * `SEARCH_RESULT_TOOLS`. 오염 뒤의 검색은 검색어를 외부 내용이 고르게 할 수 있어(`site:<공격자 사이트> <비밀>` → 공격자 페이지가 결과) 근거가 아니고,
+ * 읽은 페이지가 등록한 출처(`readPage` — 리디렉션 끝 주소)도 근거가 아니다.
+ * 2026-12-05 운영 v1.162.10: "오늘 한국 주요 뉴스 3가지" 에서 `web_search` 결과(출처 29번)의 기사 주소를 그대로 읽는 `extract_webpage` 가 승인 카드를 2분 기다렸다
+ * (카드를 못 그리는 iOS·REST 는 바로 거절). 사용자 결정 "자동승인".
+ * ⚠️ taint 판정만 바꾼다 — 정책 all 은 그대로 묻고, 읽은 결과는 여전히 대화를 오염시킨다.
+ */
+const DEFAULT_SEARCH_RESULT_READ_TOOLS = DEFAULT_USER_URL_READ_TOOLS;
+
+/**
+ * 결과 주소를 위 완화의 근거로 쓰는 검색 도구 — 결과가 검색 provider 가 준 주소 목록(구조화 출처 `sources`)인 도구.
+ * 결과 주소를 출처로 내지 않는 조회(fact_check·research_topic)와 읽은 페이지를 출처로 내는 도구(extract_webpage·web_scrape)는 아니다.
+ * 운영에서 넓힐 값이 아니라(넓히면 근거가 바뀐다) env 로 받지 않는다.
+ */
+const SEARCH_RESULT_TOOLS: ReadonlySet<string> = new Set(['web_search']);
+
 export const CHAT_TOOL_APPROVAL = {
     /** 채팅 기본 승인 정책 — CHAT_TOOL_APPROVAL_POLICY. 조직 하한(TOOL_APPROVAL_POLICY_MIN)과 더 엄격한 쪽을 쓴다. */
     POLICY: parseApprovalPolicy(process.env.CHAT_TOOL_APPROVAL_POLICY) ?? (isProductionEnv() ? 'high-risk' : 'none'),
@@ -58,4 +77,11 @@ export const CHAT_TOOL_APPROVAL = {
      * (쉼표, 설정하면 기본을 대체 — 빈 값이면 이 완화 없이 종전대로 묻는다). 위 DEFAULT_USER_URL_READ_TOOLS 주의 참고
      */
     USER_URL_READ_TOOLS: parseToolNameSet(process.env.CHAT_TOOL_APPROVAL_USER_URL_READ_TOOLS, DEFAULT_USER_URL_READ_TOOLS),
+    /**
+     * 이 답변에서 오염 전에 고른 검색어의 결과 주소를 그대로 읽을 때는 taint 로 묻지 않는 페이지 읽기 도구 — CHAT_TOOL_APPROVAL_SEARCH_RESULT_READ_TOOLS
+     * (쉼표, 설정하면 기본을 대체 — 빈 값이면 이 완화 없이 종전대로 묻는다. 사용자가 준 주소 완화와 따로 끈다). 위 DEFAULT_SEARCH_RESULT_READ_TOOLS 주의 참고
+     */
+    SEARCH_RESULT_READ_TOOLS: parseToolNameSet(process.env.CHAT_TOOL_APPROVAL_SEARCH_RESULT_READ_TOOLS, DEFAULT_SEARCH_RESULT_READ_TOOLS),
+    /** 결과 주소를 위 완화의 근거로 쓰는 검색 도구(env 없음) — 위 SEARCH_RESULT_TOOLS 참고 */
+    SEARCH_RESULT_TOOLS,
 } as const;

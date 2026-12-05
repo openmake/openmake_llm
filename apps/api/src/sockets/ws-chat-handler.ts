@@ -300,6 +300,8 @@ export async function handleChatMessage(
             images: pdfVision.images.length > 0 ? [...(images ?? []), ...pdfVision.images] : images,
             sessionId: validSessionId,
             webSearchContext,
+            // 사전 주입 검색의 결과 주소 — 채팅 승인이 "이 턴 검색 결과 주소 그대로 읽기" 의 근거로 쓴다(서버가 검색한 것만)
+            ...(injectedSources?.length ? { injectedSearchResultUrls: injectedSources.map((s) => s.url) } : {}),
             fileContext: [effectiveAttachContext + pdfVision.note, turnContexts.contextBlock].filter(Boolean).join('\n\n') || undefined,
             sourceNumberBase: turnStartSources.length || undefined,
             turnSystemPromptPart: turnContexts.systemPromptPart || undefined,

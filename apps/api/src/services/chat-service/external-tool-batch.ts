@@ -35,7 +35,7 @@ import { requiresApproval, stripApprovalGatedTools } from '../task-sandbox/appro
 import { floorDeniedUnderPolicy } from '../task-sandbox/approval-floor';
 import { hasChatApprovalChannel, rejectWithoutApprovalChannel, requestChatApproval, resolveChatApprovalPolicy } from './chat-approval';
 import { wroteAddressOf } from './install-intent';
-import { isWithinMessageUrls } from '../../config/message-urls';
+import { exactUrlKey, isWithinMessageUrls } from '../../config/message-urls';
 import { getChatApprovalDeniedResult } from '../../prompts/chat-approval';
 import { createLogger } from '../../utils/logger';
 
@@ -85,6 +85,12 @@ interface ToolBatchState {
     said: string;
     /** 이 요청에서 설치하려고 이미 읽은 곳. */
     installPlaces: Set<string>;
+    /**
+     * 이 답변에서 **오염 전에 고른 검색어** 의 결과로 검색 provider 가 돌려준 주소(`exactUrlKey`) — 사전 주입 검색·오케스트레이터 `web.search`(external-provider 가 채운다)와
+     * 오염 전에 부른 검색 도구(CHAT_TOOL_APPROVAL.SEARCH_RESULT_TOOLS). 읽은 페이지가 등록한 출처(`readPage`)는 넣지 않는다(noteSearchResultUrls).
+     * 오염 문맥이어도 이 주소를 그대로 읽는 페이지 읽기는 taint 로 묻지 않는다(readsSearchResultUrl).
+     */
+    searchResultUrls: Set<string>;
     /** 승인 대기로 흐른 시간 누적(ms, W3 S3) — 사람이 결정하는 시간이라 도구 루프 wall-clock 예산·도구 시간(toolMs)에서 뺀다. */
     approvalWaitMs: number;
     /**
@@ -108,6 +114,7 @@ export function createToolBatchState(said = ''): ToolBatchState {
         tainted: false,
         said,
         installPlaces: new Set(),
+        searchResultUrls: new Set(),
         approvalWaitMs: 0,
         approvalUnanswered: false,
     };
@@ -129,6 +136,28 @@ function readsUserGivenUrl(tc: ExternalToolCall, said: string): boolean {
     if (!CHAT_TOOL_APPROVAL.USER_URL_READ_TOOLS.has(tc.name)) return false;
     const url = (tc.args as { url?: unknown } | undefined)?.url;
     return typeof url === 'string' && isWithinMessageUrls(said, url);
+}
+
+/**
+ * 검색 provider 가 돌려준 결과 주소를 이 답변의 근거 주소로 남긴다 — 호출부는 **오염 전에 고른 검색어** 의 결과만 넘긴다(검색 도구는 아래 runToolCallBatch,
+ * 사전 주입 검색·오케스트레이터 검색은 external-provider). 읽은 페이지가 등록한 출처(`readPage` — 리디렉션 끝 주소)는 provider 가 준 결과가 아니라 넣지 않는다.
+ */
+export function noteSearchResultUrls(state: Pick<ToolBatchState, 'searchResultUrls'>, sources: Iterable<{ url: string; readPage?: boolean }>): void {
+    for (const s of sources) {
+        const key = s.readPage === true ? null : exactUrlKey(s.url);
+        if (key !== null) state.searchResultUrls.add(key);
+    }
+}
+
+/**
+ * PURE: 이 답변에서 오염 전에 고른 검색어의 결과 주소와 **정확히 같은 주소** 를 읽는 페이지 읽기 호출인가 — 주소를 provider 가 정했으니 외부 내용이
+ * 새 데이터를 실어 보낼 수 없어 오염 문맥이어도 taint 로 묻지 않는다(CHAT_TOOL_APPROVAL.SEARCH_RESULT_READ_TOOLS). 쿼리·경로가 다르면 다른 주소다.
+ */
+function readsSearchResultUrl(tc: ExternalToolCall, { searchResultUrls }: ToolBatchState): boolean {
+    if (!CHAT_TOOL_APPROVAL.SEARCH_RESULT_READ_TOOLS.has(tc.name)) return false;
+    const url = (tc.args as { url?: unknown } | undefined)?.url;
+    const key = typeof url === 'string' ? exactUrlKey(url) : null;
+    return key !== null && searchResultUrls.has(key);
 }
 
 /** 승인 알림 콜백(WS 전송) 실패가 대기·실행을 깨지 않게 — onPending 은 레지스트리 Promise 안에서 돈다. */
@@ -233,10 +262,11 @@ export async function runToolCallBatch(params: {
     // 결과를 보고 정해진 것이 아니라 배치가 시작할 때의 문맥으로 본다. 어느 쪽이든 이 도구는 확인할 계획만 만든다(설치는 사람이 확인 화면에서
     // 누를 때 된다 — tools/install-tool).
     // 페이지 읽기도 같은 생각이다 — 사용자가 이 메시지에 적은 주소(그 아래 페이지)를 읽는 것은 외부 내용을 보고 고른 곳이 아니다(readsUserGivenUrl).
+    // 오염 전에 고른 검색어의 결과 주소를 그대로 읽는 것도 묻지 않는다 — 주소를 provider 가 정했다(readsSearchResultUrl).
     const taintedAtStart = state.tainted;
     const inTaintedContext = (tc: ExternalToolCall) => (tc.name === INSTALL_TOOL_NAME
         ? taintedAtStart && isNewInstallPlace(installPlaceOf(tc), state)
-        : state.tainted && !readsUserGivenUrl(tc, state.said));
+        : state.tainted && !readsUserGivenUrl(tc, state.said) && !readsSearchResultUrl(tc, state));
     const taintedFor = (tc: ExternalToolCall) => CHAT_TOOL_APPROVAL.TAINT_ENABLED && inTaintedContext(tc) && !CHAT_TOOL_APPROVAL.TAINT_EXEMPT_TOOLS.has(tc.name);
     // 서브에이전트에는 승인 창이 없어(skipApprovalGate — 대기만 생략) 승인이 필요한 도구는 주지 않고, 실제 인자로 승인이 필요해지는
     // 호출은 서브가 같은 정책(parentPolicy)으로 거절한다 — 부모가 승인 뒤 직접 부른다(#1469).
@@ -245,13 +275,22 @@ export async function runToolCallBatch(params: {
     // 위임 경계의 오염 문맥 — 서브는 지금의 taint 를 물려받고, 외부 결과를 받으면 부모에 알려 다음 부모 호출도 오염 문맥으로 판정한다
     // (spawn_agents 는 제어 등급이라 이름만으로는 외부 결과를 알 수 없다). 판정 규칙은 같은 TAINT_ENABLED·예외 도구·requiresApproval.
     const subagentTaint = () => ({ inherited: state.tainted, onExternalOutput: () => { state.tainted = true; } });
+    // 도구 실행 — 출처는 호출마다 따로 받아 턴 출처(state.toolSources)에 쌓는다. 검색 도구의 결과 주소는 검색어를 오염 전에 골랐을 때만
+    // 근거 주소로 남긴다: 한 번에 부른 호출들은 배치가 시작할 때의 문맥을 보고 정해졌다(taintedAtStart). 오염 뒤의 검색어는 외부 내용이 고르게 할 수 있다.
+    const runTool = async (tc: ExternalToolCall): Promise<string> => {
+        const sources: SearchSourceRef[][] = [];
+        const text = await executeExternalTool(deps, tc.name, tc.args as Record<string, unknown>, sources, req.abortSignal, state.answers);
+        state.toolSources.push(...sources);
+        if (!taintedAtStart && CHAT_TOOL_APPROVAL.SEARCH_RESULT_TOOLS.has(tc.name)) noteSearchResultUrls(state, sources.flat());
+        return text;
+    };
 
     // 읽기 전용 도구(web_search·extract_webpage …) 2건 이상이면 동시에 선실행 — 결과는 아래
     // 순차 루프가 원래 호출 순서대로 배치한다. 승인이 필요한 호출은 선실행하지 않는다(루프에서 묻는다).
     const parallelReadOnlyResults = await prefetchReadOnlyCalls(
         toolCalls,
         (tc) => !requiresApproval(policy, tc.name, tc.args as Record<string, unknown>, { taintedContext: taintedFor(tc) }),
-        (tc) => executeExternalTool(deps, tc.name, tc.args as Record<string, unknown>, state.toolSources, req.abortSignal, state.answers),
+        runTool,
         { path: 'chat', ...(req.abortSignal ? { signal: req.abortSignal } : {}) },
     );
     // 요청 중단(#1474) — 앞선 호출·승인 대기 중에 끊겼으면 이 호출은 어느 분기(외부 도구·위임·병렬 위임·오케스트레이션)도
@@ -332,7 +371,7 @@ export async function runToolCallBatch(params: {
         } else {
             // 병렬 선실행된 읽기 전용 결과가 있으면 재실행 없이 소비.
             toolResult = parallelReadOnlyResults.get(tc.id)
-                ?? await executeExternalTool(deps, tc.name, tc.args as Record<string, unknown>, state.toolSources, req.abortSignal, state.answers);
+                ?? await runTool(tc);
         }
         if (denied === null && bringsExternalContent(tc.name, tc.args as Record<string, unknown>)) state.tainted = true;
         if (denied === null && tc.name === INSTALL_TOOL_NAME) state.installPlaces.add(installPlaceOf(tc));
