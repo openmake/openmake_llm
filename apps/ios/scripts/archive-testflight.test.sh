@@ -5,7 +5,8 @@
 # 가짜 xcodebuild 는 받은 인자를 기록하고, archive 면 빌드 설정 인자 OPENMAKE_SERVER_URL=… 을 Info.plist 에
 # 펼친 것처럼 아카이브를 만든다(FAKE_DROP_SETTING=1 이면 값이 안 들어간 빌드를 흉내 낸다).
 # 스크립트가 PlistBuddy 로 아카이브를 확인하므로 macOS 에서만 돈다.
-# 끝에서는 업로드 검증이 보는 앱 설정(pbxproj 의 화면 방향 선언 — iPad 네 방향·iPhone 세로, 개인정보 매니페스트 사유)도 고정한다.
+# 끝에서는 업로드 검증이 보는 앱 설정(pbxproj 의 화면 방향 선언 — iPad 네 방향·iPhone 세로, 수출 규정 선언,
+# 개인정보 매니페스트의 사유·수집 데이터 종류)도 고정한다.
 #   bash apps/ios/scripts/archive-testflight.test.sh
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -126,6 +127,21 @@ if grep -rqE '@AppStorage|UserDefaults[.(]' --include='*.swift' "$HERE/../OpenMa
     # plutil 의 JSON 은 한 줄이라 두 grep 이 같은 문서에서 카테고리와 사유를 함께 찾는다
     ok "개인정보 매니페스트 → UserDefaults 사유 CA92.1" 'plutil -convert json -o - "$HERE/../OpenMakeApp/PrivacyInfo.xcprivacy" 2>/dev/null | grep -F "\"NSPrivacyAccessedAPICategoryUserDefaults\"" | grep -qF "\"CA92.1\""'
 fi
+# 수집 데이터 — 앱이 서버로 보내는 기능이 있으면 매니페스트에 그 종류가 있어야 한다(App Store Connect '앱 개인정보'
+# 답변과 짝이다). 기능을 새로 붙이면(영상 첨부·원격 푸시 등) 매니페스트와 답변을 함께 고친다.
+MANIFEST_JSON="$(plutil -convert json -o - "$HERE/../OpenMakeApp/PrivacyInfo.xcprivacy" 2>/dev/null)"
+collects() { printf '%s' "$MANIFEST_JSON" | grep -qF "\"NSPrivacyCollectedDataType\":\"NSPrivacyCollectedDataType$1\""; }
+app_uses() { grep -rqE "$1" --include='*.swift' "$HERE/../OpenMakeApp" "$HERE/../Packages/OpenMakeKit/Sources"; }
+if app_uses 'func login\(email:'; then
+    ok "개인정보 매니페스트 → 이메일 로그인 → 이메일 주소" 'collects EmailAddress'
+    ok "개인정보 매니페스트 → 계정 로그인 → 사용자 ID" 'collects UserID'
+fi
+if app_uses 'WsChatRequest\('; then ok "개인정보 매니페스트 → 채팅 본문 → 그 밖의 사용자 콘텐츠" 'collects OtherUserContent'; fi
+if app_uses 'PhotosPicker\(|UIImagePickerController\('; then ok "개인정보 매니페스트 → 사진 첨부 → 사진·영상" 'collects PhotosorVideos'; fi
+# 위치 첨부는 위도·경도를 소수점 그대로 보낸다 — Apple 기준(소수 셋째 자리 이상) 정밀 위치
+if app_uses 'CLLocationManager\('; then ok "개인정보 매니페스트 → 위치 첨부 → 정밀 위치" 'collects PreciseLocation'; fi
+# NSPrivacyTracking=false 와 맞게, 추적에 쓰는 수집 항목이 없어야 한다
+ok "개인정보 매니페스트 → 추적에 쓰는 수집 항목 없음" '[[ -n "$MANIFEST_JSON" ]] && ! printf "%s" "$MANIFEST_JSON" | grep -qF "\"NSPrivacyCollectedDataTypeTracking\":true"'
 
 printf '\narchive-testflight.test: %d passed, %d failed (bash %s)\n' "$PASS" "$FAIL" "$BASH_VERSION"
 [[ $FAIL -eq 0 ]]
