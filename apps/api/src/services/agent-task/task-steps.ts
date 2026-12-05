@@ -4,7 +4,7 @@
  */
 import { getUnifiedDatabase } from '../../data/models/unified-database';
 import type { ToolRuntime } from '../../runtime-ports/tool-runtime';
-import type { UserContext } from '../../tool-contract/types';
+import type { MCPToolResult, UserContext } from '../../tool-contract/types';
 import type { ExtractedArtifact } from '../../llm/artifact-parser';
 import type { ArtifactKind } from '../../data/repositories/artifact-repository';
 import { takeReportSource } from '../chat-service/report-block';
@@ -111,10 +111,13 @@ export async function runTool(
     signal?: AbortSignal,
     /** 사용자에게 그대로 보일 조각(tool-answers) */
     onAnswer?: (answer: string) => void,
+    /** 도구가 낸 구조화 출처(검색 결과 주소 등) — 채팅 서브에이전트가 오염 전 검색 결과 주소를 모으는 데 쓴다(chat-taint-rules). */
+    onSources?: (sources: NonNullable<MCPToolResult['sources']>) => void,
 ): Promise<string> {
     try {
         const r = await mcp.executeTool(name, args, userCtx, signal ? { signal } : undefined);
         if (r.answer) onAnswer?.(r.answer);
+        if (r.sources?.length) onSources?.(r.sources);
         // 문자열/JSON 양쪽 모두 캡 적용 — 대형 결과가 통째로 대화에 들어가면
         // 컨텍스트·체크포인트가 부풀어 token_limit abort 로 작업이 실패한다.
         const raw = toolContentToText(r.content);

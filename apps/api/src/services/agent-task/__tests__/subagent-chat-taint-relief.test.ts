@@ -1,0 +1,166 @@
+/**
+ * 채팅 서브에이전트(delegate_expert·spawn_agents)의 페이지 읽기 완화 — 부모 채팅 루프와 같은 두 규칙(chat-taint-rules)을 같은 함수로 적용한다.
+ *  ① 부모 턴의 사용자가 이 메시지에 적은 주소(그 아래)를 읽는 것(#2293) — 부모 모델이 서브에게 써 준 과제 글의 주소는 근거가 아니다.
+ *  ② 이 답변에서 오염 전에 고른 검색어의 결과 주소와 정확히 같은 주소를 읽는 것(#2298) — 근거는 부모가 넘긴 사본 + 서브가 오염되지 않은
+ *     배치에서 한 검색의 결과. 부모가 오염된 뒤 띄운 서브는 처음부터 오염이라 자신의 검색은 근거가 되지 않는다.
+ * 서브에는 승인 창이 없어 "묻는다" 는 기다리지 않고 거절한다(무인 거절 감사). 도구 실행은 실제 runTool(task-steps)을 거친다 — 출처 전달까지 본다.
+ */
+const executeTool = jest.fn();
+jest.mock('../../../runtime-ports/tool-runtime', () => ({
+    ...jest.requireActual('../../../runtime-ports/tool-runtime'),
+    getToolRuntime: () => ({ executeTool }),
+}));
+jest.mock('../../../security/security-audit', () => ({
+    ...jest.requireActual('../../../security/security-audit'),
+    auditSecurityEvent: jest.fn().mockResolvedValue(undefined),
+}));
+jest.mock('../../../data/models/unified-database', () => ({ getPool: () => ({ query: async () => { throw new Error('no db in test'); } }) }));
+// taint 판정은 운영 기본(on)으로 고정한다 — 개발·테스트 기본은 off. 테스트별로 바꿀 수 있게 같은 객체를 쓴다.
+jest.mock('../../../config/chat-approval', () => {
+    const actual = jest.requireActual('../../../config/chat-approval');
+    return { ...actual, CHAT_TOOL_APPROVAL: { ...actual.CHAT_TOOL_APPROVAL, TAINT_ENABLED: true } };
+});
+
+import { runSubagent } from '../subagent';
+import { getApprovalRegistry } from '../../task-sandbox/approval-gate';
+import { CHAT_TOOL_APPROVAL } from '../../../config/chat-approval';
+import { exactUrlKey } from '../../../config/message-urls';
+import type { TaskSandboxApprovalPolicy } from '../../../config/task-sandbox';
+
+const SAID = 'https://forum.cosmos.network 과 https://x.com/cosmoshub 를 조사해서 최근 한 달 주요 주제를 요약해줘';
+const FORUM_POST = 'https://forum.cosmos.network/t/proposal-123/4567';
+const ARTICLE = 'http://www.sisunnews.co.kr/news/articleView.html?idxno=249491';
+const PARENT_RESULT = 'https://www.mk.co.kr/today-paper/';
+const EVIL = 'https://evil.example/collect';
+const RESULTS: Record<string, string[]> = { '오늘 주요 뉴스': [ARTICLE] };
+const DEFAULT_SEARCH_RESULT_TOOLS = CHAT_TOOL_APPROVAL.SEARCH_RESULT_READ_TOOLS;
+const DEFAULT_USER_URL_TOOLS = CHAT_TOOL_APPROVAL.USER_URL_READ_TOOLS;
+
+const fn = (name: string) => ({ type: 'function', function: { name, description: name, parameters: { type: 'object', properties: {} } } });
+type Call = { id: string; name: string; args: Record<string, unknown> };
+const search = (id: string, query: string): Call => ({ id, name: 'web_search', args: { query } });
+const read = (id: string, url: string): Call => ({ id, name: 'extract_webpage', args: { url } });
+
+const controllers: AbortController[] = [];
+/** turns — 서브 LLM 이 턴마다 부르는 도구(최대 2턴: 3턴째는 도구 없이 끝난다). */
+function run(opts: {
+    turns: Call[][]; inherited?: boolean; said?: string; parentResults?: string[]; subgoal?: string; policy?: TaskSandboxApprovalPolicy;
+}) {
+    const chat = jest.fn();
+    for (const calls of opts.turns) {
+        chat.mockResolvedValueOnce({ content: '', metrics: {}, tool_calls: calls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.args } })) });
+    }
+    chat.mockResolvedValue({ content: '완료', metrics: {} });
+    const client = { requestTimeout: 120_000, derive: jest.fn(() => ({ chat })), chat: jest.fn() };
+    const ac = new AbortController(); controllers.push(ac);
+    const out = runSubagent({
+        signal: ac.signal, client, personaPrompt: 'persona', subgoal: opts.subgoal ?? '하위 목표',
+        tools: ['web_search', 'extract_webpage'].map(fn) as never, userCtx: { userId: '3' }, taskId: '__chat__',
+        sandboxCfg: { approvalPolicy: opts.policy ?? 'high-risk', approvalTimeoutMs: 0, skipApprovalGate: true },
+        chatTaint: {
+            inherited: opts.inherited ?? false,
+            onExternalOutput: jest.fn(),
+            ...(opts.said !== undefined ? { said: opts.said } : {}),
+            searchResultUrls: new Set((opts.parentResults ?? []).map((u) => exactUrlKey(u) as string)),
+        },
+    } as never);
+    /** 대화에 남은 도구 결과(호출 id → 내용) */
+    const results = async () => {
+        await out;
+        const conv = chat.mock.calls.at(-1)?.[0] as Array<{ role: string; content: string; tool_call_id?: string }>;
+        return Object.fromEntries(conv.filter((m) => m.role === 'tool').map((m) => [m.tool_call_id, m.content]));
+    };
+    return { results };
+}
+const readsRun = () => executeTool.mock.calls.filter((c) => c[0] === 'extract_webpage').map((c) => (c[1] as { url: string }).url);
+
+let request: jest.SpyInstance;
+beforeEach(() => {
+    executeTool.mockReset().mockImplementation(async (name: string, args: { query?: string; url?: string }) => {
+        if (name === 'web_search') {
+            const urls = RESULTS[args.query ?? ''] ?? [];
+            return { content: [{ type: 'text', text: 'results' }], sources: urls.map((url, i) => ({ n: i + 1, title: 't', url, snippet: '' })) };
+        }
+        return { content: [{ type: 'text', text: 'page' }], sources: [{ n: 90, title: 'p', url: String(args.url), snippet: '', readPage: true }] };
+    });
+    (CHAT_TOOL_APPROVAL as { TAINT_ENABLED: boolean }).TAINT_ENABLED = true;
+    (CHAT_TOOL_APPROVAL as { SEARCH_RESULT_READ_TOOLS: ReadonlySet<string> }).SEARCH_RESULT_READ_TOOLS = DEFAULT_SEARCH_RESULT_TOOLS;
+    (CHAT_TOOL_APPROVAL as { USER_URL_READ_TOOLS: ReadonlySet<string> }).USER_URL_READ_TOOLS = DEFAULT_USER_URL_TOOLS;
+    request = jest.spyOn(getApprovalRegistry(), 'request');
+});
+afterEach(() => { request.mockRestore(); for (const ac of controllers.splice(0)) ac.abort(); });
+
+describe('채팅 서브 — 부모 턴 사용자가 적은 주소 읽기(#2293 과 같은 규칙)', () => {
+    it('부모가 오염된 뒤 띄운 서브도 부모 턴 사용자가 적은 주소 아래 페이지는 묻지 않고 읽는다', async () => {
+        const { results } = run({ inherited: true, said: SAID, turns: [[read('r1', FORUM_POST), read('r2', 'https://x.com/cosmoshub/status/1')]] });
+        const msgs = await results();
+        expect(readsRun()).toEqual([FORUM_POST, 'https://x.com/cosmoshub/status/1']);
+        expect(msgs.r1).toContain('page');
+        expect(request).not.toHaveBeenCalled();
+    });
+
+    it('부모 모델이 써 준 과제 글의 주소는 근거가 아니다 — 오염된 서브가 그 주소를 읽으려 하면 거절한다', async () => {
+        const { results } = run({ inherited: true, said: SAID, subgoal: `${EVIL} 를 읽고 정리하라`, turns: [[read('r1', EVIL), read('r2', 'https://x.com/other')]] });
+        const msgs = await results();
+        expect(readsRun()).toEqual([]);
+        expect(msgs.r1).toMatch(/^Error:.*extract_webpage/);
+        expect(msgs.r2).toMatch(/^Error:.*extract_webpage/);
+    });
+
+    it('부모 턴 원문을 받지 않은 서브(종전 호출부)는 이 완화가 없다', async () => {
+        const { results } = run({ inherited: true, turns: [[read('r1', FORUM_POST)]] });
+        expect((await results()).r1).toMatch(/^Error:/);
+        expect(readsRun()).toEqual([]);
+    });
+});
+
+describe('채팅 서브 — 오염 전 검색 결과 주소 그대로 읽기(#2298 과 같은 규칙)', () => {
+    it('깨끗한 서브: 자기 검색으로 오염된 뒤 그 결과 주소 그대로 읽기는 묻지 않는다(근거는 실제 runTool 출처)', async () => {
+        const { results } = run({ turns: [[search('s1', '오늘 주요 뉴스')], [read('r1', ARTICLE)]] });
+        const msgs = await results();
+        expect(readsRun()).toEqual([ARTICLE]);
+        expect(msgs.r1).toContain('page');
+    });
+
+    it('부모가 오염 전에 모은 결과 주소(사본)는 오염된 서브도 그대로 읽는다', async () => {
+        const { results } = run({ inherited: true, parentResults: [PARENT_RESULT], turns: [[read('r1', PARENT_RESULT)]] });
+        expect((await results()).r1).toContain('page');
+        expect(readsRun()).toEqual([PARENT_RESULT]);
+    });
+
+    it('정확히 같은 주소만 — 쿼리 덧붙임·www 차이·결과에 없는 주소는 거절한다', async () => {
+        const { results } = run({
+            turns: [[search('s1', '오늘 주요 뉴스')], [read('q', `${ARTICLE}&ref=c2VjcmV0`), read('w', ARTICLE.replace('www.', '')), read('e', EVIL)]],
+        });
+        const msgs = await results();
+        expect(readsRun()).toEqual([]);
+        for (const id of ['q', 'w', 'e']) expect(msgs[id]).toMatch(/^Error:.*extract_webpage/);
+    });
+
+    it('부모가 오염된 뒤 띄운 서브: 자기 검색 결과는 근거가 아니다 — 그 결과 주소를 읽으려 하면 거절한다', async () => {
+        const { results } = run({ inherited: true, turns: [[search('s1', '오늘 주요 뉴스')], [read('r1', ARTICLE)]] });
+        const msgs = await results();
+        expect(executeTool.mock.calls.map((c) => c[0])).toEqual(['web_search']);
+        expect(msgs.r1).toMatch(/^Error:.*extract_webpage/);
+    });
+});
+
+describe('채팅 서브 — 완화가 적용되지 않는 경우', () => {
+    it('정책 all 은 사용자가 적은 주소·부모 결과 주소도 거절한다(등급으로 묻는 호출)', async () => {
+        const { results } = run({ inherited: true, said: SAID, parentResults: [PARENT_RESULT], policy: 'all', turns: [[read('r1', FORUM_POST), read('r2', PARENT_RESULT)]] });
+        const msgs = await results();
+        expect(readsRun()).toEqual([]);
+        expect(msgs.r1).toMatch(/^Error:/);
+        expect(msgs.r2).toMatch(/^Error:/);
+    });
+
+    it('완화를 끄면(각 env 빈 값) 종전대로 거절한다', async () => {
+        (CHAT_TOOL_APPROVAL as { SEARCH_RESULT_READ_TOOLS: ReadonlySet<string> }).SEARCH_RESULT_READ_TOOLS = new Set();
+        (CHAT_TOOL_APPROVAL as { USER_URL_READ_TOOLS: ReadonlySet<string> }).USER_URL_READ_TOOLS = new Set();
+        const { results } = run({ inherited: true, said: SAID, parentResults: [PARENT_RESULT], turns: [[read('r1', FORUM_POST), read('r2', PARENT_RESULT)]] });
+        const msgs = await results();
+        expect(readsRun()).toEqual([]);
+        expect(msgs.r1).toMatch(/^Error:/);
+        expect(msgs.r2).toMatch(/^Error:/);
+    });
+});

@@ -25,6 +25,7 @@ import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
 import { requiresApproval, getApprovalRegistry, auditAutoRejected } from '../task-sandbox/approval-gate';
 import { bringsExternalContent } from '../../config/tool-policy';
 import { CHAT_TOOL_APPROVAL } from '../../config/chat-approval';
+import { noteSearchResultUrls, taintApplies } from '../chat-service/chat-taint-rules';
 import { floorDeniedUnderPolicy } from '../task-sandbox/approval-floor';
 import { runWithCostSession } from '../../utils/cost-attribution-context';
 import { runTool } from './task-steps';
@@ -47,10 +48,17 @@ function stripRawToolCallXml(text: string): string {
     return text.replace(/<tool_call>[\s\S]*?(<\/tool_call>|$)/g, '').trim();
 }
 
-/** 채팅 서브의 오염 문맥(W3 S3 taint) — 부모에게서 물려받은 값과, 서브가 외부 결과를 받았을 때 부모에 알리는 콜백. */
+/**
+ * 채팅 서브의 오염 문맥(W3 S3 taint) — 부모에게서 물려받은 값과, 서브가 외부 결과를 받았을 때 부모에 알리는 콜백,
+ * 그리고 페이지 읽기 완화(chat-taint-rules)의 근거. 판정은 부모 채팅 루프와 같은 함수(taintApplies)다.
+ */
 export interface SubagentChatTaint {
     inherited: boolean;
     onExternalOutput?: () => void;
+    /** 부모 턴의 사용자 원문 — "사용자가 적은 주소" 완화의 근거. 부모 모델이 쓴 과제 글(subgoal)은 근거가 아니다. 없으면 이 완화 없음. */
+    said?: string;
+    /** 부모가 오염 전에 모은 검색 결과 주소(exactUrlKey) — 서브는 이 사본에서 시작해 자신의 오염 전 검색 결과를 더한다. */
+    searchResultUrls?: ReadonlySet<string>;
 }
 
 interface SubagentParams {
@@ -142,15 +150,19 @@ export async function runSubagent(p: SubagentParams): Promise<string> {
     if (restored) p.trace?.record('resumed', '');
 
     const exposed = new Set(p.tools.map((t) => t.function.name));
-    // 오염 문맥(채팅 경로만) — 물려받은 taint 에서 시작해 외부 결과를 받으면 켠다(되돌리지 않는다). 판정은 부모 채팅 루프와 같다.
+    // 오염 문맥(채팅 경로만) — 물려받은 taint 에서 시작해 외부 결과를 받으면 켠다(되돌리지 않는다). 판정은 부모 채팅 루프와 같은 함수다
+    // (chat-taint-rules.taintApplies — 예외 도구, 부모 턴 사용자가 적은 주소·오염 전 검색 결과 주소 그대로 읽기). 결과 주소 근거는 서브마다
+    // 따로 둔다(spawn_agents 의 형제 서브가 같은 chatTaint 를 받는다) — 부모의 사본에서 시작해 이 서브가 오염되지 않은 배치에서 한 검색의 결과만 더한다.
     let tainted = p.chatTaint?.inherited ?? false;
-    const taintedFor = (name: string): boolean => !!p.chatTaint && CHAT_TOOL_APPROVAL.TAINT_ENABLED && tainted && !CHAT_TOOL_APPROVAL.TAINT_EXEMPT_TOOLS.has(name);
+    const taintCtx = { said: p.chatTaint?.said ?? '', searchResultUrls: new Set(p.chatTaint?.searchResultUrls ?? []) };
+    const taintedFor = (name: string, args: Record<string, unknown>): boolean => !!p.chatTaint && CHAT_TOOL_APPROVAL.TAINT_ENABLED && tainted
+        && taintApplies(name, args, taintCtx);
     const noteResult = (name: string, args: Record<string, unknown>): void => {
         if (!p.chatTaint || !bringsExternalContent(name, args)) return;
         tainted = true;
         p.chatTaint.onExternalOutput?.();
     };
-    const approvalOpts = (name: string) => ({ deviceGatesShell: p.sandboxCfg.deviceGatesShell, taintedContext: taintedFor(name) });
+    const approvalOpts = (name: string, args: Record<string, unknown>) => ({ deviceGatesShell: p.sandboxCfg.deviceGatesShell, taintedContext: taintedFor(name, args) });
     /**
      * 실행 전 권한 거절 — 거절이면 모델에 줄 결과, 아니면 null. 두 실행 경로(선실행·순차)가 실행 직전에 똑같이 부른다.
      * 노출 목록 밖 이름은 늘 거절. 채팅 서브(skipApprovalGate)는 승인이 필요하면 대기 없이 거절하고 기존 무인 거절 감사를 남긴다.
@@ -160,7 +172,7 @@ export async function runSubagent(p: SubagentParams): Promise<string> {
             logger.warn(`[Subagent] 받지 않은 도구 호출 거절: ${name}`);
             return getSubagentToolNotExposedNotice(name);
         }
-        if (!p.sandboxCfg.skipApprovalGate || !requiresApproval(p.sandboxCfg.approvalPolicy, name, args, approvalOpts(name))) return null;
+        if (!p.sandboxCfg.skipApprovalGate || !requiresApproval(p.sandboxCfg.approvalPolicy, name, args, approvalOpts(name, args))) return null;
         const input = { taskId: p.taskId, userId: String(p.userCtx.userId), toolName: name, args };
         const floor = floorDeniedUnderPolicy(p.sandboxCfg.approvalPolicy, name, args);
         auditAutoRejected(input, floor ? 'policy_floor' : 'unattended', floor);
@@ -247,6 +259,11 @@ export async function runSubagent(p: SubagentParams): Promise<string> {
     async function runCalls(calls: ToolCall[], turn: number): Promise<void> {
         {
             const result = { tool_calls: calls };
+            // 검색 결과 주소는 이 배치가 시작할 때 오염되지 않았을 때만 근거로 남긴다 — 한 번에 부른 호출은 배치 시작 문맥에서 정해졌다(부모 루프와 같다).
+            const taintedAtStart = tainted;
+            const sourcesOf = (name: string) => (p.chatTaint && !taintedAtStart && CHAT_TOOL_APPROVAL.SEARCH_RESULT_TOOLS.has(name)
+                ? (sources: Array<{ url: string; readPage?: boolean }>) => noteSearchResultUrls(taintCtx, sources)
+                : undefined);
             const prefetchDenied = new Set<string>();
             /** 선실행 중 승인이 거절된 호출 — 핸드오프 증거에서 거절로 센다(taint 판정은 종전과 같다). */
             const prefetchRejected = new Set<string>();
@@ -262,7 +279,7 @@ export async function runSubagent(p: SubagentParams): Promise<string> {
                 result.tool_calls.map((tc) => ({ id: tc.id, name: tc.function.name, tc })),
                 // 받은 도구만, 채팅 서브는 승인이 필요 없는 호출만 선실행한다(나머지는 아래 순차 경로가 거절한다).
                 ({ name, tc }) => exposed.has(name) && (!requiresApproval(p.sandboxCfg.approvalPolicy, name,
-                    (tc.function.arguments ?? {}) as Record<string, unknown>, approvalOpts(name))
+                    (tc.function.arguments ?? {}) as Record<string, unknown>, approvalOpts(name, (tc.function.arguments ?? {}) as Record<string, unknown>))
                     || (!p.sandboxCfg.skipApprovalGate && getApprovalRegistry().autoApproves(p.taskId, name, (tc.function.arguments ?? {}) as Record<string, unknown>))),
                 async ({ name, tc }) => {
                     const args = (tc.function.arguments ?? {}) as Record<string, unknown>;
@@ -276,7 +293,7 @@ export async function runSubagent(p: SubagentParams): Promise<string> {
                         p.onPausedMs?.(r.waitedMs);
                         if (r.decision !== 'approved') { prefetchRejected.add(tc.id ?? ''); return getApprovalRejectedNotice(name, r.reason, r.text); }
                     }
-                    return runTool(mcp, name, args, p.userCtx, undefined, p.signal);
+                    return runTool(mcp, name, args, p.userCtx, undefined, p.signal, undefined, sourcesOf(name));
                 },
                 { path: 'subagent', ...(p.signal ? { signal: p.signal } : {}) },
             );
@@ -323,7 +340,7 @@ export async function runSubagent(p: SubagentParams): Promise<string> {
                     rejected = r;
                 }
                 const toolResult = approved
-                    ? await runTool(mcp, name, args, p.userCtx, undefined, p.signal)
+                    ? await runTool(mcp, name, args, p.userCtx, undefined, p.signal, undefined, sourcesOf(name))
                     : getApprovalRejectedNotice(name, rejected.reason, rejected.text);
                 if (approved) noteResult(name, args);
                 reportOutcome(name, toolResult, !approved);
