@@ -79,8 +79,8 @@ export interface SidebarSectionProps {
   query: string;
   /** 지금 열린 대화 */
   currentSessionId: string | null;
-  /** Base 의 대화 열기(메시지 로드 + 채팅 화면 전환)를 그대로 쓴다 */
-  openSession(sessionId: string): void;
+  /** Base 의 대화 열기(메시지 로드 + 채팅 화면 전환)를 그대로 쓴다. title 은 그 항목의 대화 제목 — 채팅 헤더가 보인다(모르면 생략) */
+  openSession(sessionId: string, title?: string): void;
 }
 export interface SidebarSectionExtension {
   id: string;

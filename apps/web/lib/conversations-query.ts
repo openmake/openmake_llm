@@ -26,3 +26,12 @@ export function conversationTitleFrom(
   const row = rows.find((r) => (r.id ?? r.sessionId) === sessionId);
   return row?.title?.trim() || row?.name?.trim() || undefined;
 }
+
+/** 대화를 연 쪽이 넘긴 제목(store.knownSessionTitle) — 지금 세션의 것일 때만. 다른 세션이거나 비었으면 undefined. */
+export function knownTitleFor(
+  known: { sessionId: string; title: string } | null | undefined,
+  sessionId: string | null | undefined,
+): string | undefined {
+  if (!sessionId || known?.sessionId !== sessionId) return undefined;
+  return known.title.trim() || undefined;
+}
