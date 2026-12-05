@@ -1,5 +1,36 @@
 # Changelog
 
+## [1.162.11](https://github.com/openmake/openmake_llm/compare/v1.162.10...v1.162.11) (2026-12-05)
+
+
+### ✨ 기능
+
+* **ios:** 사용자 말풍선에 붙인 사진을 썸네일로 그린다 ([85fe800](https://github.com/openmake/openmake_llm/commit/85fe8006d268fd337b387bfbdf955adf024a465c))
+
+
+### 🐛 버그 수정
+
+* **api:** 요청 로그에 전체 경로를 남기고 리미터·파서 거절과 대화 삭제를 기록한다 ([a294db5](https://github.com/openmake/openmake_llm/commit/a294db5e4299c4f807b22244d0218d34f8d0d82d))
+* **chat:** Google News 출처 칩에 언론사 도메인을 보인다 ([320dd93](https://github.com/openmake/openmake_llm/commit/320dd93fb5192638cfa98b747d6d0aa8c549b94e))
+* **chat:** 아티팩트 안의 인용을 저장 전에 출처 주소 링크로 푼다 ([24cd2c5](https://github.com/openmake/openmake_llm/commit/24cd2c5d45d9d8012d5a1c3b9cc1b64546871a0d))
+* **chat-approval:** 사용자가 준 주소를 읽는 페이지 읽기는 오염 문맥에서도 묻지 않는다 ([89aacf2](https://github.com/openmake/openmake_llm/commit/89aacf24962573c55d1af8e0609ba895a3db1fbb))
+* **chat-approval:** 이 답변의 검색 결과 주소를 그대로 읽는 페이지 읽기는 오염 문맥에서도 묻지 않는다 ([81b89c9](https://github.com/openmake/openmake_llm/commit/81b89c9365f4bc3d1762b5862484fbdf77cdcc0d))
+* **ios:** Google News 출처 목록에 언론사 도메인을 보인다 ([61b2e79](https://github.com/openmake/openmake_llm/commit/61b2e79a8c27883a1d89f2804fb0d90c42e2a9f3))
+* **ios:** 사진 보관함의 HEIC 사진을 JPEG 로 바꿔 보내 서버에 저장되게 한다 ([891dc15](https://github.com/openmake/openmake_llm/commit/891dc1521b886ec3ec5948811c7d7d301a2d4966))
+* **ios:** 생성 이미지·영상·음성을 로그인 토큰으로 받아 401 로 비던 결함을 고친다 ([f41d655](https://github.com/openmake/openmake_llm/commit/f41d655a25c6c18ba3bf446d8e89a2e330b02758))
+* **ios:** 영상·음성 재생이 실패하면 전달 티켓을 다시 받아 이어 재생한다 ([796994d](https://github.com/openmake/openmake_llm/commit/796994d3652a37053cf1af0ca3e82e9585e0ff56))
+* **ios:** 화면에서 사라지며 취소된 미디어 요청을 실패로 보이지 않는다 ([f948354](https://github.com/openmake/openmake_llm/commit/f9483547a78bc0e6306dea8d1301be18eb727b6f))
+* **orchestrator:** 주소를 준 턴의 검색 작업은 주소를 검색어로 쓰지 않는다 ([43cd55c](https://github.com/openmake/openmake_llm/commit/43cd55cf8052c6348fa100cf16b34ef786fa39ee))
+* **search:** site: 로 범위를 지정한 검색은 범위 밖 결과를 백과가 아니어도 뺀다 ([102d789](https://github.com/openmake/openmake_llm/commit/102d789539dc7c72bdc6e43ce361b397bef3b14f))
+* **web:** 대화 삭제 실패 시 원인을 알리고 목록을 서버 기준으로 다시 받는다 ([36f676f](https://github.com/openmake/openmake_llm/commit/36f676f68b061421fae1d04a29374179290940f0))
+
+### 📝 이 판 다음(1.162.12)에 실리는 변경
+
+자동 노트에서 빠지는 커밋이다(1.162.11 릴리스 커밋보다 먼저 만들어져 release-please 가 건너뛴다). 코드는 1.162.12 에 들어 있다.
+
+* **chat-approval:** 오염 뒤 검색어로 대화 내용을 실어 나르는 검색은 묻는다 ([9576f28](https://github.com/openmake/openmake_llm/commit/9576f28c4)) — [#2300](https://github.com/openmake/openmake_llm/pull/2300)
+* **chat-approval:** 채팅 서브에이전트의 페이지 읽기도 부모와 같은 taint 완화 규칙으로 판정한다 ([20c0686](https://github.com/openmake/openmake_llm/commit/20c0686e2)) — [#2300](https://github.com/openmake/openmake_llm/pull/2300)
+
 ## [1.162.10](https://github.com/openmake/openmake_llm/compare/v1.162.9...v1.162.10) (2026-12-05)
 
 
