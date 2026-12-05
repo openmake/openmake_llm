@@ -83,6 +83,12 @@
       "older": "Älter"
     }
   },
+  "requestFailure": {
+    "http": "Serverantwort: HTTP {status}",
+    "httpWithCode": "Serverantwort: HTTP {status} · {code}",
+    "network": "Keine Antwort vom Server — die Verbindung wurde getrennt oder die Anfrage unterbrochen. Die Anfrage wurde möglicherweise bereits verarbeitet.",
+    "unknown": "Unerwarteter Fehler ({name})"
+  },
   "mobileNav": {
     "extensions": "Erweiterungen",
     "chat": "Chat",
