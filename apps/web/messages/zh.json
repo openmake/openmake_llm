@@ -458,7 +458,14 @@
       "turn": "第 {turn} 轮",
       "goal": "目标",
       "outputs": "产出",
-      "downloadFailed": "下载失败: {error}"
+      "downloadFailed": "下载失败: {error}",
+      "autoDelegatedReport": "这看起来是调研报告请求，因此已作为智能体任务发送。",
+      "autoDelegatedFile": "这看起来是处理附件的请求，因此已作为智能体任务发送。",
+      "rerouteToChat": "改为在聊天中发送",
+      "rerouting": "正在发送到聊天…",
+      "rerouteCancelFailed": "未能停止任务，因此没有发送到聊天。请重试。",
+      "rerouteSendFailed": "未能发送到聊天。请检查连接后重试。",
+      "rerouteWaitAnswer": "当前回答结束后即可点击。"
     },
     "research": {
       "inProgress": "深度研究进行中",
