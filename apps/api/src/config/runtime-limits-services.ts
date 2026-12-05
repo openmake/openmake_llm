@@ -5,7 +5,10 @@
  * @module config/runtime-limits-services
  */
 
-import { MAX_TOOL_RESULT_CHARS } from './runtime-limits-tools';
+import { LOOP_DETECTION, MAX_TOOL_RESULT_CHARS } from './runtime-limits-tools';
+import { WEB_SEARCH_INJECTION } from './runtime-limits-search';
+import { WEB_SEARCH_TOOL_LIMITS } from './addon-tool-limits';
+import { ORCHESTRATOR } from './capabilities';
 import { boolEnvDefault, isProductionEnv } from './secure-defaults';
 
 /**
@@ -387,12 +390,40 @@ export const AGENT_TASK_RETENTION = {
     CHECKPOINT_COMPACT_AFTER_MS: nonNegIntEnv(process.env.AGENT_TASK_CHECKPOINT_COMPACT_AFTER_MS, 24 * 60 * 60_000),
 };
 
+/**
+ * 출처를 읽은 페이지 1건으로 등록하는 도구 수 — `registerPageSource`(tools/web-search/page-source)를 부르는 extract_webpage·web_scrape.
+ * 호출마다 번호 1개. 부르는 도구를 늘리면 이 값도 올린다(`chat/__tests__/large-citation-numbers.test.ts` 가 호출 자리 수와 맞춰 본다).
+ */
+export const READ_PAGE_SOURCE_TOOLS = 2;
+
+/**
+ * 한 채팅 턴의 출처 번호 상한 — 번호를 매기는 자리마다 그 설정값의 상한을 더한 것(env 로 바꾸면 따라 바뀐다).
+ * 번호는 이 순서로 이어진다: ① 사전 주입 웹검색(주입 캡, 0 = 수집 풀 전부) ② 오케스트레이터 web.search 작업(작업 수 × 작업당 결과)
+ * ③ 도구 루프의 web_search(호출당 결과 수)와 읽은 페이지(호출당 1) — 같은 도구는 `LOOP_DETECTION.SAME_TOOL_BREAK_AT` 회째에서
+ * 도구가 꺼진다(external-loop-guards). 기본값: 10 + 6×8 + 5×(30+2) = 218.
+ * ⚠️ 넘을 수 있는 경우 — 모델이 마지막 배치에 같은 도구를 한꺼번에 여러 번 부르면(가드는 배치를 실행한 뒤에 센다) 그만큼,
+ * 그리고 채팅 통합(add-on)이 턴 시작에 붙이는 출처(Base 는 그 수를 모른다). 넘는 번호는 저장·전송에서 빠져 본문 칩이 되지 않는다.
+ * ⚠️ 세 자리(999) 안에 둔다 — 근거 게이트의 라벨 없는 `[N]` 은 3자리까지만 읽는다(네 자리 연도 `[2026]` 을 문장에 남기려고).
+ * `chat/__tests__/large-citation-numbers.test.ts` 가 막는다.
+ */
+export const TURN_SOURCES_MAX =
+    (WEB_SEARCH_INJECTION.MAX_RESULTS > 0
+        ? Math.min(WEB_SEARCH_INJECTION.MAX_RESULTS, WEB_SEARCH_INJECTION.COLLECT_MAX_RESULTS)
+        : WEB_SEARCH_INJECTION.COLLECT_MAX_RESULTS)
+    + ORCHESTRATOR.MAX_TASKS * ORCHESTRATOR.WEB_SEARCH_MAX_RESULTS
+    + LOOP_DETECTION.SAME_TOOL_BREAK_AT * (WEB_SEARCH_TOOL_LIMITS.MAX_RESULTS + READ_PAGE_SOURCE_TOOLS);
+
 /** 메시지 웹검색 출처(F19.4, 156) — 스트리밍 중 모아 assistant 행 저장 때 영속. 인메모리 대기는 TTL·개수 상한 */
 export const MESSAGE_SOURCES_LIMITS = {
     TTL_MS: 30 * 60_000,
     MAX_PENDING: 500,
-    /** 턴 누적 상한 — 사전 주입(10) 뒤로 web_search 호출마다 10건씩 번호가 이어진다. 넘는 번호는 본문 [N] 칩이 빈다 */
-    MAX_SOURCES: 60,
+    /**
+     * 턴 누적 상한 = 이 턴에 나올 수 있는 최대 번호(TURN_SOURCES_MAX). 웹 칩은 `sources[n - 1]`·iOS 는 `n` 으로 찾으므로
+     * 이보다 작으면 뒤 번호 인용이 칩이 되지 않는다(2026-12-05 운영: 60 에서 잘려 [출처 69]·[출처 85]·[출처 92] 가 글자로 남았다).
+     * 크기(기본 218건): 행 하나 최악 ≈ 218 × 5KB(제목 300·주소 2000·요약 400·도메인 300자, 한글 3바이트) ≈ 1.05MB,
+     * 보통 모양(사전 주입 1.5KB × 10 + 도구 출처 0.7KB — 요약 103자) ≈ 150KB. WS search_sources 는 출처가 늘 때마다 누적 목록을 통째로 보낸다.
+     */
+    MAX_SOURCES: TURN_SOURCES_MAX,
     MAX_TITLE_CHARS: 300,
     MAX_URL_CHARS: 2_000,
     MAX_SNIPPET_CHARS: 400,

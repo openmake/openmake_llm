@@ -12,6 +12,11 @@
 export const WEB_SEARCH_TOOL_LIMITS = {
     /** web_search MCP 도구 출력(사용자 직접 표시)의 스니펫 요약 길이 */
     SNIPPET_CHARS: 100,
+    /**
+     * web_search 도구 1회 호출의 결과 수 — 결과마다 이 턴의 출처 번호를 1개씩 받는다(턴 출처 상한 TURN_SOURCES_MAX 의 한 항).
+     * performWebSearch 기본값(30)과 같은 값을 명시해 넘긴다 — 15 를 넘으면 모든 provider 병렬 수집(고볼륨) 모드다.
+     */
+    MAX_RESULTS: 30,
     /** fact_check 도구가 교차검증용으로 수집하는 검색 결과 수 */
     FACT_CHECK_MAX_RESULTS: 5,
     /** SearXNG 기본 provider 요청 최대 결과 수 */

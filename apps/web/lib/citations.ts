@@ -4,6 +4,9 @@
  *
  * - 서버 웹검색 프롬프트는 라벨 마커(`[출처 3]`·`[Source 1, 2]`)로 인용하게 한다 — 라벨 목록은 백엔드
  *   `WEB_SEARCH_TEMPLATES.sourceLabel` 과 짝이다. 번호가 모두 유효할 때만 번호별 칩으로 바꾼다
+ * - 번호 자릿수는 묶지 않는다 — 한 턴의 출처가 100건을 넘으면 `[출처 114]` 같은 세 자리 번호가 나온다(서버 상한
+ *   `TURN_SOURCES_MAX`). `[404]`·`[2026]` 같은 본문 숫자는 범위 검사(1 ≤ N ≤ 출처 수)가 거른다.
+ *   서버 `CITATION_MARKER_SRC`·iOS `ChatSourceFilter` 와 같은 규칙이다
  * - 코드펜스(```…```)·인라인 코드(`…`) 안은 건드리지 않는다
  * - 이미 링크인 `[N](…)` 와 참조형 링크 `[텍스트][N]` 는 그대로 둔다(연속 인용 `[1][2]` 는 둘 다 변환)
  * - 출처가 없으면 원문 그대로
@@ -12,11 +15,11 @@
 export const CITE_HREF_PREFIX = "#cite-";
 
 const CODE_SPLIT_RE = /(```[\s\S]*?(?:```|$)|`[^`\n]*`)/g;
-const CITE_RE = /\[(\d{1,2})\](?!\()/g;
+const CITE_RE = /\[(\d+)\](?!\()/g;
 export const CITE_LABELS = ["출처", "Source", "出典", "来源", "Fuente", "Quelle"];
 const CITE_LABEL_ALT = CITE_LABELS.join("|");
 /** `[출처 3, 8]`·`[출처 11, 출처 16]`(번호마다 라벨) — 서버 `CITATION_MARKER_SRC`(tools/web-search/citation-markers.ts)와 짝 */
-const LABELED_CITE_RE = new RegExp(`\\[\\s*(?:${CITE_LABEL_ALT})\\s*(\\d{1,2}(?:\\s*[,·、]\\s*(?:(?:${CITE_LABEL_ALT})\\s*)?\\d{1,2})*)\\s*\\](?!\\()`, "gi");
+const LABELED_CITE_RE = new RegExp(`\\[\\s*(?:${CITE_LABEL_ALT})\\s*(\\d+(?:\\s*[,·、]\\s*(?:(?:${CITE_LABEL_ALT})\\s*)?\\d+)*)\\s*\\](?!\\()`, "gi");
 
 function transformLabeled(text: string, max: number): string {
   return text.replace(LABELED_CITE_RE, (match, list: string) => {
@@ -35,7 +38,7 @@ function transformText(text: string, max: number): string {
       // 참조형 링크 `[텍스트][N]` 는 두고, 앞도 숫자 인용이면(연속 인용) 변환
       const open = labeled.lastIndexOf("[", offset - 1);
       const prev = open >= 0 ? labeled.slice(open + 1, offset - 1) : "";
-      if (!/^\d{1,2}$/.test(prev)) return match;
+      if (!/^\d+$/.test(prev)) return match;
     }
     return `[${n}](${CITE_HREF_PREFIX}${n})`;
   });
