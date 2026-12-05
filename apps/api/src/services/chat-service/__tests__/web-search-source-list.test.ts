@@ -6,6 +6,7 @@
  */
 import { appendDeterministicBlocks } from '../external-deterministic-append';
 import { WEB_SEARCH_INJECTION } from '../../../config/runtime-limits';
+import { sourceListItem } from '../../../sockets/ws-chat-locales';
 import type { ChatMessageRequest } from '../../chat-service-types';
 import type { StreamFromExternalContext } from '../external-provider';
 import type { SearchSourceRef } from '../../../tools/web-search/types';
@@ -39,10 +40,22 @@ function run(finalContent: string, opts: { webSearchContext?: string; toolSource
     return { out, streamed };
 }
 
-/** 첨부된 출처 목록의 번호들 */
+/** 첨부된 출처 목록의 번호들 — 번호 있는 항목(`- **N.** [제목](url)`)만 */
 function listedNums(out: string): number[] {
     const block = out.split('**출처**')[1] ?? '';
     return [...block.matchAll(/^- \*\*(\d+)\.\*\* \[/gm)].map((m) => Number(m[1]));
+}
+
+/** 첨부된 출처 목록의 항목 — 번호 있는 꼴과 없는 꼴(`- [제목](url)`) 모두. n 은 번호 없는 항목이면 null */
+function listedItems(out: string): Array<{ n: number | null; url: string }> {
+    const block = out.split('**출처**')[1] ?? '';
+    return [...block.matchAll(/^- (?:\*\*(\d+)\.\*\* )?\[[^\]\n]*\]\((\S+)\)$/gm)].map((m) => ({ n: m[1] ? Number(m[1]) : null, url: m[2] }));
+}
+
+/** 인용이 없는 목록 — 항목은 번호 없이 이 URL 들(순서대로)뿐이다 */
+function expectUnnumberedList(out: string, urls: string[]): void {
+    expect(listedItems(out)).toEqual(urls.map((url) => ({ n: null, url })));
+    expect(listedNums(out)).toEqual([]);
 }
 
 describe('appendDeterministicBlocks — 사전 주입 + 도구 검색 출처', () => {
@@ -79,7 +92,7 @@ describe('appendDeterministicBlocks — 사전 주입 + 도구 검색 출처', (
         expect(listedNums(out)).toEqual([11]);
     });
 
-    it('읽은 페이지가 없는 턴에서 인용이 없으면 종전대로 가장 최근 도구 검색의 상위 N건만 붙는다', () => {
+    it('읽은 페이지가 없는 턴에서 인용이 없으면 종전대로 가장 최근 도구 검색의 상위 N건만 붙는다 — 번호 없이', () => {
         const perSearch = WEB_SEARCH_INJECTION.MAX_RESULTS + 2;
         const first = toolSearch(11, perSearch, 'first');
         const last = toolSearch(11 + perSearch, perSearch, 'last');
@@ -87,7 +100,7 @@ describe('appendDeterministicBlocks — 사전 주입 + 도구 검색 출처', (
             webSearchContext: injectedContext(10),
             toolSources: [first, last],
         });
-        expect(listedNums(out)).toEqual(last.slice(0, WEB_SEARCH_INJECTION.MAX_RESULTS).map((s) => s.n));
+        expectUnnumberedList(out, last.slice(0, WEB_SEARCH_INJECTION.MAX_RESULTS).map((s) => s.url));
         expect(out).not.toContain('https://pre.example/');
         expect(out).not.toContain('https://first.example/');
     });
@@ -96,20 +109,20 @@ describe('appendDeterministicBlocks — 사전 주입 + 도구 검색 출처', (
     it('인용이 없을 때 검색 뒤에 읽은 페이지가 있으면 읽은 페이지만 붙인다 — 검색 결과·사전 주입은 붙이지 않는다', () => {
         const search = toolSearch(11, 4, 'search');
         const { out } = run('인용 없이 쓴 답변.', { webSearchContext: injectedContext(10), toolSources: [search, readPage(15, 'https://page.example/15')] });
-        expect(listedNums(out)).toEqual([15]);
+        expectUnnumberedList(out, ['https://page.example/15']);
         expect(out).not.toContain('https://search.example/');
         expect(out).not.toContain('https://pre.example/');
     });
 
     it('인용이 없고 도구는 페이지 읽기만 했으면 읽은 페이지만 붙인다 — 사전 주입 전체를 붙이지 않는다', () => {
         const { out } = run('인용 없이 쓴 답변.', { webSearchContext: injectedContext(10), toolSources: [readPage(11, 'https://page.example/11')] });
-        expect(listedNums(out)).toEqual([11]);
+        expectUnnumberedList(out, ['https://page.example/11']);
         expect(out).not.toContain('https://pre.example/');
     });
 
-    it('도구 검색이 없던 턴은 종전대로 — 인용이 없으면 사전 주입 전체, 있으면 인용된 것만', () => {
+    it('도구 검색이 없던 턴은 종전대로 — 인용이 없으면 사전 주입 전체(번호 없이), 있으면 인용된 것만(번호 그대로)', () => {
         const none = run('인용 없이 쓴 답변.', { webSearchContext: injectedContext(10) });
-        expect(listedNums(none.out)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+        expectUnnumberedList(none.out, Array.from({ length: 10 }, (_, i) => `https://pre.example/${i + 1}`));
 
         const cited = run('근거 [출처 3]. 지어낸 번호 [출처 11].', { webSearchContext: injectedContext(10), toolSources: [] });
         expect(listedNums(cited.out)).toEqual([3]);
@@ -302,33 +315,47 @@ describe('appendDeterministicBlocks — 출처 목록은 인용한 것과 읽은
     }
     const BODY = '## 최근 1개월 주요 주제\n\n1. ATOM 토큰 경제 개편 — [Prop 1013](https://forum.cosmos.network/t/prop-1013) 논의가 가장 활발했다.\n2. ICS 종료 논의.';
 
-    it('운영 회귀: 인용 없이 읽은 페이지로 쓴 답 — 목록은 읽은 페이지 7건뿐, 검색 결과(X 도움말·백과)와 사전 검색은 없다', () => {
+    // 2026-12-05 사용자 결정: 인용이 없는 목록을 원래 번호로 쓰면 `32.` 부터 시작해 앞이 빠진 목록처럼 보인다 — 번호 없이 제목과 링크만
+    it('운영 회귀: 인용 없이 읽은 페이지로 쓴 답 — 목록은 읽은 페이지 7건뿐(번호 없이), 검색 결과(X 도움말·백과)와 사전 검색은 없다', () => {
         const { forumSearch, xSearch, pages } = liveTurn();
         const { out, streamed } = run(BODY, { webSearchContext: injectedContext(18), toolSources: [forumSearch, xSearch, ...pages] });
-        expect(listedNums(out)).toEqual([32, 33, 34, 35, 36, 37, 38]);
+        expectUnnumberedList(out, pages.map(([p]) => p.url));
         expect(out).not.toContain('help.x.com');
         expect(out).not.toContain('terms.naver.com');
         expect(out).not.toContain('https://pre.example/');
         expect(out).not.toContain('https://forum.cosmos.network/t/hit-');
-        expect(streamed).toContain('- **38.** [Cosmos Hub (@cosmoshub) / X](https://x.com/cosmoshub)');
+        expect(streamed).toContain('**출처**\n- [Top topics](https://forum.cosmos.network/top?period=monthly)\n');
+        expect(streamed).toContain('- [Cosmos Hub (@cosmoshub) / X](https://x.com/cosmoshub)');
+        expect(streamed).not.toMatch(/\*\*3[2-8]\.\*\*/);
         // 본문은 append-only — 모델이 쓴 글은 그대로다
         expect(out.startsWith(BODY)).toBe(true);
     });
 
-    it('인용이 있으면 인용한 것(인용 순서) 뒤에 인용하지 않은 읽은 페이지를 붙인다 — 인용 안 한 검색 결과는 없다', () => {
+    it('인용이 있으면 인용한 것(인용 순서) 뒤에 인용하지 않은 읽은 페이지를 붙인다 — 번호는 전부 원래 번호, 인용 안 한 검색 결과는 없다', () => {
         const { forumSearch, xSearch, pages } = liveTurn();
         const { out } = run(`${BODY}\n\n토큰 경제 개편이 가격에 가장 큰 영향 [출처 34]. 배경 [출처 3, 20].`, {
             webSearchContext: injectedContext(18), toolSources: [forumSearch, xSearch, ...pages],
         });
         expect(listedNums(out)).toEqual([34, 3, 20, 32, 33, 35, 36, 37, 38]);
+        // 한 목록 안에 번호 없는 항목이 섞이지 않는다 — 덧붙은 읽은 페이지도 번호를 둔다
+        expect(listedItems(out).every((item) => item.n !== null)).toBe(true);
+        expect(listedItems(out)).toHaveLength(9);
+        expect(out).toContain('- **34.** [Prop 1013](https://forum.cosmos.network/t/prop-1013)');
         expect(out).not.toContain('help.x.com');
         expect(out).not.toContain('terms.naver.com');
+    });
+
+    it('인용한 출처에 URL 이 없어 목록에 인용 항목이 하나도 실리지 않으면 번호 없이 쓴다', () => {
+        const noUrl: SearchSourceRef[] = [{ n: 11, title: 'URL 없음 A', url: '', snippet: 's' }, { n: 12, title: 'URL 없음 B', url: '', snippet: 's' }];
+        const { out } = run('근거 [출처 11].', { webSearchContext: injectedContext(10), toolSources: [noUrl, readPage(13, 'https://page.example/13')] });
+        expect(out).toContain('[출처 11]');
+        expectUnnumberedList(out, ['https://page.example/13']);
     });
 
     it('결과 1건짜리 검색은 읽은 페이지가 아니다 — 읽은 페이지가 있으면 인용 안 한 1건 검색은 붙이지 않는다', () => {
         const oneHit: SearchSourceRef[] = [{ n: 11, title: '검색 1건', url: 'https://one.example/11', snippet: 's' }];
         const { out } = run('인용 없이 쓴 답변.', { webSearchContext: injectedContext(10), toolSources: [oneHit, readPage(12, 'https://page.example/12')] });
-        expect(listedNums(out)).toEqual([12]);
+        expectUnnumberedList(out, ['https://page.example/12']);
     });
 
     it('같은 페이지를 두 번 읽어도 목록에는 한 번', () => {
@@ -336,7 +363,12 @@ describe('appendDeterministicBlocks — 출처 목록은 인용한 것과 읽은
             webSearchContext: injectedContext(10),
             toolSources: [readPage(11, 'https://page.example/a'), readPage(12, 'https://page.example/a'), readPage(13, 'https://page.example/b')],
         });
-        expect(listedNums(out)).toEqual([11, 13]);
+        expectUnnumberedList(out, ['https://page.example/a', 'https://page.example/b']);
+    });
+
+    it('항목 꼴은 템플릿을 따르고, 제목의 자리 표시 같은 글자는 다시 바뀌지 않는다', () => {
+        expect(sourceListItem('numbered', { n: '7', title: 'T', url: 'https://u.example' })).toBe('- **7.** [T](https://u.example)');
+        expect(sourceListItem('plain', { n: '7', title: 'a {url} b {n}', url: 'https://u.example' })).toBe('- [a {url} b {n}](https://u.example)');
     });
 
     it('모델이 출처 섹션을 직접 썼고 인용·URL 이 없으면 읽은 페이지의 URL 만 보강한다', () => {
