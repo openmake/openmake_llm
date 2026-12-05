@@ -48,6 +48,7 @@ import { handleChatMessage } from './ws-chat-handler';
 import { getInFlightStreamRegistry } from './ws-stream-registry';
 import { handleStreamAbort, handleStreamResume, WS_CHAT_CAPABILITIES } from './ws-stream-control';
 import { bufferEarlyMessages } from './ws-early-messages';
+import { connectionErrorFrame, connectionNoticeLanguage, nextConnectionNoticeLanguage } from './ws-connection-locales';
 import { replyToAppPing } from './ws-app-ping';
 import { handleRequestAgents } from './ws-agents-handler';
 import { getLocalBridgeRegistry } from '../services/local-bridge/registry';
@@ -130,7 +131,9 @@ export class WebSocketHandler {
         this.wss.on('connection', async (ws: WebSocket, req: IncomingMessage) => {
             // 인증(await) 구간에 도착한 프레임을 모아 둔다 — 리스너가 없으면 ws 가 그대로 버리기 때문.
             // 아래 모든 경로에서 early.attach(정상) 또는 early.discard(거부)로 반드시 끝낸다.
-            const early = bufferEarlyMessages(ws);
+            // 연결 단계 오류 안내의 언어 — 연결 주소의 화면 언어 쿼리, 없으면 한국어(ws-connection-locales)
+            const noticeLang = connectionNoticeLanguage(req.url);
+            const early = bufferEarlyMessages(ws, noticeLang);
 
             // CSWSH 방어: Origin 헤더 화이트리스트 검증
             // CORS는 WS upgrade에 적용되지 않으므로 서버가 직접 검증해야 한다.
@@ -146,7 +149,7 @@ export class WebSocketHandler {
                 const clientIpForLog = this.guard.getClientIp(req);
                 log.warn(`[WS] Origin 거부: origin=${origin ?? '<none>'}, ip=${clientIpForLog}`);
                 try {
-                    ws.send(JSON.stringify({ type: 'error', message: '허용되지 않은 Origin입니다.' }));
+                    ws.send(connectionErrorFrame(noticeLang, 'originRejected'));
                 } catch {
                     /* socket may already be closed */
                 }
@@ -165,21 +168,21 @@ export class WebSocketHandler {
             const clientIp = this.guard.getClientIp(req);
 
             if (this.guard.isIpRateLimited(clientIp)) {
-                ws.send(JSON.stringify({ type: 'error', message: '연결 요청이 너무 많습니다. 잠시 후 다시 시도해주세요.' }));
+                ws.send(connectionErrorFrame(noticeLang, 'connectionRateLimited'));
                 ws.close(1008, 'connection_rate_limited');
                 early.discard();
                 return;
             }
 
             if (auth.userId && this.guard.isUserRateLimited(auth.userId)) {
-                ws.send(JSON.stringify({ type: 'error', message: '사용자 연결 요청 한도를 초과했습니다. 잠시 후 다시 시도해주세요.' }));
+                ws.send(connectionErrorFrame(noticeLang, 'userConnectionRateLimited'));
                 ws.close(1008, 'user_connection_rate_limited');
                 early.discard();
                 return;
             }
 
             if (auth.userId && this.guard.getActiveConnectionsForUser(auth.userId) >= WS_LIMITS.MAX_CONNECTIONS_PER_USER) {
-                ws.send(JSON.stringify({ type: 'error', message: '동시 WebSocket 세션 한도를 초과했습니다. 기존 세션을 종료 후 다시 시도해주세요.' }));
+                ws.send(connectionErrorFrame(noticeLang, 'connectionLimitExceeded'));
                 ws.close(1008, 'connection_limit_exceeded');
                 early.discard();
                 return;
@@ -202,6 +205,7 @@ export class WebSocketHandler {
             extWs._authTokenFingerprint = auth.tokenFingerprint;
             extWs._authMethod = auth.authMethod;
             extWs._clientIp = clientIp;
+            extWs._noticeLanguage = noticeLang;
             extWs._connectedAtMs = Date.now();
             extWs._lastActivityAtMs = Date.now();
             extWs._messageCount = 0;
@@ -216,7 +220,7 @@ export class WebSocketHandler {
             this.guard.registerUser(extWs);
 
             if (this.isTokenExpired(extWs)) {
-                ws.send(JSON.stringify({ type: 'error', message: '인증 토큰이 만료되었습니다. 다시 로그인해주세요.' }));
+                ws.send(connectionErrorFrame(noticeLang, 'tokenExpired'));
                 this.unregisterConnection(ws);
                 ws.close(1008, 'token_expired');
                 early.discard();
@@ -272,7 +276,7 @@ export class WebSocketHandler {
 
                         const raw = data.toString();
                         if (raw.length > WS_LIMITS.MAX_MESSAGE_CHARS) {
-                            ws.send(JSON.stringify({ type: 'error', message: '메시지가 너무 큽니다' }));
+                            ws.send(connectionErrorFrame(extWs._noticeLanguage, 'messageTooLarge'));
                             return;
                         }
 
@@ -280,7 +284,7 @@ export class WebSocketHandler {
                         try {
                             msg = JSON.parse(raw);
                         } catch {
-                            ws.send(JSON.stringify({ type: 'error', message: '잘못된 메시지 형식입니다' }));
+                            ws.send(connectionErrorFrame(extWs._noticeLanguage, 'invalidMessage'));
                             return;
                         }
                         if (replyToAppPing(ws, msg)) return; // 앱 수준 생존 확인 — 빈도 제한·활동·로그 밖(ws-app-ping)
@@ -300,7 +304,7 @@ export class WebSocketHandler {
                         extWs._messageTimestamps = extWs._messageTimestamps.filter(ts => ts > windowStart);
                         if (extWs._messageTimestamps.length > WS_LIMITS.MESSAGE_RATE_MAX_PER_WINDOW) {
                             log.warn(`[WS] 메시지 빈도 초과: userId=${extWs._authenticatedUserId || 'anonymous'}, count=${extWs._messageTimestamps.length}/${WS_LIMITS.MESSAGE_RATE_MAX_PER_WINDOW}`);
-                            ws.send(JSON.stringify({ type: 'error', message: '메시지 전송이 너무 빠릅니다. 잠시 후 다시 시도해주세요.' }));
+                            ws.send(connectionErrorFrame(extWs._noticeLanguage, 'messageRateLimited'));
                             return;
                         }
 
@@ -323,7 +327,7 @@ export class WebSocketHandler {
      */
     private async handleMessage(ws: WebSocket, msg: unknown): Promise<void> {
         if (!msg || typeof msg !== 'object' || typeof (msg as { type?: unknown }).type !== 'string') {
-            ws.send(JSON.stringify({ type: 'error', message: '잘못된 메시지 형식입니다' }));
+            ws.send(connectionErrorFrame((ws as ExtendedWebSocket)._noticeLanguage, 'invalidMessage'));
             return;
         }
 
@@ -393,14 +397,14 @@ export class WebSocketHandler {
 
         const refreshed = await refreshWebSocketAuthentication(newAccessToken, log);
         if (!refreshed.userId) {
-            ws.send(JSON.stringify({ type: 'error', message: '인증 갱신에 실패했습니다. 다시 로그인해주세요.' }));
+            ws.send(connectionErrorFrame(extWs._noticeLanguage, 'authRefreshFailed'));
             this.unregisterConnection(ws);
             ws.close(1008, 'refresh_auth_failed');
             return;
         }
 
         if (extWs._authenticatedUserId && extWs._authenticatedUserId !== refreshed.userId) {
-            ws.send(JSON.stringify({ type: 'error', message: '다른 사용자 토큰으로 세션 갱신은 허용되지 않습니다.' }));
+            ws.send(connectionErrorFrame(extWs._noticeLanguage, 'refreshUserMismatch'));
             this.unregisterConnection(ws);
             ws.close(1008, 'user_mismatch');
             return;
@@ -425,6 +429,8 @@ export class WebSocketHandler {
      */
     private async handleChat(ws: WebSocket, msg: WSMessage): Promise<void> {
         const extWs = ws as ExtendedWebSocket;
+        // 화면 언어 전환 — 웹은 다시 연결하지 않으므로 chat 의 uiLanguage 로 연결 단계 안내 언어를 맞춘다
+        extWs._noticeLanguage = nextConnectionNoticeLanguage(extWs._noticeLanguage, msg.uiLanguage);
         await handleChatMessage(ws, msg, { cluster: this.cluster, extWs, logger: log });
     }
 
@@ -486,7 +492,7 @@ export class WebSocketHandler {
         const extWs = ws as ExtendedWebSocket;
 
         if (this.isTokenExpired(extWs)) {
-            ws.send(JSON.stringify({ type: 'error', message: '인증 토큰이 만료되었습니다. 다시 로그인해주세요.' }));
+            ws.send(connectionErrorFrame(extWs._noticeLanguage, 'tokenExpired'));
             this.unregisterConnection(ws);
             ws.close(1008, 'token_expired');
             return false;

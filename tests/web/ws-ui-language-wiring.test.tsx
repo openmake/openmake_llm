@@ -1,6 +1,7 @@
 /**
  * WS chat 요청에 화면 언어(uiLanguage)가 실리는지 — 채팅(useChatSocket)과 비교 레인(useCompareLane) 두 호출부.
  * 서버는 이 값으로 오류 안내(error 이벤트 message)의 언어만 정한다. 답변 언어 설정(language)은 웹이 싣지 않는다(종전대로 메시지로 감지).
+ * 연결 주소에도 같은 값을 쿼리(?uiLanguage=)로 싣는다 — chat 보다 먼저 나가는 연결 단계 오류 안내용(2026-12-05).
  */
 import './dom-before-react';
 import assert from 'node:assert/strict';
@@ -13,11 +14,14 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import ko from '../../apps/web/messages/ko.json';
 import en from '../../apps/web/messages/en.json';
 import ja from '../../apps/web/messages/ja.json';
-import { useChatSocket } from '../../apps/web/lib/use-chat-socket';
+import { resolveWsUrl, useChatSocket } from '../../apps/web/lib/use-chat-socket';
+import { CLIENT_TIMING } from '../../apps/web/lib/config';
 import { useAppStore } from '../../apps/web/lib/store';
 import { FakeWebSocket, chatOf, connected } from './compare-lane-harness';
 
 const messagesOf = { ko, en, ja };
+/** 연결 주소의 화면 언어 쿼리 */
+const uiOf = (url: string) => new URL(url).searchParams.get('uiLanguage');
 type Locale = keyof typeof messagesOf;
 type Hook = ReturnType<typeof useChatSocket>;
 
@@ -109,5 +113,45 @@ test('비교 레인: 두 레인 모두 chat 요청에 화면 언어를 싣는다
     assert.equal(chat.uiLanguage, 'en', lane);
     assert.equal('language' in chat, false, lane);
   }
+  await h.done();
+});
+
+test('연결 주소: 화면 언어를 쿼리로 싣는다 — 주지 않으면 종전 주소 그대로, 설정 주소의 경로·쿼리는 지킨다', () => {
+  const dom = new JSDOM('', { url: 'https://chat.example.test/' });
+  const saved = { location: (globalThis as { location?: unknown }).location, env: process.env.NEXT_PUBLIC_WS_URL };
+  Object.assign(globalThis, { location: dom.window.location });
+  delete process.env.NEXT_PUBLIC_WS_URL;
+  try {
+    assert.equal(resolveWsUrl(), 'wss://chat.example.test');
+    assert.equal(resolveWsUrl('en'), 'wss://chat.example.test/?uiLanguage=en');
+    process.env.NEXT_PUBLIC_WS_URL = 'ws://127.0.0.1:52416';
+    assert.equal(resolveWsUrl('ja'), 'ws://127.0.0.1:52416/?uiLanguage=ja');
+    process.env.NEXT_PUBLIC_WS_URL = 'wss://ws.example.test/socket?v=2';
+    assert.equal(resolveWsUrl('de'), 'wss://ws.example.test/socket?v=2&uiLanguage=de');
+  } finally {
+    if (saved.env === undefined) delete process.env.NEXT_PUBLIC_WS_URL;
+    else process.env.NEXT_PUBLIC_WS_URL = saved.env;
+    Object.assign(globalThis, { location: saved.location });
+    dom.window.close();
+  }
+});
+
+test('채팅: 연결 주소에 화면 언어를 싣고, 화면 언어를 바꾼 뒤 다시 연결하면 바뀐 언어를 싣는다', async () => {
+  const h = await mountChat('en');
+  try {
+    assert.equal(uiOf(FakeWebSocket.all[0].url), 'en');
+    await h.setLocale('ja');
+    await act(async () => { FakeWebSocket.all[0].close(); });
+    await act(async () => { mock.timers.tick(CLIENT_TIMING.WS_RECONNECT_MAX_MS); });
+    assert.ok(FakeWebSocket.all.length >= 2, '다시 연결했다');
+    assert.equal(uiOf(FakeWebSocket.all[FakeWebSocket.all.length - 1].url), 'ja');
+  } finally {
+    await h.done();
+  }
+});
+
+test('비교 레인: 두 레인의 연결 주소에 화면 언어를 싣는다', async () => {
+  const h = await connected('en');
+  for (const lane of ['a', 'b'] as const) assert.equal(uiOf(h.sockets(lane)[0].url), 'en', lane);
   await h.done();
 });
