@@ -83,6 +83,12 @@
       "older": "更早"
     }
   },
+  "requestFailure": {
+    "http": "服务器响应：HTTP {status}",
+    "httpWithCode": "服务器响应：HTTP {status} · {code}",
+    "network": "未收到服务器响应 — 连接已断开或请求被中断。请求可能已被处理。",
+    "unknown": "意外错误（{name}）"
+  },
   "mobileNav": {
     "extensions": "扩展",
     "chat": "聊天",

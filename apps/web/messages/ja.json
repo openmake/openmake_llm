@@ -83,6 +83,12 @@
       "older": "それ以前"
     }
   },
+  "requestFailure": {
+    "http": "サーバー応答: HTTP {status}",
+    "httpWithCode": "サーバー応答: HTTP {status} · {code}",
+    "network": "サーバーから応答がありませんでした — 接続が切れたか、リクエストが中断されました。リクエストはすでに処理されている可能性があります。",
+    "unknown": "予期しないエラー({name})"
+  },
   "mobileNav": {
     "extensions": "拡張機能",
     "chat": "チャット",

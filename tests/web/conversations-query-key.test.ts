@@ -73,8 +73,9 @@ test('sidebar.tsx 는 conversationsQueryKey 로 질의하고 ["conversations"] �
 
 test('history/page.tsx 목록 effect 의존성에 myUserId 가 있다', () => {
   const src = readFileSync(join(ROOT, 'apps/web/app/(workspace)/history/page.tsx'), 'utf8');
+  // 뒤에 붙는 의존성은 허용한다(결과를 모르는 삭제 뒤 재조회 reloadTick — 2026-12-05)
   assert.ok(
-    /\}, \[t, tChat, locale, viewAll, filter\.folderId, filter\.tag, myUserId\]\);/.test(src),
+    /\}, \[t, tChat, locale, viewAll, filter\.folderId, filter\.tag, myUserId(?:, \w+)*\]\);/.test(src),
     '/history 목록은 사용자 전환(게스트→로그인) 때 다시 조회한다',
   );
 });

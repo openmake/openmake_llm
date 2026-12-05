@@ -23,6 +23,7 @@ import { openChatSession } from "@/lib/open-chat-session";
 import { visibleNavItems } from "@/lib/nav";
 import { EXTERNAL_LINKS } from "@/lib/external-links";
 import { ApiClient, ApiError } from "@/lib/api-client";
+import { describeRequestFailure, requestFailureText, type RequestFailure } from "@/lib/request-failure";
 import { appendAnonSessionId } from "@/lib/anon-session";
 import { syncAuthFromServer, clearHadSession } from "@/lib/auth-sync";
 import { clearDefaultModelOnLogout } from "@/lib/default-model-sync";
@@ -55,6 +56,7 @@ export function Sidebar() {
   const t = useTranslations("sidebar");
   const tNav = useTranslations("nav");
   const tChat = useTranslations("chat");
+  const tFailure = useTranslations("requestFailure");
   const pathname = usePathname();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -136,12 +138,19 @@ export function Sidebar() {
   // 최근 대화 삭제 — 백엔드 DELETE /api/chat/sessions/:sid (소유자/익명 소유 검증).
   const deleteSession = async (sid: string, title: string) => {
     if (!window.confirm(t("deleteConfirm", { title }))) return;
+    let failure: RequestFailure | null = null;
     try {
       await ApiClient.del(appendAnonSessionId(`/api/chat/sessions/${sid}`));
-      if (sid === currentSessionId) clearChat();
-      void queryClient.invalidateQueries({ queryKey: ["conversations"] });
-    } catch {
-      window.alert(t("deleteFailed"));
+    } catch (err) {
+      failure = describeRequestFailure(err);
+    }
+    if (!failure && sid === currentSessionId) clearChat();
+    // 실패해도 목록은 다시 받는다 — 응답 전에 끊긴 요청은 서버에서 이미 지워졌을 수 있고, 그때 목록에 남아 있으면 '안 지워졌다'로 읽힌다.
+    void queryClient.invalidateQueries({ queryKey: ["conversations"] });
+    if (failure) {
+      // 원인(상태·코드 또는 연결 끊김)을 알림과 콘솔에 남긴다 — 종전엔 한 줄뿐이라 403·500·끊김을 구분할 수 없었다(2026-12-05).
+      console.error("[sidebar] 대화 삭제 실패", { sessionId: sid, ...failure });
+      window.alert(`${t("deleteFailed")}\n${requestFailureText(failure, tFailure)}`);
     }
   };
 
