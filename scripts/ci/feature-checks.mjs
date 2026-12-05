@@ -15,7 +15,7 @@ const manifest = JSON.parse(readFileSync(new URL('./feature-checks.manifest.json
 // The dependency extractor decides which tests are "related" at all, so it is bootstrap too.
 const JEST_BOOTSTRAP = ['apps/api/jest.config.js', 'apps/api/jest.setup.ts', 'apps/api/jest.setup-after-env.ts', 'apps/api/jest.dependency-extractor.mjs', 'apps/api/__mocks__/web-push.js'];
 export function selectFeatures(files) {
-  const result = { api: [], web: false, pipeline: false, infra: false, bridge: false, discordBot: false, desktopWindows: false, desktopHelper: false, desktopBuild: false, cli: false, hostSetup: false, e2e: selectE2E(files) };
+  const result = { api: [], web: false, pipeline: false, infra: false, bridge: false, discordBot: false, desktopWindows: false, desktopHelper: false, desktopBuild: false, cli: false, hostSetup: false, iosScripts: false, e2e: selectE2E(files) };
   for (const file of files) {
     if (result.e2e.some(spec => spec.file === file) || isDeletedE2E(file)) continue;
     if (JEST_BOOTSTRAP.includes(file)) { result.api.push(file); continue; }
@@ -88,6 +88,17 @@ export function hostSetupTests(root = repoRoot) {
   const macOnly = ['scripts/setup/colima-boot-guard.test.sh', 'scripts/setup/mac-host-repair.test.sh', 'scripts/setup/mac-pm2-boot.test.sh'];
   for (const file of [...portable, ...macOnly]) if (!existsSync(resolve(root, file))) throw new Error(`Missing required host setup test: ${file}`);
   return { portable, macOnly };
+}
+// apps/ios scripts (outside the npm workspaces): the iOS workflow (ios.yml, macOS runner) runs on every apps/ios/** change.
+// archive-testflight.test.sh fakes xcodebuild but builds and reads the archive with PlistBuddy/plutil: it runs on darwin
+// here, elsewhere ios.yml runs it on the same commit (like hostSetup's macOnly). generate-openmakekit.sh has no fixture:
+// ios.yml "Gate 2: Codegen drift" runs it (pinned Swift generator + quicktype) and diffs Generated/, so it is delegated
+// on every platform and never reported as executed here.
+export function iosScriptTests(root = repoRoot) {
+  const macOnly = ['apps/ios/scripts/archive-testflight.test.sh'];
+  const macJobOnly = ['apps/ios/scripts/generate-openmakekit.sh'];
+  for (const file of [...macOnly, ...macJobOnly]) if (!existsSync(resolve(root, file))) throw new Error(`Missing required iOS script check: ${file}`);
+  return { macOnly, macJobOnly };
 }
 const DELETED_TEST_RE = /\.test\.[cm]?[jt]sx?$|\/__tests__\//;
 export function selectRelatedTests(files, options = {}) {
@@ -208,7 +219,15 @@ export function runFeatures(files, options = {}) {
     for (const file of executed) run(...(file.endsWith('.mjs') ? [process.execPath, ['--test', file]] : ['bash', [file]]));
     hostSetup = { platform, executed, delegatedToMacJob: platform === 'darwin' ? [] : macOnly };
   }
-  return { selection, relatedTests: [...tests].map(path => relative(root, path)), typeOnly, ...(hostSetup ? { hostSetup } : {}), ...(desktopHelper ? { desktopHelper } : {}) };
+  let iosScripts;
+  if (selection.iosScripts) {
+    const { macOnly, macJobOnly } = iosScriptTests(root);
+    const platform = options.platform || process.platform;
+    const executed = platform === 'darwin' ? macOnly : [];
+    for (const file of executed) run('bash', [file]);
+    iosScripts = { platform, executed, delegatedToMacJob: [...(platform === 'darwin' ? [] : macOnly), ...macJobOnly] };
+  }
+  return { selection, relatedTests: [...tests].map(path => relative(root, path)), typeOnly, ...(hostSetup ? { hostSetup } : {}), ...(desktopHelper ? { desktopHelper } : {}), ...(iosScripts ? { iosScripts } : {}) };
 }
 const isMain = isEntrypoint(import.meta.url);
 if (isMain && process.argv[2] === '--select-only') {
