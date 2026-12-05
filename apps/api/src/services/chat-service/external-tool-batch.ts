@@ -35,6 +35,7 @@ import { requiresApproval, stripApprovalGatedTools } from '../task-sandbox/appro
 import { floorDeniedUnderPolicy } from '../task-sandbox/approval-floor';
 import { hasChatApprovalChannel, rejectWithoutApprovalChannel, requestChatApproval, resolveChatApprovalPolicy } from './chat-approval';
 import { wroteAddressOf } from './install-intent';
+import { isWithinMessageUrls } from '../../config/message-urls';
 import { getChatApprovalDeniedResult } from '../../prompts/chat-approval';
 import { createLogger } from '../../utils/logger';
 
@@ -118,6 +119,16 @@ const installPlaceOf = (tc: ExternalToolCall): string => addressPlace(String((tc
 /** PURE: 외부 내용을 보고 새로 고른 곳인가 — 사용자가 이 메시지에 적은 곳과 이 요청에서 이미 읽은 곳은 아니다 */
 function isNewInstallPlace(place: string, { said, installPlaces }: ToolBatchState): boolean {
     return !installPlaces.has(place) && !wroteAddressOf(said, place);
+}
+
+/**
+ * PURE: 사용자가 이 메시지에 적은 주소(그 아래 페이지)를 읽는 페이지 읽기 호출인가 — 외부 내용을 보고 새로 고른 곳이 아니라
+ * 오염 문맥이어도 taint 로 묻지 않는다(CHAT_TOOL_APPROVAL.USER_URL_READ_TOOLS, 설치의 isNewInstallPlace 와 같은 생각).
+ */
+function readsUserGivenUrl(tc: ExternalToolCall, said: string): boolean {
+    if (!CHAT_TOOL_APPROVAL.USER_URL_READ_TOOLS.has(tc.name)) return false;
+    const url = (tc.args as { url?: unknown } | undefined)?.url;
+    return typeof url === 'string' && isWithinMessageUrls(said, url);
 }
 
 /** 승인 알림 콜백(WS 전송) 실패가 대기·실행을 깨지 않게 — onPending 은 레지스트리 Promise 안에서 돈다. */
@@ -221,8 +232,11 @@ export async function runToolCallBatch(params: {
     // 설치 준비는 주소를 인자로 받아 예외에 넣지 않는다 — 대신 외부 내용을 본 뒤에 고른 새로운 곳일 때만 묻는다. 한 번에 고른 여럿은 서로의
     // 결과를 보고 정해진 것이 아니라 배치가 시작할 때의 문맥으로 본다. 어느 쪽이든 이 도구는 확인할 계획만 만든다(설치는 사람이 확인 화면에서
     // 누를 때 된다 — tools/install-tool).
+    // 페이지 읽기도 같은 생각이다 — 사용자가 이 메시지에 적은 주소(그 아래 페이지)를 읽는 것은 외부 내용을 보고 고른 곳이 아니다(readsUserGivenUrl).
     const taintedAtStart = state.tainted;
-    const inTaintedContext = (tc: ExternalToolCall) => (tc.name === INSTALL_TOOL_NAME ? taintedAtStart && isNewInstallPlace(installPlaceOf(tc), state) : state.tainted);
+    const inTaintedContext = (tc: ExternalToolCall) => (tc.name === INSTALL_TOOL_NAME
+        ? taintedAtStart && isNewInstallPlace(installPlaceOf(tc), state)
+        : state.tainted && !readsUserGivenUrl(tc, state.said));
     const taintedFor = (tc: ExternalToolCall) => CHAT_TOOL_APPROVAL.TAINT_ENABLED && inTaintedContext(tc) && !CHAT_TOOL_APPROVAL.TAINT_EXEMPT_TOOLS.has(tc.name);
     // 서브에이전트에는 승인 창이 없어(skipApprovalGate — 대기만 생략) 승인이 필요한 도구는 주지 않고, 실제 인자로 승인이 필요해지는
     // 호출은 서브가 같은 정책(parentPolicy)으로 거절한다 — 부모가 승인 뒤 직접 부른다(#1469).

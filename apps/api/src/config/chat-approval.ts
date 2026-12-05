@@ -33,6 +33,17 @@ export function parseToolNameSet(raw: string | undefined, fallback: readonly str
     return new Set(raw.split(',').map((s) => s.trim()).filter(Boolean));
 }
 
+/**
+ * 오염 문맥에서도 **사용자가 이 메시지에 적은 주소(그 아래 페이지)** 를 읽을 때는 taint 로 묻지 않는 페이지 읽기 도구(기본) — 인자 `url` 이 읽을 곳이다.
+ * taint 승인의 목적은 외부 내용(검색 결과·읽은 페이지)에 심긴 지시가 모델에게 **새로 고르게 한** 주소로 대화 내용을 내보내는 것을 막는 데 있다.
+ * 사용자가 직접 준 곳은 외부 내용을 보고 고른 곳이 아니다 — 설치 준비의 "적은 주소는 새 곳이 아니다"(#2138)와 같은 규칙.
+ * 범위는 `config/message-urls.isWithinMessageUrls`(같은 호스트 + 적은 경로와 같거나 그 아래 — 하위 도메인·다른 경로는 아니다).
+ * 2026-12-05 운영: "https://forum.cosmos.network 과 https://x.com/cosmoshub 를 조사해서 …" 에서 첫 읽기 뒤 같은 포럼의 다음 페이지 읽기가
+ * 승인 카드를 2분 기다리다 만료됐고, 그 뒤 읽기는 모두 대기 없이 거절됐다.
+ * ⚠️ taint 판정만 바꾼다 — 도구 자체의 등급이 정책상 승인 대상이면(정책 all 의 external) 그대로 묻고, 읽은 결과는 여전히 대화를 오염시킨다.
+ */
+const DEFAULT_USER_URL_READ_TOOLS = ['extract_webpage', 'web_scrape'] as const;
+
 export const CHAT_TOOL_APPROVAL = {
     /** 채팅 기본 승인 정책 — CHAT_TOOL_APPROVAL_POLICY. 조직 하한(TOOL_APPROVAL_POLICY_MIN)과 더 엄격한 쪽을 쓴다. */
     POLICY: parseApprovalPolicy(process.env.CHAT_TOOL_APPROVAL_POLICY) ?? (isProductionEnv() ? 'high-risk' : 'none'),
@@ -42,4 +53,9 @@ export const CHAT_TOOL_APPROVAL = {
     TAINT_ENABLED: boolEnvDefault(process.env.CHAT_TOOL_APPROVAL_TAINT, true),
     /** 오염 문맥에서도 taint 로 묻지 않는 도구 — CHAT_TOOL_APPROVAL_TAINT_EXEMPT(쉼표, 설정하면 기본을 대체). 위 DEFAULT_TAINT_EXEMPT_TOOLS 주의 참고 */
     TAINT_EXEMPT_TOOLS: parseToolNameSet(process.env.CHAT_TOOL_APPROVAL_TAINT_EXEMPT, DEFAULT_TAINT_EXEMPT_TOOLS),
+    /**
+     * 사용자가 이 메시지에 적은 주소(그 아래 페이지)를 읽을 때는 taint 로 묻지 않는 페이지 읽기 도구 — CHAT_TOOL_APPROVAL_USER_URL_READ_TOOLS
+     * (쉼표, 설정하면 기본을 대체 — 빈 값이면 이 완화 없이 종전대로 묻는다). 위 DEFAULT_USER_URL_READ_TOOLS 주의 참고
+     */
+    USER_URL_READ_TOOLS: parseToolNameSet(process.env.CHAT_TOOL_APPROVAL_USER_URL_READ_TOOLS, DEFAULT_USER_URL_READ_TOOLS),
 } as const;
