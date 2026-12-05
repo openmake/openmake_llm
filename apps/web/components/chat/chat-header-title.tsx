@@ -4,7 +4,7 @@ import { useCallback, useSyncExternalStore } from "react";
 import { hashKey, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useAppStore } from "@/lib/store";
-import { conversationsQueryKey, conversationTitleFrom, type ConversationRow } from "@/lib/conversations-query";
+import { conversationsQueryKey, conversationTitleFrom, knownTitleFor, type ConversationRow } from "@/lib/conversations-query";
 
 /**
  * 채팅 헤더 제목 — 보고 있는 대화의 제목. 새 대화(세션 없음)이거나 제목을 모르면 "새 대화".
@@ -14,13 +14,15 @@ import { conversationsQueryKey, conversationTitleFrom, type ConversationRow } fr
  * 그 옵션이 사이드바 질의의 옵션(queryFn·retry)을 덮어쓰고, queryFn 이 없다는 개발 경고도 렌더마다 난다.
  * 그래서 이 표시 때문에 목록을 부르는 일이 없다. 첫 답변이 끝나면 use-chat-socket 이 목록을 무효화하고,
  * 사이드바가 다시 받은 결과(첫 메시지로 붙은 제목)가 여기에도 반영된다.
- * 목록에 없는 대화(프로젝트에 연결된 대화, 최근 목록 밖의 오래된 대화)는 제목을 모르므로 "새 대화"다.
+ * 목록에 없는 대화(프로젝트에 연결된 대화, 최근 목록 밖의 오래된 대화, 방금 분기한 대화)는 대화를 연 쪽이 넘긴
+ * 제목(store.knownSessionTitle)을 쓴다. 목록 쪽이 먼저다 — 답변마다 다시 받아 더 새롭다.
  */
 export function ChatHeaderTitle() {
   const t = useTranslations("sidebar");
   const client = useQueryClient();
   const sessionId = useAppStore((s) => s.currentSessionId);
   const userId = useAppStore((s) => s.auth.currentUser?.id);
+  const known = useAppStore((s) => s.knownSessionTitle);
   const queryKey = conversationsQueryKey(userId);
   const queryHash = hashKey(queryKey);
   const subscribe = useCallback(
@@ -32,7 +34,7 @@ export function ChatHeaderTitle() {
   );
   const readRows = () => client.getQueryData<ConversationRow[]>(queryKey);
   const rows = useSyncExternalStore(subscribe, readRows, readRows);
-  const title = conversationTitleFrom(rows, sessionId);
+  const title = conversationTitleFrom(rows, sessionId) ?? knownTitleFor(known, sessionId);
   return (
     <h1 className="truncate text-sm font-semibold text-fg" title={title}>
       {title ?? t("newChat")}

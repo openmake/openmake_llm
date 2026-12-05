@@ -23,19 +23,28 @@ let latestLoad = 0;
  */
 export type OpenChatSessionResult = "opened" | "superseded" | "failed";
 
-/** Load a saved conversation. Callers navigate only on `opened`. */
-export async function openChatSession(sessionId: string): Promise<OpenChatSessionResult> {
+/**
+ * Load a saved conversation. Callers navigate only on `opened`.
+ * `title` is the title the caller showed for it (list row); the chat header falls back to it
+ * when the conversation is not in the sidebar's recent list.
+ */
+export async function openChatSession(
+  sessionId: string,
+  { title }: { title?: string } = {},
+): Promise<OpenChatSessionResult> {
   const load = ++latestLoad;
   const before = useAppStore.getState();
   const { chatEpoch, setArtifacts, setCurrentSessionId, clearContextRefs, setChatHistory } = before;
   const previous = {
     currentSessionId: before.currentSessionId,
+    knownSessionTitle: before.knownSessionTitle,
     artifacts: before.artifacts,
     activeArtifactId: before.activeArtifactId,
     contextRefs: before.contextRefs,
   };
   setArtifacts([]);
   setCurrentSessionId(sessionId);
+  useAppStore.setState({ knownSessionTitle: title ? { sessionId, title } : null });
   clearContextRefs();
 
   let messages: LoadedMessage[] | undefined;
