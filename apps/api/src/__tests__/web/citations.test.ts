@@ -65,7 +65,7 @@ describe('web citations', () => {
             expect(linkCitations('[출처 3, 8] [출처 3] [1][2]', 8)).toBe(`${chips(3, 8)} ${chips(3)} ${chips(1, 2)}`);
         });
 
-        // 짝 검사: 번호는 1 이상·1~2자리, 링크 아님, 출처 수 99 — "변환됨" = 결과가 입력과 다름
+        // 짝 검사: 번호는 1 이상(자릿수 제한 없음), 링크 아님, 출처 수 999 — "변환됨" = 결과가 입력과 다름
         it('웹 CITE_LABELS 는 서버 sourceLabel 집합과 같다', () => {
             const server = new Set(Object.values(WEB_SEARCH_TEMPLATES).map((t) => t.sourceLabel.toLowerCase()));
             expect(new Set(CITE_LABELS.map((l) => l.toLowerCase()))).toEqual(server);
@@ -74,10 +74,45 @@ describe('web citations', () => {
         it.each([
             '[출처 11, 출처 16, 출처 17]', '[Source 1, Source 2]', '[출처 3, 8]', '[출처 3, 출처 8, 9]', '[出典 1、出典 2]',
             '[출처 11 출처 16]', '[출처 1 및 출처 2]', '[출처]', '[来源 1，来源 2]', '[출처 1; 출처 2]',
+            '[출처 114]', '[출처 85, 114]', '[Source 100, Source 999]', '[출처 9, 출처 120]',
         ])('웹이 변환한다 ⇔ 서버 CITATION_MARKER_SRC 가 전체를 맞춘다: %s', (s) => {
-            const web = linkCitations(s, 99) !== s;
+            const web = linkCitations(s, 999) !== s;
             const server = new RegExp(`^${CITATION_MARKER_SRC}$`, 'i').test(s);
             expect(web).toBe(server);
+        });
+    });
+
+    // 2026-12-05 운영: 사전 검색 10건 + web_search 30·30·30·14건 = 출처 114건 턴에서 [출처 69]~ 가 칩이 되지 않았다(세 자리는 규칙 자체가 막았다)
+    describe('번호가 큰 인용 — 출처 114건 턴', () => {
+        const chip = (n: number) => `[${n}](#cite-${n})`;
+        const LIVE = '첫째 [출처 85] [출처 92]. 둘째 [출처 56] [출처 69]. 셋째 [출처 48] [출처 114].';
+
+        it('라이브 본문의 인용 6개가 모두 칩이 된다(세 자리 114 포함)', () => {
+            expect(linkCitations(LIVE, 114)).toBe(
+                `첫째 ${chip(85)} ${chip(92)}. 둘째 ${chip(56)} ${chip(69)}. 셋째 ${chip(48)} ${chip(114)}.`);
+        });
+
+        it('묶음·연속 인용도 세 자리까지 — [출처 99, 100]·[출처 100, 출처 114]·[99][100]', () => {
+            expect(linkCitations('a [출처 99, 100] b [출처 100, 출처 114] c [99][100]', 114))
+                .toBe(`a ${chip(99)}${chip(100)} b ${chip(100)}${chip(114)} c ${chip(99)}${chip(100)}`);
+        });
+
+        it('범위 밖 번호는 자릿수와 무관하게 글자 그대로 — [404]·[2026]·[출처 115]·[출처 3, 404]·[0]·[1000]·Number 로 넘치는 긴 숫자', () => {
+            const src = '오류 [404] 와 연도 [2026], [출처 115], [출처 3, 404], [0], [1000], [99999999999999999999].';
+            expect(linkCitations(src, 114)).toBe(src);
+        });
+
+        it('출처가 400건을 넘지 않으면 [404] 는 칩이 아니고, 넘으면 칩이다 — 판정은 범위 검사 하나', () => {
+            expect(linkCitations('[404]', 403)).toBe('[404]');
+            expect(linkCitations('[404]', 404)).toBe(chip(404));
+        });
+
+        it('긴 글·닫히지 않은 긴 묶음에서도 되추적으로 멈추지 않는다', () => {
+            const open = `[출처 ${Array.from({ length: 5000 }, (_, i) => i + 1).join(', ')}`;
+            const long = `${'뉴스 문단 [출처 12] '.repeat(5000)}${open}`;
+            const out = linkCitations(long, 114);
+            expect(out.endsWith(open)).toBe(true);
+            expect(out.split(chip(12))).toHaveLength(5001);
         });
     });
 });

@@ -40,7 +40,7 @@ const webSearchTool: MCPToolDefinition = {
     },
     handler: async (args, context): Promise<MCPToolResult> => {
         const query = args.query as string;
-        const results = await memoizedWebSearch(context, query, () => performWebSearch(query, { costUserId: context?.userId !== undefined ? String(context.userId) : undefined }));
+        const results = await memoizedWebSearch(context, query, () => performWebSearch(query, { maxResults: WEB_SEARCH_TOOL_LIMITS.MAX_RESULTS, costUserId: context?.userId !== undefined ? String(context.userId) : undefined }));
 
         if (results.length === 0) {
             return { content: [{ type: 'text', text: `검색 결과 없음: "${query}"` }] };
