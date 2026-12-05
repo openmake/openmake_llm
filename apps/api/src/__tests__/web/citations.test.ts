@@ -1,6 +1,10 @@
 /** 웹 인용 전처리(apps/web/lib/citations.ts, F19.4) — rootDir 밖이라 require 로 불러온다. */
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import { CITATION_MARKER_SRC } from '../../tools/web-search/citation-markers';
 import { WEB_SEARCH_TEMPLATES } from '../../sockets/ws-chat-locales';
+import { relayOriginDomain, sourceRefDomain } from '../../tools/web-search/format-sources';
+import { SOURCE_RELAY_HOSTS } from '../../config/source-relay-hosts';
 
 const { linkCitations, citationNumber, sourceDomain, CITE_LABELS } = require('../../../../web/lib/citations') as {
     CITE_LABELS: readonly string[];
@@ -8,6 +12,8 @@ const { linkCitations, citationNumber, sourceDomain, CITE_LABELS } = require('..
     citationNumber: (href?: string) => number | null;
     sourceDomain: (s: { url: string; source?: string }) => string;
 };
+const { SOURCE_RELAY_HOSTS: WEB_RELAY_HOSTS } = require('../../../../web/lib/constants/source-relay-hosts') as { SOURCE_RELAY_HOSTS: readonly string[] };
+const REPO = join(__dirname, '../../../../..');
 
 describe('web citations', () => {
     it('범위 안 [N] 만 링크로, 범위 밖·0 은 그대로', () => {
@@ -113,6 +119,45 @@ describe('web citations', () => {
             const out = linkCitations(long, 114);
             expect(out.endsWith(open)).toBe(true);
             expect(out.split(chip(12))).toHaveLength(5001);
+        });
+    });
+
+    describe('중계 주소(Google News)의 표시 도메인 — 서버·웹·iOS 짝', () => {
+        /** 세 곳의 도메인 꼴 정규식 원문 — 서버·웹은 `const DOMAIN_SHAPE_RE = /…/`, iOS 는 `domainShapePattern = #"…"#` */
+        const patternIn = (file: string, re: RegExp) => re.exec(readFileSync(join(REPO, file), 'utf8'))?.[1];
+        const SWIFT = 'apps/ios/Packages/OpenMakeKit/Sources/OpenMakeKit/ChatSources.swift';
+
+        it('중계 호스트 목록은 세 곳이 같다', () => {
+            expect([...WEB_RELAY_HOSTS]).toEqual([...SOURCE_RELAY_HOSTS]);
+            const swiftList = /static let relayHosts: \[String\] = \[([^\]]*)\]/.exec(readFileSync(join(REPO, SWIFT), 'utf8'))?.[1] ?? '';
+            expect([...swiftList.matchAll(/"([^"]+)"/g)].map((m) => m[1])).toEqual([...SOURCE_RELAY_HOSTS]);
+            expect(SOURCE_RELAY_HOSTS).toContain('news.google.com');
+        });
+
+        it('도메인 꼴 정규식은 세 곳이 같다', () => {
+            const server = patternIn('apps/api/src/tools/web-search/format-sources.ts', /const DOMAIN_SHAPE_RE = \/(.+)\/;/);
+            expect(server).toBeTruthy();
+            expect(patternIn('apps/web/lib/citations.ts', /const DOMAIN_SHAPE_RE = \/(.+)\/;/)).toBe(server);
+            expect(patternIn(SWIFT, /static let domainShapePattern = #"(.+)"#/)).toBe(server);
+        });
+
+        it('같은 입력에 서버(source 조립)와 웹(표시)이 같은 도메인을 낸다', () => {
+            const G = 'https://news.google.com/rss/articles/CBMi1?oc=5';
+            const cases: Array<[string, string | undefined, string]> = [
+                [G, 'chosun.com', 'chosun.com'],
+                [G, 'www.hani.co.kr', 'hani.co.kr'],
+                [G, '조선일보', 'news.google.com'],
+                [G, 'Chosun.com', 'news.google.com'],
+                [G, 'news.google.com', 'news.google.com'],
+                [G, undefined, 'news.google.com'],
+                ['https://www.huffingtonpost.kr/article/261995', 'naver.com', 'huffingtonpost.kr'],
+                ['https://example.com/a', 'chosun.com', 'example.com'],
+            ];
+            for (const [url, source, expected] of cases) {
+                const host = sourceRefDomain(url);
+                expect([url, source, relayOriginDomain(host, source) ?? host]).toEqual([url, source, expected]);
+                expect([url, source, sourceDomain({ url, source })]).toEqual([url, source, expected]);
+            }
         });
     });
 });

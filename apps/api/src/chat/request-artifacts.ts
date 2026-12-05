@@ -8,6 +8,8 @@
 import { getPool } from '../data/models/unified-database';
 import { extractAndStripArtifacts, findArtifactPlaceholderIds, stripArtifactPlaceholders } from '../llm/artifact-parser';
 import { takeReportSource } from '../services/chat-service/report-block';
+import { linkArtifactCitations } from './artifact-citations';
+import { peekMessageSources } from './message-sources';
 import { ArtifactRepository, ArtifactSizeError, type ArtifactKind } from '../data/repositories/artifact-repository';
 import { createLogger } from '../utils/logger';
 import type { ChatUserContext, ChatResult } from './request-handler-types';
@@ -15,10 +17,19 @@ import type { ChatUserContext, ChatResult } from './request-handler-types';
 // 로그 모듈명은 분리 전과 같게 둔다(운영 로그 검색 호환).
 const log = createLogger('ChatRequestHandler');
 
+/** 아티팩트 저장에 쓰는 이 턴의 정보 — 인용 풀기(chat/artifact-citations)용 */
+export interface PersistArtifactsTurn {
+    /** 이 턴의 스트리밍 messageId — 같은 턴의 출처 배열(message-sources)을 찾는다 */
+    clientMessageId?: string;
+    /** 답변 언어 — 아티팩트 끝 출처 목록의 머리줄 라벨 */
+    language?: string;
+}
+
 export async function persistResponseArtifacts(
     response: string,
     currentSessionId: string,
     userContext: ChatUserContext,
+    turn: PersistArtifactsTurn = {},
 ): Promise<{ cleanedResponse: string; extractedArtifacts: NonNullable<ChatResult['artifacts']> }> {
     // 6. Artifacts 후처리 (2026-05-26): 응답에서 `<artifact>...</artifact>` 블록 분리.
     // - artifacts 테이블에 영속화 (같은 id 면 version 자동 증가)
@@ -30,6 +41,8 @@ export async function persistResponseArtifacts(
         const { cleanedContent, artifacts } = extractAndStripArtifacts(response);
         if (artifacts.length > 0) {
             const repo = new ArtifactRepository(getPool());
+            // 이 턴의 출처(웹 칩이 쓰는 그 배열) — 마크다운 문서형 아티팩트의 `[출처 N]` 을 저장 전에 주소 링크로 푼다
+            const turnSources = peekMessageSources(turn.clientMessageId);
             for (const a of artifacts) {
                 // Harness 결정론 검증 게이트: 깨진 산출물을 비차단으로 surface (저장은 계속).
                 if (a.validation && a.validation.checked && !a.validation.valid) {
@@ -38,6 +51,8 @@ export async function persistResponseArtifacts(
                 try {
                     // 보고서 아티팩트면 reportdata 원본을 함께 영속 — docx 등 구조 기반 export 용.
                     const sourceData = takeReportSource(a.id);
+                    const cites = linkArtifactCitations({ kind: a.kind, lang: a.lang, content: a.content, sources: turnSources, language: turn.language });
+                    if (cites.changed) log.info(`[Artifact] 인용 풀기 id=${a.id} 링크=${cites.linked}`);
                     const row = await repo.insertArtifact({
                         artifactId: a.id,
                         sessionId: currentSessionId,
@@ -45,10 +60,10 @@ export async function persistResponseArtifacts(
                         kind: a.kind as ArtifactKind,
                         title: a.title,
                         language: a.lang,
-                        content: a.content,
+                        content: cites.content,
                         ...(sourceData ? { sourceData } : {}),
                     });
-                    log.info(`[Artifact] saved id=${a.id} v=${row.version} kind=${a.kind} bytes=${a.content.length}`);
+                    log.info(`[Artifact] saved id=${a.id} v=${row.version} kind=${a.kind} bytes=${cites.content.length}`);
                     extractedArtifacts.push({
                         id: row.artifact_id,
                         kind: row.kind,
@@ -56,6 +71,7 @@ export async function persistResponseArtifacts(
                         lang: row.language,
                         version: row.version,
                         content: row.content,
+                        ...(cites.changed ? { rewritten: true as const } : {}),
                     });
                 } catch (e) {
                     if (e instanceof ArtifactSizeError) {
