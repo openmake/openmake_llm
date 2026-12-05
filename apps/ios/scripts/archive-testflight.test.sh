@@ -5,7 +5,7 @@
 # 가짜 xcodebuild 는 받은 인자를 기록하고, archive 면 빌드 설정 인자 OPENMAKE_SERVER_URL=… 을 Info.plist 에
 # 펼친 것처럼 아카이브를 만든다(FAKE_DROP_SETTING=1 이면 값이 안 들어간 빌드를 흉내 낸다).
 # 스크립트가 PlistBuddy 로 아카이브를 확인하므로 macOS 에서만 돈다.
-# 끝에서는 업로드 검증이 보는 앱 설정(pbxproj 의 iPad 화면 방향 선언·개인정보 매니페스트 사유)도 고정한다.
+# 끝에서는 업로드 검증이 보는 앱 설정(pbxproj 의 화면 방향 선언 — iPad 네 방향·iPhone 세로, 개인정보 매니페스트 사유)도 고정한다.
 #   bash apps/ios/scripts/archive-testflight.test.sh
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -112,6 +112,11 @@ eq "pbxproj → 설정마다 iPad 방향 선언" "$(printf '%s\n' "$IPAD_ORIENT"
 for o in Portrait PortraitUpsideDown LandscapeLeft LandscapeRight; do
     eq "pbxproj → iPad 방향 UIInterfaceOrientation$o (설정마다)" "$(printf '%s\n' "$IPAD_ORIENT" | grep -cE "[\" ]UIInterfaceOrientation${o}[\" ]")" "$APP_CONFIGS"
 done
+# iPhone 은 세로 고정이다(→ UISupportedInterfaceOrientations~iphone). 로그인·모델 비교 화면 등이 가로 레이아웃을
+# 갖추지 않아 세로 하나만 선언한다 — 가로를 다시 열려면 그 화면들부터 가로에 맞춘다.
+IPHONE_ORIENT="$(grep -E '^[[:space:]]*INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = ' "$PBX")"
+eq "pbxproj → 설정마다 iPhone 방향 선언" "$(printf '%s\n' "$IPHONE_ORIENT" | grep -c .)" "$APP_CONFIGS"
+eq "pbxproj → iPhone 은 세로만(UIInterfaceOrientationPortrait 하나, 설정마다)" "$(printf '%s\n' "$IPHONE_ORIENT" | grep -cE '= "?UIInterfaceOrientationPortrait"?;$')" "$APP_CONFIGS"
 # 사유를 밝혀야 하는 API — 앱 코드가 UserDefaults(@AppStorage 포함)를 쓰면 개인정보 매니페스트에 사유가 있어야 한다
 # (없으면 App Store Connect 가 올린 빌드를 처리 단계에서 받지 않는다, ITMS-91053).
 if grep -rqE '@AppStorage|UserDefaults[.(]' --include='*.swift' "$HERE/../OpenMakeApp" "$HERE/../Packages/OpenMakeKit/Sources"; then
