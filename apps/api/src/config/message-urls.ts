@@ -67,7 +67,7 @@ export function messageUrls(message: string | undefined): string[] {
 }
 
 /** 주소의 범위 — 호스트(소문자, `www.`·끝 점 제거, 기본이 아닌 포트 포함) + 경로(소문자, 끝 슬래시 제거 — 첫 화면은 빈 문자열). */
-interface UrlScope { host: string; path: string }
+export interface UrlScope { host: string; path: string }
 
 function urlScopeOf(raw: string): UrlScope | null {
     try {
@@ -95,6 +95,49 @@ export function siteOperandDomain(raw: string): string {
         .replace(OPERAND_WWW_PREFIX, '')
         .replace(OPERAND_TRAILING_PUNCT, '')
         .toLowerCase();
+}
+
+/**
+ * PURE: `site:` 피연산자의 범위 — 호스트(소문자·punycode, 앞의 `*.`/`.`·`www.`·끝 점 제거)와 경로(소문자, 끝 슬래시 제거 — 없으면 빈 문자열).
+ * 정규화는 `siteOperandDomain` 과 같고(둘레 따옴표·스킴·끝 문장부호), 경로를 버리지 않는다(`site:github.com/openmake` → github.com + /openmake).
+ * 호스트·경로는 `URL` 로 해석해 읽을 주소와 같은 방식으로 맞춘다(IDN·점 구간 정규화). 해석할 수 없거나 사용자 정보·포트가 든 것은 null.
+ * 채팅 승인의 "사용자가 쓴 `site:` 의 사이트 읽기" 완화(`services/chat-service/chat-taint-rules`)가 쓴다.
+ */
+export function siteOperandScope(raw: string): UrlScope | null {
+    const bare = raw
+        .replace(OPERAND_QUOTES, '')
+        .replace(OPERAND_SCHEME, '')
+        .replace(OPERAND_WILDCARD_PREFIX, '')
+        .replace(OPERAND_TRAILING_PUNCT, '');
+    if (!bare) return null;
+    try {
+        const u = new URL(`http://${bare}`);
+        if (u.username || u.password || u.port) return null;
+        const host = u.hostname.toLowerCase().replace(HOST_TRAILING_DOT, '').replace(WWW_PREFIX, '');
+        return host ? { host, path: u.pathname.replace(PATH_TRAILING_SLASHES, '').toLowerCase() } : null;
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * PURE: `url` 이 `site:` 범위 안인가 — 경로 없는 범위는 그 호스트와 하위 도메인의 모든 페이지(검색 엔진의 `site:` 와 같다), 경로를 붙인 범위는
+ * **같은 호스트** 의 그 경로와 그 아래(`isWithinMessageUrls` 의 "그 아래" 와 같은 규칙 — 하위 도메인은 아니다). http(s)·기본 포트만이고,
+ * 사용자 정보(`user@`)가 든 주소는 false. 경로 비교는 소문자로 한다(`isWithinMessageUrls` 와 같다). 쿼리·조각은 보지 않는다(호출부가 따로 본다).
+ */
+export function isWithinSiteScope(url: string, scope: UrlScope): boolean {
+    let u: URL;
+    try {
+        u = new URL(trimUrlEnd(url.trim()));
+    } catch {
+        return false;
+    }
+    if ((u.protocol !== 'http:' && u.protocol !== 'https:') || u.username || u.password || u.port) return false;
+    const host = u.hostname.toLowerCase().replace(HOST_TRAILING_DOT, '').replace(WWW_PREFIX, '');
+    if (!host) return false;
+    if (scope.path === '') return host === scope.host || host.endsWith(`.${scope.host}`);
+    const path = u.pathname.replace(PATH_TRAILING_SLASHES, '').toLowerCase();
+    return host === scope.host && (path === scope.path || path.startsWith(`${scope.path}/`));
 }
 
 /** PURE: 주소의 호스트 — 소문자, `www.`·끝 점 제거(포트 없이). http(s) 가 아니거나 해석할 수 없으면 null. */

@@ -106,6 +106,91 @@ const TAINTED_QUERY = {
     WORD_SEPARATOR: /\s+/,
 } as const;
 
+/**
+ * 여러 주인이 하위 도메인을 나눠 쓰는 호스팅·블로그·동적 DNS 도메인(기본) — 사용자가 `site:` 로 이 도메인(또는 그 상위)을 지목해도 페이지 읽기 완화의
+ * 근거가 되지 않는다(`site:vercel.app` 를 근거로 `attacker.vercel.app/<비밀>` 을 묻지 않고 읽으면 그 주인이 요청 기록으로 본다). 하위 도메인 하나를
+ * 지목한 것(`site:someone.github.io`)은 한 주인의 사이트라 근거가 된다. 공개 접미사 목록(PSL) 전체가 아니라 널리 쓰는 것만 둔다 — 외부 목록을 받지 않는다.
+ * 국가 도메인의 2단계(`co.kr`·`co.uk`·`com.au` 등)는 목록 대신 USER_SITE_READ.GENERIC_SECOND_LEVEL 규칙으로 본다.
+ */
+const DEFAULT_BROAD_SITE_DOMAINS = [
+    // 코드 호스팅·정적 사이트·앱 호스팅
+    'github.io', 'gitlab.io', 'bitbucket.io', 'codeberg.page', 'pages.dev', 'workers.dev', 'vercel.app', 'now.sh', 'netlify.app',
+    'herokuapp.com', 'fly.dev', 'onrender.com', 'railway.app', 'deno.dev', 'glitch.me', 'replit.app', 'repl.co', 'surge.sh',
+    'web.app', 'firebaseapp.com', 'appspot.com', 'run.app', 'cloudfunctions.net', 'googleusercontent.com',
+    'azurewebsites.net', 'azurestaticapps.net', 'cloudapp.net', 'windows.net', 's3.amazonaws.com', 'amazonaws.com', 'cloudfront.net', 'on.aws',
+    'ngrok.io', 'ngrok.app', 'ngrok-free.app', 'trycloudflare.com', 'loca.lt',
+    // 블로그·사이트 빌더·문서
+    'blogspot.com', 'wordpress.com', 'tumblr.com', 'substack.com', 'medium.com', 'ghost.io', 'wixsite.com', 'weebly.com', 'squarespace.com',
+    'webflow.io', 'carrd.co', 'notion.site', 'gitbook.io', 'readthedocs.io', 'neocities.org', 'myshopify.com', 'framer.website', 'framer.app',
+    'tistory.com', 'blog.me', 'imweb.me', 'oopy.io', 'cafe24.com', 'mycafe24.com', 'dothome.co.kr',
+    // 동적 DNS·IPFS 게이트웨이
+    'duckdns.org', 'ddns.net', 'no-ip.org', 'dyndns.org', 'dweb.link',
+] as const;
+
+/** 도메인 목록 항목의 앞 `*.`/`.` */
+const DOMAIN_ENTRY_PREFIX = /^[*.]+/;
+
+/** PURE: 쉼표 도메인 목록 env 를 기본에 **더한다**(조이는 방향만 — 기본 목록을 env 로 지울 수 없다). 소문자·앞 `.`/`*.` 제거. */
+function withExtraDomains(raw: string | undefined, base: readonly string[]): ReadonlySet<string> {
+    const extra = (raw ?? '').split(',').map((s) => s.trim().toLowerCase().replace(DOMAIN_ENTRY_PREFIX, '')).filter(Boolean);
+    return new Set([...base, ...extra]);
+}
+
+/**
+ * 오염 문맥에서도 **사용자가 이 메시지에 직접 쓴 `site:` 의 사이트** 를 읽을 때는 taint 로 묻지 않는 페이지 읽기 — 사용자가 검색 범위로 지목한 사이트는
+ * 외부 내용을 보고 새로 고른 곳이 아니다(#2293 의 "사용자가 적은 주소" 와 같은 생각을 사용자가 쓴 `site:` 까지 넓힌 것).
+ * 2026-12-06 운영 v1.162.11: "site:forum.cosmos.network 최근 한 달 주요 논의를 검색해서 세 가지만 알려줘" 에서 범위 검색 3회 뒤
+ * `extract_webpage https://forum.cosmos.network/latest` 가 승인 카드를 117초 기다리다 만료됐고, 모델은 `site:` 없이 다시 검색해 범위 밖 출처 28개를
+ * 답에 섞었다. 사용자 결정(2026-12-06) "승인 없이 읽게 해".
+ * 근거는 **사용자 원문**(서브에이전트는 부모 턴의 원문)의 `site:` 뿐이다 — 모델이 고른 검색어·검색 결과·읽은 페이지·과제 글의 `site:`, 문장 속 도메인 꼴 낱말,
+ * 같은 대화의 앞 턴은 근거가 아니다. 범위 판정(services/chat-service/chat-taint-rules `readsUserSite`):
+ *  - 그 호스트와 그 하위 도메인(검색 엔진의 `site:` 가 하위 도메인을 덮는다 — `site:cosmos.network` → `forum.cosmos.network`). 경로를 붙였으면
+ *    (`site:github.com/openmake`) 같은 호스트의 그 경로와 그 아래만(#2293 의 "그 아래" 와 같은 규칙, 하위 도메인은 아니다).
+ *  - 넓은 도메인은 근거가 아니다 — 레이블 MIN_LABELS 개 미만(`site:com`), `<GENERIC_SECOND_LEVEL>.<2글자 국가 도메인>`(`site:co.kr`), BROAD_DOMAINS 이거나 그 상위.
+ *  - http(s)·기본 포트만. 사용자 정보(`user@`)·IP 리터럴·내부용 최상위 도메인(INTERNAL_TLDS)은 면제하지 않는다. SSRF 가드는 도구 안에서 그대로 돈다.
+ *  - 지목한 사이트가 남이 글을 쓸 수 있는 곳(포럼·위키)이면 오염된 내용이 그 사이트의 검색·리디렉트 주소에 대화 속 데이터를 실으라고 시킬 수 있다:
+ *    쿼리는 QUERY_MAX_CHARS 자 이하이고 주소·도메인 꼴·`//`·자격증명/토큰 꼴·이메일이 없을 때만, 쿼리가 붙은 읽기는 한 답변(부모+서브에이전트)에서
+ *    MAX_QUERY_READS 번까지만 면제한다. 경로에 주소·`//`·자격증명·이메일이 든 것(경로형 리디렉트)도 면제하지 않는다.
+ * ⚠️ taint 판정만 바꾼다 — 정책 all 은 그대로 묻고, 읽은 결과는 여전히 대화를 오염시킨다.
+ */
+const USER_SITE_READ = {
+    /** 이 완화를 쓰는 페이지 읽기 도구 — CHAT_TOOL_APPROVAL_USER_SITE_READ_TOOLS(쉼표, 설정하면 기본을 대체 — 빈 값이면 이 완화 없이 종전대로 묻는다) */
+    TOOLS: parseToolNameSet(process.env.CHAT_TOOL_APPROVAL_USER_SITE_READ_TOOLS, DEFAULT_USER_URL_READ_TOOLS),
+    /** 근거가 되는 `site:` 호스트의 레이블 수 하한(`com`·`localhost` 는 아니다). 근거가 바뀌는 값이라 env 로 받지 않는다. */
+    MIN_LABELS: 2,
+    /** 국가 도메인 아래 여러 주인이 나눠 쓰는 2단계 이름 — `<이 이름>.<2글자 국가 도메인>` 꼴(`co.kr`·`go.kr`·`co.uk`·`com.au`·`or.jp`)은 넓은 도메인이다. */
+    GENERIC_SECOND_LEVEL: new Set([
+        'ac', 'biz', 'co', 'com', 'ed', 'edu', 'es', 'gen', 'go', 'gob', 'gouv', 'gov', 'govt', 'gv', 'ind', 'info', 'lg', 'ltd',
+        'mil', 'ne', 'net', 'nic', 'nom', 'or', 'org', 'pe', 'plc', 're', 'sch',
+    ]) as ReadonlySet<string>,
+    /** 2글자 국가 최상위 도메인 */
+    COUNTRY_TLD: /^[a-z]{2}$/,
+    /** 넓은 도메인(기본 DEFAULT_BROAD_SITE_DOMAINS) — CHAT_TOOL_APPROVAL_USER_SITE_READ_BROAD_DOMAINS(쉼표, 기본에 **더한다** — 지울 수 없다) */
+    BROAD_DOMAINS: withExtraDomains(process.env.CHAT_TOOL_APPROVAL_USER_SITE_READ_BROAD_DOMAINS, DEFAULT_BROAD_SITE_DOMAINS),
+    /** 내부망·특수 용도 최상위 도메인 — 이 아래 호스트는 `site:` 로 지목해도 면제하지 않는다. */
+    INTERNAL_TLDS: new Set(['arpa', 'corp', 'home', 'internal', 'intranet', 'lan', 'local', 'localdomain', 'localhost', 'private']) as ReadonlySet<string>,
+    /**
+     * 면제하는 읽기의 쿼리(`?` 뒤, 디코딩한 `이름=값&…`) 글자 수 상한 — 넘으면 묻는다. CHAT_TOOL_APPROVAL_USER_SITE_READ_QUERY_MAX_CHARS.
+     * 0 = 쿼리가 붙은 주소는 모두 묻는다(쿼리 없는 주소만 면제). ⚠️ TAINTED_QUERY.MAX_CHARS 의 "0 = 끔" 과 반대다 — 이 값을 끄는 쪽이 넓히는 쪽이라서.
+     * 기본 32 — `page=2`·`period=monthly`·`order=activity&ascending=false`(30자)는 통과하고, 한국어 문장 하나(낱말 열 개 남짓)는 넘는다.
+     * 그보다 짧은 자연어 쿼리는 결정적 규칙으로 막을 수 없다 — MAX_QUERY_READS 로 한 답변의 양을 묶는다(남는 위험 MAX_QUERY_READS × QUERY_MAX_CHARS 자).
+     */
+    QUERY_MAX_CHARS: nonNegativeIntOr(process.env.CHAT_TOOL_APPROVAL_USER_SITE_READ_QUERY_MAX_CHARS, 32),
+    /**
+     * 한 답변(부모+서브에이전트 합계)에서 이 완화로 묻지 않고 읽는 **쿼리가 붙은** 주소 수 상한 — 넘으면 묻는다. 쿼리 없는 주소는 세지 않는다.
+     * CHAT_TOOL_APPROVAL_USER_SITE_READ_MAX_QUERY_READS. 0 = 쿼리가 붙은 주소는 모두 묻는다(QUERY_MAX_CHARS 와 같은 방향).
+     */
+    MAX_QUERY_READS: nonNegativeIntOr(process.env.CHAT_TOOL_APPROVAL_USER_SITE_READ_MAX_QUERY_READS, 3),
+    /** 쿼리 속 도메인 꼴 낱말(`?url=evil.example`·`?next=evil.example/x` — 리디렉트 대상) — TAINTED_QUERY.USER_DOMAIN 과 같은 꼴, 전역 플래그 없이(test 로 쓴다). */
+    QUERY_DOMAIN: new RegExp(TAINTED_QUERY.USER_DOMAIN.source, 'i'),
+    /** 주소 속 주소 표지 — 스킴 없는 `//host`(프로토콜 상대 주소)와 역슬래시(일부 리디렉터가 `/` 로 읽는다) */
+    EMBEDDED_URL_MARK: /\/\/|\\/,
+    /** IPv4 리터럴(URL 이 정규화한 점 네 개 꼴) */
+    IPV4_LITERAL: /^\d{1,3}(?:\.\d{1,3}){3}$/,
+    /** 숫자뿐인 레이블 — 최상위 도메인이 숫자뿐이면 도메인이 아니다(IP 꼴) */
+    NUMERIC_LABEL: /^\d+$/,
+} as const;
+
 export const CHAT_TOOL_APPROVAL = {
     /** 채팅 기본 승인 정책 — CHAT_TOOL_APPROVAL_POLICY. 조직 하한(TOOL_APPROVAL_POLICY_MIN)과 더 엄격한 쪽을 쓴다. */
     POLICY: parseApprovalPolicy(process.env.CHAT_TOOL_APPROVAL_POLICY) ?? (isProductionEnv() ? 'high-risk' : 'none'),
@@ -127,6 +212,8 @@ export const CHAT_TOOL_APPROVAL = {
     SEARCH_RESULT_READ_TOOLS: parseToolNameSet(process.env.CHAT_TOOL_APPROVAL_SEARCH_RESULT_READ_TOOLS, DEFAULT_SEARCH_RESULT_READ_TOOLS),
     /** 결과 주소를 위 완화의 근거로 쓰는 검색 도구(env 없음) — 위 SEARCH_RESULT_TOOLS 참고 */
     SEARCH_RESULT_TOOLS,
+    /** 사용자가 이 메시지에 쓴 `site:` 의 사이트를 읽을 때의 완화 — 위 USER_SITE_READ 참고(services/chat-service/chat-taint-rules readsUserSite) */
+    USER_SITE_READ,
     /** 오염 뒤 검색어 규칙 — 위 TAINTED_QUERY 참고(services/chat-service/chat-taint-rules) */
     TAINTED_QUERY,
 } as const;
