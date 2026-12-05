@@ -358,6 +358,8 @@ export const ORCHESTRATOR = {
     /** 계획당 작업 수 상한 · 레벨당 병렬 상한 */
     MAX_TASKS: parseInt(process.env.ORCHESTRATOR_MAX_TASKS || '6', 10),
     MAX_PARALLEL: parseInt(process.env.ORCHESTRATOR_MAX_PARALLEL || '4', 10),
+    /** web.search 작업 1개의 결과 수 — 결과마다 이 턴의 출처 번호를 1개씩 받는다(턴 출처 상한 TURN_SOURCES_MAX 의 한 항) */
+    WEB_SEARCH_MAX_RESULTS: 8,
     /** 작업 하나의 상한 ms (capability 별 타임아웃보다 큰 안전망) */
     TASK_TIMEOUT_MS: parseInt(process.env.ORCHESTRATOR_TASK_TIMEOUT_MS || '600000', 10),
     /** Planner 재시도를 포함한 전체 계획 deadline ms (개별 시도 타임아웃과 별개) */
