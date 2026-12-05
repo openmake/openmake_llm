@@ -131,6 +131,39 @@ final class ServerMediaClientTests: XCTestCase {
         }
     }
 
+    /// 재생기는 만료 시각으로 새 티켓이 필요한지 판단한다 — 서버가 준 수명을 그대로 쓴다
+    func testDeliveryCarriesServerExpiry() async throws {
+        MockURLProtocol.script("/api/generated/vid-1.mp4/ticket", .init(status: 200, json:
+            #"{"success":true,"data":{"url":"/generated/vid-1.mp4?t=1.a","expiresInMs":600000},"meta":\#(Self.meta)}"#))
+        let now = Date(timeIntervalSince1970: 1_000_000)
+
+        let delivery = try await client.generatedDelivery(
+            for: URL(string: "https://chat.example.com/generated/vid-1.mp4")!, now: now)
+
+        XCTAssertEqual(delivery.expiresAt, now.addingTimeInterval(600))
+        XCTAssertFalse(delivery.needsRefresh(now: now.addingTimeInterval(500)))
+        XCTAssertTrue(delivery.needsRefresh(now: now.addingTimeInterval(571)), "만료 30초 전부터 새로 받는다")
+        XCTAssertTrue(delivery.needsRefresh(now: now.addingTimeInterval(700)))
+    }
+
+    func testDeliveryWithoutExpiryIsTreatedAsExpired() async throws {
+        MockURLProtocol.script("/api/generated/vid-1.mp4/ticket", .init(status: 200, json:
+            #"{"success":true,"data":{"url":"/generated/vid-1.mp4?t=1.a"},"meta":\#(Self.meta)}"#))
+        let delivery = try await client.generatedDelivery(for: URL(string: "https://chat.example.com/generated/vid-1.mp4")!)
+        XCTAssertTrue(delivery.needsRefresh())
+    }
+
+    /// 재생 실패 → 티켓 다시 받기는 재생이 준비될 때마다 1회 — 새 티켓으로도 안 되면 멈춘다(끝없이 돌지 않는다)
+    func testRecoveryBudgetAllowsOneRefreshPerReady() {
+        var budget = PlaybackRecoveryBudget()
+        XCTAssertTrue(budget.shouldRefreshAfterFailure(), "처음 실패(티켓 만료)는 다시 받는다")
+        XCTAssertFalse(budget.shouldRefreshAfterFailure(), "새 티켓으로도 준비되지 못하면 더 받지 않는다")
+        budget.markReady()
+        XCTAssertTrue(budget.shouldRefreshAfterFailure(), "다시 재생된 뒤의 실패(또 만료)는 다시 받는다")
+        budget = PlaybackRecoveryBudget()
+        XCTAssertTrue(budget.shouldRefreshAfterFailure(), "사용자의 다시 시도는 한도를 처음으로 되돌린다")
+    }
+
     func testFailureMessages() {
         XCTAssertEqual(MediaLoadFailure(OpenMakeAPIError.notAuthenticated), .signedOut)
         XCTAssertEqual(MediaLoadFailure(OpenMakeAPIError.server(status: 401, code: nil, message: nil)), .signedOut)

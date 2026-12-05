@@ -19,10 +19,15 @@ public extension OpenMakeClient {
     /// `/generated/<name>` → 서버 전달 티켓(`?t=`, 서버 기본 10분)이 붙은 절대 주소.
     /// 서버가 소유자를 확인한 뒤에만 준다(`GET /api/generated/{name}/ticket`, routes/generated-artifacts).
     func generatedDeliveryURL(for url: URL) async throws -> URL {
+        try await generatedDelivery(for: url).url
+    }
+
+    /// 전달 티켓 주소와 만료 시각 — 재생기가 만료 전에 새로 받거나, 재생이 실패하면 다시 받는 데 쓴다.
+    func generatedDelivery(for url: URL, now: Date = Date()) async throws -> GeneratedDelivery {
         guard let name = GeneratedMediaURLResolver.fileName(of: url, serverURL: serverURL) else {
             throw OpenMakeAPIError.invalidResponse
         }
-        struct Ticket: Decodable { let url: String }
+        struct Ticket: Decodable { let url: String; let expiresInMs: Double? }
         struct Envelope: Decodable { let data: Ticket }
         let (data, _) = try await authorizedSend(method: "GET", path: "/api/generated/\(name)/ticket")
         let ticket = try decodeContract(Envelope.self, from: data).data
@@ -31,7 +36,9 @@ public extension OpenMakeClient {
               GeneratedMediaURLResolver.fileName(of: resolved, serverURL: serverURL) == name else {
             throw OpenMakeAPIError.invalidResponse
         }
-        return resolved
+        // 만료를 알 수 없으면 이미 만료된 것으로 둔다 — 다음 재생 때 새로 받는다
+        let lifetime = max(0, (ticket.expiresInMs ?? 0) / 1000)
+        return GeneratedDelivery(url: resolved, expiresAt: now.addingTimeInterval(lifetime))
     }
 
     /// 절대 URL → 서버 기준 경로(+쿼리). `perform` 이 서버 주소에 붙여 보낸다.
@@ -39,6 +46,42 @@ public extension OpenMakeClient {
         let path = url.path.isEmpty ? "/" : url.path
         guard let query = url.query, !query.isEmpty else { return path }
         return "\(path)?\(query)"
+    }
+}
+
+/// 전달 티켓 주소 — 서버가 정한 수명(`expiresInMs`, 기본 10분)이 지나면 그 주소는 401 이다.
+public struct GeneratedDelivery: Equatable, Sendable {
+    public let url: URL
+    public let expiresAt: Date
+
+    public init(url: URL, expiresAt: Date) {
+        self.url = url
+        self.expiresAt = expiresAt
+    }
+
+    /// 곧 끝나는가 — 재생을 시작하기 전에 새로 받을지(남은 시간이 margin 이하)
+    public func needsRefresh(now: Date = Date(), margin: TimeInterval = 30) -> Bool {
+        expiresAt.timeIntervalSince(now) <= margin
+    }
+}
+
+/// 재생 실패 때 티켓을 자동으로 다시 받는 한도 — 재생이 한 번 준비될(readyToPlay) 때마다 1회.
+/// 새 티켓으로도 준비되지 못하면(파일이 지워짐·권한 없음·네트워크) 더 돌지 않고 실패 칸으로 넘긴다.
+public struct PlaybackRecoveryBudget: Equatable, Sendable {
+    private var refreshedSinceReady = false
+
+    public init() {}
+
+    /// 재생 실패를 받았다 — 티켓을 다시 받아 이어 볼지
+    public mutating func shouldRefreshAfterFailure() -> Bool {
+        guard !refreshedSinceReady else { return false }
+        refreshedSinceReady = true
+        return true
+    }
+
+    /// 재생 항목이 준비됐다 — 다음 실패에 다시 자동 재시도할 수 있다
+    public mutating func markReady() {
+        refreshedSinceReady = false
     }
 }
 

@@ -77,18 +77,18 @@ struct ActivityShareSheet: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
-/// 생성 영상 재생 칸 — AVPlayer 는 요청 헤더를 실을 수 없어 서버 전달 티켓 주소로 재생한다(인증 없는 주소는 401)
+/// 생성 영상 재생 칸 — AVPlayer 는 요청 헤더를 실을 수 없어 서버 전달 티켓 주소로 재생한다(인증 없는 주소는 401).
+/// 티켓이 끝나 재생이 실패하면 새 티켓으로 같은 자리에서 잇는다(TicketedMediaPlayer).
 private struct GeneratedVideoPlayer: View {
-    let url: URL
-    @State private var player: AVPlayer?
-    @State private var failure: MediaLoadFailure?
-    @State private var attempt = 0
+    @State private var media: TicketedMediaPlayer
+
+    init(url: URL) {
+        _media = State(initialValue: TicketedMediaPlayer(sourceURL: url))
+    }
 
     var body: some View {
         Group {
-            if let player {
-                VideoPlayer(player: player)
-            } else if let failure {
+            if let failure = media.failure {
                 VStack(spacing: 6) {
                     Text("영상을 불러오지 못했습니다")
                         .font(.system(size: 13.5, weight: .semibold))
@@ -99,8 +99,7 @@ private struct GeneratedVideoPlayer: View {
                         .multilineTextAlignment(.center)
                     if failure.isRetryable {
                         Button {
-                            self.failure = nil
-                            attempt += 1
+                            Task { await media.retry() }
                         } label: {
                             Label("다시 시도", systemImage: "arrow.clockwise")
                                 .font(.system(size: 12.5, weight: .medium))
@@ -112,23 +111,20 @@ private struct GeneratedVideoPlayer: View {
                 .padding(12)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Instrument.surface2)
+            } else if let player = media.player {
+                VideoPlayer(player: player)
             } else {
                 Instrument.surface2.overlay { ProgressView().tint(Instrument.accent) }
             }
         }
         .frame(height: 210)
         .clipShape(RoundedRectangle(cornerRadius: 12))
-        .task(id: attempt) {
-            guard player == nil else { return }
-            failure = nil
-            do {
-                player = AVPlayer(url: try await ServerMediaLoader.shared.deliveryURL(for: url))
-            } catch {
-                // 화면에서 사라지며 취소된 것은 실패로 보이지 않는다 — 다시 보일 때 다시 받는다
-                if Task.isCancelled || error is CancellationError { return }
-                failure = ServerMediaLoader.failure(of: error)
-            }
+        .task {
+            // 처음엔 티켓을 받아 준비하고, 다시 보일 때는 끝나 가는 티켓을 미리 바꿔 둔다
+            await media.prepare()
+            await media.refreshIfExpiring()
         }
+        .onDisappear { media.pause() }
     }
 }
 
@@ -213,10 +209,7 @@ struct GeneratedVideoCard: View {
 struct GeneratedAudioCard: View {
     let title: String
     let source: String
-    @State private var player: AVPlayer?
-    @State private var isPlaying = false
-    @State private var preparing = false
-    @State private var failure: MediaLoadFailure?
+    @State private var media: TicketedMediaPlayer?
 
     private var url: URL? { GeneratedMediaURLResolver.resolve(source: source, serverURL: AppConfig.serverURL) }
 
@@ -227,10 +220,10 @@ struct GeneratedAudioCard: View {
                     Task { await toggle(url: url) }
                 } label: {
                     Group {
-                        if preparing {
+                        if media?.isPreparing == true {
                             ProgressView().tint(Instrument.accentFg)
                         } else {
-                            Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                            Image(systemName: media?.isPlaying == true ? "pause.fill" : "play.fill")
                                 .font(.system(size: 15, weight: .bold))
                                 .foregroundStyle(Instrument.accentFg)
                         }
@@ -238,13 +231,13 @@ struct GeneratedAudioCard: View {
                     .frame(width: 40, height: 40)
                     .background(Instrument.accent, in: Circle())
                 }
-                .disabled(preparing)
-                .accessibilityLabel(isPlaying ? "일시정지" : "재생")
+                .disabled(media?.isPreparing == true)
+                .accessibilityLabel(media?.isPlaying == true ? "일시정지" : "재생")
                 VStack(alignment: .leading, spacing: 2) {
                     Text(cleanTitle)
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Instrument.fg)
-                    if let failure {
+                    if let failure = media?.failure {
                         Text("재생하지 못했습니다 · \(failure.message)")
                             .font(.system(size: 11.5))
                             .foregroundStyle(Instrument.muted)
@@ -267,10 +260,7 @@ struct GeneratedAudioCard: View {
             .padding(12)
             .background(Instrument.surface, in: RoundedRectangle(cornerRadius: 14))
             .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Instrument.border))
-            .onDisappear {
-                player?.pause()
-                isPlaying = false
-            }
+            .onDisappear { media?.pause() }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("생성된 음성 \(cleanTitle)")
         } else {
@@ -286,35 +276,16 @@ struct GeneratedAudioCard: View {
         return trimmed.isEmpty ? "음성" : trimmed
     }
 
+    /// 재생기는 처음 누를 때 만든다. 티켓 만료·재생 실패 때 새 티켓 받기는 TicketedMediaPlayer 가 맡는다.
+    /// 실패 뒤 다시 누르면 자동 재시도 한도를 되돌리고 새 티켓으로 시작한다.
     private func toggle(url: URL) async {
-        if player == nil {
-            // AVPlayer 는 요청 헤더를 실을 수 없다 — 전달 티켓 주소(서버 기본 10분)로 재생한다
-            preparing = true
-            defer { preparing = false }
-            let playable: URL
-            do {
-                playable = try await ServerMediaLoader.shared.deliveryURL(for: url)
-                failure = nil
-            } catch {
-                failure = ServerMediaLoader.failure(of: error)
-                return
-            }
-            let created = AVPlayer(url: playable)
-            player = created
-            NotificationCenter.default.addObserver(
-                forName: .AVPlayerItemDidPlayToEndTime, object: created.currentItem, queue: .main
-            ) { _ in
-                created.seek(to: .zero)
-                isPlaying = false
-            }
-        }
-        guard let player else { return }
-        if isPlaying {
-            player.pause()
+        let current = media ?? TicketedMediaPlayer(sourceURL: url)
+        media = current
+        if current.failure != nil {
+            await current.retry()
+            if current.failure == nil { await current.play() }
         } else {
-            try? AVAudioSession.sharedInstance().setCategory(.playback)
-            player.play()
+            await current.togglePlayback()
         }
-        isPlaying.toggle()
     }
 }

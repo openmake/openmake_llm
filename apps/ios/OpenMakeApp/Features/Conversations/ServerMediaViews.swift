@@ -63,8 +63,13 @@ final class ServerMediaLoader {
 
     /// 헤더를 실을 수 없는 곳(AVPlayer·Safari·파일 저장)에 넘길 전달 티켓 주소 — 서버 기본 10분 유효
     func deliveryURL(for url: URL) async throws -> URL {
+        try await delivery(for: url).url
+    }
+
+    /// 전달 티켓 주소 + 만료 시각 — 재생기(TicketedMediaPlayer)가 만료·재생 실패 때 다시 받는다
+    func delivery(for url: URL) async throws -> GeneratedDelivery {
         guard let client else { throw LoaderError.notBound }
-        return try await client.generatedDeliveryURL(for: url)
+        return try await client.generatedDelivery(for: url)
     }
 
     static func failure(of error: Error) -> MediaLoadFailure {
