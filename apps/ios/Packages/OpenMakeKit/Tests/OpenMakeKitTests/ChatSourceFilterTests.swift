@@ -102,7 +102,7 @@ final class ChatSourceFilterTests: XCTestCase {
 
     func testOutOfRangeMarkersAreDropped() {
         let sources = reportedSources()
-        // 웹: 번호가 하나라도 범위 밖인 라벨 마커는 통째로 칩이 아니다 · [0]·[40]·세 자리는 인용이 아니다
+        // 웹: 번호가 하나라도 범위 밖인 라벨 마커는 통째로 칩이 아니다 · [0]·[40]·[123] 은 출처 33건의 범위 밖이라 인용이 아니다
         let content = "잘못된 인용[출처 3, 40], [0], [40], [123], [출처 0]."
 
         XCTAssertEqual(ChatSourceFilter.visibleSources(in: content, from: sources).map(\.n), [])
@@ -146,6 +146,56 @@ final class ChatSourceFilterTests: XCTestCase {
 
         XCTAssertEqual(ChatSourceFilter.visibleSources(in: "바뀌었다[출처 3, 2", from: sources).map(\.n), [])
         XCTAssertEqual(ChatSourceFilter.visibleSources(in: "바뀌었다[출처 3, 20]", from: sources).map(\.n), [3, 20])
+    }
+
+    // MARK: - 번호가 큰 인용 (2026-12-05 운영 v1.162.6 — 출처 114건 턴에서 [출처 69]~ 가 목록에 안 나왔다)
+
+    /// 라이브 모양 — 사전 검색 1~10 + web_search 30·30·30·14건(11~114)
+    private func liveSources() -> [ChatSourceItem] {
+        (1...114).map { source($0, "기사 \($0)", "https://news.example.com/\($0)") }
+    }
+
+    private let liveBody = "첫째 [출처 85] [출처 92]. 둘째 [출처 56] [출처 69]. 셋째 [출처 48] [출처 114]."
+
+    func testLiveLargeNumbersAreAllCited() {
+        XCTAssertEqual(ChatSourceFilter.citedNumbers(in: liveBody, sourceCount: 114), [85, 92, 56, 69, 48, 114])
+        // 서버가 답변 끝에 붙이는 **출처** 목록과 함께 와도 같은 6개 — 원래 순서(번호 순)로
+        let list = [85, 92, 56, 69, 48, 114].map { "- **\($0).** [기사 \($0)](https://news.example.com/\($0))" }
+        let content = liveBody + "\n\n---\n\n**출처**\n" + list.joined(separator: "\n")
+        XCTAssertEqual(ChatSourceFilter.visibleSources(in: content, from: liveSources()).map(\.n), [48, 56, 69, 85, 92, 114])
+    }
+
+    func testThreeDigitGroupedAndConsecutiveCitations() {
+        XCTAssertEqual(
+            ChatSourceFilter.citedNumbers(in: "a [출처 99, 100] b [출처 100, 출처 114] c [98][101]", sourceCount: 114),
+            [98, 99, 100, 101, 114])
+    }
+
+    func testLargeOutOfRangeNumbersAreNotCitations() {
+        // 범위 검사 하나로 거른다 — 자릿수와 무관
+        let content = "오류 [404] 와 연도 [2026], [출처 115], [출처 3, 404], [1000]."
+        XCTAssertEqual(ChatSourceFilter.citedNumbers(in: content, sourceCount: 114), [])
+        XCTAssertEqual(ChatSourceFilter.citedNumbers(in: "[404]", sourceCount: 403), [])
+        XCTAssertEqual(ChatSourceFilter.citedNumbers(in: "[404]", sourceCount: 404), [404])
+    }
+
+    func testNumberTooLongForIntInvalidatesTheWholeMarker() {
+        // 웹은 Number() 로 큰 수가 되어 범위 밖 → 마커 전체가 글자. Int 로 못 담는다고 빼 버리면 [출처 3] 만 남아 갈린다
+        XCTAssertEqual(ChatSourceFilter.citedNumbers(in: "[출처 3, 99999999999999999999]", sourceCount: 114), [])
+        XCTAssertEqual(ChatSourceFilter.citedNumbers(in: "[99999999999999999999]", sourceCount: 114), [])
+    }
+
+    /// 번호 자릿수 규칙이 웹·서버와 같은지 — 웹 `citations.ts`·서버 `citation-markers.ts` 원본에 자릿수를 묶는 정규식(`\d{1,2}` 등)이 없어야 한다.
+    /// 어느 한쪽만 묶으면 같은 답에서 웹 칩·iOS 목록·서버 출처 목록이 서로 다른 번호를 인정한다.
+    func testDigitRuleMatchesServerAndWeb() throws {
+        var repoRoot = URL(fileURLWithPath: #filePath)
+        for _ in 0..<7 { repoRoot.deleteLastPathComponent() }
+        for path in ["apps/web/lib/citations.ts", "apps/api/src/tools/web-search/citation-markers.ts"] {
+            let text = try String(contentsOf: repoRoot.appendingPathComponent(path), encoding: .utf8)
+            XCTAssertTrue(captures(#"(\\+d\{[0-9,]+\})"#, in: text).isEmpty, "\(path) 에 자릿수를 묶은 번호 규칙이 있다")
+            XCTAssertTrue(text.contains(#"\d+"#), "\(path) 에서 번호 규칙(\\d+)을 찾지 못함")
+        }
+        XCTAssertEqual(ChatSourceFilter.citedNumbers(in: "[출처 114] [114]", sourceCount: 114), [114])
     }
 
     /// 라벨 집합이 서버 `WEB_SEARCH_TEMPLATES.sourceLabel`·웹 `CITE_LABELS` 와 같은지 — 모노레포 원본 파일을 읽어 비교한다.

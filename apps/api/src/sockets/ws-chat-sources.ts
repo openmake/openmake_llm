@@ -21,7 +21,7 @@ export function emitSearchSources(out: (payload: Record<string, unknown>) => voi
 
 /**
  * 턴 단위 출처 발행기 — 만들 때 턴 시작 출처(사전 주입·통합)를 보내고, 돌려준 함수는 도구 출처를 받을 때마다
- * 지금까지의 것에 이어 붙여 다시 보낸다. 도구 출처 번호가 호출마다 이어지므로(11~, 21~) 마지막 검색 것으로 덮으면
+ * 지금까지의 것에 이어 붙여 다시 보낸다. 도구 출처 번호가 호출마다 이어지므로(11~, 41~ — web_search 는 호출당 최대 30건) 마지막 검색 것으로 덮으면
  * 앞 검색을 인용한 본문 [N] 칩이 빈다. 클라이언트·저장(recordMessageSources)은 마지막으로 받은 목록을 쓴다.
  */
 export function createTurnSourceEmitter(out: (payload: Record<string, unknown>) => void, messageId: string, turnStartSources: SearchSourceRef[]): (toolSources: SearchSourceRef[] | undefined) => void {
