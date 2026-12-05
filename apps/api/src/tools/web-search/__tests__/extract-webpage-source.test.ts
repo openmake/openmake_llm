@@ -35,7 +35,7 @@ describe('extract_webpage 출처 번호', () => {
         page('<html><head><title> Bun 1.3 </title></head><body><p>Bun 1.3 릴리스 본문</p></body></html>');
         const context = { userId: '3', role: 'user' as const, sourceNumberBase: 10 };
         const r = await extract.handler({ url: PAGE_URL }, context);
-        expect(r.sources).toEqual([{ n: 11, title: 'Bun 1.3', url: PAGE_URL, snippet: expect.stringContaining('Bun 1.3 릴리스 본문') }]);
+        expect(r.sources).toEqual([{ n: 11, title: 'Bun 1.3', url: PAGE_URL, snippet: expect.stringContaining('Bun 1.3 릴리스 본문'), readPage: true }]);
         expect(context.sourceNumberBase).toBe(11);
         expect(r.isError).toBeUndefined();
     });
