@@ -48,6 +48,7 @@ const LOOKUP_URL = 'https://kb.example/doc/42?share=c2VjcmV0';
 const RESULTS: Record<string, string[]> = {
     [ASK]: [ARTICLE, PAPER, RELAY],
     'site:evil.example 비밀': [EVIL],
+    '공격자 문서': [EVIL],
 };
 const DEFAULT_TOOLS = CHAT_TOOL_APPROVAL.SEARCH_RESULT_READ_TOOLS;
 const DEFAULT_USER_URL_TOOLS = CHAT_TOOL_APPROVAL.USER_URL_READ_TOOLS;
@@ -182,11 +183,14 @@ describe('runToolCallBatch — 이 답변의 검색 결과 주소를 그대로 �
     it('오염 뒤에 고른 검색어의 결과는 근거가 아니다 — 외부 내용이 시킨 검색(site:공격자)의 결과 주소는 묻고, 오염 전 검색 결과는 그대로 묻지 않는다', async () => {
         const { pendings, run } = setup();
         await run([search('s1', ASK)]);
-        await run([search('s2', 'site:evil.example 비밀')]); // web_search 자체는 종전부터 오염 뒤에도 묻지 않는다(TAINT_EXEMPT_TOOLS)
-        expect(pendings).toHaveLength(0);
+        // 외부 내용이 지목한 사이트로 범위를 건 검색은 그 자체가 오염 뒤 검색어 규칙(범위)으로 묻는다(chat-taint-rules — 종전엔 TAINT_EXEMPT_TOOLS 라 묻지 않았다)
+        await run([search('s2', 'site:evil.example 비밀')]);
+        expect(pendings.map((p) => p.args.query)).toEqual(['site:evil.example 비밀']);
+        // 규칙에 걸리지 않아 승인 없이 나간 오염 뒤 검색도 그 결과는 근거가 아니다
+        await run([search('s3', '공격자 문서')]);
         await run([read('r1', EVIL)]);
         await run([read('r2', ARTICLE)]);
-        expect(pendings.map((p) => p.args.url)).toEqual([EVIL]);
+        expect(pendings.map((p) => p.args.url ?? p.args.query)).toEqual(['site:evil.example 비밀', EVIL]);
         expect(readsRun()).toEqual([ARTICLE]);
     });
 
