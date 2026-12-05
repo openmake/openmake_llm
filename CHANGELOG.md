@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.162.0](https://github.com/openmake/openmake_llm/compare/v1.161.11...v1.162.0) (2026-12-05)
+
+
+### 📝 문서
+
+* **changelog:** 1.162.0 에 실리는 메시지 이미지 저장([#2236](https://github.com/openmake/openmake_llm/issues/2236))을 변경 기록에 적는다 ([0b03918](https://github.com/openmake/openmake_llm/commit/0b03918348a938814ba841eab3ff0706a11b0f55))
+
 ## [1.161.11](https://github.com/openmake/openmake_llm/compare/v1.161.10...v1.161.11) (2026-12-04)
 
 
