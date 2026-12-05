@@ -7,22 +7,24 @@
  */
 import { FILE_ATTACH_LIMITS } from '../config/runtime-limits';
 import { isStoredMessageImageUrl } from '../data/message-image-refs';
+import type { WsRequestErrorKey } from './ws-chat-locales';
 
 type ImageLimits = Pick<typeof FILE_ATTACH_LIMITS, 'MAX_IMAGES' | 'MAX_IMAGE_DATAURL_CHARS'>;
-export type HistoryImagesCheck = { ok: true } | { ok: false; message: string };
+/** 실패면 안내 종류와 자리표시자 값 — 문구는 호출부가 오류 안내 언어로 고른다(`requestErrorMessage`) */
+export type HistoryImagesCheck = { ok: true } | { ok: false; error: WsRequestErrorKey; vars?: Record<string, number> };
 
 export function validateHistoryImages(history: unknown, currentCount: number, limits: ImageLimits = FILE_ATTACH_LIMITS): HistoryImagesCheck {
     if (!Array.isArray(history)) return { ok: true };
-    const tooMany = { ok: false as const, message: `이미지는 최대 ${limits.MAX_IMAGES}개까지 첨부할 수 있습니다` };
+    const tooMany: HistoryImagesCheck = { ok: false, error: 'tooManyImages', vars: { max: limits.MAX_IMAGES } };
     let total = currentCount;
     for (const item of history) {
         const images = (item as { images?: unknown } | null)?.images;
         if (images === undefined) continue;
-        if (!Array.isArray(images)) return { ok: false, message: '이미지 형식이 올바르지 않습니다' };
+        if (!Array.isArray(images)) return { ok: false, error: 'invalidImageFormat' };
         if (images.length > limits.MAX_IMAGES) return tooMany;
         for (const img of images) {
-            if (typeof img !== 'string') return { ok: false, message: '이미지 형식이 올바르지 않습니다' };
-            if (img.length > limits.MAX_IMAGE_DATAURL_CHARS) return { ok: false, message: '이미지 데이터가 너무 큽니다' };
+            if (typeof img !== 'string') return { ok: false, error: 'invalidImageFormat' };
+            if (img.length > limits.MAX_IMAGE_DATAURL_CHARS) return { ok: false, error: 'imageTooLarge' };
         }
         total += images.filter((img) => !isStoredMessageImageUrl(img)).length;
         if (total > limits.MAX_IMAGES) return tooMany;

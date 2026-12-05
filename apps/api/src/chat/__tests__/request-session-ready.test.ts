@@ -126,7 +126,7 @@ describe('processChat onSessionReady', () => {
 
     it('비소유 세션 접근 거부면 알림·저장·모델 실행이 없다', async () => {
         mockEnsureSession.mockRejectedValue(new Error('SESSION_ACCESS_DENIED'));
-        await expect(ChatRequestHandler.processChat(params({ sessionId: 's-other-user' }))).rejects.toMatchObject({ statusCode: 403 });
+        await expect(ChatRequestHandler.processChat(params({ sessionId: 's-other-user' }))).rejects.toMatchObject({ statusCode: 403, code: 'session_forbidden' });
         expect(ready).not.toHaveBeenCalled();
         expect(mockSaveUser).not.toHaveBeenCalled();
         expect(mockProcessMessage).not.toHaveBeenCalled();
@@ -156,7 +156,7 @@ describe('processChat onSessionReady', () => {
 
     it('지원하지 않는 이미지 주소 형식은 저장·모델 실행 전에 400 으로 거부한다', async () => {
         await expect(ChatRequestHandler.processChat(params({ images: ['file:///x'] })))
-            .rejects.toMatchObject({ name: 'ChatRequestError', statusCode: 400 });
+            .rejects.toMatchObject({ name: 'ChatRequestError', statusCode: 400, code: 'inbound_image_unsupported_scheme' });
         expect(mockEnsureSession).not.toHaveBeenCalled();
         expect(mockSaveUser).not.toHaveBeenCalled();
         expect(mockProcessMessage).not.toHaveBeenCalled();

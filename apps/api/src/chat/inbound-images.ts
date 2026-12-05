@@ -21,9 +21,12 @@ const log = createLogger('InboundImages');
 const HTTP_URL_RE = /^https?:\/\//i;
 const SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
 
+/** 이미지 주소를 거절한 종류 — WS 는 이 값으로 안내를 오류 안내 언어로 고른다(ChatRequestError.code) */
+export type InboundImageErrorCode = 'too_many' | 'fetch_failed' | 'unsupported_scheme';
+
 /** 사용자용 일반 문구만 담는다 — 주소·내부 사유는 메시지에 넣지 않는다 */
 export class InboundImageError extends Error {
-    constructor(message: string) {
+    constructor(message: string, readonly code: InboundImageErrorCode) {
         super(message);
         this.name = 'InboundImageError';
     }
@@ -50,7 +53,7 @@ async function resolveOne(img: string, opts: InboundImageOptions): Promise<strin
     if (HTTP_URL_RE.test(img)) {
         // fetch 전에 차감 — Promise.all 안에서도 동기 구간이라 총 fetch 수가 예산을 넘지 않는다
         opts.budget.remaining -= 1;
-        if (opts.budget.remaining < 0) throw new InboundImageError('이미지 주소가 너무 많습니다');
+        if (opts.budget.remaining < 0) throw new InboundImageError('이미지 주소가 너무 많습니다', 'too_many');
         try {
             const { bytes, contentType } = await downloadProviderUrl(img, {
                 timeoutMs: FILE_ATTACH_LIMITS.IMAGE_URL_FETCH_TIMEOUT_MS,
@@ -65,12 +68,12 @@ async function resolveOne(img: string, opts: InboundImageOptions): Promise<strin
             // 오류 메시지에는 전체 주소가 들어 있을 수 있어 호스트명과 오류 종류만 남긴다
             const reason = (e as { kind?: string })?.kind ?? (e instanceof Error ? e.name : 'unknown');
             log.warn(`이미지 주소 가져오기 실패 host=${hostOf(img)} reason=${reason}`);
-            throw new InboundImageError('이미지 주소를 가져올 수 없습니다');
+            throw new InboundImageError('이미지 주소를 가져올 수 없습니다', 'fetch_failed');
         }
     }
     if (SCHEME_RE.test(img)) {
         log.warn(`지원하지 않는 이미지 주소 형식 거부 scheme=${img.slice(0, img.indexOf(':')).toLowerCase()}`);
-        throw new InboundImageError('지원하지 않는 이미지 주소 형식입니다');
+        throw new InboundImageError('지원하지 않는 이미지 주소 형식입니다', 'unsupported_scheme');
     }
     // 스킴 없음 → raw base64(기존 동작, buildImageDataUrl 이 MIME 추론)
     return img;

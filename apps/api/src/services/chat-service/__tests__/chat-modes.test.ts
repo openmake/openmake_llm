@@ -73,7 +73,7 @@ describe('입력 정책', () => {
     });
 
     it('첨부를 거절하는 모드는 URL 사전 분석·첨부 재주입도 끈다 (첨부 컨텍스트를 소비하지 않는 모드)', () => {
-        const rejecting = getChatModes().filter((m) => m.inputPolicy.rejectFileAttachmentsMessage);
+        const rejecting = getChatModes().filter((m) => m.inputPolicy.rejectFileAttachmentsMessages);
         expect(rejecting.length).toBeGreaterThan(0);
         for (const mode of rejecting) {
             expect(mode.inputPolicy.urlPreanalysis).toBe(false);

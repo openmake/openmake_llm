@@ -1,13 +1,15 @@
 /**
  * WS 오류 안내의 언어 — 웹이 chat 요청에 싣는 화면 언어(`uiLanguage`)는 error 이벤트 message 의 언어만 정한다(2026-12-05).
  * 답변 언어(설정 `language`·메시지 감지)와 답변과 함께 저장되는 부분 응답 안내는 종전대로 답변 언어다.
- * 실제 WS 핸들러 → 실제 sendChatError 경로를 돌리고, 파이프라인(processChat)·DB 경계만 막는다.
+ * 처리 중 오류(sendChatError)와 처리 전 거절(입력 검증·일일 채팅 한도)이 모두 같은 언어를 쓴다.
+ * 실제 WS 핸들러 → 실제 sendChatError 경로를 돌리고, 파이프라인(processChat)·한도 저장소·DB 경계만 막는다.
  */
 import type { WebSocket } from 'ws';
 
 const processChat = jest.fn();
 const searched = jest.fn();
 const savedAssistant = jest.fn();
+const rateLimited = jest.fn();
 jest.mock('../../chat/request-handler', () => ({
     ChatRequestError: class ChatRequestError extends Error {},
     ChatRequestHandler: {
@@ -18,7 +20,7 @@ jest.mock('../../chat/request-handler', () => ({
 jest.mock('../../chat/request-persistence', () => ({
     saveAssistantMessage: async (...a: unknown[]) => { savedAssistant(...a); return 'msg-1'; },
 }));
-jest.mock('../../middlewares/chat-rate-limiter', () => ({ checkChatRateLimit: async () => null }));
+jest.mock('../../middlewares/chat-rate-limiter', () => ({ checkChatRateLimit: async () => rateLimited() }));
 jest.mock('../../tools/web-search/build-search-context', () => ({
     buildWebSearchContext: async (p: { userLang: string }) => { searched(p.userLang); return { webSearchContext: '', sources: [] }; },
 }));
@@ -29,8 +31,14 @@ jest.mock('../../data/conversation-debug-queue', () => ({ enqueueDebugCapture: a
 jest.mock('../../runtime-ports/tool-runtime', () => ({ getToolRuntime: () => ({ onChatStart: async () => undefined, onChatEnd: async () => undefined }) }));
 
 import { handleChatMessage } from '../ws-chat-handler';
-import { WS_ERROR_MESSAGES, resolveNoticeLanguage } from '../ws-chat-locales';
+import {
+    CURRENT_EVENTS_KEYWORDS, WEB_SEARCH_TEMPLATES, WS_ERROR_MESSAGES, WS_PROVIDER_ERROR_MESSAGES, WS_PROVIDER_REJECTED_MESSAGES,
+    WS_QUOTA_EXCEEDED_MESSAGES, WS_REQUEST_ERROR_MESSAGES, getLocalizedTemplate, requestErrorMessage, resolveNoticeLanguage,
+} from '../ws-chat-locales';
+import { WS_CONNECTION_ERROR_MESSAGES } from '../ws-connection-locales';
 import { QuotaUnavailableError } from '../../errors/quota-unavailable.error';
+import { FILE_ATTACH_LIMITS } from '../../config/runtime-limits';
+import { getChatModes } from '../../services/chat-service/chat-modes';
 import type { ExtendedWebSocket, WSMessage } from '../ws-types';
 import type { ChatRequestParams } from '../../chat/request-handler-types';
 
@@ -62,7 +70,24 @@ async function failTurn(msg: Partial<WSMessage>, error: Error = new Error('boom'
     };
 }
 
-beforeEach(() => { savedAssistant.mockReset(); searched.mockReset(); });
+beforeEach(() => { savedAssistant.mockReset(); searched.mockReset(); rateLimited.mockReset().mockReturnValue(null); });
+
+/** 처리 전에 거절되는 한 턴 — 보낸 error 이벤트의 message 를 돌려준다. 파이프라인에 닿지 않아야 한다 */
+async function rejectedTurn(msg: Partial<WSMessage>): Promise<string> {
+    processChat.mockReset();
+    const sent: Array<Record<string, unknown>> = [];
+    const sock = { OPEN: 1, readyState: 1, bufferedAmount: 0, send: (s: string) => sent.push(JSON.parse(s)) };
+    const extWs = Object.assign(sock, { _abortController: null, _authenticatedUserId: 'u1', _authenticatedUserRole: 'user' }) as unknown as ExtendedWebSocket;
+    const logger = { info: jest.fn(), debug: jest.fn(), warn: jest.fn(), error: jest.fn() } as never;
+    await handleChatMessage(sock as unknown as WebSocket, { type: 'chat', model: 'm1', sessionId: SESSION, ...msg } as WSMessage, {
+        cluster: {} as never, extWs, logger,
+    });
+    expect(processChat).not.toHaveBeenCalled();
+    expect(sent.map((e) => e.type)).toEqual(['error']);
+    return String(sent[0].message);
+}
+
+const tooManyFiles = () => Array.from({ length: FILE_ATTACH_LIMITS.MAX_FILES + 1 }, (_, i) => ({ name: `f${i}.txt`, content: 'x' }));
 
 describe('resolveNoticeLanguage', () => {
     it.each(Object.keys(WS_ERROR_MESSAGES))('안내 문구가 있는 화면 언어 %s 는 그대로 쓴다', (lang) => {
@@ -80,6 +105,33 @@ describe('resolveNoticeLanguage', () => {
             expect(resolveNoticeLanguage(ui, 'ja')).toBe('ja');
         },
     );
+});
+
+describe('getLocalizedTemplate', () => {
+    // 호출부가 넘기는 언어별 맵 전부 — 채팅 모드(add-on)의 첨부 거절 문구 포함
+    const maps: Array<[string, Record<string, unknown>]> = [
+        ['CURRENT_EVENTS_KEYWORDS', CURRENT_EVENTS_KEYWORDS],
+        ['WEB_SEARCH_TEMPLATES', WEB_SEARCH_TEMPLATES],
+        ['WS_ERROR_MESSAGES', WS_ERROR_MESSAGES],
+        ['WS_REQUEST_ERROR_MESSAGES', WS_REQUEST_ERROR_MESSAGES],
+        ['WS_QUOTA_EXCEEDED_MESSAGES', WS_QUOTA_EXCEEDED_MESSAGES],
+        ['WS_PROVIDER_ERROR_MESSAGES', WS_PROVIDER_ERROR_MESSAGES],
+        ['WS_PROVIDER_REJECTED_MESSAGES', WS_PROVIDER_REJECTED_MESSAGES],
+        ['WS_CONNECTION_ERROR_MESSAGES', WS_CONNECTION_ERROR_MESSAGES],
+        ...getChatModes().flatMap((m) => m.inputPolicy.rejectFileAttachmentsMessages
+            ? [[`${m.id}.rejectFileAttachmentsMessages`, m.inputPolicy.rejectFileAttachmentsMessages] as [string, Record<string, unknown>]]
+            : []),
+    ];
+    const fallback = (map: Record<string, unknown>) => map.en ?? Object.values(map)[0];
+
+    it.each(maps)('%s: 맵에 있는 언어는 그 값, 모르는 언어는 en', (_name, map) => {
+        for (const lang of Object.keys(map)) expect(getLocalizedTemplate(map, lang)).toBe(map[lang]);
+        expect(getLocalizedTemplate(map, 'xx')).toBe(fallback(map));
+    });
+
+    it.each(['toString', 'constructor', '__proto__', 'hasOwnProperty', 'valueOf'])('프로토타입 키(%s)는 모르는 언어처럼 en', (lang) => {
+        for (const [, map] of maps) expect(getLocalizedTemplate(map, lang)).toBe(fallback(map));
+    });
 });
 
 describe('WS 핸들러 — 오류 안내는 화면 언어, 답변 언어는 그대로', () => {
@@ -117,5 +169,134 @@ describe('WS 핸들러 — 오류 안내는 화면 언어, 답변 언어는 그�
         const r = await failTurn(extra as Partial<WSMessage>);
         expect(r.error.message).toBe(WS_ERROR_MESSAGES.ko.genericError);
         expect(r.partial).toContain(WS_ERROR_MESSAGES.ko.partialInterrupted);
+    });
+});
+
+describe('WS_REQUEST_ERROR_MESSAGES — 처리 전 거절 안내', () => {
+    const KO_LEGACY = { // 종전 한국어 고정 문구 — ko 는 글자까지 그대로다
+        messageRequired: '메시지가 필요합니다',
+        tooManyImages: '이미지는 최대 {max}개까지 첨부할 수 있습니다',
+        tooManyFiles: '파일은 최대 {max}개까지 첨부할 수 있습니다',
+        invalidImageFormat: '이미지 형식이 올바르지 않습니다',
+        imageTooLarge: '이미지 데이터가 너무 큽니다',
+        dailyChatLimit: '일일 채팅 제한 초과 ({limit}회/일)',
+        sessionForbidden: '이 세션에 접근할 권한이 없습니다',
+        imageUrlTooMany: '이미지 주소가 너무 많습니다',
+        imageUrlFetchFailed: '이미지 주소를 가져올 수 없습니다',
+        imageUrlUnsupported: '지원하지 않는 이미지 주소 형식입니다',
+    };
+
+    it('다른 WS 안내와 같은 7개 언어, ko 는 종전 문구 그대로', () => {
+        expect(Object.keys(WS_REQUEST_ERROR_MESSAGES).sort()).toEqual(Object.keys(WS_ERROR_MESSAGES).sort());
+        expect(WS_REQUEST_ERROR_MESSAGES.ko).toEqual(KO_LEGACY);
+    });
+
+    it.each(Object.keys(WS_REQUEST_ERROR_MESSAGES))('%s: 모든 안내가 있고 자리표시자가 맞다', (lang) => {
+        const m = WS_REQUEST_ERROR_MESSAGES[lang];
+        expect(Object.keys(m).sort()).toEqual(Object.keys(KO_LEGACY).sort());
+        for (const [key, text] of Object.entries(m)) {
+            expect(text.trim()).not.toBe('');
+            const holes = text.match(/\{[a-z]+\}/g) ?? [];
+            const expected = key === 'dailyChatLimit' ? ['{limit}'] : key.startsWith('tooMany') ? ['{max}'] : [];
+            expect([key, holes]).toEqual([key, expected]);
+        }
+    });
+
+    it('자리표시자를 채우고, 모르는 언어는 en', () => {
+        expect(requestErrorMessage('en', 'tooManyFiles', { max: 5 })).toBe('You can attach up to 5 files.');
+        expect(requestErrorMessage('ko', 'dailyChatLimit', { limit: 20 })).toBe('일일 채팅 제한 초과 (20회/일)');
+        expect(requestErrorMessage('xx', 'messageRequired')).toBe(WS_REQUEST_ERROR_MESSAGES.en.messageRequired);
+    });
+});
+
+describe('WS 핸들러 — 처리 전 거절·일일 한도도 오류 안내 언어', () => {
+    const files = FILE_ATTACH_LIMITS.MAX_FILES;
+
+    it('화면 en + 한국어 메시지 + 파일 초과 → 영어', async () => {
+        expect(await rejectedTurn({ message: KO_MESSAGE, files: tooManyFiles(), uiLanguage: 'en' } as Partial<WSMessage>))
+            .toBe(`You can attach up to ${files} files.`);
+    });
+
+    it('화면 언어 없음 + 한국어 메시지 → 종전 한국어 문구', async () => {
+        expect(await rejectedTurn({ message: KO_MESSAGE, files: tooManyFiles() } as Partial<WSMessage>))
+            .toBe(`파일은 최대 ${files}개까지 첨부할 수 있습니다`);
+    });
+
+    it('화면 언어가 없으면 답변 언어 — 설정 언어(ja)가 먼저, 없으면 메시지 감지(en)', async () => {
+        expect(await rejectedTurn({ message: KO_MESSAGE, files: tooManyFiles(), language: 'ja' } as Partial<WSMessage>))
+            .toBe(`ファイルは最大${files}個まで添付できます。`);
+        expect(await rejectedTurn({ message: 'What is in these files?', files: tooManyFiles() } as Partial<WSMessage>))
+            .toBe(`You can attach up to ${files} files.`);
+    });
+
+    it('빈 메시지(화면 ja)·현재 턴 이미지 초과(화면 zh)·history 이미지 형식 오류(화면 de)', async () => {
+        expect(await rejectedTurn({ message: '', uiLanguage: 'ja' })).toBe('メッセージを入力してください。');
+        const img = 'data:image/png;base64,AAAA';
+        const images = Array.from({ length: FILE_ATTACH_LIMITS.MAX_IMAGES + 1 }, () => img);
+        expect(await rejectedTurn({ message: KO_MESSAGE, images, uiLanguage: 'zh' })).toBe(`最多可附加${FILE_ATTACH_LIMITS.MAX_IMAGES}张图片。`);
+        const history = [{ role: 'user', content: '그림', images: [1] }] as unknown as WSMessage['history'];
+        expect(await rejectedTurn({ message: KO_MESSAGE, history, uiLanguage: 'de' })).toBe('Das Bildformat ist ungültig.');
+    });
+
+    // WS 는 입력을 스키마로 검증하지 않는다 — 문자열이 아닌 message 는 빈 메시지로 보고 거절 안내를 낸다.
+    // 화면·설정 언어가 둘 다 없으면 빈 글의 감지 결과(en)가 되므로 기대 문구는 화면 언어로 고정한다
+    it.each([
+        ['숫자', 123],
+        ['객체', { text: 'hi' }],
+        ['배열', ['hi']],
+    ])('message 가 문자열이 아니어도(%s) 예외 없이 거절 안내가 나간다', async (_label, message) => {
+        const turn = (extra: Record<string, unknown>) => rejectedTurn({ message, ...extra } as unknown as Partial<WSMessage>);
+        expect(await turn({ uiLanguage: 'en' })).toBe('Please enter a message.');
+        expect(await turn({ uiLanguage: 'ko' })).toBe('메시지가 필요합니다');
+        // 자리표시자가 있는 거절(현재 턴 이미지 초과)도 같다
+        const images = Array.from({ length: FILE_ATTACH_LIMITS.MAX_IMAGES + 1 }, () => 'data:image/png;base64,AAAA');
+        expect(await turn({ images, uiLanguage: 'en' })).toBe(`You can attach up to ${FILE_ATTACH_LIMITS.MAX_IMAGES} images.`);
+        // 화면 언어가 없으면 대화에서 말이 드러난 사용자 메시지의 언어
+        expect(await turn({ history: [{ role: 'user', content: KO_MESSAGE }] })).toBe('메시지가 필요합니다');
+    });
+
+    it('문자열이 아닌 message 에 유효한 이미지가 붙으면 "빈 글 + 이미지" 요청과 같게 처리 경로로 들어간다', async () => {
+        const images = ['data:image/png;base64,AAAA'];
+        const emptyText = await failTurn({ message: '', images });
+        savedAssistant.mockReset(); // failTurn 은 한 턴에 저장 1회를 단언한다
+        const nonString = await failTurn({ message: 123, images } as unknown as Partial<WSMessage>);
+        expect(nonString.params.message).toBe('');
+        expect(nonString.params.originalMessage).toBe('');
+        expect([nonString.params.message, nonString.params.originalMessage, nonString.params.images])
+            .toEqual([emptyText.params.message, emptyText.params.originalMessage, emptyText.params.images]);
+    });
+
+    // 설정 언어(language)는 검증하지 않은 문자열이다 — 맵의 프로토타입 키가 오면 모르는 언어처럼 en 문구로 안내한다
+    it.each(['toString', 'constructor', '__proto__'])('설정 언어가 프로토타입 키(%s)여도 거절 안내는 문구를 가진 error 로 나간다', async (language) => {
+        expect(await rejectedTurn({ message: KO_MESSAGE, files: tooManyFiles(), language } as Partial<WSMessage>))
+            .toBe(`You can attach up to ${files} files.`);
+        expect(await rejectedTurn({ message: '', language } as Partial<WSMessage>)).toBe('Please enter a message.');
+        // 답변 언어를 정한 뒤의 거절 — 채팅 모드(add-on) 첨부 거절, 일일 한도({limit} 자리)
+        const mode = getChatModes().find((m) => m.inputPolicy.rejectFileAttachmentsMessages);
+        expect(mode).toBeDefined();
+        expect(await rejectedTurn({
+            message: KO_MESSAGE, modes: { [mode!.id]: true }, files: [{ name: 'a.txt', content: 'hello' }], language,
+        } as Partial<WSMessage>)).toBe(mode!.inputPolicy.rejectFileAttachmentsMessages!.en);
+        rateLimited.mockReturnValue({ limit: 20 });
+        expect(await rejectedTurn({ message: KO_MESSAGE, language } as Partial<WSMessage>)).toBe('You have reached the daily chat limit (20 per day).');
+    });
+
+    it('첨부를 거절하는 채팅 모드(add-on)의 거절 안내도 오류 안내 언어 — 화면 언어 없으면 답변 언어', async () => {
+        const mode = getChatModes().find((m) => m.inputPolicy.rejectFileAttachmentsMessages);
+        expect(mode).toBeDefined();
+        const messages = mode!.inputPolicy.rejectFileAttachmentsMessages!;
+        const turn = (extra: Partial<WSMessage>) => rejectedTurn({
+            message: KO_MESSAGE, modes: { [mode!.id]: true }, files: [{ name: 'a.txt', content: 'hello' }], ...extra,
+        } as Partial<WSMessage>);
+        expect(await turn({ uiLanguage: 'en' })).toBe(messages.en);
+        expect(await turn({})).toBe(messages.ko);
+    });
+
+    it.each([
+        ['화면 en', { uiLanguage: 'en' }, 'You have reached the daily chat limit (20 per day).'],
+        ['화면 언어 없음(한국어 메시지)', {}, '일일 채팅 제한 초과 (20회/일)'],
+    ])('일일 채팅 한도 초과 — %s', async (_label, extra, expected) => {
+        rateLimited.mockReturnValue({ limit: 20 });
+        expect(await rejectedTurn({ message: KO_MESSAGE, ...extra } as Partial<WSMessage>)).toBe(expected);
     });
 });

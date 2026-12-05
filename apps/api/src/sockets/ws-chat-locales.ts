@@ -43,6 +43,101 @@ export const WS_ERROR_MESSAGES: Record<string, { genericError: string; partialIn
     fr: { genericError: 'Une erreur est survenue lors du traitement. Veuillez réessayer ultérieurement.', partialInterrupted: 'La réponse a été interrompue par une erreur. Le contenu ci-dessus est partiel, jusqu\'au point d\'interruption.', quotaUnavailable: 'Le service de limites d\'utilisation est temporairement indisponible. Veuillez réessayer dans quelques instants.' },
 };
 
+/** 거절한 WS chat 요청의 안내 종류 — 입력 검증·일일 채팅 한도·요청 거절(ChatRequestError.code: 세션 권한·이미지 주소) */
+export type WsRequestErrorKey = 'messageRequired' | 'tooManyImages' | 'tooManyFiles' | 'invalidImageFormat' | 'imageTooLarge' | 'dailyChatLimit'
+    | 'sessionForbidden' | 'imageUrlTooMany' | 'imageUrlFetchFailed' | 'imageUrlUnsupported';
+
+/**
+ * 처리 전 거절 안내(2026-12-05) — 오류 안내 언어(`resolveNoticeLanguage`)로 고른다. ko 는 종전 문구 그대로다.
+ * 자리표시자: tooManyImages·tooManyFiles 의 {max}(개수 상한), dailyChatLimit 의 {limit}(하루 횟수 한도).
+ */
+export const WS_REQUEST_ERROR_MESSAGES: Record<string, Record<WsRequestErrorKey, string>> = {
+    ko: {
+        messageRequired: '메시지가 필요합니다',
+        tooManyImages: '이미지는 최대 {max}개까지 첨부할 수 있습니다',
+        tooManyFiles: '파일은 최대 {max}개까지 첨부할 수 있습니다',
+        invalidImageFormat: '이미지 형식이 올바르지 않습니다',
+        imageTooLarge: '이미지 데이터가 너무 큽니다',
+        dailyChatLimit: '일일 채팅 제한 초과 ({limit}회/일)',
+        sessionForbidden: '이 세션에 접근할 권한이 없습니다',
+        imageUrlTooMany: '이미지 주소가 너무 많습니다',
+        imageUrlFetchFailed: '이미지 주소를 가져올 수 없습니다',
+        imageUrlUnsupported: '지원하지 않는 이미지 주소 형식입니다',
+    },
+    en: {
+        messageRequired: 'Please enter a message.',
+        tooManyImages: 'You can attach up to {max} images.',
+        tooManyFiles: 'You can attach up to {max} files.',
+        invalidImageFormat: 'The image format is invalid.',
+        imageTooLarge: 'The image data is too large.',
+        dailyChatLimit: 'You have reached the daily chat limit ({limit} per day).',
+        sessionForbidden: 'You do not have access to this conversation.',
+        imageUrlTooMany: 'Too many image URLs.',
+        imageUrlFetchFailed: 'Could not fetch the image from the URL.',
+        imageUrlUnsupported: 'This image URL format is not supported.',
+    },
+    ja: {
+        messageRequired: 'メッセージを入力してください。',
+        tooManyImages: '画像は最大{max}枚まで添付できます。',
+        tooManyFiles: 'ファイルは最大{max}個まで添付できます。',
+        invalidImageFormat: '画像の形式が正しくありません。',
+        imageTooLarge: '画像データが大きすぎます。',
+        dailyChatLimit: '1日のチャット上限（1日{limit}回）を超えました。',
+        sessionForbidden: 'この会話にアクセスする権限がありません。',
+        imageUrlTooMany: '画像URLが多すぎます。',
+        imageUrlFetchFailed: '画像URLから画像を取得できませんでした。',
+        imageUrlUnsupported: 'この画像URLの形式には対応していません。',
+    },
+    zh: {
+        messageRequired: '请输入消息。',
+        tooManyImages: '最多可附加{max}张图片。',
+        tooManyFiles: '最多可附加{max}个文件。',
+        invalidImageFormat: '图片格式不正确。',
+        imageTooLarge: '图片数据过大。',
+        dailyChatLimit: '已超出每日聊天次数上限（每天{limit}次）。',
+        sessionForbidden: '您无权访问此对话。',
+        imageUrlTooMany: '图片网址过多。',
+        imageUrlFetchFailed: '无法从网址获取图片。',
+        imageUrlUnsupported: '不支持此图片网址格式。',
+    },
+    es: {
+        messageRequired: 'Escriba un mensaje.',
+        tooManyImages: 'Puede adjuntar hasta {max} imágenes.',
+        tooManyFiles: 'Puede adjuntar hasta {max} archivos.',
+        invalidImageFormat: 'El formato de la imagen no es válido.',
+        imageTooLarge: 'Los datos de la imagen son demasiado grandes.',
+        dailyChatLimit: 'Ha superado el límite diario de chat ({limit} al día).',
+        sessionForbidden: 'No tiene acceso a esta conversación.',
+        imageUrlTooMany: 'Hay demasiadas URL de imágenes.',
+        imageUrlFetchFailed: 'No se pudo obtener la imagen de la URL.',
+        imageUrlUnsupported: 'Este formato de URL de imagen no es compatible.',
+    },
+    de: {
+        messageRequired: 'Bitte geben Sie eine Nachricht ein.',
+        tooManyImages: 'Sie können bis zu {max} Bilder anhängen.',
+        tooManyFiles: 'Sie können bis zu {max} Dateien anhängen.',
+        invalidImageFormat: 'Das Bildformat ist ungültig.',
+        imageTooLarge: 'Die Bilddaten sind zu groß.',
+        dailyChatLimit: 'Sie haben das tägliche Chat-Limit überschritten ({limit} pro Tag).',
+        sessionForbidden: 'Sie haben keinen Zugriff auf diese Unterhaltung.',
+        imageUrlTooMany: 'Zu viele Bild-URLs.',
+        imageUrlFetchFailed: 'Das Bild konnte nicht von der URL abgerufen werden.',
+        imageUrlUnsupported: 'Dieses Bild-URL-Format wird nicht unterstützt.',
+    },
+    fr: {
+        messageRequired: 'Veuillez saisir un message.',
+        tooManyImages: 'Vous pouvez joindre jusqu\'à {max} images.',
+        tooManyFiles: 'Vous pouvez joindre jusqu\'à {max} fichiers.',
+        invalidImageFormat: 'Le format de l\'image n\'est pas valide.',
+        imageTooLarge: 'Les données de l\'image sont trop volumineuses.',
+        dailyChatLimit: 'Vous avez dépassé la limite quotidienne de messages ({limit} par jour).',
+        sessionForbidden: 'Vous n\'avez pas accès à cette conversation.',
+        imageUrlTooMany: 'Trop d\'URL d\'images.',
+        imageUrlFetchFailed: 'Impossible de récupérer l\'image depuis l\'URL.',
+        imageUrlUnsupported: 'Ce format d\'URL d\'image n\'est pas pris en charge.',
+    },
+};
+
 /**
  * 사용자 사용량 한도 초과(WS errorType `quota_exceeded`) 안내 — 한도 종류·사용량(단위)·다시 시도할 수 있는 시점.
  * 자리표시자: template 의 {exceeded}·{usage}·{retryAfter}, 사용량의 {used}·{limit}, retryAfter 의 {duration}.
@@ -303,9 +398,14 @@ export const WS_PROVIDER_REJECTED_MESSAGES: Record<string, string> = {
     fr: 'Le modèle sélectionné a rejeté cette requête. Réessayer donnera le même résultat : choisissez un autre modèle ou modifiez la requête.',
 };
 
-/** 언어 코드로 템플릿 맵에서 값을 조회 — 미지원 언어는 en, 그것도 없으면 첫 항목 fallback */
+/**
+ * 언어 코드로 템플릿 맵에서 값을 조회 — 미지원 언어는 en, 그것도 없으면 첫 항목 fallback.
+ * 언어 코드는 클라이언트가 보낸 검증 안 된 문자열일 수 있다(WS 설정 언어) — 맵의 자기 키일 때만 쓴다
+ * (`toString`·`constructor`·`__proto__` 같은 프로토타입 키는 모르는 언어처럼 en).
+ */
 export function getLocalizedTemplate<T>(map: Record<string, T>, lang: string): T {
-    return map[lang] || map['en'] || Object.values(map)[0];
+    const own = Object.prototype.hasOwnProperty.call(map, lang) ? map[lang] : undefined;
+    return own || map['en'] || Object.values(map)[0];
 }
 
 /**
@@ -332,6 +432,12 @@ const RETRY_DURATION_UNITS = [['day', 86_400], ['hour', 3_600], ['minute', 60]] 
 
 function fillTemplate(template: string, vars: Record<string, string>): string {
     return Object.entries(vars).reduce((text, [key, value]) => text.replaceAll(`{${key}}`, value), template);
+}
+
+/** 처리 전 거절 안내 — lang 은 오류 안내 언어(`resolveNoticeLanguage` 결과), vars 는 {max}·{limit} 자리의 숫자 */
+export function requestErrorMessage(lang: string, key: WsRequestErrorKey, vars: Record<string, number> = {}): string {
+    const values = Object.fromEntries(Object.entries(vars).map(([name, n]) => [name, String(n)]));
+    return fillTemplate(getLocalizedTemplate(WS_REQUEST_ERROR_MESSAGES, lang)[key], values);
 }
 
 function formatRetryDuration(seconds: number, locale: string): string {
