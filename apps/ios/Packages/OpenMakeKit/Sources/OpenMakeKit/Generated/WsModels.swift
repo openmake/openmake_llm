@@ -1322,6 +1322,9 @@ public struct WsChatRequest: Codable {
     /// Sequential Thinking 모드 (UI thinkingEnabled 토글)
     public let thinkingMode: Bool?
     public let type: RequestType
+    /// 화면 언어(UI 로케일, 예: 'ko'·'en') — 서버가 보내는 오류 안내(error 이벤트 message)의 언어만 정한다(2026-12-05). 답변
+    /// 언어(설정 언어·메시지 감지)에는 쓰지 않는다. 없거나 서버가 모르는 값이면 종전대로 답변 언어로 안내한다.
+    public let uiLanguage: String?
     /// 커스텀 에이전트(user_agents) id — 지정 시 백엔드가 산업 에이전트 자동라우팅을 우회하고 해당 페르소나 system_prompt 를 prepend
     public let userAgentID: String?
     /// 기기 GPS 현재 위치 (폰 기능 2단계, 옵트인) — 클라이언트가 위치 관련 턴에만 첨부. 서버는 주변 장소 질문에 참고할 수 있도록 system 컨텍스트에
@@ -1352,12 +1355,13 @@ public struct WsChatRequest: Codable {
         case style = "style"
         case thinkingMode = "thinkingMode"
         case type = "type"
+        case uiLanguage = "uiLanguage"
         case userAgentID = "userAgentId"
         case userLocation = "userLocation"
         case webSearch = "webSearch"
     }
 
-    public init(anonSessionID: String?, approvalCards: Bool?, artifactMode: Bool?, client: Client?, clientRequestID: String?, contextRefs: [String: ContextRef]?, enabledTools: [String: Bool]?, files: [WsAttachedFile]?, history: [History]?, imageMode: Bool?, images: [String]?, lane: String?, memoryLearning: Bool?, message: String, model: String?, modes: [String: Bool]?, saveHistory: Bool?, sessionID: String?, streamID: String?, style: Style?, thinkingMode: Bool?, type: RequestType, userAgentID: String?, userLocation: UserLocation?, webSearch: Bool?) {
+    public init(anonSessionID: String?, approvalCards: Bool?, artifactMode: Bool?, client: Client?, clientRequestID: String?, contextRefs: [String: ContextRef]?, enabledTools: [String: Bool]?, files: [WsAttachedFile]?, history: [History]?, imageMode: Bool?, images: [String]?, lane: String?, memoryLearning: Bool?, message: String, model: String?, modes: [String: Bool]?, saveHistory: Bool?, sessionID: String?, streamID: String?, style: Style?, thinkingMode: Bool?, type: RequestType, uiLanguage: String?, userAgentID: String?, userLocation: UserLocation?, webSearch: Bool?) {
         self.anonSessionID = anonSessionID
         self.approvalCards = approvalCards
         self.artifactMode = artifactMode
@@ -1380,6 +1384,7 @@ public struct WsChatRequest: Codable {
         self.style = style
         self.thinkingMode = thinkingMode
         self.type = type
+        self.uiLanguage = uiLanguage
         self.userAgentID = userAgentID
         self.userLocation = userLocation
         self.webSearch = webSearch
@@ -1427,6 +1432,7 @@ public extension WsChatRequest {
         style: Style?? = nil,
         thinkingMode: Bool?? = nil,
         type: RequestType? = nil,
+        uiLanguage: String?? = nil,
         userAgentID: String?? = nil,
         userLocation: UserLocation?? = nil,
         webSearch: Bool?? = nil
@@ -1454,6 +1460,7 @@ public extension WsChatRequest {
             style: style ?? self.style,
             thinkingMode: thinkingMode ?? self.thinkingMode,
             type: type ?? self.type,
+            uiLanguage: uiLanguage ?? self.uiLanguage,
             userAgentID: userAgentID ?? self.userAgentID,
             userLocation: userLocation ?? self.userLocation,
             webSearch: webSearch ?? self.webSearch
