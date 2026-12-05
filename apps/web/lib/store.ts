@@ -199,6 +199,12 @@ interface AppState {
   // 채팅
   chatHistory: ChatMessage[];
   currentSessionId: string | null;
+  /**
+   * 대화를 연 쪽이 알던 제목(그 세션 id 와 함께) — openChatSession·loadSessionIntoStore 가 담고 clearChat 이 비운다.
+   * 채팅 헤더는 "최근 대화" 목록 캐시에 없는 대화(프로젝트 대화·오래된 대화·방금 분기한 대화)일 때 이것을 쓴다.
+   * 세션 id 가 바뀌면(스트림이 다른 세션을 알려 준 때 등) 쓰지 않는다.
+   */
+  knownSessionTitle: { sessionId: string; title: string } | null;
   isGenerating: boolean;
   /** 대화를 지울 때마다 1 늘어난다(clearChat) — 지운 시점에 흐르던 답변을 소켓 훅이 중단·무시하는 신호 */
   chatEpoch: number;
@@ -370,6 +376,7 @@ export const useAppStore = create<AppState>()(
     (set, get) => ({
   chatHistory: [],
   currentSessionId: null,
+  knownSessionTitle: null,
   isGenerating: false,
   chatEpoch: 0,
   inputDraft: "",
@@ -582,6 +589,7 @@ export const useAppStore = create<AppState>()(
       isGenerating: false,
       chatHistory: [],
       currentSessionId: null,
+      knownSessionTitle: null,
       inputDraft: "",
       activeAgent: null,
       activeSkills: [],

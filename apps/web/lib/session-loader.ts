@@ -33,12 +33,14 @@ export async function recoverFinishedAnswer(): Promise<boolean> {
   }
 }
 
-export async function loadSessionIntoStore(sid: string): Promise<void> {
+/** `title` — 부르는 쪽이 아는 그 대화의 제목(분기 응답의 session.title 등). 채팅 헤더가 목록에 없는 대화일 때 쓴다. */
+export async function loadSessionIntoStore(sid: string, { title }: { title?: string } = {}): Promise<void> {
   const st = useAppStore.getState();
   st.setArtifacts([]);
   st.setCurrentSessionId(sid);
   st.clearContextRefs();
-  useAppStore.setState({ followupQueue: [] }); // 다른 대화의 대기 메시지가 이 대화로 나가지 않게
+  // 다른 대화의 대기 메시지가 이 대화로 나가지 않게
+  useAppStore.setState({ followupQueue: [], knownSessionTitle: title ? { sessionId: sid, title } : null });
   try {
     const msgs = await fetchSessionMessages(sid);
     st.setChatHistory(() =>
