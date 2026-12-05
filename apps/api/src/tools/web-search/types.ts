@@ -24,6 +24,12 @@ export interface SearchSourceRef {
     snippet: string;
     /** 결과 도메인(표시용) */
     source?: string;
+    /**
+     * 모델이 본문을 직접 읽은 페이지(extract_webpage·web_scrape — `registerPageSource`)면 true, 검색 결과로만 뜬 항목은 없음.
+     * 서버 내부용 — 답변 끝 출처 목록이 인용되지 않은 검색 결과를 빼고 읽은 페이지만 남기는 데 쓴다.
+     * 저장·전송(`normalizeSources`)에서는 빠진다 — 클라이언트 `sources` 계약은 그대로다.
+     */
+    readPage?: boolean;
 }
 
 export interface SearchResult {

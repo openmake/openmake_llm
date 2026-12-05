@@ -263,20 +263,28 @@ export function appendDeterministicBlocks(input: DeterministicAppendInput): stri
     // 이 턴은 평문 머리줄(`검색 결과 출처:`)도 섹션으로 본다. 사전 주입 턴의 판정(헤딩·굵은 글씨면 섹션)은 그대로.
     const alreadyHasSources = headerIdx >= 0 || (!hasInjectedSources && findPlainSourceSection(finalContent) !== null);
     if (hasInjectedSources || (!alreadyHasSources && toolSources.length > 0)) {
-        // 인용이 없을 때 붙일 기본 목록 — 도구 검색이 돈 턴은 가장 최근 검색의 상위 N건(모델이 마지막에 보고 쓴 근거),
+        // 모델이 본문을 직접 읽은 페이지(extract_webpage·web_scrape — 출처의 readPage 표시) — 읽은 순서, 같은 번호는 한 번.
+        // 출처 목록에는 본문이 인용한 것과 이 읽은 페이지만 싣는다 — 검색 결과로 떴을 뿐 인용되지 않은 항목은 근거가 아니다
+        // (2026-12-05 운영: 포럼을 extract_webpage 로 읽고 쓴 답 끝에, 인용이 없다는 이유로 가장 최근 web_search 의 X 도움말·
+        // 백과 결과가 읽은 페이지와 함께 붙었다). 저장·전송하는 sources 배열은 그대로 둔다 — 웹 칩이 `sources[n - 1]` 로 찾는다.
+        const readPageNums = [...new Set(toolSources.flat().filter((s) => s.readPage === true).map((s) => String(s.n)))];
+        // 인용이 없을 때 붙일 기본 목록 — 읽은 페이지가 있으면 그것만. 읽은 페이지도 없으면 종전 그대로(목록이 비지 않게):
+        // 도구 검색이 돈 턴은 가장 최근 검색의 상위 N건(모델이 마지막에 보고 쓴 근거),
         // 도구 검색이 없던 턴은 번호표 전체(= 사전 주입 전체, 기존 동작). 사전 주입 없이 도구 검색만 돈 턴은
         // 기본 목록이 없다 — 모델이 읽은 페이지를 `출처: A, B` 평문으로 직접 쓴 답에 검색 결과가 덧붙는 소음 방지.
-        // 1건짜리 목록은 읽은 페이지(extract_webpage·web_scrape)다 — 검색을 대신하지 않고, 최근 검색 뒤에 읽은 것을 덧붙인다.
+        // 1건짜리 목록은 검색으로 치지 않는다(종전 판정 — 읽은 페이지는 위 readPage 로 따로 고른다) — 최근 검색 뒤의 것을 덧붙인다.
         const lastSearchIdx = toolSources.map((list) => list.length > 1).lastIndexOf(true);
         const lastToolSearch = lastSearchIdx >= 0 ? toolSources[lastSearchIdx] : undefined;
         const defaultNums = !hasInjectedSources
             ? []
-            : [
-                ...(lastToolSearch
-                    ? (WEB_SEARCH_INJECTION.MAX_RESULTS > 0 ? lastToolSearch.slice(0, WEB_SEARCH_INJECTION.MAX_RESULTS) : lastToolSearch).map((s) => String(s.n))
-                    : injectedNums),
-                ...toolSources.slice(lastSearchIdx + 1).flat().map((s) => String(s.n)),
-            ];
+            : readPageNums.length > 0
+                ? readPageNums
+                : [
+                    ...(lastToolSearch
+                        ? (WEB_SEARCH_INJECTION.MAX_RESULTS > 0 ? lastToolSearch.slice(0, WEB_SEARCH_INJECTION.MAX_RESULTS) : lastToolSearch).map((s) => String(s.n))
+                        : injectedNums),
+                    ...toolSources.slice(lastSearchIdx + 1).flat().map((s) => String(s.n)),
+                ];
         // 수집 목록에 없는 번호의 죽은 인용 마커 결정적 제거 — 저장 히스토리(반환값)가 대상.
         // 이미 스트리밍된 화면은 ws-chat-handler 의 done.cleanedContent 교체가 완료 시점에 정리.
         const stripRes = stripDeadCitationMarkers(finalContent, new Set(numToSource.keys()));
@@ -298,9 +306,11 @@ export function appendDeterministicBlocks(input: DeterministicAppendInput): stri
             }
         }
         if (!alreadyHasSources) {
-            // canonical 목록 첨부 — 인용된 번호가 있으면 그 소스만(정밀), 없으면 기본 목록(defaultNums).
-            // 번호는 인라인 인용과 일치하도록 원본 소스 번호를 유지한다 (재번호 시 [출처 3]↔목록 불일치).
-            const targetNums = citedNums.length > 0 ? citedNums : defaultNums;
+            // canonical 목록 첨부 — 인용된 번호가 있으면 그 소스 + 인용 안 한 읽은 페이지(정밀), 없으면 기본 목록(defaultNums).
+            // 번호는 인라인 인용과 일치하도록 원본 소스 번호를 유지한다 (재번호 시 [출처 3]↔목록 불일치·웹 칩 sources[n - 1] 불일치).
+            const targetNums = citedNums.length > 0
+                ? [...citedNums, ...readPageNums.filter((n) => !citedNums.includes(n))]
+                : defaultNums;
             const entries: string[] = [];
             const seen = new Set<string>();
             for (const n of targetNums) {
@@ -316,7 +326,7 @@ export function appendDeterministicBlocks(input: DeterministicAppendInput): stri
                 const block = `\n\n---\n\n**${srcLabel}**\n${entries.join('\n')}`;
                 onToken(block, undefined);
                 finalContent += block;
-                logger.info(`🔗 웹검색 출처 ${entries.length}개 자동 첨부 (서버 canonical${citedNums.length > 0 ? ', 인용 기반' : ''})`);
+                logger.info(`🔗 웹검색 출처 ${entries.length}개 자동 첨부 (서버 canonical${citedNums.length > 0 ? ', 인용 기반' : readPageNums.length > 0 ? ', 읽은 페이지' : ''}, 인용 ${citedNums.length}·읽은 페이지 ${readPageNums.length})`);
             }
         } else {
             // 모델이 목록 작성 금지 지시를 무시하고 섹션을 만든 경우 — 인용 번호별로 해당

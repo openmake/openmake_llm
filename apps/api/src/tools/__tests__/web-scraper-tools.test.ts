@@ -80,7 +80,7 @@ describe('web-scraper MCP tools', () => {
 
         const result = await webScrapeTool.handler({ url: 'https://example.com/a' }, context);
 
-        expect(result.sources).toEqual([{ n: 11, title: 'Sample Page', url: 'https://example.com/a', snippet: '# Sample Markdown...' }]);
+        expect(result.sources).toEqual([{ n: 11, title: 'Sample Page', url: 'https://example.com/a', snippet: '# Sample Markdown...', readPage: true }]);
         expect(result.content[0].text).toBe('[11] Sample Page\n   https://example.com/a\n\n**Sample Page** 스크래핑 완료\n\n# Sample Markdown');
         expect(context.sourceNumberBase).toBe(11);
     });
