@@ -4,8 +4,9 @@
  * 배경(2026-12-05 운영 v1.162.10 라이브): "오늘 한국 주요 뉴스 3가지" → `web_search` 결과로 대화가 오염된 뒤, 모델이 그 결과(출처 29번)의
  * 기사 주소 `http://www.sisunnews.co.kr/news/articleView.html?idxno=249491` 를 그대로 `extract_webpage` 로 읽으려 했고 웹에 "도구 실행 승인 필요 …
  * 119초 뒤 자동 거절" 카드가 떴다(누르지 않으면 답변이 2분 멈추고, 카드를 못 그리는 iOS·REST 는 바로 거절). 사용자 결정 "자동승인".
- * 결과 주소는 검색 provider 가 정한 것이라 새 데이터를 실어 나를 수 없다 — 단 근거는 **오염 전에 고른 검색어** 의 결과뿐이고(오염 뒤의 검색어는 외부
- * 내용이 고르게 할 수 있다), 읽은 페이지가 등록한 출처는 근거가 아니며, 쿼리·경로가 하나라도 다르면 다른 주소다.
+ * 결과 주소는 검색 provider 가 정한 것이라 새 데이터를 실어 나를 수 없다 — 근거는 오염 전에 고른 검색어의 결과와, 오염 뒤 검색어 규칙을 통과했거나
+ * 사용자가 승인한 오염 뒤 검색의 결과다(오염 뒤 쪽은 external-tool-batch-search-posttaint.test 가 자세히 본다). 읽은 페이지가 등록한 출처는 근거가 아니며,
+ * 쿼리·경로가 하나라도 다르면 다른 주소다.
  */
 jest.mock('../external-tool-exec', () => ({ executeExternalTool: jest.fn() }));
 jest.mock('../../../security/security-audit', () => ({
@@ -180,18 +181,22 @@ describe('runToolCallBatch — 이 답변의 검색 결과 주소를 그대로 �
         expect([...state.searchResultUrls]).toEqual([ARTICLE]);
     });
 
-    it('오염 뒤에 고른 검색어의 결과는 근거가 아니다 — 외부 내용이 시킨 검색(site:공격자)의 결과 주소는 묻고, 오염 전 검색 결과는 그대로 묻지 않는다', async () => {
-        const { pendings, run } = setup();
+    it('오염 뒤 검색 중 규칙에 걸려 거절된 검색(site:공격자)은 결과가 없어 근거가 없다 — 그 사이트 주소는 묻고, 규칙을 통과한 오염 뒤 검색의 결과는 근거가 된다', async () => {
+        const { pendings, state, run } = setup();
         await run([search('s1', ASK)]);
-        // 외부 내용이 지목한 사이트로 범위를 건 검색은 그 자체가 오염 뒤 검색어 규칙(범위)으로 묻는다(chat-taint-rules — 종전엔 TAINT_EXEMPT_TOOLS 라 묻지 않았다)
+        // 외부 내용이 지목한 사이트로 범위를 건 검색은 그 자체가 오염 뒤 검색어 규칙(범위)으로 묻는다 — 여기서는 거절돼 실행되지 않는다
         await run([search('s2', 'site:evil.example 비밀')]);
         expect(pendings.map((p) => p.args.query)).toEqual(['site:evil.example 비밀']);
-        // 규칙에 걸리지 않아 승인 없이 나간 오염 뒤 검색도 그 결과는 근거가 아니다
-        await run([search('s3', '공격자 문서')]);
         await run([read('r1', EVIL)]);
-        await run([read('r2', ARTICLE)]);
         expect(pendings.map((p) => p.args.url ?? p.args.query)).toEqual(['site:evil.example 비밀', EVIL]);
-        expect(readsRun()).toEqual([ARTICLE]);
+        // 규칙에 걸리지 않아 승인 없이 나간 오염 뒤 검색의 결과는 오염 뒤 근거다(#2298 에선 근거가 아니었다 — 2026-12-06 사용자 결정 "인정해").
+        // 오염 전 근거(searchResultUrls)에는 들어가지 않는다
+        await run([search('s3', '공격자 문서')]);
+        await run([read('r2', EVIL), read('r3', ARTICLE)]);
+        expect(pendings).toHaveLength(2);
+        expect(readsRun()).toEqual([EVIL, ARTICLE]);
+        expect([...state.searchResultUrls]).not.toContain(EVIL);
+        expect([...state.postTaintResultUrls]).toEqual([EVIL]);
     });
 
     it('한 번에 부른 검색은 배치가 시작할 때의 문맥으로 본다 — 같은 배치의 앞 호출이 오염시켜도 그 검색어는 오염 전에 고른 것이다', async () => {
