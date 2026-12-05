@@ -72,8 +72,22 @@ public enum DataURL {
         return Data(base64Encoded: String(dataURL[dataURL.index(after: comma)...]), options: .ignoreUnknownCharacters)
     }
 
+    /// 서버가 저장하는 형식(`utils/image-mime` `sniffRasterImageMime` 과 같은 판정) — PNG·JPEG·GIF·WEBP 만.
+    /// 그 밖(HEIC·AVIF·TIFF 등)은 nil — 서버가 메시지 이미지로 저장하지 않으므로(225) 앱이 JPEG 로 바꿔 보낸다.
+    public static func serverRasterMimeType(of data: Data) -> String? {
+        let bytes = [UInt8](data.prefix(12))
+        if bytes.starts(with: [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) { return "image/png" }
+        if bytes.starts(with: [0xFF, 0xD8, 0xFF]) { return "image/jpeg" }
+        if bytes.starts(with: Array("GIF87a".utf8)) || bytes.starts(with: Array("GIF89a".utf8)) { return "image/gif" }
+        if bytes.count >= 12, bytes[0..<4].elementsEqual("RIFF".utf8), bytes[8..<12].elementsEqual("WEBP".utf8) {
+            return "image/webp"
+        }
+        return nil
+    }
+
     /// magic bytes 기반 이미지 MIME 판별 (미지 포맷은 jpeg 폴백)
     public static func imageMimeType(of data: Data) -> String {
+        if let raster = serverRasterMimeType(of: data) { return raster }
         if data.starts(with: [0x89, 0x50, 0x4E, 0x47]) { return "image/png" }
         if data.starts(with: [0xFF, 0xD8]) { return "image/jpeg" }
         if data.starts(with: [0x47, 0x49, 0x46]) { return "image/gif" }
