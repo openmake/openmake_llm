@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.162.8](https://github.com/openmake/openmake_llm/compare/v1.162.7...v1.162.8) (2026-12-05)
+
+
+### 🐛 버그 수정
+
+* **chat:** 번호가 큰 인용도 칩이 되게 턴 출처 상한과 웹 번호 규칙을 고친다 ([005d512](https://github.com/openmake/openmake_llm/commit/005d51208724be4186cfd99de977f3889b458f25))
+* **ios:** 접힌 출처 목록이 세 자리 인용 번호도 인정한다 ([9fc1b5a](https://github.com/openmake/openmake_llm/commit/9fc1b5af90e86a85ecafaa9e2ac8554c0b2f76aa))
+
 ## [1.162.7](https://github.com/openmake/openmake_llm/compare/v1.162.6...v1.162.7) (2026-12-05)
 
 
