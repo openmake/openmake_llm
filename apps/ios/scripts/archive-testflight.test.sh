@@ -117,6 +117,9 @@ done
 IPHONE_ORIENT="$(grep -E '^[[:space:]]*INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = ' "$PBX")"
 eq "pbxproj → 설정마다 iPhone 방향 선언" "$(printf '%s\n' "$IPHONE_ORIENT" | grep -c .)" "$APP_CONFIGS"
 eq "pbxproj → iPhone 은 세로만(UIInterfaceOrientationPortrait 하나, 설정마다)" "$(printf '%s\n' "$IPHONE_ORIENT" | grep -cE '= "?UIInterfaceOrientationPortrait"?;$')" "$APP_CONFIGS"
+# 수출 규정 — OS 가 제공하는 면제 암호화(HTTPS·Keychain)만 쓴다고 선언해 업로드마다 묻지 않게 한다
+# (→ ITSAppUsesNonExemptEncryption = false). 암호화 코드를 새로 넣으면 이 선언이 여전히 맞는지 다시 판단한다.
+eq "pbxproj → 수출 규정 ITSAppUsesNonExemptEncryption = NO (설정마다)" "$(grep -cE '^[[:space:]]*INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;' "$PBX")" "$APP_CONFIGS"
 # 사유를 밝혀야 하는 API — 앱 코드가 UserDefaults(@AppStorage 포함)를 쓰면 개인정보 매니페스트에 사유가 있어야 한다
 # (없으면 App Store Connect 가 올린 빌드를 처리 단계에서 받지 않는다, ITMS-91053).
 if grep -rqE '@AppStorage|UserDefaults[.(]' --include='*.swift' "$HERE/../OpenMakeApp" "$HERE/../Packages/OpenMakeKit/Sources"; then
