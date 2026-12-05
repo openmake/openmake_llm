@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- 앱 개인정보 매니페스트 — App Store Connect 는 사유를 밝혀야 하는 API(required reason API)를 쓰는 앱에
+	     이 파일의 사유 선언을 요구한다. 앱 폴더는 동기화 그룹이라 이 파일이 그대로 앱 번들에 복사된다.
+	     추적(광고 식별자·추적 도메인)은 쓰지 않는다. -->
+	<key>NSPrivacyTracking</key>
+	<false/>
+	<key>NSPrivacyTrackingDomains</key>
+	<array/>
+	<key>NSPrivacyAccessedAPITypes</key>
+	<array>
+		<!-- UserDefaults: 비교 화면(CompareView)의 @AppStorage 가 고른 모델·옵션을 이 앱 안에서만 기억한다
+		     (CA92.1 — 앱 자신만 읽고 쓰는 값, 앱 그룹 공유 없음). -->
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryUserDefaults</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>CA92.1</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>
