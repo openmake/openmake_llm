@@ -2,8 +2,8 @@
  * 채팅 서브에이전트(delegate_expert·spawn_agents)의 페이지 읽기 완화 — 부모 채팅 루프와 같은 두 규칙(chat-taint-rules)을 같은 함수로 적용한다.
  * 오염 뒤 검색어 규칙(범위·모양·길이·횟수)도 같은 함수이며, 오염 뒤 검색 수는 부모와 같은 객체를 센다(답변 합계).
  *  ① 부모 턴의 사용자가 이 메시지에 적은 주소(그 아래)를 읽는 것(#2293) — 부모 모델이 서브에게 써 준 과제 글의 주소는 근거가 아니다.
- *  ② 이 답변에서 오염 전에 고른 검색어의 결과 주소와 정확히 같은 주소를 읽는 것(#2298) — 근거는 부모가 넘긴 사본 + 서브가 오염되지 않은
- *     배치에서 한 검색의 결과. 부모가 오염된 뒤 띄운 서브는 처음부터 오염이라 자신의 검색은 근거가 되지 않는다.
+ *  ② 이 답변의 검색 결과 주소와 정확히 같은 주소를 읽는 것(#2298) — 근거는 부모가 넘긴 사본 + 서브 자신의 검색 결과. 서브가 오염된 뒤 한 검색은
+ *     검색어 규칙을 통과했을 때만 오염 뒤 근거가 된다(오염 뒤 쪽은 subagent-chat-taint-posttaint.test 가 자세히 본다).
  * 서브에는 승인 창이 없어 "묻는다" 는 기다리지 않고 거절한다(무인 거절 감사). 도구 실행은 실제 runTool(task-steps)을 거친다 — 출처 전달까지 본다.
  */
 const executeTool = jest.fn();
@@ -144,11 +144,13 @@ describe('채팅 서브 — 오염 전 검색 결과 주소 그대로 읽기(#22
         for (const id of ['q', 'w', 'e']) expect(msgs[id]).toMatch(/^Error:.*extract_webpage/);
     });
 
-    it('부모가 오염된 뒤 띄운 서브: 자기 검색 결과는 근거가 아니다 — 그 결과 주소를 읽으려 하면 거절한다', async () => {
-        const { results } = run({ inherited: true, turns: [[search('s1', '오늘 주요 뉴스')], [read('r1', ARTICLE)]] });
+    it('부모가 오염된 뒤 띄운 서브: 검색어 규칙을 통과한 자기 검색의 결과는 오염 뒤 근거다 — 그 결과 주소를 그대로 읽는다(#2298 에선 거절이었다)', async () => {
+        const budget = { used: 0 };
+        const { results } = run({ inherited: true, budget, turns: [[search('s1', '오늘 주요 뉴스')], [read('r1', ARTICLE)]] });
         const msgs = await results();
-        expect(executeTool.mock.calls.map((c) => c[0])).toEqual(['web_search']);
-        expect(msgs.r1).toMatch(/^Error:.*extract_webpage/);
+        expect(executeTool.mock.calls.map((c) => c[0])).toEqual(['web_search', 'extract_webpage']);
+        expect(msgs.r1).toContain('page');
+        expect(budget).toEqual({ used: 1, postTaintResultReads: 1 }); // 오염 뒤 검색 1번·오염 뒤 결과 읽기 1번 — 부모와 같은 객체
     });
 });
 

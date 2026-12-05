@@ -35,7 +35,7 @@ import { requiresApproval, stripApprovalGatedTools } from '../task-sandbox/appro
 import { floorDeniedUnderPolicy } from '../task-sandbox/approval-floor';
 import { hasChatApprovalChannel, rejectWithoutApprovalChannel, requestChatApproval, resolveChatApprovalPolicy } from './chat-approval';
 import { wroteAddressOf } from './install-intent';
-import { batchTaintJudge, noteSearchResultUrls, type TaintedQueryBudget, type TaintedQueryRule } from './chat-taint-rules';
+import { batchTaintJudge, notePostTaintResultUrls, noteSearchResultUrls, type TaintedQueryBudget, type TaintedQueryRule } from './chat-taint-rules';
 import { getChatApprovalDeniedResult } from '../../prompts/chat-approval';
 import { createLogger } from '../../utils/logger';
 
@@ -91,7 +91,13 @@ interface ToolBatchState {
      * 오염 문맥이어도 이 주소를 그대로 읽는 페이지 읽기는 taint 로 묻지 않는다(chat-taint-rules.readsSearchResultUrl).
      */
     searchResultUrls: Set<string>;
-    /** 이 답변에서 승인 없이 나간 오염 뒤 검색 수(chat-taint-rules 의 횟수 상한) — 이 답변에서 띄운 서브에이전트도 같은 객체를 센다. */
+    /**
+     * 이 답변의 **오염 뒤 검색** 중 근거가 되는 것(오염 뒤 검색어 규칙을 통과해 승인 없이 나갔거나 사용자가 카드에서 승인한 검색 —
+     * chat-taint-rules `batchTaintJudge().resultBasis`)의 결과 주소(`exactUrlKey`). 위 오염 전 근거와 따로 둔다 — 오염 뒤 검색어 범위 판정의 "아는 호스트"
+     * 가 되지 않고, 이 근거로만 묻지 않는 읽기는 한 답변에서 상한까지만이다(CHAT_TOOL_APPROVAL.SEARCH_RESULT_POSTTAINT).
+     */
+    postTaintResultUrls: Set<string>;
+    /** 이 답변에서 승인 없이 나간 오염 뒤 검색 수·읽기 수(chat-taint-rules 의 횟수 상한) — 이 답변에서 띄운 서브에이전트도 같은 객체를 센다. */
     taintedQueries: TaintedQueryBudget;
     /** 승인 대기로 흐른 시간 누적(ms, W3 S3) — 사람이 결정하는 시간이라 도구 루프 wall-clock 예산·도구 시간(toolMs)에서 뺀다. */
     approvalWaitMs: number;
@@ -117,6 +123,7 @@ export function createToolBatchState(said = ''): ToolBatchState {
         said,
         installPlaces: new Set(),
         searchResultUrls: new Set(),
+        postTaintResultUrls: new Set(),
         taintedQueries: { used: 0 },
         approvalWaitMs: 0,
         approvalUnanswered: false,
@@ -161,6 +168,8 @@ async function gateChatToolCall(p: {
     state: ToolBatchState;
     /** 오염 뒤 검색어 규칙에 걸린 이유 — 사람이 결정하지 않은 거절이면 고칠 곳을 알려 주는 문구를 쓴다(prompts/chat-approval). */
     queryRule?: TaintedQueryRule;
+    /** 승인 대상이었고 승인(사람의 결정·대화 자동승인·이어받은 승인)으로 끝났을 때 — 오염 뒤 검색의 결과를 근거로 남길지 정한다. */
+    onApproved?: () => void;
 }): Promise<string | null> {
     const { deps, req, tc, policy, userId } = p;
     const args = tc.args as Record<string, unknown>;
@@ -199,7 +208,11 @@ async function gateChatToolCall(p: {
     if (approvalId) {
         notifySafely('결정', () => deps.chatApprovalDecidedCallback?.({ approvalId, decision: r.decision, ...(r.reason ? { reason: r.reason } : {}) }));
     }
-    return r.decision === 'approved' ? null : getChatApprovalDeniedResult(tc.name, r.reason, p.langCode, p.queryRule);
+    if (r.decision === 'approved') {
+        p.onApproved?.();
+        return null;
+    }
+    return getChatApprovalDeniedResult(tc.name, r.reason, p.langCode, p.queryRule);
 }
 
 /**
@@ -240,8 +253,8 @@ export async function runToolCallBatch(params: {
     // 결과를 보고 정해진 것이 아니라 배치가 시작할 때의 문맥으로 본다. 어느 쪽이든 이 도구는 확인할 계획만 만든다(설치는 사람이 확인 화면에서
     // 누를 때 된다 — tools/install-tool).
     // 페이지 읽기도 같은 생각이다 — 사용자가 이 메시지에 적은 주소(그 아래 페이지)를 읽는 것은 외부 내용을 보고 고른 곳이 아니고,
-    // 오염 전에 고른 검색어의 결과 주소를 그대로 읽는 것은 주소를 provider 가 정했다. 이 두 완화와 예외 도구 판정은 채팅 서브에이전트와
-    // 같은 함수다(chat-taint-rules.batchTaintJudge).
+    // 이 답변의 검색 결과 주소를 그대로 읽는 것은 주소를 provider 가 정했다(오염 전 검색, 그리고 검색어 규칙을 통과했거나 사용자가 승인한 오염 뒤 검색 —
+    // 오염 뒤 결과로만 묻지 않는 읽기는 답변당 상한). 이 완화들과 예외 도구 판정은 채팅 서브에이전트와 같은 함수다(chat-taint-rules.batchTaintJudge).
     // 예외 도구인 검색도 오염된 뒤의 배치에서 고른 검색어가 범위·모양·길이·횟수 규칙에 걸리면 묻는다(chat-taint-rules.planTaintedQueries — 배치 시작 문맥).
     const taintedAtStart = state.tainted;
     const judge = batchTaintJudge(toolCalls, { taintedAtStart, ctx: state, budget: state.taintedQueries });
@@ -255,21 +268,27 @@ export async function runToolCallBatch(params: {
     // 위임 경계의 오염 문맥 — 서브는 지금의 taint 를 물려받고, 외부 결과를 받으면 부모에 알려 다음 부모 호출도 오염 문맥으로 판정한다
     // (spawn_agents 는 제어 등급이라 이름만으로는 외부 결과를 알 수 없다). 판정 규칙은 같은 TAINT_ENABLED·예외 도구·requiresApproval·chat-taint-rules.
     // 페이지 읽기 완화의 근거도 넘긴다 — 사용자가 적은 주소는 이 턴의 사용자 원문(부모 모델이 쓴 과제 글이 아니다), 검색 결과 주소는 지금까지
-    // 오염 전에 모은 것의 사본(부모가 직접 읽어도 묻지 않는 주소라 서브에게 넓어지는 것이 없다). 오염 뒤 검색 수는 부모와 같은 객체를 센다(답변 합계 상한).
+    // 모은 것의 사본(오염 전·오염 뒤 따로 — 부모가 직접 읽어도 묻지 않는 주소라 서브에게 넓어지는 것이 없다). 오염 뒤 검색 수·오염 뒤 결과 읽기 수는
+    // 부모와 같은 객체를 센다(답변 합계 상한).
     const subagentTaint = () => ({
         inherited: state.tainted,
         onExternalOutput: () => { state.tainted = true; },
         said: state.said,
         searchResultUrls: new Set(state.searchResultUrls),
+        postTaintResultUrls: new Set(state.postTaintResultUrls),
         taintedQueries: state.taintedQueries,
     });
-    // 도구 실행 — 출처는 호출마다 따로 받아 턴 출처(state.toolSources)에 쌓는다. 검색 도구의 결과 주소는 검색어를 오염 전에 골랐을 때만
-    // 근거 주소로 남긴다: 한 번에 부른 호출들은 배치가 시작할 때의 문맥을 보고 정해졌다(taintedAtStart). 오염 뒤의 검색어는 외부 내용이 고르게 할 수 있다.
+    // 도구 실행 — 출처는 호출마다 따로 받아 턴 출처(state.toolSources)에 쌓는다. 검색 도구의 결과 주소는 근거 주소로 남긴다: 배치가 시작할 때
+    // 오염되지 않았으면 오염 전 근거(한 번에 부른 호출들은 배치 시작 문맥을 보고 정해졌다 — taintedAtStart), 오염돼 있었으면 검색어 규칙을 통과해
+    // 승인 없이 나갔거나 사용자가 승인한 검색만 오염 뒤 근거(judge.resultBasis). 규칙에 걸린 채 나간 검색어는 외부 내용이 결과를 가리키게 할 수 있다.
+    const approvedByUser = new Set<ExternalToolCall>();
     const runTool = async (tc: ExternalToolCall): Promise<string> => {
         const sources: SearchSourceRef[][] = [];
         const text = await executeExternalTool(deps, tc.name, tc.args as Record<string, unknown>, sources, req.abortSignal, state.answers);
         state.toolSources.push(...sources);
-        if (!taintedAtStart && CHAT_TOOL_APPROVAL.SEARCH_RESULT_TOOLS.has(tc.name)) noteSearchResultUrls(state, sources.flat());
+        const basis = judge.resultBasis(tc, approvedByUser.has(tc));
+        if (basis === 'pre') noteSearchResultUrls(state, sources.flat());
+        else if (basis === 'post') notePostTaintResultUrls(state, sources.flat());
         return text;
     };
 
@@ -298,6 +317,7 @@ export async function runToolCallBatch(params: {
             : await gateChatToolCall({
                 deps, req, tc, policy, taintedContext: taintedFor(tc), hasChannel, userId,
                 langCode: ctx.resolvedLanguage || req.userLanguagePreference, state, queryRule: judge.queryRule(tc),
+                onApproved: () => { approvedByUser.add(tc); },
             });
         if (denied === null && skipIfAborted(tc)) continue; // 승인 대기 중 중단 — 승인이 났어도 실행하지 않는다(거절이면 그 문구를 그대로 쓴다)
         if (denied !== null) {
