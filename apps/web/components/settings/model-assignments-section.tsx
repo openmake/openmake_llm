@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Cpu, Loader2, RotateCcw, Save } from "lucide-react";
 import {
   Card,
@@ -23,6 +23,8 @@ import type {
 import { ApiClient } from "@/lib/api-client";
 import { fetchModels, type ModelEntry } from "@/lib/models-api";
 import { useAppStore } from "@/lib/store";
+import { cn } from "@/lib/utils";
+import { toBcp47 } from "@/i18n/config";
 import {
   DEFAULT_VALUE,
   EMBED_SLOT_ID,
@@ -42,6 +44,9 @@ import {
  */
 export function ModelAssignmentsSection({ scope }: { scope: "user" | "global" }) {
   const t = useTranslations("modelAssignments");
+  // "{time} 저장됨" 은 설정 화면의 저장 시각 문구를 같이 쓴다
+  const tSettings = useTranslations("settings");
+  const bcp47 = toBcp47(useLocale());
   const base =
     scope === "global"
       ? "/api/admin/model-assignments"
@@ -70,6 +75,9 @@ export function ModelAssignmentsSection({ scope }: { scope: "user" | "global" })
   // 그동안 고른 값을 보여 준다(옛 값으로 되돌아가면 "선택이 안 되는" 것처럼 보였다).
   const [pending, setPending] = useState<Record<string, string>>({});
   const [slotErrors, setSlotErrors] = useState<Record<string, string>>({});
+  // 슬롯별 마지막 저장 성공 시각 — 고르면 바로 저장돼 저장 버튼이 없으므로 그 줄에 "저장됨" 을 남긴다.
+  // 다음 저장을 시작하면 지우고(저장 중 문구로 바뀐다), 성공하면 새 시각, 실패하면 사유만 남는다.
+  const [savedAt, setSavedAt] = useState<Record<string, string>>({});
   const error = query.error ? (query.error instanceof Error ? query.error.message : t("loadError")) : null;
   // 슬롯별 params 초안 — 사용자가 고친 값만 둔다(보여 줄 값 = 초안 ?? 서버 값). 배경 다시 읽기가 입력을 날리지 않고,
   // 저장 성공 뒤 그 슬롯의 초안만 지운다.
@@ -93,6 +101,7 @@ export function ModelAssignmentsSection({ scope }: { scope: "user" | "global" })
   async function assign(slot: ModelSlotInfo, fullId: string) {
     setPending((p) => ({ ...p, [slot.id]: fullId }));
     setSlotErrors((prev) => omitKey(prev, slot.id));
+    setSavedAt((prev) => omitKey(prev, slot.id));
     try {
       if (fullId === DEFAULT_VALUE) {
         if (assignments.has(slot.id)) await ApiClient.del(`${base}/${slot.id}`);
@@ -109,6 +118,8 @@ export function ModelAssignmentsSection({ scope }: { scope: "user" | "global" })
       if (!refetched.isError) {
         setParamDrafts((d) => omitKey(d, slot.id));
       }
+      // 저장은 끝났다 — 다시 읽기가 실패해도 저장 자체는 성공이다
+      setSavedAt((prev) => ({ ...prev, [slot.id]: new Date().toLocaleTimeString(bcp47) }));
     } catch (e) {
       const message = e instanceof Error ? e.message : t("saveFailed");
       setSlotErrors((prev) => ({ ...prev, [slot.id]: message }));
@@ -137,6 +148,7 @@ export function ModelAssignmentsSection({ scope }: { scope: "user" | "global" })
         <p className="mt-1 text-xs text-muted">
           {t(scope === "global" ? "descriptionGlobal" : "description")}
         </p>
+        <p className="mt-0.5 text-xs text-muted">{t("autoSaveNote")}</p>
         <p className="mt-0.5 text-xs text-muted">{t("externalNote")}</p>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -174,6 +186,9 @@ export function ModelAssignmentsSection({ scope }: { scope: "user" | "global" })
                       saved={toStringMap(assignments.get(slot.id)?.params ?? {})}
                       pending={pending[slot.id]}
                       saveError={slotErrors[slot.id]}
+                      savedLabel={
+                        savedAt[slot.id] ? tSettings("savedAt", { time: savedAt[slot.id] }) : undefined
+                      }
                       onAssign={(fullId) => void assign(slot, fullId)}
                       onParamChange={(key, v) => setParam(slot.id, key, v)}
                       onParamApply={() =>
@@ -233,6 +248,7 @@ function SlotRow({
   saved,
   pending,
   saveError,
+  savedLabel,
   onAssign,
   onParamChange,
   onParamApply,
@@ -248,6 +264,8 @@ function SlotRow({
   /** 저장 중이면 고른 값 — 이 슬롯만 잠근다 */
   pending: string | undefined;
   saveError: string | undefined;
+  /** 마지막 저장 성공 문구("{time} 저장됨") — 없으면 표시하지 않는다 */
+  savedLabel: string | undefined;
   onAssign: (fullId: string) => void;
   onParamChange: (key: string, value: string) => void;
   onParamApply: () => void;
@@ -281,9 +299,13 @@ function SlotRow({
         </div>
         <p className="text-xs text-muted">{t(`slots.${key}.description`)}</p>
         <EffectiveLine eff={eff} t={t} />
-        {busy && (
-          <p className="text-xs text-muted" role="status">
-            {t(pending === DEFAULT_VALUE || pending.startsWith(LOCAL_MODEL_PREFIX) ? "saving" : "checkingModel")}
+        {/* 저장 중 → 저장됨 이 한 요소에서 바뀌어 화면 읽기 프로그램이 바뀐 문구를 읽는다.
+            고친 params 를 아직 적용하지 않았으면 "저장됨" 을 내린다(입력한 값이 저장된 것처럼 보이지 않게). */}
+        {(busy || (savedLabel && !dirty)) && (
+          <p className={cn("text-xs", busy ? "text-muted" : "text-success")} role="status">
+            {busy
+              ? t(pending === DEFAULT_VALUE || pending.startsWith(LOCAL_MODEL_PREFIX) ? "saving" : "checkingModel")
+              : savedLabel}
           </p>
         )}
         {saveError && (
