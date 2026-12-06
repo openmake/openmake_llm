@@ -35,6 +35,7 @@ import { fetchModels } from "@/lib/models-api";
 import { isFallbackStatus } from "@/lib/default-model-sync";
 import { cn } from "@/lib/utils";
 import { LOCALE_COOKIE, LOCALE_COOKIE_MAX_AGE, isLocale, toBcp47 } from "@/i18n/config";
+import { SETTINGS_SAVED_BAR_LINGER_MS } from "@/lib/constants/ui-limits";
 import { ModelPicker } from "@/components/model-picker";
 import { MemorySection } from "@/components/settings/memory-section";
 import { OrganizationSection } from "@/components/settings/organization-section";
@@ -67,6 +68,13 @@ type Preferences = { defaultModel: string; responseStyle: ChatStyle; saveHistory
 type SavedPreferences = { userId: string; value: Preferences };
 type SavedInstructions = { userId: string; value: string };
 type SaveFeedback = { saving: boolean; error?: boolean; time?: string };
+
+/** 저장 막대를 쓰는 탭 → 그 탭이 저장하는 범위. 목록에 없는 탭(일반·알림·보안·add-on)은 막대가 없다. */
+const TAB_SAVE_SCOPE: Partial<Record<string, SettingsScope>> = {
+  model: "model",
+  memory: "memory",
+  privacy: "privacy",
+};
 
 const THEMES = [
   { value: "system", labelKey: "themes.system" },
@@ -289,6 +297,14 @@ export default function SettingsPage() {
   const [preferencesError, setPreferencesError] = useState(false);
   const [instructionsError, setInstructionsError] = useState(false);
   const [feedback, setFeedback] = useState<Partial<Record<SettingsScope, SaveFeedback>>>({});
+  // 저장 막대에서 저장한 직후 그 막대에 "저장됨" 을 잠시 남긴다 — 바로 사라지면 저장됐는지 보이지 않는다.
+  // 저장마다 새 객체라 연달아 저장해도 남기는 시간이 다시 시작된다.
+  const [savedFlash, setSavedFlash] = useState<{ scope: SettingsScope } | null>(null);
+  useEffect(() => {
+    if (!savedFlash) return;
+    const id = setTimeout(() => setSavedFlash(null), SETTINGS_SAVED_BAR_LINGER_MS);
+    return () => clearTimeout(id);
+  }, [savedFlash]);
   const prefs = savedPreferences?.userId === currentUserIdForModels ? savedPreferences.value : null;
   const instructions = savedInstructions?.userId === currentUserIdForModels ? savedInstructions.value : null;
   const [exporting, setExporting] = useState(false);
@@ -415,6 +431,7 @@ export default function SettingsPage() {
     setPreferencesError(false);
     setInstructionsError(false);
     setFeedback({});
+    setSavedFlash(null);
     if (!currentUserIdForModels) return;
     const userId = currentUserIdForModels;
     const controller = new AbortController();
@@ -514,19 +531,64 @@ export default function SettingsPage() {
       ...state,
       [scope]: { saving: false, error, time: error ? undefined : new Date().toLocaleTimeString(bcp47) },
     }));
+    if (!error) setSavedFlash({ scope });
   }
 
-  function saveControls(scope: SettingsScope) {
+  function isChanged(scope: SettingsScope): boolean {
+    return Object.keys(patches[scope]).length > 0 || (scope === "model" && instructionChanged);
+  }
+
+  /** 저장 막대를 띄우는가 — 저장할 변경이 있거나, 저장 중이거나, 막대에서 방금 저장했을 때. */
+  function saveBarShown(scope: SettingsScope): boolean {
+    return isChanged(scope) || Boolean(feedback[scope]?.saving) || savedFlash?.scope === scope;
+  }
+
+  /**
+   * 카드 안의 저장 상태 — 불러오기 실패와, 막대가 내려간 뒤의 지난 저장 결과(시각·실패).
+   * 저장 버튼은 저장할 변경이 생기면 뜨는 저장 막대(saveBar)에 있다 — 종전엔 이 자리(카드 맨 아래)의 버튼이
+   * 아래 카드들 사이에 묻혀, 모델을 바꾼 뒤 저장 버튼을 찾지 못했다(2026-12-07 신고).
+   */
+  function saveStatus(scope: SettingsScope) {
     if (!currentUserIdForModels) return null;
     const status = feedback[scope];
-    const changed = Object.keys(patches[scope]).length > 0 || (scope === "model" && instructionChanged);
+    const loadFailed = preferencesError || (scope === "model" && instructionsError);
+    const past = !saveBarShown(scope) && Boolean(status?.error || status?.time);
+    if (!loadFailed && !past) return null;
     return (
       <div className="flex flex-wrap items-center justify-end gap-3 py-4">
-        {(preferencesError || (scope === "model" && instructionsError)) && (
+        {loadFailed && (
           <span role="alert" className="text-xs text-danger">{tSettings("loadFailedSaveBlocked")}</span>
         )}
+        {past && status?.error && <span role="alert" className="text-xs text-danger">{tSettings("saveFailed")}</span>}
+        {past && status?.time && <span role="status" className="text-xs text-muted">{tSettings("savedAt", { time: status.time })}</span>}
+      </div>
+    );
+  }
+
+  /**
+   * 저장 막대 — 저장할 변경이 생기면 설정 화면 스크롤 영역(PageBody) 아래에 붙어 스크롤 위치와 무관하게 보인다.
+   * 오른쪽 열의 마지막 자식이어야 한다: 카드(overflow-hidden) 안에 두면 카드가 sticky 의 기준이 돼 붙지 않는다.
+   * sticky 는 스크롤 영역의 안쪽 여백(p-6)만큼 위에서 멈추므로 -bottom-3 으로 아래 틈을 줄인다.
+   * 상태 문구(role=status)는 막대가 떠 있는 동안 한 요소로 남아 바뀐 내용만 읽힌다.
+   */
+  function saveBar(scope: SettingsScope) {
+    if (!currentUserIdForModels || !saveBarShown(scope)) return null;
+    const status = feedback[scope];
+    const changed = isChanged(scope);
+    const message = status?.saving
+      ? tSettings("saving")
+      : changed
+        ? tSettings("unsavedChanges")
+        : status?.time
+          ? tSettings("savedAt", { time: status.time })
+          : "";
+    return (
+      <div
+        data-testid="settings-save-bar"
+        className="sticky -bottom-3 z-10 flex flex-wrap items-center justify-end gap-x-3 gap-y-2 rounded-lg border border-border bg-surface px-4 py-3 shadow-2"
+      >
+        <p role="status" className="min-w-0 flex-1 text-sm text-fg-2">{message}</p>
         {status?.error && <span role="alert" className="text-xs text-danger">{tSettings("saveFailed")}</span>}
-        {status?.time && <span role="status" className="text-xs text-muted">{tSettings("savedAt", { time: status.time })}</span>}
         <Button onClick={() => void handleSave(scope)} disabled={status?.saving || !changed}>
           {status?.saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
           {tSettings("saveButton")}
@@ -534,6 +596,8 @@ export default function SettingsPage() {
       </div>
     );
   }
+
+  const saveScope = TAB_SAVE_SCOPE[activeTab];
 
   async function handleExport() {
     if (exporting) return;
@@ -786,7 +850,7 @@ export default function SettingsPage() {
                       })}
                     </p>
                   </div>
-                  {saveControls("model")}
+                  {saveStatus("model")}
                 </CardContent>
               </Card>
               <ProviderKeysSection />
@@ -854,7 +918,7 @@ export default function SettingsPage() {
                       onChange={setMemoryLearning}
                     />
                   </FieldRow>
-                    {saveControls("memory")}
+                    {saveStatus("memory")}
                   </CardContent>
                 </Card>
                 <MemorySection />
@@ -913,7 +977,7 @@ export default function SettingsPage() {
                   {consents.length > 0 && (
                     <p className="pb-3 pt-1 text-xs text-muted">{tSettings("consent.note")}</p>
                   )}
-                  {saveControls("privacy")}
+                  {saveStatus("privacy")}
                 </CardContent>
               </Card>
             )}
@@ -976,6 +1040,9 @@ export default function SettingsPage() {
                 </CardContent>
               </Card>
             )}
+
+            {/* 열의 마지막 자식 — 카드 밖이라야 스크롤 영역 아래에 붙는다(saveBar 주석) */}
+            {saveScope && saveBar(saveScope)}
           </div>
       </PageBody>
     </>
