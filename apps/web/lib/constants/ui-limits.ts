@@ -16,6 +16,9 @@ export const SHARE_LINK_COPY_RESET_MS = 1600;
 /** 스티어링 입력 "전송됨" 표시 리셋 대기(ms). */
 export const STEERING_SENT_RESET_MS = 2500;
 
+/** 설정 화면 저장 막대 — 저장한 뒤 막대에 "저장됨" 을 남겨 두는 시간(ms). 그 뒤엔 카드 안의 저장 시각 표시로 돌아간다. */
+export const SETTINGS_SAVED_BAR_LINGER_MS = 2500;
+
 /** 슬래시 명령 자동완성 debounce(ms). */
 export const SLASH_COMMAND_DEBOUNCE_MS = 150;
 
