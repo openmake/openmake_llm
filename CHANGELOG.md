@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.163.0](https://github.com/openmake/openmake_llm/compare/v1.162.13...v1.163.0) (2026-12-05)
+
+
+### ✨ 기능
+
+* **web:** 자동 위임한 에이전트 작업 카드에 위임 표시와 "채팅으로 다시 보내기"를 넣는다 ([34ea986](https://github.com/openmake/openmake_llm/commit/34ea986afb4a0fbd1975c3ba620195cebc621533))
+
+
+### 🐛 버그 수정
+
+* **chat-approval:** 오염 뒤 검색의 결과 주소도 그대로 읽을 때는 묻지 않는다 ([ec2cfce](https://github.com/openmake/openmake_llm/commit/ec2cfcef1c58c8b9eb4327a329a88306ef012668))
+* **skills:** 설치한 스킬의 확장자 없는 스크립트가 에이전트 작업에서 실행되게 한다 ([09aa0e8](https://github.com/openmake/openmake_llm/commit/09aa0e89d9dab3ecd76faecf9c5c382fc8a4e5b1))
+* **web:** 조사형 보고서 자동 위임의 낱말 일치를 좁힌다 ([0c0fba0](https://github.com/openmake/openmake_llm/commit/0c0fba07232b42e0552e98e42a149792ba0787fa))
+
 ## [1.162.13](https://github.com/openmake/openmake_llm/compare/v1.162.12...v1.162.13) (2026-12-05)
 
 
