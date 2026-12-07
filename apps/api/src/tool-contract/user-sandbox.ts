@@ -110,11 +110,16 @@ export class UserSandbox {
         return true;
     }
 
-    /** resolvedPath 의 존재하는 가장 깊은 조상을 realpath 로 풀어 userRoot(realpath) 안에 있는지 */
+    /**
+     * resolvedPath 의 존재하는 가장 깊은 조상을 realpath 로 풀어 userRoot(realpath) 안에 있는지.
+     * ⚠️ realpath 는 커널(realpath(3)) 판인 `.native` 로 — JS 판 `fs.realpathSync` 는 Node 26.14 이전에 링크 대상 속
+     * `..` 를 글자로 먼저 접어, 링크 대상에 `..` 가 든 심링크 사슬을 커널과 다른 폴더로 풀고 루트 밖 경로를 통과시켰다.
+     * 판정 뒤에는 풀지 않은 경로를 그대로 쓰므로 판정이 서버 Node 판에 기대면 안 된다(브리지 코어 safeFrom 과 같은 부류, 2026-12-08).
+     */
     private static realPathStaysInside(resolvedPath: string, userRoot: string): boolean {
         let rootReal: string;
         try {
-            rootReal = fs.existsSync(userRoot) ? fs.realpathSync(userRoot) : userRoot;
+            rootReal = fs.existsSync(userRoot) ? fs.realpathSync.native(userRoot) : userRoot;
         } catch {
             return false;
         }
@@ -131,7 +136,7 @@ export class UserSandbox {
         }
         let real: string;
         try {
-            real = fs.realpathSync(probe);
+            real = fs.realpathSync.native(probe);
         } catch {
             return false;
         }
