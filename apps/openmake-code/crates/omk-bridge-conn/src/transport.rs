@@ -66,6 +66,9 @@ pub fn ws_target(ws_url: &str) -> Option<WsTarget> {
 /// (macOS: Security.framework — Keychain 에 넣은 사설 CA·신뢰 설정을 따른다). 검증을 끄는 설정은 두지 않는다.
 pub fn tls_config() -> Result<Arc<rustls::ClientConfig>, String> {
     use rustls_platform_verifier::BuilderVerifierExt;
+    // rustls 0.23.48 이 ring 제공자를 deprecated 로 표시했다(양자 내성 키 교환 미지원). ring 을 얻는 다른 공개 경로는
+    // 전역 기본 제공자 설치뿐이라 이 호출만 허용하고 ring 을 유지한다 — aws-lc-rs 전환은 C 빌드·라이선스 검토가 따로 필요하다.
+    #[allow(deprecated)]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let cfg = rustls::ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
