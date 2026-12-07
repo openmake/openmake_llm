@@ -1871,8 +1871,7 @@
         "open": "Blocked",
         "half_open": "Probing",
         "reset": "Reset",
-        "enabled": "Circuit on ({n} failures)",
-        "disabled": "Circuit off"
+        "enabled": "Circuit on ({n} failures)"
       }
     },
     "workflow": {

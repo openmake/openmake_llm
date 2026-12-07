@@ -60,11 +60,9 @@ export const AGENT_DELEGATION = {
      * 핸드오프 봉투(하네스 v1.1 로드맵 P1 "핸드오프 계약 표준화") — 서브에이전트(spawn_agents·delegate) 결과마다
      * 실행 id·증거(실제 도구 호출과 거절 수, 도구 결과에서 본 출처 URL)·결과 포인터(전문 sha256·글자 수)·정책 맥락(승인 정책·
      * 받은 도구 수·도구 없음 사유)·형식 검증 판정을 한 묶음으로 만든다. 부모 모델에는 태스크 머리말 아래 한 줄로,
-     * 활동 기록(agent_task_subagent_steps)에는 step_type='handoff' JSON 으로 남긴다.
-     * 기본 꺼짐(opt-in) — 켜면 부모 결과가 태스크당 한 줄 늘어난다. AGENT_DELEGATION_HANDOFF_ENVELOPE=true
-     */
-    HANDOFF_ENVELOPE_ENABLED: process.env.AGENT_DELEGATION_HANDOFF_ENVELOPE === 'true',
-    /** 봉투에 싣는 출처 URL 수 상한(부모에게 가는 줄에는 개수만, 활동 기록에는 목록). AGENT_DELEGATION_HANDOFF_MAX_SOURCES */
+     * 활동 기록(agent_task_subagent_steps)에는 step_type='handoff' JSON 으로 남긴다. 늘 켜져 있다(부모 결과가 태스크당 한 줄 늘어난다).
+     *
+     * 봉투에 싣는 출처 URL 수 상한(부모에게 가는 줄에는 개수만, 활동 기록에는 목록). AGENT_DELEGATION_HANDOFF_MAX_SOURCES */
     HANDOFF_MAX_SOURCES: num(process.env.AGENT_DELEGATION_HANDOFF_MAX_SOURCES, 10),
 } as const;
 

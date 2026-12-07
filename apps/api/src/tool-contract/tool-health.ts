@@ -64,7 +64,7 @@ function evictIfNeeded(): void {
  * (한 번의 실제 호출로 복구 여부를 판정 — 그 결과는 recordToolResult 가 받는다).
  */
 export function isToolCircuitOpen(tool: string): boolean {
-    if (!TOOL_CIRCUIT.ENABLED || !inScope(tool)) return false;
+    if (!inScope(tool)) return false;
     const e = entries.get(tool);
     if (!e || e.state === 'closed') return false;
 
@@ -83,7 +83,7 @@ export function isToolCircuitOpen(tool: string): boolean {
  * 도구 고장이 아닌 실패로 정상 도구를 차단하는 것이 이 기능의 최악 실패 모드다.
  */
 export function recordToolResult(tool: string, ok: boolean, category?: string): void {
-    if (!TOOL_CIRCUIT.ENABLED || !inScope(tool)) return;
+    if (!inScope(tool)) return;
     const now = Date.now();
 
     if (ok) {

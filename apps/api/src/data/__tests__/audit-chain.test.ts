@@ -74,7 +74,7 @@ describe('감사 해시 체인 — 기록', () => {
         expect(t.rows[2].prev_hash).toBe(t.rows[1].row_hash);
     });
 
-    it('체인을 끄면(기본) 종전 INSERT 1회 — 잠금·조회 없음, 체인 컬럼 NULL', async () => {
+    it('chain: false 면 INSERT 1회 — 잠금·조회 없음, 체인 컬럼 NULL', async () => {
         const t = fakeAuditTable();
         const seq = await insertAuditRow(t, { action: 'mcp_tool_call', details: {} }, { chain: false });
         expect(seq).toBeNull();
@@ -90,8 +90,11 @@ describe('감사 해시 체인 — 기록', () => {
         expect(t.sql.filter((s) => s === 'INSERT INTO')).toHaveLength(3);
     });
 
-    it('기본 설정은 꺼짐(opt-in)', () => {
-        expect(AUDIT_CHAIN.ENABLED).toBe(process.env.AUDIT_HASH_CHAIN_ENABLED === 'true');
+    it('opts 없이 부르면(공유 트랜잭션 등) 체인 대상 행은 체인으로 기록한다 — 체인은 늘 켜져 있다', async () => {
+        const t = fakeAuditTable();
+        expect(await insertAuditRow(t, { action: 'user.register' })).toBe(1);
+        expect(t.sql.slice(0, 3)).toEqual(['SELECT pg_advisory_xact_lock($1)', 'SELECT chain_seq,', 'INSERT INTO']);
+        expect(t.rows[0].prev_hash).toBe(AUDIT_CHAIN.GENESIS);
     });
 });
 

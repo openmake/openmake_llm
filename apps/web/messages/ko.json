@@ -1871,8 +1871,7 @@
         "open": "차단됨",
         "half_open": "복구 시도",
         "reset": "해제",
-        "enabled": "서킷 켜짐 (연속 실패 {n}회)",
-        "disabled": "서킷 꺼짐"
+        "enabled": "서킷 켜짐 (연속 실패 {n}회)"
       }
     },
     "workflow": {

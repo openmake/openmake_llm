@@ -311,8 +311,8 @@ export async function runSpawnAgents(p: SpawnAgentsParams): Promise<string> {
     // 끝난 서브 결과의 즉시 기록·재사용 — 작업 행이 있는 경로만(채팅은 재개가 없다).
     const store = traceId && AGENT_DELEGATION.RESULT_REUSE_ENABLED ? new SpawnResultStore(p.taskId) : null;
     const reused = new Set<number>();
-    // 핸드오프 봉투(opt-in) — 태스크마다 실제 도구 결과를 모은다. 실행 id 는 활동 기록의 trace 를 가리킨다(채팅은 임시 id).
-    const collectors = AGENT_DELEGATION.HANDOFF_ENVELOPE_ENABLED ? tasks.map(() => new HandoffEvidenceCollector()) : null;
+    // 핸드오프 봉투 — 태스크마다 실제 도구 결과를 모은다. 실행 id 는 활동 기록의 trace 를 가리킨다(채팅은 임시 id).
+    const collectors = tasks.map(() => new HandoffEvidenceCollector());
     const executionBase = traceId ?? `chat-${newTraceId()}`;
     try {
         results = await parallelBatch(
@@ -353,7 +353,7 @@ export async function runSpawnAgents(p: SpawnAgentsParams): Promise<string> {
                         ...(p.onPausedMs ? { onPausedMs: p.onPausedMs } : {}),
                         ...(p.chatTaint ? { chatTaint: p.chatTaint } : {}),
                         onExit: (reason) => { exits[idx] = reason; },
-                        ...(collectors ? { onToolOutcome: collectors[idx].record } : {}),
+                        onToolOutcome: collectors[idx].record,
                     });
                     const exit = exits[idx];
                     if (store && exit && SUBAGENT_REUSABLE_EXITS.includes(exit)) await store.save(task, { result, exit });
@@ -396,7 +396,7 @@ export async function runSpawnAgents(p: SpawnAgentsParams): Promise<string> {
     const exitLines = AGENT_DELEGATION.EXIT_REASON_ENABLED
         ? exits.map((reason, i) => (reason ? getSubagentStatusLine(reason, statusExtras(i)) : undefined))
         : undefined;
-    const envelopes = collectors?.map((collector, i) => buildHandoffEnvelope({
+    const envelopes = collectors.map((collector, i) => buildHandoffEnvelope({
         executionId: `${executionBase}#${i}`,
         exit: exits[i],
         reused: reused.has(i),
@@ -408,13 +408,11 @@ export async function runSpawnAgents(p: SpawnAgentsParams): Promise<string> {
         schemaProblem: schemaProblems[i],
     }));
     // 감사용 기록 — 부모 결과는 예산으로 잘릴 수 있지만 봉투(해시·증거)는 활동 기록에 그대로 남는다.
-    envelopes?.forEach((env, i) => traces?.[i]?.record('handoff', JSON.stringify(env)));
-    const handoffLines = envelopes?.map((env) => getHandoffLine(env));
-    const statusLines = exitLines || handoffLines
-        ? tasks.map((_, i) => [exitLines?.[i], handoffLines?.[i]].filter((l): l is string => !!l).join('\n') || undefined)
-        : undefined;
+    envelopes.forEach((env, i) => traces?.[i]?.record('handoff', JSON.stringify(env)));
+    const handoffLines = envelopes.map((env) => getHandoffLine(env));
+    const statusLines = tasks.map((_, i) => [exitLines?.[i], handoffLines[i]].filter((l): l is string => !!l).join('\n') || undefined);
     return composeSpawnResult({
-        tasks, results, ...(statusLines ? { statusLines } : {}),
+        tasks, results, statusLines,
         noToolsNotice: `${AGENT_DELEGATION.SELF_REPORT_NOTICE_ENABLED ? `${DELEGATION_SELF_REPORT_NOTICE}\n\n` : ''}${noToolsNotice}`, droppedCount, maxTasks: AGENT_SPAWN.MAX_TASKS_PER_CALL,
         budgetChars: AGENT_SPAWN.RESULT_BUDGET_CHARS, headRatio: TOOL_RESULT_TRUNCATION.HEAD_RATIO,
     });

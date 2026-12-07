@@ -236,27 +236,17 @@ describe('runSpawnAgents 종료 사유 전달', () => {
             return `RESULT<${p.subgoal}>`;
         });
         const out = await runSpawnAgents({ ...baseParams, args: { tasks: [{ prompt: 'fine' }, { prompt: 'slow' }, { prompt: 'crash' }] } });
-        expect(out).toContain('fine\n[종료 사유: 정상 완료]\nRESULT<fine>');
-        expect(out).toContain('slow\n[종료 사유: 시간 초과]\nRESULT<slow>');
-        expect(out).toContain('crash\n[종료 사유: 오류]\nError: 서브에이전트 실패');
+        // 종료 사유 줄 아래에 핸드오프 봉투 줄, 그 아래 결과
+        expect(out).toMatch(/fine\n\[종료 사유: 정상 완료\]\n\[핸드오프: [^\n]*\]\nRESULT<fine>/);
+        expect(out).toMatch(/slow\n\[종료 사유: 시간 초과\]\n\[핸드오프: [^\n]*\]\nRESULT<slow>/);
+        expect(out).toMatch(/crash\n\[종료 사유: 오류\]\n\[핸드오프: [^\n]*\]\nError: 서브에이전트 실패/);
     });
 });
 
-describe('runSpawnAgents 핸드오프 봉투 (AGENT_DELEGATION_HANDOFF_ENVELOPE)', () => {
-    const delegation = jest.requireMock('../../config/agent-task-delegation').AGENT_DELEGATION as Record<string, unknown>;
-    afterEach(() => { delegation.HANDOFF_ENVELOPE_ENABLED = false; });
-
+describe('runSpawnAgents 핸드오프 봉투', () => {
     type SubP = { subgoal: string; onExit?: (r: string) => void; onToolOutcome?: (t: string, o: string, text?: string) => void };
 
-    it('꺼져 있으면 봉투 줄도 기록도 없고 onToolOutcome 을 넘기지 않는다(종전과 같음)', async () => {
-        const out = await runSpawnAgents({ ...baseParams, args: { tasks: [{ prompt: 'a' }] } });
-        expect(out).not.toContain('[핸드오프:');
-        expect(runSubagentMock.mock.calls[0][0].onToolOutcome).toBeUndefined();
-        expect(mockTraceRecords.some((r) => r.type === 'handoff')).toBe(false);
-    });
-
-    it('켜면 태스크마다 실제 도구 결과·출처·정책·결과 해시를 한 줄로 싣고, 봉투 JSON 을 활동 기록에 남긴다', async () => {
-        delegation.HANDOFF_ENVELOPE_ENABLED = true;
+    it('태스크마다 실제 도구 결과·출처·정책·결과 해시를 한 줄로 싣고, 봉투 JSON 을 활동 기록에 남긴다', async () => {
         runSubagentMock.mockImplementation(async (p: SubP) => {
             if (p.subgoal === 'research') {
                 p.onToolOutcome?.('web_search', 'ok', '결과: https://a.example/x, https://b.example/y. 그리고 https://a.example/x');
@@ -284,14 +274,12 @@ describe('runSpawnAgents 핸드오프 봉투 (AGENT_DELEGATION_HANDOFF_ENVELOPE)
     });
 
     it('형식 계약이 있으면 판정이 봉투에 실린다', async () => {
-        delegation.HANDOFF_ENVELOPE_ENABLED = true;
         runSubagentMock.mockImplementation(async (p: SubP) => { p.onExit?.('completed'); return '{"n": 1}'; });
         await runSpawnAgents({ ...baseParams, args: { tasks: [{ prompt: 'a', outputSchema: { type: 'object', properties: { n: { type: 'number' } }, required: ['n'] } }] } });
         expect(JSON.parse(mockTraceRecords.find((r) => r.type === 'handoff')!.content).schema).toBe('valid');
     });
 
     it('채팅 경로(작업 행 없음)도 봉투 줄을 싣되 활동 기록은 남기지 않는다', async () => {
-        delegation.HANDOFF_ENVELOPE_ENABLED = true;
         const out = await runSpawnAgents({ ...baseParams, taskId: '__chat__', args: { tasks: [{ prompt: 'a' }] } });
         expect(out).toContain('[핸드오프: 실행 chat-trace-test#0');
         expect(mockTraceRecords).toHaveLength(0);
@@ -488,7 +476,8 @@ describe('runSpawnAgents 수명 마킹(진행 화면 근거)', () => {
         runSubagentMock.mockRejectedValueOnce(new Error('boom'));
         const out = await runSpawnAgents({ ...baseParams, args: { tasks: [{ prompt: 'a' }] } });
         expect(out).toMatch(/boom/);
-        expect(mockTraceEvents).toEqual(['0:queued(a)', '0:started', '0:error']);
+        // 핸드오프 봉투는 활동이 아니라 감사 기록이다 — 오류로 끝난 서브도 마감(error) 뒤에 남는다
+        expect(mockTraceEvents).toEqual(['0:queued(a)', '0:started', '0:error', '0:handoff']);
     });
 
     test('채팅 경로(작업 행 없음)는 기록하지 않는다', async () => {

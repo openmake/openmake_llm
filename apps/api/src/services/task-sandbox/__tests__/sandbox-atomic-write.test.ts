@@ -1,5 +1,5 @@
 /**
- * 원자적 교체 쓰기 (TASK_SANDBOX_ATOMIC_WRITE, 하네스 검토 P2-6 잔여).
+ * 원자적 교체 쓰기 (하네스 검토 P2-6 잔여 — 샌드박스 쓰기는 늘 이 방식).
  * 임시 파일 → rename. 심링크 거부·권한 보존·실패 시 원본 보존·임시 파일 정리를 고정한다.
  */
 import { mkdtemp, mkdir, writeFile, readFile, symlink, rm, stat, chmod, readdir } from 'fs/promises';
@@ -57,13 +57,9 @@ describe('writeFileAtomicNoFollow', () => {
     });
 });
 
-describe('buildWriteArgs atomic (컨테이너 쓰기)', () => {
-    it('기본은 종전 인자 그대로', () => {
-        expect(buildWriteArgs('c', '/workspace/a.py')).toEqual(['exec', '-i', 'c', 'sh', '-c', 'mkdir -p "$(dirname "$1")" && cat > "$1"', 'sh', '/workspace/a.py']);
-    });
-
-    it('atomic 스크립트를 실제 sh 로 돌리면 임시 파일 → mv 로 바꿔 끼우고 권한을 지킨다(경로는 위치 인자)', async () => {
-        const args = buildWriteArgs('c', 'x', { atomic: true });
+describe('buildWriteArgs (컨테이너 쓰기 — 원자적 교체)', () => {
+    it('스크립트를 실제 sh 로 돌리면 임시 파일 → mv 로 바꿔 끼우고 권한을 지킨다(경로는 위치 인자)', async () => {
+        const args = buildWriteArgs('c', 'x');
         const script = args[5];
         expect(args[6]).toBe('sh');
         const p = join(base, 'dir with space', 'a;b.sh');
@@ -75,8 +71,10 @@ describe('buildWriteArgs atomic (컨테이너 쓰기)', () => {
         await write('v1\n');
         expect(await readFile(p, 'utf8')).toBe('v1\n');
         await chmod(p, 0o755);
+        const before = (await stat(p)).ino;
         await write('v2\n');
         expect(await readFile(p, 'utf8')).toBe('v2\n');
+        expect((await stat(p)).ino).not.toBe(before); // 잘라 쓰기가 아니라 바꿔 끼우기(새 inode)
         expect((await stat(p)).mode & 0o777).toBe(0o755);
         expect(await leftovers(join(base, 'dir with space'))).toEqual([]);
     });
@@ -87,7 +85,7 @@ describe('buildWriteArgs atomic (컨테이너 쓰기)', () => {
         await mkdir(bin);
         await writeFile(join(bin, 'cp'), '#!/bin/sh\nfor a; do :; done\nsrc=""; for x; do [ "$x" = "-p" ] || { [ -z "$src" ] && src="$x" || dst="$x"; }; done\ncat "$src" > "$dst"; chmod 600 "$dst"\n');
         await chmod(join(bin, 'cp'), 0o755);
-        const script = buildWriteArgs('c', 'x', { atomic: true })[5];
+        const script = buildWriteArgs('c', 'x')[5];
         const p = join(base, 'keep.txt');
         const write = (content: string) => new Promise<void>((resolve, reject) => {
             const child = execFile('sh', ['-c', script, 'sh', p], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } },
@@ -117,55 +115,47 @@ describe('실행 권한을 주어 쓰기', () => {
     });
 
     it('컨테이너 쓰기 — 스크립트를 실제 sh 로 돌리면 0755, 있던 0644 파일에도', async () => {
-        for (const atomic of [false, true]) {
-            const dir = join(base, `c ${atomic}`);
-            const p = join(dir, 'run;me');
-            const write = (content: string, executable: boolean) => new Promise<void>((resolve, reject) => {
-                const child = execFile('sh', ['-c', buildWriteArgs('c', 'x', { atomic, executable })[5], 'sh', p], (err) => (err ? reject(err) : resolve()));
-                child.stdin?.end(content);
-            });
-            await write('#!/bin/sh\n', true);
-            expect(await readFile(p, 'utf8')).toBe('#!/bin/sh\n');
-            expect(await mode(p)).toBe(0o755);
-            await chmod(p, 0o644);
-            await write('#!/bin/sh\necho 2\n', true);
-            expect(await readFile(p, 'utf8')).toBe('#!/bin/sh\necho 2\n');
-            expect(await mode(p)).toBe(0o755);
-            expect(await leftovers(dir)).toEqual([]);
-        }
+        const dir = join(base, 'c dir');
+        const p = join(dir, 'run;me');
+        const write = (content: string, executable: boolean) => new Promise<void>((resolve, reject) => {
+            const child = execFile('sh', ['-c', buildWriteArgs('c', 'x', { executable })[5], 'sh', p], (err) => (err ? reject(err) : resolve()));
+            child.stdin?.end(content);
+        });
+        await write('#!/bin/sh\n', true);
+        expect(await readFile(p, 'utf8')).toBe('#!/bin/sh\n');
+        expect(await mode(p)).toBe(0o755);
+        await chmod(p, 0o644);
+        await write('#!/bin/sh\necho 2\n', true);
+        expect(await readFile(p, 'utf8')).toBe('#!/bin/sh\necho 2\n');
+        expect(await mode(p)).toBe(0o755);
+        expect(await leftovers(dir)).toEqual([]);
     });
 
-    it('실행 권한을 주지 않는 컨테이너 쓰기는 종전 스크립트 그대로다', () => {
-        for (const atomic of [false, true]) {
-            expect(buildWriteArgs('c', 'x', { atomic, executable: false })).toEqual(buildWriteArgs('c', 'x', { atomic }));
-            expect(buildWriteArgs('c', 'x', { atomic })[5]).not.toContain('755');
-        }
+    it('실행 권한을 주지 않는 컨테이너 쓰기는 기본 스크립트 그대로다', () => {
+        expect(buildWriteArgs('c', 'x', { executable: false })).toEqual(buildWriteArgs('c', 'x'));
+        expect(buildWriteArgs('c', 'x')[5]).not.toContain('755');
     });
 
-    it('TaskSandbox.writeFile 이 옵션을 넘긴다 — 호스트 쓰기 두 방식 모두', async () => {
-        for (const atomicWrite of [false, true]) {
-            const sb = new TaskSandbox(`aw-exec-${atomicWrite}`, { ...getTaskSandboxConfig(), workspaceRoot: join(base, 'ws-exec'), atomicWrite });
-            await mkdir(sb.hostWorkdir, { recursive: true });
-            await sb.writeFile('scripts/run', '#!/bin/sh\n', { executable: true });
-            await sb.writeFile('scripts/plain', '#!/bin/sh\n');
-            expect(await mode(join(sb.hostWorkdir, 'scripts/run'))).toBe(0o755);
-            expect(await mode(join(sb.hostWorkdir, 'scripts/plain'))).toBe(0o644);
-        }
+    it('TaskSandbox.writeFile 이 옵션을 넘긴다 — 호스트 쓰기', async () => {
+        const sb = new TaskSandbox('aw-exec', { ...getTaskSandboxConfig(), workspaceRoot: join(base, 'ws-exec') });
+        await mkdir(sb.hostWorkdir, { recursive: true });
+        await sb.writeFile('scripts/run', '#!/bin/sh\n', { executable: true });
+        await sb.writeFile('scripts/plain', '#!/bin/sh\n');
+        expect(await mode(join(sb.hostWorkdir, 'scripts/run'))).toBe(0o755);
+        expect(await mode(join(sb.hostWorkdir, 'scripts/plain'))).toBe(0o644);
     });
 });
 
-describe('TaskSandbox.writeFile — atomicWrite 설정', () => {
-    it('켜면 호스트 쓰기가 교체 방식이 된다(새 inode), 끄면(기본) 같은 inode 에 덮어쓴다', async () => {
-        const on = new TaskSandbox('aw-on', { ...getTaskSandboxConfig(), workspaceRoot: join(base, 'ws1'), atomicWrite: true });
-        const off = new TaskSandbox('aw-off', { ...getTaskSandboxConfig(), workspaceRoot: join(base, 'ws2'), atomicWrite: false });
-        for (const [sb, expectNewInode] of [[on, true], [off, false]] as const) {
-            await mkdir(sb.hostWorkdir, { recursive: true }); // create() 는 docker 를 띄우므로 workspace 만 만든다
-            await sb.writeFile('f.txt', 'one');
-            const i1 = (await stat(join(sb.hostWorkdir, 'f.txt'))).ino;
-            await sb.writeFile('f.txt', 'two');
-            const i2 = (await stat(join(sb.hostWorkdir, 'f.txt'))).ino;
-            expect(await readFile(join(sb.hostWorkdir, 'f.txt'), 'utf8')).toBe('two');
-            expect(i2 !== i1).toBe(expectNewInode);
-        }
+describe('TaskSandbox.writeFile — 호스트 쓰기는 원자적 교체', () => {
+    it('덮어쓰면 새 inode 로 바꿔 끼우고 임시 파일을 남기지 않는다', async () => {
+        const sb = new TaskSandbox('aw-on', { ...getTaskSandboxConfig(), workspaceRoot: join(base, 'ws1') });
+        await mkdir(sb.hostWorkdir, { recursive: true }); // create() 는 docker 를 띄우므로 workspace 만 만든다
+        await sb.writeFile('f.txt', 'one');
+        const i1 = (await stat(join(sb.hostWorkdir, 'f.txt'))).ino;
+        await sb.writeFile('f.txt', 'two');
+        const i2 = (await stat(join(sb.hostWorkdir, 'f.txt'))).ino;
+        expect(await readFile(join(sb.hostWorkdir, 'f.txt'), 'utf8')).toBe('two');
+        expect(i2).not.toBe(i1);
+        expect(await leftovers(sb.hostWorkdir)).toEqual([]);
     });
 });

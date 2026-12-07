@@ -99,7 +99,7 @@ toolHealthRouter.get('/health', asyncHandler(async (req: Request, res: Response)
 toolHealthRouter.get('/circuit', asyncHandler(async (_req: Request, res: Response) => {
     res.json(success({
         config: {
-            enabled: TOOL_CIRCUIT.ENABLED,
+            enabled: true, // 서킷은 늘 켜져 있다(스위치 제거) — 응답 모양은 유지
             scope: TOOL_CIRCUIT.SCOPE,
             failureThreshold: TOOL_CIRCUIT.FAILURE_THRESHOLD,
             windowMs: TOOL_CIRCUIT.WINDOW_MS,
@@ -112,7 +112,7 @@ toolHealthRouter.get('/circuit', asyncHandler(async (_req: Request, res: Respons
 }));
 
 /**
- * 서킷 수동 해제. 오탐 차단을 즉시 되돌릴 수단 없이는 이 기능을 켤 수 없다.
+ * 서킷 수동 해제 — 오탐 차단을 즉시 되돌리는 수단(서킷은 늘 켜져 있다).
  * 도구 이름에 `::` 가 들어가므로 path param 대신 body 로 받는다.
  */
 toolHealthRouter.post('/circuit/reset', asyncHandler(async (req: Request, res: Response) => {
