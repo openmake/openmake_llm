@@ -18,7 +18,7 @@ import { ORG_CONTEXT } from '../../config/runtime-limits';
 
 const logger = createLogger('OrgMembershipCache');
 
-export interface BudgetedOrg { orgId: string; budget: number; costBudgetMicros: number; memberIds: string[] }
+export interface BudgetedOrg { orgId: string; budget: number; costBudgetMicros: number }
 export interface OrgContext { orgId: string; orgRole: OrgRole }
 
 interface Entry<T> { at: number; value: T }
@@ -55,7 +55,7 @@ export async function membershipsFor(userId: string, now: number = Date.now()): 
     }
 }
 
-/** 예산이 설정된 조직과 멤버 id — 쿼터 검사 재료 (60초 캐시, 실패 시 빈 목록). */
+/** 예산이 설정된 조직 — 쿼터 검사 재료 (60초 캐시, 실패 시 빈 목록). */
 export async function budgetedOrgsFor(userId: string, now: number = Date.now()): Promise<BudgetedOrg[]> {
     const hit = budgeted.get(userId);
     if (fresh(hit, now)) return hit.value;

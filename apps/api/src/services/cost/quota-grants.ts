@@ -48,7 +48,7 @@ export async function grantsFor(userId: string, window: QuotaWindow, bucket: str
 }
 
 /**
- * 임의 주체·차원의 grants 합 — 조직 grant·비용(micros) grant (QUOTA_ORG_GRANTS_ENABLED 일 때만 호출).
+ * 임의 주체·차원의 grants 합 — 조직 grant·비용(micros) grant.
  * 캐시 키는 `<subject>:<id>|…` 라 사용자 토큰 캐시(`<userId>|…`)와 겹치지 않는다. fail-open 0.
  */
 export async function subjectGrantsFor(subjectType: GrantSubject, subjectId: string, dimension: GrantDimension, window: QuotaWindow, bucket: string, now: number = Date.now()): Promise<number> {
