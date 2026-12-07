@@ -9,7 +9,6 @@ import { PageTabs } from "@/components/ui/page-tabs";
 import { useEnabledWebAddons } from "@/addons/registry";
 import type { AdminNavigationSection, HubId } from "@/addons/types";
 import { useAppStore } from "@/lib/store";
-import { useExtensionAdminInventoryEnabled } from "@/lib/extension-admin-inventory";
 
 type RouteLink = { href: string; label: string };
 
@@ -84,7 +83,6 @@ export function AdminTabs() {
   const navigation = useTranslations("adminNavigation");
   const pathname = usePathname();
   const role = useAppStore((s) => s.auth.currentUser?.role);
-  const extensionsEnabled = useExtensionAdminInventoryEnabled(role === "admin");
   const addons = useEnabledWebAddons();
   if (role !== "admin") return null;
 
@@ -98,7 +96,6 @@ export function AdminTabs() {
       id,
       label: navigation(`groups.${id}`),
       tabs: tabs
-        .filter((tab) => tab.href !== "/admin/extensions" || extensionsEnabled)
         .sort((a, b) => a.order - b.order)
         .map(({ href, labelKey }) => ({ href, label: t(labelKey) })),
     };

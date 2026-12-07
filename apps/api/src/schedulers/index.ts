@@ -60,7 +60,7 @@ export async function startAllSchedulers(): Promise<void> {
         logger.error('CatalogAutoSync 시작 실패:', err);
     }
 
-    // 2-2. 조직 확장 배포 모드 조정(§8-1, opt-in) — 타이머는 걸되 tick 마다 EXTENSION_ORG_DEPLOYMENT_MODES_ENABLED 를 읽는다(꺼짐 = 아무것도 안 함)
+    // 2-2. 조직 확장 배포 모드 조정(§8-1) — 활성 조직에 자동 설치 값이 있는 멤버를 주기로 맞춘다
     try {
         startOrgDeploymentReconcile();
     } catch (err) {

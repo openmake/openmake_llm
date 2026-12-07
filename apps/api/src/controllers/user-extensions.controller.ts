@@ -16,7 +16,7 @@
  *   PATCH  /api/users/me/extensions/catalog/:id         — 하위 경로(source_subpath)·이름 설치 별칭(alias)·정적 색인 주소(index_url) 지정 (M4·M5·M6)
  *   DELETE /api/users/me/extensions/catalog/:id         — 소스 삭제
  *   GET|POST /api/users/me/extensions/org-owned · POST …/org-owned/:id/update · DELETE …/org-owned/:id
- *                                                      — 조직 소유 설치(P8, EXTENSION_ORG_OWNED_INSTALL_ENABLED — OFF 면 종전 라우트로)
+ *                                                      — 조직 소유 설치(P8)
  *
  * 공유·갤러리(`GET /gallery`·`POST /gallery/:id/plan`·`PATCH /:id/visibility`)와 게시(`/api/marketplace`)는
  * 큐레이션 add-on 의 라우트다(§8-2) — 앱이 add-on 라우트를 이 라우터보다 먼저 마운트하므로 `/gallery` 가 `/:id` 에 잡히지 않는다.
@@ -102,12 +102,10 @@ export function createUserExtensionsController(): Router {
         try {
             const repo = new UserExtensionRepository(getPool());
             const rows = await repo.listActiveForUser(userId);
-            // 조직 배포 모드(§8-1, opt-in) — 배포로 설치된 행에만 org_deployment 를 싣는다. 꺼져 있으면 null(응답 종전 그대로)
+            // 조직 배포 모드(§8-1) — 배포로 설치된 행에만 org_deployment 를 싣는다
             const deployment = await installedDeploymentInfo(userId, isAdminRole(req.user?.role));
             res.json(success({
-                extensions: deployment
-                    ? rows.map((r) => { const d = deployment.get(r.id); return d ? { ...toPublic(r), org_deployment: d } : toPublic(r); })
-                    : rows.map(toPublic),
+                extensions: rows.map((r) => { const d = deployment.get(r.id); return d ? { ...toPublic(r), org_deployment: d } : toPublic(r); }),
             }));
         } catch (err) {
             log.error('list 실패:', err);
@@ -265,7 +263,7 @@ export function createUserExtensionsController(): Router {
         }
     });
 
-    // 조직 소유 설치(P8, opt-in EXTENSION_ORG_OWNED_INSTALL_ENABLED) — OFF 면 next('route') 로 종전 라우트에 넘긴다
+    // 조직 소유 설치(P8) — '/:id' 보다 먼저 붙인다
     registerOrgOwnedRoutes(router, { getUserId });
 
     router.get('/:id', requireAuth, async (req, res) => {
@@ -294,7 +292,7 @@ export function createUserExtensionsController(): Router {
         const userId = getUserId(req);
         if (!userId) { res.status(401).json(unauthorized()); return; }
         try {
-            // 조직 배포 모드(§8-1, opt-in) — required 설치본은 일반 멤버가 지울 수 없다. 꺼져 있으면 언제나 허용(종전)
+            // 조직 배포 모드(§8-1) — required 설치본은 일반 멤버가 지울 수 없다
             const decision = await decideExtensionRemoval(req.params.id, userId, isAdminRole(req.user?.role));
             if (!decision.allowed) {
                 res.status(403).json(apiError('EXTENSION_REQUIRED', '조직이 필수로 배포한 확장은 지울 수 없습니다. 조직 관리자에게 문의하세요.'));

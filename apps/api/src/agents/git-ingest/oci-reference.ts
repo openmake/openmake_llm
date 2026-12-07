@@ -1,5 +1,5 @@
 /**
- * OCI 원본 참조 파싱 — `oci://<registry>/<repository>(:<tag>|@sha256:<digest>)` (P8, opt-in EXTENSION_OCI_INSTALL_ENABLED).
+ * OCI 원본 참조 파싱 — `oci://<registry>/<repository>(:<tag>|@sha256:<digest>)` (P8).
  *
  * 순수 함수. 설치 엔진(oci-fetcher)·원본 정책(source-policy)이 **같은 파서**로 원본을 식별한다 — 정책을 통과한
  * 이름과 실제로 내려받는 이름이 어긋나지 않게(정규화 우회 차단).
@@ -15,7 +15,7 @@
  * @module agents/git-ingest/oci-reference
  */
 import * as crypto from 'crypto';
-import { OCI_DOCKER_HUB, OCI_SOURCE_PREFIX, extensionOciInstallEnabled } from '../../config/extension-oci';
+import { OCI_DOCKER_HUB, OCI_SOURCE_PREFIX } from '../../config/extension-oci';
 
 export interface OciReference {
     /** 정책 비교용 레지스트리(host[:port], 소문자, :443 제거, Docker Hub 별칭 → docker.io) */
@@ -38,17 +38,9 @@ const REPO_COMPONENT_RE = /^[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*$/;
 const HOST_RE = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
 const MAX_REPOSITORY_CHARS = 255;
 
-/** PURE: `oci://` 스킴인지(문법 검사 전). 플래그 판정은 호출부(isEnabledOciSourceUrl) */
+/** PURE: `oci://` 스킴인지(문법 검사 전) — 설치 엔진·원본 정책이 OCI 원본으로 다룰지 이것으로 정한다 */
 export function hasOciScheme(url: string): boolean {
     return url.trim().toLowerCase().startsWith(OCI_SOURCE_PREFIX);
-}
-
-/**
- * `oci://` 원본으로 다룰지 — 플래그(EXTENSION_OCI_INSTALL_ENABLED)가 켜져 있을 때만. 꺼져 있으면 false 라
- * 설치 엔진·원본 정책이 종전처럼 git URL 로 판정한다(= INVALID_GIT_URL 거절, 동작 불변).
- */
-export function isEnabledOciSourceUrl(url: string): boolean {
-    return hasOciScheme(url) && extensionOciInstallEnabled();
 }
 
 /** PURE: 레지스트리 문자열 정규화 — 실패 시 null */

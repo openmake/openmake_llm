@@ -5,7 +5,6 @@
  */
 import type { Pool, PoolClient } from 'pg';
 import { getComponentStore } from '../addon-host/addon-data';
-import { extensionOrgDeploymentModesEnabled } from '../config/extension-org-deployment';
 import { ExtensionOrgDeploymentRepository } from '../data/repositories/extension-org-deployment-repository';
 import type { UserExtensionRow } from '../data/repositories/user-extension-repository';
 import { withTransaction, type TransactionClient } from '../data/retry-wrapper';
@@ -24,9 +23,7 @@ async function write(client: PoolClient, id: string, userId: string): Promise<{ 
           WHERE id = $1 AND user_id = $2 AND status = 'active' RETURNING *`, [id, userId],
     )).rows[0];
     if (!row) return null;
-    if (extensionOrgDeploymentModesEnabled()) {
-        await new ExtensionOrgDeploymentRepository(client as unknown as Pool).markInstalledExtensionRemoved(id, userId);
-    }
+    await new ExtensionOrgDeploymentRepository(client as unknown as Pool).markInstalledExtensionRemoved(id, userId);
     const servers = getComponentStore('mcpServers', client);
     const serverIds = (await servers.listInstalled(id)).filter((s) => s.status !== 'archived').map((s) => s.id);
     // 배정을 걷고 에이전트 이름을 비워 다시 설치할 때 겹치지 않게 한다

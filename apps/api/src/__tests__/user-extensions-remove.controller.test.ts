@@ -15,6 +15,10 @@ jest.mock('../auth/middleware', () => ({
 jest.mock('../data/models/unified-database', () => ({ getPool: () => ({}) }));
 const mockRemove = jest.fn();
 jest.mock('../install/remove', () => ({ removeExtension: (...a: unknown[]) => mockRemove(...a) }));
+// 조직 배포 모드 — 배포로 설치된 행이 아니다(제거 판정은 허용, required 거절은 user-extensions-org-deployment.controller.test)
+jest.mock('../data/repositories/extension-org-deployment-repository', () => ({
+    ExtensionOrgDeploymentRepository: jest.fn().mockImplementation(() => ({ listInstallsForUser: async () => [], listMemberInputs: async () => [] })),
+}));
 
 import { createUserExtensionsController } from '../controllers/user-extensions.controller';
 

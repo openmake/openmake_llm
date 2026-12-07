@@ -8,7 +8,6 @@ import { ApiClient } from "@/lib/api-client";
 import { matchesExtensionSearch } from "@/lib/extensions-workspace";
 import type { ExtensionWorkspacePanelProps } from "../../types";
 import type { CatalogSource, GalleryExtension, UserExtension } from "../types";
-import { catalogGroupingEnabled } from "../catalog-groups";
 import { CatalogBrowser } from "./catalog-browser";
 import { InstalledExtensions } from "./installed-extensions";
 import { MarketplacePublishSection } from "./marketplace-publish-section";
@@ -19,7 +18,6 @@ export function ExtensionsSection({ view, source, query, itemId, refreshKey, onR
   const [extensions, setExtensions] = useState<UserExtension[]>([]);
   const [gallery, setGallery] = useState<GalleryExtension[]>([]);
   const [catalog, setCatalog] = useState<CatalogSource[]>([]);
-  const [catalogGrouping, setCatalogGrouping] = useState(false);
   const [loadState, setLoadState] = useState<"loading" | "ready" | "error">("loading");
 
   const load = useCallback(async (signal?: AbortSignal) => {
@@ -36,7 +34,6 @@ export function ExtensionsSection({ view, source, query, itemId, refreshKey, onR
         if (signal?.aborted) return;
         setGallery(result?.data?.extensions ?? []);
         setCatalog(result?.data?.catalog ?? []);
-        setCatalogGrouping(catalogGroupingEnabled(result?.data));
       }
       if (!signal?.aborted) setLoadState("ready");
     } catch {
@@ -82,7 +79,6 @@ export function ExtensionsSection({ view, source, query, itemId, refreshKey, onR
             {source !== "shared" && (
               <CatalogBrowser
                 catalog={catalog}
-                grouping={catalogGrouping}
                 onCatalog={setCatalog}
                 onReload={() => void load()}
                 onInstall={onInstall}

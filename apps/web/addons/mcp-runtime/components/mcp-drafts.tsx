@@ -43,7 +43,7 @@ interface DraftServer {
   transport_type?: string;
   url?: string | null;
   manifest_meta?: {
-    /** 원격 관리 등록(EXTENSION_REMOTE_MCP_ENABLED) — 번들 선언 URL 고정 */
+    /** 원격 관리 등록 — 번들 선언 URL 고정 */
     remoteRegistration?: { declaredUrl?: string; urlLocked?: boolean; auth?: string };
     conventionFindings?: { severity: string; rule?: string; message?: string; source?: string }[];
     extensionName?: string;
