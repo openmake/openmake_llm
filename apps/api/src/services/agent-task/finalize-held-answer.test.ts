@@ -1,6 +1,7 @@
 /**
  * 검증이 보류한 답변 보존 — 검증 실패로 턴을 이어가다 턴 상한에 걸리면, 들고 있던 직전 완성 답변을 버리지 않고
- * 미검증 완료로 남긴다. 종전에는 max_turns_exhausted 실패가 됐다.
+ * 결과로 남긴다(검증 실패를 못 고쳤으므로 상태는 검증 strict 대로 failed(verification_failed)). 종전에는 답변 없이
+ * max_turns_exhausted 실패가 됐다.
  */
 jest.mock('../../config/runtime-limits', () => {
     const actual = jest.requireActual('../../config/runtime-limits');
@@ -95,7 +96,7 @@ describe('검증이 보류한 답변 보존', () => {
         await exhausted(hold.answer);
 
         const last = updates[updates.length - 1];
-        expect(last).toMatchObject({ status: 'completed', result: ANSWER, completionPath: 'final_answer' });
+        expect(last).toMatchObject({ status: 'failed', error: 'verification_failed', result: ANSWER, completionPath: 'final_answer' });
         expect(testsMock).not.toHaveBeenCalled(); // 실패한 검증을 다시 돌리지 않는다
         expect(skippedStepMock).toHaveBeenCalledTimes(1);
         expect(skippedStepMock.mock.calls[0][1]).toBe(15); // 지금의 스텝 번호(14)에서 이어 쓴다 — 판정 스텝 14, 표시 15(보류 당시 번호 9 가 아니다)

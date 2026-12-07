@@ -1871,8 +1871,7 @@
         "open": "遮断中",
         "half_open": "復旧試行",
         "reset": "解除",
-        "enabled": "サーキット有効 (連続失敗 {n}回)",
-        "disabled": "サーキット無効"
+        "enabled": "サーキット有効 (連続失敗 {n}回)"
       }
     },
     "workflow": {
