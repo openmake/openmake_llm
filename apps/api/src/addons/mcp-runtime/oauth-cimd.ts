@@ -10,8 +10,8 @@
  * provider 가 `clientMetadataUrl` 을 주면 등록 요청 없이 그 URL 을 client_id 로 쓴다. 이 모듈은 ① 그 URL 을 줄지
  * 정하고 ② 문서 본문을 만든다.
  *
- * opt-in: `MCP_OAUTH_CIMD_ENABLED=true` **그리고** 인가 서버가 가져갈 수 있는 공개 HTTPS origin 이 있을 때만 URL 을
- * 준다. origin 은 새 설정 없이 OAuth 콜백 주소(`MCP_OAUTH_REDIRECT_BASE` > `OAUTH_REDIRECT_URI`)의 origin 을 쓴다 —
+ * 인가 서버가 가져갈 수 있는 공개 HTTPS origin 이 있을 때만 URL 을 준다. origin 은 새 설정 없이
+ * OAuth 콜백 주소(`MCP_OAUTH_REDIRECT_BASE` > `OAUTH_REDIRECT_URI`)의 origin 을 쓴다 —
  * redirect_uris 가 같은 origin 이어야 문서가 의미가 있기 때문이다. 내부망·에어갭 설치본(localhost·IP·http)은
  * 인가 서버가 문서를 가져갈 수 없으므로 CIMD 를 시도하지 않고 종전 DCR·사전 등록을 그대로 쓴다.
  *
@@ -19,11 +19,7 @@
  */
 import type { OAuthClientMetadata } from '@modelcontextprotocol/client';
 import { isIP } from 'net';
-import { readSettingValue } from '../../config/env';
 import { MCP_OAUTH_CLIENT_NAME, resolveMcpOAuthRedirectUrl } from '../../config/mcp-oauth';
-
-/** 플래그 키 — add-on contributions 로 관리자 설정에 등록된다(실시간 반영) */
-export const MCP_OAUTH_CIMD_SETTING_KEY = 'MCP_OAUTH_CIMD_ENABLED';
 
 /** 마운트 `/api/mcp` + 이 상대 경로 — `routes/mcp-oauth.routes.ts` 의 GET 과 한 쌍 */
 export const MCP_OAUTH_CIMD_ROUTE = '/oauth/client-metadata.json';
@@ -34,10 +30,6 @@ export const MCP_OAUTH_CIMD_CACHE_MAX_AGE_SEC = 3600;
 
 /** 인가 서버가 가져갈 수 없는 호스트 — loopback 이름·mDNS·IP 리터럴 */
 const NON_PUBLIC_HOST_SUFFIXES: readonly string[] = ['localhost', '.localhost', '.local', '.internal'];
-
-export function isCimdEnabled(): boolean {
-    return readSettingValue(MCP_OAUTH_CIMD_SETTING_KEY) === 'true';
-}
 
 /** 공개 HTTPS origin 인가 — CIMD 는 인가 서버가 이 주소에서 문서를 가져가야 성립한다 */
 function isPublicHttpsOrigin(url: URL): boolean {
@@ -58,11 +50,10 @@ function resolvePublicOrigin(): string | null {
 }
 
 /**
- * provider 가 SDK 에 줄 `clientMetadataUrl`. 플래그가 꺼졌거나 공개 HTTPS origin 이 없으면 undefined —
+ * provider 가 SDK 에 줄 `clientMetadataUrl`. 공개 HTTPS origin 이 없으면 undefined —
  * 그러면 SDK 는 CIMD 를 시도하지 않고 종전 DCR 로 간다.
  */
 export function resolveCimdClientMetadataUrl(): string | undefined {
-    if (!isCimdEnabled()) return undefined;
     const origin = resolvePublicOrigin();
     return origin ? `${origin}${MCP_OAUTH_CIMD_PATH}` : undefined;
 }
@@ -80,7 +71,7 @@ export function isCimdClientId(clientId: string | undefined): boolean {
 
 /**
  * 메타데이터 문서 본문. client_id 는 문서 자신의 URL 과 정확히 같아야 한다(사양). 공개 클라이언트(PKCE)라
- * `token_endpoint_auth_method: none` 이고 시크릿 필드는 없다. CIMD 가 꺼져 있으면 null(라우트는 404).
+ * `token_endpoint_auth_method: none` 이고 시크릿 필드는 없다. 공개 HTTPS origin 이 없으면 null(라우트는 404).
  */
 export function buildCimdDocument(): (OAuthClientMetadata & { client_id: string }) | null {
     const clientId = resolveCimdClientMetadataUrl();
