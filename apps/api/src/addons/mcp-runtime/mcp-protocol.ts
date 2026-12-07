@@ -10,7 +10,7 @@
  * 그 셋뿐이라 리비전 간 차이가 없다. 2026-07-28(modern era)은 `server/discover`·
  * tasks·`_meta` 봉투를 요구하므로 이 initialize 목록에서는 **의도적으로 제외**한다
  * (구현하지 않은 것을 광고하지 않는다). modern era 수용은 `mcp-protocol-modern.ts`
- * (opt-in `MCP_SERVER_MODERN_PROTOCOL`) 가 `server/discover` 로 따로 광고한다 —
+ * 가 `server/discover` 로 따로 광고한다 —
  * 2026-07-28 은 initialize 로 협상하지 않는다.
  *
  * 목록·기본값은 `@modelcontextprotocol/client` 의 `SUPPORTED_PROTOCOL_VERSIONS` /

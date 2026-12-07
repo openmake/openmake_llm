@@ -166,6 +166,9 @@
     ]
   },
   "fixedTests": {
+    "apps/api/src/addons/mcp-runtime/contributions.ts": [
+      "apps/api/src/config/__tests__/contributed-setting-one-of.test.ts"
+    ],
     "packages/shared-types/src/developer-quickstart.ts": [
       "apps/api/src/routes/__tests__/developer-docs.routes.test.ts"
     ],

@@ -4,19 +4,15 @@
  * 2026-07-28 사양은 확장(extensions)을 코어와 따로 협상한다(SEP-2133, 역DNS id). OpenMake 는 어떤 확장도
  * 실행하지 않는다 — MCP Apps(UI)·Tasks·Skills over MCP 등을 선언한 서버가 있으면 "인식했으나 미지원" 으로
  * 정확히 알릴 뿐이다. 선언 원천은 MCP-1 협상 관측(`mcp_negotiation_observations.extensions`)이다 —
- * 관측 플래그가 꺼져 있었으면 기록이 없어 아무것도 붙지 않는다.
+ * 관측 기록이 없는 서버에는 아무것도 붙지 않는다.
  *
- * 플래그 `MCP_EXTENSION_AWARENESS`(기본 OFF, system_settings 실시간) — 꺼져 있거나 서버가 확장을 선언하지
- * 않았으면 응답에 필드가 없다(응답 모양 종전 그대로). 연결·협상 경로는 건드리지 않는다.
+ * 서버가 확장을 선언하지 않았으면 응답에 필드가 없다(응답 모양 종전 그대로). 연결·협상 경로는 건드리지 않는다.
  *
  * 분류 함수({@link classifyDeclaredExtensions})는 순수 함수다 — 갤러리 호환 판정(M1)이 그대로 쓴다.
  *
  * @module addons/mcp-runtime/extension-awareness
  */
-import { readSettingValue } from '../../config/env';
 import type { McpExtensionRef } from './negotiation-observer';
-
-export const MCP_EXTENSION_AWARENESS_FLAG = 'MCP_EXTENSION_AWARENESS';
 
 /** 확장 종류 — 표에 없는 id 는 `unknown` */
 export type McpExtensionKind = 'apps' | 'tasks' | 'skills' | 'auth' | 'events' | 'unknown';
@@ -73,14 +69,6 @@ export function providesSkills(declared: readonly DeclaredExtension[]): boolean 
     return declared.some(d => d.kind === 'skills');
 }
 
-export function extensionAwarenessEnabled(): boolean {
-    try {
-        return readSettingValue(MCP_EXTENSION_AWARENESS_FLAG) === 'true';
-    } catch {
-        return false;
-    }
-}
-
 /** 응답 필드 — 비어 있으면 빈 객체(미선언 서버는 응답 모양 불변) */
 export function declaredExtensionFields(refs: readonly McpExtensionRef[] | null | undefined): { declaredExtensions?: DeclaredExtension[] } {
     const declared = classifyDeclaredExtensions(refs);
@@ -100,7 +88,7 @@ async function lookup(
     ids: readonly string[],
     load: (ids: readonly string[]) => Promise<Map<string, McpExtensionRef[]>>,
 ): Promise<FieldLookup> {
-    if (!extensionAwarenessEnabled() || ids.length === 0) return NONE;
+    if (ids.length === 0) return NONE;
     try {
         const byId = await load(ids);
         return (id: string) => declaredExtensionFields(byId.get(id));
@@ -109,7 +97,7 @@ async function lookup(
     }
 }
 
-/** 서버 id 들 → 응답에 펼칠 필드를 돌려주는 함수. 플래그 OFF·조회 실패면 늘 빈 객체 */
+/** 서버 id 들 → 응답에 펼칠 필드를 돌려주는 함수. 조회 실패면 늘 빈 객체 */
 export function serverExtensionLookup(source: DeclaredExtensionSource, serverIds: readonly string[]): Promise<FieldLookup> {
     return lookup(serverIds, ids => source.extensionsByServerIds(ids));
 }
