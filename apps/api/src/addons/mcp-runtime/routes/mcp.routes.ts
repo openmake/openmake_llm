@@ -177,8 +177,8 @@ export const mcpRouter = Router();
               /** 원격 서버에 OAuth 토큰이 저장돼 있는가 (stdio 는 항상 false) */
               oauthConnected: oauthConnected.has(server.id),
               modelExposure: exposureOfServer(server, effective), // 연결과 별개 — 모델이 도구를 받는 조건
-              ...transportNoticeFields(server.transport_type, server.url), // MCP-3 퇴역 안내(플래그 OFF 면 없음)
-              ...extFields(server.id), // MCP-5 선언 확장(플래그 OFF·미선언이면 없음)
+              ...transportNoticeFields(server.transport_type, server.url), // MCP-3 퇴역 안내(해당 없으면 없음)
+              ...extFields(server.id), // MCP-5 선언 확장(미선언이면 없음)
           };
       });
 

@@ -85,17 +85,7 @@ describe('GET /api/mcp/servers — 실패 원인', () => {
 });
 
 describe('GET /api/mcp/servers — 전송·엔드포인트 퇴역 안내 (MCP-3)', () => {
-    const FLAG = 'MCP_TRANSPORT_DEPRECATION_NOTICES';
-    afterEach(() => { delete process.env[FLAG]; });
-
-    it('플래그 OFF 면 transportNotice 필드가 없다(응답 모양 불변)', async () => {
-        rows.push(row({ id: 'mcp_sse', transport_type: 'sse', url: 'https://mcp.notion.com/sse' }));
-        const res = await request(app).get('/api/mcp/servers');
-        expect(res.body.data.servers[0]).not.toHaveProperty('transportNotice');
-    });
-
-    it('플래그 ON 이면 SSE·옮겨 가는 주소에만 안내를 싣고, SSE 연결 상태는 그대로다', async () => {
-        process.env[FLAG] = 'true';
+    it('SSE·옮겨 가는 주소에만 안내를 싣고, SSE 연결 상태는 그대로다', async () => {
         rows.push(
             row({ id: 'mcp_sse', transport_type: 'sse', url: 'https://mcp.notion.com/sse' }),
             row({ id: 'mcp_atl', transport_type: 'streamable-http', url: 'https://mcp.atlassian.com/v1/mcp' }),
@@ -111,19 +101,7 @@ describe('GET /api/mcp/servers — 전송·엔드포인트 퇴역 안내 (MCP-3)
 });
 
 describe('GET /api/mcp/servers — 선언 확장 (MCP-5)', () => {
-    const FLAG = 'MCP_EXTENSION_AWARENESS';
-    afterEach(() => { delete process.env[FLAG]; });
-
-    it('플래그 OFF 면 declaredExtensions 필드가 없고 관측도 조회하지 않는다', async () => {
-        rows.push(row({ id: 'mcp_apps' }));
-        declared.set('mcp_apps', [{ id: 'io.modelcontextprotocol/ui' }]);
-        const res = await request(app).get('/api/mcp/servers');
-        expect(res.body.data.servers[0]).not.toHaveProperty('declaredExtensions');
-        expect(declaredLookup).not.toHaveBeenCalled();
-    });
-
-    it('플래그 ON 이면 선언한 서버에만 분류를 싣고, 미선언 서버는 응답 모양이 그대로다', async () => {
-        process.env[FLAG] = 'true';
+    it('선언한 서버에만 분류를 싣고, 미선언 서버는 응답 모양이 그대로다', async () => {
         rows.push(row({ id: 'mcp_apps' }), row({ id: 'mcp_plain' }));
         declared.set('mcp_apps', [{ id: 'io.modelcontextprotocol/skills', version: '1' }, { id: 'io.modelcontextprotocol/ui' }]);
         const res = await request(app).get('/api/mcp/servers');
@@ -136,7 +114,6 @@ describe('GET /api/mcp/servers — 선언 확장 (MCP-5)', () => {
     });
 
     it('관측 조회가 실패해도 목록은 정상이고 필드만 빠진다(fail-open)', async () => {
-        process.env[FLAG] = 'true';
         rows.push(row({ id: 'mcp_apps' }));
         declaredLookup.mockRejectedValueOnce(new Error('db down'));
         const res = await request(app).get('/api/mcp/servers');

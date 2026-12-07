@@ -1871,8 +1871,7 @@
         "open": "Blockiert",
         "half_open": "Prüfung läuft",
         "reset": "Zurücksetzen",
-        "enabled": "Circuit an ({n} Fehler)",
-        "disabled": "Circuit aus"
+        "enabled": "Circuit an ({n} Fehler)"
       }
     },
     "workflow": {

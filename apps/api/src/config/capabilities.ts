@@ -355,7 +355,7 @@ export const ORCHESTRATOR = {
     PLANNER_LOCAL_FALLBACK: process.env.ORCHESTRATOR_PLANNER_LOCAL_FALLBACK !== 'false',
     /** 계획 검증 실패 시 Planner 재시도 횟수 */
     PLANNER_RETRIES: parseInt(process.env.ORCHESTRATOR_PLANNER_RETRIES || '1', 10),
-    /** 계획당 작업 수 상한 · 레벨당 병렬 상한 */
+    /** 계획당 작업 수 상한 · 레벨당 병렬 상한(계획 검증) — 실행 때는 계획 안 동시 실행 상한으로도 쓴다 */
     MAX_TASKS: parseInt(process.env.ORCHESTRATOR_MAX_TASKS || '6', 10),
     MAX_PARALLEL: parseInt(process.env.ORCHESTRATOR_MAX_PARALLEL || '4', 10),
     /** web.search 작업 1개의 결과 수 — 결과마다 이 턴의 출처 번호를 1개씩 받는다(턴 출처 상한 TURN_SOURCES_MAX 의 한 항) */
@@ -368,8 +368,6 @@ export const ORCHESTRATOR = {
     TURN_DEADLINE_MS: parseInt(process.env.ORCHESTRATOR_TURN_DEADLINE_MS || '900000', 10),
     /** 프로세스 전체 동시 실행 작업 상한(provider 세마포어와 별개의 총량 상한) */
     GLOBAL_MAX_INFLIGHT: parseInt(process.env.ORCHESTRATOR_GLOBAL_MAX_INFLIGHT || '8', 10),
-    /** 레벨 장벽 없이 선행이 끝난 작업부터 시작(하네스 P2-8, workflow/dag-runner eager). 기본 끔 = 종전 레벨 순서 */
-    DAG_EAGER: process.env.ORCHESTRATOR_DAG_EAGER === 'true',
     /** Planner 에 넘기는 직전 대화 턴 수·메시지 절단 */
     PLANNER_HISTORY_TURNS: parseInt(process.env.ORCHESTRATOR_PLANNER_HISTORY_TURNS || '2', 10),
     PLANNER_MESSAGE_MAX_CHARS: parseInt(process.env.ORCHESTRATOR_PLANNER_MESSAGE_MAX_CHARS || '4000', 10),
