@@ -2568,7 +2568,26 @@
       "available": "v{version} available",
       "availableNoVersion": "Update available",
       "failed": "Check failed",
-      "apply": "Update"
+      "apply": "Update",
+      "checkAll": "Check all for updates",
+      "checkingAll": "Checking for updates… {done}/{total}",
+      "applyAll": "Update all ({count})",
+      "applyAllHint": "Updates that change permissions, remove components, add or change MCP servers, or need input are left for you to review",
+      "applyingAll": "Updating… {done}/{total}",
+      "updating": "Updating",
+      "updated": "Updated",
+      "review": "Needs review: {reason}",
+      "reviewReason": {
+        "permissions": "permission re-approval",
+        "removals": "components removed",
+        "servers": "new or changed MCP servers",
+        "inputs": "input required",
+        "selection": "component selection",
+        "choices": "source selection"
+      },
+      "applyFailed": "Update failed",
+      "summary": "{updated} updated · {review} need review · {failed} failed",
+      "reviewHint": "Click Update on those rows to review them."
     },
     "share": {
       "toggleAria": "Toggle workspace sharing",
