@@ -2,6 +2,15 @@
  * 승인 대기 MCP 서버 라우트 — 실제 Postgres(TEST_DATABASE_URL, 일회용 DB 전용) + supertest.
  * 초안은 설치 엔진이 쓰는 저장 연산으로 만든다(조직 배포처럼 사용자 확인 없이 들어온 설치).
  */
+// 확장 원격 MCP 는 승인 때 호스트를 다시 확인하고 확인하지 못하면 400(MCP_REMOTE_URL_UNRESOLVED)이다.
+// 시험 호스트(mcp.example.com)는 실제로 확인되지 않으므로 DNS 응답만 공인 주소로 바꿔 끼운다 — SSRF 판정은 실제 코드.
+jest.mock('../../../security/ssrf-guard', () => {
+    const actual = jest.requireActual('../../../security/ssrf-guard');
+    return {
+        ...actual,
+        validateOutboundUrl: (raw: string) => actual.validateOutboundUrl(raw, async () => ({ address: '93.184.215.14' })),
+    };
+});
 import express, { type NextFunction, type Request, type Response } from 'express';
 import request from 'supertest';
 import { randomUUID } from 'crypto';

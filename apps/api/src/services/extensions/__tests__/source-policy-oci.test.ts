@@ -1,19 +1,18 @@
 /**
- * 확장 원본 정책(M2) — OCI 원본 규칙(P8, opt-in EXTENSION_OCI_INSTALL_ENABLED).
- * 레지스트리 호스트·저장소 접두 매칭, 정규화 우회 차단, 기존 Git 규칙 의미 불변, OFF 무변경.
+ * 확장 원본 정책(M2) — OCI 원본 규칙(P8).
+ * 레지스트리 호스트·저장소 접두 매칭, 정규화 우회 차단, 기존 Git 규칙 의미 불변.
  */
 import { resetConfig } from '../../../config/env';
 import { describeExtensionSource, evaluateExtensionSource, assertExtensionSourceAllowed, resetExtensionSourcePolicyState, type ExtensionSourcePolicyDeps } from '../source-policy';
 import { extensionSourcePolicyProblems, type ExtensionSourcePolicyLayer, type ExtensionSourceRule } from '../../../config/extension-source-policy';
 import { ExtensionSourceBlockedError } from '../../../errors/extension-source-blocked.error';
 
-const KEYS = ['EXTENSION_OCI_INSTALL_ENABLED', 'EXTENSION_SOURCE_POLICY_ENFORCED', 'EXTENSION_SOURCE_POLICY', 'EXTENSION_ARBITRARY_URL_INSTALL'] as const;
+const KEYS = ['EXTENSION_SOURCE_POLICY_ENFORCED', 'EXTENSION_SOURCE_POLICY', 'EXTENSION_ARBITRARY_URL_INSTALL'] as const;
 const ORIGINAL = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
 function setEnv(k: typeof KEYS[number], v: string | undefined): void {
     if (v === undefined) delete process.env[k]; else process.env[k] = v;
     resetConfig();
 }
-beforeEach(() => setEnv('EXTENSION_OCI_INSTALL_ENABLED', 'true'));
 afterEach(() => {
     for (const k of KEYS) setEnv(k, ORIGINAL[k]);
     resetExtensionSourcePolicyState();
@@ -34,11 +33,6 @@ describe('describeExtensionSource — OCI', () => {
         expect(describeExtensionSource(`oci://ghcr.io/org/plugin@sha256:${'c'.repeat(64)}`)).toMatchObject({ kind: 'oci', url: 'oci://ghcr.io/org/plugin' });
         expect(describeExtensionSource('oci://evil.example.com/github.com/openmake/x:v1')).toMatchObject({ kind: 'oci', registry: 'evil.example.com' });
         expect(describeExtensionSource('oci://ghcr.io/Org/plugin:v1')).toBeNull();   // 문법 밖 = 원본 아님(설치도 거절)
-    });
-
-    it('OFF: oci:// 는 종전처럼 식별되지 않는다(정책이 판정하지 않음)', () => {
-        setEnv('EXTENSION_OCI_INSTALL_ENABLED', undefined);
-        expect(describeExtensionSource('oci://ghcr.io/org/plugin:v1')).toBeNull();
     });
 });
 

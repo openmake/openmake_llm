@@ -1,11 +1,6 @@
 /**
- * 확장 번들 원격 MCP 관리 등록(P8, 마켓플레이스 계획 v3.7 §8) 플래그·코드.
+ * 확장 번들 원격 MCP 관리 등록(P8, 마켓플레이스 계획 v3.7 §8) 코드.
  *
- * `EXTENSION_REMOTE_MCP_ENABLED`(기본 OFF, system_settings 실시간). 꺼져 있으면 종전 그대로 — 확장 번들의 원격
- * (streamable-http) MCP 서버는 `network:internet` 권한이 있으면(또는 매니페스트 미동봉이면) URL 검사 없이 draft 로
- * 저장되고, 승인하면 곧바로 연결을 시도한다.
- *
- * 켜면(관리 등록):
  *  - 설치: 번들이 선언한 URL 을 https·SSRF 가드로 검사하고(사설·루프백·메타데이터 주소는 설치에서 제외),
  *    선언값을 `manifest_meta.remoteRegistration.declaredUrl` 로 고정한다(사용자가 바꾸는 경로는 없다 — 헤더 주입 미지원 규약 유지).
  *  - 승인: 저장된 URL 이 선언값과 같은지, SSRF·정책을 다시 확인한 뒤 활성화하고 연결한다.
@@ -17,13 +12,6 @@
  *
  * @module config/extension-remote-mcp
  */
-import { getConfig } from './env';
-
-export const EXTENSION_REMOTE_MCP_FLAG = 'EXTENSION_REMOTE_MCP_ENABLED';
-
-export function extensionRemoteMcpEnabled(): boolean {
-    return getConfig().extensionRemoteMcpEnabled;
-}
 
 /** `manifest_meta` 안의 관리 등록 기록 키 */
 export const REMOTE_MCP_REGISTRATION_META_KEY = 'remoteRegistration';

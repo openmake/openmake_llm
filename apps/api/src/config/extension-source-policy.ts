@@ -10,7 +10,7 @@
  * - `EXTENSION_ARBITRARY_URL_INSTALL`   `allow`(기본, 종전) · `catalog-only`(등록된 카탈로그 원본만). ENFORCED 일 때만 의미.
  * - `EXTENSION_SOURCE_POLICY`           전역 원본 규칙 `{ allow?: Rule[], deny?: Rule[] }`(JSON). 조직 정책 같은 키와 층으로 겹친다.
  *
- * 규칙 형태·매칭은 services/extensions/source-policy.ts 머리말. `oci` 규칙은 EXTENSION_OCI_INSTALL_ENABLED 가 켜졌을 때만 원본에 닿는다.
+ * 규칙 형태·매칭은 services/extensions/source-policy.ts 머리말.
  */
 import { z } from 'zod';
 import { getConfig } from './env';

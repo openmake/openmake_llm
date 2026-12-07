@@ -27,6 +27,10 @@ jest.mock('../security/security-audit', () => ({ auditSecurityEvent: jest.fn(asy
 jest.mock('../services/org/effective-policy', () => ({ resolveEffectivePolicyStrict: jest.fn(async () => ({ extensionSource: undefined })) }));
 jest.mock('../services/AuditService', () => ({ getAuditService: () => ({ logAudit: jest.fn(async () => undefined) }) }));
 jest.mock('../services/org/membership-cache', () => ({ membershipsFor: jest.fn(async () => []), activeOrgFor: jest.fn(async () => null) }));
+// 조직 배포 모드 — 이 사용자에게 배포된 설치본 없음(목록·갤러리에 배포 필드가 붙지 않는다)
+jest.mock('../data/repositories/extension-org-deployment-repository', () => ({
+    ExtensionOrgDeploymentRepository: jest.fn().mockImplementation(() => ({ listInstallsForUser: async () => [], listMemberInputs: async () => [] })),
+}));
 
 const ROW = { id: 'inst-1', user_id: 'u-1', name: 'pack', version: '1.0.0', status: 'active', visibility: 'private', org_id: null, source_hash: 'h', permissions_reviewed_by: null };
 const extRepo = {
@@ -139,7 +143,7 @@ describe('켜진 배포 — 게이트를 지나 Base /:id 보다 먼저', () => 
     it('사용권이 있으면 add-on 이 갤러리를 답한다(Base /:id 의 404 가 아니다)', async () => {
         const res = await request(baseApp(true)).get(GALLERY);
         expect(res.status).toBe(200);
-        expect(Object.keys(res.body.data).sort()).toEqual(['catalog', 'extensions']);
+        expect(Object.keys(res.body.data).sort()).toEqual(['catalog', 'extensions', 'groupSources']);
         expect(mockEntitlement).toHaveBeenCalledWith(SHARING!.id, 'u-1');
     });
 

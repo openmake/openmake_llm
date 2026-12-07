@@ -13,7 +13,6 @@ import { parseMarketplaceFile, validateExtensionManifest } from '../agents/git-i
 import type { GitFetcher, TreeEntry } from '../agents/git-ingest/git-fetcher';
 import { nonGitPseudoRepo } from '../agents/git-ingest/internal-bundle-fetcher';
 import { isLocalSourceUrl } from '../agents/git-ingest/local-directory-fetcher';
-import { isEnabledOciSourceUrl } from '../agents/git-ingest/oci-reference';
 import { resolveExtensionRoot, scanForExtensionManifests, scanForMarketplaceManifests } from '../agents/git-ingest/repo-scanner';
 import { EXTENSION_INGEST } from '../config/constants';
 import { EXTENSION_SOURCE_LIMITS } from '../config/extension-source';
@@ -70,7 +69,6 @@ async function assertBeforeOpen(req: SourceRequest): Promise<void> {
 async function openRepository(deps: SourceDeps, req: SourceRequest): Promise<{ repo: Repo; ref: string | null; within: string | null }> {
     if (isLocalSourceUrl(req.url) && !req.isAdmin) throw new InstallError('LOCAL_SOURCE_ADMIN_ONLY', '로컬 폴더는 관리자만 설치할 수 있습니다');
     const kind = sourceKindOf(req.url);
-    if (kind === 'oci' && !isEnabledOciSourceUrl(req.url)) throw new InstallError('OCI_INSTALL_DISABLED', 'OCI 레지스트리에서 설치하는 기능이 꺼져 있습니다');
     await assertBeforeOpen(req);
     const isGit = kind === 'git';
     const parsed = isGit ? parseGitUrl(req.url) : nonGitPseudoRepo(req.url);

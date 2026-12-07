@@ -3,7 +3,7 @@
  * @description 확장 카탈로그 정적 색인(index.json, 마켓플레이스 남은 개발계획 v3.7 M6) — 형식 상수·한도.
  *
  * 큐레이션 저장소 CI 가 만든 `index.json` 하나로 카탈로그를 동기화한다(GitHub API 다회 호출·무인증 rate limit 회피).
- * 켜짐은 `EXTENSION_CATALOG_INDEX_ENABLED`(config/extension-catalog-sync) + 원본별 `index_url` 둘 다 있을 때만.
+ * 원본별 `index_url` 이 있을 때만 쓴다(없으면 종전 방식).
  *
  * 형식 사본: 큐레이션 저장소 `openmake/openmake-marketplace` 의 `schema/catalog-index.v1.schema.json` 과
  * 이 레포 `agents/git-ingest/__tests__/fixtures/catalog-index/` 의 사본이 같아야 한다 — 형식을 바꾸면 버전을 올린다
