@@ -9,7 +9,7 @@ import type { GitFetcher } from './git-fetcher';
 import { InternalBundleFetcher, isInternalBundleUrl, type LoadedBundle } from './internal-bundle-fetcher';
 import { LocalDirectoryFetcher, isLocalSourceUrl } from './local-directory-fetcher';
 import { OciFetcher, type OciFetchImpl } from './oci-fetcher';
-import { isEnabledOciSourceUrl } from './oci-reference';
+import { hasOciScheme } from './oci-reference';
 
 export interface NonGitFetcherOptions {
     /** .zip 아카이브 fetcher (테스트 주입용 — 기본은 ArchiveFetcher) */
@@ -26,8 +26,8 @@ export function makeNonGitFetcher(
     opts: NonGitFetcherOptions,
     source: { accessToken?: string } = {},
 ): GitFetcher {
-    if (isEnabledOciSourceUrl(url)) {
-        // OCI 레지스트리(P8, opt-in) — 사설 레지스트리는 사용자 accessToken. 판정·해제 방어는 oci-fetcher
+    if (hasOciScheme(url)) {
+        // OCI 레지스트리(P8) — 사설 레지스트리는 사용자 accessToken. 판정·해제 방어는 oci-fetcher
         return new OciFetcher(url, { accessToken: source.accessToken, fetchImpl: opts.ociFetch }) as unknown as GitFetcher;
     }
     if (isLocalSourceUrl(url)) {

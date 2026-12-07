@@ -27,7 +27,7 @@ import { McpOAuthRepository } from '../data/mcp-oauth-repository';
 import { McpOAuthProvider, consumeMcpOAuthState } from '../oauth-provider';
 import { getLifecycleSupervisor } from '../lifecycle-supervisor';
 import { createPinnedFetch } from '../../../security/ssrf-guard';
-import { extensionRemoteMcpEnabled, EXTENSION_REMOTE_MCP_CODES } from '../../../runtime-ports/extension-remote-mcp';
+import { EXTENSION_REMOTE_MCP_CODES } from '../../../runtime-ports/extension-remote-mcp';
 import { canStartStopServer } from './mcp-visibility';
 import { buildCimdDocument, MCP_OAUTH_CIMD_CACHE_MAX_AGE_SEC, MCP_OAUTH_CIMD_ROUTE } from '../oauth-cimd';
 import { classifyConnectError } from '../connect-error';
@@ -67,8 +67,8 @@ async function loadOAuthTarget(req: Request, res: Response, opts: { forLogin?: b
         res.status(400).json(badRequest('원격(sse/streamable-http) 서버만 OAuth 로그인을 지원합니다'));
         return null;
     }
-    // 원격 관리 등록 opt-in — 승인 전 서버는 OAuth 로그인(=토큰 발급·연결)도 시작하지 않는다
-    if (opts.forLogin && extensionRemoteMcpEnabled() && (await repo.getServerStatus(server.id)) !== 'active') {
+    // 원격 관리 등록 — 승인 전 서버는 OAuth 로그인(=토큰 발급·연결)도 시작하지 않는다
+    if (opts.forLogin && (await repo.getServerStatus(server.id)) !== 'active') {
         res.status(409).json({ success: false, error: EXTENSION_REMOTE_MCP_CODES.NOT_APPROVED, message: '승인한 뒤 로그인할 수 있습니다' });
         return null;
     }

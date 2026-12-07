@@ -3,7 +3,7 @@
  * 한 연결 안의 TEMP 표(pg_temp 가 검색 경로 맨 앞이라 실제 표를 가린다). TEST_DATABASE_URL 이 없으면 skip.
  *
  *  ① pending 은 실행 경로(loadUserAgent 가 쓰는 getByIdVisibleToUser)·목록·공유 전환에 안 보이고 승인함에만 보인다
- *  ② 승인함 목록은 opt-in(EXTENSION_AGENT_BUNDLE_PROVENANCE) 일 때 확장 이름·원본·커밋을 싣는다(꺼져 있으면 종전 모양)
+ *  ② 승인함 목록은 확장 이름·원본·커밋을 싣는다
  *  ③ 사용자 확인 없는 업데이트 — 바뀐 에이전트는 같은 행에서 다시 승인 대기가 된다
  *  ④ 제거 — 전부 soft-delete 하고 이름을 비워 다시 설치해도 이름이 같다
  */
@@ -69,19 +69,17 @@ describeOrSkip('확장 Custom Agent 승인 수명주기 (TEMP 표)', () => {
         expect(await agents.countPendingForUser('u1')).toBe(0);
     });
 
-    it('② 승인함 목록 — withOrigin 이면 확장 이름·원본·커밋, 아니면 종전 모양', async () => {
+    it('② 승인함 목록 — 확장 이름·원본·커밋을 싣는다', async () => {
         await installPending('a1', 'review-pack-reviewer', '너는 꼼꼼한 리뷰어다. 변경을 검토한다.');
-        const plain = await agents.listPendingForUser('u1');
-        expect(plain).toHaveLength(1);
-        expect(plain[0]).not.toHaveProperty('extension_name');
-        const withOrigin = await agents.listPendingForUser('u1', { withOrigin: true });
+        const withOrigin = await agents.listPendingForUser('u1');
+        expect(withOrigin).toHaveLength(1);
         expect(withOrigin[0]).toMatchObject({
             id: 'a1', extension_name: 'review-pack',
             extension_source_url: 'https://github.com/acme/review-pack', extension_source_ref: 'abcdef0123456789',
         });
         // 확장 레코드가 없으면 출처는 NULL(목록에서 빠지지 않는다)
         await agents.create({ id: 'a2', userId: 'u1', name: 'orphan', systemPrompt: '확장 링크가 없는 대기 에이전트', approvalStatus: 'pending' });
-        const both = await agents.listPendingForUser('u1', { withOrigin: true });
+        const both = await agents.listPendingForUser('u1');
         expect(both.find(a => a.id === 'a2')).toMatchObject({ extension_name: null, extension_source_url: null });
     });
 

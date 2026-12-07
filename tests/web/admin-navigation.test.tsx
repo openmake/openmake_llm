@@ -49,7 +49,6 @@ test('관리자 21개 경로에서 일곱 그룹을 표시하고 현재 그룹�
   const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0, retry: false } } });
   const v = await mount(screen('/admin', client), {
     'GET /api/addons': () => addonState(true),
-    'GET /api/admin/extensions/status': () => ok({ enabled: true }),
   });
   try {
     const doc = v.window.document;
@@ -70,26 +69,24 @@ test('관리자 21개 경로에서 일곱 그룹을 표시하고 현재 그룹�
   } finally { await v.cleanup(); }
 });
 
-test('꺼진 add-on과 확장 현황은 관리자 링크에 표시하지 않는다', async () => {
+test('꺼진 add-on은 관리자 링크에 표시하지 않는다(확장 현황은 늘 보인다)', async () => {
   identity('admin');
   const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0, retry: false } } });
   const v = await mount(screen('/admin/model-roles', client), {
     'GET /api/addons': () => addonState(false),
-    'GET /api/admin/extensions/status': () => ok({ enabled: false }),
   });
   try {
-    assert.deepEqual(hrefs(groupNav(v, 'ai')!), ['/admin/model-roles', '/admin/evaluations']);
+    assert.deepEqual(hrefs(groupNav(v, 'ai')!), ['/admin/model-roles', '/admin/evaluations', '/admin/extensions']);
     await v.rerender(screen('/admin/metrics', client));
     assert.deepEqual(hrefs(groupNav(v, 'health')!), ['/admin/metrics', '/admin/slo', '/admin/alerts']);
   } finally { await v.cleanup(); }
 });
 
-test('일반 사용자에게 관리 메뉴를 표시하거나 확장 현황 설정을 요청하지 않는다', async () => {
+test('일반 사용자에게 관리 메뉴를 표시하지 않는다', async () => {
   identity('user');
   const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0, retry: false } } });
   const v = await mount(screen('/admin', client));
   try {
     assert.equal(v.window.document.querySelector('nav'), null);
-    assert.ok(!v.calls.some(({ path }) => path === '/api/admin/extensions/status'));
   } finally { await v.cleanup(); }
 });

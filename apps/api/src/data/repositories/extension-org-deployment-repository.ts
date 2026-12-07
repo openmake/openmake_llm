@@ -9,7 +9,6 @@
  *
  * 해석(그룹 덮어쓰기 > 기본값, 여러 그룹이면 가장 강한 값)은 여기서 하지 않는다 — 재료(item_mode·group_modes)만
  * 돌려주고 판정은 config/extension-org-deployment `resolveDeploymentMode` 한 곳이 한다.
- * 이 저장소는 플래그 EXTENSION_ORG_DEPLOYMENT_MODES_ENABLED 가 켜진 경로에서만 쓰인다.
  *
  * @module data/repositories/extension-org-deployment-repository
  */

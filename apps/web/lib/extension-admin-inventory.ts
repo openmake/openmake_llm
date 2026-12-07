@@ -1,11 +1,6 @@
 /**
- * 관리자 확장 현황(M3) — API 타입·노출 여부 훅·순수 도우미.
- *
- * 노출은 서버 플래그 `EXTENSION_ADMIN_INVENTORY_ENABLED`(기본 OFF) — `GET /api/admin/extensions/status` 가 켜졌다고 답할 때만
- * 관리자 탭을 보인다(로딩 중·실패·꺼짐 → 숨김).
+ * 관리자 확장 현황(M3) — API 타입·순수 도우미.
  */
-import { useQuery } from "@tanstack/react-query";
-import { ApiClient } from "@/lib/api-client";
 
 export interface InventoryComponent { id: string; name: string; status: string; enabled?: boolean }
 export interface InventoryNegotiation {
@@ -22,7 +17,7 @@ export interface InventoryItem {
   name: string;
   version: string;
   status: string;
-  /** org: 조직 소유 설치(212) — EXTENSION_ORG_OWNED_INSTALL_ENABLED 가 켜져 있을 때만 온다(username = 조직 이름) */
+  /** org: 조직 소유 설치(212) — 조직 소유 행에만 온다(username = 조직 이름) */
   owner: { id: string; username: string | null; email: string | null; org?: { id: string; name: string | null } };
   source: { url: string; ref: string; trackingRef: string | null; path: string; commit: string };
   visibility: string;
@@ -91,16 +86,4 @@ export function negotiationSummary(servers: InventoryMcpComponent[]): string[] {
     const parts = [s.transport ?? "?", n?.authMethod, n?.protocolVersion ?? n?.protocolEra].filter(Boolean);
     return `${s.name}: ${parts.join(" · ")}`;
   });
-}
-
-/** 노출 여부 — 서버가 켜졌다고 확인했을 때만 true(fail-closed) */
-export function useExtensionAdminInventoryEnabled(active: boolean): boolean {
-  const { data } = useQuery({
-    queryKey: ["admin-extensions-status"],
-    queryFn: () => ApiClient.get<{ data: { enabled: boolean } }>("/api/admin/extensions/status"),
-    enabled: active,
-    staleTime: 60_000,
-    retry: false,
-  });
-  return active && data?.data?.enabled === true;
 }

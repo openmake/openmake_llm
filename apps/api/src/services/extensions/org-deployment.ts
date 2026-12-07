@@ -11,8 +11,6 @@
  * 제거: required 항목의 설치본은 일반 멤버가 지울 수 없다(조직 owner/admin·시스템 admin 은 가능 — 모드가 required 면
  * 다음 조정이 다시 설치한다). 그 밖에는 지우면 user_removed 로 기록해 default_on 이 다시 설치하지 않는다.
  *
- * 플래그 `EXTENSION_ORG_DEPLOYMENT_MODES_ENABLED` 가 꺼져 있으면 모든 진입점이 DB 를 건드리지 않고 바로 돌아간다.
- *
  * @module services/extensions/org-deployment
  */
 import { createLogger } from '../../utils/logger';
@@ -21,7 +19,6 @@ import {
     AUTO_INSTALL_MODES,
     DEFAULT_DEPLOYMENT_MODE,
     EXTENSION_ORG_DEPLOYMENT_LIMITS,
-    extensionOrgDeploymentModesEnabled,
     resolveDeploymentMode,
     strongerMode,
     type DeploymentMode,
@@ -77,7 +74,6 @@ export async function reconcileMemberDeployments(
     opts: { deps?: OrgDeploymentDeps; maxInstalls?: number } = {},
 ): Promise<ReconcileSummary> {
     const summary: ReconcileSummary = { orgId: null, installed: 0, failed: 0 };
-    if (!extensionOrgDeploymentModesEnabled()) return summary;
     if (inFlight.has(userId)) return summary;
     inFlight.add(userId);
     try {
@@ -123,7 +119,6 @@ export async function runOrgDeploymentReconcile(
     opts: { deps?: OrgDeploymentDeps; orgId?: string | null } = {},
 ): Promise<{ members: number; installed: number; failed: number }> {
     const total = { members: 0, installed: 0, failed: 0 };
-    if (!extensionOrgDeploymentModesEnabled()) return total;
     const deps = opts.deps ?? await defaultDeps();
     const L = EXTENSION_ORG_DEPLOYMENT_LIMITS;
     for (const c of await deps.repo.listReconcileCandidates(L.CANDIDATES_PER_TICK, opts.orgId ?? null)) {
@@ -139,23 +134,21 @@ export async function runOrgDeploymentReconcile(
 
 /** fire-and-forget 진입점 — 조직 전환·모드 저장 직후. 실패는 경고만(다음 tick 이 다시 맞춘다) */
 export function triggerMemberReconcile(userId: string): void {
-    if (!extensionOrgDeploymentModesEnabled()) return;
     void reconcileMemberDeployments(userId).catch((e) => logger.warn(`조정 실패 (user=${userId}, 다음 tick 재시도):`, e));
 }
 
 export function triggerOrgReconcile(orgId: string): void {
-    if (!extensionOrgDeploymentModesEnabled()) return;
     void runOrgDeploymentReconcile({ orgId }).catch((e) => logger.warn(`조정 실패 (org=${orgId}, 다음 tick 재시도):`, e));
 }
 
 let timer: NodeJS.Timeout | null = null;
 let running = false;
 
-/** 주기 tick — 타이머는 걸되 매 tick 플래그를 읽는다(꺼짐 = 아무것도 안 함, DB 조회 0) */
+/** 주기 tick — 앞 tick 이 아직 돌고 있으면 건너뛴다 */
 export function startOrgDeploymentReconcile(): void {
     if (timer) return;
     timer = setInterval(() => {
-        if (running || !extensionOrgDeploymentModesEnabled()) return;
+        if (running) return;
         running = true;
         void runOrgDeploymentReconcile()
             .catch((e) => logger.warn('조직 배포 조정 tick 실패 (다음 tick 재시도):', e))
@@ -181,8 +174,7 @@ export async function installedDeploymentInfo(
     userId: string,
     isSystemAdmin: boolean,
     opts: { deps?: OrgDeploymentDeps; installedExtensionId?: string } = {},
-): Promise<Map<string, InstalledDeploymentInfo> | null> {
-    if (!extensionOrgDeploymentModesEnabled()) return null;
+): Promise<Map<string, InstalledDeploymentInfo>> {
     const deps = opts.deps ?? await defaultDeps();
     const links = await deps.repo.listInstallsForUser(userId, opts.installedExtensionId);
     const out = new Map<string, InstalledDeploymentInfo>();
@@ -219,16 +211,15 @@ export async function decideExtensionRemoval(
     isSystemAdmin: boolean,
     opts: { deps?: OrgDeploymentDeps } = {},
 ): Promise<{ allowed: boolean; mode: DeploymentMode | null }> {
-    const info = (await installedDeploymentInfo(userId, isSystemAdmin, { ...opts, installedExtensionId }))?.get(installedExtensionId);
+    const info = (await installedDeploymentInfo(userId, isSystemAdmin, { ...opts, installedExtensionId })).get(installedExtensionId);
     return { allowed: info?.removable ?? true, mode: info?.mode ?? null };
 }
 
-/** 갤러리 장식 — 활성 조직에 공개된 항목의 이 멤버 적용 모드(source id → mode). 플래그 OFF 면 null */
+/** 갤러리 장식 — 활성 조직에 공개된 항목의 이 멤버 적용 모드(source id → mode) */
 export async function galleryDeploymentModes(
     userId: string,
     opts: { deps?: OrgDeploymentDeps } = {},
-): Promise<Map<string, DeploymentMode> | null> {
-    if (!extensionOrgDeploymentModesEnabled()) return null;
+): Promise<Map<string, DeploymentMode>> {
     const deps = opts.deps ?? await defaultDeps();
     const out = new Map<string, DeploymentMode>();
     const ctx = await deps.activeOrg(userId);
