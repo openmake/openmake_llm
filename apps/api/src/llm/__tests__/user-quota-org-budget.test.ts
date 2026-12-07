@@ -1,8 +1,8 @@
 /**
- * 조직 월 토큰 예산(127) — 멤버 합산 사용량이 예산 이상이면 QuotaExceededError('org_monthly').
+ * 조직 월 토큰 예산(127) — 청구 대상 조직의 월 버킷에 쌓인 멤버 사용량이 예산 이상이면 QuotaExceededError('org_monthly').
  * KV 는 기본 memory 백엔드, 조직 조회는 mock.
  */
-const listBudgetedOrgsForUser = jest.fn(async (_userId: string) => [] as Array<{ orgId: string; budget: number; memberIds: string[] }>);
+const listBudgetedOrgsForUser = jest.fn(async (_userId: string) => [] as Array<{ orgId: string; budget: number; costBudgetMicros: number }>);
 jest.mock('../../data/repositories/organization-repository', () => ({
     OrganizationRepository: jest.fn().mockImplementation(() => ({ listBudgetedOrgsForUser })),
 }));
@@ -23,8 +23,8 @@ describe('checkOrgBudget', () => {
         await expect(checkOrgBudget('u-none', NOW)).resolves.toBeUndefined();
     });
 
-    it('멤버 합산 월 사용량이 예산 이상이면 org_monthly 로 거부, 미만이면 통과', async () => {
-        listBudgetedOrgsForUser.mockResolvedValue([{ orgId: 'o1', budget: 1000, memberIds: ['u-a', 'u-b'] }]);
+    it('조직 버킷에 쌓인 멤버 사용량이 예산 이상이면 org_monthly 로 거부, 미만이면 통과', async () => {
+        listBudgetedOrgsForUser.mockResolvedValue([{ orgId: 'o1', budget: 1000, costBudgetMicros: 0 }]);
         await recordUserUsage('u-a', 600, NOW);
         await recordUserUsage('u-b', 300, NOW);
         await expect(checkOrgBudget('u-a', NOW)).resolves.toBeUndefined(); // 900 < 1000
@@ -34,7 +34,7 @@ describe('checkOrgBudget', () => {
     });
 
     it('다른 달 사용량은 합산하지 않는다', async () => {
-        listBudgetedOrgsForUser.mockResolvedValue([{ orgId: 'o2', budget: 500, memberIds: ['u-c'] }]);
+        listBudgetedOrgsForUser.mockResolvedValue([{ orgId: 'o2', budget: 500, costBudgetMicros: 0 }]);
         await recordUserUsage('u-c', 900, Date.UTC(2026, 7, 31, 23, 0, 0)); // 8월
         await expect(checkOrgBudget('u-c', NOW)).resolves.toBeUndefined();
     });

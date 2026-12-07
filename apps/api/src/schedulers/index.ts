@@ -88,7 +88,7 @@ export async function startAllSchedulers(): Promise<void> {
     // 6-b. /generated 생성 미디어 보존 스윕 (부팅 1회 + 주기) — reports/ 제외
     try {
         const { reapStaleGeneratedMedia } = await import('../services/generated-media-retention');
-        // 보관량 일별 계상(opt-in, 호출마다 STORAGE_GENERATED_DAILY_SNAPSHOT_ENABLED 를 읽음 — 꺼짐 = 질의 0) — TTL 삭제 뒤에 센다
+        // 보관량 일별 계상(원장 멱등 키로 하루 1행) — TTL 삭제 뒤에 센다
         const { snapshotGeneratedStorage } = await import('../services/cost/storage-snapshot');
         const sweepGenerated = () => {
             try { reapStaleGeneratedMedia(); } catch { /* noop */ }

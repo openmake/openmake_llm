@@ -26,7 +26,7 @@ export class QuotaGrantRepository extends BaseRepository {
         return Number(r.rows[0]?.total ?? 0);
     }
 
-    /** 임의 주체·차원의 grants 합 — 조직 grant·비용(micros) grant(QUOTA_ORG_GRANTS_ENABLED). */
+    /** 임의 주체·차원의 grants 합 — 조직 grant·비용(micros) grant. */
     async sumGrants(subjectType: GrantSubject, subjectId: string, dimension: GrantDimension, window: QuotaWindow, bucket: string): Promise<number> {
         const r = await this.query<{ total: string | null }>(
             `SELECT SUM(amount)::text AS total FROM quota_grants

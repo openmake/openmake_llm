@@ -1,14 +1,7 @@
 /**
- * F25 잔여(opt-in) — 사용자별 한도 덮어쓰기(213) · 조직/비용 grant · 조직 자체 월 버킷.
- * 플래그 OFF 면 종전과 같은지, ON 이면 각 축이 의도대로 바뀌는지 고정한다. KV 는 메모리, DB 는 저장소 mock.
+ * F25 잔여 — 사용자별 한도 덮어쓰기(213) · 조직/비용 grant · 조직 자체 월 버킷(늘 켜짐).
+ * 각 축이 의도대로 동작하는지 고정한다. KV 는 메모리, DB 는 저장소 mock.
  */
-const flags = { overrides: false, orgGrants: false, orgBucket: false };
-jest.mock('../../config/quota-extensions', () => ({
-    quotaUserOverridesEnabled: () => flags.overrides,
-    quotaOrgGrantsEnabled: () => flags.orgGrants,
-    quotaOrgBucketEnabled: () => flags.orgBucket,
-    storageGeneratedDailySnapshotEnabled: () => false,
-}));
 const cfg = { llmHourlyTokenLimit: 1000, llmWeeklyTokenLimit: 0, userMonthlyCostBudgetMicros: 0, quotaFailMode: 'open' };
 jest.mock('../../config', () => ({ getConfig: () => cfg }));
 
@@ -21,7 +14,7 @@ const sumUserGrants = jest.fn(async (..._a: unknown[]) => 0);
 jest.mock('../../data/repositories/quota-grant-repository', () => ({
     QuotaGrantRepository: jest.fn().mockImplementation(() => ({ sumGrants, sumUserGrants, insertIfAbsent: jest.fn(async () => false) })),
 }));
-type Budgeted = { orgId: string; budget: number; costBudgetMicros: number; memberIds: string[] };
+type Budgeted = { orgId: string; budget: number; costBudgetMicros: number };
 const listBudgetedOrgsForUser = jest.fn(async (_u: string): Promise<Budgeted[]> => []);
 const listMembershipsForUser = jest.fn(async (_u: string): Promise<Array<{ orgId: string; role: string }>> => []);
 jest.mock('../../data/repositories/organization-repository', () => ({
@@ -44,7 +37,6 @@ let t = Date.UTC(2026, 10, 2, 0, 0, 0);
 const nextHour = () => (t += 3 * 60 * 60 * 1000); // 매 테스트 새 시간 버킷(키 충돌 방지)
 
 beforeEach(() => {
-    flags.overrides = false; flags.orgGrants = false; flags.orgBucket = false;
     cfg.llmHourlyTokenLimit = 1000; cfg.userMonthlyCostBudgetMicros = 0;
     overrideGet.mockReset().mockResolvedValue(null);
     sumGrants.mockReset().mockResolvedValue(0);
@@ -55,7 +47,7 @@ beforeEach(() => {
     clearQuotaOverrideCache(); clearQuotaGrantCache(); clearOrgBudgetCache();
 });
 
-describe('사용자별 한도 덮어쓰기 (QUOTA_USER_OVERRIDES_ENABLED)', () => {
+describe('사용자별 한도 덮어쓰기', () => {
     it('PURE: NULL = 전역, 0 = 무제한, 양수 = 그 값', () => {
         expect(pickLimit(null, 1000)).toBe(1000);
         expect(pickLimit('0', 1000)).toBe(0);
@@ -65,15 +57,7 @@ describe('사용자별 한도 덮어쓰기 (QUOTA_USER_OVERRIDES_ENABLED)', () =
             .toEqual({ hourlyTokenLimit: 1, weeklyTokenLimit: 20, monthlyCostBudgetMicros: 0, overridden: true });
     });
 
-    it('플래그 OFF: 행이 있어도 전역 한도로 거절(종전) — 표를 읽지도 않는다', async () => {
-        const now = nextHour();
-        overrideGet.mockResolvedValue({ hourly_token_limit: 5000, weekly_token_limit: null, monthly_cost_budget_micros: null });
-        await expect(reserveUserQuota('u-off', 1200, now)).rejects.toMatchObject({ quotaType: 'hourly', limit: 1000 });
-        expect(overrideGet).not.toHaveBeenCalled();
-    });
-
-    it('플래그 ON: 사용자 한도 5000 이면 1200 통과, 상태 조회도 그 한도', async () => {
-        flags.overrides = true;
+    it('사용자 한도 5000 이면 1200 통과, 상태 조회도 그 한도', async () => {
         const now = nextHour();
         overrideGet.mockResolvedValue({ hourly_token_limit: 5000, weekly_token_limit: null, monthly_cost_budget_micros: null });
         await expect(reserveUserQuota('u-on', 1200, now)).resolves.toMatchObject({ estimate: 1200 });
@@ -81,8 +65,7 @@ describe('사용자별 한도 덮어쓰기 (QUOTA_USER_OVERRIDES_ENABLED)', () =
         expect(status?.hourly).toMatchObject({ used: 1200, limit: 5000, remaining: 3800 });
     });
 
-    it('플래그 ON: 0 은 무제한, NULL 칸은 전역 값', async () => {
-        flags.overrides = true;
+    it('0 은 무제한, NULL 칸은 전역 값', async () => {
         const now = nextHour();
         overrideGet.mockResolvedValueOnce({ hourly_token_limit: 0, weekly_token_limit: null, monthly_cost_budget_micros: null });
         await expect(reserveUserQuota('u-unl', 999_999, now)).resolves.toBeTruthy();
@@ -90,14 +73,12 @@ describe('사용자별 한도 덮어쓰기 (QUOTA_USER_OVERRIDES_ENABLED)', () =
         await expect(reserveUserQuota('u-null', 1200, now)).rejects.toMatchObject({ limit: 1000 });
     });
 
-    it('플래그 ON: 조회 실패는 전역 한도(덜 막는 쪽으로 새지 않는다)', async () => {
-        flags.overrides = true;
+    it('조회 실패는 전역 한도(덜 막는 쪽으로 새지 않는다)', async () => {
         overrideGet.mockRejectedValue(new Error('db down'));
         await expect(reserveUserQuota('u-err', 1200, nextHour())).rejects.toMatchObject({ limit: 1000 });
     });
 
-    it('플래그 ON: 월 비용 예산도 사용자 값을 따른다', async () => {
-        flags.overrides = true;
+    it('월 비용 예산도 사용자 값을 따른다', async () => {
         const now = nextHour();
         overrideGet.mockResolvedValue({ hourly_token_limit: null, weekly_token_limit: null, monthly_cost_budget_micros: 100 });
         await getKeyValueStore().set(costMonthKey('u-cost', now), 100, 60_000);
@@ -105,14 +86,13 @@ describe('사용자별 한도 덮어쓰기 (QUOTA_USER_OVERRIDES_ENABLED)', () =
     });
 });
 
-describe('조직·비용 grant (QUOTA_ORG_GRANTS_ENABLED)', () => {
-    it('조직 예산 1000 · 사용 1000: OFF 면 거절, ON + 조직 grant 500 이면 통과', async () => {
+describe('조직·비용 grant', () => {
+    it('조직 예산 1000 · 사용 1000: grant 가 없으면 거절, 조직 grant 500 이면 통과', async () => {
         const now = nextHour();
-        listBudgetedOrgsForUser.mockResolvedValue([{ orgId: 'og1', budget: 1000, costBudgetMicros: 0, memberIds: ['g-a'] }]);
+        listBudgetedOrgsForUser.mockResolvedValue([{ orgId: 'og1', budget: 1000, costBudgetMicros: 0 }]);
         await recordUserUsage('g-a', 1000, now);
         await expect(checkOrgBudget('g-a', now)).rejects.toMatchObject({ quotaType: 'org_monthly', limit: 1000 });
-        expect(sumGrants).not.toHaveBeenCalled();
-        flags.orgGrants = true;
+        clearQuotaGrantCache();
         sumGrants.mockResolvedValue(500);
         await expect(checkOrgBudget('g-a', now)).resolves.toBeUndefined();
         expect(sumGrants).toHaveBeenCalledWith('org', 'og1', 'tokens', 'monthly', expect.any(String));
@@ -123,29 +103,21 @@ describe('조직·비용 grant (QUOTA_ORG_GRANTS_ENABLED)', () => {
         cfg.userMonthlyCostBudgetMicros = 100;
         await getKeyValueStore().set(costMonthKey('g-c', now), 120, 60_000);
         await expect(checkUserCostBudget('g-c', now)).rejects.toMatchObject({ limit: 100 });
-        flags.orgGrants = true;
+        clearQuotaGrantCache();
         sumGrants.mockResolvedValue(50);
         await expect(checkUserCostBudget('g-c', now)).resolves.toBeUndefined();
         expect(sumGrants).toHaveBeenCalledWith('user', 'g-c', 'cost_micros', 'monthly', expect.any(String));
     });
 });
 
-describe('조직 자체 월 버킷 (QUOTA_ORG_BUCKET_ENABLED)', () => {
+describe('조직 자체 월 버킷', () => {
     beforeEach(() => { cfg.llmHourlyTokenLimit = 0; });
 
-    it('OFF: 조직 버킷 키를 만들지 않는다(종전 멤버 합산)', async () => {
-        const now = nextHour();
-        listBudgetedOrgsForUser.mockResolvedValue([{ orgId: 'ob0', budget: 10_000, costBudgetMicros: 0, memberIds: ['b-0'] }]);
-        await reserveUserQuota('b-0', 300, now);
-        expect(await getKeyValueStore().get(orgMonthKey('ob0', now))).toBeFalsy();
-    });
-
     it('활성 조직에만 쌓고, 다른 소속 조직 사용량은 이 요청을 막지 않는다(중복 집계 없음)', async () => {
-        flags.orgBucket = true;
         const now = nextHour();
         listBudgetedOrgsForUser.mockResolvedValue([
-            { orgId: 'ob1', budget: 1000, costBudgetMicros: 0, memberIds: ['b-a', 'b-x'] },
-            { orgId: 'ob2', budget: 1000, costBudgetMicros: 0, memberIds: ['b-a'] },
+            { orgId: 'ob1', budget: 1000, costBudgetMicros: 0 },
+            { orgId: 'ob2', budget: 1000, costBudgetMicros: 0 },
         ]);
         listMembershipsForUser.mockResolvedValue([{ orgId: 'ob1', role: 'member' }, { orgId: 'ob2', role: 'member' }]);
         getPreferences.mockResolvedValue({ activeOrgId: 'ob2' });
@@ -156,9 +128,8 @@ describe('조직 자체 월 버킷 (QUOTA_ORG_BUCKET_ENABLED)', () => {
     });
 
     it('조직 버킷이 예산 이상이면 거절하고 예약분을 환불한다', async () => {
-        flags.orgBucket = true;
         const now = nextHour();
-        listBudgetedOrgsForUser.mockResolvedValue([{ orgId: 'ob3', budget: 1000, costBudgetMicros: 0, memberIds: ['b-b'] }]);
+        listBudgetedOrgsForUser.mockResolvedValue([{ orgId: 'ob3', budget: 1000, costBudgetMicros: 0 }]);
         listMembershipsForUser.mockResolvedValue([{ orgId: 'ob3', role: 'member' }]);
         await getKeyValueStore().set(orgMonthKey('ob3', now), 900, 60_000);
         await expect(reserveUserQuota('b-b', 200, now)).rejects.toMatchObject({ quotaType: 'org_monthly', limit: 1000 });
@@ -166,9 +137,8 @@ describe('조직 자체 월 버킷 (QUOTA_ORG_BUCKET_ENABLED)', () => {
     });
 
     it('정산이 조직 버킷도 실측으로 맞춘다', async () => {
-        flags.orgBucket = true;
         const now = nextHour();
-        listBudgetedOrgsForUser.mockResolvedValue([{ orgId: 'ob4', budget: 100_000, costBudgetMicros: 0, memberIds: ['b-c'] }]);
+        listBudgetedOrgsForUser.mockResolvedValue([{ orgId: 'ob4', budget: 100_000, costBudgetMicros: 0 }]);
         listMembershipsForUser.mockResolvedValue([{ orgId: 'ob4', role: 'member' }]);
         const r = await reserveUserQuota('b-c', 500, now);
         await settleUserQuota(r, 120);
@@ -176,9 +146,8 @@ describe('조직 자체 월 버킷 (QUOTA_ORG_BUCKET_ENABLED)', () => {
     });
 
     it('조직 버킷 증가가 KV 오류로 실패하면(fail-open) 이미 올린 사용자 버킷도 되돌린다', async () => {
-        flags.orgBucket = true;
         const now = nextHour();
-        listBudgetedOrgsForUser.mockResolvedValue([{ orgId: 'ob6', budget: 100_000, costBudgetMicros: 0, memberIds: ['b-g'] }]);
+        listBudgetedOrgsForUser.mockResolvedValue([{ orgId: 'ob6', budget: 100_000, costBudgetMicros: 0 }]);
         listMembershipsForUser.mockResolvedValue([{ orgId: 'ob6', role: 'member' }]);
         const store = getKeyValueStore();
         const real = store.incrBy.bind(store);
@@ -193,24 +162,21 @@ describe('조직 자체 월 버킷 (QUOTA_ORG_BUCKET_ENABLED)', () => {
     });
 
     it('활성 조직이 없으면 가입이 가장 이른 예산 조직 하나', async () => {
-        flags.orgBucket = true;
         listBudgetedOrgsForUser.mockResolvedValue([
-            { orgId: 'late', budget: 10, costBudgetMicros: 0, memberIds: ['b-d'] },
-            { orgId: 'early', budget: 10, costBudgetMicros: 0, memberIds: ['b-d'] },
+            { orgId: 'late', budget: 10, costBudgetMicros: 0 },
+            { orgId: 'early', budget: 10, costBudgetMicros: 0 },
         ]);
         listMembershipsForUser.mockResolvedValue([{ orgId: 'nobudget', role: 'member' }, { orgId: 'early', role: 'member' }, { orgId: 'late', role: 'member' }]);
         await expect(chargeOrgFor('b-d', nextHour())).resolves.toMatchObject({ orgId: 'early' });
     });
 
-    it('멤버가 빠져도(멤버 목록에서 사라져도) 조직 버킷의 사용분은 남는다', async () => {
-        flags.orgBucket = true;
+    it('멤버가 빠져도 조직 버킷의 사용분은 남는다', async () => {
         const now = nextHour();
-        listBudgetedOrgsForUser.mockResolvedValue([{ orgId: 'ob5', budget: 1000, costBudgetMicros: 0, memberIds: ['b-e'] }]);
+        listBudgetedOrgsForUser.mockResolvedValue([{ orgId: 'ob5', budget: 1000, costBudgetMicros: 0 }]);
         listMembershipsForUser.mockResolvedValue([{ orgId: 'ob5', role: 'member' }]);
         await recordUserUsage('b-e', 1000, now);
         clearOrgBudgetCache();
-        // b-e 탈퇴 → 남은 멤버 b-f 의 요청은 조직 버킷 1000 으로 막힌다(멤버 합산이면 0 이라 통과했다)
-        listBudgetedOrgsForUser.mockResolvedValue([{ orgId: 'ob5', budget: 1000, costBudgetMicros: 0, memberIds: ['b-f'] }]);
+        // b-e 가 탈퇴해도 남은 멤버 b-f 의 요청은 조직 버킷 1000 으로 막힌다
         await expect(checkOrgBudget('b-f', now)).rejects.toMatchObject({ quotaType: 'org_monthly', used: 1000 });
     });
 });

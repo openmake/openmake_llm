@@ -79,8 +79,8 @@ export function buildDelegateFn(p: DelegateFactoryParams): DelegateFn {
         const trace = new SubagentTrace(p.taskId, saved?.trace_id ?? newTraceId(), 'delegate', 0,
             subagentLabel(role ?? selection.primaryAgent, subgoal), saved?.trace_seq ?? 0);
         if (!saved) { trace.queued(subgoal); trace.started(); }
-        // 핸드오프 봉투(opt-in) — spawn_agents 와 같은 계약. 주차 뒤 재개면 이번 실행분의 도구 결과만 모인다.
-        const collector = AGENT_DELEGATION.HANDOFF_ENVELOPE_ENABLED ? new HandoffEvidenceCollector() : null;
+        // 핸드오프 봉투 — spawn_agents 와 같은 계약. 주차 뒤 재개면 이번 실행분의 도구 결과만 모인다.
+        const collector = new HandoffEvidenceCollector();
         let exit: SubagentExitReason | undefined;
         const result = await runSubagent({
             trace,
@@ -91,7 +91,7 @@ export function buildDelegateFn(p: DelegateFactoryParams): DelegateFn {
             ...(p.remainingTokens ? { remainingTokens: p.remainingTokens } : {}),
             onApprovalPending: p.onApprovalPending, onApprovalDecided: p.onApprovalDecided,
             onExit: (reason) => { exit = reason; },
-            ...(collector ? { onToolOutcome: collector.record } : {}),
+            onToolOutcome: collector.record,
             park: {
                 ...(saved ? { restored: { conversation: saved.conversation as ChatMessage[], turn: saved.turn, tokens: saved.tokens } } : {}),
                 save: (s) => repo.saveCheckpoint({
@@ -102,7 +102,6 @@ export function buildDelegateFn(p: DelegateFactoryParams): DelegateFn {
         });
         // 서브가 끝났다 — 주차로 던져진 경우(AgentTaskParked)는 여기 오지 않아 체크포인트가 남는다.
         await repo.deleteCheckpoint(p.taskId, ckptKey).catch(() => { /* 남아도 같은 위임이 다시 올 때만 쓰인다 */ });
-        if (!collector) return withNotice(result);
         const envelope = buildHandoffEnvelope({
             executionId: `${trace.position.traceId}#0`, exit, reused: false, evidence: collector.snapshot(), result,
             approvalPolicy: p.sandboxCfg.approvalPolicy, toolsGranted: subTools.length,

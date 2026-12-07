@@ -1,6 +1,6 @@
 /**
- * task 도구 훅 (AGENT_TASK_TOOL_HOOKS, 하네스 검토 C-08) — 켜면 executeTaskTool 이 pre/post 훅을 지난다.
- * pre 는 승인 판정 전(거절이면 승인을 묻지 않음), post 는 핸들러 결과. 끄면(기본) 훅을 부르지 않는다.
+ * task 도구 훅 (하네스 검토 C-08) — executeTaskTool 이 pre/post 훅을 지난다.
+ * pre 는 승인 판정 전(거절이면 승인을 묻지 않음), post 는 핸들러 결과.
  */
 import { __setChatTurnIntegrationsForTest } from '../../chat-service/turn-integrations';
 beforeAll(() => __setChatTurnIntegrationsForTest([]));
@@ -9,7 +9,6 @@ afterAll(() => __setChatTurnIntegrationsForTest(null));
 import { TaskRuntime } from '../runtime';
 import { getApprovalRegistry } from '../approval-gate';
 import { getTaskSandboxConfig } from '../../../config/task-sandbox';
-import { AGENT_TASK_LIMITS } from '../../../config/runtime-limits';
 import { registerToolHook, __resetToolHooksForTest, hookFailureDenyMessage, type ToolHookContext } from '../../../tool-contract/tool-hooks';
 
 const cfgNone = { ...getTaskSandboxConfig(), approvalPolicy: 'none' as const };
@@ -18,21 +17,7 @@ const terminate = { status: 'success', summary: 'done' };
 
 afterEach(() => { __resetToolHooksForTest(); jest.restoreAllMocks(); });
 
-describe('task 도구 훅 — 꺼짐(기본)', () => {
-    it('훅을 부르지 않는다', async () => {
-        jest.replaceProperty(AGENT_TASK_LIMITS, 'TOOL_HOOKS_ON_TASK_TOOLS', false);
-        const pre = jest.fn(); const post = jest.fn();
-        registerToolHook({ id: 'spy', pre, post });
-        const out = await new TaskRuntime('th-off', 'u1', cfgNone).executeTaskTool('terminate', terminate);
-        expect(out).toContain('__TASK_TERMINATE__');
-        expect(pre).not.toHaveBeenCalled();
-        expect(post).not.toHaveBeenCalled();
-    });
-});
-
-describe('task 도구 훅 — 켜짐', () => {
-    beforeEach(() => { jest.replaceProperty(AGENT_TASK_LIMITS, 'TOOL_HOOKS_ON_TASK_TOOLS', true); });
-
+describe('task 도구 훅', () => {
     it('pre·post 가 surface=task 문맥으로 불리고, post 가 결과를 바꿀 수 있다', async () => {
         const seen: ToolHookContext[] = [];
         registerToolHook({

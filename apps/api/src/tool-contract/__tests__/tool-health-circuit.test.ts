@@ -6,7 +6,7 @@
  */
 import { TOOL_CIRCUIT } from '../../config/tool-health';
 
-// 게이트는 운영 기본 OFF — 테스트에서는 켠 상태의 동작을 검증한다.
+// 임계·차단 시간을 시험용으로 바꾼다(끝나면 원래 값으로).
 const mutable = TOOL_CIRCUIT as unknown as Record<string, unknown>;
 const original = { ...TOOL_CIRCUIT };
 
@@ -24,16 +24,9 @@ describe('도구 서킷 브레이커', () => {
         // ⚠️ OPEN_MS 는 넉넉히 — 짧게 두면 느린 러너에서 차단 직후 판정 사이에 cooldown 이
         // 지나 half-open 으로 전이되고 isToolCircuitOpen 이 false 를 돌려준다(CI 실측 flaky).
         // cooldown 경과를 실제로 검증하는 테스트만 아래에서 1000ms 로 낮춘다.
-        Object.assign(mutable, original, { ENABLED: true, FAILURE_THRESHOLD: 3, MIN_CALLS: 3, OPEN_MS: 60_000 });
+        Object.assign(mutable, original, { FAILURE_THRESHOLD: 3, MIN_CALLS: 3, OPEN_MS: 60_000 });
     });
     afterEach(() => Object.assign(mutable, original));
-
-    it('게이트 OFF 면 아무 것도 하지 않는다', () => {
-        Object.assign(mutable, { ENABLED: false });
-        failN(10);
-        expect(isToolCircuitOpen(TOOL)).toBe(false);
-        expect(getCircuitSnapshot()).toHaveLength(0);
-    });
 
     it('임계 도달 시 OPEN — 노출·실행 판정이 true 로 바뀐다', () => {
         failN(2);

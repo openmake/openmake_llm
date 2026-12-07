@@ -80,8 +80,10 @@ curl -s -o /dev/null -w "%{http_code}\n" http://localhost:8088/vendor/bootstrap.
 
 라이브러리는 `fetch-vendor.sh` 의 `*_VERSION`·`*_SHA256` 으로 고정한다. 올릴 때는 주소의 판과 sha256(npm 패키지 안
 그 파일의 sha256 — jsDelivr 가 만들어 주는 `.min.js` 처럼 패키지에 없는 파일은 쓰지 않는다)을 함께 바꾸고
-`npm run test:infra` 로 확인한다. marked 는 루트 `package.json` 의 `devDependencies.marked` 도 같은 판으로 바꾼다(16 부터 패키지 루트의
-`marked.min.js` 가 없어 경로도 바뀐다).
+`npm run test:infra` 로 확인한다. marked 는 루트 `package.json` 의 `devDependencies.marked` 도 같은 판으로 바꾼다 — 16 부터 패키지
+루트의 `marked.min.js` 가 없어 이미 압축된 `lib/marked.umd.js` 를 vendor 의 `marked.min.js` 이름으로 받는다(chart.js 와 같은 방식).
+`viewer-markdown.test.mjs` 가 판·sha256·받는 경로를 그 파일과 맞춰 보고, 그 파일로 취소선·인용 링크·목록을 그려 본다.
+Dependabot 은 marked 를 올리지 않는다 — 이 셋을 한 PR 에서 사람이 올린다.
 
 `/vendor` 는 7일 캐시(`nginx.conf`)라 주소에 캐시 키(`?v=`)를 붙여 내용이 바뀌면 바로 새로 받게 한다. 손으로 올리는
 번호는 없다.

@@ -2,8 +2,8 @@
  * 도구 실행 훅 레지스트리 (F13.5, 2026-09-17).
  *
  * 도구 디스패처(`tool-dispatch`)에서 서킷·역할 게이트 **뒤**, 실제 호출 **앞(pre)/뒤(post)** 에 돈다.
- * `AGENT_TASK_TOOL_HOOKS=true` 면 에이전트 작업의 task 도구(샌드박스 bash·파일 편집 등 — `TaskRuntime.executeTaskTool`)도
- * 같은 훅을 지난다(`ctx.surface === 'task'`, 하네스 검토 C-08). 기본 OFF — 종전엔 디스패처 경로에만 걸렸다.
+ * 에이전트 작업의 task 도구(샌드박스 bash·파일 편집 등 — `TaskRuntime.executeTaskTool`)도 같은 훅을 지난다
+ * (`ctx.surface === 'task'`, 하네스 검토 C-08 — pre 는 승인 판정 전, ask_human 은 제외).
  * 훅은 **코드로 등록하는 TS 함수**(L2 config)다 — 디스크·DB 에서 스크립트를 읽지 않는다(임의 코드 실행 표면 금지).
  * 훅 예외는 기본 fail-open(warn 후 통과)이고, `failClosed: true` 로 등록한 훅(보안 검사)만 예외를 거절로 바꾼다 —
  * pre 는 호출을 막고, post 는 결과를 보류한다(이미 실행된 부작용은 되돌리지 못한다).

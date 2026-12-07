@@ -102,8 +102,9 @@ describe('runSpawnAgents — 끝난 서브 결과 재사용', () => {
         const out = await runSpawnAgents({ ...base, args: { tasks: [A, B] } });
         expect(runSubagentMock).toHaveBeenCalledTimes(1);
         expect(runSubagentMock.mock.calls[0][0].subgoal).toBe(B.prompt);
-        expect(out).toContain('[종료 사유: 정상 완료 · 이전 실행 결과 재사용]\n서울 결과');
-        expect(out).toContain('[종료 사유: 정상 완료]\n부산 결과');
+        // 종료 사유 줄 아래에 핸드오프 봉투 줄, 그 아래 결과
+        expect(out).toMatch(/\[종료 사유: 정상 완료 · 이전 실행 결과 재사용\]\n\[핸드오프: [^\n]*이전 실행 결과 재사용[^\n]*\]\n서울 결과/);
+        expect(out).toMatch(/\[종료 사유: 정상 완료\]\n\[핸드오프: [^\n]*\]\n부산 결과/);
         // fan-out 이 끝났으니 기록을 지운다 — 뒤의 다른 호출이 낡은 결과를 쓰지 않게.
         expect(mockRows.size).toBe(0);
     });

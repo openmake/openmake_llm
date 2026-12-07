@@ -1,15 +1,15 @@
 /**
- * MCP 협상 관측(MCP-1) — 기록값 추출·인증 분류·플래그·fail-open.
+ * MCP 협상 관측(MCP-1) — 기록값 추출·인증 분류·fail-open.
  */
+/** 설정 계층 격리 — 협상 방식(MCP_PROTOCOL_NEGOTIATION)은 기본값(legacy)으로 본다 */
 const settings: Record<string, string | undefined> = {};
 jest.mock('../../../config/env', () => ({ ...jest.requireActual('../../../config/env'), readSettingValue: (k: string) => settings[k] }));
 
 import {
-    extractNegotiationObservation, resolveAuthMethod, observeNegotiation, isNegotiationObserveEnabled, setNegotiationSink,
-    MCP_NEGOTIATION_OBSERVE_FLAG, NEGOTIATION_TEXT_MAX_CHARS, NEGOTIATION_LIST_MAX_ITEMS,
+    extractNegotiationObservation, resolveAuthMethod, observeNegotiation, setNegotiationSink,
+    NEGOTIATION_TEXT_MAX_CHARS, NEGOTIATION_LIST_MAX_ITEMS,
     type McpNegotiationObservation, type NegotiationSource,
 } from '../negotiation-observer';
-import { mcpRuntimeContributions } from '../contributions';
 
 const cfg = { id: 'srv-1', name: 'fs', transport_type: 'streamable-http' as const };
 
@@ -23,8 +23,6 @@ const legacySource: NegotiationSource = {
     getNegotiatedProtocolVersion: () => '2025-06-18',
     getProtocolEra: () => 'legacy',
 };
-
-afterEach(() => { delete settings[MCP_NEGOTIATION_OBSERVE_FLAG]; });
 
 describe('extractNegotiationObservation', () => {
     it('전송·리비전·세대·capability 키·확장 id·serverInfo 를 뽑는다', () => {
@@ -95,15 +93,7 @@ describe('resolveAuthMethod', () => {
 describe('observeNegotiation', () => {
     const tokenAuth = { staticClient: async () => null, tokens: async () => ({ access_token: 'SECRET-TOKEN', refresh_token: 'SECRET-R' }), clientInformation: async () => ({ client_id: 'CID', client_secret: 'SECRET-C' }) };
 
-    it('플래그 OFF(기본)면 저장 호출 0', async () => {
-        const sink = { upsert: jest.fn(async () => undefined) };
-        expect(isNegotiationObserveEnabled()).toBe(false);
-        await observeNegotiation(cfg, legacySource, tokenAuth, sink);
-        expect(sink.upsert).not.toHaveBeenCalled();
-    });
-
-    it('플래그 ON 이면 1회 저장하고 토큰·client_id·secret 은 싣지 않는다', async () => {
-        settings[MCP_NEGOTIATION_OBSERVE_FLAG] = 'true';
+    it('1회 저장하고 토큰·client_id·secret 은 싣지 않는다', async () => {
         const saved: McpNegotiationObservation[] = [];
         await observeNegotiation(cfg, legacySource, tokenAuth, { upsert: async (o) => { saved.push(o); } });
         expect(saved).toHaveLength(1);
@@ -113,7 +103,6 @@ describe('observeNegotiation', () => {
     });
 
     it('저장·인증 조회가 실패해도 reject 하지 않는다(fail-open)', async () => {
-        settings[MCP_NEGOTIATION_OBSERVE_FLAG] = 'true';
         await expect(observeNegotiation(cfg, legacySource, undefined, { upsert: async () => { throw new Error('db down'); } })).resolves.toBeUndefined();
         const badAuth = { staticClient: async () => { throw new Error('kv'); }, tokens: async () => undefined, clientInformation: async () => undefined };
         await expect(observeNegotiation(cfg, legacySource, badAuth, { upsert: jest.fn() })).resolves.toBeUndefined();
@@ -123,18 +112,10 @@ describe('observeNegotiation', () => {
 describe('저장소 등록', () => {
     afterEach(() => setNegotiationSink(null));
     it('인자로 주지 않으면 부팅이 등록한 저장소를 쓰고, 등록이 없으면 기록하지 않는다', async () => {
-        settings[MCP_NEGOTIATION_OBSERVE_FLAG] = 'true';
         await expect(observeNegotiation(cfg, legacySource, undefined)).resolves.toBeUndefined();
         const sink = { upsert: jest.fn(async () => undefined) };
         setNegotiationSink(sink);
         await observeNegotiation(cfg, legacySource, undefined);
         expect(sink.upsert).toHaveBeenCalledTimes(1);
-    });
-});
-
-describe('플래그 등록', () => {
-    it('add-on 기여 설정에 boolean·비시크릿·실시간 반영으로 등록돼 있다', () => {
-        const def = mcpRuntimeContributions.settings?.find(s => s.key === MCP_NEGOTIATION_OBSERVE_FLAG);
-        expect(def).toMatchObject({ secret: false, requiresRestart: false, validate: 'boolean' });
     });
 });
