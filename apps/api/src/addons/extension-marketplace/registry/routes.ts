@@ -6,7 +6,7 @@
  *   GET  /admin/entries                — 전체 사본(큐레이션 필터·검색·페이지, 관리자)
  *   PUT  /admin/entries/curation       — {serverName, curation} 승인·숨김·보류(관리자, 감사)
  *   POST /admin/entries/promote        — {serverName} MCP 카탈로그 꺼진 초안으로 올리기(관리자, 감사)
- *   POST /admin/entries/approve-promote — {serverName} 승인 + 올리기 한 번에(opt-in EXT_MARKET_REGISTRY_QUICK_ACTIONS, 꺼지면 404)
+ *   POST /admin/entries/approve-promote — {serverName} 승인 + 올리기 한 번에(관리자, 감사)
  *   POST /admin/sync                   — 지금 동기화(플래그 ON 일 때만, 관리자)
  *
  * 읽기는 DB 사본만 본다 — 레지스트리가 죽어도 목록·갤러리는 그대로다. 서버 이름에 '/' 가 있어 경로 대신 본문·쿼리로 받는다.
@@ -27,7 +27,7 @@ import { REGISTRY_CURATED_AUDIT_ACTION, REGISTRY_PROMOTED_AUDIT_ACTION } from '.
 import { REGISTRY_SOURCE_ID } from './constants';
 import { planCatalogDraft } from './promote';
 import { RegistryRepository, type StoredRegistryEntry } from './registry-repository';
-import { registryQuickActionsEnabled, registrySyncEnabled, triggerRegistrySync } from './runtime';
+import { registrySyncEnabled, triggerRegistrySync } from './runtime';
 
 const logger = createLogger('ExtensionMarketplaceRegistry');
 
@@ -123,8 +123,8 @@ export function createRegistryRouter(deps: RegistryRouteDeps = defaultDeps): Rou
         const backingOff = state.backoffUntil !== null && Date.parse(state.backoffUntil) > Date.now();
         res.json(success({
             sourceKind: REGISTRY_SOURCE_KIND, sourceId: REGISTRY_SOURCE_ID, syncEnabled: registrySyncEnabled(), backingOff, state, counts,
-            // 빠른 작업(opt-in) — 켜져 있을 때만 필드를 싣는다(꺼져 있으면 응답 모양이 종전과 같다)
-            ...(registryQuickActionsEnabled() ? { quickActions: true } : {}),
+            // 빠른 작업(승인+올리기 한 번에·입력 중 검색) — 늘 켜져 있다. 응답 모양을 지키려고 필드는 그대로 싣는다
+            quickActions: true,
         }));
     }));
 
@@ -134,8 +134,7 @@ export function createRegistryRouter(deps: RegistryRouteDeps = defaultDeps): Rou
         if (!q.success) throw new ValidationError('잘못된 조회 조건입니다');
         const { entries, total } = await deps.repo().list({
             curation: q.data.curation ?? 'all', search: q.data.search, includeTombstoned: q.data.includeTombstoned === 'true',
-            limit: q.data.limit ?? 50, offset: q.data.offset ?? 0,
-            ...(registryQuickActionsEnabled() ? { rank: true } : {}),
+            limit: q.data.limit ?? 50, offset: q.data.offset ?? 0, rank: true,
         });
         res.json(success({ total, entries: entries.map(e => ({ ...publicView(e), curation: e.curation, curatedAt: e.curatedAt, tombstonedAt: e.tombstonedAt, lastSeenAt: e.lastSeenAt })) }));
     }));
@@ -160,10 +159,9 @@ export function createRegistryRouter(deps: RegistryRouteDeps = defaultDeps): Rou
         res.json(success(await promoteEntry(deps.repo(), b.data.serverName, by)));
     }));
 
-    // 승인 + 올리기 한 번에(opt-in). 올릴 수 없는 항목(설치 정보 없음 등)은 승인도 하지 않는다 — 판정을 먼저 한다.
+    // 승인 + 올리기 한 번에. 올릴 수 없는 항목(설치 정보 없음 등)은 승인도 하지 않는다 — 판정을 먼저 한다.
     router.post('/admin/entries/approve-promote', asyncHandler(async (req, res) => {
         const by = assertAdmin(req);
-        if (!registryQuickActionsEnabled()) throw new AppError('빠른 작업이 꺼져 있습니다', 404, true, 'REGISTRY_QUICK_ACTIONS_DISABLED');
         const b = promoteBody.safeParse(req.body);
         if (!b.success) throw new ValidationError('serverName 이 필요합니다');
         const repo = deps.repo();

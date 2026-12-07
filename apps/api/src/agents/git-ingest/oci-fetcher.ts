@@ -1,5 +1,5 @@
 /**
- * OciFetcher — `oci://registry/repo:tag|@sha256:…` 확장 원본을 GitFetcher 동형(duck-typed)으로 제공한다(P8, opt-in).
+ * OciFetcher — `oci://registry/repo:tag|@sha256:…` 확장 원본을 GitFetcher 동형(duck-typed)으로 제공한다(P8).
  *
  * OCI Distribution API 를 **직접** 부른다(외부 바이너리·새 패키지 없음):
  *   GET /v2/<repo>/manifests/<ref>  →  레이어 blob GET  →  sha256 digest 검증  →  (gzip 해제)  →  tar 읽기

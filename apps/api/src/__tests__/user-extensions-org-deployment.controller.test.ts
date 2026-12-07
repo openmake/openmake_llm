@@ -1,13 +1,11 @@
 /**
  * 확장 라우트 × 조직 배포 모드(§8-1) — 무DB.
  *  (갤러리 응답의 deployment_mode 는 큐레이션 add-on 테스트 addons/extension-curation/__tests__/gallery-routes.test.ts)
- *  - 플래그 OFF: 목록 응답이 종전과 바이트 단위로 같고, 제거는 판정 없이 진행(배포 저장소 미호출)
- *  - 플래그 ON: required 설치본 제거는 403 EXTENSION_REQUIRED(제거 미실행), default_on 은 제거로 위임,
- *    목록 행엔 org_deployment, 갤러리 조직 항목엔 deployment_mode
+ *  - required 설치본 제거는 403 EXTENSION_REQUIRED(제거 미실행), default_on 은 제거로 위임,
+ *    목록 행엔 org_deployment(배포 설치본이 아니면 필드 없음)
  */
 import express, { type Request, type Response, type NextFunction } from 'express';
 import request from 'supertest';
-import { resetConfig } from '../config/env';
 
 jest.mock('../auth/middleware', () => ({
     requireAuth: (req: Request & { user?: object }, _res: Response, next: NextFunction) => {
@@ -37,7 +35,7 @@ jest.mock('../services/org/membership-cache', () => ({
 }));
 jest.mock('../install/remove', () => ({ removeExtension: (...a: unknown[]) => mockRemove(...a) }));
 
-// 배포 저장소 — 플래그 OFF 에선 한 번도 불리면 안 된다
+// 배포 저장소
 const depRepo = {
     listMemberInputs: jest.fn(async () => [{ ...ORG_ROW, item_mode: 'required', group_modes: [] }]),
     listInstallsForUser: jest.fn(async () => [{ source_extension_id: 'src-1', user_id: 'u-1', org_id: 'o1', installed_extension_id: 'inst-1', state: 'installed' }]),
@@ -48,10 +46,6 @@ jest.mock('../data/repositories/extension-org-deployment-repository', () => ({
 
 import { createUserExtensionsController } from '../controllers/user-extensions.controller';
 
-const FLAG = 'EXTENSION_ORG_DEPLOYMENT_MODES_ENABLED';
-const ORIGINAL = process.env[FLAG];
-function setFlag(on: boolean) { if (on) process.env[FLAG] = 'true'; else delete process.env[FLAG]; resetConfig(); }
-
 function app() {
     const a = express();
     a.use(express.json());
@@ -59,32 +53,15 @@ function app() {
     return a;
 }
 
-/** 종전 응답 — 배포 필드가 하나도 없는 모양 */
+/** 배포 필드가 없는 공개 모양 */
 const { source_hash: _h, user_id: _u, permissions_reviewed_by: _p, ...PUBLIC_ROW } = ROW;
 
 beforeEach(() => {
     jest.clearAllMocks();
     mockRemove.mockResolvedValue({ ...ROW, status: 'removed' });
 });
-afterAll(() => { if (ORIGINAL === undefined) delete process.env[FLAG]; else process.env[FLAG] = ORIGINAL; resetConfig(); });
 
-describe('플래그 OFF — 종전과 같다', () => {
-    beforeEach(() => setFlag(false));
-    test('목록 응답 data 에 배포 필드가 없다(종전 모양 그대로)', async () => {
-        const list = await request(app()).get('/api/users/me/extensions');
-        expect(list.body.data).toEqual({ extensions: [PUBLIC_ROW] });
-        for (const fn of Object.values(depRepo)) expect(fn).not.toHaveBeenCalled();
-    });
-    test('required 로 배포된 설치본이라도 제거된다(판정 없음)', async () => {
-        const res = await request(app()).delete('/api/users/me/extensions/inst-1');
-        expect(res.status).toBe(200);
-        expect(mockRemove).toHaveBeenCalledWith({}, 'inst-1', 'u-1');
-        for (const fn of Object.values(depRepo)) expect(fn).not.toHaveBeenCalled();
-    });
-});
-
-describe('플래그 ON', () => {
-    beforeEach(() => setFlag(true));
+describe('조직 배포 모드', () => {
     test('required 설치본 제거는 403 EXTENSION_REQUIRED — 제거를 실행하지 않는다', async () => {
         const res = await request(app()).delete('/api/users/me/extensions/inst-1');
         expect(res.status).toBe(403);
@@ -101,6 +78,12 @@ describe('플래그 ON', () => {
         depRepo.listInstallsForUser.mockResolvedValueOnce([]);
         const res = await request(app()).delete('/api/users/me/extensions/inst-1');
         expect(res.status).toBe(200);
+        expect(mockRemove).toHaveBeenCalledWith({}, 'inst-1', 'u-1');
+    });
+    test('배포 설치본이 아니면 목록 행에 배포 필드가 없다', async () => {
+        depRepo.listInstallsForUser.mockResolvedValueOnce([]);
+        const list = await request(app()).get('/api/users/me/extensions');
+        expect(list.body.data).toEqual({ extensions: [PUBLIC_ROW] });
     });
     test('목록 행에 org_deployment', async () => {
         const list = await request(app()).get('/api/users/me/extensions');

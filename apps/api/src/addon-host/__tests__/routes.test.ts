@@ -7,10 +7,10 @@ const ENV_KEY = 'ADDON_BUILTIN_DISABLED';
 
 type AddonRow = { id: string; enabled: boolean; kind: string };
 
-// 기본 꺼짐 add-on(extension-marketplace)의 DB 상태 — 관리자가 아직 켜지 않음
+// DB 상태 — 기본 꺼짐 add-on(extension-marketplace)은 관리자가 아직 켜지 않음, 나머지는 행 없음(= 켜짐)
 jest.mock('../../services/addon/addon-state', () => ({
     ...jest.requireActual('../../services/addon/addon-state'),
-    readAddonEnabledStrict: async () => ({ known: true, enabled: false }),
+    readAddonEnabledStrict: async (id: string) => ({ known: true, enabled: id !== 'extension-marketplace' }),
 }));
 
 /** env 는 호출 시점에 읽히므로 목록 조회까지 같은 env 범위 안에서 끝낸다. */
@@ -22,7 +22,7 @@ function mountWith(disabled: string | undefined): { paths: string[]; addons: Pro
         const app = { use: (path: string, handler: unknown) => { mounted.push({ path, handler }); } } as unknown as Application;
         jest.isolateModules(() => { require('../routes').mountAddonRoutes(app); });
         const listRouter = mounted.find(m => m.path === '/api/addons')!.handler as { stack: Array<{ route: { stack: Array<{ handle: (req: unknown, res: { json: (body: { data: { addons: AddonRow[] } }) => void }) => void }> } }> };
-        // 기본 꺼짐 add-on 이 있으면 목록은 DB 상태를 겹쳐 비동기로 답한다
+        // 목록은 DB 상태를 겹쳐 비동기로 답한다
         const addons = new Promise<AddonRow[]>((resolve) => {
             listRouter.stack[0].route.stack[0].handle({}, { json: (body: { data: { addons: AddonRow[] } }) => resolve(body.data.addons) });
         });

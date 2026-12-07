@@ -1,9 +1,8 @@
 /**
- * 확장 번들 원격 MCP 관리 등록(P8, opt-in EXTENSION_REMOTE_MCP_ENABLED) — 승인 단계.
+ * 확장 번들 원격 MCP 관리 등록(P8) — 승인 단계.
  *
- *  - 플래그 OFF: 종전 그대로(검사 없음, 승인 즉시 연결 시도, 응답에 oauthRequired 없음)
- *  - 플래그 ON: 저장 URL 이 선언값과 다르면 409, SSRF·호스트 확인 실패면 400, §8-3 MCP 서버 정책(실제 게이트) 거절은 403 — 모두 승인 안 함.
- *    통과하면 활성화하고 곧바로 연결해 본다. 로그인이 필요하다고 답한 서버만 `oauthRequired: true`(OAuth 콜백이 연결한다)
+ *  저장 URL 이 선언값과 다르면 409, SSRF·호스트 확인 실패면 400, §8-3 MCP 서버 정책(실제 게이트) 거절은 403 — 모두 승인 안 함.
+ *  통과하면 활성화하고 곧바로 연결해 본다. 로그인이 필요하다고 답한 서버만 `oauthRequired: true`(OAuth 콜백이 연결한다)
  */
 const getById = jest.fn();
 const approve = jest.fn();
@@ -66,16 +65,11 @@ function remoteDraft(over: Record<string, unknown> = {}) {
         ...over,
     };
 }
-const ENV_KEYS = ['EXTENSION_REMOTE_MCP_ENABLED', 'EXTENSION_MCP_SERVER_POLICY_ENFORCED', 'EXTENSION_MCP_SERVER_POLICY'] as const;
+const ENV_KEYS = ['EXTENSION_MCP_SERVER_POLICY_ENFORCED', 'EXTENSION_MCP_SERVER_POLICY'] as const;
 const ORIGINAL_ENV = Object.fromEntries(ENV_KEYS.map(k => [k, process.env[k]]));
 function setServerPolicy(policy: object | undefined): void {
     if (policy === undefined) { process.env.EXTENSION_MCP_SERVER_POLICY_ENFORCED = 'false'; delete process.env.EXTENSION_MCP_SERVER_POLICY; }
     else { process.env.EXTENSION_MCP_SERVER_POLICY_ENFORCED = 'true'; process.env.EXTENSION_MCP_SERVER_POLICY = JSON.stringify(policy); }
-    resetConfig();
-}
-function setFlag(on: boolean | undefined): void {
-    if (on === undefined) delete process.env.EXTENSION_REMOTE_MCP_ENABLED;
-    else process.env.EXTENSION_REMOTE_MCP_ENABLED = on ? 'true' : 'false';
     resetConfig();
 }
 const post = () => request(app).post('/api/mcp/servers/d-1/approve').set('x-test-user', 'owner-1').send({});
@@ -95,21 +89,7 @@ afterAll(() => {
     resetConfig();
 });
 
-describe('POST /:id/approve — 플래그 OFF(기본)', () => {
-    it('종전 그대로 — 검사 없이 승인하고 곧바로 연결을 시도, oauthRequired 없음', async () => {
-        setFlag(undefined);
-        getById.mockResolvedValue(remoteDraft({ url: 'https://internal.corp/mcp' }));
-        const res = await post();
-        expect(res.status).toBe(200);
-        expect(res.body).toEqual({ success: true, data: expect.objectContaining({ id: 'd-1' }), spawned: true });
-        expect(spawnUserServer).toHaveBeenCalledWith('owner-1', 'd-1');
-        expect(mockValidate).not.toHaveBeenCalled();
-    });
-});
-
-describe('POST /:id/approve — 플래그 ON', () => {
-    beforeEach(() => setFlag(true));
-
+describe('POST /:id/approve — 원격 관리 등록', () => {
     it('통과 — 활성화하고 곧바로 연결한다(로그인 없는 서버는 로그인을 묻지 않는다)', async () => {
         getById.mockResolvedValue(remoteDraft());
         const res = await post();
@@ -204,7 +184,7 @@ describe('POST /:id/approve — 플래그 ON', () => {
         expect(logAudit).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'extension.mcp_server_blocked' }));
     });
 
-    it('플래그 전 설치분(관리 기록 없음)도 SSRF 를 다시 본 뒤 연결한다', async () => {
+    it('관리 기록이 없는 옛 설치분도 SSRF 를 다시 본 뒤 연결한다', async () => {
         getById.mockResolvedValue(remoteDraft({ manifest_meta: { source: 'extension' } }));
         const res = await post();
         expect(mockValidate).toHaveBeenCalledWith(URL_OK);
