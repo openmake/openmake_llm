@@ -1,6 +1,6 @@
 /**
  * MCP 서버가 선언한 확장(MCP-5)의 순수 함수 — 화면 컴포넌트와 분리해 테스트가 직접 검증한다. 백엔드 `declaredExtensions`
- * (apps/api/src/addons/mcp-runtime/extension-awareness.ts). 플래그가 꺼져 있거나 선언이 없으면 필드가 없어 그리지 않는다.
+ * (apps/api/src/addons/mcp-runtime/extension-awareness.ts). 선언이 없으면 필드가 없어 그리지 않는다(다른 판의 백엔드도 같다).
  * OpenMake 는 확장을 실행하지 않는다 — 배지는 "인식했으나 미지원" 을 알릴 뿐이다.
  */
 export type DeclaredExtensionKind = "apps" | "tasks" | "skills" | "auth" | "events" | "unknown";

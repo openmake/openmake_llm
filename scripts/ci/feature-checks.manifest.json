@@ -159,6 +159,9 @@
     "apps/api/src/data/models/legacy-schema.ts": ["apps/api/src/data/models/__tests__/schema-initializer.test.ts"]
   },
   "fixedTests": {
+    "apps/api/src/addons/mcp-runtime/contributions.ts": [
+      "apps/api/src/config/__tests__/contributed-setting-one-of.test.ts"
+    ],
     "packages/shared-types/src/developer-quickstart.ts": [
       "apps/api/src/routes/__tests__/developer-docs.routes.test.ts"
     ],

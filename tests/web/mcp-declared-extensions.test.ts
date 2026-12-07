@@ -6,7 +6,7 @@ import test from 'node:test';
 import { declaredExtensionKinds, declaredExtensionTitle, parseDeclaredExtensions } from '../../apps/web/addons/mcp-runtime/declared-extensions';
 import { mapTemplate } from '../../apps/web/addons/mcp-runtime/pages/mcp-catalog-fields';
 
-test('parseDeclaredExtensions — 필드가 없으면 빈 배열(플래그 OFF 백엔드·미선언 서버)', () => {
+test('parseDeclaredExtensions — 필드가 없으면 빈 배열(미선언 서버·다른 판의 백엔드)', () => {
   assert.deepEqual(parseDeclaredExtensions(undefined), []);
   assert.deepEqual(parseDeclaredExtensions('x'), []);
   assert.deepEqual(mapTemplate({ id: 'a', display_name: 'A', transport_type: 'stdio' }).declaredExtensions, []);

@@ -83,19 +83,11 @@ describe('installPackCatalog', () => {
         expect(result.failed).toEqual(['mcp-fixture-remote: boom']);
     });
 
-    it('옵션이 없으면 이관을 하지 않는다', async () => {
-        const upgradeSupersededTemplate = jest.fn(async () => true);
-        const result = await installPackCatalog(PACK, { installCatalogTemplateOnce: async () => false, upgradeSupersededTemplate });
-        expect(upgradeSupersededTemplate).not.toHaveBeenCalled();
-        expect(result.upgraded).toEqual([]);
-    });
-
-    it('옵션을 켜면 이미 설치됐고 이전 판이 있는 템플릿만 이관한다', async () => {
+    it('이미 설치됐고 이전 판이 있는 템플릿만 이관한다', async () => {
         const upgradeSupersededTemplate = jest.fn(async (_template: PackCatalogTemplate) => true);
         const result = await installPackCatalog(
             PACK,
             { installCatalogTemplateOnce: async () => false, upgradeSupersededTemplate },
-            { upgradeSuperseded: true },
         );
         expect(upgradeSupersededTemplate.mock.calls.map(c => c[0].id)).toEqual(['mcp-fixture-remote']);
         expect(result.upgraded).toEqual(['mcp-fixture-remote']);
@@ -103,7 +95,7 @@ describe('installPackCatalog', () => {
 
     it('이번에 설치한 템플릿은 이관하지 않는다', async () => {
         const upgradeSupersededTemplate = jest.fn(async () => true);
-        await installPackCatalog(PACK, { installCatalogTemplateOnce: async () => true, upgradeSupersededTemplate }, { upgradeSuperseded: true });
+        await installPackCatalog(PACK, { installCatalogTemplateOnce: async () => true, upgradeSupersededTemplate });
         expect(upgradeSupersededTemplate).not.toHaveBeenCalled();
     });
 });

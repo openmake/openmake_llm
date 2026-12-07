@@ -1,5 +1,5 @@
 /**
- * MCP-5 라우트 배선 — 카탈로그·서버 상태·관리자 협상 응답에 선언 확장을 싣는다(플래그 ON 일 때만).
+ * MCP-5 라우트 배선 — 카탈로그·서버 상태·관리자 협상 응답에 선언 확장을 싣는다(미선언이면 필드 없음).
  */
 jest.mock('../../../auth', () => ({
     requireAuth: (req: { user?: unknown }, _res: unknown, next: () => void) => { req.user = { id: 'u-1', role: 'admin' }; next(); },
@@ -45,25 +45,7 @@ app.use('/api/mcp', mcpCatalogRouter);
 app.use('/api/mcp', mcpRouter);
 app.use('/api/admin/mcp', mcpAdminMonitoringRouter);
 
-const FLAG = 'MCP_EXTENSION_AWARENESS';
-afterEach(() => { delete process.env[FLAG]; });
-
-describe('플래그 OFF — 응답 모양 종전 그대로', () => {
-    it('카탈로그·서버 상태·관리자 협상 어디에도 declaredExtensions 가 없다', async () => {
-        const cat = await request(app).get('/api/mcp/catalog');
-        expect(cat.status).toBe(200);
-        for (const t of cat.body.data.templates) expect(t).not.toHaveProperty('declaredExtensions');
-        const st = await request(app).get('/api/mcp/servers/mcp_tasks/status');
-        expect(st.status).toBe(200);
-        expect(st.body.data).not.toHaveProperty('declaredExtensions');
-        const neg = await request(app).get('/api/admin/mcp/negotiation');
-        for (const i of neg.body.data.items) expect(i).not.toHaveProperty('declaredExtensions');
-    });
-});
-
-describe('플래그 ON', () => {
-    beforeEach(() => { process.env[FLAG] = 'true'; });
-
+describe('선언 확장 배선', () => {
     it('카탈로그 — 그 템플릿 설치 서버가 선언한 확장만, 미선언 템플릿은 필드 없음', async () => {
         const res = await request(app).get('/api/mcp/catalog');
         const byId = Object.fromEntries((res.body.data.templates as Array<{ id: string }>).map(t => [t.id, t]));
@@ -84,5 +66,7 @@ describe('플래그 ON', () => {
         const byId = Object.fromEntries((res.body.data.items as Array<{ serverId: string }>).map(i => [i.serverId, i]));
         expect(byId.mcp_skill).toMatchObject({ declaredExtensions: [{ kind: 'skills', support: 'unsupported' }] });
         expect(byId.mcp_none).not.toHaveProperty('declaredExtensions');
+        // 관측 켜짐 여부 필드는 응답 모양 유지를 위해 남아 있다(늘 true)
+        expect(res.body.data.observeEnabled).toBe(true);
     });
 });
