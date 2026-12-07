@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.163.3](https://github.com/openmake/openmake_llm/compare/v1.163.2...v1.163.3) (2026-12-07)
+
+
+### 🐛 버그 수정
+
+* **deps:** bump the minor-and-patch group with 17 updates ([0711949](https://github.com/openmake/openmake_llm/commit/07119499ce89e4addfe4be95f40f597f3748e90a))
+
 ## [1.163.2](https://github.com/openmake/openmake_llm/compare/v1.163.1...v1.163.2) (2026-12-07)
 
 
