@@ -1,5 +1,26 @@
 # Changelog
 
+## [1.164.0](https://github.com/openmake/openmake_llm/compare/v1.163.3...v1.164.0) (2026-12-07)
+
+
+### ✨ 기능
+
+* **extensions:** 설치된 확장을 한꺼번에 업데이트 확인하고 업데이트한다 ([31d6330](https://github.com/openmake/openmake_llm/commit/31d6330a52834b673b8ffa6f7db502df1fdfa5c7))
+
+
+### 🐛 버그 수정
+
+* **deps:** bump the opentelemetry group across 1 directory with 7 updates ([65da04c](https://github.com/openmake/openmake_llm/commit/65da04ce21cfad356139eb76a8534a279ae339ff))
+* **deps:** marked 18.4.0 — 아티팩트 뷰어 vendor 를 함께 올린다 ([69053e3](https://github.com/openmake/openmake_llm/commit/69053e3edc80b7dbeae6916e798e0a81b22ace5f))
+* **mcp:** 샌드박스 MCP 서버에 쓸 수 있는 홈을 주고 Playwright 서버의 브라우저·화면을 준비한다 ([5d4068d](https://github.com/openmake/openmake_llm/commit/5d4068d2f44ce03cb70efa8cc9b7d9a6b6df822d))
+
+
+### ♻️ 리팩터링
+
+* **agent-task:** 운영에서 늘 켜 쓰던 에이전트 작업·도구 실행·감사 스위치 9개 제거 ([f9e8654](https://github.com/openmake/openmake_llm/commit/f9e8654fc3b7c7fd0ab97606f4f3730ae5928ff9))
+* **cost:** 운영에서 늘 켜 쓰던 쿼터·비용 스위치 4개 제거 ([eb3b86d](https://github.com/openmake/openmake_llm/commit/eb3b86d0356a3a09f20183c6417756b5aa0bb747))
+* **mcp:** 운영에서 늘 켜 쓰던 MCP 스위치 8개 제거 ([88740f1](https://github.com/openmake/openmake_llm/commit/88740f1c6ea80021023b5a7d1cbe3a91ec95d60a))
+
 ## [1.163.3](https://github.com/openmake/openmake_llm/compare/v1.163.2...v1.163.3) (2026-12-07)
 
 
