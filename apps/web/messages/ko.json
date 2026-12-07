@@ -2568,7 +2568,26 @@
       "available": "v{version} 업데이트 가능",
       "availableNoVersion": "업데이트 가능",
       "failed": "확인 실패",
-      "apply": "업데이트"
+      "apply": "업데이트",
+      "checkAll": "모두 업데이트 확인",
+      "checkingAll": "업데이트 확인 중… {done}/{total}",
+      "applyAll": "모두 업데이트 ({count})",
+      "applyAllHint": "권한·삭제·MCP 서버·입력값이 바뀌는 업데이트는 적용하지 않고 검토하도록 남깁니다",
+      "applyingAll": "업데이트 중… {done}/{total}",
+      "updating": "업데이트 중",
+      "updated": "업데이트함",
+      "review": "검토 필요: {reason}",
+      "reviewReason": {
+        "permissions": "권한 재승인",
+        "removals": "지워지는 구성요소",
+        "servers": "새·바뀐 MCP 서버",
+        "inputs": "입력값 필요",
+        "selection": "구성요소 선택",
+        "choices": "원본 선택"
+      },
+      "applyFailed": "업데이트 실패",
+      "summary": "업데이트 {updated}개 · 검토 필요 {review}개 · 실패 {failed}개",
+      "reviewHint": "검토가 필요한 항목은 그 줄의 업데이트를 눌러 확인하세요."
     },
     "share": {
       "toggleAria": "워크스페이스 공유 전환",

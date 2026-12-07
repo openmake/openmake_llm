@@ -2568,7 +2568,26 @@
       "available": "可更新到 v{version}",
       "availableNoVersion": "有可用更新",
       "failed": "检查失败",
-      "apply": "更新"
+      "apply": "更新",
+      "checkAll": "全部检查更新",
+      "checkingAll": "正在检查更新… {done}/{total}",
+      "applyAll": "全部更新 ({count})",
+      "applyAllHint": "涉及权限、删除组件、新增或更改 MCP 服务器或需要填写值的更新不会自动应用，而是留待审核",
+      "applyingAll": "正在更新… {done}/{total}",
+      "updating": "正在更新",
+      "updated": "已更新",
+      "review": "需要审核：{reason}",
+      "reviewReason": {
+        "permissions": "重新批准权限",
+        "removals": "将删除组件",
+        "servers": "新增或更改的 MCP 服务器",
+        "inputs": "需要填写值",
+        "selection": "选择组件",
+        "choices": "选择来源"
+      },
+      "applyFailed": "更新失败",
+      "summary": "已更新 {updated} 个 · 需要审核 {review} 个 · 失败 {failed} 个",
+      "reviewHint": "请点击这些行的“更新”进行审核。"
     },
     "share": {
       "toggleAria": "切换工作区共享",
