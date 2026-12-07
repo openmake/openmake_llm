@@ -2,14 +2,13 @@
  * 범용 DAG 실행기 (하네스 P2-8) — 의존 관계(dependsOn)가 있는 작업들을 동시성 상한 안에서 실행한다.
  * 도메인을 모른다: 실행·판정·결과 생성은 호출부 콜백이 맡는다(멀티모달 오케스트레이터 executePlan 이 첫 소비처).
  *
- * 규칙(두 모드 공통):
+ * 규칙:
+ *  - 레벨 장벽 없음(eager) — 선행이 모두 끝난 노드는 바로 시작한다(긴 형제 작업이 무관한 하위 작업을 붙잡지 않는다).
+ *    종전의 레벨 단위 장벽(한 레벨이 모두 끝나야 다음 레벨) 모드는 2026-12-08 오케스트레이터 스위치와 함께 지웠다.
  *  - 사전 확정(presettled)된 노드는 실행하지 않고 그 결과를 쓴다(예: 실행 전 거절).
  *  - 선행 노드가 실패(isOk=false)했으면 실행하지 않고 onBlocked 결과로 확정한다 — 실패는 하위로 전파된다.
  *  - 실행이 reject 하면 onRejected 결과로 확정한다(부분 실패 흡수).
  *  - signal 이 중단되면 새 노드를 시작하지 않고, 실행 중인 노드가 끝나길 기다린 뒤 남은 노드를 onUnreached 로 채운다.
- * 모드:
- *  - 'levels'(기본·종전): 레벨(같은 깊이) 단위 장벽 — 한 레벨이 모두 끝나야 다음 레벨을 시작한다.
- *  - 'eager': 장벽 없음 — 선행이 모두 끝난 노드는 바로 시작한다(긴 형제 작업이 무관한 하위 작업을 붙잡지 않는다).
  * 결과는 확정된 순서대로 돌려준다.
  *
  * 조건 분기·노드별 재개는 넣지 않는다 — 2026-11-25 보류 결정(하네스 v1.1 로드맵 P2 "범용 워크플로 그래프").
@@ -29,14 +28,9 @@ export interface DagNode {
     dependsOn: readonly string[];
 }
 
-export type DagMode = 'levels' | 'eager';
-
 export interface DagRunOptions<N extends DagNode, R> {
     nodes: readonly N[];
-    /** levels 모드의 레벨 — 생략하면 nodes 에서 계산한다 */
-    levels?: ReadonlyArray<readonly N[]>;
-    mode?: DagMode;
-    /** 동시 실행 상한(eager 모드, levels 모드는 레벨 안 상한) — 기본 무제한 */
+    /** 동시 실행 상한 — 기본 무제한 */
     maxParallel?: number;
     signal?: AbortSignal;
     run: (node: N) => Promise<R>;
@@ -82,19 +76,6 @@ export function topoLevels<N extends DagNode>(nodes: readonly N[]): N[][] {
     return levels.filter(Boolean);
 }
 
-async function boundedAll<T, R>(items: readonly T[], limit: number, fn: (t: T) => Promise<R>): Promise<PromiseSettledResult<R>[]> {
-    const out: PromiseSettledResult<R>[] = new Array(items.length);
-    let next = 0;
-    const worker = async (): Promise<void> => {
-        while (next < items.length) {
-            const i = next++;
-            try { out[i] = { status: 'fulfilled', value: await fn(items[i]) }; } catch (reason) { out[i] = { status: 'rejected', reason }; }
-        }
-    };
-    await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker));
-    return out;
-}
-
 export async function runDag<N extends DagNode, R>(o: DagRunOptions<N, R>): Promise<DagRunResult<N, R>> {
     const settled: Array<{ node: N; result: R }> = [];
     const outcome = new Map<string, boolean>(); // id → ok
@@ -118,36 +99,27 @@ export async function runDag<N extends DagNode, R>(o: DagRunOptions<N, R>): Prom
         settle(node, r, 'ran');
     };
 
-    if ((o.mode ?? 'levels') === 'levels') {
-        for (const level of o.levels ?? topoLevels(o.nodes)) {
-            if (o.signal?.aborted) break;
-            const runnable = level.filter((n) => !settleWithoutRun(n));
-            const res = await boundedAll(runnable, limit, (n) => o.run(n));
-            res.forEach((s, i) => settle(runnable[i], s.status === 'fulfilled' ? s.value : o.onRejected(runnable[i], s.reason), 'ran'));
-        }
-    } else {
-        topoLevels(o.nodes); // 순환·모르는 선행 검사(eager 는 레벨을 쓰지 않는다)
-        const waiting = [...o.nodes];
-        const inflight = new Set<Promise<void>>();
-        for (;;) {
-            if (!o.signal?.aborted) {
-                // 선행이 모두 확정된 노드 — 실행 없이 확정되는 노드가 다른 노드를 풀 수 있으니 고정점까지 돈다
-                for (let changed = true; changed;) {
-                    changed = false;
-                    for (let i = 0; i < waiting.length;) {
-                        const n = waiting[i];
-                        if (!n.dependsOn.every((d) => outcome.has(d))) { i++; continue; }
-                        if (settleWithoutRun(n)) { waiting.splice(i, 1); changed = true; continue; }
-                        if (inflight.size >= limit) { i++; continue; }
-                        waiting.splice(i, 1);
-                        const p: Promise<void> = runOne(n).finally(() => { inflight.delete(p); });
-                        inflight.add(p);
-                    }
+    topoLevels(o.nodes); // 순환·모르는 선행 검사(레벨 자체는 쓰지 않는다)
+    const waiting = [...o.nodes];
+    const inflight = new Set<Promise<void>>();
+    for (;;) {
+        if (!o.signal?.aborted) {
+            // 선행이 모두 확정된 노드 — 실행 없이 확정되는 노드가 다른 노드를 풀 수 있으니 고정점까지 돈다
+            for (let changed = true; changed;) {
+                changed = false;
+                for (let i = 0; i < waiting.length;) {
+                    const n = waiting[i];
+                    if (!n.dependsOn.every((d) => outcome.has(d))) { i++; continue; }
+                    if (settleWithoutRun(n)) { waiting.splice(i, 1); changed = true; continue; }
+                    if (inflight.size >= limit) { i++; continue; }
+                    waiting.splice(i, 1);
+                    const p: Promise<void> = runOne(n).finally(() => { inflight.delete(p); });
+                    inflight.add(p);
                 }
             }
-            if (inflight.size === 0) break;
-            await Promise.race(inflight);
         }
+        if (inflight.size === 0) break;
+        await Promise.race(inflight);
     }
     const done = new Set(settled.map((s) => s.node.id));
     const unreached = o.nodes.filter((n) => !done.has(n.id));

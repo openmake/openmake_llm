@@ -4,15 +4,10 @@
  * 2026-07-28 사양이 HTTP+SSE 전송을 deprecated 로 돌렸고(SEP-2596), 몇몇 원격 서버는 엔드포인트를 옮기거나
  * 끈다. 연결 동작은 바꾸지 않는다 — SSE 서버도 지금처럼 연결된다(OpenAI·Google·xAI 가 SSE 를 계속 지원).
  * 서버 목록·설치 결과·카탈로그 응답에 `transportNotice` 하나를 덧붙여 화면이 경고·전환 안내를 띄우게 할 뿐이다.
- *
- * 플래그 `MCP_TRANSPORT_DEPRECATION_NOTICES`(기본 OFF, system_settings 실시간) — 꺼져 있으면 필드 자체가 없다
- * (응답 모양이 종전과 같다).
+ * 해당 없는 서버는 필드가 없다(응답 모양이 종전과 같다).
  *
  * @module addons/mcp-runtime/transport-notices
  */
-import { readSettingValue } from '../../config/env';
-
-export const MCP_TRANSPORT_NOTICES_FLAG = 'MCP_TRANSPORT_DEPRECATION_NOTICES';
 
 export type TransportNoticeCode =
     /** 전송 자체가 deprecated(SSE) — 종료일은 서버마다 다르다 */
@@ -85,8 +80,7 @@ function normalizedEndpoint(url: string | null | undefined): URL | null {
 }
 
 /**
- * 서버(또는 카탈로그 템플릿)의 전송·주소로 안내를 계산한다. 해당 없음이면 null.
- * 순수 함수 — 플래그와 무관하다(플래그 판정은 `transportNoticeFields`).
+ * 서버(또는 카탈로그 템플릿)의 전송·주소로 안내를 계산한다. 해당 없음이면 null. 순수 함수.
  */
 export function computeTransportNotice(input: { transportType: string | null | undefined; url: string | null | undefined }): TransportNotice | null {
     const u = normalizedEndpoint(input.url);
@@ -108,16 +102,11 @@ export function computeTransportNotice(input: { transportType: string | null | u
     return { code: 'deprecated-transport', replacementUrl: candidate, replacementVerified: false, sunsetDate: null, reauthRequired: false };
 }
 
-export function transportNoticesEnabled(): boolean {
-    return readSettingValue(MCP_TRANSPORT_NOTICES_FLAG) === 'true';
-}
-
 /**
- * 응답 객체에 펼칠 필드 — 플래그가 꺼져 있거나 해당 없음이면 빈 객체(응답 모양 불변).
+ * 응답 객체에 펼칠 필드 — 해당 없음이면 빈 객체(응답 모양 불변).
  * `{ ...server, ...transportNoticeFields(server.transport_type, server.url) }`
  */
 export function transportNoticeFields(transportType: string | null | undefined, url: string | null | undefined): { transportNotice?: TransportNotice } {
-    if (!transportNoticesEnabled()) return {};
     const notice = computeTransportNotice({ transportType, url });
     return notice ? { transportNotice: notice } : {};
 }

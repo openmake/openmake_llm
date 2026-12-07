@@ -1871,8 +1871,7 @@
         "open": "Blockiert",
         "half_open": "Prüfung läuft",
         "reset": "Zurücksetzen",
-        "enabled": "Circuit an ({n} Fehler)",
-        "disabled": "Circuit aus"
+        "enabled": "Circuit an ({n} Fehler)"
       }
     },
     "workflow": {
@@ -2568,7 +2567,26 @@
       "available": "v{version} verfügbar",
       "availableNoVersion": "Update verfügbar",
       "failed": "Prüfung fehlgeschlagen",
-      "apply": "Aktualisieren"
+      "apply": "Aktualisieren",
+      "checkAll": "Alle auf Updates prüfen",
+      "checkingAll": "Suche nach Updates… {done}/{total}",
+      "applyAll": "Alle aktualisieren ({count})",
+      "applyAllHint": "Updates, die Berechtigungen ändern, Komponenten entfernen, MCP-Server hinzufügen oder ändern oder Eingaben brauchen, werden nicht angewendet und bleiben zur Prüfung",
+      "applyingAll": "Aktualisiere… {done}/{total}",
+      "updating": "Wird aktualisiert",
+      "updated": "Aktualisiert",
+      "review": "Prüfung nötig: {reason}",
+      "reviewReason": {
+        "permissions": "Berechtigungen neu freigeben",
+        "removals": "Komponenten werden entfernt",
+        "servers": "neue oder geänderte MCP-Server",
+        "inputs": "Eingabe erforderlich",
+        "selection": "Komponentenauswahl",
+        "choices": "Quellauswahl"
+      },
+      "applyFailed": "Aktualisierung fehlgeschlagen",
+      "summary": "{updated} aktualisiert · {review} zu prüfen · {failed} fehlgeschlagen",
+      "reviewHint": "Klicke in diesen Zeilen auf „Aktualisieren“, um sie zu prüfen."
     },
     "share": {
       "toggleAria": "Arbeitsbereich-Freigabe umschalten",

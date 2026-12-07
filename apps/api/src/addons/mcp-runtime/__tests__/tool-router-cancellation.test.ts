@@ -53,7 +53,7 @@ const textOf = (r: MCPToolResult): string => r.content.map((c) => ('text' in c ?
 
 beforeEach(async () => {
     __resetCircuitsForTest();
-    Object.assign(mutable, original, { ENABLED: true, FAILURE_THRESHOLD: 3, MIN_CALLS: 3, OPEN_MS: 60000 });
+    Object.assign(mutable, original, { FAILURE_THRESHOLD: 3, MIN_CALLS: 3, OPEN_MS: 60000 });
     await pool.closeAll();
 });
 afterEach(() => {

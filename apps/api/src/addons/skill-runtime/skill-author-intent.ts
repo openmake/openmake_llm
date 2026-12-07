@@ -1,19 +1,14 @@
 /**
- * 스킬 작성 의도 턴 설정 (2026-11-26, opt-in) — `chat-integration.ts` 가 쓴다.
+ * 스킬 작성 의도 턴 설정 (2026-11-26) — `chat-integration.ts` 가 쓴다.
  *
  * 종전 `system-skill-author-guide` 는 시드만 되고 어느 에이전트에도 배정되지 않아 주입된 적이 없고
  * (skill-manager 의 주입 조회는 배정 테이블 INNER JOIN), `create_skill` 도구도 상시·의도 강제 포함 목록에
- * 없어 채팅에서 모델이 볼 수 없었다(운영 호출 0건). 플래그를 켜면 스킬 작성 의도 턴에만 도구를 노출하고
+ * 없어 채팅에서 모델이 볼 수 없었다(운영 호출 0건). 스킬 작성 의도 턴에만 도구를 노출하고
  * 안내문을 시스템 프롬프트 조각으로 싣는다 — 상시 노출 금지(프롬프트 다이어트·prefix cache) 원칙대로.
- * 플래그 OFF(기본)면 아무 것도 하지 않는다(종전 동작 그대로).
+ * (2026-12-08 스위치 제거 — 운영은 계속 켜 썼다.)
  *
  * @module addons/skill-runtime/skill-author-intent
  */
-
-/** 기본 OFF — `SKILL_AUTHOR_INTENT_ENABLED=true` 일 때만 동작한다. 호출마다 읽는다(테스트·재시작 없는 env 변경 반영). */
-export function skillAuthorIntentEnabled(): boolean {
-    return process.env.SKILL_AUTHOR_INTENT_ENABLED === 'true';
-}
 
 /** 노출할 도구 — skill-runtime 이 `contributeBuiltInTools` 로 기여하는 `create_skill` */
 export const SKILL_AUTHOR_TOOL_NAME = 'create_skill';

@@ -51,10 +51,10 @@ export const TOOL_HEALTH_QUERY = {
  * 크게 잡는다 — self-heal 로 고쳐질 실패에 서킷이 먼저 열리면 복구를 방해한다.
  * ⚠️ 상태는 프로세스 메모리다(단일 API 인스턴스 전제). 재시작 시 리셋되는 편이
  * "서버를 고쳤는데 여전히 차단"보다 안전하다.
+ * 늘 켜져 있다(2026-12-08 스위치 제거 — 운영은 계속 켜 썼다). 오탐 차단은 관리자 [해제](`POST /api/metrics/tools/circuit/reset`)로
+ * 즉시 되돌리고, 임계·창·차단 시간은 아래 값으로 늦춘다.
  */
 export const TOOL_CIRCUIT = {
-    /** 기능 게이트 — 기본 OFF. 관측(PR1) 데이터로 임계값을 확정한 뒤 켠다. */
-    ENABLED: process.env.TOOL_HEALTH_CIRCUIT_ENABLED === 'true',
     /** 대상 범위: 'external'=네임스페이스 외부 도구만, 'all'=내장 포함. */
     SCOPE: (process.env.TOOL_HEALTH_CIRCUIT_SCOPE === 'all' ? 'all' : 'external') as 'external' | 'all',
     /** 창 안 실패가 이 수에 도달하면 OPEN. self-heal 재시도보다 크게. */

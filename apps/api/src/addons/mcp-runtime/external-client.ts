@@ -200,7 +200,7 @@ export class ExternalMCPClient extends EventEmitter {
             this.lastUsedAt = Date.now();
             this.lastPing = new Date().toISOString();
             logger.info(`Connected to "${this.config.name}" — ${this.discoveredTools.length} tools discovered`);
-            // 협상 관측(MCP-1) — 플래그 OFF 면 즉시 끝나고, 기다리지 않으며 실패해도 연결에 영향이 없다.
+            // 협상 관측(MCP-1) — 기다리지 않으며 실패해도 연결에 영향이 없다.
             void observeNegotiation(this.config, this.client, this.authProvider).catch(() => undefined);
         } catch (cause) {
             // 자식이 시작 중 죽으면 SDK 는 'Connection closed' 만 준다 — 자식이 남긴 출력에서 원인을 붙인다

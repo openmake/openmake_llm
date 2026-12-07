@@ -21,8 +21,7 @@ import { APP_VERSION } from '../config/constants';
 import { satisfiesOpenmakeRange } from './manifest';
 import { ADDON_PERMISSIONS, hasAddonPermission } from '../config/addon-permissions';
 import { loadAddonEntry } from './entry-loader';
-import { installPackCatalog, CATALOG_SUPERSEDE_MIGRATE_FLAG } from './pack-catalog';
-import { readSettingValue } from '../config/env';
+import { installPackCatalog } from './pack-catalog';
 import { recordAddonBootCandidates, setAddonRuntimeStatus } from './activation';
 import { ensureLegacyCapabilityBridge, LEGACY_BRIDGE_CAPABILITIES } from './legacy-capability-bridge';
 import { checkCapabilityOwnership } from '../capability-contract/registry';
@@ -50,9 +49,7 @@ export interface AddonBootResult {
 async function installBuiltinCatalog(id: string): Promise<void> {
     const { getUnifiedDatabase } = await import('../data/models/unified-database');
     const { AddonInstallRepository } = await import('../data/repositories/addon-install-repository');
-    const catalog = await installPackCatalog(id, new AddonInstallRepository(getUnifiedDatabase().getPool()), {
-        upgradeSuperseded: readSettingValue(CATALOG_SUPERSEDE_MIGRATE_FLAG) === 'true',
-    });
+    const catalog = await installPackCatalog(id, new AddonInstallRepository(getUnifiedDatabase().getPool()));
     if (catalog.installed.length > 0) logger.info(`내장 팩 '${id}' 카탈로그 템플릿 신규 설치: ${catalog.installed.join(', ')}`);
     if (catalog.upgraded.length > 0) logger.info(`내장 팩 '${id}' 카탈로그 템플릿 이전 판 이관: ${catalog.upgraded.join(', ')}`);
     for (const reason of catalog.failed) logger.error(`내장 팩 '${id}' 카탈로그 설치 실패 — ${reason}`);

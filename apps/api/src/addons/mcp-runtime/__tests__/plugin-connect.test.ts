@@ -17,7 +17,7 @@ jest.mock('../oauth-provider', () => ({
 jest.mock('../lifecycle-supervisor', () => ({ getLifecycleSupervisor: () => null }));
 
 import { mcpOAuthRouter } from '../routes/mcp-oauth.routes';
-import { buildSandboxedCommand, buildSandboxedEnv, type SandboxConfig } from '../sandbox-docker';
+import { buildSandboxedCommand, buildSandboxedEnv, SANDBOX_HOME_SETUP_SCRIPT, type SandboxConfig } from '../sandbox-docker';
 import { classifyConnectError, parseConnectError, serializeConnectError, withStderrCause } from '../connect-error';
 import { collectPlaceholderEnvKeys } from '../../../tool-contract/env-placeholder';
 
@@ -60,6 +60,7 @@ describe('플러그인 경로 변수', () => {
     it('CLAUDE_PLUGIN_DATA 를 캐시 볼륨 경로로 바꾸고 디렉토리를 먼저 만든다', () => {
         const { args } = buildSandboxedCommand(input(['--prefix', DATA, 'chrome-devtools-mcp@1.14.0']), cfg);
         expect(args.slice(args.indexOf('img') + 1)).toEqual([
+            'sh', '-c', SANDBOX_HOME_SETUP_SCRIPT, 'sh',
             'sh', '-c', 'mkdir -p "$1" && shift && exec "$@"', 'sh', '/home/node/.cache/plugin-data',
             'npx', '--prefix', '/home/node/.cache/plugin-data', 'chrome-devtools-mcp@1.14.0',
         ]);
@@ -73,7 +74,7 @@ describe('플러그인 경로 변수', () => {
 
     it('변수가 없으면 종전 명령 그대로', () => {
         const { args } = buildSandboxedCommand(input(['-y', 'pkg']), cfg);
-        expect(args.slice(args.indexOf('img') + 1)).toEqual(['npx', '-y', 'pkg']);
+        expect(args.slice(args.indexOf('img') + 1)).toEqual(['sh', '-c', SANDBOX_HOME_SETUP_SCRIPT, 'sh', 'npx', '-y', 'pkg']);
     });
 
     it('값을 줄 수 없는 변수는 이름을 밝혀 거절하고 전용 코드로 분류한다', () => {

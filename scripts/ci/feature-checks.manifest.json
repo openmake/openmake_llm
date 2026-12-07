@@ -156,9 +156,19 @@
     "apps/api/src/tools/extension-ingest-tool.ts": ["apps/api/src/tools/__tests__/install-tool.test.ts"],
     "apps/api/src/tools/git-ingest-tool.ts": ["apps/api/src/tools/__tests__/install-tool.test.ts"],
     "apps/api/src/agents/custom-builder.ts": ["apps/api/src/__tests__/routes/agents.routes.auth.test.ts"],
-    "apps/api/src/data/models/legacy-schema.ts": ["apps/api/src/data/models/__tests__/schema-initializer.test.ts"]
+    "apps/api/src/data/models/legacy-schema.ts": ["apps/api/src/data/models/__tests__/schema-initializer.test.ts"],
+    "apps/api/src/config/quota-extensions.ts": [
+      "apps/api/src/llm/__tests__/user-quota-f25-extensions.test.ts",
+      "apps/api/src/__tests__/routes/quota-overage-f25.routes.test.ts",
+      "apps/api/src/services/cost/__tests__/cost-ledger-service.test.ts",
+      "apps/api/src/services/cost/__tests__/storage-snapshot.test.ts",
+      "apps/api/src/config/__tests__/system-settings-overlay.test.ts"
+    ]
   },
   "fixedTests": {
+    "apps/api/src/addons/mcp-runtime/contributions.ts": [
+      "apps/api/src/config/__tests__/contributed-setting-one-of.test.ts"
+    ],
     "packages/shared-types/src/developer-quickstart.ts": [
       "apps/api/src/routes/__tests__/developer-docs.routes.test.ts"
     ],

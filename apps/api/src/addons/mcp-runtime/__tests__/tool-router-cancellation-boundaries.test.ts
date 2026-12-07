@@ -40,7 +40,7 @@ function reached(): { wait: Promise<void>; hit: () => void } {
 beforeEach(async () => {
     __resetCircuitsForTest();
     __resetToolHooksForTest();
-    Object.assign(mutable, original, { ENABLED: true, FAILURE_THRESHOLD: 3, MIN_CALLS: 3, OPEN_MS: 60000 });
+    Object.assign(mutable, original, { FAILURE_THRESHOLD: 3, MIN_CALLS: 3, OPEN_MS: 60000 });
     ensureUserServers.mockReset().mockResolvedValue(undefined);
     await pool.closeAll();
 });
