@@ -24,6 +24,11 @@ updates:
       minor-and-patch:
         update-types: ["minor", "patch"]
         exclude-patterns: ["@opentelemetry/*"]
+    ignore:
+      # 아티팩트 뷰어가 내려받아 쓰는 판(infra/artifact-viewer/fetch-vendor.sh MARKED_VERSION·sha256)을 시험하려는 devDependency 다.
+      # viewer-markdown.test.mjs 가 셋(판·sha256·marked.min.js)을 맞춰 보므로 여기만 올리면 CI 가 깨진다(16 부터는 marked.min.js 도 없다, #2331).
+      # 올릴 때는 fetch-vendor.sh·시험·bootstrap.js 의 취소선 규칙을 함께 손으로 바꾼다.
+      - dependency-name: "marked"
   - package-ecosystem: github-actions
     directory: "/"
     target-branch: dev
