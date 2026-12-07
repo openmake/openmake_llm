@@ -92,5 +92,15 @@ RUN uv tool install notebooklm-mcp-cli==0.9.14
 ENV XDG_CONFIG_HOME=/tmp/.config \
     XDG_DATA_HOME=/tmp/.local/share
 
+# ── 가상 화면(Xvfb) — 브라우저를 창 모드로만 띄우는 MCP 서버용 ──
+# playwright-mcp 는 headless:false 고정이라 화면이 없는 컨테이너에서 "Missing X server or $DISPLAY" 로 죽는다
+# (2026-12-08 운영). sandbox-playwright 가 Playwright 서버를 띄우기 전에 Xvfb 를 켜고 DISPLAY 를 준다.
+# 앞의 큰 층을 다시 만들지 않게 마지막에 둔다.
+USER root
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends xvfb \
+    && apt-get clean && rm -rf /var/lib/apt/lists/*
+USER node
+
 # 진입점 없음 — sandbox-docker 가 `docker run ... <image> <command> <args>` 로
 # 실행할 MCP command(npx/uvx/바이너리/사전설치 바이너리)를 직접 지정한다.
