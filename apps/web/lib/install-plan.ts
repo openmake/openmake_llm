@@ -283,6 +283,29 @@ export function canApply(plan: ReadyPlan, selected: ReadonlySet<string>, values:
   );
 }
 
+/* ── 한꺼번에 업데이트 ──────────────────────────────────── */
+
+/**
+ * 한꺼번에 업데이트하지 않고 업데이트 화면에서 사람이 보게 남기는 사유.
+ * - permissions: 전에 승인한 것보다 넓은 권한을 요청한다
+ * - removals: 새 판에 없어 지워지는 구성요소가 있다
+ * - servers: 새로 실행되거나 실행 방법이 바뀐 MCP 서버가 있다
+ * - inputs: 채워야 하는 값이 비어 있다
+ * - selection: 고를 것이 없거나 한 번에 고를 수 있는 수를 넘는다
+ */
+export type BulkReviewReason = "permissions" | "removals" | "servers" | "inputs" | "selection";
+
+/** 계획을 기본 선택 그대로 적용해도 되는가 — 아니면 사람이 볼 사유. 버튼 하나로 승인하는 것은 바뀐 스킬·에이전트 내용까지다 */
+export function bulkUpdateReview(plan: ReadyPlan): BulkReviewReason | null {
+  const selected = defaultSelection(plan);
+  if (plan.permissions.blocked.length > 0) return "permissions";
+  if (plan.notices.some((n) => n.code === "COMPONENTS_WILL_BE_REMOVED") || willBeRemoved(plan, selected).length > 0) return "removals";
+  if (componentsOf(plan, "mcp").some((c) => selected.has(c.id) && c.change !== "same")) return "servers";
+  if (missingInputs(plan, selected, {}).length > 0) return "inputs";
+  if (selected.size === 0 || overLimit(selectionCounts(plan, selected)).length > 0) return "selection";
+  return null;
+}
+
 /* ── 다시 만들기 ────────────────────────────────────────── */
 
 /** 주소로 적을 수 없는 원본 — 붙여 넣은 설정, 카탈로그에서 고른 값, 올린 파일 */
