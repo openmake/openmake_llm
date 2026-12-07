@@ -24,7 +24,7 @@ import { maskedPipeFailureNote } from './pipe-status';
 import { ASK_HUMAN_STRUCTURED_SCHEMA, normalizeAskHuman } from './ask-human';
 import { ASK_HUMAN } from '../../config/agent-task-tools';
 import { ASK_HUMAN_STRUCTURED_DESCRIPTION } from '../../prompts/agent-task-tools';
-import { FILE_VIEW_MAX_CHARS, AGENT_TASK_LIMITS } from '../../config/runtime-limits';
+import { FILE_VIEW_MAX_CHARS } from '../../config/runtime-limits';
 import { EditLedger } from './edit-ledger';
 import { getEditConflictNotice } from '../../prompts/edit-conflict';
 import { randomUUID } from 'crypto';
@@ -131,8 +131,8 @@ export function createTaskTools(
     contributed: readonly ContributedAgentTaskTool[] = [],
     contributedCtx: { userId: string } = { userId: 'guest' },
 ): MCPToolDefinition[] {
-    // 편집 해시 비교 후 교체(AGENT_TASK_EDIT_CAS) — 이 도구 세트가 본/쓴 내용과 지금 파일이 다르면 덮어쓰지 않는다(edit-ledger).
-    const ledger = new EditLedger(AGENT_TASK_LIMITS.EDIT_CAS);
+    // 편집 해시 비교 후 교체(하네스 P2-6) — 이 도구 세트가 본/쓴 내용과 지금 파일이 다르면 덮어쓰지 않는다(edit-ledger).
+    const ledger = new EditLedger();
     const readOrNull = (path: string): Promise<string | null> => sandbox.readFile(path).catch(() => null);
     /** 쓰기 직전 판정 — 충돌이면 거절 결과, 아니면 null. current 를 이미 읽었으면 넘긴다. */
     const conflict = async (path: string, current?: string | null): Promise<MCPToolResult | null> => {

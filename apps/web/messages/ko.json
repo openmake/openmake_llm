@@ -1871,8 +1871,7 @@
         "open": "차단됨",
         "half_open": "복구 시도",
         "reset": "해제",
-        "enabled": "서킷 켜짐 (연속 실패 {n}회)",
-        "disabled": "서킷 꺼짐"
+        "enabled": "서킷 켜짐 (연속 실패 {n}회)"
       }
     },
     "workflow": {
@@ -2568,7 +2567,26 @@
       "available": "v{version} 업데이트 가능",
       "availableNoVersion": "업데이트 가능",
       "failed": "확인 실패",
-      "apply": "업데이트"
+      "apply": "업데이트",
+      "checkAll": "모두 업데이트 확인",
+      "checkingAll": "업데이트 확인 중… {done}/{total}",
+      "applyAll": "모두 업데이트 ({count})",
+      "applyAllHint": "권한·삭제·MCP 서버·입력값이 바뀌는 업데이트는 적용하지 않고 검토하도록 남깁니다",
+      "applyingAll": "업데이트 중… {done}/{total}",
+      "updating": "업데이트 중",
+      "updated": "업데이트함",
+      "review": "검토 필요: {reason}",
+      "reviewReason": {
+        "permissions": "권한 재승인",
+        "removals": "지워지는 구성요소",
+        "servers": "새·바뀐 MCP 서버",
+        "inputs": "입력값 필요",
+        "selection": "구성요소 선택",
+        "choices": "원본 선택"
+      },
+      "applyFailed": "업데이트 실패",
+      "summary": "업데이트 {updated}개 · 검토 필요 {review}개 · 실패 {failed}개",
+      "reviewHint": "검토가 필요한 항목은 그 줄의 업데이트를 눌러 확인하세요."
     },
     "share": {
       "toggleAria": "워크스페이스 공유 전환",
@@ -2834,7 +2852,6 @@
       "TAR_TOO_MANY_ENTRIES": "OCI 이미지가 너무 큽니다.",
       "OCI_INDEX_UNSUPPORTED": "여러 플랫폼용 OCI 이미지는 설치할 수 없습니다. 매니페스트 하나의 digest 를 지정해 주세요.",
       "OCI_DIGEST_MISMATCH": "OCI 이미지의 내용이 digest 와 다릅니다.",
-      "OCI_INSTALL_DISABLED": "OCI 레지스트리에서 설치하는 기능이 꺼져 있습니다.",
       "CONFIG_INVALID": "이 MCP 설정은 쓸 수 없습니다. JSON 형식과, 서버가 npx·uvx 명령이나 https 주소인지 확인해 주세요.",
       "INVALID_GIT_URL": "저장소 주소를 읽을 수 없습니다.",
       "INVALID_REF": "브랜치·태그 이름을 쓸 수 없습니다.",
@@ -3453,7 +3470,6 @@
     "title": "확장 설치 현황",
     "description": "사용자별 설치 확장과 원본·커밋·구성요소·승인 상태, MCP 서버 협상 방식을 봅니다. 원본 정책을 켜기 전에 무엇이 막히는지 미리 확인할 수 있습니다.",
     "loadError": "불러오지 못했습니다.",
-    "disabled": "확장 현황이 꺼져 있습니다. 시스템 설정에서 EXTENSION_ADMIN_INVENTORY_ENABLED 를 켜면 볼 수 있습니다.",
     "viewLabel": "보기",
     "viewInstalls": "설치",
     "viewSources": "원본별 집계",
@@ -3938,7 +3954,6 @@
     "reset": "보류로",
     "promote": "카탈로그로 올리기",
     "filterAll": "전체",
-    "searchPlaceholder": "이름·설명 검색 (Enter)",
     "showTombstoned": "삭제된 항목 포함",
     "colServer": "서버",
     "colInstall": "설치 방식",

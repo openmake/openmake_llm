@@ -749,10 +749,8 @@ export default function AdminMetricsPage() {
                   minCalls: toolHealth.minCalls,
                 })}
                 {circuit && (
-                  <Badge tone={circuit.config.enabled ? "success" : "neutral"}>
-                    {circuit.config.enabled
-                      ? t("toolHealth.circuit.enabled", { n: circuit.config.failureThreshold })
-                      : t("toolHealth.circuit.disabled")}
+                  <Badge tone="success">
+                    {t("toolHealth.circuit.enabled", { n: circuit.config.failureThreshold })}
                   </Badge>
                 )}
               </CardTitle>

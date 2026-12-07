@@ -9,7 +9,6 @@
 import type { QueryResult } from 'pg';
 import { BaseRepository } from './base-repository';
 import type { AuditAction } from '../../config/audit-actions';
-import { AUDIT_CHAIN } from '../../config/audit-chain';
 import { insertAuditRow, isAuditChainable } from '../audit-chain';
 import { withRetry, withTransaction, type TransactionClient } from '../retry-wrapper';
 
@@ -80,9 +79,9 @@ export class AuditRepository extends BaseRepository {
         ipAddress?: string;
         userAgent?: string;
     }): Promise<void> {
-        // 해시 체인(AUDIT_HASH_CHAIN_ENABLED, 205) 대상이면 잠금·직전 해시 조회·INSERT 를 한 트랜잭션으로 —
-        // 꺼져 있거나 체인 밖 행이면 종전처럼 INSERT 1회(재시도 포함).
-        if (AUDIT_CHAIN.ENABLED && isAuditChainable(params.action, params.resourceType)) {
+        // 해시 체인(205) 대상이면 잠금·직전 해시 조회·INSERT 를 한 트랜잭션으로 —
+        // 체인 밖 행(보존 기간에 지워지는 종류)이면 INSERT 1회(재시도 포함).
+        if (isAuditChainable(params.action, params.resourceType)) {
             await withRetry(
                 () => withTransaction(this.pool as unknown as { connect: () => Promise<TransactionClient> },
                     async (client) => { await insertAuditRow(client, params, { chain: true }); }),

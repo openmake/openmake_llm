@@ -9,7 +9,6 @@ import { getPool } from '../../data/models/unified-database';
 import { getKeyValueStore } from '../../storage';
 import { QUOTA_RESERVE } from '../../config/runtime-limits';
 import { weekBucketKey, monthBucketKey, WEEK_TTL_MS, MONTH_TTL_MS, weekWindow, monthWindow, orgMonthKey } from '../../llm/user-quota';
-import { quotaOrgBucketEnabled } from '../../config/quota-extensions';
 import { materializeMonth, currentMonth } from './statement-service';
 
 const logger = createLogger('QuotaReconcile');
@@ -40,7 +39,7 @@ async function sumLocalTokensByOrg(from: Date, to: Date): Promise<Array<{ org_id
     return r.rows;
 }
 
-/** 1회 정산 — 반환은 갱신한 버킷 수. QUOTA_ORG_BUCKET_ENABLED 면 조직 자체 월 버킷도 원장으로 교정한다. */
+/** 1회 정산 — 반환은 갱신한 버킷 수. 조직 자체 월 버킷도 원장(org_id = 청구 대상 조직)으로 교정한다. */
 export async function reconcileQuotaBuckets(now: number = Date.now()): Promise<number> {
     const store = getKeyValueStore();
     let updated = 0;
@@ -56,13 +55,11 @@ export async function reconcileQuotaBuckets(now: number = Date.now()): Promise<n
             updated++;
         }
     }
-    if (quotaOrgBucketEnabled()) {
-        for (const row of await sumLocalTokensByOrg(monthWindow(now).from, monthWindow(now).to)) {
-            const tokens = Math.round(Number(row.tokens));
-            if (!(tokens > 0)) continue;
-            await store.set(orgMonthKey(row.org_id, now), tokens, MONTH_TTL_MS);
-            updated++;
-        }
+    for (const row of await sumLocalTokensByOrg(monthWindow(now).from, monthWindow(now).to)) {
+        const tokens = Math.round(Number(row.tokens));
+        if (!(tokens > 0)) continue;
+        await store.set(orgMonthKey(row.org_id, now), tokens, MONTH_TTL_MS);
+        updated++;
     }
     return updated;
 }

@@ -6,12 +6,10 @@
 import { describe, it, expect, beforeEach, afterEach } from '@jest/globals';
 
 jest.mock('../../services/org/membership-cache', () => ({ budgetedOrgsFor: async () => [], clearOrgMembershipCache: () => undefined, activeOrgFor: async () => null, membershipsFor: async () => [] }));
-// 로컬 .env 의 opt-in 플래그가 새지 않게 끈다 (CLAUDE.md 비용·쿼터 F25 함정)
-jest.mock('../../config/quota-extensions', () => ({
-    quotaUserOverridesEnabled: () => false,
-    quotaOrgGrantsEnabled: () => false,
-    quotaOrgBucketEnabled: () => false,
-    storageGeneratedDailySnapshotEnabled: () => false,
+// 사용자별 한도 덮어쓰기 행 없음 = 전역 한도(LLM_*_TOKEN_LIMIT). DB 를 열지 않는다(grants 조회는 fail-open 0).
+jest.mock('../../data/models/unified-database', () => ({ getPool: () => ({}) }));
+jest.mock('../../data/repositories/user-quota-override-repository', () => ({
+    UserQuotaOverrideRepository: jest.fn().mockImplementation(() => ({ get: async () => null })),
 }));
 
 import {

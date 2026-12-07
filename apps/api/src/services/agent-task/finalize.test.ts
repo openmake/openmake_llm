@@ -341,23 +341,24 @@ describe('finalizeTask — 완료 관문 단일화(091)', () => {
         expect(us).toHaveLength(0); // 상태 전이 없음 — 루프가 계속된다
     });
 
-    it('verify 재시도 상한을 넘으면 검증을 건너뛰고 완료한다(무한루프 방지)', async () => {
+    it('verify 재시도 상한을 넘으면 검증을 다시 돌리지 않고 끝낸다(무한루프 방지) — 못 고친 검증 실패라 failed', async () => {
         verifyMock.mockResolvedValue({ ok: false, status: 'failed', report: 'SyntaxError' });
         const i = input({ rawContent: WITH_ARTIFACT, verifyRetries: 1 });
 
         const out = await finalizeTask(i);
 
         expect(verifyMock).not.toHaveBeenCalled();
-        expect(out.kind).toBe('completed');
+        expect(out.kind).toBe('goal_incomplete');
+        expect(lastUpdate(i)).toMatchObject({ status: 'failed', error: 'verification_failed' });
     });
 
-    it('검증을 건너뛴 완료는 그 사실을 스텝으로 남기고 WS 로도 알린다 (조용한 통과 금지)', async () => {
+    it('검증을 건너뛴 종료는 그 사실을 스텝으로 남기고 WS 로도 알린다 (조용한 통과 금지)', async () => {
         const emitted: string[] = [];
         const i = input({ rawContent: WITH_ARTIFACT, verifyRetries: 1, emitStep: (t) => { emitted.push(t); } });
 
         const out = await finalizeTask(i);
 
-        expect(out.kind).toBe('completed');
+        expect(out.kind).toBe('goal_incomplete');
         expect(skippedStepMock).toHaveBeenCalledTimes(1);
         expect(skippedStepMock.mock.calls[0][2]).toEqual(['deliverable']);
         expect(emitted).toContain('verify_skipped');
@@ -406,14 +407,15 @@ describe('finalizeTask — workspace 테스트 게이트(2026-09-06)', () => {
         expect(lastUpdate(i)).toBeUndefined();
     });
 
-    it('재시도 상한(WORKSPACE_TEST_MAX_RETRIES)에 닿으면 게이트를 건너뛰고 완료한다', async () => {
+    it('재시도 상한(WORKSPACE_TEST_MAX_RETRIES)에 닿으면 게이트를 다시 돌리지 않고 끝낸다 — 못 고친 검증 실패라 failed', async () => {
         judgeMock.mockResolvedValue({ achieved: true, reason: 'ok', raw: '' });
         const i = input({ path: 'terminate', terminateSummary: '완료', verifyRetries: 99 });
 
         const out = await finalizeTask(i);
 
         expect(testsMock).not.toHaveBeenCalled();
-        expect(out.kind).toBe('completed');
+        expect(out.kind).toBe('goal_incomplete');
+        expect(lastUpdate(i)).toMatchObject({ status: 'failed', error: 'verification_failed', verificationStatus: 'failed' });
     });
 
     it('러너가 없으면(ran=false) 통과해 종전 흐름 그대로 완료한다', async () => {
@@ -428,8 +430,6 @@ describe('finalizeTask — workspace 테스트 게이트(2026-09-06)', () => {
 });
 
 describe('finalizeTask — 검증 결과 4상태(하네스 P1-4)', () => {
-    const limits = () => (jest.requireMock('../../config/runtime-limits') as typeof import('../../config/runtime-limits')).AGENT_TASK_LIMITS;
-
     it('러너 없음·판정 달성 → passed (judge 가 실제 확인)', async () => {
         judgeMock.mockResolvedValue({ achieved: true, reason: 'ok', raw: '' });
         const i = input({ path: 'terminate', terminateSummary: '완료' });
@@ -460,31 +460,18 @@ describe('finalizeTask — 검증 결과 4상태(하네스 P1-4)', () => {
         expect(lastUpdate(i)).toMatchObject({ verificationStatus: 'inconclusive' });
     });
 
-    it('재시도 상한으로 검증을 건너뛴 완료 → failed, 기본(strict 꺼짐)은 completed 유지', async () => {
+    it('검증 strict — 재시도 상한으로 검증을 건너뛴(실패를 못 고친) 완료는 failed(verification_failed), 산출물은 남긴다', async () => {
         const i = input({ rawContent: WITH_ARTIFACT, verifyRetries: 1 });
         const out = await finalizeTask(i);
-        expect(out.kind).toBe('completed');
-        expect(lastUpdate(i)).toMatchObject({ status: 'completed', verificationStatus: 'failed' });
+        expect(out.kind).toBe('goal_incomplete');
+        expect(lastUpdate(i)).toMatchObject({ status: 'failed', error: 'verification_failed', verificationStatus: 'failed', checkpoint: null });
+        expect(persistArtifactSteps).toHaveBeenCalled();
     });
 
-    it('strict(AGENT_TASK_VERIFY_STRICT) — 검증 실패를 못 고친 완료는 failed(verification_failed), 산출물은 남긴다', async () => {
-        const flag = jest.replaceProperty(limits(), 'VERIFY_STRICT', true);
-        try {
-            const i = input({ rawContent: WITH_ARTIFACT, verifyRetries: 1 });
-            const out = await finalizeTask(i);
-            expect(out.kind).toBe('goal_incomplete');
-            expect(lastUpdate(i)).toMatchObject({ status: 'failed', error: 'verification_failed', verificationStatus: 'failed', checkpoint: null });
-            expect(persistArtifactSteps).toHaveBeenCalled();
-        } finally { flag.restore(); }
-    });
-
-    it('strict 여도 판정 불가(inconclusive)·미실시는 막지 않는다', async () => {
-        const flag = jest.replaceProperty(limits(), 'VERIFY_STRICT', true);
-        try {
-            judgeMock.mockResolvedValue({ achieved: null, reason: '', raw: 'error' });
-            const i = input();
-            expect((await finalizeTask(i)).kind).toBe('completed');
-        } finally { flag.restore(); }
+    it('검증 strict 여도 판정 불가(inconclusive)·미실시는 막지 않는다', async () => {
+        judgeMock.mockResolvedValue({ achieved: null, reason: '', raw: 'error' });
+        const i = input();
+        expect((await finalizeTask(i)).kind).toBe('completed');
     });
 
     it('judge 미달성 종료에도 verificationStatus=failed 를 남긴다', async () => {

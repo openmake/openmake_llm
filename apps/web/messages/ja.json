@@ -1871,8 +1871,7 @@
         "open": "遮断中",
         "half_open": "復旧試行",
         "reset": "解除",
-        "enabled": "サーキット有効 (連続失敗 {n}回)",
-        "disabled": "サーキット無効"
+        "enabled": "サーキット有効 (連続失敗 {n}回)"
       }
     },
     "workflow": {
@@ -2568,7 +2567,26 @@
       "available": "v{version} が利用可能",
       "availableNoVersion": "更新があります",
       "failed": "確認失敗",
-      "apply": "更新"
+      "apply": "更新",
+      "checkAll": "すべての更新を確認",
+      "checkingAll": "更新を確認中… {done}/{total}",
+      "applyAll": "すべて更新 ({count})",
+      "applyAllHint": "権限・削除・MCP サーバー・入力値が変わる更新は適用せず、確認用に残します",
+      "applyingAll": "更新中… {done}/{total}",
+      "updating": "更新中",
+      "updated": "更新しました",
+      "review": "確認が必要: {reason}",
+      "reviewReason": {
+        "permissions": "権限の再承認",
+        "removals": "削除される構成要素",
+        "servers": "新規・変更された MCP サーバー",
+        "inputs": "入力が必要",
+        "selection": "構成要素の選択",
+        "choices": "ソースの選択"
+      },
+      "applyFailed": "更新失敗",
+      "summary": "更新 {updated}件 · 要確認 {review}件 · 失敗 {failed}件",
+      "reviewHint": "確認が必要な項目は、その行の「更新」を押して確認してください。"
     },
     "share": {
       "toggleAria": "ワークスペース共有を切替",
@@ -2834,7 +2852,6 @@
       "TAR_TOO_MANY_ENTRIES": "OCI イメージが大きすぎます。",
       "OCI_INDEX_UNSUPPORTED": "複数プラットフォーム向けの OCI イメージはインストールできません。マニフェスト 1 つの digest を指定してください。",
       "OCI_DIGEST_MISMATCH": "OCI イメージの内容が digest と一致しません。",
-      "OCI_INSTALL_DISABLED": "OCI レジストリからのインストールはオフになっています。",
       "CONFIG_INVALID": "この MCP 設定は使えません。JSON の形式と、サーバーが npx・uvx のコマンドか https の URL かを確認してください。",
       "INVALID_GIT_URL": "リポジトリの URL を読み取れません。",
       "INVALID_REF": "ブランチ・タグ名が使えません。",
@@ -3453,7 +3470,6 @@
     "title": "拡張のインストール状況",
     "description": "ユーザーごとのインストール済み拡張と、ソース・コミット・コンポーネント・承認状態、MCP サーバーのネゴシエーション方式を確認します。ソースポリシーを有効にする前に、何がブロックされるかを確認できます。",
     "loadError": "読み込めませんでした。",
-    "disabled": "拡張の利用状況はオフです。システム設定で EXTENSION_ADMIN_INVENTORY_ENABLED を有効にすると表示されます。",
     "viewLabel": "表示",
     "viewInstalls": "インストール",
     "viewSources": "ソース別",
@@ -3938,7 +3954,6 @@
     "reset": "確認待ちに戻す",
     "promote": "カタログに追加",
     "filterAll": "すべて",
-    "searchPlaceholder": "名前・説明を検索 (Enter)",
     "showTombstoned": "削除済みを含める",
     "colServer": "サーバー",
     "colInstall": "インストール方法",

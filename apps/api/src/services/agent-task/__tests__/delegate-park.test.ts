@@ -65,7 +65,8 @@ describe('buildDelegateFn — 서브에이전트 체크포인트', () => {
         repo.loadCheckpoint.mockResolvedValue(null);
         runSubagent.mockResolvedValue('결과');
         const out = await fn()('목표');
-        expect(out.startsWith('결과\n\n')).toBe(true);
+        // 핸드오프 봉투 줄 → 결과 → 안내 순서
+        expect(out).toMatch(/^\[핸드오프: [^\n]*\]\n\n결과\n\n/);
         expect(out).toContain('자가 보고');
         // spawn_agents 쪽과 같은 취지 — 확인(추가 도구 호출)을 시키지 않고 출처 구분만 요구한다.
         expect(out).not.toMatch(/확인하/);
@@ -87,23 +88,13 @@ describe('buildDelegateFn — 서브에이전트 체크포인트', () => {
 
 });
 
-describe('buildDelegateFn — 핸드오프 봉투 (AGENT_DELEGATION_HANDOFF_ENVELOPE)', () => {
-    const delegation = require('../../../config/agent-task-delegation').AGENT_DELEGATION as Record<string, unknown>;
+describe('buildDelegateFn — 핸드오프 봉투', () => {
     const traceLimits = AGENT_TASK_LIMITS as { SUBAGENT_TRACE_ENABLED: boolean };
     const traceOriginal = traceLimits.SUBAGENT_TRACE_ENABLED;
     beforeEach(() => { traceLimits.SUBAGENT_TRACE_ENABLED = true; });
-    afterEach(() => { delegation.HANDOFF_ENVELOPE_ENABLED = false; traceLimits.SUBAGENT_TRACE_ENABLED = traceOriginal; });
+    afterEach(() => { traceLimits.SUBAGENT_TRACE_ENABLED = traceOriginal; });
 
-    it('꺼져 있으면 결과 앞에 봉투 줄이 없고 콜백도 넘기지 않는다', async () => {
-        repo.loadCheckpoint.mockResolvedValue(null);
-        runSubagent.mockResolvedValue('결과');
-        const out = await fn()('목표');
-        expect(out.startsWith('결과')).toBe(true);
-        expect(runSubagent.mock.calls[0][0].onToolOutcome).toBeUndefined();
-    });
-
-    it('켜면 결과 앞에 봉투 줄을 싣고 활동 기록에 handoff JSON 을 남긴다', async () => {
-        delegation.HANDOFF_ENVELOPE_ENABLED = true;
+    it('결과 앞에 봉투 줄을 싣고 활동 기록에 handoff JSON 을 남긴다', async () => {
         repo.loadCheckpoint.mockResolvedValue(null);
         runSubagent.mockImplementation(async (p: { onExit: (r: string) => void; onToolOutcome: (t: string, o: string, x?: string) => void }) => {
             p.onToolOutcome('web_search', 'ok', 'https://a.example');

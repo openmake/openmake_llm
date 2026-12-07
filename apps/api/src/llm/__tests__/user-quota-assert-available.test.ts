@@ -5,11 +5,10 @@
 import { describe, it, expect, beforeEach, afterEach } from '@jest/globals';
 
 jest.mock('../../services/org/membership-cache', () => ({ budgetedOrgsFor: async () => [], clearOrgMembershipCache: () => undefined, activeOrgFor: async () => null, membershipsFor: async () => [] }));
-jest.mock('../../config/quota-extensions', () => ({
-    quotaUserOverridesEnabled: () => false,
-    quotaOrgGrantsEnabled: () => false,
-    quotaOrgBucketEnabled: () => false,
-    storageGeneratedDailySnapshotEnabled: () => false,
+// 사용자별 한도 덮어쓰기 행 없음 = 전역 한도(LLM_*_TOKEN_LIMIT). DB 를 열지 않는다.
+jest.mock('../../data/models/unified-database', () => ({ getPool: () => ({}) }));
+jest.mock('../../data/repositories/user-quota-override-repository', () => ({
+    UserQuotaOverrideRepository: jest.fn().mockImplementation(() => ({ get: async () => null })),
 }));
 const mockGrantsFor = jest.fn(async (..._a: unknown[]) => 0);
 jest.mock('../../services/cost/quota-grants', () => ({

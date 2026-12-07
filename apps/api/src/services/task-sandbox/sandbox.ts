@@ -29,7 +29,7 @@ import { createLogger } from '../../utils/logger';
 import { withLiveTerminal } from './live-terminal';
 import { sanitizeId, buildRunArgs, buildBrowserRunArgs, browserRunContainerName, buildWriteArgs, EXEC_ID_ENV, buildKillExecArgs, runProcess } from './sandbox-docker-cli';
 import { safeRealWorkspacePath, dirSizeBytes, listWorkspaceFilesAt } from './sandbox-workspace-fs';
-import { writeFileNoFollow, writeFileAtomicNoFollow, copyFileNoFollow, ensurePrivateRoot } from './sandbox-host-write';
+import { writeFileAtomicNoFollow, copyFileNoFollow, ensurePrivateRoot } from './sandbox-host-write';
 
 // 기존 소비처(runtime/tools 등)가 './sandbox' 에서 ExecResult 를 import 하므로 재노출 유지.
 export type { ExecResult } from './executor';
@@ -194,7 +194,9 @@ export class TaskSandbox implements TaskExecutor {
     }
 
     /** workspace 내 파일 쓰기 (호스트 bind-mount 직접). 경로 가드(어휘+실경로) + 디스크 쿼터 적용.
-     *  Buffer 입력은 바이너리 그대로 기록(입력 첨부 원본 주입용). `executable` 이면 실행 권한(EXECUTABLE_FILE_MODE)을 준다 — 컨테이너·호스트 쓰기 모두. */
+     *  Buffer 입력은 바이너리 그대로 기록(입력 첨부 원본 주입용). `executable` 이면 실행 권한(EXECUTABLE_FILE_MODE)을 준다 — 컨테이너·호스트 쓰기 모두.
+     *  쓰기는 원자적 교체다(하네스 검토 P2-6 잔여) — 같은 폴더 임시 파일에 다 쓴 뒤 rename/mv 라 쓰다 실패·중단돼도 원본이 반쯤 잘리지 않는다.
+     *  권한 비트는 이어받고 하드링크는 끊긴다(새 inode). */
     async writeFile(relPath: string, content: string | Buffer, opts: { executable?: boolean } = {}): Promise<void> {
         const abs = await safeRealWorkspacePath(this.hostWorkdir, relPath);
         const size = await dirSizeBytes(this.hostWorkdir, this.cfg.workspaceQuota + 1);
@@ -205,13 +207,13 @@ export class TaskSandbox implements TaskExecutor {
             // 컨테이너 안에서 쓴다 — 호스트가 쓰면 컨테이너가 약 1초 동안 예전 크기로 읽는다(Colima virtiofs).
             // 경로 검사는 위에서 호스트 실경로로 마쳤다. 여기서는 같은 파일의 컨테이너 쪽 경로만 만든다.
             const rel = relative(await realpath(resolve(this.hostWorkdir)), abs).split(sep).join('/');
-            const r = await runProcess(this.cfg.dockerPath, buildWriteArgs(this.containerName, `${WORKSPACE}/${rel}`, { atomic: this.cfg.atomicWrite === true, executable: opts.executable === true }),
+            const r = await runProcess(this.cfg.dockerPath, buildWriteArgs(this.containerName, `${WORKSPACE}/${rel}`, { executable: opts.executable === true }),
                 { timeoutMs: this.cfg.execTimeoutMs, outputCap: 4096, input: content });
             if (r.exitCode === 0) return;
             logger.warn(`[${this.taskId}] 컨테이너 쓰기 실패 → 호스트에서 씁니다 (${relPath}): ${(r.stderr || r.stdout).trim().slice(0, 200)}`);
         }
         await mkdir(dirname(abs), { recursive: true });
-        await (this.cfg.atomicWrite ? writeFileAtomicNoFollow : writeFileNoFollow)(abs, content, opts);
+        await writeFileAtomicNoFollow(abs, content, opts);
     }
 
     /** 호스트 파일을 workspace 로 복사 (대용량 입력 첨부 — Buffer 메모리 적재 없이 fs copy).

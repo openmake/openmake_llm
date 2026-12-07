@@ -1,6 +1,6 @@
 /**
  * 전송·엔드포인트 퇴역 안내의 순수 함수 (MCP-3) — 화면 컴포넌트와 분리해 테스트가 직접 검증한다. 백엔드 `transportNotice`
- * (apps/api/src/addons/mcp-runtime/transport-notices.ts). 플래그가 꺼져 있거나 해당 없으면 필드가 없어 그리지 않는다.
+ * (apps/api/src/addons/mcp-runtime/transport-notices.ts). 해당 없으면 필드가 없어 그리지 않는다(다른 판의 백엔드도 같다).
  * 연결 동작은 바뀌지 않는다 — SSE 서버도 계속 연결된다.
  */
 export interface TransportNoticeView {

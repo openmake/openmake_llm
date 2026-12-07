@@ -30,7 +30,7 @@ function makeRouter(fail: boolean): ToolRouter {
 describe('ToolRouter 서킷 통합', () => {
     beforeEach(() => {
         __resetCircuitsForTest();
-        Object.assign(mutable, original, { ENABLED: true, FAILURE_THRESHOLD: 3, MIN_CALLS: 3, OPEN_MS: 60000 });
+        Object.assign(mutable, original, { FAILURE_THRESHOLD: 3, MIN_CALLS: 3, OPEN_MS: 60000 });
     });
     afterEach(() => Object.assign(mutable, original));
 
@@ -58,16 +58,6 @@ describe('ToolRouter 서킷 통합', () => {
 
         // 거절이 카운트되면 failuresInWindow 가 늘어난다 → 차단이 스스로를 연장한다.
         expect(getCircuitSnapshot()[0].failuresInWindow).toBe(failuresWhenOpened);
-    });
-
-    it('게이트 OFF 면 반복 실패해도 노출·실행이 그대로다', async () => {
-        Object.assign(mutable, { ENABLED: false });
-        const router = makeRouter(true);
-        for (let i = 0; i < 10; i++) await router.executeTool('srv::flaky', {});
-        const tools = await router.getAllTools();
-        expect(tools.some((t) => t.name === 'srv::flaky')).toBe(true);
-        const result = await router.executeTool('srv::flaky', {});
-        expect((result.content[0] as { text: string }).text).not.toContain('일시 비활성화');
     });
 
     it('성공하는 도구는 아무리 호출해도 차단되지 않는다', async () => {

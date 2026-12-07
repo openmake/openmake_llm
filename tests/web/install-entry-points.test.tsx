@@ -1,5 +1,5 @@
 /** 기존 주소·공유·카탈로그·업데이트 설치 진입점의 계약을 통합 워크스페이스에서 검증한다. */
-import { ADDRESS, PLAN_ID, appliedPlan, fail, mcp, mount, ok, readyPlan, skill, type Routes, type View } from './install-harness';
+import { ADDRESS, PLAN_ID, PLAN_ID_2, appliedPlan, fail, mcp, mount, ok, readyPlan, skill, type Routes, type View } from './install-harness';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import React, { useState, type ReactNode } from 'react';
@@ -88,6 +88,7 @@ const extensionRoutes: Routes = {
       { id: 'c1', url: ADDRESS, name: '마켓', description: null, plugins: [{ name: 'alpha' }, { name: 'beta' }, { name: 'empty', installable: false }] },
       { id: 'c2', url: ADDRESS, name: '하나', description: null, plugins: [{ name: 'solo' }] },
     ],
+    groupSources: true,
   }),
   [`POST ${EXT}/gallery/shared%2F1/plan`]: () => ok({ plan: ready }),
   'GET /api/marketplace/publish/candidates': () => ok({ skills: [], agents: [], mcpServers: [] }),
@@ -110,15 +111,18 @@ test('확장 워크스페이스: 주소로 설치하면 설치된 목록을 다�
   } finally { await v.cleanup(); }
 });
 
-test('확장 워크스페이스: 카탈로그는 원본 id 로, 플러그인이 여럿인 원본은 이름까지 보낸다', async () => {
+test('확장 워크스페이스: 카탈로그는 원본 id 로, 플러그인이 여럿인 원본은 묶음 카드를 열어 이름까지 보낸다', async () => {
   const v = await extensionsTab('discover');
   try {
-    assert.ok(!v.text().includes('empty'), '설치할 것이 없는 항목은 보이지 않는다');
-    await v.click(inRow(v, 'beta', ko.extensions.gallery.install));
+    // 전체 원본 목록 — 플러그인이 하나뿐인 원본은 그대로, 여럿인 원본은 카드 한 줄(카드를 열기 전에는 플러그인이 보이지 않는다)
+    assert.ok(!v.text().includes('beta'), '여럿인 원본의 플러그인은 카드 안에 있다');
+    await v.click(inRow(v, 'solo', ko.extensions.gallery.install));
     assert.ok(dialog(v)!.textContent!.includes('acme-tools'), '주소를 묻지 않고 내용부터 보인다');
     await v.click(inDialog(v, m.cancel));
-    await v.click(inRow(v, 'solo', ko.extensions.gallery.install));
-    assert.deepEqual(bodies(v), [{ catalogId: 'c1', plugin: 'beta' }, { catalogId: 'c2' }]);
+    await v.click(inRow(v, '마켓', ko.extensions.catalog.groupOpen));
+    assert.ok(!v.text().includes('empty'), '설치할 것이 없는 항목은 보이지 않는다');
+    await v.click(inRow(v, 'beta', ko.extensions.gallery.install));
+    assert.deepEqual(bodies(v), [{ catalogId: 'c2' }, { catalogId: 'c1', plugin: 'beta' }]);
   } finally { await v.cleanup(); }
 });
 
@@ -150,6 +154,65 @@ test('확장 워크스페이스: 업데이트와 구성요소 고르기는 설�
     assert.ok(v.text().includes(`${m.codes.ASSET_BINARY_SKIPPED} (2)`) && v.text().includes('훅은 옮기지 않았습니다'), '설치할 때의 안내');
     await v.click(v.button(ko.extensions.manageComponents));
     assert.deepEqual(bodies(v), [{ extensionId: 'e1' }, { extensionId: 'e1' }]);
+  } finally { await v.cleanup(); }
+});
+
+test('확장 워크스페이스: 모두 확인 → 모두 업데이트 — 볼 것이 없는 업데이트만 적용하고 나머지는 검토로 남긴다', async () => {
+  const u = ko.extensions.update;
+  const row = (id: string, name: string, over: Record<string, unknown> = {}) => ({ ...ext, id, name, manifest: { warnings: [] }, ...over });
+  const list = [
+    row('a1', 'alpha'), row('b2', 'bravo'), row('c3', 'charlie'), row('d4', 'delta'),
+    row('u5', 'uploaded', { manifest: { sourceKind: 'upload', warnings: [] } }),
+  ];
+  const updated = list.map((e) => (e.id === 'a1' ? { ...e, version: '2.0.0' } : e));
+  let listReads = 0;
+  const updatePlan = (id: string, over: Record<string, unknown>) =>
+    readyPlan({ id, mode: 'update', existing: { extensionId: 'x', version: '1.0.0', commit: 'abcdef0' }, ...over });
+  const plans: Record<string, unknown> = {
+    // 바뀐 스킬만 — 그대로 적용
+    a1: { plan: updatePlan(PLAN_ID, { components: [skill('review', { change: 'changed' })] }) },
+    // 새로 실행될 MCP 서버 — 적용하지 않고 검토
+    b2: { plan: updatePlan(PLAN_ID_2, { components: [skill('review', { change: 'same' }), mcp('search')] }) },
+    // 원본에서 고를 것이 있다 — 검토
+    c3: { choices: { name: 'charlie', choices: [{ name: 'one' }, { name: 'two' }] } },
+  };
+  const v = await mount(<Providers path="/extensions?type=plugin" />, {
+    ...extensionRoutes,
+    [`GET ${EXT}`]: () => ok({ extensions: listReads++ === 0 ? list : updated }),
+    [`POST ${EXT}/a1/update-check`]: () => ok({ updateAvailable: true, latestVersion: '2.0.0' }),
+    [`POST ${EXT}/b2/update-check`]: () => ok({ updateAvailable: true, latestVersion: null }),
+    [`POST ${EXT}/c3/update-check`]: () => ok({ updateAvailable: true, latestVersion: null }),
+    [`POST ${EXT}/d4/update-check`]: () => ok({ updateAvailable: false, latestVersion: null }),
+    [`POST ${PLANS}`]: (call) => ok(plans[String(call.body?.extensionId)]),
+    [`POST ${PLANS}/${PLAN_ID}/apply`]: () => ok({ plan: appliedPlan([]) }),
+  });
+  try {
+    await v.click(v.button(u.checkAll));
+    await v.until(() => v.text().includes(u.applyAll.replace('{count}', '3')), '업데이트가 있는 3개');
+    const checked = v.calls.filter((c) => c.path.endsWith('/update-check')).map((c) => c.path.split('/')[5]).sort();
+    assert.deepEqual(checked, ['a1', 'b2', 'c3', 'd4'], '올린 파일은 원본을 다시 읽을 수 없어 확인하지 않는다');
+    const li = (name: string) => [...v.window.document.querySelectorAll('li')].find((el) => el.textContent?.includes(name))!.textContent!;
+    assert.ok(li('delta').includes(u.latest));
+
+    await v.click(v.button(u.applyAll.replace('{count}', '3')));
+    await v.until(() => v.text().includes(u.summary.replace('{updated}', '1').replace('{review}', '2').replace('{failed}', '0')), '결과 요약');
+
+    assert.deepEqual(bodies(v), [{ extensionId: 'a1' }, { extensionId: 'b2' }, { extensionId: 'c3' }], '하나씩 차례로 계획을 만든다');
+    assert.deepEqual(bodies(v, `${PLANS}/${PLAN_ID}/apply`), [{ select: ['skill:review'], env: {} }], '볼 것이 없는 계획만 기본 선택 그대로 적용');
+    assert.deepEqual(bodies(v, `${PLANS}/${PLAN_ID_2}/apply`), [], '새 MCP 서버가 있는 계획은 적용하지 않는다');
+    assert.ok(v.calls.some((c) => c.method === 'DELETE' && c.path === `${PLANS}/${PLAN_ID_2}`), '적용하지 않은 계획은 버린다');
+
+    assert.ok(li('alpha').includes(u.updated) && li('alpha').includes('v2.0.0'), '목록을 다시 읽어 새 판을 보인다');
+    assert.ok(li('bravo').includes(u.review.replace('{reason}', u.reviewReason.servers)));
+    assert.ok(li('charlie').includes(u.review.replace('{reason}', u.reviewReason.choices)));
+    assert.equal(listReads, 2, '목록은 끝에 한 번만 다시 읽는다');
+    assert.equal(inRow(v, 'alpha', u.apply), undefined, '끝난 업데이트는 다시 권하지 않는다');
+
+    // 검토로 남은 것은 그 줄의 업데이트 화면에서 마무리한다
+    await v.click(inRow(v, 'bravo', u.apply));
+    assert.ok(dialog(v), '업데이트 화면을 연다');
+    assert.deepEqual(bodies(v).at(-1), { extensionId: 'b2' });
+    assert.deepEqual(v.intlErrors, []);
   } finally { await v.cleanup(); }
 });
 

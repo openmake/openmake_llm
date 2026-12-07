@@ -34,11 +34,12 @@ REACT_SHA256="d949f1c3687aedadcedac85261865f29b17cd273997e7f6b2bfc53b2f9d4c4dd"
 REACT_DOM_SHA256="35f4f974f4b2bcd44da73963347f8952e341f83909e4498227d4e26b98f66f0d"
 BABEL_VERSION="8.1.5"
 BABEL_SHA256="3e74b35e2b1e4ce72d6e0a7434d8dcec06c51470d5a13c44cad60be3f2b8eb2e"
-# marked 는 패키지 루트에 marked.min.js 가 있던 마지막 판(15.x — 16 부터 lib/ 로 옮겨졌다)이고, bootstrap.js 의 취소선
-# 규칙(물결표 두 개만)을 시험한 판이다. 올릴 때는 루트 package.json 의 devDependencies.marked 와 함께 바꾼다 —
-# viewer-markdown.test.mjs 가 셋을 맞춰 본다.
-MARKED_VERSION="15.0.12"
-MARKED_SHA256="3e7e7d7feb3e5d58cb6c804f68ab5c24cc7e5eb6270fd6e5cbb9124739217d0c"
+# marked 는 16 부터 패키지 루트의 marked.min.js 가 없어졌다 — 브라우저용은 이미 압축된 lib/marked.umd.js(전역 marked,
+# 15 와 같은 UMD 머리)이고, chart.js 처럼 그 파일을 vendor 의 marked.min.js 이름으로 둔다(bootstrap.js·캐시 키 이름 그대로).
+# bootstrap.js 의 취소선 규칙(물결표 두 개만)을 시험한 판이다. 올릴 때는 루트 package.json 의 devDependencies.marked 와
+# 함께 바꾼다 — viewer-markdown.test.mjs 가 판·sha256·아래 주소의 파일 경로를 맞춰 본다(Dependabot 은 올리지 않는다).
+MARKED_VERSION="18.4.0"
+MARKED_SHA256="ab94b9fb8f0be18b3f0e3e25982653014149e36edde6a16367e327f10e273bdc"
 
 sha256_of() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
 
@@ -90,7 +91,7 @@ pinned chart.umd.min.js            "https://cdn.jsdelivr.net/npm/chart.js@$CHART
 pinned react.production.min.js     "https://unpkg.com/react@$REACT_VERSION/umd/react.production.min.js"         "$REACT_SHA256"
 pinned react-dom.production.min.js "https://unpkg.com/react-dom@$REACT_VERSION/umd/react-dom.production.min.js" "$REACT_DOM_SHA256"
 pinned babel.min.js                "https://unpkg.com/@babel/standalone@$BABEL_VERSION/babel.min.js"            "$BABEL_SHA256"
-pinned marked.min.js               "https://cdn.jsdelivr.net/npm/marked@$MARKED_VERSION/marked.min.js"          "$MARKED_SHA256"
+pinned marked.min.js               "https://cdn.jsdelivr.net/npm/marked@$MARKED_VERSION/lib/marked.umd.js"      "$MARKED_SHA256"
 
 # 우리 렌더러 (repo SoT → vendor) — 라이브러리를 받지 못했어도 맞춘다. 저장소 파일의 /*@vendor-v@*/ 자리에 위 캐시 키를
 # 채운 것을 둔다 — 라이브러리 판이 바뀌면 bootstrap.js 내용도 바뀐다. 백엔드는 지금 서빙 중인 이 파일의 sha256 으로

@@ -6,15 +6,19 @@ const insert = jest.fn(async (_row: unknown) => undefined);
 jest.mock('../../../data/repositories/cost-rate-repository', () => ({ CostRateRepository: jest.fn().mockImplementation(() => ({ listAll })) }));
 jest.mock('../../../data/repositories/cost-ledger-repository', () => ({ CostLedgerRepository: jest.fn().mockImplementation(() => ({ insert })) }));
 jest.mock('../../../data/models/unified-database', () => ({ getPool: () => ({}) }));
-jest.mock('../../org/membership-cache', () => ({ activeOrgFor: async () => ({ orgId: 'o1', orgRole: 'member' }) }));
-// F25 잔여 플래그는 OFF 로 고정 — 로컬 .env(jest.setup 이 읽는다)에 켜져 있어도 종전 귀속(활성 조직)을 검증한다
-jest.mock('../../../config/quota-extensions', () => ({ quotaOrgBucketEnabled: () => false, quotaOrgGrantsEnabled: () => false, quotaUserOverridesEnabled: () => false, storageGeneratedDailySnapshotEnabled: () => false }));
+// 청구 대상 조직(chargeOrgFor) = 활성 조직 o1(예산 없음)
+jest.mock('../../org/membership-cache', () => ({
+    activeOrgFor: async () => ({ orgId: 'o1', orgRole: 'member' }),
+    budgetedOrgsFor: async () => [],
+    membershipsFor: async () => [],
+    clearOrgMembershipCache: () => undefined,
+}));
 
 import { resolveRateFromTable, fallbackRate, recordCostAsync, clearCostRateCache } from '../cost-ledger-service';
 import { runWithCostSession } from '../../../utils/cost-attribution-context';
 import { getKeyValueStore, resetKeyValueStoreForTests } from '../../../storage';
 import { resetConfig } from '../../../config/env';
-import { costMonthKey } from '../../../llm/user-quota';
+import { costMonthKey, orgCostMonthKey } from '../../../llm/user-quota';
 
 describe('resolveRateFromTable', () => {
     const table = new Map<string, number>([['llm.local|retired-chat-model|token_in', 0.5], ['llm.local|*|token_out', 1.5]]);
@@ -81,6 +85,8 @@ describe('recordCostAsync', () => {
         await recordCostAsync({ userId: 'u-bucket', kind: 'llm.external', rateKey: 'openrouter:x', unit: 'token_out', quantity: 10, costOwner: 'byok', directCostUsdMicros: 500 }, now);
         await new Promise((r) => setTimeout(r, 20));
         expect(await store.get(k)).toBe(500);
+        // 청구 대상 조직의 월 비용 버킷에도 같은 값이 쌓인다
+        expect(await store.get(orgCostMonthKey('o1', now))).toBe(500);
     });
 
     test('멱등 키 충돌로 원장에 안 들어간 중복은 월 비용 버킷에도 더하지 않는다', async () => {

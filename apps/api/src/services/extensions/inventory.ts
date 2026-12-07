@@ -24,7 +24,6 @@ import {
 import type { McpLinkedServerDetail } from '../../runtime-ports/component-stores';
 import type { ExtensionSourceBlockDetail } from '../../errors/extension-source-blocked.error';
 import { createLogger } from '../../utils/logger';
-import { extensionOrgOwnedInstallEnabled } from '../../config/extension-org-owned';
 import { loadExtensionSourceGate, publicSourceUrl, type ExtensionSourceGate, type ExtensionSourcePolicyDeps } from './source-policy';
 import { EXTENSION_MCP_SERVER_POLICY_SETTINGS } from '../../config/extension-mcp-server-policy';
 import type { ExtensionMcpServerBlockDetail } from '../../errors/extension-mcp-server-blocked.error';
@@ -114,18 +113,18 @@ async function loadSkillsAndMcp(pool: Pool, ids: string[]): Promise<{
     return { skills, mcp, unavailable };
 }
 
-/** 조직 소유 행(212)의 소유자 표시 — 플래그가 켜져 있을 때만 붙는다(꺼져 있으면 응답 모양이 종전과 같다) */
+/** 조직 소유 행(212)의 소유자 표시 — 조직 소유 행에만 붙는다 */
 export interface OrgOwnerMark { org?: { id: string; name: string | null } }
 
 /**
  * 소유자 칸 — 사람 소유는 종전 그대로(users JOIN). 조직 소유(212)는 user_id 가 없어 비어 보이므로,
- * EXTENSION_ORG_OWNED_INSTALL_ENABLED 가 켜져 있으면 소유 조직 이름을 username 자리에 싣고 `org` 를 붙인다.
+ * 소유 조직 이름을 username 자리에 싣고 `org` 를 붙인다.
  */
 type OwnerSource = Pick<ExtensionInventoryRow, 'user_id' | 'username' | 'owner_org_id' | 'owner_org_name'> & { email?: string | null };
 
 function ownerOf(row: OwnerSource): { id: string; username: string | null; email: string | null } & OrgOwnerMark {
     const base = { id: row.user_id, username: row.username, email: row.email ?? null };
-    if (!row.owner_org_id || !extensionOrgOwnedInstallEnabled()) return base;
+    if (!row.owner_org_id) return base;
     return { ...base, username: row.owner_org_name ?? row.owner_org_id, org: { id: row.owner_org_id, name: row.owner_org_name ?? null } };
 }
 

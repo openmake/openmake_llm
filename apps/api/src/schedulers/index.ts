@@ -60,7 +60,7 @@ export async function startAllSchedulers(): Promise<void> {
         logger.error('CatalogAutoSync 시작 실패:', err);
     }
 
-    // 2-2. 조직 확장 배포 모드 조정(§8-1, opt-in) — 타이머는 걸되 tick 마다 EXTENSION_ORG_DEPLOYMENT_MODES_ENABLED 를 읽는다(꺼짐 = 아무것도 안 함)
+    // 2-2. 조직 확장 배포 모드 조정(§8-1) — 활성 조직에 자동 설치 값이 있는 멤버를 주기로 맞춘다
     try {
         startOrgDeploymentReconcile();
     } catch (err) {
@@ -88,7 +88,7 @@ export async function startAllSchedulers(): Promise<void> {
     // 6-b. /generated 생성 미디어 보존 스윕 (부팅 1회 + 주기) — reports/ 제외
     try {
         const { reapStaleGeneratedMedia } = await import('../services/generated-media-retention');
-        // 보관량 일별 계상(opt-in, 호출마다 STORAGE_GENERATED_DAILY_SNAPSHOT_ENABLED 를 읽음 — 꺼짐 = 질의 0) — TTL 삭제 뒤에 센다
+        // 보관량 일별 계상(원장 멱등 키로 하루 1행) — TTL 삭제 뒤에 센다
         const { snapshotGeneratedStorage } = await import('../services/cost/storage-snapshot');
         const sweepGenerated = () => {
             try { reapStaleGeneratedMedia(); } catch { /* noop */ }

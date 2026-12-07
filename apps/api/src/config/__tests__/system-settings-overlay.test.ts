@@ -85,26 +85,6 @@ describe('system-settings-registry', () => {
             // 확장 카탈로그 주기 동기화(M4) — 불리언·정수
             else if (def.key === 'EXTENSION_CATALOG_AUTO_SYNC_ENABLED') sample[def.key] = 'true';
             else if (def.key === 'EXTENSION_CATALOG_SYNC_INTERVAL_MS') sample[def.key] = '784';
-            // 확장 카탈로그 정적 색인(M6) — 불리언
-            else if (def.key === 'EXTENSION_CATALOG_INDEX_ENABLED') sample[def.key] = 'true';
-            // 갤러리 원본 묶음(2026-11-28) — 불리언
-            else if (def.key === 'EXTENSION_GALLERY_GROUP_SOURCES') sample[def.key] = 'true';
-            // OCI 확장 설치(P8) — 불리언
-            else if (def.key === 'EXTENSION_OCI_INSTALL_ENABLED') sample[def.key] = 'true';
-            // 조직 소유 확장 설치(P8) — 불리언
-            else if (def.key === 'EXTENSION_ORG_OWNED_INSTALL_ENABLED') sample[def.key] = 'true';
-            // 확장 Custom Agent 출처·정리(P8) — 불리언
-            else if (def.key === 'EXTENSION_AGENT_BUNDLE_PROVENANCE') sample[def.key] = 'true';
-            // 확장 번들 원격 MCP 관리 등록(P8) — 불리언
-            else if (def.key === 'EXTENSION_REMOTE_MCP_ENABLED') sample[def.key] = 'true';
-            // 조직 확장 배포 모드(§8-1) — 불리언
-            else if (def.key === 'EXTENSION_ORG_DEPLOYMENT_MODES_ENABLED') sample[def.key] = 'true';
-            // 관리자 확장 현황(M3) — 불리언
-            else if (def.key === 'EXTENSION_ADMIN_INVENTORY_ENABLED') sample[def.key] = 'true';
-            // add-on 목록 DB 상태 반영(§8-4) — 불리언
-            else if (def.key === 'ADDON_LIST_REFLECT_DB_STATE') sample[def.key] = 'true';
-            // F25 잔여(사용자별 한도·조직 grant·조직 버킷·보관량 일별 계상) — 불리언
-            else if (['QUOTA_USER_OVERRIDES_ENABLED', 'QUOTA_ORG_GRANTS_ENABLED', 'QUOTA_ORG_BUCKET_ENABLED', 'STORAGE_GENERATED_DAILY_SNAPSHOT_ENABLED'].includes(def.key)) sample[def.key] = 'true';
             // SLO 목표(F24.8) — 백분율·정수
             else if (def.key === 'SLO_CHAT_AVAILABILITY_TARGET') sample[def.key] = '97.51';
             else if (def.key === 'SLO_AGENT_TASK_SUCCESS_TARGET') sample[def.key] = '97.52';

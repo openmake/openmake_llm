@@ -1,5 +1,5 @@
 /**
- * MCP-4 CIMD — 등록 순서(사전 등록 → CIMD → DCR)와 opt-in 경계.
+ * MCP-4 CIMD — 등록 순서(사전 등록 → CIMD → DCR)와 공개 origin 경계.
  *
  * SDK `auth()` 를 실제로 돌리고 인가 서버만 가짜 fetch 로 둔다 — 우리 provider 가 SDK 에 무엇을 주느냐에 따라
  * 동적 등록(POST /register) 호출 여부와 인가 URL 의 client_id 가 갈리는지 본다.
@@ -30,7 +30,6 @@ import { McpOAuthProvider } from '../oauth-provider';
 import { buildCimdDocument, isCimdClientId, resolveCimdClientMetadataUrl } from '../oauth-cimd';
 import { mcpOAuthRouter } from '../routes/mcp-oauth.routes';
 import type { McpOAuthRepository } from '../data/mcp-oauth-repository';
-import { mcpRuntimeContributions } from '../contributions';
 
 const CIMD_URL = 'https://chat.example.com/api/mcp/oauth/client-metadata.json';
 const MCP_URL = 'https://mcp.example.net/mcp';
@@ -89,14 +88,8 @@ beforeEach(() => {
     redirectUri = 'https://chat.example.com/api/auth/callback/google';
 });
 
-describe('resolveCimdClientMetadataUrl — opt-in 경계', () => {
-    it('플래그 OFF 면 공개 origin 이 있어도 URL 을 주지 않는다', () => {
-        expect(resolveCimdClientMetadataUrl()).toBeUndefined();
-        expect(buildCimdDocument()).toBeNull();
-    });
-
-    it('플래그 ON + 공개 HTTPS origin 이면 콜백 origin 의 고정 경로', () => {
-        settings.MCP_OAUTH_CIMD_ENABLED = 'true';
+describe('resolveCimdClientMetadataUrl — 공개 origin 경계', () => {
+    it('공개 HTTPS origin 이면 콜백 origin 의 고정 경로', () => {
         expect(resolveCimdClientMetadataUrl()).toBe(CIMD_URL);
     });
 
@@ -106,14 +99,13 @@ describe('resolveCimdClientMetadataUrl — opt-in 경계', () => {
         'https://192.168.0.10/cb',
         'https://box.local/cb',
         'https://svc.internal/cb',
-    ])('플래그 ON 이어도 공개 HTTPS origin 이 아니면 시도하지 않는다 — %s', (uri) => {
-        settings.MCP_OAUTH_CIMD_ENABLED = 'true';
+    ])('공개 HTTPS origin 이 아니면 시도하지 않는다 — %s', (uri) => {
         redirectUri = uri;
         expect(resolveCimdClientMetadataUrl()).toBeUndefined();
+        expect(buildCimdDocument()).toBeNull();
     });
 
     it('MCP_OAUTH_REDIRECT_BASE 가 있으면 그 origin 을 쓴다', () => {
-        settings.MCP_OAUTH_CIMD_ENABLED = 'true';
         // getConfig mock 은 mcpOAuthRedirectBase 를 주지 않는다 — OAUTH_REDIRECT_URI origin 유도만 확인된다
         expect(new URL(resolveCimdClientMetadataUrl()!).origin).toBe('https://chat.example.com');
     });
@@ -121,7 +113,6 @@ describe('resolveCimdClientMetadataUrl — opt-in 경계', () => {
 
 describe('CIMD 문서', () => {
     it('client_id 는 문서 자신의 URL, 공개 클라이언트, 시크릿 없음', () => {
-        settings.MCP_OAUTH_CIMD_ENABLED = 'true';
         const doc = buildCimdDocument()!;
         expect(doc.client_id).toBe(CIMD_URL);
         expect(doc.client_name).toBeTruthy();
@@ -132,22 +123,21 @@ describe('CIMD 문서', () => {
         expect(JSON.stringify(doc)).not.toMatch(/secret/i);
     });
 
-    it('라우트: 켜지면 200 + 캐시 헤더, 꺼지면 404 (인증 없음)', async () => {
+    it('라우트: 공개 HTTPS origin 이면 200 + 캐시 헤더, 아니면 404 (인증 없음)', async () => {
         const app = express().use('/api/mcp', mcpOAuthRouter);
-        const off = await request(app).get('/api/mcp/oauth/client-metadata.json');
-        expect(off.status).toBe(404);
-        settings.MCP_OAUTH_CIMD_ENABLED = 'true';
         const on = await request(app).get('/api/mcp/oauth/client-metadata.json');
         expect(on.status).toBe(200);
         expect(on.headers['content-type']).toMatch(/application\/json/);
         expect(on.headers['cache-control']).toMatch(/public/);
         expect(on.body.client_id).toBe(CIMD_URL);
+        redirectUri = 'http://localhost:52416/api/auth/callback/google';
+        const off = await request(app).get('/api/mcp/oauth/client-metadata.json');
+        expect(off.status).toBe(404);
     });
 });
 
 describe('SDK auth() 등록 순서', () => {
-    it('CIMD 광고 서버 + 플래그 ON → 동적 등록 없이 문서 URL 이 client_id', async () => {
-        settings.MCP_OAUTH_CIMD_ENABLED = 'true';
+    it('CIMD 광고 서버 → 동적 등록 없이 문서 URL 이 client_id', async () => {
         const as = fakeAuthServer({ cimd: true });
         const repo = fakeRepo();
         const p = provider(repo);
@@ -157,7 +147,8 @@ describe('SDK auth() 등록 순서', () => {
         expect((repo._store.client as { client_id: string }).client_id).toBe(CIMD_URL);
     });
 
-    it('CIMD 광고 서버 + 플래그 OFF → CIMD 시도 0, 종전 DCR', async () => {
+    it('CIMD 광고 서버라도 공개 HTTPS origin 이 없으면 CIMD 시도 0, 종전 DCR', async () => {
+        redirectUri = 'http://localhost:52416/api/auth/callback/google';
         const as = fakeAuthServer({ cimd: true });
         const p = provider();
         await auth(p, { serverUrl: MCP_URL, fetchFn: as.fetchFn });
@@ -165,8 +156,7 @@ describe('SDK auth() 등록 순서', () => {
         expect(p.capturedAuthorizationUrl?.searchParams.get('client_id')).toBe('dcr-client');
     });
 
-    it('CIMD 미광고 서버 + 플래그 ON → DCR 회귀 0', async () => {
-        settings.MCP_OAUTH_CIMD_ENABLED = 'true';
+    it('CIMD 미광고 서버 → DCR 회귀 0', async () => {
         const as = fakeAuthServer({ cimd: false });
         const p = provider();
         await auth(p, { serverUrl: MCP_URL, fetchFn: as.fetchFn });
@@ -175,7 +165,6 @@ describe('SDK auth() 등록 순서', () => {
     });
 
     it('사전 등록 클라이언트가 CIMD 보다 우선한다', async () => {
-        settings.MCP_OAUTH_CIMD_ENABLED = 'true';
         const as = fakeAuthServer({ cimd: true });
         const p = provider(fakeRepo(), { getForServer: async () => ({ clientId: 'admin-client', clientSecret: null }) });
         await auth(p, { serverUrl: MCP_URL, fetchFn: as.fetchFn });
@@ -183,7 +172,8 @@ describe('SDK auth() 등록 순서', () => {
         expect(p.capturedAuthorizationUrl?.searchParams.get('client_id')).toBe('admin-client');
     });
 
-    it('CIMD 로 저장된 등록은 플래그를 끄면 버려지고 DCR 로 다시 등록한다', async () => {
+    it('CIMD 로 저장된 등록은 공개 origin 이 사라지면 버려지고 DCR 로 다시 등록한다', async () => {
+        redirectUri = 'http://localhost:52416/api/auth/callback/google';
         const as = fakeAuthServer({ cimd: true });
         const repo = fakeRepo({ client_id: CIMD_URL, issuer: AS });
         const p = provider(repo);
@@ -193,18 +183,10 @@ describe('SDK auth() 등록 순서', () => {
         expect((repo._store.client as { client_id: string }).client_id).toBe('dcr-client');
     });
 
-    it('종전 DCR 등록은 플래그를 켜도 그대로 쓴다(재등록 없음)', async () => {
-        settings.MCP_OAUTH_CIMD_ENABLED = 'true';
+    it('종전 DCR 등록은 그대로 쓴다(재등록 없음)', async () => {
         const repo = fakeRepo({ client_id: 'dcr-old', issuer: AS });
         const p = provider(repo);
         expect((await p.clientInformation())?.client_id).toBe('dcr-old');
-    });
-});
-
-describe('설정 등록', () => {
-    it('MCP_OAUTH_CIMD_ENABLED 는 실시간 반영 boolean 으로 기여된다(관리자 설정)', () => {
-        const def = mcpRuntimeContributions.settings?.find((d) => d.key === 'MCP_OAUTH_CIMD_ENABLED');
-        expect(def).toMatchObject({ validate: 'boolean', secret: false, requiresRestart: false });
     });
 });
 

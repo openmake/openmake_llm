@@ -10,8 +10,6 @@
  * (자기 포매터·sed 결과를 "남의 변경" 으로 오판하지 않게 — 턴 수가 곧 비용이다).
  * 한계: 읽기와 쓰기 사이의 짧은 틈은 실행기가 원자적 조건부 쓰기를 제공하지 않아 막지 못한다.
  *
- * AGENT_TASK_EDIT_CAS(기본 OFF)일 때만 판정한다 — 꺼져 있으면 모든 호출이 통과하고 기록도 하지 않는다.
- *
  * @module services/task-sandbox/edit-ledger
  */
 import { createHash } from 'crypto';
@@ -32,16 +30,13 @@ export function ledgerKey(path: string): string {
 export class EditLedger {
     private readonly seen = new Map<string, string>();
 
-    constructor(private readonly enabled: boolean) {}
-
     /** 이 도구 세트가 path 의 이 내용을 보았거나 썼다. */
     observe(path: string, content: string): void {
-        if (this.enabled) this.seen.set(ledgerKey(path), sha256(content));
+        this.seen.set(ledgerKey(path), sha256(content));
     }
 
     /** 편집 직전 판정 — current 는 지금 읽은 내용(없으면 null). */
     check(path: string, current: string | null): EditCheck {
-        if (!this.enabled) return { ok: true };
         const known = this.seen.get(ledgerKey(path));
         if (known === undefined) return { ok: true };
         if (current === null) return { ok: false, deleted: true };

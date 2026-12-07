@@ -28,7 +28,7 @@ export interface CatalogEntry {
   installed?: boolean;
   /** 설치 폼에 노출할 args 필드 — 서버 실행 인자(예: Filesystem 의 root_path). 필수 먼저. */
   argFields: InstallField[];
-  /** 전송·엔드포인트 퇴역 안내(MCP-3) — 백엔드 플래그가 꺼져 있거나 해당 없으면 null */
+  /** 전송·엔드포인트 퇴역 안내(MCP-3) — 해당 없으면 null */
   transportNotice: TransportNoticeView | null;
   /** 이 템플릿으로 설치된 서버가 선언한 MCP 확장(MCP-5, 인식만) — 없으면 빈 배열 */
   declaredExtensions: DeclaredExtensionView[];

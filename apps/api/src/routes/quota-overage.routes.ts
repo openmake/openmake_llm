@@ -3,11 +3,10 @@
  *   사용자: GET /api/usage/overage-requests · POST /api/usage/overage-requests { window, requestedAmount, reason? } · GET /api/usage/grants
  *   관리자: GET /api/admin/quota-overage?status= · POST /api/admin/quota-overage/:id/approve { amount? } · POST .../reject
  *           POST /api/admin/quota-grants { userId, window, bucket?, amount } (수동 부여)
- *             + QUOTA_ORG_GRANTS_ENABLED: { subjectType:'org', orgId } 조직 grant · { dimension:'cost_micros' } 비용 grant(둘 다 월 버킷)
- *             GET /api/admin/quota-grants?orgId= (조직 grant 목록, 같은 플래그)
- *           GET /api/admin/quota-features (F25 잔여 플래그 값 — 화면 표시용)
- *           QUOTA_USER_OVERRIDES_ENABLED: GET /api/admin/quota-overrides · PUT/DELETE /api/admin/quota-overrides/:userId
- *             (꺼져 있으면 404 — 종전 표면 그대로)
+ *             + { subjectType:'org', orgId } 조직 grant · { dimension:'cost_micros' } 비용 grant(둘 다 월 버킷)
+ *             GET /api/admin/quota-grants?orgId= (조직 grant 목록)
+ *           GET /api/admin/quota-features (F25 잔여 기능 — 늘 켜짐. 응답 모양 호환용으로 남김)
+ *           GET /api/admin/quota-overrides · PUT/DELETE /api/admin/quota-overrides/:userId (사용자별 한도 덮어쓰기)
  * 승인은 quota_grants(kind approval, source=요청 id) 삽입 + 감사 `quota.overage_decided`, 캐시 무효화.
  * @module routes/quota-overage
  */
@@ -23,7 +22,6 @@ import { currentBucket } from '../llm/user-quota';
 import { clearQuotaGrantCache, clearSubjectGrantCache, ensureOverageRequest } from '../services/cost/quota-grants';
 import { clearQuotaOverrideCache } from '../services/cost/quota-overrides';
 import { UserQuotaOverrideRepository } from '../data/repositories/user-quota-override-repository';
-import { quotaOrgGrantsEnabled, quotaUserOverridesEnabled, quotaOrgBucketEnabled, storageGeneratedDailySnapshotEnabled } from '../config/quota-extensions';
 import { getAuditService } from '../services/AuditService';
 
 const repo = () => new QuotaGrantRepository(getPool());
@@ -94,7 +92,6 @@ adminQuotaOverageRouter.post('/quota-grants', validate(manualSchema), asyncHandl
     const subjectType = b.subjectType ?? 'user';
     const dimension = b.dimension ?? 'tokens';
     const extended = subjectType !== 'user' || dimension !== 'tokens';
-    if (extended && !quotaOrgGrantsEnabled()) return res.status(400).json(badRequest('조직·비용 grant 는 QUOTA_ORG_GRANTS_ENABLED 를 켜야 합니다.'));
     const subjectId = subjectType === 'org' ? b.orgId : b.userId;
     if (!subjectId) return res.status(400).json(badRequest(subjectType === 'org' ? 'orgId 가 필요합니다.' : 'userId 가 필요합니다.'));
     // 조직 예산·비용 예산은 월 단위라 그 grant 도 월 버킷만 의미가 있다
@@ -112,21 +109,18 @@ adminQuotaOverageRouter.post('/quota-grants', validate(manualSchema), asyncHandl
 }));
 
 adminQuotaOverageRouter.get('/quota-grants', asyncHandler(async (req: Request, res: Response) => {
-    if (!quotaOrgGrantsEnabled()) return res.status(404).json(notFound('조직 grant 목록이 꺼져 있습니다.'));
     const orgId = typeof req.query.orgId === 'string' ? req.query.orgId : '';
     if (!orgId) return res.status(400).json(badRequest('orgId 가 필요합니다.'));
     res.json(success({ grants: await repo().listOrgGrants(orgId, 100) }));
 }));
 
-// 관리자 화면이 켜진 F25 잔여 기능만 보이도록 — 플래그 값만(설정 자체는 /admin 시스템 설정)
+// F25 잔여 기능은 늘 켜짐 — 이 응답을 읽는 화면(이전 배포본 포함)이 모양 그대로 받도록 남긴다
+const QUOTA_FEATURES = { userOverrides: true, orgGrants: true, orgBucket: true, storageDailySnapshot: true } as const;
 adminQuotaOverageRouter.get('/quota-features', (_req: Request, res: Response) => {
-    res.json(success({
-        userOverrides: quotaUserOverridesEnabled(), orgGrants: quotaOrgGrantsEnabled(),
-        orgBucket: quotaOrgBucketEnabled(), storageDailySnapshot: storageGeneratedDailySnapshotEnabled(),
-    }));
+    res.json(success(QUOTA_FEATURES));
 });
 
-// ── 사용자별 한도 덮어쓰기 (213, QUOTA_USER_OVERRIDES_ENABLED) ──
+// ── 사용자별 한도 덮어쓰기 (213) ──
 const overrideRepo = () => new UserQuotaOverrideRepository(getPool());
 const limitField = z.number().int().min(0).max(1_000_000_000_000).nullable();
 const overrideSchema = z.object({
@@ -135,11 +129,6 @@ const overrideSchema = z.object({
     monthlyCostBudgetMicros: limitField,
     reason: z.string().trim().max(500).nullable().optional(),
 }).strict();
-
-adminQuotaOverageRouter.use('/quota-overrides', (req: Request, res: Response, next) => {
-    if (!quotaUserOverridesEnabled()) return res.status(404).json(notFound('사용자별 한도 덮어쓰기가 꺼져 있습니다.'));
-    next();
-});
 
 adminQuotaOverageRouter.get('/quota-overrides', asyncHandler(async (_req: Request, res: Response) => {
     res.json(success({ overrides: await overrideRepo().list(500) }));

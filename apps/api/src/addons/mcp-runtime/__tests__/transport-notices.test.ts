@@ -1,21 +1,7 @@
 /**
- * MCP-3 전송·엔드포인트 퇴역 안내 — 규칙 표·SSE 관례 후보·플래그 OFF 무변화.
+ * MCP-3 전송·엔드포인트 퇴역 안내 — 규칙 표·SSE 관례 후보·해당 없는 서버의 응답 모양 불변.
  */
-import { computeTransportNotice, transportNoticeFields, MCP_TRANSPORT_NOTICES_FLAG, ENDPOINT_NOTICE_RULES } from '../transport-notices';
-import { mcpRuntimeContributions } from '../contributions';
-
-/** addon-host/pack-catalog 의 CATALOG_SUPERSEDE_MIGRATE_FLAG 와 같은 값(add-on 테스트는 호스트를 import 하지 않는다) */
-const CATALOG_SUPERSEDE_MIGRATE_FLAG = 'MCP_CATALOG_SUPERSEDE_MIGRATE';
-
-const withFlag = (value: string | undefined, fn: () => void) => {
-    const before = process.env[MCP_TRANSPORT_NOTICES_FLAG];
-    try {
-        if (value === undefined) delete process.env[MCP_TRANSPORT_NOTICES_FLAG]; else process.env[MCP_TRANSPORT_NOTICES_FLAG] = value;
-        fn();
-    } finally {
-        if (before === undefined) delete process.env[MCP_TRANSPORT_NOTICES_FLAG]; else process.env[MCP_TRANSPORT_NOTICES_FLAG] = before;
-    }
-};
+import { computeTransportNotice, transportNoticeFields, ENDPOINT_NOTICE_RULES } from '../transport-notices';
 
 describe('computeTransportNotice', () => {
     it('Atlassian v1 은 전송과 무관하게 v2 이동 + 재로그인 안내', () => {
@@ -60,26 +46,9 @@ describe('computeTransportNotice', () => {
     });
 });
 
-describe('설정 기여 — MCP-3 두 플래그', () => {
-    it('안내는 실시간, 카탈로그 이관은 재시작 필요 boolean 설정으로 등록된다', () => {
-        const settings = mcpRuntimeContributions.settings ?? [];
-        expect(settings.find(s => s.key === MCP_TRANSPORT_NOTICES_FLAG)).toMatchObject({ validate: 'boolean', requiresRestart: false, secret: false });
-        expect(settings.find(s => s.key === CATALOG_SUPERSEDE_MIGRATE_FLAG)).toMatchObject({ validate: 'boolean', requiresRestart: true, secret: false });
-    });
-});
-
-describe('transportNoticeFields — 플래그', () => {
-    const sse = ['sse', 'https://mcp.notion.com/sse'] as const;
-
-    it('플래그 OFF(미설정·false)면 빈 객체 — 응답 모양이 종전과 같다', () => {
-        withFlag(undefined, () => expect(transportNoticeFields(...sse)).toEqual({}));
-        withFlag('false', () => expect(transportNoticeFields(...sse)).toEqual({}));
-    });
-
-    it('플래그 ON 이면 해당 서버에만 transportNotice', () => {
-        withFlag('true', () => {
-            expect(transportNoticeFields(...sse).transportNotice?.code).toBe('endpoint-sunset');
-            expect(transportNoticeFields('stdio', null)).toEqual({});
-        });
+describe('transportNoticeFields', () => {
+    it('해당 서버에만 transportNotice — 해당 없으면 빈 객체(응답 모양 불변)', () => {
+        expect(transportNoticeFields('sse', 'https://mcp.notion.com/sse').transportNotice?.code).toBe('endpoint-sunset');
+        expect(transportNoticeFields('stdio', null)).toEqual({});
     });
 });

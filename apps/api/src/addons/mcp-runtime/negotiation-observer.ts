@@ -2,8 +2,7 @@
  * MCP 협상 관측(MCP-1, 2026-11-27) — 연결이 끝난 뒤 서버별 협상 결과를 기록한다.
  *
  * 연결 동작은 바꾸지 않는다(협상 방식은 MCP-2 `MCP_PROTOCOL_NEGOTIATION` 이 정한다 — 기본 legacy). 기록은 연결 성공 뒤 **기다리지 않고** 돌며,
- * 무엇이 실패해도 연결·도구 호출에 영향이 없다(fail-open). 플래그 `MCP_NEGOTIATION_OBSERVE_ENABLED`
- * (기본 OFF, system_settings 로 실시간)가 꺼져 있으면 기록 경로를 아예 타지 않는다.
+ * 무엇이 실패해도 연결·도구 호출에 영향이 없다(fail-open).
  *
  * 저장하는 것: 전송·인증 방식(분류값만)·협상 리비전·프로토콜 세대·서버가 선언한 capability 키와 확장 id·
  * serverInfo(name·version). **저장하지 않는 것**: URL·명령·인자·env·토큰·client_id·secret·instructions.
@@ -14,7 +13,6 @@
  *
  * @module addons/mcp-runtime/negotiation-observer
  */
-import { readSettingValue } from '../../config/env';
 import { createLogger } from '../../utils/logger';
 import { resolveNegotiationMode, type McpNegotiationMode } from './protocol-negotiation';
 
@@ -29,9 +27,6 @@ export interface NegotiationServerRef {
     name: string;
     transport_type: MCPTransportType;
 }
-
-/** 플래그 키 — 기여 설정(contributions)과 ops-features.env 가 같은 이름을 쓴다 */
-export const MCP_NEGOTIATION_OBSERVE_FLAG = 'MCP_NEGOTIATION_OBSERVE_ENABLED';
 
 /** 서버가 보낸 문자열 하나의 저장 상한(자) */
 export const NEGOTIATION_TEXT_MAX_CHARS = 200;
@@ -94,15 +89,6 @@ export interface NegotiationAuthSource {
 
 export interface NegotiationSink {
     upsert(o: McpNegotiationObservation): Promise<void>;
-}
-
-/** 플래그 — 읽기 실패(설정 계층 미초기화 등)는 OFF 로 본다 */
-export function isNegotiationObserveEnabled(): boolean {
-    try {
-        return readSettingValue(MCP_NEGOTIATION_OBSERVE_FLAG) === 'true';
-    } catch {
-        return false;
-    }
 }
 
 function clip(v: unknown): string | null {
@@ -200,7 +186,7 @@ export function setNegotiationSink(sink: NegotiationSink | null): void {
 }
 
 /**
- * 연결 직후 호출 — 기다리지 않아도 되고(반환 promise 는 절대 reject 하지 않는다) 플래그가 꺼져 있으면 즉시 끝난다.
+ * 연결 직후 호출 — 기다리지 않아도 되고 반환 promise 는 절대 reject 하지 않는다. 저장소가 없으면 즉시 끝난다.
  */
 export async function observeNegotiation(
     config: NegotiationServerRef,
@@ -208,7 +194,6 @@ export async function observeNegotiation(
     auth: NegotiationAuthSource | undefined,
     sink?: NegotiationSink,
 ): Promise<void> {
-    if (!isNegotiationObserveEnabled()) return;
     const target = sink ?? registeredSink;
     if (!target) return;
     try {

@@ -13,7 +13,7 @@
  * @see llm/user-quota.ts - 사용량 추적 및 할당량 검사(이 에러의 유일한 throw 처)
  */
 /**
- * 한도 종류 — 'org_monthly' = 조직 월 예산(127) — 멤버 합산 사용량이 organizations.monthly_token_budget 을 넘음.
+ * 한도 종류 — 'org_monthly' = 조직 월 예산(127) — 청구 대상 조직의 월 버킷이 organizations.monthly_token_budget 을 넘음.
  * cost_* 는 USD micros, 나머지는 토큰. 런타임 목록은 사용자 안내 로케일의 누락 검사에 쓴다.
  */
 export const QUOTA_TYPES = ['hourly', 'weekly', 'both', 'org_monthly', 'cost_monthly', 'org_cost_monthly'] as const;

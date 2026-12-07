@@ -27,6 +27,7 @@ const lib = require('../../../../web/lib/install-plan') as {
     shortRevision: (commit: string) => string;
     launchLine: (server: unknown) => string;
     formatSize: (bytes: number) => string;
+    bulkUpdateReview: (plan: unknown) => string | null;
 };
 
 const ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
@@ -257,6 +258,43 @@ describe('연결·표시', () => {
 
     it.each([[0, '0 B'], [1023, '1023 B'], [1536, '1.5 KB'], [20480, '20 KB'], [3 * 1024 * 1024, '3.0 MB']])('%d → %s', (bytes, want) => {
         expect(lib.formatSize(bytes)).toBe(want);
+    });
+});
+
+describe('bulkUpdateReview — 한꺼번에 업데이트해도 되는 계획', () => {
+    const update = (components: unknown[], over: Record<string, unknown> = {}) =>
+        plan(components, { mode: 'update', existing: { extensionId: 'e', version: '1', commit: 'a' }, permissions: { requested: null, blocked: [], state: 'undeclared' }, notices: [], ...over });
+
+    it('바뀐 스킬·에이전트, 그대로인 MCP 서버만이면 그대로 적용한다', () => {
+        expect(lib.bulkUpdateReview(update([skill('a', { change: 'changed' }), skill('b', { change: 'new' }), mcp('m', [], { change: 'same' })]))).toBeNull();
+    });
+
+    it.each([
+        ['permissions', update([skill('a', { change: 'changed' })], { permissions: { requested: ['network:internet'], blocked: ['network:internet'], state: 'review_required' } })],
+        ['removals', update([skill('a', { change: 'changed' })], { notices: [{ code: 'COMPONENTS_WILL_BE_REMOVED', message: 'x', detail: 'old' }] })],
+        ['removals', update([skill('a', { change: 'same', blocked: { code: 'X', message: 'x' } }), skill('b', { change: 'changed' })])],
+        ['servers', update([skill('a', { change: 'changed' }), mcp('m')])],
+        ['servers', update([mcp('m', [], { change: 'changed' })])],
+        ['inputs', update([mcp('m', [input('KEY')], { change: 'same' })])],
+        ['selection', update([skill('a', { selected: false })])],
+        ['selection', update([skill('a', { change: 'changed' }), skill('b', { change: 'changed' }), skill('c', { change: 'changed' })])],
+    ])('%s 는 사람이 본다', (reason, p) => {
+        expect(lib.bulkUpdateReview(p)).toBe(reason);
+    });
+
+    it('고르지 않은(기본 선택 밖) 새 MCP 서버는 실행되지 않으니 막지 않는다', () => {
+        expect(lib.bulkUpdateReview(update([skill('a', { change: 'changed' }), mcp('m', [], { selected: false })]))).toBeNull();
+    });
+});
+
+describe('문구(정적) — 한꺼번에 업데이트의 사유가 5개 언어에 있다', () => {
+    const fs = require('fs') as typeof import('fs');
+    const path = require('path') as typeof import('path');
+    it.each(['ko', 'en', 'ja', 'zh', 'de'])('%s', (lang) => {
+        const { extensions } = JSON.parse(fs.readFileSync(path.join(__dirname, `../../../../web/messages/${lang}.json`), 'utf8'));
+        for (const k of ['permissions', 'removals', 'servers', 'inputs', 'selection', 'choices']) {
+            expect(extensions.update.reviewReason[k]).toEqual(expect.any(String));
+        }
     });
 });
 

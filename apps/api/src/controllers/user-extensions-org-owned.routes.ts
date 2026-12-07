@@ -1,21 +1,19 @@
 /**
- * 조직 소유 확장 라우트(P8, opt-in EXTENSION_ORG_OWNED_INSTALL_ENABLED, 212) — user-extensions.controller 가 '/:id' 보다 먼저 붙인다.
+ * 조직 소유 확장 라우트(P8, 212) — user-extensions.controller 가 '/:id' 보다 먼저 붙인다.
  *
  *   GET    /api/users/me/extensions/org-owned              — 활성 조직의 조직 소유 확장(멤버 읽기)
  *   POST   /api/users/me/extensions/org-owned              — 활성 조직 소유로 설치(조직 owner·admin)
  *   POST   /api/users/me/extensions/org-owned/:id/update   — 원본 재해석 후 커밋/digest 갱신(조직 owner·admin 누구나)
  *   DELETE /api/users/me/extensions/org-owned/:id          — 제거(조직 owner·admin 누구나)
  *
- * 플래그 OFF 면 인증보다 먼저 `next('route')` 로 넘어간다 — 종전과 같은 라우트(`/:id` 등)·같은 응답.
  * 권한 판정·감사는 services/extensions/org-owned-install. 오류는 AppError 를 던져 전역 errorHandler 가 상태 코드를 붙인다.
  *
  * @module controllers/user-extensions-org-owned.routes
  */
-import type { Router, Request, Response, NextFunction } from 'express';
+import type { Router, Request } from 'express';
 import { z } from 'zod';
 import { requireAuth } from '../auth/middleware';
 import { getPool } from '../data/models/unified-database';
-import { extensionOrgOwnedInstallEnabled } from '../config/extension-org-owned';
 import { INSTALL_ADDRESS_MAX_CHARS } from '../config/install';
 import { InstallService } from '../install/service';
 import { activeOrgFor } from '../services/org/membership-cache';
@@ -61,12 +59,6 @@ function toPublicOrgOwned(row: OrgOwnedExtensionRow) {
     return { ...rest, orgOwned: true };
 }
 
-/** 플래그 게이트 — OFF 면 이 라우트를 건너뛴다(인증 전) */
-function gate(_req: Request, _res: Response, next: NextFunction): void {
-    if (extensionOrgOwnedInstallEnabled()) next();
-    else next('route');
-}
-
 function parse<T>(schema: z.ZodType<T>, body: unknown): T {
     const r = schema.safeParse(body ?? {});
     if (!r.success) throw new ValidationError(r.error.issues.map((i) => `${i.path.join('.') || '(body)'}: ${i.message}`).join('; '));
@@ -80,14 +72,14 @@ export function registerOrgOwnedRoutes(router: Router, deps: OrgOwnedRouteDeps):
     };
     const svc = () => (deps.serviceDeps ?? defaultServiceDeps)();
 
-    router.get('/org-owned', gate, requireAuth, async (req, res) => {
+    router.get('/org-owned', requireAuth, async (req, res) => {
         const actor = actorOf(req);
         if (!actor) { res.status(401).json(unauthorized()); return; }
         const rows = await listOrgOwnedExtensions(await svc(), actor);
         res.json(success({ extensions: rows.map(toPublicOrgOwned) }));
     });
 
-    router.post('/org-owned', gate, requireAuth, async (req, res) => {
+    router.post('/org-owned', requireAuth, async (req, res) => {
         const actor = actorOf(req);
         if (!actor) { res.status(401).json(unauthorized()); return; }
         const body = parse(orgOwnedInstallSchema, req.body);
@@ -96,7 +88,7 @@ export function registerOrgOwnedRoutes(router: Router, deps: OrgOwnedRouteDeps):
         res.status(201).json(success({ extension: toPublicOrgOwned(result) }));
     });
 
-    router.post('/org-owned/:id/update', gate, requireAuth, async (req, res) => {
+    router.post('/org-owned/:id/update', requireAuth, async (req, res) => {
         const actor = actorOf(req);
         if (!actor) { res.status(401).json(unauthorized()); return; }
         const body = parse(orgOwnedUpdateSchema, req.body);
@@ -104,7 +96,7 @@ export function registerOrgOwnedRoutes(router: Router, deps: OrgOwnedRouteDeps):
         res.json(success({ extension: toPublicOrgOwned(r.row), upToDate: r.upToDate, previousRef: r.previousRef, previousVersion: r.previousVersion }));
     });
 
-    router.delete('/org-owned/:id', gate, requireAuth, async (req, res) => {
+    router.delete('/org-owned/:id', requireAuth, async (req, res) => {
         const actor = actorOf(req);
         if (!actor) { res.status(401).json(unauthorized()); return; }
         const removed = await removeOrgOwnedExtension(await svc(), actor, String(req.params.id));

@@ -21,6 +21,9 @@
  *  - 권한: --cap-drop ALL + no-new-privileges + 비-root user + pids/memory 상한(cgroups).
  *  - 내부 loopback(127.0.0.1/localhost) → host.docker.internal 자동 치환
  *    (컨테이너의 127.0.0.1 은 호스트가 아니므로 DB 등 내부 서비스 접속 인자 보정).
+ *  - 홈·작업 디렉터리: 루트 FS 가 읽기 전용이라 HOME 과 cwd 는 서버별 캐시 볼륨 안
+ *    (`SANDBOX_SERVER_HOME`)이다 — `~/.도구` 나 cwd 에 상태를 만드는 서버가 ENOENT·EROFS 로
+ *    죽지 않게(agentic-qe 의 `mkdir ~/.agentic-qe`). 캐시 경로는 XDG_CACHE_HOME·`.cache -> ..` 로 그대로다.
  *
  * 안전/호환:
  *  - 게이트 미충족(flag off / docker 부재) → 원본 그대로 no-op + 경고(graceful).
@@ -115,8 +118,23 @@ export const MCP_SANDBOX_REQUIRED_CODE = 'MCP_SANDBOX_REQUIRED';
 export const MCP_SANDBOX_EGRESS_REQUIRED_MESSAGE = '사용자 MCP 서버는 egress 프록시 없이 실행하지 않습니다 — MCP_SANDBOX_USER_EGRESS 와 egress 프록시 이미지(infra/egress-proxy)·Docker 를 확인하세요';
 export const MCP_SANDBOX_EGRESS_REQUIRED_CODE = 'MCP_SANDBOX_EGRESS_REQUIRED';
 
+/** 컨테이너 안 서버별 캐시 볼륨 마운트 지점 — 쓰기 가능하고 재기동해도 남는 유일한 자리(rootfs 는 read-only). */
+const CACHE_DIR = '/home/node/.cache';
 /** 컨테이너 안 플러그인 데이터 디렉토리(`${CLAUDE_PLUGIN_DATA}`) — 서버별 캐시 볼륨이라 쓰기 가능하고 재기동해도 남는다. */
-const PLUGIN_DATA_DIR = '/home/node/.cache/plugin-data';
+const PLUGIN_DATA_DIR = `${CACHE_DIR}/plugin-data`;
+/**
+ * 서버의 홈이자 작업 디렉토리 — 서버별 캐시 볼륨 안이라 쓰기 가능하고 재기동해도 남는다.
+ * 종전 홈(/home/node)은 read-only rootfs 라 홈이나 작업 디렉토리에 자기 폴더를 만드는 서버가 기동하자마자
+ * 죽었다(2026-12-08 운영: agentic-qe 가 작업 디렉토리에 `.agentic-qe` 를 만들다 ENOENT).
+ */
+export const SANDBOX_SERVER_HOME = `${CACHE_DIR}/home`;
+/**
+ * 서버 홈을 만들고 그 안에서 원래 명령을 exec 한다. `~/.cache` 는 종전과 같은 캐시 볼륨 뿌리를 가리키게 해
+ * (XDG_CACHE_HOME 을 안 보는 도구도) 이미 받아 둔 브라우저·패키지를 그대로 쓴다. 준비가 실패해도 서버는 띄운다
+ * (종전 작업 디렉토리에서 — 종전과 같은 실패로 드러난다).
+ */
+export const SANDBOX_HOME_SETUP_SCRIPT =
+    'mkdir -p "$HOME" && cd "$HOME" && { [ -e .cache ] || [ -L .cache ] || ln -s .. .cache; }; exec "$@"';
 
 /** 환경에서 SandboxConfig 조립 (No-Hardcoding — env override). */
 export function defaultSandboxConfig(): SandboxConfig {
@@ -248,14 +266,16 @@ export function buildDockerArgs(input: SandboxInput, cfg: SandboxConfig): string
     a.push('-v', `${cacheVol}:/home/node/.cache`);
     if (input.ownerScope !== 'user' && referencesLoopback) a.push('--add-host', 'host.docker.internal:host-gateway');
     a.push('-w', '/home/node');
-    a.push('-e', 'HOME=/home/node');
-    a.push('-e', 'NPM_CONFIG_CACHE=/home/node/.cache/npm');
-    a.push('-e', 'UV_CACHE_DIR=/home/node/.cache/uv');
+    // 홈은 볼륨 안의 쓰기 가능한 자리, 캐시는 종전 그대로 볼륨 뿌리(SANDBOX_HOME_SETUP_SCRIPT 가 디렉토리를 만든다).
+    a.push('-e', `HOME=${SANDBOX_SERVER_HOME}`);
+    a.push('-e', `XDG_CACHE_HOME=${CACHE_DIR}`);
+    a.push('-e', `NPM_CONFIG_CACHE=${CACHE_DIR}/npm`);
+    a.push('-e', `UV_CACHE_DIR=${CACHE_DIR}/uv`);
     // uvx 는 도구 venv 를 UV_CACHE_DIR 이 아니라 ~/.local/share/uv/tools 에 만든다 —
     // readonly rootfs 에서 "Could not create temporary file (os error 30)" 로 전멸
     // (2026-09-01 운영 실측: uvx 서버 2종만 실패, npx 계열은 전부 생존). 캐시 볼륨으로
     // 재지정하면 readonly 호환 + 재spawn 시 도구 venv 재사용(설치 생략) 이득도 있다.
-    a.push('-e', 'UV_TOOL_DIR=/home/node/.cache/uv-tools');
+    a.push('-e', `UV_TOOL_DIR=${CACHE_DIR}/uv-tools`);
     // 서버 config.env 만 컨테이너에 주입 (호스트 env 미상속).
     // 🔒 값은 인자에 넣지 않는다 — `-e KEY`(이름만) 형태면 docker 가 호출 프로세스의 env 에서
     //    값을 읽어 컨테이너로 전달하므로, `ps` 로 읽히는 커맨드라인에 비밀이 남지 않는다.
@@ -266,6 +286,8 @@ export function buildDockerArgs(input: SandboxInput, cfg: SandboxConfig): string
     // 프록시 env 는 서버 env 뒤에 — 서버 config 의 *_PROXY 는 제어 키라 이미 빠졌고, 런타임 값만 유효하다.
     if (egress) a.push(...egressProxyEnvArgs(egress.proxyUrl));
     a.push(cfg.image);
+    // 서버 홈 준비 후 원래 명령(아래 래핑 포함)을 exec — 프로세스 구조는 종전과 같다(sh 는 exec 로 사라진다).
+    a.push('sh', '-c', SANDBOX_HOME_SETUP_SCRIPT, 'sh');
     const rewrite = loopbackRewriter(input);
     const toContainer = (s: string): string => expandPluginDataVar(rewrite(s), PLUGIN_DATA_DIR);
     const command = toContainer(input.command);

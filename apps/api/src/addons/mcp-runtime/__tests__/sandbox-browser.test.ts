@@ -28,3 +28,12 @@ it('env 로 조정한다', () => {
     process.env.MCP_SANDBOX_BROWSER_PIDS_LIMIT = '1024';
     expect(limits('npx', ['chrome-devtools-mcp'])).toEqual(['2g', '2g', '1024']);
 });
+
+it('Playwright 브라우저를 받아 띄우는 서버도 큰 상한(창 모드 + 가상 화면이면 기본 512m 로는 모자라다)', () => {
+    expect(limits('npx', ['-y', 'playwright-mcp@0.1.0'])).toEqual(['1536m', '1536m', '512']);
+    expect(limits('npx', ['-y', '@playwright/mcp@0.0.79'])).toEqual(['1536m', '1536m', '512']);
+    expect(limits('uvx', ['noapi-google-search-mcp==0.3.2'])).toEqual(['1536m', '1536m', '512']);
+    // env opt-in 도 같은 판정(sandbox-playwright)을 따른다
+    const a = buildDockerArgs({ command: 'npx', args: ['-y', 'x'], serverId: 's', network: 'none', env: { OMK_PLAYWRIGHT_BROWSERS: 'chromium' } }, cfg);
+    expect(a[a.indexOf('--memory') + 1]).toBe('1536m');
+});

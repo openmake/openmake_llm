@@ -1,5 +1,5 @@
 /**
- * skill-runtime 채팅 턴 통합 — 스킬 작성 의도 턴의 create_skill 노출·안내문 (opt-in SKILL_AUTHOR_INTENT_ENABLED).
+ * skill-runtime 채팅 턴 통합 — 스킬 작성 의도 턴의 create_skill 노출·안내문.
  */
 import type { ChatTurnIntegration } from '../../../services/chat-service/turn-integrations';
 import { skillAuthorChatIntegration } from '../chat-integration';
@@ -33,30 +33,14 @@ describe('isSkillAuthorIntent', () => {
 });
 
 describe('skillAuthorChatIntegration', () => {
-    const saved = process.env.SKILL_AUTHOR_INTENT_ENABLED;
-    afterEach(() => {
-        if (saved === undefined) delete process.env.SKILL_AUTHOR_INTENT_ENABLED;
-        else process.env.SKILL_AUTHOR_INTENT_ENABLED = saved;
-    });
-
-    it('플래그 OFF(기본) — 의도 턴이어도 아무 것도 하지 않는다(종전 동작)', () => {
-        delete process.env.SKILL_AUTHOR_INTENT_ENABLED;
-        const m = INTENT[0];
-        expect(typed.detectIntent?.(m)).toBe(false);
-        expect(typed.forceIncludeTools?.(m, TURN)).toEqual([]);
-        expect(typed.systemPromptParts?.({ message: m })).toEqual([]);
-    });
-
-    it('플래그 ON — 의도 턴에 create_skill 포함 + 안내문', () => {
-        process.env.SKILL_AUTHOR_INTENT_ENABLED = 'true';
+    it('의도 턴에 create_skill 포함 + 안내문', () => {
         const m = INTENT[0];
         expect(typed.detectIntent?.(m)).toBe(true);
         expect(typed.forceIncludeTools?.(m, TURN)).toEqual([{ nameIncludes: 'create_skill', reason: '스킬 작성 의도' }]);
         expect(typed.systemPromptParts?.({ message: m })).toEqual([SKILL_AUTHOR_GUIDE_CONTENT]);
     });
 
-    it('플래그 ON — 의도 아닌 턴엔 싣지 않는다(상시 노출 금지)', () => {
-        process.env.SKILL_AUTHOR_INTENT_ENABLED = 'true';
+    it('의도 아닌 턴엔 싣지 않는다(상시 노출 금지)', () => {
         const m = NON_INTENT[0];
         expect(typed.forceIncludeTools?.(m, TURN)).toEqual([]);
         expect(typed.systemPromptParts?.({ message: m })).toEqual([]);

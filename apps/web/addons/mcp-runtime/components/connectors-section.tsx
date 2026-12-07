@@ -43,9 +43,9 @@ interface McpServer {
   name: string;
   /** 도구가 채팅 모델에 실리는 조건 — 연결 상태와 별개 (구 API 면 null) */
   exposure: ModelExposureView | null;
-  /** 전송·엔드포인트 퇴역 안내(MCP-3) — 백엔드 플래그가 꺼져 있거나 해당 없으면 null */
+  /** 전송·엔드포인트 퇴역 안내(MCP-3) — 해당 없으면 null */
   transportNotice: TransportNoticeView | null;
-  /** 서버가 선언한 MCP 확장(MCP-5, 인식만) — 백엔드 플래그가 꺼져 있거나 선언이 없으면 빈 배열 */
+  /** 서버가 선언한 MCP 확장(MCP-5, 인식만) — 선언이 없으면 빈 배열 */
   declaredExtensions: DeclaredExtensionView[];
   /** 이 서버를 설치한 확장 id — 단독 설치면 null */
   extensionId: string | null;

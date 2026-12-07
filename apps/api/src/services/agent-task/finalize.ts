@@ -288,8 +288,9 @@ export async function finalizeTask(input: FinalizeInput): Promise<FinalizeOutcom
     }
     stepNumber = await persistArtifactSteps(taskId, artifacts, stepNumber, userId);
     stepNumber = await maybePersistCodeDiff(taskRuntime, sandboxCfg, taskId, stepNumber, emitStep);
-    // strict(AGENT_TASK_VERIFY_STRICT) — 검증 실패를 못 고친 답변은 completed 로 남기지 않는다(산출물·diff 는 위에서 남겼다).
-    if (AGENT_TASK_LIMITS.VERIFY_STRICT && verification === 'failed') {
+    // 검증 strict(하네스 P1-4) — 검증 실패를 못 고친 답변은 completed 로 남기지 않는다(산출물·diff 는 위에서 남겼다).
+    // 결과 불명(inconclusive)·미실시(not_run)는 막지 않고 verification_status 로만 남긴다.
+    if (verification === 'failed') {
         await update({
             status: 'failed',
             error: VERIFICATION_FAILED_ERROR,

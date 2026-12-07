@@ -32,7 +32,7 @@ export interface TaskAuditTimeline {
         toolCalls: number;
         toolErrors: number;
         auditRows: number;
-        /** 해시 체인에 든 감사 행 수(AUDIT_HASH_CHAIN_ENABLED) — 0 이면 체인 꺼짐 또는 체인 밖 행뿐. */
+        /** 해시 체인에 든 감사 행 수 — 0 이면 체인 밖 행뿐(체인 이전 기록·보존 기간에 지워지는 종류). */
         chainedAuditRows: number;
     };
     /** 출처 중 하나라도 행 수 상한에 닿았으면 true — 타임라인이 잘렸을 수 있다. */

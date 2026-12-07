@@ -7,7 +7,7 @@
  *   inconclusive 검증 인프라 오류·판정 호출 실패로 결과를 알 수 없다.
  *
  * 종전에는 not_run·inconclusive 가 모두 "통과(ok=true)" 로 보였다. 이 값은 `agent_tasks.verification_status`(204)에
- * 남고, AGENT_TASK_VERIFY_STRICT=true 면 failed 인 완료가 completed 가 아니라 failed(verification_failed)로 끝난다.
+ * 남고, failed 인 완료는 completed 가 아니라 failed(verification_failed)로 끝난다(finalize 의 검증 strict).
  *
  * @module services/agent-task/verification-status
  */

@@ -82,7 +82,8 @@
     "apps/api/src/data/repositories/__tests__/extension-approval-carryover.test.ts": "설치 체계 재설계(주소 → 계획 → 확인 → 적용)로 옛 설치 경로를 지우며 함께 삭제 — 업데이트 때 사용 상태 이어받기는 apps/api/src/__tests__/data/install-apply.db.test.ts 가 검증한다",
     "tests/e2e/mcp-server-ingest.spec.ts": "없어진 구 웹 화면(#mcp-import-from-git-btn)을 누르던 시나리오라 실행되지 않았다 — 설치 흐름은 apps/api/src/__tests__/install.routes.test.ts 와 tests/web/install-flow.test.tsx 가 검증한다",
     "apps/api/src/services/chat-service/answer-verifier.test.ts": "어느 클라이언트도 verifyAnswer 를 보내지 않아(웹 메뉴는 이미 없고 iOS·CLI 도 보내지 않음) 쓰이지 않던 답변 검증(judge 1회 점검)을 서버·웹에서 지웠다 — 웹이 verifyAnswer 를 보내지 않는 것은 tests/web/chat-tools.test.tsx 가, 채팅 WS 경로는 sockets/__tests__/ws-chat-language.test.ts·ws-chat-session-continuity.test.ts 가 검증한다",
-    "apps/api/src/data/models/__tests__/legacy-schema.test.ts": "baseline 과 어긋난 인라인 폴백 스키마(LEGACY_SCHEMA)를 지우며 함께 삭제 — baseline 파일을 못 찾으면 멈추는 것과 그 파일을 적용하는 것은 apps/api/src/data/models/__tests__/schema-initializer.test.ts 가 검증한다"
+    "apps/api/src/data/models/__tests__/legacy-schema.test.ts": "baseline 과 어긋난 인라인 폴백 스키마(LEGACY_SCHEMA)를 지우며 함께 삭제 — baseline 파일을 못 찾으면 멈추는 것과 그 파일을 적용하는 것은 apps/api/src/data/models/__tests__/schema-initializer.test.ts 가 검증한다",
+    "apps/api/src/config/__tests__/extension-agent-provenance.test.ts": "운영에서 늘 켜 쓰던 EXTENSION_AGENT_BUNDLE_PROVENANCE 스위치를 지우며 함께 삭제 — 스위치 읽기(기본 끔·true 만 켬)만 보던 시험이다. 승인 대기 목록이 늘 확장 출처를 싣는 것은 apps/api/src/__tests__/user-agents-pending-origin.controller.test.ts 와 apps/api/src/__tests__/data/repositories/extension-agent-approval-lifecycle.db.test.ts 가 검증한다"
   },
   "deletedSources": {
     "apps/api/src/services/chat-service/answer-verifier.ts": ["apps/api/src/sockets/__tests__/ws-chat-language.test.ts", "apps/api/src/sockets/__tests__/ws-chat-session-continuity.test.ts"],
@@ -156,9 +157,21 @@
     "apps/api/src/tools/extension-ingest-tool.ts": ["apps/api/src/tools/__tests__/install-tool.test.ts"],
     "apps/api/src/tools/git-ingest-tool.ts": ["apps/api/src/tools/__tests__/install-tool.test.ts"],
     "apps/api/src/agents/custom-builder.ts": ["apps/api/src/__tests__/routes/agents.routes.auth.test.ts"],
-    "apps/api/src/data/models/legacy-schema.ts": ["apps/api/src/data/models/__tests__/schema-initializer.test.ts"]
+    "apps/api/src/data/models/legacy-schema.ts": ["apps/api/src/data/models/__tests__/schema-initializer.test.ts"],
+    "apps/api/src/config/quota-extensions.ts": [
+      "apps/api/src/llm/__tests__/user-quota-f25-extensions.test.ts",
+      "apps/api/src/__tests__/routes/quota-overage-f25.routes.test.ts",
+      "apps/api/src/services/cost/__tests__/cost-ledger-service.test.ts",
+      "apps/api/src/services/cost/__tests__/storage-snapshot.test.ts",
+      "apps/api/src/config/__tests__/system-settings-overlay.test.ts"
+    ],
+    "apps/api/src/config/extension-agent-provenance.ts": ["apps/api/src/__tests__/user-agents-pending-origin.controller.test.ts"],
+    "apps/api/src/config/addon-list-state.ts": ["apps/api/src/addon-host/__tests__/list-reflect-db-state.test.ts", "apps/api/src/addon-host/__tests__/routes.test.ts"]
   },
   "fixedTests": {
+    "apps/api/src/addons/mcp-runtime/contributions.ts": [
+      "apps/api/src/config/__tests__/contributed-setting-one-of.test.ts"
+    ],
     "packages/shared-types/src/developer-quickstart.ts": [
       "apps/api/src/routes/__tests__/developer-docs.routes.test.ts"
     ],

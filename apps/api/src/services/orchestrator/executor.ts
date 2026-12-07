@@ -1,9 +1,8 @@
 /**
  * @module services/orchestrator/executor
- * @description 계획 실행 — 스케줄링은 범용 DAG 실행기(workflow/dag-runner): 기본은 depends_on 레벨 순서·레벨 안 병렬,
- *  ORCHESTRATOR_DAG_EAGER=true 면 레벨 장벽 없이 선행이 끝난 작업부터.
+ * @description 계획 실행 — 스케줄링은 범용 DAG 실행기(workflow/dag-runner): 레벨 장벽 없이 depends_on 선행이 끝난 작업부터.
  *  - 실패한 부모의 자식은 `skipped`(실행·과금 없음), 독립 작업은 계속. DAG 재실행 없음.
- *  - 상한: 레벨 병렬(ORCHESTRATOR.MAX_PARALLEL) · 프로세스 전체 동시 실행(GLOBAL_MAX_INFLIGHT) ·
+ *  - 상한: 계획 안 동시 실행(ORCHESTRATOR.MAX_PARALLEL) · 프로세스 전체 동시 실행(GLOBAL_MAX_INFLIGHT) ·
  *    작업당 TASK_TIMEOUT_MS · 턴 전체 TURN_DEADLINE_MS · 사용자 취소(ctx.signal) 전파.
  *  - provider 별 세마포어·429 백오프는 http-call → external-throttle 이 담당.
  */
@@ -213,13 +212,10 @@ export async function executePlan(plan: ValidatedPlan, ctx: ExecContext): Promis
     const startedAt = Date.now();
     const turnSignal = combineSignals(ctx.signal, AbortSignal.timeout(ORCHESTRATOR.TURN_DEADLINE_MS));
     const wasCancelled = () => !!ctx.signal?.aborted;
-    // 스케줄링은 범용 DAG 실행기(workflow/dag-runner)가 맡고, 여기서는 결과·진행 이벤트만 만든다.
-    // 레벨 장벽(종전)이 기본, ORCHESTRATOR_DAG_EAGER=true 면 선행이 끝난 작업을 바로 시작한다.
+    // 스케줄링은 범용 DAG 실행기(workflow/dag-runner)가 맡고, 여기서는 결과·진행 이벤트만 만든다 — 선행이 끝난 작업을 바로 시작한다.
     const { settled } = await runDag<PlanTask, TaskResult>({
         nodes: plan.tasks,
-        levels: plan.levels,
-        mode: ORCHESTRATOR.DAG_EAGER ? 'eager' : 'levels',
-        maxParallel: ORCHESTRATOR.MAX_PARALLEL, // 레벨 폭은 검증 단계에서 이미 보장 — eager 에선 이 값이 동시 실행 상한
+        maxParallel: ORCHESTRATOR.MAX_PARALLEL, // 동시 실행 상한(레벨 폭은 검증 단계에서 이미 보장)
         signal: turnSignal,
         run: (task) => runTask(task, ctx, turnSignal),
         isOk: (r) => r.ok,

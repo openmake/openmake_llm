@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * 사용자별 쿼터 한도 덮어쓰기 (213, QUOTA_USER_OVERRIDES_ENABLED) — /admin/quota-requests 안 카드.
- * 칸을 비우면 전역 값을 따르고(NULL), 0 은 무제한이다. 플래그가 꺼져 있으면 페이지가 이 카드를 그리지 않는다.
+ * 사용자별 쿼터 한도 덮어쓰기 (213) — /admin/quota-requests 안 카드.
+ * 칸을 비우면 전역 값을 따르고(NULL), 0 은 무제한이다.
  */
 import { useCallback, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";

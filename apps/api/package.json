@@ -1,6 +1,6 @@
 {
     "name": "openmake-api",
-    "version": "1.163.1",
+    "version": "1.164.0",
     "description": "OpenMake API Server",
     "main": "dist/server.js",
     "scripts": {
@@ -44,11 +44,11 @@
         "@opendataloader/pdf": "^2.5.24",
         "@openmake/config": "*",
         "@opentelemetry/api": "^1.10.0",
-        "@opentelemetry/exporter-trace-otlp-http": "^0.301.2",
-        "@opentelemetry/instrumentation-express": "^0.73.0",
-        "@opentelemetry/instrumentation-http": "^0.301.2",
+        "@opentelemetry/exporter-trace-otlp-http": "^0.302.0",
+        "@opentelemetry/instrumentation-express": "^0.74.1",
+        "@opentelemetry/instrumentation-http": "^0.302.0",
         "@opentelemetry/resources": "^3.1.1",
-        "@opentelemetry/sdk-node": "^0.301.2",
+        "@opentelemetry/sdk-node": "^0.302.0",
         "@opentelemetry/sdk-trace": "^3.1.1",
         "@opentelemetry/semantic-conventions": "^1.45.0",
         "@types/pg": "^8.23.1",

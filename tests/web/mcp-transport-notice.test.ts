@@ -8,7 +8,7 @@ import { mapTemplate } from '../../apps/web/addons/mcp-runtime/pages/mcp-catalog
 
 const t = (key: string, values?: Record<string, string>) => (values ? `${key}(${Object.values(values).join(',')})` : key);
 
-test('parseTransportNotice — 필드가 없거나 모르는 코드면 null (플래그 OFF 백엔드·다른 판)', () => {
+test('parseTransportNotice — 필드가 없거나 모르는 코드면 null (해당 없는 서버·다른 판의 백엔드)', () => {
   assert.equal(parseTransportNotice(undefined), null);
   assert.equal(parseTransportNotice({ code: 'future-code' }), null);
 });

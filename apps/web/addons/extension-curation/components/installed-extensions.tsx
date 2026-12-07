@@ -14,7 +14,22 @@ import { NoticeList } from "@/components/install/install-messages";
 import { Button } from "@/components/ui/primitives";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
-import { installedLabels, canRefetch, isShareable, parseNotice, versionLabel, type InstallTarget } from "@/lib/install-plan";
+import {
+  applyBody,
+  bulkUpdateReview,
+  canRefetch,
+  defaultSelection,
+  installedLabels,
+  installFailure,
+  isShareable,
+  needsReplan,
+  parseNotice,
+  planState,
+  versionLabel,
+  type BulkReviewReason,
+  type InstallTarget,
+} from "@/lib/install-plan";
+import { applyInstallPlan, createInstallPlan, discardInstallPlan } from "@/lib/install-api";
 import { useAppStore } from "@/lib/store";
 import type { ExtensionComponents, ExtensionVisibility, UserExtension } from "../types";
 import { DeploymentModeBadge } from "./extension-deployment-badge";
@@ -24,7 +39,59 @@ type UpdateCheckState =
   | { state: "checking" }
   | { state: "latest" }
   | { state: "available"; latestVersion: string | null }
-  | { state: "failed" };
+  | { state: "failed" }
+  /* 한꺼번에 업데이트 — 그 줄의 결과 */
+  | { state: "updating" }
+  | { state: "updated" }
+  | { state: "review"; reason: BulkReviewReason | "choices" }
+  | { state: "applyFailed" };
+
+/** 업데이트 화면을 열어 사람이 마무리할 수 있는 상태 */
+const OPENS_REVIEW: ReadonlySet<UpdateCheckState["state"]> = new Set(["available", "review", "applyFailed"]);
+
+/** "모두 확인" 이 원본에 동시에 묻는 수 — 원본(GitHub 등)을 한꺼번에 두드리지 않게 */
+const UPDATE_CHECK_CONCURRENCY = 3;
+
+interface BulkProgress { phase: "checking" | "updating"; done: number; total: number }
+interface BulkSummary { updated: number; review: number; failed: number }
+
+/** 항목마다 일을 하되 동시에 limit 개까지만 */
+async function forEachLimited<T>(items: readonly T[], limit: number, run: (item: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) await run(items[next++]);
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+}
+
+/** 업데이트 한 건 — 계획을 만들어 사람이 볼 것이 없으면 기본 선택 그대로 적용한다. 계획이 낡았으면 한 번 다시 만든다 */
+async function updateExtension(id: string, retried = false): Promise<UpdateCheckState> {
+  let planId: string | null = null;
+  try {
+    const created = await createInstallPlan({ extensionId: id });
+    if (!("plan" in created)) return { state: "review", reason: "choices" };
+    const plan = created.plan;
+    planId = plan.id;
+    if (planState(plan) !== "update") {
+      void discardInstallPlan(plan.id);
+      return { state: "latest" };
+    }
+    const reason = bulkUpdateReview(plan);
+    if (reason) {
+      void discardInstallPlan(plan.id);
+      return { state: "review", reason };
+    }
+    planId = null; // 적용을 보낸 계획은 버리지 않는다(실패해도 서버가 만료로 지운다)
+    await applyInstallPlan(plan.id, applyBody(plan, defaultSelection(plan), {}));
+    return { state: "updated" };
+  } catch (e) {
+    if (planId) void discardInstallPlan(planId);
+    const { code } = installFailure(e);
+    if (code === "INSTALL_PLAN_APPLIED") return { state: "updated" };
+    if (!retried && needsReplan(code)) return updateExtension(id, true);
+    return { state: "applyFailed" };
+  }
+}
 
 function statusClass(status: string) {
   if (status === "active") return "text-success";
@@ -98,6 +165,8 @@ export function InstalledExtensions({
   const t = useTranslations("extensions");
   const [updateChecks, setUpdateChecks] = useState<Record<string, UpdateCheckState>>({});
   useEffect(() => setUpdateChecks({}), [refreshKey]);
+  const [bulk, setBulk] = useState<BulkProgress | null>(null);
+  const [bulkSummary, setBulkSummary] = useState<BulkSummary | null>(null);
   const [sharing, setSharing] = useState<string | null>(null);
   const [shareFailed, setShareFailed] = useState<string | null>(null);
   // 활성 조직이 있을 때만 "조직" 공개를 고를 수 있다(서버도 활성 조직에만 공개한다 — custom-agents 와 같은 규칙)
@@ -116,6 +185,11 @@ export function InstalledExtensions({
     },
   });
   const visibleExtensions = extensions.filter((extension) => matchesExtensionSearch(query, extension.name, extension.description, extension.source_url));
+  /** 원본을 다시 읽을 수 있는(업데이트할 수 있는) 확장 — 보이는 것만 */
+  const refetchable = visibleExtensions.filter((extension) => canRefetch(extension.manifest?.sourceKind));
+  const availableIds = refetchable.filter((extension) => updateChecks[extension.id]?.state === "available").map((extension) => extension.id);
+  const setCheck = (id: string, next: UpdateCheckState) => setUpdateChecks((prev) => ({ ...prev, [id]: next }));
+  const step = () => setBulk((prev) => (prev ? { ...prev, done: prev.done + 1 } : prev));
 
   async function checkUpdate(id: string) {
     setUpdateChecks((prev) => ({ ...prev, [id]: { state: "checking" } }));
@@ -132,6 +206,49 @@ export function InstalledExtensions({
     } catch {
       setUpdateChecks((prev) => ({ ...prev, [id]: { state: "failed" } }));
     }
+  }
+
+  /** 보이는 확장 모두 업데이트 확인 */
+  async function checkAll() {
+    const ids = refetchable.map((extension) => extension.id);
+    setBulkSummary(null);
+    setBulk({ phase: "checking", done: 0, total: ids.length });
+    await forEachLimited(ids, UPDATE_CHECK_CONCURRENCY, async (id) => {
+      await checkUpdate(id);
+      step();
+    });
+    setBulk(null);
+  }
+
+  /**
+   * 업데이트가 있는 확장을 차례로 업데이트한다 — 누르는 것이 승인이다. 권한·지워지는 구성요소·새로 실행될
+   * MCP 서버·채울 값이 있는 것은 적용하지 않고 "검토 필요" 로 남겨 그 줄의 업데이트 화면에서 마무리한다.
+   * 목록은 마지막에 한 번 다시 읽는다(워크스페이스 새로고침은 각 줄의 결과를 지운다).
+   */
+  async function updateAll() {
+    const ids = availableIds;
+    const summary: BulkSummary = { updated: 0, review: 0, failed: 0 };
+    setBulkSummary(null);
+    setBulk({ phase: "updating", done: 0, total: ids.length });
+    for (const id of ids) {
+      setCheck(id, { state: "updating" });
+      const outcome = await updateExtension(id);
+      setCheck(id, outcome);
+      if (outcome.state === "updated") summary.updated += 1;
+      else if (outcome.state === "review") summary.review += 1;
+      else if (outcome.state === "applyFailed") summary.failed += 1;
+      step();
+    }
+    if (summary.updated > 0) {
+      try {
+        const res = await ApiClient.get<ApiSuccess<{ extensions: UserExtension[] }>>("/api/users/me/extensions");
+        if (res?.data?.extensions) onExtensions(res.data.extensions);
+      } catch {
+        /* 목록은 다음에 열 때 다시 읽는다 */
+      }
+    }
+    setBulk(null);
+    setBulkSummary(summary);
   }
 
   async function toggleShare(ext: UserExtension) {
@@ -180,6 +297,27 @@ export function InstalledExtensions({
   }
   return (
     <>
+      {refetchable.length > 0 && (
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <Button variant="outline" size="sm" disabled={!!bulk} onClick={() => void checkAll()}>
+            {bulk?.phase === "checking" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+            {t("update.checkAll")}
+          </Button>
+          {(availableIds.length > 0 || bulk?.phase === "updating") && (
+            <Button size="sm" disabled={!!bulk} title={t("update.applyAllHint")} onClick={() => void updateAll()}>
+              {bulk?.phase === "updating" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              {t("update.applyAll", { count: bulk?.phase === "updating" ? bulk.total : availableIds.length })}
+            </Button>
+          )}
+          <span role="status" className="text-xs text-muted">
+            {bulk
+              ? t(bulk.phase === "checking" ? "update.checkingAll" : "update.applyingAll", { done: bulk.done, total: bulk.total })
+              : bulkSummary
+              ? `${t("update.summary", { ...bulkSummary })}${bulkSummary.review > 0 ? ` ${t("update.reviewHint")}` : ""}`
+              : ""}
+          </span>
+        </div>
+      )}
       <ul className="space-y-2">
         {visibleExtensions.map((ext) => {
           const open = selectedId === ext.id;
@@ -214,21 +352,36 @@ export function InstalledExtensions({
                 <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
                   {check && check.state !== "checking" && (
                     <span
-                      className={`shrink-0 whitespace-nowrap text-xs ${
-                        check.state === "available" ? "text-warn" : check.state === "latest" ? "text-success" : "text-muted"
+                      className={`flex shrink-0 items-center gap-1 whitespace-nowrap text-xs ${
+                        check.state === "available" || check.state === "review"
+                          ? "text-warn"
+                          : check.state === "latest" || check.state === "updated"
+                          ? "text-success"
+                          : check.state === "applyFailed"
+                          ? "text-danger"
+                          : "text-muted"
                       }`}
                     >
+                      {check.state === "updating" && <Loader2 className="h-3 w-3 animate-spin" />}
                       {check.state === "available"
                         ? check.latestVersion && versionLabel(check.latestVersion)
                           ? t("update.available", { version: check.latestVersion })
                           : t("update.availableNoVersion")
                         : check.state === "latest"
                         ? t("update.latest")
+                        : check.state === "updating"
+                        ? t("update.updating")
+                        : check.state === "updated"
+                        ? t("update.updated")
+                        : check.state === "review"
+                        ? t("update.review", { reason: t(`update.reviewReason.${check.reason}`) })
+                        : check.state === "applyFailed"
+                        ? t("update.applyFailed")
                         : t("update.failed")}
                     </span>
                   )}
-                  {check?.state === "available" && (
-                    <Button variant="outline" size="sm" onClick={() => onInstall({ extensionId: ext.id })}>
+                  {check && OPENS_REVIEW.has(check.state) && (
+                    <Button variant="outline" size="sm" disabled={!!bulk} onClick={() => onInstall({ extensionId: ext.id })}>
                       {t("update.apply")}
                     </Button>
                   )}
@@ -282,7 +435,7 @@ export function InstalledExtensions({
                       variant="ghost"
                       size="icon"
                       aria-label={t("update.checkAria")}
-                      disabled={check?.state === "checking"}
+                      disabled={check?.state === "checking" || !!bulk}
                       onClick={() => void checkUpdate(ext.id)}
                     >
                       {check?.state === "checking" ? (

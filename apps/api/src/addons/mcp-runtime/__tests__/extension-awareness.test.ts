@@ -1,9 +1,8 @@
 /**
- * MCP-5 확장 인식 — 분류 순수 함수·플래그·fail-open 조회.
+ * MCP-5 확장 인식 — 분류 순수 함수·fail-open 조회.
  */
 import {
     KNOWN_MCP_EXTENSIONS,
-    MCP_EXTENSION_AWARENESS_FLAG,
     catalogExtensionLookup,
     classifyDeclaredExtensions,
     declaredExtensionFields,
@@ -11,10 +10,6 @@ import {
     serverExtensionLookup,
     type DeclaredExtensionSource,
 } from '../extension-awareness';
-import { mcpRuntimeContributions } from '../contributions';
-
-const FLAG = MCP_EXTENSION_AWARENESS_FLAG;
-afterEach(() => { delete process.env[FLAG]; });
 
 function source(over: Partial<DeclaredExtensionSource> = {}): DeclaredExtensionSource & { calls: string[] } {
     const calls: string[] = [];
@@ -65,15 +60,7 @@ describe('classifyDeclaredExtensions', () => {
 });
 
 describe('serverExtensionLookup / catalogExtensionLookup', () => {
-    it('플래그 OFF 면 조회하지 않고 늘 빈 객체', async () => {
-        const src = source();
-        const f = await serverExtensionLookup(src, ['s1']);
-        expect(f('s1')).toEqual({});
-        expect(src.calls).toEqual([]);
-    });
-
-    it('플래그 ON 이면 선언 서버에만 필드, 미선언 서버는 빈 객체', async () => {
-        process.env[FLAG] = 'true';
+    it('선언 서버에만 필드, 미선언 서버는 빈 객체', async () => {
         const src = source();
         const f = await serverExtensionLookup(src, ['s1', 's2']);
         expect(f('s1')).toEqual({ declaredExtensions: [{ id: 'io.modelcontextprotocol/tasks', kind: 'tasks', support: 'unsupported' }] });
@@ -84,22 +71,13 @@ describe('serverExtensionLookup / catalogExtensionLookup', () => {
     });
 
     it('대상이 없으면 조회하지 않는다', async () => {
-        process.env[FLAG] = 'true';
         const src = source();
         await serverExtensionLookup(src, []);
         expect(src.calls).toEqual([]);
     });
 
     it('조회 실패는 표시만 빠진다(fail-open)', async () => {
-        process.env[FLAG] = 'true';
         const f = await serverExtensionLookup(source({ extensionsByServerIds: async () => { throw new Error('db'); } }), ['s1']);
         expect(f('s1')).toEqual({});
-    });
-});
-
-describe('플래그 등록', () => {
-    it('add-on 기여 설정에 MCP_EXTENSION_AWARENESS 가 실시간 boolean 으로 있다', () => {
-        const entry = mcpRuntimeContributions.settings?.find(s => s.key === FLAG);
-        expect(entry).toMatchObject({ requiresRestart: false, validate: 'boolean', secret: false });
     });
 });

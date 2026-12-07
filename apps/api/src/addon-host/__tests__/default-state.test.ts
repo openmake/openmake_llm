@@ -143,7 +143,7 @@ describe('켜짐 판정 — 미등록·미적재는 defaultState', () => {
 });
 
 describe('클라이언트 목록(GET /api/addons)', () => {
-    it('disabled 선언 add-on 만 DB 상태를 겹친다 — 행이 없거나 읽지 못하면 꺼짐', async () => {
+    it('DB 상태를 겹친다 — disabled 선언은 행이 없거나 읽지 못하면 꺼짐, 선언 없음은 읽지 못하면 env 판정', async () => {
         mockDefs.push(def('off-pack', 'disabled'), def('on-pack', 'disabled'), def('plain-pack'));
         listRows.mockResolvedValue([{ addon_id: 'on-pack', state: 'enabled' }, { addon_id: 'plain-pack', state: 'disabled' }]);
         let list: Array<{ id: string; enabled: boolean }> = [];
@@ -151,8 +151,8 @@ describe('클라이언트 목록(GET /api/addons)', () => {
             list = await (require('../routes') as { listAddonsForClient: typeof listAddonsForClient }).listAddonsForClient();
         });
         const byId = Object.fromEntries(list.map(a => [a.id, a.enabled]));
-        // plain-pack 은 종전대로 env 판정 — DB 에서 꺼져 있어도 목록은 enabled(기존 계약 유지)
-        expect(byId).toEqual({ 'off-pack': false, 'on-pack': true, 'plain-pack': true });
+        // plain-pack 도 라우트 게이트와 같은 판정 — DB 에서 끈 add-on 은 목록에서도 꺼짐
+        expect(byId).toEqual({ 'off-pack': false, 'on-pack': true, 'plain-pack': false });
 
         listRows.mockRejectedValue(new Error('db down'));
         __resetAddonStateCacheForTest();

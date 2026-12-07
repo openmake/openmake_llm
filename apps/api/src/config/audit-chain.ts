@@ -1,7 +1,8 @@
 /**
  * 감사 로그 해시 체인 설정 (하네스 v1.1 로드맵 P2 "감사 무결성", 마이그레이션 205).
  *
- * 켜면 새 감사 행마다 체인 순번·직전 행 해시·자기 해시를 남기고(data/audit-chain), 관리자 검증 API 가 끊긴 곳을 찾는다.
+ * 새 감사 행마다 체인 순번·직전 행 해시·자기 해시를 남기고(data/audit-chain), 관리자 검증 API 가 끊긴 곳을 찾는다.
+ * 늘 켜져 있다(2026-12-08 스위치 제거 — 운영은 계속 켜 썼다). 체인 이전 행(chain_seq NULL)은 체인 밖이라 검증 대상이 아니다.
  * 해시에 드는 내용은 "정상 운영이 바꾸지 않는 값"만이다 — PII 익명화(db-retention 7)가 지우는 ip_address·user_agent·
  * details.actor 는 넣지 않는다. 보존 기간에 행 자체가 지워지는 감사 종류는 처음부터 체인에 넣지 않는다(아래 두 목록 —
  * db-retention·task-retention 의 DELETE 조건과 한 쌍, audit-chain.test.ts 가 어긋남을 잡는다).
@@ -15,8 +16,6 @@ const num = (v: string | undefined, d: number): number => {
 };
 
 export const AUDIT_CHAIN = {
-    /** 기능 게이트 — 기본 꺼짐(opt-in). 꺼져 있으면 체인 컬럼은 NULL 이고 기록 경로는 종전 그대로다. AUDIT_HASH_CHAIN_ENABLED=true */
-    ENABLED: process.env.AUDIT_HASH_CHAIN_ENABLED === 'true',
     /** 체인 기록을 직렬화하는 pg advisory lock 키(트랜잭션 범위). 다른 advisory lock 과 겹치지 않는 고정값. AUDIT_HASH_CHAIN_LOCK_KEY */
     LOCK_KEY: num(process.env.AUDIT_HASH_CHAIN_LOCK_KEY, 7_305_205),
     /** 첫 체인 행의 prev_hash. */

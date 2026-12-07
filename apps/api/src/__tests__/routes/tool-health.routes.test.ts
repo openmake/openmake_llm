@@ -109,7 +109,7 @@ describe('서킷 조회·해제', () => {
         currentRole = 'admin';
         logAudit.mockClear();
         __resetCircuitsForTest();
-        Object.assign(mutableCircuit, originalCircuit, { ENABLED: true, FAILURE_THRESHOLD: 2, MIN_CALLS: 2 });
+        Object.assign(mutableCircuit, originalCircuit, { FAILURE_THRESHOLD: 2, MIN_CALLS: 2 });
     });
     afterEach(() => Object.assign(mutableCircuit, originalCircuit));
 

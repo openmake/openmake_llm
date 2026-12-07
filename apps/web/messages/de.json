@@ -1871,8 +1871,7 @@
         "open": "Blockiert",
         "half_open": "Prüfung läuft",
         "reset": "Zurücksetzen",
-        "enabled": "Circuit an ({n} Fehler)",
-        "disabled": "Circuit aus"
+        "enabled": "Circuit an ({n} Fehler)"
       }
     },
     "workflow": {
@@ -2568,7 +2567,26 @@
       "available": "v{version} verfügbar",
       "availableNoVersion": "Update verfügbar",
       "failed": "Prüfung fehlgeschlagen",
-      "apply": "Aktualisieren"
+      "apply": "Aktualisieren",
+      "checkAll": "Alle auf Updates prüfen",
+      "checkingAll": "Suche nach Updates… {done}/{total}",
+      "applyAll": "Alle aktualisieren ({count})",
+      "applyAllHint": "Updates, die Berechtigungen ändern, Komponenten entfernen, MCP-Server hinzufügen oder ändern oder Eingaben brauchen, werden nicht angewendet und bleiben zur Prüfung",
+      "applyingAll": "Aktualisiere… {done}/{total}",
+      "updating": "Wird aktualisiert",
+      "updated": "Aktualisiert",
+      "review": "Prüfung nötig: {reason}",
+      "reviewReason": {
+        "permissions": "Berechtigungen neu freigeben",
+        "removals": "Komponenten werden entfernt",
+        "servers": "neue oder geänderte MCP-Server",
+        "inputs": "Eingabe erforderlich",
+        "selection": "Komponentenauswahl",
+        "choices": "Quellauswahl"
+      },
+      "applyFailed": "Aktualisierung fehlgeschlagen",
+      "summary": "{updated} aktualisiert · {review} zu prüfen · {failed} fehlgeschlagen",
+      "reviewHint": "Klicke in diesen Zeilen auf „Aktualisieren“, um sie zu prüfen."
     },
     "share": {
       "toggleAria": "Arbeitsbereich-Freigabe umschalten",
@@ -2834,7 +2852,6 @@
       "TAR_TOO_MANY_ENTRIES": "Das OCI-Image ist zu groß.",
       "OCI_INDEX_UNSUPPORTED": "OCI-Images für mehrere Plattformen können nicht installiert werden. Geben Sie den Digest eines einzelnen Manifests an.",
       "OCI_DIGEST_MISMATCH": "Der Inhalt des OCI-Images stimmt nicht mit seinem Digest überein.",
-      "OCI_INSTALL_DISABLED": "Die Installation aus OCI-Registries ist deaktiviert.",
       "CONFIG_INVALID": "Diese MCP-Konfiguration kann nicht verwendet werden. Prüfen Sie das JSON und ob jeder Server npx, uvx oder eine https-URL verwendet.",
       "INVALID_GIT_URL": "Die Repository-URL konnte nicht gelesen werden.",
       "INVALID_REF": "Der Branch- oder Tag-Name ist ungültig.",
@@ -3453,7 +3470,6 @@
     "title": "Installierte Erweiterungen",
     "description": "Installierte Erweiterungen pro Benutzer mit Quelle, Commit, Komponenten, Freigabestatus und der Aushandlung jedes MCP-Servers. Vor dem Erzwingen einer Quellrichtlinie lässt sich prüfen, was sie blockieren würde.",
     "loadError": "Laden fehlgeschlagen.",
-    "disabled": "Die Erweiterungsübersicht ist aus. Aktivieren Sie EXTENSION_ADMIN_INVENTORY_ENABLED in den Systemeinstellungen.",
     "viewLabel": "Ansicht",
     "viewInstalls": "Installationen",
     "viewSources": "Nach Quelle",
@@ -3938,7 +3954,6 @@
     "reset": "Zurück auf offen",
     "promote": "In Katalog übernehmen",
     "filterAll": "Alle",
-    "searchPlaceholder": "Name oder Beschreibung suchen (Enter)",
     "showTombstoned": "Gelöschte einbeziehen",
     "colServer": "Server",
     "colInstall": "Installation",

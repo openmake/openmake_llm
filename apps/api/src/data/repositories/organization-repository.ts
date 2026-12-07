@@ -108,11 +108,10 @@ export class OrganizationRepository extends BaseRepository {
         }));
     }
 
-    /** 사용자가 속한 조직 중 월 예산이 있는 것들과 그 멤버 id — 쿼터 검사 재료(예산 없는 조직은 제외). */
-    async listBudgetedOrgsForUser(userId: string): Promise<Array<{ orgId: string; budget: number; costBudgetMicros: number; memberIds: string[] }>> {
-        const r = await this.query<{ org_id: string; monthly_token_budget: string | null; monthly_cost_budget_micros: string | null; member_ids: string[] }>(
-            `SELECT o.id AS org_id, o.monthly_token_budget, o.monthly_cost_budget_micros,
-                    ARRAY(SELECT m2.user_id FROM organization_members m2 WHERE m2.org_id = o.id) AS member_ids
+    /** 사용자가 속한 조직 중 월 예산이 있는 것들 — 쿼터 검사 재료(예산 없는 조직은 제외). */
+    async listBudgetedOrgsForUser(userId: string): Promise<Array<{ orgId: string; budget: number; costBudgetMicros: number }>> {
+        const r = await this.query<{ org_id: string; monthly_token_budget: string | null; monthly_cost_budget_micros: string | null }>(
+            `SELECT o.id AS org_id, o.monthly_token_budget, o.monthly_cost_budget_micros
              FROM organizations o
              JOIN organization_members m ON m.org_id = o.id AND m.user_id = $1
              WHERE (o.monthly_token_budget IS NOT NULL AND o.monthly_token_budget > 0)
@@ -123,7 +122,6 @@ export class OrganizationRepository extends BaseRepository {
             orgId: row.org_id,
             budget: Number(row.monthly_token_budget ?? 0),
             costBudgetMicros: Number(row.monthly_cost_budget_micros ?? 0),
-            memberIds: row.member_ids,
         }));
     }
 }

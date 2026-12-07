@@ -285,16 +285,12 @@ export class TaskRuntime {
         const refusal = await this.prechecks.get(name)?.(args, { userId: this.userId });
         if (refusal) return `Error: ${refusal}`;
 
-        // 도구 훅(AGENT_TASK_TOOL_HOOKS) — 승인 판정 전에 pre 를 돌린다: 훅이 바꾼 인자가 곧 승인받는 인자이고,
-        // 훅이 거절한 호출은 승인을 묻지 않는다. post 는 핸들러 결과에 건다(아래).
-        const hookCtx: ToolHookContext | null = AGENT_TASK_LIMITS.TOOL_HOOKS_ON_TASK_TOOLS
-            ? { name, external: false, userId: this.userId, role: 'user', startedAt: Date.now(), surface: 'task' }
-            : null;
-        if (hookCtx) {
-            const pre = await runPreHooks(args, hookCtx);
-            if (pre.deny) return `Error: 도구 "${name}" 호출이 정책 훅에 의해 거절되었습니다: ${pre.deny}`;
-            args = pre.args;
-        }
+        // 도구 훅(하네스 검토 C-08) — 디스패처의 pre/post 훅을 task 도구에도 건다. 승인 판정 전에 pre 를 돌린다:
+        // 훅이 바꾼 인자가 곧 승인받는 인자이고, 훅이 거절한 호출은 승인을 묻지 않는다. post 는 핸들러 결과에 건다(아래).
+        const hookCtx: ToolHookContext = { name, external: false, userId: this.userId, role: 'user', startedAt: Date.now(), surface: 'task' };
+        const pre = await runPreHooks(args, hookCtx);
+        if (pre.deny) return `Error: 도구 "${name}" 호출이 정책 훅에 의해 거절되었습니다: ${pre.deny}`;
+        args = pre.args;
 
         // skill_run — 승인 전에 절차를 불러 인자에 체크섬을 묶는다. 승인 카드에는 절차 본문을 싣고, 실행 단계가 같은 절차인지 확인한다.
         const skillPreview = name === 'skill_run' && this.loadProcedure ? await bindSkillRunApproval(args, this.loadProcedure) : null;
@@ -334,9 +330,9 @@ export class TaskRuntime {
         opts.signal?.addEventListener('abort', onAbort, { once: true });
         try {
             await opts.onBeforeExecute?.();
-            if (hookCtx) hookCtx.startedAt = Date.now(); // 승인 대기 시간을 빼고 실제 실행 시간만 post 훅이 보게
+            hookCtx.startedAt = Date.now(); // 승인 대기 시간을 빼고 실제 실행 시간만 post 훅이 보게
             const raw = await handler(args, { userId: this.userId, role: 'user' });
-            const r = hookCtx ? await runPostHooks(raw as MCPToolResult, hookCtx) : raw;
+            const r = await runPostHooks(raw as MCPToolResult, hookCtx);
             const typed = r as { content: Array<{ text?: string }>; isError?: boolean };
             // G3 셰도우 계측 — task 도구는 turn-executor 의 runTool 을 타지 않아(이 경로가 캡 지점)
             // 여기서 적재한다 (2026-08-08 라이브 점검에서 발견된 계측 사각).
