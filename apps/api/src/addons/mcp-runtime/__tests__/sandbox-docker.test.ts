@@ -1,8 +1,11 @@
 /**
  * MCP docker 샌드박스 단위 테스트 — 게이트 + docker run 인자 조립 + loopback 치환.
  */
-import { buildDockerArgs, buildSandboxedCommand, buildSandboxedEnv, defaultSandboxConfig, rewriteLoopback, SandboxConfig } from '../sandbox-docker';
-import { needsPlaywrightBrowser, shellQuote, wrapWithPlaywrightInstall } from '../sandbox-playwright';
+import { buildDockerArgs, buildSandboxedCommand, buildSandboxedEnv, defaultSandboxConfig, rewriteLoopback, SandboxConfig, SANDBOX_HOME_SETUP_SCRIPT, SANDBOX_SERVER_HOME } from '../sandbox-docker';
+import { needsPlaywrightBrowser, shellQuote, wrapWithPlaywrightInstall, xvfbStartScript } from '../sandbox-playwright';
+
+/** 이미지 바로 뒤에 붙는 서버 홈 준비 래퍼 — 원래 명령은 그 뒤에 온다. */
+const HOME_WRAP = ['sh', '-c', SANDBOX_HOME_SETUP_SCRIPT, 'sh'];
 
 const cfg = (over: Partial<SandboxConfig> = {}): SandboxConfig => ({
     enabled: true,
@@ -67,9 +70,25 @@ describe('buildDockerArgs (pure)', () => {
         expect(s).toContain('--label openmake.serverId=s1');
         // loopback 미참조 서버엔 add-host 미부여 (over-grant 차단)
         expect(s).not.toContain('--add-host');
-        // 이미지 뒤에 원본 command
+        // 이미지 뒤에 서버 홈 준비 래퍼, 그 뒤에 원본 command
         const imgIdx = a.indexOf('openmake-mcp-runtime:latest');
-        expect(a.slice(imgIdx + 1)).toEqual(['npx', '-y', 'pkg']);
+        expect(a.slice(imgIdx + 1)).toEqual([...HOME_WRAP, 'npx', '-y', 'pkg']);
+    });
+
+    it('홈은 캐시 볼륨 안의 쓰기 가능한 자리, 캐시 경로는 종전 그대로 볼륨 뿌리', () => {
+        const a = buildDockerArgs(input, cfg({ readonly: true }));
+        const s = a.join(' ');
+        expect(SANDBOX_SERVER_HOME).toBe('/home/node/.cache/home');
+        expect(s).toContain('-e HOME=/home/node/.cache/home');
+        expect(s).not.toContain('-e HOME=/home/node ');
+        expect(s).toContain('-e XDG_CACHE_HOME=/home/node/.cache');
+        expect(s).toContain('-e NPM_CONFIG_CACHE=/home/node/.cache/npm');
+        expect(s).toContain('-e UV_CACHE_DIR=/home/node/.cache/uv');
+        // 작업 디렉토리도 홈으로 옮기고(서버가 작업 디렉토리에 자기 폴더를 만든다), ~/.cache 는 볼륨 뿌리를 가리킨다
+        expect(SANDBOX_HOME_SETUP_SCRIPT).toContain('mkdir -p "$HOME" && cd "$HOME"');
+        expect(SANDBOX_HOME_SETUP_SCRIPT).toContain('ln -s .. .cache');
+        // 준비가 실패해도 서버는 띄운다(exec 는 && 사슬 밖)
+        expect(SANDBOX_HOME_SETUP_SCRIPT).toMatch(/; exec "\$@"$/);
     });
 
     it('readonly=true(기본) 이면 --read-only + tmpfs 추가, false 면 없음', () => {
@@ -144,7 +163,7 @@ describe('buildSandboxedCommand (gate)', () => {
         expect(r.command).toBe('/usr/local/bin/docker');
         expect(r.args[0]).toBe('run');
         const imgIdx = r.args.indexOf('openmake-mcp-runtime:latest');
-        expect(r.args.slice(imgIdx + 1)).toEqual(['npx', '-y', 'pkg']);
+        expect(r.args.slice(imgIdx + 1)).toEqual([...HOME_WRAP, 'npx', '-y', 'pkg']);
     });
 
     it('dockerHost 가 있으면 docker 프로세스 env 로 넘긴다 — 컨테이너에는 넣지 않는다', () => {
@@ -199,8 +218,9 @@ describe('playwright 브라우저 사전 설치 래핑 (sandbox-playwright)', ()
     it('noapi uvx 서버 → 마지막 인자가 sh -c <script>, 같은 venv 로 install 후 exec', () => {
         const a = buildDockerArgs(noapi, cfg());
         const img = a.indexOf('openmake-mcp-runtime:latest');
-        expect(a.slice(img + 1, img + 3)).toEqual(['sh', '-c']);
-        expect(a.length).toBe(img + 4);
+        expect(a.slice(img + 1, img + 5)).toEqual(HOME_WRAP);
+        expect(a.slice(img + 5, img + 7)).toEqual(['sh', '-c']);
+        expect(a.length).toBe(img + 8);
         const script = a[a.length - 1];
         expect(script).toContain("'uvx' '--with' 'mcp<2' '--from' 'noapi-google-search-mcp==0.3.2' python -m playwright install 'chromium'");
         expect(script).toContain("exec 'uvx' '--with' 'mcp<2' 'noapi-google-search-mcp==0.3.2'");
@@ -218,7 +238,7 @@ describe('playwright 브라우저 사전 설치 래핑 (sandbox-playwright)', ()
 
         const a = buildDockerArgs(input, cfg());
         const img = a.indexOf('openmake-mcp-runtime:latest');
-        expect(a.slice(img + 1, img + 3)).toEqual(['sh', '-c']);
+        expect(a.slice(img + 5, img + 7)).toEqual(['sh', '-c']);
         const script = a[a.length - 1];
         expect(script).toContain("'npx' '-y' '@playwright/mcp@0.0.79' 'install-browser' 'chrome-for-testing'");
         expect(script).toContain("exec 'npx' '-y' '@playwright/mcp@0.0.79' '--headless' '--browser' 'chromium' '--isolated'");
@@ -230,9 +250,61 @@ describe('playwright 브라우저 사전 설치 래핑 (sandbox-playwright)', ()
             { command: 'npx', args: ['-y', 'pkg'], serverId: 'n1' },
         ]) {
             const a = buildDockerArgs(input, cfg());
-            expect(a.slice(-(input.args.length + 1))).toEqual([input.command, ...input.args]);
-            expect(a).not.toContain('sh');
+            const img = a.indexOf('openmake-mcp-runtime:latest');
+            expect(a.slice(img + 1)).toEqual([...HOME_WRAP, input.command, ...input.args]);
+            expect(a.join(' ')).not.toContain('playwright install');
+            expect(a.join(' ')).not.toContain('Xvfb');
         }
+    });
+
+    it('playwright 를 의존성으로 싣는 npx 서버(playwright-mcp) → 같은 설치본의 playwright 로 설치 후 exec', () => {
+        const input = { command: 'npx', args: ['-y', 'playwright-mcp@0.1.0'], serverId: 'pw1' };
+        expect(needsPlaywrightBrowser(input)).toBe(true);
+        const script = buildDockerArgs(input, cfg()).slice(-1)[0];
+        // npx 캐시 키가 같은 스펙이라 서버가 쓰는 playwright 판(리비전)과 같은 브라우저를 받는다(2026-12-08 운영: chromium-1255 부재)
+        expect(script).toContain("'npx' '-y' '--package=playwright-mcp@0.1.0' '--' 'playwright' 'install' 'chromium' </dev/null >&2 || true; exec 'npx' '-y' 'playwright-mcp@0.1.0'");
+        // 공식 패키지 전용 옵션은 붙이지 않는다
+        expect(script).not.toContain('--isolated');
+        expect(script).not.toContain('install-browser');
+    });
+
+    it('npx 판정은 패키지 이름이 정확히 같을 때만(버전 유무 무관)', () => {
+        expect(needsPlaywrightBrowser({ command: 'npx', args: ['playwright-mcp'] })).toBe(true);
+        expect(needsPlaywrightBrowser({ command: 'npx', args: ['--yes', 'playwright-mcp@latest', '--port', '1'] })).toBe(true);
+        expect(needsPlaywrightBrowser({ command: 'npx', args: ['-y', 'playwright-mcp-evil'] })).toBe(false);
+        expect(needsPlaywrightBrowser({ command: 'npx', args: ['-y', '@x/playwright-mcp'] })).toBe(false);
+        expect(needsPlaywrightBrowser({ command: 'npx', args: ['-y', '@playwright/mcp-extra'] })).toBe(false);
+    });
+
+    it('env OMK_PLAYWRIGHT_BROWSERS opt-in npx 서버 → 옵션·--package 를 지키고 -y 를 더해 설치', () => {
+        const input = {
+            command: 'npx',
+            args: ['--prefix', '/home/node/.cache/plugin-data', '--package', 'some-pkg@2', 'some-bin', '--flag'],
+            serverId: 'b2',
+            env: { OMK_PLAYWRIGHT_BROWSERS: 'chromium firefox' },
+        };
+        expect(needsPlaywrightBrowser(input)).toBe(true);
+        const script = buildDockerArgs(input, cfg()).slice(-1)[0];
+        expect(script).toContain("'npx' '-y' '--prefix' '/home/node/.cache/plugin-data' '--package=some-pkg@2' '--' 'playwright' 'install' 'chromium' 'firefox'");
+        expect(script).toContain("exec 'npx' '--prefix' '/home/node/.cache/plugin-data' '--package' 'some-pkg@2' 'some-bin' '--flag'");
+    });
+
+    it('브라우저 서버는 Xvfb 가 있으면 가상 화면을 띄운 뒤 설치·exec — 출력은 MCP stdout 으로 새지 않는다', () => {
+        for (const input of [
+            { command: 'npx', args: ['-y', 'playwright-mcp@0.1.0'], serverId: 'x1' },
+            { command: 'npx', args: ['-y', '@playwright/mcp@0.0.79'], serverId: 'x2' },
+            noapi,
+        ]) {
+            const script = buildDockerArgs(input, cfg()).slice(-1)[0];
+            expect(script.startsWith(`${xvfbStartScript()}; `)).toBe(true);
+            expect(script.indexOf('Xvfb :99')).toBeLessThan(script.indexOf(' exec '));
+        }
+        const x = xvfbStartScript();
+        // 이미지에 Xvfb 가 없거나 DISPLAY 가 이미 있으면 아무것도 하지 않는다(옛 이미지 호환)
+        expect(x).toContain('[ -z "${DISPLAY:-}" ] && command -v Xvfb >/dev/null 2>&1');
+        // stdin·stdout·stderr 모두 막는다 — stdout 은 JSON-RPC 통로, stdin 을 가져가면 요청을 먹는다
+        expect(x).toContain('-nolisten tcp </dev/null >/dev/null 2>&1 &');
+        expect(x).toContain('export DISPLAY=:99');
     });
 
     it('env OMK_PLAYWRIGHT_BROWSERS opt-in uvx 서버 → 래핑(값의 브라우저 목록 설치)', () => {
@@ -243,8 +315,10 @@ describe('playwright 브라우저 사전 설치 래핑 (sandbox-playwright)', ()
         expect(script).toContain("exec 'uvx' 'some-browser-mcp'");
     });
 
-    it('판정: uvx 가 아니면 플래그가 있어도 false, 빈 플래그는 무시', () => {
-        expect(needsPlaywrightBrowser({ command: 'npx', args: ['x'], env: { OMK_PLAYWRIGHT_BROWSERS: 'chromium' } })).toBe(false);
+    it('판정: uvx·npx 가 아니면 플래그가 있어도 false, 빈 플래그는 무시', () => {
+        expect(needsPlaywrightBrowser({ command: 'npx', args: ['x'], env: { OMK_PLAYWRIGHT_BROWSERS: 'chromium' } })).toBe(true);
+        expect(needsPlaywrightBrowser({ command: 'node', args: ['x'], env: { OMK_PLAYWRIGHT_BROWSERS: 'chromium' } })).toBe(false);
+        expect(needsPlaywrightBrowser({ command: 'npx', args: ['x'], env: { OMK_PLAYWRIGHT_BROWSERS: '' } })).toBe(false);
         expect(needsPlaywrightBrowser({ command: 'uvx', args: ['x'], env: { OMK_PLAYWRIGHT_BROWSERS: '' } })).toBe(false);
         expect(needsPlaywrightBrowser({ command: 'uvx', args: ['noapi-google-search-mcp'] })).toBe(true);
     });
