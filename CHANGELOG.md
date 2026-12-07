@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.163.2](https://github.com/openmake/openmake_llm/compare/v1.163.1...v1.163.2) (2026-12-07)
+
+
+### 🐛 버그 수정
+
+* **deps:** litellm 1.111.1 → 1.112.2 ([1f9b1e8](https://github.com/openmake/openmake_llm/commit/1f9b1e8eddec19d119916b5f6e0ab3f4d85f3e94))
+* **deps:** pm2 7.1.2 → 7.1.4 ([af2d8ed](https://github.com/openmake/openmake_llm/commit/af2d8edb02b145175908c8456d82f8ecd9113ca9))
+
+## [1.163.1](https://github.com/openmake/openmake_llm/compare/v1.163.0...v1.163.1) (2026-12-06)
+
+
+### 🐛 버그 수정
+
+* **web:** 설정 저장 버튼을 화면 아래 막대로 띄우고 모델 배정 저장 결과를 줄마다 보인다 ([fd15139](https://github.com/openmake/openmake_llm/commit/fd15139716c321842dd396d57c541ebe59fa995e))
+
 ## [1.163.0](https://github.com/openmake/openmake_llm/compare/v1.162.13...v1.163.0) (2026-12-05)
 
 
