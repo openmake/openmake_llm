@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.163.2](https://github.com/openmake/openmake_llm/compare/v1.163.1...v1.163.2) (2026-12-07)
+
+
+### 🐛 버그 수정
+
+* **deps:** litellm 1.111.1 → 1.112.2 ([1f9b1e8](https://github.com/openmake/openmake_llm/commit/1f9b1e8eddec19d119916b5f6e0ab3f4d85f3e94))
+* **deps:** pm2 7.1.2 → 7.1.4 ([af2d8ed](https://github.com/openmake/openmake_llm/commit/af2d8edb02b145175908c8456d82f8ecd9113ca9))
+
 ## [1.163.1](https://github.com/openmake/openmake_llm/compare/v1.163.0...v1.163.1) (2026-12-06)
 
 
