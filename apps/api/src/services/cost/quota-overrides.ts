@@ -1,7 +1,7 @@
 /**
- * 사용자별 쿼터 한도 해석 (213, F25 잔여 — opt-in QUOTA_USER_OVERRIDES_ENABLED).
+ * 사용자별 쿼터 한도 해석 (213, F25 잔여).
  *
- * 유효 한도 = 덮어쓰기 칸이 있으면 그 값(0 = 무제한), 없으면(NULL·행 없음) 전역 설정. 플래그 OFF 면 항상 전역(종전).
+ * 유효 한도 = 덮어쓰기 칸이 있으면 그 값(0 = 무제한), 없으면(NULL·행 없음) 전역 설정.
  * 60초 캐시(조직 컨텍스트와 같은 TTL), 변경 시 clearQuotaOverrideCache. 조회 실패는 전역 값으로 fail-open — 한도 표가
  * 깨졌다고 채팅이 막히면 안 되고, 전역 값은 종전에도 강제되던 값이라 "덜 막는" 쪽으로 새지 않는다.
  *
@@ -11,7 +11,6 @@ import { createLogger } from '../../utils/logger';
 import { getConfig } from '../../config';
 import { getPool } from '../../data/models/unified-database';
 import { ORG_CONTEXT } from '../../config/runtime-limits';
-import { quotaUserOverridesEnabled } from '../../config/quota-extensions';
 import type { UserQuotaOverrideRow } from '../../data/repositories/user-quota-override-repository';
 
 const logger = createLogger('QuotaOverrides');
@@ -61,7 +60,7 @@ async function loadRow(userId: string, now: number): Promise<UserQuotaOverrideRo
     return value;
 }
 
-/** 사용자의 유효 한도 — 플래그 OFF·조회 실패는 전역 값. */
+/** 사용자의 유효 한도 — 조회 실패는 전역 값. */
 export async function effectiveUserLimits(userId: string, now: number = Date.now()): Promise<EffectiveUserLimits> {
     const cfg = getConfig();
     const global = {
@@ -69,7 +68,6 @@ export async function effectiveUserLimits(userId: string, now: number = Date.now
         weeklyTokenLimit: cfg.llmWeeklyTokenLimit,
         monthlyCostBudgetMicros: cfg.userMonthlyCostBudgetMicros,
     };
-    if (!quotaUserOverridesEnabled()) return { ...global, overridden: false };
     try {
         return resolveEffectiveLimits(global, await loadRow(userId, now));
     } catch (e) {

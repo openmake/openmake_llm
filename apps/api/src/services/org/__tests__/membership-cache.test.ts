@@ -2,7 +2,7 @@
  * 조직 멤버십 캐시 (F22 Phase A) — 활성 조직은 preferences 값이 아니라 실제 멤버십으로 확정된다.
  */
 const listMembershipsForUser = jest.fn(async (_userId: string) => [] as Array<{ orgId: string; name: string; slug: string; role: 'owner' | 'admin' | 'member'; monthlyTokenBudget: number | null }>);
-const listBudgetedOrgsForUser = jest.fn(async (_userId: string) => [] as Array<{ orgId: string; budget: number; memberIds: string[] }>);
+const listBudgetedOrgsForUser = jest.fn(async (_userId: string) => [] as Array<{ orgId: string; budget: number; costBudgetMicros: number }>);
 const getPreferences = jest.fn(async (_userId: string) => ({} as Record<string, unknown>));
 jest.mock('../../../data/repositories/organization-repository', () => ({
     OrganizationRepository: jest.fn().mockImplementation(() => ({ listMembershipsForUser, listBudgetedOrgsForUser })),
