@@ -311,7 +311,7 @@ describe('scope', () => {
             jest.spyOn(nodeFs.promises, 'lstat').mockImplementation((async () => ({})) as never);
             jest.spyOn(nodeFs.promises, 'realpath').mockImplementation((async (p: string) => p) as never);
             jest.spyOn(nodeFs, 'lstatSync').mockImplementation((() => ({})) as never);
-            jest.spyOn(nodeFs, 'realpathSync').mockImplementation(((p: string) => p) as never);
+            jest.spyOn(nodeFs.realpathSync, 'native').mockImplementation(((p: string) => p) as never);
         });
         afterEach(() => { jest.restoreAllMocks(); });
         it.each(doc.lexical.map((c) => [c.id, c] as const))('%s', async (_id, c) => {
@@ -327,9 +327,10 @@ describe('scope', () => {
             const input = fillTmp(c.input, tmp);
             const got = await settle(() => safeFromAsync(input.base, input.rel));
             expect(got).toStrictEqual(clipNodeArgValue(fillTmp(c.expect, tmp)));
-            // 동기 판은 통과·거부와 통과 값만 같아야 한다(거부 문구는 Node 판마다 다를 수 있다).
+            // 동기 판도 같은 커널 realpath(`realpathSync.native`)라 거부 문구까지 같다 — JS 판 `realpathSync` 로 되돌리면
+            // Node 판과 상관없이 문구(`lstat`·`stat` 대 `realpath`)가 갈라져 여기서 걸린다.
             const sync = await settle(() => safeFrom(input.base, input.rel));
-            expect('abs' in sync ? sync : 'rejected').toStrictEqual('abs' in got ? got : 'rejected');
+            expect(sync).toStrictEqual(got);
         } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
     });
 });
