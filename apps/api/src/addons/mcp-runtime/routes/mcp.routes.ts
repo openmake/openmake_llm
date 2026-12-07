@@ -49,7 +49,7 @@ import { connectGlobalServer } from './mcp-global-connect';
 import { assertNetworkPermitted } from '../server-network';
 import { renameMcpServer } from './mcp-server-rename';
 import { getAuditService } from '../../../services/AuditService';
-import { extensionRemoteMcpEnabled, EXTENSION_REMOTE_MCP_CODES } from '../../../runtime-ports/extension-remote-mcp';
+import { EXTENSION_REMOTE_MCP_CODES } from '../../../runtime-ports/extension-remote-mcp';
 import { auditMcpServerDeleted, auditMcpDeleteDenied } from './mcp-server-audit';
 import { transportNoticeFields } from '../transport-notices';
 import { serverExtensionLookup } from '../extension-awareness';
@@ -420,8 +420,8 @@ export const mcpRouter = Router();
           res.status(403).json(forbidden('해당 서버를 연결할 권한이 없습니다'));
           return;
       }
-      // 원격 관리 등록 opt-in — 승인 전(draft)·회수된(archived) 서버는 연결하지 않는다(supervisor 도 같은 검사를 한다)
-      if (target.visibility !== 'global' && extensionRemoteMcpEnabled() && (await repo.getServerStatus(id)) !== 'active') {
+      // 원격 관리 등록 — 승인 전(draft)·회수된(archived) 서버는 연결하지 않는다(supervisor 도 같은 검사를 한다)
+      if (target.visibility !== 'global' && (await repo.getServerStatus(id)) !== 'active') {
           res.status(409).json({ success: false, error: EXTENSION_REMOTE_MCP_CODES.NOT_APPROVED, message: '승인한 뒤 연결할 수 있습니다' });
           return;
       }

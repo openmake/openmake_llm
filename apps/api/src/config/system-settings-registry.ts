@@ -15,17 +15,9 @@
 import { z } from 'zod';
 import { browserSitePolicyProblems } from '@openmake/config';
 import { contributedSettings, type AddonSettingValidator } from '../addon-host/contributions';
-import { EXTENSION_ADMIN_INVENTORY_KEY } from './extension-admin-inventory';
-import { ADDON_LIST_REFLECT_DB_STATE_KEY } from './addon-list-state';
 import { ARBITRARY_URL_INSTALL_MODES, EXTENSION_SOURCE_POLICY_KEYS, extensionSourcePolicyProblems } from './extension-source-policy';
 import { EXTENSION_MCP_SERVER_POLICY_KEYS, extensionMcpServerPolicyProblems } from './extension-mcp-server-policy';
 import { EXTENSION_CATALOG_SYNC_KEYS } from './extension-catalog-sync';
-import { EXTENSION_AGENT_PROVENANCE_FLAG } from './extension-agent-provenance';
-import { EXTENSION_GALLERY_GROUP_SOURCES_FLAG } from './extension-naming';
-import { EXTENSION_OCI_INSTALL_FLAG } from './extension-oci';
-import { EXTENSION_ORG_OWNED_INSTALL_FLAG } from './extension-org-owned';
-import { EXTENSION_REMOTE_MCP_FLAG } from './extension-remote-mcp';
-import { EXTENSION_ORG_DEPLOYMENT_FLAG } from './extension-org-deployment';
 
 /** Base 그룹 또는 add-on 이 기여한 그룹 이름 */
 export type SettingGroup = 'oauth' | 'search' | 'alerts' | 'push' | 'llm' | 'agent' | 'slo' | (string & {});
@@ -160,26 +152,9 @@ const BASE_SYSTEM_SETTINGS: SystemSettingDef[] = [
     // 확장 MCP 서버 정책(§8-3, opt-in) — 확장 설치·MCP git 설치·카탈로그 등록이 호출 시점에 읽는다(실시간). 규칙은 config/extension-mcp-server-policy
     { key: EXTENSION_MCP_SERVER_POLICY_KEYS.ENFORCED, group: 'agent', secret: false, requiresRestart: false, validate: z.enum(['true', 'false']) },
     { key: EXTENSION_MCP_SERVER_POLICY_KEYS.POLICY, group: 'agent', secret: false, requiresRestart: false, validate: extensionMcpServerPolicy },
-    // 관리자 확장 현황·정책 미리보기(M3, opt-in) — 라우트가 요청마다 읽는다(실시간)
-    { key: EXTENSION_ADMIN_INVENTORY_KEY, group: 'agent', secret: false, requiresRestart: false, validate: z.enum(['true', 'false']) },
-    // add-on 목록의 DB 상태 반영(§8-4, opt-in) — `GET /api/addons` 가 요청마다 읽는다(실시간)
-    { key: ADDON_LIST_REFLECT_DB_STATE_KEY, group: 'agent', secret: false, requiresRestart: false, validate: z.enum(['true', 'false']) },
     // 확장 카탈로그 주기 동기화(M4, opt-in) — 5분 점검 tick 이 호출 시점에 읽는다(실시간). 간격은 양의 정수 ms
     { key: EXTENSION_CATALOG_SYNC_KEYS.AUTO_SYNC_ENABLED, group: 'agent', secret: false, requiresRestart: false, validate: z.enum(['true', 'false']) },
     { key: EXTENSION_CATALOG_SYNC_KEYS.SYNC_INTERVAL_MS, group: 'agent', secret: false, requiresRestart: false, validate: positiveIntString },
-    { key: EXTENSION_CATALOG_SYNC_KEYS.INDEX_ENABLED, group: 'agent', secret: false, requiresRestart: false, validate: z.enum(['true', 'false']) },
-    // 갤러리의 다중 플러그인 원본 묶음(opt-in, 2026-11-28) — 갤러리 응답이 요청 시점에 읽는다(실시간)
-    { key: EXTENSION_GALLERY_GROUP_SOURCES_FLAG, group: 'agent', secret: false, requiresRestart: false, validate: z.enum(['true', 'false']) },
-    // OCI 레지스트리 확장 설치(P8, opt-in) — 원본 판정·설치가 호출 시점에 읽는다(실시간). config/extension-oci
-    { key: EXTENSION_OCI_INSTALL_FLAG, group: 'agent', secret: false, requiresRestart: false, validate: z.enum(['true', 'false']) },
-    // 조직 소유 확장 설치(P8, opt-in, 212) — 라우트가 요청마다 읽는다(실시간). config/extension-org-owned
-    { key: EXTENSION_ORG_OWNED_INSTALL_FLAG, group: 'agent', secret: false, requiresRestart: false, validate: z.enum(['true', 'false']) },
-    // 승인 대기 확장 Custom Agent 의 출처 표시(P8, opt-in) — 승인함 조회 시점에 읽는다(실시간)
-    { key: EXTENSION_AGENT_PROVENANCE_FLAG, group: 'agent', secret: false, requiresRestart: false, validate: z.enum(['true', 'false']) },
-    // 확장 번들 원격 MCP 관리 등록(P8, opt-in) — 설치·승인·연결 시점에 읽는다(실시간). config/extension-remote-mcp
-    { key: EXTENSION_REMOTE_MCP_FLAG, group: 'agent', secret: false, requiresRestart: false, validate: z.enum(['true', 'false']) },
-    // 조직 확장 배포 모드(§8-1, opt-in) — 관리 라우트·갤러리 응답·제거 판정·조정 tick 이 호출 시점에 읽는다(실시간). config/extension-org-deployment
-    { key: EXTENSION_ORG_DEPLOYMENT_FLAG, group: 'agent', secret: false, requiresRestart: false, validate: z.enum(['true', 'false']) },
 
     // ── SLO 목표(F24.8, 145) — 5분 평가 tick 이 호출 시점에 읽는다(실시간) ──
     { key: 'SLO_CHAT_AVAILABILITY_TARGET', group: 'slo', secret: false, requiresRestart: false, validate: percentTarget },

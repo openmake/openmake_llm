@@ -88,6 +88,7 @@ const extensionRoutes: Routes = {
       { id: 'c1', url: ADDRESS, name: '마켓', description: null, plugins: [{ name: 'alpha' }, { name: 'beta' }, { name: 'empty', installable: false }] },
       { id: 'c2', url: ADDRESS, name: '하나', description: null, plugins: [{ name: 'solo' }] },
     ],
+    groupSources: true,
   }),
   [`POST ${EXT}/gallery/shared%2F1/plan`]: () => ok({ plan: ready }),
   'GET /api/marketplace/publish/candidates': () => ok({ skills: [], agents: [], mcpServers: [] }),
@@ -110,15 +111,18 @@ test('확장 워크스페이스: 주소로 설치하면 설치된 목록을 다�
   } finally { await v.cleanup(); }
 });
 
-test('확장 워크스페이스: 카탈로그는 원본 id 로, 플러그인이 여럿인 원본은 이름까지 보낸다', async () => {
+test('확장 워크스페이스: 카탈로그는 원본 id 로, 플러그인이 여럿인 원본은 묶음 카드를 열어 이름까지 보낸다', async () => {
   const v = await extensionsTab('discover');
   try {
-    assert.ok(!v.text().includes('empty'), '설치할 것이 없는 항목은 보이지 않는다');
-    await v.click(inRow(v, 'beta', ko.extensions.gallery.install));
+    // 전체 원본 목록 — 플러그인이 하나뿐인 원본은 그대로, 여럿인 원본은 카드 한 줄(카드를 열기 전에는 플러그인이 보이지 않는다)
+    assert.ok(!v.text().includes('beta'), '여럿인 원본의 플러그인은 카드 안에 있다');
+    await v.click(inRow(v, 'solo', ko.extensions.gallery.install));
     assert.ok(dialog(v)!.textContent!.includes('acme-tools'), '주소를 묻지 않고 내용부터 보인다');
     await v.click(inDialog(v, m.cancel));
-    await v.click(inRow(v, 'solo', ko.extensions.gallery.install));
-    assert.deepEqual(bodies(v), [{ catalogId: 'c1', plugin: 'beta' }, { catalogId: 'c2' }]);
+    await v.click(inRow(v, '마켓', ko.extensions.catalog.groupOpen));
+    assert.ok(!v.text().includes('empty'), '설치할 것이 없는 항목은 보이지 않는다');
+    await v.click(inRow(v, 'beta', ko.extensions.gallery.install));
+    assert.deepEqual(bodies(v), [{ catalogId: 'c2' }, { catalogId: 'c1', plugin: 'beta' }]);
   } finally { await v.cleanup(); }
 });
 

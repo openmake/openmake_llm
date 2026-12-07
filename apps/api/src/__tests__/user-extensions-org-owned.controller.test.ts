@@ -1,9 +1,8 @@
 /**
- * 조직 소유 확장 라우트(P8, 212) — 플래그 OFF 면 라우트가 없는 것과 같다(다음 라우트 '/:id' 등의 종전 응답, 서비스·멤버십 호출 0),
- * ON 이면 활성 조직 관리자 설치 201 · 멤버 403 · 다른 조직 행 404. 응답에 설치자 id·내부 해시가 없다.
+ * 조직 소유 확장 라우트(P8, 212) — 활성 조직 관리자 설치 201 · 멤버 403 · 다른 조직 행 404.
+ * 응답에 설치자 id·내부 해시가 없다.
  * 사람 소유 행의 응답 모양은 212 열(owner_org_id·installed_by_user_id)이 붙어도 종전과 같다(toPublic).
  */
-import { resetConfig } from '../config/env';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import request from 'supertest';
 
@@ -30,19 +29,12 @@ jest.mock('../install/service', () => ({ InstallService: jest.fn().mockImplement
 import { createUserExtensionsController } from '../controllers/user-extensions.controller';
 import { errorHandler } from '../utils/error-handler';
 
-const FLAG = 'EXTENSION_ORG_OWNED_INSTALL_ENABLED';
-const ORIGINAL = process.env[FLAG];
-
 function app(): express.Express {
     const a = express();
     a.use(express.json());
     a.use('/api/users/me/extensions', createUserExtensionsController());
     a.use(errorHandler);
     return a;
-}
-function setFlag(v: string | undefined) {
-    if (v === undefined) delete process.env[FLAG]; else process.env[FLAG] = v;
-    resetConfig();
 }
 
 const ORG_ROW = {
@@ -56,36 +48,8 @@ beforeEach(() => {
     jest.clearAllMocks();
     mockQuery.mockResolvedValue({ rows: [], rowCount: 0 });
 });
-afterAll(() => setFlag(ORIGINAL));
 
-describe('플래그 OFF — 종전과 같다', () => {
-    beforeEach(() => setFlag(undefined));
-
-    it.each([
-        ['get', '/api/users/me/extensions/org-owned'],
-        ['delete', '/api/users/me/extensions/org-owned'],
-    ] as const)('%s %s 는 다음 라우트(/:id)의 종전 응답', async (method, path) => {
-        const res = await request(app())[method](path).send({});
-        // '/:id' 가 id='org-owned' 를 개인 소유 조회 → 없음 404 (종전 응답 그대로)
-        expect(res.status).toBe(404);
-        // 없는 개인 id 에 대한 종전 응답과 바이트 단위로 같다
-        const baseline = await request(app())[method]('/api/users/me/extensions/no-such-id').send({});
-        expect(res.status).toBe(baseline.status);
-        const strip = (t: string) => t.replace(/"timestamp":"[^"]+"/, '"timestamp":"-"');
-        expect(strip(res.text)).toBe(strip(baseline.text));
-        expect(mockActiveOrg).not.toHaveBeenCalled();
-        expect(mockResolve).not.toHaveBeenCalled();
-        // 조직 소유 저장소 SQL 이 한 번도 돌지 않는다
-        expect(mockQuery.mock.calls.some((c) => /owner_org_id/.test(String(c[0])))).toBe(false);
-    });
-
-    it('POST /org-owned 는 라우트 없음(404) — 설치·감사 없음', async () => {
-        const res = await request(app()).post('/api/users/me/extensions/org-owned').send({ address: 'https://github.com/acme/pack' });
-        expect(res.status).toBe(404);
-        expect(mockResolve).not.toHaveBeenCalled();
-        expect(mockLogAudit).not.toHaveBeenCalled();
-    });
-
+describe('개인 행', () => {
     it('개인 행 응답에 212 열이 붙어도 모양이 같다(owner_org_id·installed_by_user_id·orgOwned 없음)', async () => {
         const personal = { ...ORG_ROW, id: 'ext-p', user_id: 'u-1', owner_org_id: null, installed_by_user_id: null, visibility: 'private', org_id: null };
         mockQuery.mockImplementation(async (sql: string) => (/FROM user_extensions/.test(sql) && /WHERE id/.test(sql) ? { rows: [personal] } : { rows: [] }));
@@ -100,8 +64,7 @@ describe('플래그 OFF — 종전과 같다', () => {
     });
 });
 
-describe('플래그 ON', () => {
-    beforeEach(() => setFlag('true'));
+describe('조직 소유 라우트', () => {
 
     it('조직 admin 설치 → 201, 행은 조직 소유·설치자 id 비노출, 감사 1건', async () => {
         mockActiveOrg.mockResolvedValue({ orgId: 'org-a', orgRole: 'admin' });

@@ -9,10 +9,7 @@
  *
  * @module addons/mcp-runtime/routes/mcp-server-drafts.routes
  */
-import {
-    extensionRemoteMcpEnabled,
-    checkExtensionRemoteMcp, verifyRemoteRegistrationUrl,
-} from '../../../runtime-ports/extension-remote-mcp';
+import { checkExtensionRemoteMcp, verifyRemoteRegistrationUrl } from '../../../runtime-ports/extension-remote-mcp';
 import { EXTENSION_MCP_SERVER_BLOCKED_CODE, isBlockedByConvention, type ConventionFinding } from '../../../runtime-ports/extension-mcp-server-policy';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import type { Pool } from 'pg';
@@ -130,10 +127,9 @@ export function createMcpServerDraftRouter(pool: () => Pool = getPool): Router {
 
             await assertNetworkPermitted(pool(), draft);
 
-            // 원격 관리 등록(opt-in EXTENSION_REMOTE_MCP_ENABLED) — 선언 URL 고정·SSRF·MCP 서버 정책(§8-3)을 승인 시점에 다시 본다.
-            // 꺼져 있으면 종전 그대로(검사 없이 승인)
+            // 원격 관리 등록 — 선언 URL 고정·SSRF·MCP 서버 정책(§8-3)을 승인 시점에 다시 본다.
             const meta = (draft.manifest_meta ?? {}) as { source?: string };
-            const remoteManaged = extensionRemoteMcpEnabled() && draft.transport_type !== 'stdio' && meta.source === 'extension';
+            const remoteManaged = draft.transport_type !== 'stdio' && meta.source === 'extension';
             if (remoteManaged) {
                 const integrity = verifyRemoteRegistrationUrl(draft.url, draft.manifest_meta);
                 if (!integrity.allowed) {

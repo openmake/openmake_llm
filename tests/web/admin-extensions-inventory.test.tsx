@@ -22,7 +22,7 @@ const ITEM = {
   createdAt: '2026-11-27T00:00:00Z', updatedAt: '2026-11-27T00:00:00Z',
 };
 
-async function mount(enabled: boolean) {
+async function mount() {
   const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/admin/extensions' });
   Object.assign(globalThis, { window: dom.window, self: dom.window, document: dom.window.document, getComputedStyle: dom.window.getComputedStyle.bind(dom.window), IS_REACT_ACT_ENVIRONMENT: true });
   useAppStore.setState({ authResolved: true, auth: { currentUser: { id: 'admin', role: 'admin' } as never, isGuestMode: false } });
@@ -30,8 +30,6 @@ async function mount(enabled: boolean) {
   globalThis.fetch = async (input) => {
     const url = new URL(String(input), 'http://localhost');
     urls.push(url);
-    if (url.pathname === '/api/admin/extensions/status') return Response.json({ success: true, data: { enabled } });
-    if (!enabled) return Response.json({ success: false, error: { code: 'NOT_FOUND' } }, { status: 404 });
     if (url.pathname === '/api/admin/extensions/inventory') {
       return Response.json({ success: true, data: { items: [ITEM], nextCursor: null, sources: [{ sourceUrl: ITEM.source.url, installs: 1, users: 1, lastInstalledAt: ITEM.createdAt }] } });
     }
@@ -52,9 +50,9 @@ async function mount(enabled: boolean) {
   return { root, urls, queryClient };
 }
 
-test('flag ON: inventory renders owner, commit, negotiation; tab appears', async () => {
+test('inventory renders owner, commit, negotiation; tab appears', async () => {
   const originalFetch = globalThis.fetch;
-  const { root, urls, queryClient } = await mount(true);
+  const { root, urls, queryClient } = await mount();
   try {
     const text = document.body.textContent ?? '';
     assert.match(text, /alice/);
@@ -64,21 +62,8 @@ test('flag ON: inventory renders owner, commit, negotiation; tab appears', async
     assert.match(text, /승인 대기 1/);
     assert.match(text, /v1\.0\.0 · 권한 승인됨/);
     assert.ok(!text.includes('HEAD'), 'no tracking ref — no branch label');
-    assert.ok(document.querySelector('a[href="/admin/extensions"]'), 'admin tab shows when flag on');
+    assert.ok(document.querySelector('a[href="/admin/extensions"]'), 'admin tab shows');
     assert.equal(urls.find((u) => u.pathname === '/api/admin/extensions/inventory')!.searchParams.get('status'), 'active');
-  } finally {
-    await act(async () => root.unmount());
-    queryClient.clear();
-    globalThis.fetch = originalFetch;
-  }
-});
-
-test('flag OFF: disabled notice and tab hidden', async () => {
-  const originalFetch = globalThis.fetch;
-  const { root, queryClient } = await mount(false);
-  try {
-    assert.match(document.body.textContent ?? '', /확장 현황이 꺼져 있습니다/);
-    assert.equal(document.querySelector('a[href="/admin/extensions"]'), null);
   } finally {
     await act(async () => root.unmount());
     queryClient.clear();

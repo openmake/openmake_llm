@@ -1,11 +1,9 @@
 /**
  * 조직 확장 배포 모드 조정·제거 판정(§8-1) — 무DB(메모리 저장소가 claim 규칙을 흉내 낸다; 실제 SQL 은 *.db.test 가 본다).
- *  - OFF 면 저장소·설치 엔진을 한 번도 부르지 않는다
  *  - default_on/required 만 설치, 게시자 본인은 건너뛴다, 두 번(동시에) 돌아도 한 번 설치
  *  - default_on 을 멤버가 지우면 다시 설치하지 않고, required 는 다시 설치한다
  *  - required 제거는 일반 멤버 거절, 조직 owner/admin·시스템 admin 허용
  */
-import { resetConfig } from '../../../config/env';
 import {
     decideExtensionRemoval,
     galleryDeploymentModes,
@@ -18,13 +16,6 @@ import {
 import type { MemberDeploymentInputRow, MemberInstallRow } from '../../../data/repositories/extension-org-deployment-repository';
 import type { DeploymentMode } from '../../../config/extension-org-deployment';
 import type { OrgMembership } from '../../../data/repositories/organization-repository';
-
-const FLAG = 'EXTENSION_ORG_DEPLOYMENT_MODES_ENABLED';
-const ORIGINAL = process.env[FLAG];
-function setFlag(on: boolean) {
-    if (on) process.env[FLAG] = 'true'; else delete process.env[FLAG];
-    resetConfig();
-}
 
 function source(id: string, ownerId: string, itemMode: DeploymentMode | null, groupModes: DeploymentMode[] = []): MemberDeploymentInputRow {
     return { id, user_id: ownerId, name: id, source_url: `https://github.com/o/${id}`, source_path: '', tracking_ref: null, item_mode: itemMode, group_modes: groupModes } as unknown as MemberDeploymentInputRow;
@@ -83,26 +74,7 @@ function makeDeps(opts: { inputs: MemberDeploymentInputRow[]; role?: OrgMembersh
     return { deps, repo, install, installs };
 }
 
-beforeEach(() => { resetOrgDeploymentState(); setFlag(true); });
-afterAll(() => {
-    if (ORIGINAL === undefined) delete process.env[FLAG]; else process.env[FLAG] = ORIGINAL;
-    resetConfig();
-});
-
-describe('플래그 OFF — 종전과 같다', () => {
-    beforeEach(() => setFlag(false));
-    test('조정·tick·판정·장식 모두 저장소와 설치 엔진을 부르지 않는다', async () => {
-        const { deps, repo, install } = makeDeps({ inputs: [source('s1', 'u-pub', 'required')] });
-        expect(await reconcileMemberDeployments('u-m', { deps })).toEqual({ orgId: null, installed: 0, failed: 0 });
-        expect(await runOrgDeploymentReconcile({ deps })).toEqual({ members: 0, installed: 0, failed: 0 });
-        expect(await decideExtensionRemoval('inst-x', 'u-m', false, { deps })).toEqual({ allowed: true, mode: null });
-        expect(await installedDeploymentInfo('u-m', false, { deps })).toBeNull();
-        expect(await galleryDeploymentModes('u-m', { deps })).toBeNull();
-        expect(install).not.toHaveBeenCalled();
-        for (const fn of Object.values(repo)) expect(fn).not.toHaveBeenCalled();
-        expect(deps.activeOrg).not.toHaveBeenCalled();
-    });
-});
+beforeEach(() => { resetOrgDeploymentState(); });
 
 describe('reconcileMemberDeployments', () => {
     test('default_on·required 만 설치하고 default_off·게시자 본인은 건너뛴다', async () => {
@@ -180,7 +152,7 @@ describe('제거 — 기록·거절', () => {
         const d = await decideExtensionRemoval(instId, 'u-m', false, { deps });
         expect(d).toMatchObject({ allowed: false, mode: 'required' });
         const info = await installedDeploymentInfo('u-m', false, { deps });
-        expect(info?.get(instId)).toMatchObject({ mode: 'required', removable: false });
+        expect(info.get(instId)).toMatchObject({ mode: 'required', removable: false });
     });
 
     test.each([['owner'], ['admin']] as const)('required 는 조직 %s 가 지울 수 있고, 모드가 남아 있으면 다시 설치된다', async (role) => {
@@ -203,7 +175,7 @@ describe('제거 — 기록·거절', () => {
             { orgId: 'o1', role: 'owner', name: 'Org' },
             { orgId: 'o2', role: 'member', name: 'Other org' },
         ]);
-        expect((await installedDeploymentInfo('u-m', false, { deps }))?.get(instId)).toEqual({
+        expect((await installedDeploymentInfo('u-m', false, { deps })).get(instId)).toEqual({
             mode: 'required',
             removable: false,
             organizations: [
@@ -235,6 +207,6 @@ describe('galleryDeploymentModes', () => {
     test('활성 조직 항목의 적용 모드', async () => {
         const { deps } = makeDeps({ inputs: [source('a', 'u-pub', 'required'), source('b', 'u-pub', null, ['default_on'])] });
         const m = await galleryDeploymentModes('u-m', { deps });
-        expect(Object.fromEntries(m!)).toEqual({ a: 'required', b: 'default_on' });
+        expect(Object.fromEntries(m)).toEqual({ a: 'required', b: 'default_on' });
     });
 });
