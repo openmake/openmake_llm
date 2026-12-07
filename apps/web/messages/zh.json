@@ -1871,8 +1871,7 @@
         "open": "已阻断",
         "half_open": "试探恢复",
         "reset": "解除",
-        "enabled": "熔断已开启 (连续失败 {n} 次)",
-        "disabled": "熔断已关闭"
+        "enabled": "熔断已开启 (连续失败 {n} 次)"
       }
     },
     "workflow": {

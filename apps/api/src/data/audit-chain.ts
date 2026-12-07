@@ -81,14 +81,15 @@ const CHAIN_INSERT_SQL = `INSERT INTO audit_logs
 
 /**
  * 감사 행 기록. 체인 대상이면 client 가 **트랜잭션 안**이어야 한다(잠금이 그 트랜잭션 끝까지 유지된다) —
- * 단독 호출은 audit-repository 가 withTransaction 으로 감싼다. 돌려주는 값: 체인 순번(체인 밖이면 null).
+ * 단독 호출은 audit-repository 가 withTransaction 으로 감싼다. `opts.chain=false` 면 체인 대상이어도 체인 밖으로 쓴다
+ * (트랜잭션 밖 client 로 부르는 경로용, 기본 true). 돌려주는 값: 체인 순번(체인 밖이면 null).
  */
 export async function insertAuditRow(client: AuditQueryClient, row: AuditRowInput, opts: { chain?: boolean } = {}): Promise<number | null> {
     const params = [
         row.action, textOrNull(row.userId), row.resourceType ?? null, row.resourceId ?? null,
         JSON.stringify(row.details ?? {}), row.ipAddress ?? null, row.userAgent ?? null,
     ];
-    const chain = (opts.chain ?? AUDIT_CHAIN.ENABLED) && isAuditChainable(row.action, row.resourceType);
+    const chain = (opts.chain ?? true) && isAuditChainable(row.action, row.resourceType);
     if (!chain) {
         await client.query(PLAIN_INSERT_SQL, params);
         return null;

@@ -38,8 +38,8 @@ interface SubagentTraceView {
     /** 종료(final/error) 시각 — 진행 중이면 null. */
     finishedAt: string | null;
     steps: { seq: number; type: string; tool: string | null; content: string | null; at: string }[];
-    /** 핸드오프 봉투(handoff-envelope, AGENT_DELEGATION_HANDOFF_ENVELOPE) — 활동이 아니라 감사 기록이라 steps 에 넣지 않는다.
-     *  봉투가 없거나(꺼짐·옛 기록) 깨진 JSON 이면 null. */
+    /** 핸드오프 봉투(handoff-envelope) — 활동이 아니라 감사 기록이라 steps 에 넣지 않는다.
+     *  봉투가 없거나(봉투를 남기지 않던 때의 기록) 깨진 JSON 이면 null. */
     handoff: Record<string, unknown> | null;
 }
 

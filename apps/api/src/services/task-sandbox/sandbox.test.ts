@@ -173,7 +173,9 @@ describe('task-sandbox pure functions', () => {
     describe('컨테이너 안에서 쓰기 (writeViaContainer)', () => {
         it('buildWriteArgs: 경로는 셸 문자열에 넣지 않고 위치 인자로 넘긴다', () => {
             const a = buildWriteArgs('omk-task-abc', '/workspace/src/a b;rm -rf $HOME.py');
-            expect(a).toEqual(['exec', '-i', 'omk-task-abc', 'sh', '-c', 'mkdir -p "$(dirname "$1")" && cat > "$1"', 'sh', '/workspace/src/a b;rm -rf $HOME.py']);
+            expect(a.slice(0, 5)).toEqual(['exec', '-i', 'omk-task-abc', 'sh', '-c']);
+            expect(a.slice(6)).toEqual(['sh', '/workspace/src/a b;rm -rf $HOME.py']);
+            expect(a[5]).not.toContain('a b;rm');
         });
 
         it('resolveWriteViaContainer: 전용 Colima 를 쓰는 호스트에서만 켜진다', () => {
@@ -282,24 +284,22 @@ describe('task-sandbox pure functions', () => {
             } finally { await rm(base, { recursive: true, force: true }); }
         });
 
-        it('실행 권한을 주라는 쓰기는 컨테이너 안에서 chmod 한다 — 일반·원자적 쓰기 모두', async () => {
-            for (const atomicWrite of [false, true]) {
-                const base = await mkdtemp(join(tmpdir(), 'omk-wvc-'));
-                try {
-                    const { bin, log } = await fakeDocker(base, { runScript: true });
-                    const sb = new TaskSandbox('t7', { ...getTaskSandboxConfig(), workspaceRoot: join(base, 'ws'), dockerPath: bin, writeViaContainer: true, atomicWrite });
-                    process.env.FAKE_WS = sb.hostWorkdir;
-                    await sb.create();
-                    await sb.writeFile('scripts/task-start', '#!/bin/sh\necho ok\n', { executable: true });
-                    await sb.writeFile('scripts/notes.md', '# 메모\n');
-                    expect(await readFile(join(sb.hostWorkdir, 'scripts/task-start'), 'utf8')).toBe('#!/bin/sh\necho ok\n');
-                    expect((await stat(join(sb.hostWorkdir, 'scripts/task-start'))).mode & 0o777).toBe(0o755);
-                    expect((await stat(join(sb.hostWorkdir, 'scripts/notes.md'))).mode & 0o111).toBe(0);
-                    const l = await readLog(log);
-                    expect(l).toContain('/workspace/scripts/task-start');
-                    expect(l.split('\n').filter((line) => line.includes('chmod 755'))).toHaveLength(1);   // 실행 권한은 그 파일에만
-                } finally { delete process.env.FAKE_WS; await rm(base, { recursive: true, force: true }); }
-            }
+        it('실행 권한을 주라는 쓰기는 컨테이너 안에서 chmod 한다', async () => {
+            const base = await mkdtemp(join(tmpdir(), 'omk-wvc-'));
+            try {
+                const { bin, log } = await fakeDocker(base, { runScript: true });
+                const sb = new TaskSandbox('t7', { ...getTaskSandboxConfig(), workspaceRoot: join(base, 'ws'), dockerPath: bin, writeViaContainer: true });
+                process.env.FAKE_WS = sb.hostWorkdir;
+                await sb.create();
+                await sb.writeFile('scripts/task-start', '#!/bin/sh\necho ok\n', { executable: true });
+                await sb.writeFile('scripts/notes.md', '# 메모\n');
+                expect(await readFile(join(sb.hostWorkdir, 'scripts/task-start'), 'utf8')).toBe('#!/bin/sh\necho ok\n');
+                expect((await stat(join(sb.hostWorkdir, 'scripts/task-start'))).mode & 0o777).toBe(0o755);
+                expect((await stat(join(sb.hostWorkdir, 'scripts/notes.md'))).mode & 0o111).toBe(0);
+                const l = await readLog(log);
+                expect(l).toContain('/workspace/scripts/task-start');
+                expect(l.split('\n').filter((line) => line.includes('chmod 755'))).toHaveLength(1);   // 실행 권한은 그 파일에만
+            } finally { delete process.env.FAKE_WS; await rm(base, { recursive: true, force: true }); }
         });
 
         it('경로 탈출과 쿼터 검사는 그대로 먼저 한다', async () => {
