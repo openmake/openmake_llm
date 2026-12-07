@@ -1,6 +1,6 @@
 /**
  * @module config/extension-org-deployment
- * @description 조직 공개 확장의 항목별 배포 모드 + 그룹별 덮어쓰기(마켓플레이스 계획 v3.7 §8-1) — 플래그·값 집합·해석 규칙·명명 상수.
+ * @description 조직 공개 확장의 항목별 배포 모드 + 그룹별 덮어쓰기(마켓플레이스 계획 v3.7 §8-1) — 값 집합·해석 규칙·명명 상수.
  *
  * 값 집합(Cursor 팀 마켓플레이스와 같은 3단):
  *   default_off  갤러리에만 보인다(종전 — 설정이 없으면 이 값)
@@ -11,13 +11,7 @@
  *   ① 멤버가 덮어쓰기를 가진 그룹에 하나라도 속하면 그 덮어쓰기들 중 가장 강한 값(항목 기본값보다 우선 — 약하게 덮을 수도 있다)
  *   ② 아니면 항목 기본값(없으면 default_off)
  *   강도: required > default_on > default_off (`DEPLOYMENT_MODE_STRENGTH`)
- *
- * 플래그 `EXTENSION_ORG_DEPLOYMENT_MODES_ENABLED`(기본 OFF, system_settings 실시간) — 꺼져 있으면 관리 라우트는 404,
- * 갤러리·설치 목록 응답에 배포 필드가 없고, 조정 잡은 아무것도 하지 않으며(DB 조회 0), 제거 거절도 없다(종전 그대로).
  */
-import { getConfig } from './env';
-
-export const EXTENSION_ORG_DEPLOYMENT_FLAG = 'EXTENSION_ORG_DEPLOYMENT_MODES_ENABLED';
 
 export const DEPLOYMENT_MODES = ['default_off', 'default_on', 'required'] as const;
 export type DeploymentMode = typeof DEPLOYMENT_MODES[number];
@@ -77,8 +71,4 @@ export function resolveDeploymentMode(
 ): DeploymentMode {
     if (groupOverrides.length > 0) return groupOverrides.reduce(strongerMode, DEFAULT_DEPLOYMENT_MODE);
     return itemDefault ?? DEFAULT_DEPLOYMENT_MODE;
-}
-
-export function extensionOrgDeploymentModesEnabled(): boolean {
-    return getConfig().extensionOrgDeploymentModesEnabled;
 }

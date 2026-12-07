@@ -22,15 +22,12 @@ const CATALOG_SELECT_CLS =
 /** 관리자가 등록한 확장 원본의 플러그인 목록 — 설치는 내 계정으로 원본을 다시 읽는다 */
 export function CatalogBrowser({
   catalog,
-  grouping,
   onCatalog,
   onReload,
   onInstall,
   query,
 }: {
   catalog: CatalogSource[];
-  /** 다중 플러그인 원본 묶음(opt-in) */
-  grouping: boolean;
   onCatalog: Dispatch<SetStateAction<CatalogSource[]>>;
   /** 원본을 등록·동기화했다 — 목록을 새로 읽는다 */
   onReload: () => void;
@@ -72,7 +69,7 @@ export function CatalogBrowser({
     : sourceScoped;
   const searchQuery = query.trim().toLowerCase();
   // 묶음 화면 — 플러그인 여럿인 원본은 카드 한 줄로, 평면 목록에서는 뺀다(카드를 누르면 원본 선택으로 들어간다)
-  const groupedView = isGroupedCatalogView(grouping, catalogSource || catalogCategory, searchQuery);
+  const groupedView = isGroupedCatalogView(catalogSource || catalogCategory, searchQuery);
   const groupCards = groupedView ? catalogGroups(catalog) : [];
   const groupedIds = new Set(groupCards.map((g) => g.id));
   const catalogFilteredAll = searchQuery
@@ -276,7 +273,7 @@ export function CatalogBrowser({
                         {p.name}
                         {p.version && <span className="ml-1.5 font-mono text-xs text-muted">v{p.version}</span>}
                         <GalleryItemBadges catalogId={e.srcId} pluginName={p.name} />
-                        {grouping && p.hasMcp && (
+                        {p.hasMcp && (
                           <span className="ml-1.5 rounded border border-border px-1.5 py-0.5 font-mono text-xs text-muted">MCP</span>
                         )}
                         {!catalogSource && (

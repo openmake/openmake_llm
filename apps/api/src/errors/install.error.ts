@@ -11,7 +11,6 @@ import { AppError } from '../utils/error-handler';
 const INSTALL_ERROR_STATUS: Readonly<Record<string, number>> = {
     LOCAL_SOURCE_ADMIN_ONLY: 403,
     EXTENSION_INGEST_DISABLED: 403,
-    OCI_INSTALL_DISABLED: 403,
     TEMPLATE_NOT_ALLOWED: 403,
     TEMPLATE_NOT_FOUND: 404,
     REPO_NOT_FOUND: 404,

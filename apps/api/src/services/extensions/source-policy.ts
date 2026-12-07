@@ -3,7 +3,7 @@
  *
  * 규칙(구조화 원본 객체, config/extension-source-policy.ts 스키마):
  *   github {repo:'owner/repo'|'owner/*', ref?, path?} · git {url, ref?, path?} · archive {url} · hostPattern {pattern}
- *   · catalog {id} · internal · local · oci {registry, repository?}(P8 — EXTENSION_OCI_INSTALL_ENABLED 일 때만 원본이 생긴다)
+ *   · catalog {id} · internal · local · oci {registry, repository?}(P8)
  *
  * 원본 식별 — 실제로 내려받는 곳 기준(설치 엔진과 같은 판정 순서): `.zip` URL·`internal://`·`local://` 은 비-git,
  * 나머지는 parseGitUrl 이 뽑은 GitHub `owner/repo`(fetcher 가 GitHub API 로 그 저장소를 받는다). GitHub 저장소 id 는
@@ -37,7 +37,7 @@ import { parseGitUrl } from '../../schemas/git-ingest.schema';
 import { isArchiveUrl } from '../../agents/git-ingest/archive-fetcher';
 import { isInternalBundleUrl } from '../../agents/git-ingest/internal-bundle-fetcher';
 import { isLocalSourceUrl } from '../../agents/git-ingest/local-directory-fetcher';
-import { isEnabledOciSourceUrl, normalizeOciRegistry, parseOciReference } from '../../agents/git-ingest/oci-reference';
+import { hasOciScheme, normalizeOciRegistry, parseOciReference } from '../../agents/git-ingest/oci-reference';
 import { createLogger } from '../../utils/logger';
 import { MCP_REGISTRY_SERVER_URL, PACKAGE_ENDPOINTS } from '../../config/install-source';
 import {
@@ -126,8 +126,8 @@ export function describeExtensionSource(rawUrl: string, opts: { ref?: string | n
     const path = opts.path?.replace(/^\/+|\/+$/g, '') || undefined;
     const schemed = FILELESS_SCHEMES.some((f) => url.startsWith(f.scheme));
     if (schemed) return describeFileless(url);
-    // OCI(opt-in) — git 파서보다 먼저(경로에 github.com/ 이 든 OCI 참조가 GitHub 원본으로 오인되지 않게). 문법 밖이면 null
-    if (isEnabledOciSourceUrl(url)) {
+    // OCI — git 파서보다 먼저(경로에 github.com/ 이 든 OCI 참조가 GitHub 원본으로 오인되지 않게). 문법 밖이면 null
+    if (hasOciScheme(url)) {
         const o = parseOciReference(url);
         if (!o) return null;
         return { kind: 'oci', registry: o.registry, host: o.registry.replace(/:\d+$/, ''), repository: o.repository, url: `oci://${o.registry}/${o.repository}` };

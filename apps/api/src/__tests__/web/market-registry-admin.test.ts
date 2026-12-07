@@ -42,20 +42,14 @@ describe('MCP Registry 관리자 화면 배선', () => {
     });
 });
 
-describe('빠른 작업(opt-in EXT_MARKET_REGISTRY_QUICK_ACTIONS) — 상태 응답의 quickActions 로만 켠다', () => {
-    const { quickActionsEnabled } = require('../../../../web/addons/extension-marketplace/pages/registry-view') as {
-        quickActionsEnabled: (s: unknown) => boolean;
-    };
-    it.each([[null, false], [{}, false], [{ quickActions: 'true' }, false], [{ quickActions: true }, true]])('%j → %s', (s, want) => {
-        expect(quickActionsEnabled(s)).toBe(want);
-    });
-    it('승인+올리기 버튼·검색 버튼·입력 중 검색은 quick 아래에만 있다(꺼져 있으면 종전 화면)', () => {
+describe('빠른 작업 — 승인+올리기 한 번에, 입력 중 검색(늘 켜짐)', () => {
+    it('승인+올리기 버튼·검색 버튼·입력 중 검색이 조건 없이 있다', () => {
         const src = read('addons/extension-marketplace/pages/admin-mcp-registry-page.tsx');
-        expect(src).toContain('{quick && entry.curation !== "approved" && !tomb && !entry.promotedCatalogId && (');
+        expect(src).toContain('{entry.curation !== "approved" && !tomb && !entry.promotedCatalogId && (');
         expect(src).toContain('/entries/approve-promote');
-        expect(src).toContain('if (!quick || draft === search) return;');
-        expect(src).toContain('{quick && (');
-        expect(src).toContain('placeholder={t(quick ? "searchPlaceholderLive" : "searchPlaceholder")}');
+        expect(src).toContain('if (draft === search) return;');
+        expect(src).toContain('placeholder={t("searchPlaceholderLive")}');
+        expect(src).not.toMatch(/\bquick\b/);
         expect(src).toContain('<Td className="whitespace-nowrap">');
     });
     it('번역 키 5개가 5개 언어에 있다', () => {

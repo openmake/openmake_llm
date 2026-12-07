@@ -17,7 +17,6 @@ import {
     activeOrgFor, catalogSourceStore, createSharedInstallPlan, galleryDeploymentModes, isShareableExtension,
     memberOrgIds, requestUserId, toPublicExtension, userExtensionStore,
 } from '../../runtime-ports/extension-sharing';
-import { extensionGalleryGroupSourcesEnabled } from '../../config/extension-naming';
 import { createLogger } from '../../utils/logger';
 import { success, internalError, unauthorized, notFound, badRequest } from '../../utils/api-response';
 import { asyncHandler } from '../../utils/error-handler';
@@ -45,8 +44,8 @@ export function createGalleryRouter(): Router {
             const modes = await galleryDeploymentModes(userId);
             const extensions = rows.map((r) => {
                 const item = { ...toPublicExtension(r), owned: r.user_id === userId };
-                // 조직 배포 모드(§8-1, opt-in) — 활성 조직 공개 항목에만 이 멤버의 적용 모드. 꺼져 있으면 필드 없음(종전)
-                const mode = modes?.get(r.id);
+                // 조직 배포 모드(§8-1) — 활성 조직 공개 항목에만 이 멤버의 적용 모드
+                const mode = modes.get(r.id);
                 return mode ? { ...item, deployment_mode: mode } : item;
             });
             // admin 큐레이션 카탈로그 (enabled 소스만) — 실패해도 갤러리 자체는 응답 (fail-open)
@@ -59,11 +58,8 @@ export function createGalleryRouter(): Router {
             } catch (err) {
                 log.warn('catalog 조회 실패 (갤러리는 계속):', err);
             }
-            // 다중 플러그인 원본 묶음(opt-in, 2026-11-28) — 켜져 있을 때만 필드를 싣는다(웹이 원본별 카드로 묶는다)
-            res.json(success({
-                extensions, catalog,
-                ...(extensionGalleryGroupSourcesEnabled() ? { groupSources: true } : {}),
-            }));
+            // 다중 플러그인 원본 묶음(2026-11-28) — 늘 켜져 있다. 응답 모양을 지키려고 필드는 그대로 싣는다(웹은 읽지 않는다)
+            res.json(success({ extensions, catalog, groupSources: true }));
         } catch (err) {
             log.error('gallery 실패:', err);
             res.status(500).json(internalError('갤러리 조회 실패'));
