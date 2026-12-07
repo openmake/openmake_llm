@@ -2,7 +2,7 @@
 
 /**
  * /admin/organizations — 조직 관리 콘솔 (F22 Phase E-1).
- * 조직 CRUD·멤버 역할·조직 정책(129)·확장 배포 모드·그룹(208·209, opt-in)·변경 이력(130)·운영 구성 내보내기/가져오기.
+ * 조직 CRUD·멤버 역할·조직 정책(129)·확장 배포 모드·그룹(208·209)·변경 이력(130)·운영 구성 내보내기/가져오기.
  * REST: /api/admin/organizations*, /api/admin/config/{export,import}. fetch 직접 호출 금지 — ApiClient 경유.
  */
 import { useCallback, useEffect, useState } from "react";
@@ -138,7 +138,7 @@ function PolicyEditor({ orgId, policies, onChanged }: { orgId: string; policies:
   );
 }
 
-function OrgDetail({ org, users, onChanged, deploymentEnabled }: { org: Org; users: AdminUser[]; onChanged: () => void; deploymentEnabled: boolean }) {
+function OrgDetail({ org, users, onChanged }: { org: Org; users: AdminUser[]; onChanged: () => void }) {
   const deploy = useTranslations("orgExtensionDeployments");
   const t = useTranslations("adminOrganizations");
   const [members, setMembers] = useState<Member[]>([]);
@@ -228,9 +228,7 @@ function OrgDetail({ org, users, onChanged, deploymentEnabled }: { org: Org; use
         <PolicyEditor orgId={org.id} policies={policies} onChanged={() => void load()} />
       </div>
 
-      {deploymentEnabled && (
-        <Link as={NextLink} href={`/organizations/${encodeURIComponent(org.id)}/extensions`} hasUnderline>{deploy("manage")}</Link>
-      )}
+      <Link as={NextLink} href={`/organizations/${encodeURIComponent(org.id)}/extensions`} hasUnderline>{deploy("manage")}</Link>
 
       <div>
         <p className="mb-2 flex items-center gap-1.5 text-xs font-medium text-fg"><History className="h-3.5 w-3.5" /> {t("history")}</p>
@@ -252,7 +250,6 @@ function OrgDetail({ org, users, onChanged, deploymentEnabled }: { org: Org; use
 export default function AdminOrganizationsPage() {
   const t = useTranslations("adminOrganizations");
   const [orgs, setOrgs] = useState<Org[]>([]);
-  const [deploymentEnabled, setDeploymentEnabled] = useState(false);
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [name, setName] = useState("");
@@ -262,11 +259,10 @@ export default function AdminOrganizationsPage() {
   const load = useCallback(async () => {
     try {
       const [o, u] = await Promise.all([
-        ApiClient.get<ApiSuccess<{ organizations: Org[]; extensionDeploymentsEnabled?: boolean }>>("/api/admin/organizations"),
+        ApiClient.get<ApiSuccess<{ organizations: Org[] }>>("/api/admin/organizations"),
         ApiClient.get<{ data?: { users?: AdminUser[] }; users?: AdminUser[] }>("/api/admin/users?limit=500"),
       ]);
       setOrgs(o?.data?.organizations ?? []);
-      setDeploymentEnabled(o?.data?.extensionDeploymentsEnabled === true);
       setUsers(u?.data?.users ?? u?.users ?? []);
     } catch (e) { setError(e instanceof Error ? e.message : t("loadError")); }
   }, [t]);
@@ -312,7 +308,7 @@ export default function AdminOrganizationsPage() {
                         </button>
                         <Button size="sm" variant="ghost" aria-label={t("delete")} onClick={() => void remove(org)}><Trash2 className="h-3.5 w-3.5 text-danger" /></Button>
                       </div>
-                      {selected === org.id && <div className="mt-3 border-t border-line pt-3"><OrgDetail org={org} users={users} deploymentEnabled={deploymentEnabled} onChanged={() => void load()} /></div>}
+                      {selected === org.id && <div className="mt-3 border-t border-line pt-3"><OrgDetail org={org} users={users} onChanged={() => void load()} /></div>}
                     </div>
                   ))}
                 </div>

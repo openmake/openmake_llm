@@ -16,21 +16,19 @@ import { ApiClient } from "@/lib/api-client";
 import { useAppStore } from "@/lib/store";
 import { syncAuthFromServer } from "@/lib/auth-sync";
 
-type OrgsResponse = ApiSuccess<{ organizations: OrgMembership[]; activeOrgId: string | null; extensionDeploymentsEnabled?: boolean }>;
+type OrgsResponse = ApiSuccess<{ organizations: OrgMembership[]; activeOrgId: string | null }>;
 
 export function OrganizationSection() {
   const t = useTranslations("settings.organization");
   const deploy = useTranslations("orgExtensionDeployments");
   const activeOrgId = useAppStore((s) => s.auth.currentUser?.activeOrgId ?? null);
   const [orgs, setOrgs] = useState<OrgMembership[] | null>(null);
-  const [deploymentEnabled, setDeploymentEnabled] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
     try {
       const r = await ApiClient.get<OrgsResponse>("/api/users/me/organizations");
       setOrgs(r?.data?.organizations ?? []);
-      setDeploymentEnabled(r?.data?.extensionDeploymentsEnabled === true);
     } catch {
       setOrgs([]);
     }
@@ -40,7 +38,7 @@ export function OrganizationSection() {
   if (!orgs || orgs.length === 0) return null;
 
   const activeMembership = orgs.find((o) => o.orgId === activeOrgId);
-  const canManage = deploymentEnabled && (activeMembership?.role === "owner" || activeMembership?.role === "admin");
+  const canManage = activeMembership?.role === "owner" || activeMembership?.role === "admin";
 
   const roleLabel = (role: OrgMembership["role"]) =>
     role === "owner" ? t("roleOwner") : role === "admin" ? t("roleAdmin") : t("roleMember");

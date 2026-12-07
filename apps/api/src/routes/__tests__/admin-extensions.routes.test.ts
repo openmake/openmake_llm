@@ -1,5 +1,5 @@
 /**
- * 관리자 확장 현황 라우트(M3) — 관리자 전용·플래그 OFF 404·필터/커서 전달 고정.
+ * 관리자 확장 현황 라우트(M3) — 관리자 전용·status 는 늘 enabled:true·필터/커서 전달 고정.
  */
 const listExtensionInventory = jest.fn();
 const previewExtensionSourcePolicy = jest.fn();
@@ -25,28 +25,18 @@ import request from 'supertest';
 import { adminExtensionsRouter } from '../admin-extensions.routes';
 import { errorHandler } from '../../utils/error-handler';
 import { encodeInventoryCursor } from '../../data/repositories/extension-inventory-repository';
-import { resetConfig } from '../../config/env';
 
 const app = express();
 app.use(express.json());
 app.use('/api/admin', adminExtensionsRouter);
 app.use(errorHandler);
 
-const KEY = 'EXTENSION_ADMIN_INVENTORY_ENABLED';
-const ORIGINAL = process.env[KEY];
-/** 플래그는 getConfig 캐시를 거친다 — env 를 바꾼 뒤 캐시를 비운다 */
-function setFlag(v: string | undefined): void {
-    if (v === undefined) delete process.env[KEY]; else process.env[KEY] = v;
-    resetConfig();
-}
 afterEach(() => {
-    setFlag(ORIGINAL);
     jest.clearAllMocks();
 });
 
 describe('GET /api/admin/extensions/*', () => {
     it('관리자가 아니면 403 — 타인 설치 정보를 보지 못한다', async () => {
-        setFlag('true');
         for (const p of ['status', 'inventory', 'policy-preview']) {
             const res = await request(app).get(`/api/admin/extensions/${p}`).set('x-test-role', 'user');
             expect(res.status).toBe(403);
@@ -55,19 +45,13 @@ describe('GET /api/admin/extensions/*', () => {
         expect(previewExtensionSourcePolicy).not.toHaveBeenCalled();
     });
 
-    it('플래그 OFF(기본) — status 는 enabled:false, 현황·미리보기는 404', async () => {
-        setFlag(undefined);
+    it('status 는 늘 enabled:true(응답 모양 유지)', async () => {
         const st = await request(app).get('/api/admin/extensions/status').set('x-test-role', 'admin');
         expect(st.status).toBe(200);
-        expect(st.body.data).toEqual({ enabled: false });
-        expect((await request(app).get('/api/admin/extensions/inventory').set('x-test-role', 'admin')).status).toBe(404);
-        expect((await request(app).get('/api/admin/extensions/policy-preview').set('x-test-role', 'admin')).status).toBe(404);
-        expect(listExtensionInventory).not.toHaveBeenCalled();
-        expect(previewExtensionSourcePolicy).not.toHaveBeenCalled();
+        expect(st.body.data).toEqual({ enabled: true });
     });
 
-    it('플래그 ON — 필터·커서·limit 을 서비스에 넘긴다', async () => {
-        setFlag('true');
+    it('필터·커서·limit 을 서비스에 넘긴다', async () => {
         listExtensionInventory.mockResolvedValue({ items: [], nextCursor: null, sources: [] });
         const cursor = encodeInventoryCursor({ createdAt: '2026-11-27T00:00:00.000Z', id: 'user-ext-1' });
         const res = await request(app)
@@ -83,14 +67,12 @@ describe('GET /api/admin/extensions/*', () => {
     });
 
     it('깨진 커서 400, 범위 밖 limit 400', async () => {
-        setFlag('true');
         expect((await request(app).get('/api/admin/extensions/inventory?cursor=%%%').set('x-test-role', 'admin')).status).toBe(400);
         expect((await request(app).get('/api/admin/extensions/inventory?limit=1000').set('x-test-role', 'admin')).status).toBe(400);
         expect(listExtensionInventory).not.toHaveBeenCalled();
     });
 
-    it('플래그 ON — 미리보기 결과를 그대로 돌려준다', async () => {
-        setFlag('true');
+    it('미리보기 결과를 그대로 돌려준다', async () => {
         previewExtensionSourcePolicy.mockResolvedValue({ enforced: false, arbitraryUrlInstall: 'allow', checked: 1, blocked: [], truncated: false });
         const res = await request(app).get('/api/admin/extensions/policy-preview').set('x-test-role', 'admin');
         expect(res.status).toBe(200);

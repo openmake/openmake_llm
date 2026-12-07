@@ -11,7 +11,7 @@
  *   PUT    /:id/groups/:groupId/members/:userId                    — 조직 멤버만(아니면 400)
  *   DELETE /:id/groups/:groupId/members/:userId
  *
- * 판정 순서: 플래그(EXTENSION_ORG_DEPLOYMENT_MODES_ENABLED, 꺼짐 = 404 — 라우트가 없는 것과 같다) → 조직 존재(404) →
+ * 판정 순서: 조직 존재(404) →
  * 권한(security/authorize `org_extension_deployment` — 조직 owner/admin·시스템 admin, 그 외 403) →
  * 대상 소속(다른 조직의 항목·그룹 = 403, 없음 = 404).
  * 저장 뒤 그 조직 멤버의 조정을 fire-and-forget 으로 돌린다(다음 tick 도 다시 맞춘다).
@@ -30,11 +30,7 @@ import { ExtensionOrgDeploymentRepository } from '../data/repositories/extension
 import { membershipsFor } from '../services/org/membership-cache';
 import { assertCanAccess } from '../security/authorize';
 import type { ResourceAction } from '../config/resource-policy';
-import {
-    DEPLOYMENT_MODES,
-    EXTENSION_ORG_DEPLOYMENT_LIMITS,
-    extensionOrgDeploymentModesEnabled,
-} from '../config/extension-org-deployment';
+import { DEPLOYMENT_MODES, EXTENSION_ORG_DEPLOYMENT_LIMITS } from '../config/extension-org-deployment';
 import { triggerOrgReconcile } from '../services/extensions/org-deployment';
 import { getAuditService } from '../services/AuditService';
 import { createLogger } from '../utils/logger';
@@ -48,9 +44,8 @@ const groupNameSchema = z.object({ name: z.string().trim().min(1).max(EXTENSION_
 const orgRepo = () => new OrganizationRepository(getPool());
 const repo = () => new ExtensionOrgDeploymentRepository(getPool());
 
-/** 플래그 → 조직 존재 → 권한. 통과한 조직을 반환한다. */
+/** 조직 존재 → 권한. 통과한 조직을 반환한다. */
 async function gate(req: Request, res: Response, action: ResourceAction): Promise<Organization | null> {
-    if (!extensionOrgDeploymentModesEnabled()) { res.status(404).json(notFound('조직 확장 배포 모드가 꺼져 있습니다')); return null; }
     const orgId = req.params.id;
     const org = await orgRepo().get(orgId);
     if (!org) { res.status(404).json(notFound('조직을 찾을 수 없습니다.')); return null; }

@@ -2,11 +2,9 @@
  * 조직 확장 배포 모드 해석 규칙(§8-1) — 그룹 덮어쓰기 > 항목 기본값, 여러 그룹이면 가장 강한 값.
  * 규칙은 config/extension-org-deployment `resolveDeploymentMode` 한 곳이다 — 바꾸면 여기가 먼저 깨진다.
  */
-import { resetConfig } from '../env';
 import {
     DEPLOYMENT_MODES,
     DEPLOYMENT_MODE_STRENGTH,
-    extensionOrgDeploymentModesEnabled,
     isDeploymentMode,
     resolveDeploymentMode,
 } from '../extension-org-deployment';
@@ -42,22 +40,5 @@ describe('resolveDeploymentMode', () => {
         expect(isDeploymentMode('required')).toBe(true);
         expect(isDeploymentMode('on')).toBe(false);
         expect(isDeploymentMode(null)).toBe(false);
-    });
-});
-
-describe('EXTENSION_ORG_DEPLOYMENT_MODES_ENABLED', () => {
-    const original = process.env.EXTENSION_ORG_DEPLOYMENT_MODES_ENABLED;
-    afterEach(() => {
-        if (original === undefined) delete process.env.EXTENSION_ORG_DEPLOYMENT_MODES_ENABLED;
-        else process.env.EXTENSION_ORG_DEPLOYMENT_MODES_ENABLED = original;
-        resetConfig();
-    });
-    test('기본 OFF, "true" 만 켠다', () => {
-        delete process.env.EXTENSION_ORG_DEPLOYMENT_MODES_ENABLED; resetConfig();
-        expect(extensionOrgDeploymentModesEnabled()).toBe(false);
-        process.env.EXTENSION_ORG_DEPLOYMENT_MODES_ENABLED = '1'; resetConfig();
-        expect(extensionOrgDeploymentModesEnabled()).toBe(false);
-        process.env.EXTENSION_ORG_DEPLOYMENT_MODES_ENABLED = 'true'; resetConfig();
-        expect(extensionOrgDeploymentModesEnabled()).toBe(true);
     });
 });

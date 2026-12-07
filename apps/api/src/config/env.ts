@@ -88,20 +88,6 @@ export interface EnvConfig {
     browserSitePolicy: string;
     /** 확장 원본 정책(M2) 강제 — 기본 true(false = 검사 없음). config/extension-source-policy 가 읽는다 */
     extensionSourcePolicyEnforced: boolean;
-    /** OCI 레지스트리 확장 설치(P8) — config/extension-oci(기본 OFF) */
-    extensionOciInstallEnabled: boolean;
-    /** 조직 소유 확장 설치(P8, 212) — config/extension-org-owned(기본 OFF) */
-    extensionOrgOwnedInstallEnabled: boolean;
-    /** 승인 대기 확장 Custom Agent 의 출처 표시(P8) — config/extension-agent-provenance (기본 OFF) */
-    extensionAgentBundleProvenance: boolean;
-    /** 확장 번들 원격 MCP 관리 등록(P8) — config/extension-remote-mcp (기본 OFF) */
-    extensionRemoteMcpEnabled: boolean;
-    /** 조직 확장 배포 모드(§8-1) — 항목별 default_off/default_on/required + 그룹 덮어쓰기 + 자동 설치 조정(기본 OFF) */
-    extensionOrgDeploymentModesEnabled: boolean;
-    /** 관리자 확장 현황(M3) — 현황·정책 미리보기 라우트와 /admin/extensions 화면(기본 OFF) */
-    extensionAdminInventoryEnabled: boolean;
-    /** `GET /api/addons` 가 모든 add-on 의 켜짐을 라우트 게이트와 같은 판정(env × DB 상태 × 프로세스 준비)으로 답한다(opt-in, config/addon-list-state) */
-    addonListReflectDbState: boolean;
     /** 'allow'(기본) · 'catalog-only' — 강제 ON 일 때만 의미 */
     extensionArbitraryUrlInstall: 'allow' | 'catalog-only';
     /** 전역 확장 원본 규칙 원문(JSON {allow?,deny?}) — 빈 값 = 전역 층 없음 */
@@ -114,8 +100,6 @@ export interface EnvConfig {
     extensionCatalogAutoSyncEnabled: boolean;
     /** 주기 동기화 간격(ms) — 기본 6시간 */
     extensionCatalogSyncIntervalMs: number;
-    /** 확장 카탈로그 정적 색인(index.json) 우선 동기화(M6) — 기본 false(종전 방식) */
-    extensionCatalogIndexEnabled: boolean;
     /** vLLM `--reasoning-parser` 미설정 환경 등에서 extra_body.reasoning_effort 거절 방지 토글. */
     llmEnableReasoningEffort: boolean;
     /** thinking 요약 헤드라인 생성 토글 (기본 true — 'summary' role 모델 1회 호출). */
@@ -294,20 +278,12 @@ export function loadConfig(): EnvConfig {
         EXTERNAL_MODEL_POLICY: env('EXTERNAL_MODEL_POLICY'),
         BROWSER_SITE_POLICY: env('BROWSER_SITE_POLICY'),
         EXTENSION_SOURCE_POLICY_ENFORCED: env('EXTENSION_SOURCE_POLICY_ENFORCED'),
-        EXTENSION_OCI_INSTALL_ENABLED: env('EXTENSION_OCI_INSTALL_ENABLED'),
-        EXTENSION_ORG_OWNED_INSTALL_ENABLED: env('EXTENSION_ORG_OWNED_INSTALL_ENABLED'),
-        EXTENSION_AGENT_BUNDLE_PROVENANCE: env('EXTENSION_AGENT_BUNDLE_PROVENANCE'),
-        EXTENSION_ORG_DEPLOYMENT_MODES_ENABLED: env('EXTENSION_ORG_DEPLOYMENT_MODES_ENABLED'),
-        EXTENSION_ADMIN_INVENTORY_ENABLED: env('EXTENSION_ADMIN_INVENTORY_ENABLED'),
-        EXTENSION_REMOTE_MCP_ENABLED: env('EXTENSION_REMOTE_MCP_ENABLED'),
-        ADDON_LIST_REFLECT_DB_STATE: env('ADDON_LIST_REFLECT_DB_STATE'),
         EXTENSION_ARBITRARY_URL_INSTALL: env('EXTENSION_ARBITRARY_URL_INSTALL'),
         EXTENSION_SOURCE_POLICY: env('EXTENSION_SOURCE_POLICY'),
         EXTENSION_MCP_SERVER_POLICY_ENFORCED: env('EXTENSION_MCP_SERVER_POLICY_ENFORCED'),
         EXTENSION_MCP_SERVER_POLICY: env('EXTENSION_MCP_SERVER_POLICY'),
         EXTENSION_CATALOG_AUTO_SYNC_ENABLED: env('EXTENSION_CATALOG_AUTO_SYNC_ENABLED'),
         EXTENSION_CATALOG_SYNC_INTERVAL_MS: env('EXTENSION_CATALOG_SYNC_INTERVAL_MS'),
-        EXTENSION_CATALOG_INDEX_ENABLED: env('EXTENSION_CATALOG_INDEX_ENABLED'),
         LLM_ENABLE_REASONING_EFFORT: env('LLM_ENABLE_REASONING_EFFORT'),
         THINKING_SUMMARY_ENABLED: env('THINKING_SUMMARY_ENABLED'),
         TAIL_ROUTING_SHADOW_ENABLED: env('TAIL_ROUTING_SHADOW_ENABLED'),
@@ -436,13 +412,6 @@ export function loadConfig(): EnvConfig {
         browserSitePolicy: parsed.BROWSER_SITE_POLICY ?? DEFAULT_CONFIG.browserSitePolicy,
         // 확장 원본 정책(M2) — 알 수 없는 값은 기본값(종전 동작). 부팅을 막지 않게 스키마는 문자열로 받는다
         extensionSourcePolicyEnforced: parsed.EXTENSION_SOURCE_POLICY_ENFORCED === undefined ? DEFAULT_CONFIG.extensionSourcePolicyEnforced : parsed.EXTENSION_SOURCE_POLICY_ENFORCED !== 'false',
-        extensionOciInstallEnabled: parsed.EXTENSION_OCI_INSTALL_ENABLED === undefined ? DEFAULT_CONFIG.extensionOciInstallEnabled : parsed.EXTENSION_OCI_INSTALL_ENABLED === 'true',
-        extensionOrgOwnedInstallEnabled: parsed.EXTENSION_ORG_OWNED_INSTALL_ENABLED === undefined ? DEFAULT_CONFIG.extensionOrgOwnedInstallEnabled : parsed.EXTENSION_ORG_OWNED_INSTALL_ENABLED === 'true',
-        extensionAgentBundleProvenance: parsed.EXTENSION_AGENT_BUNDLE_PROVENANCE === undefined ? DEFAULT_CONFIG.extensionAgentBundleProvenance : parsed.EXTENSION_AGENT_BUNDLE_PROVENANCE === 'true',
-        extensionRemoteMcpEnabled: parsed.EXTENSION_REMOTE_MCP_ENABLED === undefined ? DEFAULT_CONFIG.extensionRemoteMcpEnabled : parsed.EXTENSION_REMOTE_MCP_ENABLED === 'true',
-        extensionOrgDeploymentModesEnabled: parsed.EXTENSION_ORG_DEPLOYMENT_MODES_ENABLED === 'true',
-        extensionAdminInventoryEnabled: parsed.EXTENSION_ADMIN_INVENTORY_ENABLED === undefined ? DEFAULT_CONFIG.extensionAdminInventoryEnabled : parsed.EXTENSION_ADMIN_INVENTORY_ENABLED === 'true',
-        addonListReflectDbState: parsed.ADDON_LIST_REFLECT_DB_STATE === undefined ? DEFAULT_CONFIG.addonListReflectDbState : parsed.ADDON_LIST_REFLECT_DB_STATE === 'true',
         extensionArbitraryUrlInstall: parsed.EXTENSION_ARBITRARY_URL_INSTALL === 'catalog-only' ? 'catalog-only' : DEFAULT_CONFIG.extensionArbitraryUrlInstall,
         extensionSourcePolicy: parsed.EXTENSION_SOURCE_POLICY ?? DEFAULT_CONFIG.extensionSourcePolicy,
         // 확장 MCP 서버 정책(§8-3) — 기본 켜짐, 'false' 로만 끈다
@@ -450,8 +419,6 @@ export function loadConfig(): EnvConfig {
         extensionMcpServerPolicy: parsed.EXTENSION_MCP_SERVER_POLICY ?? DEFAULT_CONFIG.extensionMcpServerPolicy,
         // 확장 카탈로그 주기 동기화(M4) — 'true' 만 켠다, 간격은 양의 정수만(그 외 기본값)
         extensionCatalogAutoSyncEnabled: parsed.EXTENSION_CATALOG_AUTO_SYNC_ENABLED === 'true',
-        // 확장 카탈로그 정적 색인 우선 동기화(M6) — 'true' 만 켠다
-        extensionCatalogIndexEnabled: parsed.EXTENSION_CATALOG_INDEX_ENABLED === 'true',
         extensionCatalogSyncIntervalMs: /^\d+$/.test(parsed.EXTENSION_CATALOG_SYNC_INTERVAL_MS ?? '') && Number(parsed.EXTENSION_CATALOG_SYNC_INTERVAL_MS) > 0
             ? Number(parsed.EXTENSION_CATALOG_SYNC_INTERVAL_MS)
             : DEFAULT_CONFIG.extensionCatalogSyncIntervalMs,

@@ -8,7 +8,7 @@ import { NextIntlClientProvider } from 'next-intl';
 import messages from '../../apps/web/messages/ko.json';
 import { McpDrafts } from '../../apps/web/addons/mcp-runtime/components/mcp-drafts';
 
-// 확장 번들 원격 MCP 관리 등록(EXTENSION_REMOTE_MCP_ENABLED) — 승인 카드가 고정 URL·로그인 안내를 보이고,
+// 확장 번들 원격 MCP 관리 등록 — 승인 카드가 고정 URL·로그인 안내를 보이고,
 // 서버가 로그인을 요구했을 때만(승인 응답의 oauthRequired) OAuth 시작으로 잇는다(이미 로그인돼 있으면 바로 연결).
 const remoteDraft = {
   id: 'd-1', name: 'ext-cloud', status: 'draft', transport_type: 'streamable-http', url: 'https://mcp.example.com/mcp',

@@ -1,13 +1,11 @@
 /**
  * 조직 확장 배포 모드·그룹 라우트(§8-1) — 무DB.
- *  - 플래그 OFF 면 모든 라우트 404(저장소 미호출)
  *  - 조직 owner/admin·시스템 admin 만, 일반 멤버·비멤버 403
  *  - 다른 조직의 항목·그룹 조작 403, 없는 항목 404
  *  - 저장 뒤 감사 기록·조직 조정 트리거
  */
 import express, { type Request, type Response, type NextFunction } from 'express';
 import request from 'supertest';
-import { resetConfig } from '../config/env';
 
 jest.mock('../auth/middleware', () => ({
     requireAuth: (req: Request & { user?: object }, _res: Response, next: NextFunction) => {
@@ -54,10 +52,6 @@ jest.mock('../services/extensions/org-deployment', () => ({ triggerOrgReconcile:
 import { organizationExtensionDeploymentsRouter } from '../routes/organization-extension-deployments.routes';
 import { errorHandler } from '../utils/error-handler';
 
-const FLAG = 'EXTENSION_ORG_DEPLOYMENT_MODES_ENABLED';
-const ORIGINAL = process.env[FLAG];
-function setFlag(on: boolean) { if (on) process.env[FLAG] = 'true'; else delete process.env[FLAG]; resetConfig(); }
-
 function app() {
     const a = express();
     a.use(express.json());
@@ -68,32 +62,12 @@ function app() {
 
 beforeEach(() => {
     jest.clearAllMocks();
-    setFlag(true);
     mockOrgGet.mockImplementation(async (id: string) => (id === 'o1' || id === 'o2' ? { id } : null));
     repo.getItemScope.mockImplementation(async (id: string) =>
         id === 'e1' ? { org_id: 'o1', visibility: 'organization', status: 'active' }
             : id === 'e-other' ? { org_id: 'o2', visibility: 'organization', status: 'active' }
                 : id === 'e-private' ? { org_id: null, visibility: 'private', status: 'active' } : null);
     repo.getGroupOrg.mockImplementation(async (id: string) => (id === 'g1' ? 'o1' : id === 'g-other' ? 'o2' : null));
-});
-afterAll(() => { if (ORIGINAL === undefined) delete process.env[FLAG]; else process.env[FLAG] = ORIGINAL; resetConfig(); });
-
-describe('플래그 OFF', () => {
-    test.each([
-        ['get', '/api/organizations/o1/extension-deployments'],
-        ['put', '/api/organizations/o1/extension-deployments/e1'],
-        ['put', '/api/organizations/o1/extension-deployments/e1/groups/g1'],
-        ['get', '/api/organizations/o1/groups'],
-        ['post', '/api/organizations/o1/groups'],
-        ['delete', '/api/organizations/o1/groups/g1'],
-        ['put', '/api/organizations/o1/groups/g1/members/u-member'],
-    ] as const)('%s %s → 404, 저장소 미호출', async (method, url) => {
-        setFlag(false);
-        const res = await request(app())[method](url).send({ mode: 'required', name: 'x' });
-        expect(res.status).toBe(404);
-        for (const fn of Object.values(repo)) expect(fn).not.toHaveBeenCalled();
-        expect(mockOrgGet).not.toHaveBeenCalled();
-    });
 });
 
 describe('권한', () => {

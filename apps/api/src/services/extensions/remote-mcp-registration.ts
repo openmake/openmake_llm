@@ -1,5 +1,5 @@
 /**
- * 확장 번들 원격 MCP 관리 등록(P8) — 설치·승인 두 지점이 같은 검사를 쓴다. 플래그는 config/extension-remote-mcp.
+ * 확장 번들 원격 MCP 관리 등록(P8) — 설치·승인 두 지점이 같은 검사를 쓴다. 코드는 config/extension-remote-mcp.
  *
  *  ① URL 검사(`checkRemoteMcpUrl`): https 만, SSRF 가드(`security/ssrf-guard` validateOutboundUrl)로 사설·루프백·
  *     링크로컬·메타데이터 주소를 막는다. 호스트 확인(DNS) 실패는 설치 때는 통과(경고 — 오프라인 설치)·승인 때는 거절.

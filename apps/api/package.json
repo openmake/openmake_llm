@@ -1,6 +1,6 @@
 {
     "name": "openmake-api",
-    "version": "1.163.2",
+    "version": "1.164.0",
     "description": "OpenMake API Server",
     "main": "dist/server.js",
     "scripts": {
@@ -75,7 +75,7 @@
         "pg": "^8.23.1",
         "turndown": "^7.2.5",
         "turndown-plugin-gfm": "^1.0.2",
-        "undici": "^8.14.0",
+        "undici": "^8.14.1",
         "uuid": "^14.0.3",
         "web-push": "^4.0.0",
         "winston": "^3.19.0",

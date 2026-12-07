@@ -1,21 +1,13 @@
 /**
  * @module config/extension-oci
- * @description OCI 레지스트리 확장 설치(마켓플레이스 계획 v3.5 P8) — 플래그·상한·허용 미디어 타입.
+ * @description OCI 레지스트리 확장 설치(마켓플레이스 계획 v3.5 P8) — 상한·허용 미디어 타입.
  *
- * `EXTENSION_OCI_INSTALL_ENABLED`(기본 OFF, system_settings 실시간) — 켜면 `oci://registry/repo:tag` 또는
- * `oci://registry/repo@sha256:<digest>` 를 확장 설치 원본으로 받는다(OCI Distribution API 직접 호출, 외부 바이너리 없음).
- * 꺼져 있으면 `oci://` 는 원본으로 인식되지 않아 종전처럼 `INVALID_GIT_URL` 로 거절된다(판정·원본 정책 모두 종전 그대로).
+ * `oci://registry/repo:tag` 또는 `oci://registry/repo@sha256:<digest>` 를 확장 설치 원본으로 받는다
+ * (OCI Distribution API 직접 호출, 외부 바이너리 없음).
  *
  * 태그는 설치 시점의 매니페스트 digest 로 고정해 `source_ref` 에 기록한다 — 업데이트 확인 = 같은 태그의 새 digest.
  * 레이어는 tar · tar+gzip 만(아래 화이트리스트), 해제 크기·파일 수·경로 탈출 방어는 ZIP 설치와 같은 함수(archive-fetcher).
  */
-import { getConfig } from './env';
-
-export const EXTENSION_OCI_INSTALL_FLAG = 'EXTENSION_OCI_INSTALL_ENABLED';
-
-export function extensionOciInstallEnabled(): boolean {
-    return getConfig().extensionOciInstallEnabled;
-}
 
 /** 원본 URL 스킴 */
 export const OCI_SOURCE_PREFIX = 'oci://';
