@@ -58,14 +58,14 @@
         "packages/*"
     ],
     "devDependencies": {
-        "@playwright/test": "^1.65.1",
+        "@playwright/test": "^1.65.2",
         "@types/node": "^26.6.11",
         "@types/nodemailer": "^8.0.2",
         "@types/supertest": "^7.2.1",
         "autocannon": "^9.0.0",
-        "concurrently": "^10.0.7",
+        "concurrently": "^10.1.0",
         "esbuild": "0.28.2",
-        "eslint": "^10.15.0",
+        "eslint": "^10.16.0",
         "jest": "^30.5.2",
         "marked": "15.0.12",
         "playwright": "^1.65.1",
