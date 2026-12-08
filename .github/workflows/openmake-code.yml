@@ -76,7 +76,7 @@ jobs:
 
       # omk-helper 를 Node 헬퍼와 같은 stdio 하네스로(PR-1.7 D-102). 하네스는 ws 패키지만 쓴다 — build:packages·esbuild 불필요.
       - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
       # npm 은 .npm-version 판으로 — 서버(omk env update)·설치기와 같은 판을 쓴다(node 에 딸린 판은 node 판마다 다르다).

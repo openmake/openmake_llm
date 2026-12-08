@@ -1,12 +1,11 @@
 /**
- * OCI 레지스트리 확장 설치(P8, opt-in EXTENSION_OCI_INSTALL_ENABLED) — 레지스트리 mock(네트워크 0).
- * 매니페스트·토큰 교환·digest 고정·상한·경로 탈출·SSRF·미디어 타입·OFF 무변경.
+ * OCI 레지스트리 확장 설치(P8) — 레지스트리 mock(네트워크 0).
+ * 매니페스트·토큰 교환·digest 고정·상한·경로 탈출·SSRF·미디어 타입.
  */
 import * as crypto from 'crypto';
 import * as zlib from 'zlib';
-import { resetConfig } from '../../../config/env';
 import { OciFetcher, parseAuthChallenge, applyLayerEntries, type OciFetchImpl } from '../oci-fetcher';
-import { parseOciReference, isEnabledOciSourceUrl } from '../oci-reference';
+import { parseOciReference } from '../oci-reference';
 import { readTar } from '../tar-reader';
 import { isNonGitSourceUrl } from '../internal-bundle-fetcher';
 import { makeNonGitFetcher } from '../non-git-fetcher';
@@ -101,13 +100,6 @@ function pluginLayer(extra: Array<{ name: string; body?: string; type?: string }
         ...extra.map((e) => ({ ...e, name: e.name })),
     ]));
 }
-
-const ORIGINAL = process.env.EXTENSION_OCI_INSTALL_ENABLED;
-function setFlag(v: string | undefined): void {
-    if (v === undefined) delete process.env.EXTENSION_OCI_INSTALL_ENABLED; else process.env.EXTENSION_OCI_INSTALL_ENABLED = v;
-    resetConfig();
-}
-afterAll(() => setFlag(ORIGINAL));
 
 describe('parseOciReference — 정규화·거절', () => {
     it('태그·digest·기본 latest·Docker Hub 별칭', () => {
@@ -277,26 +269,19 @@ describe('설치 원본으로 읽기', () => {
     });
     const service = (reg: () => Registry) => new InstallService({} as never, () => deps(reg));
     const actor = { userId: 'u1', isAdmin: false };
-    afterEach(() => { setFlag(undefined); jest.restoreAllMocks(); });
+    afterEach(() => { jest.restoreAllMocks(); });
 
-    it('꺼져 있으면(기본) 원본이 아니다 — 네트워크 0', async () => {
-        setFlag(undefined);
-        expect(isEnabledOciSourceUrl(URL_TAG)).toBe(false);
-        expect(isNonGitSourceUrl(URL_TAG)).toBe(false);
-        const reg = makeRegistry([{ data: pluginLayer(), mediaType: TGZ }]);
-        await expect(service(() => reg).resolve({ address: URL_TAG }, actor)).rejects.toMatchObject({ installCode: 'OCI_INSTALL_DISABLED', statusCode: 403 });
-        expect(reg.calls).toHaveLength(0);
+    it('oci:// 는 git 이 아닌 원본이다', () => {
+        expect(isNonGitSourceUrl(URL_TAG)).toBe(true);
     });
 
-    it('켜면 매니페스트 digest 를 고정 커밋으로 읽는다', async () => {
-        setFlag('true');
+    it('매니페스트 digest 를 고정 커밋으로 읽는다', async () => {
         const reg = makeRegistry([{ data: pluginLayer(), mediaType: TGZ }]);
         const source = await service(() => reg).resolve({ address: URL_TAG }, actor);
         expect(source).toMatchObject({ kind: 'oci', commit: reg.digest, trackingRef: null, manifest: { name: 'oci-demo' } });
     });
 
     it('업데이트 확인 — 같은 digest 면 최신, 태그가 새 digest 를 가리키면 새 판', async () => {
-        setFlag('true');
         const first = makeRegistry([{ data: pluginLayer(), mediaType: TGZ }]);
         let current: Registry & { digest: string } = first;
         jest.spyOn(UserExtensionRepository.prototype, 'getByIdForUser').mockResolvedValue(row(first.digest));

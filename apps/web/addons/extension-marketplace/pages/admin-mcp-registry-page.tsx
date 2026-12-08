@@ -18,7 +18,6 @@ import {
   type RegistryAdminEntry,
   type RegistryStatus,
   installSummary,
-  quickActionsEnabled,
   REGISTRY_SEARCH_DEBOUNCE_MS,
 } from "./registry-view";
 
@@ -58,7 +57,7 @@ function StatusCard({ status, onSync, syncing }: { status: RegistryStatus | null
   );
 }
 
-function EntryRow({ entry, onChanged, quick }: { entry: RegistryAdminEntry; onChanged: (msg: string) => void; quick: boolean }) {
+function EntryRow({ entry, onChanged }: { entry: RegistryAdminEntry; onChanged: (msg: string) => void }) {
   const t = useTranslations("marketRegistry");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -82,7 +81,7 @@ function EntryRow({ entry, onChanged, quick }: { entry: RegistryAdminEntry; onCh
     const r = await ApiClient.post<ApiEnvelope<{ catalogId: string; status: string }>>(`${BASE}/entries/promote`, { serverName: entry.serverName });
     return t(r.data.status === "exists" ? "promoteExists" : "promoted", { id: r.data.catalogId });
   });
-  // 승인 + 올리기 한 번에(빠른 작업) — 올릴 수 없는 항목은 서버가 승인하지 않고 거절한다
+  // 승인 + 올리기 한 번에 — 올릴 수 없는 항목은 서버가 승인하지 않고 거절한다
   const approvePromote = () => act(async () => {
     const r = await ApiClient.post<ApiEnvelope<{ catalogId: string; status: string }>>(`${BASE}/entries/approve-promote`, { serverName: entry.serverName });
     return t(r.data.status === "exists" ? "promoteExists" : "approvePromoted", { id: r.data.catalogId });
@@ -110,8 +109,8 @@ function EntryRow({ entry, onChanged, quick }: { entry: RegistryAdminEntry; onCh
         </div>
       </Td>
       <Td className="whitespace-nowrap">
-        <div className={quick ? "flex flex-col items-stretch gap-1" : "flex flex-wrap gap-1"}>
-          {quick && entry.curation !== "approved" && !tomb && !entry.promotedCatalogId && (
+        <div className="flex flex-col items-stretch gap-1">
+          {entry.curation !== "approved" && !tomb && !entry.promotedCatalogId && (
             <Button size="sm" disabled={busy} onClick={approvePromote}>{t("approvePromote")}</Button>
           )}
           {entry.curation !== "approved" && !tomb && (
@@ -170,13 +169,12 @@ export function AdminMcpRegistryPage() {
     void load();
   }, [load]);
 
-  const quick = quickActionsEnabled(status);
-  // 빠른 작업이 켜져 있으면 입력을 멈춘 뒤 자동 검색(Enter·검색 버튼은 언제나 즉시)
+  // 입력을 멈춘 뒤 자동 검색(Enter·검색 버튼은 언제나 즉시)
   useEffect(() => {
-    if (!quick || draft === search) return;
+    if (draft === search) return;
     const id = setTimeout(() => { setSearch(draft); setOffset(0); }, REGISTRY_SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(id);
-  }, [quick, draft, search]);
+  }, [draft, search]);
   const runSearch = () => { setSearch(draft); setOffset(0); };
 
   async function syncNow() {
@@ -209,18 +207,16 @@ export function AdminMcpRegistryPage() {
             <input
               className={inputCls}
               value={draft}
-              placeholder={t(quick ? "searchPlaceholderLive" : "searchPlaceholder")}
-              aria-label={t(quick ? "searchPlaceholderLive" : "searchPlaceholder")}
+              placeholder={t("searchPlaceholderLive")}
+              aria-label={t("searchPlaceholderLive")}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") runSearch(); }}
             />
-            {quick && (
-              <Button size="sm" variant="outline" onClick={runSearch}>
-                <Search className="h-3.5 w-3.5" aria-hidden />
-                {t("search")}
-              </Button>
-            )}
-            {quick && search.trim() && !loading && (
+            <Button size="sm" variant="outline" onClick={runSearch}>
+              <Search className="h-3.5 w-3.5" aria-hidden />
+              {t("search")}
+            </Button>
+            {search.trim() && !loading && (
               <span className="text-xs text-muted">{t("searchResult", { total })}</span>
             )}
             <label className="flex items-center gap-1 text-xs text-fg-2">
@@ -245,7 +241,7 @@ export function AdminMcpRegistryPage() {
                   ) : entries.length === 0 ? (
                     <tr><Td colSpan={4}><div className="py-12 text-center text-muted">{t("empty")}</div></Td></tr>
                   ) : (
-                    entries.map((e) => <EntryRow key={e.serverName} entry={e} quick={quick} onChanged={(msg) => { setNotice(msg); void load(); }} />)
+                    entries.map((e) => <EntryRow key={e.serverName} entry={e} onChanged={(msg) => { setNotice(msg); void load(); }} />)
                   )}
                 </tbody>
               </Table>

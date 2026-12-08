@@ -1,5 +1,5 @@
 /**
- * 조직 소유 확장 저장소(212, opt-in EXTENSION_ORG_OWNED_INSTALL_ENABLED) — user_extensions 의 `owner_org_id` 행만 다룬다.
+ * 조직 소유 확장 저장소(212) — user_extensions 의 `owner_org_id` 행만 다룬다.
  *
  * 조직 소유 행: user_id = NULL · owner_org_id = 조직 · visibility='organization' · org_id = owner_org_id(212 CHECK).
  * 이 저장소의 모든 쿼리는 `owner_org_id = $n` 으로 범위를 건다 — 사람 소유 행을 건드리지 않고, 사람 소유 경로

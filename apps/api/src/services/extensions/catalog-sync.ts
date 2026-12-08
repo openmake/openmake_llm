@@ -5,7 +5,7 @@
  *   1. 토큰 = 요청 한정 토큰 > 저장된 원본 토큰(암호문 복호화) > 없음. 저장 토큰은 이 함수 밖으로 나가지 않는다.
  *   2. 스냅샷 = catalog-source 의 fetchCatalogSnapshot(원본 정책 M2 검사 포함, 하위 경로 적용) → 전체 교체.
  *   3. 결과 기록 = sync_status(ok·error·rate_limited)·last_sync_error(자격증명 마스킹)·last_sync_attempt_at.
- *   (M6) `EXTENSION_CATALOG_INDEX_ENABLED` + 원본 index_url 이면 2 대신 정적 색인 하나로 스냅샷을 만든다(요청 1회).
+ *   (M6) 원본에 index_url 이 있으면 2 대신 정적 색인 하나로 스냅샷을 만든다(요청 1회).
  *   색인을 쓸 수 없으면(받기 실패·형식·해시·저장소 불일치) 종전 방식으로 동기화하고, 성공(ok)이어도 last_sync_error 에
  *   폴백 경고를 남긴다. 원본 정책 거절(EXTENSION_SOURCE_BLOCKED)은 폴백하지 않고 그대로 실패다.
  *   실패는 기록한 뒤 다시 던진다(수동 라우트가 종전처럼 400 으로 알린다).
@@ -84,7 +84,7 @@ async function fetchSnapshotPreferIndex(
 ): Promise<{ snapshot: CatalogSnapshot; via: 'index' | 'legacy'; warning: string | null }> {
     const policy = { userId, action: 'catalog-sync' as const };
     let warning: string | null = null;
-    if (EXTENSION_CATALOG_SYNC_SETTINGS.indexEnabled && row.index_url && deps.service.fetchCatalogSnapshotFromIndex) {
+    if (row.index_url && deps.service.fetchCatalogSnapshotFromIndex) {
         try {
             const snapshot = await deps.service.fetchCatalogSnapshotFromIndex(row.index_url, row.url, policy);
             return { snapshot, via: 'index', warning: null };

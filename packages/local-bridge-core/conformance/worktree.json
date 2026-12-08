@@ -460,6 +460,26 @@
       ]
     },
     {
+      "id": "add-resume-subfolder-symlink-target-dot-dot-out",
+      "setup": [
+        {"dir":"repo"},
+        {"git":["init","-q"],"cwd":"repo"},
+        {"file":"repo/a.txt","content":"base\n"},
+        {"file":"repo/apps/web/x.txt","content":"x\n"},
+        {"git":["add","."],"cwd":"repo"},
+        {"git":["commit","-q","-m","base"],"cwd":"repo"},
+        {"dir":"outside/deep"}
+      ],
+      "root": "repo/apps/web",
+      "steps": [
+        {"msg":{"kind":"worktree","op":"add","taskId":"wtsym010-dotdot"},"expect":{"ok":true,"worktreeRel":".openmake/worktrees/wtsym010-dotdot/apps/web","branch":"omk-task/wtsym010"}},
+        {"remove":"repo/apps/web/.openmake/worktrees/wtsym010-dotdot/apps"},
+        {"symlink":"repo/apps/web/.openmake/worktrees/wtsym010-dotdot/s","target":"{{TMP}}/outside/deep"},
+        {"symlink":"repo/apps/web/.openmake/worktrees/wtsym010-dotdot/apps","target":"s/.."},
+        {"msg":{"kind":"worktree","op":"add","taskId":"wtsym010-dotdot"},"expect":{"ok":true,"worktreeRel":".openmake/worktrees/wtsym010-dotdot/apps/web","branch":"omk-task/wtsym010"},"after":[{"absent":"outside/web"}]}
+      ]
+    },
+    {
       "id": "diff-openmake-symlink-out",
       "setup": [
         {"dir":"repo"},

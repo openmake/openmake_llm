@@ -2,13 +2,12 @@
  * 큐레이션 add-on — 갤러리·갤러리 설치·공유 토글 (§8-2 이전, 무DB).
  * 종전 Base 라우트(`controllers/user-extensions.controller`)와 같은 경로·같은 응답을 고정한다:
  *  - 갤러리: 타인 user_id·내부 필드 비노출 + owned, 카탈로그는 enabled 원본만(조회 실패는 fail-open),
- *    deployment_mode 는 EXTENSION_ORG_DEPLOYMENT_MODES_ENABLED 일 때만
+ *    groupSources:true(응답 모양 유지), deployment_mode 는 활성 조직 공개 항목에만
  *  - 갤러리 항목의 설치 계획: 설치 판정 밖 404, 원본 정책 거절 403·계획 거절은 그 코드의 상태(전역 errorHandler)
  *  - 공유 토글: organization 은 활성 조직에만, 붙여 넣은 설정은 거절, 없는 확장 404
  */
 import express, { type Request, type Response, type NextFunction } from 'express';
 import request from 'supertest';
-import { resetConfig } from '../../../config/env';
 
 jest.mock('../../../auth/middleware', () => ({
     requireAuth: (req: Request & { user?: object }, _res: Response, next: NextFunction) => {
@@ -52,13 +51,6 @@ import { errorHandler } from '../../../utils/error-handler';
 import { ExtensionSourceBlockedError } from '../../../errors/extension-source-blocked.error';
 import { InstallError } from '../../../errors/install.error';
 
-const KEYS = ['EXTENSION_ORG_DEPLOYMENT_MODES_ENABLED', 'EXTENSION_GALLERY_GROUP_SOURCES'] as const;
-const ORIGINAL = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
-function setEnv(k: (typeof KEYS)[number], v: string | undefined) {
-    if (v === undefined) delete process.env[k]; else process.env[k] = v;
-    resetConfig();
-}
-
 function app() {
     const a = express();
     a.use(express.json());
@@ -72,20 +64,16 @@ const strip = ({ source_hash: _h, user_id: _u, permissions_reviewed_by: _p, ...r
 
 beforeEach(() => {
     jest.clearAllMocks();
-    for (const k of KEYS) setEnv(k, undefined);
-});
-afterAll(() => {
-    for (const k of KEYS) { if (ORIGINAL[k] === undefined) delete process.env[k]; else process.env[k] = ORIGINAL[k]; }
-    resetConfig();
 });
 
 describe('GET /gallery', () => {
-    it('종전 응답 모양 — 내부 필드 없이 owned, 카탈로그는 공개 필드만(토큰 암호문·별칭 없음), 플래그 필드 없음', async () => {
+    it('응답 모양 — 내부 필드 없이 owned, 카탈로그는 공개 필드만(토큰 암호문·별칭 없음), groupSources:true, 활성 조직이 없으면 배포 필드 없음', async () => {
         const res = await request(app()).get('/api/users/me/extensions/gallery');
         expect(res.status).toBe(200);
         expect(res.body.data).toEqual({
             extensions: [{ ...strip(ROW), owned: true }, { ...strip(ORG_ROW), owned: false }],
             catalog: [{ id: 'c1', url: CATALOG.url, name: 'market', description: 'd', plugins: [{ name: 'p' }], last_synced_at: CATALOG.last_synced_at }],
+            groupSources: true,
         });
         expect(repo.listShared).toHaveBeenCalledWith(undefined, ['o1']);
         for (const fn of Object.values(depRepo)) expect(fn).not.toHaveBeenCalled();
@@ -99,17 +87,7 @@ describe('GET /gallery', () => {
         expect(res.body.data.extensions).toHaveLength(2);
     });
 
-    it('원본 묶음이 켜지면 groupSources:true (꺼져 있으면 필드 없음 — 종전 응답 모양 테스트가 고정)', async () => {
-        setEnv('EXTENSION_GALLERY_GROUP_SOURCES', 'true');
-        const res = await request(app()).get('/api/users/me/extensions/gallery');
-        expect(res.body.data.groupSources).toBe(true);
-        setEnv('EXTENSION_GALLERY_GROUP_SOURCES', 'false');
-        const off = await request(app()).get('/api/users/me/extensions/gallery');
-        expect(off.body.data).not.toHaveProperty('groupSources');
-    });
-
-    it('조직 배포 모드가 켜지면 조직 항목에 deployment_mode', async () => {
-        setEnv('EXTENSION_ORG_DEPLOYMENT_MODES_ENABLED', 'true');
+    it('활성 조직이 있으면 조직 항목에 deployment_mode', async () => {
         mockActiveOrg.mockResolvedValueOnce({ orgId: 'o1', orgRole: 'member' });
         const res = await request(app()).get('/api/users/me/extensions/gallery');
         expect(res.body.data.extensions[1].deployment_mode).toBe('required');
