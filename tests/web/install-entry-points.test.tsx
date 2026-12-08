@@ -53,6 +53,8 @@ const inRow = (v: View, row: string, label: string) => {
   const li = [...v.window.document.querySelectorAll('li')].find((el) => el.textContent?.includes(row))!;
   return [...li.querySelectorAll('button')].find((b) => b.textContent?.trim() === label || b.getAttribute('aria-label') === label)!;
 };
+/** 목록 한 줄의 글 */
+const rowText = (v: View, row: string) => [...v.window.document.querySelectorAll('li')].find((el) => el.textContent?.includes(row))!.textContent!;
 const installByAddress = async (v: View) => {
   assert.ok(dialog(v)!.querySelector('textarea'), '주소를 묻는다');
   await v.type(dialog(v)!.querySelector('textarea')!, ADDRESS);
@@ -137,14 +139,21 @@ test('확장 워크스페이스: 공유된 확장은 공유 판정을 하는 갤
 });
 
 test('확장 워크스페이스: 업데이트와 구성요소 고르기는 설치된 확장의 계획을 연다', async () => {
-  const v = await extensionsTab();
+  let applied = false;
+  const v = await mount(<Providers path="/extensions?type=plugin" />, {
+    ...extensionRoutes,
+    // 적용하면 서버가 원본의 새 커밋을 적는다
+    [`GET ${EXT}`]: () => ok({ extensions: [applied ? { ...ext, source_ref: '1234567' } : ext, { ...ext, id: 'e2', name: 'plain', version: '0.0.0' }] }),
+    [`POST ${PLANS}/${PLAN_ID}/apply`]: () => { applied = true; return ok({ plan: appliedPlan([]) }); },
+  });
   try {
     await v.click(inRow(v, 'kit', ko.extensions.update.checkAria));
     await v.click(inRow(v, 'kit', ko.extensions.update.apply));
     assert.deepEqual(bodies(v), [{ extensionId: 'e1' }]);
     await v.click(inDialog(v, m.apply.install));
     await v.click(inDialog(v, m.close));
-    assert.equal(inRow(v, 'kit', ko.extensions.update.apply), undefined, '끝난 업데이트를 다시 권하지 않는다');
+    assert.ok(!inRow(v, 'kit', ko.extensions.update.apply), '끝난 업데이트를 다시 권하지 않는다');
+    assert.ok(rowText(v, 'kit').includes(ko.extensions.update.updated));
 
     const toggle = [...v.window.document.querySelectorAll('button')].find((b) => b.textContent?.startsWith('kitv1.0.0'))!;
     assert.equal(toggle.getAttribute('aria-expanded'), 'false');
@@ -212,6 +221,43 @@ test('확장 워크스페이스: 모두 확인 → 모두 업데이트 — 볼 �
     await v.click(inRow(v, 'bravo', u.apply));
     assert.ok(dialog(v), '업데이트 화면을 연다');
     assert.deepEqual(bodies(v).at(-1), { extensionId: 'b2' });
+    assert.deepEqual(v.intlErrors, []);
+  } finally { await v.cleanup(); }
+});
+
+test('확장 워크스페이스: 한 줄을 업데이트 화면에서 적용해도 다른 줄의 확인 결과는 남는다', async () => {
+  const u = ko.extensions.update;
+  const row = (id: string, name: string) => ({ ...ext, id, name, manifest: { warnings: [] } });
+  const list = [row('a1', 'alpha'), row('b2', 'bravo'), row('c3', 'charlie'), row('d4', 'delta')];
+  let applied = false;
+  const v = await mount(<Providers path="/extensions?type=plugin" />, {
+    ...extensionRoutes,
+    // 적용하면 서버가 alpha 에 원본의 새 커밋을 적는다 — 다른 줄은 그대로
+    [`GET ${EXT}`]: () => ok({ extensions: list.map((e) => (applied && e.id === 'a1' ? { ...e, version: '2.0.0', source_ref: '1234567' } : e)) }),
+    [`POST ${EXT}/a1/update-check`]: () => ok({ updateAvailable: true, latestVersion: '2.0.0' }),
+    [`POST ${EXT}/b2/update-check`]: () => ok({ updateAvailable: true, latestVersion: '1.1.0' }),
+    [`POST ${EXT}/c3/update-check`]: () => ok({ updateAvailable: true, latestVersion: null }),
+    [`POST ${EXT}/d4/update-check`]: () => ok({ updateAvailable: false, latestVersion: null }),
+    [`POST ${PLANS}/${PLAN_ID}/apply`]: () => { applied = true; return ok({ plan: appliedPlan([]) }); },
+  });
+  try {
+    await v.click(v.button(u.checkAll));
+    await v.until(() => v.text().includes(u.applyAll.replace('{count}', '3')), '업데이트가 있는 3개');
+    const checks = () => v.calls.filter((c) => c.path.endsWith('/update-check')).length;
+    assert.equal(checks(), 4);
+
+    await v.click(inRow(v, 'alpha', u.apply));
+    await v.click(inDialog(v, m.apply.install));
+    await v.click(inDialog(v, m.close));
+    await v.until(() => rowText(v, 'alpha').includes('v2.0.0'), '목록을 다시 읽어 새 판을 보인다');
+
+    assert.ok(rowText(v, 'alpha').includes(u.updated), '적용한 줄은 업데이트함');
+    assert.ok(!inRow(v, 'alpha', u.apply), '끝난 업데이트를 다시 권하지 않는다');
+    assert.ok(rowText(v, 'bravo').includes(u.available.replace('{version}', '1.1.0')), '다른 줄의 결과는 남는다');
+    assert.ok(inRow(v, 'bravo', u.apply) && inRow(v, 'charlie', u.apply), '남은 업데이트는 그 줄에서 바로 이어 간다');
+    assert.ok(rowText(v, 'delta').includes(u.latest));
+    assert.ok(v.text().includes(u.applyAll.replace('{count}', '2')), '모두 업데이트는 남은 2개');
+    assert.equal(checks(), 4, '다시 확인하지 않는다');
     assert.deepEqual(v.intlErrors, []);
   } finally { await v.cleanup(); }
 });
