@@ -16,6 +16,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { execFile } from 'child_process';
+import { types as utilTypes } from 'util';
 import {
     BRIDGE_KINDS, BROWSER_KIND, BROWSER_UPLOAD_CAPABILITY, WORKTREE_KEEP_IGNORED_CAPABILITY, DIAG_MAX_TOTAL, EXEC_TIMEOUT_MS, execStopNotice, FOLDERS_MAX_ENTRIES, FS_OP_TIMEOUT_MS, LIST_ALL_MAX, MAX_BUFFER,
     EXEC_NO_COMMAND_ERROR, SANDBOX_BIN, SANDBOX_ENABLED, SANDBOX_PROFILE_MISSING_ERROR,
@@ -38,6 +39,22 @@ import { resolveUploadFiles } from './browser/upload-files';
 import type { BridgeCoreOptions, BridgeMsg, BridgeResult } from './types';
 
 const fsp = fs.promises;
+
+/**
+ * `read` kind 의 읽기 단계 오류에 경로를 붙인다 — 파일 kind 실패 문구는 모델이 읽으므로 Node 판에 따라 바뀌면 안 된다.
+ * 폴더를 `fsp.readFile` 하면 26.13 은 `EISDIR: …, read '<경로>'` 지만 24(Windows Companion 의 Electron)와 26.14 는
+ * 경로 없이 `…, read` 다 — 26.14(nodejs/node#66940)부터 크기 0 인 비정규 파일은 fd 로 받아 `FileHandle.read` 가 읽고, 그 오류에는
+ * 경로가 없다. Rust(`fs_kinds::read`)·fixture 와 같은 경로 붙은 꼴(Node `uvException` 의 ` '<경로>'`)로 고정한다.
+ */
+function withReadPath(e: unknown, abs: string): unknown {
+    const err = e as NodeJS.ErrnoException;
+    // instanceof 가 아니라 isNativeError — Node 내부가 만든 오류는 다른 realm(jest vm 등)의 Error 일 수 있다.
+    if (utilTypes.isNativeError(err) && err.syscall === 'read' && err.path === undefined && typeof err.code === 'string') {
+        err.path = abs;
+        err.message = `${err.message} '${abs}'`;
+    }
+    return e;
+}
 
 export class BridgeCore {
     readonly folderRoot: string;
@@ -244,7 +261,10 @@ export class BridgeCore {
                 return;
             }
             case 'read': {
-                const content = await this.timedFs('read', async () => fsp.readFile(await safeFromAsync(base, m.path), 'utf8'));
+                const content = await this.timedFs('read', async () => {
+                    const abs = await safeFromAsync(base, m.path);
+                    return fsp.readFile(abs, 'utf8').catch((e: unknown) => { throw withReadPath(e, abs); });
+                });
                 done({ ok: true, content }); return;
             }
             case 'write': {

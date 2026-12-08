@@ -31,15 +31,23 @@ fn lossy(p: &Path) -> String {
     p.to_string_lossy().into_owned()
 }
 
-/// Node 24 `fs.realpathSync`(JS 구현, POSIX)을 그대로 옮긴다: 절대화 → 앞에서부터 구간마다 `lstat` → 심링크면
-/// `stat`(끊긴 링크·고리는 여기서 오류) → `readlink` → 이전 경로 기준으로 풀고 남은 구간을 붙여 처음부터 다시.
-/// 마지막으로 푼 링크가 FIFO·소켓을 가리켰으면 이미 아는 구간을 만났을 때 멈춘다. 오류는 Node 문구다.
+/// Node 26.14 `fs.realpathSync`(JS 구현, POSIX)을 그대로 옮긴다(nodejs/node#65457 "resolve symlinks before parent components").
+/// 절대 경로는 정규화하지 않고 그대로, 상대 경로는 `<현재 폴더>/<경로>` → 앞에서부터 구간마다: 빈 구간·`.` 은 건너뛰고,
+/// `..` 는 **이미 푼** 앞 경로의 부모로 간다(커널 `realpath(3)` 처럼 — 26.13 까지는 입력과 링크 대상의 `..` 를 글자로 먼저
+/// 접어, 링크 대상에 `..` 가 든 심링크 사슬을 커널과 다른 폴더로 풀었다) → 그 밖의 구간은 `lstat` → 심링크면
+/// `stat`(끊긴 링크·고리는 여기서 오류) → `readlink` → 대상(절대면 그대로, 상대면 앞 경로 뒤에 글자로)에 남은 구간을 붙여
+/// 처음부터 다시. 마지막으로 푼 링크가 FIFO·소켓을 가리켰으면 이미 아는 구간을 만났을 때 멈춘다. 끝에 한 번 정규화한다.
+/// 오류는 Node 문구다.
 pub fn node_realpath_sync(path: &str) -> Result<String, String> {
     if path.contains('\0') {
         return Err(node_error::null_bytes(path));
     }
-    let cwd = std::env::current_dir().map_err(|e| node_error::format(&e, "uv_cwd", None))?;
-    let mut p = node_path::resolve(&lossy(&cwd), path);
+    let mut p = if path.starts_with('/') {
+        path.to_owned()
+    } else {
+        let cwd = std::env::current_dir().map_err(|e| node_error::format(&e, "uv_cwd", None))?;
+        format!("{}/{path}", node_path::resolve(&lossy(&cwd), ""))
+    };
     let mut seen_links: HashMap<(u64, u64), String> = HashMap::new();
     let mut known_hard: HashSet<String> = HashSet::new();
     let mut reached_pipe_or_socket = false;
@@ -47,21 +55,34 @@ pub fn node_realpath_sync(path: &str) -> Result<String, String> {
     let mut pos = current.len();
     while pos < p.len() {
         let previous = current.clone();
-        let base = match p[pos..].find('/') {
+        let (part, base) = match p[pos..].find('/') {
             None => {
-                let last = &p[pos..];
-                current.push_str(last);
+                let last = p[pos..].to_owned();
+                current.push_str(&last);
                 pos = p.len();
-                format!("{previous}{last}")
+                let b = format!("{previous}{last}");
+                (last, b)
             }
             Some(i) => {
                 let end = pos + i;
                 current.push_str(&p[pos..=end]);
-                let b = format!("{previous}{}", &p[pos..end]);
+                let part = p[pos..end].to_owned();
+                let b = format!("{previous}{part}");
                 pos = end + 1;
-                b
+                (part, b)
             }
         };
+        if part.is_empty() || part == "." {
+            current = previous;
+            continue;
+        }
+        if part == ".." {
+            current = node_path::dirname(&previous);
+            if !current.ends_with('/') {
+                current.push('/');
+            }
+            continue;
+        }
         if known_hard.contains(&base) {
             if reached_pipe_or_socket {
                 break;
@@ -87,13 +108,23 @@ pub fn node_realpath_sync(path: &str) -> Result<String, String> {
                 lossy(&t)
             }
         };
-        let resolved_link = node_path::resolve(&previous, &link_target);
+        // Node `joinRealpathLink`·`joinRealpathRemainder`(POSIX) — 글자로 잇기만 한다(`..` 는 다음 걸음이 푼다).
+        let resolved_link = if link_target.starts_with('/') {
+            link_target.clone()
+        } else {
+            format!("{previous}{link_target}")
+        };
         seen_links.insert(id, link_target);
-        p = node_path::resolve(&resolved_link, &p[pos..]);
+        let rest = &p[pos..];
+        p = if rest.is_empty() {
+            resolved_link
+        } else {
+            format!("{resolved_link}/{rest}")
+        };
         current = split_root(&p).to_owned();
         pos = current.len();
     }
-    Ok(p)
+    Ok(node_path::resolve(&p, ""))
 }
 
 /// UUID v4(소문자 16진) — Node `crypto.randomUUID()` 와 같은 꼴.

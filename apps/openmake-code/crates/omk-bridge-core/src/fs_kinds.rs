@@ -68,7 +68,8 @@ pub fn resolve_base(root: &str, folder: Option<&str>) -> Result<String, String> 
 }
 
 /// UTF-8 로 읽는다. 깨진 바이트는 U+FFFD 로 바꾼다(Node `readFile(p, 'utf8')` 와 같은 개수). 크기 상한은 없다(TS 와 같다).
-/// 읽기 실패 문구에는 경로가 붙는다 — Node 26 의 `fsp.readFile(경로)` 부터 그렇다(24 는 경로 없이 `read`).
+/// 읽기 실패 문구에는 경로가 붙는다 — TS 코어(`core.ts` `withReadPath`)가 Node 판과 상관없이 붙인다(Node 자체는 26.13 만
+/// 폴더 읽기에 경로를 붙이고 24·26.14 는 경로 없이 `read`).
 pub fn read(base: &str, path: Option<&str>) -> Result<String, String> {
     let abs = safe_from(base, path)?;
     no_nul(&abs)?;

@@ -75,6 +75,18 @@ describe('BridgeCore', () => {
         await expect(run(core, { kind: 'read', path: '../../etc/hosts' })).rejects.toThrow(/스코프 밖/);
     });
 
+    it('read: 폴더를 읽은 실패 문구는 Node 판과 상관없이 경로가 붙는다(24·26.14 는 경로 없이 `read` — nodejs/node#66940)', async () => {
+        const core = makeCore(base);
+        const want = new Error(`EISDIR: illegal operation on a directory, read '${path.join(fs.realpathSync.native(base), 'sub')}'`);
+        await expect(run(core, { kind: 'read', path: 'sub' })).rejects.toThrow(want);
+        // 이 Node 판이 무엇이든 경로 없는 꼴(24·26.14 의 FileHandle.read 오류)도 같은 문구가 돼야 한다
+        const bare = Object.assign(new Error('EISDIR: illegal operation on a directory, read'), { errno: -21, code: 'EISDIR', syscall: 'read' });
+        const spy = jest.spyOn(fs.promises, 'readFile').mockRejectedValueOnce(bare);
+        try {
+            await expect(run(core, { kind: 'read', path: 'sub' })).rejects.toThrow(want);
+        } finally { spy.mockRestore(); }
+    });
+
     it('exec: denylist 는 confirm 없이 즉시 거부(exitCode 126)', async () => {
         const confirm = jest.fn<ReturnType<ConfirmFn>, Parameters<ConfirmFn>>();
         const core = makeCore(base, { confirm });
