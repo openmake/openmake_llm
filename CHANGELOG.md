@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.164.2](https://github.com/openmake/openmake_llm/compare/v1.164.1...v1.164.2) (2026-12-08)
+
+
+### 📝 문서
+
+* **changelog:** 1.164.1 노트를 보완하고 1.164.2 에 실리는 Node 26.14.0([#2321](https://github.com/openmake/openmake_llm/issues/2321))을 적는다 ([bd6dc82](https://github.com/openmake/openmake_llm/commit/bd6dc829d4f40071f3fe805d09d23403538a61c2))
+
 ## [1.164.1](https://github.com/openmake/openmake_llm/compare/v1.164.0...v1.164.1) (2026-12-08)
 
 
