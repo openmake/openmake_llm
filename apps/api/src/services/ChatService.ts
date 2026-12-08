@@ -270,7 +270,7 @@ export class ChatService {
         onSkillsActivated?: (skillNames: string[]) => void,
         onThinking?: (thinking: string) => void,
         onSystemEvent?: SystemEventCallback,
-        onMcpToolResult?: (event: { toolName: string; resources: Array<{ uri: string; mimeType?: string; text?: string }>; sources?: import('../tools/web-search/types').SearchSourceRef[]; /** 도구 호출 요약 — 채팅의 도구 카드 */ summary?: { ok: boolean; durationMs: number; args?: string; preview?: string } }) => void,
+        onMcpToolResult?: (event: { toolName: string; resources: Array<{ uri: string; mimeType?: string; text?: string }>; sources?: import('../tools/web-search/types').SearchSourceRef[]; /** 도구 호출 요약 — 채팅의 도구 카드 */ summary?: { ok: boolean; durationMs: number; args?: string; preview?: string }; /** 이 호출로 불러와 쓰기 시작한 스킬 이름 — "스킬 활성화" 표시 */ activatedSkills?: string[] }) => void,
         onMcpToolStart?: (event: { toolName: string }) => void,
         onChatApprovalPending?: ExternalProviderDeps['chatApprovalPendingCallback'],
         onChatApprovalDecided?: ExternalProviderDeps['chatApprovalDecidedCallback'],

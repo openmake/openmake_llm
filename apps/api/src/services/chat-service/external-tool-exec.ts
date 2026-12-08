@@ -26,7 +26,7 @@ import type { ExternalProviderDeps } from './external-provider-types';
 const logger = createLogger('ChatExternalProvider');
 
 type ToolResources = Array<{ uri: string; mimeType?: string; text?: string }>;
-interface ToolSideOutput { resources: ToolResources; sources?: import('../../tools/web-search/types').SearchSourceRef[]; answer?: string }
+interface ToolSideOutput { resources: ToolResources; sources?: import('../../tools/web-search/types').SearchSourceRef[]; answer?: string; activatedSkills?: string[] }
 
 /** PURE: 화면에 보낼 길이로 자른다 — 넘으면 말줄임표를 붙인다. */
 function clip(text: string, max: number): string {
@@ -71,6 +71,7 @@ export async function executeExternalTool(
         try {
             deps.mcpToolResultCallback({
                 toolName, resources: side.resources, ...(side.sources ? { sources: side.sources } : {}),
+                ...(side.activatedSkills ? { activatedSkills: side.activatedSkills } : {}),
                 summary: summarizeToolCall(toolArgs, text, Date.now() - startedAt),
             });
         } catch (e) { logger.warn(`onMcpToolResult 콜백 실패: ${e instanceof Error ? e.message : String(e)}`); }
@@ -116,6 +117,9 @@ async function runExternalTool(
         if (result.isError) {
             return `Error: ${toolContentToText(result.content)}`;
         }
+        // 실패한 호출의 스킬은 쓰이지 않았으니 성공했을 때만 알린다
+        const activated = (result.activatedSkills ?? []).filter((n) => typeof n === 'string' && n.trim());
+        if (activated.length > 0) side.activatedSkills = activated;
         const cap = toolResultMaxChars(toolName);
         if (typeof result.content === 'string') {
             // 문자열 분기는 캡 미적용 — 분모 확보를 위해 동일하게 계측한다 (G3).

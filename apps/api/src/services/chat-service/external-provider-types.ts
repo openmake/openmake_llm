@@ -19,7 +19,7 @@ export interface ExternalProviderDeps {
     /** 현재 사용자 컨텍스트 — MCP tool 실행 sandbox 에 사용 */
     currentUserContext: UserContext | null;
     /** MCP tool 호출 결과 inline 카드 콜백 (frontend 표시용) */
-    mcpToolResultCallback?: (data: { toolName: string; resources: Array<{ uri: string; mimeType?: string; text?: string }>; sources?: import('../../tools/web-search/types').SearchSourceRef[]; /** 도구 호출 요약 — 채팅의 도구 카드 */ summary?: { ok: boolean; durationMs: number; args?: string; preview?: string } }) => void;
+    mcpToolResultCallback?: (data: { toolName: string; resources: Array<{ uri: string; mimeType?: string; text?: string }>; sources?: import('../../tools/web-search/types').SearchSourceRef[]; /** 도구 호출 요약 — 채팅의 도구 카드 */ summary?: { ok: boolean; durationMs: number; args?: string; preview?: string }; /** 이 호출로 불러와 쓰기 시작한 스킬 이름 — "스킬 활성화" 표시 */ activatedSkills?: string[] }) => void;
     /** MCP tool 호출 시작 콜백 (frontend "실행 중" 진행 표시용) */
     mcpToolStartCallback?: (data: { toolName: string }) => void;
     /** 채팅 도구 승인 대기 시작(W3 S3) — 사람의 승인 전엔 실행하지 않는다. args 는 비밀 값을 가린 사본 */

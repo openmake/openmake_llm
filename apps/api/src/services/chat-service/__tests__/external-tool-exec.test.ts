@@ -185,3 +185,28 @@ describe('executeExternalTool — 도구 결과 요약(채팅의 도구 카드)'
         expect(events[0].summary).toMatchObject({ ok: true });
     });
 });
+
+describe('executeExternalTool — 불러온 스킬 알림("스킬 활성화" 표시)', () => {
+    const run = async (result: unknown) => {
+        executeTool.mockResolvedValue(result);
+        const mcpToolResultCallback = jest.fn();
+        const text = await executeExternalTool({ currentUserContext: { userId: '3', role: 'user' }, allowedTools: [], mcpToolResultCallback } as never, 'load_skill', { skill_names: ['a2ui'] });
+        return { text, event: mcpToolResultCallback.mock.calls[0][0] as Record<string, unknown> };
+    };
+
+    it('도구가 알린 스킬 이름을 콜백에 싣고, 모델에게 가는 결과에는 넣지 않는다', async () => {
+        const { text, event } = await run({ content: [{ type: 'text', text: '<skill_context name="a2ui">본문</skill_context>' }], activatedSkills: ['a2ui', 'astryx'] });
+        expect(event.activatedSkills).toEqual(['a2ui', 'astryx']);
+        expect(text).not.toContain('activatedSkills');
+    });
+
+    it('실패한 호출의 스킬은 알리지 않는다', async () => {
+        const { event } = await run({ content: [{ type: 'text', text: '스킬 로드 실패' }], isError: true, activatedSkills: ['a2ui'] });
+        expect(event).not.toHaveProperty('activatedSkills');
+    });
+
+    it('빈 이름만 있으면 알리지 않는다', async () => {
+        const { event } = await run({ content: [{ type: 'text', text: 'ok' }], activatedSkills: ['', '  '] });
+        expect(event).not.toHaveProperty('activatedSkills');
+    });
+});
