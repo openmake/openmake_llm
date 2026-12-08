@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.164.3](https://github.com/openmake/openmake_llm/compare/v1.164.2...v1.164.3) (2026-12-08)
+
+
+### 🐛 버그 수정
+
+* **web:** 확장 하나를 업데이트해도 다른 줄의 업데이트 확인 결과를 지우지 않는다 ([8440c23](https://github.com/openmake/openmake_llm/commit/8440c239055e84d3f48497edf94995be3513f568))
+
 ## [1.164.2](https://github.com/openmake/openmake_llm/compare/v1.164.1...v1.164.2) (2026-12-08)
 
 
