@@ -87,7 +87,7 @@
       "id": "symlink-then-dot-dot",
       "setup": [{"dir": "a/b"}, {"file": "a/f.txt", "content": "x"}, {"dir": "x/y"}, {"symlink": "l", "target": "x/y"}],
       "input": {"path": "{{TMP}}/l/../b"},
-      "expect": {"error": "ENOENT: no such file or directory, lstat '{{TMP}}/b'"}
+      "expect": {"error": "ENOENT: no such file or directory, lstat '{{TMP}}/x/b'"}
     },
     {
       "id": "symlink-to-file",
@@ -147,6 +147,24 @@
       "id": "dot-dot-over-missing",
       "setup": [{"dir": "a/b"}, {"file": "a/f.txt", "content": "x"}],
       "input": {"path": "{{TMP}}/a/missing/../b"},
+      "expect": {"error": "ENOENT: no such file or directory, lstat '{{TMP}}/a/missing'"}
+    },
+    {
+      "id": "symlink-target-symlink-dot-dot",
+      "setup": [{"dir": "x/deep"}, {"symlink": "s", "target": "{{TMP}}/x/deep"}, {"symlink": "l", "target": "s/.."}],
+      "input": {"path": "{{TMP}}/l"},
+      "expect": {"path": "{{TMP}}/x"}
+    },
+    {
+      "id": "symlink-target-symlink-dot-dot-child",
+      "setup": [{"dir": "x/deep"}, {"symlink": "s", "target": "{{TMP}}/x/deep"}, {"symlink": "l", "target": "s/.."}],
+      "input": {"path": "{{TMP}}/l/deep"},
+      "expect": {"path": "{{TMP}}/x/deep"}
+    },
+    {
+      "id": "dot-dot-after-file",
+      "setup": [{"dir": "a/b"}, {"file": "a/f.txt", "content": "x"}],
+      "input": {"path": "{{TMP}}/a/f.txt/../b"},
       "expect": {"path": "{{TMP}}/a/b"}
     },
     {"id": "hangul-name", "setup": [{"dir": "한글 폴더"}], "input": {"path": "{{TMP}}/한글 폴더"}, "expect": {"path": "{{TMP}}/한글 폴더"}},

@@ -22,7 +22,7 @@
 | `conn-reconnect-delay` | `cases` | `input: {attempt, baseMs, maxMs, random}` → `{ms}`. `attempt` 는 0 이상의 정수 |
 | `conn-notice` | `cases` · `trim` | `cases`: `input` 은 서버 프레임 필드, `expect` 는 알림 또는 `null`. `trim`: JS `String.prototype.trim` |
 | `conn-endpoints` | `normalize` · `plainRemoteHttp` · `resolve` · `discover` | 주소 입력은 문자열만. `resolve.expect` 는 결과 또는 `{error}`. `discover.input.response` 는 `{status, body}`(body 는 응답 본문 글자 — `fetch` 의 `res.json()` 처럼 UTF-8 로 풀며 앞의 BOM 하나를 떼고 JSON 으로 읽는다, 2xx 만 읽는다) 또는 `{fail: true}`(조회가 던짐), `expect` 는 `{url, result}`(url = 요청한 주소) 또는 `{error}` |
-| `conn-device-id` | `rootDeviceId` · `realpathSync` · `baseId` | `realpathSync` 는 Node `fs.realpathSync`(JS 구현) — 오류는 Node 문구 그대로. `baseId` 의 지원 폴더는 `{{TMP}}/support`, 파일은 그 안의 `device-id`. `expect` 는 `{id}`(파일을 읽은 값) 또는 `{generated: true, written}`(UUID v4 를 만들었고, `written` = 파일에 그 값이 쓰였는가) |
+| `conn-device-id` | `rootDeviceId` · `realpathSync` · `baseId` | `realpathSync` 는 Node `fs.realpathSync`(JS 구현) — 오류는 Node 문구 그대로. 기준 판은 툴체인의 Node 다: 26.14 부터 링크를 뒤따르는 `..` 보다 먼저 풀어(nodejs/node#65457) 커널 `realpath(3)` 과 같고, 그 전 판은 `..` 를 글자로 먼저 접어 `symlink-then-dot-dot`·`dot-dot-over-missing`·`symlink-target-symlink-dot-dot*` 이 다르다(대소문자·유니코드 정규화 글자를 입력 그대로 두는 것은 같다). `baseId` 의 지원 폴더는 `{{TMP}}/support`, 파일은 그 안의 `device-id`. `expect` 는 `{id}`(파일을 읽은 값) 또는 `{generated: true, written}`(UUID v4 를 만들었고, `written` = 파일에 그 값이 쓰였는가) |
 | `conn-frames` | `cases` | 아래 |
 
 TS 러너는 헬퍼(`apps/desktop-native/helper/src/helper.mjs`)를 가져올 수 없어(ESM, 가져오는 순간 인자·환경을 읽고 폴더를 만든다) 헬퍼의 식을 같은 글자로 실행하고, 그 식들이 헬퍼 소스에 그대로 있는지 확인한다.
