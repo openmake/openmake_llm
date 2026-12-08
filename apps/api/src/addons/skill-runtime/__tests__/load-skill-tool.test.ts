@@ -72,6 +72,18 @@ describe('load_skill — 본문', () => {
 
     it('결과는 자료가 아니라 따를 지침이라고 선언한다', () => expect(loadSkillTool.returnsInstructions).toBe(true));
 
+    it('찾아서 불러온 스킬의 저장 이름을 결과에 알린다 — 채팅의 "스킬 활성화" 표시용, 못 찾은 이름은 빠진다', async () => {
+        findMock.mockResolvedValue([{ id: 's-report', name: '보고서', content: '# 보고서 지침' }, { id: 's-a2ui', name: 'a2ui', content: 'A' }]);
+        const r = await loadSkillTool.handler({ skill_names: ['보고서', 'A2UI', '없는것'] } as never, ctx);
+        expect(r.activatedSkills).toEqual(['보고서', 'a2ui']);
+        expect(r.isError).toBeUndefined();
+    });
+
+    it('하나도 못 찾으면 불러온 스킬을 알리지 않는다', async () => {
+        findMock.mockResolvedValue([]);
+        expect((await loadSkillTool.handler({ skill_names: ['지어낸이름'] } as never, ctx)).activatedSkills).toBeUndefined();
+    });
+
     it('하나도 못 찾으면 안내 문구와 miss 를 기록한다', async () => {
         findMock.mockResolvedValue([]);
         expect(await call({ skill_names: ['지어낸이름'] })).toContain('찾지 못했습니다');

@@ -19,9 +19,9 @@ import { WSMessage, ExtendedWebSocket } from './ws-types';
 import { WS_ERROR_MESSAGES, getLocalizedTemplate, requestErrorMessage, resolveNoticeLanguage, type WsRequestErrorKey } from './ws-chat-locales';
 import { createArtifactStreamEmitter, replayFallbackArtifacts } from './ws-chat-artifacts';
 import { sendChatError } from './ws-chat-errors';
-import { systemSkillNamesEn } from '../agents/system-skill-names';
 import { detectLanguage, normalizeLanguagePreference } from '../chat/language-policy';
-import { applySlashCommand, mergeActivatedSkillNames, languageDetectionInput } from '../chat/slash-command';
+import { applySlashCommand, languageDetectionInput } from '../chat/slash-command';
+import { createSkillsActivatedEmitter } from './ws-skills-activated';
 import { FILE_ATTACH_LIMITS } from '../config/runtime-limits';
 import { validateHistoryImages } from './ws-chat-history-images';
 import { detectInstallIntent } from '../services/chat-service/install-intent';
@@ -284,9 +284,9 @@ export async function handleChatMessage(
             artifactStreamParser.feed(token);
         };
 
-        if (explicitSkillNames.length > 0) {
-            out({ type: 'skills_activated', skillNames: explicitSkillNames, skillNamesEn: systemSkillNamesEn(explicitSkillNames) });
-        }
+        // "스킬 활성화" 표시 — `/이름`·턴 시작에 실린 스킬·모델이 도중에 불러온 스킬을 합쳐 바뀔 때마다 보낸다
+        const skillsActivated = createSkillsActivatedEmitter(out, explicitSkillNames);
+        skillsActivated.explicit();
 
         // 조기 알림한 새 세션 id — 알림 전용. 오류 보존(partial·debug)은 계속 입력 세션(validSessionId)만 쓴다.
         let notifiedSessionId: string | undefined;
@@ -358,14 +358,12 @@ export async function handleChatMessage(
                 if (!getChatModes().some((m) => m.id === modeId)) return;
                 out({ type: 'chat_mode_progress', modeId, progress: progress as Record<string, unknown>, messageId });
             },
-            onSkillsActivated: (skillNames) => {
-                const names = mergeActivatedSkillNames(explicitSkillNames, skillNames);
-                out({ type: 'skills_activated', skillNames: names, skillNamesEn: systemSkillNamesEn(names) });
-            },
+            onSkillsActivated: (skillNames) => skillsActivated.injected(skillNames),
             // MCP tool 호출 결과의 resource content 를 frontend 로 emit
             // (예: create_skill → openmake://skill-draft/{id} → chat.js 가 인라인 카드 렌더)
             onMcpToolResult: (event) => {
                 emitToolSources(event.sources); // web_search 도구 출처(F19.4) — 같은 턴의 앞 검색 것에 이어 붙여 보낸다
+                if (event.activatedSkills) skillsActivated.loaded(event.activatedSkills); // 모델이 불러온 스킬 — "스킬 활성화" 표시에 더한다
                 if (!event.resources.length && !event.summary) return;
                 out({
                     type: 'mcp_tool_result',

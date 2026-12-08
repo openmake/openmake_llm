@@ -36,6 +36,8 @@ export interface ChatContext {
         sources?: import('../../tools/web-search/types').SearchSourceRef[];
         /** 도구 호출 요약 — 채팅의 도구 카드 */
         summary?: { ok: boolean; durationMs: number; args?: string; preview?: string };
+        /** 이 호출로 불러와 쓰기 시작한 스킬 이름 — ws-chat-handler 가 skills_activated 에 합쳐 emit */
+        activatedSkills?: string[];
     }) => void;
     /**
      * MCP tool 호출이 시작될 때 호출되는 콜백.

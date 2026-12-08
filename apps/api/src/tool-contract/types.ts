@@ -112,6 +112,11 @@ export interface MCPToolResult {
     sources?: import('../tools/web-search/types').SearchSourceRef[];
     /** 사용자에게 그대로 보일 답변 조각(모델에는 안 간다) — 최종 답변에 빠져 있으면 끝에 붙이고, 이 호출 하나로 끝나는 턴이면 이것이 답변이다. 실패도 낼 수 있다(이어서 할 일) */
     answer?: string;
+    /**
+     * 이 호출로 모델이 지침을 불러와 쓰기 시작한 스킬 이름(모델에는 안 간다) — 채팅 경로가 턴 시작에 실린 스킬과 합쳐
+     * `skills_activated` 로 다시 보내, 사용 중인 스킬이 화면의 "스킬 활성화" 표시에 바로 보이게 한다.
+     */
+    activatedSkills?: string[];
     /** 결과 콘텐츠 배열 (하나 이상의 항목 포함) */
     content: Array<{
         /** 콘텐츠 타입: 텍스트, 이미지(base64), 또는 리소스 참조 */
