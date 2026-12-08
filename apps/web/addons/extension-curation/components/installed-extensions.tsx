@@ -1,7 +1,7 @@
 "use client";
 
 import { approvalTargetPath, customAgentPath } from "@/lib/workspace-targets";
-import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
+import { useState, type Dispatch, type SetStateAction } from "react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
@@ -48,6 +48,22 @@ type UpdateCheckState =
 
 /** 업데이트 화면을 열어 사람이 마무리할 수 있는 상태 */
 const OPENS_REVIEW: ReadonlySet<UpdateCheckState["state"]> = new Set(["available", "review", "applyFailed"]);
+
+/** 한 줄의 결과와 그 결과를 낸 때의 설치본 */
+interface RowCheck { check: UpdateCheckState; installed: string }
+
+/** 설치본을 가리키는 값 — 업데이트를 적용하면 서버가 원본의 새 커밋(내용 해시)을 적어 바뀐다 */
+const installedRevision = (ext: Pick<UserExtension, "version" | "source_ref">) => `${ext.version}@${ext.source_ref}`;
+
+/**
+ * 지금 설치본에 대한 결과. 목록을 다시 읽어도 결과는 남는다 — 한 줄을 업데이트 화면에서 적용할 때마다 나머지 줄의
+ * 결과가 지워져 다시 "모두 확인" 을 눌러야 했다. 확인한 뒤 설치본이 바뀐 줄만 바꾼다: 업데이트를 권하던 줄은
+ * 적용된 것이고, 그 밖의 결과는 지난 설치본의 것이라 버린다.
+ */
+function currentCheck(row: RowCheck | undefined, ext: UserExtension): UpdateCheckState | undefined {
+  if (!row || row.installed === installedRevision(ext)) return row?.check;
+  return row.check.state === "updated" || OPENS_REVIEW.has(row.check.state) ? { state: "updated" } : undefined;
+}
 
 /** "모두 확인" 이 원본에 동시에 묻는 수 — 원본(GitHub 등)을 한꺼번에 두드리지 않게 */
 const UPDATE_CHECK_CONCURRENCY = 3;
@@ -163,8 +179,7 @@ export function InstalledExtensions({
   onInstall: (target: InstallTarget) => void;
 }) {
   const t = useTranslations("extensions");
-  const [updateChecks, setUpdateChecks] = useState<Record<string, UpdateCheckState>>({});
-  useEffect(() => setUpdateChecks({}), [refreshKey]);
+  const [updateChecks, setUpdateChecks] = useState<Record<string, RowCheck>>({});
   const [bulk, setBulk] = useState<BulkProgress | null>(null);
   const [bulkSummary, setBulkSummary] = useState<BulkSummary | null>(null);
   const [sharing, setSharing] = useState<string | null>(null);
@@ -187,24 +202,26 @@ export function InstalledExtensions({
   const visibleExtensions = extensions.filter((extension) => matchesExtensionSearch(query, extension.name, extension.description, extension.source_url));
   /** 원본을 다시 읽을 수 있는(업데이트할 수 있는) 확장 — 보이는 것만 */
   const refetchable = visibleExtensions.filter((extension) => canRefetch(extension.manifest?.sourceKind));
-  const availableIds = refetchable.filter((extension) => updateChecks[extension.id]?.state === "available").map((extension) => extension.id);
-  const setCheck = (id: string, next: UpdateCheckState) => setUpdateChecks((prev) => ({ ...prev, [id]: next }));
+  const checkOf = (extension: UserExtension) => currentCheck(updateChecks[extension.id], extension);
+  const availableIds = refetchable.filter((extension) => checkOf(extension)?.state === "available").map((extension) => extension.id);
+  /** 결과는 확인을 시작한 때의 설치본에 묶는다 */
+  const setCheck = (id: string, check: UpdateCheckState) => {
+    const extension = extensions.find((candidate) => candidate.id === id);
+    const installed = extension ? installedRevision(extension) : "";
+    setUpdateChecks((prev) => ({ ...prev, [id]: { check, installed } }));
+  };
   const step = () => setBulk((prev) => (prev ? { ...prev, done: prev.done + 1 } : prev));
 
   async function checkUpdate(id: string) {
-    setUpdateChecks((prev) => ({ ...prev, [id]: { state: "checking" } }));
+    setCheck(id, { state: "checking" });
     try {
       const res = await ApiClient.post<ApiSuccess<{ updateAvailable: boolean; latestVersion: string | null }>>(
         `/api/users/me/extensions/${id}/update-check`,
         {},
       );
-      if (res?.data?.updateAvailable) {
-        setUpdateChecks((prev) => ({ ...prev, [id]: { state: "available", latestVersion: res.data.latestVersion } }));
-      } else {
-        setUpdateChecks((prev) => ({ ...prev, [id]: { state: "latest" } }));
-      }
+      setCheck(id, res?.data?.updateAvailable ? { state: "available", latestVersion: res.data.latestVersion } : { state: "latest" });
     } catch {
-      setUpdateChecks((prev) => ({ ...prev, [id]: { state: "failed" } }));
+      setCheck(id, { state: "failed" });
     }
   }
 
@@ -223,7 +240,7 @@ export function InstalledExtensions({
   /**
    * 업데이트가 있는 확장을 차례로 업데이트한다 — 누르는 것이 승인이다. 권한·지워지는 구성요소·새로 실행될
    * MCP 서버·채울 값이 있는 것은 적용하지 않고 "검토 필요" 로 남겨 그 줄의 업데이트 화면에서 마무리한다.
-   * 목록은 마지막에 한 번 다시 읽는다(워크스페이스 새로고침은 각 줄의 결과를 지운다).
+   * 목록은 마지막에 한 번 다시 읽는다.
    */
   async function updateAll() {
     const ids = availableIds;
@@ -321,7 +338,7 @@ export function InstalledExtensions({
       <ul className="space-y-2">
         {visibleExtensions.map((ext) => {
           const open = selectedId === ext.id;
-          const check = updateChecks[ext.id];
+          const check = checkOf(ext);
           const { version, revision } = installedLabels(ext);
           return (
             <li key={ext.id} className="rounded-lg border border-border">
