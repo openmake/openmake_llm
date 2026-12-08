@@ -1592,17 +1592,47 @@ egress_proxy_image_ensure() { # $1=llm dir
     [[ "$cur" != "$src" ]] || return 0
     docker rm -f "$ctr" >/dev/null 2>&1 && log_ok "옛 이미지의 egress 프록시 컨테이너 $ctr 제거 (다음 작업 때 새 이미지로 뜬다)" || true
 }
+# MCP 샌드박스 — 앱이 auto_spawn 서버 컨테이너를 기동 시점의 이미지로 띄우고 재시작 전까지 그대로 쓴다. 이미지를 앱보다
+# 늦게 빌드하면 서버가 옛 이미지에 남는다(2026-12-07 v1.164.0: Xvfb 없는 옛 이미지로 떠 playwright MCP 실패). 릴리스 track 은
+# deploy 전에 빌드하고(cmd_env_update_unlocked), 그럴 수 없는 경로(openmake_llm.sh update 는 pull·빌드·재시작을 한 번에 한다)는
+# 떠 있는 컨테이너가 옛 소스면 RUNTIME_CHANGED 로 재시작한다. 옛/새는 egress 프록시처럼 소스 해시 라벨로 가린다.
+# 라벨 값은 apps/api/src/addons/mcp-runtime/sandbox-docker.ts 의 MCP_SANDBOX_ROLE_LABEL 과 같아야 한다(omk.test.sh 가 대조).
+MCP_SANDBOX_ROLE_LABEL='openmake.role=mcp-sandbox'
+mcp_runtime_src_hash() { # $1=llm dir — 빌드 컨텍스트의 파일 전부(하위 폴더 포함, 경로 이름 순)
+    ( cd "$1/infra/mcp-runtime" 2>/dev/null && find . -type f | LC_ALL=C sort | while IFS= read -r f; do printf '%s\n' "$f"; cat "$f"; done ) | cksum | tr ' ' '-'
+}
+# 이 환경의 MCP 이미지($1)로 떠 있는 샌드박스 컨테이너 가운데 소스 해시가 $2 가 아닌 것(라벨 없는 것 포함)이 있으면 0.
+# 이미지 이름은 컨테이너 설정(.Config.Image — run 에 넘긴 이름 그대로)으로 가린다. docker ps 의 IMAGE 칸과 ancestor 필터는
+# 지금 그 태그가 가리키는 이미지로 풀려, 태그를 새 이미지에 빼앗긴 옛 컨테이너를 그 이름으로 찾지 못한다.
+# 같은 호스트의 다른 환경(dev·staging — 태그가 다르다) 컨테이너는 보지 않는다.
+mcp_sandbox_stale() { # $1=이미지 $2=소스 해시
+    local ids info line
+    ids="$(docker ps -q --filter "label=$MCP_SANDBOX_ROLE_LABEL" 2>/dev/null)" || return 1
+    [[ -n "$ids" ]] || return 1
+    # 그사이 내려간 컨테이너가 있으면 inspect 는 실패로 끝나지만 남은 것은 출력한다.
+    # shellcheck disable=SC2086  # ids 는 줄바꿈으로 나뉜 컨테이너 ID 목록 — 낱낱의 인자로 넘긴다
+    info="$(docker container inspect -f '{{.Config.Image}}|{{index .Config.Labels "omk.src"}}' $ids 2>/dev/null)" || true
+    while IFS= read -r line; do
+        [[ "${line%%|*}" == "$1" && "${line#*|}" != "$2" ]] && return 0
+    done <<< "$info"
+    return 1
+}
 RUNTIME_CHANGED=0
 runtime_images_ensure() { # $1=llm dir $2=env
-    local ldir="$1" env="$2" envf="$1/.env" mcp task before after
+    local ldir="$1" env="$2" envf="$1/.env" mcp task src before after
     RUNTIME_CHANGED=0
     [[ "$(dotenv_get "$envf" OMK_RUNTIME_IMAGES)" != "off" ]] || { log_info "런타임 이미지 생략 (OMK_RUNTIME_IMAGES=off)"; return 0; }
     has docker && docker info >/dev/null 2>&1 || { log_warn "docker 를 쓸 수 없어 런타임 이미지를 건너뜁니다"; return 0; }
     egress_proxy_image_ensure "$ldir"   # 작고 독립적 — 아래 큰 이미지 빌드가 실패해도 프록시 이미지는 만든다
     mcp="openmake-mcp-runtime:$(runtime_image_tag "$env")"; task="openmake-task-runtime:$(runtime_image_tag "$env")"
     log_step "런타임 이미지 빌드: $mcp · $task (첫 빌드는 수 분)"
-    docker build -q -t "$mcp" "$ldir/infra/mcp-runtime" >/dev/null \
+    src="$(mcp_runtime_src_hash "$ldir")"
+    docker build -q -t "$mcp" --label "omk.src=$src" "$ldir/infra/mcp-runtime" >/dev/null \
         || { log_warn "$mcp 빌드 실패 — 건너뜁니다 (나중에 'omk env update $env')"; return 0; }
+    # 이미 옛 이미지로 떠 있는 MCP 서버는 앱을 재시작해야 새 이미지로 다시 뜬다 — 아래 task 빌드가 실패해도 재시작은 한다.
+    if mcp_sandbox_stale "$mcp" "$src"; then
+        RUNTIME_CHANGED=1; log_info "옛 $mcp 로 떠 있는 MCP 서버가 있어 앱 재시작 대상입니다 (새 이미지로 다시 뜬다)"
+    fi
     docker build -q -t "$task" --build-arg "BASE_IMAGE=$mcp" "$ldir/infra/task-runtime" >/dev/null \
         || { log_warn "$task 빌드 실패 — 건너뜁니다 (나중에 'omk env update $env')"; return 0; }
     before="$(grep -E '^(MCP_SANDBOX|TASK_SANDBOX|ARTIFACT_EXEC|ARTIFACT_EXPORT)_(IMAGE|ENABLED|ROOT)=' "$envf" 2>/dev/null | sort || true)"
@@ -2262,6 +2292,9 @@ cmd_env_update_unlocked() {
     restore_lockfiles "$ldir"; [[ -d "$bdir/.git" ]] && restore_lockfiles "$bdir"
     searxng_ensure "$ldir" "$env" "$(env_dir "$env")/searxng" "$(env_dir "$env")"   # 뒤의 update 가 재시작하며 반영
     # llm: fetch → ff-only pull → build → migrate → restart (openmake_llm.sh 가 dirty/ff 검사 포함)
+    # 릴리스 track 은 런타임 이미지를 deploy 보다 먼저 새 소스로 빌드한다 — deploy 의 재시작이 auto_spawn MCP 서버를 그 시점의
+    # 이미지로 띄우기 때문이다. 그 빌드의 .env 변경·옛 컨테이너는 deploy 의 재시작이 반영하므로 뒤에서 다시 빌드·재시작하지 않는다.
+    local images_ready=0
     if [[ "$track" == "release" ]]; then
         if release_behind "$ldir"; then
             [[ -z "$(git -C "$ldir" status --porcelain)" ]] || die "$ldir 에 커밋되지 않은 변경이 있습니다 — 정리한 뒤 다시 실행하세요"
@@ -2273,9 +2306,11 @@ cmd_env_update_unlocked() {
             git -C "$ldir" merge -q --ff-only "$RELEASE_TAG" || die "릴리스 $RELEASE_TAG 로 fast-forward 할 수 없습니다 ($ldir)"
             log_ok "릴리스 $RELEASE_TAG 로 갱신"
             if [[ -n "$rel_before" ]] && lockfile_changed "$ldir" "$rel_before" HEAD; then deps_install "$ldir"; fi
+            runtime_images_ensure "$ldir" "$env"; images_ready=1
             ( cd "$ldir" && ./openmake_llm.sh deploy --yes < /dev/null | cat ) || die "openmake_llm.sh deploy 실패 ($env)"
         elif [[ $redeploy -eq 1 ]]; then
             log_info "$env 는 최신 릴리스(${RELEASE_TAG:-?})지만 지난 배포가 실패해 다시 배포합니다"
+            runtime_images_ensure "$ldir" "$env"; images_ready=1
             ( cd "$ldir" && ./openmake_llm.sh deploy --yes < /dev/null | cat ) || die "openmake_llm.sh deploy 실패 ($env)"
         else log_info "$env 는 최신 릴리스입니다 (${RELEASE_TAG:-?})"; fi
     else
@@ -2289,8 +2324,9 @@ cmd_env_update_unlocked() {
     # 운영 프로필로 설치한 환경은 새 버전 프로필에 추가된 키를 덧붙인다(있는 값은 그대로).
     OPS_CHANGED=0
     [[ "$(dotenv_get "$ldir/.env" OMK_OPS_PROFILE)" != "1" ]] || ops_profile_apply "$ldir" "$env"
-    # 새로 받은 Dockerfile 로 빌드한다(안 바뀌었으면 캐시로 수 초). .env 가 바뀐 경우에만 한 번 더 재시작.
-    runtime_images_ensure "$ldir" "$env"
+    # 새로 받은 Dockerfile 로 빌드한다(안 바뀌었으면 캐시로 수 초). .env 가 바뀌었거나 옛 이미지로 떠 있는 MCP 서버가
+    # 있을 때만 한 번 더 재시작. 릴리스 track 이 deploy 전에 이미 빌드했으면 건너뛴다(위 deploy 가 재시작했다).
+    if [[ $images_ready -eq 1 ]]; then RUNTIME_CHANGED=0; else runtime_images_ensure "$ldir" "$env"; fi
     ops_sandbox_guard "$ldir"
     # 이미 게이트웨이가 있는 환경만 갱신한다(새 config 복사 + 재기동, litellm.env 는 있는 값은 그대로 두고 없는 기본 키만
     # 채운다 — DEFAULT_MAX_RETRIES=0 등) — update 가 기존 환경의
