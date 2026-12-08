@@ -19,8 +19,11 @@ export function safeFrom(baseAbs: string, rel: string | undefined): string {
     // 존재를 보고, realpath 가 ENOENT 를 던지면(dangling) 그대로 거부한다(fail-closed). (2026-09-13)
     let probe = abs;
     while (!lstatExistsSync(probe)) probe = path.dirname(probe);
-    const real = fs.realpathSync(probe);
-    const baseReal = fs.realpathSync(baseAbs);
+    // ⚠️ realpath 는 커널(realpath(3)) 판인 `.native` 로 — async 판의 `fs.promises.realpath` 와 같은 판정이다. JS 판
+    // `fs.realpathSync` 는 Node 26.14 이전에 링크 대상 속 `..` 를 글자로 먼저 접어, 링크 대상에 `..` 가 든 심링크 사슬을
+    // 커널과 다른 폴더로 풀고 폴더 밖 경로를 통과시켰다 — 기기는 Node 판을 고를 수 없으므로 판에 기대지 않는다. (2026-12-08)
+    const real = fs.realpathSync.native(probe);
+    const baseReal = fs.realpathSync.native(baseAbs);
     if (real !== baseReal && !real.startsWith(baseReal + path.sep)) throw new Error(`심링크 스코프 탈출 거부: ${rel}`);
     return abs;
 }

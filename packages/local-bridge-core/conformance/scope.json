@@ -287,6 +287,45 @@
       ],
       "input": {"base":"{{TMP}}/root","rel":"."},
       "expect": {"abs":"{{TMP}}/root"}
+    },
+    {
+      "id": "symlink-target-dot-dot-out",
+      "setup": [
+        {"dir":"root/sub"},
+        {"file":"root/sub/a.txt","content":"a"},
+        {"dir":"outside/deep"},
+        {"file":"outside/secret.txt","content":"secret"},
+        {"symlink":"root/s","target":"{{TMP}}/outside/deep"},
+        {"symlink":"root/l","target":"s/.."}
+      ],
+      "input": {"base":"{{TMP}}/root","rel":"l/newdir"},
+      "expect": {"error":"심링크 스코프 탈출 거부: l/newdir"}
+    },
+    {
+      "id": "symlink-target-dot-dot-out-self",
+      "setup": [
+        {"dir":"root/sub"},
+        {"file":"root/sub/a.txt","content":"a"},
+        {"dir":"outside/deep"},
+        {"file":"outside/secret.txt","content":"secret"},
+        {"symlink":"root/s","target":"{{TMP}}/outside/deep"},
+        {"symlink":"root/l","target":"s/.."}
+      ],
+      "input": {"base":"{{TMP}}/root","rel":"l"},
+      "expect": {"error":"심링크 스코프 탈출 거부: l"}
+    },
+    {
+      "id": "symlink-target-dot-dot-in",
+      "setup": [
+        {"dir":"root/sub/deep"},
+        {"file":"root/sub/a.txt","content":"a"},
+        {"dir":"outside"},
+        {"file":"outside/secret.txt","content":"secret"},
+        {"symlink":"root/s","target":"{{TMP}}/root/sub/deep"},
+        {"symlink":"root/l","target":"s/.."}
+      ],
+      "input": {"base":"{{TMP}}/root","rel":"l/a.txt"},
+      "expect": {"abs":"{{TMP}}/root/l/a.txt"}
     }
   ]
 }
