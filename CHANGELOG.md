@@ -6,7 +6,23 @@
 ### 🐛 버그 수정
 
 * **deps:** bump rcgen ([49b8239](https://github.com/openmake/openmake_llm/commit/49b823978da125b26a415242e9e10741c3c928d5))
+* **deps:** bump undici ([0375157](https://github.com/openmake/openmake_llm/commit/0375157fd124a67af9741be076af7d176f57d620))
 * **env:** 환경 갱신이 런타임 이미지를 앱 재시작보다 먼저 빌드하게 ([a3ec400](https://github.com/openmake/openmake_llm/commit/a3ec400473f854980509ee363e54e09182f8ff6f))
+* **local-bridge-core:** 동기 safeFrom 이 심링크 사슬로 폴더 밖 경로를 통과시키던 결함 ([9cbcaf2](https://github.com/openmake/openmake_llm/commit/9cbcaf2f68b2f32360369be0c27da1d76a573150))
+* **tool-contract:** UserSandbox 심링크 판정을 서버 Node 판과 무관하게 커널 realpath 로 ([2839305](https://github.com/openmake/openmake_llm/commit/2839305245a15acdd3fa175a19a07b7001044c04))
+
+
+### ♻️ 리팩터링
+
+* **extensions:** 운영에서 늘 켜 쓰던 확장·마켓플레이스·add-on 스위치 10개 제거 ([5d4fc56](https://github.com/openmake/openmake_llm/commit/5d4fc56aed550a03fa5e931686468b5a85f22ff4))
+
+### 📝 이 판 다음(1.164.2)에 실리는 변경
+
+자동 노트에서 빠지는 커밋이다(1.164.1 릴리스 커밋보다 먼저 만들어져 release-please 가 건너뛴다). 코드는 1.164.2 에 들어 있다.
+
+* **deps:** node 26.13.1 → 26.14.0 ([0c8207c](https://github.com/openmake/openmake_llm/commit/0c8207c2dd89304e3bf372d7f175b9a31fc840e4)) — [#2321](https://github.com/openmake/openmake_llm/pull/2321)
+* **local-bridge-core:** read kind 의 EISDIR 문구를 Node 판과 상관없이 경로 붙은 꼴로 고정 ([cb626df](https://github.com/openmake/openmake_llm/commit/cb626dff88d098e2943b8bdfde7621d48a496014)) — [#2321](https://github.com/openmake/openmake_llm/pull/2321)
+* **omk-bridge-conn:** node_realpath_sync 를 Node 26.14 realpathSync(링크를 '..' 보다 먼저)로 옮김 ([d18d224](https://github.com/openmake/openmake_llm/commit/d18d224bb4adbd04412944dc1ba9881221c53c77)) — [#2321](https://github.com/openmake/openmake_llm/pull/2321)
 
 ## [1.164.0](https://github.com/openmake/openmake_llm/compare/v1.163.3...v1.164.0) (2026-12-07)
 
