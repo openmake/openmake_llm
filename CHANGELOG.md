@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.164.1](https://github.com/openmake/openmake_llm/compare/v1.164.0...v1.164.1) (2026-12-08)
+
+
+### 🐛 버그 수정
+
+* **deps:** bump rcgen ([49b8239](https://github.com/openmake/openmake_llm/commit/49b823978da125b26a415242e9e10741c3c928d5))
+* **env:** 환경 갱신이 런타임 이미지를 앱 재시작보다 먼저 빌드하게 ([a3ec400](https://github.com/openmake/openmake_llm/commit/a3ec400473f854980509ee363e54e09182f8ff6f))
+
 ## [1.164.0](https://github.com/openmake/openmake_llm/compare/v1.163.3...v1.164.0) (2026-12-07)
 
 
