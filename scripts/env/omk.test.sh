@@ -489,6 +489,44 @@ eq "egress: 빌드 실패면 컨테이너를 안 건드린다" "$(egress_calls '
 eq "egress: .env 의 이미지·컨테이너 이름을 따른다" \
    "$(egress_calls $'TASK_SANDBOX_EGRESS_PROXY_IMAGE=my/proxy:1\nTASK_SANDBOX_EGRESS_PROXY_CONTAINER=my-proxy\n' '111-9' 0)" \
    "build my/proxy:1 infra/egress-proxy;rm my-proxy;"
+# MCP 런타임 이미지 — 떠 있는 MCP 샌드박스 컨테이너가 옛 소스면 재시작 표시(RUNTIME_CHANGED=1), 같으면 재시작하지 않는다.
+# docker 는 가짜: 컨테이너는 "이미지|omk.src 라벨" 줄로 주고(SAME=지금 소스의 해시), 빌드 결과는 이미지별 종료 코드로 준다.
+RT="$TMP/rt"; mkdir -p "$RT/infra/mcp-runtime/sub" "$RT/infra/task-runtime" "$RT/infra/egress-proxy"
+printf 'FROM x\n' > "$RT/infra/mcp-runtime/Dockerfile"; printf 'a\n' > "$RT/infra/mcp-runtime/sub/f.sh"
+RT_ENV=$'MCP_SANDBOX_IMAGE=openmake-mcp-runtime:dev\nARTIFACT_EXEC_IMAGE=openmake-mcp-runtime:dev\nTASK_SANDBOX_IMAGE=openmake-task-runtime:dev\nARTIFACT_EXPORT_IMAGE=openmake-task-runtime:dev\nMCP_SANDBOX_ENABLED=true\nTASK_SANDBOX_ENABLED=true\nARTIFACT_EXPORT_ENABLED=true\n'
+rt_probe() { # $1=컨테이너 줄들(줄바꿈 구분, 빈값=없음) [$2=mcp 빌드 종료 코드 $3=task 빌드 종료 코드] → "RUNTIME_CHANGED|종료 코드|docker 기록"
+    ( printf '%s' "$RT_ENV" > "$RT/.env"; : > "$RT/calls"
+      RT_CTRS="${1//SAME/$(mcp_runtime_src_hash "$RT")}" RT_MCP_RC="${2:-0}" RT_TASK_RC="${3:-0}"
+      log_info() { :; }; log_ok() { :; }; log_step() { :; }; log_warn() { :; }; uses_colima() { return 1; }; egress_proxy_image_ensure() { :; }
+      docker() {
+          case "$1 ${2:-}" in
+              "info "*) return 0 ;;
+              "build -q")
+                  printf 'build %s %s;' "$4" "$5 $6" >> "$RT/calls"
+                  case "$4" in openmake-mcp-runtime:*) return "$RT_MCP_RC" ;; *) return "$RT_TASK_RC" ;; esac ;;
+              "ps -q")
+                  [[ "$4" == "label=openmake.role=mcp-sandbox" ]] || printf 'BAD-FILTER;' >> "$RT/calls"
+                  printf 'ps;' >> "$RT/calls"; [[ -z "$RT_CTRS" ]] || printf '%s\n' "$RT_CTRS" | awk '{print "c" NR}' ;;
+              "container inspect")
+                  shift 4; local id; for id in "$@"; do printf '%s\n' "$RT_CTRS" | sed -n "${id#c}p"; done ;;
+          esac
+      }
+      local rc=0; runtime_images_ensure "$RT" dev >/dev/null 2>&1 || rc=$?
+      printf '%s|%s|%s' "$RUNTIME_CHANGED" "$rc" "$(cat "$RT/calls")" )
+}
+RT_SRC="$(mcp_runtime_src_hash "$RT")"
+RT_BUILDS="build openmake-mcp-runtime:dev --label omk.src=$RT_SRC;ps;build openmake-task-runtime:dev --build-arg BASE_IMAGE=openmake-mcp-runtime:dev;"
+eq "mcp image: 소스 해시 라벨을 붙이고 task 는 그 이미지를 베이스로" "$(rt_probe '')" "0|0|$RT_BUILDS"
+eq "mcp image: 같은 소스로 떠 있으면 재시작 안 함"      "$(rt_probe 'openmake-mcp-runtime:dev|SAME')" "0|0|$RT_BUILDS"
+eq "mcp image: 옛 소스로 떠 있으면 재시작 표시"         "$(rt_probe $'openmake-mcp-runtime:dev|SAME\nopenmake-mcp-runtime:dev|111-9')" "1|0|$RT_BUILDS"
+eq "mcp image: 라벨 없는(라벨 도입 전) 컨테이너도 옛것" "$(rt_probe 'openmake-mcp-runtime:dev|')" "1|0|$RT_BUILDS"
+eq "mcp image: 다른 환경의 옛 컨테이너는 보지 않는다"   "$(rt_probe $'openmake-mcp-runtime:staging|111-9\nopenmake-mcp-runtime:latest|')" "0|0|$RT_BUILDS"
+eq "mcp image: 빌드 실패면 경고만 — 컨테이너는 안 본다" "$(rt_probe 'openmake-mcp-runtime:dev|111-9' 1)" "0|0|build openmake-mcp-runtime:dev --label omk.src=$RT_SRC;"
+eq "mcp image: task 빌드가 실패해도 옛 MCP 서버는 재시작" "$(rt_probe 'openmake-mcp-runtime:dev|111-9' 0 1)" "1|0|$RT_BUILDS"
+printf 'b\n' > "$RT/infra/mcp-runtime/sub/f.sh"
+ok "mcp image: 하위 폴더 파일이 바뀌어도 소스 해시가 바뀐다" '[[ "$(mcp_runtime_src_hash "$RT")" != "$RT_SRC" ]]'
+eq "mcp image: 역할 라벨이 API(sandbox-docker.ts)와 같다" \
+   "$(grep -cF "MCP_SANDBOX_ROLE_LABEL = '$MCP_SANDBOX_ROLE_LABEL';" "$HERE/../../apps/api/src/addons/mcp-runtime/sandbox-docker.ts")" "1"
 
 # ── 소유권 가드: 환경 디렉터리 밖의 경로는 남의 것 ──
 ok "own: infra under env"     '! is_foreign_path "$OMK_ROOT/staging/llm/infra" "$OMK_ROOT/staging"'
@@ -1185,6 +1223,8 @@ rm -f "$(status_marker smk)"
 RD="$TMP/redeploy"; mkdir -p "$RD/.git"
 printf '#!/usr/bin/env bash\necho "osh $*" >> "%s/calls"\n' "$RD" > "$RD/openmake_llm.sh"; chmod +x "$RD/openmake_llm.sh"
 redeploy_probe() { # $1=트랙(release|"") $2=릴리스가 앞섰나(0|1) $3…=update 인자 → openmake_llm.sh 호출 기록
+    # RP_IMAGES=1 이면 런타임 이미지 빌드도 기록한다(그 결과 RUNTIME_CHANGED=RP_RT_CHANGED). RP_IMAGES=real 이면 실제
+    # runtime_images_ensure 를 빌드가 전부 실패하는 가짜 docker 로 돌린다. RP_RC=1 이면 끝에 update 종료 코드를 붙인다.
     : > "$RD/calls"
     ( RP_TRACK="$1" RP_BEHIND="$2"; shift 2   # cmd_env_update 의 지역 변수(track)와 이름이 겹치면 동적 범위로 가려진다
       log_info() { :; }; log_ok() { :; }; log_step() { :; }; log_warn() { :; }
@@ -1192,13 +1232,19 @@ redeploy_probe() { # $1=트랙(release|"") $2=릴리스가 앞섰나(0|1) $3…=
       dotenv_get() { [[ "$2" == OMK_TRACK ]] && echo "$RP_TRACK"; return 0; }
       release_behind() { [[ "$RP_BEHIND" == 1 ]]; }; repo_behind() { return 1; }
       restore_lockfiles() { :; }; searxng_ensure() { :; }; env_backup_run() { :; }; release_gate_enforce() { :; }; release_ff_guard() { :; }
-      runtime_images_ensure() { RUNTIME_CHANGED=0; }; ops_sandbox_guard() { :; }; litellm_dir() { echo "$TMP/no-litellm"; }
+      if [[ "${RP_IMAGES:-}" == real ]]; then
+          docker() { case "$1" in info) return 0 ;; build) echo "build $4" >> "$RD/calls"; return 1 ;; esac; return 0; }
+      else
+          runtime_images_ensure() { [[ -z "${RP_IMAGES:-}" ]] || echo images >> "$RD/calls"; RUNTIME_CHANGED="${RP_RT_CHANGED:-0}"; }
+      fi
+      ops_sandbox_guard() { :; }; litellm_dir() { echo "$TMP/no-litellm"; }
       bench_update() { :; }; proxy_dir() { echo "$TMP/no-proxy"; }
       git() { case "$*" in *"merge -q --ff-only"*) return 0 ;; *"rev-parse HEAD"*) echo deadbeef ;; *) command git "$@" ;; esac; }
       lockfile_changed() { [[ "${RP_LOCK:-0}" == 1 ]]; }; deps_install() { echo "deps" >> "$RD/calls"; }
       # shellcheck disable=SC2034  # cmd_env_update 가 읽는다
-      RELEASE_TAG=v9.9.9; cmd_env_update smk "$@" ) >/dev/null 2>&1
+      RELEASE_TAG=v9.9.9; cmd_env_update smk "$@" ) >/dev/null 2>&1; local rc=$?
     tr '\n' '|' < "$RD/calls"
+    [[ -z "${RP_RC:-}" ]] || printf 'rc=%s' "$rc"
 }
 eq "redeploy: 일반 트랙은 update --force"            "$(redeploy_probe '' 0 --yes --redeploy)" "osh update --yes --force|"
 eq "redeploy: 일반 트랙 평소엔 종전 그대로"          "$(redeploy_probe '' 0 --yes)" "osh update --yes|"
@@ -1209,6 +1255,18 @@ eq "redeploy: 릴리스가 앞섰으면 종전대로 한 번 deploy" "$(redeploy
 eq "deps: 릴리스 ff 가 lock 을 바꿨으면 설치 → deploy"   "$(RP_LOCK=1 redeploy_probe release 1 --yes)" "deps|osh deploy --yes|"
 eq "deps: lock 그대로면 종전대로 deploy 만"              "$(RP_LOCK=0 redeploy_probe release 1 --yes)" "osh deploy --yes|"
 eq "deps: 최신(ff 없음)이면 --redeploy 여도 설치 안 함"   "$(RP_LOCK=1 redeploy_probe release 0 --yes --redeploy)" "osh deploy --yes|"
+# 런타임 이미지: 릴리스 배포는 deploy(앱 재시작 → auto_spawn MCP 서버 기동) 전에 새 소스로 빌드한다 — v1.164.0 은 앱이 먼저 떠
+# MCP 서버가 Xvfb 없는 옛 이미지로 떴다. 그 빌드가 옛 컨테이너를 봤어도 deploy 가 재시작했으므로 한 번 더 재시작하지 않는다.
+eq "images: 릴리스 배포는 의존성 설치 뒤·deploy 전에 빌드"  "$(RP_IMAGES=1 RP_LOCK=1 RP_RT_CHANGED=1 redeploy_probe release 1 --yes)" "deps|images|osh deploy --yes|"
+eq "images: --redeploy 도 deploy 전에 빌드"                 "$(RP_IMAGES=1 RP_RT_CHANGED=1 redeploy_probe release 0 --yes --redeploy)" "images|osh deploy --yes|"
+eq "images: 최신 릴리스(배포 없음)도 빌드 — 옛 MCP 서버면 재시작" "$(RP_IMAGES=1 RP_RT_CHANGED=1 redeploy_probe release 0 --yes)" "images|osh restart|"
+eq "images: 최신 릴리스 · 바뀐 것 없으면 재시작 안 함"      "$(RP_IMAGES=1 RP_RT_CHANGED=0 redeploy_probe release 0 --yes)" "images|"
+eq "images: 일반 트랙은 update 뒤 빌드 — 옛 MCP 서버면 재시작" "$(RP_IMAGES=1 RP_RT_CHANGED=1 redeploy_probe '' 0 --yes)" "osh update --yes|images|osh restart|"
+eq "images: 일반 트랙 · 바뀐 것 없으면 재시작 안 함"        "$(RP_IMAGES=1 RP_RT_CHANGED=0 redeploy_probe '' 0 --yes)" "osh update --yes|images|"
+eq "images: 빌드가 실패해도 릴리스 갱신은 deploy 까지 간다" "$(RP_IMAGES=real RP_RC=1 redeploy_probe release 1 --yes)" \
+   "build openmake-egress-proxy:latest|build openmake-mcp-runtime:smk|osh deploy --yes|rc=0"
+eq "images: 빌드가 실패해도 일반 트랙 갱신은 끝난다"        "$(RP_IMAGES=real RP_RC=1 redeploy_probe '' 0 --yes)" \
+   "osh update --yes|build openmake-egress-proxy:latest|build openmake-mcp-runtime:smk|rc=0"
 # Promotion uses trusted orchestration after merged-dev CI; the old environment-dev gate is retired.
 PW="$HERE/../../.github/workflows/promote.yml"
 ok "promote: trusted orchestration" "grep -q 'github.mjs promote' '$PW' && grep -q 'github.event.repository.default_branch' '$PW'"
