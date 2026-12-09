@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.166.1](https://github.com/openmake/openmake_llm/compare/v1.166.0...v1.166.1) (2026-12-09)
+
+
+### 🐛 버그 수정
+
+* **chat:** 고쳐 다시 만들기 턴에 이전 아티팩트를 이력으로 펼쳐 새 버전이 나오게 한다 ([3df15d7](https://github.com/openmake/openmake_llm/commit/3df15d7b73ab44d8eba44b03320766f9d88d1e9b))
+
 ## [1.166.0](https://github.com/openmake/openmake_llm/compare/v1.165.0...v1.166.0) (2026-12-09)
 
 
