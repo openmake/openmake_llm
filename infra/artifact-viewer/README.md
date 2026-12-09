@@ -11,7 +11,7 @@ publish 된 artifact 를 **self-contained HTML** 로 export → **별도 오리�
 | `docker-compose.yml` | 하드닝 nginx(`read_only`/`cap_drop`/`no-new-privileges`), `:8088` 노출, data 디렉토리 read-only 서빙 |
 | `nginx.conf` | strict CSP 헤더(frame-ancestors 등) + `/a/<pubId>/` auth_request + `/vendor/` 공개 |
 | `vendor/bootstrap.js` | 데이터 아일랜드 → 종류별 렌더 (svg/mermaid/chart/react/markdown/csv/code). 라이브러리 캐시 키 자리(`/*@vendor-v@*/`)는 fetch-vendor.sh 가 채운다 |
-| `fetch-vendor.sh` | 라이브러리(mermaid/chart/react/babel/marked) + bootstrap 을 `data/vendor` 에 준비 — 라이브러리는 전부 판·sha256 고정, 이미 맞으면 받지 않음, `--check` 는 확인만 |
+| `fetch-vendor.sh` | 라이브러리(mermaid/chart/react/babel/marked) + bootstrap 을 `data/vendor` 에 준비 — 라이브러리는 전부 판·sha256 고정, 이미 맞으면 받지 않음, `--check` 는 확인만. 디자인 시스템 런타임(`astryx-runtime.js`·`.css`)은 받지 않고 `infra/artifact-runtime/build.mjs` 로 저장소의 node_modules 에서 빌드한다(같으면 그대로) |
 | `fetch-vendor.test.mjs` | 고정 목록이 bootstrap.js 가 부르는 파일과 같은지, 맞으면 받지 않는지, 실패 때 있던 파일을 두고 bootstrap.js 는 맞추는지, 캐시 키(`?v=`)가 남은 파일의 sha256 에서 나오는지 (`npm run test:infra`) |
 | `viewer-markdown.test.mjs` | 고정한 marked 로 markdown 을 그려 `~~두 개~~` 만 취소선인지, marked 고정 판·sha256 이 devDependency 와 맞는지 확인 (`npm run test:infra`) |
 
@@ -94,6 +94,10 @@ Dependabot 은 marked 를 올리지 않는다 — 이 셋을 한 PR 에서 사�
 - bootstrap.js: 백엔드(`artifact-viewer-service.ts`)가 게시할 때 **지금 서빙 중인** `<데이터>/vendor/bootstrap.js` 의
   sha256 앞 12자를 `?v=` 로 적는다. 그래서 bootstrap.js 를 고치거나 라이브러리 판을 올리면(위 키가 바뀌어 파일이
   바뀐다) 새로 게시하는 페이지는 바로 새 렌더러와 새 라이브러리를 받는다. vendor 가 없으면 `?v=` 없이 적는다.
+- 디자인 시스템 런타임: `@astryxdesign/` 를 import 하는 react 게시 페이지만 `astryx-runtime.css`·`astryx-runtime.js` 를
+  bootstrap.js 보다 먼저 싣는다(bootstrap.js 가 그 전역 `OMK_ARTIFACT_RUNTIME` 으로 그린다). 캐시 키는 bootstrap.js 처럼
+  게시할 때 서빙 중인 파일의 sha256 앞 12자다. 판은 package-lock 이 고정하고, 디자인 시스템 판을 올리면 다음 배포의
+  `fetch-vendor.sh` 가 새로 빌드해 바꿔 넣는다.
 - **이미 게시된 페이지**: `index.html` 은 게시·재게시·(최신 노출이면) 새 버전 저장 때만 다시 만든다. 그 밖의 페이지는
   적힌 옛 주소(`bootstrap.js?v=7` 같은)로 지금의 bootstrap.js 를 받으므로, 그 주소를 이미 캐시한 브라우저에는 캐시가
   끝난 뒤(받은 때부터 최대 7일) 새 렌더러·새 라이브러리가 닿는다. 캐시하지 않은 브라우저는 바로 받는다.

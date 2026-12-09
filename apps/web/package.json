@@ -3,7 +3,9 @@
   "version": "1.166.1",
   "private": true,
   "scripts": {
+    "predev": "node ../../infra/artifact-runtime/build.mjs --out public/artifact-runtime",
     "dev": "next dev",
+    "prebuild": "node ../../infra/artifact-runtime/build.mjs --out public/artifact-runtime",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",

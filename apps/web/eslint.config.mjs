@@ -67,6 +67,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // prebuild·predev 가 빌드하는 아티팩트 디자인 시스템 런타임(압축본 — infra/artifact-runtime/build.mjs)
+    "public/artifact-runtime/**",
   ]),
 ]);
 
