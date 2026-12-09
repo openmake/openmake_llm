@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.166.0](https://github.com/openmake/openmake_llm/compare/v1.165.0...v1.166.0) (2026-12-09)
+
+
+### ✨ 기능
+
+* **prompts:** 아티팩트 가이드를 간결본으로 바꿔 매 턴 정적 프롬프트를 줄인다 ([a8a8059](https://github.com/openmake/openmake_llm/commit/a8a8059a8f09b204444e65cd7c75abc20d1a8580))
+
 ## [1.165.0](https://github.com/openmake/openmake_llm/compare/v1.164.3...v1.165.0) (2026-12-09)
 
 
