@@ -131,7 +131,8 @@ export const loadSkillTool: MCPToolDefinition<LoadSkillArgs> = {
             recordSkillUsage(skills.map((s) => ({
                 skillId: s.id, kind: 'load_skill' as const, userId, args: { names, assetPaths }, durationMs: Date.now() - startedAt,
             })));
-            return text(result);
+            // 찾아서 불러온 스킬의 저장 이름 — 채팅 화면의 "스킬 활성화" 표시에 더해진다(모델에는 안 간다)
+            return { ...text(result), activatedSkills: skills.map((s) => s.name) };
         } catch (e) {
             const msg = e instanceof Error ? e.message : String(e);
             logger.warn(`load_skill 실패: ${msg}`);
