@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.165.0](https://github.com/openmake/openmake_llm/compare/v1.164.3...v1.165.0) (2026-12-09)
+
+
+### ✨ 기능
+
+* **chat:** 모델이 답하는 도중 load_skill 로 불러온 스킬도 "스킬 활성화" 표시에 보인다 ([03fb082](https://github.com/openmake/openmake_llm/commit/03fb082846e0a7afdb971be83ecb66db6f04dc58))
+
 ## [1.164.3](https://github.com/openmake/openmake_llm/compare/v1.164.2...v1.164.3) (2026-12-08)
 
 
