@@ -96,6 +96,16 @@
       case "react": {
         var mount = document.createElement("div");
         root.appendChild(mount);
+        // 디자인 시스템(Astryx)을 import 하는 아티팩트 — 뷰어 서비스가 페이지에 디자인 시스템 런타임(React 19 + Astryx +
+        // 테마 CSS, fetch-vendor.sh 가 vendor 에 빌드)을 실어 둔다. 판정은 @openmake/config ARTIFACT_DESIGN_SYSTEM_IMPORT 와 같다.
+        var designRuntime = window.OMK_ARTIFACT_RUNTIME;
+        if (/["'`]@astryxdesign\//.test(content)) {
+          if (!designRuntime) { fail("react: 디자인 시스템 런타임을 불러오지 못했습니다"); break; }
+          load("/vendor/babel.min.js").then(function () {
+            designRuntime.render(content, mount, window.Babel);
+          }).catch(function (e) { fail("react: " + e.message); });
+          break;
+        }
         Promise.all([
           load("/vendor/react.production.min.js"),
           load("/vendor/react-dom.production.min.js"),

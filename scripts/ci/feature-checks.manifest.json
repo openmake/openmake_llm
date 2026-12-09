@@ -169,6 +169,10 @@
     "apps/api/src/config/addon-list-state.ts": ["apps/api/src/addon-host/__tests__/list-reflect-db-state.test.ts", "apps/api/src/addon-host/__tests__/routes.test.ts"]
   },
   "fixedTests": {
+    "packages/config/src/artifact-design-system.ts": [
+      "apps/api/src/services/__tests__/artifact-viewer-design-runtime.test.ts",
+      "apps/api/src/prompts/__tests__/design-system-guide.test.ts"
+    ],
     "apps/api/src/addons/mcp-runtime/contributions.ts": [
       "apps/api/src/config/__tests__/contributed-setting-one-of.test.ts"
     ],

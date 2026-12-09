@@ -157,6 +157,8 @@ frontend/web/public/generated/
 # 생성 이미지 + 예약 리포트 게시 산출물(reports/<slug>/*.html)이 매일 쌓이는 런타임 디렉토리.
 apps/legacy-web/public/generated/
 apps/legacy-web/generated-private/
+# 아티팩트 디자인 시스템 런타임 — apps/web prebuild·predev 가 infra/artifact-runtime/build.mjs 로 만든다
+apps/web/public/artifact-runtime/
 
 # Archives / temp bundles (e.g. prompt.zip)
 *.zip

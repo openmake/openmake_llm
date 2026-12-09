@@ -3,13 +3,15 @@
 // 맞추고(라이브러리 캐시 키 ?v= 를 채워서) ④ --check 는 받지도 쓰지도 않는다. 네트워크는 쓰지 않는다 — curl 은 PATH 앞에 둔 가짜다.
 // 고정 sha256 은 실제 라이브러리 바이트 없이는 맞출 수 없으므로, 동작 시험은 스크립트 사본의 *_SHA256 값만 가짜 내용의
 // sha256 으로 바꿔 돌린다(그 밖의 줄은 원본 그대로). 실제 고정 값으로는 받는 주소와 실패 경로를 본다.
+// 디자인 시스템 런타임(astryx-runtime.*)은 받지 않고 빌드한다 — 시험은 ARTIFACT_RUNTIME_BUILD 로 가짜 빌더를 준다
+// (실제 빌드는 infra/artifact-runtime/runtime.test.mjs 가 본다).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { JSDOM, requestInterceptor } from 'jsdom';
 
@@ -53,14 +55,26 @@ printf 'fake:%s' "$url" > "$out"
   return bin;
 }
 
-// 스크립트(원본 또는 sha256 을 바꾼 사본)를 가짜 curl 로 돌린다.
+// 가짜 런타임 빌더 — --out <dir> 에 "runtime:<FAKE_RUNTIME_V>:<파일>" 을 쓴다. FAKE_RUNTIME_FAIL 이면 쓰지 않고 exit 1.
+const RUNTIME_FILES = ['astryx-runtime.js', 'astryx-runtime.css'];
+const fakeRuntime = (file, v = '1') => `runtime:${v}:${file}`;
+const FAKE_BUILDER = join(mkdtempSync(join(tmpdir(), 'viewer-fake-runtime-')), 'build.mjs');
+writeFileSync(FAKE_BUILDER, `import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+if (process.env.FAKE_RUNTIME_FAIL) { console.error('fake build failed'); process.exit(1); }
+const out = process.argv[process.argv.indexOf('--out') + 1];
+for (const f of ${JSON.stringify(RUNTIME_FILES)}) writeFileSync(join(out, f), 'runtime:' + (process.env.FAKE_RUNTIME_V || '1') + ':' + f);
+`);
+process.on('exit', () => rmSync(dirname(FAKE_BUILDER), { recursive: true, force: true }));
+
+// 스크립트(원본 또는 sha256 을 바꾼 사본)를 가짜 curl·가짜 런타임 빌더로 돌린다.
 function run(scriptPath, dataDir, { args = [], env = {} } = {}) {
   const bin = fakeCurlDir();
   const log = join(bin, 'urls.log');
   try {
     const result = spawnSync('bash', [scriptPath, ...args], {
       encoding: 'utf8',
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ARTIFACT_VIEWER_DATA_DIR: dataDir, FAKE_CURL_LOG: log, ...env },
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ARTIFACT_VIEWER_DATA_DIR: dataDir, FAKE_CURL_LOG: log, ARTIFACT_RUNTIME_BUILD: FAKE_BUILDER, ...env },
     });
     return { ...result, urls: existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter(Boolean) : [] };
   } finally {
@@ -136,7 +150,8 @@ test('실제 고정 값: 고정한 주소에서만 받고, 내용이 다르면 �
   // 캐시 키는 실제로 남은 파일의 것 — 받지 못한 고정 판의 sha256 을 쓰면 옛 내용이 새 키로 브라우저에 캐시된다. 없는 파일은 키도 없다.
   assert.equal(readFileSync(join(vendor, 'bootstrap.js'), 'utf8'), renderedBootstrap({ 'mermaid.min.js': sha256('old mermaid') }),
     '라이브러리 실패로 bootstrap.js 를 맞추지 않았거나, 남은 파일과 다른 캐시 키를 적었다');
-  assert.deepEqual(readdirSync(vendor).sort(), ['bootstrap.js', 'mermaid.min.js'], '확인하지 못한 파일이 생겼다');
+  assert.deepEqual(readdirSync(vendor).sort(), ['astryx-runtime.css', 'astryx-runtime.js', 'bootstrap.js', 'mermaid.min.js'],
+    '확인하지 못한 파일이 생겼다(런타임은 빌드한 것이라 받기 실패와 무관하게 들어온다)');
 }));
 
 test('이미 고정 판이면 받지 않고, --check 는 받지도 쓰지도 않는다', () => withTmp((dir) => {
@@ -284,4 +299,46 @@ test('받지 못하거나 내용이 다른 파일만 있던 것을 두고, 나�
     'mermaid.min.js': sha256('old:mermaid.min.js'),
   }));
   assert.deepEqual(leftovers(vendor), [], '받다 만 파일이 남았다');
+}));
+
+test('디자인 시스템 런타임: 빌드해 넣고, 같으면 두고, --check 는 알리기만 하고, 빌드 실패는 있던 파일을 둔다', () => withTmp((dir) => {
+  const script = fakePinnedCopy(join(dir, 'av'));
+  const data = join(dir, 'data');
+  const vendor = join(data, 'vendor');
+  const runtime = () => Object.fromEntries(RUNTIME_FILES.map((f) => [f, readFileSync(join(vendor, f), 'utf8')]));
+  const expected = (v) => Object.fromEntries(RUNTIME_FILES.map((f) => [f, fakeRuntime(f, v)]));
+
+  const first = run(script, data);
+  assert.equal(first.status, 0, first.stderr);
+  assert.deepEqual(runtime(), expected('1'));
+  assert.match(first.stdout, /→ astryx-runtime\.js \(빌드\)/);
+  assert.match(first.stdout, /런타임 빌드 2/);
+  // 런타임은 bootstrap.js 의 고정 판 캐시 키에 들지 않는다(뷰어 서비스가 서빙 중인 파일로 ?v= 를 붙인다).
+  assert.equal(readFileSync(join(vendor, 'bootstrap.js'), 'utf8'), renderedBootstrap(fakeShas()));
+
+  const same = run(script, data);
+  assert.equal(same.status, 0, same.stderr);
+  assert.match(same.stdout, /= astryx-runtime\.js \(빌드 결과와 같음\)/);
+  assert.match(same.stdout, /런타임 빌드 0/);
+
+  // 설치가 바뀌어 빌드 결과가 달라졌다 — --check 는 알리기만 한다.
+  const before = snapshot(vendor);
+  const drift = run(script, data, { args: ['--check'], env: { FAKE_RUNTIME_V: '2' } });
+  assert.equal(drift.status, 1);
+  assert.match(drift.stderr, /astryx-runtime\.js 이 지금 설치로 빌드한 것과 다릅니다/);
+  assert.deepEqual(snapshot(vendor), before, '--check 가 vendor 를 바꿨다');
+
+  const rebuilt = run(script, data, { env: { FAKE_RUNTIME_V: '2' } });
+  assert.equal(rebuilt.status, 0, rebuilt.stderr);
+  assert.deepEqual(runtime(), expected('2'));
+
+  // 빌드하지 못하면 있던 파일을 두고 실패로 끝나되, bootstrap.js 는 맞춘다.
+  writeFileSync(join(vendor, 'bootstrap.js'), 'old bootstrap');
+  const failed = run(script, data, { env: { FAKE_RUNTIME_FAIL: '1', FAKE_RUNTIME_V: '3' } });
+  assert.equal(failed.status, 1);
+  assert.match(failed.stderr, /디자인 시스템 런타임을 빌드하지 못했습니다/);
+  assert.match(failed.stderr, /vendor 준비 실패: astryx-runtime\.js astryx-runtime\.css/);
+  assert.deepEqual(runtime(), expected('2'), '빌드 실패에 있던 런타임을 지웠거나 바꿨다');
+  assert.equal(readFileSync(join(vendor, 'bootstrap.js'), 'utf8'), renderedBootstrap(fakeShas()));
+  assert.deepEqual(readdirSync(vendor).filter((f) => f.startsWith('.')), [], '빌드 임시 폴더가 남았다');
 }));

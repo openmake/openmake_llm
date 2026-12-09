@@ -5,7 +5,13 @@
  * 보안: iframe 은 sandbox="allow-scripts" (allow-same-origin 미부여) → null(opaque) origin.
  * 따라서 iframe 내부 스크립트는 앱 쿠키/localStorage/부모 DOM 에 접근할 수 없다(세션 격리).
  * 여기서 빌드하는 문서 문자열은 그 iframe 의 srcdoc 으로만 사용된다.
+ *
+ * react 아티팩트가 디자인 시스템(Astryx, `@astryxdesign/*`)을 import 하면 React 18 UMD 경로 대신 앱이 서빙하는
+ * 디자인 시스템 런타임(React 19 + Astryx + 테마 CSS·서체, `infra/artifact-runtime`)으로 그린다 — 종전엔 import 줄을
+ * 지워 컴포넌트가 ReferenceError 로 깨졌다. 그 밖의 react 아티팩트는 종전 경로 그대로다.
  */
+import { ARTIFACT_DESIGN_RUNTIME, usesArtifactDesignSystem } from "@openmake/config";
+
 
 /** 라이브러리 CDN — iframe 내부에서만 로드 (앱 번들과 분리). */
 const CDN = {
@@ -68,10 +74,39 @@ function doc(head: string, body: string): string {
   return `<!doctype html><html><head><meta charset="utf-8">${VIEWPORT}${head}</head><body>${body}</body></html>`;
 }
 
+/** 지금 앱의 origin — iframe 이 null origin 이라 런타임 주소는 절대 주소로 준다(SSR 에선 빈 값 → 상대 주소). */
+function currentOrigin(): string {
+  return typeof window !== "undefined" && window.location ? window.location.origin : "";
+}
+
+/**
+ * 디자인 시스템 react 문서 — 런타임 CSS·JS(앱 origin) + Babel 을 싣고 런타임의 render 로 그린다.
+ * 런타임을 못 불러오면(빌드 전 단계를 건너뛴 dev 등) 빈 화면 대신 그렇다고 알린다.
+ */
+function designSystemReactDoc(content: string, origin: string): string {
+  const base = `${origin}${ARTIFACT_DESIGN_RUNTIME.WEB_BASE_PATH}`;
+  const codeJson = escapeScript(JSON.stringify(content));
+  const runtime = ARTIFACT_DESIGN_RUNTIME.GLOBAL;
+  return doc(
+    `<link rel="stylesheet" href="${base}/${ARTIFACT_DESIGN_RUNTIME.CSS_FILE}">` +
+      `<script src="${base}/${ARTIFACT_DESIGN_RUNTIME.JS_FILE}"></script><script src="${CDN.babel}"></script>` +
+      "<style>html,body{margin:0}body{padding:12px}</style>",
+    `<div id="root"></div><script>
+(function(){
+  var root=document.getElementById('root');
+  var rt=window.${runtime};
+  if(!rt){root.innerHTML='<pre>디자인 시스템 런타임을 불러오지 못했습니다 (${ARTIFACT_DESIGN_RUNTIME.WEB_BASE_PATH}/${ARTIFACT_DESIGN_RUNTIME.JS_FILE})</pre>';return;}
+  rt.render(${codeJson},root,window.Babel);
+})();
+</script>`,
+  );
+}
+
 /**
  * kind 별 iframe srcdoc 문서 문자열을 만든다. isIframeKind(kind) 가 true 인 경우에만 호출.
+ * opts.assetOrigin — 디자인 시스템 런타임을 받을 origin(기본: 지금 앱의 origin).
  */
-export function buildArtifactSrcDoc(kind: string, content: string): string {
+export function buildArtifactSrcDoc(kind: string, content: string, opts: { assetOrigin?: string } = {}): string {
   switch (kind) {
     case "html": {
       // LLM 이 전체 HTML 문서를 생성(artifact-guide). 문서면 그대로, 조각이면 셸로 감싼다.
@@ -98,6 +133,7 @@ export function buildArtifactSrcDoc(kind: string, content: string): string {
       );
     }
     case "react": {
+      if (usesArtifactDesignSystem(content)) return designSystemReactDoc(content, opts.assetOrigin ?? currentOrigin());
       // 브라우저 단일파일 — ES import/export 불가. ① export default·import 제거(regex 는 여기서 처리)
       // ② Babel JS API + classic JSX runtime(React.createElement) — automatic 은 jsx-runtime import 를
       //    삽입해 "Cannot use import statement" 로 깨짐 ③ 훅을 전역 React 에서 별칭.

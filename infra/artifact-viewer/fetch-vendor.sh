@@ -5,6 +5,8 @@
 # 상관없이 맞춘다. 하나라도 실패하면 끝에 exit 1.
 # 'omk env update' 가 뷰어 환경(OMK_ARTIFACT_VIEWER=1, 또는 ARTIFACT_VIEWER_ENABLED=true 이고 vendor 폴더가 이미 있는 곳)에서
 # 배포마다 부른다 — 고정 판이 그대로면 네트워크를 쓰지 않는다.
+# 디자인 시스템 런타임(astryx-runtime.js·css — Astryx 를 import 하는 react 아티팩트용)은 받지 않고 이 저장소의
+# node_modules 로 빌드한다(infra/artifact-runtime/build.mjs, 판은 package-lock 이 고정 — 네트워크 없음).
 #   bash infra/artifact-viewer/fetch-vendor.sh           # 준비 (없거나 다른 파일만 받는다)
 #   bash infra/artifact-viewer/fetch-vendor.sh --check   # 확인만 — 받지도 쓰지도 않는다. 고정 판과 다르면 exit 1
 set -euo pipefail
@@ -47,7 +49,8 @@ FAILED=()
 FETCHED=0
 KEPT=0
 PARTIAL=""
-trap '[[ -z "$PARTIAL" ]] || rm -f "$PARTIAL"' EXIT
+RUNTIME_TMP=""
+trap '[[ -z "$PARTIAL" ]] || rm -f "$PARTIAL"; [[ -z "$RUNTIME_TMP" ]] || rm -rf "$RUNTIME_TMP"' EXIT
 
 # 라이브러리 캐시 키 — bootstrap.js 의 /*@vendor-v@*/ 자리에 채울 "파일":"sha256 앞 VKEY_LEN 자" 목록. vendor 에 실제로
 # 남는 파일의 sha256 이다: 받았거나 그대로면 고정 값, 받지 못해 있던 파일을 두면 그 파일의 값(옛 내용이 새 키로 브라우저에
@@ -93,6 +96,37 @@ pinned react-dom.production.min.js "https://unpkg.com/react-dom@$REACT_VERSION/u
 pinned babel.min.js                "https://unpkg.com/@babel/standalone@$BABEL_VERSION/babel.min.js"            "$BABEL_SHA256"
 pinned marked.min.js               "https://cdn.jsdelivr.net/npm/marked@$MARKED_VERSION/lib/marked.umd.js"      "$MARKED_SHA256"
 
+# 디자인 시스템 런타임 (repo 빌드 → vendor) — 같은 설치면 같은 바이트라, 지금 vendor 와 같으면 그대로 두고 다르면 바꿔 넣는다.
+# 캐시 키(?v=)는 뷰어 서비스가 게시할 때 서빙 중인 파일의 sha256 으로 붙인다(artifact-viewer-service.ts) — bootstrap.js 의
+# 고정 판 캐시 키(VENDOR_V)에는 넣지 않는다. 빌드하지 못하면(node_modules 없음 등) 있던 파일을 둔 채 끝에 실패로 알린다.
+# 빌드는 vendor 안 임시 폴더에서 해 같은 파일 시스템 안의 이름 바꾸기로 넣는다(서빙 중 반쯤 쓰인 파일이 읽히지 않게).
+RUNTIME_BUILD="${ARTIFACT_RUNTIME_BUILD:-$HERE/../artifact-runtime/build.mjs}"
+RUNTIME_FILES=(astryx-runtime.js astryx-runtime.css)
+RUNTIME_BUILT=0
+build_runtime() {
+  local f
+  if [[ $CHECK -eq 1 ]]; then RUNTIME_TMP="$(mktemp -d "${TMPDIR:-/tmp}/artifact-runtime.XXXXXX")"
+  else RUNTIME_TMP="$(mktemp -d "$VENDOR/.artifact-runtime.XXXXXX")"; fi
+  if ! node "$RUNTIME_BUILD" --out "$RUNTIME_TMP" >/dev/null; then
+    echo "✗ 디자인 시스템 런타임을 빌드하지 못했습니다 ($RUNTIME_BUILD) — 있던 파일을 둡니다" >&2
+    FAILED+=("${RUNTIME_FILES[@]}")
+  else
+    for f in "${RUNTIME_FILES[@]}"; do
+      if [[ -f "$VENDOR/$f" ]] && cmp -s "$RUNTIME_TMP/$f" "$VENDOR/$f"; then
+        echo "  = $f (빌드 결과와 같음)"
+      elif [[ $CHECK -eq 1 ]]; then
+        echo "✗ $f 이 지금 설치로 빌드한 것과 다릅니다" >&2; FAILED+=("$f")
+      else
+        mv -f "$RUNTIME_TMP/$f" "$VENDOR/$f"; RUNTIME_BUILT=$((RUNTIME_BUILT + 1))
+        echo "  → $f (빌드)"
+      fi
+    done
+  fi
+  rm -rf "$RUNTIME_TMP"; RUNTIME_TMP=""
+}
+echo "디자인 시스템 런타임 (저장소 빌드) → $VENDOR"
+build_runtime
+
 # 우리 렌더러 (repo SoT → vendor) — 라이브러리를 받지 못했어도 맞춘다. 저장소 파일의 /*@vendor-v@*/ 자리에 위 캐시 키를
 # 채운 것을 둔다 — 라이브러리 판이 바뀌면 bootstrap.js 내용도 바뀐다. 백엔드는 지금 서빙 중인 이 파일의 sha256 으로
 # bootstrap.js?v= 를 만들므로(artifact-viewer-service.ts) 새로 게시하는 페이지는 바로 새 bootstrap.js 와 새 라이브러리를
@@ -122,5 +156,5 @@ fi
 if [[ $CHECK -eq 1 ]]; then
   echo "✓ vendor 가 고정 판과 같습니다: $VENDOR"
 else
-  echo "✓ vendor 준비 완료: $VENDOR (받음 $FETCHED · 그대로 $KEPT)"
+  echo "✓ vendor 준비 완료: $VENDOR (받음 $FETCHED · 그대로 $KEPT · 런타임 빌드 $RUNTIME_BUILT)"
 fi

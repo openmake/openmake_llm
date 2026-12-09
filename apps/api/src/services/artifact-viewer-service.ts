@@ -12,11 +12,14 @@
  *     script-src 'self' + (html 자체 인라인 스크립트는 sha256 해시 화이트리스트)
  *   - 라이브러리(mermaid/chart/react)는 뷰어 오리진에 self-host(/vendor) → 외부 CDN 0
  *   - react(JSX) 만 babel 런타임 변환 위해 'unsafe-eval' 추가 (해당 종류 한정)
+ *   - 디자인 시스템(Astryx)을 import 하는 react 는 vendor 의 디자인 시스템 런타임(JS·CSS — fetch-vendor.sh 가
+ *     infra/artifact-runtime/build.mjs 로 만든다)을 페이지에 함께 싣는다(bootstrap.js 가 그 런타임으로 그린다)
  *
  * @module services/artifact-viewer-service
  */
 import { createHash, createHmac, timingSafeEqual } from 'crypto';
 import { promises as fs } from 'fs';
+import { ARTIFACT_DESIGN_RUNTIME, usesArtifactDesignSystem } from '@openmake/config';
 import { ARTIFACT_VIEWER, viewerArtifactDir, viewerVendorFile } from '../config/artifact-viewer';
 import { getPool } from '../data/models/unified-database';
 import type { ArtifactVisibility, ArtifactPublicationRow } from '../data/repositories/artifact-publication-repository';
@@ -87,15 +90,27 @@ function chromeBar(input: BuildInput): string {
  */
 const BOOTSTRAP_FILE = 'bootstrap.js';
 const BOOTSTRAP_CACHE_KEY_LEN = 12;
-async function bootstrapSrc(): Promise<string> {
-    const base = `/vendor/${BOOTSTRAP_FILE}`;
+/** 뷰어 vendor 파일 주소 + 지금 서빙하는 내용의 sha256 앞자리 캐시 키(위 설명 — bootstrap.js·디자인 시스템 런타임 공용). */
+async function vendorSrc(file: string): Promise<string> {
+    const base = `/vendor/${file}`;
     try {
-        const body = await fs.readFile(viewerVendorFile(BOOTSTRAP_FILE));
+        const body = await fs.readFile(viewerVendorFile(file));
         return `${base}?v=${createHash('sha256').update(body).digest('hex').slice(0, BOOTSTRAP_CACHE_KEY_LEN)}`;
     } catch (e) {
-        logger.warn(`뷰어 vendor 의 ${BOOTSTRAP_FILE} 를 읽지 못해 캐시 키 없이 게시합니다 (fetch-vendor.sh 로 준비): ${e instanceof Error ? e.message : e}`);
+        logger.warn(`뷰어 vendor 의 ${file} 를 읽지 못해 캐시 키 없이 게시합니다 (fetch-vendor.sh 로 준비): ${e instanceof Error ? e.message : e}`);
         return base;
     }
+}
+const bootstrapSrc = (): Promise<string> => vendorSrc(BOOTSTRAP_FILE);
+
+/**
+ * 디자인 시스템 런타임 태그 — 디자인 시스템을 import 하는 react 만. bootstrap.js 보다 먼저 실어 그 전역(`OMK_ARTIFACT_RUNTIME`)이
+ * 있게 한다. 스타일·서체(data:)는 기존 CSP(style-src 'self' · font-src 'self' data:) 안이다.
+ */
+async function designRuntimeTags(renderKind: string, content: string): Promise<string> {
+    if (renderKind !== 'react' || !usesArtifactDesignSystem(content)) return '';
+    const [css, js] = await Promise.all([vendorSrc(ARTIFACT_DESIGN_RUNTIME.CSS_FILE), vendorSrc(ARTIFACT_DESIGN_RUNTIME.JS_FILE)]);
+    return `<link rel="stylesheet" href="${escHtml(css)}">\n<script src="${escHtml(js)}"></script>\n`;
 }
 
 /**
@@ -128,7 +143,7 @@ function resolveRenderKind(kind: string, lang: string | null): string {
 async function buildViewerHtml(input: BuildInput): Promise<BuiltViewer> {
     const renderKind = resolveRenderKind(input.kind, input.lang);
     if (renderKind === 'html') return buildHtmlKind(input);
-    return buildTemplatedKind({ ...input, kind: renderKind }, await bootstrapSrc());
+    return buildTemplatedKind({ ...input, kind: renderKind }, await bootstrapSrc(), await designRuntimeTags(renderKind, input.content));
 }
 
 /** html 종류 — 아티팩트 문서에 chrome + 해시 CSP 주입. */
@@ -165,7 +180,7 @@ function buildHtmlKind(input: BuildInput): BuiltViewer {
 }
 
 /** 그 외 종류 — 템플릿 + data island + vendored bootstrap. */
-function buildTemplatedKind(input: BuildInput, bootstrap: string): BuiltViewer {
+function buildTemplatedKind(input: BuildInput, bootstrap: string, runtimeTags = ''): BuiltViewer {
     const needsUnsafeEval = input.kind === 'react' && ARTIFACT_VIEWER.reactNeedsUnsafeEval;
     const scriptSrcParts = ["'self'"];
     if (needsUnsafeEval) scriptSrcParts.push("'unsafe-eval'");
@@ -190,7 +205,7 @@ function buildTemplatedKind(input: BuildInput, bootstrap: string): BuiltViewer {
 ${chromeBar(input)}
 <div id="__av_root"></div>
 ${dataIsland}
-<script src="${escHtml(bootstrap)}"></script>
+${runtimeTags}<script src="${escHtml(bootstrap)}"></script>
 </body>
 </html>`;
     return { html, needsUnsafeEval };
