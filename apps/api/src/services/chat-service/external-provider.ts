@@ -20,6 +20,7 @@ import { collectIntegrationSystemPromptParts, detectIntegrationIntents } from '.
 import { estimateMessageTokens, truncateMessagesPreservingSystem } from '../../llm/model-pool';
 import { buildExternalToolPlan, detectOrchestrationIntents, hasOrchestrationIntent } from './external-tool-plan';
 import { buildExternalMessages } from './external-messages';
+import { withHistoryArtifacts } from './history-artifacts';
 import { buildChatProvenance, classifyChatOutcome, recordChatRequestFireAndForget } from './chat-request-recorder';
 import { captureReplay } from '../../observability/replay-capture';
 import { createToolBatchState, noteSearchResultUrls, runToolCallBatch } from './external-tool-batch';
@@ -132,6 +133,8 @@ export async function runExternalStream(
             effectiveReq = { ...req, images: undefined, history: (req.history ?? []).map((h) => (h.images ? { ...h, images: undefined } : h)) };
         }
     }
+    // 이력의 `[[artifact:id]]` 표기를 같은 대화의 최신 `<artifact>` 로 펼친다 — 고칠 원본을 보고 표기를 흉내 내지 않게.
+    effectiveReq = await withHistoryArtifacts(effectiveReq);
 
     // 메시지 배열 조립(시스템 프롬프트 + history + 현재 turn)은 external-messages 로 분리.
     let promptParts: { staticParts: string[]; dynamicParts: string[] } | undefined;

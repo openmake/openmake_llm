@@ -495,6 +495,18 @@ export const ARTIFACT_COMMENT_LIMITS = {
     RATE_IP: parseInt(process.env.ARTIFACT_COMMENT_RATE_IP || '60', 10),
 } as const;
 
+/**
+ * 모델에게 보내는 이력의 아티팩트 펼치기(services/chat-service/history-artifacts) — 저장된 답변의 `[[artifact:id]]` 표기를
+ * 같은 대화의 최신 `<artifact>` 블록으로 바꾼다. 최신 답변부터 이 상한까지만 펼치고 나머지는 표기를 그대로 둔다.
+ * TOTAL_MAX_CHARS 를 0 으로 두면 펼치지 않는다. CHAT_HISTORY_ARTIFACT_MAX_CHARS / CHAT_HISTORY_ARTIFACT_ITEM_MAX_CHARS
+ */
+export const CHAT_HISTORY_ARTIFACT = {
+    /** 한 요청에서 펼치는 블록 글자 수 합계 상한 */
+    TOTAL_MAX_CHARS: parseInt(process.env.CHAT_HISTORY_ARTIFACT_MAX_CHARS || '48000', 10),
+    /** 이보다 긴 아티팩트는 펼치지 않는다(표기 유지) */
+    ITEM_MAX_CHARS: parseInt(process.env.CHAT_HISTORY_ARTIFACT_ITEM_MAX_CHARS || '32000', 10),
+} as const;
+
 /** 외부 MCP resources/prompts 메타 도구(F13.2) — 목록 상한. MCP_RESOURCE_LIST_MAX */
 export const MCP_RESOURCE_LIMITS = {
     LIST_MAX: parseInt(process.env.MCP_RESOURCE_LIST_MAX || '100', 10),
