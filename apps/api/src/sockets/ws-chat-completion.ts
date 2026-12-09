@@ -9,6 +9,7 @@ import { hasScriptMixing } from '../services/chat-service/script-purity';
 import { generatedLinkWasCleaned } from '../services/chat-service/generated-link-guard';
 import { citationMarkersWereCleaned, integrationScrubWasCleaned } from '../services/chat-service/external-deterministic-append';
 import { resultBlockMarkersWereCleaned } from '../services/orchestrator/result-markers';
+import { artifactNoticeWasAppended } from '../config/artifact-notices';
 
 /**
  * done 에 동봉할 cleanedContent.
@@ -20,6 +21,7 @@ import { resultBlockMarkersWereCleaned } from '../services/orchestrator/result-m
  *   - 죽은 인용 마커 제거가 적용된 턴 ([출처 N] 수집 목록 밖 번호)
  *   - 지도 환각 HTML 제거가 적용된 턴 (가짜 카카오 이미지 링크가 코드 텍스트로 노출)
  *   - 오케스트레이터 내부 표식 정리가 적용된 턴 (`[오케스트레이터 작업 결과 t1, …]`)
+ *   - 새 아티팩트 없이 기존 표기만 내 저장 단계가 안내를 붙인 턴 (config/artifact-notices)
  */
 export function resolveCleanedContent(params: {
     artifactCount: number;
@@ -33,6 +35,7 @@ export function resolveCleanedContent(params: {
         || citationMarkersWereCleaned(streamedResponse, finalResponse)
         || integrationScrubWasCleaned(streamedResponse, finalResponse)
         || generatedLinkWasCleaned(streamedResponse, finalResponse)
-        || resultBlockMarkersWereCleaned(streamedResponse, finalResponse);
+        || resultBlockMarkersWereCleaned(streamedResponse, finalResponse)
+        || artifactNoticeWasAppended(streamedResponse, finalResponse);
     return changed ? finalResponse : undefined;
 }

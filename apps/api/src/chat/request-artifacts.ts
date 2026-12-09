@@ -2,6 +2,7 @@
  * 채팅 응답 artifact 후처리 — request-handler.ts 에서 분리 (max-lines 가드).
  * - `<artifact>` 블록 추출·영속화 후 본문을 [[artifact:id]] placeholder 로 정리
  * - 실체 없는 유령 placeholder 제거
+ * - 새 아티팩트 없이 기존 표기만 낸 답변에 안내 덧붙임
  *
  * @module chat/request-artifacts
  */
@@ -12,6 +13,7 @@ import { linkArtifactCitations } from './artifact-citations';
 import { peekMessageSources } from './message-sources';
 import { ArtifactRepository, ArtifactSizeError, type ArtifactKind } from '../data/repositories/artifact-repository';
 import { createLogger } from '../utils/logger';
+import { artifactNotUpdatedNotice } from '../config/artifact-notices';
 import type { ChatUserContext, ChatResult } from './request-handler-types';
 
 // 로그 모듈명은 분리 전과 같게 둔다(운영 로그 검색 호환).
@@ -106,6 +108,13 @@ export async function persistResponseArtifacts(
                 log.warn(`[Artifact] 유령 placeholder 제거 (모델 모방 출력): ${ghostIds.join(', ')}`);
                 cleanedResponse = stripArtifactPlaceholders(cleanedResponse, ghostIds).trim()
                     || '죄송합니다. 요청하신 산출물 생성에 실패했습니다. 다시 한번 요청해 주세요.';
+            }
+            // 6.6 (2026-12-09): 새 아티팩트 없이 이미 있는 아티팩트의 표기만 낸 답변 — 화면 칩은 이전 버전이라
+            // "고쳤다" 는 글과 어긋난다(운영 라이브: 고쳐 달라는 요청에 v1 칩만 다시 떴다). 표기는 두고 안내를 붙인다.
+            const reusedIds = candidateIds.filter((id) => !ghostIds.includes(id));
+            if (extractedArtifacts.length === 0 && reusedIds.length > 0) {
+                log.warn(`[Artifact] 새 아티팩트 없이 기존 표기만 냄: ${reusedIds.join(', ')}`);
+                cleanedResponse = `${cleanedResponse.trimEnd()}\n\n${artifactNotUpdatedNotice(turn.language)}`;
             }
         }
     } catch (e) {
