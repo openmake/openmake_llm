@@ -48,7 +48,7 @@ describe('getArtifactGuide — 산출물 전달 절은 채팅 턴에만 (에이�
         expect(getArtifactGuide('ko')).toContain('산출물 전달 — 이 응답의 아티팩트로 직접');
         expect(getArtifactGuide('ko')).toContain('사용자가 명시적으로 요청할 때만 하세요');
         expect(getArtifactGuide('en')).toContain('Deliverable delivery — directly as this response');
-        expect(getArtifactGuide('en')).toContain('only\nwhen the user explicitly asks');
+        expect(getArtifactGuide('en')).toContain('only when the user explicitly asks');
     });
 
     it('deliverableClause:false 면 두 문장을 빼고 나머지 가이드는 유지한다 — 에이전트 작업은 파일·open-design 저장이 본업', () => {
