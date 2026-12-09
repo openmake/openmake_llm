@@ -379,6 +379,19 @@ export function ArtifactPanel() {
     if (visible) setPanelWidth((w) => clampWidth(w));
   }, [visible, clampWidth]);
 
+  // 버전 목록 조회 — 미저장/미인증이면 null(버전 피커 숨김).
+  const fetchVersions = useCallback(async (sessionId: string, artifactId: string): Promise<{ version: number }[] | null> => {
+    try {
+      const res = await ApiClient.get<ApiSuccess<{ versions: { version: number }[] }>>(
+        appendAnonSessionId(`/api/sessions/${encodeURIComponent(sessionId)}/artifacts/${encodeURIComponent(artifactId)}/versions`),
+        { redirectOnUnauthorized: false },
+      );
+      return res.data?.versions ?? [];
+    } catch {
+      return null;
+    }
+  }, []);
+
   // 활성 artifact 변경 시 버전 목록 로드 + override 초기화.
   // Agent Task 산출물(taskId)은 세션 artifacts 테이블에 없어 버전 조회가 404 — 요청 자체를 생략.
   useEffect(() => {
@@ -386,21 +399,26 @@ export function ArtifactPanel() {
     setVersions([]);
     if (!currentSessionId || !active || active.streaming || active.taskId) return;
     let alive = true;
-    (async () => {
-      try {
-        const res = await ApiClient.get<ApiSuccess<{ versions: { version: number }[] }>>(
-          appendAnonSessionId(`/api/sessions/${encodeURIComponent(currentSessionId)}/artifacts/${encodeURIComponent(active.id)}/versions`),
-          { redirectOnUnauthorized: false },
-        );
-        if (alive) setVersions(res.data?.versions ?? []);
-      } catch {
-        /* 미저장/미인증 — 버전 피커 숨김 */
-      }
-    })();
+    void fetchVersions(currentSessionId, active.id).then((v) => { if (alive && v) setVersions(v); });
     return () => { alive = false; };
     // active.id 만 의존 (content 변경 시 재조회 불필요)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentSessionId, active?.id]);
+
+  // 답변이 끝나면 버전 목록을 다시 읽는다 — 같은 id 의 새 버전은 답변이 끝날 때(done 전) 저장돼 id 가 그대로라
+  // 위 효과가 돌지 않는다(2026-12-09 운영 라이브: v2 가 생겨도 열린 패널엔 버전 선택이 없었다). 보던 버전 선택은 두고 목록만.
+  const isGenerating = useAppStore((s) => s.isGenerating);
+  const wasGeneratingRef = useRef(isGenerating);
+  useEffect(() => {
+    const ended = wasGeneratingRef.current && !isGenerating;
+    wasGeneratingRef.current = isGenerating;
+    if (!ended || !currentSessionId || !active || active.streaming || active.taskId) return;
+    let alive = true;
+    void fetchVersions(currentSessionId, active.id).then((v) => { if (alive && v) setVersions(v); });
+    return () => { alive = false; };
+    // 답변 종료 전환에만 반응한다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isGenerating]);
 
   const selectVersion = async (v: number) => {
     if (!currentSessionId || !active) return;
