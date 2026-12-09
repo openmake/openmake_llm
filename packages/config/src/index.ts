@@ -33,6 +33,13 @@ export const MUTATING_METHODS = ["POST", "PUT", "PATCH", "DELETE"] as const;
 /** 아티팩트 코드 실행 가능성 판정 (샌드박스 표준 라이브러리 기준). */
 export { checkRunnable, type RunnableVerdict } from "./artifact-runnable";
 
+/** 아티팩트 디자인 시스템(Astryx) 런타임 — 파일 이름·경로·판정 (웹 미리보기·공유 뷰어·API 공용). */
+export {
+  ARTIFACT_DESIGN_RUNTIME,
+  ARTIFACT_DESIGN_SYSTEM_IMPORT,
+  usesArtifactDesignSystem,
+} from "./artifact-design-system";
+
 /**
  * 자격증명 파일 글롭 — 코드 탐색 제외(grep_code·repo_map)와 쓰기 승인 상향(approval-gate)의
  * **단일 출처**. 서버(apps/api)와 디바이스 코어(local-bridge-core) 양쪽이 여기서 읽는다 — 목록을
