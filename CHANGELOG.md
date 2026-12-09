@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.167.0](https://github.com/openmake/openmake_llm/compare/v1.166.1...v1.167.0) (2026-12-09)
+
+
+### ✨ 기능
+
+* **artifacts:** react 아티팩트가 Astryx 디자인 시스템을 쓸 수 있다 ([8a9a695](https://github.com/openmake/openmake_llm/commit/8a9a6952b3dcb73ac81e8750d72403ef77c4e0d4))
+
+
+### 🐛 버그 수정
+
+* **web:** 빌드한 아티팩트 런타임(public/artifact-runtime)을 ESLint 대상에서 뺀다 ([fedb076](https://github.com/openmake/openmake_llm/commit/fedb076d746d37e8d9708346ee4de1295fdcc138))
+
 ## [1.166.1](https://github.com/openmake/openmake_llm/compare/v1.166.0...v1.166.1) (2026-12-09)
 
 
