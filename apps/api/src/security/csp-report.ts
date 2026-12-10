@@ -266,13 +266,12 @@ const DEFAULT_AGGREGATOR_OPTIONS: CspReportAggregatorOptions = {
 };
 
 /**
- * 메모리 집계 — 처음 보는 키는 즉시 `csp-violation {…}` 1줄, 주기마다 그 주기에 받은 키별 건수(첫 건 포함)를
- * `csp-summary {…}` 1줄로. 키는 프로세스 동안 maxKeys 까지만 기억하고, 넘는 새 키는 요약의 overflow 로만 센다.
+ * 메모리 집계 — 주기 안에서 처음 보는 키는 곧바로 `csp-violation {…}` 1줄, 키별 건수(첫 건 포함)는
+ * `csp-summary {…}` 1줄로 남긴다. 주기당 maxKeys 까지 기록하고 넘는 새 키는 해당 요약의 overflow 로 센다.
  * 요약은 받은 것이 있을 때만 남긴다. 타이머는 처음 받을 때 시작하고 프로세스 종료를 붙잡지 않는다(unref).
  */
 export class CspReportAggregator {
-    private readonly seen = new Map<string, CspViolation>();
-    private window = new Map<string, number>();
+    private readonly window = new Map<string, { violation: CspViolation; count: number }>();
     private overflow = 0;
     private dropped = 0;
     private malformed = 0;
@@ -292,28 +291,28 @@ export class CspReportAggregator {
 
     private record(violation: CspViolation): void {
         const key = cspViolationKey(violation);
-        if (!this.seen.has(key)) {
-            if (this.seen.size >= this.options.maxKeys) {
-                this.overflow += 1;
-                return;
-            }
-            this.seen.set(key, violation);
-            this.log(`${CSP_REPORT_AGGREGATION.NEW_KEY_EVENT} ${JSON.stringify(violation)}`);
+        const entry = this.window.get(key);
+        if (entry) {
+            entry.count += 1;
+            return;
         }
-        this.window.set(key, (this.window.get(key) ?? 0) + 1);
+        if (this.window.size >= this.options.maxKeys) {
+            this.overflow += 1;
+            return;
+        }
+        this.window.set(key, { violation, count: 1 });
+        this.log(`${CSP_REPORT_AGGREGATION.NEW_KEY_EVENT} ${JSON.stringify(violation)}`);
     }
 
     /** 이 주기의 요약 1줄을 남기고 주기 집계를 비운다(받은 것이 없으면 아무것도 남기지 않는다). */
     flush(): void {
         if (!this.window.size && !this.overflow && !this.dropped && !this.malformed) return;
-        const ranked = [...this.window].sort((a, b) => b[1] - a[1]);
-        const entries = ranked.slice(0, this.options.summaryMaxEntries).map(([key, count]) => {
-            const first = this.seen.get(key);
-            return { ...(first ? keyFields(first) : {}), count };
-        });
+        const ranked = [...this.window.values()].sort((a, b) => b.count - a.count);
+        const entries = ranked.slice(0, this.options.summaryMaxEntries)
+            .map(({ violation, count }) => ({ ...keyFields(violation), count }));
         const summary = {
             windowMinutes: Math.round(this.options.summaryIntervalMs / 60_000),
-            reports: ranked.reduce((sum, [, count]) => sum + count, 0),
+            reports: ranked.reduce((sum, { count }) => sum + count, 0),
             keys: ranked.length,
             entries,
             omittedKeys: ranked.length - entries.length,
@@ -322,7 +321,7 @@ export class CspReportAggregator {
             malformed: this.malformed,
         };
         this.log(`${CSP_REPORT_AGGREGATION.SUMMARY_EVENT} ${JSON.stringify(summary)}`);
-        this.window = new Map();
+        this.window.clear();
         this.overflow = 0;
         this.dropped = 0;
         this.malformed = 0;

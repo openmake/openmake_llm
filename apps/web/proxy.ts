@@ -5,6 +5,7 @@ import { buildCspPolicy, createCspNonce, cspWsSources, CSP_HEADER, reportingEndp
  * 앱 화면 CSP — 2단계(보고 전용). 요청마다 새 nonce 로 정책(lib/csp-policy)을 만들어
  * ① 요청 헤더 `Content-Security-Policy-Report-Only` — Next 가 여기서 nonce 를 읽어 자기 스크립트에 붙인다
  *    (`get-script-nonce-from-header`: 요청의 CSP → 없으면 Report-Only 순).
+ *    `x-nonce` 는 루트 레이아웃이 앱 스크립트의 nonce 를 읽는 데 쓴다.
  * ② 응답 헤더 `Content-Security-Policy-Report-Only` + `Reporting-Endpoints` — 브라우저는 막지 않고 위반을 보고만 한다
  *    (수신: API `POST /api/csp-report`).
  * 강제 헤더(`Content-Security-Policy`)는 만들지 않는다. next.config 전역 `frame-ancestors 'self'`(강제)와 아티팩트 셸·예약 리포트
@@ -12,8 +13,9 @@ import { buildCspPolicy, createCspNonce, cspWsSources, CSP_HEADER, reportingEndp
  * 정해 모든 페이지가 동적이다.
  */
 export function proxy(request: NextRequest) {
+  const nonce = createCspNonce();
   const policy = buildCspPolicy({
-    nonce: createCspNonce(),
+    nonce,
     isDev: process.env.NODE_ENV === "development",
     wsSources: cspWsSources(request.headers.get("host")),
   });
@@ -21,6 +23,7 @@ export function proxy(request: NextRequest) {
   const requestHeaders = new Headers(request.headers);
   // Next 는 요청의 Content-Security-Policy 를 Report-Only 보다 먼저 읽는다 — 클라이언트가 보낸 값이 이 nonce 를 가리지 못하게 지운다
   requestHeaders.delete(CSP_HEADER.ENFORCE);
+  requestHeaders.set(CSP_HEADER.NONCE, nonce);
   requestHeaders.set(CSP_HEADER.REPORT_ONLY, policy);
 
   const response = NextResponse.next({ request: { headers: requestHeaders } });
