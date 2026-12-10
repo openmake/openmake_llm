@@ -172,7 +172,7 @@ describe('platform', () => {
         shellInvocation: Case<{ command: string; platform: Platform; comSpec: string | null }, { file: string; args: string[] }>[];
         pathListSeparator: Case<{ platform: Platform }, string>[];
         folderNameOf: Case<{ root: string }, string>[];
-        bulkApprovalAllowed: Case<{ platform: Platform }, boolean>[];
+        bulkApprovalAllowed: Case<{ platform: Platform; sandboxEnabled: boolean }, boolean>[];
     }>('platform');
 
     // comSpec 인자가 없으면 TS 는 process.env.ComSpec 를 쓴다 — fixture 의 null 은 "환경에도 없음"이다.
@@ -189,8 +189,11 @@ describe('platform', () => {
     it.each(doc.folderNameOf.map((c) => [c.id, c] as const))('folderNameOf/%s', (_id, c) => {
         expect(folderNameOf(c.input.root)).toBe(c.expect);
     });
+    // sandboxEnabled 를 빠뜨리면 기본값(이 러너의 SANDBOX_ENABLED)이 들어가 OS 마다 결과가 달라진다 — 두 입력 모두 적게 한다.
     it.each(doc.bulkApprovalAllowed.map((c) => [c.id, c] as const))('bulkApprovalAllowed/%s', (_id, c) => {
-        expect(bulkApprovalAllowed(c.input.platform)).toBe(c.expect);
+        expect(Object.keys(c.input).sort()).toEqual(['platform', 'sandboxEnabled']);
+        expect(typeof c.input.sandboxEnabled).toBe('boolean');
+        expect(bulkApprovalAllowed(c.input.platform, c.input.sandboxEnabled)).toBe(c.expect);
     });
 });
 
