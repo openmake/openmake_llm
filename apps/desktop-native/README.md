@@ -45,6 +45,7 @@ build.sh                 # omk-helper 릴리스 빌드(cargo) → 하네스(--he
 
 - **같은 프로세스 브리지 호스트(0.6.0)**: 기능은 0.5.0 과 같다. 앱이 `Contents/MacOS/omk-helper` 를 띄우는 대신 같은 Rust 호스트 로직(`omk-bridge-host`)을 정적 라이브러리 `omk-ffi`(UniFFI)로 앱 안에서 돌린다 — 번들에 `omk-helper` 가 없다. 호스트는 종료 때 Chrome·exec 자식을 정리한 뒤 `exited` 를 내므로, 앱 종료(메뉴·SIGTERM·SIGINT·로그아웃)와 업데이트 교체는 그것을 기다린다(상한 12초). 지원 폴더 잠금·키 넘김·업데이트 경로는 그대로다. 되돌리기는 0.5.0 코드로 더 높은 `VERSION` 을 게시한다. 링크되는 MPL-2.0 크레이트 고지는 `Contents/Resources/THIRD_PARTY_NOTICES.md`.
 - **작업 창(0.7.0)**: 메뉴 "작업 보기…" 가 "작업" 창(AppKit 창 + SwiftUI 내용, Dock 아이콘 없음)을 연다 — 왼쪽은 이 계정의 최근 로컬 실행 작업(`executor=local`, 서버 순서·개수 그대로), 오른쪽은 상태·목표·폴더·격리(브랜치)·시각·오류·스텝 타임라인. 읽기 전용이고 서버 값만 그린다(상태·격리 문구는 웹과 같은 값 → 문구 대응, 모르는 값은 원문/미표시). 앱 키로 Rust `omk-ffi` 의 `TaskApi`(동기, 직렬 큐에서 호출, 20초·16 MiB 한도)가 `GET /api/agent-tasks`·`GET /api/agent-tasks/:id` 를 부른다. 창을 열 때·새로고침(⌘R)·행 선택·이 Mac 의 작업 끝·승인 대기 이벤트·키/주소 변경 때만 부르고 주기 폴링은 없다. 키가 없으면 "설정 열기…" 를 보인다. 실행·승인·재개는 웹에서 한다.
+- **일괄 승인은 샌드박스가 켜져 있을 때만(0.7.1)**: 동봉 코어가 일괄 승인('이 작업 동안 모두')을 macOS 이고 exec 샌드박스가 켜져 있을 때만 기억한다(#2371) — `OMK_BRIDGE_SANDBOX=0` 으로 끄면 'all' 은 이번 명령만 허용으로 낮아진다. 확인 창도 같은 조건(작업 안의 명령 + confirm 이벤트의 `sandbox`)일 때만 "이 작업 동안 모두 실행" 단추와 안내를 보이고, 단추가 없으면 두 번째 단추(거부)를 일괄 승인으로 읽지 않는다(`HelperManager.offersBulkApproval`·`confirmChoice`).
 ## 빌드 / 게시
 
 ```bash
