@@ -538,7 +538,7 @@ function PreviewModal({ taskId, onClose }: { taskId: string; onClose: () => void
               {RENDERABLE_KINDS.has(cur.kind) ? (
                 // ArtifactFrame: sandbox="allow-scripts" (allow-same-origin 없음) 로 격리 렌더.
                 <div className="h-[70vh] overflow-hidden rounded-md border border-border">
-                  <ArtifactFrame srcDoc={cur.content} title={cur.title} />
+                  <ArtifactFrame html={cur.content} title={cur.title} />
                 </div>
               ) : (
                 <pre className="max-h-[70vh] overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-surface-2 p-3 font-mono text-xs leading-relaxed text-fg-2">

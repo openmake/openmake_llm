@@ -1,0 +1,45 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title></title>
+<!--
+  아티팩트 셸 — 앱 CSP 를 물려받지 않고 아티팩트를 그리는 같은 출처의 고정 페이지(apps/web/lib/artifact-frame-shell.ts).
+  응답 헤더(apps/web/next.config.ts): CSP `sandbox allow-scripts allow-popups allow-modals; frame-ancestors 'self'` —
+  allow-same-origin 이 없어 iframe 으로 띄워도, 최상위로 직접 열어도 opaque origin 이다(쿠키·앱 저장소·부모 DOM 에 닿지 않는다).
+  script·style·connect 제한은 없다 — 종전 srcdoc 과 같은 능력(인라인 스크립트·임의 https CDN·eval)을 유지한다.
+
+  약속: 셸이 뜨면 부모에게 '준비됨' 과 MessagePort 하나를 보내고, 그 포트로 온 첫 문서만 그린다(두 번째부터는 받지 않는다 —
+  내용이 바뀌면 부모가 iframe 을 새로 띄운다). 메시지 이름은 lib/artifact-frame-shell.json 과 같아야 한다
+  (tests/web/artifact-frame-shell.test.tsx 가 맞춰 본다).
+-->
+</head>
+<body>
+<script>
+(function () {
+  "use strict";
+  var READY_TYPE = "omk:artifact-frame:ready";
+  var DOCUMENT_TYPE = "omk:artifact-frame:document";
+  // 최상위로 직접 열렸으면 보낼 부모가 없다 — 빈 페이지로 둔다.
+  if (window.parent === window) return;
+  var channel = new MessageChannel();
+  channel.port1.onmessage = function (event) {
+    var data = event.data;
+    if (!data || data.type !== DOCUMENT_TYPE || typeof data.html !== "string") return;
+    // 문서는 한 번만 — 포트를 닫아 이후 메시지를 받지 않는다(아티팩트 스크립트가 이 포트에 닿을 수도 없다).
+    channel.port1.onmessage = null;
+    channel.port1.close();
+    document.open();
+    // srcdoc 문서는 doctype 이 없거나 옛 doctype 이어도 늘 표준 모드였다. document.write 로 쓰면 doctype 이 없을 때
+    // 호환(quirks) 모드가 되므로 표준 doctype 을 앞에 둔다 — 본문의 doctype 은 뒤에 와서 무시된다(종전과 같은 표준 모드).
+    document.write("<!DOCTYPE html>" + data.html);
+    document.close();
+  };
+  // '준비됨'(+포트)은 셸 URL 의 origin(=앱 origin)인 부모에게만 간다. 셸 문서 자체는 opaque 지만
+  // location.origin 은 URL 의 origin 이다. 포트를 받은 쪽만 문서를 보낼 수 있다 — 형제 프레임(다른 아티팩트)이
+  // 이 창에 직접 postMessage 해도 셸은 창 메시지를 듣지 않으므로 끼어들 수 없다.
+  window.parent.postMessage({ type: READY_TYPE }, location.origin, [channel.port2]);
+})();
+</script>
+</body>
+</html>

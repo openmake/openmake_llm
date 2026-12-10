@@ -242,7 +242,7 @@ export function ArtifactBody({
   // 미리보기 가능(html/svg/mermaid/chart/react) — kind=code+웹 lang(예: ```html 펜스) 포함
   const previewKind = previewKindFor(kind, lang);
   if (previewKind) {
-    return <ArtifactFrame srcDoc={buildArtifactSrcDoc(previewKind, content)} title={artifact.title} />;
+    return <ArtifactFrame html={buildArtifactSrcDoc(previewKind, content)} title={artifact.title} />;
   }
   if (kind === "code") return <CodeArtifactView artifact={artifact} sessionId={sessionId} version={version} />;
   // 미지원 kind → 코드 폴백
