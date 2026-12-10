@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.167.2](https://github.com/openmake/openmake_llm/compare/v1.167.1...v1.167.2) (2026-12-10)
+
+
+### 🐛 버그 수정
+
+* **api:** 생성 파일 저장에서 SVG 등 XML 계열 MIME 을 거절한다 ([8b5e7f1](https://github.com/openmake/openmake_llm/commit/8b5e7f14558379a09d4b7d8103196ab9f19b330a))
+* **web:** 아티팩트 미리보기를 앱 CSP 와 분리된 셸 페이지에서 그린다 ([942f23c](https://github.com/openmake/openmake_llm/commit/942f23ca5f44b72a4d3b62dfe213bdb09a89e265))
+
 ## [1.167.1](https://github.com/openmake/openmake_llm/compare/v1.167.0...v1.167.1) (2026-12-10)
 
 
