@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.168.0](https://github.com/openmake/openmake_llm/compare/v1.167.3...v1.168.0) (2026-12-10)
+
+
+### 📝 문서
+
+* **changelog:** 1.168.0 에 실리는 CSP 보고 전용([#2379](https://github.com/openmake/openmake_llm/issues/2379))을 적는다 ([eb16a9d](https://github.com/openmake/openmake_llm/commit/eb16a9d2f5f918063fbb46d3667769d43bd7d7f6))
+
 ## [1.167.3](https://github.com/openmake/openmake_llm/compare/v1.167.2...v1.167.3) (2026-12-10)
 
 
