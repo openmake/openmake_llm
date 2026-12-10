@@ -70,6 +70,15 @@ test('요청: 같은 정책을 Next 에 넘기고 Next 가 같은 nonce 를 읽�
   assert.equal(getScriptNonceFromHeaders(forwarded), nonce);
 });
 
+test('앱 스크립트용 요청 nonce는 클라이언트 값을 덮고 Next 스크립트 nonce와 일치한다', () => {
+  const res = call('https://chat.example.test/', { [CSP_HEADER.NONCE]: 'client-value' });
+  const forwarded = forwardedRequestHeaders(res);
+  const nonce = getScriptNonceFromHeaders(forwarded);
+  assert.ok(nonce);
+  assert.equal(forwarded[CSP_HEADER.NONCE], nonce);
+  assert.equal(res.headers.has(CSP_HEADER.NONCE), false);
+});
+
 test('요청마다 새 nonce, unsafe-eval 은 dev 에서만', () => {
   const nonceOf = (res: Response) => /'nonce-([^']+)'/.exec(res.headers.get(CSP_HEADER.REPORT_ONLY) ?? '')?.[1];
   assert.notEqual(nonceOf(call('https://chat.example.test/')), nonceOf(call('https://chat.example.test/')));

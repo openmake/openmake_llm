@@ -3,7 +3,7 @@
 import NextLink from "next/link";
 import { Link } from "@astryxdesign/core/Link";
 import { customAgentPath } from "@/lib/workspace-targets";
-import { z } from "zod";
+import { z } from "@/lib/zod";
 
 const CATALOG_ID = "openmake.cc:install-result";
 

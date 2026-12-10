@@ -13,7 +13,7 @@ export function gaPagePath(pathname: string, query: string): string {
 
 // gtag 명령 큐 부트스트랩('js'→'config')은 lib/analytics.ts 모듈 로드 시점에 수행된다 —
 // 여기서는 SPA 라우트 전환 page_view 전송과 gtag.js 로더 삽입만 담당.
-export function GoogleAnalytics() {
+export function GoogleAnalytics({ nonce }: { nonce?: string }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
@@ -35,6 +35,7 @@ export function GoogleAnalytics() {
 
   return (
     <Script
+      nonce={nonce}
       src={`https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_IDS[0]}`}
       strategy="afterInteractive"
     />
