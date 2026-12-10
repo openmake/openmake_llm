@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.167.1](https://github.com/openmake/openmake_llm/compare/v1.167.0...v1.167.1) (2026-12-10)
+
+
+### 🐛 버그 수정
+
+* **bridge:** 일괄 승인은 exec 샌드박스가 실제로 켜져 있을 때만 받는다 ([2ce2504](https://github.com/openmake/openmake_llm/commit/2ce2504b2d2fa75847e32bb593f9007514937ab8))
+* **deps:** 회수된 serde 1.0.229 를 1.0.230 으로 올린다 ([3ef3580](https://github.com/openmake/openmake_llm/commit/3ef35801603abcc93121f5ba9aad454bb13026f2))
+* **desktop-native:** 일괄 승인 단추는 exec 샌드박스가 켜져 있을 때만 보인다 (0.7.1) ([9b9dbc3](https://github.com/openmake/openmake_llm/commit/9b9dbc35bffea0ce6178dc7a1a431b24a8c99ddf))
+
 ## [1.167.0](https://github.com/openmake/openmake_llm/compare/v1.166.1...v1.167.0) (2026-12-09)
 
 
