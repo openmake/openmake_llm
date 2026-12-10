@@ -180,6 +180,7 @@ export default function ArtifactsGalleryPage() {
 
       {detail && (
         <ArtifactDetailModal
+          key={`${detail.sessionId}:${detail.artifactId}`}
           target={{
             sessionId: detail.sessionId,
             artifactId: detail.artifactId,
