@@ -16,6 +16,7 @@
       "id": "deny-during-bulk",
       "setup": [{"dir": "root"}],
       "root": "root",
+      "sandbox": true,
       "steps": [
         {"msg": {"kind": "exec", "command": "echo -n one", "taskId": "task-bulk"}, "confirm": "all", "asked": true, "expect": {"ok": true, "stdout": "one", "stderr": "", "exitCode": 0}, "autoApproved": 1},
         {"msg": {"kind": "exec", "command": "sudo touch planted", "taskId": "task-bulk"}, "asked": false, "expect": {"ok": false, "error": "위험 명령으로 차단됨: 권한 상승(sudo)", "exitCode": 126}, "after": [{"absent": "root/planted"}], "autoApproved": 1},
@@ -75,6 +76,7 @@
       "id": "no-keeps-other-bulk",
       "setup": [{"dir": "root"}],
       "root": "root",
+      "sandbox": true,
       "steps": [
         {"msg": {"kind": "exec", "command": "echo -n a1", "taskId": "task-a"}, "confirm": "all", "asked": true, "expect": {"ok": true, "stdout": "a1", "stderr": "", "exitCode": 0}, "autoApproved": 1},
         {"msg": {"kind": "exec", "command": "touch b-denied", "taskId": "task-b"}, "confirm": "no", "asked": true, "expect": {"ok": false, "error": "사용자가 명령 실행을 거부했습니다", "exitCode": 126}, "after": [{"absent": "root/b-denied"}], "autoApproved": 1},
@@ -120,6 +122,7 @@
       "id": "bulk-same-task-then-task-end",
       "setup": [{"dir": "root"}],
       "root": "root",
+      "sandbox": true,
       "steps": [
         {"msg": {"kind": "exec", "command": "echo -n 1", "taskId": "task-a"}, "confirm": "all", "asked": true, "expect": {"ok": true, "stdout": "1", "stderr": "", "exitCode": 0}, "autoApproved": 1},
         {"msg": {"kind": "exec", "command": "echo -n 2", "taskId": "task-a"}, "asked": false, "expect": {"ok": true, "stdout": "2", "stderr": "", "exitCode": 0}, "autoApproved": 1},
@@ -134,6 +137,7 @@
       "id": "bulk-clear",
       "setup": [{"dir": "root"}],
       "root": "root",
+      "sandbox": true,
       "steps": [
         {"msg": {"kind": "exec", "command": "echo -n a", "taskId": "task-a"}, "confirm": "all", "asked": true, "expect": {"ok": true, "stdout": "a", "stderr": "", "exitCode": 0}, "autoApproved": 1},
         {"msg": {"kind": "exec", "command": "echo -n b", "taskId": "task-b"}, "confirm": "all", "asked": true, "expect": {"ok": true, "stdout": "b", "stderr": "", "exitCode": 0}, "autoApproved": 2},
@@ -147,6 +151,7 @@
       "id": "bulk-without-task-id",
       "setup": [{"dir": "root"}],
       "root": "root",
+      "sandbox": true,
       "steps": [
         {"msg": {"kind": "exec", "command": "touch all-without-task"}, "confirm": "all", "asked": true, "expect": {"ok": false, "error": "사용자가 명령 실행을 거부했습니다", "exitCode": 126}, "after": [{"absent": "root/all-without-task"}], "autoApproved": 0},
         {"msg": {"kind": "exec", "command": "touch again"}, "confirm": "no", "asked": true, "expect": {"ok": false, "error": "사용자가 명령 실행을 거부했습니다", "exitCode": 126}, "after": [{"absent": "root/again"}], "autoApproved": 0}
@@ -157,6 +162,7 @@
       "id": "bulk-twice-parallel",
       "setup": [{"dir": "root"}],
       "root": "root",
+      "sandbox": true,
       "steps": [
         {
           "parallel": [
@@ -169,6 +175,38 @@
         {"msg": {"kind": "task_end", "taskId": "task-x"}, "asked": false, "expect": {"ok": true}, "autoApproved": 0}
       ],
       "changes": [1, 1, 0]
+    },
+    {
+      "id": "bulk-sandbox-off-once",
+      "setup": [{"dir": "root"}],
+      "root": "root",
+      "sandbox": false,
+      "steps": [
+        {"msg": {"kind": "exec", "command": "echo -n one", "taskId": "task-off"}, "confirm": "all", "asked": true, "expect": {"ok": true, "stdout": "one", "stderr": "", "exitCode": 0}, "autoApproved": 0},
+        {"msg": {"kind": "exec", "command": "touch off-2", "taskId": "task-off"}, "confirm": "no", "asked": true, "expect": {"ok": false, "error": "사용자가 명령 실행을 거부했습니다", "exitCode": 126}, "after": [{"absent": "root/off-2"}], "autoApproved": 0},
+        {"msg": {"kind": "exec", "command": "echo -n three", "taskId": "task-off"}, "confirm": "yes", "asked": true, "expect": {"ok": true, "stdout": "three", "stderr": "", "exitCode": 0}, "autoApproved": 0},
+        {"msg": {"kind": "task_end", "taskId": "task-off"}, "asked": false, "expect": {"ok": true}, "autoApproved": 0},
+        {"msg": {"kind": "exec", "command": "touch off-no-task"}, "confirm": "all", "asked": true, "expect": {"ok": true, "stdout": "", "stderr": "", "exitCode": 0}, "after": [{"exists": "root/off-no-task"}], "autoApproved": 0}
+      ],
+      "changes": []
+    },
+    {
+      "id": "bulk-sandbox-off-parallel",
+      "setup": [{"dir": "root"}],
+      "root": "root",
+      "sandbox": false,
+      "steps": [
+        {
+          "parallel": [
+            {"msg": {"kind": "exec", "command": "echo -n p1", "taskId": "task-off-p"}, "confirm": "all", "asked": true, "expect": {"ok": true, "stdout": "p1", "stderr": "", "exitCode": 0}},
+            {"msg": {"kind": "exec", "command": "echo -n p2", "taskId": "task-off-p"}, "confirm": "all", "asked": true, "expect": {"ok": true, "stdout": "p2", "stderr": "", "exitCode": 0}}
+          ],
+          "answerOrder": [0, 1],
+          "autoApproved": 0
+        },
+        {"msg": {"kind": "exec", "command": "touch p3", "taskId": "task-off-p"}, "confirm": "no", "asked": true, "expect": {"ok": false, "error": "사용자가 명령 실행을 거부했습니다", "exitCode": 126}, "after": [{"absent": "root/p3"}], "autoApproved": 0}
+      ],
+      "changes": []
     },
     {
       "id": "task-end-unapproved",

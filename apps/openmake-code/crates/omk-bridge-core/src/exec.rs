@@ -3,6 +3,7 @@
 //!
 //! - 차단 목록은 확인 없이 즉시 거부한다(가드레일 — 보안 경계 아님).
 //! - 나머지는 실행 전 사용자 확인(비우회). 'all' 은 그 작업 동안만 유효하고 `task_end`·해제 때 회수한다. 서버는 켤 수 없다.
+//!   exec 샌드박스가 꺼져 있으면(`ExecHost::sandbox_enabled` 거짓) 'all' 은 이번 명령만 허용이다(`platform::bulk_approval_allowed`).
 //! - macOS 는 sandbox-exec 로 감싼다. 프로파일을 준비하지 못했으면 실행을 거부한다(fail-closed).
 //!
 //! 코어는 프로세스 환경을 읽지 않는다 — 호스트가 [`ExecHost`] 로 한 번 준다(D-33).
@@ -237,8 +238,13 @@ impl ExecState {
             Err(_) => ConfirmAnswer::No,
         };
         match (answer, task_id) {
-            // 일괄 승인은 명령을 샌드박스로 가둘 수 있는 OS 에서만 — Windows 는 이번 명령만 허용으로 낮춘다.
-            (ConfirmAnswer::All, _) if !bulk_approval_allowed(self.host.platform) => true,
+            // 일괄 승인은 exec 샌드박스가 실제로 켜져 있을 때만(`run_exec` 가 감싸는 것과 같은 `sandbox_enabled`) — 꺼져 있으면
+            // (Linux·Windows, OMK_BRIDGE_SANDBOX=0 인 macOS) 이번 명령만 허용으로 낮춘다. 다음 명령은 다시 묻는다.
+            (ConfirmAnswer::All, _)
+                if !bulk_approval_allowed(self.host.platform, self.host.sandbox_enabled) =>
+            {
+                true
+            }
             (ConfirmAnswer::All, Some(t)) => {
                 lock(&self.auto_tasks).insert(t.to_owned());
                 self.changed();

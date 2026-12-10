@@ -21,7 +21,7 @@ import { CliBridge, type ConfirmFn } from './bridge';
 import { PORTS } from '@openmake/config';
 import { ApiClient, type ApiTask, type ApiTaskStep } from './api';
 import { structuredQuestions, approvalQuestionText, renderQuestion, renderInputHint, interpretAnswer, composeAnswer, type StructuredQuestion } from './ask-human';
-import { prompt, requireConfig } from './cli-common';
+import { execConfirmAnswer, execConfirmChoices, prompt, requireConfig } from './cli-common';
 import { cmdShare } from './share';
 
 /**
@@ -34,19 +34,18 @@ const CONFIRM_PREVIEW_CHARS = 800;
 /** 작업 진행 상태 폴링 간격(ms). */
 const TASK_POLL_INTERVAL_MS = 2000;
 
-/** 터미널 confirmExec — 대화형이면 y/a/n, 비대화형(TTY 아님)이면 자동 거부(fail-safe). */
+/** 터미널 confirmExec — 대화형이면 y/a/n(a 는 일괄 승인을 받는 환경에서만), 비대화형(TTY 아님)이면 자동 거부(fail-safe). */
 const terminalConfirm: ConfirmFn = async (command, taskId, folderRoot) => {
     if (!process.stdin.isTTY) return 'no';
     // 긴 명령은 앞부분만 보이되 잘렸음을 알리고, 전문을 본 뒤 정하게 한다 — 뒤쪽을 못 본 채 허용하지 않게.
     const cut = command.length > CONFIRM_PREVIEW_CHARS;
     const shown = cut ? `${command.slice(0, CONFIRM_PREVIEW_CHARS)}\n  \x1b[33m… 전체 ${command.length}자 중 ${CONFIRM_PREVIEW_CHARS}자만 표시 (v=전체 보기)\x1b[0m` : command;
     process.stdout.write(`\n\x1b[33m⚠ 에이전트가 셸 명령을 실행하려 합니다\x1b[0m (폴더: ${folderRoot})\n  ${shown}\n`);
-    const opt = `${taskId ? 'y=실행 / a=이 작업 동안 모두 / n=거부' : 'y=실행 / n=거부'}${cut ? ' / v=전체 보기' : ''}`;
+    const { line: opt, allowAll } = execConfirmChoices(taskId, cut);
     for (;;) {
         const ans = (await prompt(`  ${opt}: `)).toLowerCase();
         if (ans === 'v' && cut) { process.stdout.write(`\n${command}\n\n`); continue; }
-        if (ans === 'a' && taskId) return 'all';
-        return ans === 'y' || ans === 'yes' ? 'yes' : 'no';
+        return execConfirmAnswer(ans, allowAll);
     }
 };
 

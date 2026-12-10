@@ -23,10 +23,13 @@ describe('platform', () => {
         expect(folderNameOf('C:\\')).toBe('C:');
         expect(folderNameOf('/')).toBe('/');
     });
-    it('일괄 승인 — 명령을 가두지 못하는 Windows 에서는 받지 않는다', () => {
-        expect(bulkApprovalAllowed('win32')).toBe(false);
-        expect(bulkApprovalAllowed('darwin')).toBe(true);
-        expect(bulkApprovalAllowed('linux')).toBe(true);
+    it('일괄 승인 — exec 샌드박스가 켜진 macOS 에서만 받는다(Linux·Windows·샌드박스를 끈 macOS 는 명령마다 확인)', () => {
+        expect(bulkApprovalAllowed('darwin', true)).toBe(true);
+        expect(bulkApprovalAllowed('darwin', false)).toBe(false);
+        expect(bulkApprovalAllowed('linux', false)).toBe(false);
+        expect(bulkApprovalAllowed('linux', true)).toBe(false);
+        expect(bulkApprovalAllowed('win32', false)).toBe(false);
+        expect(bulkApprovalAllowed('win32', true)).toBe(false);
     });
 });
 

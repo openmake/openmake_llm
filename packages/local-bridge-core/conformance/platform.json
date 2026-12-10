@@ -30,8 +30,11 @@
     { "id": "drive-only", "input": { "root": "C:" }, "expect": "C:" }
   ],
   "bulkApprovalAllowed": [
-    { "id": "win32", "input": { "platform": "win32" }, "expect": false },
-    { "id": "darwin", "input": { "platform": "darwin" }, "expect": true },
-    { "id": "linux", "input": { "platform": "linux" }, "expect": true }
+    { "id": "darwin-sandbox-on", "input": { "platform": "darwin", "sandboxEnabled": true }, "expect": true },
+    { "id": "darwin-sandbox-off", "input": { "platform": "darwin", "sandboxEnabled": false }, "expect": false },
+    { "id": "linux", "input": { "platform": "linux", "sandboxEnabled": false }, "expect": false },
+    { "id": "linux-sandbox-flag", "input": { "platform": "linux", "sandboxEnabled": true }, "expect": false },
+    { "id": "win32", "input": { "platform": "win32", "sandboxEnabled": false }, "expect": false },
+    { "id": "win32-sandbox-flag", "input": { "platform": "win32", "sandboxEnabled": true }, "expect": false }
   ]
 }

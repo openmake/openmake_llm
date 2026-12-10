@@ -1,4 +1,4 @@
-//! exec 코어 단위 보강 — fixture 로 관찰할 수 없거나 TS 에 없는 상태(호스트 없음·Windows 일괄 승인·훅 자물쇠·
+//! exec 코어 단위 보강 — fixture 로 관찰할 수 없거나 TS 에 없는 상태(호스트 없음·Windows·샌드박스 꺼짐 일괄 승인·훅 자물쇠·
 //! PATH 캐시·확인 panic·프로파일 정리·NUL 명령·사라진 cwd·task_end 순서).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -108,6 +108,77 @@ fn windows_all_is_once() {
     );
 }
 
+/// exec 샌드박스가 꺼진 macOS(OMK_BRIDGE_SANDBOX=0 — Linux 도 같다)도 'all' 을 이번 명령만 허용으로 낮춘다. 실행은 한다.
+#[test]
+fn sandbox_off_all_is_once() {
+    let tmp = TmpDir::new();
+    let asked = Arc::new(AtomicUsize::new(0));
+    let n = Arc::clone(&asked);
+    let confirm: ConfirmFn = Box::new(move |_| {
+        n.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async { ConfirmAnswer::All })
+    });
+    let changes = Arc::new(AtomicUsize::new(0));
+    let seen = Arc::clone(&changes);
+    let mut h = host(&tmp, confirm);
+    h.on_auto_approve_change = Some(Box::new(move || {
+        seen.fetch_add(1, Ordering::SeqCst);
+    }));
+    assert!(!h.sandbox_enabled);
+    let c = bare(&tmp.path, None).with_exec_host(h);
+    for n in 0..2 {
+        let r = send(
+            &c,
+            json!({"kind": "exec", "command": format!("echo -n run-{n}"), "taskId": "task-off"}),
+        );
+        assert_eq!(
+            (r["ok"].clone(), r["stdout"].clone()),
+            (json!(true), json!(format!("run-{n}"))),
+            "{r}"
+        );
+    }
+    assert_eq!(
+        (
+            asked.load(Ordering::SeqCst),
+            c.auto_approved_count(),
+            changes.load(Ordering::SeqCst)
+        ),
+        (2, 0, 0)
+    );
+}
+
+/// exec 샌드박스가 켜진 macOS 는 'all' 을 그 작업 동안 기억한다 — 다음 명령은 묻지 않는다. 프로파일을 준비하지 않아 실행은
+/// fail-closed 로 거절되지만(자식을 띄우지 않는다) 승인은 그 앞에서 기록된다.
+#[test]
+fn sandbox_on_all_is_remembered() {
+    let tmp = TmpDir::new();
+    let asked = Arc::new(AtomicUsize::new(0));
+    let n = Arc::clone(&asked);
+    let confirm: ConfirmFn = Box::new(move |_| {
+        n.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async { ConfirmAnswer::All })
+    });
+    let mut h = host(&tmp, confirm);
+    h.sandbox_enabled = true;
+    let c = bare(&tmp.path, None).with_exec_host(h);
+    for _ in 0..2 {
+        let r = send(
+            &c,
+            json!({"kind": "exec", "command": "touch ran", "taskId": "task-on"}),
+        );
+        assert_eq!(
+            (r["ok"].clone(), r["exitCode"].clone()),
+            (json!(false), json!(126)),
+            "{r}"
+        );
+    }
+    assert!(std::fs::metadata(tmp.join("ran")).is_err());
+    assert_eq!(
+        (asked.load(Ordering::SeqCst), c.auto_approved_count()),
+        (1, 1)
+    );
+}
+
 /// 변화 훅은 자물쇠 밖에서 불린다 — 훅 안에서 count·clear 를 불러도 멈추지 않는다.
 #[test]
 fn hook_runs_outside_lock() {
@@ -116,6 +187,8 @@ fn hook_runs_outside_lock() {
     let seen = Arc::new(Mutex::new(Vec::new()));
     let (c2, s2) = (Arc::clone(&cell), Arc::clone(&seen));
     let mut h = host(&tmp, answer(ConfirmAnswer::All));
+    // 일괄 승인은 샌드박스가 켜진 호스트에서만 기억한다 — 프로파일이 없어 실행은 fail-closed 로 거절된다(승인은 그 앞에서 기록).
+    h.sandbox_enabled = true;
     h.on_auto_approve_change = Some(Box::new(move || {
         if let Some(core) = c2.get().and_then(Weak::upgrade) {
             s2.lock().unwrap().push(core.auto_approved_count());
@@ -146,9 +219,10 @@ fn task_end_calls_host_hook_before_revoking() {
             .map(|c| c.auto_approved_count());
         s2.lock().unwrap().push((t.map(str::to_owned), n));
     });
-    let core = Arc::new(
-        bare(&tmp.path, Some(hook)).with_exec_host(host(&tmp, answer(ConfirmAnswer::All))),
-    );
+    // 일괄 승인은 샌드박스가 켜진 호스트에서만 기억한다 — 프로파일이 없어 실행은 fail-closed 로 거절된다(승인은 그 앞에서 기록).
+    let mut h = host(&tmp, answer(ConfirmAnswer::All));
+    h.sandbox_enabled = true;
+    let core = Arc::new(bare(&tmp.path, Some(hook)).with_exec_host(h));
     let _ = cell.set(Arc::downgrade(&core));
     send(
         &core,
