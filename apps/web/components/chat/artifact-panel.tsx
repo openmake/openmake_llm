@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { X, Code2, Eye, Copy, Check, Play, Loader2, Download, Share2, PackageX, MessageSquare } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useAppStore } from "@/lib/store";
@@ -274,6 +274,7 @@ export function ArtifactPanel() {
   // 버전 피커 — 활성 artifact 의 전체 버전 + 표시중 버전 override.
   const [versions, setVersions] = useState<{ version: number }[]>([]);
   const [override, setOverride] = useState<{ version: number; artifact: Artifact } | null>(null);
+  const versionBodyRequest = useRef<AbortController | null>(null);
 
   // ── 패널 가로 리사이즈 (데스크톱) ── 고정 폭 대신 드래그로 조절, localStorage 영속.
   const PANEL_MIN = 360;
@@ -388,6 +389,12 @@ export function ArtifactPanel() {
     setVersions([]);
   }, [currentSessionId, artifactId]);
 
+  // 대상 전환이 커밋되면 이전 본문 응답이 상태를 쓰기 전에 취소한다.
+  useLayoutEffect(() => () => {
+    versionBodyRequest.current?.abort();
+    versionBodyRequest.current = null;
+  }, [currentSessionId, artifactId, open]);
+
   // 같은 id의 새 버전도 done 전에 저장되므로 답변이 끝나면 목록을 다시 읽는다.
   useEffect(() => {
     if (!currentSessionId || !artifactId || !canLoadVersions || isGenerating) return;
@@ -405,17 +412,27 @@ export function ArtifactPanel() {
 
   const selectVersion = async (v: number) => {
     if (!currentSessionId || !active) return;
+    versionBodyRequest.current?.abort();
     const latest = versions.length ? versions[versions.length - 1].version : v;
-    if (v === latest) { setOverride(null); return; }
+    if (v === latest) {
+      versionBodyRequest.current = null;
+      setOverride(null);
+      return;
+    }
+    const controller = new AbortController();
+    versionBodyRequest.current = controller;
     try {
       const res = await ApiClient.get<ApiSuccess<{ kind: string; title: string; language: string | null; content: string; version: number }>>(
         appendAnonSessionId(`/api/sessions/${encodeURIComponent(currentSessionId)}/artifacts/${encodeURIComponent(active.id)}/v/${v}`),
-        { redirectOnUnauthorized: false },
+        { redirectOnUnauthorized: false, signal: controller.signal },
       );
+      if (controller.signal.aborted) return;
       const d = res.data;
       setOverride({ version: v, artifact: { id: active.id, kind: d.kind, title: d.title, lang: d.language, content: d.content } });
     } catch {
       /* noop */
+    } finally {
+      if (versionBodyRequest.current === controller) versionBodyRequest.current = null;
     }
   };
 
