@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { headers } from "next/headers";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getTranslations } from "next-intl/server";
 // Instrument 서체 3종 (기준: OpenMake Color & Type Pairings) — 라틴/제목 Space Grotesk,
@@ -11,6 +12,7 @@ import "@fontsource/ibm-plex-mono/500.css";
 import "@fontsource/ibm-plex-mono/600.css";
 import "./globals.css";
 import { GoogleAnalytics } from "@/components/google-analytics";
+import { CSP_HEADER } from "@/lib/csp-policy";
 import { Providers } from "./providers";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -35,13 +37,14 @@ export default async function RootLayout({
   children: React.ReactNode;
 }>) {
   // NEXT_LOCALE 쿠키 → Accept-Language → ko (i18n/request.ts 에서 결정)
-  const locale = await getLocale();
+  const [locale, requestHeaders] = await Promise.all([getLocale(), headers()]);
+  const nonce = requestHeaders.get(CSP_HEADER.NONCE) ?? undefined;
   return (
     <html lang={locale} data-astryx-theme="neutral" suppressHydrationWarning>
       <body className="min-h-dvh bg-app text-fg antialiased">
-        <GoogleAnalytics />
+        <GoogleAnalytics nonce={nonce} />
         <NextIntlClientProvider>
-          <Providers>{children}</Providers>
+          <Providers nonce={nonce}>{children}</Providers>
         </NextIntlClientProvider>
       </body>
     </html>

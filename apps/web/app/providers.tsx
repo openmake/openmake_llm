@@ -66,7 +66,7 @@ function ServiceWorkerRegistrar() {
   return null;
 }
 
-export function Providers({ children }: { children: React.ReactNode }) {
+export function Providers({ children, nonce }: { children: React.ReactNode; nonce?: string }) {
   const [queryClient] = useState(
     () =>
       new QueryClient({
@@ -77,6 +77,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
   return (
     <QueryClientProvider client={queryClient}>
       <ThemeProvider
+        nonce={nonce}
         attribute="data-theme"
         defaultTheme="dark"
         enableSystem={false}

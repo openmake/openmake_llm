@@ -109,4 +109,44 @@ describe('saveGeneratedArtifact', () => {
         expect([png.mimeType, mp4.mimeType]).toEqual(['image/png', 'video/mp4']);
         expect(inserted).toHaveLength(2);
     });
+
+    // 바이트를 판별할 수 없을 때에도 현재 생산자가 선택하는 MIME 을 저장할 수 있어야 한다.
+    it.each([
+        ['이미지 생성·편집 및 채팅 미디어', 'image', 'png', 'image/png'],
+        ['채팅 미디어', 'image', 'jpg', 'image/jpeg'],
+        ['채팅 미디어', 'image', 'webp', 'image/webp'],
+        ['채팅 미디어', 'image', 'gif', 'image/gif'],
+        ['음악·TTS 및 채팅 미디어', 'audio', 'mp3', 'audio/mpeg'],
+        ['채팅 미디어', 'audio', 'mp3', 'audio/mp3'],
+        ['음악·TTS 및 채팅 미디어', 'audio', 'wav', 'audio/wav'],
+        ['채팅 미디어', 'audio', 'wav', 'audio/x-wav'],
+        ['채팅 미디어', 'audio', 'm4a', 'audio/mp4'],
+        ['TTS 및 채팅 미디어', 'audio', 'ogg', 'audio/ogg'],
+        ['채팅 미디어의 매개변수 표기', 'audio', 'bin', 'audio/ogg; codecs=opus'],
+        ['음악', 'audio', 'opus', 'audio/opus'],
+        ['음악·TTS 및 채팅 미디어', 'audio', 'flac', 'audio/flac'],
+        ['채팅 미디어', 'audio', 'webm', 'audio/webm'],
+        ['영상 즉시 결과·폴링', 'video', 'mp4', 'video/mp4'],
+        ['영상 즉시 결과·폴링', 'video', 'webm', 'video/webm'],
+    ] as const)('%s 의 %s (%s, %s)를 저장한다', async (_producer, kind, ext, mime) => {
+        const bytes = Buffer.from([0]);
+        expect(sniffMime(bytes)).toBeNull();
+        const ref = await saveGeneratedArtifact({}, { kind, prefix: 'media', ext, bytes, mime });
+        expect(ref.mimeType).toBe(mime);
+        expect(inserted).toEqual([expect.objectContaining({ mime })]);
+        expect(files.get(ref.fileName)).toBe('private');
+    });
+
+    it.each(['image/example', 'audio/example', 'video/example'])('목록 밖 미디어 %s 는 파일과 레코드를 만들기 전에 거절한다', async (mime) => {
+        await expect(saveGeneratedArtifact({}, { kind: 'image', prefix: 'media', ext: 'png', bytes: Buffer.from([0]), mime }))
+            .rejects.toThrow(`허용되지 않는 산출물 형식: ${mime}`);
+        expect(inserted).toHaveLength(0);
+        expect(files.size).toBe(0);
+    });
+
+    it('선언과 바이트가 다르면 바이트, 판별할 수 없고 선언이 비어 있으면 확장자를 쓴다', async () => {
+        const sniffed = await saveGeneratedArtifact({}, { kind: 'image', prefix: 'media', ext: 'png', bytes: PNG, mime: 'image/svg+xml' });
+        const fallback = await saveGeneratedArtifact({}, { kind: 'audio', prefix: 'media', ext: 'opus', bytes: Buffer.from([0]), mime: '' });
+        expect([sniffed.mimeType, fallback.mimeType]).toEqual(['image/png', 'audio/ogg']);
+    });
 });

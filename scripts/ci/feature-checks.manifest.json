@@ -169,6 +169,10 @@
     "apps/api/src/config/addon-list-state.ts": ["apps/api/src/addon-host/__tests__/list-reflect-db-state.test.ts", "apps/api/src/addon-host/__tests__/routes.test.ts"]
   },
   "fixedTests": {
+    "apps/api/src/config/csp-report.ts": ["apps/api/src/security/__tests__/csp-report.test.ts"],
+    "apps/api/src/security/csp-report.ts": ["apps/api/src/security/__tests__/csp-report.test.ts"],
+    "apps/web/lib/csp-policy.ts": ["tests/web/csp-policy.test.ts"],
+    "apps/web/proxy.ts": ["tests/web/csp-proxy.test.ts"],
     "packages/config/src/artifact-design-system.ts": [
       "apps/api/src/services/__tests__/artifact-viewer-design-runtime.test.ts",
       "apps/api/src/prompts/__tests__/design-system-guide.test.ts"
@@ -203,6 +207,7 @@
     ".github/dependabot.yml": "pipeline",
     ".pm2-version": "pipeline",
     ".npm-version": "pipeline",
+    "scripts/audit-gate.cjs": "pipeline",
     "scripts/lib/node-version.sh": "pipeline",
     "scripts/lib/web-port.sh": ["pipeline", "hostSetup"],
     "scripts/setup/linux-web-port.test.sh": "hostSetup",

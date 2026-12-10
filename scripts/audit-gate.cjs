@@ -14,10 +14,11 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 
 const SEVERITY_RANK = { info: 0, low: 1, moderate: 2, high: 3, critical: 4 };
+const AUDIT_DIRECTORIES = ['.', 'scripts/pipeline/release-please'];
 
 /**
  * PURE: npm audit JSON(v2) + 허용 목록 → 판정.
- * @param {object} audit - `npm audit --json` 결과
+ * @param {object|object[]} audit - `npm audit --json` 결과
  * @param {Array<{id: string, package?: string, reason: string, expires: string}>} allowlist
  * @param {{ level?: string, now?: Date }} opts
  */
@@ -25,7 +26,8 @@ function evaluateAudit(audit, allowlist, opts = {}) {
     const minRank = SEVERITY_RANK[opts.level || 'high'];
     const now = opts.now || new Date();
     const advisories = new Map();
-    for (const [pkg, v] of Object.entries((audit && audit.vulnerabilities) || {})) {
+    const vulnerabilities = [].concat(audit).flatMap(report => Object.entries(report?.vulnerabilities || {}));
+    for (const [pkg, v] of vulnerabilities) {
         for (const via of v.via || []) {
             if (!via || typeof via !== 'object') continue; // 문자열 via 는 전이 경로 — 실제 권고는 그 패키지 항목에 있다
             if ((SEVERITY_RANK[via.severity] ?? -1) < minRank) continue;
@@ -63,14 +65,21 @@ function main() {
     const level = levelIdx > 0 ? process.argv[levelIdx + 1] : 'high';
     const allowlistPath = path.join(root, '.audit-allowlist.json');
     const allowlist = fs.existsSync(allowlistPath) ? JSON.parse(fs.readFileSync(allowlistPath, 'utf8')).advisories || [] : [];
-    let audit;
-    try {
-        audit = JSON.parse(runNpmAudit(root));
-    } catch (e) {
-        console.error(`::error::npm audit 실행 실패 — ${e && e.message ? e.message.split('\n')[0] : e}`);
-        process.exit(1);
+    const reports = [];
+    for (const directory of AUDIT_DIRECTORIES) {
+        try {
+            const report = JSON.parse(runNpmAudit(path.join(root, directory)));
+            if (report?.error || !report?.vulnerabilities || typeof report.vulnerabilities !== 'object' || Array.isArray(report.vulnerabilities)) {
+                throw new Error('권고 결과가 없는 npm audit 응답');
+            }
+            reports.push(report);
+            console.log(`npm audit 검사 완료 — ${directory}`);
+        } catch (e) {
+            console.error(`::error::npm audit 실행 실패 (${directory}) — ${e.message.split('\n')[0]}`);
+            process.exit(1);
+        }
     }
-    const r = evaluateAudit(audit, allowlist, { level });
+    const r = evaluateAudit(reports, allowlist, { level });
     for (const a of r.allowed) console.log(`허용(만료 ${a.expires}): ${a.id} ${a.package} [${a.severity}] — ${a.reason}`);
     for (const a of r.expired) console.log(`::error::허용 만료: ${a.id} ${a.package} [${a.severity}] (만료 ${a.expires}) ${a.url}`);
     for (const a of r.failures) console.log(`::error::새 ${a.severity} 권고: ${a.id} ${a.package} — ${a.title} ${a.url}`);

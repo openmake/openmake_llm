@@ -46,6 +46,27 @@ jobs:
           token: ${{ secrets.OMK_AUTOMATION_TOKEN || secrets.OMK_PROMOTE_TOKEN }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+          skip-github-pull-request: true
+
+  release-pr:
+    needs: release-please  # The tag for a newly merged release PR must exist before resolving the Git range.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: '.node-version'
+      - name: Install pinned release-please runtime
+        run: npm ci --prefix scripts/pipeline/release-please --ignore-scripts --no-audit --no-fund
+      - name: Create release PR from Git ancestry
+        env:
+          OMK_AUTOMATION_TOKEN: ${{ secrets.OMK_AUTOMATION_TOKEN }}
+          OMK_PROMOTE_TOKEN: ${{ secrets.OMK_PROMOTE_TOKEN }}
+        run: node scripts/pipeline/release-pr.mjs
 
   # ─── 공급망: SBOM + 빌드 증명 (F28.8) ───
   # 릴리스가 만들어진 실행에서만 돈다. 태그 소스 아카이브와 CycloneDX SBOM 을 만들어 Sigstore 기반 GitHub 증명
