@@ -117,9 +117,10 @@ const nextConfig: NextConfig = {
     ];
   },
   // 보안 헤더 (전역). 아티팩트 라이브 렌더는 sandbox iframe(null-origin)이 1차 경계이고,
-  // 여기 헤더는 앱 자체 보호(클릭재킹·MIME 스니핑·레퍼러). 전체 script-src CSP 는 Next 의
-  // 인라인 hydration 때문에 nonce 배선이 필요해 별도 하드닝 단계로 분리한다(아티팩트는 셸 페이지가 자기 CSP 로 그려
-  // 앱 CSP 의 영향을 받지 않는다 — 아래 ARTIFACT_FRAME_SHELL 항목).
+  // 여기 헤더는 앱 자체 보호(클릭재킹·MIME 스니핑·레퍼러). 전체 script-src CSP 는 Next 의 인라인 hydration 때문에
+  // 요청마다 nonce 가 필요해 proxy.ts 가 붙인다 — 지금은 보고 전용(Content-Security-Policy-Report-Only, lib/csp-policy)이고
+  // 아래 강제 CSP 는 frame-ancestors 하나뿐이다(아티팩트는 셸 페이지가 자기 CSP 로 그려 앱 CSP 의 영향을 받지 않는다 —
+  // 아래 ARTIFACT_FRAME_SHELL 항목).
   async headers() {
     return [
       {
@@ -146,7 +147,8 @@ const nextConfig: NextConfig = {
         ],
       },
       // 아티팩트 셸 — 위 ARTIFACT_FRAME_CSP 주석 참고. 전역 항목 뒤에 둬 같은 키(CSP·Referrer-Policy)를 덮는다.
-      // ⚠️ 앱 CSP(proxy.ts nonce)를 걸 때 이 경로는 그 matcher 에서 빼야 한다 — 셸이 앱 CSP 를 받으면 아티팩트가 다시 막힌다.
+      // ⚠️ 앱 CSP(proxy.ts nonce)의 matcher 는 이 경로를 뺀다(문자열로 적었다 — tests/web/csp-proxy 가 JSON PATH 와 맞춰 본다).
+      //    셸이 앱 CSP 를 받으면 아티팩트가 다시 막힌다.
       {
         source: ARTIFACT_FRAME_SHELL.PATH,
         headers: [

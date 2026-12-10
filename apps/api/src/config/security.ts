@@ -11,7 +11,7 @@
 // 프론트(@openmake/api-client)와 공유하는 계약은 @openmake/config 가 단일 정의처다.
 // 종전엔 같은 리터럴을 양쪽에 손으로 복사하고 주석으로 "1:1" 이라 적어 두었을 뿐이라,
 // 한쪽만 바꾸면 CSRF 검증이 조용히 실패했다(컴파일·테스트에 걸리지 않음).
-import { CSRF, AUTH } from '@openmake/config';
+import { CSRF, AUTH, CSP_REPORT } from '@openmake/config';
 
 export const SSRF_LIMITS = {
     /** safeFetch redirect chain 최대 허용 횟수 */
@@ -145,6 +145,8 @@ export const CSRF_POLICY = {
         // 웹훅 트리거 수신(132) — 쿠키가 아니라 HMAC 서명·타임스탬프로 인증한다
         '/api/triggers/',
     ] as const,
+    /** 브라우저의 CSP 보고에는 CSRF 토큰 헤더가 없다. 이 POST 경로에서만 검증을 생략한다. */
+    SKIP_POST_PATHS: new Set<string>([CSP_REPORT.PATH]),
     /** 쿠키 옵션 — JS 읽기 가능해야 Double-Submit 패턴 성립 (httpOnly:false 필수) */
     COOKIE_OPTIONS: {
         /** SameSite 정책: Strict = cross-site 전혀 전송 안 함 (Double-Submit 패턴과 시너지) */
