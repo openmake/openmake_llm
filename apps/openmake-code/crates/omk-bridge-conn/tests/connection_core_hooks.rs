@@ -124,7 +124,8 @@ fn every_connect_prepares_core_before_socket() {
 fn disconnect_clears_bulk_approval() {
     let changes = Arc::new(AtomicUsize::new(0));
     run(async {
-        let (e, _) = env_with_host(false, &changes);
+        // 일괄 승인은 exec 샌드박스가 켜진 호스트에서만 기억한다.
+        let (e, _) = env_with_host(true, &changes);
         let mut o = options(&e);
         let rec = record_into(&mut o);
         let conn = BridgeConnection::new(o);

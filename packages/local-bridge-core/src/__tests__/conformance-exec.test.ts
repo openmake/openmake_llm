@@ -7,7 +7,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { BridgeCore } from '../core';
-import { TASK_ID_RE } from '../constants';
+import { SANDBOX_ENABLED, TASK_ID_RE } from '../constants';
 import { resolveExecPath } from '../exec-path';
 import { detectGit, type GitPaths } from '../git-trust';
 import { removeVerdict } from '../worktree-status';
@@ -32,7 +32,7 @@ type ReqStep = {
     after?: After[]; autoApproved?: number; divergence?: string; rustExpect?: unknown;
 };
 type GateStep = ReqStep | { clearAutoApprove: true; autoApproved: number } | { parallel: ReqStep[]; answerOrder: number[]; autoApproved: number };
-type GateCase = { id: string; setup: Setup[]; root: string; autoApproveAll?: boolean; steps: GateStep[]; changes: number[] };
+type GateCase = { id: string; setup: Setup[]; root: string; autoApproveAll?: boolean; sandbox?: boolean; steps: GateStep[]; changes: number[] };
 type Case<I, E> = { id: string; input: I; expect: E };
 
 const REQ_KEYS = ['msg', 'asked', 'expect'];
@@ -87,7 +87,8 @@ describe('fixture 모양 — 묶음 이름·키 허용 목록·빈 목록', () =
         shape(doc, ['suite', 'version', 'cases', 'sandboxEnabled', 'autoApproveEnv', 'failClosed'], [], 'exec-gate');
         for (const c of nonEmpty(doc.cases, 'exec-gate/cases')) {
             const at = `exec-gate/cases/${String(c.id)}`;
-            shape(c, ['id', 'setup', 'root', 'steps', 'changes'], ['autoApproveAll'], at);
+            shape(c, ['id', 'setup', 'root', 'steps', 'changes'], ['autoApproveAll', 'sandbox'], at);
+            if ('sandbox' in c) expect({ at, sandbox: typeof c.sandbox }).toEqual({ at, sandbox: 'boolean' });
             shapeSetup(c.setup, at);
             nonEmpty(c.steps, `${at}/steps`).forEach((s, n) => {
                 const sat = `${at}/steps/${n}`;
@@ -164,15 +165,28 @@ class Script {
 
 const stepView = (r: ReqStep, got: BridgeResult, tmp: string): Record<string, unknown> => view(got, r.compare, fill(r.expect, tmp), '');
 
+/** `sandbox: false` 사례의 코어 — 샌드박스를 끈 환경(OMK_BRIDGE_SANDBOX=0)에서 코어를 새로 읽는다(SANDBOX_ENABLED 는 모듈을 읽을 때 정해진다). */
+function sandboxOffCore(): typeof BridgeCore {
+    let Core!: typeof BridgeCore;
+    let enabled: boolean | undefined;
+    jest.isolateModules(() => {
+        Core = (require('../core') as typeof import('../core')).BridgeCore;
+        enabled = (require('../constants') as typeof import('../constants')).SANDBOX_ENABLED;
+    });
+    expect(enabled).toBe(false);
+    return Core;
+}
+
 async function runGateCase(c: GateCase): Promise<void> {
     const tmp = makeTmp();
     const prof = fs.mkdtempSync(path.join(os.tmpdir(), 'omk-conformance-'));
     try {
         applySetup(tmp, c.setup);
-        await withEnv(runnerEnv(tmp), async () => {
+        await withEnv({ ...runnerEnv(tmp), ...(c.sandbox === false ? { OMK_BRIDGE_SANDBOX: '0' } : {}) }, async () => {
+            const Core = c.sandbox === false ? sandboxOffCore() : BridgeCore;
             const script = new Script();
             const changes: number[] = [];
-            const core: BridgeCore = new BridgeCore({
+            const core: BridgeCore = new Core({
                 folder: path.join(tmp, c.root), confirm: script.confirm, sandboxProfileDir: prof,
                 onAutoApproveChange: () => { changes.push(core.autoApprovedCount()); }, autoApproveAll: c.autoApproveAll,
             });
@@ -236,12 +250,17 @@ describe('exec-gate', () => {
         failClosed: Case<{ prepare: 'none' | 'home-missing' }, BridgeResult>[];
     }>('exec-gate');
 
-    it.each(doc.cases.map((c) => [c.id, c] as const))('cases/%s', async (_id, c) => {
+    // `sandbox: true` 사례(일괄 승인이 기억되는 것)는 exec 샌드박스를 켤 수 있는 러너에서만 돈다 — CI 의 Linux 에서는 건너뛰고
+    // Rust 러너(macOS)와 core.test.ts 의 OS 무관 시험이 본다. `sandbox: false` 는 어느 OS 에서든 끄고 돈다.
+    const runnable = doc.cases.filter((c) => c.sandbox !== true || SANDBOX_ENABLED);
+    const needsSandbox = doc.cases.filter((c) => !runnable.includes(c));
+    it.each(runnable.map((c) => [c.id, c] as const))('cases/%s', async (_id, c) => {
         for (const s of c.steps) for (const r of 'parallel' in s ? s.parallel : 'msg' in s ? [s] : []) {
             expect(['exec', 'task_end']).toContain(r.msg.kind);
         }
         await runGateCase(c);
     }, 20000);
+    if (needsSandbox.length > 0) it.skip.each(needsSandbox.map((c) => [c.id] as const))('cases/%s (샌드박스를 켤 수 없는 러너)', () => undefined);
 
     it.each(doc.sandboxEnabled.map((c) => [c.id, c] as const))('sandboxEnabled/%s', async (_id, c) => {
         const got = await withEnv({ OMK_BRIDGE_SANDBOX: c.input.env }, () => withPlatform(c.input.platform, () => {

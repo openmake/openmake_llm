@@ -538,8 +538,17 @@ fn platform() {
         );
     });
     each_case(&doc, "platform", "bulkApprovalAllowed", |ctx, i, e| {
+        shape(
+            i,
+            &["platform", "sandboxEnabled"],
+            &[],
+            &format!("{ctx}/input"),
+        );
+        let sandbox = i["sandboxEnabled"]
+            .as_bool()
+            .unwrap_or_else(|| panic!("{ctx}: sandboxEnabled 가 불리언이 아니다"));
         assert_eq!(
-            bulk_approval_allowed(platform_of(&i["platform"], ctx)),
+            bulk_approval_allowed(platform_of(&i["platform"], ctx), sandbox),
             e.as_bool().unwrap(),
             "{ctx}"
         );

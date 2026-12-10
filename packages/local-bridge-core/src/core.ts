@@ -153,8 +153,9 @@ export class BridgeCore {
         if (taskId && this.autoApproveTasks.has(taskId)) return true;
         // 확인 창엔 유효 실행 폴더(base)를 보여준다 — 어느 폴더에서 도는지 투명하게.
         const ans = await this.opts.confirm(command, taskId, base);
-        // 일괄 승인은 명령을 샌드박스로 가둘 수 있는 OS 에서만 받는다 — Windows 는 이번 명령만 허용으로 낮춘다.
-        if (ans === 'all' && !bulkApprovalAllowed()) return true;
+        // 일괄 승인은 exec 샌드박스가 실제로 켜져 있을 때만 받는다(아래 ③ 과 같은 SANDBOX_ENABLED) — 꺼져 있으면(Linux·Windows,
+        // OMK_BRIDGE_SANDBOX=0 인 macOS) 이번 명령만 허용으로 낮춘다. 다음 명령은 다시 묻는다.
+        if (ans === 'all' && !bulkApprovalAllowed(process.platform, SANDBOX_ENABLED)) return true;
         if (ans === 'all' && taskId) {
             this.autoApproveTasks.add(taskId);
             this.opts.onAutoApproveChange?.();

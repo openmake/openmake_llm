@@ -1,4 +1,4 @@
-//! OS 별 차이 — 셸·PATH 구분자·폴더 이름. TS `platform.ts` 이식.
+//! OS 별 차이 — 셸·PATH 구분자·폴더 이름·일괄 승인. TS `platform.ts` 이식.
 //! 플랫폼을 인자로 받는다 — macOS 개발 장비에서 Windows 분기를 검증해야 하므로 `cfg!(target_os)` 로 가르지 않는다.
 
 /// Node 의 `process.platform` 중 코어가 구분하는 값.
@@ -51,7 +51,12 @@ pub fn folder_name_of(root: &str) -> &str {
         .unwrap_or(root)
 }
 
-/// 일괄 승인을 받을 수 있는가 — 명령을 OS 샌드박스로 가두지 못하는 Windows 에서는 받지 않는다.
-pub fn bulk_approval_allowed(platform: Platform) -> bool {
-    platform != Platform::Win32
+/// 일괄 승인("이 작업 동안 모두 허용")을 받을 수 있는가 — exec 를 OS 샌드박스로 실제로 가두고 있을 때만 받는다.
+/// 지금 샌드박스는 macOS `sandbox-exec` 뿐이라 macOS 이고 `sandbox_enabled`(호스트가 준 [`ExecHost::sandbox_enabled`] —
+/// exec 를 감싸는 바로 그 값)가 참일 때만 참이다. Linux·Windows, 샌드박스를 끈 macOS(`OMK_BRIDGE_SANDBOX=0`)는 받지 않는다 —
+/// 코어는 'all' 을 이번 명령만 허용으로 낮추고 다음 명령은 다시 묻는다.
+///
+/// [`ExecHost::sandbox_enabled`]: crate::exec::ExecHost::sandbox_enabled
+pub fn bulk_approval_allowed(platform: Platform, sandbox_enabled: bool) -> bool {
+    platform == Platform::Darwin && sandbox_enabled
 }

@@ -8,6 +8,7 @@ import { BRIDGE_KINDS, BROWSER_KIND, SANDBOX_ENABLED, sbq, WORKTREE_KEEP_IGNORED
 import { BridgeCore } from '../core';
 import { buildSandboxProfile } from '../sandbox';
 import type { BridgeMsg, BridgeResult, ConfirmFn } from '../types';
+import { withEnv, withPlatform } from './conformance-exec-support';
 
 const profDirs: string[] = []; // makeCore 가 만드는 프로파일 폴더 — 끝나면 지운다
 afterAll(() => { for (const d of profDirs) fs.rmSync(d, { recursive: true, force: true }); });
@@ -194,7 +195,8 @@ describe('BridgeCore', () => {
         }
     });
 
-    it("일괄 승인('all')은 그 작업에만 유효하고 task_end 에서 회수된다", async () => {
+    // 일괄 승인은 exec 샌드박스가 켜진 코어에서만 기억한다 — 샌드박스가 꺼진 OS(CI 의 Linux)에서는 아래 두 시험이 본다.
+    (SANDBOX_ENABLED ? it : it.skip)("일괄 승인('all')은 그 작업에만 유효하고 task_end 에서 회수된다", async () => {
         const answers: Array<'all' | 'no'> = ['all', 'no'];
         const confirm = jest.fn(async () => answers.shift() ?? 'no');
         const changes: number[] = [];
@@ -210,6 +212,64 @@ describe('BridgeCore', () => {
         expect((await run(core, { kind: 'task_end', taskId: 't-1' })).ok).toBe(true);
         expect(core.autoApprovedCount()).toBe(0);
         expect(changes).toEqual([1, 0]);
+    });
+
+    // 샌드박스 켜짐·꺼짐을 OS 와 상관없이 고정하려고 코어를 그 환경에서 새로 읽는다(SANDBOX_ENABLED 는 모듈을 읽을 때 정해진다).
+    async function coreWith(sandbox: 'on' | 'off', fn: (Core: typeof BridgeCore) => Promise<void>): Promise<void> {
+        const env = { OMK_BRIDGE_SANDBOX: sandbox === 'on' ? null : '0' };
+        await withEnv(env, () => withPlatform(sandbox === 'on' ? 'darwin' : process.platform, async () => {
+            let Core!: typeof BridgeCore;
+            let enabled: boolean | undefined;
+            jest.isolateModules(() => {
+                Core = (require('../core') as typeof import('../core')).BridgeCore;
+                enabled = (require('../constants') as typeof import('../constants')).SANDBOX_ENABLED;
+            });
+            expect(enabled).toBe(sandbox === 'on');
+            await fn(Core);
+        }));
+    }
+
+    it("샌드박스가 꺼져 있으면(Linux·Windows·OMK_BRIDGE_SANDBOX=0) 'all' 은 이번 명령만 허용하고 다음 명령에서 다시 묻는다", async () => {
+        await coreWith('off', async (Core) => {
+            const answers: Array<'all' | 'no'> = ['all', 'no', 'all'];
+            const confirm = jest.fn(async () => answers.shift() ?? 'no');
+            const changes: number[] = [];
+            const prof = fs.mkdtempSync(path.join(os.tmpdir(), 'omk-prof-'));
+            profDirs.push(prof);
+            const core: BridgeCore = new Core({
+                folder: base, confirm, sandboxProfileDir: prof, onAutoApproveChange: () => changes.push(core.autoApprovedCount()),
+            });
+            core.prepare();
+            // 1회차 'all' — 사용자가 방금 이 명령을 허용했으니 실행한다(거부로 바꾸지 않는다). 기억하지는 않는다.
+            expect(await run(core, { kind: 'exec', command: 'echo -n once', taskId: 't-off' })).toMatchObject({ ok: true, stdout: 'once' });
+            expect(core.autoApprovedCount()).toBe(0);
+            // 같은 작업의 다음 명령은 다시 묻는다 — 'no' 면 실행하지 않는다.
+            expect(await run(core, { kind: 'exec', command: 'touch not-auto', taskId: 't-off' })).toMatchObject({ ok: false, exitCode: 126 });
+            expect(fs.existsSync(path.join(base, 'not-auto'))).toBe(false);
+            // 작업이 없는 'all' 도 이번 명령만 허용(종전 Windows 와 같다).
+            expect(await run(core, { kind: 'exec', command: 'echo -n no-task' })).toMatchObject({ ok: true, stdout: 'no-task' });
+            expect(confirm).toHaveBeenCalledTimes(3);
+            expect(core.autoApprovedCount()).toBe(0);
+            expect(changes).toEqual([]);
+        });
+    });
+
+    // 프로파일을 준비하지 않아 실행은 fail-closed 로 거절되지만(자식을 띄우지 않는다 — Linux 에서도 돈다) 승인은 그 앞에서 기록된다.
+    it("샌드박스가 켜진 macOS 에서는 'all' 을 그 작업 동안 기억한다", async () => {
+        await coreWith('on', async (Core) => {
+            const confirm = jest.fn(async () => 'all' as const);
+            const changes: number[] = [];
+            const prof = fs.mkdtempSync(path.join(os.tmpdir(), 'omk-prof-'));
+            profDirs.push(prof);
+            const core: BridgeCore = new Core({
+                folder: base, confirm, sandboxProfileDir: prof, onAutoApproveChange: () => changes.push(core.autoApprovedCount()),
+            });
+            expect(await run(core, { kind: 'exec', command: 'echo 1', taskId: 't-on' })).toMatchObject({ ok: false, exitCode: 126 });
+            expect(await run(core, { kind: 'exec', command: 'echo 2', taskId: 't-on' })).toMatchObject({ ok: false, exitCode: 126 });
+            expect(confirm).toHaveBeenCalledTimes(1);
+            expect(core.autoApprovedCount()).toBe(1);
+            expect(changes).toEqual([1]);
+        });
     });
 
     it('folders: 숨김·심링크 제외, 상한 초과 시 truncated', async () => {

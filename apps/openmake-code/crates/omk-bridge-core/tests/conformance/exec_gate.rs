@@ -95,9 +95,12 @@ fn exec_gate_shapes() {
         shape(
             c,
             &["id", "setup", "root", "steps", "changes"],
-            &["autoApproveAll"],
+            &["autoApproveAll", "sandbox"],
             &at,
         );
+        if let Some(v) = c.get("sandbox") {
+            assert!(v.is_boolean(), "{at}: sandbox 가 불리언이 아니다");
+        }
         shape_setup(&c["setup"], &at);
         for (n, s) in non_empty(&c["steps"], &format!("{at}/steps"))
             .iter()
@@ -306,6 +309,14 @@ fn exec_gate_cases() {
     let doc = load("exec-gate");
     let rt = runtime();
     for (ctx, c) in case_list(&doc, "exec-gate", "cases") {
+        // 샌드박스 — 적지 않으면 러너 OS 값(macOS 켬), `false` 면 끈다. `true`(일괄 승인이 기억되는 사례)는 켤 수 있는 OS 에서만.
+        let sandbox = c
+            .get("sandbox")
+            .map_or(cfg!(target_os = "macos"), |v| v.as_bool().unwrap());
+        if sandbox && !cfg!(target_os = "macos") {
+            eprintln!("{ctx}: 샌드박스를 켤 수 없는 OS — 건너뜀");
+            continue;
+        }
         let tmp = new_tmp();
         let prof = TmpDir::new();
         apply_setup(&tmp, &c["setup"]);
@@ -314,6 +325,7 @@ fn exec_gate_cases() {
         let cell: Arc<OnceLock<Weak<BridgeCore>>> = Arc::new(OnceLock::new());
         let mut h = host(&tmp, confirm_fn(&script), &prof.path);
         h.auto_approve_all = c["autoApproveAll"].as_bool().unwrap_or(false);
+        h.sandbox_enabled = sandbox;
         let (sink, seen) = (Arc::clone(&changes), Arc::clone(&cell));
         h.on_auto_approve_change = Some(Box::new(move || {
             if let Some(core) = seen.get().and_then(Weak::upgrade) {
