@@ -66,6 +66,7 @@ export const CSP_REPORTING = {
 
 /** 헤더 이름. 강제 헤더(ENFORCE)는 이 단계에서 만들지 않는다 — proxy 가 요청에서 지우기만 한다. */
 export const CSP_HEADER = {
+  NONCE: "x-nonce",
   REPORT_ONLY: "Content-Security-Policy-Report-Only",
   ENFORCE: "Content-Security-Policy",
   REPORTING_ENDPOINTS: "Reporting-Endpoints",
