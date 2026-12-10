@@ -67,6 +67,16 @@ const API_PROXY_TIMEOUT_MS = (() => {
 const REPORTS_CSP =
   "sandbox allow-scripts allow-popups; default-src 'self' data: https:; style-src 'self' 'unsafe-inline' https:; font-src 'self' data: https:; img-src 'self' data: https:; script-src 'unsafe-inline' https:";
 
+/**
+ * 아티팩트 셸(`ARTIFACT_FRAME_SHELL.PATH`, public/artifact-frame.html) — 채팅·작업 화면의 아티팩트 미리보기가 이 페이지를
+ * iframe 으로 띄워 문서를 넘긴다(lib/artifact-frame-shell.ts). 종전 srcdoc 은 앱 페이지 CSP 를 물려받아, 앱에 엄격한
+ * script-src 를 걸면 아티팩트 스크립트가 막혔다 — 셸은 응답 헤더로 자기 CSP 를 갖는다.
+ * 헤더 sandbox(allow-same-origin 없음)라 셸을 최상위로 직접 열어도 opaque origin 이다. script·style·connect 제한은 일부러
+ * 넣지 않는다 — 종전 srcdoc 과 같은 능력(인라인 스크립트·임의 https CDN·Babel eval)이어야 기존 아티팩트가 그대로 그려진다.
+ */
+const ARTIFACT_FRAME_SHELL = createRequire(import.meta.url)("./lib/artifact-frame-shell.json") as typeof import("./lib/artifact-frame-shell.json");
+const ARTIFACT_FRAME_CSP = "sandbox allow-scripts allow-popups allow-modals; frame-ancestors 'self'";
+
 const nextConfig: NextConfig = {
   // 클라이언트 번들로 인라인될 공개 설정 — 위 주석 참고. 셸에서 직접 지정한 값이 있으면
   // resolve-ports 가 그쪽을 우선하므로 install.sh 의 기존 주입도 그대로 유효하다.
@@ -108,7 +118,8 @@ const nextConfig: NextConfig = {
   },
   // 보안 헤더 (전역). 아티팩트 라이브 렌더는 sandbox iframe(null-origin)이 1차 경계이고,
   // 여기 헤더는 앱 자체 보호(클릭재킹·MIME 스니핑·레퍼러). 전체 script-src CSP 는 Next 의
-  // 인라인 hydration 때문에 nonce 배선이 필요해 별도 하드닝 단계로 분리한다.
+  // 인라인 hydration 때문에 nonce 배선이 필요해 별도 하드닝 단계로 분리한다(아티팩트는 셸 페이지가 자기 CSP 로 그려
+  // 앱 CSP 의 영향을 받지 않는다 — 아래 ARTIFACT_FRAME_SHELL 항목).
   async headers() {
     return [
       {
@@ -132,6 +143,15 @@ const nextConfig: NextConfig = {
         source: "/generated/reports/:path*",
         headers: [
           { key: "Content-Security-Policy", value: `${REPORTS_CSP}; frame-ancestors 'self'` },
+        ],
+      },
+      // 아티팩트 셸 — 위 ARTIFACT_FRAME_CSP 주석 참고. 전역 항목 뒤에 둬 같은 키(CSP·Referrer-Policy)를 덮는다.
+      // ⚠️ 앱 CSP(proxy.ts nonce)를 걸 때 이 경로는 그 matcher 에서 빼야 한다 — 셸이 앱 CSP 를 받으면 아티팩트가 다시 막힌다.
+      {
+        source: ARTIFACT_FRAME_SHELL.PATH,
+        headers: [
+          { key: "Content-Security-Policy", value: ARTIFACT_FRAME_CSP },
+          { key: "Referrer-Policy", value: "no-referrer" },
         ],
       },
       // 공유된 대화(198) — 본문이 담긴 HTML 이라 캐시·레퍼러 전송·색인을 막는다(전역 Referrer-Policy 를 덮는다).
