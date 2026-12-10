@@ -8,6 +8,12 @@
 * **web:** 답변이 끝나면 열린 아티팩트 패널의 버전 목록을 다시 읽어 새 버전을 고를 수 있게 한다 ([ecf925d](https://github.com/openmake/openmake_llm/commit/ecf925d388f0d7bcb34a2860b3b696f950127b68))
 * **web:** 아티팩트 버전 목록의 오래된 응답을 차단한다 ([244a2bb](https://github.com/openmake/openmake_llm/commit/244a2bb77e07ec9c5181ff5b270e5c6e68756877))
 
+### 📝 이 판 다음(1.168.0)에 실리는 변경
+
+자동 노트에서 빠지는 커밋이다(1.167.3 릴리스 커밋보다 먼저 만들어져 release-please 가 건너뛴다). 코드는 1.168.0 에 들어 있다.
+
+* **security:** 웹 화면 CSP 위반을 보고 전용으로 수집한다 ([fc4a645](https://github.com/openmake/openmake_llm/commit/fc4a6454589811e9d44831e0557845f5079ac418)) — [#2379](https://github.com/openmake/openmake_llm/pull/2379)
+
 ## [1.167.2](https://github.com/openmake/openmake_llm/compare/v1.167.1...v1.167.2) (2026-12-10)
 
 
