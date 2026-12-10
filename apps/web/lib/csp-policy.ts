@@ -46,16 +46,16 @@ export const CSP_SOURCE = {
 
 /**
  * Google 애널리틱스(gtag.js — components/google-analytics.tsx) 수집 호스트.
- * 근거: Google 태그 CSP 안내 https://developers.google.com/tag-platform/security/guides/csp 의 "Google Analytics" 절,
- * "Ads 기능 없이 쓰는 경우" connect-src 목록 그대로(2026-12-10 확인). 같은 절의 img-src(www.googletagmanager.com ·
- * *.google-analytics.com)는 아래 img-src 의 `https:` 가 덮는다. script-src-elem 의 www.googletagmanager.com 은
- * 'strict-dynamic' 아래에서 호스트 목록이 무시되므로 넣지 않는다 — gtag.js 는 next/script(afterInteractive)가
- * nonce 를 가진 Next 스크립트에서 만들어 strict-dynamic 으로 허용된다.
+ * Google 태그 CSP 안내(https://developers.google.com/tag-platform/security/guides/csp#google_analytics)의
+ * 기본 GA 연결 출처에 운영에서 보고된 stats.g.doubleclick.net만 더한다(2026-12-11). 가이드의
+ * *.g.doubleclick.net 중 관찰된 호스트다. GA 이미지 출처는 img-src의 `https:`가 덮고,
+ * gtag.js는 nonce가 붙은 Next 스크립트에서 로드되어 strict-dynamic으로 허용된다.
  */
 export const GA_CONNECT_SOURCES = [
   "https://www.googletagmanager.com",
   "https://*.google-analytics.com",
   "https://*.google.com",
+  "https://stats.g.doubleclick.net",
 ] as const;
 
 /** 위반 보고 — report-uri(모든 브라우저)와 Reporting API 그룹(report-to + Reporting-Endpoints, Chromium 계열). */
