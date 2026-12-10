@@ -419,30 +419,40 @@ final class HelperManager: NSObject, ObservableObject {
         return L(key, arg ?? "")
     }
 
+    /** 일괄 승인("이 작업 동안 모두") 단추를 보이는가 — 작업 안의 명령이고 exec 샌드박스가 켜져 있을 때만. 코어 판정
+        (bulk_approval_allowed — macOS + 샌드박스, #2371)과 같은 조건이다. 꺼져 있으면 코어가 'all' 을 이번 명령만 허용으로
+        낮추므로 단추를 보여도 효과가 없다. `sandboxed` 는 호스트가 confirm 에 싣는 값(= 코어가 exec 를 감싸는 값). */
+    static func offersBulkApproval(taskId: String?, sandboxed: Bool) -> Bool { taskId != nil && sandboxed }
+
+    /** 창 결과 → 응답. 단추는 실행 · [이 작업 동안 모두] · 거부 순이라, 일괄 단추가 없으면 두 번째 단추가 '거부'다. */
+    static func confirmChoice(_ r: NSApplication.ModalResponse, offersBulk: Bool) -> ConfirmChoice {
+        if r == .alertFirstButtonReturn { return .yes }
+        if offersBulk && r == .alertSecondButtonReturn { return .all }
+        return .no
+    }
+
     /** exec 승인 — 비우회 네이티브 다이얼로그. 실행될 명령 원문·실행 폴더를 그대로 보여준다. 창은 main 큐 블록 밖에서 돈다
         (AppTermination.runModal) — 종료 요청으로 끝난 창·띄우지 않은 창은 거부로 답한다. */
     private func presentConfirm(host: BridgeHostProtocol?, id: UInt64, command: String, taskId: String?, base: String,
                                 sandboxed: Bool) async {
         let preview = command.count > 800 ? String(command.prefix(800)) + "…" : command
+        // 안내·단추·결과 해석이 같은 값을 본다 — 셋이 어긋나면 '거부'를 일괄 승인으로 읽을 수 있다.
+        let offersBulk = Self.offersBulkApproval(taskId: taskId, sandboxed: sandboxed)
 
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = L("confirm.title")
         var detail = "\(preview)\n\n\(L("confirm.folder", base))\n"
         detail += sandboxed ? L("confirm.sandboxOn") : L("confirm.sandboxOff")
-        if taskId != nil {
+        if offersBulk {
             detail += "\n\n" + L("confirm.allHint")
         }
         alert.informativeText = detail
         alert.addButton(withTitle: L("confirm.run"))
-        if taskId != nil { alert.addButton(withTitle: L("confirm.runAll")) }
+        if offersBulk { alert.addButton(withTitle: L("confirm.runAll")) }
         alert.addButton(withTitle: L("confirm.deny"))
         let r = await AppTermination.runModal { self.showConfirm(alert) }
-        let choice: ConfirmChoice
-        if r == .alertFirstButtonReturn { choice = .yes }
-        else if taskId != nil && r == .alertSecondButtonReturn { choice = .all }
-        else { choice = .no }
-        try? host?.answerConfirm(id: id, choice: choice)
+        try? host?.answerConfirm(id: id, choice: Self.confirmChoice(r, offersBulk: offersBulk))
     }
 
     /** 웹 작업 상세 딥링크 계약: /agent-tasks?task=<id> (admin/conversations 와 동일 패턴). */
