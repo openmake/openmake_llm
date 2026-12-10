@@ -173,6 +173,9 @@
       "apps/api/src/services/__tests__/artifact-viewer-design-runtime.test.ts",
       "apps/api/src/prompts/__tests__/design-system-guide.test.ts"
     ],
+    "packages/config/src/csp-report.ts": [
+      "apps/api/src/routes/__tests__/csp-report.routes.test.ts"
+    ],
     "apps/api/src/addons/mcp-runtime/contributions.ts": [
       "apps/api/src/config/__tests__/contributed-setting-one-of.test.ts"
     ],

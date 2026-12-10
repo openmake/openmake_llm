@@ -43,6 +43,7 @@ function shouldSkip(req: Request): boolean {
     if (CSRF_POLICY.SAFE_METHODS.has(req.method)) return true;
     // app.use('/api', mw) 마운트 시 req.path는 prefix가 벗겨지므로 originalUrl로 비교
     const fullPath = (req.originalUrl || req.url).split('?')[0];
+    if (req.method === 'POST' && CSRF_POLICY.SKIP_POST_PATHS.has(fullPath)) return true;
     for (const prefix of CSRF_POLICY.SKIP_PATHS) {
         if (fullPath.startsWith(prefix)) return true;
     }

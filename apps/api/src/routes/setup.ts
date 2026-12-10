@@ -107,6 +107,8 @@ import { csrfProtectionMiddleware, csrfTokenIssuer } from '../middlewares/csrf-p
 import { authLimiter } from '../middlewares/rate-limiters';
 import { readHealthProcessSection } from './health-process-section';
 import { createMetricsExpositionHandler, metricsScrapeLimiter } from './metrics-exposition.routes';
+import { cspReportRouter } from './csp-report.routes';
+import { CSP_REPORT } from '@openmake/config';
 import { mountAddonRoutes } from '../addon-host/routes';
 
 
@@ -137,6 +139,9 @@ export function setupApiRoutes(
     app.use('/api', csrfProtectionMiddleware);
 
     app.get('/metrics', metricsScrapeLimiter, createMetricsExpositionHandler()); // Prometheus 텍스트(R9-a) — 기본 OFF, 토큰 또는 관리자 JWT, IP 당 분당 RL_METRICS_IP
+
+    // CSP 위반 보고(웹 화면 Report-Only) — 인증 없음, CSRF 면제(SKIP_POST_PATHS), IP 리미터·전용 파서는 middlewares/setup 이 앞에 건다. 응답 204
+    app.use(CSP_REPORT.PATH, cspReportRouter);
 
     // /api/health — 전용 헬스체크 엔드포인트 (상세 상태 반환). 인증 미들웨어 없음 — DB 장애에도 답하게
     // 관리자 process 필드만 DB 로 role·is_active 를 재확인하고, 실패하면 비관리자로 본다(health-process-section.ts)

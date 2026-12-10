@@ -258,6 +258,16 @@ export const RL_METRICS = {
 } as const;
 
 /**
+ * CSP 위반 보고 수신(POST CSP_REPORT.PATH) — IP 당 1분 창. 인증이 없는 공개 수신이라 신원(JWT·API 키)은 보지 않는다.
+ * 화면 하나를 열 때 보고는 많아야 몇 건(Reporting API 는 묶어서 보낸다)이라 60회면 정상 사용을 막지 않는다. 넘으면 429 —
+ * 브라우저는 보고 실패를 사용자에게 보이지 않는다.
+ */
+export const RL_CSP_REPORT = {
+    windowMs: WINDOW_1M,
+    ipLimit: 60,
+} as const;
+
+/**
  * GDPR Article 20 데이터 export 레이트 리밋.
  *
  * 적용: GET /api/users/me/export
@@ -304,6 +314,7 @@ const _windowMsInvariant = [
     { name: 'RL_PUSH', cfg: RL_PUSH },
     { name: 'RL_ADMIN', cfg: RL_ADMIN },
     { name: 'RL_METRICS', cfg: RL_METRICS },
+    { name: 'RL_CSP_REPORT', cfg: RL_CSP_REPORT },
     { name: 'RL_GDPR_EXPORT', cfg: RL_GDPR_EXPORT },
 ];
 for (const { name, cfg } of _windowMsInvariant) {
