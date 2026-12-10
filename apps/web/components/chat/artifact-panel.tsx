@@ -259,6 +259,7 @@ export function ArtifactPanel() {
   const activeArtifactId = useAppStore((s) => s.activeArtifactId);
   const open = useAppStore((s) => s.artifactPanelOpen);
   const currentSessionId = useAppStore((s) => s.currentSessionId);
+  const isGenerating = useAppStore((s) => s.isGenerating);
   const setActiveArtifact = useAppStore((s) => s.setActiveArtifact);
   const setArtifactPanelOpen = useAppStore((s) => s.setArtifactPanelOpen);
   const setArtifacts = useAppStore((s) => s.setArtifacts);
@@ -379,28 +380,28 @@ export function ArtifactPanel() {
     if (visible) setPanelWidth((w) => clampWidth(w));
   }, [visible, clampWidth]);
 
-  // 활성 artifact 변경 시 버전 목록 로드 + override 초기화.
-  // Agent Task 산출물(taskId)은 세션 artifacts 테이블에 없어 버전 조회가 404 — 요청 자체를 생략.
+  const artifactId = active?.id;
+  // Agent Task 산출물은 세션 artifacts 테이블에 없으므로 버전 조회를 생략한다.
+  const canLoadVersions = open && !!active && !active.streaming && !active.taskId;
   useEffect(() => {
     setOverride(null);
     setVersions([]);
-    if (!currentSessionId || !active || active.streaming || active.taskId) return;
-    let alive = true;
-    (async () => {
-      try {
-        const res = await ApiClient.get<ApiSuccess<{ versions: { version: number }[] }>>(
-          appendAnonSessionId(`/api/sessions/${encodeURIComponent(currentSessionId)}/artifacts/${encodeURIComponent(active.id)}/versions`),
-          { redirectOnUnauthorized: false },
-        );
-        if (alive) setVersions(res.data?.versions ?? []);
-      } catch {
-        /* 미저장/미인증 — 버전 피커 숨김 */
-      }
-    })();
-    return () => { alive = false; };
-    // active.id 만 의존 (content 변경 시 재조회 불필요)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentSessionId, active?.id]);
+  }, [currentSessionId, artifactId]);
+
+  // 같은 id의 새 버전도 done 전에 저장되므로 답변이 끝나면 목록을 다시 읽는다.
+  useEffect(() => {
+    if (!currentSessionId || !artifactId || !canLoadVersions || isGenerating) return;
+    const controller = new AbortController();
+    void ApiClient.get<ApiSuccess<{ versions: { version: number }[] }>>(
+      appendAnonSessionId(`/api/sessions/${encodeURIComponent(currentSessionId)}/artifacts/${encodeURIComponent(artifactId)}/versions`),
+      { redirectOnUnauthorized: false, signal: controller.signal },
+    ).then((res) => {
+      if (!controller.signal.aborted) setVersions(res.data?.versions ?? []);
+    }).catch(() => {
+      /* 미저장·미인증 또는 취소 — 버전 목록 유지 */
+    });
+    return () => controller.abort();
+  }, [currentSessionId, artifactId, canLoadVersions, isGenerating]);
 
   const selectVersion = async (v: number) => {
     if (!currentSessionId || !active) return;
