@@ -171,6 +171,7 @@
   "fixedTests": {
     "apps/api/src/config/csp-report.ts": ["apps/api/src/security/__tests__/csp-report.test.ts"],
     "apps/api/src/security/csp-report.ts": ["apps/api/src/security/__tests__/csp-report.test.ts"],
+    "apps/web/lib/csp-policy.ts": ["tests/web/csp-policy.test.ts"],
     "apps/web/proxy.ts": ["tests/web/csp-proxy.test.ts"],
     "packages/config/src/artifact-design-system.ts": [
       "apps/api/src/services/__tests__/artifact-viewer-design-runtime.test.ts",
