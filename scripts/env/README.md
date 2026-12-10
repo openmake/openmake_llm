@@ -47,6 +47,7 @@ CI 모델 fixture는 네트워크·인증·채팅 연결 검증용입니다. 실
 `auto-merge`는 작업 PR의 최신 CI 뒤에, `promote`는 병합 dev의 push CI 뒤에 실행합니다. `release-verified`는 유효한 verify와 릴리스 PR CI를 주기적으로, 그리고 릴리스 PR CI가 성공으로 끝날 때 확인합니다. staging `.env`에 `OMK_DISPATCH_TOKEN`이 있으면 `omk env approve`가 기록 직후 바로 깨우고, 주기 실행은 그 대비책입니다. 실패/대기는 해당 SHA와 이유를 남깁니다.
 
 릴리스 PR은 매니페스트 버전의 `v<버전>` 태그부터 현재 `main`까지 Git 조상 범위에 새로 들어온 커밋으로 만듭니다. 커밋 시각이 태그보다 이른 기능 커밋도 이 범위에 들면 릴리스에 반영합니다.
+작업 중 `main`이 앞서면 해당 스냅샷의 PR 생성은 건너뛰고 다음 push 실행이 최신 이력을 처리합니다. CI의 의존성 감사는 릴리스 도구의 별도 잠금 파일에도 루트와 같은 허용 목록을 적용합니다.
 
 활성화 상태는 `node scripts/pipeline/configuration.mjs OWNER/REPO`로 읽기 전용 확인할 수 있습니다. 자격증명 값은 요청하지 않으며, 미설정 항목이 있으면 종료 코드 1과 `blocked`를 반환합니다. `configured`도 실제 배포 완료를 뜻하지 않습니다.
 

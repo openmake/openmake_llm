@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { commitLookup, createReleasePullRequests, releaseCommits } from './release-pr.mjs';
+import { commitLookup, createReleasePullRequests, releaseCommits, runReleasePullRequests } from './release-pr.mjs';
 
 function repository(t) {
     const dir = mkdtempSync(join(tmpdir(), 'release-pr-'));
@@ -105,4 +105,44 @@ test('PR creation uses the tagged range and blocks a write if main has advanced'
     } };
     await assert.rejects(createReleasePullRequests({ github, Manifest, lookup, runGit: git }), /main advanced/);
     assert.equal(writes, 0);
+});
+
+test('the job skips an advanced main before reading the manifest or writing a PR', async t => {
+    const { git, feature, lookup } = repository(t);
+    const repos = { getBranch: async () => ({ data: { commit: { sha: feature } } }) };
+    const github = { getGitHubApi: () => ({ octokit: { repos } }) };
+    const Manifest = { fromManifest: () => assert.fail('stale checkout must not generate a release PR') };
+    const log = t.mock.method(console, 'log', () => {});
+    assert.deepEqual(await runReleasePullRequests({ github, Manifest, lookup, runGit: git }), []);
+    assert.match(log.mock.calls[0].arguments[0], /skipping release PR generation/);
+});
+
+test('the job skips a late main advance without retrying or writing a PR', async t => {
+    const { git, head, feature, lookup } = repository(t);
+    let remoteHead = head;
+    const repos = { getBranch: async () => ({ data: { commit: { sha: remoteHead } } }) };
+    const github = { getGitHubApi: () => ({ octokit: { repos } }), getFileContentsOnBranch() {} };
+    const Manifest = { fromManifest: async () => ({
+        repositoryConfig: { '.': { includeComponentInTag: false } },
+        releasedVersions: { '.': '1.2.3' },
+        async createPullRequests() {
+            remoteHead = feature;
+            await repos.getBranch({ branch: 'main' }).catch(error => {
+                assert.equal(error.bail, true);
+                throw error;
+            });
+            assert.fail('a stale release PR must not be written');
+        },
+    }) };
+    const log = t.mock.method(console, 'log', () => {});
+    assert.deepEqual(await runReleasePullRequests({ github, Manifest, lookup, runGit: git }), []);
+    assert.match(log.mock.calls.at(-1).arguments[0], /skipping release PR generation/);
+});
+
+test('the job still fails on a branch lookup error', async t => {
+    const { git, lookup } = repository(t);
+    const failure = new Error('GitHub branch lookup failed');
+    const repos = { getBranch: async () => { throw failure; } };
+    const github = { getGitHubApi: () => ({ octokit: { repos } }) };
+    await assert.rejects(runReleasePullRequests({ github, lookup, runGit: git }), error => error === failure);
 });

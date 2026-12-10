@@ -203,6 +203,7 @@
     ".github/dependabot.yml": "pipeline",
     ".pm2-version": "pipeline",
     ".npm-version": "pipeline",
+    "scripts/audit-gate.cjs": "pipeline",
     "scripts/lib/node-version.sh": "pipeline",
     "scripts/lib/web-port.sh": ["pipeline", "hostSetup"],
     "scripts/setup/linux-web-port.test.sh": "hostSetup",

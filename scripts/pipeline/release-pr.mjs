@@ -13,6 +13,11 @@ const RUNTIME_MANIFEST = new URL('./release-please/package.json', import.meta.ur
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: OUTPUT_LIMIT });
 
+class MainAdvancedError extends Error {
+    // code-suggester's async-retry should stop immediately for a stale checkout.
+    bail = true;
+}
+
 export async function* releaseCommits(base, head, lookup, runGit = git) {
     runGit('merge-base', '--is-ancestor', base, head);
     const shas = runGit('rev-list', '--date-order', `${base}..${head}`).trim().split('\n').filter(Boolean);
@@ -79,7 +84,7 @@ export async function createReleasePullRequests({ github, Manifest, lookup, runG
     repos.getBranch = async options => {
         const response = await getBranch(options);
         if (options.branch === TARGET_BRANCH && response.data.commit.sha !== head) {
-            throw new Error(`${TARGET_BRANCH} advanced since release checkout at ${head}`);
+            throw new MainAdvancedError(`${TARGET_BRANCH} advanced since release checkout at ${head}`);
         }
         return response;
     };
@@ -102,6 +107,16 @@ export async function createReleasePullRequests({ github, Manifest, lookup, runG
     return manifest.createPullRequests();
 }
 
+export async function runReleasePullRequests(options) {
+    try {
+        return await createReleasePullRequests(options);
+    } catch (error) {
+        if (!(error instanceof MainAdvancedError)) throw error;
+        console.log(`${error.message}; skipping release PR generation for this checkout. The next main push run will handle the latest history.`);
+        return [];
+    }
+}
+
 if (isEntrypoint(import.meta.url)) {
     try {
         const token = requireToken();
@@ -111,7 +126,7 @@ if (isEntrypoint(import.meta.url)) {
         const lookup = commitLookup(owner, repo, payload => JSON.parse(execFileSync('gh', ['api', 'graphql', '--input', '-'], {
             input: JSON.stringify(payload), encoding: 'utf8', maxBuffer: OUTPUT_LIMIT, env: { ...process.env, GH_TOKEN: token },
         })));
-        await createReleasePullRequests({ github, Manifest, lookup });
+        await runReleasePullRequests({ github, Manifest, lookup });
     } catch (error) {
         console.error(`Release PR failed: ${error.message}`);
         process.exitCode = 1;
