@@ -7,11 +7,23 @@ import { useTranslations } from "next-intl";
 import { EXTERNAL_LINKS } from "@/lib/external-links";
 import { ArrowRight, LoaderCircle } from "lucide-react";
 import Image from "next/image";
+import type { ApiResponse } from "@openmake/shared-types";
 import { ApiClient, ApiError } from "@/lib/api-client";
 import { gaEvent, GA_EVENTS, markOAuthLoginPending } from "@/lib/analytics";
 import { syncAuthFromServer } from "@/lib/auth-sync";
 import { rememberReturnPath, safeReturnPath } from "@/lib/login-return";
 import { Button } from "@/components/ui/primitives";
+
+const OAUTH_PROVIDERS_PATH = "/api/auth/providers";
+const AUTH_LOGIN_PATH = "/api/auth/login";
+type OAuthProvider = Parameters<typeof markOAuthLoginPending>[0];
+
+const DEFAULT_OAUTH_BUTTON_STYLE = "bg-surface text-fg hover:bg-surface-2";
+const OAUTH_BUTTONS = new Map<OAuthProvider, { label: string; className: string }>([
+  ["google", { label: "Google", className: DEFAULT_OAUTH_BUTTON_STYLE }],
+  ["github", { label: "GitHub", className: DEFAULT_OAUTH_BUTTON_STYLE }],
+  ["kakao", { label: "Kakao", className: "bg-[#FEE500] text-[#191600] hover:brightness-95" }],
+]);
 
 export default function LoginPage() {
   const t = useTranslations("auth.login");
@@ -20,6 +32,26 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [availableProviders, setAvailableProviders] = useState<string[]>([]);
+  useEffect(() => {
+    const request = new AbortController();
+    void (async () => {
+      try {
+        const response = await ApiClient.get<ApiResponse<{ providers: string[] }>>(
+          OAUTH_PROVIDERS_PATH,
+          { signal: request.signal, cache: "no-store", redirectOnUnauthorized: false },
+        );
+        if (!request.signal.aborted && response?.success && Array.isArray(response.data?.providers)) {
+          setAvailableProviders(response.data.providers);
+        }
+      } catch {
+        // 제공자가 확인되기 전이나 조회 실패 시 이메일 로그인과 게스트 진입을 유지한다.
+      }
+    })();
+    return () => request.abort();
+  }, []);
+  const oauthButtons = [...OAUTH_BUTTONS].filter(([id]) => availableProviders.includes(id));
+
   // 웹 SSO 클라이언트(bench 등)에서 온 로그인: 성공 후 /api/auth/sso/authorize 로 돌아가 exchange code 를 받는다.
   // 마운트 후에 읽어 hydration 불일치를 피한다. 식별자만 허용 (redirect 목적지는 서버 화이트리스트).
   const [ssoClient, setSsoClient] = useState<string | null>(null);
@@ -34,7 +66,7 @@ export default function LoginPage() {
     setReturnPath(safeReturnPath(new URLSearchParams(window.location.search).get("next")));
   }, []);
   // OAuth 는 전체 페이지 이동이라 next 가 사라진다 — 복귀 화면(AuthSync)이 꺼내 쓰도록 보관(SSO 클라이언트 로그인 제외).
-  const startOAuth = (method: "google" | "github" | "kakao") => {
+  const startOAuth = (method: OAuthProvider) => {
     markOAuthLoginPending(method);
     if (!ssoClient) rememberReturnPath(returnPath);
   };
@@ -61,7 +93,7 @@ export default function LoginPage() {
     setLoading(true);
     setError(null);
     try {
-      await ApiClient.post("/api/auth/login", { email, password });
+      await ApiClient.post(AUTH_LOGIN_PATH, { email, password });
       gaEvent(GA_EVENTS.login, { method: "password" });
       // router.push 는 remount 가 없어 AuthSync(마운트 1회)가 다시 돌지 않는다 —
       // 로그인 직후 store 동기화(+익명 세션 이관)를 직접 수행해야 사이드바가 즉시 반영.
@@ -151,35 +183,28 @@ export default function LoginPage() {
             )}
           </Button>
 
-          <div className="my-4 flex items-center gap-3">
-            <div className="h-px flex-1 bg-border" />
-            <span className="text-xs text-faint">{t("or")}</span>
-            <div className="h-px flex-1 bg-border" />
-          </div>
+            {oauthButtons.length > 0 && (
+              <>
+                <div className="my-4 flex items-center gap-3">
+                  <div className="h-px flex-1 bg-border" />
+                  <span className="text-xs text-faint">{t("or")}</span>
+                  <div className="h-px flex-1 bg-border" />
+                </div>
 
-          <div className="grid grid-cols-3 gap-2">
-            <a
-              href={`/api/auth/login/google${ssoQuery}`}
-              onClick={() => startOAuth("google")}
-              className="inline-flex h-9 items-center justify-center rounded-md border border-border-strong bg-surface text-sm font-medium text-fg transition hover:bg-surface-2"
-            >
-              Google
-            </a>
-            <a
-              href={`/api/auth/login/github${ssoQuery}`}
-              onClick={() => startOAuth("github")}
-              className="inline-flex h-9 items-center justify-center rounded-md border border-border-strong bg-surface text-sm font-medium text-fg transition hover:bg-surface-2"
-            >
-              GitHub
-            </a>
-            <a
-              href={`/api/auth/login/kakao${ssoQuery}`}
-              onClick={() => startOAuth("kakao")}
-              className="inline-flex h-9 items-center justify-center rounded-md border border-border-strong bg-[#FEE500] text-sm font-medium text-[#191600] transition hover:brightness-95"
-            >
-              Kakao
-            </a>
-          </div>
+                <div className="grid auto-cols-fr grid-flow-col gap-2">
+                  {oauthButtons.map(([id, { label, className }]) => (
+                    <a
+                      key={id}
+                      href={`${AUTH_LOGIN_PATH}/${id}${ssoQuery}`}
+                      onClick={() => startOAuth(id)}
+                      className={`inline-flex h-9 items-center justify-center rounded-md border border-border-strong text-sm font-medium transition ${className}`}
+                    >
+                      {label}
+                    </a>
+                  ))}
+                </div>
+              </>
+            )}
 
           <button
             type="button"
