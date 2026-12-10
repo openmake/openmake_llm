@@ -6,7 +6,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
 import type { AgentTaskIsolation, WsChatRequest, WsServerEvent, WsAttachedFile, WsStreamEnvelope } from "@openmake/shared-types";
 import { isolationFromEvent, isolationFromTask, isIsolationOnlyUpdate, startTerminalFetch, isLatestTerminalFetch } from "./agent-task-isolation";
-import { PORTS, WS_CONNECT_QUERY } from "@openmake/config";
+import { WS_CONNECT_QUERY } from "@openmake/config";
+import { wsBaseUrlFor } from "./ws-url";
 import { nextFollowup } from "./followup-queue";
 import { acceptStreamEvent, cursorAfterResume, resumeCursorFields, EMPTY_STREAM_CURSOR, type StreamCursor } from "./ws-seq";
 import { createWsLiveness } from "./ws-liveness";
@@ -99,21 +100,9 @@ export function resolveWsUrl(uiLanguage?: string): string {
   return url.toString();
 }
 
+/** 결정 규칙은 lib/ws-url — proxy.ts 의 CSP connect-src 도 같은 규칙으로 출처를 싣는다. */
 function resolveWsBaseUrl(): string {
-  const env = process.env.NEXT_PUBLIC_WS_URL;
-  if (env) return env;
-  const proto = location.protocol === "https:" ? "wss:" : "ws:";
-  // Next 직접 서빙(Caddy/Nginx 미경유)일 때만 백엔드 WS 포트로 직접 연결.
-  // 그 외(프록시 경유)는 same-origin → 프록시가 WS upgrade 를 백엔드로 넘긴다.
-  // (Next.js rewrites 는 WS 를 프록시하지 못하므로 프록시 계층이 필수.)
-  // 포트는 빌드 시점에 주입된다 — install.sh 가 포트 충돌로 3000/52416 을 옮겨도
-  // (예: 웹 :13000) 직접 연결 판정과 백엔드 포트가 함께 따라온다.
-  const webPort = process.env.NEXT_PUBLIC_WEB_PORT || "3000";
-  const wsPort = process.env.NEXT_PUBLIC_WS_PORT || String(PORTS.API);
-  if (location.port === webPort) {
-    return `${proto}//${location.hostname}:${wsPort}`;
-  }
-  return `${proto}//${location.host}`;
+  return wsBaseUrlFor(location);
 }
 
 /** store 의 대화 메시지 한 건(store 가 타입을 내보내지 않아 상태에서 꺼낸다) */

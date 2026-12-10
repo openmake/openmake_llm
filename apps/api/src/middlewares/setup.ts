@@ -10,6 +10,8 @@
  */
 
 import { generatedArtifactsRouter } from '../routes/generated-artifacts.routes';
+import { cspReportBodyParser, cspReportLimiter } from '../routes/csp-report.routes';
+import { CSP_REPORT } from '@openmake/config';
 import express, { Application, Request, Response, NextFunction } from 'express';
 import { ServerResponse } from 'http';
 import * as path from 'path';
@@ -143,6 +145,9 @@ export function setupParsersAndLimiting(app: Application): void {
     //    body parser 는 정적 서빙과 무관하므로 여기(parsers)로 이동해 항상 등록되게 한다.
     // 웹훅 트리거 수신(132)은 서명 검증에 원문 바이트가 필요하다 — JSON 파서보다 먼저 raw 로 받는다(이후 json 파서는 이미 읽힌 본문을 건너뛴다)
     app.use('/api/triggers', express.raw({ type: () => true, limit: TRIGGER_LIMITS.MAX_BODY_BYTES }));
+    // CSP 위반 보고(웹 proxy.ts 의 report-uri·report-to) — IP 리미터를 파서보다 먼저 두어 큰 본문 반복도 같은 예산으로 막고,
+    // 전용 파서(작은 상한)가 아래 `/api/` JSON 파서(1MB)보다 먼저 읽는다. 처리는 routes/csp-report.routes
+    app.post(CSP_REPORT.PATH, cspReportLimiter, cspReportBodyParser);
     app.use('/api/chat', express.json({ limit: '10mb' }));
     // 에이전트 작업 생성은 입력 첨부(base64 문서 포함)를 받는다 — 파서 상한은
     // validate 미들웨어(maxBodySizeBytes)와 AGENT_TASK_LIMITS.REQUEST_BODY_MAX_BYTES 를 공유
@@ -186,6 +191,8 @@ export function setupParsersAndLimiting(app: Application): void {
     ];
     app.use('/api/', (req, res, next) => {
         const url = req.originalUrl;
+        // CSP 위반 보고는 파서 앞의 전용 IP 예산으로 센다.
+        if (req.method === 'POST' && url.split('?')[0] === CSP_REPORT.PATH) return next();
         if (dedicatedLimiterPrefixes.some(prefix => url.startsWith(prefix))) {
             return next();
         }

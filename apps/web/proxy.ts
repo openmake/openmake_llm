@@ -1,0 +1,53 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { buildCspPolicy, createCspNonce, cspWsSources, CSP_HEADER, reportingEndpointsHeader } from "@/lib/csp-policy";
+
+/**
+ * 앱 화면 CSP — 2단계(보고 전용). 요청마다 새 nonce 로 정책(lib/csp-policy)을 만들어
+ * ① 요청 헤더 `Content-Security-Policy-Report-Only` — Next 가 여기서 nonce 를 읽어 자기 스크립트에 붙인다
+ *    (`get-script-nonce-from-header`: 요청의 CSP → 없으면 Report-Only 순).
+ * ② 응답 헤더 `Content-Security-Policy-Report-Only` + `Reporting-Endpoints` — 브라우저는 막지 않고 위반을 보고만 한다
+ *    (수신: API `POST /api/csp-report`).
+ * 강제 헤더(`Content-Security-Policy`)는 만들지 않는다. next.config 전역 `frame-ancestors 'self'`(강제)와 아티팩트 셸·예약 리포트
+ * 경로의 자기 CSP 는 그대로다. nonce 는 페이지가 동적 렌더링일 때만 붙는다 — 루트 레이아웃이 locale 을 cookies·headers 로
+ * 정해 모든 페이지가 동적이다.
+ */
+export function proxy(request: NextRequest) {
+  const policy = buildCspPolicy({
+    nonce: createCspNonce(),
+    isDev: process.env.NODE_ENV === "development",
+    wsSources: cspWsSources(request.headers.get("host")),
+  });
+
+  const requestHeaders = new Headers(request.headers);
+  // Next 는 요청의 Content-Security-Policy 를 Report-Only 보다 먼저 읽는다 — 클라이언트가 보낸 값이 이 nonce 를 가리지 못하게 지운다
+  requestHeaders.delete(CSP_HEADER.ENFORCE);
+  requestHeaders.set(CSP_HEADER.REPORT_ONLY, policy);
+
+  const response = NextResponse.next({ request: { headers: requestHeaders } });
+  response.headers.set(CSP_HEADER.REPORT_ONLY, policy);
+  response.headers.set(CSP_HEADER.REPORTING_ENDPOINTS, reportingEndpointsHeader());
+  return response;
+}
+
+export const config = {
+  matcher: [
+    {
+      // ⚠️ 문자열 리터럴이어야 한다 — Next 가 빌드 때 정적으로 읽어서 상수를 import 해 조립하면 무시된다(tests/web/csp-proxy 가 맞춰 본다).
+      // 빼는 경로:
+      // - api/ : 백엔드(운영 Caddy 직결, dev rewrites). `/api-keys`·`/api-access` 화면은 잡아야 해서 `api(/|$)` 로 자른다
+      // - _next/ : 정적 청크·이미지 최적화·HMR
+      // - generated/ : 생성 미디어·예약 리포트 — 자기 CSP(next.config `/generated/reports`)
+      // - artifact-runtime/ : 아티팩트 디자인 시스템 런타임(정적)
+      // - artifact-frame.html : 아티팩트 셸 — 자기 CSP. 이 정책을 받으면 아티팩트가 다시 막힌다(lib/artifact-frame-shell.json PATH)
+      // - sw.js : 서비스 워커 — 응답 CSP 가 워커 자신에 걸린다
+      // - manifest.webmanifest 와 이미지 파일(메타데이터 아이콘 favicon.ico·icon.svg·apple-icon.png, public 의 아이콘·로고·공급자 이미지)
+      source:
+        "/((?!(?:api|_next|generated|artifact-runtime)(?:/|$)|artifact-frame\\.html$|sw\\.js$|manifest\\.webmanifest$|.*\\.(?:png|jpe?g|gif|webp|svg|ico)$).*)",
+      // next/link prefetch 는 HTML 이 아니라 nonce 가 필요 없다(Next CSP 가이드)
+      missing: [
+        { type: "header", key: "next-router-prefetch" },
+        { type: "header", key: "purpose", value: "prefetch" },
+      ],
+    },
+  ],
+};
