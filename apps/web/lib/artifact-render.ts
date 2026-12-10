@@ -1,10 +1,12 @@
 /**
  * 아티팩트 kind → 렌더 전략. 브라우저에서 실행되는 종류(html/svg/mermaid/chart/react)는
- * 샌드박스 iframe srcdoc 문서를 빌드하고, 나머지(code/markdown/csv 등)는 앱 트리에서 렌더한다.
+ * 샌드박스 iframe 에 그릴 문서를 빌드하고, 나머지(code/markdown/csv 등)는 앱 트리에서 렌더한다.
  *
  * 보안: iframe 은 sandbox="allow-scripts" (allow-same-origin 미부여) → null(opaque) origin.
  * 따라서 iframe 내부 스크립트는 앱 쿠키/localStorage/부모 DOM 에 접근할 수 없다(세션 격리).
- * 여기서 빌드하는 문서 문자열은 그 iframe 의 srcdoc 으로만 사용된다.
+ * 여기서 빌드하는 문서 문자열은 그 iframe 이 띄운 아티팩트 셸(lib/artifact-frame-shell.ts)이 document.write 로 그린다
+ * (함수 이름의 SrcDoc 은 종전 srcdoc 시절 이름). 상대 경로의 기준은 셸 URL(`ARTIFACT_FRAME_SHELL.PATH`, 사이트 루트)이다 —
+ * srcdoc 은 부모 페이지 URL 이 기준이었다. 루트 기준(`/generated/…`)·절대 주소(CDN·런타임)는 어느 쪽이든 같다.
  *
  * react 아티팩트가 디자인 시스템(Astryx, `@astryxdesign/*`)을 import 하면 React 18 UMD 경로 대신 앱이 서빙하는
  * 디자인 시스템 런타임(React 19 + Astryx + 테마 CSS·서체, `infra/artifact-runtime`)으로 그린다 — 종전엔 import 줄을
@@ -103,7 +105,7 @@ function designSystemReactDoc(content: string, origin: string): string {
 }
 
 /**
- * kind 별 iframe srcdoc 문서 문자열을 만든다. isIframeKind(kind) 가 true 인 경우에만 호출.
+ * kind 별 iframe(아티팩트 셸) 문서 문자열을 만든다. isIframeKind(kind) 가 true 인 경우에만 호출.
  * opts.assetOrigin — 디자인 시스템 런타임을 받을 origin(기본: 지금 앱의 origin).
  */
 export function buildArtifactSrcDoc(kind: string, content: string, opts: { assetOrigin?: string } = {}): string {

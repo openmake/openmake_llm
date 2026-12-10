@@ -1,0 +1,5 @@
+{
+  "PATH": "/artifact-frame.html",
+  "READY_TYPE": "omk:artifact-frame:ready",
+  "DOCUMENT_TYPE": "omk:artifact-frame:document"
+}

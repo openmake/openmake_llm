@@ -84,13 +84,26 @@ export function sniffMime(bytes: Buffer): string | null {
     return null;
 }
 
-/** 저장 — 레코드 먼저, 파일은 그 다음(파일만 있고 레코드 없는 상태를 만들지 않는다). HTML 등 능동 콘텐츠는 받지 않는다 */
+/** subtype 에 이 문자열이 들면 XML 계열 — 저장하지 않는다(isXmlMime) */
+const XML_SUBTYPE_MARKER = 'xml';
+
+/**
+ * XML 계열 MIME 인지(image/svg+xml 등) — 소문자로 바꾸고 매개변수(`;` 뒤)와 앞뒤 공백을 떼고 본다.
+ * 이런 파일은 `/generated/*` 를 직접 열면 브라우저가 문서로 해석해 앱 origin 에서 스크립트(SVG 의 <script>·이벤트 속성)를
+ * 실행할 수 있다. 바이트 sniff 는 SVG 를 알아보지 못해(null) 선언된 MIME 이 그대로 쓰이므로 저장 단계에서 막는다.
+ */
+function isXmlMime(mime: string): boolean {
+    const subtype = mime.split(';')[0].trim().toLowerCase().split('/')[1] ?? '';
+    return subtype.includes(XML_SUBTYPE_MARKER);
+}
+
+/** 저장 — 레코드 먼저, 파일은 그 다음(파일만 있고 레코드 없는 상태를 만들지 않는다). HTML·SVG 등 능동 콘텐츠는 받지 않는다 */
 export async function saveGeneratedArtifact(scope: ArtifactScope, input: SaveArtifactInput): Promise<ArtifactRef> {
     if (input.bytes.length === 0) throw new Error('빈 산출물은 저장하지 않습니다');
     if (input.bytes.length > GENERATED_ARTIFACT_LIMITS.MAX_BYTES) throw new Error(`산출물이 너무 큽니다 (${input.bytes.length}B > ${GENERATED_ARTIFACT_LIMITS.MAX_BYTES}B)`);
     const sniffed = sniffMime(input.bytes);
     const mime = sniffed ?? (input.mime || mimeForExt(input.ext));
-    if (!/^(image|audio|video)\//.test(mime)) throw new Error(`허용되지 않는 산출물 형식: ${mime}`);
+    if (!/^(image|audio|video)\//.test(mime) || isXmlMime(mime)) throw new Error(`허용되지 않는 산출물 형식: ${mime}`);
     const fileName = newGeneratedFileName(input.prefix, input.ext);
     const sha256 = crypto.createHash('sha256').update(input.bytes).digest('hex');
     const ownerUserId = scope.userId ?? null;

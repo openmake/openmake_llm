@@ -91,4 +91,22 @@ describe('saveGeneratedArtifact', () => {
         await expect(saveGeneratedArtifact({}, { kind: 'image', prefix: 'img', ext: 'png', bytes: Buffer.alloc(0), mime: 'image/png' })).rejects.toThrow(/빈/);
         expect(sniffMime(Buffer.from('OggS....'))).toBe('audio/ogg');
     });
+
+    it('SVG 등 XML 계열 MIME 은 거절 — 대소문자·매개변수를 정규화해 보고, sniff 가 못 알아보는 바이트도 막는다', async () => {
+        const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+        expect(sniffMime(svg)).toBeNull();
+        for (const mime of ['image/svg+xml', 'IMAGE/SVG+XML; charset=utf-8', 'image/svg+xml; charset=utf-8', ' image/svg+xml ']) {
+            await expect(saveGeneratedArtifact({ userId: 'A' }, { kind: 'image', prefix: 'img', ext: 'svg', bytes: svg, mime })).rejects.toThrow(/허용되지 않는/);
+        }
+        expect(inserted).toHaveLength(0);
+        expect(files.size).toBe(0);
+    });
+
+    it('png·mp4 는 그대로 저장한다(XML 거절이 미디어를 막지 않는다)', async () => {
+        const MP4 = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypisom'), Buffer.alloc(16)]);
+        const png = await saveGeneratedArtifact({ userId: 'A' }, { kind: 'image', prefix: 'img', ext: 'png', bytes: PNG, mime: 'image/png' });
+        const mp4 = await saveGeneratedArtifact({ userId: 'A' }, { kind: 'video', prefix: 'vid', ext: 'mp4', bytes: MP4, mime: 'video/mp4' });
+        expect([png.mimeType, mp4.mimeType]).toEqual(['image/png', 'video/mp4']);
+        expect(inserted).toHaveLength(2);
+    });
 });
