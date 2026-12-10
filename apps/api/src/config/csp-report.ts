@@ -63,9 +63,9 @@ export const CSP_REPORT_FIELD_PATTERNS = {
     DISPOSITIONS: ['enforce', 'report'],
 } as const;
 
-/** 메모리 집계 — 새 키는 즉시 1줄, 같은 키 반복은 세었다가 주기마다 요약 1줄. */
+/** 메모리 집계 — 주기마다 새 키는 즉시 1줄, 같은 키 반복은 세었다가 요약 1줄. */
 export const CSP_REPORT_AGGREGATION = {
-    /** 들고 있는 키 수 상한 — 넘으면 새 키는 로그 없이 요약의 `overflow` 로만 센다. */
+    /** 주기당 키 수 상한 — 넘으면 그 주기의 요약에서 `overflow` 로 센다. */
     MAX_KEYS: 500,
     /** 요약 주기 — 일주일 수집 동안 로그 회전(5MB×5)을 밀어내지 않게 길게 둔다. */
     SUMMARY_INTERVAL_MS: 60 * 60 * 1000,

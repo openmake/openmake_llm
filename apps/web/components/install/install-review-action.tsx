@@ -1,7 +1,7 @@
 "use client";
 
 import { Button } from "@astryxdesign/core/Button";
-import { z } from "zod";
+import { z } from "@/lib/zod";
 
 const CATALOG_ID = "openmake.cc:install-review";
 const OPEN_INSTALL_REVIEW = "openInstallReview";
