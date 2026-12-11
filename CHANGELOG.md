@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.170.2](https://github.com/openmake/openmake_llm/compare/v1.170.1...v1.170.2) (2026-12-11)
+
+
+### 🐛 버그 수정
+
+* **web:** 스크롤 영역의 기본 스크롤바를 시안의 가는 막대로 바꾼다 ([37fc419](https://github.com/openmake/openmake_llm/commit/37fc419a36c19e59bcca2e20167b37f2e5cd50db))
+
 ## [1.170.1](https://github.com/openmake/openmake_llm/compare/v1.170.0...v1.170.1) (2026-12-11)
 
 
