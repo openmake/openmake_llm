@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.171.1](https://github.com/openmake/openmake_llm/compare/v1.171.0...v1.171.1) (2026-12-11)
+
+
+### 🐛 버그 수정
+
+* **web:** 서버에 닿지 못한 요청의 실패 토스트를 화면 언어로 안내한다 ([bd1d4e2](https://github.com/openmake/openmake_llm/commit/bd1d4e25071d9e7afe006fef25891dedee7bc7a6))
+* **web:** 서버에 닿지 못한 요청의 화면 안 오류도 화면 언어로 안내한다 ([a32a8f9](https://github.com/openmake/openmake_llm/commit/a32a8f9f9742ad80915b36994481fcb1df5dd65b))
+
+
+### ♻️ 리팩터링
+
+* **web:** 네트워크 실패 문구 판별 함수를 React 의존 없는 모듈로 옮긴다 ([9e33261](https://github.com/openmake/openmake_llm/commit/9e33261f6f4123f3c224cf2799f6badc5af9cb06))
+
 ## [1.171.0](https://github.com/openmake/openmake_llm/compare/v1.170.2...v1.171.0) (2026-12-11)
 
 
