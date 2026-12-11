@@ -81,6 +81,35 @@
       "yesterday": "Yesterday",
       "previous7Days": "Previous 7 days",
       "older": "Older"
+    },
+    "rowMenu": {
+      "label": "Options for {title}",
+      "rename": "Rename",
+      "renameLabel": "Chat name",
+      "renameFailed": "Couldn't rename the chat.",
+      "moveToFolder": "Move to folder",
+      "noFolders": "No folders yet — create one with + under Folders",
+      "currentFolder": "Current folder",
+      "removeFromFolder": "Remove from folder",
+      "moveFailed": "Couldn't move the chat.",
+      "moved": "Moved to {folder}",
+      "unfiled": "Removed from folder"
+    },
+    "folders": {
+      "heading": "Folders",
+      "create": "New folder",
+      "namePlaceholder": "Folder name",
+      "createFailed": "Couldn't create the folder.",
+      "empty": "No folders yet",
+      "emptyFolder": "No chats in this folder",
+      "loading": "Loading…",
+      "loadFailed": "Couldn't load chats",
+      "more": "{count} more"
+    },
+    "usage": {
+      "weekly": "This week's usage",
+      "hourly": "This hour's usage",
+      "aria": "{label} {pct}% — open usage"
     }
   },
   "requestFailure": {

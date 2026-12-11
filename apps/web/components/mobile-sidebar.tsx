@@ -45,12 +45,14 @@ export function MobileSidebar() {
             className="absolute inset-0 bg-black/40"
             onClick={() => setOpen(false)}
           />
-          <div ref={drawerRef} role="dialog" aria-modal="true" aria-label={t("openMenu")} tabIndex={-1} className="absolute left-0 top-0 h-full w-[264px] shadow-3 outline-none">
-            <Sidebar />
+          {/* 시안 v2 04 모바일 — 드로어는 316px(좁은 화면에서는 배경이 48px 보이게), 행은 44px */}
+          <div ref={drawerRef} role="dialog" aria-modal="true" aria-label={t("openMenu")} tabIndex={-1} className="absolute left-0 top-0 h-full w-[min(316px,calc(100vw-48px))] shadow-3 outline-none">
+            <Sidebar size="drawer" />
             <button
+              type="button"
               onClick={() => setOpen(false)}
               aria-label={t("closeMenu")}
-              className="absolute right-2 top-3 grid h-8 w-8 place-items-center rounded-md text-muted hover:bg-surface-3 hover:text-fg"
+              className="absolute right-1 top-1 grid h-11 w-11 place-items-center rounded-md text-muted hover:bg-surface-3 hover:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
             >
               <X className="h-[18px] w-[18px]" />
             </button>

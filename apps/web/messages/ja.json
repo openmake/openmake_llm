@@ -81,6 +81,35 @@
       "yesterday": "昨日",
       "previous7Days": "過去7日間",
       "older": "それ以前"
+    },
+    "rowMenu": {
+      "label": "{title} のメニュー",
+      "rename": "名前を変更",
+      "renameLabel": "チャット名",
+      "renameFailed": "チャット名を変更できませんでした。",
+      "moveToFolder": "フォルダへ移動",
+      "noFolders": "フォルダがありません — フォルダの + で作成できます",
+      "currentFolder": "現在のフォルダ",
+      "removeFromFolder": "フォルダから外す",
+      "moveFailed": "チャットを移動できませんでした。",
+      "moved": "{folder} に移動しました",
+      "unfiled": "フォルダから外しました"
+    },
+    "folders": {
+      "heading": "フォルダ",
+      "create": "新しいフォルダ",
+      "namePlaceholder": "フォルダ名",
+      "createFailed": "フォルダを作成できませんでした。",
+      "empty": "フォルダはまだありません",
+      "emptyFolder": "このフォルダにチャットはありません",
+      "loading": "読み込み中…",
+      "loadFailed": "チャットを読み込めませんでした",
+      "more": "さらに{count}件"
+    },
+    "usage": {
+      "weekly": "今週の使用量",
+      "hourly": "この1時間の使用量",
+      "aria": "{label} {pct}% — 使用量を見る"
     }
   },
   "requestFailure": {
