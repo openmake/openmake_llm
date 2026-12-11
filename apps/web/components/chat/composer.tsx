@@ -990,9 +990,12 @@ export function Composer() {
           )}
         />
 
-        {/* 하단: 첨부(+) · 모드 · 켠 모드 칩 … 모델 칩 · 대기열 · 전송 */}
+        {/* 하단: 첨부(+) · 모드 · 켠 모드 칩 … 모델 칩 · 대기열 · 전송
+            좁은 폭(<sm)에서는 한 줄을 지킨다 — 시안 v2 모바일 컴포저처럼 '모드'는 아이콘만, 켠 모드 칩은 아이콘+× 만,
+            모델 칩은 숨긴다. 그래도 넘치는 칩은 칩 영역만 가로로 밀린다(+·모드·전송은 늘 보인다). 줄바꿈은 sm 부터(종전 그대로).
+            (iOS 신고 2026-12-12: 기본으로 켜진 Thinking 칩이 둘째 줄로 접혀 입력창이 한 줄만큼 두꺼웠다) */}
         <div className="flex items-end gap-1.5 px-2.5 pb-2.5 pt-1.5">
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+          <div className="flex min-w-0 flex-1 items-center gap-1 sm:flex-wrap">
             {/* 파일 첨부 */}
             <input
               ref={fileInputRef}
@@ -1065,12 +1068,13 @@ export function Composer() {
               aria-label={t("modeSelect")}
               className={cn(
                 chipClass,
-                "gap-1.5",
+                // 좁은 폭에서는 아이콘만 — 높이와 같은 정사각(터치 44px). 이름은 aria-label 이 맡는다
+                "gap-1.5 max-sm:w-8 max-sm:justify-center max-sm:px-0 max-sm:pointer-coarse:w-11",
                 modeMenuOpen ? "bg-surface-2 text-fg" : "text-fg-2 hover:bg-surface-2 hover:text-fg",
               )}
             >
               <SlidersHorizontal className="h-4 w-4" aria-hidden />
-              {t("toolsButton")}
+              <span className="max-sm:hidden">{t("toolsButton")}</span>
             </button>
 
             {contextAddons.map((addon) => {
@@ -1087,52 +1091,60 @@ export function Composer() {
               );
             })}
 
-            {/* 켠 모드 칩 — 누르면 끈다. 가로채기 모드 칩은 앰버색(도구·아티팩트를 무시한다는 신호). */}
-            {TOGGLES.filter((m) => m.on).map((m) => (
-              <button
-                key={m.key}
-                type="button"
-                onClick={m.flip}
-                title={t("toggleOff", { label: m.label })}
-                className={cn(chipClass, "hover:opacity-80", m.intercept ? "bg-warn-soft text-warn" : "bg-accent-soft text-accent")}
-              >
-                <m.icon className="h-3.5 w-3.5" />
-                {m.label}
-                <X className="h-3 w-3 opacity-70" />
-              </button>
-            ))}
-            {/* 기본이 아닌 응답 스타일도 칩으로 보인다 — 누르면 기본으로 */}
-            {style !== "default" && (
-              <button
-                type="button"
-                onClick={() => setStyle("default")}
-                title={t("toggleOff", { label: tSettings(`responseStyles.${style}`) })}
-                className={cn(chipClass, "bg-surface-2 text-fg-2 hover:text-fg")}
-              >
-                {tSettings(`responseStyles.${style}`)}
-                <X className="h-3 w-3 opacity-70" />
-              </button>
-            )}
-            {/* 로컬 폴더에서 실행 중이면 어디서 도는지 보인다 — 누르면 폴더 탐색 */}
-            {agentTaskMode && agentLocalExecutor && bridgeConnected && (
-              <button
-                type="button"
-                onClick={() => (folderPickerOpen ? setFolderPickerOpen(false) : openFolderPicker())}
-                title={t("localExec.on", { folder: localFolderLabel })}
-                className={cn(chipClass, "max-w-[12rem] bg-surface-2 font-normal text-fg-2 hover:text-fg")}
-              >
-                <FolderOpen className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                <span className="truncate">{localFolderLabel}</span>
-              </button>
-            )}
+            {/* 칩 영역 — 좁은 폭에서는 넘치면 이 안에서만 가로로 밀린다(줄을 늘리지 않는다). sm 부터는 contents 라
+                칩이 바깥 줄의 줄바꿈에 그대로 참여한다(종전 배치). +·모드 메뉴가 잘리지 않도록 그 둘은 이 밖에 둔다. */}
+            <div data-composer-chips className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none] sm:contents">
+              {/* 켠 모드 칩 — 누르면 끈다. 가로채기 모드 칩은 앰버색(도구·아티팩트를 무시한다는 신호).
+                  좁은 폭에서는 아이콘+× 만(시안 모바일) — 이름은 화면낭독기용으로 남는다.
+                  ⚠️ relative 필수 — sr-only(absolute) 이름의 기준 블록이 칩이어야 칩 영역이 가로로 밀릴 때 함께 움직이고
+                  스크롤 상자에 잘린다(없으면 바깥 컴포저 상자가 기준이라 칩 밖에 남는다 — #1979 와 같은 부류). */}
+              {TOGGLES.filter((m) => m.on).map((m) => (
+                <button
+                  key={m.key}
+                  type="button"
+                  onClick={m.flip}
+                  title={t("toggleOff", { label: m.label })}
+                  className={cn(chipClass, "relative hover:opacity-80", m.intercept ? "bg-warn-soft text-warn" : "bg-accent-soft text-accent")}
+                >
+                  <m.icon className="h-3.5 w-3.5" />
+                  <span className="max-sm:sr-only">{m.label}</span>
+                  <X className="h-3 w-3 opacity-70" />
+                </button>
+              ))}
+              {/* 기본이 아닌 응답 스타일도 칩으로 보인다 — 누르면 기본으로 */}
+              {style !== "default" && (
+                <button
+                  type="button"
+                  onClick={() => setStyle("default")}
+                  title={t("toggleOff", { label: tSettings(`responseStyles.${style}`) })}
+                  className={cn(chipClass, "bg-surface-2 text-fg-2 hover:text-fg")}
+                >
+                  {tSettings(`responseStyles.${style}`)}
+                  <X className="h-3 w-3 opacity-70" />
+                </button>
+              )}
+              {/* 로컬 폴더에서 실행 중이면 어디서 도는지 보인다 — 누르면 폴더 탐색 */}
+              {agentTaskMode && agentLocalExecutor && bridgeConnected && (
+                <button
+                  type="button"
+                  onClick={() => (folderPickerOpen ? setFolderPickerOpen(false) : openFolderPicker())}
+                  title={t("localExec.on", { folder: localFolderLabel })}
+                  className={cn(chipClass, "max-w-[12rem] bg-surface-2 font-normal text-fg-2 hover:text-fg")}
+                >
+                  <FolderOpen className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                  <span className="truncate">{localFolderLabel}</span>
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="flex shrink-0 items-center gap-1">
             {/* 모델 칩 — 누르면 지금의 모델 선택 방식(설정 → 모델 & 응답 → 기본 모델)을 연다. 저장된 기본 모델의 의미는 바꾸지 않는다
-                (store.selectedModel 은 서버 판정만 쓴다 — default-model-sync). 게스트는 기본 모델만 써서 잠금 표시. */}
+                (store.selectedModel 은 서버 판정만 쓴다 — default-model-sync). 게스트는 기본 모델만 써서 잠금 표시.
+                좁은 폭(<sm)에서는 숨긴다 — 시안 v2 모바일 컴포저에 모델 칩이 없다(아래 줄을 한 줄로 지키는 몫). */}
             {isGuest ? (
               <span
-                className="inline-flex h-8 max-w-[9rem] items-center gap-1.5 rounded-full px-2.5 text-xs font-medium text-muted sm:max-w-[13rem]"
+                className="hidden h-8 max-w-[13rem] items-center gap-1.5 rounded-full px-2.5 text-xs font-medium text-muted sm:inline-flex"
                 title={tSettings("guestModelNotice")}
                 aria-label={t("modelLabel")}
               >
@@ -1150,7 +1162,7 @@ export function Composer() {
                 }}
                 title={modelTitle}
                 aria-label={t("modelChipLabel", { model: modelName })}
-                className="inline-flex h-8 max-w-[9rem] items-center gap-1.5 rounded-full px-2.5 text-xs font-medium text-fg-2 transition hover:bg-surface-2 hover:text-fg sm:max-w-[13rem] pointer-coarse:h-11"
+                className="hidden h-8 max-w-[13rem] items-center gap-1.5 rounded-full px-2.5 text-xs font-medium text-fg-2 transition hover:bg-surface-2 hover:text-fg sm:inline-flex pointer-coarse:h-11"
               >
                 {/* 저장한 기본 모델을 못 써(키 꺼짐 등) 자동으로 답하는 중 — 서버 판정 사유를 경고로 보인다 */}
                 {modelFallback ? (
