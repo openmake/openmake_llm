@@ -170,6 +170,7 @@
   },
   "fixedTests": {
     "apps/api/src/config/csp-report.ts": ["apps/api/src/security/__tests__/csp-report.test.ts"],
+    "apps/api/src/prompts/astryx-reference.generated.ts": ["apps/api/src/prompts/__tests__/design-system-guide.test.ts"],
     "apps/api/src/security/csp-report.ts": ["apps/api/src/security/__tests__/csp-report.test.ts"],
     "apps/web/app/login/page.tsx": ["tests/web/login-return.test.tsx", "tests/web/conversation-share.test.tsx"],
     "apps/web/lib/csp-policy.ts": ["tests/web/csp-policy.test.ts"],
