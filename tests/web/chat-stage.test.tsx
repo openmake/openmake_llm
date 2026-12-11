@@ -178,3 +178,14 @@ test('빈 화면 인사 — 로그인 사용자는 이름과 함께, 시간대 �
     assert.equal(view.text().includes(ko.chat.emptyState.languageHint), false, '언어 안내는 게스트에게만');
   });
 });
+
+test('빈 화면 인사 — 이름이 이메일 주소인 소셜 로그인 계정은 @ 앞부분만 부른다', async () => {
+  await withStage(async (view) => {
+    await act(async () => { useAppStore.setState({ auth: { currentUser: { id: 'u2', email: 'jihoon@example.com', name: 'jihoon@example.com', role: 'user' }, isGuestMode: false } }); });
+    await view.settle();
+    const greeting = ko.chat.emptyState.greeting[dayPartOf(new Date().getHours())];
+    const expected = ko.chat.emptyState.greetingNamed.replace('{greeting}', greeting).replace('{name}', 'jihoon');
+    assert.ok(view.text().includes(expected), view.text());
+    assert.equal(view.text().includes('jihoon@example.com'), false, '인사에 이메일 주소 전체가 나오면 안 된다');
+  });
+});

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Brain, Columns2, Languages, MessagesSquare, Sparkles, Telescope } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Mark } from "@/components/brand/mark";
+import { greetingNameOf } from "@/lib/greeting-name";
 import { useAppStore } from "@/lib/store";
 
 const QUICK_STARTS = [
@@ -39,7 +40,8 @@ export function EmptyHero() {
   const t = useTranslations("chat");
   const setInputDraft = useAppStore((s) => s.setInputDraft);
   const isGuest = useAppStore((s) => !s.auth.currentUser);
-  const name = useAppStore((s) => s.auth.currentUser?.name?.trim() || null);
+  // 소셜 로그인 계정은 이름(username)이 이메일 주소라 `@` 앞부분만 부른다 — 이메일 전체를 인사에 드러내지 않는다
+  const name = useAppStore((s) => greetingNameOf(s.auth.currentUser));
   // 시각은 브라우저에서만 안다 — 서버에서 그린 HTML 과 어긋나지 않게 마운트 뒤에 채운다
   const [hour, setHour] = useState<number | null>(null);
   useEffect(() => setHour(new Date().getHours()), []);
