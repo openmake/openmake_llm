@@ -1,5 +1,26 @@
 # Changelog
 
+## [1.170.0](https://github.com/openmake/openmake_llm/compare/v1.169.0...v1.170.0) (2026-12-11)
+
+
+### ✨ 기능
+
+* **web:** 시안 v2 명령 팔레트(⌘K)·접힌 사이드바 레일·토스트 ([c9babd6](https://github.com/openmake/openmake_llm/commit/c9babd69932c11c2d7248fd77f7d6214537aa6ed))
+* **web:** 캐릭터(Mark ① 코어)를 답 머리·사이드바 로고·빈 화면 인사·작업 활동 줄에 붙인다 ([8e9ab42](https://github.com/openmake/openmake_llm/commit/8e9ab425060ed1a0a052decbfcb5383401eb0936))
+* **web:** 키보드 포커스에 시안 v2 의 2 + 2 링(--focus-ring)을 전역으로 그린다 ([8e2145d](https://github.com/openmake/openmake_llm/commit/8e2145dc5a41d584cbce656581aa165ea0e3ca2b))
+
+
+### 🐛 버그 수정
+
+* **web:** 드로어·대화상자 안의 메뉴가 열려 있으면 Escape 는 메뉴만 닫는다 ([0acb2e1](https://github.com/openmake/openmake_llm/commit/0acb2e1a1c47aa6751d467c1acb117a4feba46ee))
+* **web:** 병합 뒤 정리 — 안 쓰는 사이드바 검색 키 삭제, 팔레트 Esc·레일 로고·포커스 링 겹침을 시험으로 고정 ([14ff2d7](https://github.com/openmake/openmake_llm/commit/14ff2d7663ee67bc3862411e3233fba94ec03bb6))
+* **web:** 포커스 링을 불투명 강조색으로 바꿔 바탕 대비 3:1 을 지킨다 ([ae47446](https://github.com/openmake/openmake_llm/commit/ae474466290a70280e6e127f8120b35677bddb5a))
+
+
+### ♻️ 리팩터링
+
+* **web:** 시안 v2 개편으로 쓰이지 않게 된 작업 열기 이벤트와 번역 키를 지운다 ([171a359](https://github.com/openmake/openmake_llm/commit/171a35993ec89af3abc4c10252803b980b6a3282))
+
 ## [1.169.0](https://github.com/openmake/openmake_llm/compare/v1.168.1...v1.169.0) (2026-12-11)
 
 
