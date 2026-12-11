@@ -535,6 +535,24 @@
       "fallbackLabel": "Denkprozess",
       "done": "Fertig"
     },
+    "activity": {
+      "searching": "Sucht im Web",
+      "reading": "Liest Seiten",
+      "thinking": "Denkt nach",
+      "awaitingApproval": "Wartet auf Freigabe",
+      "elapsed": "{seconds} s",
+      "detailsRegion": "Verlauf dieser Antwort",
+      "retry": "Erneut versuchen",
+      "errorTitle": "Die Antwort kam nicht vollständig an.",
+      "keptPartial": "Was bereits ankam, bleibt erhalten.",
+      "summary": {
+        "searches": "{count, plural, one {# Suche} other {# Suchen}}",
+        "pages": "{count, plural, one {# Seite gelesen} other {# Seiten gelesen}}",
+        "tools": "{count, plural, one {# Werkzeugaufruf} other {# Werkzeugaufrufe}}",
+        "thought": "Nachgedacht",
+        "seconds": "{count} s"
+      }
+    },
     "steering": {
       "label": "Diese Aufgabe steuern",
       "placeholder": "Senden Sie eine neue Anweisung, um die Richtung anzupassen … (Enter zum Senden · Shift+Enter für neue Zeile)",
@@ -778,6 +796,7 @@
     "disconnected": "_(Verbindung zum Server getrennt. Verbindung wird wiederhergestellt — bitte versuchen Sie es in Kürze erneut.)_",
     "resumeNone": "_(Keine Antwort zum Fortsetzen. Falls sie abgeschlossen wurde, ist sie im Unterhaltungsverlauf gespeichert.)_",
     "streamSuperseded": "Diese Antwort wurde durch eine andere Anfrage ersetzt.",
+    "streamStopped": "Hier angehalten.",
     "taskIdMissing": "Keine taskId in der Antwort zur Aufgabenerstellung",
     "agentTaskStartFailed": "Start der Agentenaufgabe fehlgeschlagen: {message}",
     "debugRetained": "Fehlerdetails werden zur Fehlersuche etwa {hours, plural, one {# Stunde} other {# Stunden}} aufbewahrt."
