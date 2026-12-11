@@ -10,9 +10,11 @@ import { knowledgeApi } from "../api";
 import { qk } from "../constants";
 import { failureMessageKey, formatBytes, isEmbeddingKeyFailure, isProcessing, statusLabelKey } from "../helpers";
 import { EmbeddingErrorText, EmbeddingSettingsLink, toCodedError, type CodedError } from "./embedding-notice";
+import { useErrorText } from "@/lib/error-text";
 
 function DocRow({ spaceId, doc, canEdit }: { spaceId: string; doc: KnowledgeDocument; canEdit: boolean }) {
   const t = useTranslations("knowledge");
+  const errorText = useErrorText();
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState<"retry" | "delete" | null>(null);
   const [retryError, setRetryError] = useState<CodedError | null>(null);
@@ -29,7 +31,7 @@ function DocRow({ spaceId, doc, canEdit }: { spaceId: string; doc: KnowledgeDocu
       void invalidate();
     } catch (err) {
       // 키를 아직 고치지 않았으면 서버가 412 로 거절한다 — 코드별 안내 + 설정 열기
-      setRetryError(toCodedError(err, t("serverError")));
+      setRetryError(toCodedError(err, t("serverError"), errorText));
     } finally {
       setBusy(null);
     }

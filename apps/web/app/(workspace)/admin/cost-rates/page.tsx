@@ -11,6 +11,7 @@ import { PageHeader, PageBody, Card, CardHeader, CardTitle, CardContent, Button,
 import { AdminTabs } from "@/components/hub-tabs";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
+import { useErrorText } from "@/lib/error-text";
 
 interface Rate { kind: string; rate_key: string; unit: string; usd_micros_per_unit: string | number; note: string | null; updated_at: string }
 interface KindDef { kind: string; units: string[] }
@@ -21,6 +22,7 @@ const selectCls = "h-9 rounded-md border border-border bg-surface-2 px-2 text-sm
 
 export default function AdminCostRatesPage() {
   const t = useTranslations("adminCostRates");
+  const errorText = useErrorText();
   const [rates, setRates] = useState<Rate[]>([]);
   const [kinds, setKinds] = useState<KindDef[]>([]);
   const [kind, setKind] = useState("llm.local");
@@ -34,8 +36,8 @@ export default function AdminCostRatesPage() {
     try {
       const r = await ApiClient.get<Payload>("/api/admin/cost-rates");
       setRates(r?.data?.rates ?? []); setKinds(r?.data?.kinds ?? []);
-    } catch (e) { setError(e instanceof Error ? e.message : t("loadError")); }
-  }, [t]);
+    } catch (e) { setError(errorText(e, t("loadError"))); }
+  }, [t, errorText]);
   useEffect(() => { void load(); }, [load]);
 
   const units = useMemo(() => kinds.find((k) => k.kind === kind)?.units ?? [], [kinds, kind]);
@@ -46,7 +48,7 @@ export default function AdminCostRatesPage() {
     try {
       await ApiClient.put("/api/admin/cost-rates", { kind, rateKey, unit, usdMicrosPerUnit: Number(value), note: note || null });
       setValue(""); setNote(""); await load();
-    } catch (e) { setError(e instanceof Error ? e.message : t("saveFailed")); }
+    } catch (e) { setError(errorText(e, t("saveFailed"))); }
   }
   async function remove(r: Rate) {
     if (!confirm(t("deleteConfirm"))) return;

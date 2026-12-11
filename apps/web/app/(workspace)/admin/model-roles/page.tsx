@@ -21,6 +21,7 @@ import type { ApiSuccess } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
 import { ModelAssignmentsSection } from "@/components/settings/model-assignments-section";
 import { GatewayModelsCard } from "@/components/admin/gateway-models-card";
+import { useErrorText } from "@/lib/error-text";
 
 /* ── 타입 (백엔드 /api/admin/server-external-keys) ── */
 interface ServerKeyRow {
@@ -47,6 +48,7 @@ function ServerKeyForm({ providers, onSaved }: {
   onSaved: () => void;
 }) {
   const t = useTranslations("adminModelRoles");
+  const errorText = useErrorText();
   const [providerId, setProviderId] = useState(providers[0]?.id ?? "");
   const [apiKey, setApiKey] = useState("");
   const [dailyLimit, setDailyLimit] = useState("100000");
@@ -64,7 +66,7 @@ function ServerKeyForm({ providers, onSaved }: {
       setApiKey("");
       onSaved();
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("saveFailed"));
+      setError(errorText(e, t("saveFailed")));
     } finally {
       setSaving(false);
     }
@@ -111,6 +113,7 @@ function ServerKeyForm({ providers, onSaved }: {
  */
 export default function AdminModelRolesPage() {
   const t = useTranslations("adminModelRoles");
+  const errorText = useErrorText();
   const [serverKeys, setServerKeys] = useState<ServerKeysPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -120,9 +123,9 @@ export default function AdminModelRolesPage() {
       const k = await ApiClient.get<ApiSuccess<ServerKeysPayload>>("/api/admin/server-external-keys");
       setServerKeys(k?.data ?? null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("loadError"));
+      setError(errorText(e, t("loadError")));
     }
-  }, [t]);
+  }, [t, errorText]);
 
   useEffect(() => {
     queueMicrotask(() => void load());
@@ -134,7 +137,7 @@ export default function AdminModelRolesPage() {
       await ApiClient.del(`/api/admin/server-external-keys/${providerId}`);
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("saveFailed"));
+      setError(errorText(e, t("saveFailed")));
     }
   }
 

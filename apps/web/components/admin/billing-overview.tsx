@@ -11,6 +11,7 @@ import type { ApiSuccess } from "@openmake/shared-types";
 import { Card, CardContent, CardHeader, CardTitle, Table, Td, Th } from "@/components/ui/primitives";
 import { ApiClient } from "@/lib/api-client";
 import { toBcp47 } from "@/i18n/config";
+import { useErrorText } from "@/lib/error-text";
 
 interface StatementLine { kind: string; rateKey: string; unit: string; quantity: number; usdMicros: number }
 interface Statement { totalUsdMicros: number; lines: StatementLine[]; materialized: boolean }
@@ -31,6 +32,7 @@ function recentMonths(): string[] {
 
 export function BillingOverview() {
   const t = useTranslations("adminAnalytics.billing");
+  const errorText = useErrorText();
   const locale = toBcp47(useLocale());
   const months = recentMonths();
   const [month, setMonth] = useState(months[0]);
@@ -48,9 +50,9 @@ export function BillingOverview() {
       `/api/admin/billing/statements?scope=${encodeURIComponent(appliedScope)}&month=${month}`,
     )
       .then((r) => alive && setStatement(r.data.statement))
-      .catch((e: unknown) => { if (alive) { setStatement(null); setError(e instanceof Error ? e.message : t("loadError")); } });
+      .catch((e: unknown) => { if (alive) { setStatement(null); setError(errorText(e, t("loadError"))); } });
     return () => { alive = false; };
-  }, [appliedScope, month, t]);
+  }, [appliedScope, month, t, errorText]);
 
   useEffect(() => {
     let alive = true;

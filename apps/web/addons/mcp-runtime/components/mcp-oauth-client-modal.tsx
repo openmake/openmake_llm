@@ -11,6 +11,7 @@ import { Loader2, X } from "lucide-react";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { Button, useFocusTrap } from "@/components/ui/primitives";
 import { ApiClient } from "@/lib/api-client";
+import { useErrorText } from "@/lib/error-text";
 
 type AuthMethod = "" | "client_secret_post" | "client_secret_basic" | "none";
 
@@ -38,6 +39,7 @@ export function parseAuthorizationParams(text: string): Record<string, string> {
 
 export function McpOAuthClientModal({ catalogId, name, onClose }: { catalogId: string; name: string; onClose: () => void }) {
   const t = useTranslations("adminMcpCatalog.oauthClient");
+  const errorText = useErrorText();
   const trapRef = useFocusTrap<HTMLDivElement>(true, onClose);
   const base = `/api/admin/mcp/catalog/${encodeURIComponent(catalogId)}/oauth-client`;
   const [loading, setLoading] = useState(true);
@@ -68,10 +70,10 @@ export function McpOAuthClientModal({ catalogId, name, onClose }: { catalogId: s
           setParams(Object.entries(c.authorizationParams).map(([k, v]) => `${k}=${v}`).join("\n"));
         }
       })
-      .catch((e: unknown) => alive && setError(e instanceof Error ? e.message : t("loadError")))
+      .catch((e: unknown) => alive && setError(errorText(e, t("loadError"))))
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
-  }, [base, t]);
+  }, [base, t, errorText]);
 
   async function save() {
     setBusy(true);
@@ -91,7 +93,7 @@ export function McpOAuthClientModal({ catalogId, name, onClose }: { catalogId: s
       setRemoveSecret(false);
       setSaved(true);
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : t("saveError"));
+      setError(errorText(e, t("saveError")));
     } finally {
       setBusy(false);
     }
@@ -104,7 +106,7 @@ export function McpOAuthClientModal({ catalogId, name, onClose }: { catalogId: s
       await ApiClient.del(base);
       onClose();
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : t("saveError"));
+      setError(errorText(e, t("saveError")));
       setBusy(false);
     }
   }

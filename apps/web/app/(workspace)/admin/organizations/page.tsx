@@ -16,6 +16,7 @@ import { Link } from "@astryxdesign/core/Link";
 import type { ApiSuccess, OrgRole } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
 import { notify } from "@/lib/toast";
+import { useErrorText } from "@/lib/error-text";
 
 interface Org { id: string; name: string; slug: string; monthly_token_budget: string | number | null; monthly_cost_budget_micros?: string | number | null; created_at: string }
 interface Member { org_id: string; user_id: string; role: OrgRole; created_at: string }
@@ -250,6 +251,7 @@ function OrgDetail({ org, users, onChanged }: { org: Org; users: AdminUser[]; on
 
 export default function AdminOrganizationsPage() {
   const t = useTranslations("adminOrganizations");
+  const errorText = useErrorText();
   const [orgs, setOrgs] = useState<Org[]>([]);
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
@@ -265,8 +267,8 @@ export default function AdminOrganizationsPage() {
       ]);
       setOrgs(o?.data?.organizations ?? []);
       setUsers(u?.data?.users ?? u?.users ?? []);
-    } catch (e) { setError(e instanceof Error ? e.message : t("loadError")); }
-  }, [t]);
+    } catch (e) { setError(errorText(e, t("loadError"))); }
+  }, [t, errorText]);
   useEffect(() => { void load(); }, [load]);
 
   async function create() {
@@ -274,7 +276,7 @@ export default function AdminOrganizationsPage() {
     try {
       await ApiClient.post("/api/admin/organizations", { name, slug });
       setName(""); setSlug(""); await load();
-    } catch (e) { setError(e instanceof Error ? e.message : t("createFailed")); }
+    } catch (e) { setError(errorText(e, t("createFailed"))); }
   }
   async function remove(org: Org) {
     if (!confirm(t("deleteConfirm", { name: org.name }))) return;

@@ -20,6 +20,7 @@ import {
   installSummary,
   REGISTRY_SEARCH_DEBOUNCE_MS,
 } from "./registry-view";
+import { useErrorText } from "@/lib/error-text";
 
 const BASE = "/api/extension-marketplace/registry/admin";
 const PAGE_SIZE = 50;
@@ -59,6 +60,7 @@ function StatusCard({ status, onSync, syncing }: { status: RegistryStatus | null
 
 function EntryRow({ entry, onChanged }: { entry: RegistryAdminEntry; onChanged: (msg: string) => void }) {
   const t = useTranslations("marketRegistry");
+  const errorText = useErrorText();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -68,7 +70,7 @@ function EntryRow({ entry, onChanged }: { entry: RegistryAdminEntry; onChanged: 
     try {
       onChanged(await fn());
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : t("actionError"));
+      setError(errorText(e, t("actionError")));
     } finally {
       setBusy(false);
     }
@@ -134,6 +136,7 @@ function EntryRow({ entry, onChanged }: { entry: RegistryAdminEntry; onChanged: 
 
 export function AdminMcpRegistryPage() {
   const t = useTranslations("marketRegistry");
+  const errorText = useErrorText();
   const [status, setStatus] = useState<RegistryStatus | null>(null);
   const [entries, setEntries] = useState<RegistryAdminEntry[]>([]);
   const [total, setTotal] = useState(0);
@@ -183,7 +186,7 @@ export function AdminMcpRegistryPage() {
       const r = await ApiClient.post<ApiEnvelope<{ outcome: { status: string } }>>(`${BASE}/sync`, {});
       setNotice(t("syncResult", { status: r.data.outcome.status }));
     } catch (e: unknown) {
-      setNotice(e instanceof Error ? e.message : t("actionError"));
+      setNotice(errorText(e, t("actionError")));
     } finally {
       setSyncing(false);
       void load();

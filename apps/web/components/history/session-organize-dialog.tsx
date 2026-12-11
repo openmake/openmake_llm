@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import type { ConversationFolder } from "@openmake/shared-types";
 import { Button, Dialog } from "@/components/ui/primitives";
+import { useErrorText } from "@/lib/error-text";
 
 const selectCls = "h-9 w-full rounded-md border border-border bg-surface-2 px-2 text-sm text-fg focus:border-accent focus:outline-none";
 
@@ -33,6 +34,7 @@ export function SessionOrganizeDialog({
   onSave: (patch: { folderId: string | null; tags: string[] }) => Promise<void>;
 }) {
   const t = useTranslations("history.folders");
+  const errorText = useErrorText();
   const [folderId, setFolderId] = useState<string>(initialFolderId ?? "");
   const [tagInput, setTagInput] = useState(initialTags.join(", "));
   const [saving, setSaving] = useState(false);
@@ -52,7 +54,7 @@ export function SessionOrganizeDialog({
       await onSave({ folderId: folderId || null, tags: splitTagInput(tagInput) });
       onClose();
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("error"));
+      setError(errorText(e, t("error")));
     } finally {
       setSaving(false);
     }

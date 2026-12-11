@@ -33,6 +33,7 @@ import { CATEGORY_KEYS, type Translate } from "@/lib/skill-categories";
 import { extensionWorkspacePath, matchesExtensionSearch } from "@/lib/extensions-workspace";
 import type { ExtensionWorkspacePanelProps } from "../../types";
 import { SkillRevisionsPanel } from "../components/skill-revisions-panel";
+import { useErrorText } from "@/lib/error-text";
 
 /* ── 카테고리 라벨 (id → i18n 키) ──────────────────────────── */
 
@@ -144,6 +145,7 @@ function SkillForm({
   onSaved: () => void | Promise<void>;
 }) {
   const t = useTranslations("skillLibrary");
+  const errorText = useErrorText();
   const [name, setName] = useState(initial?.name ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
   const [content, setContent] = useState(initial?.content ?? "");
@@ -167,7 +169,7 @@ function SkillForm({
       }
       await onSaved();
     } catch (err) {
-      setFormError(t("form.saveFailed", { error: err instanceof Error ? err.message : t("serverError") }));
+      setFormError(t("form.saveFailed", { error: errorText(err, t("serverError")) }));
     } finally {
       setSaving(false);
     }
@@ -272,6 +274,7 @@ function AutoCreateForm({
   onSaved: () => void | Promise<void>;
 }) {
   const t = useTranslations("skillLibrary");
+  const errorText = useErrorText();
   const [purpose, setPurpose] = useState("");
   const [target, setTarget] = useState("");
   const [category, setCategory] = useState("productivity");
@@ -353,7 +356,7 @@ function AutoCreateForm({
       }
       await onSaved();
     } catch (err) {
-      setFormError(t("requestFailed", { error: err instanceof Error ? err.message : t("networkError") }));
+      setFormError(t("requestFailed", { error: errorText(err, t("networkError")) }));
     } finally {
       setGenerating(false);
       setProgress(null);

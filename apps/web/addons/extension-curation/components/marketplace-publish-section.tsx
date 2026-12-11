@@ -11,6 +11,7 @@ import { UploadCloud, Loader2, Check } from "lucide-react";
 import { Button, Card, CardHeader, CardTitle, CardContent, Input } from "@/components/ui/primitives";
 import { ApiClient } from "@/lib/api-client";
 import type { ApiSuccess } from "@openmake/shared-types";
+import { useErrorText } from "@/lib/error-text";
 
 interface Candidates {
   skills: { id: string; name: string; description: string | null; category: string | null }[];
@@ -21,6 +22,7 @@ interface PublishResult { bundleId: string; extensionId: string | null; visibili
 
 export function MarketplacePublishSection({ onPublishedAction }: { onPublishedAction?: () => void }) {
   const t = useTranslations("marketplacePublish");
+  const errorText = useErrorText();
   const [cands, setCands] = useState<Candidates | null>(null);
   const [sel, setSel] = useState<{ skills: Set<string>; agents: Set<string>; mcp: Set<string> }>({ skills: new Set(), agents: new Set(), mcp: new Set() });
   const [pluginName, setPluginName] = useState("");
@@ -52,7 +54,7 @@ export function MarketplacePublishSection({ onPublishedAction }: { onPublishedAc
       });
       setResult(r.data);
       onPublishedAction?.();
-    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { setError(errorText(e, String(e))); }
     finally { setBusy(false); }
   }
 

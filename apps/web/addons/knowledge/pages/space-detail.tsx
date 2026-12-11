@@ -32,6 +32,7 @@ import { knowledgeApi } from "../api";
 import { qk, PROCESSING_POLL_MS } from "../constants";
 import { canOfferReindex, embeddingStatusKey, isProcessing, splitBlockedReasons } from "../helpers";
 import { EmbeddingErrorText, toCodedError, type CodedError } from "../components/embedding-notice";
+import { useErrorText } from "@/lib/error-text";
 import { useSessionActions } from "../session-actions";
 import { DocumentList } from "../components/document-list";
 import { BindConversationDialog } from "../components/bind-picker";
@@ -48,6 +49,7 @@ export function SpaceDetail({
   chunkId: string | null;
 }) {
   const t = useTranslations("knowledge");
+  const errorText = useErrorText();
   const router = useRouter();
   const queryClient = useQueryClient();
   const { openSession, startConversation } = useSessionActions();
@@ -123,7 +125,7 @@ export function SpaceDetail({
       await knowledgeApi.uploadDocument(spaceId, file);
       void invalidate();
     } catch (err) {
-      const e2 = toCodedError(err, t("serverError"));
+      const e2 = toCodedError(err, t("serverError"), errorText);
       // 412(임베딩 키·미배정)는 코드별 안내 + 설정 열기 — EmbeddingErrorText 가 code 로 고른다
       setUploadError(e2.status === 409 || e2.code === "DUPLICATE_DOCUMENT" ? { message: t("upload.duplicate") } : e2);
     } finally {
@@ -140,7 +142,7 @@ export function SpaceDetail({
       void invalidate();
       void queryClient.invalidateQueries({ queryKey: qk.spaces() });
     } catch (err) {
-      setReindexError(toCodedError(err, t("serverError")));
+      setReindexError(toCodedError(err, t("serverError"), errorText));
     } finally {
       setReindexBusy(false);
     }

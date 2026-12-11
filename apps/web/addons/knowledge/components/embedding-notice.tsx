@@ -7,6 +7,7 @@
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { embeddingErrorKey, needsEmbeddingSettings } from "../helpers";
+import type { ErrorTextFn } from "@/lib/error-text";
 
 /** 호출부가 잡은 오류 — api.ts 의 withCode 가 status·code 를 단다 */
 export interface CodedError {
@@ -15,10 +16,11 @@ export interface CodedError {
   status?: number;
 }
 
-export function toCodedError(e: unknown, fallback: string): CodedError {
+/** `text` 는 호출부의 `useErrorText()` — 서버에 닿지 못한 요청의 브라우저 원문("Failed to fetch" 등)을 화면 언어의 안내로 바꾼다 */
+export function toCodedError(e: unknown, fallback: string, text: ErrorTextFn): CodedError {
   if (e instanceof Error) {
     const coded = e as Error & { code?: string; status?: number };
-    return { message: coded.message || fallback, code: coded.code, status: coded.status };
+    return { message: text(coded, fallback) || fallback, code: coded.code, status: coded.status };
   }
   return { message: fallback };
 }

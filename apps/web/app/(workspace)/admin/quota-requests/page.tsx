@@ -12,6 +12,7 @@ import type { ApiSuccess } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
 import { notify } from "@/lib/toast";
 import { QuotaOverridesCard } from "@/components/admin/quota-overrides-card";
+import { useErrorText } from "@/lib/error-text";
 
 interface Req { id: string; user_id: string; window: string; bucket: string; requested_amount: string | number; reason: string | null; status: string; auto_created: boolean; granted_amount: string | number | null; created_at: string; expires_at: string }
 const inputCls = "h-9 w-full rounded-md border border-border bg-surface-2 px-2 text-sm text-fg focus:border-accent focus:outline-none";
@@ -19,6 +20,7 @@ const selectCls = "h-9 rounded-md border border-border bg-surface-2 px-2 text-sm
 
 export default function AdminQuotaRequestsPage() {
   const t = useTranslations("adminQuotaRequests");
+  const errorText = useErrorText();
   const [status, setStatus] = useState("pending");
   const [rows, setRows] = useState<Req[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
@@ -33,14 +35,14 @@ export default function AdminQuotaRequestsPage() {
     try {
       const r = await ApiClient.get<ApiSuccess<{ requests: Req[] }>>(`/api/admin/quota-overage?status=${status}`);
       setRows(r?.data?.requests ?? []);
-    } catch (e) { setError(e instanceof Error ? e.message : t("loadError")); }
-  }, [status, t]);
+    } catch (e) { setError(errorText(e, t("loadError"))); }
+  }, [status, t, errorText]);
   useEffect(() => { void load(); }, [load]);
 
   async function decide(r: Req, action: "approve" | "reject") {
     setBusy(r.id);
     try { await ApiClient.post(`/api/admin/quota-overage/${r.id}/${action}`, {}); await load(); }
-    catch (e) { setError(e instanceof Error ? e.message : t("actionFailed")); }
+    catch (e) { setError(errorText(e, t("actionFailed"))); }
     finally { setBusy(null); }
   }
   async function grant() {
@@ -52,7 +54,7 @@ export default function AdminQuotaRequestsPage() {
         : { userId: id, window: gWindow, amount: Number(gAmount) });
       setGUser(""); setGAmount("");
       notify({ tone: "success", message: t("grantDone") });
-    } catch (e) { setError(e instanceof Error ? e.message : t("actionFailed")); }
+    } catch (e) { setError(errorText(e, t("actionFailed"))); }
   }
 
   return (

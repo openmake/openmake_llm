@@ -10,6 +10,7 @@ import { Network, RefreshCw } from "lucide-react";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Table, Td, Th } from "@/components/ui/primitives";
 import { ApiClient } from "@/lib/api-client";
+import { useErrorText } from "@/lib/error-text";
 
 interface GatewayModelRow {
   name: string;
@@ -29,6 +30,7 @@ interface GatewayModelsPayload {
 
 export function GatewayModelsCard() {
   const t = useTranslations("adminGatewayModels");
+  const errorText = useErrorText();
   const [payload, setPayload] = useState<GatewayModelsPayload | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -40,11 +42,11 @@ export function GatewayModelsCard() {
       const r = await ApiClient.get<ApiSuccess<GatewayModelsPayload>>("/api/admin/gateway/models");
       setPayload(r?.data ?? null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("loadError"));
+      setError(errorText(e, t("loadError")));
     } finally {
       setLoading(false);
     }
-  }, [t]);
+  }, [t, errorText]);
 
   useEffect(() => {
     queueMicrotask(() => void load());

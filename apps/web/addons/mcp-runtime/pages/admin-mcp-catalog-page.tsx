@@ -19,6 +19,7 @@ import { AdminTabs } from "@/components/hub-tabs";
 import type { ApiSuccess as ApiEnvelope } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
 import { McpOAuthClientModal } from "@/addons/mcp-runtime/components/mcp-oauth-client-modal";
+import { useErrorText } from "@/lib/error-text";
 
 type TransportType = "stdio" | "sse" | "streamable-http";
 
@@ -85,6 +86,7 @@ interface TemplateFormProps {
 
 function TemplateFormModal({ initial, onClose, onSaved }: TemplateFormProps) {
   const t = useTranslations("adminMcpCatalog");
+  const errorText = useErrorText();
   const isEdit = Boolean(initial);
   const [id, setId] = useState(initial?.id ?? "");
   const [displayName, setDisplayName] = useState(initial?.display_name ?? "");
@@ -117,7 +119,7 @@ function TemplateFormModal({ initial, onClose, onSaved }: TemplateFormProps) {
       onSaved();
       onClose();
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : t("saveError"));
+      setError(errorText(e, t("saveError")));
     } finally {
       setSubmitting(false);
     }
@@ -233,6 +235,7 @@ function DeleteTemplateModal({
   onDeleted: () => void;
 }) {
   const t = useTranslations("adminMcpCatalog");
+  const errorText = useErrorText();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
@@ -244,7 +247,7 @@ function DeleteTemplateModal({
       onDeleted();
       onClose();
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : t("deleteError"));
+      setError(errorText(e, t("deleteError")));
     } finally {
       setSubmitting(false);
     }

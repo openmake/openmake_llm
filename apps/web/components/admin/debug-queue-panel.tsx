@@ -13,6 +13,7 @@ import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Dialog, Table,
 import { ApiClient, ApiError } from "@/lib/api-client";
 import { triggerBlobDownload } from "@/lib/artifact-download";
 import { toBcp47 } from "@/i18n/config";
+import { useErrorText } from "@/lib/error-text";
 
 interface DebugItem {
   id: string; sessionId: string; userId: string; reason: "auto-error" | "user-report"; errorCode: string | null;
@@ -23,6 +24,7 @@ interface ReplayResult { model: string; content: string; durationMs: number; sim
 
 export function DebugQueuePanel() {
   const t = useTranslations("adminConversations.debugQueue");
+  const errorText = useErrorText();
   const locale = toBcp47(useLocale());
   const [items, setItems] = useState<DebugItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -36,9 +38,9 @@ export function DebugQueuePanel() {
       const r = await ApiClient.get<ApiSuccess<{ items: DebugItem[] }>>("/api/debug-queue?limit=50");
       setItems(r.data.items);
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("loadError"));
+      setError(errorText(e, t("loadError")));
     }
-  }, [t]);
+  }, [t, errorText]);
 
   useEffect(() => { queueMicrotask(() => void load()); }, [load]);
 
@@ -48,7 +50,7 @@ export function DebugQueuePanel() {
       const r = await ApiClient.get<ApiSuccess<unknown>>(`/api/debug-queue/${item.id}/replay-bundle`);
       triggerBlobDownload(new Blob([JSON.stringify(r.data, null, 2)], { type: "application/json" }), `replay-bundle-${item.id}.json`);
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("actionError"));
+      setError(errorText(e, t("actionError")));
     } finally {
       setBusyId(null);
     }
@@ -62,7 +64,7 @@ export function DebugQueuePanel() {
       const r = await ApiClient.post<ApiSuccess<ReplayResult>>(`/api/debug-queue/${item.id}/replay`, {});
       setResult({ item, replay: r.data });
     } catch (e) {
-      setError(e instanceof ApiError && e.status === 429 ? t("rateLimited") : e instanceof Error ? e.message : t("actionError"));
+      setError(e instanceof ApiError && e.status === 429 ? t("rateLimited") : errorText(e, t("actionError")));
     } finally {
       setBusyId(null);
     }

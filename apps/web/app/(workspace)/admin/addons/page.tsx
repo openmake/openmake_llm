@@ -13,6 +13,7 @@ import { PageHeader, PageBody, Card, CardHeader, CardTitle, CardContent, Button,
 import { AdminTabs } from "@/components/hub-tabs";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
+import { useErrorText } from "@/lib/error-text";
 
 type AddonState = "installed" | "enabled" | "disabled" | "failed";
 
@@ -62,6 +63,7 @@ const STATE_TONE: Record<AddonState, "success" | "warn" | "danger" | "neutral"> 
 
 export default function AdminAddonsPage() {
   const t = useTranslations("adminAddons");
+  const errorText = useErrorText();
   const [addons, setAddons] = useState<AddonRow[]>([]);
   const [restartNote, setRestartNote] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -78,9 +80,9 @@ export default function AdminAddonsPage() {
       setRestartNote(r?.data?.restartNote ?? "");
       setProfiles(p?.data?.profiles ?? []);
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("loadError"));
+      setError(errorText(e, t("loadError")));
     }
-  }, [t]);
+  }, [t, errorText]);
   useEffect(() => { void load(); }, [load]);
 
   async function setState(addon: AddonRow, state: AddonState) {
@@ -90,7 +92,7 @@ export default function AdminAddonsPage() {
       await ApiClient.patch(`/api/admin/addons/${encodeURIComponent(addon.id)}/state`, { state });
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("saveFailed"));
+      setError(errorText(e, t("saveFailed")));
     } finally {
       setBusy(null);
     }

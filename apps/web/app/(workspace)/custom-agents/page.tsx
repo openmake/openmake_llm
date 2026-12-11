@@ -18,6 +18,7 @@ import { notify } from "@/lib/toast";
 import { fetchModels, type ModelEntry } from "@/lib/models-api";
 import { workspaceTargetId } from "@/lib/workspace-targets";
 import { useAppStore } from "@/lib/store";
+import { useErrorText } from "@/lib/error-text";
 
 /* ── 타입 ────────────────────────────────────────────────── */
 interface CustomAgent {
@@ -112,6 +113,7 @@ function AgentForm({
   onSaved: () => void | Promise<void>;
 }) {
   const t = useTranslations("customAgents");
+  const errorText = useErrorText();
   const [name, setName] = useState(initial?.name ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
   const [systemPrompt, setSystemPrompt] = useState(initial?.systemPrompt ?? "");
@@ -152,7 +154,7 @@ function AgentForm({
       }
       await onSaved();
     } catch (err) {
-      setFormError(t("saveFailed", { error: err instanceof Error ? err.message : t("serverError") }));
+      setFormError(t("saveFailed", { error: errorText(err, t("serverError")) }));
     } finally {
       setSaving(false);
     }

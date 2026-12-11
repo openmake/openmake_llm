@@ -33,6 +33,7 @@ import {
   PARAM_VALUE_MAX_CHARS,
   SELECT_MIN_WIDTH_CLASS,
 } from "./model-assignments-constants";
+import { useErrorText } from "@/lib/error-text";
 
 /**
  * 모델 배정 — 역할별(ModelRole)·기능별(Capability) 배정을 합친 **단일 슬롯 배정** 화면.
@@ -44,6 +45,7 @@ import {
  */
 export function ModelAssignmentsSection({ scope }: { scope: "user" | "global" }) {
   const t = useTranslations("modelAssignments");
+  const errorText = useErrorText();
   // "{time} 저장됨" 은 설정 화면의 저장 시각 문구를 같이 쓴다
   const tSettings = useTranslations("settings");
   const bcp47 = toBcp47(useLocale());
@@ -78,7 +80,7 @@ export function ModelAssignmentsSection({ scope }: { scope: "user" | "global" })
   // 슬롯별 마지막 저장 성공 시각 — 고르면 바로 저장돼 저장 버튼이 없으므로 그 줄에 "저장됨" 을 남긴다.
   // 다음 저장을 시작하면 지우고(저장 중 문구로 바뀐다), 성공하면 새 시각, 실패하면 사유만 남는다.
   const [savedAt, setSavedAt] = useState<Record<string, string>>({});
-  const error = query.error ? (query.error instanceof Error ? query.error.message : t("loadError")) : null;
+  const error = query.error ? errorText(query.error, t("loadError")) : null;
   // 슬롯별 params 초안 — 사용자가 고친 값만 둔다(보여 줄 값 = 초안 ?? 서버 값). 배경 다시 읽기가 입력을 날리지 않고,
   // 저장 성공 뒤 그 슬롯의 초안만 지운다.
   const [paramDrafts, setParamDrafts] = useState<Record<string, Record<string, string>>>({});
@@ -121,7 +123,7 @@ export function ModelAssignmentsSection({ scope }: { scope: "user" | "global" })
       // 저장은 끝났다 — 다시 읽기가 실패해도 저장 자체는 성공이다
       setSavedAt((prev) => ({ ...prev, [slot.id]: new Date().toLocaleTimeString(bcp47) }));
     } catch (e) {
-      const message = e instanceof Error ? e.message : t("saveFailed");
+      const message = errorText(e, t("saveFailed"));
       setSlotErrors((prev) => ({ ...prev, [slot.id]: message }));
     } finally {
       setPending((p) => omitKey(p, slot.id));
