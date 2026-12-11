@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.170.1](https://github.com/openmake/openmake_llm/compare/v1.170.0...v1.170.1) (2026-12-11)
+
+
+### 🐛 버그 수정
+
+* **web:** 새 대화 인사말에 이메일 주소 전체 대신 @ 앞부분만 부른다 ([4d49fd8](https://github.com/openmake/openmake_llm/commit/4d49fd8abdcf6efb03c34d70ccfbdb4a194f205d))
+
 ## [1.170.0](https://github.com/openmake/openmake_llm/compare/v1.169.0...v1.170.0) (2026-12-11)
 
 
