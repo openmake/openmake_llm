@@ -173,6 +173,7 @@
     "apps/api/src/config/system-settings-registry.ts": ["apps/api/src/config/__tests__/system-settings-overlay.test.ts"],
     "apps/api/src/services/system-settings-service.ts": ["apps/api/src/services/__tests__/system-settings-service.test.ts"],
     "apps/api/src/utils/redact.ts": ["apps/api/src/utils/__tests__/logger-redact.test.ts"],
+    "apps/api/src/sockets/ws-stream-registry.ts": ["apps/api/src/sockets/__tests__/ws-stream-registry.test.ts"],
     "apps/api/src/config/csp-report.ts": ["apps/api/src/security/__tests__/csp-report.test.ts"],
     "apps/api/src/security/csp-report.ts": ["apps/api/src/security/__tests__/csp-report.test.ts"],
     "apps/web/app/login/page.tsx": ["tests/web/login-return.test.tsx", "tests/web/conversation-share.test.tsx"],
