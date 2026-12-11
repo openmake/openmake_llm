@@ -6,7 +6,9 @@
  */
 import { fail, mount, ok, type Routes, type View } from './install-harness';
 import assert from 'node:assert/strict';
+import { resolve } from 'node:path';
 import test from 'node:test';
+import { buildSync } from 'esbuild';
 import React, { useState, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
@@ -14,7 +16,8 @@ import { PathnameContext, SearchParamsContext } from 'next/dist/shared/lib/hooks
 import en from '../../apps/web/messages/en.json';
 import ko from '../../apps/web/messages/ko.json';
 import { ApiError } from '../../apps/web/lib/api-client';
-import { errorText, localizeNetworkFailureText } from '../../apps/web/lib/error-text';
+import { errorText } from '../../apps/web/lib/error-text';
+import { localizeNetworkFailureText } from '../../apps/web/lib/network-failure-text';
 import { localizeNetworkFailure } from '../../apps/web/lib/toast';
 import AdminQuotaRequestsPage from '../../apps/web/app/(workspace)/admin/quota-requests/page';
 import { CreateSpaceDialog } from '../../apps/web/addons/knowledge/components/create-dialog';
@@ -65,6 +68,21 @@ test('토스트와 화면 안 오류가 같은 판별 규칙을 쓴다', () => {
     const viaToast = localizeNetworkFailure({ message: text, detail: text }, NET);
     assert.deepEqual([viaToast.message, viaToast.detail], [localizeNetworkFailureText(text, NET), localizeNetworkFailureText(text, NET)], text);
   }
+});
+
+test('토스트 모듈은 React·next-intl·api-client 를 끌어오지 않는다 — 판별 규칙은 순수 모듈(lib/network-failure-text)에서', () => {
+  // 시험 러너(run-tests.mjs)와 같은 번들러·tsconfig 로 lib/toast.ts 의 import 그래프를 따라간다
+  const root = process.cwd(); // run-tests.mjs 가 저장소 루트를 cwd 로 준다
+  const { metafile } = buildSync({
+    entryPoints: [resolve(root, 'apps/web/lib/toast.ts')],
+    bundle: true, write: false, metafile: true, platform: 'node', format: 'esm', packages: 'external', logLevel: 'silent',
+    tsconfig: resolve(root, 'apps/web/tsconfig.json'), absWorkingDir: root,
+  });
+  const inputs = Object.keys(metafile.inputs);
+  const packages = [...new Set(Object.values(metafile.inputs).flatMap((i) => i.imports.filter((m) => m.external).map((m) => m.path)))];
+  assert.deepEqual(packages.filter((p) => /^(react|react-dom|next|next-intl)(\/|$)/.test(p) || p.includes('api-client')), [], packages.join(', '));
+  assert.deepEqual(inputs.filter((p) => /lib\/(error-text|api-client)\.ts$/.test(p)), [], inputs.join(', '));
+  assert.ok(inputs.includes('apps/web/lib/network-failure-text.ts'), inputs.join(', '));
 });
 
 /* ── 실제 화면 ─────────────────────────────────────────── */
