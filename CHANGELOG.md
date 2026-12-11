@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.171.0](https://github.com/openmake/openmake_llm/compare/v1.170.2...v1.171.0) (2026-12-11)
+
+
+### ✨ 기능
+
+* **web:** add-on 화면의 알림창을 토스트로 바꾼다 ([a1750bd](https://github.com/openmake/openmake_llm/commit/a1750bdafdb765df18fa9e3b66ed9f575e689f1f))
+* **web:** 화면의 브라우저 알림창 30곳을 토스트로 바꾼다 ([fc747a1](https://github.com/openmake/openmake_llm/commit/fc747a1bedb301f5cc1507fd90931cdd4026cd81))
+
 ## [1.170.2](https://github.com/openmake/openmake_llm/compare/v1.170.1...v1.170.2) (2026-12-11)
 
 
