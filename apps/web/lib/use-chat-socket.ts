@@ -6,7 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
 import type { AgentTaskIsolation, WsChatRequest, WsServerEvent, WsAttachedFile, WsStreamEnvelope } from "@openmake/shared-types";
 import { isolationFromEvent, isolationFromTask, isIsolationOnlyUpdate, startTerminalFetch, isLatestTerminalFetch } from "./agent-task-isolation";
-import { WS_CONNECT_QUERY } from "@openmake/config";
+import { WS_CONNECT_QUERY, WS_STREAM_ABORT_SUPERSEDED } from "@openmake/config";
 import { wsBaseUrlFor } from "./ws-url";
 import { nextFollowup } from "./followup-queue";
 import { acceptStreamEvent, cursorAfterResume, resumeCursorFields, EMPTY_STREAM_CURSOR, type StreamCursor } from "./ws-seq";
@@ -27,6 +27,9 @@ import { AUTH_RESTORED_EVENT } from "./auth-sync";
 import { uuid } from "./local-id";
 import { toWireHistory } from "./chat-history-wire";
 import { encodeMcpResources, type McpResourcePayload } from "@/components/chat/mcp-resource-card";
+
+/** aborted 이벤트의 선택 필드. 기존 서버는 생략할 수 있다. */
+type ChatSocketEvent = WsServerEvent & { abortReason?: unknown };
 
 // 배포 감지·토큰 갱신 상태는 소켓 재연결/훅 재마운트 간에도 유지되어야 하므로 모듈 레벨에 둔다.
 let moduleKnownBuildId: string | null = null;
@@ -469,9 +472,9 @@ export function useChatSocket() {
 
     ws.onmessage = (ev) => {
       liveness.noteInbound(); // 무엇이든 받았으면 살아 있다
-      let data: WsServerEvent;
+      let data: ChatSocketEvent;
       try {
-        data = JSON.parse(ev.data) as WsServerEvent;
+        data = JSON.parse(ev.data) as ChatSocketEvent;
       } catch {
         return;
       }
@@ -572,6 +575,9 @@ export function useChatSocket() {
           flushPendingMcpResources();
           useAppStore.getState().commitTurnToolCalls();
           useAppStore.setState({ pendingChatApprovals: [] });
+          if (data.abortReason === WS_STREAM_ABORT_SUPERSEDED) {
+            appendMessage({ role: "system", notice: true, content: tRef.current("streamSuperseded") });
+          }
           runDeferredAfterStream();
           break;
         case "error": {

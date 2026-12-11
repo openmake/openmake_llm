@@ -777,6 +777,7 @@
     "withRetryAfter": "{message} (you can try again in about {seconds, plural, one {# second} other {# seconds}})",
     "disconnected": "_(Disconnected from the server. Reconnecting — please try sending again shortly.)_",
     "resumeNone": "_(No response to resume. If it finished, it is saved in the conversation history.)_",
+    "streamSuperseded": "This response was replaced by another request.",
     "taskIdMissing": "No taskId in the task creation response",
     "agentTaskStartFailed": "Failed to start the agent task: {message}",
     "debugRetained": "Error details are retained for about {hours, plural, one {# hour} other {# hours}} for debugging."
@@ -3084,6 +3085,7 @@
     "reject": "Reject",
     "expiresIn": "Auto-rejects in {seconds}s",
     "denied": "Rejected — no response in time",
+    "expired": "This approval request has expired or already been handled.",
     "waiting": "The answer is waiting for your approval to run this tool",
     "rejectReasonPlaceholder": "Reason for rejecting (optional) — passed on to the model"
   },

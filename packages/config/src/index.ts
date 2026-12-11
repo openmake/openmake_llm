@@ -27,6 +27,9 @@ export const WS_CONNECT_QUERY = {
   UI_LANGUAGE: "uiLanguage",
 } as const;
 
+/** 다른 소켓의 새 요청이 진행 중인 채팅을 대체했을 때 aborted 이벤트에 싣는 구분값. */
+export const WS_STREAM_ABORT_SUPERSEDED = "superseded";
+
 /** 변경(mutating) 메서드 — CSRF 헤더 주입 대상. */
 export const MUTATING_METHODS = ["POST", "PUT", "PATCH", "DELETE"] as const;
 

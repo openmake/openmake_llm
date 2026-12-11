@@ -13,11 +13,19 @@ test('web and known pipeline spec use fixed suites, unknown specs fail closed', 
   assert.throws(() => selectFeatures(['docs/specs/new-feature.md']), /Unmapped/);
 });
 test('documentation only does not invent changed feature coverage', () => {
-  assert.deepEqual(selectFeatures(['README.md']), { api: [], web: false, pipeline: false, infra: false, bridge: false, discordBot: false, desktopWindows: false, desktopHelper: false, desktopBuild: false, cli: false, hostSetup: false, iosScripts: false, e2e: [] });
+  assert.deepEqual(selectFeatures(['README.md']), { api: [], web: false, pipeline: false, releasePr: false, infra: false, bridge: false, discordBot: false, desktopWindows: false, desktopHelper: false, desktopBuild: false, cli: false, hostSetup: false, iosScripts: false, e2e: [] });
   assert.deepEqual(selectFeatures(['apps/api/src/evaluation/README.md']).api, []);
   assert.deepEqual(selectFeatures(['apps/api/src/evaluation/redteam/golden-redteam.json']).api, []);
   assert.deepEqual(selectFeatures(['packages/api-client/package.json']).api, []);
   assert.deepEqual(selectFeatures(['packages/shared-types/README.md']).api, []);
+});
+test('release runner and dependency changes select the runtime contract and pipeline checks', () => {
+  for (const path of ['scripts/pipeline/release-pr.mjs', 'scripts/pipeline/release-please/package-lock.json', 'scripts/pipeline/release-please/package.json']) {
+    const selection = selectFeatures([path]);
+    assert.equal(selection.releasePr, true, path);
+    assert.equal(selection.pipeline, true, path);
+  }
+  assert.equal(selectFeatures(['scripts/pipeline/github.mjs']).releasePr, false);
 });
 test('LiteLLM gateway config selects the pipeline suite; unmapped YAML elsewhere still fails closed', () => {
   assert.equal(selectFeatures(['scripts/vllm/litellm.config.yaml']).pipeline, true);
