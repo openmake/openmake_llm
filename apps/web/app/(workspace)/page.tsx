@@ -3,6 +3,7 @@ import { MessageList } from "@/components/chat/message-list";
 import { ActiveContext } from "@/components/chat/active-context";
 import { Composer } from "@/components/chat/composer";
 import { ArtifactPanel } from "@/components/chat/artifact-panel";
+import { SourcesPanel } from "@/components/chat/sources-panel";
 import { ArtifactToggle } from "@/components/chat/artifact-toggle";
 import { ConversationShareButton } from "@/components/chat/conversation-share-button";
 import { ChatContextBanners } from "@/components/chat/chat-context-banners";
@@ -39,6 +40,7 @@ export default async function ChatPage() {
       </div>
 
       <ArtifactPanel />
+      <SourcesPanel />
     </div>
   );
 }

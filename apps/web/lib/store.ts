@@ -266,6 +266,12 @@ interface AppState {
   artifacts: Artifact[];
   activeArtifactId: string | null;
   artifactPanelOpen: boolean;
+  /**
+   * 출처 패널 — 답 아래 "출처 N" 이 연 그 답의 출처 배열(같은 참조로 어느 답인지 안다). 오른쪽 칸은 아티팩트 패널과 함께 쓴다:
+   * **나중에 연 것만 열린다** — openSourcesPanel 은 아티팩트 패널을 닫고, 아티팩트 패널을 여는 동작(setArtifactPanelOpen(true)·
+   * startArtifact)은 출처 패널을 닫는다. 이 규칙은 이 파일의 그 동작들에만 있다. 보이는지는 selectOpenSources 로 본다.
+   */
+  sourcesPanel: { sources: SearchSourceRef[] } | null;
 
   // 모드 토글 (기존 state.js)
   thinkingEnabled: boolean;
@@ -353,6 +359,9 @@ interface AppState {
   endArtifact: (id: string) => void;
   setActiveArtifact: (id: string | null) => void;
   setArtifactPanelOpen: (v: boolean) => void;
+  /** 출처 패널 열기 — 아티팩트 패널은 닫힌다(sourcesPanel 주석) */
+  openSourcesPanel: (sources: SearchSourceRef[]) => void;
+  closeSourcesPanel: () => void;
   setArtifacts: (list: Artifact[]) => void;
   /** 완료된 아티팩트들을 패널 자동 오픈 없이 store 에 등록(dedup by id) — 에이전트 작업 인라인용. */
   registerArtifacts: (list: Artifact[]) => void;
@@ -423,6 +432,7 @@ export const useAppStore = create<AppState>()(
   artifacts: [],
   activeArtifactId: null,
   artifactPanelOpen: false,
+  sourcesPanel: null,
 
   thinkingEnabled: true, // 기본 ON — tool calling 중 추론(thinking) 과정을 화면에 노출
   thinkingLevel: "medium",
@@ -634,6 +644,7 @@ export const useAppStore = create<AppState>()(
       artifacts: [],
       activeArtifactId: null,
       artifactPanelOpen: false,
+      sourcesPanel: null,
     })),
 
   startArtifact: (meta) =>
@@ -644,7 +655,7 @@ export const useAppStore = create<AppState>()(
         existing >= 0
           ? s.artifacts.map((a, i) => (i === existing ? next : a))
           : [...s.artifacts, next];
-      return { artifacts, activeArtifactId: meta.id, artifactPanelOpen: true };
+      return { artifacts, activeArtifactId: meta.id, artifactPanelOpen: true, sourcesPanel: null };
     }),
   appendArtifactDelta: (id, delta) =>
     set((s) => ({
@@ -657,7 +668,9 @@ export const useAppStore = create<AppState>()(
       artifacts: s.artifacts.map((a) => (a.id === id ? { ...a, streaming: false } : a)),
     })),
   setActiveArtifact: (id) => set({ activeArtifactId: id }),
-  setArtifactPanelOpen: (v) => set({ artifactPanelOpen: v }),
+  setArtifactPanelOpen: (v) => set(v ? { artifactPanelOpen: true, sourcesPanel: null } : { artifactPanelOpen: false }),
+  openSourcesPanel: (sources) => set({ sourcesPanel: { sources }, artifactPanelOpen: false }),
+  closeSourcesPanel: () => set({ sourcesPanel: null }),
   setArtifacts: (list) =>
     set((s) => ({
       artifacts: list,
@@ -721,3 +734,9 @@ export const useAppStore = create<AppState>()(
     },
   ),
 );
+
+/** 보이는 출처 패널의 출처 — 그 출처를 가진 답이 지금 대화에 없으면(대화 전환·기록 다시 불러오기) null 이라 패널이 닫힌 것과 같다 */
+export function selectOpenSources(s: Pick<AppState, "sourcesPanel" | "chatHistory">): SearchSourceRef[] | null {
+  const open = s.sourcesPanel?.sources;
+  return open && s.chatHistory.some((m) => m.sources === open) ? open : null;
+}
