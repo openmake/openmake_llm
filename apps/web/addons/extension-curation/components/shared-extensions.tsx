@@ -2,7 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { Download, Share2 } from "lucide-react";
-import { Button } from "@/components/ui/primitives";
+import { Button } from "@astryxdesign/core/Button";
 import { installedLabels, type InstallTarget } from "@/lib/install-plan";
 import type { GalleryExtension } from "../types";
 import { DeploymentModeBadge } from "./extension-deployment-badge";
@@ -16,26 +16,31 @@ function SharedRow({ item, onInstall }: { item: GalleryExtension; onInstall: (ta
   const t = useTranslations("extensions.gallery");
   const { version, revision } = installedLabels(item);
   return (
-    <li className="flex items-center gap-3 rounded-lg border border-border p-3.5">
-      <Share2 className="h-4 w-4 shrink-0 text-accent" />
+    <li className="flex items-start gap-3.5 px-4 py-4">
+      <span aria-hidden="true" className="grid h-10 w-10 shrink-0 place-items-center rounded-[11px] bg-surface-2 text-fg-2 shadow-[inset_0_0_0_1px_var(--border)]">
+        <Share2 className="h-[18px] w-[18px]" />
+      </span>
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-medium text-fg">
-          {item.name}
-          {version && <span className="ml-1.5 font-mono text-xs text-muted">v{version}</span>}
-          {item.owned && <span className="ml-1.5 text-xs text-muted">{t("owned")}</span>}
+        <p className="flex min-w-0 items-center gap-2 text-[14.5px] font-semibold text-fg">
+          <span className="truncate">{item.name}</span>
+          {version && <span className="shrink-0 font-mono text-[13px] font-normal text-muted">v{version}</span>}
+          {item.owned && <span className="shrink-0 text-xs font-normal text-muted">{t("owned")}</span>}
         </p>
-        {item.deployment_mode && item.deployment_mode !== "default_off" && (
-          <div className="mt-1"><DeploymentModeBadge mode={item.deployment_mode} /></div>
-        )}
-        <p className="mt-0.5 truncate text-xs text-muted">
+        <p className="mt-0.5 truncate text-[13px] text-muted">
           {item.description || item.source_url}
           {revision && <span className="ml-1.5 font-mono">@{revision}</span>}
         </p>
+        {item.deployment_mode && item.deployment_mode !== "default_off" && (
+          <div className="mt-2 flex flex-wrap gap-1.5"><DeploymentModeBadge mode={item.deployment_mode} /></div>
+        )}
       </div>
-      <Button variant="outline" size="sm" onClick={() => onInstall(galleryTarget(item.id))}>
-        <Download className="h-4 w-4" />
-        {t("install")}
-      </Button>
+      <Button
+        variant="secondary"
+        size="sm"
+        icon={<Download className="h-4 w-4" />}
+        label={t("install")}
+        onClick={() => onInstall(galleryTarget(item.id))}
+      />
     </li>
   );
 }
@@ -50,7 +55,7 @@ export function SharedExtensions({ gallery, onInstall }: { gallery: GalleryExten
       {gallery.length === 0 ? (
         <p className="text-xs text-muted">{t("empty")}</p>
       ) : (
-        <ul className="space-y-2">
+        <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border">
           {gallery.map((g) => <SharedRow key={g.id} item={g} onInstall={onInstall} />)}
         </ul>
       )}

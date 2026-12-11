@@ -5,13 +5,17 @@ import { useState, type Dispatch, type SetStateAction } from "react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
+import { Button } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
 import { Drawer, DrawerHeader } from "@astryxdesign/core/Drawer";
+import type { DropdownMenuOption } from "@astryxdesign/core/DropdownMenu";
+import { MoreMenu } from "@astryxdesign/core/MoreMenu";
 import { VStack } from "@astryxdesign/core/VStack";
 import { extensionWorkspacePath, matchesExtensionSearch } from "@/lib/extensions-workspace";
 import { formatExtensionOrigin } from "@/lib/extension-origin";
-import { AlertTriangle, Bot, ChevronDown, Loader2, Package, Puzzle, RefreshCw, Server, Share2, Trash2 } from "lucide-react";
+import { AlertTriangle, Bot, Check, Loader2, Package, Puzzle, RefreshCw, Server, Share2, Trash2 } from "lucide-react";
 import { NoticeList } from "@/components/install/install-messages";
-import { Button } from "@/components/ui/primitives";
+import { StatusBadge, type StatusTone } from "@/components/ui/primitives";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
 import {
@@ -109,11 +113,23 @@ async function updateExtension(id: string, retried = false): Promise<UpdateCheck
   }
 }
 
-function statusClass(status: string) {
-  if (status === "active") return "text-success";
-  if (status === "draft") return "text-warn";
-  return "text-muted";
+function statusTone(status: string, enabled?: boolean): StatusTone {
+  if (status === "active" && enabled !== false) return "success";
+  if (status === "draft") return "warning";
+  return "neutral";
 }
+
+/** 업데이트 확인 결과 → 그 줄의 상태 배지 색(강조 1 + 상태 3) */
+const CHECK_TONE: Record<UpdateCheckState["state"], StatusTone> = {
+  checking: "neutral",
+  latest: "success",
+  available: "accent",
+  failed: "danger",
+  updating: "neutral",
+  updated: "success",
+  review: "warning",
+  applyFailed: "danger",
+};
 
 function ComponentGroup({
   Icon,
@@ -146,7 +162,7 @@ function ComponentGroup({
           {items.map((c) => (
             <li key={c.id} className="flex items-center justify-between text-xs">
               <Link className="truncate text-accent underline-offset-4 hover:underline" href={hrefFor(c.id, c.status)}>{c.name}</Link>
-              <span className={statusClass(c.status)}>{statusLabel(c.status, c.enabled)}</span>
+              <StatusBadge tone={statusTone(c.status, c.enabled)} label={statusLabel(c.status, c.enabled)} />
             </li>
           ))}
         </ul>
@@ -297,6 +313,80 @@ export function InstalledExtensions({
     }
   }
 
+  function checkLabel(check: UpdateCheckState): string {
+    switch (check.state) {
+      case "available":
+        return check.latestVersion && versionLabel(check.latestVersion)
+          ? t("update.available", { version: check.latestVersion })
+          : t("update.availableNoVersion");
+      case "latest": return t("update.latest");
+      case "updating": return t("update.updating");
+      case "updated": return t("update.updated");
+      case "review": return t("update.review", { reason: t(`update.reviewReason.${check.reason}`) });
+      case "applyFailed": return t("update.applyFailed");
+      default: return t("update.failed");
+    }
+  }
+
+  /** ⋯ 메뉴 — 업데이트 확인 · 공개 범위 · 제거. 공개할 수 없는 원본은 공개 항목이 없다(이미 공개된 것은 되돌릴 수 있게 남긴다) */
+  function rowMenu(ext: UserExtension, check: UpdateCheckState | undefined): DropdownMenuOption[] {
+    const items: DropdownMenuOption[] = [];
+    if (canRefetch(ext.manifest?.sourceKind)) {
+      items.push({
+        id: "check",
+        label: t("update.checkAria"),
+        icon: <RefreshCw className="h-4 w-4" />,
+        isDisabled: check?.state === "checking" || !!bulk,
+        onClick: () => void checkUpdate(ext.id),
+      });
+    }
+    const visibility = ext.visibility ?? "private";
+    if (isShareable(ext) || visibility !== "private") {
+      if (activeOrgId || visibility === "organization") {
+        const options: Array<{ value: ExtensionVisibility; label: string; disabled?: boolean }> = [
+          { value: "private", label: t("share.optPrivate") },
+          { value: "shared", label: t("share.optShared") },
+          // 활성 조직이 없으면 새로 고를 수 없다 — 이미 조직 공개인 행은 현재 값을 보여 주기 위해 남긴다
+          { value: "organization", label: t("share.optOrganization"), disabled: !activeOrgId },
+        ];
+        if (items.length) items.push({ type: "divider" });
+        items.push({
+          type: "section",
+          id: "visibility",
+          title: t("share.visibilityAria"),
+          items: options.map((o) => ({
+            id: `visibility-${o.value}`,
+            label: o.label,
+            endContent: visibility === o.value ? <Check aria-hidden="true" className="h-4 w-4 text-accent" /> : undefined,
+            isDisabled: sharing === ext.id || !!o.disabled,
+            onClick: () => void setVisibility(ext, o.value),
+          })),
+        });
+      } else {
+        items.push({
+          id: "share",
+          label: t("share.toggleAria"),
+          icon: <Share2 className="h-4 w-4" />,
+          endContent: visibility === "shared" ? <Check aria-hidden="true" className="h-4 w-4 text-accent" /> : undefined,
+          isDisabled: sharing === ext.id,
+          onClick: () => void toggleShare(ext),
+        });
+      }
+    }
+    const locked = ext.org_deployment?.removable === false;
+    if (items.length) items.push({ type: "divider" });
+    items.push({
+      id: "remove",
+      label: t("removeAria"),
+      description: locked ? t("deployment.removeLocked") : undefined,
+      icon: <Trash2 className="h-4 w-4" />,
+      variant: "destructive",
+      isDisabled: locked,
+      onClick: () => void remove(ext.id),
+    });
+    return items;
+  }
+
   if (loading) {
     return (
       <div className="flex justify-center py-10 text-muted">
@@ -316,15 +406,24 @@ export function InstalledExtensions({
     <>
       {refetchable.length > 0 && (
         <div className="mb-3 flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" disabled={!!bulk} onClick={() => void checkAll()}>
-            {bulk?.phase === "checking" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
-            {t("update.checkAll")}
-          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            isDisabled={!!bulk}
+            icon={bulk?.phase === "checking" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+            label={t("update.checkAll")}
+            onClick={() => void checkAll()}
+          />
           {(availableIds.length > 0 || bulk?.phase === "updating") && (
-            <Button size="sm" disabled={!!bulk} title={t("update.applyAllHint")} onClick={() => void updateAll()}>
-              {bulk?.phase === "updating" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              {t("update.applyAll", { count: bulk?.phase === "updating" ? bulk.total : availableIds.length })}
-            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              isDisabled={!!bulk}
+              tooltip={t("update.applyAllHint")}
+              icon={bulk?.phase === "updating" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : undefined}
+              label={t("update.applyAll", { count: bulk?.phase === "updating" ? bulk.total : availableIds.length })}
+              onClick={() => void updateAll()}
+            />
           )}
           <span role="status" className="text-xs text-muted">
             {bulk
@@ -335,149 +434,76 @@ export function InstalledExtensions({
           </span>
         </div>
       )}
-      <ul className="space-y-2">
-        {visibleExtensions.map((ext) => {
-          const open = selectedId === ext.id;
-          const check = checkOf(ext);
-          const { version, revision } = installedLabels(ext);
-          return (
-            <li key={ext.id} className="rounded-lg border border-border">
-              {/* 좁은 화면에서는 버튼들이 다음 줄로 간다 — 이름이 가려진 채 제거를 누르지 않게 */}
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3">
+      <Card padding={0} className="overflow-hidden">
+        <ul className="divide-y divide-border">
+          {visibleExtensions.map((ext) => {
+            const open = selectedId === ext.id;
+            const check = checkOf(ext);
+            const { version, revision } = installedLabels(ext);
+            const orgs = ext.org_deployment?.organizations?.filter((org) => org.mode !== "default_off") ?? [];
+            return (
+              <li key={ext.id} className="flex flex-wrap items-start gap-x-3.5 gap-y-2 px-4 py-4">
+                {/* 줄 머리 = 상세 열기. 좁은 화면에서는 동작이 다음 줄로 간다 — 이름이 가려진 채 누르지 않게 */}
                 <button
                   type="button"
                   aria-expanded={open}
                   aria-haspopup="dialog"
                   onClick={() => onSelect(ext.id)}
-                  className="flex min-w-0 flex-1 basis-60 items-center gap-3 text-left"
+                  className="flex min-w-0 flex-1 basis-60 items-start gap-3.5 rounded-md text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                 >
-                  <Package className="h-4 w-4 shrink-0 text-accent" />
+                  <span
+                    aria-hidden="true"
+                    className="grid h-10 w-10 shrink-0 place-items-center rounded-[11px] bg-surface-2 text-fg-2 shadow-[inset_0_0_0_1px_var(--border)]"
+                  >
+                    <Package className="h-[18px] w-[18px]" />
+                  </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium text-fg">
-                      {ext.name}
-                      {version && <span className="ml-1.5 font-mono text-xs text-muted">v{version}</span>}
+                    <span className="flex min-w-0 items-center gap-2 text-[14.5px] font-semibold text-fg">
+                      <span className="truncate">{ext.name}</span>
+                      {version && <span className="shrink-0 font-mono text-[13px] font-normal text-muted">v{version}</span>}
+                      <ExtensionPermissionBadge ext={ext} />
                     </span>
-                    <span className="mt-0.5 block truncate text-xs text-muted">
+                    <span className="mt-0.5 block truncate text-[13px] text-muted">
                       {ext.description || ext.source_url}
                       {revision && <span className="ml-1.5 font-mono">@{revision}</span>}
                     </span>
                   </span>
-                  <ChevronDown
-                    className={`h-4 w-4 shrink-0 text-muted transition-transform ${open ? "rotate-180" : ""}`}
-                  />
                 </button>
-                <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
-                  {check && check.state !== "checking" && (
-                    <span
-                      className={`flex shrink-0 items-center gap-1 whitespace-nowrap text-xs ${
-                        check.state === "available" || check.state === "review"
-                          ? "text-warn"
-                          : check.state === "latest" || check.state === "updated"
-                          ? "text-success"
-                          : check.state === "applyFailed"
-                          ? "text-danger"
-                          : "text-muted"
-                      }`}
-                    >
-                      {check.state === "updating" && <Loader2 className="h-3 w-3 animate-spin" />}
-                      {check.state === "available"
-                        ? check.latestVersion && versionLabel(check.latestVersion)
-                          ? t("update.available", { version: check.latestVersion })
-                          : t("update.availableNoVersion")
-                        : check.state === "latest"
-                        ? t("update.latest")
-                        : check.state === "updating"
-                        ? t("update.updating")
-                        : check.state === "updated"
-                        ? t("update.updated")
-                        : check.state === "review"
-                        ? t("update.review", { reason: t(`update.reviewReason.${check.reason}`) })
-                        : check.state === "applyFailed"
-                        ? t("update.applyFailed")
-                        : t("update.failed")}
-                    </span>
-                  )}
+                <div className="ml-auto flex shrink-0 items-center gap-1">
                   {check && OPENS_REVIEW.has(check.state) && (
-                    <Button variant="outline" size="sm" disabled={!!bulk} onClick={() => onInstall({ extensionId: ext.id })}>
-                      {t("update.apply")}
-                    </Button>
+                    <Button variant="secondary" size="sm" isDisabled={!!bulk} label={t("update.apply")} onClick={() => onInstall({ extensionId: ext.id })} />
                   )}
-                  {ext.visibility === "shared" && (
-                    <span className="shrink-0 whitespace-nowrap text-xs text-accent">{t("share.shared")}</span>
-                  )}
-                  {ext.visibility === "organization" && (
-                    <span className="shrink-0 whitespace-nowrap text-xs text-accent">{t("share.organization")}</span>
-                  )}
-                  <ExtensionPermissionBadge ext={ext} />
+                  <MoreMenu
+                    label={t("rowMenuAria", { name: ext.name })}
+                    size="sm"
+                    alignment="end"
+                    items={rowMenu(ext, check)}
+                  />
+                </div>
+                {/* 한 줄 메타 — 배포 · 공개 범위 · 조직 · 업데이트 상태(상태는 하나만) */}
+                <div className="flex basis-full flex-wrap items-center gap-1.5 sm:pl-[54px]">
                   <DeploymentModeBadge mode={ext.org_deployment?.mode} />
-                  {ext.org_deployment?.organizations?.filter((org) => org.mode !== "default_off").map((org) => (
-                    <span className="text-xs text-muted" key={org.id}>{org.name}</span>
-                  ))}
+                  {ext.visibility === "shared" && <StatusBadge tone="outline" icon={<Share2 className="h-3 w-3" />} label={t("share.shared")} />}
+                  {ext.visibility === "organization" && <StatusBadge tone="outline" icon={<Share2 className="h-3 w-3" />} label={t("share.organization")} />}
+                  {orgs.map((org) => <StatusBadge key={org.id} tone="outline" label={org.name} />)}
+                  {check && check.state !== "checking" && (
+                    <StatusBadge
+                      tone={CHECK_TONE[check.state]}
+                      icon={check.state === "updating" ? <Loader2 className="h-3 w-3 animate-spin" /> : check.state === "latest" || check.state === "updated" ? <Check className="h-3 w-3" /> : undefined}
+                      label={checkLabel(check)}
+                    />
+                  )}
+                  {check?.state === "checking" && <StatusBadge tone="neutral" icon={<Loader2 className="h-3 w-3 animate-spin" />} label={t("update.checkAria")} />}
+                  {sharing === ext.id && <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin text-muted" />}
                   {shareFailed === ext.id && (
                     <span role="alert" className="text-xs text-danger">{t("share.failed")}</span>
                   )}
-                  {/* 공개할 수 없는 원본 — 이미 공개된 것은 되돌릴 수 있게 남긴다 */}
-                  {!isShareable(ext) && (ext.visibility ?? "private") === "private" ? null : activeOrgId || ext.visibility === "organization" ? (
-                    <select
-                      aria-label={t("share.visibilityAria")}
-                      value={ext.visibility ?? "private"}
-                      disabled={sharing === ext.id}
-                      onChange={(e) => void setVisibility(ext, e.target.value as ExtensionVisibility)}
-                      className="h-8 rounded-md border border-border-strong bg-surface px-2 text-xs text-fg outline-none transition focus:border-accent"
-                    >
-                      <option value="private">{t("share.optPrivate")}</option>
-                      <option value="shared">{t("share.optShared")}</option>
-                      {/* 활성 조직이 없으면 새로 고를 수 없다 — 이미 조직 공개인 행은 현재 값을 보여 주기 위해 남긴다 */}
-                      {(activeOrgId || ext.visibility === "organization") && (
-                        <option value="organization" disabled={!activeOrgId}>{t("share.optOrganization")}</option>
-                      )}
-                    </select>
-                  ) : (
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label={t("share.toggleAria")}
-                      disabled={sharing === ext.id}
-                      onClick={() => void toggleShare(ext)}
-                    >
-                      {sharing === ext.id ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <Share2 className={`h-4 w-4 ${ext.visibility === "shared" ? "text-accent" : ""}`} />
-                      )}
-                    </Button>
-                  )}
-                  {canRefetch(ext.manifest?.sourceKind) && (
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label={t("update.checkAria")}
-                      disabled={check?.state === "checking" || !!bulk}
-                      onClick={() => void checkUpdate(ext.id)}
-                    >
-                      {check?.state === "checking" ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <RefreshCw className="h-4 w-4" />
-                      )}
-                    </Button>
-                  )}
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={t("removeAria")}
-                    disabled={ext.org_deployment?.removable === false}
-                    title={ext.org_deployment?.removable === false ? t("deployment.removeLocked") : undefined}
-                    onClick={() => void remove(ext.id)}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
                 </div>
-              </div>
-            </li>
-          );
-        })}
-      </ul>
+              </li>
+            );
+          })}
+        </ul>
+      </Card>
       <Drawer
         isOpen={!!selected && !loading}
         onOpenChange={(open) => { if (!open) onSelect(undefined); }}
@@ -528,12 +554,15 @@ export function InstalledExtensions({
             )}
             {canRefetch(selected.manifest?.sourceKind) && (
               <VStack gap={2} hAlign="start">
-                <Button variant="outline" size="sm" onClick={() => {
-                  onSelect(undefined);
-                  onInstall({ extensionId: selected.id });
-                }}>
-                  {t("manageComponents")}
-                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  label={t("manageComponents")}
+                  onClick={() => {
+                    onSelect(undefined);
+                    onInstall({ extensionId: selected.id });
+                  }}
+                />
                 <p className="text-xs text-muted">{t("manageHint")}</p>
               </VStack>
             )}

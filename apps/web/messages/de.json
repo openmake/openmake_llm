@@ -2507,7 +2507,8 @@
     "itemMissing": "Dieser Eintrag wurde nicht gefunden.",
     "noMatches": "Keine Einträge entsprechen Ihrer Suche.",
     "pluginCatalog": "Plugin-Kataloge",
-    "createSkill": "Skill erstellen"
+    "createSkill": "Skill erstellen",
+    "description": "Plugins, Skills und MCP-Server installieren und verwalten."
   },
   "extensions": {
     "title": "Erweiterungen",
@@ -2662,7 +2663,8 @@
       "requiredHint": "Von deiner Organisation vorgeschrieben — kann nicht entfernt werden",
       "defaultOnHint": "Von deiner Organisation automatisch installiert — wird nach dem Entfernen nicht erneut installiert",
       "removeLocked": "Von der Organisation vorgeschriebene Erweiterungen können nicht entfernt werden"
-    }
+    },
+    "rowMenuAria": "Weitere Aktionen für {name}"
   },
   "install": {
     "title": "Installieren",

@@ -2507,7 +2507,8 @@
     "itemMissing": "이 항목을 찾을 수 없습니다.",
     "noMatches": "검색 조건에 맞는 항목이 없습니다.",
     "pluginCatalog": "플러그인 카탈로그",
-    "createSkill": "스킬 만들기"
+    "createSkill": "스킬 만들기",
+    "description": "플러그인 · 스킬 · MCP 서버를 설치하고 관리합니다."
   },
   "extensions": {
     "title": "확장 관리",
@@ -2662,7 +2663,8 @@
       "requiredHint": "조직이 필수로 배포했습니다 — 지울 수 없습니다",
       "defaultOnHint": "조직이 자동 설치했습니다 — 지우면 다시 설치하지 않습니다",
       "removeLocked": "조직이 필수로 배포한 확장은 지울 수 없습니다"
-    }
+    },
+    "rowMenuAria": "{name} 작업 더 보기"
   },
   "install": {
     "title": "설치",

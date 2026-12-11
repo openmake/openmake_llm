@@ -2507,7 +2507,8 @@
     "itemMissing": "This item could not be found.",
     "noMatches": "No items match your search.",
     "pluginCatalog": "Plugin catalogs",
-    "createSkill": "Create a skill"
+    "createSkill": "Create a skill",
+    "description": "Install and manage plugins, skills, and MCP servers."
   },
   "extensions": {
     "title": "Extensions",
@@ -2662,7 +2663,8 @@
       "requiredHint": "Required by your organization — cannot be removed",
       "defaultOnHint": "Installed automatically by your organization — it won't be reinstalled if you remove it",
       "removeLocked": "Extensions your organization requires cannot be removed"
-    }
+    },
+    "rowMenuAria": "More actions for {name}"
   },
   "install": {
     "title": "Install",

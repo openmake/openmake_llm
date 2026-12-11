@@ -2507,7 +2507,8 @@
     "itemMissing": "找不到此项目。",
     "noMatches": "没有符合搜索条件的项目。",
     "pluginCatalog": "插件目录",
-    "createSkill": "创建技能"
+    "createSkill": "创建技能",
+    "description": "安装和管理插件、技能与 MCP 服务器。"
   },
   "extensions": {
     "title": "扩展管理",
@@ -2662,7 +2663,8 @@
       "requiredHint": "组织要求安装 — 无法删除",
       "defaultOnHint": "由组织自动安装 — 删除后不会再次安装",
       "removeLocked": "组织要求的扩展无法删除"
-    }
+    },
+    "rowMenuAria": "{name} 的更多操作"
   },
   "install": {
     "title": "安装",
