@@ -395,6 +395,16 @@ h4 {
   }
 }
 
+/* 답 머리 활동 줄의 흐르는 빛(components/chat/activity-line.tsx) — 생성 중에만 붙는다 */
+@keyframes activity-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -50% 0;
+  }
+}
+
 /* =========================================================================
    모바일·터치 대응 (unlayered 라 Tailwind 유틸리티보다 우선)
    - 입력 16px 미만이면 iOS 가 포커스 시 화면을 확대한다 → 모바일 폭에서 16px 고정

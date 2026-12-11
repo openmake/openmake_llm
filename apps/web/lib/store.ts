@@ -40,6 +40,10 @@ interface ChatMessage extends Pick<SharedChatMessage, "role" | "content" | "imag
   agentTask?: AgentTaskState;
   /** 표시 전용 시스템 안내(예: 가로채기 모드 안내) — 백엔드 history payload 에는 제외(스냅샷 전용). */
   notice?: boolean;
+  /** 답이 끊긴 안내(notice) — error: 오류로 끝남 · stopped: 사용자가 멈춤. 메시지 목록이 답 자리에 "다시 시도" 와 함께 그린다 */
+  noticeKind?: "error" | "stopped";
+  /** 이번 브라우저에서 잰 턴 시간(보내기 → 끝, ms) — 다시 연 기록의 답에는 없다(서버가 저장하지 않는다) */
+  elapsedMs?: number;
   /** user 메시지에 파일 첨부가 있었음 — 첨부 원본은 히스토리 미보존이라 재생성 대상에서 제외. */
   hasAttachments?: boolean;
   /**
@@ -261,6 +265,8 @@ interface AppState {
   turnToolCalls: ToolCallView[];
   /** 지금 답변이 기다리는 채팅 도구 승인 — 결정(chat_approval_decided)·스트림 종료·대화 전환 시 비운다 */
   pendingChatApprovals: PendingChatApproval[];
+  /** 마지막으로 보낸 턴의 시작 시각(setStreaming(true)) — 활동 표시의 경과 초와 답의 elapsedMs. 대화를 지우면 비운다 */
+  turnStartedAt: number | null;
 
   // 아티팩트
   artifacts: Artifact[];
@@ -419,6 +425,7 @@ export const useAppStore = create<AppState>()(
   followupQueue: [],
   turnToolCalls: [],
   pendingChatApprovals: [],
+  turnStartedAt: null,
 
   artifacts: [],
   activeArtifactId: null,
@@ -554,10 +561,12 @@ export const useAppStore = create<AppState>()(
       const hist = [...s.chatHistory];
       const last = hist[hist.length - 1];
       if (last && last.role === "assistant") {
-        hist[hist.length - 1] = { ...last, streaming: v };
+        // 흐르던 답이 끝나면 이번 턴 시간을 남긴다 — 끊겼다 이어받은 답은 끝날 때 다시 적는다(시작 시각은 새로 보낼 때만 바뀐다)
+        const elapsed = !v && last.streaming && s.turnStartedAt !== null ? { elapsedMs: Math.max(0, Date.now() - s.turnStartedAt) } : {};
+        hist[hist.length - 1] = { ...last, streaming: v, ...elapsed };
       }
       // 스트림 종료 — 소비되지 못한 보류 모델(첫 토큰 전 오류 등)이 다음 턴 메시지에 붙지 않게 비운다
-      return { chatHistory: hist, isGenerating: v, ...(v ? {} : { pendingServedModel: null }) };
+      return { chatHistory: hist, isGenerating: v, ...(v ? { turnStartedAt: Date.now() } : { pendingServedModel: null }) };
     }),
   setCurrentSessionId: (id) => set({ currentSessionId: id }),
   setInputDraft: (t) => set({ inputDraft: t }),
@@ -631,6 +640,7 @@ export const useAppStore = create<AppState>()(
       followupQueue: [],
       turnToolCalls: [],
       pendingChatApprovals: [],
+      turnStartedAt: null,
       artifacts: [],
       activeArtifactId: null,
       artifactPanelOpen: false,
