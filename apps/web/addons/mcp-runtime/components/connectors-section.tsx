@@ -28,6 +28,7 @@ import { useFailureText } from "@/components/install/install-messages";
 import { installFailure } from "@/lib/install-plan";
 import { McpInstancesPanel } from "@/addons/mcp-runtime/components/mcp-instances-panel";
 import { useAppStore } from "@/lib/store";
+import { notify } from "@/lib/toast";
 
 /**
  * MCP 서버(커넥터) 관리 — 구 /mcp-servers 페이지 본문을 설정 '커넥터' 탭으로 흡수한 것
@@ -535,7 +536,7 @@ export function ConnectorsSection({
   }
 
   const connect = (id: string) => ApiClient.post(`/api/mcp/servers/${id}/connect`, {});
-  const toggleFailed = (error: string) => alert(t("toggleFailed", { error } as never));
+  const toggleFailed = (error: string) => notify({ tone: "error", message: t("toggleFailed"), detail: error });
 
   const handleConnect = (id: string) => act(id, () => connect(id));
 
@@ -557,14 +558,14 @@ export function ConnectorsSection({
       // 이미 유효한 토큰이 있어 갱신만 됐다 → 바로 연결
       await handleConnect(id);
     } catch (e) {
-      alert(t("oauthStartFailed", { error: failureText(installFailure(e)) } as never));
+      notify({ tone: "error", message: t("oauthStartFailed"), detail: failureText(installFailure(e)) });
     } finally {
       setActionLoading((prev) => ({ ...prev, [id]: false }));
     }
   }
 
   const handleOAuthLogout = (id: string) =>
-    act(id, () => ApiClient.del(`/api/mcp/servers/${id}/oauth`), (error) => alert(t("oauthStartFailed", { error } as never)));
+    act(id, () => ApiClient.del(`/api/mcp/servers/${id}/oauth`), (error) => notify({ tone: "error", message: t("oauthStartFailed"), detail: error }));
 
   /**
    * 사용 여부 토글 — 끄면 목록에 남되 "사용 안 함"으로 표시되고 살아있는 연결도 정리된다.

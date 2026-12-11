@@ -30,6 +30,7 @@ import type { ApiSuccess } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
 import { CLIENT_TIMING } from "@/lib/config";
 import { useAppStore } from "@/lib/store";
+import { notify } from "@/lib/toast";
 
 /* ── 타입 ────────────────────────────────────────────────── */
 type StageStatus = "done" | "running" | "pending";
@@ -226,7 +227,7 @@ export function ResearchPage() {
         setStatus(null);
       }
     } catch (err) {
-      alert(t("deleteFailed", { message: err instanceof Error ? err.message : t("status.failed") }));
+      notify({ tone: "error", message: t("deleteFailed"), detail: err instanceof Error ? err.message : t("status.failed") });
     }
   };
 

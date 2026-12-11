@@ -27,6 +27,7 @@ import { Button, Badge, Card } from "@/components/ui/primitives";
 import { useFailureText } from "@/components/install/install-messages";
 import { ApiClient, ApiError } from "@/lib/api-client";
 import { installFailure } from "@/lib/install-plan";
+import { notify } from "@/lib/toast";
 
 interface EnvHint {
   key: string;
@@ -100,7 +101,7 @@ export function McpDrafts({ onRefreshAction, targetId }: { onRefreshAction?: () 
           }
           await ApiClient.post(`/api/mcp/servers/${encodeURIComponent(id)}/connect`, {});
         } catch (e) {
-          alert(t("mcp.connectFailed", { error: failureText(installFailure(e)) }));
+          notify({ tone: "error", message: t("mcp.connectFailed"), detail: failureText(installFailure(e)) });
         }
       }
       await load();
@@ -114,7 +115,7 @@ export function McpDrafts({ onRefreshAction, targetId }: { onRefreshAction?: () 
       if (missing.length > 0) {
         setEnvErrors((p) => ({ ...p, [id]: missing }));
       } else {
-        alert(t("mcp.actionFailed", { error: err instanceof Error ? err.message : "" }));
+        notify({ tone: "error", message: t("mcp.actionFailed"), detail: err instanceof Error ? err.message : undefined });
       }
     } finally {
       setActing((p) => ({ ...p, [id]: false }));
