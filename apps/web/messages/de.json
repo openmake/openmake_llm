@@ -60,7 +60,6 @@
   },
   "sidebar": {
     "newChat": "Neuer Chat",
-    "searchPlaceholder": "Suchen …",
     "recentChats": "Letzte Chats",
     "untitledChat": "Chat ohne Titel",
     "deleteChat": "Chat löschen",
@@ -72,7 +71,6 @@
     "logout": "Abmelden",
     "themeToggle": "Design umschalten",
     "viewAll": "Alle anzeigen",
-    "noResults": "Keine Ergebnisse",
     "accountMenu": "Kontomenü",
     "homepage": "OpenMake-Startseite",
     "bench": "Benchmark",

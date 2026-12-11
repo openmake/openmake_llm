@@ -121,6 +121,9 @@ test('사이드바 검색 행이 팔레트를 연다 — combobox·listbox, 대�
     }
     assert.ok(!texts.includes(ko.nav.items.admin));
 
+    // 검색칸은 목록이 펼친 combobox(aria-expanded=true)다 — useFocusTrap 은 이런 자리의 Esc 를 안쪽 팝업 몫으로 넘기므로
+    // 팔레트는 가둠에 onClose 를 주지 않고 스스로 Esc 를 받아 닫는다
+    assert.equal(box.getAttribute('aria-expanded'), 'true');
     await v.press(box, 'Escape');
     assert.equal(dialog(v), null, '닫힘');
     assert.equal(useAppStore.getState().commandPaletteOpen, false);
@@ -289,6 +292,34 @@ test('원격 브라우저 화면처럼 키를 먼저 가져간 곳(preventDefaul
     screen.addEventListener('keydown', (e) => e.preventDefault());
     doc(v).body.appendChild(screen);
     await v.press(screen, 'k', { code: 'KeyK', ...MOD });
+    assert.equal(dialog(v), null);
+  } finally {
+    await v.cleanup();
+  }
+});
+
+test('Esc — 팔레트가 스스로 닫는다(펼친 combobox 에 포커스가 있어도), 한글 조합 중의 Esc 는 조합 취소라 닫지 않는다', async () => {
+  const { v } = await view();
+  try {
+    await v.until(() => !!searchRow(v), '사이드바');
+    await v.press(doc(v).body, 'k', { code: 'KeyK', ...MOD });
+    await v.until(() => !!dialog(v), '열림');
+    const box = input(v);
+    assert.equal(doc(v).activeElement, box);
+    assert.equal(box.getAttribute('aria-expanded'), 'true');
+    await v.press(box, 'Escape', { isComposing: true });
+    assert.ok(dialog(v), '조합 중 Esc 는 입력기 몫');
+    await v.press(box, 'Escape');
+    assert.equal(dialog(v), null, 'Esc 로 닫힌다');
+    assert.equal(useAppStore.getState().commandPaletteOpen, false);
+
+    // 검색어가 아무것에도 맞지 않아 목록이 닫힌 combobox(aria-expanded=false)여도 닫힌다
+    await v.press(doc(v).body, 'k', { code: 'KeyK', ...MOD });
+    await v.until(() => !!dialog(v), '다시 열림');
+    await v.type(input(v), 'zzzz-없는-말');
+    await v.until(() => options(v).length === 0, '빈 목록');
+    assert.equal(input(v).getAttribute('aria-expanded'), 'false');
+    await v.press(input(v), 'Escape');
     assert.equal(dialog(v), null);
   } finally {
     await v.cleanup();

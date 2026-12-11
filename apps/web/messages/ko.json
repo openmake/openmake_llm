@@ -60,7 +60,6 @@
   },
   "sidebar": {
     "newChat": "새 대화",
-    "searchPlaceholder": "검색...",
     "recentChats": "최근 대화",
     "untitledChat": "제목 없는 대화",
     "deleteChat": "대화 삭제",
@@ -72,7 +71,6 @@
     "logout": "로그아웃",
     "themeToggle": "테마 전환",
     "viewAll": "모두 보기",
-    "noResults": "검색 결과 없음",
     "accountMenu": "계정 메뉴",
     "homepage": "OpenMake 홈페이지",
     "bench": "벤치마크",

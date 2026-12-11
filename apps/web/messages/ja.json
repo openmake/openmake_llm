@@ -60,7 +60,6 @@
   },
   "sidebar": {
     "newChat": "新しいチャット",
-    "searchPlaceholder": "検索...",
     "recentChats": "最近のチャット",
     "untitledChat": "無題のチャット",
     "deleteChat": "チャットを削除",
@@ -72,7 +71,6 @@
     "logout": "ログアウト",
     "themeToggle": "テーマ切替",
     "viewAll": "すべて表示",
-    "noResults": "検索結果なし",
     "accountMenu": "アカウントメニュー",
     "homepage": "OpenMake ホームページ",
     "bench": "ベンチマーク",

@@ -60,7 +60,6 @@
   },
   "sidebar": {
     "newChat": "新对话",
-    "searchPlaceholder": "搜索...",
     "recentChats": "最近对话",
     "untitledChat": "未命名对话",
     "deleteChat": "删除对话",
@@ -72,7 +71,6 @@
     "logout": "退出登录",
     "themeToggle": "切换主题",
     "viewAll": "查看全部",
-    "noResults": "无搜索结果",
     "accountMenu": "账户菜单",
     "homepage": "OpenMake 主页",
     "bench": "基准测试",
