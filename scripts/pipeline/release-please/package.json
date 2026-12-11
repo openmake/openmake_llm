@@ -2,6 +2,6 @@
   "name": "openmake-release-please-runner",
   "private": true,
   "dependencies": {
-    "release-please": "17.6.0"
+    "release-please": "17.12.0"
   }
 }
