@@ -12,13 +12,14 @@
  */
 import { build } from 'esbuild';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isEntrypoint } from '../../scripts/ci/entrypoint.mjs';
+import { WEB_DIR, webPackageVersion, webRequire } from './web-dependencies.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const require = createRequire(import.meta.url);
+const ENTRY = join(HERE, 'entry.js');
+const BARE_IMPORT = /^[^./]/;
 
 /** 출력 파일 이름 — @openmake/config ARTIFACT_DESIGN_RUNTIME 과 같다(runtime.test.mjs 가 맞춰 본다). */
 export const RUNTIME_FILES = { js: 'astryx-runtime.js', css: 'astryx-runtime.css' };
@@ -27,19 +28,9 @@ export const RUNTIME_GLOBAL = 'OMK_ARTIFACT_RUNTIME';
 
 const PACKAGES = ['react', 'react-dom', '@astryxdesign/core', '@astryxdesign/theme-neutral', '@stylexjs/stylex'];
 
-/** 패키지 판 — exports 가 ./package.json 을 열지 않는 패키지(@astryxdesign/core)가 있어, 찾는 경로의 node_modules 에서 읽는다. */
-function packageVersion(name) {
-  for (const dir of require.resolve.paths(name) || []) {
-    try {
-      return JSON.parse(readFileSync(join(dir, name, 'package.json'), 'utf8')).version;
-    } catch { /* 다음 경로 */ }
-  }
-  throw new Error(`${name} 이 설치돼 있지 않습니다 (npm ci)`);
-}
-
 /** 묶는 패키지의 판 — 파일 머리와 런타임 `versions` 에 싣는다. */
 export function runtimeVersions() {
-  return Object.fromEntries(PACKAGES.map((name) => [name, packageVersion(name)]));
+  return Object.fromEntries(PACKAGES.map((name) => [name, webPackageVersion(name)]));
 }
 
 /** theme 의 fonts.css — 같은 패키지의 woff2 를 data: 로 넣는다. */
@@ -54,10 +45,10 @@ function inlineFonts(cssPath) {
 /** CSS 한 파일 — README 의 순서(fonts → reset → astryx → theme) 그대로, 마지막에 문서 서체. */
 export function buildRuntimeCss(versions = runtimeVersions()) {
   const parts = [
-    inlineFonts(require.resolve('@astryxdesign/theme-neutral/fonts.css')),
-    readFileSync(require.resolve('@astryxdesign/core/reset.css'), 'utf8'),
-    readFileSync(require.resolve('@astryxdesign/core/astryx.css'), 'utf8'),
-    readFileSync(require.resolve('@astryxdesign/theme-neutral/theme.css'), 'utf8'),
+    inlineFonts(webRequire.resolve('@astryxdesign/theme-neutral/fonts.css')),
+    readFileSync(webRequire.resolve('@astryxdesign/core/reset.css'), 'utf8'),
+    readFileSync(webRequire.resolve('@astryxdesign/core/astryx.css'), 'utf8'),
+    readFileSync(webRequire.resolve('@astryxdesign/theme-neutral/theme.css'), 'utf8'),
     // 테마는 문서 서체를 정하지 않는다(컴포넌트는 font: inherit) — 없으면 브라우저 기본(Times)으로 보인다.
     'body{font-family:var(--font-family-body);color:var(--color-text-primary);background:var(--color-background-body)}\n',
   ];
@@ -72,7 +63,17 @@ function banner(versions) {
 /** JS 한 파일 — IIFE, 운영 React. */
 export async function buildRuntimeJs(versions = runtimeVersions()) {
   const result = await build({
-    entryPoints: [join(HERE, 'entry.js')],
+    entryPoints: [ENTRY],
+    plugins: [{
+      name: 'web-workspace-dependencies',
+      setup(build) {
+        // 진입점의 패키지 import 를 웹에서 찾되, esbuild 의 브라우저 exports 조건을 유지한다.
+        build.onResolve({ filter: BARE_IMPORT }, (args) => {
+          if (args.importer !== ENTRY) return;
+          return build.resolve(args.path, { kind: args.kind, resolveDir: WEB_DIR });
+        });
+      },
+    }],
     bundle: true,
     format: 'iife',
     platform: 'browser',
