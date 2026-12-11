@@ -41,6 +41,7 @@ export const deepResearchAddon: WebAddon = {
   chatMode: {
     Icon: Telescope,
     labelKey: "toggle.deepResearch",
+    descriptionKey: "modeHint.report",
     toggleOrder: 40,
     analyticsName: "deep_research",
     toProgress: (p): ResearchProgressInfo => ({
