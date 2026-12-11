@@ -152,6 +152,12 @@ export interface EnvConfig {
     operatorWebhookUrlCritical: string;
     operatorWebhookUrlWarning: string;
     operatorWebhookUrlInfo: string;
+    /** 운영자 알림 메일 — 유효한 SMTP 설정과 수신자(쉼표 구분)가 모두 있어야 켜진다 */
+    smtpHost: string;
+    smtpPort: number | undefined;
+    smtpUser: string;
+    smtpPassword: string;
+    alertEmailTo: string;
 
     // Swagger
     swaggerBaseUrl: string;
@@ -309,6 +315,11 @@ export function loadConfig(): EnvConfig {
         OPERATOR_WEBHOOK_URL_CRITICAL: env('OPERATOR_WEBHOOK_URL_CRITICAL'),
         OPERATOR_WEBHOOK_URL_WARNING: env('OPERATOR_WEBHOOK_URL_WARNING'),
         OPERATOR_WEBHOOK_URL_INFO: env('OPERATOR_WEBHOOK_URL_INFO'),
+        SMTP_HOST: env('SMTP_HOST'),
+        SMTP_PORT: env('SMTP_PORT'),
+        SMTP_USER: env('SMTP_USER'),
+        SMTP_PASSWORD: env('SMTP_PASSWORD'),
+        ALERT_EMAIL_TO: env('ALERT_EMAIL_TO'),
         SWAGGER_BASE_URL: env('SWAGGER_BASE_URL'),
         API_KEY_PEPPER: env('API_KEY_PEPPER'),
         API_KEY_MAX_PER_USER: env('API_KEY_MAX_PER_USER'),
@@ -463,6 +474,11 @@ export function loadConfig(): EnvConfig {
         operatorWebhookUrlCritical: parsed.OPERATOR_WEBHOOK_URL_CRITICAL ?? DEFAULT_CONFIG.operatorWebhookUrlCritical,
         operatorWebhookUrlWarning: parsed.OPERATOR_WEBHOOK_URL_WARNING ?? DEFAULT_CONFIG.operatorWebhookUrlWarning,
         operatorWebhookUrlInfo: parsed.OPERATOR_WEBHOOK_URL_INFO ?? DEFAULT_CONFIG.operatorWebhookUrlInfo,
+        smtpHost: parsed.SMTP_HOST ?? DEFAULT_CONFIG.smtpHost,
+        smtpPort: parsed.SMTP_PORT ?? DEFAULT_CONFIG.smtpPort,
+        smtpUser: parsed.SMTP_USER ?? DEFAULT_CONFIG.smtpUser,
+        smtpPassword: parsed.SMTP_PASSWORD ?? DEFAULT_CONFIG.smtpPassword,
+        alertEmailTo: parsed.ALERT_EMAIL_TO ?? DEFAULT_CONFIG.alertEmailTo,
 
         // Swagger
         swaggerBaseUrl: parsed.SWAGGER_BASE_URL ?? DEFAULT_CONFIG.swaggerBaseUrl,

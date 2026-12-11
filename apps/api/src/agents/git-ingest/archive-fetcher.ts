@@ -14,11 +14,11 @@
  * @module agents/git-ingest/archive-fetcher
  */
 import * as crypto from 'crypto';
-import { unzipSync } from 'fflate';
 import { safeFetch } from '../../security/ssrf-guard';
 import { createLogger } from '../../utils/logger';
 import { readBodyCapped } from './capped-body';
 import type { TreeEntry, TreeResult } from './git-fetcher';
+import { unpackZip } from './zip-reader';
 
 const logger = createLogger('ArchiveFetcher');
 
@@ -116,17 +116,7 @@ export class ArchiveFetcher {
         const buf = await readBodyCapped(res, maxArchiveBytes, 'ARCHIVE_TOO_LARGE: zip');
         const sha = crypto.createHash('sha256').update(buf).digest('hex');
 
-        let raw: Record<string, Uint8Array>;
-        // 적힌 크기로 미리 거른다 — 다 풀어 본 뒤에는 이미 메모리를 쓴 것이다(압축된 것은 적힌 크기보다 많이 풀리지 않고,
-        // 압축하지 않은 것은 담긴 크기만큼이다)
-        let unpacked = 0;
-        try {
-            raw = unzipSync(buf, { filter: ({ originalSize, size }) => (unpacked += Math.max(originalSize, size)) <= maxTotalBytes });
-        } catch (e) {
-            throw new Error(`ARCHIVE_INVALID: zip 해제 실패 — ${e instanceof Error ? e.message : String(e)}`);
-        }
-        if (unpacked > maxTotalBytes) throw new Error(`ARCHIVE_TOO_LARGE: 해제 총 크기 > ${maxTotalBytes} (압축 폭탄 의심)`);
-
+        const raw = unpackZip(buf, maxTotalBytes);
         const files = collectArchiveFiles(Object.entries(raw), this.limits);
         logger.info(`archive loaded: ${shown} (${buf.byteLength}B, ${files.size} files, sha=${sha.slice(0, 8)})`);
         return { sha, files };

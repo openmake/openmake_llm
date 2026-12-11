@@ -777,6 +777,7 @@
     "withRetryAfter": "{message}（约{seconds}秒后可重试）",
     "disconnected": "_(与服务器的连接已断开。正在重新连接，请稍后重新发送。)_",
     "resumeNone": "_(没有可继续接收的回复。若已完成，则已保存在对话记录中。)_",
+    "streamSuperseded": "此回复已被另一项请求替代。",
     "taskIdMissing": "任务创建响应中缺少 taskId",
     "agentTaskStartFailed": "无法启动智能体任务：{message}",
     "debugRetained": "对话错误详情将保留约{hours}小时用于调试。"
@@ -3084,6 +3085,7 @@
     "reject": "拒绝",
     "expiresIn": "{seconds} 秒后自动拒绝",
     "denied": "未及时响应，已拒绝",
+    "expired": "此审批请求已过期或已处理。",
     "waiting": "回答正在等待您批准执行此工具",
     "rejectReasonPlaceholder": "拒绝理由(可选)— 填写后会转达给模型"
   },

@@ -25,6 +25,7 @@
  * @module sockets/ws-stream-registry
  */
 import { randomUUID } from 'crypto';
+import { WS_STREAM_ABORT_SUPERSEDED } from '@openmake/config';
 import { createLogger } from '../utils/logger';
 import { WEBSOCKET_TIMEOUTS, WS_LIMITS } from '../config/timeouts';
 import type { ExtendedWebSocket } from './ws-types';
@@ -127,7 +128,13 @@ export class InFlightStreamRegistry {
         const previous = this.entries.get(key);
         if (previous) {
             log.info(`[WsStream] 같은 키의 이전 스트림 폐기: key=${key} finished=${previous.finished}`);
-            this.dispose(previous, !previous.finished);
+            const abort = !previous.finished;
+            const previousWs = previous.ws;
+            // 같은 소켓은 이미 새 요청의 화면을 보여 준다. 대체 알림은 이전 스트림을 보던 소켓에만 보낸다.
+            if (abort && previousWs && previousWs !== ws && previousWs.readyState === previousWs.OPEN) {
+                this.send(previous, { type: 'aborted', abortReason: WS_STREAM_ABORT_SUPERSEDED }, { finalDelivery: true });
+            }
+            this.dispose(previous, abort);
         }
         const entry: StreamEntry = {
             key, abortController, streamId: normalizeClientStreamId(clientStreamId) ?? randomUUID(), seq: 0, deliveredSeq: 0, content: '', thinking: '',
@@ -142,7 +149,7 @@ export class InFlightStreamRegistry {
      * 순번을 붙여 소켓에 보내고(attached), 비-토큰 이벤트는 링버퍼에 남긴다(ringMax>0 상시, 0 이면 전달 못 했을 때만).
      * 종료 이벤트면 finished 표시.
      */
-    send(entry: StreamEntry, payload: Record<string, unknown>): void {
+    send(entry: StreamEntry, payload: Record<string, unknown>, { finalDelivery = false } = {}): void {
         const type = String(payload.type);
         if (type === 'session_created' && typeof payload.sessionId === 'string') entry.sessionId = payload.sessionId;
         if (typeof payload.messageId === 'string' && !entry.messageId) entry.messageId = payload.messageId;
@@ -156,7 +163,8 @@ export class InFlightStreamRegistry {
         const serialized = JSON.stringify({ ...payload, streamId: entry.streamId, seq });
         let delivered = false;
         let ws = entry.ws;
-        if (ws && ws.readyState === ws.OPEN && this.backpressureBytes > 0 && ws.bufferedAmount > this.backpressureBytes) {
+        // 곧 폐기할 스트림의 마지막 알림은 이어받기로 복구할 수 없으므로 한 프레임을 보낸다.
+        if (!finalDelivery && ws && ws.readyState === ws.OPEN && this.backpressureBytes > 0 && ws.bufferedAmount > this.backpressureBytes) {
             // 느린 클라이언트 — 더 쌓지 않고 끊는다. 스트림은 detach 라 생성은 이어지고, 재연결하면 스냅샷으로 잇는다.
             log.warn(`[WsStream] 송신 버퍼 초과 → 소켓 종료, 스트림 detach: key=${entry.key} buffered=${ws.bufferedAmount}B (임계 ${this.backpressureBytes}B)`);
             this.detach(ws);

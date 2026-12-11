@@ -18,6 +18,7 @@ import { contributedSettings, type AddonSettingValidator } from '../addon-host/c
 import { ARBITRARY_URL_INSTALL_MODES, EXTENSION_SOURCE_POLICY_KEYS, extensionSourcePolicyProblems } from './extension-source-policy';
 import { EXTENSION_MCP_SERVER_POLICY_KEYS, extensionMcpServerPolicyProblems } from './extension-mcp-server-policy';
 import { EXTENSION_CATALOG_SYNC_KEYS } from './extension-catalog-sync';
+import { smtpAddress, smtpHost, smtpPort, smtpRecipients } from './alert-smtp';
 
 /** Base 그룹 또는 add-on 이 기여한 그룹 이름 */
 export type SettingGroup = 'oauth' | 'search' | 'alerts' | 'push' | 'llm' | 'agent' | 'slo' | (string & {});
@@ -74,6 +75,8 @@ const extensionMcpServerPolicy = nonEmpty.superRefine((v, ctx) => {
         ctx.addIssue({ code: 'custom', message: `확장 MCP 서버 정책이 올바르지 않습니다 (예: {"allow":[{"type":"command","command":"npx","package":"@modelcontextprotocol/*"},{"type":"url","url":"https://mcp.example.com"}],"deny":[]}): ${problems.join(', ')}` });
     }
 });
+/** 쉼표 구분 메일 주소 목록 */
+const emailList = nonEmpty.refine((v) => smtpRecipients.safeParse(v).success, '쉼표로 구분한 메일 주소여야 합니다');
 /** 백분율 목표 — 0 초과 100 미만 소수(예: 99.5) */
 const percentTarget = nonEmpty.refine((v) => /^\d{1,2}(\.\d{1,3})?$/.test(v) && Number(v) > 0 && Number(v) < 100, '0 초과 100 미만 백분율이어야 합니다 (예: 99.5)');
 const mailtoOrHttps = nonEmpty.refine(
@@ -115,6 +118,13 @@ const BASE_SYSTEM_SETTINGS: SystemSettingDef[] = [
     { key: 'OPERATOR_WEBHOOK_URL_CRITICAL', group: 'alerts', secret: true, requiresRestart: false, validate: httpsUrl },
     { key: 'OPERATOR_WEBHOOK_URL_WARNING', group: 'alerts', secret: true, requiresRestart: false, validate: httpsUrl },
     { key: 'OPERATOR_WEBHOOK_URL_INFO', group: 'alerts', secret: true, requiresRestart: false, validate: httpsUrl },
+
+    // ── 운영 알림 메일(SMTP) — 다섯 값이 모두 유효해야 켜진다 ──
+    { key: 'SMTP_HOST', group: 'alerts', secret: false, requiresRestart: false, validate: nonEmpty.pipe(smtpHost) },
+    { key: 'SMTP_PORT', group: 'alerts', secret: false, requiresRestart: false, validate: nonEmpty.pipe(smtpPort) },
+    { key: 'SMTP_USER', group: 'alerts', secret: false, requiresRestart: false, validate: nonEmpty.pipe(smtpAddress) },
+    { key: 'SMTP_PASSWORD', group: 'alerts', secret: true, requiresRestart: false, validate: nonEmpty },
+    { key: 'ALERT_EMAIL_TO', group: 'alerts', secret: false, requiresRestart: false, validate: emailList },
 
     // ── Discord 봇 ──
 

@@ -777,6 +777,7 @@
     "withRetryAfter": "{message} (Wartezeit bis zum nächsten Versuch: etwa {seconds, plural, one {# Sekunde} other {# Sekunden}})",
     "disconnected": "_(Verbindung zum Server getrennt. Verbindung wird wiederhergestellt — bitte versuchen Sie es in Kürze erneut.)_",
     "resumeNone": "_(Keine Antwort zum Fortsetzen. Falls sie abgeschlossen wurde, ist sie im Unterhaltungsverlauf gespeichert.)_",
+    "streamSuperseded": "Diese Antwort wurde durch eine andere Anfrage ersetzt.",
     "taskIdMissing": "Keine taskId in der Antwort zur Aufgabenerstellung",
     "agentTaskStartFailed": "Start der Agentenaufgabe fehlgeschlagen: {message}",
     "debugRetained": "Fehlerdetails werden zur Fehlersuche etwa {hours, plural, one {# Stunde} other {# Stunden}} aufbewahrt."
@@ -3084,6 +3085,7 @@
     "reject": "Ablehnen",
     "expiresIn": "Automatische Ablehnung in {seconds} s",
     "denied": "Abgelehnt – keine Antwort innerhalb der Frist",
+    "expired": "Diese Genehmigungsanfrage ist abgelaufen oder wurde bereits bearbeitet.",
     "waiting": "Die Antwort wartet auf Ihre Freigabe für dieses Tool",
     "rejectReasonPlaceholder": "Grund der Ablehnung (optional) – wird an das Modell weitergegeben"
   },

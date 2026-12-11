@@ -13,16 +13,17 @@
  * - 7가지 알림 타입 (할당량, API 에러, 시스템 과부하, 키 소진, 응답 시간, 에러율)
  * - 쿨다운 메커니즘으로 중복 알림 방지 (기본 15분)
  * - 알림 히스토리 보관 (최대 100건)
- * - Nodemailer 기반 이메일 발송
+ * - Nodemailer 기반 이메일 발송 (설정 해석·조립·발송은 monitoring/alert-email)
  * - 싱글톤 패턴으로 전역 인스턴스 관리
  */
 
-import nodemailer, { type Transporter } from 'nodemailer';
+import type { Transporter } from 'nodemailer';
 import type { Pool } from 'pg';
 import { createLogger } from '../utils/logger';
 import { ALERT_THRESHOLDS } from '../config/timeouts';
 import { ALERT_DEFAULTS } from '../config/core-runtime-limits';
 import { getConfig } from '../config/env';
+import { createEmailTransport, resolveEmailConfig, sendAlertEmail, type AlertEmailConfig } from './alert-email';
 import type { AgentTaskAlertType } from './agent-task-alerts';
 
 const logger = createLogger('AlertSystem');
@@ -100,24 +101,8 @@ interface AlertConfig {
     enabled: boolean;
     /** 사용할 알림 채널 목록 */
     channels: AlertChannel[];
-    /** 이메일 발송 설정 (SMTP) */
-    emailConfig?: {
-        /** SMTP 서버 호스트 */
-        host: string;
-        /** SMTP 서버 포트 */
-        port: number;
-        /** TLS/SSL 사용 여부 */
-        secure: boolean;
-        /** SMTP 인증 정보 */
-        auth: {
-            /** SMTP 사용자명 */
-            user: string;
-            /** SMTP 비밀번호 */
-            pass: string;
-        };
-        /** 알림 수신자 이메일 목록 */
-        recipients: string[];
-    };
+    /** 이메일 발송 설정 (SMTP) — 필드 설명은 monitoring/alert-email 의 AlertEmailConfig */
+    emailConfig?: AlertEmailConfig;
     /** Webhook 발송 URL (단일, 전체 severity 공통) */
     webhookUrl?: string;
     /**
@@ -185,8 +170,12 @@ export class AlertSystem {
         // severity 별 URL (CRITICAL/WARNING/INFO) 우선, 없으면 legacy 단일 URL fallback.
         const hooks = resolveOperatorWebhooks();
         const anyWebhook = hooks.url || hooks.bySeverity.info || hooks.bySeverity.warning || hooks.bySeverity.critical;
-        const defaultChannels: ('console' | 'email' | 'webhook')[] = ['console'];
+        const defaultChannels: AlertChannel[] = ['console'];
         if (anyWebhook) defaultChannels.push('webhook');
+        const managedEmailConfig = config?.emailConfig === undefined ? resolveEmailConfig() : undefined;
+        const emailConfig = config?.emailConfig ?? managedEmailConfig;
+        this.transporter = createEmailTransport(emailConfig);
+        if (managedEmailConfig && this.transporter) defaultChannels.push('email');
 
         this.config = {
             enabled: config?.enabled ?? true,
@@ -198,7 +187,7 @@ export class AlertSystem {
                 errorRatePercent: config?.thresholds?.errorRatePercent ?? ALERT_DEFAULTS.ERROR_RATE_PERCENT
             },
             cooldownMinutes: config?.cooldownMinutes ?? ALERT_DEFAULTS.COOLDOWN_MINUTES,
-            emailConfig: config?.emailConfig,
+            emailConfig,
             webhookUrl: config?.webhookUrl ?? hooks.url,
             webhookUrlBySeverity: config?.webhookUrlBySeverity ?? hooks.bySeverity,
             cooldownBySeverity: config?.cooldownBySeverity ?? {
@@ -208,17 +197,16 @@ export class AlertSystem {
             }
         };
 
-        // 이메일 전송기 설정
-        if (this.config.emailConfig) {
-            this.transporter = nodemailer.createTransport({
-                host: this.config.emailConfig.host,
-                port: this.config.emailConfig.port,
-                secure: this.config.emailConfig.secure,
-                auth: this.config.emailConfig.auth
-            });
-        }
-
         logger.info('알림 시스템 초기화됨', { channels: this.config.channels });
+    }
+
+    /** 메일 채널 구성을 config 에서 다시 해석합니다 — 관리자 시스템 설정 변경을 재시작 없이 반영. */
+    reloadEmailChannel(): void {
+        this.config.emailConfig = resolveEmailConfig();
+        this.transporter = createEmailTransport(this.config.emailConfig);
+        const idx = this.config.channels.indexOf('email');
+        if (this.transporter && idx < 0) this.config.channels.push('email');
+        if (!this.transporter && idx >= 0) this.config.channels.splice(idx, 1);
     }
 
     /**
@@ -351,7 +339,11 @@ export class AlertSystem {
                     this.sendConsoleAlert(alert);
                     break;
                 case 'email':
-                    await this.sendEmailAlert(alert);
+                    // 감사 기록 등 호출자가 sendAlert 를 기다린다 — 느린 메일 서버가 요청을 붙잡지 않게 기다리지 않는다
+                    // SMTP 오류 응답에는 계정 주소 또는 자격증명이 포함될 수 있다.
+                    // 조립·발송은 monitoring/alert-email — 메시지·data 는 싣지 않는다.
+                    void sendAlertEmail(this.transporter, this.config.emailConfig, alert)
+                        .catch(() => logger.error('알림 발송 실패 (email)'));
                     break;
                 case 'webhook':
                     await this.sendWebhookAlert(alert);
@@ -378,34 +370,6 @@ export class AlertSystem {
         if (alert.data) {
             logger.info(`   데이터: ${JSON.stringify(alert.data, null, 2)}`);
         }
-    }
-
-    /**
-     * 이메일로 알림을 발송합니다.
-     *
-     * Nodemailer를 통해 HTML 형식의 알림 이메일을 전송합니다.
-     * 전송기 또는 수신자가 설정되지 않으면 무시합니다.
-     *
-     * @param alert - 알림 메시지 객체
-     */
-    private async sendEmailAlert(alert: AlertMessage): Promise<void> {
-        if (!this.transporter || !this.config.emailConfig?.recipients) return;
-
-        const html = `
-            <h2>${alert.severity === 'critical' ? '🚨' : '⚠️'} ${alert.title}</h2>
-            <p>${alert.message}</p>
-            ${alert.data ? `<pre>${JSON.stringify(alert.data, null, 2)}</pre>` : ''}
-            <p><small>시간: ${alert.timestamp.toISOString()}</small></p>
-        `;
-
-        await this.transporter.sendMail({
-            from: this.config.emailConfig.auth.user,
-            to: this.config.emailConfig.recipients.join(', '),
-            subject: `[OpenMake LLM] ${alert.severity.toUpperCase()}: ${alert.title}`,
-            html
-        });
-
-        logger.info(`이메일 알림 발송: ${alert.title}`);
     }
 
     /**

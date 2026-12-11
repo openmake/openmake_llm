@@ -777,6 +777,7 @@
     "withRetryAfter": "{message}（約{seconds}秒後に再試行できます）",
     "disconnected": "_(サーバーとの接続が切れました。再接続中です。しばらくして再送信してください。)_",
     "resumeNone": "_(再開できる応答がありません。完了していれば会話履歴に保存されています。)_",
+    "streamSuperseded": "この応答は別のリクエストに置き換えられました。",
     "taskIdMissing": "タスク作成レスポンスに taskId がありません",
     "agentTaskStartFailed": "エージェントタスクを開始できませんでした: {message}",
     "debugRetained": "会話のエラー内容はデバッグのため約{hours}時間保管されます。"
@@ -3084,6 +3085,7 @@
     "reject": "拒否",
     "expiresIn": "{seconds}秒後に自動で拒否されます",
     "denied": "応答がなかったため拒否されました",
+    "expired": "この承認リクエストは期限切れか、すでに処理されています。",
     "waiting": "回答はこのツール実行の承認を待っています",
     "rejectReasonPlaceholder": "拒否の理由(任意)— 入力するとモデルに伝わります"
   },

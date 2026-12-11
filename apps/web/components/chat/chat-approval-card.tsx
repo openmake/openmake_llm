@@ -11,7 +11,7 @@ import { useTranslations } from "next-intl";
 import { Clock, ShieldCheck } from "lucide-react";
 import { Badge } from "@/components/ui/primitives";
 import { ApprovalArgsFull, summarizeApprovalArgs } from "@/components/approvals/approval-args";
-import { ApiClient } from "@/lib/api-client";
+import { ApiClient, ApiError } from "@/lib/api-client";
 import { useAppStore, type PendingChatApproval } from "@/lib/store";
 import { REJECT_REASON_MAX_CHARS } from "@/lib/constants/ui-limits";
 
@@ -20,6 +20,7 @@ const COUNTDOWN_TICK_MS = 1000;
 /** 인자 요약 길이 — 넘으면 전문 펼쳐 보기가 붙는다(에이전트 작업 인라인 승인과 같은 값). */
 const ARGS_SUMMARY_MAX_CHARS = 90;
 const MS_PER_SECOND = 1000;
+const APPROVAL_NOT_FOUND_STATUS = 404;
 
 /** 실행·삭제는 경고 톤 — 승인함(task-approvals)의 위험 배지와 같은 기준. */
 function riskTone(riskClass: PendingChatApproval["riskClass"]): "warn" | "neutral" {
@@ -67,8 +68,21 @@ export function ChatApprovalCards() {
       await ApiClient.post(`/api/chat/approvals/${encodeURIComponent(a.approvalId)}/${decision}`, reason ? { reason } : {});
     } catch (e) {
       // 늦게 온 실패 — 카드가 이미 사라졌으면(결정·스트림 종료·대화 전환) 버린다.
-      const stillPending = useAppStore.getState().pendingChatApprovals.some((x) => x.approvalId === a.approvalId);
+      const store = useAppStore.getState();
+      const stillPending = store.pendingChatApprovals.some((x) => x.approvalId === a.approvalId);
       if (!mountedRef.current || !stillPending) return;
+      if (e instanceof ApiError && e.status === APPROVAL_NOT_FOUND_STATUS) {
+        useAppStore.setState({ pendingChatApprovals: store.pendingChatApprovals.filter((x) => x.approvalId !== a.approvalId) });
+        const notice = { role: "system" as const, notice: true, content: t("expired") };
+        store.setChatHistory((history) => {
+          const last = history.at(-1);
+          // 이후 토큰과 종료 이벤트가 같은 답변을 갱신하도록 스트리밍 메시지는 마지막에 둔다.
+          return last?.role === "assistant" && last.streaming
+            ? [...history.slice(0, -1), notice, last]
+            : [...history, notice];
+        });
+        return;
+      }
       setInFlight((prev) => ({ ...prev, [a.approvalId]: false }));
       setErrors((prev) => ({
         ...prev,

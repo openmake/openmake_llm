@@ -80,6 +80,7 @@ describe('InFlightStreamRegistry', () => {
         jest.advanceTimersByTime(1);
         expect(ac.signal.aborted).toBe(true);
         expect(reg.attach('u:u1', fakeWs())).toBe(false);
+        expect(ws.sent).toEqual([]);
     });
 
     it('detach 중 끝난 스트림은 보관 시간 동안 늦은 재연결에도 스냅샷+done 을 준다', () => {
@@ -115,12 +116,89 @@ describe('InFlightStreamRegistry', () => {
         const reg = new InFlightStreamRegistry(1000, 500, 4096);
         const ws1 = fakeWs();
         const ac1 = new AbortController();
-        reg.open('u:u1', ws1, ac1);
+        const previous = reg.open('u:u1', ws1, ac1);
         reg.detach(ws1);
         const ws2 = fakeWs();
         reg.open('u:u1', ws2, new AbortController());
         expect(ac1.signal.aborted).toBe(true);
         expect(reg.size).toBe(1);
+        expect(ws1.sent).toEqual([]);
+        expect(reg.attach('u:u1', fakeWs(), { streamId: previous.streamId }, { exact: true })).toBe(false);
+    });
+
+    it('다른 소켓이 스트림을 대체하면 이전 소켓에 다음 순번으로 중단을 한 번 보낸다', () => {
+        const reg = new InFlightStreamRegistry();
+        const oldWs = fakeWs();
+        const newWs = fakeWs();
+        const ac = new AbortController();
+        const previous = reg.open('u:u1', oldWs, ac);
+        reg.send(previous, { type: 'chat_approval_pending', approvalId: 'approval-1' });
+
+        const next = reg.open('u:u1', newWs, new AbortController());
+        reg.close(previous);
+
+        expect(oldWs.sent).toEqual([
+            { type: 'chat_approval_pending', approvalId: 'approval-1', streamId: previous.streamId, seq: 1 },
+            { type: 'aborted', abortReason: 'superseded', streamId: previous.streamId, seq: 2 },
+        ]);
+        expect(ac.signal.aborted).toBe(true);
+        expect(previous.ws).toBeNull();
+        expect(reg.streamIdOf(newWs)).toBe(next.streamId);
+        expect(newWs.sent).toEqual([]);
+    });
+
+    it('송신 버퍼가 찬 이전 소켓에도 이어받을 수 없는 대체 알림은 한 번 보낸다', () => {
+        const reg = new InFlightStreamRegistry(1000, 500, 1024, 4, 8);
+        const ws = fakeWs();
+        Object.defineProperty(ws, 'bufferedAmount', { value: 9 });
+        const entry = reg.open('u:u1', ws, new AbortController());
+
+        reg.open('u:u1', fakeWs(), new AbortController());
+
+        expect(ws.sent).toEqual([{ type: 'aborted', abortReason: 'superseded', streamId: entry.streamId, seq: 1 }]);
+    });
+
+    it('이미 닫힌 소켓은 대체할 때 송신을 시도하지 않는다', () => {
+        const reg = new InFlightStreamRegistry();
+        const ws = fakeWs();
+        const send = jest.spyOn(ws, 'send');
+        const ac = new AbortController();
+        reg.open('u:u1', ws, ac);
+        Object.defineProperty(ws, 'readyState', { value: 3 });
+
+        reg.open('u:u1', fakeWs(), new AbortController());
+
+        expect(ac.signal.aborted).toBe(true);
+        expect(send).not.toHaveBeenCalled();
+    });
+
+    it('같은 소켓에서 새 요청을 열면 새 요청의 화면에 이전 중단을 보내지 않는다', () => {
+        const reg = new InFlightStreamRegistry();
+        const ws = fakeWs();
+        const ac = new AbortController();
+        reg.open('u:u1', ws, ac);
+
+        const next = reg.open('u:u1', ws, new AbortController());
+
+        expect(ac.signal.aborted).toBe(true);
+        expect(reg.streamIdOf(ws)).toBe(next.streamId);
+        expect(ws.sent).toEqual([]);
+    });
+
+    it('정상 종료와 이미 done을 보낸 스트림의 교체는 중단 이벤트를 더 보내지 않는다', () => {
+        const reg = new InFlightStreamRegistry();
+        const ws = fakeWs();
+        const ac = new AbortController();
+        const entry = reg.open('u:u1', ws, ac);
+        reg.send(entry, { type: 'done' });
+        reg.close(entry);
+
+        const completed = reg.open('u:u1', ws, ac);
+        reg.send(completed, { type: 'done' });
+        reg.open('u:u1', fakeWs(), new AbortController());
+
+        expect(ac.signal.aborted).toBe(false);
+        expect(ws.sent.map(plain)).toEqual([{ type: 'done' }, { type: 'done' }]);
     });
 
     it('명시적 abort 는 즉시 버린다', () => {
@@ -131,6 +209,7 @@ describe('InFlightStreamRegistry', () => {
         expect(reg.abortByWs(ws)).toBe(true);
         expect(ac.signal.aborted).toBe(true);
         expect(reg.size).toBe(0);
+        expect(ws.sent).toEqual([]);
     });
 
     it('토큰 전 조기 session_created 는 재부착 스냅샷에 남고, 명시 abort 뒤 새 소켓엔 이전 id 가 가지 않는다', () => {

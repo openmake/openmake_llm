@@ -6,15 +6,15 @@ import { applySettingsOverlay, getConfig, readSettingValue } from '../../config/
 import type { SystemSettingsRepository, SystemSettingRow } from '../../data/repositories/system-settings-repo';
 
 const reloadWebhookChannels = jest.fn();
+const reloadEmailChannel = jest.fn();
 jest.mock('../../monitoring/alerts', () => ({
-    getAlertSystem: () => ({ reloadWebhookChannels }),
+    getAlertSystem: () => ({ reloadWebhookChannels, reloadEmailChannel }),
 }));
 
-// 실 DB 접근 차단 — 서비스는 명시 주입 repo 만 쓰지만 default 경로의 getPool 을 막는다
+// 설정 이력 쿼리를 검사할 수 있게 실 DB 대신 모의 풀을 주입한다.
+const query = jest.fn().mockResolvedValue({ rows: [] });
 jest.mock('../../data/models/unified-database', () => ({
-    getPool: () => {
-        throw new Error('테스트에서 실 DB 접근 금지');
-    },
+    getPool: () => ({ query }),
 }));
 
 function makeRepo(rows: SystemSettingRow[]): jest.Mocked<SystemSettingsRepository> {
@@ -42,6 +42,7 @@ describe('loadAndApply', () => {
 
         expect(getConfig().googleCseId).toBe('db-cse-id');
         expect(reloadWebhookChannels).toHaveBeenCalled();
+        expect(reloadEmailChannel).toHaveBeenCalled();
     });
 
     it('레지스트리 외 키와 복호화 실패(value=null) 키는 제외한다', async () => {
@@ -89,6 +90,23 @@ describe('update / reset', () => {
         expect(deleted).toBe(true);
         expect(repo.deleteKey).toHaveBeenCalledWith('GOOGLE_CSE_ID');
         expect(repo.findAll).toHaveBeenCalled();
+    });
+
+    it('SMTP 비밀번호는 write-only 로 저장하고 변경·삭제 이력에 *** 만 기록한다', async () => {
+        const repo = makeRepo([row('SMTP_PASSWORD', 'fake-old-value', true)]);
+        const svc = new SystemSettingsService(repo);
+        await svc.loadAndApply();
+        expect(svc.describe().find((view) => view.key === 'SMTP_PASSWORD')).toEqual({
+            key: 'SMTP_PASSWORD', group: 'alerts', secret: true, requiresRestart: false, source: 'db', isSet: true,
+        });
+
+        await expect(svc.update({ SMTP_PASSWORD: 'fake-new-value' }, 'admin-1')).resolves.toEqual({ requiresRestart: [] });
+        expect(repo.upsert).toHaveBeenCalledWith('SMTP_PASSWORD', 'fake-new-value', true, 'admin-1');
+        await svc.reset('SMTP_PASSWORD', 'admin-1');
+
+        const insert = expect.stringContaining('INSERT INTO system_settings_history');
+        expect(query).toHaveBeenNthCalledWith(1, insert, ['SMTP_PASSWORD', '***', '***', 'admin-1']);
+        expect(query).toHaveBeenNthCalledWith(2, insert, ['SMTP_PASSWORD', '***', null, 'admin-1']);
     });
 });
 

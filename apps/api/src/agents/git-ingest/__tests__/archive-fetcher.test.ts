@@ -5,6 +5,13 @@ import { safeFetch } from '../../../security/ssrf-guard';
 jest.mock('../../../security/ssrf-guard', () => ({ safeFetch: jest.fn() }));
 
 const LIMITS = { maxArchiveBytes: 1024 * 1024, maxEntries: 100, maxTotalBytes: 5 * 1024 * 1024, timeoutMs: 5_000 };
+const ZIP_CENTRAL_SIGNATURE = Buffer.from([0x50, 0x4b, 0x01, 0x02]);
+const ZIP_CENTRAL_ORIGINAL_SIZE = 24;
+
+function setFirstZipEntryOriginalSize(zip: Uint8Array, size: number) {
+    const central = Buffer.from(zip).indexOf(ZIP_CENTRAL_SIGNATURE);
+    new DataView(zip.buffer, zip.byteOffset, zip.byteLength).setUint32(central + ZIP_CENTRAL_ORIGINAL_SIZE, size, true);
+}
 
 function mockZipResponse(files: Record<string, string>, contentLength?: number) {
     const zipped = zipSync(Object.fromEntries(Object.entries(files).map(([p, c]) => [p, strToU8(c)])));
@@ -108,10 +115,7 @@ describe('ArchiveFetcher', () => {
 
     it('풀기 전에 적힌 크기로 거른다 — 압축 폭탄을 메모리에 풀지 않는다', async () => {
         const zipped = zipSync({ 'plugin.json': strToU8('{}') });
-        const view = new DataView(zipped.buffer, zipped.byteOffset, zipped.byteLength);
-        // 중앙 디렉터리 엔트리(PK\x01\x02)의 원래 크기 자리
-        const central = Buffer.from(zipped).indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
-        view.setUint32(central + 24, LIMITS.maxTotalBytes + 1, true);
+        setFirstZipEntryOriginalSize(zipped, LIMITS.maxTotalBytes + 1);
         mockBody(zipped);
         await expect(new ArchiveFetcher('https://example.com/ext.zip', LIMITS).resolveRef('x', 'y', 'HEAD')).rejects.toThrow(/^ARCHIVE_TOO_LARGE: 해제 총 크기/);
     });
@@ -119,9 +123,15 @@ describe('ArchiveFetcher', () => {
     it('압축하지 않은 엔트리는 원래 크기를 작게 적어도 담긴 크기로 센다', async () => {
         // 버릴 엔트리라도 풀면 메모리를 쓴다
         const zipped = zipSync({ '../big.txt': [strToU8('x'.repeat(5000)), { level: 0 }], 'plugin.json': strToU8('{}') });
-        const central = Buffer.from(zipped).indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
-        new DataView(zipped.buffer, zipped.byteOffset, zipped.byteLength).setUint32(central + 24, 0, true);
+        setFirstZipEntryOriginalSize(zipped, 0);
         mockBody(zipped);
         await expect(new ArchiveFetcher('https://example.com/ext.zip', { ...LIMITS, maxTotalBytes: 4000 }).resolveRef('x', 'y', 'HEAD')).rejects.toThrow(/^ARCHIVE_TOO_LARGE: 해제 총 크기/);
+    });
+
+    it('DEFLATE 엔트리의 실제 해제 크기가 적힌 크기보다 크면 잘라서 설치하지 않는다', async () => {
+        const zipped = zipSync({ 'plugin.json': strToU8('{"name":"p"}') });
+        setFirstZipEntryOriginalSize(zipped, strToU8('{}').byteLength);
+        mockBody(zipped);
+        await expect(new ArchiveFetcher('https://example.com/ext.zip', LIMITS).resolveRef('x', 'y', 'HEAD')).rejects.toThrow(/^ARCHIVE_INVALID:/);
     });
 });
