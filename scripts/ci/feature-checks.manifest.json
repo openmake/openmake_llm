@@ -169,6 +169,7 @@
     "apps/api/src/config/addon-list-state.ts": ["apps/api/src/addon-host/__tests__/list-reflect-db-state.test.ts", "apps/api/src/addon-host/__tests__/routes.test.ts"]
   },
   "fixedTests": {
+    "apps/api/src/agents/git-ingest/zip-reader.ts": ["apps/api/src/agents/git-ingest/__tests__/archive-fetcher.test.ts"],
     "apps/api/src/config/csp-report.ts": ["apps/api/src/security/__tests__/csp-report.test.ts"],
     "apps/api/src/prompts/astryx-reference.generated.ts": ["apps/api/src/prompts/__tests__/design-system-guide.test.ts"],
     "apps/api/src/security/csp-report.ts": ["apps/api/src/security/__tests__/csp-report.test.ts"],
