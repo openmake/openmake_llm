@@ -1,17 +1,25 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
-import React, { act } from 'react';
+import React, { act, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { NextIntlClientProvider } from 'next-intl';
 import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
 import messages from '../../apps/web/messages/ko.json';
-import AgentTasksPage from '../../apps/web/app/(workspace)/agent-tasks/page';
+import { AgentTaskDetailScreen } from '../../apps/web/components/agent-tasks/task-detail-screen';
 
 const task = (id: string, status: string) => ({ id, goal: `${id} goal`, status, created_at: '2026-10-17T00:00:00Z' });
 
+// 상세는 쪽(/agent-tasks/<id>)이다 — router.push 를 받으면 그 작업 쪽으로 이동한 것처럼 다시 그린다(라우트 page 가 key={taskId} 로 새로 그리는 것과 같다).
+let navigate: (id: string) => void = () => {};
+function DetailRoute({ initial }: { initial: string }) {
+  const [id, setId] = useState(initial);
+  useEffect(() => { navigate = setId; }, []);
+  return <AgentTaskDetailScreen key={id} taskId={id} />;
+}
+
 test('forking from a checkpoint opens the new task without the parent task files or checkpoint pick', async () => {
-  const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/agent-tasks?task=parent' });
+  const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/agent-tasks/parent' });
   Object.assign(globalThis, {
     window: dom.window, self: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement,
     Event: dom.window.Event, CustomEvent: dom.window.CustomEvent,
@@ -37,7 +45,12 @@ test('forking from a checkpoint opens the new task without the parent task files
   };
   const pushed: string[] = [];
   const router = {
-    push: (href: string) => { pushed.push(href); }, replace: () => {}, refresh: () => {},
+    push: (href: string) => {
+      pushed.push(href);
+      const m = /^\/agent-tasks\/([^/?#]+)$/.exec(href);
+      if (m) navigate(decodeURIComponent(m[1]));
+    },
+    replace: () => {}, refresh: () => {},
     back: () => {}, forward: () => {}, prefetch: () => {},
   };
   const root = createRoot(document.getElementById('root')!);
@@ -46,7 +59,7 @@ test('forking from a checkpoint opens the new task without the parent task files
     await act(async () => {
       root.render(
         <AppRouterContext.Provider value={router}>
-          <NextIntlClientProvider locale="ko" messages={messages} timeZone="Asia/Seoul"><AgentTasksPage /></NextIntlClientProvider>
+          <NextIntlClientProvider locale="ko" messages={messages} timeZone="Asia/Seoul"><DetailRoute initial="parent" /></NextIntlClientProvider>
         </AppRouterContext.Provider>,
       );
     });
@@ -63,7 +76,7 @@ test('forking from a checkpoint opens the new task without the parent task files
     await act(async () => go.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })));
     await flush();
     assert.deepEqual(alerts, []);
-    assert.deepEqual(pushed, ['/agent-tasks?task=child']);
+    assert.deepEqual(pushed, ['/agent-tasks/child']);
     assert.match(document.body.textContent!, /child goal/, 'new task detail must be open');
     assert.doesNotMatch(document.body.textContent!, /parent-only\.txt/, 'parent files must not carry over to the new task');
     const childSelect = document.querySelector<HTMLSelectElement>(`select[aria-label="${messages.agentTasks.fork.pick}"]`)!;

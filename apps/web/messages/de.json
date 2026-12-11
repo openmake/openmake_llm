@@ -81,6 +81,35 @@
       "yesterday": "Gestern",
       "previous7Days": "Letzte 7 Tage",
       "older": "Älter"
+    },
+    "rowMenu": {
+      "label": "Optionen für {title}",
+      "rename": "Umbenennen",
+      "renameLabel": "Chatname",
+      "renameFailed": "Der Chat konnte nicht umbenannt werden.",
+      "moveToFolder": "In Ordner verschieben",
+      "noFolders": "Noch keine Ordner — mit + bei „Ordner“ anlegen",
+      "currentFolder": "Aktueller Ordner",
+      "removeFromFolder": "Aus Ordner entfernen",
+      "moveFailed": "Der Chat konnte nicht verschoben werden.",
+      "moved": "In {folder} verschoben",
+      "unfiled": "Aus dem Ordner entfernt"
+    },
+    "folders": {
+      "heading": "Ordner",
+      "create": "Neuer Ordner",
+      "namePlaceholder": "Ordnername",
+      "createFailed": "Der Ordner konnte nicht erstellt werden.",
+      "empty": "Noch keine Ordner",
+      "emptyFolder": "Keine Chats in diesem Ordner",
+      "loading": "Wird geladen …",
+      "loadFailed": "Chats konnten nicht geladen werden",
+      "more": "{count} weitere"
+    },
+    "usage": {
+      "weekly": "Nutzung diese Woche",
+      "hourly": "Nutzung diese Stunde",
+      "aria": "{label} {pct} % — Nutzung öffnen"
     }
   },
   "requestFailure": {
@@ -239,7 +268,8 @@
       "roleAdmin": "Admin",
       "roleMember": "Mitglied"
     },
-    "saveFailed": "Geänderte Einstellungen konnten nicht gespeichert werden."
+    "saveFailed": "Geänderte Einstellungen konnten nicht gespeichert werden.",
+    "usageLink": "Nutzung"
   },
   "apiAccess": {
     "title": "OpenMake-API-Schlüssel",
@@ -306,7 +336,7 @@
     "dropToAttach": "Dateien hier ablegen, um sie anzuhängen",
     "modeHeading": "Modi",
     "modeSelect": "Modus auswählen",
-    "toolsButton": "Tools",
+    "toolsButton": "Modi",
     "toggleOff": "{label} ausschalten",
     "removeAttachment": "{name} entfernen",
     "attachTruncated": "{name} (teilweise angehängt, Länge überschritten)",
@@ -383,7 +413,15 @@
       "remove": "Aus der Warteschlange entfernen",
       "add": "Zur Warteschlange hinzufügen",
       "full": "Warteschlange ist voll (max. {max})"
-    }
+    },
+    "modeHint": {
+      "thinking": "Denkt vor der Antwort Schritt für Schritt nach",
+      "agent": "Mehrstufige Aufgaben abgeben · Freigabeart wählen",
+      "debate": "Mehrere Modelle tauschen Standpunkte aus",
+      "report": "Liest viele Quellen und fasst sie in einem Bericht zusammen"
+    },
+    "interceptHeading": "Modi, die diesen Chat übernehmen",
+    "modelChipLabel": "Modell: {model} — Standardmodell ändern"
   },
   "chat": {
     "approvals": {
@@ -508,11 +546,24 @@
       "running": "{tool} wird ausgeführt"
     },
     "emptyState": {
-      "title": "Wie kann ich Ihnen helfen?",
+      "title": "Womit <grad>fangen wir an?</grad>",
       "description": "Multi-Modell-Orchestrierung · MCP-Tools · Deep Research · autonome Agents. Geben Sie unten Ihre Frage ein oder drücken Sie <slash>/</slash>, um einen Skill aufzurufen.",
       "languageHint": "Fragen Sie in jeder Sprache — Sie erhalten die Antwort in dieser Sprache.",
-      "compareCta": "Im Vergleichsmodus starten",
-      "compareHint": "Stellen Sie zwei Modellen dieselbe Frage und vergleichen Sie ihre Antworten nebeneinander."
+      "compareCta": "Modelle vergleichen",
+      "compareHint": "Stellen Sie zwei Modellen dieselbe Frage und vergleichen Sie ihre Antworten nebeneinander.",
+      "greeting": {
+        "morning": "Guten Morgen",
+        "afternoon": "Guten Tag",
+        "evening": "Guten Abend",
+        "night": "Hallo"
+      },
+      "greetingNamed": "{greeting}, {name}",
+      "recent": {
+        "heading": "Weitermachen",
+        "viewAll": "Alle anzeigen",
+        "kind": "Chat",
+        "meta": "Chat · {time}"
+      }
     },
     "structured": {
       "confidence": {
@@ -800,7 +851,15 @@
       "tagsLabel": "Tags",
       "tagsPlaceholder": "z. B. arbeit, recherche",
       "tagsHelp": "Mit Kommas trennen. Wird kleingeschrieben gespeichert, höchstens 8.",
-      "folderBadge": "Ordner"
+      "folderBadge": "Ordner",
+      "railFolders": "Chat-Ordner"
+    },
+    "clearSearch": "Suche löschen",
+    "kind": {
+      "label": "Art",
+      "all": "Alle",
+      "chat": "Chats",
+      "task": "Agent-Aufgaben"
     }
   },
   "chatSocket": {
@@ -1256,7 +1315,47 @@
     "chainSegment": "Fortgesetztes Segment {index}/{count}",
     "chainRoot": "Langläufer ({count} Segmente)",
     "chainContinuedTag": "Im nächsten Segment fortgesetzt",
-    "chainBudget": "Kettenverbrauch {usedMinutes} Min. · {usedTokens} Tokens · {segments}/{maxSegments} Segmente"
+    "chainBudget": "Kettenverbrauch {usedMinutes} Min. · {usedTokens} Tokens · {segments}/{maxSegments} Segmente",
+    "page": {
+      "title": "Agentenaufgaben",
+      "breadcrumb": "Navigationspfad",
+      "backToList": "Zur Aufgabenliste",
+      "statusTurn": "{status} · Runde {turn}",
+      "executorSandbox": "Server-Sandbox",
+      "planTitle": "Plan",
+      "planCount": "{completed} / {total} erledigt",
+      "logTitle": "Ausführungsprotokoll",
+      "stepCount": "{count}",
+      "planList": "Planschritte",
+      "nodeStatus": {
+        "not_started": "Nicht begonnen",
+        "in_progress": "In Bearbeitung",
+        "completed": "Erledigt",
+        "blocked": "Blockiert"
+      },
+      "doneWhen": "Erledigt, wenn: {text}",
+      "stepLog": "Ausführungsprotokoll ({count})",
+      "unplannedLog": "Außerhalb des Plans ({count})",
+      "lastActivity": "Zuletzt · {name}",
+      "waitingApproval": "Wartet auf Freigabe",
+      "approvalTitle": "Werkzeugausführung braucht Freigabe",
+      "approvalMore": "In Freigaben öffnen",
+      "outputsCount": "Ergebnisse {count}",
+      "tabsLabel": "Ansichten der Agentenaufgaben",
+      "tab": {
+        "tasks": "Aufgaben",
+        "schedules": "Zeitpläne",
+        "templates": "Vorlagen",
+        "triggers": "Trigger"
+      },
+      "filterLabel": "Nach Status filtern",
+      "filter": {
+        "all": "Alle",
+        "active": "Aktiv",
+        "done": "Beendet"
+      },
+      "emptyFiltered": "Keine Aufgaben mit diesem Status."
+    }
   },
   "customAgents": {
     "pageTitle": "Benutzerdefinierte Agenten",
@@ -1639,7 +1738,13 @@
       "activeUsers": "Aktive Nutzer",
       "todayRequests": "Anfragen heute",
       "systemStatus": "Systemstatus",
-      "viewSystem": "Status ansehen"
+      "viewSystem": "Status ansehen",
+      "activeSub": "{count} aktiv",
+      "ttftP95": "Erstes Token p95",
+      "secondsValue": "{value} s",
+      "errorRate": "Chat-Fehlerquote",
+      "windowDays": "Letzte {days} Tage",
+      "belowTarget": "Unter Ziel"
     },
     "col": {
       "id": "ID",
@@ -1657,6 +1762,13 @@
       "denied": "Admin-Zugriff erforderlich",
       "deniedDescription": "Nur Administratorkonten können diese Seite anzeigen.",
       "home": "Zurück zum Chat"
+    },
+    "charts": {
+      "dailyMessages": "Nachrichten pro Tag",
+      "modelShare": "Antworten nach Modell",
+      "lastDays": "Letzte {days} Tage",
+      "total": "Summe {count}",
+      "dailyAria": "Balkendiagramm der Nachrichten pro Tag der letzten {days} Tage, Summe {total}"
     }
   },
   "adminAnalytics": {
@@ -2541,7 +2653,8 @@
     "itemMissing": "Dieser Eintrag wurde nicht gefunden.",
     "noMatches": "Keine Einträge entsprechen Ihrer Suche.",
     "pluginCatalog": "Plugin-Kataloge",
-    "createSkill": "Skill erstellen"
+    "createSkill": "Skill erstellen",
+    "description": "Plugins, Skills und MCP-Server installieren und verwalten."
   },
   "extensions": {
     "title": "Erweiterungen",
@@ -2696,7 +2809,8 @@
       "requiredHint": "Von deiner Organisation vorgeschrieben — kann nicht entfernt werden",
       "defaultOnHint": "Von deiner Organisation automatisch installiert — wird nach dem Entfernen nicht erneut installiert",
       "removeLocked": "Von der Organisation vorgeschriebene Erweiterungen können nicht entfernt werden"
-    }
+    },
+    "rowMenuAria": "Weitere Aktionen für {name}"
   },
   "install": {
     "title": "Installieren",

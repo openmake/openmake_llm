@@ -5,10 +5,8 @@ import { WEB_CHAT_MODES } from "@/addons/registry";
 import type { SearchSourceRef } from "@openmake/shared-types";
 import { isolationLabel } from "@/lib/agent-task-isolation";
 import { IsolationBadge } from "@/components/agent-tasks/isolation-badge";
-import Image from "next/image";
-import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { MessagesSquare, Telescope, Brain, Sparkles, FileCode2, LoaderCircle, Pause, CircleCheck, CircleX, Download, FileText, ShieldCheck, ThumbsUp, ThumbsDown, Wrench, Pencil, AlertTriangle, Languages, Copy, Check, RefreshCw, Columns2, Workflow, Circle, GitBranch, ArrowDown, Hand } from "lucide-react";
+import { FileCode2, LoaderCircle, Pause, CircleCheck, CircleX, Download, FileText, ShieldCheck, ThumbsUp, ThumbsDown, Wrench, Pencil, AlertTriangle, Copy, Check, RefreshCw, Workflow, Circle, GitBranch, ArrowDown, Hand } from "lucide-react";
 import { SteeringInput } from "@/components/chat/steering-input";
 import { DiffView } from "@/components/chat/diff-view";
 import { AutoDelegationNotice } from "@/components/chat/auto-delegation-notice";
@@ -31,6 +29,7 @@ import { metaSeconds } from "@/lib/turn-summary";
 import { UserMessageImages, bubbleImages } from "./user-message-images";
 import { inlineImages } from "@/lib/chat-history-wire";
 import { ToolCallCards } from "./tool-call-cards";
+import { EmptyHero } from "./empty-hero";
 import { ChatApprovalCards } from "./chat-approval-card";
 import { McpResourceCard, decodeMcpResources } from "@/components/chat/mcp-resource-card";
 import { cn } from "@/lib/utils";
@@ -427,13 +426,6 @@ function interruptedKind(m: { role: string; notice?: boolean; noticeKind?: "erro
   return m?.role === "system" && m.notice && m.noticeKind ? m.noticeKind : null;
 }
 
-const QUICK_STARTS = [
-  { icon: MessagesSquare, id: "summarize" },
-  { icon: Telescope, id: "research" },
-  { icon: Brain, id: "analyze" },
-  { icon: Sparkles, id: "brainstorm" },
-] as const;
-
 /** 에이전트 작업 인라인 카드 — 상태별 벡터 아이콘 + 진행바 + 결과/아티팩트/산출물 + 승인 (이모지 없음). */
 type TaskTone = "run" | "pause" | "ok" | "fail";
 const TASK_STATUS: Record<string, { Icon: typeof Pause; spin: boolean; tone: TaskTone; badgeKey: string }> = {
@@ -827,10 +819,8 @@ function fallbackReasonKey(code?: string): string | null {
 export function MessageList() {
   const t = useTranslations("chat");
   const chatHistory = useAppStore((s) => s.chatHistory);
-  const setInputDraft = useAppStore((s) => s.setInputDraft);
   const isGenerating = useAppStore((s) => s.isGenerating);
   const requestResend = useAppStore((s) => s.requestResend);
-  const isGuest = useAppStore((s) => !s.auth.currentUser);
   const activeAgent = useAppStore((s) => s.activeAgent);
   const activeSkills = useAppStore((s) => s.activeSkills);
   const modeProgress = useAppStore((s) => s.modeProgress);
@@ -971,61 +961,8 @@ export function MessageList() {
     };
   };
 
-  if (chatHistory.length === 0) {
-    return (
-      <div className="flex h-full flex-col items-center justify-center px-6 text-center">
-        <Image
-          src="/logo.svg"
-          alt="OpenMake"
-          width={56}
-          height={56}
-          className="h-14 w-14 rounded-2xl object-contain"
-        />
-        <h2 className="mt-5 text-2xl font-bold text-fg">{t("emptyState.title")}</h2>
-        <p className="mt-2 max-w-md text-sm text-muted">
-          {t.rich("emptyState.description", {
-            slash: (chunks) => <span className="font-mono text-accent">{chunks}</span>,
-          })}
-        </p>
-        {/* 게스트 다국어 안내 — UI 언어가 Accept-Language 자동 감지라 방문자 언어로 렌더되어
-            "이 언어로 물으면 이 언어로 답한다"를 그 자체로 보여준다(백엔드 language-policy 실동작). */}
-        {isGuest && (
-          <p className="mt-3 flex items-center gap-1.5 text-xs text-faint">
-            <Languages className="h-3.5 w-3.5 shrink-0" aria-hidden />
-            {t("emptyState.languageHint")}
-          </p>
-        )}
-
-        <div data-testid="quick-starts" className="mt-7 grid w-full max-w-md grid-cols-2 gap-2.5">
-          {QUICK_STARTS.map((q) => (
-            <button
-              key={q.id}
-              onClick={() => setInputDraft(t(`quickStarts.${q.id}.prompt`))}
-              className="flex items-start gap-2.5 rounded-xl border border-border bg-surface px-3.5 py-3 text-left text-sm font-medium text-fg transition hover:border-border-strong hover:bg-surface-2"
-            >
-              <q.icon className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden />
-              <span className="min-w-0 break-words">
-                <span className="block">{t(`quickStarts.${q.id}.label`)}</span>
-                <span className="mt-1 block text-xs font-normal leading-relaxed text-muted">{t(`quickStarts.${q.id}.description`)}</span>
-              </span>
-            </button>
-          ))}
-        </div>
-
-        {/* 비교 모드 진입 — "처음 시작할 때" 고르는 선택지라 빈 화면에만 둔다(대화 중엔 안 보임). */}
-        <div className="mt-5 flex flex-col items-center gap-1">
-          <Link
-            href="/compare"
-            className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-muted transition hover:bg-surface-2 hover:text-fg"
-          >
-            <Columns2 className="h-4 w-4 shrink-0 text-accent" aria-hidden />
-            {t("emptyState.compareCta")}
-          </Link>
-          <p className="max-w-xs text-xs text-faint">{t("emptyState.compareHint")}</p>
-        </div>
-      </div>
-    );
-  }
+  // 빈 화면(인사·빠른 시작)은 EmptyHero — 입력창과 함께 채팅 무대(ChatStage)가 배치한다
+  if (chatHistory.length === 0) return <EmptyHero />;
 
   return (
     <div className="mx-auto w-full max-w-3xl space-y-6 px-4 py-6" aria-busy={isGenerating}>

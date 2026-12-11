@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/primitives";
+import { Card } from "@astryxdesign/core/Card";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
 import { matchesExtensionSearch } from "@/lib/extensions-workspace";
@@ -50,44 +50,42 @@ export function ExtensionsSection({ view, source, query, itemId, refreshKey, onR
   if (view === "create") return <MarketplacePublishSection onPublishedAction={onRefresh} />;
 
   return (
-    <Card>
-      <CardHeader><CardTitle>{t(view === "installed" ? "plugin" : "pluginCatalog")}</CardTitle></CardHeader>
-      <CardContent className="space-y-4">
-        {loadState === "error" ? (
-          <p role="alert" className="text-sm text-danger">
-            {t("loadFailed")}{" "}
-            <button type="button" className="underline" onClick={() => void load()}>{t("retry")}</button>
-          </p>
-        ) : view === "installed" ? (
-          <InstalledExtensions
-            extensions={extensions}
-            loading={loadState === "loading"}
-            query={query}
-            selectedId={itemId}
-            refreshKey={refreshKey}
-            onSelect={onSelectItem}
-            onExtensions={setExtensions}
-            onInstall={onInstall}
-          />
-        ) : loadState === "loading" ? (
-          <p role="status" className="text-sm text-muted">{t("loading")}</p>
-        ) : (
-          <>
-            {source !== "curated" && (
-              <SharedExtensions gallery={gallery.filter((entry) => matchesExtensionSearch(query, entry.name, entry.description, entry.source_url))} onInstall={onInstall} />
-            )}
-            {source !== "shared" && (
-              <CatalogBrowser
-                catalog={catalog}
-                onCatalog={setCatalog}
-                onReload={() => void load()}
-                onInstall={onInstall}
-                query={query}
-              />
-            )}
-          </>
-        )}
-      </CardContent>
-    </Card>
+    <section className="space-y-3">
+      <h2 className="font-display text-[17px] font-semibold tracking-[-0.015em] text-fg">{t(view === "installed" ? "plugin" : "pluginCatalog")}</h2>
+      {loadState === "error" ? (
+        <p role="alert" className="text-sm text-danger">
+          {t("loadFailed")}{" "}
+          <button type="button" className="underline" onClick={() => void load()}>{t("retry")}</button>
+        </p>
+      ) : view === "installed" ? (
+        <InstalledExtensions
+          extensions={extensions}
+          loading={loadState === "loading"}
+          query={query}
+          selectedId={itemId}
+          refreshKey={refreshKey}
+          onSelect={onSelectItem}
+          onExtensions={setExtensions}
+          onInstall={onInstall}
+        />
+      ) : loadState === "loading" ? (
+        <p role="status" className="text-sm text-muted">{t("loading")}</p>
+      ) : (
+        <Card padding={4} className="space-y-4">
+          {source !== "curated" && (
+            <SharedExtensions gallery={gallery.filter((entry) => matchesExtensionSearch(query, entry.name, entry.description, entry.source_url))} onInstall={onInstall} />
+          )}
+          {source !== "shared" && (
+            <CatalogBrowser
+              catalog={catalog}
+              onCatalog={setCatalog}
+              onReload={() => void load()}
+              onInstall={onInstall}
+              query={query}
+            />
+          )}
+        </Card>
+      )}
+    </section>
   );
 }

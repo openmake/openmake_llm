@@ -81,6 +81,35 @@
       "yesterday": "어제",
       "previous7Days": "지난 7일",
       "older": "이전"
+    },
+    "rowMenu": {
+      "label": "{title} 대화 메뉴",
+      "rename": "이름 바꾸기",
+      "renameLabel": "대화 이름",
+      "renameFailed": "대화 이름을 바꾸지 못했습니다.",
+      "moveToFolder": "폴더로 옮기기",
+      "noFolders": "폴더가 없습니다 — 폴더 묶음의 +로 만드세요",
+      "currentFolder": "지금 폴더",
+      "removeFromFolder": "폴더에서 빼기",
+      "moveFailed": "대화를 폴더로 옮기지 못했습니다.",
+      "moved": "{folder} 폴더로 옮겼습니다",
+      "unfiled": "폴더에서 뺐습니다"
+    },
+    "folders": {
+      "heading": "폴더",
+      "create": "새 폴더",
+      "namePlaceholder": "폴더 이름",
+      "createFailed": "폴더를 만들지 못했습니다.",
+      "empty": "폴더가 없습니다",
+      "emptyFolder": "이 폴더에 대화가 없습니다",
+      "loading": "불러오는 중…",
+      "loadFailed": "대화를 불러오지 못했습니다",
+      "more": "{count}개 더 보기"
+    },
+    "usage": {
+      "weekly": "이번 주 사용량",
+      "hourly": "이번 시간 사용량",
+      "aria": "{label} {pct}% — 사용량 보기"
     }
   },
   "requestFailure": {
@@ -239,7 +268,8 @@
       "roleAdmin": "관리자",
       "roleMember": "멤버"
     },
-    "saveFailed": "변경한 설정을 저장하지 못했습니다."
+    "saveFailed": "변경한 설정을 저장하지 못했습니다.",
+    "usageLink": "사용량"
   },
   "apiAccess": {
     "title": "OpenMake API 키",
@@ -306,7 +336,7 @@
     "dropToAttach": "여기에 파일을 놓아 첨부",
     "modeHeading": "모드",
     "modeSelect": "모드 선택",
-    "toolsButton": "도구",
+    "toolsButton": "모드",
     "toggleOff": "{label} 끄기",
     "removeAttachment": "{name} 첨부 제거",
     "attachTruncated": "{name} (길이 초과로 일부만 첨부)",
@@ -383,7 +413,15 @@
       "remove": "대기열에서 빼기",
       "add": "대기열에 추가",
       "full": "대기열이 가득 찼습니다(최대 {max}개)"
-    }
+    },
+    "modeHint": {
+      "thinking": "답하기 전에 단계별로 생각해요",
+      "agent": "여러 단계 작업을 맡겨요 · 승인 방식 선택",
+      "debate": "여러 모델이 의견을 나눠요",
+      "report": "여러 출처를 읽고 보고서로 정리해요"
+    },
+    "interceptHeading": "이 대화를 가로채는 모드",
+    "modelChipLabel": "모델: {model} — 기본 모델 바꾸기"
   },
   "chat": {
     "approvals": {
@@ -508,11 +546,24 @@
       "running": "{tool} 실행 중"
     },
     "emptyState": {
-      "title": "무엇을 도와드릴까요?",
+      "title": "무엇부터 <grad>시작할까요?</grad>",
       "description": "멀티모델 오케스트레이션 · MCP 도구 · 딥 리서치 · 자율 에이전트. 아래에 질문을 입력하거나 <slash>/</slash> 로 스킬을 호출하세요.",
       "languageHint": "어떤 언어로 질문해도 같은 언어로 답변합니다.",
-      "compareCta": "모델 비교 모드로 시작",
-      "compareHint": "두 모델에게 같은 질문을 던지고 답변을 나란히 비교해 보세요."
+      "compareCta": "모델 비교",
+      "compareHint": "두 모델에게 같은 질문을 던지고 답변을 나란히 비교해 보세요.",
+      "greeting": {
+        "morning": "좋은 아침이에요",
+        "afternoon": "좋은 오후예요",
+        "evening": "좋은 저녁이에요",
+        "night": "늦은 밤이에요"
+      },
+      "greetingNamed": "{greeting}, {name}님",
+      "recent": {
+        "heading": "이어서 하기",
+        "viewAll": "모두 보기",
+        "kind": "대화",
+        "meta": "대화 · {time}"
+      }
     },
     "structured": {
       "confidence": {
@@ -800,7 +851,15 @@
       "tagsLabel": "태그",
       "tagsPlaceholder": "예: 업무, 리서치",
       "tagsHelp": "쉼표로 구분합니다. 소문자로 저장되고 최대 8개입니다.",
-      "folderBadge": "폴더"
+      "folderBadge": "폴더",
+      "railFolders": "대화 폴더"
+    },
+    "clearSearch": "검색어 지우기",
+    "kind": {
+      "label": "종류",
+      "all": "전체",
+      "chat": "대화",
+      "task": "에이전트 작업"
     }
   },
   "chatSocket": {
@@ -1256,7 +1315,47 @@
     "chainSegment": "이어진 작업 {index}/{count}",
     "chainRoot": "장기 실행 (세그먼트 {count}개)",
     "chainContinuedTag": "다음 세그먼트로 이어짐",
-    "chainBudget": "체인 사용량 {usedMinutes}분 · {usedTokens} 토큰 · {segments}/{maxSegments} 세그먼트"
+    "chainBudget": "체인 사용량 {usedMinutes}분 · {usedTokens} 토큰 · {segments}/{maxSegments} 세그먼트",
+    "page": {
+      "title": "에이전트 작업",
+      "breadcrumb": "이동 경로",
+      "backToList": "작업 목록으로",
+      "statusTurn": "{status} · 턴 {turn}",
+      "executorSandbox": "서버 샌드박스",
+      "planTitle": "계획",
+      "planCount": "{completed} / {total} 완료",
+      "logTitle": "실행 기록",
+      "stepCount": "{count}개",
+      "planList": "계획 단계",
+      "nodeStatus": {
+        "not_started": "시작 전",
+        "in_progress": "진행 중",
+        "completed": "완료",
+        "blocked": "막힘"
+      },
+      "doneWhen": "완료 기준: {text}",
+      "stepLog": "실행 기록 {count}개",
+      "unplannedLog": "계획 밖 실행 기록 {count}개",
+      "lastActivity": "최근 활동 · {name}",
+      "waitingApproval": "승인을 기다리는 중",
+      "approvalTitle": "도구 실행 승인 필요",
+      "approvalMore": "승인함에서 보기",
+      "outputsCount": "산출물 {count}",
+      "tabsLabel": "에이전트 작업 보기",
+      "tab": {
+        "tasks": "작업",
+        "schedules": "예약",
+        "templates": "템플릿",
+        "triggers": "트리거"
+      },
+      "filterLabel": "상태로 거르기",
+      "filter": {
+        "all": "전체",
+        "active": "진행 중",
+        "done": "끝남"
+      },
+      "emptyFiltered": "이 상태의 작업이 없습니다."
+    }
   },
   "customAgents": {
     "pageTitle": "커스텀 에이전트",
@@ -1639,7 +1738,13 @@
       "activeUsers": "활성 사용자",
       "todayRequests": "오늘 요청",
       "systemStatus": "시스템 상태",
-      "viewSystem": "상태 보기"
+      "viewSystem": "상태 보기",
+      "activeSub": "활성 {count}명",
+      "ttftP95": "첫 토큰 p95",
+      "secondsValue": "{value}초",
+      "errorRate": "채팅 오류율",
+      "windowDays": "최근 {days}일",
+      "belowTarget": "목표 미달"
     },
     "col": {
       "id": "ID",
@@ -1657,6 +1762,13 @@
       "denied": "관리자 권한이 필요합니다",
       "deniedDescription": "이 페이지는 관리자 계정만 볼 수 있습니다.",
       "home": "채팅으로 돌아가기"
+    },
+    "charts": {
+      "dailyMessages": "일별 메시지",
+      "modelShare": "모델별 응답",
+      "lastDays": "최근 {days}일",
+      "total": "합계 {count}",
+      "dailyAria": "최근 {days}일 일별 메시지 막대 그래프, 합계 {total}"
     }
   },
   "adminAnalytics": {
@@ -2541,7 +2653,8 @@
     "itemMissing": "이 항목을 찾을 수 없습니다.",
     "noMatches": "검색 조건에 맞는 항목이 없습니다.",
     "pluginCatalog": "플러그인 카탈로그",
-    "createSkill": "스킬 만들기"
+    "createSkill": "스킬 만들기",
+    "description": "플러그인 · 스킬 · MCP 서버를 설치하고 관리합니다."
   },
   "extensions": {
     "title": "확장 관리",
@@ -2696,7 +2809,8 @@
       "requiredHint": "조직이 필수로 배포했습니다 — 지울 수 없습니다",
       "defaultOnHint": "조직이 자동 설치했습니다 — 지우면 다시 설치하지 않습니다",
       "removeLocked": "조직이 필수로 배포한 확장은 지울 수 없습니다"
-    }
+    },
+    "rowMenuAria": "{name} 작업 더 보기"
   },
   "install": {
     "title": "설치",

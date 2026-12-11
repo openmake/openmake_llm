@@ -2,7 +2,6 @@ import {
   ClipboardCheck,
   Bot,
   LayoutGrid,
-  MessageSquare,
   Package,
   Shield,
   Sparkles,
@@ -32,9 +31,10 @@ interface NavItem {
  * - 히스토리(/history): 최근 대화 하단 "모두 보기" 링크로 이동
  * - 설정·사용량·개발자: 사이드바 하단 프로필 메뉴로 이동
  * - 관리자 계열(/admin/*): 단일 '관리자' 항목 + AdminTabs 허브 탭
+ * - 채팅(/): 사이드바 맨 위 "새 대화" 행과 로고가 맡는다 — 같은 곳을 가리키는 메뉴 줄을 두지 않는다
+ *   (시안 v2 04, 2026-12-11. `nav.items.chat` 문구는 채팅 화면이 계속 쓴다)
  */
 const NAV_ITEMS: NavItem[] = [
-  { labelKey: "items.chat", href: "/", icon: MessageSquare, minRole: "guest" },
   { labelKey: "items.agentTasks", href: "/agent-tasks", icon: Sparkles },
   { labelKey: "items.customAgents", href: "/custom-agents", icon: Bot },
   { labelKey: "items.extensions", href: EXTENSIONS_PATH, icon: Package },

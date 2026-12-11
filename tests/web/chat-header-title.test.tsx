@@ -24,6 +24,7 @@ import { openChatSession } from '../../apps/web/lib/open-chat-session';
 import { useAppStore } from '../../apps/web/lib/store';
 import ko from '../../apps/web/messages/ko.json';
 import { fail, mount, ok, type Call, type Routes } from './install-harness';
+import { chooseRowMenuItem } from './sidebar-test-helpers';
 
 const NEW_CHAT = ko.sidebar.newChat;
 const LONG = Array.from({ length: 12 }, (_, i) => `아주 긴 대화 제목 ${i + 1}`).join(' ');
@@ -102,8 +103,8 @@ test('"새 대화"를 누르거나 연 대화를 지우면 "새 대화"로, 다�
     { id: 's2', title: '두 번째 대화' },
   ]);
   v.window.confirm = () => true;
-  const deleteButton = (title: string) =>
-    row(title).closest('li')!.querySelector<HTMLButtonElement>(`button[aria-label="${ko.sidebar.deleteChat}"]`)!;
+  // 시안 v2 04 부터 삭제는 행의 ⋯ 메뉴 항목이다(휴지통 단추 대신)
+  const deleteFromSidebar = (title: string) => chooseRowMenuItem(v, title, ko.sidebar.deleteChat);
   try {
     await v.until(() => !!row('첫 번째 대화'), '사이드바 최근 대화');
     await v.click(row('첫 번째 대화'));
@@ -117,12 +118,12 @@ test('"새 대화"를 누르거나 연 대화를 지우면 "새 대화"로, 다�
     await waitHeading('두 번째 대화');
 
     server.rows = [{ id: 's2', title: '두 번째 대화' }];
-    await v.click(deleteButton('첫 번째 대화'));
+    await deleteFromSidebar('첫 번째 대화');
     await v.until(() => !row('첫 번째 대화'), '지운 대화가 목록에서 빠짐');
     assert.equal(heading().textContent, '두 번째 대화', '보고 있지 않은 대화를 지워도 헤더는 그대로');
 
     server.rows = [];
-    await v.click(deleteButton('두 번째 대화'));
+    await deleteFromSidebar('두 번째 대화');
     await waitHeading(NEW_CHAT);
     assert.equal(useAppStore.getState().currentSessionId, null);
   } finally {

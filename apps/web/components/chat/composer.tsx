@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowUp,
@@ -9,6 +9,7 @@ import {
   Brain,
   SlidersHorizontal,
   Check,
+  ChevronDown,
   Paperclip,
   Scissors,
   X,
@@ -36,6 +37,7 @@ import { uuid } from "@/lib/local-id";
 import { groupBridgeDevicesByHost } from "@/lib/bridge-devices";
 import { CHAT_MAX_IMAGES } from "@/lib/chat-history-wire";
 import { isOutside } from "@/lib/outside-pointer";
+import { ModeMenu, ModeSegmented, type ModeToggle } from "@/components/chat/composer-mode-menu";
 
 // 슬래시 스킬 호출: "/" + 공백없는 단일 토큰일 때만 드롭다운 표시.
 const SLASH_PATTERN = /^\/(\S*)$/;
@@ -61,6 +63,10 @@ const EXTRACT_EXTS = ["pdf", "docx", "xlsx", "pptx", "odt", "odp", "ods", "rtf",
 // 처리한다(텍스트로 읽으면 깨진 바이너리가 content 로 가는 같은 조용한 실패). 서버 STT 상한 25MB.
 const MEDIA_EXTS = ["mp3", "wav", "m4a", "ogg", "opus", "flac", "webm", "mp4"];
 const BINARY_EXTS = [...EXTRACT_EXTS, ...MEDIA_EXTS];
+
+// 모델 칩이 여는 곳 — 지금의 모델 선택 방식(설정 → 모델 & 응답 → 기본 모델). 저장된 기본 모델의 의미는 그대로다.
+const MODEL_SETTINGS_HREF = "/settings?tab=model";
+const CHAT_STYLES = ["concise", "default", "verbose"] as const;
 
 const extOf = (name: string): string => {
   const i = name.lastIndexOf(".");
@@ -112,10 +118,22 @@ export function Composer() {
   const [images, setImages] = useState<{ id: string; name: string; dataUrl: string }[]>([]);
   // 드래그앤드롭 오버레이 표시 상태
   const [dragging, setDragging] = useState(false);
-  // 모드 시트(모바일 최적화) — 7개 토글을 가로스크롤 칩 대신 '도구' 버튼 + 시트로 수납
-  const [modeSheetOpen, setModeSheetOpen] = useState(false);
-  const modeSheetRef = useRef<HTMLDivElement>(null);
+  // 모드 메뉴 — '모드' 알약을 누르면 스위치와 설명이 있는 메뉴가 뜬다(켠 모드의 조절 행·응답 스타일 포함)
+  const [modeMenuOpen, setModeMenuOpen] = useState(false);
+  const modeMenuRef = useRef<HTMLDivElement>(null);
   const modeButtonRef = useRef<HTMLButtonElement>(null);
+  const modeMenuId = useId();
+  // 빈 화면(새 대화) — 입력창이 가운데 떠 있다. 같은 컴포넌트가 배치만 바뀐다(ChatStage)
+  const heroMode = useAppStore((s) => s.chatHistory.length === 0);
+  // 모델 칩을 눌러 설정으로 갈 때 쓰던 글을 들고 간다 — 화면을 떠나며(언마운트) 드래프트로 넘기고, 돌아오면 아래 prefill 이 채운다.
+  // 다른 이동(사이드바 등)에서는 넘기지 않는다(기존 동작: 떠나면 빈 입력창 — composer-unsent-restore).
+  const draftCarry = useRef({ text: "" });
+  useEffect(() => {
+    const carry = draftCarry.current;
+    return () => {
+      if (carry.text) useAppStore.getState().setInputDraft(carry.text);
+    };
+  }, []);
   // + 메뉴 — 파일 첨부/폴더 선택 진입점 통합. 폴더 선택은 에이전트 모드+로컬 실행이
   // 전제라 클릭 시 함께 활성화한다(폴더는 로컬 실행 작업에서만 의미가 있음).
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
@@ -241,8 +259,8 @@ export function Composer() {
     setAgentLocalExecutor,
     setAgentLocalDeviceId,
     setAgentLocalFolderRel,
-    cycleStyle,
-    cycleThinkingLevel,
+    setStyle,
+    setThinkingLevel,
     setInputDraft,
     auth,
   } = useAppStore();
@@ -297,7 +315,7 @@ export function Composer() {
     setDragging(false);
     setSlashDismissed(false);
     setPlusMenuOpen(false);
-    setModeSheetOpen(false);
+    setModeMenuOpen(false);
     setOpenContextPicker(null);
     setFolderPickerOpen(false);
     if (taRef.current) taRef.current.style.height = "auto";
@@ -500,43 +518,43 @@ export function Composer() {
     }
   }, [inputDraft, setInputDraft]);
 
-  // 모드 시트: Escape 로 닫기
+  // 모드 메뉴: Escape 로 닫기(포커스가 메뉴 밖에 있을 때 — 안에서는 메뉴가 닫고 트리거로 돌려준다)
   useEffect(() => {
-    if (!modeSheetOpen) return;
+    if (!modeMenuOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setModeSheetOpen(false);
+      if (e.key === "Escape") setModeMenuOpen(false);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [modeSheetOpen]);
+  }, [modeMenuOpen]);
 
-  // 모드 시트: 바깥 pointerdown 으로 닫기. 투명 막을 깔면 전송·승인 첫 클릭을 막이 삼킨다 —
-  // 막 없이 눌린 대상은 그대로 동작한다. '도구' 버튼은 빼야 pointerdown 닫힘 뒤 click 이 다시 열지 않는다.
+  // 모드 메뉴: 바깥 pointerdown 으로 닫기. 투명 막을 깔면 전송·승인 첫 클릭을 막이 삼킨다 —
+  // 막 없이 눌린 대상은 그대로 동작한다. '모드' 버튼은 빼야 pointerdown 닫힘 뒤 click 이 다시 열지 않는다.
   useEffect(() => {
-    if (!modeSheetOpen) return;
+    if (!modeMenuOpen) return;
     const onDown = (e: PointerEvent) => {
-      if (isOutside(e.target as Node, [modeSheetRef.current, modeButtonRef.current])) setModeSheetOpen(false);
+      if (isOutside(e.target as Node, [modeMenuRef.current, modeButtonRef.current])) setModeMenuOpen(false);
     };
     document.addEventListener("pointerdown", onDown);
     return () => document.removeEventListener("pointerdown", onDown);
-  }, [modeSheetOpen]);
+  }, [modeMenuOpen]);
 
-  // 토글 = Base 토글 + 켜진 add-on 의 채팅 모드. 모드는 가로채기(intercept) — 백엔드가 전용 파이프라인을 타며
-  // 일반 도구·아티팩트를 무시한다(앰버 신호). 자리는 order 로 정한다(모드가 Base 토글 사이에 끼어든다).
-  const TOGGLES = [
-    { key: "thinkingEnabled", on: thinkingEnabled, icon: Brain, label: t("toggle.thinking"), order: 20, intercept: false, flip: () => toggle("thinkingEnabled") },
-    { key: "agentTaskMode", on: agentTaskMode, icon: Sparkles, label: t("toggle.agent"), order: 50, intercept: false, flip: () => toggle("agentTaskMode") },
+  // 토글 = Base 토글 + 켜진 add-on 의 채팅 모드(chatMode 확장점). 모드는 가로채기(intercept) — 백엔드가 전용 파이프라인을 타며
+  // 일반 도구·아티팩트를 무시한다(앰버 신호). 자리는 order 로 정하고, 메뉴에서는 가로채기 모드를 따로 묶는다.
+  const TOGGLES: ModeToggle[] = [
+    { key: "thinkingEnabled", on: thinkingEnabled, icon: Brain, label: t("toggle.thinking"), description: t("modeHint.thinking"), order: 20, intercept: false, flip: () => toggle("thinkingEnabled") },
+    { key: "agentTaskMode", on: agentTaskMode, icon: Sparkles, label: t("toggle.agent"), description: t("modeHint.agent"), order: 50, intercept: false, flip: () => toggle("agentTaskMode") },
     ...modeAddons.map((addon) => ({
       key: `mode:${addon.id}`,
       on: activeChatMode === addon.id,
       icon: addon.chatMode!.Icon,
       label: t(addon.chatMode!.labelKey),
+      description: addon.chatMode!.descriptionKey ? t(addon.chatMode!.descriptionKey) : undefined,
       order: addon.chatMode!.toggleOrder,
       intercept: true,
       flip: () => toggleChatMode(addon.id),
     })),
   ].sort((x, y) => x.order - y.order);
-  const activeModeCount = TOGGLES.filter((m) => m.on).length;
 
   // 승인 3모드 세그먼트 — all=Manual, high-risk=Auto, none=Skip (에이전트 작업 위임 시 노출).
   const APPROVAL_MODES = [
@@ -550,6 +568,9 @@ export function Composer() {
     { v: "medium" as const, label: t("thinkingMode.medium"), hint: t("thinkingMode.levelHint") },
     { v: "high" as const, label: t("thinkingMode.high"), hint: t("thinkingMode.highHint") },
   ];
+  // 채팅 추론 강도 — Thinking 을 켰을 때만. 모델마다 받는 값이 달라(qwen3.8 은 high 거절) 정규화는 서버가 담당한다.
+  const THINKING_LEVELS = THINKING_MODES.filter((m) => m.v !== "off").map((m) => ({ v: m.v, label: m.label }));
+  const STYLE_OPTIONS = CHAT_STYLES.map((v) => ({ v, label: tSettings(`responseStyles.${v}`) }));
 
   // 가로채기(bypass) 모드: 켜지면 백엔드가 전용 파이프라인을 타며 일반 도구·아티팩트를 무시.
   // (2026-08-27: 웹·이미지·아티팩트·구조화 답변 토글은 제거 — 모델이 질의에 따라 자동으로
@@ -568,201 +589,77 @@ export function Composer() {
   // 돈다는 사실만 안내한다 — 로컬 강제 아님.
   const externalModeNotice = selectedModelIsExternal && !!activeChatMode;
 
-  return (
-    <div className="mx-auto w-full max-w-3xl px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-      <div
-        ref={rootRef}
-        className={cn(
-          "relative rounded-xl border bg-surface shadow-2 transition-colors",
-          dragging ? "border-accent ring-2 ring-accent/40" : "border-border",
-        )}
-        onDragOver={(e) => {
-          e.preventDefault();
-          if (!dragging) setDragging(true);
-        }}
-        onDragLeave={(e) => {
-          // 자식으로의 dragleave 무시 — 컴포저 경계를 실제로 벗어날 때만 해제
-          if (e.currentTarget.contains(e.relatedTarget as Node)) return;
-          setDragging(false);
-        }}
-        onDrop={(e) => {
-          e.preventDefault();
-          setDragging(false);
-          void addFiles(e.dataTransfer.files);
-        }}
-      >
-        {dragging && (
-          <div className="pointer-events-none absolute inset-0 z-50 grid place-items-center rounded-xl border-2 border-dashed border-accent bg-surface/85 backdrop-blur-sm">
-            <div className="flex items-center gap-2 text-sm font-medium text-accent">
-              <Paperclip className="h-4 w-4" />
-              {t("dropToAttach")}
-            </div>
-          </div>
-        )}
-        {/* 모드 시트 — 컴포저 위로 떠오르는 바텀시트(모바일 최적화). 7개 모드를 세로 리스트로
-            수납해 바가 가로 스크롤/넘침 없이 동작한다. (OD openmake-mobile '+' 시트 패턴) */}
-        {modeSheetOpen && (
-          <>
-            <div ref={modeSheetRef} className="absolute bottom-full left-0 right-0 z-40 mb-2 rounded-xl border border-border bg-surface-2 p-1.5 shadow-lg">
-              <div className="mx-auto mb-1.5 h-1 w-9 rounded-full bg-border-strong" aria-hidden />
-              <p className="px-2 pb-1 text-[11px] font-medium uppercase tracking-wide text-faint">
-                {t("modeHeading")}
-              </p>
-              {TOGGLES.map((m) => {
-                const isIntercept = m.intercept;
-                const onColor = isIntercept ? "text-warn" : "text-accent";
-                return (
-                  <button
-                    key={m.key}
-                    type="button"
-                    onClick={m.flip}
-                    className={cn(
-                      "flex min-h-[44px] w-full items-center gap-3 rounded-lg px-3 text-sm transition",
-                      m.on ? onColor : "text-fg-2 hover:bg-surface-3",
-                    )}
-                  >
-                    <m.icon className="h-[18px] w-[18px] shrink-0" />
-                    <span className="flex-1 text-left">
-                      {m.label}
-                    </span>
-                    {m.on && <Check className={cn("h-4 w-4 shrink-0", onColor)} />}
-                  </button>
-                );
-              })}
-              {/* add-on 컨텍스트 선택 — 토글이 아닌 선택기(2단): 시트를 닫고 picker 팝오버를 연다.
-                  고른 참조는 툴바의 컨텍스트 칩으로 표시·해제. */}
-              {contextAddons.length > 0 && <div className="mx-2 my-1 border-t border-border" aria-hidden />}
-              {contextAddons.map((addon) => {
-                const ext = addon.composerContext!;
-                const selected = contextRefs[addon.id];
-                return (
-                  <button
-                    key={addon.id}
-                    type="button"
-                    onClick={() => {
-                      setModeSheetOpen(false);
-                      setOpenContextPicker(addon.id);
-                    }}
-                    className={cn(
-                      "flex min-h-[44px] w-full items-center gap-3 rounded-lg px-3 text-sm transition",
-                      selected ? "text-accent" : "text-fg-2 hover:bg-surface-3",
-                    )}
-                  >
-                    <ext.Icon className="h-[18px] w-[18px] shrink-0" />
-                    <span className="flex-1 truncate text-left">
-                      {t(ext.labelKey)}
-                      {selected && <span className="ml-1.5 text-[11px] text-faint">{selected.title}</span>}
-                    </span>
-                    {selected && <Check className="h-4 w-4 shrink-0 text-accent" />}
-                  </button>
-                );
-              })}
-            </div>
-          </>
-        )}
+  // 사용 중인 LLM 모델 — '자동' 이면 서버 기본모델명을 병기해 실제 사용 모델을 노출한다.
+  const isAutoModel = selectedModel === "default" || !selectedModel;
+  const modelName = (() => {
+    const nameOf = (fullId: string) =>
+      modelsData?.models.find((m) => m.modelId === fullId)?.name ??
+      fullId.split(":").slice(1).join(":");
+    if (isAutoModel) {
+      return modelsData?.defaultModel ? `${t("modelAuto")} · ${nameOf(modelsData.defaultModel)}` : t("modelAuto");
+    }
+    return nameOf(selectedModel);
+  })();
+  const modelFallback = !isGuest && isFallbackStatus(fallbackStatus);
+  const modelTitle = modelFallback
+    ? tSettings(`defaultModel.status.${fallbackStatus}`)
+    : isAutoModel
+      ? (modelsData?.defaultModel ?? t("modelAuto"))
+      : selectedModel;
+  const localFolderLabel = agentLocalFolderRel ? `${bridgeFolder}/${agentLocalFolderRel}` : bridgeFolder;
+  const openFolderPicker = () => {
+    setFolderBrowsePath("");
+    setFolderPickerOpen(true);
+  };
+  const canSend = !!text.trim() || files.length > 0 || images.length > 0;
+  const chipClass = "inline-flex h-8 shrink-0 items-center gap-1 rounded-full px-2.5 text-[13px] font-medium transition pointer-coarse:h-11";
+  const roundButtonClass = "grid h-9 w-9 shrink-0 place-items-center rounded-full transition pointer-coarse:h-11 pointer-coarse:w-11";
 
-        {/* 모드 트리거 '도구' + 활성 모드 칩(flex-wrap) — 가로 스크롤 없음 */}
-        <div className="flex flex-wrap items-center gap-1.5 px-3 pt-2.5">
-          <button
-            ref={modeButtonRef}
-            type="button"
-            onClick={() => setModeSheetOpen((v) => !v)}
-            aria-expanded={modeSheetOpen}
-            aria-label={t("modeSelect")}
-            className={cn(
-              "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition",
-              activeModeCount > 0
-                ? "border-accent bg-accent-soft text-accent"
-                : "border-border text-muted hover:bg-surface-2 hover:text-fg",
-            )}
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5" />
-            {t("toolsButton")}
-            {activeModeCount > 0 && (
-              <span className="grid h-4 min-w-4 place-items-center rounded-full bg-accent px-1 text-[10px] font-bold text-accent-fg">
-                {activeModeCount}
-              </span>
-            )}
-          </button>
-
-          {contextAddons.map((addon) => {
-            const Picker = addon.composerContext!.Picker;
-            return (
-              <Picker
-                key={addon.id}
-                value={contextRefs[addon.id] ?? null}
-                onChange={(ref) => setContextRef(addon.id, ref)}
-                open={openContextPicker === addon.id}
-                onOpenChange={(open) => setOpenContextPicker(open ? addon.id : null)}
-                suppressed={interceptActive || agentTaskMode}
-              />
-            );
-          })}
-
-          {TOGGLES.filter((m) => m.on).map((m) => {
-            // 가로채기 모드 칩은 앰버색 — 도구·아티팩트를 무시한다는 시각 신호.
-            const isIntercept = m.intercept;
-            return (
-              <button
-                key={m.key}
-                type="button"
-                onClick={m.flip}
-                title={t("toggleOff", { label: m.label })}
-                className={cn(
-                  "inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition hover:opacity-80",
-                  isIntercept
-                    ? "border-warn bg-warn-soft text-warn"
-                    : "border-accent bg-accent-soft text-accent",
-                )}
-              >
-                <m.icon className="h-3.5 w-3.5" />
-                {m.label}
-                <X className="h-3 w-3 opacity-70" />
-              </button>
-            );
-          })}
-        </div>
-
-        {/* 외부 모델 + 토론/딥리서치 조합 안내 — 이 모드는 선택한 외부 모델로 실행됨. */}
-        {externalModeNotice && (
-          <p className="px-3 pt-2 text-[11px] text-muted">
-            {t("externalModeNotice")}
-          </p>
-        )}
-
+  // 메뉴 안 조절 행 — 켠 토글 아래에 붙는다(추론 강도 / 승인 방식·에이전트 추론·로컬 실행)
+  const subRows: Record<string, ReactNode> = {
+    thinkingEnabled: (
+      <ModeSegmented label={t("thinkingLevel.title")} options={THINKING_LEVELS} value={thinkingLevel} onChange={setThinkingLevel} />
+    ),
+    agentTaskMode: (
+      <>
+        {/* 승인 3모드(Manual/Auto/Skip) — 에이전트 작업 위임 시 이 실행의 도구 승인 정책 선택. */}
+        <ModeSegmented label={t("approvalMode.label")} options={APPROVAL_MODES} value={agentApprovalMode} onChange={setAgentApprovalMode} />
+        {/* 추론 수준(184) — 이 실행의 주 에이전트 턴 thinking. off 가 기본(종전 동작). */}
+        <ModeSegmented label={t("thinkingMode.label")} options={THINKING_MODES} value={agentThinkingLevel} onChange={setAgentThinkingLevel} />
         {/* Cowork D2 — 로컬 실행: 데스크톱 앱이 연결한 폴더에서 작업 실행. */}
-        {agentTaskMode && (
-          <div className={cn("flex items-center gap-2 px-3 pt-2 text-xs", !bridgeConnected && "flex-wrap")}>
-            <span className="shrink-0 text-muted">{t("localExec.label")}</span>
+        <div className="space-y-1">
+          <p className="text-xs text-muted">{t("localExec.label")}</p>
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
             <button
               type="button"
+              aria-pressed={agentLocalExecutor && bridgeConnected}
               onClick={() => setAgentLocalExecutor(!agentLocalExecutor)}
               disabled={!bridgeConnected}
               className={cn(
-                "rounded-md border px-2 py-1 text-xs",
+                "min-h-8 max-w-full truncate rounded-md border px-2 text-xs pointer-coarse:min-h-11",
                 agentLocalExecutor && bridgeConnected
                   ? "border-accent bg-accent-soft text-accent"
-                  : "border-border bg-surface-2 text-fg-1",
+                  : "border-border bg-surface-2 text-fg-2",
                 !bridgeConnected && "opacity-50",
               )}
             >
               {!bridgeConnected
                 ? t("localExec.disconnected")
                 : agentLocalExecutor
-                  ? t("localExec.on", { folder: agentLocalFolderRel ? `${bridgeFolder}/${agentLocalFolderRel}` : bridgeFolder })
+                  ? t("localExec.on", { folder: localFolderLabel })
                   : t("localExec.off")}
             </button>
             {!bridgeConnected && (
-              <Link href="/desktop-app" className="shrink-0 whitespace-nowrap text-muted underline hover:text-fg">
+              <Link href="/desktop-app" className="inline-flex min-h-8 shrink-0 items-center whitespace-nowrap px-1 text-muted underline hover:text-fg">
                 {t("localExec.getApp")}
               </Link>
             )}
-            {/* 폴더 선택(102): 연결 루트 하위 폴더 탐색·선택 — CLI 재시작 없이 실행 폴더 변경 */}
+            {/* 폴더 선택(102): 연결 루트 하위 폴더 탐색·선택 — 메뉴를 닫고 입력창 위 탐색 패널을 연다 */}
             {agentLocalExecutor && bridgeConnected && (
               <button
                 type="button"
-                onClick={() => { setFolderBrowsePath(""); setFolderPickerOpen((v) => !v); }}
-                className="rounded-md border border-border bg-surface-2 px-2 py-1 text-xs text-fg-1"
+                onClick={() => { setModeMenuOpen(false); openFolderPicker(); }}
+                className="min-h-8 rounded-md border border-border bg-surface-2 px-2 text-xs text-fg-2 pointer-coarse:min-h-11"
               >
                 {t("localExec.folderPick")}
               </button>
@@ -772,7 +669,7 @@ export function Composer() {
               <select
                 value={selectedBridgeDevice?.deviceId ?? bridgeDevices[bridgeDevices.length - 1]?.deviceId ?? ""}
                 onChange={(e) => setAgentLocalDeviceId(e.target.value || null)}
-                className="max-w-[220px] truncate rounded-md border border-border bg-surface-2 px-1.5 py-1 text-xs text-fg-1"
+                className="min-h-8 max-w-[220px] truncate rounded-md border border-border bg-surface-2 px-1.5 text-xs text-fg-2"
               >
                 {/* 같은 PC 의 폴더별 연결은 묶어 보여 준다 — PC 가 한 대뿐이면 묶음 없이 그대로 */}
                 {bridgeHostGroups.length > 1
@@ -791,17 +688,122 @@ export function Composer() {
               </select>
             )}
           </div>
+        </div>
+      </>
+    ),
+  };
+
+  return (
+    <div className="mx-auto w-full max-w-3xl shrink-0 px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+      <div
+        ref={rootRef}
+        data-composer-hero={heroMode || undefined}
+        // z-30 — 메뉴가 아래 카드·메시지 위에 뜨도록 쌓임 맥락을 만든다(생성 중 테두리 빛은 이 안의 -z 층)
+        className={cn(
+          // 그림자 = 떠 있는 입력창(--sh-float, 없으면 테두리 1px + sh-2). 입력 중엔 강조 링 4px, 끌어다 놓을 땐 2px.
+          // ⚠️ Tailwind 가 소스에서 찾을 수 있게 클래스는 글자 그대로 쓴다(문자열 조립 금지)
+          "relative z-30 rounded-[var(--r-2xl,24px)] bg-surface transition-shadow [box-shadow:var(--sh-float,0_0_0_1px_var(--border),var(--sh-2))]",
+          "has-[textarea:focus]:[box-shadow:var(--sh-float,0_0_0_1px_var(--border),var(--sh-2)),0_0_0_4px_var(--accent-ring)]",
+          dragging && "[box-shadow:var(--sh-float,0_0_0_1px_var(--border),var(--sh-2)),0_0_0_2px_var(--accent)]!",
         )}
+        onDragOver={(e) => {
+          e.preventDefault();
+          if (!dragging) setDragging(true);
+        }}
+        onDragLeave={(e) => {
+          // 자식으로의 dragleave 무시 — 컴포저 경계를 실제로 벗어날 때만 해제
+          if (e.currentTarget.contains(e.relatedTarget as Node)) return;
+          setDragging(false);
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDragging(false);
+          void addFiles(e.dataTransfer.files);
+        }}
+      >
+        {/* 생성 중에만 테두리를 도는 빛 — 큰 원뿔 그라데이션을 transform 으로만 돌려(합성 단계) 매 프레임 다시 그리지 않는다.
+            덮개(bg-surface)가 1.5px 테두리만 남긴다. reduced-motion 이면 전역 규칙이 회전을 멈춘다. */}
+        {isGenerating && (
+          <span aria-hidden className="pointer-events-none absolute -inset-[1.5px] -z-10 overflow-hidden rounded-[calc(var(--r-2xl,24px)+1.5px)]">
+            <span className="absolute left-1/2 top-1/2 aspect-square w-[max(150%,40rem)] -translate-x-1/2 -translate-y-1/2 animate-[spin_4s_linear_infinite] bg-[conic-gradient(transparent_0deg,var(--accent)_60deg,var(--second)_120deg,transparent_180deg)]" />
+            <span className="absolute inset-[1.5px] rounded-[var(--r-2xl,24px)] bg-surface" />
+          </span>
+        )}
+        {dragging && (
+          <div className="pointer-events-none absolute inset-0 z-50 grid place-items-center rounded-[inherit] border-2 border-dashed border-accent bg-surface/85 backdrop-blur-sm">
+            <div className="flex items-center gap-2 text-sm font-medium text-accent">
+              <Paperclip className="h-4 w-4" />
+              {t("dropToAttach")}
+            </div>
+          </div>
+        )}
+        {modeMenuOpen && (
+          <ModeMenu
+            id={modeMenuId}
+            heading={t("modeHeading")}
+            interceptHeading={t("interceptHeading")}
+            toggles={TOGGLES}
+            subRows={subRows}
+            openBelow={heroMode}
+            panelRef={modeMenuRef}
+            triggerRef={modeButtonRef}
+            onClose={() => setModeMenuOpen(false)}
+            footer={
+              <>
+                <div className="mx-2 my-1 border-t border-border" aria-hidden />
+                <div className="px-2.5 pb-1.5 pt-1">
+                  <ModeSegmented label={t("responseStyle")} options={STYLE_OPTIONS} value={style} onChange={setStyle} />
+                </div>
+                {/* add-on 컨텍스트 선택 — 토글이 아닌 선택기(2단): 메뉴를 닫고 picker 팝오버를 연다.
+                    고른 참조는 아래 줄의 컨텍스트 칩으로 표시·해제. */}
+                {contextAddons.length > 0 && <div className="mx-2 my-1 border-t border-border" aria-hidden />}
+                {contextAddons.map((addon) => {
+                  const ext = addon.composerContext!;
+                  const selected = contextRefs[addon.id];
+                  return (
+                    <button
+                      key={addon.id}
+                      type="button"
+                      onClick={() => {
+                        setModeMenuOpen(false);
+                        setOpenContextPicker(addon.id);
+                      }}
+                      className={cn(
+                        "flex min-h-11 w-full items-center gap-3 rounded-lg px-2.5 text-sm transition",
+                        selected ? "text-accent" : "text-fg-2 hover:bg-surface-2",
+                      )}
+                    >
+                      <ext.Icon className="h-[18px] w-[18px] shrink-0" />
+                      <span className="flex-1 truncate text-left">
+                        {t(ext.labelKey)}
+                        {selected && <span className="ml-1.5 text-xs text-muted">{selected.title}</span>}
+                      </span>
+                      {selected && <Check className="h-4 w-4 shrink-0 text-accent" />}
+                    </button>
+                  );
+                })}
+              </>
+            }
+          />
+        )}
+
+        {/* 외부 모델 + 토론/딥리서치 조합 안내 — 이 모드는 선택한 외부 모델로 실행됨. */}
+        {externalModeNotice && (
+          <p className="px-[1.125rem] pt-3 text-[11px] text-muted">
+            {t("externalModeNotice")}
+          </p>
+        )}
+
         {/* 폴더 선택(102) 탐색 패널 — 디바이스가 folders 로 열거해 보고한 하위 폴더만 표시 */}
         {agentTaskMode && agentLocalExecutor && bridgeConnected && folderPickerOpen && (
-          <div className="mx-3 mt-1 rounded-md border border-border bg-surface-2 p-2 text-xs">
+          <div className="mx-3 mt-3 rounded-lg border border-border bg-surface-2 p-2 text-xs">
             <div className="flex items-center gap-2 pb-1">
               <span className="min-w-0 flex-1 truncate text-muted">{bridgeFolder}/{folderBrowsePath}</span>
               {folderBrowsePath && (
                 <button
                   type="button"
                   onClick={() => setFolderBrowsePath(folderBrowsePath.split("/").slice(0, -1).join("/"))}
-                  className="shrink-0 rounded border border-border px-1.5 py-0.5 text-fg-1"
+                  className="shrink-0 rounded border border-border px-1.5 py-0.5 text-fg-2"
                 >
                   {t("localExec.folderUp")}
                 </button>
@@ -827,7 +829,7 @@ export function Composer() {
                     key={f.rel}
                     type="button"
                     onClick={() => setFolderBrowsePath(f.rel)}
-                    className="rounded border border-border px-1.5 py-0.5 text-fg-1 hover:bg-surface-3"
+                    className="rounded border border-border px-1.5 py-0.5 text-fg-2 hover:bg-surface-3"
                   >
                     {f.name}/
                   </button>
@@ -837,63 +839,17 @@ export function Composer() {
             )}
           </div>
         )}
-        {/* 승인 3모드(Manual/Auto/Skip) — 에이전트 작업 위임 시 이 실행의 도구 승인 정책 선택. */}
-        {agentTaskMode && (
-          <div className="flex items-center gap-2 px-3 pt-2 text-xs">
-            <span className="text-muted">{t("approvalMode.label")}</span>
-            <div className="inline-flex overflow-hidden rounded-md border border-border">
-              {APPROVAL_MODES.map((m) => (
-                <button
-                  key={m.v}
-                  type="button"
-                  onClick={() => setAgentApprovalMode(m.v)}
-                  title={m.hint}
-                  className={cn(
-                    "px-2 py-0.5 font-medium transition",
-                    agentApprovalMode === m.v
-                      ? "bg-accent text-accent-fg"
-                      : "text-muted hover:bg-surface-2",
-                  )}
-                >
-                  {m.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-        {/* 추론 수준(184) — 이 실행의 주 에이전트 턴 thinking. off 가 기본(종전 동작). */}
-        {agentTaskMode && (
-          <div className="flex items-center gap-2 px-3 pt-2 text-xs">
-            <span className="text-muted">{t("thinkingMode.label")}</span>
-            <div className="inline-flex overflow-hidden rounded-md border border-border">
-              {THINKING_MODES.map((m) => (
-                <button
-                  key={m.v}
-                  type="button"
-                  onClick={() => setAgentThinkingLevel(m.v)}
-                  title={m.hint}
-                  className={cn(
-                    "px-2 py-0.5 font-medium transition",
-                    agentThinkingLevel === m.v ? "bg-accent text-accent-fg" : "text-muted hover:bg-surface-2",
-                  )}
-                >
-                  {m.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
 
         {/* 후속 메시지 대기열 — 답변이 끝나면 위에서부터 하나씩 보낸다 */}
         {followupQueue.length > 0 && (
-          <div className="px-3 pt-2">
+          <div className="px-3 pt-3">
             <p className="mb-1 text-[11px] text-muted">
               {isGenerating ? t("followupQueue.hint") : t("followupQueue.paused")}
             </p>
             <ul className="space-y-1">
               {followupQueue.map((q, i) => (
                 <li key={q.id} className="flex items-center gap-2 rounded-md border border-border bg-surface-2 px-2 py-1 text-xs text-fg-2">
-                  <span className="shrink-0 font-mono text-[10px] text-faint">{i + 1}</span>
+                  <span className="shrink-0 font-mono text-[10px] text-muted">{i + 1}</span>
                   <span className="min-w-0 flex-1 truncate" title={q.text}>{q.text}</span>
                   <button
                     type="button"
@@ -912,7 +868,7 @@ export function Composer() {
 
         {/* 첨부 칩 — 이미지 썸네일 + 텍스트/파일 칩 */}
         {(files.length > 0 || images.length > 0) && (
-          <div className="flex flex-wrap gap-1.5 px-3 pt-2">
+          <div className="flex flex-wrap gap-1.5 px-3 pt-3">
             {images.map((img) => (
               <span
                 key={img.id}
@@ -939,7 +895,7 @@ export function Composer() {
               >
                 <Paperclip className="h-3 w-3 shrink-0 text-muted" />
                 <span className="truncate">{f.name}</span>
-                {f.truncated && <Scissors className="h-3 w-3 shrink-0 text-faint" aria-label={t("attachTruncated", { name: f.name })} />}
+                {f.truncated && <Scissors className="h-3 w-3 shrink-0 text-muted" aria-label={t("attachTruncated", { name: f.name })} />}
                 <button
                   onClick={() => removeFile(f.id)}
                   aria-label={t("removeAttachment", { name: f.name })}
@@ -1028,144 +984,221 @@ export function Composer() {
           }}
           rows={1}
           placeholder={t("placeholder")}
-          className="block w-full resize-none bg-transparent px-4 pt-2.5 text-sm text-fg outline-none placeholder:text-muted"
+          className={cn(
+            "block w-full resize-none bg-transparent px-[1.125rem] pt-3.5 text-[15px] leading-relaxed text-fg outline-none placeholder:text-muted",
+            heroMode && "min-h-[3.25rem]",
+          )}
         />
 
-        {/* 하단: 첨부 + 스타일 + 모델 칩 + 전송 */}
-        <div className="flex items-center gap-1.5 px-2.5 pb-2.5 pt-1">
-          {/* 파일 첨부 */}
-          <input
-            ref={fileInputRef}
-            type="file"
-            multiple
-            className="hidden"
-            onChange={(e) => {
-              void addFiles(e.target.files);
-              e.target.value = ""; // 같은 파일 재선택 허용
-            }}
-          />
-          <div ref={plusMenuRef} className="relative">
+        {/* 하단: 첨부(+) · 모드 · 켠 모드 칩 … 모델 칩 · 대기열 · 전송 */}
+        <div className="flex items-end gap-1.5 px-2.5 pb-2.5 pt-1.5">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+            {/* 파일 첨부 */}
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              className="hidden"
+              onChange={(e) => {
+                void addFiles(e.target.files);
+                e.target.value = ""; // 같은 파일 재선택 허용
+              }}
+            />
+            <div ref={plusMenuRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setPlusMenuOpen((v) => !v)}
+                className={cn(roundButtonClass, "h-8 w-8 text-muted hover:bg-surface-2 hover:text-fg disabled:opacity-40")}
+                title={t("plusMenu.label")}
+                aria-label={t("plusMenu.label")}
+                aria-expanded={plusMenuOpen}
+              >
+                <Plus className="h-4 w-4" />
+              </button>
+              {plusMenuOpen && (
+                <div
+                  className={cn(
+                    "absolute bottom-full left-0 z-40 mb-1 w-44 rounded-lg border border-border bg-surface p-1 [box-shadow:var(--sh-pop,var(--sh-3))]",
+                    heroMode && "md:bottom-auto md:top-full md:mb-0 md:mt-1",
+                  )}
+                >
+                  <button
+                    type="button"
+                    onClick={() => { setPlusMenuOpen(false); fileInputRef.current?.click(); }}
+                    className="flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-xs text-fg-2 hover:bg-surface-2"
+                    title={t("attachFile")}
+                  >
+                    <Paperclip className="h-3.5 w-3.5" />
+                    {t("plusMenu.file")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPlusMenuOpen(false);
+                      if (!agentTaskMode) toggle("agentTaskMode");
+                      setAgentLocalExecutor(true);
+                      openFolderPicker();
+                    }}
+                    className="flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-xs text-fg-2 hover:bg-surface-2"
+                  >
+                    <FolderOpen className="h-3.5 w-3.5" />
+                    {t("plusMenu.folder")}
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* 모드 — 스위치·설명이 있는 메뉴를 연다(키보드: ↓ 로도 연다) */}
             <button
-              onClick={() => setPlusMenuOpen((v) => !v)}
-              className="grid h-8 w-8 place-items-center rounded-md text-muted transition hover:bg-surface-2 hover:text-fg disabled:opacity-40"
-              title={t("plusMenu.label")}
-              aria-label={t("plusMenu.label")}
-              aria-expanded={plusMenuOpen}
+              ref={modeButtonRef}
+              type="button"
+              onClick={() => setModeMenuOpen((v) => !v)}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowDown" && !modeMenuOpen) {
+                  e.preventDefault();
+                  setModeMenuOpen(true);
+                }
+              }}
+              aria-expanded={modeMenuOpen}
+              aria-haspopup="dialog"
+              aria-controls={modeMenuOpen ? modeMenuId : undefined}
+              aria-label={t("modeSelect")}
+              className={cn(
+                chipClass,
+                "gap-1.5",
+                modeMenuOpen ? "bg-surface-2 text-fg" : "text-fg-2 hover:bg-surface-2 hover:text-fg",
+              )}
             >
-              <Plus className="h-4 w-4" />
+              <SlidersHorizontal className="h-4 w-4" aria-hidden />
+              {t("toolsButton")}
             </button>
-            {plusMenuOpen && (
-              <div className="absolute bottom-full left-0 z-20 mb-1 w-44 rounded-md border border-border bg-surface-2 p-1 shadow-lg">
-                <button
-                  type="button"
-                  onClick={() => { setPlusMenuOpen(false); fileInputRef.current?.click(); }}
-                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-xs text-fg-1 hover:bg-surface-3"
-                  title={t("attachFile")}
-                >
-                  <Paperclip className="h-3.5 w-3.5" />
-                  {t("plusMenu.file")}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPlusMenuOpen(false);
-                    if (!agentTaskMode) toggle("agentTaskMode");
-                    setAgentLocalExecutor(true);
-                    setFolderBrowsePath("");
-                    setFolderPickerOpen(true);
-                  }}
-                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-xs text-fg-1 hover:bg-surface-3"
-                >
-                  <FolderOpen className="h-3.5 w-3.5" />
-                  {t("plusMenu.folder")}
-                </button>
-              </div>
+
+            {contextAddons.map((addon) => {
+              const Picker = addon.composerContext!.Picker;
+              return (
+                <Picker
+                  key={addon.id}
+                  value={contextRefs[addon.id] ?? null}
+                  onChange={(ref) => setContextRef(addon.id, ref)}
+                  open={openContextPicker === addon.id}
+                  onOpenChange={(open) => setOpenContextPicker(open ? addon.id : null)}
+                  suppressed={interceptActive || agentTaskMode}
+                />
+              );
+            })}
+
+            {/* 켠 모드 칩 — 누르면 끈다. 가로채기 모드 칩은 앰버색(도구·아티팩트를 무시한다는 신호). */}
+            {TOGGLES.filter((m) => m.on).map((m) => (
+              <button
+                key={m.key}
+                type="button"
+                onClick={m.flip}
+                title={t("toggleOff", { label: m.label })}
+                className={cn(chipClass, "hover:opacity-80", m.intercept ? "bg-warn-soft text-warn" : "bg-accent-soft text-accent")}
+              >
+                <m.icon className="h-3.5 w-3.5" />
+                {m.label}
+                <X className="h-3 w-3 opacity-70" />
+              </button>
+            ))}
+            {/* 기본이 아닌 응답 스타일도 칩으로 보인다 — 누르면 기본으로 */}
+            {style !== "default" && (
+              <button
+                type="button"
+                onClick={() => setStyle("default")}
+                title={t("toggleOff", { label: tSettings(`responseStyles.${style}`) })}
+                className={cn(chipClass, "bg-surface-2 text-fg-2 hover:text-fg")}
+              >
+                {tSettings(`responseStyles.${style}`)}
+                <X className="h-3 w-3 opacity-70" />
+              </button>
+            )}
+            {/* 로컬 폴더에서 실행 중이면 어디서 도는지 보인다 — 누르면 폴더 탐색 */}
+            {agentTaskMode && agentLocalExecutor && bridgeConnected && (
+              <button
+                type="button"
+                onClick={() => (folderPickerOpen ? setFolderPickerOpen(false) : openFolderPicker())}
+                title={t("localExec.on", { folder: localFolderLabel })}
+                className={cn(chipClass, "max-w-[12rem] bg-surface-2 font-normal text-fg-2 hover:text-fg")}
+              >
+                <FolderOpen className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                <span className="truncate">{localFolderLabel}</span>
+              </button>
             )}
           </div>
 
-          <button
-            onClick={cycleStyle}
-            className="rounded-md px-2 py-1.5 text-xs font-medium text-muted hover:bg-surface-2 hover:text-fg"
-            title={t("responseStyle")}
-          >
-            {tSettings(`responseStyles.${style}`)}
-          </button>
+          <div className="flex shrink-0 items-center gap-1">
+            {/* 모델 칩 — 누르면 지금의 모델 선택 방식(설정 → 모델 & 응답 → 기본 모델)을 연다. 저장된 기본 모델의 의미는 바꾸지 않는다
+                (store.selectedModel 은 서버 판정만 쓴다 — default-model-sync). 게스트는 기본 모델만 써서 잠금 표시. */}
+            {isGuest ? (
+              <span
+                className="inline-flex h-8 max-w-[9rem] items-center gap-1.5 rounded-full px-2.5 text-xs font-medium text-muted sm:max-w-[13rem]"
+                title={tSettings("guestModelNotice")}
+                aria-label={t("modelLabel")}
+              >
+                <Lock className="h-3 w-3 shrink-0" aria-hidden />
+                <span className="truncate">{modelName}</span>
+              </span>
+            ) : (
+              <Link
+                href={MODEL_SETTINGS_HREF}
+                data-model-chip
+                onClick={(e) => {
+                  // 새 탭으로 여는 경우는 이 화면이 남으니 들고 가지 않는다
+                  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                  draftCarry.current.text = text.trim() ? text : "";
+                }}
+                title={modelTitle}
+                aria-label={t("modelChipLabel", { model: modelName })}
+                className="inline-flex h-8 max-w-[9rem] items-center gap-1.5 rounded-full px-2.5 text-xs font-medium text-fg-2 transition hover:bg-surface-2 hover:text-fg sm:max-w-[13rem] pointer-coarse:h-11"
+              >
+                {/* 저장한 기본 모델을 못 써(키 꺼짐 등) 자동으로 답하는 중 — 서버 판정 사유를 경고로 보인다 */}
+                {modelFallback ? (
+                  <AlertTriangle className="h-3 w-3 shrink-0 text-warn" aria-hidden />
+                ) : (
+                  <span aria-hidden className={cn("h-1.5 w-1.5 shrink-0 rounded-full", isAutoModel ? "bg-m-auto" : "bg-m-default")} />
+                )}
+                <span className="truncate">{modelName}</span>
+                <ChevronDown className="h-3 w-3 shrink-0 text-muted" aria-hidden />
+              </Link>
+            )}
 
-          {/* 추론 강도 — Thinking 토글이 켜진 경우에만 노출. 낮음→보통→높음 순환(스타일 버튼과 동일 패턴).
-              모델마다 받는 값이 달라(qwen3.8 은 high 거절) 정규화는 서버가 담당한다. */}
-          {thinkingEnabled && (
-            <button
-              onClick={cycleThinkingLevel}
-              className="rounded-md px-2 py-1.5 text-xs font-medium text-muted hover:bg-surface-2 hover:text-fg"
-              title={t("thinkingLevel.title")}
-            >
-              {t(`thinkingLevel.${thinkingLevel}`)}
-            </button>
-          )}
-
-          {/* 사용 중인 LLM 모델 — 표시 전용 (변경은 설정 → 모델&응답 → 기본 모델).
-              '자동' 이면 서버 기본모델명을 병기해 실제 사용 모델을 노출한다.
-              게스트는 기본 모델만 사용 가능 → 잠금 아이콘 + 고지 tooltip. */}
-          {isGuest && <Lock className="h-3 w-3 shrink-0 text-faint" aria-hidden />}
-          {/* 저장한 기본 모델을 못 써(키 꺼짐 등) 자동으로 답하는 중 — 서버 판정 사유를 경고로 보인다 */}
-          {!isGuest && isFallbackStatus(fallbackStatus) && (
-            <AlertTriangle className="h-3 w-3 shrink-0 text-warning" aria-hidden />
-          )}
-          <span
-            className="max-w-[200px] truncate px-2 py-1.5 text-xs font-medium text-muted"
-            title={
-              isGuest
-                ? tSettings("guestModelNotice")
-                : isFallbackStatus(fallbackStatus)
-                  ? tSettings(`defaultModel.status.${fallbackStatus}`)
-                  : selectedModel === "default" || !selectedModel
-                    ? (modelsData?.defaultModel ?? t("modelAuto"))
-                    : selectedModel
-            }
-            aria-label={t("modelLabel")}
-          >
-            {(() => {
-              const nameOf = (fullId: string) =>
-                modelsData?.models.find((m) => m.modelId === fullId)?.name ??
-                fullId.split(":").slice(1).join(":");
-              if (selectedModel === "default" || !selectedModel) {
-                return modelsData?.defaultModel
-                  ? `${t("modelAuto")} · ${nameOf(modelsData.defaultModel)}`
-                  : t("modelAuto");
-              }
-              return nameOf(selectedModel);
-            })()}
-          </span>
-
-          {queueable && (
-            <button
-              onClick={submit}
-              disabled={queueFull}
-              title={queueFull ? t("followupQueue.full", { max: FOLLOWUP_QUEUE_MAX }) : t("followupQueue.add")}
-              aria-label={t("followupQueue.add")}
-              className="ml-auto grid h-8 w-8 place-items-center rounded-md bg-accent-soft text-accent transition hover:bg-accent hover:text-accent-fg disabled:opacity-40"
-            >
-              <ListPlus className="h-4 w-4" />
-            </button>
-          )}
-          {isGenerating ? (
-            <button
-              onClick={abort}
-              aria-label={t("stop")}
-              className={cn(!queueable && "ml-auto", "grid h-8 w-8 place-items-center rounded-md bg-surface-3 text-fg transition hover:bg-border-strong")}
-            >
-              <Square className="h-3.5 w-3.5 fill-current" />
-            </button>
-          ) : (
-            <button
-              onClick={submit}
-              disabled={!text.trim() && files.length === 0 && images.length === 0}
-              aria-label={t("send")}
-              className="ml-auto grid h-8 w-8 place-items-center rounded-md bg-accent text-accent-fg transition hover:bg-accent-hover disabled:opacity-40"
-            >
-              <ArrowUp className="h-4 w-4" />
-            </button>
-          )}
+            {queueable && (
+              <button
+                type="button"
+                onClick={submit}
+                disabled={queueFull}
+                title={queueFull ? t("followupQueue.full", { max: FOLLOWUP_QUEUE_MAX }) : t("followupQueue.add")}
+                aria-label={t("followupQueue.add")}
+                className={cn(roundButtonClass, "bg-accent-soft text-accent hover:bg-accent hover:text-accent-fg disabled:opacity-40")}
+              >
+                <ListPlus className="h-4 w-4" />
+              </button>
+            )}
+            {isGenerating ? (
+              <button
+                type="button"
+                onClick={abort}
+                aria-label={t("stop")}
+                className={cn(roundButtonClass, "bg-fg text-surface hover:opacity-85")}
+              >
+                <Square className="h-3.5 w-3.5 fill-current" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={submit}
+                disabled={!canSend}
+                aria-label={t("send")}
+                className={cn(
+                  roundButtonClass,
+                  "bg-accent text-accent-fg [box-shadow:var(--hl-top,none)] hover:bg-accent-hover disabled:bg-surface-3 disabled:text-muted disabled:[box-shadow:none]",
+                )}
+              >
+                <ArrowUp className="h-4 w-4" />
+              </button>
+            )}
+          </div>
         </div>
       </div>
       {isGuest && (
@@ -1174,9 +1207,12 @@ export function Composer() {
           {tSettings("guestModelNotice")}
         </p>
       )}
-      <p className="mt-2 text-center text-[11px] text-faint">
-        {t("disclaimer")}
-      </p>
+      {/* 안내 문구 — 대화 중에만(빈 화면의 가운데 입력창 아래에는 빠른 시작 카드가 온다) */}
+      {!heroMode && (
+        <p className="mt-2 text-center text-[11px] text-muted">
+          {t("disclaimer")}
+        </p>
+      )}
     </div>
   );
 }
