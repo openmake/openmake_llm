@@ -60,7 +60,6 @@
   },
   "sidebar": {
     "newChat": "新しいチャット",
-    "searchPlaceholder": "検索...",
     "recentChats": "最近のチャット",
     "untitledChat": "無題のチャット",
     "deleteChat": "チャットを削除",
@@ -72,7 +71,6 @@
     "logout": "ログアウト",
     "themeToggle": "テーマ切替",
     "viewAll": "すべて表示",
-    "noResults": "検索結果なし",
     "accountMenu": "アカウントメニュー",
     "homepage": "OpenMake ホームページ",
     "bench": "ベンチマーク",
@@ -4175,5 +4173,42 @@
       "accounts": "組織・費用",
       "system": "システム・セキュリティ"
     }
+  },
+  "toast": {
+    "dismiss": "通知を閉じる",
+    "region": "通知",
+    "undo": "元に戻す",
+    "chatDeleted": "会話を削除しました。"
+  },
+  "commandPalette": {
+    "title": "コマンドパレット",
+    "inputLabel": "会話・コマンド・メニューを検索",
+    "placeholder": "会話の本文・フォルダ・コマンド・メニューを検索",
+    "results": "検索結果",
+    "groups": {
+      "conversations": "会話",
+      "commands": "コマンド",
+      "navigate": "移動"
+    },
+    "newChatWithMode": "{mode}モードで新しい会話",
+    "toggleTheme": "テーマを切り替え",
+    "themeHint": "ライト · ダーク",
+    "empty": "一致する項目がありません",
+    "searching": "検索中…",
+    "resultCount": "{count, plural, =0 {一致する項目なし} other {#件}}",
+    "footer": {
+      "move": "移動",
+      "open": "開く",
+      "newWindow": "新しいウィンドウ"
+    }
+  },
+  "sidebarRail": {
+    "collapse": "サイドバーを折りたたむ",
+    "expand": "サイドバーを展開",
+    "search": "検索",
+    "menu": "サイドバーメニュー",
+    "activity": "現在の作業を表示",
+    "history": "会話履歴",
+    "withCount": "{label} · {count}"
   }
 }

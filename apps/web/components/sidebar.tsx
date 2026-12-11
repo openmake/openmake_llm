@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Search, SquarePen } from "lucide-react";
+import { Activity, Folder, Moon, PanelLeftClose, PanelLeftOpen, Search, SquarePen, Sun } from "lucide-react";
+import { useTheme } from "next-themes";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import type { ApiSuccess, ConversationFolder } from "@openmake/shared-types";
@@ -19,7 +20,14 @@ import { onAgentTaskChange } from "@/lib/agent-task-change";
 import { SIDEBAR_APPROVALS_POLL_MS, SIDEBAR_RECENT_LIMIT } from "@/lib/constants/sidebar";
 import { cn } from "@/lib/utils";
 import { useEnabledWebAddons } from "@/addons/registry";
-import { conversationsQueryKey } from "@/lib/conversations-query";
+import {
+  CONVERSATION_DATE_GROUP_ORDER,
+  conversationDateGroup,
+  conversationsQueryKey,
+  fetchRecentConversations,
+} from "@/lib/conversations-query";
+import { shortcutAria, shortcutLabel, useHydrated, useIsMac } from "@/lib/keyboard-shortcuts";
+import { notify } from "@/lib/toast";
 import { Mark } from "./brand/mark";
 import { ThemeToggle } from "./theme-toggle";
 import { ActivityStatus } from "./activity-status";
@@ -27,24 +35,8 @@ import { AccountMenu } from "./sidebar/account-menu";
 import { ConversationRow, conversationId, type SidebarConversation } from "./sidebar/conversation-row";
 import { FolderSection, foldersQueryKey } from "./sidebar/folder-section";
 import { UsageSummary } from "./sidebar/usage-summary";
+import { RailCount, RailItem } from "./sidebar/rail-item";
 import { FOCUS_RING, groupHeaderClass, rowClass, rowIconClass, type SidebarSize } from "./sidebar/styles";
-
-/** OpenWork형 날짜 그룹 — 최근 대화를 시간대별로 묶어 밀도 있게 표시. */
-type SessionGroupKey = "today" | "yesterday" | "previous7Days" | "older";
-const SESSION_GROUP_ORDER: SessionGroupKey[] = ["today", "yesterday", "previous7Days", "older"];
-
-function sessionGroupKey(updatedAt?: string): SessionGroupKey {
-  if (!updatedAt) return "older";
-  const ts = new Date(updatedAt).getTime();
-  if (!Number.isFinite(ts)) return "older";
-  const now = new Date();
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const dayMs = 86_400_000;
-  if (ts >= startOfToday) return "today";
-  if (ts >= startOfToday - dayMs) return "yesterday";
-  if (ts >= startOfToday - 7 * dayMs) return "previous7Days";
-  return "older";
-}
 
 /**
  * 워크스페이스 사이드바 — 시안 v2 04 "사이드바 · 기록"의 세 층.
@@ -53,21 +45,34 @@ function sessionGroupKey(updatedAt?: string): SessionGroupKey {
  *  ③ 폴더 · add-on 구역(`sidebarSections`) · 날짜별 최근 대화(행마다 ⋯ 메뉴)
  * 아래에는 사용량 요약 · 계정 메뉴 · 테마 전환.
  * `size="drawer"` 는 모바일 드로어 — 행을 44px 로 키운다.
+ *
+ * 시안 v2 "레일" — 데스크톱은 ⌘\ 나 윗줄 단추로 60px 아이콘 레일로 접는다(새로 고쳐도 유지). 레일에도
+ * 새 대화·검색·메뉴(승인 대기 수·관리자)·add-on 구역(`sidebarSections[].rail`)·대화 기록·테마·계정이 남는다.
+ * 검색 행은 명령 팔레트(⌘K)를 연다 — 제목·본문 검색은 팔레트가 맡는다.
  */
 export function Sidebar({ size = "desktop" }: { size?: SidebarSize }) {
   const t = useTranslations("sidebar");
   const tNav = useTranslations("nav");
   const tChat = useTranslations("chat");
   const tFailure = useTranslations("requestFailure");
+  const tRail = useTranslations("sidebarRail");
+  const tToast = useTranslations("toast");
+  /** add-on 이 준 전체 키(레일 항목 이름) */
+  const tRoot = useTranslations();
   const pathname = usePathname();
   const router = useRouter();
   const queryClient = useQueryClient();
   const { clearChat, auth, setAuth } = useAppStore();
   const user = auth.currentUser;
   const currentSessionId = useAppStore((s) => s.currentSessionId);
-  const [query, setQuery] = useState("");
-  /** 화면 읽기 프로그램에 알릴 마지막 동작 결과(폴더로 옮김 등) */
-  const [announcement, setAnnouncement] = useState("");
+  const sidebarCollapsed = useAppStore((s) => s.sidebarCollapsed);
+  const toggleSidebarCollapsed = useAppStore((s) => s.toggleSidebarCollapsed);
+  const setCommandPaletteOpen = useAppStore((s) => s.setCommandPaletteOpen);
+  const mac = useIsMac();
+  // 접힘은 localStorage 에서 읽히므로 수화가 끝난 뒤에 쓴다(서버 그림은 늘 펼친 사이드바). 드로어는 늘 펼친다.
+  const hydrated = useHydrated();
+  const rail = size === "desktop" && hydrated && sidebarCollapsed;
+  const { theme, setTheme } = useTheme();
   // 승인 대기 배지 — 승인이 필요한 것을 **합산**해 `/approvals` 에 표시한다.
   // ① 에이전트 작업 HITL: 위임된 작업이 승인에서 멈춘 것을 어느 화면/재접속 후에도 발견할 수
   //    있게 (WS 인라인 프롬프트는 연결 끊김·세션 이동 시 유실 — 2026-08-08 대형 PDF "인식 못함"
@@ -122,14 +127,14 @@ export function Sidebar({ size = "desktop" }: { size?: SidebarSize }) {
   const openSession = async (sid?: string, title?: string) => {
     if (!sid) return;
     const result = await openChatSession(sid, { title });
-    if (result === "failed") window.alert(tChat("openSessionFailed"));
+    if (result === "failed") notify({ tone: "error", message: tChat("openSessionFailed") });
     else if (result === "opened" && pathname !== "/") router.push("/");
   };
 
-  /** 대화 실패를 알림·콘솔에 남긴다 — 원인(상태·코드 또는 연결 끊김)을 함께(2026-12-05) */
+  /** 대화 실패를 토스트·콘솔에 남긴다 — 원인(상태·코드 또는 연결 끊김)을 함께(2026-12-05, 시안 v2 부터 알림창 대신 토스트) */
   const reportFailure = (what: string, sid: string, message: string, failure: RequestFailure) => {
     console.error(`[sidebar] ${what}`, { sessionId: sid, ...failure });
-    window.alert(`${message}\n${requestFailureText(failure, tFailure)}`);
+    notify({ tone: "error", message, detail: requestFailureText(failure, tFailure) });
   };
 
   // 최근 대화 삭제 — 백엔드 DELETE /api/chat/sessions/:sid (소유자/익명 소유 검증).
@@ -145,8 +150,11 @@ export function Sidebar({ size = "desktop" }: { size?: SidebarSize }) {
     // 실패해도 목록은 다시 받는다 — 응답 전에 끊긴 요청은 서버에서 이미 지워졌을 수 있고, 그때 목록에 남아 있으면 '안 지워졌다'로 읽힌다.
     void queryClient.invalidateQueries({ queryKey: ["conversations"] });
     if (failure) reportFailure("대화 삭제 실패", sid, t("deleteFailed"), failure);
-    // 폴더의 대화 수가 줄었을 수 있다
-    else void queryClient.invalidateQueries({ queryKey: ["chat-folders"] });
+    else {
+      // 폴더의 대화 수가 줄었을 수 있다
+      void queryClient.invalidateQueries({ queryKey: ["chat-folders"] });
+      notify({ tone: "success", message: tToast("chatDeleted") });
+    }
   };
 
   // 이름 바꾸기 — PATCH /api/chat/sessions/:sid {title} (익명 세션도 자기 것이면 허용). 목록·채팅 헤더에 바로 보이게 먼저 바꿔 둔다.
@@ -164,8 +172,13 @@ export function Sidebar({ size = "desktop" }: { size?: SidebarSize }) {
     if (failure) reportFailure("대화 이름 바꾸기 실패", sid, t("rowMenu.renameFailed"), failure);
   };
 
-  // 폴더로 옮기기·폴더에서 빼기 — 대화 기록 화면과 같은 PATCH {folderId} (로그인한 본인 대화만)
-  const moveSession = async (sid: string, folderId: string | null, folderName?: string) => {
+  // 폴더로 옮기기·폴더에서 빼기 — 대화 기록 화면과 같은 PATCH {folderId} (로그인한 본인 대화만).
+  // 옮기면 시안 v2 처럼 토스트에 "되돌리기"를 단다 — 누르면 원래 폴더(없었으면 폴더 밖)로 다시 PATCH 한다.
+  const moveSession = async (
+    sid: string,
+    folderId: string | null,
+    undoable?: { previousFolderId: string | null; folderName?: string },
+  ) => {
     let failure: RequestFailure | null = null;
     try {
       await ApiClient.patch(appendAnonSessionId(`/api/chat/sessions/${sid}`), { folderId });
@@ -174,8 +187,18 @@ export function Sidebar({ size = "desktop" }: { size?: SidebarSize }) {
     }
     void queryClient.invalidateQueries({ queryKey: ["conversations"] });
     void queryClient.invalidateQueries({ queryKey: ["chat-folders"] });
-    if (failure) reportFailure("대화 폴더 옮기기 실패", sid, t("rowMenu.moveFailed"), failure);
-    else setAnnouncement(folderId ? t("rowMenu.moved", { folder: folderName ?? "" }) : t("rowMenu.unfiled"));
+    if (failure) {
+      reportFailure("대화 폴더 옮기기 실패", sid, t("rowMenu.moveFailed"), failure);
+      return;
+    }
+    // 되돌린 이동은 다시 알리지 않는다(목록이 곧바로 원래대로 보인다)
+    if (!undoable) return;
+    notify({
+      id: `move:${sid}`,
+      tone: "success",
+      message: folderId ? t("rowMenu.moved", { folder: undoable.folderName ?? "" }) : t("rowMenu.unfiled"),
+      action: { label: tToast("undo"), onAction: () => void moveSession(sid, undoable.previousFolderId) },
+    });
   };
 
   const createFolder = async (name: string) => {
@@ -196,16 +219,10 @@ export function Sidebar({ size = "desktop" }: { size?: SidebarSize }) {
   };
 
   // 최근 대화 — /api/chat/conversations ({data:{sessions:[]}}). 실패/빈이면 목록 숨김.
+  // excludeHidden — 프로젝트(Knowledge)에 연결된 대화는 빼고 받는다(fetchRecentConversations). 명령 팔레트도 이 캐시를 쓴다.
   const { data: sessions = [] } = useQuery<SidebarConversation[]>({
     queryKey: conversationsQueryKey(user?.id),
-    queryFn: async () => {
-      // excludeHidden=true — 프로젝트(Knowledge)에 연결된 대화는 최근 대화 목록에서 빼고 프로젝트 섹션에만 둔다.
-      // 서버 측 필터라 페이지가 짧아지지 않는다. /history 는 이 플래그 없이 호출해 전부 보여준다.
-      const res = await ApiClient.get<ApiSuccess<{ sessions?: SidebarConversation[] }>>(
-        appendAnonSessionId("/api/chat/conversations?excludeHidden=true"),
-      );
-      return res?.data?.sessions ?? [];
-    },
+    queryFn: fetchRecentConversations,
     retry: false,
   });
 
@@ -232,20 +249,13 @@ export function Sidebar({ size = "desktop" }: { size?: SidebarSize }) {
   const isActive = (href: string) =>
     href === "/" ? pathname === "/" : pathname.startsWith(href);
 
-  // 사이드바 검색 — 최근 대화 제목 필터 (전체 검색은 히스토리 페이지)
-  const normalizedQuery = query.trim().toLowerCase();
-  const filteredSessions = normalizedQuery
-    ? sessions.filter((s) =>
-        (s.title ?? s.name ?? t("untitledChat")).toLowerCase().includes(normalizedQuery),
-      )
-    : sessions;
-
   // OpenWork형 시간대 그룹핑 — 최신순 20개를 today/yesterday/previous7Days/older 로 묶는다.
-  const groupedSessions = SESSION_GROUP_ORDER.map((key) => ({
+  // (검색은 명령 팔레트가 맡는다 — 사이드바 검색 행이 팔레트를 연다)
+  const groupedSessions = CONVERSATION_DATE_GROUP_ORDER.map((key) => ({
     key,
-    rows: filteredSessions
+    rows: sessions
       .slice(0, SIDEBAR_RECENT_LIMIT)
-      .filter((s) => sessionGroupKey(s.updatedAt ?? s.createdAt) === key),
+      .filter((s) => conversationDateGroup(s.updatedAt ?? s.createdAt) === key),
   })).filter((g) => g.rows.length > 0);
 
   const renderRow = (s: SidebarConversation, index = 0) => {
@@ -270,134 +280,231 @@ export function Sidebar({ size = "desktop" }: { size?: SidebarSize }) {
         folders={userFolders}
         onOpen={() => void openSession(sid, s.title ?? s.name)}
         onRename={(next) => renameSession(sid, next)}
-        onMove={(folderId) => moveSession(sid, folderId, userFolders?.find((f) => f.id === folderId)?.name)}
+        onMove={(folderId) =>
+          moveSession(sid, folderId, {
+            previousFolderId: s.folderId ?? null,
+            folderName: userFolders?.find((f) => f.id === folderId)?.name,
+          })
+        }
         onDelete={() => void deleteSession(sid, title)}
       />
     );
   };
 
   const navItems = visibleNavItems(user?.role ?? "guest");
+  const railSections = sidebarSections.flatMap((section) =>
+    section.rail && (user || !section.rail.signedInOnly) ? [{ id: section.id, ...section.rail }] : [],
+  );
+  const approvalsLabel = (label: string) =>
+    pendingApprovals > 0 ? tRail("withCount", { label, count: pendingApprovals }) : label;
+  const openPalette = () => setCommandPaletteOpen(true);
+  const newChatShortcut = shortcutLabel("newChat", mac);
+  const paletteShortcut = shortcutLabel("commandPalette", mac);
+  const sidebarShortcut = shortcutLabel("toggleSidebar", mac);
 
   return (
     <aside
       className={cn(
-        // relative — 안의 sr-only 알림(absolute)이 사이드바를 기준으로 놓이게
+        // relative — 안의 absolute 요소(sr-only·레일 배지)가 사이드바를 기준으로 놓이게
         "relative flex h-full flex-col border-r border-border bg-app",
-        size === "drawer" ? "w-full" : "w-[264px]",
+        size === "drawer" ? "w-full" : rail ? "w-[60px]" : "w-[264px]",
       )}
     >
-      <div className="flex h-[52px] shrink-0 items-center pl-3.5 pr-2.5">
+      <div className={cn("flex h-[52px] shrink-0 items-center pl-3.5 pr-2.5", rail && "justify-center px-0 [&>a>span:last-child]:hidden")}>
         <Link href="/" className={cn("flex items-center gap-2 rounded-md transition hover:opacity-80", FOCUS_RING)}>
           <Mark kind="core" state="idle" size={24} label="OpenMake" />
           <span className="font-display text-[15px] font-semibold tracking-tight text-fg">OpenMake</span>
         </Link>
+        {size === "desktop" && !rail && (
+          <span className="ml-auto">
+            <RailItem
+              small
+              placement="below"
+              label={tRail("collapse")}
+              shortcut={sidebarShortcut}
+              ariaKeyshortcuts={shortcutAria("toggleSidebar", mac)}
+              ariaExpanded
+              Icon={PanelLeftClose}
+              onClick={toggleSidebarCollapsed}
+            />
+          </span>
+        )}
       </div>
 
-      {/* ① 새 대화 · 검색 — 늘 보이는 두 행 */}
-      <div className="flex shrink-0 flex-col gap-0.5 px-2.5 pb-1.5 pt-1">
-        <Link href="/" onClick={() => clearChat()} className={rowClass(size, { strong: true })}>
-          <SquarePen className={cn(rowIconClass(size), "text-fg")} aria-hidden />
-          {t("newChat")}
-        </Link>
-        <label
-          className={cn(
-            rowClass(size),
-            "cursor-text focus-within:bg-surface focus-within:text-fg focus-within:outline focus-within:outline-2 focus-within:-outline-offset-2 focus-within:outline-accent",
-          )}
-        >
-          <Search className={rowIconClass(size)} aria-hidden />
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={t("searchPlaceholder")}
-            aria-label={t("searchPlaceholder")}
-            className="min-w-0 flex-1 bg-transparent text-fg outline-none placeholder:text-fg-2"
-          />
-        </label>
-      </div>
-
-      <nav className="min-h-0 flex-1 overflow-y-auto px-2.5 pb-3">
-        {/* ② 메뉴 */}
-        {user && <ActivityStatus size={size} />}
-        {navItems.length > 0 && (
-          <ul className="flex flex-col gap-0.5">
+      {rail ? (
+        <>
+          {/* 레일 — 시안 v2 `.x-side.rail`: 아이콘 40×40, 이름은 툴팁 */}
+          <div className="flex shrink-0 flex-col items-center gap-0.5 px-2.5 pb-1.5 pt-1">
+            <RailItem
+              href="/"
+              onClick={() => clearChat()}
+              label={t("newChat")}
+              shortcut={newChatShortcut}
+              ariaKeyshortcuts={shortcutAria("newChat", mac)}
+              Icon={SquarePen}
+            />
+            <RailItem
+              label={tRail("search")}
+              shortcut={paletteShortcut}
+              ariaKeyshortcuts={shortcutAria("commandPalette", mac)}
+              hasPopup="dialog"
+              Icon={Search}
+              onClick={openPalette}
+            />
+          </div>
+          <nav aria-label={tRail("menu")} className="flex min-h-0 flex-1 flex-col items-center gap-0.5 overflow-y-auto px-2.5 pb-3">
+            {/* "지금 하는 일" 목록은 레일에 들어가지 않는다 — 누르면 사이드바를 펼쳐 그 자리를 보인다 */}
+            {user && <RailItem label={tRail("activity")} Icon={Activity} onClick={toggleSidebarCollapsed} />}
             {navItems.map((item) => {
-              const active = isActive(item.href);
+              const label = tNav(item.labelKey);
+              const approvals = item.href === "/approvals";
               return (
-                <li key={item.href}>
-                  <Link
-                    href={item.href}
-                    aria-current={active ? "page" : undefined}
-                    className={rowClass(size, { active })}
-                  >
-                    <item.icon className={cn(rowIconClass(size), active && "text-fg")} aria-hidden />
-                    <span className="min-w-0 flex-1 truncate">{tNav(item.labelKey)}</span>
-                    {item.href === "/approvals" && pendingApprovals > 0 && (
-                      <span
-                        className="ml-auto inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-pill bg-accent px-1.5 text-[11px] font-semibold tabular-nums text-accent-fg"
-                        title={tNav("pendingApprovals", { count: pendingApprovals })}
-                      >
-                        {pendingApprovals}
-                      </span>
-                    )}
-                  </Link>
-                </li>
+                <RailItem
+                  key={item.href}
+                  href={item.href}
+                  active={isActive(item.href)}
+                  label={approvals ? approvalsLabel(label) : label}
+                  Icon={item.icon}
+                  badge={approvals && pendingApprovals > 0 ? <RailCount count={pendingApprovals} /> : undefined}
+                />
               );
             })}
-          </ul>
-        )}
-
-        {/* ③ 폴더 */}
-        {user && userFolders && (
-          <FolderSection
-            folders={userFolders}
-            size={size}
-            userId={user.id}
-            query={query}
-            renderRow={(row) => renderRow(row)}
-            onCreate={createFolder}
-          />
-        )}
-
-        {sidebarSections.map((section) => (
-          <section.Component
-            key={section.id}
-            query={query}
-            currentSessionId={currentSessionId}
-            openSession={(sid, title) => void openSession(sid, title)}
-          />
-        ))}
-
-        {/* ④ 날짜별 최근 대화 */}
-        {sessions.length > 0 && (
-          <div className="mt-3.5">
-            {filteredSessions.length === 0 && (
-              <p className="px-2.5 py-1.5 text-sm text-muted">{t("noResults")}</p>
-            )}
-            {groupedSessions.map((group, gi) => (
-              <section key={group.key} className={cn(gi > 0 && "mt-3.5")}>
-                <h2 className={groupHeaderClass(size)}>{t(`groups.${group.key}`)}</h2>
-                <ul className="space-y-px">{group.rows.map((s, i) => renderRow(s, i))}</ul>
-              </section>
+            {railSections.map((entry) => (
+              <RailItem key={entry.id} href={entry.href} active={isActive(entry.href)} label={tRoot(entry.labelKey)} Icon={entry.Icon} />
             ))}
+            <RailItem href="/history" active={isActive("/history")} label={tRail("history")} Icon={Folder} />
+          </nav>
+          <div className="flex shrink-0 flex-col items-center gap-0.5 p-2.5">
+            <RailItem
+              label={tRail("expand")}
+              shortcut={sidebarShortcut}
+              ariaKeyshortcuts={shortcutAria("toggleSidebar", mac)}
+              ariaExpanded={false}
+              Icon={PanelLeftOpen}
+              onClick={toggleSidebarCollapsed}
+            />
+            <RailItem
+              label={t("themeToggle")}
+              Icon={theme === "dark" ? Sun : Moon}
+              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+            />
+            <AccountMenu user={user} size={size} compact onLogout={() => void logout()} />
           </div>
-        )}
-        {/* 히스토리 진입점 — 최근 대화 유무와 무관하게 상시 노출 (없으면 이 링크가 /history 유일 경로) */}
-        <Link href="/history" className={cn(rowClass(size, { kind: "chat" }), "mt-1 text-muted")}>
-          {t("viewAll")} →
-        </Link>
-      </nav>
+        </>
+      ) : (
+        <>
+          {/* ① 새 대화 · 검색 — 늘 보이는 두 행. 검색은 명령 팔레트(⌘K)를 연다 */}
+          <div className="flex shrink-0 flex-col gap-0.5 px-2.5 pb-1.5 pt-1">
+            <Link href="/" onClick={() => clearChat()} className={rowClass(size, { strong: true })}>
+              <SquarePen className={cn(rowIconClass(size), "text-fg")} aria-hidden />
+              <span className="min-w-0 flex-1 truncate">{t("newChat")}</span>
+              {size === "desktop" && <ShortcutHint>{newChatShortcut}</ShortcutHint>}
+            </Link>
+            <button
+              type="button"
+              onClick={openPalette}
+              aria-haspopup="dialog"
+              aria-keyshortcuts={shortcutAria("commandPalette", mac)}
+              className={rowClass(size)}
+            >
+              <Search className={rowIconClass(size)} aria-hidden />
+              <span className="min-w-0 flex-1 truncate">{tRail("search")}</span>
+              {size === "desktop" && <ShortcutHint>{paletteShortcut}</ShortcutHint>}
+            </button>
+          </div>
 
-      <div className="shrink-0 border-t border-border p-2.5">
-        {user && <UsageSummary userId={user.id} />}
-        <div className="flex items-center gap-1.5">
-          <AccountMenu user={user} size={size} onLogout={() => void logout()} />
-          <ThemeToggle />
-        </div>
-      </div>
+          <nav className="min-h-0 flex-1 overflow-y-auto px-2.5 pb-3">
+            {/* ② 메뉴 */}
+            {user && <ActivityStatus size={size} />}
+            {navItems.length > 0 && (
+              <ul className="flex flex-col gap-0.5">
+                {navItems.map((item) => {
+                  const active = isActive(item.href);
+                  return (
+                    <li key={item.href}>
+                      <Link
+                        href={item.href}
+                        aria-current={active ? "page" : undefined}
+                        className={rowClass(size, { active })}
+                      >
+                        <item.icon className={cn(rowIconClass(size), active && "text-fg")} aria-hidden />
+                        <span className="min-w-0 flex-1 truncate">{tNav(item.labelKey)}</span>
+                        {item.href === "/approvals" && pendingApprovals > 0 && (
+                          <span
+                            className="ml-auto inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-pill bg-accent px-1.5 text-[11px] font-semibold tabular-nums text-accent-fg"
+                            title={tNav("pendingApprovals", { count: pendingApprovals })}
+                          >
+                            {pendingApprovals}
+                          </span>
+                        )}
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
 
-      <p role="status" aria-live="polite" className="sr-only">{announcement}</p>
+            {/* ③ 폴더 */}
+            {user && userFolders && (
+              <FolderSection
+                folders={userFolders}
+                size={size}
+                userId={user.id}
+                query=""
+                renderRow={(row) => renderRow(row)}
+                onCreate={createFolder}
+              />
+            )}
+
+            {sidebarSections.map((section) => (
+              <section.Component
+                key={section.id}
+                query=""
+                currentSessionId={currentSessionId}
+                openSession={(sid, title) => void openSession(sid, title)}
+              />
+            ))}
+
+            {/* ④ 날짜별 최근 대화 */}
+            {groupedSessions.length > 0 && (
+              <div className="mt-3.5">
+                {groupedSessions.map((group, gi) => (
+                  <section key={group.key} className={cn(gi > 0 && "mt-3.5")}>
+                    <h2 className={groupHeaderClass(size)}>{t(`groups.${group.key}`)}</h2>
+                    <ul className="space-y-px">{group.rows.map((s, i) => renderRow(s, i))}</ul>
+                  </section>
+                ))}
+              </div>
+            )}
+            {/* 히스토리 진입점 — 최근 대화 유무와 무관하게 상시 노출 (없으면 이 링크가 /history 유일 경로) */}
+            <Link href="/history" className={cn(rowClass(size, { kind: "chat" }), "mt-1 text-muted")}>
+              {t("viewAll")} →
+            </Link>
+          </nav>
+
+          <div className="shrink-0 border-t border-border p-2.5">
+            {user && <UsageSummary userId={user.id} />}
+            <div className="flex items-center gap-1.5">
+              <AccountMenu user={user} size={size} onLogout={() => void logout()} />
+              <ThemeToggle />
+            </div>
+          </div>
+        </>
+      )}
     </aside>
+  );
+}
+
+/**
+ * 행 오른쪽의 단축키 표기(⌘K 등) — 시안 `.x-row .r kbd`. 단축키는 단추의 aria-keyshortcuts 가 알리므로 읽지 않고,
+ * 글자는 ::after 로 그려 행의 글자(textContent)가 이름 그대로 남게 한다.
+ */
+function ShortcutHint({ children }: { children: string }) {
+  return (
+    <span
+      aria-hidden
+      data-shortcut={children}
+      className="ml-auto shrink-0 font-sans text-[11px] font-medium tracking-wide text-muted after:content-[attr(data-shortcut)]"
+    />
   );
 }

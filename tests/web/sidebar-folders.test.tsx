@@ -10,6 +10,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
 import { PathnameContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime';
 import { Sidebar } from '../../apps/web/components/sidebar';
+import { ToastHost } from '../../apps/web/components/toast-host';
 import { useAppStore } from '../../apps/web/lib/store';
 import ko from '../../apps/web/messages/ko.json';
 import { mount, ok, type Call, type Routes, type View } from './install-harness';
@@ -48,7 +49,7 @@ async function view(routes: Routes, { loggedIn = true }: { loggedIn?: boolean } 
   const v = await mount(
     <AppRouterContext.Provider value={router as never}>
       <PathnameContext.Provider value="/">
-        <QueryClientProvider client={client}><Sidebar /></QueryClientProvider>
+        <QueryClientProvider client={client}><Sidebar /><ToastHost /></QueryClientProvider>
       </PathnameContext.Provider>
     </AppRouterContext.Provider>,
     routes,
@@ -145,9 +146,10 @@ test('대화 행 ⋯ 메뉴 — 키보드로 열고(Enter) 화살표로 하위 �
     await v.until(() => patches(v).length > 0, 'PATCH');
 
     assert.deepEqual(patches(v).map((c) => [c.path.split('?')[0], c.body]), [['/api/chat/sessions/s-a', { folderId: 'f-work' }]]);
-    // 옮긴 뒤 목록·폴더 수를 다시 받고, 화면 읽기 프로그램에 알린다
+    // 옮긴 뒤 목록·폴더 수를 다시 받고, 토스트로 알린다(시안 v2 — 사이드바 안 sr-only 알림 대신 스스로 알리는 토스트)
     await v.until(() => v.calls.filter((c) => c.path === '/api/chat/folders').length > 1, '폴더 재조회');
-    assert.equal(doc.querySelector('aside [role="status"]')?.textContent, ko.sidebar.rowMenu.moved.replace('{folder}', '업무'));
+    await v.until(() => !!doc.querySelector('[data-toast-tone]'), '토스트');
+    assert.equal(doc.querySelector('[data-toast-tone] span.block')?.textContent, ko.sidebar.rowMenu.moved.replace('{folder}', '업무'));
     assert.deepEqual(v.intlErrors, []);
   } finally {
     await v.cleanup();

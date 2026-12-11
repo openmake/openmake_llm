@@ -60,7 +60,6 @@
   },
   "sidebar": {
     "newChat": "새 대화",
-    "searchPlaceholder": "검색...",
     "recentChats": "최근 대화",
     "untitledChat": "제목 없는 대화",
     "deleteChat": "대화 삭제",
@@ -72,7 +71,6 @@
     "logout": "로그아웃",
     "themeToggle": "테마 전환",
     "viewAll": "모두 보기",
-    "noResults": "검색 결과 없음",
     "accountMenu": "계정 메뉴",
     "homepage": "OpenMake 홈페이지",
     "bench": "벤치마크",
@@ -4175,5 +4173,42 @@
       "accounts": "조직·비용",
       "system": "시스템·보안"
     }
+  },
+  "toast": {
+    "dismiss": "알림 닫기",
+    "region": "알림",
+    "undo": "되돌리기",
+    "chatDeleted": "대화를 삭제했습니다."
+  },
+  "commandPalette": {
+    "title": "명령 팔레트",
+    "inputLabel": "대화·명령·메뉴 검색",
+    "placeholder": "대화 본문, 폴더, 명령, 메뉴 검색",
+    "results": "검색 결과",
+    "groups": {
+      "conversations": "대화",
+      "commands": "명령",
+      "navigate": "이동"
+    },
+    "newChatWithMode": "{mode} 모드로 새 대화",
+    "toggleTheme": "테마 바꾸기",
+    "themeHint": "라이트 · 다크",
+    "empty": "일치하는 항목이 없습니다",
+    "searching": "검색 중…",
+    "resultCount": "{count, plural, =0 {일치하는 항목 없음} other {항목 #개}}",
+    "footer": {
+      "move": "이동",
+      "open": "열기",
+      "newWindow": "새 창"
+    }
+  },
+  "sidebarRail": {
+    "collapse": "사이드바 접기",
+    "expand": "사이드바 펼치기",
+    "search": "검색",
+    "menu": "사이드바 메뉴",
+    "activity": "지금 하는 일 보기",
+    "history": "대화 기록",
+    "withCount": "{label} · {count}"
   }
 }

@@ -60,7 +60,6 @@
   },
   "sidebar": {
     "newChat": "New chat",
-    "searchPlaceholder": "Search...",
     "recentChats": "Recent chats",
     "untitledChat": "Untitled chat",
     "deleteChat": "Delete chat",
@@ -72,7 +71,6 @@
     "logout": "Sign out",
     "themeToggle": "Toggle theme",
     "viewAll": "View all",
-    "noResults": "No results",
     "accountMenu": "Account menu",
     "homepage": "OpenMake homepage",
     "bench": "Benchmark",
@@ -4175,5 +4173,42 @@
       "accounts": "Organizations & costs",
       "system": "System & security"
     }
+  },
+  "toast": {
+    "dismiss": "Dismiss notification",
+    "region": "Notifications",
+    "undo": "Undo",
+    "chatDeleted": "Conversation deleted."
+  },
+  "commandPalette": {
+    "title": "Command palette",
+    "inputLabel": "Search conversations, commands and pages",
+    "placeholder": "Search messages, folders, commands, pages",
+    "results": "Results",
+    "groups": {
+      "conversations": "Conversations",
+      "commands": "Commands",
+      "navigate": "Go to"
+    },
+    "newChatWithMode": "New chat in {mode} mode",
+    "toggleTheme": "Change theme",
+    "themeHint": "Light · Dark",
+    "empty": "No matches",
+    "searching": "Searching…",
+    "resultCount": "{count, plural, =0 {No matches} one {# result} other {# results}}",
+    "footer": {
+      "move": "Move",
+      "open": "Open",
+      "newWindow": "New window"
+    }
+  },
+  "sidebarRail": {
+    "collapse": "Collapse sidebar",
+    "expand": "Expand sidebar",
+    "search": "Search",
+    "menu": "Sidebar menu",
+    "activity": "Show current activity",
+    "history": "Chat history",
+    "withCount": "{label} · {count}"
   }
 }
