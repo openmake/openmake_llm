@@ -909,8 +909,8 @@
     "emptyTitle": "스킬이 없습니다",
     "emptyDesc": "다른 카테고리를 선택하거나 새 스킬을 추가하세요.",
     "deleteConfirm": "\"{name}\" 스킬을 삭제하시겠습니까?",
-    "deleteFailed": "삭제 실패: {error}",
-    "assignFailed": "할당 변경 실패: {error}",
+    "deleteFailed": "삭제 실패",
+    "assignFailed": "할당 변경 실패",
     "pageTitle": "스킬 라이브러리",
     "pageDescription": "재사용 가능한 매니페스트와 도구 바인딩을 관리합니다.",
     "uploadButton": ".SKILL 업로드",
@@ -977,9 +977,9 @@
       "exportTitle": ".SKILL.md 내보내기"
     },
     "draft": {
-      "approveFailed": "승인 실패: {error}",
+      "approveFailed": "승인 실패",
       "rejectConfirm": "이 draft를 거부(보관)하시겠습니까?",
-      "rejectFailed": "거부 실패: {error}",
+      "rejectFailed": "거부 실패",
       "loading": "Draft 불러오는 중...",
       "emptyTitle": "승인 대기 중인 Draft가 없습니다",
       "emptyDesc": "AI 로 자동 생성했거나 조직이 배포한 스킬이 여기 나타납니다.",
@@ -996,7 +996,7 @@
         "apply": "적용",
         "discard": "버리기",
         "dismiss": "닫기",
-        "applyFailed": "적용 실패: {error}"
+        "applyFailed": "적용 실패"
       },
       "bulk": {
         "selectAll": "전체 선택 ({count})",
@@ -1007,7 +1007,7 @@
         "approveConfirm": "선택한 {count}개를 승인할까요? 승인 즉시 채팅에서 사용됩니다.",
         "rejectConfirm": "선택한 {count}개를 거부할까요? 보관 처리되며 삭제되지는 않습니다.",
         "partial": "{total}개 중 {ok}개만 처리됐습니다. 나머지는 이미 처리됐거나 권한이 없습니다.",
-        "failed": "일괄 처리 실패: {error}"
+        "failed": "일괄 처리 실패"
       }
     },
     "approvalsButton": "승인 대기",
@@ -1444,7 +1444,7 @@
     "unverified": "미검증",
     "deleteTitle": "삭제",
     "deleteConfirm": "\"{topic}...\" 리서치를 삭제하시겠습니까?",
-    "deleteFailed": "삭제 실패: {message}",
+    "deleteFailed": "삭제 실패",
     "status": {
       "pending": "대기",
       "running": "진행중",
@@ -1533,11 +1533,11 @@
     "autoSpawnOff": "수동 연결",
     "autoSpawnOnTitle": "자동 연결 켜기 — 로그인·채팅 시작·재시작 때 알아서 연결 (지금 바로 연결 시도)",
     "autoSpawnOffTitle": "자동 연결 끄기 — 필요할 때만 [연결]로 직접 띄움",
-    "toggleFailed": "변경 실패: {error}",
+    "toggleFailed": "변경 실패",
     "oauthLogin": "로그인",
     "oauthLogout": "로그아웃",
     "oauthLogoutTitle": "저장된 OAuth 토큰을 지우고 연결을 끊습니다",
-    "oauthStartFailed": "OAuth 로그인 시작 실패: {error}",
+    "oauthStartFailed": "OAuth 로그인 시작 실패",
     "oauthOk": "{server} 로그인 완료 — 연결을 시도합니다",
     "oauthFailed": "{server} 로그인 실패 ({reason})",
     "renameTitle": "이름 변경",
@@ -3173,12 +3173,12 @@
       "badge": "승인 대기",
       "risk": "위험 명령 감지 — 검토 후 승인",
       "empty": "승인 대기 중인 MCP 서버가 없습니다.",
-      "actionFailed": "처리 실패: {error}",
+      "actionFailed": "처리 실패",
       "envRequired": "필수 환경변수 — 실제 값을 입력해야 승인됩니다",
       "envPlaceholder": "값 입력",
       "envMissing": "값이 필요합니다: {keys}",
       "remoteOauthNote": "확장이 선언한 원격 주소로 고정됩니다. 승인하면 연결하고, 로그인이 필요한 서버면 로그인으로 이어집니다.",
-      "connectFailed": "승인했지만 연결하지 못했습니다. {error} 설정 → 커넥터에서 다시 시도할 수 있습니다."
+      "connectFailed": "승인했지만 연결하지 못했습니다. 설정 → 커넥터에서 다시 시도할 수 있습니다."
     },
     "agents": {
       "title": "커스텀 에이전트",

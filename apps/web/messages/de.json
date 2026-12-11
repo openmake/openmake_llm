@@ -909,8 +909,8 @@
     "emptyTitle": "Keine Skills",
     "emptyDesc": "Wählen Sie eine andere Kategorie oder fügen Sie einen neuen Skill hinzu.",
     "deleteConfirm": "Skill „{name}“ löschen?",
-    "deleteFailed": "Löschen fehlgeschlagen: {error}",
-    "assignFailed": "Zuweisung konnte nicht aktualisiert werden: {error}",
+    "deleteFailed": "Löschen fehlgeschlagen",
+    "assignFailed": "Zuweisung konnte nicht aktualisiert werden",
     "pageTitle": "Skill-Bibliothek",
     "pageDescription": "Wiederverwendbare Manifeste und Tool-Bindungen verwalten.",
     "uploadButton": ".SKILL hochladen",
@@ -977,9 +977,9 @@
       "exportTitle": ".SKILL.md exportieren"
     },
     "draft": {
-      "approveFailed": "Freigabe fehlgeschlagen: {error}",
+      "approveFailed": "Freigabe fehlgeschlagen",
       "rejectConfirm": "Diesen Entwurf ablehnen (archivieren)?",
-      "rejectFailed": "Ablehnung fehlgeschlagen: {error}",
+      "rejectFailed": "Ablehnung fehlgeschlagen",
       "loading": "Entwürfe werden geladen…",
       "emptyTitle": "Keine Entwürfe zur Freigabe",
       "emptyDesc": "Per KI erstellte oder von Ihrer Organisation bereitgestellte Skills erscheinen hier.",
@@ -996,7 +996,7 @@
         "apply": "Anwenden",
         "discard": "Verwerfen",
         "dismiss": "Schließen",
-        "applyFailed": "Anwenden fehlgeschlagen: {error}"
+        "applyFailed": "Anwenden fehlgeschlagen"
       },
       "bulk": {
         "selectAll": "Alle auswählen ({count})",
@@ -1007,7 +1007,7 @@
         "approveConfirm": "{count} ausgewählte freigeben? Sie sind sofort im Chat nutzbar.",
         "rejectConfirm": "{count} ausgewählte ablehnen? Sie werden archiviert, nicht gelöscht.",
         "partial": "{ok} von {total} verarbeitet. Der Rest war bereits bearbeitet oder nicht zulässig.",
-        "failed": "Massenaktion fehlgeschlagen: {error}"
+        "failed": "Massenaktion fehlgeschlagen"
       }
     },
     "approvalsButton": "Freigaben",
@@ -1444,7 +1444,7 @@
     "unverified": "Nicht verifiziert",
     "deleteTitle": "Löschen",
     "deleteConfirm": "Recherche „{topic}…“ löschen?",
-    "deleteFailed": "Löschen fehlgeschlagen: {message}",
+    "deleteFailed": "Löschen fehlgeschlagen",
     "status": {
       "pending": "Ausstehend",
       "running": "Läuft",
@@ -1533,11 +1533,11 @@
     "autoSpawnOff": "Manuell",
     "autoSpawnOnTitle": "Auto-Verbinden einschalten — verbindet bei Anmeldung, Chatstart und Neustart (versucht es jetzt sofort)",
     "autoSpawnOffTitle": "Auto-Verbinden ausschalten — bei Bedarf nur mit [Verbinden] starten",
-    "toggleFailed": "Aktualisierung fehlgeschlagen: {error}",
+    "toggleFailed": "Aktualisierung fehlgeschlagen",
     "oauthLogin": "Anmelden",
     "oauthLogout": "Abmelden",
     "oauthLogoutTitle": "Gespeicherten OAuth-Token entfernen und Verbindung trennen",
-    "oauthStartFailed": "OAuth-Anmeldung konnte nicht gestartet werden: {error}",
+    "oauthStartFailed": "OAuth-Anmeldung konnte nicht gestartet werden",
     "oauthOk": "Bei {server} angemeldet — wird verbunden",
     "oauthFailed": "Anmeldung bei {server} fehlgeschlagen ({reason})",
     "renameTitle": "Umbenennen",
@@ -3173,12 +3173,12 @@
       "badge": "Ausstehend",
       "risk": "Riskanter Befehl erkannt — vor der Freigabe prüfen",
       "empty": "Keine MCP-Server, die auf Freigabe warten.",
-      "actionFailed": "Aktion fehlgeschlagen: {error}",
+      "actionFailed": "Aktion fehlgeschlagen",
       "envRequired": "Erforderliche Umgebungsvariablen — für die Freigabe sind echte Werte nötig",
       "envPlaceholder": "Wert eingeben",
       "envMissing": "Werte erforderlich: {keys}",
       "remoteOauthNote": "Auf die von der Erweiterung angegebene Remote-URL festgelegt. Nach der Freigabe wird verbunden; verlangt der Server eine Anmeldung, folgt sie anschließend.",
-      "connectFailed": "Freigegeben, aber es konnte keine Verbindung hergestellt werden. {error} Sie können es unter Einstellungen → Konnektoren erneut versuchen."
+      "connectFailed": "Freigegeben, aber es konnte keine Verbindung hergestellt werden. Sie können es unter Einstellungen → Konnektoren erneut versuchen."
     },
     "agents": {
       "title": "Benutzerdefinierte Agents",

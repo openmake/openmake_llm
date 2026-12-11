@@ -11,6 +11,7 @@ import { useTranslations } from "next-intl";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAppStore } from "@/lib/store";
 import { openChatSession } from "@/lib/open-chat-session";
+import { notify } from "@/lib/toast";
 import { knowledgeApi } from "./api";
 
 export function useSessionActions() {
@@ -21,7 +22,7 @@ export function useSessionActions() {
   /** title — 그 대화의 제목(채팅 헤더가 보인다. 프로젝트 대화는 "최근 대화" 목록에 없어 여기서 넘겨야 한다) */
   const openSession = async (sessionId: string, title?: string) => {
     const result = await openChatSession(sessionId, { title });
-    if (result === "failed") window.alert(tChat("openSessionFailed"));
+    if (result === "failed") notify({ tone: "error", message: tChat("openSessionFailed") });
     else if (result === "opened") router.push("/");
   };
 
