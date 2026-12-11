@@ -68,8 +68,12 @@ export function MarketplacePublishSection({ onPublishedAction }: { onPublishedAc
             <li key={x.id}>
               <label className="flex cursor-pointer items-center gap-2 text-sm text-fg">
                 <input type="checkbox" checked={sel[kind].has(x.id)} onChange={() => toggle(kind, x.id)} />
-                <span className="truncate">{x.name}</span>
-                {extra && <span className="ml-auto text-xs text-faint">{extra(x)}</span>}
+                {/* 좁은 폭(sm 미만)에서는 이름이 두 줄까지 보이고 부가 정보는 다음 줄(오른쪽)로 — 이름이 체크 상자 아래로 떨어지지 않게
+                    이름·부가 정보만 한 덩어리로 줄바꿈한다. sm 이상은 종전 한 줄 말줄임 그대로 */}
+                <span className="flex min-w-0 flex-1 items-center gap-2 max-sm:flex-wrap max-sm:gap-y-0.5">
+                  <span className="max-sm:line-clamp-2 max-sm:break-words sm:truncate">{x.name}</span>
+                  {extra && <span className="ml-auto text-xs text-faint">{extra(x)}</span>}
+                </span>
               </label>
             </li>
           ))}
@@ -89,7 +93,8 @@ export function MarketplacePublishSection({ onPublishedAction }: { onPublishedAc
           <Input value={pluginName} onChange={(e) => setPluginName(e.target.value)} placeholder={t("namePlaceholder")} />
           <Input value={description} onChange={(e) => setDescription(e.target.value)} placeholder={t("descPlaceholder")} />
         </div>
-        <div className="grid gap-4 sm:grid-cols-3">
+        {/* grid-cols-1(= minmax(0,1fr)) — 암묵 열(auto)이면 좁은 폭에서 가장 긴 이름 폭만큼 열이 커져 목록이 카드 밖으로 넘쳤다 */}
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           {list("skills", cands.skills, t("skills"), (s) => s.category ?? "")}
           {list("agents", cands.agents, t("agents"))}
           {list("mcp", cands.mcpServers, t("mcp"), (m) => m.env_keys.length ? t("envPlaceholders", { n: m.env_keys.length }) : m.transport_type)}

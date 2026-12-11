@@ -16,17 +16,19 @@ function SharedRow({ item, onInstall }: { item: GalleryExtension; onInstall: (ta
   const t = useTranslations("extensions.gallery");
   const { version, revision } = installedLabels(item);
   return (
-    <li className="flex items-start gap-3.5 px-4 py-4">
+    // 좁은 폭(sm 미만)에서는 설치 단추를 본문 아래 줄로 내린다(아이콘 | 본문 격자, 단추는 본문 열) — 한 줄에 두면
+    // 390px 에서 이름 칸이 버전·단추에 밀려 11px 까지 줄었다. 이름 줄은 줄바꿈되고 이름·설명은 두 줄까지. sm 이상은 종전 그대로
+    <li className="flex items-start gap-3.5 px-4 py-4 max-sm:grid max-sm:grid-cols-[auto_minmax(0,1fr)] max-sm:gap-y-3">
       <span aria-hidden="true" className="grid h-10 w-10 shrink-0 place-items-center rounded-[11px] bg-surface-2 text-fg-2 shadow-[inset_0_0_0_1px_var(--border)]">
         <Share2 className="h-[18px] w-[18px]" />
       </span>
       <div className="min-w-0 flex-1">
-        <p className="flex min-w-0 items-center gap-2 text-[14.5px] font-semibold text-fg">
-          <span className="truncate">{item.name}</span>
+        <p className="flex min-w-0 items-center gap-2 text-[14.5px] font-semibold text-fg max-sm:flex-wrap max-sm:gap-y-0.5">
+          <span className="max-sm:line-clamp-2 max-sm:break-words sm:truncate">{item.name}</span>
           {version && <span className="shrink-0 font-mono text-[13px] font-normal text-muted">v{version}</span>}
           {item.owned && <span className="shrink-0 text-xs font-normal text-muted">{t("owned")}</span>}
         </p>
-        <p className="mt-0.5 truncate text-[13px] text-muted">
+        <p className="mt-0.5 text-[13px] text-muted max-sm:line-clamp-2 sm:truncate">
           {item.description || item.source_url}
           {revision && <span className="ml-1.5 font-mono">@{revision}</span>}
         </p>
@@ -39,6 +41,7 @@ function SharedRow({ item, onInstall }: { item: GalleryExtension; onInstall: (ta
         size="sm"
         icon={<Download className="h-4 w-4" />}
         label={t("install")}
+        className="max-sm:col-start-2 max-sm:justify-self-start"
         onClick={() => onInstall(galleryTarget(item.id))}
       />
     </li>
