@@ -14,6 +14,7 @@ import { getConfig } from '../config/env';
 import { createLogger } from '../utils/logger';
 import { apiKeyHasScope, API_KEY_SCOPES } from '../config/api-key-scopes';
 import { getLocalBridgeRegistry } from './local-bridge/registry';
+import { getAuditService } from './AuditService';
 
 const logger = createLogger('ApiKeyService');
 
@@ -70,13 +71,13 @@ function toPublic(key: UserApiKey): UserApiKeyPublic {
 
 export class ApiKeyService {
     /**
-     * 감사 로그 기록 (API Key CRUD 작업)
+     * 감사 로그 기록 (API Key CRUD 작업) — AuditService 가 SoT 다. 심각도 표(config/audit-actions)에
+     * 걸린 action(삭제·순환 = warning)은 서비스가 운영자 알림까지 보낸다. 기록 실패는 키 작업을 막지 않는다.
      */
     private async audit(action: 'create' | 'update' | 'delete' | 'rotate', userId: string, keyId: string, details?: Record<string, unknown>): Promise<void> {
         try {
-            const db = getUnifiedDatabase();
-            await db.logAudit({
-                action: `api_key.${action}`,
+            await getAuditService().logAudit({
+                action: `api_key.${action}` as const,
                 userId,
                 resourceType: 'api_key',
                 resourceId: keyId,
