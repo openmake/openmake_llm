@@ -57,6 +57,7 @@ import {
   type ApiTaskStep,
   type TaskFilesResponse,
 } from "./task-model";
+import { confirmDialog } from "@/lib/confirm-dialog";
 
 type SubagentsResponse = ApiSuccess<{ traces: SubagentTraceView[] }>;
 type PendingApprovalsResponse = ApiSuccess<{ pending: PendingTaskApproval[] }>;
@@ -305,22 +306,22 @@ export function AgentTaskDetailScreen({ taskId }: { taskId: string }) {
           )}
           {(task.status === "failed" || task.status === "cancelled") && (
             <Button size="sm" variant="outline" disabled={acting}
-              onClick={() => { if (window.confirm(t("retryConfirm", { goal: goalShort }))) void runAction(() => ApiClient.post(`/api/agent-tasks/${enc}/execute`, {}), "retryFailed", true); }}>
+              onClick={() => void (async () => { if (await confirmDialog({ message: t("retryConfirm", { goal: goalShort }), confirmLabel: t("retryTitle") })) void runAction(() => ApiClient.post(`/api/agent-tasks/${enc}/execute`, {}), "retryFailed", true); })()}>
               <RefreshCw className="h-3.5 w-3.5" aria-hidden />
               {t("retryTitle")}
             </Button>
           )}
           {CANCELLABLE_STATUSES.has(task.status) && (
             <Button size="sm" variant="ghost" className="text-danger hover:bg-danger-soft hover:text-danger" disabled={acting}
-              onClick={() => { if (window.confirm(t("cancelConfirm", { goal: goalShort }))) void runAction(() => ApiClient.post(`/api/agent-tasks/${enc}/cancel`, {}), "cancelFailed"); }}>
+              onClick={() => void (async () => { if (await confirmDialog({ message: t("cancelConfirm", { goal: goalShort }), tone: "danger" })) void runAction(() => ApiClient.post(`/api/agent-tasks/${enc}/cancel`, {}), "cancelFailed"); })()}>
               <X className="h-3.5 w-3.5" aria-hidden />
               {t("cancelTitle")}
             </Button>
           )}
           <Button size="icon-sm" variant="ghost" disabled={acting} title={t("deleteTitle")} aria-label={t("deleteTitle")}
             onClick={() => {
-              if (!window.confirm(t("deleteConfirm", { goal: goalShort }))) return;
               void (async () => {
+                if (!(await confirmDialog({ message: t("deleteConfirm", { goal: goalShort }), confirmLabel: t("deleteTitle"), tone: "danger" }))) return;
                 setActing(true);
                 try {
                   await ApiClient.del(`/api/agent-tasks/${enc}`);

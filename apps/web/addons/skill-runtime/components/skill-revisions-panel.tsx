@@ -12,6 +12,7 @@ import type { ApiSuccess } from "@openmake/shared-types";
 import { Button } from "@/components/ui/primitives";
 import { ApiClient, ApiError } from "@/lib/api-client";
 import { useErrorText } from "@/lib/error-text";
+import { confirmDialog } from "@/lib/confirm-dialog";
 
 interface SkillRevision {
   id: string;
@@ -47,7 +48,7 @@ export function SkillRevisionsPanel({ skillId, onRestored }: { skillId: string; 
   }, [skillId]);
 
   async function restore(rev: SkillRevision) {
-    if (!window.confirm(t("confirmRestore", { date: formatDate(rev.createdAt) }))) return;
+    if (!(await confirmDialog({ message: t("confirmRestore", { date: formatDate(rev.createdAt) }), confirmLabel: t("restore") }))) return;
     setRestoringId(rev.id);
     setRestoreError(null);
     try {

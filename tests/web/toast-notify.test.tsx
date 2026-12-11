@@ -12,11 +12,13 @@ import { PathnameContext } from 'next/dist/shared/lib/hooks-client-context.share
 import { act } from 'react';
 import { Sidebar } from '../../apps/web/components/sidebar';
 import { ToastHost } from '../../apps/web/components/toast-host';
+import { ConfirmHost } from '../../apps/web/components/confirm-host';
 import { useAppStore } from '../../apps/web/lib/store';
 import { notify } from '../../apps/web/lib/toast';
 import ko from '../../apps/web/messages/ko.json';
 import { fail, mount, ok, type Routes, type View } from './install-harness';
 import { exposeMenuGlobals, findSidebarRow, menuItem, menuOf, rowMenuTrigger, chooseRowMenuItem } from './sidebar-test-helpers';
+import { answerConfirm } from './confirm-test-helpers';
 
 const NOW = new Date().toISOString();
 const A = { id: 's-a', title: '분기 보고서 초안', updatedAt: NOW, createdAt: NOW, folderId: null };
@@ -51,6 +53,7 @@ async function view(routes: Routes, { host = true }: { host?: boolean } = {}) {
         <QueryClientProvider client={client}>
           <Sidebar />
           {host && <ToastHost />}
+          {host && <ConfirmHost />}
         </QueryClientProvider>
       </PathnameContext.Provider>
     </AppRouterContext.Provider>,
@@ -150,10 +153,10 @@ test('옮기기에 실패하면 원인을 담은 오류 토스트 — 되돌리�
 
 test('대화를 지우면 완료 토스트', async () => {
   const v = await view(baseRoutes({ 'DELETE /api/chat/sessions/s-a': () => ok({ deleted: true }) }));
-  v.window.confirm = () => true;
   try {
     await v.until(() => !!findSidebarRow(v, A.title), '목록');
     await chooseRowMenuItem(v, A.title, ko.sidebar.deleteChat);
+    await answerConfirm(v.window, true);
     await v.until(() => toasts(v).length === 1, '토스트');
     assert.deepEqual(toasts(v).map(({ tone, text }) => ({ tone, text })), [{ tone: 'success', text: ko.toast.chatDeleted }]);
   } finally {

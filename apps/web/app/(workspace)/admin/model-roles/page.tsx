@@ -22,6 +22,7 @@ import { ApiClient } from "@/lib/api-client";
 import { ModelAssignmentsSection } from "@/components/settings/model-assignments-section";
 import { GatewayModelsCard } from "@/components/admin/gateway-models-card";
 import { useErrorText } from "@/lib/error-text";
+import { confirmDialog } from "@/lib/confirm-dialog";
 
 /* ── 타입 (백엔드 /api/admin/server-external-keys) ── */
 interface ServerKeyRow {
@@ -132,7 +133,7 @@ export default function AdminModelRolesPage() {
   }, [load]);
 
   async function deleteKey(providerId: string) {
-    if (!window.confirm(t("keyDeleteConfirm", { provider: providerId }))) return;
+    if (!(await confirmDialog({ message: t("keyDeleteConfirm", { provider: providerId }), confirmLabel: t("serverKeys.delete"), tone: "danger" }))) return;
     try {
       await ApiClient.del(`/api/admin/server-external-keys/${providerId}`);
       await load();

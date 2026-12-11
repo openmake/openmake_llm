@@ -20,6 +20,7 @@ import {
   type ExtensionPermissionKind,
   type PermissionMessage,
 } from "@/lib/extension-permission-state";
+import { confirmDialog } from "@/lib/confirm-dialog";
 
 type PermissionExtension = ExtensionPermissionFields & { id: string };
 
@@ -76,7 +77,7 @@ export function ExtensionPermissionPanel({
   };
 
   async function approve() {
-    if (!window.confirm(t("approveConfirm", { perms: requestedText }))) return;
+    if (!(await confirmDialog({ message: t("approveConfirm", { perms: requestedText }), confirmLabel: t("approve") }))) return;
     setBusy(true);
     setMessages([]);
     try {

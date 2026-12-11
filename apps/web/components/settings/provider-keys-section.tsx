@@ -33,6 +33,7 @@ import { ApiClient } from "@/lib/api-client";
 import { notify } from "@/lib/toast";
 import { toBcp47 } from "@/i18n/config";
 import { useErrorText } from "@/lib/error-text";
+import { confirmDialog } from "@/lib/confirm-dialog";
 
 /* ── 타입 (백엔드 /api/external-keys 응답) ──────────────── */
 type SdkType = "anthropic" | "openai-compatible";
@@ -213,7 +214,7 @@ export function ProviderKeysSection() {
   }, [load]);
 
   async function handleDelete(providerId: string, displayName: string) {
-    if (!window.confirm(t("deleteConfirm", { name: displayName }))) return;
+    if (!(await confirmDialog({ message: t("deleteConfirm", { name: displayName }), confirmLabel: t("deleteAria"), tone: "danger" }))) return;
     try {
       await ApiClient.del(`/api/external-keys/${providerId}`);
       await load();

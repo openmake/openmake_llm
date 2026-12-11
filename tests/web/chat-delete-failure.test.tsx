@@ -6,6 +6,7 @@
  * 확인창이 떠 있는 동안 테스트 브라우저 도구가 Page.stopLoading 을 보내, 확인창을 닫자마자 나간 DELETE 가
  * 응답 전에 끊긴 것이다(`TypeError: Failed to fetch` — 로컬 Chromium 으로 재현, 요청은 서버에 닿았다).
  * 그때 목록을 다시 받지 않아 서버에서 지워졌을 수 있는 대화가 남아 보였다.
+ * 삭제 확인은 브라우저 확인창 대신 앱 확인 대화상자(ConfirmHost)다(2026-12-12) — 시험은 그 대화상자에서 확인을 누른다.
  */
 import './dom-before-react';
 import assert from 'node:assert/strict';
@@ -16,11 +17,13 @@ import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared
 import { PathnameContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime';
 import { Sidebar } from '../../apps/web/components/sidebar';
 import { ToastHost } from '../../apps/web/components/toast-host';
+import { ConfirmHost } from '../../apps/web/components/confirm-host';
 import HistoryPage from '../../apps/web/app/(workspace)/history/page';
 import { useAppStore } from '../../apps/web/lib/store';
 import ko from '../../apps/web/messages/ko.json';
 import { fail, mount, ok, type Routes, type View } from './install-harness';
 import { chooseRowMenuItem } from './sidebar-test-helpers';
+import { answerConfirm } from './confirm-test-helpers';
 
 const NOW = new Date().toISOString();
 const SAVED = { id: 'saved', title: '방금 답한 대화', updatedAt: NOW, createdAt: NOW, messageCount: 2 };
@@ -40,7 +43,6 @@ function listRoutes(state: { deletedOnServer: boolean }, del: Routes[string]): R
 function hooks(v: View) {
   const alerts: string[] = [];
   const errors: unknown[][] = [];
-  v.window.confirm = () => true;
   v.window.alert = (m?: unknown) => { alerts.push(String(m)); };
   const originalError = console.error;
   console.error = (...args: unknown[]) => { if (args[0] === '[sidebar] 대화 삭제 실패' || args[0] === '[history] 대화 삭제 실패') errors.push(args); };
@@ -64,15 +66,18 @@ async function sidebarView(routes: Routes) {
   return mount(
     <AppRouterContext.Provider value={router as never}>
       <PathnameContext.Provider value="/">
-        <QueryClientProvider client={client}><Sidebar /><ToastHost /></QueryClientProvider>
+        <QueryClientProvider client={client}><Sidebar /><ToastHost /><ConfirmHost /></QueryClientProvider>
       </PathnameContext.Provider>
     </AppRouterContext.Provider>,
     routes,
   );
 }
 
-/** 사이드바에서 그 대화를 지운다 — 행의 ⋯ 메뉴 → "대화 삭제"(시안 v2 04 부터 휴지통 단추 대신 행 메뉴) */
-const deleteFromSidebar = (v: View, title: string) => chooseRowMenuItem(v, title, ko.sidebar.deleteChat);
+/** 사이드바에서 그 대화를 지운다 — 행의 ⋯ 메뉴 → "대화 삭제"(시안 v2 04 부터 휴지통 단추 대신 행 메뉴) → 확인 대화상자에서 확인 */
+const deleteFromSidebar = async (v: View, title: string) => {
+  await chooseRowMenuItem(v, title, ko.sidebar.deleteChat);
+  await answerConfirm(v.window, true);
+};
 const sidebarTitles = (v: View) => [...v.window.document.querySelectorAll('aside li > button:first-child')].map((b) => b.textContent?.trim());
 
 test('사이드바 — 서버가 403 을 주면 알림에 상태·코드를 싣고 콘솔에 남긴다, 지금 대화는 그대로', async () => {
@@ -152,7 +157,7 @@ async function historyView(routes: Routes) {
   return mount(
     <AppRouterContext.Provider value={router as never}>
       <PathnameContext.Provider value="/history">
-        <QueryClientProvider client={client}><HistoryPage /><ToastHost /></QueryClientProvider>
+        <QueryClientProvider client={client}><HistoryPage /><ToastHost /><ConfirmHost /></QueryClientProvider>
       </PathnameContext.Provider>
     </AppRouterContext.Provider>,
     routes,
@@ -185,6 +190,7 @@ test('대화 기록 — 응답 없이 끊기면 원인을 알리고 목록을 �
     await v.until(() => historyHas(v, SAVED.title) && historyDeleteButtons(v).length === 2, '목록');
     const before = listCalls(v);
     await v.click(historyDeleteButton(v, SAVED.title, OTHER.title));
+    await answerConfirm(v.window, true);
     await v.until(() => errorToasts(v).length > 0, '알림');
 
     assert.deepEqual(errorToasts(v), [`${ko.history.deleteError}\n${ko.requestFailure.network}`]);
@@ -206,6 +212,7 @@ test('대화 기록 — 서버가 500 을 주면 알림에 상태를 싣는다',
   try {
     await v.until(() => historyDeleteButtons(v).length === 2, '목록');
     await v.click(historyDeleteButton(v, SAVED.title, OTHER.title));
+    await answerConfirm(v.window, true);
     await v.until(() => errorToasts(v).length > 0, '알림');
     assert.deepEqual(errorToasts(v), [`${ko.history.deleteError}\n서버 응답: HTTP 500`]);
     assert.deepEqual(h.alerts, []);

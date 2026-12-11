@@ -6,6 +6,7 @@ import { Brain, Plus, Trash2, Loader2 } from "lucide-react";
 import { Button, Card, CardHeader, CardTitle, CardContent, Textarea } from "@/components/ui/primitives";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
+import { confirmDialog } from "@/lib/confirm-dialog";
 
 interface Memory {
   id: string;
@@ -81,7 +82,7 @@ export function MemorySection() {
   }
 
   async function clearAll() {
-    if (!window.confirm(t("clearConfirm"))) return;
+    if (!(await confirmDialog({ message: t("clearConfirm"), confirmLabel: t("clearAll"), tone: "danger" }))) return;
     const prev = memories;
     setMemories([]);
     try {

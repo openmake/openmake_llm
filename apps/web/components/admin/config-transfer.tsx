@@ -7,6 +7,7 @@ import type { ApiSuccess } from "@openmake/shared-types";
 import { Button, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/primitives";
 import { ApiClient } from "@/lib/api-client";
 import { useErrorText } from "@/lib/error-text";
+import { confirmDialog } from "@/lib/confirm-dialog";
 
 export function ConfigTransfer() {
   const t = useTranslations("adminOrganizations");
@@ -36,7 +37,7 @@ export function ConfigTransfer() {
     finally { setBusy(false); }
   }
   async function apply() {
-    if (!pending || !confirm(t("importConfirm"))) return;
+    if (!pending || !(await confirmDialog({ message: t("importConfirm"), confirmLabel: t("importApply"), tone: "danger" }))) return;
     setBusy(true);
     try {
       const r = await ApiClient.post<ApiSuccess<{ applied: boolean; summary: Record<string, number> }>>("/api/admin/config/import", { config: pending, apply: true });

@@ -14,6 +14,7 @@ import {
 import type { ApiSuccess as ApiEnvelope } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
 import { useErrorText } from "@/lib/error-text";
+import { confirmDialog } from "@/lib/confirm-dialog";
 
 /**
  * MCP 인스턴스 상태 패널 — 프로세스 lifecycle(시작·중지·pid 헬스체크) 관리.
@@ -121,7 +122,7 @@ export function McpInstancesPanel({ servers }: { servers: Array<{ id: string; na
 
   async function lifecycle(action: "start" | "stop") {
     if (!selected) return;
-    if (action === "stop" && !window.confirm(t("confirmStop"))) return;
+    if (action === "stop" && !(await confirmDialog({ message: t("confirmStop"), confirmLabel: t("stop") }))) return;
     setActing(true);
     setError(null);
     setNotice(null);

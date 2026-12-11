@@ -12,6 +12,7 @@ import { KeyRound, Loader2 } from "lucide-react";
 import { Button, Input } from "@/components/ui/primitives";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { ApiClient, ApiError } from "@/lib/api-client";
+import { confirmDialog } from "@/lib/confirm-dialog";
 
 interface AdminCatalogSource {
   id: string;
@@ -148,9 +149,11 @@ export function CatalogSourceAdmin({ sourceId, refreshKey }: { sourceId: string;
             size="sm"
             variant="ghost"
             disabled={busy !== null}
-            onClick={() => {
-              if (window.confirm(t("clearTokenConfirm"))) void saveToken(null);
-            }}
+            onClick={() =>
+              void (async () => {
+                if (await confirmDialog({ message: t("clearTokenConfirm"), confirmLabel: t("clearToken"), tone: "danger" })) void saveToken(null);
+              })()
+            }
           >
             {busy === "clear" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : t("clearToken")}
           </Button>

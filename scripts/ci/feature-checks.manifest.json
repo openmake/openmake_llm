@@ -290,6 +290,9 @@
       },
       "tests/e2e/pipeline-basic.spec.ts": {
         "target": "api"
+      },
+      "tests/e2e/extension-permissions.spec.ts": {
+        "target": "web"
       }
     },
     "sourcePrefixes": {}

@@ -13,6 +13,8 @@ import { NextIntlClientProvider } from 'next-intl';
 
 import messages from '../../apps/web/messages/ko.json';
 import { ProviderKeysSection } from '../../apps/web/components/settings/provider-keys-section';
+import { ConfirmHost } from '../../apps/web/components/confirm-host';
+import { answerConfirm } from './confirm-test-helpers';
 
 function provider(enabled: boolean) {
   return {
@@ -25,7 +27,8 @@ type Handler = (url: URL, init?: RequestInit) => Promise<Response> | Response;
 
 async function mount(handler: Handler) {
   const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/settings' });
-  Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true });
+  // 확인 대화상자의 포커스 가둠(useFocusTrap)이 HTMLElement 를 본다
+  Object.assign(globalThis, { window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
   dom.window.alert = () => {};
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input, init) => {
@@ -39,7 +42,7 @@ async function mount(handler: Handler) {
   await act(async () => {
     root.render(
       <QueryClientProvider client={queryClient}>
-        <NextIntlClientProvider locale="ko" messages={messages} timeZone="Asia/Seoul"><ProviderKeysSection /></NextIntlClientProvider>
+        <NextIntlClientProvider locale="ko" messages={messages} timeZone="Asia/Seoul"><ProviderKeysSection /><ConfirmHost /></NextIntlClientProvider>
       </QueryClientProvider>,
     );
   });
@@ -97,13 +100,13 @@ test('N2: 늦게 온 옛 목록 응답은 무시하고 마지막 요청의 응�
     if (url.pathname === '/api/external-keys/hasa' && init?.method === 'DELETE') { deleted = true; return Response.json({ success: true, data: {} }); }
     return Response.json({ success: true, data: {} });
   });
-  m.dom.window.confirm = () => true;
   try {
     await act(async () => m.toggle()!.dispatchEvent(new m.dom.window.MouseEvent('click', { bubbles: true })));
     await m.flush();
     assert.equal(listCalls, 2, '조용한 다시 읽기가 걸려 있다');
     const del = document.querySelector(`button[aria-label="${messages.apiKeys.deleteAria}"]`) as HTMLButtonElement;
     await act(async () => del.dispatchEvent(new m.dom.window.MouseEvent('click', { bubbles: true })));
+    await answerConfirm(m.dom.window, true);
     await m.flush();
     assert.equal(listCalls, 3);
     assert.ok(!document.body.textContent!.includes('my key'), '삭제 뒤 읽기로 키 행이 사라진다');

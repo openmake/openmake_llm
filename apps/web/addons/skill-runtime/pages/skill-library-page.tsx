@@ -34,6 +34,7 @@ import { extensionWorkspacePath, matchesExtensionSearch } from "@/lib/extensions
 import type { ExtensionWorkspacePanelProps } from "../../types";
 import { SkillRevisionsPanel } from "../components/skill-revisions-panel";
 import { useErrorText } from "@/lib/error-text";
+import { confirmDialog } from "@/lib/confirm-dialog";
 
 /* ── 카테고리 라벨 (id → i18n 키) ──────────────────────────── */
 
@@ -563,7 +564,7 @@ export function SkillWorkspacePanel({ view, query, itemId, edit, refreshKey, onR
   }
 
   async function handleDelete(skill: Skill) {
-    if (!window.confirm(t("deleteConfirm", { name: skill.name }))) return;
+    if (!(await confirmDialog({ message: t("deleteConfirm", { name: skill.name }), tone: "danger" }))) return;
     try {
       await ApiClient.del(`/api/agents/skills/${skill.id}`);
       await loadSkills();

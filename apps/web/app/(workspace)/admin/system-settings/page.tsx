@@ -21,6 +21,7 @@ import type { ApiSuccess } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
 import { useEnabledWebAddons } from "@/addons/registry";
 import { useErrorText } from "@/lib/error-text";
+import { confirmDialog } from "@/lib/confirm-dialog";
 
 /* ── 타입 (백엔드 /api/admin/system-settings) ── */
 /** Base 그룹 또는 add-on 이 기여한 그룹 이름 (서버 config/system-settings-registry 와 같은 값) */
@@ -222,7 +223,7 @@ export default function AdminSystemSettingsPage() {
   }
 
   async function reset(key: string) {
-    if (!window.confirm(t("resetConfirm", { key }))) return;
+    if (!(await confirmDialog({ message: t("resetConfirm", { key }), confirmLabel: t("reset"), tone: "danger" }))) return;
     setBusyKey(key);
     setError(null);
     try {
