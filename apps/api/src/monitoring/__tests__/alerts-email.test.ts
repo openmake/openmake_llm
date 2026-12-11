@@ -1,6 +1,6 @@
 /** 운영자 알림 SMTP 채널 — 외부 메일 서버 및 DB 접근 없이 검증한다. */
 import { applySettingsOverlay } from '../../config/env';
-import { SMTP_TIMEOUT_MS } from '../../config/alert-smtp';
+import { SMTP_SUBJECT_TITLE_ELLIPSIS, SMTP_SUBJECT_TITLE_MAX_CHARS, SMTP_TIMEOUT_MS } from '../../config/alert-smtp';
 import { createAlertSystem } from '../alerts';
 
 const sendMail = jest.fn();
@@ -23,6 +23,15 @@ const SMTP = {
     ALERT_EMAIL_TO: 'ops@example.com, admin@example.com, ops@example.com',
 };
 const SMTP_DISABLED = { SMTP_HOST: '', SMTP_PORT: '', SMTP_USER: '', SMTP_PASSWORD: '', ALERT_EMAIL_TO: '' };
+const SUBJECT_PREFIX = '[OpenMake LLM] CRITICAL: ';
+
+/** 제목 하나로 critical 알림 메일을 보내고 그 메일을 돌려준다 */
+async function mailFor(title: string): Promise<{ subject: string; text: string }> {
+    applySettingsOverlay(SMTP);
+    await createAlertSystem().sendAlert('error_rate_spike', 'critical', title, 'message');
+    expect(sendMail).toHaveBeenCalledTimes(1);
+    return sendMail.mock.calls[0][0];
+}
 
 beforeEach(() => {
     jest.clearAllMocks();
@@ -85,7 +94,7 @@ describe('알림 메일 채널', () => {
         });
     });
 
-    it('info 는 기록만 하고, 감사 메일은 이벤트 종류와 시각만 담는다', async () => {
+    it('info 는 기록만 하고, 감사 메일은 제목·종류·시각만 담고 메시지·data 는 싣지 않는다', async () => {
         applySettingsOverlay(SMTP);
         const alerts = createAlertSystem();
         await alerts.sendAlert('user_registered' as never, 'info', 'title', 'message');
@@ -99,15 +108,17 @@ describe('알림 메일 채널', () => {
         expect(sendMail.mock.calls[0][0]).toEqual({
             from: SMTP.SMTP_USER,
             to: ['ops@example.com', 'admin@example.com'],
-            subject: '[OpenMake LLM] [CRITICAL] user_deleted',
-            text: `[CRITICAL] user_deleted\n발생 시각: ${alerts.getAlertHistory()[1].timestamp.toISOString()}`,
+            subject: '[OpenMake LLM] CRITICAL: [audit] user.deleted by actor@example.com',
+            text: `[audit] user.deleted by actor@example.com\n[CRITICAL] user_deleted\n발생 시각: ${alerts.getAlertHistory()[1].timestamp.toISOString()}`,
         });
+        const sent = JSON.stringify(sendMail.mock.calls[0][0]);
+        for (const hidden of ['Resource:', 'demo-user', '192.0.2.1', SMTP.SMTP_PASSWORD]) expect(sent).not.toContain(hidden);
     });
 
-    it('SLO 메일 한 건에 등록된 SLO 식별자만 담는다', async () => {
+    it('SLO 메일 한 건에 제목과 등록된 SLO 식별자만 담는다', async () => {
         applySettingsOverlay(SMTP);
         const alerts = createAlertSystem();
-        await alerts.sendAlert('slo_burn_rate', 'warning', 'private-title', 'private-message', { evaluations: [
+        await alerts.sendAlert('slo_burn_rate', 'warning', 'SLO warning: chat_availability, chat_ttft_p95', 'private-message', { evaluations: [
             { sloId: 'chat_availability', detail: { password: SMTP.SMTP_PASSWORD } },
             { sloId: 'chat_ttft_p95' },
             { sloId: 'unexpected@example.com' },
@@ -115,9 +126,56 @@ describe('알림 메일 채널', () => {
 
         expect(sendMail).toHaveBeenCalledTimes(1);
         expect(sendMail.mock.calls[0][0]).toMatchObject({
-            subject: '[OpenMake LLM] [WARNING] slo_burn_rate',
-            text: `[WARNING] slo_burn_rate\n발생 시각: ${alerts.getAlertHistory()[0].timestamp.toISOString()}\n대상 SLO: chat_availability, chat_ttft_p95`,
+            subject: '[OpenMake LLM] WARNING: SLO warning: chat_availability, chat_ttft_p95',
+            text: [
+                'SLO warning: chat_availability, chat_ttft_p95',
+                '[WARNING] slo_burn_rate',
+                `발생 시각: ${alerts.getAlertHistory()[0].timestamp.toISOString()}`,
+                '대상 SLO: chat_availability, chat_ttft_p95',
+            ].join('\n'),
         });
+        const sent = JSON.stringify(sendMail.mock.calls[0][0]);
+        for (const hidden of ['private-message', 'unexpected@example.com', SMTP.SMTP_PASSWORD]) expect(sent).not.toContain(hidden);
+    });
+
+    it('제목 속 자격증명 모양 문자열을 가린다', async () => {
+        const apiKey = `sk-${'A'.repeat(24)}`;
+        const bearer = `Bearer ${'b'.repeat(20)}`;
+        const { subject, text } = await mailFor(`외부 키 오류 ${apiKey} ${bearer}`);
+        expect(subject).toBe(`${SUBJECT_PREFIX}외부 키 오류 <redacted:api-key> Bearer <redacted>`);
+        expect(text.split('\n')[0]).toBe('외부 키 오류 <redacted:api-key> Bearer <redacted>');
+        for (const secret of [apiKey, bearer]) expect(`${subject}\n${text}`).not.toContain(secret);
+    });
+
+    it('제목의 줄바꿈·제어 문자를 공백으로 접어 헤더 주입을 막는다', async () => {
+        const { subject, text } = await mailFor('디스크 경고\r\nBcc: hidden@example.com\n \t끝');
+        expect(subject).toBe(`${SUBJECT_PREFIX}디스크 경고 Bcc: hidden@example.com 끝`);
+        expect(subject).not.toMatch(/[\r\n]/);
+        expect(text.split('\n')).toEqual([
+            '디스크 경고 Bcc: hidden@example.com 끝',
+            '[CRITICAL] error_rate_spike',
+            expect.stringMatching(/^발생 시각: /),
+        ]);
+    });
+
+    it('접고 나니 빈 제목이면 알림 유형으로 대신한다', async () => {
+        const { subject, text } = await mailFor('\r\n\t');
+        expect(subject).toBe(`${SUBJECT_PREFIX}error_rate_spike`);
+        expect(text.split('\n')[0]).toBe('error_rate_spike');
+    });
+
+    it('긴 제목은 글자 수 상한에서 잘라 생략 표시를 붙인다', async () => {
+        const { subject, text } = await mailFor(`${'가'.repeat(SMTP_SUBJECT_TITLE_MAX_CHARS)}넘치는 부분`);
+        const cut = `${'가'.repeat(SMTP_SUBJECT_TITLE_MAX_CHARS)}${SMTP_SUBJECT_TITLE_ELLIPSIS}`;
+        expect(subject).toBe(`${SUBJECT_PREFIX}${cut}`);
+        expect(text.split('\n')[0]).toBe(cut);
+    });
+
+    it('상한 경계에 걸린 자격증명도 자르기 전에 가린다', async () => {
+        const { subject } = await mailFor(`${'a'.repeat(SMTP_SUBJECT_TITLE_MAX_CHARS - 8)} sk-${'A'.repeat(30)}`);
+        expect(subject.endsWith(SMTP_SUBJECT_TITLE_ELLIPSIS)).toBe(true);
+        expect(subject).not.toContain('sk-');
+        expect(subject).not.toContain('AAAA');
     });
 
     it('메일도 type:severity 쿨다운을 공유하고 설정 갱신이 쿨다운을 리셋하지 않는다', async () => {
@@ -133,9 +191,9 @@ describe('알림 메일 채널', () => {
         await alerts.sendAlert('error_rate_spike', 'warning', '별도 이벤트', 'message');
 
         expect(sendMail.mock.calls.map(([mail]) => mail.subject)).toEqual([
-            '[OpenMake LLM] [WARNING] slo_burn_rate',
-            '[OpenMake LLM] [CRITICAL] slo_burn_rate',
-            '[OpenMake LLM] [WARNING] error_rate_spike',
+            '[OpenMake LLM] WARNING: 첫 알림',
+            '[OpenMake LLM] CRITICAL: 별도 심각도',
+            '[OpenMake LLM] WARNING: 별도 이벤트',
         ]);
         expect(alerts.getAlertHistory()).toHaveLength(3);
     });

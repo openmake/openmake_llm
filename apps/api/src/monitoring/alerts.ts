@@ -23,8 +23,12 @@ import { createLogger } from '../utils/logger';
 import { ALERT_THRESHOLDS } from '../config/timeouts';
 import { ALERT_DEFAULTS } from '../config/core-runtime-limits';
 import { getConfig } from '../config/env';
-import { SMTP_ALERT_SEVERITIES, SMTP_IMPLICIT_TLS_PORT, SMTP_TIMEOUT_MS, smtpAddress, smtpHost, smtpRecipients } from '../config/alert-smtp';
+import {
+    SMTP_ALERT_SEVERITIES, SMTP_IMPLICIT_TLS_PORT, SMTP_SUBJECT_LINE_BREAK_PATTERN, SMTP_SUBJECT_TITLE_ELLIPSIS,
+    SMTP_SUBJECT_TITLE_MAX_CHARS, SMTP_TIMEOUT_MS, smtpAddress, smtpHost, smtpRecipients,
+} from '../config/alert-smtp';
 import { SLO_IDS } from '../config/slo';
+import { redactSecrets } from '../utils/redact';
 import type { AgentTaskAlertType } from './agent-task-alerts';
 
 const logger = createLogger('AlertSystem');
@@ -62,6 +66,18 @@ function resolveEmailConfig(): AlertConfig['emailConfig'] {
     const recipients = smtpRecipients.safeParse(cfg.alertEmailTo);
     if (!host.success || !user.success || !pass.trim() || cfg.smtpPort === undefined || !recipients.success) return undefined;
     return { host: host.data, port: cfg.smtpPort, auth: { user: user.data, pass }, recipients: recipients.data };
+}
+
+/**
+ * 메일 제목·본문 첫 줄에 싣는 알림 제목.
+ * 줄바꿈 등 제어 문자를 공백으로 접어 헤더 주입을 막고, 자격증명을 가린 뒤 길이를 자른다
+ * (자른 뒤에 가리면 경계에 걸린 토큰 앞부분이 패턴에 안 맞아 그대로 나간다).
+ */
+function emailAlertTitle(title: string): string {
+    const masked = redactSecrets(title.replace(SMTP_SUBJECT_LINE_BREAK_PATTERN, ' ')).trim();
+    const chars = Array.from(masked);
+    if (chars.length <= SMTP_SUBJECT_TITLE_MAX_CHARS) return masked;
+    return `${chars.slice(0, SMTP_SUBJECT_TITLE_MAX_CHARS).join('').trimEnd()}${SMTP_SUBJECT_TITLE_ELLIPSIS}`;
 }
 
 /** 알림 발송 채널 타입 */
@@ -422,7 +438,8 @@ export class AlertSystem {
     /**
      * 이메일로 알림을 발송합니다.
      *
-     * 경보 유형·심각도·시각과 등록된 SLO 식별자만 일반 텍스트 메일에 담는다.
+     * 알림 제목·유형·심각도·시각과 등록된 SLO 식별자만 일반 텍스트 메일에 담는다.
+     * 제목은 메일만 보고 무슨 알림인지 알 수 있게 싣되 자격증명을 가리고 한 줄로 접어 길이를 자른다.
      *
      * @param alert - 알림 메시지 객체
      */
@@ -430,18 +447,19 @@ export class AlertSystem {
         const email = this.config.emailConfig;
         if (!SMTP_ALERT_SEVERITIES.has(alert.severity) || !this.transporter || !email?.recipients.length) return;
 
-        // 감사 알림 원문에는 사용자 이름, IP, 임의의 변경 상세가 들어올 수 있다.
+        // 감사 알림의 메시지·data 에는 사용자 이름, IP, 임의의 변경 상세가 들어올 수 있어 싣지 않는다.
         const evaluations = alert.type === 'slo_burn_rate' && Array.isArray(alert.data?.evaluations) ? alert.data.evaluations : [];
         const sloIds = SLO_IDS.filter((id) => evaluations.some((evaluation: unknown) =>
             typeof evaluation === 'object' && evaluation !== null && 'sloId' in evaluation && evaluation.sloId === id));
-        const summary = `[${alert.severity.toUpperCase()}] ${alert.type}`;
-        const text = [summary, `발생 시각: ${alert.timestamp.toISOString()}`];
+        const severity = alert.severity.toUpperCase();
+        const title = emailAlertTitle(alert.title) || alert.type;
+        const text = [title, `[${severity}] ${alert.type}`, `발생 시각: ${alert.timestamp.toISOString()}`];
         if (sloIds.length) text.push(`대상 SLO: ${sloIds.join(', ')}`);
 
         await this.transporter.sendMail({
             from: email.auth.user,
             to: email.recipients,
-            subject: `[OpenMake LLM] ${summary}`,
+            subject: `[OpenMake LLM] ${severity}: ${title}`,
             text: text.join('\n'),
         });
 
