@@ -19,6 +19,7 @@ import {
 import { AdminTabs } from "@/components/hub-tabs";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
+import { useErrorText } from "@/lib/error-text";
 
 /* ── 타입 (백엔드 /api/admin/agent-task-schedules) ── */
 interface AdminSchedule {
@@ -60,6 +61,7 @@ function fmtDateTime(s?: string | null) {
 /** 전체 사용자의 에이전트 작업 스케줄 조회 — admin 전용(읽기). */
 export default function AdminSchedulesPage() {
   const t = useTranslations("adminSchedules");
+  const errorText = useErrorText();
   const [payload, setPayload] = useState<SchedulesPayload | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -71,11 +73,11 @@ export default function AdminSchedulesPage() {
       const r = await ApiClient.get<ApiSuccess<SchedulesPayload>>("/api/admin/agent-task-schedules");
       setPayload(r?.data ?? null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("loadError"));
+      setError(errorText(e, t("loadError")));
     } finally {
       setLoading(false);
     }
-  }, [t]);
+  }, [t, errorText]);
 
   useEffect(() => {
     queueMicrotask(() => void load());

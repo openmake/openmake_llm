@@ -15,6 +15,7 @@ import { Badge, Button, Card, CardContent, PageBody, PageHeader, Table, Th, Td }
 import type { ApiSuccess } from "@openmake/shared-types";
 import { ApiClient, ApiError } from "@/lib/api-client";
 import { versionLabel } from "@/lib/install-plan";
+import { useErrorText } from "@/lib/error-text";
 
 type Mode = "default_off" | "default_on" | "required";
 const MODES: Mode[] = ["default_off", "default_on", "required"];
@@ -50,6 +51,7 @@ export function OrganizationExtensionsScreen({ orgId }: { orgId: string }) {
 
 function OrgExtensionDeploymentsPanel({ orgId }: { orgId: string }) {
   const t = useTranslations("orgExtensionDeployments");
+  const errorText = useErrorText();
   const [items, setItems] = useState<Item[]>([]);
   const [groups, setGroups] = useState<Group[]>([]);
   const [orgMembers, setOrgMembers] = useState<MemberOption[]>([]);
@@ -77,7 +79,7 @@ function OrgExtensionDeploymentsPanel({ orgId }: { orgId: string }) {
   async function run(fn: () => Promise<unknown>) {
     setBusy(true); setError(null);
     try { await fn(); await load(); }
-    catch (e) { setError(t("saveFailed", { error: e instanceof Error ? e.message : String(e) })); }
+    catch (e) { setError(t("saveFailed", { error: errorText(e, String(e)) })); }
     finally { setBusy(false); }
   }
 

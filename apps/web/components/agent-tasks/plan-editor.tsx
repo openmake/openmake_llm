@@ -9,6 +9,7 @@ import { useTranslations } from "next-intl";
 import { ArrowDown, ArrowUp, Plus, Trash2, Save, X } from "lucide-react";
 import { Button } from "@/components/ui/primitives";
 import { ApiClient, ApiError } from "@/lib/api-client";
+import { useErrorText } from "@/lib/error-text";
 
 interface Step { text: string; doneWhen?: string; status?: string }
 
@@ -16,6 +17,7 @@ export function PlanEditor({ taskId, plan, planVersion, running, onSaved, onCanc
   taskId: string; plan: Step[]; planVersion: number; running: boolean; onSaved: () => void; onCancel: () => void;
 }) {
   const t = useTranslations("agentTasks.planEdit");
+  const errorText = useErrorText();
   const [steps, setSteps] = useState<Step[]>(plan.map((s) => ({ text: s.text, doneWhen: s.doneWhen, status: s.status })));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -33,7 +35,7 @@ export function PlanEditor({ taskId, plan, planVersion, running, onSaved, onCanc
       });
       onSaved();
     } catch (e) {
-      setError(e instanceof ApiError && e.status === 409 ? t("conflict") : e instanceof Error ? e.message : t("failed"));
+      setError(e instanceof ApiError && e.status === 409 ? t("conflict") : errorText(e, t("failed")));
     } finally { setBusy(false); }
   }
 

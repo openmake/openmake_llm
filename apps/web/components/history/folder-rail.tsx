@@ -9,6 +9,7 @@ import { useTranslations } from "next-intl";
 import { Folder, FolderPlus, Inbox, Layers, Pencil, Trash2, Check, X } from "lucide-react";
 import type { ConversationFolder } from "@openmake/shared-types";
 import { cn } from "@/lib/utils";
+import { useErrorText } from "@/lib/error-text";
 
 export interface HistoryFilter {
   /** 폴더 id 또는 'none'(미분류). 없으면 전체 */
@@ -34,6 +35,7 @@ export function FolderRail({
   onDelete: (folder: ConversationFolder) => Promise<void>;
 }) {
   const t = useTranslations("history.folders");
+  const errorText = useErrorText();
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -49,7 +51,7 @@ export function FolderRail({
       setNewName("");
       setCreating(false);
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("error"));
+      setError(errorText(e, t("error")));
     }
   };
 
@@ -61,7 +63,7 @@ export function FolderRail({
       await onRename(id, name);
       setEditingId(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("error"));
+      setError(errorText(e, t("error")));
     }
   };
 

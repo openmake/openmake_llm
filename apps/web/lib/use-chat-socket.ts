@@ -27,6 +27,7 @@ import { AUTH_RESTORED_EVENT } from "./auth-sync";
 import { uuid } from "./local-id";
 import { toWireHistory } from "./chat-history-wire";
 import { encodeMcpResources, type McpResourcePayload } from "@/components/chat/mcp-resource-card";
+import { useErrorText } from "@/lib/error-text";
 
 /** aborted 이벤트의 선택 필드. 기존 서버는 생략할 수 있다. */
 type ChatSocketEvent = WsServerEvent & { abortReason?: unknown };
@@ -150,9 +151,13 @@ export function useChatSocket() {
   // 에이전트·스킬 칩 이름 선택용 UI 로케일 — t 와 같은 이유로 ref
   const locale = useLocale();
   const localeRef = useRef(locale);
+  // 실패 원인을 화면 글로(서버에 닿지 못한 요청은 화면 언어의 안내) — t 와 같은 이유로 ref
+  const errorText = useErrorText();
+  const errorTextRef = useRef(errorText);
   useEffect(() => {
     tRef.current = t;
     localeRef.current = locale;
+    errorTextRef.current = errorText;
   });
 
   const wsRef = useRef<WebSocket | null>(null);
@@ -1158,7 +1163,7 @@ export function useChatSocket() {
         ).catch((e: unknown) => {
           // 실행 요청이 거절됐다(기기 연결이 막 끊김 등) — 카드를 "대기"로 남기지 않고 실패로 바꾸고, 만들어 둔 작업은 취소한다.
           // 그대로 두면 카드가 끝없이 대기로 보이고 서버에는 시작되지 않을 작업이 남는다.
-          const error = e instanceof Error ? e.message : String(e);
+          const error = errorTextRef.current(e, String(e));
           useAppStore.getState().setChatHistory((prev) => prev.map((m) => (m.taskId === taskId && m.agentTask
             ? { ...m, agentTask: { ...m.agentTask, status: "failed", error } }
             : m)));
@@ -1172,7 +1177,7 @@ export function useChatSocket() {
         appendMessage({
           role: "assistant",
           content: tRef.current("agentTaskStartFailed", {
-            message: e instanceof Error ? e.message : String(e),
+            message: errorTextRef.current(e, String(e)),
           }),
         });
       }

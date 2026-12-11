@@ -20,6 +20,7 @@ import { BROWSER_SITE_POLICY_SETTING_KEY, BrowserSitePolicyEditor } from "@/comp
 import type { ApiSuccess } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
 import { useEnabledWebAddons } from "@/addons/registry";
+import { useErrorText } from "@/lib/error-text";
 
 /* ── 타입 (백엔드 /api/admin/system-settings) ── */
 /** Base 그룹 또는 add-on 이 기여한 그룹 이름 (서버 config/system-settings-registry 와 같은 값) */
@@ -181,6 +182,7 @@ function SettingsHistory() {
 
 export default function AdminSystemSettingsPage() {
   const t = useTranslations("adminSystemSettings");
+  const errorText = useErrorText();
   const [settings, setSettings] = useState<SettingView[]>([]);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -192,9 +194,9 @@ export default function AdminSystemSettingsPage() {
       const r = await ApiClient.get<ApiSuccess<SettingsPayload>>("/api/admin/system-settings");
       setSettings(r?.data?.settings ?? []);
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("loadError"));
+      setError(errorText(e, t("loadError")));
     }
-  }, [t]);
+  }, [t, errorText]);
 
   useEffect(() => {
     queueMicrotask(() => void load());
@@ -213,7 +215,7 @@ export default function AdminSystemSettingsPage() {
       }
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("saveFailed"));
+      setError(errorText(e, t("saveFailed")));
     } finally {
       setBusyKey(null);
     }
@@ -227,7 +229,7 @@ export default function AdminSystemSettingsPage() {
       await ApiClient.del(`/api/admin/system-settings/${key}`);
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("saveFailed"));
+      setError(errorText(e, t("saveFailed")));
     } finally {
       setBusyKey(null);
     }

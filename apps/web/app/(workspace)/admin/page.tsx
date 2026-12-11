@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils";
 import { ApiClient } from "@/lib/api-client";
 import { AdminTabs } from "@/components/hub-tabs";
 import { useEnabledWebAddons } from "@/addons/registry";
+import { useErrorText } from "@/lib/error-text";
 
 /* type 별칭 — Astryx Table 의 행 타입(Record<string, unknown>)에 맞는다 */
 type AdminUser = {
@@ -184,6 +185,7 @@ function CreateUserModal({
   onCreated: () => void;
 }) {
   const t = useTranslations("admin");
+  const errorText = useErrorText();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<"admin" | "user" | "guest">("user");
@@ -200,7 +202,7 @@ function CreateUserModal({
       onCreated();
       onClose();
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : t("createError"));
+      setError(errorText(e, t("createError")));
     } finally {
       setSubmitting(false);
     }
@@ -254,6 +256,7 @@ function EditUserModal({
   onUpdated: () => void;
 }) {
   const t = useTranslations("admin");
+  const errorText = useErrorText();
   const [role, setRole] = useState<"admin" | "user" | "guest">(user.role);
   const [isActive, setIsActive] = useState(user.is_active);
   const [password, setPassword] = useState("");
@@ -271,7 +274,7 @@ function EditUserModal({
       onUpdated();
       onClose();
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : t("updateError"));
+      setError(errorText(e, t("updateError")));
     } finally {
       setSubmitting(false);
     }
@@ -325,6 +328,7 @@ function DeleteUserModal({
   onDeleted: () => void;
 }) {
   const t = useTranslations("admin");
+  const errorText = useErrorText();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
@@ -336,7 +340,7 @@ function DeleteUserModal({
       onDeleted();
       onClose();
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : t("deleteError"));
+      setError(errorText(e, t("deleteError")));
     } finally {
       setSubmitting(false);
     }

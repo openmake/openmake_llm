@@ -6,9 +6,11 @@ import { Download, Loader2, Upload } from "lucide-react";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { Button, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/primitives";
 import { ApiClient } from "@/lib/api-client";
+import { useErrorText } from "@/lib/error-text";
 
 export function ConfigTransfer() {
   const t = useTranslations("adminOrganizations");
+  const errorText = useErrorText();
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<string | null>(null);
   const [pending, setPending] = useState<unknown | null>(null);
@@ -16,7 +18,7 @@ export function ConfigTransfer() {
   async function exportConfig() {
     setBusy(true);
     try { await ApiClient.download("/api/admin/config/export", `openmake-config-${new Date().toISOString().slice(0, 10)}.json`); }
-    catch (e) { setResult(e instanceof Error ? e.message : String(e)); }
+    catch (e) { setResult(errorText(e, String(e))); }
     finally { setBusy(false); }
   }
   async function pick(file: File | undefined) {
@@ -30,7 +32,7 @@ export function ConfigTransfer() {
       if (!d) throw new Error("empty");
       if (d.problems.length > 0) setResult(t("importProblems", { count: d.problems.length }) + "\n" + d.problems.join("\n"));
       else { setPending(config); setResult(t("importDryRun", { ...d.summary })); }
-    } catch (e) { setResult(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { setResult(errorText(e, String(e))); }
     finally { setBusy(false); }
   }
   async function apply() {
@@ -39,7 +41,7 @@ export function ConfigTransfer() {
     try {
       const r = await ApiClient.post<ApiSuccess<{ applied: boolean; summary: Record<string, number> }>>("/api/admin/config/import", { config: pending, apply: true });
       setResult(t("importApplied", { ...(r?.data?.summary ?? {}) })); setPending(null);
-    } catch (e) { setResult(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { setResult(errorText(e, String(e))); }
     finally { setBusy(false); }
   }
 

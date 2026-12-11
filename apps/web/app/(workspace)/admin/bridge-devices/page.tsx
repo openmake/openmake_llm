@@ -11,9 +11,11 @@ import { PageHeader, PageBody, Card, CardHeader, CardTitle, CardContent, Button,
 import { AdminTabs } from "@/components/hub-tabs";
 import type { AdminBridgeDevice, AdminBridgeDevicesResponse, AdminBridgeUserDevices, ApiSuccess } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
+import { useErrorText } from "@/lib/error-text";
 
 export default function AdminBridgeDevicesPage() {
   const t = useTranslations("adminBridgeDevices");
+  const errorText = useErrorText();
   const locale = useLocale();
   const [data, setData] = useState<AdminBridgeDevicesResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -24,8 +26,8 @@ export default function AdminBridgeDevicesPage() {
     try {
       const r = await ApiClient.get<ApiSuccess<AdminBridgeDevicesResponse>>("/api/admin/local-bridge/devices");
       setData(r?.data ?? null);
-    } catch (e) { setError(e instanceof Error ? e.message : t("loadError")); }
-  }, [t]);
+    } catch (e) { setError(errorText(e, t("loadError"))); }
+  }, [t, errorText]);
   useEffect(() => { void load(); }, [load]);
 
   async function disconnect(user: AdminBridgeUserDevices, d: AdminBridgeDevice) {
@@ -34,7 +36,7 @@ export default function AdminBridgeDevicesPage() {
     setBusy(key); setError(null);
     try {
       await ApiClient.post(`/api/admin/local-bridge/devices/${encodeURIComponent(d.deviceId)}/disconnect`, { userId: user.userId });
-    } catch (e) { setError(e instanceof Error ? e.message : t("disconnectFailed")); }
+    } catch (e) { setError(errorText(e, t("disconnectFailed"))); }
     setBusy(null);
     await load();
   }

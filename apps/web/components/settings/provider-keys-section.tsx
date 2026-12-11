@@ -32,6 +32,7 @@ import type { ApiSuccess } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
 import { notify } from "@/lib/toast";
 import { toBcp47 } from "@/i18n/config";
+import { useErrorText } from "@/lib/error-text";
 
 /* ── 타입 (백엔드 /api/external-keys 응답) ──────────────── */
 type SdkType = "anthropic" | "openai-compatible";
@@ -109,6 +110,7 @@ function formatDate(iso: string | null | undefined, locale: string) {
  */
 export function ProviderKeysSection() {
   const t = useTranslations("apiKeys");
+  const errorText = useErrorText();
   const pt = useTranslations("providerKeys");
   const locale = toBcp47(useLocale());
   const queryClient = useQueryClient();
@@ -144,7 +146,7 @@ export function ProviderKeysSection() {
       setProviders(res?.data?.providers ?? []);
     } catch (e) {
       if (seq !== loadSeq.current) return;
-      setError(e instanceof Error ? e.message : t("loadError"));
+      setError(errorText(e, t("loadError")));
       // 비로그인/오류 — 목업 주입 금지(가짜 '활성' 키가 실제 등록으로 오인됨). 빈 목록 + 에러 표시.
       // 조용한 다시 읽기(토글 뒤)의 실패는 목록을 유지한다 — 바뀐 행은 PATCH 응답으로 이미 갱신했다.
       if (!opts?.quiet) setProviders([]);
@@ -171,7 +173,7 @@ export function ProviderKeysSection() {
       if (seq === loadSeq.current) setUsage({});
     }
     // locale 변경(t) 시 목업 폴백 라벨 재생성
-  }, [t]);
+  }, [t, errorText]);
 
   const handleValidate = useCallback(
     async (providerId: string) => {
@@ -193,7 +195,7 @@ export function ProviderKeysSection() {
           [providerId]: {
             ok: false,
             text: pt("validateFailed", {
-              error: e instanceof Error ? e.message : pt("error"),
+              error: errorText(e, pt("error")),
             }),
           },
         }));
@@ -203,7 +205,7 @@ export function ProviderKeysSection() {
         await load();
       }
     },
-    [pt, load],
+    [pt, load, errorText],
   );
 
   useEffect(() => {
@@ -512,6 +514,7 @@ function AddKeyForm({
   onSaved: () => void | Promise<void>;
 }) {
   const t = useTranslations("apiKeys");
+  const errorText = useErrorText();
   const pt = useTranslations("providerKeys");
   const formRef = useRef<HTMLDivElement>(null);
   const keyOf = (id: string) => providers.find((p) => p.provider_id === id)?.user_key;
@@ -573,7 +576,7 @@ function AddKeyForm({
     } catch (err) {
       setFormError(
         t("saveFailed", {
-          error: err instanceof Error ? err.message : t("serverError"),
+          error: errorText(err, t("serverError")),
         }),
       );
     } finally {
@@ -706,6 +709,7 @@ function OAuthConnect({
   onConnected: () => void | Promise<void>;
 }) {
   const t = useTranslations("apiKeys");
+  const errorText = useErrorText();
   const [start, setStart] = useState<OAuthStartData | null>(null);
   const [starting, setStarting] = useState(false);
   const [connected, setConnected] = useState(false);
@@ -724,7 +728,7 @@ function OAuthConnect({
     } catch (e) {
       setOauthError(
         t("oauthFailed", {
-          error: e instanceof Error ? e.message : t("serverError"),
+          error: errorText(e, t("serverError")),
         }),
       );
     } finally {
@@ -757,7 +761,7 @@ function OAuthConnect({
           clearInterval(timer);
           setOauthError(
             t("oauthFailed", {
-              error: e instanceof Error ? e.message : t("serverError"),
+              error: errorText(e, t("serverError")),
             }),
           );
           setStart(null);
@@ -768,7 +772,7 @@ function OAuthConnect({
       cancelled = true;
       clearInterval(timer);
     };
-  }, [start, connected, providerId, onConnected, t]);
+  }, [start, connected, providerId, onConnected, t, errorText]);
 
   if (connected) {
     return (

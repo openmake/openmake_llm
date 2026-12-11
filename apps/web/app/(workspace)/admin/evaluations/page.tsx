@@ -11,6 +11,7 @@ import { RefreshCw } from "lucide-react";
 import { PageHeader, PageBody, Card, CardHeader, CardTitle, CardContent, Badge, Button, Table, Th, Td } from "@/components/ui/primitives";
 import { AdminTabs } from "@/components/hub-tabs";
 import { ApiClient } from "@/lib/api-client";
+import { useErrorText } from "@/lib/error-text";
 
 interface EvalRun {
   id: string;
@@ -42,6 +43,7 @@ function secs(v: number | null): string {
 
 export default function AdminEvaluationsPage() {
   const t = useTranslations("adminEvaluations");
+  const errorText = useErrorText();
   const locale = useLocale();
   const [runs, setRuns] = useState<EvalRun[]>([]);
   const [runner, setRunner] = useState<string>("");
@@ -55,9 +57,9 @@ export default function AdminEvaluationsPage() {
       const r = await ApiClient.get<{ data: { runs: EvalRun[] } }>(`/api/metrics/evaluations${q}`);
       setRuns(r?.data?.runs ?? []);
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("loadError"));
+      setError(errorText(e, t("loadError")));
     }
-  }, [runner, t]);
+  }, [runner, t, errorText]);
   useEffect(() => { void load(); }, [load]);
 
   const openDetail = async (id: string) => {

@@ -13,9 +13,11 @@ import { Badge, Button, Card } from "@/components/ui/primitives";
 import { knowledgeApi, type KnowledgeProfile } from "../api";
 import { qk } from "../constants";
 import { blockedReasonKey, indexStatusKey, splitBlockedReasons } from "../helpers";
+import { useErrorText } from "@/lib/error-text";
 
 function ProfileEditor({ profile }: { profile: KnowledgeProfile }) {
   const t = useTranslations("knowledge");
+  const errorText = useErrorText();
   const queryClient = useQueryClient();
   const [text, setText] = useState(() => JSON.stringify(profile.config ?? {}, null, 2));
   const [error, setError] = useState<string | null>(null);
@@ -27,7 +29,7 @@ function ProfileEditor({ profile }: { profile: KnowledgeProfile }) {
     try {
       parsed = JSON.parse(text);
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("admin.invalidJson"));
+      setError(errorText(e, t("admin.invalidJson")));
       return;
     }
     // 프로필 config 는 JSON 객체여야 한다(배열·원시값 거절)
@@ -44,7 +46,7 @@ function ProfileEditor({ profile }: { profile: KnowledgeProfile }) {
       setTimeout(() => setSaved(false), 2000);
       void queryClient.invalidateQueries({ queryKey: qk.adminProfiles() });
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("serverError"));
+      setError(errorText(e, t("serverError")));
     } finally {
       setBusy(false);
     }

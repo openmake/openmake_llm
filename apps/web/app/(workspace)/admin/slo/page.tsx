@@ -11,6 +11,7 @@ import { RefreshCw, Settings2 } from "lucide-react";
 import { PageHeader, PageBody, Card, CardHeader, CardTitle, CardContent, Badge, Button, Table, Th, Td } from "@/components/ui/primitives";
 import { AdminTabs } from "@/components/hub-tabs";
 import { ApiClient } from "@/lib/api-client";
+import { useErrorText } from "@/lib/error-text";
 
 type SloState = "ok" | "warning" | "critical" | "insufficient";
 const SLO_IDS = ["chat_availability", "chat_ttft_p95", "agent_task_success", "eval_pass"] as const;
@@ -41,6 +42,7 @@ function pct(v: number | null | undefined, digits = 2): string {
 
 export default function AdminSloPage() {
   const t = useTranslations("adminSlo");
+  const errorText = useErrorText();
   const locale = useLocale();
   const [evals, setEvals] = useState<Evaluation[]>([]);
   const [history, setHistory] = useState<SnapshotRow[]>([]);
@@ -58,9 +60,9 @@ export default function AdminSloPage() {
       setComputedAt(cur?.data?.computedAt ?? null);
       setHistory(hist?.data?.rows ?? []);
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("loadError"));
+      setError(errorText(e, t("loadError")));
     }
-  }, [t]);
+  }, [t, errorText]);
   useEffect(() => { void load(); }, [load]);
 
   // 날짜 → SLO → 스냅샷
