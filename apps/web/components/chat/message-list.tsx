@@ -20,6 +20,7 @@ import { QUEUE_POSITION_POLL_MS, FAILURE_REASON_MAX_CHARS } from "@/lib/constant
 import { isQuestionApproval, elicitationHint, structuredQuestions } from "@/lib/hitl-question";
 import { LiveSubagentPanel } from "@/components/agent-tasks/subagent-panel";
 import { Markdown } from "./markdown";
+import { SourcesButton } from "./sources-panel";
 import { StructuredAnswer } from "./structured-answer";
 import { ServedModelBadge } from "./served-model-badge";
 import { AnswerMark } from "./activity-line";
@@ -1053,6 +1054,7 @@ export function MessageList() {
                 <div className="mt-1.5 flex min-h-7 min-w-0 items-center gap-1">
                   {showActions && (
                     <>
+                      {m.sources && m.sources.length > 0 && <SourcesButton sources={m.sources} />}
                       <MessageActions
                         content={m.content.replace(new RegExp(ARTIFACT_PLACEHOLDER), "").trim()}
                         canRegenerate={!interrupted && i === lastAssistantIndex && regenSourceIndex >= 0 && !isGenerating}

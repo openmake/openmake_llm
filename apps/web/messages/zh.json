@@ -635,7 +635,22 @@
     "citation": {
       "chipLabel": "来源 {n}：{title}",
       "popoverLabel": "来源 {n} 预览",
-      "open": "打开原文"
+      "open": "打开原文",
+      "groupLabel": "来源 {nums}：{title} 等 {more} 项",
+      "groupPopoverLabel": "来源 {nums} 预览",
+      "more": "+{count}",
+      "panel": {
+        "button": "来源 {count}",
+        "title": "来源 {count}",
+        "close": "关闭来源面板",
+        "note": "这是撰写此回答时找到的来源。点击即可在新标签页中打开原文。"
+      },
+      "codeBlock": {
+        "plain": "代码",
+        "wrap": "自动换行",
+        "copy": "复制",
+        "copied": "已复制"
+      }
     },
     "a11y": {
       "generating": "正在生成回答",

@@ -44,11 +44,13 @@ async function openChip(content: string, sources: SearchSourceRef[], n: number) 
   await act(async () => { chip.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })); });
   const dialog = document.querySelector('[role="dialog"]');
   assert.ok(dialog, '팝오버가 열리지 않았다');
-  const spans = dialog.querySelectorAll(':scope > span');
+  // 미리보기 항목(시안 v2: 도메인 줄 → 제목 → 발췌 → 원문 열기) — 자식 순서 대신 항목의 data 속성으로 찾는다
+  const entry = dialog.querySelector(`[data-cite-n="${n}"]`);
+  assert.ok(entry, `미리보기에 출처 ${n} 항목이 없다`);
   const result = {
-    title: spans[0]?.textContent,
-    domain: spans[1]?.textContent,
-    href: dialog.querySelector('a')?.getAttribute('href'),
+    title: entry.querySelector('[data-cite-title]')?.textContent,
+    domain: entry.querySelector('[data-cite-domain]')?.textContent,
+    href: entry.querySelector('a')?.getAttribute('href'),
   };
   await act(async () => root.unmount());
   return result;
