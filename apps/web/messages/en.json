@@ -535,6 +535,24 @@
       "fallbackLabel": "Thought process",
       "done": "Done"
     },
+    "activity": {
+      "searching": "Searching the web",
+      "reading": "Reading pages",
+      "thinking": "Thinking",
+      "awaitingApproval": "Waiting for approval",
+      "elapsed": "{seconds}s",
+      "detailsRegion": "How this answer was made",
+      "retry": "Retry",
+      "errorTitle": "The answer didn't finish.",
+      "keptPartial": "What arrived so far is kept.",
+      "summary": {
+        "searches": "{count, plural, one {# search} other {# searches}}",
+        "pages": "{count, plural, one {Read # page} other {Read # pages}}",
+        "tools": "{count, plural, one {# tool call} other {# tool calls}}",
+        "thought": "Thought",
+        "seconds": "{count}s"
+      }
+    },
     "steering": {
       "label": "Steer this task",
       "placeholder": "Send a new instruction to adjust direction… (Enter to send · Shift+Enter for a new line)",
@@ -793,6 +811,7 @@
     "disconnected": "_(Disconnected from the server. Reconnecting — please try sending again shortly.)_",
     "resumeNone": "_(No response to resume. If it finished, it is saved in the conversation history.)_",
     "streamSuperseded": "This response was replaced by another request.",
+    "streamStopped": "Stopped here.",
     "taskIdMissing": "No taskId in the task creation response",
     "agentTaskStartFailed": "Failed to start the agent task: {message}",
     "debugRetained": "Error details are retained for about {hours, plural, one {# hour} other {# hours}} for debugging."

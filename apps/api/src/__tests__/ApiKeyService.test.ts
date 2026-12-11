@@ -66,6 +66,12 @@ jest.mock('../utils/logger', () => ({
     }),
 }));
 
+// 운영자 알림 — 감사 기록은 실물 AuditService 를 거치고, 심각도 표에 걸린 action 이면 서비스가 여기를 부른다.
+const mockSendAlert = jest.fn().mockResolvedValue(undefined);
+jest.mock('../monitoring/alerts', () => ({
+    getAlertSystem: () => ({ sendAlert: (...a: unknown[]) => mockSendAlert(...(a as [])) }),
+}));
+
 const mockDisconnectByApiKey = jest.fn().mockReturnValue(0);
 const mockUpdateApiKeyExpiry = jest.fn().mockReturnValue(0);
 jest.mock('../services/local-bridge/registry', () => ({
@@ -631,5 +637,110 @@ describe('키 만료일 변경 → 브리지 연결', () => {
         mockUpdateApiKey.mockResolvedValue(makeDbKey({ scopes: ['bridge'], name: 'x' }));
         await service.updateKey('key-uuid-001', 'user-001', { name: 'x' });
         expect(mockUpdateApiKeyExpiry).not.toHaveBeenCalled();
+    });
+});
+
+// ─────────────────────────────────────────────
+// 감사 기록 → AuditService → 운영자 알림 (2026-12-11)
+// 종전엔 db.logAudit 를 직접 불러 심각도 표(api_key.delete·rotate = warning)의 알림이 나가지 않았다.
+// ─────────────────────────────────────────────
+describe('감사 기록은 AuditService 를 거쳐 운영자 알림까지 낸다', () => {
+    const service = new ApiKeyService();
+    const PLAIN_KEY = 'omk_live_sk_testplainkey123456';
+    const KEY_HASH = 'hashed-key-value';
+
+    /** 알림은 감사 행 기록 뒤 fire-and-forget 으로 나간다 — 대기열이 비워질 때까지 기다린다. */
+    async function flush(): Promise<void> {
+        for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+    }
+
+    test('deleteKey — 감사 행은 종전과 같고, warning 알림이 나간다(키 원문·해시 없음)', async () => {
+        mockGetApiKeyById.mockResolvedValue(makeDbKey());
+        mockDeleteApiKey.mockResolvedValue(true);
+
+        await expect(service.deleteKey('key-uuid-001', 'user-001')).resolves.toBe(true);
+        await flush();
+
+        expect(mockLogAudit).toHaveBeenCalledTimes(1);
+        expect(mockLogAudit.mock.calls[0][0]).toEqual({
+            action: 'api_key.delete', userId: 'user-001', resourceType: 'api_key', resourceId: 'key-uuid-001', details: {},
+        });
+        expect(mockSendAlert).toHaveBeenCalledTimes(1);
+        expect(mockSendAlert).toHaveBeenCalledWith(
+            'api_key_delete', 'warning', '[audit] api_key.delete by user-001', 'Resource: api_key/key-uuid-001 | IP: -',
+            expect.objectContaining({ userId: 'user-001', resourceType: 'api_key', resourceId: 'key-uuid-001' }),
+        );
+        const sent = JSON.stringify(mockSendAlert.mock.calls);
+        expect(sent).not.toContain(PLAIN_KEY);
+        expect(sent).not.toContain(KEY_HASH);
+    });
+
+    test('rotateKey — 감사 행은 종전과 같고, warning 알림이 나간다(새 키 원문·해시 없음)', async () => {
+        mockGetApiKeyById.mockResolvedValue(makeDbKey());
+        mockRotateApiKey.mockResolvedValue(makeDbKey());
+
+        const result = await service.rotateKey('key-uuid-001', 'user-001');
+        await flush();
+
+        expect(result?.plainKey).toBe(PLAIN_KEY);
+        expect(mockLogAudit).toHaveBeenCalledTimes(1);
+        expect(mockLogAudit.mock.calls[0][0]).toEqual({
+            action: 'api_key.rotate', userId: 'user-001', resourceType: 'api_key', resourceId: 'key-uuid-001', details: {},
+        });
+        expect(mockSendAlert).toHaveBeenCalledTimes(1);
+        expect(mockSendAlert).toHaveBeenCalledWith(
+            'api_key_rotate', 'warning', '[audit] api_key.rotate by user-001', 'Resource: api_key/key-uuid-001 | IP: -',
+            expect.objectContaining({ userId: 'user-001', resourceType: 'api_key', resourceId: 'key-uuid-001' }),
+        );
+        const sent = JSON.stringify(mockSendAlert.mock.calls);
+        expect(sent).not.toContain(PLAIN_KEY);
+        expect(sent).not.toContain(KEY_HASH);
+    });
+
+    test('생성·수정은 심각도 표대로 info 로 나가고, 감사 행 details 는 종전 그대로다', async () => {
+        mockCreateApiKey.mockResolvedValue(makeDbKey());
+        await service.createKey({ userId: 'user-001', name: '키', scopes: ['chat'] });
+        mockGetApiKeyById.mockResolvedValue(makeDbKey());
+        mockUpdateApiKey.mockResolvedValue(makeDbKey({ name: '새 이름' }));
+        await service.updateKey('key-uuid-001', 'user-001', { name: '새 이름' });
+        await flush();
+
+        expect(mockLogAudit.mock.calls.map((c) => c[0])).toEqual([
+            expect.objectContaining({ action: 'api_key.create', details: { name: '키', scopes: ['chat'] } }),
+            expect.objectContaining({ action: 'api_key.update', resourceId: 'key-uuid-001', details: { name: '새 이름' } }),
+        ]);
+        expect(mockSendAlert.mock.calls.map((c) => [c[0], c[1]])).toEqual([
+            ['api_key_create', 'info'],
+            ['api_key_update', 'info'],
+        ]);
+        expect(JSON.stringify(mockSendAlert.mock.calls)).not.toContain(PLAIN_KEY);
+    });
+
+    test('감사 기록이 실패해도 삭제·순환은 그대로 성공하고, 알림은 나가지 않는다', async () => {
+        mockLogAudit.mockRejectedValue(new Error('audit db down'));
+        mockGetApiKeyById.mockResolvedValue(makeDbKey());
+        mockDeleteApiKey.mockResolvedValue(true);
+        mockRotateApiKey.mockResolvedValue(makeDbKey());
+
+        await expect(service.deleteKey('key-uuid-001', 'user-001')).resolves.toBe(true);
+        await expect(service.rotateKey('key-uuid-001', 'user-001')).resolves.toEqual(
+            expect.objectContaining({ plainKey: PLAIN_KEY }),
+        );
+        await flush();
+
+        expect(mockLogAudit).toHaveBeenCalledTimes(2);
+        expect(mockDisconnectByApiKey).toHaveBeenCalledTimes(2);
+        expect(mockSendAlert).not.toHaveBeenCalled();
+    });
+
+    test('알림 발송이 실패해도 삭제는 그대로 성공한다', async () => {
+        mockSendAlert.mockRejectedValueOnce(new Error('webhook down'));
+        mockGetApiKeyById.mockResolvedValue(makeDbKey());
+        mockDeleteApiKey.mockResolvedValue(true);
+
+        await expect(service.deleteKey('key-uuid-001', 'user-001')).resolves.toBe(true);
+        await flush();
+
+        expect(mockSendAlert).toHaveBeenCalledTimes(1);
     });
 });

@@ -577,6 +577,9 @@ export function useChatSocket() {
           useAppStore.setState({ pendingChatApprovals: [] });
           if (data.abortReason === WS_STREAM_ABORT_SUPERSEDED) {
             appendMessage({ role: "system", notice: true, content: tRef.current("streamSuperseded") });
+          } else {
+            // 사용자가 멈춘 답 — 받은 데까지 남기고 답 자리에 "멈춤" 안내 + 다시 생성(메시지 목록)
+            appendMessage({ role: "system", notice: true, noticeKind: "stopped", content: tRef.current("streamStopped") });
           }
           runDeferredAfterStream();
           break;
@@ -592,6 +595,7 @@ export function useChatSocket() {
           appendMessage({
             role: "system",
             notice: true,
+            noticeKind: "error", // 답 자리에 안내 + 다시 시도(메시지 목록)
             content: tRef.current("error", { message: errMsg }),
           });
           setModeProgress(null);

@@ -20,6 +20,7 @@ export function ThinkingTimeline({
   summary,
   thinkingActive,
   done,
+  defaultOpen = false,
 }: {
   reasoning: string;
   /** 요약 헤드라인 (thinking_summary) — 없으면 기본 라벨 */
@@ -28,11 +29,13 @@ export function ThinkingTimeline({
   thinkingActive: boolean;
   /** 생각 종료 여부 — ✓ 완료 노드 표시 */
   done: boolean;
+  /** 생각이 끝났어도 처음엔 펼쳐 둔다 — 답의 활동 요약을 사용자가 펼친 자리(turn-summary)에서 쓴다 */
+  defaultOpen?: boolean;
 }) {
   const t = useTranslations("chat.thinkingTimeline");
-  // null = 자동(생각 중 펼침 / 본문 시작 시 접힘), true/false = 사용자 수동 토글
+  // null = 자동(생각 중 펼침 / 본문 시작 시 접힘 — defaultOpen 이면 계속 펼침), true/false = 사용자 수동 토글
   const [manualOpen, setManualOpen] = useState<boolean | null>(null);
-  const open = manualOpen ?? thinkingActive;
+  const open = manualOpen ?? (thinkingActive || defaultOpen);
 
   // 스트리밍 중 새 생각 단락이 뷰포트 밖으로 흐르지 않게 하단 고정 스크롤
   const bodyRef = useRef<HTMLDivElement>(null);
