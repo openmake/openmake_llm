@@ -1,24 +1,31 @@
 "use client";
 
-import { FileCode2 } from "lucide-react";
+import { PanelRight } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useAppStore } from "@/lib/store";
+import { cn } from "@/lib/utils";
 
-/** 아티팩트가 있고 패널이 닫혀 있을 때만 노출 — 클릭 시 패널 재오픈. */
+/** 아티팩트가 있으면 머리에 남는 패널 토글 — 눌림 상태가 패널 열림이다(시안의 머리 패널 단추). */
 export function ArtifactToggle() {
   const t = useTranslations("artifacts");
   const count = useAppStore((s) => s.artifacts.length);
   const open = useAppStore((s) => s.artifactPanelOpen);
   const setOpen = useAppStore((s) => s.setArtifactPanelOpen);
 
-  if (count === 0 || open) return null;
+  if (count === 0) return null;
   return (
     <button
       type="button"
-      onClick={() => setOpen(true)}
-      className="flex shrink-0 items-center gap-1.5 rounded-md border border-border bg-surface-2 px-2.5 py-1 text-xs font-medium text-fg-2 transition hover:bg-surface-3 hover:text-fg"
+      onClick={() => setOpen(!open)}
+      aria-pressed={open}
+      className={cn(
+        "flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors pointer-coarse:min-h-11",
+        open
+          ? "border-transparent bg-accent-soft text-accent"
+          : "border-border bg-surface-2 text-fg-2 hover:bg-surface-3 hover:text-fg",
+      )}
     >
-      <FileCode2 className="h-3.5 w-3.5" />
+      <PanelRight aria-hidden className="h-3.5 w-3.5" />
       {t("artifactCount", { count })}
     </button>
   );
