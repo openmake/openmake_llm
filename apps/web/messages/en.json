@@ -402,10 +402,7 @@
       "folderTruncated": "…list truncated"
     },
     "thinkingLevel": {
-      "title": "Reasoning effort",
-      "low": "Reasoning: Low",
-      "medium": "Reasoning: Medium",
-      "high": "Reasoning: High"
+      "title": "Reasoning effort"
     },
     "followupQueue": {
       "hint": "Sent in order when the answer finishes",
@@ -547,7 +544,6 @@
     },
     "emptyState": {
       "title": "Where should we <grad>start?</grad>",
-      "description": "Multi-model orchestration · MCP tools · deep research · autonomous agents. Type your question below, or press <slash>/</slash> to invoke a skill.",
       "languageHint": "Ask in any language — you'll get the answer in that language.",
       "compareCta": "Compare models",
       "compareHint": "Ask two models the same question and compare their answers side by side.",
@@ -714,8 +710,6 @@
     "generating": "Generating…",
     "versionSelect": "Select version",
     "latest": "latest",
-    "viewCode": "View code",
-    "viewPreview": "Preview",
     "download": "Download",
     "exportPdf": "Save as PDF",
     "exportDocx": "Save as DOCX",
@@ -856,7 +850,6 @@
     "viewAllToggle": "All users",
     "ownerBadge": "User {id}",
     "folders": {
-      "railLabel": "Conversation folders and tags",
       "all": "All",
       "unfiled": "Unfiled",
       "heading": "Folders",
@@ -1036,7 +1029,6 @@
     "loading": "Loading...",
     "error": "Error",
     "chatCta": "Go to chat",
-    "pageTitle": "Agent task management",
     "schedules": {
       "title": "Scheduled runs (recurring)",
       "create": "New schedule",
@@ -1057,7 +1049,6 @@
       "delete": "Delete"
     },
     "pageDescription": "Manage the task list, progress, and approvals. Creation and execution happen in the chat's agent mode.",
-    "banner": "Create and run agent tasks in the <b>Agent</b> mode of the chat input. This page manages the task list, progress, and approvals.",
     "emptyTitle": "No tasks",
     "emptyDescription": "Start a new task in the chat's agent mode.",
     "status": {
@@ -1083,16 +1074,12 @@
     "resumeTitle": "Resume",
     "cancelTitle": "Cancel",
     "deleteTitle": "Delete",
-    "modalTitle": "Task details",
     "detailLoadError": "Failed to load task information.",
     "goalLabel": "Goal",
-    "stateLabel": "Status:",
-    "turnLabel": "Turn:",
     "queuePosition": "Queue position {position} — starts automatically when earlier tasks finish",
     "waitingDevice": "Waiting for your local device — connect the desktop app to continue",
     "waitingBrowserTakeover": "You are controlling the browser — hand it back in the desktop app to continue",
     "waitingModel": "Waiting for the model server to respond — the task continues automatically once it is back",
-    "planLabel": "Plan ({completed}/{total})",
     "outputsLabel": "{count} output(s)",
     "noSteps": "No step records.",
     "stepsLabel": "Steps ({count})",
@@ -1332,7 +1319,6 @@
       "ownerOnly": "Only the task owner can see this view."
     },
     "thinkingBadge": "Reasoning {level}",
-    "thinkingLabel": "Reasoning",
     "thinkingLevel": {
       "low": "Low",
       "medium": "Medium",
@@ -1761,7 +1747,6 @@
     },
     "stats": {
       "totalUsers": "Total Users",
-      "activeUsers": "Active users",
       "todayRequests": "Today's Requests",
       "systemStatus": "System Status",
       "viewSystem": "View status",
@@ -1773,7 +1758,6 @@
       "belowTarget": "Below target"
     },
     "col": {
-      "id": "ID",
       "email": "Email",
       "role": "Role",
       "status": "Status",

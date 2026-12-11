@@ -86,6 +86,22 @@ test('완료(done)는 파동 · 튀기 · 링 닫힘이고, once 면 한 번만 
   }
 });
 
+test('still 이면 완료·되묻기 모션 없이 표정만 — 다시 연 대화처럼 이미 끝난 것을 보일 때(once 보다 우선)', () => {
+  const MOTION = ['om-ping', 'om-bounce', 'om-close', 'om-wobble', 'om-once'];
+  for (const kind of MARK_KINDS) {
+    for (const state of ['done', 'ask'] as const) {
+      for (const once of [false, true]) {
+        const svg = one({ kind, state, once, still: true });
+        assert.ok(svg.classList.contains(`st-${state}`));
+        for (const cls of [...MOTION, ...LOOPING]) assert.equal(has(svg, cls), false, `${kind} ${state} still(once=${once}): ${cls}`);
+      }
+    }
+  }
+  // 표정은 그대로 — 완료 눈(곡선)과 닫힌 링
+  assert.ok(one({ kind: 'core', state: 'done', still: true }).querySelector('.om-eye-line'));
+  assert.equal(one({ kind: 'orbit', state: 'done', still: true }).querySelector('.om-orbit-ring')!.getAttribute('stroke-dasharray'), one({ kind: 'orbit', state: 'done' }).querySelector('.om-orbit-ring')!.getAttribute('stroke-dasharray'));
+});
+
 test('되묻기(ask)는 기울기 · 흔들림 · 코어 이동으로 구분된다', () => {
   assert.ok(has(one({ kind: 'core', state: 'ask' }), 'om-tilt'));
   assert.ok(has(one({ kind: 'gear', state: 'ask' }), 'om-tilt'));

@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Image from "next/image";
 import Link from "next/link";
 import { Brain, Columns2, Languages, MessagesSquare, Sparkles, Telescope } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { Mark } from "@/components/brand/mark";
 import { useAppStore } from "@/lib/store";
 
 const QUICK_STARTS = [
@@ -55,7 +55,8 @@ export function EmptyHero() {
           <span className="absolute left-[30%] top-[34%] h-[52%] w-[40%] rounded-full bg-[radial-gradient(closest-side,var(--aurora-3,color-mix(in_srgb,var(--accent)_12%,transparent)),transparent)]" />
         </div>
         <p className="mb-3 flex min-h-8 items-center gap-2.5 text-[15px] text-muted">
-          <Image src="/logo.svg" alt="" width={32} height={32} className="h-7 w-7 object-contain md:h-8 md:w-8" />
+          {/* 인사 옆 캐릭터(시안 v2 — 모바일 28 · 넓은 화면 32px) — 장식이라 읽지 않는다, 쉬는 표정이고 움직이지 않는다 */}
+          <Mark kind="core" state="idle" size={32} className="h-7 w-7 md:h-8 md:w-8" />
           {greeting && <span>{name ? t("emptyState.greetingNamed", { greeting, name }) : greeting}</span>}
         </p>
         <h2 className="font-display text-[1.875rem] font-semibold leading-[1.18] tracking-[-0.035em] text-fg md:text-[2.5rem]">

@@ -122,15 +122,15 @@ test('덮어쓰는 이름은 설치된 Astryx(core · theme-neutral)가 정의�
 });
 
 test('새 토큰은 라이트 · 다크 짝이 있다', () => {
-  const themed = ['--canvas', '--sh-float', '--sh-pop', '--hl-top', '--focus-ring', '--border-control', '--aurora-1', '--aurora-2', '--aurora-3', '--mk-ring-hair'];
+  const themed = ['--canvas', '--sh-float', '--sh-pop', '--hl-top', '--border-control', '--aurora-1', '--aurora-2', '--aurora-3', '--mk-ring-hair'];
   for (const name of themed) {
     assert.ok(root.get(name), `:root ${name} 없음`);
     assert.ok(dark.get(name), `다크 ${name} 없음`);
     assert.notEqual(root.get(name), dark.get(name), `${name} 라이트 · 다크가 같다`);
   }
   assert.equal(root.get('--canvas'), 'var(--surface)');
-  assert.match(root.get('--focus-ring')!, /var\(--canvas\)/);
-  assert.match(dark.get('--focus-ring')!, /var\(--canvas\)/);
+  // 포커스 링은 틈 --canvas + 불투명 강조색(대비는 focus-ring.test.tsx). 글은 같아도 다크에서 다시 선언해야 다크 값으로 풀린다
+  for (const map of [root, dark]) assert.equal(map.get('--focus-ring'), '0 0 0 2px var(--canvas), 0 0 0 4px var(--accent)');
   // 테마와 무관한 토큰
   assert.equal(root.get('--r-2xl'), '24px');
   for (const name of ['--mk-blue-a', '--mk-blue-b', '--mk-green-a', '--mk-green-b', '--brand-blue', '--brand-green', '--mk-ink-a', '--mk-ink-b', '--mk-ink', '--mk-eye', '--orbit-line']) {

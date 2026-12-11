@@ -6,6 +6,7 @@
  * - SVG 마다 자기 `<defs>`(그라디언트 3 · 마스크 1)를 가지고 id 는 `useId()` 로 만든다 — 한 화면에 여럿 있어도 겹치지 않는다.
  * - 반복 모션(회전·숨·둘러보기·후광)은 생성 중(thinking)에만 붙는다. idle 의 깜빡임은 `blink` 로만 켠다.
  *   `once` 면 완료(파동·튀기·링 닫힘)와 되묻기(흔들림) 모션을 한 번만 재생한다. 움직임 줄이기는 전역 블록이 끈다.
+ *   `still` 이면 그 모션을 아예 그리지 않는다(다시 연 대화처럼 이미 끝난 것을 보여 줄 때 — 표정만 남는다).
  * - 기본은 장식(`aria-hidden`). `label` 을 주면 `role="img"` + `aria-label` 로 읽힌다.
  */
 import { useId, type ReactNode } from "react";
@@ -42,6 +43,8 @@ export type MarkProps = {
   state?: MarkState;
   /** 완료·되묻기 모션을 한 번만 재생한다(생성 중이 아닐 때) */
   once?: boolean;
+  /** 완료·되묻기 모션 없이 표정만 그린다(이미 끝난 것). once 보다 우선한다 */
+  still?: boolean;
   /** idle 의 눈 깜빡임(무한 반복)을 켠다 — 기본 꺼짐 */
   blink?: boolean;
   /** 한 변 길이(px) */
@@ -51,7 +54,7 @@ export type MarkProps = {
   className?: string;
 };
 
-type BodyProps = { state: MarkState; once: boolean; blink: boolean; ids: MarkIds };
+type BodyProps = { state: MarkState; once: boolean; still: boolean; blink: boolean; ids: MarkIds };
 
 /** 빈 class 속성을 남기지 않는다 */
 const cls = (...values: ClassValue[]) => clsx(values) || undefined;
@@ -115,12 +118,12 @@ function CoreShell({ state, ids }: Pick<BodyProps, "state" | "ids">) {
 }
 
 /** 로고 그대로 — 상태는 모션으로만(생각 중엔 기어가 돌고 코어가 숨 쉰다) */
-function LogoBody({ state, once, ids }: BodyProps) {
+function LogoBody({ state, once, still, ids }: BodyProps) {
   const thinking = state === "thinking";
   return (
     <>
       {thinking && <circle className="om-halo" cx={C} cy={C} r={CORE_BODY.haloR} fill={paintRef(ids.green)} />}
-      <g className={cls(state === "ask" && "om-wobble", state === "ask" && once && "om-once")}>
+      <g className={cls(state === "ask" && !still && "om-wobble", state === "ask" && once && "om-once")}>
         <CoreShell state={state} ids={ids} />
         <g className={cls(thinking && "om-breath")}>
           <circle cx={C} cy={C} r={CORE_BODY.coreR} fill={paintRef(ids.green)} />
@@ -130,7 +133,7 @@ function LogoBody({ state, once, ids }: BodyProps) {
           </g>
         </g>
       </g>
-      {state === "done" && <Ping r={CORE_BODY.pingR} strokeWidth={CORE_BODY.pingStroke} once={once} />}
+      {state === "done" && !still && <Ping r={CORE_BODY.pingR} strokeWidth={CORE_BODY.pingStroke} once={once} />}
     </>
   );
 }
@@ -167,7 +170,7 @@ function CoreFace({ state, blink }: Pick<BodyProps, "state" | "blink">) {
 }
 
 /** ① 코어 — 로고를 거의 그대로, 열쇠구멍 자리에 눈 두 개 */
-function CoreBody({ state, once, blink, ids }: BodyProps) {
+function CoreBody({ state, once, still, blink, ids }: BodyProps) {
   const thinking = state === "thinking";
   return (
     <>
@@ -179,7 +182,7 @@ function CoreBody({ state, once, blink, ids }: BodyProps) {
           <CoreFace state={state} blink={blink} />
         </g>
       </g>
-      {state === "done" && <Ping r={CORE_BODY.pingR} strokeWidth={CORE_BODY.pingStroke} once={once} />}
+      {state === "done" && !still && <Ping r={CORE_BODY.pingR} strokeWidth={CORE_BODY.pingStroke} once={once} />}
     </>
   );
 }
@@ -235,11 +238,11 @@ function GearFace({ state, blink }: Pick<BodyProps, "state" | "blink">) {
 }
 
 /** ② 톱니 — 둥근 기어 몸통 + 흰 얼굴 + 잉크 링 + 초록 볼 */
-function GearBody({ state, once, blink, ids }: BodyProps) {
+function GearBody({ state, once, still, blink, ids }: BodyProps) {
   return (
     <>
       {state === "thinking" && <circle className="om-halo" cx={C} cy={C} r={GEAR_BODY.haloR} fill={paintRef(ids.blue)} />}
-      <g className={cls(state === "done" && "om-bounce", state === "done" && once && "om-once")}>
+      <g className={cls(state === "done" && !still && "om-bounce", state === "done" && once && "om-once")}>
         <g className={cls(state === "ask" && "om-tilt")}>
           <GearLayer
             path={GEAR_SOFT}
@@ -281,12 +284,12 @@ function OrbitFace({ state, blink }: Pick<BodyProps, "state" | "blink">) {
 }
 
 /** ③ 궤도 — 선 위주. 기어 윤곽선 + 한쪽이 열린 링 + 초록 코어 */
-function OrbitBody({ state, once, blink, ids }: BodyProps) {
+function OrbitBody({ state, once, still, blink, ids }: BodyProps) {
   const thinking = state === "thinking";
   const ring = ORBIT_RING[state];
   const ringCircle = (
     <circle
-      className={cls("om-orbit-ring", state === "done" && "om-close", state === "done" && once && "om-once")}
+      className={cls("om-orbit-ring", state === "done" && !still && "om-close", state === "done" && once && "om-once")}
       cx={C}
       cy={C}
       r={ORBIT_BODY.ringR}
@@ -309,7 +312,7 @@ function OrbitBody({ state, once, blink, ids }: BodyProps) {
           <OrbitFace state={state} blink={blink} />
         </g>
       </g>
-      {state === "done" && <Ping r={ORBIT_BODY.pingR} strokeWidth={ORBIT_BODY.pingStroke} once={once} />}
+      {state === "done" && !still && <Ping r={ORBIT_BODY.pingR} strokeWidth={ORBIT_BODY.pingStroke} once={once} />}
     </>
   );
 }
@@ -325,6 +328,7 @@ export function Mark({
   kind = DEFAULT_MARK_KIND,
   state = DEFAULT_MARK_STATE,
   once = false,
+  still = false,
   blink = false,
   size = DEFAULT_MARK_SIZE,
   label,
@@ -357,7 +361,7 @@ export function Mark({
           <stop offset="1" className="om-stop-green-b" />
         </linearGradient>
       </defs>
-      <Body state={state} once={once} blink={blink} ids={ids} />
+      <Body state={state} once={once && !still} still={still} blink={blink} ids={ids} />
     </svg>
   );
 }
