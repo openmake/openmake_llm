@@ -717,6 +717,32 @@
       "user": "User {id}",
       "loadFailed": "Couldn't load comments.",
       "actionFailed": "Couldn't complete the action."
+    },
+    "panel": {
+      "tabsLabel": "View",
+      "tabPreview": "Preview",
+      "tabCode": "Code",
+      "tabDoc": "Document",
+      "versionHeading": "Versions",
+      "compare": "Show changed lines since v{version}",
+      "hideDiff": "Hide changed lines",
+      "diffLoading": "Loading v{version}…",
+      "diffFailed": "Couldn't load the earlier version.",
+      "diffSummary": "v{from} → v{to}",
+      "diffNone": "No lines changed",
+      "diffApprox": "Too large to compare line by line — showing everything as changed",
+      "exportLabel": "Export",
+      "reportOnly": "Reports only",
+      "downloadFile": "Download original (.{ext})",
+      "copyContent": "Copy contents",
+      "copied": "Copied",
+      "fullscreen": "Full screen",
+      "splitView": "Split view",
+      "sandbox": "Sandboxed preview",
+      "lines": "{count, plural, one {# line} other {# lines}}",
+      "switcher": "Artifacts in this conversation",
+      "additions": "{count, plural, one {# line added} other {# lines added}}",
+      "deletions": "{count, plural, one {# line removed} other {# lines removed}}"
     }
   },
   "history": {

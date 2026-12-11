@@ -717,6 +717,32 @@
       "user": "사용자 {id}",
       "loadFailed": "댓글을 불러오지 못했습니다.",
       "actionFailed": "처리하지 못했습니다."
+    },
+    "panel": {
+      "tabsLabel": "보기 방식",
+      "tabPreview": "미리보기",
+      "tabCode": "코드",
+      "tabDoc": "문서",
+      "versionHeading": "버전",
+      "compare": "v{version} 대비 바뀐 줄 보기",
+      "hideDiff": "바뀐 줄 숨기기",
+      "diffLoading": "v{version} 불러오는 중…",
+      "diffFailed": "이전 버전을 불러오지 못했습니다.",
+      "diffSummary": "v{from} → v{to}",
+      "diffNone": "바뀐 줄이 없습니다",
+      "diffApprox": "변경이 커서 전체를 바뀐 것으로 표시합니다",
+      "exportLabel": "내보내기",
+      "reportOnly": "보고서만",
+      "downloadFile": "원본 내려받기 (.{ext})",
+      "copyContent": "내용 복사",
+      "copied": "복사됨",
+      "fullscreen": "전체 화면",
+      "splitView": "분할 보기",
+      "sandbox": "샌드박스 미리보기",
+      "lines": "{count}줄",
+      "switcher": "이 대화의 아티팩트",
+      "additions": "{count}줄 추가",
+      "deletions": "{count}줄 삭제"
     }
   },
   "history": {

@@ -46,19 +46,29 @@ async function mount(t: TestContext, screen: React.ReactElement) {
   await act(async () => {
     root.render(<NextIntlClientProvider locale="ko" messages={ko} timeZone="Asia/Seoul">{screen}</NextIntlClientProvider>);
   });
+  // 갤러리 모달은 버전 select, 채팅 패널은 버전 메뉴(시안 v2 — 단추 data-value · 항목 menuitemradio)를 쓴다.
+  const gallerySelect = () => document.querySelector<HTMLSelectElement>('select[aria-label="버전 선택"]');
   const picker = () => {
-    const select = document.querySelector<HTMLSelectElement>('select[aria-label="버전 선택"]');
-    assert.ok(select);
-    return select;
+    const select = gallerySelect();
+    if (select) return { value: select.value };
+    const menu = document.querySelector<HTMLElement>('[data-testid="artifact-version-menu"]');
+    assert.ok(menu);
+    return { value: menu.dataset.value };
   };
   return {
     picker,
     unmount,
     text: () => document.querySelector('aside, [role="dialog"]')?.textContent,
     select: (version: number) => act(async () => {
-      const el = picker();
-      el.value = String(version);
-      el.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+      const el = gallerySelect();
+      if (el) {
+        el.value = String(version);
+        el.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+        return;
+      }
+      const item = document.querySelector<HTMLButtonElement>(`[role="menuitemradio"][data-value="${version}"]`);
+      assert.ok(item);
+      item.click();
     }),
     click: (el: HTMLElement) => act(async () => el.click()),
     nextRequest: (path: string) => {

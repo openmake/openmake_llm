@@ -12,7 +12,7 @@ import { ChatHeaderTitle } from "@/components/chat/chat-header-title";
 export default async function ChatPage() {
   const t = await getTranslations();
   return (
-    <div className="flex min-h-0 flex-1">
+    <div className="relative flex min-h-0 flex-1">
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-14 items-center justify-between border-b border-border px-5">
           <div className="min-w-0">

@@ -40,7 +40,9 @@ test('a new version saved by the finished answer shows the version picker in the
     artifactPanelOpen: true,
   });
   const root = createRoot(document.getElementById('root')!);
-  const picker = () => document.querySelector('select[aria-label="버전 선택"]') as HTMLSelectElement | null;
+  // 버전 메뉴(시안 v2) — 단추의 data-value 가 보이는 버전, 메뉴 항목(menuitemradio)의 data-value 가 목록.
+  const picker = () => document.querySelector<HTMLElement>('[data-testid="artifact-version-menu"]');
+  const versionItems = () => [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"][data-value]')].map((item) => item.dataset.value);
   try {
     await act(async () => {
       root.render(<NextIntlClientProvider locale="ko" messages={ko} timeZone="Asia/Seoul"><ArtifactPanel /></NextIntlClientProvider>);
@@ -61,10 +63,10 @@ test('a new version saved by the finished answer shows the version picker in the
       await flush();
     });
     assert.equal(versionCalls, 2);
-    const select = picker();
-    assert.ok(select, 'picker appears after the answer ends');
-    assert.deepEqual([...select.options].map((o) => o.value), ['1', '2']);
-    assert.equal(select.value, '2');
+    const menu = picker();
+    assert.ok(menu, 'picker appears after the answer ends');
+    assert.deepEqual(versionItems(), ['1', '2']);
+    assert.equal(menu.dataset.value, '2');
   } finally {
     await act(async () => root.unmount());
     globalThis.fetch = originalFetch;
