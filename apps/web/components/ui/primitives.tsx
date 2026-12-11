@@ -314,10 +314,26 @@ export function Td({ className, ...props }: React.TdHTMLAttributes<HTMLTableCell
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+/** 대화상자 안의 팝업(메뉴·목록) — 포커스가 이 안에 있으면 Escape 는 팝업 몫이다 */
+const NESTED_POPUP_SELECTOR = '[role="menu"], [role="listbox"]';
+/** 펼친 팝업의 트리거 — 마우스로 열어 포커스가 트리거에 남은 경우. 펼침 단추(aria-haspopup 없음)는 해당하지 않는다 */
+const EXPANDED_POPUP_TRIGGER_SELECTOR =
+  '[aria-expanded="true"][aria-haspopup]:not([aria-haspopup="false"]), [role="combobox"][aria-expanded="true"]';
+
+/** 이 Escape 를 대화상자 안의 팝업이 먼저 받아야 하는가 — 팝업(Astryx 메뉴 등)은 document 에서 키를 받으므로 막지 않고 넘긴다 */
+function escapeBelongsToNestedPopup(node: HTMLElement, target: EventTarget | null): boolean {
+  const el = target as Element | null;
+  if (!el || el === node || typeof el.closest !== "function") return false;
+  const popup = el.closest(NESTED_POPUP_SELECTOR);
+  if (popup && popup !== node && node.contains(popup)) return true;
+  return el.matches(EXPANDED_POPUP_TRIGGER_SELECTOR);
+}
+
 /**
  * 모달 포커스 트랩 — 열리면 안으로 포커스를 옮기고(autoFocus 가 이미 안에 있으면 유지) Tab 순환을 가두며,
  * Escape 로 onClose, 닫히면 열기 전 포커스로 되돌린다. 반환 ref 를 모달 패널에 붙인다(패널엔 tabIndex={-1}).
  * 키 처리는 패널 노드에서 받는다 — 중첩 모달은 안쪽이 먼저 처리하고 전파를 멈춘다.
+ * 안쪽 팝업(메뉴·목록)이 열려 있거나 안에서 이미 처리한(preventDefault) Escape 는 닫지 않고 흘려보낸다 — 다음 Escape 가 닫는다.
  */
 export function useFocusTrap<T extends HTMLElement>(active: boolean, onClose?: () => void) {
   const ref = React.useRef<T>(null);
@@ -339,6 +355,7 @@ export function useFocusTrap<T extends HTMLElement>(active: boolean, onClose?: (
 
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && onCloseRef.current) {
+        if (e.defaultPrevented || escapeBelongsToNestedPopup(node, e.target)) return;
         e.stopPropagation();
         onCloseRef.current();
         return;

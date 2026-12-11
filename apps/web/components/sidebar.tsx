@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import { Activity, Folder, Moon, PanelLeftClose, PanelLeftOpen, Search, SquarePen, Sun } from "lucide-react";
 import { useTheme } from "next-themes";
@@ -29,6 +28,7 @@ import {
 } from "@/lib/conversations-query";
 import { shortcutAria, shortcutLabel, useHydrated, useIsMac } from "@/lib/keyboard-shortcuts";
 import { notify } from "@/lib/toast";
+import { Mark } from "./brand/mark";
 import { ThemeToggle } from "./theme-toggle";
 import { ActivityStatus } from "./activity-status";
 import { AccountMenu } from "./sidebar/account-menu";
@@ -312,13 +312,7 @@ export function Sidebar({ size = "desktop" }: { size?: SidebarSize }) {
     >
       <div className={cn("flex h-[52px] shrink-0 items-center pl-3.5 pr-2.5", rail && "justify-center px-0 [&>a>span:last-child]:hidden")}>
         <Link href="/" className={cn("flex items-center gap-2 rounded-md transition hover:opacity-80", FOCUS_RING)}>
-          <Image
-            src="/logo.svg"
-            alt="OpenMake"
-            width={24}
-            height={24}
-            className="h-6 w-6 rounded-md object-contain"
-          />
+          <Mark kind="core" state="idle" size={24} label="OpenMake" />
           <span className="font-display text-[15px] font-semibold tracking-tight text-fg">OpenMake</span>
         </Link>
         {size === "desktop" && !rail && (
