@@ -768,7 +768,15 @@
       "tagsLabel": "태그",
       "tagsPlaceholder": "예: 업무, 리서치",
       "tagsHelp": "쉼표로 구분합니다. 소문자로 저장되고 최대 8개입니다.",
-      "folderBadge": "폴더"
+      "folderBadge": "폴더",
+      "railFolders": "대화 폴더"
+    },
+    "clearSearch": "검색어 지우기",
+    "kind": {
+      "label": "종류",
+      "all": "전체",
+      "chat": "대화",
+      "task": "에이전트 작업"
     }
   },
   "chatSocket": {

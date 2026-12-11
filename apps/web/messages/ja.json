@@ -768,7 +768,15 @@
       "tagsLabel": "タグ",
       "tagsPlaceholder": "例: 仕事, リサーチ",
       "tagsHelp": "カンマで区切ります。小文字で保存され、最大 8 個です。",
-      "folderBadge": "フォルダー"
+      "folderBadge": "フォルダー",
+      "railFolders": "会話フォルダ"
+    },
+    "clearSearch": "検索語を消去",
+    "kind": {
+      "label": "種類",
+      "all": "すべて",
+      "chat": "会話",
+      "task": "エージェントタスク"
     }
   },
   "chatSocket": {

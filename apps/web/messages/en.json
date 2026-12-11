@@ -768,7 +768,15 @@
       "tagsLabel": "Tags",
       "tagsPlaceholder": "e.g. work, research",
       "tagsHelp": "Separate with commas. Saved in lowercase, up to 8.",
-      "folderBadge": "Folder"
+      "folderBadge": "Folder",
+      "railFolders": "Conversation folders"
+    },
+    "clearSearch": "Clear search",
+    "kind": {
+      "label": "Type",
+      "all": "All",
+      "chat": "Chats",
+      "task": "Agent tasks"
     }
   },
   "chatSocket": {

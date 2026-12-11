@@ -768,7 +768,15 @@
       "tagsLabel": "标签",
       "tagsPlaceholder": "例如：工作, 研究",
       "tagsHelp": "用逗号分隔。以小写保存，最多 8 个。",
-      "folderBadge": "文件夹"
+      "folderBadge": "文件夹",
+      "railFolders": "对话文件夹"
+    },
+    "clearSearch": "清除搜索",
+    "kind": {
+      "label": "类型",
+      "all": "全部",
+      "chat": "对话",
+      "task": "智能体任务"
     }
   },
   "chatSocket": {

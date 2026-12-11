@@ -768,7 +768,15 @@
       "tagsLabel": "Tags",
       "tagsPlaceholder": "z. B. arbeit, recherche",
       "tagsHelp": "Mit Kommas trennen. Wird kleingeschrieben gespeichert, höchstens 8.",
-      "folderBadge": "Ordner"
+      "folderBadge": "Ordner",
+      "railFolders": "Chat-Ordner"
+    },
+    "clearSearch": "Suche löschen",
+    "kind": {
+      "label": "Art",
+      "all": "Alle",
+      "chat": "Chats",
+      "task": "Agent-Aufgaben"
     }
   },
   "chatSocket": {
