@@ -153,13 +153,15 @@ export class SystemSettingsService {
 
     /**
      * 싱글톤이 생성자에서 config 를 1회 읽는 소비자 갱신.
-     * 현재는 AlertSystem(webhook 채널) 1곳 — 새 훅 추가 시 여기에 배선.
+     * 현재는 AlertSystem(webhook·메일 채널) 1곳 — 새 훅 추가 시 여기에 배선.
      * fail-open: 훅 실패가 설정 적용 자체를 죽이지 않는다.
      */
     private async refreshConsumers(): Promise<void> {
         try {
             const { getAlertSystem } = await import('../monitoring/alerts');
-            getAlertSystem().reloadWebhookChannels();
+            const alerts = getAlertSystem();
+            alerts.reloadWebhookChannels();
+            alerts.reloadEmailChannel();
         } catch (err) {
             logger.warn(`설정 소비자 갱신 실패 (무시): ${err instanceof Error ? err.message : String(err)}`);
         }
