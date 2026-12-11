@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.172.0](https://github.com/openmake/openmake_llm/compare/v1.171.1...v1.172.0) (2026-12-11)
+
+
+### ✨ 기능
+
+* **web:** 확인 대화상자 공용 지점 confirmDialog·ConfirmHost 를 둔다 ([f1020fa](https://github.com/openmake/openmake_llm/commit/f1020fad98dc944de75bc62db39e2d39621dee1c))
+
+
+### 🐛 버그 수정
+
+* **web:** 둘러보기·만들기 탭의 좁은 폭에서도 확장 이름이 잘리지 않게 한다 ([3ca9070](https://github.com/openmake/openmake_llm/commit/3ca9070482a26c09d9219e15d6e84dc7df867300))
+* **web:** 좁은 폭의 확장 목록에서 이름이 잘리지 않게 한다 ([7228c6a](https://github.com/openmake/openmake_llm/commit/7228c6ac4b952c4bf6731587b2d6c839f4aa5116))
+
+
+### ♻️ 리팩터링
+
+* **web:** 브라우저 확인창 42곳을 앱 확인 대화상자로 바꾼다 ([f33a034](https://github.com/openmake/openmake_llm/commit/f33a03420e8c611420e4b2a8965068a4cb7664f8))
+
 ## [1.171.1](https://github.com/openmake/openmake_llm/compare/v1.171.0...v1.171.1) (2026-12-11)
 
 
