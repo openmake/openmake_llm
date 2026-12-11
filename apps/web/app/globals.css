@@ -83,8 +83,12 @@ html[data-astryx-theme="neutral"] {
   --duration-slow: 700ms;
   --ease-standard: cubic-bezier(0.24, 1, 0.4, 1);
   --ease-exit: cubic-bezier(0.3, 0, 0.6, 0.6);
+  /* 키보드 포커스 링 — 시안 2 + 2(틈 2px + 링 2px, 색은 --focus-ring 과 같은 값). Astryx 는 외곽선으로 그린다(아래 전역 링 규칙은 Astryx 를 건너뛴다) */
+  --focus-outline-offset: 2px;
+  --focus-outline-color: rgba(31, 79, 216, 0.55);
 }
 html[data-astryx-theme="neutral"][data-theme="dark"] {
+  --focus-outline-color: rgba(91, 132, 255, 0.7);
   --color-text-success: #5fd0a3;
   --color-text-warning: #eab366;
   --color-text-error: #ff8a80;
@@ -393,6 +397,46 @@ h4 {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* =========================================================================
+   키보드 포커스 링 — 시안 v2 의 2 + 2(바탕색 2px 틈 + 링 2px, 토큰 --focus-ring). unlayered 라 유틸리티의 shadow 를 이긴다.
+   제 포커스 표시가 있는 요소는 건드리지 않는다(겹친 링 방지):
+   - focus·focus-visible 유틸리티로 링·테두리·그림자·외곽선·바탕·가상 요소를 그리는 요소(사이드바 행의 안쪽 외곽선 등)
+   - Astryx 요소 — 같은 2 + 2 를 위의 --focus-outline-* 덮어쓰기로 외곽선으로 그린다(스위치는 트랙, 선택 상자는 감싼 요소에)
+   - 메뉴 항목·목록 선택지(바탕색이 포커스 표시) · 글자 입력(테두리 강조) · 프로그램으로 포커스를 옮기는 tabindex=-1
+   반경은 요소의 것을 따른다. 링은 box-shadow 라 강제 색상 모드에서 사라지므로 투명 외곽선을 함께 둔다(그 모드에서는 보인다).
+   ========================================================================= */
+:focus-visible:not(
+    :where(
+      [class*="focus:ring"],
+      [class*="focus:border"],
+      [class*="focus:shadow"],
+      [class*="focus:bg"],
+      [class*="focus-visible:outline"],
+      [class*="focus-visible:ring"],
+      [class*="focus-visible:border"],
+      [class*="focus-visible:shadow"],
+      [class*="focus-visible:bg"],
+      [class*="focus-visible:after:"],
+      [class*="focus-visible:before:"],
+      [class*="astryx-"],
+      [data-astryx-focus-owner],
+      [class*="astryx-switch"] input,
+      [role="menuitem"],
+      [role="menuitemcheckbox"],
+      [role="menuitemradio"],
+      [role="option"],
+      input:not([type="checkbox"], [type="radio"], [type="range"], [type="button"], [type="submit"], [type="reset"], [type="file"], [type="color"], [type="image"]),
+      textarea,
+      select,
+      [contenteditable]:not([contenteditable="false"]),
+      [tabindex="-1"]
+    )
+  ) {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  box-shadow: var(--focus-ring);
 }
 
 /* 답 머리 활동 줄의 흐르는 빛(components/chat/activity-line.tsx) — 생성 중에만 붙는다 */
