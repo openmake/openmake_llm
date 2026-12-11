@@ -4,7 +4,7 @@
  * 코퍼스는 운영 `agent_task_steps` 에서 실제로 뽑은 문자열이다(2026-08-26). 규칙을 손볼 때
  * 이 케이스들이 계속 통과해야 한다 — 실제 데이터가 아닌 상상한 입력만으로는 누수를 못 잡는다.
  */
-import { redactText, capText, redactSecrets } from '../../utils/redact';
+import { redactText, capText, redactSecrets, redactEmails } from '../../utils/redact';
 
 describe('redactText — 경로', () => {
     test('홈 디렉토리를 ~ 로 접는다', () => {
@@ -175,5 +175,23 @@ describe('redactText — 긴 입력에서 선형 시간 (대화 공유 1MiB 본�
         expect(redactText('xapiKey: "abcdefgh"')).toBe('xapiKey: "<redacted>"');
         expect(redactText('{"api_key": "abcdefgh"}')).toBe('{"api_key": "<redacted>"}');
         expect(redactText('mail a.b-c@ex.com now')).toBe('mail <email> now');
+    });
+});
+
+describe('redactEmails — 이메일만', () => {
+    test('이메일만 가리고 경로·자격증명·URL 은 건드리지 않는다', () => {
+        expect(redactEmails('[audit] user.deleted by admin@example.com (admin) /Users/me/x Bearer abcdefghijklmnop https://a.example/b'))
+            .toBe('[audit] user.deleted by <email> (admin) /Users/me/x Bearer abcdefghijklmnop https://a.example/b');
+        expect(redactEmails('')).toBe('');
+    });
+
+    test.each([
+        ['@ 뒤 점으로 이은 도메인', `a@${'b.'.repeat(20000)}`],
+        ['@ 뒤 숫자로 끝나는 조각', `a@${'.bbbb1'.repeat(7000)}`],
+        ['@ 로 이은 짧은 조각', 'a@'.repeat(20000)],
+    ])('%s 40K자 안팎을 200ms 안에 처리한다', (_name, input) => {
+        const t = Date.now();
+        redactEmails(input);
+        expect(Date.now() - t).toBeLessThan(200);
     });
 });

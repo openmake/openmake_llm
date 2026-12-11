@@ -102,6 +102,11 @@ export const DEFAULT_CONFIG: EnvConfig = {
     operatorWebhookUrlCritical: '',
     operatorWebhookUrlWarning: '',
     operatorWebhookUrlInfo: '',
+    smtpHost: '',
+    smtpPort: undefined,
+    smtpUser: '',
+    smtpPassword: '',
+    alertEmailTo: '',
 
     // Swagger
     swaggerBaseUrl: '',

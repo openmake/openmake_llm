@@ -12,6 +12,7 @@ import { z } from 'zod';
 import { SERVER_CONFIG } from './constants';
 import { DEFAULT_CONFIG } from './env-defaults';
 import { LLM_TIMEOUT_MAX_MS } from './timeouts';
+import { smtpPort } from './alert-smtp';
 
 // Language configuration types
 /** 지원 언어 코드 — 응답 언어 env(DEFAULT_RESPONSE_LANGUAGE 등)와 요청의 설정 언어 입구 정규화(chat/language-policy normalizeLanguagePreference)가 함께 쓴다 */
@@ -228,6 +229,12 @@ export const envSchema = z
         OPERATOR_WEBHOOK_URL_CRITICAL: z.string().default(''),
         OPERATOR_WEBHOOK_URL_WARNING: z.string().default(''),
         OPERATOR_WEBHOOK_URL_INFO: z.string().default(''),
+        // 운영자 알림 메일(SMTP) — 포트가 비었거나 잘못되면 메일 채널만 비활성화한다.
+        SMTP_HOST: z.string().default(''),
+        SMTP_PORT: smtpPort.transform(Number).optional().catch(undefined),
+        SMTP_USER: z.string().default(''),
+        SMTP_PASSWORD: z.string().default(''),
+        ALERT_EMAIL_TO: z.string().default(''),
 
         // Database Pool
         DB_POOL_MAX: positiveIntWithDefault(20),

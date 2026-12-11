@@ -24,6 +24,15 @@ describe('logger redaction', () => {
         expect(line).not.toContain('0123456789abcdef0123');
     });
 
+    test('SMTP 비밀번호는 파일 meta 와 콘솔에서 길이·공백과 관계없이 마스킹한다', () => {
+        const line = render(customFormat, { message: '설정', SMTP_PASSWORD: 'a', smtpPassword: 'test "value"' });
+        expect(line).toContain('"SMTP_PASSWORD":"<redacted>"');
+        expect(line).toContain('"smtpPassword":"<redacted>"');
+        const consoleOutput = consoleLine({ level: 'info', message: 'SMTP_PASSWORD=test value with spaces' });
+        expect(consoleOutput).toContain('SMTP_PASSWORD=<redacted>');
+        expect(consoleOutput).not.toContain('value with spaces');
+    });
+
     test('짧은 문자열은 검사하지 않고 그대로', () => {
         expect(redactForLog('ok')).toBe('ok');
     });

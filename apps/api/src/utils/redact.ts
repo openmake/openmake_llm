@@ -33,6 +33,9 @@ const CREDENTIAL_PATTERNS: { re: RegExp; to: string }[] = [
 
 /** `SOME_KEY=값` / `"api_key": "값"` 형태 — 키 이름은 유지하고 값만 가린다. */
 const ASSIGNMENT_PATTERNS: { re: RegExp; to: string }[] = [
+    // SMTP 비밀번호는 짧거나 공백·이스케이프 문자를 포함해도 가린다.
+    { re: /(\bSMTP_PASSWORD\s*=\s*)(?!<redacted>)[^\r\n]+/g, to: '$1<redacted>' },
+    { re: /("(?:SMTP_PASSWORD|smtpPassword)"\s*:\s*)"(?:\\.|[^"\\])*"/g, to: '$1"<redacted>"' },
     // ENV 대입: 키에 KEY/TOKEN/SECRET/PASSWORD/PASSWD/PWD 가 들어간 경우만
     {
         re: /\b([A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD))=(?!<redacted)\S+/g,
@@ -91,9 +94,15 @@ export function redactText(input: string, opts: RedactOptions = {}): string {
     out = out.replace(ABS_PATH_RE, '<path>/$1');
 
     // 4) 이메일
-    out = out.replace(EMAIL_RE, '<email>');
+    out = redactEmails(out);
 
     return out;
+}
+
+/** 이메일 주소만 `<email>` 로 가린다 — redactText 의 이메일 단계 그대로(알림 메일 제목처럼 경로·자격증명 규칙은 따로 고르는 자리용). */
+export function redactEmails(input: string): string {
+    if (!input) return input;
+    return input.replace(EMAIL_RE, '<email>');
 }
 
 /**
