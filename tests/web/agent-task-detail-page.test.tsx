@@ -9,9 +9,11 @@ import { SearchParamsContext } from 'next/dist/shared/lib/hooks-client-context.s
 import messages from '../../apps/web/messages/ko.json';
 import AgentTasksPage from '../../apps/web/app/(workspace)/agent-tasks/page';
 import { AgentTaskDetailScreen } from '../../apps/web/components/agent-tasks/task-detail-screen';
+import { connectToastHost, type ToastRequest } from '../../apps/web/lib/toast';
 
 type Call = { method: string; pathname: string; body?: string };
 
+/** respond 가 Response 를 돌려주면 그대로(실패 응답), 아니면 성공 봉투의 data 로 싼다 */
 function setup(url: string, respond: (call: Call) => unknown) {
   const dom = new JSDOM('<div id="root"></div>', { url });
   Object.assign(globalThis, {
@@ -20,15 +22,17 @@ function setup(url: string, respond: (call: Call) => unknown) {
     getComputedStyle: dom.window.getComputedStyle.bind(dom.window), IS_REACT_ACT_ENVIRONMENT: true,
   });
   dom.window.HTMLElement.prototype.scrollIntoView = () => {};
-  const alerts: string[] = [];
-  Object.assign(globalThis, { alert: (m: string) => { alerts.push(m); } });
+  // 알림은 토스트(notify)로 간다 — 워크스페이스의 ToastHost 대신 받아 둔다
+  const toasts: ToastRequest[] = [];
+  const disconnectToasts = connectToastHost((r) => { toasts.push(r); });
   const calls: Call[] = [];
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input, init) => {
     const { pathname } = new URL(String(input), 'http://localhost');
     const call = { method: init?.method ?? 'GET', pathname, body: typeof init?.body === 'string' ? init.body : undefined };
     calls.push(call);
-    return Response.json({ success: true, data: respond(call) ?? {} });
+    const out = respond(call);
+    return out instanceof Response ? out : Response.json({ success: true, data: out ?? {} });
   };
   const replaced: string[] = [];
   const pushed: string[] = [];
@@ -47,10 +51,11 @@ function setup(url: string, respond: (call: Call) => unknown) {
   const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
   const cleanup = async () => {
     await act(async () => root.unmount());
+    disconnectToasts();
     globalThis.fetch = originalFetch;
     dom.window.close();
   };
-  return { dom, alerts, calls, replaced, pushed, render, flush, cleanup };
+  return { dom, toasts, calls, replaced, pushed, render, flush, cleanup };
 }
 
 test('an old ?task=<id> link is replaced with the task page address', async () => {
@@ -185,7 +190,7 @@ test('approving inside the step calls the approvals API and reloads the task', a
     await act(async () => approve.dispatchEvent(new env.dom.window.MouseEvent('click', { bubbles: true })));
     await env.flush();
     await env.flush();
-    assert.deepEqual(env.alerts, []);
+    assert.deepEqual(env.toasts.filter((t) => t.tone === 'error'), []);
     assert.ok(env.calls.some((c) => c.method === 'POST' && c.pathname === '/api/agent-tasks/approvals/ap-1/approve'), 'approve API called');
     assert.ok(detailLoads() > before, 'task re-read after the decision');
     assert.equal(document.querySelector('[data-testid="step-approvals"]'), null, 'the decided approval leaves the step');
@@ -206,6 +211,63 @@ test('rejecting inside the step calls the reject API', async () => {
     await act(async () => reject.dispatchEvent(new env.dom.window.MouseEvent('click', { bubbles: true })));
     await env.flush();
     assert.ok(env.calls.some((c) => c.method === 'POST' && c.pathname === '/api/agent-tasks/approvals/ap-1/reject'));
+  } finally {
+    await env.cleanup();
+  }
+});
+
+/* ── 실패 알림 — 브라우저 알림창(window.alert) 대신 오류 토스트(시안 v2) ── */
+
+const failJson = (status: number, code: string, message: string) =>
+  Response.json({ success: false, error: { code, message } }, { status });
+
+test('a failed decision inside the step raises an error toast with the cause and still re-reads the task', async () => {
+  const state = { approvalOpen: true };
+  const base = detailResponder(state);
+  const env = setup('http://localhost/agent-tasks/task-7', (c) =>
+    c.method === 'POST' && c.pathname === '/api/agent-tasks/approvals/ap-1/approve' ? failJson(409, 'CONFLICT', '이미 처리된 승인입니다') : base(c));
+  const browserAlerts: unknown[] = [];
+  const originalAlert = (globalThis as { alert?: unknown }).alert;
+  Object.assign(globalThis, { alert: (m: unknown) => { browserAlerts.push(m); } });
+  try {
+    await env.render(<AgentTaskDetailScreen taskId="task-7" />);
+    await env.flush();
+    await env.flush();
+    const detailLoads = () => env.calls.filter((c) => c.method === 'GET' && c.pathname === '/api/agent-tasks/task-7').length;
+    const before = detailLoads();
+    const approve = [...document.querySelectorAll<HTMLButtonElement>('[data-testid="step-approvals"] button')]
+      .find((b) => b.textContent?.trim() === messages.agentTasks.approve)!;
+    await act(async () => approve.dispatchEvent(new env.dom.window.MouseEvent('click', { bubbles: true })));
+    await env.flush();
+    await env.flush();
+    assert.deepEqual(env.toasts, [{ tone: 'error', message: messages.approvals.tasks.actionFailed.replace('{error}', '이미 처리된 승인입니다') }]);
+    assert.deepEqual(browserAlerts, [], 'no browser alert');
+    assert.ok(detailLoads() > before, 'task re-read after the failed decision');
+    assert.ok(document.querySelector('[data-testid="step-approvals"]'), 'the approval stays to try again');
+  } finally {
+    Object.assign(globalThis, { alert: originalAlert });
+    await env.cleanup();
+  }
+});
+
+test('a failed delete raises an error toast and stays on the task page', async () => {
+  const state = { approvalOpen: false };
+  const base = detailResponder(state);
+  const env = setup('http://localhost/agent-tasks/task-7', (c) =>
+    c.method === 'DELETE' && c.pathname === '/api/agent-tasks/task-7' ? failJson(500, 'INTERNAL_ERROR', '저장소 오류') : base(c));
+  env.dom.window.confirm = () => true;
+  try {
+    await env.render(<AgentTaskDetailScreen taskId="task-7" />);
+    await env.flush();
+    await env.flush();
+    const del = document.querySelector<HTMLButtonElement>(`button[aria-label="${messages.agentTasks.deleteTitle}"]`)!;
+    assert.ok(del, 'delete button');
+    await act(async () => del.dispatchEvent(new env.dom.window.MouseEvent('click', { bubbles: true })));
+    await env.flush();
+    await env.flush();
+    assert.ok(env.calls.some((c) => c.method === 'DELETE' && c.pathname === '/api/agent-tasks/task-7'), 'delete API called');
+    assert.deepEqual(env.toasts, [{ tone: 'error', message: messages.agentTasks.deleteFailed.replace('{message}', '저장소 오류') }]);
+    assert.deepEqual(env.pushed, [], 'stays on the page');
   } finally {
     await env.cleanup();
   }

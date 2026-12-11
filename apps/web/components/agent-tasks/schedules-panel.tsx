@@ -7,6 +7,7 @@ import { CalendarClock, Play, Plus, Trash2 } from "lucide-react";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { Button, Card } from "@/components/ui/primitives";
 import { ApiClient } from "@/lib/api-client";
+import { notify } from "@/lib/toast";
 
 interface ApiSchedule {
   id: string;
@@ -57,7 +58,7 @@ export function SchedulesPanel() {
       await fn();
       await load();
     } catch (err) {
-      alert(t("processFailed", { message: err instanceof Error ? err.message : t("error") }));
+      notify({ tone: "error", message: t("processFailed", { message: err instanceof Error ? err.message : t("error") }) });
     } finally {
       setBusy(null);
     }

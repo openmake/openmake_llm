@@ -9,6 +9,7 @@ import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Send } from "lucide-react";
 import { ApiClient } from "@/lib/api-client";
+import { notify } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { STEERING_SENT_RESET_MS } from "@/lib/constants/ui-limits";
 import { shouldSubmitOnEnter } from "@/lib/approval-input";
@@ -29,7 +30,7 @@ export function SteeringInput({ taskId }: { taskId?: string }) {
       setSent(true);
       setTimeout(() => setSent(false), STEERING_SENT_RESET_MS);
     } catch (e) {
-      alert(t("steering.failed", { error: e instanceof Error ? e.message : "error" }));
+      notify({ tone: "error", message: t("steering.failed", { error: e instanceof Error ? e.message : "error" }) });
     } finally {
       setBusy(false);
     }

@@ -1,6 +1,6 @@
 /**
  * 대화 삭제 실패 — 원인을 알림·콘솔에 남기고, 실패해도 목록을 서버 기준으로 다시 받는다(2026-12-05).
- * 사이드바의 알림은 시안 v2(2026-12-11)부터 알림창(window.alert) 대신 토스트다 — 대화 기록 화면은 아직 알림창.
+ * 알림은 시안 v2 부터 알림창(window.alert) 대신 토스트다 — 사이드바(2026-12-11)에 이어 대화 기록 화면도(2026-12-12).
  *
  * 계기: v1.162.8·v1.162.10 라이브 테스트에서 "대화 삭제에 실패했습니다." 가 원인 없이 떴고 운영 로그에도 4xx·5xx 가 없었다.
  * 확인창이 떠 있는 동안 테스트 브라우저 도구가 Page.stopLoading 을 보내, 확인창을 닫자마자 나간 DELETE 가
@@ -152,7 +152,7 @@ async function historyView(routes: Routes) {
   return mount(
     <AppRouterContext.Provider value={router as never}>
       <PathnameContext.Provider value="/history">
-        <QueryClientProvider client={client}><HistoryPage /></QueryClientProvider>
+        <QueryClientProvider client={client}><HistoryPage /><ToastHost /></QueryClientProvider>
       </PathnameContext.Provider>
     </AppRouterContext.Provider>,
     routes,
@@ -185,9 +185,10 @@ test('대화 기록 — 응답 없이 끊기면 원인을 알리고 목록을 �
     await v.until(() => historyHas(v, SAVED.title) && historyDeleteButtons(v).length === 2, '목록');
     const before = listCalls(v);
     await v.click(historyDeleteButton(v, SAVED.title, OTHER.title));
-    await v.until(() => h.alerts.length > 0, '알림');
+    await v.until(() => errorToasts(v).length > 0, '알림');
 
-    assert.deepEqual(h.alerts, [`${ko.history.deleteError}\n${ko.requestFailure.network}`]);
+    assert.deepEqual(errorToasts(v), [`${ko.history.deleteError}\n${ko.requestFailure.network}`]);
+    assert.deepEqual(h.alerts, [], '알림창은 띄우지 않는다');
     assert.deepEqual(h.errors[0][1], { sessionId: 'saved', kind: 'network', name: 'TypeError', message: 'Failed to fetch' });
     await v.until(() => listCalls(v) > before, '목록 재조회');
     await v.until(() => !historyHas(v, SAVED.title), '지워진 대화가 목록에서 빠짐');
@@ -205,8 +206,9 @@ test('대화 기록 — 서버가 500 을 주면 알림에 상태를 싣는다',
   try {
     await v.until(() => historyDeleteButtons(v).length === 2, '목록');
     await v.click(historyDeleteButton(v, SAVED.title, OTHER.title));
-    await v.until(() => h.alerts.length > 0, '알림');
-    assert.deepEqual(h.alerts, [`${ko.history.deleteError}\n서버 응답: HTTP 500`]);
+    await v.until(() => errorToasts(v).length > 0, '알림');
+    assert.deepEqual(errorToasts(v), [`${ko.history.deleteError}\n서버 응답: HTTP 500`]);
+    assert.deepEqual(h.alerts, []);
     assert.equal(historyHas(v, SAVED.title), true);
   } finally {
     h.restore();

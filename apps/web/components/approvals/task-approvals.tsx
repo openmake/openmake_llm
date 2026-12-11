@@ -20,6 +20,7 @@ import Link from "next/link";
 import { Check, X, Loader2, MessageCircleQuestion, Wrench, ExternalLink } from "lucide-react";
 import { Button, Badge, Card } from "@/components/ui/primitives";
 import { ApiClient } from "@/lib/api-client";
+import { notify } from "@/lib/toast";
 import { useAppStore } from "@/lib/store";
 import { isQuestionApproval, elicitationHint, structuredQuestions } from "@/lib/hitl-question";
 import { QuestionChoices } from "./question-choices";
@@ -110,7 +111,7 @@ export function TaskApprovals({ onRefreshAction, targetId }: { onRefreshAction?:
     try {
       await fn();
     } catch (err) {
-      alert(t("tasks.actionFailed", { error: err instanceof Error ? err.message : "" }));
+      notify({ tone: "error", message: t("tasks.actionFailed", { error: err instanceof Error ? err.message : "" }) });
     } finally {
       setBusy(null);
       await load(); // 성공/실패(만료 404) 모두 서버 상태로 재동기화

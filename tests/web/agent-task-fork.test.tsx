@@ -7,6 +7,7 @@ import { NextIntlClientProvider } from 'next-intl';
 import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
 import messages from '../../apps/web/messages/ko.json';
 import { AgentTaskDetailScreen } from '../../apps/web/components/agent-tasks/task-detail-screen';
+import { connectToastHost, type ToastRequest } from '../../apps/web/lib/toast';
 
 const task = (id: string, status: string) => ({ id, goal: `${id} goal`, status, created_at: '2026-10-17T00:00:00Z' });
 
@@ -26,8 +27,9 @@ test('forking from a checkpoint opens the new task without the parent task files
     getComputedStyle: dom.window.getComputedStyle.bind(dom.window), IS_REACT_ACT_ENVIRONMENT: true,
   });
   dom.window.HTMLElement.prototype.scrollIntoView = () => {};
-  const alerts: string[] = [];
-  Object.assign(globalThis, { alert: (m: string) => { alerts.push(m); } });
+  // 실패 알림은 토스트(notify)다 — 워크스페이스의 ToastHost 대신 받아 둔다
+  const toasts: ToastRequest[] = [];
+  const disconnectToasts = connectToastHost((r) => { toasts.push(r); });
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input, init) => {
     const { pathname } = new URL(String(input), 'http://localhost');
@@ -75,7 +77,7 @@ test('forking from a checkpoint opens the new task without the parent task files
     assert.equal(go.disabled, false);
     await act(async () => go.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })));
     await flush();
-    assert.deepEqual(alerts, []);
+    assert.deepEqual(toasts.filter((t) => t.tone === 'error'), []);
     assert.deepEqual(pushed, ['/agent-tasks/child']);
     assert.match(document.body.textContent!, /child goal/, 'new task detail must be open');
     assert.doesNotMatch(document.body.textContent!, /parent-only\.txt/, 'parent files must not carry over to the new task');
@@ -83,6 +85,7 @@ test('forking from a checkpoint opens the new task without the parent task files
     assert.equal(childSelect.value, '', 'checkpoint pick must reset for the new task');
   } finally {
     await act(async () => root.unmount());
+    disconnectToasts();
     globalThis.fetch = originalFetch;
     dom.window.close();
   }

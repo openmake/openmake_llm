@@ -17,6 +17,7 @@ import { ApprovalPreview, isMemorySaveApproval, summarizeApprovalArgs } from "@/
 import { QuestionChoices } from "@/components/approvals/question-choices";
 import { Badge, Button } from "@/components/ui/primitives";
 import { ApiClient } from "@/lib/api-client";
+import { notify } from "@/lib/toast";
 import { shouldSubmitOnEnter } from "@/lib/approval-input";
 import { elicitationHint, isQuestionApproval, structuredQuestions } from "@/lib/hitl-question";
 import { approvalTargetPath } from "@/lib/workspace-targets";
@@ -48,7 +49,7 @@ export function StepApprovals({ items, onDone }: { items: PendingTaskApproval[];
     try {
       await fn();
     } catch (err) {
-      alert(tApprovals("tasks.actionFailed", { error: err instanceof Error ? err.message : "" }));
+      notify({ tone: "error", message: tApprovals("tasks.actionFailed", { error: err instanceof Error ? err.message : "" }) });
     } finally {
       setBusy(null);
       onDone();

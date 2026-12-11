@@ -8,6 +8,7 @@ import { useFormatter, useTranslations } from "next-intl";
 import { useAppStore } from "@/lib/store";
 import { conversationsQueryKey, type ConversationRow } from "@/lib/conversations-query";
 import { openChatSession } from "@/lib/open-chat-session";
+import { notify } from "@/lib/toast";
 
 /** 빈 화면에 보이는 최근 대화 수 */
 export const RECENT_WORK_LIMIT = 3;
@@ -58,7 +59,7 @@ export function RecentWork() {
 
   const open = async (sessionId: string, title?: string) => {
     const result = await openChatSession(sessionId, { title });
-    if (result === "failed") window.alert(t("openSessionFailed"));
+    if (result === "failed") notify({ tone: "error", message: t("openSessionFailed") });
   };
 
   return (

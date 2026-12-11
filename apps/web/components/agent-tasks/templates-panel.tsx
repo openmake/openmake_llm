@@ -48,7 +48,7 @@ export function TemplatesPanel() {
   async function run(id: string, fn: () => Promise<unknown>) {
     setBusy(id);
     try { await fn(); await load(); }
-    catch (err) { alert(t("processFailed", { message: err instanceof Error ? err.message : t("error") })); }
+    catch (err) { notify({ tone: "error", message: t("processFailed", { message: err instanceof Error ? err.message : t("error") }) }); }
     finally { setBusy(null); }
   }
 

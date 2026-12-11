@@ -7,6 +7,7 @@ import { NextIntlClientProvider } from 'next-intl';
 
 import messages from '../../apps/web/messages/ko.json';
 import { McpDrafts } from '../../apps/web/addons/mcp-runtime/components/mcp-drafts';
+import { connectToastHost, type ToastRequest } from '../../apps/web/lib/toast';
 
 // 확장 번들 원격 MCP 관리 등록 — 승인 카드가 고정 URL·로그인 안내를 보이고,
 // 서버가 로그인을 요구했을 때만(승인 응답의 oauthRequired) OAuth 시작으로 잇는다(이미 로그인돼 있으면 바로 연결).
@@ -94,23 +95,23 @@ test('approve with oauthRequired and an authorization URL does not connect befor
 
 const failed = (code: string, message: string) => Response.json({ success: false, error: { code, message } }, { status: 424 });
 
+// 실패는 알림창(window.alert)이 아니라 오류 토스트로 알린다(시안 v2) — 첫 줄은 무엇이 실패했는지, 둘째 줄은 원인
 test('when sign-in or the connection fails, the reason is shown and the approval stays', async () => {
-  const before = (globalThis as { alert?: unknown }).alert;
   const cases: [Record<string, unknown> | Response, Response | undefined, string, boolean][] = [
     [failed('MCP_SIGN_IN_UNSUPPORTED', '이 서버는 브라우저 로그인을 받지 않습니다.'), undefined, '이 서버는 브라우저 로그인을 받지 않습니다.', false],
     [{ authorized: true, authorizationUrl: null }, failed('MCP_CONNECT_FAILED', 'MCP 서버에 연결하지 못했습니다 — fetch failed'), 'MCP 서버에 연결하지 못했습니다 — fetch failed', true],
     [{ authorized: true, authorizationUrl: null }, new Response('<html>502</html>', { status: 502 }), (messages.install as Record<string, string>).requestFailed, true],
   ];
   for (const [start, connect, shown, tried] of cases) {
-    const alerts: string[] = [];
-    Object.assign(globalThis, { alert: (t: string) => alerts.push(t) });
+    const toasts: ToastRequest[] = [];
+    const release = connectToastHost((request) => { toasts.push(request); });
     try {
       await withDrafts({ spawned: false, oauthRequired: true }, start, async ({ calls, click }) => {
         await click(a.approve, 0);
-        assert.deepEqual(alerts, [a.mcp.connectFailed.replace('{error}', shown)]);
+        assert.deepEqual(toasts, [{ tone: 'error', message: a.mcp.connectFailed, detail: shown }]);
         assert.equal(calls.some((c) => c.path.endsWith('/connect')), tried);
         assert.equal(calls.filter((c) => c.path === '/api/mcp/servers/drafts').length, 2, '목록을 다시 읽는다');
       }, connect);
-    } finally { Object.assign(globalThis, { alert: before }); }
+    } finally { release(); }
   }
 });
