@@ -466,6 +466,22 @@ h4 {
   box-shadow: var(--focus-ring);
 }
 
+/* =========================================================================
+   토스트 — 시안 v2 `.x-toast`(assets/v2/app.css): 본문 열 가운데 · 내용만큼의 폭.
+   - 자리(본문 열의 양옆 · 아래 22px · 좁은 화면에서 탭바·입력창 위)는 components/toast-host.tsx 가 뷰포트 inset 으로 정한다.
+     Astryx 뷰포트는 네 모서리 정렬만 있어 여기서 줄([data-toast-id] — Astryx 가 붙이는 줄 표시)을 가운데로 세운다.
+   - 폭: 시안은 nowrap 으로 내용만큼이다. 긴 알림이 화면 밖으로 넘치지 않게 Astryx 의 상한(줄 max-width 400px ·
+     카드 max-width 100%)은 그대로 두고 고정 폭(400px)만 내용 폭으로 바꾼다 — 상한을 넘으면 줄바꿈한다.
+   - unlayered 라 Astryx(astryx-base 층)의 규칙을 이긴다.
+   ========================================================================= */
+[data-toast-id] {
+  align-self: center;
+  width: fit-content;
+}
+.astryx-toast {
+  width: fit-content;
+}
+
 /* 답 머리 활동 줄의 흐르는 빛(components/chat/activity-line.tsx) — 생성 중에만 붙는다 */
 @keyframes activity-shimmer {
   from {
