@@ -5,6 +5,7 @@
   "prefixes": {
     "apps/web/": "web",
     "tests/web/": "web",
+    "scripts/pipeline/release-please/": ["pipeline", "releasePr"],
     "scripts/pipeline/": "pipeline",
     "scripts/env/": "pipeline",
     "scripts/vllm/": "pipeline",
@@ -203,6 +204,7 @@
     ]
   },
   "exactFiles": {
+    "scripts/pipeline/release-pr.mjs": ["pipeline", "releasePr"],
     "apps/desktop-native/build.sh": "desktopBuild",
     "apps/desktop-native/BRIDGE_VERSION": "pipeline",
     ".github/dependabot.yml": "pipeline",
