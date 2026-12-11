@@ -458,12 +458,14 @@ export function InstalledExtensions({
                     <Package className="h-[18px] w-[18px]" />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="flex min-w-0 items-center gap-2 text-[14.5px] font-semibold text-fg">
-                      <span className="truncate">{ext.name}</span>
+                    {/* 좁은 폭(sm 미만)에서는 버전·권한 배지가 다음 줄로 내려가고 이름은 두 줄까지, 설명도 두 줄까지 보인다(시안 모바일).
+                        한 줄에 묶여 있을 때는 390px 에서 이름 칸이 버전·배지에 밀려 글자 몇 개만 남았다. sm 이상은 한 줄 말줄임 그대로 */}
+                    <span className="flex min-w-0 items-center gap-2 text-[14.5px] font-semibold text-fg max-sm:flex-wrap max-sm:gap-y-0.5">
+                      <span data-testid="ext-name" className="max-sm:line-clamp-2 max-sm:break-words sm:truncate">{ext.name}</span>
                       {version && <span className="shrink-0 font-mono text-[13px] font-normal text-muted">v{version}</span>}
                       <ExtensionPermissionBadge ext={ext} />
                     </span>
-                    <span className="mt-0.5 block truncate text-[13px] text-muted">
+                    <span data-testid="ext-description" className="mt-0.5 block text-[13px] text-muted max-sm:line-clamp-2 sm:truncate">
                       {ext.description || ext.source_url}
                       {revision && <span className="ml-1.5 font-mono">@{revision}</span>}
                     </span>
