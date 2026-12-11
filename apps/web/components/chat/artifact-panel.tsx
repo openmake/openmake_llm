@@ -1,27 +1,76 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { X, Code2, Eye, Copy, Check, Play, Loader2, Download, Share2, PackageX, MessageSquare } from "lucide-react";
-import { useTranslations } from "next-intl";
+/**
+ * 채팅 아티팩트 패널 — 시안 v2 "03 아티팩트 패널".
+ *
+ * 머리 두 줄: 1줄 = 종류 아이콘 · 제목 · 버전 메뉴 · 전체 화면 · 내보내기 메뉴 · 공유 · 닫기,
+ *            2줄 = 미리보기 · 코드(· markdown 이면 문서) 탭 + 복사 · 댓글.
+ * 본문은 둥근 보기 칸 하나이고 댓글은 칸 오른쪽 레일(좁으면 아래)로 연다. 맨 아래 상태 줄은 지금 알 수 있는 것만 적는다.
+ *
+ * 지키는 동작(시험이 고정한다):
+ *  - 버전 목록·본문 응답의 경쟁 조건 — 대상(세션·아티팩트·열림)이 바뀌면 진행 중 요청을 취소하고 오래된 응답은 버린다.
+ *  - 답변이 끝나면(isGenerating true→false) 버전 목록을 다시 읽는다(같은 id 의 새 버전은 done 전에 저장된다).
+ *  - 미리보기는 ArtifactFrame(셸 `/artifact-frame.html` + sandbox iframe + MessagePort) — 안쪽에 손대지 않는다.
+ *  - 첫 aside 의 --panel-w(저장 폭, 부모 행 폭으로 클램프).
+ * 좁은 화면(lg 아래)에서 패널은 화면 전체 덮개라 useFocusTrap 으로 초점을 가두고 Esc 로 닫는다.
+ */
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import {
+  Check,
+  ChevronDown,
+  Code2,
+  Copy,
+  Download,
+  Eye,
+  FileCode2,
+  FileText,
+  GitCompare,
+  Loader2,
+  Lock,
+  Maximize2,
+  MessageSquare,
+  Minimize2,
+  Share2,
+  Table2,
+  X,
+} from "lucide-react";
+import { useFormatter, useTranslations } from "next-intl";
 import { useAppStore } from "@/lib/store";
 import type { Artifact } from "@/lib/store";
 import { ApiClient, ApiError } from "@/lib/api-client";
 import type { ApiSuccess } from "@openmake/shared-types";
-import { buildArtifactSrcDoc, previewKindFor } from "@/lib/artifact-render";
-import { checkRunnable } from "@openmake/config";
+import { previewKindFor } from "@/lib/artifact-render";
 import { appendAnonSessionId } from "@/lib/anon-session";
-import { ArtifactFrame } from "./artifact-frame";
+import { artifactFileName, downloadArtifact } from "@/lib/artifact-download";
+import { useFocusTrap } from "@/components/ui/primitives";
 import { ArtifactShareModal } from "./artifact-share-modal";
 import { ArtifactComments } from "./artifact-comments";
-import { downloadArtifact } from "@/lib/artifact-download";
-import { Markdown } from "./markdown";
+import { ArtifactBody, countLines, type ArtifactView } from "./artifact-body";
+import { ArtifactMenu, type ArtifactMenuEntry } from "./artifact-menu";
+import { diffLines, LineDiffView, type LineDiff } from "./diff-view";
 import { cn } from "@/lib/utils";
 import { COPY_FEEDBACK_RESET_MS } from "@/lib/constants/ui-limits";
+
+// 갤러리 상세 모달·시험이 패널 모듈에서 본문 렌더를 가져간다.
+export { ArtifactBody } from "./artifact-body";
 
 type ExportFormat = "pdf" | "docx" | "xlsx";
 /** 서버 변환 포맷(kind 별) — 서버 exportByFormat 규칙과 짝. docx·xlsx 는 보고서(source_data) 가 아니면 서버가 409. */
 const EXPORT_FORMATS_BY_KIND: Record<string, ExportFormat[]> = { html: ["pdf", "docx", "xlsx"], csv: ["xlsx"] };
+/** 보고서 아티팩트만 되는 포맷 — 메뉴에 미리 적어 409 를 덜 만나게 한다. */
+const REPORT_ONLY_FORMATS: Record<string, ExportFormat[]> = { html: ["docx", "xlsx"] };
 const EXPORT_LABEL_KEY: Record<ExportFormat, "exportPdf" | "exportDocx" | "exportXlsx"> = { pdf: "exportPdf", docx: "exportDocx", xlsx: "exportXlsx" };
+
+// ── 패널 폭 ── 고정 폭 대신 드래그로 조절, localStorage 영속.
+const PANEL_MIN = 360;
+const PANEL_DEFAULT = 560;
+const PANEL_STORAGE_KEY = "omk_artifact_panel_w";
+/** 패널이 열려도 채팅 칸에 남기는 최소 폭(px). */
+const CHAT_MIN_W = 400;
+/** 댓글 레일을 열면 패널을 이만큼 넓힌다(시안 560 → 680). 레일 폭은 240 — 넓힌 폭이 보기 칸 600 이상이면 오른쪽, 아니면 아래. */
+const RAIL_EXTRA_W = 120;
+/** 패널이 화면 전체 덮개가 되는 경계(Tailwind lg) — 이 위에선 채팅 옆 분할. */
+const WIDE_QUERY = "(min-width: 64rem)";
 
 /** 영속 아티팩트 행(REST) → store Artifact 매핑. */
 interface PersistedArtifact {
@@ -32,229 +81,59 @@ interface PersistedArtifact {
   content: string;
 }
 
-/** 컨테이너 실행 결과(POST /api/artifacts/execute). */
-interface ExecResult {
-  runtime: string;
-  stdout: string;
-  stderr: string;
-  exitCode: number | null;
-  durationMs: number;
-  timedOut: boolean;
-  truncated: boolean;
+/** 버전 목록 한 행 — 서버는 행 전체를 주지만 패널은 번호와 저장 시각만 쓴다(시각은 없을 수도 있다). */
+interface VersionRow {
+  version: number;
+  created_at?: string;
 }
 
-// 실행 가능 언어 판정 + import 정적 분석은 lib/artifact-runnable 로 분리.
-// 언어만 보고 버튼을 노출하면 django 같은 외부 의존 코드에서 ModuleNotFoundError 만 보게 된다.
+/** 이전 판 비교 상태 — 이전 판 본문을 읽는 중·실패·준비됨. 비교 결과는 지금 본문과 매번 다시 계산한다. */
+type DiffState =
+  | { from: number; status: "loading" | "failed" }
+  | { from: number; status: "ready"; content: string };
 
-function CodeArtifactView({
-  artifact,
-  sessionId,
-  version,
-}: {
-  artifact: Artifact;
-  sessionId?: string | null;
-  version?: number | null;
-}) {
-  const t = useTranslations("artifacts");
-  const lang = (artifact.lang ?? "").toLowerCase().trim();
-  const verdict = useMemo(() => checkRunnable(lang, artifact.content), [lang, artifact.content]);
-  const runnable = verdict.runnable;
-  // 언어는 지원하지만 외부 패키지 의존이라 실행이 불가능한 경우 — 버튼 대신 이유를 보여준다.
-  const blockedDeps = !verdict.runnable && verdict.reason === "external-deps" ? verdict.packages : null;
-  const [running, setRunning] = useState(false);
-  const [result, setResult] = useState<ExecResult | null>(null);
-  const [restored, setRestored] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  // 재방문 복원 — 이 아티팩트의 마지막 실행 결과를 히스토리에서 불러온다(있으면).
-  // 본인 아티팩트가 아니거나 실행 이력이 없으면 조용히 무시.
-  useEffect(() => {
-    if (!sessionId || !artifact.id || !runnable) return;
-    let alive = true;
-    (async () => {
-      try {
-        const res = await ApiClient.get<{ data: { executions: (ExecResult & { createdAt: string })[] } }>(
-          `/api/sessions/${encodeURIComponent(sessionId)}/artifacts/${encodeURIComponent(artifact.id)}/executions?limit=1`,
-        );
-        const last = res.data?.executions?.[0];
-        if (alive && last) {
-          setResult(last);
-          setRestored(true);
-        }
-      } catch {
-        /* 이력 없음/권한 없음 — 무시 */
-      }
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [sessionId, artifact.id, runnable]);
-
-  const run = async () => {
-    setRunning(true);
-    setError(null);
-    setResult(null);
-    setRestored(false);
-    try {
-      const res = await ApiClient.post<{ data: ExecResult }>("/api/artifacts/execute", {
-        lang,
-        code: artifact.content,
-        // 아티팩트 컨텍스트 — 백엔드가 본인 아티팩트면 결과를 히스토리에 저장(자동).
-        ...(sessionId && version != null ? { sessionId, artifactId: artifact.id, version } : {}),
-      });
-      setResult(res.data);
-    } catch (e) {
-      if (e instanceof ApiError) {
-        if (e.status === 503) setError(t("exec.disabled"));
-        else if (e.status === 429) setError(t("exec.rateLimited"));
-        else if (e.status === 400) setError(t("exec.unsupportedLang"));
-        else if (e.status === 413) setError(t("exec.tooLarge"));
-        else setError(e.message);
-      } else {
-        setError(t("exec.failed"));
-      }
-    } finally {
-      setRunning(false);
-    }
-  };
-
-  return (
-    <div className="flex h-full flex-col">
-      {runnable && (
-        <div className="flex items-center gap-2 border-b border-border px-3 py-1.5">
-          <button
-            type="button"
-            onClick={run}
-            disabled={running}
-            className="flex items-center gap-1.5 rounded-md bg-accent px-2.5 py-1 text-xs font-medium text-accent-fg transition hover:bg-accent-hover disabled:opacity-60"
-          >
-            {running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
-            {running ? t("run.running") : t("run.run")}
-          </button>
-          <span className="text-[11px] text-faint">{t("run.sandbox", { lang })}</span>
-        </div>
-      )}
-      {blockedDeps && (
-        <div className="flex items-start gap-1.5 border-b border-border px-3 py-1.5 text-[11px] text-faint">
-          <PackageX className="mt-px h-3.5 w-3.5 shrink-0" />
-          <span>{t("run.externalDeps", { packages: blockedDeps.join(", ") })}</span>
-        </div>
-      )}
-      <div className="min-h-0 flex-1 overflow-auto px-3">
-        <Markdown content={"```" + (lang || "") + "\n" + artifact.content + "\n```"} />
-        {error && (
-          <div className="mb-3 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger">
-            {error}
-          </div>
-        )}
-        {result && (
-          <div className="mb-3 rounded-md border border-border bg-surface-2">
-            <div className="flex items-center gap-2 border-b border-border px-3 py-1.5 text-[11px] text-muted">
-              <span>{t("output.title")}</span>
-              <span className="font-mono">exit={result.exitCode ?? "—"}</span>
-              <span className="font-mono">{result.durationMs}ms</span>
-              {result.timedOut && <span className="text-danger">{t("output.timedOut")}</span>}
-              {result.truncated && <span className="text-faint">{t("output.truncated")}</span>}
-              {restored && <span className="ml-auto text-faint">{t("run.restored")}</span>}
-            </div>
-            {result.stdout && (
-              <pre className="overflow-x-auto px-3 py-2 text-xs text-fg-2">{result.stdout}</pre>
-            )}
-            {result.stderr && (
-              <pre className="overflow-x-auto border-t border-border px-3 py-2 text-xs text-danger">
-                {result.stderr}
-              </pre>
-            )}
-            {!result.stdout && !result.stderr && (
-              <p className="px-3 py-2 text-xs text-faint">{t("output.empty")}</p>
-            )}
-          </div>
-        )}
-      </div>
-    </div>
-  );
+/** 종류별 탭 — 미리보기가 있는 것은 미리보기·코드, markdown 은 문서 탭을 더한다. 나머지는 코드 하나. */
+function tabsFor(kind: string, lang: string | null): ArtifactView[] {
+  if (previewKindFor(kind, lang)) return ["preview", "code"];
+  if (kind === "markdown") return ["preview", "code", "doc"];
+  if (kind === "csv") return ["preview", "code"];
+  return ["code"];
 }
 
-function CsvTable({ content }: { content: string }) {
-  const rows = content
-    .trim()
-    .split(/\r?\n/)
-    .map((line) => line.split(","));
-  if (rows.length === 0) return null;
-  const [head, ...body] = rows;
-  return (
-    <div className="overflow-auto p-3">
-      <table className="w-full border-collapse text-sm">
-        <thead>
-          <tr>
-            {head.map((h, i) => (
-              <th key={i} className="border border-border bg-surface-2 px-2.5 py-1.5 text-left font-medium text-fg">
-                {h}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {body.map((r, i) => (
-            <tr key={i}>
-              {r.map((c, j) => (
-                <td key={j} className="border border-border px-2.5 py-1.5 text-fg-2">
-                  {c}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
+const TAB_ICON: Record<ArtifactView, typeof Eye> = { preview: Eye, code: Code2, doc: FileText };
+const TAB_LABEL_KEY: Record<ArtifactView, "tabPreview" | "tabCode" | "tabDoc"> = { preview: "tabPreview", code: "tabCode", doc: "tabDoc" };
+
+function subscribeWide(onChange: () => void) {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return () => {};
+  const query = window.matchMedia(WIDE_QUERY);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+}
+function readWide() {
+  return typeof window === "undefined" || typeof window.matchMedia !== "function" || window.matchMedia(WIDE_QUERY).matches;
 }
 
-export function ArtifactBody({
-  artifact,
-  view,
-  sessionId,
-  version,
-}: {
-  artifact: Artifact;
-  view: "preview" | "code";
-  sessionId?: string | null;
-  version?: number | null;
-}) {
-  const { kind, lang, content, streaming } = artifact;
+const ICON_BTN =
+  "grid h-8 w-8 shrink-0 place-items-center rounded-md text-muted transition-colors hover:bg-surface-3 hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent disabled:opacity-50 pointer-coarse:h-11 pointer-coarse:w-11";
+const TEXT_BTN =
+  "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-[13px] text-fg-2 transition-colors hover:bg-surface-3 hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent disabled:opacity-50 pointer-coarse:min-h-11";
 
-  // 스트리밍 중이거나 코드 뷰 선택 시 → 원본 표시
-  if (view === "code" || streaming) {
-    return (
-      <div className="h-full overflow-auto px-3">
-        <Markdown content={"```" + (lang ?? kind) + "\n" + content + "\n```"} />
-      </div>
-    );
-  }
-  if (kind === "markdown") {
-    return (
-      <div className="h-full overflow-auto p-4">
-        <Markdown content={content} />
-      </div>
-    );
-  }
-  if (kind === "csv") return <CsvTable content={content} />;
-  // 미리보기 가능(html/svg/mermaid/chart/react) — kind=code+웹 lang(예: ```html 펜스) 포함
-  const previewKind = previewKindFor(kind, lang);
-  if (previewKind) {
-    return <ArtifactFrame html={buildArtifactSrcDoc(previewKind, content)} title={artifact.title} />;
-  }
-  if (kind === "code") return <CodeArtifactView artifact={artifact} sessionId={sessionId} version={version} />;
-  // 미지원 kind → 코드 폴백
+function DiffCounts({ diff }: { diff: LineDiff }) {
+  const t = useTranslations("artifacts.panel");
   return (
-    <div className="h-full overflow-auto px-3">
-      <Markdown content={"```\n" + content + "\n```"} />
-    </div>
+    <span className="inline-flex items-center gap-1.5 font-mono">
+      <span aria-hidden className="text-success">+{diff.additions}</span>
+      <span aria-hidden className="text-danger">−{diff.deletions}</span>
+      <span className="sr-only">
+        {t("additions", { count: diff.additions })}, {t("deletions", { count: diff.deletions })}
+      </span>
+    </span>
   );
 }
 
 export function ArtifactPanel() {
   const t = useTranslations("artifacts");
+  const format = useFormatter();
   const artifacts = useAppStore((s) => s.artifacts);
   const activeArtifactId = useAppStore((s) => s.activeArtifactId);
   const open = useAppStore((s) => s.artifactPanelOpen);
@@ -264,33 +143,46 @@ export function ArtifactPanel() {
   const setArtifactPanelOpen = useAppStore((s) => s.setArtifactPanelOpen);
   const setArtifacts = useAppStore((s) => s.setArtifacts);
 
-  const [view, setView] = useState<"preview" | "code">("preview");
+  const titleId = useId();
+  const tabIdBase = useId();
+  const [tab, setTab] = useState<ArtifactView>("preview");
+  const [fullscreen, setFullscreen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [commentsOpen, setCommentsOpen] = useState(false);
-  // pdf/docx 서버 변환 상태 (P1 Phase 3) — busy 중 중복 클릭 차단, 실패 메시지는 헤더 밑 1줄.
+  const [commentCount, setCommentCount] = useState<{ id: string; count: number } | null>(null);
+  // pdf/docx 서버 변환 상태 (P1 Phase 3) — busy 중 중복 실행 차단, 실패 메시지는 머리 밑 1줄.
   const [exportBusy, setExportBusy] = useState<ExportFormat | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
-  // 버전 피커 — 활성 artifact 의 전체 버전 + 표시중 버전 override.
-  const [versions, setVersions] = useState<{ version: number }[]>([]);
+  // 버전 메뉴 — 활성 artifact 의 전체 버전 + 표시중 버전 override.
+  const [versions, setVersions] = useState<VersionRow[]>([]);
+  const [versionsAt, setVersionsAt] = useState<number | null>(null);
   const [override, setOverride] = useState<{ version: number; artifact: Artifact } | null>(null);
+  const [diff, setDiff] = useState<DiffState | null>(null);
   const versionBodyRequest = useRef<AbortController | null>(null);
+  const diffRequest = useRef<AbortController | null>(null);
 
-  // ── 패널 가로 리사이즈 (데스크톱) ── 고정 폭 대신 드래그로 조절, localStorage 영속.
-  const PANEL_MIN = 360;
-  const PANEL_DEFAULT = 560;
-  const PANEL_STORAGE_KEY = "omk_artifact_panel_w";
+  const isWide = useSyncExternalStore(subscribeWide, readWide, () => true);
+  const active = artifacts.find((a) => a.id === activeArtifactId) ?? artifacts[artifacts.length - 1];
+  const visible = open && !!active;
+  const closePanel = useCallback(() => setArtifactPanelOpen(false), [setArtifactPanelOpen]);
+  // 좁은 화면의 전체 덮개 — 초점을 가두고 Esc 로 닫는다. 넓은 화면의 분할·전체 화면은 채팅과 나란한 영역이라 가두지 않는다.
+  const asideRef = useFocusTrap<HTMLElement>(visible && !isWide, closePanel);
+
+  const canComment = !!currentSessionId && !!active && !active.taskId && !active.streaming;
+  const railExtra = commentsOpen && canComment ? RAIL_EXTRA_W : 0;
+
+  // ── 패널 가로 리사이즈 (데스크톱) ──
   const [panelWidth, setPanelWidth] = useState<number>(PANEL_DEFAULT);
   const draggingRef = useRef(false);
-  const asideRef = useRef<HTMLElement>(null);
 
-  // 패널 부모 행(채팅 + 패널) 폭 기준으로 채팅 영역 최소 400px 보장 위해 폭 클램프.
+  // 패널 부모 행(채팅 + 패널) 폭 기준으로 채팅 영역 최소 폭 보장 위해 폭 클램프.
   // 패널이 아직 그려지지 않았으면(ref 없음) 창 폭으로 대신한다.
   const clampWidth = useCallback((w: number) => {
     const containerWidth = asideRef.current?.parentElement?.clientWidth || window.innerWidth;
-    const maxW = Math.max(PANEL_MIN, containerWidth - 400);
+    const maxW = Math.max(PANEL_MIN, containerWidth - CHAT_MIN_W);
     return Math.min(maxW, Math.max(PANEL_MIN, w));
-  }, []);
+  }, [asideRef]);
 
   useEffect(() => {
     const saved = Number(localStorage.getItem(PANEL_STORAGE_KEY));
@@ -317,8 +209,8 @@ export function ArtifactPanel() {
       draggingRef.current = true;
       const onMove = (ev: MouseEvent) => {
         if (!draggingRef.current) return;
-        // 패널은 화면 우측 → 폭 = 뷰포트 우측 끝 - 커서 X.
-        setPanelWidth(clampWidth(window.innerWidth - ev.clientX));
+        // 패널은 화면 우측 → 보이는 폭 = 뷰포트 우측 끝 - 커서 X. 댓글 레일로 넓힌 만큼은 저장 폭에서 뺀다.
+        setPanelWidth(clampWidth(window.innerWidth - ev.clientX - railExtra));
       };
       const onUp = () => {
         draggingRef.current = false;
@@ -332,7 +224,7 @@ export function ArtifactPanel() {
       document.body.style.userSelect = "none";
       document.body.style.cursor = "col-resize";
     },
-    [clampWidth],
+    [clampWidth, railExtra],
   );
 
   // 세션 진입 시 영속 아티팩트 복원 (메모리에 없을 때만).
@@ -373,13 +265,17 @@ export function ArtifactPanel() {
     })();
   }, [currentSessionId, hasArtifacts, setArtifacts]);
 
-  const active = artifacts.find((a) => a.id === activeArtifactId) ?? artifacts[artifacts.length - 1];
-
   // 마운트 복원은 패널이 닫힌 채(ref 없음) 실행될 수 있다 — 패널이 그려지면 부모 행 폭으로 다시 클램프.
-  const visible = open && !!active;
   useEffect(() => {
     if (visible) setPanelWidth((w) => clampWidth(w));
   }, [visible, clampWidth]);
+
+  // 닫히면 전체 화면·비교를 푼다(다시 열면 분할·최신 본문으로).
+  useEffect(() => {
+    if (open) return;
+    setFullscreen(false);
+    setDiff(null);
+  }, [open]);
 
   const artifactId = active?.id;
   // Agent Task 산출물은 세션 artifacts 테이블에 없으므로 버전 조회를 생략한다.
@@ -387,31 +283,43 @@ export function ArtifactPanel() {
   useEffect(() => {
     setOverride(null);
     setVersions([]);
+    setDiff(null);
   }, [currentSessionId, artifactId]);
 
-  // 대상 전환이 커밋되면 이전 본문 응답이 상태를 쓰기 전에 취소한다.
+  // 대상 전환이 커밋되면 이전 본문·비교 응답이 상태를 쓰기 전에 취소한다.
   useLayoutEffect(() => () => {
     versionBodyRequest.current?.abort();
     versionBodyRequest.current = null;
+    diffRequest.current?.abort();
+    diffRequest.current = null;
   }, [currentSessionId, artifactId, open]);
 
   // 같은 id의 새 버전도 done 전에 저장되므로 답변이 끝나면 목록을 다시 읽는다.
   useEffect(() => {
     if (!currentSessionId || !artifactId || !canLoadVersions || isGenerating) return;
     const controller = new AbortController();
-    void ApiClient.get<ApiSuccess<{ versions: { version: number }[] }>>(
+    void ApiClient.get<ApiSuccess<{ versions: VersionRow[] }>>(
       appendAnonSessionId(`/api/sessions/${encodeURIComponent(currentSessionId)}/artifacts/${encodeURIComponent(artifactId)}/versions`),
       { redirectOnUnauthorized: false, signal: controller.signal },
     ).then((res) => {
-      if (!controller.signal.aborted) setVersions(res.data?.versions ?? []);
+      if (controller.signal.aborted) return;
+      setVersions(res.data?.versions ?? []);
+      setVersionsAt(Date.now());
     }).catch(() => {
       /* 미저장·미인증 또는 취소 — 버전 목록 유지 */
     });
     return () => controller.abort();
   }, [currentSessionId, artifactId, canLoadVersions, isGenerating]);
 
+  const stopDiff = () => {
+    diffRequest.current?.abort();
+    diffRequest.current = null;
+    setDiff(null);
+  };
+
   const selectVersion = async (v: number) => {
     if (!currentSessionId || !active) return;
+    stopDiff();
     versionBodyRequest.current?.abort();
     const latest = versions.length ? versions[versions.length - 1].version : v;
     if (v === latest) {
@@ -436,15 +344,56 @@ export function ArtifactPanel() {
     }
   };
 
-  if (!open || !active) return null;
+  // 이전 판과 바뀐 줄 — 이전 판 본문은 같은 경로(/v/N)로 읽고, 대상이 바뀌면 위 layout effect 가 취소한다.
+  const compareWith = async (from: number) => {
+    if (!currentSessionId || !active) return;
+    diffRequest.current?.abort();
+    const controller = new AbortController();
+    diffRequest.current = controller;
+    setDiff({ from, status: "loading" });
+    setTab("code");
+    try {
+      const res = await ApiClient.get<ApiSuccess<{ content: string }>>(
+        appendAnonSessionId(`/api/sessions/${encodeURIComponent(currentSessionId)}/artifacts/${encodeURIComponent(active.id)}/v/${from}`),
+        { redirectOnUnauthorized: false, signal: controller.signal },
+      );
+      if (controller.signal.aborted) return;
+      setDiff({ from, status: "ready", content: res.data?.content ?? "" });
+    } catch {
+      if (!controller.signal.aborted) setDiff({ from, status: "failed" });
+    } finally {
+      if (diffRequest.current === controller) diffRequest.current = null;
+    }
+  };
 
   // 표시 대상 — 버전 override 가 있으면 그 버전, 없으면 최신(store).
   const shown = override?.artifact ?? active;
+  const shownContent = shown?.content ?? "";
+  const diffBase = diff?.status === "ready" ? diff.content : null;
+  const diffResult = useMemo(() => (diffBase === null ? null : diffLines(diffBase, shownContent)), [diffBase, shownContent]);
+
+  if (!open || !active || !shown) return null;
+
   const latestVersion = versions.length ? versions[versions.length - 1].version : null;
   const shownVersion = override?.version ?? latestVersion;
+  const shownIndex = versions.findIndex((v) => v.version === shownVersion);
+  const prevVersion = shownIndex > 0 ? versions[shownIndex - 1].version : null;
   const canShare = !!currentSessionId && !active.streaming;
-  // 댓글(147) — 영속 채팅 세션의 아티팩트만(작업 산출물은 artifacts 테이블 밖). 열림 상태 훅은 early return 앞에 둔다
-  const canComment = !!currentSessionId && !active.taskId && !active.streaming;
+  const visibleCommentCount = commentCount?.id === active.id ? commentCount.count : null;
+
+  const tabs = tabsFor(shown.kind, shown.lang);
+  const effectiveTab: ArtifactView = active.streaming ? "code" : tabs.includes(tab) ? tab : tabs[0];
+  const previewKind = previewKindFor(shown.kind, shown.lang);
+  const fileName = artifactFileName({ title: shown.title, kind: shown.kind, lang: shown.lang });
+  const fileExt = fileName.slice(fileName.lastIndexOf(".") + 1);
+  const lineCount = countLines(shown.content);
+  const showDiff = effectiveTab === "code" && diff !== null;
+
+  const versionTime = (row: VersionRow | undefined) => {
+    if (!row?.created_at || versionsAt === null) return null;
+    const at = Date.parse(row.created_at);
+    return Number.isFinite(at) ? format.relativeTime(at, versionsAt) : null;
+  };
 
   const copy = async () => {
     try {
@@ -456,23 +405,22 @@ export function ArtifactPanel() {
     }
   };
 
-  const canToggle = previewKindFor(shown.kind, shown.lang) !== null && !active.streaming;
-
   // 서버 변환 export — 영속 세션(채팅) 또는 task 산출물일 때 kind 별 포맷(html: pdf/docx/xlsx — docx·xlsx 는 보고서만, csv: xlsx).
   const exportFormats = EXPORT_FORMATS_BY_KIND[shown.kind] ?? [];
+  const reportOnly = REPORT_ONLY_FORMATS[shown.kind] ?? [];
   const canExport = (!!currentSessionId || !!active.taskId) && !active.streaming && exportFormats.length > 0;
-  const runExport = async (format: ExportFormat) => {
+  const runExport = async (target: ExportFormat) => {
     if ((!currentSessionId && !active.taskId) || exportBusy) return;
-    setExportBusy(format);
+    setExportBusy(target);
     setExportError(null);
     try {
       const { downloadExportedArtifact } = await import("@/lib/artifact-download");
       await downloadExportedArtifact({
         ...(active.taskId ? { taskId: active.taskId } : { sessionId: currentSessionId ?? "" }),
-        artifactId: active.id, format, title: shown.title,
+        artifactId: active.id, format: target, title: shown.title,
       });
     } catch (e) {
-      if (e instanceof ApiError && e.status === 409) setExportError(t(format === "xlsx" ? "exportNoSourceXlsx" : "exportNoSource"));
+      if (e instanceof ApiError && e.status === 409) setExportError(t(target === "xlsx" ? "exportNoSourceXlsx" : "exportNoSource"));
       else if (e instanceof ApiError && e.status === 429) setExportError(t("exportRateLimited"));
       else if (e instanceof ApiError && e.status === 503) setExportError(t("exportDisabled"));
       else setExportError(t("exportFailed"));
@@ -481,114 +429,259 @@ export function ArtifactPanel() {
     }
   };
 
+  const exportEntries: ArtifactMenuEntry[] = [
+    { type: "heading", key: "heading", label: t("panel.exportLabel") },
+    ...(canExport
+      ? exportFormats.map((target): ArtifactMenuEntry => ({
+          type: "item",
+          key: target,
+          value: target,
+          label: t(EXPORT_LABEL_KEY[target]),
+          icon: target === "xlsx" ? <Table2 className="h-4 w-4" /> : <FileText className="h-4 w-4" />,
+          hint: exportBusy === target
+            ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+            : reportOnly.includes(target) ? t("panel.reportOnly") : undefined,
+          disabled: exportBusy !== null,
+          onSelect: () => void runExport(target),
+        }))
+      : []),
+    ...(canExport ? [{ type: "separator", key: "sep" } as const] : []),
+    {
+      type: "item",
+      key: "download",
+      value: "download",
+      label: t("panel.downloadFile", { ext: fileExt }),
+      icon: <Download className="h-4 w-4" />,
+      onSelect: () => downloadArtifact({ title: shown.title, kind: shown.kind, lang: shown.lang, content: shown.content }),
+    },
+    {
+      type: "item",
+      key: "copy",
+      value: "copy",
+      label: t("panel.copyContent"),
+      icon: <Copy className="h-4 w-4" />,
+      onSelect: () => void copy(),
+    },
+  ];
+
+  const versionEntries: ArtifactMenuEntry[] = [
+    { type: "heading", key: "heading", label: t("panel.versionHeading") },
+    ...versions.map((row): ArtifactMenuEntry => ({
+      type: "item",
+      key: `v${row.version}`,
+      value: String(row.version),
+      label: `v${row.version}`,
+      hint: [row.version === latestVersion ? t("latest") : null, versionTime(row)].filter(Boolean).join(" · ") || undefined,
+      checked: row.version === shownVersion,
+      onSelect: () => void selectVersion(row.version),
+    })),
+    ...(prevVersion !== null
+      ? [
+          { type: "separator", key: "sep" } as const,
+          diff
+            ? {
+                type: "item" as const,
+                key: "hide-diff",
+                value: "hide-diff",
+                label: t("panel.hideDiff"),
+                icon: <GitCompare className="h-4 w-4" />,
+                hint: diffResult ? <DiffCounts diff={diffResult} /> : undefined,
+                onSelect: stopDiff,
+              }
+            : {
+                type: "item" as const,
+                key: "compare",
+                value: "compare",
+                label: t("panel.compare", { version: prevVersion }),
+                icon: <GitCompare className="h-4 w-4" />,
+                onSelect: () => void compareWith(prevVersion),
+              },
+        ]
+      : []),
+  ];
+
+  const shownTime = versionTime(versions[shownIndex]);
+  const onTabKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const enabled = tabs.filter((v) => !active.streaming || v === "code");
+    const index = enabled.indexOf(effectiveTab);
+    const keyMove: Record<string, number> = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: enabled.length - 1 };
+    if (!(e.key in keyMove) || enabled.length === 0) return;
+    e.preventDefault();
+    const next = enabled[(keyMove[e.key] + enabled.length) % enabled.length];
+    setTab(next);
+    document.getElementById(`${tabIdBase}-${next}`)?.focus();
+  };
+
   return (
     <aside
       ref={asideRef}
-      style={{ ["--panel-w" as string]: `${panelWidth}px` }}
-      className="fixed inset-0 z-40 flex w-full flex-col border-border bg-surface lg:relative lg:inset-auto lg:z-auto lg:w-[var(--panel-w)] lg:border-l"
+      aria-labelledby={titleId}
+      role={isWide ? undefined : "dialog"}
+      aria-modal={isWide ? undefined : true}
+      data-fullscreen={fullscreen || undefined}
+      style={{
+        ["--panel-w" as string]: `${panelWidth}px`,
+        ["--panel-extra" as string]: `${railExtra}px`,
+        ["--chat-min" as string]: `${CHAT_MIN_W}px`,
+      }}
+      onKeyDown={(e) => {
+        // 넓은 화면의 전체 화면은 Esc 로 분할에 돌아간다(좁은 화면의 Esc 는 focus trap 이 패널을 닫는다).
+        if (e.key === "Escape" && fullscreen && isWide) {
+          e.stopPropagation();
+          setFullscreen(false);
+        }
+      }}
+      className={cn(
+        "fixed inset-0 z-40 flex w-full flex-col bg-app",
+        fullscreen
+          ? "lg:absolute lg:inset-0 lg:z-30 lg:w-auto"
+          : "lg:relative lg:inset-auto lg:z-auto lg:w-[calc(var(--panel-w)+var(--panel-extra))] lg:max-w-[calc(100%-var(--chat-min))] lg:border-l lg:border-border",
+      )}
     >
-      {/* 가로 리사이즈 핸들 — 데스크톱만. 패널 좌측 가장자리를 드래그. */}
-      <div
-        onMouseDown={startResize}
-        onDoubleClick={() => setPanelWidth(clampWidth(PANEL_DEFAULT))}
-        role="separator"
-        aria-orientation="vertical"
-        aria-label={t("resize")}
-        title={t("resize")}
-        className="absolute left-0 top-0 z-20 hidden h-full w-1.5 cursor-col-resize bg-transparent transition-colors hover:bg-accent/40 lg:block"
-      />
-      <div className="flex items-center gap-2 border-b border-border px-3 py-2.5">
-        <span className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] text-muted">
-          {shown.kind}
-          {shown.lang ? `·${shown.lang}` : ""}
+      {/* 가로 리사이즈 핸들 — 데스크톱 분할에서만. 패널 좌측 가장자리를 드래그. */}
+      {!fullscreen && (
+        <div
+          onMouseDown={startResize}
+          onDoubleClick={() => setPanelWidth(clampWidth(PANEL_DEFAULT))}
+          role="separator"
+          aria-orientation="vertical"
+          aria-label={t("resize")}
+          title={t("resize")}
+          className="absolute left-0 top-0 z-20 hidden h-full w-1.5 cursor-col-resize bg-transparent transition-colors hover:bg-accent/40 lg:block"
+        />
+      )}
+
+      {/* 1줄 — 제목 · 버전 · 주 동작 */}
+      <div className="flex h-13 shrink-0 items-center gap-2 pl-3 pr-2.5 lg:pl-4">
+        <button type="button" onClick={closePanel} aria-label={t("closePanel")} className={cn(ICON_BTN, "lg:hidden")}>
+          <ChevronDown className="h-5 w-5" />
+        </button>
+        <span aria-hidden className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-surface-3 text-fg-2">
+          <FileCode2 className="h-4 w-4" />
         </span>
-        <span className="min-w-0 flex-1 truncate text-sm font-medium text-fg">{shown.title}</span>
-        {active.streaming && <span className="text-[11px] text-faint">{t("generating")}</span>}
-        {versions.length > 1 && shownVersion != null && (
-          <select
-            value={shownVersion}
-            onChange={(e) => selectVersion(Number(e.target.value))}
-            aria-label={t("versionSelect")}
-            className="rounded border border-border bg-surface-2 px-1.5 py-1 text-[11px] text-muted"
-          >
-            {versions.map((v) => (
-              <option key={v.version} value={v.version}>
-                v{v.version}{v.version === latestVersion ? ` (${t("latest")})` : ""}
-              </option>
-            ))}
-          </select>
-        )}
-        {canToggle && (
+        <h2 id={titleId} className="min-w-0 truncate font-sans text-sm font-medium tracking-normal text-fg">
+          {shown.title}
+        </h2>
+        {active.streaming ? (
+          <span className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg px-2 text-[13px] text-fg-2 ring-1 ring-inset ring-border">
+            <span aria-hidden className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
+            {t("generating")}
+          </span>
+        ) : versions.length > 1 && shownVersion != null ? (
+          <ArtifactMenu
+            testId="artifact-version-menu"
+            value={String(shownVersion)}
+            menuLabel={t("panel.versionHeading")}
+            align="start"
+            entries={versionEntries}
+            triggerClassName="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg px-2 text-[13px] text-fg-2 ring-1 ring-inset ring-border transition-colors hover:bg-surface-3 hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent pointer-coarse:min-h-11"
+            trigger={
+              <>
+                <span className="sr-only">{t("versionSelect")}: </span>
+                <span>v{shownVersion}</span>
+                {shownTime && <span className="hidden text-muted sm:inline">· {shownTime}</span>}
+                <ChevronDown aria-hidden className="h-3.5 w-3.5 text-muted" />
+              </>
+            }
+          />
+        ) : shownVersion != null ? (
+          <span className="inline-flex h-7 shrink-0 items-center rounded-lg px-2 text-[13px] text-fg-2 ring-1 ring-inset ring-border">
+            v{shownVersion}
+          </span>
+        ) : null}
+        <div className="ml-auto flex shrink-0 items-center gap-0.5">
           <button
             type="button"
-            onClick={() => setView((v) => (v === "preview" ? "code" : "preview"))}
-            aria-label={view === "preview" ? t("viewCode") : t("viewPreview")}
-            className="grid h-7 w-7 place-items-center rounded text-muted transition hover:bg-surface-3 hover:text-fg"
+            onClick={() => setFullscreen((v) => !v)}
+            aria-label={t("panel.fullscreen")}
+            aria-pressed={fullscreen}
+            title={fullscreen ? t("panel.splitView") : t("panel.fullscreen")}
+            className={cn(ICON_BTN, "hidden lg:grid")}
           >
-            {view === "preview" ? <Code2 className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            {fullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
           </button>
-        )}
-        <button
-          type="button"
-          onClick={() => downloadArtifact({ title: shown.title, kind: shown.kind, lang: shown.lang, content: shown.content })}
-          aria-label={t("download")}
-          className="grid h-7 w-7 place-items-center rounded text-muted transition hover:bg-surface-3 hover:text-fg"
+          <ArtifactMenu
+            testId="artifact-export-menu"
+            menuLabel={t("panel.exportLabel")}
+            entries={exportEntries}
+            triggerClassName={TEXT_BTN}
+            trigger={
+              <>
+                {exportBusy ? <Loader2 aria-hidden className="h-4 w-4 animate-spin" /> : <Download aria-hidden className="h-4 w-4" />}
+                <span className="sr-only sm:not-sr-only">{t("panel.exportLabel")}</span>
+              </>
+            }
+          />
+          {canShare && (
+            <button type="button" onClick={() => setShareOpen(true)} aria-label={t("shareLabel")} className={ICON_BTN}>
+              <Share2 className="h-4 w-4" />
+            </button>
+          )}
+          <button type="button" onClick={closePanel} aria-label={t("closePanel")} className={cn(ICON_BTN, "hidden lg:grid")}>
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* 2줄 — 탭 + 복사 · 댓글 */}
+      <div className="flex shrink-0 items-center gap-2 pb-2.5 pl-3 pr-2.5 lg:pl-4">
+        <div
+          role="tablist"
+          aria-label={t("panel.tabsLabel")}
+          onKeyDown={onTabKeyDown}
+          className="inline-flex gap-0.5 rounded-[10px] bg-surface-2 p-[3px]"
         >
-          <Download className="h-4 w-4" />
-        </button>
-        {canExport && exportFormats.map((format) => (
-          <button
-            key={format}
-            type="button"
-            onClick={() => runExport(format)}
-            disabled={exportBusy !== null}
-            aria-label={t(EXPORT_LABEL_KEY[format])}
-            className="rounded border border-border px-1.5 py-0.5 font-mono text-[10px] text-muted transition hover:bg-surface-3 hover:text-fg disabled:opacity-50"
-          >
-            {exportBusy === format ? "…" : format.toUpperCase()}
-          </button>
-        ))}
-        {canComment && (
-          <button
-            type="button"
-            onClick={() => setCommentsOpen((v) => !v)}
-            aria-label={t("comments.toggle")}
-            aria-pressed={commentsOpen}
-            className={cn("grid h-7 w-7 place-items-center rounded transition hover:bg-surface-3 hover:text-fg", commentsOpen ? "text-accent" : "text-muted")}
-          >
-            <MessageSquare className="h-4 w-4" />
-          </button>
-        )}
-        {canShare && (
-          <button
-            type="button"
-            onClick={() => setShareOpen(true)}
-            aria-label={t("shareLabel")}
-            className="grid h-7 w-7 place-items-center rounded text-muted transition hover:bg-surface-3 hover:text-fg"
-          >
-            <Share2 className="h-4 w-4" />
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={copy}
-          aria-label={t("copy")}
-          className="grid h-7 w-7 place-items-center rounded text-muted transition hover:bg-surface-3 hover:text-fg"
-        >
-          {copied ? <Check className="h-4 w-4 text-accent" /> : <Copy className="h-4 w-4" />}
-        </button>
-        <button
-          type="button"
-          onClick={() => setArtifactPanelOpen(false)}
-          aria-label={t("closePanel")}
-          className="grid h-7 w-7 place-items-center rounded text-muted transition hover:bg-surface-3 hover:text-fg"
-        >
-          <X className="h-4 w-4" />
-        </button>
+          {tabs.map((value) => {
+            const Icon = TAB_ICON[value];
+            const selected = value === effectiveTab;
+            return (
+              <button
+                key={value}
+                id={`${tabIdBase}-${value}`}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                aria-controls={`${tabIdBase}-panel`}
+                tabIndex={selected ? 0 : -1}
+                disabled={!!active.streaming && value !== "code"}
+                onClick={() => setTab(value)}
+                className={cn(
+                  "inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[13px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent disabled:opacity-50 pointer-coarse:min-h-11",
+                  selected
+                    ? "bg-surface text-fg shadow-1 ring-1 ring-border"
+                    : "text-muted hover:text-fg",
+                )}
+              >
+                <Icon aria-hidden className="h-3.5 w-3.5" />
+                {t(`panel.${TAB_LABEL_KEY[value]}`)}
+              </button>
+            );
+          })}
+        </div>
+        <div className="ml-auto flex shrink-0 items-center gap-1">
+          {effectiveTab === "code" && (
+            <button type="button" onClick={copy} className={TEXT_BTN}>
+              {copied ? <Check aria-hidden className="h-3.5 w-3.5 text-accent" /> : <Copy aria-hidden className="h-3.5 w-3.5" />}
+              {copied ? t("panel.copied") : t("copy")}
+            </button>
+          )}
+          {canComment && (
+            <button
+              type="button"
+              onClick={() => setCommentsOpen((v) => !v)}
+              aria-pressed={commentsOpen}
+              className={cn(TEXT_BTN, commentsOpen && "bg-accent-soft text-accent hover:bg-accent-soft hover:text-accent")}
+            >
+              <MessageSquare aria-hidden className="h-3.5 w-3.5" />
+              {t("comments.toggle")}
+              {visibleCommentCount ? <span className="font-mono text-xs">{visibleCommentCount}</span> : null}
+            </button>
+          )}
+        </div>
       </div>
 
       {exportError && (
-        <div className="border-b border-border bg-surface-2 px-3 py-1.5 text-[11px] text-danger" role="alert">
+        <div className="mx-2.5 mb-2 rounded-md bg-danger-soft px-3 py-1.5 text-xs text-danger" role="alert">
           {exportError}
         </div>
       )}
@@ -602,14 +695,15 @@ export function ArtifactPanel() {
       )}
 
       {artifacts.length > 1 && (
-        <div className="flex gap-1 overflow-x-auto border-b border-border px-2 py-1.5">
+        <div role="group" aria-label={t("panel.switcher")} className="flex shrink-0 gap-1 overflow-x-auto px-2.5 pb-2">
           {artifacts.map((a) => (
             <button
               key={a.id}
               type="button"
               onClick={() => setActiveArtifact(a.id)}
+              aria-pressed={a.id === active.id}
               className={cn(
-                "shrink-0 truncate rounded px-2 py-1 text-xs transition",
+                "max-w-48 shrink-0 truncate rounded-md px-2 py-1 text-xs transition-colors pointer-coarse:min-h-11",
                 a.id === active.id ? "bg-accent text-accent-fg" : "text-muted hover:bg-surface-3 hover:text-fg",
               )}
             >
@@ -619,14 +713,67 @@ export function ArtifactPanel() {
         </div>
       )}
 
-      <div className="min-h-0 flex-1 overflow-hidden">
-        <ArtifactBody artifact={shown} view={canToggle ? view : "preview"} sessionId={currentSessionId} version={shownVersion} />
-      </div>
-      {commentsOpen && canComment && currentSessionId && (
-        <div className="h-[40%] min-h-[180px] border-t border-border">
-          <ArtifactComments sessionId={currentSessionId} artifactId={active.id} title={shown.title} />
+      {/* 보기 칸 — 본문 + 댓글 레일. 레일 위치는 칸 폭(container query)으로 정한다(aside 에 걸면 공유 모달의 fixed 가 갇힌다). */}
+      <div className="@container relative mx-2.5 mb-1 flex min-h-0 flex-1 overflow-hidden rounded-lg border border-border bg-surface">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col @min-[600px]:flex-row">
+          <div
+            role="tabpanel"
+            id={`${tabIdBase}-panel`}
+            aria-labelledby={`${tabIdBase}-${effectiveTab}`}
+            className="flex min-h-0 min-w-0 flex-1 flex-col"
+          >
+            {showDiff && diff && (
+              <div role="status" className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border bg-surface-2 px-3 py-1.5 text-xs text-fg-2">
+                <GitCompare aria-hidden className="h-3.5 w-3.5 text-muted" />
+                <span className="font-mono">{t("panel.diffSummary", { from: diff.from, to: shownVersion ?? diff.from })}</span>
+                {diff.status === "loading" && <span className="text-muted">{t("panel.diffLoading", { version: diff.from })}</span>}
+                {diff.status === "failed" && <span className="text-danger">{t("panel.diffFailed")}</span>}
+                {diffResult && <DiffCounts diff={diffResult} />}
+                {diffResult && diffResult.additions + diffResult.deletions === 0 && <span className="text-muted">{t("panel.diffNone")}</span>}
+                {diffResult?.approximate && <span className="text-muted">{t("panel.diffApprox")}</span>}
+                <button type="button" onClick={stopDiff} className="ml-auto rounded px-1.5 py-0.5 text-muted hover:bg-surface-3 hover:text-fg pointer-coarse:min-h-11">
+                  {t("panel.hideDiff")}
+                </button>
+              </div>
+            )}
+            <div className="min-h-0 flex-1 overflow-hidden">
+              {showDiff ? (
+                diffResult ? <LineDiffView diff={diffResult} /> : null
+              ) : (
+                <ArtifactBody artifact={shown} view={effectiveTab} sessionId={currentSessionId} version={shownVersion} />
+              )}
+            </div>
+          </div>
+          {commentsOpen && canComment && currentSessionId && (
+            <section
+              aria-label={t("comments.toggle")}
+              className="flex h-[45%] min-h-[180px] shrink-0 flex-col border-t border-border @min-[600px]:h-auto @min-[600px]:min-h-0 @min-[600px]:w-60 @min-[600px]:border-l @min-[600px]:border-t-0"
+            >
+              <ArtifactComments
+                sessionId={currentSessionId}
+                artifactId={active.id}
+                title={shown.title}
+                onCountChange={(count) => setCommentCount({ id: active.id, count })}
+              />
+            </section>
+          )}
         </div>
-      )}
+      </div>
+
+      {/* 상태 줄 — 지금 알 수 있는 것만: 샌드박스 미리보기 여부 · 파일 이름 · 줄 수 · 비교 결과 */}
+      <div className="flex h-8 shrink-0 items-center gap-2 px-4 text-xs text-muted">
+        {effectiveTab === "preview" && previewKind && (
+          <span className="inline-flex shrink-0 items-center gap-1.5">
+            <Lock aria-hidden className="h-3.5 w-3.5" />
+            {t("panel.sandbox")}
+          </span>
+        )}
+        <span className="ml-auto flex min-w-0 items-center gap-2">
+          {showDiff && diffResult && <DiffCounts diff={diffResult} />}
+          <span className="truncate font-mono">{fileName}</span>
+          <span className="shrink-0">· {t("panel.lines", { count: lineCount })}</span>
+        </span>
+      </div>
     </aside>
   );
 }

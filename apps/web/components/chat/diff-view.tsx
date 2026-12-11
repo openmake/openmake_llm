@@ -49,6 +49,143 @@ function parseUnifiedDiff(text: string): DiffFile[] {
   return files.filter((f) => f.body.length > 0 || f.additions > 0 || f.deletions > 0);
 }
 
+/** 두 본문의 줄 단위 비교 한 줄 — 같음·추가·삭제와 양쪽 줄 번호(없는 쪽은 null). */
+export interface LineDiffRow {
+  type: "same" | "add" | "del";
+  text: string;
+  oldNo: number | null;
+  newNo: number | null;
+}
+
+export interface LineDiff {
+  rows: LineDiffRow[];
+  additions: number;
+  deletions: number;
+  /** LCS 표가 상한을 넘어 가운데를 통째로 바뀐 것으로 본 경우 */
+  approximate: boolean;
+}
+
+/**
+ * LCS 표 칸 수 상한(앞뒤 공통 줄을 뗀 나머지 n×m). 넘으면 줄을 맞추지 않고 가운데를 통째로 삭제+추가로 본다 —
+ * 아티팩트는 최대 20MB 라 큰 두 판을 그대로 맞추면 탭이 멈춘다. 칸은 Uint16(LCS 길이 ≤ min(n,m) ≤ √상한 < 65536).
+ */
+const LINE_DIFF_MAX_CELLS = 4_000_000;
+
+function splitLines(text: string): string[] {
+  if (text === "") return [];
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
+  return lines;
+}
+
+/** 이전 판 → 지금 판의 줄 단위 비교(순수 함수). 공통 앞뒤를 먼저 떼고 가운데만 LCS 로 맞춘다. */
+export function diffLines(before: string, after: string): LineDiff {
+  const a = splitLines(before);
+  const b = splitLines(after);
+  let head = 0;
+  while (head < a.length && head < b.length && a[head] === b[head]) head++;
+  let endA = a.length;
+  let endB = b.length;
+  while (endA > head && endB > head && a[endA - 1] === b[endB - 1]) {
+    endA--;
+    endB--;
+  }
+  const n = endA - head;
+  const m = endB - head;
+  const ops: LineDiffRow["type"][] = [];
+  const approximate = n * m > LINE_DIFF_MAX_CELLS;
+  if (approximate || n === 0 || m === 0) {
+    for (let i = 0; i < n; i++) ops.push("del");
+    for (let j = 0; j < m; j++) ops.push("add");
+  } else {
+    // dp[i][j] = a[head+i..] 와 b[head+j..] 의 LCS 길이 — 뒤에서부터 채우고 앞에서부터 따라간다.
+    const width = m + 1;
+    const dp = new Uint16Array((n + 1) * width);
+    for (let i = n - 1; i >= 0; i--) {
+      for (let j = m - 1; j >= 0; j--) {
+        dp[i * width + j] = a[head + i] === b[head + j]
+          ? dp[(i + 1) * width + j + 1] + 1
+          : Math.max(dp[(i + 1) * width + j], dp[i * width + j + 1]);
+      }
+    }
+    let i = 0;
+    let j = 0;
+    while (i < n && j < m) {
+      if (a[head + i] === b[head + j]) {
+        ops.push("same");
+        i++;
+        j++;
+      } else if (dp[(i + 1) * width + j] >= dp[i * width + j + 1]) {
+        ops.push("del");
+        i++;
+      } else {
+        ops.push("add");
+        j++;
+      }
+    }
+    while (i++ < n) ops.push("del");
+    while (j++ < m) ops.push("add");
+  }
+
+  const rows: LineDiffRow[] = [];
+  let oldNo = 0;
+  let newNo = 0;
+  const same = (k: number) => {
+    oldNo++;
+    newNo++;
+    rows.push({ type: "same", text: b[k], oldNo, newNo });
+  };
+  for (let k = 0; k < head; k++) same(k);
+  let ai = head;
+  let bi = head;
+  let additions = 0;
+  let deletions = 0;
+  for (const op of ops) {
+    if (op === "same") {
+      oldNo++;
+      newNo++;
+      rows.push({ type: "same", text: b[bi++], oldNo, newNo });
+      ai++;
+    } else if (op === "del") {
+      oldNo++;
+      deletions++;
+      rows.push({ type: "del", text: a[ai++], oldNo, newNo: null });
+    } else {
+      newNo++;
+      additions++;
+      rows.push({ type: "add", text: b[bi++], oldNo: null, newNo });
+    }
+  }
+  for (let k = endB; k < b.length; k++) same(k);
+  return { rows, additions, deletions, approximate };
+}
+
+const LINE_ROW_CLASS: Record<LineDiffRow["type"], string> = {
+  same: "text-fg-2",
+  add: "bg-success-soft text-fg",
+  del: "bg-danger-soft text-fg-2",
+};
+const LINE_SIGN: Record<LineDiffRow["type"], string> = { same: " ", add: "+", del: "−" };
+
+/** 줄 비교 결과를 지금 판 줄 번호와 함께 그린다 — 추가는 초록·삭제는 빨강, 색 말고도 +/− 기호로 구분한다. */
+export function LineDiffView({ diff }: { diff: LineDiff }) {
+  return (
+    <div className="h-full overflow-auto py-3 font-mono text-[12.5px] leading-[1.75]">
+      {diff.rows.map((row, i) => (
+        <div key={i} data-diff={row.type} className={cn("flex min-w-max", LINE_ROW_CLASS[row.type])}>
+          <span aria-hidden className="w-12 shrink-0 select-none pr-2 text-right text-muted">
+            {row.type === "del" ? "" : row.newNo}
+          </span>
+          <span aria-hidden className={cn("w-5 shrink-0 select-none text-center", row.type === "add" ? "text-success" : row.type === "del" ? "text-danger" : "text-muted")}>
+            {LINE_SIGN[row.type]}
+          </span>
+          <span className={cn("whitespace-pre pr-4", row.type === "del" && "line-through decoration-danger/60")}>{row.text || " "}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function lineClass(line: string): string {
   if (line.startsWith("+") && !line.startsWith("+++")) return "bg-success-soft text-success";
   if (line.startsWith("-") && !line.startsWith("---")) return "bg-danger-soft text-danger";

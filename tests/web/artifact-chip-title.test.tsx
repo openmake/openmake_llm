@@ -81,11 +81,8 @@ async function openFromSidebar(sid: string) {
 /** 헤더 "아티팩트 N" 버튼 문구. */
 const TOGGLE_LABEL = ko.artifacts.artifactCount.replace('{count}', '1');
 const buttonTexts = () => [...document.querySelectorAll('button')].map((b) => b.textContent?.trim() ?? '');
-/** 아이콘이 붙은 버튼 중 헤더 버튼을 뺀 것 — 답변 본문의 아티팩트 칩. */
-const chipTexts = () => [...document.querySelectorAll('button')]
-  .filter((b) => b.querySelector('svg'))
-  .map((b) => b.textContent?.trim() ?? '')
-  .filter((text) => text !== TOGGLE_LABEL);
+/** 답변 본문의 아티팩트 카드 제목 — 카드는 제목 밑에 종류·줄 수를 함께 적어(시안 v2) 제목 칸만 읽는다. */
+const chipTexts = () => [...document.querySelectorAll('[data-chip-title]')].map((el) => el.textContent?.trim() ?? '');
 const toggle = () => buttonTexts().includes(TOGGLE_LABEL);
 
 /** 빠른 시작으로 새 대화를 보내 답변이 끝난 직후 — 스트림이 세션 id 를 정하고 아티팩트를 올려 둔 상태. */

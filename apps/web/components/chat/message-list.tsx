@@ -32,6 +32,7 @@ import { ToolCallCards } from "./tool-call-cards";
 import { EmptyHero } from "./empty-hero";
 import { ChatApprovalCards } from "./chat-approval-card";
 import { McpResourceCard, decodeMcpResources } from "@/components/chat/mcp-resource-card";
+import { ArtifactChip } from "./artifact-chip";
 import { cn } from "@/lib/utils";
 import { ApprovalArgsFull, ApprovalPreview, ApprovalSiteUploads, ApprovalSiteWrites, summarizeApprovalArgs } from "@/components/approvals/approval-args";
 import { QuestionChoices } from "@/components/approvals/question-choices";
@@ -208,34 +209,16 @@ function InlineApprovals({ approvals }: { approvals: PendingApproval[] }) {
   );
 }
 
-/** 영속화된 `[[artifact:id]]` placeholder 를 클릭 가능한 아티팩트 칩으로 렌더. */
-function ArtifactChip({ id }: { id: string }) {
-  const t = useTranslations("chat");
-  const artifacts = useAppStore((s) => s.artifacts);
-  const setActiveArtifact = useAppStore((s) => s.setActiveArtifact);
-  const setArtifactPanelOpen = useAppStore((s) => s.setArtifactPanelOpen);
-  const title = artifacts.find((a) => a.id === id)?.title ?? t("artifactFallback");
-  return (
-    <button
-      type="button"
-      onClick={() => {
-        setActiveArtifact(id);
-        setArtifactPanelOpen(true);
-      }}
-      className="my-1 inline-flex items-center gap-1.5 rounded-md border border-border bg-surface-2 px-2.5 py-1.5 text-sm font-medium text-fg-2 transition hover:bg-surface-3 hover:text-fg"
-    >
-      <FileCode2 className="h-4 w-4 text-accent" />
-      {title}
-    </button>
-  );
-}
+// 영속화된 `[[artifact:id]]` placeholder 의 아티팩트 카드는 ./artifact-chip(아티팩트 패널 트랙).
 
-/** 스트리밍 중 길어지는 미완성 코드 펜스 → "아티팩트 생성 중" 표시 (완료 시 칩/패널로 대체). */
+/** 스트리밍 중 길어지는 미완성 코드 펜스 → "아티팩트 생성 중" 카드 (완료 시 아티팩트 카드/패널로 대체). */
 function ArtifactBuilding() {
   const t = useTranslations("chat");
   return (
-    <span className="my-1 inline-flex items-center gap-1.5 rounded-md border border-border bg-surface-2 px-2.5 py-1.5 text-sm font-medium text-fg-2">
-      <FileCode2 className="h-4 w-4 animate-pulse text-accent" />
+    <span className="my-2 flex w-full max-w-md items-center gap-3 rounded-xl border border-border bg-surface px-2.5 py-2 text-sm font-medium text-fg-2">
+      <span aria-hidden className="grid h-10 w-12 shrink-0 place-items-center rounded-lg bg-surface-2 text-accent">
+        <FileCode2 className="h-4 w-4 animate-pulse" />
+      </span>
       {t("artifactBuilding")}
     </span>
   );

@@ -801,6 +801,32 @@
       "user": "Nutzer {id}",
       "loadFailed": "Kommentare konnten nicht geladen werden.",
       "actionFailed": "Aktion fehlgeschlagen."
+    },
+    "panel": {
+      "tabsLabel": "Ansicht",
+      "tabPreview": "Vorschau",
+      "tabCode": "Code",
+      "tabDoc": "Dokument",
+      "versionHeading": "Versionen",
+      "compare": "Geänderte Zeilen seit v{version} anzeigen",
+      "hideDiff": "Geänderte Zeilen ausblenden",
+      "diffLoading": "v{version} wird geladen…",
+      "diffFailed": "Die frühere Version konnte nicht geladen werden.",
+      "diffSummary": "v{from} → v{to}",
+      "diffNone": "Keine Zeilen geändert",
+      "diffApprox": "Zu groß für einen zeilenweisen Vergleich – alles wird als geändert angezeigt",
+      "exportLabel": "Exportieren",
+      "reportOnly": "Nur Berichte",
+      "downloadFile": "Original herunterladen (.{ext})",
+      "copyContent": "Inhalt kopieren",
+      "copied": "Kopiert",
+      "fullscreen": "Vollbild",
+      "splitView": "Geteilte Ansicht",
+      "sandbox": "Sandbox-Vorschau",
+      "lines": "{count, plural, one {# Zeile} other {# Zeilen}}",
+      "switcher": "Artefakte in dieser Unterhaltung",
+      "additions": "{count, plural, one {# Zeile hinzugefügt} other {# Zeilen hinzugefügt}}",
+      "deletions": "{count, plural, one {# Zeile entfernt} other {# Zeilen entfernt}}"
     }
   },
   "history": {
