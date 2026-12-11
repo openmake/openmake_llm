@@ -561,3 +561,213 @@ h4 {
   background: var(--surface-2);
   font-weight: 600;
 }
+
+/* =========================================================================
+   브랜드 마크(로고 · 캐릭터) — components/brand/mark.tsx 의 SVG 가 쓰는 색 · 모션.
+   시안 assets/marks.js · v2/tokens.css 와 같은 키프레임(클래스는 om- 접두로 겹침을 피했다).
+   - 반복 모션(회전 · 숨 · 둘러보기 · 후광)은 생성 중(thinking)에만 붙는다. idle 깜빡임은 blink prop 으로만.
+   - .om-once 면 완료 · 되묻기 모션을 한 번만. 움직임 줄이기는 위 prefers-reduced-motion 전역 블록이 끈다.
+   ========================================================================= */
+.om {
+  display: block;
+  flex: none;
+  overflow: visible;
+}
+.om .om-stop-blue-a {
+  stop-color: var(--mk-blue-a);
+}
+.om .om-stop-blue-b {
+  stop-color: var(--mk-blue-b);
+}
+.om .om-stop-green-a {
+  stop-color: var(--mk-green-a);
+}
+.om .om-stop-green-b {
+  stop-color: var(--mk-green-b);
+}
+.om .om-stop-ink-a {
+  stop-color: var(--mk-ink-a);
+}
+.om .om-stop-ink-b {
+  stop-color: var(--mk-ink-b);
+}
+.om .om-eye {
+  fill: var(--mk-eye);
+}
+.om .om-eye-line {
+  stroke: var(--mk-eye);
+}
+.om .om-ink {
+  fill: var(--mk-ink);
+}
+.om .om-ink-line {
+  stroke: var(--mk-ink);
+}
+.om .om-ring-hair {
+  stroke: var(--mk-ring-hair);
+}
+.om .om-orbit-ring {
+  stroke: var(--orbit-line);
+}
+.om .om-brand-blue-line {
+  stroke: var(--brand-blue);
+}
+.om .om-brand-green-line {
+  stroke: var(--brand-green);
+}
+
+.om .om-spin,
+.om .om-spin-fast,
+.om .om-spin-rev,
+.om .om-halo,
+.om .om-breath,
+.om .om-ping {
+  transform-box: view-box;
+  transform-origin: 50% 50%;
+}
+.om .om-spin {
+  animation: om-spin 9s linear infinite;
+}
+.om .om-spin-fast {
+  animation: om-spin 1.5s linear infinite;
+}
+.om .om-spin-rev {
+  animation: om-spin 16s linear infinite reverse;
+}
+@keyframes om-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.om .om-blink {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  animation: om-blink 5.4s infinite;
+}
+@keyframes om-blink {
+  0%,
+  92%,
+  100% {
+    transform: scaleY(1);
+  }
+  94.5% {
+    transform: scaleY(0.1);
+  }
+  97% {
+    transform: scaleY(1);
+  }
+}
+.om .om-look {
+  animation: om-look 3.4s ease-in-out infinite;
+}
+@keyframes om-look {
+  0%,
+  100% {
+    transform: translate(-1.6px, -2.2px);
+  }
+  50% {
+    transform: translate(1.8px, -2.4px);
+  }
+}
+.om .om-halo {
+  opacity: 0;
+  animation: om-halo 1.9s ease-out infinite;
+}
+@keyframes om-halo {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.6;
+  }
+  100% {
+    transform: scale(1.6);
+    opacity: 0;
+  }
+}
+.om .om-breath {
+  animation: om-breath 1.9s ease-in-out infinite;
+}
+@keyframes om-breath {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.06);
+  }
+}
+.om .om-ping {
+  opacity: 0;
+  animation: om-ping 3.4s ease-out infinite;
+}
+@keyframes om-ping {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.9;
+  }
+  26%,
+  100% {
+    transform: scale(1.55);
+    opacity: 0;
+  }
+}
+.om .om-tilt {
+  transform-box: view-box;
+  transform-origin: 50% 62%;
+  transform: rotate(-9deg);
+}
+.om .om-wobble {
+  transform-box: view-box;
+  transform-origin: 50% 62%;
+  animation: om-wobble 3.4s ease-in-out infinite;
+}
+@keyframes om-wobble {
+  0%,
+  40%,
+  100% {
+    transform: rotate(0);
+  }
+  8% {
+    transform: rotate(-7deg);
+  }
+  18% {
+    transform: rotate(5deg);
+  }
+  28% {
+    transform: rotate(-2deg);
+  }
+}
+.om .om-bounce {
+  animation: om-bounce 3.4s ease-out infinite;
+}
+@keyframes om-bounce {
+  0%,
+  30%,
+  100% {
+    transform: translateY(0);
+  }
+  8% {
+    transform: translateY(-6px);
+  }
+  17% {
+    transform: translateY(0);
+  }
+  23% {
+    transform: translateY(-2px);
+  }
+}
+.om .om-close {
+  animation: om-close 3.4s ease-out infinite;
+}
+@keyframes om-close {
+  0% {
+    stroke-dasharray: 118 33;
+  }
+  24%,
+  100% {
+    stroke-dasharray: 151 0;
+  }
+}
+/* 반복 모션 규칙보다 뒤에 둔다(같은 명시도 — 나중 규칙이 횟수를 덮는다) */
+.om .om-once {
+  animation-iteration-count: 1;
+}
