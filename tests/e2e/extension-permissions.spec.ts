@@ -75,8 +75,9 @@ test.describe('확장 권한 재승인', () => {
         await expect(badge).toHaveAttribute('data-kind', 'legacy', { timeout: UI_TIMEOUT_MS });
 
         await row.getByRole('button', { name: new RegExp(EXTENSION_NAME) }).click();
-        page.once('dialog', (dialog) => void dialog.accept());
         await row.getByTestId('ext-permission-approve').click();
+        // 재승인 확인은 브라우저 확인창이 아니라 앱 확인 대화상자(ConfirmHost — 드로어 위 최상위 층)다
+        await page.getByRole('alertdialog').locator('[data-confirm-answer="confirm"]').click();
 
         await expect(badge).toHaveAttribute('data-kind', 'reviewed', { timeout: UI_TIMEOUT_MS });
         const [saved] = await sql<{ permission_state: string; permissions_granted: string[] | null; permissions_reviewed_by: string | null }>(

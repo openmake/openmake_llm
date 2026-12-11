@@ -16,6 +16,7 @@ import { ApiClient } from "@/lib/api-client";
 import { notify } from "@/lib/toast";
 import { formatExtensionOrigin } from "@/lib/extension-origin";
 import type { ApiSuccess } from "@openmake/shared-types";
+import { confirmDialog } from "@/lib/confirm-dialog";
 
 interface ApiPendingUserAgent {
   id: string;
@@ -57,7 +58,7 @@ export function CustomAgentDrafts({ onRefreshAction, targetId }: { onRefreshActi
   }
 
   async function handleReject(d: ApiPendingUserAgent) {
-    if (!window.confirm(t("rejectConfirm"))) return;
+    if (!(await confirmDialog({ message: t("rejectConfirm"), confirmLabel: t("reject"), tone: "danger" }))) return;
     try {
       await ApiClient.post(`/api/users/me/agents/${encodeURIComponent(d.id)}/reject`, {});
       await loadDrafts();

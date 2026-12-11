@@ -1,7 +1,7 @@
 /**
  * add-on 화면은 브라우저 알림창(window.alert)을 띄우지 않는다 — 시안 v2 "window.alert → Toast".
  * 알림은 `@/lib/toast` 의 `notify()` 로 보내고, 워크스페이스의 ToastHost 가 그린다.
- * 이 시험은 `apps/web/addons` 만 본다(Base 쪽은 따로). 확인창(confirm)·입력창(prompt)은 대상이 아니다.
+ * 이 시험은 `apps/web/addons` 만 본다(Base 쪽은 따로). 확인창(confirm)은 no-browser-confirm 가드가 보고, 입력창(prompt)은 대상이 아니다.
  */
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';

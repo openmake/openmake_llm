@@ -12,6 +12,7 @@ import { AdminTabs } from "@/components/hub-tabs";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
 import { useErrorText } from "@/lib/error-text";
+import { confirmDialog } from "@/lib/confirm-dialog";
 
 interface Rate { kind: string; rate_key: string; unit: string; usd_micros_per_unit: string | number; note: string | null; updated_at: string }
 interface KindDef { kind: string; units: string[] }
@@ -51,7 +52,7 @@ export default function AdminCostRatesPage() {
     } catch (e) { setError(errorText(e, t("saveFailed"))); }
   }
   async function remove(r: Rate) {
-    if (!confirm(t("deleteConfirm"))) return;
+    if (!(await confirmDialog({ message: t("deleteConfirm"), confirmLabel: t("delete"), tone: "danger" }))) return;
     await ApiClient.del(`/api/admin/cost-rates/${encodeURIComponent(r.kind)}/${encodeURIComponent(r.rate_key)}/${encodeURIComponent(r.unit)}`);
     await load();
   }

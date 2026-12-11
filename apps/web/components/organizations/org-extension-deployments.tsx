@@ -16,6 +16,7 @@ import type { ApiSuccess } from "@openmake/shared-types";
 import { ApiClient, ApiError } from "@/lib/api-client";
 import { versionLabel } from "@/lib/install-plan";
 import { useErrorText } from "@/lib/error-text";
+import { confirmDialog } from "@/lib/confirm-dialog";
 
 type Mode = "default_off" | "default_on" | "required";
 const MODES: Mode[] = ["default_off", "default_on", "required"];
@@ -117,7 +118,7 @@ function OrgExtensionDeploymentsPanel({ orgId }: { orgId: string }) {
                 <div className="flex items-center justify-between gap-2">
                   <p className="truncate text-xs font-medium text-fg">{g.name} <span className="text-muted">· {t("memberCount", { count: g.member_ids.length })}</span></p>
                   <Button size="sm" variant="ghost" aria-label={t("deleteGroup")} disabled={busy}
-                    onClick={() => { if (confirm(t("deleteGroupConfirm", { name: g.name }))) void run(() => ApiClient.del(`${base}/groups/${g.id}`)); }}>
+                    onClick={() => void (async () => { if (await confirmDialog({ message: t("deleteGroupConfirm", { name: g.name }), confirmLabel: t("deleteGroup"), tone: "danger" })) void run(() => ApiClient.del(`${base}/groups/${g.id}`)); })()}>
                     <Trash2 className="h-3.5 w-3.5 text-danger" />
                   </Button>
                 </div>

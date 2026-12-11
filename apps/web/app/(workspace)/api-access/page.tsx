@@ -31,6 +31,7 @@ import { ApiClient, ApiError } from "@/lib/api-client";
 import { COPY_FEEDBACK_RESET_MS } from "@/lib/constants/ui-limits";
 import { useEnabledWebAddons } from "@/addons/registry";
 import { DeveloperTabs } from "@/components/hub-tabs";
+import { confirmDialog } from "@/lib/confirm-dialog";
 
 /* ── 타입 (백엔드 /api/api-keys 응답) ──────────────── */
 interface ApiKeyRow {
@@ -146,7 +147,7 @@ export default function ApiAccessPage() {
   };
 
   const rotate = async (k: ApiKeyRow) => {
-    if (!window.confirm(t("rotateConfirm", { name: k.name }))) return;
+    if (!(await confirmDialog({ message: t("rotateConfirm", { name: k.name }), confirmLabel: t("action.rotate"), tone: "danger" }))) return;
     setBusyId(k.id);
     setError(null);
     try {
@@ -161,7 +162,7 @@ export default function ApiAccessPage() {
   };
 
   const remove = async (k: ApiKeyRow) => {
-    if (!window.confirm(t("deleteConfirm", { name: k.name }))) return;
+    if (!(await confirmDialog({ message: t("deleteConfirm", { name: k.name }), confirmLabel: t("action.delete"), tone: "danger" }))) return;
     setBusyId(k.id);
     setError(null);
     try {

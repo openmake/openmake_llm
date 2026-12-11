@@ -18,6 +18,7 @@ import { ApiClient } from "@/lib/api-client";
 import { notify } from "@/lib/toast";
 import { DiffView } from "@/components/chat/diff-view";
 import { CATEGORY_KEYS, type Translate } from "@/lib/skill-categories";
+import { confirmDialog } from "@/lib/confirm-dialog";
 
 interface Skill {
   id: string;
@@ -134,7 +135,15 @@ export function SkillDrafts({ onRefreshAction, targetId }: { onRefreshAction?: (
   async function handleBulk(action: "approve" | "reject") {
     const skillIds = [...selected];
     if (skillIds.length === 0) return;
-    if (!window.confirm(t(action === "approve" ? "draft.bulk.approveConfirm" : "draft.bulk.rejectConfirm", { count: skillIds.length }))) return;
+    const approving = action === "approve";
+    if (
+      !(await confirmDialog({
+        message: t(approving ? "draft.bulk.approveConfirm" : "draft.bulk.rejectConfirm", { count: skillIds.length }),
+        confirmLabel: t(approving ? "draft.bulk.approve" : "draft.bulk.reject"),
+        tone: approving ? "default" : "danger",
+      }))
+    )
+      return;
     setBulkBusy(true);
     try {
       const res = await ApiClient.post<{ data?: { succeeded: number; requested: number } }>(
@@ -205,7 +214,7 @@ export function SkillDrafts({ onRefreshAction, targetId }: { onRefreshAction?: (
   }
 
   async function handleReject(skillId: string) {
-    if (!window.confirm(t("draft.rejectConfirm"))) return;
+    if (!(await confirmDialog({ message: t("draft.rejectConfirm"), confirmLabel: t("draft.reject"), tone: "danger" }))) return;
     try {
       await ApiClient.post(`/api/agents/skills/${skillId}/reject`, {});
       await loadDrafts();

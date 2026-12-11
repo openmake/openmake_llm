@@ -37,6 +37,7 @@ import { FolderSection, foldersQueryKey } from "./sidebar/folder-section";
 import { UsageSummary } from "./sidebar/usage-summary";
 import { RailCount, RailItem } from "./sidebar/rail-item";
 import { FOCUS_RING, groupHeaderClass, rowClass, rowIconClass, type SidebarSize } from "./sidebar/styles";
+import { confirmDialog } from "@/lib/confirm-dialog";
 
 /**
  * 워크스페이스 사이드바 — 시안 v2 04 "사이드바 · 기록"의 세 층.
@@ -139,7 +140,7 @@ export function Sidebar({ size = "desktop" }: { size?: SidebarSize }) {
 
   // 최근 대화 삭제 — 백엔드 DELETE /api/chat/sessions/:sid (소유자/익명 소유 검증).
   const deleteSession = async (sid: string, title: string) => {
-    if (!window.confirm(t("deleteConfirm", { title }))) return;
+    if (!(await confirmDialog({ message: t("deleteConfirm", { title }), confirmLabel: t("deleteChat"), tone: "danger" }))) return;
     let failure: RequestFailure | null = null;
     try {
       await ApiClient.del(appendAnonSessionId(`/api/chat/sessions/${sid}`));

@@ -31,6 +31,7 @@ import { ApiClient } from "@/lib/api-client";
 import { CLIENT_TIMING } from "@/lib/config";
 import { useAppStore } from "@/lib/store";
 import { notify } from "@/lib/toast";
+import { confirmDialog } from "@/lib/confirm-dialog";
 
 /* ── 타입 ────────────────────────────────────────────────── */
 type StageStatus = "done" | "running" | "pending";
@@ -217,7 +218,7 @@ export function ResearchPage() {
 
   // 지난 리서치 삭제 — 확인 후 DELETE, 목록에서 제거. 열려있는 세션이면 상세를 닫는다.
   const deleteSession = async (s: ApiResearchSession) => {
-    if (!window.confirm(t("deleteConfirm", { topic: s.topic.slice(0, 40) }))) return;
+    if (!(await confirmDialog({ message: t("deleteConfirm", { topic: s.topic.slice(0, 40) }), confirmLabel: t("deleteTitle"), tone: "danger" }))) return;
     try {
       await ApiClient.del(`/api/research/sessions/${s.id}`);
       setSessionList((prev) => prev.filter((p) => p.id !== s.id));

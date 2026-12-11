@@ -13,6 +13,7 @@ import { ApiClient } from "@/lib/api-client";
 import { useAppStore } from "@/lib/store";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { Markdown } from "./markdown";
+import { confirmDialog } from "@/lib/confirm-dialog";
 
 interface CommentRow {
   id: string;
@@ -87,7 +88,7 @@ export function ArtifactComments({
     setText(""); setReplyTo(null);
   });
   const toggleResolved = (c: CommentRow) => run(() => ApiClient.patch(`/api/artifact-comments/${c.id}`, { resolved: !c.resolved_at }));
-  const remove = (c: CommentRow) => { if (confirm(t("deleteConfirm"))) void run(() => ApiClient.del(`/api/artifact-comments/${c.id}`)); };
+  const remove = async (c: CommentRow) => { if (await confirmDialog({ message: t("deleteConfirm"), confirmLabel: t("delete"), tone: "danger" })) void run(() => ApiClient.del(`/api/artifact-comments/${c.id}`)); };
   const askModel = (c: CommentRow) => {
     const quoted = (c.body ?? "").split("\n").map((l) => `> ${l}`).join("\n");
     setInputDraft(`${t("applyPrompt", { title })}\n\n${quoted}\n`);
@@ -139,7 +140,7 @@ export function ArtifactComments({
               <button
                 type="button"
                 className="inline-flex items-center text-muted hover:text-danger pointer-coarse:min-h-11 pointer-coarse:min-w-11"
-                onClick={() => remove(c)}
+                onClick={() => void remove(c)}
                 disabled={busy}
                 aria-label={t("delete")}
               >

@@ -17,6 +17,7 @@ import type { ApiSuccess, OrgRole } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
 import { notify } from "@/lib/toast";
 import { useErrorText } from "@/lib/error-text";
+import { confirmDialog } from "@/lib/confirm-dialog";
 
 interface Org { id: string; name: string; slug: string; monthly_token_budget: string | number | null; monthly_cost_budget_micros?: string | number | null; created_at: string }
 interface Member { org_id: string; user_id: string; role: OrgRole; created_at: string }
@@ -178,7 +179,7 @@ function OrgDetail({ org, users, onChanged }: { org: Org; users: AdminUser[]; on
     await ApiClient.put(`/api/admin/organizations/${org.id}/members/${userId}`, { role }); await load();
   }
   async function removeMember(userId: string) {
-    if (!confirm(t("removeMemberConfirm"))) return;
+    if (!(await confirmDialog({ message: t("removeMemberConfirm"), confirmLabel: t("removeMember"), tone: "danger" }))) return;
     await ApiClient.del(`/api/admin/organizations/${org.id}/members/${userId}`); await load();
   }
   const label = (id: string) => { const u = users.find((x) => x.id === id); return u ? (u.username ? `${u.username} (${u.email})` : u.email) : id; };
@@ -279,7 +280,7 @@ export default function AdminOrganizationsPage() {
     } catch (e) { setError(errorText(e, t("createFailed"))); }
   }
   async function remove(org: Org) {
-    if (!confirm(t("deleteConfirm", { name: org.name }))) return;
+    if (!(await confirmDialog({ message: t("deleteConfirm", { name: org.name }), confirmLabel: t("delete"), tone: "danger" }))) return;
     await ApiClient.del(`/api/admin/organizations/${org.id}`);
     if (selected === org.id) setSelected(null);
     await load();

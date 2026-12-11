@@ -19,6 +19,7 @@ import { fetchModels, type ModelEntry } from "@/lib/models-api";
 import { workspaceTargetId } from "@/lib/workspace-targets";
 import { useAppStore } from "@/lib/store";
 import { useErrorText } from "@/lib/error-text";
+import { confirmDialog } from "@/lib/confirm-dialog";
 
 /* ── 타입 ────────────────────────────────────────────────── */
 interface CustomAgent {
@@ -264,7 +265,7 @@ function CustomAgentsScreen() {
   }, [loadAgents]);
 
   async function handleDelete(agent: CustomAgent) {
-    if (!window.confirm(t("deleteConfirm", { name: agent.name }))) return;
+    if (!(await confirmDialog({ message: t("deleteConfirm", { name: agent.name }), confirmLabel: t("deleteAria"), tone: "danger" }))) return;
     try {
       await ApiClient.del(`/api/users/me/agents/${agent.id}`);
       if (activeUserAgent?.id === agent.id) setActiveUserAgent(null);
