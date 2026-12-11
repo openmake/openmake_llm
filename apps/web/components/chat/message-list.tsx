@@ -14,6 +14,7 @@ import { loadSessionIntoStore } from "@/lib/session-loader";
 import { appendAnonSessionId } from "@/lib/anon-session";
 import { useAppStore, type PendingApproval, type AgentTaskState } from "@/lib/store";
 import { ApiClient } from "@/lib/api-client";
+import { notify } from "@/lib/toast";
 import { failureLabelKey, failureNextKey } from "@/lib/agent-task-failure";
 import { orchestratorFailureMessage, formatElapsed, hasRunningTask } from "@/lib/orchestrator-task-display";
 import { QUEUE_POSITION_POLL_MS, FAILURE_REASON_MAX_CHARS } from "@/lib/constants/ui-limits";
@@ -72,7 +73,7 @@ function InlineApprovals({ approvals }: { approvals: PendingApproval[] }) {
       await fn();
       removeApproval(a);
     } catch (e) {
-      alert(t("approvals.processFailed", { error: e instanceof Error ? e.message : t("approvals.errorFallback") }));
+      notify({ tone: "error", message: t("approvals.processFailed", { error: e instanceof Error ? e.message : t("approvals.errorFallback") }) });
     } finally {
       setBusy(null);
     }
@@ -96,7 +97,7 @@ function InlineApprovals({ approvals }: { approvals: PendingApproval[] }) {
         prev.map((m) => (m.taskId === a.taskId ? { ...m, approvals: keepStillPending(m.approvals ?? [], res?.data?.pending) } : m)),
       );
     } catch (e) {
-      alert(t("approvals.processFailed", { error: e instanceof Error ? e.message : t("approvals.errorFallback") }));
+      notify({ tone: "error", message: t("approvals.processFailed", { error: e instanceof Error ? e.message : t("approvals.errorFallback") }) });
     } finally {
       setBusy(null);
     }
@@ -538,7 +539,7 @@ function AgentTaskCard({ task, approvals, taskId }: { task: AgentTaskState; appr
                   onClick={() => void ApiClient.download(
                     `/api/agent-tasks/${taskId ?? ""}/files/download?path=${encodeURIComponent(f)}`,
                     f.split("/").pop() || f,
-                  ).catch((e) => alert(t("agentTask.downloadFailed", { error: e instanceof Error ? e.message : "error" })))}
+                  ).catch((e) => notify({ tone: "error", message: t("agentTask.downloadFailed", { error: e instanceof Error ? e.message : "error" }) }))}
                   className="inline-flex items-center gap-1.5 rounded-md border border-border bg-surface-2 px-2.5 py-1 text-xs font-medium text-fg-2 hover:bg-surface-3 disabled:opacity-50"
                 >
                   <FileText className="h-3 w-3" /> {f}
@@ -915,7 +916,7 @@ export function MessageList() {
       // 분기한 대화는 다음 답변이 끝날 때까지 "최근 대화" 목록에 없다 — 헤더 제목은 응답의 제목으로
       if (newId) await loadSessionIntoStore(newId, { title: r?.data?.session?.title ?? undefined });
     } catch (err) {
-      alert(t("branchFailed", { error: err instanceof Error ? err.message : "" }));
+      notify({ tone: "error", message: t("branchFailed", { error: err instanceof Error ? err.message : "" }) });
     }
   };
   // 직전 사용자 질문 지점부터 히스토리를 되감고 재전송 요청(처리는 Composer).

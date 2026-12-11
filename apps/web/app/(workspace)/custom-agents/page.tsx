@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/primitives";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
+import { notify } from "@/lib/toast";
 import { fetchModels, type ModelEntry } from "@/lib/models-api";
 import { workspaceTargetId } from "@/lib/workspace-targets";
 import { useAppStore } from "@/lib/store";
@@ -267,7 +268,7 @@ function CustomAgentsScreen() {
       if (activeUserAgent?.id === agent.id) setActiveUserAgent(null);
       await loadAgents();
     } catch (err) {
-      alert(t("deleteFailed", { error: err instanceof Error ? err.message : t("genericError") }));
+      notify({ tone: "error", message: t("deleteFailed", { error: err instanceof Error ? err.message : t("genericError") }) });
     }
   }
 
@@ -289,7 +290,7 @@ function CustomAgentsScreen() {
       await ApiClient.patch(`/api/users/me/agents/${agent.id}/visibility`, { visibility: next });
       await loadAgents();
     } catch (err) {
-      alert(t("shareFailed", { error: err instanceof Error ? err.message : t("genericError") }));
+      notify({ tone: "error", message: t("shareFailed", { error: err instanceof Error ? err.message : t("genericError") }) });
     }
   }
 

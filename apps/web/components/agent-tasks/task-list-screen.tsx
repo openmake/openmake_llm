@@ -13,6 +13,7 @@ import { ChevronRight, Eye, LoaderCircle, RefreshCw, RotateCcw, Sparkles, Trash2
 import { Badge, Button, PageBody } from "@/components/ui/primitives";
 import { TriggersPanel } from "@/components/agent-tasks/triggers-panel";
 import { ApiClient } from "@/lib/api-client";
+import { notify } from "@/lib/toast";
 import { AGENT_TASK_REFRESH_DELAY_MS } from "@/lib/constants/ui-limits";
 import { useAppStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -157,7 +158,7 @@ export function AgentTasksListScreen() {
       await fn();
       await after();
     } catch (err) {
-      alert(t(failKey, { message: err instanceof Error ? err.message : t("error") }));
+      notify({ tone: "error", message: t(failKey, { message: err instanceof Error ? err.message : t("error") }) });
     } finally {
       setActionLoading(null);
     }

@@ -15,6 +15,7 @@ import { toBcp47 } from "@/i18n/config";
 import { appendAnonSessionId } from "@/lib/anon-session";
 import { useAppStore } from "@/lib/store";
 import { openChatSession } from "@/lib/open-chat-session";
+import { notify } from "@/lib/toast";
 import { FolderRail, type HistoryFilter } from "@/components/history/folder-rail";
 import { SessionOrganizeDialog } from "@/components/history/session-organize-dialog";
 
@@ -290,7 +291,7 @@ export default function HistoryPage() {
     void queryClient.invalidateQueries({ queryKey: ["conversations"] });
     if (failure) {
       console.error("[history] 대화 삭제 실패", { sessionId: s.id, ...failure });
-      window.alert(`${t("deleteError")}\n${requestFailureText(failure, tFailure)}`);
+      notify({ tone: "error", message: t("deleteError"), detail: requestFailureText(failure, tFailure) });
     }
   };
 
@@ -305,14 +306,14 @@ export default function HistoryPage() {
       clearChat();
       void queryClient.invalidateQueries({ queryKey: ["conversations"] });
     } catch {
-      window.alert(t("deleteAllError"));
+      notify({ tone: "error", message: t("deleteAllError") });
     }
   };
 
   // 대화 클릭 → 해당 세션 메시지 로드 + 채팅 화면으로 전환. title 은 목록의 제목(채팅 헤더용 — 최근 대화 밖이어도 보이게).
   const openSession = async (sid: string, title: string) => {
     const result = await openChatSession(sid, { title });
-    if (result === "failed") window.alert(tChat("openSessionFailed"));
+    if (result === "failed") notify({ tone: "error", message: tChat("openSessionFailed") });
     else if (result === "opened") router.push("/");
   };
 

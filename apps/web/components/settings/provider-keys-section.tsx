@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/primitives";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
+import { notify } from "@/lib/toast";
 import { toBcp47 } from "@/i18n/config";
 
 /* ── 타입 (백엔드 /api/external-keys 응답) ──────────────── */
@@ -217,11 +218,12 @@ export function ProviderKeysSection() {
       // 키 삭제로 해당 provider 모델이 목록에서 빠짐 — 기본 모델 picker/컴포저 즉시 반영
       void queryClient.invalidateQueries({ queryKey: ["models"] });
     } catch (e) {
-      window.alert(
-        t("deleteFailed", {
+      notify({
+        tone: "error",
+        message: t("deleteFailed", {
           error: e instanceof Error ? e.message : t("serverError"),
         }),
-      );
+      });
     }
   }
 
@@ -243,11 +245,12 @@ export function ProviderKeysSection() {
       // 끄면 그 provider 모델이 목록에서 빠지고, 켜면 돌아온다 — 기본 모델 picker/컴포저 즉시 반영
       void queryClient.invalidateQueries({ queryKey: ["models"] });
     } catch (e) {
-      window.alert(
-        pt("toggleFailed", {
+      notify({
+        tone: "error",
+        message: pt("toggleFailed", {
           error: e instanceof Error ? e.message : t("serverError"),
         }),
-      );
+      });
     } finally {
       setToggling((v) => ({ ...v, [providerId]: false }));
     }

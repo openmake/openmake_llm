@@ -11,6 +11,7 @@ import { useTranslations } from "next-intl";
 import { Webhook, Plus, Trash2, RotateCcw, Power, Copy } from "lucide-react";
 import { Button, Badge, Card } from "@/components/ui/primitives";
 import { ApiClient } from "@/lib/api-client";
+import { notify } from "@/lib/toast";
 import type { ApiSuccess } from "@openmake/shared-types";
 
 interface ApiTrigger {
@@ -62,7 +63,7 @@ export function TriggersPanel() {
   async function run(id: string, fn: () => Promise<unknown>) {
     setBusy(id);
     try { await fn(); await load(); }
-    catch (err) { alert(t("failed", { message: err instanceof Error ? err.message : "" })); }
+    catch (err) { notify({ tone: "error", message: t("failed", { message: err instanceof Error ? err.message : "" }) }); }
     finally { setBusy(null); }
   }
 
