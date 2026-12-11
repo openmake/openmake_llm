@@ -1,0 +1,57 @@
+import { cn } from "@/lib/utils";
+
+/**
+ * 사이드바 행 모양 — 시안 v2 04 "사이드바 · 기록"(app.css `.x-row`·`.x-gh`).
+ * 새 대화·검색·메뉴·폴더·대화가 모두 같은 "행"이고, 무게는 높이·굵기·색으로만 나눈다.
+ * - desktop: 메뉴 34px · 대화 32px(터치 포인터에서는 44px)
+ * - drawer: 모바일 드로어 — 모든 행 44px · 15px
+ */
+export type SidebarSize = "desktop" | "drawer";
+
+/** 지나갈 때의 덮개 — Astryx 테마의 overlay 색이 없으면 지금 쓰는 surface-3 */
+export const ROW_HOVER = "hover:bg-[var(--color-overlay-hover,var(--surface-3))] hover:text-fg";
+
+/** 지금 보는 곳 — 바탕 위에 떠 있는 면(테두리 1px + 그림자 1). 다크에서는 한 단계 밝은 면 */
+export const ROW_ACTIVE =
+  "bg-surface font-medium text-fg shadow-[inset_0_0_0_1px_var(--border),var(--sh-1)] in-data-[theme=dark]:bg-surface-2";
+
+/** 포커스는 행 안쪽에 그린다 — 스크롤 영역의 overflow 에 잘리지 않게 */
+export const FOCUS_RING = "outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent";
+
+export function rowClass(
+  size: SidebarSize,
+  { active = false, kind = "menu", strong = false }: { active?: boolean; kind?: "menu" | "chat"; strong?: boolean } = {},
+): string {
+  return cn(
+    "flex w-full min-w-0 items-center gap-2.5 rounded-md px-2.5 text-left transition-colors",
+    FOCUS_RING,
+    size === "drawer"
+      ? "min-h-11 text-[15px]"
+      : cn(kind === "chat" ? "h-8" : "h-[34px]", "text-sm pointer-coarse:h-11"),
+    active ? ROW_ACTIVE : cn(strong ? "font-medium text-fg" : "text-fg-2", ROW_HOVER),
+  );
+}
+
+/** 묶음 이름(폴더·오늘·어제…) — muted. faint 는 대비가 낮아 글자에 쓰지 않는다 */
+export function groupHeaderClass(size: SidebarSize): string {
+  // 제목 요소(h2)에 쓰여도 본문 서체·자간으로 — 전역 h2 는 제목 서체다
+  return cn(
+    "flex items-center px-2.5 font-sans font-medium tracking-normal text-muted",
+    size === "drawer" ? "h-8 text-[13px]" : "h-[26px] text-xs",
+  );
+}
+
+/** 행 아이콘 — 글자보다 한 단계 옅게(muted) */
+export function rowIconClass(size: SidebarSize): string {
+  return cn("shrink-0 text-muted", size === "drawer" ? "h-[18px] w-[18px]" : "h-[17px] w-[17px]");
+}
+
+/** 행 오른쪽의 작은 아이콘 단추(⋯·＋) — 터치에서는 44px */
+export function rowIconButtonClass(size: SidebarSize): string {
+  return cn(
+    "grid shrink-0 place-items-center rounded-md text-muted transition-colors",
+    FOCUS_RING,
+    ROW_HOVER,
+    size === "drawer" ? "h-11 w-11" : "h-6 w-6 pointer-coarse:h-11 pointer-coarse:w-11",
+  );
+}

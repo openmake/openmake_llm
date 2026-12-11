@@ -1,0 +1,156 @@
+/**
+ * 답 한 번(턴)의 활동 요약 — 생성 중엔 "지금 하는 일" 한 줄, 끝나면 "검색 1회 · 3곳 읽음 · 9초" 알약 하나.
+ * 순수 함수만 둔다. 상태는 store(turnToolCalls·메시지의 toolCalls·turnStartedAt·elapsedMs)가 쥐고, 문구는 컴포넌트가 고른다
+ * (components/chat/activity-line.tsx · turn-summary.tsx).
+ *
+ * 소요 시간은 이번 브라우저에서 잰 턴(보내기 → 끝)만 있다. 다시 연 기록의 답은 서버에 시간도 도구 호출도 남지 않아
+ * 출처·생각 여부만으로 요약한다(가짜 값으로 채우지 않는다).
+ */
+import type { ToolCallView } from "./tool-calls";
+
+export type TurnToolKind = "search" | "read" | "other";
+
+/**
+ * 도구 이름 → 활동 종류. 내장 웹 도구 이름(apps/api tools/web-search/tools.ts · tools/web-scraper-tools.ts)과 같다.
+ * 표에 없는 도구(외부 MCP·그 밖의 내장 도구)는 "도구 N회" 로 센다.
+ */
+export const TURN_TOOL_KINDS: Readonly<Record<string, Exclude<TurnToolKind, "other">>> = {
+  web_search: "search",
+  fact_check: "search",
+  research_topic: "search",
+  web_scrape: "read",
+  web_crawl: "read",
+  web_map: "read",
+  extract_webpage: "read",
+};
+
+/** 서버가 붙이는 `서버::도구` 접두를 뗀 끝 이름 */
+const TOOL_NAME_SEPARATOR = "::";
+
+export function toolKind(toolName: string): TurnToolKind {
+  const bare = toolName.split(TOOL_NAME_SEPARATOR).pop() ?? toolName;
+  return TURN_TOOL_KINDS[bare] ?? "other";
+}
+
+export interface TurnSummaryInput {
+  toolCalls?: readonly ToolCallView[];
+  /** 웹검색 출처 수(search_sources — 다시 연 기록에도 남는다) */
+  sources?: number;
+  /** 생각(reasoning)이 있었는가 */
+  reasoning?: boolean;
+  /** 이번 브라우저에서 잰 턴 시간 — 기록에서 연 답은 없다 */
+  elapsedMs?: number;
+}
+
+export interface TurnSummary {
+  searches: number;
+  /** 읽은 곳 — 페이지 읽기 도구 호출 + 웹검색 출처 */
+  pages: number;
+  /** 그 밖의 도구 호출 */
+  tools: number;
+  thought: boolean;
+  /** 정수 초(1초 미만도 1초) — 시간을 모르면 null */
+  seconds: number | null;
+}
+
+const MS_PER_SECOND = 1000;
+
+/** 요약 알약의 초 — 반올림, 최소 1초 */
+export function summarySeconds(ms: number): number {
+  return Math.max(1, Math.round(ms / MS_PER_SECOND));
+}
+
+/** 활동 한 줄의 경과 초 — 지난 초만(내림) */
+export function elapsedSeconds(startedAt: number, now: number): number {
+  return Math.max(0, Math.floor((now - startedAt) / MS_PER_SECOND));
+}
+
+/** 동작 줄 메타의 시간 — 소수 한 자리 문자열("9.2") */
+export function metaSeconds(ms: number): string {
+  return (Math.max(0, ms) / MS_PER_SECOND).toFixed(1);
+}
+
+export function summarizeTurn({ toolCalls = [], sources = 0, reasoning = false, elapsedMs }: TurnSummaryInput): TurnSummary {
+  let searches = 0;
+  let reads = 0;
+  let tools = 0;
+  for (const call of toolCalls) {
+    const kind = toolKind(call.toolName);
+    if (kind === "search") searches += 1;
+    else if (kind === "read") reads += 1;
+    else tools += 1;
+  }
+  return {
+    searches,
+    pages: reads + Math.max(0, sources),
+    tools,
+    thought: reasoning,
+    seconds: typeof elapsedMs === "number" && Number.isFinite(elapsedMs) && elapsedMs >= 0 ? summarySeconds(elapsedMs) : null,
+  };
+}
+
+export type TurnSummaryPartKey = "searches" | "pages" | "tools" | "thought" | "seconds";
+export interface TurnSummaryPart {
+  key: TurnSummaryPartKey;
+  count: number;
+}
+
+/**
+ * 알약에 보일 조각 — 순서: 검색 · 읽은 곳 · 도구 · (생각) · 초.
+ * "생각함" 은 도구 활동이 없을 때만 싣는다(도구가 있으면 펼친 안에 생각이 함께 있다). 셀 것이 하나도 없으면 빈 배열 — 알약을 그리지 않는다.
+ */
+export function turnSummaryParts(s: TurnSummary): TurnSummaryPart[] {
+  const parts: TurnSummaryPart[] = [];
+  if (s.searches > 0) parts.push({ key: "searches", count: s.searches });
+  if (s.pages > 0) parts.push({ key: "pages", count: s.pages });
+  if (s.tools > 0) parts.push({ key: "tools", count: s.tools });
+  if (parts.length === 0 && s.thought) parts.push({ key: "thought", count: 1 });
+  if (parts.length === 0) return [];
+  if (s.seconds !== null) parts.push({ key: "seconds", count: s.seconds });
+  return parts;
+}
+
+/** 알약 아이콘 — 웹(검색·읽기) > 도구 > 생각 */
+export type TurnSummaryIcon = "web" | "tool" | "thought";
+export function turnSummaryIcon(s: TurnSummary): TurnSummaryIcon {
+  if (s.searches > 0 || s.pages > 0) return "web";
+  if (s.tools > 0) return "tool";
+  return "thought";
+}
+
+/** 생성 중 "지금 하는 일" — 승인 대기 > 도구 실행 > 생각 > 에이전트 > 스킬 > 분석 */
+export type Activity =
+  | { kind: "approval" }
+  | { kind: "search" }
+  | { kind: "read" }
+  | { kind: "tool"; tool: string }
+  | { kind: "thinking"; headline?: string }
+  | { kind: "agent"; agent: string }
+  | { kind: "skills"; skills: string[] }
+  | { kind: "analyzing" };
+
+export interface ActivityInput {
+  approvalPending?: boolean;
+  activeTool?: string | null;
+  /** 생각이 흐르는 중(본문 전) */
+  thinking?: boolean;
+  /** 생각 요약 헤드라인(thinking_summary) — 있으면 "생각하는 중" 대신 그 줄을 보인다 */
+  thinkingHeadline?: string;
+  agent?: { name: string } | null;
+  skills?: readonly string[];
+}
+
+export function currentActivity({ approvalPending, activeTool, thinking, thinkingHeadline, agent, skills = [] }: ActivityInput): Activity {
+  if (approvalPending) return { kind: "approval" };
+  if (activeTool) {
+    const kind = toolKind(activeTool);
+    return kind === "other" ? { kind: "tool", tool: activeTool } : { kind };
+  }
+  if (thinking) {
+    const headline = thinkingHeadline?.trim();
+    return headline ? { kind: "thinking", headline } : { kind: "thinking" };
+  }
+  if (agent) return { kind: "agent", agent: agent.name };
+  if (skills.length > 0) return { kind: "skills", skills: [...skills] };
+  return { kind: "analyzing" };
+}

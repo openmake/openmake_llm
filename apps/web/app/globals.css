@@ -4,20 +4,94 @@
 @import "@astryxdesign/core/astryx.css";
 @import "@astryxdesign/theme-neutral/theme.css";
 
-/* Astryx controls use the same palette and typography as the workspace. */
+/* =========================================================================
+   Astryx 변수 덮어쓰기 — Astryx 컨트롤이 워크스페이스와 같은 색·글꼴·반경·그림자·모션을 쓴다.
+   출처: 디자인 시안 v2 assets/v2/tokens.css · 디자인 시스템 장의 "Astryx 변수 ↔ OpenMake 값" 표.
+   - theme-neutral 은 `@layer astryx-theme` 안에서 `[data-astryx-theme="neutral"]`(layout.tsx 의 <html>)에
+     변수를 정의한다. 이 블록은 layer 밖이라 그 값을 이긴다.
+   - 값은 아래 Instrument 토큰을 가리켜 라이트·다크가 함께 바뀐다. Instrument 에 짝이 없는 값만 리터럴로 두고
+     그 다크 값은 바로 아래 `[data-theme="dark"]` 블록에 짝으로 둔다.
+   - Tailwind `@theme inline` 의 --color-accent · --color-border · --color-success 는 Astryx 와 이름이 겹친다 —
+     둘 다 같은 Instrument 변수를 가리키게 둔다(inline 이라 Tailwind 유틸리티는 Instrument 변수를 직접 읽는다).
+   ========================================================================= */
 html[data-astryx-theme="neutral"] {
+  /* 색 — 바탕 */
+  --color-background-body: var(--bg);
+  --color-background-surface: var(--surface);
+  --color-background-popover: var(--surface);
+  --color-background-card: var(--surface);
+  --color-background-muted: var(--surface-2);
+  /* 색 — 강조 */
   --color-accent: var(--accent);
   --color-accent-muted: var(--accent-soft);
   --color-text-accent: var(--accent);
   --color-icon-accent: var(--accent);
   --color-on-accent: var(--accent-fg);
-  --color-background-body: var(--bg);
-  --color-background-surface: var(--surface);
-  --color-background-popover: var(--surface);
+  /* 색 — 글자·아이콘 (faint 는 비활성에만 — 글자 대비 미달) */
   --color-text-primary: var(--fg);
   --color-text-secondary: var(--muted);
+  --color-text-disabled: var(--faint);
+  --color-icon-primary: var(--fg);
+  --color-icon-secondary: var(--muted);
+  /* 색 — 테두리 (입력·스위치는 바탕 대비 3:1) */
+  --color-border: var(--border);
+  --color-border-emphasized: var(--border-strong);
+  --color-border-control: var(--border-control);
+  /* 색 — 상태 채움 · 옅은 바탕 · 글자(글자는 옅은 바탕 위에서도 4.5:1 인 진한 값) */
+  --color-success: var(--success);
+  --color-warning: var(--warn);
+  --color-error: var(--danger);
+  --color-success-muted: var(--success-soft);
+  --color-warning-muted: var(--warn-soft);
+  --color-error-muted: var(--danger-soft);
+  --color-text-success: #0f7a54;
+  --color-text-warning: #8a5600;
+  --color-text-error: #b42c23;
+  /* 호버·눌림 덧칠 · 선택/호버 안쪽 테두리(강조색 50% · 25%) */
+  --color-overlay-hover: rgba(20, 22, 26, 0.05);
+  --color-overlay-pressed: rgba(20, 22, 26, 0.09);
+  --shadow-inset-selected: inset 0 0 0 2px rgba(31, 79, 216, 0.5);
+  --shadow-inset-hover: inset 0 0 0 2px rgba(31, 79, 216, 0.25);
+  /* 그림자 3단 — 카드 호버 · 떠 있는 입력창 · 팝오버/팔레트/드로어 */
+  --shadow-low: var(--sh-2);
+  --shadow-med: var(--sh-float);
+  --shadow-high: var(--sh-pop);
+  /* 반경 6 · 8 · 12 · 16 · 24 */
+  --radius-inner: var(--r-sm);
+  --radius-element: var(--r-md);
+  --radius-container: var(--r-lg);
+  --radius-page: var(--r-xl);
+  --radius-chat: var(--r-2xl);
+  /* 글꼴 · 글자 크기 (제목 1 28 · 제목 2 22 · 보조 13 · 코드 13) */
   --font-family-body: var(--sans);
   --font-family-heading: var(--display);
+  --font-family-code: var(--mono);
+  --text-heading-1-size: 1.75rem;
+  --text-heading-1-leading: 1.25;
+  --text-heading-1-weight: var(--fw-heading);
+  --text-heading-2-size: 1.375rem;
+  --text-heading-2-leading: 1.3;
+  --text-heading-2-weight: var(--fw-heading);
+  --text-heading-3-weight: var(--fw-heading);
+  --text-supporting-size: 0.8125rem;
+  --text-supporting-leading: 1.45;
+  --text-code-size: 0.8125rem;
+  --text-code-leading: 1.65;
+  /* 모션 — 호버·눌림·토글 150 · 팝오버·드로어·패널 240 (slow·이징은 Astryx 와 같은 값으로 고정) */
+  --duration-fast: 150ms;
+  --duration-medium: 240ms;
+  --duration-slow: 700ms;
+  --ease-standard: cubic-bezier(0.24, 1, 0.4, 1);
+  --ease-exit: cubic-bezier(0.3, 0, 0.6, 0.6);
+}
+html[data-astryx-theme="neutral"][data-theme="dark"] {
+  --color-text-success: #5fd0a3;
+  --color-text-warning: #eab366;
+  --color-text-error: #ff8a80;
+  --color-overlay-hover: rgba(255, 255, 255, 0.05);
+  --color-overlay-pressed: rgba(255, 255, 255, 0.09);
+  --shadow-inset-selected: inset 0 0 0 2px rgba(91, 132, 255, 0.6);
+  --shadow-inset-hover: inset 0 0 0 2px rgba(91, 132, 255, 0.3);
 }
 
 /* =========================================================================
@@ -93,6 +167,38 @@ html[data-astryx-theme="neutral"] {
   --fw-heading: 600;
   --ls-heading: -0.03em;
   --ls-label: 0.14em;
+
+  /* ── v2 디자인 시스템 토큰 (시안 assets/v2/tokens.css) ── */
+  --border-control: #858c97; /* 입력·스위치 테두리 — 바탕 대비 3:1 */
+  --canvas: var(--surface); /* 본문 캔버스 (사이드바 = bg, 본문 = canvas) */
+  --sh-float: 0 1px 2px rgba(20, 22, 26, 0.05), 0 10px 28px -10px rgba(20, 22, 26, 0.16),
+    0 0 0 1px rgba(20, 22, 26, 0.06); /* 떠 있는 입력창 */
+  --sh-pop: 0 2px 6px rgba(20, 22, 26, 0.06), 0 18px 44px -12px rgba(20, 22, 26, 0.22),
+    0 0 0 1px rgba(20, 22, 26, 0.07); /* 팝오버 · 팔레트 · 드로어 */
+  --hl-top: inset 0 1px 0 rgba(255, 255, 255, 0.7); /* 버튼·카드 윗면 하이라이트(절제) */
+  --focus-ring: 0 0 0 2px var(--canvas), 0 0 0 4px rgba(31, 79, 216, 0.55); /* 포커스 링 2 + 2 */
+  --r-2xl: 24px; /* 입력창 · 채팅 카드 */
+  --text-prose-size: 0.96875rem; /* 답 본문 15.5px */
+  --text-prose-leading: 1.75;
+
+  /* 로고 보조색 — 장식 전용(캐릭터 · 오로라 · 생성 중 빛). 글자 · 버튼 · 상태에는 쓰지 않는다.
+     [data-brand="off"] 이면 Instrument 강조색 · 보조색으로 바뀐다(아래). */
+  --mk-blue-a: #4ea3de;
+  --mk-blue-b: #2370ae;
+  --mk-green-a: #a6cd5c;
+  --mk-green-b: #7fb042;
+  --brand-blue: #3a8ccd;
+  --brand-green: #93bf4f;
+  --aurora-1: rgba(78, 163, 222, 0.28);
+  --aurora-2: rgba(166, 205, 92, 0.22);
+  --aurora-3: rgba(31, 79, 216, 0.14);
+  /* 캐릭터 고정색 — 잉크 몸통 · 눈(logo.svg 와 같은 색, 테마와 무관) */
+  --mk-ink-a: #2b2b2b;
+  --mk-ink-b: #050505;
+  --mk-ink: #17191d;
+  --mk-eye: #fdfdfd;
+  --mk-ring-hair: transparent; /* 다크에서만 잉크 원 테두리를 1px 밝힌다 */
+  --orbit-line: var(--fg); /* ③ 궤도의 링 */
 }
 
 [data-theme="dark"] {
@@ -139,6 +245,48 @@ html[data-astryx-theme="neutral"] {
 
   --fw-body: 300;
   --fw-heading: 500;
+
+  /* v2 — 다크는 그림자 대신 1px 안쪽 하이라이트로 층을 만든다 */
+  --border-control: #6b7380;
+  --canvas: #111419; /* bg(#0d0f13)와 surface(#12151a) 사이, surface 쪽 */
+  --sh-float: 0 0 0 1px rgba(255, 255, 255, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.04),
+    0 14px 36px -10px rgba(0, 0, 0, 0.7);
+  --sh-pop: 0 0 0 1px rgba(255, 255, 255, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 24px 56px -12px rgba(0, 0, 0, 0.75);
+  --hl-top: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --focus-ring: 0 0 0 2px var(--canvas), 0 0 0 4px rgba(91, 132, 255, 0.7);
+  --aurora-1: rgba(78, 163, 222, 0.22);
+  --aurora-2: rgba(127, 176, 66, 0.16);
+  --aurora-3: rgba(91, 132, 255, 0.16);
+  --mk-ring-hair: rgba(255, 255, 255, 0.14);
+  --orbit-line: var(--fg); /* 다시 선언해야 data-theme 를 하위 요소에 건 경우에도 다크 --fg 를 읽는다 */
+}
+
+/* 로고 보조색을 들이지 않는 대안 — 캐릭터 · 오로라를 Instrument 강조색 · 보조색으로(<html data-brand="off">) */
+[data-brand="off"] {
+  --mk-blue-a: var(--accent);
+  --mk-blue-b: var(--accent-hover);
+  --mk-green-a: var(--second);
+  --mk-green-b: var(--second);
+  --brand-blue: var(--accent);
+  --brand-green: var(--second);
+  --aurora-1: rgba(31, 79, 216, 0.16);
+  --aurora-2: rgba(0, 163, 180, 0.14);
+  --aurora-3: rgba(31, 79, 216, 0.1);
+}
+/* var() 는 선언한 요소에서 풀리므로 다크 영역에서 다시 선언해야 다크 --accent · --second 를 읽는다 */
+[data-theme="dark"][data-brand="off"],
+[data-theme="dark"] [data-brand="off"],
+[data-brand="off"] [data-theme="dark"] {
+  --mk-blue-a: var(--accent);
+  --mk-blue-b: var(--accent-hover);
+  --mk-green-a: var(--second);
+  --mk-green-b: var(--second);
+  --brand-blue: var(--accent);
+  --brand-green: var(--second);
+  --aurora-1: rgba(91, 132, 255, 0.2);
+  --aurora-2: rgba(47, 212, 228, 0.12);
+  --aurora-3: rgba(91, 132, 255, 0.12);
 }
 
 /* =========================================================================
@@ -147,6 +295,7 @@ html[data-astryx-theme="neutral"] {
    ========================================================================= */
 @theme inline {
   --color-app: var(--bg);
+  --color-canvas: var(--canvas);
   --color-surface: var(--surface);
   --color-surface-2: var(--surface-2);
   --color-surface-3: var(--surface-3);
@@ -192,6 +341,9 @@ html[data-astryx-theme="neutral"] {
   --shadow-1: var(--sh-1);
   --shadow-2: var(--sh-2);
   --shadow-3: var(--sh-3);
+  --shadow-float: var(--sh-float);
+  --shadow-pop: var(--sh-pop);
+  /* --r-2xl(24px)은 유틸리티로 내보내지 않는다 — Tailwind 기본 rounded-2xl(16px)을 쓰는 자리가 있다 */
 
   --font-sans: var(--sans);
   --font-mono: var(--mono);
@@ -240,6 +392,16 @@ h4 {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* 답 머리 활동 줄의 흐르는 빛(components/chat/activity-line.tsx) — 생성 중에만 붙는다 */
+@keyframes activity-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -50% 0;
   }
 }
 
@@ -322,8 +484,8 @@ h4 {
     여백·리스트 불릿을 모두 제거해 "글자만 나열"되던 가독성 문제 해결.)
    ========================================================================= */
 .prose-chat {
-  font-size: 0.9375rem;
-  line-height: 1.7;
+  font-size: var(--text-prose-size);
+  line-height: var(--text-prose-leading);
   color: var(--fg);
 }
 .prose-chat > :first-child {
@@ -408,4 +570,214 @@ h4 {
 .prose-chat table th {
   background: var(--surface-2);
   font-weight: 600;
+}
+
+/* =========================================================================
+   브랜드 마크(로고 · 캐릭터) — components/brand/mark.tsx 의 SVG 가 쓰는 색 · 모션.
+   시안 assets/marks.js · v2/tokens.css 와 같은 키프레임(클래스는 om- 접두로 겹침을 피했다).
+   - 반복 모션(회전 · 숨 · 둘러보기 · 후광)은 생성 중(thinking)에만 붙는다. idle 깜빡임은 blink prop 으로만.
+   - .om-once 면 완료 · 되묻기 모션을 한 번만. 움직임 줄이기는 위 prefers-reduced-motion 전역 블록이 끈다.
+   ========================================================================= */
+.om {
+  display: block;
+  flex: none;
+  overflow: visible;
+}
+.om .om-stop-blue-a {
+  stop-color: var(--mk-blue-a);
+}
+.om .om-stop-blue-b {
+  stop-color: var(--mk-blue-b);
+}
+.om .om-stop-green-a {
+  stop-color: var(--mk-green-a);
+}
+.om .om-stop-green-b {
+  stop-color: var(--mk-green-b);
+}
+.om .om-stop-ink-a {
+  stop-color: var(--mk-ink-a);
+}
+.om .om-stop-ink-b {
+  stop-color: var(--mk-ink-b);
+}
+.om .om-eye {
+  fill: var(--mk-eye);
+}
+.om .om-eye-line {
+  stroke: var(--mk-eye);
+}
+.om .om-ink {
+  fill: var(--mk-ink);
+}
+.om .om-ink-line {
+  stroke: var(--mk-ink);
+}
+.om .om-ring-hair {
+  stroke: var(--mk-ring-hair);
+}
+.om .om-orbit-ring {
+  stroke: var(--orbit-line);
+}
+.om .om-brand-blue-line {
+  stroke: var(--brand-blue);
+}
+.om .om-brand-green-line {
+  stroke: var(--brand-green);
+}
+
+.om .om-spin,
+.om .om-spin-fast,
+.om .om-spin-rev,
+.om .om-halo,
+.om .om-breath,
+.om .om-ping {
+  transform-box: view-box;
+  transform-origin: 50% 50%;
+}
+.om .om-spin {
+  animation: om-spin 9s linear infinite;
+}
+.om .om-spin-fast {
+  animation: om-spin 1.5s linear infinite;
+}
+.om .om-spin-rev {
+  animation: om-spin 16s linear infinite reverse;
+}
+@keyframes om-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.om .om-blink {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  animation: om-blink 5.4s infinite;
+}
+@keyframes om-blink {
+  0%,
+  92%,
+  100% {
+    transform: scaleY(1);
+  }
+  94.5% {
+    transform: scaleY(0.1);
+  }
+  97% {
+    transform: scaleY(1);
+  }
+}
+.om .om-look {
+  animation: om-look 3.4s ease-in-out infinite;
+}
+@keyframes om-look {
+  0%,
+  100% {
+    transform: translate(-1.6px, -2.2px);
+  }
+  50% {
+    transform: translate(1.8px, -2.4px);
+  }
+}
+.om .om-halo {
+  opacity: 0;
+  animation: om-halo 1.9s ease-out infinite;
+}
+@keyframes om-halo {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.6;
+  }
+  100% {
+    transform: scale(1.6);
+    opacity: 0;
+  }
+}
+.om .om-breath {
+  animation: om-breath 1.9s ease-in-out infinite;
+}
+@keyframes om-breath {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.06);
+  }
+}
+.om .om-ping {
+  opacity: 0;
+  animation: om-ping 3.4s ease-out infinite;
+}
+@keyframes om-ping {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.9;
+  }
+  26%,
+  100% {
+    transform: scale(1.55);
+    opacity: 0;
+  }
+}
+.om .om-tilt {
+  transform-box: view-box;
+  transform-origin: 50% 62%;
+  transform: rotate(-9deg);
+}
+.om .om-wobble {
+  transform-box: view-box;
+  transform-origin: 50% 62%;
+  animation: om-wobble 3.4s ease-in-out infinite;
+}
+@keyframes om-wobble {
+  0%,
+  40%,
+  100% {
+    transform: rotate(0);
+  }
+  8% {
+    transform: rotate(-7deg);
+  }
+  18% {
+    transform: rotate(5deg);
+  }
+  28% {
+    transform: rotate(-2deg);
+  }
+}
+.om .om-bounce {
+  animation: om-bounce 3.4s ease-out infinite;
+}
+@keyframes om-bounce {
+  0%,
+  30%,
+  100% {
+    transform: translateY(0);
+  }
+  8% {
+    transform: translateY(-6px);
+  }
+  17% {
+    transform: translateY(0);
+  }
+  23% {
+    transform: translateY(-2px);
+  }
+}
+.om .om-close {
+  animation: om-close 3.4s ease-out infinite;
+}
+@keyframes om-close {
+  0% {
+    stroke-dasharray: 118 33;
+  }
+  24%,
+  100% {
+    stroke-dasharray: 151 0;
+  }
+}
+/* 반복 모션 규칙보다 뒤에 둔다(같은 명시도 — 나중 규칙이 횟수를 덮는다) */
+.om .om-once {
+  animation-iteration-count: 1;
 }

@@ -81,6 +81,35 @@
       "yesterday": "昨天",
       "previous7Days": "过去 7 天",
       "older": "更早"
+    },
+    "rowMenu": {
+      "label": "{title} 的菜单",
+      "rename": "重命名",
+      "renameLabel": "对话名称",
+      "renameFailed": "无法重命名对话。",
+      "moveToFolder": "移动到文件夹",
+      "noFolders": "还没有文件夹 — 用“文件夹”旁的 + 创建",
+      "currentFolder": "当前文件夹",
+      "removeFromFolder": "移出文件夹",
+      "moveFailed": "无法移动对话。",
+      "moved": "已移动到 {folder}",
+      "unfiled": "已移出文件夹"
+    },
+    "folders": {
+      "heading": "文件夹",
+      "create": "新建文件夹",
+      "namePlaceholder": "文件夹名称",
+      "createFailed": "无法创建文件夹。",
+      "empty": "还没有文件夹",
+      "emptyFolder": "此文件夹中没有对话",
+      "loading": "加载中…",
+      "loadFailed": "无法加载对话",
+      "more": "还有 {count} 个"
+    },
+    "usage": {
+      "weekly": "本周用量",
+      "hourly": "本小时用量",
+      "aria": "{label} {pct}% — 查看用量"
     }
   },
   "requestFailure": {
@@ -536,6 +565,24 @@
       "fallbackLabel": "思考过程",
       "done": "完成"
     },
+    "activity": {
+      "searching": "正在网上搜索",
+      "reading": "正在阅读页面",
+      "thinking": "正在思考",
+      "awaitingApproval": "正在等待批准",
+      "elapsed": "{seconds} 秒",
+      "detailsRegion": "此回答的过程",
+      "retry": "重试",
+      "errorTitle": "未能完整接收回答。",
+      "keptPartial": "已保留收到的部分。",
+      "summary": {
+        "searches": "搜索 {count} 次",
+        "pages": "阅读 {count} 个页面",
+        "tools": "工具 {count} 次",
+        "thought": "已思考",
+        "seconds": "{count} 秒"
+      }
+    },
     "steering": {
       "label": "引导此任务",
       "placeholder": "发送新指令以调整方向… (Enter 发送 · Shift+Enter 换行)",
@@ -787,6 +834,7 @@
     "disconnected": "_(与服务器的连接已断开。正在重新连接，请稍后重新发送。)_",
     "resumeNone": "_(没有可继续接收的回复。若已完成，则已保存在对话记录中。)_",
     "streamSuperseded": "此回复已被另一项请求替代。",
+    "streamStopped": "已在此处停止。",
     "taskIdMissing": "任务创建响应中缺少 taskId",
     "agentTaskStartFailed": "无法启动智能体任务：{message}",
     "debugRetained": "对话错误详情将保留约{hours}小时用于调试。"

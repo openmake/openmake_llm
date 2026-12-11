@@ -81,6 +81,35 @@
       "yesterday": "昨日",
       "previous7Days": "過去7日間",
       "older": "それ以前"
+    },
+    "rowMenu": {
+      "label": "{title} のメニュー",
+      "rename": "名前を変更",
+      "renameLabel": "チャット名",
+      "renameFailed": "チャット名を変更できませんでした。",
+      "moveToFolder": "フォルダへ移動",
+      "noFolders": "フォルダがありません — フォルダの + で作成できます",
+      "currentFolder": "現在のフォルダ",
+      "removeFromFolder": "フォルダから外す",
+      "moveFailed": "チャットを移動できませんでした。",
+      "moved": "{folder} に移動しました",
+      "unfiled": "フォルダから外しました"
+    },
+    "folders": {
+      "heading": "フォルダ",
+      "create": "新しいフォルダ",
+      "namePlaceholder": "フォルダ名",
+      "createFailed": "フォルダを作成できませんでした。",
+      "empty": "フォルダはまだありません",
+      "emptyFolder": "このフォルダにチャットはありません",
+      "loading": "読み込み中…",
+      "loadFailed": "チャットを読み込めませんでした",
+      "more": "さらに{count}件"
+    },
+    "usage": {
+      "weekly": "今週の使用量",
+      "hourly": "この1時間の使用量",
+      "aria": "{label} {pct}% — 使用量を見る"
     }
   },
   "requestFailure": {
@@ -536,6 +565,24 @@
       "fallbackLabel": "思考プロセス",
       "done": "完了"
     },
+    "activity": {
+      "searching": "ウェブを検索中",
+      "reading": "ページを読んでいます",
+      "thinking": "考え中",
+      "awaitingApproval": "承認を待っています",
+      "elapsed": "{seconds}秒",
+      "detailsRegion": "この回答の進行過程",
+      "retry": "再試行",
+      "errorTitle": "回答を最後まで受け取れませんでした。",
+      "keptPartial": "受け取った部分は残してあります。",
+      "summary": {
+        "searches": "検索 {count}回",
+        "pages": "{count}件のページを閲覧",
+        "tools": "ツール {count}回",
+        "thought": "思考済み",
+        "seconds": "{count}秒"
+      }
+    },
     "steering": {
       "label": "タスクへの指示",
       "placeholder": "方向を調整する新しい指示を送信… (Enter で送信 · Shift+Enter で改行)",
@@ -787,6 +834,7 @@
     "disconnected": "_(サーバーとの接続が切れました。再接続中です。しばらくして再送信してください。)_",
     "resumeNone": "_(再開できる応答がありません。完了していれば会話履歴に保存されています。)_",
     "streamSuperseded": "この応答は別のリクエストに置き換えられました。",
+    "streamStopped": "ここで停止しました。",
     "taskIdMissing": "タスク作成レスポンスに taskId がありません",
     "agentTaskStartFailed": "エージェントタスクを開始できませんでした: {message}",
     "debugRetained": "会話のエラー内容はデバッグのため約{hours}時間保管されます。"
