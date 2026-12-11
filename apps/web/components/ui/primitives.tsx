@@ -1,4 +1,5 @@
 import * as React from "react";
+import { Badge as AstryxBadge } from "@astryxdesign/core/Badge";
 import { cn } from "@/lib/utils";
 
 /* ── Button ─────────────────────────────────────────────── */
@@ -165,6 +166,74 @@ export function Badge({
   );
 }
 
+/* ── StatusBadge (Astryx Badge · Instrument 색) ──────────── */
+/**
+ * 상태 배지 — 색은 강조 1(accent) + 상태 3(success·warning·danger) + 중립(neutral·outline)만 쓴다.
+ * Astryx Badge 의 semantic 변형은 theme-neutral 에서 진한 단색이라, 그 변형이 읽는 CSS 변수를 이 요소에서만
+ * Instrument 토큰(옅은 바탕 + 같은 계열 글자)으로 덮어쓴다(시안 `.x-badge`).
+ */
+export type StatusTone = "accent" | "success" | "warning" | "danger" | "neutral" | "outline";
+type AstryxBadgeVariant = "info" | "success" | "warning" | "error" | "neutral";
+const STATUS_TONE: Record<StatusTone, { variant: AstryxBadgeVariant; vars: Record<string, string> }> = {
+  accent: { variant: "info", vars: { "--color-info": "var(--accent-soft)", "--color-on-info": "var(--accent)" } },
+  success: { variant: "success", vars: { "--color-success": "var(--success-soft)", "--color-on-success": "var(--success)" } },
+  warning: { variant: "warning", vars: { "--color-warning": "var(--warn-soft)", "--color-on-warning": "var(--warn)" } },
+  danger: { variant: "error", vars: { "--color-error": "var(--danger-soft)", "--color-on-error": "var(--danger)" } },
+  neutral: {
+    variant: "neutral",
+    vars: { "--color-neutral": "var(--surface-2)", "--color-background-gray": "var(--surface-2)", "--color-text-gray": "var(--fg-2)" },
+  },
+  outline: {
+    variant: "neutral",
+    vars: {
+      "--color-neutral": "transparent",
+      "--color-background-gray": "transparent",
+      "--color-text-gray": "var(--muted)",
+      boxShadow: "inset 0 0 0 1px var(--border-strong)",
+    },
+  },
+};
+
+export function StatusBadge({
+  tone = "neutral",
+  label,
+  icon,
+  className,
+  style,
+  ...rest
+}: {
+  tone?: StatusTone;
+  label: React.ReactNode;
+  icon?: React.ReactNode;
+  className?: string;
+  style?: React.CSSProperties;
+} & { [key: `data-${string}`]: string | undefined } & Pick<React.AriaAttributes, "aria-label">) {
+  const { variant, vars } = STATUS_TONE[tone];
+  return (
+    <AstryxBadge
+      variant={variant}
+      label={label}
+      icon={icon}
+      className={cn("shrink-0", className)}
+      style={{ ...(vars as React.CSSProperties), ...style }}
+      data-tone={tone}
+      {...rest}
+    />
+  );
+}
+
+/** 상태 점 — 표의 상태 칸에서 배지 앞에 둔다(장식이라 읽지 않는다) */
+const DOT_TONE: Record<Exclude<StatusTone, "outline">, string> = {
+  accent: "bg-accent",
+  success: "bg-success",
+  warning: "bg-warn",
+  danger: "bg-danger",
+  neutral: "bg-muted",
+};
+export function StatusDot({ tone = "neutral", className }: { tone?: Exclude<StatusTone, "outline">; className?: string }) {
+  return <span aria-hidden="true" className={cn("inline-block h-[7px] w-[7px] shrink-0 rounded-full", DOT_TONE[tone], className)} />;
+}
+
 /* ── PageHeader ─────────────────────────────────────────── */
 export function PageHeader({
   title,
@@ -178,7 +247,7 @@ export function PageHeader({
   return (
     <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3 border-b border-border px-4 py-5 sm:flex-nowrap sm:px-6">
       <div className="min-w-0 max-w-full">
-        <h1 className="break-words text-xl font-bold text-fg sm:truncate">{title}</h1>
+        <h1 className="break-words font-display text-[26px] font-semibold leading-tight tracking-[-0.03em] text-fg sm:truncate">{title}</h1>
         {description && <p className="mt-1 break-words text-sm text-muted sm:truncate">{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2 sm:shrink-0">{actions}</div>}
@@ -228,7 +297,7 @@ export function Th({ className, ...props }: React.ThHTMLAttributes<HTMLTableCell
   return (
     <th
       className={cn(
-        "border-b border-border px-3 py-2.5 text-left text-xs font-medium uppercase tracking-wide text-faint",
+        "border-b border-border px-3 py-2.5 text-left text-xs font-medium text-muted",
         className,
       )}
       {...props}

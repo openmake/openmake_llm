@@ -111,6 +111,8 @@ export async function mount(
   Object.assign(globalThis, {
     window: dom.window, self: dom.window, document: dom.window.document,
     Node: dom.window.Node, Element: dom.window.Element, HTMLElement: dom.window.HTMLElement,
+    // Astryx 메뉴·팝오버가 포커스마다 입력 요소 종류를 전역 클래스로 가린다
+    HTMLInputElement: dom.window.HTMLInputElement, HTMLTextAreaElement: dom.window.HTMLTextAreaElement, HTMLSelectElement: dom.window.HTMLSelectElement,
     getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
     requestAnimationFrame: dom.window.requestAnimationFrame.bind(dom.window),
     cancelAnimationFrame: dom.window.cancelAnimationFrame.bind(dom.window),

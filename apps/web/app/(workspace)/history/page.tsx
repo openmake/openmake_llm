@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { Clock, Search, MessageSquare, Trash2, Bot, Users, FolderInput, Folder, Tag } from "lucide-react";
+import { Clock, Search, MessageSquare, Trash2, Bot, Users, FolderInput, Folder, Hash, X } from "lucide-react";
 import type { ApiSuccess, ConversationFolder } from "@openmake/shared-types";
-import { Badge, PageHeader, Card } from "@/components/ui/primitives";
+import { PageHeader, StatusBadge, StatusDot, type StatusTone } from "@/components/ui/primitives";
+import { cn } from "@/lib/utils";
 import { HistoryTabs } from "@/components/hub-tabs";
 import { ApiClient } from "@/lib/api-client";
 import { describeRequestFailure, requestFailureText, type RequestFailure } from "@/lib/request-failure";
@@ -90,12 +91,59 @@ function bucketByDate(iso?: string): DateGroup {
   return "older";
 }
 
+/** 오늘이면 시각, 올해면 월·일, 그 전이면 연·월·일 */
 function formatTime(iso: string | undefined, locale: string): string {
   if (!iso) return "";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
+  if (bucketByDate(iso) === "today") return d.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  return d.toLocaleDateString(locale, sameYear ? { month: "short", day: "numeric" } : { year: "numeric", month: "short", day: "numeric" });
 }
+
+/**
+ * 본문 검색 발췌에서 검색어를 <mark> 로 — React 요소로만 만든다(원시 HTML 없음).
+ * 대소문자를 접으면 길이가 바뀌는 글자(예: İ)가 있으면 위치가 어긋나므로 강조하지 않는다.
+ */
+function highlight(text: string, query: string): ReactNode {
+  const needle = query.trim().toLowerCase();
+  const lower = text.toLowerCase();
+  if (needle.length < 2 || lower.length !== text.length) return text;
+  const out: ReactNode[] = [];
+  let from = 0;
+  for (let at = lower.indexOf(needle); at !== -1; at = lower.indexOf(needle, from)) {
+    if (at > from) out.push(text.slice(from, at));
+    out.push(
+      <mark key={at} className="rounded-[3px] bg-[color-mix(in_srgb,var(--warn)_25%,transparent)] px-px text-inherit">
+        {text.slice(at, at + needle.length)}
+      </mark>,
+    );
+    from = at + needle.length;
+  }
+  if (from < text.length) out.push(text.slice(from));
+  return out;
+}
+
+type KindFilter = "all" | "chat" | "task";
+const KIND_FILTERS: KindFilter[] = ["all", "chat", "task"];
+
+/** 작업 상태 → 점 색(강조 1 + 상태 3) */
+const TASK_TONE: Record<string, Exclude<StatusTone, "outline">> = {
+  running: "accent",
+  completed: "success",
+  paused: "warning",
+  failed: "danger",
+};
+
+/** 거르개 칩(시안 .x-chip) — 28px 높이, 누르는 자리는 위아래로 넓혀 44px */
+const chipCls = (on: boolean) =>
+  cn(
+    "relative inline-flex h-7 items-center gap-1.5 rounded-pill px-3 text-[13px] font-medium transition",
+    "before:absolute before:inset-x-0 before:-inset-y-2 before:content-['']",
+    on
+      ? "bg-fg text-[color:var(--canvas,var(--bg))]"
+      : "text-fg-2 shadow-[inset_0_0_0_1px_var(--border)] hover:bg-surface-2 hover:text-fg",
+  );
 
 function toEpoch(iso?: string): number {
   if (!iso) return 0;
@@ -165,6 +213,8 @@ export default function HistoryPage() {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState("");
+  /** 대화·에이전트 작업 종류 거르개 — 받은 목록 안에서만 거른다(서버 조회 없음) */
+  const [kind, setKind] = useState<KindFilter>("all");
   // admin 전체 보기 — 대화·작업 목록 모두 ?viewAll=true 로 조회(비관리자는 서버가 무시).
   // 시스템 관리자 모니터링 용도 (agent-tasks 페이지 토글과 동일 관용구).
   const isAdmin = auth.currentUser?.role === "admin";
@@ -339,9 +389,9 @@ export default function HistoryPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query, t, locale, viewAll, filter.folderId, filter.tag]);
 
-  const grouped = useMemo(() => {
+  const { grouped, kindCounts } = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const filtered = q
+    const matched = q
       ? [
           ...sessions.filter(
             (s) => s.title.toLowerCase().includes(q) || (s.kind === "chat" && s.id in bodyHits),
@@ -352,12 +402,22 @@ export default function HistoryPage() {
           ),
         ]
       : sessions;
-    return GROUP_ORDER.map((g) => ({
-      group: g,
-      // 대화·작업이 각각 API 순서로 합쳐지므로 그룹 안에서 최신순 재정렬
-      items: filtered.filter((s) => s.group === g).sort((a, b) => b.ts - a.ts),
-    })).filter((g) => g.items.length > 0);
-  }, [sessions, query, bodyHits, searchExtras]);
+    const counts: Record<KindFilter, number> = {
+      all: matched.length,
+      chat: matched.filter((s) => s.kind === "chat").length,
+      task: matched.filter((s) => s.kind === "task").length,
+    };
+    const filtered = kind === "all" ? matched : matched.filter((s) => s.kind === kind);
+    return {
+      kindCounts: counts,
+      grouped: GROUP_ORDER.map((g) => ({
+        group: g,
+        // 대화·작업이 각각 API 순서로 합쳐지므로 그룹 안에서 최신순 재정렬
+        items: filtered.filter((s) => s.group === g).sort((a, b) => b.ts - a.ts),
+      })).filter((g) => g.items.length > 0),
+    };
+  }, [sessions, query, bodyHits, searchExtras, kind]);
+  const folderName = (id: string) => folders.find((f) => f.id === id)?.name ?? t("folders.folderBadge");
 
   const isEmpty = grouped.length === 0;
 
@@ -374,7 +434,6 @@ export default function HistoryPage() {
         <aside className="max-h-48 flex-shrink-0 overflow-y-auto border-b border-border p-4 md:max-h-none md:w-56 md:border-b-0 md:border-r">
           <FolderRail
             folders={folders}
-            tags={allTags}
             filter={filter}
             onFilter={setFilter}
             onCreate={createFolder}
@@ -385,25 +444,37 @@ export default function HistoryPage() {
       )}
       <div className="min-h-0 flex-1 overflow-y-auto p-6">
         <div className="mx-auto w-full max-w-6xl">
-        {/* 검색 + 전체 삭제 */}
-        <div className="mb-5 flex items-center gap-2">
-          <div className="flex flex-1 items-center gap-2 rounded-md border border-border-strong bg-surface-2 px-3">
-            <Search className="h-4 w-4 text-faint" />
+        {/* 검색 + 전체 보기·전체 삭제 */}
+        <div className="flex items-center gap-2">
+          <div className="flex h-10 flex-1 items-center gap-2 rounded-lg bg-surface px-3 shadow-[inset_0_0_0_1px_var(--border-strong)] focus-within:shadow-[inset_0_0_0_1px_var(--accent)]">
+            <Search className="h-4 w-4 flex-shrink-0 text-muted" aria-hidden="true" />
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t("searchPlaceholder")}
-              className="h-9 w-full bg-transparent text-sm text-fg outline-none placeholder:text-muted"
+              aria-label={t("searchPlaceholder")}
+              className="h-full w-full bg-transparent text-sm text-fg outline-none placeholder:text-muted"
             />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery("")}
+                aria-label={t("clearSearch")}
+                className="grid h-7 w-7 flex-shrink-0 place-items-center rounded-md text-muted hover:bg-surface-2 hover:text-fg"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
           </div>
           {isAdmin && (
             <button
               type="button"
               onClick={() => setViewAll((v) => !v)}
-              className={`flex h-9 flex-shrink-0 items-center gap-1.5 rounded-md border px-3 text-sm transition ${
+              aria-pressed={viewAll}
+              className={`flex h-10 flex-shrink-0 items-center gap-1.5 rounded-lg border px-3 text-sm transition ${
                 viewAll
                   ? "border-accent bg-accent-soft text-accent"
-                  : "border-border-strong bg-surface-2 text-muted hover:text-fg"
+                  : "border-border-strong bg-surface text-fg-2 hover:text-fg"
               }`}
             >
               <Users className="h-4 w-4" />
@@ -414,7 +485,7 @@ export default function HistoryPage() {
             <button
               type="button"
               onClick={() => void deleteAll()}
-              className="flex h-9 flex-shrink-0 items-center gap-1.5 rounded-md border border-border-strong bg-surface-2 px-3 text-sm text-muted transition hover:border-danger/40 hover:text-danger"
+              className="flex h-10 flex-shrink-0 items-center gap-1.5 rounded-lg border border-border-strong bg-surface px-3 text-sm text-fg-2 transition hover:border-danger/40 hover:text-danger"
             >
               <Trash2 className="h-4 w-4" />
               {t("deleteAllButton")}
@@ -422,109 +493,140 @@ export default function HistoryPage() {
           )}
         </div>
 
+        {/* 거르개 칩 — 종류(받은 목록 안에서) · 태그(서버 ?tag=) */}
+        {!loading && (
+          <div className="mb-4 mt-3.5 flex flex-wrap items-center gap-2">
+            <div role="group" aria-label={t("kind.label")} className="flex flex-wrap items-center gap-2">
+              {KIND_FILTERS.map((k) => (
+                <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)} className={chipCls(kind === k)}>
+                  {t(`kind.${k}`)}
+                  <span className={cn("font-mono text-xs tabular-nums", kind === k ? "opacity-70" : "text-muted")}>{kindCounts[k]}</span>
+                </button>
+              ))}
+            </div>
+            {canOrganize && allTags.length > 0 && (
+              <>
+                <span aria-hidden="true" className="mx-1 h-[18px] w-px bg-border" />
+                <div role="group" aria-label={t("folders.tags")} className="flex flex-wrap items-center gap-2">
+                  {allTags.map((tag) => (
+                    <button
+                      key={tag}
+                      type="button"
+                      aria-pressed={filter.tag === tag}
+                      onClick={() => setFilter({ ...filter, tag: filter.tag === tag ? undefined : tag })}
+                      className={chipCls(filter.tag === tag)}
+                    >
+                      <Hash className="h-3.5 w-3.5" aria-hidden="true" />
+                      {tag}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
         {loading ? (
           <div className="grid place-items-center py-24 text-center">
-            <Clock className="mb-3 h-8 w-8 animate-pulse text-faint" />
+            <Clock className="mb-3 h-8 w-8 animate-pulse text-muted" />
             <p className="text-sm text-muted">{t("loading")}</p>
           </div>
         ) : isEmpty ? (
           <div className="grid place-items-center py-24 text-center">
-            <Clock className="mb-3 h-8 w-8 text-faint" />
+            <Clock className="mb-3 h-8 w-8 text-muted" />
             <p className="text-sm font-medium text-fg-2">{t("emptyState.title")}</p>
             <p className="mt-1 text-sm text-muted">
-              {query ? t("emptyState.noResults") : t("emptyState.hint")}
+              {query || kind !== "all" ? t("emptyState.noResults") : t("emptyState.hint")}
             </p>
           </div>
         ) : (
-          <div className="space-y-6">
+          <div>
             {grouped.map((g) => (
-              <div key={g.group}>
-                <h2 className="mb-2 font-mono text-xs uppercase tracking-wide text-faint">
+              <section key={g.group} aria-labelledby={`history-group-${g.group}`}>
+                <h2 id={`history-group-${g.group}`} className="px-3 pb-1.5 pt-3.5 text-xs font-medium text-muted">
                   {t(`group.${g.group}`)}
                 </h2>
-                <div className="space-y-2">
-                  {g.items.map((s) => (
-                    <Card
-                      key={`${s.kind}-${s.id}`}
-                      onClick={() =>
-                        s.kind === "task"
-                          ? router.push(`/agent-tasks?task=${s.id}`)
-                          : void openSession(s.id, s.title)
-                      }
-                      className="group flex cursor-pointer items-start gap-3 p-4 transition hover:border-border-strong hover:shadow-2"
-                    >
-                      <div className="mt-0.5 grid h-8 w-8 flex-shrink-0 place-items-center rounded-md bg-surface-2 text-faint">
-                        {s.kind === "task" ? <Bot className="h-4 w-4" /> : <MessageSquare className="h-4 w-4" />}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <h3 className="truncate text-sm font-medium text-fg">
-                            {s.title}
-                          </h3>
-                          <span className="flex-shrink-0 font-mono text-xs text-faint">
-                            {s.time}
+                <ul>
+                  {g.items.map((s) => {
+                    const hit = s.kind === "chat" ? bodyHits[s.id] : null;
+                    return (
+                      <li
+                        key={`${s.kind}-${s.id}`}
+                        className={cn(
+                          "group relative flex items-center gap-3 rounded-lg px-3 py-3 transition hover:bg-surface-2",
+                          // 줄 사이 경계선은 아이콘 칸 다음(52px)부터 — 시안 .x-hr
+                          "[&+&]:before:absolute [&+&]:before:left-[52px] [&+&]:before:right-3 [&+&]:before:top-0 [&+&]:before:h-px [&+&]:before:bg-border [&+&]:before:content-['']",
+                        )}
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            s.kind === "task"
+                              ? router.push(`/agent-tasks?task=${s.id}`)
+                              : void openSession(s.id, s.title)
+                          }
+                          // 줄 전체를 누르는 자리로(stretched) — 오른쪽 동작 버튼은 그 위에 놓인다
+                          className="flex min-w-0 flex-1 items-center gap-3 text-left after:absolute after:inset-0 after:rounded-lg after:content-[''] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-accent"
+                        >
+                          <span className="grid h-7 w-7 flex-shrink-0 place-items-center rounded-lg bg-surface-2 text-fg-2">
+                            {s.kind === "task" ? <Bot className="h-[15px] w-[15px]" /> : <MessageSquare className="h-[15px] w-[15px]" />}
                           </span>
-                        </div>
-                        <p className="mt-0.5 truncate text-xs text-muted">
-                          {s.kind === "chat" && bodyHits[s.id] ? bodyHits[s.id] : s.preview}
-                        </p>
-                        <div className="mt-2 flex items-center gap-1.5">
-                          {s.kind === "task" && (
-                            <Badge tone={s.status === "failed" ? "danger" : "accent"}>
-                              {tChat("agentTask.title")}
-                            </Badge>
-                          )}
-                          <Badge tone="neutral">
-                            <span className="font-mono">{s.model}</span>
-                          </Badge>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-sm font-medium text-fg">{s.title}</span>
+                            <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[13px] text-muted">
+                              {hit ? (
+                                <span data-testid="history-snippet" className="truncate">{highlight(hit, query)}</span>
+                              ) : s.kind === "task" ? (
+                                <>
+                                  <StatusDot tone={TASK_TONE[s.status ?? ""] ?? "neutral"} />
+                                  <span className="truncate">{tChat("agentTask.title")} · {s.preview}</span>
+                                </>
+                              ) : (
+                                <span className="truncate">
+                                  {s.preview} · <span className="font-mono text-xs">{s.model}</span>
+                                </span>
+                              )}
+                            </span>
+                          </span>
+                        </button>
+                        <div className="relative flex flex-shrink-0 items-center gap-2 text-xs text-muted">
                           {s.kind === "chat" && s.folderId && (
-                            <Badge tone="neutral">
-                              <Folder className="mr-1 inline h-3 w-3" aria-hidden />
-                              {folders.find((f) => f.id === s.folderId)?.name ?? t("folders.folderBadge")}
-                            </Badge>
+                            <StatusBadge tone="outline" className="hidden sm:inline-flex" icon={<Folder className="h-3 w-3" />} label={folderName(s.folderId)} />
                           )}
                           {s.kind === "chat" && (s.tags ?? []).map((tag) => (
-                            <Badge key={tag} tone="neutral">
-                              <Tag className="mr-1 inline h-3 w-3" aria-hidden />
-                              {tag}
-                            </Badge>
+                            <StatusBadge key={tag} tone="outline" className="hidden lg:inline-flex" label={`#${tag}`} />
                           ))}
                           {/* 전체 보기에서 타 사용자 항목 구분 */}
                           {viewAll && s.ownerId && s.ownerId !== String(myUserId ?? "") && (
-                            <Badge tone="accent">{t("ownerBadge", { id: s.ownerId })}</Badge>
+                            <StatusBadge tone="accent" label={t("ownerBadge", { id: s.ownerId })} />
+                          )}
+                          <span className="hidden w-[72px] text-right font-mono tabular-nums sm:inline">{s.time}</span>
+                          {s.kind === "chat" && canOrganize && (
+                            <button
+                              type="button"
+                              aria-label={t("folders.organizeAria", { title: s.title })}
+                              onClick={() => setOrganizing(s)}
+                              className="grid h-8 w-8 flex-shrink-0 place-items-center rounded-md text-muted opacity-0 transition hover:bg-surface-3 hover:text-fg focus-visible:opacity-100 group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100"
+                            >
+                              <FolderInput className="h-4 w-4" />
+                            </button>
+                          )}
+                          {s.kind === "chat" && (
+                            <button
+                              type="button"
+                              aria-label={t("deleteAria")}
+                              onClick={() => void deleteSession(s)}
+                              className="grid h-8 w-8 flex-shrink-0 place-items-center rounded-md text-muted opacity-0 transition hover:bg-surface-3 hover:text-danger focus-visible:opacity-100 group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
                           )}
                         </div>
-                      </div>
-                      {s.kind === "chat" && canOrganize && (
-                        <button
-                          type="button"
-                          aria-label={t("folders.organizeAria", { title: s.title })}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setOrganizing(s);
-                          }}
-                          className="mt-0.5 grid h-8 w-8 flex-shrink-0 place-items-center rounded-md text-faint opacity-0 transition group-hover:opacity-100 focus-visible:opacity-100 hover:bg-surface-3 hover:text-fg"
-                        >
-                          <FolderInput className="h-4 w-4" />
-                        </button>
-                      )}
-                      {s.kind === "chat" && (
-                        <button
-                          type="button"
-                          aria-label={t("deleteAria")}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void deleteSession(s);
-                          }}
-                          className="mt-0.5 grid h-8 w-8 flex-shrink-0 place-items-center rounded-md text-faint opacity-0 transition group-hover:opacity-100 hover:bg-surface-3 hover:text-danger"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      )}
-                    </Card>
-                  ))}
-                </div>
-              </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
             ))}
           </div>
         )}

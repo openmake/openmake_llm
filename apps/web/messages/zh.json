@@ -268,7 +268,8 @@
       "roleAdmin": "管理员",
       "roleMember": "成员"
     },
-    "saveFailed": "无法保存更改的设置。"
+    "saveFailed": "无法保存更改的设置。",
+    "usageLink": "用量"
   },
   "apiAccess": {
     "title": "OpenMake API 密钥",
@@ -835,7 +836,15 @@
       "tagsLabel": "标签",
       "tagsPlaceholder": "例如：工作, 研究",
       "tagsHelp": "用逗号分隔。以小写保存，最多 8 个。",
-      "folderBadge": "文件夹"
+      "folderBadge": "文件夹",
+      "railFolders": "对话文件夹"
+    },
+    "clearSearch": "清除搜索",
+    "kind": {
+      "label": "类型",
+      "all": "全部",
+      "chat": "对话",
+      "task": "智能体任务"
     }
   },
   "chatSocket": {
@@ -1714,7 +1723,13 @@
       "activeUsers": "活跃用户",
       "todayRequests": "今日请求",
       "systemStatus": "系统状态",
-      "viewSystem": "查看状态"
+      "viewSystem": "查看状态",
+      "activeSub": "活跃 {count} 人",
+      "ttftP95": "首个 token p95",
+      "secondsValue": "{value} 秒",
+      "errorRate": "聊天错误率",
+      "windowDays": "最近 {days} 天",
+      "belowTarget": "未达目标"
     },
     "col": {
       "id": "ID",
@@ -1732,6 +1747,13 @@
       "denied": "需要管理员权限",
       "deniedDescription": "只有管理员账号可以查看此页面。",
       "home": "返回聊天"
+    },
+    "charts": {
+      "dailyMessages": "每日消息",
+      "modelShare": "按模型的回复",
+      "lastDays": "最近 {days} 天",
+      "total": "合计 {count}",
+      "dailyAria": "最近 {days} 天每日消息柱状图，合计 {total}"
     }
   },
   "adminAnalytics": {
@@ -2616,7 +2638,8 @@
     "itemMissing": "找不到此项目。",
     "noMatches": "没有符合搜索条件的项目。",
     "pluginCatalog": "插件目录",
-    "createSkill": "创建技能"
+    "createSkill": "创建技能",
+    "description": "安装和管理插件、技能与 MCP 服务器。"
   },
   "extensions": {
     "title": "扩展管理",
@@ -2771,7 +2794,8 @@
       "requiredHint": "组织要求安装 — 无法删除",
       "defaultOnHint": "由组织自动安装 — 删除后不会再次安装",
       "removeLocked": "组织要求的扩展无法删除"
-    }
+    },
+    "rowMenuAria": "{name} 的更多操作"
   },
   "install": {
     "title": "安装",

@@ -29,7 +29,8 @@ interface Server {
 
 async function mount(server: Server) {
   const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/settings?tab=model' });
-  Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true });
+  // `self` — 설정 왼쪽의 사용량 링크(next/link)가 읽는다(install-harness 와 같은 전역)
+  Object.assign(globalThis, { window: dom.window, self: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true });
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input, init) => {
     const url = new URL(String(input), 'http://localhost');
