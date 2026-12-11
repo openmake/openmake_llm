@@ -4178,7 +4178,8 @@
     "dismiss": "关闭通知",
     "region": "通知",
     "undo": "撤销",
-    "chatDeleted": "已删除对话。"
+    "chatDeleted": "已删除对话。",
+    "networkFailure": "无法连接到服务器。请检查网络连接后重试。"
   },
   "commandPalette": {
     "title": "命令面板",

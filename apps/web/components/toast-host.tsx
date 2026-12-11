@@ -5,7 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { CircleAlert, CircleCheck } from "lucide-react";
 import { ToastViewport, useToast } from "@astryxdesign/core/Toast";
 import { InternationalizationProvider } from "@astryxdesign/core/i18n";
-import { connectToastHost, type ToastRequest } from "@/lib/toast";
+import { connectToastHost, localizeNetworkFailure, type ToastRequest } from "@/lib/toast";
 import { TOAST_ACTION_HIDE_MS, TOAST_MOBILE_BOTTOM_INSET_PX, TOAST_INSET_PX, TOAST_MAX_VISIBLE } from "@/lib/constants/workspace-shell";
 import { cn } from "@/lib/utils";
 
@@ -24,9 +24,12 @@ function readDesktop(): boolean {
 /** `notify()` 를 받아 Astryx 토스트로 띄운다 — ToastViewport 안에 있어야 useToast 가 그 뷰포트를 쓴다 */
 function ToastBridge() {
   const showToast = useToast();
+  // 서버에 닿지 못한 요청의 브라우저 원문("Failed to fetch" 등)은 화면 언어의 안내로 — 모든 토스트가 여기를 지난다
+  const networkFailure = useTranslations("toast")("networkFailure");
   useEffect(
     () =>
-      connectToastHost((request: ToastRequest) => {
+      connectToastHost((received: ToastRequest) => {
+        const request = localizeNetworkFailure(received, networkFailure);
         const tone = request.tone ?? "info";
         let dismiss = () => {};
         const action = request.action;
@@ -63,7 +66,7 @@ function ToastBridge() {
           ) : undefined,
         });
       }),
-    [showToast],
+    [showToast, networkFailure],
   );
   return null;
 }

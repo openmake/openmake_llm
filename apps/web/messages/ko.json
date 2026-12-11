@@ -4178,7 +4178,8 @@
     "dismiss": "알림 닫기",
     "region": "알림",
     "undo": "되돌리기",
-    "chatDeleted": "대화를 삭제했습니다."
+    "chatDeleted": "대화를 삭제했습니다.",
+    "networkFailure": "서버에 연결하지 못했습니다. 네트워크를 확인한 뒤 다시 시도해 주세요."
   },
   "commandPalette": {
     "title": "명령 팔레트",
