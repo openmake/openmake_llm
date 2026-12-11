@@ -2,7 +2,7 @@
  * 로그인한 뒤 돌아가기 — 어디로 돌아갈 수 있는지(lib/login-return), 로그인이 풀린 화면이 자기 자리를 알리는지(ApiClient),
  * 로그인 화면과 설치 화면이 그 값을 쓰는지.
  */
-import { ADDRESS, PLAN_ID, mount, ok } from './install-harness';
+import { ADDRESS, PLAN_ID, fail, mount, ok, type View } from './install-harness';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import React, { act } from 'react';
@@ -85,7 +85,12 @@ test('로그인하면 온 화면으로 돌아간다(받지 않는 값이면 처�
     const router = { push: (h: string) => nav.push(h), replace: (h: string) => nav.push(h), refresh() {}, back() {}, forward() {}, prefetch() {} };
     const v = await mount(
       <AppRouterContext.Provider value={router as never}><LoginPage /></AppRouterContext.Provider>,
-      { 'GET /api/setup/status': () => ok({ setupNeeded: false }), 'POST /api/auth/login': () => ok({}), 'GET /api/auth/me': () => ok({ user: null }) },
+      {
+        'GET /api/setup/status': () => ok({ setupNeeded: false }),
+        'GET /api/auth/providers': () => ok({ providers: [] }),
+        'POST /api/auth/login': () => ok({}),
+        'GET /api/auth/me': () => ok({ user: null }),
+      },
       { url: `http://localhost/login?next=${encodeURIComponent(next)}` },
     );
     try {
@@ -97,5 +102,83 @@ test('로그인하면 온 화면으로 돌아간다(받지 않는 값이면 처�
     } finally {
       await v.cleanup();
     }
+  }
+});
+
+function mountLogin(providers: () => Response | Promise<Response>, search = '') {
+  const router = { push() {}, replace() {}, refresh() {}, back() {}, forward() {}, prefetch() {}, bfcacheId: 'login' };
+  return mount(
+    <AppRouterContext.Provider value={router}><LoginPage /></AppRouterContext.Provider>,
+    { 'GET /api/setup/status': () => ok({ setupNeeded: false }), 'GET /api/auth/providers': providers },
+    { url: `http://localhost/login${search}` },
+  );
+}
+
+function oauthLinks(view: View) {
+  return [...view.window.document.querySelectorAll<HTMLAnchorElement>('a[href^="/api/auth/login/"]')]
+    .map(link => [link.textContent?.trim(), link.getAttribute('href')]);
+}
+
+function assertPasswordLoginWithoutOAuth(view: View) {
+  assert.deepEqual(oauthLinks(view), []);
+  assert.equal(view.byText('span', ko.auth.login.or), undefined);
+  assert.ok(view.window.document.querySelector('form input[type="email"]'));
+  assert.ok(view.window.document.querySelector('form input[type="password"]'));
+  assert.equal(view.button(ko.auth.login.submit).disabled, false);
+}
+
+test('설정된 Google과 Kakao만 표시하고 SSO 쿼리를 유지한다', async () => {
+  const view = await mountLogin(() => ok({ providers: ['google', 'kakao'] }), '?client=bench');
+  try {
+    assert.deepEqual(oauthLinks(view), [
+      ['Google', '/api/auth/login/google?client=bench'],
+      ['Kakao', '/api/auth/login/kakao?client=bench'],
+    ]);
+    assert.ok(view.byText('span', ko.auth.login.or));
+  } finally {
+    await view.cleanup();
+  }
+});
+
+test('제공자 목록을 기다리는 동안에도 이메일로 로그인할 수 있다', async () => {
+  const { promise, resolve } = Promise.withResolvers<Response>();
+  const view = await mountLogin(() => promise);
+  try {
+    assertPasswordLoginWithoutOAuth(view);
+    resolve(ok({ providers: ['google'] }));
+    await view.until(() => oauthLinks(view).length === 1, 'Google 로그인 표시');
+    assert.deepEqual(oauthLinks(view), [['Google', '/api/auth/login/google']]);
+  } finally {
+    resolve(ok({ providers: [] }));
+    await view.cleanup();
+  }
+});
+
+test('제공자 조회 실패 시 이메일 로그인과 게스트 진입을 유지한다', async () => {
+  const view = await mountLogin(() => fail(503, 'SERVICE_UNAVAILABLE', '목록을 불러올 수 없습니다'));
+  try {
+    assert.ok(view.calls.some(call => call.method === 'GET' && call.path === '/api/auth/providers'));
+    assertPasswordLoginWithoutOAuth(view);
+    assert.equal(view.button(ko.auth.login.continueAsGuest).disabled, false);
+  } finally {
+    await view.cleanup();
+  }
+});
+
+test('설정된 제공자가 0개면 OAuth 구분선을 숨긴다', async () => {
+  const view = await mountLogin(() => ok({ providers: [] }));
+  try {
+    assertPasswordLoginWithoutOAuth(view);
+  } finally {
+    await view.cleanup();
+  }
+});
+
+test('알 수 없는 제공자 ID와 중복 ID를 무시한다', async () => {
+  const view = await mountLogin(() => ok({ providers: ['unknown', 'github', 'constructor', 'github'] }));
+  try {
+    assert.deepEqual(oauthLinks(view), [['GitHub', '/api/auth/login/github']]);
+  } finally {
+    await view.cleanup();
   }
 });

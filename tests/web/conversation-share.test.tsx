@@ -271,7 +271,8 @@ test('로그인 화면 — OAuth 버튼을 누르면 next 의 공유 경로를 �
   for (const [search, expected] of [[`?next=${encodeURIComponent(SHARE_PATH)}`, SHARE_PATH], [`?client=bench&next=${encodeURIComponent(SHARE_PATH)}`, null]] as const) {
     const s = setup(`http://localhost/login${search}`);
     try {
-      s.setHandler(() => ok({ setupNeeded: false }));
+      // 로그인 화면은 /api/auth/providers 가 알려 준 방식의 버튼만 그린다.
+      s.setHandler((c) => (c.path === '/api/auth/providers' ? ok({ providers: ['google'] }) : ok({ setupNeeded: false })));
       document.addEventListener('click', (e) => e.preventDefault()); // jsdom 은 링크 이동을 구현하지 않는다
       await s.render(<LoginPage />);
       await s.flush();

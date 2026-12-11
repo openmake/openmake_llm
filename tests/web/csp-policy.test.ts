@@ -17,7 +17,6 @@ import {
   CSP_NONCE_BYTES,
   CSP_REPORTING,
   CSP_SOURCE,
-  GA_CONNECT_SOURCES,
   reportingEndpointsHeader,
 } from '../../apps/web/lib/csp-policy';
 import { wsBaseUrlFor, type WsUrlSettings } from '../../apps/web/lib/ws-url';
@@ -47,7 +46,7 @@ test('script-src: nonce + strict-dynamic, unsafe-inline 없음, unsafe-eval 은 
   for (const sources of [prod, dev]) assert.equal(sources.includes(CSP_SOURCE.UNSAFE_INLINE), false);
 });
 
-test('정책 전문: 지시어 순서·출처가 출발점 그대로이고 보고 지시어가 있다(report-sample 없음)', () => {
+test('정책 전문: GA 연결은 관찰한 DoubleClick 호스트까지 허용하고 보고 지시어를 유지한다', () => {
   const policy = buildCspPolicy({ nonce: 'N', isDev: false, wsSources: ['wss://chat.example.test'] });
   assert.equal(policy, [
     "default-src 'self'",
@@ -55,7 +54,7 @@ test('정책 전문: 지시어 순서·출처가 출발점 그대로이고 보�
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob: https:",
     "font-src 'self' data:",
-    `connect-src 'self' wss://chat.example.test ${GA_CONNECT_SOURCES.join(' ')}`,
+    "connect-src 'self' wss://chat.example.test https://www.googletagmanager.com https://*.google-analytics.com https://*.google.com https://stats.g.doubleclick.net",
     "media-src 'self' blob: data:",
     "frame-src 'self'",
     "worker-src 'self' blob:",

@@ -219,13 +219,14 @@ describe('CspReportAggregator', () => {
             ],
             omittedKeys: 0, overflow: 0, dropped: 2, malformed: 1,
         });
-        // 주기가 비면 요약을 남기지 않고, 이미 본 키는 다음 주기에도 새 줄 없이 센다
+        // 빈 주기는 조용히 지나가고, 다음 주기의 첫 위반은 다시 개별 기록한다.
         agg.flush();
         expect(lines).toHaveLength(3);
         agg.ingest({ violations: [violation()], dropped: 0, malformed: false });
         agg.flush();
-        expect(lines).toHaveLength(4);
-        expect(parse(lines[3], CSP_REPORT_AGGREGATION.SUMMARY_EVENT).entries).toEqual([
+        expect(lines).toHaveLength(5);
+        expect(parse(lines[3], CSP_REPORT_AGGREGATION.NEW_KEY_EVENT)).toEqual(violation());
+        expect(parse(lines[4], CSP_REPORT_AGGREGATION.SUMMARY_EVENT).entries).toEqual([
             { directive: 'script-src-elem', blocked: 'inline', document: '/settings', disposition: 'report', count: 1 },
         ]);
         agg.stop();
@@ -251,6 +252,24 @@ describe('CspReportAggregator', () => {
         jest.advanceTimersByTime(60_000);
         expect(lines).toHaveLength(2);
         expect(parse(lines[1], CSP_REPORT_AGGREGATION.SUMMARY_EVENT).reports).toBe(2);
+        agg.stop();
+    });
+
+    it('포화로 누락된 키도 다음 주기에는 개별 집계한다', () => {
+        jest.useFakeTimers();
+        const { agg, lines } = make({ maxKeys: 1 });
+        const next = violation({ document: '/login' });
+        agg.ingest({ violations: [violation(), next], dropped: 0, malformed: false });
+        jest.advanceTimersByTime(60_000);
+        expect(parse(lines[1], CSP_REPORT_AGGREGATION.SUMMARY_EVENT).overflow).toBe(1);
+
+        agg.ingest({ violations: [next, next], dropped: 0, malformed: false });
+        jest.advanceTimersByTime(60_000);
+        expect(lines).toHaveLength(4);
+        expect(parse(lines[2], CSP_REPORT_AGGREGATION.NEW_KEY_EVENT)).toEqual(next);
+        expect(parse(lines[3], CSP_REPORT_AGGREGATION.SUMMARY_EVENT)).toMatchObject({
+            keys: 1, reports: 2, overflow: 0, entries: [{ document: next.document, count: 2 }],
+        });
         agg.stop();
     });
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { X, Loader2, MessageSquare } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { ApiSuccess } from "@openmake/shared-types";
@@ -71,28 +71,26 @@ export function ArtifactDetailModal({
   }, [target.sessionId, target.artifactId]);
 
   // 선택 버전 본문 로드
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (selected == null) return;
-    let alive = true;
+    const controller = new AbortController();
     setLoading(true);
     (async () => {
       try {
-        const res = await ApiClient.get<ApiSuccess<VersionDetail>>(`${base}/v/${selected}`);
+        const res = await ApiClient.get<ApiSuccess<VersionDetail>>(`${base}/v/${selected}`, { signal: controller.signal });
+        if (controller.signal.aborted) return;
         const d = res.data;
-        if (alive && d) {
+        if (d) {
           setArtifact({ id: target.artifactId, kind: d.kind, title: d.title, lang: d.language, content: d.content });
         }
       } catch {
         /* 무시 */
       } finally {
-        if (alive) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     })();
-    return () => {
-      alive = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected]);
+    return () => controller.abort();
+  }, [base, selected, target.artifactId]);
 
   const trapRef = useFocusTrap<HTMLDivElement>(true, onCloseAction);
   return (
