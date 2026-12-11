@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from "next-intl";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { PageHeader, PageBody, Card, Badge } from "@/components/ui/primitives";
 import { ApiClient, ApiError } from "@/lib/api-client";
+import { notify } from "@/lib/toast";
 import { ArtifactShareModal } from "@/components/chat/artifact-share-modal";
 import { ArtifactDetailModal } from "@/components/chat/artifact-detail-modal";
 
@@ -74,7 +75,7 @@ export default function ArtifactsGalleryPage() {
       const res = await ApiClient.get<ApiSuccess<{ url: string }>>(`/api/artifacts/pub/${it.publicationId}/open`);
       window.open(res.data.url, "_blank", "noopener");
     } catch (e) {
-      alert(e instanceof ApiError ? e.message : t("viewerOpenFailed"));
+      notify({ tone: "error", message: t("viewerOpenFailed"), detail: e instanceof ApiError ? e.message : undefined });
     }
   };
 

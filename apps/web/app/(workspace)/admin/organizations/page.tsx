@@ -15,6 +15,7 @@ import NextLink from "next/link";
 import { Link } from "@astryxdesign/core/Link";
 import type { ApiSuccess, OrgRole } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
+import { notify } from "@/lib/toast";
 
 interface Org { id: string; name: string; slug: string; monthly_token_budget: string | number | null; monthly_cost_budget_micros?: string | number | null; created_at: string }
 interface Member { org_id: string; user_id: string; role: OrgRole; created_at: string }
@@ -70,7 +71,7 @@ function PolicyEditor({ orgId, policies, onChanged }: { orgId: string; policies:
       await ApiClient.put(`/api/admin/organizations/${orgId}/policies/${key}`, { value });
       onChanged();
     } catch (e) {
-      alert(t("policySaveFailed", { error: e instanceof Error ? e.message : String(e) }));
+      notify({ tone: "error", message: t("policySaveFailed", { error: e instanceof Error ? e.message : String(e) }) });
     } finally {
       setBusy(null);
     }
@@ -82,7 +83,7 @@ function PolicyEditor({ orgId, policies, onChanged }: { orgId: string; policies:
       await ApiClient.put(`/api/admin/organizations/${orgId}/policies/${BROWSER_SITE_POLICY_SETTING_KEY}`, { value: JSON.parse(json) });
       onChanged();
     } catch (e) {
-      alert(t("policySaveFailed", { error: e instanceof Error ? e.message : String(e) }));
+      notify({ tone: "error", message: t("policySaveFailed", { error: e instanceof Error ? e.message : String(e) }) });
     } finally {
       setBusy(null);
     }
@@ -90,7 +91,7 @@ function PolicyEditor({ orgId, policies, onChanged }: { orgId: string; policies:
   async function reset(key: string) {
     setBusy(key);
     try { await ApiClient.del(`/api/admin/organizations/${orgId}/policies/${key}`); onChanged(); }
-    catch (e) { alert(t("policySaveFailed", { error: e instanceof Error ? e.message : String(e) })); }
+    catch (e) { notify({ tone: "error", message: t("policySaveFailed", { error: e instanceof Error ? e.message : String(e) }) }); }
     finally { setBusy(null); }
   }
 

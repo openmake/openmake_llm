@@ -13,6 +13,7 @@ import { useTranslations } from "next-intl";
 import { Bot, Check, X } from "lucide-react";
 import { Button, Badge, Card } from "@/components/ui/primitives";
 import { ApiClient } from "@/lib/api-client";
+import { notify } from "@/lib/toast";
 import { formatExtensionOrigin } from "@/lib/extension-origin";
 import type { ApiSuccess } from "@openmake/shared-types";
 
@@ -51,7 +52,7 @@ export function CustomAgentDrafts({ onRefreshAction, targetId }: { onRefreshActi
       await loadDrafts();
       onRefreshAction?.();
     } catch (err) {
-      alert(t("approveFailed", { error: err instanceof Error ? err.message : t("genericError") }));
+      notify({ tone: "error", message: t("approveFailed", { error: err instanceof Error ? err.message : t("genericError") }) });
     }
   }
 
@@ -62,7 +63,7 @@ export function CustomAgentDrafts({ onRefreshAction, targetId }: { onRefreshActi
       await loadDrafts();
       onRefreshAction?.();
     } catch (err) {
-      alert(t("rejectFailed", { error: err instanceof Error ? err.message : t("genericError") }));
+      notify({ tone: "error", message: t("rejectFailed", { error: err instanceof Error ? err.message : t("genericError") }) });
     }
   }
 
