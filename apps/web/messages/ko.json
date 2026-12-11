@@ -306,7 +306,7 @@
     "dropToAttach": "여기에 파일을 놓아 첨부",
     "modeHeading": "모드",
     "modeSelect": "모드 선택",
-    "toolsButton": "도구",
+    "toolsButton": "모드",
     "toggleOff": "{label} 끄기",
     "removeAttachment": "{name} 첨부 제거",
     "attachTruncated": "{name} (길이 초과로 일부만 첨부)",
@@ -383,7 +383,15 @@
       "remove": "대기열에서 빼기",
       "add": "대기열에 추가",
       "full": "대기열이 가득 찼습니다(최대 {max}개)"
-    }
+    },
+    "modeHint": {
+      "thinking": "답하기 전에 단계별로 생각해요",
+      "agent": "여러 단계 작업을 맡겨요 · 승인 방식 선택",
+      "debate": "여러 모델이 의견을 나눠요",
+      "report": "여러 출처를 읽고 보고서로 정리해요"
+    },
+    "interceptHeading": "이 대화를 가로채는 모드",
+    "modelChipLabel": "모델: {model} — 기본 모델 바꾸기"
   },
   "chat": {
     "approvals": {

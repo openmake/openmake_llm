@@ -306,7 +306,7 @@
     "dropToAttach": "将文件拖放到此处以添加",
     "modeHeading": "模式",
     "modeSelect": "选择模式",
-    "toolsButton": "工具",
+    "toolsButton": "模式",
     "toggleOff": "关闭{label}",
     "removeAttachment": "移除{name}",
     "attachTruncated": "{name}（超出长度，仅部分添加）",
@@ -383,7 +383,15 @@
       "remove": "从队列中移除",
       "add": "加入队列",
       "full": "队列已满(最多 {max} 条)"
-    }
+    },
+    "modeHint": {
+      "thinking": "回答前逐步思考",
+      "agent": "委托多步骤任务 · 选择审批方式",
+      "debate": "多个模型交换意见",
+      "report": "阅读多个来源并整理成报告"
+    },
+    "interceptHeading": "接管此对话的模式",
+    "modelChipLabel": "模型：{model} — 更改默认模型"
   },
   "chat": {
     "approvals": {

@@ -306,7 +306,7 @@
     "dropToAttach": "ここにファイルをドロップして添付",
     "modeHeading": "モード",
     "modeSelect": "モードを選択",
-    "toolsButton": "ツール",
+    "toolsButton": "モード",
     "toggleOff": "{label}をオフにする",
     "removeAttachment": "{name}を削除",
     "attachTruncated": "{name}（サイズ超過のため一部のみ添付）",
@@ -383,7 +383,15 @@
       "remove": "キューから外す",
       "add": "キューに追加",
       "full": "キューがいっぱいです(最大{max}件)"
-    }
+    },
+    "modeHint": {
+      "thinking": "回答する前に段階的に考えます",
+      "agent": "複数ステップの作業を任せます · 承認方法を選択",
+      "debate": "複数のモデルが意見を交わします",
+      "report": "多くの情報源を読んでレポートにまとめます"
+    },
+    "interceptHeading": "この会話を引き継ぐモード",
+    "modelChipLabel": "モデル: {model} — 既定のモデルを変更"
   },
   "chat": {
     "approvals": {

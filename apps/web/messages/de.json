@@ -306,7 +306,7 @@
     "dropToAttach": "Dateien hier ablegen, um sie anzuhängen",
     "modeHeading": "Modi",
     "modeSelect": "Modus auswählen",
-    "toolsButton": "Tools",
+    "toolsButton": "Modi",
     "toggleOff": "{label} ausschalten",
     "removeAttachment": "{name} entfernen",
     "attachTruncated": "{name} (teilweise angehängt, Länge überschritten)",
@@ -383,7 +383,15 @@
       "remove": "Aus der Warteschlange entfernen",
       "add": "Zur Warteschlange hinzufügen",
       "full": "Warteschlange ist voll (max. {max})"
-    }
+    },
+    "modeHint": {
+      "thinking": "Denkt vor der Antwort Schritt für Schritt nach",
+      "agent": "Mehrstufige Aufgaben abgeben · Freigabeart wählen",
+      "debate": "Mehrere Modelle tauschen Standpunkte aus",
+      "report": "Liest viele Quellen und fasst sie in einem Bericht zusammen"
+    },
+    "interceptHeading": "Modi, die diesen Chat übernehmen",
+    "modelChipLabel": "Modell: {model} — Standardmodell ändern"
   },
   "chat": {
     "approvals": {

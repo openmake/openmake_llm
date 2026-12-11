@@ -306,7 +306,7 @@
     "dropToAttach": "Drop files here to attach",
     "modeHeading": "Modes",
     "modeSelect": "Select mode",
-    "toolsButton": "Tools",
+    "toolsButton": "Modes",
     "toggleOff": "Turn off {label}",
     "removeAttachment": "Remove {name}",
     "attachTruncated": "{name} (partially attached, length exceeded)",
@@ -383,7 +383,15 @@
       "remove": "Remove from queue",
       "add": "Add to queue",
       "full": "Queue is full (max {max})"
-    }
+    },
+    "modeHint": {
+      "thinking": "Thinks step by step before answering",
+      "agent": "Hand off multi-step work · choose how approvals work",
+      "debate": "Several models trade views",
+      "report": "Reads many sources and writes up a report"
+    },
+    "interceptHeading": "Modes that take over this chat",
+    "modelChipLabel": "Model: {model} — change default model"
   },
   "chat": {
     "approvals": {

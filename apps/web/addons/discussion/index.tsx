@@ -47,6 +47,7 @@ export const discussionAddon: WebAddon = {
   chatMode: {
     Icon: MessagesSquare,
     labelKey: "toggle.discussion",
+    descriptionKey: "modeHint.debate",
     toggleOrder: 10,
     analyticsName: "discussion",
     toProgress: (p): DiscussionProgressInfo => ({
