@@ -1606,7 +1606,13 @@
       "activeUsers": "アクティブユーザー",
       "todayRequests": "本日のリクエスト",
       "systemStatus": "システム状態",
-      "viewSystem": "状態を表示"
+      "viewSystem": "状態を表示",
+      "activeSub": "アクティブ {count}人",
+      "ttftP95": "最初のトークン p95",
+      "secondsValue": "{value}秒",
+      "errorRate": "チャットのエラー率",
+      "windowDays": "直近 {days}日",
+      "belowTarget": "目標未達"
     },
     "col": {
       "id": "ID",
@@ -1624,6 +1630,13 @@
       "denied": "管理者権限が必要です",
       "deniedDescription": "このページは管理者アカウントのみ閲覧できます。",
       "home": "チャットに戻る"
+    },
+    "charts": {
+      "dailyMessages": "日別メッセージ",
+      "modelShare": "モデル別の応答",
+      "lastDays": "直近 {days}日",
+      "total": "合計 {count}",
+      "dailyAria": "直近 {days}日の日別メッセージ棒グラフ、合計 {total}"
     }
   },
   "adminAnalytics": {

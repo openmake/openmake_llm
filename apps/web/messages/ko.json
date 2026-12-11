@@ -1606,7 +1606,13 @@
       "activeUsers": "활성 사용자",
       "todayRequests": "오늘 요청",
       "systemStatus": "시스템 상태",
-      "viewSystem": "상태 보기"
+      "viewSystem": "상태 보기",
+      "activeSub": "활성 {count}명",
+      "ttftP95": "첫 토큰 p95",
+      "secondsValue": "{value}초",
+      "errorRate": "채팅 오류율",
+      "windowDays": "최근 {days}일",
+      "belowTarget": "목표 미달"
     },
     "col": {
       "id": "ID",
@@ -1624,6 +1630,13 @@
       "denied": "관리자 권한이 필요합니다",
       "deniedDescription": "이 페이지는 관리자 계정만 볼 수 있습니다.",
       "home": "채팅으로 돌아가기"
+    },
+    "charts": {
+      "dailyMessages": "일별 메시지",
+      "modelShare": "모델별 응답",
+      "lastDays": "최근 {days}일",
+      "total": "합계 {count}",
+      "dailyAria": "최근 {days}일 일별 메시지 막대 그래프, 합계 {total}"
     }
   },
   "adminAnalytics": {

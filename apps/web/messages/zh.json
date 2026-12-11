@@ -1606,7 +1606,13 @@
       "activeUsers": "活跃用户",
       "todayRequests": "今日请求",
       "systemStatus": "系统状态",
-      "viewSystem": "查看状态"
+      "viewSystem": "查看状态",
+      "activeSub": "活跃 {count} 人",
+      "ttftP95": "首个 token p95",
+      "secondsValue": "{value} 秒",
+      "errorRate": "聊天错误率",
+      "windowDays": "最近 {days} 天",
+      "belowTarget": "未达目标"
     },
     "col": {
       "id": "ID",
@@ -1624,6 +1630,13 @@
       "denied": "需要管理员权限",
       "deniedDescription": "只有管理员账号可以查看此页面。",
       "home": "返回聊天"
+    },
+    "charts": {
+      "dailyMessages": "每日消息",
+      "modelShare": "按模型的回复",
+      "lastDays": "最近 {days} 天",
+      "total": "合计 {count}",
+      "dailyAria": "最近 {days} 天每日消息柱状图，合计 {total}"
     }
   },
   "adminAnalytics": {

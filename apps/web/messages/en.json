@@ -1606,7 +1606,13 @@
       "activeUsers": "Active users",
       "todayRequests": "Today's Requests",
       "systemStatus": "System Status",
-      "viewSystem": "View status"
+      "viewSystem": "View status",
+      "activeSub": "{count} active",
+      "ttftP95": "First token p95",
+      "secondsValue": "{value}s",
+      "errorRate": "Chat error rate",
+      "windowDays": "Last {days} days",
+      "belowTarget": "Below target"
     },
     "col": {
       "id": "ID",
@@ -1624,6 +1630,13 @@
       "denied": "Admin access required",
       "deniedDescription": "Only administrator accounts can view this page.",
       "home": "Back to chat"
+    },
+    "charts": {
+      "dailyMessages": "Daily messages",
+      "modelShare": "Responses by model",
+      "lastDays": "Last {days} days",
+      "total": "Total {count}",
+      "dailyAria": "Bar chart of daily messages over the last {days} days, total {total}"
     }
   },
   "adminAnalytics": {
