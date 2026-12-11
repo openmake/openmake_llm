@@ -35,7 +35,7 @@ test('아래 줄 — 좁은 폭에서 줄바꿈하지 않고, 켠 모드 칩만 
     const mode = modeButton(h);
     const left = mode.parentElement!;
     const row = left.parentElement!;
-    assert.equal(row, h.textarea().nextElementSibling, '입력칸 바로 아래 줄');
+    assert.ok(row === h.textarea().nextElementSibling, '입력칸 바로 아래 줄');
 
     const leftClass = classes(left);
     assert.ok(!leftClass.has('flex-wrap'), '왼쪽 묶음이 무조건 줄바꿈하면 좁은 폭에서 칩이 둘째 줄로 접힌다');
@@ -46,7 +46,7 @@ test('아래 줄 — 좁은 폭에서 줄바꿈하지 않고, 켠 모드 칩만 
     assert.ok(chip, '켠 Thinking 칩');
     const area = chip.closest('[data-composer-chips]');
     assert.ok(area, '켠 모드 칩은 칩 영역 안');
-    assert.equal(area.parentElement, left, '칩 영역은 +·모드와 같은 왼쪽 묶음 안');
+    assert.ok(area.parentElement === left, '칩 영역은 +·모드와 같은 왼쪽 묶음 안');
     const areaClass = classes(area);
     for (const c of ['flex', 'min-w-0', 'overflow-x-auto', 'sm:contents']) assert.ok(areaClass.has(c), `칩 영역 ${c}`);
     assert.ok(!areaClass.has('flex-wrap'), '칩 영역도 줄바꿈하지 않는다');
@@ -80,6 +80,33 @@ test('아래 줄 — 좁은 폭에서 모드는 아이콘만, 켠 모드 칩은 
     assert.ok(chipLabel, '칩 이름은 따로 감싼다');
     assert.ok(classes(chipLabel).has('max-sm:sr-only'), '좁은 폭에서 칩 이름은 sr-only(숨기지 않는다 — 화면낭독기용)');
     assert.equal(chip.textContent, ko.composer.toggle.thinking, '칩의 접근 가능한 이름은 그대로');
+  });
+  resetModes(true);
+});
+
+test('아래 줄 — 칩 영역 안 sr-only 이름은 자기 칩을 기준 블록으로 둔다(가로로 밀 때 함께 움직이고 잘린다)', async () => {
+  // sr-only 는 position:absolute 다. 칩이 positioned 가 아니면 기준 블록이 칩 영역(스크롤 상자) 밖의 컴포저 상자가 되어
+  // 칩 영역을 밀어도 이름이 제자리에 남고 스크롤 상자에 잘리지 않는다(실측: 46px 민 뒤 이름이 칩 밖 — 보고서 검토 의견 1).
+  resetModes(true);
+  await withComposer(async (h) => {
+    // 에이전트도 켠다 — 메뉴의 스위치로(모드 메뉴 시험과 같은 길)
+    await h.view.click(modeButton(h));
+    const agentSwitch = [...doc(h).querySelectorAll<HTMLButtonElement>('[role="switch"]')].find((b) => b.textContent === ko.composer.toggle.agent)!;
+    await h.view.click(agentSwitch);
+    await h.view.press(agentSwitch, 'Escape');
+    const hiddenNames = () => [...doc(h).querySelectorAll('[data-composer-chips] .max-sm\\:sr-only')];
+    await h.view.until(() => hiddenNames().length >= 2, '켠 모드 칩 둘(Thinking·에이전트)의 이름');
+    const area = doc(h).querySelector('[data-composer-chips]')!;
+    const hidden = hiddenNames();
+    const POSITIONED = ['relative', 'absolute', 'fixed', 'sticky'];
+    for (const label of hidden) {
+      let cb: Element | null = label.parentElement;
+      while (cb && cb !== area && !POSITIONED.some((p) => classes(cb).has(p))) cb = cb.parentElement;
+      const chip = label.closest('button');
+      assert.ok(chip && area.contains(chip), '이름은 칩 영역 안 칩 단추 안');
+      // DOM 노드끼리 assert.equal 하면 실패 메시지가 JSDOM 객체 전체를 펼쳐 수십 초 멈춘다 — 불리언으로 본다
+      assert.ok(cb === chip, `"${label.textContent}" 의 기준 블록은 자기 칩(relative)이어야 한다 — 지금은 ${cb === area ? '칩 영역 밖(바깥 컴포저 상자)' : cb?.tagName}`);
+    }
   });
   resetModes(true);
 });

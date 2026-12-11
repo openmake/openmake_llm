@@ -1095,14 +1095,16 @@ export function Composer() {
                 칩이 바깥 줄의 줄바꿈에 그대로 참여한다(종전 배치). +·모드 메뉴가 잘리지 않도록 그 둘은 이 밖에 둔다. */}
             <div data-composer-chips className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none] sm:contents">
               {/* 켠 모드 칩 — 누르면 끈다. 가로채기 모드 칩은 앰버색(도구·아티팩트를 무시한다는 신호).
-                  좁은 폭에서는 아이콘+× 만(시안 모바일) — 이름은 화면낭독기용으로 남는다. */}
+                  좁은 폭에서는 아이콘+× 만(시안 모바일) — 이름은 화면낭독기용으로 남는다.
+                  ⚠️ relative 필수 — sr-only(absolute) 이름의 기준 블록이 칩이어야 칩 영역이 가로로 밀릴 때 함께 움직이고
+                  스크롤 상자에 잘린다(없으면 바깥 컴포저 상자가 기준이라 칩 밖에 남는다 — #1979 와 같은 부류). */}
               {TOGGLES.filter((m) => m.on).map((m) => (
                 <button
                   key={m.key}
                   type="button"
                   onClick={m.flip}
                   title={t("toggleOff", { label: m.label })}
-                  className={cn(chipClass, "hover:opacity-80", m.intercept ? "bg-warn-soft text-warn" : "bg-accent-soft text-accent")}
+                  className={cn(chipClass, "relative hover:opacity-80", m.intercept ? "bg-warn-soft text-warn" : "bg-accent-soft text-accent")}
                 >
                   <m.icon className="h-3.5 w-3.5" />
                   <span className="max-sm:sr-only">{m.label}</span>
