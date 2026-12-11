@@ -81,6 +81,35 @@
       "yesterday": "Gestern",
       "previous7Days": "Letzte 7 Tage",
       "older": "Älter"
+    },
+    "rowMenu": {
+      "label": "Optionen für {title}",
+      "rename": "Umbenennen",
+      "renameLabel": "Chatname",
+      "renameFailed": "Der Chat konnte nicht umbenannt werden.",
+      "moveToFolder": "In Ordner verschieben",
+      "noFolders": "Noch keine Ordner — mit + bei „Ordner“ anlegen",
+      "currentFolder": "Aktueller Ordner",
+      "removeFromFolder": "Aus Ordner entfernen",
+      "moveFailed": "Der Chat konnte nicht verschoben werden.",
+      "moved": "In {folder} verschoben",
+      "unfiled": "Aus dem Ordner entfernt"
+    },
+    "folders": {
+      "heading": "Ordner",
+      "create": "Neuer Ordner",
+      "namePlaceholder": "Ordnername",
+      "createFailed": "Der Ordner konnte nicht erstellt werden.",
+      "empty": "Noch keine Ordner",
+      "emptyFolder": "Keine Chats in diesem Ordner",
+      "loading": "Wird geladen …",
+      "loadFailed": "Chats konnten nicht geladen werden",
+      "more": "{count} weitere"
+    },
+    "usage": {
+      "weekly": "Nutzung diese Woche",
+      "hourly": "Nutzung diese Stunde",
+      "aria": "{label} {pct} % — Nutzung öffnen"
     }
   },
   "requestFailure": {
