@@ -4191,5 +4191,42 @@
       "accounts": "Organisationen und Kosten",
       "system": "System und Sicherheit"
     }
+  },
+  "toast": {
+    "dismiss": "Benachrichtigung schließen",
+    "region": "Benachrichtigungen",
+    "undo": "Rückgängig",
+    "chatDeleted": "Unterhaltung gelöscht."
+  },
+  "commandPalette": {
+    "title": "Befehlspalette",
+    "inputLabel": "Unterhaltungen, Befehle und Seiten durchsuchen",
+    "placeholder": "Nachrichten, Ordner, Befehle, Seiten suchen",
+    "results": "Ergebnisse",
+    "groups": {
+      "conversations": "Unterhaltungen",
+      "commands": "Befehle",
+      "navigate": "Gehe zu"
+    },
+    "newChatWithMode": "Neue Unterhaltung im Modus {mode}",
+    "toggleTheme": "Design wechseln",
+    "themeHint": "Hell · Dunkel",
+    "empty": "Keine Treffer",
+    "searching": "Suche läuft…",
+    "resultCount": "{count, plural, =0 {Keine Treffer} one {# Treffer} other {# Treffer}}",
+    "footer": {
+      "move": "Bewegen",
+      "open": "Öffnen",
+      "newWindow": "Neues Fenster"
+    }
+  },
+  "sidebarRail": {
+    "collapse": "Seitenleiste einklappen",
+    "expand": "Seitenleiste ausklappen",
+    "search": "Suchen",
+    "menu": "Seitenleistenmenü",
+    "activity": "Aktuelle Aktivität anzeigen",
+    "history": "Verlauf",
+    "withCount": "{label} · {count}"
   }
 }

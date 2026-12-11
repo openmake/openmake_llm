@@ -7,6 +7,7 @@ import { FileStack, Play, Plus, Trash2, Users } from "lucide-react";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { Button, Card } from "@/components/ui/primitives";
 import { ApiClient } from "@/lib/api-client";
+import { notify } from "@/lib/toast";
 import { useAppStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
@@ -57,7 +58,7 @@ export function TemplatesPanel() {
   });
   const instantiate = (tp: ApiTemplate) => run(tp.id, async () => {
     await ApiClient.post(`/api/agent-task-templates/${tp.id}/instantiate`, {});
-    alert(t("templates.started"));
+    notify({ tone: "success", message: t("templates.started") });
   });
   const remove = (tp: ApiTemplate) => run(tp.id, () => ApiClient.del(`/api/agent-task-templates/${tp.id}`));
   // 조직 공유(128): 활성 조직이 있을 때만 토글 노출. 공유 해제는 orgId:null.

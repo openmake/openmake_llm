@@ -31,28 +31,36 @@ export function AccountMenu({
   user,
   size,
   onLogout,
+  compact = false,
 }: {
   user: { name?: string; role: string } | null;
   size: SidebarSize;
   onLogout: () => void;
+  /** 접힌 레일 — 아바타만 보이고 이름·역할은 단추 이름과 툴팁(title)으로 */
+  compact?: boolean;
 }) {
   const t = useTranslations("sidebar");
   const tNav = useTranslations("nav");
-  const rowCls = cn(
-    "flex min-w-0 flex-1 items-center gap-2.5 rounded-md p-1.5 text-left transition-colors",
-    FOCUS_RING,
-    ROW_HOVER,
-    size === "drawer" && "min-h-11",
-  );
+  const rowCls = compact
+    ? cn("grid h-10 w-10 shrink-0 place-items-center rounded-md transition-colors pointer-coarse:h-11 pointer-coarse:w-11", FOCUS_RING, ROW_HOVER)
+    : cn(
+        "flex min-w-0 flex-1 items-center gap-2.5 rounded-md p-1.5 text-left transition-colors",
+        FOCUS_RING,
+        ROW_HOVER,
+        size === "drawer" && "min-h-11",
+      );
 
   if (!user) {
+    const guestName = `${t("guest")} · ${t("notLoggedIn")}`;
     return (
-      <Link href="/login" className={rowCls}>
+      <Link href="/login" className={rowCls} aria-label={compact ? guestName : undefined} title={compact ? guestName : undefined}>
         <Avatar initial="G" />
-        <span className="min-w-0 flex-1 leading-tight">
-          <span className="block truncate text-sm font-medium text-fg">{t("guest")}</span>
-          <span className="block truncate text-xs text-muted">{t("notLoggedIn")}</span>
-        </span>
+        {!compact && (
+          <span className="min-w-0 flex-1 leading-tight">
+            <span className="block truncate text-sm font-medium text-fg">{t("guest")}</span>
+            <span className="block truncate text-xs text-muted">{t("notLoggedIn")}</span>
+          </span>
+        )}
       </Link>
     );
   }
@@ -80,15 +88,25 @@ export function AccountMenu({
         placement="above"
         menuWidth={232}
         renderTrigger={(props) => (
-          <button type="button" {...props} aria-label={t("accountMenu")} className={rowCls}>
+          <button
+            type="button"
+            {...props}
+            aria-label={t("accountMenu")}
+            title={compact ? `${user.name ?? t("guest")} · ${user.role}` : undefined}
+            className={rowCls}
+          >
             <Avatar initial={user.name?.[0] ?? "G"} />
-            <span className="min-w-0 flex-1 leading-tight">
-              <span className="block truncate text-sm font-medium text-fg">{user.name ?? t("guest")}</span>
-              <span className="block truncate text-xs text-muted">
-                {user.role} · {t("selfHosted")}
-              </span>
-            </span>
-            <ChevronDown className="h-[15px] w-[15px] shrink-0 text-muted" aria-hidden />
+            {!compact && (
+              <>
+                <span className="min-w-0 flex-1 leading-tight">
+                  <span className="block truncate text-sm font-medium text-fg">{user.name ?? t("guest")}</span>
+                  <span className="block truncate text-xs text-muted">
+                    {user.role} · {t("selfHosted")}
+                  </span>
+                </span>
+                <ChevronDown className="h-[15px] w-[15px] shrink-0 text-muted" aria-hidden />
+              </>
+            )}
           </button>
         )}
       />

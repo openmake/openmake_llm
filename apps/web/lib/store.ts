@@ -279,6 +279,14 @@ interface AppState {
    */
   sourcesPanel: { sources: SearchSourceRef[] } | null;
 
+  // 워크스페이스 셸 (시안 v2 — 접힌 레일 · 명령 팔레트)
+  /** 데스크톱 사이드바를 60px 레일로 접었는지 — 새로 고쳐도 유지(영속). 모바일 드로어는 늘 펼친다 */
+  sidebarCollapsed: boolean;
+  /** 명령 팔레트(⌘K)가 열려 있는지 — 사이드바·드로어의 검색 행과 단축키가 함께 연다 */
+  commandPaletteOpen: boolean;
+  toggleSidebarCollapsed: () => void;
+  setCommandPaletteOpen: (open: boolean) => void;
+
   // 모드 토글 (기존 state.js)
   thinkingEnabled: boolean;
   /** 추론 강도 — thinkingEnabled=true 일 때 전송. 모델별 지원값 정규화는 서버 담당. */
@@ -440,6 +448,11 @@ export const useAppStore = create<AppState>()(
   activeArtifactId: null,
   artifactPanelOpen: false,
   sourcesPanel: null,
+
+  sidebarCollapsed: false,
+  commandPaletteOpen: false,
+  toggleSidebarCollapsed: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
+  setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
 
   thinkingEnabled: true, // 기본 ON — tool calling 중 추론(thinking) 과정을 화면에 노출
   thinkingLevel: "medium",
@@ -740,7 +753,7 @@ export const useAppStore = create<AppState>()(
         typeof window !== "undefined" ? window.localStorage : noopStorage,
       ),
       // 사용자 환경설정만 영속화 — 채팅/아티팩트 등 휘발성 세션 상태는 제외
-      partialize: (s) => ({ selectedModel: s.selectedModel, selectedModelOwner: s.selectedModelOwner, style: s.style, styleOwnerId: s.styleOwnerId, thinkingLevel: s.thinkingLevel, activeUserAgent: s.activeUserAgent }),
+      partialize: (s) => ({ selectedModel: s.selectedModel, selectedModelOwner: s.selectedModelOwner, style: s.style, styleOwnerId: s.styleOwnerId, thinkingLevel: s.thinkingLevel, activeUserAgent: s.activeUserAgent, sidebarCollapsed: s.sidebarCollapsed }),
     },
   ),
 );

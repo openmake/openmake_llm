@@ -10,6 +10,7 @@ import { PageHeader, PageBody, Card, CardHeader, CardTitle, CardContent, Badge, 
 import { AdminTabs } from "@/components/hub-tabs";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
+import { notify } from "@/lib/toast";
 import { QuotaOverridesCard } from "@/components/admin/quota-overrides-card";
 
 interface Req { id: string; user_id: string; window: string; bucket: string; requested_amount: string | number; reason: string | null; status: string; auto_created: boolean; granted_amount: string | number | null; created_at: string; expires_at: string }
@@ -50,7 +51,7 @@ export default function AdminQuotaRequestsPage() {
         ? { ...(gSubject === "org" ? { orgId: id } : { userId: id }), subjectType: gSubject, dimension: gDimension, window: "monthly", amount: Number(gAmount) }
         : { userId: id, window: gWindow, amount: Number(gAmount) });
       setGUser(""); setGAmount("");
-      alert(t("grantDone"));
+      notify({ tone: "success", message: t("grantDone") });
     } catch (e) { setError(e instanceof Error ? e.message : t("actionFailed")); }
   }
 

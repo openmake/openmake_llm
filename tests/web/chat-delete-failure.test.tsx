@@ -1,5 +1,6 @@
 /**
  * 대화 삭제 실패 — 원인을 알림·콘솔에 남기고, 실패해도 목록을 서버 기준으로 다시 받는다(2026-12-05).
+ * 사이드바의 알림은 시안 v2(2026-12-11)부터 알림창(window.alert) 대신 토스트다 — 대화 기록 화면은 아직 알림창.
  *
  * 계기: v1.162.8·v1.162.10 라이브 테스트에서 "대화 삭제에 실패했습니다." 가 원인 없이 떴고 운영 로그에도 4xx·5xx 가 없었다.
  * 확인창이 떠 있는 동안 테스트 브라우저 도구가 Page.stopLoading 을 보내, 확인창을 닫자마자 나간 DELETE 가
@@ -14,6 +15,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
 import { PathnameContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime';
 import { Sidebar } from '../../apps/web/components/sidebar';
+import { ToastHost } from '../../apps/web/components/toast-host';
 import HistoryPage from '../../apps/web/app/(workspace)/history/page';
 import { useAppStore } from '../../apps/web/lib/store';
 import ko from '../../apps/web/messages/ko.json';
@@ -45,6 +47,11 @@ function hooks(v: View) {
   return { alerts, errors, restore: () => { console.error = originalError; } };
 }
 
+/** 떠 있는 오류 토스트의 글(첫 줄·둘째 줄) — 종전 알림창 문구와 같은 모양 */
+const errorToasts = (v: View) =>
+  [...v.window.document.querySelectorAll('[data-toast-tone="error"]')].map((t) =>
+    [...t.querySelectorAll('span.block')].map((s) => s.textContent).join('\n'));
+
 const listCalls = (v: View) => v.calls.filter((c) => c.method === 'GET' && c.path.startsWith('/api/chat/conversations')).length;
 
 async function sidebarView(routes: Routes) {
@@ -57,7 +64,7 @@ async function sidebarView(routes: Routes) {
   return mount(
     <AppRouterContext.Provider value={router as never}>
       <PathnameContext.Provider value="/">
-        <QueryClientProvider client={client}><Sidebar /></QueryClientProvider>
+        <QueryClientProvider client={client}><Sidebar /><ToastHost /></QueryClientProvider>
       </PathnameContext.Provider>
     </AppRouterContext.Provider>,
     routes,
@@ -76,9 +83,10 @@ test('사이드바 — 서버가 403 을 주면 알림에 상태·코드를 싣�
     await v.until(() => sidebarTitles(v).includes(SAVED.title), '목록');
     const before = listCalls(v);
     await deleteFromSidebar(v, SAVED.title);
-    await v.until(() => h.alerts.length > 0, '알림');
+    await v.until(() => errorToasts(v).length > 0, '알림');
 
-    assert.deepEqual(h.alerts, [`${ko.sidebar.deleteFailed}\n서버 응답: HTTP 403 · FORBIDDEN`]);
+    assert.deepEqual(errorToasts(v), [`${ko.sidebar.deleteFailed}\n서버 응답: HTTP 403 · FORBIDDEN`]);
+    assert.deepEqual(h.alerts, [], '알림창은 띄우지 않는다');
     assert.equal(h.errors.length, 1);
     assert.deepEqual(h.errors[0][1], { sessionId: 'saved', kind: 'http', status: 403, code: 'FORBIDDEN', message: '권한이 없습니다' });
     assert.equal(useAppStore.getState().currentSessionId, 'saved');
@@ -100,9 +108,9 @@ test('사이드바 — 응답 없이 끊기면(요청 중단) 그렇다고 알�
   try {
     await v.until(() => sidebarTitles(v).includes(SAVED.title), '목록');
     await deleteFromSidebar(v, SAVED.title);
-    await v.until(() => h.alerts.length > 0, '알림');
+    await v.until(() => errorToasts(v).length > 0, '알림');
 
-    assert.deepEqual(h.alerts, [`${ko.sidebar.deleteFailed}\n${ko.requestFailure.network}`]);
+    assert.deepEqual(errorToasts(v), [`${ko.sidebar.deleteFailed}\n${ko.requestFailure.network}`]);
     assert.deepEqual(h.errors[0][1], { sessionId: 'saved', kind: 'network', name: 'TypeError', message: 'Failed to fetch' });
     // 결과를 모르는 삭제 — 목록을 다시 받아 서버의 사실(이미 지워짐)을 보여 준다
     await v.until(() => !sidebarTitles(v).includes(SAVED.title), '지워진 대화가 목록에서 빠짐');
@@ -123,6 +131,7 @@ test('사이드바 — 성공하면 지금 대화를 비우고 목록을 다시 
     await v.until(() => !sidebarTitles(v).includes(SAVED.title), '목록에서 빠짐');
 
     assert.deepEqual(h.alerts, []);
+    assert.deepEqual(errorToasts(v), []);
     assert.deepEqual(h.errors, []);
     assert.equal(useAppStore.getState().currentSessionId, null);
     assert.deepEqual(useAppStore.getState().chatHistory, []);

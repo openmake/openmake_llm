@@ -4191,5 +4191,42 @@
       "accounts": "组织和费用",
       "system": "系统与安全"
     }
+  },
+  "toast": {
+    "dismiss": "关闭通知",
+    "region": "通知",
+    "undo": "撤销",
+    "chatDeleted": "已删除对话。"
+  },
+  "commandPalette": {
+    "title": "命令面板",
+    "inputLabel": "搜索对话、命令和菜单",
+    "placeholder": "搜索对话内容、文件夹、命令、菜单",
+    "results": "搜索结果",
+    "groups": {
+      "conversations": "对话",
+      "commands": "命令",
+      "navigate": "跳转"
+    },
+    "newChatWithMode": "以{mode}模式新建对话",
+    "toggleTheme": "切换主题",
+    "themeHint": "浅色 · 深色",
+    "empty": "没有匹配的项目",
+    "searching": "搜索中…",
+    "resultCount": "{count, plural, =0 {没有匹配的项目} other {# 项}}",
+    "footer": {
+      "move": "移动",
+      "open": "打开",
+      "newWindow": "新窗口"
+    }
+  },
+  "sidebarRail": {
+    "collapse": "收起侧边栏",
+    "expand": "展开侧边栏",
+    "search": "搜索",
+    "menu": "侧边栏菜单",
+    "activity": "查看当前进行的事项",
+    "history": "对话记录",
+    "withCount": "{label} · {count}"
   }
 }

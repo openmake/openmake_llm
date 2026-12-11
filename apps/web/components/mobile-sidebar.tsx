@@ -25,13 +25,17 @@ export function MobileSidebar() {
   const pathname = usePathname();
   const chatEpoch = useAppStore((s) => s.chatEpoch);
   const user = useAppStore((s) => s.auth.currentUser);
+  // 드로어의 검색 행은 명령 팔레트를 연다 — 팔레트가 열리는 바로 그 그림에서 드로어를 내려야
+  // 드로어의 포커스 되돌리기가 팔레트 검색칸의 포커스를 빼앗지 않는다(effect 로 닫으면 한 박자 늦다)
+  const paletteOpen = useAppStore((s) => s.commandPaletteOpen);
+  const drawerOpen = open && !paletteOpen;
   const roleRank = NAV_ROLE_RANK[user?.role ?? "guest"];
   const tabs = TABS.filter((tab) => roleRank >= NAV_ROLE_RANK[tab.minRole]);
 
   // 채팅 화면에서 새 대화를 열면 URL 이 그대로여도 드로어를 닫는다.
-  useEffect(() => setOpen(false), [pathname, chatEpoch]);
+  useEffect(() => setOpen(false), [pathname, chatEpoch, paletteOpen]);
   // 드로어 focus trap·Escape 닫기(F19.8)
-  const drawerRef = useFocusTrap<HTMLDivElement>(open, () => setOpen(false));
+  const drawerRef = useFocusTrap<HTMLDivElement>(drawerOpen, () => setOpen(false));
 
   const isActive = (href: string) =>
     href === "/" ? pathname === "/" : pathname.startsWith(href);
@@ -39,7 +43,7 @@ export function MobileSidebar() {
   return (
     <>
       {/* 전체 메뉴 드로어 ("메뉴" 탭으로 열림) */}
-      {open && (
+      {drawerOpen && (
         <div className="fixed inset-0 z-50 lg:hidden">
           <div
             className="absolute inset-0 bg-black/40"
