@@ -4178,7 +4178,8 @@
     "dismiss": "Benachrichtigung schließen",
     "region": "Benachrichtigungen",
     "undo": "Rückgängig",
-    "chatDeleted": "Unterhaltung gelöscht."
+    "chatDeleted": "Unterhaltung gelöscht.",
+    "networkFailure": "Der Server ist nicht erreichbar. Prüfen Sie Ihre Netzwerkverbindung und versuchen Sie es erneut."
   },
   "commandPalette": {
     "title": "Befehlspalette",

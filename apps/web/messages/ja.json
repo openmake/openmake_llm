@@ -4178,7 +4178,8 @@
     "dismiss": "通知を閉じる",
     "region": "通知",
     "undo": "元に戻す",
-    "chatDeleted": "会話を削除しました。"
+    "chatDeleted": "会話を削除しました。",
+    "networkFailure": "サーバーに接続できませんでした。ネットワークを確認してから、もう一度お試しください。"
   },
   "commandPalette": {
     "title": "コマンドパレット",

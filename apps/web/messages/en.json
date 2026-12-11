@@ -4178,7 +4178,8 @@
     "dismiss": "Dismiss notification",
     "region": "Notifications",
     "undo": "Undo",
-    "chatDeleted": "Conversation deleted."
+    "chatDeleted": "Conversation deleted.",
+    "networkFailure": "Couldn't reach the server. Check your network connection and try again."
   },
   "commandPalette": {
     "title": "Command palette",
