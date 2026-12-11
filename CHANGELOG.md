@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.168.1](https://github.com/openmake/openmake_llm/compare/v1.168.0...v1.168.1) (2026-12-11)
+
+
+### 🐛 버그 수정
+
+* **api:** 생성 파일 저장에 MIME 허용 목록을 적용한다 ([f859447](https://github.com/openmake/openmake_llm/commit/f8594474f0a9ec41b39879c72904ad970720e3bb))
+* **deps:** bump redis from 8.12.0-alpine to 8.12.1-alpine in /infra ([65b9787](https://github.com/openmake/openmake_llm/commit/65b9787b71cc5cba49b993406b5b568dc0f0f73e))
+* **release:** Git 조상 범위로 누락된 릴리스 커밋을 수집한다 ([827a42d](https://github.com/openmake/openmake_llm/commit/827a42d61e119d6d75e337a49a25a16ae8ff0514))
+* **release:** 릴리스 도구를 감사하고 오래된 스냅샷을 건너뛴다 ([0ea29bc](https://github.com/openmake/openmake_llm/commit/0ea29bce7f082321140834dbdf19feb82b2e4d10))
+* **security:** CSP 보고에서 테마와 Zod 위반을 줄인다 ([4c6d129](https://github.com/openmake/openmake_llm/commit/4c6d1296bf15c0bd04d40e7f94136241f81a20c2))
+* **security:** GA의 DoubleClick 수집 연결을 허용한다 ([ed10c9c](https://github.com/openmake/openmake_llm/commit/ed10c9c9faebc4dc5499757ff86d1abaeb43e47b))
+* **web:** 로그인 화면에 설정된 OAuth 방식만 보인다 ([9ca4a31](https://github.com/openmake/openmake_llm/commit/9ca4a310b3082efd9c0dab8bd3f7fa31d54a66ca))
+* **web:** 아티팩트 버전 본문 응답의 경쟁 조건 방지 ([5e7db77](https://github.com/openmake/openmake_llm/commit/5e7db77f1ee237a2378cc5875c54761318aba90f))
+
 ## [1.168.0](https://github.com/openmake/openmake_llm/compare/v1.167.3...v1.168.0) (2026-12-10)
 
 
