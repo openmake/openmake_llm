@@ -149,7 +149,8 @@ export function McpCatalogPanel({ query, itemId, refreshKey, onInstall }: Extens
                         </h3>
                       </div>
                     </div>
-                    <Badge tone={e.kind === "skill" ? "accent" : "neutral"}>
+                    {/* shrink-0 — 긴 이름 옆에서 배지가 눌려 글자가 세로로 꺾였다(390px "서/버") */}
+                    <Badge tone={e.kind === "skill" ? "accent" : "neutral"} className="shrink-0">
                       {e.kind === "skill" ? t("kindSkill") : t("kindServer")}
                     </Badge>
                   </div>
