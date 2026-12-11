@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { useTheme } from "next-themes";
@@ -730,21 +731,15 @@ export default function SettingsPage() {
                 </button>
               );
             })}
-            {/* 사용량은 자기 화면(/usage)에 있다 — 설정에서는 그리로 가는 링크만 둔다.
-                탭과 같은 router 로 옮기고(새 탭·창으로 여는 보조 키 클릭은 브라우저에 맡긴다) */}
-            <a
+            {/* 사용량은 자기 화면(/usage)에 있다 — 설정에서는 그리로 가는 링크만 둔다. */}
+            <Link
               href="/usage"
-              onClick={(e) => {
-                if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-                e.preventDefault();
-                router.push("/usage");
-              }}
               className="flex h-[34px] items-center gap-2.5 whitespace-nowrap rounded-md px-2.5 text-sm text-fg-2 transition hover:bg-surface-2 hover:text-fg"
             >
               <BarChart3 className="h-4 w-4 text-muted" />
               {tSettings("usageLink")}
               <ArrowUpRight aria-hidden="true" className="ml-auto h-3.5 w-3.5 text-muted" />
-            </a>
+            </Link>
           </nav>
 
           {/* 우측 폼 */}
