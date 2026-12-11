@@ -47,6 +47,7 @@ import { OrganizationSection } from "@/components/settings/organization-section"
 import { ProviderKeysSection } from "@/components/settings/provider-keys-section";
 import { ModelAssignmentsSection } from "@/components/settings/model-assignments-section";
 import { useEnabledWebAddons } from "@/addons/registry";
+import { useErrorText } from "@/lib/error-text";
 
 /* ── 탭 정의 ────────────────────────────────────────────── */
 /**
@@ -209,6 +210,7 @@ function Segment<T extends string>({
 /* ── 페이지 ─────────────────────────────────────────────── */
 export default function SettingsPage() {
   const tSettings = useTranslations("settings");
+  const errorText = useErrorText();
   const bcp47 = toBcp47(useLocale());
   // /memory·/api-keys 흡수(2026-07-11): 구 라우트 redirect 가 ?tab= 으로 진입한다.
   const searchParams = useSearchParams();
@@ -428,7 +430,7 @@ export default function SettingsPage() {
       }
     } catch (err) {
       console.error("push toggle error", err);
-      setPushError(err instanceof Error ? err.message : "");
+      setPushError(errorText(err, ""));
     } finally {
       pushBusyRef.current = false;
       setPushLoading(false);

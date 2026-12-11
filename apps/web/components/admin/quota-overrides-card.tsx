@@ -10,6 +10,7 @@ import { UserCog, Trash2, Save } from "lucide-react";
 import { Card, CardHeader, CardTitle, CardContent, Button, Table, Th, Td } from "@/components/ui/primitives";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
+import { useErrorText } from "@/lib/error-text";
 
 interface OverrideRow {
   user_id: string;
@@ -39,6 +40,7 @@ function show(v: string | number | null, globalLabel: string, unlimitedLabel: st
 
 export function QuotaOverridesCard({ onError }: { onError: (msg: string | null) => void }) {
   const t = useTranslations("adminQuotaRequests.overrides");
+  const errorText = useErrorText();
   const [rows, setRows] = useState<OverrideRow[]>([]);
   const [userId, setUserId] = useState("");
   const [hourly, setHourly] = useState("");
@@ -51,8 +53,8 @@ export function QuotaOverridesCard({ onError }: { onError: (msg: string | null) 
     try {
       const r = await ApiClient.get<ApiSuccess<{ overrides: OverrideRow[] }>>("/api/admin/quota-overrides");
       setRows(r?.data?.overrides ?? []);
-    } catch (e) { onError(e instanceof Error ? e.message : t("loadError")); }
-  }, [onError, t]);
+    } catch (e) { onError(errorText(e, t("loadError"))); }
+  }, [onError, t, errorText]);
   useEffect(() => { void load(); }, [load]);
 
   function edit(r: OverrideRow) {
@@ -73,14 +75,14 @@ export function QuotaOverridesCard({ onError }: { onError: (msg: string | null) 
       });
       setUserId(""); setHourly(""); setWeekly(""); setCost(""); setReason("");
       await load();
-    } catch (e) { onError(e instanceof Error ? e.message : t("saveFailed")); }
+    } catch (e) { onError(errorText(e, t("saveFailed"))); }
     finally { setBusy(false); }
   }
 
   async function remove(id: string) {
     setBusy(true); onError(null);
     try { await ApiClient.del(`/api/admin/quota-overrides/${encodeURIComponent(id)}`); await load(); }
-    catch (e) { onError(e instanceof Error ? e.message : t("saveFailed")); }
+    catch (e) { onError(errorText(e, t("saveFailed"))); }
     finally { setBusy(false); }
   }
 

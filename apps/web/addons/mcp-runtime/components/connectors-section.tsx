@@ -29,6 +29,7 @@ import { installFailure } from "@/lib/install-plan";
 import { McpInstancesPanel } from "@/addons/mcp-runtime/components/mcp-instances-panel";
 import { useAppStore } from "@/lib/store";
 import { notify } from "@/lib/toast";
+import { useErrorText } from "@/lib/error-text";
 
 /**
  * MCP 서버(커넥터) 관리 — 구 /mcp-servers 페이지 본문을 설정 '커넥터' 탭으로 흡수한 것
@@ -189,6 +190,7 @@ function RenameModal({
   onSuccess: (notice: string) => void;
 }) {
   const t = useTranslations("mcpServers");
+  const errorText = useErrorText();
   const [name, setName] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -209,7 +211,7 @@ function RenameModal({
       onSuccess(t("renameDone", { name }));
       onClose();
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("renameError"));
+      setError(errorText(e, t("renameError")));
     } finally {
       setSubmitting(false);
     }
@@ -266,6 +268,7 @@ function DeleteServerModal({
   onSuccess: (notice: string) => void;
 }) {
   const t = useTranslations("mcpServers");
+  const errorText = useErrorText();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -282,7 +285,7 @@ function DeleteServerModal({
       onSuccess(t("deleteDone", { name: server.name }));
       onClose();
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("deleteError"));
+      setError(errorText(e, t("deleteError")));
     } finally {
       setSubmitting(false);
     }
@@ -325,6 +328,7 @@ function EnvEditModal({
   onSuccess: (respawnRequired: boolean) => void;
 }) {
   const t = useTranslations("mcpServers");
+  const errorText = useErrorText();
   const [values, setValues] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -376,7 +380,7 @@ function EnvEditModal({
       onClose();
       onSuccess(res?.data?.respawnRequired ?? false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("envUpdateError"));
+      setError(errorText(err, t("envUpdateError")));
     } finally {
       setSubmitting(false);
     }

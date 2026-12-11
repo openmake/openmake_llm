@@ -11,9 +11,11 @@ import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/primitives";
 import { knowledgeApi } from "../api";
 import { qk } from "../constants";
+import { useErrorText } from "@/lib/error-text";
 
 export function MemorySection({ spaceId, canEdit }: { spaceId: string; canEdit: boolean }) {
   const t = useTranslations("knowledge");
+  const errorText = useErrorText();
   const queryClient = useQueryClient();
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState("");
@@ -38,7 +40,7 @@ export function MemorySection({ spaceId, canEdit }: { spaceId: string; canEdit: 
       void invalidate();
       after();
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("serverError"));
+      setError(errorText(e, t("serverError")));
     } finally {
       setBusy(false);
     }

@@ -11,6 +11,7 @@ import { History, Loader2, RotateCcw } from "lucide-react";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { Button } from "@/components/ui/primitives";
 import { ApiClient, ApiError } from "@/lib/api-client";
+import { useErrorText } from "@/lib/error-text";
 
 interface SkillRevision {
   id: string;
@@ -25,6 +26,7 @@ const PREVIEW_CHARS = 1200;
 
 export function SkillRevisionsPanel({ skillId, onRestored }: { skillId: string; onRestored: () => void | Promise<void> }) {
   const t = useTranslations("skillLibrary.revisions");
+  const errorText = useErrorText();
   const [revisions, setRevisions] = useState<SkillRevision[] | null>(null);
   const [hidden, setHidden] = useState(false);
   const [loadError, setLoadError] = useState(false);
@@ -52,7 +54,7 @@ export function SkillRevisionsPanel({ skillId, onRestored }: { skillId: string; 
       await ApiClient.post(`/api/agents/skills/${encodeURIComponent(skillId)}/revisions/${rev.id}/restore`, {});
       await onRestored();
     } catch (e) {
-      setRestoreError(t("restoreFailed", { error: e instanceof Error ? e.message : "" }));
+      setRestoreError(t("restoreFailed", { error: errorText(e, "") }));
     } finally {
       setRestoringId(null);
     }

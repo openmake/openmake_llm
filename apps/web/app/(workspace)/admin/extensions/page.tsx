@@ -25,6 +25,7 @@ import {
   type InventorySource,
   type PolicyPreview,
 } from "@/lib/extension-admin-inventory";
+import { useErrorText } from "@/lib/error-text";
 
 type View = "installs" | "sources" | "preview";
 const EMPTY_FILTER: InventoryFilter = { q: "", userId: "", source: "", status: "active" };
@@ -32,6 +33,7 @@ const selectCls = "h-9 rounded-md border border-border bg-surface-2 px-2 text-sm
 
 export default function AdminExtensionsPage() {
   const t = useTranslations("adminExtensions");
+  const errorText = useErrorText();
   const tPermissions = useTranslations("extensions.permissions");
   const [view, setView] = useState<View>("installs");
   const [draft, setDraft] = useState<InventoryFilter>(EMPTY_FILTER);
@@ -58,9 +60,9 @@ export default function AdminExtensionsPage() {
       if (!after) setSources(page?.sources ?? []);
       setCursor(page?.nextCursor ?? null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("loadError"));
+      setError(errorText(e, t("loadError")));
     } finally { setLoading(false); }
-  }, [t]);
+  }, [t, errorText]);
 
   useEffect(() => { void fetchPage(filter, null); }, [fetchPage, filter]);
 
@@ -70,7 +72,7 @@ export default function AdminExtensionsPage() {
       const r = await ApiClient.get<ApiSuccess<PolicyPreview>>("/api/admin/extensions/policy-preview");
       setPreview(r?.data ?? null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("loadError"));
+      setError(errorText(e, t("loadError")));
     } finally { setPreviewing(false); }
   }
 

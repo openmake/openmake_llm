@@ -15,6 +15,7 @@ import { ineligibleRecheckDelay } from "@/lib/live-view";
 import {
   BROWSER_TAKEOVER_INPUT_SETTLE_MS, BROWSER_TAKEOVER_POLL_MS, BROWSER_TAKEOVER_SCROLL_FLUSH_MS,
 } from "@/lib/constants/ui-limits";
+import { useErrorText } from "@/lib/error-text";
 
 interface Frame { image: string | null; url: string; title: string }
 type SessionInput =
@@ -29,6 +30,7 @@ const base = (taskId: string) => `/api/agent-tasks/${taskId}/browser-session`;
 
 export function BrowserTakeover({ taskId, status }: { taskId: string; status?: string }) {
   const t = useTranslations("agentTasks.takeover");
+  const errorText = useErrorText();
   // null = 아직 모름, false = 이 작업은 넘겨받을 수 없음(버튼을 숨긴다)
   const [eligible, setEligible] = useState<boolean | null>(null);
   const [active, setActive] = useState(false);
@@ -74,7 +76,7 @@ export function BrowserTakeover({ taskId, status }: { taskId: string; status?: s
       setActive(true);
       setOpen(true);
     } catch (e) {
-      setNotice(t("startFailed", { error: e instanceof Error ? e.message : "" }));
+      setNotice(t("startFailed", { error: errorText(e, "") }));
     } finally {
       setBusy(false);
     }
@@ -108,6 +110,7 @@ export function BrowserTakeover({ taskId, status }: { taskId: string; status?: s
 
 function TakeoverDialog({ taskId, onEnded, onHide }: { taskId: string; onEnded: (released: boolean) => void; onHide: () => void }) {
   const t = useTranslations("agentTasks.takeover");
+  const errorText = useErrorText();
   const [frame, setFrame] = useState<Frame | null>(null);
   const [address, setAddress] = useState("");
   const [text, setText] = useState("");
@@ -175,11 +178,11 @@ function TakeoverDialog({ taskId, onEnded, onHide }: { taskId: string; onEnded: 
       if (r?.data && !r.data.ok) setError(inputErrorMessage(r.data.error ?? ""));
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) { onEnded(false); return; }
-      setError(t("inputFailed", { error: e instanceof Error ? e.message : "" }));
+      setError(t("inputFailed", { error: errorText(e, "") }));
     }
     // 화면이 바뀔 틈을 준 뒤 바로 다시 받는다
     setTimeout(() => { if (alive.current) void refresh(); }, BROWSER_TAKEOVER_INPUT_SETTLE_MS);
-  }, [taskId, t, onEnded, refresh, inputErrorMessage]);
+  }, [taskId, t, onEnded, refresh, inputErrorMessage, errorText]);
 
   function onScreenClick(e: React.MouseEvent) {
     const img = imgRef.current;
@@ -231,7 +234,7 @@ function TakeoverDialog({ taskId, onEnded, onHide }: { taskId: string; onEnded: 
     } catch (e) {
       // 다이얼로그를 유지하므로 폴링을 되살린다
       alive.current = true;
-      setError(t("releaseFailed", { error: e instanceof Error ? e.message : "" }));
+      setError(t("releaseFailed", { error: errorText(e, "") }));
       setReleasing(false);
     }
   }

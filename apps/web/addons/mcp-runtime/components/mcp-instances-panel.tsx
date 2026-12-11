@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/primitives";
 import type { ApiSuccess as ApiEnvelope } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
+import { useErrorText } from "@/lib/error-text";
 
 /**
  * MCP 인스턴스 상태 패널 — 프로세스 lifecycle(시작·중지·pid 헬스체크) 관리.
@@ -69,6 +70,7 @@ function fmtDateTime(s?: string | null) {
 
 export function McpInstancesPanel({ servers }: { servers: Array<{ id: string; name: string }> }) {
   const t = useTranslations("mcpInstances");
+  const errorText = useErrorText();
   const [selected, setSelected] = useState<string>("");
   const [instances, setInstances] = useState<McpInstanceRow[]>([]);
   const [metrics, setMetrics] = useState<InstanceMetrics | null>(null);
@@ -93,11 +95,11 @@ export function McpInstancesPanel({ servers }: { servers: Array<{ id: string; na
       setInstances(instRes?.data?.instances ?? []);
       setMetrics(metricsRes?.data?.metrics ?? null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("loadError"));
+      setError(errorText(e, t("loadError")));
     } finally {
       if (!quiet) setLoading(false);
     }
-  }, [t]);
+  }, [t, errorText]);
 
   useEffect(() => {
     if (!selected) {
@@ -128,7 +130,7 @@ export function McpInstancesPanel({ servers }: { servers: Array<{ id: string; na
       setNotice(action === "start" ? t("startRequested") : t("stopRequested"));
       await load(selected);
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("actionError"));
+      setError(errorText(e, t("actionError")));
     } finally {
       setActing(false);
     }
@@ -154,7 +156,7 @@ export function McpInstancesPanel({ servers }: { servers: Array<{ id: string; na
       }
       await load(selected);
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("actionError"));
+      setError(errorText(e, t("actionError")));
     } finally {
       setActing(false);
     }

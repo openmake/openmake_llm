@@ -16,9 +16,11 @@ import {
   type ShareDocument, type ShareState, type ShareVisibility,
 } from "@/lib/share-task";
 import { SHARE_LINK_COPY_RESET_MS } from "@/lib/constants/ui-limits";
+import { useErrorText } from "@/lib/error-text";
 
 export function SharePanel({ taskId }: { taskId: string }) {
   const t = useTranslations("agentTasks.share");
+  const errorText = useErrorText();
   const [open, setOpen] = useState(false);
   const [share, setShare] = useState<ShareState | null>(null);
   const [preview, setPreview] = useState<ShareDocument | null>(null);
@@ -72,7 +74,7 @@ export function SharePanel({ taskId }: { taskId: string }) {
         setRepublish(false);
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : "error");
+      setError(errorText(e, "error"));
     } finally {
       setBusy(null);
     }

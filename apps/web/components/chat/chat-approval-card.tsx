@@ -14,6 +14,7 @@ import { ApprovalArgsFull, summarizeApprovalArgs } from "@/components/approvals/
 import { ApiClient, ApiError } from "@/lib/api-client";
 import { useAppStore, type PendingChatApproval } from "@/lib/store";
 import { REJECT_REASON_MAX_CHARS } from "@/lib/constants/ui-limits";
+import { useErrorText } from "@/lib/error-text";
 
 /** 남은 시간 표시를 다시 그리는 주기(ms). */
 const COUNTDOWN_TICK_MS = 1000;
@@ -41,6 +42,7 @@ function useNow(active: boolean): number {
 
 export function ChatApprovalCards() {
   const t = useTranslations("chatApproval");
+  const errorText = useErrorText();
   const tChat = useTranslations("chat");
   const tApprovals = useTranslations("approvals");
   const approvals = useAppStore((s) => s.pendingChatApprovals);
@@ -86,7 +88,7 @@ export function ChatApprovalCards() {
       setInFlight((prev) => ({ ...prev, [a.approvalId]: false }));
       setErrors((prev) => ({
         ...prev,
-        [a.approvalId]: tChat("approvals.processFailed", { error: e instanceof Error ? e.message : tChat("approvals.errorFallback") }),
+        [a.approvalId]: tChat("approvals.processFailed", { error: errorText(e, tChat("approvals.errorFallback")) }),
       }));
     }
   }

@@ -13,6 +13,7 @@ import { Button, Dialog } from "@/components/ui/primitives";
 import { knowledgeApi } from "../api";
 import { qk } from "../constants";
 import { EmbeddingErrorText, EmbeddingSettingsLink, toCodedError, type CodedError } from "./embedding-notice";
+import { useErrorText } from "@/lib/error-text";
 
 export function CreateSpaceDialog({
   open,
@@ -24,6 +25,7 @@ export function CreateSpaceDialog({
   onCreated?: (spaceId: string) => void;
 }) {
   const t = useTranslations("knowledge");
+  const errorText = useErrorText();
   const queryClient = useQueryClient();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -64,7 +66,7 @@ export function CreateSpaceDialog({
       onClose();
       onCreated?.(space.id);
     } catch (e) {
-      setError(toCodedError(e, t("serverError")));
+      setError(toCodedError(e, t("serverError"), errorText));
     } finally {
       setBusy(false);
     }

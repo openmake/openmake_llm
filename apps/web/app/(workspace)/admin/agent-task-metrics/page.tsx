@@ -13,6 +13,7 @@ import { PageHeader, PageBody, Card, CardHeader, CardTitle, CardContent, Button,
 import { AdminTabs } from "@/components/hub-tabs";
 import type { AgentTaskMetricsGroup, AgentTaskMetricsResponse, ApiSuccess } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
+import { useErrorText } from "@/lib/error-text";
 
 type Fmt = "int" | "pct" | "ms" | "dec";
 /** 표의 행 — 문구 키와 값 꺼내는 칼럼, 표시 형식. */
@@ -48,6 +49,7 @@ const DECIMALS = 2;
 
 export default function AdminAgentTaskMetricsPage() {
   const t = useTranslations("adminAgentTaskMetrics");
+  const errorText = useErrorText();
   const locale = useLocale();
   const [days, setDays] = useState(DEFAULT_DAYS);
   const [data, setData] = useState<AgentTaskMetricsResponse | null>(null);
@@ -58,8 +60,8 @@ export default function AdminAgentTaskMetricsPage() {
     try {
       const r = await ApiClient.get<ApiSuccess<AgentTaskMetricsResponse>>(`/api/agent-tasks/metrics?days=${days}`);
       setData(r?.data ?? null);
-    } catch (e) { setError(e instanceof Error ? e.message : t("loadError")); }
-  }, [days, t]);
+    } catch (e) { setError(errorText(e, t("loadError"))); }
+  }, [days, t, errorText]);
   useEffect(() => { void load(); }, [load]);
 
   const num = (v: number, digits = 0) => v.toLocaleString(locale, { maximumFractionDigits: digits });
