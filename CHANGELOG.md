@@ -1,5 +1,45 @@
 # Changelog
 
+## [1.169.0](https://github.com/openmake/openmake_llm/compare/v1.168.1...v1.169.0) (2026-12-11)
+
+
+### ✨ 기능
+
+* **alerts:** 운영자 알림을 SMTP 메일로 발송 ([d6d54c5](https://github.com/openmake/openmake_llm/commit/d6d54c5df7727dc8718c68ff0ab877b418da0d1a))
+* **web:** 관리자 대시보드를 시안 v2 로 — KPI 카드·실데이터 차트·Astryx 표 ([cf513e3](https://github.com/openmake/openmake_llm/commit/cf513e3f08d43f597e465e11502b8a53a78fbca9))
+* **web:** 답 아래 "출처 N" 단추와 오른쪽 출처 패널을 더한다 ([135626b](https://github.com/openmake/openmake_llm/commit/135626b03f07aa0b4b8a8c8ab8b225354431d320))
+* **web:** 답 활동 한 줄과 요약 알약 컴포넌트를 더한다 ([58278ab](https://github.com/openmake/openmake_llm/commit/58278aba4d53be3d54b6c41b12eac28667c54499))
+* **web:** 답변의 아티팩트 칩을 카드로, 머리 토글을 눌림 단추로 바꾼다 ([6d46cf4](https://github.com/openmake/openmake_llm/commit/6d46cf49c986fd85ba3351cb42685226b3136382))
+* **web:** 대화 기록을 시안 v2 로 — 종류·태그 칩, 폴더 레일, 줄 정리, 발췌 강조 ([6fd979a](https://github.com/openmake/openmake_llm/commit/6fd979a3e0d091e15d3ae5fbe7862052de3ea169))
+* **web:** 대화 진행을 활동 한 줄·요약 알약·답 아래 메타로 바꾼다 ([4b48e46](https://github.com/openmake/openmake_llm/commit/4b48e4631587aba30add54376bc4e0e08cd9be8b))
+* **web:** 브랜드 마크 &lt;Mark kind state once size /&gt; — 로고 · 코어 · 톱니 · 궤도 캐릭터 ([21ef475](https://github.com/openmake/openmake_llm/commit/21ef475773a01cd10e0d545847315674dfec76cb))
+* **web:** 사이드바를 시안 v2 04 의 세 층 위계로 바꾸고 폴더·대화 행 메뉴를 더한다 ([a815e1a](https://github.com/openmake/openmake_llm/commit/a815e1a71e34c5ba430f06795fffd0bfce34cb68))
+* **web:** 새 대화 빈 화면을 인사·가운데 입력창·빠른 시작·이어서 하기로 바꾼다 ([f6f5e70](https://github.com/openmake/openmake_llm/commit/f6f5e70519c16062263e13a9a3dc2a534320156f))
+* **web:** 설정 화면을 시안 v2 로 — 라벨·도움말·컨트롤 한 줄, Astryx Switch·SegmentedControl ([4395bc0](https://github.com/openmake/openmake_llm/commit/4395bc04209901186c18e9b58b8ef0fb5cdca6e1))
+* **web:** 시안 v2 디자인 토큰 — Astryx 덮어쓰기 12 → 56개와 새 토큰 ([b572f17](https://github.com/openmake/openmake_llm/commit/b572f17938939072903db4e4eed75a7e9eea665a))
+* **web:** 아티팩트 패널을 시안 v2 두 줄 머리·메뉴·댓글 레일로 바꾼다 ([6fe3745](https://github.com/openmake/openmake_llm/commit/6fe37458638a72280ab08d82d897fdb47e01c58b))
+* **web:** 에이전트 작업 상세를 쪽(/agent-tasks/&lt;id&gt;)으로 옮기고 단계 안에서 승인한다 ([576c227](https://github.com/openmake/openmake_llm/commit/576c2272d4521d0b5999e0fa1d608f886aaca311))
+* **web:** 인용을 글자 원 + 도메인 알약으로 바꾸고 코드 블록에 머리를 붙인다 ([dd671c2](https://github.com/openmake/openmake_llm/commit/dd671c2196c7909ca93b8e8c1292122097cb78d3))
+* **web:** 입력창에 설명 있는 모드 메뉴·모델 칩·둥근 보내기를 넣는다 ([67646db](https://github.com/openmake/openmake_llm/commit/67646db1fcebfc2a4db0507c927327cf669ab17d))
+* **web:** 확장 화면을 시안 v2 로 — Astryx 부품·줄마다 상태 하나·⋯ 메뉴·배지 색 통일 ([7e34487](https://github.com/openmake/openmake_llm/commit/7e34487baf84f6e9c4aa0d9cc0c65c7d9bca55f2))
+
+
+### 🐛 버그 수정
+
+* **alerts:** 알림 메일 제목의 이메일 주소를 가린다 ([6bd4657](https://github.com/openmake/openmake_llm/commit/6bd4657d61b1c80e95ed2a58151c6ca0f405ac45))
+* **alerts:** 알림 메일에 제목을 싣는다 ([c69e3f3](https://github.com/openmake/openmake_llm/commit/c69e3f38eb02d1f23b2f5eb6bc094b39f80bee18))
+* **artifact-runtime:** 웹 워크스페이스에서 디자인 시스템 해석 ([16950d5](https://github.com/openmake/openmake_llm/commit/16950d5e997fc76fed3b4c3da600e04e5f8b66cc))
+* **audit:** API 키 삭제·교체가 운영자 알림을 내도록 감사 서비스를 거친다 ([1aa479f](https://github.com/openmake/openmake_llm/commit/1aa479fae509a05767e9872658908b682619178f))
+* **chat:** 다른 요청으로 대체된 스트림의 승인 카드를 닫는다 ([21f684d](https://github.com/openmake/openmake_llm/commit/21f684d33ee637bdc42944206e2ad2ac4b8b3ead))
+* **deps:** bump the minor-and-patch group with 18 updates ([327c040](https://github.com/openmake/openmake_llm/commit/327c0403ed892dc5faf02411c9c82b7c254bf0d1))
+* **install:** ZIP 해제 크기 초과를 ARCHIVE_TOO_LARGE로 분류 ([20dd45b](https://github.com/openmake/openmake_llm/commit/20dd45bd9cb0ae229a40c1a65d03b5171dc7f890))
+* **web:** 설정의 사용량 링크를 next/link 로 되돌리고 시험 전역에 self 를 둔다 ([ff497de](https://github.com/openmake/openmake_llm/commit/ff497dec8ba0adbc4035465951a7e61de6a6c5cf))
+
+
+### ♻️ 리팩터링
+
+* **alerts:** 메일 채널을 모듈로 분리 ([df5f0ac](https://github.com/openmake/openmake_llm/commit/df5f0accab5356c3846784f76b0d71307e4dc303))
+
 ## [1.168.1](https://github.com/openmake/openmake_llm/compare/v1.168.0...v1.168.1) (2026-12-11)
 
 
