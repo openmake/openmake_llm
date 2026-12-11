@@ -81,6 +81,35 @@
       "yesterday": "昨天",
       "previous7Days": "过去 7 天",
       "older": "更早"
+    },
+    "rowMenu": {
+      "label": "{title} 的菜单",
+      "rename": "重命名",
+      "renameLabel": "对话名称",
+      "renameFailed": "无法重命名对话。",
+      "moveToFolder": "移动到文件夹",
+      "noFolders": "还没有文件夹 — 用“文件夹”旁的 + 创建",
+      "currentFolder": "当前文件夹",
+      "removeFromFolder": "移出文件夹",
+      "moveFailed": "无法移动对话。",
+      "moved": "已移动到 {folder}",
+      "unfiled": "已移出文件夹"
+    },
+    "folders": {
+      "heading": "文件夹",
+      "create": "新建文件夹",
+      "namePlaceholder": "文件夹名称",
+      "createFailed": "无法创建文件夹。",
+      "empty": "还没有文件夹",
+      "emptyFolder": "此文件夹中没有对话",
+      "loading": "加载中…",
+      "loadFailed": "无法加载对话",
+      "more": "还有 {count} 个"
+    },
+    "usage": {
+      "weekly": "本周用量",
+      "hourly": "本小时用量",
+      "aria": "{label} {pct}% — 查看用量"
     }
   },
   "requestFailure": {

@@ -81,6 +81,35 @@
       "yesterday": "어제",
       "previous7Days": "지난 7일",
       "older": "이전"
+    },
+    "rowMenu": {
+      "label": "{title} 대화 메뉴",
+      "rename": "이름 바꾸기",
+      "renameLabel": "대화 이름",
+      "renameFailed": "대화 이름을 바꾸지 못했습니다.",
+      "moveToFolder": "폴더로 옮기기",
+      "noFolders": "폴더가 없습니다 — 폴더 묶음의 +로 만드세요",
+      "currentFolder": "지금 폴더",
+      "removeFromFolder": "폴더에서 빼기",
+      "moveFailed": "대화를 폴더로 옮기지 못했습니다.",
+      "moved": "{folder} 폴더로 옮겼습니다",
+      "unfiled": "폴더에서 뺐습니다"
+    },
+    "folders": {
+      "heading": "폴더",
+      "create": "새 폴더",
+      "namePlaceholder": "폴더 이름",
+      "createFailed": "폴더를 만들지 못했습니다.",
+      "empty": "폴더가 없습니다",
+      "emptyFolder": "이 폴더에 대화가 없습니다",
+      "loading": "불러오는 중…",
+      "loadFailed": "대화를 불러오지 못했습니다",
+      "more": "{count}개 더 보기"
+    },
+    "usage": {
+      "weekly": "이번 주 사용량",
+      "hourly": "이번 시간 사용량",
+      "aria": "{label} {pct}% — 사용량 보기"
     }
   },
   "requestFailure": {
