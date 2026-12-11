@@ -335,7 +335,7 @@
     "dropToAttach": "ここにファイルをドロップして添付",
     "modeHeading": "モード",
     "modeSelect": "モードを選択",
-    "toolsButton": "ツール",
+    "toolsButton": "モード",
     "toggleOff": "{label}をオフにする",
     "removeAttachment": "{name}を削除",
     "attachTruncated": "{name}（サイズ超過のため一部のみ添付）",
@@ -412,7 +412,15 @@
       "remove": "キューから外す",
       "add": "キューに追加",
       "full": "キューがいっぱいです(最大{max}件)"
-    }
+    },
+    "modeHint": {
+      "thinking": "回答する前に段階的に考えます",
+      "agent": "複数ステップの作業を任せます · 承認方法を選択",
+      "debate": "複数のモデルが意見を交わします",
+      "report": "多くの情報源を読んでレポートにまとめます"
+    },
+    "interceptHeading": "この会話を引き継ぐモード",
+    "modelChipLabel": "モデル: {model} — 既定のモデルを変更"
   },
   "chat": {
     "approvals": {
@@ -537,11 +545,24 @@
       "running": "{tool} を実行中"
     },
     "emptyState": {
-      "title": "何かお手伝いしましょうか？",
+      "title": "何から<grad>始めましょうか？</grad>",
       "description": "マルチモデルオーケストレーション · MCP ツール · ディープリサーチ · 自律エージェント。下に質問を入力するか、<slash>/</slash> でスキルを呼び出してください。",
       "languageHint": "どの言語で質問しても、同じ言語で回答します。",
-      "compareCta": "比較モードで始める",
-      "compareHint": "2つのモデルに同じ質問をして、回答を並べて比べてみましょう。"
+      "compareCta": "モデル比較",
+      "compareHint": "2つのモデルに同じ質問をして、回答を並べて比べてみましょう。",
+      "greeting": {
+        "morning": "おはようございます",
+        "afternoon": "こんにちは",
+        "evening": "こんばんは",
+        "night": "こんばんは"
+      },
+      "greetingNamed": "{greeting}、{name}さん",
+      "recent": {
+        "heading": "続きから",
+        "viewAll": "すべて表示",
+        "kind": "会話",
+        "meta": "会話 · {time}"
+      }
     },
     "structured": {
       "confidence": {

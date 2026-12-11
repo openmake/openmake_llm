@@ -335,7 +335,7 @@
     "dropToAttach": "Dateien hier ablegen, um sie anzuhängen",
     "modeHeading": "Modi",
     "modeSelect": "Modus auswählen",
-    "toolsButton": "Tools",
+    "toolsButton": "Modi",
     "toggleOff": "{label} ausschalten",
     "removeAttachment": "{name} entfernen",
     "attachTruncated": "{name} (teilweise angehängt, Länge überschritten)",
@@ -412,7 +412,15 @@
       "remove": "Aus der Warteschlange entfernen",
       "add": "Zur Warteschlange hinzufügen",
       "full": "Warteschlange ist voll (max. {max})"
-    }
+    },
+    "modeHint": {
+      "thinking": "Denkt vor der Antwort Schritt für Schritt nach",
+      "agent": "Mehrstufige Aufgaben abgeben · Freigabeart wählen",
+      "debate": "Mehrere Modelle tauschen Standpunkte aus",
+      "report": "Liest viele Quellen und fasst sie in einem Bericht zusammen"
+    },
+    "interceptHeading": "Modi, die diesen Chat übernehmen",
+    "modelChipLabel": "Modell: {model} — Standardmodell ändern"
   },
   "chat": {
     "approvals": {
@@ -537,11 +545,24 @@
       "running": "{tool} wird ausgeführt"
     },
     "emptyState": {
-      "title": "Wie kann ich Ihnen helfen?",
+      "title": "Womit <grad>fangen wir an?</grad>",
       "description": "Multi-Modell-Orchestrierung · MCP-Tools · Deep Research · autonome Agents. Geben Sie unten Ihre Frage ein oder drücken Sie <slash>/</slash>, um einen Skill aufzurufen.",
       "languageHint": "Fragen Sie in jeder Sprache — Sie erhalten die Antwort in dieser Sprache.",
-      "compareCta": "Im Vergleichsmodus starten",
-      "compareHint": "Stellen Sie zwei Modellen dieselbe Frage und vergleichen Sie ihre Antworten nebeneinander."
+      "compareCta": "Modelle vergleichen",
+      "compareHint": "Stellen Sie zwei Modellen dieselbe Frage und vergleichen Sie ihre Antworten nebeneinander.",
+      "greeting": {
+        "morning": "Guten Morgen",
+        "afternoon": "Guten Tag",
+        "evening": "Guten Abend",
+        "night": "Hallo"
+      },
+      "greetingNamed": "{greeting}, {name}",
+      "recent": {
+        "heading": "Weitermachen",
+        "viewAll": "Alle anzeigen",
+        "kind": "Chat",
+        "meta": "Chat · {time}"
+      }
     },
     "structured": {
       "confidence": {
