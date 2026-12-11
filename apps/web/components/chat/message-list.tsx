@@ -5,11 +5,8 @@ import { WEB_CHAT_MODES } from "@/addons/registry";
 import type { SearchSourceRef } from "@openmake/shared-types";
 import { isolationLabel } from "@/lib/agent-task-isolation";
 import { IsolationBadge } from "@/components/agent-tasks/isolation-badge";
-import Image from "next/image";
-import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { Bot, MessagesSquare, Telescope, Brain, Sparkles, FileCode2, LoaderCircle, Pause, CircleCheck, CircleX, Download, FileText, ShieldCheck, ThumbsUp, ThumbsDown, Wrench, Pencil, AlertTriangle, Languages, Copy, Check, RefreshCw, Columns2, Workflow, Circle, GitBranch, ArrowDown } from "lucide-react";
-import { ThinkingTimeline } from "@/components/chat/thinking-timeline";
+import { FileCode2, LoaderCircle, Pause, CircleCheck, CircleX, Download, FileText, ShieldCheck, ThumbsUp, ThumbsDown, Wrench, Pencil, AlertTriangle, Copy, Check, RefreshCw, Workflow, Circle, GitBranch, ArrowDown, Hand } from "lucide-react";
 import { SteeringInput } from "@/components/chat/steering-input";
 import { DiffView } from "@/components/chat/diff-view";
 import { AutoDelegationNotice } from "@/components/chat/auto-delegation-notice";
@@ -25,9 +22,13 @@ import { LiveSubagentPanel } from "@/components/agent-tasks/subagent-panel";
 import { Markdown } from "./markdown";
 import { StructuredAnswer } from "./structured-answer";
 import { ServedModelBadge } from "./served-model-badge";
+import { AnswerMark } from "./activity-line";
+import { AnswerHead } from "./turn-summary";
+import { metaSeconds } from "@/lib/turn-summary";
 import { UserMessageImages, bubbleImages } from "./user-message-images";
 import { inlineImages } from "@/lib/chat-history-wire";
 import { ToolCallCards } from "./tool-call-cards";
+import { EmptyHero } from "./empty-hero";
 import { ChatApprovalCards } from "./chat-approval-card";
 import { McpResourceCard, decodeMcpResources } from "@/components/chat/mcp-resource-card";
 import { ArtifactChip } from "./artifact-chip";
@@ -234,7 +235,10 @@ function UserMessage({ content, images }: { content: string; images?: string[] }
       <div className="flex max-w-[80%] flex-col items-end gap-1.5">
         {shown.length > 0 && <UserMessageImages images={shown} />}
         {(content.trim().length > 0 || shown.length === 0) && (
-          <div className="max-w-full whitespace-pre-wrap break-words rounded-2xl rounded-tr-sm bg-accent-soft px-4 py-2.5 text-sm text-fg">
+          <div
+            data-testid="user-bubble"
+            className="max-w-full whitespace-pre-wrap break-words rounded-[var(--r-2xl,20px)] bg-surface-2 px-4 py-2.5 text-sm text-fg [[data-theme=dark]_&]:bg-surface-3"
+          >
             {content}
           </div>
         )}
@@ -307,53 +311,102 @@ function AssistantContent({ content, streaming, sources }: { content: string; st
 }
 
 /**
- * 질문 전송 후 첫 토큰이 오기 전까지(LLM 분석/생각 중) 표시하는 진행 인디케이터.
- * 선택된 에이전트·활성 스킬이 있으면 함께 노출해 어떤 상태인지 인지시킨다.
+ * 질문 전송 후 첫 토큰이 오기 전(답 메시지가 아직 없음)의 답 자리 — 활동 한 줄(지금 하는 일 + 경과 초)과
+ * 첫 토큰 전에 확정된 실제 응답 모델(served_model). 이 턴의 도구 호출은 활동 줄을 펼치면 보인다.
  */
-function ThinkingIndicator({
-  agent,
-  skills,
+function PendingAnswer() {
+  const turnToolCalls = useAppStore((s) => s.turnToolCalls);
+  const servedModel = useAppStore((s) => s.pendingServedModel);
+  return (
+    <div data-testid="answer-pending" className="min-w-0">
+      <AnswerHead live calls={turnToolCalls} contentStarted={false} />
+      {servedModel && (
+        <div className="flex min-h-7 min-w-0 items-center">
+          <AnswerMeta model={servedModel} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** 답 아래 메타 — 실제로 답한 모델 · 이번 브라우저에서 잰 시간(기록에서 연 답은 시간이 없다). 동작 줄 오른쪽에 붙는다 */
+function AnswerMeta({ model, elapsedMs }: { model?: string; elapsedMs?: number }) {
+  const t = useTranslations("chat.activity");
+  if (!model && elapsedMs === undefined) return null;
+  return (
+    <span data-testid="answer-meta" className="ml-auto flex min-w-0 items-center gap-1 pl-2 text-xs text-muted">
+      {model && <ServedModelBadge model={model} appearance="plain" />}
+      {model && elapsedMs !== undefined && <span aria-hidden>·</span>}
+      {elapsedMs !== undefined && (
+        <span data-testid="answer-elapsed" className="shrink-0 tabular-nums">
+          {t("elapsed", { seconds: metaSeconds(elapsedMs) })}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/**
+ * 답이 끊긴 안내 — 오류(error) 또는 사용자가 멈춤(stopped). 가운데 빨간 알약 대신 답 자리에 둔다.
+ * 다시 시도/다시 생성은 기존 재생성(requestResend)을 그대로 쓴다 — 마지막 턴이고 첨부가 없을 때만(onRetry).
+ * "이어서 쓰기"·"다른 모델로" 는 서버·재전송 경로에 없어 두지 않는다.
+ */
+function InterruptedNote({
+  kind,
+  content,
+  keptPartial,
+  onRetry,
 }: {
-  agent: { name: string; emoji?: string } | null;
-  skills: string[];
+  kind: "error" | "stopped";
+  content: string;
+  /** 받은 본문이 남아 있다 */
+  keptPartial: boolean;
+  onRetry?: () => void;
 }) {
   const t = useTranslations("chat");
-  // 첫 토큰 전에 확정된 실제 응답 모델(served_model) — 답변이 시작되기 전부터 보인다
-  const servedModel = useAppStore((s) => s.pendingServedModel);
-  // 에이전트 라벨은 이모지 대신 lucide Bot 아이콘으로 표기 (active-context 바와 일관, 2026-07-04).
-  const label = agent
-    ? t("thinking.agentAnalyzing", { agent: agent.name })
-    : skills.length > 0
-      ? t("thinking.skillsApplying", { skills: skills.join(", ") })
-      : t("thinking.analyzing");
+  const error = kind === "error";
+  const Icon = error ? AlertTriangle : Hand;
   return (
-    <div className="flex gap-3">
-      <Image src="/logo.svg" alt="OpenMake" width={28} height={28} className="mt-0.5 h-7 w-7 shrink-0 rounded-md object-contain" />
+    <div
+      data-testid={error ? "answer-error" : "answer-stopped"}
+      className={cn(
+        "mt-3 flex items-start gap-2.5 rounded-xl px-3.5 py-3 text-sm leading-relaxed",
+        error ? "bg-danger-soft text-fg" : "bg-surface-2 text-fg-2",
+      )}
+    >
+      <Icon className={cn("mt-0.5 h-4 w-4 shrink-0", error ? "text-danger" : "text-muted")} aria-hidden />
       <div className="min-w-0 flex-1">
-        <p className="mb-1 flex min-w-0 items-center gap-1.5 text-xs font-medium text-muted">
-          OpenMake
-          {servedModel && <ServedModelBadge model={servedModel} />}
+        <p className="break-words">
+          {error ? (
+            <>
+              <b className="font-semibold">{t("activity.errorTitle")}</b> {content}
+              {keptPartial && <> {t("activity.keptPartial")}</>}
+            </>
+          ) : (
+            content
+          )}
         </p>
-        <div className="flex items-center gap-2 text-sm text-muted">
-          <span className="flex gap-1" aria-hidden>
-            <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-muted [animation-delay:0ms]" />
-            <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-muted [animation-delay:150ms]" />
-            <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-muted [animation-delay:300ms]" />
-          </span>
-          {agent && <Bot className="h-3.5 w-3.5 shrink-0" aria-hidden />}
-          <span>{label}…</span>
-        </div>
+        {onRetry && (
+          <div className="mt-2 flex gap-1.5">
+            <button
+              type="button"
+              onClick={onRetry}
+              className="inline-flex min-h-8 items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 text-xs font-medium text-fg transition hover:bg-surface-2 pointer-coarse:min-h-11"
+            >
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden />
+              {error ? t("activity.retry") : t("regenerate")}
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );
 }
 
-const QUICK_STARTS = [
-  { icon: MessagesSquare, id: "summarize" },
-  { icon: Telescope, id: "research" },
-  { icon: Brain, id: "analyze" },
-  { icon: Sparkles, id: "brainstorm" },
-] as const;
+/** 끊긴 안내(오류·멈춤) 메시지인가 — 답 자리에 그린다 */
+function interruptedKind(m: { role: string; notice?: boolean; noticeKind?: "error" | "stopped" } | undefined) {
+  return m?.role === "system" && m.notice && m.noticeKind ? m.noticeKind : null;
+}
 
 /** 에이전트 작업 인라인 카드 — 상태별 벡터 아이콘 + 진행바 + 결과/아티팩트/산출물 + 승인 (이모지 없음). */
 type TaskTone = "run" | "pause" | "ok" | "fail";
@@ -622,19 +675,6 @@ function StreamStatusAnnouncer() {
   );
 }
 
-/** 도구 실행 인디케이터 — always-on tool loop 중 "실행 중" 표시(스트리밍 멈춘 듯한 혼선 해소). */
-function ToolIndicator() {
-  const t = useTranslations("chat");
-  const tool = useAppStore((s) => s.activeTool);
-  if (!tool) return null;
-  return (
-    <div className="flex items-center gap-2 text-xs text-muted">
-      <Wrench className="h-3.5 w-3.5 animate-pulse text-accent" />
-      {t("tool.running", { tool })}
-    </div>
-  );
-}
-
 /** 메시지 액션 — 본문 복사(완료된 assistant 메시지 공통) + 재생성(마지막 assistant 메시지 한정). */
 function MessageActions({
   content,
@@ -761,10 +801,8 @@ function fallbackReasonKey(code?: string): string | null {
 export function MessageList() {
   const t = useTranslations("chat");
   const chatHistory = useAppStore((s) => s.chatHistory);
-  const setInputDraft = useAppStore((s) => s.setInputDraft);
   const isGenerating = useAppStore((s) => s.isGenerating);
   const requestResend = useAppStore((s) => s.requestResend);
-  const isGuest = useAppStore((s) => !s.auth.currentUser);
   const activeAgent = useAppStore((s) => s.activeAgent);
   const activeSkills = useAppStore((s) => s.activeSkills);
   const modeProgress = useAppStore((s) => s.modeProgress);
@@ -812,7 +850,7 @@ export function MessageList() {
     if (lastRole === "user") jumpToLatest();
   }, [historyLength, lastRole, jumpToLatest]);
 
-  // 응답이 진행 중인데 아직 스트리밍 중인 assistant 메시지가 없으면(첫 토큰 전) "분석 중" 표시
+  // 응답이 진행 중인데 아직 스트리밍 중인 assistant 메시지가 없으면(첫 토큰 전) 답 자리에 활동 한 줄(PendingAnswer)
   const last = chatHistory[chatHistory.length - 1];
   const showThinking =
     isGenerating && !(last?.role === "assistant" && last?.streaming);
@@ -886,80 +924,69 @@ export function MessageList() {
     // 현재 턴은 이번 브라우저에서 붙인 data URL 만 — 다시 연 대화의 이미지(서버 경로)는 현재 턴으로 다시 읽지 않는다(이력으로만 싣는다)
     requestResend({ fromIndex: regenSourceIndex, content: um.content, images: inlineImages(um.images) });
   };
+  // 끊긴 안내(오류·멈춤)의 다시 시도 — 대화의 마지막 안내일 때만, 그 앞 사용자 질문부터 재생성과 같은 경로로 다시 보낸다
+  // (첨부가 있던 질문은 원본이 이력에 없어 제외 — 재생성과 같은 규칙).
+  const retryFromNotice = (noticeIndex: number): (() => void) | undefined => {
+    if (noticeIndex !== chatHistory.length - 1 || isGenerating) return undefined;
+    let u = -1;
+    for (let j = noticeIndex - 1; j >= 0; j--) {
+      if (chatHistory[j].role === "user") {
+        u = j;
+        break;
+      }
+    }
+    if (u < 0 || chatHistory[u].hasAttachments) return undefined;
+    return () => {
+      if (useAppStore.getState().isGenerating) return;
+      const um = chatHistory[u];
+      requestResend({ fromIndex: u, content: um.content, images: inlineImages(um.images) });
+    };
+  };
 
-  if (chatHistory.length === 0) {
-    return (
-      <div className="flex h-full flex-col items-center justify-center px-6 text-center">
-        <Image
-          src="/logo.svg"
-          alt="OpenMake"
-          width={56}
-          height={56}
-          className="h-14 w-14 rounded-2xl object-contain"
-        />
-        <h2 className="mt-5 text-2xl font-bold text-fg">{t("emptyState.title")}</h2>
-        <p className="mt-2 max-w-md text-sm text-muted">
-          {t.rich("emptyState.description", {
-            slash: (chunks) => <span className="font-mono text-accent">{chunks}</span>,
-          })}
-        </p>
-        {/* 게스트 다국어 안내 — UI 언어가 Accept-Language 자동 감지라 방문자 언어로 렌더되어
-            "이 언어로 물으면 이 언어로 답한다"를 그 자체로 보여준다(백엔드 language-policy 실동작). */}
-        {isGuest && (
-          <p className="mt-3 flex items-center gap-1.5 text-xs text-faint">
-            <Languages className="h-3.5 w-3.5 shrink-0" aria-hidden />
-            {t("emptyState.languageHint")}
-          </p>
-        )}
-
-        <div data-testid="quick-starts" className="mt-7 grid w-full max-w-md grid-cols-2 gap-2.5">
-          {QUICK_STARTS.map((q) => (
-            <button
-              key={q.id}
-              onClick={() => setInputDraft(t(`quickStarts.${q.id}.prompt`))}
-              className="flex items-start gap-2.5 rounded-xl border border-border bg-surface px-3.5 py-3 text-left text-sm font-medium text-fg transition hover:border-border-strong hover:bg-surface-2"
-            >
-              <q.icon className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden />
-              <span className="min-w-0 break-words">
-                <span className="block">{t(`quickStarts.${q.id}.label`)}</span>
-                <span className="mt-1 block text-xs font-normal leading-relaxed text-muted">{t(`quickStarts.${q.id}.description`)}</span>
-              </span>
-            </button>
-          ))}
-        </div>
-
-        {/* 비교 모드 진입 — "처음 시작할 때" 고르는 선택지라 빈 화면에만 둔다(대화 중엔 안 보임). */}
-        <div className="mt-5 flex flex-col items-center gap-1">
-          <Link
-            href="/compare"
-            className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-muted transition hover:bg-surface-2 hover:text-fg"
-          >
-            <Columns2 className="h-4 w-4 shrink-0 text-accent" aria-hidden />
-            {t("emptyState.compareCta")}
-          </Link>
-          <p className="max-w-xs text-xs text-faint">{t("emptyState.compareHint")}</p>
-        </div>
-      </div>
-    );
-  }
+  // 빈 화면(인사·빠른 시작)은 EmptyHero — 입력창과 함께 채팅 무대(ChatStage)가 배치한다
+  if (chatHistory.length === 0) return <EmptyHero />;
 
   return (
     <div className="mx-auto w-full max-w-3xl space-y-6 px-4 py-6" aria-busy={isGenerating}>
       <StreamStatusAnnouncer />
-      {chatHistory.map((m, i) =>
-        m.role === "user" ? (
-          <UserMessage key={i} content={m.content} images={m.images} />
-        ) : m.role === "system" ? (
-          <SystemMessage key={i} content={m.content} />
-        ) : (
-          <div key={i} className="flex gap-3">
-            <Image src="/logo.svg" alt="OpenMake" width={28} height={28} className="mt-0.5 h-7 w-7 shrink-0 rounded-md object-contain" />
-            <div className="min-w-0 flex-1">
-              {/* 실제로 답한 모델 — 스트리밍 중 즉시 보이고 폴백이면 바뀐다(아래 폴백 고지는 "왜" 를 설명) */}
-              <p className="mb-1 flex min-w-0 items-center gap-1.5 text-xs font-medium text-muted">
-                OpenMake
-                {m.servedModel && <ServedModelBadge model={m.servedModel} />}
-              </p>
+      {chatHistory.map((m, i) => {
+        if (m.role === "user") return <UserMessage key={i} content={m.content} images={m.images} />;
+        if (m.role === "system") {
+          const kind = interruptedKind(m);
+          if (!kind) return <SystemMessage key={i} content={m.content} />;
+          // 답 뒤에 붙은 끊김 안내는 그 답 블록 안에서 그린다(아래 assistant 분기)
+          if (chatHistory[i - 1]?.role === "assistant") return null;
+          // 답이 시작되기 전에 끊겼다 — 답 자리에 로고와 안내만
+          return (
+            <div key={i} className="min-w-0">
+              <div className="mb-2 flex min-h-7 items-center">
+                <AnswerMark state="idle" />
+              </div>
+              <InterruptedNote kind={kind} content={m.content} keptPartial={false} onRetry={retryFromNotice(i)} />
+            </div>
+          );
+        }
+        const next = chatHistory[i + 1];
+        const interrupted = interruptedKind(next);
+        const live = !!m.streaming && !m.agentTask;
+        const hasContent = m.content.trim().length > 0;
+        const showActions = !m.streaming && !m.agentTask && !m.structured && hasContent;
+        const elapsedMs = !m.streaming && !m.agentTask ? m.elapsedMs : undefined;
+        // 동작 줄 메타의 시간은 끝까지 받은 답에만(끊긴 답은 안내가 대신한다)
+        const metaElapsed = interrupted ? undefined : elapsedMs;
+        const showMeta = !m.agentTask && (!!m.servedModel || metaElapsed !== undefined);
+        return (
+          <div key={i} data-testid="assistant-message" className="min-w-0">
+            <AnswerHead
+              live={live}
+              calls={live ? turnToolCalls : m.toolCalls}
+              reasoning={m.reasoning}
+              reasoningSummary={m.reasoningSummary}
+              sources={m.sources?.length}
+              elapsedMs={elapsedMs}
+              contentStarted={hasContent}
+            />
+            <div className="min-w-0">
               {m.modelFallback && (
                 /* 폴백 고지 — 어느 모델이 실제로 답했는지 알리는 유일한 표시라 본문과 같은 대비로 둔다
                    (text-muted 로는 흘려보게 된다). 사유는 코드→번역 매핑, 원문은 title 로 유지. */
@@ -981,52 +1008,61 @@ export function MessageList() {
                   </span>
                 </div>
               )}
-              {m.toolCalls && m.toolCalls.length > 0 && <ToolCallCards calls={m.toolCalls} />}
-              {m.reasoning && (
-                <ThinkingTimeline
-                  reasoning={m.reasoning}
-                  summary={m.reasoningSummary}
-                  thinkingActive={!!m.streaming && m.content.trim().length === 0}
-                  done={!m.streaming || m.content.trim().length > 0}
+              {(hasContent || m.agentTask || m.structured || m.streaming) && (
+                <div className="text-sm leading-relaxed text-fg">
+                  {m.agentTask ? (
+                    <AgentTaskCard task={m.agentTask} approvals={m.approvals} taskId={m.taskId} />
+                  ) : m.structured ? (
+                    <StructuredAnswer data={m.structured} />
+                  ) : (
+                    <AssistantContent content={m.content} streaming={m.streaming} sources={m.sources} />
+                  )}
+                  {m.streaming && !m.agentTask && (
+                    <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse bg-accent align-text-bottom" />
+                  )}
+                </div>
+              )}
+              {interrupted && next && (
+                <InterruptedNote
+                  kind={interrupted}
+                  content={next.content}
+                  keptPartial={hasContent}
+                  onRetry={retryFromNotice(i + 1)}
                 />
               )}
-              <div className="text-sm leading-relaxed text-fg">
-                {m.agentTask ? (
-                  <AgentTaskCard task={m.agentTask} approvals={m.approvals} taskId={m.taskId} />
-                ) : m.structured ? (
-                  <StructuredAnswer data={m.structured} />
-                ) : (
-                  <AssistantContent content={m.content} streaming={m.streaming} sources={m.sources} />
-                )}
-                {m.streaming && !m.agentTask && (
-                  <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse bg-accent align-text-bottom" />
-                )}
-              </div>
-              {!m.streaming && !m.agentTask && !m.structured && m.content.trim().length > 0 && (
-                <div className="mt-1.5 flex items-center gap-1">
-                  <MessageActions
-                    content={m.content.replace(new RegExp(ARTIFACT_PLACEHOLDER), "").trim()}
-                    canRegenerate={i === lastAssistantIndex && regenSourceIndex >= 0 && !isGenerating}
-                    onRegenerate={regenerate}
-                    onBranch={m.dbId && !isGenerating ? () => void branchHere(m.dbId!) : undefined}
-                  />
-                  {m.id && <FeedbackButtons messageId={m.id} />}
+              {/* 동작(왼쪽) · 실제로 답한 모델과 시간(오른쪽) — 모델은 흐르는 중에도 바로 보이고 폴백이면 바뀐다(위 폴백 고지가 "왜" 를 설명).
+                  끊긴 답은 다시 시도가 안내 안에 있어 재생성 단추를 빼고, 시간은 끝까지 받은 답에만 둔다. */}
+              {(showActions || showMeta) && (
+                <div className="mt-1.5 flex min-h-7 min-w-0 items-center gap-1">
+                  {showActions && (
+                    <>
+                      <MessageActions
+                        content={m.content.replace(new RegExp(ARTIFACT_PLACEHOLDER), "").trim()}
+                        canRegenerate={!interrupted && i === lastAssistantIndex && regenSourceIndex >= 0 && !isGenerating}
+                        onRegenerate={regenerate}
+                        onBranch={m.dbId && !isGenerating ? () => void branchHere(m.dbId!) : undefined}
+                      />
+                      {m.id && <FeedbackButtons messageId={m.id} />}
+                    </>
+                  )}
+                  {showMeta && <AnswerMeta model={m.servedModel} elapsedMs={metaElapsed} />}
                 </div>
               )}
             </div>
           </div>
-        ),
-      )}
+        );
+      })}
       {modeProgress && <ModeProgressBanner />}
       {orchestratorProgress && <OrchestratorProgressBanner />}
-      {turnToolCalls.length > 0 ? (
-        <div className="pl-10"><ToolCallCards calls={turnToolCalls} /></div>
-      ) : (
-        activeTool && <ToolIndicator />
+      {showThinking && <PendingAnswer />}
+      {/* 생성이 끊긴 사이(이어받기 대기) 아직 답에 옮기지 못한 이번 턴의 도구 호출 — 사라지지 않게 그대로 보인다 */}
+      {!isGenerating && turnToolCalls.length > 0 && (
+        <div className="ml-3 border-l border-border pl-4">
+          <ToolCallCards calls={turnToolCalls} />
+        </div>
       )}
-      {/* 채팅 도구 승인(W3 S3) — 지금 답변이 기다리는 승인. 에이전트 작업 인라인 승인과 같은 모양. */}
-      {hasChatApprovals && <div className="pl-10"><ChatApprovalCards /></div>}
-      {showThinking && <ThinkingIndicator agent={activeAgent} skills={activeSkills} />}
+      {/* 채팅 도구 승인(W3 S3) — 지금 답변이 기다리는 승인. 답 머리의 활동 줄이 "승인을 기다리는 중" 을 보인다. */}
+      {hasChatApprovals && <ChatApprovalCards />}
       {showJump && (
         <div className="pointer-events-none sticky bottom-3 flex justify-center">
           <button

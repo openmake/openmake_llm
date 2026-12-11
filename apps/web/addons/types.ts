@@ -60,6 +60,8 @@ export interface ChatModeExtension {
   Icon: ComponentType<{ className?: string }>;
   /** `composer` 네임스페이스의 토글 라벨 키 */
   labelKey: string;
+  /** `composer` 네임스페이스의 한 줄 설명 키 — 입력창 모드 메뉴에서 스위치 아래에 보인다(없으면 라벨만) */
+  descriptionKey?: string;
   /** 토글 시트·칩에서의 자리 — Base 토글(생각 20 · 에이전트 50) 사이에 끼운다 */
   toggleOrder: number;
   /** 분석 이벤트의 chat_mode 값 */

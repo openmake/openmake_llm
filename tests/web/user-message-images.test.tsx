@@ -57,7 +57,7 @@ function userRows(root: ParentNode) {
   return [...root.querySelectorAll<HTMLElement>('div.space-y-6 > div.flex.justify-end')].map((row) => ({
     row,
     images: [...row.querySelectorAll<HTMLImageElement>('[data-testid="user-message-images"] img')],
-    bubble: row.querySelector<HTMLElement>('.bg-accent-soft'),
+    bubble: row.querySelector<HTMLElement>('[data-testid="user-bubble"]'),
   }));
 }
 

@@ -1,12 +1,12 @@
 "use client";
 
 /**
- * 히스토리 폴더 레일 (F19.5) — 전체·미분류·폴더 목록(세션 수)·새 폴더·이름 변경·삭제 + 태그 칩 필터.
- * 선택은 부모가 서버 필터(?folderId=·?tag=)로 조회한다.
+ * 히스토리 폴더 레일 (F19.5) — 전체·미분류·폴더 목록(세션 수)·새 폴더·이름 변경·삭제.
+ * 태그 칩은 목록 위 거르개 줄(시안 v2)에 있다. 선택은 부모가 서버 필터(?folderId=·?tag=)로 조회한다.
  */
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { Folder, FolderPlus, Inbox, Layers, Pencil, Tag, Trash2, Check, X } from "lucide-react";
+import { Folder, FolderPlus, Inbox, Layers, Pencil, Trash2, Check, X } from "lucide-react";
 import type { ConversationFolder } from "@openmake/shared-types";
 import { cn } from "@/lib/utils";
 
@@ -20,7 +20,6 @@ const inputCls = "h-8 w-full rounded-md border border-border bg-surface-2 px-2 t
 
 export function FolderRail({
   folders,
-  tags,
   filter,
   onFilter,
   onCreate,
@@ -28,8 +27,6 @@ export function FolderRail({
   onDelete,
 }: {
   folders: ConversationFolder[];
-  /** 현재 목록에서 모은 태그(많이 쓰인 순) */
-  tags: string[];
   filter: HistoryFilter;
   onFilter: (f: HistoryFilter) => void;
   onCreate: (name: string) => Promise<void>;
@@ -68,26 +65,31 @@ export function FolderRail({
     }
   };
 
+  /* 시안 .x-row — 고른 줄은 표면색 + 안쪽 테두리(강조색 채움 대신) */
   const item = (active: boolean) =>
     cn(
-      "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition",
-      active ? "bg-accent-soft text-accent" : "text-fg-2 hover:bg-surface-2 hover:text-fg",
+      "flex h-[34px] w-full items-center gap-2.5 rounded-md px-2.5 text-left text-sm transition",
+      active
+        ? "bg-surface font-medium text-fg shadow-[inset_0_0_0_1px_var(--border),var(--sh-1)]"
+        : "text-fg-2 hover:bg-surface-2 hover:text-fg",
     );
+  const icon = (active: boolean) => cn("h-4 w-4 flex-shrink-0", active ? "text-fg" : "text-muted");
+  const allActive = !filter.folderId && !filter.tag;
 
   return (
-    <nav aria-label={t("railLabel")} className="space-y-4">
+    <nav aria-label={t("railFolders")} className="space-y-3">
       <div className="space-y-0.5">
-        <button type="button" className={item(!filter.folderId && !filter.tag)} onClick={() => onFilter({})} aria-pressed={!filter.folderId && !filter.tag}>
-          <Layers className="h-4 w-4 flex-shrink-0" /> {t("all")}
+        <button type="button" className={item(allActive)} onClick={() => onFilter({})} aria-pressed={allActive}>
+          <Layers className={icon(allActive)} /> {t("all")}
         </button>
         <button type="button" className={item(filter.folderId === "none")} onClick={() => onFilter({ ...filter, folderId: "none" })} aria-pressed={filter.folderId === "none"}>
-          <Inbox className="h-4 w-4 flex-shrink-0" /> {t("unfiled")}
+          <Inbox className={icon(filter.folderId === "none")} /> {t("unfiled")}
         </button>
       </div>
 
       <div>
-        <div className="mb-1 flex items-center justify-between px-2">
-          <h2 className="font-mono text-xs uppercase tracking-wide text-muted">{t("heading")}</h2>
+        <div className="mb-1 flex items-center justify-between pl-2.5">
+          <h2 className="text-xs font-medium text-muted">{t("heading")}</h2>
           <button type="button" onClick={() => setCreating((v) => !v)} aria-label={t("create")} className="grid h-7 w-7 place-items-center rounded-md text-muted hover:bg-surface-2 hover:text-fg">
             <FolderPlus className="h-4 w-4" />
           </button>
@@ -112,9 +114,9 @@ export function FolderRail({
               ) : (
                 <div className="flex items-center">
                   <button type="button" className={item(filter.folderId === f.id)} onClick={() => onFilter({ ...filter, folderId: f.id })} aria-pressed={filter.folderId === f.id}>
-                    <Folder className="h-4 w-4 flex-shrink-0" />
+                    <Folder className={icon(filter.folderId === f.id)} />
                     <span className="min-w-0 flex-1 truncate">{f.name}</span>
-                    <span className="font-mono text-xs text-muted">{f.sessionCount}</span>
+                    <span className="font-mono text-xs font-normal tabular-nums text-muted">{f.sessionCount}</span>
                   </button>
                   <div className="flex opacity-0 transition group-hover:opacity-100 group-focus-within:opacity-100">
                     <button type="button" onClick={() => { setEditingId(f.id); setEditName(f.name); }} aria-label={t("renameAria", { name: f.name })} className="grid h-7 w-7 place-items-center rounded-md text-muted hover:bg-surface-2 hover:text-fg"><Pencil className="h-3.5 w-3.5" /></button>
@@ -126,28 +128,6 @@ export function FolderRail({
           ))}
         </ul>
       </div>
-
-      {tags.length > 0 && (
-        <div>
-          <h2 className="mb-1 px-2 font-mono text-xs uppercase tracking-wide text-muted">{t("tags")}</h2>
-          <div className="flex flex-wrap gap-1 px-1">
-            {tags.map((tag) => (
-              <button
-                key={tag}
-                type="button"
-                onClick={() => onFilter({ ...filter, tag: filter.tag === tag ? undefined : tag })}
-                aria-pressed={filter.tag === tag}
-                className={cn(
-                  "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs transition",
-                  filter.tag === tag ? "border-accent bg-accent-soft text-accent" : "border-border text-fg-2 hover:border-border-strong",
-                )}
-              >
-                <Tag className="h-3 w-3" /> {tag}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
     </nav>
   );
 }

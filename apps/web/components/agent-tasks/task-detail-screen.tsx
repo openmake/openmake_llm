@@ -1,0 +1,533 @@
+"use client";
+
+/**
+ * 에이전트 작업 상세 쪽 `/agent-tasks/<id>` — 시안 07.
+ *
+ * 머리(이동 경로 · 제목 · 상태 한 줄 · 동작) → 진행 한 줄(진행률 · 턴 · 경과) → 두 칸:
+ *   왼쪽  결과(끝난 작업) · 계획 스테퍼(단계 안 승인) · 실시간 작업 화면 · 병렬 에이전트
+ *   오른쪽 목표 · 산출물 · 작업 방향 지시 · 브라우저 넘겨받기 · 체크포인트 분기 · 공유
+ * 좁은 화면은 한 칸으로 쌓는다.
+ *
+ * 보존한 동작: 진행 중 작업 주기 재조회, 계획 편집(PUT /:taskId/plan + plan_version 낙관적 잠금 — 편집 중엔 재조회하지 않는다),
+ * WS agent_task_progress 변경 알림(lib/agent-task-change) 반영, 체크포인트 분기(fork → resume → 새 작업 쪽으로 이동).
+ * 서버가 주지 않는 값(단계별 소요 시간 · 일시 정지)은 그리지 않는다.
+ */
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useLocale, useTranslations } from "next-intl";
+import { ChevronRight, Clock, Download, Eye, FileText, GitBranch, LoaderCircle, Pencil, RefreshCw, RotateCcw, Sparkles, Trash2, X } from "lucide-react";
+import type { ApiSuccess } from "@openmake/shared-types";
+import { BrowserTakeover } from "@/components/agent-tasks/browser-takeover";
+import { IsolationBadge } from "@/components/agent-tasks/isolation-badge";
+import { LiveView } from "@/components/agent-tasks/live-view";
+import { PlanEditor } from "@/components/agent-tasks/plan-editor";
+import { SharePanel } from "@/components/agent-tasks/share-panel";
+import { SubagentPanel, type SubagentTraceView } from "@/components/agent-tasks/subagent-panel";
+import { SteeringInput } from "@/components/chat/steering-input";
+import { Button, PageBody } from "@/components/ui/primitives";
+import { onAgentTaskChange } from "@/lib/agent-task-change";
+import { failureNextKey } from "@/lib/agent-task-failure";
+import { isolationLabel } from "@/lib/agent-task-isolation";
+import { ApiClient } from "@/lib/api-client";
+import { taskStatusLabelKey } from "@/lib/approval-input";
+import { AGENT_TASK_DETAIL_POLL_MS, AGENT_TASK_REFRESH_DELAY_MS } from "@/lib/constants/ui-limits";
+import { cn } from "@/lib/utils";
+import { StepApprovals, type PendingTaskApproval } from "./step-approvals";
+import { GoalBlock, PreviewDialog, ResultBlock } from "./task-outputs";
+import { TaskStepper } from "./task-stepper";
+import {
+  ACTIVE_STATUSES,
+  BRAND_GRADIENT,
+  CANCELLABLE_STATUSES,
+  RESUMABLE_ERROR_CODES,
+  agentTaskPath,
+  cacheHitPercent,
+  elapsedSeconds,
+  errorReasonLabel,
+  formatSeconds,
+  formatStartedAt,
+  isTerminal,
+  progressPercent,
+  taskTitle,
+  type AgentTaskDetailResponse,
+  type ApiAgentTask,
+  type ApiTaskStatus,
+  type ApiTaskStep,
+  type TaskFilesResponse,
+} from "./task-model";
+
+type SubagentsResponse = ApiSuccess<{ traces: SubagentTraceView[] }>;
+type PendingApprovalsResponse = ApiSuccess<{ pending: PendingTaskApproval[] }>;
+type CheckpointsResponse = ApiSuccess<{ checkpoints: Array<{ turn: number; messages: number }> }>;
+
+/** 경과 시간 표시를 다시 그리는 간격 */
+const ELAPSED_TICK_MS = 1000;
+/** 확인 대화상자에 싣는 목표 앞부분 길이(자) */
+const CONFIRM_GOAL_CHARS = 40;
+/** 승인 정책 원값 — 표시 문구는 agentTasks.triggers.policies.* */
+const APPROVAL_POLICIES: ReadonlySet<string> = new Set(["all", "high-risk", "none"]);
+/** 상태 한 줄 배지 색 */
+type Tone = "accent" | "success" | "warn" | "danger" | "neutral";
+const STATUS_TONE: Record<ApiTaskStatus, Tone> = {
+  running: "accent",
+  paused: "accent",
+  queued: "neutral",
+  pending: "neutral",
+  completed: "success",
+  failed: "danger",
+  cancelled: "warn",
+};
+const TONE_PILL: Record<Tone, string> = {
+  accent: "bg-accent-soft text-accent",
+  success: "bg-success-soft text-success",
+  warn: "bg-warn-soft text-warn",
+  danger: "bg-danger-soft text-danger",
+  neutral: "bg-surface-2 text-fg-2",
+};
+
+/** 오른쪽 칸 카드 */
+function SideCard({ title, children, className }: { title?: React.ReactNode; children: React.ReactNode; className?: string }) {
+  return (
+    <section className={cn("rounded-xl border border-border bg-surface p-4 shadow-1", className)}>
+      {title && <h2 className="mb-2.5 text-sm font-semibold text-fg">{title}</h2>}
+      {children}
+    </section>
+  );
+}
+
+export function AgentTaskDetailScreen({ taskId }: { taskId: string }) {
+  const t = useTranslations("agentTasks");
+  const router = useRouter();
+  const [detail, setDetail] = useState<{ task: ApiAgentTask; steps: ApiTaskStep[] } | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [files, setFiles] = useState<string[]>([]);
+  const [subagents, setSubagents] = useState<SubagentTraceView[]>([]);
+  const [approvals, setApprovals] = useState<PendingTaskApproval[]>([]);
+  // 계획 편집 저장·승인 처리·동작 뒤 즉시 재조회 — 폴링 주기를 기다리지 않는다.
+  const [reloadTick, setReloadTick] = useState(0);
+  const reload = useCallback(() => setReloadTick((n) => n + 1), []);
+  const [editingPlan, setEditingPlan] = useState(false);
+  const [acting, setActing] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
+
+  // 진행 중(또는 대기 중)이면 주기적으로 다시 읽는다. 승인 대기(paused)면 이 작업의 승인 대기도 함께 읽는다.
+  useEffect(() => {
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const load = async () => {
+      try {
+        const res = await ApiClient.get<AgentTaskDetailResponse>(`/api/agent-tasks/${encodeURIComponent(taskId)}`);
+        if (cancelled) return;
+        setDetail(res?.data ?? null);
+        const st = res?.data?.task?.status;
+        // 서브에이전트 활동(109) — 위임/fan-out 이 있던 작업만 값이 있다. 실패는 빈 목록.
+        try {
+          const sa = await ApiClient.get<SubagentsResponse>(`/api/agent-tasks/${encodeURIComponent(taskId)}/subagents`);
+          if (!cancelled) setSubagents(sa?.data?.traces ?? []);
+        } catch { /* ignore */ }
+        // 승인 대기 — 서버는 승인을 기다리는 작업을 paused 로 둔다(승인함과 같은 목록에서 이 작업 것만).
+        if (st === "paused") {
+          try {
+            const ap = await ApiClient.get<PendingApprovalsResponse>("/api/agent-tasks/approvals/pending");
+            if (!cancelled) setApprovals((ap?.data?.pending ?? []).filter((p) => p.taskId === taskId));
+          } catch { /* 승인 목록 실패 — 승인함 링크로 처리할 수 있다 */ }
+        } else if (!cancelled) {
+          setApprovals([]);
+        }
+        // 완료 task 의 산출물 파일 목록(보존된 workspace).
+        if (st === "completed") {
+          try {
+            const f = await ApiClient.get<TaskFilesResponse>(`/api/agent-tasks/${encodeURIComponent(taskId)}/files`);
+            if (!cancelled) setFiles(f?.data?.files ?? []);
+          } catch { /* ignore */ }
+        }
+        if (!cancelled && st && ACTIVE_STATUSES.has(st)) timer = setTimeout(load, AGENT_TASK_DETAIL_POLL_MS);
+      } catch {
+        // detail 유지
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+    void load();
+    return () => { cancelled = true; if (timer) clearTimeout(timer); };
+  }, [taskId, reloadTick]);
+
+  // 다른 창·기기의 계획 편집·승인 변경 → 재조회. 편집 중엔 건너뛴다 — 재조회가 planVersion 을 올려
+  // 이 편집기의 낙관적 잠금(expectedVersion)을 무력화하면 남의 편집을 조용히 덮어쓴다.
+  useEffect(() => onAgentTaskChange((c) => { if ((c.taskId === taskId || c.reason === "resync") && !editingPlan) reload(); }), [taskId, editingPlan, reload]);
+
+  const status = detail?.task.status;
+  const active = !!status && ACTIVE_STATUSES.has(status);
+
+  // 경과 시간 — 진행 중이면 매초 다시 그린다(끝난 작업은 완료 시각까지로 고정)
+  const [nowMs, setNowMs] = useState(0);
+  useEffect(() => {
+    if (!active) return;
+    const tick = () => setNowMs(Date.now());
+    const first = setTimeout(tick, 0);
+    const timer = setInterval(tick, ELAPSED_TICK_MS);
+    return () => { clearTimeout(first); clearInterval(timer); };
+  }, [active]);
+
+  // 체크포인트 분기(141) — 실행 중이 아닐 때 이력을 불러와 턴을 고른다. fork → resume → 새 작업 쪽으로 이동.
+  const [checkpoints, setCheckpoints] = useState<Array<{ turn: number; messages: number }>>([]);
+  const [forkTurn, setForkTurn] = useState("");
+  const [forking, setForking] = useState(false);
+  const forkable = !!status && status !== "running" && status !== "queued" && status !== "pending";
+  useEffect(() => {
+    if (!forkable) return;
+    let cancelled = false;
+    ApiClient.get<CheckpointsResponse>(`/api/agent-tasks/${encodeURIComponent(taskId)}/checkpoints`)
+      .then((r) => { if (!cancelled) setCheckpoints(r?.data?.checkpoints ?? []); })
+      .catch(() => { if (!cancelled) setCheckpoints([]); });
+    return () => { cancelled = true; };
+  }, [taskId, forkable, status]);
+
+  async function forkFromCheckpoint() {
+    if (!forkTurn) return;
+    setForking(true);
+    try {
+      const r = await ApiClient.post<ApiSuccess<{ taskId: string }>>(`/api/agent-tasks/${encodeURIComponent(taskId)}/fork`, { fromTurn: Number(forkTurn) });
+      const newId = r?.data?.taskId;
+      if (!newId) throw new Error("fork");
+      await ApiClient.post(`/api/agent-tasks/${encodeURIComponent(newId)}/resume`, {});
+      router.push(agentTaskPath(newId));
+    } catch (e) {
+      alert(t("fork.failed", { error: e instanceof Error ? e.message : "" }));
+    } finally { setForking(false); }
+  }
+
+  /** 동작 공통 — 실패는 알리고, 끝나면 서버 상태로 다시 읽는다. optimistic 이면 바로 대기 상태로 보인다(이중 실행 방지). */
+  async function runAction(fn: () => Promise<unknown>, failKey: string, optimistic?: boolean) {
+    setActing(true);
+    try {
+      await fn();
+      if (optimistic) {
+        // execute·resume 은 detached 라 직후 GET 은 아직 failed — pending 으로 바꿔 버튼을 감추고 잠시 뒤 동기화한다.
+        setDetail((d) => (d ? { ...d, task: { ...d.task, status: "pending", error: undefined } } : d));
+        setTimeout(reload, AGENT_TASK_REFRESH_DELAY_MS);
+      } else {
+        reload();
+      }
+    } catch (err) {
+      alert(t(failKey, { message: err instanceof Error ? err.message : t("error") }));
+    } finally {
+      setActing(false);
+    }
+  }
+
+  if (loading && !detail) {
+    return (
+      <PageBody>
+        <div className="flex items-center justify-center gap-2 py-24 text-sm text-muted">
+          <LoaderCircle className="h-4 w-4 animate-spin" />
+          {t("loading")}
+        </div>
+      </PageBody>
+    );
+  }
+  if (!detail) {
+    return (
+      <PageBody>
+        <div className="grid place-items-center gap-3 py-24 text-center">
+          <p className="text-sm text-danger" role="alert">{t("detailLoadError")}</p>
+          <Link href="/agent-tasks" className="inline-flex min-h-9 items-center text-sm text-accent hover:underline">{t("page.backToList")}</Link>
+        </div>
+      </PageBody>
+    );
+  }
+
+  const task = detail.task;
+  const terminal = isTerminal(task.status);
+  const pct = progressPercent(task);
+  const title = taskTitle(task.goal);
+  const statusKey = taskStatusLabelKey(task.status);
+  const statusLabel = statusKey ? t(statusKey) : task.status;
+  const handedOff = task.status === "completed" && task.completion_path === "continued";
+  const deviceWait = task.status === "paused" && task.waitReason === "device_wait";
+  const tone: Tone = handedOff ? "accent" : deviceWait ? "warn" : STATUS_TONE[task.status] ?? "neutral";
+  const pillLabel = handedOff ? t("chainContinuedTag") : deviceWait ? t("status.waitingDevice") : statusLabel;
+  const thinking = task.thinking_level === "low" || task.thinking_level === "medium" || task.thinking_level === "high" ? task.thinking_level : null;
+  const meta = [
+    task.executor === "local" ? `${t("localBadge")}${task.folder_rel ? ` · ${task.folder_rel}` : ""}` : t("page.executorSandbox"),
+    task.approval_policy && APPROVAL_POLICIES.has(task.approval_policy) ? t(`triggers.policies.${task.approval_policy}`) : null,
+    thinking ? t("thinkingBadge", { level: t(`thinkingLevel.${thinking}`) }) : null,
+    task.model || null,
+  ].filter((x): x is string => !!x);
+  const completedAt = task.completed_at ? new Date(task.completed_at).getTime() : NaN;
+  const elapsed = terminal ? elapsedSeconds(task.created_at, completedAt) : nowMs > 0 ? elapsedSeconds(task.created_at, nowMs) : null;
+  const plan = task.plan ?? [];
+  const planEditable = task.status !== "completed";
+  const planDone = plan.filter((s) => s.status === "completed").length;
+  const approvalCards = approvals.length > 0 ? <StepApprovals items={approvals} onDone={reload} /> : null;
+  const chain = task.chain;
+  const goalShort = task.goal.slice(0, CONFIRM_GOAL_CHARS);
+  const enc = encodeURIComponent(taskId);
+
+  return (
+    <PageBody>
+      {/* 머리 — 이동 경로 · 제목 · 상태 한 줄 · 동작 */}
+      <nav aria-label={t("page.breadcrumb")} className="mb-2 flex min-w-0 items-center gap-1.5 text-sm text-muted">
+        <Link href="/agent-tasks" className="inline-flex min-h-8 shrink-0 items-center gap-1.5 hover:text-fg">
+          <Sparkles className="h-3.5 w-3.5" aria-hidden />
+          {t("page.title")}
+        </Link>
+        <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden />
+        <span aria-current="page" className="truncate font-medium text-fg">{title}</span>
+      </nav>
+      <header className="mb-4 flex flex-wrap items-end gap-x-4 gap-y-3">
+        <div className="min-w-0 flex-1">
+          <h1 className="break-words text-[22px] font-semibold leading-tight tracking-[-0.03em] text-fg sm:text-[26px]">{title}</h1>
+          <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm text-muted">
+            <span className={cn("inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium", TONE_PILL[tone])} data-testid="task-status-pill">
+              {task.status === "running" ? <LoaderCircle className="h-3 w-3 animate-spin" aria-hidden /> : <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-current" />}
+              {t("page.statusTurn", { status: pillLabel, turn: task.current_turn ?? 0 })}
+            </span>
+            <span className="min-w-0 break-words">{meta.join(" · ")}</span>
+            <IsolationBadge label={isolationLabel(task.isolation)} className="mt-0" />
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {terminal && (
+            <Button size="sm" variant="outline" onClick={() => setPreviewOpen(true)} title={t("previewTitle")}>
+              <Eye className="h-3.5 w-3.5" aria-hidden />
+              <span className="hidden sm:inline">{t("previewTitle")}</span>
+              <span className="sr-only sm:hidden">{t("previewTitle")}</span>
+            </Button>
+          )}
+          {task.status === "failed" && task.resumable && (
+            <Button size="sm" variant="outline" disabled={acting} onClick={() => void runAction(() => ApiClient.post(`/api/agent-tasks/${enc}/resume`, {}), "resumeFailed", true)}>
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden />
+              {t("resumeTitle")}
+            </Button>
+          )}
+          {(task.status === "failed" || task.status === "cancelled") && (
+            <Button size="sm" variant="outline" disabled={acting}
+              onClick={() => { if (window.confirm(t("retryConfirm", { goal: goalShort }))) void runAction(() => ApiClient.post(`/api/agent-tasks/${enc}/execute`, {}), "retryFailed", true); }}>
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden />
+              {t("retryTitle")}
+            </Button>
+          )}
+          {CANCELLABLE_STATUSES.has(task.status) && (
+            <Button size="sm" variant="ghost" className="text-danger hover:bg-danger-soft hover:text-danger" disabled={acting}
+              onClick={() => { if (window.confirm(t("cancelConfirm", { goal: goalShort }))) void runAction(() => ApiClient.post(`/api/agent-tasks/${enc}/cancel`, {}), "cancelFailed"); }}>
+              <X className="h-3.5 w-3.5" aria-hidden />
+              {t("cancelTitle")}
+            </Button>
+          )}
+          <Button size="icon-sm" variant="ghost" disabled={acting} title={t("deleteTitle")} aria-label={t("deleteTitle")}
+            onClick={() => {
+              if (!window.confirm(t("deleteConfirm", { goal: goalShort }))) return;
+              void (async () => {
+                setActing(true);
+                try {
+                  await ApiClient.del(`/api/agent-tasks/${enc}`);
+                  router.push("/agent-tasks");
+                } catch (err) {
+                  alert(t("deleteFailed", { message: err instanceof Error ? err.message : t("error") }));
+                } finally { setActing(false); }
+              })();
+            }}>
+            <Trash2 className="h-3.5 w-3.5" />
+          </Button>
+        </div>
+      </header>
+
+      {/* 진행 한 줄 — 진행률 · 턴 · 경과. 막대는 실행 중일 때만 은은하게 움직인다. */}
+      <section aria-label={t("progressLabel")} className="mb-5 rounded-xl border border-border bg-surface px-4 py-3.5 shadow-1 sm:px-[18px]">
+        <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2 text-sm">
+          <span className="font-medium text-fg">{t("progressLabel")}</span>
+          <span className="flex flex-wrap items-center gap-x-2 font-mono text-xs text-muted">
+            <span className="text-fg-2">{pct}%</span>
+            <span aria-hidden>·</span>
+            <span>{t("turnShort", { current: task.current_turn ?? 0, max: task.max_turns ?? 0 })}</span>
+            <span aria-hidden>·</span>
+            <span className="inline-flex items-center gap-1" title={t("elapsedLabel")}>
+              <Clock className="h-3 w-3" aria-hidden />
+              <span className="sr-only">{t("elapsedLabel")} </span>
+              {formatSeconds(t, elapsed)}
+            </span>
+          </span>
+        </div>
+        <div role="progressbar" aria-label={t("progressLabel")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} className="h-1.5 overflow-hidden rounded-pill bg-surface-3">
+          <div className={cn("h-full rounded-pill transition-[width] duration-500", task.status === "running" && "animate-pulse")} style={{ width: `${pct}%`, backgroundImage: BRAND_GRADIENT }} />
+        </div>
+        {/* 대기 안내(Companion P1) · 실패 사유 · 장기 실행 체인 — 서버가 준 것만 */}
+        {task.status === "queued" && typeof task.queuePosition === "number" && (
+          <p className="mt-2.5 text-xs text-muted">{t("queuePosition", { position: task.queuePosition })}</p>
+        )}
+        {deviceWait && <p className="mt-2.5 text-xs text-muted">{t("waitingDevice")}</p>}
+        {task.status === "paused" && task.waitReason === "browser_takeover" && <p className="mt-2.5 text-xs text-muted">{t("waitingBrowserTakeover")}</p>}
+        {task.status === "paused" && task.waitReason === "model_wait" && <p className="mt-2.5 text-xs text-muted">{t("waitingModel")}</p>}
+        {task.status === "failed" && task.error && (
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="text-muted">{t("errorReason.label")}</span>
+            <span className="inline-flex items-center rounded-md border border-danger/40 bg-danger-soft px-2 py-0.5 font-medium text-danger" title={task.error}>
+              {errorReasonLabel(t, task.error, task.failure_class)}
+            </span>
+            {RESUMABLE_ERROR_CODES.has(task.error) && task.resumable && <span className="text-muted">{t("errorReason.resumableHint")}</span>}
+            {/* 다음 행동 — 분류마다 한 문장(사용자 취소는 분류가 없어 생략) */}
+            {task.error !== "aborted" && <span className="basis-full text-muted">{t(failureNextKey(task.error, task.failure_class))}</span>}
+          </div>
+        )}
+        {chain && (
+          <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+            <span>{t("chainSegment", { index: chain.segmentIndex + 1, count: chain.segmentCount })}</span>
+            <span>{t("chainBudget", {
+              usedMinutes: Math.round(chain.budget.usedMs / 60000),
+              usedTokens: chain.budget.usedTokens,
+              segments: chain.budget.segments,
+              maxSegments: chain.budget.maxSegments,
+            })}</span>
+            {chain.activeSegmentId && chain.activeSegmentId !== task.id && (
+              <Link className="font-mono text-accent underline" href={agentTaskPath(chain.activeSegmentId)}>{chain.activeSegmentId}</Link>
+            )}
+          </div>
+        )}
+      </section>
+
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="min-w-0 space-y-5">
+          {/* 끝난 작업의 결말 — 계획보다 위에 둔다 */}
+          <ResultBlock task={task} steps={detail.steps} />
+
+          {/* 계획 — 계획이 곧 진행 표시. 승인 카드는 지금 단계 안에. */}
+          <section aria-labelledby="task-plan-title" className="overflow-hidden rounded-xl border border-border bg-surface shadow-1">
+            <div className="flex items-center justify-between gap-2 px-4 pb-1 pt-3.5 sm:px-[18px]">
+              <h2 id="task-plan-title" className="flex items-baseline gap-2 text-sm font-semibold text-fg">
+                {plan.length > 0 ? t("page.planTitle") : t("page.logTitle")}
+                <span className="text-[13px] font-normal text-muted">
+                  {plan.length > 0 ? t("page.planCount", { completed: planDone, total: plan.length }) : t("page.stepCount", { count: detail.steps.length })}
+                </span>
+              </h2>
+              {planEditable && !editingPlan && (
+                <Button size="sm" variant="ghost" onClick={() => setEditingPlan(true)}>
+                  <Pencil className="h-3.5 w-3.5" aria-hidden />
+                  {t("planEdit.open")}
+                </Button>
+              )}
+            </div>
+            {editingPlan ? (
+              <div className="space-y-3 px-4 pb-4 pt-2 sm:px-[18px]">
+                {approvalCards}
+                <PlanEditor taskId={taskId} plan={plan} planVersion={task.plan_version ?? 1} running={task.status === "running"}
+                  onSaved={() => { setEditingPlan(false); reload(); }} onCancel={() => setEditingPlan(false)} />
+              </div>
+            ) : (
+              <div className="pb-2">
+                <TaskStepper plan={plan} steps={detail.steps} status={task.status} approvals={approvalCards} />
+              </div>
+            )}
+          </section>
+
+          {/* 실시간 작업 화면 — 샌드박스 작업의 화면·터미널. 대상이 아니면 스스로 숨는다. */}
+          <LiveView taskId={taskId} status={task.status} />
+
+          {/* 병렬 에이전트(109 + 수명 마킹) — fan-out 갈래별 진행 상태. */}
+          <SubagentPanel traces={subagents} />
+        </div>
+
+        <aside className="min-w-0 space-y-4">
+          <SideCard title={t("goalLabel")}>
+            <div className="grid">
+              <GoalBlock goal={task.goal} />
+            </div>
+          </SideCard>
+
+          {/* 산출물 — 보존된 작업 폴더의 파일(완료 작업) */}
+          {files.length > 0 && (
+            <SideCard title={t("page.outputsCount", { count: files.length })}>
+              <ul className="space-y-1.5">
+                {files.map((f) => (
+                  <li key={f}>
+                    <button
+                      type="button"
+                      onClick={() => void ApiClient.download(`/api/agent-tasks/${enc}/files/download?path=${encodeURIComponent(f)}`, f.split("/").pop() || f)
+                        .catch((e) => alert(t("downloadFailed", { error: e instanceof Error ? e.message : "error" })))}
+                      className="flex min-h-10 w-full items-center gap-2.5 rounded-md bg-surface-2 px-3 py-2 text-left text-sm text-fg hover:bg-surface-3"
+                      title={t("artifactDownload")}
+                    >
+                      <FileText className="h-4 w-4 shrink-0 text-muted" aria-hidden />
+                      <span className="min-w-0 flex-1 truncate font-mono text-[13px]">{f}</span>
+                      <Download className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </SideCard>
+          )}
+
+          {/* 작업 방향 지시(steering) — 실행 중·일시정지 작업에만. 취소·재시작 없이 교정. */}
+          {(task.status === "running" || task.status === "paused") && (
+            <SideCard>
+              <SteeringInput taskId={taskId} />
+            </SideCard>
+          )}
+
+          {/* 브라우저 넘겨받기 — 로그인·CAPTCHA 처럼 사람이 해야 하는 단계. 샌드박스 실행 작업만(대상이 아니면 스스로 숨는다). */}
+          {(task.status === "running" || task.status === "paused") && task.executor !== "local" && (
+            <BrowserTakeover taskId={taskId} status={task.status} />
+          )}
+
+          {/* 체크포인트 분기(141) — 완료·실패·취소·일시정지 작업에서 지난 턴으로 갈라내기 */}
+          {forkable && checkpoints.length > 0 && (
+            <SideCard title={<span className="inline-flex items-center gap-1.5"><GitBranch className="h-4 w-4 text-muted" aria-hidden />{t("fork.title")}</span>}>
+              <div className="flex flex-wrap items-center gap-2">
+                <select value={forkTurn} onChange={(e) => setForkTurn(e.target.value)} aria-label={t("fork.pick")}
+                  className="h-9 min-w-0 flex-1 rounded-md border border-border-strong bg-surface px-2 text-xs text-fg">
+                  <option value="">{t("fork.pick")}</option>
+                  {/* c.turn 은 0 기준 완료 턴(첫 턴 도중 체크포인트는 -1) — 표시는 완료한 턴 수로 */}
+                  {checkpoints.map((c) => <option key={c.turn} value={String(c.turn)}>{t("fork.turnOption", { turn: c.turn + 1, messages: c.messages })}</option>)}
+                </select>
+                <Button size="sm" variant="outline" disabled={!forkTurn || forking} onClick={() => void forkFromCheckpoint()}>{t("fork.go")}</Button>
+              </div>
+              <p className="mt-2 text-xs leading-relaxed text-muted">{t("fork.hint")}</p>
+            </SideCard>
+          )}
+
+          {/* 공유 — 종료된 작업만(스냅샷 고정이라 진행 중 게시는 반쪽 기록이 굳는다). */}
+          {terminal && <SharePanel taskId={taskId} />}
+
+          {/* 실행 정보 — 시작 · 토큰 · 캐시 적중(서버가 준 값만) */}
+          <TaskFacts task={task} />
+        </aside>
+      </div>
+
+      {previewOpen && <PreviewDialog taskId={taskId} onClose={() => setPreviewOpen(false)} />}
+    </PageBody>
+  );
+}
+
+/** 오른쪽 칸 아래 — 시작 시각·토큰·캐시 적중. 값이 없으면 줄을 그리지 않는다. */
+function TaskFacts({ task }: { task: ApiAgentTask }) {
+  const t = useTranslations("agentTasks");
+  const locale = useLocale();
+  const started = formatStartedAt(task.created_at, locale);
+  const tokens = typeof task.total_tokens === "number" && task.total_tokens > 0 ? task.total_tokens : null;
+  const hit = cacheHitPercent(task.cached_prompt_tokens, task.cache_reported_prompt_tokens);
+  if (!started && tokens === null && hit === null) return null;
+  return (
+    <dl className="space-y-1 px-1 text-xs">
+      {started && (
+        <div className="flex items-baseline justify-between gap-2">
+          <dt className="text-muted">{t("startedLabel")}</dt>
+          <dd className="truncate font-mono text-fg-2">{started.full}</dd>
+        </div>
+      )}
+      {tokens !== null && (
+        <div className="flex items-baseline justify-between gap-2" title={t("tokensUsedHint")}>
+          <dt className="text-muted">{t("tokensLabel")}</dt>
+          <dd className="font-mono tabular-nums text-fg-2">{tokens.toLocaleString(locale)}</dd>
+        </div>
+      )}
+      {hit !== null && (
+        <div className="flex items-baseline justify-between gap-2"
+          title={t("cacheHitHint", { cached: (task.cached_prompt_tokens ?? 0).toLocaleString(locale), prompt: (task.cache_reported_prompt_tokens ?? 0).toLocaleString(locale) })}>
+          <dt className="text-muted">{t("cacheHitLabel")}</dt>
+          <dd className="font-mono tabular-nums text-fg-2">{hit}%</dd>
+        </div>
+      )}
+    </dl>
+  );
+}
