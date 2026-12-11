@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createModuleResolver, evaluateArtifact, transformArtifact, BARE_REACT_NAMES } from './runtime-core.js';
 import { buildArtifactRuntime, RUNTIME_FILES, RUNTIME_GLOBAL } from './build.mjs';
+import { WEB_PACKAGE } from './web-dependencies.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..', '..');
@@ -97,9 +98,10 @@ test('실제 묶음: 같은 설치면 같은 바이트, JSDOM 에서 Astryx 컴�
     assert.equal(css, readFileSync(join(out2, RUNTIME_FILES.css), 'utf8'), 'CSS 가 실행마다 다르다');
 
     // 판은 웹 앱이 고정한 것과 같다.
-    const webPkg = JSON.parse(readFileSync(join(ROOT, 'apps/web/package.json'), 'utf8'));
-    assert.equal(versions['@astryxdesign/core'], webPkg.dependencies['@astryxdesign/core']);
-    assert.equal(versions.react, webPkg.dependencies.react);
+    const webPkg = JSON.parse(readFileSync(WEB_PACKAGE, 'utf8'));
+    for (const name of ['@astryxdesign/core', '@astryxdesign/theme-neutral', 'react']) {
+      assert.equal(versions[name], webPkg.dependencies[name], name);
+    }
     assert.ok(js.startsWith('/* OpenMake 아티팩트 디자인 시스템 런타임'), '머리말이 없다');
 
     // CSS: 서체는 data: 로(iframe 이 null origin), 테마 변수와 문서 서체.
@@ -176,6 +178,6 @@ export default function App() {
 });
 
 test('모델용 컴포넌트 참조(astryx-reference.generated.ts)가 설치된 디자인 시스템 판의 문서와 같다', () => {
-  const r = spawnSync(process.execPath, [join(HERE, 'gen-reference.mjs'), '--check'], { encoding: 'utf8' });
+  const r = spawnSync(process.execPath, [join(HERE, 'gen-reference.mjs'), '--check'], { cwd: ROOT, encoding: 'utf8' });
   assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
 });
