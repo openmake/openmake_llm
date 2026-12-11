@@ -11,6 +11,7 @@ import { useAppStore } from "@/lib/store";
 import { catalogGroups, isGroupedCatalogView } from "../catalog-groups";
 import type { CatalogSource } from "../types";
 import { CatalogSourceAdmin } from "./catalog-source-admin";
+import { confirmDialog } from "@/lib/confirm-dialog";
 
 /** 카탈로그 페이지 크기 — 대형 마켓플레이스(수백 개) 스크롤 방지 */
 const CATALOG_PAGE_SIZE = 20;
@@ -117,7 +118,7 @@ export function CatalogBrowser({
   }
 
   async function removeCatalogSource(id: string) {
-    if (!window.confirm(t("catalog.removeConfirm"))) return;
+    if (!(await confirmDialog({ message: t("catalog.removeConfirm"), confirmLabel: t("catalog.removeAria"), tone: "danger" }))) return;
     try {
       await ApiClient.del(`/api/users/me/extensions/catalog/${id}`);
       onCatalog((list) => list.filter((s) => s.id !== id));

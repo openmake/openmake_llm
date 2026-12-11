@@ -38,6 +38,7 @@ import { useAppStore } from "@/lib/store";
 import type { ExtensionComponents, ExtensionVisibility, UserExtension } from "../types";
 import { DeploymentModeBadge } from "./extension-deployment-badge";
 import { ExtensionPermissionBadge, ExtensionPermissionPanel } from "./extension-permission-panel";
+import { confirmDialog } from "@/lib/confirm-dialog";
 
 type UpdateCheckState =
   | { state: "checking" }
@@ -303,7 +304,7 @@ export function InstalledExtensions({
   }
 
   async function remove(id: string) {
-    if (!window.confirm(t("removeConfirm"))) return;
+    if (!(await confirmDialog({ message: t("removeConfirm"), confirmLabel: t("removeAria"), tone: "danger" }))) return;
     const prev = extensions;
     onExtensions((list) => list.filter((e) => e.id !== id));
     try {

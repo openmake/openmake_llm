@@ -4211,5 +4211,9 @@
     "activity": "Aktuelle Aktivität anzeigen",
     "history": "Verlauf",
     "withCount": "{label} · {count}"
+  },
+  "confirmDialog": {
+    "cancel": "Abbrechen",
+    "confirm": "Bestätigen"
   }
 }

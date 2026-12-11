@@ -2,6 +2,7 @@ import { Sidebar } from "@/components/sidebar";
 import { MobileSidebar } from "@/components/mobile-sidebar";
 import { CommandPalette } from "@/components/command-palette";
 import { ToastHost } from "@/components/toast-host";
+import { ConfirmHost } from "@/components/confirm-host";
 
 export default function WorkspaceLayout({
   children,
@@ -33,9 +34,10 @@ export default function WorkspaceLayout({
       <main className="flex min-w-0 flex-1 flex-col overflow-hidden pb-[calc(3.25rem+env(safe-area-inset-bottom))] lg:pb-0">
         {children}
       </main>
-      {/* 시안 v2 — 명령 팔레트(⌘K, 열렸을 때만 그린다)와 토스트 자리(notify) */}
+      {/* 시안 v2 — 명령 팔레트(⌘K, 열렸을 때만 그린다)·토스트 자리(notify)·확인 대화상자 자리(confirmDialog) */}
       <CommandPalette />
       <ToastHost />
+      <ConfirmHost />
     </div>
   );
 }

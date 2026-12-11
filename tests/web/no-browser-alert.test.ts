@@ -3,7 +3,7 @@
  * 보낸다(시안 v2 "window.alert → Toast"). 알림창은 화면을 막고 모양도 앱과 다르다.
  *
  * 검사 범위는 apps/web 의 app·components·lib 이다 — add-on 화면(apps/web/addons)은 따로 옮긴다.
- * 확인창(confirm)·입력창(prompt)은 이 가드의 대상이 아니다.
+ * 확인창(confirm)은 no-browser-confirm 가드가 보고, 입력창(prompt)은 대상이 아니다.
  * 주석·문자열은 보지 않도록 소스를 TypeScript 로 읽어 호출·참조만 센다.
  */
 import assert from 'node:assert/strict';

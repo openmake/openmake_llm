@@ -18,6 +18,7 @@ import { openChatSession } from "@/lib/open-chat-session";
 import { notify } from "@/lib/toast";
 import { FolderRail, type HistoryFilter } from "@/components/history/folder-rail";
 import { SessionOrganizeDialog } from "@/components/history/session-organize-dialog";
+import { confirmDialog } from "@/lib/confirm-dialog";
 
 /* ── 타입 ────────────────────────────────────────────────── */
 type DateGroup = "today" | "yesterday" | "week" | "older";
@@ -253,7 +254,7 @@ export default function HistoryPage() {
     await loadFolders();
   };
   const removeFolder = async (f: ConversationFolder) => {
-    if (!window.confirm(t("folders.deleteConfirm", { name: f.name }))) return;
+    if (!(await confirmDialog({ message: t("folders.deleteConfirm", { name: f.name }), confirmLabel: t("folders.deleteAria", { name: f.name }), tone: "danger" }))) return;
     await ApiClient.del(`/api/chat/folders/${encodeURIComponent(f.id)}`);
     if (filter.folderId === f.id) setFilter({ ...filter, folderId: undefined });
     setSessions((prev) => prev.map((s) => (s.folderId === f.id ? { ...s, folderId: null } : s)));
@@ -274,7 +275,7 @@ export default function HistoryPage() {
 
   // 세션 단건 삭제 — 백엔드 DELETE /api/chat/sessions/:sid (소유자/익명 소유 검증).
   const deleteSession = async (s: Session) => {
-    if (!window.confirm(t("deleteConfirm", { title: s.title }))) return;
+    if (!(await confirmDialog({ message: t("deleteConfirm", { title: s.title }), confirmLabel: t("deleteAria"), tone: "danger" }))) return;
     let failure: RequestFailure | null = null;
     try {
       await ApiClient.del(appendAnonSessionId(`/api/chat/sessions/${s.id}`));
@@ -299,7 +300,7 @@ export default function HistoryPage() {
   // 대화만 삭제한다 — 작업 항목은 read-only 표시이므로 유지(삭제는 작업 페이지에서).
   const chatCount = sessions.filter((s) => s.kind === "chat").length;
   const deleteAll = async () => {
-    if (!window.confirm(t("deleteAllConfirm", { count: chatCount }))) return;
+    if (!(await confirmDialog({ message: t("deleteAllConfirm", { count: chatCount }), confirmLabel: t("deleteAllButton"), tone: "danger" }))) return;
     try {
       await ApiClient.del("/api/chat/sessions");
       setSessions((prev) => prev.filter((s) => s.kind === "task"));

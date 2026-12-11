@@ -4211,5 +4211,9 @@
     "activity": "現在の作業を表示",
     "history": "会話履歴",
     "withCount": "{label} · {count}"
+  },
+  "confirmDialog": {
+    "cancel": "キャンセル",
+    "confirm": "確認"
   }
 }

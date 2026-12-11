@@ -9,7 +9,9 @@ import { SearchParamsContext } from 'next/dist/shared/lib/hooks-client-context.s
 import messages from '../../apps/web/messages/ko.json';
 import AgentTasksPage from '../../apps/web/app/(workspace)/agent-tasks/page';
 import { AgentTaskDetailScreen } from '../../apps/web/components/agent-tasks/task-detail-screen';
+import { ConfirmHost } from '../../apps/web/components/confirm-host';
 import { connectToastHost, type ToastRequest } from '../../apps/web/lib/toast';
+import { answerConfirm } from './confirm-test-helpers';
 
 type Call = { method: string; pathname: string; body?: string };
 
@@ -255,14 +257,14 @@ test('a failed delete raises an error toast and stays on the task page', async (
   const base = detailResponder(state);
   const env = setup('http://localhost/agent-tasks/task-7', (c) =>
     c.method === 'DELETE' && c.pathname === '/api/agent-tasks/task-7' ? failJson(500, 'INTERNAL_ERROR', '저장소 오류') : base(c));
-  env.dom.window.confirm = () => true;
   try {
-    await env.render(<AgentTaskDetailScreen taskId="task-7" />);
+    await env.render(<><AgentTaskDetailScreen taskId="task-7" /><ConfirmHost /></>);
     await env.flush();
     await env.flush();
     const del = document.querySelector<HTMLButtonElement>(`button[aria-label="${messages.agentTasks.deleteTitle}"]`)!;
     assert.ok(del, 'delete button');
     await act(async () => del.dispatchEvent(new env.dom.window.MouseEvent('click', { bubbles: true })));
+    await answerConfirm(env.dom.window, true);
     await env.flush();
     await env.flush();
     assert.ok(env.calls.some((c) => c.method === 'DELETE' && c.pathname === '/api/agent-tasks/task-7'), 'delete API called');

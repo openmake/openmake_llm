@@ -38,6 +38,7 @@ import {
   type ApiAgentTask,
   type TaskStatus,
 } from "./task-model";
+import { confirmDialog } from "@/lib/confirm-dialog";
 
 type View = "tasks" | "schedules" | "templates" | "triggers";
 const VIEWS: readonly View[] = ["tasks", "schedules", "templates", "triggers"];
@@ -164,19 +165,19 @@ export function AgentTasksListScreen() {
     }
   }
   const goal40 = (task: ApiAgentTask) => task.goal.slice(0, CONFIRM_GOAL_CHARS);
-  const handleCancel = (task: ApiAgentTask) => {
-    if (!window.confirm(t("cancelConfirm", { goal: goal40(task) }))) return;
+  const handleCancel = async (task: ApiAgentTask) => {
+    if (!(await confirmDialog({ message: t("cancelConfirm", { goal: goal40(task) }), tone: "danger" }))) return;
     void run(task, () => ApiClient.post(`/api/agent-tasks/${task.id}/cancel`, {}), "cancelFailed", loadTasks);
   };
   const handleResume = (task: ApiAgentTask) =>
     void run(task, () => ApiClient.post(`/api/agent-tasks/${task.id}/resume`, {}), "resumeFailed", () => markPending(task.id));
   // 처음부터 재시도 — execute 가 failed/cancelled 작업의 fresh 재실행을 지원. 토큰을 다시 쓰므로 확인 후 실행.
-  const handleRetry = (task: ApiAgentTask) => {
-    if (!window.confirm(t("retryConfirm", { goal: goal40(task) }))) return;
+  const handleRetry = async (task: ApiAgentTask) => {
+    if (!(await confirmDialog({ message: t("retryConfirm", { goal: goal40(task) }), confirmLabel: t("retryTitle") }))) return;
     void run(task, () => ApiClient.post(`/api/agent-tasks/${task.id}/execute`, {}), "retryFailed", () => markPending(task.id));
   };
-  const handleDelete = (task: ApiAgentTask) => {
-    if (!window.confirm(t("deleteConfirm", { goal: goal40(task) }))) return;
+  const handleDelete = async (task: ApiAgentTask) => {
+    if (!(await confirmDialog({ message: t("deleteConfirm", { goal: goal40(task) }), confirmLabel: t("deleteTitle"), tone: "danger" }))) return;
     void run(task, () => ApiClient.del(`/api/agent-tasks/${task.id}`), "deleteFailed", loadTasks);
   };
 
@@ -261,9 +262,9 @@ export function AgentTasksListScreen() {
                         acting={actionLoading === task.id}
                         onPreview={() => setPreviewTaskId(task.id)}
                         onResume={() => handleResume(task)}
-                        onRetry={() => handleRetry(task)}
-                        onCancel={() => handleCancel(task)}
-                        onDelete={() => handleDelete(task)}
+                        onRetry={() => void handleRetry(task)}
+                        onCancel={() => void handleCancel(task)}
+                        onDelete={() => void handleDelete(task)}
                       />
                     </li>
                   ))}

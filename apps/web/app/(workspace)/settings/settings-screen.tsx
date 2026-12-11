@@ -48,6 +48,7 @@ import { ProviderKeysSection } from "@/components/settings/provider-keys-section
 import { ModelAssignmentsSection } from "@/components/settings/model-assignments-section";
 import { useEnabledWebAddons } from "@/addons/registry";
 import { useErrorText } from "@/lib/error-text";
+import { confirmDialog } from "@/lib/confirm-dialog";
 
 /* ── 탭 정의 ────────────────────────────────────────────── */
 /**
@@ -647,7 +648,7 @@ export default function SettingsPage() {
 
   async function handleWithdraw(c: ConsentRow) {
     if (consentBusy) return;
-    if (!window.confirm(tSettings("consent.withdrawConfirm"))) return;
+    if (!(await confirmDialog({ message: tSettings("consent.withdrawConfirm"), confirmLabel: tSettings("consent.withdraw"), tone: "danger" }))) return;
     setConsentBusy(c.type);
     try {
       await ApiClient.post("/api/users/me/consent/withdraw", { type: c.type });

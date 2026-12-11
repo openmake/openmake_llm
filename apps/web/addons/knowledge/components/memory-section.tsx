@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/primitives";
 import { knowledgeApi } from "../api";
 import { qk } from "../constants";
 import { useErrorText } from "@/lib/error-text";
+import { confirmDialog } from "@/lib/confirm-dialog";
 
 export function MemorySection({ spaceId, canEdit }: { spaceId: string; canEdit: boolean }) {
   const t = useTranslations("knowledge");
@@ -58,8 +59,8 @@ export function MemorySection({ spaceId, canEdit }: { spaceId: string; canEdit: 
     void run(() => knowledgeApi.updateMemory(spaceId, editId, content), () => setEditId(null));
   };
 
-  const remove = (memId: string) => {
-    if (!window.confirm(t("memory.deleteConfirm"))) return;
+  const remove = async (memId: string) => {
+    if (!(await confirmDialog({ message: t("memory.deleteConfirm"), confirmLabel: t("memory.delete"), tone: "danger" }))) return;
     void run(() => knowledgeApi.deleteMemory(spaceId, memId), () => undefined);
   };
 
@@ -144,7 +145,7 @@ export function MemorySection({ spaceId, canEdit }: { spaceId: string; canEdit: 
                       <button
                         type="button"
                         aria-label={t("memory.delete")}
-                        onClick={() => remove(m.id)}
+                        onClick={() => void remove(m.id)}
                         className="text-faint hover:text-danger"
                       >
                         <Trash2 className="h-3.5 w-3.5" />

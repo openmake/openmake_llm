@@ -13,6 +13,7 @@ import { Button, Badge, Card } from "@/components/ui/primitives";
 import { ApiClient } from "@/lib/api-client";
 import { notify } from "@/lib/toast";
 import type { ApiSuccess } from "@openmake/shared-types";
+import { confirmDialog } from "@/lib/confirm-dialog";
 
 interface ApiTrigger {
   id: string;
@@ -73,16 +74,16 @@ export function TriggersPanel() {
     if (r?.data) setRevealed({ triggerId: r.data.trigger.id, secret: r.data.secret, signing: r.data.signing });
     setName(""); setTemplateId(""); setPolicy("all"); setOpen(false);
   });
-  const rotate = (tr: ApiTrigger) => {
-    if (!confirm(t("rotateConfirm"))) return;
+  const rotate = async (tr: ApiTrigger) => {
+    if (!(await confirmDialog({ message: t("rotateConfirm"), confirmLabel: t("rotate"), tone: "danger" }))) return;
     void run(tr.id, async () => {
       const r = await ApiClient.post<SecretResponse>(`/api/agent-task-triggers/${tr.id}/rotate-secret`, {});
       if (r?.data) setRevealed({ triggerId: tr.id, secret: r.data.secret, signing: r.data.signing });
     });
   };
   const toggle = (tr: ApiTrigger) => run(tr.id, () => ApiClient.patch(`/api/agent-task-triggers/${tr.id}`, { enabled: !tr.enabled }));
-  const remove = (tr: ApiTrigger) => {
-    if (!confirm(t("deleteConfirm"))) return;
+  const remove = async (tr: ApiTrigger) => {
+    if (!(await confirmDialog({ message: t("deleteConfirm"), confirmLabel: t("delete"), tone: "danger" }))) return;
     void run(tr.id, () => ApiClient.del(`/api/agent-task-triggers/${tr.id}`));
   };
   const templateName = (id: string) => templates.find((x) => x.id === id)?.name ?? t("templateMissing");
@@ -166,10 +167,10 @@ export function TriggersPanel() {
                 <Button size="sm" variant="outline" disabled={busy === tr.id} onClick={() => toggle(tr)} title={tr.enabled ? t("disable") : t("enable")}>
                   <Power className={`h-3.5 w-3.5 ${tr.enabled ? "text-accent" : ""}`} />
                 </Button>
-                <Button size="sm" variant="outline" disabled={busy === tr.id} onClick={() => rotate(tr)} title={t("rotate")}>
+                <Button size="sm" variant="outline" disabled={busy === tr.id} onClick={() => void rotate(tr)} title={t("rotate")}>
                   <RotateCcw className="h-3.5 w-3.5" />
                 </Button>
-                <Button size="sm" variant="outline" disabled={busy === tr.id} onClick={() => remove(tr)} title={t("delete")}>
+                <Button size="sm" variant="outline" disabled={busy === tr.id} onClick={() => void remove(tr)} title={t("delete")}>
                   <Trash2 className="h-3.5 w-3.5" />
                 </Button>
               </div>

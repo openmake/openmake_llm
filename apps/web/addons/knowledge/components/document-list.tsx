@@ -11,6 +11,7 @@ import { qk } from "../constants";
 import { failureMessageKey, formatBytes, isEmbeddingKeyFailure, isProcessing, statusLabelKey } from "../helpers";
 import { EmbeddingErrorText, EmbeddingSettingsLink, toCodedError, type CodedError } from "./embedding-notice";
 import { useErrorText } from "@/lib/error-text";
+import { confirmDialog } from "@/lib/confirm-dialog";
 
 function DocRow({ spaceId, doc, canEdit }: { spaceId: string; doc: KnowledgeDocument; canEdit: boolean }) {
   const t = useTranslations("knowledge");
@@ -38,7 +39,7 @@ function DocRow({ spaceId, doc, canEdit }: { spaceId: string; doc: KnowledgeDocu
   };
 
   const remove = async () => {
-    if (!window.confirm(t("doc.deleteConfirm", { name: doc.name }))) return;
+    if (!(await confirmDialog({ message: t("doc.deleteConfirm", { name: doc.name }), confirmLabel: t("doc.delete"), tone: "danger" }))) return;
     setBusy("delete");
     try {
       await knowledgeApi.deleteDocument(spaceId, doc.id);

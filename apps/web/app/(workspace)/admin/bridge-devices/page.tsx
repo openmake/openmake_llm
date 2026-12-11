@@ -12,6 +12,7 @@ import { AdminTabs } from "@/components/hub-tabs";
 import type { AdminBridgeDevice, AdminBridgeDevicesResponse, AdminBridgeUserDevices, ApiSuccess } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
 import { useErrorText } from "@/lib/error-text";
+import { confirmDialog } from "@/lib/confirm-dialog";
 
 export default function AdminBridgeDevicesPage() {
   const t = useTranslations("adminBridgeDevices");
@@ -31,7 +32,7 @@ export default function AdminBridgeDevicesPage() {
   useEffect(() => { void load(); }, [load]);
 
   async function disconnect(user: AdminBridgeUserDevices, d: AdminBridgeDevice) {
-    if (!confirm(t("disconnectConfirm", { label: d.label, email: user.email ?? user.userId }))) return;
+    if (!(await confirmDialog({ message: t("disconnectConfirm", { label: d.label, email: user.email ?? user.userId }), confirmLabel: t("disconnect"), tone: "danger" }))) return;
     const key = `${user.userId}/${d.deviceId}`;
     setBusy(key); setError(null);
     try {

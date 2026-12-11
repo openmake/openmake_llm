@@ -38,6 +38,7 @@ import { DocumentList } from "../components/document-list";
 import { BindConversationDialog } from "../components/bind-picker";
 import { CitationPanel } from "../components/citation-panel";
 import { MemorySection } from "../components/memory-section";
+import { confirmDialog } from "@/lib/confirm-dialog";
 
 export function SpaceDetail({
   spaceId,
@@ -149,13 +150,13 @@ export function SpaceDetail({
   };
 
   const unbind = async (sessionId: string) => {
-    if (!window.confirm(t("conv.unbindConfirm"))) return;
+    if (!(await confirmDialog({ message: t("conv.unbindConfirm"), confirmLabel: t("conv.unbind"), tone: "danger" }))) return;
     await knowledgeApi.unbindConversation(spaceId, sessionId);
     void invalidate();
   };
 
   const removeSpace = async () => {
-    if (!space || !window.confirm(t("deleteSpaceConfirm", { name: space.name }))) return;
+    if (!space || !(await confirmDialog({ message: t("deleteSpaceConfirm", { name: space.name }), confirmLabel: t("deleteSpace"), tone: "danger" }))) return;
     await knowledgeApi.deleteSpace(spaceId);
     void queryClient.invalidateQueries({ queryKey: qk.spaces() });
     router.push("/knowledge");
