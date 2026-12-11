@@ -535,6 +535,24 @@
       "fallbackLabel": "생각 과정",
       "done": "완료"
     },
+    "activity": {
+      "searching": "웹에서 찾는 중",
+      "reading": "페이지 읽는 중",
+      "thinking": "생각하는 중",
+      "awaitingApproval": "승인을 기다리는 중",
+      "elapsed": "{seconds}초",
+      "detailsRegion": "이 답의 진행 과정",
+      "retry": "다시 시도",
+      "errorTitle": "답을 끝까지 받지 못했어요.",
+      "keptPartial": "받은 데까지는 남겨 두었어요.",
+      "summary": {
+        "searches": "검색 {count}회",
+        "pages": "{count}곳 읽음",
+        "tools": "도구 {count}회",
+        "thought": "생각함",
+        "seconds": "{count}초"
+      }
+    },
     "steering": {
       "label": "작업 방향 지시",
       "placeholder": "방향을 조정할 새 지시를 보내세요… (Enter 전송 · Shift+Enter 줄바꿈)",
@@ -778,6 +796,7 @@
     "disconnected": "_(서버와 연결이 끊겼습니다. 재연결 중이니 잠시 후 다시 전송해 주세요.)_",
     "resumeNone": "_(이어받을 응답이 없습니다. 답변이 완료됐다면 대화 기록에 저장돼 있습니다.)_",
     "streamSuperseded": "이 응답은 다른 요청으로 대체되었습니다.",
+    "streamStopped": "여기서 멈췄어요.",
     "taskIdMissing": "작업 생성 응답에 taskId 가 없습니다",
     "agentTaskStartFailed": "에이전트 작업을 시작하지 못했습니다: {message}",
     "debugRetained": "대화 오류가 디버깅을 위해 약 {hours}시간 보관됩니다."
