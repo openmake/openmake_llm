@@ -4211,5 +4211,9 @@
     "activity": "查看当前进行的事项",
     "history": "对话记录",
     "withCount": "{label} · {count}"
+  },
+  "confirmDialog": {
+    "cancel": "取消",
+    "confirm": "确认"
   }
 }

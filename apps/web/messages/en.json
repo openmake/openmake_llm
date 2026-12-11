@@ -4211,5 +4211,9 @@
     "activity": "Show current activity",
     "history": "Chat history",
     "withCount": "{label} · {count}"
+  },
+  "confirmDialog": {
+    "cancel": "Cancel",
+    "confirm": "Confirm"
   }
 }

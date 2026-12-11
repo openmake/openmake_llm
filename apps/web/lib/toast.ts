@@ -3,7 +3,7 @@
  * 워크스페이스에 하나 놓인 `ToastHost`(Astryx ToastViewport)가 받아 그린다.
  *
  * 훅이 아니라 함수인 이유: 알림을 내는 곳 중에는 이벤트 처리기 깊숙한 곳·컴포넌트 밖의 모듈이 있다.
- * 호스트가 없으면(워크스페이스 밖 화면·호스트를 그리지 않은 시험) 알림은 버려진다 — 확인창(confirm)은 바꾸지 않는다.
+ * 호스트가 없으면(워크스페이스 밖 화면·호스트를 그리지 않은 시험) 알림은 버려진다. 확인(confirm)은 따로 `confirmDialog()`(lib/confirm-dialog)다.
  */
 import { localizeNetworkFailureText } from "@/lib/network-failure-text";
 

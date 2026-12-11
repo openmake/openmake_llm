@@ -4211,5 +4211,9 @@
     "activity": "지금 하는 일 보기",
     "history": "대화 기록",
     "withCount": "{label} · {count}"
+  },
+  "confirmDialog": {
+    "cancel": "취소",
+    "confirm": "확인"
   }
 }
