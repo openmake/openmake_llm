@@ -98,7 +98,7 @@ export function ActivityStatus() {
               <p className="px-2 pt-1 text-[11px] font-medium text-accent">{t("running")}</p>
               {chatGenerating && <Link href="/" className={itemClass}>{t("chatGenerating")}</Link>}
               {summary.running.map((r) => (
-                <Link key={r.id} href={`/agent-tasks?task=${encodeURIComponent(r.id)}`} onClick={() => requestOpenAgentTask(r.id)} className={itemClass}>
+                <Link key={r.id} href={`/agent-tasks/${encodeURIComponent(r.id)}`} onClick={() => requestOpenAgentTask(r.id)} className={itemClass}>
                   <span className="line-clamp-2">{r.goal}</span>
                   <span className="block text-[11px] text-faint">
                     {t(`status.${r.status}`)}{r.progress > 0 ? ` · ${Math.round(r.progress)}%` : ""}
@@ -112,7 +112,7 @@ export function ActivityStatus() {
             <section>
               <p className="px-2 pt-1 text-[11px] font-medium text-faint">{t("recent")}</p>
               {summary.recent.map((r) => (
-                <Link key={r.id} href={`/agent-tasks?task=${encodeURIComponent(r.id)}`} onClick={() => requestOpenAgentTask(r.id)} className={itemClass}>
+                <Link key={r.id} href={`/agent-tasks/${encodeURIComponent(r.id)}`} onClick={() => requestOpenAgentTask(r.id)} className={itemClass}>
                   <span className="line-clamp-2">{r.goal}</span>
                   <span className={cn("block text-[11px]", r.status === "completed" ? "text-success" : r.status === "failed" ? "text-danger" : "text-faint")}>
                     {t(`status.${r.status}`)}
