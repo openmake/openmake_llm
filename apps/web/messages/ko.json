@@ -777,6 +777,7 @@
     "withRetryAfter": "{message} (약 {seconds}초 후 다시 시도할 수 있습니다)",
     "disconnected": "_(서버와 연결이 끊겼습니다. 재연결 중이니 잠시 후 다시 전송해 주세요.)_",
     "resumeNone": "_(이어받을 응답이 없습니다. 답변이 완료됐다면 대화 기록에 저장돼 있습니다.)_",
+    "streamSuperseded": "이 응답은 다른 요청으로 대체되었습니다.",
     "taskIdMissing": "작업 생성 응답에 taskId 가 없습니다",
     "agentTaskStartFailed": "에이전트 작업을 시작하지 못했습니다: {message}",
     "debugRetained": "대화 오류가 디버깅을 위해 약 {hours}시간 보관됩니다."
@@ -3084,6 +3085,7 @@
     "reject": "거절",
     "expiresIn": "{seconds}초 뒤 자동 거절",
     "denied": "응답 시간이 지나 거절되었습니다",
+    "expired": "이 승인 요청은 만료됐거나 이미 처리됐습니다.",
     "waiting": "답변이 이 도구 실행의 승인을 기다리고 있습니다",
     "rejectReasonPlaceholder": "거절 사유(선택) — 적으면 모델에 전달됩니다"
   },
