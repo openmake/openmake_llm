@@ -40,13 +40,20 @@ async function openChip(content: string, sources: SearchSourceRef[], n: number) 
       </NextIntlClientProvider>,
     );
   });
-  const chip = [...document.querySelectorAll('button')].find((b) => b.textContent === String(n));
+  // 붙어 있는 인용(`[출처 56, 65]`)은 알약 하나로 묶인다 — 알약의 글자(복사용 번호 `56 65`)에 그 번호가 있는 것
+  const chip = [...document.querySelectorAll('button')].find((b) => (b.textContent ?? '').split(' ').includes(String(n)));
   assert.ok(chip, `칩 ${n} 이 없다`);
   await act(async () => { chip.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })); });
   const dialog = document.querySelector('[role="dialog"]');
   assert.ok(dialog, '팝오버가 열리지 않았다');
-  const spans = dialog.querySelectorAll(':scope > span');
-  const result = { title: spans[0]?.textContent, domain: spans[1]?.textContent, href: dialog.querySelector('a')?.getAttribute('href') };
+  // 묶음 미리보기는 출처 목록이다 — 그 번호의 항목에서 읽는다
+  const entry = dialog.querySelector(`[data-cite-n="${n}"]`);
+  assert.ok(entry, `미리보기에 출처 ${n} 항목이 없다`);
+  const result = {
+    title: entry.querySelector('[data-cite-title]')?.textContent,
+    domain: entry.querySelector('[data-cite-domain]')?.textContent,
+    href: entry.querySelector('a')?.getAttribute('href'),
+  };
   await act(async () => root.unmount());
   return result;
 }

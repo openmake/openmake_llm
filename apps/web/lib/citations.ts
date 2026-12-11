@@ -61,6 +61,84 @@ export function citationNumber(href: string | undefined): number | null {
   return Number.isInteger(n) && n > 0 ? n : null;
 }
 
+/* ── 표시 도우미(시안 v2 인용 알약) — 위의 라벨 마커·치환 규칙(서버와 짝)은 건드리지 않는다 ── */
+
+const CITE_GROUP_SEPARATOR = ",";
+
+/** `#cite-N` 또는 묶음 `#cite-N,M`(groupAdjacentCitations 가 만든다) → 번호 목록(아니면 null) */
+export function citationNumbers(href: string | undefined): number[] | null {
+  if (!href || !href.startsWith(CITE_HREF_PREFIX)) return null;
+  const nums = href.slice(CITE_HREF_PREFIX.length).split(CITE_GROUP_SEPARATOR).map(Number);
+  return nums.every((n) => Number.isInteger(n) && n > 0) ? nums : null;
+}
+
+/** rehype(hast) 노드 — 이 파일이 쓰는 모양만(서버 Jest 가 이 파일을 require 하므로 타입 패키지를 끌어오지 않는다) */
+interface CiteHastNode {
+  type: string;
+  tagName?: string;
+  properties?: Record<string, unknown>;
+  children?: CiteHastNode[];
+  value?: string;
+}
+
+const citeNumbersOf = (node: CiteHastNode | undefined): number[] | null =>
+  node?.type === "element" && node.tagName === "a" && typeof node.properties?.href === "string"
+    ? citationNumbers(node.properties.href)
+    : null;
+
+function groupIn(node: CiteHastNode): void {
+  const kids = node.children;
+  if (!kids) return;
+  for (let i = 0; i < kids.length; i++) {
+    const first = kids[i];
+    if (!citeNumbersOf(first)) {
+      groupIn(first);
+      continue;
+    }
+    let end = i + 1;
+    while (end < kids.length && citeNumbersOf(kids[end])) end++;
+    if (end - i < 2) continue;
+    const nums = [...new Set(kids.slice(i, end).flatMap((k) => citeNumbersOf(k) ?? []))];
+    kids.splice(i, end - i, {
+      ...first,
+      properties: { ...first.properties, href: CITE_HREF_PREFIX + nums.join(CITE_GROUP_SEPARATOR) },
+      children: [{ type: "text", value: nums.join(" ") }],
+    });
+  }
+}
+
+/**
+ * 붙어 있는 인용 링크를 하나로 묶는 rehype 플러그인 — `[출처 1, 2]`·`[1][2]` 가 바뀐 `[1](#cite-1)[2](#cite-2)` 는 사이에
+ * 글자가 없는 링크 둘이다. 이것을 `#cite-1,2` 링크 하나로 만들어 칩이 "도메인 +1" 알약 하나로 그려지게 한다(한 턴 출처가
+ * 100건을 넘을 수 있어 알약이 줄을 메우지 않게). 사이에 공백이라도 있으면(`[1] [2]`) 묶지 않는다. 같은 번호는 한 번만.
+ */
+export function rehypeGroupCitations() {
+  return (tree: CiteHastNode) => groupIn(tree);
+}
+
+/**
+ * 출처 글자 원의 바탕 — 원격 파비콘을 받지 않고(CSP) 도메인 첫 글자 원으로 대신한다. 도메인마다 늘 같은 색이 되게
+ * 모델 색 토큰을 돌려 쓴다. Tailwind 가 읽도록 클래스 이름 전체를 적는다.
+ */
+export const SOURCE_MARK_TONES = ["bg-m-default", "bg-m-pro", "bg-m-fast", "bg-m-think", "bg-m-code", "bg-m-vision"] as const;
+const SOURCE_TONE_HASH_MULTIPLIER = 31;
+
+export function sourceMarkTone(domain: string): (typeof SOURCE_MARK_TONES)[number] {
+  let hash = 0;
+  for (const ch of domain) hash = (hash * SOURCE_TONE_HASH_MULTIPLIER + (ch.codePointAt(0) ?? 0)) >>> 0;
+  return SOURCE_MARK_TONES[hash % SOURCE_MARK_TONES.length];
+}
+
+/** 글자 원의 글자 — 표시 도메인의 첫 글자(대문자). 도메인이 아닌 라벨(`사내 규정`)도 첫 글자 */
+export function sourceInitial(domain: string): string {
+  return (Array.from(domain.trim())[0] ?? "?").toUpperCase();
+}
+
+/** 인용 알약에 마우스를 올리고 미리보기를 열기까지(ms) — 스쳐 지나갈 때 깜빡이지 않게 */
+export const CITATION_HOVER_OPEN_MS = 150;
+/** 마우스가 알약·미리보기를 벗어나고 닫기까지(ms) — 알약에서 미리보기로 옮겨 가는 사이 닫히지 않게 */
+export const CITATION_HOVER_CLOSE_MS = 200;
+
 /**
  * 도메인 꼴 — 소문자 호스트 이름(점으로 나뉜 칸, 끝은 글자 TLD). 언론사 이름 글자(`조선일보`)·대문자가 섞인 이름(`Chosun.com`)은
  * 아니다(저장된 옛 대화의 Google News 출처 `source`). 서버 `format-sources.ts`·iOS `ChatSourceItem` 의 같은 이름 정규식과 짝이다.

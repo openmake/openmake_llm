@@ -1,4 +1,5 @@
 import { ArtifactPanel } from "@/components/chat/artifact-panel";
+import { SourcesPanel } from "@/components/chat/sources-panel";
 import { ArtifactToggle } from "@/components/chat/artifact-toggle";
 import { ConversationShareButton } from "@/components/chat/conversation-share-button";
 import { ChatContextBanners } from "@/components/chat/chat-context-banners";
@@ -28,6 +29,7 @@ export default function ChatPage() {
       </div>
 
       <ArtifactPanel />
+      <SourcesPanel />
     </div>
   );
 }
