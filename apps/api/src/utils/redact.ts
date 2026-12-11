@@ -94,9 +94,15 @@ export function redactText(input: string, opts: RedactOptions = {}): string {
     out = out.replace(ABS_PATH_RE, '<path>/$1');
 
     // 4) 이메일
-    out = out.replace(EMAIL_RE, '<email>');
+    out = redactEmails(out);
 
     return out;
+}
+
+/** 이메일 주소만 `<email>` 로 가린다 — redactText 의 이메일 단계 그대로(알림 메일 제목처럼 경로·자격증명 규칙은 따로 고르는 자리용). */
+export function redactEmails(input: string): string {
+    if (!input) return input;
+    return input.replace(EMAIL_RE, '<email>');
 }
 
 /**

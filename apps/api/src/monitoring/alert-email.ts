@@ -15,7 +15,7 @@ import {
     SMTP_SUBJECT_TITLE_MAX_CHARS, SMTP_TIMEOUT_MS, smtpAddress, smtpHost, smtpRecipients,
 } from '../config/alert-smtp';
 import { SLO_IDS } from '../config/slo';
-import { redactSecrets } from '../utils/redact';
+import { redactEmails, redactSecrets } from '../utils/redact';
 
 // 로그 줄이 분리 전과 같도록 AlertSystem 과 같은 이름을 쓴다.
 const logger = createLogger('AlertSystem');
@@ -82,11 +82,12 @@ export function createEmailTransport(email: AlertEmailConfig | undefined): Trans
 
 /**
  * 메일 제목·본문 첫 줄에 싣는 알림 제목.
- * 줄바꿈 등 제어 문자를 공백으로 접어 헤더 주입을 막고, 자격증명을 가린 뒤 길이를 자른다
- * (자른 뒤에 가리면 경계에 걸린 토큰 앞부분이 패턴에 안 맞아 그대로 나간다).
+ * 줄바꿈 등 제어 문자를 공백으로 접어 헤더 주입을 막고, 자격증명과 이메일 주소(감사 알림의 행위자 등)를
+ * 가린 뒤 길이를 자른다(자른 뒤에 가리면 경계에 걸린 토큰·주소 앞부분이 패턴에 안 맞아 그대로 나간다).
+ * 메일 채널만 가린다 — 콘솔·웹훅·alert_history 의 제목은 원문 그대로다.
  */
 function emailAlertTitle(title: string): string {
-    const masked = redactSecrets(title.replace(SMTP_SUBJECT_LINE_BREAK_PATTERN, ' ')).trim();
+    const masked = redactEmails(redactSecrets(title.replace(SMTP_SUBJECT_LINE_BREAK_PATTERN, ' '))).trim();
     const chars = Array.from(masked);
     if (chars.length <= SMTP_SUBJECT_TITLE_MAX_CHARS) return masked;
     return `${chars.slice(0, SMTP_SUBJECT_TITLE_MAX_CHARS).join('').trimEnd()}${SMTP_SUBJECT_TITLE_ELLIPSIS}`;
@@ -95,7 +96,7 @@ function emailAlertTitle(title: string): string {
 /**
  * 메일 제목과 일반 텍스트 본문을 조립한다.
  * 알림 제목·유형·심각도·시각과 등록된 SLO 식별자만 담는다.
- * 제목은 메일만 보고 무슨 알림인지 알 수 있게 싣되 자격증명을 가리고 한 줄로 접어 길이를 자른다.
+ * 제목은 메일만 보고 무슨 알림인지 알 수 있게 싣되 자격증명·이메일 주소를 가리고 한 줄로 접어 길이를 자른다.
  */
 export function buildAlertEmail(alert: AlertEmailInput): { subject: string; text: string } {
     // 감사 알림의 메시지·data 에는 사용자 이름, IP, 임의의 변경 상세가 들어올 수 있어 싣지 않는다.

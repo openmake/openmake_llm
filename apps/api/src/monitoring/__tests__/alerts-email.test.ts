@@ -101,18 +101,22 @@ describe('알림 메일 채널', () => {
         expect(alerts.getAlertHistory()).toHaveLength(1);
         expect(sendMail).not.toHaveBeenCalled();
 
-        await alerts.sendAlert('user_deleted' as never, 'critical', '[audit] user.deleted by actor@example.com',
+        await alerts.sendAlert('user_deleted' as never, 'critical', '[audit] user.deleted by actor@example.com (admin)',
             'Resource: user/demo-user-id | IP: 192.0.2.1', { password: SMTP.SMTP_PASSWORD, username: 'demo-user' });
 
         expect(sendMail).toHaveBeenCalledTimes(1);
         expect(sendMail.mock.calls[0][0]).toEqual({
             from: SMTP.SMTP_USER,
             to: ['ops@example.com', 'admin@example.com'],
-            subject: '[OpenMake LLM] CRITICAL: [audit] user.deleted by actor@example.com',
-            text: `[audit] user.deleted by actor@example.com\n[CRITICAL] user_deleted\n발생 시각: ${alerts.getAlertHistory()[1].timestamp.toISOString()}`,
+            subject: '[OpenMake LLM] CRITICAL: [audit] user.deleted by <email> (admin)',
+            text: `[audit] user.deleted by <email> (admin)\n[CRITICAL] user_deleted\n발생 시각: ${alerts.getAlertHistory()[1].timestamp.toISOString()}`,
         });
-        const sent = JSON.stringify(sendMail.mock.calls[0][0]);
-        for (const hidden of ['Resource:', 'demo-user', '192.0.2.1', SMTP.SMTP_PASSWORD]) expect(sent).not.toContain(hidden);
+        const { subject, text } = sendMail.mock.calls[0][0];
+        for (const hidden of ['actor@example.com', 'Resource:', 'demo-user', '192.0.2.1', SMTP.SMTP_PASSWORD]) {
+            expect(`${subject}\n${text}`).not.toContain(hidden);
+        }
+        // 메일 채널만 가린다 — 기록(콘솔·웹훅·alert_history 가 쓰는 원문)은 그대로다.
+        expect(alerts.getAlertHistory()[1].title).toBe('[audit] user.deleted by actor@example.com (admin)');
     });
 
     it('SLO 메일 한 건에 제목과 등록된 SLO 식별자만 담는다', async () => {
@@ -149,10 +153,10 @@ describe('알림 메일 채널', () => {
 
     it('제목의 줄바꿈·제어 문자를 공백으로 접어 헤더 주입을 막는다', async () => {
         const { subject, text } = await mailFor('디스크 경고\r\nBcc: hidden@example.com\n \t끝');
-        expect(subject).toBe(`${SUBJECT_PREFIX}디스크 경고 Bcc: hidden@example.com 끝`);
+        expect(subject).toBe(`${SUBJECT_PREFIX}디스크 경고 Bcc: <email> 끝`);
         expect(subject).not.toMatch(/[\r\n]/);
         expect(text.split('\n')).toEqual([
-            '디스크 경고 Bcc: hidden@example.com 끝',
+            '디스크 경고 Bcc: <email> 끝',
             '[CRITICAL] error_rate_spike',
             expect.stringMatching(/^발생 시각: /),
         ]);
@@ -176,6 +180,12 @@ describe('알림 메일 채널', () => {
         expect(subject.endsWith(SMTP_SUBJECT_TITLE_ELLIPSIS)).toBe(true);
         expect(subject).not.toContain('sk-');
         expect(subject).not.toContain('AAAA');
+    });
+
+    it('상한 경계에 걸린 이메일 주소도 자르기 전에 가린다', async () => {
+        const { subject, text } = await mailFor(`${'a'.repeat(SMTP_SUBJECT_TITLE_MAX_CHARS - 10)} admin@example.com (admin)`);
+        expect(subject.endsWith(SMTP_SUBJECT_TITLE_ELLIPSIS)).toBe(true);
+        expect(`${subject}\n${text}`).not.toContain('@');
     });
 
     it('메일도 type:severity 쿨다운을 공유하고 설정 갱신이 쿨다운을 리셋하지 않는다', async () => {
