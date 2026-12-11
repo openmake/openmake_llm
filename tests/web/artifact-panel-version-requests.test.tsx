@@ -48,16 +48,25 @@ async function mountPanel(t: TestContext, initial: Partial<ReturnType<typeof use
   await act(async () => {
     root.render(<NextIntlClientProvider locale="ko" messages={ko} timeZone="Asia/Seoul"><ArtifactPanel /></NextIntlClientProvider>);
   });
-  const picker = () => dom.window.document.querySelector<HTMLSelectElement>('select[aria-label="버전 선택"]');
+  // 버전 메뉴(시안 v2) — 단추의 data-value 가 보이는 버전, 메뉴 항목(menuitemradio)의 data-value 가 목록.
+  const picker = () => dom.window.document.querySelector<HTMLButtonElement>('[data-testid="artifact-version-menu"]');
   return {
     requests, picker, unmount,
-    versions: () => Array.from(picker()?.options ?? [], (option) => Number(option.value)),
-    selectFirstVersion: () => act(async () => {
-      const select = picker();
-      assert.ok(select);
-      select.value = '1';
-      select.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
-    }),
+    versions: () => Array.from(
+      dom.window.document.querySelectorAll<HTMLElement>('[role="menuitemradio"][data-value]'),
+      (item) => Number(item.dataset.value),
+    ),
+    selectFirstVersion: async () => {
+      const trigger = picker();
+      assert.ok(trigger);
+      await act(async () => trigger.click());
+      const item = dom.window.document.querySelector<HTMLButtonElement>('[role="menuitemradio"][data-value="1"]');
+      assert.ok(item);
+      await act(async () => {
+        item.click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    },
   };
 }
 
@@ -98,7 +107,7 @@ test('consecutive guest turns refresh the list and keep the selected historical 
   const guestId = getAnonSessionId();
   await act(async () => requests[0].resolve(1, 2));
   await selectFirstVersion();
-  assert.equal(picker()?.value, '1');
+  assert.equal(picker()?.dataset.value, '1');
 
   await updatePanel({ isGenerating: true, artifacts: [{ ...dash, streaming: true }, other] });
   await updatePanel({ artifacts: [dash, other] });
@@ -111,7 +120,7 @@ test('consecutive guest turns refresh the list and keep the selected historical 
   await act(async () => requests[2].resolve(1, 2, 3, 4));
   await act(async () => requests[1].resolve(1, 2, 3));
   assert.deepEqual(versions(), [1, 2, 3, 4]);
-  assert.equal(picker()?.value, '1');
+  assert.equal(picker()?.dataset.value, '1');
 });
 
 test('version requests wait for an open saved artifact and are cancelled on unmount', async (t) => {

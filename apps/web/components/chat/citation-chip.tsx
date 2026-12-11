@@ -1,26 +1,88 @@
 "use client";
 
 /**
- * 본문 인용 [N] 칩 + 팝오버 (F19.4) — 제목·도메인·스니펫·원문 링크. 포커스를 옮기지 않는 경량 팝오버라
- * Escape·바깥 클릭으로 닫는다. 터치(pointer:coarse)도 탭으로 열고 닫는다.
+ * 본문 인용 알약 + 미리보기 (F19.4 → 시안 v2) — 글자 원 + 도메인 알약. 붙어 있는 인용(`[출처 1, 2]`·`[1][2]`)은
+ * `rehypeGroupCitations` 가 링크 하나로 묶어 "도메인 +1" 알약 하나로 그린다(미리보기는 묶인 출처 목록).
+ *
+ * 미리보기는 지금처럼 누르면(터치·키보드) 열고 닫으며, 마우스는 올리기만 해도 연다(벗어나면 닫힌다 — 누른 뒤에는 남는다).
+ * 포커스를 옮기지 않는 경량 팝오버라 Escape·바깥 누르기로 닫는다.
+ *
+ * 복사: 알약 안의 DOM 글자는 번호뿐이다(글자 크기 0). 글자 원·도메인·"+N" 은 data 속성을 CSS `content: attr()` 로 그려
+ * DOM 글자가 아니므로, 답을 골라 복사하면 도메인이 본문에 섞이지 않고 `… 19 20.` 처럼 번호만 남는다.
  */
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useTranslations } from "next-intl";
 import { ExternalLink } from "lucide-react";
 import type { SearchSourceRef } from "@openmake/shared-types";
-import { sourceDomain } from "@/lib/citations";
+import {
+  CITATION_HOVER_CLOSE_MS,
+  CITATION_HOVER_OPEN_MS,
+  sourceDomain,
+  sourceInitial,
+  sourceMarkTone,
+} from "@/lib/citations";
+import { cn } from "@/lib/utils";
 
-export function CitationChip({ n, source }: { n: number; source?: SearchSourceRef }) {
+/** 출처 글자 원 — 원격 파비콘 대신 도메인 첫 글자. 글자는 CSS 로 그려 복사·텍스트 추출에 섞이지 않는다(장식, 스크린 리더에 숨김). */
+export function SourceMark({ domain, className }: { domain: string; className?: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      data-initial={sourceInitial(domain)}
+      className={cn(
+        "inline-grid shrink-0 place-items-center rounded-full font-bold leading-none text-surface before:content-[attr(data-initial)]",
+        sourceMarkTone(domain),
+        className,
+      )}
+    />
+  );
+}
+
+/** 미리보기 한 항목 — 도메인 줄(글자 원·도메인·묶음이면 번호) → 제목 → 발췌 → 원문 열기(새 탭) */
+function SourcePreview({ n, source, showNumber }: { n: number; source: SearchSourceRef; showNumber: boolean }) {
   const t = useTranslations("chat.citation");
-  const [open, setOpen] = useState(false);
+  const domain = sourceDomain(source);
+  return (
+    <span data-cite-n={n} className="block rounded-lg p-2">
+      <span className="flex items-center gap-1.5 text-xs text-muted">
+        <SourceMark domain={domain} className="size-4 before:text-[length:9px]" />
+        <span data-cite-domain="" className="min-w-0 truncate">{domain}</span>
+        {showNumber && <span className="ml-auto shrink-0 font-mono text-[11px]">{n}</span>}
+      </span>
+      <span data-cite-title="" className="mt-1.5 block font-medium leading-snug text-fg">{source.title}</span>
+      {source.snippet && <span className="mt-1 line-clamp-3 text-xs leading-relaxed text-fg-2">{source.snippet}</span>}
+      <a
+        href={source.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="mt-1.5 inline-flex items-center gap-1 text-xs text-accent underline underline-offset-2 hover:text-accent-hover"
+      >
+        <ExternalLink className="h-3 w-3" aria-hidden /> {t("open")}
+      </a>
+    </span>
+  );
+}
+
+type OpenedBy = "hover" | "click";
+
+export function CitationChip({ nums, sources }: { nums: number[]; sources: SearchSourceRef[] }) {
+  const t = useTranslations("chat.citation");
+  const [open, setOpen] = useState<OpenedBy | null>(null);
   const wrapRef = useRef<HTMLSpanElement>(null);
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const popoverId = useId();
+
+  const clearHoverTimer = () => {
+    if (hoverTimer.current) clearTimeout(hoverTimer.current);
+    hoverTimer.current = null;
+  };
+  useEffect(() => clearHoverTimer, []);
 
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(null); };
     const onDown = (e: PointerEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(null);
     };
     document.addEventListener("keydown", onKey);
     document.addEventListener("pointerdown", onDown);
@@ -30,8 +92,34 @@ export function CitationChip({ n, source }: { n: number; source?: SearchSourceRe
     };
   }, [open]);
 
-  if (!source) return <span className="text-muted">[{n}]</span>;
-  const domain = sourceDomain(source);
+  // 마우스만 — 터치는 pointerenter 뒤 click 이 오므로 누르기 경로 하나로 연다
+  const onPointerEnter = (e: ReactPointerEvent) => {
+    if (e.pointerType !== "mouse") return;
+    clearHoverTimer();
+    hoverTimer.current = setTimeout(() => setOpen((v) => v ?? "hover"), CITATION_HOVER_OPEN_MS);
+  };
+  const onPointerLeave = (e: ReactPointerEvent) => {
+    if (e.pointerType !== "mouse") return;
+    clearHoverTimer();
+    hoverTimer.current = setTimeout(() => setOpen((v) => (v === "hover" ? null : v)), CITATION_HOVER_CLOSE_MS);
+  };
+  // 올려서 열린 미리보기를 누르면 고정, 고정된 것을 누르면 닫는다
+  const onClick = () => {
+    clearHoverTimer();
+    setOpen((v) => (v === "click" ? null : "click"));
+  };
+
+  const entries = nums.flatMap((n) => (sources[n - 1] ? [{ n, source: sources[n - 1] }] : []));
+  if (entries.length === 0) return <span className="text-muted">{nums.map((n) => `[${n}]`).join("")}</span>;
+
+  const [first, ...rest] = entries;
+  const numbers = entries.map((e) => e.n);
+  const grouped = rest.length > 0;
+  const domain = sourceDomain(first.source);
+  const label = grouped
+    ? t("groupLabel", { nums: numbers.join(", "), title: first.source.title, more: rest.length })
+    : t("chipLabel", { n: first.n, title: first.source.title });
+
   return (
     <>
       {/*
@@ -44,35 +132,48 @@ export function CitationChip({ n, source }: { n: number; source?: SearchSourceRe
         스크린 리더에는 숨긴다 — 칩 버튼 이름(aria-label)은 그대로.
       */}
       <span aria-hidden="true" className="text-[0px] leading-none">{" "}</span>
-      <span ref={wrapRef} className="relative inline-block align-baseline">
+      <span
+        ref={wrapRef}
+        className="relative inline-block align-baseline"
+        onPointerEnter={onPointerEnter}
+        onPointerLeave={onPointerLeave}
+      >
         <button
           type="button"
-          onClick={() => setOpen((v) => !v)}
-          aria-expanded={open}
+          onClick={onClick}
+          aria-expanded={open !== null}
           aria-controls={popoverId}
-          aria-label={t("chipLabel", { n, title: source.title })}
-          className="mx-0.5 inline-flex h-[1.35em] min-w-[1.35em] items-center justify-center rounded border border-border bg-surface-2 px-1 font-mono text-[0.72em] leading-none text-fg-2 hover:border-accent hover:text-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+          aria-label={label}
+          className={cn(
+            "mx-0.5 inline-flex h-[1.5em] max-w-[16em] items-center rounded-full bg-surface-2 pl-[0.3em] pr-[0.65em] align-[0.1em] text-[0.8em] font-medium leading-none text-fg-2 transition-colors hover:bg-accent-soft hover:text-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent",
+            open && "bg-accent-soft text-accent",
+          )}
         >
-          {n}
+          <SourceMark domain={domain} className="mr-[0.4em] size-[1.3em] before:text-[length:0.68em]" />
+          <span aria-hidden="true" data-domain={domain} className="min-w-0 truncate after:content-[attr(data-domain)]" />
+          {grouped && (
+            <span
+              aria-hidden="true"
+              data-more={t("more", { count: rest.length })}
+              className="ml-[0.3em] shrink-0 after:content-[attr(data-more)]"
+            />
+          )}
+          {/* 복사·텍스트 추출용 번호(화면 폭 0) — 묶음은 `19 20` */}
+          <span className="text-[0px] leading-none">{numbers.join(" ")}</span>
         </button>
         {open && (
           <span
             id={popoverId}
             role="dialog"
-            aria-label={t("popoverLabel", { n })}
-            className="absolute left-0 top-full z-30 mt-1 block w-72 max-w-[80vw] rounded-lg border border-border bg-surface p-3 text-left text-sm shadow-lg"
+            aria-label={grouped ? t("groupPopoverLabel", { nums: numbers.join(", ") }) : t("popoverLabel", { n: first.n })}
+            className="absolute left-0 top-full z-30 block pt-1.5 text-left"
           >
-            <span className="block font-medium leading-snug text-fg">{source.title}</span>
-            <span className="mt-0.5 block truncate font-mono text-xs text-muted">{domain}</span>
-            {source.snippet && <span className="mt-2 block text-xs leading-relaxed text-fg-2">{source.snippet}</span>}
-            <a
-              href={source.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="mt-2 inline-flex items-center gap-1 text-xs text-accent underline underline-offset-2 hover:text-accent-hover"
-            >
-              <ExternalLink className="h-3 w-3" aria-hidden /> {t("open")}
-            </a>
+            {/* pt 는 알약과 미리보기 사이 다리 — 마우스가 건너가는 동안 벗어남으로 보지 않게 미리보기 상자 밖 여백을 이 요소에 둔다 */}
+            <span className="block max-h-[min(24rem,60vh)] w-80 max-w-[80vw] overflow-y-auto rounded-xl border border-border bg-surface p-1.5 text-sm shadow-[var(--sh-pop,var(--sh-3))]">
+              {entries.map(({ n, source }) => (
+                <SourcePreview key={n} n={n} source={source} showNumber={grouped} />
+              ))}
+            </span>
           </span>
         )}
       </span>

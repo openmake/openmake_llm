@@ -635,7 +635,22 @@
     "citation": {
       "chipLabel": "来源 {n}：{title}",
       "popoverLabel": "来源 {n} 预览",
-      "open": "打开原文"
+      "open": "打开原文",
+      "groupLabel": "来源 {nums}：{title} 等 {more} 项",
+      "groupPopoverLabel": "来源 {nums} 预览",
+      "more": "+{count}",
+      "panel": {
+        "button": "来源 {count}",
+        "title": "来源 {count}",
+        "close": "关闭来源面板",
+        "note": "这是撰写此回答时找到的来源。点击即可在新标签页中打开原文。"
+      },
+      "codeBlock": {
+        "plain": "代码",
+        "wrap": "自动换行",
+        "copy": "复制",
+        "copied": "已复制"
+      }
     },
     "a11y": {
       "generating": "正在生成回答",
@@ -786,6 +801,32 @@
       "user": "用户 {id}",
       "loadFailed": "无法加载评论。",
       "actionFailed": "操作失败。"
+    },
+    "panel": {
+      "tabsLabel": "视图",
+      "tabPreview": "预览",
+      "tabCode": "代码",
+      "tabDoc": "文档",
+      "versionHeading": "版本",
+      "compare": "查看相对 v{version} 的变更行",
+      "hideDiff": "隐藏变更行",
+      "diffLoading": "正在加载 v{version}…",
+      "diffFailed": "无法加载之前的版本。",
+      "diffSummary": "v{from} → v{to}",
+      "diffNone": "没有变更的行",
+      "diffApprox": "变更过大，全部显示为已变更",
+      "exportLabel": "导出",
+      "reportOnly": "仅限报告",
+      "downloadFile": "下载原始文件 (.{ext})",
+      "copyContent": "复制内容",
+      "copied": "已复制",
+      "fullscreen": "全屏",
+      "splitView": "分屏视图",
+      "sandbox": "沙盒预览",
+      "lines": "{count} 行",
+      "switcher": "此对话中的工件",
+      "additions": "新增 {count} 行",
+      "deletions": "删除 {count} 行"
     }
   },
   "history": {

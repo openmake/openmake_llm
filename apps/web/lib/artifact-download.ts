@@ -55,10 +55,14 @@ function extFor(kind: string, lang: string | null): string {
   return KIND_EXT[kind] ?? "txt";
 }
 
+/** 내려받을 때 쓰는 파일 이름 — 아티팩트 패널 상태 줄·내보내기 메뉴도 같은 이름을 보인다. */
+export function artifactFileName(opts: { title: string; kind: string; lang: string | null }): string {
+  return `${safeName(opts.title)}.${extFor(opts.kind, opts.lang)}`;
+}
+
 export function downloadArtifact(opts: { title: string; kind: string; lang: string | null; content: string }) {
-  const ext = extFor(opts.kind, opts.lang);
   const blob = new Blob([opts.content], { type: "text/plain;charset=utf-8" });
-  triggerBlobDownload(blob, `${safeName(opts.title)}.${ext}`);
+  triggerBlobDownload(blob, artifactFileName(opts));
 }
 
 /** Blob 을 파일로 저장 — 다른 관리 화면(디버그 큐 재현 번들 등)도 이 경로를 쓴다 */

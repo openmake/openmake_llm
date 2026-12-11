@@ -6,18 +6,21 @@ import type { ComponentPropsWithoutRef, ReactNode } from "react";
 import { GFM_REMARK_PLUGINS } from "@/lib/markdown-plugins";
 import rehypeHighlight from "rehype-highlight";
 import { useTranslations } from "next-intl";
-import { Download } from "lucide-react";
+import { Check, Copy, Download, WrapText } from "lucide-react";
 import { WEB_ADDONS } from "@/addons/registry";
 import { InstallPlanCard } from "@/components/install/install-card";
 import { CitationChip } from "./citation-chip";
-import { citationNumber, linkCitations } from "@/lib/citations";
+import { citationNumbers, linkCitations, rehypeGroupCitations } from "@/lib/citations";
 import { installPlanIdFromHref } from "@/lib/install-plan";
+import { COPY_FEEDBACK_RESET_MS } from "@/lib/constants/ui-limits";
+import { cn } from "@/lib/utils";
 import type { SearchSourceRef } from "@openmake/shared-types";
 
 /**
  * 마크다운 렌더러. react-markdown 은 기본적으로 raw HTML 을 렌더하지 않으므로
  * (rehype-raw 미사용) XSS 안전 — 기존 sanitize.js 화이트리스트 역할을 대체.
- * GFM(표/체크박스/취소선) + 코드 하이라이트 지원.
+ * GFM(표/체크박스/취소선) + 코드 하이라이트 지원. 코드 블록은 머리(언어·줄바꿈·복사)를 붙여 그린다(CodeBlock).
+ * 인용은 글자 원 + 도메인 알약(citation-chip) — 붙어 있는 인용은 알약 하나로 묶는다.
  *
  * add-on 이 등록한 펜스 블록은 해당 add-on 의 컴포넌트로 렌더한다 (addons/registry).
  *
@@ -143,6 +146,79 @@ function MarkdownImage({ ...props }: ImageProps) {
   );
 }
 
+type PreProps = ComponentPropsWithoutRef<"pre"> & ExtraProps;
+
+/** hast 의 모양 중 글자 뽑기에 쓰는 것만 */
+type HastLike = { type: string; value?: unknown; tagName?: string; properties?: Record<string, unknown>; children?: HastLike[] };
+
+/** 코드 블록의 원문 — 하이라이트 span 을 지나 글자만 잇는다(복사용) */
+const hastText = (node: HastLike | undefined): string =>
+  !node ? "" : node.type === "text" && typeof node.value === "string" ? node.value : (node.children ?? []).map(hastText).join("");
+
+const LANGUAGE_CLASS_RE = /^language-(.+)$/;
+/** 펜스 끝 줄바꿈 — 복사한 코드 끝에 빈 줄이 붙지 않게 하나만 뗀다 */
+const TRAILING_NEWLINE_RE = /\n$/;
+
+/** ```bash 의 언어(rehype-highlight 가 붙인 `language-*` 클래스) — 없으면 null */
+function codeLanguage(pre: HastLike | undefined): string | null {
+  const code = pre?.children?.find((c) => c.type === "element" && c.tagName === "code");
+  const classes = code?.properties?.className;
+  for (const c of Array.isArray(classes) ? classes : []) {
+    const m = typeof c === "string" ? LANGUAGE_CLASS_RE.exec(c) : null;
+    if (m) return m[1];
+  }
+  return null;
+}
+
+const CODE_ACTION_CLASS =
+  "inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs text-muted transition hover:bg-surface-3 hover:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent pointer-coarse:min-h-11";
+
+/** 코드 블록 — 머리(언어 · 줄바꿈 토글 · 복사) + pre. 원시 HTML 경로 없이 react-markdown 의 pre 자리를 감싼다. */
+function CodeBlock({ node, children }: PreProps) {
+  const t = useTranslations("chat.citation.codeBlock");
+  const [wrap, setWrap] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const pre = node as HastLike | undefined;
+  const lang = codeLanguage(pre);
+  const copy = () => {
+    // 비보안 컨텍스트(LAN http 직접 접속)에선 clipboard API 가 없다 — 동기 throw 방지
+    if (!navigator.clipboard?.writeText) return;
+    void navigator.clipboard
+      .writeText(hastText(pre).replace(TRAILING_NEWLINE_RE, ""))
+      .then(() => {
+        setCopied(true);
+        setTimeout(() => setCopied(false), COPY_FEEDBACK_RESET_MS);
+      })
+      .catch(() => {});
+  };
+  return (
+    <div data-code-block="" className="my-3 overflow-hidden rounded-lg border border-border bg-surface-2">
+      <div className="flex h-9 items-center gap-2 border-b border-border pl-3.5 pr-1.5 text-xs text-muted">
+        <span className="min-w-0 truncate font-mono">{lang ?? t("plain")}</span>
+        <span className="ml-auto flex shrink-0 items-center gap-0.5">
+          <button type="button" onClick={() => setWrap((v) => !v)} aria-pressed={wrap} className={cn(CODE_ACTION_CLASS, wrap && "text-accent")}>
+            <WrapText className="h-3.5 w-3.5" aria-hidden />
+            {t("wrap")}
+          </button>
+          <button type="button" onClick={copy} className={CODE_ACTION_CLASS}>
+            {copied ? <Check className="h-3.5 w-3.5 text-success" aria-hidden /> : <Copy className="h-3.5 w-3.5" aria-hidden />}
+            {copied ? t("copied") : t("copy")}
+          </button>
+        </span>
+      </div>
+      <pre
+        className={cn(
+          // 언어 없는 펜스는 code override 가 인라인 코드 모양을 입히므로 pre 안에서는 걷어 낸다
+          "m-0 p-3.5 font-mono text-[13px] leading-[1.65] text-fg [&>code]:rounded-none [&>code]:bg-transparent [&>code]:p-0 [&>code]:text-[1em]",
+          wrap ? "whitespace-pre-wrap break-words" : "overflow-x-auto",
+        )}
+      >
+        {children}
+      </pre>
+    </div>
+  );
+}
+
 const MD_COMPONENTS: Components = {
   a: MarkdownLink,
   img: MarkdownImage,
@@ -169,11 +245,7 @@ const MD_COMPONENTS: Components = {
       </code>
     );
   },
-  pre: ({ children }) => (
-    <pre className="my-3 overflow-x-auto rounded-lg border border-border bg-surface-2 p-3.5 text-sm">
-      {children}
-    </pre>
-  ),
+  pre: CodeBlock,
 };
 
 // ```reportdata\n{json}\n``` 닫힌 블록 + 스트리밍 중 미닫힘 잔여(문서 끝까지).
@@ -258,15 +330,19 @@ function stripAddonMarkers(text: string): string {
   return out;
 }
 
+/** 인용이 있는 본문 — 붙어 있는 인용 링크를 알약 하나로 묶는다(rehypeGroupCitations) */
+const CITED_REHYPE_PLUGINS = [rehypeHighlight, rehypeGroupCitations];
+const PLAIN_REHYPE_PLUGINS = [rehypeHighlight];
+
 function MarkdownText({ text, sources }: { text: string; sources?: SearchSourceRef[] }) {
-  // 인용 [N] → 칩(F19.4): 출처가 있을 때만 전처리하고 a override 가 #cite-N 을 칩으로 렌더한다
+  // 인용 [N] → 칩(F19.4): 출처가 있을 때만 전처리하고 a override 가 #cite-N(묶음 #cite-N,M)을 알약으로 렌더한다
   const components = useMemo<Components>(() => {
     if (!sources?.length) return MD_COMPONENTS;
     return {
       ...MD_COMPONENTS,
       a: (props: LinkProps) => {
-        const n = citationNumber(typeof props.href === "string" ? props.href : undefined);
-        if (n !== null) return <CitationChip n={n} source={sources[n - 1]} />;
+        const nums = citationNumbers(typeof props.href === "string" ? props.href : undefined);
+        if (nums !== null) return <CitationChip nums={nums} sources={sources} />;
         return <MarkdownLink {...props} />;
       },
     };
@@ -276,7 +352,7 @@ function MarkdownText({ text, sources }: { text: string; sources?: SearchSourceR
   return (
     <ReactMarkdown
       remarkPlugins={GFM_REMARK_PLUGINS}
-      rehypePlugins={[rehypeHighlight]}
+      rehypePlugins={sources?.length ? CITED_REHYPE_PLUGINS : PLAIN_REHYPE_PLUGINS}
       components={components}
     >
       {sources?.length ? linkCitations(cleaned, sources.length) : cleaned}

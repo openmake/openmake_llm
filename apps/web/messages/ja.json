@@ -635,7 +635,22 @@
     "citation": {
       "chipLabel": "出典 {n}: {title}",
       "popoverLabel": "出典 {n} のプレビュー",
-      "open": "原文を開く"
+      "open": "原文を開く",
+      "groupLabel": "出典 {nums}: {title} ほか {more} 件",
+      "groupPopoverLabel": "出典 {nums} のプレビュー",
+      "more": "+{count}",
+      "panel": {
+        "button": "出典 {count}",
+        "title": "出典 {count}",
+        "close": "出典パネルを閉じる",
+        "note": "この回答を書くときに見つけた出典です。選ぶと原文が新しいタブで開きます。"
+      },
+      "codeBlock": {
+        "plain": "コード",
+        "wrap": "折り返し",
+        "copy": "コピー",
+        "copied": "コピーしました"
+      }
     },
     "a11y": {
       "generating": "応答を生成しています",
@@ -786,6 +801,32 @@
       "user": "ユーザー {id}",
       "loadFailed": "コメントを読み込めませんでした。",
       "actionFailed": "処理できませんでした。"
+    },
+    "panel": {
+      "tabsLabel": "表示",
+      "tabPreview": "プレビュー",
+      "tabCode": "コード",
+      "tabDoc": "ドキュメント",
+      "versionHeading": "バージョン",
+      "compare": "v{version} からの変更行を表示",
+      "hideDiff": "変更行を隠す",
+      "diffLoading": "v{version} を読み込み中…",
+      "diffFailed": "以前のバージョンを読み込めませんでした。",
+      "diffSummary": "v{from} → v{to}",
+      "diffNone": "変更された行はありません",
+      "diffApprox": "変更が大きいため、すべてを変更として表示しています",
+      "exportLabel": "エクスポート",
+      "reportOnly": "レポートのみ",
+      "downloadFile": "元のファイルをダウンロード (.{ext})",
+      "copyContent": "内容をコピー",
+      "copied": "コピーしました",
+      "fullscreen": "全画面",
+      "splitView": "分割表示",
+      "sandbox": "サンドボックスプレビュー",
+      "lines": "{count}行",
+      "switcher": "この会話のアーティファクト",
+      "additions": "{count}行追加",
+      "deletions": "{count}行削除"
     }
   },
   "history": {

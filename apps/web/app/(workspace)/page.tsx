@@ -1,4 +1,5 @@
 import { ArtifactPanel } from "@/components/chat/artifact-panel";
+import { SourcesPanel } from "@/components/chat/sources-panel";
 import { ArtifactToggle } from "@/components/chat/artifact-toggle";
 import { ConversationShareButton } from "@/components/chat/conversation-share-button";
 import { ChatContextBanners } from "@/components/chat/chat-context-banners";
@@ -8,7 +9,7 @@ import { CompareEntry } from "@/components/chat/empty-hero";
 
 export default function ChatPage() {
   return (
-    <div className="flex min-h-0 flex-1">
+    <div className="relative flex min-h-0 flex-1">
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border px-5">
           <div className="min-w-0">
@@ -28,6 +29,7 @@ export default function ChatPage() {
       </div>
 
       <ArtifactPanel />
+      <SourcesPanel />
     </div>
   );
 }
