@@ -58,8 +58,8 @@ export const ADDON_NAME_CONTRACT_EXCEPTIONS: Readonly<Record<string, string>> = 
  */
 export const SHARED_ASSET_ADDON_NAME_BASELINE: Readonly<Record<string, number>> = {
     'packages/shared-types/src/knowledge.ts': 5, // Knowledge Space API 응답 계약(웹 add-on ↔ API add-on)
-    'apps/web/messages/de.json': 21,
-    'apps/web/messages/en.json': 22,
+    'apps/web/messages/de.json': 20,
+    'apps/web/messages/en.json': 21,
     'apps/web/messages/ja.json': 10,
     'apps/web/messages/ko.json': 10,
     'apps/web/messages/zh.json': 10,

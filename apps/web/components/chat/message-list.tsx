@@ -986,6 +986,7 @@ export function MessageList() {
               sources={m.sources?.length}
               elapsedMs={elapsedMs}
               contentStarted={hasContent}
+              interrupted={!!interrupted}
             />
             <div className="min-w-0">
               {m.modelFallback && (

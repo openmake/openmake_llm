@@ -97,7 +97,7 @@ test('끝난 답은 요약 알약 하나로 접히고, 펼치면 도구 카드�
     assert.ok(meta.textContent!.includes('qwen-test'));
     assert.equal(q(doc, 'answer-elapsed')!.textContent, fill(A.elapsed, { seconds: '9.2' }));
     assert.ok(!view.text().includes('OpenMake'), '답 머리에 "OpenMake" 글자를 두지 않는다(로고 대체 텍스트로 알린다)');
-    assert.ok(doc.querySelector('img[alt="OpenMake"]'));
+    assert.ok(doc.querySelector('svg[role="img"][aria-label="OpenMake"]'), '답 머리 캐릭터가 이미지 이름으로 누가 답했는지 알린다');
 
     const bubble = q(doc, 'user-bubble')!;
     assert.ok(bubble.className.includes('bg-surface-2') && !bubble.className.includes('rounded-tr-sm'), '사용자 말풍선은 surface-2, 꼬리 없음');

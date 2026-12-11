@@ -60,7 +60,6 @@
   },
   "sidebar": {
     "newChat": "新しいチャット",
-    "searchPlaceholder": "検索...",
     "recentChats": "最近のチャット",
     "untitledChat": "無題のチャット",
     "deleteChat": "チャットを削除",
@@ -72,7 +71,6 @@
     "logout": "ログアウト",
     "themeToggle": "テーマ切替",
     "viewAll": "すべて表示",
-    "noResults": "検索結果なし",
     "accountMenu": "アカウントメニュー",
     "homepage": "OpenMake ホームページ",
     "bench": "ベンチマーク",
@@ -402,10 +400,7 @@
       "folderTruncated": "…一覧が省略されました"
     },
     "thinkingLevel": {
-      "title": "推論の強度",
-      "low": "推論: 低",
-      "medium": "推論: 中",
-      "high": "推論: 高"
+      "title": "推論の強度"
     },
     "followupQueue": {
       "hint": "回答が終わると順番に送信します",
@@ -547,7 +542,6 @@
     },
     "emptyState": {
       "title": "何から<grad>始めましょうか？</grad>",
-      "description": "マルチモデルオーケストレーション · MCP ツール · ディープリサーチ · 自律エージェント。下に質問を入力するか、<slash>/</slash> でスキルを呼び出してください。",
       "languageHint": "どの言語で質問しても、同じ言語で回答します。",
       "compareCta": "モデル比較",
       "compareHint": "2つのモデルに同じ質問をして、回答を並べて比べてみましょう。",
@@ -714,8 +708,6 @@
     "generating": "生成中…",
     "versionSelect": "バージョンを選択",
     "latest": "最新",
-    "viewCode": "コードを表示",
-    "viewPreview": "プレビュー",
     "download": "ダウンロード",
     "exportPdf": "PDFで保存",
     "exportDocx": "DOCXで保存",
@@ -856,7 +848,6 @@
     "viewAllToggle": "全ユーザー",
     "ownerBadge": "ユーザー {id}",
     "folders": {
-      "railLabel": "会話フォルダーとタグ",
       "all": "すべて",
       "unfiled": "未分類",
       "heading": "フォルダー",
@@ -1036,7 +1027,6 @@
     "loading": "読み込み中...",
     "error": "エラー",
     "chatCta": "チャットへ移動",
-    "pageTitle": "エージェントタスク管理",
     "schedules": {
       "title": "予約実行（繰り返し）",
       "create": "新規予約",
@@ -1057,7 +1047,6 @@
       "delete": "削除"
     },
     "pageDescription": "タスク一覧・進捗・承認を管理します。作成・実行はチャットのエージェントモードで行います。",
-    "banner": "エージェントタスクはチャット入力欄の<b>エージェント</b>モードで作成・実行してください。このページではタスク一覧・進捗・承認を管理します。",
     "emptyTitle": "タスクがありません",
     "emptyDescription": "チャットのエージェントモードで新しいタスクを開始してください。",
     "status": {
@@ -1083,16 +1072,12 @@
     "resumeTitle": "再開",
     "cancelTitle": "キャンセル",
     "deleteTitle": "削除",
-    "modalTitle": "タスク詳細",
     "detailLoadError": "タスク情報を読み込めませんでした。",
     "goalLabel": "目標",
-    "stateLabel": "ステータス:",
-    "turnLabel": "ターン:",
     "queuePosition": "待機順 {position} 番 — 先のタスクが終わると自動で開始します",
     "waitingDevice": "ローカルデバイスの接続待ち — デスクトップアプリを接続すると続行します",
     "waitingBrowserTakeover": "ユーザーがブラウザを操作中 — デスクトップアプリでブラウザを戻すと続行します",
     "waitingModel": "モデルサーバーの応答を待っています — 復旧すると自動的に続きから実行します",
-    "planLabel": "計画 ({completed}/{total})",
     "outputsLabel": "成果物 {count}件",
     "noSteps": "ステップ記録がありません。",
     "stepsLabel": "実行ステップ ({count})",
@@ -1332,7 +1317,6 @@
       "ownerOnly": "この画面はタスクの所有者にのみ表示されます。"
     },
     "thinkingBadge": "推論 {level}",
-    "thinkingLabel": "推論",
     "thinkingLevel": {
       "low": "低",
       "medium": "中",
@@ -1761,7 +1745,6 @@
     },
     "stats": {
       "totalUsers": "総ユーザー数",
-      "activeUsers": "アクティブユーザー",
       "todayRequests": "本日のリクエスト",
       "systemStatus": "システム状態",
       "viewSystem": "状態を表示",
@@ -1773,7 +1756,6 @@
       "belowTarget": "目標未達"
     },
     "col": {
-      "id": "ID",
       "email": "メール",
       "role": "ロール",
       "status": "ステータス",
@@ -4191,5 +4173,42 @@
       "accounts": "組織・費用",
       "system": "システム・セキュリティ"
     }
+  },
+  "toast": {
+    "dismiss": "通知を閉じる",
+    "region": "通知",
+    "undo": "元に戻す",
+    "chatDeleted": "会話を削除しました。"
+  },
+  "commandPalette": {
+    "title": "コマンドパレット",
+    "inputLabel": "会話・コマンド・メニューを検索",
+    "placeholder": "会話の本文・フォルダ・コマンド・メニューを検索",
+    "results": "検索結果",
+    "groups": {
+      "conversations": "会話",
+      "commands": "コマンド",
+      "navigate": "移動"
+    },
+    "newChatWithMode": "{mode}モードで新しい会話",
+    "toggleTheme": "テーマを切り替え",
+    "themeHint": "ライト · ダーク",
+    "empty": "一致する項目がありません",
+    "searching": "検索中…",
+    "resultCount": "{count, plural, =0 {一致する項目なし} other {#件}}",
+    "footer": {
+      "move": "移動",
+      "open": "開く",
+      "newWindow": "新しいウィンドウ"
+    }
+  },
+  "sidebarRail": {
+    "collapse": "サイドバーを折りたたむ",
+    "expand": "サイドバーを展開",
+    "search": "検索",
+    "menu": "サイドバーメニュー",
+    "activity": "現在の作業を表示",
+    "history": "会話履歴",
+    "withCount": "{label} · {count}"
   }
 }

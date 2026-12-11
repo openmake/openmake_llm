@@ -77,7 +77,10 @@ export interface ChatModeExtension {
  * 여러 add-on 이 기여하면 order 오름차순으로 쌓는다.
  */
 export interface SidebarSectionProps {
-  /** 사이드바 검색어(정규화 전 원문) — 섹션이 자기 항목을 거를 때 쓴다 */
+  /**
+   * 사이드바 검색어(정규화 전 원문) — 섹션이 자기 항목을 거를 때 쓴다.
+   * 시안 v2(2026-12-11)부터 사이드바의 검색 행은 명령 팔레트를 열므로 Base 는 빈 문자열을 넘긴다(계약은 유지).
+   */
   query: string;
   /** 지금 열린 대화 */
   currentSessionId: string | null;
@@ -88,6 +91,17 @@ export interface SidebarSectionExtension {
   id: string;
   order: number;
   Component: ComponentType<SidebarSectionProps>;
+  /**
+   * 접힌 사이드바(60px 레일)에서 이 섹션을 대신하는 아이콘 링크. 없으면 레일에서는 보이지 않는다(펼치면 보인다).
+   * labelKey 는 next-intl 전체 키 — 단추 이름이자 툴팁 글자다.
+   */
+  rail?: {
+    href: string;
+    Icon: ComponentType<{ className?: string }>;
+    labelKey: string;
+    /** 로그인한 사용자에게만 — 섹션이 게스트에게 숨는 경우 레일도 맞춘다 */
+    signedInOnly?: boolean;
+  };
 }
 
 /** 대화 상단 배너 — 열린 대화의 서버 측 연결 상태를 보여 준다(표시일 뿐 권한 근거가 아니다) */

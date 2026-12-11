@@ -7,7 +7,7 @@ import { Activity, ChevronDown, Loader2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useAppStore } from "@/lib/store";
 import { ApiClient } from "@/lib/api-client";
-import { onAgentTaskChange, requestOpenAgentTask } from "@/lib/agent-task-change";
+import { onAgentTaskChange } from "@/lib/agent-task-change";
 import { summarizeActivity, type ActivityApproval, type ActivityTask } from "@/lib/activity-summary";
 import { ACTIVITY_OPEN_POLL_MS, ACTIVITY_POLL_MS } from "@/lib/constants/ui-limits";
 import { cn } from "@/lib/utils";
@@ -103,7 +103,7 @@ export function ActivityStatus({ size = "desktop" }: { size?: SidebarSize }) {
               <p className="px-2 pt-1 text-[11px] font-medium text-accent">{t("running")}</p>
               {chatGenerating && <Link href="/" className={itemClass}>{t("chatGenerating")}</Link>}
               {summary.running.map((r) => (
-                <Link key={r.id} href={`/agent-tasks/${encodeURIComponent(r.id)}`} onClick={() => requestOpenAgentTask(r.id)} className={itemClass}>
+                <Link key={r.id} href={`/agent-tasks/${encodeURIComponent(r.id)}`} className={itemClass}>
                   <span className="line-clamp-2">{r.goal}</span>
                   <span className="block text-[11px] text-muted">
                     {t(`status.${r.status}`)}{r.progress > 0 ? ` · ${Math.round(r.progress)}%` : ""}
@@ -117,7 +117,7 @@ export function ActivityStatus({ size = "desktop" }: { size?: SidebarSize }) {
             <section>
               <p className="px-2 pt-1 text-[11px] font-medium text-muted">{t("recent")}</p>
               {summary.recent.map((r) => (
-                <Link key={r.id} href={`/agent-tasks/${encodeURIComponent(r.id)}`} onClick={() => requestOpenAgentTask(r.id)} className={itemClass}>
+                <Link key={r.id} href={`/agent-tasks/${encodeURIComponent(r.id)}`} className={itemClass}>
                   <span className="line-clamp-2">{r.goal}</span>
                   <span className={cn("block text-[11px]", r.status === "completed" ? "text-success" : r.status === "failed" ? "text-danger" : "text-muted")}>
                     {t(`status.${r.status}`)}

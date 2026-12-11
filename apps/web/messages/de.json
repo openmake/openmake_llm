@@ -60,7 +60,6 @@
   },
   "sidebar": {
     "newChat": "Neuer Chat",
-    "searchPlaceholder": "Suchen …",
     "recentChats": "Letzte Chats",
     "untitledChat": "Chat ohne Titel",
     "deleteChat": "Chat löschen",
@@ -72,7 +71,6 @@
     "logout": "Abmelden",
     "themeToggle": "Design umschalten",
     "viewAll": "Alle anzeigen",
-    "noResults": "Keine Ergebnisse",
     "accountMenu": "Kontomenü",
     "homepage": "OpenMake-Startseite",
     "bench": "Benchmark",
@@ -402,10 +400,7 @@
       "folderTruncated": "… Liste gekürzt"
     },
     "thinkingLevel": {
-      "title": "Denkaufwand",
-      "low": "Reasoning: Niedrig",
-      "medium": "Reasoning: Mittel",
-      "high": "Reasoning: Hoch"
+      "title": "Denkaufwand"
     },
     "followupQueue": {
       "hint": "Wird der Reihe nach gesendet, sobald die Antwort fertig ist",
@@ -547,7 +542,6 @@
     },
     "emptyState": {
       "title": "Womit <grad>fangen wir an?</grad>",
-      "description": "Multi-Modell-Orchestrierung · MCP-Tools · Deep Research · autonome Agents. Geben Sie unten Ihre Frage ein oder drücken Sie <slash>/</slash>, um einen Skill aufzurufen.",
       "languageHint": "Fragen Sie in jeder Sprache — Sie erhalten die Antwort in dieser Sprache.",
       "compareCta": "Modelle vergleichen",
       "compareHint": "Stellen Sie zwei Modellen dieselbe Frage und vergleichen Sie ihre Antworten nebeneinander.",
@@ -714,8 +708,6 @@
     "generating": "Wird generiert …",
     "versionSelect": "Version auswählen",
     "latest": "neueste",
-    "viewCode": "Code anzeigen",
-    "viewPreview": "Vorschau",
     "download": "Herunterladen",
     "exportPdf": "Als PDF speichern",
     "exportDocx": "Als DOCX speichern",
@@ -856,7 +848,6 @@
     "viewAllToggle": "Alle Nutzer",
     "ownerBadge": "Nutzer {id}",
     "folders": {
-      "railLabel": "Unterhaltungsordner und Tags",
       "all": "Alle",
       "unfiled": "Ohne Ordner",
       "heading": "Ordner",
@@ -1036,7 +1027,6 @@
     "loading": "Wird geladen…",
     "error": "Fehler",
     "chatCta": "Zum Chat",
-    "pageTitle": "Verwaltung der Agentenaufgaben",
     "schedules": {
       "title": "Geplante Ausführungen (wiederkehrend)",
       "create": "Neuer Zeitplan",
@@ -1057,7 +1047,6 @@
       "delete": "Löschen"
     },
     "pageDescription": "Aufgabenliste, Fortschritt und Freigaben verwalten. Erstellung und Ausführung erfolgen im Agent-Modus des Chats.",
-    "banner": "Erstellen und starten Sie Agentenaufgaben im <b>Agent</b>-Modus der Chateingabe. Diese Seite verwaltet Aufgabenliste, Fortschritt und Freigaben.",
     "emptyTitle": "Keine Aufgaben",
     "emptyDescription": "Starten Sie eine neue Aufgabe im Agent-Modus des Chats.",
     "status": {
@@ -1083,16 +1072,12 @@
     "resumeTitle": "Fortsetzen",
     "cancelTitle": "Abbrechen",
     "deleteTitle": "Löschen",
-    "modalTitle": "Aufgabendetails",
     "detailLoadError": "Aufgabeninformationen konnten nicht geladen werden.",
     "goalLabel": "Ziel",
-    "stateLabel": "Status:",
-    "turnLabel": "Runde:",
     "queuePosition": "Warteposition {position} — startet automatisch, sobald frühere Aufgaben fertig sind",
     "waitingDevice": "Warten auf Ihr lokales Gerät — verbinden Sie die Desktop-App, um fortzufahren",
     "waitingBrowserTakeover": "Sie bedienen gerade den Browser — geben Sie ihn in der Desktop-App zurück, um fortzufahren",
     "waitingModel": "Warten auf Antwort des Modellservers — die Aufgabe wird automatisch fortgesetzt, sobald er wieder erreichbar ist",
-    "planLabel": "Plan ({completed}/{total})",
     "outputsLabel": "{count} Ausgabe(n)",
     "noSteps": "Keine Schrittaufzeichnungen.",
     "stepsLabel": "Schritte ({count})",
@@ -1332,7 +1317,6 @@
       "ownerOnly": "Diese Ansicht sieht nur der Besitzer der Aufgabe."
     },
     "thinkingBadge": "Denken {level}",
-    "thinkingLabel": "Denken",
     "thinkingLevel": {
       "low": "Niedrig",
       "medium": "Mittel",
@@ -1761,7 +1745,6 @@
     },
     "stats": {
       "totalUsers": "Benutzer gesamt",
-      "activeUsers": "Aktive Nutzer",
       "todayRequests": "Anfragen heute",
       "systemStatus": "Systemstatus",
       "viewSystem": "Status ansehen",
@@ -1773,7 +1756,6 @@
       "belowTarget": "Unter Ziel"
     },
     "col": {
-      "id": "ID",
       "email": "E-Mail",
       "role": "Rolle",
       "status": "Status",
@@ -4191,5 +4173,42 @@
       "accounts": "Organisationen und Kosten",
       "system": "System und Sicherheit"
     }
+  },
+  "toast": {
+    "dismiss": "Benachrichtigung schließen",
+    "region": "Benachrichtigungen",
+    "undo": "Rückgängig",
+    "chatDeleted": "Unterhaltung gelöscht."
+  },
+  "commandPalette": {
+    "title": "Befehlspalette",
+    "inputLabel": "Unterhaltungen, Befehle und Seiten durchsuchen",
+    "placeholder": "Nachrichten, Ordner, Befehle, Seiten suchen",
+    "results": "Ergebnisse",
+    "groups": {
+      "conversations": "Unterhaltungen",
+      "commands": "Befehle",
+      "navigate": "Gehe zu"
+    },
+    "newChatWithMode": "Neue Unterhaltung im Modus {mode}",
+    "toggleTheme": "Design wechseln",
+    "themeHint": "Hell · Dunkel",
+    "empty": "Keine Treffer",
+    "searching": "Suche läuft…",
+    "resultCount": "{count, plural, =0 {Keine Treffer} one {# Treffer} other {# Treffer}}",
+    "footer": {
+      "move": "Bewegen",
+      "open": "Öffnen",
+      "newWindow": "Neues Fenster"
+    }
+  },
+  "sidebarRail": {
+    "collapse": "Seitenleiste einklappen",
+    "expand": "Seitenleiste ausklappen",
+    "search": "Suchen",
+    "menu": "Seitenleistenmenü",
+    "activity": "Aktuelle Aktivität anzeigen",
+    "history": "Verlauf",
+    "withCount": "{label} · {count}"
   }
 }

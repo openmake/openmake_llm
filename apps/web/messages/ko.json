@@ -60,7 +60,6 @@
   },
   "sidebar": {
     "newChat": "새 대화",
-    "searchPlaceholder": "검색...",
     "recentChats": "최근 대화",
     "untitledChat": "제목 없는 대화",
     "deleteChat": "대화 삭제",
@@ -72,7 +71,6 @@
     "logout": "로그아웃",
     "themeToggle": "테마 전환",
     "viewAll": "모두 보기",
-    "noResults": "검색 결과 없음",
     "accountMenu": "계정 메뉴",
     "homepage": "OpenMake 홈페이지",
     "bench": "벤치마크",
@@ -402,10 +400,7 @@
       "folderTruncated": "…목록이 잘렸습니다"
     },
     "thinkingLevel": {
-      "title": "추론 강도",
-      "low": "추론 낮음",
-      "medium": "추론 보통",
-      "high": "추론 높음"
+      "title": "추론 강도"
     },
     "followupQueue": {
       "hint": "답변이 끝나면 순서대로 보냅니다",
@@ -547,7 +542,6 @@
     },
     "emptyState": {
       "title": "무엇부터 <grad>시작할까요?</grad>",
-      "description": "멀티모델 오케스트레이션 · MCP 도구 · 딥 리서치 · 자율 에이전트. 아래에 질문을 입력하거나 <slash>/</slash> 로 스킬을 호출하세요.",
       "languageHint": "어떤 언어로 질문해도 같은 언어로 답변합니다.",
       "compareCta": "모델 비교",
       "compareHint": "두 모델에게 같은 질문을 던지고 답변을 나란히 비교해 보세요.",
@@ -714,8 +708,6 @@
     "generating": "생성 중…",
     "versionSelect": "버전 선택",
     "latest": "최신",
-    "viewCode": "코드 보기",
-    "viewPreview": "미리보기",
     "download": "다운로드",
     "exportPdf": "PDF로 저장",
     "exportDocx": "DOCX로 저장",
@@ -856,7 +848,6 @@
     "viewAllToggle": "모든 사용자",
     "ownerBadge": "사용자 {id}",
     "folders": {
-      "railLabel": "대화 폴더와 태그",
       "all": "전체",
       "unfiled": "미분류",
       "heading": "폴더",
@@ -1036,7 +1027,6 @@
     "loading": "불러오는 중...",
     "error": "오류",
     "chatCta": "채팅으로 이동",
-    "pageTitle": "에이전트 작업 관리",
     "schedules": {
       "title": "예약 실행 (반복)",
       "create": "새 예약",
@@ -1057,7 +1047,6 @@
       "delete": "삭제"
     },
     "pageDescription": "작업 목록·진행·승인을 관리합니다. 생성·실행은 채팅의 에이전트 모드에서 진행됩니다.",
-    "banner": "에이전트 작업은 채팅 입력창의 <b>에이전트</b> 모드로 생성·실행하세요. 이 페이지에서는 작업 목록·진행·승인을 관리합니다.",
     "emptyTitle": "작업이 없습니다",
     "emptyDescription": "채팅의 에이전트 모드에서 새 작업을 시작하세요.",
     "status": {
@@ -1083,16 +1072,12 @@
     "resumeTitle": "이어하기",
     "cancelTitle": "취소",
     "deleteTitle": "삭제",
-    "modalTitle": "작업 상세",
     "detailLoadError": "작업 정보를 불러오지 못했습니다.",
     "goalLabel": "목표",
-    "stateLabel": "상태:",
-    "turnLabel": "턴:",
     "queuePosition": "대기 순번 {position}번 — 앞선 작업이 끝나면 자동으로 시작합니다",
     "waitingDevice": "로컬 기기 연결을 기다리는 중 — 데스크톱 앱을 연결하면 이어서 실행합니다",
     "waitingBrowserTakeover": "사용자가 브라우저를 조작하는 중 — 데스크톱 앱에서 브라우저를 돌려주면 이어서 실행합니다",
     "waitingModel": "모델 서버의 응답을 기다리는 중 — 모델이 돌아오면 자동으로 이어서 실행합니다",
-    "planLabel": "계획 ({completed}/{total})",
     "outputsLabel": "산출물 {count}개",
     "noSteps": "스텝 기록이 없습니다.",
     "stepsLabel": "실행 스텝 ({count})",
@@ -1332,7 +1317,6 @@
       "ownerOnly": "이 화면은 작업 소유자에게만 보입니다."
     },
     "thinkingBadge": "추론 {level}",
-    "thinkingLabel": "추론",
     "thinkingLevel": {
       "low": "낮음",
       "medium": "보통",
@@ -1761,7 +1745,6 @@
     },
     "stats": {
       "totalUsers": "총 사용자",
-      "activeUsers": "활성 사용자",
       "todayRequests": "오늘 요청",
       "systemStatus": "시스템 상태",
       "viewSystem": "상태 보기",
@@ -1773,7 +1756,6 @@
       "belowTarget": "목표 미달"
     },
     "col": {
-      "id": "ID",
       "email": "이메일",
       "role": "역할",
       "status": "상태",
@@ -4191,5 +4173,42 @@
       "accounts": "조직·비용",
       "system": "시스템·보안"
     }
+  },
+  "toast": {
+    "dismiss": "알림 닫기",
+    "region": "알림",
+    "undo": "되돌리기",
+    "chatDeleted": "대화를 삭제했습니다."
+  },
+  "commandPalette": {
+    "title": "명령 팔레트",
+    "inputLabel": "대화·명령·메뉴 검색",
+    "placeholder": "대화 본문, 폴더, 명령, 메뉴 검색",
+    "results": "검색 결과",
+    "groups": {
+      "conversations": "대화",
+      "commands": "명령",
+      "navigate": "이동"
+    },
+    "newChatWithMode": "{mode} 모드로 새 대화",
+    "toggleTheme": "테마 바꾸기",
+    "themeHint": "라이트 · 다크",
+    "empty": "일치하는 항목이 없습니다",
+    "searching": "검색 중…",
+    "resultCount": "{count, plural, =0 {일치하는 항목 없음} other {항목 #개}}",
+    "footer": {
+      "move": "이동",
+      "open": "열기",
+      "newWindow": "새 창"
+    }
+  },
+  "sidebarRail": {
+    "collapse": "사이드바 접기",
+    "expand": "사이드바 펼치기",
+    "search": "검색",
+    "menu": "사이드바 메뉴",
+    "activity": "지금 하는 일 보기",
+    "history": "대화 기록",
+    "withCount": "{label} · {count}"
   }
 }
