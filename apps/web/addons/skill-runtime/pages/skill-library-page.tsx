@@ -28,6 +28,7 @@ import {
 import { cn } from "@/lib/utils";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { ApiClient, csrfHeaders } from "@/lib/api-client";
+import { notify } from "@/lib/toast";
 import { CATEGORY_KEYS, type Translate } from "@/lib/skill-categories";
 import { extensionWorkspacePath, matchesExtensionSearch } from "@/lib/extensions-workspace";
 import type { ExtensionWorkspacePanelProps } from "../../types";
@@ -564,7 +565,7 @@ export function SkillWorkspacePanel({ view, query, itemId, edit, refreshKey, onR
       await ApiClient.del(`/api/agents/skills/${skill.id}`);
       await loadSkills();
     } catch (err) {
-      alert(t("deleteFailed", { error: err instanceof Error ? err.message : t("genericError") }));
+      notify({ tone: "error", message: t("deleteFailed"), detail: err instanceof Error ? err.message : t("genericError") });
     }
   }
 
@@ -578,7 +579,7 @@ export function SkillWorkspacePanel({ view, query, itemId, edit, refreshKey, onR
         setAssignedIds((prev) => new Set(prev).add(skill.id));
       }
     } catch (err) {
-      alert(t("assignFailed", { error: err instanceof Error ? err.message : t("genericError") }));
+      notify({ tone: "error", message: t("assignFailed"), detail: err instanceof Error ? err.message : t("genericError") });
     }
   }
 

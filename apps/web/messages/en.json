@@ -909,8 +909,8 @@
     "emptyTitle": "No skills",
     "emptyDesc": "Select another category or add a new skill.",
     "deleteConfirm": "Delete the \"{name}\" skill?",
-    "deleteFailed": "Delete failed: {error}",
-    "assignFailed": "Failed to update assignment: {error}",
+    "deleteFailed": "Delete failed",
+    "assignFailed": "Failed to update assignment",
     "pageTitle": "Skill Library",
     "pageDescription": "Manage reusable manifests and tool bindings.",
     "uploadButton": "Upload .SKILL",
@@ -977,9 +977,9 @@
       "exportTitle": "Export .SKILL.md"
     },
     "draft": {
-      "approveFailed": "Approval failed: {error}",
+      "approveFailed": "Approval failed",
       "rejectConfirm": "Reject (archive) this draft?",
-      "rejectFailed": "Rejection failed: {error}",
+      "rejectFailed": "Rejection failed",
       "loading": "Loading drafts...",
       "emptyTitle": "No drafts awaiting approval",
       "emptyDesc": "Skills created via AI generation or deployed by your organization appear here.",
@@ -996,7 +996,7 @@
         "apply": "Apply",
         "discard": "Discard",
         "dismiss": "Dismiss",
-        "applyFailed": "Failed to apply: {error}"
+        "applyFailed": "Failed to apply"
       },
       "bulk": {
         "selectAll": "Select all ({count})",
@@ -1007,7 +1007,7 @@
         "approveConfirm": "Approve {count} selected? They become usable in chat immediately.",
         "rejectConfirm": "Reject {count} selected? They are archived, not deleted.",
         "partial": "Processed {ok} of {total}. The rest were already handled or not permitted.",
-        "failed": "Bulk action failed: {error}"
+        "failed": "Bulk action failed"
       }
     },
     "approvalsButton": "Approvals",
@@ -1444,7 +1444,7 @@
     "unverified": "Unverified",
     "deleteTitle": "Delete",
     "deleteConfirm": "Delete the research \"{topic}...\"?",
-    "deleteFailed": "Delete failed: {message}",
+    "deleteFailed": "Delete failed",
     "status": {
       "pending": "Pending",
       "running": "Running",
@@ -1533,11 +1533,11 @@
     "autoSpawnOff": "Manual",
     "autoSpawnOnTitle": "Turn on auto-connect — connects on login, chat start and restart (tries right now)",
     "autoSpawnOffTitle": "Turn off auto-connect — start it with [Connect] only when needed",
-    "toggleFailed": "Update failed: {error}",
+    "toggleFailed": "Update failed",
     "oauthLogin": "Sign in",
     "oauthLogout": "Sign out",
     "oauthLogoutTitle": "Remove the stored OAuth token and disconnect",
-    "oauthStartFailed": "Could not start OAuth sign-in: {error}",
+    "oauthStartFailed": "Could not start OAuth sign-in",
     "oauthOk": "Signed in to {server} — connecting",
     "oauthFailed": "Sign-in to {server} failed ({reason})",
     "renameTitle": "Rename",
@@ -3173,12 +3173,12 @@
       "badge": "Pending",
       "risk": "Risky command detected — review before approving",
       "empty": "No MCP servers awaiting approval.",
-      "actionFailed": "Action failed: {error}",
+      "actionFailed": "Action failed",
       "envRequired": "Required environment variables — approval needs real values",
       "envPlaceholder": "Enter value",
       "envMissing": "Values required: {keys}",
       "remoteOauthNote": "Locked to the remote URL the extension declared. Approving connects it, and continues to sign-in if the server requires it.",
-      "connectFailed": "Approved, but it could not be connected. {error} You can try again from Settings → Connectors."
+      "connectFailed": "Approved, but it could not be connected. You can try again from Settings → Connectors."
     },
     "agents": {
       "title": "Custom agents",

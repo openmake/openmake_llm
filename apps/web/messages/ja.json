@@ -909,8 +909,8 @@
     "emptyTitle": "スキルがありません",
     "emptyDesc": "別のカテゴリを選択するか、新しいスキルを追加してください。",
     "deleteConfirm": "「{name}」スキルを削除しますか？",
-    "deleteFailed": "削除失敗: {error}",
-    "assignFailed": "割り当ての変更に失敗しました: {error}",
+    "deleteFailed": "削除失敗",
+    "assignFailed": "割り当ての変更に失敗しました",
     "pageTitle": "スキルライブラリ",
     "pageDescription": "再利用可能なマニフェストとツールバインディングを管理します。",
     "uploadButton": ".SKILL アップロード",
@@ -977,9 +977,9 @@
       "exportTitle": ".SKILL.md をエクスポート"
     },
     "draft": {
-      "approveFailed": "承認失敗: {error}",
+      "approveFailed": "承認失敗",
       "rejectConfirm": "この draft を拒否（保管）しますか？",
-      "rejectFailed": "拒否失敗: {error}",
+      "rejectFailed": "拒否失敗",
       "loading": "Draft を読み込み中...",
       "emptyTitle": "承認待ちの Draft がありません",
       "emptyDesc": "AI で自動生成したスキルや、組織が配布したスキルがここに表示されます。",
@@ -996,7 +996,7 @@
         "apply": "適用",
         "discard": "破棄",
         "dismiss": "閉じる",
-        "applyFailed": "適用に失敗しました: {error}"
+        "applyFailed": "適用に失敗しました"
       },
       "bulk": {
         "selectAll": "すべて選択 ({count})",
@@ -1007,7 +1007,7 @@
         "approveConfirm": "選択した{count}件を承認しますか？承認後すぐにチャットで使用されます。",
         "rejectConfirm": "選択した{count}件を却下しますか？アーカイブされ、削除はされません。",
         "partial": "{total}件中{ok}件のみ処理されました。残りは処理済みか権限がありません。",
-        "failed": "一括処理に失敗しました: {error}"
+        "failed": "一括処理に失敗しました"
       }
     },
     "approvalsButton": "承認待ち",
@@ -1444,7 +1444,7 @@
     "unverified": "未検証",
     "deleteTitle": "削除",
     "deleteConfirm": "リサーチ「{topic}...」を削除しますか？",
-    "deleteFailed": "削除に失敗しました: {message}",
+    "deleteFailed": "削除に失敗しました",
     "status": {
       "pending": "待機",
       "running": "実行中",
@@ -1533,11 +1533,11 @@
     "autoSpawnOff": "手動接続",
     "autoSpawnOnTitle": "自動接続をオン — ログイン・チャット開始・再起動時に自動で接続（今すぐ接続を試行）",
     "autoSpawnOffTitle": "自動接続をオフ — 必要なときだけ[接続]で起動",
-    "toggleFailed": "変更に失敗しました: {error}",
+    "toggleFailed": "変更に失敗しました",
     "oauthLogin": "ログイン",
     "oauthLogout": "ログアウト",
     "oauthLogoutTitle": "保存された OAuth トークンを削除して接続を切ります",
-    "oauthStartFailed": "OAuth ログインを開始できません: {error}",
+    "oauthStartFailed": "OAuth ログインを開始できません",
     "oauthOk": "{server} にログインしました — 接続します",
     "oauthFailed": "{server} へのログインに失敗しました ({reason})",
     "renameTitle": "名前の変更",
@@ -3173,12 +3173,12 @@
       "badge": "承認待ち",
       "risk": "危険なコマンドを検出 — 確認のうえ承認",
       "empty": "承認待ちのMCPサーバーはありません。",
-      "actionFailed": "処理に失敗しました: {error}",
+      "actionFailed": "処理に失敗しました",
       "envRequired": "必須の環境変数 — 実際の値を入力すると承認できます",
       "envPlaceholder": "値を入力",
       "envMissing": "値が必要です: {keys}",
       "remoteOauthNote": "拡張機能が宣言したリモートURLに固定されます。承認すると接続し、ログインが必要なサーバーならログインに進みます。",
-      "connectFailed": "承認しましたが、接続できませんでした。{error} 設定 → コネクタから再試行できます。"
+      "connectFailed": "承認しましたが、接続できませんでした。設定 → コネクタから再試行できます。"
     },
     "agents": {
       "title": "カスタムエージェント",

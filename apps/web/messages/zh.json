@@ -909,8 +909,8 @@
     "emptyTitle": "暂无技能",
     "emptyDesc": "请选择其他分类或添加新技能。",
     "deleteConfirm": "确定删除“{name}”技能吗？",
-    "deleteFailed": "删除失败：{error}",
-    "assignFailed": "更新分配失败：{error}",
+    "deleteFailed": "删除失败",
+    "assignFailed": "更新分配失败",
     "pageTitle": "技能库",
     "pageDescription": "管理可复用的清单和工具绑定。",
     "uploadButton": "上传 .SKILL",
@@ -977,9 +977,9 @@
       "exportTitle": "导出 .SKILL.md"
     },
     "draft": {
-      "approveFailed": "审批失败：{error}",
+      "approveFailed": "审批失败",
       "rejectConfirm": "拒绝（归档）此 draft 吗？",
-      "rejectFailed": "拒绝失败：{error}",
+      "rejectFailed": "拒绝失败",
       "loading": "正在加载 Draft...",
       "emptyTitle": "没有待审批的 Draft",
       "emptyDesc": "由 AI 自动生成或由组织分发的技能会显示在这里。",
@@ -996,7 +996,7 @@
         "apply": "应用",
         "discard": "放弃",
         "dismiss": "关闭",
-        "applyFailed": "应用失败：{error}"
+        "applyFailed": "应用失败"
       },
       "bulk": {
         "selectAll": "全选 ({count})",
@@ -1007,7 +1007,7 @@
         "approveConfirm": "批准所选 {count} 项？批准后立即可在聊天中使用。",
         "rejectConfirm": "拒绝所选 {count} 项？将归档，不会删除。",
         "partial": "{total} 项中仅处理了 {ok} 项，其余已处理或无权限。",
-        "failed": "批量操作失败：{error}"
+        "failed": "批量操作失败"
       }
     },
     "approvalsButton": "待审批",
@@ -1444,7 +1444,7 @@
     "unverified": "未验证",
     "deleteTitle": "删除",
     "deleteConfirm": "确定删除研究「{topic}...」吗？",
-    "deleteFailed": "删除失败: {message}",
+    "deleteFailed": "删除失败",
     "status": {
       "pending": "待处理",
       "running": "进行中",
@@ -1533,11 +1533,11 @@
     "autoSpawnOff": "手动连接",
     "autoSpawnOnTitle": "开启自动连接 — 登录、开始聊天、重启时自动连接（立即尝试连接）",
     "autoSpawnOffTitle": "关闭自动连接 — 仅在需要时通过[连接]手动启动",
-    "toggleFailed": "更新失败：{error}",
+    "toggleFailed": "更新失败",
     "oauthLogin": "登录",
     "oauthLogout": "退出登录",
     "oauthLogoutTitle": "删除已保存的 OAuth 令牌并断开连接",
-    "oauthStartFailed": "无法启动 OAuth 登录：{error}",
+    "oauthStartFailed": "无法启动 OAuth 登录",
     "oauthOk": "已登录 {server} — 正在连接",
     "oauthFailed": "登录 {server} 失败（{reason}）",
     "renameTitle": "重命名",
@@ -3173,12 +3173,12 @@
       "badge": "待审批",
       "risk": "检测到危险命令 — 请审查后再批准",
       "empty": "没有待审批的 MCP 服务器。",
-      "actionFailed": "操作失败：{error}",
+      "actionFailed": "操作失败",
       "envRequired": "必填环境变量 — 输入实际值后方可批准",
       "envPlaceholder": "输入值",
       "envMissing": "需要填写: {keys}",
       "remoteOauthNote": "固定为扩展声明的远程地址。批准后会连接；如果服务器需要登录，将继续进行登录。",
-      "connectFailed": "已批准，但未能连接。{error} 可以在 设置 → 连接器 中重试。"
+      "connectFailed": "已批准，但未能连接。可以在 设置 → 连接器 中重试。"
     },
     "agents": {
       "title": "自定义智能体",
