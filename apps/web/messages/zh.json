@@ -1300,7 +1300,47 @@
     "chainSegment": "后续分段 {index}/{count}",
     "chainRoot": "长时间运行（{count} 个分段）",
     "chainContinuedTag": "已转入下一分段",
-    "chainBudget": "链路用量 {usedMinutes} 分钟 · {usedTokens} 令牌 · {segments}/{maxSegments} 分段"
+    "chainBudget": "链路用量 {usedMinutes} 分钟 · {usedTokens} 令牌 · {segments}/{maxSegments} 分段",
+    "page": {
+      "title": "智能体任务",
+      "breadcrumb": "导航路径",
+      "backToList": "返回任务列表",
+      "statusTurn": "{status} · 第 {turn} 轮",
+      "executorSandbox": "服务器沙箱",
+      "planTitle": "计划",
+      "planCount": "已完成 {completed} / {total}",
+      "logTitle": "运行记录",
+      "stepCount": "{count} 条",
+      "planList": "计划步骤",
+      "nodeStatus": {
+        "not_started": "未开始",
+        "in_progress": "进行中",
+        "completed": "已完成",
+        "blocked": "受阻"
+      },
+      "doneWhen": "完成标准：{text}",
+      "stepLog": "运行记录 {count} 条",
+      "unplannedLog": "计划外的运行记录 {count} 条",
+      "lastActivity": "最近动态 · {name}",
+      "waitingApproval": "等待批准",
+      "approvalTitle": "工具运行需要批准",
+      "approvalMore": "在审批中查看",
+      "outputsCount": "产出 {count}",
+      "tabsLabel": "智能体任务视图",
+      "tab": {
+        "tasks": "任务",
+        "schedules": "定时",
+        "templates": "模板",
+        "triggers": "触发器"
+      },
+      "filterLabel": "按状态筛选",
+      "filter": {
+        "all": "全部",
+        "active": "进行中",
+        "done": "已结束"
+      },
+      "emptyFiltered": "没有该状态的任务。"
+    }
   },
   "customAgents": {
     "pageTitle": "自定义智能体",

@@ -1300,7 +1300,47 @@
     "chainSegment": "Continued segment {index}/{count}",
     "chainRoot": "Long-running ({count} segments)",
     "chainContinuedTag": "Continued in next segment",
-    "chainBudget": "Chain usage {usedMinutes} min · {usedTokens} tokens · {segments}/{maxSegments} segments"
+    "chainBudget": "Chain usage {usedMinutes} min · {usedTokens} tokens · {segments}/{maxSegments} segments",
+    "page": {
+      "title": "Agent tasks",
+      "breadcrumb": "Breadcrumb",
+      "backToList": "Back to tasks",
+      "statusTurn": "{status} · Turn {turn}",
+      "executorSandbox": "Server sandbox",
+      "planTitle": "Plan",
+      "planCount": "{completed} / {total} done",
+      "logTitle": "Run log",
+      "stepCount": "{count}",
+      "planList": "Plan steps",
+      "nodeStatus": {
+        "not_started": "Not started",
+        "in_progress": "In progress",
+        "completed": "Done",
+        "blocked": "Blocked"
+      },
+      "doneWhen": "Done when: {text}",
+      "stepLog": "Run log ({count})",
+      "unplannedLog": "Outside the plan ({count})",
+      "lastActivity": "Latest · {name}",
+      "waitingApproval": "Waiting for approval",
+      "approvalTitle": "Tool run needs approval",
+      "approvalMore": "Open in Approvals",
+      "outputsCount": "Outputs {count}",
+      "tabsLabel": "Agent task views",
+      "tab": {
+        "tasks": "Tasks",
+        "schedules": "Schedules",
+        "templates": "Templates",
+        "triggers": "Triggers"
+      },
+      "filterLabel": "Filter by status",
+      "filter": {
+        "all": "All",
+        "active": "Active",
+        "done": "Finished"
+      },
+      "emptyFiltered": "No tasks with this status."
+    }
   },
   "customAgents": {
     "pageTitle": "Custom Agents",

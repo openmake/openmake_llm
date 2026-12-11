@@ -1300,7 +1300,47 @@
     "chainSegment": "継続セグメント {index}/{count}",
     "chainRoot": "長時間実行（{count} セグメント）",
     "chainContinuedTag": "次のセグメントへ継続",
-    "chainBudget": "チェーン使用量 {usedMinutes}分 · {usedTokens} トークン · {segments}/{maxSegments} セグメント"
+    "chainBudget": "チェーン使用量 {usedMinutes}分 · {usedTokens} トークン · {segments}/{maxSegments} セグメント",
+    "page": {
+      "title": "エージェントタスク",
+      "breadcrumb": "パンくずリスト",
+      "backToList": "タスク一覧へ",
+      "statusTurn": "{status} · ターン {turn}",
+      "executorSandbox": "サーバーサンドボックス",
+      "planTitle": "計画",
+      "planCount": "{completed} / {total} 完了",
+      "logTitle": "実行記録",
+      "stepCount": "{count}件",
+      "planList": "計画のステップ",
+      "nodeStatus": {
+        "not_started": "未着手",
+        "in_progress": "進行中",
+        "completed": "完了",
+        "blocked": "ブロック中"
+      },
+      "doneWhen": "完了条件: {text}",
+      "stepLog": "実行記録 {count}件",
+      "unplannedLog": "計画外の実行記録 {count}件",
+      "lastActivity": "最新の動き · {name}",
+      "waitingApproval": "承認待ち",
+      "approvalTitle": "ツール実行の承認が必要です",
+      "approvalMore": "承認一覧で開く",
+      "outputsCount": "成果物 {count}",
+      "tabsLabel": "エージェントタスクの表示",
+      "tab": {
+        "tasks": "タスク",
+        "schedules": "予約",
+        "templates": "テンプレート",
+        "triggers": "トリガー"
+      },
+      "filterLabel": "状態で絞り込む",
+      "filter": {
+        "all": "すべて",
+        "active": "進行中",
+        "done": "終了"
+      },
+      "emptyFiltered": "この状態のタスクはありません。"
+    }
   },
   "customAgents": {
     "pageTitle": "カスタムエージェント",

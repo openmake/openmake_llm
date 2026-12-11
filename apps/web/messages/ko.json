@@ -1300,7 +1300,47 @@
     "chainSegment": "이어진 작업 {index}/{count}",
     "chainRoot": "장기 실행 (세그먼트 {count}개)",
     "chainContinuedTag": "다음 세그먼트로 이어짐",
-    "chainBudget": "체인 사용량 {usedMinutes}분 · {usedTokens} 토큰 · {segments}/{maxSegments} 세그먼트"
+    "chainBudget": "체인 사용량 {usedMinutes}분 · {usedTokens} 토큰 · {segments}/{maxSegments} 세그먼트",
+    "page": {
+      "title": "에이전트 작업",
+      "breadcrumb": "이동 경로",
+      "backToList": "작업 목록으로",
+      "statusTurn": "{status} · 턴 {turn}",
+      "executorSandbox": "서버 샌드박스",
+      "planTitle": "계획",
+      "planCount": "{completed} / {total} 완료",
+      "logTitle": "실행 기록",
+      "stepCount": "{count}개",
+      "planList": "계획 단계",
+      "nodeStatus": {
+        "not_started": "시작 전",
+        "in_progress": "진행 중",
+        "completed": "완료",
+        "blocked": "막힘"
+      },
+      "doneWhen": "완료 기준: {text}",
+      "stepLog": "실행 기록 {count}개",
+      "unplannedLog": "계획 밖 실행 기록 {count}개",
+      "lastActivity": "최근 활동 · {name}",
+      "waitingApproval": "승인을 기다리는 중",
+      "approvalTitle": "도구 실행 승인 필요",
+      "approvalMore": "승인함에서 보기",
+      "outputsCount": "산출물 {count}",
+      "tabsLabel": "에이전트 작업 보기",
+      "tab": {
+        "tasks": "작업",
+        "schedules": "예약",
+        "templates": "템플릿",
+        "triggers": "트리거"
+      },
+      "filterLabel": "상태로 거르기",
+      "filter": {
+        "all": "전체",
+        "active": "진행 중",
+        "done": "끝남"
+      },
+      "emptyFiltered": "이 상태의 작업이 없습니다."
+    }
   },
   "customAgents": {
     "pageTitle": "커스텀 에이전트",
