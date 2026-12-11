@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import { useRouter, useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { useTheme } from "next-themes";
+import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
+import { Switch } from "@astryxdesign/core/Switch";
 import {
   Settings,
   Bot,
@@ -12,6 +14,8 @@ import {
   ShieldCheck,
   Save,
   Loader2,
+  BarChart3,
+  ArrowUpRight,
   type LucideIcon,
 } from "lucide-react";
 import {
@@ -106,6 +110,10 @@ const LANGUAGES = [
 const CUSTOM_INSTRUCTIONS_MAX = 4000;
 
 /* ── 공통 폼 프리미티브 ─────────────────────────────────── */
+/**
+ * 설정 한 줄 = 라벨 · 도움말 · 컨트롤(시안 `.x-field`). 넓은 화면에선 한 줄, 좁은 화면에선 컨트롤이 아래로 간다.
+ * 줄 사이 경계선은 카드 안에서만 — 마지막 줄 아래엔 없다.
+ */
 function FieldRow({
   title,
   description,
@@ -116,12 +124,13 @@ function FieldRow({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-3 border-b border-border py-4 last:border-b-0 sm:flex-row sm:items-center sm:justify-between">
-      <div className="min-w-0">
+    <div className="flex flex-col gap-3 border-b border-border py-3.5 last:border-b-0 sm:flex-row sm:items-center sm:gap-5">
+      <div className="min-w-0 flex-1">
         <h4 className="text-sm font-medium text-fg">{title}</h4>
-        {description && <p className="mt-0.5 text-xs text-muted">{description}</p>}
+        {description && <p className="mt-0.5 text-[13px] leading-[1.45] text-muted">{description}</p>}
       </div>
-      <div className="shrink-0 sm:max-w-xs sm:flex-1">{children}</div>
+      {/* 폭이 있는 컨트롤(select·입력)은 w-full 로 칸을 채우고, 스위치·세그먼트·버튼은 오른쪽에 붙는다 */}
+      <div className="flex shrink-0 flex-col sm:w-full sm:max-w-xs sm:items-end">{children}</div>
     </div>
   );
 }
@@ -129,12 +138,15 @@ function FieldRow({
 type SelectOption = { value: string; label: string };
 type SelectGroup = { label: string; options: SelectOption[] };
 
+/** 네이티브 select — 이름은 그 줄의 라벨(label)을 그대로 쓴다 */
 function Select({
+  label,
   value,
   onChange,
   options,
   groups,
 }: {
+  label: string;
   value: string;
   onChange: (v: string) => void;
   options?: SelectOption[];
@@ -142,7 +154,7 @@ function Select({
   groups?: SelectGroup[];
 }) {
   return (
-    <NativeSelect value={value} onChange={(e) => onChange(e.target.value)}>
+    <NativeSelect aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
       {groups
         ? groups.map((g) => (
             <optgroup key={g.label} label={g.label}>
@@ -162,37 +174,34 @@ function Select({
   );
 }
 
+/** 하나 고르기 — Astryx SegmentedControl(role=radiogroup) */
 function Segment<T extends string>({
+  label,
   value,
   onChange,
   options,
   disabled = false,
 }: {
+  label: string;
   value: T;
   onChange: (v: T) => void;
   options: readonly { value: T; label: string }[];
   disabled?: boolean;
 }) {
   return (
-    <div className="inline-flex w-full rounded-md border border-border bg-surface-2 p-0.5">
+    <SegmentedControl
+      label={label}
+      value={value}
+      isDisabled={disabled}
+      onChange={(next) => {
+        const picked = options.find((o) => o.value === next);
+        if (picked) onChange(picked.value);
+      }}
+    >
       {options.map((o) => (
-        <button
-          key={o.value}
-          type="button"
-          disabled={disabled}
-          aria-pressed={o.value === value}
-          onClick={() => onChange(o.value)}
-          className={cn(
-            "flex-1 rounded px-3 py-1.5 text-xs font-medium transition",
-            value === o.value
-              ? "bg-surface text-fg shadow-1"
-              : "text-muted hover:text-fg",
-          )}
-        >
-          {o.label}
-        </button>
+        <SegmentedControlItem key={o.value} value={o.value} label={o.label} />
       ))}
-    </div>
+    </SegmentedControl>
   );
 }
 
@@ -693,9 +702,9 @@ export default function SettingsPage() {
 
       />
 
-      <PageBody className="flex flex-col gap-6 lg:flex-row">
-          {/* 좌측 세로 탭 */}
-          <nav className="flex shrink-0 gap-1 overflow-x-auto lg:w-48 lg:flex-col">
+      <PageBody className="flex flex-col gap-6 lg:flex-row lg:gap-8">
+          {/* 좌측 세로 탭(시안 .x-set-nav) */}
+          <nav aria-label={tSettings("pageTitle")} className="flex shrink-0 gap-0.5 overflow-x-auto lg:w-[200px] lg:flex-col">
             {tabs.map((t) => {
               const Icon = t.icon;
               const active = activeTab === t.id;
@@ -710,17 +719,32 @@ export default function SettingsPage() {
                     router.replace(`/settings?tab=${t.id}`, { scroll: false });
                   }}
                   className={cn(
-                    "flex items-center gap-2 whitespace-nowrap rounded-md px-3 py-2 text-sm font-medium transition",
+                    "flex h-[34px] items-center gap-2.5 whitespace-nowrap rounded-md px-2.5 text-sm transition",
                     active
-                      ? "bg-accent-soft text-accent"
+                      ? "bg-surface font-medium text-fg shadow-[inset_0_0_0_1px_var(--border),var(--sh-1)]"
                       : "text-fg-2 hover:bg-surface-2 hover:text-fg",
                   )}
                 >
-                  <Icon className="h-4 w-4" />
+                  <Icon className={cn("h-4 w-4", active ? "text-fg" : "text-muted")} />
                   {t.label}
                 </button>
               );
             })}
+            {/* 사용량은 자기 화면(/usage)에 있다 — 설정에서는 그리로 가는 링크만 둔다.
+                탭과 같은 router 로 옮기고(새 탭·창으로 여는 보조 키 클릭은 브라우저에 맡긴다) */}
+            <a
+              href="/usage"
+              onClick={(e) => {
+                if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                e.preventDefault();
+                router.push("/usage");
+              }}
+              className="flex h-[34px] items-center gap-2.5 whitespace-nowrap rounded-md px-2.5 text-sm text-fg-2 transition hover:bg-surface-2 hover:text-fg"
+            >
+              <BarChart3 className="h-4 w-4 text-muted" />
+              {tSettings("usageLink")}
+              <ArrowUpRight aria-hidden="true" className="ml-auto h-3.5 w-3.5 text-muted" />
+            </a>
           </nav>
 
           {/* 우측 폼 */}
@@ -736,6 +760,7 @@ export default function SettingsPage() {
                     description={tSettings("language.description")}
                   >
                     <Select
+                      label={tSettings("language.title")}
                       value={language}
                       onChange={changeLanguage}
                       options={LANGUAGES.map((o) =>
@@ -748,6 +773,7 @@ export default function SettingsPage() {
                     description={tSettings("theme.description")}
                   >
                     <Select
+                      label={tSettings("theme.title")}
                       value={theme}
                       onChange={setTheme}
                       options={THEMES.map((th) => ({
@@ -773,7 +799,7 @@ export default function SettingsPage() {
                     description={tSettings("defaultModel.description")}
                   >
                     {isGuest ? (
-                      <div className="flex flex-col gap-2">
+                      <div className="flex w-full flex-col gap-2">
                         <div className="flex h-9 items-center rounded-md border border-border bg-surface-2 px-3 text-sm text-muted">
                           {tSettings("modelGroup.auto")}
                           {modelsData?.defaultModel ? ` · ${modelsData.defaultModel}` : ""}
@@ -783,7 +809,7 @@ export default function SettingsPage() {
                         </p>
                       </div>
                     ) : prefs && allModels.length ? (
-                      <div className="flex flex-col gap-1.5">
+                      <div className="flex w-full flex-col gap-1.5">
                         <ModelPicker
                           models={allModels}
                           value={draftModel}
@@ -791,7 +817,7 @@ export default function SettingsPage() {
                         />
                         {/* 저장한 모델을 지금 못 쓰면(키 꺼짐 등) 서버 판정 사유 — 편집 중인 다른 값에는 붙이지 않는다 */}
                         {selection && draftModel === selection.saved && isFallbackStatus(selection.status) && (
-                          <p className="text-xs text-warning">{tSettings(`defaultModel.status.${selection.status}`)}</p>
+                          <p className="text-xs text-warn">{tSettings(`defaultModel.status.${selection.status}`)}</p>
                         )}
                         {/* 키 등록 섹션이 같은 탭 하단(ProviderKeysSection)으로 흡수됨 — 링크 대신 안내만 */}
                         {externalModels.length === 0 && (
@@ -804,6 +830,7 @@ export default function SettingsPage() {
                       </div>
                     ) : (
                       <Select
+                        label={tSettings("defaultModel.title")}
                         value=""
                         onChange={() => {}}
                         options={[{ value: "", label: tSettings("modelLoading") }]}
@@ -815,6 +842,7 @@ export default function SettingsPage() {
                     description={tSettings("responseStyle.description")}
                   >
                     <Segment
+                      label={tSettings("responseStyle.title")}
                       value={responseStyle}
                       disabled={!prefs}
                       onChange={setResponseStyle}
@@ -824,11 +852,11 @@ export default function SettingsPage() {
                       }))}
                     />
                   </FieldRow>
-                  <div className="py-4">
+                  <div className="py-3.5">
                     <h4 className="text-sm font-medium text-fg">
                       {tSettings("customInstructions.title")}
                     </h4>
-                    <p className="mt-0.5 text-xs text-muted">
+                    <p className="mt-0.5 text-[13px] leading-[1.45] text-muted">
                       {tSettings("customInstructions.description")}
                     </p>
                     <Textarea
@@ -843,7 +871,7 @@ export default function SettingsPage() {
                       placeholder={tSettings("customInstructions.placeholder")}
                       className="mt-3"
                     />
-                    <p className="mt-1 text-right text-xs text-faint">
+                    <p className="mt-1 text-right text-xs text-muted">
                       {tSettings("customInstructions.charCount", {
                         count: customInstructions.length,
                         max: CUSTOM_INSTRUCTIONS_MAX,
@@ -1050,6 +1078,7 @@ export default function SettingsPage() {
 }
 
 /* ── Toggle ─────────────────────────────────────────────── */
+/** 켜고 끄기 — Astryx Switch(input role=switch). 이름은 그 줄의 라벨이라 화면에서는 숨긴다 */
 function Toggle({
   checked,
   onChange,
@@ -1057,30 +1086,9 @@ function Toggle({
   label,
 }: {
   checked: boolean;
-  label?: string;
+  label: string;
   onChange: (v: boolean) => void;
   disabled?: boolean;
 }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-label={label}
-      aria-checked={checked}
-      disabled={disabled}
-      onClick={() => onChange(!checked)}
-      className={cn(
-        "relative inline-flex h-6 w-11 items-center rounded-pill transition",
-        checked ? "bg-accent" : "bg-surface-3",
-        disabled && "cursor-not-allowed opacity-60",
-      )}
-    >
-      <span
-        className={cn(
-          "inline-block h-5 w-5 transform rounded-pill bg-white shadow-1 transition",
-          checked ? "translate-x-5" : "translate-x-0.5",
-        )}
-      />
-    </button>
-  );
+  return <Switch label={label} isLabelHidden value={checked} isDisabled={disabled} onChange={(next) => onChange(next)} />;
 }

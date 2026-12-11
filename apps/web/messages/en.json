@@ -239,7 +239,8 @@
       "roleAdmin": "Admin",
       "roleMember": "Member"
     },
-    "saveFailed": "Could not save the changed settings."
+    "saveFailed": "Could not save the changed settings.",
+    "usageLink": "Usage"
   },
   "apiAccess": {
     "title": "OpenMake API keys",

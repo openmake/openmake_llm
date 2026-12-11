@@ -239,7 +239,8 @@
       "roleAdmin": "管理者",
       "roleMember": "メンバー"
     },
-    "saveFailed": "変更した設定を保存できませんでした。"
+    "saveFailed": "変更した設定を保存できませんでした。",
+    "usageLink": "使用量"
   },
   "apiAccess": {
     "title": "OpenMake API キー",

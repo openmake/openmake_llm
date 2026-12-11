@@ -239,7 +239,8 @@
       "roleAdmin": "관리자",
       "roleMember": "멤버"
     },
-    "saveFailed": "변경한 설정을 저장하지 못했습니다."
+    "saveFailed": "변경한 설정을 저장하지 못했습니다.",
+    "usageLink": "사용량"
   },
   "apiAccess": {
     "title": "OpenMake API 키",

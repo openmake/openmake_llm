@@ -239,7 +239,8 @@
       "roleAdmin": "管理员",
       "roleMember": "成员"
     },
-    "saveFailed": "无法保存更改的设置。"
+    "saveFailed": "无法保存更改的设置。",
+    "usageLink": "用量"
   },
   "apiAccess": {
     "title": "OpenMake API 密钥",

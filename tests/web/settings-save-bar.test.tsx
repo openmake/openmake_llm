@@ -192,7 +192,8 @@ test('개인정보 탭도 같은 막대로 저장한다', async (t) => {
   const m = await mount(t, 'privacy', server);
   try {
     assert.equal(m.bar(), null);
-    const toggle = document.querySelector(`button[role="switch"][aria-label="${st.saveHistory.title}"]`) as HTMLButtonElement;
+    // Astryx Switch — input[role=switch] 의 이름은 숨긴 label 이다
+    const toggle = [...document.querySelectorAll<HTMLInputElement>('input[role="switch"]')].find((el) => el.labels?.[0]?.textContent === st.saveHistory.title)!;
     assert.ok(toggle, '대화 기록 저장 토글');
     await m.click(toggle);
     await m.flush();
@@ -203,6 +204,27 @@ test('개인정보 탭도 같은 막대로 저장한다', async (t) => {
     await m.click(m.saveButtons()[0]);
     await m.flush();
     assert.deepEqual(server.puts, [{ saveHistory: false }]);
+  } finally {
+    await m.cleanup();
+  }
+});
+
+test('응답 스타일은 이름 있는 라디오 그룹(Astryx SegmentedControl) — 고르면 같은 막대로 저장한다', async (t) => {
+  const server: Server = { puts: [] };
+  const m = await mount(t, 'model', server);
+  try {
+    const group = document.querySelector(`[role="radiogroup"][aria-label="${st.responseStyle.title}"]`)!;
+    assert.ok(group, '응답 스타일 그룹');
+    const radios = [...group.querySelectorAll('[role="radio"]')];
+    assert.deepEqual(radios.map((r) => r.textContent), [st.responseStyles.concise, st.responseStyles.default, st.responseStyles.verbose]);
+    assert.equal(group.querySelector('[aria-checked="true"]')?.textContent, st.responseStyles.default);
+    await m.click(radios[2]);
+    await m.flush();
+    assert.equal(group.querySelector('[aria-checked="true"]')?.textContent, st.responseStyles.verbose);
+    assert.ok(m.bar(), '바뀌면 저장 막대');
+    await m.click(m.saveButtons()[0]);
+    await m.flush();
+    assert.deepEqual(server.puts.map((p) => p.responseStyle), ['verbose']);
   } finally {
     await m.cleanup();
   }

@@ -239,7 +239,8 @@
       "roleAdmin": "Admin",
       "roleMember": "Mitglied"
     },
-    "saveFailed": "Geänderte Einstellungen konnten nicht gespeichert werden."
+    "saveFailed": "Geänderte Einstellungen konnten nicht gespeichert werden.",
+    "usageLink": "Nutzung"
   },
   "apiAccess": {
     "title": "OpenMake-API-Schlüssel",
