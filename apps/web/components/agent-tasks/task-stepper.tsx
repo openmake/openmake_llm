@@ -9,13 +9,17 @@
  */
 import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
-import { Check, LoaderCircle, X } from "lucide-react";
+import { Check, X } from "lucide-react";
+import { Mark } from "@/components/brand/mark";
 import { cn } from "@/lib/utils";
 import { StepEntry } from "./task-outputs";
 import { isTerminal, type ApiTaskStatus, type ApiTaskStep, type PlanStep, type PlanStepStatus } from "./task-model";
 
 /** 한 줄의 표시 상태 — done 완료 · now 지금 · wait 멈춤(끝난 작업의 진행 중 단계) · blocked 막힘 · todo 시작 전 */
 export type StepRowState = "done" | "now" | "wait" | "blocked" | "todo";
+
+/** 활동 줄 캐릭터 크기(px) */
+const ACTIVITY_MARK_SIZE = 16;
 
 const INDICATOR: Record<StepRowState, string> = {
   done: "bg-fg-2 text-surface",
@@ -95,7 +99,7 @@ function StepLog({ steps, label, defaultOpen }: { steps: ApiTaskStep[]; label: s
   );
 }
 
-/** 지금 단계의 최근 활동 한 줄 — 가장 최근 실행 기록의 도구·종류. 실행 중일 때만 회전 표시. */
+/** 지금 단계의 최근 활동 한 줄 — 가장 최근 실행 기록의 도구·종류. 실행 중일 때만 생각하는 캐릭터(시안 v2 16px, 장식)를 붙인다. */
 function Activity({ step, running }: { step: ApiTaskStep | undefined; running: boolean }) {
   const t = useTranslations("agentTasks.page");
   if (!step) return null;
@@ -103,7 +107,7 @@ function Activity({ step, running }: { step: ApiTaskStep | undefined; running: b
   if (!name) return null;
   return (
     <p className="mt-1 flex min-w-0 items-center gap-1.5 text-[13px] text-fg-2">
-      {running && <LoaderCircle className="h-3.5 w-3.5 shrink-0 animate-spin text-accent" aria-hidden />}
+      {running && <Mark kind="core" state="thinking" size={ACTIVITY_MARK_SIZE} />}
       <span className="truncate">{t("lastActivity", { name })}</span>
     </p>
   );

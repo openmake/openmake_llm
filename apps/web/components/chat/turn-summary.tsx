@@ -14,7 +14,7 @@ import { currentActivity, summarizeTurn, turnSummaryIcon, turnSummaryParts, type
 import type { ToolCallView } from "@/lib/tool-calls";
 import { ToolCallCards } from "./tool-call-cards";
 import { ThinkingTimeline } from "./thinking-timeline";
-import { ActivityLine, AnswerMark } from "./activity-line";
+import { ActivityLine, AnswerMark, type AnswerMarkState } from "./activity-line";
 
 const ICONS = { web: Globe, tool: Wrench, thought: Brain } as const;
 
@@ -114,6 +114,7 @@ export function AnswerHead({
   sources = 0,
   elapsedMs,
   contentStarted,
+  interrupted = false,
 }: {
   live: boolean;
   calls?: readonly ToolCallView[];
@@ -122,6 +123,8 @@ export function AnswerHead({
   sources?: number;
   elapsedMs?: number;
   contentStarted: boolean;
+  /** 멈추거나 오류로 끊긴 답 — 캐릭터는 완료가 아니라 쉼(idle) 표정 */
+  interrupted?: boolean;
 }) {
   const activeTool = useAppStore((s) => s.activeTool);
   const approvalPending = useAppStore((s) => s.pendingChatApprovals.length > 0);
@@ -149,7 +152,7 @@ export function AnswerHead({
     const summary = summarizeTurn({ toolCalls: calls, sources, reasoning: !!reasoning, elapsedMs: live ? undefined : elapsedMs });
     head = <TurnSummaryPill summary={summary} expandable={expandable} expanded={open} onToggle={toggle} controlsId={open ? detailsId : undefined} />;
   }
-  const markState = !live ? "done" : approvalPending ? "ask" : "thinking";
+  const markState: AnswerMarkState = live ? (approvalPending ? "ask" : "thinking") : interrupted ? "idle" : "done";
   return (
     <>
       <div className="mb-2 flex min-h-7 min-w-0 items-center gap-2.5">

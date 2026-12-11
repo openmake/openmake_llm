@@ -43,7 +43,7 @@ for (const pathname of ['/', '/settings']) {
     const v = await view(pathname);
     try {
       const doc = v.window.document;
-      const logo = doc.querySelector('aside a img[alt="OpenMake"]')!.closest('a')!;
+      const logo = doc.querySelector('aside a svg[role="img"][aria-label="OpenMake"]')!.closest('a')!;
       assert.equal(logo.getAttribute('href'), '/');
       assert.match(doc.querySelector('main')!.textContent!, /previous question/);
 

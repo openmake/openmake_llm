@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import { Search, SquarePen } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -21,6 +20,7 @@ import { SIDEBAR_APPROVALS_POLL_MS, SIDEBAR_RECENT_LIMIT } from "@/lib/constants
 import { cn } from "@/lib/utils";
 import { useEnabledWebAddons } from "@/addons/registry";
 import { conversationsQueryKey } from "@/lib/conversations-query";
+import { Mark } from "./brand/mark";
 import { ThemeToggle } from "./theme-toggle";
 import { ActivityStatus } from "./activity-status";
 import { AccountMenu } from "./sidebar/account-menu";
@@ -288,13 +288,7 @@ export function Sidebar({ size = "desktop" }: { size?: SidebarSize }) {
     >
       <div className="flex h-[52px] shrink-0 items-center pl-3.5 pr-2.5">
         <Link href="/" className={cn("flex items-center gap-2 rounded-md transition hover:opacity-80", FOCUS_RING)}>
-          <Image
-            src="/logo.svg"
-            alt="OpenMake"
-            width={24}
-            height={24}
-            className="h-6 w-6 rounded-md object-contain"
-          />
+          <Mark kind="core" state="idle" size={24} label="OpenMake" />
           <span className="font-display text-[15px] font-semibold tracking-tight text-fg">OpenMake</span>
         </Link>
       </div>

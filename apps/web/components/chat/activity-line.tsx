@@ -2,32 +2,41 @@
 
 /**
  * 답 머리의 활동 표시 — 생성 중엔 "지금 하는 일" 한 줄 + 경과 초(흐르는 빛은 생성 중에만), 쌓이던 도구 카드·"분석 중…" 점 3개를 대신한다.
- * 로고 자리는 AnswerMark 한 곳에 모았다 — 캐릭터(Mark)로 바꿀 때 여기만 고친다.
+ * 로고 자리는 AnswerMark 한 곳에 모았다 — 캐릭터(Mark ① 코어)의 표정이 턴 상태를 따른다.
  * 집계·문구 선택 규칙은 lib/turn-summary(순수 함수), 끝난 뒤의 요약 알약은 turn-summary.tsx.
  */
 import { useEffect, useState } from "react";
-import Image from "next/image";
 import { useTranslations } from "next-intl";
 import { ChevronDown } from "lucide-react";
+import { Mark } from "@/components/brand/mark";
 import { cn } from "@/lib/utils";
 import { elapsedSeconds, type Activity } from "@/lib/turn-summary";
 
 /** 경과 초를 다시 그리는 주기(ms) */
 const ELAPSED_TICK_MS = 1000;
 
-/** 답 머리 로고의 상태 — 캐릭터로 바꾸면 표정(생각 중·완료·되묻기)으로 쓴다 */
+/** 답 머리 캐릭터의 표정 — 생각 중(생성 중) · 되묻기(승인 대기) · 완료 · 쉼(끊긴 답) */
 export type AnswerMarkState = "thinking" | "done" | "idle" | "ask";
 
-/** 답 머리 로고 — 보이는 "OpenMake" 글자를 뺀 대신 대체 텍스트로 누가 답했는지 알린다 */
+/** 답 머리 캐릭터 크기(px) — 시안 v2 답 머리 26px */
+const ANSWER_MARK_SIZE = 26;
+
+/**
+ * 답 머리 캐릭터(시안 v2 Mark ① 코어) — 보이는 "OpenMake" 글자를 뺀 대신 이미지 이름으로 누가 답했는지 알린다.
+ * 반복 모션은 생성 중(thinking)에만 돈다. 이 자리에서 끝난 답은 완료 파동을 한 번만, 처음부터 끝나 있던 답(다시 연 대화)은
+ * 파동 없이 표정만 그린다 — 대화를 열 때마다 답 수만큼 파동이 터지지 않게.
+ */
 export function AnswerMark({ state }: { state: AnswerMarkState }) {
+  const [doneAtMount] = useState(state === "done");
   return (
-    <Image
-      src="/logo.svg"
-      alt="OpenMake"
-      width={26}
-      height={26}
-      data-state={state}
-      className="h-6.5 w-6.5 shrink-0 object-contain"
+    <Mark
+      kind="core"
+      state={state}
+      size={ANSWER_MARK_SIZE}
+      once
+      still={state === "done" && doneAtMount}
+      label="OpenMake"
+      className="shrink-0"
     />
   );
 }
