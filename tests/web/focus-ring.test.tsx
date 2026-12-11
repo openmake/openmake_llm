@@ -4,6 +4,8 @@
  *   가상 요소 링 · 테두리 강조 유틸리티, 글자 입력, 메뉴 항목, tabindex=-1 — 겹친 링이 생기지 않는다.
  * - 평범한 단추 · 링크 · 체크박스 · summary · tabindex=0 영역은 링을 받는다.
  * - Astryx 는 같은 2 + 2 를 외곽선으로 그린다: 틈 2px, 색은 --focus-ring 의 링 색과 같다(라이트 · 다크).
+ * - 링 · Astryx 외곽선은 바탕 토큰(--bg · --surface · --surface-2 · --surface-3 · --canvas) 위에서 WCAG 1.4.11 의
+ *   3:1 이상이다 — 반투명 색은 그 바탕에 겹친 색으로 잰다(브라우저처럼 sRGB 값으로 섞는다).
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -103,18 +105,116 @@ test('제 포커스 표시가 있는 앱 요소는 건너뛰고, 평범한 요�
   }
 });
 
+/** 줄 머리의 `selector {` 블록(같은 선택자가 여럿이면 합친다)의 사용자 정의 속성 */
+function vars(selector: string): Map<string, string> {
+  const out = new Map<string, string>();
+  const head = `\n${selector} {\n`;
+  let at = css.indexOf(head);
+  assert.ok(at >= 0, `${selector} 블록 없음`);
+  while (at >= 0) {
+    const open = at + head.length - 1;
+    const body = css.slice(open + 1, css.indexOf('\n}', open)).replace(/\/\*[\s\S]*?\*\//g, '');
+    for (const part of body.split(';')) {
+      const m = part.match(/^\s*(--[\w-]+)\s*:\s*([\s\S]+?)\s*$/);
+      if (m) out.set(m[1], m[2].replace(/\s+/g, ' '));
+    }
+    at = css.indexOf(head, open);
+  }
+  return out;
+}
+
+const ASTRYX = 'html[data-astryx-theme="neutral"]';
+/** 테마별 토큰 — 다크는 :root 위에 [data-theme="dark"] 를 덮는다(<html> 에 둘 다 걸린다) */
+const THEMES = {
+  라이트: { tokens: vars(':root'), astryx: vars(ASTRYX) },
+  다크: {
+    tokens: new Map([...vars(':root'), ...vars('[data-theme="dark"]')]),
+    astryx: new Map([...vars(ASTRYX), ...vars(`${ASTRYX}[data-theme="dark"]`)]),
+  },
+};
+/** 링이 놓일 수 있는 바탕 토큰 */
+const BACKGROUNDS = ['--bg', '--surface', '--surface-2', '--surface-3', '--canvas'];
+const MIN_NON_TEXT_CONTRAST = 3; // WCAG 1.4.11
+
+type Rgba = [number, number, number, number];
+
+/** `var(--x)` 를 그 테마의 토큰 값으로 끝까지 푼 뒤 색으로 읽는다(#rgb · #rrggbb · rgb() · rgba()) */
+function color(value: string, tokens: Map<string, string>): Rgba {
+  let v = value.trim();
+  for (let ref = v.match(/^var\((--[\w-]+)\)$/); ref; ref = v.match(/^var\((--[\w-]+)\)$/)) {
+    assert.ok(tokens.has(ref[1]), `${ref[1]} 토큰 없음`);
+    v = tokens.get(ref[1])!.trim();
+  }
+  const hex = v.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+  if (hex) {
+    const h = hex[1].length === 3 ? [...hex[1]].map((c) => c + c).join('') : hex[1];
+    return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)).concat(1) as Rgba;
+  }
+  const fn = v.match(/^rgba?\(([^)]*)\)$/);
+  assert.ok(fn, `색으로 읽을 수 없다: ${value} → ${v}`);
+  const [r, g, b, a = 1] = fn[1].split(/[\s,/]+/).filter(Boolean).map(Number);
+  return [r, g, b, a];
+}
+
+/** box-shadow 값의 층(괄호 안 쉼표는 나누지 않는다)과 각 층의 색 */
+function shadowColors(value: string): string[] {
+  const layers: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < value.length; i++) {
+    if (value[i] === '(') depth++;
+    else if (value[i] === ')') depth--;
+    else if (value[i] === ',' && depth === 0) {
+      layers.push(value.slice(start, i));
+      start = i + 1;
+    }
+  }
+  layers.push(value.slice(start));
+  return layers.map((layer) => layer.trim().replace(/^(?:-?[\d.]+(?:px)?\s+){4}/, ''));
+}
+
+/** 반투명 색을 불투명 바탕에 겹친 색(sRGB 값으로 섞는다 — 브라우저 합성과 같다) */
+const over = ([r, g, b, a]: Rgba, bg: Rgba): Rgba => [r * a + bg[0] * (1 - a), g * a + bg[1] * (1 - a), b * a + bg[2] * (1 - a), 1];
+const luminance = ([r, g, b]: Rgba) => {
+  const lin = (c: number) => ((c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+};
+const contrast = (x: Rgba, y: Rgba) => {
+  const [hi, lo] = [luminance(x), luminance(y)].sort((p, q) => q - p);
+  return (hi + 0.05) / (lo + 0.05);
+};
+
 test('Astryx 외곽선은 같은 2 + 2 — 틈 2px, 색은 --focus-ring 의 링 색(라이트 · 다크)', () => {
-  const block = (selector: string) => {
-    const at = css.indexOf(`\n${selector} {\n`);
-    assert.ok(at >= 0, `${selector} 블록 없음`);
-    return css.slice(at, css.indexOf('\n}', at));
+  assert.equal(THEMES.라이트.astryx.get('--focus-outline-offset'), '2px');
+  for (const [theme, { tokens, astryx }] of Object.entries(THEMES)) {
+    const ring = color(shadowColors(tokens.get('--focus-ring')!).at(-1)!, tokens);
+    assert.ok(astryx.has('--focus-outline-color'), `${theme}: --focus-outline-color 없음`);
+    assert.deepEqual(color(astryx.get('--focus-outline-color')!, tokens), ring, `${theme}: Astryx 외곽선 색 ≠ 링 색`);
+  }
+});
+
+test('포커스 링 · Astryx 외곽선은 바탕 토큰 위에서 3:1 이상이다(WCAG 1.4.11, 라이트 · 다크)', () => {
+  // 공식 확인 — 검정 / 흰색 21:1
+  assert.equal(contrast([0, 0, 0, 1], [255, 255, 255, 1]).toFixed(1), '21.0');
+  const short: string[] = [];
+  const check = (label: string, ratio: number) => {
+    if (ratio < MIN_NON_TEXT_CONTRAST) short.push(`${label} ${ratio.toFixed(2)}:1`);
   };
-  const ringColor = (selector: string) => block(selector).match(/--focus-ring:[^;]*4px (rgba\([^)]*\))/)?.[1];
-  const outline = (selector: string, name: string) => block(selector).match(new RegExp(`${name}:\\s*([^;]+);`))?.[1];
-  const light = ringColor(':root');
-  const darkColor = ringColor('[data-theme="dark"]');
-  assert.ok(light && darkColor);
-  assert.equal(outline('html[data-astryx-theme="neutral"]', '--focus-outline-offset'), '2px');
-  assert.equal(outline('html[data-astryx-theme="neutral"]', '--focus-outline-color'), light);
-  assert.equal(outline('html[data-astryx-theme="neutral"][data-theme="dark"]', '--focus-outline-color'), darkColor);
+  for (const [theme, { tokens, astryx }] of Object.entries(THEMES)) {
+    const layers = shadowColors(tokens.get('--focus-ring')!);
+    assert.equal(layers.length, 2, `${theme}: --focus-ring 은 틈 + 링 두 층`);
+    const gap = color(layers[0], tokens);
+    const ring = color(layers[1], tokens);
+    const outline = color(astryx.get('--focus-outline-color')!, tokens);
+    assert.equal(gap[3], 1, `${theme}: 틈은 불투명 바탕색`);
+    for (const name of BACKGROUNDS) {
+      const bg = color(tokens.get(name)!, tokens);
+      assert.equal(bg[3], 1, `${theme} ${name} 는 불투명`);
+      const ringOnBg = over(ring, bg);
+      check(`${theme} 링 / ${name}`, contrast(ringOnBg, bg)); // 링 바깥 — 바탕
+      check(`${theme} 링 / 틈(${name} 위)`, contrast(ringOnBg, gap)); // 링 안쪽 — 2px 틈
+      check(`${theme} Astryx 외곽선 / ${name}`, contrast(over(outline, bg), bg)); // 외곽선의 틈은 투명 — 양쪽 모두 바탕
+    }
+  }
+  assert.deepEqual(short, [], `3:1 미달: ${short.join(' · ')}`);
 });

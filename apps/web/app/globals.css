@@ -83,12 +83,12 @@ html[data-astryx-theme="neutral"] {
   --duration-slow: 700ms;
   --ease-standard: cubic-bezier(0.24, 1, 0.4, 1);
   --ease-exit: cubic-bezier(0.3, 0, 0.6, 0.6);
-  /* 키보드 포커스 링 — 시안 2 + 2(틈 2px + 링 2px, 색은 --focus-ring 과 같은 값). Astryx 는 외곽선으로 그린다(아래 전역 링 규칙은 Astryx 를 건너뛴다) */
+  /* 키보드 포커스 링 — 시안 2 + 2(틈 2px + 링 2px, 색은 --focus-ring 과 같은 불투명 강조색). Astryx 는 외곽선으로 그린다(아래 전역 링 규칙은 Astryx 를 건너뛴다).
+     <html> 에서 풀리므로 다크 짝 없이 다크 --accent 를 읽는다 */
   --focus-outline-offset: 2px;
-  --focus-outline-color: rgba(31, 79, 216, 0.55);
+  --focus-outline-color: var(--accent);
 }
 html[data-astryx-theme="neutral"][data-theme="dark"] {
-  --focus-outline-color: rgba(91, 132, 255, 0.7);
   --color-text-success: #5fd0a3;
   --color-text-warning: #eab366;
   --color-text-error: #ff8a80;
@@ -180,7 +180,9 @@ html[data-astryx-theme="neutral"][data-theme="dark"] {
   --sh-pop: 0 2px 6px rgba(20, 22, 26, 0.06), 0 18px 44px -12px rgba(20, 22, 26, 0.22),
     0 0 0 1px rgba(20, 22, 26, 0.07); /* 팝오버 · 팔레트 · 드로어 */
   --hl-top: inset 0 1px 0 rgba(255, 255, 255, 0.7); /* 버튼·카드 윗면 하이라이트(절제) */
-  --focus-ring: 0 0 0 2px var(--canvas), 0 0 0 4px rgba(31, 79, 216, 0.55); /* 포커스 링 2 + 2 */
+  /* 포커스 링 2 + 2 — 링은 불투명 강조색. 시안의 55% 강조색은 바탕 대비 2.4~2.6:1 로 WCAG 1.4.11(3:1) 미달이라 바꿨다
+     (바탕 토큰 위 최저 5.55:1 — tests/web/focus-ring.test.tsx 가 3:1 을 지킨다) */
+  --focus-ring: 0 0 0 2px var(--canvas), 0 0 0 4px var(--accent);
   --r-2xl: 24px; /* 입력창 · 채팅 카드 */
   --text-prose-size: 0.96875rem; /* 답 본문 15.5px */
   --text-prose-leading: 1.75;
@@ -258,7 +260,9 @@ html[data-astryx-theme="neutral"][data-theme="dark"] {
   --sh-pop: 0 0 0 1px rgba(255, 255, 255, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.05),
     0 24px 56px -12px rgba(0, 0, 0, 0.75);
   --hl-top: inset 0 1px 0 rgba(255, 255, 255, 0.05);
-  --focus-ring: 0 0 0 2px var(--canvas), 0 0 0 4px rgba(91, 132, 255, 0.7);
+  /* 라이트와 같은 글이지만 다시 선언해야 data-theme 를 하위 요소에 건 경우에도 다크 --canvas · --accent 로 풀린다
+     (시안의 70% 강조색은 --surface-3 위 2.94:1 — 불투명 강조색은 최저 4.53:1) */
+  --focus-ring: 0 0 0 2px var(--canvas), 0 0 0 4px var(--accent);
   --aurora-1: rgba(78, 163, 222, 0.22);
   --aurora-2: rgba(127, 176, 66, 0.16);
   --aurora-3: rgba(91, 132, 255, 0.16);
