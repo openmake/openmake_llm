@@ -219,8 +219,18 @@ jobs:
       # dev 푸시의 "Merged dev" 단계가 같은 기준(origin/main 과의 merge-base)으로 보므로, PR 의 머지 커밋(HEAD)으로 재면 머지 뒤 결과를 미리 안다.
       # pull_request 체크아웃 HEAD 는 refs/pull/N/merge 머지 커밋이라 github.sha 가 아니라 git rev-parse HEAD 를 쓴다.
       - name: "PR: changed-feature selection (related Jest tests must exist)"
+        id: feature-selection
         if: github.event_name == 'pull_request'
-        run: node scripts/ci/feature-checks.mjs --select-only "$(git rev-parse HEAD)"
+        run: |
+          selection=$(node scripts/ci/feature-checks.mjs --select-only "$(git rev-parse HEAD)")
+          printf '%s\n' "$selection"
+          jq -er '.selection.releasePr | booleans | "release_pr=\(.)"' <<< "$selection" >> "$GITHUB_OUTPUT"
+
+      - name: "PR: release-please runtime contract"
+        if: github.event_name == 'pull_request' && steps.feature-selection.outputs.release_pr == 'true'
+        run: |
+          npm ci --prefix scripts/pipeline/release-please --ignore-scripts --no-audit --no-fund
+          node --test scripts/pipeline/release-please/release-pr.contract.test.mjs
 
       # Only actual merged-dev push SHA; no entire Playwright suite.
       - name: "Merged dev: isolated basic app and changed-feature checks"
