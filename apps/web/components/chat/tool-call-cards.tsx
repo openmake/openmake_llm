@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
  * 도구 호출 카드 — 답변 한 번에 모델이 부른 도구를 순서대로 보여 준다(이름·상태·걸린 시간).
  * 펼치면 인자와 결과 앞부분이 보인다. 내용은 서버가 가리고 자른 요약이다(lib/tool-calls).
  */
-export function ToolCallCards({ calls }: { calls: ToolCallView[] }) {
+export function ToolCallCards({ calls }: { calls: readonly ToolCallView[] }) {
   const t = useTranslations("chat.toolCards");
   if (calls.length === 0) return null;
   return (

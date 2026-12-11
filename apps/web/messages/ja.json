@@ -81,6 +81,35 @@
       "yesterday": "昨日",
       "previous7Days": "過去7日間",
       "older": "それ以前"
+    },
+    "rowMenu": {
+      "label": "{title} のメニュー",
+      "rename": "名前を変更",
+      "renameLabel": "チャット名",
+      "renameFailed": "チャット名を変更できませんでした。",
+      "moveToFolder": "フォルダへ移動",
+      "noFolders": "フォルダがありません — フォルダの + で作成できます",
+      "currentFolder": "現在のフォルダ",
+      "removeFromFolder": "フォルダから外す",
+      "moveFailed": "チャットを移動できませんでした。",
+      "moved": "{folder} に移動しました",
+      "unfiled": "フォルダから外しました"
+    },
+    "folders": {
+      "heading": "フォルダ",
+      "create": "新しいフォルダ",
+      "namePlaceholder": "フォルダ名",
+      "createFailed": "フォルダを作成できませんでした。",
+      "empty": "フォルダはまだありません",
+      "emptyFolder": "このフォルダにチャットはありません",
+      "loading": "読み込み中…",
+      "loadFailed": "チャットを読み込めませんでした",
+      "more": "さらに{count}件"
+    },
+    "usage": {
+      "weekly": "今週の使用量",
+      "hourly": "この1時間の使用量",
+      "aria": "{label} {pct}% — 使用量を見る"
     }
   },
   "requestFailure": {
@@ -239,7 +268,8 @@
       "roleAdmin": "管理者",
       "roleMember": "メンバー"
     },
-    "saveFailed": "変更した設定を保存できませんでした。"
+    "saveFailed": "変更した設定を保存できませんでした。",
+    "usageLink": "使用量"
   },
   "apiAccess": {
     "title": "OpenMake API キー",
@@ -306,7 +336,7 @@
     "dropToAttach": "ここにファイルをドロップして添付",
     "modeHeading": "モード",
     "modeSelect": "モードを選択",
-    "toolsButton": "ツール",
+    "toolsButton": "モード",
     "toggleOff": "{label}をオフにする",
     "removeAttachment": "{name}を削除",
     "attachTruncated": "{name}（サイズ超過のため一部のみ添付）",
@@ -383,7 +413,15 @@
       "remove": "キューから外す",
       "add": "キューに追加",
       "full": "キューがいっぱいです(最大{max}件)"
-    }
+    },
+    "modeHint": {
+      "thinking": "回答する前に段階的に考えます",
+      "agent": "複数ステップの作業を任せます · 承認方法を選択",
+      "debate": "複数のモデルが意見を交わします",
+      "report": "多くの情報源を読んでレポートにまとめます"
+    },
+    "interceptHeading": "この会話を引き継ぐモード",
+    "modelChipLabel": "モデル: {model} — 既定のモデルを変更"
   },
   "chat": {
     "approvals": {
@@ -508,11 +546,24 @@
       "running": "{tool} を実行中"
     },
     "emptyState": {
-      "title": "何かお手伝いしましょうか？",
+      "title": "何から<grad>始めましょうか？</grad>",
       "description": "マルチモデルオーケストレーション · MCP ツール · ディープリサーチ · 自律エージェント。下に質問を入力するか、<slash>/</slash> でスキルを呼び出してください。",
       "languageHint": "どの言語で質問しても、同じ言語で回答します。",
-      "compareCta": "比較モードで始める",
-      "compareHint": "2つのモデルに同じ質問をして、回答を並べて比べてみましょう。"
+      "compareCta": "モデル比較",
+      "compareHint": "2つのモデルに同じ質問をして、回答を並べて比べてみましょう。",
+      "greeting": {
+        "morning": "おはようございます",
+        "afternoon": "こんにちは",
+        "evening": "こんばんは",
+        "night": "こんばんは"
+      },
+      "greetingNamed": "{greeting}、{name}さん",
+      "recent": {
+        "heading": "続きから",
+        "viewAll": "すべて表示",
+        "kind": "会話",
+        "meta": "会話 · {time}"
+      }
     },
     "structured": {
       "confidence": {
@@ -534,6 +585,24 @@
       "thinking": "思考中",
       "fallbackLabel": "思考プロセス",
       "done": "完了"
+    },
+    "activity": {
+      "searching": "ウェブを検索中",
+      "reading": "ページを読んでいます",
+      "thinking": "考え中",
+      "awaitingApproval": "承認を待っています",
+      "elapsed": "{seconds}秒",
+      "detailsRegion": "この回答の進行過程",
+      "retry": "再試行",
+      "errorTitle": "回答を最後まで受け取れませんでした。",
+      "keptPartial": "受け取った部分は残してあります。",
+      "summary": {
+        "searches": "検索 {count}回",
+        "pages": "{count}件のページを閲覧",
+        "tools": "ツール {count}回",
+        "thought": "思考済み",
+        "seconds": "{count}秒"
+      }
     },
     "steering": {
       "label": "タスクへの指示",
@@ -767,7 +836,15 @@
       "tagsLabel": "タグ",
       "tagsPlaceholder": "例: 仕事, リサーチ",
       "tagsHelp": "カンマで区切ります。小文字で保存され、最大 8 個です。",
-      "folderBadge": "フォルダー"
+      "folderBadge": "フォルダー",
+      "railFolders": "会話フォルダ"
+    },
+    "clearSearch": "検索語を消去",
+    "kind": {
+      "label": "種類",
+      "all": "すべて",
+      "chat": "会話",
+      "task": "エージェントタスク"
     }
   },
   "chatSocket": {
@@ -778,6 +855,7 @@
     "disconnected": "_(サーバーとの接続が切れました。再接続中です。しばらくして再送信してください。)_",
     "resumeNone": "_(再開できる応答がありません。完了していれば会話履歴に保存されています。)_",
     "streamSuperseded": "この応答は別のリクエストに置き換えられました。",
+    "streamStopped": "ここで停止しました。",
     "taskIdMissing": "タスク作成レスポンスに taskId がありません",
     "agentTaskStartFailed": "エージェントタスクを開始できませんでした: {message}",
     "debugRetained": "会話のエラー内容はデバッグのため約{hours}時間保管されます。"
@@ -1222,7 +1300,47 @@
     "chainSegment": "継続セグメント {index}/{count}",
     "chainRoot": "長時間実行（{count} セグメント）",
     "chainContinuedTag": "次のセグメントへ継続",
-    "chainBudget": "チェーン使用量 {usedMinutes}分 · {usedTokens} トークン · {segments}/{maxSegments} セグメント"
+    "chainBudget": "チェーン使用量 {usedMinutes}分 · {usedTokens} トークン · {segments}/{maxSegments} セグメント",
+    "page": {
+      "title": "エージェントタスク",
+      "breadcrumb": "パンくずリスト",
+      "backToList": "タスク一覧へ",
+      "statusTurn": "{status} · ターン {turn}",
+      "executorSandbox": "サーバーサンドボックス",
+      "planTitle": "計画",
+      "planCount": "{completed} / {total} 完了",
+      "logTitle": "実行記録",
+      "stepCount": "{count}件",
+      "planList": "計画のステップ",
+      "nodeStatus": {
+        "not_started": "未着手",
+        "in_progress": "進行中",
+        "completed": "完了",
+        "blocked": "ブロック中"
+      },
+      "doneWhen": "完了条件: {text}",
+      "stepLog": "実行記録 {count}件",
+      "unplannedLog": "計画外の実行記録 {count}件",
+      "lastActivity": "最新の動き · {name}",
+      "waitingApproval": "承認待ち",
+      "approvalTitle": "ツール実行の承認が必要です",
+      "approvalMore": "承認一覧で開く",
+      "outputsCount": "成果物 {count}",
+      "tabsLabel": "エージェントタスクの表示",
+      "tab": {
+        "tasks": "タスク",
+        "schedules": "予約",
+        "templates": "テンプレート",
+        "triggers": "トリガー"
+      },
+      "filterLabel": "状態で絞り込む",
+      "filter": {
+        "all": "すべて",
+        "active": "進行中",
+        "done": "終了"
+      },
+      "emptyFiltered": "この状態のタスクはありません。"
+    }
   },
   "customAgents": {
     "pageTitle": "カスタムエージェント",
@@ -1605,7 +1723,13 @@
       "activeUsers": "アクティブユーザー",
       "todayRequests": "本日のリクエスト",
       "systemStatus": "システム状態",
-      "viewSystem": "状態を表示"
+      "viewSystem": "状態を表示",
+      "activeSub": "アクティブ {count}人",
+      "ttftP95": "最初のトークン p95",
+      "secondsValue": "{value}秒",
+      "errorRate": "チャットのエラー率",
+      "windowDays": "直近 {days}日",
+      "belowTarget": "目標未達"
     },
     "col": {
       "id": "ID",
@@ -1623,6 +1747,13 @@
       "denied": "管理者権限が必要です",
       "deniedDescription": "このページは管理者アカウントのみ閲覧できます。",
       "home": "チャットに戻る"
+    },
+    "charts": {
+      "dailyMessages": "日別メッセージ",
+      "modelShare": "モデル別の応答",
+      "lastDays": "直近 {days}日",
+      "total": "合計 {count}",
+      "dailyAria": "直近 {days}日の日別メッセージ棒グラフ、合計 {total}"
     }
   },
   "adminAnalytics": {
@@ -2507,7 +2638,8 @@
     "itemMissing": "この項目は見つかりませんでした。",
     "noMatches": "検索条件に一致する項目がありません。",
     "pluginCatalog": "プラグインカタログ",
-    "createSkill": "スキルを作成"
+    "createSkill": "スキルを作成",
+    "description": "プラグイン・スキル・MCP サーバーをインストールして管理します。"
   },
   "extensions": {
     "title": "拡張機能の管理",
@@ -2662,7 +2794,8 @@
       "requiredHint": "組織が必須として配布しています — 削除できません",
       "defaultOnHint": "組織が自動でインストールしました — 削除すると再インストールされません",
       "removeLocked": "組織が必須として配布した拡張は削除できません"
-    }
+    },
+    "rowMenuAria": "{name} のその他の操作"
   },
   "install": {
     "title": "インストール",

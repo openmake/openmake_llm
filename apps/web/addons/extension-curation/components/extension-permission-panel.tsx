@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Loader2, ShieldAlert, ShieldCheck, ShieldQuestion } from "lucide-react";
 import type { ApiSuccess } from "@openmake/shared-types";
-import { Button } from "@/components/ui/primitives";
+import { Button, StatusBadge, type StatusTone } from "@/components/ui/primitives";
 import { ApiClient, ApiError } from "@/lib/api-client";
 import {
   approveErrorKey,
@@ -29,6 +29,14 @@ const ICONS: Record<Exclude<ExtensionPermissionKind, "unknown">, typeof ShieldCh
   reviewRequired: ShieldAlert,
 };
 
+/** 권한 상태 → 배지 색(상태 3 + 중립) */
+const PERMISSION_TONE: Record<ExtensionPermissionKind, StatusTone> = {
+  reviewed: "success",
+  legacy: "neutral",
+  reviewRequired: "warning",
+  unknown: "neutral",
+};
+
 /** 목록 행 머리의 권한 상태 배지 — 서버가 상태를 주지 않으면(구 API) 그리지 않는다 */
 export function ExtensionPermissionBadge({ ext }: { ext: PermissionExtension }) {
   const t = useTranslations("extensions.permissions");
@@ -36,13 +44,7 @@ export function ExtensionPermissionBadge({ ext }: { ext: PermissionExtension }) 
   const key = permissionBadgeKey(view.kind);
   if (!key) return null;
   return (
-    <span
-      data-testid="ext-permission-badge"
-      data-kind={view.kind}
-      className={`shrink-0 whitespace-nowrap text-xs ${permissionToneClass(view.kind)}`}
-    >
-      {t(key)}
-    </span>
+    <StatusBadge data-testid="ext-permission-badge" data-kind={view.kind} tone={PERMISSION_TONE[view.kind]} label={t(key)} />
   );
 }
 

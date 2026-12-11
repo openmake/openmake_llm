@@ -81,6 +81,35 @@
       "yesterday": "Yesterday",
       "previous7Days": "Previous 7 days",
       "older": "Older"
+    },
+    "rowMenu": {
+      "label": "Options for {title}",
+      "rename": "Rename",
+      "renameLabel": "Chat name",
+      "renameFailed": "Couldn't rename the chat.",
+      "moveToFolder": "Move to folder",
+      "noFolders": "No folders yet — create one with + under Folders",
+      "currentFolder": "Current folder",
+      "removeFromFolder": "Remove from folder",
+      "moveFailed": "Couldn't move the chat.",
+      "moved": "Moved to {folder}",
+      "unfiled": "Removed from folder"
+    },
+    "folders": {
+      "heading": "Folders",
+      "create": "New folder",
+      "namePlaceholder": "Folder name",
+      "createFailed": "Couldn't create the folder.",
+      "empty": "No folders yet",
+      "emptyFolder": "No chats in this folder",
+      "loading": "Loading…",
+      "loadFailed": "Couldn't load chats",
+      "more": "{count} more"
+    },
+    "usage": {
+      "weekly": "This week's usage",
+      "hourly": "This hour's usage",
+      "aria": "{label} {pct}% — open usage"
     }
   },
   "requestFailure": {
@@ -239,7 +268,8 @@
       "roleAdmin": "Admin",
       "roleMember": "Member"
     },
-    "saveFailed": "Could not save the changed settings."
+    "saveFailed": "Could not save the changed settings.",
+    "usageLink": "Usage"
   },
   "apiAccess": {
     "title": "OpenMake API keys",
@@ -306,7 +336,7 @@
     "dropToAttach": "Drop files here to attach",
     "modeHeading": "Modes",
     "modeSelect": "Select mode",
-    "toolsButton": "Tools",
+    "toolsButton": "Modes",
     "toggleOff": "Turn off {label}",
     "removeAttachment": "Remove {name}",
     "attachTruncated": "{name} (partially attached, length exceeded)",
@@ -383,7 +413,15 @@
       "remove": "Remove from queue",
       "add": "Add to queue",
       "full": "Queue is full (max {max})"
-    }
+    },
+    "modeHint": {
+      "thinking": "Thinks step by step before answering",
+      "agent": "Hand off multi-step work · choose how approvals work",
+      "debate": "Several models trade views",
+      "report": "Reads many sources and writes up a report"
+    },
+    "interceptHeading": "Modes that take over this chat",
+    "modelChipLabel": "Model: {model} — change default model"
   },
   "chat": {
     "approvals": {
@@ -508,11 +546,24 @@
       "running": "Running {tool}"
     },
     "emptyState": {
-      "title": "How can I help you?",
+      "title": "Where should we <grad>start?</grad>",
       "description": "Multi-model orchestration · MCP tools · deep research · autonomous agents. Type your question below, or press <slash>/</slash> to invoke a skill.",
       "languageHint": "Ask in any language — you'll get the answer in that language.",
-      "compareCta": "Start in compare mode",
-      "compareHint": "Ask two models the same question and compare their answers side by side."
+      "compareCta": "Compare models",
+      "compareHint": "Ask two models the same question and compare their answers side by side.",
+      "greeting": {
+        "morning": "Good morning",
+        "afternoon": "Good afternoon",
+        "evening": "Good evening",
+        "night": "Hello"
+      },
+      "greetingNamed": "{greeting}, {name}",
+      "recent": {
+        "heading": "Pick up where you left off",
+        "viewAll": "View all",
+        "kind": "Chat",
+        "meta": "Chat · {time}"
+      }
     },
     "structured": {
       "confidence": {
@@ -534,6 +585,24 @@
       "thinking": "Thinking",
       "fallbackLabel": "Thought process",
       "done": "Done"
+    },
+    "activity": {
+      "searching": "Searching the web",
+      "reading": "Reading pages",
+      "thinking": "Thinking",
+      "awaitingApproval": "Waiting for approval",
+      "elapsed": "{seconds}s",
+      "detailsRegion": "How this answer was made",
+      "retry": "Retry",
+      "errorTitle": "The answer didn't finish.",
+      "keptPartial": "What arrived so far is kept.",
+      "summary": {
+        "searches": "{count, plural, one {# search} other {# searches}}",
+        "pages": "{count, plural, one {Read # page} other {Read # pages}}",
+        "tools": "{count, plural, one {# tool call} other {# tool calls}}",
+        "thought": "Thought",
+        "seconds": "{count}s"
+      }
     },
     "steering": {
       "label": "Steer this task",
@@ -767,7 +836,15 @@
       "tagsLabel": "Tags",
       "tagsPlaceholder": "e.g. work, research",
       "tagsHelp": "Separate with commas. Saved in lowercase, up to 8.",
-      "folderBadge": "Folder"
+      "folderBadge": "Folder",
+      "railFolders": "Conversation folders"
+    },
+    "clearSearch": "Clear search",
+    "kind": {
+      "label": "Type",
+      "all": "All",
+      "chat": "Chats",
+      "task": "Agent tasks"
     }
   },
   "chatSocket": {
@@ -778,6 +855,7 @@
     "disconnected": "_(Disconnected from the server. Reconnecting — please try sending again shortly.)_",
     "resumeNone": "_(No response to resume. If it finished, it is saved in the conversation history.)_",
     "streamSuperseded": "This response was replaced by another request.",
+    "streamStopped": "Stopped here.",
     "taskIdMissing": "No taskId in the task creation response",
     "agentTaskStartFailed": "Failed to start the agent task: {message}",
     "debugRetained": "Error details are retained for about {hours, plural, one {# hour} other {# hours}} for debugging."
@@ -1222,7 +1300,47 @@
     "chainSegment": "Continued segment {index}/{count}",
     "chainRoot": "Long-running ({count} segments)",
     "chainContinuedTag": "Continued in next segment",
-    "chainBudget": "Chain usage {usedMinutes} min · {usedTokens} tokens · {segments}/{maxSegments} segments"
+    "chainBudget": "Chain usage {usedMinutes} min · {usedTokens} tokens · {segments}/{maxSegments} segments",
+    "page": {
+      "title": "Agent tasks",
+      "breadcrumb": "Breadcrumb",
+      "backToList": "Back to tasks",
+      "statusTurn": "{status} · Turn {turn}",
+      "executorSandbox": "Server sandbox",
+      "planTitle": "Plan",
+      "planCount": "{completed} / {total} done",
+      "logTitle": "Run log",
+      "stepCount": "{count}",
+      "planList": "Plan steps",
+      "nodeStatus": {
+        "not_started": "Not started",
+        "in_progress": "In progress",
+        "completed": "Done",
+        "blocked": "Blocked"
+      },
+      "doneWhen": "Done when: {text}",
+      "stepLog": "Run log ({count})",
+      "unplannedLog": "Outside the plan ({count})",
+      "lastActivity": "Latest · {name}",
+      "waitingApproval": "Waiting for approval",
+      "approvalTitle": "Tool run needs approval",
+      "approvalMore": "Open in Approvals",
+      "outputsCount": "Outputs {count}",
+      "tabsLabel": "Agent task views",
+      "tab": {
+        "tasks": "Tasks",
+        "schedules": "Schedules",
+        "templates": "Templates",
+        "triggers": "Triggers"
+      },
+      "filterLabel": "Filter by status",
+      "filter": {
+        "all": "All",
+        "active": "Active",
+        "done": "Finished"
+      },
+      "emptyFiltered": "No tasks with this status."
+    }
   },
   "customAgents": {
     "pageTitle": "Custom Agents",
@@ -1605,7 +1723,13 @@
       "activeUsers": "Active users",
       "todayRequests": "Today's Requests",
       "systemStatus": "System Status",
-      "viewSystem": "View status"
+      "viewSystem": "View status",
+      "activeSub": "{count} active",
+      "ttftP95": "First token p95",
+      "secondsValue": "{value}s",
+      "errorRate": "Chat error rate",
+      "windowDays": "Last {days} days",
+      "belowTarget": "Below target"
     },
     "col": {
       "id": "ID",
@@ -1623,6 +1747,13 @@
       "denied": "Admin access required",
       "deniedDescription": "Only administrator accounts can view this page.",
       "home": "Back to chat"
+    },
+    "charts": {
+      "dailyMessages": "Daily messages",
+      "modelShare": "Responses by model",
+      "lastDays": "Last {days} days",
+      "total": "Total {count}",
+      "dailyAria": "Bar chart of daily messages over the last {days} days, total {total}"
     }
   },
   "adminAnalytics": {
@@ -2507,7 +2638,8 @@
     "itemMissing": "This item could not be found.",
     "noMatches": "No items match your search.",
     "pluginCatalog": "Plugin catalogs",
-    "createSkill": "Create a skill"
+    "createSkill": "Create a skill",
+    "description": "Install and manage plugins, skills, and MCP servers."
   },
   "extensions": {
     "title": "Extensions",
@@ -2662,7 +2794,8 @@
       "requiredHint": "Required by your organization — cannot be removed",
       "defaultOnHint": "Installed automatically by your organization — it won't be reinstalled if you remove it",
       "removeLocked": "Extensions your organization requires cannot be removed"
-    }
+    },
+    "rowMenuAria": "More actions for {name}"
   },
   "install": {
     "title": "Install",

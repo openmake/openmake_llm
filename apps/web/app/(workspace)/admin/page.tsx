@@ -4,26 +4,27 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { Shield, ArrowRight, Pencil, Trash2, Plus, X, Loader2 } from "lucide-react";
+import { Table, type TableColumn } from "@astryxdesign/core/Table";
 import {
   PageHeader,
   PageBody,
-  StatCard,
   Card,
   CardHeader,
   CardTitle,
   CardContent,
-  Badge,
   Button,
-  Table,
-  Th,
-  Td,
+  StatusBadge,
+  StatusDot,
+  type StatusTone,
   useFocusTrap,
 } from "@/components/ui/primitives";
+import { cn } from "@/lib/utils";
 import { ApiClient } from "@/lib/api-client";
 import { AdminTabs } from "@/components/hub-tabs";
 import { useEnabledWebAddons } from "@/addons/registry";
 
-interface AdminUser {
+/* type 별칭 — Astryx Table 의 행 타입(Record<string, unknown>)에 맞는다 */
+type AdminUser = {
   id: string;
   email: string;
   name?: string;
@@ -31,24 +32,112 @@ interface AdminUser {
   is_active: boolean;
   created_at: string;
   last_login?: string | null;
-}
+};
 
-interface GuardianPending {
+type GuardianPending = {
   id: string;
   email: string;
   created_at: string;
-}
+};
+
+/* ── 대시보드가 읽는 기존 지표 API(관리자 전용) ── */
+/** GET /api/metrics/slo — SLO 평가(채팅 가용성·첫 토큰 p95 …). 표본이 모자라면 state='insufficient' */
+type SloEvaluation = {
+  sloId: string;
+  windowHours: number;
+  sliValue: number | null;
+  state: "ok" | "warning" | "critical" | "insufficient";
+  detail?: { p95Ms?: number | null };
+};
+/** GET /api/metrics/analytics/daily-conversations — 서버 날짜별 메시지 수(메시지가 없는 날은 행이 없다) */
+type DailyRow = { date: string; messages: number };
+/** GET /api/metrics/analytics/model-usage — 모델별 assistant 응답 수 */
+type ModelRow = { model: string; count: number };
+
+/** 차트가 보는 기간(일) — 관리자 분석 화면의 2주 보기와 같은 창 */
+const DASHBOARD_DAYS = 14;
+/** 모델 비중은 상위 몇 개까지 */
+const MODEL_SHARE_TOP = 5;
+const SLO_TTFT = "chat_ttft_p95";
+const SLO_AVAILABILITY = "chat_availability";
 
 const ROLE_LABEL_KEY: Record<string, string> = {
   admin: "roles.admin",
   user: "roles.user",
   guest: "roles.guest",
 };
-const ROLE_TONE: Record<string, "danger" | "success" | "neutral"> = {
-  admin: "danger",
-  user: "success",
-  guest: "neutral",
+const ROLE_TONE: Record<string, StatusTone> = {
+  admin: "accent",
+  user: "neutral",
+  guest: "outline",
 };
+
+/* ── 숫자 카드(시안 .x-kpi) — 추세는 응답에 기간 비교가 있을 때만 붙는다(지금 API 에는 없다) ── */
+function KpiCard({
+  label,
+  value,
+  sub,
+  worse = false,
+  href,
+}: {
+  label: string;
+  value: string;
+  sub?: string;
+  /** 목표를 밑도는 지표 — 값만 빨강으로 */
+  worse?: boolean;
+  href?: string;
+}) {
+  const body = (
+    <Card className={cn("grid h-full gap-1.5 px-[18px] py-4", href && "transition hover:border-border-strong hover:shadow-2")}>
+      <p className="text-[13px] text-muted">{label}</p>
+      <p className={cn("font-display text-[26px] font-semibold leading-[1.1] tracking-[-0.025em] tabular-nums", worse ? "text-danger" : "text-fg")}>
+        {value}
+      </p>
+      {sub && <p className={cn("text-xs", worse ? "text-danger" : "text-muted")}>{sub}</p>}
+    </Card>
+  );
+  return href ? (
+    <Link href={href} className="rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">{body}</Link>
+  ) : body;
+}
+
+/** 일별 막대(라이브러리 없이 SVG) — 마지막 막대만 진하게. 축 글자는 SVG 밖(늘어나지 않게) */
+function DailyBars({ rows, label }: { rows: DailyRow[]; label: string }) {
+  const W = 640;
+  const H = 160;
+  const max = Math.max(1, ...rows.map((r) => r.messages));
+  const bw = W / rows.length;
+  return (
+    <div>
+      <div className="relative">
+        <span className="absolute left-0 top-0 font-mono text-[11px] text-muted">{max.toLocaleString()}</span>
+        <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={label} className="block h-40 w-full">
+          {[0, 0.5, 1].map((f) => (
+            <line key={f} x1={0} x2={W} y1={H - 1 - f * (H - 16)} y2={H - 1 - f * (H - 16)} className="stroke-border" strokeDasharray={f ? "2 4" : undefined} vectorEffect="non-scaling-stroke" />
+          ))}
+          {rows.map((r, i) => {
+            const h = (r.messages / max) * (H - 16);
+            return (
+              <rect
+                key={r.date}
+                x={i * bw + bw * 0.2}
+                y={H - 1 - h}
+                width={bw * 0.6}
+                height={h}
+                rx={3}
+                className={i === rows.length - 1 ? "fill-accent" : "fill-accent/35"}
+              />
+            );
+          })}
+        </svg>
+      </div>
+      <div className="mt-1.5 flex justify-between font-mono text-[11px] text-muted">
+        <span>{rows[0].date.slice(5)}</span>
+        <span>{rows[rows.length - 1].date.slice(5)}</span>
+      </div>
+    </div>
+  );
+}
 
 function fmtDate(s?: string | null) {
   if (!s) return "-";
@@ -71,7 +160,7 @@ function Modal({ onClose, children }: { onClose: () => void; children: React.Rea
       <div ref={trapRef} role="dialog" aria-modal="true" tabIndex={-1} className="relative mx-4 w-full max-w-md rounded-lg bg-surface p-6 shadow-xl outline-none">
         <button
           onClick={onClose}
-          className="absolute right-4 top-4 text-faint hover:text-fg"
+          className="absolute right-4 top-4 text-muted hover:text-fg"
           aria-label={t("close")}
         >
           <X className="h-4 w-4" />
@@ -279,6 +368,9 @@ export default function AdminPage() {
   // 실데이터만 표시 — API 응답 전/실패 시 가짜 값을 실적처럼 보여주지 않는다.
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [stats, setStats] = useState<Record<"total" | "active" | "today", number | null>>({ total: null, active: null, today: null });
+  const [slo, setSlo] = useState<SloEvaluation[]>([]);
+  const [daily, setDaily] = useState<DailyRow[]>([]);
+  const [models, setModels] = useState<ModelRow[]>([]);
   const [guardianPending, setGuardianPending] = useState<GuardianPending[]>([]);
   const [approvingIds, setApprovingIds] = useState<Set<string>>(new Set());
 
@@ -327,10 +419,13 @@ export default function AdminPage() {
     let alive = true;
     (async () => {
       try {
-        const [u, us, st] = await Promise.allSettled([
+        const [u, us, st, sl, dc, mu] = await Promise.allSettled([
           ApiClient.get<{ data?: { users?: AdminUser[] }; users?: AdminUser[] }>("/api/admin/users?limit=8"),
           ApiClient.get<{ data?: Record<string, number>; totalUsers?: number }>("/api/admin/users/stats"),
           ApiClient.get<{ data?: { today_queries?: number }; today_queries?: number }>("/api/admin/stats"),
+          ApiClient.get<{ data?: { evaluations?: SloEvaluation[] } }>("/api/metrics/slo"),
+          ApiClient.get<{ data?: { daily?: DailyRow[] } }>(`/api/metrics/analytics/daily-conversations?days=${DASHBOARD_DAYS}`),
+          ApiClient.get<{ data?: { models?: ModelRow[] } }>(`/api/metrics/analytics/model-usage?days=${DASHBOARD_DAYS}`),
         ]);
         if (!alive) return;
         if (u.status === "fulfilled") {
@@ -349,6 +444,14 @@ export default function AdminPage() {
           const p = st.value.data ?? (st.value as { today_queries?: number });
           if (p.today_queries != null) setStats((s) => ({ ...s, today: p.today_queries! }));
         }
+        // 지표는 응답에 값이 있는 것만 그린다 — 실패·빈 응답이면 그 카드·차트를 빼고 가짜 값으로 채우지 않는다
+        if (sl.status === "fulfilled" && Array.isArray(sl.value.data?.evaluations)) setSlo(sl.value.data!.evaluations!);
+        if (dc.status === "fulfilled" && Array.isArray(dc.value.data?.daily)) {
+          setDaily(dc.value.data!.daily!.map((r) => ({ date: String(r.date), messages: Number(r.messages) })).filter((r) => Number.isFinite(r.messages)));
+        }
+        if (mu.status === "fulfilled" && Array.isArray(mu.value.data?.models)) {
+          setModels(mu.value.data!.models!.map((r) => ({ model: String(r.model), count: Number(r.count) })).filter((r) => r.count > 0));
+        }
       } catch {
         /* 목업 유지 */
       }
@@ -359,6 +462,81 @@ export default function AdminPage() {
     };
   }, []);
 
+  /* SLO — 표본이 충분하고 값이 있을 때만 카드로 */
+  const sloOf = (id: string) => slo.find((e) => e.sloId === id && e.state !== "insufficient");
+  const ttft = sloOf(SLO_TTFT);
+  const ttftMs = ttft?.detail?.p95Ms;
+  const availability = sloOf(SLO_AVAILABILITY);
+  const errorRate = availability?.sliValue != null ? 1 - availability.sliValue : null;
+  const days = (e: SloEvaluation) => Math.max(1, Math.round(e.windowHours / 24));
+  const dailyTotal = daily.reduce((sum, r) => sum + r.messages, 0);
+  const modelTotal = models.reduce((sum, r) => sum + r.count, 0);
+  const topModels = [...models].sort((a, b) => b.count - a.count).slice(0, MODEL_SHARE_TOP);
+
+  const userColumns: TableColumn<AdminUser>[] = [
+    {
+      key: "email",
+      header: t("col.email"),
+      renderCell: (u) => (
+        <span className="block min-w-0">
+          <span className="block truncate text-fg">{u.email}</span>
+          <span className="block font-mono text-xs text-muted">#{u.id}</span>
+        </span>
+      ),
+    },
+    {
+      key: "role",
+      header: t("col.role"),
+      renderCell: (u) => <StatusBadge tone={ROLE_TONE[u.role] ?? "neutral"} label={ROLE_LABEL_KEY[u.role] ? t(ROLE_LABEL_KEY[u.role]) : u.role} />,
+    },
+    {
+      key: "is_active",
+      header: t("col.status"),
+      renderCell: (u) => (
+        <span className="inline-flex items-center gap-1.5 text-sm text-fg-2">
+          <StatusDot tone={u.is_active ? "success" : "danger"} />
+          {u.is_active ? t("active") : t("inactive")}
+        </span>
+      ),
+    },
+    { key: "created_at", header: t("col.joinedAt"), renderCell: (u) => <span className="font-mono text-[13px] tabular-nums">{fmtDate(u.created_at)}</span> },
+    {
+      key: "last_login",
+      header: t("col.lastLogin"),
+      renderCell: (u) => <span className="font-mono text-[13px] tabular-nums text-muted">{u.last_login ? fmtDate(u.last_login) : "-"}</span>,
+    },
+    {
+      key: "actions",
+      header: <span className="sr-only">{t("col.actions")}</span>,
+      align: "end",
+      renderCell: (u) => (
+        <div className="flex items-center justify-end gap-1">
+          <Button variant="ghost" size="icon" onClick={() => setEditUser(u)} aria-label={t("col.edit")}>
+            <Pencil className="h-3.5 w-3.5" />
+          </Button>
+          <Button variant="ghost" size="icon" onClick={() => setDeleteUser(u)} aria-label={t("col.delete")} className="text-danger hover:text-danger">
+            <Trash2 className="h-3.5 w-3.5" />
+          </Button>
+        </div>
+      ),
+    },
+  ];
+  const guardianColumns: TableColumn<GuardianPending>[] = [
+    { key: "email", header: t("col.email"), renderCell: (u) => <span className="text-fg">{u.email}</span> },
+    { key: "created_at", header: t("col.joinedAt"), renderCell: (u) => <span className="font-mono text-[13px] text-muted">{fmtDate(u.created_at)}</span> },
+    {
+      key: "actions",
+      header: t("col.actions"),
+      align: "end",
+      renderCell: (u) => (
+        <Button size="sm" disabled={approvingIds.has(u.id)} onClick={() => approveGuardian(u.id)}>
+          {approvingIds.has(u.id) && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+          {t("approve")}
+        </Button>
+      ),
+    },
+  ];
+
   return (
     <>
       <PageHeader
@@ -366,9 +544,7 @@ export default function AdminPage() {
         description={t("description")}
         actions={
           <div className="flex items-center gap-2">
-            <Badge tone="danger">
-              <Shield className="h-3.5 w-3.5" /> {t("adminOnly")}
-            </Badge>
+            <StatusBadge tone="danger" icon={<Shield className="h-3 w-3" />} label={t("adminOnly")} />
             <Button size="sm" onClick={() => setShowCreate(true)}>
               <Plus className="h-4 w-4" />
               {t("addUser")}
@@ -379,19 +555,80 @@ export default function AdminPage() {
       <AdminTabs />
 
       <PageBody>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <StatCard label={t("stats.totalUsers")} value={stats.total?.toLocaleString() ?? "—"} />
-          <StatCard label={t("stats.activeUsers")} value={stats.active?.toLocaleString() ?? "—"} />
-          <StatCard label={t("stats.todayRequests")} value={stats.today?.toLocaleString() ?? "—"} />
-          <Link href="/admin/metrics" className="rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">
-            <StatCard label={t("stats.systemStatus")} value={t("stats.viewSystem")} />
-          </Link>
+        <div data-testid="admin-kpis" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <KpiCard
+            label={t("stats.totalUsers")}
+            value={stats.total?.toLocaleString() ?? "—"}
+            sub={stats.active != null ? t("stats.activeSub", { count: stats.active.toLocaleString() }) : undefined}
+          />
+          <KpiCard label={t("stats.todayRequests")} value={stats.today?.toLocaleString() ?? "—"} />
+          {ttft && ttftMs != null && (
+            <KpiCard
+              label={t("stats.ttftP95")}
+              value={t("stats.secondsValue", { value: (ttftMs / 1000).toFixed(1) })}
+              sub={ttft.state === "critical" ? t("stats.belowTarget") : t("stats.windowDays", { days: days(ttft) })}
+              worse={ttft.state === "critical"}
+              href="/admin/slo"
+            />
+          )}
+          {availability && errorRate != null && (
+            <KpiCard
+              label={t("stats.errorRate")}
+              value={`${(errorRate * 100).toFixed(errorRate < 0.01 ? 2 : 1)}%`}
+              sub={availability.state === "critical" ? t("stats.belowTarget") : t("stats.windowDays", { days: days(availability) })}
+              worse={availability.state === "critical"}
+              href="/admin/slo"
+            />
+          )}
+          {/* SLO 카드가 다 없으면 상태 화면으로 가는 카드로 자리를 채운다 */}
+          {!(ttft && ttftMs != null) && !(availability && errorRate != null) && (
+            <KpiCard label={t("stats.systemStatus")} value={t("stats.viewSystem")} href="/admin/metrics" />
+          )}
         </div>
+
+        {(daily.length > 0 || topModels.length > 0) && (
+          <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-[1.6fr_1fr]">
+            {daily.length > 0 && (
+              <Card data-testid="admin-daily-chart" className="grid gap-3 px-[18px] py-4">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-sm font-semibold text-fg">{t("charts.dailyMessages")}</h2>
+                  <span className="text-xs text-muted">{t("charts.lastDays", { days: DASHBOARD_DAYS })}</span>
+                  <span className="ml-auto font-mono text-xs tabular-nums text-muted">{t("charts.total", { count: dailyTotal.toLocaleString() })}</span>
+                </div>
+                <DailyBars rows={daily} label={t("charts.dailyAria", { days: DASHBOARD_DAYS, total: dailyTotal.toLocaleString() })} />
+              </Card>
+            )}
+            {topModels.length > 0 && (
+              <Card data-testid="admin-model-share" className="grid content-start gap-3 px-[18px] py-4">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-sm font-semibold text-fg">{t("charts.modelShare")}</h2>
+                  <span className="text-xs text-muted">{t("charts.lastDays", { days: DASHBOARD_DAYS })}</span>
+                </div>
+                <ul className="grid gap-2.5">
+                  {topModels.map((m) => {
+                    const pct = Math.round((m.count / modelTotal) * 100);
+                    return (
+                      <li key={m.model} className="grid gap-1">
+                        <div className="flex items-center gap-2 text-[13px]">
+                          <span className="min-w-0 flex-1 truncate font-mono text-fg-2">{m.model}</span>
+                          <span className="font-mono tabular-nums text-muted">{pct}%</span>
+                        </div>
+                        <div className="h-1.5 overflow-hidden rounded-pill bg-surface-2">
+                          <div className="h-full rounded-pill bg-accent" style={{ width: `${pct}%` }} />
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </Card>
+            )}
+          </div>
+        )}
 
         {quickLinks.length > 0 && (
           <>
             <h2 className="mt-8 mb-3 text-sm font-semibold text-fg-2">{t("quickLinksHeading")}</h2>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {quickLinks.map((q) => (
                 <Link key={q.href} href={q.href} className="group">
                   <Card className="h-full p-5 transition hover:border-border-strong hover:shadow-2">
@@ -399,7 +636,7 @@ export default function AdminPage() {
                       <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-accent-soft text-accent">
                         <q.Icon className="h-5 w-5" />
                       </span>
-                      <ArrowRight className="h-4 w-4 text-faint transition group-hover:translate-x-0.5 group-hover:text-accent" aria-hidden="true" />
+                      <ArrowRight className="h-4 w-4 text-muted transition group-hover:translate-x-0.5 group-hover:text-accent" aria-hidden="true" />
                     </div>
                     <p className="mt-4 text-sm font-semibold text-fg">{tRoot(q.titleKey)}</p>
                     <p className="mt-1 text-xs text-muted">{tRoot(q.descKey)}</p>
@@ -416,63 +653,11 @@ export default function AdminPage() {
             {/* "전체 보기"는 자기 페이지를 가리키던 링크라 제거(전용 사용자 목록 페이지가 없다) */}
           </CardHeader>
           <CardContent className="p-0">
-            <Table>
-              <thead>
-                <tr>
-                  <Th>{t("col.id")}</Th>
-                  <Th>{t("col.email")}</Th>
-                  <Th>{t("col.role")}</Th>
-                  <Th>{t("col.status")}</Th>
-                  <Th>{t("col.joinedAt")}</Th>
-                  <Th>{t("col.lastLogin")}</Th>
-                  <Th>{t("col.actions")}</Th>
-                </tr>
-              </thead>
-              <tbody>
-                {users.length === 0 && (
-                  <tr>
-                    <Td className="py-8 text-center text-muted" colSpan={7}>
-                      {t("empty")}
-                    </Td>
-                  </tr>
-                )}
-                {users.map((u) => (
-                  <tr key={u.id}>
-                    <Td className="font-mono text-xs text-muted">{u.id}</Td>
-                    <Td className="text-fg">{u.email}</Td>
-                    <Td>
-                      <Badge tone={ROLE_TONE[u.role] ?? "neutral"}>{ROLE_LABEL_KEY[u.role] ? t(ROLE_LABEL_KEY[u.role]) : u.role}</Badge>
-                    </Td>
-                    <Td>
-                      <Badge tone={u.is_active ? "success" : "danger"}>{u.is_active ? t("active") : t("inactive")}</Badge>
-                    </Td>
-                    <Td>{fmtDate(u.created_at)}</Td>
-                    <Td className="text-muted">{u.last_login ? fmtDate(u.last_login) : "-"}</Td>
-                    <Td>
-                      <div className="flex items-center gap-1">
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => setEditUser(u)}
-                          aria-label={t("col.edit")}
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => setDeleteUser(u)}
-                          aria-label={t("col.delete")}
-                          className="text-danger hover:text-danger"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
-                      </div>
-                    </Td>
-                  </tr>
-                ))}
-              </tbody>
-            </Table>
+            {users.length === 0 ? (
+              <p className="px-5 py-8 text-center text-sm text-muted">{t("empty")}</p>
+            ) : (
+              <Table<AdminUser> data={users} columns={userColumns} idKey="id" hasHover dividers="rows" density="balanced" />
+            )}
           </CardContent>
         </Card>
 
@@ -483,35 +668,7 @@ export default function AdminPage() {
               <CardTitle>{t("guardianPending")}</CardTitle>
             </CardHeader>
             <CardContent className="p-0">
-              <Table>
-                <thead>
-                  <tr>
-                    <Th>{t("col.email")}</Th>
-                    <Th>{t("col.joinedAt")}</Th>
-                    <Th>{t("col.actions")}</Th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {guardianPending.map((u) => (
-                    <tr key={u.id}>
-                      <Td className="text-fg">{u.email}</Td>
-                      <Td className="text-muted">{fmtDate(u.created_at)}</Td>
-                      <Td>
-                        <Button
-                          size="sm"
-                          disabled={approvingIds.has(u.id)}
-                          onClick={() => approveGuardian(u.id)}
-                        >
-                          {approvingIds.has(u.id) && (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          )}
-                          {t("approve")}
-                        </Button>
-                      </Td>
-                    </tr>
-                  ))}
-                </tbody>
-              </Table>
+              <Table<GuardianPending> data={guardianPending} columns={guardianColumns} idKey="id" dividers="rows" density="balanced" />
             </CardContent>
           </Card>
         )}

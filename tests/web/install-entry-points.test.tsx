@@ -53,6 +53,24 @@ const inRow = (v: View, row: string, label: string) => {
   const li = [...v.window.document.querySelectorAll('li')].find((el) => el.textContent?.includes(row))!;
   return [...li.querySelectorAll('button')].find((b) => b.textContent?.trim() === label || b.getAttribute('aria-label') === label)!;
 };
+/**
+ * 목록 한 줄의 ⋯ 메뉴 항목 — 그 줄의 메뉴를 열어 찾는다. 누를 항목이면 메뉴를 열어 둔 채 돌려주고,
+ * 있는지만 볼 때(peek)와 없을 때는 메뉴를 닫는다.
+ */
+const inRowMenu = async (v: View, row: string, label: string, { peek = false } = {}) => {
+  const doc = v.window.document;
+  const li = [...doc.querySelectorAll('li')].find((el) => el.textContent?.includes(row))!;
+  const more = li.querySelector<HTMLButtonElement>(`button[aria-label="${ko.extensions.rowMenuAria.replace('{name}', row)}"]`)!;
+  await v.click(more);
+  const menu = doc.getElementById(more.getAttribute('aria-controls')!)!;
+  // 항목 글 = 이름(+ 설명) — 이름으로 찾는다
+  const item = [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent?.trim().startsWith(label));
+  if (!item || peek) {
+    await v.press(doc.activeElement ?? more, 'Escape');
+    if (more.getAttribute('aria-expanded') === 'true') await v.click(more);
+  }
+  return item;
+};
 /** 목록 한 줄의 글 */
 const rowText = (v: View, row: string) => [...v.window.document.querySelectorAll('li')].find((el) => el.textContent?.includes(row))!.textContent!;
 const installByAddress = async (v: View) => {
@@ -147,7 +165,7 @@ test('확장 워크스페이스: 업데이트와 구성요소 고르기는 설�
     [`POST ${PLANS}/${PLAN_ID}/apply`]: () => { applied = true; return ok({ plan: appliedPlan([]) }); },
   });
   try {
-    await v.click(inRow(v, 'kit', ko.extensions.update.checkAria));
+    await v.click((await inRowMenu(v, 'kit', ko.extensions.update.checkAria))!);
     await v.click(inRow(v, 'kit', ko.extensions.update.apply));
     assert.deepEqual(bodies(v), [{ extensionId: 'e1' }]);
     await v.click(inDialog(v, m.apply.install));
@@ -284,12 +302,41 @@ test('확장 워크스페이스: 공개할 수 없는 원본에는 공유 버튼
     ...extensionRoutes, [`GET ${EXT}`]: () => ok({ extensions }), [`PATCH ${EXT}/git/visibility`]: () => fail(400, 'BAD_REQUEST', 'x'),
   });
   try {
-    const share = (name: string) => inRow(v, name, ko.extensions.share.toggleAria);
-    assert.deepEqual(extensions.map((e) => share(e.name) !== undefined), [true, false, false, true, false]);
-    assert.equal(inRow(v, 'uploaded-kit', ko.extensions.update.checkAria), undefined, '올린 파일은 다시 읽을 수 없다');
-    assert.ok(inRow(v, 'git-kit', ko.extensions.update.checkAria));
-    await v.click(share('git-kit'));
+    const share = (name: string, peek = true) => inRowMenu(v, name, ko.extensions.share.toggleAria, { peek });
+    const shared: boolean[] = [];
+    for (const e of extensions) shared.push((await share(e.name)) !== undefined);
+    assert.deepEqual(shared, [true, false, false, true, false]);
+    assert.equal(await inRowMenu(v, 'uploaded-kit', ko.extensions.update.checkAria, { peek: true }), undefined, '올린 파일은 다시 읽을 수 없다');
+    assert.ok(await inRowMenu(v, 'git-kit', ko.extensions.update.checkAria, { peek: true }));
+    await v.click((await share('git-kit', false))!);
     assert.equal(v.window.document.querySelector('[role="alert"]')!.textContent, ko.extensions.share.failed);
+  } finally { await v.cleanup(); }
+});
+
+test('확장 워크스페이스: 줄마다 상태 배지는 하나, 동작은 ⋯ 메뉴 — 조직이 필수로 배포한 확장은 제거 항목이 막혀 있다', async () => {
+  const locked = { ...ext, id: 'req', name: 'required-kit', org_deployment: { mode: 'required', removable: false } };
+  const v = await mount(<Providers path="/extensions?type=plugin" />, {
+    ...extensionRoutes,
+    [`GET ${EXT}`]: () => ok({ extensions: [locked] }),
+    [`POST ${EXT}/req/update-check`]: () => ok({ updateAvailable: true, latestVersion: '2.0.0' }),
+  });
+  try {
+    const row = () => [...v.window.document.querySelectorAll('li')].find((el) => el.textContent?.includes('required-kit'))!;
+    // 배지는 Instrument 색 계열(강조 1 + 상태 3)만 — 필수 배포는 주의 색
+    assert.deepEqual([...row().querySelectorAll('[data-tone]')].map((b) => [b.textContent, b.getAttribute('data-tone')]), [[ko.extensions.deployment.required, 'warning']]);
+    // 메뉴의 버튼만 보이고 확인·공유·제거 버튼은 줄에 없다
+    assert.deepEqual([...row().querySelectorAll('button')].map((b) => b.getAttribute('aria-label')).filter(Boolean), [ko.extensions.rowMenuAria.replace('{name}', 'required-kit')]);
+    const remove = (await inRowMenu(v, 'required-kit', ko.extensions.removeAria))!;
+    assert.ok(remove.textContent?.includes(ko.extensions.deployment.removeLocked), '왜 지울 수 없는지 적는다');
+    assert.ok(remove.getAttribute('aria-disabled') === 'true' || remove.hasAttribute('disabled'), '제거는 막혀 있다');
+    await v.press(v.window.document.activeElement!, 'Escape');
+
+    await v.click((await inRowMenu(v, 'required-kit', ko.extensions.update.checkAria))!);
+    await v.until(() => row().textContent!.includes(ko.extensions.update.available.replace('{version}', '2.0.0')), '업데이트 확인 결과');
+    const tones = [...row().querySelectorAll('[data-tone]')].map((b) => b.getAttribute('data-tone'));
+    assert.deepEqual(tones, ['warning', 'accent'], '업데이트 상태 배지는 한 줄에 하나');
+    assert.ok(inRow(v, 'required-kit', ko.extensions.update.apply), '업데이트는 그 줄에서 바로 연다');
+    assert.deepEqual(v.intlErrors, []);
   } finally { await v.cleanup(); }
 });
 

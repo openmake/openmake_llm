@@ -18,6 +18,7 @@ import HistoryPage from '../../apps/web/app/(workspace)/history/page';
 import { useAppStore } from '../../apps/web/lib/store';
 import ko from '../../apps/web/messages/ko.json';
 import { fail, mount, ok, type Routes, type View } from './install-harness';
+import { chooseRowMenuItem } from './sidebar-test-helpers';
 
 const NOW = new Date().toISOString();
 const SAVED = { id: 'saved', title: '방금 답한 대화', updatedAt: NOW, createdAt: NOW, messageCount: 2 };
@@ -63,13 +64,8 @@ async function sidebarView(routes: Routes) {
   );
 }
 
-/** 사이드바에서 그 대화의 삭제 버튼 */
-function sidebarDeleteButton(v: View, title: string): HTMLButtonElement {
-  const li = [...v.window.document.querySelectorAll('aside li')].find((el) => el.querySelector('button')?.textContent?.trim() === title);
-  const btn = li?.querySelector<HTMLButtonElement>(`button[aria-label="${ko.sidebar.deleteChat}"]`);
-  if (!btn) throw new Error(`삭제 버튼 없음: ${title} — ${v.text()}`);
-  return btn;
-}
+/** 사이드바에서 그 대화를 지운다 — 행의 ⋯ 메뉴 → "대화 삭제"(시안 v2 04 부터 휴지통 단추 대신 행 메뉴) */
+const deleteFromSidebar = (v: View, title: string) => chooseRowMenuItem(v, title, ko.sidebar.deleteChat);
 const sidebarTitles = (v: View) => [...v.window.document.querySelectorAll('aside li > button:first-child')].map((b) => b.textContent?.trim());
 
 test('사이드바 — 서버가 403 을 주면 알림에 상태·코드를 싣고 콘솔에 남긴다, 지금 대화는 그대로', async () => {
@@ -79,7 +75,7 @@ test('사이드바 — 서버가 403 을 주면 알림에 상태·코드를 싣�
   try {
     await v.until(() => sidebarTitles(v).includes(SAVED.title), '목록');
     const before = listCalls(v);
-    await v.click(sidebarDeleteButton(v, SAVED.title));
+    await deleteFromSidebar(v, SAVED.title);
     await v.until(() => h.alerts.length > 0, '알림');
 
     assert.deepEqual(h.alerts, [`${ko.sidebar.deleteFailed}\n서버 응답: HTTP 403 · FORBIDDEN`]);
@@ -103,7 +99,7 @@ test('사이드바 — 응답 없이 끊기면(요청 중단) 그렇다고 알�
   const h = hooks(v);
   try {
     await v.until(() => sidebarTitles(v).includes(SAVED.title), '목록');
-    await v.click(sidebarDeleteButton(v, SAVED.title));
+    await deleteFromSidebar(v, SAVED.title);
     await v.until(() => h.alerts.length > 0, '알림');
 
     assert.deepEqual(h.alerts, [`${ko.sidebar.deleteFailed}\n${ko.requestFailure.network}`]);
@@ -123,7 +119,7 @@ test('사이드바 — 성공하면 지금 대화를 비우고 목록을 다시 
   const h = hooks(v);
   try {
     await v.until(() => sidebarTitles(v).includes(SAVED.title), '목록');
-    await v.click(sidebarDeleteButton(v, SAVED.title));
+    await deleteFromSidebar(v, SAVED.title);
     await v.until(() => !sidebarTitles(v).includes(SAVED.title), '목록에서 빠짐');
 
     assert.deepEqual(h.alerts, []);
