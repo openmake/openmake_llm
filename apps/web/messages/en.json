@@ -566,7 +566,22 @@
     "citation": {
       "chipLabel": "Source {n}: {title}",
       "popoverLabel": "Source {n} preview",
-      "open": "Open source"
+      "open": "Open source",
+      "groupLabel": "Sources {nums}: {title} and {more} more",
+      "groupPopoverLabel": "Sources {nums} preview",
+      "more": "+{count}",
+      "panel": {
+        "button": "Sources {count}",
+        "title": "Sources {count}",
+        "close": "Close sources panel",
+        "note": "Sources found while writing this answer. Select one to open it in a new tab."
+      },
+      "codeBlock": {
+        "plain": "Code",
+        "wrap": "Wrap",
+        "copy": "Copy",
+        "copied": "Copied"
+      }
     },
     "a11y": {
       "generating": "Generating a response",

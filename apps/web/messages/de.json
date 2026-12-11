@@ -566,7 +566,22 @@
     "citation": {
       "chipLabel": "Quelle {n}: {title}",
       "popoverLabel": "Vorschau Quelle {n}",
-      "open": "Quelle öffnen"
+      "open": "Quelle öffnen",
+      "groupLabel": "Quellen {nums}: {title} und {more} weitere",
+      "groupPopoverLabel": "Vorschau Quellen {nums}",
+      "more": "+{count}",
+      "panel": {
+        "button": "Quellen {count}",
+        "title": "Quellen {count}",
+        "close": "Quellenleiste schließen",
+        "note": "Beim Schreiben dieser Antwort gefundene Quellen. Ein Klick öffnet das Original in einem neuen Tab."
+      },
+      "codeBlock": {
+        "plain": "Code",
+        "wrap": "Umbruch",
+        "copy": "Kopieren",
+        "copied": "Kopiert"
+      }
     },
     "a11y": {
       "generating": "Antwort wird erstellt",

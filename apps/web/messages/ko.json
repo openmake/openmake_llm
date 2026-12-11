@@ -566,7 +566,22 @@
     "citation": {
       "chipLabel": "출처 {n}: {title}",
       "popoverLabel": "출처 {n} 미리보기",
-      "open": "원문 열기"
+      "open": "원문 열기",
+      "groupLabel": "출처 {nums}: {title} 외 {more}건",
+      "groupPopoverLabel": "출처 {nums} 미리보기",
+      "more": "+{count}",
+      "panel": {
+        "button": "출처 {count}",
+        "title": "출처 {count}",
+        "close": "출처 패널 닫기",
+        "note": "이 답을 쓰며 찾은 출처예요. 누르면 원문이 새 탭에서 열려요."
+      },
+      "codeBlock": {
+        "plain": "코드",
+        "wrap": "줄바꿈",
+        "copy": "복사",
+        "copied": "복사됨"
+      }
     },
     "a11y": {
       "generating": "응답을 생성하고 있습니다",
