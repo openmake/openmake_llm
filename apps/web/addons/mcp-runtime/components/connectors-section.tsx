@@ -742,9 +742,11 @@ export function ConnectorsSection({
                   const isActing = actionLoading[s.id] ?? false;
                   return (
                     <tr key={s.id} className="transition hover:bg-surface-2">
-                      <Td>
+                      {/* 좁은 폭에서는 표가 가로로 넘치며 열이 최소 폭까지 줄어 이름이 하이픈마다 꺾이고 아이콘이 찌그러졌다 —
+                          이름 열에 최소 폭을 두고 아이콘은 줄지 않게 한다(넓은 화면에서는 이미 이보다 넓다) */}
+                      <Td data-testid="mcp-server-name" className="min-w-48">
                         <div className="flex items-center gap-2">
-                          <Server className="h-4 w-4 text-faint" />
+                          <Server className="h-4 w-4 shrink-0 text-faint" />
                           <span className="font-medium text-fg">{s.name}</span>
                         </div>
                       </Td>
