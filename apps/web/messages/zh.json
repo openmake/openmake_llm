@@ -516,11 +516,24 @@
       "running": "正在运行 {tool}"
     },
     "emptyState": {
-      "title": "有什么可以帮您的？",
+      "title": "从哪里<grad>开始呢？</grad>",
       "description": "多模型编排 · MCP 工具 · 深度研究 · 自主智能体。在下方输入问题，或按 <slash>/</slash> 调用技能。",
       "languageHint": "用任何语言提问，都会以相同的语言回答。",
-      "compareCta": "以对比模式开始",
-      "compareHint": "向两个模型提出同一个问题，并排比较它们的回答。"
+      "compareCta": "模型对比",
+      "compareHint": "向两个模型提出同一个问题，并排比较它们的回答。",
+      "greeting": {
+        "morning": "早上好",
+        "afternoon": "下午好",
+        "evening": "晚上好",
+        "night": "你好"
+      },
+      "greetingNamed": "{greeting}，{name}",
+      "recent": {
+        "heading": "继续之前的工作",
+        "viewAll": "查看全部",
+        "kind": "对话",
+        "meta": "对话 · {time}"
+      }
     },
     "structured": {
       "confidence": {
