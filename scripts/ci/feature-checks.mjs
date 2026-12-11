@@ -15,7 +15,7 @@ const manifest = JSON.parse(readFileSync(new URL('./feature-checks.manifest.json
 // The dependency extractor decides which tests are "related" at all, so it is bootstrap too.
 const JEST_BOOTSTRAP = ['apps/api/jest.config.js', 'apps/api/jest.setup.ts', 'apps/api/jest.setup-after-env.ts', 'apps/api/jest.dependency-extractor.mjs', 'apps/api/__mocks__/web-push.js'];
 export function selectFeatures(files) {
-  const result = { api: [], web: false, pipeline: false, infra: false, bridge: false, discordBot: false, desktopWindows: false, desktopHelper: false, desktopBuild: false, cli: false, hostSetup: false, iosScripts: false, e2e: selectE2E(files) };
+  const result = { api: [], web: false, pipeline: false, releasePr: false, infra: false, bridge: false, discordBot: false, desktopWindows: false, desktopHelper: false, desktopBuild: false, cli: false, hostSetup: false, iosScripts: false, e2e: selectE2E(files) };
   for (const file of files) {
     if (result.e2e.some(spec => spec.file === file) || isDeletedE2E(file)) continue;
     if (JEST_BOOTSTRAP.includes(file)) { result.api.push(file); continue; }
@@ -28,7 +28,7 @@ export function selectFeatures(files) {
     if (manifest.exactFiles[file]) { for (const k of [].concat(manifest.exactFiles[file])) result[k] = true; continue; }
     if (/(?:^|\/)(?:specs|specifications)\//.test(file)) throw new Error(`Unmapped changed spec: ${file}; add a fixed manifest suite`);
     const match = Object.entries(manifest.prefixes).find(([prefix]) => file.startsWith(prefix));
-    if (match) { result[match[1]] = true; continue; }
+    if (match) { for (const k of [].concat(match[1])) result[k] = true; continue; }
     if (/\.(?:md|html|svg|png|json)$/.test(file)) continue;
     if (file.startsWith('packages/') && /\.[cm]?[jt]sx?$/.test(file)) { result.api.push(file); continue; }
     // Unknown executable source requires an explicit mapping instead of silently claiming coverage.
@@ -177,6 +177,11 @@ export function runFeatures(files, options = {}) {
     } finally { rmSync(temporary, { recursive: true, force: true }); }
   }
   if (selection.web) run('npm', ['run', 'test:web']);
+  if (selection.releasePr) {
+    const runtime = 'scripts/pipeline/release-please';
+    run('npm', ['ci', '--prefix', runtime, '--ignore-scripts', '--no-audit', '--no-fund']);
+    run(process.execPath, ['--test', `${runtime}/release-pr.contract.test.mjs`]);
+  }
   if (selection.pipeline) {
     const files = readdirSync(resolve(root, 'tests/pipeline')).filter(f => f.endsWith('.test.mjs'));
     if (!files.length) throw new Error('Empty required pipeline test suite');
