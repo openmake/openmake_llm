@@ -268,7 +268,8 @@
       "roleAdmin": "管理者",
       "roleMember": "メンバー"
     },
-    "saveFailed": "変更した設定を保存できませんでした。"
+    "saveFailed": "変更した設定を保存できませんでした。",
+    "usageLink": "使用量"
   },
   "apiAccess": {
     "title": "OpenMake API キー",
@@ -835,7 +836,15 @@
       "tagsLabel": "タグ",
       "tagsPlaceholder": "例: 仕事, リサーチ",
       "tagsHelp": "カンマで区切ります。小文字で保存され、最大 8 個です。",
-      "folderBadge": "フォルダー"
+      "folderBadge": "フォルダー",
+      "railFolders": "会話フォルダ"
+    },
+    "clearSearch": "検索語を消去",
+    "kind": {
+      "label": "種類",
+      "all": "すべて",
+      "chat": "会話",
+      "task": "エージェントタスク"
     }
   },
   "chatSocket": {
@@ -1674,7 +1683,13 @@
       "activeUsers": "アクティブユーザー",
       "todayRequests": "本日のリクエスト",
       "systemStatus": "システム状態",
-      "viewSystem": "状態を表示"
+      "viewSystem": "状態を表示",
+      "activeSub": "アクティブ {count}人",
+      "ttftP95": "最初のトークン p95",
+      "secondsValue": "{value}秒",
+      "errorRate": "チャットのエラー率",
+      "windowDays": "直近 {days}日",
+      "belowTarget": "目標未達"
     },
     "col": {
       "id": "ID",
@@ -1692,6 +1707,13 @@
       "denied": "管理者権限が必要です",
       "deniedDescription": "このページは管理者アカウントのみ閲覧できます。",
       "home": "チャットに戻る"
+    },
+    "charts": {
+      "dailyMessages": "日別メッセージ",
+      "modelShare": "モデル別の応答",
+      "lastDays": "直近 {days}日",
+      "total": "合計 {count}",
+      "dailyAria": "直近 {days}日の日別メッセージ棒グラフ、合計 {total}"
     }
   },
   "adminAnalytics": {
@@ -2576,7 +2598,8 @@
     "itemMissing": "この項目は見つかりませんでした。",
     "noMatches": "検索条件に一致する項目がありません。",
     "pluginCatalog": "プラグインカタログ",
-    "createSkill": "スキルを作成"
+    "createSkill": "スキルを作成",
+    "description": "プラグイン・スキル・MCP サーバーをインストールして管理します。"
   },
   "extensions": {
     "title": "拡張機能の管理",
@@ -2731,7 +2754,8 @@
       "requiredHint": "組織が必須として配布しています — 削除できません",
       "defaultOnHint": "組織が自動でインストールしました — 削除すると再インストールされません",
       "removeLocked": "組織が必須として配布した拡張は削除できません"
-    }
+    },
+    "rowMenuAria": "{name} のその他の操作"
   },
   "install": {
     "title": "インストール",

@@ -268,7 +268,8 @@
       "roleAdmin": "관리자",
       "roleMember": "멤버"
     },
-    "saveFailed": "변경한 설정을 저장하지 못했습니다."
+    "saveFailed": "변경한 설정을 저장하지 못했습니다.",
+    "usageLink": "사용량"
   },
   "apiAccess": {
     "title": "OpenMake API 키",
@@ -835,7 +836,15 @@
       "tagsLabel": "태그",
       "tagsPlaceholder": "예: 업무, 리서치",
       "tagsHelp": "쉼표로 구분합니다. 소문자로 저장되고 최대 8개입니다.",
-      "folderBadge": "폴더"
+      "folderBadge": "폴더",
+      "railFolders": "대화 폴더"
+    },
+    "clearSearch": "검색어 지우기",
+    "kind": {
+      "label": "종류",
+      "all": "전체",
+      "chat": "대화",
+      "task": "에이전트 작업"
     }
   },
   "chatSocket": {
@@ -1674,7 +1683,13 @@
       "activeUsers": "활성 사용자",
       "todayRequests": "오늘 요청",
       "systemStatus": "시스템 상태",
-      "viewSystem": "상태 보기"
+      "viewSystem": "상태 보기",
+      "activeSub": "활성 {count}명",
+      "ttftP95": "첫 토큰 p95",
+      "secondsValue": "{value}초",
+      "errorRate": "채팅 오류율",
+      "windowDays": "최근 {days}일",
+      "belowTarget": "목표 미달"
     },
     "col": {
       "id": "ID",
@@ -1692,6 +1707,13 @@
       "denied": "관리자 권한이 필요합니다",
       "deniedDescription": "이 페이지는 관리자 계정만 볼 수 있습니다.",
       "home": "채팅으로 돌아가기"
+    },
+    "charts": {
+      "dailyMessages": "일별 메시지",
+      "modelShare": "모델별 응답",
+      "lastDays": "최근 {days}일",
+      "total": "합계 {count}",
+      "dailyAria": "최근 {days}일 일별 메시지 막대 그래프, 합계 {total}"
     }
   },
   "adminAnalytics": {
@@ -2576,7 +2598,8 @@
     "itemMissing": "이 항목을 찾을 수 없습니다.",
     "noMatches": "검색 조건에 맞는 항목이 없습니다.",
     "pluginCatalog": "플러그인 카탈로그",
-    "createSkill": "스킬 만들기"
+    "createSkill": "스킬 만들기",
+    "description": "플러그인 · 스킬 · MCP 서버를 설치하고 관리합니다."
   },
   "extensions": {
     "title": "확장 관리",
@@ -2731,7 +2754,8 @@
       "requiredHint": "조직이 필수로 배포했습니다 — 지울 수 없습니다",
       "defaultOnHint": "조직이 자동 설치했습니다 — 지우면 다시 설치하지 않습니다",
       "removeLocked": "조직이 필수로 배포한 확장은 지울 수 없습니다"
-    }
+    },
+    "rowMenuAria": "{name} 작업 더 보기"
   },
   "install": {
     "title": "설치",

@@ -268,7 +268,8 @@
       "roleAdmin": "Admin",
       "roleMember": "Member"
     },
-    "saveFailed": "Could not save the changed settings."
+    "saveFailed": "Could not save the changed settings.",
+    "usageLink": "Usage"
   },
   "apiAccess": {
     "title": "OpenMake API keys",
@@ -835,7 +836,15 @@
       "tagsLabel": "Tags",
       "tagsPlaceholder": "e.g. work, research",
       "tagsHelp": "Separate with commas. Saved in lowercase, up to 8.",
-      "folderBadge": "Folder"
+      "folderBadge": "Folder",
+      "railFolders": "Conversation folders"
+    },
+    "clearSearch": "Clear search",
+    "kind": {
+      "label": "Type",
+      "all": "All",
+      "chat": "Chats",
+      "task": "Agent tasks"
     }
   },
   "chatSocket": {
@@ -1674,7 +1683,13 @@
       "activeUsers": "Active users",
       "todayRequests": "Today's Requests",
       "systemStatus": "System Status",
-      "viewSystem": "View status"
+      "viewSystem": "View status",
+      "activeSub": "{count} active",
+      "ttftP95": "First token p95",
+      "secondsValue": "{value}s",
+      "errorRate": "Chat error rate",
+      "windowDays": "Last {days} days",
+      "belowTarget": "Below target"
     },
     "col": {
       "id": "ID",
@@ -1692,6 +1707,13 @@
       "denied": "Admin access required",
       "deniedDescription": "Only administrator accounts can view this page.",
       "home": "Back to chat"
+    },
+    "charts": {
+      "dailyMessages": "Daily messages",
+      "modelShare": "Responses by model",
+      "lastDays": "Last {days} days",
+      "total": "Total {count}",
+      "dailyAria": "Bar chart of daily messages over the last {days} days, total {total}"
     }
   },
   "adminAnalytics": {
@@ -2576,7 +2598,8 @@
     "itemMissing": "This item could not be found.",
     "noMatches": "No items match your search.",
     "pluginCatalog": "Plugin catalogs",
-    "createSkill": "Create a skill"
+    "createSkill": "Create a skill",
+    "description": "Install and manage plugins, skills, and MCP servers."
   },
   "extensions": {
     "title": "Extensions",
@@ -2731,7 +2754,8 @@
       "requiredHint": "Required by your organization — cannot be removed",
       "defaultOnHint": "Installed automatically by your organization — it won't be reinstalled if you remove it",
       "removeLocked": "Extensions your organization requires cannot be removed"
-    }
+    },
+    "rowMenuAria": "More actions for {name}"
   },
   "install": {
     "title": "Install",

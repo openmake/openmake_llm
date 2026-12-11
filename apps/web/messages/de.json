@@ -268,7 +268,8 @@
       "roleAdmin": "Admin",
       "roleMember": "Mitglied"
     },
-    "saveFailed": "Geänderte Einstellungen konnten nicht gespeichert werden."
+    "saveFailed": "Geänderte Einstellungen konnten nicht gespeichert werden.",
+    "usageLink": "Nutzung"
   },
   "apiAccess": {
     "title": "OpenMake-API-Schlüssel",
@@ -835,7 +836,15 @@
       "tagsLabel": "Tags",
       "tagsPlaceholder": "z. B. arbeit, recherche",
       "tagsHelp": "Mit Kommas trennen. Wird kleingeschrieben gespeichert, höchstens 8.",
-      "folderBadge": "Ordner"
+      "folderBadge": "Ordner",
+      "railFolders": "Chat-Ordner"
+    },
+    "clearSearch": "Suche löschen",
+    "kind": {
+      "label": "Art",
+      "all": "Alle",
+      "chat": "Chats",
+      "task": "Agent-Aufgaben"
     }
   },
   "chatSocket": {
@@ -1674,7 +1683,13 @@
       "activeUsers": "Aktive Nutzer",
       "todayRequests": "Anfragen heute",
       "systemStatus": "Systemstatus",
-      "viewSystem": "Status ansehen"
+      "viewSystem": "Status ansehen",
+      "activeSub": "{count} aktiv",
+      "ttftP95": "Erstes Token p95",
+      "secondsValue": "{value} s",
+      "errorRate": "Chat-Fehlerquote",
+      "windowDays": "Letzte {days} Tage",
+      "belowTarget": "Unter Ziel"
     },
     "col": {
       "id": "ID",
@@ -1692,6 +1707,13 @@
       "denied": "Admin-Zugriff erforderlich",
       "deniedDescription": "Nur Administratorkonten können diese Seite anzeigen.",
       "home": "Zurück zum Chat"
+    },
+    "charts": {
+      "dailyMessages": "Nachrichten pro Tag",
+      "modelShare": "Antworten nach Modell",
+      "lastDays": "Letzte {days} Tage",
+      "total": "Summe {count}",
+      "dailyAria": "Balkendiagramm der Nachrichten pro Tag der letzten {days} Tage, Summe {total}"
     }
   },
   "adminAnalytics": {
@@ -2576,7 +2598,8 @@
     "itemMissing": "Dieser Eintrag wurde nicht gefunden.",
     "noMatches": "Keine Einträge entsprechen Ihrer Suche.",
     "pluginCatalog": "Plugin-Kataloge",
-    "createSkill": "Skill erstellen"
+    "createSkill": "Skill erstellen",
+    "description": "Plugins, Skills und MCP-Server installieren und verwalten."
   },
   "extensions": {
     "title": "Erweiterungen",
@@ -2731,7 +2754,8 @@
       "requiredHint": "Von deiner Organisation vorgeschrieben — kann nicht entfernt werden",
       "defaultOnHint": "Von deiner Organisation automatisch installiert — wird nach dem Entfernen nicht erneut installiert",
       "removeLocked": "Von der Organisation vorgeschriebene Erweiterungen können nicht entfernt werden"
-    }
+    },
+    "rowMenuAria": "Weitere Aktionen für {name}"
   },
   "install": {
     "title": "Installieren",
