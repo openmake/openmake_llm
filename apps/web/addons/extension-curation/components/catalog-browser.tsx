@@ -237,9 +237,10 @@ export function CatalogBrowser({
           {groupCards.length > 0 && (
             <ul className="divide-y divide-border border-b border-border">
               {groupCards.map((g) => (
-                <li key={`group:${g.id}`} className="flex items-center gap-3 px-3.5 py-2.5">
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm text-fg">{g.name}</p>
+                // 좁은 폭(sm 미만)에서는 단추를 아래 줄로 내리고 이름은 두 줄까지 — 단추와 한 줄이면 이름이 말줄임으로 잘렸다
+                <li key={`group:${g.id}`} className="flex items-center gap-3 px-3.5 py-2.5 max-sm:flex-wrap max-sm:gap-y-2">
+                  <div className="min-w-0 flex-1 max-sm:basis-full">
+                    <p className="text-sm text-fg max-sm:line-clamp-2 max-sm:break-words sm:truncate">{g.name}</p>
                     <p className="mt-0.5 text-xs text-muted">
                       {t("catalog.groupSummary", { count: g.installable })}
                       {g.mcp > 0 && <span className="ml-1.5">{t("catalog.groupMcp", { count: g.mcp })}</span>}
@@ -268,11 +269,13 @@ export function CatalogBrowser({
               {catalogPageEntries.map((e) => {
                 const p = e.plugin;
                 return (
-                  <li key={`${e.srcId}:${p.name}`} className="flex items-center gap-3 px-3.5 py-2.5">
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm text-fg">
-                        {p.name}
-                        {p.version && <span className="ml-1.5 font-mono text-xs text-muted">v{p.version}</span>}
+                  // 좁은 폭(sm 미만)에서는 설치 단추를 아래 줄로 내리고, 이름은 두 줄까지 · 버전·배지는 그 아래로 흐른다.
+                  // sm 이상은 종전 한 줄 말줄임 그대로(이름 span 은 넓은 폭에서 스타일이 없는 인라인이라 모습이 같다)
+                  <li key={`${e.srcId}:${p.name}`} className="flex items-center gap-3 px-3.5 py-2.5 max-sm:flex-wrap max-sm:gap-y-2">
+                    <div className="min-w-0 flex-1 max-sm:basis-full">
+                      <p className="text-sm text-fg sm:truncate">
+                        <span className="max-sm:line-clamp-2 max-sm:break-words">{p.name}</span>
+                        {p.version && <span className="ml-1.5 font-mono text-xs text-muted max-sm:ml-0">v{p.version}</span>}
                         <GalleryItemBadges catalogId={e.srcId} pluginName={p.name} />
                         {p.hasMcp && (
                           <span className="ml-1.5 rounded border border-border px-1.5 py-0.5 font-mono text-xs text-muted">MCP</span>
