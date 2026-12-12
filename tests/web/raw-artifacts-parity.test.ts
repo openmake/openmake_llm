@@ -6,6 +6,8 @@
  * 정상 답 · 아티팩트 없는 답 · 코드 안 예시는 그대로(null) 둔다.
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import test from 'node:test';
 import { splitRawArtifacts, type RawArtifactSegment } from '../../apps/web/lib/raw-artifacts';
 
@@ -113,6 +115,28 @@ test('속성 길이 자르기는 서버 parseAttrs 와 같이 UTF-16 단위(test
   const [a] = artifacts(splitRawArtifacts(`<artifact id="${'가'.repeat(81)}" title="${'😀'.repeat(201)}">본문</artifact>`));
   assert.equal(a.id, '가'.repeat(80));
   assert.equal(a.title, '😀'.repeat(100));
+});
+
+/**
+ * 코드 안 태그 예시 사례 표 — 서버 스트리밍 파서 시험(apps/api llm/__tests__/artifact-parser-code)과 같은 표를 읽는다(2026-12-12).
+ * 서버가 글로 남긴 예시를 다시 연 화면이 카드로 나누면 생성 중 화면 · 다시 연 화면이 갈린다 — 같은 판정이어야 한다.
+ * 표의 `ios` 는 iOS RawArtifactTags 가 아직 다르게 읽는 id(이번엔 고치지 않고 보고만) — 웹은 서버(tags)와 같아야 한다.
+ */
+const CODE_CASES = JSON.parse(readFileSync(join(process.cwd(), 'tests/fixtures/artifact-tag-code-cases.json'), 'utf8')) as {
+  cases: Array<{ name: string; text: string; tags: string[] }>;
+};
+
+for (const c of CODE_CASES.cases) {
+  test(`코드 안 태그 예시 사례 표 — ${c.name}`, () => {
+    const segments = splitRawArtifacts(c.text);
+    assert.deepEqual(artifacts(segments).map((a) => a.id), c.tags);
+    if (c.tags.length === 0) assert.equal(segments, null);
+  });
+}
+
+test('보고된 사례 — 저장된 답의 코드 블록 안 한 줄 예시는 다시 열어도 글 그대로', () => {
+  const saved = '요청하신 줄이에요.\n\n```text\n<artifact id="ex" kind="text" title="예시">내용</artifact>\n```\n\n아티팩트는 만들지 않았어요.';
+  assert.equal(splitRawArtifacts(saved), null);
 });
 
 test('긴 답에 `<` 가 많아도 한 번 훑기로 끝난다(testLongAnswerWithManyAngleBracketsStaysLinear)', () => {
