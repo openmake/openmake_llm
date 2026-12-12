@@ -1,3 +1,4 @@
+import { guardedProviderFetch } from './execution-policy';
 /**
  * ============================================================
  * LLMClient — vLLM/LiteLLM OpenAI-compatible thin wrapper
@@ -74,7 +75,8 @@ export class LLMClient {
             baseURL: this.config.baseUrl,
             apiKey: this.config.apiKey && this.config.apiKey.length > 0 ? this.config.apiKey : 'sk-no-key',
             timeout: this.config.timeout,
-            fetch: llmFetch,
+            fetch: this.config.quotaExempt && this.config.apiKey
+                ? guardedProviderFetch(llmFetch, (this.config.providerId ?? "external") + ":" + this.config.baseUrl, this.config.apiKey) : llmFetch,
             ...(this.config.maxRetries !== undefined && { maxRetries: this.config.maxRetries }),
             // 로컬 주소(게이트웨이)는 Router 재시도를 끈다 — 재시도는 앱 SDK 한 층만. 외부 provider(quotaExempt)는 싣지 않는다.
             ...(!this.config.quotaExempt && { defaultHeaders: { ...GATEWAY_NO_RETRY_HEADERS } }),

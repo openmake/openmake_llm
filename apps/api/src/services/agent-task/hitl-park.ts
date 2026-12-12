@@ -18,7 +18,7 @@
 import { utimes } from 'fs/promises';
 import { getUnifiedDatabase, getPool } from '../../data/models/unified-database';
 import { AgentTaskRepository } from '../../data/repositories/agent-task-repository';
-import { AgentTaskApprovalRepository } from '../../data/repositories/agent-task-approval-repository';
+import type { ParkedTaskRow } from '../../data/repositories/agent-task-park-repository';
 import { AgentTaskService, type AgentTaskInputFile } from '../AgentTaskService';
 import { dispatchAgentTask, getAgentTaskQueue } from './task-queue';
 import { getApprovalRegistry } from '../task-sandbox/approval-gate';
@@ -28,7 +28,7 @@ import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
 import { leaseOwner } from '../../config/lease-owner';
 import { getLocalBridgeRegistry } from '../local-bridge/registry';
 import { createLogger } from '../../utils/logger';
-import { AGENT_TASK_DEVICE_WAIT_REASON, AGENT_TASK_BROWSER_TAKEOVER_REASON, AGENT_TASK_MODEL_WAIT_REASON } from '../../config/agent-task-park-reasons';
+import { AGENT_TASK_PARKED_REASON, AGENT_TASK_DEVICE_WAIT_REASON, AGENT_TASK_BROWSER_TAKEOVER_REASON, AGENT_TASK_MODEL_WAIT_REASON } from '../../config/agent-task-park-reasons';
 import { AgentTaskParkRepository } from '../../data/repositories/agent-task-park-repository';
 import { AGENT_TASK_BROWSER_TAKEOVER_EXPIRED_ERROR, browserTakeoverAction } from './browser-takeover';
 import { AGENT_TASK_DEVICE_WAIT_EXPIRED_ERROR, deviceWaitAction } from './device-wait';
@@ -109,6 +109,12 @@ export async function resumeParkedTask(taskId: string): Promise<boolean> {
     return true;
 }
 
+async function expireIfStillParked(t: ParkedTaskRow, error: string): Promise<boolean> {
+    return new AgentTaskRepository(getPool()).failParkedTask(t.id, {
+        reason: t.reason ?? AGENT_TASK_PARKED_REASON, parkEventId: t.park_event_id, error,
+    });
+}
+
 /** 주기 스윕 — 결정 도착분 재개 · 상한 초과분 실패 · 대기분 workspace 유지. 절대 throw 하지 않는다. */
 export async function sweepParkedTasks(): Promise<{ resumed: number; expired: number; touched: number }> {
     const out = { resumed: 0, expired: 0, touched: 0 };
@@ -127,8 +133,7 @@ export async function sweepParkedTasks(): Promise<{ resumed: number; expired: nu
                 // 기기 대기 — 승인과 무관하다. 재개는 resumeParkedTask 가 기기 연결을 보고 판단하고, 상한을 넘기면 실패로 끝낸다.
                 if (await resumeParkedTask(t.id)) { out.resumed++; continue; }
                 if (deviceWaitAction({ connected: false, waitedMs: Number(t.waited_ms ?? 0), maxMs: LOCAL_BRIDGE.DEVICE_WAIT_MAX_MS }) === 'expire') {
-                    await getUnifiedDatabase().updateAgentTask(t.id, { status: 'failed', error: AGENT_TASK_DEVICE_WAIT_EXPIRED_ERROR, terminalNotifyPending: true });
-                    out.expired++;
+                    if (await expireIfStillParked(t, AGENT_TASK_DEVICE_WAIT_EXPIRED_ERROR)) out.expired++;
                 }
                 continue;
             }
@@ -140,8 +145,7 @@ export async function sweepParkedTasks(): Promise<{ resumed: number; expired: nu
                 const action = browserTakeoverAction({ connected: !!dev, userControl: dev?.browserUserControl === true, waitedMs, maxMs: LOCAL_BRIDGE.TAKEOVER_WAIT_MAX_MS });
                 if (action === 'resume' && await resumeParkedTask(t.id)) { out.resumed++; continue; }
                 if (waitedMs > LOCAL_BRIDGE.TAKEOVER_WAIT_MAX_MS) {
-                    await getUnifiedDatabase().updateAgentTask(t.id, { status: 'failed', error: AGENT_TASK_BROWSER_TAKEOVER_EXPIRED_ERROR, terminalNotifyPending: true });
-                    out.expired++;
+                    if (await expireIfStillParked(t, AGENT_TASK_BROWSER_TAKEOVER_EXPIRED_ERROR)) out.expired++;
                 }
                 continue;
             }
@@ -153,10 +157,8 @@ export async function sweepParkedTasks(): Promise<{ resumed: number; expired: nu
             if (t.has_decision) {
                 if (await resumeParkedTask(t.id)) out.resumed++;
             } else if (!t.has_live_pending) {
-                await new AgentTaskApprovalRepository(getPool()).expirePendingForTask(t.id, 'expired');
                 // 알림 표식(174) — 실행 루프 밖의 종료라 여기서는 알리지 않고, 주기 점검이 사용자에게 알린다.
-                await getUnifiedDatabase().updateAgentTask(t.id, { status: 'failed', error: AGENT_TASK_PARK_EXPIRED_ERROR, terminalNotifyPending: true });
-                out.expired++;
+                if (await expireIfStillParked(t, AGENT_TASK_PARK_EXPIRED_ERROR)) out.expired++;
             } else if (t.workspace_path) {
                 await utimes(t.workspace_path, now, now);
                 out.touched++;
@@ -195,12 +197,10 @@ export async function expireParkedTasks(): Promise<{ expired: number }> {
             } else if (t.reason === AGENT_TASK_MODEL_WAIT_REASON) {
                 continue; // 모델 대기의 만료는 전용 스윕(model-wait)이 맡는다
             } else if (!t.has_decision && !t.has_live_pending) {
-                await new AgentTaskApprovalRepository(getPool()).expirePendingForTask(t.id, 'expired');
                 error = AGENT_TASK_PARK_EXPIRED_ERROR;
             }
             if (!error) continue;
-            await getUnifiedDatabase().updateAgentTask(t.id, { status: 'failed', error, terminalNotifyPending: true });
-            out.expired++;
+            if (await expireIfStillParked(t, error)) out.expired++;
         } catch (e) {
             logger.warn(`[${t.id}] 주차 만료 처리 실패(다음 주기에 재시도): ${e instanceof Error ? e.message : e}`);
         }

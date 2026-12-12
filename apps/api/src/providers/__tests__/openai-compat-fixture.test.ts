@@ -1,3 +1,4 @@
+import { resetProviderRejectionsForTest } from '../../llm/execution-policy';
 /**
  * 외부 provider 채팅 경로 — 가짜 LLM 서버(실제 HTTP·SSE) + 실제 openai SDK 로 OpenAICompatProvider 를 검증한다.
  * 채팅에서 외부(BYOK) 모델을 쓰면 이 어댑터가 LiteLLM 게이트웨이로 요청을 보낸다. jest.mock 으로는 지나가지 않는
@@ -23,7 +24,7 @@ function provider(): OpenAICompatProvider {
 
 beforeAll(async () => { fixture = await startLlmFixture((i) => reply(i)); });
 afterAll(async () => { await fixture.close(); });
-beforeEach(() => { fixture.requests.length = 0; fixture.headers.length = 0; });
+beforeEach(() => { resetProviderRejectionsForTest(); fixture.requests.length = 0; fixture.headers.length = 0; });
 
 describe('게이트웨이 계약', () => {
     it('모델에 provider 접두사를 붙이고, 게이트웨이 키는 Authorization·사용자 BYOK 는 x-api-key 로 보낸다', async () => {
@@ -359,4 +360,12 @@ describe('Google AI(gemini) 사고 요약 스트림', () => {
         expect(thinking).not.toContain('<thought');
         expect(r.content).not.toContain('<thought');
     });
+});
+
+it('stops a second inference with rejected credentials before another gateway call', async () => {
+    reply = () => ({ kind: 'error', status: 401 });
+    for (let i = 0; i < 2; i++) {
+        await expect(provider().streamChat({ messages, modelId: 'm' }, {})).rejects.toMatchObject({ code: 'INVALID_API_KEY' });
+    }
+    expect(fixture.requests).toHaveLength(1);
 });
