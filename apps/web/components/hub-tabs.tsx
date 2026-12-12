@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
 import { Tab, TabList } from "@astryxdesign/core/TabList";
 import { useTranslations } from "next-intl";
 import { PageTabs } from "@/components/ui/page-tabs";
@@ -110,19 +109,13 @@ export function AdminTabs() {
     <>
       {/* 쪽 틀(PageFrame) 안이면 틀의 안쪽 폭을 따르고, 아래 본문과 18 띄운다(시안 .x-tabs margin-bottom) — 둘째 줄 탭이 있으면 그 줄이 띄운다 */}
       <nav aria-label={navigation("label")} className={cn("min-w-0", framed ? !hasPageTabs && "mb-[18px]" : "px-4 sm:px-6")}>
-        <section className="py-2 sm:hidden">
-          <DropdownMenu
-            button={{ label: active?.label ?? navigation("label"), width: "100%" }}
-            items={sections.map(({ label, tabs }) => ({ label, href: tabs[0].href }))}
-          />
-        </section>
-        <section className="hidden sm:block">
-          <TabList value={active?.id ?? ""} onChange={() => {}} hasDivider>
-            {sections.map(({ id, label, tabs }) => (
-              <Tab key={id} value={id} label={label} as={Link} href={tabs[0].href} />
-            ))}
-          </TabList>
-        </section>
+        {/* 좁은 폭도 같은 가로 탭(시안 v2 관리자 모바일 .x-tabs) — 넘치는 탭은 TabList 가 가로로 스크롤하고 선택한 탭을 보이는 자리로 옮긴다.
+            터치(pointer-coarse)는 탭 높이 44 — 마우스 폭에서는 시안 높이 그대로 */}
+        <TabList value={active?.id ?? ""} onChange={() => {}} hasDivider overflow="scroll">
+          {sections.map(({ id, label, tabs }) => (
+            <Tab key={id} value={id} label={label} as={Link} href={tabs[0].href} className="pointer-coarse:min-h-11" />
+          ))}
+        </TabList>
       </nav>
       {active && hasPageTabs && (
         <PageTabs tabs={active.tabs} label={active.label} />
