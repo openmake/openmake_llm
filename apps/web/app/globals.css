@@ -175,6 +175,7 @@ html[data-astryx-theme="neutral"][data-theme="dark"] {
   /* ── v2 디자인 시스템 토큰 (시안 assets/v2/tokens.css) ── */
   --border-control: #858c97; /* 입력·스위치 테두리 — 바탕 대비 3:1 */
   --canvas: var(--surface); /* 본문 캔버스 (사이드바 = bg, 본문 = canvas) */
+  --code-block-bg: var(--surface-2); /* 답 코드 블록 바탕 — 시안 .x-code(라이트 surface-2) */
   --sh-float: 0 1px 2px rgba(20, 22, 26, 0.05), 0 10px 28px -10px rgba(20, 22, 26, 0.16),
     0 0 0 1px rgba(20, 22, 26, 0.06); /* 떠 있는 입력창 */
   --sh-pop: 0 2px 6px rgba(20, 22, 26, 0.06), 0 18px 44px -12px rgba(20, 22, 26, 0.22),
@@ -255,6 +256,7 @@ html[data-astryx-theme="neutral"][data-theme="dark"] {
   /* v2 — 다크는 그림자 대신 1px 안쪽 하이라이트로 층을 만든다 */
   --border-control: #6b7380;
   --canvas: #111419; /* bg(#0d0f13)와 surface(#12151a) 사이, surface 쪽 */
+  --code-block-bg: #0a0c10; /* 시안 .x-code 다크 — 캔버스보다 한 단계 깊게. 코드 글자 대비가 오른다(주석 faint 3.05 → 3.54, 나머지 5.77 이상) */
   --sh-float: 0 0 0 1px rgba(255, 255, 255, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.04),
     0 14px 36px -10px rgba(0, 0, 0, 0.7);
   --sh-pop: 0 0 0 1px rgba(255, 255, 255, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.05),
@@ -307,6 +309,7 @@ html[data-astryx-theme="neutral"][data-theme="dark"] {
   --color-surface: var(--surface);
   --color-surface-2: var(--surface-2);
   --color-surface-3: var(--surface-3);
+  --color-code-block: var(--code-block-bg);
   --color-fg: var(--fg);
   --color-fg-2: var(--fg-2);
   --color-muted: var(--muted);
@@ -480,6 +483,9 @@ h4 {
 }
 .astryx-toast {
   width: fit-content;
+  /* 카드 높이 46 · 좌우 14/12 — 시안 .x-toast(여백 10 + 되돌리기 26 + 10).
+     Astryx 는 끝 단추를 글줄 높이(20) 안에 겹쳐 두므로 위아래 여백 13 이 시안 높이가 된다(기본 16 → 52px) */
+  padding: 13px 12px 13px 14px;
 }
 
 /* 답 머리 활동 줄의 흐르는 빛(components/chat/activity-line.tsx) — 생성 중에만 붙는다 */
@@ -489,6 +495,14 @@ h4 {
   }
   to {
     background-position: -50% 0;
+  }
+}
+
+/* 흐르는 답 끝의 숨 쉬는 점(components/chat/message-list.tsx, 시안 .x-tail) — 움직임 줄이기는 위 전역 규칙이 끈다 */
+@keyframes stream-tail-breathe {
+  50% {
+    transform: scale(0.6);
+    opacity: 0.5;
   }
 }
 
@@ -574,6 +588,7 @@ h4 {
   font-size: var(--text-prose-size);
   line-height: var(--text-prose-leading);
   color: var(--fg);
+  letter-spacing: -0.003em; /* 시안 .x-app 자간 */
 }
 .prose-chat > :first-child {
   margin-top: 0;
@@ -581,8 +596,9 @@ h4 {
 .prose-chat > :last-child {
   margin-bottom: 0;
 }
+/* 단락 간격 12px — 시안 .x-prose > * + * (이웃 블록 사이 12px) */
 .prose-chat p {
-  margin: 0.7em 0;
+  margin: 0.75rem 0;
 }
 /* 마크다운 단락은 글자 크기 · 행간 · 굵기를 부모(답 본문 · 목록 항목 · 인용)에서 받는다 — 시안 .x-prose(15.5/1.75, 다크 300).
    Astryx reset(@layer reset 의 `:where(p)`)이 단락에만 본문 크기(데스크톱 14/20 · 터치 16/24, 다크에서도 굵기 400)를
@@ -644,7 +660,7 @@ h4 {
   margin: 0.3em 0;
 }
 .prose-chat strong {
-  font-weight: 700;
+  font-weight: 600; /* 시안 .x-prose strong */
   color: var(--fg);
 }
 .prose-chat em {
@@ -679,6 +695,10 @@ h4 {
   color: var(--muted);
   font-size: 0.8125rem;
   font-weight: 500;
+}
+/* 다크 표 머리는 surface — 시안 .x-prose th 다크. 머리 글자 대비 5.46 → 5.91 */
+[data-theme="dark"] .prose-chat table th {
+  background: var(--surface);
 }
 .prose-chat table td {
   border-top: 1px solid var(--border);

@@ -11,11 +11,13 @@ export default function ChatPage() {
   return (
     <div className="relative flex min-h-0 flex-1">
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border px-5">
-          <div className="min-w-0">
+        {/* 머리줄 — 시안 .x-top: 높이 52 · 선 없음 · 좌우 16/12. 제목은 시안 제목 단추(안쪽 여백 8)와 같은 x 에 둔다.
+            오른쪽 단추는 시안 ghost sm(28 · 13px · 모서리 8, 터치 44) — 사이 4 */}
+        <header className="flex h-[52px] shrink-0 items-center justify-between gap-1.5 pl-4 pr-3">
+          <div className="min-w-0 px-2">
             <ChatHeaderTitle />
           </div>
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1">
             <CompareEntry />
             <ConversationShareButton />
             <ArtifactToggle />

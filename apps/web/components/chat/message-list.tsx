@@ -27,6 +27,7 @@ import { ServedModelBadge } from "./served-model-badge";
 import { AnswerMark } from "./activity-line";
 import { AnswerHead } from "./turn-summary";
 import { metaSeconds } from "@/lib/turn-summary";
+import { hidePendingTableTail } from "@/lib/streaming-table";
 import { UserMessageImages, bubbleImages } from "./user-message-images";
 import { inlineImages } from "@/lib/chat-history-wire";
 import { ToolCallCards } from "./tool-call-cards";
@@ -234,13 +235,14 @@ function UserMessage({ content, images }: { content: string; images?: string[] }
   const shown = bubbleImages(images);
   return (
     <div className="flex justify-end">
-      <div className="flex max-w-[80%] flex-col items-end gap-1.5">
+      {/* 말풍선 최대 폭 — 시안 .x-u .bub: min(78%, 560px), 모바일 틀(.x-app.m — 앱은 하단 탭이 나오는 lg 아래) 86% */}
+      <div className="flex max-w-[min(78%,560px)] flex-col items-end gap-1.5 max-lg:max-w-[86%]">
         {shown.length > 0 && <UserMessageImages images={shown} />}
         {(content.trim().length > 0 || shown.length === 0) && (
           <div
             data-testid="user-bubble"
             // 시안 .x-u .bub — 답 본문과 같은 15.5px · 행간 1.65, 오른쪽 아래 꼬리 모서리(20 20 6 20)
-            className="max-w-full whitespace-pre-wrap break-words rounded-[20px_20px_6px_20px] bg-surface-2 px-4 py-2.5 text-[length:var(--text-prose-size)] leading-[1.65] text-fg [[data-theme=dark]_&]:bg-surface-3"
+            className="max-w-full whitespace-pre-wrap break-words rounded-[20px_20px_6px_20px] bg-surface-2 px-4 py-2.5 text-[length:var(--text-prose-size)] leading-[1.65] tracking-[-0.003em] text-fg [[data-theme=dark]_&]:bg-surface-3"
           >
             {content}
           </div>
@@ -270,7 +272,9 @@ function SystemMessage({ content }: { content: string }) {
 }
 
 /** assistant 본문 — `[[artifact:id]]` placeholder 를 칩으로, 나머지는 Markdown 으로. */
-function AssistantContent({ content, streaming, sources }: { content: string; streaming?: boolean; sources?: SearchSourceRef[] }) {
+function AssistantContent({ content: received, streaming, sources }: { content: string; streaming?: boolean; sources?: SearchSourceRef[] }) {
+  // 흐르는 동안 아직 표가 되지 않은 끝의 `|` 줄(머리만 온 표)은 원문으로 번쩍이지 않게 감춘다 — 끝나면(멈춤·오류 포함) 받은 글 그대로
+  const content = streaming ? hidePendingTableTail(received) : received;
   // 스트리밍 중 닫히지 않은(길어지는) 코드 펜스는 fence-fallback 으로 아티팩트가 될 가능성이 높다.
   // 원시 코드를 71초간 흘리는 대신 "생성 중" 인디케이터로 즉시 피드백 (완료 시 칩/패널로 교체).
   // 명시적 <artifact> 태그 경로는 ws 가 이미 라이브 패널을 열므로 여기 대상 아님.
@@ -394,7 +398,8 @@ function InterruptedNote({
             <button
               type="button"
               onClick={onRetry}
-              className="inline-flex min-h-8 items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 text-xs font-medium text-fg transition hover:bg-surface-2 pointer-coarse:min-h-11"
+              // 시안 .x-btn.sm — 28px · 13px(터치는 44px)
+              className="inline-flex min-h-7 items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 text-[13px] font-medium text-fg transition hover:bg-surface-2 pointer-coarse:min-h-11"
             >
               <RefreshCw className="h-3.5 w-3.5" aria-hidden />
               {error ? t("activity.retry") : t("regenerate")}
@@ -678,7 +683,7 @@ function StreamStatusAnnouncer() {
   );
 }
 
-/** 메시지 액션 — 본문 복사(완료된 assistant 메시지 공통) + 재생성(마지막 assistant 메시지 한정). */
+/** 메시지 액션 — 본문 복사(완료된 assistant 메시지 공통) · 재생성(마지막 assistant 메시지 한정) · 분기. 순서는 시안 v2 동작 줄(복사 · 다시 생성 · 분기 · 👍 · 👎) */
 function MessageActions({
   content,
   canRegenerate,
@@ -715,17 +720,6 @@ function MessageActions({
       >
         {copied ? <Check className="h-3.5 w-3.5 text-success" /> : <Copy className="h-3.5 w-3.5" />}
       </button>
-      {onBranch && (
-        <button
-          type="button"
-          aria-label={t("branchHere")}
-          title={t("branchHere")}
-          onClick={onBranch}
-          className="rounded-md p-1 text-muted transition hover:bg-surface-2 hover:text-fg"
-        >
-          <GitBranch className="h-3.5 w-3.5" />
-        </button>
-      )}
       {canRegenerate && (
         <button
           type="button"
@@ -735,6 +729,17 @@ function MessageActions({
           className="rounded-md p-1 text-muted transition hover:bg-surface-2 hover:text-fg"
         >
           <RefreshCw className="h-3.5 w-3.5" />
+        </button>
+      )}
+      {onBranch && (
+        <button
+          type="button"
+          aria-label={t("branchHere")}
+          title={t("branchHere")}
+          onClick={onBranch}
+          className="rounded-md p-1 text-muted transition hover:bg-surface-2 hover:text-fg"
+        >
+          <GitBranch className="h-3.5 w-3.5" />
         </button>
       )}
     </>
@@ -950,7 +955,8 @@ export function MessageList() {
   if (chatHistory.length === 0) return <EmptyHero />;
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-6 px-4 py-6" aria-busy={isGenerating}>
+    // 읽기 폭 — 시안 본문 680(스레드 760 − 좌우 40) + 좌우 16. 입력창(760)이 본문보다 양쪽 40 씩 넓다(시안과 같은 비례)
+    <div className="mx-auto w-full max-w-[44.5rem] space-y-6 px-4 py-6" aria-busy={isGenerating}>
       <StreamStatusAnnouncer />
       {chatHistory.map((m, i) => {
         if (m.role === "user") return <UserMessage key={i} content={m.content} images={m.images} />;
@@ -1021,8 +1027,13 @@ export function MessageList() {
                   ) : (
                     <AssistantContent content={m.content} streaming={m.streaming} sources={m.sources} />
                   )}
+                  {/* 흐르는 중 표시 — 시안 .x-tail: 8px 점, 로고 파랑 → 초록, 1.2초 숨 쉬기(작아지며 옅어짐) */}
                   {m.streaming && !m.agentTask && (
-                    <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse bg-accent align-text-bottom" />
+                    <span
+                      aria-hidden
+                      data-stream-tail
+                      className="ml-1 inline-block h-2 w-2 rounded-full bg-[linear-gradient(135deg,var(--mk-blue-a),var(--mk-green-a))] align-[1px] animate-[stream-tail-breathe_1.2s_ease-in-out_infinite]"
+                    />
                   )}
                 </div>
               )}

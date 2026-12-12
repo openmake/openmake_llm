@@ -49,9 +49,10 @@ test('기록에서 연 답 — 시간을 모르면 초를 싣지 않는다(가�
   }
 });
 
-test('도구 없이 생각만 하면 "생각함" 하나, 셀 것이 없으면 빈 배열(알약을 그리지 않는다)', () => {
-  const thought = summarizeTurn({ reasoning: true, elapsedMs: 400 });
-  assert.deepEqual(parts(thought), [['thought', 1], ['seconds', 1]]);
+test('도구 없이 생각만 하면 "생각 N초" 한 조각(시간을 모르면 "생각함"), 셀 것이 없으면 빈 배열(알약을 그리지 않는다)', () => {
+  const thought = summarizeTurn({ reasoning: true, elapsedMs: 4_200 });
+  assert.deepEqual(parts(thought), [['thoughtSeconds', 4]], '시안 v2 "생각 4초" — "생각함 · 4초" 가 아니다');
+  assert.deepEqual(parts(summarizeTurn({ reasoning: true })), [['thought', 1]], '다시 연 기록(시간 없음)은 "생각함"');
   assert.equal(turnSummaryIcon(thought), 'thought');
   assert.deepEqual(parts(summarizeTurn({ elapsedMs: 5_000 })), [], '시간만으로는 알약을 만들지 않는다');
   assert.equal(turnSummaryIcon(summarizeTurn({ toolCalls: [call('code_review')] })), 'tool');

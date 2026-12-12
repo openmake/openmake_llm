@@ -102,11 +102,15 @@ test('끝난 답은 요약 알약 하나로 접히고, 펼치면 도구 카드�
     const bubble = q(doc, 'user-bubble')!;
     // 시안 .x-u .bub — surface-2(다크 surface-3) · 답 본문과 같은 15.5px · 행간 1.65 · 오른쪽 아래 꼬리 모서리(20 20 6 20)
     const bubbleClasses = bubble.className.split(/\s+/);
-    for (const c of ['bg-surface-2', 'rounded-[20px_20px_6px_20px]', 'text-[length:var(--text-prose-size)]', 'leading-[1.65]']) {
+    for (const c of ['bg-surface-2', 'rounded-[20px_20px_6px_20px]', 'text-[length:var(--text-prose-size)]', 'leading-[1.65]', 'tracking-[-0.003em]']) {
       assert.ok(bubbleClasses.includes(c), `사용자 말풍선에 ${c} 없음: ${bubble.className}`);
     }
     assert.equal(bubbleClasses.includes('text-sm'), false, '말풍선 글자는 14px(text-sm)이 아니라 답 본문 크기');
     assert.equal(bubbleClasses.includes('rounded-tr-sm'), false, '꼬리는 오른쪽 위가 아니라 오른쪽 아래');
+    // 최대 폭 — 시안 min(78%, 560px), 모바일 틀 86%(하단 탭이 나오는 lg 아래와 같은 기준). 말풍선과 첨부 이미지를 함께 감싼 열에 건다
+    const column = bubble.parentElement!.className.split(/\s+/);
+    for (const c of ['max-w-[min(78%,560px)]', 'max-lg:max-w-[86%]']) assert.ok(column.includes(c), `말풍선 열에 ${c} 없음: ${column.join(' ')}`);
+    assert.equal(column.includes('max-w-[80%]'), false);
   });
 });
 
@@ -165,7 +169,15 @@ test('생성 중엔 활동 한 줄 + 경과 초(흐르는 빛), 도구·승인�
     });
     assert.equal(q(doc, 'answer-pending'), null);
     assert.equal(q(doc, 'activity-line'), null, '본문이 흐르면 활동 줄은 알약으로 접힌다');
-    assert.equal(q(doc, 'turn-summary-text')!.textContent, fill(A.summary.searches, { count: 1 }), '시간은 끝난 뒤에만');
+    // 흐르는 중에도 알약이 초를 센다(시안 "검색 1회 · 3곳 읽음 · 6초") — 시작 시각부터 지금까지, 1초마다
+    const liveText = () => q(doc, 'turn-summary-text')!.textContent!;
+    const [searches, secs] = liveText().split(' · ');
+    assert.equal(searches, fill(A.summary.searches, { count: 1 }));
+    const n = Number(secs?.match(/\d+/)?.[0]);
+    assert.equal(secs, fill(A.summary.seconds, { count: n }));
+    assert.ok(n >= 4 && n <= 7, `흐르는 중 알약 초: ${liveText()}`);
+    await view.settle(1_100);
+    assert.ok(Number(liveText().match(/(\d+)\D*$/)![1]) > n, `1초 뒤 다시 센다: ${liveText()}`);
 
     await set(view, { activeTool: 'notion::query' });
     assert.equal(q(doc, 'activity-label')!.textContent, fill(ko.chat.tool.running, { tool: 'notion::query' }), '본문 도중 도구가 돌면 활동 줄로 돌아간다');
