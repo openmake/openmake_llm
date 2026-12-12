@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.172.1](https://github.com/openmake/openmake_llm/compare/v1.172.0...v1.172.1) (2026-12-12)
+
+
+### 🐛 버그 수정
+
+* **web:** 좁은 폭에서 입력창 아래 줄이 두 줄로 접히지 않게 한다 ([6fe2f2a](https://github.com/openmake/openmake_llm/commit/6fe2f2aecd05390b3d8ab21c6c4f371aea8aab55))
+* **web:** 켠 모드 칩을 relative 로 해 숨긴 이름이 칩 영역과 함께 움직이게 한다 ([6d15f68](https://github.com/openmake/openmake_llm/commit/6d15f683e3f4a737b89028b4a058b14e25186736))
+
 ## [1.172.0](https://github.com/openmake/openmake_llm/compare/v1.171.1...v1.172.0) (2026-12-11)
 
 
