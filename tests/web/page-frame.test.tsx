@@ -2,8 +2,9 @@
  * 쪽 화면 틀(시안 v2 .x-page · .x-page-in · .x-ph1) — 기록 · 확장 · 설정 · 관리자 · 에이전트 작업이 같은 틀을 쓴다.
  * 틀(PageFrame)이 스크롤 컨테이너 하나를 만들고, 그 안의 머리(PageHeader)는 흐름 안(아래 선 없음)에 서며
  * 본문(PageBody)은 스크롤 영역을 겹쳐 만들지 않는다. 관리자는 레이아웃이, add-on 관리자 화면은 catch-all 이 틀을 준다.
+ * 시안에 없는 워크스페이스 쪽 화면(아티팩트 · 승인 · 사용량 · 개발자 허브 · 커스텀 에이전트 · 설치 · 조직 배포 · 지식)도 같은 틀이다.
  */
-import { mount, ok, type Routes, type View } from './install-harness';
+import { fail, mount, ok, type Routes, type View } from './install-harness';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import React, { isValidElement, useState, type ReactElement, type ReactNode } from 'react';
@@ -25,6 +26,16 @@ import { ExtensionsWorkspace } from '../../apps/web/components/extensions/extens
 import { AgentTasksListScreen } from '../../apps/web/components/agent-tasks/task-list-screen';
 import { AgentTaskDetailScreen } from '../../apps/web/components/agent-tasks/task-detail-screen';
 import { ResearchPage } from '../../apps/web/addons/deep-research/pages/research-page';
+import ArtifactsGalleryPage from '../../apps/web/app/(workspace)/artifacts/page';
+import ApprovalsPage from '../../apps/web/app/(workspace)/approvals/page';
+import UsagePage from '../../apps/web/app/(workspace)/usage/page';
+import DeveloperPage from '../../apps/web/app/(workspace)/developer/page';
+import ApiAccessPage from '../../apps/web/app/(workspace)/api-access/page';
+import DesktopAppPage from '../../apps/web/app/(workspace)/desktop-app/page';
+import CustomAgentsPage from '../../apps/web/app/(workspace)/custom-agents/page';
+import { InstallPage } from '../../apps/web/components/install/install-page';
+import { OrganizationExtensionsScreen } from '../../apps/web/components/organizations/org-extension-deployments';
+import { SpaceListView } from '../../apps/web/addons/knowledge/pages/space-list';
 
 const NOW = new Date().toISOString();
 
@@ -226,4 +237,71 @@ test('에이전트 작업 목록 · 상세 — 틀(1120) 안 머리, 상세는 �
     assert.ok(header.querySelector('[data-testid="task-status-pill"]'), '상태 줄은 머리의 설명 자리');
     assert.ok(header.lastElementChild!.querySelector(`button[aria-label="${ko.agentTasks.deleteTitle}"]`), '동작은 머리 오른쪽');
   } finally { await detail.cleanup(); }
+});
+
+/* ── 시안에 없는 나머지 쪽 화면 — 화면을 오갈 때 머리 모양이 같다 ───────────────── */
+
+const empty: Routes = {
+  'GET /api/addons': () => ok({ addons: [] }),
+  'GET /api/artifacts/gallery': () => ok({ items: [] }),
+  'GET /api/agent-tasks/approvals/pending': () => ok({ pending: [] }),
+  'GET /api/agent-tasks/approvals/recent': () => ok({ decisions: [] }),
+  'GET /api/users/me/agents': () => ok({ agents: [] }),
+  'GET /api/users/me/agents/pending': () => ok({ agents: [] }),
+  'GET /api/api-keys': () => ok({ api_keys: [] }),
+  'GET /api/knowledge/spaces': () => ok({ spaces: [] }),
+  // add-on 이 끼우는 승인 섹션(스킬 · MCP 서버)의 빈 목록
+  'GET /api/agents/skills/drafts': () => ok({ drafts: [] }),
+  'GET /api/mcp/servers/drafts': () => ok([]),
+  // 사용량 — 비용 추정이 실패하면 그 섹션만 그리지 않는다(화면 동작)
+  'GET /api/usage/cost': () => fail(500, 'INTERNAL', 'x'),
+};
+
+// [화면, 경로, 요소, 안쪽 폭, 제목] — 표 · 격자 · 차트가 있는 화면은 wide(1120), 한 열 흐름(설치)은 default(960)
+const REST: [string, string, ReactNode, number, string][] = [
+  ['아티팩트', '/artifacts', <ArtifactsGalleryPage key="a" />, 1120, ko.artifacts.page.title],
+  ['승인 대기', '/approvals', <ApprovalsPage key="b" />, 1120, ko.approvals.title],
+  ['사용량', '/usage', <UsagePage key="c" />, 1120, ko.usage.title],
+  ['개발자 문서', '/developer', <DeveloperPage key="d" />, 1120, ko.developer.pageTitle],
+  ['API 접근', '/api-access', <ApiAccessPage key="e" />, 1120, ko.apiAccess.title],
+  ['데스크톱 앱', '/desktop-app', <DesktopAppPage key="f" />, 1120, ko.desktopApp.title],
+  ['커스텀 에이전트', '/custom-agents', <CustomAgentsPage key="g" />, 1120, ko.customAgents.pageTitle],
+  ['설치', '/install', <InstallPage key="h" />, 960, ko.install.title],
+  ['조직 확장 배포', '/organizations/o1/extensions', <OrganizationExtensionsScreen key="i" orgId="o1" />, 1120, ko.orgExtensionDeployments.title],
+  ['지식(add-on)', '/knowledge', <SpaceListView key="j" />, 1120, ko.knowledge.sectionTitle],
+];
+
+for (const [name, pathname, ui, width, title] of REST) {
+  test(`${name} — 쪽 틀(${width}) 하나 안에 흐름 안 머리 · 본문`, async () => {
+    identity('user');
+    const v = await mount(<Providers pathname={pathname}>{ui}</Providers>, empty);
+    try {
+      assertFramed(v, width, title);
+    } finally { await v.cleanup(); }
+  });
+}
+
+test('개발자 허브 탭(문서 · API 접근 · 데스크톱 앱)은 같은 폭이라 탭을 오가도 머리가 그 자리에 있다 — 탭 줄은 틀 안쪽 폭', async () => {
+  identity('user');
+  for (const [pathname, ui] of [['/developer', <DeveloperPage key="d" />], ['/api-access', <ApiAccessPage key="e" />], ['/desktop-app', <DesktopAppPage key="f" />]] as const) {
+    const v = await mount(<Providers pathname={pathname}>{ui}</Providers>, empty);
+    try {
+      const { frame } = assertFramed(v, 1120, v.window.document.querySelector('h1')!.textContent!);
+      const tabs = frame.querySelector(`a[href="/api-access"]`)!.closest('nav')!;
+      assert.ok(!cls(tabs).includes('px-4') && cls(tabs).includes('mb-[18px]'), pathname);
+    } finally { await v.cleanup(); }
+  }
+});
+
+test('설치 — 카드는 머리와 같은 왼쪽 선, 고정 단추 줄의 --install-inset 은 틀의 아래 여백(24 · lg 28)과 같다', async () => {
+  identity('user');
+  const v = await mount(<Providers pathname="/install"><InstallPage /></Providers>, empty);
+  try {
+    const { frame } = assertFramed(v, 960, ko.install.title);
+    const card = frame.querySelector('.rounded-xl')!;
+    assert.ok(!cls(card).includes('mx-auto'), '카드를 가운데로 밀지 않는다(머리와 왼쪽 선이 같다)');
+    assert.ok(cls(card).includes('max-w-2xl'), '카드 폭(설치 대화 상자와 같은 672)은 그대로');
+    assert.ok(cls(frame).includes('pb-6') && cls(card).includes('[--install-inset:1.5rem]'), '아래 여백 24 = 1.5rem');
+    assert.ok(cls(frame).includes('lg:pb-7') && cls(card).includes('lg:[--install-inset:1.75rem]'), 'lg 아래 여백 28 = 1.75rem');
+  } finally { await v.cleanup(); }
 });
