@@ -335,6 +335,7 @@
     "dropToAttach": "将文件拖放到此处以添加",
     "modeHeading": "模式",
     "modeSelect": "选择模式",
+    "modesOn": "已开启：{modes}",
     "toolsButton": "模式",
     "toggleOff": "关闭{label}",
     "removeAttachment": "移除{name}",
@@ -417,7 +418,17 @@
       "report": "阅读多个来源并整理成报告"
     },
     "interceptHeading": "接管此对话的模式",
-    "modelChipLabel": "模型：{model} — 更改默认模型"
+    "modelChipLabel": "模型：{model} — 更改默认模型",
+    "modelMenu": {
+      "label": "选择模型",
+      "search": "查找模型",
+      "autoHeading": "自动",
+      "autoNow": "服务器默认 · 当前 {model}",
+      "autoHint": "服务器默认",
+      "free": "免费",
+      "noMatch": "没有匹配的模型",
+      "compare": "在模型对比中打开"
+    }
   },
   "chat": {
     "approvals": {
@@ -451,7 +462,6 @@
     "reportData": "报告数据",
     "reasoningLabel": "思考过程",
     "thinking": {
-      "agentAnalyzing": "{agent} 正在分析",
       "skillsApplying": "正在应用 {skills}",
       "analyzing": "分析中"
     },
@@ -584,12 +594,14 @@
     "activity": {
       "searching": "正在网上搜索",
       "reading": "正在阅读页面",
+      "makingArtifact": "正在生成工件 · {file}",
       "thinking": "正在思考",
       "awaitingApproval": "正在等待批准",
       "elapsed": "{seconds} 秒",
       "detailsRegion": "此回答的过程",
       "retry": "重试",
       "errorTitle": "未能完整接收回答。",
+      "details": "详情",
       "keptPartial": "已保留收到的部分。",
       "summary": {
         "searches": "搜索 {count} 次",
@@ -663,7 +675,10 @@
       "failed": "失败",
       "duration": "{seconds}秒",
       "args": "参数",
-      "result": "结果"
+      "result": "结果",
+      "search": "网页搜索",
+      "searchFor": "网页搜索 · “{query}”",
+      "pagesRead": "阅读 {count} 个页面"
     }
   },
   "compare": {
@@ -2667,6 +2682,16 @@
     "noMatches": "没有符合搜索条件的项目。",
     "pluginCatalog": "插件目录",
     "createSkill": "创建技能",
+    "createEntry": {
+      "back": "返回创建",
+      "open": "创建",
+      "openAria": "创建{name}",
+      "skill": { "title": "技能", "description": "用指令和示例打包重复任务。可以新写、上传文件或用 AI 生成。" },
+      "plugin": { "title": "发布插件", "description": "把你创建的技能 · 智能体 · MCP 设置打包，发布到本服务器的图库。" },
+      "mcp": { "title": "连接 MCP 服务器", "description": "通过地址或命令连接内部工具。" },
+      "agent": { "title": "自定义智能体", "description": "创建预设指令和工具的智能体。" },
+      "import": { "title": "从地址导入", "description": "粘贴 GitHub 仓库、MCP 服务器地址或包名进行安装。", "action": "输入地址" }
+    },
     "description": "安装和管理插件、技能与 MCP 服务器。"
   },
   "extensions": {
@@ -2690,6 +2715,9 @@
       },
       "requested": "请求的权限",
       "noneRequested": "未请求任何权限",
+      "rowGranted": "已批准",
+      "rowBlocked": "已阻止",
+      "rowImplicit": "默认允许",
       "blocked": "重新批准前被阻止的权限",
       "label": {
         "network": "网络访问（MCP 服务器的外部通信）",
@@ -2716,6 +2744,13 @@
     "detailFailed": "组件信息加载失败。",
     "removeConfirm": "确定移除此扩展吗?技能和智能体将被归档，MCP 服务器会连同已保存的连接值和登录信息一并删除。",
     "removeAria": "移除扩展",
+    "drawerRemove": "移除",
+    "info": {
+      "title": "信息",
+      "source": "来源",
+      "installedAt": "安装日期",
+      "visibility": "公开范围"
+    },
     "status": {
       "active": "已启用",
       "draft": "待批准",
@@ -4199,6 +4234,7 @@
     "newChatWithMode": "以{mode}模式新建对话",
     "toggleTheme": "切换主题",
     "themeHint": "浅色 · 深色",
+    "folder": "文件夹",
     "empty": "没有匹配的项目",
     "searching": "搜索中…",
     "resultCount": "{count, plural, =0 {没有匹配的项目} other {# 项}}",

@@ -335,6 +335,7 @@
     "dropToAttach": "Drop files here to attach",
     "modeHeading": "Modes",
     "modeSelect": "Select mode",
+    "modesOn": "On: {modes}",
     "toolsButton": "Modes",
     "toggleOff": "Turn off {label}",
     "removeAttachment": "Remove {name}",
@@ -417,7 +418,17 @@
       "report": "Reads many sources and writes up a report"
     },
     "interceptHeading": "Modes that take over this chat",
-    "modelChipLabel": "Model: {model} — change default model"
+    "modelChipLabel": "Model: {model} — change default model",
+    "modelMenu": {
+      "label": "Choose a model",
+      "search": "Find a model",
+      "autoHeading": "Auto",
+      "autoNow": "Server default · now {model}",
+      "autoHint": "Server default",
+      "free": "Free",
+      "noMatch": "No matching models",
+      "compare": "Open in model comparison"
+    }
   },
   "chat": {
     "approvals": {
@@ -451,7 +462,6 @@
     "reportData": "Report data",
     "reasoningLabel": "Reasoning",
     "thinking": {
-      "agentAnalyzing": "{agent} is analyzing",
       "skillsApplying": "Applying {skills}",
       "analyzing": "Analyzing"
     },
@@ -584,12 +594,14 @@
     "activity": {
       "searching": "Searching the web",
       "reading": "Reading pages",
+      "makingArtifact": "Building artifact · {file}",
       "thinking": "Thinking",
       "awaitingApproval": "Waiting for approval",
       "elapsed": "{seconds}s",
       "detailsRegion": "How this answer was made",
       "retry": "Retry",
       "errorTitle": "The answer didn't finish.",
+      "details": "Details",
       "keptPartial": "What arrived so far is kept.",
       "summary": {
         "searches": "{count, plural, one {# search} other {# searches}}",
@@ -663,7 +675,10 @@
       "failed": "Failed",
       "duration": "{seconds}s",
       "args": "Arguments",
-      "result": "Result"
+      "result": "Result",
+      "search": "Web search",
+      "searchFor": "Web search · “{query}”",
+      "pagesRead": "{count, plural, one {Read # page} other {Read # pages}}"
     }
   },
   "compare": {
@@ -2667,6 +2682,16 @@
     "noMatches": "No items match your search.",
     "pluginCatalog": "Plugin catalogs",
     "createSkill": "Create a skill",
+    "createEntry": {
+      "back": "Back to Create",
+      "open": "Create",
+      "openAria": "Create {name}",
+      "skill": { "title": "Skill", "description": "Bundle a repeated task with instructions and examples. Write one, upload a file, or generate it with AI." },
+      "plugin": { "title": "Publish a plugin", "description": "Bundle your skills, agents, and MCP settings and publish them to this server's gallery." },
+      "mcp": { "title": "Connect an MCP server", "description": "Connect internal tools by address or command." },
+      "agent": { "title": "Custom agent", "description": "Create an agent with preset instructions and tools." },
+      "import": { "title": "Import from an address", "description": "Paste a GitHub repository, MCP server address, or package name to install.", "action": "Enter address" }
+    },
     "description": "Install and manage plugins, skills, and MCP servers."
   },
   "extensions": {
@@ -2690,6 +2715,9 @@
       },
       "requested": "Requested permissions",
       "noneRequested": "No permissions requested",
+      "rowGranted": "Approved",
+      "rowBlocked": "Blocked",
+      "rowImplicit": "Allowed by default",
       "blocked": "Blocked until re-approved",
       "label": {
         "network": "Network access (outbound traffic from MCP servers)",
@@ -2716,6 +2744,13 @@
     "detailFailed": "Failed to load component details.",
     "removeConfirm": "Remove this extension? Its skills and agents are archived. Its MCP servers are deleted along with their saved values and sign-ins.",
     "removeAria": "Remove extension",
+    "drawerRemove": "Remove",
+    "info": {
+      "title": "Info",
+      "source": "Source",
+      "installedAt": "Installed",
+      "visibility": "Visibility"
+    },
     "status": {
       "active": "Active",
       "draft": "Pending approval",
@@ -4199,6 +4234,7 @@
     "newChatWithMode": "New chat in {mode} mode",
     "toggleTheme": "Change theme",
     "themeHint": "Light · Dark",
+    "folder": "Folder",
     "empty": "No matches",
     "searching": "Searching…",
     "resultCount": "{count, plural, =0 {No matches} one {# result} other {# results}}",

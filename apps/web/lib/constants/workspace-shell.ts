@@ -15,6 +15,9 @@ export const PALETTE_SEARCH_LIMIT = 20;
 /** 팔레트 "대화" 묶음에 보이는 수 — 검색어가 있을 때 */
 export const PALETTE_CONVERSATION_LIMIT = 6;
 
+/** 팔레트 "대화" 묶음 아래 폴더 결과 수 — 이름이 검색어와 맞는 것 */
+export const PALETTE_FOLDER_LIMIT = 3;
+
 /** 팔레트 "대화" 묶음에 보이는 수 — 검색어가 없을 때(최근 대화) */
 export const PALETTE_RECENT_LIMIT = 5;
 

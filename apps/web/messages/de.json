@@ -335,6 +335,7 @@
     "dropToAttach": "Dateien hier ablegen, um sie anzuhängen",
     "modeHeading": "Modi",
     "modeSelect": "Modus auswählen",
+    "modesOn": "An: {modes}",
     "toolsButton": "Modi",
     "toggleOff": "{label} ausschalten",
     "removeAttachment": "{name} entfernen",
@@ -417,7 +418,17 @@
       "report": "Liest viele Quellen und fasst sie in einem Bericht zusammen"
     },
     "interceptHeading": "Modi, die diesen Chat übernehmen",
-    "modelChipLabel": "Modell: {model} — Standardmodell ändern"
+    "modelChipLabel": "Modell: {model} — Standardmodell ändern",
+    "modelMenu": {
+      "label": "Modell wählen",
+      "search": "Modell suchen",
+      "autoHeading": "Automatisch",
+      "autoNow": "Serverstandard · jetzt {model}",
+      "autoHint": "Serverstandard",
+      "free": "Kostenlos",
+      "noMatch": "Keine passenden Modelle",
+      "compare": "In Modellvergleich öffnen"
+    }
   },
   "chat": {
     "approvals": {
@@ -451,7 +462,6 @@
     "reportData": "Berichtsdaten",
     "reasoningLabel": "Reasoning",
     "thinking": {
-      "agentAnalyzing": "{agent} analysiert",
       "skillsApplying": "{skills} werden angewendet",
       "analyzing": "Wird analysiert"
     },
@@ -584,12 +594,14 @@
     "activity": {
       "searching": "Sucht im Web",
       "reading": "Liest Seiten",
+      "makingArtifact": "Erstellt Artefakt · {file}",
       "thinking": "Denkt nach",
       "awaitingApproval": "Wartet auf Freigabe",
       "elapsed": "{seconds} s",
       "detailsRegion": "Verlauf dieser Antwort",
       "retry": "Erneut versuchen",
       "errorTitle": "Die Antwort kam nicht vollständig an.",
+      "details": "Details",
       "keptPartial": "Was bereits ankam, bleibt erhalten.",
       "summary": {
         "searches": "{count, plural, one {# Suche} other {# Suchen}}",
@@ -663,7 +675,10 @@
       "failed": "Fehlgeschlagen",
       "duration": "{seconds} s",
       "args": "Argumente",
-      "result": "Ergebnis"
+      "result": "Ergebnis",
+      "search": "Websuche",
+      "searchFor": "Websuche · „{query}“",
+      "pagesRead": "{count, plural, one {# Seite gelesen} other {# Seiten gelesen}}"
     }
   },
   "compare": {
@@ -2667,6 +2682,16 @@
     "noMatches": "Keine Einträge entsprechen Ihrer Suche.",
     "pluginCatalog": "Plugin-Kataloge",
     "createSkill": "Skill erstellen",
+    "createEntry": {
+      "back": "Zurück zu Erstellen",
+      "open": "Erstellen",
+      "openAria": "{name} erstellen",
+      "skill": { "title": "Skill", "description": "Bündelt wiederkehrende Aufgaben mit Anweisungen und Beispielen. Neu schreiben, als Datei hochladen oder mit KI erzeugen." },
+      "plugin": { "title": "Plugin veröffentlichen", "description": "Bündelt eigene Skills, Agenten und MCP-Einstellungen und veröffentlicht sie in der Galerie dieses Servers." },
+      "mcp": { "title": "MCP-Server verbinden", "description": "Verbindet interne Tools per Adresse oder Befehl." },
+      "agent": { "title": "Eigener Agent", "description": "Erstellt einen Agenten mit festgelegten Anweisungen und Tools." },
+      "import": { "title": "Über Adresse importieren", "description": "GitHub-Repository, MCP-Serveradresse oder Paketnamen einfügen und installieren.", "action": "Adresse eingeben" }
+    },
     "description": "Plugins, Skills und MCP-Server installieren und verwalten."
   },
   "extensions": {
@@ -2690,6 +2715,9 @@
       },
       "requested": "Angeforderte Berechtigungen",
       "noneRequested": "Keine Berechtigungen angefordert",
+      "rowGranted": "Genehmigt",
+      "rowBlocked": "Blockiert",
+      "rowImplicit": "Standardmäßig erlaubt",
       "blocked": "Bis zur erneuten Freigabe gesperrt",
       "label": {
         "network": "Netzwerkzugriff (ausgehender Verkehr von MCP-Servern)",
@@ -2716,6 +2744,13 @@
     "detailFailed": "Komponentendetails konnten nicht geladen werden.",
     "removeConfirm": "Diese Erweiterung entfernen? Skills und Agenten werden archiviert. MCP-Server werden samt gespeicherten Werten und Anmeldungen gelöscht.",
     "removeAria": "Erweiterung entfernen",
+    "drawerRemove": "Entfernen",
+    "info": {
+      "title": "Info",
+      "source": "Quelle",
+      "installedAt": "Installiert",
+      "visibility": "Sichtbarkeit"
+    },
     "status": {
       "active": "Aktiv",
       "draft": "Freigabe ausstehend",
@@ -4199,6 +4234,7 @@
     "newChatWithMode": "Neue Unterhaltung im Modus {mode}",
     "toggleTheme": "Design wechseln",
     "themeHint": "Hell · Dunkel",
+    "folder": "Ordner",
     "empty": "Keine Treffer",
     "searching": "Suche läuft…",
     "resultCount": "{count, plural, =0 {Keine Treffer} one {# Treffer} other {# Treffer}}",
