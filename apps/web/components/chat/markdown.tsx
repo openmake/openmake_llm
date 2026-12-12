@@ -192,7 +192,7 @@ function CodeBlock({ node, children }: PreProps) {
       .catch(() => {});
   };
   return (
-    <div data-code-block="" className="my-3 overflow-hidden rounded-lg border border-border bg-surface-2">
+    <div data-code-block="" className="my-3 overflow-hidden rounded-lg border border-border bg-code-block">
       <div className="flex h-9 items-center gap-2 border-b border-border pl-3.5 pr-1.5 text-xs text-muted">
         <span className="min-w-0 truncate font-mono">{lang ?? t("plain")}</span>
         <span className="ml-auto flex shrink-0 items-center gap-0.5">
