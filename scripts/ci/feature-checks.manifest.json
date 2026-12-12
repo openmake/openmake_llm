@@ -193,6 +193,14 @@
       "apps/api/src/routes/__tests__/artifact-export.routes.test.ts",
       "apps/api/src/routes/__tests__/artifact-publication-bundle.routes.test.ts"
     ],
+    "packages/config/src/conversation-folder-colors.ts": [
+      "apps/api/src/schemas/__tests__/conversation-organization.schema.test.ts",
+      "apps/api/src/controllers/__tests__/session-pin-organize.test.ts"
+    ],
+    "packages/config/src/search-count.ts": [
+      "apps/api/src/chat/__tests__/message-search-count.test.ts",
+      "apps/api/src/sockets/__tests__/ws-chat-sources.test.ts"
+    ],
     "packages/config/src/markdown-code.ts": [
       "apps/api/src/llm/__tests__/artifact-parser-code.test.ts",
       "apps/api/src/llm/__tests__/artifact-parser.test.ts",
