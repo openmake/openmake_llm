@@ -4,11 +4,13 @@
  * 검증 영역:
  *   1. ArtifactStreamParser (incremental): 청크 잘림, 한국어 attribute, partial 태그
  *   2. extractAndStripArtifacts (post-hoc): 명시 태그 + fence fallback + placeholder
+ *   3. stripArtifactMarkup (끊긴 답 저장): 닫힘 여부와 무관하게 마크업을 빼고 바깥 글만
  */
 import {
     ArtifactStreamParser,
     extractAndStripArtifacts,
     findArtifactPlaceholderIds,
+    stripArtifactMarkup,
     stripArtifactPlaceholders,
     type ArtifactInfo,
     type ArtifactStreamCallbacks,
@@ -216,5 +218,52 @@ describe('placeholder 헬퍼 (유령 placeholder 가드)', () => {
         const id = 'weird.id+name';
         const out = stripArtifactPlaceholders(`x [[artifact:${id}]] y`, [id]);
         expect(out).toBe('x  y');
+    });
+});
+
+describe('stripArtifactMarkup (끊긴 답 저장 — 2026-12-12)', () => {
+    const OPEN = '<artifact id="q3-report" kind="html" title="3분기 보고서" lang="html">';
+
+    it('닫히지 않은 블록은 끊긴 데까지의 본문째 빠지고 바깥 글만 남는다', () => {
+        const r = stripArtifactMarkup(`보고서를 만들게요.\n\n${OPEN}\n<!doctype html><h1>3분기</h1><table><tr>`);
+        expect(r.content).toBe('보고서를 만들게요.\n\n');
+        expect(r.artifactIds).toEqual(['q3-report']);
+    });
+
+    it('닫힌 블록도 빠진다 — 저장하지 않으므로 placeholder 를 남기지 않는다', () => {
+        const r = stripArtifactMarkup(`앞 글 ${OPEN}<p>본문</p></artifact> 뒤 글`);
+        expect(r.content).toBe('앞 글  뒤 글');
+        expect(r.content).not.toContain('[[artifact:');
+        expect(r.artifactIds).toEqual(['q3-report']);
+    });
+
+    it('닫힌 블록 뒤 닫히지 않은 블록 — 둘 다 빠지고 사이 글은 남는다', () => {
+        const r = stripArtifactMarkup('하나 <artifact id="a" kind="code">x</artifact> 사이 <artifact id="b" kind="code">y 끊김');
+        expect(r.content).toBe('하나  사이 ');
+        expect(r.artifactIds).toEqual(['a', 'b']);
+    });
+
+    it('끝에 잘린 여는 태그 조각도 남지 않는다(태그가 다 오기 전에 끊겼다)', () => {
+        expect(stripArtifactMarkup('만들게요. <artifact id="q3" ki').content).toBe('만들게요. ');
+        expect(stripArtifactMarkup('만들게요. <ARTIFACT kind=html').content).toBe('만들게요. ');
+        expect(stripArtifactMarkup('만들게요. <arti').content).toBe('만들게요. ');
+    });
+
+    it('아티팩트가 없는 글은 그대로다 — 파서가 붙들던 끝 글(`a < b`, `<`)도 남는다', () => {
+        const text = '그냥 답이에요.\n\n- 항목 하나\n- a < b 인 경우\n\n```ts\nconst x = 1;\n```';
+        expect(stripArtifactMarkup(text)).toEqual({ content: text, artifactIds: [] });
+        expect(stripArtifactMarkup('끝이 a < b').content).toBe('끝이 a < b');
+        expect(stripArtifactMarkup('x <').content).toBe('x <');
+        expect(stripArtifactMarkup('<b>굵게</b> 그리고 <artifactual 이란 낱말').content).toBe('<b>굵게</b> 그리고 <artifactual 이란 낱말');
+        expect(stripArtifactMarkup('')).toEqual({ content: '', artifactIds: [] });
+    });
+
+    it('닫힌 아티팩트 뒤 끝 글이 붙들려 있어도 남는다', () => {
+        expect(stripArtifactMarkup(`앞 ${OPEN}x</artifact> 그리고 a < b`).content).toBe('앞  그리고 a < b');
+    });
+
+    it('닫힌 블록은 정상 종료(extractAndStripArtifacts)의 placeholder 자리를 비운 것과 같다 — 같은 문법', () => {
+        const raw = `소개 ${OPEN}<p>본문</p></artifact> 끝`;
+        expect(stripArtifactMarkup(raw).content).toBe(extractAndStripArtifacts(raw).cleanedContent.replace('[[artifact:q3-report]]', ''));
     });
 });
