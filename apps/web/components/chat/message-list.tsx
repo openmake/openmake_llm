@@ -234,13 +234,14 @@ function UserMessage({ content, images }: { content: string; images?: string[] }
   const shown = bubbleImages(images);
   return (
     <div className="flex justify-end">
-      <div className="flex max-w-[80%] flex-col items-end gap-1.5">
+      {/* 말풍선 최대 폭 — 시안 .x-u .bub: min(78%, 560px), 모바일 틀(.x-app.m — 앱은 하단 탭이 나오는 lg 아래) 86% */}
+      <div className="flex max-w-[min(78%,560px)] flex-col items-end gap-1.5 max-lg:max-w-[86%]">
         {shown.length > 0 && <UserMessageImages images={shown} />}
         {(content.trim().length > 0 || shown.length === 0) && (
           <div
             data-testid="user-bubble"
             // 시안 .x-u .bub — 답 본문과 같은 15.5px · 행간 1.65, 오른쪽 아래 꼬리 모서리(20 20 6 20)
-            className="max-w-full whitespace-pre-wrap break-words rounded-[20px_20px_6px_20px] bg-surface-2 px-4 py-2.5 text-[length:var(--text-prose-size)] leading-[1.65] text-fg [[data-theme=dark]_&]:bg-surface-3"
+            className="max-w-full whitespace-pre-wrap break-words rounded-[20px_20px_6px_20px] bg-surface-2 px-4 py-2.5 text-[length:var(--text-prose-size)] leading-[1.65] tracking-[-0.003em] text-fg [[data-theme=dark]_&]:bg-surface-3"
           >
             {content}
           </div>

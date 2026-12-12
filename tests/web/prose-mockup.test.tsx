@@ -77,6 +77,21 @@ test('마크다운이 만드는 단락은 위 세 자리 중 하나다 — 본�
   }
 });
 
+test('단락 간격 12px · 굵게 600 · 본문 자간 -0.003em(시안 .x-prose > * + * · strong · .x-app)', () => {
+  assert.equal(decl(rule('.prose-chat p').body, 'margin'), '0.75rem 0');
+  assert.equal(decl(rule('.prose-chat strong').body, 'font-weight'), '600');
+  assert.equal(decl(rule('.prose-chat').body, 'letter-spacing'), '-0.003em');
+});
+
+test('코드 블록 본문 여백은 위아래 12 · 좌우 14(시안 .x-code pre) — 머리 36 은 그대로', () => {
+  const doc = render('```ts\nconst a = 1;\n```');
+  const block = doc.querySelector('[data-code-block]')!;
+  const pre = block.querySelector('pre')!;
+  for (const c of ['px-3.5', 'py-3']) assert.ok(classes(pre).includes(c), `pre 에 ${c} 없음: ${pre.className}`);
+  assert.equal(classes(pre).includes('p-3.5'), false, '위아래 14 면 시안보다 4px 크다');
+  assert.ok(classes(block.firstElementChild).includes('h-9'), '머리 줄 36px');
+});
+
 test('h3 는 18px/1.4 · 자간 -.02em · 굵기 --fw-heading(다크 500)', () => {
   const { body } = rule('.prose-chat h3');
   assert.equal(decl(body, 'font-size'), '1.125rem');

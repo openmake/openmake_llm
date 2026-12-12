@@ -89,9 +89,9 @@ export function EmptyHero() {
             key={q.id}
             type="button"
             onClick={() => setInputDraft(t(`quickStarts.${q.id}.prompt`))}
-            className="flex min-h-14 max-w-[15rem] shrink-0 items-center gap-2.5 rounded-xl border border-border bg-surface/70 px-3 py-2.5 text-left text-sm font-medium text-fg transition hover:border-border-strong hover:bg-surface hover:shadow-2 motion-safe:md:hover:-translate-y-0.5 md:max-w-none md:flex-col md:items-start md:gap-2 md:px-3.5 md:py-3"
+            className="flex min-h-14 max-w-[15rem] shrink-0 items-center gap-2.5 rounded-xl border border-border bg-surface/70 px-3 py-2.5 text-left text-sm font-medium text-fg transition hover:border-border-strong hover:bg-surface hover:shadow-2 [[data-theme=dark]_&]:bg-surface-2/60 [[data-theme=dark]_&]:hover:bg-surface-2 motion-safe:md:hover:-translate-y-0.5 md:max-w-none md:flex-col md:items-start md:gap-2 md:px-3.5 md:py-3"
           >
-            <q.icon className="box-content h-[18px] w-[18px] shrink-0 rounded-lg bg-surface-2 p-1.5 text-muted" aria-hidden />
+            <q.icon className="box-content h-[18px] w-[18px] shrink-0 rounded-lg bg-surface-2 p-1.5 text-muted [[data-theme=dark]_&]:bg-surface-3" aria-hidden />
             <span className="min-w-0 break-words">
               <span className="block">{t(`quickStarts.${q.id}.label`)}</span>
               <span className="mt-0.5 block text-xs font-normal leading-snug text-muted max-md:truncate">{t(`quickStarts.${q.id}.description`)}</span>
