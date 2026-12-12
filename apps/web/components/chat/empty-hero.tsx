@@ -112,9 +112,10 @@ export function CompareEntry() {
     <Link
       href="/compare"
       title={t("emptyState.compareHint")}
-      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium text-fg-2 transition hover:bg-surface-2 hover:text-fg pointer-coarse:min-h-11"
+      // 시안 ghost sm — 높이 28 · 13px · 모서리 8(터치 44). 머리줄의 공유 · 아티팩트 단추와 같은 모양
+      className="inline-flex min-h-7 items-center gap-1.5 rounded-[var(--radius-element)] px-2.5 text-[13px] font-medium text-fg-2 transition hover:bg-[var(--color-overlay-hover)] hover:text-fg pointer-coarse:min-h-11"
     >
-      <Columns2 className="h-4 w-4 shrink-0" aria-hidden />
+      <Columns2 className="h-[15px] w-[15px] shrink-0" aria-hidden />
       <span className="max-sm:sr-only">{t("emptyState.compareCta")}</span>
     </Link>
   );
