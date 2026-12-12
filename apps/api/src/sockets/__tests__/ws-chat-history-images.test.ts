@@ -53,7 +53,7 @@ describe('handleChatMessage — history 이미지 초과', () => {
             history: [{ role: 'user', content: '그림', images: many(FILE_ATTACH_LIMITS.MAX_IMAGES) }, { role: 'assistant', content: '네' }],
         } as WSMessage;
         await handleChatMessage(ws, msg, { cluster: {} as never, extWs, logger: log });
-        expect(sent).toEqual([{ type: 'error', message: `이미지는 최대 ${FILE_ATTACH_LIMITS.MAX_IMAGES}개까지 첨부할 수 있습니다` }]);
+        expect(sent).toEqual([{ type: 'error', message: `이미지는 최대 ${FILE_ATTACH_LIMITS.MAX_IMAGES}개까지 첨부할 수 있어요.` }]);
         expect(extWs._abortController).toBeNull();
     });
 
@@ -69,6 +69,6 @@ describe('handleChatMessage — history 이미지 초과', () => {
         } as WSMessage;
         // 저장 경로만 있는 현재 턴 = 이미지 없음 → 빈 메시지 검사에서 멈춘다(상한 오류가 아니다 — 종전 다시 연 대화와 같다)
         await handleChatMessage(ws, msg, { cluster: {} as never, extWs, logger: log });
-        expect(sent).toEqual([{ type: 'error', message: '메시지가 필요합니다' }]);
+        expect(sent).toEqual([{ type: 'error', message: '메시지를 입력해 주세요.' }]);
     });
 });

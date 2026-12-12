@@ -61,10 +61,10 @@ describe('deep-research 채팅 모드', () => {
         expect(body).toContain('총 3단계 연구, 1개 소스');
     });
 
-    it('첨부를 쓰지 않으므로 파일 첨부를 문구로 거절한다 — WS 안내와 같은 7개 언어, ko 는 종전 문구', () => {
+    it('첨부를 쓰지 않으므로 파일 첨부를 문구로 거절한다 — WS 안내와 같은 7개 언어, ko 는 해요체', () => {
         const messages = deepResearchChatMode.inputPolicy.rejectFileAttachmentsMessages ?? {};
         expect(Object.keys(messages).sort()).toEqual(Object.keys(WS_ERROR_MESSAGES).sort());
         for (const text of Object.values(messages)) expect(text.trim()).not.toBe('');
-        expect(messages.ko).toBe('딥 리서치 모드에서는 파일 첨부를 지원하지 않습니다. 첨부를 제거하거나 일반 채팅으로 질문해 주세요.');
+        expect(messages.ko).toBe('딥 리서치 모드에서는 파일 첨부를 지원하지 않아요. 첨부를 제거하거나 일반 채팅으로 질문해 주세요.');
     });
 });

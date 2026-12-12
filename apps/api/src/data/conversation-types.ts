@@ -66,6 +66,8 @@ export interface ConversationMessage {
     sources?: import('../tools/web-search/types').SearchSourceRef[];
     /** 사용자 메시지에 붙인 이미지(225) — 같은 출처 경로(소유자·관리자만 받는다, routes/chat-message-images). 없으면 필드 없음 */
     images?: string[];
+    /** assistant 답변의 생성 소요 시간(ms, 저장된 response_time_ms) — 다시 연 대화의 "모델 · 9.2초". 저장값이 없거나 0 이면 필드 없음 */
+    responseTimeMs?: number;
 }
 
 /**
@@ -152,7 +154,14 @@ export function rowToMessage(row: MessageRow): ConversationMessage {
         reasoningSummary: row.reasoning_summary || undefined,
         ...(Array.isArray(row.sources) && row.sources.length > 0 ? { sources: row.sources as import('../tools/web-search/types').SearchSourceRef[] } : {}),
         ...imagesField(row),
+        ...responseTimeField(row),
     };
+}
+
+/** 저장된 답변 소요 시간 — 양의 정수일 때만 싣는다(저장 경로가 0·없음을 NULL 로 넣는다: conversation-messages addMessage) */
+function responseTimeField(row: MessageRow): { responseTimeMs?: number } {
+    const ms = row.response_time_ms == null ? NaN : Number(row.response_time_ms);
+    return Number.isInteger(ms) && ms > 0 ? { responseTimeMs: ms } : {};
 }
 
 /** 저장된 첨부 이미지 → 같은 출처 경로(225). 없으면 필드를 싣지 않는다 */

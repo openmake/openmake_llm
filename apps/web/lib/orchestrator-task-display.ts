@@ -30,6 +30,16 @@ export function formatElapsed(ms: number): string {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 }
 
+/**
+ * 진행 배너를 그릴까 — 계획이 나오기 전(planning · 작업 0개)에는 그리지 않는다.
+ * 그 사이는 답 자리의 활동 한 줄이 "생각하는 중"을 보인다(시안 v2). 계획은 대개 simple 로 끝나 배너 없이 답으로 넘어가므로,
+ * 여기서 "질문 분석 중" 배너를 띄우면 모든 질문의 첫 순간에 활동 줄과 두 줄이 겹쳐 깜빡였다.
+ */
+export function showOrchestratorBanner(progress: { phase: string; tasks: ReadonlyArray<unknown> } | null | undefined): boolean {
+  if (!progress) return false;
+  return !(progress.phase === "planning" && progress.tasks.length === 0);
+}
+
 /** 실행 중 작업이 하나라도 있는가 — 1초 타이머를 돌릴지 */
 export function hasRunningTask(tasks: ReadonlyArray<{ status: string }>): boolean {
   return tasks.some((t) => t.status === "running");

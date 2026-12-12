@@ -33,7 +33,7 @@ function recorder() {
 }
 
 test('quota_exceeded 는 retryAfter 가 있어도 서버 문구 그대로 — 꼬리말을 만들지 않는다', () => {
-  const message = '⚠️ 시간당 토큰 사용 한도를 초과했습니다 (1,200 / 1,000 토큰). 약 1시간 후 다시 시도할 수 있습니다.';
+  const message = '⚠️ 시간당 토큰 사용 한도를 초과했어요 (1,200 / 1,000 토큰). 약 1시간 후 다시 시도할 수 있어요.';
   const { calls, fn } = recorder();
   assert.equal(wsErrorText({ message, errorType: 'quota_exceeded', retryAfter: 3600 }, 'fallback', fn), message);
   assert.deepEqual(calls, []);

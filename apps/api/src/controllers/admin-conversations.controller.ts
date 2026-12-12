@@ -103,26 +103,47 @@ export async function getConversations(req: Request, res: Response): Promise<voi
     }
 }
 
+/** 비교 창의 길이(일) — "지난주 같은 요일" */
+const WEEK_DAYS = 7;
+
+/**
+ * PURE: 통계 창 — 오늘 0시(서버 시각), 지난주 같은 요일 0시, 지난주 같은 시각.
+ * 날짜 이동은 달력 기준(setDate)이라 서머타임이 낀 주에도 0시가 0시로 맞는다.
+ */
+export function statsWindows(now: Date): { todayStart: Date; prevWeekStart: Date; prevWeekNow: Date } {
+    const todayStart = new Date(now);
+    todayStart.setHours(0, 0, 0, 0);
+    const prevWeekStart = new Date(todayStart);
+    prevWeekStart.setDate(prevWeekStart.getDate() - WEEK_DAYS);
+    const prevWeekNow = new Date(now);
+    prevWeekNow.setDate(prevWeekNow.getDate() - WEEK_DAYS);
+    return { todayStart, prevWeekStart, prevWeekNow };
+}
+
 /**
  * GET /api/admin/stats - 관리자 대시보드 통계
  */
 export async function getStats(req: Request, res: Response): Promise<void> {
     try {
         const pool = getPool();
-        const todayStart = new Date();
-        todayStart.setHours(0, 0, 0, 0);
+        const { todayStart, prevWeekStart, prevWeekNow } = statsWindows(new Date());
 
+        // today_queries_prev_week — 지난주 같은 요일 0시부터 같은 시각까지(시안 v2 AD2 "지난주 대비"). 오늘 값이 하루 중간이라
+        // 지난주 하루 전체와 견주면 아침마다 크게 줄어 보이므로 같은 시각까지만 센다.
         const result = await pool.query(
             `SELECT
                 (SELECT COUNT(*) FROM conversation_messages
                  WHERE role = 'user' AND created_at >= $1) AS today_queries,
+                (SELECT COUNT(*) FROM conversation_messages
+                 WHERE role = 'user' AND created_at >= $2 AND created_at < $3) AS today_queries_prev_week,
                 (SELECT COUNT(*) FROM conversation_messages) AS total_messages,
                 (SELECT COUNT(*) FROM conversation_sessions) AS total_sessions`,
-            [todayStart.toISOString()]
+            [todayStart.toISOString(), prevWeekStart.toISOString(), prevWeekNow.toISOString()]
         );
 
         res.json(success({
             today_queries: parseInt(result.rows[0].today_queries, 10),
+            today_queries_prev_week: parseInt(result.rows[0].today_queries_prev_week, 10),
             total_messages: parseInt(result.rows[0].total_messages, 10),
             total_sessions: parseInt(result.rows[0].total_sessions, 10)
         }));

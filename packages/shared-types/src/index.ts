@@ -99,6 +99,8 @@ export interface ChatMessage {
   created_at?: string;
   /** assistant 답변의 웹검색 출처(156) — 히스토리 payload(클라→서버)에는 싣지 않는다 */
   sources?: SearchSourceRef[];
+  /** assistant 답변의 생성 소요 시간(ms, 저장값) — 이력 조회에만 있다. 히스토리 payload(클라→서버)에는 싣지 않는다 */
+  responseTimeMs?: number;
 }
 
 /* ── WebSocket 채팅 프로토콜 (sockets/ws-chat-handler 와 페어) ───────── */

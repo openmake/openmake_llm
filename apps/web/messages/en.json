@@ -844,6 +844,7 @@
   "history": {
     "title": "Conversation history",
     "description": "Search past conversations and pick up where you left off.",
+    "summary": "{conversations, plural, one {# conversation} other {# conversations}} · {agentTasks, plural, one {# agent task} other {# agent tasks}} · {folders, plural, one {# folder} other {# folders}}",
     "searchPlaceholder": "Search conversation titles...",
     "deleteAllButton": "Delete all",
     "loading": "Loading...",
@@ -1776,6 +1777,13 @@
     "stats": {
       "totalUsers": "Total Users",
       "todayRequests": "Today's Requests",
+      "trend": {
+        "up": "Up",
+        "down": "Down",
+        "flat": "No change",
+        "vsLastWeek": "vs last week",
+        "todayHint": "Compared with the same weekday last week, up to the same time"
+      },
       "systemStatus": "System Status",
       "viewSystem": "View status",
       "activeSub": "{count} active",

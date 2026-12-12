@@ -42,7 +42,7 @@ interface ChatMessage extends Pick<SharedChatMessage, "role" | "content" | "imag
   notice?: boolean;
   /** 답이 끊긴 안내(notice) — error: 오류로 끝남 · stopped: 사용자가 멈춤. 메시지 목록이 답 자리에 "다시 시도" 와 함께 그린다 */
   noticeKind?: "error" | "stopped";
-  /** 이번 브라우저에서 잰 턴 시간(보내기 → 끝, ms) — 다시 연 기록의 답에는 없다(서버가 저장하지 않는다) */
+  /** 답 소요 시간(ms) — 이번 브라우저에서 잰 턴 시간(보내기 → 끝). 다시 연 기록의 답은 서버가 저장한 생성 시간(responseTimeMs)이고, 저장값이 없으면 없다 */
   elapsedMs?: number;
   /** user 메시지에 파일 첨부가 있었음 — 첨부 원본은 히스토리 미보존이라 재생성 대상에서 제외. */
   hasAttachments?: boolean;

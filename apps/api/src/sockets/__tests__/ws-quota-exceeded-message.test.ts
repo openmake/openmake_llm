@@ -40,9 +40,9 @@ describe('WS_QUOTA_EXCEEDED_MESSAGES 누락', () => {
 describe('quotaExceededMessage', () => {
     it('ko: 한도 종류·토큰 단위·다시 시도할 수 있는 시점', () => {
         expect(quotaExceededMessage('ko', { quotaType: 'hourly', used: 1200, limit: 1000, retryAfterSeconds: 3600 }))
-            .toBe('시간당 토큰 사용 한도를 초과했습니다 (1,200 / 1,000 토큰). 약 1시간 후 다시 시도할 수 있습니다.');
+            .toBe('시간당 토큰 사용 한도를 초과했어요 (1,200 / 1,000 토큰). 약 1시간 후 다시 시도할 수 있어요.');
         expect(quotaExceededMessage('ko', { quotaType: 'weekly', used: 50000, limit: 40000, retryAfterSeconds: 86400 }))
-            .toBe('주간 토큰 사용 한도를 초과했습니다 (50,000 / 40,000 토큰). 약 1일 후 다시 시도할 수 있습니다.');
+            .toBe('주간 토큰 사용 한도를 초과했어요 (50,000 / 40,000 토큰). 약 1일 후 다시 시도할 수 있어요.');
     });
 
     it('비용 예산은 USD micros 를 통화로 표시한다', () => {
@@ -52,7 +52,7 @@ describe('quotaExceededMessage', () => {
 
     it('retryAfter 가 없으면 시점 문장을 붙이지 않는다', () => {
         expect(quotaExceededMessage('ko', { quotaType: 'hourly', used: 10, limit: 5 }))
-            .toBe('시간당 토큰 사용 한도를 초과했습니다 (10 / 5 토큰).');
+            .toBe('시간당 토큰 사용 한도를 초과했어요 (10 / 5 토큰).');
         expect(quotaExceededMessage('ja', { quotaType: 'hourly', used: 10, limit: 5, retryAfterSeconds: 0 }))
             .toBe('1時間あたりのトークン使用上限を超えました（10 / 5 トークン）。');
     });

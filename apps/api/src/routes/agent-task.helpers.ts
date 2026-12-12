@@ -13,6 +13,8 @@ import { getPool, getUnifiedDatabase } from '../data/models/unified-database';
 import { AgentTaskParkRepository } from '../data/repositories/agent-task-park-repository';
 import { getAgentTaskQueue } from '../services/agent-task/task-queue';
 import { LOCAL_BRIDGE } from '../config/local-bridge';
+import { getTaskSandboxConfig } from '../config/task-sandbox';
+import { displayedApprovalPolicy } from '../services/agent-task/approval-policy-restore';
 import { getLocalBridgeRegistry } from '../services/local-bridge/registry';
 import type { AgentTaskInputFile } from '../services/AgentTaskService';
 import { createLogger } from '../utils/logger';
@@ -144,11 +146,14 @@ export function toPublicTask(t: Record<string, unknown>) {
         : undefined;
     // resume 라우트가 허용하는 범위와 일치 — failed/cancelled + checkpoint. (웹 Resume 버튼은 여기에
     // RESUMABLE_ERROR_CODES 를 추가로 거르므로 cancelled 포함이 웹 노출을 바꾸지 않는다.)
+    // 화면용 승인 정책(AG3) — approval_policy(저장값)의 뜻은 그대로 두고, 기본값으로 돈 작업의 실제 정책을 따로 싣는다
+    const effectivePolicy = displayedApprovalPolicy(t, { localExecutorEnabled: LOCAL_BRIDGE.ENABLED, sandboxDefault: getTaskSandboxConfig().approvalPolicy });
     return {
         ...rest,
         ...(fileMetas ? { input_files: fileMetas } : {}),
         resumable: !!checkpoint && (t.status === 'failed' || t.status === 'cancelled'),
         ...queuePositionOf(t),
+        ...(effectivePolicy ? { effective_approval_policy: effectivePolicy } : {}),
     };
 }
 

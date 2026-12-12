@@ -91,10 +91,11 @@ describe('Chat Sessions 응답 계약', () => {
         mockDb.getSession.mockResolvedValue(sessionRow);
         mockDb.getMessages.mockResolvedValue([
             { role: 'user', content: '안녕', created_at: '2026-08-16T00:00:00.000Z' },
-            { role: 'assistant', content: '안녕하세요', model: 'local-llm:m1', tokens: 12, created_at: '2026-08-16T00:00:01.000Z' },
+            { role: 'assistant', content: '안녕하세요', model: 'local-llm:m1', tokens: 12, created_at: '2026-08-16T00:00:01.000Z', responseTimeMs: 9200 },
         ]);
         const r = await request(app).get('/api/chat/sessions/s1/messages');
         expect(r.status).toBe(200);
+        expect(r.body.data.messages[1].responseTimeMs).toBe(9200);
         expectContract('/api/chat/sessions/{sessionId}/messages', 'get', '200', r.body);
     });
 

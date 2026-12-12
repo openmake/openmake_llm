@@ -10,9 +10,9 @@
  * @module errors/quota-unavailable.error
  */
 
-/** 공개 문구 — 설정 이름·원인 없이 "잠시 뒤 다시" 만 알린다. ko 는 이 오류의 message, en 은 OpenAI 호환 503 본문 */
+/** 공개 문구 — 설정 이름·원인 없이 "잠시 뒤 다시" 만 알린다. ko 는 이 오류의 message(해요체), en 은 OpenAI 호환 503 본문 */
 export const QUOTA_UNAVAILABLE_PUBLIC_MESSAGES = {
-    ko: '사용량 한도 확인 서비스를 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도해주세요.',
+    ko: '사용량 한도 확인 서비스를 일시적으로 사용할 수 없어요. 잠시 후 다시 시도해 주세요.',
     en: 'The usage quota service is temporarily unavailable. Please try again shortly.',
 } as const;
 
