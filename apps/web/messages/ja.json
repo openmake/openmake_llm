@@ -335,6 +335,7 @@
     "dropToAttach": "ここにファイルをドロップして添付",
     "modeHeading": "モード",
     "modeSelect": "モードを選択",
+    "modesOn": "オン: {modes}",
     "toolsButton": "モード",
     "toggleOff": "{label}をオフにする",
     "removeAttachment": "{name}を削除",
@@ -417,7 +418,17 @@
       "report": "多くの情報源を読んでレポートにまとめます"
     },
     "interceptHeading": "この会話を引き継ぐモード",
-    "modelChipLabel": "モデル: {model} — 既定のモデルを変更"
+    "modelChipLabel": "モデル: {model} — 既定のモデルを変更",
+    "modelMenu": {
+      "label": "モデルを選ぶ",
+      "search": "モデルを検索",
+      "autoHeading": "自動",
+      "autoNow": "サーバーの既定 · 現在 {model}",
+      "autoHint": "サーバーの既定",
+      "free": "無料",
+      "noMatch": "一致するモデルがありません",
+      "compare": "モデル比較で開く"
+    }
   },
   "chat": {
     "approvals": {
@@ -451,7 +462,6 @@
     "reportData": "レポートデータ",
     "reasoningLabel": "思考プロセス",
     "thinking": {
-      "agentAnalyzing": "{agent} が分析中",
       "skillsApplying": "{skills} を適用中",
       "analyzing": "分析中"
     },
@@ -584,12 +594,14 @@
     "activity": {
       "searching": "ウェブを検索中",
       "reading": "ページを読んでいます",
+      "makingArtifact": "アーティファクトを生成中 · {file}",
       "thinking": "考え中",
       "awaitingApproval": "承認を待っています",
       "elapsed": "{seconds}秒",
       "detailsRegion": "この回答の進行過程",
       "retry": "再試行",
       "errorTitle": "回答を最後まで受け取れませんでした。",
+      "details": "詳細",
       "keptPartial": "受け取った部分は残してあります。",
       "summary": {
         "searches": "検索 {count}回",
@@ -663,7 +675,10 @@
       "failed": "失敗",
       "duration": "{seconds}秒",
       "args": "引数",
-      "result": "結果"
+      "result": "結果",
+      "search": "ウェブ検索",
+      "searchFor": "ウェブ検索 · 「{query}」",
+      "pagesRead": "{count}件のページを閲覧"
     }
   },
   "compare": {
@@ -2667,6 +2682,16 @@
     "noMatches": "検索条件に一致する項目がありません。",
     "pluginCatalog": "プラグインカタログ",
     "createSkill": "スキルを作成",
+    "createEntry": {
+      "back": "作成に戻る",
+      "open": "作成",
+      "openAria": "{name}を作成",
+      "skill": { "title": "スキル", "description": "指示と例で繰り返し作業をまとめます。新しく書く、ファイルで上げる、AI で作ることができます。" },
+      "plugin": { "title": "プラグインを公開", "description": "自分で作ったスキル · エージェント · MCP 設定をまとめて、このサーバーのギャラリーに公開します。" },
+      "mcp": { "title": "MCP サーバーを接続", "description": "社内ツールをアドレスやコマンドで接続します。" },
+      "agent": { "title": "カスタムエージェント", "description": "指示とツールを決めておいたエージェントを作ります。" },
+      "import": { "title": "アドレスから取り込む", "description": "GitHub リポジトリ、MCP サーバーのアドレス、パッケージ名を貼り付けてインストールします。", "action": "アドレスを入力" }
+    },
     "description": "プラグイン・スキル・MCP サーバーをインストールして管理します。"
   },
   "extensions": {
@@ -2690,6 +2715,9 @@
       },
       "requested": "要求された権限",
       "noneRequested": "要求された権限なし",
+      "rowGranted": "承認済み",
+      "rowBlocked": "ブロック中",
+      "rowImplicit": "既定で許可",
       "blocked": "再承認まで停止中の権限",
       "label": {
         "network": "ネットワーク使用（MCP サーバーの外部通信）",
@@ -2716,6 +2744,13 @@
     "detailFailed": "コンポーネント情報の取得に失敗しました。",
     "removeConfirm": "この拡張を削除しますか?スキルとエージェントはアーカイブされ、MCP サーバーは保存した接続値・ログインとともに削除されます。",
     "removeAria": "拡張を削除",
+    "drawerRemove": "削除",
+    "info": {
+      "title": "情報",
+      "source": "提供元",
+      "installedAt": "インストール日",
+      "visibility": "公開範囲"
+    },
     "status": {
       "active": "有効",
       "draft": "承認待ち",
@@ -4199,6 +4234,7 @@
     "newChatWithMode": "{mode}モードで新しい会話",
     "toggleTheme": "テーマを切り替え",
     "themeHint": "ライト · ダーク",
+    "folder": "フォルダ",
     "empty": "一致する項目がありません",
     "searching": "検索中…",
     "resultCount": "{count, plural, =0 {一致する項目なし} other {#件}}",

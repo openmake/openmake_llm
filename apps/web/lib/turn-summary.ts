@@ -130,6 +130,8 @@ export type Activity =
   | { kind: "thinking"; headline?: string }
   | { kind: "agent"; agent: string }
   | { kind: "skills"; skills: string[] }
+  /** 아티팩트를 받는 중 — 파일 이름(시안 v2 "아티팩트 만드는 중 · dashboard.html", AR6) */
+  | { kind: "artifact"; fileName: string }
   | { kind: "analyzing" };
 
 export interface ActivityInput {
@@ -141,14 +143,17 @@ export interface ActivityInput {
   thinkingHeadline?: string;
   agent?: { name: string } | null;
   skills?: readonly string[];
+  /** 지금 받는 아티팩트의 파일 이름(artifact_start ~ artifact_end) */
+  artifactFileName?: string | null;
 }
 
-export function currentActivity({ approvalPending, activeTool, thinking, thinkingHeadline, agent, skills = [] }: ActivityInput): Activity {
+export function currentActivity({ approvalPending, activeTool, thinking, thinkingHeadline, agent, skills = [], artifactFileName }: ActivityInput): Activity {
   if (approvalPending) return { kind: "approval" };
   if (activeTool) {
     const kind = toolKind(activeTool);
     return kind === "other" ? { kind: "tool", tool: activeTool } : { kind };
   }
+  if (artifactFileName) return { kind: "artifact", fileName: artifactFileName };
   if (thinking) {
     const headline = thinkingHeadline?.trim();
     return headline ? { kind: "thinking", headline } : { kind: "thinking" };

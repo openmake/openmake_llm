@@ -20,6 +20,7 @@ import type { ConversationFolder } from "@openmake/shared-types";
 import { useAppStore } from "@/lib/store";
 import { visibleNavItems } from "@/lib/nav";
 import { openChatSession } from "@/lib/open-chat-session";
+import { chatSessionHref } from "@/lib/chat-session-link";
 import { notify } from "@/lib/toast";
 import {
   conversationDateGroup,
@@ -31,6 +32,7 @@ import {
 } from "@/lib/conversations-query";
 import {
   PALETTE_CONVERSATION_LIMIT,
+  PALETTE_FOLDER_LIMIT,
   PALETTE_RECENT_LIMIT,
   PALETTE_SEARCH_DEBOUNCE_MS,
   PALETTE_SEARCH_LIMIT,
@@ -185,9 +187,28 @@ function PaletteDialog({ onClose, startNewChat }: { onClose: () => void; startNe
         ),
         Icon: folder ? Folder : MessageSquare,
         trailing: folder ? folder.name : tSidebar(`groups.${conversationDateGroup(r.updatedAt ?? r.createdAt)}`),
+        // ⌘↵ — 대화 링크로 새 창에서 연다(K2)
+        href: chatSessionHref(id),
         run: () => void openConversation(id, r.title ?? r.name),
       }];
     });
+    // 폴더 — 이름이 검색어와 맞으면(시안 ⌘K 폴더 결과, K1). 고르면 대화 기록을 그 폴더로 걸러 연다. 폴더는 사이드바가 받아 둔 것
+    const folderItems: PaletteItem[] = needle
+      ? (folders ?? [])
+          .filter((f) => matches(f.name))
+          .slice(0, PALETTE_FOLDER_LIMIT)
+          .map((f) => ({
+            key: `f:${f.id}`,
+            group: "conversations" as const,
+            label: f.name,
+            Icon: Folder,
+            trailing: t("folder"),
+            run: () => {
+              useAppStore.getState().requestHistoryFolder(f.id);
+              router.push("/history");
+            },
+          }))
+      : [];
 
     // ── 명령 — 새 대화 · 모드로 새 대화(켜진 add-on 의 채팅 모드) · 테마
     const commandItems: PaletteItem[] = [
@@ -237,7 +258,7 @@ function PaletteDialog({ onClose, startNewChat }: { onClose: () => void; startNe
       }))
       .filter((item) => matches(item.label));
 
-    return [...conversations, ...commands, ...navigate].map((item) => (item.content ? item : { ...item, content: emphasize(item.label, q) }));
+    return [...conversations, ...folderItems, ...commands, ...navigate].map((item) => (item.content ? item : { ...item, content: emphasize(item.label, q) }));
   }, [q, debounced, searchable, found, recent, folders, enabledAddons, user?.role, mac, theme, setTheme, router, startNewChat, openConversation, t, tNav, tSidebar, tComposer]);
 
   const count = items.length;

@@ -252,6 +252,38 @@ test('대화 검색 — 두 글자부터 대화 기록 화면과 같은 ?q= 검�
   }
 });
 
+test('폴더 결과(K1) · 대화도 ⌘↵ 새 창(K2) — 이름이 맞는 폴더를 고르면 대화 기록을 그 폴더로, 대화는 대화 링크로 새 창', async () => {
+  const { v, pushed } = await view();
+  try {
+    await v.until(() => !!searchRow(v), '사이드바');
+    await v.until(() => !!v.byText('aside li > button', A.title), '최근 대화');
+    await v.click(searchRow(v));
+    await v.until(() => !!dialog(v), '열림');
+    // 검색어가 없으면 폴더 결과는 없다 — 첫 줄은 최근 대화이고 ⌘↵ 새 창 안내가 보인다
+    assert.ok(!optionTexts(v).some((t) => t.endsWith(ko.commandPalette.folder)));
+    assert.ok(dialog(v)!.textContent!.includes(ko.commandPalette.footer.newWindow), '대화 줄에서도 ⌘↵ 새 창 안내');
+    const opened: string[] = [];
+    v.window.open = ((url?: string | URL) => { opened.push(String(url)); return null; }) as typeof v.window.open;
+    await v.press(input(v), 'Enter', MOD);
+    assert.equal(opened.length, 1);
+    assert.equal(opened[0], `/?c=${encodeURIComponent(A.id)}`, '대화 링크로 새 창');
+
+    await v.click(searchRow(v));
+    await v.until(() => !!dialog(v), '다시 열림');
+    await v.type(input(v), '업무');
+    await v.until(() => !!option(v, '업무'), '폴더 결과');
+    const folderRow = options(v).find((o) => o.textContent === `업무${ko.commandPalette.folder}`)!;
+    assert.ok(folderRow, '폴더 줄 — 오른쪽에 "폴더"');
+    assert.equal(folderRow.closest('[role="group"]')?.getAttribute('aria-label'), ko.commandPalette.groups.conversations, '대화 묶음 안(시안)');
+    await v.click(folderRow);
+    assert.deepEqual(pushed, ['/history']);
+    assert.equal(useAppStore.getState().historyFolderRequest, 'f-work', '대화 기록 화면이 그 폴더로 거른다');
+    useAppStore.getState().requestHistoryFolder(null);
+  } finally {
+    await v.cleanup();
+  }
+});
+
 test('명령 — 새 대화 · 채팅 모드로 새 대화(그 모드를 켠다) · ⌘⇧O 새 대화 단축키', async () => {
   const { v } = await view();
   try {

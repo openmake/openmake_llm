@@ -130,7 +130,7 @@ test('대화 행 ⋯ 메뉴 — 키보드로 열고(Enter) 화살표로 하위 �
     const menu = menuOf(v, trigger);
     assert.deepEqual(
       menuItems(menu).map((el) => el.textContent?.trim()),
-      [ko.sidebar.rowMenu.rename, ko.sidebar.rowMenu.moveToFolder, ko.sidebar.rowMenu.delete],
+      [ko.sidebar.rowMenu.rename, ko.sidebar.rowMenu.moveToFolder, ko.conversationShare.button, ko.sidebar.rowMenu.delete], '시안 v2 행 메뉴 — 공유(RM1)',
     );
     // 첫 항목에 포커스 → ↓ 로 "폴더로 옮기기"
     const doc = v.window.document;
@@ -237,7 +237,7 @@ test('게스트 — 폴더 묶음과 "폴더로 옮기기"가 없다(서버가 �
     const trigger = rowMenuTrigger(v, A.title);
     await v.click(trigger);
     await v.until(() => trigger.getAttribute('aria-expanded') === 'true', '메뉴');
-    assert.deepEqual(menuItems(menuOf(v, trigger), { nested: true }).map((el) => el.textContent?.trim()), [ko.sidebar.rowMenu.rename, ko.sidebar.rowMenu.delete]);
+    assert.deepEqual(menuItems(menuOf(v, trigger), { nested: true }).map((el) => el.textContent?.trim()), [ko.sidebar.rowMenu.rename, ko.conversationShare.button, ko.sidebar.rowMenu.delete]);
     assert.equal(v.calls.some((c) => c.path.startsWith('/api/chat/folders')), false);
   } finally {
     await v.cleanup();

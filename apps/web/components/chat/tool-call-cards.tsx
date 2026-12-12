@@ -1,53 +1,72 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { Wrench, LoaderCircle, CircleCheck, CircleX, ChevronRight } from "lucide-react";
+import { ChevronRight, FileText, Search, Wrench } from "lucide-react";
+import type { SearchSourceRef } from "@openmake/shared-types";
 import type { ToolCallView } from "@/lib/tool-calls";
+import { buildTurnSteps, type TurnStep } from "@/lib/turn-steps";
 import { cn } from "@/lib/utils";
 
+/** 단계 점 — 시안 .x-steps li::before: 7 · 세로 선(왼쪽 1.5) 위. 끝남 fg-2, 도는 중 accent + 고리, 실패 danger */
+const DOT =
+  "before:absolute before:-left-[20.5px] before:top-[6px] before:h-[7px] before:w-[7px] before:rounded-full before:content-['']";
+const DOT_TONE: Record<ToolCallView["status"], string> = {
+  done: "before:bg-fg-2",
+  running: "before:bg-accent before:shadow-[0_0_0_3px_var(--accent-ring)]",
+  error: "before:bg-danger",
+};
+const ICONS = { search: Search, pages: FileText, tool: Wrench } as const;
+
 /**
- * 도구 호출 카드 — 답변 한 번에 모델이 부른 도구를 순서대로 보여 준다(이름·상태·걸린 시간).
- * 펼치면 인자와 결과 앞부분이 보인다. 내용은 서버가 가리고 자른 요약이다(lib/tool-calls).
+ * 답 한 번의 단계 — 도구 호출을 사람이 읽는 줄로(시안 v2 .x-steps, L9): "웹 검색 · “검색어”" · "페이지 3곳 읽음 · 도메인" · 그 밖의 도구 이름 · 상태 · 시간.
+ * 인자 · 결과 앞부분(서버가 가리고 자른 요약)이 있는 줄은 눌러 펼친다 — 종전 도구 카드가 보이던 것을 그대로 남긴다.
+ * 목록 이름(aria-label)은 종전 "도구 호출" 그대로.
  */
-export function ToolCallCards({ calls }: { calls: readonly ToolCallView[] }) {
+export function ToolCallCards({ calls, sources = [] }: { calls: readonly ToolCallView[]; sources?: readonly SearchSourceRef[] }) {
   const t = useTranslations("chat.toolCards");
-  if (calls.length === 0) return null;
+  const steps = buildTurnSteps(calls, sources);
+  if (steps.length === 0) return null;
+  const labelOf = (s: TurnStep): string => {
+    if (s.kind === "search") return s.query ? t("searchFor", { query: s.query }) : t("search");
+    if (s.kind === "pages") return [t("pagesRead", { count: s.count }), ...s.domains].join(" · ");
+    const state = s.status === "running" ? t("running") : s.status === "error" ? t("failed") : t("done");
+    const time = typeof s.durationMs === "number" ? ` · ${t("duration", { seconds: (s.durationMs / 1000).toFixed(1) })}` : "";
+    return `${state}${time}`;
+  };
   return (
-    <ul className="mb-2 space-y-1" aria-label={t("label")}>
-      {calls.map((c, i) => {
-        const expandable = !!c.args || !!c.preview;
-        const header = (
+    <ul data-turn-steps="" className="mb-2 grid gap-[9px] text-[13px] leading-normal text-fg-2" aria-label={t("label")}>
+      {steps.map((s, i) => {
+        const Icon = ICONS[s.kind];
+        const details = s.calls.filter((c) => c.args || c.preview);
+        const line = (
           <>
-            {c.status === "running" ? (
-              <LoaderCircle className="h-3.5 w-3.5 shrink-0 animate-spin text-accent" aria-hidden />
-            ) : c.status === "error" ? (
-              <CircleX className="h-3.5 w-3.5 shrink-0 text-danger" aria-hidden />
-            ) : (
-              <CircleCheck className="h-3.5 w-3.5 shrink-0 text-success" aria-hidden />
-            )}
-            <Wrench className="h-3 w-3 shrink-0 text-faint" aria-hidden />
-            <span className="min-w-0 truncate font-mono text-[11px] text-fg-2">{c.toolName}</span>
-            <span className="shrink-0 text-[11px] text-muted">
-              {c.status === "running" ? t("running") : c.status === "error" ? t("failed") : t("done")}
-              {typeof c.durationMs === "number" && ` · ${t("duration", { seconds: (c.durationMs / 1000).toFixed(1) })}`}
+            <Icon className="h-[13px] w-[13px] shrink-0" aria-hidden />
+            {s.kind === "tool" && <span className="shrink-0 font-mono text-xs text-fg-2">{s.name}</span>}
+            <span className={cn("min-w-0 truncate", s.kind === "tool" && "text-muted", s.status === "error" && "text-danger")}>
+              {s.kind === "tool" ? `· ${labelOf(s)}` : labelOf(s)}
             </span>
+            {s.kind !== "tool" && s.status === "error" && <span className="shrink-0 text-danger">· {t("failed")}</span>}
           </>
         );
         return (
-          <li key={i} className="rounded-md border border-border bg-surface-2 text-xs">
-            {expandable ? (
+          <li key={i} data-step-kind={s.kind} data-step-status={s.status} className={cn("relative list-none", DOT, DOT_TONE[s.status])}>
+            {details.length > 0 ? (
               <details className="group">
-                <summary className="flex cursor-pointer list-none items-center gap-1.5 px-2 py-1.5">
-                  {header}
-                  <ChevronRight className="ml-auto h-3 w-3 shrink-0 text-faint transition group-open:rotate-90" aria-hidden />
+                <summary className="flex cursor-pointer list-none items-center gap-2 rounded-sm [&::-webkit-details-marker]:hidden">
+                  {line}
+                  <ChevronRight className="h-3 w-3 shrink-0 text-faint transition group-open:rotate-90" aria-hidden />
                 </summary>
-                <div className="space-y-1.5 border-t border-border px-2 py-1.5">
-                  {c.args && <ToolCallBlock title={t("args")} body={c.args} />}
-                  {c.preview && <ToolCallBlock title={t("result")} body={c.preview} danger={c.status === "error"} />}
+                <div className="mt-1.5 space-y-1.5">
+                  {details.map((c, j) => (
+                    <div key={j} className="space-y-1.5">
+                      {c.args && <ToolCallBlock title={t("args")} body={c.args} />}
+                      {c.preview && <ToolCallBlock title={t("result")} body={c.preview} danger={c.status === "error"} />}
+                    </div>
+                  ))}
                 </div>
               </details>
             ) : (
-              <div className="flex items-center gap-1.5 px-2 py-1.5">{header}</div>
+              <div className="flex items-center gap-2">{line}</div>
             )}
           </li>
         );

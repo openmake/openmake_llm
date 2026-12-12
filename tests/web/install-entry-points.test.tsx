@@ -446,7 +446,7 @@ test('확장 둘러보기: MCP 템플릿은 이름·인자로 계획을 만들�
 });
 
 test('확장 만들기: 스킬 업로드가 파일을 공통 설치 검토로 넘긴다', async () => {
-  const v = await mount(<Providers path="/extensions?view=create" />, {
+  const v = await mount(<Providers path="/extensions?view=create&type=skill" />, {
     ...INSTALL,
     'GET /api/addons': () => ok({ addons: [{ id: 'extension-curation', enabled: false }, { id: 'skill-runtime', enabled: true }] }),
     'GET /api/marketplace/publish/candidates': extensionRoutes['GET /api/marketplace/publish/candidates'],

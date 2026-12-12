@@ -1,8 +1,10 @@
 "use client";
 
 import { approvalTargetPath, customAgentPath } from "@/lib/workspace-targets";
-import { useState, type Dispatch, type SetStateAction } from "react";
-import { useTranslations } from "next-intl";
+import { useId, useState, type Dispatch, type SetStateAction } from "react";
+import { useLocale, useTranslations } from "next-intl";
+import { toBcp47 } from "@/i18n/config";
+import { formatDay } from "@/lib/date-format";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@astryxdesign/core/Button";
@@ -205,6 +207,13 @@ export function InstalledExtensions({
   const activeOrgId = useAppStore((s) => s.auth.currentUser?.activeOrgId ?? null);
 
   const workspaceText = useTranslations("extensionWorkspace");
+  const locale = toBcp47(useLocale());
+  const drawerId = useId();
+  /** 드로어 정보 — 설치한 날(설치 기록 시각), 없으면 빈 값 */
+  const installedOn = (ext: UserExtension) => (ext.created_at ? formatDay(ext.created_at, new Date(), locale) : "");
+  /** 드로어 정보 — 공개 범위(⋯ 메뉴의 선택지와 같은 이름) */
+  const visibilityLabel = (v: ExtensionVisibility | undefined) =>
+    v === "shared" ? t("share.optShared") : v === "organization" ? t("share.optOrganization") : t("share.optPrivate");
   const selected = extensions.find((extension) => extension.id === selectedId);
   const { data: comp, isPending: detailLoading } = useQuery({
     queryKey: ["extension-components", selectedId, refreshKey],
@@ -303,14 +312,17 @@ export function InstalledExtensions({
     }
   }
 
-  async function remove(id: string) {
-    if (!(await confirmDialog({ message: t("removeConfirm"), confirmLabel: t("removeAria"), tone: "danger" }))) return;
+  /** 제거 — 확인을 받고 지운다. 지웠으면 true(드로어에서 부르면 닫는다) */
+  async function remove(id: string): Promise<boolean> {
+    if (!(await confirmDialog({ message: t("removeConfirm"), confirmLabel: t("removeAria"), tone: "danger" }))) return false;
     const prev = extensions;
     onExtensions((list) => list.filter((e) => e.id !== id));
     try {
       await ApiClient.del(`/api/users/me/extensions/${id}`);
+      return true;
     } catch {
       onExtensions(prev); // 실패 시 롤백
+      return false;
     }
   }
 
@@ -548,7 +560,22 @@ export function InstalledExtensions({
                   : null;
               })()}
             </div>
-            <p className="break-all text-sm text-muted">{formatExtensionOrigin(selected.source_url, selected.source_ref)}</p>
+            {/* 정보 — 시안 .x-kv(110 · 1fr · 14px): 출처 · 설치한 날 · 공개 범위(X5). 설치한 사람은 서버가 주지 않아 두지 않는다 */}
+            <section data-testid="ext-drawer-info" aria-labelledby={`${drawerId}-info`}>
+              <h4 id={`${drawerId}-info`} className="mb-2 text-[13px] font-semibold text-fg-2">{t("info.title")}</h4>
+              <dl className="grid grid-cols-[110px_1fr] gap-x-3 gap-y-2 text-sm">
+                <dt className="text-fg-2">{t("info.source")}</dt>
+                <dd className="m-0 min-w-0 break-all text-fg">{formatExtensionOrigin(selected.source_url, selected.source_ref)}</dd>
+                {installedOn(selected) && (
+                  <>
+                    <dt className="text-fg-2">{t("info.installedAt")}</dt>
+                    <dd className="m-0 text-fg">{installedOn(selected)}</dd>
+                  </>
+                )}
+                <dt className="text-fg-2">{t("info.visibility")}</dt>
+                <dd className="m-0 text-fg">{visibilityLabel(selected.visibility)}</dd>
+              </dl>
+            </section>
             <ExtensionPermissionPanel
               ext={selected}
               onUpdated={(patch) =>
@@ -586,20 +613,58 @@ export function InstalledExtensions({
                 <p className="text-xs text-muted">{t("report.hint")}</p>
               </VStack>
             )}
-            {canRefetch(selected.manifest?.sourceKind) && (
-              <VStack gap={2} hAlign="start">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  label={t("manageComponents")}
-                  onClick={() => {
-                    onSelect(undefined);
-                    onInstall({ extensionId: selected.id });
-                  }}
-                />
-                <p className="text-xs text-muted">{t("manageHint")}</p>
-              </VStack>
-            )}
+            {/* 단추 줄 — 시안 .x-drawer-f: 왼쪽 제거(빨간 글자), 오른쪽 구성요소 고르기 · 업데이트(X5). 행 ⋯ 메뉴와 같은 동작 */}
+            {(() => {
+              const check = checkOf(selected);
+              const locked = selected.org_deployment?.removable === false;
+              const refetchable = canRefetch(selected.manifest?.sourceKind);
+              const updatable = !!check && OPENS_REVIEW.has(check.state);
+              return (
+                <div data-testid="ext-drawer-actions" className="flex flex-col gap-1.5 border-t border-border pt-3.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="text-danger"
+                      icon={<Trash2 className="h-[15px] w-[15px]" />}
+                      label={t("drawerRemove")}
+                      isDisabled={locked}
+                      tooltip={locked ? t("deployment.removeLocked") : undefined}
+                      onClick={() => {
+                        const id = selected.id;
+                        void remove(id).then((removed) => { if (removed) onSelect(undefined); });
+                      }}
+                    />
+                    <div className="ml-auto flex flex-wrap items-center gap-2">
+                      {refetchable && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          label={t("manageComponents")}
+                          onClick={() => {
+                            onSelect(undefined);
+                            onInstall({ extensionId: selected.id });
+                          }}
+                        />
+                      )}
+                      {updatable && (
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          isDisabled={!!bulk}
+                          label={t("update.apply")}
+                          onClick={() => {
+                            onSelect(undefined);
+                            onInstall({ extensionId: selected.id });
+                          }}
+                        />
+                      )}
+                    </div>
+                  </div>
+                  {refetchable && <p className="text-xs text-muted">{t("manageHint")}</p>}
+                </div>
+              );
+            })()}
           </VStack>
         )}
       </Drawer>

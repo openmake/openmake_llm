@@ -9,12 +9,11 @@ import {
   Brain,
   SlidersHorizontal,
   Check,
-  ChevronDown,
   Paperclip,
   X,
   Lock,
   Plus,
-  FolderOpen, ListPlus, AlertTriangle } from "lucide-react";
+  FolderOpen, ListPlus } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -27,6 +26,7 @@ import { useDefaultModelSync, isFallbackStatus } from "@/lib/default-model-sync"
 import { ApiClient } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 import { canQueueFollowup, FOLLOWUP_QUEUE_MAX } from "@/lib/followup-queue";
+import { ModelChipMenu } from "./model-menu";
 import { mergeRestoredAttachments, mergeRestoredText } from "@/lib/composer-restore";
 import { detectFileTaskIntent, detectPresentationChatIntent } from "@/lib/file-task-intent";
 import { detectReportTaskIntent } from "@/lib/report-task-intent";
@@ -123,6 +123,7 @@ export function Composer() {
   const modeMenuRef = useRef<HTMLDivElement>(null);
   const modeButtonRef = useRef<HTMLButtonElement>(null);
   const modeMenuId = useId();
+  const modesOnId = useId();
   // 빈 화면(새 대화) — 입력창이 가운데 떠 있다. 같은 컴포넌트가 배치만 바뀐다(ChatStage)
   const heroMode = useAppStore((s) => s.chatHistory.length === 0);
   // 모델 칩을 눌러 설정으로 갈 때 쓰던 글을 들고 간다 — 화면을 떠나며(언마운트) 드래프트로 넘기고, 돌아오면 아래 prefill 이 채운다.
@@ -571,6 +572,12 @@ export function Composer() {
   // 채팅 추론 강도 — Thinking 을 켰을 때만. 모델마다 받는 값이 달라(qwen3.8 은 high 거절) 정규화는 서버가 담당한다.
   const THINKING_LEVELS = THINKING_MODES.filter((m) => m.v !== "off").map((m) => ({ v: m.v, label: m.label }));
   const STYLE_OPTIONS = CHAT_STYLES.map((v) => ({ v, label: tSettings(`responseStyles.${v}`) }));
+  // 켠 모드 · 기본이 아닌 응답 스타일 — 좁은 폭에서 칩 대신 모드 단추가 알린다(L18)
+  const modesOn = [
+    ...TOGGLES.filter((m) => m.on).map((m) => m.label),
+    ...(style !== "default" ? [tSettings(`responseStyles.${style}`)] : []),
+  ];
+  const modesOnText = modesOn.length > 0 ? t("modesOn", { modes: modesOn.join(", ") }) : "";
 
   // 가로채기(bypass) 모드: 켜지면 백엔드가 전용 파이프라인을 타며 일반 도구·아티팩트를 무시.
   // (2026-08-27: 웹·이미지·아티팩트·구조화 답변 토글은 제거 — 모델이 질의에 따라 자동으로
@@ -1037,15 +1044,24 @@ export function Composer() {
               aria-haspopup="dialog"
               aria-controls={modeMenuOpen ? modeMenuId : undefined}
               aria-label={t("modeSelect")}
+              aria-describedby={modesOnText ? modesOnId : undefined}
+              data-modes-on={modesOnText ? "" : undefined}
               className={cn(
                 chipClass,
                 // 좁은 폭에서는 아이콘만 — 높이와 같은 정사각(터치 44px). 이름은 aria-label 이 맡는다
-                "gap-1.5 max-sm:w-8 max-sm:justify-center max-sm:px-0 max-sm:pointer-coarse:w-11",
+                "relative gap-1.5 max-sm:w-8 max-sm:justify-center max-sm:px-0 max-sm:pointer-coarse:w-11",
                 modeMenuOpen ? "bg-surface-2 text-fg" : "text-fg-2 hover:bg-surface-2 hover:text-fg",
+                // 좁은 폭에서는 켠 모드 칩을 숨기고 이 단추가 켜짐을 알린다(시안 v2 모바일 — ＋ · 모드 · 🎤 · 보내기만, L18)
+                modesOnText && !modeMenuOpen && "max-sm:bg-accent-soft max-sm:text-accent",
               )}
             >
               <SlidersHorizontal className="h-4 w-4" aria-hidden />
               <span className="max-sm:hidden">{t("toolsButton")}</span>
+              {modesOnText && (
+                <span id={modesOnId} className="sr-only">
+                  {modesOnText}
+                </span>
+              )}
             </button>
 
             {contextAddons.map((addon) => {
@@ -1066,29 +1082,29 @@ export function Composer() {
                 칩이 바깥 줄의 줄바꿈에 그대로 참여한다(종전 배치). +·모드 메뉴가 잘리지 않도록 그 둘은 이 밖에 둔다. */}
             <div data-composer-chips className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none] sm:contents">
               {/* 켠 모드 칩 — 누르면 끈다. 가로채기 모드 칩은 앰버색(도구·아티팩트를 무시한다는 신호).
-                  좁은 폭에서는 아이콘+× 만(시안 모바일) — 이름은 화면낭독기용으로 남는다.
-                  ⚠️ relative 필수 — sr-only(absolute) 이름의 기준 블록이 칩이어야 칩 영역이 가로로 밀릴 때 함께 움직이고
-                  스크롤 상자에 잘린다(없으면 바깥 컴포저 상자가 기준이라 칩 밖에 남는다 — #1979 와 같은 부류). */}
+                  좁은 폭에서는 숨긴다(시안 v2 모바일, L18) — 켜짐은 모드 단추의 색과 설명(aria-describedby)이, 끄기는 모드 메뉴의 스위치가 맡는다. */}
               {TOGGLES.filter((m) => m.on).map((m) => (
                 <button
                   key={m.key}
                   type="button"
                   onClick={m.flip}
                   title={t("toggleOff", { label: m.label })}
-                  className={cn(chipClass, "relative hover:opacity-80", m.intercept ? "bg-warn-soft text-warn" : "bg-accent-soft text-accent")}
+                  data-mode-chip=""
+                  className={cn(chipClass, "hover:opacity-80 max-sm:hidden", m.intercept ? "bg-warn-soft text-warn" : "bg-accent-soft text-accent")}
                 >
                   <m.icon className="h-3.5 w-3.5" />
-                  <span className="max-sm:sr-only">{m.label}</span>
+                  <span>{m.label}</span>
                   <X className="h-3 w-3 opacity-70" />
                 </button>
               ))}
-              {/* 기본이 아닌 응답 스타일도 칩으로 보인다 — 누르면 기본으로 */}
+              {/* 기본이 아닌 응답 스타일도 칩으로 보인다 — 누르면 기본으로. 좁은 폭에서는 모드 메뉴의 "응답 스타일"이 맡는다(L18) */}
               {style !== "default" && (
                 <button
                   type="button"
                   onClick={() => setStyle("default")}
                   title={t("toggleOff", { label: tSettings(`responseStyles.${style}`) })}
-                  className={cn(chipClass, "bg-surface-2 text-fg-2 hover:text-fg")}
+                  data-mode-chip=""
+                  className={cn(chipClass, "bg-surface-2 text-fg-2 hover:text-fg max-sm:hidden")}
                 >
                   {tSettings(`responseStyles.${style}`)}
                   <X className="h-3 w-3 opacity-70" />
@@ -1110,7 +1126,7 @@ export function Composer() {
           </div>
 
           <div className="flex shrink-0 items-center gap-1">
-            {/* 모델 칩 — 누르면 지금의 모델 선택 방식(설정 → 모델 & 응답 → 기본 모델)을 연다. 저장된 기본 모델의 의미는 바꾸지 않는다
+            {/* 모델 칩 — 누르면 모델 팝오버(시안 v2, E7): 고르면 설정의 기본 모델과 같은 길로 저장한다. 저장된 기본 모델의 의미는 바꾸지 않는다
                 (store.selectedModel 은 서버 판정만 쓴다 — default-model-sync). 게스트는 기본 모델만 써서 잠금 표시.
                 좁은 폭(<sm)에서는 숨긴다 — 시안 v2 모바일 컴포저에 모델 칩이 없다(아래 줄을 한 줄로 지키는 몫). */}
             {isGuest ? (
@@ -1123,28 +1139,19 @@ export function Composer() {
                 <span className="truncate">{modelName}</span>
               </span>
             ) : (
-              <Link
-                href={MODEL_SETTINGS_HREF}
-                data-model-chip
-                onClick={(e) => {
-                  // 새 탭으로 여는 경우는 이 화면이 남으니 들고 가지 않는다
-                  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+              <ModelChipMenu
+                modelsData={modelsData}
+                current={modelsData?.defaultModelSelection?.saved ?? selectedModel}
+                chipName={modelName}
+                chipTitle={modelTitle}
+                isAuto={isAutoModel}
+                // 저장한 기본 모델을 못 써(키 꺼짐 등) 자동으로 답하는 중 — 서버 판정 사유를 경고로 보인다
+                fallbackText={modelFallback ? tSettings(`defaultModel.status.${fallbackStatus}`) : null}
+                settingsHref={MODEL_SETTINGS_HREF}
+                onLeave={() => {
                   draftCarry.current.text = text.trim() ? text : "";
                 }}
-                title={modelTitle}
-                aria-label={t("modelChipLabel", { model: modelName })}
-                // 시안 .x-cb.model — 13px · 점 7 · 사이 7
-                className="hidden h-8 max-w-[13rem] items-center gap-[7px] rounded-full px-2.5 text-[13px] font-medium text-fg-2 transition hover:bg-surface-2 hover:text-fg sm:inline-flex pointer-coarse:h-11"
-              >
-                {/* 저장한 기본 모델을 못 써(키 꺼짐 등) 자동으로 답하는 중 — 서버 판정 사유를 경고로 보인다 */}
-                {modelFallback ? (
-                  <AlertTriangle className="h-3 w-3 shrink-0 text-warn" aria-hidden />
-                ) : (
-                  <span aria-hidden className={cn("h-[7px] w-[7px] shrink-0 rounded-full", isAutoModel ? "bg-m-auto" : "bg-m-default")} />
-                )}
-                <span className="truncate">{modelName}</span>
-                <ChevronDown className="h-3 w-3 shrink-0 text-muted" aria-hidden />
-              </Link>
+              />
             )}
 
             {queueable && (

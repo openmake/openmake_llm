@@ -2,8 +2,8 @@
 
 import { useState, type Dispatch, type SetStateAction } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { ChevronLeft, ChevronRight, Download, Loader2, Plus, RefreshCw, Store, Trash2 } from "lucide-react";
-import { Button, Input } from "@/components/ui/primitives";
+import { ChevronLeft, ChevronRight, Download, Loader2, Package, Plus, RefreshCw, Store, Trash2 } from "lucide-react";
+import { Button, Input, StatusBadge } from "@/components/ui/primitives";
 import { GalleryItemBadges } from "@/components/settings/gallery-item-badges";
 import { ApiClient } from "@/lib/api-client";
 import type { InstallTarget } from "@/lib/install-plan";
@@ -265,44 +265,52 @@ export function CatalogBrowser({
           {catalogFiltered.length === 0 && groupCards.length > 0 ? null : catalogFiltered.length === 0 ? (
             <p className="px-3.5 py-2.5 text-xs text-muted">{t("catalog.noneInstallable")}</p>
           ) : (
-            <ul className="divide-y divide-border">
+            // 출처 안쪽 플러그인 — 시안 v2 카드 문법(.x-ext-g · .x-ext, X7): 3열(좁으면 1 · 중간 2) 카드, 아이콘 40(모서리 11) ·
+            // 이름 14.5/600 · 설명 13 · 아래 배지 줄(출처 · MCP · 갤러리 배지) · 설치 단추. 첫 화면의 출처 행(위 groupCards)은 그대로
+            <ul data-catalog-cards="" className="grid gap-3 p-3 sm:grid-cols-2 lg:grid-cols-3">
               {catalogPageEntries.map((e) => {
                 const p = e.plugin;
                 return (
-                  // 좁은 폭(sm 미만)에서는 설치 단추를 아래 줄로 내리고, 이름은 두 줄까지 · 버전·배지는 그 아래로 흐른다.
-                  // sm 이상은 종전 한 줄 말줄임 그대로(이름 span 은 넓은 폭에서 스타일이 없는 인라인이라 모습이 같다)
-                  <li key={`${e.srcId}:${p.name}`} className="flex items-center gap-3 px-3.5 py-2.5 max-sm:flex-wrap max-sm:gap-y-2">
-                    <div className="min-w-0 flex-1 max-sm:basis-full">
-                      <p className="text-sm text-fg sm:truncate">
-                        <span className="max-sm:line-clamp-2 max-sm:break-words">{p.name}</span>
-                        {p.version && <span className="ml-1.5 font-mono text-xs text-muted max-sm:ml-0">v{p.version}</span>}
-                        <GalleryItemBadges catalogId={e.srcId} pluginName={p.name} />
-                        {p.hasMcp && (
-                          <span className="ml-1.5 rounded border border-border px-1.5 py-0.5 font-mono text-xs text-muted">MCP</span>
-                        )}
-                        {!catalogSource && (
-                          <span className="ml-1.5 rounded bg-surface px-1.5 py-0.5 text-xs text-muted">
-                            {e.srcName}
-                          </span>
-                        )}
+                  <li
+                    key={`${e.srcId}:${p.name}`}
+                    data-catalog-card=""
+                    className="grid grid-cols-[40px_1fr] items-start gap-3.5 rounded-[var(--radius-container)] bg-surface p-4 text-left ring-1 ring-inset ring-border transition-shadow hover:shadow-2"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="grid h-10 w-10 place-items-center rounded-[11px] bg-surface-2 text-fg-2 shadow-[inset_0_0_0_1px_var(--border)] [[data-theme=dark]_&]:bg-surface-3"
+                    >
+                      <Package className="h-[19px] w-[19px]" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[14.5px] font-semibold text-fg">
+                        {/* 카드 폭이 좁아(3열) 긴 이름은 두 줄까지 — 한 줄 말줄임으로 자르지 않는다 */}
+                        <span className="line-clamp-2 min-w-0 break-words">{p.name}</span>
+                        {p.version && <span className="font-mono text-[13px] font-normal text-muted">v{p.version}</span>}
                       </p>
                       {(p.description || p.description_ko) && (
                         <p
-                          className="mt-0.5 line-clamp-2 text-xs text-muted"
+                          className="mt-[3px] line-clamp-2 text-[13px] leading-normal text-fg-2"
                           title={locale === "ko" && p.description_ko ? p.description : undefined}
                         >
                           {locale === "ko" && p.description_ko ? p.description_ko : p.description}
                         </p>
                       )}
+                      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                        {!catalogSource && <StatusBadge tone="outline" label={e.srcName} />}
+                        {p.hasMcp && <StatusBadge tone="outline" label="MCP" />}
+                        <GalleryItemBadges catalogId={e.srcId} pluginName={p.name} />
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="ml-auto"
+                          onClick={() => onInstall({ catalogId: e.srcId, ...(e.multiPlugin ? { plugin: p.name } : {}) })}
+                        >
+                          <Download className="h-4 w-4" />
+                          {t("gallery.install")}
+                        </Button>
+                      </div>
                     </div>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => onInstall({ catalogId: e.srcId, ...(e.multiPlugin ? { plugin: p.name } : {}) })}
-                    >
-                      <Download className="h-4 w-4" />
-                      {t("gallery.install")}
-                    </Button>
                   </li>
                 );
               })}

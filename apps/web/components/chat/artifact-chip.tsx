@@ -9,11 +9,30 @@
  * `fallback` — 저장된 본문에 남은 태그 원문에서 꺼낸 아티팩트(lib/raw-artifacts, 서버에 없음). store 에 같은 id 가 없을 때
  * 그것으로 그리고, 누르면 store 에 올려 패널에서 받은 본문을 연다(패널은 "저장 안 됨" 으로 서버 동작을 감춘다).
  */
-import { ChevronRight, FileCode2 } from "lucide-react";
+import { AppWindow, Atom, ChartColumn, ChevronRight, FileCode2, FileText, Image as ImageIcon, Table2, Workflow, type LucideIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { isArtifactInterrupted, useAppStore, type Artifact } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { countLines } from "./artifact-body";
+
+/**
+ * 카드 썸네일 아이콘 — 종류로 고른다(시안 v2 .x-artcard .th, AR4). 모르는 종류 · 코드는 코드 파일 아이콘.
+ * 이름(data-kind-icon)은 시험이 읽는다.
+ */
+export const ARTIFACT_KIND_ICONS: Readonly<Record<string, { icon: LucideIcon; name: string }>> = {
+  html: { icon: AppWindow, name: "html" },
+  react: { icon: Atom, name: "react" },
+  chart: { icon: ChartColumn, name: "chart" },
+  csv: { icon: Table2, name: "table" },
+  markdown: { icon: FileText, name: "document" },
+  svg: { icon: ImageIcon, name: "image" },
+  mermaid: { icon: Workflow, name: "diagram" },
+};
+const CODE_ICON = { icon: FileCode2, name: "code" } as const;
+
+export function artifactKindIcon(kind: string | undefined): { icon: LucideIcon; name: string } {
+  return (kind && ARTIFACT_KIND_ICONS[kind]) || CODE_ICON;
+}
 
 export function ArtifactChip({ id, fallback }: { id: string; fallback?: Artifact }) {
   const t = useTranslations("chat");
@@ -30,6 +49,8 @@ export function ArtifactChip({ id, fallback }: { id: string; fallback?: Artifact
   const setArtifactPanelOpen = useAppStore((s) => s.setArtifactPanelOpen);
   const registerArtifacts = useAppStore((s) => s.registerArtifacts);
   const title = artifact?.title || t("artifactFallback");
+  const kindIcon = artifactKindIcon(artifact?.kind);
+  const KindIcon = kindIcon.icon;
   const kindLabel = artifact ? (artifact.kind === "code" && artifact.lang ? artifact.lang : artifact.kind).toUpperCase() : null;
   const meta = artifact
     ? [kindLabel, artifact.streaming ? ta("generating") : interrupted ? ta("panel.unsaved") : null, ta("panel.lines", { count: countLines(artifact.content) })].filter(Boolean).join(" · ")
@@ -50,8 +71,8 @@ export function ArtifactChip({ id, fallback }: { id: string; fallback?: Artifact
           : "ring-border hover:shadow-2 hover:ring-border-strong",
       )}
     >
-      <span aria-hidden className="grid h-[42px] w-14 shrink-0 place-items-center rounded-[var(--radius-element)] bg-surface-2 text-muted">
-        <FileCode2 className={cn("h-5 w-5", artifact?.streaming && "animate-pulse")} />
+      <span aria-hidden data-kind-icon={kindIcon.name} className="grid h-[42px] w-14 shrink-0 place-items-center rounded-[var(--radius-element)] bg-surface-2 text-muted">
+        <KindIcon className={cn("h-5 w-5", artifact?.streaming && "animate-pulse")} />
       </span>
       <span className="min-w-0 flex-1">
         <span data-chip-title className="block truncate text-sm font-medium text-fg">{title}</span>

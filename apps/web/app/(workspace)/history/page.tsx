@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { Clock, Search, MessageSquare, Trash2, Bot, Users, FolderInput, FolderPlus, Folder, Hash, X } from "lucide-react";
+import { Clock, Search, MessageSquare, Trash2, Bot, Users, Ellipsis, FolderPlus, Folder, Hash, X } from "lucide-react";
+import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
 import type { ApiSuccess, ConversationFolder } from "@openmake/shared-types";
 import { Button, PageFrame, PageHeader, StatusBadge, StatusDot, type StatusTone } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
@@ -19,6 +20,8 @@ import { openChatSession } from "@/lib/open-chat-session";
 import { notify } from "@/lib/toast";
 import { FolderRail, type HistoryFilter } from "@/components/history/folder-rail";
 import { SessionOrganizeDialog } from "@/components/history/session-organize-dialog";
+import { conversationMenuItems } from "@/components/sidebar/conversation-actions";
+import { ConversationShareModal } from "@/components/chat/conversation-share-modal";
 import { confirmDialog } from "@/lib/confirm-dialog";
 
 /* ── 타입 ────────────────────────────────────────────────── */
@@ -198,6 +201,10 @@ const GROUP_ORDER: DateGroup[] = ["today", "yesterday", "week", "older"];
 export default function HistoryPage() {
   const t = useTranslations("history");
   const tChat = useTranslations("chat"); // 작업 상태·"에이전트 작업" 라벨 재사용 (nav 라벨 재사용 관행)
+  // 행 ⋯ 메뉴 — 사이드바 행 메뉴와 같은 이름(메뉴 이름 · 삭제) · 공유 단추 이름 · 폴더 정리 창 이름
+  const tSidebar = useTranslations("sidebar");
+  const tShare = useTranslations("conversationShare");
+  const tFolders = useTranslations("history.folders");
   const tFailure = useTranslations("requestFailure");
   const locale = toBcp47(useLocale());
   const router = useRouter();
@@ -222,6 +229,10 @@ export default function HistoryPage() {
   const [filter, setFilter] = useState<HistoryFilter>({});
   const [allTags, setAllTags] = useState<string[]>([]);
   const [organizing, setOrganizing] = useState<Session | null>(null);
+  /** 행 메뉴 "공유"로 연 대화 */
+  const [sharingId, setSharingId] = useState<string | null>(null);
+  /** 관리자 전체 보기에서 다른 사용자의 대화 */
+  const isOthers = (s: Session) => viewAll && !!s.ownerId && s.ownerId !== String(myUserId ?? "");
   /** 목록을 서버에서 다시 받게 하는 신호 — 삭제가 응답 없이 끝났을 때(서버에선 이미 지워졌을 수 있다) */
   const [reloadTick, setReloadTick] = useState(0);
   const filterActive = !!(filter.folderId || filter.tag);
@@ -238,6 +249,17 @@ export default function HistoryPage() {
     if (canOrganize) void loadFolders();
     else { setFolders([]); setFilter({}); }
   }, [canOrganize]);
+  // 명령 팔레트에서 고른 폴더(K1) — 본인 목록에서 그 폴더로 거른다(관리자 전체 보기면 본인 목록으로 돌아온다)
+  const folderRequest = useAppStore((s) => s.historyFolderRequest);
+  useEffect(() => {
+    if (!folderRequest || !auth.currentUser) return;
+    if (viewAll) {
+      setViewAll(false);
+      return;
+    }
+    setFilter({ folderId: folderRequest });
+    useAppStore.getState().requestHistoryFolder(null);
+  }, [folderRequest, auth.currentUser, viewAll]);
 
   const createFolder = async (name: string) => {
     await ApiClient.post("/api/chat/folders", { name });
@@ -620,25 +642,34 @@ export default function HistoryPage() {
                           >
                             {s.time}
                           </time>
-                          {s.kind === "chat" && canOrganize && (
-                            <button
-                              type="button"
-                              aria-label={t("folders.organizeAria", { title: s.title })}
-                              onClick={() => setOrganizing(s)}
-                              className="grid h-8 w-8 flex-shrink-0 place-items-center rounded-md text-muted opacity-0 transition hover:bg-surface-3 hover:text-fg focus-visible:opacity-100 group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100"
-                            >
-                              <FolderInput className="h-4 w-4" />
-                            </button>
-                          )}
+                          {/* 행 ⋯ 메뉴(시안 v2 기록 행 · H8) — 사이드바 행 메뉴와 같은 항목 틀(conversation-actions).
+                              폴더 · 태그 정리 창(앱 기능)과 삭제는 종전 그대로 메뉴 안에서, 공유는 머리줄 "공유"와 같은 창.
+                              다른 사용자의 대화(관리자 전체 보기)는 정리 · 공유가 없다(서버가 소유자만 받는다) */}
                           {s.kind === "chat" && (
-                            <button
-                              type="button"
-                              aria-label={t("deleteAria")}
-                              onClick={() => void deleteSession(s)}
-                              className="grid h-8 w-8 flex-shrink-0 place-items-center rounded-md text-muted opacity-0 transition hover:bg-surface-3 hover:text-danger focus-visible:opacity-100 group-hover:opacity-100 [@media(pointer:coarse)]:opacity-100"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
+                            <DropdownMenu
+                              items={conversationMenuItems(
+                                { t: tSidebar, tShare, tOrganize: tFolders },
+                                {
+                                  onOrganize: canOrganize ? () => setOrganizing(s) : undefined,
+                                  onShare: isOthers(s) ? undefined : () => setSharingId(s.id),
+                                  onDelete: () => void deleteSession(s),
+                                },
+                              )}
+                              menuWidth={208}
+                              alignment="end"
+                              renderTrigger={(props) => (
+                                <button
+                                  type="button"
+                                  {...props}
+                                  data-history-row-menu=""
+                                  aria-label={tSidebar("rowMenu.label", { title: s.title })}
+                                  // 시안 .x-btn.ghost.icon.sm — 28 · 모서리 element(터치 44). 지나갈 때 · 포커스 · 메뉴가 열렸을 때 · 터치에서 보인다
+                                  className="grid h-7 w-7 flex-shrink-0 place-items-center rounded-[var(--radius-element)] text-muted opacity-0 transition hover:bg-surface-3 hover:text-fg focus-visible:opacity-100 aria-expanded:opacity-100 group-hover:opacity-100 pointer-coarse:h-11 pointer-coarse:w-11 [@media(pointer:coarse)]:opacity-100"
+                                >
+                                  <Ellipsis className="h-[15px] w-[15px]" aria-hidden />
+                                </button>
+                              )}
+                            />
                           )}
                         </div>
                       </li>
@@ -661,6 +692,7 @@ export default function HistoryPage() {
         onClose={() => setOrganizing(null)}
         onSave={(patch) => (organizing ? saveOrganization(organizing, patch) : Promise.resolve())}
       />
+      {sharingId && <ConversationShareModal key={sharingId} sessionId={sharingId} onCloseAction={() => setSharingId(null)} />}
     </>
   );
 }

@@ -302,8 +302,18 @@ interface AppState {
   // 워크스페이스 셸 (시안 v2 — 접힌 레일 · 명령 팔레트)
   /** 데스크톱 사이드바를 60px 레일로 접었는지 — 새로 고쳐도 유지(영속). 모바일 드로어는 늘 펼친다 */
   sidebarCollapsed: boolean;
+  /**
+   * 출처 · 아티팩트 패널을 열 때 사이드바를 레일로 접지 않는다 — 패널이 열린 동안 사용자가 사이드바를 다시 펼치면 true,
+   * 다시 접으면 false(그 선택을 기억한다, 영속). 시안 v2: 패널을 열면 대화 열을 넓히려 레일로 접는다(AR1 · AR12).
+   */
+  sidebarKeptWithPanel: boolean;
+  /** 패널이 사이드바를 레일로 접었는지 — 패널을 닫으면 펼쳐 되돌린다(영속: 새로 고친 뒤에도 되돌린다) */
+  sidebarRailedByPanel: boolean;
   /** 명령 팔레트(⌘K)가 열려 있는지 — 사이드바·드로어의 검색 행과 단축키가 함께 연다 */
   commandPaletteOpen: boolean;
+  /** 명령 팔레트에서 고른 폴더 — 대화 기록 화면이 그 폴더로 거르고 비운다(K1) */
+  historyFolderRequest: string | null;
+  requestHistoryFolder: (folderId: string | null) => void;
   toggleSidebarCollapsed: () => void;
   setCommandPaletteOpen: (open: boolean) => void;
 
@@ -522,9 +532,19 @@ export const useAppStore = create<AppState>()(
   sourcesPanel: null,
 
   sidebarCollapsed: false,
+  sidebarKeptWithPanel: false,
+  sidebarRailedByPanel: false,
   commandPaletteOpen: false,
-  toggleSidebarCollapsed: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
+  // 패널이 열린 동안 사용자가 접고 펴면 그 선택을 기억하고(다음 패널부터 따른다), 되돌리기는 사용자에게 넘긴다
+  toggleSidebarCollapsed: () =>
+    set((s) => {
+      const collapsed = !s.sidebarCollapsed;
+      if (!selectSidePanelOpen(s)) return { sidebarCollapsed: collapsed };
+      return { sidebarCollapsed: collapsed, sidebarKeptWithPanel: !collapsed, sidebarRailedByPanel: false };
+    }),
   setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
+  historyFolderRequest: null,
+  requestHistoryFolder: (folderId) => set({ historyFolderRequest: folderId }),
 
   thinkingEnabled: true, // 기본 ON — tool calling 중 추론(thinking) 과정을 화면에 노출
   thinkingLevel: "medium",
@@ -859,7 +879,7 @@ export const useAppStore = create<AppState>()(
         typeof window !== "undefined" ? window.localStorage : noopStorage,
       ),
       // 사용자 환경설정만 영속화 — 채팅/아티팩트 등 휘발성 세션 상태는 제외
-      partialize: (s) => ({ selectedModel: s.selectedModel, selectedModelOwner: s.selectedModelOwner, style: s.style, styleOwnerId: s.styleOwnerId, thinkingLevel: s.thinkingLevel, activeUserAgent: s.activeUserAgent, sidebarCollapsed: s.sidebarCollapsed }),
+      partialize: (s) => ({ selectedModel: s.selectedModel, selectedModelOwner: s.selectedModelOwner, style: s.style, styleOwnerId: s.styleOwnerId, thinkingLevel: s.thinkingLevel, activeUserAgent: s.activeUserAgent, sidebarCollapsed: s.sidebarCollapsed, sidebarKeptWithPanel: s.sidebarKeptWithPanel, sidebarRailedByPanel: s.sidebarRailedByPanel }),
     },
   ),
 );
@@ -868,4 +888,9 @@ export const useAppStore = create<AppState>()(
 export function selectOpenSources(s: Pick<AppState, "sourcesPanel" | "chatHistory">): SearchSourceRef[] | null {
   const open = s.sourcesPanel?.sources;
   return open && s.chatHistory.some((m) => m.sources === open) ? open : null;
+}
+
+/** 오른쪽 칸(아티팩트 · 출처 패널)이 보이는지 — 아티팩트 패널은 보일 아티팩트가 있을 때만 그린다(ArtifactPanel 의 visible) */
+export function selectSidePanelOpen(s: Pick<AppState, "artifactPanelOpen" | "artifacts" | "sourcesPanel" | "chatHistory">): boolean {
+  return (s.artifactPanelOpen && s.artifacts.length > 0) || !!selectOpenSources(s);
 }

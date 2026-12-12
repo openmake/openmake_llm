@@ -34,6 +34,18 @@ const EXTERNAL_PROVIDER_LABELS: Record<string, string> = {
   logfare: "🌐 Logfare",
 };
 
+/** provider 묶음 이름 — 설정의 2단계 선택과 입력창 모델 팝오버가 같은 이름을 쓴다. localLabel 은 settings.modelGroup.local */
+export function modelProviderLabel(provider: string, localLabel: string): string {
+  return provider === "local-llm" ? localLabel : (EXTERNAL_PROVIDER_LABELS[provider] ?? `🌐 ${provider}`);
+}
+
+/** provider 순서 — local-llm 먼저, 외부는 응답에 나온 순서 그대로 */
+export function orderedProviders(models: readonly { provider: string }[]): string[] {
+  const seen: string[] = [];
+  for (const m of models) if (!seen.includes(m.provider)) seen.push(m.provider);
+  return seen.sort((a, b) => (a === "local-llm" ? -1 : b === "local-llm" ? 1 : 0));
+}
+
 export function ModelPicker({
   models,
   value,
@@ -47,10 +59,7 @@ export function ModelPicker({
   const t = useTranslations("settings");
   const [filter, setFilter] = useState("");
 
-  const providerLabel = (provider: string) =>
-    provider === "local-llm"
-      ? t("modelGroup.local")
-      : (EXTERNAL_PROVIDER_LABELS[provider] ?? `🌐 ${provider}`);
+  const providerLabel = (provider: string) => modelProviderLabel(provider, t("modelGroup.local"));
 
   // 저장값이 목록에 없는 경우(키 삭제·목록 로딩 전·provider 일시 실패) — 종전엔 "자동" 으로
   // 표시돼 값이 바뀐 것처럼 보였고, provider 를 다시 고르면 onChange('default') 로 실제 초기화됐다.
@@ -64,11 +73,7 @@ export function ModelPicker({
   const allModels = useMemo(() => (orphan ? [...models, orphan] : models), [models, orphan]);
 
   // provider 목록 — local-llm 우선, 외부는 응답 등장 순서 유지
-  const providers = useMemo(() => {
-    const seen: string[] = [];
-    for (const m of allModels) if (!seen.includes(m.provider)) seen.push(m.provider);
-    return seen.sort((a, b) => (a === "local-llm" ? -1 : b === "local-llm" ? 1 : 0));
-  }, [allModels]);
+  const providers = useMemo(() => orderedProviders(allModels), [allModels]);
 
   const currentProvider = useMemo(() => {
     if (!value || value === "default") return PROVIDER_AUTO;

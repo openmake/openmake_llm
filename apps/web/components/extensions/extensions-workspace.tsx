@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { Plus, Search } from "lucide-react";
+import { ChevronLeft, Plus, Search } from "lucide-react";
 import { Button } from "@astryxdesign/core/Button";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Selector } from "@astryxdesign/core/Selector";
@@ -13,6 +13,7 @@ import { Tab, TabList } from "@astryxdesign/core/TabList";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { useEnabledWebAddons } from "@/addons/registry";
 import { InstallDialog } from "@/components/install/install-dialog";
+import { CreateEntry } from "@/components/extensions/create-entry";
 import { PageFrame, PageHeader } from "@/components/ui/primitives";
 import {
   extensionWorkspacePath,
@@ -65,8 +66,11 @@ export function ExtensionsWorkspace({
   const visiblePanels = currentPanels.filter((panel) => {
     if (view === "installed") return !type || type === panel.type;
     if (view === "discover" && source) return panel.type === (source === "templates" ? "mcp" : "plugin");
+    // 만들기 — 카드에서 고른 유형의 폼만(시안 v2 카드 입구, X8). 유형을 고르지 않았으면 카드 입구가 대신 선다
+    if (view === "create") return type === panel.type;
     return true;
   });
+  const createEntry = view === "create" && visiblePanels.length === 0;
 
   return (
     <>
@@ -131,7 +135,15 @@ export function ExtensionsWorkspace({
                 )}
               </HStack>
             )}
-            {visiblePanels.length ? visiblePanels.map(({ type: panelType, Component }) => (
+            {view === "create" && visiblePanels.length > 0 && (
+              <Link href={extensionWorkspacePath({ view: "create" })} className="inline-flex w-fit items-center gap-1 text-sm text-fg-2 hover:text-fg" data-create-back="">
+                <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                {t("createEntry.back")}
+              </Link>
+            )}
+            {createEntry ? (
+              <CreateEntry types={currentPanels.map((panel) => panel.type)} onImport={() => setInstall({})} />
+            ) : visiblePanels.length ? visiblePanels.map(({ type: panelType, Component }) => (
               <Component
                 key={`${user.id}:${view}:${panelType}`}
                 view={view}

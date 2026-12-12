@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslations } from "next-intl";
-import { Check, Ellipsis, FolderInput, FolderMinus, Pencil, Trash2 } from "lucide-react";
-import { DropdownMenu, type DropdownMenuOption } from "@astryxdesign/core/DropdownMenu";
+import { Ellipsis } from "lucide-react";
+import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
 import type { ConversationFolder } from "@openmake/shared-types";
 import type { ConversationRow as ListRow } from "@/lib/conversations-query";
 import { cn } from "@/lib/utils";
 import { FOCUS_RING, rowClass, rowIconButtonClass, type SidebarSize } from "./styles";
+import { conversationMenuItems, useInlineRename } from "./conversation-actions";
 
 /** "최근 대화" 목록 한 줄 + 서버가 함께 주는 폴더(157) */
 export type SidebarConversation = ListRow & { folderId?: string | null };
@@ -17,7 +17,7 @@ export function conversationId(row: SidebarConversation): string | undefined {
 }
 
 /**
- * 대화 한 줄 — 제목 단추 + ⋯ 메뉴(이름 바꾸기 · 폴더로 옮기기 · 삭제).
+ * 대화 한 줄 — 제목 단추 + ⋯ 메뉴(이름 바꾸기 · 폴더로 옮기기 · 공유 · 삭제 — 항목은 conversation-actions 공용).
  * 제목 단추를 `li` 의 첫 자식으로 둔다(목록·삭제 시험이 그 자리로 줄을 찾는다).
  * 폴더로 옮기기는 서버가 로그인한 본인 대화에만 허락하므로 `folders` 가 null(게스트)이면 뺀다.
  */
@@ -30,6 +30,7 @@ export function ConversationRow({
   onOpen,
   onRename,
   onMove,
+  onShare,
   onDelete,
 }: {
   row: SidebarConversation;
@@ -40,94 +41,25 @@ export function ConversationRow({
   onOpen: () => void;
   onRename: (title: string) => Promise<void>;
   onMove: (folderId: string | null) => Promise<void>;
+  /** 공유 창을 연다(머리줄 "공유"와 같은 창) — 없으면 항목을 뺀다 */
+  onShare?: () => void;
   onDelete: () => void;
 }) {
   const t = useTranslations("sidebar");
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(title);
-  const titleRef = useRef<HTMLButtonElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-  /** 키보드로 끝낸 편집은 제목 단추로 포커스를 돌려준다(누른 곳이 따로 있는 blur 는 그대로) */
-  const refocusTitle = useRef(false);
-  /** 편집 한 번에 저장은 한 번 — Enter 뒤 입력칸이 사라지며 blur 가 또 와도 두 번 보내지 않는다 */
-  const finished = useRef(true);
+  const tShare = useTranslations("conversationShare");
+  const rename = useInlineRename<HTMLButtonElement>(title, onRename);
+  const { editing, titleRef } = rename;
 
-  useEffect(() => {
-    if (editing) {
-      inputRef.current?.focus();
-      inputRef.current?.select();
-    } else if (refocusTitle.current) {
-      refocusTitle.current = false;
-      titleRef.current?.focus();
-    }
-  }, [editing]);
-
-  const startRename = () => {
-    finished.current = false;
-    setDraft(title);
-    setEditing(true);
-  };
-  const finishRename = (save: boolean) => {
-    if (finished.current) return;
-    finished.current = true;
-    setEditing(false);
-    const next = draft.trim();
-    if (save && next && next !== title) void onRename(next);
-  };
-  const onRenameKey = (e: KeyboardEvent<HTMLInputElement>) => {
-    // 한글 조합 중 Enter 는 글자 확정이다 — 저장하지 않는다
-    if (e.nativeEvent.isComposing) return;
-    if (e.key === "Enter") {
-      e.preventDefault();
-      refocusTitle.current = true;
-      finishRename(true);
-    } else if (e.key === "Escape") {
-      e.preventDefault();
-      refocusTitle.current = true;
-      finishRename(false);
-    }
-  };
-
-  const folderItems: DropdownMenuOption[] = folders
-    ? [
-        ...(folders.length === 0
-          ? [{ id: "none", label: t("rowMenu.noFolders"), isDisabled: true }]
-          : folders.map((f) => {
-              const here = f.id === row.folderId;
-              return {
-                id: f.id,
-                label: f.name,
-                isDisabled: here,
-                endContent: here ? <Check className="h-4 w-4" aria-label={t("rowMenu.currentFolder")} /> : undefined,
-                onClick: () => void onMove(f.id),
-              };
-            })),
-        ...(row.folderId
-          ? [
-              { type: "divider" as const },
-              { id: "unfile", label: t("rowMenu.removeFromFolder"), icon: <FolderMinus className="h-4 w-4" />, onClick: () => void onMove(null) },
-            ]
-          : []),
-      ]
-    : [];
-
-  const items: DropdownMenuOption[] = [
-    { id: "rename", label: t("rowMenu.rename"), icon: <Pencil className="h-4 w-4" />, onClick: startRename },
-    ...(folders ? [{ id: "move", label: t("rowMenu.moveToFolder"), icon: <FolderInput className="h-4 w-4" />, items: folderItems }] : []),
-    { type: "divider" },
-    // 행 메뉴 안이라 "삭제" 만으로 대상이 분명하다(메뉴 이름 "{title} 대화 메뉴", 시안 v2 행 메뉴). 확인 창 단추는 무엇을 지우는지 드러나게 "대화 삭제"(deleteChat)
-    { id: "delete", label: t("rowMenu.delete"), icon: <Trash2 className="h-4 w-4" />, variant: "destructive", onClick: onDelete },
-  ];
+  const items = conversationMenuItems(
+    { t, tShare },
+    { folderId: row.folderId ?? null, folders, onRename: rename.start, onMove: (id) => void onMove(id), onShare, onDelete },
+  );
 
   return (
     <li className="group relative flex items-center">
       {editing ? (
         <input
-          ref={inputRef}
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={onRenameKey}
-          onBlur={() => finishRename(true)}
+          {...rename.inputProps}
           aria-label={t("rowMenu.renameLabel")}
           className={cn(
             "w-full min-w-0 rounded-md border border-accent bg-surface px-2.5 text-fg",
