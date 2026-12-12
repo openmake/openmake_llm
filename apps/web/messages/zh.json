@@ -4217,5 +4217,8 @@
   "confirmDialog": {
     "cancel": "取消",
     "confirm": "确认"
+  },
+  "time": {
+    "justNow": "刚刚"
   }
 }

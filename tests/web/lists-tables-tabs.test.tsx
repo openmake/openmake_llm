@@ -18,6 +18,7 @@ import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared
 import { PathnameContext, SearchParamsContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime';
 import type { ApiTaskStep, PlanStep } from '@openmake/shared-types';
 import ko from '../../apps/web/messages/ko.json';
+import { formatDay } from '../../apps/web/lib/date-format';
 import HistoryPage from '../../apps/web/app/(workspace)/history/page';
 import SettingsScreen from '../../apps/web/app/(workspace)/settings/settings-screen';
 import AdminPage from '../../apps/web/app/(workspace)/admin/page';
@@ -86,9 +87,11 @@ test('H5 · H6 · H9 기록 — 머리의 새 폴더는 레일 입력 줄을 열
     await v.click(headerBtn);
     assert.ok(rail.querySelector(`input[aria-label="${h.folders.namePlaceholder}"]`), '머리 단추가 레일의 새 폴더 입력 줄을 연다');
 
-    // H9 — 결과 줄 시간(오늘이면 시:분)은 본문 글꼴
-    const time = [...doc.querySelectorAll('span')].find((s) => cls(s).includes('w-[72px]'))!;
-    assert.ok(time && time.textContent!.trim(), '결과 줄 시간');
+    // H9 — 결과 줄 시간은 본문 글꼴. 표기는 시안 "오늘 14:14"(사용자 결정 2026-12-12), 정확한 시각은 dateTime · title
+    const time = doc.querySelector<HTMLElement>('time[datetime]')!;
+    assert.ok(time && /^오늘 \d{2}:\d{2}$/.test(time.textContent!.trim()), `결과 줄 시간: ${time?.textContent}`);
+    assert.equal(time.getAttribute('datetime'), new Date(NOW).toISOString());
+    assert.ok(time.getAttribute('title'), '정확한 시각은 title');
     assert.ok(!cls(time).includes('font-mono') && cls(time).includes('tabular-nums'), `시간은 본문 글꼴(숫자 폭은 고르게): ${time.getAttribute('class')}`);
     assert.deepEqual(v.intlErrors, []);
   } finally { await v.cleanup(); }
@@ -200,6 +203,13 @@ test('AD3 · AD5 · AD7 관리자 — 상태 화면 카드는 링크 글자, 모
     const dates = cells.filter((td) => /\d/.test(td.textContent!) && !td.textContent!.includes('@'));
     assert.ok(dates.length >= 2, '가입일 · 마지막 로그인');
     for (const td of dates) assert.ok(!td.querySelector('.font-mono'), `날짜는 본문 글꼴: ${td.innerHTML}`);
+    // 가입일 표기 — 시안 "12월 6일"(사용자 결정 2026-12-12). 종전 "2026-12-01" 대신 월 · 일, 정확한 시각은 dateTime · title
+    const joined = row.querySelector<HTMLElement>('time[datetime="2026-12-01T00:00:00.000Z"]')!;
+    assert.ok(joined, '가입일 <time dateTime>');
+    assert.equal(joined.textContent, formatDay('2026-12-01T00:00:00Z', new Date(), 'ko-KR'));
+    assert.match(joined.textContent!, /^(\d{4}년 )?\d{1,2}월 \d{1,2}일$/);
+    assert.ok(joined.getAttribute('title'), '정확한 시각은 title');
+    assert.ok(!row.textContent!.includes('2026-12-01'), '종전 형식이 남지 않는다');
     assert.deepEqual(v.intlErrors, []);
   } finally { await v.cleanup(); }
 });

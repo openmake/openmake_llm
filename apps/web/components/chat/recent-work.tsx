@@ -4,8 +4,9 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { hashKey, useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, MessageSquare } from "lucide-react";
-import { useFormatter, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { useAppStore } from "@/lib/store";
+import { isoOf, useDateFormat } from "@/lib/date-format";
 import { conversationsQueryKey, type ConversationRow } from "@/lib/conversations-query";
 import { openChatSession } from "@/lib/open-chat-session";
 import { notify } from "@/lib/toast";
@@ -36,7 +37,7 @@ export function recentConversations(rows: readonly ConversationRow[] | undefined
 export function RecentWork() {
   const t = useTranslations("chat");
   const tSidebar = useTranslations("sidebar");
-  const format = useFormatter();
+  const date = useDateFormat();
   const client = useQueryClient();
   const userId = useAppStore((s) => s.auth.currentUser?.id);
   const queryKey = conversationsQueryKey(userId);
@@ -92,9 +93,12 @@ export function RecentWork() {
               >
                 <span className="flex items-center gap-1.5 text-xs leading-[1.45] text-muted">
                   <MessageSquare className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                  {now !== null && at > 0
-                    ? t("emptyState.recent.meta", { time: format.relativeTime(at, now) })
-                    : t("emptyState.recent.kind")}
+                  {/* 시안 "대화 · 2시간 전" · "어제" — 형식은 lib/date-format 한 곳, 정확한 시각은 title */}
+                  {now !== null && at > 0 ? (
+                    <time dateTime={isoOf(at)} title={date.full(at)}>
+                      {t("emptyState.recent.meta", { time: date.relative(at, new Date(now)) })}
+                    </time>
+                  ) : t("emptyState.recent.kind")}
                 </span>
                 <span className="truncate text-sm font-medium leading-[1.45] text-fg">{title ?? tSidebar("untitledChat")}</span>
               </button>

@@ -4217,5 +4217,8 @@
   "confirmDialog": {
     "cancel": "キャンセル",
     "confirm": "確認"
+  },
+  "time": {
+    "justNow": "たった今"
   }
 }

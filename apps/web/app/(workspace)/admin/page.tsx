@@ -18,6 +18,7 @@ import {
   useFocusTrap,
 } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
+import { isoOf, useDateFormat } from "@/lib/date-format";
 import { ApiClient } from "@/lib/api-client";
 import { AdminTabs } from "@/components/hub-tabs";
 import { useEnabledWebAddons } from "@/addons/registry";
@@ -146,12 +147,6 @@ function DailyBars({ rows, label }: { rows: DailyRow[]; label: string }) {
       </div>
     </div>
   );
-}
-
-function fmtDate(s?: string | null) {
-  if (!s) return "-";
-  const d = new Date(s);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
 /* ── 모달 공통 래퍼 ─────────────────────────────────────────── */
@@ -373,6 +368,12 @@ function DeleteUserModal({
 
 export default function AdminPage() {
   const t = useTranslations("admin");
+  const date = useDateFormat();
+  /** 가입일 · 마지막 로그인 — 시안 "12월 6일"(다른 해는 연도까지), 정확한 시각은 title */
+  const dateCell = (at?: string | null) => {
+    if (!at) return "-";
+    return <time dateTime={isoOf(at)} title={date.full(at)}>{date.day(at, new Date())}</time>;
+  };
   const tRoot = useTranslations();
   const enabledAddons = useEnabledWebAddons();
   const quickLinks = enabledAddons.flatMap((a) => a.adminQuickLinks ?? [])
@@ -517,11 +518,11 @@ export default function AdminPage() {
         />
       ),
     },
-    { key: "created_at", header: th(t("col.joinedAt")), renderCell: (u) => <span className="text-[13px] tabular-nums text-muted">{fmtDate(u.created_at)}</span> },
+    { key: "created_at", header: th(t("col.joinedAt")), renderCell: (u) => <span className="text-[13px] tabular-nums text-muted">{dateCell(u.created_at)}</span> },
     {
       key: "last_login",
       header: th(t("col.lastLogin")),
-      renderCell: (u) => <span className="text-[13px] tabular-nums text-muted">{u.last_login ? fmtDate(u.last_login) : "-"}</span>,
+      renderCell: (u) => <span className="text-[13px] tabular-nums text-muted">{dateCell(u.last_login)}</span>,
     },
     {
       key: "actions",
@@ -541,7 +542,7 @@ export default function AdminPage() {
   ];
   const guardianColumns: TableColumn<GuardianPending>[] = [
     { key: "email", header: th(t("col.email")), renderCell: (u) => <span className="text-fg">{u.email}</span> },
-    { key: "created_at", header: th(t("col.joinedAt")), renderCell: (u) => <span className="text-[13px] tabular-nums text-muted">{fmtDate(u.created_at)}</span> },
+    { key: "created_at", header: th(t("col.joinedAt")), renderCell: (u) => <span className="text-[13px] tabular-nums text-muted">{dateCell(u.created_at)}</span> },
     {
       key: "actions",
       header: th(t("col.actions")),

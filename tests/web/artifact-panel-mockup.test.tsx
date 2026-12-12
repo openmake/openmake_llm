@@ -284,6 +284,11 @@ test('버전 칩은 좁은 화면에서도 "v2 · 시각"을 보인다', async (
   assert.ok(!classes(time).includes('hidden') && !classes(time).includes('sm:inline'), 'not hidden below sm');
   assert.ok(classes(time).includes('max-[359px]:hidden'), 'only screens narrower than 360 drop the time for the title');
   assert.ok(classes(trigger).includes('whitespace-nowrap'), 'the chip never spills out of its menu wrapper over the next button');
+  // 시안 "v3 · 방금"(사용자 결정 2026-12-12) — 정확한 시각은 <time dateTime> · title
+  const stamp = time.querySelector('time')!;
+  assert.equal(stamp?.textContent, ko.time.justNow);
+  assert.equal(stamp.getAttribute('datetime'), new Date(now).toISOString());
+  assert.ok(stamp.getAttribute('title'));
 });
 
 test('대화 속 아티팩트 카드는 시안 크기 — 420 · 높이 62 · 모서리 12 · 안쪽 선 · 다크 surface-2', async (t) => {

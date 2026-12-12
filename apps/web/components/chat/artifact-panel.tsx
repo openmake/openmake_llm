@@ -35,8 +35,9 @@ import {
   WrapText,
   X,
 } from "lucide-react";
-import { useFormatter, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { useAppStore } from "@/lib/store";
+import { isoOf, useDateFormat } from "@/lib/date-format";
 import type { Artifact } from "@/lib/store";
 import { ApiClient, ApiError } from "@/lib/api-client";
 import type { ApiSuccess } from "@openmake/shared-types";
@@ -139,7 +140,7 @@ export function ArtifactPanel() {
   const t = useTranslations("artifacts");
   // 줄바꿈 토글 이름은 답 본문 코드 블록과 같은 글자를 쓴다
   const tCode = useTranslations("chat.citation.codeBlock");
-  const format = useFormatter();
+  const date = useDateFormat();
   const artifacts = useAppStore((s) => s.artifacts);
   const activeArtifactId = useAppStore((s) => s.activeArtifactId);
   const open = useAppStore((s) => s.artifactPanelOpen);
@@ -400,7 +401,8 @@ export function ArtifactPanel() {
   const versionTime = (row: VersionRow | undefined) => {
     if (!row?.created_at || versionsAt === null) return null;
     const at = Date.parse(row.created_at);
-    return Number.isFinite(at) ? format.relativeTime(at, versionsAt) : null;
+    // 시안 "v3 · 방금" · "v2 · 4분 전" — 형식은 lib/date-format 한 곳
+    return Number.isFinite(at) ? date.relative(at, new Date(versionsAt)) : null;
   };
 
   const copy = async () => {
@@ -593,7 +595,11 @@ export function ArtifactPanel() {
                 <span className="sr-only">{t("versionSelect")}: </span>
                 <span>v{shownVersion}</span>
                 {/* 좁은 화면 시트에서도 "v2 · 3분 전" — 시안 모바일 머리(.x-ver). 360 보다 좁은 화면은 제목 자리를 위해 시각을 뺀다 */}
-                {shownTime && <span className="text-muted max-[359px]:hidden">· {shownTime}</span>}
+                {shownTime && (
+                  <span className="text-muted max-[359px]:hidden">
+                    · <time dateTime={isoOf(versions[shownIndex]?.created_at)} title={date.full(versions[shownIndex]?.created_at)}>{shownTime}</time>
+                  </span>
+                )}
                 <ChevronDown aria-hidden className="h-[13px] w-[13px] text-muted" />
               </>
             }

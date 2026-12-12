@@ -4217,5 +4217,8 @@
   "confirmDialog": {
     "cancel": "취소",
     "confirm": "확인"
+  },
+  "time": {
+    "justNow": "방금"
   }
 }

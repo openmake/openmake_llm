@@ -20,6 +20,7 @@ import {
 import type { ApiSuccess } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
 import { toBcp47 } from "@/i18n/config";
+import { formatClock, formatDay, formatDayTime, formatFull, isoOf } from "@/lib/date-format";
 import { cn } from "@/lib/utils";
 import { QuotaBar, type QuotaWindow } from "@/components/usage/quota-bar";
 
@@ -316,11 +317,11 @@ function MyQuotaSection() {
   }
 
   if ((!quota || (quota.hourly.limit <= 0 && quota.weekly.limit <= 0)) && !requests.length && !grants.length && !historyError) return null;
-  const fmtReset = (ms: number) => t("quotaResetAt", { time: new Date(ms).toLocaleTimeString(locale) });
+  // 시안 "12월 31일에 초기화" — 오늘 · 내일은 "오늘 15:00" · "내일 00:00", 그 뒤는 날짜와 시각(형식은 lib/date-format 한 곳)
+  const fmtReset = (ms: number) => t("quotaResetAt", { time: formatDayTime(ms, new Date(), locale) });
   const exceeded = quota?.hourly.remaining === 0 && quota.hourly.limit > 0;
   const pending = requests.some((row) => row.window === "weekly" && row.bucket === weeklyBucket && row.status === "pending");
   const windowLabel = (window: OverageRequest["window"]) => t(`quotaWindow.${window}`);
-  const formatDate = (date: string) => new Date(date).toLocaleDateString(locale);
 
   return (
     <Card>
@@ -363,7 +364,10 @@ function MyQuotaSection() {
             <ul className="divide-y divide-border text-xs">
               {requests.map((row) => (
                 <li key={row.id} className="flex flex-wrap items-baseline justify-between gap-x-3 py-2">
-                  <span>{formatDate(row.created_at)} · {windowLabel(row.window)} · {fmtNum(Number(row.requested_amount), locale)}</span>
+                  <span>
+                    <time dateTime={isoOf(row.created_at)} title={formatFull(row.created_at, locale)}>{formatDay(row.created_at, new Date(), locale)}</time>
+                    {" · "}{windowLabel(row.window)} · {fmtNum(Number(row.requested_amount), locale)}
+                  </span>
                   <span>{t(`quotaRequestStatus.${row.status}`)}{row.granted_amount !== null && ` · ${fmtNum(Number(row.granted_amount), locale)}`}</span>
                 </li>
               ))}
@@ -395,7 +399,7 @@ export default function UsagePage() {
   const [loading, setLoading] = useState(true);
   // 로드 실패(401·네트워크) 표시 — 그전엔 사인파 목업 14일치가 실렌더됐다
   const [loadError, setLoadError] = useState(false);
-  const [updatedAt, setUpdatedAt] = useState<string>("-");
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -407,10 +411,10 @@ export default function UsagePage() {
       setSummary(null);
       setLoadError(true);
     } finally {
-      setUpdatedAt(new Date().toLocaleTimeString(locale));
+      setUpdatedAt(new Date());
       setLoading(false);
     }
-  }, [locale]);
+  }, []);
 
   useEffect(() => {
     queueMicrotask(() => void load());
@@ -430,8 +434,8 @@ export default function UsagePage() {
         description={t("description")}
         actions={
           <div className="flex items-center gap-3">
-            <span className="text-xs text-muted">
-              {loadError ? t("loadFailed") : t("updatedAt", { time: updatedAt })}
+            <span className="text-xs text-muted" title={!loadError && updatedAt ? formatFull(updatedAt, locale) : undefined}>
+              {loadError ? t("loadFailed") : t("updatedAt", { time: updatedAt ? formatClock(updatedAt, locale) : "-" })}
             </span>
             <Button variant="outline" size="sm" onClick={() => void load()}>
               <RefreshCw className="h-4 w-4" />

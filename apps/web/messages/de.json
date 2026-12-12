@@ -4217,5 +4217,8 @@
   "confirmDialog": {
     "cancel": "Abbrechen",
     "confirm": "Bestätigen"
+  },
+  "time": {
+    "justNow": "gerade eben"
   }
 }

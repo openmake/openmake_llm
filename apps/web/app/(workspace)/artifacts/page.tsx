@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from "next-intl";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { PageHeader, PageBody, PageFrame, Card, Badge } from "@/components/ui/primitives";
 import { ApiClient, ApiError } from "@/lib/api-client";
+import { formatStamp } from "@/lib/date-format";
 import { notify } from "@/lib/toast";
 import { ArtifactShareModal } from "@/components/chat/artifact-share-modal";
 import { ArtifactDetailModal } from "@/components/chat/artifact-detail-modal";
@@ -29,22 +30,6 @@ const VIS_META: Record<string, { labelKey: string; icon: typeof Lock }> = {
   authenticated: { labelKey: "vis.authenticated", icon: Globe },
   link: { labelKey: "vis.link", icon: Link2 },
 };
-
-/**
- * 목록용 생성 시각 — 연도는 생략해 카드 메타 줄을 짧게 유지하고, 전체 시각은 title 로 노출한다.
- * 로그성 목록이라 12시간제(오전/오후)보다 24시간제가 읽기 쉽다.
- */
-function formatCreatedAt(iso: string | undefined, locale: string): { short: string; full: string } | null {
-  if (!iso) return null;
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return null;
-  return {
-    short: d.toLocaleString(locale, {
-      month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false,
-    }),
-    full: d.toLocaleString(locale),
-  };
-}
 
 export default function ArtifactsGalleryPage() {
   const t = useTranslations("artifacts.page");
@@ -122,7 +107,7 @@ export default function ArtifactsGalleryPage() {
 
                   {/* 메타 — 생성 시각을 라벨과 함께 독립 항목으로. 작업 카드의 측정값 블록과 같은 형식. */}
                   {(() => {
-                    const created = formatCreatedAt(it.createdAt, locale);
+                    const created = formatStamp(it.createdAt, new Date(), locale);
                     return created ? (
                       <div className="flex items-baseline justify-between gap-2 border-t border-border pt-3 text-xs"
                         title={created.full}>
