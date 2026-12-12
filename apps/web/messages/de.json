@@ -78,7 +78,8 @@
       "today": "Heute",
       "yesterday": "Gestern",
       "previous7Days": "Letzte 7 Tage",
-      "older": "Älter"
+      "older": "Älter",
+      "pinned": "Angeheftet"
     },
     "rowMenu": {
       "label": "Optionen für {title}",
@@ -92,7 +93,12 @@
       "delete": "Chat löschen",
       "moveFailed": "Der Chat konnte nicht verschoben werden.",
       "moved": "In {folder} verschoben",
-      "unfiled": "Aus dem Ordner entfernt"
+      "unfiled": "Aus dem Ordner entfernt",
+      "pin": "Anheften",
+      "unpin": "Lösen",
+      "pinFailed": "Der Chat konnte nicht angeheftet werden.",
+      "unpinFailed": "Der Chat konnte nicht gelöst werden.",
+      "pinLimit": "Es können keine weiteren Chats angeheftet werden. Löse einen und versuche es erneut."
     },
     "folders": {
       "heading": "Ordner",
@@ -603,6 +609,9 @@
       "errorTitle": "Die Antwort kam nicht vollständig an.",
       "details": "Details",
       "keptPartial": "Was bereits ankam, bleibt erhalten.",
+      "otherModel": "Anderes Modell",
+      "otherModelMenu": "Modell zum erneuten Senden",
+      "otherModelHint": "Sendet dieselbe Frage nur dieses eine Mal mit dem gewählten Modell. Ihr Standardmodell bleibt unverändert.",
       "summary": {
         "searches": "{count, plural, one {# Suche} other {# Suchen}}",
         "pages": "{count, plural, one {# Seite gelesen} other {# Seiten gelesen}}",
@@ -841,6 +850,17 @@
       "deletions": "{count, plural, one {# Zeile entfernt} other {# Zeilen entfernt}}"
     }
   },
+  "folderColors": {
+    "label": "Ordnerfarbe",
+    "none": "Keine Farbe",
+    "blue": "Blau",
+    "green": "Grün",
+    "amber": "Bernstein",
+    "purple": "Lila",
+    "teal": "Blaugrün",
+    "pink": "Rosa",
+    "gray": "Grau"
+  },
   "history": {
     "title": "Unterhaltungsverlauf",
     "description": "Durchsuchen Sie vergangene Unterhaltungen und machen Sie dort weiter, wo Sie aufgehört haben.",
@@ -859,7 +879,8 @@
       "today": "Heute",
       "yesterday": "Gestern",
       "week": "Diese Woche",
-      "older": "Älter"
+      "older": "Älter",
+      "pinned": "Angeheftet"
     },
     "emptyState": {
       "title": "Kein Unterhaltungsverlauf",

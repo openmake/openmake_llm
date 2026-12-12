@@ -55,6 +55,8 @@ interface BuildWebSearchContextResult {
     isCurrentEventsQuery: boolean;
     /** 주입한 결과의 구조화 출처(F19.4) — 컨텍스트의 [출처 N] 과 같은 번호. 주입이 없으면 빈 배열 */
     sources: SearchSourceRef[];
+    /** 사전 검색을 실제로 돌려 응답을 받았는가(결과 0건 포함, 실패 · 건너뜀은 false) — 답의 검색 횟수(D12)에 1회로 센다 */
+    searched: boolean;
 }
 
 /**
@@ -82,6 +84,7 @@ export async function buildWebSearchContext(opts: {
 
     let webSearchContext = '';
     let sources: SearchSourceRef[] = [];
+    let searched = false;
 
     // 반출 관문(config/egress-policy) — 민감 자료가 든 메시지는 검색어로 밖에 보내지 않는다.
     const internalOnly = !explicitlyDisabled && (webSearchEnabled || isCurrentEventsQuery) && decideEgress({ texts: [message] }).internalOnly;
@@ -106,6 +109,7 @@ export async function buildWebSearchContext(opts: {
                 signal,
                 costUserId: opts.userId,
             });
+            searched = true;
             if (searchResults.length > 0) {
                 const tpl = getLocalizedTemplate(WEB_SEARCH_TEMPLATES, userLang);
                 const body = formatSearchSources(searchResults, {
@@ -136,5 +140,5 @@ export async function buildWebSearchContext(opts: {
         webSearchContext = `\n\n## ⚠️ ${warning.header}\n${warning.instruction}\n`;
     }
 
-    return { webSearchContext, isCurrentEventsQuery, sources };
+    return { webSearchContext, isCurrentEventsQuery, sources, searched };
 }

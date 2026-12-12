@@ -4,38 +4,37 @@
  * (components/chat/activity-line.tsx · turn-summary.tsx).
  *
  * 소요 시간은 이번 브라우저에서 잰 턴(보내기 → 끝), 다시 연 기록의 답은 서버가 저장한 생성 시간(responseTimeMs)이다.
- * 다시 연 기록에는 도구 호출이 남지 않아 출처·생각 여부·시간만으로 요약한다(검색 횟수를 가짜 값으로 채우지 않는다).
+ * 검색 횟수는 서버가 센 값(D12 — 생성 중 ws search_count, 다시 연 답은 저장값 searchCount)을 쓴다. 이 값이 없는 답(옛 답 ·
+ * 이 기능 이전 서버)은 종전대로 도구 호출로 센다 — 다시 연 옛 답은 도구 호출이 남지 않아 횟수를 싣지 않는다(가짜 값 금지).
  */
+import { SEARCH_TOOL_NAMES, bareToolName } from "@openmake/config";
 import type { ToolCallView } from "./tool-calls";
 
 export type TurnToolKind = "search" | "read" | "other";
 
 /**
  * 도구 이름 → 활동 종류. 내장 웹 도구 이름(apps/api tools/web-search/tools.ts · tools/web-scraper-tools.ts)과 같다.
+ * 검색으로 세는 이름은 서버 저장값과 같은 규칙(@openmake/config SEARCH_TOOL_NAMES)에서 온다.
  * 표에 없는 도구(외부 MCP·그 밖의 내장 도구)는 "도구 N회" 로 센다.
  */
 export const TURN_TOOL_KINDS: Readonly<Record<string, Exclude<TurnToolKind, "other">>> = {
-  web_search: "search",
-  fact_check: "search",
-  research_topic: "search",
+  ...Object.fromEntries(SEARCH_TOOL_NAMES.map((name) => [name, "search" as const])),
   web_scrape: "read",
   web_crawl: "read",
   web_map: "read",
   extract_webpage: "read",
 };
 
-/** 서버가 붙이는 `서버::도구` 접두를 뗀 끝 이름 */
-const TOOL_NAME_SEPARATOR = "::";
-
 export function toolKind(toolName: string): TurnToolKind {
-  const bare = toolName.split(TOOL_NAME_SEPARATOR).pop() ?? toolName;
-  return TURN_TOOL_KINDS[bare] ?? "other";
+  return TURN_TOOL_KINDS[bareToolName(toolName)] ?? "other";
 }
 
 export interface TurnSummaryInput {
   toolCalls?: readonly ToolCallView[];
   /** 웹검색 출처 수(search_sources — 다시 연 기록에도 남는다) */
   sources?: number;
+  /** 서버가 센 이 답의 웹 검색 횟수(D12 — 사전 검색 포함). 있으면 도구 호출로 센 검색 수 대신 쓴다 */
+  searchCount?: number;
   /** 생각(reasoning)이 있었는가 */
   reasoning?: boolean;
   /** 답 소요 시간 — 이번 브라우저에서 잰 턴 시간, 기록에서 연 답은 서버 저장값(없으면 없음) */
@@ -70,7 +69,7 @@ export function metaSeconds(ms: number): string {
   return (Math.max(0, ms) / MS_PER_SECOND).toFixed(1);
 }
 
-export function summarizeTurn({ toolCalls = [], sources = 0, reasoning = false, elapsedMs }: TurnSummaryInput): TurnSummary {
+export function summarizeTurn({ toolCalls = [], sources = 0, searchCount, reasoning = false, elapsedMs }: TurnSummaryInput): TurnSummary {
   let searches = 0;
   let reads = 0;
   let tools = 0;
@@ -81,7 +80,8 @@ export function summarizeTurn({ toolCalls = [], sources = 0, reasoning = false, 
     else tools += 1;
   }
   return {
-    searches,
+    // 서버 값은 사전 검색까지 센 합계라 도구로 센 수보다 작지 않다 — 도착 순서가 엇갈려도 줄지 않게 큰 쪽을 쓴다
+    searches: typeof searchCount === "number" && Number.isFinite(searchCount) && searchCount > 0 ? Math.max(searchCount, searches) : searches,
     pages: reads + Math.max(0, sources),
     tools,
     thought: reasoning,

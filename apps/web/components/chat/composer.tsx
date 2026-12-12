@@ -21,7 +21,7 @@ import type { AttachedFileUI } from "@/lib/use-chat-socket";
 import { useAppStore } from "@/lib/store";
 import { useEnabledWebAddons } from "@/addons/registry";
 import { useChatSocket } from "@/lib/use-chat-socket";
-import { fetchModels } from "@/lib/models-api";
+import { useChatModels } from "@/lib/use-chat-models";
 import { useDefaultModelSync, isFallbackStatus } from "@/lib/default-model-sync";
 import { ApiClient } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
@@ -229,16 +229,10 @@ export function Composer() {
   };
 
 
-  // 로컬 vLLM + 등록된 외부 LLM(OpenRouter 등) 통합 모델 목록
-  // 외부 provider 모델은 인증 사용자에게만 실리므로 사용자 단위로 캐시한다 — 로그아웃/로그인
-  // 전환 시 게스트 목록(로컬 1개)이 60초간 재사용돼 아래 보정이 저장 선택을 지우던 결함.
+  // 로컬 vLLM + 등록된 외부 LLM(OpenRouter 등) 통합 모델 목록 — 사용자 단위 캐시(lib/use-chat-models, 오류 안내의 "다른 모델로" 와 같은 캐시)
   const currentUserId = useAppStore((s) => s.auth.currentUser?.id ?? null);
   const authResolved = useAppStore((s) => s.authResolved);
-  const { data: modelsData } = useQuery({
-    queryKey: ["models", "chat", currentUserId ?? "guest"],
-    queryFn: () => fetchModels({ chatOnly: true }),
-    staleTime: 60_000,
-  });
+  const { data: modelsData } = useChatModels();
   const {
     isGenerating,
     thinkingEnabled,
@@ -404,7 +398,8 @@ export function Composer() {
     if (s.isGenerating) return;
     const snapshot = s.chatHistory;
     s.setChatHistory((prev) => prev.slice(0, resendRequest.fromIndex));
-    if (!sendChat(resendRequest.content, resendRequest.images, undefined, undefined, { failIfDisconnected: true })) {
+    // model — 오류 안내의 "다른 모델로"(L14)가 고른 모델, 이번 한 번만(저장한 기본 모델은 그대로)
+    if (!sendChat(resendRequest.content, resendRequest.images, undefined, undefined, { failIfDisconnected: true, model: resendRequest.model })) {
       useAppStore
         .getState()
         .setChatHistory((prev) => [...snapshot, ...prev.slice(resendRequest.fromIndex)]);

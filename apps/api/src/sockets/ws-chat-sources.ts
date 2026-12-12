@@ -1,9 +1,11 @@
 /**
- * WS 채팅 요청 보조 — 웹검색 출처 발행(F19.4, 턴 단위 누적)과 요청 필드 파싱. ws-chat-handler(600줄 가드)에서 분리.
+ * WS 채팅 요청 보조 — 웹검색 출처 발행(F19.4, 턴 단위 누적) · 검색 횟수(D12)와 요청 필드 파싱. ws-chat-handler(600줄 가드)에서 분리.
  *
  * @module sockets/ws-chat-sources
  */
+import { isSearchToolName } from '@openmake/config';
 import { recordMessageSources } from '../chat/message-sources';
+import { addMessageSearch } from '../chat/message-search-count';
 import { createLogger } from '../utils/logger';
 import type { SearchSourceRef } from '../tools/web-search/types';
 import type { WSMessage } from './ws-types';
@@ -31,6 +33,19 @@ export function createTurnSourceEmitter(out: (payload: Record<string, unknown>) 
         if (!toolSources?.length) return;
         turnSources.push(...toolSources);
         emitSearchSources(out, messageId, turnSources);
+    };
+}
+
+/**
+ * 턴 단위 검색 횟수(D12) — 사전 검색을 돌렸으면 만들 때 1회로 보내고, 돌려준 함수는 모델이 부른 도구가 검색 도구일 때마다
+ * 하나 더해 다시 보낸다(search_count). 같은 값을 저장 길(chat/message-search-count)에 남겨 다시 연 답도 같은 숫자다.
+ * 세는 규칙은 @openmake/config search-count.
+ */
+export function createTurnSearchCounter(out: (payload: Record<string, unknown>) => void, messageId: string, preSearched: boolean): (toolName: string) => void {
+    const add = () => out({ type: 'search_count', messageId, count: addMessageSearch(messageId) });
+    if (preSearched) add();
+    return (toolName) => {
+        if (isSearchToolName(toolName)) add();
     };
 }
 

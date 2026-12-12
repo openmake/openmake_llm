@@ -611,6 +611,8 @@ export function useChatSocket() {
             notice: true,
             noticeKind: "error", // 답 자리에 안내 + 다시 시도(메시지 목록)
             content: tRef.current("error", { message: errMsg }),
+            // 오류 분류 — 모델을 바꾸면 나아질 오류에만 "다른 모델로"(L14, lib/constants/model-switch-errors)
+            ...(typeof data.errorType === "string" && data.errorType ? { errorType: data.errorType } : {}),
           });
           setModeProgress(null);
           setOrchestratorProgress(null);
@@ -639,6 +641,10 @@ export function useChatSocket() {
         case "search_sources":
           // 웹검색 출처(F19.4) — 본문 [N] 인용 칩. 같은 턴에 여러 번 오면 마지막 목록이 이긴다
           if (Array.isArray(data.sources) && data.sources.length > 0) setMessageSources(data.sources);
+          break;
+        case "search_count":
+          // 이 턴의 웹 검색 횟수(D12) — 지금까지의 합계가 온다. 저장값과 같아 다시 열어도 알약 숫자가 그대로다
+          if (typeof data.count === "number" && data.count > 0) useAppStore.getState().setMessageSearchCount(data.count);
           break;
         case "mcp_tool_result":
           // 도구 결과 도착 — 인디케이터 해제(다음 도구 시작 시 다시 표시).
@@ -942,7 +948,8 @@ export function useChatSocket() {
       // failIfDisconnected: 소켓이 열려 있지 않으면 기다리지 않고 바로 실패(false) — 재생성처럼 실패 시 호출부가 원복하는 경로용
       // onUnsent: 소켓이 열리기를 기다리다 보내지 않고 끝났을 때(WS_SEND_WAIT_MS 시간 초과·그 사이 중단·다른 대화로 전환) 부른다 — 호출부가 입력(본문·첨부)을 되돌린다.
       //   주지 않으면 본문만 inputDraft 로 되돌린다(입력창의 글을 덮어쓴다).
-      opts?: { failIfDisconnected?: boolean; onUnsent?: () => void },
+      // model: 이번 요청만 이 모델로(오류 안내의 "다른 모델로", L14) — selectedModel · 저장한 기본 모델은 바꾸지 않는다
+      opts?: { failIfDisconnected?: boolean; onUnsent?: () => void; model?: string },
     ): boolean => {
       const s = useAppStore.getState();
       const hasFiles = Array.isArray(files) && files.length > 0;
@@ -979,13 +986,14 @@ export function useChatSocket() {
       activeStreamIdRef.current = null; // 이번 요청의 스트림 id 는 첫 이벤트에서 안다
       discardRef.current = discardOnSend(discardRef.current);
       laneRef.current ??= "t" + uuid().replaceAll("-", "").slice(0, 15);
+      const model = opts?.model || s.selectedModel;
       const payload: WsChatRequest = {
         lane: laneRef.current,
         // 멱등 키(140) — 전송마다 새로 발급. 재생성(regenerate)도 의도된 새 요청이라 새 id.
         clientRequestId: uuid(), // http 접속에서도 발급한다(randomUUID 는 보안 컨텍스트 전용 — lib/local-id)
         type: "chat",
         message,
-        model: s.selectedModel,
+        model,
         // 표시 전용 안내(notice)는 히스토리에서 제외 — system 메시지가 중간 위치로 새어
         // 외부 provider 400(위치 위반)을 유발하는 것을 방지. 이전 턴 이미지는 요청 전체 상한 안에서 함께 보낸다.
         history: toWireHistory(s.chatHistory, images?.length ?? 0),
@@ -1032,7 +1040,7 @@ export function useChatSocket() {
       gaEvent(GA_EVENTS.chatMessageSent, {
         chat_mode: WEB_CHAT_MODES.find((m) => m.id === s.activeChatMode)?.analyticsName
           ?? (s.thinkingEnabled ? "thinking" : "default"),
-        model_id: s.selectedModel,
+        model_id: model,
         with_attachment: hasFiles || (images?.length ?? 0) > 0 ? "yes" : "no",
       });
 

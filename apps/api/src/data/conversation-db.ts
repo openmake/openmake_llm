@@ -23,6 +23,7 @@ import { createLogger } from '../utils/logger';
 import { initSchema, migrateFromJson } from './conversation-migration';
 import * as sessions from './conversation-sessions';
 import * as messages from './conversation-messages';
+import { setSessionPinned } from './conversation-session-pin';
 
 // 타입 re-export (기존 import 경로 호환)
 export type { ConversationSession } from './conversation-types';
@@ -75,6 +76,7 @@ class ConversationDB {
     getUserSessions = sessions.getUserSessions;
     updateSessionTitle = sessions.updateSessionTitle;
     updateSessionOrganization = sessions.updateSessionOrganization;
+    setSessionPinned = setSessionPinned;
     updateSessionTitleIfVersion = sessions.updateSessionTitleIfVersion;
     cloneSession = sessions.cloneSession;
     getSessionTree = sessions.getSessionTree;

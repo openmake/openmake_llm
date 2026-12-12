@@ -72,6 +72,16 @@ export { MarkdownCodeTracker, type MarkdownCodeCheck } from "./markdown-code";
 /** CSP 위반 보고 수신 경로 — 웹 proxy(보고 주소)와 API 라우트(수신)가 함께 쓴다. */
 export { CSP_REPORT } from "./csp-report";
 
+/** 대화 폴더 색 이름 목록(227) — API 입력 검증과 웹 색 고르기 · 토큰 매핑 공용. */
+export {
+  CONVERSATION_FOLDER_COLORS,
+  isConversationFolderColor,
+  type ConversationFolderColor,
+} from "./conversation-folder-colors";
+
+/** 답 하나의 웹 검색 횟수 규칙(D12) — 서버 저장 · 생성 중 알약 · 다시 연 알약 공용. */
+export { SEARCH_TOOL_NAMES, TOOL_NAME_SEPARATOR, bareToolName, isSearchToolName } from "./search-count";
+
 /** 브라우저 사이트 정책 (서버·기기 공용 판정). */
 export * from "./browser-site-policy";
 /** 브라우저 제한된 제어 흐름(if·repeat) 검사·평탄화 (서버·기기 공용). */

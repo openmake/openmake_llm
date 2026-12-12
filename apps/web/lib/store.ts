@@ -20,8 +20,10 @@ import { uuid } from "./local-id";
 interface ChatMessage extends Pick<SharedChatMessage, "role" | "content" | "images"> {
   /** 이 답변을 만들며 모델이 부른 도구(lib/tool-calls) — 새로고침하면 남지 않는다(서버가 저장하지 않는 표시용 요약) */
   toolCalls?: ToolCallView[];
-  /** 서버 messageId (WS done 이벤트) — 메시지 피드백(👍/👎) 전송용 (assistant 메시지). */
+  /** 서버 messageId (WS done 이벤트 · 다시 연 대화는 이력의 clientMessageId) — 메시지 피드백(👍/👎) 전송용 (assistant 메시지). */
   id?: string;
+  /** 내가 이 답에 남긴 마지막 👍/👎 — 다시 연 대화의 이력에서(D10). 표시 전용, 히스토리 payload 에는 싣지 않는다 */
+  feedback?: "thumbs_up" | "thumbs_down";
   /** 히스토리에서 불러온 DB 메시지 id — "여기서 분기"(clone uptoMessageId) 기준점. 스트리밍 중 메시지엔 없다. */
   dbId?: string;
   /** 스트리밍 진행 중 여부 (assistant 메시지) */
@@ -42,6 +44,8 @@ interface ChatMessage extends Pick<SharedChatMessage, "role" | "content" | "imag
   notice?: boolean;
   /** 답이 끊긴 안내(notice) — error: 오류로 끝남 · stopped: 사용자가 멈춤. 메시지 목록이 답 자리에 "다시 시도" 와 함께 그린다 */
   noticeKind?: "error" | "stopped";
+  /** 오류 안내의 분류(ws error.errorType — 제공자 오류는 ProviderErrorCode 소문자) — "다른 모델로" 를 보일지 정한다(L14). 표시 전용 */
+  errorType?: string;
   /** 답 소요 시간(ms) — 이번 브라우저에서 잰 턴 시간(보내기 → 끝). 다시 연 기록의 답은 서버가 저장한 생성 시간(responseTimeMs)이고, 저장값이 없으면 없다 */
   elapsedMs?: number;
   /** user 메시지에 파일 첨부가 있었음 — 첨부 원본은 히스토리 미보존이라 재생성 대상에서 제외. */
@@ -59,6 +63,11 @@ interface ChatMessage extends Pick<SharedChatMessage, "role" | "content" | "imag
   /** 웹검색 출처(F19.4) — 본문 [N] 인용 칩. ws search_sources 또는 히스토리 로드. 히스토리 payload 에는 싣지 않는다 */
   sources?: SearchSourceRef[];
   /**
+   * 이 답의 웹 검색 횟수(D12) — 생성 중엔 ws search_count, 다시 연 기록은 저장값(searchCount). 요약 알약 "검색 N회" 가
+   * 도구 호출 수 대신 이 값을 쓴다(사전 검색도 센다). 없으면 종전대로 도구 호출로 센다. 히스토리 payload 에는 싣지 않는다
+   */
+  searchCount?: number;
+  /**
    * 이 답을 받으며 시작한 아티팩트 id(artifact_start) — 끝까지 받은 답은 본문의 `[[artifact:id]]` 가 카드가 되고,
    * done 없이 끝난 답(중지 · 오류)은 자리표시가 없어 메시지 목록이 이 목록으로 카드를 그린다. 히스토리 payload 에는 싣지 않는다
    */
@@ -75,6 +84,14 @@ interface ChatMessage extends Pick<SharedChatMessage, "role" | "content" | "imag
  * report: 조사형 보고서(lib/report-task-intent) · file: 첨부 + 파일 가공 의도(lib/file-task-intent, Option B)
  */
 export type AgentTaskAutoDelegation = "report" | "file";
+
+/** 재생성 · 다시 시도 요청(MessageList → Composer). model 은 이번 한 번만 쓰는 모델(L14) — 없으면 selectedModel */
+export interface ResendRequest {
+  fromIndex: number;
+  content: string;
+  images?: string[];
+  model?: string;
+}
 
 /** "채팅으로 다시 보내기" 진행 — 카드(MessageList)가 요청하고 소켓을 가진 Composer 가 처리한다(lib/agent-task-chat-reroute). */
 export interface ChatRerouteState {
@@ -267,8 +284,9 @@ interface AppState {
   /**
    * 재생성 요청 — MessageList(소켓 미보유)가 등록하고 Composer(단일 소켓 보유)가 처리.
    * fromIndex 이후 히스토리를 잘라낸 뒤 content/images 를 재전송한다.
+   * model 이 있으면 이번 한 번만 그 모델로 보낸다(오류 안내의 "다른 모델로", L14) — 저장한 기본 모델 · selectedModel 은 그대로다.
    */
-  resendRequest: { fromIndex: number; content: string; images?: string[] } | null;
+  resendRequest: ResendRequest | null;
   /** 자동 위임 작업을 채팅으로 다시 보내기 — 카드가 요청하고 Composer 가 처리한다. 대화를 지우면 비운다 */
   chatReroute: ChatRerouteState | null;
   /** 답변 중에 보낸 후속 메시지 대기열 — 답변이 끝나면 use-chat-socket 이 순서대로 하나씩 보낸다(lib/followup-queue) */
@@ -366,6 +384,8 @@ interface AppState {
   appendThinking: (token: string) => void;
   setThinkingSummary: (summary: string) => void;
   setMessageSources: (sources: SearchSourceRef[]) => void;
+  /** 이 턴의 웹 검색 횟수(D12, ws search_count) — 스트리밍 중인 답에 붙인다(없으면 자리표시를 만든다) */
+  setMessageSearchCount: (count: number) => void;
   /**
    * 생성 표시를 켜고(새 턴) 끈다(답이 끝남). 끌 때 `saved` 는 그 답이 done 으로 끝났다는 뜻 — 서버가 이 턴의 아티팩트를
    * 저장했으므로 unsaved 를 지운다. 그 밖의 끝(중지 · 오류 · 끊김)은 아티팩트를 받은 데까지로 멈추고 unsaved 를 남긴다.
@@ -393,7 +413,7 @@ interface AppState {
   toolCallFinished: (toolName: string, summary?: ToolCallSummary) => void;
   /** 답변 종료 — 남은 실행 중 항목을 닫고 마지막 답변 메시지에 붙인다(답변 메시지가 없으면 버린다) */
   commitTurnToolCalls: () => void;
-  requestResend: (r: { fromIndex: number; content: string; images?: string[] }) => void;
+  requestResend: (r: ResendRequest) => void;
   clearResendRequest: () => void;
   setChatReroute: (r: ChatRerouteState | null) => void;
   setPrivacyPrefs: (patch: { saveHistory?: boolean; memoryLearning?: boolean }) => void;
@@ -657,6 +677,15 @@ export const useAppStore = create<AppState>()(
       const last = hist[hist.length - 1];
       if (last && last.role === "assistant" && last.streaming) hist[hist.length - 1] = { ...last, sources };
       else hist.push(newStreamingAssistant(s, { content: "", sources }));
+      return { chatHistory: hist, pendingServedModel: null };
+    }),
+  setMessageSearchCount: (searchCount) =>
+    set((s) => {
+      // 사전 검색 횟수는 첫 토큰보다 먼저 온다 — setMessageSources 와 같은 규칙으로 스트리밍 답에 붙인다
+      const hist = [...s.chatHistory];
+      const last = hist[hist.length - 1];
+      if (last && last.role === "assistant" && last.streaming) hist[hist.length - 1] = { ...last, searchCount };
+      else hist.push(newStreamingAssistant(s, { content: "", searchCount }));
       return { chatHistory: hist, pendingServedModel: null };
     }),
   setThinkingSummary: (summary) =>

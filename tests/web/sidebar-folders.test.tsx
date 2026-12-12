@@ -130,7 +130,7 @@ test('대화 행 ⋯ 메뉴 — 키보드로 열고(Enter) 화살표로 하위 �
     const menu = menuOf(v, trigger);
     assert.deepEqual(
       menuItems(menu).map((el) => el.textContent?.trim()),
-      [ko.sidebar.rowMenu.rename, ko.sidebar.rowMenu.moveToFolder, ko.conversationShare.button, ko.sidebar.rowMenu.delete], '시안 v2 행 메뉴 — 공유(RM1)',
+      [ko.sidebar.rowMenu.rename, ko.sidebar.rowMenu.moveToFolder, ko.sidebar.rowMenu.pin, ko.conversationShare.button, ko.sidebar.rowMenu.delete], '시안 v2 행 메뉴 — 고정(227) · 공유(RM1)',
     );
     // 첫 항목에 포커스 → ↓ 로 "폴더로 옮기기"
     const doc = v.window.document;

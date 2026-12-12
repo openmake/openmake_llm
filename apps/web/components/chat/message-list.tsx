@@ -38,6 +38,8 @@ import { EmptyHero } from "./empty-hero";
 import { ChatApprovalCards } from "./chat-approval-card";
 import { McpResourceCard, decodeMcpResources } from "@/components/chat/mcp-resource-card";
 import { ArtifactChip } from "./artifact-chip";
+import { RetryModelMenu } from "./retry-model-menu";
+import { canSwitchModelFor } from "@/lib/constants/model-switch-errors";
 import { cn } from "@/lib/utils";
 import { ApprovalArgsFull, ApprovalPreview, ApprovalSiteUploads, ApprovalSiteWrites, summarizeApprovalArgs } from "@/components/approvals/approval-args";
 import { QuestionChoices } from "@/components/approvals/question-choices";
@@ -390,19 +392,22 @@ function AnswerMeta({ model, elapsedMs }: { model?: string; elapsedMs?: number }
 /**
  * 답이 끊긴 안내 — 오류(error) 또는 사용자가 멈춤(stopped). 가운데 빨간 알약 대신 답 자리에 둔다.
  * 다시 시도/다시 생성은 기존 재생성(requestResend)을 그대로 쓴다 — 마지막 턴이고 첨부가 없을 때만(onRetry).
- * "이어서 쓰기"·"다른 모델로" 는 서버·재전송 경로에 없어 두지 않는다.
+ * "다른 모델로"(L14)는 같은 재생성 경로에 고른 모델을 이번 한 번만 실어 보낸다 — 모델을 바꾸면 나아질 오류에만(onRetryWithModel,
+ * lib/constants/model-switch-errors). "이어서 쓰기" 는 서버 · 재전송 경로에 없어 두지 않는다.
  */
 function InterruptedNote({
   kind,
   content,
   keptPartial,
   onRetry,
+  onRetryWithModel,
 }: {
   kind: "error" | "stopped";
   content: string;
   /** 받은 본문이 남아 있다 */
   keptPartial: boolean;
   onRetry?: () => void;
+  onRetryWithModel?: (modelId: string) => void;
 }) {
   const t = useTranslations("chat");
   const error = kind === "error";
@@ -436,8 +441,8 @@ function InterruptedNote({
             {cause}
           </p>
         )}
-        {(onRetry || cause) && (
-          <div className="mt-2 flex gap-1.5">
+        {(onRetry || onRetryWithModel || cause) && (
+          <div className="mt-2 flex flex-wrap gap-1.5">
             {onRetry && (
               <button
                 type="button"
@@ -449,6 +454,7 @@ function InterruptedNote({
                 {error ? t("activity.retry") : t("regenerate")}
               </button>
             )}
+            {error && onRetryWithModel && <RetryModelMenu onChoose={onRetryWithModel} />}
             {cause && (
               <button
                 type="button"
@@ -810,44 +816,58 @@ function MessageActions({
   );
 }
 
-/** 메시지 피드백(👍/👎) — 백엔드 /api/chat/feedback (thumbs_up/thumbs_down) 전송. */
-function FeedbackButtons({ messageId }: { messageId: string }) {
+type FeedbackSignal = "thumbs_up" | "thumbs_down";
+
+/**
+ * 메시지 피드백(👍/👎) — 백엔드 /api/chat/feedback (thumbs_up/thumbs_down) 전송.
+ * 고른 쪽은 켜 둔다(aria-pressed · 강조색 · 채운 아이콘) — 다시 연 대화도 이력의 feedback 으로 같은 모양이다(D10).
+ * 답 하나에 한 번만 보낸다(종전과 같다): 고른 뒤에는 두 단추 모두 누를 수 없고(aria-disabled — 포커스 · 읽기는 그대로),
+ * "피드백 감사해요" 는 방금 누른 때만 단추 옆에 알린다.
+ */
+function FeedbackButtons({ messageId, initial }: { messageId: string; initial?: FeedbackSignal }) {
   const t = useTranslations("chat");
   const sessionId = useAppStore((s) => s.currentSessionId);
-  const [sent, setSent] = useState<"thumbs_up" | "thumbs_down" | null>(null);
-  const send = (signal: "thumbs_up" | "thumbs_down") => {
+  const [sent, setSent] = useState<FeedbackSignal | null>(initial ?? null);
+  const [justSent, setJustSent] = useState(false);
+  const send = (signal: FeedbackSignal) => {
     // sessionId 가 없으면 백엔드 Zod min(1) 검증에 걸려 400 이므로 전송 자체를 스킵.
     if (sent || !sessionId) return;
     setSent(signal);
+    setJustSent(true);
     void ApiClient.post("/api/chat/feedback", { messageId, sessionId, signal }).catch(() => {
       setSent(null); // 실패 시 재시도 허용
+      setJustSent(false);
     });
   };
   // 세션이 없으면 피드백을 저장할 수 없다(백엔드가 sessionId 필수) — 버튼을 감춘다.
   if (!sessionId) return null;
-  if (sent) {
-    return <div className="text-xs text-muted">{t("feedbackThanks")}</div>;
-  }
+  const button = (signal: FeedbackSignal, label: string, Icon: typeof ThumbsUp) => {
+    const on = sent === signal;
+    return (
+      <button
+        type="button"
+        aria-label={label}
+        title={label}
+        aria-pressed={on}
+        aria-disabled={sent ? true : undefined}
+        data-feedback={signal}
+        onClick={() => send(signal)}
+        className={cn(
+          "rounded-md p-1 transition",
+          on ? "text-accent" : "text-muted",
+          !sent && "hover:bg-surface-2 hover:text-fg",
+          sent && "cursor-default",
+        )}
+      >
+        <Icon className="h-3.5 w-3.5" fill={on ? "currentColor" : "none"} />
+      </button>
+    );
+  };
   return (
     <div className="flex items-center gap-1">
-      <button
-        type="button"
-        aria-label={t("feedbackUp")}
-        title={t("feedbackUp")}
-        onClick={() => send("thumbs_up")}
-        className="rounded-md p-1 text-muted transition hover:bg-surface-2 hover:text-fg"
-      >
-        <ThumbsUp className="h-3.5 w-3.5" />
-      </button>
-      <button
-        type="button"
-        aria-label={t("feedbackDown")}
-        title={t("feedbackDown")}
-        onClick={() => send("thumbs_down")}
-        className="rounded-md p-1 text-muted transition hover:bg-surface-2 hover:text-fg"
-      >
-        <ThumbsDown className="h-3.5 w-3.5" />
-      </button>
+      {button("thumbs_up", t("feedbackUp"), ThumbsUp)}
+      {button("thumbs_down", t("feedbackDown"), ThumbsDown)}
+      {justSent && <span role="status" data-feedback-thanks="" className="text-xs text-muted">{t("feedbackThanks")}</span>}
     </div>
   );
 }
@@ -875,6 +895,7 @@ export function MessageList() {
   const chatHistory = useAppStore((s) => s.chatHistory);
   const isGenerating = useAppStore((s) => s.isGenerating);
   const requestResend = useAppStore((s) => s.requestResend);
+  const signedIn = useAppStore((s) => !!s.auth.currentUser);
   const activeAgent = useAppStore((s) => s.activeAgent);
   const activeSkills = useAppStore((s) => s.activeSkills);
   const modeProgress = useAppStore((s) => s.modeProgress);
@@ -997,8 +1018,8 @@ export function MessageList() {
     requestResend({ fromIndex: regenSourceIndex, content: um.content, images: inlineImages(um.images) });
   };
   // 끊긴 안내(오류·멈춤)의 다시 시도 — 대화의 마지막 안내일 때만, 그 앞 사용자 질문부터 재생성과 같은 경로로 다시 보낸다
-  // (첨부가 있던 질문은 원본이 이력에 없어 제외 — 재생성과 같은 규칙).
-  const retryFromNotice = (noticeIndex: number): (() => void) | undefined => {
+  // (첨부가 있던 질문은 원본이 이력에 없어 제외 — 재생성과 같은 규칙). model 을 주면 이번 한 번만 그 모델로(L14).
+  const resendFromNotice = (noticeIndex: number): ((model?: string) => void) | undefined => {
     if (noticeIndex !== chatHistory.length - 1 || isGenerating) return undefined;
     let u = -1;
     for (let j = noticeIndex - 1; j >= 0; j--) {
@@ -1008,11 +1029,21 @@ export function MessageList() {
       }
     }
     if (u < 0 || chatHistory[u].hasAttachments) return undefined;
-    return () => {
+    return (model) => {
       if (useAppStore.getState().isGenerating) return;
       const um = chatHistory[u];
-      requestResend({ fromIndex: u, content: um.content, images: inlineImages(um.images) });
+      requestResend({ fromIndex: u, content: um.content, images: inlineImages(um.images), ...(model ? { model } : {}) });
     };
+  };
+  const retryFromNotice = (noticeIndex: number): (() => void) | undefined => {
+    const resend = resendFromNotice(noticeIndex);
+    return resend && (() => resend());
+  };
+  // "다른 모델로"(L14) — 모델을 바꾸면 나아질 수 있는 오류(제공자 · 키 · 접근 · 모델 상태)에만, 로그인 사용자만(손님은 입력창 모델 칩도 잠금)
+  const otherModelFromNotice = (noticeIndex: number): ((model: string) => void) | undefined => {
+    if (!signedIn || !canSwitchModelFor(chatHistory[noticeIndex]?.errorType)) return undefined;
+    const resend = resendFromNotice(noticeIndex);
+    return resend && ((model: string) => resend(model));
   };
 
   // 빈 화면(인사·빠른 시작)은 EmptyHero — 입력창과 함께 채팅 무대(ChatStage)가 배치한다
@@ -1035,7 +1066,13 @@ export function MessageList() {
               <div className="mb-2 flex min-h-7 items-center">
                 <AnswerMark state="idle" />
               </div>
-              <InterruptedNote kind={kind} content={m.content} keptPartial={false} onRetry={retryFromNotice(i)} />
+              <InterruptedNote
+                kind={kind}
+                content={m.content}
+                keptPartial={false}
+                onRetry={retryFromNotice(i)}
+                onRetryWithModel={otherModelFromNotice(i)}
+              />
             </div>
           );
         }
@@ -1062,6 +1099,7 @@ export function MessageList() {
               reasoningSummary={m.reasoningSummary}
               sources={m.sources?.length}
               sourceList={m.sources}
+              searchCount={m.searchCount}
               elapsedMs={elapsedMs}
               contentStarted={hasContent}
               interrupted={!!interrupted}
@@ -1114,6 +1152,7 @@ export function MessageList() {
                   content={next.content}
                   keptPartial={hasContent}
                   onRetry={retryFromNotice(i + 1)}
+                  onRetryWithModel={otherModelFromNotice(i + 1)}
                 />
               )}
               {/* 동작(왼쪽) · 실제로 답한 모델과 시간(오른쪽) — 모델은 끝난 뒤에 보인다(흐르는 중 폴백은 위 폴백 고지가 알린다).
@@ -1130,7 +1169,8 @@ export function MessageList() {
                         onRegenerate={regenerate}
                         onBranch={m.dbId && !isGenerating ? () => void branchHere(m.dbId!) : undefined}
                       />
-                      {m.id && <FeedbackButtons messageId={m.id} />}
+                      {/* key — 같은 자리에 다른 대화의 답이 오면 고른 상태를 새로 읽는다 */}
+                      {m.id && <FeedbackButtons key={m.id} messageId={m.id} initial={m.feedback} />}
                     </>
                   )}
                   {showMeta && <AnswerMeta model={m.servedModel} elapsedMs={metaElapsed} />}
