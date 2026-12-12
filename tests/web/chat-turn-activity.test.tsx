@@ -100,7 +100,13 @@ test('끝난 답은 요약 알약 하나로 접히고, 펼치면 도구 카드�
     assert.ok(doc.querySelector('svg[role="img"][aria-label="OpenMake"]'), '답 머리 캐릭터가 이미지 이름으로 누가 답했는지 알린다');
 
     const bubble = q(doc, 'user-bubble')!;
-    assert.ok(bubble.className.includes('bg-surface-2') && !bubble.className.includes('rounded-tr-sm'), '사용자 말풍선은 surface-2, 꼬리 없음');
+    // 시안 .x-u .bub — surface-2(다크 surface-3) · 답 본문과 같은 15.5px · 행간 1.65 · 오른쪽 아래 꼬리 모서리(20 20 6 20)
+    const bubbleClasses = bubble.className.split(/\s+/);
+    for (const c of ['bg-surface-2', 'rounded-[20px_20px_6px_20px]', 'text-[length:var(--text-prose-size)]', 'leading-[1.65]']) {
+      assert.ok(bubbleClasses.includes(c), `사용자 말풍선에 ${c} 없음: ${bubble.className}`);
+    }
+    assert.equal(bubbleClasses.includes('text-sm'), false, '말풍선 글자는 14px(text-sm)이 아니라 답 본문 크기');
+    assert.equal(bubbleClasses.includes('rounded-tr-sm'), false, '꼬리는 오른쪽 위가 아니라 오른쪽 아래');
   });
 });
 
