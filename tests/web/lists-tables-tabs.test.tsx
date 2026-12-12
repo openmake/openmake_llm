@@ -18,6 +18,10 @@ import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared
 import { PathnameContext, SearchParamsContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime';
 import type { ApiTaskStep, PlanStep } from '@openmake/shared-types';
 import ko from '../../apps/web/messages/ko.json';
+import en from '../../apps/web/messages/en.json';
+import ja from '../../apps/web/messages/ja.json';
+import zh from '../../apps/web/messages/zh.json';
+import de from '../../apps/web/messages/de.json';
 import { formatDay } from '../../apps/web/lib/date-format';
 import HistoryPage from '../../apps/web/app/(workspace)/history/page';
 import SettingsScreen from '../../apps/web/app/(workspace)/settings/settings-screen';
@@ -316,4 +320,23 @@ test('AG4 에이전트 — 완료 기준은 문구만 보이고 "완료 기준:"
     assert.ok(sr, '읽기 프로그램에는 "완료 기준:" 이 붙은 그대로');
     assert.ok(!sr!.parentElement!.textContent!.replace(sr!.textContent!, '').includes(ko.agentTasks.page.doneWhen.split('{text}')[0].trim()), '보이는 쪽에 접두가 다시 나오지 않는다');
   } finally { await v.cleanup(); }
+});
+
+test('AG4 에이전트 — 다섯 언어 모두 완료 기준 접두는 화면에서 숨기고 읽기 프로그램에만 둔다', async () => {
+  const locales = { ko, en, ja, zh, de } as const;
+  for (const [locale, messages] of Object.entries(locales)) {
+    const template = messages.agentTasks.page.doneWhen;
+    assert.ok(template.includes('{text}'), `${locale}: 문구에 {text}`);
+    const prefix = template.replace('{text}', '').trim();
+    assert.ok(prefix.length > 0, `${locale}: 접두가 있다`);
+    const v = await mount(<div><TaskStepper plan={PLAN} steps={STEPS} status="failed" approvals={null} /></div>, {}, { locale, messages });
+    try {
+      const first = v.window.document.querySelector(`ol[aria-label="${messages.agentTasks.page.planList}"] > li`)!;
+      const sr = [...first.querySelectorAll('span.sr-only')].find((s) => s.textContent === template.replace('{text}', '회의록 5개 이상'));
+      assert.ok(sr, `${locale}: 읽기 프로그램은 "${prefix}" 를 붙여 읽는다`);
+      const shown = sr!.parentElement!.querySelector('span[aria-hidden="true"]');
+      assert.equal(shown?.textContent, '회의록 5개 이상', `${locale}: 보이는 글자는 기준 문구만`);
+      assert.deepEqual(v.intlErrors, [], `${locale}: 번역 오류 없음`);
+    } finally { await v.cleanup(); }
+  }
 });
