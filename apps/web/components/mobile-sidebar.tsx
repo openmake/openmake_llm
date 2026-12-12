@@ -33,6 +33,7 @@ export function MobileSidebar() {
   const tabs = TABS.filter((tab) => roleRank >= NAV_ROLE_RANK[tab.minRole]);
 
   // 채팅 화면에서 새 대화를 열면 URL 이 그대로여도 드로어를 닫는다.
+  // 지난 대화를 열 때는 셋 다 바뀌지 않으므로(이미 `/` 면 주소도 그대로) 사이드바가 열림(opened)을 알려 닫는다.
   useEffect(() => setOpen(false), [pathname, chatEpoch, paletteOpen]);
   // 드로어 focus trap·Escape 닫기(F19.8)
   const drawerRef = useFocusTrap<HTMLDivElement>(drawerOpen, () => setOpen(false));
@@ -51,7 +52,7 @@ export function MobileSidebar() {
           />
           {/* 시안 v2 04 모바일 — 드로어는 316px(좁은 화면에서는 배경이 48px 보이게), 행은 44px */}
           <div ref={drawerRef} role="dialog" aria-modal="true" aria-label={t("openMenu")} tabIndex={-1} className="absolute left-0 top-0 h-full w-[min(316px,calc(100vw-48px))] shadow-3 outline-none">
-            <Sidebar size="drawer" />
+            <Sidebar size="drawer" onConversationOpened={() => setOpen(false)} />
             <button
               type="button"
               onClick={() => setOpen(false)}
