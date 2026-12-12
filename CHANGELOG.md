@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.172.2](https://github.com/openmake/openmake_llm/compare/v1.172.1...v1.172.2) (2026-12-12)
+
+
+### 🐛 버그 수정
+
+* **web:** 사이드바 행·토스트 단추의 키보드 포커스 외곽선이 보이게 한다 ([8c35241](https://github.com/openmake/openmake_llm/commit/8c35241fe786814bd7dd4fbef9048df54cbe9282))
+* **web:** 토스트를 시안처럼 본문 열 가운데 아래에 둔다 ([7fb85fd](https://github.com/openmake/openmake_llm/commit/7fb85fd8676cf831af1c48d77d036b33c2a33ce3))
+
 ## [1.172.1](https://github.com/openmake/openmake_llm/compare/v1.172.0...v1.172.1) (2026-12-12)
 
 
