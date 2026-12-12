@@ -105,6 +105,11 @@ export const CONVERSATION_LIMITS = {
     MAX_TAGS_PER_SESSION: parseInt(process.env.CONVERSATION_MAX_TAGS_PER_SESSION || '8', 10),
     TAG_MAX_CHARS: 32,
     FOLDER_NAME_MAX_CHARS: 64,
+    /**
+     * 사용자당 고정 대화 수(227) — 넘으면 409 PIN_LIMIT. 목록은 고정 대화를 먼저 골라 담으므로(getSessionsByUserId)
+     * 목록 기본 조회 수(SESSION_LIST_DEFAULT · 웹 사이드바 기본 50)보다 작아야 고정 대화가 목록에서 빠지지 않는다.
+     */
+    MAX_PINNED_PER_USER: parseInt(process.env.CONVERSATION_MAX_PINNED_PER_USER || '10', 10),
 } as const;
 
 // ============================================

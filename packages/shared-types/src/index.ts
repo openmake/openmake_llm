@@ -61,6 +61,8 @@ export interface ConversationSession {
   folderId?: string | null;
   /** 태그(157) */
   tags?: string[];
+  /** 고정 시각(227, ISO) — null 이면 고정 안 함 */
+  pinnedAt?: string | null;
 }
 
 /** 대화 폴더(157) — 사용자 소유 */
@@ -69,6 +71,11 @@ export interface ConversationFolder {
   name: string;
   position: number;
   sessionCount: number;
+  /**
+   * 폴더 색 이름(227) — `@openmake/config` CONVERSATION_FOLDER_COLORS 중 하나, null 이면 색 없음.
+   * 옛 서버 응답에는 필드가 없다. 웹은 이름을 디자인 토큰으로 그린다(16진수가 아니다).
+   */
+  color?: string | null;
   createdAt: string;
   updatedAt: string;
 }

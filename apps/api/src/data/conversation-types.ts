@@ -35,6 +35,8 @@ export interface ConversationSession {
     folderId?: string | null;
     /** 태그(157) */
     tags?: string[];
+    /** 고정 시각(227) — null 이면 고정 안 함. 열이 없는 DB(적용 전)면 필드 없음 */
+    pinnedAt?: string | null;
     /** 세션에 속한 메시지 목록 */
     messages: ConversationMessage[];
 }
@@ -105,6 +107,8 @@ export interface SessionRow {
     /** 157 — 적용 전 DB 에는 없다 */
     folder_id?: string | null;
     tags?: string[] | null;
+    /** 227 — 적용 전 DB 에는 없다 */
+    pinned_at?: string | Date | null;
 }
 
 /**
@@ -184,6 +188,7 @@ export function rowToSession(row: SessionRow, messages: ConversationMessage[]): 
         metadata: row.metadata || undefined,
         ...(row.folder_id !== undefined ? { folderId: row.folder_id } : {}),
         ...(Array.isArray(row.tags) ? { tags: row.tags } : {}),
+        ...(row.pinned_at !== undefined ? { pinnedAt: row.pinned_at == null ? null : new Date(row.pinned_at).toISOString() } : {}),
         messages
     };
 }

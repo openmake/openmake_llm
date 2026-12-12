@@ -78,7 +78,8 @@
       "today": "오늘",
       "yesterday": "어제",
       "previous7Days": "지난 7일",
-      "older": "이전"
+      "older": "이전",
+      "pinned": "고정됨"
     },
     "rowMenu": {
       "label": "{title} 대화 메뉴",
@@ -92,7 +93,12 @@
       "delete": "삭제",
       "moveFailed": "대화를 폴더로 옮기지 못했어요.",
       "moved": "대화를 ‘{folder}’ 폴더로 옮겼어요",
-      "unfiled": "폴더에서 뺐어요"
+      "unfiled": "폴더에서 뺐어요",
+      "pin": "고정",
+      "unpin": "고정 풀기",
+      "pinFailed": "대화를 고정하지 못했어요.",
+      "unpinFailed": "대화 고정을 풀지 못했어요.",
+      "pinLimit": "더 고정할 수 없어요. 고정한 대화를 하나 풀고 다시 해 주세요."
     },
     "folders": {
       "heading": "폴더",
@@ -841,6 +847,17 @@
       "deletions": "{count}줄 삭제"
     }
   },
+  "folderColors": {
+    "label": "폴더 색",
+    "none": "색 없음",
+    "blue": "파랑",
+    "green": "초록",
+    "amber": "주황",
+    "purple": "보라",
+    "teal": "청록",
+    "pink": "분홍",
+    "gray": "회색"
+  },
   "history": {
     "title": "대화 기록",
     "description": "이전 대화를 검색하고 이어서 진행할 수 있어요",
@@ -859,7 +876,8 @@
       "today": "오늘",
       "yesterday": "어제",
       "week": "이번 주",
-      "older": "이전"
+      "older": "이전",
+      "pinned": "고정됨"
     },
     "emptyState": {
       "title": "대화 기록이 없어요",

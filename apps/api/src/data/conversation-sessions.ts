@@ -62,9 +62,10 @@ async function enforceMaxSessions(userId?: string, anonSessionId?: string): Prom
     if (cnt <= MAX_SESSIONS) return;
 
     const excess = cnt - MAX_SESSIONS;
+    // 고정한 대화(227)는 고정하지 않은 대화를 다 지운 뒤에야 지운다 — 고정은 "남겨 두고 싶다"는 표시라서
     const evicted = await pool.query<{ id: string; user_id: string | null }>(`
         DELETE FROM conversation_sessions WHERE id IN (
-            SELECT id FROM conversation_sessions WHERE ${ownerClause} ORDER BY updated_at ASC LIMIT $2
+            SELECT id FROM conversation_sessions WHERE ${ownerClause} ORDER BY (pinned_at IS NOT NULL) ASC, updated_at ASC LIMIT $2
         )
         RETURNING id, user_id
     `, [ownerParam, excess]);
@@ -220,11 +221,13 @@ export async function getSessionsByUserId(userId: string, limit: number = CONVER
     const f = sessionFilterClause(filter, 3);
     // 메시지 0개 세션 제외 — saveHistory:false 요청은 세션 행만 만들고 본문을 저장하지 않아
     // (멀티턴 continuation 위해 세션 자체는 유지) 최근 목록에 빈 껍데기로 뜨던 것을 차단.
+    // 고정 대화(227)를 먼저 골라 담은 뒤 응답 순서는 종전대로 최신순 — 오래된 고정 대화도 LIMIT 에 밀려 빠지지 않고,
+    // 순서를 보는 소비처(iOS 등)에는 뜻이 바뀌지 않는다. 고정 묶음은 웹이 pinnedAt 으로 따로 그린다.
     const result = await pool.query(
-        `SELECT * FROM conversation_sessions cs
+        `SELECT * FROM (SELECT * FROM conversation_sessions cs
          WHERE cs.user_id = $1
            AND EXISTS (SELECT 1 FROM conversation_messages m WHERE m.session_id = cs.id)${f.sql}
-         ORDER BY cs.updated_at DESC LIMIT $2`,
+         ORDER BY (cs.pinned_at IS NOT NULL) DESC, cs.updated_at DESC LIMIT $2) picked ORDER BY picked.updated_at DESC`,
         [userId, limit, ...f.params]
     );
 

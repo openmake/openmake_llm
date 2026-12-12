@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { Clock, Search, MessageSquare, Trash2, Bot, Users, Ellipsis, FolderPlus, Folder, Hash, X } from "lucide-react";
 import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
+import type { ConversationFolderColor } from "@openmake/config";
 import type { ApiSuccess, ConversationFolder } from "@openmake/shared-types";
 import { Button, PageFrame, PageHeader, StatusBadge, StatusDot, type StatusTone } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
@@ -19,9 +20,11 @@ import { useAppStore } from "@/lib/store";
 import { openChatSession } from "@/lib/open-chat-session";
 import { parseHistoryTotals, type HistoryTotals } from "@/lib/history-totals";
 import { notify } from "@/lib/toast";
-import { FolderRail, type HistoryFilter } from "@/components/history/folder-rail";
+import { FolderRail, type FolderPatch, type HistoryFilter } from "@/components/history/folder-rail";
 import { SessionOrganizeDialog } from "@/components/history/session-organize-dialog";
-import { conversationMenuItems } from "@/components/sidebar/conversation-actions";
+import { conversationMenuItems, useConversationActions } from "@/components/sidebar/conversation-actions";
+import { FolderColorDot } from "@/components/folder-color";
+import { folderColorOf } from "@/lib/constants/folder-colors";
 import { ConversationShareModal } from "@/components/chat/conversation-share-modal";
 import { confirmDialog } from "@/lib/confirm-dialog";
 
@@ -46,6 +49,8 @@ interface Session {
   /** 폴더·태그(157) — chat 전용 */
   folderId?: string | null;
   tags?: string[];
+  /** 고정 시각(227) — chat 전용, 있으면 "고정됨" 묶음 */
+  pinnedAt?: string | null;
 }
 
 /* ── 백엔드 응답 타입 (GET /api/chat/conversations → res.data.sessions, camelCase) ──
@@ -63,6 +68,7 @@ interface ApiConversation {
   snippet?: string;
   folderId?: string | null;
   tags?: string[];
+  pinnedAt?: string | null;
 }
 
 type ConversationsResponse = ApiSuccess<{ sessions: ApiConversation[] }>;
@@ -163,6 +169,7 @@ function mapConversation(c: ApiConversation, t: TFn, locale: string): Session {
     ownerId: c.userId != null ? String(c.userId) : undefined,
     folderId: c.folderId ?? null,
     tags: c.tags ?? [],
+    pinnedAt: c.pinnedAt ?? null,
   };
 }
 
@@ -207,6 +214,8 @@ export default function HistoryPage() {
   const tShare = useTranslations("conversationShare");
   const tFolders = useTranslations("history.folders");
   const tFailure = useTranslations("requestFailure");
+  // 고정(227)은 사이드바 · 머리줄과 같은 동작을 쓴다 — 실패 안내(상한 등) · 사이드바 목록 캐시까지 같게
+  const { pinSession } = useConversationActions();
   const locale = toBcp47(useLocale());
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -278,13 +287,25 @@ export default function HistoryPage() {
     useAppStore.getState().requestHistoryFolder(null);
   }, [folderRequest, auth.currentUser, viewAll]);
 
-  const createFolder = async (name: string) => {
-    await ApiClient.post("/api/chat/folders", { name });
+  // 폴더를 만들거나 고치면 사이드바 폴더 묶음(같은 폴더 캐시)도 다시 받는다 — 색 점이 두 곳에서 같게
+  const createFolder = async (name: string, color: ConversationFolderColor | null) => {
+    await ApiClient.post("/api/chat/folders", { name, ...(color ? { color } : {}) });
     await loadFolders();
+    void queryClient.invalidateQueries({ queryKey: ["chat-folders"] });
   };
-  const renameFolder = async (id: string, name: string) => {
-    await ApiClient.patch(`/api/chat/folders/${encodeURIComponent(id)}`, { name });
+  const renameFolder = async (id: string, patch: FolderPatch) => {
+    await ApiClient.patch(`/api/chat/folders/${encodeURIComponent(id)}`, patch);
     await loadFolders();
+    void queryClient.invalidateQueries({ queryKey: ["chat-folders"] });
+  };
+  // 고정 · 풀기(227) — 사이드바 · 머리줄과 같은 동작(같은 PATCH · 같은 안내). 이 화면 목록은 먼저 바꾸고 실패하면 되돌린다
+  const togglePin = async (s: Session) => {
+    const before = s.pinnedAt ?? null;
+    const next = before ? null : new Date().toISOString();
+    const apply = (pinnedAt: string | null) =>
+      setSessions((prev) => prev.map((x) => (x.kind === "chat" && x.id === s.id ? { ...x, pinnedAt } : x)));
+    apply(next);
+    if (!(await pinSession(s.id, !before))) apply(before);
   };
   const removeFolder = async (f: ConversationFolder) => {
     if (!(await confirmDialog({ message: t("folders.deleteConfirm", { name: f.name }), confirmLabel: t("folders.deleteAria", { name: f.name }), tone: "danger" }))) return;
@@ -445,16 +466,26 @@ export default function HistoryPage() {
       task: matched.filter((s) => s.kind === "task").length,
     };
     const filtered = kind === "all" ? matched : matched.filter((s) => s.kind === kind);
-    return {
-      kindCounts: counts,
-      grouped: GROUP_ORDER.map((g) => ({
+    // 고정한 대화(227)는 맨 위 "고정됨" 묶음에만(고정 시각이 늦은 것부터) — 본인 목록에서만(관리자 전체 보기는 날짜 묶음 그대로)
+    const isPinned = (s: Session) => canOrganize && s.kind === "chat" && !!s.pinnedAt;
+    const pinned = filtered.filter(isPinned).sort((a, b) => (b.pinnedAt ?? "").localeCompare(a.pinnedAt ?? ""));
+    const rest = filtered.filter((s) => !isPinned(s));
+    const groups: { group: DateGroup | "pinned"; items: Session[] }[] = [
+      { group: "pinned", items: pinned },
+      ...GROUP_ORDER.map((g) => ({
         group: g,
         // 대화·작업이 각각 API 순서로 합쳐지므로 그룹 안에서 최신순 재정렬
-        items: filtered.filter((s) => s.group === g).sort((a, b) => b.ts - a.ts),
-      })).filter((g) => g.items.length > 0),
-    };
-  }, [sessions, query, bodyHits, searchExtras, kind]);
+        items: rest.filter((s) => s.group === g).sort((a, b) => b.ts - a.ts),
+      })),
+    ];
+    return { kindCounts: counts, grouped: groups.filter((g) => g.items.length > 0) };
+  }, [sessions, query, bodyHits, searchExtras, kind, canOrganize]);
   const folderName = (id: string) => folders.find((f) => f.id === id)?.name ?? t("folders.folderBadge");
+  /** 기록 행 폴더 배지 앞 — 색이 있으면 색 점(시안 v2 기록 행), 없으면 폴더 아이콘 */
+  const folderBadgeIcon = (id: string) => {
+    const color = folderColorOf(folders.find((f) => f.id === id));
+    return color ? <FolderColorDot color={color} /> : <Folder className="h-3 w-3" />;
+  };
 
   const isEmpty = grouped.length === 0;
 
@@ -644,7 +675,7 @@ export default function HistoryPage() {
                         </button>
                         <div className="relative flex flex-shrink-0 items-center gap-2 text-xs text-muted">
                           {s.kind === "chat" && s.folderId && (
-                            <StatusBadge tone="outline" className="hidden sm:inline-flex" icon={<Folder className="h-3 w-3" />} label={folderName(s.folderId)} />
+                            <StatusBadge tone="outline" className="hidden sm:inline-flex" icon={folderBadgeIcon(s.folderId)} label={folderName(s.folderId)} />
                           )}
                           {s.kind === "chat" && (s.tags ?? []).map((tag) => (
                             <StatusBadge key={tag} tone="outline" className="hidden lg:inline-flex" label={`#${tag}`} />
@@ -670,6 +701,8 @@ export default function HistoryPage() {
                                 { t: tSidebar, tShare, tOrganize: tFolders },
                                 {
                                   onOrganize: canOrganize ? () => setOrganizing(s) : undefined,
+                                  pinned: !!s.pinnedAt,
+                                  onTogglePin: canOrganize ? () => void togglePin(s) : undefined,
                                   onShare: isOthers(s) ? undefined : () => setSharingId(s.id),
                                   onDelete: () => void deleteSession(s),
                                 },

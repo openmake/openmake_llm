@@ -10,7 +10,7 @@ import { getConversationDB, ConversationSession } from '../data/conversation-db'
 import { optionalAuth, requireAuth } from '../auth';
 import { createLogger } from '../utils/logger';
 import { success, unauthorized, badRequest, forbidden, notFound } from '../utils/api-response';
-import { asyncHandler } from '../utils/error-handler';
+import { asyncHandler, AppError } from '../utils/error-handler';
 import { historySummaryCache } from '../services/chat-service/history-summary-cache';
 import { isAdminRole } from '../data/user-manager';
 import { parseSessionListFilter, sessionOrganizationSchema, normalizeTags } from '../schemas/conversation-organization.schema';
@@ -18,6 +18,7 @@ import { isFolderOwnedBy } from '../data/conversation-folders';
 import { getHistorySummary } from '../data/history-summary';
 import { collectHiddenSessionIds } from '../services/chat-service/turn-integrations';
 import type { SessionListFilter } from '../data/conversation-sessions';
+import { SessionPinLimitError } from '../data/conversation-session-pin';
 import { PAGINATION } from '../config/http-data-limits';
 import { isClaimableAnonSessionId } from '../utils/anon-session-id';
 
@@ -187,6 +188,8 @@ class SessionController {
                  metadata: s.metadata,
                  folderId: s.folderId ?? null,
                  tags: s.tags ?? [],
+                 // 고정 시각(227) — null 이면 고정 안 함. 웹이 "고정됨" 묶음을 이 값 내림차순으로 그린다(목록 순서는 그대로 최신순)
+                 pinnedAt: s.pinnedAt ?? null,
                  messageCount: s.messages?.length || 0,
                  // 마지막 답변의 모델(없으면 첫 메시지) — sessionDisplayModel
                  model: sessionDisplayModel(s.messages),
@@ -357,19 +360,36 @@ class SessionController {
                   return;
               }
 
-              const { title, expectedVersion, folderId, tags } = req.body as { title?: unknown; expectedVersion?: unknown; folderId?: unknown; tags?: unknown };
-              // 폴더·태그 정리(157) — 로그인 사용자 세션만, 폴더는 본인 소유만
-              if (folderId !== undefined || tags !== undefined) {
+              const { title, expectedVersion, folderId, tags, pinned } = req.body as { title?: unknown; expectedVersion?: unknown; folderId?: unknown; tags?: unknown; pinned?: unknown };
+              // 폴더·태그 정리(157) · 고정(227) — 로그인 사용자 세션만, 폴더는 본인 소유만
+              if (folderId !== undefined || tags !== undefined || pinned !== undefined) {
                   const userIdStr = req.user?.id ? String(req.user.id) : undefined;
                   if (!userIdStr || session?.userId !== userIdStr) { res.status(403).json(forbidden('폴더·태그는 로그인한 본인 대화에만 쓸 수 있습니다')); return; }
-                  const parsed = sessionOrganizationSchema.safeParse({ folderId, tags });
+                  const parsed = sessionOrganizationSchema.safeParse({ folderId, tags, pinned });
                   if (!parsed.success) { res.status(400).json(badRequest(parsed.error.issues[0]?.message ?? '잘못된 입력입니다')); return; }
                   if (parsed.data.folderId && !(await isFolderOwnedBy(userIdStr, parsed.data.folderId))) { res.status(403).json(forbidden('폴더에 접근할 수 없습니다')); return; }
-                  const organized = await conversationDb.updateSessionOrganization(sessionId, {
-                      ...(parsed.data.folderId !== undefined ? { folderId: parsed.data.folderId } : {}),
-                      ...(parsed.data.tags !== undefined ? { tags: normalizeTags(parsed.data.tags) } : {}),
-                  });
-                  if (typeof title !== 'string') { res.json(success({ updated: !!organized, ...(organized ?? {}) })); return; }
+                  const hasOrganization = parsed.data.folderId !== undefined || parsed.data.tags !== undefined;
+                  const organized = hasOrganization
+                      ? await conversationDb.updateSessionOrganization(sessionId, {
+                          ...(parsed.data.folderId !== undefined ? { folderId: parsed.data.folderId } : {}),
+                          ...(parsed.data.tags !== undefined ? { tags: normalizeTags(parsed.data.tags) } : {}),
+                      })
+                      : null;
+                  // 고정 상한은 409 PIN_LIMIT(웹이 코드로 안내 문구를 고른다). 폴더·태그를 함께 보냈다면 그것은 이미 바뀌었다
+                  let pinnedAt: string | null | undefined;
+                  if (parsed.data.pinned !== undefined) {
+                      try {
+                          pinnedAt = await conversationDb.setSessionPinned(sessionId, userIdStr, parsed.data.pinned);
+                      } catch (e) {
+                          if (e instanceof SessionPinLimitError) throw new AppError(e.message, 409, true, 'PIN_LIMIT');
+                          throw e;
+                      }
+                  }
+                  const updated = (!hasOrganization || !!organized) && (parsed.data.pinned === undefined || pinnedAt !== undefined);
+                  if (typeof title !== 'string') {
+                      res.json(success({ updated, ...(organized ?? {}), ...(pinnedAt !== undefined ? { pinnedAt } : {}) }));
+                      return;
+                  }
               }
               if (typeof title !== 'string') { res.status(400).json(badRequest('title 은 문자열이어야 합니다')); return; }
               // 낙관적 잠금(140) — expectedVersion 을 보낸 클라이언트만 409 를 받는다(구 클라이언트는 종전 동작)

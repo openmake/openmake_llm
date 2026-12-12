@@ -78,7 +78,8 @@
       "today": "Today",
       "yesterday": "Yesterday",
       "previous7Days": "Previous 7 days",
-      "older": "Older"
+      "older": "Older",
+      "pinned": "Pinned"
     },
     "rowMenu": {
       "label": "Options for {title}",
@@ -92,7 +93,12 @@
       "delete": "Delete chat",
       "moveFailed": "Couldn't move the chat.",
       "moved": "Moved to {folder}",
-      "unfiled": "Removed from folder"
+      "unfiled": "Removed from folder",
+      "pin": "Pin",
+      "unpin": "Unpin",
+      "pinFailed": "Couldn't pin the chat.",
+      "unpinFailed": "Couldn't unpin the chat.",
+      "pinLimit": "You can't pin any more chats. Unpin one and try again."
     },
     "folders": {
       "heading": "Folders",
@@ -841,6 +847,17 @@
       "deletions": "{count, plural, one {# line removed} other {# lines removed}}"
     }
   },
+  "folderColors": {
+    "label": "Folder color",
+    "none": "No color",
+    "blue": "Blue",
+    "green": "Green",
+    "amber": "Amber",
+    "purple": "Purple",
+    "teal": "Teal",
+    "pink": "Pink",
+    "gray": "Gray"
+  },
   "history": {
     "title": "Conversation history",
     "description": "Search past conversations and pick up where you left off.",
@@ -859,7 +876,8 @@
       "today": "Today",
       "yesterday": "Yesterday",
       "week": "This week",
-      "older": "Older"
+      "older": "Older",
+      "pinned": "Pinned"
     },
     "emptyState": {
       "title": "No conversation history",

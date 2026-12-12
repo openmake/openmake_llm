@@ -4,8 +4,10 @@ import { useId, useState, type KeyboardEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useQuery } from "@tanstack/react-query";
-import { Folder, FolderOpen, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
+import type { ConversationFolderColor } from "@openmake/config";
 import type { ApiSuccess, ConversationFolder } from "@openmake/shared-types";
+import { FolderColorPicker, FolderMark } from "@/components/folder-color";
 import { ApiClient } from "@/lib/api-client";
 import { describeRequestFailure, requestFailureText } from "@/lib/request-failure";
 import { conversationsQueryKey } from "@/lib/conversations-query";
@@ -52,8 +54,6 @@ function FolderItem({
     enabled: open,
     retry: false,
   });
-  const Icon = open ? FolderOpen : Folder;
-
   return (
     <li>
       <button
@@ -63,7 +63,8 @@ function FolderItem({
         aria-controls={open ? listId : undefined}
         className={rowClass(size, { kind: "chat" })}
       >
-        <Icon className={rowIconClass(size)} aria-hidden />
+        {/* 색이 있는 폴더는 시안 `.x-folder-c` 색 점, 없으면 종전 폴더 아이콘(펼치면 열린 폴더) */}
+        <FolderMark folder={folder} open={open} iconClassName={rowIconClass(size)} />
         <span className="min-w-0 flex-1 truncate">{folder.name}</span>
         <span className="ml-auto shrink-0 text-xs tabular-nums text-muted">{folder.sessionCount}</span>
       </button>
@@ -88,8 +89,8 @@ function FolderItem({
 
 /**
  * 사이드바 "폴더" 묶음 — `/api/chat/folders`(157)의 폴더를 개수와 함께 보이고, 누르면 그 폴더의 대화를 편다.
- * 새 폴더는 묶음 머리의 ＋ 로 만든다. 이름 바꾸기·지우기는 대화 기록(/history) 화면이 맡는다.
- * 폴더 색은 서버에 없어 색 점 대신 폴더 아이콘을 쓴다.
+ * 새 폴더는 묶음 머리의 ＋ 로 만든다(이름 + 색 고르기, 227). 이름 · 색 바꾸기와 지우기는 대화 기록(/history) 화면이 맡는다.
+ * 색이 있는 폴더는 시안 v2 색 점, 색이 없는 폴더(종전 폴더 · 색 없음을 고른 폴더)는 폴더 아이콘으로 그린다.
  */
 export function FolderSection({
   folders,
@@ -105,13 +106,14 @@ export function FolderSection({
   /** 사이드바 검색어 — 폴더 이름으로 거른다 */
   query: string;
   renderRow: (row: SidebarConversation) => ReactNode;
-  onCreate: (name: string) => Promise<void>;
+  onCreate: (name: string, color: ConversationFolderColor | null) => Promise<void>;
 }) {
   const t = useTranslations("sidebar.folders");
   const tFailure = useTranslations("requestFailure");
   const headingId = useId();
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
+  const [color, setColor] = useState<ConversationFolderColor | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -122,6 +124,7 @@ export function FolderSection({
   const close = () => {
     setCreating(false);
     setName("");
+    setColor(null);
     setError(null);
   };
   const submit = async () => {
@@ -130,7 +133,7 @@ export function FolderSection({
     setSaving(true);
     setError(null);
     try {
-      await onCreate(value);
+      await onCreate(value, color);
       close();
     } catch (e) {
       // 같은 이름(409)·개수 상한 등 — 서버가 준 상태·코드를 함께 보인다
@@ -165,13 +168,18 @@ export function FolderSection({
         </button>
       </div>
       {creating && (
-        <div className="px-0.5 pb-1">
+        <div
+          className="px-0.5 pb-1"
+          // 이름이 빈 채로 이 칸 밖으로 나가면 닫는다 — 색 칸으로 옮겨 가는 포커스는 안쪽이라 닫지 않는다
+          onBlur={(e) => {
+            if (!name.trim() && !e.currentTarget.contains(e.relatedTarget as Node | null)) close();
+          }}
+        >
           <input
             autoFocus
             value={name}
             onChange={(e) => setName(e.target.value)}
             onKeyDown={onKey}
-            onBlur={() => { if (!name.trim()) close(); }}
             maxLength={CONVERSATION_FOLDER_NAME_MAX_CHARS}
             placeholder={t("namePlaceholder")}
             aria-label={t("namePlaceholder")}
@@ -183,6 +191,8 @@ export function FolderSection({
               size === "drawer" ? "min-h-11 text-[15px]" : "h-8 text-sm pointer-coarse:h-11",
             )}
           />
+          {/* 색(227) — 고르지 않으면 색 없음(폴더 아이콘). Enter 는 이름 칸에서 */}
+          <FolderColorPicker value={color} onChange={setColor} disabled={saving} className="px-0.5 pt-1" />
           {error && <p role="alert" className="px-1 pt-1 text-xs text-danger">{error}</p>}
         </div>
       )}

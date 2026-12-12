@@ -197,8 +197,8 @@ test('H8 — 기록 행은 ⋯ 메뉴 하나(정리 · 공유 · 삭제), 공유
     await v.click(trigger);
     await v.until(() => trigger.getAttribute('aria-expanded') === 'true', '메뉴 열림');
     const labels = menuItems(menuOf(v, trigger)).map((el) => el.textContent?.trim());
-    assert.deepEqual(labels, [ko.history.folders.organizeTitle, ko.conversationShare.button, ko.sidebar.rowMenu.delete]);
-    await v.click(menuItems(menuOf(v, trigger))[1]);
+    assert.deepEqual(labels, [ko.history.folders.organizeTitle, ko.sidebar.rowMenu.pin, ko.conversationShare.button, ko.sidebar.rowMenu.delete]);
+    await v.click(menuItems(menuOf(v, trigger))[2]);
     await v.until(() => !!v.window.document.querySelector('[role="dialog"]')?.textContent?.includes(ko.conversationShare.title), '공유 창');
   } finally { await v.cleanup(); }
 });

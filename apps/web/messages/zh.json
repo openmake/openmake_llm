@@ -78,7 +78,8 @@
       "today": "今天",
       "yesterday": "昨天",
       "previous7Days": "过去 7 天",
-      "older": "更早"
+      "older": "更早",
+      "pinned": "已置顶"
     },
     "rowMenu": {
       "label": "{title} 的菜单",
@@ -92,7 +93,12 @@
       "delete": "删除对话",
       "moveFailed": "无法移动对话。",
       "moved": "已移动到 {folder}",
-      "unfiled": "已移出文件夹"
+      "unfiled": "已移出文件夹",
+      "pin": "置顶",
+      "unpin": "取消置顶",
+      "pinFailed": "无法置顶对话。",
+      "unpinFailed": "无法取消置顶对话。",
+      "pinLimit": "无法再置顶更多对话。请先取消置顶一个对话后重试。"
     },
     "folders": {
       "heading": "文件夹",
@@ -841,6 +847,17 @@
       "deletions": "删除 {count} 行"
     }
   },
+  "folderColors": {
+    "label": "文件夹颜色",
+    "none": "无颜色",
+    "blue": "蓝色",
+    "green": "绿色",
+    "amber": "琥珀色",
+    "purple": "紫色",
+    "teal": "青绿色",
+    "pink": "粉色",
+    "gray": "灰色"
+  },
   "history": {
     "title": "对话历史",
     "description": "搜索过往对话并继续进行。",
@@ -859,7 +876,8 @@
       "today": "今天",
       "yesterday": "昨天",
       "week": "本周",
-      "older": "更早"
+      "older": "更早",
+      "pinned": "已置顶"
     },
     "emptyState": {
       "title": "暂无对话记录",

@@ -8,6 +8,7 @@
  * OpenAPI components.schemas 로 표현한다. 백엔드 실응답과의 일치는
  * 계약 테스트(express-openapi-validator)가 검증한다 (축 1 Step 4).
  */
+import { CONVERSATION_FOLDER_COLORS } from '@openmake/config';
 
 /** components.schemas 에 병합되는 공통 스키마 */
 export const coreSchemas = {
@@ -64,7 +65,8 @@ export const coreSchemas = {
             model: { type: 'string', description: '첫 메시지의 모델명 (없으면 기본 표시명)' },
             snippet: { type: 'string', description: '본문 검색(?q=) 매칭 발췌 — 검색 응답에만 존재' },
             folderId: { type: 'string', nullable: true, description: '폴더(157) — null 이면 미분류' },
-            tags: { type: 'array', items: { type: 'string' }, description: '태그(157)' }
+            tags: { type: 'array', items: { type: 'string' }, description: '태그(157)' },
+            pinnedAt: { type: 'string', nullable: true, description: '고정 시각(227, ISO) — null 이면 고정 안 함. 목록은 고정 대화를 먼저 골라 담지만 순서는 최신순 그대로다' }
         }
     },
     ConversationFolder: {
@@ -75,6 +77,8 @@ export const coreSchemas = {
             name: { type: 'string' },
             position: { type: 'integer' },
             sessionCount: { type: 'integer' },
+            // enum 으로 두지 않는다 — 이름을 더하면 생성 클라이언트(iOS Kit)의 열거형 디코딩이 깨진다
+            color: { type: 'string', nullable: true, description: `폴더 색 이름(227) — ${CONVERSATION_FOLDER_COLORS.join('·')} 중 하나, null 이면 색 없음. 서버가 이름을 더할 수 있으니 모르는 값은 색 없음으로 다룬다` },
             createdAt: { type: 'string' },
             updatedAt: { type: 'string' }
         }
