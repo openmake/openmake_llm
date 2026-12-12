@@ -53,6 +53,7 @@ public enum RawArtifactTags {
         var atLineStart = true
         var inFence = false
         var inlineTicks = 0
+        var artifactCount = 0
         var changed = false
 
         func flushText(upTo end: String.Index) {
@@ -86,18 +87,19 @@ public enum RawArtifactTags {
             }
             if char == "`" {
                 inlineTicks += 1
-            } else if char == "<", inlineTicks.isMultiple(of: 2) {
+            } else if char == "<", inlineTicks.isMultiple(of: 2), startsWithA(content, after: index) {
                 let end = receivedEnd(from: index)
                 if let match = content[index..<end].prefixMatch(of: openTagPattern) {
                     flushText(upTo: index)
                     let bodyStart = match.range.upperBound
                     let close = content.range(of: closeTag, range: bodyStart..<end)
                     let bodyEnd = close?.lowerBound ?? end
+                    artifactCount += 1
                     segments.append(.artifact(artifact(
                         attributes: String(match.output.1),
                         body: content[bodyStart..<bodyEnd],
                         isClosed: close != nil,
-                        ordinal: segments.filter(\.isArtifact).count + 1)))
+                        ordinal: artifactCount)))
                     index = close?.upperBound ?? bodyEnd
                     textStart = index
                     inlineTicks = 0
@@ -125,15 +127,36 @@ public enum RawArtifactTags {
         return content[mark.upperBound...].contains(where: \.isNewline) ? nil : mark.lowerBound
     }
 
-    /// 받은 끝까지 `>` 없이 이어지는 여는 태그 — `<artifact` + 공백 + 속성 조각. 안내가 붙은 끊긴 행이면 `<artifact` 의 앞부분(2자 이상)도
+    /// `<` 다음 글자가 a/A 인지 — 태그일 수 있는 자리만 더 본다(긴 답의 `<b>` · `a < b` 마다 정규식 · 소문자 변환을 하지 않게)
+    static func startsWithA(_ content: String, after index: String.Index) -> Bool {
+        let next = content.index(after: index)
+        return next < content.endIndex && (content[next] == "a" || content[next] == "A")
+    }
+
+    /// 받은 끝까지 `>` 없이 이어지는 여는 태그 — `<artifact` + 공백 + 속성 조각. 안내가 붙은 끊긴 행이면 `<artifact` 의 앞부분(2자 이상)도.
+    /// 머리 몇 글자만 소문자로 바꿔 본다 — 조각 전체를 바꾸면 `<a` 마다 나머지 본문을 복사해 긴 답에서 제곱으로 느려진다.
     static func isCutOpenTag(_ fragment: Substring, beforeNotice: Bool) -> Bool {
-        let lower = fragment.lowercased()
-        if lower.hasPrefix(openWord) {
-            let rest = lower.dropFirst(openWord.count)
-            if let next = rest.first { return next.isWhitespace && !rest.contains(">") }
+        let head = fragment.prefix(openWord.count + 1).lowercased()
+        if head.hasPrefix(openWord) {
+            let rest = head.dropFirst(openWord.count)
+            if let next = rest.first { return next.isWhitespace && !fragment.contains(">") }
             return beforeNotice
         }
-        return beforeNotice && lower.count >= 2 && openWord.hasPrefix(lower)
+        // 머리가 openWord 보다 짧으면 조각 전체다
+        return beforeNotice && (2...openWord.count).contains(head.count) && openWord.hasPrefix(head)
+    }
+
+    /// 앞에서 UTF-16 단위 limit 개까지 — 서버 parseAttrs 의 `slice(0, n)` · 웹과 같은 길이. 경계가 글자 묶음 가운데면 그 묶음은 넣지 않는다
+    static func prefixUTF16(_ value: String, _ limit: Int) -> String {
+        var used = 0
+        var end = value.startIndex
+        for character in value {
+            let units = character.utf16.count
+            if used + units > limit { break }
+            used += units
+            end = value.index(after: end)
+        }
+        return String(value[..<end])
     }
 
     static func artifact(attributes: String, body: Substring, isClosed: Bool, ordinal: Int) -> RawArtifact {
@@ -142,13 +165,13 @@ public enum RawArtifactTags {
             let value = match.output.2 ?? match.output.3 ?? match.output.4 ?? ""
             attrs[match.output.1.lowercased()] = String(value)
         }
-        let id = String((attrs["id"] ?? "").prefix(maxIdLength))
-        let kind = String((attrs["kind"] ?? "").lowercased().prefix(maxKindLength))
+        let id = prefixUTF16(attrs["id"] ?? "", maxIdLength)
+        let kind = prefixUTF16((attrs["kind"] ?? "").lowercased(), maxKindLength)
         let language = attrs["lang"].flatMap { $0.isEmpty ? nil : $0 } ?? attrs["language"].flatMap { $0.isEmpty ? nil : $0 }
         return RawArtifact(
             id: id.isEmpty ? "raw-artifact-\(ordinal)" : id,
             kind: kind.isEmpty ? "code" : kind,
-            title: String((attrs["title"] ?? "").prefix(maxTitleLength)),
+            title: prefixUTF16(attrs["title"] ?? "", maxTitleLength),
             language: language,
             content: body.trimmingCharacters(in: .whitespacesAndNewlines),
             isClosed: isClosed)
@@ -162,12 +185,5 @@ public enum RawArtifactTags {
     /// 서버 parseAttrs 와 같다 — 큰따옴표 · 작은따옴표 · 따옴표 없는 값
     static var attributePattern: Regex<(Substring, Substring, Substring?, Substring?, Substring?)> {
         #/(\w+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/#.asciiOnlyWordCharacters()
-    }
-}
-
-extension RawArtifactSegment {
-    var isArtifact: Bool {
-        if case .artifact = self { return true }
-        return false
     }
 }

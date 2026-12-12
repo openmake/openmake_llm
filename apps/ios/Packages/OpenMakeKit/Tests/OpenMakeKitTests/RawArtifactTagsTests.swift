@@ -114,4 +114,24 @@ final class RawArtifactTagsTests: XCTestCase {
         XCTAssertEqual(segments?.count, 1)
         XCTAssertEqual(artifacts(segments).first?.isClosed, false)
     }
+
+    // 아래 둘은 웹 tests/web/raw-artifacts-parity.test.ts 와 같은 입력 · 같은 기대(2026-12-12)
+
+    func testAttributeLengthsCountUTF16LikeServer() {
+        // 서버 parseAttrs · 웹은 `slice(0, n)`(UTF-16 단위)로 자른다 — 이모지 하나는 2단위
+        let content = "<artifact id=\"\(String(repeating: "가", count: 81))\" title=\"\(String(repeating: "😀", count: 201))\">본문</artifact>"
+        let found = artifacts(RawArtifactTags.split(content)).first
+        XCTAssertEqual(found?.id, String(repeating: "가", count: 80))
+        XCTAssertEqual(found?.title, String(repeating: "😀", count: 100))
+    }
+
+    func testLongAnswerWithManyAngleBracketsStaysLinear() {
+        // `<a` 가 있어 빠른 길을 지나도, `<` 마다 나머지 본문을 복사하지 않는다(종전엔 175KB · `<` 2만 개에 약 1분)
+        let lines = (0..<4000).map { "줄 \($0): <b>굵게</b> 와 a < b 비교, 태그 <i>기울임</i>" }
+        let big = "<a href=x>링크</a> 시작\n" + lines.joined(separator: "\n")
+        let started = Date()
+        XCTAssertNil(RawArtifactTags.split(big))
+        XCTAssertNil(RawArtifactTags.split(big + notice))
+        XCTAssertLessThan(Date().timeIntervalSince(started), 2, "긴 답 나누기는 2초 안에 끝난다")
+    }
 }
