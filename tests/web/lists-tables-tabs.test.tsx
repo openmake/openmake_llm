@@ -1,0 +1,86 @@
+/**
+ * 목록 · 표 · 탭 다듬기(시안 v2 — 감사 묶음 9). 겉모양만 바꾼다 — 보이던 정보 · 기능 · 문구는 그대로.
+ * - H5 기록: 쪽 머리 오른쪽 "새 폴더"(md 이상) — 레일의 새 폴더 입력 줄을 연다
+ * - H6 기록: 폴더 줄 단추가 레일 폭을 다 쓰고 개수는 오른쪽 끝(본문 글꼴) · 이름 바꾸기 · 지우기는 줄 위에 겹쳐 둔다
+ * - H9 기록: 결과 줄 시간은 본문 글꼴
+ * 레이아웃은 jsdom 이 계산하지 않으므로 클래스 · 구조를 본다(실측은 보고서).
+ */
+import './dom-before-react';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import React, { useState, type ReactNode } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
+import { PathnameContext, SearchParamsContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime';
+import ko from '../../apps/web/messages/ko.json';
+import HistoryPage from '../../apps/web/app/(workspace)/history/page';
+import { useAppStore } from '../../apps/web/lib/store';
+import { mount, ok } from './install-harness';
+
+// 요소를 assert.equal(…, null) 로 비교하지 않는다 — 실패하면 보고기가 JSDOM 요소를 통째로 직렬화하다 멈춘다. 참/거짓으로 본다.
+const cls = (el: Element | null | undefined) => (el?.getAttribute('class') ?? '').split(/\s+/);
+const has = (el: Element | null | undefined, ...c: string[]) => c.every((x) => cls(el).includes(x));
+
+function identity(role = 'user') {
+  useAppStore.setState({ authResolved: true, auth: { currentUser: { id: '7', email: 'name@example.com', name: 'a', role }, isGuestMode: false } as never });
+}
+
+function Providers({ pathname, search = '', children }: { pathname: string; search?: string; children?: ReactNode }) {
+  const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } }));
+  const router = { push() {}, replace() {}, refresh() {}, back() {}, forward() {}, prefetch() {} };
+  return (
+    <AppRouterContext.Provider value={router as never}>
+      <PathnameContext.Provider value={pathname}>
+        <SearchParamsContext.Provider value={new URLSearchParams(search) as never}>
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        </SearchParamsContext.Provider>
+      </PathnameContext.Provider>
+    </AppRouterContext.Provider>
+  );
+}
+
+const NOW = new Date().toISOString();
+
+test('H5 · H6 · H9 기록 — 머리의 새 폴더는 레일 입력 줄을 열고, 폴더 개수는 오른쪽 끝, 시간은 본문 글꼴', async () => {
+  identity();
+  const h = ko.history;
+  const v = await mount(<Providers pathname="/history"><HistoryPage /></Providers>, {
+    'GET /api/addons': () => ok({ addons: [] }),
+    'GET /api/chat/folders': () => ok({ folders: [{ id: 'f1', name: '리서치 메모', sessionCount: 2 }] }),
+    'GET /api/agent-tasks': () => ok({ tasks: [] }),
+    'GET /api/chat/conversations': () => ok({ sessions: [{ id: 'c1', title: 'vLLM 프리픽스 캐싱 정리', updatedAt: NOW, messageCount: 4, model: 'qwen', folderId: 'f1', tags: [] }] }),
+  });
+  try {
+    const doc = v.window.document;
+    await v.until(() => v.text().includes('vLLM 프리픽스 캐싱 정리') && v.text().includes('리서치 메모'), '목록 · 폴더');
+    const rail = doc.querySelector(`nav[aria-label="${h.folders.railFolders}"]`)!;
+
+    // H6 — 줄 단추가 li 의 바로 아래(레일 폭 전체), 개수는 본문 글꼴, 줄 동작은 겹쳐 두고 숨긴 동안 눌리지 않는다
+    const li = [...rail.querySelectorAll('li')].find((x) => x.textContent!.includes('리서치 메모'))!;
+    const row = li.querySelector(':scope > button')!;
+    assert.ok(row && has(row, 'w-full'), '폴더 줄 단추가 레일 폭을 다 쓴다');
+    const count = [...row.querySelectorAll('span')].find((s) => s.textContent === '2')!;
+    assert.ok(count && !cls(count).includes('font-mono') && has(count, 'text-xs', 'tabular-nums'), `개수는 본문 글꼴 12px: ${count?.getAttribute('class')}`);
+    const actions = li.querySelector('[data-folder-actions]')!;
+    assert.ok(actions, '이름 바꾸기 · 지우기 묶음');
+    assert.ok(has(actions, 'absolute', 'right-0', 'pointer-events-none', 'opacity-0', 'group-hover:pointer-events-auto', 'group-hover:opacity-100', 'group-focus-within:pointer-events-auto', 'group-focus-within:opacity-100'),
+      `줄 위에 겹쳐 두고 보일 때만 눌린다: ${actions.getAttribute('class')}`);
+    assert.ok(has(li, 'group', 'relative'));
+    assert.ok(actions.querySelector(`button[aria-label="${h.folders.renameAria.replace('{name}', '리서치 메모')}"]`), '이름 바꾸기는 그대로');
+
+    // H5 — 쪽 머리의 새 폴더(md 이상)가 레일 입력 줄을 연다
+    const headerBtn = [...doc.querySelectorAll('button')].find((b) => !rail.contains(b) && b.textContent!.includes(h.folders.create))!;
+    assert.ok(headerBtn, '쪽 머리의 새 폴더');
+    assert.ok(has(headerBtn, 'hidden', 'md:inline-flex', 'pointer-coarse:h-11'), `좁은 폭은 레일의 + 만, 터치는 44: ${headerBtn.getAttribute('class')}`);
+    assert.ok(headerBtn.querySelector('svg'), '폴더 + 아이콘');
+    assert.ok(!rail.querySelector(`input[aria-label="${h.folders.namePlaceholder}"]`), '처음엔 입력 줄이 닫혀 있다');
+    await v.click(headerBtn);
+    assert.ok(rail.querySelector(`input[aria-label="${h.folders.namePlaceholder}"]`), '머리 단추가 레일의 새 폴더 입력 줄을 연다');
+
+    // H9 — 결과 줄 시간(오늘이면 시:분)은 본문 글꼴
+    const time = [...doc.querySelectorAll('span')].find((s) => cls(s).includes('w-[72px]'))!;
+    assert.ok(time && time.textContent!.trim(), '결과 줄 시간');
+    assert.ok(!cls(time).includes('font-mono') && cls(time).includes('tabular-nums'), `시간은 본문 글꼴(숫자 폭은 고르게): ${time.getAttribute('class')}`);
+    assert.deepEqual(v.intlErrors, []);
+  } finally { await v.cleanup(); }
+});
