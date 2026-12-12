@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { PageBody, PageHeader } from "@/components/ui/primitives";
+import { PageBody, PageFrame, PageHeader } from "@/components/ui/primitives";
 import { INSTALL_PATH, installAddressPath, installPlanPath } from "@/lib/install-plan";
 import { loginHref } from "@/lib/login-return";
 import { useAppStore } from "@/lib/store";
@@ -17,10 +17,12 @@ export function InstallPage({ planId, initialAddress }: { planId?: string; initi
   const signedOut = useAppStore((s) => s.authResolved && !s.auth.currentUser);
   const here = planId ? installPlanPath(planId) : installAddressPath(initialAddress);
   return (
-    <>
+    // 쪽 틀 default(960) — 한 열 흐름이라 넓힐 것이 없다. 카드(설치 대화 상자와 같은 672 폭)는 머리와 같은 왼쪽 선에 둔다.
+    // --install-inset 은 스크롤 영역(틀)의 아래 여백과 같아야 계획 확인의 고정 단추 줄이 틈 없이 붙는다(틀: 24, lg 28).
+    <PageFrame>
       <PageHeader title={t("title")} description={t("description")} />
       <PageBody>
-        <div className="mx-auto w-full max-w-2xl rounded-xl border border-border bg-surface p-5 [--install-inset:1.5rem]">
+        <div className="w-full max-w-2xl rounded-xl border border-border bg-surface p-5 [--install-inset:1.5rem] lg:[--install-inset:1.75rem]">
           {signedOut ? (
             <p className="text-sm text-fg-2">
               {t("signInFirst")}{" "}
@@ -38,6 +40,6 @@ export function InstallPage({ planId, initialAddress }: { planId?: string; initi
           )}
         </div>
       </PageBody>
-    </>
+    </PageFrame>
   );
 }

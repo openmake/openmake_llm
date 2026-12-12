@@ -11,7 +11,7 @@ import NextLink from "next/link";
 import { Link } from "@astryxdesign/core/Link";
 import { useTranslations } from "next-intl";
 import { Plus, Trash2, X } from "lucide-react";
-import { Badge, Button, Card, CardContent, PageBody, PageHeader, Table, Th, Td } from "@/components/ui/primitives";
+import { Badge, Button, Card, CardContent, PageBody, PageFrame, PageHeader, Table, Th, Td } from "@/components/ui/primitives";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { ApiClient, ApiError } from "@/lib/api-client";
 import { versionLabel } from "@/lib/install-plan";
@@ -39,14 +39,15 @@ const selectCls = "h-8 rounded-md border border-border bg-surface-2 px-2 text-xs
 export function OrganizationExtensionsScreen({ orgId }: { orgId: string }) {
   const t = useTranslations("orgExtensionDeployments");
   return (
-    <>
+    // 쪽 틀 wide(1120) — 배포 표 · 그룹 표가 좁아지지 않게.
+    <PageFrame width="wide">
       <PageHeader title={t("title")} actions={<Link as={NextLink} href="/settings?tab=general">{t("organizationSettings")}</Link>} />
       <PageBody>
         <Card>
           <CardContent><OrgExtensionDeploymentsPanel orgId={orgId} /></CardContent>
         </Card>
       </PageBody>
-    </>
+    </PageFrame>
   );
 }
 
