@@ -102,11 +102,15 @@ test('끝난 답은 요약 알약 하나로 접히고, 펼치면 도구 카드�
     const bubble = q(doc, 'user-bubble')!;
     // 시안 .x-u .bub — surface-2(다크 surface-3) · 답 본문과 같은 15.5px · 행간 1.65 · 오른쪽 아래 꼬리 모서리(20 20 6 20)
     const bubbleClasses = bubble.className.split(/\s+/);
-    for (const c of ['bg-surface-2', 'rounded-[20px_20px_6px_20px]', 'text-[length:var(--text-prose-size)]', 'leading-[1.65]']) {
+    for (const c of ['bg-surface-2', 'rounded-[20px_20px_6px_20px]', 'text-[length:var(--text-prose-size)]', 'leading-[1.65]', 'tracking-[-0.003em]']) {
       assert.ok(bubbleClasses.includes(c), `사용자 말풍선에 ${c} 없음: ${bubble.className}`);
     }
     assert.equal(bubbleClasses.includes('text-sm'), false, '말풍선 글자는 14px(text-sm)이 아니라 답 본문 크기');
     assert.equal(bubbleClasses.includes('rounded-tr-sm'), false, '꼬리는 오른쪽 위가 아니라 오른쪽 아래');
+    // 최대 폭 — 시안 min(78%, 560px), 모바일 틀 86%(하단 탭이 나오는 lg 아래와 같은 기준). 말풍선과 첨부 이미지를 함께 감싼 열에 건다
+    const column = bubble.parentElement!.className.split(/\s+/);
+    for (const c of ['max-w-[min(78%,560px)]', 'max-lg:max-w-[86%]']) assert.ok(column.includes(c), `말풍선 열에 ${c} 없음: ${column.join(' ')}`);
+    assert.equal(column.includes('max-w-[80%]'), false);
   });
 });
 

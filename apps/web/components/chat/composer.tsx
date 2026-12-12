@@ -702,7 +702,7 @@ export function Composer() {
         className={cn(
           // 그림자 = 떠 있는 입력창(--sh-float, 없으면 테두리 1px + sh-2). 입력 중엔 강조 링 4px, 끌어다 놓을 땐 2px.
           // ⚠️ Tailwind 가 소스에서 찾을 수 있게 클래스는 글자 그대로 쓴다(문자열 조립 금지)
-          "relative z-30 rounded-[var(--r-2xl,24px)] bg-surface transition-shadow [box-shadow:var(--sh-float,0_0_0_1px_var(--border),var(--sh-2))]",
+          "relative z-30 rounded-[var(--r-2xl,24px)] bg-surface transition-shadow [box-shadow:var(--sh-float,0_0_0_1px_var(--border),var(--sh-2))] [[data-theme=dark]_&]:bg-surface-2",
           "has-[textarea:focus]:[box-shadow:var(--sh-float,0_0_0_1px_var(--border),var(--sh-2)),0_0_0_4px_var(--accent-ring)]",
           dragging && "[box-shadow:var(--sh-float,0_0_0_1px_var(--border),var(--sh-2)),0_0_0_2px_var(--accent)]!",
         )}
@@ -726,7 +726,7 @@ export function Composer() {
         {isGenerating && (
           <span aria-hidden className="pointer-events-none absolute -inset-[1.5px] -z-10 overflow-hidden rounded-[calc(var(--r-2xl,24px)+1.5px)]">
             <span className="absolute left-1/2 top-1/2 aspect-square w-[max(150%,40rem)] -translate-x-1/2 -translate-y-1/2 animate-[spin_4s_linear_infinite] bg-[conic-gradient(transparent_0deg,var(--accent)_60deg,var(--second)_120deg,transparent_180deg)]" />
-            <span className="absolute inset-[1.5px] rounded-[var(--r-2xl,24px)] bg-surface" />
+            <span className="absolute inset-[1.5px] rounded-[var(--r-2xl,24px)] bg-surface [[data-theme=dark]_&]:bg-surface-2" />
           </span>
         )}
         {dragging && (
