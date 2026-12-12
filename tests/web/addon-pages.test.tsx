@@ -103,7 +103,8 @@ test('add-on 이 끼우는 승인 섹션·설정 탭의 id 는 서로 겹치지 
 test('관리자 add-on catch-all 은 관리자 가드 레이아웃 밖에 있고 가드를 직접 쓴다 — 안에 두면 없는 경로가 404 가 아니라 200', () => {
   const ws = resolve(process.cwd(), 'apps/web/app/(workspace)');
   assert.ok(!existsSync(resolve(ws, 'admin/[...addonPath]')), '가드 레이아웃 안에 catch-all 이 있다');
-  assert.match(readFileSync(resolve(ws, '(admin-addons)/admin/[...addonPath]/page.tsx'), 'utf8'), /<AdminGuard>\{page\}<\/AdminGuard>/);
+  // 가드 안에 정적 관리자 화면과 같은 쪽 틀(PageFrame)을 둔다 — 틀 확인은 page-frame.test.tsx
+  assert.match(readFileSync(resolve(ws, '(admin-addons)/admin/[...addonPath]/page.tsx'), 'utf8'), /<AdminGuard>\s*<PageFrame width="wide">\{page\}<\/PageFrame>\s*<\/AdminGuard>/);
 });
 
 test('레지스트리에서 뺀 add-on 의 화면은 렌더되지 않는다', () => {
