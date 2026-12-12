@@ -27,6 +27,7 @@ import { ServedModelBadge } from "./served-model-badge";
 import { AnswerMark } from "./activity-line";
 import { AnswerHead } from "./turn-summary";
 import { metaSeconds } from "@/lib/turn-summary";
+import { hidePendingTableTail } from "@/lib/streaming-table";
 import { UserMessageImages, bubbleImages } from "./user-message-images";
 import { inlineImages } from "@/lib/chat-history-wire";
 import { ToolCallCards } from "./tool-call-cards";
@@ -270,7 +271,9 @@ function SystemMessage({ content }: { content: string }) {
 }
 
 /** assistant 본문 — `[[artifact:id]]` placeholder 를 칩으로, 나머지는 Markdown 으로. */
-function AssistantContent({ content, streaming, sources }: { content: string; streaming?: boolean; sources?: SearchSourceRef[] }) {
+function AssistantContent({ content: received, streaming, sources }: { content: string; streaming?: boolean; sources?: SearchSourceRef[] }) {
+  // 흐르는 동안 아직 표가 되지 않은 끝의 `|` 줄(머리만 온 표)은 원문으로 번쩍이지 않게 감춘다 — 끝나면(멈춤·오류 포함) 받은 글 그대로
+  const content = streaming ? hidePendingTableTail(received) : received;
   // 스트리밍 중 닫히지 않은(길어지는) 코드 펜스는 fence-fallback 으로 아티팩트가 될 가능성이 높다.
   // 원시 코드를 71초간 흘리는 대신 "생성 중" 인디케이터로 즉시 피드백 (완료 시 칩/패널로 교체).
   // 명시적 <artifact> 태그 경로는 ws 가 이미 라이브 패널을 열므로 여기 대상 아님.
