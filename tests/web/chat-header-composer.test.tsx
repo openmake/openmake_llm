@@ -53,7 +53,11 @@ test('머리줄 — 시안 .x-top: 높이 52 · 아래 선 없음 · 좌우 16/1
   const c = new Set(header.split(/\s+/));
   for (const x of ['h-[52px]', 'pl-4', 'pr-3', 'items-center']) assert.ok(c.has(x), `머리줄 ${x}`);
   for (const x of ['h-14', 'border-b', 'px-5']) assert.ok(!c.has(x), `종전 ${x} 없음`);
-  assert.match(page, /<div className="min-w-0 px-2">\s*<ChatHeaderTitle \/>/, '제목 묶음 안쪽 8 — 글자가 시안 제목 단추 글자와 같은 x');
+  assert.match(page, /<div className="min-w-0">\s*<ChatHeaderTitle \/>/, '제목 묶음');
+  // 안쪽 8 은 제목이 맡는다 — 저장된 대화는 제목 단추(시안 .x-title 좌우 8), 그 밖은 같은 여백의 h1 글자(G4)
+  const title = src('apps/web/components/chat/chat-header-title.tsx');
+  assert.match(title, /const TITLE_BUTTON =\s*"[^"]*\bh-8\b[^"]*\bpx-2\b[^"]*"/, '제목 단추 높이 32 · 좌우 8');
+  assert.match(title, /<h1 className=\{cn\("truncate px-2 /, '제목을 모르는 h1 도 좌우 8 — 글자 x 가 같다');
   assert.match(page, /<div className="flex shrink-0 items-center gap-1">\s*<CompareEntry \/>/, '오른쪽 단추 사이 4(시안 .x-top .r)');
 });
 
@@ -101,16 +105,18 @@ test('빈 화면 머리줄 — "새 대화" 제목은 화면에서 감추고(화
     assert.equal(h1().textContent, ko.sidebar.newChat, '쪽 제목은 그대로 "새 대화"');
     assert.ok(classes(h1()).has('sr-only'), '빈 화면에서는 화면에 보이지 않는다(시안 빈 화면 머리줄에 제목 없음)');
 
-    // 첫 질문을 보낸 뒤(세션 · 제목은 아직 모름) — 종전처럼 "새 대화"가 보인다(L8 은 이 묶음 밖)
+    // 첫 질문을 보낸 뒤(세션 · 제목은 아직 모름) — 첫 질문 앞부분이 임시 제목(L8)
     await act(async () => { useAppStore.setState({ chatHistory: [{ role: 'user', content: '질문' }] as never }); });
-    assert.equal(h1().textContent, ko.sidebar.newChat);
+    assert.equal(h1().textContent, '질문');
     assert.ok(!classes(h1()).has('sr-only'), '대화 중에는 보인다');
 
     // 제목을 아는 대화를 열고 있는 중(목록 · 메시지를 받기 전)에도 제목은 보인다
     await act(async () => {
       useAppStore.setState({ chatHistory: [], currentSessionId: 's9', knownSessionTitle: { sessionId: 's9', title: '연 대화' } });
     });
-    assert.equal(h1().textContent, '연 대화');
+    // 저장된 대화의 제목은 단추(▾ 메뉴) — 쪽 제목의 이름은 단추 안 제목 글자(aria-labelledby)
+    const labelled = v.window.document.getElementById(h1().getAttribute('aria-labelledby') ?? '');
+    assert.equal(labelled?.textContent, '연 대화');
     assert.ok(!classes(h1()).has('sr-only'), '제목을 알면 빈 상태여도 보인다');
   } finally {
     await v.cleanup();

@@ -11,6 +11,8 @@ import { Brain, ChevronDown, Globe, Wrench } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAppStore } from "@/lib/store";
 import { currentActivity, summarizeTurn, turnSummaryIcon, turnSummaryParts, type TurnSummary } from "@/lib/turn-summary";
+import type { SearchSourceRef } from "@openmake/shared-types";
+import { artifactFileName } from "@/lib/artifact-download";
 import type { ToolCallView } from "@/lib/tool-calls";
 import { ToolCallCards } from "./tool-call-cards";
 import { ThinkingTimeline } from "./thinking-timeline";
@@ -76,6 +78,7 @@ export function TurnSummaryPill({
 export function TurnDetails({
   id,
   calls,
+  sources,
   reasoning,
   reasoningSummary,
   thinkingActive,
@@ -83,6 +86,8 @@ export function TurnDetails({
 }: {
   id: string;
   calls: readonly ToolCallView[];
+  /** 웹검색 출처 — "페이지 N곳 읽음 · 도메인" 줄 */
+  sources?: readonly SearchSourceRef[];
   reasoning?: string;
   reasoningSummary?: string;
   thinkingActive: boolean;
@@ -90,8 +95,10 @@ export function TurnDetails({
 }) {
   const t = useTranslations("chat.activity");
   return (
-    <div id={id} role="region" aria-label={t("detailsRegion")} className="mb-3 ml-3 border-l border-border pl-4">
-      {calls.length > 0 && <ToolCallCards calls={[...calls]} />}
+    // 시안 .x-steps — 답 머리 로고(26) + 사이 10 만큼 들여(36) 1.5px 세로 선, 위 10 · 아래 2 · 선에서 16
+    <div id={id} role="region" aria-label={t("detailsRegion")} className="mb-3.5 ml-9 mt-0.5 border-l-[1.5px] border-border pb-0.5 pl-4 pt-2.5">
+      {/* 다시 연 대화는 도구 호출 기록이 없고 출처만 남는다 — 출처만으로도 "페이지 N곳 읽음 · 도메인" 줄을 그린다(L9) */}
+      {(calls.length > 0 || (sources?.length ?? 0) > 0) && <ToolCallCards calls={calls} sources={sources} />}
       {reasoning && (
         <ThinkingTimeline reasoning={reasoning} summary={reasoningSummary} thinkingActive={thinkingActive} done={done} defaultOpen />
       )}
@@ -112,6 +119,7 @@ export function AnswerHead({
   reasoning,
   reasoningSummary,
   sources = 0,
+  sourceList,
   elapsedMs,
   contentStarted,
   interrupted = false,
@@ -121,6 +129,8 @@ export function AnswerHead({
   reasoning?: string;
   reasoningSummary?: string;
   sources?: number;
+  /** 웹검색 출처 — 펼친 단계의 "페이지 N곳 읽음 · 도메인" 줄 */
+  sourceList?: readonly SearchSourceRef[];
   elapsedMs?: number;
   contentStarted: boolean;
   /** 멈추거나 오류로 끊긴 답 — 캐릭터는 완료가 아니라 쉼(idle) 표정 */
@@ -131,13 +141,24 @@ export function AnswerHead({
   const agent = useAppStore((s) => s.activeAgent);
   const skills = useAppStore((s) => s.activeSkills);
   const startedAt = useAppStore((s) => s.turnStartedAt);
-  const [open, setOpen] = useState(false);
+  // 지금 받는 아티팩트 — 활동 줄이 "아티팩트 만드는 중 · 파일 이름"(시안 v2, AR6). 받는 동안은 본문이 흘러도 활동 줄로 둔다
+  const making = useAppStore((s) => (live ? s.artifacts.find((a) => a.streaming) : undefined));
+  const makingFile = making ? artifactFileName({ title: making.title, kind: making.kind, lang: making.lang }) : null;
+  // 펼침 — 사용자가 고르지 않았으면 생성 중에만 펼친다(시안 v2: 생성 중 단계가 보이고 끝나면 알약으로 접힌다, S5).
+  // 턴이 끝나면 고른 값도 비워 접는다 — 끝난 답들이 펼친 채 쌓이지 않게. 끝난 뒤 다시 펼치면 그 값을 따른다.
+  const [picked, setPicked] = useState<boolean | null>(null);
+  const [wasLive, setWasLive] = useState(live);
+  if (wasLive !== live) {
+    setWasLive(live);
+    if (!live) setPicked(null);
+  }
+  const open = picked ?? live;
   const detailsId = useId();
   const expandable = calls.length > 0 || !!reasoning;
-  const busy = live && (!contentStarted || !!activeTool || approvalPending);
+  const busy = live && (!contentStarted || !!activeTool || approvalPending || !!makingFile);
   // 본문이 흐르는 동안의 알약도 초를 센다(시안 "검색 1회 · 3곳 읽음 · 6초") — 끝나면 메시지에 남은 턴 시간으로 바뀐다
   const now = useNow(live && !busy && startedAt !== null);
-  const toggle = () => setOpen((v) => !v);
+  const toggle = () => setPicked(!open);
   let head: ReactNode;
   if (busy) {
     const activity = currentActivity({
@@ -147,6 +168,7 @@ export function AnswerHead({
       thinkingHeadline: reasoningSummary,
       agent,
       skills,
+      artifactFileName: makingFile,
     });
     head = <ActivityLine activity={activity} startedAt={startedAt} expandable={expandable} expanded={open} onToggle={toggle} controlsId={open ? detailsId : undefined} />;
   } else {
@@ -166,6 +188,7 @@ export function AnswerHead({
         <TurnDetails
           id={detailsId}
           calls={calls}
+          sources={sourceList}
           reasoning={reasoning}
           reasoningSummary={reasoningSummary}
           thinkingActive={live && !contentStarted}
