@@ -24,3 +24,22 @@ export function verificationLabel(status: string | null | undefined): Verificati
   if (!status || !Object.prototype.hasOwnProperty.call(LABELS, status)) return null;
   return LABELS[status];
 }
+
+/**
+ * 채팅 작업 카드에 싣는 검증 결과 — 카드 상태 타입(store.ts 의 AgentTaskState)은 동시 작업과 겹치지 않게 고치지 않고,
+ * 작업 조회 응답을 병합할 때 이 필드를 덧붙여 카드 객체에 같이 둔다.
+ */
+export interface AgentTaskVerificationExtra {
+  verificationStatus?: string | null;
+}
+
+/** 작업 조회 응답(종료 재조회·재동기화)의 `task.verification_status` → 카드 병합분. 응답에 없으면(옛 서버) 건드리지 않는다. */
+export function verificationFromTask(task: { verification_status?: string | null }): AgentTaskVerificationExtra {
+  return task.verification_status === undefined ? {} : { verificationStatus: task.verification_status };
+}
+
+/** 카드에 그릴 검증 결과 — 끝난 작업만(다시 실행 중이면 지난 실행의 값이 남아 있을 수 있다). */
+export function cardVerificationStatus(card: { status?: string } & AgentTaskVerificationExtra): string | null {
+  const terminal = card.status === "completed" || card.status === "failed" || card.status === "cancelled";
+  return terminal && typeof card.verificationStatus === "string" ? card.verificationStatus : null;
+}

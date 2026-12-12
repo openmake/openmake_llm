@@ -6,6 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
 import type { AgentTaskIsolation, WsChatRequest, WsServerEvent, WsAttachedFile, WsStreamEnvelope } from "@openmake/shared-types";
 import { isolationFromEvent, isolationFromTask, isIsolationOnlyUpdate, startTerminalFetch, isLatestTerminalFetch } from "./agent-task-isolation";
+import { verificationFromTask, type AgentTaskVerificationExtra } from "./agent-task-verification";
 import { WS_CONNECT_QUERY, WS_STREAM_ABORT_SUPERSEDED } from "@openmake/config";
 import { wsBaseUrlFor } from "./ws-url";
 import { nextFollowup } from "./followup-queue";
@@ -711,12 +712,12 @@ export function useChatSocket() {
             (m) => m.taskId && !["completed", "failed", "cancelled"].includes(m.agentTask?.status ?? ""),
           );
           for (const m of open) {
-            void ApiClient.get<{ data: { task: { status: string; progress: number; current_turn: number; waitReason?: string; isolation?: AgentTaskIsolation | null } } }>(`/api/agent-tasks/${m.taskId}`)
+            void ApiClient.get<{ data: { task: { status: string; progress: number; current_turn: number; waitReason?: string; isolation?: AgentTaskIsolation | null; verification_status?: string | null } } }>(`/api/agent-tasks/${m.taskId}`)
               .then((r) => {
                 const task = r?.data?.task;
                 if (!task) return;
                 setChatHistory((prev) => prev.map((x) => (x.taskId === m.taskId
-                  ? { ...x, agentTask: { goal: x.agentTask?.goal ?? "", ...(x.agentTask ?? {}), status: task.status, progress: task.progress, currentTurn: task.current_turn, waitReason: task.waitReason, ...isolationFromTask(task) } as AgentTaskState }
+                  ? { ...x, agentTask: { goal: x.agentTask?.goal ?? "", ...(x.agentTask ?? {}), status: task.status, progress: task.progress, currentTurn: task.current_turn, waitReason: task.waitReason, ...isolationFromTask(task), ...verificationFromTask(task) } as AgentTaskState }
                   : x)));
               })
               .catch(() => { /* 조회 실패 — 다음 이벤트가 맞춘다 */ });
@@ -741,7 +742,7 @@ export function useChatSocket() {
           const stepExtra: Partial<AgentTaskState> = step
             ? { lastStep: step as AgentTaskState["lastStep"] }
             : {};
-          const merge = (extra: Partial<AgentTaskState>, approvals: PendingApproval[] | undefined) =>
+          const merge = (extra: Partial<AgentTaskState> & AgentTaskVerificationExtra, approvals: PendingApproval[] | undefined) =>
             setChatHistory((prev) =>
               prev.map((m) =>
                 m.taskId === taskId
@@ -775,13 +776,15 @@ export function useChatSocket() {
               let diff: string | undefined;
               let failure: Pick<AgentTaskState, "error" | "failureClass"> = {};
               let isolation: Pick<AgentTaskState, "isolation"> = {};
+              let verification: AgentTaskVerificationExtra = {};
               try {
                 const r = await ApiClient.get<{
-                  data: { task: { result?: string; error?: string; failure_class?: string | null; isolation?: AgentTaskIsolation | null }; steps?: Array<{ step_type: string; content?: string }> };
+                  data: { task: { result?: string; error?: string; failure_class?: string | null; isolation?: AgentTaskIsolation | null; verification_status?: string | null }; steps?: Array<{ step_type: string; content?: string }> };
                 }>(`/api/agent-tasks/${taskId}`);
                 result = r?.data?.task?.result ?? "";
                 if (status === "failed" && r?.data?.task?.error) failure = { error: r.data.task.error, failureClass: r.data.task.failure_class ?? null };
                 if (r?.data?.task) isolation = isolationFromTask(r.data.task);
+                if (r?.data?.task) verification = verificationFromTask(r.data.task);
                 // 코드 작업 diff 스텝 — 채팅 카드에 DiffView 로 인라인 렌더(마지막 diff 사용).
                 diff = (r?.data?.steps ?? []).filter((s) => s.step_type === "diff").pop()?.content || undefined;
                 // deliverable 아티팩트 — store 등록 후 카드가 칩으로 렌더.
@@ -803,7 +806,7 @@ export function useChatSocket() {
                 files = f?.data?.files ?? [];
               } catch { /* 파일 없음 */ }
               if (!isLatestTerminalFetch(terminalFetchGenRef.current, taskId, fetchGen)) return;
-              merge({ result, artifactIds, files, diff, lastStep: undefined, ...failure, ...isolation }, undefined);
+              merge({ result, artifactIds, files, diff, lastStep: undefined, ...failure, ...isolation, ...verification }, undefined);
             })();
           } else if (status === "paused") {
             // 승인 대기 — 해당 task 의 pending approval 조회 → 카드에 인라인 승인 버튼.
