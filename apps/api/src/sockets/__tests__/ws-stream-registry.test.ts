@@ -342,6 +342,10 @@ describe('InFlightStreamRegistry', () => {
         expect(ac1.signal.aborted).toBe(false);
         expect(ac2.signal.aborted).toBe(false);
         expect(reg.size).toBe(2);
+        expect(reg.abortByWs(ws1)).toBe(true);
+        expect(ac1.signal.aborted).toBe(true);
+        expect(ac2.signal.aborted).toBe(false);
+        expect(reg.size).toBe(1);
     });
 
     it('resolveStreamKey — 유효한 lane 이면 #lane 접미사가 붙는다', () => {
