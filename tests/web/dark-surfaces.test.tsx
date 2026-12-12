@@ -65,7 +65,8 @@ test('빈 화면 제안 카드 — 라이트 surface 70% 그대로, 다크 surfa
   assert.ok(cards.length >= 4, `제안 카드 ${cards.length}개`);
   for (const card of cards) {
     const c = classes(card);
-    for (const k of ['bg-surface/70', 'hover:bg-surface', 'border', 'border-border', `${DARK}bg-surface-2/60`, `${DARK}hover:bg-surface-2`]) assert.ok(c.includes(k), `카드에 ${k} 없음: ${card.className}`);
+    // 테두리는 안쪽 1px 고리(시안 .x-sug inset box-shadow — 묶음 8)로 그린다. 바탕 계약은 그대로
+    for (const k of ['bg-surface/70', 'hover:bg-surface', 'inset-ring', 'inset-ring-border', `${DARK}bg-surface-2/60`, `${DARK}hover:bg-surface-2`]) assert.ok(c.includes(k), `카드에 ${k} 없음: ${card.className}`);
     const icon = card.querySelector('svg');
     for (const k of ['bg-surface-2', `${DARK}bg-surface-3`]) assert.ok(classes(icon).includes(k), `아이콘에 ${k} 없음: ${icon?.getAttribute('class')}`);
   }
