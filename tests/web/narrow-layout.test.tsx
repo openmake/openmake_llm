@@ -3,10 +3,13 @@
  * - ST8 설정: 좁은 폭(lg 아래) 탭은 가로 세그먼트(시안 .x-seg — 바탕 surface-2 · 안쪽 3 · 모서리 10, 칸 26 · 13px · 아이콘 없음 —
  *   칸 26 은 마우스에서만, 터치는 44),
  *   짧은 컨트롤(스위치 · 세그먼트 · 단추)은 좁은 폭에서도 라벨 오른쪽 한 줄(폭이 있는 선택 상자 · 입력은 종전처럼 아래로).
+ * - D18 하단 탭: 키보드 포커스 표시를 칸 안쪽 외곽선으로 — 전역 바깥 링은 화면 끝 칸에서 잘렸다.
  * 레이아웃은 jsdom 이 계산하지 않으므로 클래스 · 구조를 본다(실측은 보고서).
  */
 import './dom-before-react';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import test from 'node:test';
 import React, { useState, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -14,6 +17,7 @@ import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared
 import { PathnameContext, SearchParamsContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime';
 import ko from '../../apps/web/messages/ko.json';
 import SettingsScreen from '../../apps/web/app/(workspace)/settings/settings-screen';
+import { MobileSidebar } from '../../apps/web/components/mobile-sidebar';
 import { useAppStore } from '../../apps/web/lib/store';
 import { mount, ok, type Routes } from './install-harness';
 
@@ -102,4 +106,34 @@ test('ST8 — 개인정보 탭의 스위치 · 단추 줄도 좁은 폭에서 �
     }
     assert.deepEqual(v.intlErrors, []);
   } finally { await v.cleanup(); }
+});
+
+test('D18 — 하단 탭은 포커스 표시를 칸 안쪽 외곽선으로 그린다(전역 바깥 링을 받지 않는다)', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0, retry: false } } });
+  useAppStore.getState().setAuth({ currentUser: { id: 'u1', email: 'name@example.com', name: '유저', role: 'user' }, isGuestMode: false });
+  const router = { push() {}, replace() {}, refresh() {}, back() {}, forward() {}, prefetch() {} };
+  const v = await mount(
+    <AppRouterContext.Provider value={router as never}>
+      <PathnameContext.Provider value="/agent-tasks">
+        <QueryClientProvider client={client}><MobileSidebar /></QueryClientProvider>
+      </PathnameContext.Provider>
+    </AppRouterContext.Provider>,
+    { 'GET /api/addons': () => ok({ addons: [] }) },
+  );
+  try {
+    const bar = v.window.document.querySelector('nav[data-toast-clearance]');
+    assert.ok(bar, '하단 탭바');
+    const items = [...bar!.querySelectorAll('a, button')];
+    assert.ok(items.some((el) => el.getAttribute('aria-label') === ko.mobileNav.openMenu), '"메뉴" 단추(드로어를 닫으면 포커스가 돌아오는 곳)');
+    assert.ok(items.length >= 4);
+    for (const el of items) {
+      // Tailwind v4 의 outline-2 는 선 모양(solid)과 두께를 함께 정한다 — 안쪽 4 에서 2 두께(화면 끝에서 2 띄움)
+      for (const c of ['focus-visible:outline-2', 'focus-visible:-outline-offset-4', 'focus-visible:outline-accent']) {
+        assert.ok(cls(el).includes(c), `"${el.textContent}" 칸에 ${c} 없음`);
+      }
+    }
+    // 전역 2 + 2 바깥 링은 focus-visible:outline 클래스를 단 요소를 건너뛴다 — 그래서 겹쳐 그리지 않는다
+    const css = readFileSync(join(process.cwd(), 'apps/web/app/globals.css'), 'utf8');
+    assert.ok(/:focus-visible:not\([\s\S]*\[class\*="focus-visible:outline"\]/.test(css), '전역 링의 제외 목록에 focus-visible:outline');
+  } finally { await v.cleanup(); client.clear(); }
 });
