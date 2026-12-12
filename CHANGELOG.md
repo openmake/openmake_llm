@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.173.7](https://github.com/openmake/openmake_llm/compare/v1.173.6...v1.173.7) (2026-12-12)
+
+
+### 🐛 버그 수정
+
+* **web:** 관리자 하위 화면 한국어 문구를 해요체로 ([b8e5dbc](https://github.com/openmake/openmake_llm/commit/b8e5dbc26a51291c1a7ad9a9856281ae37310cd6))
+* **web:** 그 밖의 화면 한국어 문구를 해요체로 ([13a3450](https://github.com/openmake/openmake_llm/commit/13a3450ae6202cc8be32a68c3a2a4411565ebcf7))
+* **web:** 설치 · 확장 화면 한국어 문구를 해요체로 ([6030b82](https://github.com/openmake/openmake_llm/commit/6030b82c952ae2cb28181cae46eb85dba20c4160))
+* **web:** 에이전트 작업 · 승인 · 공유 작업 화면 한국어 문구를 해요체로 ([63aaf60](https://github.com/openmake/openmake_llm/commit/63aaf60797e8fcf6dc1dd94952e03f5175860383))
+* **web:** 지식(프로젝트) 화면 한국어 문구를 해요체로 ([f8ec9f7](https://github.com/openmake/openmake_llm/commit/f8ec9f783d0d1ce72a12c96d69592b11b15f2e92))
+
 ## [1.173.6](https://github.com/openmake/openmake_llm/compare/v1.173.5...v1.173.6) (2026-12-12)
 
 
