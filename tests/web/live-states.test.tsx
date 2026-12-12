@@ -7,6 +7,8 @@
  * - L15 토스트 카드 46px · 되돌리기 단추 26px · 13px
  * - D9 동작 줄 순서 복사 · 다시 생성 · 분기 · 👍 · 👎
  * - D16 모바일 틀(lg 아래)에선 답 아래 모델 · 시간 메타를 숨긴다 — 메타만 있는 줄은 줄째(데스크톱 · 폴백 고지는 그대로)
+ * 사용자 결정(2026-12-12, 최종 묶음 — 정보를 숨기는 항목)
+ * - L2 생성 중엔 모델 메타가 없다(첫 토큰 전 · 흐르는 중) — 끝난 뒤에만
  */
 import './dom-before-react';
 import assert from 'node:assert/strict';
@@ -64,6 +66,21 @@ test('L1 — 활동 줄 글자는 fg-2, 움직임을 줄이면 흐르는 빛 대
   });
 });
 
+test('L2 — 생성 중엔 모델 메타가 없다(첫 토큰 전 · 흐르는 중), 끝나면 동작 줄 오른쪽에 나온다', async () => {
+  await withList(async (view, doc) => {
+    await set(view, { chatHistory: [{ role: 'user', content: '질문' }], isGenerating: true, turnStartedAt: Date.now(), pendingServedModel: 'qwen-test' });
+    assert.ok(q(doc, 'answer-pending'));
+    assert.ok(!q(doc, 'answer-meta'), '첫 토큰 전 — 모델은 아직 보이지 않는다');
+
+    await set(view, { chatHistory: [{ role: 'user', content: '질문' }, { role: 'assistant', content: '흐르는 답', streaming: true, servedModel: 'qwen-test' }] });
+    assert.ok(!q(doc, 'answer-meta'), '흐르는 중 — 메타 없음');
+    assert.ok(!doc.querySelector(`button[aria-label="${ko.chat.copyMessage}"]`), '흐르는 중 — 동작 줄 없음');
+
+    await set(view, { isGenerating: false, chatHistory: [{ role: 'user', content: '질문' }, { role: 'assistant', content: '끝난 답', servedModel: 'qwen-test', elapsedMs: 3_100 }] });
+    assert.ok(q(doc, 'answer-meta')!.textContent!.includes('qwen-test'), '끝나면 메타');
+  });
+});
+
 test('L10 — 멈춤 · 오류 안내의 다시 생성 · 다시 시도 단추는 28px · 13px(터치 44px)', async () => {
   await withList(async (view, doc) => {
     const answer = { role: 'assistant' as const, content: '받은 데까지', servedModel: 'qwen-test', elapsedMs: 4_000, sources: [{ n: 1, title: '출처', url: 'https://example.com/1', snippet: '' }] };
@@ -111,20 +128,17 @@ test('D16 — 모바일 틀(lg 아래)에선 답 아래 메타를 숨긴다(데�
 /** 모바일 틀(lg 아래)에서 숨는가 — 자기나 조상에 max-lg:hidden */
 const hiddenOnMobile = (el: Element | null) => { for (let e = el; e; e = e.parentElement) if (classes(e).includes('max-lg:hidden')) return true; return false; };
 
-test('D16 — 메타만 있는 줄(첫 토큰 전 · 흐르는 중 · 내용 없이 끊긴 답)은 모바일에서 줄째 숨겨 빈 줄을 남기지 않는다. 동작 줄 · 폴백 고지는 그대로', async () => {
+test('D16 — 메타만 있는 줄은 모바일에서 줄째 숨겨 빈 줄을 남기지 않는다(첫 토큰 전 · 흐르는 중은 L2 로 메타 자체가 없다). 동작 줄 · 폴백 고지는 그대로', async () => {
   await withList(async (view, doc) => {
-    // 첫 토큰 전 — 답 자리에 메타만 담는 줄
+    // 첫 토큰 전 — L2(사용자 결정 2026-12-12): 메타 줄이 아예 없다(데스크톱도)
     await set(view, { chatHistory: [{ role: 'user', content: '질문' }], isGenerating: true, turnStartedAt: Date.now(), pendingServedModel: 'qwen-test' });
-    const pendingMeta = q(doc, 'answer-pending')!.querySelector('[data-testid="answer-meta"]')!;
-    assert.ok(pendingMeta, '데스크톱은 첫 토큰 전에도 모델이 보인다');
-    assert.ok(classes(pendingMeta.parentElement).includes('max-lg:hidden'), `첫 토큰 전 메타 줄: ${pendingMeta.parentElement?.className}`);
+    assert.ok(q(doc, 'answer-pending'));
+    assert.ok(!q(doc, 'answer-pending')!.querySelector('[data-testid="answer-meta"]'), '첫 토큰 전 — 메타 줄 없음(L2)');
 
-    // 흐르는 중 — 동작 없이 메타만, 폴백 고지는 그대로
+    // 흐르는 중 — 메타 없음(L2), 폴백 고지는 모바일에서도 그대로
     const fallback = { from: 'big-model', to: 'qwen-test', code: 'unavailable' };
     await set(view, { pendingServedModel: null, chatHistory: [{ role: 'user', content: '질문' }, { role: 'assistant', content: '부분 답', streaming: true, servedModel: 'qwen-test', modelFallback: fallback }] });
-    const streamMeta = q(doc, 'answer-meta')!;
-    assert.ok(streamMeta.textContent!.includes('qwen-test'));
-    assert.ok(classes(streamMeta.parentElement).includes('max-lg:hidden'), `흐르는 중 메타 줄: ${streamMeta.parentElement?.className}`);
+    assert.ok(!q(doc, 'answer-meta'), '흐르는 중 — 메타 없음(L2)');
     const notice = [...doc.querySelectorAll('[data-testid="assistant-message"] div')].find((d) => d.textContent!.includes('big-model') && classes(d).includes('border-warn/50'))!;
     assert.ok(notice, '폴백 고지');
     assert.ok(!hiddenOnMobile(notice), '폴백 고지는 모바일에서도 보인다');

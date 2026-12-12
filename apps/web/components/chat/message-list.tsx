@@ -318,21 +318,14 @@ function AssistantContent({ content: received, streaming, sources }: { content: 
 }
 
 /**
- * 질문 전송 후 첫 토큰이 오기 전(답 메시지가 아직 없음)의 답 자리 — 활동 한 줄(지금 하는 일 + 경과 초)과
- * 첫 토큰 전에 확정된 실제 응답 모델(served_model). 이 턴의 도구 호출은 활동 줄을 펼치면 보인다.
+ * 질문 전송 후 첫 토큰이 오기 전(답 메시지가 아직 없음)의 답 자리 — 활동 한 줄(지금 하는 일 + 경과 초).
+ * 이 턴의 도구 호출은 활동 줄을 펼치면 보인다. 실제 응답 모델은 끝난 뒤 동작 줄 메타에 둔다(시안 v2 — 생성 중엔 메타가 없다).
  */
 function PendingAnswer() {
   const turnToolCalls = useAppStore((s) => s.turnToolCalls);
-  const servedModel = useAppStore((s) => s.pendingServedModel);
   return (
     <div data-testid="answer-pending" className="min-w-0">
       <AnswerHead live calls={turnToolCalls} contentStarted={false} />
-      {/* 메타만 담는 줄 — 모바일 틀에선 메타를 숨기므로 줄째 숨긴다(빈 줄을 남기지 않게) */}
-      {servedModel && (
-        <div className="flex min-h-7 min-w-0 items-center max-lg:hidden">
-          <AnswerMeta model={servedModel} />
-        </div>
-      )}
     </div>
   );
 }
@@ -987,7 +980,8 @@ export function MessageList() {
         const elapsedMs = !m.streaming && !m.agentTask ? m.elapsedMs : undefined;
         // 동작 줄 메타의 시간은 끝까지 받은 답에만(끊긴 답은 안내가 대신한다)
         const metaElapsed = interrupted ? undefined : elapsedMs;
-        const showMeta = !m.agentTask && (!!m.servedModel || metaElapsed !== undefined);
+        // 메타는 흐르는 중엔 없다(시안 v2 — 끝난 뒤에만)
+        const showMeta = !m.streaming && !m.agentTask && (!!m.servedModel || metaElapsed !== undefined);
         return (
           <div key={i} data-testid="assistant-message" className="min-w-0">
             <AnswerHead
@@ -1049,9 +1043,9 @@ export function MessageList() {
                   onRetry={retryFromNotice(i + 1)}
                 />
               )}
-              {/* 동작(왼쪽) · 실제로 답한 모델과 시간(오른쪽) — 모델은 흐르는 중에도 바로 보이고 폴백이면 바뀐다(위 폴백 고지가 "왜" 를 설명).
+              {/* 동작(왼쪽) · 실제로 답한 모델과 시간(오른쪽) — 모델은 끝난 뒤에 보인다(흐르는 중 폴백은 위 폴백 고지가 알린다).
                   끊긴 답은 다시 시도가 안내 안에 있어 재생성 단추를 빼고, 시간은 끝까지 받은 답에만 둔다.
-                  동작 없이 메타만 있는 줄(흐르는 중 · 내용 없이 끊긴 답)은 모바일 틀에서 줄째 숨긴다 — 메타가 숨어 빈 줄만 남지 않게. */}
+                  동작 없이 메타만 있는 줄(내용 없이 끊긴 답)은 모바일 틀에서 줄째 숨긴다 — 메타가 숨어 빈 줄만 남지 않게. */}
               {(showActions || showMeta) && (
                 <div className={cn("mt-1.5 flex min-h-7 min-w-0 items-center gap-1", !showActions && "max-lg:hidden")}>
                   {showActions && (
