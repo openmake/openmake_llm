@@ -97,7 +97,7 @@ function designSystemReactDoc(content: string, origin: string): string {
 (function(){
   var root=document.getElementById('root');
   var rt=window.${runtime};
-  if(!rt){root.innerHTML='<pre>디자인 시스템 런타임을 불러오지 못했습니다 (${ARTIFACT_DESIGN_RUNTIME.WEB_BASE_PATH}/${ARTIFACT_DESIGN_RUNTIME.JS_FILE})</pre>';return;}
+  if(!rt){root.innerHTML='<pre>디자인 시스템 런타임을 불러오지 못했어요 (${ARTIFACT_DESIGN_RUNTIME.WEB_BASE_PATH}/${ARTIFACT_DESIGN_RUNTIME.JS_FILE})</pre>';return;}
   rt.render(${codeJson},root,window.Babel);
 })();
 </script>`,
