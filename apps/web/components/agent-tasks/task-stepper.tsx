@@ -60,13 +60,15 @@ function Indicator({ state, n }: { state: StepRowState; n: number }) {
   );
 }
 
-function Row({ n, state, stateLabel, last, label, children }: {
+function Row({ n, state, stateLabel, last, label, children, logAside = false }: {
   n: number;
   state: StepRowState;
   stateLabel: string;
   last: boolean;
   label: ReactNode;
   children?: ReactNode;
+  /** 넓은 폭에서 "실행 기록 N개" 를 줄 오른쪽 위에 둔다(StepLog aside) — 제목 · 기준 줄이 그 자리를 비운다 */
+  logAside?: boolean;
 }) {
   return (
     <li
@@ -79,19 +81,30 @@ function Row({ n, state, stateLabel, last, label, children }: {
       <Indicator state={state} n={n} />
       <div className="min-w-0">
         <span className="sr-only">{stateLabel} · </span>
-        {label}
+        <div className={cn(logAside && "sm:pr-24")}>{label}</div>
         {children}
       </div>
     </li>
   );
 }
 
-/** 실행 기록 묶음 — 접어 두고 지금 단계만 펼친다. */
-function StepLog({ steps, label, defaultOpen }: { steps: ApiTaskStep[]; label: string; defaultOpen?: boolean }) {
+/**
+ * 실행 기록 묶음 — 접어 두고 지금 단계만 펼친다.
+ * aside: 넓은 폭(sm 이상)에서는 펼침 단추를 줄 오른쪽 위(시안 v2 .x-step .r 자리)에 띄워 단계 줄이 낮아진다
+ * (감사 AG4 — 단계 높이 103 → 시안 66). 펼친 목록은 종전처럼 제목 아래. 좁은 폭은 종전 그대로 아래 줄.
+ */
+function StepLog({ steps, label, defaultOpen, aside = false }: { steps: ApiTaskStep[]; label: string; defaultOpen?: boolean; aside?: boolean }) {
   if (steps.length === 0) return null;
   return (
-    <details className="group mt-2" open={defaultOpen}>
-      <summary className="inline-flex min-h-8 cursor-pointer items-center text-xs text-accent hover:underline">{label}</summary>
+    <details className={cn("group mt-2", aside && "sm:mt-0 sm:open:mt-2")} open={defaultOpen}>
+      <summary
+        className={cn(
+          "inline-flex min-h-8 cursor-pointer items-center text-xs text-accent hover:underline",
+          aside && "sm:absolute sm:right-[18px] sm:top-1.5",
+        )}
+      >
+        {label}
+      </summary>
       <ol className="mt-1 space-y-2 border-l border-border pl-3">
         {steps.map((s) => <StepEntry key={s.id} step={s} />)}
       </ol>
@@ -143,6 +156,7 @@ export function TaskStepper({ plan, steps, status, approvals }: {
                 state={state}
                 stateLabel={t(`page.nodeStatus.${node.status}`)}
                 last={i === plan.length - 1}
+                logAside={own.length > 0}
                 label={(
                   <>
                     <p className={cn("text-sm font-medium leading-snug text-fg", state === "todo" && "text-fg-2")}>{node.text}</p>
@@ -153,7 +167,7 @@ export function TaskStepper({ plan, steps, status, approvals }: {
               >
                 {i === cur && <Activity step={latest} running={running} />}
                 {i === cur && approvals}
-                <StepLog steps={own} label={t("page.stepLog", { count: own.length })} defaultOpen={i === cur && own.length > 0 && !approvals} />
+                <StepLog steps={own} label={t("page.stepLog", { count: own.length })} defaultOpen={i === cur && own.length > 0 && !approvals} aside />
               </Row>
             );
           })}

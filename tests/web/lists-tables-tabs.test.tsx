@@ -6,6 +6,7 @@
  * - X2 · X3 · X4 확장: "주소로 설치" + 아이콘, 탭 줄 글자 굵기 500, 검색에 돋보기 · 폭 320
  * - ST5 설정: 사용자 지시문 입력은 세 줄
  * - AD3 · AD5 · AD7 관리자: 상태 화면 카드는 링크 글자, 모델 이름은 본문 글꼴, 표 머리 13 · 500 · 역할 글자 · 상태 배지 · 날짜 본문 글꼴
+ * - AG4 에이전트: 넓은 폭에서 "실행 기록 N개" 를 단계 줄 오른쪽 위로
  * 레이아웃은 jsdom 이 계산하지 않으므로 클래스 · 구조를 본다(실측은 보고서).
  */
 import './dom-before-react';
@@ -15,11 +16,13 @@ import React, { useState, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
 import { PathnameContext, SearchParamsContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime';
+import type { ApiTaskStep, PlanStep } from '@openmake/shared-types';
 import ko from '../../apps/web/messages/ko.json';
 import HistoryPage from '../../apps/web/app/(workspace)/history/page';
 import SettingsScreen from '../../apps/web/app/(workspace)/settings/settings-screen';
 import AdminPage from '../../apps/web/app/(workspace)/admin/page';
 import { ExtensionsWorkspace } from '../../apps/web/components/extensions/extensions-workspace';
+import { TaskStepper } from '../../apps/web/components/agent-tasks/task-stepper';
 import { useAppStore } from '../../apps/web/lib/store';
 import { mount, ok, type Routes } from './install-harness';
 
@@ -198,5 +201,37 @@ test('AD3 · AD5 · AD7 관리자 — 상태 화면 카드는 링크 글자, 모
     assert.ok(dates.length >= 2, '가입일 · 마지막 로그인');
     for (const td of dates) assert.ok(!td.querySelector('.font-mono'), `날짜는 본문 글꼴: ${td.innerHTML}`);
     assert.deepEqual(v.intlErrors, []);
+  } finally { await v.cleanup(); }
+});
+
+const PLAN: PlanStep[] = [
+  { text: '회의록 모으기', status: 'completed', doneWhen: '회의록 5개 이상' },
+  { text: '보고서 초안 쓰기', status: 'in_progress' },
+  { text: '요약 3줄', status: 'not_started' },
+];
+const STEPS: ApiTaskStep[] = [
+  { id: 's1', turn: 1, type: 'tool_call', tool_name: 'search_files', plan_step_index: 0 },
+  { id: 's2', turn: 2, type: 'tool_call', tool_name: 'write_file', plan_step_index: 1 },
+];
+
+test('AG4 에이전트 — 넓은 폭에서 "실행 기록 N개" 는 단계 줄 오른쪽 위, 제목 줄이 그 자리를 비운다(좁은 폭은 종전대로 아래)', async () => {
+  const v = await mount(<div><TaskStepper plan={PLAN} steps={STEPS} status="failed" approvals={null} /></div>);
+  try {
+    const doc = v.window.document;
+    const rows = [...doc.querySelectorAll(`ol[aria-label="${ko.agentTasks.page.planList}"] > li`)];
+    assert.equal(rows.length, 3);
+    const first = rows[0];
+    assert.ok(has(first, 'relative'), '단계 줄이 위치 기준');
+    const summary = first.querySelector('summary')!;
+    assert.equal(summary.textContent, ko.agentTasks.page.stepLog.replace('{count}', '1'), '펼침 단추 글자 그대로');
+    assert.ok(has(summary, 'min-h-8', 'sm:absolute', 'sm:right-[18px]', 'sm:top-1.5'), `넓은 폭은 오른쪽 위, 누르는 높이 32 그대로: ${summary.getAttribute('class')}`);
+    assert.ok(has(summary.closest('details'), 'mt-2', 'sm:mt-0', 'sm:open:mt-2'), '닫혀 있으면 넓은 폭에서 줄 높이를 더하지 않는다');
+    const label = [...first.querySelectorAll('div')].find((d) => d.textContent!.startsWith('회의록 모으기'))!;
+    assert.ok(has(label, 'sm:pr-24'), '제목 · 기준 줄은 펼침 단추 자리를 비운다');
+    assert.ok(label.textContent!.includes('회의록 5개 이상'), '완료 기준 그대로');
+    // 실행 기록이 없는 단계는 자리를 비우지 않는다
+    const last = rows[2];
+    assert.ok(!last.querySelector('summary'));
+    assert.ok(![...last.querySelectorAll('div')].some((d) => cls(d).includes('sm:pr-24')));
   } finally { await v.cleanup(); }
 });
