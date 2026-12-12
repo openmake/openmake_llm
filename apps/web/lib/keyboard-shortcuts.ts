@@ -50,11 +50,16 @@ export function modKeyLabel(mac: boolean): string {
   return mac ? "⌘" : "Ctrl+";
 }
 
-/** 화면에 보이는 단축키 — "⌘K"·"⌘⇧O" / "Ctrl+K"·"Ctrl+Shift+O" */
-export function shortcutLabel(id: ShortcutId, mac: boolean): string {
+/** 단축키를 이루는 글쇠 — 키캡을 글쇠마다 하나씩 그릴 때(시안 v2 `kbd`). ["⌘","⇧","O"] / ["Ctrl","Shift","O"] */
+export function shortcutKeys(id: ShortcutId, mac: boolean): string[] {
   const sc = SHORTCUTS[id];
   const key = sc.key.toUpperCase();
-  return mac ? `⌘${sc.shift ? "⇧" : ""}${key}` : `Ctrl+${sc.shift ? "Shift+" : ""}${key}`;
+  return mac ? ["⌘", ...(sc.shift ? ["⇧"] : []), key] : ["Ctrl", ...(sc.shift ? ["Shift"] : []), key];
+}
+
+/** 화면에 보이는 단축키 — "⌘K"·"⌘⇧O" / "Ctrl+K"·"Ctrl+Shift+O" */
+export function shortcutLabel(id: ShortcutId, mac: boolean): string {
+  return shortcutKeys(id, mac).join(mac ? "" : "+");
 }
 
 /** aria-keyshortcuts 값 — "Meta+K" / "Control+Shift+O" */
