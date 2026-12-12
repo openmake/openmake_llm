@@ -18,7 +18,7 @@ import { logChatSuccessMetrics } from './chat-metrics-log';
 import { WSMessage, ExtendedWebSocket } from './ws-types';
 import { WS_ERROR_MESSAGES, getLocalizedTemplate, requestErrorMessage, resolveNoticeLanguage, type WsRequestErrorKey } from './ws-chat-locales';
 import { createArtifactStreamEmitter, replayFallbackArtifacts } from './ws-chat-artifacts';
-import { sendChatError } from './ws-chat-errors';
+import { partialAnswerToSave, sendChatError } from './ws-chat-errors';
 import { detectLanguage, normalizeLanguagePreference } from '../chat/language-policy';
 import { applySlashCommand, languageDetectionInput } from '../chat/slash-command';
 import { createSkillsActivatedEmitter } from './ws-skills-activated';
@@ -460,13 +460,16 @@ export async function handleChatMessage(
         // 히스토리에 저장 — 사용자가 본 내용이 새로고침으로 소실되는 단절을 막는다.
         // saveHistory=false(프라이버시)는 기존 정책대로 미저장. 신규 세션 첫 턴은
         // 기존 보존 정책상 제외(조기 session_created 의 id 로 넓히지 않는다 — validSessionId 는 입력 세션만).
-        if (partialAssistantResponse.length > 0 && validSessionId && msg.saveHistory !== false) {
-            const partialNotice = getLocalizedTemplate(WS_ERROR_MESSAGES, userLang).partialInterrupted;
+        // 저장 본문은 화면에 나간 글만 — 아티팩트 태그 원문을 걷어 낸다(partialAnswerToSave). 남는 글이 없으면 저장하지 않는다.
+        const partialToSave = partialAssistantResponse.length > 0
+            ? partialAnswerToSave(partialAssistantResponse, getLocalizedTemplate(WS_ERROR_MESSAGES, userLang).partialInterrupted)
+            : null;
+        if (partialToSave && validSessionId && msg.saveHistory !== false) {
             const partialAuditUserId = extWs._authenticatedUserId || anonSessionId || 'anonymous';
             void saveAssistantMessage(
                 validSessionId,
                 partialAuditUserId,
-                `${partialAssistantResponse}\n\n> ⚠️ ${partialNotice}`,
+                partialToSave,
                 selectedModel,
                 Date.now() - generationStartTime,
                 true,

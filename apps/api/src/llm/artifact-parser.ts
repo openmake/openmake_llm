@@ -227,6 +227,44 @@ export function extractAndStripArtifacts(raw: string): {
     return { cleanedContent: cleaned, artifacts };
 }
 
+/**
+ * done 없이 끊긴 답의 본문에서 아티팩트 마크업을 걷어 내 바깥 글만 남긴다(저장하지 않는 쪽).
+ *
+ * 스트리밍 파서(ArtifactStreamParser)를 그대로 돌려 바깥 글(token 으로 나가는 글)만 모은다.
+ * - 닫힌 블록도, 닫히지 않은 블록(끊긴 데까지의 본문)도 뺀다. 끊긴 답의 아티팩트는 저장하지 않으므로
+ *   placeholder(`[[artifact:id]]`)도 남기지 않는다 — 저장본 없는 표기는 웹에서 빈 카드가 되고 다음 턴 모델이 흉내 낸다.
+ * - 바깥 글은 받은 그대로 둔다 — 파서가 다음 조각을 기다리며 붙들던 끝 글(`a < b` 같은)도 flush 로 내보낸다.
+ *   다만 끝에 남은 것이 여는 태그가 다 오기 전에 끊긴 조각(`<artifact id="…" ki`, `<arti`)이면 글이 아니라 뺀다.
+ * 정상 종료의 extractAndStripArtifacts(닫힌 블록 → placeholder + 저장)와 같은 문법이다.
+ */
+export function stripArtifactMarkup(raw: string): { content: string; artifactIds: string[] } {
+    if (!raw) return { content: raw, artifactIds: [] };
+    let content = '';
+    let flushing = false;
+    const artifactIds: string[] = [];
+    const parser = new ArtifactStreamParser({
+        onContent: (delta) => {
+            if (flushing && isCutOpenTag(delta)) return;
+            content += delta;
+        },
+        onArtifactStart: (info) => { artifactIds.push(info.id); },
+        onArtifactChunk: () => { /* 본문은 저장하지 않는다 */ },
+        onArtifactEnd: () => { /* 닫힘 여부와 무관하게 뺀다 */ },
+    });
+    parser.feed(raw);
+    flushing = true;
+    parser.flush();
+    return { content, artifactIds };
+}
+
+/** flush 로 나온 끝 조각이 끊긴 여는 태그인지 — `<artifact` 의 앞부분(2자 이상)이거나 `<artifact` + 공백으로 시작한다 */
+function isCutOpenTag(tail: string): boolean {
+    const OPEN_WORD = '<artifact';
+    const lower = tail.toLowerCase();
+    if (lower.length >= 2 && lower.length <= OPEN_WORD.length) return OPEN_WORD.startsWith(lower);
+    return lower.startsWith(OPEN_WORD) && lower.charAt(OPEN_WORD.length).trim() === '';
+}
+
 // [[artifact:id]] / [[artifact:id:vN]] placeholder 스캔 — 시스템이 삽입하는 표기와 동일 grammar.
 const PLACEHOLDER_SCAN_PATTERN = /\[\[artifact:([^\]]+?)(?::v\d+)?\]\]/g;
 
