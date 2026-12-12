@@ -1,5 +1,28 @@
 # Changelog
 
+## [1.175.0](https://github.com/openmake/openmake_llm/compare/v1.174.0...v1.175.0) (2026-12-12)
+
+
+### ✨ 기능
+
+* **agent-task:** 작업 검증 결과 4상태를 응답·관측·웹 목록과 상세에 검증 통과·검증 없음·판정 불가·검증 실패로 보임 ([0a17110](https://github.com/openmake/openmake_llm/commit/0a1711087524d522c192bc7f4052ba656239a0a5))
+* **web:** 채팅 작업 카드에도 끝난 작업의 검증 결과 뱃지를 보임 ([b4beca0](https://github.com/openmake/openmake_llm/commit/b4beca05ca4b53a3f1cdd4392547feea362afade))
+* 채팅과 에이전트 작업의 위임·재개·완료 검증 개선 ([14758c9](https://github.com/openmake/openmake_llm/commit/14758c9a5e2058e8612f7b1c224403ace008bce0))
+
+
+### 🐛 버그 수정
+
+* **agent-task:** 모델 대기 재개·만료를 작업 모델별로 판단하고 주차 목록 200건 상한을 없앰 ([5d04205](https://github.com/openmake/openmake_llm/commit/5d042056dc67c969988e77933990f756ed92d052))
+* **agent-task:** 수정 요청 한도에 닿아도 최종 수정본을 다시 검사함 ([ef5f118](https://github.com/openmake/openmake_llm/commit/ef5f118f668a7bfcb8eb7185e603c2d3f149ec9f))
+* **agent-task:** 위임 중복 판정에 첨부 내용과 채팅 요청 범위를 넣고 자동 위임 조건을 좁힘 ([88a2387](https://github.com/openmake/openmake_llm/commit/88a2387ca50fa90435d1414e5b271033e386decc))
+* **agent-task:** 첫 체크포인트 전에 재시작으로 끊긴 작업을 실행한 동작이 없으면 처음부터 다시 실행함 ([b2de65e](https://github.com/openmake/openmake_llm/commit/b2de65e9c4623e4fee98c1568768848dc9d56bc7))
+* **agent-task:** 판정 호출 실패를 파싱 실패와 구분해 기록하고 외부 판정 모델 실패는 내부 모델로 한 번 다시 판정함 ([c876a3b](https://github.com/openmake/openmake_llm/commit/c876a3b5554e779eb986b81685fe1d9b46366844))
+* **api:** 작업 검증 상태의 null 허용 형식을 OpenAPI 3.0 규격에 맞춤 ([43596c2](https://github.com/openmake/openmake_llm/commit/43596c2855044230a936217f3c58c4bbfd2819ea))
+* **chat:** 본문 없이 추론만 남은 답변을 추론으로 대신하지 않고 정해진 안내문으로 답함 ([515304c](https://github.com/openmake/openmake_llm/commit/515304c2c87ea222606ad1f6161c825cf6d4d5d3))
+* **chat:** 외부 모델이 도구 실행 뒤 실패해 기본 모델로 폴백해도 같은 부작용 도구를 다시 실행하지 않음 ([7fc7fa5](https://github.com/openmake/openmake_llm/commit/7fc7fa5f15cfa0a57efa55377861a16ba6fad500))
+* **web:** 게스트 대화에서 Knowledge 배너 조회를 보내지 않음 ([c35fb5e](https://github.com/openmake/openmake_llm/commit/c35fb5e2fd0d32984d86f4383f6fb75c45c932fe))
+* **web:** 답변 중 새로고침하면 그 대화를 다시 열고 서버가 이어 가던 답변을 이어받음 ([12bb80f](https://github.com/openmake/openmake_llm/commit/12bb80fdc879423b8745ae31756d13a700334666))
+
 ## [1.174.0](https://github.com/openmake/openmake_llm/compare/v1.173.14...v1.174.0) (2026-12-12)
 
 
