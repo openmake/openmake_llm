@@ -603,6 +603,7 @@
     "steering": {
       "label": "Steer this task",
       "placeholder": "Send a new instruction to adjust direction… (Enter to send · Shift+Enter for a new line)",
+      "cardPlaceholder": "e.g. Group the table by owner",
       "sent": "Sent",
       "failed": "Failed to send instruction: {error}"
     },

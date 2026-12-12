@@ -58,13 +58,14 @@ export function OrganizationSection() {
 
   return (
     <Card>
-      <CardHeader>
+      {/* 설정 카드 행 여백 — 시안 .x-field 18(테두리 1 + 17), settings-screen FIELD_CARD_CONTENT 와 같음 */}
+      <CardHeader className="px-[17px]">
         <CardTitle className="flex items-center gap-2">
           <Building2 className="h-4 w-4 text-accent" />
           {t("title")}
         </CardTitle>
       </CardHeader>
-      <CardContent className="py-0">
+      <CardContent className="px-[17px] py-0">
         <div className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-xs text-muted">{t("description")}</p>
           <NativeSelect

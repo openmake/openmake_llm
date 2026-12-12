@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { usePathname } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { CircleAlert, CircleCheck } from "lucide-react";
+import { Check, CircleAlert } from "lucide-react";
 import { ToastViewport, useToast } from "@astryxdesign/core/Toast";
 import { InternationalizationProvider } from "@astryxdesign/core/i18n";
 import { connectToastHost, localizeNetworkFailure, type ToastRequest } from "@/lib/toast";
@@ -60,7 +60,8 @@ function ToastBridge({ onBeforeShow }: { onBeforeShow: () => void }) {
           ...(action && tone !== "error" ? { autoHideDuration: TOAST_ACTION_HIDE_MS } : {}),
           body: (
             <span className="flex min-w-0 items-start gap-2.5" data-toast-tone={tone}>
-              {tone === "success" && <CircleCheck className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />}
+              {/* 시안 .x-toast — 원 없는 ✓ 15px(`I('check', 15)`) */}
+              {tone === "success" && <Check data-toast-icon="check" className="mt-0.5 h-[15px] w-[15px] shrink-0" aria-hidden />}
               {tone === "error" && <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />}
               <span className="min-w-0">
                 <span className="block">{request.message}</span>
