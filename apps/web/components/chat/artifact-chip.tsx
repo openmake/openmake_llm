@@ -4,6 +4,8 @@
  * 답변 속 `[[artifact:id]]` → 아티팩트 카드(시안 v2 "아티팩트 칩 → 미리보기 카드"). 누르면 패널에서 연다.
  * 메타는 지금 아는 것만 — 종류 · 만드는 중 · 줄 수. 판 번호는 패널이 따로 읽으므로 카드에는 적지 않는다.
  * 제목은 `data-chip-title` 에 둔다(메타와 나눠 읽는 시험이 있다).
+ * 모양은 시안 .x-artcard — 420 · 높이 62(위아래 10 · 썸네일 56×42 모서리 8) · 모서리 12 · 테두리는 크기를 바꾸지 않는 안쪽 선(ring).
+ * 패널에 열린 카드는 옅은 강조 바탕 + 강조색 55% 선(.x-artcard.on), 다크 바탕은 surface-2(시안 다크 규칙이 열린 카드에도 이긴다).
  */
 import { ChevronRight, FileCode2 } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -33,13 +35,16 @@ export function ArtifactChip({ id }: { id: string }) {
         setActiveArtifact(id);
         setArtifactPanelOpen(true);
       }}
+      data-shown={shownInPanel || undefined}
       className={cn(
-        "my-2 flex w-full max-w-md items-center gap-3 rounded-xl border bg-surface px-2.5 py-2 text-left transition-colors hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
-        shownInPanel ? "border-accent" : "border-border",
+        "my-2 flex w-full max-w-[420px] items-center gap-3 rounded-[var(--radius-container)] bg-surface py-2.5 pl-2.5 pr-3 text-left ring-1 ring-inset transition-shadow focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent [[data-theme=dark]_&]:bg-surface-2",
+        shownInPanel
+          ? "bg-[color-mix(in_srgb,var(--accent-soft)_60%,var(--surface))] shadow-1 ring-accent/55"
+          : "ring-border hover:shadow-2 hover:ring-border-strong",
       )}
     >
-      <span aria-hidden className="grid h-10 w-12 shrink-0 place-items-center rounded-lg bg-surface-2 text-accent">
-        <FileCode2 className={cn("h-4 w-4", artifact?.streaming && "animate-pulse")} />
+      <span aria-hidden className="grid h-[42px] w-14 shrink-0 place-items-center rounded-[var(--radius-element)] bg-surface-2 text-muted">
+        <FileCode2 className={cn("h-5 w-5", artifact?.streaming && "animate-pulse")} />
       </span>
       <span className="min-w-0 flex-1">
         <span data-chip-title className="block truncate text-sm font-medium text-fg">{title}</span>

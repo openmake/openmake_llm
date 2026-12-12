@@ -116,11 +116,12 @@ test('the version menu lists versions, marks the shown one and loads the picked 
   assert.equal(trigger.getAttribute('aria-expanded'), 'true');
   assert.equal(menu.hidden, false);
   const radios = [...menu.querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
-  assert.deepEqual(radios.map((item) => item.dataset.value), ['1', '2', '3']);
-  assert.deepEqual(radios.map((item) => item.getAttribute('aria-checked')), ['false', 'false', 'true']);
-  assert.equal(ui.dom.window.document.activeElement, radios[2], 'focus starts on the shown version');
+  // 최신이 위 — 시안 버전 메뉴(v3 → v1)
+  assert.deepEqual(radios.map((item) => item.dataset.value), ['3', '2', '1']);
+  assert.deepEqual(radios.map((item) => item.getAttribute('aria-checked')), ['true', 'false', 'false']);
+  assert.equal(ui.dom.window.document.activeElement, radios[0], 'focus starts on the shown version');
 
-  await ui.click(radios[0]);
+  await ui.click(radios[2]);
   assert.equal(menu.hidden, true);
   assert.equal(ui.dom.window.document.activeElement, trigger, 'focus returns to the trigger');
   assert.ok(ui.requested.includes('/api/sessions/s1/artifacts/doc/v/1'));
