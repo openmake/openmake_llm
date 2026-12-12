@@ -51,12 +51,15 @@ function CodeArtifactView({
   sessionId,
   version,
   lines = false,
+  wrap = false,
 }: {
   artifact: Artifact;
   sessionId?: string | null;
   version?: number | null;
-  /** 패널 코드 탭 — 원문을 줄 번호 보기로(복사는 탭 줄). 아니면 복사 단추가 있는 코드 블록 */
+  /** 패널 코드 탭 — 원문을 줄 번호 보기로(복사 · 줄바꿈은 탭 줄). 아니면 복사 단추가 있는 코드 블록 */
   lines?: boolean;
+  /** 줄 번호 보기에서 긴 줄 꺾기(패널 탭 줄 토글) */
+  wrap?: boolean;
 }) {
   const t = useTranslations("artifacts");
   const lang = (artifact.lang ?? "").toLowerCase().trim();
@@ -143,9 +146,9 @@ function CodeArtifactView({
           <span>{t("run.externalDeps", { packages: blockedDeps.join(", ") })}</span>
         </div>
       )}
-      <div className={cn("min-h-0 flex-1 overflow-auto", !lines && "px-3")}>
+      <div className={cn("min-h-0 flex-1 overflow-auto", !lines && "px-3", lines && wrap && "overflow-x-hidden")}>
         {lines ? (
-          <CodeLines content={artifact.content} lang={lang} scroll={false} />
+          <CodeLines content={artifact.content} lang={lang} wrap={wrap} scroll={false} />
         ) : (
           <Markdown content={"```" + (lang || "") + "\n" + artifact.content + "\n```"} />
         )}
@@ -247,34 +250,89 @@ function fenceFor(content: string): string {
   return "`".repeat(Math.max(3, longest + 1));
 }
 const TRAILING_NEWLINE_RE = /\n$/;
-const CODE_LINES_REHYPE_PLUGINS = [rehypeHighlight];
-/** 하이라이트한 code 를 담는 pre — 글자 크기는 부모(data-code-lines)에서 받고, 행간은 줄 번호 칸과 같은 1.75 를 직접 둔다
- *  (Astryx reset 이 pre 에 코드 행간 1.65 를 따로 입혀 부모 값이 내려오지 않는다) */
+
+/** hast 의 모양 중 줄 나누기에 쓰는 것만 */
+interface CodeHastNode {
+  type: string;
+  value?: string;
+  tagName?: string;
+  properties?: Record<string, unknown>;
+  children?: CodeHastNode[];
+}
+
+/** 노드 목록을 원문 줄마다 나눈다 — 여러 줄에 걸친 하이라이트 span(긴 주석 · 문자열)은 줄마다 같은 span 으로 다시 연다 */
+function splitLines(nodes: CodeHastNode[]): CodeHastNode[][] {
+  const lines: CodeHastNode[][] = [[]];
+  for (const node of nodes) {
+    if (node.type === "text" && typeof node.value === "string") {
+      node.value.split("\n").forEach((part, i) => {
+        if (i > 0) lines.push([]);
+        if (part) lines[lines.length - 1].push({ type: "text", value: part });
+      });
+    } else if (node.type === "element" && node.children) {
+      splitLines(node.children).forEach((segment, i) => {
+        if (i > 0) lines.push([]);
+        if (segment.length) lines[lines.length - 1].push({ ...node, children: segment });
+      });
+    } else {
+      lines[lines.length - 1].push(node);
+    }
+  }
+  return lines;
+}
+
+/**
+ * rehype 플러그인 — 하이라이트한 code 를 원문 한 줄당 한 칸(data-code-line)으로 나눈다.
+ * 줄 번호는 칸의 ::before(CSS counter, globals.css)라 복사 · 선택에 섞이지 않고, 줄바꿈을 켜도 번호가 그 줄 첫머리에 붙는다.
+ */
+function rehypeCodeLines() {
+  const visit = (node: CodeHastNode) => {
+    if (node.type === "element" && node.tagName === "code") {
+      const lines = splitLines(node.children ?? []);
+      // 마크다운 → HTML 변환이 code 끝에 붙인 줄바꿈이 만든 빈 칸은 줄이 아니다
+      if (lines.length > 1 && lines[lines.length - 1].length === 0) lines.pop();
+      node.children = lines.map((segment) => ({
+        type: "element",
+        tagName: "span",
+        properties: { dataCodeLine: "" },
+        children: [{ type: "element", tagName: "span", properties: {}, children: segment }],
+      }));
+      return;
+    }
+    node.children?.forEach(visit);
+  };
+  return (tree: CodeHastNode) => visit(tree);
+}
+const CODE_LINES_REHYPE_PLUGINS = [rehypeHighlight, rehypeCodeLines];
+/** 하이라이트한 code 를 담는 pre — 글자 크기는 부모(data-code-lines)에서 받고 행간 1.75 는 직접 둔다
+ *  (Astryx reset 이 pre 에 코드 행간 1.65 를 따로 입혀 부모 값이 내려오지 않는다). 줄바꿈을 켜면 긴 줄을 칸 안에서 꺾는다. */
 const CODE_LINES_COMPONENTS: Components = {
-  pre: ({ children }) => <pre className="m-0 flex-1 pr-4 leading-[1.75]">{children}</pre>,
+  pre: ({ children }) => <pre className="m-0 pr-4 leading-[1.75] whitespace-pre">{children}</pre>,
+};
+const CODE_LINES_WRAP_COMPONENTS: Components = {
+  pre: ({ children }) => <pre className="m-0 pr-4 leading-[1.75] whitespace-pre-wrap [overflow-wrap:anywhere]">{children}</pre>,
 };
 
 /**
  * 패널 코드 탭의 줄 번호 보기 — 시안 .x-codev(12.5px · 행간 1.75 · 위아래 12, 번호 칸 44 · 오른쪽 16, 흐린 번호).
- * 답 본문용 코드 블록(머리 · 줄바꿈 · 복사)을 패널 보기 칸 안에 또 넣지 않는다 — 복사는 패널 탭 줄 단추가 맡는다.
- * 번호 칸과 코드가 같은 행간에 줄바꿈 없이(pre) 그려지므로 줄이 맞는다. 하이라이트는 답 본문과 같은 rehype-highlight.
+ * 답 본문용 코드 블록(머리 · 줄바꿈 · 복사)을 패널 보기 칸 안에 또 넣지 않는다 — 복사 · 줄바꿈은 패널 탭 줄 단추가 맡는다.
+ * 원문 한 줄 = 한 칸(번호 + 코드)이라 줄바꿈을 켜도 번호와 줄이 어긋나지 않는다. 하이라이트는 답 본문과 같은 rehype-highlight.
  */
-function CodeLines({ content, lang, scroll = true }: { content: string; lang: string; scroll?: boolean }) {
+function CodeLines({ content, lang, wrap = false, scroll = true }: { content: string; lang: string; wrap?: boolean; scroll?: boolean }) {
   const code = content.replace(TRAILING_NEWLINE_RE, "");
-  const count = Math.max(1, countLines(content));
-  const numbers = useMemo(() => Array.from({ length: count }, (_, i) => i + 1).join("\n"), [count]);
   const fence = fenceFor(code);
   const body = (
-    <div data-code-lines="" className="flex min-w-max py-3 font-mono text-[12.5px] leading-[1.75] text-fg">
-      <pre aria-hidden className="m-0 w-11 shrink-0 select-none pr-4 text-right leading-[1.75] text-muted opacity-70">
-        {numbers}
-      </pre>
-      <ReactMarkdown rehypePlugins={CODE_LINES_REHYPE_PLUGINS} components={CODE_LINES_COMPONENTS}>
+    <div
+      data-code-lines=""
+      data-wrap={wrap || undefined}
+      className={cn("py-3 font-mono text-[12.5px] leading-[1.75] text-fg", !wrap && "min-w-max")}
+    >
+      <ReactMarkdown rehypePlugins={CODE_LINES_REHYPE_PLUGINS} components={wrap ? CODE_LINES_WRAP_COMPONENTS : CODE_LINES_COMPONENTS}>
         {`${fence}${lang}\n${code}\n${fence}`}
       </ReactMarkdown>
     </div>
   );
-  return scroll ? <div className="h-full overflow-auto">{body}</div> : body;
+  return scroll ? <div className={cn("h-full overflow-y-auto", wrap ? "overflow-x-hidden" : "overflow-x-auto")}>{body}</div> : body;
 }
 
 function RawView({ content, lang }: { content: string; lang: string }) {
@@ -290,11 +348,14 @@ export function ArtifactBody({
   view,
   sessionId,
   version,
+  wrap = false,
 }: {
   artifact: Artifact;
   view: ArtifactView;
   sessionId?: string | null;
   version?: number | null;
+  /** 코드 탭 줄 번호 보기에서 긴 줄 꺾기 — 패널 탭 줄의 "줄바꿈" 토글(기본 끔, 답 본문 코드 블록과 같다) */
+  wrap?: boolean;
 }) {
   const { kind, lang, content, streaming } = artifact;
   const previewKind = previewKindFor(kind, lang);
@@ -302,10 +363,10 @@ export function ArtifactBody({
   // 패널 코드 탭은 줄 번호 보기(복사는 탭 줄). 탭 줄이 없는 곳(갤러리 상세 모달)은 복사 단추가 있는 코드 블록 그대로.
   const lines = view === "code";
   // 스트리밍 중 → 원본 표시(패널은 스트리밍 중 코드 탭만 연다)
-  if (streaming) return lines ? <CodeLines content={content} lang={lang ?? kind} /> : <RawView content={content} lang={lang ?? kind} />;
+  if (streaming) return lines ? <CodeLines content={content} lang={lang ?? kind} wrap={wrap} /> : <RawView content={content} lang={lang ?? kind} />;
   // 미리보기가 없는 code 종류는 실행 뷰가 곧 코드 보기다(코드 탭 하나).
-  if (kind === "code" && !previewKind) return <CodeArtifactView artifact={artifact} sessionId={sessionId} version={version} lines={lines} />;
-  if (lines) return <CodeLines content={content} lang={lang ?? kind} />;
+  if (kind === "code" && !previewKind) return <CodeArtifactView artifact={artifact} sessionId={sessionId} version={version} lines={lines} wrap={wrap} />;
+  if (lines) return <CodeLines content={content} lang={lang ?? kind} wrap={wrap} />;
   if (kind === "markdown") {
     if (view === "doc") return <DocView artifact={artifact} version={version} />;
     return (
