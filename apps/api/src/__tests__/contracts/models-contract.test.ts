@@ -78,6 +78,8 @@ jest.mock('../../providers/i-provider', () => ({
 }));
 jest.mock('../../config/external-providers', () => ({
     getProviderCatalogEntry: jest.fn(),
+    // 기본 모델 판정이 카탈로그 id 만 본다 — 여기 없는 provider 는 제거된 공급자로 판정된다(not_listed)
+    EXTERNAL_PROVIDER_CATALOG: [{ id: 'gemini' }],
 }));
 // role-model-filter 는 순수 함수(id 패턴 + 파라미터 파싱)라 mock 하지 않는다 —
 // chatOnly/usableOnly 가 비채팅 로컬 모델을 실제로 거르는지까지 이 테스트가 고정한다.
@@ -172,6 +174,16 @@ describe('Models 응답 계약', () => {
             expect([...new Set(models.map((m) => m.provider))].sort()).toEqual(['gemini', 'local-llm']);
             const declared = Object.keys(coreSchemas.ModelCapabilities.properties).sort();
             for (const m of models) expect(Object.keys(m.capabilities).sort()).toEqual(declared);
+        });
+
+        test('카탈로그에서 빠진 provider 의 저장 모델 → not_listed (키 등록을 권하지 않는다)', async () => {
+            geminiKey.enabled = true;
+            mockGetPreferences.mockResolvedValueOnce({ defaultModel: 'retired-provider:some-model' });
+            const r = await request(app).get('/api/models').set('x-test-user', 'u1');
+            expect(r.body.data.defaultModelSelection).toEqual({
+                saved: 'retired-provider:some-model', effective: 'default', status: 'not_listed',
+            });
+            expectContract('/api/models', 'get', '200', r.body);
         });
 
         test('선호 조회 실패 → 필드 null, 응답 200·목록 그대로', async () => {

@@ -24,7 +24,7 @@ function externalModelsCacheTtlMs(): number {
 
 /**
  * 라이브 조회 시간 상한 (EXTERNAL_MODELS_LIVE_TIMEOUT_MS, 기본 8s). provider 목록은 키별로 차례로 조회하므로
- * 응답 없는 provider 하나가 모델 목록 전체와 그것을 기다리는 설정 화면을 멈춘다 — logfare `/v1/models` 무응답으로
+ * 응답 없는 provider 하나가 모델 목록 전체와 그것을 기다리는 설정 화면을 멈춘다 — 한 provider `/v1/models` 무응답으로
  * `/api/models` 가 102초 걸렸다(2026-09-25).
  */
 function externalModelsLiveTimeoutMs(): number {
