@@ -4,6 +4,7 @@
  * - H6 기록: 폴더 줄 단추가 레일 폭을 다 쓰고 개수는 오른쪽 끝(본문 글꼴) · 이름 바꾸기 · 지우기는 줄 위에 겹쳐 둔다
  * - H9 기록: 결과 줄 시간은 본문 글꼴
  * - X2 · X3 · X4 확장: "주소로 설치" + 아이콘, 탭 줄 글자 굵기 500, 검색에 돋보기 · 폭 320
+ * - ST5 설정: 사용자 지시문 입력은 세 줄
  * 레이아웃은 jsdom 이 계산하지 않으므로 클래스 · 구조를 본다(실측은 보고서).
  */
 import './dom-before-react';
@@ -15,6 +16,7 @@ import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared
 import { PathnameContext, SearchParamsContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime';
 import ko from '../../apps/web/messages/ko.json';
 import HistoryPage from '../../apps/web/app/(workspace)/history/page';
+import SettingsScreen from '../../apps/web/app/(workspace)/settings/settings-screen';
 import { ExtensionsWorkspace } from '../../apps/web/components/extensions/extensions-workspace';
 import { useAppStore } from '../../apps/web/lib/store';
 import { mount, ok, type Routes } from './install-harness';
@@ -116,6 +118,25 @@ test('X2 · X3 · X4 확장 — 주소로 설치에 + 아이콘, 탭 글자 굵�
     assert.ok(!cls(box).includes('sm:w-72'));
     assert.ok(box!.querySelector('svg'), '검색 상자 앞 돋보기');
     assert.equal(input.placeholder, x.search, '자리 글자 그대로');
+    assert.deepEqual(v.intlErrors, []);
+  } finally { await v.cleanup(); }
+});
+
+test('ST5 설정 — 사용자 지시문 입력은 세 줄(시안 높이 72), 글자 수 · 제목은 그대로', async () => {
+  identity();
+  const st = ko.settings;
+  const v = await mount(<Providers pathname="/settings" search="tab=model"><SettingsScreen /></Providers>, {
+    'GET /api/addons': () => ok({ addons: [] }),
+    'GET /api/users/me/preferences': () => ok({ preferences: {} }),
+    'GET /api/users/me/custom-instructions': () => ok({ customInstructions: null }),
+  });
+  try {
+    const doc = v.window.document;
+    await v.until(() => !!doc.querySelector('textarea'), '지시문 입력');
+    const ta = doc.querySelector('textarea')!;
+    assert.equal(ta.rows, 3, '세 줄');
+    assert.ok(cls(ta).includes('resize-y'), '끌어서 늘릴 수 있다');
+    assert.ok(v.text().includes(st.customInstructions.title));
     assert.deepEqual(v.intlErrors, []);
   } finally { await v.cleanup(); }
 });

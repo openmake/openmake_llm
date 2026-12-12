@@ -883,7 +883,8 @@ export default function SettingsPage() {
                           e.target.value.slice(0, CUSTOM_INSTRUCTIONS_MAX),
                         )
                       }
-                      rows={6}
+                      // 시안 v2 설정 "사용자 지시문" 입력(높이 72) — 세 줄로 두고 늘리고 싶으면 끌어서 늘린다(resize-y)
+                      rows={3}
                       placeholder={tSettings("customInstructions.placeholder")}
                       className="mt-3"
                     />
