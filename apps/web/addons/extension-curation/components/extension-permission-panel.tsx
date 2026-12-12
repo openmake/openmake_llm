@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslations } from "next-intl";
-import { Loader2, ShieldAlert, ShieldCheck, ShieldQuestion } from "lucide-react";
+import { Database, Globe, KeyRound, Loader2, ShieldAlert, ShieldCheck, ShieldQuestion } from "lucide-react";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { Button, StatusBadge, type StatusTone } from "@/components/ui/primitives";
 import { ApiClient, ApiError } from "@/lib/api-client";
@@ -28,6 +28,12 @@ const ICONS: Record<Exclude<ExtensionPermissionKind, "unknown">, typeof ShieldCh
   reviewed: ShieldCheck,
   legacy: ShieldQuestion,
   reviewRequired: ShieldAlert,
+};
+
+/** 권한 행 아이콘 — 모르는 권한은 열쇠 */
+const PERMISSION_ICONS: Record<string, typeof ShieldCheck> = {
+  "network:internet": Globe,
+  "database:addon": Database,
 };
 
 /** 권한 상태 → 배지 색(상태 3 + 중립) */
@@ -60,6 +66,7 @@ export function ExtensionPermissionPanel({
   const t = useTranslations("extensions.permissions");
   const [busy, setBusy] = useState(false);
   const [messages, setMessages] = useState<string[]>([]);
+  const headingId = useId();
   const view = extensionPermissionView(ext);
   if (view.kind === "unknown") return null;
 
@@ -96,20 +103,46 @@ export function ExtensionPermissionPanel({
     }
   }
 
+  const blocked = new Set(view.blocked);
   return (
-    <div data-testid="ext-permission-panel">
-      <p className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-fg-2">
-        <Icon className={`h-3.5 w-3.5 ${permissionToneClass(view.kind)}`} /> {t("title")}
-      </p>
-      <p className="text-xs text-fg">
-        {t("requested")}: {requestedText}
-      </p>
+    <section data-testid="ext-permission-panel" aria-labelledby={headingId}>
+      {/* 시안 v2 .x-drawer-b section h4 — 13/600 secondary */}
+      <h4 id={headingId} className="mb-2 flex items-center gap-1.5 text-[13px] font-semibold text-fg-2">
+        <Icon aria-hidden className={`h-3.5 w-3.5 ${permissionToneClass(view.kind)}`} /> {t("title")}
+      </h4>
+      {/* 권한 행 — 시안 .x-perm: 아이콘 · 이름 · 오른쪽 배지(승인됨 / 막힘), surface-2 · 모서리 element · 14px (X5) */}
+      {view.requested.length > 0 ? (
+        <ul data-testid="ext-permission-rows" aria-label={t("requested")} className="space-y-1.5">
+          {view.requested.map((permission) => {
+            const RowIcon = PERMISSION_ICONS[permission] ?? KeyRound;
+            // 막힘(재승인 전) · 승인됨 · 기본 허용(권한 선언이 없는 예전 확장 — 승인한 적은 없지만 막히지 않는다)
+            const badge = blocked.has(permission)
+              ? { tone: "warning" as const, label: t("rowBlocked") }
+              : view.kind === "legacy"
+                ? { tone: "neutral" as const, label: t("rowImplicit") }
+                : { tone: "success" as const, label: t("rowGranted") };
+            return (
+              <li
+                key={permission}
+                data-permission={permission}
+                className="flex items-center gap-2.5 rounded-[var(--radius-element)] bg-surface-2 px-3 py-2.5 text-sm text-fg"
+              >
+                <RowIcon aria-hidden className="h-4 w-4 shrink-0 text-fg-2" />
+                <span className="min-w-0 flex-1">{labelOf(permission)}</span>
+                <StatusBadge tone={badge.tone} label={badge.label} />
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p className="text-sm text-muted">{t("noneRequested")}</p>
+      )}
       {view.blocked.length > 0 && (
-        <p className="mt-0.5 text-xs text-warn">
+        <p className="mt-1.5 text-xs text-warn">
           {t("blocked")}: {view.blocked.map(labelOf).join(", ")}
         </p>
       )}
-      {impactKey && <p className="mt-1 text-xs leading-relaxed text-fg-2">{t(impactKey)}</p>}
+      {impactKey && <p className="mt-1.5 text-xs leading-relaxed text-fg-2">{t(impactKey)}</p>}
       {view.canApprove && (
         <>
           <p className="mt-1 text-xs text-muted">{t("recovery")}</p>
@@ -131,6 +164,6 @@ export function ExtensionPermissionPanel({
           {m}
         </p>
       ))}
-    </div>
+    </section>
   );
 }

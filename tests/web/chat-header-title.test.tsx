@@ -64,9 +64,14 @@ async function view(
     },
   );
   const heading = () => v.window.document.querySelector('header h1') as HTMLHeadingElement;
-  const waitHeading = (text: string) => v.until(() => heading().textContent === text, `헤더 "${text}"`);
+  /** 쪽 제목의 이름 — 저장된 대화는 제목 단추 안 글자(aria-labelledby, 메뉴 항목이 h1 안에 함께 있다), 그 밖은 h1 글자 */
+  const headingText = () => {
+    const id = heading().getAttribute('aria-labelledby');
+    return id ? v.window.document.getElementById(id)?.textContent : heading().textContent;
+  };
+  const waitHeading = (text: string) => v.until(() => headingText() === text, `헤더 "${text}" — 지금 "${headingText()}"`);
   const row = (title: string) => v.byText('aside li button', title)!;
-  return { v, client, server, heading, waitHeading, row };
+  return { v, client, server, heading, headingText, waitHeading, row };
 }
 
 function resetStore() {
@@ -76,13 +81,13 @@ function resetStore() {
 
 test('헤더는 연 대화의 제목을 보이고 대화를 바꾸면 따라 바뀐다 — 긴 제목은 한 줄 말줄임', async () => {
   resetStore();
-  const { v, heading, waitHeading, row } = await view([
+  const { v, heading, headingText, waitHeading, row } = await view([
     { id: 's1', title: '첫 번째 대화' },
     { id: 's2', title: LONG },
   ]);
   try {
     await v.until(() => !!row('첫 번째 대화'), '사이드바 최근 대화');
-    assert.equal(heading().textContent, NEW_CHAT, '세션이 없으면 "새 대화"');
+    assert.equal(headingText(), NEW_CHAT, '세션이 없으면 "새 대화"');
     assert.equal(heading().hasAttribute('title'), false);
 
     await v.click(row('첫 번째 대화'));
@@ -90,8 +95,10 @@ test('헤더는 연 대화의 제목을 보이고 대화를 바꾸면 따라 바
 
     await v.click(row(LONG));
     await waitHeading(LONG);
-    assert.ok(heading().classList.contains('truncate'), '긴 제목은 한 줄 말줄임');
-    assert.equal(heading().getAttribute('title'), LONG, '말줄임된 제목 전체는 툴팁으로');
+    // 저장된 대화의 제목은 단추(▾ 메뉴, G4) — 글자 칸이 한 줄 말줄임, 전체 제목은 단추의 툴팁
+    const titleButton = heading().querySelector('[data-chat-title]')!;
+    assert.ok(titleButton.querySelector('span.truncate'), '긴 제목은 한 줄 말줄임');
+    assert.equal(titleButton.getAttribute('title'), LONG, '말줄임된 제목 전체는 툴팁으로');
 
     assert.equal(v.calls.filter(isListCall).length, 1, '목록 요청은 사이드바의 한 번뿐 — 헤더는 부르지 않는다');
   } finally {
@@ -101,7 +108,7 @@ test('헤더는 연 대화의 제목을 보이고 대화를 바꾸면 따라 바
 
 test('"새 대화"를 누르거나 연 대화를 지우면 "새 대화"로, 다른 대화를 지우면 그대로', async () => {
   resetStore();
-  const { v, server, heading, waitHeading, row } = await view([
+  const { v, server, heading, headingText, waitHeading, row } = await view([
     { id: 's1', title: '첫 번째 대화' },
     { id: 's2', title: '두 번째 대화' },
   ]);
@@ -125,7 +132,7 @@ test('"새 대화"를 누르거나 연 대화를 지우면 "새 대화"로, 다�
     server.rows = [{ id: 's2', title: '두 번째 대화' }];
     await deleteFromSidebar('첫 번째 대화');
     await v.until(() => !row('첫 번째 대화'), '지운 대화가 목록에서 빠짐');
-    assert.equal(heading().textContent, '두 번째 대화', '보고 있지 않은 대화를 지워도 헤더는 그대로');
+    assert.equal(headingText(), '두 번째 대화', '보고 있지 않은 대화를 지워도 헤더는 그대로');
 
     server.rows = [];
     await deleteFromSidebar('두 번째 대화');
@@ -138,14 +145,14 @@ test('"새 대화"를 누르거나 연 대화를 지우면 "새 대화"로, 다�
 
 test('첫 메시지 뒤에는 "새 대화"였다가, 답변이 끝나 목록을 다시 받으면 붙은 제목으로 바뀐다', async () => {
   resetStore();
-  const { v, client, server, heading, waitHeading } = await view([]);
+  const { v, client, server, heading, headingText, waitHeading } = await view([]);
   try {
-    assert.equal(heading().textContent, NEW_CHAT);
+    assert.equal(headingText(), NEW_CHAT);
 
     // 스트림이 새 세션 id 를 알려 준 때(use-chat-socket) — 아직 목록에 없어 제목을 모른다
     await act(async () => { useAppStore.getState().setCurrentSessionId('fresh'); });
     await v.settle();
-    assert.equal(heading().textContent, NEW_CHAT, '제목을 모르면 "새 대화"');
+    assert.equal(headingText(), NEW_CHAT, '제목을 모르면 "새 대화"');
 
     // 답변이 끝나면 use-chat-socket 이 목록을 무효화한다 — 사이드바가 다시 받은 제목이 헤더에도 온다
     server.rows = [{ id: 'fresh', title: '첫 질문으로 붙은 제목' }];
@@ -160,14 +167,14 @@ test('헤더는 지금 사용자 키의 목록 캐시만 읽고, 혼자서는 �
   resetStore();
   useAppStore.getState().setAuth({ currentUser: { id: 'u1', email: '', role: 'user' }, isGuestMode: false });
   useAppStore.getState().setCurrentSessionId('s1');
-  const { v, client, heading, waitHeading } = await view([], { sidebar: false });
+  const { v, client, heading, headingText, waitHeading } = await view([], { sidebar: false });
   try {
     await v.settle(20);
-    assert.equal(heading().textContent, NEW_CHAT, '캐시가 비었으면 "새 대화"');
+    assert.equal(headingText(), NEW_CHAT, '캐시가 비었으면 "새 대화"');
 
     await act(async () => { client.setQueryData(conversationsQueryKey(undefined), [{ id: 's1', title: '게스트 목록 제목' }]); });
     await v.settle();
-    assert.equal(heading().textContent, NEW_CHAT, '다른 사용자 키의 목록은 쓰지 않는다');
+    assert.equal(headingText(), NEW_CHAT, '다른 사용자 키의 목록은 쓰지 않는다');
 
     await act(async () => { client.setQueryData(conversationsQueryKey('u1'), [{ id: 's1', title: '캐시의 제목' }]); });
     await waitHeading('캐시의 제목');
@@ -175,7 +182,7 @@ test('헤더는 지금 사용자 키의 목록 캐시만 읽고, 혼자서는 �
     await act(async () => { await client.invalidateQueries({ queryKey: ['conversations'] }); });
     await v.settle(20);
     assert.equal(v.calls.filter(isListCall).length, 0, '헤더만 있으면 목록 요청이 없다');
-    assert.equal(heading().textContent, '캐시의 제목');
+    assert.equal(headingText(), '캐시의 제목');
   } finally {
     await v.cleanup();
     client.clear();
@@ -198,9 +205,10 @@ test('목록에 없는 대화는 연 쪽이 넘긴 제목 — 목록 쪽이 먼�
     await act(async () => { client.setQueryData(conversationsQueryKey(undefined), []); });
     await waitHeading('오래된 대화');
 
-    // 스트림이 다른 세션 id 를 알려 준 때(메시지 편집 분기 등) — 앞 대화의 제목을 붙이지 않는다
+    // 스트림이 다른 세션 id 를 알려 준 때(메시지 편집 분기 등) — 앞 대화의 제목을 붙이지 않는다.
+    // 제목을 모르는 동안은 첫 질문 앞부분이 임시 제목이다(L8 — 서버도 첫 질문으로 제목을 붙인다)
     await act(async () => { useAppStore.getState().setCurrentSessionId('fork'); });
-    await waitHeading(NEW_CHAT);
+    await waitHeading('old');
 
     await act(async () => { useAppStore.getState().clearChat(); });
     assert.equal(useAppStore.getState().knownSessionTitle, null, '"새 대화"는 넘겨받은 제목도 비운다');
@@ -272,7 +280,10 @@ test('방금 분기한 대화는 분기 응답의 제목', async () => {
     },
   });
   try {
-    await v.click(v.window.document.querySelector(`main button[aria-label="${ko.chat.branchHere}"]`)!);
+    const branch = v.window.document.querySelector<HTMLButtonElement>(`main button[aria-label="${ko.chat.branchHere}"]`)!;
+    // D16 — 좁은 화면(lg 아래)의 답 아래 줄은 복사 · 다시 생성 · 좋아요 · 싫어요 넷만(분기는 넓은 화면에서만)
+    assert.ok(branch.hasAttribute('data-branch-here') && branch.className.split(/\s+/).includes('max-lg:hidden'), '분기 단추는 lg 아래에서 숨김');
+    await v.click(branch);
     await waitHeading('분기한 대화');
     assert.equal(useAppStore.getState().currentSessionId, 'branch');
   } finally {

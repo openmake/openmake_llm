@@ -7,13 +7,10 @@ import { Activity, Folder, Moon, PanelLeftClose, PanelLeftOpen, Search, SquarePe
 import { useTheme } from "next-themes";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import type { ApiSuccess, ConversationFolder } from "@openmake/shared-types";
 import { useAppStore } from "@/lib/store";
 import { openChatSession } from "@/lib/open-chat-session";
 import { visibleNavItems } from "@/lib/nav";
 import { ApiClient, ApiError } from "@/lib/api-client";
-import { describeRequestFailure, requestFailureText, type RequestFailure } from "@/lib/request-failure";
-import { appendAnonSessionId } from "@/lib/anon-session";
 import { syncAuthFromServer, clearHadSession } from "@/lib/auth-sync";
 import { clearDefaultModelOnLogout } from "@/lib/default-model-sync";
 import { onAgentTaskChange } from "@/lib/agent-task-change";
@@ -33,11 +30,12 @@ import { ThemeToggle } from "./theme-toggle";
 import { ActivityStatus } from "./activity-status";
 import { AccountMenu } from "./sidebar/account-menu";
 import { ConversationRow, conversationId, type SidebarConversation } from "./sidebar/conversation-row";
-import { FolderSection, foldersQueryKey } from "./sidebar/folder-section";
+import { FolderSection } from "./sidebar/folder-section";
+import { useConversationActions, useConversationFolders } from "./sidebar/conversation-actions";
+import { ConversationShareModal } from "./chat/conversation-share-modal";
 import { UsageSummary } from "./sidebar/usage-summary";
 import { RailCount, RailItem } from "./sidebar/rail-item";
 import { FOCUS_RING, KEYCAP, groupHeaderClass, listScrollClass, rowClass, rowIconClass, type SidebarSize } from "./sidebar/styles";
-import { confirmDialog } from "@/lib/confirm-dialog";
 
 /**
  * 워크스페이스 사이드바 — 시안 v2 04 "사이드바 · 기록"의 세 층.
@@ -45,7 +43,7 @@ import { confirmDialog } from "@/lib/confirm-dialog";
  *  ② 메뉴(에이전트 작업·커스텀 에이전트·확장·승인 대기·아티팩트·관리자) + "지금 하는 일" — 목록과 함께 스크롤하지 않는다
  *  ③ 폴더 · add-on 구역(`sidebarSections`) · 날짜별 최근 대화(행마다 ⋯ 메뉴) — 이 칸만 스크롤한다
  * 아래에는 사용량 요약 · 계정 메뉴 · 테마 전환.
- * `size="drawer"` 는 모바일 드로어 — 행을 44px 로 키운다.
+ * `size="drawer"` 는 모바일 드로어 — 행을 44px 로 키우고, ③ 안에서 날짜별 최근 대화를 폴더 · add-on 구역보다 먼저 둔다(N4).
  *
  * 시안 v2 "레일" — 데스크톱은 ⌘\ 나 윗줄 단추로 60px 아이콘 레일로 접는다(새로 고쳐도 유지). 레일에도
  * 새 대화·검색·메뉴(승인 대기 수·관리자)·add-on 구역(`sidebarSections[].rail`)·대화 기록·테마·계정이 남는다.
@@ -64,9 +62,7 @@ export function Sidebar({
   const t = useTranslations("sidebar");
   const tNav = useTranslations("nav");
   const tChat = useTranslations("chat");
-  const tFailure = useTranslations("requestFailure");
   const tRail = useTranslations("sidebarRail");
-  const tToast = useTranslations("toast");
   /** add-on 이 준 전체 키(레일 항목 이름) */
   const tRoot = useTranslations();
   const pathname = usePathname();
@@ -145,75 +141,10 @@ export function Sidebar({
     }
   };
 
-  /** 대화 실패를 토스트·콘솔에 남긴다 — 원인(상태·코드 또는 연결 끊김)을 함께(2026-12-05, 시안 v2 부터 알림창 대신 토스트) */
-  const reportFailure = (what: string, sid: string, message: string, failure: RequestFailure) => {
-    console.error(`[sidebar] ${what}`, { sessionId: sid, ...failure });
-    notify({ tone: "error", message, detail: requestFailureText(failure, tFailure) });
-  };
-
-  // 최근 대화 삭제 — 백엔드 DELETE /api/chat/sessions/:sid (소유자/익명 소유 검증).
-  const deleteSession = async (sid: string, title: string) => {
-    if (!(await confirmDialog({ message: t("deleteConfirm", { title }), confirmLabel: t("deleteChat"), tone: "danger" }))) return;
-    let failure: RequestFailure | null = null;
-    try {
-      await ApiClient.del(appendAnonSessionId(`/api/chat/sessions/${sid}`));
-    } catch (err) {
-      failure = describeRequestFailure(err);
-    }
-    if (!failure && sid === currentSessionId) clearChat();
-    // 실패해도 목록은 다시 받는다 — 응답 전에 끊긴 요청은 서버에서 이미 지워졌을 수 있고, 그때 목록에 남아 있으면 '안 지워졌다'로 읽힌다.
-    void queryClient.invalidateQueries({ queryKey: ["conversations"] });
-    if (failure) reportFailure("대화 삭제 실패", sid, t("deleteFailed"), failure);
-    else {
-      // 폴더의 대화 수가 줄었을 수 있다
-      void queryClient.invalidateQueries({ queryKey: ["chat-folders"] });
-      notify({ tone: "success", message: tToast("chatDeleted") });
-    }
-  };
-
-  // 이름 바꾸기 — PATCH /api/chat/sessions/:sid {title} (익명 세션도 자기 것이면 허용). 목록·채팅 헤더에 바로 보이게 먼저 바꿔 둔다.
-  const renameSession = async (sid: string, title: string) => {
-    queryClient.setQueryData<SidebarConversation[]>(conversationsQueryKey(user?.id), (rows) =>
-      rows?.map((r) => (conversationId(r) === sid ? { ...r, title } : r)),
-    );
-    let failure: RequestFailure | null = null;
-    try {
-      await ApiClient.patch(appendAnonSessionId(`/api/chat/sessions/${sid}`), { title });
-    } catch (err) {
-      failure = describeRequestFailure(err);
-    }
-    void queryClient.invalidateQueries({ queryKey: ["conversations"] });
-    if (failure) reportFailure("대화 이름 바꾸기 실패", sid, t("rowMenu.renameFailed"), failure);
-  };
-
-  // 폴더로 옮기기·폴더에서 빼기 — 대화 기록 화면과 같은 PATCH {folderId} (로그인한 본인 대화만).
-  // 옮기면 시안 v2 처럼 토스트에 "되돌리기"를 단다 — 누르면 원래 폴더(없었으면 폴더 밖)로 다시 PATCH 한다.
-  const moveSession = async (
-    sid: string,
-    folderId: string | null,
-    undoable?: { previousFolderId: string | null; folderName?: string },
-  ) => {
-    let failure: RequestFailure | null = null;
-    try {
-      await ApiClient.patch(appendAnonSessionId(`/api/chat/sessions/${sid}`), { folderId });
-    } catch (err) {
-      failure = describeRequestFailure(err);
-    }
-    void queryClient.invalidateQueries({ queryKey: ["conversations"] });
-    void queryClient.invalidateQueries({ queryKey: ["chat-folders"] });
-    if (failure) {
-      reportFailure("대화 폴더 옮기기 실패", sid, t("rowMenu.moveFailed"), failure);
-      return;
-    }
-    // 되돌린 이동은 다시 알리지 않는다(목록이 곧바로 원래대로 보인다)
-    if (!undoable) return;
-    notify({
-      id: `move:${sid}`,
-      tone: "success",
-      message: folderId ? t("rowMenu.moved", { folder: undoable.folderName ?? "" }) : t("rowMenu.unfiled"),
-      action: { label: tToast("undo"), onAction: () => void moveSession(sid, undoable.previousFolderId) },
-    });
-  };
+  // 대화 행 동작(삭제 · 이름 바꾸기 · 폴더로 옮기기) — 채팅 머리줄 · 대화 기록과 같은 것(sidebar/conversation-actions)
+  const { deleteSession, renameSession, moveSession } = useConversationActions();
+  /** 행 메뉴 "공유"로 연 대화 — 머리줄 "공유"와 같은 창 */
+  const [sharingId, setSharingId] = useState<string | null>(null);
 
   const createFolder = async (name: string) => {
     await ApiClient.post("/api/chat/folders", { name });
@@ -241,18 +172,7 @@ export function Sidebar({
   });
 
   // 폴더 — 로그인 사용자만(서버가 게스트 폴더를 받지 않는다). 대화 기록 화면과 같은 API.
-  const { data: folders = null } = useQuery<ConversationFolder[] | null>({
-    queryKey: foldersQueryKey(user?.id),
-    queryFn: async () => {
-      const res = await ApiClient.get<ApiSuccess<{ folders?: ConversationFolder[] }>>("/api/chat/folders", {
-        redirectOnUnauthorized: false,
-      });
-      return res?.data?.folders ?? [];
-    },
-    enabled: !!user,
-    retry: false,
-  });
-  const userFolders = user ? folders : null;
+  const userFolders = useConversationFolders();
 
   // add-on 사이드바 섹션 — 주요 메뉴와 최근 대화 사이 (Base 는 어떤 add-on 인지 모른다)
   const sidebarSections = enabledAddons
@@ -300,6 +220,7 @@ export function Sidebar({
             folderName: userFolders?.find((f) => f.id === folderId)?.name,
           })
         }
+        onShare={() => setSharingId(sid)}
         onDelete={() => void deleteSession(sid, title)}
       />
     );
@@ -315,6 +236,48 @@ export function Sidebar({
   const newChatShortcut = shortcutLabel("newChat", mac);
   const paletteShortcut = shortcutLabel("commandPalette", mac);
   const sidebarShortcut = shortcutLabel("toggleSidebar", mac);
+
+  // ③ 폴더 · add-on 구역(프로젝트 등)
+  const organizedSections = (
+    <>
+      {user && userFolders && (
+        <FolderSection
+          folders={userFolders}
+          size={size}
+          userId={user.id}
+          query=""
+          renderRow={(row) => renderRow(row)}
+          onCreate={createFolder}
+        />
+      )}
+      {sidebarSections.map((section) => (
+        <section.Component
+          key={section.id}
+          query=""
+          currentSessionId={currentSessionId}
+          openSession={(sid, title) => void openSession(sid, title)}
+        />
+      ))}
+    </>
+  );
+  // ④ 날짜별 최근 대화 + 히스토리 진입점(최근 대화 유무와 무관하게 상시 노출 — 없으면 이 링크가 /history 유일 경로)
+  const recentSessions = (
+    <>
+      {groupedSessions.length > 0 && (
+        <div className="mt-3.5" data-recent-sessions="">
+          {groupedSessions.map((group, gi) => (
+            <section key={group.key} className={cn(gi > 0 && "mt-3.5")}>
+              <h2 className={groupHeaderClass(size)}>{t(`groups.${group.key}`)}</h2>
+              <ul className="space-y-px">{group.rows.map((s, i) => renderRow(s, i))}</ul>
+            </section>
+          ))}
+        </div>
+      )}
+      <Link href="/history" className={cn(rowClass(size, { kind: "chat" }), "mt-1 text-muted")}>
+        {t("viewAll")} →
+      </Link>
+    </>
+  );
 
   return (
     <aside
@@ -464,42 +427,19 @@ export function Sidebar({
             </div>
 
             <div className={listScrollClass(size)}>
-              {/* ③ 폴더 */}
-              {user && userFolders && (
-                <FolderSection
-                  folders={userFolders}
-                  size={size}
-                  userId={user.id}
-                  query=""
-                  renderRow={(row) => renderRow(row)}
-                  onCreate={createFolder}
-                />
+              {/* 모바일 드로어는 날짜별 대화를 폴더 · add-on 구역보다 먼저 둔다 — 첫 화면(390×844)에 "오늘"과 대화가 보이게(N4).
+                  데스크톱 사이드바는 종전 순서(폴더 → add-on 구역 → 날짜별 대화) 그대로 */}
+              {size === "drawer" ? (
+                <>
+                  {recentSessions}
+                  {organizedSections}
+                </>
+              ) : (
+                <>
+                  {organizedSections}
+                  {recentSessions}
+                </>
               )}
-
-              {sidebarSections.map((section) => (
-                <section.Component
-                  key={section.id}
-                  query=""
-                  currentSessionId={currentSessionId}
-                  openSession={(sid, title) => void openSession(sid, title)}
-                />
-              ))}
-
-              {/* ④ 날짜별 최근 대화 */}
-              {groupedSessions.length > 0 && (
-                <div className="mt-3.5">
-                  {groupedSessions.map((group, gi) => (
-                    <section key={group.key} className={cn(gi > 0 && "mt-3.5")}>
-                      <h2 className={groupHeaderClass(size)}>{t(`groups.${group.key}`)}</h2>
-                      <ul className="space-y-px">{group.rows.map((s, i) => renderRow(s, i))}</ul>
-                    </section>
-                  ))}
-                </div>
-              )}
-              {/* 히스토리 진입점 — 최근 대화 유무와 무관하게 상시 노출 (없으면 이 링크가 /history 유일 경로) */}
-              <Link href="/history" className={cn(rowClass(size, { kind: "chat" }), "mt-1 text-muted")}>
-                {t("viewAll")} →
-              </Link>
             </div>
           </nav>
 
@@ -512,6 +452,7 @@ export function Sidebar({
           </div>
         </>
       )}
+      {sharingId && <ConversationShareModal key={sharingId} sessionId={sharingId} onCloseAction={() => setSharingId(null)} />}
     </aside>
   );
 }

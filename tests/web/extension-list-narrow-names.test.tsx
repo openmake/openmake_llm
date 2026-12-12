@@ -150,8 +150,8 @@ test('둘러보기 — 공유 갤러리·카탈로그 줄은 좁은 폭에서 �
     assert.ok(effective(sharedRow, 'narrow').has('grid') && !effective(sharedRow, 'wide').has('grid'), '공유 갤러리: 좁은 폭만 격자');
     const install = sharedRow.querySelector('button')!;
     assert.ok(effective(install, 'narrow').has('col-start-2'), '공유 갤러리: 설치 단추는 본문 열 아래 줄');
-    // 카탈로그 묶음 카드·항목 — 본문이 한 줄을 다 차지해 단추가 다음 줄로 간다
-    for (const name of ['example-official-plugins-marketplace', 'postgres-query-tuning-assistant']) {
+    // 카탈로그 묶음(출처) 줄 — 본문이 한 줄을 다 차지해 단추가 다음 줄로 간다
+    for (const name of ['example-official-plugins-marketplace']) {
       const el = named(doc, name);
       assertNameWraps(el, name);
       const row = el.closest('li')!;
@@ -159,6 +159,17 @@ test('둘러보기 — 공유 갤러리·카탈로그 줄은 좁은 폭에서 �
       assert.ok(effective(row, 'narrow').has('flex-wrap') && effective(body, 'narrow').has('basis-full'), `${name}: 좁은 폭에서 단추가 아래 줄`);
       assert.ok(!effective(row, 'wide').has('flex-wrap') && !effective(body, 'wide').has('basis-full'), `${name}: 넓은 폭은 한 줄`);
     }
+    // 출처 안쪽 항목은 시안 카드(X7) — 카드 폭이 좁아 어느 폭에서나 이름은 두 줄까지, 설치 단추는 카드 아래 배지 줄
+    const item = named(doc, 'postgres-query-tuning-assistant');
+    for (const width of ['narrow', 'wide'] as const) {
+      assert.ok(effective(item, width).has('line-clamp-2') && !isOneLine(effective(item, width)), `카탈로그 카드(${width}): 이름 두 줄까지`);
+    }
+    const catalogCard = item.closest('li[data-catalog-card]')!;
+    assert.ok(catalogCard.querySelector('button')!.closest('div.flex-wrap'), '카탈로그 카드: 설치 단추는 줄바꿈되는 배지 줄 안');
+    // 카드 격자 — 넓은 폭 3열(시안 .x-ext-g), 좁은 폭 1열 · 아이콘 칸 40(.x-ext grid 40px 1fr)
+    const grid = catalogCard.parentElement!;
+    assert.ok(effective(grid, 'wide').has('grid-cols-3') && !effective(grid, 'narrow').has('grid-cols-3'), '카드 격자: 넓은 폭 3열');
+    assert.ok(catalogCard.classList.contains('grid-cols-[40px_1fr]'), '카드: 아이콘 40 | 본문');
     // MCP 템플릿 카드 — 긴 이름 옆의 종류 배지가 눌려 글자가 꺾이지 않는다
     const card = named(doc, 'Google Drive Workspace Connector').closest('div.flex.items-start')!;
     const kind = [...card.children].at(-1)!;
@@ -168,7 +179,7 @@ test('둘러보기 — 공유 갤러리·카탈로그 줄은 좁은 폭에서 �
 });
 
 test('만들기 — 게시 후보 목록은 좁은 폭에서 카드 안에 들고 이름은 두 줄까지', async () => {
-  const v = await mount(<Providers path="/extensions?view=create" />, routes);
+  const v = await mount(<Providers path="/extensions?view=create&type=plugin" />, routes);
   try {
     const doc = v.window.document;
     await v.until(() => doc.body.textContent!.includes('google-drive-workspace-connector'), '게시 후보');

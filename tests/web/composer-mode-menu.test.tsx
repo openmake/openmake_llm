@@ -15,6 +15,7 @@ import { useAppStore } from '../../apps/web/lib/store';
 import ko from '../../apps/web/messages/ko.json';
 import { withComposer, type Harness } from './composer-socket-harness';
 import { ok } from './install-harness';
+import { exposeMenuGlobals } from './sidebar-test-helpers';
 
 const FOCUSABLE = 'button:not([disabled]), a[href], select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 const doc = (h: Harness) => h.view.window.document;
@@ -121,37 +122,86 @@ test('모드 메뉴 — 스위치·설명, 가로채기 묶음, 켠 모드 칩�
   resetModes();
 });
 
-test('모델 칩 — 로그인 사용자는 설정의 기본 모델 선택으로 가는 링크, 쓰던 글을 들고 갔다 돌아온다', async () => {
+test('모델 칩 → 모델 팝오버(시안 v2, E7) — 찾기 · 자동 · 공급자별 목록, 고르면 설정과 같은 길로 기본 모델을 저장한다', async () => {
   resetModes();
+  const saved: unknown[] = [];
+  const state = { saved: null as string | null, modelsCalls: 0 };
   await withComposer(async (h) => {
+    exposeMenuGlobals(h.view);
     await act(async () => {
-      useAppStore.setState({ authResolved: true, auth: { currentUser: { id: 'u1', email: 'u@test', name: '민지', role: 'user' }, isGuestMode: false } });
+      useAppStore.setState({ authResolved: true, auth: { currentUser: { id: 'u1', email: 'name@example.com', name: '시험', role: 'user' }, isGuestMode: false } });
     });
-    await h.view.until(() => !!doc(h).querySelector('a[data-model-chip]'), '모델 칩');
-    const chip = doc(h).querySelector<HTMLAnchorElement>('a[data-model-chip]')!;
-    assert.equal(chip.getAttribute('href'), '/settings?tab=model');
+    await h.view.until(() => !!doc(h).querySelector('button[data-model-chip]'), '모델 칩');
+    const chip = doc(h).querySelector<HTMLButtonElement>('button[data-model-chip]')!;
     await h.view.until(() => chip.textContent?.includes('qwen3.8-flash-next') ?? false, '자동 · 서버 기본 모델 이름');
     assert.equal(chip.getAttribute('aria-label'), ko.composer.modelChipLabel.replace('{model}', `${ko.composer.modelAuto} · qwen3.8-flash-next`));
-    const selectedBefore = useAppStore.getState().selectedModel;
+    assert.equal(doc(h).querySelector('a[data-model-chip]'), null, '설정으로 넘어가는 링크가 아니다');
 
+    await h.view.click(chip);
+    await h.view.until(() => chip.getAttribute('aria-expanded') === 'true', '팝오버 열림');
+    const menu = () => doc(h).querySelector<HTMLElement>('[data-model-menu]')!;
+    const options = () => [...menu().querySelectorAll<HTMLButtonElement>('button[data-model-option]')];
+    assert.deepEqual(options().map((b) => b.getAttribute('data-model-option')), ['default', 'local-llm:qwen3.8-flash-next', 'openrouter:vendor/fast-1']);
+    assert.equal(options()[0].getAttribute('aria-pressed'), 'true', '지금은 자동');
+    assert.ok(options()[0].textContent!.includes(ko.composer.modelMenu.autoNow.replace('{model}', 'qwen3.8-flash-next')));
+    const groups = [...menu().querySelectorAll('[role="group"]')].map((g) => g.getAttribute('aria-label'));
+    assert.deepEqual(groups, [ko.composer.modelMenu.autoHeading, ko.settings.modelGroup.local, '🌐 OpenRouter'], '공급자 묶음 이름은 설정과 같다');
+
+    // 찾기 — 이름 · id 로 거른다
+    const search = menu().querySelector<HTMLInputElement>(`input[aria-label="${ko.composer.modelMenu.search}"]`)!;
+    await h.view.type(search, 'fast');
+    await h.view.settle();
+    assert.deepEqual(options().map((b) => b.getAttribute('data-model-option')), ['openrouter:vendor/fast-1']);
+
+    // 고르면 PUT /api/users/me/preferences { defaultModel } → 모델 목록을 다시 받는다(default-model-sync 가 store 에 반영)
+    const before = state.modelsCalls;
+    await h.view.click(options()[0]);
+    await h.view.until(() => saved.length === 1, '저장');
+    assert.deepEqual(saved, [{ defaultModel: 'openrouter:vendor/fast-1' }]);
+    await h.view.until(() => state.modelsCalls > before, '모델 목록 다시 받기');
+    await h.view.until(() => useAppStore.getState().selectedModel === 'openrouter:vendor/fast-1', '서버 판정이 store 로');
+    await h.view.until(() => chip.getAttribute('aria-expanded') === 'false', '고르면 닫힌다');
+
+    // 모델 비교로 열기 — 쓰던 글을 들고 간다
     await h.type('쓰던 질문');
     await h.view.click(chip);
-    assert.equal(useAppStore.getState().selectedModel, selectedBefore, '칩을 눌러도 선택한 모델은 그대로');
+    await h.view.until(() => chip.getAttribute('aria-expanded') === 'true', '다시 열림');
+    const compare = menu().querySelector<HTMLAnchorElement>('a[data-model-compare]')!;
+    assert.equal(compare.getAttribute('href'), '/compare');
+    assert.equal(compare.textContent, ko.composer.modelMenu.compare);
+    await h.view.click(compare);
     await h.leave();
     assert.equal(useAppStore.getState().inputDraft, '쓰던 질문', '떠나며 쓰던 글을 드래프트로 넘긴다');
     await h.comeBack();
     await h.view.until(() => h.textarea().value === '쓰던 질문', '돌아오면 입력창에 채운다');
-    assert.equal(useAppStore.getState().inputDraft, '');
   }, {
-    'GET /api/models': () => ok({ models: [], defaultModel: 'local-llm:qwen3.8-flash-next', defaultModelSelection: { effective: 'default', status: 'ok' } }),
+    'GET /api/models': () => {
+      state.modelsCalls += 1;
+      return ok({
+        models: [
+          { name: 'qwen3.8-flash-next', modelId: 'local-llm:qwen3.8-flash-next', provider: 'local-llm' },
+          { name: 'fast-1', modelId: 'openrouter:vendor/fast-1', provider: 'openrouter' },
+        ],
+        defaultModel: 'local-llm:qwen3.8-flash-next',
+        defaultModelSelection: state.saved
+          ? { saved: state.saved, effective: state.saved, status: 'ok' }
+          : { saved: null, effective: 'default', status: 'ok' },
+      });
+    },
+    'PUT /api/users/me/preferences': (call) => {
+      const body = call.body as { defaultModel: string };
+      saved.push(body);
+      state.saved = body.defaultModel;
+      return ok({ preferences: body });
+    },
   });
-  useAppStore.setState({ authResolved: false, auth: { currentUser: null, isGuestMode: true } });
+  useAppStore.setState({ authResolved: false, auth: { currentUser: null, isGuestMode: true }, selectedModel: 'default' });
 });
 
-test('모델 칩 — 게스트는 누를 수 없는 표시(잠금)이고 링크가 없다', async () => {
+test('모델 칩 — 게스트는 누를 수 없는 표시(잠금)이고 팝오버가 없다', async () => {
   resetModes();
   await withComposer(async (h) => {
-    assert.equal(doc(h).querySelector('a[data-model-chip]'), null);
+    assert.equal(doc(h).querySelector('[data-model-chip]'), null);
     const label = doc(h).querySelector(`[aria-label="${ko.composer.modelLabel}"]`);
     assert.ok(label, '모델 표시');
     assert.equal(label.getAttribute('title'), ko.settings.guestModelNotice);
