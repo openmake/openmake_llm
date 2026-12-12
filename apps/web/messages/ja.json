@@ -818,6 +818,8 @@
       "splitView": "分割表示",
       "sandbox": "サンドボックスプレビュー",
       "lines": "{count}行",
+      "unsaved": "未保存",
+      "unsavedNotice": "受信した分だけです。保存されていないアーティファクトです。",
       "switcher": "この会話のアーティファクト",
       "additions": "{count}行追加",
       "deletions": "{count}行削除"
