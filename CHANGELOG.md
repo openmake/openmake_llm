@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.173.4](https://github.com/openmake/openmake_llm/compare/v1.173.3...v1.173.4) (2026-12-12)
+
+
+### 🐛 버그 수정
+
+* **web:** 관리자 — 상태 화면 카드는 링크 글자, 모델 이름 본문 글꼴, 최근 가입 표 모양 ([12e9e2d](https://github.com/openmake/openmake_llm/commit/12e9e2d2e3b2164b9f88654df7c12b1cc3b02adc))
+* **web:** 기록 — 머리에 새 폴더, 폴더 개수는 레일 오른쪽 끝, 시간은 본문 글꼴 ([7ccbba6](https://github.com/openmake/openmake_llm/commit/7ccbba627d258e2446beed937fed99eb7426620a))
+* **web:** 대화 머리줄을 화면 폭 전체로 — 출처 · 아티팩트 패널은 머리줄 아래에서 시작한다 ([63f43a5](https://github.com/openmake/openmake_llm/commit/63f43a52d73eb4ae14d9f6443504ae6415a7d693))
+* **web:** 대화 속 아티팩트 카드를 시안 크기와 열린 카드 강조로 ([f188d4c](https://github.com/openmake/openmake_llm/commit/f188d4cd22f7029a3c738f550fffffb5ba1d5afb))
+* **web:** 설정 — 사용자 지시문 입력을 세 줄로 ([b75ee41](https://github.com/openmake/openmake_llm/commit/b75ee416f40abfc949fab3927f71131e0b7fc8c6))
+* **web:** 아티팩트 댓글 입력을 시안 한 줄 입력 모양으로 ([103b76d](https://github.com/openmake/openmake_llm/commit/103b76df7350017bcf07fdb898c9b6b8c47ba3a2))
+* **web:** 아티팩트 코드 탭 줄바꿈 토글을 되살린다 — 줄 번호는 원문 줄마다 칸으로 ([6eacba6](https://github.com/openmake/openmake_llm/commit/6eacba62667752d0a19554b95326780f5ee90b4c))
+* **web:** 아티팩트 코드 탭을 줄 번호 보기 하나로 — 코드 블록 겹침 · 복사 단추 둘을 없앤다 ([d300d2b](https://github.com/openmake/openmake_llm/commit/d300d2b1a5823cba277adc7761a693593b213eff))
+* **web:** 아티팩트 패널 — 버전 메뉴 최신이 위 · 좁은 화면 버전 시각 · 전체 화면은 머리줄 아래 ([84ff03a](https://github.com/openmake/openmake_llm/commit/84ff03acdd884bc8eca362cf0de881871d2a0a12))
+* **web:** 아티팩트 패널 머리 · 바닥 줄 · 출처 카드의 작은 치수를 시안 값으로 ([975f2a3](https://github.com/openmake/openmake_llm/commit/975f2a35caa8846571e8ee80bef7fcd9449e161b))
+* **web:** 에이전트 — 넓은 폭에서 "실행 기록 N개" 를 단계 줄 오른쪽 위로 ([b8c19b4](https://github.com/openmake/openmake_llm/commit/b8c19b47dc0b9616f5ea90ee3a498a1128c3a5ab))
+* **web:** 확장 — 주소로 설치에 + 아이콘, 탭 글자 굵기 500 · 높이 36, 검색에 돋보기 ([e235d47](https://github.com/openmake/openmake_llm/commit/e235d478deccdfb6d3929f45c3e0978a5b364425))
+
 ## [1.173.3](https://github.com/openmake/openmake_llm/compare/v1.173.2...v1.173.3) (2026-12-12)
 
 
