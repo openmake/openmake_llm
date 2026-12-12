@@ -566,7 +566,8 @@ export default function AdminPage() {
       <AdminTabs />
 
       <PageBody>
-        <div data-testid="admin-kpis" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {/* 숫자 카드 — 모바일도 두 열(시안 .x-app.m .x-kpis), 데스크톱 네 열 */}
+        <div data-testid="admin-kpis" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <KpiCard
             label={t("stats.totalUsers")}
             value={stats.total?.toLocaleString() ?? "—"}

@@ -63,6 +63,10 @@ test('지표 응답이 비어 있으면 SLO 카드·차트를 그리지 않고 �
     assert.ok(!kpis.textContent!.includes(a.stats.ttftP95), '표본 부족이면 첫 토큰 카드 없음');
     assert.ok(!kpis.textContent!.includes(a.stats.errorRate));
     assert.ok(kpis.querySelector('a[href="/admin/metrics"]'), '상태 화면으로 가는 카드');
+    // 모바일도 두 열(시안 .x-app.m .x-kpis 1fr 1fr) — 한 열로 쌓지 않는다
+    const kpiCls = (kpis.getAttribute('class') ?? '').split(/\s+/);
+    assert.ok(kpiCls.includes('grid-cols-2') && kpiCls.includes('lg:grid-cols-4'), `숫자 카드 격자: ${kpis.getAttribute('class')}`);
+    assert.ok(!kpiCls.includes('grid-cols-1'), '모바일 한 열 아님');
     assert.equal(v.window.document.querySelector('[data-testid="admin-daily-chart"]'), null);
     assert.equal(v.window.document.querySelector('[data-testid="admin-model-share"]'), null);
     // 최근 사용자는 Astryx 표 — 역할 배지·상태 점·행 동작 이름
