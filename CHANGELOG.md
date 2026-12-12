@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.173.6](https://github.com/openmake/openmake_llm/compare/v1.173.5...v1.173.6) (2026-12-12)
+
+
+### 🐛 버그 수정
+
+* **web:** "대화 히스토리" 를 "대화 기록" 으로 — 사이드바 이름과 같게 ([faaec71](https://github.com/openmake/openmake_llm/commit/faaec71fd6cca0f7939191e2ab4b69808900384b))
+* **web:** 관리자 그룹 탭을 좁은 폭에서도 가로 탭으로 둔다 ([1fda5c6](https://github.com/openmake/openmake_llm/commit/1fda5c65af6aedd13f127aaddcc2723c386c19bf))
+* **web:** 관리자 숫자 카드 — 값이 있으면 숫자 그대로, 링크 글자는 "상태 보기" 문구일 때만 ([5668c77](https://github.com/openmake/openmake_llm/commit/5668c77b9860ab43d2ec10a3702698067a3d5587))
+* **web:** 멈추거나 오류로 끊긴 답엔 동작 줄 · 메타 없이 안내 상자만 둔다 ([e5f8a31](https://github.com/openmake/openmake_llm/commit/e5f8a3164aa34172fda12f4f3081496496c1345a))
+* **web:** 빠른 시작 설명을 시안 v2 의 짧은 글로 바꾼다 ([a7882c8](https://github.com/openmake/openmake_llm/commit/a7882c812abec32ea9188676399e0705d0c1c1f8))
+* **web:** 사이드바 대화 행 메뉴의 "대화 삭제" 를 "삭제" 로 ([2732e97](https://github.com/openmake/openmake_llm/commit/2732e972fff1ffdd5fcd1c22d937cdc8fb43a0af))
+* **web:** 생성 중엔 답 아래 모델 메타를 그리지 않는다 ([bdc5234](https://github.com/openmake/openmake_llm/commit/bdc52345d29bdb6ec5a217937ece65dd2f36faa3))
+* **web:** 설정 — 사용자 지시문 제목에서 "(Custom Instructions)" 를 뺀다 ([42b1c40](https://github.com/openmake/openmake_llm/commit/42b1c401fedecc08dd5aef15a8abb536e6c54425))
+* **web:** 설정 — 탭 이름을 되풀이하는 카드 제목 줄을 뺀다 ([9a60f84](https://github.com/openmake/openmake_llm/commit/9a60f84bc05d3d7e0f1c82989c5ffd04f46ab013))
+* **web:** 시간 · 날짜 표기를 시안 v2 형식으로 — 형식은 lib/date-format 한 곳 ([034a620](https://github.com/openmake/openmake_llm/commit/034a6208c8b8eebb83472dd00e31f745f0053b03))
+* **web:** 시안 문장과 같은 화면의 한국어 문구를 해요체로 맞춘다 ([4476908](https://github.com/openmake/openmake_llm/commit/4476908722143fb408af98de52aec877a8d3d0a9))
+* **web:** 에이전트 — 완료 기준은 문구만 보이고 "완료 기준:" 접두는 읽기 프로그램에만 ([bb278bf](https://github.com/openmake/openmake_llm/commit/bb278bf4ccd820561384e6ebe7435432777a4dd6))
+* **web:** 좁은 폭의 관리자 최근 가입 표에서 가입일 · 마지막 로그인 열을 뺀다 ([796c9c4](https://github.com/openmake/openmake_llm/commit/796c9c450e024412abe2a9283462afe64e9e8e4b))
+
 ## [1.173.5](https://github.com/openmake/openmake_llm/compare/v1.173.4...v1.173.5) (2026-12-12)
 
 
