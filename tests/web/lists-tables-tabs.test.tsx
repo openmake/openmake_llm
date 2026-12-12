@@ -252,3 +252,7 @@ test('H2 기록 — 쪽 제목 · 허브 탭은 사이드바 이름과 같은 "�
   })(ko as Record<string, unknown>, '');
   assert.deepEqual(left, [], '한국어 문구에 "히스토리" 가 남은 키');
 });
+
+test('ST5 설정 — 사용자 지시문 제목에 영어 괄호를 붙이지 않는다(시안 v2 "사용자 지시문")', () => {
+  assert.equal(ko.settings.customInstructions.title, '사용자 지시문');
+});

@@ -196,7 +196,7 @@
       "description": "저장한 값은 계정 기본값이에요. 채팅에서 빠르게 바꾼 값은 이 브라우저에서 적용돼요."
     },
     "customInstructions": {
-      "title": "사용자 지시문 (Custom Instructions)",
+      "title": "사용자 지시문",
       "description": "모든 대화에 영구 적용되는 system prompt 추가 지시문이에요.",
       "placeholder": "예: 사용자가 명시적으로 요청하지 않은 부가 정보는 출력하지 않는다.",
       "charCount": "{count} / {max} 자"
