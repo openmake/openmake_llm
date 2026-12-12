@@ -1,6 +1,6 @@
 {
   "name": "@openmake/web",
-  "version": "1.173.5",
+  "version": "1.173.6",
   "private": true,
   "scripts": {
     "predev": "node ../../infra/artifact-runtime/build.mjs --out public/artifact-runtime",
