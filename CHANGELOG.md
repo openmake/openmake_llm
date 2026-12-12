@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.174.0](https://github.com/openmake/openmake_llm/compare/v1.173.14...v1.174.0) (2026-12-12)
+
+
+### ✨ 기능
+
+* **web:** 시안 결정분 — 머리줄 제목 메뉴 · 임시 제목 · 사람이 읽는 단계 줄 · 모델 팝오버 · 오류 원인 접기 ([4b69fe2](https://github.com/openmake/openmake_llm/commit/4b69fe2bd2daf62a8637dca7fa7c65196510f378))
+* **web:** 시안 결정분 — 행 메뉴 공유 · 기록 ⋯ 메뉴 · ⌘K 폴더와 새 창 · 패널을 열면 사이드바 레일 · 390 드로어 대화 먼저 ([521ed00](https://github.com/openmake/openmake_llm/commit/521ed00daccfb49f94a4f7329d3b7ab1b09560dc))
+* **web:** 시안 결정분 — 확장 드로어 정보 · 권한 행 · 단추 줄, 출처 안쪽 카드, 만들기 카드 입구 ([2bba4bc](https://github.com/openmake/openmake_llm/commit/2bba4bc1ca04b0e55b2249bd3a23219b270a9e93))
+
 ## [1.173.14](https://github.com/openmake/openmake_llm/compare/v1.173.13...v1.173.14) (2026-12-12)
 
 
