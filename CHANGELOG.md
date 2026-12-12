@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.173.5](https://github.com/openmake/openmake_llm/compare/v1.173.4...v1.173.5) (2026-12-12)
+
+
+### 🐛 버그 수정
+
+* **web:** 모바일 틀에선 답 아래 모델 · 시간 메타를 숨긴다 ([380bd78](https://github.com/openmake/openmake_llm/commit/380bd7851a0721edea70c67d8ab6d8ffae7a0247))
+* **web:** 모바일 틀에선 메타만 담은 줄을 줄째 숨긴다 — 빈 줄을 남기지 않게 ([3e73859](https://github.com/openmake/openmake_llm/commit/3e73859e6bf806e31785d46a462794a12c26f698))
+* **web:** 빈 화면 · 첨부를 시안 v2 치수에 맞춘다 ([9f59e12](https://github.com/openmake/openmake_llm/commit/9f59e12781242c32985d62e9cad03ea6e6b831f7))
+
 ## [1.173.4](https://github.com/openmake/openmake_llm/compare/v1.173.3...v1.173.4) (2026-12-12)
 
 
