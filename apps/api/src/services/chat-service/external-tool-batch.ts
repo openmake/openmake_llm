@@ -29,7 +29,8 @@ import { withLanguageNote } from './tool-result-language';
 import { CHAT_TOOL_APPROVAL } from '../../config/chat-approval';
 import { INSTALL_TOOL_NAME } from '../../config/install';
 import { addressPlace } from '../../install/address';
-import { bringsExternalContent } from '../../config/tool-policy';
+import { bringsExternalContent, hasSideEffects } from '../../config/tool-policy';
+import { noteToolStart, takePriorResult } from './fallback-tool-ledger';
 import type { TaskSandboxApprovalPolicy } from '../../config/task-sandbox';
 import { requiresApproval, stripApprovalGatedTools } from '../task-sandbox/approval-gate';
 import { floorDeniedUnderPolicy } from '../task-sandbox/approval-floor';
@@ -292,11 +293,21 @@ export async function runToolCallBatch(params: {
         return text;
     };
 
+    // 모델 폴백(하네스 C2) — 앞 시도(외부 모델)가 실행한 부작용 호출과 같은 호출은 실행·승인 없이 그 결과(결과를 모르면 결과 불명 문구)를 쓴다.
+    // 첫 시도는 앞 기록이 없어 비어 있다. 읽기 등급은 기록하지 않는다(다시 실행해도 부작용이 없고 앞 결과는 낡았을 수 있다). 병렬 위임은 제어 등급이지만
+    // 서브에이전트가 도구를 실행하므로 기록한다.
+    const ledgered = (tc: ExternalToolCall): boolean => tc.name === SPAWN_AGENTS_TOOL_NAME || hasSideEffects(tc.name, tc.args as Record<string, unknown>);
+    const reusedResults = new Map<ExternalToolCall, string>();
+    for (const tc of toolCalls) {
+        const prior = ledgered(tc) ? takePriorResult(ctx, tc.name, tc.args as Record<string, unknown>) : null;
+        if (prior !== null) reusedResults.set(tc, prior);
+    }
+
     // 읽기 전용 도구(web_search·extract_webpage …) 2건 이상이면 동시에 선실행 — 결과는 아래
     // 순차 루프가 원래 호출 순서대로 배치한다. 승인이 필요한 호출은 선실행하지 않는다(루프에서 묻는다).
     const parallelReadOnlyResults = await prefetchReadOnlyCalls(
         toolCalls,
-        (tc) => !requiresApproval(policy, tc.name, tc.args as Record<string, unknown>, { taintedContext: taintedFor(tc) }),
+        (tc) => !reusedResults.has(tc) && !requiresApproval(policy, tc.name, tc.args as Record<string, unknown>, { taintedContext: taintedFor(tc) }),
         runTool,
         { path: 'chat', ...(req.abortSignal ? { signal: req.abortSignal } : {}) },
     );
@@ -311,17 +322,22 @@ export async function runToolCallBatch(params: {
         let toolResult: string;
         if (skipIfAborted(tc)) continue;
         // 질문이면 앞에서 턴이 끝났다 — 여기까지 온 ask_user 는 실행할 것이 없다.
-        // 선실행된 호출은 이미 실행됐다(배치 시작 시점의 문맥에서 승인 불요로 판정) — 다시 묻지 않는다.
+        // 선실행된 호출은 이미 실행됐다(배치 시작 시점의 문맥에서 승인 불요로 판정) — 다시 묻지 않는다. 앞 시도가 실행한 호출도 묻지 않는다(C2).
+        const reused = reusedResults.get(tc);
         const denied = tc.name === ASK_USER_TOOL_NAME ? ASK_USER_NOT_A_QUESTION
-            : parallelReadOnlyResults.has(tc.id) ? null
+            : reused !== undefined || parallelReadOnlyResults.has(tc.id) ? null
             : await gateChatToolCall({
                 deps, req, tc, policy, taintedContext: taintedFor(tc), hasChannel, userId,
                 langCode: ctx.resolvedLanguage || req.userLanguagePreference, state, queryRule: judge.queryRule(tc),
                 onApproved: () => { approvedByUser.add(tc); },
             });
         if (denied === null && skipIfAborted(tc)) continue; // 승인 대기 중 중단 — 승인이 났어도 실행하지 않는다(거절이면 그 문구를 그대로 쓴다)
+        // 실행을 시작하는 부작용 호출을 적는다 — 실행 중 실패로 폴백하면 그 시도는 결과 불명으로 보고 다시 실행하지 않는다(C2)
+        const ledgerEntry = denied === null && reused === undefined && ledgered(tc) ? noteToolStart(ctx, tc.name, tc.args as Record<string, unknown>) : null;
         if (denied !== null) {
             toolResult = denied;
+        } else if (reused !== undefined) {
+            toolResult = reused;
         } else if (tc.name === CHAT_DELEGATE_TOOL_NAME) {
             // 서브에이전트 위임 — 부모 채팅 활성 도구 서브셋으로 depth=1 tool-loop.
             deps.mcpToolStartCallback?.({ toolName: tc.name });
@@ -368,6 +384,7 @@ export async function runToolCallBatch(params: {
                     ...(req.userLanguagePreference ? { userLanguage: req.userLanguagePreference } : {}),
                     ...(req.abortSignal ? { signal: req.abortSignal } : {}),
                     attachments: req.attachments,
+                    ...(req.clientRequestId ? { requestId: req.clientRequestId } : {}),
                 });
             // 위임한 백그라운드 작업을 ctx 에 남긴다 — REST 응답의 agent_tasks 로 나가 클라이언트가 지켜본다.
             recordDelegatedTask(ctx, tc.name, tc.args as Record<string, unknown>, toolResult);
@@ -381,6 +398,7 @@ export async function runToolCallBatch(params: {
             toolResult = parallelReadOnlyResults.get(tc.id)
                 ?? await runTool(tc);
         }
+        if (ledgerEntry) ledgerEntry.result = toolResult;
         if (denied === null && bringsExternalContent(tc.name, tc.args as Record<string, unknown>)) state.tainted = true;
         if (denied === null && tc.name === INSTALL_TOOL_NAME) state.installPlaces.add(installPlaceOf(tc));
         // 오픈디자인 HTML 산출물 캡처 — 저장 성공한 자체완결 HTML 만, 마지막 것 유지.

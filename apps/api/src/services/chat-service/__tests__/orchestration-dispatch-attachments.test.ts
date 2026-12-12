@@ -21,9 +21,10 @@ jest.mock('../../agent-task/task-inputs', () => ({
     resolveDefaultMaxTurns: (...args: unknown[]) => resolveDefaultMaxTurns(...args),
 }));
 const claimDelegatedTaskDurable = jest.fn();
+const releaseDelegatedTask = jest.fn();
 jest.mock('../../agent-task/create-idempotency', () => ({
     claimDelegatedTaskDurable: (...args: unknown[]) => claimDelegatedTaskDurable(...args),
-    releaseDelegatedTask: jest.fn(),
+    releaseDelegatedTask: (...args: unknown[]) => releaseDelegatedTask(...args),
 }));
 
 import { runOrchestrationTool, buildDelegateAgentTaskTool } from '../orchestration-dispatch';
@@ -80,6 +81,33 @@ describe('runOrchestrationTool(delegate_agent_task) — 이번 턴 첨부 전달
         await runOrchestrationTool({ name: 'delegate_agent_task', args: { goal: 'g', max_turns: 3 }, userCtx, attachments: scan });
         expect(createAgentTask.mock.calls[0][0].maxTurns).toBe(3);
         expect(resolveDefaultMaxTurns).not.toHaveBeenCalled();
+    });
+});
+
+/**
+ * 하네스 C1 — 같은 이름에 내용만 바꾼 첨부를 같은 문장으로 다시 위임하면 첫 작업이 돌아왔다.
+ * 중복 판정에 이번 턴 첨부(내용 지문)와 채팅 요청 id 를 넘겨, 바뀐 첨부·새 요청은 새 작업이 되게 한다.
+ */
+describe('runOrchestrationTool(delegate_agent_task) — 중복 판정 범위', () => {
+    const attachments: ChatTurnAttachments = { files: [{ name: 'sample-audit.csv', type: 'text/csv', content: 'id,code\n1,LEAF42' }] };
+
+    it('중복 판정에 이번 턴 첨부와 채팅 요청 id 를 넘긴다', async () => {
+        await runOrchestrationTool({ name: 'delegate_agent_task', args: { goal: '값 읽기' }, userCtx, attachments, requestId: 'req-abcdef-0001' });
+        expect(claimDelegatedTaskDurable).toHaveBeenCalledWith(expect.objectContaining({
+            goal: '값 읽기',
+            attachments: { files: attachments.files, images: undefined },
+            requestId: 'req-abcdef-0001',
+        }));
+    });
+
+    it('위임이 실패하면 같은 범위로 풀어 다시 위임할 수 있게 한다', async () => {
+        createAgentTask.mockRejectedValueOnce(new Error('db down'));
+        const out = await runOrchestrationTool({ name: 'delegate_agent_task', args: { goal: '값 읽기' }, userCtx, attachments, requestId: 'req-abcdef-0001' });
+        expect(out).toMatch(/^Error:/);
+        expect(releaseDelegatedTask).toHaveBeenCalledWith('3', '값 읽기', expect.any(Number), {
+            attachments: { files: attachments.files, images: undefined },
+            requestId: 'req-abcdef-0001',
+        });
     });
 });
 

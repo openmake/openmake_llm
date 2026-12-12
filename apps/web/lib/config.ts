@@ -46,6 +46,9 @@ export const CLIENT_TIMING = {
   WS_TERMINAL_WAIT_MS: Math.max(envNum(process.env.NEXT_PUBLIC_WS_TERMINAL_WAIT_MS, 15_000), WS_LIVENESS_TIMEOUT_MS + 1_000),
   /** 채팅 소켓이 열리기 전에 보낸 메시지를 들고 연결을 기다리는 최대 시간(ms) — 넘기면 입력창에 되돌리고 끊김을 안내한다 */
   WS_SEND_WAIT_MS: envNum(process.env.NEXT_PUBLIC_WS_SEND_WAIT_MS, 15_000),
+  /** 새로고침 뒤 답변 이어받기 표식의 유효 시간(ms) — 서버가 끊긴 생성을 이어 가는 유예(WS_STREAM_DETACH_GRACE_MS, 기본 5분)와 맞춘다.
+   *  지나면 표식을 버리고 종전대로 새 대화로 연다 */
+  STREAM_RESUME_MARKER_MAX_AGE_MS: envNum(process.env.NEXT_PUBLIC_STREAM_RESUME_MARKER_MAX_AGE_MS, 5 * 60_000),
   /** 설치한 MCP 서버의 연결 상태 재조회 간격(ms) — 첫 실행은 패키지를 받느라 오래 걸린다 */
   INSTALL_POLL_MS: envNum(process.env.NEXT_PUBLIC_INSTALL_POLL_MS, 2_000),
   /** 위 재조회 최대 횟수 — 기본값이면 1분. 그 뒤로는 사용자가 다시 확인한다 */

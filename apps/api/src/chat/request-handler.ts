@@ -353,6 +353,8 @@ export class ChatRequestHandler {
             ...(turnSystemPromptPart ? { turnSystemPromptPart } : {}),
             ...(mediaFiles && mediaFiles.length > 0 ? { mediaFiles } : {}),
             ...(params.attachments ? { attachments: params.attachments } : {}),
+            // 채팅 요청 id(140) — 위임 도구의 중복 판정 범위(같은 요청의 재전송만 같은 작업, 하네스 C1)
+            ...(params.clientRequestId ? { clientRequestId: params.clientRequestId } : {}),
             modes,
             imageMode,
             artifactMode,

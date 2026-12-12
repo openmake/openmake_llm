@@ -349,7 +349,7 @@ export const AGENT_TASK_LIMITS = {
      *  검사(py_compile·node --check, 코드 미실행). 실패 시 오류 리포트를 주입해 1회 자가수정 유도.
      *  AGENT_TASK_VERIFY_DELIVERABLE=false 로 비활성(기본 on, 단 샌드박스 활성 시에만 동작). */
     VERIFY_DELIVERABLE_ENABLED: process.env.AGENT_TASK_VERIFY_DELIVERABLE !== 'false',
-    /** 산출물 검증 실패 시 자가수정 재시도 최대 횟수 — 초과하면 검증을 건너뛰고 완료(무한루프 방지). */
+    /** 산출물 검증 실패 시 수정 요청 최대 횟수 — 다 쓰면 마지막 제출의 검사 결과로 끝난다(하네스 A1, 종전: 검증을 건너뛰었다). */
     VERIFY_DELIVERABLE_MAX_RETRIES: parseInt(process.env.AGENT_TASK_VERIFY_DELIVERABLE_MAX_RETRIES || '1', 10),
     /** workspace 테스트 게이트(2026-09-06) — 완료 관문에서 workspace 에 **이미 있는** 테스트 러너
      *  (package.json scripts.test + node_modules · pytest 설정/tests 디렉토리)를 감지하면 1회 실행해
@@ -357,7 +357,7 @@ export const AGENT_TASK_LIMITS = {
      *  실행 grounding 이 self-critique 보다 값싸고 정확하다는 같은 원칙(deliverable-verify).
      *  AGENT_TASK_WORKSPACE_TEST_GATE=false 로 비활성. */
     WORKSPACE_TEST_GATE_ENABLED: process.env.AGENT_TASK_WORKSPACE_TEST_GATE !== 'false',
-    /** 테스트 실패 시 수정 턴 최대 횟수 — verifyRetries 카운터를 deliverable 검증과 공유한다. */
+    /** 테스트 실패 시 수정 요청 최대 횟수 — 산출물 검증과 따로 센다(하네스 A1). 다 쓰면 마지막 제출의 검사 결과로 끝난다. */
     WORKSPACE_TEST_MAX_RETRIES: parseInt(process.env.AGENT_TASK_WORKSPACE_TEST_MAX_RETRIES || '2', 10),
     /** fork 작업 공간 복원(agent-task/fork-workspace) — 턴 체크포인트마다 작업 공간을 git ref 로 남기고, 갈라져 나온 작업이
      *  그 시점 파일로 시작한다. 코드 diff 기준점(TASK_SANDBOX code diff)이 켜진 docker 샌드박스에서만 동작한다.

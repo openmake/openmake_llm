@@ -2,7 +2,7 @@
  * 실행 시작 claim(2026-10-09 점검 ①) — pending/failed/cancelled 에서만 queued 로 원자 전이. 0행이면 다른 요청이 먼저 잡은 것.
  */
 import type { Pool } from 'pg';
-import { AgentTaskRunRepository, recoverableRestartCondition } from '../agent-task-run-repository';
+import { AgentTaskRunRepository, nothingExecutedSql, recoverableRestartCondition } from '../agent-task-run-repository';
 
 function fakePool(results: Array<{ rows: unknown[]; rowCount?: number }>) {
     const calls: Array<{ sql: string; params: unknown[] }> = [];
@@ -223,5 +223,31 @@ describe('recoverableRestartCondition', () => {
         const sql = recoverableRestartCondition('$4', true);
         expect(sql).not.toContain("'local'");
         expect(sql).toContain("error = 'server restarted'");
+    });
+    it('(R1) 체크포인트가 없어도 아무것도 실행하지 않은 행은 복구가 처음부터 다시 실행하므로 보류한다', () => {
+        const sql = recoverableRestartCondition('$4', true);
+        expect(sql).toContain(nothingExecutedSql('agent_tasks.id', 'agent_tasks.in_flight_tool_call_id'));
+        expect(sql).toMatch(/> 0 ELSE FALSE END\s+OR \(/);
+    });
+});
+
+// 하네스 R1 — 체크포인트 없이 끊긴 작업을 처음부터 다시 실행해도 되는가
+describe('nothingExecutedSql · hasExecutionTrace', () => {
+    it('도구 결과 스텝·실행 중 표식·끝나지 않은 영수증을 모두 본다', () => {
+        const sql = nothingExecutedSql('t.id', 't.in_flight_tool_call_id');
+        expect(sql).toContain('t.in_flight_tool_call_id IS NULL');
+        expect(sql).toContain('FROM agent_task_steps s WHERE s.task_id = t.id');
+        expect(sql).toContain("s.tool_call_id IS NOT NULL OR s.step_type = 'tool_result'");
+        // 끝난 영수증도 흔적이다 — 영수증을 닫은 뒤 도구 결과 스텝을 쓰기 전에 죽을 수 있다
+        expect(sql).toContain('FROM agent_task_tool_receipts r WHERE r.task_id = t.id))');
+    });
+    it('깨끗하면 false, 흔적이 있거나 행이 없으면 true(다시 실행하지 않는 쪽)', async () => {
+        const clean = fakePool([{ rows: [{ clean: true }], rowCount: 1 }]);
+        await expect(new AgentTaskRunRepository(clean.pool).hasExecutionTrace('t1')).resolves.toBe(false);
+        expect(clean.calls[0].params).toEqual(['t1']);
+        const dirty = fakePool([{ rows: [{ clean: false }], rowCount: 1 }]);
+        await expect(new AgentTaskRunRepository(dirty.pool).hasExecutionTrace('t1')).resolves.toBe(true);
+        const none = fakePool([{ rows: [], rowCount: 0 }]);
+        await expect(new AgentTaskRunRepository(none.pool).hasExecutionTrace('t1')).resolves.toBe(true);
     });
 });

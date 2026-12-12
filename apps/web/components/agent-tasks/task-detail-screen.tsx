@@ -20,6 +20,7 @@ import { ChevronRight, Clock, Download, Eye, FileCode, FileImage, FileText, GitB
 import type { ApiSuccess } from "@openmake/shared-types";
 import { BrowserTakeover } from "@/components/agent-tasks/browser-takeover";
 import { IsolationBadge } from "@/components/agent-tasks/isolation-badge";
+import { VerificationBadge } from "@/components/agent-tasks/verification-badge";
 import { LiveView } from "@/components/agent-tasks/live-view";
 import { PlanEditor } from "@/components/agent-tasks/plan-editor";
 import { SharePanel } from "@/components/agent-tasks/share-panel";
@@ -295,6 +296,7 @@ export function AgentTaskDetailScreen({ taskId }: { taskId: string }) {
               {task.status === "running" ? <LoaderCircle className="h-3 w-3 animate-spin" aria-hidden /> : <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-current" />}
               {t("page.statusTurn", { status: pillLabel, turn: task.current_turn ?? 0 })}
             </span>
+            {terminal && <VerificationBadge status={task.verification_status} />}
             <span className="min-w-0 break-words">{meta.join(" · ")}</span>
             <IsolationBadge label={isolationLabel(task.isolation)} className="mt-0" />
           </div>

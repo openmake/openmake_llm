@@ -1155,6 +1155,16 @@
       "disabled": "Not isolated · turned off in server settings, working directly in the folder",
       "unavailable": "Isolation failed · worked directly in the folder"
     },
+    "verification": {
+      "passed": "Verified",
+      "passedHint": "Passed the checks that actually ran (output checks, tests, goal review)",
+      "notRun": "Not verified",
+      "notRunHint": "There was nothing to verify, so it finished without a check",
+      "inconclusive": "Inconclusive",
+      "inconclusiveHint": "A check was attempted but could not reach a verdict (for example, a reviewer model error). Please review the result yourself",
+      "failed": "Verification failed",
+      "failedHint": "Did not pass verification"
+    },
     "errorReason": {
       "label": "Failure reason:",
       "goal_incomplete": "Goal not met",
@@ -2059,6 +2069,7 @@
       "planCoverage": "Plan Attribution Coverage",
       "ofSteps": "{attributed} of {total} steps",
       "unrecorded": "unrecorded",
+      "verification": "Verification (finished tasks)",
       "th": {
         "path": "Completion Path",
         "verdict": "Verdict",

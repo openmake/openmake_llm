@@ -4,7 +4,7 @@
 const addAgentTaskStep = jest.fn();
 jest.mock('../../../data/models/unified-database', () => ({ getUnifiedDatabase: () => ({ addAgentTaskStep }) }));
 
-import { persistVerifySkippedStep, verifySkippedMessage } from '../task-steps';
+import { persistVerifySkippedStep, verifySkippedMessage, verifyExhaustedMessage } from '../task-steps';
 
 beforeEach(() => { addAgentTaskStep.mockReset(); });
 
@@ -33,5 +33,14 @@ describe('persistVerifySkippedStep', () => {
 describe('verifySkippedMessage', () => {
     it('미검증 완료임을 밝힌다', () => {
         expect(verifySkippedMessage(['deliverable'])).toContain('미검증 완료');
+    });
+});
+
+describe('verifyExhaustedMessage (하네스 A1)', () => {
+    it('검사를 건너뛴 것이 아니라 마지막 제출을 다시 검사해 실패했음을 밝힌다', () => {
+        const m = verifyExhaustedMessage(['workspace_tests']);
+        expect(m.startsWith('검증 실패:')).toBe(true);
+        expect(m).toContain('workspace_tests');
+        expect(m).not.toContain('미검증 완료');
     });
 });
