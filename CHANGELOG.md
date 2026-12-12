@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.173.10](https://github.com/openmake/openmake_llm/compare/v1.173.9...v1.173.10) (2026-12-12)
+
+
+### 🐛 버그 수정
+
+* **api:** 오류로 끊긴 답을 저장할 때 아티팩트 태그 원문을 걷어 낸다 ([5cab1ac](https://github.com/openmake/openmake_llm/commit/5cab1acc4d41782aadebe8fb82c33a1ea248e407))
+* **web:** 다시 연 대화에 남은 아티팩트 태그 원문을 "저장 안 됨" 카드로 그린다 ([1aecbde](https://github.com/openmake/openmake_llm/commit/1aecbdefbed02bd7341588c52d1c6d603dbac74c))
+
 ## [1.173.9](https://github.com/openmake/openmake_llm/compare/v1.173.8...v1.173.9) (2026-12-12)
 
 
