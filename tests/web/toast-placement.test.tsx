@@ -82,6 +82,15 @@ test('좁은 화면 — 탭바 위, 아래 붙은 입력창이 있으면 그 위
   assert.equal(toastPlacement({ viewportWidth: 390, viewportHeight: 844, main, clearances: [box(844, 844), tabBar] }).bottom, 844 - 791 + TOAST_CLEARANCE_GAP_PX);
 });
 
+test('비교 화면 — 아래 붙은 입력 막대 위로(실측: 1440 막대 797~900, 390 막대 686~792 · 탭바 791~844)', () => {
+  // 예전엔 표시가 없어 1440 은 아래 22px(토스트 726~878)로 입력란을, 390 은 탭바 위(611~779)로 전송 단추까지 덮었다
+  assert.equal(toastPlacement({ viewportWidth: 1440, viewportHeight: 900, main: box(0, 900, 264, 1440), clearances: [box(797, 900, 264, 1440)] }).bottom, 900 - 797 + TOAST_CLEARANCE_GAP_PX);
+  assert.equal(
+    toastPlacement({ viewportWidth: 390, viewportHeight: 844, main: box(0, 844), clearances: [box(791, 844), box(686, 792)] }).bottom,
+    844 - 686 + TOAST_CLEARANCE_GAP_PX,
+  );
+});
+
 test('globals.css — 줄은 가운데, 카드는 내용 폭 · 어떤 층(@layer)에도 넣지 않아 Astryx 규칙을 이긴다', () => {
   const css = readFileSync(join(process.cwd(), 'apps/web/app/globals.css'), 'utf8');
   const rule = (selector: string) => {
@@ -98,13 +107,15 @@ test('globals.css — 줄은 가운데, 카드는 내용 폭 · 어떤 층(@laye
   assert.match(rule('.astryx-toast'), /width:\s*fit-content/);
 });
 
-test('표시 — 레이아웃의 본문 열 · 모바일 탭바 · 채팅 입력창 감싸개(상자 없는 contents)', () => {
+test('표시 — 레이아웃의 본문 열 · 모바일 탭바 · 채팅 입력창 감싸개(상자 없는 contents) · 비교 화면 입력 막대', () => {
   const src = (p: string) => readFileSync(join(process.cwd(), 'apps/web', p), 'utf8');
   assert.match(src('app/(workspace)/layout.tsx'), /<main data-workspace-main /);
   assert.match(src('components/mobile-sidebar.tsx'), /<nav data-toast-clearance /);
   assert.match(src('components/chat/chat-stage.tsx'), /<div key="composer" data-toast-clearance className="contents">\s*<Composer \/>/);
   // 입력창 머리의 컨텍스트 줄 — 비어 있으면 그리지 않으므로 감싸개가 늘 있고 자식이 생겼다 사라진다
   assert.match(src('components/chat/chat-stage.tsx'), /<div key="context" data-toast-clearance className="contents">\s*<ActiveContext \/>/);
+  // 비교 화면의 아래 붙은 입력 막대(입력창 카드를 감싼 상자) — 상자가 있는 요소라 그 사각형을 그대로 잰다
+  assert.match(src('components/chat/compare-view.tsx'), /<div data-toast-clearance className="shrink-0 border-t[^"]*">\s*<div className="mx-auto w-full max-w-3xl[^"]*">\s*<textarea/);
 });
 
 function rectOf(el: Element, r: ToastBox) {

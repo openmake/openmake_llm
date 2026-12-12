@@ -234,13 +234,14 @@ function UserMessage({ content, images }: { content: string; images?: string[] }
   const shown = bubbleImages(images);
   return (
     <div className="flex justify-end">
-      <div className="flex max-w-[80%] flex-col items-end gap-1.5">
+      {/* 말풍선 최대 폭 — 시안 .x-u .bub: min(78%, 560px), 모바일 틀(.x-app.m — 앱은 하단 탭이 나오는 lg 아래) 86% */}
+      <div className="flex max-w-[min(78%,560px)] flex-col items-end gap-1.5 max-lg:max-w-[86%]">
         {shown.length > 0 && <UserMessageImages images={shown} />}
         {(content.trim().length > 0 || shown.length === 0) && (
           <div
             data-testid="user-bubble"
             // 시안 .x-u .bub — 답 본문과 같은 15.5px · 행간 1.65, 오른쪽 아래 꼬리 모서리(20 20 6 20)
-            className="max-w-full whitespace-pre-wrap break-words rounded-[20px_20px_6px_20px] bg-surface-2 px-4 py-2.5 text-[length:var(--text-prose-size)] leading-[1.65] text-fg [[data-theme=dark]_&]:bg-surface-3"
+            className="max-w-full whitespace-pre-wrap break-words rounded-[20px_20px_6px_20px] bg-surface-2 px-4 py-2.5 text-[length:var(--text-prose-size)] leading-[1.65] tracking-[-0.003em] text-fg [[data-theme=dark]_&]:bg-surface-3"
           >
             {content}
           </div>
@@ -950,7 +951,8 @@ export function MessageList() {
   if (chatHistory.length === 0) return <EmptyHero />;
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-6 px-4 py-6" aria-busy={isGenerating}>
+    // 읽기 폭 — 시안 본문 680(스레드 760 − 좌우 40) + 좌우 16. 입력창(760)이 본문보다 양쪽 40 씩 넓다(시안과 같은 비례)
+    <div className="mx-auto w-full max-w-[44.5rem] space-y-6 px-4 py-6" aria-busy={isGenerating}>
       <StreamStatusAnnouncer />
       {chatHistory.map((m, i) => {
         if (m.role === "user") return <UserMessage key={i} content={m.content} images={m.images} />;
@@ -1021,8 +1023,13 @@ export function MessageList() {
                   ) : (
                     <AssistantContent content={m.content} streaming={m.streaming} sources={m.sources} />
                   )}
+                  {/* 흐르는 중 표시 — 시안 .x-tail: 8px 점, 로고 파랑 → 초록, 1.2초 숨 쉬기(작아지며 옅어짐) */}
                   {m.streaming && !m.agentTask && (
-                    <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse bg-accent align-text-bottom" />
+                    <span
+                      aria-hidden
+                      data-stream-tail
+                      className="ml-1 inline-block h-2 w-2 rounded-full bg-[linear-gradient(135deg,var(--mk-blue-a),var(--mk-green-a))] align-[1px] animate-[stream-tail-breathe_1.2s_ease-in-out_infinite]"
+                    />
                   )}
                 </div>
               )}

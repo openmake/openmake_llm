@@ -178,13 +178,33 @@ test('공유 문서 렌더러 — 링크는 라벨만, 이미지·raw HTML 은 �
 test('저장된 세션이 없으면 공유 버튼은 비활성이고 서버를 부르지 않는다', async () => {
   const s = setup();
   try {
-    useAppStore.setState({ currentSessionId: null });
+    // 첫 답을 받는 중 — 메시지는 있고 세션 id 는 아직 없다
+    useAppStore.setState({ currentSessionId: null, chatHistory: [{ role: 'user', content: '질문' }] as never });
     await s.render(<ConversationShareButton />);
     await s.flush();
     const btn = document.querySelector('button') as HTMLButtonElement;
     assert.equal(btn.disabled, true);
     assert.equal(s.calls.length, 0);
   } finally {
+    useAppStore.setState({ chatHistory: [] });
+    await s.cleanup();
+  }
+});
+
+test('빈 화면(세션 · 메시지 없음)에서는 공유 버튼을 그리지 않는다 — 시안 빈 화면 머리줄에는 "모델 비교"만', async () => {
+  const s = setup();
+  try {
+    useAppStore.setState({ currentSessionId: null, chatHistory: [] });
+    await s.render(<ConversationShareButton />);
+    await s.flush();
+    assert.ok(document.querySelector('button') === null, '꺼진 공유 단추가 남지 않는다');
+    assert.equal(s.calls.length, 0);
+    // 대화를 열면(세션 있음) 다시 보인다
+    await act(async () => { useAppStore.setState({ currentSessionId: 's1', chatHistory: [{ role: 'user', content: '질문' }] as never }); });
+    const btn = document.querySelector('button') as HTMLButtonElement | null;
+    assert.ok(btn && !btn.disabled, '세션이 있으면 켜진 공유 단추');
+  } finally {
+    useAppStore.setState({ currentSessionId: null, chatHistory: [] });
     await s.cleanup();
   }
 });
