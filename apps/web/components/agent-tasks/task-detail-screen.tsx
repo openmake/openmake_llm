@@ -25,7 +25,7 @@ import { PlanEditor } from "@/components/agent-tasks/plan-editor";
 import { SharePanel } from "@/components/agent-tasks/share-panel";
 import { SubagentPanel, type SubagentTraceView } from "@/components/agent-tasks/subagent-panel";
 import { SteeringInput } from "@/components/chat/steering-input";
-import { Button, PageBody } from "@/components/ui/primitives";
+import { Button, PageFrame, PageHeader } from "@/components/ui/primitives";
 import { onAgentTaskChange } from "@/lib/agent-task-change";
 import { failureNextKey } from "@/lib/agent-task-failure";
 import { isolationLabel } from "@/lib/agent-task-isolation";
@@ -221,22 +221,22 @@ export function AgentTaskDetailScreen({ taskId }: { taskId: string }) {
 
   if (loading && !detail) {
     return (
-      <PageBody>
+      <PageFrame width="wide">
         <div className="flex items-center justify-center gap-2 py-24 text-sm text-muted">
           <LoaderCircle className="h-4 w-4 animate-spin" />
           {t("loading")}
         </div>
-      </PageBody>
+      </PageFrame>
     );
   }
   if (!detail) {
     return (
-      <PageBody>
+      <PageFrame width="wide">
         <div className="grid place-items-center gap-3 py-24 text-center">
           <p className="text-sm text-danger" role="alert">{t("detailLoadError")}</p>
           <Link href="/agent-tasks" className="inline-flex min-h-9 items-center text-sm text-accent hover:underline">{t("page.backToList")}</Link>
         </div>
-      </PageBody>
+      </PageFrame>
     );
   }
 
@@ -268,9 +268,11 @@ export function AgentTaskDetailScreen({ taskId }: { taskId: string }) {
   const enc = encodeURIComponent(taskId);
 
   return (
-    <PageBody>
-      {/* 머리 — 이동 경로 · 제목 · 상태 한 줄 · 동작 */}
-      <nav aria-label={t("page.breadcrumb")} className="mb-2 flex min-w-0 items-center gap-1.5 text-sm text-muted">
+    // 쪽 틀(시안 v2 .x-page — 에이전트 작업은 안쪽 최대 1120)
+    <PageFrame width="wide">
+      {/* 머리 — 이동 경로 · 제목 · 상태 한 줄 · 동작.
+          경로 링크는 누르는 높이 32 를 지키고, 글자 줄(20)이 틀의 위 여백 끝에 오도록 위로 6 당긴다 — 시안 .x-crumb(아래 10) */}
+      <nav aria-label={t("page.breadcrumb")} className="-mt-1.5 mb-1 flex min-w-0 items-center gap-1.5 text-sm text-muted">
         <Link href="/agent-tasks" className="inline-flex min-h-8 shrink-0 items-center gap-1.5 hover:text-fg">
           <Sparkles className="h-3.5 w-3.5" aria-hidden />
           {t("page.title")}
@@ -278,10 +280,10 @@ export function AgentTaskDetailScreen({ taskId }: { taskId: string }) {
         <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden />
         <span aria-current="page" className="truncate font-medium text-fg">{title}</span>
       </nav>
-      <header className="mb-4 flex flex-wrap items-end gap-x-4 gap-y-3">
-        <div className="min-w-0 flex-1">
-          <h1 className="break-words text-[22px] font-semibold leading-tight tracking-[-0.03em] text-fg sm:text-[26px]">{title}</h1>
-          <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm text-muted">
+      <PageHeader
+        title={title}
+        description={
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
             <span className={cn("inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium", TONE_PILL[tone])} data-testid="task-status-pill">
               {task.status === "running" ? <LoaderCircle className="h-3 w-3 animate-spin" aria-hidden /> : <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-current" />}
               {t("page.statusTurn", { status: pillLabel, turn: task.current_turn ?? 0 })}
@@ -289,8 +291,8 @@ export function AgentTaskDetailScreen({ taskId }: { taskId: string }) {
             <span className="min-w-0 break-words">{meta.join(" · ")}</span>
             <IsolationBadge label={isolationLabel(task.isolation)} className="mt-0" />
           </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5">
+        }
+        actions={<>
           {terminal && (
             <Button size="sm" variant="outline" onClick={() => setPreviewOpen(true)} title={t("previewTitle")}>
               <Eye className="h-3.5 w-3.5" aria-hidden />
@@ -333,8 +335,8 @@ export function AgentTaskDetailScreen({ taskId }: { taskId: string }) {
             }}>
             <Trash2 className="h-3.5 w-3.5" />
           </Button>
-        </div>
-      </header>
+        </>}
+      />
 
       {/* 진행 한 줄 — 진행률 · 턴 · 경과. 막대는 실행 중일 때만 은은하게 움직인다. */}
       <section aria-label={t("progressLabel")} className="mb-5 rounded-xl border border-border bg-surface px-4 py-3.5 shadow-1 sm:px-[18px]">
@@ -497,7 +499,7 @@ export function AgentTaskDetailScreen({ taskId }: { taskId: string }) {
       </div>
 
       {previewOpen && <PreviewDialog taskId={taskId} onClose={() => setPreviewOpen(false)} />}
-    </PageBody>
+    </PageFrame>
   );
 }
 

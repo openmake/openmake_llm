@@ -5,16 +5,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Button } from "@astryxdesign/core/Button";
-import { Heading } from "@astryxdesign/core/Heading";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Selector } from "@astryxdesign/core/Selector";
-import { Text } from "@astryxdesign/core/Text";
 import { VStack } from "@astryxdesign/core/VStack";
 import { Tab, TabList } from "@astryxdesign/core/TabList";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { useEnabledWebAddons } from "@/addons/registry";
 import { InstallDialog } from "@/components/install/install-dialog";
-import { PageBody } from "@/components/ui/primitives";
+import { PageFrame, PageHeader } from "@/components/ui/primitives";
 import {
   extensionWorkspacePath,
   type ExtensionSource,
@@ -71,15 +69,13 @@ export function ExtensionsWorkspace({
 
   return (
     <>
-      <PageBody>
-        {/* 머리 — 스크롤 영역 안에서 함께 움직인다(시안 .x-ph1) */}
-        <HStack gap={3} vAlign="end" wrap="wrap" className="mb-5">
-          <VStack gap={1} className="min-w-0 flex-1">
-            <Heading level={1} className="font-display text-[26px] leading-tight tracking-[-0.03em]">{t("title")}</Heading>
-            <Text color="secondary" size="sm">{t("description")}</Text>
-          </VStack>
-          {user && <Button variant="primary" label={installText("installButton")} onClick={() => setInstall({})} />}
-        </HStack>
+      {/* 쪽 틀(시안 v2 .x-page — 확장은 안쪽 최대 1040). 머리는 스크롤 영역 안에서 함께 움직인다(.x-ph1) */}
+      <PageFrame width="catalog">
+        <PageHeader
+          title={t("title")}
+          description={t("description")}
+          actions={user && <Button variant="primary" label={installText("installButton")} onClick={() => setInstall({})} />}
+        />
         {!authResolved ? <p role="status" className="text-sm text-muted">{t("loading")}</p> : !user ? (
           <Link className="text-sm text-accent underline" href={loginHref(extensionWorkspacePath({ view, type, source, item, edit }))}>
             {t("signIn")}
@@ -146,7 +142,7 @@ export function ExtensionsWorkspace({
             )) : <p role="status" className="text-sm text-muted">{t("unavailable")}</p>}
           </VStack>
         )}
-      </PageBody>
+      </PageFrame>
       <InstallDialog open={install !== null} target={install?.target} onClose={() => setInstall(null)} onApplied={refresh} />
     </>
   );
