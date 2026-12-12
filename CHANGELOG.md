@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.173.3](https://github.com/openmake/openmake_llm/compare/v1.173.2...v1.173.3) (2026-12-12)
+
+
+### 🐛 버그 수정
+
+* **web:** 320 에서 관리자 쪽이 가로로 밀리지 않게 표 카드를 기준 조상으로 둔다 ([962f683](https://github.com/openmake/openmake_llm/commit/962f683c443a23da90972a9b6f8c5dae325cc768))
+* **web:** 개발자 허브(문서·API 접근·데스크톱 앱)를 같은 쪽 틀(1120)로 ([aeb0773](https://github.com/openmake/openmake_llm/commit/aeb0773fc597251bd13769d53866e962027a38bf))
+* **web:** 관리자 숫자 카드를 모바일에서도 두 열로 둔다 ([06920b8](https://github.com/openmake/openmake_llm/commit/06920b8e1e5ddda9a3e291bcc20bbf869801832e))
+* **web:** 관리자 일별 차트를 늘 14칸으로 그린다 — 빈 날은 막대 없는 칸 ([3954983](https://github.com/openmake/openmake_llm/commit/395498387e0a9e83173f21849f9dc47507b71a99))
+* **web:** 모바일 하단 탭의 포커스 표시를 칸 안쪽에 그린다 ([5d49630](https://github.com/openmake/openmake_llm/commit/5d4963074d50b3a194334528b029355d245a575a))
+* **web:** 설정 모바일 — 탭은 가로 세그먼트, 짧은 컨트롤은 라벨 오른쪽 한 줄 ([1ae74af](https://github.com/openmake/openmake_llm/commit/1ae74af209d7dadaa0d42fc87a1128c3e6ce52f7))
+* **web:** 설치(960)·조직 확장 배포(1120)를 쪽 틀로 ([79ef6f3](https://github.com/openmake/openmake_llm/commit/79ef6f3731d778027d87caf492702e23267ccc18))
+* **web:** 아티팩트·승인 대기·사용량·커스텀 에이전트를 쪽 틀(1120)로 ([f59cb77](https://github.com/openmake/openmake_llm/commit/f59cb77977d416b1ee8b11a12591565cd2f3dc69))
+* **web:** 지식 목록(add-on)이 Base 쪽 틀(1120)을 쓴다 ([bc2ec8d](https://github.com/openmake/openmake_llm/commit/bc2ec8db06890244ea840c989ca1a502d83658a4))
+* **web:** 진행 중 · 중지 · 오류 상태와 토스트를 시안 v2 에 맞춘다 ([37ac0ec](https://github.com/openmake/openmake_llm/commit/37ac0ecf7a5c5b1cca158e838429ef4e88403211))
+* **web:** 흐르는 답에서 머리만 온 표 줄을 원문으로 보이지 않게 감춘다 ([14a039b](https://github.com/openmake/openmake_llm/commit/14a039bf36d9891783fc3ac9a73e3743d0119ca7))
+
 ## [1.173.2](https://github.com/openmake/openmake_llm/compare/v1.173.1...v1.173.2) (2026-12-12)
 
 
