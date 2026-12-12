@@ -577,6 +577,7 @@ h4 {
   font-size: var(--text-prose-size);
   line-height: var(--text-prose-leading);
   color: var(--fg);
+  letter-spacing: -0.003em; /* 시안 .x-app 자간 */
 }
 .prose-chat > :first-child {
   margin-top: 0;
@@ -584,8 +585,9 @@ h4 {
 .prose-chat > :last-child {
   margin-bottom: 0;
 }
+/* 단락 간격 12px — 시안 .x-prose > * + * (이웃 블록 사이 12px) */
 .prose-chat p {
-  margin: 0.7em 0;
+  margin: 0.75rem 0;
 }
 /* 마크다운 단락은 글자 크기 · 행간 · 굵기를 부모(답 본문 · 목록 항목 · 인용)에서 받는다 — 시안 .x-prose(15.5/1.75, 다크 300).
    Astryx reset(@layer reset 의 `:where(p)`)이 단락에만 본문 크기(데스크톱 14/20 · 터치 16/24, 다크에서도 굵기 400)를
@@ -647,7 +649,7 @@ h4 {
   margin: 0.3em 0;
 }
 .prose-chat strong {
-  font-weight: 700;
+  font-weight: 600; /* 시안 .x-prose strong */
   color: var(--fg);
 }
 .prose-chat em {
