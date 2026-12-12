@@ -48,7 +48,8 @@ export const discussionAddon: WebAddon = {
     Icon: MessagesSquare,
     labelKey: "toggle.discussion",
     descriptionKey: "modeHint.debate",
-    toggleOrder: 10,
+    // 딥 리서치(40) 다음 — 시안 v2 모드 메뉴의 "이 대화를 가로채는 모드" 순서(딥 리서치 → 토론), Base 토글(생각 20 · 에이전트 50) 사이
+    toggleOrder: 45,
     analyticsName: "discussion",
     toProgress: (p): DiscussionProgressInfo => ({
       phase: typeof p.phase === "string" ? p.phase : undefined,

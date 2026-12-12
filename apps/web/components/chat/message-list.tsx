@@ -327,8 +327,9 @@ function PendingAnswer() {
   return (
     <div data-testid="answer-pending" className="min-w-0">
       <AnswerHead live calls={turnToolCalls} contentStarted={false} />
+      {/* 메타만 담는 줄 — 모바일 틀에선 메타를 숨기므로 줄째 숨긴다(빈 줄을 남기지 않게) */}
       {servedModel && (
-        <div className="flex min-h-7 min-w-0 items-center">
+        <div className="flex min-h-7 min-w-0 items-center max-lg:hidden">
           <AnswerMeta model={servedModel} />
         </div>
       )}
@@ -336,12 +337,15 @@ function PendingAnswer() {
   );
 }
 
-/** 답 아래 메타 — 실제로 답한 모델 · 이번 브라우저에서 잰 시간(기록에서 연 답은 시간이 없다). 동작 줄 오른쪽에 붙는다 */
+/**
+ * 답 아래 메타 — 실제로 답한 모델 · 이번 브라우저에서 잰 시간(기록에서 연 답은 시간이 없다). 동작 줄 오른쪽에 붙는다.
+ * 모바일 틀(하단 탭이 나오는 lg 아래)에선 숨긴다 — 시안 v2 모바일 동작 줄은 단추만.
+ */
 function AnswerMeta({ model, elapsedMs }: { model?: string; elapsedMs?: number }) {
   const t = useTranslations("chat.activity");
   if (!model && elapsedMs === undefined) return null;
   return (
-    <span data-testid="answer-meta" className="ml-auto flex min-w-0 items-center gap-1 pl-2 text-xs text-muted">
+    <span data-testid="answer-meta" className="ml-auto flex min-w-0 items-center gap-1 pl-2 text-xs text-muted max-lg:hidden">
       {model && <ServedModelBadge model={model} appearance="plain" />}
       {model && elapsedMs !== undefined && <span aria-hidden>·</span>}
       {elapsedMs !== undefined && (
@@ -1046,9 +1050,10 @@ export function MessageList() {
                 />
               )}
               {/* 동작(왼쪽) · 실제로 답한 모델과 시간(오른쪽) — 모델은 흐르는 중에도 바로 보이고 폴백이면 바뀐다(위 폴백 고지가 "왜" 를 설명).
-                  끊긴 답은 다시 시도가 안내 안에 있어 재생성 단추를 빼고, 시간은 끝까지 받은 답에만 둔다. */}
+                  끊긴 답은 다시 시도가 안내 안에 있어 재생성 단추를 빼고, 시간은 끝까지 받은 답에만 둔다.
+                  동작 없이 메타만 있는 줄(흐르는 중 · 내용 없이 끊긴 답)은 모바일 틀에서 줄째 숨긴다 — 메타가 숨어 빈 줄만 남지 않게. */}
               {(showActions || showMeta) && (
-                <div className="mt-1.5 flex min-h-7 min-w-0 items-center gap-1">
+                <div className={cn("mt-1.5 flex min-h-7 min-w-0 items-center gap-1", !showActions && "max-lg:hidden")}>
                   {showActions && (
                     <>
                       {m.sources && m.sources.length > 0 && <SourcesButton sources={m.sources} />}
