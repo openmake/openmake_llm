@@ -49,7 +49,8 @@ export function EmptyHero() {
 
   return (
     <>
-      <div className="relative isolate order-first mx-auto flex w-full max-w-3xl shrink-0 flex-col items-center justify-center px-4 pb-6 pt-10 text-center max-md:flex-1 md:pb-8">
+      {/* 빈 화면 기둥 폭 — 시안 .x-hero-in 760(+ 좌우 16). 인사 · 입력창 · 빠른 시작 · 이어서 하기가 같은 양끝에 선다 */}
+      <div className="relative isolate order-first mx-auto flex w-full max-w-[49.5rem] shrink-0 flex-col items-center justify-center px-4 pb-6 pt-10 text-center max-md:flex-1 md:pb-8">
         {/* 오로라 — 정지 상태(움직임 없음). 색은 토큰(--aurora-*)이 있으면 그것, 없으면 강조색을 옅게 */}
         <div aria-hidden className="pointer-events-none absolute left-1/2 top-1/2 -z-10 h-[20rem] w-[min(55rem,100vw)] -translate-x-1/2 -translate-y-1/2 opacity-95 blur-[36px]">
           <span className="absolute left-[12%] top-[18%] h-[62%] w-[46%] rounded-full bg-[radial-gradient(closest-side,var(--aurora-1,color-mix(in_srgb,var(--accent)_20%,transparent)),transparent)]" />
@@ -82,7 +83,7 @@ export function EmptyHero() {
 
       <div
         data-testid="quick-starts"
-        className="mx-auto flex w-full max-w-3xl shrink-0 gap-2 overflow-x-auto px-4 pb-2.5 [scrollbar-width:none] md:order-1 md:grid md:grid-cols-4 md:gap-2.5 md:overflow-visible md:pb-0 md:pt-4"
+        className="mx-auto flex w-full max-w-[49.5rem] shrink-0 gap-2 overflow-x-auto px-4 pb-2.5 [scrollbar-width:none] md:order-1 md:grid md:grid-cols-4 md:gap-2.5 md:overflow-visible md:pb-0 md:pt-4"
       >
         {QUICK_STARTS.map((q) => (
           <button
@@ -112,9 +113,10 @@ export function CompareEntry() {
     <Link
       href="/compare"
       title={t("emptyState.compareHint")}
-      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium text-fg-2 transition hover:bg-surface-2 hover:text-fg pointer-coarse:min-h-11"
+      // 시안 ghost sm — 높이 28 · 13px · 모서리 8(터치 44). 머리줄의 공유 · 아티팩트 단추와 같은 모양
+      className="inline-flex min-h-7 items-center gap-1.5 rounded-[var(--radius-element)] px-2.5 text-[13px] font-medium text-fg-2 transition hover:bg-[var(--color-overlay-hover)] hover:text-fg pointer-coarse:min-h-11"
     >
-      <Columns2 className="h-4 w-4 shrink-0" aria-hidden />
+      <Columns2 className="h-[15px] w-[15px] shrink-0" aria-hidden />
       <span className="max-sm:sr-only">{t("emptyState.compareCta")}</span>
     </Link>
   );

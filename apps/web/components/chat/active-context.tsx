@@ -21,7 +21,8 @@ export function ActiveContext() {
   if (!activeAgent && !activeUserAgent && activeSkills.length === 0) return null;
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center gap-1.5 px-4 pb-2 text-xs">
+    // 입력창과 같은 폭(760 + 좌우 16) — 칩이 입력창 왼쪽 끝에 맞춰 선다
+    <div className="mx-auto flex w-full max-w-[49.5rem] flex-wrap items-center gap-1.5 px-4 pb-2 text-xs">
       {activeUserAgent && (
         <span className="inline-flex items-center gap-1 rounded-full bg-accent px-2.5 py-0.5 font-medium text-accent-fg">
           <UserRound className="h-3.5 w-3.5 shrink-0" aria-hidden />

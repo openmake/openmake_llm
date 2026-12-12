@@ -19,13 +19,12 @@ export function ArtifactToggle() {
       onClick={() => setOpen(!open)}
       aria-pressed={open}
       className={cn(
-        "flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors pointer-coarse:min-h-11",
-        open
-          ? "border-transparent bg-accent-soft text-accent"
-          : "border-border bg-surface-2 text-fg-2 hover:bg-surface-3 hover:text-fg",
+        // 머리줄 공유 단추와 같은 시안 ghost sm(28 · 13px · 모서리 8, 터치 44) — 눌림(패널 열림)은 강조 바탕
+        "inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded-[var(--radius-element)] px-2.5 text-[13px] font-medium transition-colors pointer-coarse:min-h-11",
+        open ? "bg-accent-soft text-accent" : "text-fg-2 hover:bg-[var(--color-overlay-hover)] hover:text-fg",
       )}
     >
-      <PanelRight aria-hidden className="h-3.5 w-3.5" />
+      <PanelRight aria-hidden className="h-[15px] w-[15px]" />
       {t("artifactCount", { count })}
     </button>
   );
