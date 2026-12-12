@@ -225,13 +225,19 @@ function CustomAgentsScreen() {
   const t = useTranslations("customAgents");
   const [agents, setAgents] = useState<CustomAgent[]>([]);
   const [loading, setLoading] = useState(true);
-  const [showCreate, setShowCreate] = useState(false);
-  const [localEditor, setEditingAgent] = useState<CustomAgent | null>(null);
   const router = useRouter();
   const search = useSearchParams();
+  // `?create=1` — 확장 "만들기" 탭의 커스텀 에이전트 카드가 만들기 창을 바로 연다(X8)
+  const [showCreate, setShowCreate] = useState(() => search?.get("create") === "1");
+  const [localEditor, setEditingAgent] = useState<CustomAgent | null>(null);
   const targetId = workspaceTargetId(search?.get("item") ?? null);
   const target = agents.find((agent) => agent.id === targetId);
   const editingAgent = localEditor ?? (targetId ? target ?? null : null);
+  /** 만들기 창 닫기 — 카드로 열었으면 주소의 `create` 도 지운다(새로 고쳐도 다시 열리지 않게) */
+  function closeCreate() {
+    setShowCreate(false);
+    if (search?.get("create")) router.replace("/custom-agents", { scroll: false });
+  }
   function closeEditor() {
     setEditingAgent(null);
     if (targetId) router.replace("/custom-agents", { scroll: false });
@@ -277,7 +283,7 @@ function CustomAgentsScreen() {
   }
 
   async function afterSave() {
-    setShowCreate(false);
+    if (showCreate) closeCreate();
     closeEditor();
     await loadAgents();
   }
@@ -426,8 +432,8 @@ function CustomAgentsScreen() {
       </PageBody>
 
       {/* 모달들 */}
-      <Modal open={showCreate} onClose={() => setShowCreate(false)} title={t("createModalTitle")}>
-        <AgentForm onClose={() => setShowCreate(false)} onSaved={afterSave} />
+      <Modal open={showCreate} onClose={closeCreate} title={t("createModalTitle")}>
+        <AgentForm onClose={closeCreate} onSaved={afterSave} />
       </Modal>
 
       <Modal open={!!editingAgent} onClose={closeEditor} title={t("editModalTitle")}>

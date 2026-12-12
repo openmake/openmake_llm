@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { WEB_CHAT_MODES } from "@/addons/registry";
 import type { SearchSourceRef } from "@openmake/shared-types";
 import { isolationLabel } from "@/lib/agent-task-isolation";
@@ -8,7 +8,7 @@ import { IsolationBadge } from "@/components/agent-tasks/isolation-badge";
 import { VerificationBadge } from "@/components/agent-tasks/verification-badge";
 import { cardVerificationStatus } from "@/lib/agent-task-verification";
 import { useTranslations } from "next-intl";
-import { FileCode2, LoaderCircle, Pause, CircleCheck, CircleX, Download, FileText, ShieldCheck, ThumbsUp, ThumbsDown, Wrench, Pencil, AlertTriangle, Copy, Check, RefreshCw, Workflow, Circle, GitBranch, ArrowDown, Hand } from "lucide-react";
+import { FileCode2, LoaderCircle, Pause, CircleCheck, CircleX, Download, FileText, ShieldCheck, ThumbsUp, ThumbsDown, Wrench, Pencil, AlertTriangle, Copy, Check, RefreshCw, Workflow, Circle, GitBranch, ArrowDown, Hand, ChevronDown } from "lucide-react";
 import { SteeringInput } from "@/components/chat/steering-input";
 import { DiffView } from "@/components/chat/diff-view";
 import { AutoDelegationNotice } from "@/components/chat/auto-delegation-notice";
@@ -407,6 +407,10 @@ function InterruptedNote({
   const t = useTranslations("chat");
   const error = kind === "error";
   const Icon = error ? AlertTriangle : Hand;
+  // 서버가 준 원인 문구는 접어 둔다 — 안내는 한 줄(시안 v2 오류 안내), 원인은 "자세히"로 펼쳐 본다(L13)
+  const cause = error ? content.trim() : "";
+  const [showCause, setShowCause] = useState(false);
+  const causeId = useId();
   return (
     <div
       data-testid={error ? "answer-error" : "answer-stopped"}
@@ -420,24 +424,45 @@ function InterruptedNote({
         <p className="break-words">
           {error ? (
             <>
-              <b className="font-semibold">{t("activity.errorTitle")}</b> {content}
+              <b className="font-semibold">{t("activity.errorTitle")}</b>
               {keptPartial && <> {t("activity.keptPartial")}</>}
             </>
           ) : (
             content
           )}
         </p>
-        {onRetry && (
+        {cause && showCause && (
+          <p id={causeId} data-error-cause="" className="mt-1 break-words text-[13px] text-fg-2">
+            {cause}
+          </p>
+        )}
+        {(onRetry || cause) && (
           <div className="mt-2 flex gap-1.5">
-            <button
-              type="button"
-              onClick={onRetry}
-              // 시안 .x-btn.sm — 28px · 13px(터치는 44px)
-              className="inline-flex min-h-7 items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 text-[13px] font-medium text-fg transition hover:bg-surface-2 pointer-coarse:min-h-11"
-            >
-              <RefreshCw className="h-3.5 w-3.5" aria-hidden />
-              {error ? t("activity.retry") : t("regenerate")}
-            </button>
+            {onRetry && (
+              <button
+                type="button"
+                onClick={onRetry}
+                // 시안 .x-btn.sm — 28px · 13px(터치는 44px)
+                className="inline-flex min-h-7 items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 text-[13px] font-medium text-fg transition hover:bg-surface-2 pointer-coarse:min-h-11"
+              >
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden />
+                {error ? t("activity.retry") : t("regenerate")}
+              </button>
+            )}
+            {cause && (
+              <button
+                type="button"
+                onClick={() => setShowCause((v) => !v)}
+                aria-expanded={showCause}
+                aria-controls={showCause ? causeId : undefined}
+                data-error-details=""
+                // 시안 .x-btn.ghost.sm — 28px · 13px, 테두리 · 바탕 없음(터치 44px)
+                className="inline-flex min-h-7 items-center gap-1 rounded-md px-2.5 text-[13px] font-medium text-fg-2 transition hover:bg-[var(--color-overlay-hover)] hover:text-fg pointer-coarse:min-h-11"
+              >
+                {t("activity.details")}
+                <ChevronDown aria-hidden className={cn("h-3.5 w-3.5 transition-transform", showCause && "rotate-180")} />
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -767,13 +792,15 @@ function MessageActions({
           <RefreshCw className="h-3.5 w-3.5" />
         </button>
       )}
+      {/* 분기는 데스크톱에서 — 모바일 틀(lg 아래)에서는 숨겨 동작 줄을 한 줄로 지킨다(시안 v2 모바일 동작 줄, D16) */}
       {onBranch && (
         <button
           type="button"
           aria-label={t("branchHere")}
           title={t("branchHere")}
           onClick={onBranch}
-          className="rounded-md p-1 text-muted transition hover:bg-surface-2 hover:text-fg"
+          data-branch-here=""
+          className="rounded-md p-1 text-muted transition hover:bg-surface-2 hover:text-fg max-lg:hidden"
         >
           <GitBranch className="h-3.5 w-3.5" />
         </button>
@@ -1033,6 +1060,7 @@ export function MessageList() {
               reasoning={m.reasoning}
               reasoningSummary={m.reasoningSummary}
               sources={m.sources?.length}
+              sourceList={m.sources}
               elapsedMs={elapsedMs}
               contentStarted={hasContent}
               interrupted={!!interrupted}

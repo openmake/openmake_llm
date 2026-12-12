@@ -22,7 +22,7 @@ import HistoryPage from '../../apps/web/app/(workspace)/history/page';
 import { useAppStore } from '../../apps/web/lib/store';
 import ko from '../../apps/web/messages/ko.json';
 import { fail, mount, ok, type Routes, type View } from './install-harness';
-import { chooseRowMenuItem } from './sidebar-test-helpers';
+import { chooseRowMenuItem, exposeMenuGlobals, menuItem, menuOf } from './sidebar-test-helpers';
 import { answerConfirm } from './confirm-test-helpers';
 
 const NOW = new Date().toISOString();
@@ -164,18 +164,22 @@ async function historyView(routes: Routes) {
   );
 }
 
+/** 기록 행의 ⋯ 단추(H8 — 삭제는 행 메뉴 안) */
 function historyDeleteButtons(v: View): HTMLButtonElement[] {
-  return [...v.window.document.querySelectorAll<HTMLButtonElement>(`button[aria-label="${ko.history.deleteAria}"]`)];
+  return [...v.window.document.querySelectorAll<HTMLButtonElement>('button[data-history-row-menu]')];
 }
-/** 그 제목만 담은 가장 가까운 줄의 삭제 버튼 */
-function historyDeleteButton(v: View, title: string, other: string): HTMLButtonElement {
-  const btn = historyDeleteButtons(v).find((b) => {
-    let el: Element | null = b;
-    while (el && !el.textContent?.includes(title)) el = el.parentElement;
-    return !!el && !el.textContent?.includes(other);
-  });
-  if (!btn) throw new Error(`삭제 버튼 없음: ${title}`);
-  return btn;
+/** 그 제목 행의 ⋯ 메뉴를 열고 "삭제"를 누른다 */
+async function deleteFromHistory(v: View, title: string): Promise<void> {
+  exposeMenuGlobals(v);
+  const trigger = v.window.document.querySelector<HTMLButtonElement>(
+    `button[data-history-row-menu][aria-label="${ko.sidebar.rowMenu.label.replace('{title}', title)}"]`,
+  );
+  if (!trigger) throw new Error(`⋯ 단추 없음: ${title}`);
+  await v.click(trigger);
+  await v.until(() => trigger.getAttribute('aria-expanded') === 'true', `${title} 메뉴 열림`);
+  const item = menuItem(menuOf(v, trigger), ko.sidebar.rowMenu.delete);
+  if (!item) throw new Error('메뉴 항목 없음: 삭제');
+  await v.click(item);
 }
 const historyHas = (v: View, title: string) => v.text().includes(title);
 
@@ -189,7 +193,7 @@ test('대화 기록 — 응답 없이 끊기면 원인을 알리고 목록을 �
   try {
     await v.until(() => historyHas(v, SAVED.title) && historyDeleteButtons(v).length === 2, '목록');
     const before = listCalls(v);
-    await v.click(historyDeleteButton(v, SAVED.title, OTHER.title));
+    await deleteFromHistory(v, SAVED.title);
     await answerConfirm(v.window, true);
     await v.until(() => errorToasts(v).length > 0, '알림');
 
@@ -211,7 +215,7 @@ test('대화 기록 — 서버가 500 을 주면 알림에 상태를 싣는다',
   const h = hooks(v);
   try {
     await v.until(() => historyDeleteButtons(v).length === 2, '목록');
-    await v.click(historyDeleteButton(v, SAVED.title, OTHER.title));
+    await deleteFromHistory(v, SAVED.title);
     await answerConfirm(v.window, true);
     await v.until(() => errorToasts(v).length > 0, '알림');
     assert.deepEqual(errorToasts(v), [`${ko.history.deleteError}\n서버 응답: HTTP 500`]);

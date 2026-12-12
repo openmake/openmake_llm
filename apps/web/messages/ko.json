@@ -335,6 +335,7 @@
     "dropToAttach": "여기에 파일을 놓아 첨부",
     "modeHeading": "모드",
     "modeSelect": "모드 선택",
+    "modesOn": "켜짐: {modes}",
     "toolsButton": "모드",
     "toggleOff": "{label} 끄기",
     "removeAttachment": "{name} 첨부 제거",
@@ -417,7 +418,17 @@
       "report": "여러 출처를 읽고 보고서로 정리해요"
     },
     "interceptHeading": "이 대화를 가로채는 모드",
-    "modelChipLabel": "모델: {model} — 기본 모델 바꾸기"
+    "modelChipLabel": "모델: {model} — 기본 모델 바꾸기",
+    "modelMenu": {
+      "label": "모델 고르기",
+      "search": "모델 찾기",
+      "autoHeading": "자동",
+      "autoNow": "서버 기본값 · 지금 {model}",
+      "autoHint": "서버 기본값",
+      "free": "무료",
+      "noMatch": "맞는 모델이 없어요",
+      "compare": "모델 비교로 열기"
+    }
   },
   "chat": {
     "approvals": {
@@ -451,7 +462,6 @@
     "reportData": "보고서 데이터",
     "reasoningLabel": "생각 과정",
     "thinking": {
-      "agentAnalyzing": "{agent}가 분석 중",
       "skillsApplying": "{skills} 적용 중",
       "analyzing": "분석 중"
     },
@@ -584,12 +594,14 @@
     "activity": {
       "searching": "웹에서 찾는 중",
       "reading": "페이지 읽는 중",
+      "makingArtifact": "아티팩트 만드는 중 · {file}",
       "thinking": "생각하는 중",
       "awaitingApproval": "승인을 기다리는 중",
       "elapsed": "{seconds}초",
       "detailsRegion": "이 답의 진행 과정",
       "retry": "다시 시도",
       "errorTitle": "답을 끝까지 받지 못했어요.",
+      "details": "자세히",
       "keptPartial": "받은 데까지는 남겨 두었어요.",
       "summary": {
         "searches": "검색 {count}회",
@@ -663,7 +675,10 @@
       "failed": "실패",
       "duration": "{seconds}초",
       "args": "인자",
-      "result": "결과"
+      "result": "결과",
+      "search": "웹 검색",
+      "searchFor": "웹 검색 · “{query}”",
+      "pagesRead": "페이지 {count}곳 읽음"
     }
   },
   "compare": {
@@ -2678,6 +2693,16 @@
     "noMatches": "검색 조건에 맞는 항목이 없어요.",
     "pluginCatalog": "플러그인 카탈로그",
     "createSkill": "스킬 만들기",
+    "createEntry": {
+      "back": "만들기로 돌아가기",
+      "open": "만들기",
+      "openAria": "{name} 만들기",
+      "skill": { "title": "스킬", "description": "지시문과 예시로 반복 작업을 묶어요. 새로 쓰거나 파일로 올리거나 AI 로 만들어요." },
+      "plugin": { "title": "플러그인 게시", "description": "내가 만든 스킬 · 에이전트 · MCP 설정을 묶어 이 서버의 갤러리에 올려요." },
+      "mcp": { "title": "MCP 서버 연결", "description": "사내 도구를 주소나 명령으로 연결해요." },
+      "agent": { "title": "커스텀 에이전트", "description": "지시문과 도구를 정해 둔 에이전트를 만들어요." },
+      "import": { "title": "주소로 가져오기", "description": "GitHub 저장소, MCP 서버 주소, 패키지 이름을 붙여 넣어 설치해요.", "action": "주소 넣기" }
+    },
     "description": "플러그인 · 스킬 · MCP 서버를 설치하고 관리해요"
   },
   "extensions": {
@@ -2701,6 +2726,9 @@
       },
       "requested": "요청 권한",
       "noneRequested": "요청한 권한 없음",
+      "rowGranted": "승인됨",
+      "rowBlocked": "막힘",
+      "rowImplicit": "기본 허용",
       "blocked": "재승인 전까지 막힌 권한",
       "label": {
         "network": "네트워크 사용(MCP 서버의 외부 통신)",
@@ -2727,6 +2755,13 @@
     "detailFailed": "구성요소 정보를 불러오지 못했어요.",
     "removeConfirm": "이 확장을 제거할까요? 스킬과 에이전트는 보관하고, MCP 서버는 저장한 접속 값·로그인과 함께 지워요.",
     "removeAria": "확장 제거",
+    "drawerRemove": "제거",
+    "info": {
+      "title": "정보",
+      "source": "출처",
+      "installedAt": "설치한 날",
+      "visibility": "공개 범위"
+    },
     "status": {
       "active": "활성",
       "draft": "승인 대기",
@@ -4210,6 +4245,7 @@
     "newChatWithMode": "{mode} 모드로 새 대화",
     "toggleTheme": "테마 바꾸기",
     "themeHint": "라이트 · 다크",
+    "folder": "폴더",
     "empty": "일치하는 항목이 없어요",
     "searching": "검색 중…",
     "resultCount": "{count, plural, =0 {일치하는 항목 없음} other {항목 #개}}",
