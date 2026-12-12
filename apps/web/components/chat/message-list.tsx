@@ -327,8 +327,9 @@ function PendingAnswer() {
   return (
     <div data-testid="answer-pending" className="min-w-0">
       <AnswerHead live calls={turnToolCalls} contentStarted={false} />
+      {/* 메타만 담는 줄 — 모바일 틀에선 메타를 숨기므로 줄째 숨긴다(빈 줄을 남기지 않게) */}
       {servedModel && (
-        <div className="flex min-h-7 min-w-0 items-center">
+        <div className="flex min-h-7 min-w-0 items-center max-lg:hidden">
           <AnswerMeta model={servedModel} />
         </div>
       )}
@@ -1049,9 +1050,10 @@ export function MessageList() {
                 />
               )}
               {/* 동작(왼쪽) · 실제로 답한 모델과 시간(오른쪽) — 모델은 흐르는 중에도 바로 보이고 폴백이면 바뀐다(위 폴백 고지가 "왜" 를 설명).
-                  끊긴 답은 다시 시도가 안내 안에 있어 재생성 단추를 빼고, 시간은 끝까지 받은 답에만 둔다. */}
+                  끊긴 답은 다시 시도가 안내 안에 있어 재생성 단추를 빼고, 시간은 끝까지 받은 답에만 둔다.
+                  동작 없이 메타만 있는 줄(흐르는 중 · 내용 없이 끊긴 답)은 모바일 틀에서 줄째 숨긴다 — 메타가 숨어 빈 줄만 남지 않게. */}
               {(showActions || showMeta) && (
-                <div className="mt-1.5 flex min-h-7 min-w-0 items-center gap-1">
+                <div className={cn("mt-1.5 flex min-h-7 min-w-0 items-center gap-1", !showActions && "max-lg:hidden")}>
                   {showActions && (
                     <>
                       {m.sources && m.sources.length > 0 && <SourcesButton sources={m.sources} />}
