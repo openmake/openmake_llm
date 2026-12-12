@@ -31,7 +31,6 @@ const EXTERNAL_PROVIDER_LABELS: Record<string, string> = {
   hasa: "🌐 Open AI Service Hub",
   bai: "🌐 B.AI",
   orcarouter: "🌐 OrcaRouter",
-  logfare: "🌐 Logfare",
 };
 
 /** provider 묶음 이름 — 설정의 2단계 선택과 입력창 모델 팝오버가 같은 이름을 쓴다. localLabel 은 settings.modelGroup.local */

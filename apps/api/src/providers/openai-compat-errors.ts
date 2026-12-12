@@ -16,7 +16,7 @@ const INSUFFICIENT_CREDIT_PATTERN = /insufficient[_ ]user[_ ]quota|insufficient 
 /**
  * 403 중 키·플랜이 아니라 provider 정책이 호출 경로 자체를 막는 응답 (2026-09-04 OpenRouter 실측):
  *   `thinkingmachines/inkling:free is only available on agentic harnesses. Try plugging it into a coding agent...`
- *   Logfare(2026-09-22): `Model 'qwen-3.8-27b' is a premium model that requires model-training opt-in. ... NOT opted in.`
+ *   무료 게이트웨이(2026-09-22): `Model 'qwen-3.8-27b' is a premium model that requires model-training opt-in. ... NOT opted in.`
  *   — 키가 아니라 계정의 학습 동의 설정 문제라 인증 오류로 안내하면 안 된다.
  * 충전·업그레이드로 풀리지 않으므로 SUBSCRIPTION_REQUIRED 와 구분한다.
  */
