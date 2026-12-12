@@ -40,8 +40,9 @@ export const GUARD_STEP_MARKERS: readonly GuardStepMarker[] = [
     // 컨텍스트·출력 — turn-call 의 기록 전용 스텝
     { id: 'context_trim', label: '컨텍스트 절단', stepType: 'context_trim' },
     { id: 'output_repetition', label: '출력 반복', stepType: 'output_repetition' },
-    // 완료 관문 — task-steps 의 verify_skipped 스텝(사유 두 가지)
+    // 완료 관문 — task-steps 의 verify_skipped 스텝(사유 세 가지). 건너뜀은 하네스 A1 이전 기록 — 이제 검사를 건너뛰지 않는다.
     { id: 'verify_skipped', label: '검증 건너뜀(재시도 상한)', stepType: 'verify_skipped', pattern: /^미검증 완료/ },
+    { id: 'verify_exhausted', label: '검증 실패(수정 한도 소진)', stepType: 'verify_skipped', pattern: /^검증 실패:/ },
     { id: 'verify_held_answer', label: '검증 미통과 답변 채택(턴 상한)', stepType: 'verify_skipped', pattern: /^검증 미통과/ },
     // 승인 — prompts/agent-task-approval 의 거절 결과. `Error: ` 부터 맞춘다 — 같은 오류 차단의 발췌(`Error: ` 를 뗀 첫 줄)에는 걸리지 않는다.
     { id: 'approval_rejected_user', label: '승인 거절(사용자)', stepType: 'tool_result', pattern: /Error: 사용자가 도구 실행을 승인하지 않았습니다/ },

@@ -32,6 +32,7 @@ import { AGENT_TASK_DEVICE_WAIT_REASON, AGENT_TASK_BROWSER_TAKEOVER_REASON, AGEN
 import { AgentTaskParkRepository } from '../../data/repositories/agent-task-park-repository';
 import { AGENT_TASK_BROWSER_TAKEOVER_EXPIRED_ERROR, browserTakeoverAction } from './browser-takeover';
 import { AGENT_TASK_DEVICE_WAIT_EXPIRED_ERROR, deviceWaitAction } from './device-wait';
+import { listParkedTasksPaged } from './parked-pages';
 import type { ChatMessage } from '../../llm/types';
 
 const logger = createLogger('AgentTaskHitlPark');
@@ -113,7 +114,8 @@ export async function sweepParkedTasks(): Promise<{ resumed: number; expired: nu
     const out = { resumed: 0, expired: 0, touched: 0 };
     let rows;
     try {
-        rows = await new AgentTaskRepository(getPool()).listParkedTasks();
+        // (하네스 A3) 끝까지 읽는다 — 종전에는 오래된 200건만 읽어 뒤 작업이 재개·만료에서 빠졌다
+        rows = await listParkedTasksPaged(new AgentTaskRepository(getPool()));
     } catch (e) {
         logger.warn(`주차 작업 조회 실패(건너뜀): ${e instanceof Error ? e.message : e}`);
         return out;
@@ -176,7 +178,7 @@ export async function expireParkedTasks(): Promise<{ expired: number }> {
     const out = { expired: 0 };
     let rows;
     try {
-        rows = await new AgentTaskRepository(getPool()).listParkedTasks();
+        rows = await listParkedTasksPaged(new AgentTaskRepository(getPool())); // (하네스 A3) 끝까지 읽는다
     } catch (e) {
         logger.warn(`주차 만료 점검 조회 실패(건너뜀): ${e instanceof Error ? e.message : e}`);
         return out;

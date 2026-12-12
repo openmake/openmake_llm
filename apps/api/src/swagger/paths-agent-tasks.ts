@@ -16,6 +16,12 @@ const taskSchema = {
         id: { type: 'string' },
         goal: { type: 'string' },
         status: { type: 'string', description: 'pending · queued · running · paused · completed · failed · cancelled' },
+        verification_status: {
+            type: 'string',
+            nullable: true,
+            enum: ['passed', 'not_run', 'inconclusive', 'failed', null],
+            description: '완료 관문의 검증 결과 — passed(검증 통과) · not_run(검증할 것이 없음) · inconclusive(판정 불가) · failed(검증 실패). null 은 아직 끝나지 않았거나 이 값을 남기기 전의 작업',
+        },
     },
 };
 

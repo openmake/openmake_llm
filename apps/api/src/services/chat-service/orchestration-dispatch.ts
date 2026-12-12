@@ -92,6 +92,8 @@ async function runDelegateAgentTask(params: {
     userCtx: UserContext;
     /** 이번 턴 첨부 — 작업 입력(input_files·input_images)으로 넘겨 실행 때 uploads/ 에 쓰인다 */
     attachments?: ChatTurnAttachments;
+    /** 채팅 요청 id(clientRequestId) — 같은 요청의 재전송만 같은 작업으로 묶는다(하네스 C1) */
+    requestId?: string;
 }): Promise<string> {
     const goal = String(params.args.goal ?? '').trim();
     if (!goal) return 'Error: goal 이 필요합니다.';
@@ -106,6 +108,8 @@ async function runDelegateAgentTask(params: {
         ? Math.min(Math.floor(rawTurns), AGENT_TASK_LIMITS.MAX_TURNS_CEILING)
         : resolveDefaultMaxTurns(undefined, inputFiles);
 
+    // 중복 판정 범위 — 첨부 내용 지문 + 요청 id. 같은 이름에 내용만 바뀐 첨부·새 요청은 새 작업이다(하네스 C1).
+    const scope = { attachments: { files: inputFiles, images: inputImages }, requestId: params.requestId };
     let claimed = false;
     try {
         const taskId = randomUUID();
@@ -114,7 +118,7 @@ async function runDelegateAgentTask(params: {
             JSON.stringify({ task_id: id, status: 'duplicate', note: '같은 목표의 작업을 방금 위임했습니다 — 새로 만들지 않고 기존 작업을 사용합니다.' });
         // 모델이 한 턴에 같은 위임을 반복 호출해도 작업은 한 번만 만든다 — 메모리 + DB 키(재시작 뒤·다른 서버)
         const { priorTaskId, createKey } = await claimDelegatedTaskDurable({
-            userId, goal, maxTurns, taskId, findByKey: (u, k) => db.findAgentTaskByCreateKey(u, k),
+            userId, goal, maxTurns, taskId, ...scope, findByKey: (u, k) => db.findAgentTaskByCreateKey(u, k),
         });
         if (priorTaskId) return duplicate(priorTaskId);
         claimed = true;
@@ -148,7 +152,7 @@ async function runDelegateAgentTask(params: {
         });
     } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
-        if (claimed) releaseDelegatedTask(userId, goal, maxTurns);
+        if (claimed) releaseDelegatedTask(userId, goal, maxTurns, scope);
         logger.warn(`[delegate_agent_task] 실패: ${msg}`);
         return `Error: 작업 위임 실패 — ${msg}`;
     }
@@ -163,6 +167,8 @@ export async function runOrchestrationTool(params: {
     signal?: AbortSignal;
     /** 이번 턴 첨부 — delegate_agent_task 만 쓴다 */
     attachments?: ChatTurnAttachments;
+    /** 채팅 요청 id(clientRequestId) — delegate_agent_task 의 중복 판정 범위 */
+    requestId?: string;
 }): Promise<string> {
     const owner = getChatTurnIntegrations().find((i) => i.orchestrationTool?.name === params.name);
     if (owner?.orchestrationTool) {
@@ -179,7 +185,7 @@ export async function runOrchestrationTool(params: {
         });
     }
     if (params.name === DELEGATE_AGENT_TASK_TOOL_NAME) {
-        return runDelegateAgentTask({ args: params.args, userCtx: params.userCtx, attachments: params.attachments });
+        return runDelegateAgentTask({ args: params.args, userCtx: params.userCtx, attachments: params.attachments, requestId: params.requestId });
     }
     return `Error: 알 수 없는 오케스트레이션 도구 — ${params.name}`;
 }

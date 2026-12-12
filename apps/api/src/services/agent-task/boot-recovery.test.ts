@@ -15,6 +15,8 @@ const takeOver = jest.fn(async () => true);
 const runningHere = new Set<string>();
 const countRecoveries = jest.fn(async (_id: string) => 0);
 const failRecoveryLimit = jest.fn(async (_id: string, _prev: string, _owner?: string) => true);
+/** 실행 흔적(하네스 R1) — 기본은 "있음"(종전 동작). 체크포인트 없이 끊긴 작업을 처음부터 다시 실행할지 가른다 */
+const hasExecutionTrace = jest.fn(async (_id: string) => true);
 
 jest.mock('../../data/models/unified-database', () => ({
     getUnifiedDatabase: () => ({ updateAgentTask, getAgentTaskSteps, getUserById }),
@@ -34,7 +36,7 @@ jest.mock('../../data/repositories/agent-task-lease-repository', () => ({
 }));
 jest.mock('../../data/repositories/agent-task-run-repository', () => ({
     ...jest.requireActual('../../data/repositories/agent-task-run-repository'),
-    AgentTaskRunRepository: jest.fn().mockImplementation(() => ({ countRecoveriesWithoutProgress: countRecoveries, failRecoveryLimit })),
+    AgentTaskRunRepository: jest.fn().mockImplementation(() => ({ countRecoveriesWithoutProgress: countRecoveries, failRecoveryLimit, hasExecutionTrace })),
 }));
 // 나머지 export(LOG_REDACT 등 — logger 가 읽는다)는 실제 값을 유지한다
 jest.mock('../../config/runtime-limits', () => ({
@@ -63,7 +65,7 @@ import { recoverInterruptedAgentTasks, sweepExpiredTaskLeases } from './boot-rec
 import { leaseOwner } from './task-lease';
 import { beginAgentTaskShutdown, resetAgentTaskShutdownForTest } from './shutdown-drain';
 
-beforeEach(() => { interrupted.length = 0; expired.length = 0; runningHere.clear(); jest.clearAllMocks(); takeOver.mockResolvedValue(true); claim.mockResolvedValue(true); countRecoveries.mockResolvedValue(0); failRecoveryLimit.mockResolvedValue(true); localBridge.ENABLED = false; localBridge.DEVICE_WAIT_ENABLED = true; parkForDeviceRecovery.mockResolvedValue(true); resumeParkedTask.mockResolvedValue(false); });
+beforeEach(() => { interrupted.length = 0; expired.length = 0; runningHere.clear(); jest.clearAllMocks(); takeOver.mockResolvedValue(true); claim.mockResolvedValue(true); countRecoveries.mockReset().mockResolvedValue(0); failRecoveryLimit.mockResolvedValue(true); localBridge.ENABLED = false; localBridge.DEVICE_WAIT_ENABLED = true; parkForDeviceRecovery.mockResolvedValue(true); resumeParkedTask.mockResolvedValue(false); hasExecutionTrace.mockReset().mockResolvedValue(true); });
 
 const base = { id: 't1', user_id: 'u1', goal: '목표', max_turns: 10, executor: 'server', input_files: null, input_images: null };
 /** claim 이 같은 문장에서 쓰는 소유권(2026-10-22 R2) — 모의 AGENT_TASK_LIMITS.LEASE_MS 와 같다 */
@@ -290,6 +292,59 @@ describe('claim 고아(pending + 소유권) 회수', () => {
         expect(failRecoveryLimit).toHaveBeenCalledWith('t1', 'pending', leaseOwner());
         expect(claim).not.toHaveBeenCalled();
         expect(dispatch).not.toHaveBeenCalled();
+    });
+});
+
+// 하네스 R1 — 첫 체크포인트 전에 배포·재시작으로 끊긴 작업(운영 16:07 접수 → 16:07 배포 중단)이 실패로 남아 사용자가 다시 실행해야 했다
+describe('첫 체크포인트 전 중단 — 실행한 동작이 없으면 처음부터 다시 실행(R1)', () => {
+    const restarted = { ...base, status: 'failed', error: 'server restarted', checkpoint: null };
+
+    it('재시작 마킹 + 체크포인트 없음 + 실행 흔적 없음 → claim 후 처음부터 다시 실행', async () => {
+        interrupted.push(restarted);
+        hasExecutionTrace.mockResolvedValueOnce(false);
+        await expect(recoverInterruptedAgentTasks()).resolves.toEqual({ resumed: 1, failed: 0, skipped: 0, parked: 0 });
+        expect(hasExecutionTrace).toHaveBeenCalledWith('t1');
+        expect(claim).toHaveBeenCalledWith('t1', 'failed', lease());
+        const input = (execute.mock.calls[0] as unknown[])[0] as Record<string, unknown>;
+        expect(input.resume).toBeUndefined();
+        expect((dispatch.mock.calls[0] as unknown[])[0]).not.toHaveProperty('enqueuedAt'); // 대기열 증발분이 아니다
+    });
+
+    it('잔존 running 도 실행 흔적이 없으면 처음부터 다시 실행한다', async () => {
+        interrupted.push({ ...base, status: 'running', checkpoint: null });
+        hasExecutionTrace.mockResolvedValueOnce(false);
+        await expect(recoverInterruptedAgentTasks()).resolves.toEqual({ resumed: 1, failed: 0, skipped: 0, parked: 0 });
+        expect(updateAgentTask).not.toHaveBeenCalled();
+    });
+
+    it('실행 흔적(도구 결과·실행 중 표식·실행 영수증)이 있으면 종전대로 — 재시작 마킹은 그대로 둔다(부작용이 겹칠 수 있다)', async () => {
+        interrupted.push(restarted);
+        await expect(recoverInterruptedAgentTasks()).resolves.toEqual({ resumed: 0, failed: 0, skipped: 1, parked: 0 });
+        expect(claim).not.toHaveBeenCalled();
+        expect(execute).not.toHaveBeenCalled();
+    });
+
+    it('흔적 조회가 실패하면 다시 실행하지 않는다(종전 동작)', async () => {
+        interrupted.push({ ...base, status: 'running', checkpoint: null });
+        hasExecutionTrace.mockRejectedValueOnce(new Error('db down'));
+        await expect(recoverInterruptedAgentTasks()).resolves.toEqual({ resumed: 0, failed: 1, skipped: 0, parked: 0 });
+        expect(updateAgentTask).toHaveBeenCalledWith('t1', expect.objectContaining({ error: 'interrupted' }));
+        expect(execute).not.toHaveBeenCalled();
+    });
+
+    it('재시작이 아닌 실패(다른 error)는 묻지도 않는다', async () => {
+        interrupted.push({ ...restarted, error: 'aborted' });
+        await expect(recoverInterruptedAgentTasks()).resolves.toEqual({ resumed: 0, failed: 0, skipped: 1, parked: 0 });
+        expect(hasExecutionTrace).not.toHaveBeenCalled();
+    });
+
+    it('되풀이 상한은 그대로 적용된다 — 샌드박스 준비 중 프로세스를 죽이는 작업이 끝없이 돌지 않는다', async () => {
+        interrupted.push(restarted);
+        hasExecutionTrace.mockResolvedValueOnce(false);
+        countRecoveries.mockResolvedValueOnce(3);
+        await expect(recoverInterruptedAgentTasks()).resolves.toEqual({ resumed: 0, failed: 1, skipped: 0, parked: 0 });
+        expect(failRecoveryLimit).toHaveBeenCalledWith('t1', 'failed', leaseOwner());
+        expect(execute).not.toHaveBeenCalled();
     });
 });
 

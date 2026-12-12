@@ -8,8 +8,9 @@
  *   - 복구 대상: ①잔존 running/paused(마킹 실패 대비) ②restart 마킹 + 최근 window 내
  *     (과거 재시작이 남긴 오래된 failed 는 수동 resume 대상으로 남긴다).
  *   - checkpoint 유효 → 원자적 claim(pending 전이 + error/completed_at 정리) 후 자동 resume(detached).
- *   - checkpoint 없음 → 잔존 running/paused 만 failed(interrupted) 로 정리,
- *     restart 마킹은 이미 failed 이므로 그대로 둔다(기존 UX 불변).
+ *   - checkpoint 없음 + 아무것도 실행하지 않음(도구 결과·실행 중 표식·실행 영수증 없음) → 처음부터 다시 실행(하네스 R1).
+ *   - checkpoint 없음 + 실행 흔적 있음 → 잔존 running/paused 만 failed(interrupted) 로 정리,
+ *     restart 마킹은 이미 failed 이므로 그대로 둔다(수동 재실행 — 부작용이 겹칠 수 있다).
  *
  * ⚠️ 호출 순서: reapOrphanTaskSandboxes()(고아 컨테이너 무조건 제거) **이후**에 호출할 것 —
  *    먼저 실행하면 resume 이 만든 fresh 컨테이너를 reap 이 곧바로 죽인다.
@@ -53,7 +54,10 @@ async function recoverTask(
     // checkpoint 도 없다. 처음부터 다시 디스패치한다(로컬 실행은 아래 규칙대로 보류).
     // 체크포인트 없는 pending(소유권 있는 claim 고아)도 같다 — 대기·처음부터 재개를 claim 한 뒤 running 전에 죽은 것이다(2026-10-22 R2).
     const wasQueued = task.status === 'queued' || (task.status === 'pending' && !hasCheckpoint);
-    if (!hasCheckpoint && !wasQueued) {
+    // (하네스 R1) 체크포인트 없이 끊겼어도 아무것도 실행하지 않았으면(샌드박스 준비·첫 모델 호출 중) 처음부터 다시 실행한다 — 종전에는
+    // 재시작 마킹(failed)으로 남아 사용자가 직접 다시 실행해야 했다(운영 16:07 접수 → 16:07 배포 중단). 무엇이든 실행했으면 종전 그대로.
+    const freshRestart = !hasCheckpoint && !wasQueued && await safeToRestartFresh(task);
+    if (!hasCheckpoint && !wasQueued && !freshRestart) {
         // 재개 지점이 없음. restart 마킹(failed)은 이미 정리된 상태이므로 건드리지 않고,
         // 잔존 running/paused 만 실패(interrupted)로 정리(완료 오표시·영구 polling 방지).
         if (task.status === 'running' || task.status === 'paused') {
@@ -143,8 +147,26 @@ async function recoverTask(
     });
     logger.info(hasCheckpoint
         ? `[BootRecovery] 자동 재개: ${task.id} (turn ${(cp!.completedTurn ?? 0) + 1})`
-        : `[BootRecovery] 대기열 증발분 재디스패치: ${task.id}`);
+        : freshRestart
+            ? `[BootRecovery] 첫 체크포인트 전 중단 — 실행한 동작이 없어 처음부터 다시 실행: ${task.id}`
+            : `[BootRecovery] 대기열 증발분 재디스패치: ${task.id}`);
     return 'resumed';
+}
+
+/**
+ * 체크포인트 없이 끊긴 작업을 처음부터 다시 실행해도 되는가(하네스 R1) — 재시작 마킹(failed('server restarted'))·잔존 running/paused 이고,
+ * 도구 결과·실행 중 표식·실행 영수증이 없을 때만. 조회가 실패하면 false(다시 실행하지 않는 쪽 — 종전 동작).
+ */
+async function safeToRestartFresh(task: AgentTask): Promise<boolean> {
+    const interrupted = task.status === 'running' || task.status === 'paused'
+        || (task.status === 'failed' && task.error === 'server restarted');
+    if (!interrupted) return false;
+    try {
+        return !(await new AgentTaskRunRepository(getPool()).hasExecutionTrace(task.id));
+    } catch (e) {
+        logger.warn(`[BootRecovery] 실행 흔적 조회 실패 — 처음부터 다시 실행하지 않는다: ${task.id} — ${e instanceof Error ? e.message : e}`);
+        return false;
+    }
 }
 
 /** 이 작업이 진행 없이 상한만큼 복구됐는가 — 꺼져 있거나(0 이하) 조회가 실패하면 false. */

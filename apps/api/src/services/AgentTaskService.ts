@@ -45,6 +45,7 @@ import { auditInternalOnly } from './agent-task/internal-only-audit';
 import { partialResultOf } from './agent-task/turn-call';
 import { injectTaskInputs } from './agent-task/task-inputs';
 import { finalizeTask, finalizeMaxTurnsExhausted, type VerifyHold } from './agent-task/finalize';
+import { initialVerifyRetries, bumpVerifyRetries } from './agent-task/verify-retry';
 import { buildJudgeToolEvidence } from './agent-task/goal-judge';
 import { loadChainContext, gateTurnWithContinuation, prepareSegmentWorkspace, effectiveSegmentTimeoutMs, finishIfAlreadyContinued } from './agent-task/continuation-hook';
 import { cleanupTaskRun } from './agent-task/run-cleanup';
@@ -156,7 +157,7 @@ export class AgentTaskService {
         let stuckNotified = false, stuckPending = false;
         let emptyRetries = 0;
         let stallNudges = 0; // 행동 예고 재촉 횟수(turn-stall)
-        let verifyRetries = 0;
+        let verifyRetries = initialVerifyRetries(); // 게이트별 수정 요청 횟수(하네스 A1)
         const verifyHold: VerifyHold = {}; // 검증이 보류한 답변 — 턴 상한에 걸리면 결과로 쓴다(finalize)
         // 5-3(b): 실제 사용한 도구 추적 — goal judge 의 실행 컨텍스트(수행 흔적)로 전달.
         const usedTools = usedToolNamesFrom(input.resume?.conversation); // 재개면 이전 실행분을 복원
@@ -356,7 +357,7 @@ export class AgentTaskService {
                         });
                         stepNumber = fin.stepNumber;
                         if (fin.kind !== 'verify_retry') return;
-                        verifyRetries++;
+                        verifyRetries = bumpVerifyRetries(verifyRetries, fin.gate);
                         conversation.push(replyNudge(fin.nudge));
                     }
                     await writeTurnCheckpoint(taskId, conversation, turn, taskRuntime);
@@ -461,7 +462,7 @@ export class AgentTaskService {
                     });
                     stepNumber = fin.stepNumber;
                     if (fin.kind === 'verify_retry') {
-                        verifyRetries++;
+                        verifyRetries = bumpVerifyRetries(verifyRetries, fin.gate);
                         conversation.push(replyNudge(fin.nudge));
                         continue;
                     }
@@ -500,7 +501,7 @@ export class AgentTaskService {
                     });
                     stepNumber = fin.stepNumber;
                     if (fin.kind === 'verify_retry') {
-                        verifyRetries++;
+                        verifyRetries = bumpVerifyRetries(verifyRetries, fin.gate);
                         conversation.push(replyNudge(fin.nudge));
                         continue;
                     }
