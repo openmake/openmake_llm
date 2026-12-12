@@ -5,6 +5,7 @@
  * - H9 기록: 결과 줄 시간은 본문 글꼴
  * - X2 · X3 · X4 확장: "주소로 설치" + 아이콘, 탭 줄 글자 굵기 500, 검색에 돋보기 · 폭 320
  * - ST5 설정: 사용자 지시문 입력은 세 줄
+ * - AD3 · AD5 · AD7 관리자: 상태 화면 카드는 링크 글자, 모델 이름은 본문 글꼴, 표 머리 13 · 500 · 역할 글자 · 상태 배지 · 날짜 본문 글꼴
  * 레이아웃은 jsdom 이 계산하지 않으므로 클래스 · 구조를 본다(실측은 보고서).
  */
 import './dom-before-react';
@@ -17,6 +18,7 @@ import { PathnameContext, SearchParamsContext } from 'next/dist/shared/lib/hooks
 import ko from '../../apps/web/messages/ko.json';
 import HistoryPage from '../../apps/web/app/(workspace)/history/page';
 import SettingsScreen from '../../apps/web/app/(workspace)/settings/settings-screen';
+import AdminPage from '../../apps/web/app/(workspace)/admin/page';
 import { ExtensionsWorkspace } from '../../apps/web/components/extensions/extensions-workspace';
 import { useAppStore } from '../../apps/web/lib/store';
 import { mount, ok, type Routes } from './install-harness';
@@ -137,6 +139,64 @@ test('ST5 설정 — 사용자 지시문 입력은 세 줄(시안 높이 72), �
     assert.equal(ta.rows, 3, '세 줄');
     assert.ok(cls(ta).includes('resize-y'), '끌어서 늘릴 수 있다');
     assert.ok(v.text().includes(st.customInstructions.title));
+    assert.deepEqual(v.intlErrors, []);
+  } finally { await v.cleanup(); }
+});
+
+test('AD3 · AD5 · AD7 관리자 — 상태 화면 카드는 링크 글자, 모델 이름은 본문 글꼴, 표 모양', async () => {
+  identity('admin');
+  const a = ko.admin;
+  const v = await mount(<Providers pathname="/admin"><AdminPage /></Providers>, {
+    'GET /api/admin/users': () => ok({ users: [
+      { id: '1', email: 'root@example.test', role: 'admin', is_active: true, created_at: '2026-12-01T00:00:00Z', last_login: '2026-12-10T00:00:00Z' },
+      { id: '2', email: 'kim@example.test', role: 'user', is_active: false, created_at: '2026-12-02T00:00:00Z', last_login: null },
+    ] }),
+    'GET /api/admin/users/stats': () => ok({ totalUsers: 2, activeUsers: 1 }),
+    'GET /api/admin/stats': () => ok({ today_queries: 4 }),
+    'GET /api/metrics/slo': () => ok({ evaluations: [] }),
+    'GET /api/metrics/analytics/daily-conversations': () => ok({ daily: [] }),
+    'GET /api/metrics/analytics/model-usage': () => ok({ models: [{ model: 'pipeline-fixture', count: 3 }] }),
+  });
+  try {
+    const doc = v.window.document;
+    await v.until(() => v.text().includes('root@example.test') && !!doc.querySelector('[data-testid="admin-model-share"]'), '표 · 모델 비중');
+
+    // AD3 — 상태 화면 카드: 값 자리에 26px 글자 대신 링크 글자(14 · 강조색 · 화살표)
+    const link = doc.querySelector('[data-testid="admin-kpis"] a[href="/admin/metrics"]')!;
+    assert.ok(link, '상태 화면 카드는 그대로 링크');
+    const value = link.querySelector('[data-kpi-link]')!;
+    assert.ok(value && value.textContent!.includes(a.stats.viewSystem), '값 자리 글자 그대로');
+    assert.ok(has(value, 'text-sm', 'font-medium', 'text-accent') && !cls(value).includes('text-[26px]'), `링크 글자: ${value?.getAttribute('class')}`);
+    assert.ok(value.querySelector('svg'), '화살표');
+
+    // AD5 — 모델 이름은 본문 글꼴, 비율 숫자만 고정폭
+    const share = doc.querySelector('[data-testid="admin-model-share"]')!;
+    const name = [...share.querySelectorAll('span')].find((s) => s.textContent === 'pipeline-fixture')!;
+    const pct = [...share.querySelectorAll('span')].find((s) => s.textContent === '100%')!;
+    assert.ok(name && !cls(name).includes('font-mono'), `모델 이름 본문 글꼴: ${name?.getAttribute('class')}`);
+    assert.ok(pct && cls(pct).includes('font-mono'), '비율 숫자는 고정폭(시안 .mono)');
+
+    // AD7 — 표 머리 13 · 500, 역할은 글자, 상태는 점이 든 배지, 날짜 본문 글꼴
+    const table = doc.querySelector('table')!;
+    const heads = [...table.querySelectorAll('th')].map((th) => th.querySelector('span'));
+    for (const label of [a.col.email, a.col.role, a.col.status, a.col.joinedAt, a.col.lastLogin]) {
+      const span = heads.find((s) => s?.textContent === label);
+      assert.ok(span && has(span, 'text-[13px]', 'font-medium'), `머리 "${label}" 13 · 500`);
+    }
+    const row = [...table.querySelectorAll('tbody tr')].find((tr) => tr.textContent!.includes('root@example.test'))!;
+    const cells = [...row.querySelectorAll('td')];
+    const role = cells.find((td) => td.textContent === a.roles.admin)!;
+    assert.ok(role, '역할 칸');
+    assert.ok(!role.querySelector('[data-tone]'), '역할은 배지가 아니라 글자');
+    const status = cells.find((td) => td.textContent!.includes(a.active))!;
+    const badge = status.querySelector('[data-tone="success"]')!;
+    assert.ok(badge, '상태는 배지');
+    assert.ok(badge.querySelector('span.rounded-full'), '배지 안에 상태 점');
+    const inactive = [...table.querySelectorAll('tbody tr')].find((tr) => tr.textContent!.includes('kim@example.test'))!;
+    assert.ok(inactive.querySelector('[data-tone="danger"]')?.textContent!.includes(a.inactive), '비활성은 빨간 배지');
+    const dates = cells.filter((td) => /\d/.test(td.textContent!) && !td.textContent!.includes('@'));
+    assert.ok(dates.length >= 2, '가입일 · 마지막 로그인');
+    for (const td of dates) assert.ok(!td.querySelector('.font-mono'), `날짜는 본문 글꼴: ${td.innerHTML}`);
     assert.deepEqual(v.intlErrors, []);
   } finally { await v.cleanup(); }
 });
