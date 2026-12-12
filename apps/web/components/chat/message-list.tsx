@@ -1022,8 +1022,13 @@ export function MessageList() {
                   ) : (
                     <AssistantContent content={m.content} streaming={m.streaming} sources={m.sources} />
                   )}
+                  {/* 흐르는 중 표시 — 시안 .x-tail: 8px 점, 로고 파랑 → 초록, 1.2초 숨 쉬기(작아지며 옅어짐) */}
                   {m.streaming && !m.agentTask && (
-                    <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse bg-accent align-text-bottom" />
+                    <span
+                      aria-hidden
+                      data-stream-tail
+                      className="ml-1 inline-block h-2 w-2 rounded-full bg-[linear-gradient(135deg,var(--mk-blue-a),var(--mk-green-a))] align-[1px] animate-[stream-tail-breathe_1.2s_ease-in-out_infinite]"
+                    />
                   )}
                 </div>
               )}

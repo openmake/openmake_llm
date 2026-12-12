@@ -704,9 +704,10 @@ export function Composer() {
         // z-30 — 메뉴가 아래 카드·메시지 위에 뜨도록 쌓임 맥락을 만든다(생성 중 테두리 빛은 이 안의 -z 층)
         className={cn(
           // 그림자 = 떠 있는 입력창(--sh-float, 없으면 테두리 1px + sh-2). 입력 중엔 강조 링 4px, 끌어다 놓을 땐 2px.
+          // 생성 중에는 강조 링 대신 도는 그라데이션 테두리만 보인다(시안 .x-comp.glow — 포커스 링과 겹치면 굵은 파란 빛이 된다).
           // ⚠️ Tailwind 가 소스에서 찾을 수 있게 클래스는 글자 그대로 쓴다(문자열 조립 금지)
           "relative z-30 rounded-[var(--r-2xl,24px)] bg-surface transition-shadow [box-shadow:var(--sh-float,0_0_0_1px_var(--border),var(--sh-2))]",
-          "has-[textarea:focus]:[box-shadow:var(--sh-float,0_0_0_1px_var(--border),var(--sh-2)),0_0_0_4px_var(--accent-ring)]",
+          !isGenerating && "has-[textarea:focus]:[box-shadow:var(--sh-float,0_0_0_1px_var(--border),var(--sh-2)),0_0_0_4px_var(--accent-ring)]",
           dragging && "[box-shadow:var(--sh-float,0_0_0_1px_var(--border),var(--sh-2)),0_0_0_2px_var(--accent)]!",
         )}
         onDragOver={(e) => {
@@ -725,10 +726,11 @@ export function Composer() {
         }}
       >
         {/* 생성 중에만 테두리를 도는 빛 — 큰 원뿔 그라데이션을 transform 으로만 돌려(합성 단계) 매 프레임 다시 그리지 않는다.
-            덮개(bg-surface)가 1.5px 테두리만 남긴다. reduced-motion 이면 전역 규칙이 회전을 멈춘다. */}
+            덮개(bg-surface)가 1.5px 테두리만 남긴다. reduced-motion 이면 전역 규칙이 회전을 멈춘다.
+            색은 시안 .x-comp.glow — 로고 파랑 → 초록 → 강조색으로 한 바퀴 이어지는 고리(빈 구간 없음), 불투명도 .9 */}
         {isGenerating && (
-          <span aria-hidden className="pointer-events-none absolute -inset-[1.5px] -z-10 overflow-hidden rounded-[calc(var(--r-2xl,24px)+1.5px)]">
-            <span className="absolute left-1/2 top-1/2 aspect-square w-[max(150%,40rem)] -translate-x-1/2 -translate-y-1/2 animate-[spin_4s_linear_infinite] bg-[conic-gradient(transparent_0deg,var(--accent)_60deg,var(--second)_120deg,transparent_180deg)]" />
+          <span aria-hidden data-composer-glow className="pointer-events-none absolute -inset-[1.5px] -z-10 overflow-hidden rounded-[calc(var(--r-2xl,24px)+1.5px)] opacity-90">
+            <span className="absolute left-1/2 top-1/2 aspect-square w-[max(150%,40rem)] -translate-x-1/2 -translate-y-1/2 animate-[spin_4s_linear_infinite] bg-[conic-gradient(var(--mk-blue-a),var(--mk-green-a),var(--accent),var(--mk-blue-a))]" />
             <span className="absolute inset-[1.5px] rounded-[var(--r-2xl,24px)] bg-surface" />
           </span>
         )}
