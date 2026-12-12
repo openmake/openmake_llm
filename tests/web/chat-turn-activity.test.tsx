@@ -9,6 +9,7 @@ import React, { act } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MessageList } from '../../apps/web/components/chat/message-list';
 import { useAppStore } from '../../apps/web/lib/store';
+import { artifactFileName } from '../../apps/web/lib/artifact-download';
 import ko from '../../apps/web/messages/ko.json';
 import { history, withComposer, type Harness } from './composer-socket-harness';
 import { mount, ok, type View } from './install-harness';
@@ -21,7 +22,7 @@ const streamId = '9d1c2b3a-4e5f-4a6b-8c7d-0e1f2a3b4c5d';
 async function withList(fn: (view: View, doc: Document) => Promise<void>) {
   const store = useAppStore.getState();
   store.clearChat();
-  useAppStore.setState({ isGenerating: false, activeTool: null, turnToolCalls: [], pendingChatApprovals: [], activeAgent: null, activeSkills: [] });
+  useAppStore.setState({ isGenerating: false, activeTool: null, turnToolCalls: [], pendingChatApprovals: [], activeAgent: null, activeSkills: [], artifacts: [] });
   const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0, retry: false } } });
   const view = await mount(
     <QueryClientProvider client={client}><MessageList /></QueryClientProvider>,
@@ -114,6 +115,51 @@ test('끝난 답은 요약 알약 하나로 접히고, 펼치면 도구 카드�
   });
 });
 
+test('펼친 단계는 사람이 읽는 줄 — "웹 검색 · “검색어”" · "페이지 N곳 읽음 · 도메인", 인자 · 결과는 줄을 눌러 본다(시안 v2 .x-steps, L9)', async () => {
+  await withList(async (view, doc) => {
+    await set(view, {
+      chatHistory: [
+        { role: 'user', content: '질문' },
+        {
+          role: 'assistant',
+          content: '답',
+          toolCalls: [
+            { toolName: 'web_search', status: 'done', args: '{"query":"vLLM 처리량"}', preview: '결과 3건' },
+            { toolName: 'web_scrape', status: 'done', args: '{"url":"https://www.docs.example.org/guide"}' },
+            { toolName: 'web_scrape', status: 'done', args: '{"url":"https://arxiv.example.net/abs/1"}' },
+            { toolName: 'notion::query', status: 'error', durationMs: 1_500 },
+          ],
+          sources: [{ ...source(1), url: 'https://blog.example.com/post', source: 'blog.example.com' }],
+        },
+      ],
+    });
+    await view.click(q(doc, 'turn-summary')!);
+    const steps = [...toolList(doc)!.querySelectorAll<HTMLElement>(':scope > li')];
+    const text = (li: HTMLElement) => (li.querySelector('summary') ?? li).textContent!.replace(/\s+/g, ' ').trim();
+    assert.deepEqual(
+      steps.map((li) => li.getAttribute('data-step-kind')),
+      ['search', 'pages', 'tool'],
+      '읽기 호출 둘과 출처는 한 줄로 모인다',
+    );
+    assert.equal(text(steps[0]), fill(ko.chat.toolCards.searchFor, { query: 'vLLM 처리량' }));
+    assert.equal(
+      text(steps[1]),
+      [fill(ko.chat.toolCards.pagesRead, { count: 3 }), 'blog.example.com', 'docs.example.org', 'arxiv.example.net'].join(' · '),
+      '읽은 곳 수는 요약 알약과 같고(읽기 2 + 출처 1) 도메인이 이어진다',
+    );
+    assert.ok(text(steps[2]).startsWith('notion::query'));
+    assert.ok(text(steps[2]).includes(ko.chat.toolCards.failed));
+    assert.equal(steps[2].getAttribute('data-step-status'), 'error');
+
+    // 인자 · 결과는 줄 안의 접힘(details)에 그대로 남는다
+    const searchDetails = steps[0].querySelector('details')!;
+    assert.ok(searchDetails, '인자가 있는 줄은 펼칠 수 있다');
+    assert.ok(searchDetails.textContent!.includes('{"query":"vLLM 처리량"}'));
+    assert.ok(searchDetails.textContent!.includes('결과 3건'));
+    assert.equal(steps[2].querySelector('details'), null, '보일 인자 · 결과가 없으면 접힘도 없다');
+  });
+});
+
 test('기록에서 연 답은 시간 없이 센 것만 — 펼칠 것이 없으면 단추가 아니다', async () => {
   await withList(async (view, doc) => {
     await set(view, {
@@ -134,6 +180,27 @@ test('기록에서 연 답은 시간 없이 센 것만 — 펼칠 것이 없으�
   });
 });
 
+test('기록에서 연 답 — 도구 호출 기록이 없어도 출처로 "페이지 N곳 읽음 · 도메인" 줄을 그린다(L9)', async () => {
+  await withList(async (view, doc) => {
+    await set(view, {
+      chatHistory: [
+        { role: 'user', content: '질문' },
+        {
+          role: 'assistant', content: '답', reasoning: '짧은 생각',
+          sources: [{ ...source(1), url: 'https://docs.example.org/a', source: 'docs.example.org' }, { ...source(2), url: 'https://blog.example.com/b' }],
+        },
+      ],
+    });
+    await view.click(doc.querySelector<HTMLElement>('[data-testid="turn-summary"]')!);
+    const steps = [...doc.querySelectorAll<HTMLElement>('[data-turn-steps] li')];
+    assert.deepEqual(steps.map((li) => li.getAttribute('data-step-kind')), ['pages']);
+    assert.equal(
+      steps[0].textContent!.replace(/\s+/g, ' ').trim(),
+      [fill(ko.chat.toolCards.pagesRead, { count: 2 }), 'docs.example.org', 'blog.example.com'].join(' · '),
+    );
+  });
+});
+
 test('생성 중엔 활동 한 줄 + 경과 초(흐르는 빛), 도구·승인에 따라 문구가 바뀌고 본문이 흐르면 알약으로 접힌다', async () => {
   await withList(async (view, doc) => {
     await set(view, { chatHistory: [{ role: 'user', content: '질문' }], isGenerating: true, turnStartedAt: Date.now() - 4_200 });
@@ -149,7 +216,12 @@ test('생성 중엔 활동 한 줄 + 경과 초(흐르는 빛), 도구·승인�
     assert.equal(q(doc, 'activity-label')!.textContent, A.searching);
     const line = q(doc, 'activity-line')!;
     assert.equal(line.tagName, 'BUTTON');
-    assert.equal(toolList(doc), null, '도구 카드는 쌓이지 않고 활동 줄 안에 접혀 있다');
+    // 생성 중에는 단계가 펼쳐져 보인다(시안 v2, S5) — 활동 줄을 누르면 접고, 다시 누르면 편다
+    assert.equal(line.getAttribute('aria-expanded'), 'true', '생성 중에는 펼쳐 둔다');
+    assert.ok(toolList(doc));
+    await view.click(line);
+    assert.equal(line.getAttribute('aria-expanded'), 'false');
+    assert.equal(toolList(doc), null, '누르면 접힌다');
     await view.click(line);
     assert.equal(line.getAttribute('aria-expanded'), 'true');
     assert.ok(toolList(doc));
@@ -181,6 +253,49 @@ test('생성 중엔 활동 한 줄 + 경과 초(흐르는 빛), 도구·승인�
 
     await set(view, { activeTool: 'notion::query' });
     assert.equal(q(doc, 'activity-label')!.textContent, fill(ko.chat.tool.running, { tool: 'notion::query' }), '본문 도중 도구가 돌면 활동 줄로 돌아간다');
+  });
+});
+
+test('시안 v2 결정분 — 활동 줄에 에이전트 이름을 넣지 않고(L1), 아티팩트를 받는 동안 파일 이름을(AR6), 끝나면 단계를 접는다(S5)', async () => {
+  await withList(async (view, doc) => {
+    // L1 — 에이전트가 붙은 턴도 "생각하는 중"(이름은 입력창 위 칩이 보인다)
+    await set(view, {
+      chatHistory: [{ role: 'user', content: '질문' }],
+      isGenerating: true,
+      turnStartedAt: Date.now(),
+      activeAgent: { name: '리서처' },
+    });
+    assert.equal(q(doc, 'activity-label')!.textContent, A.thinking);
+    assert.ok(!q(doc, 'answer-pending')!.textContent!.includes('리서처'), '활동 줄에 에이전트 이름이 없다');
+
+    // AR6 — 아티팩트를 받는 동안은 본문이 흘러도 활동 줄이 "아티팩트 만드는 중 · 파일 이름"
+    await set(view, {
+      activeAgent: null,
+      turnToolCalls: [{ toolName: 'web_search', status: 'done', args: '{"query":"매출"}' }],
+      artifacts: [{ id: 'a1', kind: 'code', lang: 'html', title: 'dashboard', content: '<div>', streaming: true }],
+      chatHistory: [{ role: 'user', content: '질문' }, { role: 'assistant', content: '만들어 볼게요', streaming: true, artifactIds: ['a1'] }],
+    });
+    const file = artifactFileName({ title: 'dashboard', kind: 'code', lang: 'html' });
+    assert.equal(q(doc, 'activity-label')!.textContent, fill(A.makingArtifact, { file }));
+    // S5 — 생성 중에는 단계가 펼쳐져 있다
+    assert.equal(q(doc, 'activity-line')!.getAttribute('aria-expanded'), 'true');
+    assert.ok(toolList(doc), '생성 중 단계가 보인다');
+
+    await set(view, { artifacts: [{ id: 'a1', kind: 'code', lang: 'html', title: 'dashboard', content: '<div>', streaming: false }] });
+    assert.equal(q(doc, 'activity-line'), null, '다 받으면 알약으로 돌아간다');
+    assert.equal(q(doc, 'turn-summary')!.getAttribute('aria-expanded'), 'true', '흐르는 동안은 여전히 펼쳐 둔다');
+
+    // S5 — 답이 끝나면 접힌다
+    await set(view, {
+      isGenerating: false,
+      chatHistory: [
+        { role: 'user', content: '질문' },
+        { role: 'assistant', content: '만들어 볼게요', artifactIds: ['a1'], toolCalls: [{ toolName: 'web_search', status: 'done', args: '{"query":"매출"}' }] },
+      ],
+      turnToolCalls: [],
+    });
+    assert.equal(q(doc, 'turn-summary')!.getAttribute('aria-expanded'), 'false', '끝나면 알약으로 접힌다');
+    assert.equal(toolList(doc), null);
   });
 });
 
@@ -245,8 +360,20 @@ test('답이 시작되기 전 오류 — 가운데 알약 대신 답 자리에 �
 
     const doc = h.view.window.document;
     const error = q(doc, 'answer-error')!;
+    const cause = fill(ko.chatSocket.error, { message: '모델 응답 없음' });
     assert.ok(error.textContent!.includes(A.errorTitle));
-    assert.ok(error.textContent!.includes(fill(ko.chatSocket.error, { message: '모델 응답 없음' })));
+    // 서버가 준 원인은 "자세히"로 접혀 있다가 펼치면 그대로 보인다(시안 v2 오류 안내, L13)
+    assert.ok(!error.textContent!.includes(cause), '원인 문구는 접혀 있다');
+    const details = error.querySelector<HTMLButtonElement>('button[data-error-details]')!;
+    assert.equal(details.textContent, A.details);
+    assert.equal(details.getAttribute('aria-expanded'), 'false');
+    await h.view.click(details);
+    assert.equal(details.getAttribute('aria-expanded'), 'true');
+    const causeEl = doc.getElementById(details.getAttribute('aria-controls')!)!;
+    assert.equal(causeEl.textContent, cause, '펼치면 서버 원인 그대로');
+    await h.view.click(details);
+    assert.equal(details.getAttribute('aria-expanded'), 'false');
+    assert.ok(!error.textContent!.includes(cause), '다시 누르면 접힌다');
     assert.ok(!error.textContent!.includes(A.keptPartial), '받은 본문이 없으면 "남겨 두었다" 고 하지 않는다');
     assert.equal(doc.querySelector('div.flex.justify-center > .bg-danger-soft'), null, '가운데 빨간 알약은 없다');
 

@@ -34,7 +34,8 @@ describe('갤러리 배선(정적)', () => {
         expect(read('extensions-section.tsx')).not.toMatch(/grouping/i);
         const browser = read('catalog-browser.tsx');
         expect(browser).toContain('isGroupedCatalogView(catalogSource || catalogCategory, searchQuery)');
-        expect(browser).toContain('{p.hasMcp && (');
+        // 출처 안쪽 카드(X7)의 배지 줄 — MCP 배지는 hasMcp 하나로만 켜진다(다른 스위치 없음)
+        expect(browser).toContain('{p.hasMcp && <StatusBadge tone="outline" label="MCP" />}');
     });
     it('번역 키 3개가 5개 언어에 있다', () => {
         for (const lang of ['ko', 'en', 'ja', 'zh', 'de']) {

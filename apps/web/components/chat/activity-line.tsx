@@ -69,9 +69,12 @@ function useActivityLabel() {
       case "thinking":
         return a.headline ?? t("activity.thinking");
       case "agent":
-        return t("thinking.agentAnalyzing", { agent: a.agent });
+        // 에이전트 이름은 입력창 위 칩이 이미 보인다 — 활동 줄은 "생각하는 중"(시안 v2, L1)
+        return t("activity.thinking");
       case "skills":
         return t("thinking.skillsApplying", { skills: a.skills.join(", ") });
+      case "artifact":
+        return t("activity.makingArtifact", { file: a.fileName });
       default:
         return t("thinking.analyzing");
     }
