@@ -66,6 +66,9 @@ export {
   artifactConvertedFileName,
 } from "./artifact-filename";
 
+/** 답 본문의 마크다운 코드 영역 판정(코드 안 `<artifact>` 는 예시 글) — API 스트리밍 파서 · 저장 후처리와 웹 태그 원문 나누기 공용. */
+export { MarkdownCodeTracker, type MarkdownCodeCheck } from "./markdown-code";
+
 /** CSP 위반 보고 수신 경로 — 웹 proxy(보고 주소)와 API 라우트(수신)가 함께 쓴다. */
 export { CSP_REPORT } from "./csp-report";
 
