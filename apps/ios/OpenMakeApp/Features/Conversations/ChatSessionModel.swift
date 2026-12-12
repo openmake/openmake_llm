@@ -146,6 +146,9 @@ final class ChatSessionModel {
                     }
                     if state.isDone { break streamLoop }
                 }
+                // done 없이 이벤트가 끊겼다 — 받던 아티팩트를 받은 데까지로 멈춰 카드가 열리게 한다(이어받으면 되돌린다)
+                state.connectionLost()
+                apply(state)
                 guard resumeAttempts < Self.maxResumeAttempts else { break }
                 resumeAttempts += 1
                 statusText = "연결을 복구하고 있어요"

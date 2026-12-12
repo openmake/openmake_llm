@@ -818,6 +818,8 @@
       "splitView": "分屏视图",
       "sandbox": "沙盒预览",
       "lines": "{count} 行",
+      "unsaved": "未保存",
+      "unsavedNotice": "只有已接收的部分。此工件未保存。",
       "switcher": "此对话中的工件",
       "additions": "新增 {count} 行",
       "deletions": "删除 {count} 行"

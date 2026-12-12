@@ -10,6 +10,8 @@ struct ArtifactDocument: Identifiable, Equatable {
     let language: String?
     let content: String
     let isComplete: Bool
+    /// 받던 중에 답이 끝나 본문이 받은 데까지만 있다(ChatArtifact.isPartial) — 카드에 작게 알린다
+    let isPartial: Bool
 
     init(
         id: String,
@@ -17,7 +19,8 @@ struct ArtifactDocument: Identifiable, Equatable {
         title: String,
         language: String?,
         content: String,
-        isComplete: Bool
+        isComplete: Bool,
+        isPartial: Bool = false
     ) {
         self.id = id
         self.kind = kind
@@ -25,6 +28,7 @@ struct ArtifactDocument: Identifiable, Equatable {
         self.language = language
         self.content = content
         self.isComplete = isComplete
+        self.isPartial = isPartial
     }
 
     init(streamed: ChatArtifact) {
@@ -34,7 +38,8 @@ struct ArtifactDocument: Identifiable, Equatable {
             title: streamed.title,
             language: streamed.language,
             content: streamed.content,
-            isComplete: streamed.isComplete)
+            isComplete: streamed.isComplete,
+            isPartial: streamed.isPartial)
     }
 
     init(stored: SessionArtifact) {
@@ -65,7 +70,7 @@ struct ArtifactCard: View {
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Instrument.fg)
                         .lineLimit(1)
-                    Text(document.language ?? document.kind.uppercased())
+                    Text(subtitle)
                         .font(.caption2)
                         .foregroundStyle(Instrument.muted)
                 }
@@ -87,7 +92,13 @@ struct ArtifactCard: View {
         .buttonStyle(.plain)
         .disabled(!document.isComplete)
         .accessibilityLabel("아티팩트 \(document.title)")
-        .accessibilityValue(document.isComplete ? "열기" : "생성 중")
+        .accessibilityValue(document.isComplete ? (document.isPartial ? "열기, 받은 데까지만" : "열기") : "생성 중")
+    }
+
+    /// 종류 — 받던 중에 끊긴 것은 "받은 데까지만" 을 덧붙인다(웹 카드의 "저장 안 됨" 자리)
+    private var subtitle: String {
+        let kind = document.language ?? document.kind.uppercased()
+        return document.isPartial ? "\(kind) · 받은 데까지만" : kind
     }
 
     private var symbol: String {

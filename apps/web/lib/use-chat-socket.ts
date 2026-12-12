@@ -562,7 +562,8 @@ export function useChatSocket() {
           // sessionId 는 session_created 이벤트가 담당(done 페이로드엔 없음).
           // cleanedContent 가 있으면 누적 본문을 placeholder 치환본으로 reset(아티팩트 이중 렌더 방지).
           if (data.messageId) finalizeLastAssistant(data.messageId, data.cleanedContent);
-          setStreaming(false);
+          // done 은 서버가 이 답(과 그 아티팩트)을 저장한 뒤에 온다 — 이 턴의 아티팩트를 저장됨으로 둔다
+          setStreaming(false, { saved: true });
           setModeProgress(null);
           setOrchestratorProgress(null);
           setActiveTool(null);

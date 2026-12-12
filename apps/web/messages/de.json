@@ -818,6 +818,8 @@
       "splitView": "Geteilte Ansicht",
       "sandbox": "Sandbox-Vorschau",
       "lines": "{count, plural, one {# Zeile} other {# Zeilen}}",
+      "unsaved": "Nicht gespeichert",
+      "unsavedNotice": "Nur der empfangene Teil ist da. Dieses Artefakt wurde nicht gespeichert.",
       "switcher": "Artefakte in dieser Unterhaltung",
       "additions": "{count, plural, one {# Zeile hinzugefügt} other {# Zeilen hinzugefügt}}",
       "deletions": "{count, plural, one {# Zeile entfernt} other {# Zeilen entfernt}}"
