@@ -30,7 +30,7 @@ import { applyReportRender } from '../chat-service/report-block';
 import { AGENT_TASK_INCOMPLETE_MARKER, getAgentTaskVerifyFailedNudge, getAgentTaskTestsFailedNudge } from '../../prompts/agent-task-prompt';
 import { getVerifyHeldAnswerNote } from '../../prompts/agent-task-turn-loop';
 import { AGENT_TASK_TURN_LOOP } from '../../config/agent-task-turn-loop';
-import { judgeGoal, buildJudgeExecutionContext, buildJudgeArtifactSummary, withUserRejectionsJudgeNote, withWorkspaceJudgeNote, type JudgeUserRejection } from './goal-judge';
+import { judgeGoal, judgeCallFailure, shouldRetryJudgeInternally, buildJudgeExecutionContext, buildJudgeArtifactSummary, withUserRejectionsJudgeNote, withWorkspaceJudgeNote, type JudgeOutcome, type JudgeUserRejection } from './goal-judge';
 import { AgentTaskApprovalRepository } from '../../data/repositories/agent-task-approval-repository';
 import { getPool } from '../../data/models/unified-database';
 import { verifyCodeArtifacts } from './deliverable-verify';
@@ -39,7 +39,7 @@ import { combineVerification, VERIFICATION_FAILED_ERROR, type VerificationStatus
 import { persistArtifactSteps, persistJudgeStep, persistVerifySkippedStep, verifyExhaustedMessage } from './task-steps';
 import type { VerifyGate, VerifyRetryCounts } from './verify-retry';
 import { maybePersistCodeDiff } from './code-diff';
-import { judgeClientFor } from './role-client';
+import { judgeClientsFor } from './role-client';
 import { withWriteFailureFootnote } from './write-failure-footnote';
 import { withSandboxUnavailableFootnote, withSandboxUnavailableJudgeNote } from './sandbox-unavailable';
 import { collectVerificationEvidence } from './verification-evidence';
@@ -50,6 +50,7 @@ import { createLogger } from '../../utils/logger';
 import type { TaskRuntime } from '../task-sandbox/runtime';
 import type { TaskSandboxConfig } from '../../config/task-sandbox';
 import type { ChatMessage } from '../../llm/types';
+import type { LLMClient } from '../../llm';
 import { withToolAnswers } from './tool-answers';
 
 const logger = createLogger('AgentTaskService');
@@ -244,22 +245,28 @@ export async function finalizeTask(input: FinalizeInput): Promise<FinalizeOutcom
         }
         // 셰도우 경로에선 ANSWER 에서 떨어져 나간 산출물을 함께 싣는다(적용 경로는 아티팩트 0 이라 빈 값).
         // 원장 귀속 — 판정 호출의 비용도 이 작업 id 로 묶는다.
-        const outcome = await runWithCostSession(taskId, async () => {
+        const outcome: JudgeOutcome = await runWithCostSession(taskId, async () => {
             try {
-                const judgeClient = await judgeClientFor(userId, { internalOnly: sandboxCfg.internalOnly });
-                return await judgeGoal(judgeClient, goal, body ?? '', signal, execCtx,
+                const judges = await judgeClientsFor(userId, { internalOnly: sandboxCfg.internalOnly });
+                const ask = (client: LLMClient) => judgeGoal(client, goal, body ?? '', signal, execCtx,
                     artifacts.length > 0 ? buildJudgeArtifactSummary(artifacts) : undefined);
+                const first = await ask(judges.client);
+                const failure = first.failure && !first.failure.model ? { ...first.failure, model: judges.label } : first.failure;
+                // 외부 판정 모델 호출 실패(403 등)면 내부 판정 모델로 한 번 다시 묻는다(하네스 V1). 그래도 실패하면 fail-open.
+                if (!judges.internalFallback || signal.aborted || !shouldRetryJudgeInternally(failure)) return { ...first, ...(failure ? { failure } : {}) };
+                logger.warn(`[AgentTask] 외부 판정 모델 호출 실패(${failure?.status ? `HTTP ${failure.status}` : failure?.code ?? '연결 오류'} · ${judges.label}) — 내부 판정 모델로 다시 판정: ${taskId}`);
+                return { ...(await ask(judges.internalFallback())), retriedFrom: failure };
             } catch (e) {
                 const message = e instanceof Error ? e.message : String(e);
                 logger.warn(`[AgentTask] 판정 호출 실패 — 기존 결과 보존: ${taskId}: ${message}`);
-                return { achieved: null, reason: '', raw: `error: ${message.slice(0, AGENT_TASK_LIMITS.GOAL_JUDGE_RAW_KEEP_CHARS)}` };
+                return { achieved: null, reason: '', raw: `error: ${message.slice(0, AGENT_TASK_LIMITS.GOAL_JUDGE_RAW_KEEP_CHARS)}`, failure: judgeCallFailure(e) };
             }
         });
         const achieved = outcome.achieved;
         const judged: JudgeVerdict = achieved === null ? 'unknown' : achieved ? 'achieved' : 'not_achieved';
         // 판정·사유·입력 요약을 스텝으로 남긴다 — 오판 사후 규명용(관측 전용, fail-open).
         stepNumber = await persistJudgeStep(
-            taskId, stepNumber, judged, outcome.reason, outcome.raw, execCtx, { shadow: !judgeApplies });
+            taskId, stepNumber, judged, outcome.reason, outcome.raw, execCtx, { shadow: !judgeApplies, failure: outcome.failure, retriedFrom: outcome.retriedFrom });
         emitStep(judgeApplies ? 'judge' : 'judge_shadow', undefined,
             `${judgeApplies ? '' : '[셰도우] '}판정: ${judged}${outcome.reason ? ` — ${outcome.reason}` : ''}`);
         // 셰도우는 여기까지. `judge_verdict` 컬럼은 'skipped' 로 둔다 — 적용된 판정만 담는

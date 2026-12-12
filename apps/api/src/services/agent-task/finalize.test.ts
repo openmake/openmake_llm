@@ -27,7 +27,8 @@ jest.mock('./goal-judge', () => ({
 }));
 jest.mock('./deliverable-verify', () => ({ verifyCodeArtifacts: jest.fn(async () => ({ ok: true, status: 'passed', report: '' })) }));
 jest.mock('./workspace-test-verify', () => ({ verifyWorkspaceTests: jest.fn(async (_r: unknown, _t: string, _u: unknown, n: number) => ({ ran: false, ok: true, status: 'not_run' as const, report: '', stepNumber: n })) }));
-jest.mock('./role-client', () => ({ judgeClientFor: jest.fn(async () => ({})) }));
+// 판정 클라이언트 — 기본은 내부 모델(대체 없음). V1 시험이 외부 모델 + 내부 대체를 넣는다.
+jest.mock('./role-client', () => ({ judgeClientFor: jest.fn(async () => ({})), judgeClientsFor: jest.fn(async () => ({ client: {}, label: 'local-llm:judge' })) }));
 jest.mock('./task-steps', () => ({
     persistArtifactSteps: jest.fn(async (_t: string, _a: unknown[], n: number) => n + 1),
     persistJudgeStep: jest.fn(async (_t: string, n: number) => n + 1),
@@ -53,7 +54,7 @@ import type { TaskRuntime } from '../task-sandbox/runtime';
 import type { TaskSandboxConfig } from '../../config/task-sandbox';
 import type { ChatMessage } from '../../llm/types';
 import { VERIFY_EVIDENCE } from '../../config/agent-task-tools';
-import { judgeClientFor } from './role-client';
+import { judgeClientsFor } from './role-client';
 
 const judgeMock = judgeGoal as jest.MockedFunction<typeof judgeGoal>;
 const judgeStepMock = persistJudgeStep as jest.MockedFunction<typeof persistJudgeStep>;
@@ -162,7 +163,7 @@ describe('finalizeTask — 완료 관문 단일화(091)', () => {
     });
 
     it.each([true, false])('판정 모델 해석 실패는 자기신고 여부에 맞는 기존 결과를 보존한다: %s', async (incomplete) => {
-        jest.mocked(judgeClientFor).mockRejectedValueOnce(new Error('judge role unavailable'));
+        jest.mocked(judgeClientsFor).mockRejectedValueOnce(new Error('judge role unavailable'));
         const i = input({ rawContent: `${incomplete ? AGENT_TASK_INCOMPLETE_MARKER : ''}작업 결과`, toolEvidence: '- bash: execution result' });
         expect((await finalizeTask(i)).kind).toBe(incomplete ? 'goal_incomplete' : 'completed');
         expect(lastUpdate(i)).toMatchObject({ status: incomplete ? 'failed' : 'completed', result: '작업 결과', judgeVerdict: 'unknown' });
@@ -450,6 +451,52 @@ describe('finalizeTask — workspace 테스트 게이트(2026-09-06)', () => {
 
         expect(testsMock).toHaveBeenCalledTimes(1);
         expect(out.kind).toBe('completed');
+    });
+});
+
+// 하네스 V1 — 외부 판정 모델 403 세 건(12-03)이 판정 불가로 남고 스텝에는 "(파싱 실패)" 로 기록됐다
+describe('finalizeTask — 판정 호출 실패를 내부 판정 모델로 한 번 다시 묻는다(V1)', () => {
+    const external = { client: { tag: 'ext' }, label: 'openrouter:judge-x', internalFallback: jest.fn(() => ({ tag: 'int' })) };
+    const http = (status: number) => ({ achieved: null, reason: '', raw: 'error: forbidden', failure: { kind: 'call_error' as const, status } });
+
+    beforeEach(() => { jest.mocked(judgeClientsFor).mockResolvedValue(external as never); external.internalFallback.mockClear(); });
+    // 남은 1회용 응답이 다음 describe 로 새지 않게(되돌려 보기에서 소비되지 않은 값) 비운다
+    afterEach(() => { jest.mocked(judgeClientsFor).mockResolvedValue({ client: {}, label: 'local-llm:judge' } as never); judgeMock.mockReset(); });
+
+    it('외부 판정 403 → 내부 재판정 달성 → passed, 스텝에 첫 실패(403·모델)가 남는다', async () => {
+        judgeMock.mockResolvedValueOnce(http(403)).mockResolvedValueOnce({ achieved: true, reason: '파일 확인', raw: '' });
+        const i = input();
+        await finalizeTask(i);
+        expect(external.internalFallback).toHaveBeenCalledTimes(1);
+        expect(judgeMock.mock.calls[1][0]).toEqual({ tag: 'int' });
+        expect(lastUpdate(i)).toMatchObject({ status: 'completed', judgeVerdict: 'achieved', verificationStatus: 'passed' });
+        expect(judgeStepMock.mock.calls[0][6]).toMatchObject({ retriedFrom: { kind: 'call_error', status: 403, model: 'openrouter:judge-x' } });
+    });
+
+    it('재판정도 실패하면 fail-open — completed + inconclusive, 스텝에는 호출 실패로 남는다', async () => {
+        judgeMock.mockResolvedValueOnce(http(403)).mockResolvedValueOnce(http(503));
+        const i = input();
+        await finalizeTask(i);
+        expect(lastUpdate(i)).toMatchObject({ status: 'completed', judgeVerdict: 'unknown', verificationStatus: 'inconclusive' });
+        expect(judgeStepMock.mock.calls[0][6]).toMatchObject({ failure: { kind: 'call_error', status: 503 }, retriedFrom: { status: 403 } });
+    });
+
+    it.each([
+        ['429(잠시 몰림)', http(429)],
+        ['응답 파싱 실패', { achieved: null, reason: '', raw: 'blah', failure: { kind: 'parse_error' as const } }],
+    ])('%s 는 다시 묻지 않는다', async (_label, first) => {
+        judgeMock.mockResolvedValueOnce(first);
+        await finalizeTask(input());
+        expect(external.internalFallback).not.toHaveBeenCalled();
+        expect(judgeMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('내부 판정 모델(대체 없음)은 종전대로 한 번만 묻는다 — 실패 원인에 판정 모델 이름을 채운다', async () => {
+        jest.mocked(judgeClientsFor).mockResolvedValueOnce({ client: {}, label: 'local-llm:judge' } as never);
+        judgeMock.mockResolvedValueOnce(http(500));
+        await finalizeTask(input());
+        expect(judgeMock).toHaveBeenCalledTimes(1);
+        expect(judgeStepMock.mock.calls[0][6]).toMatchObject({ failure: { status: 500, model: 'local-llm:judge' } });
     });
 });
 

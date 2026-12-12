@@ -27,7 +27,7 @@ jest.mock('../goal-judge', () => ({
 }));
 jest.mock('../deliverable-verify', () => ({ verifyCodeArtifacts: jest.fn() }));
 jest.mock('../workspace-test-verify', () => ({ verifyWorkspaceTests: jest.fn() }));
-jest.mock('../role-client', () => ({ judgeClientFor: jest.fn(async () => ({})) }));
+jest.mock('../role-client', () => ({ judgeClientFor: jest.fn(async () => ({})), judgeClientsFor: jest.fn(async () => ({ client: {}, label: 'local-llm:judge' })) }));
 jest.mock('../task-steps', () => ({
     ...jest.requireActual('../task-steps'),
     persistArtifactSteps: jest.fn(async (_t: string, _a: unknown[], n: number) => n),

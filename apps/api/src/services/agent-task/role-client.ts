@@ -333,10 +333,20 @@ export function isModelOutageError(err: unknown): boolean {
 
 /** 'judge' role 별도 해석 — agent 실행 모델과 판정 모델을 분리 배정 가능. */
 export async function judgeClientFor(userId: string, opts: { internalOnly?: boolean } = {}): Promise<LLMClient> {
+    return (await judgeClientsFor(userId, opts)).client;
+}
+
+/**
+ * 판정 클라이언트와 내부 대체(하네스 V1) — 배정된 판정 모델이 외부면, 호출이 실패했을 때 한 번 다시 물을 내부 판정 모델도 준다
+ * (12-03 판정 403 세 건이 판정 불가로 남았다). 내부 모델이거나 내부 전용 실행이면 대체가 없다.
+ */
+export async function judgeClientsFor(userId: string, opts: { internalOnly?: boolean } = {}): Promise<{ client: LLMClient; label: string; internalFallback?: () => LLMClient }> {
     const resolved = await resolveRoleClientForUser('judge', userId);
+    const internal = (): LLMClient => createClient({ model: getModelForRole('judge'), userId });
     // 내부 전용 실행은 판정에도 외부 모델을 쓰지 않는다 — 판정 입력에 작업 결과(사용자 PC 의 자료)가 들어간다.
-    if (opts.internalOnly && resolved.providerId !== 'local-llm') return createClient({ model: getModelForRole('judge'), userId });
-    return resolved.client;
+    if (opts.internalOnly && resolved.providerId !== 'local-llm') return { client: internal(), label: `local-llm:${getModelForRole('judge')}` };
+    if (resolved.providerId === 'local-llm') return { client: resolved.client, label: resolved.fullId };
+    return { client: resolved.client, label: resolved.fullId, internalFallback: internal };
 }
 
 /** 생성자 기본 클라이언트 — model 미지정 시 'agent' role 전역 티어. */
