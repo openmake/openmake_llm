@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.173.14](https://github.com/openmake/openmake_llm/compare/v1.173.13...v1.173.14) (2026-12-12)
+
+
+### 🐛 버그 수정
+
+* **web:** 시안 마지막 묶음 — 인용 미리보기 · 설정 카드 · 작업 산출물 · 드로어 머리, 좁은 화면 시트 "중단" · 빈 미리보기는 코드 탭 ([ca84b90](https://github.com/openmake/openmake_llm/commit/ca84b90c57e84af7f665813ff1723ae1f5279e49))
+
 ## [1.173.13](https://github.com/openmake/openmake_llm/compare/v1.173.12...v1.173.13) (2026-12-12)
 
 
