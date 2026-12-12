@@ -47,6 +47,18 @@ export function runStateOf(state: AgentRoleState): ThinkingRunState {
 }
 
 /**
+ * PURE: 작업이 실제로 쓰는 agent 모델 — 해석한 모델(resolved) 또는 내부 기본 모델(내부 전용·이미지 미지원 외부 모델).
+ * 작업 시작(initAgentRoleState)과 모델 대기 스윕의 작업 모델별 확인(하네스 A4)이 같은 규칙을 쓴다.
+ * vision 은 명시적으로 false 일 때만 — 모르는 모델(undefined)은 종전대로 외부를 쓰고 4xx 폴백에 맡긴다.
+ */
+export function chooseAgentModel(p: { external: boolean; internalOnly?: boolean; hasImages?: boolean; vision?: boolean }): 'resolved' | 'internal_only' | 'no_vision' {
+    if (!p.external) return 'resolved';
+    if (p.internalOnly) return 'internal_only';
+    if (p.hasImages && p.vision === false) return 'no_vision';
+    return 'resolved';
+}
+
+/**
  * 'agent' role 해석 (사용자 매핑 → 전역 env → 로컬 default, fail-open).
  * explicitClient 가 주어지면(생성자 model 명시) 해석을 건너뛰고 그대로 사용.
  */
@@ -63,13 +75,13 @@ export async function initAgentRoleState(
     }
     const resolved = await resolveRoleClientForUser('agent', userId);
     const external = resolved.providerId !== 'local-llm';
-    if (external && opts.internalOnly) {
+    const choice = chooseAgentModel({ external, internalOnly: opts.internalOnly, hasImages: opts.hasImages, vision: external ? knownExternalVision(resolved.providerId, resolved.modelId) : undefined });
+    if (choice === 'internal_only') {
         // 내부 모델이 응답하지 못하면 작업은 실패한다 — 외부로 넘기는 경로는 없다(fallbackDone 으로 강등 로직도 닫는다).
         logger.info(`[AgentTask] ${taskId} 내부 전용 — 외부 모델 ${resolved.fullId} 대신 내부 모델 사용`);
         return { client: createClient({ model: getModelForRole('agent'), userId }), external: false, fallbackDone: true, blockedExternal: resolved.fullId, ...thinkingInit(opts.thinkingLevel) };
     }
-    // 명시적으로 false 일 때만 — 모르는 모델(undefined)은 종전대로 외부를 쓰고 4xx 폴백에 맡긴다.
-    if (external && opts.hasImages && knownExternalVision(resolved.providerId, resolved.modelId) === false) {
+    if (choice === 'no_vision') {
         logger.info(`[AgentTask] ${taskId} 외부 모델 ${resolved.fullId} 는 이미지 입력 미지원 — 내부 모델 사용`);
         return { client: createClient({ model: getModelForRole('agent'), userId }), external: false, fallbackDone: true, skippedExternal: resolved.fullId, ...thinkingInit(opts.thinkingLevel) };
     }

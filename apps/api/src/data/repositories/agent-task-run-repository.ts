@@ -41,7 +41,7 @@ export const AGENT_TASK_RECOVERY_LIMIT_ERROR = 'recovery_limit';
 /** 복구 claim 이 남기는 이벤트 사유 — agent-task-repository.claimAgentTaskForRecovery 가 쓰는 문구와 같아야 한다 */
 export const RECOVERY_CLAIM_REASON = 'boot recovery claim';
 /** 복구 횟수를 처음부터 다시 세게 하는 이벤트 — 이전 중단, 사용자의 재실행·이어하기 */
-const RECOVERY_COUNT_RESET_REASONS: readonly string[] = [AGENT_TASK_RECOVERY_LIMIT_ERROR, 'execute claim', 'resume claim'];
+export const RECOVERY_COUNT_RESET_REASONS: readonly string[] = [AGENT_TASK_RECOVERY_LIMIT_ERROR, 'execute claim', 'resume claim'];
 
 export class AgentTaskRunRepository extends BaseRepository {
     /**

@@ -18,14 +18,20 @@
  */
 import { getUnifiedDatabase, getPool } from '../../data/models/unified-database';
 import { AgentTaskRepository } from '../../data/repositories/agent-task-repository';
+import type { ParkedTaskRow } from '../../data/repositories/agent-task-park-repository';
 import { AGENT_TASK_TURN_LOOP } from '../../config/agent-task-turn-loop';
 import { AGENT_TASK_MODEL_WAIT_REASON } from '../../config/agent-task-park-reasons';
+import { AGENT_TASK_PARK_SWEEP } from '../../config/agent-task-park-sweep';
 import { getModelForRole } from '../../config/model-roles';
-import { createClient } from '../../llm';
+import { createClient, type LLMClient } from '../../llm';
+import { resolveRoleClientForUser } from '../model-role-resolver';
+import { knownExternalVision } from '../chat-service/model-capabilities';
 import { getApprovalRegistry } from '../task-sandbox/approval-gate';
 import { createLogger } from '../../utils/logger';
-import { isModelOutageError } from './role-client';
-import { AgentTaskAbort, AgentTaskParked } from './types';
+import { chooseAgentModel, isModelOutageError } from './role-client';
+import { decideTaskEgress } from './task-egress';
+import { listParkedTasksPaged } from './parked-pages';
+import { AgentTaskAbort, AgentTaskParked, type AgentTaskInputFile } from './types';
 
 const logger = createLogger('AgentTaskModelWait');
 
@@ -56,13 +62,43 @@ export function modelWaitAction(p: { modelUp: boolean; waitedMs: number; maxMs: 
  * 판단을 맡기는 호출이 아니라 상태 확인이다(LLM 판단 경계 A·B·C 형 어느 것도 아님). 대기 중인 작업이 있을 때만 불린다.
  */
 export async function probeAgentModel(): Promise<boolean> {
+    return probeModelClient(createClient({ model: getModelForRole('agent') }));
+}
+
+/** 주어진 모델 클라이언트가 지금 응답하는가 — 한 토큰짜리 호출. 절대 throw 하지 않는다. */
+async function probeModelClient(client: LLMClient): Promise<boolean> {
     try {
-        await createClient({ model: getModelForRole('agent') })
+        await client
             .derive({ timeout: AGENT_TASK_TURN_LOOP.MODEL_WAIT_PROBE_TIMEOUT_MS, maxRetries: 0 })
             .chat([{ role: 'user', content: 'ping' }], { num_predict: 1 });
         return true;
     } catch {
         return false;
+    }
+}
+
+/**
+ * 대기 중인 작업이 실제로 쓸 agent 모델(하네스 A4) — 작업 시작과 같은 규칙(chooseAgentModel): 사용자 역할 배정 모델,
+ * 내부 전용 실행·이미지 미지원 외부 모델이면 내부 기본 모델. key 가 같은 작업끼리는 확인을 한 번만 한다.
+ * 해석이 실패하거나 사용자를 모르면 기본 모델(종전 동작). 작업 행은 외부 모델로 해석된 경우에만 읽는다(내부 전용 판정에 목표·첨부가 필요).
+ */
+export async function resolveParkedTaskModel(t: Pick<ParkedTaskRow, 'id' | 'user_id'>): Promise<{ key: string; client: LLMClient }> {
+    const fallback = () => { const model = getModelForRole('agent'); return { key: `default:${model}`, client: createClient({ model }) }; };
+    if (t.user_id === null || t.user_id === undefined) return fallback();
+    try {
+        const userId = String(t.user_id);
+        const resolved = await resolveRoleClientForUser('agent', userId);
+        const external = resolved.providerId !== 'local-llm';
+        if (!external) return { key: resolved.fullId, client: resolved.client };
+        const task = await getUnifiedDatabase().getAgentTask(t.id);
+        const files = Array.isArray(task?.input_files) ? task.input_files as AgentTaskInputFile[] : [];
+        const internalOnly = decideTaskEgress({ executor: task?.executor, goal: task?.goal ?? '', files }).internalOnly;
+        const hasImages = Array.isArray(task?.input_images) && task.input_images.length > 0;
+        const choice = chooseAgentModel({ external, internalOnly, hasImages, vision: knownExternalVision(resolved.providerId, resolved.modelId) });
+        return choice === 'resolved' ? { key: resolved.fullId, client: resolved.client } : fallback();
+    } catch (e) {
+        logger.warn(`[${t.id}] 작업 모델 해석 실패 — 기본 모델로 확인: ${e instanceof Error ? e.message : e}`);
+        return fallback();
     }
 }
 
@@ -75,26 +111,41 @@ export async function sweepModelWaitTasks(): Promise<{ resumed: number; expired:
     try { return await sweepModelWaitTasksOnce(); } finally { sweeping = false; }
 }
 
+/** PURE: 대기 시간 — 마지막 표식부터 잰 값과 진행 없이 이어진 첫 모델 대기부터 잰 값 중 긴 쪽(하네스 A4: 재개 → 재대기가 기산점을 되돌리지 않게). */
+export function modelWaitElapsedMs(t: Pick<ParkedTaskRow, 'waited_ms' | 'model_wait_total_ms'>): number {
+    return Math.max(Number(t.waited_ms ?? 0) || 0, Number(t.model_wait_total_ms ?? 0) || 0);
+}
+
 async function sweepModelWaitTasksOnce(): Promise<{ resumed: number; expired: number }> {
     const out = { resumed: 0, expired: 0 };
+    const repo = new AgentTaskRepository(getPool());
     let rows;
     try {
-        rows = (await new AgentTaskRepository(getPool()).listParkedTasks()).filter((t) => t.reason === AGENT_TASK_MODEL_WAIT_REASON);
+        // (A3) 사유를 SQL 에서 거르고 끝까지 읽는다 — 앞에 다른 사유가 200건 있어도 빠지지 않게. 대역이 사유를 무시해도 여기서 한 번 더 거른다.
+        rows = (await listParkedTasksPaged(repo, { reason: AGENT_TASK_MODEL_WAIT_REASON })).filter((t) => t.reason === AGENT_TASK_MODEL_WAIT_REASON);
     } catch (e) {
         logger.warn(`모델 대기 작업 조회 실패(건너뜀): ${e instanceof Error ? e.message : e}`);
         return out;
     }
     if (rows.length === 0) return out;
-    const modelUp = await probeAgentModel();
+    // (A4) 작업이 실제로 쓸 모델마다 한 번씩 확인한다 — 종전에는 기본 모델 하나로 전체 재개를 판단했다.
+    const probes = new Map<string, Promise<boolean>>();
     // hitl-park 는 AgentTaskService 를 끌어온다 — 이 모듈은 실행 루프가 쓰므로 정적으로 묶지 않는다.
     const { resumeParkedTask } = await import('./hitl-park');
     for (const t of rows) {
         try {
-            const action = modelWaitAction({ modelUp, waitedMs: Number(t.waited_ms ?? 0), maxMs: AGENT_TASK_TURN_LOOP.MODEL_WAIT_MAX_MS });
+            const target = await resolveParkedTaskModel(t);
+            let up = probes.get(target.key);
+            if (!up) {
+                // 확인 수 상한 — 넘는 모델의 작업은 이번 주기에 재개하지 않는다(만료 판단은 그대로)
+                up = probes.size < AGENT_TASK_PARK_SWEEP.MODEL_WAIT_MAX_PROBES ? probeModelClient(target.client) : Promise.resolve(false);
+                probes.set(target.key, up);
+            }
+            const action = modelWaitAction({ modelUp: await up, waitedMs: modelWaitElapsedMs(t), maxMs: AGENT_TASK_TURN_LOOP.MODEL_WAIT_MAX_MS });
             if (action === 'resume') { if (await resumeParkedTask(t.id)) out.resumed++; continue; }
             if (action === 'expire') {
-                await getUnifiedDatabase().updateAgentTask(t.id, { status: 'failed', error: AGENT_TASK_MODEL_WAIT_EXPIRED_ERROR, terminalNotifyPending: true });
-                out.expired++;
+                // (A2) 읽은 주차 표식이 그대로일 때만 — 조회·모델 확인 사이에 재개됐거나 다시 대기에 들어간 작업은 덮지 않는다
+                if (await repo.failParkedTask(t.id, { parkEventId: t.park_event_id, reason: AGENT_TASK_MODEL_WAIT_REASON, error: AGENT_TASK_MODEL_WAIT_EXPIRED_ERROR })) out.expired++;
             }
         } catch (e) {
             logger.warn(`[${t.id}] 모델 대기 처리 실패(다음 주기에 재시도): ${e instanceof Error ? e.message : e}`);

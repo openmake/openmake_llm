@@ -7,11 +7,16 @@
  */
 import { BaseRepository, QueryParam } from './base-repository';
 import type { AgentTask } from '../models/unified-database.types';
-import { recoverableRestartCondition } from './agent-task-run-repository';
+import { recoverableRestartCondition, RECOVERY_COUNT_RESET_REASONS } from './agent-task-run-repository';
 import { claimableLeaseSql, orphanedClaimSql, reclaimableOrphanSql } from './agent-task-lease-sql';
-import { AGENT_TASK_PARKED_REASON, AGENT_TASK_PARK_REASONS } from '../../config/agent-task-park-reasons';
-import type { ParkedTaskRow } from './agent-task-park-repository';
-import { decidedAfterTakeoverBoundarySql } from './agent-task-event-sql';
+import { AGENT_TASK_PARKED_REASON, AGENT_TASK_PARK_REASONS, AGENT_TASK_MODEL_WAIT_REASON } from '../../config/agent-task-park-reasons';
+import type { ParkedTaskRow, ParkedListOptions } from './agent-task-park-repository';
+import { decidedAfterTakeoverBoundarySql, withTransitionEventSql } from './agent-task-event-sql';
+import { classifyAgentTaskFailure } from '../../config/agent-task-failure-class';
+
+/** 마지막 전이 이벤트의 열 — 주차 표식(사유·id·시각)을 읽는다. */
+const lastEventSql = (col: string, alias = 't'): string =>
+    `(SELECT e.${col} FROM agent_task_events e WHERE e.task_id = ${alias}.id ORDER BY e.id DESC LIMIT 1)`;
 
 /**
  * 주차(F16.7) 판정 SQL — paused 이고 마지막 전이 이벤트 사유가 주차 사유(hitl_parked·device_wait). 부팅 마킹·복구·재개 claim·스윕이 같은 조건을 쓴다.
@@ -84,19 +89,63 @@ export class AgentTaskLifecycleRepository extends BaseRepository {
         return true;
     }
 
-    /** 주차 중인 작업 목록 — 스윕이 결정 도착(재개)·만료(실패)·대기(워크스페이스 유지)로 나눈다. */
-    async listParkedTasks(limit = 200): Promise<ParkedTaskRow[]> {
+    /**
+     * 주차 중인 작업 목록 — 스윕이 결정 도착(재개)·만료(실패)·대기(워크스페이스 유지)로 나눈다.
+     * (하네스 A3) reason 을 주면 그 사유만 SQL 에서 거르고, after 커서로 (updated_at, id) 다음 쪽을 읽는다 — 종전에는 모든 사유를 합쳐
+     * 오래된 limit 건만 읽어, 앞에 다른 사유가 limit 건 있으면 뒤 작업이 재개·만료에서 빠졌다. 스윕은 listParkedTasksPaged 로 끝까지 읽는다.
+     */
+    async listParkedTasks(limit = 200, opts: ParkedListOptions = {}): Promise<ParkedTaskRow[]> {
+        const params: QueryParam[] = [limit];
+        let filter = '';
+        let modelWaitCol = '';
+        if (opts.reason) {
+            params.push(opts.reason);
+            const reasonParam = `$${params.length}`;
+            filter += ` AND COALESCE(${lastEventSql('reason')}, '') = ${reasonParam}`;
+            if (opts.reason === AGENT_TASK_MODEL_WAIT_REASON) {
+                // (A4) 진행 없이 이어진 첫 모델 대기부터 — 마지막 턴 체크포인트·사용자 재실행 claim 뒤의 가장 이른 model_wait 표식.
+                // 재개 → 같은 턴에서 다시 대기하면 표식이 새로 생겨 waited_ms 가 0 으로 돌아가 만료가 계속 밀렸다.
+                params.push([...RECOVERY_COUNT_RESET_REASONS]);
+                modelWaitCol = `,
+                    (EXTRACT(EPOCH FROM (NOW() - (SELECT MIN(w.created_at) FROM agent_task_events w WHERE w.task_id = t.id AND w.reason = ${reasonParam}
+                        AND w.created_at > GREATEST(
+                            COALESCE((SELECT MAX(c.created_at) FROM agent_task_checkpoints c WHERE c.task_id = t.id), '-infinity'::timestamptz),
+                            COALESCE((SELECT MAX(x.created_at) FROM agent_task_events x WHERE x.task_id = t.id AND x.reason = ANY($${params.length}::text[])), '-infinity'::timestamptz))))) * 1000)::bigint AS model_wait_total_ms`;
+            }
+        }
+        if (opts.after) {
+            params.push(opts.after.updatedAt, opts.after.id);
+            filter += ` AND (t.updated_at, t.id) > ($${params.length - 1}::timestamptz, $${params.length})`;
+        }
         const r = await this.query<ParkedTaskRow>(
-            `SELECT t.id, t.workspace_path, t.user_id, t.device_id,
-                    (SELECT e.reason FROM agent_task_events e WHERE e.task_id = t.id ORDER BY e.id DESC LIMIT 1) AS reason,
-                    (EXTRACT(EPOCH FROM (NOW() - (SELECT e.created_at FROM agent_task_events e WHERE e.task_id = t.id ORDER BY e.id DESC LIMIT 1))) * 1000)::bigint AS waited_ms,
+            `SELECT t.id, t.workspace_path, t.user_id, t.device_id, t.updated_at::text AS cursor_updated_at,
+                    ${lastEventSql('id')} AS park_event_id,
+                    ${lastEventSql('reason')} AS reason,
+                    (EXTRACT(EPOCH FROM (NOW() - ${lastEventSql('created_at')})) * 1000)::bigint AS waited_ms,
                     EXISTS (SELECT 1 FROM agent_task_approvals a WHERE a.task_id = t.id AND a.status IN ('approved', 'rejected') AND a.consumed_at IS NULL
                                 AND ${decidedAfterTakeoverBoundarySql('a', 't.id')}) AS has_decision,
-                    EXISTS (SELECT 1 FROM agent_task_approvals a WHERE a.task_id = t.id AND a.status = 'pending' AND a.expires_at > NOW()) AS has_live_pending
-               FROM agent_tasks t WHERE ${parkedTaskCondition('t')} ORDER BY t.updated_at ASC LIMIT $1`,
-            [limit],
+                    EXISTS (SELECT 1 FROM agent_task_approvals a WHERE a.task_id = t.id AND a.status = 'pending' AND a.expires_at > NOW()) AS has_live_pending${modelWaitCol}
+               FROM agent_tasks t WHERE ${parkedTaskCondition('t')}${filter} ORDER BY t.updated_at ASC, t.id ASC LIMIT $1`,
+            params,
         );
         return r.rows;
+    }
+
+    /**
+     * 주차 작업 만료(하네스 A2) — 목록을 읽을 때의 주차 표식(parkEventId)과 사유가 그대로인 paused 일 때만 failed 로 바꾼다.
+     * 목록 조회와 만료 사이에 재개(/resume·결정 도착·다른 스윕)됐거나, 재개 뒤 다시 주차돼 표식이 바뀌었으면 0행(false)이고
+     * 건드리지 않는다(새 대기는 새로 센다). parkEventId 를 모르면(대역·구버전 행) 사유만 맞춘다. 전이 이벤트를 같은 문장에 남긴다.
+     */
+    async failParkedTask(taskId: string, p: { parkEventId?: string | number | null; reason: string; error: string }): Promise<boolean> {
+        const r = await this.query<{ prev: string }>(withTransitionEventSql(
+            `UPDATE agent_tasks t SET status = 'failed', error = $2, failure_class = $3, completed_at = NOW(), updated_at = NOW(), terminal_notify_pending = TRUE
+             FROM (SELECT id, status AS prev FROM agent_tasks WHERE id = $1 FOR UPDATE) o
+             WHERE t.id = o.id AND o.prev = 'paused' AND COALESCE(${lastEventSql('reason')}, '') = $4
+               AND ($5::bigint IS NULL OR ${lastEventSql('id')} = $5::bigint)
+             RETURNING o.prev`, { taskId: '$1', to: "'failed'", reason: '$2' }),
+            [taskId, p.error, classifyAgentTaskFailure(p.error), p.reason, p.parkEventId ?? null],
+        );
+        return (r.rowCount ?? 0) > 0 && !!r.rows[0];
     }
 
     /**
