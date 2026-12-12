@@ -9,6 +9,7 @@ import { accessAnswer, choicesAnswer, planAnswer } from '../../../install/answer
 import type { InstallPlan } from '../../../install/types';
 import type { ChatMessage } from '../../../llm';
 import { buildExternalMessages } from '../external-messages';
+import { getEmptyAnswerNotice } from '../../../prompts/chat-empty-answer';
 
 const ADDRESS = 'https://github.com/o/market';
 const plan = (name: string) => ({ mode: 'install', extension: { name, declaredName: name, version: '1.0.0', description: '' }, components: [{ kind: 'mcp', selected: true, notes: [], change: 'new' }] }) as unknown as InstallPlan;
@@ -93,4 +94,17 @@ it('설치 답변이 아니면 건드리지 않는다 — 사용자가 붙여 �
 it('링크만 있는 답변에는 빈 글을 두지 않는다', () => {
     const messages = build([{ role: 'assistant', content: '[x](/install/p1?address=o%2Fr)' }]);
     expect(messages.map((m) => m.role)).toEqual(['system', 'assistant', 'tool', 'user']);
+});
+
+// 하네스 C3 — 본문 없이 끝난 턴의 안내문은 모델이 쓴 글이 아니다. 이력에 두면 흉내 낸다(#2136)
+it('본문 없이 끝난 턴의 안내문(한국어·영어)은 이력에서 뺀다 — 그 턴의 사용자 말은 남긴다', () => {
+    const history: History = [
+        { role: 'user', content: '첫 질문' }, { role: 'assistant', content: getEmptyAnswerNotice('ko') },
+        { role: 'user', content: 'second' }, { role: 'assistant', content: `${getEmptyAnswerNotice('en')}\n` },
+        { role: 'user', content: '셋째' }, { role: 'assistant', content: '정상 답변' },
+    ];
+    const messages = build(history, { toolCalling: false, message: '다시' });
+    expect(messages.map((m) => [m.role, m.content])).toEqual([
+        ['system', '규약'], ['user', '첫 질문'], ['user', 'second'], ['user', '셋째'], ['assistant', '정상 답변'], ['user', '다시'],
+    ]);
 });

@@ -21,7 +21,8 @@ import { estimateMessageTokens, truncateMessagesPreservingSystem } from '../../l
 import { buildExternalToolPlan, detectOrchestrationIntents, hasOrchestrationIntent } from './external-tool-plan';
 import { buildExternalMessages } from './external-messages';
 import { withHistoryArtifacts } from './history-artifacts';
-import { buildChatProvenance, classifyChatOutcome, recordChatRequestFireAndForget } from './chat-request-recorder';
+import { buildChatProvenance, CHAT_EMPTY_ANSWER_CODE, classifyChatOutcome, recordChatRequestFireAndForget } from './chat-request-recorder';
+import { getEmptyAnswerNotice } from '../../prompts/chat-empty-answer';
 import { captureReplay } from '../../observability/replay-capture';
 import { createToolBatchState, noteSearchResultUrls, runToolCallBatch } from './external-tool-batch';
 import { carriedToolMessages, noteToolTurn } from './fallback-tool-ledger';
@@ -174,6 +175,8 @@ export async function runExternalStream(
     };
     ctx.timings = timings;
     let errorCode: string | null = null;
+    /** 본문 없이 끝나 안내문으로 답했는가(하네스 C3) — 요청 기록을 정상 완료와 구분한다 */
+    let emptyAnswer = false;
     let result: import('../../providers/i-provider').ChatStreamResult | undefined;
     let inputTokensTotal = 0;
     let outputTokensTotal = 0;
@@ -444,13 +447,16 @@ export async function runExternalStream(
             throwIfAborted(req, result.toolCalls?.length ?? 0);
         }
 
-        // D. 추론만 온 턴의 최후 수단: 로컬 thinking 턴이 본문 없이 추론만 내면 스트림 파서는 승격하지
-        // 않고 빈 본문을 돌려준다(llm/reasoning-only-recovery). 위 B 의 재요청도 같거나 이미 도구를 끈
-        // 턴이라 재요청할 수 없으면, 빈 답변 대신 종전처럼 추론을 답변으로 노출한다.
-        if (!result.content?.trim() && !result.toolCalls?.length && result.thinking?.trim()) {
-            logger.warn(`⚠️ 외부 LLM 본문 없이 추론만 남음 — 최후 수단으로 추론을 답변으로 노출 (${resolved.fullId})`);
-            onToken(result.thinking, undefined);
-            result = { ...result, content: result.thinking };
+        // D. 본문 없이 끝난 턴(하네스 C3): 위 B 의 재요청도 본문 없이(추론만 또는 아무것도 없이) 끝났으면 추론을 답변으로 올리지 않는다
+        // (CLAUDE.md "추론만 나온 턴" — 종전 최후 수단은 깨진 추론이 답변으로 저장됐다). 붙일 결정적 답(미디어·통합 블록·산출물·도구 답변)도
+        // 없으면 정해진 안내문을 본문으로 보내고 기록에 EMPTY_ANSWER 로 남긴다. 추론은 thinking 채널에만 남는다.
+        const hasDeterministicAnswer = state.generatedMediaMarkdowns.length > 0 || Object.keys(state.integrationBlocks).length > 0 || state.odArtifact !== null || state.answers.length > 0;
+        if (!result.content?.trim() && !result.toolCalls?.length && !hasDeterministicAnswer) {
+            logger.warn(`⚠️ 외부 LLM 본문 없이 끝남(추론 ${result.thinking?.trim() ? '있음' : '없음'}) — 추론을 올리지 않고 안내문으로 답함 (${resolved.fullId})`);
+            const notice = getEmptyAnswerNotice(ctx.resolvedLanguage || req.userLanguagePreference);
+            onToken(notice, undefined);
+            result = { ...result, content: notice };
+            emptyAnswer = true;
         }
     } catch (err) {
         // 컨텍스트 초과는 **재시도해도 같다** — UPSTREAM_ERROR("잠시 후 다시 시도") 로 안내하면
@@ -485,7 +491,7 @@ export async function runExternalStream(
         `외부 provider 호출 완료: ${resolved.fullId} ` +
         `(in=${inputTokensTotal}, out=${outputTokensTotal}, tools=${tools.length}, prompt=${provenance.promptStaticHash?.slice(0, 12) ?? '-'}, toolset=${provenance.toolManifestHash.slice(0, 12)})`,
     );
-    recordChatRequestFireAndForget({ provenance, req, resolved, ctx, status: 'ok', inputTokens: inputTokensTotal, outputTokens: outputTokensTotal, costUsdMicros: directCostUsdMicrosTotal });
+    recordChatRequestFireAndForget({ provenance, req, resolved, ctx, status: emptyAnswer ? 'error' : 'ok', ...(emptyAnswer ? { errorCode: CHAT_EMPTY_ANSWER_CODE } : {}), inputTokens: inputTokensTotal, outputTokens: outputTokensTotal, costUsdMicros: directCostUsdMicrosTotal });
 
     // 모델을 부르지 않은 턴(정해진 호출만으로 끝남)은 사용량이 없다
     if (timings.turns > 0) recordExternalUsageFireAndForget(deps, {
