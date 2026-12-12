@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.173.12](https://github.com/openmake/openmake_llm/compare/v1.173.11...v1.173.12) (2026-12-12)
+
+
+### 🐛 버그 수정
+
+* **artifact:** 제목이 파일 이름처럼 끝나면 확장자를 한 번 더 붙이지 않는다 ([b01f49e](https://github.com/openmake/openmake_llm/commit/b01f49e14799af0e2c04d236da20fc5a502f2fd0))
+* **web:** 예전 답 태그 원문 나누기를 iOS 와 같게 — 코드 예시는 그대로, 잘린 태그가 안내를 먹지 않게 ([8749e46](https://github.com/openmake/openmake_llm/commit/8749e460899af1b8e9b5c5c251939c014f476684))
+
 ## [1.173.11](https://github.com/openmake/openmake_llm/compare/v1.173.10...v1.173.11) (2026-12-12)
 
 
