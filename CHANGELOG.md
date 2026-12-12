@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.173.8](https://github.com/openmake/openmake_llm/compare/v1.173.7...v1.173.8) (2026-12-12)
+
+
+### 🐛 버그 수정
+
+* **web:** 중지·오류로 끝난 답의 아티팩트가 "생성 중" 으로 남지 않게 ([553ef2d](https://github.com/openmake/openmake_llm/commit/553ef2d698e934c5f358d3a88647f2ef5d3814ef))
+
 ## [1.173.7](https://github.com/openmake/openmake_llm/compare/v1.173.6...v1.173.7) (2026-12-12)
 
 
