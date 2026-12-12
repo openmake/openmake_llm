@@ -15,7 +15,6 @@ import {
   Button,
   StatusBadge,
   StatusDot,
-  type StatusTone,
   useFocusTrap,
 } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
@@ -68,11 +67,6 @@ const ROLE_LABEL_KEY: Record<string, string> = {
   user: "roles.user",
   guest: "roles.guest",
 };
-const ROLE_TONE: Record<string, StatusTone> = {
-  admin: "accent",
-  user: "neutral",
-  guest: "outline",
-};
 
 /* ── 숫자 카드(시안 .x-kpi) — 추세는 응답에 기간 비교가 있을 때만 붙는다(지금 API 에는 없다) ── */
 function KpiCard({
@@ -87,14 +81,22 @@ function KpiCard({
   sub?: string;
   /** 목표를 밑도는 지표 — 값만 빨강으로 */
   worse?: boolean;
+  /** 다른 화면으로 가는 카드 — 값 자리에 숫자 대신 링크 글자(14px · 강조색 · 화살표)를 둔다(감사 AD3) */
   href?: string;
 }) {
   const body = (
-    <Card className={cn("grid h-full gap-1.5 px-[18px] py-4", href && "transition hover:border-border-strong hover:shadow-2")}>
+    <Card className={cn("grid h-full content-start gap-1.5 px-[18px] py-4", href && "transition hover:border-border-strong hover:shadow-2")}>
       <p className="text-[13px] text-muted">{label}</p>
-      <p className={cn("font-display text-[26px] font-semibold leading-[1.1] tracking-[-0.025em] tabular-nums", worse ? "text-danger" : "text-fg")}>
-        {value}
-      </p>
+      {href ? (
+        <p data-kpi-link="" className="inline-flex items-center gap-1 text-sm font-medium text-accent">
+          {value}
+          <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+        </p>
+      ) : (
+        <p className={cn("font-display text-[26px] font-semibold leading-[1.1] tracking-[-0.025em] tabular-nums", worse ? "text-danger" : "text-fg")}>
+          {value}
+        </p>
+      )}
       {sub && <p className={cn("text-xs", worse ? "text-danger" : "text-muted")}>{sub}</p>}
     </Card>
   );
@@ -485,10 +487,12 @@ export default function AdminPage() {
   const modelTotal = models.reduce((sum, r) => sum + r.count, 0);
   const topModels = [...models].sort((a, b) => b.count - a.count).slice(0, MODEL_SHARE_TOP);
 
+  // 시안 v2 .x-table th — 13px · 500(Astryx 머리 칸은 14 · 600, 글자만 감싸 맞춘다)
+  const th = (label: string) => <span className="text-[13px] font-medium">{label}</span>;
   const userColumns: TableColumn<AdminUser>[] = [
     {
       key: "email",
-      header: t("col.email"),
+      header: th(t("col.email")),
       renderCell: (u) => (
         <span className="block min-w-0">
           <span className="block truncate text-fg">{u.email}</span>
@@ -498,24 +502,26 @@ export default function AdminPage() {
     },
     {
       key: "role",
-      header: t("col.role"),
-      renderCell: (u) => <StatusBadge tone={ROLE_TONE[u.role] ?? "neutral"} label={ROLE_LABEL_KEY[u.role] ? t(ROLE_LABEL_KEY[u.role]) : u.role} />,
+      header: th(t("col.role")),
+      // 시안: 역할은 글자, 상태는 점이 든 배지
+      renderCell: (u) => <span className="text-sm text-fg-2">{ROLE_LABEL_KEY[u.role] ? t(ROLE_LABEL_KEY[u.role]) : u.role}</span>,
     },
     {
       key: "is_active",
-      header: t("col.status"),
+      header: th(t("col.status")),
       renderCell: (u) => (
-        <span className="inline-flex items-center gap-1.5 text-sm text-fg-2">
-          <StatusDot tone={u.is_active ? "success" : "danger"} />
-          {u.is_active ? t("active") : t("inactive")}
-        </span>
+        <StatusBadge
+          tone={u.is_active ? "success" : "danger"}
+          icon={<StatusDot tone={u.is_active ? "success" : "danger"} />}
+          label={u.is_active ? t("active") : t("inactive")}
+        />
       ),
     },
-    { key: "created_at", header: t("col.joinedAt"), renderCell: (u) => <span className="font-mono text-[13px] tabular-nums">{fmtDate(u.created_at)}</span> },
+    { key: "created_at", header: th(t("col.joinedAt")), renderCell: (u) => <span className="text-[13px] tabular-nums text-muted">{fmtDate(u.created_at)}</span> },
     {
       key: "last_login",
-      header: t("col.lastLogin"),
-      renderCell: (u) => <span className="font-mono text-[13px] tabular-nums text-muted">{u.last_login ? fmtDate(u.last_login) : "-"}</span>,
+      header: th(t("col.lastLogin")),
+      renderCell: (u) => <span className="text-[13px] tabular-nums text-muted">{u.last_login ? fmtDate(u.last_login) : "-"}</span>,
     },
     {
       key: "actions",
@@ -534,11 +540,11 @@ export default function AdminPage() {
     },
   ];
   const guardianColumns: TableColumn<GuardianPending>[] = [
-    { key: "email", header: t("col.email"), renderCell: (u) => <span className="text-fg">{u.email}</span> },
-    { key: "created_at", header: t("col.joinedAt"), renderCell: (u) => <span className="font-mono text-[13px] text-muted">{fmtDate(u.created_at)}</span> },
+    { key: "email", header: th(t("col.email")), renderCell: (u) => <span className="text-fg">{u.email}</span> },
+    { key: "created_at", header: th(t("col.joinedAt")), renderCell: (u) => <span className="text-[13px] tabular-nums text-muted">{fmtDate(u.created_at)}</span> },
     {
       key: "actions",
-      header: t("col.actions"),
+      header: th(t("col.actions")),
       align: "end",
       renderCell: (u) => (
         <Button size="sm" disabled={approvingIds.has(u.id)} onClick={() => approveGuardian(u.id)}>
@@ -622,7 +628,7 @@ export default function AdminPage() {
                     return (
                       <li key={m.model} className="grid gap-1">
                         <div className="flex items-center gap-2 text-[13px]">
-                          <span className="min-w-0 flex-1 truncate font-mono text-fg-2">{m.model}</span>
+                          <span className="min-w-0 flex-1 truncate text-fg-2">{m.model}</span>
                           <span className="font-mono tabular-nums text-muted">{pct}%</span>
                         </div>
                         <div className="h-1.5 overflow-hidden rounded-pill bg-surface-2">
