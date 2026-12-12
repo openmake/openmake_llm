@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, type MouseEvent as ReactMouseEvent } from "react";
 import { usePathname } from "next/navigation";
 import Link from "next/link";
 import { MessageSquare, Sparkles, Menu, X, LogIn, Package } from "lucide-react";
@@ -18,6 +18,25 @@ const TABS: { labelKey: string; href: string; icon: typeof MessageSquare; minRol
   { labelKey: "agent", href: "/agent-tasks", icon: Sparkles, minRole: "user" },
   { labelKey: "extensions", href: EXTENSIONS_PATH, icon: Package, minRole: "user" },
 ];
+
+/**
+ * 드로어 안에서 이 탭으로 옮기는 링크를 눌렀는가 — 그러면 드로어를 닫는다.
+ * 지금 화면과 같은 곳을 가리키는 링크(`/agent-tasks` 에서 "에이전트 작업", `/` 에서 로고, 계정 메뉴의 지금 설정 화면 등)는
+ * 주소가 그대로라 아래 effect 로는 닫히지 않는다. 다른 화면으로 가는 링크도 여기서 먼저 닫힌다(주소가 바뀌면 effect 도 닫는다).
+ * 이동이 아닌 것은 닫지 않는다:
+ *  - 새 탭·새 창으로 여는 클릭(⌘/Ctrl/Shift/Alt, 가운데 단추 — 가운데 단추는 click 이 아니라 auxclick 이라 애초에 오지 않는다)
+ *  - `target` 이 있는 링크(`_blank` — 자매 서비스), 내려받기 링크, 다른 출처(외부) 링크
+ *  - 링크가 아닌 단추 — 계정 메뉴·대화 ⋯ 메뉴를 여는 단추, 폴더·프로젝트 접기, 검색(팔레트는 effect 가 닫는다)
+ * 계정 메뉴는 Astryx 가 popover(top layer)로 띄우지만 DOM·React 트리 모두 드로어 안이라, 메뉴 안 링크도 같은 길로 닫힌다.
+ */
+function isSameTabLinkClick(e: ReactMouseEvent<HTMLElement>): boolean {
+  if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return false;
+  const link = e.target instanceof Element ? e.target.closest<HTMLAnchorElement>("a[href]") : null;
+  if (!link) return false;
+  if (link.target && link.target !== "_self") return false;
+  if (link.hasAttribute("download")) return false;
+  return link.origin === window.location.origin;
+}
 
 export function MobileSidebar() {
   const t = useTranslations("mobileNav");
@@ -51,7 +70,19 @@ export function MobileSidebar() {
             onClick={() => setOpen(false)}
           />
           {/* 시안 v2 04 모바일 — 드로어는 316px(좁은 화면에서는 배경이 48px 보이게), 행은 44px */}
-          <div ref={drawerRef} role="dialog" aria-modal="true" aria-label={t("openMenu")} tabIndex={-1} className="absolute left-0 top-0 h-full w-[min(316px,calc(100vw-48px))] shadow-3 outline-none">
+          {/* 링크 클릭은 캡처 단계에서 고른다 — Astryx 레이어(계정 메뉴 popover)는 React 버블을 레이어 뿌리에서 멈춘다
+              (layerClickBoundary). 닫기는 이 클릭의 처리가 다 끝난 다음 작업으로 미룬다: 브라우저는 사용자 클릭의 리스너
+              사이마다 microtask 를 돌리므로, 여기서 바로 닫으면 버블 단계 전에 드로어가 내려가 링크가 DOM 에서 빠지고
+              Next Link 가 클릭을 받지 못해 문서를 통째로 다시 불러온다(흐르던 답변·입력이 사라진다). */}
+          <div
+            ref={drawerRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label={t("openMenu")}
+            tabIndex={-1}
+            onClickCapture={(e) => { if (isSameTabLinkClick(e)) setTimeout(() => setOpen(false), 0); }}
+            className="absolute left-0 top-0 h-full w-[min(316px,calc(100vw-48px))] shadow-3 outline-none"
+          >
             <Sidebar size="drawer" onConversationOpened={() => setOpen(false)} />
             <button
               type="button"
