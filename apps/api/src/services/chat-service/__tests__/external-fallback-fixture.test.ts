@@ -1,3 +1,4 @@
+import { resetProviderRejectionsForTest } from '../../../llm/execution-policy';
 /**
  * 채팅 서비스의 provider 흐름 — 가짜 LLM 서버 두 대(외부 게이트웨이 자리·로컬 자리)에 실제 어댑터(OpenAICompatProvider)와
  * 실제 openai SDK 를 붙여 본다. 종전 폴백 테스트(external-local-fallback.test.ts)는 streamChat 을 가짜 함수로 바꿔
@@ -44,7 +45,7 @@ beforeAll(async () => {
     local = await startLlmFixture(() => localReply());
 });
 afterAll(async () => { await external.close(); await local.close(); });
-beforeEach(() => { external.requests.length = 0; local.requests.length = 0; });
+beforeEach(() => { resetProviderRejectionsForTest(); external.requests.length = 0; local.requests.length = 0; });
 
 describe('채팅 provider 흐름 — 실제 전송', () => {
     it('외부 모델이 정상 응답하면 그대로 스트리밍하고 로컬은 부르지 않는다', async () => {

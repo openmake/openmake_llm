@@ -1,3 +1,5 @@
+import { historyEvent } from '../../utils/harness-history';
+import { getRequestId } from '../../utils/request-context';
 /**
  * ============================================================
  * 오케스트레이션 자동 배정 (Stage 1) — 모델이 도구로 직접 배정
@@ -114,8 +116,11 @@ async function runDelegateAgentTask(params: {
     try {
         const taskId = randomUUID();
         const db = getUnifiedDatabase();
-        const duplicate = (id: string): string =>
-            JSON.stringify({ task_id: id, status: 'duplicate', note: '같은 목표의 작업을 방금 위임했습니다 — 새로 만들지 않고 기존 작업을 사용합니다.' });
+        const requestId = params.requestId ?? getRequestId();
+        const duplicate = (id: string): string => {
+            historyEvent('task_duplicate', { requestId, taskId: id });
+            return JSON.stringify({ task_id: id, status: 'duplicate', note: '같은 목표의 작업을 방금 위임했습니다 — 새로 만들지 않고 기존 작업을 사용합니다.' });
+        };
         // 모델이 한 턴에 같은 위임을 반복 호출해도 작업은 한 번만 만든다 — 메모리 + DB 키(재시작 뒤·다른 서버)
         const { priorTaskId, createKey } = await claimDelegatedTaskDurable({
             userId, goal, maxTurns, taskId, ...scope, findByKey: (u, k) => db.findAgentTaskByCreateKey(u, k),
@@ -129,6 +134,7 @@ async function runDelegateAgentTask(params: {
             if (existing) return duplicate(existing.id);
             throw new Error('작업을 저장하지 못했습니다');
         }
+        historyEvent('task_delegated', { requestId, taskId });
         const service = new AgentTaskService();
         const outcome = await dispatchAgentTask({
             taskId,

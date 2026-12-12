@@ -93,4 +93,25 @@ describeOrSkip('주차 목록·조건부 만료 (실제 Postgres, 하네스 A2·
         expect(total(noProgress)).toBeGreaterThanOrEqual(49 * 60_000);
         expect(total(progressed)).toBeLessThan(5 * 60_000);
     });
+
+    it('approval arrival and re-parking prevent stale expiry; only the expired approval is closed', async () => {
+        const repo = new AgentTaskRepository(pool);
+        const [old, live, decided, moved] = await seed('approval', 4, AGENT_TASK_PARKED_REASON);
+        const rows = await repo.listParkedTasks(100_000, { reason: AGENT_TASK_PARKED_REASON });
+        const expire = (id: string) => repo.failParkedTask(id, {
+            reason: AGENT_TASK_PARKED_REASON, error: 'hitl_park_expired',
+            parkEventId: rows.find(r => r.id === id)!.park_event_id,
+        });
+        for (const id of [old, live, decided]) {
+            await pool.query(`INSERT INTO agent_task_approvals
+                (approval_id,task_id,user_id,tool_name,args_hash,status,expires_at,decided_at)
+                VALUES ($1,$2,$3,'shell','h',$4,NOW() + $5::interval,$6)`,
+                [id+'-ap', id, userId, id === decided ? 'approved' : 'pending',
+                    id === live ? '1 hour' : '-1 hour', id === decided ? new Date() : null]);
+        }
+        await repo.markParked(moved);
+        for (const id of [live, decided, moved]) expect(await expire(id)).toBe(false);
+        expect(await expire(old)).toBe(true);
+        expect((await pool.query('SELECT status FROM agent_task_approvals WHERE task_id=$1', [old])).rows[0].status).toBe('expired');
+    });
 });

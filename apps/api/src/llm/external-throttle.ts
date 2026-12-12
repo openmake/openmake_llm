@@ -1,3 +1,4 @@
+import { modelFailure } from './execution-policy';
 /**
  * 외부 provider 실행 클라이언트 스로틀 — provider 별 동시 요청 세마포어 + 429 지수 백오프.
  *
@@ -166,11 +167,7 @@ function releaseAfter(release: () => void, ms: number): void {
 export function __resetExternalThrottleForTest(): void { semaphores.clear(); __resetPacerForTest(); }
 
 export function is429(err: unknown): boolean {
-    const e = err as { status?: unknown; statusCode?: unknown; message?: unknown } | null;
-    if (!e || typeof e !== 'object') return false;
-    if (e.status === 429 || e.statusCode === 429) return true;
-    // 메시지 폴백은 OpenAI SDK 의 정형 문구("429 status code (no body)")만 — 본문 어딘가의 숫자 429 는 오탐
-    return typeof e.message === 'string' && /^429 status code\b/.test(e.message);
+    return modelFailure(err).kind === 'rate_limit';
 }
 
 /**

@@ -1,3 +1,4 @@
+import { historyEvent } from '../../utils/harness-history';
 /**
  * @module data/repositories/agent-task-repository
  * @description `agent_tasks` / `agent_task_steps` 테이블 데이터 접근 계층
@@ -299,6 +300,7 @@ export class AgentTaskRepository extends AgentTaskLifecycleRepository {
             throw new AgentTaskTransitionError(taskId, cur.rows[0].status, updates.status);
         }
         const prev = r.rows[0]?.prev;
+        if (prev !== updates.status) historyEvent('task_transition', { taskId, status: updates.status });
         if (!boundary && prev !== updates.status) await this.recordEvent(taskId, prev, updates.status, reason);
     }
 

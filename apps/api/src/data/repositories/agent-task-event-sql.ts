@@ -30,9 +30,12 @@ export function decidedAfterTakeoverBoundarySql(approvalAlias: string, taskIdExp
  * updateSql 은 `RETURNING o.prev` 로 끝나는 전이 UPDATE. taskId·to·reason 은 SQL 식(파라미터 자리표시자 또는 리터럴).
  * 바뀐 행마다 이벤트 1행 — failed(server restarted)→failed(recovery_limit) 같은 같은 상태 전이도 종전처럼 남긴다(updateAgentTask 의 경계 전이는 표상 자기 전이가 없다). 결과 행은 updateSql 과 같다(prev).
  */
-export function withTransitionEventSql(updateSql: string, p: { taskId: string; to: string; reason: string }): string {
+export function withTransitionEventSql(updateSql: string, p: { taskId: string; to: string; reason: string; expireApprovals?: boolean }): string {
     return `WITH u AS (${updateSql}),
          ev AS (INSERT INTO agent_task_events (task_id, from_status, to_status, reason)
-                SELECT ${p.taskId}::text, u.prev, ${p.to}::text, ${p.reason}::text FROM u)
+                SELECT ${p.taskId}::text, u.prev, ${p.to}::text, ${p.reason}::text FROM u)${p.expireApprovals ? `,
+         expired AS (UPDATE agent_task_approvals SET status = 'expired', decided_at = NOW()
+                     WHERE task_id = ${p.taskId} AND status = 'pending' AND expires_at <= NOW()
+                       AND EXISTS (SELECT 1 FROM u))` : ''}
          SELECT u.prev FROM u`;
 }

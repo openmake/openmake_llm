@@ -1,3 +1,4 @@
+import { guardedProviderFetch } from '../llm/execution-policy';
 /**
  * ============================================================
  * OpenAICompatProvider — OpenAI Chat Completions 호환 endpoint 어댑터
@@ -189,9 +190,8 @@ export class OpenAICompatProvider implements IProvider {
         this.baseUrl = opts.baseUrl;
         // OpenRouter 호출 시 권장 attribution 헤더를 디폴트로 첨부한다.
         // 다른 OpenAI-compat endpoint (Groq/Together 등) 에는 영향 없음 — 그쪽이 무시.
-        const defaultHeaders = opts.providerId === 'openrouter'
-            ? buildOpenRouterHeaders()
-            : undefined;
+        const defaultHeaders = opts.providerId === 'openrouter' ? buildOpenRouterHeaders() : undefined;
+        const guard = (send: typeof fetch) => opts.providerId === 'local-llm' ? send : guardedProviderFetch(send, opts.providerId + ':' + opts.baseUrl, opts.apiKey);
         // 모델 카탈로그·credential 검증은 항상 provider endpoint direct
         // (게이트웨이 /v1/models 는 wildcard 라 provider 별 목록을 주지 못함).
         this.catalogClient = new OpenAI({
@@ -199,10 +199,8 @@ export class OpenAICompatProvider implements IProvider {
             baseURL: opts.baseUrl,
             // 🔒 SSRF: base_url 은 등록 시 1회만 검증되므로, 런타임 호출은 매번 재검증 + resolved IP
             //   고정하는 fetch 로 DNS Rebinding(TOCTOU)을 차단한다. hostname 이 보존되어 TLS SNI 정상.
-            fetch: createPinnedFetch(),
-            ...(defaultHeaders && Object.keys(defaultHeaders).length > 0
-                ? { defaultHeaders }
-                : {}),
+            fetch: guard(createPinnedFetch()),
+            ...(defaultHeaders && { defaultHeaders }),
         });
         if (opts.gateway) {
             // inference 는 LiteLLM 게이트웨이 경유 — 게이트웨이 인증은 Authorization(master),
@@ -211,16 +209,13 @@ export class OpenAICompatProvider implements IProvider {
             this.modelPrefix = opts.gateway.modelPrefix;
             this.client = new OpenAI({
                 apiKey: opts.gateway.masterKey,
+                fetch: guard(globalThis.fetch),
                 baseURL: `${opts.gateway.url.replace(/\/+$/, '')}/v1`,
                 // 앱 SDK 재시도도 끈다 — 기본 2회면 게이트웨이가 5xx·429 를 줄 때마다 다시 보내 upstream 에 한 번씩 더 간다.
                 // 한 번 호출 = upstream 한 번(429 는 오류로 드러나 채팅 폴백 판정을 탄다). 직결 채팅은 요청 옵션으로 같다(streamChat).
                 maxRetries: 0,
                 // 게이트웨이 재시도 끄기(llm/gateway-headers) — 채팅·배정 probe 가 provider 거절 뒤 게이트웨이 재시도로 경고를 쌓지 않게.
-                defaultHeaders: {
-                    ...(defaultHeaders ?? {}),
-                    ...GATEWAY_NO_RETRY_HEADERS,
-                    'x-api-key': opts.apiKey,
-                },
+                defaultHeaders: { ...defaultHeaders, ...GATEWAY_NO_RETRY_HEADERS, 'x-api-key': opts.apiKey },
             });
         } else {
             this.client = this.catalogClient;

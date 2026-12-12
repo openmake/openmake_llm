@@ -1,3 +1,4 @@
+import { modelFailure } from '../../llm/execution-policy';
 /**
  * Agent Task 목표 달성 judge — AgentTaskService 에서 분리 (파일 크기 가드).
  * @module services/agent-task/goal-judge
@@ -146,7 +147,7 @@ export interface JudgeOutcome {
 /** PURE: 판정 호출 오류의 HTTP 상태·코드 — provider 오류마다 필드 이름이 다르다. */
 export function judgeCallFailure(e: unknown, model?: string): JudgeFailure {
     const o = (e && typeof e === 'object' ? e : {}) as { status?: unknown; statusCode?: unknown; code?: unknown; response?: { status?: unknown } };
-    const status = [o.status, o.statusCode, o.response?.status].find((v): v is number => typeof v === 'number');
+    const { status } = modelFailure(e);
     const denial = denialFromError(e);
     return {
         kind: 'call_error',

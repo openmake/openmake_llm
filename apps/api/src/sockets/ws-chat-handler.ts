@@ -1,3 +1,4 @@
+import { historyEvent } from '../utils/harness-history';
 /**
  * WebSocket 채팅 메시지 처리
  * ChatRequestHandler를 통한 AI 채팅 스트리밍, 에러 핸들링을 담당합니다.
@@ -138,6 +139,7 @@ export async function handleChatMessage(
     let tokenCount = 0;
     let partialAssistantResponse = '';
     // LLM 호출 관측(TTFT/TTLT)을 성공·에러 양쪽에서 기록하기 위해 try 외부 선언.
+    let historyId: string | undefined;
     let firstTokenTime = 0;
     let generationStartTime = 0;
 
@@ -250,6 +252,8 @@ export async function handleChatMessage(
             ? crypto.randomUUID()
             : `msg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
         const { clientRequestId, priorMessageId } = await claimClientRequestShared(extWs._authenticatedUserId ? `u:${extWs._authenticatedUserId}` : `a:${anonSessionId ?? ''}`, msg.clientRequestId, messageId);
+        historyId = clientRequestId ?? messageId;
+        historyEvent(priorMessageId ? 'chat_duplicate' : 'chat_start', { requestId: historyId });
         if (priorMessageId) { out({ type: 'done', messageId: priorMessageId, deduplicated: true, metrics: { tokensPerSec: '0.00', tokenCount: 0 } }); return; }
         const turnStartSources = [...(injectedSources ?? []), ...turnContexts.sources]; // 도구 출처는 이 뒤 번호로 이어 붙는다
         const emitToolSources = createTurnSourceEmitter(out, messageId, turnStartSources); // 사전 주입 검색·통합 출처 발행(F19.4) + 도구 출처 누적
@@ -316,7 +320,7 @@ export async function handleChatMessage(
             // 이 턴에 발급한 스트리밍 messageId — assistant 행에 남겨 피드백 신호를
             // 해당 응답(및 담당 에이전트)에 되짚을 수 있게 한다(자가개선 F2 귀속).
             clientMessageId: messageId,
-            clientRequestId,
+            clientRequestId: historyId,
             // 좁은 화면 클라이언트(iOS 앱) — 답변 형식에 폭 제약만 덧붙인다
             client: msg.client === 'ios' ? 'ios' : undefined,
             // 채팅 도구 승인 카드를 그리는 클라이언트(W3 S3) — 명시 true 만. 아니면 승인이 필요한 호출은 기다리지 않고 거절된다
@@ -412,6 +416,7 @@ export async function handleChatMessage(
 
         // model 은 **실제로 답한 모델**(result.model = servedModel)을 쓴다 — 요청 모델을 쓰면
         // 외부 provider 폴백(429·401 등) 시 로그가 chatgpt 로 남아 실제 응답(로컬)과 어긋난다.
+        historyEvent('chat_done', { requestId: historyId });
         logChatSuccessMetrics(log, {
             model: result.model || selectedModel,
             ttfbMs: ttfb,
@@ -446,6 +451,8 @@ export async function handleChatMessage(
         });
 
     } catch (error: unknown) {
+        historyEvent(abortController.signal.aborted || (error instanceof Error && error.message === 'ABORTED')
+            ? 'chat_cancelled' : 'chat_error', { requestId: historyId });
         // 중단 컨트롤러 정리 — 자기 것일 때만(중단 뒤 시작한 다음 요청의 컨트롤러를 지우지 않는다)
         if (extWs._abortController === abortController) extWs._abortController = null;
 

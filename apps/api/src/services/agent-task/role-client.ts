@@ -1,3 +1,5 @@
+import { historyEvent } from '../../utils/harness-history';
+import { canFallback, modelFailure } from '../../llm/execution-policy';
 /**
  * Agent Task 의 'agent'/'judge' role 클라이언트 해석 + 외부 모델 폴백 —
  * AgentTaskService 에서 분리 (파일 크기 가드).
@@ -99,16 +101,7 @@ export async function initAgentRoleState(
  * 4xx(429 제외)·abort·그 외 도메인 오류는 거짓 — 재시도해도 결과가 같은 부류.
  */
 export function isTransientLLMError(err: unknown): boolean {
-    const status = (err as { status?: number }).status;
-    if (typeof status === 'number') {
-        return status >= 500 || status === 408 || status === 429;
-    }
-    const msg = err instanceof Error ? err.message : String(err);
-    // 스트림·본문을 받는 도중 연결이 끊기면 undici 가 TypeError('terminated') 를 던지고 원인은 cause 에 싣는다
-    // (SocketError 'other side closed', code UND_ERR_SOCKET) — 가짜 LLM 서버 테스트로 확인(2026-10-01).
-    const cause = (err as { cause?: { message?: unknown; code?: unknown } }).cause;
-    const detail = `${msg} ${String(cause?.message ?? '')} ${String(cause?.code ?? '')}`;
-    return /connection error|request timed out|econnrefused|econnreset|etimedout|socket hang up|fetch failed|^terminated\b|other side closed|und_err_socket/i.test(detail);
+    return modelFailure(err).retryable;
 }
 
 /** 모델 호출이 호출당 상한을 다시 시도한 뒤에도 넘겼다 — 작업은 timeout 으로 끝난다(turn-call 이 변환). */
@@ -294,12 +287,14 @@ export async function chatTurnWithRoleFallback(
                 try { p.onRetry?.({ attempt: capRetries, maxAttempts: AGENT_TASK_LIMITS.TURN_CALL_TIMEOUT_RETRY_MAX, error: note }); } catch { /* 관측 실패 무시 */ }
                 continue;
             }
-            const status = (chatErr as { status?: number }).status;
+            const { status, kind } = modelFailure(chatErr);
+            if (p.signal.aborted || kind === 'cancelled') throw chatErr;
             const msg = chatErr instanceof Error ? chatErr.message : String(chatErr);
-            // 외부 role 모델 4xx → 로컬 강등(작업당 1회) 후 즉시 같은 턴 재호출.
+            // 외부 role 모델 401~499 → 로컬 강등(작업당 1회) 후 즉시 같은 턴 재호출.
             // continue 라 강등 후의 일시적 오류도 아래 재시도 대상이 된다.
             if (state.external && !state.fallbackDone
-                && typeof status === 'number' && status >= 400 && status < 500) {
+                && canFallback(status) && status < 500) {
+                historyEvent('model_fallback', { taskId: p.taskId, status: kind });
                 state.fallbackDone = true;
                 state.external = false;
                 logger.warn(`[AgentTask] ${p.taskId} 외부 role 모델 ${status} — 로컬 폴백: ${msg}`);
@@ -317,6 +312,7 @@ export async function chatTurnWithRoleFallback(
                 await abortableDelay(waitMs, p.signal);
                 continue;
             }
+            historyEvent('model_retry', { taskId: p.taskId, status: kind });
             attempt++;
             const delayMs = AGENT_TASK_LIMITS.TURN_RETRY_BACKOFF_MS * 2 ** (attempt - 1);
             logger.warn(`[AgentTask] ${p.taskId} 일시적 LLM 오류 — ${delayMs}ms 후 재시도 ${attempt}/${maxRetries}: ${msg}`);
