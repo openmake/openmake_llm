@@ -12,7 +12,6 @@ readonly EXTERNAL_PROVIDERS="openrouter ollama-cloud nvidia hasa bai orcarouter 
 readonly MODEL_ID_PATTERN='^[A-Za-z0-9._:/@+-]+$'
 
 # 외부 provider → OpenAI 호환 주소. omk 는 이 주소를 게이트웨이 뒤 업스트림으로 둔다(--llm-base-url).
-# logfare 는 모든 요청을 기록하는 무료 게이트웨이라 서버 공용 기본 모델로 두지 않는다.
 provider_base_url() {
     case "$1" in
         openrouter)   echo "https://openrouter.ai/api/v1" ;;
