@@ -951,7 +951,8 @@ export function MessageList() {
   if (chatHistory.length === 0) return <EmptyHero />;
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-6 px-4 py-6" aria-busy={isGenerating}>
+    // 읽기 폭 — 시안 본문 680(스레드 760 − 좌우 40) + 좌우 16. 입력창(760)이 본문보다 양쪽 40 씩 넓다(시안과 같은 비례)
+    <div className="mx-auto w-full max-w-[44.5rem] space-y-6 px-4 py-6" aria-busy={isGenerating}>
       <StreamStatusAnnouncer />
       {chatHistory.map((m, i) => {
         if (m.role === "user") return <UserMessage key={i} content={m.content} images={m.images} />;
@@ -1022,8 +1023,13 @@ export function MessageList() {
                   ) : (
                     <AssistantContent content={m.content} streaming={m.streaming} sources={m.sources} />
                   )}
+                  {/* 흐르는 중 표시 — 시안 .x-tail: 8px 점, 로고 파랑 → 초록, 1.2초 숨 쉬기(작아지며 옅어짐) */}
                   {m.streaming && !m.agentTask && (
-                    <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse bg-accent align-text-bottom" />
+                    <span
+                      aria-hidden
+                      data-stream-tail
+                      className="ml-1 inline-block h-2 w-2 rounded-full bg-[linear-gradient(135deg,var(--mk-blue-a),var(--mk-green-a))] align-[1px] animate-[stream-tail-breathe_1.2s_ease-in-out_infinite]"
+                    />
                   )}
                 </div>
               )}

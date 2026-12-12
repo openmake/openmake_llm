@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.173.1](https://github.com/openmake/openmake_llm/compare/v1.173.0...v1.173.1) (2026-12-12)
+
+
+### 🐛 버그 수정
+
+* **web:** 모바일 드로어에서 지금 화면과 같은 곳의 링크를 눌러도 드로어를 닫는다 ([e01ed62](https://github.com/openmake/openmake_llm/commit/e01ed62224b5bd54d1a01e8d21ddd2c7138e5a54))
+
 ## [1.173.0](https://github.com/openmake/openmake_llm/compare/v1.172.3...v1.173.0) (2026-12-12)
 
 
