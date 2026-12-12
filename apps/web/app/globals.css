@@ -662,11 +662,17 @@ h4 {
   margin: 1.4em 0;
 }
 /* 표 — 시안 .x-prose table: 둥근 바깥 테두리(감싸는 상자, markdown.tsx) + 가로줄만. 머리는 옅은 13px,
-   칸 여백 9/14 · 행간 1.75 라 본문 행 높이 44(9 + 24.5 + 9 + 선 1). 세로줄은 긋지 않는다. */
+   칸 여백 9/14 · 행간 1.75 라 본문 행 높이 44(9 + 24.5 + 9 + 선 1). 세로줄은 긋지 않는다.
+   칸 안 한글은 낱말 단위로만 꺾는다(시안 .x-prose 의 keep-all) — 넓은 표가 넘치면 표 자동 배치가 열마다 최소 폭을 주는데,
+   기본 줄바꿈은 한글 글자 사이마다 꺾을 수 있어 첫 열이 한 글자 폭("서/울/특/별/시")으로 눌렸다.
+   시안의 overflow-wrap: anywhere 는 칸에 넣지 않는다 — anywhere 는 최소 폭 계산에도 들어가서 넘치는 표의 모든 열을
+   다시 한 글자 폭으로 누르고 숫자 · 머리까지 꺾는다("1,/2/0/4", 390 실측). 긴 URL · 영어 낱말은 칸이 그만큼 넓어지고
+   표가 상자 안에서 가로로 넘어간다(지금 동작). word-break · overflow-wrap 은 상속되므로 .prose-chat 의 어느 규칙에도 anywhere · break-all 을 두지 않는다. */
 .prose-chat table th,
 .prose-chat table td {
   padding: 9px 14px;
   text-align: left;
+  word-break: keep-all;
 }
 .prose-chat table th {
   background: var(--surface-2);

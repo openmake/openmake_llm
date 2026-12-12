@@ -99,6 +99,27 @@ test('표 칸은 가로줄만 — 머리 13px/500 옅은 색 · 바탕 surface-2
   assert.equal(/border(-left|-right)?\s*:/.test(td), false, '본문 칸은 위 선 하나만');
 });
 
+test('표 칸 안 한글은 낱말 단위로만 꺾는다(keep-all) — 최소 폭을 한 글자로 만드는 anywhere · break-all 은 칸에 닿지 않는다', () => {
+  // 넓은 표가 넘치면 표 자동 배치는 열마다 최소 폭을 준다. 기본 줄바꿈이면 한글 첫 열이 "서/울/특/별/시" 로 눌린다.
+  const cell = rule('.prose-chat table th,\n.prose-chat table td').body;
+  assert.equal(decl(cell, 'word-break'), 'keep-all');
+  // overflow-wrap: anywhere · word-break: break-all 은 최소 폭 계산에 들어가 넘치는 표의 모든 열(숫자 · 머리 포함)을 한 글자 폭으로 누른다.
+  // 두 속성은 상속되므로 칸 규칙뿐 아니라 .prose-chat 의 어느 규칙에도 두지 않는다.
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, sel]) => sel.includes('.prose-chat'));
+  assert.ok(rules.length > 10);
+  for (const [, sel, body] of rules) {
+    assert.notEqual(decl(body, 'overflow-wrap'), 'anywhere', `${sel.trim()} 에 overflow-wrap: anywhere`);
+    assert.notEqual(decl(body, 'word-wrap'), 'anywhere', `${sel.trim()} 에 word-wrap: anywhere`);
+    assert.notEqual(decl(body, 'word-break'), 'break-all', `${sel.trim()} 에 word-break: break-all`);
+  }
+  const doc = render('| 지역 | 1월 |\n|---|---|\n| 서울특별시 | 1,204 |');
+  const table = doc.querySelector('.prose-chat table')!;
+  for (const el of [table.parentElement!, table, doc.querySelector('.prose-chat')!]) {
+    const bad = classes(el).filter((c) => /^(wrap-anywhere|break-all)$|overflow-wrap:anywhere|word-break:break-all/.test(c));
+    assert.deepEqual(bad, [], `${el.tagName} 에 ${bad.join(' ')}`);
+  }
+});
+
 test('표는 둥근 테두리 상자 안에서 가로로 넘긴다 — 칸 사이 간격 없는 separate 표, 행간 1.75', () => {
   const doc = render('| 상황 | 첫 토큰 지연 |\n|---|---|\n| 긴 공통 프롬프트 | 크게 줄어듦 |');
   const table = doc.querySelector('.prose-chat table')!;
