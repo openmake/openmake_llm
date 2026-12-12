@@ -92,8 +92,9 @@ export function ModeMenu({ id, heading, interceptHeading, toggles, subRows, foot
       aria-label={heading}
       onKeyDown={onKeyDown}
       onBlur={onBlur}
+      // 폭 · 자리 — 시안 .x-pop(모드 메뉴) 300, 왼쪽은 입력창에서 44(모드 단추 바로 아래 · 위로 줄을 맞춘다). 좁은 폭은 입력창 폭 그대로
       className={cn(
-        "absolute bottom-full left-0 right-0 z-40 mb-2 max-h-[min(70vh,34rem)] overflow-y-auto rounded-xl border border-border bg-surface p-1.5 text-left [box-shadow:var(--sh-pop,var(--sh-3))] sm:right-auto sm:w-[22rem]",
+        "absolute bottom-full left-0 right-0 z-40 mb-2 max-h-[min(70vh,34rem)] overflow-y-auto rounded-xl border border-border bg-surface p-1.5 text-left [box-shadow:var(--sh-pop,var(--sh-3))] sm:left-11 sm:right-auto sm:w-75",
         openBelow && "md:bottom-auto md:top-full md:mb-0 md:mt-2",
       )}
     >
