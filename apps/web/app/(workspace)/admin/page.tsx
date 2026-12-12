@@ -89,19 +89,25 @@ function KpiCard({
   sub,
   worse = false,
   href,
+  valueIsLabel = false,
 }: {
   label: string;
   value: string;
   sub?: string;
   /** 목표를 밑도는 지표 — 값만 빨강으로 */
   worse?: boolean;
-  /** 다른 화면으로 가는 카드 — 값 자리에 숫자 대신 링크 글자(14px · 강조색 · 화살표)를 둔다(감사 AD3) */
+  /** 다른 화면으로 가는 카드 — 카드 전체가 링크다. 지표 값은 그대로 숫자(26px)로 그린다 */
   href?: string;
+  /**
+   * 값 자리에 지표가 아니라 문구(예: "상태 보기")를 둘 때 — 그때만 숫자 대신 링크 글자(14px · 강조색 · 화살표)로 그린다(감사 AD3).
+   * href 유무로 가르지 않는다 — SLO 카드처럼 값이 있는 링크 카드는 숫자 · 목표 미달 빨강 그대로.
+   */
+  valueIsLabel?: boolean;
 }) {
   const body = (
     <Card className={cn("grid h-full content-start gap-1.5 px-[18px] py-4", href && "transition hover:border-border-strong hover:shadow-2")}>
       <p className="text-[13px] text-muted">{label}</p>
-      {href ? (
+      {valueIsLabel ? (
         <p data-kpi-link="" className="inline-flex items-center gap-1 text-sm font-medium text-accent">
           {value}
           <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -620,7 +626,7 @@ export default function AdminPage() {
           )}
           {/* SLO 카드가 다 없으면 상태 화면으로 가는 카드로 자리를 채운다 */}
           {!(ttft && ttftMs != null) && !(availability && errorRate != null) && (
-            <KpiCard label={t("stats.systemStatus")} value={t("stats.viewSystem")} href="/admin/metrics" />
+            <KpiCard label={t("stats.systemStatus")} value={t("stats.viewSystem")} href="/admin/metrics" valueIsLabel />
           )}
         </div>
 
