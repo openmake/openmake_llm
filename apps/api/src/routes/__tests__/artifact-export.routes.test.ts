@@ -46,6 +46,17 @@ describe('POST /api/sessions/:sid/artifacts/:aid/export', () => {
         expect(r.body.data.filename).toBe('표.xlsx');
     });
 
+    it('제목 끝의 알려진 확장자는 떼고 형식을 붙인다 — 버전 점은 그대로, 제목 없고 id 가 UUID 면 artifact', async () => {
+        const name = async (title: string, format: string, aid = 'a1') => {
+            listVersionsByArtifactId.mockResolvedValueOnce([{ user_id: 'u1', kind: 'csv', content: 'a,b', title }]);
+            return (await request(app()).post(`/api/sessions/s1/artifacts/${aid}/export`).send({ format })).body.data.filename;
+        };
+        expect(await name('data.csv', 'xlsx')).toBe('data.xlsx');
+        expect(await name('report.txt', 'pdf')).toBe('report.pdf');
+        expect(await name('v1.2 계획', 'pdf')).toBe('v1.2 계획.pdf');
+        expect(await name('', 'pdf', '3f2b1c9e-1d2a-4b3c-8d4e-5f6a7b8c9d0e')).toBe('artifact.pdf');
+    });
+
     it('html 의 xlsx·docx 는 source_data 를 조회해 넘기고, 409 는 코드 그대로 응답', async () => {
         listVersionsByArtifactId.mockResolvedValue([{ user_id: 'u1', kind: 'html', content: '<p/>', title: 'r' }]);
         getLatestSourceData.mockResolvedValue(null);
@@ -64,5 +75,13 @@ describe('POST /api/agent-tasks/:taskId/artifacts/:aid/export', () => {
         const r = await request(app()).post('/api/agent-tasks/t1/artifacts/a1/export').send({ format: 'xlsx' });
         expect(r.status).toBe(200);
         expect(exportByFormat).toHaveBeenCalledWith('xlsx', expect.objectContaining({ kind: 'csv', content: 'x,y' }), undefined);
+        expect(r.body.data.filename).toBe('T.xlsx');
+    });
+
+    it('작업 산출물도 같은 규칙 — 제목 `표.csv` 는 `표.xlsx`', async () => {
+        getAgentTask.mockResolvedValue({ id: 't1', user_id: 'u1' });
+        getAgentTaskSteps.mockResolvedValue([{ step_type: 'artifact', content: JSON.stringify({ id: 'a1', kind: 'csv', content: 'x,y', title: '표.csv' }) }]);
+        const r = await request(app()).post('/api/agent-tasks/t1/artifacts/a1/export').send({ format: 'xlsx' });
+        expect(r.body.data.filename).toBe('표.xlsx');
     });
 });
