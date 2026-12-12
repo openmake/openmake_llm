@@ -543,6 +543,29 @@ h4 {
   background: var(--accent-soft);
 }
 
+/* 아티팩트 패널 코드 보기(components/chat/artifact-body.tsx CodeLines) — 원문 한 줄 = 한 칸(번호 44 + 코드).
+   번호는 칸의 ::before CSS counter 라 복사 · 선택에 섞이지 않고, 대체 글자 "" 로 화면 낭독기에도 읽히지 않는다
+   (대체 글자를 모르는 브라우저는 앞 선언을 쓴다). 줄바꿈을 켜도 번호는 그 줄 첫머리에 붙는다. 시안 .x-codev .ln i */
+[data-code-lines] code {
+  display: block;
+  line-height: inherit; /* pre 의 1.75 — Astryx reset 이 code 에 코드 행간 1.65 를 따로 입힌다 */
+  counter-reset: code-line;
+}
+[data-code-line] {
+  display: grid;
+  grid-template-columns: 2.75rem minmax(0, 1fr);
+  counter-increment: code-line;
+}
+[data-code-line]::before {
+  content: counter(code-line);
+  content: counter(code-line) / "";
+  padding-right: 1rem;
+  text-align: right;
+  color: var(--muted);
+  opacity: 0.7;
+  user-select: none;
+}
+
 /* 코드 하이라이트 (rehype-highlight / highlight.js) — Instrument 토큰 기반, 라이트/다크 자동 */
 .hljs-comment,
 .hljs-quote {
