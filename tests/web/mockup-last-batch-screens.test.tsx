@@ -106,9 +106,20 @@ test('ST5 글자 수는 사용자 지시 설명 줄 끝에, ST8 설정 카드 �
 
 /* ── AG7 · N5 에이전트 상세 ──────────────────────────────── */
 
+/*
+  "시작"은 사용자 브라우저(프로세스) 시간대로 보인다 — UTC 고정 시각을 넣으면 러너 시간대마다 글자가 달라진다(CI UTC 00:00 ↔ KST 09:00).
+  date-format.test 와 같이 시작 시각을 로컬 시각으로 만든다. 같은 해 · 같은 달에서 오늘과 열흘 넘게 떨어진 날이라
+  실행한 날짜와 무관하게 "오늘 · 어제 · 내일"이 아닌 "월 일 시:분" 표기가 된다.
+*/
+const startedLocal = (() => {
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() <= 15 ? 25 : 5, 9, 0);
+})();
+const startedShort = `${startedLocal.getMonth() + 1}월 ${startedLocal.getDate()}일 09:00`;
+
 const doneTask = {
   id: 'task-9', goal: '분기 보고서\n표와 그림을 만든다', status: 'completed', progress: 100, current_turn: 4, max_turns: 8,
-  model: 'local-model', executor: 'sandbox', approval_policy: 'all', created_at: `${new Date().getFullYear()}-12-01T00:00:00Z`, plan: [],
+  model: 'local-model', executor: 'sandbox', approval_policy: 'all', created_at: startedLocal.toISOString(), plan: [],
 };
 
 test('AG7 산출물 행(종류 아이콘 · 이름 · 폴더) · N5 "시작" 짧은 날짜 · 작업 지시 카드 여백', async (t) => {
@@ -132,7 +143,7 @@ test('AG7 산출물 행(종류 아이콘 · 이름 · 폴더) · N5 "시작" 짧
   assert.ok(rows[0].querySelector('svg.h-\\[15px\\]'), '종류 아이콘 15');
 
   const started = doc.querySelector('[data-task-started]')!;
-  assert.equal(started.textContent, '12월 1일 09:00', '같은 해는 "월 일 시:분"(lib/date-format)');
+  assert.equal(started.textContent, startedShort, '같은 해는 "월 일 시:분"(lib/date-format, 24시간제)');
   assert.ok(started.getAttribute('title'), '정확한 시각은 title');
   assert.ok(!classes(started).has('font-mono'), '고정폭 글꼴이 아니다');
 });
