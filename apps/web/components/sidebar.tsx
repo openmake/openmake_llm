@@ -50,8 +50,17 @@ import { confirmDialog } from "@/lib/confirm-dialog";
  * 시안 v2 "레일" — 데스크톱은 ⌘\ 나 윗줄 단추로 60px 아이콘 레일로 접는다(새로 고쳐도 유지). 레일에도
  * 새 대화·검색·메뉴(승인 대기 수·관리자)·add-on 구역(`sidebarSections[].rail`)·대화 기록·테마·계정이 남는다.
  * 검색 행은 명령 팔레트(⌘K)를 연다 — 제목·본문 검색은 팔레트가 맡는다.
+ *
+ * `onConversationOpened` — 이 사이드바(최근 대화·폴더·add-on 구역)에서 고른 대화가 화면에 열린 뒤(`opened`) 부른다.
+ * 모바일 드로어가 이것으로 닫힌다: 채팅 화면에서 지난 대화를 열면 주소도 새 대화 신호(chatEpoch)도 바뀌지 않는다.
  */
-export function Sidebar({ size = "desktop" }: { size?: SidebarSize }) {
+export function Sidebar({
+  size = "desktop",
+  onConversationOpened,
+}: {
+  size?: SidebarSize;
+  onConversationOpened?: () => void;
+}) {
   const t = useTranslations("sidebar");
   const tNav = useTranslations("nav");
   const tChat = useTranslations("chat");
@@ -125,11 +134,15 @@ export function Sidebar({ size = "desktop" }: { size?: SidebarSize }) {
   }, [user, addonPendingCounters]);
 
   // 지난 대화 클릭 → 해당 세션 메시지 로드 + 채팅 화면으로 전환. title 은 그 항목의 제목(채팅 헤더용).
+  // 실패(failed)는 이전 대화가 되돌려진 것이라 알림만 띄우고 사이드바(드로어)는 그대로 둔다 — 다시 누를 수 있게.
   const openSession = async (sid?: string, title?: string) => {
     if (!sid) return;
     const result = await openChatSession(sid, { title });
     if (result === "failed") notify({ tone: "error", message: tChat("openSessionFailed") });
-    else if (result === "opened" && pathname !== "/") router.push("/");
+    else if (result === "opened") {
+      onConversationOpened?.();
+      if (pathname !== "/") router.push("/");
+    }
   };
 
   /** 대화 실패를 토스트·콘솔에 남긴다 — 원인(상태·코드 또는 연결 끊김)을 함께(2026-12-05, 시안 v2 부터 알림창 대신 토스트) */
