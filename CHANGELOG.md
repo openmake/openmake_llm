@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.176.0](https://github.com/openmake/openmake_llm/compare/v1.175.0...v1.176.0) (2026-12-12)
+
+
+### ✨ 기능
+
+* 시안 대조 — 저장된 데이터 읽기·문구로 되는 항목(N3·L13·활동 줄·D11·H3·AG3·AD2) ([c501ddc](https://github.com/openmake/openmake_llm/commit/c501ddcab1b19870a7f7395c2b2cbf510c61030f))
+
+
+### 🐛 버그 수정
+
+* **api:** separate current attachments from history and classify judge 403 responses ([2d88b79](https://github.com/openmake/openmake_llm/commit/2d88b7931a59217c35c22e181d5c444fd5d26e29))
+* **db:** 마이그레이션 226 은 키·캐시·배정만 지우고 기록은 남긴다 ([f0a60af](https://github.com/openmake/openmake_llm/commit/f0a60af684ff094277985f095a003eb9e441f201))
+* **db:** 마이그레이션 226 이 제거한 provider 모델을 가리키는 모델 배정도 지운다 ([bc4a8b3](https://github.com/openmake/openmake_llm/commit/bc4a8b3f420174d1e78e61e39d63870607b1e5aa))
+* **models:** 카탈로그에서 빠진 provider 의 저장 기본 모델은 not_listed 로 판정한다 ([9c5991a](https://github.com/openmake/openmake_llm/commit/9c5991affa981757d445f51086141811a4fb968d))
+
 ## [1.175.0](https://github.com/openmake/openmake_llm/compare/v1.174.0...v1.175.0) (2026-12-12)
 
 
