@@ -24,8 +24,17 @@ export const TOAST_MAX_VISIBLE = 3;
 /** 되돌리기 단추가 있는 토스트가 떠 있는 시간(ms) — 그 밖의 알림은 Astryx 기본(5초) */
 export const TOAST_ACTION_HIDE_MS = 8000;
 
-/** 토스트와 화면 가장자리 사이(px) */
-export const TOAST_INSET_PX = 20;
+/** 토스트 아래 여백(px) — 시안 v2 `.x-toast{bottom:22px}`(assets/v2/app.css): 본문 열 아래 끝에서 토스트 아래 끝까지 */
+export const TOAST_BOTTOM_GAP_PX = 22;
 
-/** 모바일에서 토스트 아래 여백(px) — 아래 탭바(52px) 위로 띄운다 */
-export const TOAST_MOBILE_BOTTOM_INSET_PX = 64;
+/**
+ * 좁은 화면(lg 미만)에서 토스트와 그 아래 비켜 선 요소(탭바·아래 붙은 입력창) 사이(px).
+ * 시안에는 모바일 토스트가 없다 — 데스크톱 시안처럼 전송 단추를 가리지 않도록 그 위로 띄운 간격.
+ */
+export const TOAST_CLEARANCE_GAP_PX = 12;
+
+/**
+ * 비켜 설 요소가 "아래에 붙어 있다"고 보는 오차(px) — 요소 아래 끝이 바로 아래 층(화면 끝·탭바 위)에서 이만큼 안이면 붙은 것.
+ * 태블릿 빈 화면처럼 입력창이 세로 가운데 떠 있으면 붙은 것이 아니라 비켜 서지 않는다.
+ */
+export const TOAST_DOCK_SLACK_PX = 16;

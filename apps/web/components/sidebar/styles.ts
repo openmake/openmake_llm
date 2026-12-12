@@ -15,8 +15,12 @@ export const ROW_HOVER = "hover:bg-[var(--color-overlay-hover,var(--surface-3))]
 export const ROW_ACTIVE =
   "bg-surface font-medium text-fg shadow-[inset_0_0_0_1px_var(--border),var(--sh-1)] in-data-[theme=dark]:bg-surface-2";
 
-/** 포커스는 행 안쪽에 그린다 — 스크롤 영역의 overflow 에 잘리지 않게 */
-export const FOCUS_RING = "outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent";
+/**
+ * 포커스는 행 안쪽에 그린다 — 스크롤 영역의 overflow 에 잘리지 않게.
+ * 선 모양은 `outline-solid` 로 둔다: Tailwind v4 의 `outline-none` 은 --tw-outline-style 을 none 으로 두고
+ * `outline`·`outline-2` 는 그 변수를 읽어서(outline-style: var(--tw-outline-style)) 포커스 때도 선이 그려지지 않는다.
+ */
+export const FOCUS_RING = "outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent";
 
 export function rowClass(
   size: SidebarSize,
