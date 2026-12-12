@@ -6,6 +6,7 @@ import { ScrollText, KeyRound, MessageSquare } from "lucide-react";
 import {
   PageHeader,
   PageBody,
+  PageFrame,
   Card,
   CardHeader,
   CardTitle,
@@ -34,7 +35,8 @@ export default function DeveloperPage() {
   ] as const;
 
   return (
-    <>
+    // 쪽 틀 wide(1120) — 개발자 허브(문서 · API 접근 · 데스크톱 앱) 탭끼리 같은 폭이라 머리가 움직이지 않는다.
+    <PageFrame width="wide">
       <PageHeader
         title={t("pageTitle")}
         description={t("pageDescription")}
@@ -134,6 +136,6 @@ export default function DeveloperPage() {
             </CardContent>
           </Card>
       </PageBody>
-    </>
+    </PageFrame>
   );
 }

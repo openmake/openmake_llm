@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { PageHeader, PageBody } from "@/components/ui/primitives";
+import { PageHeader, PageBody, PageFrame } from "@/components/ui/primitives";
 import { DeveloperTabs } from "@/components/hub-tabs";
 import { DesktopAppDownloads } from "@/components/desktop-app/desktop-app-downloads";
 
@@ -9,13 +9,13 @@ import { DesktopAppDownloads } from "@/components/desktop-app/desktop-app-downlo
 export default function DesktopAppPage() {
   const t = useTranslations("desktopApp");
   return (
-    // 루트를 fragment 로 둬야 헤더·탭·본문이 <main>(flex flex-col) 의 직접 자식이 되어 PageBody 가 스크롤 영역이 된다.
-    <>
+    // 쪽 틀(PageFrame)이 <main> 의 직접 자식으로 스크롤 영역을 만든다 — 개발자 허브 탭끼리 같은 폭(wide)이라 머리가 움직이지 않는다.
+    <PageFrame width="wide">
       <PageHeader title={t("title")} description={t("subtitle")} />
       <DeveloperTabs />
       <PageBody className="space-y-5">
         <DesktopAppDownloads />
       </PageBody>
-    </>
+    </PageFrame>
   );
 }
