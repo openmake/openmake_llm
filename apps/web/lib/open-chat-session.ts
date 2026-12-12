@@ -1,6 +1,7 @@
 import type { ApiSuccess, SearchSourceRef } from "@openmake/shared-types";
 import { appendAnonSessionId } from "./anon-session";
 import { ApiClient } from "./api-client";
+import { savedElapsed } from "./saved-answer";
 import { useAppStore, type ChatRole } from "./store";
 
 interface LoadedMessage {
@@ -12,6 +13,7 @@ interface LoadedMessage {
   reasoningSummary?: string;
   sources?: SearchSourceRef[];
   model?: string;
+  responseTimeMs?: number;
 }
 
 let latestLoad = 0;
@@ -75,6 +77,7 @@ export async function openChatSession(
       reasoningSummary: message.reasoningSummary || undefined,
       ...(message.sources?.length ? { sources: message.sources } : {}),
       ...(message.role === "assistant" && message.model ? { servedModel: message.model } : {}),
+      ...savedElapsed(message),
       dbId: message.id !== undefined ? String(message.id) : undefined,
     }));
   setChatHistory(() => history);

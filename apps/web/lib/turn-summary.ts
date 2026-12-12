@@ -3,8 +3,8 @@
  * 순수 함수만 둔다. 상태는 store(turnToolCalls·메시지의 toolCalls·turnStartedAt·elapsedMs)가 쥐고, 문구는 컴포넌트가 고른다
  * (components/chat/activity-line.tsx · turn-summary.tsx).
  *
- * 소요 시간은 이번 브라우저에서 잰 턴(보내기 → 끝)만 있다. 다시 연 기록의 답은 서버에 시간도 도구 호출도 남지 않아
- * 출처·생각 여부만으로 요약한다(가짜 값으로 채우지 않는다).
+ * 소요 시간은 이번 브라우저에서 잰 턴(보내기 → 끝), 다시 연 기록의 답은 서버가 저장한 생성 시간(responseTimeMs)이다.
+ * 다시 연 기록에는 도구 호출이 남지 않아 출처·생각 여부·시간만으로 요약한다(검색 횟수를 가짜 값으로 채우지 않는다).
  */
 import type { ToolCallView } from "./tool-calls";
 
@@ -38,7 +38,7 @@ export interface TurnSummaryInput {
   sources?: number;
   /** 생각(reasoning)이 있었는가 */
   reasoning?: boolean;
-  /** 이번 브라우저에서 잰 턴 시간 — 기록에서 연 답은 없다 */
+  /** 답 소요 시간 — 이번 브라우저에서 잰 턴 시간, 기록에서 연 답은 서버 저장값(없으면 없음) */
   elapsedMs?: number;
 }
 

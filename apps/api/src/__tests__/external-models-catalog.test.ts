@@ -82,7 +82,7 @@ describe('resolveExternalModels', () => {
         expect(r?.map((m) => m.fullId)).toEqual(['hasa:fb-1']);
     });
 
-    test('응답 없는 provider 는 시간 상한에서 끊고 대체 목록을 쓴다 (2026-09-25 logfare 무응답 102초)', async () => {
+    test('응답 없는 provider 는 시간 상한에서 끊고 대체 목록을 쓴다 (2026-09-25 무응답 102초)', async () => {
         const prev = process.env.EXTERNAL_MODELS_LIVE_TIMEOUT_MS;
         process.env.EXTERNAL_MODELS_LIVE_TIMEOUT_MS = '30';
         try {

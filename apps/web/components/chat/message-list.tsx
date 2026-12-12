@@ -18,7 +18,7 @@ import { useAppStore, type PendingApproval, type AgentTaskState } from "@/lib/st
 import { ApiClient } from "@/lib/api-client";
 import { notify } from "@/lib/toast";
 import { failureLabelKey, failureNextKey } from "@/lib/agent-task-failure";
-import { orchestratorFailureMessage, formatElapsed, hasRunningTask } from "@/lib/orchestrator-task-display";
+import { orchestratorFailureMessage, formatElapsed, hasRunningTask, showOrchestratorBanner } from "@/lib/orchestrator-task-display";
 import { QUEUE_POSITION_POLL_MS, FAILURE_REASON_MAX_CHARS } from "@/lib/constants/ui-limits";
 import { isQuestionApproval, elicitationHint, structuredQuestions } from "@/lib/hitl-question";
 import { LiveSubagentPanel } from "@/components/agent-tasks/subagent-panel";
@@ -368,7 +368,7 @@ function PendingAnswer() {
 }
 
 /**
- * 답 아래 메타 — 실제로 답한 모델 · 이번 브라우저에서 잰 시간(기록에서 연 답은 시간이 없다). 동작 줄 오른쪽에 붙는다.
+ * 답 아래 메타 — 실제로 답한 모델 · 소요 시간(이번 브라우저에서 잰 시간, 기록에서 연 답은 서버 저장값 — 없으면 시간 없음). 동작 줄 오른쪽에 붙는다.
  * 모바일 틀(하단 탭이 나오는 lg 아래)에선 숨긴다 — 시안 v2 모바일 동작 줄은 단추만.
  */
 function AnswerMeta({ model, elapsedMs }: { model?: string; elapsedMs?: number }) {
@@ -636,7 +636,8 @@ function ModeProgressBanner() {
 
 /**
  * 멀티모달 오케스트레이터 진행 배너 — discussion 배너와 대칭.
- * phase(질문 분석/작업 실행/답변 작성) + 계획된 작업별 capability 라벨·상태 아이콘 타임라인.
+ * phase(작업 실행/답변 작성) + 계획된 작업별 capability 라벨·상태 아이콘 타임라인.
+ * 계획이 나오기 전(planning)에는 그리지 않는다 — 답 자리의 활동 줄이 "생각하는 중"을 보인다(showOrchestratorBanner).
  */
 function OrchestratorProgressBanner() {
   const t = useTranslations("chat");
@@ -650,7 +651,7 @@ function OrchestratorProgressBanner() {
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
   }, [running]);
-  if (!op) return null;
+  if (!op || !showOrchestratorBanner(op)) return null;
   const capLabel = (capability: string) =>
     tCap.has(`capabilities.${capability.replace(/\./g, '_')}`) ? tCap(`capabilities.${capability.replace(/\./g, '_')}`) : capability;
   const statusIcon = (status: string) => {

@@ -54,6 +54,8 @@ export interface ApiAgentTask {
   isolation?: AgentTaskIsolation | null;
   /** 시작 요청의 승인 정책(183) — all | high-risk | none, NULL 은 지정 없음 */
   approval_policy?: string | null;
+  /** 실제로 적용되는 승인 정책(시안 v2 AG3) — 저장값이 있으면 그것, 없으면 시작된 작업의 실행기 기본값. 시작 전이면 오지 않는다 */
+  effective_approval_policy?: string | null;
   /** 대기열 순번(1 부터) — 대기 중일 때만 */
   queuePosition?: number;
   /** 멈춘 작업이 기다리는 것 — device_wait(로컬 기기 연결) · hitl_parked(사용자 답) · model_wait(모델 서버 응답) · browser_takeover. 멈춘 작업에만 온다 */

@@ -17,6 +17,7 @@ import { toBcp47 } from "@/i18n/config";
 import { appendAnonSessionId } from "@/lib/anon-session";
 import { useAppStore } from "@/lib/store";
 import { openChatSession } from "@/lib/open-chat-session";
+import { parseHistoryTotals, type HistoryTotals } from "@/lib/history-totals";
 import { notify } from "@/lib/toast";
 import { FolderRail, type HistoryFilter } from "@/components/history/folder-rail";
 import { SessionOrganizeDialog } from "@/components/history/session-organize-dialog";
@@ -236,6 +237,22 @@ export default function HistoryPage() {
   /** 목록을 서버에서 다시 받게 하는 신호 — 삭제가 응답 없이 끝났을 때(서버에선 이미 지워졌을 수 있다) */
   const [reloadTick, setReloadTick] = useState(0);
   const filterActive = !!(filter.folderId || filter.tag);
+  /** 머리 총계(H3) — 서버 집계(목록은 상한이 있어 길이가 총계가 아니다). 본인 목록에서만, 못 받으면 설명 문장 */
+  const [summary, setSummary] = useState<HistoryTotals | null>(null);
+  // 목록을 서버에서 다시 받을 때(reloadTick) 다시 센다 — 지운 대화는 삭제 쪽에서 바로 뺀다(목록이 올 때마다 다시 부르지 않게)
+  useEffect(() => {
+    if (!canOrganize) {
+      setSummary(null);
+      return;
+    }
+    let alive = true;
+    ApiClient.get<ApiSuccess<unknown>>("/api/chat/sessions/summary")
+      .then((r) => { if (alive) setSummary(parseHistoryTotals(r?.data)); })
+      .catch(() => { if (alive) setSummary(null); });
+    return () => {
+      alive = false;
+    };
+  }, [canOrganize, myUserId, reloadTick]);
 
   const loadFolders = async () => {
     try {
@@ -300,6 +317,7 @@ export default function HistoryPage() {
     }
     if (!failure) {
       setSessions((prev) => prev.filter((x) => x.id !== s.id));
+      setSummary((v) => v && { ...v, conversations: Math.max(0, v.conversations - 1) });
       if (s.id === currentSessionId) clearChat();
     } else {
       // 실패해도 목록은 서버 기준으로 다시 받는다 — 응답 전에 끊긴 요청은 이미 지워졌을 수 있다(사이드바와 같은 규칙)
@@ -320,6 +338,7 @@ export default function HistoryPage() {
     try {
       await ApiClient.del("/api/chat/sessions");
       setSessions((prev) => prev.filter((s) => s.kind === "task"));
+      setSummary((v) => v && { ...v, conversations: 0 });
       clearChat();
       void queryClient.invalidateQueries({ queryKey: ["conversations"] });
     } catch {
@@ -445,7 +464,7 @@ export default function HistoryPage() {
       <PageFrame>
         <PageHeader
           title={t("title")}
-          description={t("description")}
+          description={summary ? t("summary", { ...summary, folders: folders.length }) : t("description")}
           actions={canOrganize && (
             // 시안 v2 기록 .x-ph1 .r "새 폴더"(secondary) — 레일이 옆 열인 md 이상. 좁은 폭은 레일 머리의 + 단추만(시안 모바일과 같다)
             <Button

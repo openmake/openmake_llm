@@ -832,6 +832,10 @@ public enum Components {
             ///
             /// - Remark: Generated from `#/components/schemas/ChatMessage/sources`.
             public var sources: [Components.Schemas.SearchSourceRef]?
+            /// assistant 답변의 생성 소요 시간(ms, 저장된 값) — 이력 조회에만 있고, 저장값이 없으면 필드가 없다. 요청 history 에는 싣지 않는다
+            ///
+            /// - Remark: Generated from `#/components/schemas/ChatMessage/responseTimeMs`.
+            public var responseTimeMs: Swift.Int?
             /// Creates a new `ChatMessage`.
             ///
             /// - Parameters:
@@ -843,6 +847,7 @@ public enum Components {
             ///   - images: 사용자 메시지에 붙인 이미지(225) — 같은 출처 경로 목록(`GET /api/chat/sessions/{sessionId}/messages/{messageId}/images/{index}`, 대화 소유자·관리자만). 로그인 사용자의 대화에 저장된 래스터 이미지만 싣고, 없으면 필드가 없다. 요청 history 로 되돌려 보내면 서버가 요청 세션의 것만 저장 파일에서 읽어 모델 입력에 싣는다(이미지 총량 상한 안에서 최신 메시지부터 — 다른 세션의 경로와 현재 턴 images 의 경로는 뺀다)
             ///   - created_at:
             ///   - sources: assistant 답변의 웹검색 출처(156) — 본문 [N] 과 같은 번호
+            ///   - responseTimeMs: assistant 답변의 생성 소요 시간(ms, 저장된 값) — 이력 조회에만 있고, 저장값이 없으면 필드가 없다. 요청 history 에는 싣지 않는다
             public init(
                 id: Swift.String? = nil,
                 role: Components.Schemas.ChatMessage.rolePayload,
@@ -851,7 +856,8 @@ public enum Components {
                 tokens: Swift.Int? = nil,
                 images: [Swift.String]? = nil,
                 created_at: Swift.String? = nil,
-                sources: [Components.Schemas.SearchSourceRef]? = nil
+                sources: [Components.Schemas.SearchSourceRef]? = nil,
+                responseTimeMs: Swift.Int? = nil
             ) {
                 self.id = id
                 self.role = role
@@ -861,6 +867,7 @@ public enum Components {
                 self.images = images
                 self.created_at = created_at
                 self.sources = sources
+                self.responseTimeMs = responseTimeMs
             }
             public enum CodingKeys: String, CodingKey {
                 case id
@@ -871,6 +878,7 @@ public enum Components {
                 case images
                 case created_at
                 case sources
+                case responseTimeMs
             }
         }
         /// - Remark: Generated from `#/components/schemas/SearchSourceRef`.

@@ -15,6 +15,7 @@ import { historySummaryCache } from '../services/chat-service/history-summary-ca
 import { isAdminRole } from '../data/user-manager';
 import { parseSessionListFilter, sessionOrganizationSchema, normalizeTags } from '../schemas/conversation-organization.schema';
 import { isFolderOwnedBy } from '../data/conversation-folders';
+import { getHistorySummary } from '../data/history-summary';
 import { collectHiddenSessionIds } from '../services/chat-service/turn-integrations';
 import type { SessionListFilter } from '../data/conversation-sessions';
 import { PAGINATION } from '../config/http-data-limits';
@@ -195,6 +196,12 @@ class SessionController {
 
              // total 은 관리자 전체 조회(scope 'all')에만 실림 — 기존 소비처(사이드바/히스토리) 무영향
              res.json(success({ sessions: formattedSessions, ...(total !== undefined ? { total } : {}) }));
+         }));
+
+         // 기록 화면 머리 총계(H3) — 내 대화·에이전트 작업·폴더 수. 읽기 전용 집계(data/history-summary).
+         // GET /:sessionId 라우트가 없어 파라미터와 겹치지 않지만, 정적 경로는 위쪽에 둔다(/claim 과 같은 관례)
+         this.router.get('/summary', requireAuth, asyncHandler(async (req: Request, res: Response) => {
+             res.json(success(await getHistorySummary(String(req.user!.id))));
          }));
 
          // 🆕 익명 세션 이관: 로그인 후 기존 익명 대화를 사용자에게 귀속

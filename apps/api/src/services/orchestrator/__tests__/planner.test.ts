@@ -53,7 +53,7 @@ it('모델이 계속 잘못 답하면 재시도 상한 뒤 plan=null (fail-open 
     expect(r.plan).toBeNull(); expect(r.error).toMatch(/JSON 파싱 실패/); expect(r.attempts).toBe(2);
 });
 
-describe('출력 상한에 잘린 계획 (2026-09-24 — logfare:gemma-4-26b 파싱 실패 82%)', () => {
+describe('출력 상한에 잘린 계획 (2026-09-24 — gemma-4-26b 파싱 실패 82%)', () => {
     const truncatedSimple = '{"complexity":"simple","language":"ko","tasks":[{"capability":"text.reason","id":"t1","input":{"instruction":"제공된 이전 대화 내용을 바탕으로';
 
     it('머리가 simple 이면 재시도 없이 단순 계획으로 복구한다', async () => {

@@ -9,6 +9,7 @@ import React, { act } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MessageList } from '../../apps/web/components/chat/message-list';
 import { useAppStore } from '../../apps/web/lib/store';
+import { openChatSession } from '../../apps/web/lib/open-chat-session';
 import { artifactFileName } from '../../apps/web/lib/artifact-download';
 import ko from '../../apps/web/messages/ko.json';
 import { history, withComposer, type Harness } from './composer-socket-harness';
@@ -19,14 +20,14 @@ const A = ko.chat.activity;
 const fill = (s: string, vars: Record<string, string | number>) => s.replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k]));
 const streamId = '9d1c2b3a-4e5f-4a6b-8c7d-0e1f2a3b4c5d';
 
-async function withList(fn: (view: View, doc: Document) => Promise<void>) {
+async function withList(fn: (view: View, doc: Document) => Promise<void>, routes: Parameters<typeof mount>[1] = {}) {
   const store = useAppStore.getState();
   store.clearChat();
   useAppStore.setState({ isGenerating: false, activeTool: null, turnToolCalls: [], pendingChatApprovals: [], activeAgent: null, activeSkills: [], artifacts: [] });
   const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0, retry: false } } });
   const view = await mount(
     <QueryClientProvider client={client}><MessageList /></QueryClientProvider>,
-    { 'GET /api/models': () => ok({ models: [] }) },
+    { 'GET /api/models': () => ok({ models: [] }), ...routes },
   );
   try {
     await fn(view, view.window.document);
@@ -180,6 +181,25 @@ test('기록에서 연 답은 시간 없이 센 것만 — 펼칠 것이 없으�
   });
 });
 
+test('다시 연 대화 — 서버가 저장한 소요 시간(responseTimeMs)이 오면 답 아래 메타 · 알약에 시간, 없으면 종전대로(D11)', async () => {
+  await withList(async (view, doc) => {
+    await act(async () => { assert.equal(await openChatSession('timed'), 'opened'); });
+    await view.settle();
+    const [timed, untimed] = [...doc.querySelectorAll<HTMLElement>('[data-testid="answer-elapsed"]')];
+    assert.equal(timed?.textContent, fill(A.elapsed, { seconds: '9.2' }), '저장된 9200ms');
+    assert.equal(untimed, undefined, '시간이 없는 답은 시간 없이');
+    const pills = [...doc.querySelectorAll<HTMLElement>('[data-testid="turn-summary"]')];
+    assert.ok(pills[0].textContent!.includes('9'), `알약에도 초: ${pills[0].textContent}`);
+  }, {
+    'GET /api/chat/sessions/timed/messages': () => ok({ messages: [
+      { id: 1, role: 'user', content: '질문' },
+      { id: 2, role: 'assistant', content: '답', model: 'qwen-test', responseTimeMs: 9200, sources: [source(1)] },
+      { id: 3, role: 'user', content: '다음' },
+      { id: 4, role: 'assistant', content: '시간 없는 답', model: 'qwen-test' },
+    ] }),
+  });
+});
+
 test('기록에서 연 답 — 도구 호출 기록이 없어도 출처로 "페이지 N곳 읽음 · 도메인" 줄을 그린다(L9)', async () => {
   await withList(async (view, doc) => {
     await set(view, {
@@ -253,6 +273,25 @@ test('생성 중엔 활동 한 줄 + 경과 초(흐르는 빛), 도구·승인�
 
     await set(view, { activeTool: 'notion::query' });
     assert.equal(q(doc, 'activity-label')!.textContent, fill(ko.chat.tool.running, { tool: 'notion::query' }), '본문 도중 도구가 돌면 활동 줄로 돌아간다');
+  });
+});
+
+test('계획 단계(작업 목록 전) 오케스트레이터 배너는 그리지 않는다 — 활동 줄 "생각하는 중" 하나만(시안 v2), 작업이 오면 배너', async () => {
+  await withList(async (view, doc) => {
+    const phase = ko.chat.orchestrator.phase;
+    await set(view, {
+      chatHistory: [{ role: 'user', content: '질문' }],
+      isGenerating: true,
+      turnStartedAt: Date.now(),
+      activeAgent: { name: '범용 AI 어시스턴트' },
+      orchestratorProgress: { phase: 'planning', tasks: [] },
+    });
+    assert.equal(q(doc, 'activity-label')!.textContent, A.thinking);
+    assert.ok(!doc.body.textContent!.includes(phase.planning), '"질문 분석 중" 배너가 활동 줄과 겹쳐 나오지 않는다');
+
+    await set(view, { orchestratorProgress: { phase: 'executing', tasks: [{ id: 't1', capability: 'web_search', status: 'running' }] } });
+    assert.ok(doc.body.textContent!.includes(phase.executing), '작업이 생기면 배너를 그린다');
+    await set(view, { orchestratorProgress: null });
   });
 });
 

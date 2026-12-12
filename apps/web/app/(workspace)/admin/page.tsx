@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
 import { Shield, ArrowRight, Pencil, Trash2, Plus, X, Loader2 } from "lucide-react";
 import { Table, proportional, type TableColumn } from "@astryxdesign/core/Table";
@@ -24,6 +24,7 @@ import { AdminTabs } from "@/components/hub-tabs";
 import { useEnabledWebAddons } from "@/addons/registry";
 import { useErrorText } from "@/lib/error-text";
 import { fillDailySlots, localDateString } from "@/lib/daily-slots";
+import { formatTrendPercent, sparklinePoints, weekOverWeek } from "@/lib/kpi-trend";
 
 /* type 별칭 — Astryx Table 의 행 타입(Record<string, unknown>)에 맞는다 */
 type AdminUser = {
@@ -51,8 +52,13 @@ type SloEvaluation = {
   state: "ok" | "warning" | "critical" | "insufficient";
   detail?: { p95Ms?: number | null };
 };
-/** GET /api/metrics/analytics/daily-conversations — 서버 날짜별 메시지 수(메시지가 없는 날은 행이 없다) */
-type DailyRow = { date: string; messages: number };
+/**
+ * GET /api/metrics/analytics/daily-conversations — 서버 날짜별 메시지 수(메시지가 없는 날은 행이 없다).
+ * queries 는 그날의 사용자 질문 수("오늘 요청" 카드와 같은 기준) — 이전 서버면 없다
+ */
+type DailyRow = { date: string; messages: number; queries?: number };
+/** GET /api/admin/stats — today_queries_prev_week 는 지난주 같은 요일 0시~같은 시각의 요청 수(이전 서버면 없다) */
+type AdminStatsPayload = { today_queries?: number; today_queries_prev_week?: number };
 /** GET /api/metrics/analytics/model-usage — 모델별 assistant 응답 수 */
 type ModelRow = { model: string; count: number };
 
@@ -82,11 +88,20 @@ const ROLE_LABEL_KEY: Record<string, string> = {
   guest: "roles.guest",
 };
 
-/* ── 숫자 카드(시안 .x-kpi) — 추세는 응답에 기간 비교가 있을 때만 붙는다(지금 API 에는 없다) ── */
+/** 스파크라인 viewBox — 카드 폭에 맞춰 늘어난다(선 두께는 고정) */
+const SPARK_W = 120;
+const SPARK_H = 28;
+
+/** 숫자 카드의 추세 한 줄 — 화살표 · 증감률(색) · "지난주 대비"(흐린 글자) */
+type KpiTrend = { direction: "up" | "down" | "flat"; percent: string; directionLabel: string; label: string; hint: string };
+
+/* ── 숫자 카드(시안 .x-kpi) — 추세 · 스파크라인은 응답에 기간 비교가 있을 때만 붙는다(지금은 "오늘 요청"만) ── */
 function KpiCard({
   label,
   value,
   sub,
+  trend,
+  spark,
   worse = false,
   href,
   valueIsLabel = false,
@@ -94,6 +109,9 @@ function KpiCard({
   label: string;
   value: string;
   sub?: string;
+  trend?: KpiTrend | null;
+  /** 일별 값(오래된 날부터) — 둘 이상일 때만 그린다 */
+  spark?: readonly number[] | null;
   /** 목표를 밑도는 지표 — 값만 빨강으로 */
   worse?: boolean;
   /** 다른 화면으로 가는 카드 — 카드 전체가 링크다. 지표 값은 그대로 숫자(26px)로 그린다 */
@@ -118,6 +136,21 @@ function KpiCard({
         </p>
       )}
       {sub && <p className={cn("text-xs", worse ? "text-danger" : "text-muted")}>{sub}</p>}
+      {trend && (
+        <p data-kpi-trend={trend.direction} title={trend.hint} className="flex items-center gap-1 text-xs">
+          <span className={cn("font-medium tabular-nums", trend.direction === "up" ? "text-success" : trend.direction === "down" ? "text-danger" : "text-muted")}>
+            {trend.direction !== "flat" && <span aria-hidden="true">{trend.direction === "up" ? "▲" : "▼"}</span>}
+            <span className="sr-only">{trend.directionLabel} </span>
+            {trend.percent}
+          </span>
+          <span className="text-muted">{trend.label}</span>
+        </p>
+      )}
+      {spark && spark.length > 1 && (
+        <svg data-kpi-spark="" viewBox={`0 0 ${SPARK_W} ${SPARK_H}`} preserveAspectRatio="none" className="mt-1.5 h-7 w-full text-accent" aria-hidden="true">
+          <polyline points={sparklinePoints(spark, SPARK_W, SPARK_H)} fill="none" stroke="currentColor" strokeWidth="1.5" vectorEffect="non-scaling-stroke" strokeLinejoin="round" strokeLinecap="round" />
+        </svg>
+      )}
     </Card>
   );
   return href ? (
@@ -399,7 +432,9 @@ export default function AdminPage() {
     .sort((a, b) => a.order - b.order);
   // 실데이터만 표시 — API 응답 전/실패 시 가짜 값을 실적처럼 보여주지 않는다.
   const [users, setUsers] = useState<AdminUser[]>([]);
-  const [stats, setStats] = useState<Record<"total" | "active" | "today", number | null>>({ total: null, active: null, today: null });
+  const locale = useLocale();
+  /** todayPrevWeek — 지난주 같은 요일 같은 시각까지의 요청 수(서버가 줄 때만 추세를 그린다) */
+  const [stats, setStats] = useState<Record<"total" | "active" | "today" | "todayPrevWeek", number | null>>({ total: null, active: null, today: null, todayPrevWeek: null });
   const [slo, setSlo] = useState<SloEvaluation[]>([]);
   const [daily, setDaily] = useState<DailyRow[]>([]);
   const [models, setModels] = useState<ModelRow[]>([]);
@@ -454,7 +489,7 @@ export default function AdminPage() {
         const [u, us, st, sl, dc, mu] = await Promise.allSettled([
           ApiClient.get<{ data?: { users?: AdminUser[] }; users?: AdminUser[] }>("/api/admin/users?limit=8"),
           ApiClient.get<{ data?: Record<string, number>; totalUsers?: number }>("/api/admin/users/stats"),
-          ApiClient.get<{ data?: { today_queries?: number }; today_queries?: number }>("/api/admin/stats"),
+          ApiClient.get<{ data?: AdminStatsPayload } & AdminStatsPayload>("/api/admin/stats"),
           ApiClient.get<{ data?: { evaluations?: SloEvaluation[] } }>("/api/metrics/slo"),
           ApiClient.get<{ data?: { daily?: DailyRow[] } }>(`/api/metrics/analytics/daily-conversations?days=${DASHBOARD_DAYS}`),
           ApiClient.get<{ data?: { models?: ModelRow[] } }>(`/api/metrics/analytics/model-usage?days=${DASHBOARD_DAYS}`),
@@ -473,13 +508,16 @@ export default function AdminPage() {
           }));
         }
         if (st.status === "fulfilled") {
-          const p = st.value.data ?? (st.value as { today_queries?: number });
+          const p: AdminStatsPayload = st.value.data ?? st.value;
           if (p.today_queries != null) setStats((s) => ({ ...s, today: p.today_queries! }));
+          if (typeof p.today_queries_prev_week === "number") setStats((s) => ({ ...s, todayPrevWeek: p.today_queries_prev_week! }));
         }
         // 지표는 응답에 값이 있는 것만 그린다 — 실패·빈 응답이면 그 카드·차트를 빼고 가짜 값으로 채우지 않는다
         if (sl.status === "fulfilled" && Array.isArray(sl.value.data?.evaluations)) setSlo(sl.value.data!.evaluations!);
         if (dc.status === "fulfilled" && Array.isArray(dc.value.data?.daily)) {
-          setDaily(dc.value.data!.daily!.map((r) => ({ date: String(r.date), messages: Number(r.messages) })).filter((r) => Number.isFinite(r.messages)));
+          setDaily(dc.value.data!.daily!
+            .map((r) => ({ date: String(r.date), messages: Number(r.messages), ...(Number.isFinite(Number(r.queries)) && r.queries != null ? { queries: Number(r.queries) } : {}) }))
+            .filter((r) => Number.isFinite(r.messages)));
         }
         if (mu.status === "fulfilled" && Array.isArray(mu.value.data?.models)) {
           setModels(mu.value.data!.models!.map((r) => ({ model: String(r.model), count: Number(r.count) })).filter((r) => r.count > 0));
@@ -503,6 +541,18 @@ export default function AdminPage() {
   const days = (e: SloEvaluation) => Math.max(1, Math.round(e.windowHours / 24));
   // 칸은 오늘에서 거슬러 14일 — 서버는 값이 있는 날만 주므로 빈 날을 0 으로 채운다(하루치여도 막대가 폭을 채우지 않게)
   const dailySlots = fillDailySlots(daily, DASHBOARD_DAYS, localDateString());
+  // "오늘 요청" 추세(AD2) — 지난주 같은 요일 같은 시각까지와 견준 증감, 스파크라인은 일별 사용자 질문 수(서버가 queries 를 줄 때만)
+  const todayTrend = weekOverWeek(stats.today, stats.todayPrevWeek);
+  const requestTrend: KpiTrend | null = todayTrend && {
+    direction: todayTrend.direction,
+    percent: formatTrendPercent(todayTrend.percent, locale),
+    directionLabel: t(`stats.trend.${todayTrend.direction}`),
+    label: t("stats.trend.vsLastWeek"),
+    hint: t("stats.trend.todayHint"),
+  };
+  const querySpark = daily.length > 0 && daily.every((r) => r.queries != null)
+    ? fillDailySlots(daily.map((r) => ({ date: r.date, messages: r.queries! })), DASHBOARD_DAYS, localDateString()).map((r) => r.messages)
+    : null;
   const dailyTotal = dailySlots.reduce((sum, r) => sum + r.messages, 0);
   const modelTotal = models.reduce((sum, r) => sum + r.count, 0);
   const topModels = [...models].sort((a, b) => b.count - a.count).slice(0, MODEL_SHARE_TOP);
@@ -605,7 +655,7 @@ export default function AdminPage() {
             value={stats.total?.toLocaleString() ?? "—"}
             sub={stats.active != null ? t("stats.activeSub", { count: stats.active.toLocaleString() }) : undefined}
           />
-          <KpiCard label={t("stats.todayRequests")} value={stats.today?.toLocaleString() ?? "—"} />
+          <KpiCard label={t("stats.todayRequests")} value={stats.today?.toLocaleString() ?? "—"} trend={requestTrend} spark={querySpark} />
           {ttft && ttftMs != null && (
             <KpiCard
               label={t("stats.ttftP95")}

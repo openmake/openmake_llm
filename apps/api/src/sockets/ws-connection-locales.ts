@@ -4,7 +4,7 @@
  * 언어는 연결마다 하나다: 연결 주소 쿼리 `?uiLanguage=`(@openmake/config WS_CONNECT_QUERY)로 정하고,
  * chat 요청이 서버에 문구가 있는 uiLanguage 를 실어 오면 그 값으로 바꾼다(화면 언어 전환 — 웹은 다시 연결하지 않는다).
  * 없거나 모르는 값이면 한국어 — 종전 동작이고, 값을 보내지 않는 클라이언트(iOS·CLI)도 그대로다.
- * ko 는 종전 문구와 글자까지 같다.
+ * ko 는 해요체다(2026-12-13 — 종전 합니다체에서 끝맺음만 바꿈, 채팅 오류 안내와 같은 말투).
  *
  * @module sockets/ws-connection-locales
  */
@@ -22,17 +22,17 @@ export type WsConnectionErrorKey =
 /** 연결 단계 오류 안내 — 언어 코드는 WS_ERROR_MESSAGES 와 같은 7개 */
 export const WS_CONNECTION_ERROR_MESSAGES: Record<string, Record<WsConnectionErrorKey, string>> = {
     ko: {
-        originRejected: '허용되지 않은 Origin입니다.',
-        connectionRateLimited: '연결 요청이 너무 많습니다. 잠시 후 다시 시도해주세요.',
-        userConnectionRateLimited: '사용자 연결 요청 한도를 초과했습니다. 잠시 후 다시 시도해주세요.',
-        connectionLimitExceeded: '동시 WebSocket 세션 한도를 초과했습니다. 기존 세션을 종료 후 다시 시도해주세요.',
-        tokenExpired: '인증 토큰이 만료되었습니다. 다시 로그인해주세요.',
-        messageTooLarge: '메시지가 너무 큽니다',
-        invalidMessage: '잘못된 메시지 형식입니다',
-        messageRateLimited: '메시지 전송이 너무 빠릅니다. 잠시 후 다시 시도해주세요.',
-        authRefreshFailed: '인증 갱신에 실패했습니다. 다시 로그인해주세요.',
-        refreshUserMismatch: '다른 사용자 토큰으로 세션 갱신은 허용되지 않습니다.',
-        earlyBufferOverflow: '인증이 끝나기 전에 보낸 메시지가 너무 많거나 큽니다. 연결 후 init 을 받고 다시 보내세요.',
+        originRejected: '허용되지 않은 Origin이에요.',
+        connectionRateLimited: '연결 요청이 너무 많아요. 잠시 후 다시 시도해 주세요.',
+        userConnectionRateLimited: '사용자 연결 요청 한도를 초과했어요. 잠시 후 다시 시도해 주세요.',
+        connectionLimitExceeded: '동시 WebSocket 세션 한도를 초과했어요. 기존 세션을 종료한 뒤 다시 시도해 주세요.',
+        tokenExpired: '인증 토큰이 만료됐어요. 다시 로그인해 주세요.',
+        messageTooLarge: '메시지가 너무 커요.',
+        invalidMessage: '잘못된 메시지 형식이에요.',
+        messageRateLimited: '메시지 전송이 너무 빨라요. 잠시 후 다시 시도해 주세요.',
+        authRefreshFailed: '인증 갱신에 실패했어요. 다시 로그인해 주세요.',
+        refreshUserMismatch: '다른 사용자 토큰으로는 세션을 갱신할 수 없어요.',
+        earlyBufferOverflow: '인증이 끝나기 전에 보낸 메시지가 너무 많거나 커요. 연결 후 init 을 받고 다시 보내 주세요.',
     },
     en: {
         originRejected: 'This origin is not allowed.',

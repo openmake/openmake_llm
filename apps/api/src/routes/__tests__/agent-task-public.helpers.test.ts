@@ -44,6 +44,23 @@ describe('toPublicTask', () => {
         expect((toPublicTask({ ...row, isolation }) as Record<string, unknown>).isolation).toEqual(isolation);
     });
 
+    it('화면용 승인 정책(AG3) — 저장값 approval_policy 는 그대로 두고 effective_approval_policy 를 따로 싣는다', () => {
+        const prev = process.env.TASK_SANDBOX_APPROVAL_POLICY;
+        process.env.TASK_SANDBOX_APPROVAL_POLICY = 'high-risk';
+        try {
+            const started = toPublicTask({ ...row, executor: 'sandbox', approval_policy: null, progress: 30 }) as Record<string, unknown>;
+            expect(started.approval_policy).toBeNull();
+            expect(started.effective_approval_policy).toBe('high-risk');
+            const chosen = toPublicTask({ ...row, approval_policy: 'none', progress: 0 }) as Record<string, unknown>;
+            expect(chosen.approval_policy).toBe('none');
+            expect(chosen.effective_approval_policy).toBe('none');
+            // 아직 시작 전 — 필드를 싣지 않는다
+            expect(toPublicTask({ ...row, approval_policy: null, progress: 0 })).not.toHaveProperty('effective_approval_policy');
+        } finally {
+            if (prev === undefined) delete process.env.TASK_SANDBOX_APPROVAL_POLICY; else process.env.TASK_SANDBOX_APPROVAL_POLICY = prev;
+        }
+    });
+
     it('검증 결과 4상태(verification_status)를 그대로 내보낸다 — 웹 뱃지·관측의 근거(하네스 V1)', () => {
         for (const v of ['passed', 'not_run', 'inconclusive', 'failed', null]) {
             expect((toPublicTask({ ...row, status: 'completed', verification_status: v }) as Record<string, unknown>).verification_status).toBe(v);
