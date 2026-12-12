@@ -25,7 +25,7 @@ import { getModelHealthMonitor } from '../services/model-health-monitor';
 import { ExternalKeysRepository } from '../data/repositories/external-keys-repo';
 import { getPool } from '../data/models/unified-database';
 import { buildFullModelId } from '../providers/i-provider';
-import { getProviderCatalogEntry } from '../config/external-providers';
+import { getProviderCatalogEntry, EXTERNAL_PROVIDER_CATALOG } from '../config/external-providers';
 import { isRoleAssignableModel, isChatCapableModel } from '../config/role-model-filter';
 import { resolveExternalModels } from '../services/external-models-catalog';
 import { resolveCapabilityTarget } from '../services/orchestrator/capability-resolver';
@@ -186,6 +186,7 @@ router.get('/models', optionalAuth, asyncHandler(async (req: Request, res: Respo
                 defaultModelSelection = judgeDefaultModelSelection({
                     saved: prefs.defaultModel,
                     localModelIds: localModels.map((m) => m.id),
+                    externalProviderIds: EXTERNAL_PROVIDER_CATALOG.map((p) => p.id),
                     keys: allKeys,
                     unusable,
                 });
