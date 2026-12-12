@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.173.13](https://github.com/openmake/openmake_llm/compare/v1.173.12...v1.173.13) (2026-12-12)
+
+
+### 🐛 버그 수정
+
+* **chat:** 코드 블록 · 인라인 코드 안의 아티팩트 태그 예시는 글 그대로 둔다 ([7ae03b8](https://github.com/openmake/openmake_llm/commit/7ae03b88fd7999face0b1b5895d20de690ade7f5))
+
 ## [1.173.12](https://github.com/openmake/openmake_llm/compare/v1.173.11...v1.173.12) (2026-12-12)
 
 
