@@ -27,7 +27,7 @@ import {
   CardContent,
   Input,
   NativeSelect,
-  PageBody,
+  PageFrame,
   PageHeader,
   Textarea,
 } from "@/components/ui/primitives";
@@ -579,9 +579,9 @@ export default function SettingsPage() {
   }
 
   /**
-   * 저장 막대 — 저장할 변경이 생기면 설정 화면 스크롤 영역(PageBody) 아래에 붙어 스크롤 위치와 무관하게 보인다.
+   * 저장 막대 — 저장할 변경이 생기면 설정 화면 스크롤 영역(PageFrame) 아래에 붙어 스크롤 위치와 무관하게 보인다.
    * 오른쪽 열의 마지막 자식이어야 한다: 카드(overflow-hidden) 안에 두면 카드가 sticky 의 기준이 돼 붙지 않는다.
-   * sticky 는 스크롤 영역의 안쪽 여백(p-6)만큼 위에서 멈추므로 -bottom-3 으로 아래 틈을 줄인다.
+   * sticky 는 스크롤 영역의 아래 여백(PageFrame: 모바일 24 · 데스크톱 28)만큼 위에서 멈추므로 -bottom-3 으로 아래 틈을 줄인다.
    * 상태 문구(role=status)는 막대가 떠 있는 동안 한 요소로 남아 바뀐 내용만 읽힌다.
    */
   function saveBar(scope: SettingsScope) {
@@ -699,14 +699,14 @@ export default function SettingsPage() {
   }
 
   return (
-    <>
+    // 쪽 틀(시안 v2 .x-page — 설정은 안쪽 최대 1000)
+    <PageFrame width="form">
       <PageHeader
         title={tSettings("pageTitle")}
         description={tSettings("pageDescription")}
-
       />
 
-      <PageBody className="flex flex-col gap-6 lg:flex-row lg:gap-8">
+      <div className="flex flex-col gap-6 lg:flex-row lg:gap-8">
           {/* 좌측 세로 탭(시안 .x-set-nav) */}
           <nav aria-label={tSettings("pageTitle")} className="flex shrink-0 gap-0.5 overflow-x-auto lg:w-[200px] lg:flex-col">
             {tabs.map((t) => {
@@ -1070,8 +1070,8 @@ export default function SettingsPage() {
             {/* 열의 마지막 자식 — 카드 밖이라야 스크롤 영역 아래에 붙는다(saveBar 주석) */}
             {saveScope && saveBar(saveScope)}
           </div>
-      </PageBody>
-    </>
+      </div>
+    </PageFrame>
   );
 }
 
