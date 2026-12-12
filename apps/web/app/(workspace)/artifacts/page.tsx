@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Boxes, Share2, ExternalLink, Lock, Globe, Link2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import type { ApiSuccess } from "@openmake/shared-types";
-import { PageHeader, PageBody, Card, Badge } from "@/components/ui/primitives";
+import { PageHeader, PageBody, PageFrame, Card, Badge } from "@/components/ui/primitives";
 import { ApiClient, ApiError } from "@/lib/api-client";
 import { notify } from "@/lib/toast";
 import { ArtifactShareModal } from "@/components/chat/artifact-share-modal";
@@ -80,7 +80,8 @@ export default function ArtifactsGalleryPage() {
   };
 
   return (
-    <>
+    // 쪽 틀 wide(1120) — 갤러리 세 열 카드가 좁아지지 않게(1440 에서 카드 폭 368 → 357).
+    <PageFrame width="wide">
       <PageHeader title={t("title")} description={t("description")} />
 
       <PageBody>
@@ -192,6 +193,6 @@ export default function ArtifactsGalleryPage() {
           onCloseAction={() => setDetail(null)}
         />
       )}
-    </>
+    </PageFrame>
   );
 }

@@ -12,6 +12,7 @@ import {
   StatCard,
   PageHeader,
   PageBody,
+  PageFrame,
   Table,
   Th,
   Td,
@@ -422,7 +423,8 @@ export default function UsagePage() {
   const maxDailyTokens = Math.max(1, ...daily.map((d) => d.tokens));
 
   return (
-    <>
+    // 쪽 틀 wide(1120) — 숫자 카드 네 열 · 일별 막대 · 모델별 표가 좁아지지 않게.
+    <PageFrame width="wide">
       <PageHeader
         title={t("title")}
         description={t("description")}
@@ -575,6 +577,6 @@ export default function UsagePage() {
             </>
           )}
       </PageBody>
-    </>
+    </PageFrame>
   );
 }

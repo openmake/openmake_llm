@@ -76,7 +76,8 @@ function ToastBridge({ onBeforeShow }: { onBeforeShow: () => void }) {
                 action.onAction();
               }}
               className={cn(
-                "inline-flex h-8 shrink-0 items-center rounded-md px-2.5 text-sm font-medium text-inherit transition-colors pointer-coarse:h-11",
+                // 시안 .x-toast 되돌리기(.x-btn.ghost.sm, 26px · 13px) — 터치는 44px
+                "inline-flex h-[26px] shrink-0 items-center rounded-md px-2.5 text-[13px] font-medium text-inherit transition-colors pointer-coarse:h-11",
                 "hover:bg-[color-mix(in_srgb,currentColor_14%,transparent)]",
                 // outline-solid — outline-none 이 둔 선 모양(none)을 포커스 때 되살린다(components/sidebar/styles.ts FOCUS_RING 참고)
                 "outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-current",
