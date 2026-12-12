@@ -336,12 +336,15 @@ function PendingAnswer() {
   );
 }
 
-/** 답 아래 메타 — 실제로 답한 모델 · 이번 브라우저에서 잰 시간(기록에서 연 답은 시간이 없다). 동작 줄 오른쪽에 붙는다 */
+/**
+ * 답 아래 메타 — 실제로 답한 모델 · 이번 브라우저에서 잰 시간(기록에서 연 답은 시간이 없다). 동작 줄 오른쪽에 붙는다.
+ * 모바일 틀(하단 탭이 나오는 lg 아래)에선 숨긴다 — 시안 v2 모바일 동작 줄은 단추만.
+ */
 function AnswerMeta({ model, elapsedMs }: { model?: string; elapsedMs?: number }) {
   const t = useTranslations("chat.activity");
   if (!model && elapsedMs === undefined) return null;
   return (
-    <span data-testid="answer-meta" className="ml-auto flex min-w-0 items-center gap-1 pl-2 text-xs text-muted">
+    <span data-testid="answer-meta" className="ml-auto flex min-w-0 items-center gap-1 pl-2 text-xs text-muted max-lg:hidden">
       {model && <ServedModelBadge model={model} appearance="plain" />}
       {model && elapsedMs !== undefined && <span aria-hidden>·</span>}
       {elapsedMs !== undefined && (

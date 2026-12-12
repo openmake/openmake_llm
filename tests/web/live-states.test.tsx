@@ -97,6 +97,16 @@ test('L12 — 생각만 한 답은 "생각 N초", D9 — 동작 줄은 복사 ·
   });
 });
 
+test('D16 — 모바일 틀(lg 아래)에선 답 아래 메타를 숨긴다(데스크톱은 그대로)', async () => {
+  await withList(async (view, doc) => {
+    await set(view, { chatHistory: [{ role: 'user', content: '질문' }, { role: 'assistant', content: '끝난 답', servedModel: 'qwen-test', elapsedMs: 3_100 }] });
+    const meta = q(doc, 'answer-meta')!;
+    assert.ok(meta.textContent!.includes('qwen-test'));
+    assert.ok(classes(meta).includes('max-lg:hidden'), `메타: ${meta.className}`);
+    assert.ok(classes(meta).includes('flex'), 'lg 이상은 그대로 보인다');
+  });
+});
+
 test('L6 — 흐르는 중 머리만 온 표 줄은 감추고, 표가 되거나 흐르기가 끝나면(멈춤) 그대로 보인다', async () => {
   await withList(async (view, doc) => {
     const head = '표 앞 단락이에요.\n\n| 상황 | 첫 토큰 지연 |\n';
