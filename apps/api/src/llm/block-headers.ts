@@ -3,11 +3,13 @@
  * OpenAI SDK 는 오류 본문에서 `error` 값만 남겨 사유·대기 시간이 사라진다(로그에 `403 "security_policy_blocked"` 만 남던 원인).
  * @module llm/block-headers
  */
+import { isProviderKeyRejection } from '../config/provider-key-rejection';
 import { describeForbidden, parseTemporaryBlock, type TemporaryBlock } from '../config/provider-temporary-block';
 import { createLogger } from '../utils/logger';
 
 const logger = createLogger('ProviderBlock');
 
+const DENIAL_HEADER = 'x-omk-denial';
 const CODE_HEADER = 'x-omk-block-code';
 const WAIT_HEADER = 'x-omk-block-wait-ms';
 
@@ -18,8 +20,11 @@ export async function withBlockHeaders(res: Response): Promise<Response> {
     const headers = new Headers();
     res.headers.forEach((v, k) => headers.set(k, v));
     // 본문은 이미 풀어 읽었다 — 길이·압축 표기를 남기면 다시 읽을 때 어긋난다
-    for (const h of [CODE_HEADER, WAIT_HEADER, 'content-length', 'content-encoding']) headers.delete(h);
+    for (const h of [DENIAL_HEADER, CODE_HEADER, WAIT_HEADER, 'content-length', 'content-encoding']) headers.delete(h);
     const block = parseTemporaryBlock(res.status, text);
+    if (isProviderKeyRejection(403, text)) headers.set(DENIAL_HEADER, 'key');
+    else if (block) headers.set(DENIAL_HEADER, 'temporary');
+    else if (text.includes('"security_policy_blocked"')) headers.set(DENIAL_HEADER, 'policy');
     logger.warn(`403 사유: ${describeForbidden(text)}`);
     if (block) { headers.set(CODE_HEADER, block.code); headers.set(WAIT_HEADER, String(block.retryAfterMs)); }
     return new Response(text, { status: res.status, statusText: res.statusText, headers });
@@ -32,4 +37,16 @@ export function blockFromError(err: unknown): TemporaryBlock | null {
     const wait = e.headers.get(WAIT_HEADER);
     if (wait === null || !Number.isFinite(Number(wait))) return null;
     return { code: e.headers.get(CODE_HEADER) ?? 'unknown', retryAfterMs: Number(wait) };
+}
+
+/** 판정 이력에는 제공자 응답 본문 없이 고정된 분류만 남긴다. */
+export function denialFromError(err: unknown): string | undefined {
+    const e = err as { status?: unknown; headers?: { get?: (key: string) => unknown } } | null;
+    if (e?.status !== 403 || typeof e.headers?.get !== 'function') return;
+    switch (e.headers.get(DENIAL_HEADER)) {
+        case 'key': return '키 거부';
+        case 'temporary': return '일시 차단';
+        case 'policy': return '정책 차단';
+        default: return undefined;
+    }
 }

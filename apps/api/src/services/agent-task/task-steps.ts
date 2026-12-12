@@ -148,7 +148,7 @@ export async function runTool(
 export function describeJudgeFailure(f: JudgeFailure): string {
     if (f.kind === 'parse_error') return `응답 파싱 실패${f.model ? ` · ${f.model}` : ''}`;
     const what = f.status !== undefined ? `HTTP ${f.status}` : f.code ?? '연결 오류';
-    return `판정 호출 실패 — ${what}${f.model ? ` · ${f.model}` : ''}`;
+    return `판정 호출 실패 — ${what}${f.denial ? ` (${f.denial})` : ''}${f.model ? ` · ${f.model}` : ''}`;
 }
 
 /**

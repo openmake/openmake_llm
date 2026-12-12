@@ -214,3 +214,11 @@ export function collectMediaFiles(files: unknown): Array<{ id: string; name: str
     }
     return out;
 }
+/** 과거 자료는 후속 질문에 유지하되 이번 요청의 파일 목록과 구분한다. */
+export function composeAttachContext(previous: string, current: string, fileCount: number): string {
+    if (!previous) return current;
+    return '\n\n## 이전 대화 참고 자료 (현재 첨부 수에서 제외)\n' + previous
+        + '\n\n## 이번 요청 첨부 파일 ' + fileCount + '개 (이미지 별도)\n'
+        + '동일한 이름의 파일은 이번 요청의 내용을 우선 사용하세요. 이전 자료는 이번 요청에 첨부되지 않았습니다.\n'
+        + current;
+}
