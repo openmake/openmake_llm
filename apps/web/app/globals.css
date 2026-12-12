@@ -498,6 +498,14 @@ h4 {
   }
 }
 
+/* 흐르는 답 끝의 숨 쉬는 점(components/chat/message-list.tsx, 시안 .x-tail) — 움직임 줄이기는 위 전역 규칙이 끈다 */
+@keyframes stream-tail-breathe {
+  50% {
+    transform: scale(0.6);
+    opacity: 0.5;
+  }
+}
+
 /* =========================================================================
    모바일·터치 대응 (unlayered 라 Tailwind 유틸리티보다 우선)
    - 입력 16px 미만이면 iOS 가 포커스 시 화면을 확대한다 → 모바일 폭에서 16px 고정
