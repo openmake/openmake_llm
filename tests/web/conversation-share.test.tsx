@@ -197,7 +197,7 @@ test('빈 화면(세션 · 메시지 없음)에서는 공유 버튼을 그리지
     useAppStore.setState({ currentSessionId: null, chatHistory: [] });
     await s.render(<ConversationShareButton />);
     await s.flush();
-    assert.equal(document.querySelector('button'), null, '꺼진 공유 단추가 남지 않는다');
+    assert.ok(document.querySelector('button') === null, '꺼진 공유 단추가 남지 않는다');
     assert.equal(s.calls.length, 0);
     // 대화를 열면(세션 있음) 다시 보인다
     await act(async () => { useAppStore.setState({ currentSessionId: 's1', chatHistory: [{ role: 'user', content: '질문' }] as never }); });
