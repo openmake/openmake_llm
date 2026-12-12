@@ -20,7 +20,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { workspaceTargetId } from "@/lib/workspace-targets";
 import { Bot, ExternalLink, ShieldQuestion } from "lucide-react";
-import { PageHeader, PageBody } from "@/components/ui/primitives";
+import { PageHeader, PageBody, PageFrame } from "@/components/ui/primitives";
 import { TaskApprovals } from "@/components/approvals/task-approvals";
 import { CustomAgentDrafts } from "@/components/approvals/custom-agent-drafts";
 import { useEnabledWebAddons } from "@/addons/registry";
@@ -101,7 +101,8 @@ function ApprovalsScreen() {
   sections.sort((a, b) => a.order - b.order);
 
   return (
-    <div className="flex h-full flex-col">
+    // 쪽 틀 wide(1120) — 승인 카드(도구 인자 · 미리보기)가 좁아지지 않게.
+    <PageFrame width="wide">
       <PageHeader title={t("title")} description={t("description")} />
 
       <PageBody className="space-y-6">
@@ -112,6 +113,6 @@ function ApprovalsScreen() {
           </section>
         ))}
       </PageBody>
-    </div>
+    </PageFrame>
   );
 }
