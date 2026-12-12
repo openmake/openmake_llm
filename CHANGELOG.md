@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.173.9](https://github.com/openmake/openmake_llm/compare/v1.173.8...v1.173.9) (2026-12-12)
+
+
+### 🐛 버그 수정
+
+* **ios:** 중지·오류·끊김으로 끝난 답의 아티팩트 카드가 스피너로 남지 않게 ([43ee53c](https://github.com/openmake/openmake_llm/commit/43ee53c603fc88399592c351dbcb7523cb2ff015))
+* **web:** 끊겨 저장되지 않은 아티팩트는 서버가 필요한 단추를 감추고 알린다 ([9a87b79](https://github.com/openmake/openmake_llm/commit/9a87b79af879392d179c2f80607f3102afc17e28))
+
 ## [1.173.8](https://github.com/openmake/openmake_llm/compare/v1.173.7...v1.173.8) (2026-12-12)
 
 
