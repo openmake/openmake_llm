@@ -45,3 +45,8 @@ for (const [name, render] of Object.entries(RENDERERS)) {
     assert.doesNotMatch(out, /~~/);
   });
 }
+
+test('chat preserves soft breaks without doubling explicit breaks', () => {
+  const html = intl(<Markdown content={'701\n702  \n703'} />);
+  assert.equal(html.match(/<br\s*\/?>/g)?.length, 2);
+});

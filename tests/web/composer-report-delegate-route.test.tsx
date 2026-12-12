@@ -24,6 +24,8 @@ const TO_CHAT = [
   'Write a report on this research paper',
 ];
 const TO_TASK = [
+  'AI 반도체 시장을 조사해서 보고서로 만들어줘. max_turns는 4로 설정하세요.',
+  '최대 4턴으로 AI 반도체 시장을 조사해서 보고서로 만들어줘',
   'AI 반도체 시장을 조사해서 보고서로 만들어줘',
   'Search the latest EV battery news and write a report',
 ];
@@ -43,10 +45,12 @@ for (const [text, expectTask] of [...TO_CHAT.map((t) => [t, false] as const), ..
         assert.equal(chats.length, 0, '채팅 WS 로는 보내지 않는다');
         assert.deepEqual(posts.map((p) => p.path), ['/api/agent-tasks', `/api/agent-tasks/${TASK_ID}/execute`]);
         assert.equal(posts[0].body?.goal, text);
+        assert.equal(posts[0].body?.maxTurns, text.includes('4') ? 4 : undefined);
         assert.deepEqual(posts[1].body, { approvalPolicy: 'high-risk' }, '자동 위임은 high-risk 로 실행한다');
         assert.ok(history().some((m) => m.taskId === TASK_ID && m.agentTask), '채팅 화면에 에이전트 작업 카드를 붙인다');
       } else {
         assert.equal(posts.length, 0, '에이전트 작업을 만들지 않는다');
+        assert.match(String(chats[0].lane), /^t[a-f0-9]{15}$/);
         assert.deepEqual(chats.map((c) => c.message), [text]);
         assert.equal(history().filter((m) => m.role === 'user').length, 1, '사용자 말풍선은 하나');
       }
