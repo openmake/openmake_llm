@@ -28,6 +28,13 @@ function Providers({ children }: { children?: ReactNode }) {
   );
 }
 
+/** 오늘(브라우저 날짜)에서 n 일 전 — 차트 칸은 오늘에서 거슬러 14일이라 시험 날짜도 오늘 기준으로 만든다 */
+function daysAgo(n: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() - n);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 const users = [
   { id: '1', email: 'root@example.test', role: 'admin', is_active: true, created_at: '2026-12-01T00:00:00Z', last_login: '2026-12-10T00:00:00Z' },
   { id: '2', email: 'kim@example.test', role: 'user', is_active: false, created_at: '2026-12-02T00:00:00Z', last_login: null },
@@ -74,8 +81,9 @@ test('SLO·일별·모델 응답에 값이 있으면 첫 토큰·오류율 카�
       { sloId: 'chat_ttft_p95', windowHours: 168, sliValue: 0.97, state: 'ok', target: 0.95, detail: { thresholdMs: 3000, p95Ms: 1240 } },
       { sloId: 'chat_availability', windowHours: 720, sliValue: 0.988, state: 'critical', target: 0.99 },
     ] }),
+    // 값이 있는 날만 온다(9일 전 · 2일 전 · 오늘) — 빈 날도 칸을 차지해 막대 사이가 벌어진다
     'GET /api/metrics/analytics/daily-conversations': () => ok({ daily: [
-      { date: '2026-12-09', messages: 40, sessions: 5 }, { date: '2026-12-10', messages: 60, sessions: 7 }, { date: '2026-12-11', messages: 20, sessions: 3 },
+      { date: daysAgo(9), messages: 40, sessions: 5 }, { date: daysAgo(2), messages: 60, sessions: 7 }, { date: daysAgo(0), messages: 20, sessions: 3 },
     ] }),
     'GET /api/metrics/analytics/model-usage': () => ok({ models: [{ model: 'qwen3.8-flash-next', count: 75 }, { model: 'gemini:flash', count: 25 }] }),
   });
@@ -90,11 +98,38 @@ test('SLO·일별·모델 응답에 값이 있으면 첫 토큰·오류율 카�
 
     const chart = v.window.document.querySelector('[data-testid="admin-daily-chart"]')!;
     const bars = [...chart.querySelectorAll('rect')];
-    assert.equal(bars.length, 3);
-    assert.ok(bars[2].getAttribute('class')!.includes('fill-accent') && !bars[2].getAttribute('class')!.includes('/'), '마지막 막대만 진하게');
+    assert.deepEqual(bars.map((r) => r.getAttribute('data-date')), [daysAgo(9), daysAgo(2), daysAgo(0)], '값이 있는 날만 막대');
+    // 14칸(폭 640) — 칸 폭 640/14, 막대는 칸의 60%. 막대 자리는 날짜 칸 번호(13 - 며칠 전)
+    const slot = 640 / 14;
+    for (const [bar, ago] of [[bars[0], 9], [bars[1], 2], [bars[2], 0]] as const) {
+      assert.ok(Math.abs(Number(bar.getAttribute('width')) - slot * 0.6) < 0.01, `막대 폭 ${bar.getAttribute('width')}`);
+      assert.ok(Math.abs(Number(bar.getAttribute('x')) - ((13 - ago) * slot + slot * 0.2)) < 0.01, `${ago}일 전 막대 자리 ${bar.getAttribute('x')}`);
+    }
+    assert.ok(bars[2].getAttribute('class')!.includes('fill-accent') && !bars[2].getAttribute('class')!.includes('/'), '마지막 칸(오늘)만 진하게');
+    assert.ok(bars[0].getAttribute('class')!.includes('fill-accent/35'));
+    assert.ok(chart.textContent!.includes(daysAgo(13).slice(5)) && chart.textContent!.includes(daysAgo(0).slice(5)), '축 글자는 첫 칸(13일 전) · 끝 칸(오늘)');
     assert.ok(chart.textContent!.includes(a.charts.total.replace('{count}', '120')));
     const share = v.window.document.querySelector('[data-testid="admin-model-share"]')!;
     assert.ok(share.textContent!.includes('qwen3.8-flash-next') && share.textContent!.includes('75%'));
     assert.deepEqual(v.intlErrors, []);
   } finally { await v.cleanup(); }
 });
+
+test('하루치만 와도 막대 하나가 폭을 채우지 않는다 — 14칸 중 오늘 칸(F2)', async () => {
+  const v = await mount(<Providers><AdminPage /></Providers>, {
+    ...base,
+    'GET /api/metrics/slo': () => ok({ evaluations: [] }),
+    'GET /api/metrics/analytics/daily-conversations': () => ok({ daily: [{ date: daysAgo(0), messages: 4, sessions: 1 }] }),
+    'GET /api/metrics/analytics/model-usage': () => ok({ models: [] }),
+  });
+  try {
+    await v.until(() => !!v.window.document.querySelector('[data-testid="admin-daily-chart"]'), '일별 막대');
+    const bars = [...v.window.document.querySelectorAll('[data-testid="admin-daily-chart"] rect')];
+    assert.equal(bars.length, 1);
+    const w = Number(bars[0].getAttribute('width'));
+    assert.ok(w < 640 * 0.05, `막대 폭은 칸(640/14)의 60% — ${w}`);
+    assert.ok(Math.abs(Number(bars[0].getAttribute('x')) - (13 * 640 / 14 + 640 / 14 * 0.2)) < 0.01, '오늘 칸 = 마지막 칸');
+    assert.deepEqual(v.intlErrors, []);
+  } finally { await v.cleanup(); }
+});
+
