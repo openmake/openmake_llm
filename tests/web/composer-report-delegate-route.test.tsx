@@ -57,3 +57,26 @@ for (const [text, expectTask] of [...TO_CHAT.map((t) => [t, false] as const), ..
     }, routes);
   });
 }
+
+test('첨부 위임 지시는 한 번만 처리하고 원문·파일·턴 제한을 유지한다', async () => {
+  const count = '이번 요청에 첨부한 CSV의 개수를 먼저 알려 주세요.';
+  const delegate = '반드시 delegate_agent_task 도구로 백그라운드 에이전트 작업을 생성하세요.';
+  const work = '목표는 uploads/sample-audit.csv 파일만 cat으로 한 번 읽고 code 값만 답하기입니다. max_turns는 4로 설정하세요. [OMQA65-A]';
+  const original = [count, delegate, work].join(' ');
+  await withComposer(async h => {
+    await act(async () => h.ws().open());
+    await h.attach(h.file('sample-audit.csv', 'code\nELM1761\n', 'text/csv'));
+    await h.type(original);
+    await h.send();
+    await h.view.settle(60);
+    const posts = h.view.calls.filter(c => c.method === 'POST' && c.path.startsWith('/api/agent-tasks'));
+    assert.deepEqual(posts.map(p => p.path), ['/api/agent-tasks', `/api/agent-tasks/${TASK_ID}/execute`]);
+    assert.equal(posts[0].body?.goal, [count, work].join(' '));
+    assert.equal(posts[0].body?.maxTurns, 4);
+    assert.equal(posts[1].body?.approvalPolicy, "high-risk");
+    assert.equal((posts[0].body?.files as { name: string }[])[0].name, 'sample-audit.csv');
+    assert.equal(history().find(m => m.role === 'user')?.content, original);
+    assert.equal(history().find(m => m.taskId === TASK_ID)?.agentTask?.goal, original);
+    assert.equal(h.ws().chats().length, 0);
+  }, routes);
+});
