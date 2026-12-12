@@ -7,6 +7,7 @@
 import type { useTranslations } from "next-intl";
 import type { AgentTaskIsolation, ApiSuccess } from "@openmake/shared-types";
 import { failureLabelKey } from "@/lib/agent-task-failure";
+import { formatStamp } from "@/lib/date-format";
 
 export type ApiTaskStatus = "pending" | "queued" | "running" | "paused" | "completed" | "failed" | "cancelled";
 /** 목록의 큰 묶음 — paused 는 진행 중으로, 실패·취소는 종료로 접는다(배지 색은 원래 상태로 나눈다). */
@@ -149,17 +150,11 @@ export function formatSeconds(t: TFn, sec: number | null): string {
 }
 
 /**
- * 목록용 시작 시각 — 연도는 생략해 메타 줄을 짧게 유지하고, 전체 시각은 title 로 노출한다.
- * 로그성 목록이라 12시간제(오전/오후)보다 24시간제가 읽기 쉽다.
+ * 목록용 시작 시각 — "오늘 14:14" · "12월 2일 14:14"(다른 해는 연도까지), 전체 시각은 title 로 노출한다.
+ * 형식은 lib/date-format 한 곳(시안 v2 형식).
  */
-export function formatStartedAt(iso: string | undefined, locale: string): { short: string; full: string } | null {
-  if (!iso) return null;
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return null;
-  return {
-    short: d.toLocaleString(locale, { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }),
-    full: d.toLocaleString(locale),
-  };
+export function formatStartedAt(iso: string | undefined, locale: string, now: Date = new Date()): { short: string; full: string } | null {
+  return formatStamp(iso, now, locale);
 }
 
 /** 제목으로 쓰는 목표 첫 줄의 최대 글자 수 — 넘치면 말줄임(전문은 목표 칸) */

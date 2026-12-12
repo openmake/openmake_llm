@@ -63,6 +63,12 @@ test('지표 응답이 비어 있으면 SLO 카드·차트를 그리지 않고 �
     assert.ok(!kpis.textContent!.includes(a.stats.ttftP95), '표본 부족이면 첫 토큰 카드 없음');
     assert.ok(!kpis.textContent!.includes(a.stats.errorRate));
     assert.ok(kpis.querySelector('a[href="/admin/metrics"]'), '상태 화면으로 가는 카드');
+    // 값 대신 문구("상태 보기")를 두는 카드만 링크 글자(14px · 강조색 · 화살표)
+    const label = kpis.querySelector('a[href="/admin/metrics"] [data-kpi-link]')!;
+    assert.ok(label && label.textContent!.includes(a.stats.viewSystem), '상태 보기 링크 글자');
+    const labelCls = (label.getAttribute('class') ?? '').split(/\s+/);
+    assert.ok(labelCls.includes('text-sm') && labelCls.includes('text-accent') && !labelCls.includes('text-[26px]'), `링크 글자: ${label.getAttribute('class')}`);
+    assert.ok(label.querySelector('svg'), '화살표');
     // 모바일도 두 열(시안 .x-app.m .x-kpis 1fr 1fr) — 한 열로 쌓지 않는다
     const kpiCls = (kpis.getAttribute('class') ?? '').split(/\s+/);
     assert.ok(kpiCls.includes('grid-cols-2') && kpiCls.includes('lg:grid-cols-4'), `숫자 카드 격자: ${kpis.getAttribute('class')}`);
@@ -103,6 +109,18 @@ test('SLO·일별·모델 응답에 값이 있으면 첫 토큰·오류율 카�
     assert.ok(kpis.textContent!.includes(a.stats.belowTarget), '목표 미달 표시');
     assert.equal(kpis.querySelectorAll('a[href="/admin/slo"]').length, 2);
     assert.equal(kpis.querySelector('a[href="/admin/metrics"]'), null);
+    // 값이 있는 링크 카드는 숫자 그대로(26px) — 링크 글자는 값 대신 문구를 둘 때만(v1.173.4 회귀: href 만 보고 SLO 값을 14px 파란 글자로 그렸다)
+    const cls = (el: Element | null | undefined) => (el?.getAttribute('class') ?? '').split(/\s+/);
+    const valueOf = (card: Element) => [...card.querySelectorAll('p')][1];
+    const [ttftCard, errCard] = [...kpis.querySelectorAll('a[href="/admin/slo"]')];
+    for (const [card, text] of [[ttftCard, a.stats.secondsValue.replace('{value}', '1.2')], [errCard, '1.2%']] as const) {
+      const value = valueOf(card);
+      assert.equal(value.textContent, text);
+      assert.ok(cls(value).includes('text-[26px]') && cls(value).includes('font-semibold'), `값 숫자 26px: ${value.getAttribute('class')}`);
+      assert.ok(!value.hasAttribute('data-kpi-link') && !cls(value).includes('text-accent') && !value.querySelector('svg'), '링크 글자 · 화살표 아님');
+    }
+    assert.ok(cls(valueOf(errCard)).includes('text-danger'), '목표 미달(critical) 값은 빨강');
+    assert.ok(cls(valueOf(ttftCard)).includes('text-fg') && !cls(valueOf(ttftCard)).includes('text-danger'), '목표 안(ok) 값은 기본 색');
 
     const chart = v.window.document.querySelector('[data-testid="admin-daily-chart"]')!;
     const bars = [...chart.querySelectorAll('rect')];
@@ -139,5 +157,42 @@ test('하루치만 와도 막대 하나가 폭을 채우지 않는다 — 14칸 
     assert.ok(Math.abs(Number(bars[0].getAttribute('x')) - (13 * 640 / 14 + 640 / 14 * 0.2)) < 0.01, '오늘 칸 = 마지막 칸');
     assert.deepEqual(v.intlErrors, []);
   } finally { await v.cleanup(); }
+});
+
+test('좁은 폭(sm 아래)에선 최근 가입 표에서 가입일 · 마지막 로그인 열을 뺀다 — 넓은 폭은 여섯 열 그대로', async () => {
+  const routes: Routes = {
+    ...base,
+    'GET /api/metrics/slo': () => ok({ evaluations: [] }),
+    'GET /api/metrics/analytics/daily-conversations': () => ok({ daily: [] }),
+    'GET /api/metrics/analytics/model-usage': () => ok({ models: [] }),
+  };
+  const headers = (v: Awaited<ReturnType<typeof mount>>) => [...v.window.document.querySelectorAll('table th')].map((th) => th.textContent?.trim());
+  for (const narrow of [true, false]) {
+    const queries: string[] = [];
+    const v = await mount(<Providers><AdminPage /></Providers>, routes, {
+      beforeRender: (w) => {
+        (w as unknown as { matchMedia: (q: string) => unknown }).matchMedia = (q: string) => {
+          queries.push(q);
+          return { matches: narrow && q === '(max-width: 639.98px)', media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} };
+        };
+      },
+    });
+    try {
+      await v.until(() => v.text().includes('root@example.test'), '최근 가입 표');
+      assert.ok(queries.includes('(max-width: 639.98px)'), 'sm 경계(640) 아래를 묻는다');
+      const th = headers(v);
+      assert.ok(th.includes(a.col.email) && th.includes(a.col.role) && th.includes(a.col.status), `사용자 · 역할 · 상태는 늘: ${th.join('|')}`);
+      assert.equal(th.includes(a.col.joinedAt), !narrow, `가입일 열 ${narrow ? '없음' : '있음'}`);
+      assert.equal(th.includes(a.col.lastLogin), !narrow, `마지막 로그인 열 ${narrow ? '없음' : '있음'}`);
+      assert.equal(v.window.document.querySelectorAll(`table button[aria-label="${a.col.edit}"]`).length, 2, '행 동작(편집 · 삭제)은 좁은 폭에도 그대로');
+      // 좁은 폭의 이메일 열은 1.5 몫(1.5 / 4.5 = 33.3%) — 표 최소 폭 270 이 320 카드 안쪽(286)에 든다
+      const widths = [...v.window.document.querySelectorAll<HTMLElement>('table colgroup col, table th')].map((el) => el.style.width).filter(Boolean);
+      assert.ok(widths.length > 0, '열 폭 스타일');
+      const pct = parseFloat(widths[0]);
+      const want = narrow ? (1.5 / 4.5) * 100 : (1 / 6) * 100;
+      assert.ok(Math.abs(pct - want) < 0.01, `이메일 열 폭 ${widths.join(',')} — 기대 ${want.toFixed(2)}%`);
+      assert.deepEqual(v.intlErrors, []);
+    } finally { await v.cleanup(); }
+  }
 });
 

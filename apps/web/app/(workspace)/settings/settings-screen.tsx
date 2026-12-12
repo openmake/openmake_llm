@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
@@ -123,13 +123,17 @@ function FieldRow({
   title,
   description,
   inline = false,
+  headingLevel = 3,
   children,
 }: {
   title: string;
   description?: string;
   inline?: boolean;
+  /** 행 제목 단계 — 제목 줄이 없는 카드(대부분)는 쪽의 탭 제목(h2, 화면 낭독기 전용) 바로 아래라 h3, 제목 줄이 있는 카드(비밀번호 변경) 안은 h4 */
+  headingLevel?: 3 | 4;
   children: React.ReactNode;
 }) {
+  const Heading = headingLevel === 4 ? "h4" : "h3";
   return (
     <div
       data-field-row={inline ? "inline" : "stack"}
@@ -139,7 +143,7 @@ function FieldRow({
       )}
     >
       <div className={cn("min-w-0", inline ? "flex-[1_1_10rem]" : "flex-1")}>
-        <h4 className="text-sm font-medium text-fg">{title}</h4>
+        <Heading className="text-sm font-medium text-fg">{title}</Heading>
         {description && <p className="mt-0.5 text-[13px] leading-[1.45] text-muted">{description}</p>}
       </div>
       {/* 폭이 있는 컨트롤(select·입력)은 w-full 로 칸을 채우고, 스위치·세그먼트·버튼은 오른쪽에 붙는다 */}
@@ -245,6 +249,9 @@ export default function SettingsPage() {
   }, [searchParams]);
   // 모르는 탭(꺼진 add-on 의 탭 포함)은 일반 탭으로 연다
   const activeTab = tabs.some((t) => t.id === tab) ? tab : "general";
+  // 오른쪽 칸의 이름 — 카드의 탭 이름 제목 줄을 뺀 대신(시안 v2) 고른 탭 이름을 화면 낭독기 전용 h2 로 둔다(제목 단계 h1 → h2 → h3)
+  const panelHeadingId = useId();
+  const activeTabLabel = tabs.find((t) => t.id === activeTab)?.label;
   const addonTab = addonTabs.find((t) => t.id === activeTab);
 
   // 일반 / 모델
@@ -762,13 +769,12 @@ export default function SettingsPage() {
             </Link>
           </nav>
 
-          {/* 우측 폼 */}
-          <div className="min-w-0 flex-1 space-y-6">
+          {/* 우측 폼 — 이름은 고른 탭(화면 낭독기 전용 h2) */}
+          <section aria-labelledby={panelHeadingId} className="min-w-0 flex-1 space-y-6">
+            <h2 id={panelHeadingId} className="sr-only">{activeTabLabel}</h2>
+            {/* 탭 이름 · 행 제목과 겹치는 카드 제목 줄은 두지 않는다(시안 v2 — 카드는 행만). 비밀번호 변경처럼 탭과 다른 제목만 남긴다 */}
             {activeTab === "general" && (
               <Card>
-                <CardHeader>
-                  <CardTitle>{tSettings("tabs.general")}</CardTitle>
-                </CardHeader>
                 <CardContent className="py-0">
                   <FieldRow
                     title={tSettings("language.title")}
@@ -805,9 +811,6 @@ export default function SettingsPage() {
             {activeTab === "model" && (
               <>
               <Card>
-                <CardHeader>
-                  <CardTitle>{tSettings("tabs.model")}</CardTitle>
-                </CardHeader>
                 <CardContent className="py-0">
                   <FieldRow
                     title={tSettings("defaultModel.title")}
@@ -869,9 +872,9 @@ export default function SettingsPage() {
                     />
                   </FieldRow>
                   <div className="py-3.5">
-                    <h4 className="text-sm font-medium text-fg">
+                    <h3 className="text-sm font-medium text-fg">
                       {tSettings("customInstructions.title")}
-                    </h4>
+                    </h3>
                     <p className="mt-0.5 text-[13px] leading-[1.45] text-muted">
                       {tSettings("customInstructions.description")}
                     </p>
@@ -905,9 +908,6 @@ export default function SettingsPage() {
 
             {activeTab === "notifications" && (
               <Card>
-                <CardHeader>
-                  <CardTitle>{tSettings("tabs.notifications")}</CardTitle>
-                </CardHeader>
                 <CardContent className="py-0">
                   <FieldRow
                     inline
@@ -951,7 +951,6 @@ export default function SettingsPage() {
             {activeTab === "memory" && (
               <>
                 <Card>
-                  <CardHeader><CardTitle>{tSettings("memoryLearning.title")}</CardTitle></CardHeader>
                   <CardContent className="py-0">
                   <FieldRow
                     inline
@@ -977,9 +976,6 @@ export default function SettingsPage() {
 
             {activeTab === "privacy" && (
               <Card>
-                <CardHeader>
-                  <CardTitle>{tSettings("tabs.privacy")}</CardTitle>
-                </CardHeader>
                 <CardContent className="py-0">
                   <FieldRow
                     inline
@@ -1050,7 +1046,7 @@ export default function SettingsPage() {
                       {pwMessage.text}
                     </div>
                   )}
-                  <FieldRow title={tSettings("password.current")}>
+                  <FieldRow title={tSettings("password.current")} headingLevel={4}>
                     <Input
                       type="password"
                       value={currentPassword}
@@ -1058,7 +1054,7 @@ export default function SettingsPage() {
                       placeholder="••••••••"
                     />
                   </FieldRow>
-                  <FieldRow title={tSettings("password.new")} description={tSettings("password.newHint")}>
+                  <FieldRow title={tSettings("password.new")} description={tSettings("password.newHint")} headingLevel={4}>
                     <Input
                       type="password"
                       value={newPassword}
@@ -1066,7 +1062,7 @@ export default function SettingsPage() {
                       placeholder="••••••••"
                     />
                   </FieldRow>
-                  <FieldRow title={tSettings("password.confirm")}>
+                  <FieldRow title={tSettings("password.confirm")} headingLevel={4}>
                     <Input
                       type="password"
                       value={confirmPassword}
@@ -1093,7 +1089,7 @@ export default function SettingsPage() {
 
             {/* 열의 마지막 자식 — 카드 밖이라야 스크롤 영역 아래에 붙는다(saveBar 주석) */}
             {saveScope && saveBar(saveScope)}
-          </div>
+          </section>
       </div>
     </PageFrame>
   );

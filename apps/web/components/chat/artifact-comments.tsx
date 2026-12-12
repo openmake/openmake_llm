@@ -11,6 +11,7 @@ import { useTranslations } from "next-intl";
 import { Check, CornerDownRight, Loader2, Trash2, Wand2 } from "lucide-react";
 import { ApiClient } from "@/lib/api-client";
 import { useAppStore } from "@/lib/store";
+import { isoOf, useDateFormat } from "@/lib/date-format";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { Markdown } from "./markdown";
 import { confirmDialog } from "@/lib/confirm-dialog";
@@ -46,11 +47,14 @@ export function ArtifactComments({
   onCountChange?: (count: number) => void;
 }) {
   const t = useTranslations("artifacts.comments");
+  const date = useDateFormat();
   const myId = useAppStore((s) => (s.auth.currentUser?.id != null ? String(s.auth.currentUser.id) : null));
   const setInputDraft = useAppStore((s) => s.setInputDraft);
   const [rows, setRows] = useState<CommentRow[]>([]);
   const [canWrite, setCanWrite] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  // 상대 시각("방금" · "5분 전")의 기준 — 목록을 받은 시각
+  const [loadedAt, setLoadedAt] = useState(() => new Date());
   const [text, setText] = useState("");
   const [replyTo, setReplyTo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -61,6 +65,7 @@ export function ArtifactComments({
     try {
       const r = await ApiClient.get<ApiSuccess<{ comments: CommentRow[]; canWrite: boolean }>>(base);
       setRows(r?.data?.comments ?? []);
+      setLoadedAt(new Date());
       setCanWrite(!!r?.data?.canWrite);
       setError(null);
     } catch {
@@ -108,7 +113,8 @@ export function ArtifactComments({
           </span>
           <span className="text-[13px] font-medium text-fg">{author}</span>
           <span>· v{c.version}</span>
-          <span>· {new Date(c.created_at).toLocaleString()}</span>
+          {/* 시안 "사용자 · 방금" · "팀원 · 5분 전" — 정확한 시각은 title */}
+          <span>· <time dateTime={isoOf(c.created_at)} title={date.full(c.created_at)}>{date.relative(c.created_at, loadedAt)}</time></span>
           {c.resolved_at && <span className="rounded bg-success-soft px-1 text-success">{t("resolved")}</span>}
         </div>
         {c.deleted ? (

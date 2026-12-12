@@ -1,6 +1,6 @@
 /**
  * WS error 이벤트 표시 문구 — 사용량 한도 초과는 서버 안내문이 이미 다시 시도할 수 있는 시점을 담으므로
- * retryAfter 를 한 번 더 붙이지 않는다. 다른 오류는 "약 N초 후 다시 시도할 수 있습니다" 를 화면 언어로
+ * retryAfter 를 한 번 더 붙이지 않는다. 다른 오류는 "약 N초 후 다시 시도할 수 있어요" 를 화면 언어로
  * 붙인다(next-intl `chatSocket.withRetryAfter`, 코드에 박힌 한·영 병기 꼬리말이 아니다).
  */
 import assert from 'node:assert/strict';
@@ -56,7 +56,7 @@ test('다른 오류는 안내문과 올림한 초를 꼬리말 함수에 넘긴�
 
 test('꼬리말은 화면 언어로 나온다 (5개 언어)', () => {
   const expected: Record<Locale, string> = {
-    ko: '저장소 장애 (약 30초 후 다시 시도할 수 있습니다)',
+    ko: '저장소 장애 (약 30초 후 다시 시도할 수 있어요)',
     en: '저장소 장애 (you can try again in about 30 seconds)',
     ja: '저장소 장애（約30秒後に再試行できます）',
     zh: '저장소 장애（约30秒后可重试）',

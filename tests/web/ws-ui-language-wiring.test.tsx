@@ -159,7 +159,7 @@ test('비교 레인: 두 레인의 연결 주소에 화면 언어를 싣는다',
 
 test('채팅: debug_retained(오류 본문 임시 보관) 안내를 화면 언어로 그린다 — 두 언어를 섞지 않는다', async () => {
   const cases = [
-    ['ko', 24, '대화 오류가 디버깅을 위해 약 24시간 보관됩니다.'],
+    ['ko', 24, '대화 오류가 디버깅을 위해 약 24시간 보관돼요.'],
     ['en', 24, 'Error details are retained for about 24 hours for debugging.'],
     ['en', 1, 'Error details are retained for about 1 hour for debugging.'],
     ['ja', 24, '会話のエラー内容はデバッグのため約24時間保管されます。'],

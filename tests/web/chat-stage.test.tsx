@@ -16,6 +16,7 @@ import { dayPartOf } from '../../apps/web/components/chat/empty-hero';
 import { conversationsQueryKey, type ConversationRow } from '../../apps/web/lib/conversations-query';
 import { useAppStore } from '../../apps/web/lib/store';
 import ko from '../../apps/web/messages/ko.json';
+import { formatRelative } from '../../apps/web/lib/date-format';
 import { FakeWebSocket, removeLabel } from './composer-socket-harness';
 import { mount, ok, type Routes, type View } from './install-harness';
 
@@ -123,7 +124,11 @@ test('이어서 하기 — 사이드바가 받아 둔 최근 대화에서 최근
     const cards = [...section.querySelectorAll('li button')];
     assert.equal(cards.length, 3, '최근 3개만');
     assert.deepEqual(cards.map((c) => c.querySelector('.truncate')?.textContent), ['vLLM 프리픽스 캐싱 정리', ko.sidebar.untitledChat, '오래된 대화']);
-    assert.ok(cards[0].textContent?.includes('대화 · 2시간 전'), cards[0].textContent ?? '');
+    // 시안 "대화 · 2시간 전" — 자정 직후(00~02시)에는 "어제" 라 기대값은 같은 형식 함수로 만든다. 정확한 시각은 <time> 의 dateTime · title
+    const stamp = cards[0].querySelector('time')!;
+    assert.equal(stamp?.textContent, ko.chat.emptyState.recent.meta.replace('{time}', formatRelative(rows[1].updatedAt, new Date(), 'ko-KR', ko.time.justNow)));
+    assert.equal(stamp.getAttribute('datetime'), rows[1].updatedAt);
+    assert.ok(stamp.getAttribute('title'));
     assert.equal(view.calls.filter((c) => c.path.startsWith('/api/chat/conversations')).length, 0, '이 카드 때문에 목록을 부르지 않는다');
 
     const textarea = view.window.document.querySelector('textarea')!;

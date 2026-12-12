@@ -124,6 +124,6 @@ test('비교 레인: retryAfter 꼬리말은 화면 언어(한국어) 키로 붙
   await h.run(() => h.last('a').emit({ type: 'error', streamId, message: '저장소 장애', errorType: 'quota_unavailable', retryAfter: 30 }));
   const answer = lastAssistant(h.a());
   assert.equal(answer?.error, true);
-  assert.equal(answer?.content, '오류: 저장소 장애 (약 30초 후 다시 시도할 수 있습니다)');
+  assert.equal(answer?.content, '오류: 저장소 장애 (약 30초 후 다시 시도할 수 있어요)');
   await h.done();
 });
