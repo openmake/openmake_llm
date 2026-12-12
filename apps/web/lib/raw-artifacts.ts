@@ -4,18 +4,34 @@
  * 서버는 끝까지 받은 답의 아티팩트를 `[[artifact:id]]` 로 바꿔 저장하고, 오류로 끊긴 답도 이제 태그를 걷어 내 저장한다.
  * 그 전에 저장된 행(오류로 끊긴 답의 부분 응답)과 닫는 태그 없이 끝난 답(출력 한도 등)에는 `<artifact …>` 원문이
  * 그대로 남아 있다 — DB 는 고치지 않으므로 다시 연 대화에서 이 함수가 나눈다.
- * 문법은 서버 llm/artifact-parser 와 같다(여는 태그 `<artifact 속성>`, 닫는 태그 `</artifact>`, 속성 id·kind·title·lang).
- * 닫히지 않은 블록은 서버 오류 경로가 덧붙인 안내 인용(PARTIAL_NOTICE_MARK) 앞까지, 없으면 끝까지가 받은 본문이다.
+ * iOS `OpenMakeKit/RawArtifactTags.split` 과 같은 판정이다 — 같은 입력에 같은 결과(시험 사례를 맞춰 둔다).
+ *
+ * 문법은 서버 llm/artifact-parser 와 같다 — 여는 태그 `<artifact 속성>`(대소문자 무시), 닫는 태그 `</artifact>`, 속성 id · kind · title · lang.
+ * - 닫히지 않은 블록은 서버 오류 경로가 덧붙인 안내 인용(`\n\n> ⚠️ ` + 한 줄, 본문 맨 끝) 앞까지, 없으면 끝까지가 받은 본문이다.
+ * - 받은 끝(안내 앞, 없으면 본문 끝)까지 `>` 없이 이어지는 잘린 여는 태그(`<artifact id="q3" ki`)는 본문이 없어 카드 없이 뺀다.
+ *   여는 태그는 받은 끝 안에서만 찾는다 — 안내 인용의 `>` 를 여는 태그의 끝으로 읽어 안내가 본문으로 먹히지 않게.
+ *   안내가 붙은 끊긴 행이면 `<arti` 같은 앞부분 조각(2자 이상)도 뺀다(서버 stripArtifactMarkup 과 같은 판정).
+ * - 코드 펜스(줄 머리 ```) 안과 인라인 코드(`…`) 안의 글자는 건드리지 않는다 — 태그 문법을 적은 예시다.
  */
 import type { Artifact } from "./store";
 
 /** 서버 오류 경로가 부분 응답 뒤에 붙이는 안내 인용의 머리(ws-chat-handler — `\n\n> ⚠️ 안내`) */
 const PARTIAL_NOTICE_MARK = "\n\n> ⚠️ ";
-const OPEN_TAG = /<artifact\s+([^>]*)>/i;
+const OPEN_WORD = "<artifact";
 const CLOSE_TAG = "</artifact>";
+const FENCE = "```";
+/** 서버 OPEN_TAG_PATTERN 과 같다(속성은 줄을 넘을 수 있다) — 받은 끝까지 자른 조각의 머리에서만 찾는다 */
+const OPEN_TAG = /^<artifact\s+([^>]*)>/i;
+/** 서버 parseAttrs 와 같다 — 큰따옴표 · 작은따옴표 · 따옴표 없는 값 */
 const ATTR = /(\w+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g;
+/** 줄바꿈 글자 — iOS Character.isNewline 과 같은 묶음(LF · VT · FF · CR · NEL · LS · PS) */
+const NEWLINE_CHARS = new Set([0x0a, 0x0b, 0x0c, 0x0d, 0x85, 0x2028, 0x2029].map((code) => String.fromCharCode(code)));
+const MAX_ID = 80;
+const MAX_KIND = 20;
+const MAX_TITLE = 200;
 
-export type RawArtifactSegment = { text: string } | { artifact: Artifact };
+/** `closed` — 닫는 태그까지 받았다(false 면 받다가 끊긴 것) */
+export type RawArtifactSegment = { text: string } | { artifact: Artifact; closed: boolean };
 
 function parseAttrs(s: string): Record<string, string> {
   const out: Record<string, string> = {};
@@ -23,36 +39,122 @@ function parseAttrs(s: string): Record<string, string> {
   return out;
 }
 
+/** 서버 안내 인용의 시작 — 마지막 `\n\n> ⚠️ ` 뒤가 한 줄로 끝날 때만(모델이 쓴 경고 인용과 가른다) */
+function partialNoticeStart(content: string): number | null {
+  const at = content.lastIndexOf(PARTIAL_NOTICE_MARK);
+  if (at < 0) return null;
+  for (let i = at + PARTIAL_NOTICE_MARK.length; i < content.length; i += 1) {
+    if (NEWLINE_CHARS.has(content[i])) return null;
+  }
+  return at;
+}
+
+/**
+ * `content[index, end)` 가 받은 끝까지 `>` 없이 이어지는 여는 태그인지 — `<artifact` + 공백 + 속성 조각.
+ * 안내가 붙은 끊긴 행이면 `<artifact` 의 앞부분(2자 이상)도. 머리 몇 글자만 소문자로 바꿔 본다(긴 본문에서 `<` 마다 복사하지 않게).
+ */
+function isCutOpenTag(content: string, index: number, end: number, beforeNotice: boolean): boolean {
+  const head = content.slice(index, Math.min(end, index + OPEN_WORD.length + 1)).toLowerCase();
+  if (head.startsWith(OPEN_WORD)) {
+    if (head.length > OPEN_WORD.length) {
+      if (!/\s/.test(head[OPEN_WORD.length])) return false;
+      const gt = content.indexOf(">", index);
+      return gt < 0 || gt >= end;
+    }
+    return beforeNotice;
+  }
+  const length = end - index;
+  return beforeNotice && length >= 2 && length <= OPEN_WORD.length && OPEN_WORD.startsWith(head);
+}
+
+function toArtifact(attributes: string, body: string, ordinal: number): Artifact {
+  const attrs = parseAttrs(attributes);
+  return {
+    id: (attrs.id || "").slice(0, MAX_ID) || `raw-artifact-${ordinal}`,
+    kind: (attrs.kind || "").toLowerCase().slice(0, MAX_KIND) || "code",
+    title: (attrs.title || "").slice(0, MAX_TITLE),
+    lang: attrs.lang || attrs.language || null,
+    content: body.trim(),
+    unsaved: true,
+  };
+}
+
 /**
  * 본문을 글 · 태그 원문 아티팩트로 나눈다. 태그 원문이 없으면 null(그대로 그린다).
+ * 공백뿐인 글 조각은 넣지 않고, 이웃한 글 조각은 하나로 잇는다.
  * 나온 아티팩트는 서버에 없다는 뜻으로 `unsaved` — 카드는 "저장 안 됨", 패널은 서버가 필요한 동작을 감춘다.
  */
 export function splitRawArtifacts(content: string): RawArtifactSegment[] | null {
-  if (!OPEN_TAG.test(content)) return null;
+  if (!/<a/i.test(content)) return null;
+  const noticeStart = partialNoticeStart(content);
+  const receivedEnd = (index: number) => (noticeStart !== null && noticeStart >= index ? noticeStart : content.length);
+
   const segments: RawArtifactSegment[] = [];
-  let rest = content;
+  let textStart = 0;
   let index = 0;
-  for (let m = OPEN_TAG.exec(rest); m; m = OPEN_TAG.exec(rest)) {
-    if (m.index > 0) segments.push({ text: rest.slice(0, m.index) });
-    const afterTag = rest.slice(m.index + m[0].length);
-    const closeAt = afterTag.indexOf(CLOSE_TAG);
-    const noticeAt = afterTag.lastIndexOf(PARTIAL_NOTICE_MARK);
-    const bodyEnd = closeAt >= 0 ? closeAt : noticeAt >= 0 ? noticeAt : afterTag.length;
-    const attrs = parseAttrs(m[1] ?? "");
+  let atLineStart = true;
+  let inFence = false;
+  let inlineTicks = 0;
+  let artifacts = 0;
+  let changed = false;
+
+  const flushText = (end: number) => {
+    const text = content.slice(textStart, end);
+    if (!text.trim()) return;
+    const last = segments[segments.length - 1];
+    if (last && "text" in last) segments[segments.length - 1] = { text: last.text + text };
+    else segments.push({ text });
+  };
+
+  while (index < content.length) {
+    const char = content[index];
+    if (NEWLINE_CHARS.has(char)) {
+      atLineStart = true;
+      inlineTicks = 0;
+      index += 1;
+      continue;
+    }
+    if (atLineStart && content.startsWith(FENCE, index)) {
+      inFence = !inFence;
+      atLineStart = false;
+      index += FENCE.length;
+      continue;
+    }
+    atLineStart = false;
+    if (inFence) {
+      index += 1;
+      continue;
+    }
+    if (char === "`") {
+      inlineTicks += 1;
+    } else if (char === "<" && inlineTicks % 2 === 0 && content.slice(index, index + 2).toLowerCase() === "<a") {
+      const end = receivedEnd(index);
+      const match = OPEN_TAG.exec(content.slice(index, end));
+      if (match) {
+        flushText(index);
+        const bodyStart = index + match[0].length;
+        const closeAt = content.indexOf(CLOSE_TAG, bodyStart);
+        const closed = closeAt >= 0 && closeAt + CLOSE_TAG.length <= end;
+        const bodyEnd = closed ? closeAt : end;
+        artifacts += 1;
+        segments.push({ artifact: toArtifact(match[1] ?? "", content.slice(bodyStart, bodyEnd), artifacts), closed });
+        index = closed ? closeAt + CLOSE_TAG.length : bodyEnd;
+        textStart = index;
+        inlineTicks = 0;
+        changed = true;
+        continue;
+      }
+      if (isCutOpenTag(content, index, end, end === noticeStart)) {
+        flushText(index);
+        index = end;
+        textStart = end;
+        changed = true;
+        continue;
+      }
+    }
     index += 1;
-    segments.push({
-      artifact: {
-        id: (attrs.id || "").slice(0, 80) || `raw-artifact-${index}`,
-        kind: (attrs.kind || "code").toLowerCase().slice(0, 20),
-        title: (attrs.title || "").slice(0, 200),
-        lang: attrs.lang || attrs.language || null,
-        content: afterTag.slice(0, bodyEnd).trim(),
-        unsaved: true,
-      },
-    });
-    rest = afterTag.slice(closeAt >= 0 ? closeAt + CLOSE_TAG.length : bodyEnd);
   }
-  if (segments.length === 0) return null;
-  if (rest) segments.push({ text: rest });
+  if (!changed) return null;
+  flushText(content.length);
   return segments;
 }

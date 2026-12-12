@@ -137,6 +137,29 @@ test('예전 오류 행 — 태그 원문 대신 "저장 안 됨" 카드, 앞 �
   }
 });
 
+test('코드 펜스 · 인라인 코드 안 태그 예시는 글 그대로, 여는 태그 안에서 끊긴 행은 안내가 먹히지 않는다', async (t) => {
+  stubServer(t, [
+    { id: 1, role: 'user', content: '태그 쓰는 법' },
+    { id: 2, role: 'assistant', content: '태그는 이렇게 써요.\n\n```xml\n<artifact id="demo" kind="html" title="예시">\n<p>안녕</p>\n</artifact>\n```\n\n인라인으로는 `<artifact id="x">` 처럼 적어요.' },
+    { id: 3, role: 'user', content: '보고서' },
+    { id: 4, role: 'assistant', content: `보고서를 만들게요.\n\n<artifact id="q3" ki\n\n> ⚠️ ${NOTICE}` },
+  ]);
+  const cleanup = await mount();
+  try {
+    await open();
+    assert.equal(chats().length, 0, '예시도 잘린 여는 태그도 카드가 아니다');
+    const code = [...document.querySelectorAll('pre')].map((el) => el.textContent ?? '').join('\n');
+    assert.ok(code.includes('<artifact id="demo" kind="html" title="예시">'), `펜스 안 예시는 코드로 그대로: ${code}`);
+    const text = listText();
+    assert.ok(text.includes('<artifact id="x">'), '인라인 코드 예시도 그대로');
+    assert.ok(text.includes('보고서를 만들게요.'), '끊긴 행의 앞 글은 그대로');
+    assert.ok(text.includes(NOTICE), '안내 인용이 아티팩트 본문으로 먹히지 않는다');
+    assert.ok(!text.includes('<artifact id="q3"'), '잘린 여는 태그 원문은 보이지 않는다');
+  } finally {
+    await cleanup();
+  }
+});
+
 test('저장본 자리표시와 태그 없는 답은 종전대로 — 닫힌 태그 원문만 카드가 된다', async (t) => {
   stubServer(t, [
     { id: 1, role: 'user', content: '보고서' },
