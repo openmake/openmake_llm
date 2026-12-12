@@ -30,6 +30,7 @@ import { metaSeconds } from "@/lib/turn-summary";
 import { hidePendingTableTail } from "@/lib/streaming-table";
 import { UserMessageImages, bubbleImages } from "./user-message-images";
 import { inlineImages } from "@/lib/chat-history-wire";
+import { splitRawArtifacts } from "@/lib/raw-artifacts";
 import { ToolCallCards } from "./tool-call-cards";
 import { EmptyHero } from "./empty-hero";
 import { ChatApprovalCards } from "./chat-approval-card";
@@ -312,7 +313,26 @@ function AssistantContent({ content: received, streaming, sources }: { content: 
       }
     }
   }
+  // 저장된 본문에 남은 아티팩트 태그 원문(예전 오류 부분 응답 · 닫는 태그 없이 끝난 답) — 원문 대신 "저장 안 됨" 카드로.
+  // 흐르는 본문엔 태그가 없다(서버 파서가 나눠 보낸다).
+  const raw = streaming ? null : splitRawArtifacts(content);
+  if (raw) {
+    return (
+      <>
+        {raw.flatMap((seg, i): ReactNode[] =>
+          "artifact" in seg
+            ? [<ArtifactChip key={`r${i}`} id={seg.artifact.id} fallback={seg.artifact} />]
+            : placeholderNodes(seg.text, sources, `r${i}`),
+        )}
+      </>
+    );
+  }
   if (!content.includes("[[artifact:")) return <Markdown content={content} sources={sources} />;
+  return <>{placeholderNodes(content, sources, "")}</>;
+}
+
+/** 글 조각 — `[[artifact:id]]` 자리표시는 카드로, 나머지는 Markdown 으로(빈 조각은 그리지 않는다) */
+function placeholderNodes(content: string, sources: SearchSourceRef[] | undefined, keyPrefix: string): ReactNode[] {
   const nodes: ReactNode[] = [];
   let last = 0;
   let m: RegExpExecArray | null;
@@ -321,15 +341,15 @@ function AssistantContent({ content: received, streaming, sources }: { content: 
   while ((m = re.exec(content)) !== null) {
     if (m.index > last) {
       const text = content.slice(last, m.index).trim();
-      if (text) nodes.push(<Markdown key={`t${idx}`} content={text} sources={sources} />);
+      if (text) nodes.push(<Markdown key={`${keyPrefix}t${idx}`} content={text} sources={sources} />);
     }
-    nodes.push(<ArtifactChip key={`a${idx}`} id={m[1]} />);
+    nodes.push(<ArtifactChip key={`${keyPrefix}a${idx}`} id={m[1]} />);
     last = m.index + m[0].length;
     idx += 1;
   }
   const tail = content.slice(last).trim();
-  if (tail) nodes.push(<Markdown key="tail" content={tail} sources={sources} />);
-  return <>{nodes}</>;
+  if (tail) nodes.push(<Markdown key={`${keyPrefix}tail`} content={tail} sources={sources} />);
+  return nodes;
 }
 
 /**
