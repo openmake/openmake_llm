@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.173.11](https://github.com/openmake/openmake_llm/compare/v1.173.10...v1.173.11) (2026-12-12)
+
+
+### 🐛 버그 수정
+
+* **ios:** 다시 연 대화에 남은 아티팩트 태그 원문을 "받은 데까지만" 카드로 그린다 ([19f9949](https://github.com/openmake/openmake_llm/commit/19f9949bbf86d6bf6e33a7197b50930dd7a58627))
+* **ios:** 태그 원문 나누기가 긴 답에서 느려지지 않게, 속성 길이는 서버 · 웹과 같은 단위로 ([3cd5e69](https://github.com/openmake/openmake_llm/commit/3cd5e69f69ad12a94c4d32ebae0ce3a6e44d99d1))
+
 ## [1.173.10](https://github.com/openmake/openmake_llm/compare/v1.173.9...v1.173.10) (2026-12-12)
 
 
