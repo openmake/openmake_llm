@@ -73,7 +73,8 @@ function SourceCard({ source }: { source: SearchSourceRef }) {
       target="_blank"
       rel="noopener noreferrer"
       data-source-n={source.n}
-      className="block rounded-xl bg-surface p-3 text-[13px] ring-1 ring-inset ring-border transition hover:ring-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+      // 시안 .x-src — 모서리 12 · 여백 12/14, 다크 바탕 surface-2
+      className="block rounded-[var(--radius-container)] bg-surface px-3.5 py-3 text-[13px] ring-1 ring-inset ring-border transition hover:ring-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent [[data-theme=dark]_&]:bg-surface-2"
     >
       <span className="flex items-center gap-1.5 text-xs text-muted">
         <SourceMark domain={domain} className="size-4 before:text-[length:9px]" />

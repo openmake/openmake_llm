@@ -183,8 +183,10 @@ export function ArtifactComments({
             onChange={(e) => setText(e.target.value.slice(0, BODY_MAX))}
             placeholder={t("placeholder")}
             aria-label={t("placeholder")}
-            rows={2}
-            className="w-full resize-y rounded-md border border-border bg-surface px-2.5 py-1.5 text-[13px] text-fg focus:border-accent focus:outline-none"
+            rows={1}
+            // 한 줄 입력(34) — 시안 댓글 레일 입력(.x-input · 높이 34 · 13px · 모서리 8 · 입력 테두리, 포커스는 강조 선 + 3px 링).
+            // 여러 줄은 그대로 쓸 수 있고 세로로 늘릴 수 있다.
+            className="block min-h-[34px] w-full resize-y rounded-[var(--radius-element)] bg-surface px-2.5 py-2 text-[13px] leading-[1.4] text-fg ring-1 ring-inset ring-[color:var(--border-control)] focus:shadow-[0_0_0_3px_var(--accent-ring)] focus:outline-none focus:ring-accent"
           />
           <div className="mt-1 flex justify-end">
             <button
