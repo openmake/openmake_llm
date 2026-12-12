@@ -952,8 +952,9 @@ export function Composer() {
           placeholder={t("placeholder")}
           // sm 부터 시안 .x-comp .ta — 15.5/1.6, 글자 위 16(입력창 14 + 2) · 아래 10 · 좌 18 · 우 14. 빈 화면은 시안 최소 높이(14 + 52).
           // 좁은 폭은 종전 그대로(모바일 시안 값은 따로다. 767px 이하는 전역 규칙이 16px 로 둔다)
+          // 자리표시자는 한 줄 — 320 처럼 시안(390)보다 좁으면 둘째 줄 윗부분이 한 줄 높이 입력칸 아래로 비치던 것을 줄임표(WebKit)·잘림(Chromium)으로
           className={cn(
-            "block w-full resize-none bg-transparent px-[1.125rem] pt-3.5 text-[15px] leading-relaxed text-fg outline-none placeholder:text-muted",
+            "block w-full resize-none bg-transparent px-[1.125rem] pt-3.5 text-[15px] leading-relaxed text-fg outline-none placeholder:text-muted placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap",
             "sm:pb-2.5 sm:pl-[18px] sm:pr-3.5 sm:pt-4 sm:text-[15.5px] sm:leading-[1.6]",
             heroMode && "min-h-[3.25rem] sm:min-h-[4.125rem]",
           )}

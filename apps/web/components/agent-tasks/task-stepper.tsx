@@ -161,7 +161,13 @@ export function TaskStepper({ plan, steps, status, approvals }: {
                   <>
                     <p className={cn("text-sm font-medium leading-snug text-fg", state === "todo" && "text-fg-2")}>{node.text}</p>
                     {node.note && <p className="mt-0.5 text-[13px] leading-normal text-muted">{node.note}</p>}
-                    {node.doneWhen && <p className="mt-0.5 text-xs leading-normal text-muted">{t("page.doneWhen", { text: node.doneWhen })}</p>}
+                    {/* 시안 v2 — 기준 문구만 보인다. "완료 기준:" 접두는 화면 읽기 프로그램에만 */}
+                    {node.doneWhen && (
+                      <p className="mt-0.5 text-xs leading-normal text-muted">
+                        <span className="sr-only">{t("page.doneWhen", { text: node.doneWhen })}</span>
+                        <span aria-hidden="true">{node.doneWhen}</span>
+                      </p>
+                    )}
                   </>
                 )}
               >

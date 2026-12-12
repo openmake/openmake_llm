@@ -89,6 +89,7 @@
       "noFolders": "フォルダがありません — フォルダの + で作成できます",
       "currentFolder": "現在のフォルダ",
       "removeFromFolder": "フォルダから外す",
+      "delete": "チャットを削除",
       "moveFailed": "チャットを移動できませんでした。",
       "moved": "{folder} に移動しました",
       "unfiled": "フォルダから外しました"
@@ -349,7 +350,7 @@
     "responseStyle": "応答スタイル",
     "stop": "停止",
     "send": "送信",
-    "disclaimer": "OpenMake は誤ることがあります。重要な情報は確認してください。",
+    "disclaimer": "OpenMake は誤ることがあります。重要な内容は出典を確認してください。",
     "suppressedTag": "(未適用)",
     "externalModeNotice": "ディスカッション・ディープリサーチは選択した外部モデルで実行されます。",
     "toggle": {
@@ -456,22 +457,22 @@
     },
     "quickStarts": {
       "summarize": {
-        "description": "文章を入力して、要点をまとめます。",
+        "description": "長い文章を要点だけにまとめます",
         "label": "要約",
         "prompt": "次の内容を要約してください:\n\n"
       },
       "research": {
-        "description": "気になるトピックを入力して、詳しく調べます。",
+        "description": "調べて出典付きでまとめます",
         "label": "リサーチ",
         "prompt": "次のトピックを深くリサーチしてください:\n\n"
       },
       "analyze": {
-        "description": "問題を入力して、段階ごとに分けて考えます。",
+        "description": "問題を段階に分けて考えます",
         "label": "段階的分析",
         "prompt": "次の問題を段階的に分析してください:\n\n"
       },
       "brainstorm": {
-        "description": "テーマを入力して、多様なアイデアや方法を考えます。",
+        "description": "アイデアを幅広く広げます",
         "label": "ブレインストーミング",
         "prompt": "次についてブレインストーミングしましょう:\n\n"
       }
@@ -4216,5 +4217,8 @@
   "confirmDialog": {
     "cancel": "キャンセル",
     "confirm": "確認"
+  },
+  "time": {
+    "justNow": "たった今"
   }
 }

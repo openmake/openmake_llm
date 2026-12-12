@@ -107,7 +107,7 @@ test('"새 대화"를 누르거나 연 대화를 지우면 "새 대화"로, 다�
   ]);
   // 시안 v2 04 부터 삭제는 행의 ⋯ 메뉴 항목이다(휴지통 단추 대신) — 확인은 앱 확인 대화상자에서
   const deleteFromSidebar = async (title: string) => {
-    await chooseRowMenuItem(v, title, ko.sidebar.deleteChat);
+    await chooseRowMenuItem(v, title, ko.sidebar.rowMenu.delete);
     await answerConfirm(v.window, true);
   };
   try {

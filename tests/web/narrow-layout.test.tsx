@@ -49,10 +49,10 @@ const SETTINGS_ROUTES: Routes = {
   'GET /api/users/me/consent': () => ok({ consents: [{ type: 'privacy_policy', granted: true }] }),
 };
 
-/** 제목(h4)이 붙은 설정 줄 */
+/** 제목이 붙은 설정 줄 — 제목 줄 없는 카드의 행은 h3, 제목 줄 있는 카드(비밀번호 변경) 안의 행은 h4 */
 function fieldRow(doc: Document, title: string) {
-  const h4 = [...doc.querySelectorAll('h4')].find((h) => h.textContent === title);
-  return h4?.closest('[data-field-row]') ?? null;
+  const heading = [...doc.querySelectorAll('[data-field-row] h3, [data-field-row] h4')].find((h) => h.textContent === title);
+  return heading?.closest('[data-field-row]') ?? null;
 }
 
 test('ST8 — 설정 탭은 좁은 폭에서 가로 세그먼트(바탕 · 안쪽 3 · 모서리 10, 칸 26(터치 44) · 13px · 아이콘 없음), 넓은 폭은 세로 목록 그대로', async () => {

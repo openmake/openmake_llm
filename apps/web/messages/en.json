@@ -89,6 +89,7 @@
       "noFolders": "No folders yet — create one with + under Folders",
       "currentFolder": "Current folder",
       "removeFromFolder": "Remove from folder",
+      "delete": "Delete chat",
       "moveFailed": "Couldn't move the chat.",
       "moved": "Moved to {folder}",
       "unfiled": "Removed from folder"
@@ -349,7 +350,7 @@
     "responseStyle": "Response style",
     "stop": "Stop",
     "send": "Send",
-    "disclaimer": "OpenMake can make mistakes. Verify important information.",
+    "disclaimer": "OpenMake can make mistakes. Check the sources for important information.",
     "suppressedTag": "(not applied)",
     "externalModeNotice": "Discussion and Deep Research will run on the selected external model.",
     "toggle": {
@@ -456,22 +457,22 @@
     },
     "quickStarts": {
       "summarize": {
-        "description": "Add text to summarize its key points.",
+        "description": "Boil long text down to the key points",
         "label": "Summarize",
         "prompt": "Summarize the following:\n\n"
       },
       "research": {
-        "description": "Enter a topic to explore it in detail.",
+        "description": "Look it up and summarize with sources",
         "label": "Research",
         "prompt": "Research the following topic in depth:\n\n"
       },
       "analyze": {
-        "description": "Enter a problem to examine it step by step.",
+        "description": "Break a problem down into steps",
         "label": "Step-by-step analysis",
         "prompt": "Analyze the following problem step by step:\n\n"
       },
       "brainstorm": {
-        "description": "Enter a topic to explore ideas and approaches.",
+        "description": "Spread out a wide range of ideas",
         "label": "Brainstorm",
         "prompt": "Let's brainstorm about the following:\n\n"
       }
@@ -4216,5 +4217,8 @@
   "confirmDialog": {
     "cancel": "Cancel",
     "confirm": "Confirm"
+  },
+  "time": {
+    "justNow": "just now"
   }
 }

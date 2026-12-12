@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { Shield, ArrowRight, Pencil, Trash2, Plus, X, Loader2 } from "lucide-react";
-import { Table, type TableColumn } from "@astryxdesign/core/Table";
+import { Table, proportional, type TableColumn } from "@astryxdesign/core/Table";
 import {
   PageHeader,
   PageBody,
@@ -18,6 +18,7 @@ import {
   useFocusTrap,
 } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
+import { isoOf, useDateFormat } from "@/lib/date-format";
 import { ApiClient } from "@/lib/api-client";
 import { AdminTabs } from "@/components/hub-tabs";
 import { useEnabledWebAddons } from "@/addons/registry";
@@ -60,6 +61,19 @@ const DASHBOARD_DAYS = 14;
 /** 모델 비중은 상위 몇 개까지 */
 const MODEL_SHARE_TOP = 5;
 const SLO_TTFT = "chat_ttft_p95";
+/**
+ * 좁은 폭(Tailwind sm 아래) — 최근 가입 표는 가입일 · 마지막 로그인 열을 뺀다(시안 v2 관리자 모바일 표는 사용자 · 역할 · 상태).
+ * 여섯 열을 다 두면 390 에서 열이 60px 로 눌려 머리가 세로로 쌓이고 이메일이 "us…" 로 잘린다.
+ */
+const NARROW_TABLE_QUERY = "(max-width: 639.98px)";
+const NARROW_HIDDEN_USER_COLUMNS: ReadonlySet<string> = new Set(["created_at", "last_login"]);
+function subscribeNarrowTable(onChange: () => void) {
+  if (typeof window.matchMedia !== "function") return () => {};
+  const mq = window.matchMedia(NARROW_TABLE_QUERY);
+  mq.addEventListener("change", onChange);
+  return () => mq.removeEventListener("change", onChange);
+}
+const narrowTableSnapshot = () => typeof window.matchMedia === "function" && window.matchMedia(NARROW_TABLE_QUERY).matches;
 const SLO_AVAILABILITY = "chat_availability";
 
 const ROLE_LABEL_KEY: Record<string, string> = {
@@ -75,19 +89,25 @@ function KpiCard({
   sub,
   worse = false,
   href,
+  valueIsLabel = false,
 }: {
   label: string;
   value: string;
   sub?: string;
   /** 목표를 밑도는 지표 — 값만 빨강으로 */
   worse?: boolean;
-  /** 다른 화면으로 가는 카드 — 값 자리에 숫자 대신 링크 글자(14px · 강조색 · 화살표)를 둔다(감사 AD3) */
+  /** 다른 화면으로 가는 카드 — 카드 전체가 링크다. 지표 값은 그대로 숫자(26px)로 그린다 */
   href?: string;
+  /**
+   * 값 자리에 지표가 아니라 문구(예: "상태 보기")를 둘 때 — 그때만 숫자 대신 링크 글자(14px · 강조색 · 화살표)로 그린다(감사 AD3).
+   * href 유무로 가르지 않는다 — SLO 카드처럼 값이 있는 링크 카드는 숫자 · 목표 미달 빨강 그대로.
+   */
+  valueIsLabel?: boolean;
 }) {
   const body = (
     <Card className={cn("grid h-full content-start gap-1.5 px-[18px] py-4", href && "transition hover:border-border-strong hover:shadow-2")}>
       <p className="text-[13px] text-muted">{label}</p>
-      {href ? (
+      {valueIsLabel ? (
         <p data-kpi-link="" className="inline-flex items-center gap-1 text-sm font-medium text-accent">
           {value}
           <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -146,12 +166,6 @@ function DailyBars({ rows, label }: { rows: DailyRow[]; label: string }) {
       </div>
     </div>
   );
-}
-
-function fmtDate(s?: string | null) {
-  if (!s) return "-";
-  const d = new Date(s);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
 /* ── 모달 공통 래퍼 ─────────────────────────────────────────── */
@@ -373,6 +387,12 @@ function DeleteUserModal({
 
 export default function AdminPage() {
   const t = useTranslations("admin");
+  const date = useDateFormat();
+  /** 가입일 · 마지막 로그인 — 시안 "12월 6일"(다른 해는 연도까지), 정확한 시각은 title */
+  const dateCell = (at?: string | null) => {
+    if (!at) return "-";
+    return <time dateTime={isoOf(at)} title={date.full(at)}>{date.day(at, new Date())}</time>;
+  };
   const tRoot = useTranslations();
   const enabledAddons = useEnabledWebAddons();
   const quickLinks = enabledAddons.flatMap((a) => a.adminQuickLinks ?? [])
@@ -489,6 +509,7 @@ export default function AdminPage() {
 
   // 시안 v2 .x-table th — 13px · 500(Astryx 머리 칸은 14 · 600, 글자만 감싸 맞춘다)
   const th = (label: string) => <span className="text-[13px] font-medium">{label}</span>;
+  const narrowTable = useSyncExternalStore(subscribeNarrowTable, narrowTableSnapshot, () => false);
   const userColumns: TableColumn<AdminUser>[] = [
     {
       key: "email",
@@ -517,11 +538,11 @@ export default function AdminPage() {
         />
       ),
     },
-    { key: "created_at", header: th(t("col.joinedAt")), renderCell: (u) => <span className="text-[13px] tabular-nums text-muted">{fmtDate(u.created_at)}</span> },
+    { key: "created_at", header: th(t("col.joinedAt")), renderCell: (u) => <span className="text-[13px] tabular-nums text-muted">{dateCell(u.created_at)}</span> },
     {
       key: "last_login",
       header: th(t("col.lastLogin")),
-      renderCell: (u) => <span className="text-[13px] tabular-nums text-muted">{u.last_login ? fmtDate(u.last_login) : "-"}</span>,
+      renderCell: (u) => <span className="text-[13px] tabular-nums text-muted">{dateCell(u.last_login)}</span>,
     },
     {
       key: "actions",
@@ -539,9 +560,14 @@ export default function AdminPage() {
       ),
     },
   ];
+  // 좁은 폭 — 두 열을 빼고, 이메일 열에 1.5 몫을 준다(나머지는 한 몫씩). 넷을 고르게 나누면 390 에서 이메일이 "user1…" 로 잘렸다.
+  // 표의 최소 폭은 (열 하한 60 × 전체 몫 4.5) = 270 — 320 의 카드 안쪽(286)에 들어간다(두 몫이면 300 이라 표가 가로로 넘친다)
+  const narrowUserColumns = userColumns
+    .filter((c) => !NARROW_HIDDEN_USER_COLUMNS.has(c.key))
+    .map((c) => (c.key === "email" ? { ...c, width: proportional(1.5, { minWidth: 80 }) } : c));
   const guardianColumns: TableColumn<GuardianPending>[] = [
     { key: "email", header: th(t("col.email")), renderCell: (u) => <span className="text-fg">{u.email}</span> },
-    { key: "created_at", header: th(t("col.joinedAt")), renderCell: (u) => <span className="text-[13px] tabular-nums text-muted">{fmtDate(u.created_at)}</span> },
+    { key: "created_at", header: th(t("col.joinedAt")), renderCell: (u) => <span className="text-[13px] tabular-nums text-muted">{dateCell(u.created_at)}</span> },
     {
       key: "actions",
       header: th(t("col.actions")),
@@ -600,7 +626,7 @@ export default function AdminPage() {
           )}
           {/* SLO 카드가 다 없으면 상태 화면으로 가는 카드로 자리를 채운다 */}
           {!(ttft && ttftMs != null) && !(availability && errorRate != null) && (
-            <KpiCard label={t("stats.systemStatus")} value={t("stats.viewSystem")} href="/admin/metrics" />
+            <KpiCard label={t("stats.systemStatus")} value={t("stats.viewSystem")} href="/admin/metrics" valueIsLabel />
           )}
         </div>
 
@@ -676,7 +702,14 @@ export default function AdminPage() {
             {users.length === 0 ? (
               <p className="px-5 py-8 text-center text-sm text-muted">{t("empty")}</p>
             ) : (
-              <Table<AdminUser> data={users} columns={userColumns} idKey="id" hasHover dividers="rows" density="balanced" />
+              <Table<AdminUser>
+                data={users}
+                columns={narrowTable ? narrowUserColumns : userColumns}
+                idKey="id"
+                hasHover
+                dividers="rows"
+                density="balanced"
+              />
             )}
           </CardContent>
         </Card>

@@ -89,6 +89,7 @@
       "noFolders": "Noch keine Ordner — mit + bei „Ordner“ anlegen",
       "currentFolder": "Aktueller Ordner",
       "removeFromFolder": "Aus Ordner entfernen",
+      "delete": "Chat löschen",
       "moveFailed": "Der Chat konnte nicht verschoben werden.",
       "moved": "In {folder} verschoben",
       "unfiled": "Aus dem Ordner entfernt"
@@ -349,7 +350,7 @@
     "responseStyle": "Antwortstil",
     "stop": "Stopp",
     "send": "Senden",
-    "disclaimer": "OpenMake kann Fehler machen. Überprüfen Sie wichtige Informationen.",
+    "disclaimer": "OpenMake kann Fehler machen. Prüfen Sie bei wichtigen Inhalten die Quellen.",
     "suppressedTag": "(nicht angewendet)",
     "externalModeNotice": "Diskussion und Deep Research laufen auf dem ausgewählten externen Modell.",
     "toggle": {
@@ -456,22 +457,22 @@
     },
     "quickStarts": {
       "summarize": {
-        "description": "Gib einen Text ein, um die Kernaussagen zusammenzufassen.",
+        "description": "Lange Texte auf das Wesentliche kürzen",
         "label": "Zusammenfassen",
         "prompt": "Fasse Folgendes zusammen:\n\n"
       },
       "research": {
-        "description": "Gib ein Thema ein, um es genauer zu erkunden.",
+        "description": "Recherchieren und mit Quellen zusammenfassen",
         "label": "Recherchieren",
         "prompt": "Recherchiere das folgende Thema eingehend:\n\n"
       },
       "analyze": {
-        "description": "Gib ein Problem ein, um es Schritt für Schritt zu untersuchen.",
+        "description": "Ein Problem in Schritte zerlegen",
         "label": "Schritt-für-Schritt-Analyse",
         "prompt": "Analysiere das folgende Problem Schritt für Schritt:\n\n"
       },
       "brainstorm": {
-        "description": "Gib ein Thema ein, um Ideen und Ansätze zu sammeln.",
+        "description": "Ideen in die Breite entwickeln",
         "label": "Brainstorming",
         "prompt": "Lass uns über Folgendes Brainstorming machen:\n\n"
       }
@@ -4216,5 +4217,8 @@
   "confirmDialog": {
     "cancel": "Abbrechen",
     "confirm": "Bestätigen"
+  },
+  "time": {
+    "justNow": "gerade eben"
   }
 }

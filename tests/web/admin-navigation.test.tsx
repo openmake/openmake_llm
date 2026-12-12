@@ -53,7 +53,11 @@ test('관리자 21개 경로에서 일곱 그룹을 표시하고 현재 그룹�
   try {
     const doc = v.window.document;
     const primary = doc.querySelector('nav[aria-label="' + ko.adminNavigation.label + '"]')!;
-    assert.deepEqual(hrefs(primary.querySelector('section[class~="sm:block"]')!), Object.values(groups).map(([first]) => first));
+    // 그룹 탭은 폭과 상관없이 한 줄의 가로 탭이다(시안 v2 관리자 모바일 .x-tabs) — 좁은 폭의 선택 상자(드롭다운)는 없다
+    assert.deepEqual(hrefs(primary), Object.values(groups).map(([first]) => first));
+    assert.equal(primary.querySelectorAll('[class~="sm:hidden"], [class~="sm:block"]').length, 0, '폭에 따라 다른 모양으로 바꾸지 않는다');
+    assert.equal(primary.querySelector('button[aria-haspopup]'), null, '선택 상자 단추 없음');
+    for (const a of primary.querySelectorAll('a[href]')) assert.ok(a.getAttribute('class')?.split(/\s+/).includes('pointer-coarse:min-h-11'), `터치 높이 44: ${a.getAttribute('href')}`);
     assert.equal(groupNav(v, 'overview'), null);
     const entries = Object.entries(groups) as [keyof typeof groups, readonly string[]][];
     for (const [group, paths] of entries.filter(([key]) => key !== 'overview')) {

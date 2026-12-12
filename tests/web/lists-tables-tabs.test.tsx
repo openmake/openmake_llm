@@ -18,6 +18,11 @@ import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared
 import { PathnameContext, SearchParamsContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime';
 import type { ApiTaskStep, PlanStep } from '@openmake/shared-types';
 import ko from '../../apps/web/messages/ko.json';
+import en from '../../apps/web/messages/en.json';
+import ja from '../../apps/web/messages/ja.json';
+import zh from '../../apps/web/messages/zh.json';
+import de from '../../apps/web/messages/de.json';
+import { formatDay } from '../../apps/web/lib/date-format';
 import HistoryPage from '../../apps/web/app/(workspace)/history/page';
 import SettingsScreen from '../../apps/web/app/(workspace)/settings/settings-screen';
 import AdminPage from '../../apps/web/app/(workspace)/admin/page';
@@ -86,9 +91,11 @@ test('H5 · H6 · H9 기록 — 머리의 새 폴더는 레일 입력 줄을 열
     await v.click(headerBtn);
     assert.ok(rail.querySelector(`input[aria-label="${h.folders.namePlaceholder}"]`), '머리 단추가 레일의 새 폴더 입력 줄을 연다');
 
-    // H9 — 결과 줄 시간(오늘이면 시:분)은 본문 글꼴
-    const time = [...doc.querySelectorAll('span')].find((s) => cls(s).includes('w-[72px]'))!;
-    assert.ok(time && time.textContent!.trim(), '결과 줄 시간');
+    // H9 — 결과 줄 시간은 본문 글꼴. 표기는 시안 "오늘 14:14"(사용자 결정 2026-12-12), 정확한 시각은 dateTime · title
+    const time = doc.querySelector<HTMLElement>('time[datetime]')!;
+    assert.ok(time && /^오늘 \d{2}:\d{2}$/.test(time.textContent!.trim()), `결과 줄 시간: ${time?.textContent}`);
+    assert.equal(time.getAttribute('datetime'), new Date(NOW).toISOString());
+    assert.ok(time.getAttribute('title'), '정확한 시각은 title');
     assert.ok(!cls(time).includes('font-mono') && cls(time).includes('tabular-nums'), `시간은 본문 글꼴(숫자 폭은 고르게): ${time.getAttribute('class')}`);
     assert.deepEqual(v.intlErrors, []);
   } finally { await v.cleanup(); }
@@ -200,6 +207,13 @@ test('AD3 · AD5 · AD7 관리자 — 상태 화면 카드는 링크 글자, 모
     const dates = cells.filter((td) => /\d/.test(td.textContent!) && !td.textContent!.includes('@'));
     assert.ok(dates.length >= 2, '가입일 · 마지막 로그인');
     for (const td of dates) assert.ok(!td.querySelector('.font-mono'), `날짜는 본문 글꼴: ${td.innerHTML}`);
+    // 가입일 표기 — 시안 "12월 6일"(사용자 결정 2026-12-12). 종전 "2026-12-01" 대신 월 · 일, 정확한 시각은 dateTime · title
+    const joined = row.querySelector<HTMLElement>('time[datetime="2026-12-01T00:00:00.000Z"]')!;
+    assert.ok(joined, '가입일 <time dateTime>');
+    assert.equal(joined.textContent, formatDay('2026-12-01T00:00:00Z', new Date(), 'ko-KR'));
+    assert.match(joined.textContent!, /^(\d{4}년 )?\d{1,2}월 \d{1,2}일$/);
+    assert.ok(joined.getAttribute('title'), '정확한 시각은 title');
+    assert.ok(!row.textContent!.includes('2026-12-01'), '종전 형식이 남지 않는다');
     assert.deepEqual(v.intlErrors, []);
   } finally { await v.cleanup(); }
 });
@@ -234,4 +248,95 @@ test('AG4 에이전트 — 넓은 폭에서 "실행 기록 N개" 는 단계 줄 
     assert.ok(!last.querySelector('summary'));
     assert.ok(![...last.querySelectorAll('div')].some((d) => cls(d).includes('sm:pr-24')));
   } finally { await v.cleanup(); }
+});
+
+// ── 사용자 결정(2026-12-12): "대화 히스토리" → "대화 기록" ──
+
+test('H2 기록 — 쪽 제목 · 허브 탭은 사이드바 이름과 같은 "대화 기록"(시안 v2), 한국어 화면에 "히스토리" 가 남지 않는다', () => {
+  assert.equal(ko.history.title, '대화 기록');
+  assert.equal(ko.history.title, ko.sidebarRail.history, '쪽 제목 = 사이드바 이름');
+  assert.equal(ko.pageTabs.history, ko.sidebarRail.history, '허브 탭 = 사이드바 이름');
+  assert.equal(ko.research.pageTitle, '딥 리서치 기록', '딥 리서치 쪽 제목도 "기록"');
+  const left: string[] = [];
+  (function walk(o: Record<string, unknown>, at: string) {
+    for (const [k, v] of Object.entries(o)) {
+      if (typeof v === 'string') { if (v.includes('히스토리')) left.push(`${at}${k}`); }
+      else if (v && typeof v === 'object') walk(v as Record<string, unknown>, `${at}${k}.`);
+    }
+  })(ko as Record<string, unknown>, '');
+  assert.deepEqual(left, [], '한국어 문구에 "히스토리" 가 남은 키');
+});
+
+test('ST5 설정 — 사용자 지시문 제목에 영어 괄호를 붙이지 않는다(시안 v2 "사용자 지시문")', () => {
+  assert.equal(ko.settings.customInstructions.title, '사용자 지시문');
+});
+
+test('ST2 설정 — 카드 안에 탭 이름을 되풀이하는 제목 줄을 두지 않는다(시안 v2 — 카드는 행만)', async () => {
+  identity();
+  const st = ko.settings;
+  for (const [tab, label] of [['general', st.tabs.general], ['model', st.tabs.model], ['notifications', st.tabs.notifications], ['privacy', st.tabs.privacy], ['memory', st.tabs.memory], ['security', st.tabs.security]] as const) {
+    const v = await mount(<Providers pathname="/settings" search={`tab=${tab}`}><SettingsScreen /></Providers>, {
+      'GET /api/addons': () => ok({ addons: [] }),
+      'GET /api/users/me/preferences': () => ok({ preferences: { saveHistory: true } }),
+      'GET /api/users/me/custom-instructions': () => ok({ customInstructions: null }),
+      'GET /api/users/me/consent': () => ok({ consents: [] }),
+    });
+    try {
+      const doc = v.window.document;
+      await v.until(() => doc.querySelectorAll('[data-field-row]').length > 0, `${tab} 행`);
+      const h3 = [...doc.querySelectorAll('h3')].map((h) => h.textContent);
+      if (tab === 'memory') {
+        // 메모리 탭은 카드가 둘 — 메모리 목록 카드의 머리("메모리" · 설명 · 전체 삭제)는 두 카드를 가르는 제목이라 남긴다(지시 7)
+        assert.deepEqual(h3, [st.memoryLearning.title, ko.memory.title], '행 제목 "장기 기억 활용" 은 한 번만, 목록 카드 제목은 그대로');
+      } else {
+        assert.ok(!h3.includes(label), `${tab}: 카드 제목 줄 "${label}" 없음 — ${JSON.stringify(h3)}`);
+      }
+      assert.ok([...doc.querySelectorAll('[aria-current="page"], [aria-selected="true"]')].some((el) => el.textContent === label), `${tab}: 탭 이름은 그대로 보인다`);
+      // 접근성 — 보이는 제목 줄이 빠져도 오른쪽 칸은 고른 탭 이름으로 불리고(화면 낭독기 전용 h2), 제목 단계가 건너뛰지 않는다
+      const panel = doc.querySelector<HTMLElement>('section[aria-labelledby]')!;
+      const name = doc.getElementById(panel.getAttribute('aria-labelledby')!)!;
+      assert.equal(name.tagName, 'H2');
+      assert.equal(name.textContent, label, `${tab}: 칸 이름 = 탭 이름`);
+      assert.ok(name.className.includes('sr-only'), '화면에는 보이지 않는다(탭에 이미 보임)');
+      const levels = [...doc.querySelectorAll('h1, h2, h3, h4, h5, h6')].map((h) => Number(h.tagName[1]));
+      levels.reduce((prev, level) => { assert.ok(level <= prev + 1, `${tab}: 제목 단계가 건너뛰지 않는다 ${JSON.stringify(levels)}`); return level; }, 0);
+      if (tab === 'security') {
+        // 탭 이름("계정 보안")과 다른 제목은 남긴다 — 그 안의 행은 h4
+        assert.ok(h3.includes(st.passwordChange.title), '비밀번호 변경 카드 제목은 그대로');
+        assert.ok([...doc.querySelectorAll('h4')].some((h) => h.textContent === st.password.current));
+      }
+    } finally { await v.cleanup(); }
+  }
+});
+
+test('AG4 에이전트 — 완료 기준은 문구만 보이고 "완료 기준:" 접두는 화면 읽기 프로그램에만', async () => {
+  const v = await mount(<div><TaskStepper plan={PLAN} steps={STEPS} status="failed" approvals={null} /></div>);
+  try {
+    const doc = v.window.document;
+    const first = doc.querySelector(`ol[aria-label="${ko.agentTasks.page.planList}"] > li`)!;
+    const shown = [...first.querySelectorAll('span[aria-hidden="true"]')].find((s) => s.textContent === '회의록 5개 이상');
+    assert.ok(shown, '보이는 글자는 기준 문구만');
+    const sr = [...first.querySelectorAll('span.sr-only')].find((s) => s.textContent === ko.agentTasks.page.doneWhen.replace('{text}', '회의록 5개 이상'));
+    assert.ok(sr, '읽기 프로그램에는 "완료 기준:" 이 붙은 그대로');
+    assert.ok(!sr!.parentElement!.textContent!.replace(sr!.textContent!, '').includes(ko.agentTasks.page.doneWhen.split('{text}')[0].trim()), '보이는 쪽에 접두가 다시 나오지 않는다');
+  } finally { await v.cleanup(); }
+});
+
+test('AG4 에이전트 — 다섯 언어 모두 완료 기준 접두는 화면에서 숨기고 읽기 프로그램에만 둔다', async () => {
+  const locales = { ko, en, ja, zh, de } as const;
+  for (const [locale, messages] of Object.entries(locales)) {
+    const template = messages.agentTasks.page.doneWhen;
+    assert.ok(template.includes('{text}'), `${locale}: 문구에 {text}`);
+    const prefix = template.replace('{text}', '').trim();
+    assert.ok(prefix.length > 0, `${locale}: 접두가 있다`);
+    const v = await mount(<div><TaskStepper plan={PLAN} steps={STEPS} status="failed" approvals={null} /></div>, {}, { locale, messages });
+    try {
+      const first = v.window.document.querySelector(`ol[aria-label="${messages.agentTasks.page.planList}"] > li`)!;
+      const sr = [...first.querySelectorAll('span.sr-only')].find((s) => s.textContent === template.replace('{text}', '회의록 5개 이상'));
+      assert.ok(sr, `${locale}: 읽기 프로그램은 "${prefix}" 를 붙여 읽는다`);
+      const shown = sr!.parentElement!.querySelector('span[aria-hidden="true"]');
+      assert.equal(shown?.textContent, '회의록 5개 이상', `${locale}: 보이는 글자는 기준 문구만`);
+      assert.deepEqual(v.intlErrors, [], `${locale}: 번역 오류 없음`);
+    } finally { await v.cleanup(); }
+  }
 });

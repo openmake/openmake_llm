@@ -115,7 +115,8 @@ export function ConversationRow({
     { id: "rename", label: t("rowMenu.rename"), icon: <Pencil className="h-4 w-4" />, onClick: startRename },
     ...(folders ? [{ id: "move", label: t("rowMenu.moveToFolder"), icon: <FolderInput className="h-4 w-4" />, items: folderItems }] : []),
     { type: "divider" },
-    { id: "delete", label: t("deleteChat"), icon: <Trash2 className="h-4 w-4" />, variant: "destructive", onClick: onDelete },
+    // 행 메뉴 안이라 "삭제" 만으로 대상이 분명하다(메뉴 이름 "{title} 대화 메뉴", 시안 v2 행 메뉴). 확인 창 단추는 무엇을 지우는지 드러나게 "대화 삭제"(deleteChat)
+    { id: "delete", label: t("rowMenu.delete"), icon: <Trash2 className="h-4 w-4" />, variant: "destructive", onClick: onDelete },
   ];
 
   return (

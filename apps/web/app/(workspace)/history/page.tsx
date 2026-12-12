@@ -8,6 +8,7 @@ import { Clock, Search, MessageSquare, Trash2, Bot, Users, FolderInput, FolderPl
 import type { ApiSuccess, ConversationFolder } from "@openmake/shared-types";
 import { Button, PageFrame, PageHeader, StatusBadge, StatusDot, type StatusTone } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
+import { formatDayOrTime, formatFull, isoOf } from "@/lib/date-format";
 import { HistoryTabs } from "@/components/hub-tabs";
 import { ApiClient } from "@/lib/api-client";
 import { describeRequestFailure, requestFailureText, type RequestFailure } from "@/lib/request-failure";
@@ -93,16 +94,6 @@ function bucketByDate(iso?: string): DateGroup {
   return "older";
 }
 
-/** 오늘이면 시각, 올해면 월·일, 그 전이면 연·월·일 */
-function formatTime(iso: string | undefined, locale: string): string {
-  if (!iso) return "";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  if (bucketByDate(iso) === "today") return d.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
-  const sameYear = d.getFullYear() === new Date().getFullYear();
-  return d.toLocaleDateString(locale, sameYear ? { month: "short", day: "numeric" } : { year: "numeric", month: "short", day: "numeric" });
-}
-
 /**
  * 본문 검색 발췌에서 검색어를 <mark> 로 — React 요소로만 만든다(원시 HTML 없음).
  * 대소문자를 접으면 길이가 바뀌는 글자(예: İ)가 있으면 위치가 어긋나므로 강조하지 않는다.
@@ -160,7 +151,8 @@ function mapConversation(c: ApiConversation, t: TFn, locale: string): Session {
     kind: "chat",
     title: c.title?.trim() || t("untitledConversation"),
     preview: t("messageCount", { count: c.messageCount ?? 0 }),
-    time: formatTime(ts, locale),
+    // 시안 "오늘 14:14" · "12월 2일"(다른 해는 연도까지) — 형식은 lib/date-format 한 곳
+    time: formatDayOrTime(ts, new Date(), locale),
     ts: toEpoch(ts),
     model: c.model || "Auto",
     group: bucketByDate(ts),
@@ -191,7 +183,8 @@ function mapAgentTask(a: ApiAgentTask, tChat: TFn, locale: string): Session {
     kind: "task",
     title: a.goal.trim(),
     preview: LABELED_TASK_STATUS.has(a.status) ? tChat(`status.${a.status}`) : a.status,
-    time: formatTime(ts, locale),
+    // 시안 "오늘 14:14" · "12월 2일"(다른 해는 연도까지) — 형식은 lib/date-format 한 곳
+    time: formatDayOrTime(ts, new Date(), locale),
     ts: toEpoch(ts),
     model: a.model || "Auto",
     group: bucketByDate(ts),
@@ -619,7 +612,14 @@ export default function HistoryPage() {
                           {viewAll && s.ownerId && s.ownerId !== String(myUserId ?? "") && (
                             <StatusBadge tone="accent" label={t("ownerBadge", { id: s.ownerId })} />
                           )}
-                          <span className="hidden w-[72px] text-right tabular-nums sm:inline">{s.time}</span>
+                          {/* 정확한 시각은 title · dateTime 으로 남긴다 */}
+                          <time
+                            dateTime={s.ts > 0 ? isoOf(s.ts) : undefined}
+                            title={s.ts > 0 ? formatFull(s.ts, locale) : undefined}
+                            className="hidden min-w-[72px] text-right tabular-nums sm:inline"
+                          >
+                            {s.time}
+                          </time>
                           {s.kind === "chat" && canOrganize && (
                             <button
                               type="button"

@@ -132,3 +132,12 @@ test('아래 줄 — 좁은 폭에서 모델 칩은 숨긴다(게스트 잠금 �
   useAppStore.setState({ authResolved: false, auth: { currentUser: null, isGuestMode: true } });
   resetModes(true);
 });
+
+test('자리표시자는 한 줄 — 시안 문장(390 에 맞음)이 320 에서 넘쳐도 둘째 줄이 한 줄 높이 입력칸에 비치지 않는다', async () => {
+  resetModes(true);
+  await withComposer(async (h) => {
+    const ta = h.textarea();
+    assert.equal(ta.getAttribute('placeholder'), ko.composer.placeholder, '화면 낭독기는 문장 전체를 읽는다');
+    for (const c of ['placeholder:whitespace-nowrap', 'placeholder:overflow-hidden', 'placeholder:text-ellipsis']) assert.ok(classes(ta).has(c), c);
+  });
+});
