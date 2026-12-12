@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.172.3](https://github.com/openmake/openmake_llm/compare/v1.172.2...v1.172.3) (2026-12-12)
+
+
+### 🐛 버그 수정
+
+* **llm:** read context limits from vLLM model metadata ([e758425](https://github.com/openmake/openmake_llm/commit/e758425666f47e9ce1e79b762e641c1722d69165))
+
 ## [1.172.2](https://github.com/openmake/openmake_llm/compare/v1.172.1...v1.172.2) (2026-12-12)
 
 

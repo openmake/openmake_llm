@@ -19,6 +19,7 @@ import {
   Badge,
   PageHeader,
   PageBody,
+  PageFrame,
   Card,
   CardHeader,
   CardTitle,
@@ -301,7 +302,8 @@ export function ResearchPage() {
   const isRunning = status === "running" || status === "pending";
 
   return (
-    <>
+    // 기록 허브의 한 탭 — 대화 기록(/history)과 같은 쪽 틀 · 같은 폭(960)이라 탭을 오가도 머리가 제자리다
+    <PageFrame>
       <PageHeader
         title={t("pageTitle")}
         description={t("pageDescription")}
@@ -533,6 +535,6 @@ export function ResearchPage() {
           </div>
         </div>
       </PageBody>
-    </>
+    </PageFrame>
   );
 }

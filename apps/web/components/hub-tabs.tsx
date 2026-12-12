@@ -6,6 +6,8 @@ import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
 import { Tab, TabList } from "@astryxdesign/core/TabList";
 import { useTranslations } from "next-intl";
 import { PageTabs } from "@/components/ui/page-tabs";
+import { useInPageFrame } from "@/components/ui/page-frame";
+import { cn } from "@/lib/utils";
 import { useEnabledWebAddons } from "@/addons/registry";
 import type { AdminNavigationSection, HubId } from "@/addons/types";
 import { useAppStore } from "@/lib/store";
@@ -84,6 +86,7 @@ export function AdminTabs() {
   const pathname = usePathname();
   const role = useAppStore((s) => s.auth.currentUser?.role);
   const addons = useEnabledWebAddons();
+  const framed = useInPageFrame();
   if (role !== "admin") return null;
 
   const contributions = addons.flatMap((addon) => addon.hubTabs ?? []).filter((tab) => tab.hub === "admin");
@@ -101,10 +104,12 @@ export function AdminTabs() {
     };
   });
   const active = sections.find(({ tabs }) => tabs.some((tab) => tab.href === pathname));
+  const hasPageTabs = Boolean(active && active.tabs.length > 1);
 
   return (
     <>
-      <nav aria-label={navigation("label")} className="min-w-0 px-4 sm:px-6">
+      {/* 쪽 틀(PageFrame) 안이면 틀의 안쪽 폭을 따르고, 아래 본문과 18 띄운다(시안 .x-tabs margin-bottom) — 둘째 줄 탭이 있으면 그 줄이 띄운다 */}
+      <nav aria-label={navigation("label")} className={cn("min-w-0", framed ? !hasPageTabs && "mb-[18px]" : "px-4 sm:px-6")}>
         <section className="py-2 sm:hidden">
           <DropdownMenu
             button={{ label: active?.label ?? navigation("label"), width: "100%" }}
@@ -119,7 +124,7 @@ export function AdminTabs() {
           </TabList>
         </section>
       </nav>
-      {active && active.tabs.length > 1 && (
+      {active && hasPageTabs && (
         <PageTabs tabs={active.tabs} label={active.label} />
       )}
     </>
