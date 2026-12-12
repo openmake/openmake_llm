@@ -91,4 +91,6 @@ export interface StreamFromExternalContext {
     sourceContextText?: string;
     /** 이번 턴에 delegate_agent_task 로 위임한 백그라운드 작업 — 도구 배치가 채워 되돌려준다(REST 응답 agent_tasks). */
     delegatedTasks?: import('./delegated-task-record').DelegatedTaskRecord[];
+    /** 모델 폴백의 도구 실행 기록(하네스 C2) — 폴백 시도가 앞 시도에서 실행한 부작용 호출을 다시 실행하지 않는다(fallback-tool-ledger). */
+    toolLedger?: import('./fallback-tool-ledger').FallbackToolLedger;
 }

@@ -24,6 +24,7 @@ import { withHistoryArtifacts } from './history-artifacts';
 import { buildChatProvenance, classifyChatOutcome, recordChatRequestFireAndForget } from './chat-request-recorder';
 import { captureReplay } from '../../observability/replay-capture';
 import { createToolBatchState, noteSearchResultUrls, runToolCallBatch } from './external-tool-batch';
+import { carriedToolMessages, noteToolTurn } from './fallback-tool-ledger';
 import { applyWallClockGuard, applyToolOveruseGuard } from './external-loop-guards';
 import { isOrchestrationTool } from './orchestration-dispatch';
 import { ASK_USER_TOOL_NAME, findAskUserCall, formatAskUserQuestion } from './ask-user';
@@ -139,6 +140,8 @@ export async function runExternalStream(
     // 메시지 배열 조립(시스템 프롬프트 + history + 현재 turn)은 external-messages 로 분리.
     let promptParts: { staticParts: string[]; dynamicParts: string[] } | undefined;
     const messages = buildExternalMessages({ req: effectiveReq, resolved, toolCalling: caps.toolCalling, ctx, integrationPromptParts, orchestration, wantsSpawn, onPromptParts: (p) => { promptParts = p; } });
+    // 폴백 시도면 앞 시도가 끝낸 도구 턴을 이어 붙인다 — 끝난 동작을 보고 이어서 답한다(하네스 C2, 첫 시도는 빈 배열)
+    messages.push(...carriedToolMessages(ctx, caps.toolCalling));
 
     // 도구 노출·억제·첫 턴 강제 결정은 external-tool-plan 으로 분리 (동작 동일).
     const { tools, forcedFirstTurnToolName, presetToolCalls, presetOnly, presetsAfter } = buildExternalToolPlan({
@@ -343,6 +346,7 @@ export async function runExternalStream(
 
             logger.info(`🛠️ 외부 LLM tool calls (turn ${turn + 1}): ${result.toolCalls.length}개`);
 
+            const toolTurnStart = messages.length;
             messages.push({
                 role: 'assistant',
                 content: result.content || '',
@@ -371,6 +375,7 @@ export async function runExternalStream(
             const toolResults = await runToolCallBatch({
                 deps, req, ctx, tools, messages, toolCalls: result.toolCalls, state,
             });
+            noteToolTurn(ctx, messages.slice(toolTurnStart)); // 폴백 시도가 이어 붙일 끝난 도구 턴(하네스 C2)
 
             // 승인 대기는 도구 시간이 아니다(W3 S3) — 이 배치에서 기다린 몫을 뺀다.
             timings.toolMs += Date.now() - toolBatchStartedAt - (state.approvalWaitMs - approvalWaitBefore);
