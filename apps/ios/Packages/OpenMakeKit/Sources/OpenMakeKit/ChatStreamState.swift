@@ -24,7 +24,11 @@ public struct ChatArtifact: Identifiable, Equatable, Sendable {
     public let title: String
     public let language: String?
     public private(set) var content: String
+    /// 더 받을 것이 없다 — artifact_end 로 끝났거나, 받던 중에 답이 끝나 받은 데까지로 멈췄다(isPartial). 카드는 이때 열린다.
     public private(set) var isComplete: Bool
+    /// 받던 중에 답이 끝났다(중지 · 오류 · 이어받을 것 없음 · 연결이 끊긴 채 끝남) — 본문은 받은 데까지만 있다.
+    /// 이어받으면(stream_resume) 다시 받는 중으로 돌아간다(웹 store 의 끊긴 아티팩트와 같은 뜻).
+    public private(set) var isPartial: Bool
 
     init(meta: ArtifactMeta) {
         id = meta.id
@@ -33,6 +37,7 @@ public struct ChatArtifact: Identifiable, Equatable, Sendable {
         language = meta.lang
         content = ""
         isComplete = false
+        isPartial = false
     }
 
     mutating func append(_ delta: String) {
@@ -41,6 +46,21 @@ public struct ChatArtifact: Identifiable, Equatable, Sendable {
 
     mutating func complete() {
         isComplete = true
+        isPartial = false
+    }
+
+    /// 답이 끝날 때 아직 받는 중이었으면 받은 데까지로 멈춘다 — 이미 끝난 것은 그대로
+    mutating func cut() {
+        guard !isComplete else { return }
+        isComplete = true
+        isPartial = true
+    }
+
+    /// 이어받기 — 끊길 때 멈춘 것만 다시 받는 중으로(그 사이 끝난 것은 재생되는 artifact_end 가 다시 끝낸다)
+    mutating func resumeIfCut() {
+        guard isPartial else { return }
+        isComplete = false
+        isPartial = false
     }
 }
 
@@ -207,6 +227,8 @@ public struct ChatStreamState: Sendable {
             if let cleanedContent = event.cleanedContent {
                 streamingText = cleanedContent
             }
+            // 서버는 답을 끝낼 때 아티팩트를 저장하고 artifact_end 를 먼저 보낸다 — 그래도 남은 것은 끝난 것으로 둔다
+            for index in artifacts.indices where !artifacts[index].isComplete { artifacts[index].complete() }
             isDone = true
             isThinking = false
             statusText = nil
@@ -216,6 +238,7 @@ public struct ChatStreamState: Sendable {
                 metrics = ChatStreamMetrics(tokenCount: raw.tokenCount, tokensPerSec: raw.tokensPerSEC)
             }
         case .aborted:
+            cutArtifacts()
             isDone = true
             wasAborted = true
             isThinking = false
@@ -223,6 +246,7 @@ public struct ChatStreamState: Sendable {
             activityKind = nil
         case .error:
             errorMessage = event.message ?? event.errorType ?? "오류가 발생했습니다"
+            cutArtifacts()
             isDone = true
             isThinking = false
             statusText = nil
@@ -241,11 +265,14 @@ public struct ChatStreamState: Sendable {
             if let model = event.servedModel, !model.isEmpty { servedModel = model }
             isThinking = false
             isDone = false
+            // 끊길 때 받은 데까지로 멈춘 아티팩트는 다시 받는 중 — 뒤이어 재생되는 artifact_chunk/end 가 이어 끝낸다
+            for index in artifacts.indices { artifacts[index].resumeIfCut() }
             setActivity(streamingText.isEmpty ? "답변을 이어받고 있어요" : Self.writingText, kind: .finalizing)
         case .systemEvent:
             applySystemEvent(event.payload)
         case .resumeNone:
             resumeUnavailable = true
+            cutArtifacts()
             isDone = true
             isThinking = false
             statusText = nil
@@ -253,6 +280,17 @@ public struct ChatStreamState: Sendable {
         default:
             break
         }
+    }
+
+    /// 연결이 끊겨 스트림이 done 없이 끝났다 — 받던 아티팩트를 받은 데까지로 멈춰 카드가 열리게 한다.
+    /// 다시 연결해 이어받으면(stream_resume) 되돌린다. 호출자는 이벤트 흐름이 끝날 때마다 부른다(여러 번 불러도 같다).
+    public mutating func connectionLost() {
+        cutArtifacts()
+    }
+
+    /// 답이 done 없이 끝났다 — 아직 받는 중인 아티팩트를 받은 데까지로 멈춘다(끝까지 받은 것은 그대로)
+    private mutating func cutArtifacts() {
+        for index in artifacts.indices { artifacts[index].cut() }
     }
 
     /// system_event — 오케스트레이터 진행(orchestrator_status|plan|task)만 소비하고 나머지는 무시.
