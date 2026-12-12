@@ -36,12 +36,17 @@ export function rowClass(
   );
 }
 
-/** 묶음 이름(폴더·오늘·어제…) — muted. faint 는 대비가 낮아 글자에 쓰지 않는다 */
+/**
+ * 묶음 이름(폴더·오늘·어제…) — 시안 `.x-gh`: 본문 서체 12px · 500 · 행간 1.45, muted. faint 는 대비가 낮아 글자에 쓰지 않는다.
+ * 제목 요소(h2)에 쓰이므로 서체·굵기·자간에 `!` 를 붙인다 — `app/globals.css` 의 전역 `h1–h4`(제목 서체 · --fw-heading ·
+ * 제목 자간)는 층(@layer) 밖 규칙이라 utilities 층의 클래스를 이긴다(그래서 라이트에서 600 · Space Grotesk 로 그려졌다).
+ */
 export function groupHeaderClass(size: SidebarSize): string {
-  // 제목 요소(h2)에 쓰여도 본문 서체·자간으로 — 전역 h2 는 제목 서체다
   return cn(
-    "flex items-center px-2.5 font-sans font-medium tracking-normal text-muted",
+    "flex items-center px-2.5 font-sans! font-medium! tracking-normal! text-muted",
     size === "drawer" ? "h-8 text-[13px]" : "h-[26px] text-xs",
+    // 행간은 글자 크기 뒤에 둔다 — tailwind-merge 는 뒤에 오는 text-* 가 앞의 leading-* 를 지운다
+    "leading-[1.45]",
   );
 }
 
