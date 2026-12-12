@@ -543,17 +543,16 @@ export default function AdminPage() {
 
   return (
     <>
+      {/* "관리자 전용" 배지는 제목 옆(시안 v2 관리자 .x-ph1 h1 의 배지) */}
       <PageHeader
         title={t("title")}
         description={t("description")}
+        badge={<StatusBadge tone="danger" icon={<Shield className="h-3 w-3" />} label={t("adminOnly")} />}
         actions={
-          <div className="flex items-center gap-2">
-            <StatusBadge tone="danger" icon={<Shield className="h-3 w-3" />} label={t("adminOnly")} />
-            <Button size="sm" onClick={() => setShowCreate(true)}>
-              <Plus className="h-4 w-4" />
-              {t("addUser")}
-            </Button>
-          </div>
+          <Button size="sm" onClick={() => setShowCreate(true)}>
+            <Plus className="h-4 w-4" />
+            {t("addUser")}
+          </Button>
         }
       />
       <AdminTabs />
