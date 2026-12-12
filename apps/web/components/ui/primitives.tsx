@@ -85,26 +85,9 @@ export function NativeSelect({
   );
 }
 
-/* ── PageBody ───────────────────────────────────────────── */
-/**
- * 워크스페이스 페이지의 스크롤 컨테이너 — layout.tsx 계약(각 페이지가 스크롤 영역을 직접 만든다)에
- * 맞춰 `min-h-0 flex-1 overflow-y-auto p-6` 로 세우고 본문을 `mx-auto w-full max-w-6xl`(1152px)로 가운데 정렬한다.
- * 전 페이지가 같은 최대 폭·24px 패딩을 공유하도록 이 하나를 쓴다(채팅·비교 등 full-bleed 화면 제외).
- * className 은 안쪽 폭 컨테이너에 붙는다(space-y-* 등 본문 간격 지정용).
- */
-export function PageBody({
-  className,
-  children,
-}: {
-  className?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="min-h-0 flex-1 overflow-y-auto p-6">
-      <div className={cn("mx-auto w-full max-w-6xl", className)}>{children}</div>
-    </div>
-  );
-}
+/* ── PageBody · PageHeader · PageFrame ─────────────────── */
+// 쪽 화면 틀은 components/ui/page-frame.tsx("use client" — 서버 레이아웃도 PageFrame 을 쓴다). 기존 import 경로를 지키려고 여기서 다시 내보낸다.
+export { PageBody, PageHeader, PageFrame, useInPageFrame, type PageFrameWidth } from "./page-frame";
 
 /* ── Card ───────────────────────────────────────────────── */
 export function Card({
@@ -232,27 +215,6 @@ const DOT_TONE: Record<Exclude<StatusTone, "outline">, string> = {
 };
 export function StatusDot({ tone = "neutral", className }: { tone?: Exclude<StatusTone, "outline">; className?: string }) {
   return <span aria-hidden="true" className={cn("inline-block h-[7px] w-[7px] shrink-0 rounded-full", DOT_TONE[tone], className)} />;
-}
-
-/* ── PageHeader ─────────────────────────────────────────── */
-export function PageHeader({
-  title,
-  description,
-  actions,
-}: {
-  title: string;
-  description?: string;
-  actions?: React.ReactNode;
-}) {
-  return (
-    <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3 border-b border-border px-4 py-5 sm:flex-nowrap sm:px-6">
-      <div className="min-w-0 max-w-full">
-        <h1 className="break-words font-display text-[26px] font-semibold leading-tight tracking-[-0.03em] text-fg sm:truncate">{title}</h1>
-        {description && <p className="mt-1 break-words text-sm text-muted sm:truncate">{description}</p>}
-      </div>
-      {actions && <div className="flex flex-wrap items-center gap-2 sm:shrink-0">{actions}</div>}
-    </div>
-  );
 }
 
 /* ── StatCard ───────────────────────────────────────────── */
