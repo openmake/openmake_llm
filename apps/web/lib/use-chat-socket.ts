@@ -20,6 +20,8 @@ import { ApiClient, csrfHeaders, refreshOnce } from "./api-client";
 import { gaEvent, GA_EVENTS } from "./analytics";
 import { getAnonSessionId } from "./anon-session";
 import { recoverFinishedAnswer } from "./session-loader";
+import { openChatSession } from "./open-chat-session";
+import { canResumeInto, saveStreamResumeMarker, takeStreamResumeMarker, tabStorage } from "./stream-resume-marker";
 import { CLIENT_TIMING } from "./config";
 import { announceAgentTaskChange } from "./agent-task-change";
 import { trackAgentTaskStart } from "./agent-task-chat-reroute";
@@ -863,6 +865,33 @@ export function useChatSocket() {
     window.addEventListener(AUTH_RESTORED_EVENT, onAuthRestored);
     return () => window.removeEventListener(AUTH_RESTORED_EVENT, onAuthRestored);
   }, []);
+
+  // 새로고침 뒤 답변 이어받기(lib/stream-resume-marker) — 떠날 때 생성 중이면 표식을 적고, 다시 열리면 인증 확정 뒤 한 번
+  // 그 대화를 열어 resume 을 보낸다(세션 복원 재핸드셰이크가 끝난 소켓으로 — 아직 안 열렸으면 열릴 때 pendingResumeRef 로).
+  const authResolved = useAppStore((s) => s.authResolved);
+  useEffect(() => {
+    const onPageHide = (e: PageTransitionEvent) => {
+      if (e.persisted) return; // 뒤로 가기 캐시 — 그대로 돌아와 종전 재연결 경로가 잇는다
+      const s = useAppStore.getState();
+      if (!s.isGenerating || !s.currentSessionId || pendingSendRef.current) return;
+      saveStreamResumeMarker(tabStorage(), { sessionId: s.currentSessionId, streamId: streamCursorRef.current.streamId, at: Date.now() });
+    };
+    window.addEventListener("pagehide", onPageHide);
+    return () => window.removeEventListener("pagehide", onPageHide);
+  }, []);
+  useEffect(() => {
+    if (!authResolved) return;
+    const marker = takeStreamResumeMarker(tabStorage(), Date.now(), CLIENT_TIMING.STREAM_RESUME_MARKER_MAX_AGE_MS);
+    if (!marker) return;
+    void openChatSession(marker.sessionId).then((result) => {
+      const s = useAppStore.getState();
+      if (result !== "opened" || unmountedRef.current || s.isGenerating || !canResumeInto(s.chatHistory)) return;
+      streamCursorRef.current = marker.streamId ? { streamId: marker.streamId, lastSeq: 0 } : EMPTY_STREAM_CURSOR;
+      const ws = wsRef.current;
+      if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "resume", anonSessionId: getAnonSessionId(), ...resumeCursorFields(streamCursorRef.current) }));
+      else pendingResumeRef.current = true;
+    });
+  }, [authResolved]);
 
   // 네트워크·탭 복귀 — 소켓이 열려 있으면 살아 있는지 바로 확인(죽었으면 ws-liveness 가 제한시간 안에 버리고 재연결),
   // 이미 닫혔으면 백오프 대기를 버리고 바로 다시 연다.
