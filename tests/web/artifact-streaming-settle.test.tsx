@@ -5,106 +5,35 @@
  * 웹은 답이 끝나는 모든 경로가 부르는 store 동작(setStreaming(false))에서 아직 생성 중인 아티팩트를 함께 멈춘다.
  * 소켓이 끊겨 멈춘 것은 이어받으면(stream_resume) 다시 생성 중이 된다(서버는 끊긴 사이의 artifact_* 를 재생한다).
  */
+import './dom-before-react';
 import assert from 'node:assert/strict';
 import test, { mock } from 'node:test';
-import { JSDOM } from 'jsdom';
-import React, { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { NextIntlClientProvider } from 'next-intl';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act } from 'react';
 import { WS_STREAM_ABORT_SUPERSEDED } from '@openmake/config';
-import ko from '../../apps/web/messages/ko.json';
 import { CLIENT_TIMING } from '../../apps/web/lib/config';
-import { useChatSocket } from '../../apps/web/lib/use-chat-socket';
 import { useAppStore } from '../../apps/web/lib/store';
+import { mountChatSocket } from './artifact-socket-harness';
 
-class FakeWebSocket {
-  static readonly CONNECTING = 0;
-  static readonly OPEN = 1;
-  static readonly CLOSING = 2;
-  static readonly CLOSED = 3;
-  static all: FakeWebSocket[] = [];
-  readonly CONNECTING = 0;
-  readonly OPEN = 1;
-  readonly CLOSING = 2;
-  readonly CLOSED = 3;
-  readyState = 0;
-  sent: Array<Record<string, unknown>> = [];
-  onopen: (() => void) | null = null;
-  onmessage: ((ev: { data: string }) => void) | null = null;
-  onclose: (() => void) | null = null;
-  onerror: (() => void) | null = null;
-  constructor(readonly url: string) {
-    FakeWebSocket.all.push(this);
-  }
-  send(data: string) {
-    this.sent.push(JSON.parse(data));
-  }
-  close() {
-    if (this.readyState === 3) return;
-    this.readyState = 3;
-    this.onclose?.();
-  }
-  open() {
-    this.readyState = 1;
-    this.onopen?.();
-  }
-}
-
-const STREAM = 'stream-1';
 const ART = { id: 'report', kind: 'html', title: '분기 보고서', lang: 'html' };
 const PARTIAL = '<h1>분기 보고서</h1>\n<p>매출은';
 
 async function mountSocket() {
-  mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
-  const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/' });
-  FakeWebSocket.all = [];
-  Object.assign(globalThis, {
-    window: dom.window, self: dom.window, document: dom.window.document, location: dom.window.location,
-    localStorage: dom.window.localStorage, sessionStorage: dom.window.sessionStorage, WebSocket: FakeWebSocket, IS_REACT_ACT_ENVIRONMENT: true,
-  });
-  useAppStore.getState().clearChat();
-  function Probe() {
-    useChatSocket();
-    return null;
-  }
-  const root: Root = createRoot(document.getElementById('root')!);
-  await act(async () => {
-    root.render(
-      <QueryClientProvider client={new QueryClient()}>
-        <NextIntlClientProvider locale="ko" messages={ko} timeZone="Asia/Seoul"><Probe /></NextIntlClientProvider>
-      </QueryClientProvider>,
-    );
-  });
-  await act(async () => FakeWebSocket.all[0].open());
-  let seq = 0;
-  const latest = () => FakeWebSocket.all[FakeWebSocket.all.length - 1];
+  const base = await mountChatSocket();
   const h = {
-    ws: latest,
-    /** 서버 이벤트 — 스트림 순번을 붙인다(이어받기 커서와 같은 꼴) */
-    send: async (ev: Record<string, unknown>) => {
-      await act(async () => latest().onmessage?.({ data: JSON.stringify({ streamId: STREAM, seq: ++seq, ...ev }) }));
-    },
-    /** 보낸 채팅의 생성 시작(sendChat 의 setStreaming(true)) → 답 토큰 → 아티팩트 시작 · 일부 본문(닫는 태그 전) */
+    ...base,
+    /** 보낸 채팅의 생성 시작 → 답 토큰 → 아티팩트 시작 · 일부 본문(닫는 태그 전) */
     startArtifactTurn: async () => {
-      await act(async () => useAppStore.getState().setStreaming(true));
-      await h.send({ type: 'token', token: '보고서를 만들게요.\n\n' });
-      await h.send({ type: 'artifact_start', artifact: ART });
-      await h.send({ type: 'artifact_chunk', id: ART.id, delta: PARTIAL });
+      await base.beginTurn();
+      await base.send({ type: 'token', token: '보고서를 만들게요.\n\n' });
+      await base.send({ type: 'artifact_start', artifact: ART });
+      await base.send({ type: 'artifact_chunk', id: ART.id, delta: PARTIAL });
       assert.equal(h.artifact().streaming, true, '전제 — 쓰이는 중');
     },
-    artifact: () => useAppStore.getState().artifacts.find((a) => a.id === ART.id)!,
+    artifact: () => base.artifact(ART.id),
     /** 소켓이 끊긴다 → 재연결(백오프) → 새 소켓이 열린다 */
     dropAndReconnect: async () => {
-      await act(async () => latest().close());
-      await act(async () => { mock.timers.tick(CLIENT_TIMING.WS_RECONNECT_MAX_MS); });
-      assert.ok(FakeWebSocket.all.length >= 2, '다시 연결했다');
-      await act(async () => latest().open());
-    },
-    done: async () => {
-      await act(async () => root.unmount());
-      dom.window.close();
-      mock.timers.reset();
+      await base.drop();
+      await base.reconnect();
     },
   };
   return h;

@@ -818,6 +818,8 @@
       "splitView": "Split view",
       "sandbox": "Sandboxed preview",
       "lines": "{count, plural, one {# line} other {# lines}}",
+      "unsaved": "Not saved",
+      "unsavedNotice": "Only what was received is here. This artifact wasn't saved.",
       "switcher": "Artifacts in this conversation",
       "additions": "{count, plural, one {# line added} other {# lines added}}",
       "deletions": "{count, plural, one {# line removed} other {# lines removed}}"

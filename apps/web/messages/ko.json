@@ -818,6 +818,8 @@
       "splitView": "분할 보기",
       "sandbox": "샌드박스 미리보기",
       "lines": "{count}줄",
+      "unsaved": "저장 안 됨",
+      "unsavedNotice": "받은 데까지만 있어요. 저장되지 않은 아티팩트예요.",
       "switcher": "이 대화의 아티팩트",
       "additions": "{count}줄 추가",
       "deletions": "{count}줄 삭제"
