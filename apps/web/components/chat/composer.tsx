@@ -614,6 +614,8 @@ export function Composer() {
   const canSend = !!text.trim() || files.length > 0 || images.length > 0;
   const chipClass = "inline-flex h-8 shrink-0 items-center gap-1 rounded-full px-2.5 text-[13px] font-medium transition pointer-coarse:h-11";
   const roundButtonClass = "grid h-9 w-9 shrink-0 place-items-center rounded-full transition pointer-coarse:h-11 pointer-coarse:w-11";
+  // 보내기 · 중단 · 대기열 — 시안 .x-send 34(sm 부터. 좁은 폭은 종전 36, 터치 44 — pointer-coarse 규칙이 뒤에 와서 이긴다)
+  const sendSizeClass = "sm:h-[34px] sm:w-[34px]";
 
   // 메뉴 안 조절 행 — 켠 토글 아래에 붙는다(추론 강도 / 승인 방식·에이전트 추론·로컬 실행)
   const subRows: Record<string, ReactNode> = {
@@ -694,16 +696,18 @@ export function Composer() {
   };
 
   return (
-    <div className="mx-auto w-full max-w-3xl shrink-0 px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+    // 폭 — 시안 입력창 760(.x-hero-in · .x-dock-in) + 좌우 16. 아래 여백은 sm 부터 시안 18(.x-dock), 좁은 폭은 종전 16
+    <div className="mx-auto w-full max-w-[49.5rem] shrink-0 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:pb-[max(1.125rem,env(safe-area-inset-bottom))]">
       <div
         ref={rootRef}
         data-composer-hero={heroMode || undefined}
         // z-30 — 메뉴가 아래 카드·메시지 위에 뜨도록 쌓임 맥락을 만든다(생성 중 테두리 빛은 이 안의 -z 층)
         className={cn(
           // 그림자 = 떠 있는 입력창(--sh-float, 없으면 테두리 1px + sh-2). 입력 중엔 강조 링 4px, 끌어다 놓을 땐 2px.
+          // 생성 중에는 강조 링 대신 도는 그라데이션 테두리만 보인다(시안 .x-comp.glow — 포커스 링과 겹치면 굵은 파란 빛이 된다).
           // ⚠️ Tailwind 가 소스에서 찾을 수 있게 클래스는 글자 그대로 쓴다(문자열 조립 금지)
-          "relative z-30 rounded-[var(--r-2xl,24px)] bg-surface transition-shadow [box-shadow:var(--sh-float,0_0_0_1px_var(--border),var(--sh-2))]",
-          "has-[textarea:focus]:[box-shadow:var(--sh-float,0_0_0_1px_var(--border),var(--sh-2)),0_0_0_4px_var(--accent-ring)]",
+          "relative z-30 rounded-[var(--r-2xl,24px)] bg-surface transition-shadow [box-shadow:var(--sh-float,0_0_0_1px_var(--border),var(--sh-2))] [[data-theme=dark]_&]:bg-surface-2",
+          !isGenerating && "has-[textarea:focus]:[box-shadow:var(--sh-float,0_0_0_1px_var(--border),var(--sh-2)),0_0_0_4px_var(--accent-ring)]",
           dragging && "[box-shadow:var(--sh-float,0_0_0_1px_var(--border),var(--sh-2)),0_0_0_2px_var(--accent)]!",
         )}
         onDragOver={(e) => {
@@ -722,11 +726,12 @@ export function Composer() {
         }}
       >
         {/* 생성 중에만 테두리를 도는 빛 — 큰 원뿔 그라데이션을 transform 으로만 돌려(합성 단계) 매 프레임 다시 그리지 않는다.
-            덮개(bg-surface)가 1.5px 테두리만 남긴다. reduced-motion 이면 전역 규칙이 회전을 멈춘다. */}
+            덮개(bg-surface)가 1.5px 테두리만 남긴다. reduced-motion 이면 전역 규칙이 회전을 멈춘다.
+            색은 시안 .x-comp.glow — 로고 파랑 → 초록 → 강조색으로 한 바퀴 이어지는 고리(빈 구간 없음), 불투명도 .9 */}
         {isGenerating && (
-          <span aria-hidden className="pointer-events-none absolute -inset-[1.5px] -z-10 overflow-hidden rounded-[calc(var(--r-2xl,24px)+1.5px)]">
-            <span className="absolute left-1/2 top-1/2 aspect-square w-[max(150%,40rem)] -translate-x-1/2 -translate-y-1/2 animate-[spin_4s_linear_infinite] bg-[conic-gradient(transparent_0deg,var(--accent)_60deg,var(--second)_120deg,transparent_180deg)]" />
-            <span className="absolute inset-[1.5px] rounded-[var(--r-2xl,24px)] bg-surface" />
+          <span aria-hidden data-composer-glow className="pointer-events-none absolute -inset-[1.5px] -z-10 overflow-hidden rounded-[calc(var(--r-2xl,24px)+1.5px)] opacity-90">
+            <span className="absolute left-1/2 top-1/2 aspect-square w-[max(150%,40rem)] -translate-x-1/2 -translate-y-1/2 animate-[spin_4s_linear_infinite] bg-[conic-gradient(var(--mk-blue-a),var(--mk-green-a),var(--accent),var(--mk-blue-a))]" />
+            <span className="absolute inset-[1.5px] rounded-[var(--r-2xl,24px)] bg-surface [[data-theme=dark]_&]:bg-surface-2" />
           </span>
         )}
         {dragging && (
@@ -984,9 +989,12 @@ export function Composer() {
           }}
           rows={1}
           placeholder={t("placeholder")}
+          // sm 부터 시안 .x-comp .ta — 15.5/1.6, 글자 위 16(입력창 14 + 2) · 아래 10 · 좌 18 · 우 14. 빈 화면은 시안 최소 높이(14 + 52).
+          // 좁은 폭은 종전 그대로(모바일 시안 값은 따로다. 767px 이하는 전역 규칙이 16px 로 둔다)
           className={cn(
             "block w-full resize-none bg-transparent px-[1.125rem] pt-3.5 text-[15px] leading-relaxed text-fg outline-none placeholder:text-muted",
-            heroMode && "min-h-[3.25rem]",
+            "sm:pb-2.5 sm:pl-[18px] sm:pr-3.5 sm:pt-4 sm:text-[15.5px] sm:leading-[1.6]",
+            heroMode && "min-h-[3.25rem] sm:min-h-[4.125rem]",
           )}
         />
 
@@ -994,7 +1002,8 @@ export function Composer() {
             좁은 폭(<sm)에서는 한 줄을 지킨다 — 시안 v2 모바일 컴포저처럼 '모드'는 아이콘만, 켠 모드 칩은 아이콘+× 만,
             모델 칩은 숨긴다. 그래도 넘치는 칩은 칩 영역만 가로로 밀린다(+·모드·전송은 늘 보인다). 줄바꿈은 sm 부터(종전 그대로).
             (iOS 신고 2026-12-12: 기본으로 켜진 Thinking 칩이 둘째 줄로 접혀 입력창이 한 줄만큼 두꺼웠다) */}
-        <div className="flex items-end gap-1.5 px-2.5 pb-2.5 pt-1.5">
+        {/* sm 부터 시안 .x-comp-row — 입력창 안쪽 여백(좌 18 · 우 14 · 아래 10)에 맞추고, 위 여백은 글자 칸의 아래 10 이 맡는다 */}
+        <div className="flex items-end gap-1.5 px-2.5 pb-2.5 pt-1.5 sm:pl-[18px] sm:pr-3.5 sm:pt-0">
           <div className="flex min-w-0 flex-1 items-center gap-1 sm:flex-wrap">
             {/* 파일 첨부 */}
             <input
@@ -1144,7 +1153,7 @@ export function Composer() {
                 좁은 폭(<sm)에서는 숨긴다 — 시안 v2 모바일 컴포저에 모델 칩이 없다(아래 줄을 한 줄로 지키는 몫). */}
             {isGuest ? (
               <span
-                className="hidden h-8 max-w-[13rem] items-center gap-1.5 rounded-full px-2.5 text-xs font-medium text-muted sm:inline-flex"
+                className="hidden h-8 max-w-[13rem] items-center gap-1.5 rounded-full px-2.5 text-[13px] font-medium text-muted sm:inline-flex"
                 title={tSettings("guestModelNotice")}
                 aria-label={t("modelLabel")}
               >
@@ -1162,13 +1171,14 @@ export function Composer() {
                 }}
                 title={modelTitle}
                 aria-label={t("modelChipLabel", { model: modelName })}
-                className="hidden h-8 max-w-[13rem] items-center gap-1.5 rounded-full px-2.5 text-xs font-medium text-fg-2 transition hover:bg-surface-2 hover:text-fg sm:inline-flex pointer-coarse:h-11"
+                // 시안 .x-cb.model — 13px · 점 7 · 사이 7
+                className="hidden h-8 max-w-[13rem] items-center gap-[7px] rounded-full px-2.5 text-[13px] font-medium text-fg-2 transition hover:bg-surface-2 hover:text-fg sm:inline-flex pointer-coarse:h-11"
               >
                 {/* 저장한 기본 모델을 못 써(키 꺼짐 등) 자동으로 답하는 중 — 서버 판정 사유를 경고로 보인다 */}
                 {modelFallback ? (
                   <AlertTriangle className="h-3 w-3 shrink-0 text-warn" aria-hidden />
                 ) : (
-                  <span aria-hidden className={cn("h-1.5 w-1.5 shrink-0 rounded-full", isAutoModel ? "bg-m-auto" : "bg-m-default")} />
+                  <span aria-hidden className={cn("h-[7px] w-[7px] shrink-0 rounded-full", isAutoModel ? "bg-m-auto" : "bg-m-default")} />
                 )}
                 <span className="truncate">{modelName}</span>
                 <ChevronDown className="h-3 w-3 shrink-0 text-muted" aria-hidden />
@@ -1182,7 +1192,7 @@ export function Composer() {
                 disabled={queueFull}
                 title={queueFull ? t("followupQueue.full", { max: FOLLOWUP_QUEUE_MAX }) : t("followupQueue.add")}
                 aria-label={t("followupQueue.add")}
-                className={cn(roundButtonClass, "bg-accent-soft text-accent hover:bg-accent hover:text-accent-fg disabled:opacity-40")}
+                className={cn(roundButtonClass, sendSizeClass, "bg-accent-soft text-accent hover:bg-accent hover:text-accent-fg disabled:opacity-40")}
               >
                 <ListPlus className="h-4 w-4" />
               </button>
@@ -1192,7 +1202,7 @@ export function Composer() {
                 type="button"
                 onClick={abort}
                 aria-label={t("stop")}
-                className={cn(roundButtonClass, "bg-fg text-surface hover:opacity-85")}
+                className={cn(roundButtonClass, sendSizeClass, "bg-fg text-surface hover:opacity-85")}
               >
                 <Square className="h-3.5 w-3.5 fill-current" />
               </button>
@@ -1204,6 +1214,7 @@ export function Composer() {
                 aria-label={t("send")}
                 className={cn(
                   roundButtonClass,
+                  sendSizeClass,
                   "bg-accent text-accent-fg [box-shadow:var(--hl-top,none)] hover:bg-accent-hover disabled:bg-surface-3 disabled:text-muted disabled:[box-shadow:none]",
                 )}
               >
@@ -1219,9 +1230,9 @@ export function Composer() {
           {tSettings("guestModelNotice")}
         </p>
       )}
-      {/* 안내 문구 — 대화 중에만(빈 화면의 가운데 입력창 아래에는 빠른 시작 카드가 온다) */}
+      {/* 안내 문구 — 대화 중에만(빈 화면의 가운데 입력창 아래에는 빠른 시작 카드가 온다). 크기는 시안 .x-disc 12/1.45 */}
       {!heroMode && (
-        <p className="mt-2 text-center text-[11px] text-muted">
+        <p className="mt-2 text-center text-xs leading-[1.45] text-muted">
           {t("disclaimer")}
         </p>
       )}

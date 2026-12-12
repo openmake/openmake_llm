@@ -192,7 +192,7 @@ function CodeBlock({ node, children }: PreProps) {
       .catch(() => {});
   };
   return (
-    <div data-code-block="" className="my-3 overflow-hidden rounded-lg border border-border bg-surface-2">
+    <div data-code-block="" className="my-3 overflow-hidden rounded-lg border border-border bg-code-block">
       <div className="flex h-9 items-center gap-2 border-b border-border pl-3.5 pr-1.5 text-xs text-muted">
         <span className="min-w-0 truncate font-mono">{lang ?? t("plain")}</span>
         <span className="ml-auto flex shrink-0 items-center gap-0.5">
@@ -208,8 +208,8 @@ function CodeBlock({ node, children }: PreProps) {
       </div>
       <pre
         className={cn(
-          // 언어 없는 펜스는 code override 가 인라인 코드 모양을 입히므로 pre 안에서는 걷어 낸다
-          "m-0 p-3.5 font-mono text-[13px] leading-[1.65] text-fg [&>code]:rounded-none [&>code]:bg-transparent [&>code]:p-0 [&>code]:text-[1em]",
+          // 언어 없는 펜스는 code override 가 인라인 코드 모양을 입히므로 pre 안에서는 걷어 낸다. 여백 12/14 — 시안 .x-code pre
+          "m-0 px-3.5 py-3 font-mono text-[13px] leading-[1.65] text-fg [&>code]:rounded-none [&>code]:bg-transparent [&>code]:p-0 [&>code]:text-[1em]",
           wrap ? "whitespace-pre-wrap break-words" : "overflow-x-auto",
         )}
       >

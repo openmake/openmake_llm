@@ -263,7 +263,8 @@ export function CompareView() {
         />
       </div>
 
-      <div className="shrink-0 border-t border-border bg-app px-4 py-3">
+      {/* data-toast-clearance — 화면 아래 붙은 입력 막대라 토스트가 그 위에 뜬다(components/toast-host.tsx) */}
+      <div data-toast-clearance className="shrink-0 border-t border-border bg-app px-4 py-3">
         <div className="mx-auto w-full max-w-3xl rounded-2xl border border-border bg-surface shadow-2">
           <textarea
             ref={taRef}
