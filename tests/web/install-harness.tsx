@@ -98,7 +98,11 @@ export function fastPolling(limit: number): () => void {
 export async function mount(
   ui: ReactNode,
   routes: Routes = {},
-  { locale = 'ko', messages = ko as object, url = 'http://localhost/' }: { locale?: string; messages?: object; url?: string } = {},
+  { locale = 'ko', messages = ko as object, url = 'http://localhost/', beforeRender }: {
+    locale?: string; messages?: object; url?: string;
+    /** 첫 그리기 전에 창을 손본다(예: matchMedia — 화면 폭에 따라 다르게 그리는 요소) */
+    beforeRender?: (window: JSDOM['window']) => void;
+  } = {},
 ): Promise<View> {
   let left = 0;
   const virtualConsole = new VirtualConsole();
@@ -142,6 +146,7 @@ export async function mount(
   const byText = <T extends HTMLElement = HTMLButtonElement>(selector: string, text: string) =>
     [...doc.querySelectorAll<T>(selector)].find((el) => el.textContent?.trim() === text);
 
+  beforeRender?.(dom.window);
   await act(async () => { root.render(wrap(ui)); });
   await settle();
   return {

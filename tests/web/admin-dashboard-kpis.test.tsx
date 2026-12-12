@@ -141,3 +141,40 @@ test('하루치만 와도 막대 하나가 폭을 채우지 않는다 — 14칸 
   } finally { await v.cleanup(); }
 });
 
+test('좁은 폭(sm 아래)에선 최근 가입 표에서 가입일 · 마지막 로그인 열을 뺀다 — 넓은 폭은 여섯 열 그대로', async () => {
+  const routes: Routes = {
+    ...base,
+    'GET /api/metrics/slo': () => ok({ evaluations: [] }),
+    'GET /api/metrics/analytics/daily-conversations': () => ok({ daily: [] }),
+    'GET /api/metrics/analytics/model-usage': () => ok({ models: [] }),
+  };
+  const headers = (v: Awaited<ReturnType<typeof mount>>) => [...v.window.document.querySelectorAll('table th')].map((th) => th.textContent?.trim());
+  for (const narrow of [true, false]) {
+    const queries: string[] = [];
+    const v = await mount(<Providers><AdminPage /></Providers>, routes, {
+      beforeRender: (w) => {
+        (w as unknown as { matchMedia: (q: string) => unknown }).matchMedia = (q: string) => {
+          queries.push(q);
+          return { matches: narrow && q === '(max-width: 639.98px)', media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} };
+        };
+      },
+    });
+    try {
+      await v.until(() => v.text().includes('root@example.test'), '최근 가입 표');
+      assert.ok(queries.includes('(max-width: 639.98px)'), 'sm 경계(640) 아래를 묻는다');
+      const th = headers(v);
+      assert.ok(th.includes(a.col.email) && th.includes(a.col.role) && th.includes(a.col.status), `사용자 · 역할 · 상태는 늘: ${th.join('|')}`);
+      assert.equal(th.includes(a.col.joinedAt), !narrow, `가입일 열 ${narrow ? '없음' : '있음'}`);
+      assert.equal(th.includes(a.col.lastLogin), !narrow, `마지막 로그인 열 ${narrow ? '없음' : '있음'}`);
+      assert.equal(v.window.document.querySelectorAll(`table button[aria-label="${a.col.edit}"]`).length, 2, '행 동작(편집 · 삭제)은 좁은 폭에도 그대로');
+      // 좁은 폭의 이메일 열은 1.5 몫(1.5 / 4.5 = 33.3%) — 표 최소 폭 270 이 320 카드 안쪽(286)에 든다
+      const widths = [...v.window.document.querySelectorAll<HTMLElement>('table colgroup col, table th')].map((el) => el.style.width).filter(Boolean);
+      assert.ok(widths.length > 0, '열 폭 스타일');
+      const pct = parseFloat(widths[0]);
+      const want = narrow ? (1.5 / 4.5) * 100 : (1 / 6) * 100;
+      assert.ok(Math.abs(pct - want) < 0.01, `이메일 열 폭 ${widths.join(',')} — 기대 ${want.toFixed(2)}%`);
+      assert.deepEqual(v.intlErrors, []);
+    } finally { await v.cleanup(); }
+  }
+});
+
