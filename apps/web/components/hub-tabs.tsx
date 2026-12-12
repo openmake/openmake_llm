@@ -25,7 +25,7 @@ function useHubTabs(hub: HubId, base: readonly RouteLink[]): RouteLink[] {
   return ordered.sort((a, b) => a.order - b.order).map(({ href, label }) => ({ href, label }));
 }
 
-/** 히스토리 허브 — 대화 히스토리 (+ add-on 탭: 딥 리서치) */
+/** 히스토리 허브 — 대화 기록 (+ add-on 탭: 딥 리서치) */
 export function HistoryTabs() {
   const t = useTranslations("pageTabs");
   const tabs = useHubTabs("history", [{ href: "/history", label: t("history") }]);

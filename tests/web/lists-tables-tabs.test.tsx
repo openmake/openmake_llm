@@ -235,3 +235,20 @@ test('AG4 에이전트 — 넓은 폭에서 "실행 기록 N개" 는 단계 줄 
     assert.ok(![...last.querySelectorAll('div')].some((d) => cls(d).includes('sm:pr-24')));
   } finally { await v.cleanup(); }
 });
+
+// ── 사용자 결정(2026-12-12): "대화 히스토리" → "대화 기록" ──
+
+test('H2 기록 — 쪽 제목 · 허브 탭은 사이드바 이름과 같은 "대화 기록"(시안 v2), 한국어 화면에 "히스토리" 가 남지 않는다', () => {
+  assert.equal(ko.history.title, '대화 기록');
+  assert.equal(ko.history.title, ko.sidebarRail.history, '쪽 제목 = 사이드바 이름');
+  assert.equal(ko.pageTabs.history, ko.sidebarRail.history, '허브 탭 = 사이드바 이름');
+  assert.equal(ko.research.pageTitle, '딥 리서치 기록', '딥 리서치 쪽 제목도 "기록"');
+  const left: string[] = [];
+  (function walk(o: Record<string, unknown>, at: string) {
+    for (const [k, v] of Object.entries(o)) {
+      if (typeof v === 'string') { if (v.includes('히스토리')) left.push(`${at}${k}`); }
+      else if (v && typeof v === 'object') walk(v as Record<string, unknown>, `${at}${k}.`);
+    }
+  })(ko as Record<string, unknown>, '');
+  assert.deepEqual(left, [], '한국어 문구에 "히스토리" 가 남은 키');
+});

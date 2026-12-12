@@ -823,7 +823,7 @@
     }
   },
   "history": {
-    "title": "대화 히스토리",
+    "title": "대화 기록",
     "description": "이전 대화를 검색하고 이어서 진행할 수 있어요",
     "searchPlaceholder": "대화 제목 검색...",
     "deleteAllButton": "전체 삭제",
@@ -1429,7 +1429,7 @@
     "itemUnavailable": "이 에이전트를 열 수 없습니다."
   },
   "research": {
-    "pageTitle": "딥 리서치 히스토리",
+    "pageTitle": "딥 리서치 기록",
     "pageDescription": "지난 리서치 결과를 조회합니다. 실행은 채팅의 딥 리서치 모드에서 진행됩니다.",
     "runBanner": "딥 리서치는 채팅 입력창의 <mode>딥 리서치</mode> 모드로 실행하세요. 이 페이지에서는 지난 리서치 결과를 조회합니다.",
     "goToChat": "채팅으로 이동",
@@ -2606,7 +2606,7 @@
     "myServers": "내 서버",
     "docs": "문서",
     "dashboard": "대시보드",
-    "history": "대화 히스토리",
+    "history": "대화 기록",
     "research": "딥 리서치",
     "desktopApp": "데스크톱 앱"
   },
