@@ -34,7 +34,7 @@
 import { licenseBlockReason } from './model-profiles';
 import { createLogger } from '../utils/logger';
 import { MODEL_PROBE } from './model-defaults';
-import { fetchGatewayModelInfo, selectLocalEntriesFromModelInfo } from './local-models-discovery';
+import { fetchGatewayModelInfo, fetchVllmContextLength, selectLocalEntriesFromModelInfo } from './local-models-discovery';
 import { resolveLocalModelId } from './local-model-alias';
 import { GATEWAY_NO_RETRY_HEADERS } from '../llm/gateway-headers';
 
@@ -217,20 +217,7 @@ function probeHeaders(apiKey: string | undefined): Record<string, string> {
  * 판정 불가(네트워크 오류·타임아웃·5xx)는 `undefined` — 호출부가 프리셋/기본값을 유지한다
  * (일시 오류로 능력을 잘못 낮추지 않는다).
  */
-/**
- * 컨텍스트 길이 실측 — 불가능한 max_tokens 를 요청해 백엔드가 돌려주는 상한을 읽는다.
- *
- * 근거(라이브 실측 2026-08-23, LiteLLM 경유):
- *   400 "max_tokens=99999999 cannot be greater than max_model_len=max_total_tokens=262144"
- * 즉 오류 메시지에 모델의 실제 컨텍스트가 들어온다. 게이트웨이 `/v1/models`·`/model/info`
- * 는 커스텀 배포에 대해 이 값을 노출하지 않아(둘 다 null 확인) 이 방법을 쓴다.
- *
- * 목적: `LLM_POOL_DEFAULT_CTX` 기본값 262144 가 모델과 무관하게 고정돼 있어, 컨텍스트가
- * 더 짧은 모델로 교체하면 안전망 임계에 영영 못 닿아 그대로 전송 → upstream 400 이 되고,
- * 더 긴 모델이면 불필요하게 잘라내던 문제를 없앤다.
- *
- * 판정 불가(패턴 불일치·네트워크 오류 등)는 undefined — 호출부가 기존 값을 유지한다.
- */
+/** DGX는 모델 메타데이터에서 한도를 읽고, 메타데이터가 없으면 기존 호환 프로브를 사용한다. */
 async function probeContextLength(
     baseUrl: string,
     apiKey: string | undefined,
@@ -240,6 +227,11 @@ async function probeContextLength(
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
+        const { LLM_TOKENIZE_URL, LLM_TOKENIZE_API_KEY } = process.env;
+        if (LLM_TOKENIZE_URL) {
+            const limit = await fetchVllmContextLength(LLM_TOKENIZE_URL, LLM_TOKENIZE_API_KEY ?? apiKey, modelId, controller.signal);
+            if (limit !== undefined) return limit;
+        }
         const res = await fetch(baseUrl.replace(/\/$/, '') + '/v1/chat/completions', {
             method: 'POST',
             headers: probeHeaders(apiKey),

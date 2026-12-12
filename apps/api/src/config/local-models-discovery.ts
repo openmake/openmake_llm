@@ -112,3 +112,25 @@ export async function fetchGatewayModelInfo(
         clearTimeout(timer);
     }
 }
+
+/** 토큰화에 쓰는 vLLM의 모델 목록에서 같은 모델이 보고하는 실제 문맥 한도를 읽는다. */
+export async function fetchVllmContextLength(
+    tokenizeUrl: string,
+    apiKey: string | undefined,
+    modelId: string,
+    signal: AbortSignal,
+): Promise<number | undefined> {
+    try {
+        const url = new URL('/v1/models', tokenizeUrl);
+        const res = await fetch(url, {
+            headers: apiKey ? { Authorization: 'Bearer ' + apiKey } : {},
+            signal,
+        });
+        if (!res.ok) return undefined;
+        const body = await res.json() as { data?: Array<{ id: string; max_model_len?: number }> };
+        const limit = body.data?.find(model => model.id === modelId)?.max_model_len;
+        return typeof limit === 'number' && Number.isSafeInteger(limit) && limit > 0 ? limit : undefined;
+    } catch {
+        return undefined;
+    }
+}
