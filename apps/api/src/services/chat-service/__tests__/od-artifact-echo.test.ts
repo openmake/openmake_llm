@@ -84,6 +84,23 @@ describe('appendDeterministicBlocks — odArtifact 첨부', () => {
         expect(out.match(/<artifact\b/g)!.length).toBe(1);
     });
 
+    it('코드 블록 안 html 태그 예시는 낸 아티팩트가 아니다 — 덱을 첨부한다(2026-12-12)', () => {
+        const example = '태그는 이렇게 써요.\n\n```html\n<artifact id="ex" kind="html" title="예">\n<p>예</p>\n</artifact>\n```\n\n인라인 `<artifact kind="html">` 도 예시예요.';
+        const { out, streamed } = run(example, CAP);
+        expect(out).toContain('<artifact id="deck-abc" kind="html" title="사내 AI 도입 제안">');
+        expect(streamed).toContain('<artifact id="deck-abc"');
+    });
+
+    it('잘려 닫히지 않은 html 아티팩트도 낸 것으로 친다 — 종전처럼 첨부하지 않는다', () => {
+        const { out } = run('만들게요.\n\n<artifact id="x" kind="html" title="t">\n<html><body>받던', CAP);
+        expect(out).not.toContain('deck-abc');
+    });
+
+    it('닫히지 않은 펜스 안의 html 아티팩트는 저장 후처리가 꺼내니 낸 것으로 친다 — 중복 첨부하지 않는다', () => {
+        const { out } = run('코드:\n```html\n<artifact id="x" kind="html" title="t">\n<html></html>\n</artifact>', CAP);
+        expect(out).not.toContain('deck-abc');
+    });
+
     it('캡처가 없으면 아무것도 첨부하지 않는다', () => {
         const { out } = run('일반 답변입니다.', null);
         expect(out).toBe('일반 답변입니다.');

@@ -82,6 +82,15 @@ describe('ArtifactStreamParser (incremental)', () => {
         expect(events).toContain('C:tail');
     });
 
+    it('닫는 태그가 `<` 바로 뒤에서 잘려도 닫힌다(2026-12-12 — 전엔 `<` 를 본문으로 내보내 닫는 태그를 놓쳤다)', () => {
+        const { callbacks, events } = makeCollector();
+        const parser = new ArtifactStreamParser(callbacks);
+        parser.feed('<artifact id="b" kind="code" title="B">aaa<');
+        parser.feed('/artifact>tail');
+        parser.flush();
+        expect(events).toEqual(['START:b|code|B|', 'CHUNK:b|aaa', 'END:b', 'C:tail']);
+    });
+
     it('한국어 title attribute 정상 파싱', () => {
         const { callbacks, events } = makeCollector();
         const parser = new ArtifactStreamParser(callbacks);
@@ -267,9 +276,9 @@ describe('stripArtifactMarkup (끊긴 답 저장 — 2026-12-12)', () => {
         expect(stripArtifactMarkup(raw).content).toBe(extractAndStripArtifacts(raw).cleanedContent.replace('[[artifact:q3-report]]', ''));
     });
 
-    it('코드 펜스 안 태그 예시도 스트리밍 파서와 같이 빠진다 — 저장 글은 화면에 나간 글(token)과 같다', () => {
-        // 스트리밍 파서는 펜스를 보지 않아 예시도 아티팩트로 나눠 보냈고(화면엔 카드), 정상 종료도 아티팩트로 꺼낸다.
-        // 오류 저장만 펜스를 보면 사용자가 받은 글에 없던 예시가 저장 글에 생긴다 — 그래서 같은 판정을 둔다(2026-12-12 판단).
+    it('코드 펜스 안 태그 예시는 스트리밍 파서 · 정상 종료와 같이 글로 남는다 — 저장 글은 화면에 나간 글(token)과 같다', () => {
+        // 스트리밍 파서도 코드 안의 태그는 예시 글로 흘린다(2026-12-12 — 그 전엔 펜스를 보지 않아 카드로 나눴다).
+        // 오류 저장 · 정상 종료 · 화면이 같은 판정이라 셋이 같은 글이다.
         const raw = '태그는 이렇게 써요.\n```xml\n<artifact id="demo" kind="html">\n<p>예</p>\n</artifact>\n```\n끝.';
         let streamed = '';
         const parser = new ArtifactStreamParser({
@@ -280,7 +289,7 @@ describe('stripArtifactMarkup (끊긴 답 저장 — 2026-12-12)', () => {
         });
         for (let i = 0; i < raw.length; i += 3) parser.feed(raw.slice(i, i + 3)); // 오류로 끝나 flush 는 없다
         expect(stripArtifactMarkup(raw).content).toBe(streamed);
-        expect(streamed).toBe('태그는 이렇게 써요.\n```xml\n\n```\n끝.');
-        expect(extractAndStripArtifacts(raw).cleanedContent).toBe('태그는 이렇게 써요.\n```xml\n[[artifact:demo]]\n```\n끝.');
+        expect(streamed).toBe(raw);
+        expect(extractAndStripArtifacts(raw)).toEqual({ cleanedContent: raw, artifacts: [] });
     });
 });
