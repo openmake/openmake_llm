@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
+import { Plus, Search } from "lucide-react";
 import { Button } from "@astryxdesign/core/Button";
 import { HStack } from "@astryxdesign/core/HStack";
 import { Selector } from "@astryxdesign/core/Selector";
@@ -74,7 +75,10 @@ export function ExtensionsWorkspace({
         <PageHeader
           title={t("title")}
           description={t("description")}
-          actions={user && <Button variant="primary" label={installText("installButton")} onClick={() => setInstall({})} />}
+          actions={user && (
+            // 시안 v2 확장 .x-ph1 .r — "+ 주소로 설치"
+            <Button variant="primary" label={installText("installButton")} icon={<Plus className="h-4 w-4" aria-hidden="true" />} onClick={() => setInstall({})} />
+          )}
         />
         {!authResolved ? <p role="status" className="text-sm text-muted">{t("loading")}</p> : !user ? (
           <Link className="text-sm text-accent underline" href={loginHref(extensionWorkspacePath({ view, type, source, item, edit }))}>
@@ -82,8 +86,10 @@ export function ExtensionsWorkspace({
           </Link>
         ) : (
           <VStack gap={5}>
-            <nav aria-label={t("title")}>
-              <TabList value={view} onChange={() => {}} hasDivider>
+            {/* 시안 v2 .x-tabs — 칸 높이를 Astryx 가장 큰 크기(36, 시안 40)로, 글자 굵기는 고른 칸도 500(색만 바뀐다).
+                굵기는 Astryx 탭이 쓰는 변수를 이 줄 안에서만 바꾼다 */}
+            <nav aria-label={t("title")} data-extension-tabs="" className="[--font-weight-normal:500] [--font-weight-semibold:500]">
+              <TabList value={view} onChange={() => {}} hasDivider size="lg">
                 {VIEWS.map((tab) => <Tab key={tab} value={tab} label={t(tab)} as={Link} href={extensionWorkspacePath({ view: tab })} />)}
               </TabList>
             </nav>
@@ -97,7 +103,10 @@ export function ExtensionsWorkspace({
                   value={search}
                   onChange={setSearch}
                   hasClear
-                  containerClassName="w-full sm:w-72"
+                  // 시안 v2 확장 검색(.x-input — 돋보기 · 높이 36 · 폭 320)
+                  startIcon={<Search className="h-4 w-4" aria-hidden="true" />}
+                  size="lg"
+                  containerClassName="w-full sm:w-80"
                 />
                 <Selector
                   label={t(view === "installed" ? "type" : "source")}

@@ -4,9 +4,9 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
-import { Clock, Search, MessageSquare, Trash2, Bot, Users, FolderInput, Folder, Hash, X } from "lucide-react";
+import { Clock, Search, MessageSquare, Trash2, Bot, Users, FolderInput, FolderPlus, Folder, Hash, X } from "lucide-react";
 import type { ApiSuccess, ConversationFolder } from "@openmake/shared-types";
-import { PageFrame, PageHeader, StatusBadge, StatusDot, type StatusTone } from "@/components/ui/primitives";
+import { Button, PageFrame, PageHeader, StatusBadge, StatusDot, type StatusTone } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
 import { HistoryTabs } from "@/components/hub-tabs";
 import { ApiClient } from "@/lib/api-client";
@@ -224,6 +224,7 @@ export default function HistoryPage() {
   const [viewAll, setViewAll] = useState(false);
   // 폴더·태그(157) — 로그인 사용자 본인 목록에서만(전체 보기·게스트 제외)
   const canOrganize = !!auth.currentUser && !viewAll;
+  const [folderCreating, setFolderCreating] = useState(false);
   const [folders, setFolders] = useState<ConversationFolder[]>([]);
   const [filter, setFilter] = useState<HistoryFilter>({});
   const [allTags, setAllTags] = useState<string[]>([]);
@@ -430,6 +431,18 @@ export default function HistoryPage() {
         <PageHeader
           title={t("title")}
           description={t("description")}
+          actions={canOrganize && (
+            // 시안 v2 기록 .x-ph1 .r "새 폴더"(secondary) — 레일이 옆 열인 md 이상. 좁은 폭은 레일 머리의 + 단추만(시안 모바일과 같다)
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setFolderCreating(true)}
+              className="hidden gap-1.5 text-sm md:inline-flex pointer-coarse:h-11"
+            >
+              <FolderPlus className="h-4 w-4" aria-hidden="true" />
+              {t("folders.create")}
+            </Button>
+          )}
         />
         <HistoryTabs />
 
@@ -526,6 +539,8 @@ export default function HistoryPage() {
               onCreate={createFolder}
               onRename={renameFolder}
               onDelete={removeFolder}
+              creating={folderCreating}
+              onCreatingChange={setFolderCreating}
             />
           </aside>
         )}
@@ -604,7 +619,7 @@ export default function HistoryPage() {
                           {viewAll && s.ownerId && s.ownerId !== String(myUserId ?? "") && (
                             <StatusBadge tone="accent" label={t("ownerBadge", { id: s.ownerId })} />
                           )}
-                          <span className="hidden w-[72px] text-right font-mono tabular-nums sm:inline">{s.time}</span>
+                          <span className="hidden w-[72px] text-right tabular-nums sm:inline">{s.time}</span>
                           {s.kind === "chat" && canOrganize && (
                             <button
                               type="button"
