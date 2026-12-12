@@ -36,7 +36,7 @@ export function ChatStage() {
         </ChatScrollArea>
       )}
       <ActiveContext key="context" />
-      {/* 좁은 화면에서 토스트가 아래 붙은 입력창을 비켜 그 위에 뜨게 하는 표시(components/toast-host.tsx) — 상자 없는
+      {/* 토스트가 아래 붙은 입력창을 비켜 그 위에 뜨게 하는 표시(components/toast-host.tsx, 화면 폭과 상관없이) — 상자 없는
           감싸개(contents)라 입력창은 그대로 이 무대의 flex 자식으로 배치된다. key 는 감싸개에 — 두 상태에서 같은 자리다 */}
       <div key="composer" data-toast-clearance className="contents">
         <Composer />
