@@ -27,12 +27,14 @@ jest.mock('./goal-judge', () => ({
 }));
 jest.mock('./deliverable-verify', () => ({ verifyCodeArtifacts: jest.fn(async () => ({ ok: true, status: 'passed', report: '' })) }));
 jest.mock('./workspace-test-verify', () => ({ verifyWorkspaceTests: jest.fn(async (_r: unknown, _t: string, _u: unknown, n: number) => ({ ran: false, ok: true, status: 'not_run' as const, report: '', stepNumber: n })) }));
-jest.mock('./role-client', () => ({ judgeClientFor: jest.fn(async () => ({})) }));
+// 판정 클라이언트 — 기본은 내부 모델(대체 없음). V1 시험이 외부 모델 + 내부 대체를 넣는다.
+jest.mock('./role-client', () => ({ judgeClientFor: jest.fn(async () => ({})), judgeClientsFor: jest.fn(async () => ({ client: {}, label: 'local-llm:judge' })) }));
 jest.mock('./task-steps', () => ({
     persistArtifactSteps: jest.fn(async (_t: string, _a: unknown[], n: number) => n + 1),
     persistJudgeStep: jest.fn(async (_t: string, n: number) => n + 1),
     persistVerifySkippedStep: jest.fn(async (_t: string, n: number) => n + 1),
     verifySkippedMessage: jest.fn((gates: readonly string[]) => `skipped: ${gates.join(',')}`),
+    verifyExhaustedMessage: jest.fn((gates: readonly string[]) => `검증 실패: ${gates.join(',')}`),
 }));
 jest.mock('./code-diff', () => ({ maybePersistCodeDiff: jest.fn(async (_r: unknown, _c: unknown, _t: string, n: number) => n) }));
 // 사용자가 거절한 승인 조회 — DB 대신 테스트가 행을 정한다(기본 0건).
@@ -52,7 +54,7 @@ import type { TaskRuntime } from '../task-sandbox/runtime';
 import type { TaskSandboxConfig } from '../../config/task-sandbox';
 import type { ChatMessage } from '../../llm/types';
 import { VERIFY_EVIDENCE } from '../../config/agent-task-tools';
-import { judgeClientFor } from './role-client';
+import { judgeClientsFor } from './role-client';
 
 const judgeMock = judgeGoal as jest.MockedFunction<typeof judgeGoal>;
 const judgeStepMock = persistJudgeStep as jest.MockedFunction<typeof persistJudgeStep>;
@@ -76,7 +78,7 @@ function input(over: Partial<FinalizeInput> = {}): FinalizeInput {
         usedTools: new Set<string>(['bash']),
         turn: 1,
         stepNumber: 5,
-        verifyRetries: 0,
+        verifyRetries: { deliverable: 0, workspace_tests: 0 },
         signal: new AbortController().signal,
         update: async (u) => { updates.push(u as Record<string, unknown>); },
         emitStep: () => { /* noop */ },
@@ -161,7 +163,7 @@ describe('finalizeTask — 완료 관문 단일화(091)', () => {
     });
 
     it.each([true, false])('판정 모델 해석 실패는 자기신고 여부에 맞는 기존 결과를 보존한다: %s', async (incomplete) => {
-        jest.mocked(judgeClientFor).mockRejectedValueOnce(new Error('judge role unavailable'));
+        jest.mocked(judgeClientsFor).mockRejectedValueOnce(new Error('judge role unavailable'));
         const i = input({ rawContent: `${incomplete ? AGENT_TASK_INCOMPLETE_MARKER : ''}작업 결과`, toolEvidence: '- bash: execution result' });
         expect((await finalizeTask(i)).kind).toBe(incomplete ? 'goal_incomplete' : 'completed');
         expect(lastUpdate(i)).toMatchObject({ status: incomplete ? 'failed' : 'completed', result: '작업 결과', judgeVerdict: 'unknown' });
@@ -341,20 +343,22 @@ describe('finalizeTask — 완료 관문 단일화(091)', () => {
         expect(us).toHaveLength(0); // 상태 전이 없음 — 루프가 계속된다
     });
 
-    it('verify 재시도 상한을 넘으면 검증을 다시 돌리지 않고 끝낸다(무한루프 방지) — 못 고친 검증 실패라 failed', async () => {
+    // 하네스 A1 — 계약 변경: 수정 요청 한도에 닿아도 검사는 돌리고(종전: 건너뜀), 그 결과가 실패면 더 되돌려 보내지 않고 failed.
+    it('수정 요청 한도에 닿으면 검사는 다시 돌리되 더 되돌려 보내지 않는다(무한루프 방지) — 실패면 failed', async () => {
         verifyMock.mockResolvedValue({ ok: false, status: 'failed', report: 'SyntaxError' });
-        const i = input({ rawContent: WITH_ARTIFACT, verifyRetries: 1 });
+        const i = input({ rawContent: WITH_ARTIFACT, verifyRetries: { deliverable: 1, workspace_tests: 0 } });
 
         const out = await finalizeTask(i);
 
-        expect(verifyMock).not.toHaveBeenCalled();
+        expect(verifyMock).toHaveBeenCalledTimes(1);
         expect(out.kind).toBe('goal_incomplete');
         expect(lastUpdate(i)).toMatchObject({ status: 'failed', error: 'verification_failed' });
     });
 
-    it('검증을 건너뛴 종료는 그 사실을 스텝으로 남기고 WS 로도 알린다 (조용한 통과 금지)', async () => {
+    it('수정 한도에 닿은 검증 실패는 그 사실을 스텝으로 남기고 WS 로도 알린다 (조용한 통과 금지)', async () => {
+        verifyMock.mockResolvedValue({ ok: false, status: 'failed', report: 'SyntaxError' });
         const emitted: string[] = [];
-        const i = input({ rawContent: WITH_ARTIFACT, verifyRetries: 1, emitStep: (t) => { emitted.push(t); } });
+        const i = input({ rawContent: WITH_ARTIFACT, verifyRetries: { deliverable: 1, workspace_tests: 0 }, emitStep: (t) => { emitted.push(t); } });
 
         const out = await finalizeTask(i);
 
@@ -362,6 +366,16 @@ describe('finalizeTask — 완료 관문 단일화(091)', () => {
         expect(skippedStepMock).toHaveBeenCalledTimes(1);
         expect(skippedStepMock.mock.calls[0][2]).toEqual(['deliverable']);
         expect(emitted).toContain('verify_skipped');
+    });
+
+    it('수정 한도에 닿았어도 고친 제출이 검사를 통과하면 완료한다(하네스 A1)', async () => {
+        const i = input({ rawContent: WITH_ARTIFACT, verifyRetries: { deliverable: 1, workspace_tests: 2 } });
+
+        const out = await finalizeTask(i);
+
+        expect(verifyMock).toHaveBeenCalledTimes(1);
+        expect(out.kind).toBe('completed');
+        expect(skippedStepMock).not.toHaveBeenCalled();
     });
 
     it('검증을 건너뛰지 않은 완료에는 건너뜀 스텝이 없다', async () => {
@@ -375,7 +389,7 @@ describe('finalizeTask — 완료 관문 단일화(091)', () => {
 
     it('산출물이 없으면 산출물 검증은 대상이 아니므로 건너뜀으로 적지 않는다', async () => {
         judgeMock.mockResolvedValue({ achieved: true, reason: 'ok', raw: '' });
-        const i = input({ verifyRetries: 1 });
+        const i = input({ verifyRetries: { deliverable: 1, workspace_tests: 0 } });
 
         await finalizeTask(i);
 
@@ -407,15 +421,26 @@ describe('finalizeTask — workspace 테스트 게이트(2026-09-06)', () => {
         expect(lastUpdate(i)).toBeUndefined();
     });
 
-    it('재시도 상한(WORKSPACE_TEST_MAX_RETRIES)에 닿으면 게이트를 다시 돌리지 않고 끝낸다 — 못 고친 검증 실패라 failed', async () => {
+    // 하네스 A1 — 계약 변경: 한도(WORKSPACE_TEST_MAX_RETRIES)에 닿아도 마지막 제출의 테스트는 돌린다(종전: 건너뜀).
+    it('수정 요청 한도에 닿으면 게이트를 다시 돌리고, 여전히 실패면 되돌려 보내지 않고 failed', async () => {
         judgeMock.mockResolvedValue({ achieved: true, reason: 'ok', raw: '' });
-        const i = input({ path: 'terminate', terminateSummary: '완료', verifyRetries: 99 });
+        testsMock.mockResolvedValueOnce({ ran: true, ok: false, status: 'failed', runner: 'npm', report: 'FAIL', stepNumber: 6 });
+        const i = input({ path: 'terminate', terminateSummary: '완료', verifyRetries: { deliverable: 0, workspace_tests: 2 } });
 
         const out = await finalizeTask(i);
 
-        expect(testsMock).not.toHaveBeenCalled();
+        expect(testsMock).toHaveBeenCalledTimes(1);
         expect(out.kind).toBe('goal_incomplete');
         expect(lastUpdate(i)).toMatchObject({ status: 'failed', error: 'verification_failed', verificationStatus: 'failed' });
+    });
+
+    it('테스트 수정 요청 횟수는 산출물 검증 횟수와 따로 센다 — 산출물 쪽이 한도여도 테스트 실패는 되돌려 보낸다', async () => {
+        testsMock.mockResolvedValueOnce({ ran: true, ok: false, status: 'failed', runner: 'npm', report: 'FAIL', stepNumber: 6 });
+        const i = input({ path: 'terminate', terminateSummary: '완료', verifyRetries: { deliverable: 1, workspace_tests: 0 } });
+
+        const out = await finalizeTask(i);
+
+        expect(out).toMatchObject({ kind: 'verify_retry', gate: 'workspace_tests' });
     });
 
     it('러너가 없으면(ran=false) 통과해 종전 흐름 그대로 완료한다', async () => {
@@ -426,6 +451,52 @@ describe('finalizeTask — workspace 테스트 게이트(2026-09-06)', () => {
 
         expect(testsMock).toHaveBeenCalledTimes(1);
         expect(out.kind).toBe('completed');
+    });
+});
+
+// 하네스 V1 — 외부 판정 모델 403 세 건(12-03)이 판정 불가로 남고 스텝에는 "(파싱 실패)" 로 기록됐다
+describe('finalizeTask — 판정 호출 실패를 내부 판정 모델로 한 번 다시 묻는다(V1)', () => {
+    const external = { client: { tag: 'ext' }, label: 'openrouter:judge-x', internalFallback: jest.fn(() => ({ tag: 'int' })) };
+    const http = (status: number) => ({ achieved: null, reason: '', raw: 'error: forbidden', failure: { kind: 'call_error' as const, status } });
+
+    beforeEach(() => { jest.mocked(judgeClientsFor).mockResolvedValue(external as never); external.internalFallback.mockClear(); });
+    // 남은 1회용 응답이 다음 describe 로 새지 않게(되돌려 보기에서 소비되지 않은 값) 비운다
+    afterEach(() => { jest.mocked(judgeClientsFor).mockResolvedValue({ client: {}, label: 'local-llm:judge' } as never); judgeMock.mockReset(); });
+
+    it('외부 판정 403 → 내부 재판정 달성 → passed, 스텝에 첫 실패(403·모델)가 남는다', async () => {
+        judgeMock.mockResolvedValueOnce(http(403)).mockResolvedValueOnce({ achieved: true, reason: '파일 확인', raw: '' });
+        const i = input();
+        await finalizeTask(i);
+        expect(external.internalFallback).toHaveBeenCalledTimes(1);
+        expect(judgeMock.mock.calls[1][0]).toEqual({ tag: 'int' });
+        expect(lastUpdate(i)).toMatchObject({ status: 'completed', judgeVerdict: 'achieved', verificationStatus: 'passed' });
+        expect(judgeStepMock.mock.calls[0][6]).toMatchObject({ retriedFrom: { kind: 'call_error', status: 403, model: 'openrouter:judge-x' } });
+    });
+
+    it('재판정도 실패하면 fail-open — completed + inconclusive, 스텝에는 호출 실패로 남는다', async () => {
+        judgeMock.mockResolvedValueOnce(http(403)).mockResolvedValueOnce(http(503));
+        const i = input();
+        await finalizeTask(i);
+        expect(lastUpdate(i)).toMatchObject({ status: 'completed', judgeVerdict: 'unknown', verificationStatus: 'inconclusive' });
+        expect(judgeStepMock.mock.calls[0][6]).toMatchObject({ failure: { kind: 'call_error', status: 503 }, retriedFrom: { status: 403 } });
+    });
+
+    it.each([
+        ['429(잠시 몰림)', http(429)],
+        ['응답 파싱 실패', { achieved: null, reason: '', raw: 'blah', failure: { kind: 'parse_error' as const } }],
+    ])('%s 는 다시 묻지 않는다', async (_label, first) => {
+        judgeMock.mockResolvedValueOnce(first);
+        await finalizeTask(input());
+        expect(external.internalFallback).not.toHaveBeenCalled();
+        expect(judgeMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('내부 판정 모델(대체 없음)은 종전대로 한 번만 묻는다 — 실패 원인에 판정 모델 이름을 채운다', async () => {
+        jest.mocked(judgeClientsFor).mockResolvedValueOnce({ client: {}, label: 'local-llm:judge' } as never);
+        judgeMock.mockResolvedValueOnce(http(500));
+        await finalizeTask(input());
+        expect(judgeMock).toHaveBeenCalledTimes(1);
+        expect(judgeStepMock.mock.calls[0][6]).toMatchObject({ failure: { status: 500, model: 'local-llm:judge' } });
     });
 });
 
@@ -460,8 +531,9 @@ describe('finalizeTask — 검증 결과 4상태(하네스 P1-4)', () => {
         expect(lastUpdate(i)).toMatchObject({ verificationStatus: 'inconclusive' });
     });
 
-    it('검증 strict — 재시도 상한으로 검증을 건너뛴(실패를 못 고친) 완료는 failed(verification_failed), 산출물은 남긴다', async () => {
-        const i = input({ rawContent: WITH_ARTIFACT, verifyRetries: 1 });
+    it('검증 strict — 수정 한도를 다 쓰고도 검증에 실패한(실패를 못 고친) 완료는 failed(verification_failed), 산출물은 남긴다', async () => {
+        verifyMock.mockResolvedValue({ ok: false, status: 'failed', report: 'SyntaxError' });
+        const i = input({ rawContent: WITH_ARTIFACT, verifyRetries: { deliverable: 1, workspace_tests: 0 } });
         const out = await finalizeTask(i);
         expect(out.kind).toBe('goal_incomplete');
         expect(lastUpdate(i)).toMatchObject({ status: 'failed', error: 'verification_failed', verificationStatus: 'failed', checkpoint: null });

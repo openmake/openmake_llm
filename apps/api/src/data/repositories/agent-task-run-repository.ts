@@ -31,9 +31,25 @@ export interface ExecuteClaim {
  * 로컬 기기 작업은 기기 대기를 쓸 때만 되살린다(기기 대기로 주차) — localRecoverable 이 false 면 종전대로 뺀다.
  */
 export function recoverableRestartCondition(holdParam: string, localRecoverable: boolean = LOCAL_BRIDGE.ENABLED && LOCAL_BRIDGE.DEVICE_WAIT_ENABLED): string {
+    // (하네스 R1) 체크포인트가 없어도 아무것도 실행하지 않은 작업은 복구가 처음부터 다시 실행한다 — 그 행도 보류한다
     return `(status = 'failed' AND error = 'server restarted' AND completed_at > NOW() - (${holdParam}::bigint * INTERVAL '1 millisecond')${localRecoverable ? '' : `
              AND executor IS DISTINCT FROM 'local'`}
-             AND CASE WHEN jsonb_typeof(checkpoint->'conversation') = 'array' THEN jsonb_array_length(checkpoint->'conversation') > 0 ELSE FALSE END)`;
+             AND (CASE WHEN jsonb_typeof(checkpoint->'conversation') = 'array' THEN jsonb_array_length(checkpoint->'conversation') > 0 ELSE FALSE END
+                  OR ${nothingExecutedSql('agent_tasks.id', 'agent_tasks.in_flight_tool_call_id')}))`;
+}
+
+/**
+ * 아무것도 실행하지 않은 작업의 판정 SQL(하네스 R1) — 도구 결과 스텝·실행 중 표식·실행 영수증(끝난 것 포함 — 영수증을 닫은 뒤
+ * 도구 결과 스텝을 쓰기 전에 죽을 수 있다)이 모두 없다.
+ * 도구는 실행 전에 체크포인트(MIDTURN)를, 부작용 도구는 실행 직전에 실행 중 표식·영수증을 남기므로(fail-closed), 체크포인트 없이
+ * 끊긴 작업이 이 조건을 채우면 샌드박스 준비·첫 모델 호출 중에 끊긴 것이다 — 처음부터 다시 실행해도 부작용이 겹치지 않는다.
+ * 부팅 복구(hasExecutionTrace)와 종료 알림 보류(recoverableRestartCondition)가 같은 조건을 쓴다.
+ */
+export function nothingExecutedSql(idExpr: string, inFlightExpr: string): string {
+    return `(${inFlightExpr} IS NULL
+             AND NOT EXISTS (SELECT 1 FROM agent_task_steps s WHERE s.task_id = ${idExpr}
+                             AND (s.tool_call_id IS NOT NULL OR s.step_type = 'tool_result'))
+             AND NOT EXISTS (SELECT 1 FROM agent_task_tool_receipts r WHERE r.task_id = ${idExpr}))`;
 }
 
 /** 진행 없이 되풀이된 자동 복구를 멈춘 작업의 error 코드 — config/agent-task-failure-class 에서 interrupted 로 분류 */
@@ -41,7 +57,7 @@ export const AGENT_TASK_RECOVERY_LIMIT_ERROR = 'recovery_limit';
 /** 복구 claim 이 남기는 이벤트 사유 — agent-task-repository.claimAgentTaskForRecovery 가 쓰는 문구와 같아야 한다 */
 export const RECOVERY_CLAIM_REASON = 'boot recovery claim';
 /** 복구 횟수를 처음부터 다시 세게 하는 이벤트 — 이전 중단, 사용자의 재실행·이어하기 */
-const RECOVERY_COUNT_RESET_REASONS: readonly string[] = [AGENT_TASK_RECOVERY_LIMIT_ERROR, 'execute claim', 'resume claim'];
+export const RECOVERY_COUNT_RESET_REASONS: readonly string[] = [AGENT_TASK_RECOVERY_LIMIT_ERROR, 'execute claim', 'resume claim'];
 
 export class AgentTaskRunRepository extends BaseRepository {
     /**
@@ -145,6 +161,18 @@ export class AgentTaskRunRepository extends BaseRepository {
             [taskId, AGENT_TASK_RECOVERY_LIMIT_ERROR, classifyAgentTaskFailure(AGENT_TASK_RECOVERY_LIMIT_ERROR), expectedPrev, 'server restarted', ...(leased ? [leaseOwner] : [])],
         );
         return (r.rowCount ?? 0) > 0 && !!r.rows[0];
+    }
+
+    /**
+     * 이 작업이 무엇이든 실행했는가(하네스 R1) — 도구 결과 스텝·실행 중 표식·실행 영수증 중 하나라도 있으면 true.
+     * 체크포인트 없이 끊긴 작업을 처음부터 다시 실행해도 되는지 부팅 복구가 묻는다. 작업이 없으면 true(다시 실행하지 않는 쪽).
+     */
+    async hasExecutionTrace(taskId: string): Promise<boolean> {
+        const r = await this.query<{ clean: boolean }>(
+            `SELECT ${nothingExecutedSql('t.id', 't.in_flight_tool_call_id')} AS clean FROM agent_tasks t WHERE t.id = $1`,
+            [taskId],
+        );
+        return r.rows[0]?.clean !== true;
     }
 
     private async recordEvent(taskId: string, from: string | null, to: string, reason: string): Promise<void> {

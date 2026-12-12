@@ -5,6 +5,8 @@ import { WEB_CHAT_MODES } from "@/addons/registry";
 import type { SearchSourceRef } from "@openmake/shared-types";
 import { isolationLabel } from "@/lib/agent-task-isolation";
 import { IsolationBadge } from "@/components/agent-tasks/isolation-badge";
+import { VerificationBadge } from "@/components/agent-tasks/verification-badge";
+import { cardVerificationStatus } from "@/lib/agent-task-verification";
 import { useTranslations } from "next-intl";
 import { FileCode2, LoaderCircle, Pause, CircleCheck, CircleX, Download, FileText, ShieldCheck, ThumbsUp, ThumbsDown, Wrench, Pencil, AlertTriangle, Copy, Check, RefreshCw, Workflow, Circle, GitBranch, ArrowDown, Hand, ChevronDown } from "lucide-react";
 import { SteeringInput } from "@/components/chat/steering-input";
@@ -548,6 +550,8 @@ function AgentTaskCard({ task, approvals, taskId }: { task: AgentTaskState; appr
         )}
         {/* 로컬 실행 worktree 격리 상태(200) — 서버 값만 그린다. */}
         <IsolationBadge label={isolationLabel(task.isolation)} className="mt-0 self-start" />
+        {/* 검증 결과(하네스 V1) — 끝난 작업만, 종료 재조회가 실어 준 값 */}
+        <VerificationBadge status={cardVerificationStatus(task)} className="self-start" />
         {showProgress && (
           <div className="flex items-center gap-2.5">
             <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-3">

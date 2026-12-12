@@ -454,7 +454,7 @@ export function Composer() {
       );
     } else if (
       !activeChatMode &&
-      files.length > 0 && detectFileTaskIntent(text) && !detectPresentationChatIntent(text)
+      files.length > 0 && detectFileTaskIntent(text, files.map((f) => f.name)) && !detectPresentationChatIntent(text)
     ) {
       // 발표자료 제작 요청은 위임하지 않고 채팅 유지 — presentation-designer 스킬
       // (open-design 디자인 워크플로우)이 채팅 경로에 배선되어 있다. 단 명시적 pptx

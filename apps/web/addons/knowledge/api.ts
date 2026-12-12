@@ -102,10 +102,11 @@ export const knowledgeApi = {
   unbindConversation: (id: string, sessionId: string) =>
     ApiClient.del<Envelope<unknown>>(`${base}/spaces/${id}/conversations/${sessionId}`),
 
+  /** 배너 표시용 부가 조회 — 실패(만료 401 포함)가 로그인 화면 이동으로 채팅을 끊지 않게 redirect 하지 않는다 */
   getBinding: (sessionId: string) =>
-    ApiClient.get<Envelope<KnowledgeBindingResponse>>(`${base}/bindings/${sessionId}`).then(
-      (r) => r.data,
-    ),
+    ApiClient.get<Envelope<KnowledgeBindingResponse>>(`${base}/bindings/${sessionId}`, {
+      redirectOnUnauthorized: false,
+    }).then((r) => r.data),
 
   // ── 프로젝트 메모리(수동) ────────────────────────────────
   listMemories: (id: string) =>

@@ -88,7 +88,7 @@ describe('Agent Task — 검증이 보류한 답변', () => {
         // 관문은 첫 답변을 검증 실패로 되돌려 보내며 들고 있게 한다(실제 관문과 같은 방식으로 hold 를 채운다).
         finalizeTask.mockImplementation(async (input: Held & { stepNumber: number }) => {
             if (input.hold) input.hold.answer = input;
-            return { kind: 'verify_retry', stepNumber: input.stepNumber, nudge: '테스트가 실패했습니다. 고치세요.' };
+            return { kind: 'verify_retry', stepNumber: input.stepNumber, nudge: '테스트가 실패했습니다. 고치세요.', gate: 'workspace_tests' };
         });
         mockChat
             .mockResolvedValueOnce(toolTurn).mockResolvedValueOnce(answer)

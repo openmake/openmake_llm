@@ -15,6 +15,7 @@ import { servedModelLabel } from './provider-gate';
 import { EXTERNAL_CHAT_FALLBACK } from '../../config/runtime-limits';
 import { getConfig } from '../../config/env';
 import { createLogger } from '../../utils/logger';
+import { startFallbackAttempt } from './fallback-tool-ledger';
 import {
     runExternalStream,
     type ExternalProviderDeps,
@@ -110,6 +111,8 @@ export async function streamFromExternalProvider(
         });
         // 실제로 답하는 모델이 바뀌었다 — 배지 고지와 같은 이유로 응답의 model 도 갱신한다.
         req.onServedModel?.(servedModelLabel(localResolved));
+        // 앞 시도가 실행한 부작용 호출은 다시 실행하지 않고, 끝난 도구 턴은 대화에 이어 붙인다(하네스 C2)
+        startFallbackAttempt(ctx);
         return runExternalStream(deps, localResolved, req, onToken, ctx);
     }
 }

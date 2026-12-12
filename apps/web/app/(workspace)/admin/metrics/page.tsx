@@ -21,6 +21,7 @@ import {
 import { ApiClient } from "@/lib/api-client";
 import { AdminTabs } from "@/components/hub-tabs";
 import { NodeQueueMetrics } from "@/components/admin/node-queue-metrics";
+import { VerificationBadge } from "@/components/agent-tasks/verification-badge";
 
 type NodeStatus = "online" | "degraded" | "offline";
 
@@ -144,6 +145,8 @@ interface WorkflowData {
     }[];
   };
   failures: { reason: string; tasks: number }[];
+  /** 검증 결과 4상태(하네스 V1) — 옛 서버는 보내지 않는다 */
+  verification?: { status: string | null; tasks: number }[];
   intervention: {
     totalTasks: number;
     retryTasks: number;
@@ -548,6 +551,17 @@ export default function AdminMetricsPage() {
                     ))}
                   </tbody>
                 </Table>
+              )}
+              {workflow.verification && workflow.verification.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 text-xs text-fg-2">
+                  <span>{t("workflow.verification")}</span>
+                  {workflow.verification.map((v) => (
+                    <span key={v.status ?? "none"} className="inline-flex items-center gap-1">
+                      {v.status ? <VerificationBadge status={v.status} /> : <Badge tone="neutral">{t("workflow.unrecorded")}</Badge>}
+                      <span className="font-mono">{v.tasks.toLocaleString()}</span>
+                    </span>
+                  ))}
+                </div>
               )}
               {workflow.failures.length > 0 && (
                 <div className="flex flex-wrap gap-2">

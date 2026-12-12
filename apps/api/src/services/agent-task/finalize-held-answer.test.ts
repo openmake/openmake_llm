@@ -57,7 +57,7 @@ function input(over: Partial<FinalizeInput> = {}): FinalizeInput {
     return {
         taskId: 'task-1', goal: '버그를 고친다', userId: '3', path: 'final_answer', rawContent: ANSWER,
         taskRuntime: { getPlanSnapshot: () => [] } as unknown as TaskRuntime, sandboxCfg: {} as TaskSandboxConfig,
-        usedTools: new Set<string>(['str_replace_editor']), turn: 4, stepNumber: 9, verifyRetries: 0,
+        usedTools: new Set<string>(['str_replace_editor']), turn: 4, stepNumber: 9, verifyRetries: { deliverable: 0, workspace_tests: 0 },
         signal: new AbortController().signal,
         update: async (u) => { updates.push(u as Record<string, unknown>); },
         emitStep: (t, n, c) => { emitted.push([t, n, c]); },
@@ -125,7 +125,7 @@ describe('검증이 보류한 답변 보존', () => {
         const hold: VerifyHold = {};
         await finalizeTask(input({ hold }));
         testsMock.mockImplementation((async (_r: unknown, _t: string, _u: unknown, n: number) => ({ ran: true, ok: true, runner: 'npm test', report: '', stepNumber: n })) as never);
-        const out = await finalizeTask(input({ hold, rawContent: '고쳤고 테스트도 통과했습니다.', verifyRetries: 1 }));
+        const out = await finalizeTask(input({ hold, rawContent: '고쳤고 테스트도 통과했습니다.', verifyRetries: { deliverable: 0, workspace_tests: 1 } }));
         expect(out.kind).toBe('completed');
         expect(skippedStepMock).not.toHaveBeenCalled();
     });

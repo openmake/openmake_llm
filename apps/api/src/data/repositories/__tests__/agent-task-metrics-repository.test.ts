@@ -89,6 +89,24 @@ describe('AgentTaskMetricsRepository', () => {
         expect(params).toEqual(['30']);
     });
 
+    it('getVerificationStatusDistribution: 끝난 작업(completed·failed)의 4상태 + NULL(옛 기록) 행 보존', async () => {
+        (pool.query as jest.Mock).mockResolvedValueOnce({
+            rows: [
+                { verification_status: 'passed', tasks: '40' },
+                { verification_status: 'not_run', tasks: '9' },
+                { verification_status: 'inconclusive', tasks: '3' },
+                { verification_status: null, tasks: '120' },
+            ],
+        });
+        const rows = await repo.getVerificationStatusDistribution(30);
+        expect(rows).toHaveLength(4);
+        expect(rows[3]).toEqual({ verification_status: null, tasks: '120' });
+        const [sql, params] = (pool.query as jest.Mock).mock.calls[0];
+        expect(sql).toMatch(/status IN \('completed', 'failed'\)/);
+        expect(sql).toMatch(/GROUP BY verification_status/);
+        expect(params).toEqual(['30']);
+    });
+
     it('getFailureReasons: failed 한정 + error NULL 은 (unknown) 으로 집계', async () => {
         (pool.query as jest.Mock).mockResolvedValueOnce({
             rows: [{ reason: 'goal_incomplete', tasks: '9' }],

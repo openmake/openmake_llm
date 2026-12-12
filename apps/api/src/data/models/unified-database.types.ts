@@ -176,6 +176,8 @@ export interface AgentTask {
     completion_path?: string;
     /** goal judge 결과(091) — 'achieved' | 'not_achieved' | 'unknown' | 'skipped' */
     judge_verdict?: string;
+    /** 완료 관문 검증 결과(204, 하네스 V1 노출) — 'passed' | 'not_run' | 'inconclusive' | 'failed'. NULL 은 미종료·204 이전 기록 */
+    verification_status?: string | null;
     /** 큐 우선순위(131) — 높을수록 먼저, 예약 -1, 기본 0 */
     priority?: number;
     /** failed 전이 시 분류(131, config/agent-task-failure-class) */

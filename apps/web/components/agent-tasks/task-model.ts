@@ -73,6 +73,8 @@ export interface ApiAgentTask {
   continued_from_task_id?: string | null;
   continued_by_task_id?: string | null;
   completion_path?: string | null;
+  /** 완료 관문 검증 결과(하네스 V1) — passed · not_run · inconclusive · failed. null 은 미종료·이 값을 남기기 전의 작업 */
+  verification_status?: string | null;
   /** 체인 세그먼트 수 — 목록 응답의 체인 루트 행에만 온다(서버 집계) */
   chain_segment_count?: number;
   /** 체인 요약 — 상세 응답에만, 체인 작업일 때만 온다 */

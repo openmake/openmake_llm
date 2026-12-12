@@ -81,3 +81,15 @@ describe('processChat — 사전 주입 검색 결과 주소', () => {
         expect(mockProcessMessage.mock.calls.map((c) => 'injectedSearchResultUrls' in c[0])).toEqual([false, false]);
     });
 });
+
+describe('processChat — 채팅 요청 id(clientRequestId) 전달 (하네스 C1)', () => {
+    it('받은 요청 id 를 채팅 요청에 싣는다 — 위임 도구가 같은 요청의 재전송만 같은 작업으로 묶는다', async () => {
+        await ChatRequestHandler.processChat(params({ clientRequestId: 'req-abcdef-0003' }));
+        expect(mockProcessMessage.mock.calls[0][0].clientRequestId).toBe('req-abcdef-0003');
+    });
+
+    it('없으면 싣지 않는다', async () => {
+        await ChatRequestHandler.processChat(params());
+        expect('clientRequestId' in mockProcessMessage.mock.calls[0][0]).toBe(false);
+    });
+});

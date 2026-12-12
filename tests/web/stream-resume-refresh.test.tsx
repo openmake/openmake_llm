@@ -1,0 +1,228 @@
+/**
+ * 답변 중 새로고침 → 그 대화를 다시 열고 답변을 이어받는다(하네스 P2-S).
+ *
+ * 종전: 생성 중 상태가 메모리에만 있어 새로고침하면 새 대화가 열렸다. 서버는 유예(5분) 동안 답변을 이어 가는데
+ * 화면은 그걸 몰라 최근 대화에서 직접 골라야 보였다. 이제 떠날 때(pagehide) 생성 중이면 탭 저장소에 표식을 적고,
+ * 다시 열리면 인증 확정 뒤 그 대화를 열어 `resume{streamId, afterSeq:0}` 을 보낸다.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { JSDOM } from 'jsdom';
+import React, { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { NextIntlClientProvider } from 'next-intl';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import ko from '../../apps/web/messages/ko.json';
+import { useChatSocket } from '../../apps/web/lib/use-chat-socket';
+import { useAppStore } from '../../apps/web/lib/store';
+import { canResumeInto, saveStreamResumeMarker, takeStreamResumeMarker } from '../../apps/web/lib/stream-resume-marker';
+
+const KEY = 'omk.streamResume.v1';
+
+class FakeWebSocket {
+  static readonly CONNECTING = 0;
+  static readonly OPEN = 1;
+  static readonly CLOSING = 2;
+  static readonly CLOSED = 3;
+  static all: FakeWebSocket[] = [];
+  readyState = 0;
+  sent: Array<Record<string, unknown>> = [];
+  onopen: (() => void) | null = null;
+  onmessage: ((ev: { data: string }) => void) | null = null;
+  onclose: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  constructor(readonly url: string) {
+    FakeWebSocket.all.push(this);
+  }
+  send(data: string) {
+    if (this.readyState !== 1) throw new Error('InvalidStateError');
+    this.sent.push(JSON.parse(data));
+  }
+  close() {
+    if (this.readyState === 3) return;
+    this.readyState = 3;
+    this.onclose?.();
+  }
+  open() {
+    this.readyState = 1;
+    this.onopen?.();
+  }
+  resumes() {
+    return this.sent.filter((m) => m.type === 'resume');
+  }
+}
+
+class MemoryStorage {
+  map = new Map<string, string>();
+  getItem(k: string) { return this.map.has(k) ? this.map.get(k)! : null; }
+  setItem(k: string, v: string) { this.map.set(k, v); }
+  removeItem(k: string) { this.map.delete(k); }
+}
+
+type Msg = { role: string; content: string };
+
+async function mountSocket(opts: { marker?: Record<string, unknown>; messages?: Msg[]; holdMessages?: Promise<void> } = {}) {
+  const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/' });
+  FakeWebSocket.all = [];
+  if (opts.marker) dom.window.sessionStorage.setItem(KEY, JSON.stringify(opts.marker));
+  Object.assign(globalThis, {
+    window: dom.window, self: dom.window, document: dom.window.document, location: dom.window.location,
+    localStorage: dom.window.localStorage, sessionStorage: dom.window.sessionStorage, WebSocket: FakeWebSocket, IS_REACT_ACT_ENVIRONMENT: true,
+  });
+  const fetched: string[] = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const path = new URL(String(input), 'http://localhost').pathname;
+    fetched.push(path);
+    if (/^\/api\/chat\/sessions\/[^/]+\/messages$/.test(path)) {
+      if (opts.holdMessages) await opts.holdMessages;
+      return Response.json({ success: true, data: { messages: opts.messages ?? [] } });
+    }
+    return Response.json({ success: true, data: {} });
+  }) as typeof fetch;
+  useAppStore.getState().clearChat();
+  useAppStore.setState({ authResolved: true, isGenerating: false });
+  function Probe() {
+    useChatSocket();
+    return null;
+  }
+  const root: Root = createRoot(document.getElementById('root')!);
+  await act(async () => {
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <NextIntlClientProvider locale="ko" messages={ko} timeZone="Asia/Seoul"><Probe /></NextIntlClientProvider>
+      </QueryClientProvider>,
+    );
+  });
+  const settle = (ms = 0) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
+  await settle(10);
+  return {
+    dom, fetched, settle,
+    ws: () => FakeWebSocket.all[FakeWebSocket.all.length - 1],
+    serverSays: async (ev: Record<string, unknown>) => {
+      const ws = FakeWebSocket.all[FakeWebSocket.all.length - 1];
+      await act(async () => { ws.onmessage?.({ data: JSON.stringify(ev) }); });
+    },
+    cleanup: async () => {
+      await act(async () => root.unmount());
+      globalThis.fetch = originalFetch;
+    },
+  };
+}
+
+const history: Msg[] = [
+  { role: 'user', content: '첫 질문' },
+  { role: 'assistant', content: '첫 답' },
+  { role: 'user', content: '두 번째 질문' },
+];
+
+test('표식은 한 번만 꺼낸다 — 형식이 틀렸거나 유효 시간이 지났으면 버린다', () => {
+  const s = new MemoryStorage();
+  saveStreamResumeMarker(s, { sessionId: 's1', streamId: 'st1', at: 1_000 });
+  assert.deepEqual(takeStreamResumeMarker(s, 2_000, 60_000), { sessionId: 's1', streamId: 'st1', at: 1_000 });
+  assert.equal(takeStreamResumeMarker(s, 2_000, 60_000), null, '두 번째는 없다(새로고침이 되풀이돼도 한 번)');
+  saveStreamResumeMarker(s, { sessionId: 's1', streamId: null, at: 1_000 });
+  assert.equal(takeStreamResumeMarker(s, 1_000 + 60_001, 60_000), null, '유효 시간 지남');
+  assert.equal(s.getItem(KEY), null, '지난 표식도 지운다');
+  s.setItem(KEY, '{not json');
+  assert.equal(takeStreamResumeMarker(s, 0, 60_000), null);
+  s.setItem(KEY, JSON.stringify({ streamId: 'x', at: 0 }));
+  assert.equal(takeStreamResumeMarker(s, 0, 60_000), null, '대화 id 없음');
+  const broken = { getItem() { throw new Error('denied'); }, setItem() { throw new Error('denied'); }, removeItem() {} };
+  assert.doesNotThrow(() => saveStreamResumeMarker(broken, { sessionId: 's', streamId: null, at: 0 }));
+  assert.equal(takeStreamResumeMarker(broken, 0, 60_000), null, '저장소가 막혀도 종전 동작');
+  assert.equal(takeStreamResumeMarker(null, 0, 60_000), null);
+});
+
+test('이어받을 자리는 마지막이 사용자 메시지일 때만 — 지난 답을 덮어쓰지 않는다', () => {
+  assert.equal(canResumeInto(history), true);
+  assert.equal(canResumeInto(history.slice(0, 2)), false);
+  assert.equal(canResumeInto([]), false);
+});
+
+test('표식이 있으면 그 대화를 열고, 소켓이 열릴 때 resume{streamId, afterSeq:0} 을 보내 답변을 잇는다', async () => {
+  const h = await mountSocket({ marker: { sessionId: 's1', streamId: 'st-1', at: Date.now() }, messages: history });
+  try {
+    assert.ok(h.fetched.includes('/api/chat/sessions/s1/messages'), '그 대화를 연다');
+    assert.equal(useAppStore.getState().currentSessionId, 's1');
+    assert.equal(useAppStore.getState().chatHistory.length, 3);
+    await act(async () => h.ws().open());
+    assert.deepEqual(h.ws().resumes().map((m) => [m.streamId, m.afterSeq]), [['st-1', 0]]);
+    await h.serverSays({ type: 'stream_resume', streamId: 'st-1', seq: 4, sessionId: 's1', content: '이어지는 답' });
+    const last = useAppStore.getState().chatHistory.at(-1)!;
+    assert.equal(last.role, 'assistant');
+    assert.equal(last.content, '이어지는 답');
+    assert.equal(useAppStore.getState().chatHistory.length, 4, '두 번째 질문 뒤에 붙고 첫 답은 그대로');
+    assert.equal(useAppStore.getState().chatHistory[1].content, '첫 답');
+    assert.equal(useAppStore.getState().isGenerating, true);
+    assert.equal(h.dom.window.sessionStorage.getItem(KEY), null, '표식은 썼으면 지운다');
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test('소켓이 먼저 열려 있으면 대화를 연 뒤 바로 resume 을 보낸다', async () => {
+  let release!: () => void;
+  const hold = new Promise<void>((r) => { release = r; });
+  const h = await mountSocket({ marker: { sessionId: 's1', streamId: 'st-2', at: Date.now() }, messages: history, holdMessages: hold });
+  try {
+    await act(async () => h.ws().open());
+    assert.equal(h.ws().resumes().length, 0, '대화를 열기 전엔 보내지 않는다');
+    release();
+    await h.settle(10);
+    assert.deepEqual(h.ws().resumes().map((m) => [m.streamId, m.afterSeq]), [['st-2', 0]]);
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test('연 대화의 마지막이 답변이면(그 사이 끝나 저장됨) 이어받지 않는다', async () => {
+  const h = await mountSocket({ marker: { sessionId: 's1', streamId: 'st-3', at: Date.now() }, messages: history.slice(0, 2) });
+  try {
+    await act(async () => h.ws().open());
+    assert.equal(h.ws().resumes().length, 0);
+    assert.equal(useAppStore.getState().chatHistory.at(-1)!.content, '첫 답', '저장된 답이 그대로 보인다');
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test('표식이 없거나 유효 시간이 지났으면 종전대로 — 대화를 열지 않고 resume 도 없다', async () => {
+  for (const marker of [undefined, { sessionId: 's1', streamId: 'st-4', at: Date.now() - 10 * 60_000 }]) {
+    const h = await mountSocket({ marker, messages: history });
+    try {
+      await act(async () => h.ws().open());
+      assert.equal(h.fetched.filter((p) => p.startsWith('/api/chat/sessions/')).length, 0);
+      assert.equal(h.ws().resumes().length, 0);
+      assert.equal(useAppStore.getState().currentSessionId, null);
+    } finally {
+      await h.cleanup();
+    }
+  }
+});
+
+test('생성 중에 페이지를 떠나면 표식을 적고, 생성 중이 아니거나 뒤로 가기 캐시면 적지 않는다', async () => {
+  const h = await mountSocket();
+  try {
+    await act(async () => h.ws().open());
+    const hide = (persisted: boolean) => {
+      const ev = new h.dom.window.Event('pagehide');
+      Object.defineProperty(ev, 'persisted', { value: persisted });
+      h.dom.window.dispatchEvent(ev);
+    };
+    hide(false);
+    assert.equal(h.dom.window.sessionStorage.getItem(KEY), null, '생성 중이 아니면 적지 않는다');
+    useAppStore.setState({ isGenerating: true, currentSessionId: 's9' });
+    await h.serverSays({ type: 'token', token: '부분', streamId: 'st-9', seq: 1 });
+    hide(true);
+    assert.equal(h.dom.window.sessionStorage.getItem(KEY), null, '뒤로 가기 캐시는 그대로 돌아온다');
+    hide(false);
+    const saved = JSON.parse(h.dom.window.sessionStorage.getItem(KEY)!);
+    assert.equal(saved.sessionId, 's9');
+    assert.equal(saved.streamId, 'st-9');
+    assert.equal(typeof saved.at, 'number');
+  } finally {
+    useAppStore.setState({ isGenerating: false });
+    await h.cleanup();
+  }
+});

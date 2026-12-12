@@ -7,6 +7,7 @@ import type { ToolRuntime } from '../../runtime-ports/tool-runtime';
 import type { MCPToolResult, UserContext } from '../../tool-contract/types';
 import type { ExtractedArtifact } from '../../llm/artifact-parser';
 import type { ArtifactKind } from '../../data/repositories/artifact-repository';
+import type { JudgeFailure } from './goal-judge';
 import { takeReportSource } from '../chat-service/report-block';
 import { AGENT_TASK_LIMITS, TOOL_RESULT_TRUNCATION } from '../../config/runtime-limits';
 import { toolResultMaxChars } from '../../tools/tool-results';
@@ -143,6 +144,24 @@ export async function runTool(
  * step_type 을 'judge_shadow' 로 갈라 집계에서 섞이지 않게 하고, 본문 첫 줄에 반영되지
  * 않았음을 명시한다 — 상세 화면에 그대로 보이므로 "미달성인데 완료" 로 읽히면 안 된다.
  */
+/** PURE: 판정 호출 실패 한 줄 — "판정 호출 실패 — HTTP 403 · 모델"(하네스 V1). */
+export function describeJudgeFailure(f: JudgeFailure): string {
+    if (f.kind === 'parse_error') return `응답 파싱 실패${f.model ? ` · ${f.model}` : ''}`;
+    const what = f.status !== undefined ? `HTTP ${f.status}` : f.code ?? '연결 오류';
+    return `판정 호출 실패 — ${what}${f.model ? ` · ${f.model}` : ''}`;
+}
+
+/**
+ * PURE: 판정 스텝의 사유 줄 — 사유가 있으면 그대로, 호출 실패면 그 원인(종전엔 무조건 "(파싱 실패)" 라 403 이 파싱 실패로 보였다),
+ * 응답을 읽지 못했을 때만 "(파싱 실패)" 와 응답 앞부분.
+ */
+export function judgeReasonLine(reason: string, raw: string, failure?: JudgeFailure): string {
+    if (reason) return `사유: ${reason}`;
+    if (failure?.kind === 'call_error') return `사유: (${describeJudgeFailure(failure)}) ${raw}`;
+    if (failure?.kind === 'parse_error' || !raw.trim()) return `사유: (파싱 실패) ${raw}`;
+    return '사유: (사유 없음)';
+}
+
 export async function persistJudgeStep(
     taskId: string,
     stepNumber: number,
@@ -150,12 +169,13 @@ export async function persistJudgeStep(
     reason: string,
     raw: string,
     executionContext: string,
-    opts: { shadow?: boolean } = {},
+    opts: { shadow?: boolean; failure?: JudgeFailure; retriedFrom?: JudgeFailure } = {},
 ): Promise<number> {
     const content = [
         ...(opts.shadow ? ['[셰도우 계측 — 완료 여부에 반영되지 않음]'] : []),
         `판정: ${verdict}`,
-        reason ? `사유: ${reason}` : `사유: (파싱 실패) ${raw}`,
+        ...(opts.retriedFrom ? [`재판정: ${describeJudgeFailure(opts.retriedFrom)} → 내부 판정 모델로 다시 판정`] : []),
+        judgeReasonLine(reason, raw, opts.failure),
         `입력 요약:\n${executionContext}`,
     ].join('\n');
     try {
@@ -187,7 +207,15 @@ export async function persistVerifySkippedStep(taskId: string, stepNumber: numbe
     }
 }
 
-/** PURE: 검증 건너뜀 안내문 — 스텝 본문과 WS 알림이 같은 문장을 쓴다. */
+/**
+ * PURE: 수정 한도를 다 쓴 검증 실패 안내문(하네스 A1) — 마지막 제출을 다시 검사했지만 통과하지 못했다.
+ * 스텝 유형은 verify_skipped 그대로(집계·감사 목록이 읽는 이름), 문두로 구분한다(guard-stats-markers verify_exhausted).
+ */
+export function verifyExhaustedMessage(gates: readonly string[]): string {
+    return `검증 실패: 수정 요청 한도에 닿아 마지막 제출을 다시 검사했지만 통과하지 못했습니다 (통과하지 못한 검증: ${gates.join(', ')}). 결과를 직접 확인하세요.`;
+}
+
+/** PURE: 검증 건너뜀 안내문(종전 기록 해석용 — 이제 검사를 건너뛰지 않는다) — 스텝 본문과 WS 알림이 같은 문장을 쓴다. */
 export function verifySkippedMessage(gates: readonly string[]): string {
     return `미검증 완료: 검증 실패가 재시도 상한을 넘어 다시 검증하지 않고 완료했습니다 (건너뛴 검증: ${gates.join(', ')}). 결과를 직접 확인하세요.`;
 }

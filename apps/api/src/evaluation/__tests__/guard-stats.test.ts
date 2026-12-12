@@ -16,7 +16,7 @@ import {
 import { getApprovalRejectedNotice } from '../../prompts/agent-task-approval';
 import { BROWSER_BOT_BLOCK_NOTICE } from '../../prompts/agent-task-browser-web';
 import { getToolResultSpillNotice } from '../../prompts/agent-task-context';
-import { verifySkippedMessage } from '../../services/agent-task/task-steps';
+import { verifySkippedMessage, verifyExhaustedMessage } from '../../services/agent-task/task-steps';
 import { sameErrorVerdict } from '../../services/agent-task/tool-loop-guard';
 import type { ChatMessage } from '../../llm/types';
 
@@ -42,6 +42,7 @@ describe('classifyGuardStep — 코드가 남기는 실제 문구', () => {
         ['context_trim', step('context_trim', getContextTrimNote(3, 40))],
         ['output_repetition', step('output_repetition', getOutputRepetitionNote(5, 60, 'abc'))],
         ['verify_skipped', step('verify_skipped', verifySkippedMessage(['tests']))],
+        ['verify_exhausted', step('verify_skipped', verifyExhaustedMessage(['tests']))],
         ['verify_held_answer', step('verify_skipped', getVerifyHeldAnswerNote(['tests']))],
         ['approval_rejected_user', step('tool_result', getApprovalRejectedNotice('bash', 'user', '위험해 보임'))],
         ['approval_rejected_unattended', step('tool_result', getApprovalRejectedNotice('bash', 'unattended'))],

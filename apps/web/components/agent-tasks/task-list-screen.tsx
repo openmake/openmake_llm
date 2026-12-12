@@ -20,6 +20,7 @@ import { cn } from "@/lib/utils";
 import { SchedulesPanel } from "./schedules-panel";
 import { TemplatesPanel } from "./templates-panel";
 import { PreviewDialog } from "./task-outputs";
+import { VerificationBadge } from "./verification-badge";
 import {
   ACTIVE_STATUSES,
   BRAND_GRADIENT,
@@ -329,7 +330,9 @@ function TaskRow({ task, tasks, locale, loadedAt, showOwner, acting, onPreview, 
               {task.status === "failed" && ` (${t("failedTag")})`}
               {task.status === "cancelled" && ` (${t("cancelledTag")})`}
             </Badge>
-            {chainSegments > 0 && <Badge tone="neutral">{t("chainRoot", { count: chainSegments })}</Badge>}
+            {/* 검증 결과(하네스 V1) — 끝난 작업만. 다시 실행 중인 작업에는 지난 실행의 값이 남아 있을 수 있다 */}
+            {isTerminal(task.status) && <VerificationBadge status={task.verification_status} />}
+            {chainSegments > 0 &&<Badge tone="neutral">{t("chainRoot", { count: chainSegments })}</Badge>}
             {showOwner && task.user_id != null && <Badge tone="neutral">{t("ownerBadge", { id: String(task.user_id) })}</Badge>}
             {task.executor === "local" && <Badge tone="neutral">{t("localBadge")}</Badge>}
             {thinking && <Badge tone="neutral">{t("thinkingBadge", { level: t(`thinkingLevel.${thinking}`) })}</Badge>}

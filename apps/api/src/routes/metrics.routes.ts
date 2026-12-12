@@ -283,11 +283,12 @@ router.get('/agent-tasks/tool-errors', asyncHandler(async (req: Request, res: Re
 router.get('/agent-tasks/workflow', asyncHandler(async (req: Request, res: Response) => {
     const days = parseDays(req.query.days, 30);
     const repo = new AgentTaskMetricsRepository(getPool());
-    const [verdictRows, failureRows, interventionRow, coverageRow] = await Promise.all([
+    const [verdictRows, failureRows, interventionRow, coverageRow, verificationRows] = await Promise.all([
         repo.getCompletionVerdictDistribution(days),
         repo.getFailureReasons(days, 10),
         repo.getInterventionCounts(days),
         repo.getPlanAttributionCoverage(days),
+        repo.getVerificationStatusDistribution(days),
     ]);
 
     const completedTasks = verdictRows.reduce((sum, r) => sum + Number(r.tasks), 0);
@@ -319,6 +320,8 @@ router.get('/agent-tasks/workflow', asyncHandler(async (req: Request, res: Respo
             reason: r.reason,
             tasks: Number(r.tasks),
         })),
+        // 검증 결과 4상태(하네스 V1) — 끝난 작업의 passed·not_run·inconclusive·failed, null 은 이 값을 남기기 전의 기록
+        verification: verificationRows.map((r) => ({ status: r.verification_status, tasks: Number(r.tasks) })),
         intervention: {
             totalTasks,
             retryTasks,

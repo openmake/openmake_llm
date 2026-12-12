@@ -6,6 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
 import type { AgentTaskIsolation, WsChatRequest, WsServerEvent, WsAttachedFile, WsStreamEnvelope } from "@openmake/shared-types";
 import { isolationFromEvent, isolationFromTask, isIsolationOnlyUpdate, startTerminalFetch, isLatestTerminalFetch } from "./agent-task-isolation";
+import { verificationFromTask, type AgentTaskVerificationExtra } from "./agent-task-verification";
 import { WS_CONNECT_QUERY, WS_STREAM_ABORT_SUPERSEDED } from "@openmake/config";
 import { wsBaseUrlFor } from "./ws-url";
 import { nextFollowup } from "./followup-queue";
@@ -20,6 +21,8 @@ import { ApiClient, csrfHeaders, refreshOnce } from "./api-client";
 import { gaEvent, GA_EVENTS } from "./analytics";
 import { getAnonSessionId } from "./anon-session";
 import { recoverFinishedAnswer } from "./session-loader";
+import { openChatSession } from "./open-chat-session";
+import { canResumeInto, saveStreamResumeMarker, takeStreamResumeMarker, tabStorage } from "./stream-resume-marker";
 import { CLIENT_TIMING } from "./config";
 import { announceAgentTaskChange } from "./agent-task-change";
 import { trackAgentTaskStart } from "./agent-task-chat-reroute";
@@ -711,12 +714,12 @@ export function useChatSocket() {
             (m) => m.taskId && !["completed", "failed", "cancelled"].includes(m.agentTask?.status ?? ""),
           );
           for (const m of open) {
-            void ApiClient.get<{ data: { task: { status: string; progress: number; current_turn: number; waitReason?: string; isolation?: AgentTaskIsolation | null } } }>(`/api/agent-tasks/${m.taskId}`)
+            void ApiClient.get<{ data: { task: { status: string; progress: number; current_turn: number; waitReason?: string; isolation?: AgentTaskIsolation | null; verification_status?: string | null } } }>(`/api/agent-tasks/${m.taskId}`)
               .then((r) => {
                 const task = r?.data?.task;
                 if (!task) return;
                 setChatHistory((prev) => prev.map((x) => (x.taskId === m.taskId
-                  ? { ...x, agentTask: { goal: x.agentTask?.goal ?? "", ...(x.agentTask ?? {}), status: task.status, progress: task.progress, currentTurn: task.current_turn, waitReason: task.waitReason, ...isolationFromTask(task) } as AgentTaskState }
+                  ? { ...x, agentTask: { goal: x.agentTask?.goal ?? "", ...(x.agentTask ?? {}), status: task.status, progress: task.progress, currentTurn: task.current_turn, waitReason: task.waitReason, ...isolationFromTask(task), ...verificationFromTask(task) } as AgentTaskState }
                   : x)));
               })
               .catch(() => { /* 조회 실패 — 다음 이벤트가 맞춘다 */ });
@@ -741,7 +744,7 @@ export function useChatSocket() {
           const stepExtra: Partial<AgentTaskState> = step
             ? { lastStep: step as AgentTaskState["lastStep"] }
             : {};
-          const merge = (extra: Partial<AgentTaskState>, approvals: PendingApproval[] | undefined) =>
+          const merge = (extra: Partial<AgentTaskState> & AgentTaskVerificationExtra, approvals: PendingApproval[] | undefined) =>
             setChatHistory((prev) =>
               prev.map((m) =>
                 m.taskId === taskId
@@ -775,13 +778,15 @@ export function useChatSocket() {
               let diff: string | undefined;
               let failure: Pick<AgentTaskState, "error" | "failureClass"> = {};
               let isolation: Pick<AgentTaskState, "isolation"> = {};
+              let verification: AgentTaskVerificationExtra = {};
               try {
                 const r = await ApiClient.get<{
-                  data: { task: { result?: string; error?: string; failure_class?: string | null; isolation?: AgentTaskIsolation | null }; steps?: Array<{ step_type: string; content?: string }> };
+                  data: { task: { result?: string; error?: string; failure_class?: string | null; isolation?: AgentTaskIsolation | null; verification_status?: string | null }; steps?: Array<{ step_type: string; content?: string }> };
                 }>(`/api/agent-tasks/${taskId}`);
                 result = r?.data?.task?.result ?? "";
                 if (status === "failed" && r?.data?.task?.error) failure = { error: r.data.task.error, failureClass: r.data.task.failure_class ?? null };
                 if (r?.data?.task) isolation = isolationFromTask(r.data.task);
+                if (r?.data?.task) verification = verificationFromTask(r.data.task);
                 // 코드 작업 diff 스텝 — 채팅 카드에 DiffView 로 인라인 렌더(마지막 diff 사용).
                 diff = (r?.data?.steps ?? []).filter((s) => s.step_type === "diff").pop()?.content || undefined;
                 // deliverable 아티팩트 — store 등록 후 카드가 칩으로 렌더.
@@ -803,7 +808,7 @@ export function useChatSocket() {
                 files = f?.data?.files ?? [];
               } catch { /* 파일 없음 */ }
               if (!isLatestTerminalFetch(terminalFetchGenRef.current, taskId, fetchGen)) return;
-              merge({ result, artifactIds, files, diff, lastStep: undefined, ...failure, ...isolation }, undefined);
+              merge({ result, artifactIds, files, diff, lastStep: undefined, ...failure, ...isolation, ...verification }, undefined);
             })();
           } else if (status === "paused") {
             // 승인 대기 — 해당 task 의 pending approval 조회 → 카드에 인라인 승인 버튼.
@@ -865,6 +870,33 @@ export function useChatSocket() {
     window.addEventListener(AUTH_RESTORED_EVENT, onAuthRestored);
     return () => window.removeEventListener(AUTH_RESTORED_EVENT, onAuthRestored);
   }, []);
+
+  // 새로고침 뒤 답변 이어받기(lib/stream-resume-marker) — 떠날 때 생성 중이면 표식을 적고, 다시 열리면 인증 확정 뒤 한 번
+  // 그 대화를 열어 resume 을 보낸다(세션 복원 재핸드셰이크가 끝난 소켓으로 — 아직 안 열렸으면 열릴 때 pendingResumeRef 로).
+  const authResolved = useAppStore((s) => s.authResolved);
+  useEffect(() => {
+    const onPageHide = (e: PageTransitionEvent) => {
+      if (e.persisted) return; // 뒤로 가기 캐시 — 그대로 돌아와 종전 재연결 경로가 잇는다
+      const s = useAppStore.getState();
+      if (!s.isGenerating || !s.currentSessionId || pendingSendRef.current) return;
+      saveStreamResumeMarker(tabStorage(), { sessionId: s.currentSessionId, streamId: streamCursorRef.current.streamId, at: Date.now() });
+    };
+    window.addEventListener("pagehide", onPageHide);
+    return () => window.removeEventListener("pagehide", onPageHide);
+  }, []);
+  useEffect(() => {
+    if (!authResolved) return;
+    const marker = takeStreamResumeMarker(tabStorage(), Date.now(), CLIENT_TIMING.STREAM_RESUME_MARKER_MAX_AGE_MS);
+    if (!marker) return;
+    void openChatSession(marker.sessionId).then((result) => {
+      const s = useAppStore.getState();
+      if (result !== "opened" || unmountedRef.current || s.isGenerating || !canResumeInto(s.chatHistory)) return;
+      streamCursorRef.current = marker.streamId ? { streamId: marker.streamId, lastSeq: 0 } : EMPTY_STREAM_CURSOR;
+      const ws = wsRef.current;
+      if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "resume", anonSessionId: getAnonSessionId(), ...resumeCursorFields(streamCursorRef.current) }));
+      else pendingResumeRef.current = true;
+    });
+  }, [authResolved]);
 
   // 네트워크·탭 복귀 — 소켓이 열려 있으면 살아 있는지 바로 확인(죽었으면 ws-liveness 가 제한시간 안에 버리고 재연결),
   // 이미 닫혔으면 백오프 대기를 버리고 바로 다시 연다.

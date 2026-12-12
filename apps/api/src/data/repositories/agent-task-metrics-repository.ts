@@ -159,6 +159,23 @@ export class AgentTaskMetricsRepository extends BaseRepository {
     }
 
     /**
+     * 검증 결과 4상태 분포(하네스 V1) — 끝난 작업(completed·failed)의 verification_status 별 건수.
+     * NULL 은 이 값을 남기기 전(204 이전)의 기록이라 따로 센다(일괄 보정하지 않는다).
+     */
+    async getVerificationStatusDistribution(days: number): Promise<Array<{ verification_status: string | null; tasks: string }>> {
+        const result = await this.query<{ verification_status: string | null; tasks: string }>(
+            `SELECT verification_status, COUNT(*) AS tasks
+             FROM agent_tasks
+             WHERE status IN ('completed', 'failed')
+               AND created_at >= NOW() - ($1 || ' days')::interval
+             GROUP BY verification_status
+             ORDER BY tasks DESC`,
+            [String(days)]
+        );
+        return result.rows;
+    }
+
+    /**
      * 실패 사유 분포 — failed 작업의 error 첫 줄 앞 80자 기준 GROUP BY.
      * goal_incomplete(목표 미달성 판정) 가 얼마나 차지하는지 보는 것이 주 용도.
      */

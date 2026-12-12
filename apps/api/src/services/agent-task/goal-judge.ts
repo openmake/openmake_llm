@@ -125,8 +125,43 @@ export function withUserRejectionsJudgeNote(execCtx: string, rejections: Readonl
  * 목표 달성 judge — 판정 전용 LLM 1회 호출. true=달성, false=미달성,
  * null=판정 불가(호출 실패/파싱 실패) → 호출자가 fail-open(완료 유지) 처리.
  */
+/**
+ * 판정 불가의 원인(하네스 V1) — 호출 실패(HTTP 상태·코드·모델)와 응답 파싱 실패를 가른다. 종전엔 둘 다 "(파싱 실패)" 로 기록돼
+ * 판정 모델의 403 이 파싱 실패로 보였다.
+ */
+export interface JudgeFailure { kind: 'call_error' | 'parse_error'; status?: number; code?: string; model?: string }
+
 /** judge 판정 + 사유. `achieved: null` 은 판정 불가(fail-open). `raw` 는 파싱 실패 규명용 응답 앞부분 */
-interface JudgeOutcome { achieved: boolean | null; reason: string; raw: string }
+export interface JudgeOutcome {
+    achieved: boolean | null;
+    reason: string;
+    raw: string;
+    /** 판정 불가일 때 그 원인 */
+    failure?: JudgeFailure;
+    /** 첫 판정 모델이 호출에 실패해 내부 판정 모델로 다시 물었을 때 첫 실패(하네스 V1) */
+    retriedFrom?: JudgeFailure;
+}
+
+/** PURE: 판정 호출 오류의 HTTP 상태·코드 — provider 오류마다 필드 이름이 다르다. */
+export function judgeCallFailure(e: unknown, model?: string): JudgeFailure {
+    const o = (e && typeof e === 'object' ? e : {}) as { status?: unknown; statusCode?: unknown; code?: unknown; response?: { status?: unknown } };
+    const status = [o.status, o.statusCode, o.response?.status].find((v): v is number => typeof v === 'number');
+    return {
+        kind: 'call_error',
+        ...(status !== undefined ? { status } : {}),
+        ...(typeof o.code === 'string' && o.code ? { code: o.code } : {}),
+        ...(model ? { model } : {}),
+    };
+}
+
+/**
+ * PURE: 이 판정 호출 실패를 내부 판정 모델로 다시 물을 만한가(하네스 V1) — 4xx(429 제외)·5xx·상태 없는 연결 오류.
+ * 429 는 잠시 몰린 것이라 같은 판정을 다른 모델로 옮기지 않는다(설계 기본값). 파싱 실패는 모델이 답은 했으니 다시 묻지 않는다.
+ */
+export function shouldRetryJudgeInternally(f: JudgeFailure | undefined): boolean {
+    if (f?.kind !== 'call_error') return false;
+    return f.status === undefined || (f.status >= 400 && f.status !== 429);
+}
 
 /**
  * judge 호출 — 판정과 **사유를 함께** 돌려준다.
@@ -160,14 +195,20 @@ export async function judgeGoal(
         const reason = reasonMatch ? reasonMatch[1].replace(/\\"/g, '"').slice(0, AGENT_TASK_LIMITS.GOAL_JUDGE_REASON_MAX_CHARS) : '';
         if (!m) {
             logger.debug(`[AgentTask] judge 응답 파싱 불가 — fail-open: ${raw.slice(0, 200)}`);
-            return { achieved: null, reason, raw };
+            return { achieved: null, reason, raw, failure: { kind: 'parse_error', ...(modelOf(client) ? { model: modelOf(client) } : {}) } };
         }
         return { achieved: m[1] === 'true', reason, raw };
     } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
-        logger.warn(`[AgentTask] judge 호출 실패 — fail-open: ${msg}`);
-        return { achieved: null, reason: '', raw: `error: ${msg.slice(0, 200)}` };
+        const failure = judgeCallFailure(e, modelOf(client));
+        logger.warn(`[AgentTask] judge 호출 실패 — fail-open: ${failure.status ? `HTTP ${failure.status} ` : ''}${msg}`);
+        return { achieved: null, reason: '', raw: `error: ${msg.slice(0, 200)}`, failure };
     }
+}
+
+/** 판정 모델 이름 — 대역 클라이언트에는 없을 수 있다. */
+function modelOf(client: LLMClient): string | undefined {
+    try { return typeof client.model === 'string' && client.model ? client.model : undefined; } catch { return undefined; }
 }
 
 /** 호환 래퍼 — 판정 결과만. 신규 호출부는 judgeGoal 을 쓴다. */

@@ -21,6 +21,18 @@ export interface ParkedTaskRow {
     waited_ms: string | number | null;
     has_decision: boolean;
     has_live_pending: boolean;
+    /** 주차 표식(마지막 전이 이벤트) id — 만료는 이 표식이 그대로일 때만(하네스 A2). bigint 라 문자열. 대역 행에는 없을 수 있다 */
+    park_event_id?: string | number | null;
+    /** 다음 쪽 커서 — updated_at 을 마이크로초까지 담은 문자열(JS Date 로 바꾸면 잘려 같은 행을 다시 읽는다) */
+    cursor_updated_at?: string | null;
+    /** 모델 대기만 — 진행(턴 체크포인트·사용자 재실행) 없이 이어진 첫 모델 대기부터 잰 시간. 재개 → 재대기가 기산점을 되돌리지 않게(A4) */
+    model_wait_total_ms?: string | number | null;
+}
+
+/** 주차 목록 조회 선택 — 사유 거르기와 (updated_at, id) 커서(하네스 A3). */
+export interface ParkedListOptions {
+    reason?: string;
+    after?: { updatedAt: string; id: string };
 }
 
 export class AgentTaskParkRepository extends BaseRepository {

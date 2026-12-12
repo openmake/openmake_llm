@@ -3,9 +3,20 @@
  */
 const markParked = jest.fn(async (..._a: unknown[]) => undefined);
 const updateAgentTask = jest.fn(async (..._a: unknown[]) => undefined);
-jest.mock('../../../data/models/unified-database', () => ({ getPool: () => ({}), getUnifiedDatabase: () => ({ updateAgentTask: (...a: unknown[]) => updateAgentTask(...a) }) }));
+const getAgentTask = jest.fn(async (_id: string): Promise<Record<string, unknown> | undefined> => undefined);
+jest.mock('../../../data/models/unified-database', () => ({ getPool: () => ({}), getUnifiedDatabase: () => ({ updateAgentTask: (...a: unknown[]) => updateAgentTask(...a), getAgentTask: (id: string) => getAgentTask(id) }) }));
 const listParkedTasks = jest.fn();
-jest.mock('../../../data/repositories/agent-task-repository', () => ({ AgentTaskRepository: jest.fn().mockImplementation(() => ({ markParked: (...a: unknown[]) => markParked(...a), listParkedTasks: () => listParkedTasks() })) }));
+const failParkedTask = jest.fn(async (..._a: unknown[]) => true);
+jest.mock('../../../data/repositories/agent-task-repository', () => ({ AgentTaskRepository: jest.fn().mockImplementation(() => ({
+    markParked: (...a: unknown[]) => markParked(...a),
+    listParkedTasks: (...a: unknown[]) => listParkedTasks(...a),
+    failParkedTask: (...a: unknown[]) => failParkedTask(...a),
+})) }));
+// 작업 모델 해석(A4) — 기본은 내부 모델. 시험마다 사용자별 모델을 바꾼다.
+const resolveRole = jest.fn();
+jest.mock('../../model-role-resolver', () => ({ resolveRoleClientForUser: (...a: unknown[]) => resolveRole(...a) }));
+const vision = jest.fn((_p: string, _m: string): boolean | undefined => undefined);
+jest.mock('../../chat-service/model-capabilities', () => ({ knownExternalVision: (p: string, m: string) => vision(p, m) }));
 const resumeParkedTask = jest.fn(async (_id: string) => true);
 jest.mock('../hitl-park', () => ({ resumeParkedTask: (id: string) => resumeParkedTask(id) }));
 const unattended = new Set<string>();
@@ -24,7 +35,11 @@ import { classifyAgentTaskFailure } from '../../../config/agent-task-failure-cla
 const outage = Object.assign(new Error('503 Service Unavailable'), { status: 503 });
 const ctx = () => ({ taskId: 't1', signal: new AbortController().signal, update: jest.fn(async () => undefined) });
 
-beforeEach(() => { jest.clearAllMocks(); unattended.clear(); loop.MODEL_WAIT_ENABLED = true; resumeParkedTask.mockResolvedValue(true); });
+beforeEach(() => {
+    jest.clearAllMocks(); unattended.clear(); loop.MODEL_WAIT_ENABLED = true; resumeParkedTask.mockResolvedValue(true);
+    failParkedTask.mockResolvedValue(true);
+    resolveRole.mockImplementation(async () => ({ providerId: 'local-llm', modelId: 'agent-model', fullId: 'local-llm:agent-model', client: { derive: () => ({ chat: (...a: unknown[]) => chat(...a) }) } }));
+});
 
 describe('parkForModelOutage', () => {
     it('재시도를 다 쓴 일시적 모델 오류면 작업을 멈춰 두고(paused + model_wait) 주차로 끝낸다', async () => {
@@ -124,11 +139,12 @@ describe('sweepModelWaitTasks', () => {
         expect(updateAgentTask).not.toHaveBeenCalled();
     });
 
-    it('응답하지 않는 채 상한을 넘기면 model_wait_expired 로 실패시키고 알림 표식을 남긴다', async () => {
+    it('응답하지 않는 채 상한을 넘기면 model_wait_expired 로 실패시킨다 — 읽은 주차 표식 그대로일 때만(조건부 만료, 알림 표식은 저장소가 남긴다)', async () => {
         chat.mockRejectedValue(outage);
-        listParkedTasks.mockResolvedValue([row({ waited_ms: '60001' })]);
+        listParkedTasks.mockResolvedValue([row({ waited_ms: '60001', park_event_id: '42' })]);
         await expect(sweepModelWaitTasks()).resolves.toEqual({ resumed: 0, expired: 1 });
-        expect(updateAgentTask).toHaveBeenCalledWith('t1', { status: 'failed', error: 'model_wait_expired', terminalNotifyPending: true });
+        expect(failParkedTask).toHaveBeenCalledWith('t1', { parkEventId: '42', reason: 'model_wait', error: 'model_wait_expired' });
+        expect(updateAgentTask).not.toHaveBeenCalled();
     });
 
     it('조회·개별 처리 실패는 삼킨다', async () => {
@@ -138,6 +154,103 @@ describe('sweepModelWaitTasks', () => {
         listParkedTasks.mockResolvedValue([row({}), row({ id: 't2' })]);
         resumeParkedTask.mockRejectedValueOnce(new Error('boom'));
         await expect(sweepModelWaitTasks()).resolves.toEqual({ resumed: 1, expired: 0 });
+    });
+});
+
+/** 하네스 A2 — 목록 조회·모델 확인 사이에 재개된(또는 다시 대기에 들어간) 작업을 옛 정보로 만료하지 않는다. */
+describe('sweepModelWaitTasks — 재개·만료 경합(A2)', () => {
+    it('그 사이 재개돼 조건부 만료가 0행이면 만료로 세지 않는다(덮어쓰지 않는다)', async () => {
+        chat.mockRejectedValue(outage);
+        failParkedTask.mockResolvedValueOnce(false);
+        listParkedTasks.mockResolvedValue([{ id: 't1', reason: 'model_wait', waited_ms: '60001', park_event_id: '7' }]);
+        await expect(sweepModelWaitTasks()).resolves.toEqual({ resumed: 0, expired: 0 });
+        expect(failParkedTask).toHaveBeenCalledWith('t1', expect.objectContaining({ parkEventId: '7' }));
+        expect(updateAgentTask).not.toHaveBeenCalled();
+    });
+});
+
+/**
+ * 하네스 A3 — 모든 사유를 합쳐 오래된 200건만 읽던 조회. 저장소처럼 한도·사유·커서를 지키는 대역으로 경계를 잰다:
+ * 앞에 다른 사유가 199·200·201건 있어도 모델 대기 작업이 재개된다(종전에는 200·201 에서 빠졌다).
+ */
+describe('sweepModelWaitTasks — 다른 사유 200건 뒤의 모델 대기(A3)', () => {
+    type Row = { id: string; reason: string; waited_ms: string; cursor_updated_at: string };
+    const fakeRepo = (rows: Row[]) => async (limit = 200, opts: { reason?: string; after?: { updatedAt: string; id: string } } = {}) => rows
+        .filter((r) => !opts.reason || r.reason === opts.reason)
+        .filter((r) => !opts.after || r.cursor_updated_at > opts.after.updatedAt || (r.cursor_updated_at === opts.after.updatedAt && r.id > opts.after.id))
+        .sort((a, b) => a.cursor_updated_at.localeCompare(b.cursor_updated_at) || a.id.localeCompare(b.id))
+        .slice(0, limit);
+    const ts = (i: number) => `2026-12-12 10:00:${String(Math.floor(i / 100)).padStart(2, '0')}.${String(i % 100).padStart(6, '0')}+09`;
+
+    it.each([199, 200, 201])('앞에 다른 사유 %i건 → 모델 대기 작업도 재개된다', async (n) => {
+        chat.mockResolvedValue({ content: 'ok' });
+        const others: Row[] = Array.from({ length: n }, (_, i) => ({ id: `h${String(i).padStart(4, '0')}`, reason: 'hitl_parked', waited_ms: '1', cursor_updated_at: ts(i) }));
+        const target: Row = { id: 'mw', reason: 'model_wait', waited_ms: '1000', cursor_updated_at: ts(n + 1) };
+        listParkedTasks.mockImplementation(fakeRepo([...others, target]));
+        await expect(sweepModelWaitTasks()).resolves.toEqual({ resumed: 1, expired: 0 });
+        expect(resumeParkedTask).toHaveBeenCalledWith('mw');
+    });
+});
+
+/** 하네스 A4 — 기본 모델 하나로 전체 재개를 판단하던 것. 작업이 실제로 쓸 모델마다 확인한다. */
+describe('sweepModelWaitTasks — 작업 모델별 확인(A4)', () => {
+    const extChat = jest.fn();
+    const external = { providerId: 'ext', modelId: 'ext-model', fullId: 'ext:ext-model', client: { derive: () => ({ chat: (...a: unknown[]) => extChat(...a) }) } };
+
+    beforeEach(() => {
+        extChat.mockReset();
+        resolveRole.mockImplementation(async (_role: string, userId: string) => (userId === 'u-ext' ? external
+            : { providerId: 'local-llm', modelId: 'agent-model', fullId: 'local-llm:agent-model', client: { derive: () => ({ chat: (...a: unknown[]) => chat(...a) }) } }));
+        getAgentTask.mockResolvedValue({ id: 'x', goal: '보고서 정리', executor: 'sandbox' });
+    });
+
+    it('기본 모델만 응답하면 외부 모델 작업은 재개하지 않는다(실제로 쓸 모델이 아직 죽어 있다)', async () => {
+        chat.mockResolvedValue({ content: 'ok' });
+        extChat.mockRejectedValue(outage);
+        listParkedTasks.mockResolvedValue([
+            { id: 't-local', user_id: 'u-local', reason: 'model_wait', waited_ms: '1000' },
+            { id: 't-ext', user_id: 'u-ext', reason: 'model_wait', waited_ms: '1000' },
+        ]);
+        await expect(sweepModelWaitTasks()).resolves.toEqual({ resumed: 1, expired: 0 });
+        expect(resumeParkedTask.mock.calls.map(([id]) => id)).toEqual(['t-local']);
+    });
+
+    it('외부 모델만 응답하면 외부 모델 작업만 재개한다', async () => {
+        chat.mockRejectedValue(outage);
+        extChat.mockResolvedValue({ content: 'ok' });
+        listParkedTasks.mockResolvedValue([
+            { id: 't-local', user_id: 'u-local', reason: 'model_wait', waited_ms: '1000' },
+            { id: 't-ext', user_id: 'u-ext', reason: 'model_wait', waited_ms: '1000' },
+        ]);
+        await expect(sweepModelWaitTasks()).resolves.toEqual({ resumed: 1, expired: 0 });
+        expect(resumeParkedTask.mock.calls.map(([id]) => id)).toEqual(['t-ext']);
+    });
+
+    it('같은 모델을 쓰는 작업끼리는 확인을 한 번만 한다', async () => {
+        extChat.mockResolvedValue({ content: 'ok' });
+        listParkedTasks.mockResolvedValue([
+            { id: 'a', user_id: 'u-ext', reason: 'model_wait', waited_ms: '1' },
+            { id: 'b', user_id: 'u-ext', reason: 'model_wait', waited_ms: '1' },
+        ]);
+        await expect(sweepModelWaitTasks()).resolves.toEqual({ resumed: 2, expired: 0 });
+        expect(extChat).toHaveBeenCalledTimes(1);
+    });
+
+    it('이미지 입력을 못 받는 외부 모델로 배정된 이미지 작업은 내부 기본 모델로 판단한다(작업 시작과 같은 규칙)', async () => {
+        chat.mockResolvedValue({ content: 'ok' });
+        extChat.mockRejectedValue(outage);
+        vision.mockReturnValue(false);
+        getAgentTask.mockResolvedValue({ id: 't-img', goal: '그림 설명', executor: 'sandbox', input_images: ['data:image/png;base64,AAAA'] });
+        listParkedTasks.mockResolvedValue([{ id: 't-img', user_id: 'u-ext', reason: 'model_wait', waited_ms: '1000' }]);
+        await expect(sweepModelWaitTasks()).resolves.toEqual({ resumed: 1, expired: 0 });
+        expect(extChat).not.toHaveBeenCalled();
+        vision.mockReturnValue(undefined);
+    });
+
+    it('재개 → 진행 없이 다시 대기하면 대기 시간을 처음부터 다시 재지 않는다 — 진행 없는 첫 대기부터 잰 시간으로 만료', async () => {
+        chat.mockRejectedValue(outage);
+        listParkedTasks.mockResolvedValue([{ id: 't1', reason: 'model_wait', waited_ms: '1000', model_wait_total_ms: '60001', park_event_id: '9' }]);
+        await expect(sweepModelWaitTasks()).resolves.toEqual({ resumed: 0, expired: 1 });
     });
 });
 
