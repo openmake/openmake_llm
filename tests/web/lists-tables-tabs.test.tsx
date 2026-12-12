@@ -3,6 +3,7 @@
  * - H5 기록: 쪽 머리 오른쪽 "새 폴더"(md 이상) — 레일의 새 폴더 입력 줄을 연다
  * - H6 기록: 폴더 줄 단추가 레일 폭을 다 쓰고 개수는 오른쪽 끝(본문 글꼴) · 이름 바꾸기 · 지우기는 줄 위에 겹쳐 둔다
  * - H9 기록: 결과 줄 시간은 본문 글꼴
+ * - X2 · X3 · X4 확장: "주소로 설치" + 아이콘, 탭 줄 글자 굵기 500, 검색에 돋보기 · 폭 320
  * 레이아웃은 jsdom 이 계산하지 않으므로 클래스 · 구조를 본다(실측은 보고서).
  */
 import './dom-before-react';
@@ -14,8 +15,9 @@ import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared
 import { PathnameContext, SearchParamsContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime';
 import ko from '../../apps/web/messages/ko.json';
 import HistoryPage from '../../apps/web/app/(workspace)/history/page';
+import { ExtensionsWorkspace } from '../../apps/web/components/extensions/extensions-workspace';
 import { useAppStore } from '../../apps/web/lib/store';
-import { mount, ok } from './install-harness';
+import { mount, ok, type Routes } from './install-harness';
 
 // 요소를 assert.equal(…, null) 로 비교하지 않는다 — 실패하면 보고기가 JSDOM 요소를 통째로 직렬화하다 멈춘다. 참/거짓으로 본다.
 const cls = (el: Element | null | undefined) => (el?.getAttribute('class') ?? '').split(/\s+/);
@@ -81,6 +83,39 @@ test('H5 · H6 · H9 기록 — 머리의 새 폴더는 레일 입력 줄을 열
     const time = [...doc.querySelectorAll('span')].find((s) => cls(s).includes('w-[72px]'))!;
     assert.ok(time && time.textContent!.trim(), '결과 줄 시간');
     assert.ok(!cls(time).includes('font-mono') && cls(time).includes('tabular-nums'), `시간은 본문 글꼴(숫자 폭은 고르게): ${time.getAttribute('class')}`);
+    assert.deepEqual(v.intlErrors, []);
+  } finally { await v.cleanup(); }
+});
+
+const EXT_ROUTES: Routes = {
+  'GET /api/addons': () => ok({ addons: [{ id: 'skill-runtime', enabled: true }, { id: 'mcp-runtime', enabled: true }] }),
+  'GET /api/mcp/servers': () => ok({ servers: [] }),
+  'GET /api/agents/skills': () => ok({ skills: [], total: 0, limit: 50, offset: 0 }),
+  'GET /api/agents/skills/user-assigned': () => ok([]),
+};
+
+test('X2 · X3 · X4 확장 — 주소로 설치에 + 아이콘, 탭 글자 굵기 500, 검색에 돋보기 · 폭 320', async () => {
+  identity();
+  const x = ko.extensionWorkspace;
+  const v = await mount(<Providers pathname="/extensions"><ExtensionsWorkspace view="installed" /></Providers>, EXT_ROUTES);
+  try {
+    const doc = v.window.document;
+    await v.until(() => !!doc.querySelector('input[type="search"]'), '검색 입력');
+    const install = [...doc.querySelectorAll('button')].find((b) => b.textContent!.includes(ko.extensions.installButton))!;
+    assert.ok(install?.querySelector('svg'), '"주소로 설치" 앞 + 아이콘');
+
+    const nav = doc.querySelector('nav[data-extension-tabs]')!;
+    assert.ok(nav, '탭 줄');
+    assert.ok(has(nav, '[--font-weight-normal:500]', '[--font-weight-semibold:500]'), `고른 칸도 500(Astryx 탭 굵기 변수를 이 줄에서만): ${nav.getAttribute('class')}`);
+    assert.ok(nav.textContent!.includes(x.installed) && nav.textContent!.includes(x.discover) && nav.textContent!.includes(x.create), '세 탭 그대로');
+
+    const input = doc.querySelector<HTMLInputElement>('input[type="search"]')!;
+    let box: Element | null = input;
+    while (box && !cls(box).includes('sm:w-80')) box = box.parentElement;
+    assert.ok(box, `검색 상자 폭 sm:w-80(320)`);
+    assert.ok(!cls(box).includes('sm:w-72'));
+    assert.ok(box!.querySelector('svg'), '검색 상자 앞 돋보기');
+    assert.equal(input.placeholder, x.search, '자리 글자 그대로');
     assert.deepEqual(v.intlErrors, []);
   } finally { await v.cleanup(); }
 });
