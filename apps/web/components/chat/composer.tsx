@@ -614,6 +614,8 @@ export function Composer() {
   const canSend = !!text.trim() || files.length > 0 || images.length > 0;
   const chipClass = "inline-flex h-8 shrink-0 items-center gap-1 rounded-full px-2.5 text-[13px] font-medium transition pointer-coarse:h-11";
   const roundButtonClass = "grid h-9 w-9 shrink-0 place-items-center rounded-full transition pointer-coarse:h-11 pointer-coarse:w-11";
+  // 보내기 · 중단 · 대기열 — 시안 .x-send 34(sm 부터. 좁은 폭은 종전 36, 터치 44 — pointer-coarse 규칙이 뒤에 와서 이긴다)
+  const sendSizeClass = "sm:h-[34px] sm:w-[34px]";
 
   // 메뉴 안 조절 행 — 켠 토글 아래에 붙는다(추론 강도 / 승인 방식·에이전트 추론·로컬 실행)
   const subRows: Record<string, ReactNode> = {
@@ -694,7 +696,8 @@ export function Composer() {
   };
 
   return (
-    <div className="mx-auto w-full max-w-3xl shrink-0 px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+    // 폭 — 시안 입력창 760(.x-hero-in · .x-dock-in) + 좌우 16. 아래 여백은 sm 부터 시안 18(.x-dock), 좁은 폭은 종전 16
+    <div className="mx-auto w-full max-w-[49.5rem] shrink-0 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:pb-[max(1.125rem,env(safe-area-inset-bottom))]">
       <div
         ref={rootRef}
         data-composer-hero={heroMode || undefined}
@@ -984,9 +987,12 @@ export function Composer() {
           }}
           rows={1}
           placeholder={t("placeholder")}
+          // sm 부터 시안 .x-comp .ta — 15.5/1.6, 글자 위 16(입력창 14 + 2) · 아래 10 · 좌 18 · 우 14. 빈 화면은 시안 최소 높이(14 + 52).
+          // 좁은 폭은 종전 그대로(모바일 시안 값은 따로다. 767px 이하는 전역 규칙이 16px 로 둔다)
           className={cn(
             "block w-full resize-none bg-transparent px-[1.125rem] pt-3.5 text-[15px] leading-relaxed text-fg outline-none placeholder:text-muted",
-            heroMode && "min-h-[3.25rem]",
+            "sm:pb-2.5 sm:pl-[18px] sm:pr-3.5 sm:pt-4 sm:text-[15.5px] sm:leading-[1.6]",
+            heroMode && "min-h-[3.25rem] sm:min-h-[4.125rem]",
           )}
         />
 
@@ -994,7 +1000,8 @@ export function Composer() {
             좁은 폭(<sm)에서는 한 줄을 지킨다 — 시안 v2 모바일 컴포저처럼 '모드'는 아이콘만, 켠 모드 칩은 아이콘+× 만,
             모델 칩은 숨긴다. 그래도 넘치는 칩은 칩 영역만 가로로 밀린다(+·모드·전송은 늘 보인다). 줄바꿈은 sm 부터(종전 그대로).
             (iOS 신고 2026-12-12: 기본으로 켜진 Thinking 칩이 둘째 줄로 접혀 입력창이 한 줄만큼 두꺼웠다) */}
-        <div className="flex items-end gap-1.5 px-2.5 pb-2.5 pt-1.5">
+        {/* sm 부터 시안 .x-comp-row — 입력창 안쪽 여백(좌 18 · 우 14 · 아래 10)에 맞추고, 위 여백은 글자 칸의 아래 10 이 맡는다 */}
+        <div className="flex items-end gap-1.5 px-2.5 pb-2.5 pt-1.5 sm:pl-[18px] sm:pr-3.5 sm:pt-0">
           <div className="flex min-w-0 flex-1 items-center gap-1 sm:flex-wrap">
             {/* 파일 첨부 */}
             <input
@@ -1144,7 +1151,7 @@ export function Composer() {
                 좁은 폭(<sm)에서는 숨긴다 — 시안 v2 모바일 컴포저에 모델 칩이 없다(아래 줄을 한 줄로 지키는 몫). */}
             {isGuest ? (
               <span
-                className="hidden h-8 max-w-[13rem] items-center gap-1.5 rounded-full px-2.5 text-xs font-medium text-muted sm:inline-flex"
+                className="hidden h-8 max-w-[13rem] items-center gap-1.5 rounded-full px-2.5 text-[13px] font-medium text-muted sm:inline-flex"
                 title={tSettings("guestModelNotice")}
                 aria-label={t("modelLabel")}
               >
@@ -1162,13 +1169,14 @@ export function Composer() {
                 }}
                 title={modelTitle}
                 aria-label={t("modelChipLabel", { model: modelName })}
-                className="hidden h-8 max-w-[13rem] items-center gap-1.5 rounded-full px-2.5 text-xs font-medium text-fg-2 transition hover:bg-surface-2 hover:text-fg sm:inline-flex pointer-coarse:h-11"
+                // 시안 .x-cb.model — 13px · 점 7 · 사이 7
+                className="hidden h-8 max-w-[13rem] items-center gap-[7px] rounded-full px-2.5 text-[13px] font-medium text-fg-2 transition hover:bg-surface-2 hover:text-fg sm:inline-flex pointer-coarse:h-11"
               >
                 {/* 저장한 기본 모델을 못 써(키 꺼짐 등) 자동으로 답하는 중 — 서버 판정 사유를 경고로 보인다 */}
                 {modelFallback ? (
                   <AlertTriangle className="h-3 w-3 shrink-0 text-warn" aria-hidden />
                 ) : (
-                  <span aria-hidden className={cn("h-1.5 w-1.5 shrink-0 rounded-full", isAutoModel ? "bg-m-auto" : "bg-m-default")} />
+                  <span aria-hidden className={cn("h-[7px] w-[7px] shrink-0 rounded-full", isAutoModel ? "bg-m-auto" : "bg-m-default")} />
                 )}
                 <span className="truncate">{modelName}</span>
                 <ChevronDown className="h-3 w-3 shrink-0 text-muted" aria-hidden />
@@ -1182,7 +1190,7 @@ export function Composer() {
                 disabled={queueFull}
                 title={queueFull ? t("followupQueue.full", { max: FOLLOWUP_QUEUE_MAX }) : t("followupQueue.add")}
                 aria-label={t("followupQueue.add")}
-                className={cn(roundButtonClass, "bg-accent-soft text-accent hover:bg-accent hover:text-accent-fg disabled:opacity-40")}
+                className={cn(roundButtonClass, sendSizeClass, "bg-accent-soft text-accent hover:bg-accent hover:text-accent-fg disabled:opacity-40")}
               >
                 <ListPlus className="h-4 w-4" />
               </button>
@@ -1192,7 +1200,7 @@ export function Composer() {
                 type="button"
                 onClick={abort}
                 aria-label={t("stop")}
-                className={cn(roundButtonClass, "bg-fg text-surface hover:opacity-85")}
+                className={cn(roundButtonClass, sendSizeClass, "bg-fg text-surface hover:opacity-85")}
               >
                 <Square className="h-3.5 w-3.5 fill-current" />
               </button>
@@ -1204,6 +1212,7 @@ export function Composer() {
                 aria-label={t("send")}
                 className={cn(
                   roundButtonClass,
+                  sendSizeClass,
                   "bg-accent text-accent-fg [box-shadow:var(--hl-top,none)] hover:bg-accent-hover disabled:bg-surface-3 disabled:text-muted disabled:[box-shadow:none]",
                 )}
               >
@@ -1219,9 +1228,9 @@ export function Composer() {
           {tSettings("guestModelNotice")}
         </p>
       )}
-      {/* 안내 문구 — 대화 중에만(빈 화면의 가운데 입력창 아래에는 빠른 시작 카드가 온다) */}
+      {/* 안내 문구 — 대화 중에만(빈 화면의 가운데 입력창 아래에는 빠른 시작 카드가 온다). 크기는 시안 .x-disc 12/1.45 */}
       {!heroMode && (
-        <p className="mt-2 text-center text-[11px] text-muted">
+        <p className="mt-2 text-center text-xs leading-[1.45] text-muted">
           {t("disclaimer")}
         </p>
       )}

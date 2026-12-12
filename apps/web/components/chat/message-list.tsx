@@ -950,7 +950,8 @@ export function MessageList() {
   if (chatHistory.length === 0) return <EmptyHero />;
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-6 px-4 py-6" aria-busy={isGenerating}>
+    // 읽기 폭 — 시안 본문 680(스레드 760 − 좌우 40) + 좌우 16. 입력창(760)이 본문보다 양쪽 40 씩 넓다(시안과 같은 비례)
+    <div className="mx-auto w-full max-w-[44.5rem] space-y-6 px-4 py-6" aria-busy={isGenerating}>
       <StreamStatusAnnouncer />
       {chatHistory.map((m, i) => {
         if (m.role === "user") return <UserMessage key={i} content={m.content} images={m.images} />;

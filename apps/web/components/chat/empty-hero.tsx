@@ -49,7 +49,8 @@ export function EmptyHero() {
 
   return (
     <>
-      <div className="relative isolate order-first mx-auto flex w-full max-w-3xl shrink-0 flex-col items-center justify-center px-4 pb-6 pt-10 text-center max-md:flex-1 md:pb-8">
+      {/* 빈 화면 기둥 폭 — 시안 .x-hero-in 760(+ 좌우 16). 인사 · 입력창 · 빠른 시작 · 이어서 하기가 같은 양끝에 선다 */}
+      <div className="relative isolate order-first mx-auto flex w-full max-w-[49.5rem] shrink-0 flex-col items-center justify-center px-4 pb-6 pt-10 text-center max-md:flex-1 md:pb-8">
         {/* 오로라 — 정지 상태(움직임 없음). 색은 토큰(--aurora-*)이 있으면 그것, 없으면 강조색을 옅게 */}
         <div aria-hidden className="pointer-events-none absolute left-1/2 top-1/2 -z-10 h-[20rem] w-[min(55rem,100vw)] -translate-x-1/2 -translate-y-1/2 opacity-95 blur-[36px]">
           <span className="absolute left-[12%] top-[18%] h-[62%] w-[46%] rounded-full bg-[radial-gradient(closest-side,var(--aurora-1,color-mix(in_srgb,var(--accent)_20%,transparent)),transparent)]" />
@@ -82,7 +83,7 @@ export function EmptyHero() {
 
       <div
         data-testid="quick-starts"
-        className="mx-auto flex w-full max-w-3xl shrink-0 gap-2 overflow-x-auto px-4 pb-2.5 [scrollbar-width:none] md:order-1 md:grid md:grid-cols-4 md:gap-2.5 md:overflow-visible md:pb-0 md:pt-4"
+        className="mx-auto flex w-full max-w-[49.5rem] shrink-0 gap-2 overflow-x-auto px-4 pb-2.5 [scrollbar-width:none] md:order-1 md:grid md:grid-cols-4 md:gap-2.5 md:overflow-visible md:pb-0 md:pt-4"
       >
         {QUICK_STARTS.map((q) => (
           <button

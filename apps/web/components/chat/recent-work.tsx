@@ -63,7 +63,7 @@ export function RecentWork() {
   };
 
   return (
-    <section data-testid="recent-work" className="mx-auto hidden w-full max-w-3xl shrink-0 px-4 pb-8 pt-8 md:order-2 md:block">
+    <section data-testid="recent-work" className="mx-auto hidden w-full max-w-[49.5rem] shrink-0 px-4 pb-8 pt-8 md:order-2 md:block">
       <div className="mb-2.5 flex items-center justify-between px-0.5">
         <h3 className="text-sm font-medium text-fg-2">{t("emptyState.recent.heading")}</h3>
         <Link
