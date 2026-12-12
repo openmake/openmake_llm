@@ -23,8 +23,9 @@ export function ChatStage() {
   return (
     <div
       data-chat-stage={empty ? "empty" : "conversation"}
-      // relative — 안쪽 absolute 요소(sr-only 등)가 셸 밖으로 새지 않게(shell-containing-block)
-      className={cn("relative flex min-h-0 flex-1 flex-col", empty && "overflow-y-auto overflow-x-hidden md:justify-center-safe")}
+      // relative — 안쪽 absolute 요소(sr-only 등)가 셸 밖으로 새지 않게(shell-containing-block).
+      // 빈 화면 넓은 폭의 아래 여백 56 = 시안 .x-hero 아래 40 + 인사 위 16(EmptyHero) — 가운데 맞춤이 시안과 같은 자리에 선다
+      className={cn("relative flex min-h-0 flex-1 flex-col", empty && "overflow-y-auto overflow-x-hidden md:justify-center-safe md:pb-14")}
     >
       {empty ? (
         <Fragment key="messages">

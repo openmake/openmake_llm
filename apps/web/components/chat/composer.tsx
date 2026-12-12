@@ -11,7 +11,6 @@ import {
   Check,
   ChevronDown,
   Paperclip,
-  Scissors,
   X,
   Lock,
   Plus,
@@ -38,6 +37,7 @@ import { groupBridgeDevicesByHost } from "@/lib/bridge-devices";
 import { CHAT_MAX_IMAGES } from "@/lib/chat-history-wire";
 import { isOutside } from "@/lib/outside-pointer";
 import { ModeMenu, ModeSegmented, type ModeToggle } from "@/components/chat/composer-mode-menu";
+import { ComposerAttachments } from "@/components/chat/composer-attachments";
 
 // 슬래시 스킬 호출: "/" + 공백없는 단일 토큰일 때만 드롭다운 표시.
 const SLASH_PATTERN = /^\/(\S*)$/;
@@ -871,47 +871,8 @@ export function Composer() {
           </div>
         )}
 
-        {/* 첨부 칩 — 이미지 썸네일 + 텍스트/파일 칩 */}
-        {(files.length > 0 || images.length > 0) && (
-          <div className="flex flex-wrap gap-1.5 px-3 pt-3">
-            {images.map((img) => (
-              <span
-                key={img.id}
-                title={img.name}
-                className="relative inline-flex h-12 w-12 shrink-0 overflow-hidden rounded-md border border-border bg-surface-2"
-              >
-                {/* data URL 미리보기 — next/image 비대상(로컬 base64). eslint-disable 의도적. */}
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={img.dataUrl} alt={img.name} className="h-full w-full object-cover" />
-                <button
-                  onClick={() => removeImage(img.id)}
-                  aria-label={t("removeAttachment", { name: img.name })}
-                  className="absolute right-0 top-0 grid h-4 w-4 place-items-center rounded-bl bg-bg/70 text-muted hover:text-fg"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              </span>
-            ))}
-            {files.map((f) => (
-              <span
-                key={f.id}
-                title={f.truncated ? t("attachTruncated", { name: f.name }) : f.name}
-                className="inline-flex max-w-[12rem] items-center gap-1.5 rounded-md border border-border bg-surface-2 px-2 py-1 text-xs text-fg"
-              >
-                <Paperclip className="h-3 w-3 shrink-0 text-muted" />
-                <span className="truncate">{f.name}</span>
-                {f.truncated && <Scissors className="h-3 w-3 shrink-0 text-muted" aria-label={t("attachTruncated", { name: f.name })} />}
-                <button
-                  onClick={() => removeFile(f.id)}
-                  aria-label={t("removeAttachment", { name: f.name })}
-                  className="shrink-0 text-muted hover:text-fg"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              </span>
-            ))}
-          </div>
-        )}
+        {/* 첨부 줄 — 그림 썸네일 + 파일 카드(시안 .x-attach · .x-file). 보내는 내용 · 지우기는 여기 상태가 쥔다 */}
+        <ComposerAttachments images={images} files={files} onRemoveImage={removeImage} onRemoveFile={removeFile} />
 
         {slashMenuOpen && slashExt && (
           <slashExt.View
