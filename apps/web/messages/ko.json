@@ -595,6 +595,7 @@
         "pages": "{count}곳 읽음",
         "tools": "도구 {count}회",
         "thought": "생각함",
+        "thoughtSeconds": "생각 {count}초",
         "seconds": "{count}초"
       }
     },
