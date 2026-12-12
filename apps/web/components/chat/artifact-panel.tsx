@@ -566,14 +566,15 @@ export function ArtifactPanel() {
         <button type="button" onClick={closePanel} aria-label={t("closePanel")} className={cn(ICON_BTN, "lg:hidden")}>
           <ChevronDown className="h-5 w-5" />
         </button>
-        <span aria-hidden className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-surface-3 text-fg-2">
-          <FileCode2 className="h-4 w-4" />
+        {/* 종류 아이콘 26 · 모서리 8 · 아이콘 15 — 시안 .x-ph .ti .k */}
+        <span aria-hidden className="grid h-[26px] w-[26px] shrink-0 place-items-center rounded-[var(--radius-element)] bg-surface-3 text-fg-2">
+          <FileCode2 className="h-[15px] w-[15px]" />
         </span>
         <h2 id={titleId} className="min-w-0 truncate font-sans text-sm font-medium tracking-normal text-fg">
           {shown.title}
         </h2>
         {active.streaming ? (
-          <span className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg px-2 text-[13px] text-fg-2 ring-1 ring-inset ring-border">
+          <span className="inline-flex h-[26px] shrink-0 items-center gap-[5px] rounded-[var(--radius-element)] px-2 text-[13px] text-fg-2 ring-1 ring-inset ring-border">
             <span aria-hidden className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
             {t("generating")}
           </span>
@@ -584,19 +585,21 @@ export function ArtifactPanel() {
             menuLabel={t("panel.versionHeading")}
             align="start"
             entries={versionEntries}
-            triggerClassName="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg px-2 text-[13px] text-fg-2 ring-1 ring-inset ring-border transition-colors hover:bg-surface-3 hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent pointer-coarse:min-h-11"
+            // 버전 칩 — 시안 .x-ver 높이 26 · 모서리 8 · 사이 5 · 13px(터치 44). 글자를 꺾지 않아 메뉴 감싸개가 칩 폭 밑으로
+            // 줄지 않는다(줄면 칩이 감싸개 밖으로 넘쳐 옆 단추를 덮는다) — 모자란 폭은 제목이 말줄임으로 낸다
+            triggerClassName="inline-flex h-[26px] shrink-0 items-center gap-[5px] whitespace-nowrap rounded-[var(--radius-element)] px-2 text-[13px] text-fg-2 ring-1 ring-inset ring-border transition-colors hover:bg-surface-3 hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent pointer-coarse:min-h-11"
             trigger={
               <>
                 <span className="sr-only">{t("versionSelect")}: </span>
                 <span>v{shownVersion}</span>
-                {/* 좁은 화면 시트에서도 "v2 · 3분 전" — 시안 모바일 머리(.x-ver) */}
-                {shownTime && <span className="text-muted">· {shownTime}</span>}
-                <ChevronDown aria-hidden className="h-3.5 w-3.5 text-muted" />
+                {/* 좁은 화면 시트에서도 "v2 · 3분 전" — 시안 모바일 머리(.x-ver). 360 보다 좁은 화면은 제목 자리를 위해 시각을 뺀다 */}
+                {shownTime && <span className="text-muted max-[359px]:hidden">· {shownTime}</span>}
+                <ChevronDown aria-hidden className="h-[13px] w-[13px] text-muted" />
               </>
             }
           />
         ) : shownVersion != null ? (
-          <span className="inline-flex h-7 shrink-0 items-center rounded-lg px-2 text-[13px] text-fg-2 ring-1 ring-inset ring-border">
+          <span className="inline-flex h-[26px] shrink-0 items-center rounded-[var(--radius-element)] px-2 text-[13px] text-fg-2 ring-1 ring-inset ring-border">
             v{shownVersion}
           </span>
         ) : null}
@@ -673,9 +676,6 @@ export function ArtifactPanel() {
           })}
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-1">
-          {effectiveTab === "code" && (
-            <button type="button" onClick={copy} className={BAR_BTN}>
-              {copied ? <Check aria-hidden className="h-3.5 w-3.5 text-accent" /> : <Copy aria-hidden className="h-3.5 w-3.5" />}
           {effectiveTab === "code" && !showDiff && (
             <button
               type="button"
@@ -687,6 +687,9 @@ export function ArtifactPanel() {
               <span className="@max-[25rem]:sr-only">{tCode("wrap")}</span>
             </button>
           )}
+          {effectiveTab === "code" && (
+            <button type="button" onClick={copy} className={BAR_BTN}>
+              {copied ? <Check aria-hidden className="h-3.5 w-3.5 text-accent" /> : <Copy aria-hidden className="h-3.5 w-3.5" />}
               <span className="@max-[23rem]:sr-only">{copied ? t("panel.copied") : t("copy")}</span>
             </button>
           )}
@@ -739,7 +742,8 @@ export function ArtifactPanel() {
       )}
 
       {/* 보기 칸 — 본문 + 댓글 레일. 레일 위치는 칸 폭(container query)으로 정한다(aside 에 걸면 공유 모달의 fixed 가 갇힌다). */}
-      <div className="@container relative mx-2.5 mb-1 flex min-h-0 flex-1 overflow-hidden rounded-lg border border-border bg-surface">
+      {/* 보기 칸 아래 10 · 바닥 줄 12px(아래 10) — 시안 .x-pview margin 0 10 10 · .x-pfoot */}
+      <div className="@container relative mx-2.5 mb-2.5 flex min-h-0 flex-1 overflow-hidden rounded-lg border border-border bg-surface">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col @min-[600px]:flex-row">
           <div
             role="tabpanel"
@@ -786,10 +790,10 @@ export function ArtifactPanel() {
       </div>
 
       {/* 상태 줄 — 지금 알 수 있는 것만: 샌드박스 미리보기 여부 · 파일 이름 · 줄 수 · 비교 결과 */}
-      <div className="flex h-8 shrink-0 items-center gap-2 px-4 text-xs text-muted">
+      <div className="flex shrink-0 items-center gap-2 px-4 pb-2.5 text-xs leading-[1.45] text-muted">
         {effectiveTab === "preview" && previewKind && (
           <span className="inline-flex shrink-0 items-center gap-1.5">
-            <Lock aria-hidden className="h-3.5 w-3.5" />
+            <Lock aria-hidden className="h-[13px] w-[13px]" />
             {t("panel.sandbox")}
           </span>
         )}
