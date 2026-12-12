@@ -511,12 +511,43 @@ export function InstalledExtensions({
         isOpen={!!selected && !loading}
         onOpenChange={(open) => { if (!open) onSelect(undefined); }}
         label={selected?.name || workspaceText("plugin")}
-        width="min(32rem, 100vw)"
+        // 시안 v2 .x-drawer — 데스크톱 440, 모바일은 화면 폭
+        width="min(27.5rem, 100vw)"
         experimental={{ isFullWidthOnMobile: true }}
       >
         {selected && (
           <VStack gap={4}>
-            <DrawerHeader title={selected.name} subtitle={selected.version} onOpenChange={(open) => { if (!open) onSelect(undefined); }} />
+            {/*
+              시안 .x-drawer-h — 48 아이콘 칸(모서리 13 · surface-2 · 안쪽 1px 선) + 이름 + "v버전 · 공개 범위", 그 아래 배지 줄
+              (배포 방식 · 권한 · 업데이트 상태 — 목록 줄과 같은 값만. 없는 값은 배지를 그리지 않는다)
+            */}
+            <DrawerHeader
+              title={selected.name}
+              subtitle={[
+                installedLabels(selected).version && `v${installedLabels(selected).version}`,
+                selected.visibility === "shared" ? t("share.shared") : selected.visibility === "organization" ? t("share.organization") : "",
+              ].filter(Boolean).join(" · ")}
+              startContent={
+                <span
+                  aria-hidden="true"
+                  data-testid="ext-drawer-icon"
+                  className="grid h-12 w-12 shrink-0 place-items-center rounded-[13px] bg-surface-2 text-fg-2 shadow-[inset_0_0_0_1px_var(--border)]"
+                >
+                  <Package className="h-[22px] w-[22px]" />
+                </span>
+              }
+              onOpenChange={(open) => { if (!open) onSelect(undefined); }}
+            />
+            <div data-testid="ext-drawer-badges" className="flex flex-wrap items-center gap-2 empty:hidden">
+              <DeploymentModeBadge mode={selected.org_deployment?.mode} />
+              <ExtensionPermissionBadge ext={selected} />
+              {(() => {
+                const check = checkOf(selected);
+                return check && check.state !== "checking" && check.state !== "updating"
+                  ? <StatusBadge tone={CHECK_TONE[check.state]} icon={check.state === "latest" || check.state === "updated" ? <Check className="h-3 w-3" /> : undefined} label={checkLabel(check)} />
+                  : null;
+              })()}
+            </div>
             <p className="break-all text-sm text-muted">{formatExtensionOrigin(selected.source_url, selected.source_ref)}</p>
             <ExtensionPermissionPanel
               ext={selected}

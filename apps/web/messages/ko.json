@@ -603,6 +603,7 @@
     "steering": {
       "label": "작업 방향 지시",
       "placeholder": "방향을 조정할 새 지시를 보내세요… (Enter 전송 · Shift+Enter 줄바꿈)",
+      "cardPlaceholder": "예: 표는 담당자별로 묶어 줘",
       "sent": "전송됨",
       "failed": "지시 전송 실패: {error}"
     },

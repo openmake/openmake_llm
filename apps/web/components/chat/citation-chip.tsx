@@ -38,27 +38,34 @@ export function SourceMark({ domain, className }: { domain: string; className?: 
   );
 }
 
-/** 미리보기 한 항목 — 도메인 줄(글자 원·도메인·묶음이면 번호) → 제목 → 발췌 → 원문 열기(새 탭) */
+/**
+ * 미리보기 한 항목 — 도메인 줄(글자 원·도메인·묶음이면 번호) → 제목 → 발췌 → 원문 열기(새 탭).
+ * 시안 .x-hc — 줄 사이 6, 도메인 12px secondary, 제목 14/600 · 1.45, 발췌 13 · 1.55 fg-2,
+ * "원문 열기"는 ghost sm 단추(26 · 13/500, 왼쪽 −8 로 글자 줄을 맞춤). 터치는 단추 높이 44.
+ */
 function SourcePreview({ n, source, showNumber }: { n: number; source: SearchSourceRef; showNumber: boolean }) {
   const t = useTranslations("chat.citation");
   const domain = sourceDomain(source);
   return (
-    <span data-cite-n={n} className="block rounded-lg p-2">
+    <span data-cite-n={n} className="grid gap-1.5 [&+&]:mt-3 [&+&]:border-t [&+&]:border-border [&+&]:pt-3">
       <span className="flex items-center gap-1.5 text-xs text-muted">
         <SourceMark domain={domain} className="size-4 before:text-[length:9px]" />
         <span data-cite-domain="" className="min-w-0 truncate">{domain}</span>
         {showNumber && <span className="ml-auto shrink-0 font-mono text-[11px]">{n}</span>}
       </span>
-      <span data-cite-title="" className="mt-1.5 block font-medium leading-snug text-fg">{source.title}</span>
-      {source.snippet && <span className="mt-1 line-clamp-3 text-xs leading-relaxed text-fg-2">{source.snippet}</span>}
-      <a
-        href={source.url}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="mt-1.5 inline-flex items-center gap-1 text-xs text-accent underline underline-offset-2 hover:text-accent-hover"
-      >
-        <ExternalLink className="h-3 w-3" aria-hidden /> {t("open")}
-      </a>
+      <span data-cite-title="" className="block text-[14px] font-semibold leading-[1.45] text-fg">{source.title}</span>
+      {source.snippet && <span data-cite-snippet="" className="line-clamp-3 text-[13px] leading-[1.55] text-fg-2">{source.snippet}</span>}
+      <span className="block">
+        <a
+          data-cite-open=""
+          href={source.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="-ml-2 inline-flex h-[26px] items-center gap-1.5 rounded-[var(--radius-element)] px-2.5 text-[13px] font-medium text-fg-2 transition-colors hover:bg-[var(--color-overlay-hover)] hover:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent pointer-coarse:h-11"
+        >
+          <ExternalLink className="h-3.5 w-3.5" aria-hidden /> {t("open")}
+        </a>
+      </span>
     </span>
   );
 }
@@ -170,7 +177,14 @@ export function CitationChip({ nums, sources }: { nums: number[]; sources: Searc
             className="absolute left-0 top-full z-30 block pt-1.5 text-left"
           >
             {/* pt 는 알약과 미리보기 사이 다리 — 마우스가 건너가는 동안 벗어남으로 보지 않게 미리보기 상자 밖 여백을 이 요소에 둔다 */}
-            <span className="block max-h-[min(24rem,60vh)] w-80 max-w-[80vw] overflow-y-auto rounded-xl border border-border bg-surface p-1.5 text-sm shadow-[var(--sh-pop,var(--sh-3))]">
+            {/*
+              시안 .x-hc — 320 · 여백 14 · 모서리 container(12) · 팝오버 바탕(다크 surface-2) · --sh-pop(바깥 1px 선 포함이라 border 없음).
+              글자 굵기는 400 으로 되돌린다 — 답 본문(다크 300) 안에 놓여 굵기를 물려받지 않게.
+            */}
+            <span
+              data-cite-card=""
+              className="block max-h-[min(24rem,60vh)] w-80 max-w-[80vw] overflow-y-auto rounded-[var(--radius-container)] bg-[var(--color-background-popover)] p-3.5 text-[13px] font-normal shadow-[var(--sh-pop,var(--sh-3))] [[data-theme=dark]_&]:bg-surface-2"
+            >
               {entries.map(({ n, source }) => (
                 <SourcePreview key={n} n={n} source={source} showNumber={grouped} />
               ))}
