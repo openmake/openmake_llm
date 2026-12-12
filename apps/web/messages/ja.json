@@ -1137,6 +1137,16 @@
       "disabled": "隔離なし · サーバー設定でオフのためフォルダで直接作業",
       "unavailable": "隔離失敗 · フォルダで直接作業しました"
     },
+    "verification": {
+      "passed": "検証済み",
+      "passedHint": "実際に実行した検証(成果物チェック・テスト・目標判定)に合格しました",
+      "notRun": "検証なし",
+      "notRunHint": "実行する検証がなく、確認なしで完了しました",
+      "inconclusive": "判定不能",
+      "inconclusiveHint": "検証を試みましたが判定できませんでした(判定モデルのエラーなど)。結果をご自身で確認してください",
+      "failed": "検証失敗",
+      "failedHint": "検証に合格しませんでした"
+    },
     "errorReason": {
       "label": "失敗理由:",
       "goal_incomplete": "目標未達成",
@@ -2041,6 +2051,7 @@
       "planCoverage": "プラン紐付けカバレッジ",
       "ofSteps": "ステップ{total}個中{attributed}個",
       "unrecorded": "未記録",
+      "verification": "検証結果(終了したタスク)",
       "th": {
         "path": "完了経路",
         "verdict": "判定",

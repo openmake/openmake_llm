@@ -43,4 +43,10 @@ describe('toPublicTask', () => {
         const isolation = { state: 'worktree', branch: 'omk-task/abcd1234', worktreeRel: '.openmake/worktrees/t1', outcome: 'kept' };
         expect((toPublicTask({ ...row, isolation }) as Record<string, unknown>).isolation).toEqual(isolation);
     });
+
+    it('검증 결과 4상태(verification_status)를 그대로 내보낸다 — 웹 뱃지·관측의 근거(하네스 V1)', () => {
+        for (const v of ['passed', 'not_run', 'inconclusive', 'failed', null]) {
+            expect((toPublicTask({ ...row, status: 'completed', verification_status: v }) as Record<string, unknown>).verification_status).toBe(v);
+        }
+    });
 });

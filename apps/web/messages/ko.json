@@ -1137,6 +1137,16 @@
       "disabled": "격리 없음 · 서버 설정으로 꺼져 있어 폴더에서 직접 작업",
       "unavailable": "격리 실패 · 폴더에서 직접 작업함"
     },
+    "verification": {
+      "passed": "검증 통과",
+      "passedHint": "산출물 검사·테스트·목표 판정 중 실제로 돌린 검증을 통과했습니다",
+      "notRun": "검증 없음",
+      "notRunHint": "돌릴 검증이 없어 확인 없이 완료됐습니다",
+      "inconclusive": "판정 불가",
+      "inconclusiveHint": "검증을 시도했지만 결과를 판정하지 못했습니다(판정 모델 오류 등). 결과를 직접 확인하세요",
+      "failed": "검증 실패",
+      "failedHint": "검증을 통과하지 못했습니다"
+    },
     "errorReason": {
       "label": "실패 사유:",
       "goal_incomplete": "목표 미달성",
@@ -2041,6 +2051,7 @@
       "planCoverage": "플랜 귀속 커버리지",
       "ofSteps": "스텝 {total}개 중 {attributed}개",
       "unrecorded": "미기록",
+      "verification": "검증 결과(끝난 작업)",
       "th": {
         "path": "완료 출구",
         "verdict": "판정",

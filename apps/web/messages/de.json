@@ -1137,6 +1137,16 @@
       "disabled": "Keine Isolierung · in den Servereinstellungen deaktiviert, direkte Arbeit im Ordner",
       "unavailable": "Isolierung fehlgeschlagen · direkt im Ordner gearbeitet"
     },
+    "verification": {
+      "passed": "Geprüft",
+      "passedHint": "Hat die tatsächlich ausgeführten Prüfungen bestanden (Ergebnisprüfung, Tests, Zielbewertung)",
+      "notRun": "Nicht geprüft",
+      "notRunHint": "Es gab nichts zu prüfen, daher ohne Prüfung abgeschlossen",
+      "inconclusive": "Unentschieden",
+      "inconclusiveHint": "Eine Prüfung wurde versucht, kam aber zu keinem Ergebnis (z. B. Fehler des Bewertungsmodells). Bitte prüfen Sie das Ergebnis selbst",
+      "failed": "Prüfung fehlgeschlagen",
+      "failedHint": "Hat die Prüfung nicht bestanden"
+    },
     "errorReason": {
       "label": "Fehlergrund:",
       "goal_incomplete": "Ziel nicht erreicht",
@@ -2041,6 +2051,7 @@
       "planCoverage": "Plan-Zuordnungsabdeckung",
       "ofSteps": "{attributed} von {total} Schritten",
       "unrecorded": "nicht erfasst",
+      "verification": "Prüfergebnis (abgeschlossene Aufgaben)",
       "th": {
         "path": "Abschlusspfad",
         "verdict": "Urteil",
