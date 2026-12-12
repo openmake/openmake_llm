@@ -38,6 +38,13 @@ function isSameTabLinkClick(e: ReactMouseEvent<HTMLElement>): boolean {
   return link.origin === window.location.origin;
 }
 
+/**
+ * 하단 탭 한 칸. 키보드 포커스 표시는 칸 안쪽에 그린다(안쪽 2px 띄운 2px 외곽선) — 탭바가 화면 왼쪽 · 오른쪽 · 아래 끝에 닿아,
+ * 전역 바깥 링(2 + 2, globals.css)은 양 끝 칸("채팅" · "메뉴")에서 화면 밖으로 잘렸다(드로어를 닫고 "메뉴" 로 포커스가 돌아올 때 보인다).
+ */
+const TAB_ITEM =
+  "flex min-h-[52px] flex-1 flex-col items-center justify-center gap-0.5 rounded-md text-[11px] font-medium transition focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-accent";
+
 export function MobileSidebar() {
   const t = useTranslations("mobileNav");
   const [open, setOpen] = useState(false);
@@ -105,7 +112,7 @@ export function MobileSidebar() {
             href={tab.href}
             aria-current={isActive(tab.href) ? "page" : undefined}
             className={cn(
-              "flex min-h-[52px] flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition",
+              TAB_ITEM,
               isActive(tab.href) ? "text-accent" : "text-muted hover:text-fg",
             )}
           >
@@ -116,7 +123,7 @@ export function MobileSidebar() {
         {!user && (
           <Link
             href="/login"
-            className="flex min-h-[52px] flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-muted transition hover:text-fg"
+            className={cn(TAB_ITEM, "text-muted hover:text-fg")}
           >
             <LogIn className="h-5 w-5" />
             {t("login")}
@@ -125,7 +132,7 @@ export function MobileSidebar() {
         <button
           onClick={() => setOpen(true)}
           aria-label={t("openMenu")}
-          className="flex min-h-[52px] flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-muted transition hover:text-fg"
+          className={cn(TAB_ITEM, "text-muted hover:text-fg")}
         >
           <Menu className="h-5 w-5" />
           {t("menu")}

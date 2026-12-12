@@ -23,6 +23,7 @@ import { ApiClient } from "@/lib/api-client";
 import { AdminTabs } from "@/components/hub-tabs";
 import { useEnabledWebAddons } from "@/addons/registry";
 import { useErrorText } from "@/lib/error-text";
+import { fillDailySlots, localDateString } from "@/lib/daily-slots";
 
 /* type 별칭 — Astryx Table 의 행 타입(Record<string, unknown>)에 맞는다 */
 type AdminUser = {
@@ -102,7 +103,10 @@ function KpiCard({
   ) : body;
 }
 
-/** 일별 막대(라이브러리 없이 SVG) — 마지막 막대만 진하게. 축 글자는 SVG 밖(늘어나지 않게) */
+/**
+ * 일별 막대(라이브러리 없이 SVG) — 칸은 늘 `DASHBOARD_DAYS` 개(빈 날은 막대 없는 칸, lib/daily-slots), 마지막 칸(오늘)만 진하게.
+ * 축 글자는 SVG 밖(늘어나지 않게)
+ */
 function DailyBars({ rows, label }: { rows: DailyRow[]; label: string }) {
   const W = 640;
   const H = 160;
@@ -117,10 +121,12 @@ function DailyBars({ rows, label }: { rows: DailyRow[]; label: string }) {
             <line key={f} x1={0} x2={W} y1={H - 1 - f * (H - 16)} y2={H - 1 - f * (H - 16)} className="stroke-border" strokeDasharray={f ? "2 4" : undefined} vectorEffect="non-scaling-stroke" />
           ))}
           {rows.map((r, i) => {
+            if (r.messages <= 0) return null;
             const h = (r.messages / max) * (H - 16);
             return (
               <rect
                 key={r.date}
+                data-date={r.date}
                 x={i * bw + bw * 0.2}
                 y={H - 1 - h}
                 width={bw * 0.6}
@@ -473,7 +479,9 @@ export default function AdminPage() {
   const availability = sloOf(SLO_AVAILABILITY);
   const errorRate = availability?.sliValue != null ? 1 - availability.sliValue : null;
   const days = (e: SloEvaluation) => Math.max(1, Math.round(e.windowHours / 24));
-  const dailyTotal = daily.reduce((sum, r) => sum + r.messages, 0);
+  // 칸은 오늘에서 거슬러 14일 — 서버는 값이 있는 날만 주므로 빈 날을 0 으로 채운다(하루치여도 막대가 폭을 채우지 않게)
+  const dailySlots = fillDailySlots(daily, DASHBOARD_DAYS, localDateString());
+  const dailyTotal = dailySlots.reduce((sum, r) => sum + r.messages, 0);
   const modelTotal = models.reduce((sum, r) => sum + r.count, 0);
   const topModels = [...models].sort((a, b) => b.count - a.count).slice(0, MODEL_SHARE_TOP);
 
@@ -558,7 +566,8 @@ export default function AdminPage() {
       <AdminTabs />
 
       <PageBody>
-        <div data-testid="admin-kpis" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {/* 숫자 카드 — 모바일도 두 열(시안 .x-app.m .x-kpis), 데스크톱 네 열 */}
+        <div data-testid="admin-kpis" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <KpiCard
             label={t("stats.totalUsers")}
             value={stats.total?.toLocaleString() ?? "—"}
@@ -598,7 +607,7 @@ export default function AdminPage() {
                   <span className="text-xs text-muted">{t("charts.lastDays", { days: DASHBOARD_DAYS })}</span>
                   <span className="ml-auto font-mono text-xs tabular-nums text-muted">{t("charts.total", { count: dailyTotal.toLocaleString() })}</span>
                 </div>
-                <DailyBars rows={daily} label={t("charts.dailyAria", { days: DASHBOARD_DAYS, total: dailyTotal.toLocaleString() })} />
+                <DailyBars rows={dailySlots} label={t("charts.dailyAria", { days: DASHBOARD_DAYS, total: dailyTotal.toLocaleString() })} />
               </Card>
             )}
             {topModels.length > 0 && (
@@ -650,7 +659,9 @@ export default function AdminPage() {
           </>
         )}
 
-        <Card className="mt-8">
+        {/* relative — 표가 카드보다 넓을 때(320) 머리의 숨김 글자("액션" sr-only, absolute)가 쪽 틀을 기준으로 잡혀
+            카드의 overflow-hidden 밖으로 나가 쪽 전체를 가로로 밀었다(틀 scrollWidth 365 / 320). 카드 안에 가둔다 */}
+        <Card className="relative mt-8">
           <CardHeader className="flex items-center justify-between">
             <CardTitle>{t("recentUsers")}</CardTitle>
             {/* "전체 보기"는 자기 페이지를 가리키던 링크라 제거(전용 사용자 목록 페이지가 없다) */}
@@ -666,7 +677,7 @@ export default function AdminPage() {
 
         {/* M8: 미성년자 동의 보류 섹션 */}
         {guardianPending.length > 0 && (
-          <Card className="mt-6">
+          <Card className="relative mt-6">
             <CardHeader>
               <CardTitle>{t("guardianPending")}</CardTitle>
             </CardHeader>

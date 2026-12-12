@@ -22,6 +22,7 @@ import {
   Badge,
   PageHeader,
   PageBody,
+  PageFrame,
   Table,
   Th,
   Td,
@@ -186,9 +187,9 @@ export default function ApiAccessPage() {
   };
 
   return (
-    // 루트를 fragment 로 둬야 헤더·탭·본문이 <main>(flex flex-col) 의 직접 자식이 되어
-    // 본문의 flex-1 이 먹는다 — <div> 로 감싸면 스크롤 영역이 생기지 않아 내용이 잘린다.
-    <>
+    // 쪽 틀(PageFrame)이 <main> 의 직접 자식으로 스크롤 영역을 만든다 — 개발자 허브(문서 · API 접근 · 데스크톱 앱)는
+    // 탭을 오가도 머리가 그 자리에 있게 같은 폭(wide 1120)이고, 키 표가 좁아지지 않는다.
+    <PageFrame width="wide">
       <PageHeader title={t("title")} description={t("subtitle")} />
       <DeveloperTabs />
 
@@ -374,6 +375,6 @@ export default function ApiAccessPage() {
           </CardContent>
         </Card>
       </PageBody>
-    </>
+    </PageFrame>
   );
 }

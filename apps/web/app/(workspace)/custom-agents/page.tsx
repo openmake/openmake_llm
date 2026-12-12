@@ -9,6 +9,7 @@ import {
   Badge,
   PageHeader,
   PageBody,
+  PageFrame,
   Card,
   useFocusTrap,
 } from "@/components/ui/primitives";
@@ -298,7 +299,8 @@ function CustomAgentsScreen() {
   }
 
   return (
-    <>
+    // 쪽 틀 wide(1120) — 에이전트 카드 세 열이 좁아지지 않게. 모달은 fixed 라 틀 안에 있어도 화면 전체를 덮는다.
+    <PageFrame width="wide">
       <PageHeader
         title={t("pageTitle")}
         description={t("pageDescription")}
@@ -434,6 +436,6 @@ function CustomAgentsScreen() {
         )}
       </Modal>
 
-    </>
+    </PageFrame>
   );
 }
