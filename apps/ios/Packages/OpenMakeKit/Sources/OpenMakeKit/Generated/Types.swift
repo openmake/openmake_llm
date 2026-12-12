@@ -105,7 +105,7 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `POST /api/chat/folders`.
     /// - Remark: Generated from `#/paths//api/chat/folders/post`.
     func post_sol_api_sol_chat_sol_folders(_ input: Operations.post_sol_api_sol_chat_sol_folders.Input) async throws -> Operations.post_sol_api_sol_chat_sol_folders.Output
-    /// 대화 폴더 이름·순서 변경(157)
+    /// 대화 폴더 이름·순서·색 변경(157 · 227)
     ///
     /// - Remark: HTTP `PATCH /api/chat/folders/{id}`.
     /// - Remark: Generated from `#/paths//api/chat/folders/{id}/patch`.
@@ -127,9 +127,9 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `POST /api/chat/sessions`.
     /// - Remark: Generated from `#/paths//api/chat/sessions/post`.
     func post_sol_api_sol_chat_sol_sessions(_ input: Operations.post_sol_api_sol_chat_sol_sessions.Input) async throws -> Operations.post_sol_api_sol_chat_sol_sessions.Output
-    /// 세션 제목·폴더·태그 변경
+    /// 세션 제목·폴더·태그·고정 변경
     ///
-    /// title·folderId·tags 중 보낸 필드만 바꾼다. 폴더·태그(157)는 로그인한 본인 세션만, folderId 는 본인 폴더만(null 이면 미분류로).
+    /// title·folderId·tags·pinned 중 보낸 필드만 바꾼다. 폴더·태그(157)·고정(227)은 로그인한 본인 세션만, folderId 는 본인 폴더만(null 이면 미분류로). 고정은 사용자당 상한이 있고 넘으면 409 `PIN_LIMIT`.
     ///
     /// - Remark: HTTP `PATCH /api/chat/sessions/{sessionId}`.
     /// - Remark: Generated from `#/paths//api/chat/sessions/{sessionId}/patch`.
@@ -345,7 +345,7 @@ extension APIProtocol {
             body: body
         ))
     }
-    /// 대화 폴더 이름·순서 변경(157)
+    /// 대화 폴더 이름·순서·색 변경(157 · 227)
     ///
     /// - Remark: HTTP `PATCH /api/chat/folders/{id}`.
     /// - Remark: Generated from `#/paths//api/chat/folders/{id}/patch`.
@@ -401,9 +401,9 @@ extension APIProtocol {
             body: body
         ))
     }
-    /// 세션 제목·폴더·태그 변경
+    /// 세션 제목·폴더·태그·고정 변경
     ///
-    /// title·folderId·tags 중 보낸 필드만 바꾼다. 폴더·태그(157)는 로그인한 본인 세션만, folderId 는 본인 폴더만(null 이면 미분류로).
+    /// title·folderId·tags·pinned 중 보낸 필드만 바꾼다. 폴더·태그(157)·고정(227)은 로그인한 본인 세션만, folderId 는 본인 폴더만(null 이면 미분류로). 고정은 사용자당 상한이 있고 넘으면 409 `PIN_LIMIT`.
     ///
     /// - Remark: HTTP `PATCH /api/chat/sessions/{sessionId}`.
     /// - Remark: Generated from `#/paths//api/chat/sessions/{sessionId}/patch`.
@@ -698,6 +698,10 @@ public enum Components {
             ///
             /// - Remark: Generated from `#/components/schemas/SessionSummary/tags`.
             public var tags: [Swift.String]?
+            /// 고정 시각(227, ISO) — null 이면 고정 안 함. 목록은 고정 대화를 먼저 골라 담지만 순서는 최신순 그대로다
+            ///
+            /// - Remark: Generated from `#/components/schemas/SessionSummary/pinnedAt`.
+            public var pinnedAt: Swift.String?
             /// Creates a new `SessionSummary`.
             ///
             /// - Parameters:
@@ -713,6 +717,7 @@ public enum Components {
             ///   - snippet: 본문 검색(?q=) 매칭 발췌 — 검색 응답에만 존재
             ///   - folderId: 폴더(157) — null 이면 미분류
             ///   - tags: 태그(157)
+            ///   - pinnedAt: 고정 시각(227, ISO) — null 이면 고정 안 함. 목록은 고정 대화를 먼저 골라 담지만 순서는 최신순 그대로다
             public init(
                 id: Swift.String,
                 userId: Swift.String? = nil,
@@ -725,7 +730,8 @@ public enum Components {
                 model: Swift.String,
                 snippet: Swift.String? = nil,
                 folderId: Swift.String? = nil,
-                tags: [Swift.String]? = nil
+                tags: [Swift.String]? = nil,
+                pinnedAt: Swift.String? = nil
             ) {
                 self.id = id
                 self.userId = userId
@@ -739,6 +745,7 @@ public enum Components {
                 self.snippet = snippet
                 self.folderId = folderId
                 self.tags = tags
+                self.pinnedAt = pinnedAt
             }
             public enum CodingKeys: String, CodingKey {
                 case id
@@ -753,6 +760,7 @@ public enum Components {
                 case snippet
                 case folderId
                 case tags
+                case pinnedAt
             }
         }
         /// - Remark: Generated from `#/components/schemas/ConversationFolder`.
@@ -765,6 +773,10 @@ public enum Components {
             public var position: Swift.Int
             /// - Remark: Generated from `#/components/schemas/ConversationFolder/sessionCount`.
             public var sessionCount: Swift.Int
+            /// 폴더 색 이름(227) — blue·green·amber·purple·teal·pink·gray 중 하나, null 이면 색 없음. 서버가 이름을 더할 수 있으니 모르는 값은 색 없음으로 다룬다
+            ///
+            /// - Remark: Generated from `#/components/schemas/ConversationFolder/color`.
+            public var color: Swift.String?
             /// - Remark: Generated from `#/components/schemas/ConversationFolder/createdAt`.
             public var createdAt: Swift.String
             /// - Remark: Generated from `#/components/schemas/ConversationFolder/updatedAt`.
@@ -776,6 +788,7 @@ public enum Components {
             ///   - name:
             ///   - position:
             ///   - sessionCount:
+            ///   - color: 폴더 색 이름(227) — blue·green·amber·purple·teal·pink·gray 중 하나, null 이면 색 없음. 서버가 이름을 더할 수 있으니 모르는 값은 색 없음으로 다룬다
             ///   - createdAt:
             ///   - updatedAt:
             public init(
@@ -783,6 +796,7 @@ public enum Components {
                 name: Swift.String,
                 position: Swift.Int,
                 sessionCount: Swift.Int,
+                color: Swift.String? = nil,
                 createdAt: Swift.String,
                 updatedAt: Swift.String
             ) {
@@ -790,6 +804,7 @@ public enum Components {
                 self.name = name
                 self.position = position
                 self.sessionCount = sessionCount
+                self.color = color
                 self.createdAt = createdAt
                 self.updatedAt = updatedAt
             }
@@ -798,6 +813,7 @@ public enum Components {
                 case name
                 case position
                 case sessionCount
+                case color
                 case createdAt
                 case updatedAt
             }
@@ -836,6 +852,25 @@ public enum Components {
             ///
             /// - Remark: Generated from `#/components/schemas/ChatMessage/responseTimeMs`.
             public var responseTimeMs: Swift.Int?
+            /// assistant 답의 스트림 messageId(WS done 이벤트와 같은 값) — 피드백 POST 의 messageId. 이력 조회에만 있고, 키 없이 저장된 답(REST · 분기로 복사한 답 등)에는 없다
+            ///
+            /// - Remark: Generated from `#/components/schemas/ChatMessage/clientMessageId`.
+            public var clientMessageId: Swift.String?
+            /// 요청한 로그인 사용자가 이 답에 남긴 마지막 피드백(D10) — 이력 조회에만, 남긴 적이 없거나 잇지 못하면 필드가 없다
+            ///
+            /// - Remark: Generated from `#/components/schemas/ChatMessage/feedback`.
+            @frozen public enum feedbackPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case thumbs_up = "thumbs_up"
+                case thumbs_down = "thumbs_down"
+            }
+            /// 요청한 로그인 사용자가 이 답에 남긴 마지막 피드백(D10) — 이력 조회에만, 남긴 적이 없거나 잇지 못하면 필드가 없다
+            ///
+            /// - Remark: Generated from `#/components/schemas/ChatMessage/feedback`.
+            public var feedback: Components.Schemas.ChatMessage.feedbackPayload?
+            /// 이 답의 웹 검색 횟수(D12) — 사전 검색 1회 + 검색 도구 호출 수, 생성 중 WS search_count 와 같은 값. 검색이 없었거나 이 기능 이전의 답에는 필드가 없다
+            ///
+            /// - Remark: Generated from `#/components/schemas/ChatMessage/searchCount`.
+            public var searchCount: Swift.Int?
             /// Creates a new `ChatMessage`.
             ///
             /// - Parameters:
@@ -848,6 +883,9 @@ public enum Components {
             ///   - created_at:
             ///   - sources: assistant 답변의 웹검색 출처(156) — 본문 [N] 과 같은 번호
             ///   - responseTimeMs: assistant 답변의 생성 소요 시간(ms, 저장된 값) — 이력 조회에만 있고, 저장값이 없으면 필드가 없다. 요청 history 에는 싣지 않는다
+            ///   - clientMessageId: assistant 답의 스트림 messageId(WS done 이벤트와 같은 값) — 피드백 POST 의 messageId. 이력 조회에만 있고, 키 없이 저장된 답(REST · 분기로 복사한 답 등)에는 없다
+            ///   - feedback: 요청한 로그인 사용자가 이 답에 남긴 마지막 피드백(D10) — 이력 조회에만, 남긴 적이 없거나 잇지 못하면 필드가 없다
+            ///   - searchCount: 이 답의 웹 검색 횟수(D12) — 사전 검색 1회 + 검색 도구 호출 수, 생성 중 WS search_count 와 같은 값. 검색이 없었거나 이 기능 이전의 답에는 필드가 없다
             public init(
                 id: Swift.String? = nil,
                 role: Components.Schemas.ChatMessage.rolePayload,
@@ -857,7 +895,10 @@ public enum Components {
                 images: [Swift.String]? = nil,
                 created_at: Swift.String? = nil,
                 sources: [Components.Schemas.SearchSourceRef]? = nil,
-                responseTimeMs: Swift.Int? = nil
+                responseTimeMs: Swift.Int? = nil,
+                clientMessageId: Swift.String? = nil,
+                feedback: Components.Schemas.ChatMessage.feedbackPayload? = nil,
+                searchCount: Swift.Int? = nil
             ) {
                 self.id = id
                 self.role = role
@@ -868,6 +909,9 @@ public enum Components {
                 self.created_at = created_at
                 self.sources = sources
                 self.responseTimeMs = responseTimeMs
+                self.clientMessageId = clientMessageId
+                self.feedback = feedback
+                self.searchCount = searchCount
             }
             public enum CodingKeys: String, CodingKey {
                 case id
@@ -879,6 +923,9 @@ public enum Components {
                 case created_at
                 case sources
                 case responseTimeMs
+                case clientMessageId
+                case feedback
+                case searchCount
             }
         }
         /// - Remark: Generated from `#/components/schemas/SearchSourceRef`.
@@ -4299,15 +4346,25 @@ public enum Operations {
                 public struct jsonPayload: Codable, Hashable, Sendable {
                     /// - Remark: Generated from `#/paths/api/chat/folders/POST/requestBody/json/name`.
                     public var name: Swift.String
+                    /// 폴더 색 이름(227) — blue·green·amber·purple·teal·pink·gray 중 하나, null 이면 색 없음
+                    ///
+                    /// - Remark: Generated from `#/paths/api/chat/folders/POST/requestBody/json/color`.
+                    public var color: Swift.String?
                     /// Creates a new `jsonPayload`.
                     ///
                     /// - Parameters:
                     ///   - name:
-                    public init(name: Swift.String) {
+                    ///   - color: 폴더 색 이름(227) — blue·green·amber·purple·teal·pink·gray 중 하나, null 이면 색 없음
+                    public init(
+                        name: Swift.String,
+                        color: Swift.String? = nil
+                    ) {
                         self.name = name
+                        self.color = color
                     }
                     public enum CodingKeys: String, CodingKey {
                         case name
+                        case color
                     }
                 }
                 /// - Remark: Generated from `#/paths/api/chat/folders/POST/requestBody/content/application\/json`.
@@ -4556,7 +4613,7 @@ public enum Operations {
             }
         }
     }
-    /// 대화 폴더 이름·순서 변경(157)
+    /// 대화 폴더 이름·순서·색 변경(157 · 227)
     ///
     /// - Remark: HTTP `PATCH /api/chat/folders/{id}`.
     /// - Remark: Generated from `#/paths//api/chat/folders/{id}/patch`.
@@ -4598,21 +4655,29 @@ public enum Operations {
                     public var name: Swift.String?
                     /// - Remark: Generated from `#/paths/api/chat/folders/{id}/PATCH/requestBody/json/position`.
                     public var position: Swift.Int?
+                    /// 폴더 색 이름(227) — blue·green·amber·purple·teal·pink·gray 중 하나, null 이면 색 없음
+                    ///
+                    /// - Remark: Generated from `#/paths/api/chat/folders/{id}/PATCH/requestBody/json/color`.
+                    public var color: Swift.String?
                     /// Creates a new `jsonPayload`.
                     ///
                     /// - Parameters:
                     ///   - name:
                     ///   - position:
+                    ///   - color: 폴더 색 이름(227) — blue·green·amber·purple·teal·pink·gray 중 하나, null 이면 색 없음
                     public init(
                         name: Swift.String? = nil,
-                        position: Swift.Int? = nil
+                        position: Swift.Int? = nil,
+                        color: Swift.String? = nil
                     ) {
                         self.name = name
                         self.position = position
+                        self.color = color
                     }
                     public enum CodingKeys: String, CodingKey {
                         case name
                         case position
+                        case color
                     }
                 }
                 /// - Remark: Generated from `#/paths/api/chat/folders/{id}/PATCH/requestBody/content/application\/json`.
@@ -5629,9 +5694,9 @@ public enum Operations {
             }
         }
     }
-    /// 세션 제목·폴더·태그 변경
+    /// 세션 제목·폴더·태그·고정 변경
     ///
-    /// title·folderId·tags 중 보낸 필드만 바꾼다. 폴더·태그(157)는 로그인한 본인 세션만, folderId 는 본인 폴더만(null 이면 미분류로).
+    /// title·folderId·tags·pinned 중 보낸 필드만 바꾼다. 폴더·태그(157)·고정(227)은 로그인한 본인 세션만, folderId 는 본인 폴더만(null 이면 미분류로). 고정은 사용자당 상한이 있고 넘으면 409 `PIN_LIMIT`.
     ///
     /// - Remark: HTTP `PATCH /api/chat/sessions/{sessionId}`.
     /// - Remark: Generated from `#/paths//api/chat/sessions/{sessionId}/patch`.
@@ -5677,25 +5742,33 @@ public enum Operations {
                     ///
                     /// - Remark: Generated from `#/paths/api/chat/sessions/{sessionId}/PATCH/requestBody/json/tags`.
                     public var tags: [Swift.String]?
+                    /// 대화 고정(227) — true 고정 · false 풀기. 이미 고정된 대화를 다시 고정하면 처음 고정한 시각을 그대로 둔다
+                    ///
+                    /// - Remark: Generated from `#/paths/api/chat/sessions/{sessionId}/PATCH/requestBody/json/pinned`.
+                    public var pinned: Swift.Bool?
                     /// Creates a new `jsonPayload`.
                     ///
                     /// - Parameters:
                     ///   - title:
                     ///   - folderId:
                     ///   - tags: 정규화(소문자·중복 제거·상한) 후 저장
+                    ///   - pinned: 대화 고정(227) — true 고정 · false 풀기. 이미 고정된 대화를 다시 고정하면 처음 고정한 시각을 그대로 둔다
                     public init(
                         title: Swift.String? = nil,
                         folderId: Swift.String? = nil,
-                        tags: [Swift.String]? = nil
+                        tags: [Swift.String]? = nil,
+                        pinned: Swift.Bool? = nil
                     ) {
                         self.title = title
                         self.folderId = folderId
                         self.tags = tags
+                        self.pinned = pinned
                     }
                     public enum CodingKeys: String, CodingKey {
                         case title
                         case folderId
                         case tags
+                        case pinned
                     }
                 }
                 /// - Remark: Generated from `#/paths/api/chat/sessions/{sessionId}/PATCH/requestBody/content/application\/json`.
@@ -5730,15 +5803,41 @@ public enum Operations {
                         public struct dataPayload: Codable, Hashable, Sendable {
                             /// - Remark: Generated from `#/paths/api/chat/sessions/{sessionId}/PATCH/responses/200/content/json/data/updated`.
                             public var updated: Swift.Bool
+                            /// 폴더·태그를 보냈을 때 — 바뀐 뒤 값
+                            ///
+                            /// - Remark: Generated from `#/paths/api/chat/sessions/{sessionId}/PATCH/responses/200/content/json/data/folderId`.
+                            public var folderId: Swift.String?
+                            /// 폴더·태그를 보냈을 때 — 바뀐 뒤 값
+                            ///
+                            /// - Remark: Generated from `#/paths/api/chat/sessions/{sessionId}/PATCH/responses/200/content/json/data/tags`.
+                            public var tags: [Swift.String]?
+                            /// pinned 를 보냈을 때 — 바뀐 뒤 고정 시각(풀면 null)
+                            ///
+                            /// - Remark: Generated from `#/paths/api/chat/sessions/{sessionId}/PATCH/responses/200/content/json/data/pinnedAt`.
+                            public var pinnedAt: Swift.String?
                             /// Creates a new `dataPayload`.
                             ///
                             /// - Parameters:
                             ///   - updated:
-                            public init(updated: Swift.Bool) {
+                            ///   - folderId: 폴더·태그를 보냈을 때 — 바뀐 뒤 값
+                            ///   - tags: 폴더·태그를 보냈을 때 — 바뀐 뒤 값
+                            ///   - pinnedAt: pinned 를 보냈을 때 — 바뀐 뒤 고정 시각(풀면 null)
+                            public init(
+                                updated: Swift.Bool,
+                                folderId: Swift.String? = nil,
+                                tags: [Swift.String]? = nil,
+                                pinnedAt: Swift.String? = nil
+                            ) {
                                 self.updated = updated
+                                self.folderId = folderId
+                                self.tags = tags
+                                self.pinnedAt = pinnedAt
                             }
                             public enum CodingKeys: String, CodingKey {
                                 case updated
+                                case folderId
+                                case tags
+                                case pinnedAt
                             }
                         }
                         /// - Remark: Generated from `#/paths/api/chat/sessions/{sessionId}/PATCH/responses/200/content/json/data`.
@@ -5860,6 +5959,57 @@ public enum Operations {
                     default:
                         try throwUnexpectedResponseStatus(
                             expectedStatus: "forbidden",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct Conflict: Sendable, Hashable {
+                /// - Remark: Generated from `#/paths/api/chat/sessions/{sessionId}/PATCH/responses/409/content`.
+                @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/api/chat/sessions/{sessionId}/PATCH/responses/409/content/application\/json`.
+                    case json(Components.Schemas.ApiFailure)
+                    /// The associated value of the enum case if `self` is `.json`.
+                    ///
+                    /// - Throws: An error if `self` is not `.json`.
+                    /// - SeeAlso: `.json`.
+                    public var json: Components.Schemas.ApiFailure {
+                        get throws {
+                            switch self {
+                            case let .json(body):
+                                return body
+                            }
+                        }
+                    }
+                }
+                /// Received HTTP response body
+                public var body: Operations.patch_sol_api_sol_chat_sol_sessions_sol__lcub_sessionId_rcub_.Output.Conflict.Body
+                /// Creates a new `Conflict`.
+                ///
+                /// - Parameters:
+                ///   - body: Received HTTP response body
+                public init(body: Operations.patch_sol_api_sol_chat_sol_sessions_sol__lcub_sessionId_rcub_.Output.Conflict.Body) {
+                    self.body = body
+                }
+            }
+            /// 고정 상한 초과(PIN_LIMIT)
+            ///
+            /// - Remark: Generated from `#/paths//api/chat/sessions/{sessionId}/patch/responses/409`.
+            ///
+            /// HTTP response code: `409 conflict`.
+            case conflict(Operations.patch_sol_api_sol_chat_sol_sessions_sol__lcub_sessionId_rcub_.Output.Conflict)
+            /// The associated value of the enum case if `self` is `.conflict`.
+            ///
+            /// - Throws: An error if `self` is not `.conflict`.
+            /// - SeeAlso: `.conflict`.
+            public var conflict: Operations.patch_sol_api_sol_chat_sol_sessions_sol__lcub_sessionId_rcub_.Output.Conflict {
+                get throws {
+                    switch self {
+                    case let .conflict(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "conflict",
                             response: self
                         )
                     }
