@@ -609,6 +609,9 @@
       "errorTitle": "답을 끝까지 받지 못했어요.",
       "details": "자세히",
       "keptPartial": "받은 데까지는 남겨 두었어요.",
+      "otherModel": "다른 모델로",
+      "otherModelMenu": "다시 보낼 모델",
+      "otherModelHint": "같은 질문을 이번 한 번만 고른 모델로 보내요. 기본 모델은 그대로예요.",
       "summary": {
         "searches": "검색 {count}회",
         "pages": "{count}곳 읽음",

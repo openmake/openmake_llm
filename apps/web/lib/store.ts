@@ -44,6 +44,8 @@ interface ChatMessage extends Pick<SharedChatMessage, "role" | "content" | "imag
   notice?: boolean;
   /** 답이 끊긴 안내(notice) — error: 오류로 끝남 · stopped: 사용자가 멈춤. 메시지 목록이 답 자리에 "다시 시도" 와 함께 그린다 */
   noticeKind?: "error" | "stopped";
+  /** 오류 안내의 분류(ws error.errorType — 제공자 오류는 ProviderErrorCode 소문자) — "다른 모델로" 를 보일지 정한다(L14). 표시 전용 */
+  errorType?: string;
   /** 답 소요 시간(ms) — 이번 브라우저에서 잰 턴 시간(보내기 → 끝). 다시 연 기록의 답은 서버가 저장한 생성 시간(responseTimeMs)이고, 저장값이 없으면 없다 */
   elapsedMs?: number;
   /** user 메시지에 파일 첨부가 있었음 — 첨부 원본은 히스토리 미보존이라 재생성 대상에서 제외. */
@@ -82,6 +84,14 @@ interface ChatMessage extends Pick<SharedChatMessage, "role" | "content" | "imag
  * report: 조사형 보고서(lib/report-task-intent) · file: 첨부 + 파일 가공 의도(lib/file-task-intent, Option B)
  */
 export type AgentTaskAutoDelegation = "report" | "file";
+
+/** 재생성 · 다시 시도 요청(MessageList → Composer). model 은 이번 한 번만 쓰는 모델(L14) — 없으면 selectedModel */
+export interface ResendRequest {
+  fromIndex: number;
+  content: string;
+  images?: string[];
+  model?: string;
+}
 
 /** "채팅으로 다시 보내기" 진행 — 카드(MessageList)가 요청하고 소켓을 가진 Composer 가 처리한다(lib/agent-task-chat-reroute). */
 export interface ChatRerouteState {
@@ -274,8 +284,9 @@ interface AppState {
   /**
    * 재생성 요청 — MessageList(소켓 미보유)가 등록하고 Composer(단일 소켓 보유)가 처리.
    * fromIndex 이후 히스토리를 잘라낸 뒤 content/images 를 재전송한다.
+   * model 이 있으면 이번 한 번만 그 모델로 보낸다(오류 안내의 "다른 모델로", L14) — 저장한 기본 모델 · selectedModel 은 그대로다.
    */
-  resendRequest: { fromIndex: number; content: string; images?: string[] } | null;
+  resendRequest: ResendRequest | null;
   /** 자동 위임 작업을 채팅으로 다시 보내기 — 카드가 요청하고 Composer 가 처리한다. 대화를 지우면 비운다 */
   chatReroute: ChatRerouteState | null;
   /** 답변 중에 보낸 후속 메시지 대기열 — 답변이 끝나면 use-chat-socket 이 순서대로 하나씩 보낸다(lib/followup-queue) */
@@ -402,7 +413,7 @@ interface AppState {
   toolCallFinished: (toolName: string, summary?: ToolCallSummary) => void;
   /** 답변 종료 — 남은 실행 중 항목을 닫고 마지막 답변 메시지에 붙인다(답변 메시지가 없으면 버린다) */
   commitTurnToolCalls: () => void;
-  requestResend: (r: { fromIndex: number; content: string; images?: string[] }) => void;
+  requestResend: (r: ResendRequest) => void;
   clearResendRequest: () => void;
   setChatReroute: (r: ChatRerouteState | null) => void;
   setPrivacyPrefs: (patch: { saveHistory?: boolean; memoryLearning?: boolean }) => void;

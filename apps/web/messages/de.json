@@ -609,6 +609,9 @@
       "errorTitle": "Die Antwort kam nicht vollständig an.",
       "details": "Details",
       "keptPartial": "Was bereits ankam, bleibt erhalten.",
+      "otherModel": "Anderes Modell",
+      "otherModelMenu": "Modell zum erneuten Senden",
+      "otherModelHint": "Sendet dieselbe Frage nur dieses eine Mal mit dem gewählten Modell. Ihr Standardmodell bleibt unverändert.",
       "summary": {
         "searches": "{count, plural, one {# Suche} other {# Suchen}}",
         "pages": "{count, plural, one {# Seite gelesen} other {# Seiten gelesen}}",

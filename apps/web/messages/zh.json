@@ -609,6 +609,9 @@
       "errorTitle": "未能完整接收回答。",
       "details": "详情",
       "keptPartial": "已保留收到的部分。",
+      "otherModel": "换个模型",
+      "otherModelMenu": "用于重新发送的模型",
+      "otherModelHint": "仅这一次用所选模型重新发送同一问题，默认模型保持不变。",
       "summary": {
         "searches": "搜索 {count} 次",
         "pages": "阅读 {count} 个页面",

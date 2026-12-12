@@ -609,6 +609,9 @@
       "errorTitle": "回答を最後まで受け取れませんでした。",
       "details": "詳細",
       "keptPartial": "受け取った部分は残してあります。",
+      "otherModel": "別のモデルで",
+      "otherModelMenu": "送り直すモデル",
+      "otherModelHint": "同じ質問を今回だけ選んだモデルで送ります。既定のモデルは変わりません。",
       "summary": {
         "searches": "検索 {count}回",
         "pages": "{count}件のページを閲覧",

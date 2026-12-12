@@ -609,6 +609,9 @@
       "errorTitle": "The answer didn't finish.",
       "details": "Details",
       "keptPartial": "What arrived so far is kept.",
+      "otherModel": "Try another model",
+      "otherModelMenu": "Model to resend with",
+      "otherModelHint": "Sends the same question with the model you pick, just this once. Your default model stays the same.",
       "summary": {
         "searches": "{count, plural, one {# search} other {# searches}}",
         "pages": "{count, plural, one {Read # page} other {Read # pages}}",
