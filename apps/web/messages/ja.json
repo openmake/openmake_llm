@@ -595,6 +595,7 @@
         "pages": "{count}件のページを閲覧",
         "tools": "ツール {count}回",
         "thought": "思考済み",
+        "thoughtSeconds": "思考 {count}秒",
         "seconds": "{count}秒"
       }
     },

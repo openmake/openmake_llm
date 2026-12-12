@@ -89,14 +89,14 @@ export function summarizeTurn({ toolCalls = [], sources = 0, reasoning = false, 
   };
 }
 
-export type TurnSummaryPartKey = "searches" | "pages" | "tools" | "thought" | "seconds";
+export type TurnSummaryPartKey = "searches" | "pages" | "tools" | "thought" | "thoughtSeconds" | "seconds";
 export interface TurnSummaryPart {
   key: TurnSummaryPartKey;
   count: number;
 }
 
 /**
- * 알약에 보일 조각 — 순서: 검색 · 읽은 곳 · 도구 · (생각) · 초.
+ * 알약에 보일 조각 — 순서: 검색 · 읽은 곳 · 도구 · 초. 생각만 한 답은 "생각 N초"(시간을 모르면 "생각함") 한 조각.
  * "생각함" 은 도구 활동이 없을 때만 싣는다(도구가 있으면 펼친 안에 생각이 함께 있다). 셀 것이 하나도 없으면 빈 배열 — 알약을 그리지 않는다.
  */
 export function turnSummaryParts(s: TurnSummary): TurnSummaryPart[] {
@@ -104,7 +104,10 @@ export function turnSummaryParts(s: TurnSummary): TurnSummaryPart[] {
   if (s.searches > 0) parts.push({ key: "searches", count: s.searches });
   if (s.pages > 0) parts.push({ key: "pages", count: s.pages });
   if (s.tools > 0) parts.push({ key: "tools", count: s.tools });
-  if (parts.length === 0 && s.thought) parts.push({ key: "thought", count: 1 });
+  if (parts.length === 0 && s.thought) {
+    // 생각만 한 답은 "생각 4초" 한 조각(시안 v2) — 시간을 모르면(다시 연 기록) "생각함"
+    return [s.seconds !== null ? { key: "thoughtSeconds", count: s.seconds } : { key: "thought", count: 1 }];
+  }
   if (parts.length === 0) return [];
   if (s.seconds !== null) parts.push({ key: "seconds", count: s.seconds });
   return parts;

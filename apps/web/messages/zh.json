@@ -595,6 +595,7 @@
         "pages": "阅读 {count} 个页面",
         "tools": "工具 {count} 次",
         "thought": "已思考",
+        "thoughtSeconds": "思考 {count} 秒",
         "seconds": "{count} 秒"
       }
     },

@@ -41,8 +41,8 @@ export function AnswerMark({ state }: { state: AnswerMarkState }) {
   );
 }
 
-/** active 인 동안만 1초마다 현재 시각을 갱신한다 */
-function useNow(active: boolean): number {
+/** active 인 동안만 1초마다 현재 시각을 갱신한다 — 활동 줄의 경과 초 · 흐르는 답의 요약 알약 초 */
+export function useNow(active: boolean): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!active) return;
@@ -80,6 +80,7 @@ function useActivityLabel() {
 
 /**
  * 활동 한 줄 — 지금 하는 일 + 경과 초. 승인 대기처럼 멈춰 기다리는 동안엔 빛을 흘리지 않는다.
+ * 줄 글자는 secondary(fg-2) — 시안 v2 `.x-activity`.
  * 펼칠 것(도구 호출·생각)이 있으면 줄 전체가 펼치기 단추가 된다(aria-expanded).
  */
 export function ActivityLine({
@@ -112,7 +113,8 @@ export function ActivityLine({
           "min-w-0 truncate",
           waiting
             ? "text-fg-2"
-            : "bg-[linear-gradient(90deg,var(--muted)_0%,var(--muted)_40%,var(--fg)_50%,var(--muted)_60%,var(--muted)_100%)] bg-[length:250%_100%] bg-clip-text text-transparent [animation:activity-shimmer_var(--duration-shimmer,2.2s)_linear_infinite]",
+            : // 움직임을 줄이면 멈춘 빛(muted) 대신 fg-2 한 색 — 시안 html.motion-off .x-activity .lab
+              "bg-[linear-gradient(90deg,var(--muted)_0%,var(--muted)_40%,var(--fg)_50%,var(--muted)_60%,var(--muted)_100%)] bg-[length:250%_100%] bg-clip-text text-transparent [animation:activity-shimmer_var(--duration-shimmer,2.2s)_linear_infinite] motion-reduce:bg-none motion-reduce:text-fg-2 motion-reduce:[animation:none]",
         )}
       >
         {labelOf(activity)}
@@ -129,7 +131,7 @@ export function ActivityLine({
   );
   if (!expandable) {
     return (
-      <span data-testid="activity-line" className="inline-flex min-w-0 items-center gap-2 text-sm">
+      <span data-testid="activity-line" className="inline-flex min-w-0 items-center gap-2 text-sm text-fg-2">
         {inner}
       </span>
     );
@@ -141,7 +143,7 @@ export function ActivityLine({
       aria-expanded={expanded}
       aria-controls={controlsId}
       onClick={onToggle}
-      className="inline-flex min-h-7 min-w-0 items-center gap-2 rounded-md text-left text-sm transition-colors hover:bg-surface-2"
+      className="inline-flex min-h-7 min-w-0 items-center gap-2 rounded-md text-left text-sm text-fg-2 transition-colors hover:bg-surface-2"
     >
       {inner}
     </button>

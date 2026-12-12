@@ -14,7 +14,7 @@ import { currentActivity, summarizeTurn, turnSummaryIcon, turnSummaryParts, type
 import type { ToolCallView } from "@/lib/tool-calls";
 import { ToolCallCards } from "./tool-call-cards";
 import { ThinkingTimeline } from "./thinking-timeline";
-import { ActivityLine, AnswerMark, type AnswerMarkState } from "./activity-line";
+import { ActivityLine, AnswerMark, useNow, type AnswerMarkState } from "./activity-line";
 
 const ICONS = { web: Globe, tool: Wrench, thought: Brain } as const;
 
@@ -135,6 +135,8 @@ export function AnswerHead({
   const detailsId = useId();
   const expandable = calls.length > 0 || !!reasoning;
   const busy = live && (!contentStarted || !!activeTool || approvalPending);
+  // 본문이 흐르는 동안의 알약도 초를 센다(시안 "검색 1회 · 3곳 읽음 · 6초") — 끝나면 메시지에 남은 턴 시간으로 바뀐다
+  const now = useNow(live && !busy && startedAt !== null);
   const toggle = () => setOpen((v) => !v);
   let head: ReactNode;
   if (busy) {
@@ -148,8 +150,9 @@ export function AnswerHead({
     });
     head = <ActivityLine activity={activity} startedAt={startedAt} expandable={expandable} expanded={open} onToggle={toggle} controlsId={open ? detailsId : undefined} />;
   } else {
-    // 시간은 끝난 턴에만 — 흐르는 중엔 아직 모른다
-    const summary = summarizeTurn({ toolCalls: calls, sources, reasoning: !!reasoning, elapsedMs: live ? undefined : elapsedMs });
+    // 흐르는 중엔 시작 시각부터 지금까지(모르면 초 없이), 끝난 턴은 잰 시간
+    const liveMs = startedAt !== null ? Math.max(0, now - startedAt) : undefined;
+    const summary = summarizeTurn({ toolCalls: calls, sources, reasoning: !!reasoning, elapsedMs: live ? liveMs : elapsedMs });
     head = <TurnSummaryPill summary={summary} expandable={expandable} expanded={open} onToggle={toggle} controlsId={open ? detailsId : undefined} />;
   }
   const markState: AnswerMarkState = live ? (approvalPending ? "ask" : "thinking") : interrupted ? "idle" : "done";
