@@ -19,6 +19,7 @@ import { useAppStore } from '../../apps/web/lib/store';
 import { isMacPlatform, shortcutKeys, shortcutLabel, type ShortcutId } from '../../apps/web/lib/keyboard-shortcuts';
 import ko from '../../apps/web/messages/ko.json';
 import { mount, ok, type Routes } from './install-harness';
+import { sidebarRow } from './sidebar-test-helpers';
 
 const NOW = new Date().toISOString();
 const A = { id: 's-a', title: '분기 보고서 초안', updatedAt: NOW, createdAt: NOW, folderId: null };
@@ -103,3 +104,35 @@ test('G7 사이드바 단축키 — 글쇠마다 키캡(kbd) 하나, 행의 글�
     await done();
   }
 });
+
+/** 그 요소를 스크롤하는 가장 가까운 조상 칸(overflow-y-auto) */
+const scroller = (el: Element) => el.parentElement?.closest('.overflow-y-auto') ?? null;
+
+for (const size of ['desktop', 'drawer'] as const) {
+  test(`G18 메뉴 고정(${size}) — 메뉴와 폴더·대화 목록은 다른 스크롤 칸, 목록 칸은 메뉴를 담은 nav 의 자식이고 최소 높이가 있다`, async () => {
+    const { v, done } = await view(size);
+    try {
+      const doc = v.window.document;
+      const firstMenu = doc.querySelector('aside a[href="/agent-tasks"]')!;
+      const lastMenu = doc.querySelector('aside a[href="/admin"]')!;
+      const chat = sidebarRow(v, A.title).querySelector(':scope > button')!;
+      const folders = v.byText<HTMLHeadingElement>('aside h2', ko.sidebar.folders.heading)!;
+      const nav = scroller(firstMenu)!;
+      const list = scroller(chat)!;
+      assert.ok(nav && list);
+      assert.notEqual(nav, list, '메뉴는 대화 목록과 함께 스크롤하지 않는다');
+      assert.equal(nav.tagName, 'NAV');
+      assert.equal(scroller(lastMenu), nav);
+      assert.equal(scroller(folders), list, '폴더도 목록 칸에 있다');
+      assert.ok(classes(firstMenu.closest('nav > div')!).includes('shrink-0'), '메뉴 칸은 줄지 않는다');
+      // 낮은 화면 — 목록 칸이 최소 높이에 닿으면 nav 가 메뉴와 목록을 함께 스크롤한다(잘리거나 닿지 못하는 메뉴가 없다)
+      assert.equal(list.parentElement, nav);
+      for (const want of ['flex', 'flex-col', 'overflow-y-auto', 'min-h-0', 'flex-1']) assert.ok(classes(nav).includes(want), `nav: ${want}`);
+      for (const want of ['flex-1', 'overflow-y-auto', size === 'drawer' ? 'min-h-44' : 'min-h-36']) assert.ok(classes(list).includes(want), `목록: ${want}`);
+      // 새 대화 · 검색은 nav 밖 — 늘 보인다
+      assert.equal(nav.contains(v.byText('aside a', ko.sidebar.newChat)!), false);
+    } finally {
+      await done();
+    }
+  });
+}

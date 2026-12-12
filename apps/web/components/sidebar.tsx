@@ -36,14 +36,14 @@ import { ConversationRow, conversationId, type SidebarConversation } from "./sid
 import { FolderSection, foldersQueryKey } from "./sidebar/folder-section";
 import { UsageSummary } from "./sidebar/usage-summary";
 import { RailCount, RailItem } from "./sidebar/rail-item";
-import { FOCUS_RING, KEYCAP, groupHeaderClass, rowClass, rowIconClass, type SidebarSize } from "./sidebar/styles";
+import { FOCUS_RING, KEYCAP, groupHeaderClass, listScrollClass, rowClass, rowIconClass, type SidebarSize } from "./sidebar/styles";
 import { confirmDialog } from "@/lib/confirm-dialog";
 
 /**
  * 워크스페이스 사이드바 — 시안 v2 04 "사이드바 · 기록"의 세 층.
  *  ① 행으로 된 "새 대화"·"검색"(맨 위에 고정)
- *  ② 메뉴(에이전트 작업·커스텀 에이전트·확장·승인 대기·아티팩트·관리자) + "지금 하는 일"
- *  ③ 폴더 · add-on 구역(`sidebarSections`) · 날짜별 최근 대화(행마다 ⋯ 메뉴)
+ *  ② 메뉴(에이전트 작업·커스텀 에이전트·확장·승인 대기·아티팩트·관리자) + "지금 하는 일" — 목록과 함께 스크롤하지 않는다
+ *  ③ 폴더 · add-on 구역(`sidebarSections`) · 날짜별 최근 대화(행마다 ⋯ 메뉴) — 이 칸만 스크롤한다
  * 아래에는 사용량 요약 · 계정 메뉴 · 테마 전환.
  * `size="drawer"` 는 모바일 드로어 — 행을 44px 로 키운다.
  *
@@ -427,73 +427,80 @@ export function Sidebar({
             </button>
           </div>
 
-          <nav className="min-h-0 flex-1 overflow-y-auto px-2.5 pb-3">
-            {/* ② 메뉴 */}
-            {user && <ActivityStatus size={size} />}
-            {navItems.length > 0 && (
-              <ul className="flex flex-col gap-0.5">
-                {navItems.map((item) => {
-                  const active = isActive(item.href);
-                  return (
-                    <li key={item.href}>
-                      <Link
-                        href={item.href}
-                        aria-current={active ? "page" : undefined}
-                        className={rowClass(size, { active })}
-                      >
-                        <item.icon className={cn(rowIconClass(size), active && "text-fg")} aria-hidden />
-                        <span className="min-w-0 flex-1 truncate">{tNav(item.labelKey)}</span>
-                        {item.href === "/approvals" && pendingApprovals > 0 && (
-                          <span
-                            className="ml-auto inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-pill bg-accent px-1.5 text-[11px] font-semibold tabular-nums text-accent-fg"
-                            title={tNav("pendingApprovals", { count: pendingApprovals })}
-                          >
-                            {pendingApprovals}
-                          </span>
-                        )}
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
+          {/*
+            ② 메뉴는 고정하고 ③ 폴더·대화 목록만 스크롤한다(시안 v2 `.x-side-actions`·`.x-side-scroll`) — 목록 아래쪽 대화를
+            골라도 메뉴가 화면 밖으로 밀려나지 않는다. 낮은 화면에서 목록 칸이 최소 높이에 닿으면 이 nav 가 스크롤된다(listScrollClass).
+          */}
+          <nav className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+            <div className="shrink-0 px-2.5 pb-1.5">
+              {user && <ActivityStatus size={size} />}
+              {navItems.length > 0 && (
+                <ul className="flex flex-col gap-0.5">
+                  {navItems.map((item) => {
+                    const active = isActive(item.href);
+                    return (
+                      <li key={item.href}>
+                        <Link
+                          href={item.href}
+                          aria-current={active ? "page" : undefined}
+                          className={rowClass(size, { active })}
+                        >
+                          <item.icon className={cn(rowIconClass(size), active && "text-fg")} aria-hidden />
+                          <span className="min-w-0 flex-1 truncate">{tNav(item.labelKey)}</span>
+                          {item.href === "/approvals" && pendingApprovals > 0 && (
+                            <span
+                              className="ml-auto inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-pill bg-accent px-1.5 text-[11px] font-semibold tabular-nums text-accent-fg"
+                              title={tNav("pendingApprovals", { count: pendingApprovals })}
+                            >
+                              {pendingApprovals}
+                            </span>
+                          )}
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
 
-            {/* ③ 폴더 */}
-            {user && userFolders && (
-              <FolderSection
-                folders={userFolders}
-                size={size}
-                userId={user.id}
-                query=""
-                renderRow={(row) => renderRow(row)}
-                onCreate={createFolder}
-              />
-            )}
+            <div className={listScrollClass(size)}>
+              {/* ③ 폴더 */}
+              {user && userFolders && (
+                <FolderSection
+                  folders={userFolders}
+                  size={size}
+                  userId={user.id}
+                  query=""
+                  renderRow={(row) => renderRow(row)}
+                  onCreate={createFolder}
+                />
+              )}
 
-            {sidebarSections.map((section) => (
-              <section.Component
-                key={section.id}
-                query=""
-                currentSessionId={currentSessionId}
-                openSession={(sid, title) => void openSession(sid, title)}
-              />
-            ))}
+              {sidebarSections.map((section) => (
+                <section.Component
+                  key={section.id}
+                  query=""
+                  currentSessionId={currentSessionId}
+                  openSession={(sid, title) => void openSession(sid, title)}
+                />
+              ))}
 
-            {/* ④ 날짜별 최근 대화 */}
-            {groupedSessions.length > 0 && (
-              <div className="mt-3.5">
-                {groupedSessions.map((group, gi) => (
-                  <section key={group.key} className={cn(gi > 0 && "mt-3.5")}>
-                    <h2 className={groupHeaderClass(size)}>{t(`groups.${group.key}`)}</h2>
-                    <ul className="space-y-px">{group.rows.map((s, i) => renderRow(s, i))}</ul>
-                  </section>
-                ))}
-              </div>
-            )}
-            {/* 히스토리 진입점 — 최근 대화 유무와 무관하게 상시 노출 (없으면 이 링크가 /history 유일 경로) */}
-            <Link href="/history" className={cn(rowClass(size, { kind: "chat" }), "mt-1 text-muted")}>
-              {t("viewAll")} →
-            </Link>
+              {/* ④ 날짜별 최근 대화 */}
+              {groupedSessions.length > 0 && (
+                <div className="mt-3.5">
+                  {groupedSessions.map((group, gi) => (
+                    <section key={group.key} className={cn(gi > 0 && "mt-3.5")}>
+                      <h2 className={groupHeaderClass(size)}>{t(`groups.${group.key}`)}</h2>
+                      <ul className="space-y-px">{group.rows.map((s, i) => renderRow(s, i))}</ul>
+                    </section>
+                  ))}
+                </div>
+              )}
+              {/* 히스토리 진입점 — 최근 대화 유무와 무관하게 상시 노출 (없으면 이 링크가 /history 유일 경로) */}
+              <Link href="/history" className={cn(rowClass(size, { kind: "chat" }), "mt-1 text-muted")}>
+                {t("viewAll")} →
+              </Link>
+            </div>
           </nav>
 
           <div className="shrink-0 border-t border-border p-2.5">

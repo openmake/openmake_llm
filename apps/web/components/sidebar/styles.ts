@@ -50,6 +50,15 @@ export function groupHeaderClass(size: SidebarSize): string {
   );
 }
 
+/**
+ * ②·③ 사이의 폴더·대화 목록 — 이 칸만 스크롤하고 위의 메뉴는 고정한다(시안 `.x-side-scroll`).
+ * 최소 높이(desktop 묶음 이름 + 대화 3줄쯤 · drawer 44px 행 3줄쯤)보다 남은 자리가 작은 낮은 화면에서는 이 칸이 그 높이로
+ * 멈추고 바깥(메뉴 + 목록)이 스크롤된다 — 메뉴가 잘리거나 닿지 못하는 일 없이 모두 스크롤로 닿는다.
+ */
+export function listScrollClass(size: SidebarSize): string {
+  return cn("flex-1 overflow-y-auto px-2.5 pb-3", size === "drawer" ? "min-h-44" : "min-h-36");
+}
+
 /** 단축키 키캡 한 글쇠 — 시안 `.x-app kbd`(11px · 500 · 테두리 1px, 아래 2px · 모서리 6 · 2/5 여백 · surface 바탕) */
 export const KEYCAP =
   "inline-block min-w-[18px] rounded-sm border border-b-2 border-border bg-surface px-[5px] py-0.5 text-center font-sans text-[11px] font-medium leading-none text-muted";
