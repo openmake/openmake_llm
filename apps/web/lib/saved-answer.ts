@@ -4,7 +4,16 @@
  */
 import type { SearchSourceRef } from "@openmake/shared-types";
 
-export interface WireMessage { id?: string | number; role: string; content: string; images?: string[]; thinking?: string; reasoningSummary?: string; sources?: SearchSourceRef[]; model?: string }
+export interface WireMessage { id?: string | number; role: string; content: string; images?: string[]; thinking?: string; reasoningSummary?: string; sources?: SearchSourceRef[]; model?: string; responseTimeMs?: number }
+
+/**
+ * 저장된 답변 소요 시간 → 화면 메시지의 elapsedMs(동작 줄 "모델 · 9.2초"·요약 알약의 초).
+ * 서버가 잰 답변 생성 시간이다 — 이번 브라우저에서 잰 턴 시간과 같은 자리에 쓴다. 값이 없거나 이상하면 싣지 않는다(가짜 값 금지).
+ */
+export function savedElapsed(m: Pick<WireMessage, "role" | "responseTimeMs">): { elapsedMs?: number } {
+  const ms = m.responseTimeMs;
+  return m.role === "assistant" && typeof ms === "number" && Number.isFinite(ms) && ms > 0 ? { elapsedMs: ms } : {};
+}
 
 interface LocalMessage {
   role: string;
@@ -17,6 +26,7 @@ interface LocalMessage {
   sources?: SearchSourceRef[];
   servedModel?: string;
   agentTask?: unknown;
+  elapsedMs?: number;
 }
 
 /**
@@ -41,6 +51,7 @@ export function mergeSavedAnswer<T extends LocalMessage>(local: readonly T[], sa
     ...(answer.reasoningSummary ? { reasoningSummary: answer.reasoningSummary } : {}),
     ...(answer.sources?.length ? { sources: answer.sources } : {}),
     ...(answer.model ? { servedModel: answer.model } : {}),
+    ...savedElapsed(answer),
     ...(dbId !== undefined ? { dbId } : {}),
   };
   const next = [...local];

@@ -844,6 +844,7 @@
   "history": {
     "title": "Unterhaltungsverlauf",
     "description": "Durchsuchen Sie vergangene Unterhaltungen und machen Sie dort weiter, wo Sie aufgehört haben.",
+    "summary": "{conversations, plural, one {# Unterhaltung} other {# Unterhaltungen}} · {agentTasks, plural, one {# Agent-Aufgabe} other {# Agent-Aufgaben}} · {folders, plural, one {# Ordner} other {# Ordner}}",
     "searchPlaceholder": "Unterhaltungstitel durchsuchen …",
     "deleteAllButton": "Alle löschen",
     "loading": "Wird geladen …",
@@ -1776,6 +1777,13 @@
     "stats": {
       "totalUsers": "Benutzer gesamt",
       "todayRequests": "Anfragen heute",
+      "trend": {
+        "up": "Gestiegen",
+        "down": "Gesunken",
+        "flat": "Unverändert",
+        "vsLastWeek": "ggü. Vorwoche",
+        "todayHint": "Verglichen mit demselben Wochentag der Vorwoche bis zur gleichen Uhrzeit"
+      },
       "systemStatus": "Systemstatus",
       "viewSystem": "Status ansehen",
       "activeSub": "{count} aktiv",

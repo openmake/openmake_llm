@@ -177,6 +177,28 @@ test('the task page shows the plan as a stepper with progress, goal and the appr
   }
 });
 
+test('정책을 지정하지 않고 시작한 작업도 실제 적용 정책(effective_approval_policy)을 보인다 — 시안 v2 AG3', async () => {
+  const policies = messages.agentTasks.triggers.policies;
+  const task = { ...pausedTask, status: 'running', approval_policy: null, effective_approval_policy: 'high-risk' };
+  const env = setup('http://localhost/agent-tasks/task-7', (c: Call) => {
+    if (c.pathname === '/api/agent-tasks/task-7') return { task, steps };
+    if (c.pathname === '/api/agent-tasks/approvals/pending') return { pending: [] };
+    if (c.pathname.endsWith('/subagents')) return { traces: [] };
+    if (c.pathname.endsWith('/checkpoints')) return { checkpoints: [] };
+    return {};
+  });
+  try {
+    await env.render(<AgentTaskDetailScreen taskId="task-7" />);
+    await env.flush();
+    await env.flush();
+    const text = document.body.textContent!;
+    assert.ok(text.includes(policies['high-risk']), 'effective policy is shown');
+    assert.equal(text.includes(policies.all), false, 'no guessed default');
+  } finally {
+    await env.cleanup();
+  }
+});
+
 test('approving inside the step calls the approvals API and reloads the task', async () => {
   const state = { approvalOpen: true };
   const env = setup('http://localhost/agent-tasks/task-7', detailResponder(state));

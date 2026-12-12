@@ -1,6 +1,6 @@
 /**
  * 관리자 대시보드(시안 v2) — 숫자 카드·차트는 지금 받는 API 응답에 값이 있을 때만 그린다.
- * 지난주 대비 추세·스파크라인은 기간 비교 데이터가 없어 그리지 않는다(가짜 수치 금지).
+ * 지난주 대비 추세·스파크라인은 서버가 비교 값을 주는 "오늘 요청"에만 그린다(AD2) — 나머지 카드는 기간 비교 데이터가 없어 그리지 않는다(가짜 수치 금지).
  */
 import { mount, ok, type Routes } from './install-harness';
 import assert from 'node:assert/strict';
@@ -155,6 +155,41 @@ test('하루치만 와도 막대 하나가 폭을 채우지 않는다 — 14칸 
     const w = Number(bars[0].getAttribute('width'));
     assert.ok(w < 640 * 0.05, `막대 폭은 칸(640/14)의 60% — ${w}`);
     assert.ok(Math.abs(Number(bars[0].getAttribute('x')) - (13 * 640 / 14 + 640 / 14 * 0.2)) < 0.01, '오늘 칸 = 마지막 칸');
+    // 일별 행에 queries 가 없고(이전 서버) 지난주 값도 없으면 추세 · 스파크라인을 그리지 않는다
+    assert.equal(v.window.document.querySelector('[data-kpi-trend]'), null);
+    assert.equal(v.window.document.querySelector('[data-kpi-spark]'), null);
+    assert.deepEqual(v.intlErrors, []);
+  } finally { await v.cleanup(); }
+});
+
+test('오늘 요청 — 지난주 같은 시각까지 값이 오면 "▲ 증감률 지난주 대비", 일별 queries 로 14칸 스파크라인(AD2)', async () => {
+  const v = await mount(<Providers><AdminPage /></Providers>, {
+    ...base,
+    'GET /api/admin/stats': () => ok({ today_queries: 8431, today_queries_prev_week: 7528 }),
+    'GET /api/metrics/slo': () => ok({ evaluations: [] }),
+    'GET /api/metrics/analytics/daily-conversations': () => ok({ daily: [
+      { date: daysAgo(9), messages: 40, sessions: 5, queries: 18 }, { date: daysAgo(2), messages: 60, sessions: 7, queries: 30 }, { date: daysAgo(0), messages: 20, sessions: 3, queries: 10 },
+    ] }),
+    'GET /api/metrics/analytics/model-usage': () => ok({ models: [] }),
+  });
+  try {
+    await v.until(() => !!v.window.document.querySelector('[data-kpi-trend]'), '추세 줄');
+    const trend = v.window.document.querySelector('[data-kpi-trend]')!;
+    const card = trend.closest('[data-testid="admin-kpis"] > *')!;
+    assert.ok(card.textContent!.includes(a.stats.todayRequests) && card.textContent!.includes('8,431'), '오늘 요청 카드에 붙는다');
+    assert.equal(trend.getAttribute('data-kpi-trend'), 'up');
+    // (8431 - 7528) / 7528 = 12.0% — 10% 위는 정수
+    assert.ok(trend.textContent!.includes('▲') && trend.textContent!.includes('12%') && trend.textContent!.includes(a.stats.trend.vsLastWeek), trend.textContent!);
+    assert.equal(trend.querySelector('.sr-only')?.textContent?.trim(), a.stats.trend.up, '화면 낭독기는 화살표 대신 "증가"');
+    assert.equal(trend.querySelector('[aria-hidden="true"]')?.textContent, '▲');
+    assert.equal(trend.getAttribute('title'), a.stats.trend.todayHint, '무엇과 견주는지');
+    const spark = card.querySelector('[data-kpi-spark] polyline')!;
+    const pts = spark.getAttribute('points')!.split(' ');
+    assert.equal(pts.length, 14, '빈 날도 0 으로 채운 14칸');
+    // 값이 가장 큰 날(2일 전 30)이 가장 위(y 최소)
+    const ys = pts.map((p) => Number(p.split(',')[1]));
+    assert.equal(ys.indexOf(Math.min(...ys)), 11);
+    assert.equal(v.window.document.querySelectorAll('[data-kpi-trend]').length, 1, '다른 카드에는 비교 값이 없어 추세가 없다');
     assert.deepEqual(v.intlErrors, []);
   } finally { await v.cleanup(); }
 });

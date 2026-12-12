@@ -98,10 +98,10 @@ describe('WS 연결 단계 오류 안내의 언어 (실제 소켓)', () => {
     it.each([
         ['?uiLanguage=en', M.en.originRejected],
         ['?uiLanguage=ja', M.ja.originRejected],
-        ['', '허용되지 않은 Origin입니다.'],
-        ['?uiLanguage=xx', '허용되지 않은 Origin입니다.'],
-        ['?uiLanguage=__proto__', '허용되지 않은 Origin입니다.'],
-    ])('Origin 거부 — 연결 주소 %p → 그 언어, 없거나 모르는 값이면 종전 한국어', async (query, expected) => {
+        ['', '허용되지 않은 Origin이에요.'],
+        ['?uiLanguage=xx', '허용되지 않은 Origin이에요.'],
+        ['?uiLanguage=__proto__', '허용되지 않은 Origin이에요.'],
+    ])('Origin 거부 — 연결 주소 %p → 그 언어, 없거나 모르는 값이면 한국어', async (query, expected) => {
         originAllowed = false;
         const { received, closed } = await open(query);
         await closed;
@@ -156,9 +156,9 @@ describe('WS 연결 단계 오류 안내의 언어 (실제 소켓)', () => {
         expect(await invalidFrameNotice(c)).toBe(M.de.invalidMessage);
     });
 
-    it('화면 언어를 보내지 않는 클라이언트(iOS·CLI)는 종전 한국어 그대로', async () => {
+    it('화면 언어를 보내지 않는 클라이언트(iOS·CLI)는 한국어 그대로', async () => {
         const c = await ready();
         await sendChat(c, {});
-        expect(await invalidFrameNotice(c)).toBe('잘못된 메시지 형식입니다');
+        expect(await invalidFrameNotice(c)).toBe('잘못된 메시지 형식이에요.');
     });
 });

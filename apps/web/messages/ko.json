@@ -844,6 +844,7 @@
   "history": {
     "title": "대화 기록",
     "description": "이전 대화를 검색하고 이어서 진행할 수 있어요",
+    "summary": "대화 {conversations, number} · 에이전트 작업 {agentTasks, number} · 폴더 {folders, number}",
     "searchPlaceholder": "대화 제목 검색...",
     "deleteAllButton": "전체 삭제",
     "loading": "불러오는 중...",
@@ -1776,6 +1777,13 @@
     "stats": {
       "totalUsers": "총 사용자",
       "todayRequests": "오늘 요청",
+      "trend": {
+        "up": "증가",
+        "down": "감소",
+        "flat": "변화 없음",
+        "vsLastWeek": "지난주 대비",
+        "todayHint": "지난주 같은 요일의 같은 시각까지와 견줘요"
+      },
       "systemStatus": "시스템 상태",
       "viewSystem": "상태 보기",
       "activeSub": "활성 {count}명",

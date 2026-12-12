@@ -21,7 +21,7 @@ const CACHE = { id: 'c1', title: 'vLLM 프리픽스 캐싱 정리', updatedAt: N
 const INDEX = { id: 'c2', title: 'PostgreSQL 인덱스 점검', updatedAt: NOW, messageCount: 2, model: 'qwen', folderId: null, tags: [] };
 const TASK = { id: 't1', goal: '주간 보고서 정리', status: 'running', updated_at: NOW };
 
-async function view(): Promise<View> {
+async function view(extra: Parameters<typeof mount>[1] = {}): Promise<View> {
   useAppStore.setState({ authResolved: true, auth: { currentUser: { id: '7', email: 'a@test', name: 'a', role: 'user' }, isGuestMode: false } as never });
   const router = { push() {}, replace() {}, refresh() {}, back() {}, forward() {}, prefetch() {} };
   const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0, retry: false } } });
@@ -41,9 +41,30 @@ async function view(): Promise<View> {
         if (q.get('tag') === 'work') return ok({ sessions: [CACHE] });
         return ok({ sessions: [CACHE, INDEX] });
       },
+      ...extra,
     },
   );
 }
+
+test('대화 기록 머리 — 서버 총계가 오면 "대화 N · 에이전트 작업 N · 폴더 N"(폴더는 받은 폴더 수), 없으면 설명 문장(H3)', async () => {
+  // 목록은 상한이 있어 2건뿐이어도 총계는 서버 집계를 쓴다
+  const v = await view({ 'GET /api/chat/sessions/summary': () => ok({ conversations: 312, agentTasks: 28, folders: 9 }) });
+  try {
+    await v.until(() => v.text().includes('대화 312'), '총계');
+    const header = v.window.document.querySelector('h1')!.parentElement!.parentElement!;
+    assert.ok(header.textContent!.includes('대화 312 · 에이전트 작업 28 · 폴더 1'), header.textContent!);
+    assert.ok(!v.text().includes(h.description), '설명 문장 대신 총계');
+    assert.deepEqual(v.intlErrors, []);
+  } finally { await v.cleanup(); }
+
+  // 총계 응답이 없으면(이전 서버 · 실패) 설명 문장 그대로
+  const old = await view();
+  try {
+    await old.until(() => old.text().includes(INDEX.title), '목록');
+    assert.ok(old.text().includes(h.description));
+    assert.doesNotMatch(old.text(), /에이전트 작업 \d+ · 폴더/, '가짜 숫자 없음');
+  } finally { await old.cleanup(); }
+});
 
 const chip = (v: View, group: string, label: string) => {
   const g = v.window.document.querySelector(`[role="group"][aria-label="${group}"]`)!;

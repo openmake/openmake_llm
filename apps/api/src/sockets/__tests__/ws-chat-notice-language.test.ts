@@ -173,27 +173,27 @@ describe('WS 핸들러 — 오류 안내는 화면 언어, 답변 언어는 그�
 });
 
 describe('WS_REQUEST_ERROR_MESSAGES — 처리 전 거절 안내', () => {
-    const KO_LEGACY = { // 종전 한국어 고정 문구 — ko 는 글자까지 그대로다
-        messageRequired: '메시지가 필요합니다',
-        tooManyImages: '이미지는 최대 {max}개까지 첨부할 수 있습니다',
-        tooManyFiles: '파일은 최대 {max}개까지 첨부할 수 있습니다',
-        invalidImageFormat: '이미지 형식이 올바르지 않습니다',
-        imageTooLarge: '이미지 데이터가 너무 큽니다',
-        dailyChatLimit: '일일 채팅 제한 초과 ({limit}회/일)',
-        sessionForbidden: '이 세션에 접근할 권한이 없습니다',
-        imageUrlTooMany: '이미지 주소가 너무 많습니다',
-        imageUrlFetchFailed: '이미지 주소를 가져올 수 없습니다',
-        imageUrlUnsupported: '지원하지 않는 이미지 주소 형식입니다',
+    const KO = { // 한국어 안내 — 해요체(시안 v2 오류 안내와 같은 말투, 2026-12-13)
+        messageRequired: '메시지를 입력해 주세요.',
+        tooManyImages: '이미지는 최대 {max}개까지 첨부할 수 있어요.',
+        tooManyFiles: '파일은 최대 {max}개까지 첨부할 수 있어요.',
+        invalidImageFormat: '이미지 형식이 올바르지 않아요.',
+        imageTooLarge: '이미지 데이터가 너무 커요.',
+        dailyChatLimit: '하루 채팅 한도({limit}회)를 넘었어요.',
+        sessionForbidden: '이 대화에 접근할 권한이 없어요.',
+        imageUrlTooMany: '이미지 주소가 너무 많아요.',
+        imageUrlFetchFailed: '이미지 주소에서 이미지를 가져오지 못했어요.',
+        imageUrlUnsupported: '지원하지 않는 이미지 주소 형식이에요.',
     };
 
-    it('다른 WS 안내와 같은 7개 언어, ko 는 종전 문구 그대로', () => {
+    it('다른 WS 안내와 같은 7개 언어, ko 는 해요체', () => {
         expect(Object.keys(WS_REQUEST_ERROR_MESSAGES).sort()).toEqual(Object.keys(WS_ERROR_MESSAGES).sort());
-        expect(WS_REQUEST_ERROR_MESSAGES.ko).toEqual(KO_LEGACY);
+        expect(WS_REQUEST_ERROR_MESSAGES.ko).toEqual(KO);
     });
 
     it.each(Object.keys(WS_REQUEST_ERROR_MESSAGES))('%s: 모든 안내가 있고 자리표시자가 맞다', (lang) => {
         const m = WS_REQUEST_ERROR_MESSAGES[lang];
-        expect(Object.keys(m).sort()).toEqual(Object.keys(KO_LEGACY).sort());
+        expect(Object.keys(m).sort()).toEqual(Object.keys(KO).sort());
         for (const [key, text] of Object.entries(m)) {
             expect(text.trim()).not.toBe('');
             const holes = text.match(/\{[a-z]+\}/g) ?? [];
@@ -204,7 +204,7 @@ describe('WS_REQUEST_ERROR_MESSAGES — 처리 전 거절 안내', () => {
 
     it('자리표시자를 채우고, 모르는 언어는 en', () => {
         expect(requestErrorMessage('en', 'tooManyFiles', { max: 5 })).toBe('You can attach up to 5 files.');
-        expect(requestErrorMessage('ko', 'dailyChatLimit', { limit: 20 })).toBe('일일 채팅 제한 초과 (20회/일)');
+        expect(requestErrorMessage('ko', 'dailyChatLimit', { limit: 20 })).toBe('하루 채팅 한도(20회)를 넘었어요.');
         expect(requestErrorMessage('xx', 'messageRequired')).toBe(WS_REQUEST_ERROR_MESSAGES.en.messageRequired);
     });
 });
@@ -217,9 +217,9 @@ describe('WS 핸들러 — 처리 전 거절·일일 한도도 오류 안내 언
             .toBe(`You can attach up to ${files} files.`);
     });
 
-    it('화면 언어 없음 + 한국어 메시지 → 종전 한국어 문구', async () => {
+    it('화면 언어 없음 + 한국어 메시지 → 한국어 문구', async () => {
         expect(await rejectedTurn({ message: KO_MESSAGE, files: tooManyFiles() } as Partial<WSMessage>))
-            .toBe(`파일은 최대 ${files}개까지 첨부할 수 있습니다`);
+            .toBe(`파일은 최대 ${files}개까지 첨부할 수 있어요.`);
     });
 
     it('화면 언어가 없으면 답변 언어 — 설정 언어(ja)가 먼저, 없으면 메시지 감지(en)', async () => {
@@ -247,12 +247,12 @@ describe('WS 핸들러 — 처리 전 거절·일일 한도도 오류 안내 언
     ])('message 가 문자열이 아니어도(%s) 예외 없이 거절 안내가 나간다', async (_label, message) => {
         const turn = (extra: Record<string, unknown>) => rejectedTurn({ message, ...extra } as unknown as Partial<WSMessage>);
         expect(await turn({ uiLanguage: 'en' })).toBe('Please enter a message.');
-        expect(await turn({ uiLanguage: 'ko' })).toBe('메시지가 필요합니다');
+        expect(await turn({ uiLanguage: 'ko' })).toBe('메시지를 입력해 주세요.');
         // 자리표시자가 있는 거절(현재 턴 이미지 초과)도 같다
         const images = Array.from({ length: FILE_ATTACH_LIMITS.MAX_IMAGES + 1 }, () => 'data:image/png;base64,AAAA');
         expect(await turn({ images, uiLanguage: 'en' })).toBe(`You can attach up to ${FILE_ATTACH_LIMITS.MAX_IMAGES} images.`);
         // 화면 언어가 없으면 대화에서 말이 드러난 사용자 메시지의 언어
-        expect(await turn({ history: [{ role: 'user', content: KO_MESSAGE }] })).toBe('메시지가 필요합니다');
+        expect(await turn({ history: [{ role: 'user', content: KO_MESSAGE }] })).toBe('메시지를 입력해 주세요.');
     });
 
     it('문자열이 아닌 message 에 유효한 이미지가 붙으면 "빈 글 + 이미지" 요청과 같게 처리 경로로 들어간다', async () => {
@@ -270,7 +270,7 @@ describe('WS 핸들러 — 처리 전 거절·일일 한도도 오류 안내 언
     // 안 보낸 요청과 같은 안내(메시지 감지 언어)로 나간다. 종전(입구 정규화 전)엔 맵의 모르는 키처럼 en 문구였다
     it.each(['toString', 'constructor', '__proto__'])('설정 언어가 프로토타입 키(%s)여도 거절 안내는 language 를 안 보낸 요청과 같다', async (language) => {
         expect(await rejectedTurn({ message: KO_MESSAGE, files: tooManyFiles(), language } as Partial<WSMessage>))
-            .toBe(`파일은 최대 ${files}개까지 첨부할 수 있습니다`);
+            .toBe(`파일은 최대 ${files}개까지 첨부할 수 있어요.`);
         expect(await rejectedTurn({ message: '', language } as Partial<WSMessage>)).toBe('Please enter a message.'); // 빈 글은 감지 폴백(en) — language 없음과 같다
         // 답변 언어를 정한 뒤의 거절 — 채팅 모드(add-on) 첨부 거절, 일일 한도({limit} 자리)
         const mode = getChatModes().find((m) => m.inputPolicy.rejectFileAttachmentsMessages);
@@ -294,7 +294,7 @@ describe('WS 핸들러 — 처리 전 거절·일일 한도도 오류 안내 언
 
     it.each([
         ['화면 en', { uiLanguage: 'en' }, 'You have reached the daily chat limit (20 per day).'],
-        ['화면 언어 없음(한국어 메시지)', {}, '일일 채팅 제한 초과 (20회/일)'],
+        ['화면 언어 없음(한국어 메시지)', {}, '하루 채팅 한도(20회)를 넘었어요.'],
     ])('일일 채팅 한도 초과 — %s', async (_label, extra, expected) => {
         rateLimited.mockReturnValue({ limit: 20 });
         expect(await rejectedTurn({ message: KO_MESSAGE, ...extra } as Partial<WSMessage>)).toBe(expected);

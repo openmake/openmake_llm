@@ -27,11 +27,13 @@ const CASES: Array<[ChatRequestErrorCode, string, number, keyof (typeof WS_REQUE
 ];
 
 describe('sendChatError — ChatRequestError', () => {
-    it.each(CASES)('%s: 오류 안내 언어(en·ja)의 문구, ko 는 종전 원문과 같다', (code, original, status, key) => {
+    it.each(CASES)('%s: 오류 안내 언어(en·ja·ko)의 문구 — ko 는 해요체 안내(던진 합니다체 원문이 아니다)', (code, original, status, key) => {
         const error = new ChatRequestError(original, status, code);
         expect(send(error, 'en')).toEqual({ type: 'error', message: WS_REQUEST_ERROR_MESSAGES.en[key] });
         expect(send(error, 'ja')).toEqual({ type: 'error', message: WS_REQUEST_ERROR_MESSAGES.ja[key] });
-        expect(send(error, 'ko')).toEqual({ type: 'error', message: original });
+        expect(send(error, 'ko')).toEqual({ type: 'error', message: WS_REQUEST_ERROR_MESSAGES.ko[key] });
+        expect(WS_REQUEST_ERROR_MESSAGES.ko[key]).not.toBe(original);
+        expect(WS_REQUEST_ERROR_MESSAGES.ko[key]).toMatch(/요\.$/);
         expect(WS_REQUEST_ERROR_MESSAGES.en[key]).not.toBe(original);
     });
 

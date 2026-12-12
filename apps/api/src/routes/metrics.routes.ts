@@ -204,7 +204,7 @@ router.get('/usage/daily', asyncHandler(async (req: Request, res: Response) => {
 
 /**
  * GET /api/analytics/daily-conversations?days=N
- * 전체 일별 대화량 (메시지 수 + 세션 수) — conversation_messages 집계 (관리자)
+ * 전체 일별 대화량 (메시지 수 + 세션 수 + 사용자 질문 수 queries) — conversation_messages 집계 (관리자)
  */
 router.get('/analytics/daily-conversations', asyncHandler(async (req: Request, res: Response) => {
     const days = parseDays(req.query.days);
@@ -213,6 +213,7 @@ router.get('/analytics/daily-conversations', asyncHandler(async (req: Request, r
         date: row.date,
         messages: Number(row.messages),
         sessions: Number(row.sessions),
+        queries: Number(row.queries),
     }));
     res.json(success({ daily }));
 }));

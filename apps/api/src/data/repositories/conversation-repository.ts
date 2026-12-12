@@ -77,12 +77,16 @@ export class ConversationRepository extends BaseRepository {
     // BaseRepository.query 의 withRetry 가 적용돼 다른 DB 접근과 동일하게 동작한다.
     // 숫자 파싱(COUNT/SUM 은 문자열로 옴)은 응답 조립부에 남겨 둔다.
 
-    /** 전체 일별 대화량 (메시지 수 + 고유 세션 수) — 관리자 대시보드 */
-    async getDailyConversationCounts(days: number): Promise<Array<{ date: string; messages: string; sessions: string }>> {
-        const result = await this.query<{ date: string; messages: string; sessions: string }>(
+    /**
+     * 전체 일별 대화량 (메시지 수 + 고유 세션 수) — 관리자 대시보드.
+     * queries 는 그날의 사용자 질문 수(role 'user') — "오늘 요청" 카드(/api/admin/stats today_queries)와 같은 기준의 일별 값(시안 v2 AD2 스파크라인).
+     */
+    async getDailyConversationCounts(days: number): Promise<Array<{ date: string; messages: string; sessions: string; queries: string }>> {
+        const result = await this.query<{ date: string; messages: string; sessions: string; queries: string }>(
             `SELECT to_char(date_trunc('day', created_at), 'YYYY-MM-DD') AS date,
                     COUNT(*) AS messages,
-                    COUNT(DISTINCT session_id) AS sessions
+                    COUNT(DISTINCT session_id) AS sessions,
+                    COUNT(*) FILTER (WHERE role = 'user') AS queries
              FROM conversation_messages
              WHERE created_at >= NOW() - ($1 || ' days')::interval
              GROUP BY 1

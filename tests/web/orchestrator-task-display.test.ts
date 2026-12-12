@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import ko from '../../apps/web/messages/ko.json';
-import { orchestratorFailureMessage, formatElapsed, hasRunningTask } from '../../apps/web/lib/orchestrator-task-display';
+import { orchestratorFailureMessage, formatElapsed, hasRunningTask, showOrchestratorBanner } from '../../apps/web/lib/orchestrator-task-display';
 
 test('timeout — provider 가 있으면 외부 서비스 문구(provider 전달), 없으면 일반 시간 초과 문구', () => {
   assert.deepEqual(orchestratorFailureMessage('timeout', 'ext'), { key: 'timeoutExternal', provider: 'ext' });
@@ -50,6 +50,16 @@ test('formatElapsed — m:ss, 음수는 0:00', () => {
   assert.equal(formatElapsed(65_400), '1:05');
   assert.equal(formatElapsed(600_000), '10:00');
   assert.equal(formatElapsed(-5), '0:00');
+});
+
+test('showOrchestratorBanner — 계획 전(planning · 작업 0개)엔 그리지 않는다(활동 줄 "생각하는 중"만), 계획이 나오면 그린다', () => {
+  assert.equal(showOrchestratorBanner(null), false);
+  assert.equal(showOrchestratorBanner({ phase: 'planning', tasks: [] }), false);
+  assert.equal(showOrchestratorBanner({ phase: 'executing', tasks: [] }), true);
+  assert.equal(showOrchestratorBanner({ phase: 'executing', tasks: [{ id: 't1' }] }), true);
+  assert.equal(showOrchestratorBanner({ phase: 'synthesizing', tasks: [{ id: 't1' }] }), true);
+  // 앞 계획의 작업을 들고 다시 planning 이 오면(이어지는 계획) 작업 목록은 그대로 보인다
+  assert.equal(showOrchestratorBanner({ phase: 'planning', tasks: [{ id: 't1' }] }), true);
 });
 
 test('hasRunningTask — 실행 중 작업이 하나라도 있을 때만 true', () => {

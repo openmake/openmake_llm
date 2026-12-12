@@ -23,9 +23,9 @@ export const deepResearchChatMode: ChatModeExtension = {
         pdfVision: false,
         urlPreanalysis: false,
         reuseAttachContext: false,
-        // 언어별 — WS 오류 안내 언어로 고른다(2026-12-05). ko 는 종전 문구 그대로
+        // 언어별 — WS 오류 안내 언어로 고른다(2026-12-05). ko 는 해요체(2026-12-13, 채팅 오류 안내와 같은 말투)
         rejectFileAttachmentsMessages: {
-            ko: '딥 리서치 모드에서는 파일 첨부를 지원하지 않습니다. 첨부를 제거하거나 일반 채팅으로 질문해 주세요.',
+            ko: '딥 리서치 모드에서는 파일 첨부를 지원하지 않아요. 첨부를 제거하거나 일반 채팅으로 질문해 주세요.',
             en: 'Deep research mode does not support file attachments. Remove the attachments or ask in a regular chat.',
             ja: 'ディープリサーチモードではファイルの添付に対応していません。添付を外すか、通常のチャットで質問してください。',
             zh: '深度研究模式不支持文件附件。请移除附件，或在普通聊天中提问。',

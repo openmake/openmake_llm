@@ -257,9 +257,11 @@ export function AgentTaskDetailScreen({ taskId }: { taskId: string }) {
   const tone: Tone = handedOff ? "accent" : deviceWait ? "warn" : STATUS_TONE[task.status] ?? "neutral";
   const pillLabel = handedOff ? t("chainContinuedTag") : deviceWait ? t("status.waitingDevice") : statusLabel;
   const thinking = task.thinking_level === "low" || task.thinking_level === "medium" || task.thinking_level === "high" ? task.thinking_level : null;
+  // 실제 적용 정책(AG3) — 정책을 지정하지 않고 시작한 작업도 실행기 기본값이 보이게. 이전 서버면 저장값만
+  const policy = task.effective_approval_policy ?? task.approval_policy;
   const meta = [
     task.executor === "local" ? `${t("localBadge")}${task.folder_rel ? ` · ${task.folder_rel}` : ""}` : t("page.executorSandbox"),
-    task.approval_policy && APPROVAL_POLICIES.has(task.approval_policy) ? t(`triggers.policies.${task.approval_policy}`) : null,
+    policy && APPROVAL_POLICIES.has(policy) ? t(`triggers.policies.${policy}`) : null,
     thinking ? t("thinkingBadge", { level: t(`thinkingLevel.${thinking}`) }) : null,
     task.model || null,
   ].filter((x): x is string => !!x);

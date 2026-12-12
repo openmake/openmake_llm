@@ -844,6 +844,7 @@
   "history": {
     "title": "对话历史",
     "description": "搜索过往对话并继续进行。",
+    "summary": "对话 {conversations, number} · 智能体任务 {agentTasks, number} · 文件夹 {folders, number}",
     "searchPlaceholder": "搜索对话标题...",
     "deleteAllButton": "全部删除",
     "loading": "加载中...",
@@ -1776,6 +1777,13 @@
     "stats": {
       "totalUsers": "总用户数",
       "todayRequests": "今日请求",
+      "trend": {
+        "up": "增加",
+        "down": "减少",
+        "flat": "无变化",
+        "vsLastWeek": "较上周",
+        "todayHint": "与上周同一天截至同一时刻相比"
+      },
       "systemStatus": "系统状态",
       "viewSystem": "查看状态",
       "activeSub": "活跃 {count} 人",

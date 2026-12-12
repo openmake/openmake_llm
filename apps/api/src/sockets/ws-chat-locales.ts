@@ -51,8 +51,10 @@ export function sourceListItem(kind: keyof typeof SOURCE_LIST_ITEM_TEMPLATES, va
 // 다국어 에러 메시지 템플릿
 // quotaUnavailable: 쿼터 저장소 장애(errorType `quota_unavailable`) 공개 문구 — 설정 이름(QUOTA_FAIL_MODE) 없음.
 // ko·en 은 QuotaUnavailableError 의 공개 문구(REST·SSE 의 message, OpenAI 호환 503 본문)를 그대로 쓴다.
+// ko 안내는 해요체다(시안 v2 오류 안내와 같은 말투, 2026-12-13). partialInterrupted 만 예외 — 답 본문에 붙어 저장되고
+// 다음 턴 이력으로 모델에게도 가므로 글자를 그대로 둔다.
 export const WS_ERROR_MESSAGES: Record<string, { genericError: string; partialInterrupted: string; quotaUnavailable: string }> = {
-    ko: { genericError: '처리 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.', partialInterrupted: '오류로 응답이 중단되었습니다. 위 내용은 중단 시점까지의 부분 응답입니다.', quotaUnavailable: QUOTA_UNAVAILABLE_PUBLIC_MESSAGES.ko },
+    ko: { genericError: '처리 중 오류가 발생했어요. 잠시 후 다시 시도해 주세요.', partialInterrupted: '오류로 응답이 중단되었습니다. 위 내용은 중단 시점까지의 부분 응답입니다.', quotaUnavailable: QUOTA_UNAVAILABLE_PUBLIC_MESSAGES.ko },
     en: { genericError: 'An error occurred while processing. Please try again later.', partialInterrupted: 'The response was interrupted by an error. The content above is partial, up to the point of interruption.', quotaUnavailable: QUOTA_UNAVAILABLE_PUBLIC_MESSAGES.en },
     ja: { genericError: '処理中にエラーが発生しました。しばらくしてからもう一度お試しください。', partialInterrupted: 'エラーにより応答が中断されました。上記は中断時点までの部分的な応答です。', quotaUnavailable: '使用量上限の確認サービスを一時的に利用できません。しばらくしてからもう一度お試しください。' },
     zh: { genericError: '处理过程中发生错误，请稍后重试。', partialInterrupted: '响应因错误而中断。以上内容为中断时点之前的部分响应。', quotaUnavailable: '用量上限检查服务暂时不可用，请稍后重试。' },
@@ -66,21 +68,21 @@ export type WsRequestErrorKey = 'messageRequired' | 'tooManyImages' | 'tooManyFi
     | 'sessionForbidden' | 'imageUrlTooMany' | 'imageUrlFetchFailed' | 'imageUrlUnsupported';
 
 /**
- * 처리 전 거절 안내(2026-12-05) — 오류 안내 언어(`resolveNoticeLanguage`)로 고른다. ko 는 종전 문구 그대로다.
+ * 처리 전 거절 안내(2026-12-05) — 오류 안내 언어(`resolveNoticeLanguage`)로 고른다. ko 는 해요체(2026-12-13 — 종전 합니다체에서 끝맺음만 바꿈).
  * 자리표시자: tooManyImages·tooManyFiles 의 {max}(개수 상한), dailyChatLimit 의 {limit}(하루 횟수 한도).
  */
 export const WS_REQUEST_ERROR_MESSAGES: Record<string, Record<WsRequestErrorKey, string>> = {
     ko: {
-        messageRequired: '메시지가 필요합니다',
-        tooManyImages: '이미지는 최대 {max}개까지 첨부할 수 있습니다',
-        tooManyFiles: '파일은 최대 {max}개까지 첨부할 수 있습니다',
-        invalidImageFormat: '이미지 형식이 올바르지 않습니다',
-        imageTooLarge: '이미지 데이터가 너무 큽니다',
-        dailyChatLimit: '일일 채팅 제한 초과 ({limit}회/일)',
-        sessionForbidden: '이 세션에 접근할 권한이 없습니다',
-        imageUrlTooMany: '이미지 주소가 너무 많습니다',
-        imageUrlFetchFailed: '이미지 주소를 가져올 수 없습니다',
-        imageUrlUnsupported: '지원하지 않는 이미지 주소 형식입니다',
+        messageRequired: '메시지를 입력해 주세요.',
+        tooManyImages: '이미지는 최대 {max}개까지 첨부할 수 있어요.',
+        tooManyFiles: '파일은 최대 {max}개까지 첨부할 수 있어요.',
+        invalidImageFormat: '이미지 형식이 올바르지 않아요.',
+        imageTooLarge: '이미지 데이터가 너무 커요.',
+        dailyChatLimit: '하루 채팅 한도({limit}회)를 넘었어요.',
+        sessionForbidden: '이 대화에 접근할 권한이 없어요.',
+        imageUrlTooMany: '이미지 주소가 너무 많아요.',
+        imageUrlFetchFailed: '이미지 주소에서 이미지를 가져오지 못했어요.',
+        imageUrlUnsupported: '지원하지 않는 이미지 주소 형식이에요.',
     },
     en: {
         messageRequired: 'Please enter a message.',
@@ -181,16 +183,16 @@ export const WS_QUOTA_EXCEEDED_MESSAGES: Record<string, QuotaExceededLocale> = {
         locale: 'ko-KR',
         template: '{exceeded} ({usage}). {retryAfter}',
         exceeded: {
-            hourly: '시간당 토큰 사용 한도를 초과했습니다',
-            weekly: '주간 토큰 사용 한도를 초과했습니다',
-            both: '시간당·주간 토큰 사용 한도를 초과했습니다',
-            org_monthly: '조직의 월간 토큰 예산을 초과했습니다',
-            cost_monthly: '월간 비용 예산을 초과했습니다',
-            org_cost_monthly: '조직의 월간 비용 예산을 초과했습니다',
+            hourly: '시간당 토큰 사용 한도를 초과했어요',
+            weekly: '주간 토큰 사용 한도를 초과했어요',
+            both: '시간당·주간 토큰 사용 한도를 초과했어요',
+            org_monthly: '조직의 월간 토큰 예산을 초과했어요',
+            cost_monthly: '월간 비용 예산을 초과했어요',
+            org_cost_monthly: '조직의 월간 비용 예산을 초과했어요',
         },
         tokenUsage: '{used} / {limit} 토큰',
         costUsage: '{used} / {limit}',
-        retryAfter: '약 {duration} 후 다시 시도할 수 있습니다.',
+        retryAfter: '약 {duration} 후 다시 시도할 수 있어요.',
     },
     en: {
         locale: 'en-US',
@@ -289,20 +291,20 @@ export const WS_QUOTA_EXCEEDED_MESSAGES: Record<string, QuotaExceededLocale> = {
 // raw upstream 메시지를 그대로 노출하면 stack/credential 누출 위험 → 코드별 사전 정의 텍스트만 전달
 export const WS_PROVIDER_ERROR_MESSAGES: Record<string, Record<ProviderErrorCode, string>> = {
     ko: {
-        GUEST_NOT_ALLOWED: '이 모델은 로그인이 필요합니다. 로그인 후 다시 시도해주세요.',
-        MISSING_API_KEY: '외부 LLM 제공자의 API 키가 설정되지 않았습니다. 관리자에게 문의하거나 다른 모델을 선택하세요.',
-        API_KEY_DISABLED: '이 모델의 외부 LLM 제공자 API 키가 꺼져 있습니다. 설정 → 외부 API 키에서 켜거나 다른 모델을 선택하세요.',
-        INVALID_API_KEY: '외부 LLM 제공자의 API 키 인증에 실패했습니다. 관리자에게 문의하세요.',
-        QUOTA_EXCEEDED: '외부 LLM 제공자의 사용량 한도가 초과되었습니다. 잠시 후 다시 시도하거나 다른 모델을 선택하세요.',
-        INSUFFICIENT_CREDIT: '외부 LLM 제공자의 잔액이 부족합니다. 관리자에게 문의하거나 다른 모델을 선택하세요.',
-        SUBSCRIPTION_REQUIRED: '이 모델은 해당 제공자의 유료 구독(상위 플랜)이 필요합니다. 다른 모델을 선택하거나 제공자 사이트에서 플랜을 업그레이드하세요.',
-        MODEL_ACCESS_RESTRICTED: '이 모델은 제공자 정책상 이 호출 경로(일반 채팅 API)에서 사용할 수 없습니다. 다른 모델을 선택하세요.',
-        MODEL_NOT_FOUND: '선택한 모델을 외부 LLM 제공자에서 찾을 수 없습니다. 모델 목록을 새로고침하거나 다른 모델을 선택하세요.',
-        NOT_SUPPORTED: '선택한 모델이 이 기능을 지원하지 않습니다. 다른 모델을 시도해주세요.',
-        UPSTREAM_ERROR: '외부 LLM 제공자에서 일시적인 오류가 발생했습니다. 잠시 후 다시 시도해주세요.',
-        UPSTREAM_TIMEOUT: '선택한 모델이 오랫동안 응답하지 않아 중단했습니다. 다시 시도하거나 다른 모델을 선택하세요.',
-        CONTEXT_TOO_LARGE: '입력이 모델의 최대 길이를 초과했습니다. 첨부 파일을 줄이거나 대화를 새로 시작한 뒤 다시 시도해주세요.',
-        INVALID_MODEL_ID: '모델 식별자 형식이 올바르지 않습니다. 모델 목록에서 다시 선택해주세요.',
+        GUEST_NOT_ALLOWED: '이 모델은 로그인이 필요해요. 로그인한 뒤 다시 시도해 주세요.',
+        MISSING_API_KEY: '외부 LLM 제공자의 API 키가 설정되지 않았어요. 관리자에게 문의하거나 다른 모델을 선택해 주세요.',
+        API_KEY_DISABLED: '이 모델의 외부 LLM 제공자 API 키가 꺼져 있어요. 설정 → 외부 API 키에서 켜거나 다른 모델을 선택해 주세요.',
+        INVALID_API_KEY: '외부 LLM 제공자의 API 키 인증에 실패했어요. 관리자에게 문의해 주세요.',
+        QUOTA_EXCEEDED: '외부 LLM 제공자의 사용량 한도를 초과했어요. 잠시 후 다시 시도하거나 다른 모델을 선택해 주세요.',
+        INSUFFICIENT_CREDIT: '외부 LLM 제공자의 잔액이 부족해요. 관리자에게 문의하거나 다른 모델을 선택해 주세요.',
+        SUBSCRIPTION_REQUIRED: '이 모델은 해당 제공자의 유료 구독(상위 플랜)이 필요해요. 다른 모델을 선택하거나 제공자 사이트에서 플랜을 업그레이드해 주세요.',
+        MODEL_ACCESS_RESTRICTED: '이 모델은 제공자 정책상 이 호출 경로(일반 채팅 API)에서 사용할 수 없어요. 다른 모델을 선택해 주세요.',
+        MODEL_NOT_FOUND: '선택한 모델을 외부 LLM 제공자에서 찾을 수 없어요. 모델 목록을 새로고침하거나 다른 모델을 선택해 주세요.',
+        NOT_SUPPORTED: '선택한 모델이 이 기능을 지원하지 않아요. 다른 모델을 시도해 주세요.',
+        UPSTREAM_ERROR: '외부 LLM 제공자에서 일시적인 오류가 발생했어요. 잠시 후 다시 시도해 주세요.',
+        UPSTREAM_TIMEOUT: '선택한 모델이 오랫동안 응답하지 않아 중단했어요. 다시 시도하거나 다른 모델을 선택해 주세요.',
+        CONTEXT_TOO_LARGE: '입력이 모델의 최대 길이를 초과했어요. 첨부 파일을 줄이거나 대화를 새로 시작한 뒤 다시 시도해 주세요.',
+        INVALID_MODEL_ID: '모델 식별자 형식이 올바르지 않아요. 모델 목록에서 다시 선택해 주세요.',
     },
     en: {
         GUEST_NOT_ALLOWED: 'This model requires authentication. Please log in and try again.',
@@ -407,7 +409,7 @@ export const WS_PROVIDER_ERROR_MESSAGES: Record<string, Record<ProviderErrorCode
  * (400 은 로컬로 폴백하지 않아 이 문구가 사용자에게 그대로 보인다.)
  */
 export const WS_PROVIDER_REJECTED_MESSAGES: Record<string, string> = {
-    ko: '선택한 모델이 이 요청을 처리할 수 없다고 응답했습니다. 다시 시도해도 같은 결과이니 다른 모델을 선택하거나 요청 내용을 바꿔 주세요.',
+    ko: '선택한 모델이 이 요청을 처리할 수 없다고 응답했어요. 다시 시도해도 같은 결과이니 다른 모델을 선택하거나 요청 내용을 바꿔 주세요.',
     en: 'The selected model rejected this request. Retrying will give the same result — choose another model or change the request.',
     ja: '選択したモデルがこのリクエストを処理できないと応答しました。再試行しても同じ結果になるため、別のモデルを選ぶかリクエスト内容を変更してください。',
     zh: '所选模型表示无法处理此请求。重试结果相同,请选择其他模型或修改请求内容。',
