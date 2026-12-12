@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.173.0](https://github.com/openmake/openmake_llm/compare/v1.172.3...v1.173.0) (2026-12-12)
+
+
+### ✨ 기능
+
+* **web:** 시안 쪽 틀(PageFrame) — 틀 안에서는 머리·본문·탭을 흐름 안 모양으로 ([63162ad](https://github.com/openmake/openmake_llm/commit/63162ad45abacab3e57a2593e795e299a68c426a))
+
+
+### 🐛 버그 수정
+
+* **web:** 관리자 화면을 쪽 틀(1120)로 — add-on 관리자 화면도 같은 틀 ([f03f187](https://github.com/openmake/openmake_llm/commit/f03f1877738ce17018aca61824a3a1b872c7c70a))
+* **web:** 답 본문 글자·표·인용 알약·사용자 말풍선을 시안 v2 에 맞춘다 ([b8d2af9](https://github.com/openmake/openmake_llm/commit/b8d2af90379bcb45bd798f39b00c81e33e373417))
+* **web:** 답 표 칸의 한글을 낱말 단위로만 꺾는다 ([94684a4](https://github.com/openmake/openmake_llm/commit/94684a42bd9d776af2e27c13fceb0c7d59e84bb9))
+* **web:** 대화 기록·딥 리서치 탭을 쪽 틀(960)로 — 폴더 레일 200 + 결과 두 열 ([39d859b](https://github.com/openmake/openmake_llm/commit/39d859b1072ecdc2b3b40a4e401db2d026d91873))
+* **web:** 데스크톱에서도 토스트를 아래 붙은 입력창 위로 올린다 ([e42324d](https://github.com/openmake/openmake_llm/commit/e42324df10fa3f16c98c97ab64ddd9c5a52f42e7))
+* **web:** 모바일 드로어에서 지난 대화를 열면 드로어를 닫는다 ([0a07c3b](https://github.com/openmake/openmake_llm/commit/0a07c3b49c77b726caa43eab5ebc3b57fa8d685e))
+* **web:** 설정(1000)·확장(1040)을 쪽 틀로 ([6339aed](https://github.com/openmake/openmake_llm/commit/6339aed36d3e30e5dd930c1eeb8981055e7af24c))
+* **web:** 에이전트 작업 목록·상세를 쪽 틀(1120)로 ([f2dac93](https://github.com/openmake/openmake_llm/commit/f2dac93f28005df707ffd79045c0f3b1d7cda6db))
+* **web:** 토스트가 입력창 머리의 컨텍스트 줄도 비켜 선다 ([09928e8](https://github.com/openmake/openmake_llm/commit/09928e80314add0cbbf74cd494835f6ef6b18e45))
+
 ## [1.172.3](https://github.com/openmake/openmake_llm/compare/v1.172.2...v1.172.3) (2026-12-12)
 
 

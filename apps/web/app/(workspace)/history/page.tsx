@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { Clock, Search, MessageSquare, Trash2, Bot, Users, FolderInput, Folder, Hash, X } from "lucide-react";
 import type { ApiSuccess, ConversationFolder } from "@openmake/shared-types";
-import { PageHeader, StatusBadge, StatusDot, type StatusTone } from "@/components/ui/primitives";
+import { PageFrame, PageHeader, StatusBadge, StatusDot, type StatusTone } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
 import { HistoryTabs } from "@/components/hub-tabs";
 import { ApiClient } from "@/lib/api-client";
@@ -425,27 +425,14 @@ export default function HistoryPage() {
 
   return (
     <>
-      <PageHeader
-        title={t("title")}
-        description={t("description")}
-      />
-      <HistoryTabs />
+      {/* 쪽 틀(시안 v2 .x-page — 대화 기록은 안쪽 최대 960). 머리 · 탭 · 검색 · 거르개는 두 열 위에 걸친다(시안 X.history) */}
+      <PageFrame>
+        <PageHeader
+          title={t("title")}
+          description={t("description")}
+        />
+        <HistoryTabs />
 
-      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-      {canOrganize && (
-        <aside className="max-h-48 flex-shrink-0 overflow-y-auto border-b border-border p-4 md:max-h-none md:w-56 md:border-b-0 md:border-r">
-          <FolderRail
-            folders={folders}
-            filter={filter}
-            onFilter={setFilter}
-            onCreate={createFolder}
-            onRename={renameFolder}
-            onDelete={removeFolder}
-          />
-        </aside>
-      )}
-      <div className="min-h-0 flex-1 overflow-y-auto p-6">
-        <div className="mx-auto w-full max-w-6xl">
         {/* 검색 + 전체 보기·전체 삭제 */}
         <div className="flex items-center gap-2">
           <div className="flex h-10 flex-1 items-center gap-2 rounded-lg bg-surface px-3 shadow-[inset_0_0_0_1px_var(--border-strong)] focus-within:shadow-[inset_0_0_0_1px_var(--accent)]">
@@ -528,6 +515,21 @@ export default function HistoryPage() {
           </div>
         )}
 
+        {/* 두 열 — 폴더 레일 200 + 결과, 사이 28(시안 .x-hist). 좁은 폭(md 미만)은 레일을 위에 낮게(제 스크롤) 쌓는다 */}
+        <div className={cn(canOrganize && "md:grid md:grid-cols-[200px_minmax(0,1fr)] md:gap-7")}>
+        {canOrganize && (
+          <aside className="mb-4 max-h-48 overflow-y-auto border-b border-border pb-4 md:mb-0 md:max-h-none md:overflow-visible md:border-b-0 md:pb-0">
+            <FolderRail
+              folders={folders}
+              filter={filter}
+              onFilter={setFilter}
+              onCreate={createFolder}
+              onRename={renameFolder}
+              onDelete={removeFolder}
+            />
+          </aside>
+        )}
+        <div className="min-w-0">
         {loading ? (
           <div className="grid place-items-center py-24 text-center">
             <Clock className="mb-3 h-8 w-8 animate-pulse text-muted" />
@@ -633,8 +635,8 @@ export default function HistoryPage() {
           </div>
         )}
         </div>
-      </div>
-      </div>
+        </div>
+      </PageFrame>
       <SessionOrganizeDialog
         open={!!organizing}
         title={organizing?.title ?? ""}
