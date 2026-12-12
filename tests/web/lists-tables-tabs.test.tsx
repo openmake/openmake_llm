@@ -266,3 +266,41 @@ test('H2 기록 — 쪽 제목 · 허브 탭은 사이드바 이름과 같은 "�
 test('ST5 설정 — 사용자 지시문 제목에 영어 괄호를 붙이지 않는다(시안 v2 "사용자 지시문")', () => {
   assert.equal(ko.settings.customInstructions.title, '사용자 지시문');
 });
+
+test('ST2 설정 — 카드 안에 탭 이름을 되풀이하는 제목 줄을 두지 않는다(시안 v2 — 카드는 행만)', async () => {
+  identity();
+  const st = ko.settings;
+  for (const [tab, label] of [['general', st.tabs.general], ['model', st.tabs.model], ['notifications', st.tabs.notifications], ['privacy', st.tabs.privacy], ['memory', st.tabs.memory], ['security', st.tabs.security]] as const) {
+    const v = await mount(<Providers pathname="/settings" search={`tab=${tab}`}><SettingsScreen /></Providers>, {
+      'GET /api/addons': () => ok({ addons: [] }),
+      'GET /api/users/me/preferences': () => ok({ preferences: { saveHistory: true } }),
+      'GET /api/users/me/custom-instructions': () => ok({ customInstructions: null }),
+      'GET /api/users/me/consent': () => ok({ consents: [] }),
+    });
+    try {
+      const doc = v.window.document;
+      await v.until(() => doc.querySelectorAll('[data-field-row]').length > 0, `${tab} 행`);
+      const h3 = [...doc.querySelectorAll('h3')].map((h) => h.textContent);
+      if (tab === 'memory') {
+        // 메모리 탭은 카드가 둘 — 메모리 목록 카드의 머리("메모리" · 설명 · 전체 삭제)는 두 카드를 가르는 제목이라 남긴다(지시 7)
+        assert.deepEqual(h3, [st.memoryLearning.title, ko.memory.title], '행 제목 "장기 기억 활용" 은 한 번만, 목록 카드 제목은 그대로');
+      } else {
+        assert.ok(!h3.includes(label), `${tab}: 카드 제목 줄 "${label}" 없음 — ${JSON.stringify(h3)}`);
+      }
+      assert.ok([...doc.querySelectorAll('[aria-current="page"], [aria-selected="true"]')].some((el) => el.textContent === label), `${tab}: 탭 이름은 그대로 보인다`);
+      // 접근성 — 보이는 제목 줄이 빠져도 오른쪽 칸은 고른 탭 이름으로 불리고(화면 낭독기 전용 h2), 제목 단계가 건너뛰지 않는다
+      const panel = doc.querySelector<HTMLElement>('section[aria-labelledby]')!;
+      const name = doc.getElementById(panel.getAttribute('aria-labelledby')!)!;
+      assert.equal(name.tagName, 'H2');
+      assert.equal(name.textContent, label, `${tab}: 칸 이름 = 탭 이름`);
+      assert.ok(name.className.includes('sr-only'), '화면에는 보이지 않는다(탭에 이미 보임)');
+      const levels = [...doc.querySelectorAll('h1, h2, h3, h4, h5, h6')].map((h) => Number(h.tagName[1]));
+      levels.reduce((prev, level) => { assert.ok(level <= prev + 1, `${tab}: 제목 단계가 건너뛰지 않는다 ${JSON.stringify(levels)}`); return level; }, 0);
+      if (tab === 'security') {
+        // 탭 이름("계정 보안")과 다른 제목은 남긴다 — 그 안의 행은 h4
+        assert.ok(h3.includes(st.passwordChange.title), '비밀번호 변경 카드 제목은 그대로');
+        assert.ok([...doc.querySelectorAll('h4')].some((h) => h.textContent === st.password.current));
+      }
+    } finally { await v.cleanup(); }
+  }
+});
