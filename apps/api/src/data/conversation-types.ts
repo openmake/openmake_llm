@@ -77,6 +77,8 @@ export interface ConversationMessage {
     clientMessageId?: string;
     /** 요청한 사용자가 이 답에 남긴 마지막 👍/👎(시안 D10) — 이력 조회에만, 로그인 사용자 · 키가 있는 답만 */
     feedback?: 'thumbs_up' | 'thumbs_down';
+    /** 이 답이 한 웹 검색 횟수(시안 D12, 228) — 생성 중 search_count 와 같은 값. 검색이 없었거나 이 기능 이전의 답은 필드 없음 */
+    searchCount?: number;
 }
 
 /**
@@ -100,6 +102,8 @@ export interface MessageOptions {
     clientMessageId?: string;
     /** 웹검색 출처(F19.4, 156) */
     sources?: import('../tools/web-search/types').SearchSourceRef[];
+    /** 이 답이 한 웹 검색 횟수(D12, 228) — 없거나 0 이면 NULL 로 저장 */
+    searchCount?: number;
 }
 
 // Internal row types for PostgreSQL mapping
@@ -150,6 +154,8 @@ export interface MessageRow {
     images?: unknown;
     /** 099 — assistant 행은 WS messageId, user 행은 clientRequestId */
     client_message_id?: string | null;
+    /** 228 — 적용 전 DB 에는 없다 */
+    search_count?: number | null;
 }
 
 /**
@@ -170,6 +176,7 @@ export function rowToMessage(row: MessageRow): ConversationMessage {
         ...responseTimeField(row),
         // 피드백 키는 답에만 — user 행의 값은 요청 멱등 키(clientRequestId)라 내보내지 않는다
         ...(row.role === 'assistant' && row.client_message_id ? { clientMessageId: row.client_message_id } : {}),
+        ...(row.role === 'assistant' && typeof row.search_count === 'number' && row.search_count > 0 ? { searchCount: row.search_count } : {}),
     };
 }
 

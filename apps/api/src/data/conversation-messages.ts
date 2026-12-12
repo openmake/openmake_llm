@@ -117,8 +117,8 @@ export async function addMessage(
     // ("current transaction is aborted")로 오보고된다. 새 BEGIN 부터 다시 시도해야 한다.
     const result = await withRetry(() => withTransaction(pool, async (client) => {
         const insertResult = await client.query(`
-            INSERT INTO conversation_messages (session_id, role, content, model, thinking, tokens, response_time_ms, created_at, agent_id, client_message_id, sources)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb)
+            INSERT INTO conversation_messages (session_id, role, content, model, thinking, tokens, response_time_ms, created_at, agent_id, client_message_id, sources, search_count)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12)
             ON CONFLICT (session_id, client_message_id, role) WHERE client_message_id IS NOT NULL DO NOTHING
             RETURNING id
         `, [
@@ -135,6 +135,8 @@ export async function addMessage(
             options?.agentId || null,
             options?.clientMessageId || null,
             options?.sources?.length ? JSON.stringify(options.sources) : null,
+            // 검색 횟수(D12, 228) — 검색이 없었으면 NULL(이 기능 이전의 답과 같게 필드 없이 내려간다)
+            options?.searchCount && options.searchCount > 0 ? options.searchCount : null,
         ]);
 
         await client.query(
@@ -163,6 +165,7 @@ export async function addMessage(
         model: options?.model || undefined,
         thinking: options?.thinking || undefined,
         ...(options?.sources?.length ? { sources: options.sources } : {}),
+        ...(options?.searchCount && options.searchCount > 0 ? { searchCount: options.searchCount } : {}),
     };
 }
 

@@ -639,6 +639,10 @@ export function useChatSocket() {
           // 웹검색 출처(F19.4) — 본문 [N] 인용 칩. 같은 턴에 여러 번 오면 마지막 목록이 이긴다
           if (Array.isArray(data.sources) && data.sources.length > 0) setMessageSources(data.sources);
           break;
+        case "search_count":
+          // 이 턴의 웹 검색 횟수(D12) — 지금까지의 합계가 온다. 저장값과 같아 다시 열어도 알약 숫자가 그대로다
+          if (typeof data.count === "number" && data.count > 0) useAppStore.getState().setMessageSearchCount(data.count);
+          break;
         case "mcp_tool_result":
           // 도구 결과 도착 — 인디케이터 해제(다음 도구 시작 시 다시 표시).
           setActiveTool(null);

@@ -112,6 +112,8 @@ export interface ChatMessage {
   clientMessageId?: string;
   /** 요청한 로그인 사용자가 이 답에 남긴 마지막 👍/👎(D10) — 이력 조회에만 */
   feedback?: "thumbs_up" | "thumbs_down";
+  /** 이 답의 웹 검색 횟수(D12) — 생성 중 search_count 와 같은 값. 이력 조회에만, 검색이 없었거나 옛 답에는 없다 */
+  searchCount?: number;
 }
 
 /* ── WebSocket 채팅 프로토콜 (sockets/ws-chat-handler 와 페어) ───────── */
@@ -346,6 +348,8 @@ export type WsServerEvent =
    * 같은 턴에 여러 번 오면 마지막 목록이 본문 [N] 의 번호 체계다(서버도 마지막 목록을 저장한다).
    */
   | { type: "search_sources"; messageId?: string; sources: SearchSourceRef[] }
+  /** 이 턴의 웹 검색 횟수(D12) — 검색할 때마다 지금까지의 합계. 규칙은 @openmake/config search-count, 저장값(ChatMessage.searchCount)과 같다 */
+  | { type: "search_count"; messageId?: string; count: number }
   | {
       type: "error";
       message: string;

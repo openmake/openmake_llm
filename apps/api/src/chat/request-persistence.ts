@@ -13,6 +13,7 @@
  */
 
 import { takeMessageSources } from './message-sources';
+import { takeMessageSearchCount } from './message-search-count';
 import { logGroundingShadow } from '../services/decision/grounding-gate';
 import { getConversationDB } from '../data/conversation-db';
 import { adoptFirstMessageTitle, DEFAULT_SESSION_TITLE } from '../data/conversation-sessions';
@@ -185,6 +186,8 @@ export async function saveAssistantMessage(
         const conversationDb = getConversationDB();
         // 스트리밍 중 search_sources 로 보낸 출처(F19.4) — 같은 messageId 로 모아 둔 것을 1회 꺼낸다
         const sources = takeMessageSources(attribution?.clientMessageId);
+        // 스트리밍 중 search_count 로 보낸 검색 횟수(D12) — 같은 값을 남겨 다시 연 답의 알약이 생성 중과 같다
+        const searchCount = takeMessageSearchCount(attribution?.clientMessageId);
         const saved = await conversationDb.addMessage(sessionId, 'assistant', response, {
             model,
             responseTime,
@@ -193,6 +196,7 @@ export async function saveAssistantMessage(
             ...(attribution?.agentId ? { agentId: attribution.agentId } : {}),
             ...(attribution?.clientMessageId ? { clientMessageId: attribution.clientMessageId } : {}),
             ...(sources ? { sources } : {}),
+            ...(searchCount ? { searchCount } : {}),
         });
         // 근거 게이트(기록 전용, C형 — services/decision/grounding-gate.ts): 출처가 있는 답만, 저장 뒤에, 기다리지 않고 판정한다
         if (sources?.length && saved?.id) void logGroundingShadow({ userId, sessionId, messageId: saved.id, sources, answer: response });

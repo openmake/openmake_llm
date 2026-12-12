@@ -1076,6 +1076,7 @@ export function MessageList() {
               reasoningSummary={m.reasoningSummary}
               sources={m.sources?.length}
               sourceList={m.sources}
+              searchCount={m.searchCount}
               elapsedMs={elapsedMs}
               contentStarted={hasContent}
               interrupted={!!interrupted}

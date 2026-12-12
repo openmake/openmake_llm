@@ -18,6 +18,14 @@ export interface WireMessage {
   clientMessageId?: string;
   /** 내가 이 답에 남긴 마지막 👍/👎(D10) */
   feedback?: "thumbs_up" | "thumbs_down";
+  /** 이 답의 웹 검색 횟수(D12) — 검색이 없었거나 옛 답에는 없다 */
+  searchCount?: number;
+}
+
+/** 저장된 답의 검색 횟수(D12) — 양의 정수일 때만 싣는다. 없으면 알약이 종전대로 센다(가짜 값 금지) */
+export function savedSearchCount(m: Pick<WireMessage, "role" | "searchCount">): { searchCount?: number } {
+  const n = m.searchCount;
+  return m.role === "assistant" && typeof n === "number" && Number.isInteger(n) && n > 0 ? { searchCount: n } : {};
 }
 
 /**
@@ -52,6 +60,7 @@ interface LocalMessage {
   elapsedMs?: number;
   id?: string;
   feedback?: "thumbs_up" | "thumbs_down";
+  searchCount?: number;
 }
 
 /**
@@ -78,6 +87,7 @@ export function mergeSavedAnswer<T extends LocalMessage>(local: readonly T[], sa
     ...(answer.model ? { servedModel: answer.model } : {}),
     ...savedElapsed(answer),
     ...savedFeedback(answer),
+    ...savedSearchCount(answer),
     ...(dbId !== undefined ? { dbId } : {}),
   };
   const next = [...local];

@@ -853,6 +853,25 @@
           "properties": {
             "type": {
               "type": "string",
+              "const": "search_count"
+            },
+            "messageId": {
+              "type": "string"
+            },
+            "count": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "type",
+            "count"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
               "const": "error"
             },
             "message": {

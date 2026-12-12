@@ -1,5 +1,6 @@
-import { emitSearchSources, createTurnSourceEmitter, parseUserLocation } from '../ws-chat-sources';
+import { emitSearchSources, createTurnSearchCounter, createTurnSourceEmitter, parseUserLocation } from '../ws-chat-sources';
 import { takeMessageSources, clearMessageSources } from '../../chat/message-sources';
+import { clearMessageSearchCounts, takeMessageSearchCount } from '../../chat/message-search-count';
 
 describe('ws-chat-sources', () => {
     beforeEach(() => clearMessageSources());
@@ -39,6 +40,31 @@ describe('ws-chat-sources', () => {
         expect(out).not.toHaveBeenCalled();
         emit([{ n: 1, title: 'T', url: 'https://e.example', snippet: 's' }]);
         expect(out).toHaveBeenCalledTimes(1);
+    });
+
+    // 검색 횟수(D12) — 사전 검색 1회 + 검색 도구 호출마다 1회, 보낸 값이 그대로 저장 길에 남는다
+    it('createTurnSearchCounter — 사전 검색을 1회로 먼저 보내고 검색 도구마다 합계를 보낸다(읽기 · 그 밖의 도구는 세지 않는다)', () => {
+        clearMessageSearchCounts();
+        const out = jest.fn();
+        const count = createTurnSearchCounter(out, 'm4', true);
+        expect(out).toHaveBeenLastCalledWith({ type: 'search_count', messageId: 'm4', count: 1 });
+        count('web_search');
+        count('web_scrape');
+        count('srv::research_topic');
+        count('run_code');
+        expect(out.mock.calls.map(([e]) => e.count)).toEqual([1, 2, 3]);
+        expect(takeMessageSearchCount('m4')).toBe(3);
+    });
+
+    it('createTurnSearchCounter — 사전 검색이 없고 검색 도구도 없으면 보내지도 남기지도 않는다', () => {
+        clearMessageSearchCounts();
+        const out = jest.fn();
+        const count = createTurnSearchCounter(out, 'm5', false);
+        count('web_scrape');
+        expect(out).not.toHaveBeenCalled();
+        expect(takeMessageSearchCount('m5')).toBeUndefined();
+        count('fact_check');
+        expect(out).toHaveBeenCalledWith({ type: 'search_count', messageId: 'm5', count: 1 });
     });
 
     it('parseUserLocation — 범위 밖·비숫자 무시', () => {

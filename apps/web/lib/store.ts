@@ -61,6 +61,11 @@ interface ChatMessage extends Pick<SharedChatMessage, "role" | "content" | "imag
   /** 웹검색 출처(F19.4) — 본문 [N] 인용 칩. ws search_sources 또는 히스토리 로드. 히스토리 payload 에는 싣지 않는다 */
   sources?: SearchSourceRef[];
   /**
+   * 이 답의 웹 검색 횟수(D12) — 생성 중엔 ws search_count, 다시 연 기록은 저장값(searchCount). 요약 알약 "검색 N회" 가
+   * 도구 호출 수 대신 이 값을 쓴다(사전 검색도 센다). 없으면 종전대로 도구 호출로 센다. 히스토리 payload 에는 싣지 않는다
+   */
+  searchCount?: number;
+  /**
    * 이 답을 받으며 시작한 아티팩트 id(artifact_start) — 끝까지 받은 답은 본문의 `[[artifact:id]]` 가 카드가 되고,
    * done 없이 끝난 답(중지 · 오류)은 자리표시가 없어 메시지 목록이 이 목록으로 카드를 그린다. 히스토리 payload 에는 싣지 않는다
    */
@@ -368,6 +373,8 @@ interface AppState {
   appendThinking: (token: string) => void;
   setThinkingSummary: (summary: string) => void;
   setMessageSources: (sources: SearchSourceRef[]) => void;
+  /** 이 턴의 웹 검색 횟수(D12, ws search_count) — 스트리밍 중인 답에 붙인다(없으면 자리표시를 만든다) */
+  setMessageSearchCount: (count: number) => void;
   /**
    * 생성 표시를 켜고(새 턴) 끈다(답이 끝남). 끌 때 `saved` 는 그 답이 done 으로 끝났다는 뜻 — 서버가 이 턴의 아티팩트를
    * 저장했으므로 unsaved 를 지운다. 그 밖의 끝(중지 · 오류 · 끊김)은 아티팩트를 받은 데까지로 멈추고 unsaved 를 남긴다.
@@ -659,6 +666,15 @@ export const useAppStore = create<AppState>()(
       const last = hist[hist.length - 1];
       if (last && last.role === "assistant" && last.streaming) hist[hist.length - 1] = { ...last, sources };
       else hist.push(newStreamingAssistant(s, { content: "", sources }));
+      return { chatHistory: hist, pendingServedModel: null };
+    }),
+  setMessageSearchCount: (searchCount) =>
+    set((s) => {
+      // 사전 검색 횟수는 첫 토큰보다 먼저 온다 — setMessageSources 와 같은 규칙으로 스트리밍 답에 붙인다
+      const hist = [...s.chatHistory];
+      const last = hist[hist.length - 1];
+      if (last && last.role === "assistant" && last.streaming) hist[hist.length - 1] = { ...last, searchCount };
+      else hist.push(newStreamingAssistant(s, { content: "", searchCount }));
       return { chatHistory: hist, pendingServedModel: null };
     }),
   setThinkingSummary: (summary) =>

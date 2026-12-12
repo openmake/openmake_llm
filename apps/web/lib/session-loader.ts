@@ -5,7 +5,7 @@
 import type { ApiSuccess, ChatRole } from "@openmake/shared-types";
 import { ApiClient } from "./api-client";
 import { appendAnonSessionId } from "./anon-session";
-import { mergeSavedAnswer, savedElapsed, savedFeedback, type WireMessage } from "./saved-answer";
+import { mergeSavedAnswer, savedElapsed, savedFeedback, savedSearchCount, type WireMessage } from "./saved-answer";
 import { useAppStore } from "./store";
 
 async function fetchSessionMessages(sid: string): Promise<WireMessage[]> {
@@ -58,6 +58,8 @@ export async function loadSessionIntoStore(sid: string, { title }: { title?: str
           ...savedElapsed(m),
           // 피드백 키 · 내가 남긴 👍/👎(D10)
           ...savedFeedback(m),
+          // 검색 횟수(D12)
+          ...savedSearchCount(m),
           dbId: m.id !== undefined ? String(m.id) : undefined,
         })),
     );

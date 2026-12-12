@@ -120,6 +120,7 @@ export function AnswerHead({
   reasoningSummary,
   sources = 0,
   sourceList,
+  searchCount,
   elapsedMs,
   contentStarted,
   interrupted = false,
@@ -131,6 +132,8 @@ export function AnswerHead({
   sources?: number;
   /** 웹검색 출처 — 펼친 단계의 "페이지 N곳 읽음 · 도메인" 줄 */
   sourceList?: readonly SearchSourceRef[];
+  /** 이 답의 웹 검색 횟수(D12 — ws search_count · 저장값). 있으면 알약의 "검색 N회" 가 이 값이다 */
+  searchCount?: number;
   elapsedMs?: number;
   contentStarted: boolean;
   /** 멈추거나 오류로 끊긴 답 — 캐릭터는 완료가 아니라 쉼(idle) 표정 */
@@ -174,7 +177,7 @@ export function AnswerHead({
   } else {
     // 흐르는 중엔 시작 시각부터 지금까지(모르면 초 없이), 끝난 턴은 잰 시간
     const liveMs = startedAt !== null ? Math.max(0, now - startedAt) : undefined;
-    const summary = summarizeTurn({ toolCalls: calls, sources, reasoning: !!reasoning, elapsedMs: live ? liveMs : elapsedMs });
+    const summary = summarizeTurn({ toolCalls: calls, sources, searchCount, reasoning: !!reasoning, elapsedMs: live ? liveMs : elapsedMs });
     head = <TurnSummaryPill summary={summary} expandable={expandable} expanded={open} onToggle={toggle} controlsId={open ? detailsId : undefined} />;
   }
   const markState: AnswerMarkState = live ? (approvalPending ? "ask" : "thinking") : interrupted ? "idle" : "done";

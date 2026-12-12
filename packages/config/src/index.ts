@@ -79,6 +79,9 @@ export {
   type ConversationFolderColor,
 } from "./conversation-folder-colors";
 
+/** 답 하나의 웹 검색 횟수 규칙(D12) — 서버 저장 · 생성 중 알약 · 다시 연 알약 공용. */
+export { SEARCH_TOOL_NAMES, TOOL_NAME_SEPARATOR, bareToolName, isSearchToolName } from "./search-count";
+
 /** 브라우저 사이트 정책 (서버·기기 공용 판정). */
 export * from "./browser-site-policy";
 /** 브라우저 제한된 제어 흐름(if·repeat) 검사·평탄화 (서버·기기 공용). */

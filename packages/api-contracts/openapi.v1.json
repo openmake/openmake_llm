@@ -4991,6 +4991,11 @@
               "thumbs_down"
             ],
             "description": "요청한 로그인 사용자가 이 답에 남긴 마지막 피드백(D10) — 이력 조회에만, 남긴 적이 없거나 잇지 못하면 필드가 없다"
+          },
+          "searchCount": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "이 답의 웹 검색 횟수(D12) — 사전 검색 1회 + 검색 도구 호출 수, 생성 중 WS search_count 와 같은 값. 검색이 없었거나 이 기능 이전의 답에는 필드가 없다"
           }
         }
       },
