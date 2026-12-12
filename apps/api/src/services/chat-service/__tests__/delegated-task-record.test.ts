@@ -94,3 +94,18 @@ describe('runToolCallBatch — delegate_agent_task 결과를 ctx.delegatedTasks 
         expect(ctx.delegatedTasks).toBeUndefined();
     });
 });
+
+describe('runToolCallBatch — 위임에 채팅 요청 id 를 넘긴다(하네스 C1)', () => {
+    it('요청에 clientRequestId 가 있으면 runOrchestrationTool 의 requestId 로 전달된다', async () => {
+        runOrchestrationTool.mockClear();
+        runOrchestrationTool.mockResolvedValueOnce(JSON.stringify({ task_id: 'new-2', status: 'started' }));
+        await runToolCallBatch({
+            deps: { currentUserContext: { userId: '3', role: 'user' }, allowedTools: [] } as never,
+            req: { message: 'q', clientRequestId: 'req-abcdef-0002' } as never,
+            ctx: {}, tools: [], messages: [] as never,
+            toolCalls: [{ id: 'c1', name: 'delegate_agent_task', args: { goal: 'g' } }] as never,
+            state: createToolBatchState(),
+        });
+        expect(runOrchestrationTool).toHaveBeenCalledWith(expect.objectContaining({ requestId: 'req-abcdef-0002' }));
+    });
+});
