@@ -542,9 +542,9 @@ export function ArtifactPanel() {
       }}
       className={cn(
         "fixed inset-0 z-40 flex w-full flex-col bg-app",
-        // 넓은 화면 전체 화면은 대화 머리줄(52 — page.tsx header) 아래를 채운다. 머리줄은 화면 폭 그대로 남는다(시안 artifact 전체 화면).
+        // 넓은 화면 전체 화면은 패널 행(page.tsx — 머리줄 아래)을 채운다. 머리줄은 화면 폭 그대로 남는다(시안 artifact 전체 화면).
         fullscreen
-          ? "lg:absolute lg:inset-x-0 lg:bottom-0 lg:top-[52px] lg:z-30 lg:w-auto"
+          ? "lg:absolute lg:inset-0 lg:z-30 lg:w-auto"
           : "lg:relative lg:inset-auto lg:z-auto lg:w-[calc(var(--panel-w)+var(--panel-extra))] lg:max-w-[calc(100%-var(--chat-min))] lg:border-l lg:border-border",
       )}
     >
