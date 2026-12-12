@@ -8,8 +8,7 @@
  * admin 전용 파라미터(offset·viewAll)·게스트 전용(claim·anonSessionId)은 계약 비노출.
  * 대화 메시지의 영속은 WS(ws-chat-handler)가 수행 — 메시지 저장 REST 는 계약에 없다.
  */
-import { CONVERSATION_FOLDER_COLORS } from '@openmake/config';
-import { envelope, failureResponse } from './schemas-core';
+import { envelope, failureResponse, SWAGGER_FOLDER_COLOR_NAMES } from './schemas-core';
 
 const sessionIdParam = {
     name: 'sessionId',
@@ -40,7 +39,7 @@ const folderIdParam = { name: 'id', in: 'path', required: true, schema: { type: 
  * 폴더 색 입력(227) — 정해진 이름만 받는다(서버 Zod enum, 그 밖의 값은 400). 계약에는 enum 으로 적지 않는다 —
  * 이름을 더할 때 생성 클라이언트(iOS Kit)의 열거형이 바뀌지 않게 응답 필드(ConversationFolder.color)와 같은 문자열로 둔다.
  */
-const folderColorBody = { type: 'string', nullable: true, description: `폴더 색 이름(227) — ${CONVERSATION_FOLDER_COLORS.join('·')} 중 하나, null 이면 색 없음` };
+const folderColorBody = { type: 'string', nullable: true, description: `폴더 색 이름(227) — ${SWAGGER_FOLDER_COLOR_NAMES.join('·')} 중 하나, null 이면 색 없음` };
 
 export const sessionPaths = {
     '/api/chat/folders': {
