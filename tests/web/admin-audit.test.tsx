@@ -71,15 +71,15 @@ test('audit requests follow period and recorded actions, and failures stay disti
     globalThis.window = dom.window as unknown as Window & typeof globalThis;
     fail = true;
     await click('오늘');
-    assert.match(document.body.textContent!, /감사 로그를 가져오지 못했습니다/);
-    assert.doesNotMatch(document.body.textContent!, /조건에 맞는 로그가 없습니다/);
+    assert.match(document.body.textContent!, /감사 로그를 가져오지 못했어요/);
+    assert.doesNotMatch(document.body.textContent!, /조건에 맞는 로그가 없어요/);
     fail = false;
     actionsFail = true;
     await act(async () => {
       root.render(page('metadata-failure'));
     });
-    assert.match(document.body.textContent!, /조건에 맞는 로그가 없습니다/);
-    assert.doesNotMatch(document.body.textContent!, /감사 로그를 가져오지 못했습니다/);
+    assert.match(document.body.textContent!, /조건에 맞는 로그가 없어요/);
+    assert.doesNotMatch(document.body.textContent!, /감사 로그를 가져오지 못했어요/);
     const exportButton = [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'CSV 내보내기')!;
     assert.equal(exportButton.disabled, false, 'metadata failure must not disable export');
   } finally {

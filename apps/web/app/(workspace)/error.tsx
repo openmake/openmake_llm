@@ -27,12 +27,12 @@ export default function WorkspaceError({
         <h1 className="mt-4 text-lg font-bold text-fg">
           Something went wrong
           <span className="mt-0.5 block text-sm font-medium text-muted">
-            문제가 발생했습니다
+            문제가 발생했어요
           </span>
         </h1>
         <p className="mt-2 text-sm text-muted">
           An unexpected error occurred while rendering this page. / 페이지를 표시하는
-          중 예기치 못한 오류가 발생했습니다.
+          중 예기치 못한 오류가 발생했어요.
         </p>
         {error.digest && (
           <p className="mt-2 font-mono text-xs text-faint">ref: {error.digest}</p>

@@ -27,7 +27,7 @@ test('디자인 시스템 react: 앱 origin 의 런타임 CSS·JS + Babel 을 �
 });
 
 test('런타임을 못 불러오면 빈 화면 대신 그렇다고 알린다', () => {
-  assert.match(buildArtifactSrcDoc('react', ASTRYX, { assetOrigin: ORIGIN }), /디자인 시스템 런타임을 불러오지 못했습니다/);
+  assert.match(buildArtifactSrcDoc('react', ASTRYX, { assetOrigin: ORIGIN }), /디자인 시스템 런타임을 불러오지 못했어요/);
 });
 
 test('origin 을 주지 않으면 지금 페이지의 origin(브라우저 밖이면 상대 경로)', () => {
