@@ -6,26 +6,30 @@
  * 제목은 `data-chip-title` 에 둔다(메타와 나눠 읽는 시험이 있다).
  * 모양은 시안 .x-artcard — 420 · 높이 62(위아래 10 · 썸네일 56×42 모서리 8) · 모서리 12 · 테두리는 크기를 바꾸지 않는 안쪽 선(ring).
  * 패널에 열린 카드는 옅은 강조 바탕 + 강조색 55% 선(.x-artcard.on), 다크 바탕은 surface-2(시안 다크 규칙이 열린 카드에도 이긴다).
+ * `fallback` — 저장된 본문에 남은 태그 원문에서 꺼낸 아티팩트(lib/raw-artifacts, 서버에 없음). store 에 같은 id 가 없을 때
+ * 그것으로 그리고, 누르면 store 에 올려 패널에서 받은 본문을 연다(패널은 "저장 안 됨" 으로 서버 동작을 감춘다).
  */
 import { ChevronRight, FileCode2 } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { isArtifactInterrupted, useAppStore } from "@/lib/store";
+import { isArtifactInterrupted, useAppStore, type Artifact } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { countLines } from "./artifact-body";
 
-export function ArtifactChip({ id }: { id: string }) {
+export function ArtifactChip({ id, fallback }: { id: string; fallback?: Artifact }) {
   const t = useTranslations("chat");
   const ta = useTranslations("artifacts");
-  const artifact = useAppStore((s) => s.artifacts.find((a) => a.id === id));
+  const stored = useAppStore((s) => s.artifacts.find((a) => a.id === id));
+  const artifact = stored ?? fallback;
   // 받다가 답이 끊겨 저장되지 않은 것 — 메타에 작게 알린다(패널은 서버가 필요한 동작을 감추고 한 줄 안내를 둔다)
-  const interrupted = useAppStore((s) => isArtifactInterrupted(s, s.artifacts.find((a) => a.id === id)));
+  const interrupted = useAppStore((s) => isArtifactInterrupted(s, s.artifacts.find((a) => a.id === id) ?? fallback));
   // 패널이 지금 보여 주는 아티팩트 — 패널의 활성 판정(activeArtifactId, 없으면 마지막)과 같다.
   const shownInPanel = useAppStore(
     (s) => s.artifactPanelOpen && (s.artifacts.find((a) => a.id === s.activeArtifactId) ?? s.artifacts[s.artifacts.length - 1])?.id === id,
   );
   const setActiveArtifact = useAppStore((s) => s.setActiveArtifact);
   const setArtifactPanelOpen = useAppStore((s) => s.setArtifactPanelOpen);
-  const title = artifact?.title ?? t("artifactFallback");
+  const registerArtifacts = useAppStore((s) => s.registerArtifacts);
+  const title = artifact?.title || t("artifactFallback");
   const kindLabel = artifact ? (artifact.kind === "code" && artifact.lang ? artifact.lang : artifact.kind).toUpperCase() : null;
   const meta = artifact
     ? [kindLabel, artifact.streaming ? ta("generating") : interrupted ? ta("panel.unsaved") : null, ta("panel.lines", { count: countLines(artifact.content) })].filter(Boolean).join(" · ")
@@ -34,6 +38,7 @@ export function ArtifactChip({ id }: { id: string }) {
     <button
       type="button"
       onClick={() => {
+        if (!stored && fallback) registerArtifacts([fallback]);
         setActiveArtifact(id);
         setArtifactPanelOpen(true);
       }}
