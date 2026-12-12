@@ -48,7 +48,7 @@ async function mountPanel(t: TestContext, initial: Partial<ReturnType<typeof use
   await act(async () => {
     root.render(<NextIntlClientProvider locale="ko" messages={ko} timeZone="Asia/Seoul"><ArtifactPanel /></NextIntlClientProvider>);
   });
-  // 버전 메뉴(시안 v2) — 단추의 data-value 가 보이는 버전, 메뉴 항목(menuitemradio)의 data-value 가 목록.
+  // 버전 메뉴(시안 v2) — 단추의 data-value 가 보이는 버전, 메뉴 항목(menuitemradio)의 data-value 가 목록(최신이 위).
   const picker = () => dom.window.document.querySelector<HTMLButtonElement>('[data-testid="artifact-version-menu"]');
   return {
     requests, picker, unmount,
@@ -85,21 +85,21 @@ test('a version response cannot overwrite the list for a different session or ar
     requests[0].resolve(1);
     requests[1].resolve(1, 2);
   });
-  assert.deepEqual(versions(), [1, 2, 3]);
+  assert.deepEqual(versions(), [3, 2, 1]);
 
   await updatePanel({ isGenerating: true });
   await updatePanel({ isGenerating: false });
   await updatePanel({ activeArtifactId: other.id });
   await act(async () => requests[4].resolve(1, 2));
   await act(async () => requests[3].resolve(1, 2, 3, 4));
-  assert.deepEqual(versions(), [1, 2]);
+  assert.deepEqual(versions(), [2, 1]);
 
   await updatePanel({ isGenerating: true });
   await updatePanel({ isGenerating: false, activeArtifactId: dash.id });
   assert.equal(requests.length, 6, 'one request when generation ends during an artifact switch');
   assert.equal(requests[5].url.pathname, '/api/sessions/s2/artifacts/dash/versions');
   await act(async () => requests[5].resolve(1, 2, 3, 4));
-  assert.deepEqual(versions(), [1, 2, 3, 4]);
+  assert.deepEqual(versions(), [4, 3, 2, 1]);
 });
 
 test('consecutive guest turns refresh the list and keep the selected historical version', async (t) => {
@@ -119,7 +119,7 @@ test('consecutive guest turns refresh the list and keep the selected historical 
   assert.ok(requests.every(({ url }) => url.searchParams.get('anonSessionId') === guestId), 'requests keep the guest owner');
   await act(async () => requests[2].resolve(1, 2, 3, 4));
   await act(async () => requests[1].resolve(1, 2, 3));
-  assert.deepEqual(versions(), [1, 2, 3, 4]);
+  assert.deepEqual(versions(), [4, 3, 2, 1]);
   assert.equal(picker()?.dataset.value, '1');
 });
 

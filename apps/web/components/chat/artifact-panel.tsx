@@ -466,7 +466,8 @@ export function ArtifactPanel() {
 
   const versionEntries: ArtifactMenuEntry[] = [
     { type: "heading", key: "heading", label: t("panel.versionHeading") },
-    ...versions.map((row): ArtifactMenuEntry => ({
+    // 최신이 위 — 시안 .x-ver 메뉴(v3 → v1). versions 는 오래된 순이라 뒤집어 보인다.
+    ...[...versions].reverse().map((row): ArtifactMenuEntry => ({
       type: "item",
       key: `v${row.version}`,
       value: String(row.version),
@@ -533,8 +534,9 @@ export function ArtifactPanel() {
       }}
       className={cn(
         "fixed inset-0 z-40 flex w-full flex-col bg-app",
+        // 넓은 화면 전체 화면은 대화 머리줄(52 — page.tsx header) 아래를 채운다. 머리줄은 화면 폭 그대로 남는다(시안 artifact 전체 화면).
         fullscreen
-          ? "lg:absolute lg:inset-0 lg:z-30 lg:w-auto"
+          ? "lg:absolute lg:inset-x-0 lg:bottom-0 lg:top-[52px] lg:z-30 lg:w-auto"
           : "lg:relative lg:inset-auto lg:z-auto lg:w-[calc(var(--panel-w)+var(--panel-extra))] lg:max-w-[calc(100%-var(--chat-min))] lg:border-l lg:border-border",
       )}
     >
@@ -579,7 +581,8 @@ export function ArtifactPanel() {
               <>
                 <span className="sr-only">{t("versionSelect")}: </span>
                 <span>v{shownVersion}</span>
-                {shownTime && <span className="hidden text-muted sm:inline">· {shownTime}</span>}
+                {/* 좁은 화면 시트에서도 "v2 · 3분 전" — 시안 모바일 머리(.x-ver) */}
+                {shownTime && <span className="text-muted">· {shownTime}</span>}
                 <ChevronDown aria-hidden className="h-3.5 w-3.5 text-muted" />
               </>
             }
