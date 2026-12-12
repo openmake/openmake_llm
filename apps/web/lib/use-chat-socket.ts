@@ -27,6 +27,7 @@ import { CLIENT_TIMING } from "./config";
 import { announceAgentTaskChange } from "./agent-task-change";
 import { trackAgentTaskStart } from "./agent-task-chat-reroute";
 import { AUTH_RESTORED_EVENT } from "./auth-sync";
+import { autoTaskGoal } from "./auto-task-goal";
 import { autoTaskLimit } from "./auto-task-limit";
 import { uuid } from "./local-id";
 import { toWireHistory } from "./chat-history-wire";
@@ -1124,7 +1125,7 @@ export function useChatSocket() {
         // 크기/메모리 한계를 피하는 근본 경로. 텍스트 첨부·이미지는 payload JSON 에 동승.
         // 단, 합계가 Cloudflare 요청당 상한(100MB)을 넘보면 청크 업로드로 전환 —
         // 파일별로 조각 업로드 후 uploadId 참조만 담은 JSON 으로 작업을 생성한다.
-        const limit = autoDelegated ? autoTaskLimit(goal) : {};
+        const taskInput = autoDelegated ? { goal: autoTaskGoal(goal), ...autoTaskLimit(goal) } : { goal };
         const binaryParts = (files ?? []).filter((f) => f.rawFile);
         const totalBinaryBytes = binaryParts.reduce((sum, f) => sum + (f.rawFile?.size ?? 0), 0);
         let created: { data?: { task?: { id?: string; status?: string }; deduplicated?: boolean } } | null;
@@ -1141,8 +1142,7 @@ export function useChatSocket() {
           created = await ApiClient.post<{ data: { task: { id: string } } }>(
             "/api/agent-tasks",
             {
-              goal,
-              ...limit,
+              ...taskInput,
               files: [...payloadFiles, ...uploadRefs],
               ...(images && images.length > 0 ? { images } : {}),
               ...(localExecutor ? { executor: "local", ...(localDeviceId ? { deviceId: localDeviceId } : {}), ...(localDeviceId && localFolderRel ? { folderRel: localFolderRel } : {}) } : {}),
@@ -1155,8 +1155,7 @@ export function useChatSocket() {
             .map(toWireFile);
           const fd = new FormData();
           fd.append("payload", JSON.stringify({
-            goal,
-            ...limit,
+            ...taskInput,
             ...(payloadFiles.length > 0 ? { files: payloadFiles } : {}),
             ...(images && images.length > 0 ? { images } : {}),
             ...(localExecutor ? { executor: "local", ...(localDeviceId ? { deviceId: localDeviceId } : {}), ...(localDeviceId && localFolderRel ? { folderRel: localFolderRel } : {}) } : {}),
@@ -1178,8 +1177,7 @@ export function useChatSocket() {
           created = await ApiClient.post<{ data: { task: { id: string } } }>(
             "/api/agent-tasks",
             {
-              goal,
-              ...limit,
+              ...taskInput,
               ...(files && files.length > 0
                 ? { files: files.map(toWireFile) }
                 : {}),
