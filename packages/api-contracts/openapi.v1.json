@@ -3714,10 +3714,8 @@
                               "description": "pending · queued · running · paused · completed · failed · cancelled"
                             },
                             "verification_status": {
-                              "type": [
-                                "string",
-                                "null"
-                              ],
+                              "type": "string",
+                              "nullable": true,
                               "enum": [
                                 "passed",
                                 "not_run",
@@ -3799,10 +3797,8 @@
                               "description": "pending · queued · running · paused · completed · failed · cancelled"
                             },
                             "verification_status": {
-                              "type": [
-                                "string",
-                                "null"
-                              ],
+                              "type": "string",
+                              "nullable": true,
                               "enum": [
                                 "passed",
                                 "not_run",
