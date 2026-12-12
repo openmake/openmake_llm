@@ -25,7 +25,7 @@ import { createSkillsActivatedEmitter } from './ws-skills-activated';
 import { FILE_ATTACH_LIMITS } from '../config/runtime-limits';
 import { validateHistoryImages } from './ws-chat-history-images';
 import { detectInstallIntent } from '../services/chat-service/install-intent';
-import { buildFileContext, buildUrlContext, getCachedAttachContext, appendCachedAttachContext, collectMediaFiles } from '../services/chat-service/attach-context';
+import { buildFileContext, buildUrlContext, composeAttachContext, getCachedAttachContext, appendCachedAttachContext, collectMediaFiles } from '../services/chat-service/attach-context';
 import type { PdfVisionResult } from '../services/chat-service/pdf-vision';
 import { buildTurnAttachments } from '../services/chat-service/turn-attachments';
 import { saveAssistantMessage } from '../chat/request-persistence';
@@ -233,7 +233,7 @@ export async function handleChatMessage(
         if (cachedAttachContext) {
             log.info(`[Chat] 이전 턴 첨부 컨텍스트 재주입: ${cachedAttachContext.length}자`);
         }
-        const effectiveAttachContext = cachedAttachContext + attachContext;
+        const effectiveAttachContext = composeAttachContext(cachedAttachContext, attachContext, msg.files?.length ?? 0);
 
         // 채팅 통합의 턴 전 컨텍스트(세션에 연결된 문서 검색 등) — 이 턴에만 싣고 첨부 캐시에 넣지 않는다.
         // 출처 번호는 사전 주입 웹검색 출처 뒤로 이어 붙는다.

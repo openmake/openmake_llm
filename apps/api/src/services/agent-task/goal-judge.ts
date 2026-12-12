@@ -2,6 +2,7 @@
  * Agent Task 목표 달성 judge — AgentTaskService 에서 분리 (파일 크기 가드).
  * @module services/agent-task/goal-judge
  */
+import { denialFromError } from '../../llm/block-headers';
 import type { LLMClient } from '../../llm';
 import { getAgentTaskGoalJudgeMessages, getUserRejectionsJudgeNote, getWorkspaceJudgeNote } from '../../prompts/agent-task-prompt';
 import { AGENT_TASK_LIMITS, JUDGE_EVIDENCE_EXCLUDED_TOOLS } from '../../config/runtime-limits';
@@ -129,7 +130,7 @@ export function withUserRejectionsJudgeNote(execCtx: string, rejections: Readonl
  * 판정 불가의 원인(하네스 V1) — 호출 실패(HTTP 상태·코드·모델)와 응답 파싱 실패를 가른다. 종전엔 둘 다 "(파싱 실패)" 로 기록돼
  * 판정 모델의 403 이 파싱 실패로 보였다.
  */
-export interface JudgeFailure { kind: 'call_error' | 'parse_error'; status?: number; code?: string; model?: string }
+export interface JudgeFailure { denial?: string; kind: 'call_error' | 'parse_error'; status?: number; code?: string; model?: string }
 
 /** judge 판정 + 사유. `achieved: null` 은 판정 불가(fail-open). `raw` 는 파싱 실패 규명용 응답 앞부분 */
 export interface JudgeOutcome {
@@ -146,8 +147,10 @@ export interface JudgeOutcome {
 export function judgeCallFailure(e: unknown, model?: string): JudgeFailure {
     const o = (e && typeof e === 'object' ? e : {}) as { status?: unknown; statusCode?: unknown; code?: unknown; response?: { status?: unknown } };
     const status = [o.status, o.statusCode, o.response?.status].find((v): v is number => typeof v === 'number');
+    const denial = denialFromError(e);
     return {
         kind: 'call_error',
+        ...(denial ? { denial } : {}),
         ...(status !== undefined ? { status } : {}),
         ...(typeof o.code === 'string' && o.code ? { code: o.code } : {}),
         ...(model ? { model } : {}),
