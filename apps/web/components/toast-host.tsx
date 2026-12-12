@@ -91,7 +91,8 @@ function ToastBridge({ onBeforeShow }: { onBeforeShow: () => void }) {
               className={cn(
                 "inline-flex h-8 shrink-0 items-center rounded-md px-2.5 text-sm font-medium text-inherit transition-colors pointer-coarse:h-11",
                 "hover:bg-[color-mix(in_srgb,currentColor_14%,transparent)]",
-                "outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-current",
+                // outline-solid — outline-none 이 둔 선 모양(none)을 포커스 때 되살린다(components/sidebar/styles.ts FOCUS_RING 참고)
+                "outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-current",
               )}
             >
               {action.label}
