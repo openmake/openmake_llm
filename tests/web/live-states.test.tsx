@@ -9,6 +9,7 @@
  * - D16 모바일 틀(lg 아래)에선 답 아래 모델 · 시간 메타를 숨긴다 — 메타만 있는 줄은 줄째(데스크톱 · 폴백 고지는 그대로)
  * 사용자 결정(2026-12-12, 최종 묶음 — 정보를 숨기는 항목)
  * - L2 생성 중엔 모델 메타가 없다(첫 토큰 전 · 흐르는 중) — 끝난 뒤에만
+ * - L11 멈추거나 오류로 끊긴 답엔 동작 줄(출처 · 복사 · 피드백) · 메타 없이 안내 상자만 — 다시 생성 · 다시 시도는 그대로
  */
 import './dom-before-react';
 import assert from 'node:assert/strict';
@@ -151,13 +152,17 @@ test('D16 — 메타만 있는 줄은 모바일에서 줄째 숨겨 빈 줄을 �
     assert.ok(row.querySelectorAll('button').length > 0, '동작 단추');
     assert.ok(classes(doneMeta).includes('max-lg:hidden'), '메타만 숨는다');
 
-    // 내용 없이 멈춘 답 — 안내 상자만 보이고 메타 줄은 모바일에서 숨는다
+    // 내용 없이 멈춘 답 — 안내 상자만 보이고 메타 줄은 없다(L11, 사용자 결정 2026-12-12 — 데스크톱도)
     await set(view, { chatHistory: [{ role: 'user', content: '질문' }, { role: 'assistant', content: '', servedModel: 'qwen-test' }, { role: 'system', notice: true, noticeKind: 'stopped', content: ko.chatSocket.streamStopped }] });
     const stopped = q(doc, 'answer-stopped')!;
     assert.ok(stopped && !hiddenOnMobile(stopped), '멈춤 안내는 그대로');
-    const cutMeta = q(doc, 'answer-meta')!;
-    assert.ok(cutMeta, '데스크톱은 끊긴 답에도 모델이 보인다');
-    assert.ok(classes(cutMeta.parentElement).includes('max-lg:hidden'), `끊긴 답 메타 줄: ${cutMeta.parentElement?.className}`);
+    assert.ok(!q(doc, 'answer-meta'), '끊긴 답 — 메타 줄 없음(L11)');
+
+    // 글 없이 끝난 답 — 동작 없이 메타만 있는 줄은 모바일에서 줄째 숨는다(D16)
+    await set(view, { chatHistory: [{ role: 'user', content: '질문' }, { role: 'assistant', content: '', servedModel: 'qwen-test', elapsedMs: 1_200 }] });
+    const onlyMeta = q(doc, 'answer-meta')!;
+    assert.ok(onlyMeta, '데스크톱은 메타가 보인다');
+    assert.ok(classes(onlyMeta.parentElement).includes('max-lg:hidden'), `메타만 있는 줄: ${onlyMeta.parentElement?.className}`);
   });
 });
 
@@ -209,4 +214,25 @@ test('L15 — 토스트 되돌리기 단추는 26px · 13px(터치는 44px)', as
   } finally {
     await view.cleanup();
   }
+});
+
+test('L11 — 멈추거나 오류로 끊긴 답엔 동작 줄(출처 · 복사) · 메타 없이 안내 상자만', async () => {
+  await withList(async (view, doc) => {
+    const answer = { role: 'assistant' as const, content: '받은 데까지', servedModel: 'qwen-test', elapsedMs: 4_000, sources: [{ n: 1, title: '출처', url: 'https://example.com/1', snippet: '' }] };
+    for (const notice of [
+      { role: 'system' as const, notice: true, noticeKind: 'stopped' as const, content: ko.chatSocket.streamStopped },
+      { role: 'system' as const, notice: true, noticeKind: 'error' as const, content: '오류: 끊김' },
+    ]) {
+      await set(view, { chatHistory: [{ role: 'user', content: '질문' }, answer, notice] });
+      assert.ok(q(doc, notice.noticeKind === 'error' ? 'answer-error' : 'answer-stopped'), `${notice.noticeKind} 안내`);
+      assert.ok(view.text().includes('받은 데까지'), '받은 본문은 남는다');
+      assert.ok(!q(doc, 'answer-meta'), `${notice.noticeKind} — 모델 메타 없음`);
+      assert.ok(!q(doc, 'sources-button'), `${notice.noticeKind} — 출처 단추 없음`);
+      assert.ok(!doc.querySelector(`button[aria-label="${ko.chat.copyMessage}"]`), `${notice.noticeKind} — 복사 단추 없음`);
+    }
+    // 끝까지 받은 답은 그대로 — 동작 줄과 메타가 있다
+    await set(view, { chatHistory: [{ role: 'user', content: '질문' }, answer] });
+    assert.ok(q(doc, 'answer-meta'));
+    assert.ok(doc.querySelector(`button[aria-label="${ko.chat.copyMessage}"]`));
+  });
 });

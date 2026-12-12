@@ -976,6 +976,8 @@ export function MessageList() {
         const interrupted = interruptedKind(next);
         const live = !!m.streaming && !m.agentTask;
         const hasContent = m.content.trim().length > 0;
+        // 멈추거나 오류로 끊긴 답엔 동작 줄(출처 · 복사 · 피드백) · 메타가 없다 — 안내 상자가 대신한다(시안 v2)
+        const rowVisible = !interrupted;
         const showActions = !m.streaming && !m.agentTask && !m.structured && hasContent;
         const elapsedMs = !m.streaming && !m.agentTask ? m.elapsedMs : undefined;
         // 동작 줄 메타의 시간은 끝까지 받은 답에만(끊긴 답은 안내가 대신한다)
@@ -1044,9 +1046,9 @@ export function MessageList() {
                 />
               )}
               {/* 동작(왼쪽) · 실제로 답한 모델과 시간(오른쪽) — 모델은 끝난 뒤에 보인다(흐르는 중 폴백은 위 폴백 고지가 알린다).
-                  끊긴 답은 다시 시도가 안내 안에 있어 재생성 단추를 빼고, 시간은 끝까지 받은 답에만 둔다.
-                  동작 없이 메타만 있는 줄(내용 없이 끊긴 답)은 모바일 틀에서 줄째 숨긴다 — 메타가 숨어 빈 줄만 남지 않게. */}
-              {(showActions || showMeta) && (
+                  끊긴 답은 동작 줄 · 메타 없이 안내 상자만 둔다(다시 시도는 안내 안 — 시안 v2), 시간은 끝까지 받은 답에만 둔다.
+                  동작 없이 메타만 있는 줄(구조화 답 · 글 없이 끝난 답)은 모바일 틀에서 줄째 숨긴다 — 메타가 숨어 빈 줄만 남지 않게. */}
+              {rowVisible && (showActions || showMeta) && (
                 <div className={cn("mt-1.5 flex min-h-7 min-w-0 items-center gap-1", !showActions && "max-lg:hidden")}>
                   {showActions && (
                     <>
