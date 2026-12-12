@@ -8,9 +8,26 @@ import { enqueueDebugCapture, DEBUG_QUEUE_TTL_MS } from '../data/conversation-de
 import { QuotaExceededError } from '../errors/quota-exceeded.error';
 import { QuotaUnavailableError } from '../errors/quota-unavailable.error';
 import { ProviderError } from '../providers/provider-errors';
+import { stripArtifactMarkup } from '../llm/artifact-parser';
 import { createLogger } from '../utils/logger';
 import { WS_ERROR_MESSAGES, providerErrorMessage, quotaExceededMessage, getLocalizedTemplate, requestErrorMessage, type WsRequestErrorKey } from './ws-chat-locales';
 import type { WsChatOut } from './ws-chat-artifacts';
+
+/**
+ * 오류로 끊긴 답을 히스토리에 남길 본문 — 남길 글이 없으면 null(저장하지 않는다).
+ *
+ * 받은 토큰 원문에는 `<artifact …>` 마크업이 섞여 있다. 그대로 저장하면 새로 고친 화면 · 다음 턴 이력에 태그 원문이 남는다.
+ * 그래서 화면에 나간 글(stripArtifactMarkup — 스트리밍 파서와 같은 문법)만 남긴다. 끊긴 아티팩트 본문은 저장하지 않는다
+ * (웹 · iOS 가 "저장 안 됨 · 받은 데까지만" 으로 보여 준 것과 같은 뜻). 아티팩트만 받다 끊겨 남는 글이 없으면,
+ * 첫 토큰 전 오류와 같이 아무것도 저장하지 않는다 — 위에 아무 글 없는 "위 내용은 부분 응답" 안내만 남기지 않는다.
+ */
+export function partialAnswerToSave(partialAssistantResponse: string, partialNotice: string): string | null {
+    const { content, artifactIds } = stripArtifactMarkup(partialAssistantResponse);
+    // 아티팩트를 걷어 낸 자리의 빈 줄만 정리한다 — 아티팩트 없는 답은 받은 글 그대로
+    const visible = artifactIds.length > 0 ? content.trimEnd() : content;
+    if (!visible.trim()) return null;
+    return `${visible}\n\n> ⚠️ ${partialNotice}`;
+}
 
 /** 요청 거절 종류 → 오류 안내 문구 — 종류가 없는 ChatRequestError 는 원문(message)을 그대로 보낸다 */
 const CHAT_REQUEST_ERROR_NOTICES: Record<ChatRequestErrorCode, WsRequestErrorKey> = {

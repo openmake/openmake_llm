@@ -21,6 +21,7 @@ import {
 } from '../services/report/artifact-export-service';
 import { getAuditService } from '../services/AuditService';
 import { isAdminRole } from '../data/user-manager';
+import { artifactConvertedFileName } from '@openmake/config';
 
 const router = Router();
 
@@ -70,9 +71,9 @@ router.post('/sessions/:sid/artifacts/:aid/export', requireAuth, artifactExportL
             actor: { email: req.user?.email, role: req.user?.role },
         }).catch(() => { /* 감사 실패는 응답에 영향 없음 — 원인은 AuditService 가 이미 남긴다 */ });
 
-        const safeBase = (latest.title || aid).replace(/[\\/:*?"<>|\n\r]+/g, '_').slice(0, 80) || 'artifact';
         res.json(success({
-            filename: `${safeBase}.${format}`,
+            // 제목 끝의 알려진 확장자는 떼고 형식을 붙인다(`report.txt` → `report.pdf`)
+            filename: artifactConvertedFileName(latest.title, format, aid),
             mime: result.mime,
             dataBase64: result.dataBase64,
             durationMs: result.durationMs,
@@ -139,10 +140,8 @@ router.post('/agent-tasks/:taskId/artifacts/:aid/export', requireAuth, artifactE
             actor: { email: req.user?.email, role: req.user?.role },
         }).catch(() => { /* 감사 실패는 응답에 영향 없음 — 원인은 AuditService 가 이미 남긴다 */ });
 
-        const title = (found as { title?: string }).title || aid;
-        const safeBase = title.replace(/[\\/:*?"<>|\n\r]+/g, '_').slice(0, 80) || 'artifact';
         res.json(success({
-            filename: `${safeBase}.${format}`,
+            filename: artifactConvertedFileName((found as { title?: string }).title, format, aid),
             mime: result.mime,
             dataBase64: result.dataBase64,
             durationMs: result.durationMs,

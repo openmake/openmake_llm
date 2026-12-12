@@ -59,6 +59,11 @@ interface ChatMessage extends Pick<SharedChatMessage, "role" | "content" | "imag
   /** 웹검색 출처(F19.4) — 본문 [N] 인용 칩. ws search_sources 또는 히스토리 로드. 히스토리 payload 에는 싣지 않는다 */
   sources?: SearchSourceRef[];
   /**
+   * 이 답을 받으며 시작한 아티팩트 id(artifact_start) — 끝까지 받은 답은 본문의 `[[artifact:id]]` 가 카드가 되고,
+   * done 없이 끝난 답(중지 · 오류)은 자리표시가 없어 메시지 목록이 이 목록으로 카드를 그린다. 히스토리 payload 에는 싣지 않는다
+   */
+  artifactIds?: string[];
+  /**
    * 첨부 파일 작업으로 자동 위임한 카드 — "채팅으로 다시 보내기" 가 같은 첨부를 채팅으로 다시 보낼 때 쓴다.
    * 그리지 않고 히스토리 payload 에도 싣지 않는다(새로 고치면 카드와 함께 사라진다).
    */
@@ -197,6 +202,13 @@ export interface Artifact {
   content: string;
   /** 스트리밍 진행 중 (artifact_start ~ artifact_end) */
   streaming?: boolean;
+  /**
+   * 본문이 아직 서버에 없다 — artifact_start 부터 그 답의 done 까지(서버는 답을 끝낼 때 저장한다).
+   * done 없이 끝난 답(중지 · 오류 · 끊긴 채 이어받지 못함)의 아티팩트는 계속 true 라, 서버가 필요한 동작(내보내기 변환 ·
+   * 공유 · 댓글 · 버전)을 감춘다. 같은 id 를 다시 받아 그 답이 done 으로 끝나면 지운다. 저장본 · 작업 산출물에는 없다.
+   * 끊긴 것으로 보일지는 isArtifactInterrupted 로 본다(지금 흐르는 답의 것은 아직 받는 중이다).
+   */
+  unsaved?: boolean;
   /** Agent Task 산출물이면 원본 task id — 세션 artifacts 테이블이 아닌 스텝 저장분이라
    *  export(pdf/docx)가 task 전용 엔드포인트를 타야 한다. 채팅 아티팩트는 미설정. */
   taskId?: string;
@@ -273,6 +285,14 @@ interface AppState {
   activeArtifactId: string | null;
   artifactPanelOpen: boolean;
   /**
+   * 답이 끝나며(setStreaming(false)) 받은 데까지로 멈춘 아티팩트 id — 서버는 중지·오류 때 artifact_end 를 보내지 않는다.
+   * 끊김(소켓 닫힘)으로 멈춘 생성을 이어받으면(resumeAssistant) 다시 생성 중으로 돌린다. 새 턴(setStreaming(true))·대화 지우기에서 비우고,
+   * 아티팩트 목록을 바꾸면(setArtifacts) 목록에 남은 id 만 둔다.
+   */
+  interruptedArtifactIds: string[];
+  /** 지금 턴에서 시작한 아티팩트 id — 그 답이 done 으로 끝나면(서버 저장) unsaved 를 지운다. 새 턴에서 비운다 */
+  turnArtifactIds: string[];
+  /**
    * 출처 패널 — 답 아래 "출처 N" 이 연 그 답의 출처 배열(같은 참조로 어느 답인지 안다). 오른쪽 칸은 아티팩트 패널과 함께 쓴다:
    * **나중에 연 것만 열린다** — openSourcesPanel 은 아티팩트 패널을 닫고, 아티팩트 패널을 여는 동작(setArtifactPanelOpen(true)·
    * startArtifact)은 출처 패널을 닫는다. 이 규칙은 이 파일의 그 동작들에만 있다. 보이는지는 selectOpenSources 로 본다.
@@ -336,7 +356,11 @@ interface AppState {
   appendThinking: (token: string) => void;
   setThinkingSummary: (summary: string) => void;
   setMessageSources: (sources: SearchSourceRef[]) => void;
-  setStreaming: (v: boolean) => void;
+  /**
+   * 생성 표시를 켜고(새 턴) 끈다(답이 끝남). 끌 때 `saved` 는 그 답이 done 으로 끝났다는 뜻 — 서버가 이 턴의 아티팩트를
+   * 저장했으므로 unsaved 를 지운다. 그 밖의 끝(중지 · 오류 · 끊김)은 아티팩트를 받은 데까지로 멈추고 unsaved 를 남긴다.
+   */
+  setStreaming: (v: boolean, opts?: { saved?: boolean }) => void;
   setCurrentSessionId: (id: string | null) => void;
   setInputDraft: (t: string) => void;
   setActiveAgent: (a: { name: string; emoji?: string } | null) => void;
@@ -415,6 +439,52 @@ const noopStorage: StateStorage = {
   removeItem: () => {},
 };
 
+/**
+ * 답이 끝날 때 아직 생성 중인 아티팩트를 받은 데까지로 멈춘다 — 멈춘 id 는 이어받기 때 되돌리려고 남긴다.
+ * 생성 중인 아티팩트는 지금 흐르는 채팅 답의 것뿐이다(작업 산출물·저장본은 처음부터 streaming: false).
+ */
+function settleStreamingArtifacts(s: Pick<AppState, "artifacts" | "interruptedArtifactIds">): Partial<AppState> {
+  const cut = s.artifacts.filter((a) => a.streaming).map((a) => a.id);
+  if (cut.length === 0) return {};
+  return {
+    artifacts: s.artifacts.map((a) => (a.streaming ? { ...a, streaming: false } : a)),
+    interruptedArtifactIds: [...new Set([...s.interruptedArtifactIds, ...cut])],
+  };
+}
+
+/** 답이 끝날 때의 아티팩트 — 생성 중인 것을 멈추고, done 으로 끝났으면(saved) 이 턴의 것을 저장됨으로 둔다 */
+function endTurnArtifacts(s: Pick<AppState, "artifacts" | "interruptedArtifactIds" | "turnArtifactIds">, saved: boolean): Partial<AppState> {
+  const settled = settleStreamingArtifacts(s);
+  if (!saved) return settled;
+  const turn = new Set(s.turnArtifactIds);
+  const base = settled.artifacts ?? s.artifacts;
+  return {
+    artifacts: base.map((a) => {
+      if (!a.unsaved || !turn.has(a.id)) return a;
+      const next = { ...a };
+      delete next.unsaved;
+      return next;
+    }),
+    interruptedArtifactIds: [],
+    turnArtifactIds: [],
+  };
+}
+
+/**
+ * 받다가 답이 done 없이 끝나 서버에 없는 아티팩트인지 — 패널 안내 · 대화 카드 표시에 쓴다.
+ * 지금 흐르는 턴의 것은 아직 받는 중이라 아니다(그 답이 끝나면 저장되거나 끊긴다).
+ */
+export function isArtifactInterrupted(s: Pick<AppState, "isGenerating" | "turnArtifactIds">, a: Artifact | undefined): boolean {
+  return !!a?.unsaved && !a.streaming && !(s.isGenerating && s.turnArtifactIds.includes(a.id));
+}
+
+/** 이어받은 생성의 아티팩트를 다시 생성 중으로 — 끊길 때 멈춘 것만(그 사이 끝난 것은 재생되는 artifact_end·done 이 다시 내린다) */
+function resumeInterruptedArtifacts(s: Pick<AppState, "artifacts" | "interruptedArtifactIds">): Partial<AppState> {
+  if (s.interruptedArtifactIds.length === 0) return {};
+  const ids = new Set(s.interruptedArtifactIds);
+  return { artifacts: s.artifacts.map((a) => (ids.has(a.id) ? { ...a, streaming: true } : a)), interruptedArtifactIds: [] };
+}
+
 /** 새 스트리밍 assistant 자리표시 — 먼저 도착해 보류된 served_model 을 함께 싣는다(호출자가 보류값을 비운다). */
 function newStreamingAssistant(s: { pendingServedModel: string | null }, fields: Omit<ChatMessage, "role">): ChatMessage {
   return { role: "assistant", streaming: true, ...(s.pendingServedModel ? { servedModel: s.pendingServedModel } : {}), ...fields };
@@ -447,6 +517,8 @@ export const useAppStore = create<AppState>()(
   artifacts: [],
   activeArtifactId: null,
   artifactPanelOpen: false,
+  interruptedArtifactIds: [],
+  turnArtifactIds: [],
   sourcesPanel: null,
 
   sidebarCollapsed: false,
@@ -544,7 +616,7 @@ export const useAppStore = create<AppState>()(
       } else {
         hist.push(newStreamingAssistant(s, { content, ...(reasoning ? { reasoning } : {}) }));
       }
-      return { chatHistory: hist, isGenerating: true, pendingServedModel: null };
+      return { chatHistory: hist, isGenerating: true, pendingServedModel: null, ...resumeInterruptedArtifacts(s) };
     }),
   appendThinking: (token) =>
     set((s) => {
@@ -579,7 +651,7 @@ export const useAppStore = create<AppState>()(
       }
       return { chatHistory: hist };
     }),
-  setStreaming: (v) =>
+  setStreaming: (v, opts) =>
     set((s) => {
       const hist = [...s.chatHistory];
       const last = hist[hist.length - 1];
@@ -588,8 +660,17 @@ export const useAppStore = create<AppState>()(
         const elapsed = !v && last.streaming && s.turnStartedAt !== null ? { elapsedMs: Math.max(0, Date.now() - s.turnStartedAt) } : {};
         hist[hist.length - 1] = { ...last, streaming: v, ...elapsed };
       }
-      // 스트림 종료 — 소비되지 못한 보류 모델(첫 토큰 전 오류 등)이 다음 턴 메시지에 붙지 않게 비운다
-      return { chatHistory: hist, isGenerating: v, ...(v ? { turnStartedAt: Date.now() } : { pendingServedModel: null }) };
+      // 스트림 종료 — 소비되지 못한 보류 모델(첫 토큰 전 오류 등)이 다음 턴 메시지에 붙지 않게 비운다.
+      // 끝나는 모든 경로(정상·중지·대체·오류·이어받을 것 없음·끊김)가 이 동작을 부른다 — 아직 생성 중인 아티팩트도 함께 멈춘다
+      // (패널이 "생성 중…" 으로 남아 미리보기·내보내기를 막지 않게). done 으로 끝난 답만 이 턴의 아티팩트를 저장됨으로 둔다.
+      // 새 턴은 이전 턴의 멈춘 목록 · 턴 목록을 비운다 — 끊긴 아티팩트의 unsaved 는 아티팩트에 남아 다음 턴에도 간다.
+      return {
+        chatHistory: hist,
+        isGenerating: v,
+        ...(v
+          ? { turnStartedAt: Date.now(), interruptedArtifactIds: [], turnArtifactIds: [] }
+          : { pendingServedModel: null, ...endTurnArtifacts(s, opts?.saved === true) }),
+      };
     }),
   setCurrentSessionId: (id) => set({ currentSessionId: id }),
   setInputDraft: (t) => set({ inputDraft: t }),
@@ -667,18 +748,41 @@ export const useAppStore = create<AppState>()(
       artifacts: [],
       activeArtifactId: null,
       artifactPanelOpen: false,
+      interruptedArtifactIds: [],
+      turnArtifactIds: [],
       sourcesPanel: null,
     })),
 
   startArtifact: (meta) =>
     set((s) => {
       const existing = s.artifacts.findIndex((a) => a.id === meta.id);
-      const next: Artifact = { ...meta, content: "", streaming: true };
+      // 같은 id 를 다시 받으면 본문을 비우고 처음부터 — 그 답이 done 으로 끝날 때까지는 서버에 없다
+      const next: Artifact = { ...meta, content: "", streaming: true, unsaved: true };
       const artifacts =
         existing >= 0
           ? s.artifacts.map((a, i) => (i === existing ? next : a))
           : [...s.artifacts, next];
-      return { artifacts, activeArtifactId: meta.id, artifactPanelOpen: true, sourcesPanel: null };
+      // 이 답에 딸린 아티팩트로 적는다 — 흐르는 답이 아직 없으면(토큰보다 먼저 옴) 자리표시를 만든다(appendThinking 과 같은 규칙).
+      // 생성 중이 아닐 때는 메시지를 만들지 않는다.
+      const hist = [...s.chatHistory];
+      const last = hist[hist.length - 1];
+      let consumedModel = false;
+      if (last && last.role === "assistant" && last.streaming) {
+        if (!last.artifactIds?.includes(meta.id)) hist[hist.length - 1] = { ...last, artifactIds: [...(last.artifactIds ?? []), meta.id] };
+      } else if (s.isGenerating) {
+        hist.push(newStreamingAssistant(s, { content: "", artifactIds: [meta.id] }));
+        consumedModel = true;
+      }
+      return {
+        artifacts,
+        chatHistory: hist,
+        turnArtifactIds: s.turnArtifactIds.includes(meta.id) ? s.turnArtifactIds : [...s.turnArtifactIds, meta.id],
+        interruptedArtifactIds: s.interruptedArtifactIds.filter((id) => id !== meta.id),
+        activeArtifactId: meta.id,
+        artifactPanelOpen: true,
+        sourcesPanel: null,
+        ...(consumedModel ? { pendingServedModel: null } : {}),
+      };
     }),
   appendArtifactDelta: (id, delta) =>
     set((s) => ({
@@ -698,6 +802,8 @@ export const useAppStore = create<AppState>()(
     set((s) => ({
       artifacts: list,
       activeArtifactId: list.length > 0 ? (s.activeArtifactId ?? list[list.length - 1].id) : null,
+      interruptedArtifactIds: s.interruptedArtifactIds.filter((id) => list.some((a) => a.id === id)),
+      turnArtifactIds: s.turnArtifactIds.filter((id) => list.some((a) => a.id === id)),
     })),
   registerArtifacts: (list) =>
     set((s) => {

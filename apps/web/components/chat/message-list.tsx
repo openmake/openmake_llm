@@ -32,6 +32,7 @@ import { metaSeconds } from "@/lib/turn-summary";
 import { hidePendingTableTail } from "@/lib/streaming-table";
 import { UserMessageImages, bubbleImages } from "./user-message-images";
 import { inlineImages } from "@/lib/chat-history-wire";
+import { splitRawArtifacts } from "@/lib/raw-artifacts";
 import { ToolCallCards } from "./tool-call-cards";
 import { EmptyHero } from "./empty-hero";
 import { ChatApprovalCards } from "./chat-approval-card";
@@ -273,6 +274,21 @@ function SystemMessage({ content }: { content: string }) {
   );
 }
 
+/** 본문에 자리표시(`[[artifact:id]]`, 판 번호가 붙은 꼴 포함)가 없는 아티팩트 id */
+function artifactIdsMissingFromContent(ids: readonly string[] | undefined, content: string): string[] {
+  return (ids ?? []).filter((id) => !content.includes(`[[artifact:${id}]]`) && !content.includes(`[[artifact:${id}:`));
+}
+
+/**
+ * done 없이 끝난 답(중지 · 오류)의 아티팩트 카드 — 끝까지 받은 답은 본문 자리표시가 카드가 되지만, 끊긴 답엔 자리표시가 없다.
+ * 아직 store 에 있는 것만 그린다(다른 대화로 옮겨 비워졌으면 없다). 존재 여부만 구독해 본문 조각마다 다시 그리지 않는다.
+ */
+function LooseArtifactChips({ ids }: { ids: string[] }) {
+  const present = useAppStore((s) => ids.filter((id) => s.artifacts.some((a) => a.id === id)).join("\n"));
+  if (!present) return null;
+  return <>{present.split("\n").map((id) => <ArtifactChip key={id} id={id} />)}</>;
+}
+
 /** assistant 본문 — `[[artifact:id]]` placeholder 를 칩으로, 나머지는 Markdown 으로. */
 function AssistantContent({ content: received, streaming, sources }: { content: string; streaming?: boolean; sources?: SearchSourceRef[] }) {
   // 흐르는 동안 아직 표가 되지 않은 끝의 `|` 줄(머리만 온 표)은 원문으로 번쩍이지 않게 감춘다 — 끝나면(멈춤·오류 포함) 받은 글 그대로
@@ -299,7 +315,26 @@ function AssistantContent({ content: received, streaming, sources }: { content: 
       }
     }
   }
+  // 저장된 본문에 남은 아티팩트 태그 원문(예전 오류 부분 응답 · 닫는 태그 없이 끝난 답) — 원문 대신 "저장 안 됨" 카드로.
+  // 흐르는 본문엔 태그가 없다(서버 파서가 나눠 보낸다).
+  const raw = streaming ? null : splitRawArtifacts(content);
+  if (raw) {
+    return (
+      <>
+        {raw.flatMap((seg, i): ReactNode[] =>
+          "artifact" in seg
+            ? [<ArtifactChip key={`r${i}`} id={seg.artifact.id} fallback={seg.artifact} />]
+            : placeholderNodes(seg.text, sources, `r${i}`),
+        )}
+      </>
+    );
+  }
   if (!content.includes("[[artifact:")) return <Markdown content={content} sources={sources} />;
+  return <>{placeholderNodes(content, sources, "")}</>;
+}
+
+/** 글 조각 — `[[artifact:id]]` 자리표시는 카드로, 나머지는 Markdown 으로(빈 조각은 그리지 않는다) */
+function placeholderNodes(content: string, sources: SearchSourceRef[] | undefined, keyPrefix: string): ReactNode[] {
   const nodes: ReactNode[] = [];
   let last = 0;
   let m: RegExpExecArray | null;
@@ -308,15 +343,15 @@ function AssistantContent({ content: received, streaming, sources }: { content: 
   while ((m = re.exec(content)) !== null) {
     if (m.index > last) {
       const text = content.slice(last, m.index).trim();
-      if (text) nodes.push(<Markdown key={`t${idx}`} content={text} sources={sources} />);
+      if (text) nodes.push(<Markdown key={`${keyPrefix}t${idx}`} content={text} sources={sources} />);
     }
-    nodes.push(<ArtifactChip key={`a${idx}`} id={m[1]} />);
+    nodes.push(<ArtifactChip key={`${keyPrefix}a${idx}`} id={m[1]} />);
     last = m.index + m[0].length;
     idx += 1;
   }
   const tail = content.slice(last).trim();
-  if (tail) nodes.push(<Markdown key="tail" content={tail} sources={sources} />);
-  return <>{nodes}</>;
+  if (tail) nodes.push(<Markdown key={`${keyPrefix}tail`} content={tail} sources={sources} />);
+  return nodes;
 }
 
 /**
@@ -980,6 +1015,8 @@ export function MessageList() {
         const interrupted = interruptedKind(next);
         const live = !!m.streaming && !m.agentTask;
         const hasContent = m.content.trim().length > 0;
+        // 끝난 답 가운데 본문에 자리표시가 없는 아티팩트(끊긴 답) — 본문 아래 카드로 둔다. 흐르는 중엔 패널이 보여 준다.
+        const looseArtifactIds = !m.streaming && !m.agentTask && !m.structured ? artifactIdsMissingFromContent(m.artifactIds, m.content) : [];
         // 멈추거나 오류로 끊긴 답엔 동작 줄(출처 · 복사 · 피드백) · 메타가 없다 — 안내 상자가 대신한다(시안 v2)
         const rowVisible = !interrupted;
         const showActions = !m.streaming && !m.agentTask && !m.structured && hasContent;
@@ -1022,7 +1059,7 @@ export function MessageList() {
                   </span>
                 </div>
               )}
-              {(hasContent || m.agentTask || m.structured || m.streaming) && (
+              {(hasContent || m.agentTask || m.structured || m.streaming || looseArtifactIds.length > 0) && (
                 <div className="text-sm leading-relaxed text-fg">
                   {m.agentTask ? (
                     <AgentTaskCard task={m.agentTask} approvals={m.approvals} taskId={m.taskId} />
@@ -1031,6 +1068,7 @@ export function MessageList() {
                   ) : (
                     <AssistantContent content={m.content} streaming={m.streaming} sources={m.sources} />
                   )}
+                  {looseArtifactIds.length > 0 && <LooseArtifactChips ids={looseArtifactIds} />}
                   {/* 흐르는 중 표시 — 시안 .x-tail: 8px 점, 로고 파랑 → 초록, 1.2초 숨 쉬기(작아지며 옅어짐) */}
                   {m.streaming && !m.agentTask && (
                     <span

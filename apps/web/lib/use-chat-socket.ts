@@ -31,6 +31,7 @@ import { uuid } from "./local-id";
 import { toWireHistory } from "./chat-history-wire";
 import { encodeMcpResources, type McpResourcePayload } from "@/components/chat/mcp-resource-card";
 import { useErrorText } from "@/lib/error-text";
+import { onGenerationStopRequest } from "@/lib/generation-stop";
 
 /** aborted 이벤트의 선택 필드. 기존 서버는 생략할 수 있다. */
 type ChatSocketEvent = WsServerEvent & { abortReason?: unknown };
@@ -565,7 +566,8 @@ export function useChatSocket() {
           // sessionId 는 session_created 이벤트가 담당(done 페이로드엔 없음).
           // cleanedContent 가 있으면 누적 본문을 placeholder 치환본으로 reset(아티팩트 이중 렌더 방지).
           if (data.messageId) finalizeLastAssistant(data.messageId, data.cleanedContent);
-          setStreaming(false);
+          // done 은 서버가 이 답(과 그 아티팩트)을 저장한 뒤에 온다 — 이 턴의 아티팩트를 저장됨으로 둔다
+          setStreaming(false, { saved: true });
           setModeProgress(null);
           setOrchestratorProgress(null);
           setActiveTool(null);
@@ -1052,6 +1054,9 @@ export function useChatSocket() {
     if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "abort" }));
     socketCtlRef.current?.probe(); // 죽은 소켓이면 제한시간 안에 알아채고 재연결 → 위 중단을 다시 보낸다
   }, []);
+
+  // 입력창 밖의 "중단"(좁은 화면 아티팩트 시트 머리 등) — 같은 abort 를 부른다(lib/generation-stop)
+  useEffect(() => onGenerationStopRequest(abort), [abort]);
 
   // 답변이 흐르는 도중 대화를 지우면(새 대화 등) 서버 생성을 멈추고, 이미 오고 있는 그 답변의 이벤트는 버린다.
   // 다른 기존 대화로 전환할 때도 같다 — 전환은 세션 id 만 바꾸고 chatEpoch 는 그대로라, 이전 대화의 답변이

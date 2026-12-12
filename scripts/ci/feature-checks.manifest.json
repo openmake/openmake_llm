@@ -188,6 +188,16 @@
     "packages/config/src/csp-report.ts": [
       "apps/api/src/routes/__tests__/csp-report.routes.test.ts"
     ],
+    "packages/config/src/artifact-filename.ts": [
+      "apps/api/src/__tests__/artifact-filename.test.ts",
+      "apps/api/src/routes/__tests__/artifact-export.routes.test.ts",
+      "apps/api/src/routes/__tests__/artifact-publication-bundle.routes.test.ts"
+    ],
+    "packages/config/src/markdown-code.ts": [
+      "apps/api/src/llm/__tests__/artifact-parser-code.test.ts",
+      "apps/api/src/llm/__tests__/artifact-parser.test.ts",
+      "apps/api/src/sockets/__tests__/ws-chat-fenced-artifact.test.ts"
+    ],
     "apps/api/src/addons/mcp-runtime/contributions.ts": [
       "apps/api/src/config/__tests__/contributed-setting-one-of.test.ts"
     ],

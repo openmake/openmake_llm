@@ -603,6 +603,7 @@
     "steering": {
       "label": "タスクへの指示",
       "placeholder": "方向を調整する新しい指示を送信… (Enter で送信 · Shift+Enter で改行)",
+      "cardPlaceholder": "例: 表は担当者ごとにまとめて",
       "sent": "送信済み",
       "failed": "指示の送信に失敗しました: {error}"
     },
@@ -818,6 +819,8 @@
       "splitView": "分割表示",
       "sandbox": "サンドボックスプレビュー",
       "lines": "{count}行",
+      "unsaved": "未保存",
+      "unsavedNotice": "受信した分だけです。保存されていないアーティファクトです。",
       "switcher": "この会話のアーティファクト",
       "additions": "{count}行追加",
       "deletions": "{count}行削除"

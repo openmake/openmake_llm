@@ -224,7 +224,10 @@ private struct ChatTranscriptView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 18) {
                     ForEach(Array(chat.messages.enumerated()), id: \.offset) { _, message in
-                        MessageRow(message: message, onBranch: branchAction(for: message))
+                        MessageRow(
+                            message: message,
+                            onBranch: branchAction(for: message),
+                            onOpenArtifact: { selectedArtifact = $0 })
                     }
 
                     if let task = chat.activeAgentTask {
@@ -372,6 +375,7 @@ private struct AssistantHead: View {
 private struct MessageRow: View {
     let message: OpenMakeClient.ChatMessage
     var onBranch: (() -> Void)?
+    var onOpenArtifact: (ArtifactDocument) -> Void = { _ in }
 
     var body: some View {
         if message.role == .user {
@@ -397,7 +401,7 @@ private struct MessageRow: View {
         } else {
             VStack(alignment: .leading, spacing: 6) {
                 AssistantHead(pulsing: false)
-                MarkdownText(content: message.content)
+                assistantBody
                 // 이 답변을 실제로 생성한 모델(히스토리는 저장된 응답 model, 방금 받은 답은 served_model)
                 if let served = message.model, !served.isEmpty { ServedModelCaption(model: served) }
                 SourcesDisclosure(content: message.content, sources: (message.sources ?? []).map(ChatSourceItem.init))
@@ -415,6 +419,25 @@ private struct MessageRow: View {
                     .accessibilityLabel("답변 메뉴")
                 }
             }
+        }
+    }
+
+    /// 답 본문 — 예전 행에 남은 아티팩트 태그 원문은 그 자리에 끊긴 카드("받은 데까지만")로 그린다(RawArtifactTags).
+    /// 원문이 없으면 종전대로 마크다운 하나. 저장된 아티팩트(placeholder)는 종전대로 대화 아래 카드 목록에 있다.
+    @ViewBuilder
+    private var assistantBody: some View {
+        if let segments = RawArtifactTags.split(message.content) {
+            ForEach(Array(segments.enumerated()), id: \.offset) { _, segment in
+                switch segment {
+                case .text(let text):
+                    MarkdownText(content: text)
+                case .artifact(let raw):
+                    let document = ArtifactDocument(raw: raw)
+                    ArtifactCard(document: document) { onOpenArtifact(document) }
+                }
+            }
+        } else {
+            MarkdownText(content: message.content)
         }
     }
 }

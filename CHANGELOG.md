@@ -1,5 +1,62 @@
 # Changelog
 
+## [1.173.13](https://github.com/openmake/openmake_llm/compare/v1.173.12...v1.173.13) (2026-12-12)
+
+
+### 🐛 버그 수정
+
+* **chat:** 코드 블록 · 인라인 코드 안의 아티팩트 태그 예시는 글 그대로 둔다 ([7ae03b8](https://github.com/openmake/openmake_llm/commit/7ae03b88fd7999face0b1b5895d20de690ade7f5))
+
+## [1.173.12](https://github.com/openmake/openmake_llm/compare/v1.173.11...v1.173.12) (2026-12-12)
+
+
+### 🐛 버그 수정
+
+* **artifact:** 제목이 파일 이름처럼 끝나면 확장자를 한 번 더 붙이지 않는다 ([b01f49e](https://github.com/openmake/openmake_llm/commit/b01f49e14799af0e2c04d236da20fc5a502f2fd0))
+* **web:** 예전 답 태그 원문 나누기를 iOS 와 같게 — 코드 예시는 그대로, 잘린 태그가 안내를 먹지 않게 ([8749e46](https://github.com/openmake/openmake_llm/commit/8749e460899af1b8e9b5c5c251939c014f476684))
+
+## [1.173.11](https://github.com/openmake/openmake_llm/compare/v1.173.10...v1.173.11) (2026-12-12)
+
+
+### 🐛 버그 수정
+
+* **ios:** 다시 연 대화에 남은 아티팩트 태그 원문을 "받은 데까지만" 카드로 그린다 ([19f9949](https://github.com/openmake/openmake_llm/commit/19f9949bbf86d6bf6e33a7197b50930dd7a58627))
+* **ios:** 태그 원문 나누기가 긴 답에서 느려지지 않게, 속성 길이는 서버 · 웹과 같은 단위로 ([3cd5e69](https://github.com/openmake/openmake_llm/commit/3cd5e69f69ad12a94c4d32ebae0ce3a6e44d99d1))
+
+## [1.173.10](https://github.com/openmake/openmake_llm/compare/v1.173.9...v1.173.10) (2026-12-12)
+
+
+### 🐛 버그 수정
+
+* **api:** 오류로 끊긴 답을 저장할 때 아티팩트 태그 원문을 걷어 낸다 ([5cab1ac](https://github.com/openmake/openmake_llm/commit/5cab1acc4d41782aadebe8fb82c33a1ea248e407))
+* **web:** 다시 연 대화에 남은 아티팩트 태그 원문을 "저장 안 됨" 카드로 그린다 ([1aecbde](https://github.com/openmake/openmake_llm/commit/1aecbdefbed02bd7341588c52d1c6d603dbac74c))
+
+## [1.173.9](https://github.com/openmake/openmake_llm/compare/v1.173.8...v1.173.9) (2026-12-12)
+
+
+### 🐛 버그 수정
+
+* **ios:** 중지·오류·끊김으로 끝난 답의 아티팩트 카드가 스피너로 남지 않게 ([43ee53c](https://github.com/openmake/openmake_llm/commit/43ee53c603fc88399592c351dbcb7523cb2ff015))
+* **web:** 끊겨 저장되지 않은 아티팩트는 서버가 필요한 단추를 감추고 알린다 ([9a87b79](https://github.com/openmake/openmake_llm/commit/9a87b79af879392d179c2f80607f3102afc17e28))
+
+## [1.173.8](https://github.com/openmake/openmake_llm/compare/v1.173.7...v1.173.8) (2026-12-12)
+
+
+### 🐛 버그 수정
+
+* **web:** 중지·오류로 끝난 답의 아티팩트가 "생성 중" 으로 남지 않게 ([553ef2d](https://github.com/openmake/openmake_llm/commit/553ef2d698e934c5f358d3a88647f2ef5d3814ef))
+
+## [1.173.7](https://github.com/openmake/openmake_llm/compare/v1.173.6...v1.173.7) (2026-12-12)
+
+
+### 🐛 버그 수정
+
+* **web:** 관리자 하위 화면 한국어 문구를 해요체로 ([b8e5dbc](https://github.com/openmake/openmake_llm/commit/b8e5dbc26a51291c1a7ad9a9856281ae37310cd6))
+* **web:** 그 밖의 화면 한국어 문구를 해요체로 ([13a3450](https://github.com/openmake/openmake_llm/commit/13a3450ae6202cc8be32a68c3a2a4411565ebcf7))
+* **web:** 설치 · 확장 화면 한국어 문구를 해요체로 ([6030b82](https://github.com/openmake/openmake_llm/commit/6030b82c952ae2cb28181cae46eb85dba20c4160))
+* **web:** 에이전트 작업 · 승인 · 공유 작업 화면 한국어 문구를 해요체로 ([63aaf60](https://github.com/openmake/openmake_llm/commit/63aaf60797e8fcf6dc1dd94952e03f5175860383))
+* **web:** 지식(프로젝트) 화면 한국어 문구를 해요체로 ([f8ec9f7](https://github.com/openmake/openmake_llm/commit/f8ec9f783d0d1ce72a12c96d69592b11b15f2e92))
+
 ## [1.173.6](https://github.com/openmake/openmake_llm/compare/v1.173.5...v1.173.6) (2026-12-12)
 
 

@@ -18,10 +18,15 @@
  *   for await (const delta of stream) parser.feed(delta);
  *   parser.flush();  // 스트림 종료 시 잔여 buffer 처리
  *
+ * 코드 안의 태그는 글이다(2026-12-12): 코드 펜스 · 인라인 코드 안에 예시로 적은 `<artifact …>` 는 아티팩트로 나누지 않고
+ * 받은 글 그대로 onContent 로 낸다(판정은 @openmake/config MarkdownCodeTracker — 웹 raw-artifacts 와 같은 단일 출처).
+ * 줄의 나머지를 봐야 아는 자리(앞에 닫히지 않은 백틱 묶음 · 백틱 펜스 여는 줄)의 태그는 그 줄이 끝날 때까지 기다린다.
+ *
  * @module llm/artifact-parser
  * @see apps/api/src/llm/reasoning-tag-parser.ts (같은 패턴)
  */
 
+import { MarkdownCodeTracker } from '@openmake/config';
 import { verifyArtifact, type ArtifactValidation } from './artifact-verifier';
 
 export interface ArtifactInfo {
@@ -49,14 +54,27 @@ const OPEN_TAG_PATTERN = /<artifact\s+([^>]*)>/i;
 const CLOSE_TAG = '</artifact>';
 // 잘림 검출: '<', '<a', '<ar', ... '<artifact ' 모두 partial — 다음 청크 기다림.
 const OPEN_PREFIX_PATTERN = /<a?r?t?i?f?a?c?t?(\s[^>]*)?$/i;
-const CLOSE_PREFIX_PATTERN = /<\/a?r?t?i?f?a?c?t?$/i;
+// 닫는 태그도 '<' 하나부터 partial — 조각이 '<' 바로 뒤에서 끊기면 '<' 를 본문으로 내보내 닫는 태그를 놓쳤다(2026-12-12).
+const CLOSE_PREFIX_PATTERN = /<(?:\/a?r?t?i?f?a?c?t?)?$/i;
+
+export interface ArtifactStreamParserOptions {
+    /**
+     * flush 때 코드 밖 끝에 남은 끊긴 여는 태그 조각(`<artifact id="…" ki`, `<arti`)을 글로 내지 않는다 — 끊긴 답 저장용
+     * (stripArtifactMarkup). 기본은 종전처럼 남은 글을 모두 onContent 로 낸다(WS 정상 종료).
+     */
+    dropCutOpenTagAtEnd?: boolean;
+}
 
 export class ArtifactStreamParser {
     private buffer = '';
     private state: 'outside' | 'inside' = 'outside';
     private currentId: string | null = null;
+    /** 바깥 글의 코드 영역 — 코드 안의 `<artifact …>` 는 예시 글이다 */
+    private readonly code = new MarkdownCodeTracker();
+    /** flush 중 — 줄 끝을 기다리던 태그를 답 끝을 줄 끝으로 보고 정한다 */
+    private final = false;
 
-    constructor(private readonly cb: ArtifactStreamCallbacks) {}
+    constructor(private readonly cb: ArtifactStreamCallbacks, private readonly options: ArtifactStreamParserOptions = {}) {}
 
     feed(delta: string): void {
         if (!delta) return;
@@ -69,6 +87,8 @@ export class ArtifactStreamParser {
      * 닫는 태그 없이 끝난 artifact 도 강제로 onArtifactEnd 발행 (defensive).
      */
     flush(): void {
+        this.final = true;
+        this.drain();
         if (this.state === 'inside' && this.currentId) {
             if (this.buffer) {
                 this.cb.onArtifactChunk(this.currentId, this.buffer);
@@ -93,35 +113,69 @@ export class ArtifactStreamParser {
         }
     }
 
-    /** outside 상태 — `<artifact ...>` 시작 태그 찾기. 못 찾으면 onContent 로 flush. */
+    /**
+     * outside 상태 — `<artifact ...>` 시작 태그 찾기. 못 찾으면 onContent 로 flush.
+     * 코드 안의 시작 태그는 글로 지나가고 다음 태그를 찾는다. 줄 끝을 봐야 아는 태그면 기다린다(buffer 는 그 `<` 부터).
+     */
     private drainOutside(): boolean {
-        const m = OPEN_TAG_PATTERN.exec(this.buffer);
-        if (!m) {
-            // 시작 태그 partial (잘림) — 다음 청크 기다림.
-            const prefixM = OPEN_PREFIX_PATTERN.exec(this.buffer);
-            if (prefixM && prefixM.index >= 0) {
-                const safeEnd = prefixM.index;
-                if (safeEnd > 0) {
-                    this.cb.onContent(this.buffer.slice(0, safeEnd));
-                    this.buffer = this.buffer.slice(safeEnd);
+        let text = '';
+        const pass = (s: string) => {
+            if (!s) return;
+            this.code.advance(s);
+            text += s;
+        };
+        const emit = () => {
+            if (text) this.cb.onContent(text);
+            text = '';
+        };
+        for (;;) {
+            const m = OPEN_TAG_PATTERN.exec(this.buffer);
+            if (!m) {
+                const prefixM = OPEN_PREFIX_PATTERN.exec(this.buffer);
+                if (this.final) {
+                    // 답 끝 — 남은 글을 낸다. 끊긴 여는 태그 조각은 옵션이면 뺀다(코드 안이면 예시 글이라 둔다).
+                    const tailAt = prefixM ? prefixM.index : this.buffer.length;
+                    pass(this.buffer.slice(0, tailAt));
+                    const tail = this.buffer.slice(tailAt);
+                    const drop = !!tail && !!this.options.dropCutOpenTagAtEnd && isCutOpenTag(tail) && this.code.check(tail, 0, true) !== 'code';
+                    emit();
+                    if (tail && !drop) {
+                        this.code.advance(tail);
+                        this.cb.onContent(tail);
+                    }
+                    this.buffer = '';
+                    return false;
                 }
-                return false; // 더 기다림
+                // 시작 태그 partial (잘림) — 다음 청크 기다림. partial 도 없으면 전체 flush
+                const safeEnd = prefixM ? prefixM.index : this.buffer.length;
+                pass(this.buffer.slice(0, safeEnd));
+                this.buffer = this.buffer.slice(safeEnd);
+                emit();
+                return false;
             }
-            // partial 도 없으면 전체 flush
-            this.cb.onContent(this.buffer);
-            this.buffer = '';
-            return false;
+            pass(this.buffer.slice(0, m.index));
+            this.buffer = this.buffer.slice(m.index);
+            const verdict = this.code.check(this.buffer, 0, this.final);
+            if (verdict === 'wait') {
+                emit();
+                return false; // 줄 끝을 기다림
+            }
+            if (verdict === 'code') {
+                // 코드 안 예시 — `<` 를 글로 넘기고 그 뒤에서 다시 찾는다
+                pass('<');
+                this.buffer = this.buffer.slice(1);
+                continue;
+            }
+            // 시작 태그 발견 — 앞부분 onContent, 태그 자체는 메타 추출 후 inside 전환
+            emit();
+            const info = parseAttrs(m[1] || '');
+            this.cb.onArtifactStart(info);
+            this.code.skipBlock();
+            this.currentId = info.id;
+            this.state = 'inside';
+            this.buffer = this.buffer.slice(m[0].length);
+            return true;
         }
-        // 시작 태그 발견 — 앞부분 onContent, 태그 자체는 메타 추출 후 inside 전환
-        if (m.index > 0) {
-            this.cb.onContent(this.buffer.slice(0, m.index));
-        }
-        const info = parseAttrs(m[1] || '');
-        this.cb.onArtifactStart(info);
-        this.currentId = info.id;
-        this.state = 'inside';
-        this.buffer = this.buffer.slice(m.index + m[0].length);
-        return true;
     }
 
     /** inside 상태 — `</artifact>` 닫는 태그 찾기. 못 찾으면 chunk 로 발행. */
@@ -185,20 +239,89 @@ const ARTIFACT_BLOCK_PATTERN = /<artifact\s+([^>]*)>([\s\S]*?)<\/artifact>/gi;
 // Fallback: ```LANG\n...\n``` (lang 그룹 1, 본문 그룹 2). 길이 임계값 (≥15줄) 은 Anthropic 공식 기준.
 const FENCE_FALLBACK_PATTERN = /```([a-zA-Z0-9_+\-#.]+)?\n([\s\S]*?)\n```/g;
 const FENCE_MIN_LINES = 15;
+/** 펜스 본문 전체가 아티팩트 블록 하나 — 모델이 진짜 아티팩트를 펜스로 감싸 낸 꼴 */
+const WRAPPED_BLOCK_PATTERN = /^<artifact\s+([^>]*)>([\s\S]*)<\/artifact>$/i;
+
+/**
+ * 다 받은 글에서 코드 밖의 닫힌 `<artifact>` 블록을 onBlock 이 돌려준 글로 바꾼다.
+ * - 코드 안(코드 펜스 · 인라인 코드)의 태그는 예시 글이라 그대로 둔다 — 스트리밍 파서와 같은 판정(MarkdownCodeTracker).
+ * - 닫는 태그는 종전 정규식처럼 대소문자를 가리지 않고, 닫히지 않은 블록은 원문 그대로 둔다(종전).
+ * - 닫히지 않은 펜스(답 끝까지 열린 펜스) 안의 태그는 종전대로 꺼낸다 — 펜스를 닫지 않은 채 낸 답(출력 한도 · 모델 실수)과
+ *   그 뒤에 서버가 결정적으로 붙인 아티팩트(보고서 등)를 잃지 않는 쪽. 생성 중 화면엔 글로 흘렀다가 done 의 cleanedContent ·
+ *   재전송(replayFallbackArtifacts)으로 카드가 된다(긴 펜스 fallback 과 같은 길).
+ */
+function replaceArtifactBlocksOutsideCode(raw: string, onBlock: (attrs: string, body: string) => string): string {
+    const open = /<artifact\s+([^>]*)>/gi;
+    const close = /<\/artifact>/gi;
+    const code = new MarkdownCodeTracker();
+    let out = '';
+    let textStart = 0;
+    let scanned = 0;
+    let m: RegExpExecArray | null;
+    while ((m = open.exec(raw)) !== null) {
+        const at = m.index;
+        code.advance(raw, scanned, at);
+        scanned = at;
+        if (code.check(raw, at, true) === 'code') {
+            open.lastIndex = at + 1;
+            continue;
+        }
+        close.lastIndex = at + m[0].length;
+        const c = close.exec(raw);
+        // 닫히지 않은 블록 — 원문 그대로(뒤에 닫는 태그가 없으니 더 꺼낼 블록도 없다)
+        if (!c) return out + raw.slice(textStart);
+        const end = c.index + c[0].length;
+        out += raw.slice(textStart, at) + onBlock(m[1] ?? '', raw.slice(at + m[0].length, c.index));
+        code.skipBlock(end - at);
+        scanned = end;
+        textStart = end;
+        open.lastIndex = end;
+    }
+    code.advance(raw, scanned, raw.length);
+    code.finish();
+    const fenceAt = code.openFenceStart;
+    if (fenceAt !== null && fenceAt >= textStart) {
+        const tail = raw.slice(fenceAt).replace(ARTIFACT_BLOCK_PATTERN, (_whole, attrs: string, body: string) => onBlock(attrs, body));
+        return out + raw.slice(textStart, fenceAt) + tail;
+    }
+    return out + raw.slice(textStart);
+}
+
+/** 펜스 본문이 아티팩트 블록 하나뿐이면 그 아티팩트 — 블록이 둘 이상이거나 다른 글이 섞였으면 null */
+function wrappedArtifactBlock(body: string): ExtractedArtifact | null {
+    const m = WRAPPED_BLOCK_PATTERN.exec(body.trim());
+    if (!m || /<\/artifact>|<artifact\s/i.test(m[2])) return null;
+    return { ...parseAttrs(m[1]), content: m[2].trim() };
+}
 
 export function extractAndStripArtifacts(raw: string): {
+    cleanedContent: string;
+    artifacts: ExtractedArtifact[];
+} {
+    return extractArtifacts(raw, attachValidation);
+}
+
+/**
+ * 저장 후처리(extractAndStripArtifacts)가 꺼낼 아티팩트의 메타 — 검증은 돌리지 않는다. 코드 안 예시는 빠지고,
+ * 닫히지 않은 펜스 · 감싼 긴 펜스의 아티팩트는 들어간다(저장본과 같은 판정). "모델이 이미 이런 아티팩트를 냈는가" 를 볼 때 쓴다.
+ */
+export function extractedArtifactInfos(raw: string): ArtifactInfo[] {
+    return extractArtifacts(raw, (a) => a).artifacts.map(({ id, kind, title, lang }) => ({ id, kind, title, lang }));
+}
+
+function extractArtifacts(raw: string, finish: (a: ExtractedArtifact) => ExtractedArtifact): {
     cleanedContent: string;
     artifacts: ExtractedArtifact[];
 } {
     if (!raw) return { cleanedContent: raw, artifacts: [] };
     const artifacts: ExtractedArtifact[] = [];
 
-    // 1) 명시적 <artifact> 태그 추출 (LLM 이 instruction follow 한 경우).
+    // 1) 명시적 <artifact> 태그 추출 (LLM 이 instruction follow 한 경우). 코드 안 예시는 글 그대로(2026-12-12).
     let cleaned = raw;
     if (raw.indexOf('<artifact') !== -1) {
-        cleaned = cleaned.replace(ARTIFACT_BLOCK_PATTERN, (_match, attrs: string, body: string) => {
+        cleaned = replaceArtifactBlocksOutsideCode(raw, (attrs, body) => {
             const info = parseAttrs(attrs);
-            artifacts.push(attachValidation({ ...info, content: body.trim() }));
+            artifacts.push(finish({ ...info, content: body.trim() }));
             return `[[artifact:${info.id}]]`;
         });
     }
@@ -206,15 +329,22 @@ export function extractAndStripArtifacts(raw: string): {
     // 2) Fallback: instruction follow 실패 시 — 긴 code fence (≥15줄) 도 artifact 로 자동 변환.
     //    Qwen 35B 등이 시스템 프롬프트의 XML 태그 가이드를 무시하고 raw fence 만 출력하는 경우 대응.
     //    auto- 접두사 id 로 명시적 artifact 와 구분.
+    //    펜스가 아티팩트 블록 하나만 감쌌으면(진짜 아티팩트를 펜스에 넣어 낸 꼴) code 대신 그 아티팩트로 꺼낸다 — id·종류·제목을
+    //    지켜 같은 id 의 버전이 이어진다. 15줄 미만 펜스는 종전처럼 글로 남는다(코드 블록에 적어 달라는 짧은 예시 포함).
     let fenceIdx = 0;
     cleaned = cleaned.replace(FENCE_FALLBACK_PATTERN, (match, lang: string | undefined, body: string) => {
         const lineCount = body.split('\n').length;
         if (lineCount < FENCE_MIN_LINES) return match; // 짧은 fence 는 inline 유지
+        const wrapped = wrappedArtifactBlock(body);
+        if (wrapped) {
+            artifacts.push(finish(wrapped));
+            return `[[artifact:${wrapped.id}]]`;
+        }
         fenceIdx += 1;
         const langNorm = (lang || '').toLowerCase().slice(0, 40) || null;
         const id = `auto-${slug(langNorm || 'code')}-${Date.now().toString(36)}-${fenceIdx}`;
         const title = titleFor(langNorm, body);
-        artifacts.push(attachValidation({
+        artifacts.push(finish({
             id,
             kind: 'code',
             title,
@@ -225,6 +355,58 @@ export function extractAndStripArtifacts(raw: string): {
     });
 
     return { cleanedContent: cleaned, artifacts };
+}
+
+/**
+ * done 없이 끊긴 답의 본문에서 아티팩트 마크업을 걷어 내 바깥 글만 남긴다(저장하지 않는 쪽).
+ *
+ * 스트리밍 파서(ArtifactStreamParser)를 그대로 돌려 바깥 글(token 으로 나가는 글)만 모은다.
+ * - 닫힌 블록도, 닫히지 않은 블록(끊긴 데까지의 본문)도 뺀다. 끊긴 답의 아티팩트는 저장하지 않으므로
+ *   placeholder(`[[artifact:id]]`)도 남기지 않는다 — 저장본 없는 표기는 웹에서 빈 카드가 되고 다음 턴 모델이 흉내 낸다.
+ * - 바깥 글은 받은 그대로 둔다 — 파서가 다음 조각을 기다리며 붙들던 끝 글(`a < b` 같은)도 flush 로 내보낸다.
+ *   다만 끝에 남은 것이 여는 태그가 다 오기 전에 끊긴 조각(`<artifact id="…" ki`, `<arti`)이면 글이 아니라 뺀다(코드 안이면 예시 글이라 둔다).
+ * - 코드 펜스 · 인라인 코드 안의 태그 예시는 스트리밍 화면처럼 글로 남는다.
+ * 정상 종료의 extractAndStripArtifacts(닫힌 블록 → placeholder + 저장)와 같은 문법이다.
+ */
+export function stripArtifactMarkup(raw: string): { content: string; artifactIds: string[] } {
+    if (!raw) return { content: raw, artifactIds: [] };
+    let content = '';
+    const artifactIds: string[] = [];
+    const parser = new ArtifactStreamParser({
+        onContent: (delta) => { content += delta; },
+        onArtifactStart: (info) => { artifactIds.push(info.id); },
+        onArtifactChunk: () => { /* 본문은 저장하지 않는다 */ },
+        onArtifactEnd: () => { /* 닫힘 여부와 무관하게 뺀다 */ },
+    }, { dropCutOpenTagAtEnd: true });
+    parser.feed(raw);
+    parser.flush();
+    return { content, artifactIds };
+}
+
+/**
+ * 화면(스트리밍 파서)이 아티팩트로 연 태그의 메타 — 닫힘과 무관하고 코드 안 예시는 빠진다.
+ * extractedArtifactInfos 와 함께 "모델이 이미 이런 아티팩트를 냈는가" 를 볼 때 쓴다(답이 잘려 닫히지 않은 아티팩트도 낸 것으로 친다).
+ */
+export function openedArtifactInfos(raw: string): ArtifactInfo[] {
+    const infos: ArtifactInfo[] = [];
+    if (!raw) return infos;
+    const parser = new ArtifactStreamParser({
+        onContent: () => { /* 글은 보지 않는다 */ },
+        onArtifactStart: (info) => { infos.push(info); },
+        onArtifactChunk: () => { /* 본문은 보지 않는다 */ },
+        onArtifactEnd: () => { /* 닫힘과 무관 */ },
+    });
+    parser.feed(raw);
+    parser.flush();
+    return infos;
+}
+
+/** 끝 조각이 끊긴 여는 태그인지 — `<artifact` 의 앞부분(2자 이상)이거나 `<artifact` + 공백으로 시작한다 */
+function isCutOpenTag(tail: string): boolean {
+    const OPEN_WORD = '<artifact';
+    const lower = tail.toLowerCase();
+    if (lower.length >= 2 && lower.length <= OPEN_WORD.length) return OPEN_WORD.startsWith(lower);
+    return lower.startsWith(OPEN_WORD) && lower.charAt(OPEN_WORD.length).trim() === '';
 }
 
 // [[artifact:id]] / [[artifact:id:vN]] placeholder 스캔 — 시스템이 삽입하는 표기와 동일 grammar.

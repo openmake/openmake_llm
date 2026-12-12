@@ -249,6 +249,69 @@ final class ChatStreamStateTests: XCTestCase {
         XCTAssertTrue(state.artifacts.first?.isComplete ?? false)
         XCTAssertEqual(state.statusText, "답변을 정리하고 있어요")
     }
+
+    // 받던 중에 답이 끝나면(중지 · 오류 · 이어받을 것 없음) 받은 데까지로 멈춘다 — 카드가 스피너인 채 눌리지 않던 결함(2026-12-12)
+    private func startedArtifact() -> ChatStreamState {
+        var state = ChatStreamState()
+        state.begin()
+        state.apply(event(#"{"type":"artifact_start","artifact":{"id":"a1","kind":"html","lang":"html","title":"보고서"}}"#))
+        state.apply(event(#"{"type":"artifact_chunk","id":"a1","delta":"<h1>보고서</h1>"}"#))
+        return state
+    }
+
+    func testTerminalEventsWithoutDoneCutOpenArtifactToReceivedContent() {
+        for terminal in [#"{"type":"aborted"}"#, #"{"type":"error","message":"실패"}"#, #"{"type":"resume_none"}"#] {
+            var state = startedArtifact()
+            state.apply(event(terminal))
+            let artifact = state.artifacts.first
+            XCTAssertTrue(state.isDone, terminal)
+            XCTAssertTrue(artifact?.isComplete ?? false, "카드가 열린다: \(terminal)")
+            XCTAssertTrue(artifact?.isPartial ?? false, "받은 데까지만: \(terminal)")
+            XCTAssertEqual(artifact?.content, "<h1>보고서</h1>", terminal)
+        }
+    }
+
+    func testArtifactFinishedBeforeAbortIsNotPartial() {
+        var state = startedArtifact()
+        state.apply(event(#"{"type":"artifact_end","id":"a1"}"#))
+        state.apply(event(#"{"type":"aborted"}"#))
+        XCTAssertTrue(state.artifacts.first?.isComplete ?? false)
+        XCTAssertFalse(state.artifacts.first?.isPartial ?? true, "끝까지 받은 것은 그대로")
+    }
+
+    func testDoneFinishesArtifactWithoutEnd() {
+        var state = startedArtifact()
+        state.apply(event(#"{"type":"done","messageId":"m1"}"#))
+        XCTAssertTrue(state.artifacts.first?.isComplete ?? false)
+        XCTAssertFalse(state.artifacts.first?.isPartial ?? true, "done 은 끊긴 것이 아니다")
+    }
+
+    func testConnectionLostCutsAndStreamResumeRestoresUntilReplayedEnd() {
+        var state = startedArtifact()
+        state.connectionLost()
+        XCTAssertTrue(state.artifacts.first?.isComplete ?? false, "끊긴 동안 카드가 열린다")
+        XCTAssertTrue(state.artifacts.first?.isPartial ?? false)
+        state.connectionLost()
+        XCTAssertTrue(state.artifacts.first?.isPartial ?? false, "여러 번 불러도 같다")
+
+        state.apply(event(#"{"type":"stream_resume","content":"","finished":false,"lastSeq":2}"#))
+        XCTAssertFalse(state.artifacts.first?.isComplete ?? true, "이어받으면 다시 받는 중")
+        XCTAssertFalse(state.artifacts.first?.isPartial ?? true)
+        state.apply(event(#"{"type":"artifact_chunk","id":"a1","delta":"<p>끝</p>"}"#))
+        state.apply(event(#"{"type":"artifact_end","id":"a1"}"#))
+        XCTAssertTrue(state.artifacts.first?.isComplete ?? false)
+        XCTAssertFalse(state.artifacts.first?.isPartial ?? true)
+        XCTAssertEqual(state.artifacts.first?.content, "<h1>보고서</h1><p>끝</p>")
+    }
+
+    func testStreamResumeLeavesFinishedArtifactsFinished() {
+        var state = startedArtifact()
+        state.apply(event(#"{"type":"artifact_end","id":"a1"}"#))
+        state.connectionLost()
+        state.apply(event(#"{"type":"stream_resume","content":"","finished":false,"lastSeq":3}"#))
+        XCTAssertTrue(state.artifacts.first?.isComplete ?? false, "끊기기 전에 끝난 것은 끝난 그대로")
+        XCTAssertFalse(state.artifacts.first?.isPartial ?? true)
+    }
 }
 
 final class ChatSourcesTests: XCTestCase {

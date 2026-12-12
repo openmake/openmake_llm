@@ -18,6 +18,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import {
   Check,
   ChevronDown,
+  CloudOff,
   Code2,
   Copy,
   Download,
@@ -31,17 +32,19 @@ import {
   MessageSquare,
   Minimize2,
   Share2,
+  Square,
   Table2,
   WrapText,
   X,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useAppStore } from "@/lib/store";
+import { isArtifactInterrupted, useAppStore } from "@/lib/store";
+import { requestGenerationStop } from "@/lib/generation-stop";
 import { isoOf, useDateFormat } from "@/lib/date-format";
 import type { Artifact } from "@/lib/store";
 import { ApiClient, ApiError } from "@/lib/api-client";
 import type { ApiSuccess } from "@openmake/shared-types";
-import { previewKindFor } from "@/lib/artifact-render";
+import { isPreviewBlank, previewKindFor } from "@/lib/artifact-render";
 import { appendAnonSessionId } from "@/lib/anon-session";
 import { artifactFileName, downloadArtifact } from "@/lib/artifact-download";
 import { useFocusTrap } from "@/components/ui/primitives";
@@ -140,6 +143,8 @@ export function ArtifactPanel() {
   const t = useTranslations("artifacts");
   // 줄바꿈 토글 이름은 답 본문 코드 블록과 같은 글자를 쓴다
   const tCode = useTranslations("chat.citation.codeBlock");
+  // 시트 머리 "중단"은 입력창 중단 단추와 같은 이름
+  const tComposer = useTranslations("composer");
   const date = useDateFormat();
   const artifacts = useAppStore((s) => s.artifacts);
   const activeArtifactId = useAppStore((s) => s.activeArtifactId);
@@ -153,6 +158,8 @@ export function ArtifactPanel() {
   const titleId = useId();
   const tabIdBase = useId();
   const [tab, setTab] = useState<ArtifactView>("preview");
+  // 사용자가 탭을 직접 고른 아티팩트 id — 그 아티팩트에서는 빈 미리보기라도 고른 탭을 바꾸지 않는다
+  const [tabPickedFor, setTabPickedFor] = useState<string | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const [copied, setCopied] = useState(false);
   // 코드 탭 긴 줄 꺾기 — 기본 끔(답 본문 코드 블록의 줄바꿈 토글과 같다)
@@ -173,12 +180,17 @@ export function ArtifactPanel() {
 
   const isWide = useSyncExternalStore(subscribeWide, readWide, () => true);
   const active = artifacts.find((a) => a.id === activeArtifactId) ?? artifacts[artifacts.length - 1];
+  // 서버에 그 본문이 있는지 — 생성 중이거나 아직 저장되지 않았으면(done 없이 끝난 답 · 아직 흐르는 답) 서버가 필요한 동작
+  // (내보내기 변환 · 공유 · 댓글 · 버전)을 감춘다. 미리보기 · 코드 · 복사 · 원본 내려받기는 받은 본문으로 된다.
+  const serverBacked = !!active && !active.streaming && !active.unsaved;
+  // 끊겨 저장되지 않은 것 — 단추가 왜 없는지 한 줄로 알린다(지금 흐르는 답의 것은 아직 받는 중이라 알리지 않는다)
+  const interrupted = useAppStore((s) => isArtifactInterrupted(s, s.artifacts.find((a) => a.id === s.activeArtifactId) ?? s.artifacts[s.artifacts.length - 1]));
   const visible = open && !!active;
   const closePanel = useCallback(() => setArtifactPanelOpen(false), [setArtifactPanelOpen]);
   // 좁은 화면의 전체 덮개 — 초점을 가두고 Esc 로 닫는다. 넓은 화면의 분할·전체 화면은 채팅과 나란한 영역이라 가두지 않는다.
   const asideRef = useFocusTrap<HTMLElement>(visible && !isWide, closePanel);
 
-  const canComment = !!currentSessionId && !!active && !active.taskId && !active.streaming;
+  const canComment = !!currentSessionId && !!active && !active.taskId && serverBacked;
   const railExtra = commentsOpen && canComment ? RAIL_EXTRA_W : 0;
 
   // ── 패널 가로 리사이즈 (데스크톱) ──
@@ -288,7 +300,7 @@ export function ArtifactPanel() {
 
   const artifactId = active?.id;
   // Agent Task 산출물은 세션 artifacts 테이블에 없으므로 버전 조회를 생략한다.
-  const canLoadVersions = open && !!active && !active.streaming && !active.taskId;
+  const canLoadVersions = open && !!active && serverBacked && !active.taskId;
   useEffect(() => {
     setOverride(null);
     setVersions([]);
@@ -375,8 +387,8 @@ export function ArtifactPanel() {
     }
   };
 
-  // 표시 대상 — 버전 override 가 있으면 그 버전, 없으면 최신(store).
-  const shown = override?.artifact ?? active;
+  // 표시 대상 — 버전 override 가 있으면 그 버전, 없으면 최신(store). 저장되지 않은 본문은 받은 그대로만 보인다.
+  const shown = active?.unsaved ? active : override?.artifact ?? active;
   const shownContent = shown?.content ?? "";
   const diffBase = diff?.status === "ready" ? diff.content : null;
   const diffResult = useMemo(() => (diffBase === null ? null : diffLines(diffBase, shownContent)), [diffBase, shownContent]);
@@ -387,11 +399,21 @@ export function ArtifactPanel() {
   const shownVersion = override?.version ?? latestVersion;
   const shownIndex = versions.findIndex((v) => v.version === shownVersion);
   const prevVersion = shownIndex > 0 ? versions[shownIndex - 1].version : null;
-  const canShare = !!currentSessionId && !active.streaming;
+  const canShare = !!currentSessionId && serverBacked;
   const visibleCommentCount = commentCount?.id === active.id ? commentCount.count : null;
 
   const tabs = tabsFor(shown.kind, shown.lang);
-  const effectiveTab: ArtifactView = active.streaming ? "code" : tabs.includes(tab) ? tab : tabs[0];
+  // 본문이 오기 전에 끊긴 아티팩트처럼 미리보기에 그릴 것이 없으면 코드 탭을 먼저 연다(사용자가 탭을 고른 뒤에는 그대로)
+  const previewBlank = !active.streaming && tabs.includes("preview") && isPreviewBlank(shown.kind, shown.lang, shown.content);
+  const effectiveTab: ArtifactView = active.streaming
+    ? "code"
+    : previewBlank && tabPickedFor !== active.id
+      ? "code"
+      : tabs.includes(tab) ? tab : tabs[0];
+  const pickTab = (next: ArtifactView) => {
+    setTab(next);
+    setTabPickedFor(active.id);
+  };
   const previewKind = previewKindFor(shown.kind, shown.lang);
   const fileName = artifactFileName({ title: shown.title, kind: shown.kind, lang: shown.lang });
   const fileExt = fileName.slice(fileName.lastIndexOf(".") + 1);
@@ -418,7 +440,7 @@ export function ArtifactPanel() {
   // 서버 변환 export — 영속 세션(채팅) 또는 task 산출물일 때 kind 별 포맷(html: pdf/docx/xlsx — docx·xlsx 는 보고서만, csv: xlsx).
   const exportFormats = EXPORT_FORMATS_BY_KIND[shown.kind] ?? [];
   const reportOnly = REPORT_ONLY_FORMATS[shown.kind] ?? [];
-  const canExport = (!!currentSessionId || !!active.taskId) && !active.streaming && exportFormats.length > 0;
+  const canExport = (!!currentSessionId || !!active.taskId) && serverBacked && exportFormats.length > 0;
   const runExport = async (target: ExportFormat) => {
     if ((!currentSessionId && !active.taskId) || exportBusy) return;
     setExportBusy(target);
@@ -519,7 +541,7 @@ export function ArtifactPanel() {
     if (!(e.key in keyMove) || enabled.length === 0) return;
     e.preventDefault();
     const next = enabled[(keyMove[e.key] + enabled.length) % enabled.length];
-    setTab(next);
+    pickTab(next);
     document.getElementById(`${tabIdBase}-${next}`)?.focus();
   };
 
@@ -580,7 +602,7 @@ export function ArtifactPanel() {
             <span aria-hidden className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
             {t("generating")}
           </span>
-        ) : versions.length > 1 && shownVersion != null ? (
+        ) : active.unsaved ? null : versions.length > 1 && shownVersion != null ? (
           <ArtifactMenu
             testId="artifact-version-menu"
             value={String(shownVersion)}
@@ -610,6 +632,21 @@ export function ArtifactPanel() {
           </span>
         ) : null}
         <div className="ml-auto flex shrink-0 items-center gap-0.5">
+          {/*
+            좁은 화면 시트는 화면을 덮어 입력창의 "중단"을 가린다 — 답을 만드는 동안 시트 머리에 같은 동작 · 같은 이름의 단추(44)를 둔다.
+            시트를 저절로 여는 동작은 그대로다. 넓은 화면(분할 패널)은 입력창이 보이므로 그리지 않는다.
+          */}
+          {!isWide && isGenerating && (
+            <button
+              type="button"
+              onClick={requestGenerationStop}
+              aria-label={tComposer("stop")}
+              data-testid="artifact-sheet-stop"
+              className="mr-1 grid h-11 w-11 shrink-0 place-items-center rounded-full bg-fg text-surface transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent lg:hidden"
+            >
+              <Square aria-hidden className="h-3.5 w-3.5 fill-current" />
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setFullscreen((v) => !v)}
@@ -667,7 +704,7 @@ export function ArtifactPanel() {
                 aria-controls={`${tabIdBase}-panel`}
                 tabIndex={selected ? 0 : -1}
                 disabled={!!active.streaming && value !== "code"}
-                onClick={() => setTab(value)}
+                onClick={() => pickTab(value)}
                 className={cn(
                   "inline-flex h-[26px] items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-[13px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent disabled:opacity-50 pointer-coarse:min-h-11",
                   selected
@@ -713,6 +750,13 @@ export function ArtifactPanel() {
           )}
         </div>
       </div>
+
+      {interrupted && (
+        <p data-testid="artifact-unsaved-notice" className="mx-2.5 mb-2 flex items-center gap-1.5 px-1 text-xs text-muted">
+          <CloudOff aria-hidden className="h-3.5 w-3.5 shrink-0" />
+          <span>{t("panel.unsavedNotice")}</span>
+        </p>
+      )}
 
       {exportError && (
         <div className="mx-2.5 mb-2 rounded-md bg-danger-soft px-3 py-1.5 text-xs text-danger" role="alert">
@@ -775,7 +819,7 @@ export function ArtifactPanel() {
               {showDiff ? (
                 diffResult ? <LineDiffView diff={diffResult} /> : null
               ) : (
-                <ArtifactBody artifact={shown} view={effectiveTab} sessionId={currentSessionId} version={shownVersion} wrap={wrap} />
+                <ArtifactBody artifact={shown} view={effectiveTab} sessionId={active.unsaved ? null : currentSessionId} version={shownVersion} wrap={wrap} />
               )}
             </div>
           </div>

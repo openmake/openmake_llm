@@ -101,17 +101,21 @@ export function PageBody({
  * - 틀 밖: 종전 화면 폭 머리 띠(아래 선).
  * `badge` 는 제목 바로 옆(시안 관리자 "관리자 전용"). 제목(h1) 밖에 둬 제목의 접근 이름은 그대로다.
  * `description` 은 글이면 문단, 요소면(상태 배지 줄 등) 같은 글자 모양의 블록으로 그린다.
+ * `actionsClassName` 은 틀 안 동작 칸에 더하는 클래스 — 예: `max-sm:ml-0` 은 좁은 폭에서 동작이 다음 줄로 내려갔을 때
+ *   왼쪽부터 놓는다(제목 칸이 남는 폭을 채우므로 제목 옆에 남을 때는 그대로 오른쪽 끝이다).
  */
 export function PageHeader({
   title,
   description,
   actions,
   badge,
+  actionsClassName,
 }: {
   title: string;
   description?: React.ReactNode;
   actions?: React.ReactNode;
   badge?: React.ReactNode;
+  actionsClassName?: string;
 }) {
   const framed = useInPageFrame();
   const hasDescription = description !== undefined && description !== null && description !== "";
@@ -128,7 +132,7 @@ export function PageHeader({
             ? <p className={descriptionClass}>{description}</p>
             : <div className={descriptionClass}>{description}</div>)}
         </div>
-        {actions && <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div>}
+        {actions && <div data-page-actions="" className={cn("ml-auto flex flex-wrap items-center gap-2", actionsClassName)}>{actions}</div>}
       </div>
     );
   }

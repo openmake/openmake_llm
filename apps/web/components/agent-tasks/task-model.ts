@@ -151,6 +151,31 @@ export function formatSeconds(t: TFn, sec: number | null): string {
   return m > 0 ? t("elapsedMinSec", { m, s: String(r).padStart(2, "0") }) : t("elapsedSec", { s: r });
 }
 
+/** 산출물 파일 종류 — 행 아이콘을 고른다(시안 .x-perm 의 fileText · table) */
+export type OutputFileKind = "table" | "code" | "image" | "text";
+
+const OUTPUT_TABLE_EXT = new Set(["csv", "tsv", "xlsx", "xls", "ods"]);
+const OUTPUT_IMAGE_EXT = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "ico", "avif"]);
+const OUTPUT_CODE_EXT = new Set([
+  "js", "jsx", "ts", "tsx", "mjs", "cjs", "py", "rb", "go", "rs", "java", "kt", "swift", "c", "h", "cpp", "hpp", "cs",
+  "php", "sh", "bash", "zsh", "sql", "json", "yaml", "yml", "toml", "xml", "html", "css", "scss",
+]);
+
+/**
+ * 산출물 경로를 행 표시로 나눈다 — 이름(시안처럼 파일 이름만 본문 글자로) · 폴더(오른쪽 옅은 글자, 없으면 "") · 종류(아이콘).
+ * 전체 경로는 화면에서 사라지지 않는다 — 폴더 + 이름이 그대로 보이고, 행 title 에도 싣는다.
+ */
+export function outputFileParts(path: string): { name: string; dir: string; kind: OutputFileKind } {
+  const clean = path.replace(/\\/g, "/").replace(/\/+$/, "");
+  const cut = clean.lastIndexOf("/");
+  const name = cut >= 0 ? clean.slice(cut + 1) : clean;
+  const dir = cut > 0 ? clean.slice(0, cut + 1) : "";
+  const dot = name.lastIndexOf(".");
+  const ext = dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
+  const kind: OutputFileKind = OUTPUT_TABLE_EXT.has(ext) ? "table" : OUTPUT_IMAGE_EXT.has(ext) ? "image" : OUTPUT_CODE_EXT.has(ext) ? "code" : "text";
+  return { name: name || clean, dir, kind };
+}
+
 /**
  * 목록용 시작 시각 — "오늘 14:14" · "12월 2일 14:14"(다른 해는 연도까지), 전체 시각은 title 로 노출한다.
  * 형식은 lib/date-format 한 곳(시안 v2 형식).

@@ -37,6 +37,7 @@ import {
 import { parseShareViewerPubId } from '../services/agent-task/share-artifact-viewer';
 import { getAuditService } from '../services/AuditService';
 import { isAdminRole } from '../data/user-manager';
+import { artifactConvertedFileName } from '@openmake/config';
 
 const router = Router();
 
@@ -69,8 +70,8 @@ router.get('/artifacts/publications/:pubId/bundle', requireAuth, asyncHandler(as
         res.status(404).json({ error: 'BUNDLE_NOT_FOUND', detail: '뷰어 파일이 없습니다 — 다시 게시한 뒤 시도하세요' });
         return;
     }
-    const safeBase = (pub.title || pub.artifact_id).replace(/[\\/:*?"<>|\n\r]+/g, '_').slice(0, 80) || 'artifact';
-    res.json(success({ filename: `${safeBase}.html`, html }));
+    // 제목 끝의 알려진 확장자는 떼고 .html(`report.txt` → `report.html`) — 변환 내보내기와 같은 규칙
+    res.json(success({ filename: artifactConvertedFileName(pub.title, 'html', pub.artifact_id), html }));
 }));
 
 /**

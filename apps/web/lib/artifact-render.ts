@@ -57,6 +57,26 @@ export function previewKindFor(kind: string, lang: string | null | undefined): s
   return null;
 }
 
+/**
+ * 미리보기에 그릴 것이 없는가 — 본문이 오기 전에 끊긴 아티팩트(doctype · head · 닫히지 않은 style 까지만 받음)는
+ * 미리보기가 하얀 상자뿐이라, 패널이 코드 탭을 먼저 고르는 데 쓴다.
+ * 보수적으로 본다: HTML 은 script 가 있으면(스크립트가 그릴 수 있다) 그릴 것이 있다고 보고,
+ * doctype · html/head/body/meta/link/base 태그 · title · style · 주석 · 끝의 덜 온 태그를 걷어 낸 뒤 태그나 글자가 하나라도 남으면 그릴 것이 있다.
+ * 그 밖의 종류는 본문이 비었을 때만 빈 것으로 본다.
+ */
+export function isPreviewBlank(kind: string, lang: string | null | undefined, content: string): boolean {
+  if (previewKindFor(kind, lang) !== "html") return content.trim() === "";
+  if (/<script\b/i.test(content)) return false;
+  const rest = content
+    .replace(/<!--[\s\S]*?(?:-->|$)/g, "")
+    .replace(/<style\b[\s\S]*?(?:<\/style\s*>|$)/gi, "")
+    .replace(/<title\b[\s\S]*?(?:<\/title\s*>|$)/gi, "")
+    .replace(/<!doctype\b[^>]*>?/gi, "")
+    .replace(/<\/?(?:html|head|body|meta|link|base)\b[^>]*>?/gi, "")
+    .replace(/<[^>]*$/, "");
+  return rest.trim() === "";
+}
+
 /** HTML 텍스트 노드 이스케이프 (mermaid 소스 등 텍스트를 안전하게 삽입). */
 function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
