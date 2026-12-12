@@ -26,7 +26,7 @@ import {
   conversationsQueryKey,
   fetchRecentConversations,
 } from "@/lib/conversations-query";
-import { shortcutAria, shortcutLabel, useHydrated, useIsMac } from "@/lib/keyboard-shortcuts";
+import { shortcutAria, shortcutKeys, shortcutLabel, useHydrated, useIsMac, type ShortcutId } from "@/lib/keyboard-shortcuts";
 import { notify } from "@/lib/toast";
 import { Mark } from "./brand/mark";
 import { ThemeToggle } from "./theme-toggle";
@@ -36,7 +36,7 @@ import { ConversationRow, conversationId, type SidebarConversation } from "./sid
 import { FolderSection, foldersQueryKey } from "./sidebar/folder-section";
 import { UsageSummary } from "./sidebar/usage-summary";
 import { RailCount, RailItem } from "./sidebar/rail-item";
-import { FOCUS_RING, groupHeaderClass, rowClass, rowIconClass, type SidebarSize } from "./sidebar/styles";
+import { FOCUS_RING, KEYCAP, groupHeaderClass, rowClass, rowIconClass, type SidebarSize } from "./sidebar/styles";
 import { confirmDialog } from "@/lib/confirm-dialog";
 
 /**
@@ -412,7 +412,7 @@ export function Sidebar({
             <Link href="/" onClick={() => clearChat()} className={rowClass(size, { strong: true })}>
               <SquarePen className={cn(rowIconClass(size), "text-fg")} aria-hidden />
               <span className="min-w-0 flex-1 truncate">{t("newChat")}</span>
-              {size === "desktop" && <ShortcutHint>{newChatShortcut}</ShortcutHint>}
+              {size === "desktop" && <ShortcutHint id="newChat" mac={mac} />}
             </Link>
             <button
               type="button"
@@ -423,7 +423,7 @@ export function Sidebar({
             >
               <Search className={rowIconClass(size)} aria-hidden />
               <span className="min-w-0 flex-1 truncate">{tRail("search")}</span>
-              {size === "desktop" && <ShortcutHint>{paletteShortcut}</ShortcutHint>}
+              {size === "desktop" && <ShortcutHint id="commandPalette" mac={mac} />}
             </button>
           </div>
 
@@ -510,15 +510,15 @@ export function Sidebar({
 }
 
 /**
- * 행 오른쪽의 단축키 표기(⌘K 등) — 시안 `.x-row .r kbd`. 단축키는 단추의 aria-keyshortcuts 가 알리므로 읽지 않고,
- * 글자는 ::after 로 그려 행의 글자(textContent)가 이름 그대로 남게 한다.
+ * 행 오른쪽의 단축키 — 시안 `.x-row .r kbd`: 글쇠마다 키캡 하나(⌘ ⇧ O). 단축키는 단추의 aria-keyshortcuts 가 알리므로 읽지 않고,
+ * 글자는 ::after 로 그려 행의 글자(textContent)가 이름 그대로 남게 한다. `data-shortcut` 은 이어 붙인 표기("⌘⇧O")다.
  */
-function ShortcutHint({ children }: { children: string }) {
+function ShortcutHint({ id, mac }: { id: ShortcutId; mac: boolean }) {
   return (
-    <span
-      aria-hidden
-      data-shortcut={children}
-      className="ml-auto shrink-0 font-sans text-[11px] font-medium tracking-wide text-muted after:content-[attr(data-shortcut)]"
-    />
+    <span aria-hidden data-shortcut={shortcutLabel(id, mac)} className="ml-auto flex shrink-0 items-center gap-1.5">
+      {shortcutKeys(id, mac).map((key) => (
+        <kbd key={key} data-key={key} className={cn(KEYCAP, "after:content-[attr(data-key)]")} />
+      ))}
+    </span>
   );
 }

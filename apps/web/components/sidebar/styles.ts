@@ -50,6 +50,10 @@ export function groupHeaderClass(size: SidebarSize): string {
   );
 }
 
+/** 단축키 키캡 한 글쇠 — 시안 `.x-app kbd`(11px · 500 · 테두리 1px, 아래 2px · 모서리 6 · 2/5 여백 · surface 바탕) */
+export const KEYCAP =
+  "inline-block min-w-[18px] rounded-sm border border-b-2 border-border bg-surface px-[5px] py-0.5 text-center font-sans text-[11px] font-medium leading-none text-muted";
+
 /** 행 아이콘 — 글자보다 한 단계 옅게(muted) */
 export function rowIconClass(size: SidebarSize): string {
   return cn("shrink-0 text-muted", size === "drawer" ? "h-[18px] w-[18px]" : "h-[17px] w-[17px]");

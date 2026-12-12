@@ -16,6 +16,7 @@ import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared
 import { PathnameContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime';
 import { Sidebar } from '../../apps/web/components/sidebar';
 import { useAppStore } from '../../apps/web/lib/store';
+import { isMacPlatform, shortcutKeys, shortcutLabel, type ShortcutId } from '../../apps/web/lib/keyboard-shortcuts';
 import ko from '../../apps/web/messages/ko.json';
 import { mount, ok, type Routes } from './install-harness';
 
@@ -61,6 +62,41 @@ test('G8 묶음 이름 — 본문 서체 · 500 · 자간 0 을 전역 h1–h4 �
       const cls = classes(heading);
       for (const want of ['font-sans!', 'font-medium!', 'tracking-normal!', 'leading-[1.45]', 'text-xs', 'text-muted']) {
         assert.ok(cls.includes(want), `${name}: ${want} — ${heading.className}`);
+      }
+    }
+  } finally {
+    await done();
+  }
+});
+
+test('G7 단축키 표기 — 글쇠 목록과 이어 붙인 표기는 지금과 같다', () => {
+  assert.deepEqual(shortcutKeys('newChat', true), ['⌘', '⇧', 'O']);
+  assert.deepEqual(shortcutKeys('newChat', false), ['Ctrl', 'Shift', 'O']);
+  assert.deepEqual(shortcutKeys('commandPalette', true), ['⌘', 'K']);
+  assert.deepEqual(shortcutKeys('toggleSidebar', false), ['Ctrl', '\\']);
+  assert.equal(shortcutLabel('newChat', true), '⌘⇧O');
+  assert.equal(shortcutLabel('newChat', false), 'Ctrl+Shift+O');
+  assert.equal(shortcutLabel('commandPalette', false), 'Ctrl+K');
+});
+
+test('G7 사이드바 단축키 — 글쇠마다 키캡(kbd) 하나, 행의 글자는 이름 그대로', async () => {
+  const { v, done } = await view();
+  try {
+    const mac = isMacPlatform();
+    const rows: [string, ShortcutId][] = [[ko.sidebar.newChat, 'newChat'], [ko.sidebarRail.search, 'commandPalette']];
+    for (const [name, id] of rows) {
+      const row = v.byText<HTMLElement>('aside a, aside button', name);
+      assert.ok(row, `${name} 행의 글자에 키 글자가 섞이지 않는다`);
+      const hint = row.querySelector('[data-shortcut]')!;
+      assert.equal(hint.getAttribute('aria-hidden'), 'true');
+      assert.equal(hint.getAttribute('data-shortcut'), shortcutLabel(id, mac));
+      const keys = [...hint.querySelectorAll('kbd')];
+      assert.deepEqual(keys.map((k) => k.getAttribute('data-key')), shortcutKeys(id, mac));
+      for (const key of keys) {
+        assert.equal(key.textContent, '', '글자는 ::after');
+        for (const want of ['after:content-[attr(data-key)]', 'border', 'border-b-2', 'rounded-sm', 'bg-surface', 'text-[11px]', 'font-medium', 'text-muted', 'min-w-[18px]']) {
+          assert.ok(classes(key).includes(want), `${want} — ${key.className}`);
+        }
       }
     }
   } finally {
