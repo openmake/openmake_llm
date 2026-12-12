@@ -3,7 +3,12 @@
  */
 import { judgeDefaultModelSelection } from '../default-model-selection';
 
-const base = { localModelIds: ['qwen-test'], keys: [] as Array<{ providerId: string; enabled: boolean }>, unusable: new Set<string>() };
+const base = {
+    localModelIds: ['qwen-test'],
+    externalProviderIds: ['gemini', 'hasa'],
+    keys: [] as Array<{ providerId: string; enabled: boolean }>,
+    unusable: new Set<string>(),
+};
 
 describe('judgeDefaultModelSelection', () => {
     test('외부 모델의 키가 꺼져 있으면 key_disabled·effective=default, saved 는 보존', () => {
@@ -27,6 +32,14 @@ describe('judgeDefaultModelSelection', () => {
     test('키 행이 없으면 key_missing', () => {
         const r = judgeDefaultModelSelection({ ...base, saved: 'gemini:gemini-2.5-flash', keys: [{ providerId: 'hasa', enabled: true }] });
         expect(r).toEqual({ saved: 'gemini:gemini-2.5-flash', effective: 'default', status: 'key_missing' });
+    });
+
+    test('카탈로그에서 빠진 provider 의 모델은 키 유무와 무관하게 not_listed (key_missing 아님 — 키를 등록할 수 없다)', () => {
+        const saved = 'retired-provider:some-model';
+        expect(judgeDefaultModelSelection({ ...base, saved })).toEqual({ saved, effective: 'default', status: 'not_listed' });
+        // 정리 마이그레이션 전이라 키 행이 남아 있어도 쓸 수 없다
+        expect(judgeDefaultModelSelection({ ...base, saved, keys: [{ providerId: 'retired-provider', enabled: true }] }))
+            .toEqual({ saved, effective: 'default', status: 'not_listed' });
     });
 
     test('unusable 집합에 있으면 unusable', () => {
