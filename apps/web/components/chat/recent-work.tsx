@@ -63,15 +63,18 @@ export function RecentWork() {
   };
 
   return (
-    <section data-testid="recent-work" className="mx-auto hidden w-full max-w-[49.5rem] shrink-0 px-4 pb-8 pt-8 md:order-2 md:block">
+    // 시안 .x-recent — 빠른 시작 아래 34. 아래 여백은 무대(ChatStage)가 맡는다(대화가 없어 이 영역이 없어도 가운데가 같은 자리)
+    <section data-testid="recent-work" className="mx-auto hidden w-full max-w-[49.5rem] shrink-0 px-4 pt-8.5 md:order-2 md:block">
       <div className="mb-2.5 flex items-center justify-between px-0.5">
-        <h3 className="text-sm font-medium text-fg-2">{t("emptyState.recent.heading")}</h3>
+        {/* 시안 .x-recent-h b — 본문 서체 13/500 fg-2. 전역 h1–h4 규칙(층 밖 · 제목 서체 · --fw-heading)이 유틸리티를 이겨서 ! 를 붙인다 */}
+        <h3 className="font-sans! text-[13px] font-medium! leading-[1.45] tracking-normal! text-fg-2">{t("emptyState.recent.heading")}</h3>
+        {/* 시안 ghost sm(높이 24 · 13/500 · fg-2 · 모서리 8). 터치는 44 */}
         <Link
           href="/history"
-          className="inline-flex min-h-8 items-center gap-0.5 rounded-md px-2 text-sm text-muted transition hover:bg-surface-2 hover:text-fg"
+          className="inline-flex min-h-6 items-center gap-1.5 rounded-md px-2.5 text-[13px] font-medium text-fg-2 transition hover:bg-[var(--color-overlay-hover)] hover:text-fg pointer-coarse:min-h-11"
         >
           {t("emptyState.recent.viewAll")}
-          <ChevronRight className="h-3.5 w-3.5" aria-hidden />
+          <ChevronRight className="h-[13px] w-[13px]" aria-hidden />
         </Link>
       </div>
       <ul className="grid grid-cols-3 gap-2.5">
@@ -84,15 +87,16 @@ export function RecentWork() {
               <button
                 type="button"
                 onClick={() => void open(sessionId, title)}
-                className="grid w-full gap-2 rounded-xl border border-border bg-surface px-3.5 py-3 text-left transition hover:border-border-strong hover:shadow-2"
+                // 시안 .x-card.hov · .x-rc — 모서리 12, 안쪽 1px 고리(상자 크기에 들어가지 않는다), 올리면 1 떠오름
+                className="grid w-full gap-2 rounded-lg bg-surface px-3.5 py-3 text-left inset-ring inset-ring-border transition hover:shadow-2 hover:inset-ring-border-strong motion-safe:hover:-translate-y-px"
               >
-                <span className="flex items-center gap-1.5 text-xs text-muted">
+                <span className="flex items-center gap-1.5 text-xs leading-[1.45] text-muted">
                   <MessageSquare className="h-3.5 w-3.5 shrink-0" aria-hidden />
                   {now !== null && at > 0
                     ? t("emptyState.recent.meta", { time: format.relativeTime(at, now) })
                     : t("emptyState.recent.kind")}
                 </span>
-                <span className="truncate text-sm font-medium text-fg">{title ?? tSidebar("untitledChat")}</span>
+                <span className="truncate text-sm font-medium leading-[1.45] text-fg">{title ?? tSidebar("untitledChat")}</span>
               </button>
             </li>
           );

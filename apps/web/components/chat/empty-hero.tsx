@@ -49,8 +49,9 @@ export function EmptyHero() {
 
   return (
     <>
-      {/* 빈 화면 기둥 폭 — 시안 .x-hero-in 760(+ 좌우 16). 인사 · 입력창 · 빠른 시작 · 이어서 하기가 같은 양끝에 선다 */}
-      <div className="relative isolate order-first mx-auto flex w-full max-w-[49.5rem] shrink-0 flex-col items-center justify-center px-4 pb-6 pt-10 text-center max-md:flex-1 md:pb-8">
+      {/* 빈 화면 기둥 폭 — 시안 .x-hero-in 760(+ 좌우 16). 인사 · 입력창 · 빠른 시작 · 이어서 하기가 같은 양끝에 선다.
+          넓은 화면: 제목 아래 30(시안 .x-greet), 위는 16 — 세로 가운데 맞춤의 나머지 여백은 무대(ChatStage)의 아래 여백이 맡는다 */}
+      <div className="relative isolate order-first mx-auto flex w-full max-w-[49.5rem] shrink-0 flex-col items-center justify-center px-4 pb-6 pt-10 text-center max-md:flex-1 md:pb-7.5 md:pt-4">
         {/* 오로라 — 정지 상태(움직임 없음). 색은 토큰(--aurora-*)이 있으면 그것, 없으면 강조색을 옅게 */}
         <div aria-hidden className="pointer-events-none absolute left-1/2 top-1/2 -z-10 h-[20rem] w-[min(55rem,100vw)] -translate-x-1/2 -translate-y-1/2 opacity-95 blur-[36px]">
           <span className="absolute left-[12%] top-[18%] h-[62%] w-[46%] rounded-full bg-[radial-gradient(closest-side,var(--aurora-1,color-mix(in_srgb,var(--accent)_20%,transparent)),transparent)]" />
@@ -81,21 +82,25 @@ export function EmptyHero() {
         )}
       </div>
 
+      {/* 빠른 시작 — 시안 .x-sug. 넓은 화면은 입력창 아래 16(입력창 감싸개의 아래 여백 18 에서 2 를 겹친다) 4칸 줄,
+          좁은 폭은 입력창 바로 위 가로 줄(시안 모바일 .x-sug — 아이콘 28 · 왼쪽 12 · 오른쪽 14 · 두 줄 사이 1).
+          테두리는 안쪽 1px 고리(시안 inset box-shadow) — 상자 크기에 들어가지 않아 안쪽 여백이 시안 값 그대로다 */}
       <div
         data-testid="quick-starts"
-        className="mx-auto flex w-full max-w-[49.5rem] shrink-0 gap-2 overflow-x-auto px-4 pb-2.5 [scrollbar-width:none] md:order-1 md:grid md:grid-cols-4 md:gap-2.5 md:overflow-visible md:pb-0 md:pt-4"
+        className="mx-auto flex w-full max-w-[49.5rem] shrink-0 gap-2 overflow-x-auto px-4 pb-2.5 [scrollbar-width:none] md:order-1 md:-mt-0.5 md:grid md:grid-cols-4 md:gap-2.5 md:overflow-visible md:pb-0"
       >
         {QUICK_STARTS.map((q) => (
           <button
             key={q.id}
             type="button"
             onClick={() => setInputDraft(t(`quickStarts.${q.id}.prompt`))}
-            className="flex min-h-14 max-w-[15rem] shrink-0 items-center gap-2.5 rounded-xl border border-border bg-surface/70 px-3 py-2.5 text-left text-sm font-medium text-fg transition hover:border-border-strong hover:bg-surface hover:shadow-2 [[data-theme=dark]_&]:bg-surface-2/60 [[data-theme=dark]_&]:hover:bg-surface-2 motion-safe:md:hover:-translate-y-0.5 md:max-w-none md:flex-col md:items-start md:gap-2 md:px-3.5 md:py-3"
+            className="flex min-h-14 max-w-[15rem] shrink-0 items-center gap-2.5 rounded-lg bg-surface/70 py-2.5 pl-3 pr-3.5 text-left text-sm font-medium text-fg inset-ring inset-ring-border transition hover:bg-surface hover:shadow-2 hover:inset-ring-border-strong [[data-theme=dark]_&]:bg-surface-2/60 [[data-theme=dark]_&]:hover:bg-surface-2 motion-safe:md:hover:-translate-y-0.5 md:max-w-none md:flex-col md:items-start md:gap-2.75 md:px-3.5 md:pb-3.25 md:pt-3"
           >
-            <q.icon className="box-content h-[18px] w-[18px] shrink-0 rounded-lg bg-surface-2 p-1.5 text-muted [[data-theme=dark]_&]:bg-surface-3" aria-hidden />
+            <q.icon className="box-content h-[18px] w-[18px] shrink-0 rounded-md bg-surface-2 p-1.25 text-muted [[data-theme=dark]_&]:bg-surface-3 md:p-1.5" aria-hidden />
             <span className="min-w-0 break-words">
-              <span className="block">{t(`quickStarts.${q.id}.label`)}</span>
-              <span className="mt-0.5 block text-xs font-normal leading-snug text-muted max-md:truncate">{t(`quickStarts.${q.id}.description`)}</span>
+              <span className="block leading-[1.45]">{t(`quickStarts.${q.id}.label`)}</span>
+              {/* 설명 13/1.4 — 시안 .x-sug span. 좁은 폭은 한 줄(넘치면 말줄임) */}
+              <span className="mt-px block text-[13px] font-normal leading-[1.4] text-muted max-md:truncate md:mt-0.75">{t(`quickStarts.${q.id}.description`)}</span>
             </span>
           </button>
         ))}
