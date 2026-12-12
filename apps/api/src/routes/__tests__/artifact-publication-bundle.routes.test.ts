@@ -34,6 +34,15 @@ describe('GET /api/artifacts/publications/:pubId/bundle', () => {
         expect(readFile).toHaveBeenCalledWith('/viewer/a/pub-1/index.html', 'utf8');
     });
 
+    it('제목 끝의 알려진 확장자는 떼고 .html — `report.txt` 는 `report.html`, `page.htm` 은 `page.html`', async () => {
+        readFile.mockResolvedValue('<html>ok</html>');
+        for (const [title, filename] of [['report.txt', 'report.html'], ['page.htm', 'page.html'], ['2026.12 보고', '2026.12 보고.html']]) {
+            getByPublicationId.mockResolvedValueOnce({ publication_id: 'pub-1', owner_user_id: 'u1', title, artifact_id: 'a1' });
+            const r = await request(app()).get('/api/artifacts/publications/pub-1/bundle');
+            expect(r.body.data.filename).toBe(filename);
+        }
+    });
+
     it('남의 게시물은 403, 없는 게시물은 404, 파일이 없으면 BUNDLE_NOT_FOUND', async () => {
         getByPublicationId.mockResolvedValueOnce({ publication_id: 'pub-1', owner_user_id: 'u2' });
         expect((await request(app()).get('/api/artifacts/publications/pub-1/bundle')).status).toBe(403);
