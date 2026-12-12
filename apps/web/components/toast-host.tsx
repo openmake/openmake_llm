@@ -117,16 +117,30 @@ export function ToastHost() {
     remeasure();
     window.addEventListener("resize", remeasure);
     const observer = typeof ResizeObserver === "function" ? new ResizeObserver(() => remeasure()) : null;
-    if (observer) {
+    const clearances = [...document.querySelectorAll(TOAST_CLEARANCE_SELECTOR)];
+    const watchSizes = () => {
+      if (!observer) return;
+      observer.disconnect();
       const main = document.querySelector(TOAST_MAIN_SELECTOR);
       if (main) observer.observe(main);
-      for (const el of document.querySelectorAll(TOAST_CLEARANCE_SELECTOR)) {
+      for (const el of clearances) {
         for (const target of el.getClientRects().length > 0 ? [el] : [...el.children]) observer.observe(target);
       }
-    }
+    };
+    watchSizes();
+    // 상자 없는 감싸개 안의 것이 생기거나 사라지면(입력창 머리의 컨텍스트 줄 — 답이 오면 생긴다) 새 자식을 지켜보고 다시 잰다.
+    // 감싸개의 바로 아래 자식만 본다(스트리밍처럼 안쪽 글자가 바뀌는 것은 부르지 않는다)
+    const children = typeof MutationObserver === "function"
+      ? new MutationObserver(() => {
+          watchSizes();
+          remeasure();
+        })
+      : null;
+    if (children) for (const el of clearances) children.observe(el, { childList: true });
     return () => {
       window.removeEventListener("resize", remeasure);
       observer?.disconnect();
+      children?.disconnect();
     };
   }, [remeasure, pathname]);
 

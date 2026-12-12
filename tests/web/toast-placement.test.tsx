@@ -45,6 +45,21 @@ test('데스크톱 대화 화면 — 아래 붙은 입력창 위 12px(1280×1244
   );
 });
 
+test('입력창 머리의 컨텍스트 줄(에이전트·스킬 칩)도 입력창 위에 붙은 것 — 그 위로 띄운다', () => {
+  const main = box(0, 1244, 264, 1280);
+  const composer = box(1114, 1244, 388, 1156);
+  // 1280×1244 실측: 컨텍스트 줄 1086~1114(입력창 카드 바로 위). 입력창만 비키면 토스트 아래 끝(1102)이 칩 줄을 16px 덮는다
+  const contextBar = box(1086, 1114, 388, 1156);
+  assert.equal(toastPlacement({ viewportWidth: 1280, viewportHeight: 1244, main, clearances: [contextBar, composer] }).bottom, 1244 - 1086 + TOAST_CLEARANCE_GAP_PX);
+  // 좁은 화면도 같다 — 탭바 → 입력창 → 컨텍스트 줄 순으로 쌓아 올린다
+  assert.equal(
+    toastPlacement({ viewportWidth: 390, viewportHeight: 844, main: box(0, 844), clearances: [box(791, 844), box(624, 652), box(652, 791)] }).bottom,
+    844 - 624 + TOAST_CLEARANCE_GAP_PX,
+  );
+  // 새 대화 화면에서 가운데 입력창 위에 있으면 붙은 것이 아니다
+  assert.equal(toastPlacement({ viewportWidth: 1280, viewportHeight: 1244, main, clearances: [box(576, 604, 388, 1156), box(604, 724, 388, 1156)] }).bottom, 22);
+});
+
 test('새 대화 화면 — 세로 가운데 뜬 입력창은 붙은 것이 아니다: 데스크톱·태블릿이 같은 판정', () => {
   // 1280×1244 실측: 가운데 입력창 상자 604~724 → 본문 열 아래 22px(종전과 같다)
   assert.equal(toastPlacement({ viewportWidth: 1280, viewportHeight: 1244, main: box(0, 1244, 264, 1280), clearances: [box(604, 724, 388, 1156)] }).bottom, 22);
@@ -88,6 +103,8 @@ test('표시 — 레이아웃의 본문 열 · 모바일 탭바 · 채팅 입력
   assert.match(src('app/(workspace)/layout.tsx'), /<main data-workspace-main /);
   assert.match(src('components/mobile-sidebar.tsx'), /<nav data-toast-clearance /);
   assert.match(src('components/chat/chat-stage.tsx'), /<div key="composer" data-toast-clearance className="contents">\s*<Composer \/>/);
+  // 입력창 머리의 컨텍스트 줄 — 비어 있으면 그리지 않으므로 감싸개가 늘 있고 자식이 생겼다 사라진다
+  assert.match(src('components/chat/chat-stage.tsx'), /<div key="context" data-toast-clearance className="contents">\s*<ActiveContext \/>/);
 });
 
 function rectOf(el: Element, r: ToastBox) {
@@ -99,6 +116,7 @@ async function shell(): Promise<View> {
   return mount(
     <PathnameContext.Provider value="/">
       <main data-workspace-main>
+        <div data-toast-clearance className="contents" data-testid="context" />
         <div data-toast-clearance className="contents">
           <div data-testid="composer" />
         </div>
@@ -122,6 +140,27 @@ class FakeResizeObserver {
   /** el 의 크기가 바뀌었다고 알린다 — el 을 지켜보는 관찰자만 */
   static resized(el: Element): number {
     const watching = FakeResizeObserver.all.filter((o) => o.targets.has(el));
+    for (const o of watching) o.callback();
+    return watching.length;
+  }
+}
+
+/** 시험 환경(node)에는 전역 MutationObserver 가 없다 — 지켜보는 감싸개를 기록하고 시험이 직접 알린다 */
+class FakeMutationObserver {
+  static all: FakeMutationObserver[] = [];
+  readonly targets = new Map<Node, MutationObserverInit>();
+  constructor(private readonly callback: () => void) {
+    FakeMutationObserver.all.push(this);
+  }
+  observe(node: Node, init: MutationObserverInit) { this.targets.set(node, init); }
+  disconnect() { this.targets.clear(); }
+  takeRecords() { return []; }
+  /** node 를 지켜보는 방식 — 여럿이면 첫 관찰자의 것 */
+  static initOf(node: Node): MutationObserverInit | undefined {
+    return FakeMutationObserver.all.find((o) => o.targets.has(node))?.targets.get(node);
+  }
+  static changed(node: Node): number {
+    const watching = FakeMutationObserver.all.filter((o) => o.targets.has(node));
     for (const o of watching) o.callback();
     return watching.length;
   }
@@ -170,6 +209,39 @@ test('ToastHost — 데스크톱 대화 화면은 아래 붙은 입력창 위로
   } finally {
     await v.cleanup();
     Object.assign(globalThis, { ResizeObserver: previous });
+  }
+});
+
+test('ToastHost — 토스트가 떠 있는 동안 입력창 머리에 컨텍스트 줄이 생기면 그 위로 올라가고, 줄이 커지면 따라간다', async () => {
+  const saved = { ResizeObserver: (globalThis as { ResizeObserver?: unknown }).ResizeObserver, MutationObserver: (globalThis as { MutationObserver?: unknown }).MutationObserver };
+  FakeResizeObserver.all = [];
+  FakeMutationObserver.all = [];
+  Object.assign(globalThis, { ResizeObserver: FakeResizeObserver, MutationObserver: FakeMutationObserver });
+  const v = await shell();
+  try {
+    Object.assign(v.window, { innerWidth: 1280, innerHeight: 1244 });
+    const doc = v.window.document;
+    rectOf(doc.querySelector('[data-workspace-main]')!, box(0, 1244, 264, 1280));
+    rectOf(doc.querySelector('[data-testid="composer"]')!, box(1114, 1244, 388, 1156));
+    await act(async () => { notify({ tone: 'error', message: '대화를 불러오지 못했습니다' }); });
+    await v.until(() => !!region(v), '알림 영역');
+    assert.equal(inset(v, 'block-end'), blockEnd(1244 - 1114 + TOAST_CLEARANCE_GAP_PX), '컨텍스트 줄이 없으면 입력창 위');
+    // 답이 와서 컨텍스트 줄이 생긴다(감싸개의 자식이 생김) — 입력창·본문 열 크기는 그대로라 ResizeObserver 로는 모른다
+    const wrapper = doc.querySelector('[data-testid="context"]')!;
+    // 감싸개 바로 아래 자식만 본다 — 스트리밍처럼 안쪽 글자가 바뀌는 것으로 부르지 않는다
+    assert.deepEqual(FakeMutationObserver.initOf(wrapper), { childList: true });
+    const bar = doc.createElement('div');
+    wrapper.appendChild(bar);
+    rectOf(bar, box(1086, 1114, 388, 1156));
+    await act(async () => { assert.ok(FakeMutationObserver.changed(wrapper) > 0, '컨텍스트 줄 감싸개를 지켜봐야 한다'); });
+    assert.equal(inset(v, 'block-end'), blockEnd(1244 - 1086 + TOAST_CLEARANCE_GAP_PX));
+    // 새로 생긴 줄도 크기를 지켜본다 — 칩이 많아 두 줄이 되면 따라간다
+    rectOf(bar, box(1058, 1114, 388, 1156));
+    await act(async () => { assert.ok(FakeResizeObserver.resized(bar) > 0, '새 컨텍스트 줄을 지켜봐야 한다'); });
+    assert.equal(inset(v, 'block-end'), blockEnd(1244 - 1058 + TOAST_CLEARANCE_GAP_PX));
+  } finally {
+    await v.cleanup();
+    Object.assign(globalThis, saved);
   }
 });
 
