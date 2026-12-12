@@ -115,25 +115,35 @@ const CUSTOM_INSTRUCTIONS_MAX = 4000;
 /* ── 공통 폼 프리미티브 ─────────────────────────────────── */
 /**
  * 설정 한 줄 = 라벨 · 도움말 · 컨트롤(시안 `.x-field`). 넓은 화면에선 한 줄, 좁은 화면에선 컨트롤이 아래로 간다.
+ * `inline` — 짧은 컨트롤(스위치 · 세그먼트 · 단추 하나)은 좁은 화면에서도 라벨 오른쪽 한 줄에 둔다(시안 v2 설정 모바일).
+ *   라벨 칸이 10rem 아래로 줄어들 만큼 좁으면(320 의 단추, 390 이하의 세그먼트) 컨트롤이 다음 줄 오른쪽으로 내려간다. 넓은 화면(sm 이상)은 종전과 같다.
  * 줄 사이 경계선은 카드 안에서만 — 마지막 줄 아래엔 없다.
  */
 function FieldRow({
   title,
   description,
+  inline = false,
   children,
 }: {
   title: string;
   description?: string;
+  inline?: boolean;
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-3 border-b border-border py-3.5 last:border-b-0 sm:flex-row sm:items-center sm:gap-5">
-      <div className="min-w-0 flex-1">
+    <div
+      data-field-row={inline ? "inline" : "stack"}
+      className={cn(
+        "flex border-b border-border py-3.5 last:border-b-0 sm:flex-row sm:items-center sm:gap-5",
+        inline ? "flex-wrap items-center gap-x-5 gap-y-3 sm:flex-nowrap" : "flex-col gap-3",
+      )}
+    >
+      <div className={cn("min-w-0", inline ? "flex-[1_1_10rem]" : "flex-1")}>
         <h4 className="text-sm font-medium text-fg">{title}</h4>
         {description && <p className="mt-0.5 text-[13px] leading-[1.45] text-muted">{description}</p>}
       </div>
       {/* 폭이 있는 컨트롤(select·입력)은 w-full 로 칸을 채우고, 스위치·세그먼트·버튼은 오른쪽에 붙는다 */}
-      <div className="flex shrink-0 flex-col sm:w-full sm:max-w-xs sm:items-end">{children}</div>
+      <div className={cn("flex shrink-0 flex-col sm:w-full sm:max-w-xs sm:items-end", inline && "ml-auto max-w-full items-end")}>{children}</div>
     </div>
   );
 }
@@ -707,8 +717,15 @@ export default function SettingsPage() {
       />
 
       <div className="flex flex-col gap-6 lg:flex-row lg:gap-8">
-          {/* 좌측 세로 탭(시안 .x-set-nav) */}
-          <nav aria-label={tSettings("pageTitle")} className="flex shrink-0 gap-0.5 overflow-x-auto lg:w-[200px] lg:flex-col">
+          {/* 좌측 세로 탭(시안 .x-set-nav). 좁은 폭(lg 아래)은 가로 세그먼트(시안 v2 설정 모바일 .x-seg — app.css:57–61):
+              바탕 surface-2(다크 bg) · 안쪽 3 · 모서리 10, 칸 26 · 13px · 아이콘 없음, 고른 칸은 surface(다크 surface-3) + 안쪽 테두리 · 그림자.
+              칸 26 은 마우스에서만 — 터치(pointer-coarse)는 44 를 지킨다(종전 34 보다 작아지지 않게).
+              탭 수가 넘치면 종전처럼 가로로 스크롤한다(모든 탭이 그대로 닿는다). */}
+          <nav
+            aria-label={tSettings("pageTitle")}
+            data-settings-tabs=""
+            className="flex shrink-0 gap-0.5 overflow-x-auto max-lg:rounded-[10px] max-lg:bg-surface-2 max-lg:p-[3px] max-lg:in-data-[theme=dark]:bg-app lg:w-[200px] lg:flex-col"
+          >
             {tabs.map((t) => {
               const Icon = t.icon;
               const active = activeTab === t.id;
@@ -723,13 +740,13 @@ export default function SettingsPage() {
                     router.replace(`/settings?tab=${t.id}`, { scroll: false });
                   }}
                   className={cn(
-                    "flex h-[34px] items-center gap-2.5 whitespace-nowrap rounded-md px-2.5 text-sm transition",
+                    "flex h-[34px] items-center gap-2.5 whitespace-nowrap rounded-md px-2.5 text-sm transition max-lg:h-[26px] max-lg:pointer-coarse:h-11 max-lg:shrink-0 max-lg:rounded-[6px] max-lg:text-[13px] max-lg:font-medium",
                     active
-                      ? "bg-surface font-medium text-fg shadow-[inset_0_0_0_1px_var(--border),var(--sh-1)]"
-                      : "text-fg-2 hover:bg-surface-2 hover:text-fg",
+                      ? "bg-surface font-medium text-fg shadow-[inset_0_0_0_1px_var(--border),var(--sh-1)] max-lg:in-data-[theme=dark]:bg-surface-3"
+                      : "text-fg-2 hover:bg-surface-2 hover:text-fg max-lg:hover:bg-surface",
                   )}
                 >
-                  <Icon className={cn("h-4 w-4", active ? "text-fg" : "text-muted")} />
+                  <Icon className={cn("h-4 w-4 max-lg:hidden", active ? "text-fg" : "text-muted")} />
                   {t.label}
                 </button>
               );
@@ -737,9 +754,9 @@ export default function SettingsPage() {
             {/* 사용량은 자기 화면(/usage)에 있다 — 설정에서는 그리로 가는 링크만 둔다. */}
             <Link
               href="/usage"
-              className="flex h-[34px] items-center gap-2.5 whitespace-nowrap rounded-md px-2.5 text-sm text-fg-2 transition hover:bg-surface-2 hover:text-fg"
+              className="flex h-[34px] items-center gap-2.5 whitespace-nowrap rounded-md px-2.5 text-sm text-fg-2 transition hover:bg-surface-2 hover:text-fg max-lg:h-[26px] max-lg:pointer-coarse:h-11 max-lg:shrink-0 max-lg:gap-1.5 max-lg:rounded-[6px] max-lg:text-[13px] max-lg:font-medium max-lg:hover:bg-surface"
             >
-              <BarChart3 className="h-4 w-4 text-muted" />
+              <BarChart3 className="h-4 w-4 text-muted max-lg:hidden" />
               {tSettings("usageLink")}
               <ArrowUpRight aria-hidden="true" className="ml-auto h-3.5 w-3.5 text-muted" />
             </Link>
@@ -836,6 +853,7 @@ export default function SettingsPage() {
                     )}
                   </FieldRow>
                   <FieldRow
+                    inline
                     title={tSettings("responseStyle.title")}
                     description={tSettings("responseStyle.description")}
                   >
@@ -891,6 +909,7 @@ export default function SettingsPage() {
                 </CardHeader>
                 <CardContent className="py-0">
                   <FieldRow
+                    inline
                     title={tSettings("pushAlerts.title")}
                     description={tSettings("pushAlerts.description")}
                   >
@@ -934,6 +953,7 @@ export default function SettingsPage() {
                   <CardHeader><CardTitle>{tSettings("memoryLearning.title")}</CardTitle></CardHeader>
                   <CardContent className="py-0">
                   <FieldRow
+                    inline
                     title={tSettings("memoryLearning.title")}
                     description={tSettings("memoryLearning.description")}
                   >
@@ -961,12 +981,14 @@ export default function SettingsPage() {
                 </CardHeader>
                 <CardContent className="py-0">
                   <FieldRow
+                    inline
                     title={tSettings("saveHistory.title")}
                     description={tSettings("saveHistory.descriptionPrivacy")}
                   >
                     <Toggle checked={saveHistory} disabled={!prefs} label={tSettings("saveHistory.title")} onChange={setSaveHistory} />
                   </FieldRow>
                   <FieldRow
+                    inline
                     title={tSettings("dataExport.title")}
                     description={tSettings("dataExport.description")}
                   >
@@ -976,6 +998,7 @@ export default function SettingsPage() {
                   </FieldRow>
                   {consents.map((c) => (
                     <FieldRow
+                      inline
                       key={c.type}
                       title={tSettings(`consent.${c.type}` as "consent.privacy_policy")}
                       description={c.granted ? tSettings("consent.granted") : tSettings("consent.withdrawn")}
