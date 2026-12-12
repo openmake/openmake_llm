@@ -20,8 +20,10 @@ import { uuid } from "./local-id";
 interface ChatMessage extends Pick<SharedChatMessage, "role" | "content" | "images"> {
   /** 이 답변을 만들며 모델이 부른 도구(lib/tool-calls) — 새로고침하면 남지 않는다(서버가 저장하지 않는 표시용 요약) */
   toolCalls?: ToolCallView[];
-  /** 서버 messageId (WS done 이벤트) — 메시지 피드백(👍/👎) 전송용 (assistant 메시지). */
+  /** 서버 messageId (WS done 이벤트 · 다시 연 대화는 이력의 clientMessageId) — 메시지 피드백(👍/👎) 전송용 (assistant 메시지). */
   id?: string;
+  /** 내가 이 답에 남긴 마지막 👍/👎 — 다시 연 대화의 이력에서(D10). 표시 전용, 히스토리 payload 에는 싣지 않는다 */
+  feedback?: "thumbs_up" | "thumbs_down";
   /** 히스토리에서 불러온 DB 메시지 id — "여기서 분기"(clone uptoMessageId) 기준점. 스트리밍 중 메시지엔 없다. */
   dbId?: string;
   /** 스트리밍 진행 중 여부 (assistant 메시지) */

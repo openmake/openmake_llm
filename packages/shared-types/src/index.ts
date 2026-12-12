@@ -108,6 +108,10 @@ export interface ChatMessage {
   sources?: SearchSourceRef[];
   /** assistant 답변의 생성 소요 시간(ms, 저장값) — 이력 조회에만 있다. 히스토리 payload(클라→서버)에는 싣지 않는다 */
   responseTimeMs?: number;
+  /** assistant 답의 스트림 messageId(WS done 과 같은 값) — 피드백 키. 이력 조회에만, 키 없이 저장된 답에는 없다 */
+  clientMessageId?: string;
+  /** 요청한 로그인 사용자가 이 답에 남긴 마지막 👍/👎(D10) — 이력 조회에만 */
+  feedback?: "thumbs_up" | "thumbs_down";
 }
 
 /* ── WebSocket 채팅 프로토콜 (sockets/ws-chat-handler 와 페어) ───────── */

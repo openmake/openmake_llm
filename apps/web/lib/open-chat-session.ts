@@ -1,7 +1,7 @@
 import type { ApiSuccess, SearchSourceRef } from "@openmake/shared-types";
 import { appendAnonSessionId } from "./anon-session";
 import { ApiClient } from "./api-client";
-import { savedElapsed } from "./saved-answer";
+import { savedElapsed, savedFeedback } from "./saved-answer";
 import { useAppStore, type ChatRole } from "./store";
 
 interface LoadedMessage {
@@ -14,6 +14,8 @@ interface LoadedMessage {
   sources?: SearchSourceRef[];
   model?: string;
   responseTimeMs?: number;
+  clientMessageId?: string;
+  feedback?: "thumbs_up" | "thumbs_down";
 }
 
 let latestLoad = 0;
@@ -78,6 +80,8 @@ export async function openChatSession(
       ...(message.sources?.length ? { sources: message.sources } : {}),
       ...(message.role === "assistant" && message.model ? { servedModel: message.model } : {}),
       ...savedElapsed(message),
+      // 피드백 키 · 내가 남긴 👍/👎(D10) — 다시 연 답에도 피드백 단추가 있고 고른 쪽이 켜진다
+      ...savedFeedback(message),
       dbId: message.id !== undefined ? String(message.id) : undefined,
     }));
   setChatHistory(() => history);

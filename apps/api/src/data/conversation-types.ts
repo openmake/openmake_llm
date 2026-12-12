@@ -70,6 +70,13 @@ export interface ConversationMessage {
     images?: string[];
     /** assistant 답변의 생성 소요 시간(ms, 저장된 response_time_ms) — 다시 연 대화의 "모델 · 9.2초". 저장값이 없거나 0 이면 필드 없음 */
     responseTimeMs?: number;
+    /**
+     * assistant 답의 스트림 messageId(WS done 이벤트와 같은 값, 저장 열 client_message_id) — 피드백(👍/👎) 키.
+     * 키 없이 저장된 답(REST · OpenAI 호환 경로 · 분기로 복사한 답 등)과 user 행에는 없다
+     */
+    clientMessageId?: string;
+    /** 요청한 사용자가 이 답에 남긴 마지막 👍/👎(시안 D10) — 이력 조회에만, 로그인 사용자 · 키가 있는 답만 */
+    feedback?: 'thumbs_up' | 'thumbs_down';
 }
 
 /**
@@ -141,6 +148,8 @@ export interface MessageRow {
     sources?: unknown;
     /** 225 — 첨부 이미지 메타(data/message-image-refs). 적용 전 DB 에는 없다 */
     images?: unknown;
+    /** 099 — assistant 행은 WS messageId, user 행은 clientRequestId */
+    client_message_id?: string | null;
 }
 
 /**
@@ -159,6 +168,8 @@ export function rowToMessage(row: MessageRow): ConversationMessage {
         ...(Array.isArray(row.sources) && row.sources.length > 0 ? { sources: row.sources as import('../tools/web-search/types').SearchSourceRef[] } : {}),
         ...imagesField(row),
         ...responseTimeField(row),
+        // 피드백 키는 답에만 — user 행의 값은 요청 멱등 키(clientRequestId)라 내보내지 않는다
+        ...(row.role === 'assistant' && row.client_message_id ? { clientMessageId: row.client_message_id } : {}),
     };
 }
 

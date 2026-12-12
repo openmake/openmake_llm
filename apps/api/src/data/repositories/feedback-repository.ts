@@ -92,6 +92,21 @@ export class FeedbackRepository {
     }
 
     /**
+     * 사용자가 한 세션의 답들에 남긴 마지막 👍/👎 — 다시 연 대화가 고른 쪽을 켜 둔다(시안 D10).
+     * 같은 답에 여러 번 남겼으면 가장 늦은 것. regenerate 등 다른 신호는 보지 않는다. 키는 답의 messageId.
+     */
+    async getLatestThumbsBySession(sessionId: string, userId: string): Promise<Map<string, 'thumbs_up' | 'thumbs_down'>> {
+        const result = await this.pool.query<{ message_id: string; signal: 'thumbs_up' | 'thumbs_down' }>(
+            `SELECT DISTINCT ON (message_id) message_id, signal
+               FROM message_feedback
+              WHERE session_id = $1 AND user_id = $2 AND signal IN ('thumbs_up', 'thumbs_down')
+              ORDER BY message_id, created_at DESC, id DESC`,
+            [sessionId, userId]
+        );
+        return new Map(result.rows.map((r) => [r.message_id, r.signal]));
+    }
+
+    /**
      * 피드백 집계 통계를 반환합니다.
      * @param days - 집계 기간 (일, 기본값: 30)
      * @param userId - (선택) 특정 사용자의 피드백만 집계

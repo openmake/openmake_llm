@@ -19,6 +19,7 @@ import { getHistorySummary } from '../data/history-summary';
 import { collectHiddenSessionIds } from '../services/chat-service/turn-integrations';
 import type { SessionListFilter } from '../data/conversation-sessions';
 import { SessionPinLimitError } from '../data/conversation-session-pin';
+import { attachOwnFeedback, feedbackUserIdOf } from '../data/message-feedback-history';
 import { PAGINATION } from '../config/http-data-limits';
 import { isClaimableAnonSessionId } from '../utils/anon-session-id';
 
@@ -287,7 +288,8 @@ class SessionController {
 
               const limit = parseInt(req.query.limit as string) || PAGINATION.SESSION_DEFAULT_LIMIT;
               const messages = await conversationDb.getMessages(sessionId, limit);
-              res.json(success({ messages }));
+              // 다시 연 대화의 👍/👎(D10) — 요청한 사용자의 마지막 신호를 같은 응답에 싣는다(요청 수를 늘리지 않는다)
+              res.json(success({ messages: await attachOwnFeedback(messages, sessionId, feedbackUserIdOf(req.user)) }));
           }));
 
          // 메시지 저장

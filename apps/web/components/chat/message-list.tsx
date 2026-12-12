@@ -810,44 +810,58 @@ function MessageActions({
   );
 }
 
-/** 메시지 피드백(👍/👎) — 백엔드 /api/chat/feedback (thumbs_up/thumbs_down) 전송. */
-function FeedbackButtons({ messageId }: { messageId: string }) {
+type FeedbackSignal = "thumbs_up" | "thumbs_down";
+
+/**
+ * 메시지 피드백(👍/👎) — 백엔드 /api/chat/feedback (thumbs_up/thumbs_down) 전송.
+ * 고른 쪽은 켜 둔다(aria-pressed · 강조색 · 채운 아이콘) — 다시 연 대화도 이력의 feedback 으로 같은 모양이다(D10).
+ * 답 하나에 한 번만 보낸다(종전과 같다): 고른 뒤에는 두 단추 모두 누를 수 없고(aria-disabled — 포커스 · 읽기는 그대로),
+ * "피드백 감사해요" 는 방금 누른 때만 단추 옆에 알린다.
+ */
+function FeedbackButtons({ messageId, initial }: { messageId: string; initial?: FeedbackSignal }) {
   const t = useTranslations("chat");
   const sessionId = useAppStore((s) => s.currentSessionId);
-  const [sent, setSent] = useState<"thumbs_up" | "thumbs_down" | null>(null);
-  const send = (signal: "thumbs_up" | "thumbs_down") => {
+  const [sent, setSent] = useState<FeedbackSignal | null>(initial ?? null);
+  const [justSent, setJustSent] = useState(false);
+  const send = (signal: FeedbackSignal) => {
     // sessionId 가 없으면 백엔드 Zod min(1) 검증에 걸려 400 이므로 전송 자체를 스킵.
     if (sent || !sessionId) return;
     setSent(signal);
+    setJustSent(true);
     void ApiClient.post("/api/chat/feedback", { messageId, sessionId, signal }).catch(() => {
       setSent(null); // 실패 시 재시도 허용
+      setJustSent(false);
     });
   };
   // 세션이 없으면 피드백을 저장할 수 없다(백엔드가 sessionId 필수) — 버튼을 감춘다.
   if (!sessionId) return null;
-  if (sent) {
-    return <div className="text-xs text-muted">{t("feedbackThanks")}</div>;
-  }
+  const button = (signal: FeedbackSignal, label: string, Icon: typeof ThumbsUp) => {
+    const on = sent === signal;
+    return (
+      <button
+        type="button"
+        aria-label={label}
+        title={label}
+        aria-pressed={on}
+        aria-disabled={sent ? true : undefined}
+        data-feedback={signal}
+        onClick={() => send(signal)}
+        className={cn(
+          "rounded-md p-1 transition",
+          on ? "text-accent" : "text-muted",
+          !sent && "hover:bg-surface-2 hover:text-fg",
+          sent && "cursor-default",
+        )}
+      >
+        <Icon className="h-3.5 w-3.5" fill={on ? "currentColor" : "none"} />
+      </button>
+    );
+  };
   return (
     <div className="flex items-center gap-1">
-      <button
-        type="button"
-        aria-label={t("feedbackUp")}
-        title={t("feedbackUp")}
-        onClick={() => send("thumbs_up")}
-        className="rounded-md p-1 text-muted transition hover:bg-surface-2 hover:text-fg"
-      >
-        <ThumbsUp className="h-3.5 w-3.5" />
-      </button>
-      <button
-        type="button"
-        aria-label={t("feedbackDown")}
-        title={t("feedbackDown")}
-        onClick={() => send("thumbs_down")}
-        className="rounded-md p-1 text-muted transition hover:bg-surface-2 hover:text-fg"
-      >
-        <ThumbsDown className="h-3.5 w-3.5" />
-      </button>
+      {button("thumbs_up", t("feedbackUp"), ThumbsUp)}
+      {button("thumbs_down", t("feedbackDown"), ThumbsDown)}
+      {justSent && <span role="status" data-feedback-thanks="" className="text-xs text-muted">{t("feedbackThanks")}</span>}
     </div>
   );
 }
@@ -1130,7 +1144,8 @@ export function MessageList() {
                         onRegenerate={regenerate}
                         onBranch={m.dbId && !isGenerating ? () => void branchHere(m.dbId!) : undefined}
                       />
-                      {m.id && <FeedbackButtons messageId={m.id} />}
+                      {/* key — 같은 자리에 다른 대화의 답이 오면 고른 상태를 새로 읽는다 */}
+                      {m.id && <FeedbackButtons key={m.id} messageId={m.id} initial={m.feedback} />}
                     </>
                   )}
                   {showMeta && <AnswerMeta model={m.servedModel} elapsedMs={metaElapsed} />}
