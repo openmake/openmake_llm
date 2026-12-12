@@ -222,9 +222,11 @@ function CodeBlock({ node, children }: PreProps) {
 const MD_COMPONENTS: Components = {
   a: MarkdownLink,
   img: MarkdownImage,
+  // 둥근 바깥 테두리는 가로 스크롤 상자에 둔다 — 넓은 표는 테두리 안에서 넘겨 보고, 테두리가 칸 바탕을 모서리에서 자른다.
+  // 칸 모양(가로줄 · 머리 13px · 여백)은 globals.css 의 .prose-chat table 규칙.
   table: ({ children }) => (
-    <div className="my-3 overflow-x-auto">
-      <table className="w-full border-collapse text-sm">{children}</table>
+    <div className="my-3 overflow-x-auto rounded-lg border border-border">
+      <table className="w-full border-separate border-spacing-0 text-sm leading-[var(--text-prose-leading)]">{children}</table>
     </div>
   ),
   code: ({ className, children, ...props }) => {

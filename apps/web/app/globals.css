@@ -584,6 +584,17 @@ h4 {
 .prose-chat p {
   margin: 0.7em 0;
 }
+/* 마크다운 단락은 글자 크기 · 행간 · 굵기를 부모(답 본문 · 목록 항목 · 인용)에서 받는다 — 시안 .x-prose(15.5/1.75, 다크 300).
+   Astryx reset(@layer reset 의 `:where(p)`)이 단락에만 본문 크기(데스크톱 14/20 · 터치 16/24, 다크에서도 굵기 400)를
+   직접 줘서, 같은 답 안에서 목록 · 표는 15.5 인데 단락만 달랐다. 마크다운이 만드는 자리(본문 바로 아래 · 목록 항목 · 인용)만
+   고른다 — 답 안에 그려지는 카드(설치 카드 등)의 <p> 는 제 유틸리티 크기를 지킨다. */
+.prose-chat > p,
+.prose-chat li > p,
+.prose-chat blockquote > p {
+  font-size: inherit;
+  line-height: inherit;
+  font-weight: inherit;
+}
 .prose-chat h1 {
   font-size: 1.45em;
   font-weight: 700;
@@ -598,9 +609,11 @@ h4 {
   padding-bottom: 0.2em;
   border-bottom: 1px solid var(--border);
 }
+/* 시안 .x-prose h3 — 18px/1.4 · 자간 -.02em · 굵기 라이트 600 / 다크 500(--fw-heading) */
 .prose-chat h3 {
-  font-size: 1.1em;
-  font-weight: 600;
+  font-size: 1.125rem;
+  font-weight: var(--fw-heading);
+  letter-spacing: -0.02em;
   line-height: 1.4;
   margin: 1.1em 0 0.35em;
 }
@@ -648,15 +661,21 @@ h4 {
   border-top: 1px solid var(--border);
   margin: 1.4em 0;
 }
+/* 표 — 시안 .x-prose table: 둥근 바깥 테두리(감싸는 상자, markdown.tsx) + 가로줄만. 머리는 옅은 13px,
+   칸 여백 9/14 · 행간 1.75 라 본문 행 높이 44(9 + 24.5 + 9 + 선 1). 세로줄은 긋지 않는다. */
 .prose-chat table th,
 .prose-chat table td {
-  border: 1px solid var(--border);
-  padding: 0.4em 0.7em;
+  padding: 9px 14px;
   text-align: left;
 }
 .prose-chat table th {
   background: var(--surface-2);
-  font-weight: 600;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+.prose-chat table td {
+  border-top: 1px solid var(--border);
 }
 
 /* =========================================================================
