@@ -35,9 +35,12 @@ export function ChatStage() {
           <MessageList />
         </ChatScrollArea>
       )}
-      <ActiveContext key="context" />
-      {/* 좁은 화면에서 토스트가 아래 붙은 입력창을 비켜 그 위에 뜨게 하는 표시(components/toast-host.tsx) — 상자 없는
-          감싸개(contents)라 입력창은 그대로 이 무대의 flex 자식으로 배치된다. key 는 감싸개에 — 두 상태에서 같은 자리다 */}
+      {/* 토스트가 아래 붙은 입력창과 그 머리의 컨텍스트 줄(에이전트·스킬 칩, 사용자 에이전트 해제 단추)을 비켜 그 위에 뜨게 하는
+          표시(components/toast-host.tsx, 화면 폭과 상관없이) — 상자 없는 감싸개(contents)라 안의 것은 그대로 이 무대의 flex 자식으로
+          배치된다. key 는 감싸개에 — 두 상태에서 같은 자리다. 컨텍스트 줄은 답이 오면 생기고 새 대화에서 사라진다(감싸개는 늘 있다) */}
+      <div key="context" data-toast-clearance className="contents">
+        <ActiveContext />
+      </div>
       <div key="composer" data-toast-clearance className="contents">
         <Composer />
       </div>
