@@ -12,6 +12,7 @@ import { createLogger } from '../../utils/logger';
 import { getActiveChatTurnIntegrations, type IntegrationBlocks } from './turn-integrations';
 import { MODEL_SOURCE_SECTION, WEB_SEARCH_INJECTION } from '../../config/runtime-limits';
 import { tryRenderReportBlock } from './report-block';
+import { extractedArtifactInfos, openedArtifactInfos } from '../../llm/artifact-parser';
 import { stripMissingGeneratedLinks } from './generated-link-guard';
 import { basename } from 'path';
 import { getToolRuntime } from '../../runtime-ports/tool-runtime';
@@ -362,8 +363,11 @@ export function appendDeterministicBlocks(input: DeterministicAppendInput): stri
 
     // 오픈디자인 산출물 결정적 첨부 — create_artifact 로 워크스페이스에 저장한 HTML 덱을
     // 모델이 최종 응답 <artifact> 로 옮기지 않으면(말로만 안내, 2026-08-14 라이브 실측) 서버가
-    // 1회 첨부한다. 모델이 이미 html 아티팩트를 출력했으면 중복 첨부하지 않는다.
-    if (input.odArtifact && !/<artifact\b[^>]*kind="html"/.test(finalContent)) {
+    // 1회 첨부한다. 모델이 이미 html 아티팩트를 출력했으면 중복 첨부하지 않는다 — "출력했다" 는 화면이 아티팩트로 연 것(잘려 닫히지
+    // 않은 것 포함) 또는 저장 후처리가 꺼내는 것이다(2026-12-12). 코드 블록 안 태그 예시는 둘 다 아니라 덱을 붙인다
+    // (종전 정규식은 예시에도 반응해 첨부를 막아 덱이 사라졌다).
+    const isHtml = (a: { kind: string }) => a.kind === 'html';
+    if (input.odArtifact && !openedArtifactInfos(finalContent).some(isHtml) && !extractedArtifactInfos(finalContent).some(isHtml)) {
         const a = input.odArtifact;
         const block = `\n\n<artifact id="${a.id}" kind="html" title="${a.title}">\n${a.html}\n</artifact>`;
         onToken(block, undefined);

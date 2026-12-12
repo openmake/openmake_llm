@@ -1,0 +1,31 @@
+{
+  "description": "답 본문의 <artifact …> 가 태그인지(코드 밖) 예시 글인지(코드 안) — 서버 스트리밍 파서(apps/api llm/artifact-parser 시험)와 웹 splitRawArtifacts(tests/web 시험)가 같은 표로 확인한다. tags = 태그로 읽는 id(순서대로). savedTags = 저장 후처리(extractAndStripArtifacts)가 꺼내는 id 가 tags 와 다를 때만(닫히지 않은 펜스 — 종전대로 꺼낸다). ios = iOS RawArtifactTags.split 이 지금 다르게 읽는 id(다를 때만, 이번엔 고치지 않고 보고만).",
+  "cases": [
+    { "name": "보고된 사례 — 펜스 안 한 줄 예시", "text": "```text\n<artifact id=\"ex\" kind=\"text\" title=\"예시\">내용</artifact>\n```", "tags": [] },
+    { "name": "진짜 아티팩트", "text": "만들었어요.\n\n<artifact id=\"real\" kind=\"html\" title=\"진짜\">\n<p>안녕</p>\n</artifact>\n\n끝.", "tags": ["real"] },
+    { "name": "펜스 예시 · 인라인 예시 · 진짜가 한 답에", "text": "태그는 `<artifact id=\"x\">` 처럼 열어요.\n\n```xml\n<artifact id=\"ex\" kind=\"html\">\n<p>예</p>\n</artifact>\n```\n\n실제로 만든 것:\n\n<artifact id=\"real\" kind=\"html\" title=\"진짜\">\n<p>본문</p>\n</artifact>", "tags": ["real"] },
+    { "name": "인라인 코드 안 닫힌 예시", "text": "인라인 `<artifact id=\"x\" kind=\"text\">a</artifact>` 예시예요.", "tags": [] },
+    { "name": "백틱 두 개짜리 인라인 코드(안에 백틱 하나)", "text": "``<artifact id=\"x\">` 가 든 예시``", "tags": [], "ios": ["x"] },
+    { "name": "닫히지 않는 백틱 하나 뒤의 진짜 태그", "text": "백틱 하나 ` 뒤에 <artifact id=\"real\" kind=\"text\">본문</artifact>\n", "tags": ["real"], "ios": [] },
+    { "name": "앞의 인라인 코드가 모두 닫힌 줄의 진짜 태그", "text": "`a` 와 `b` 다음 <artifact id=\"real\" kind=\"text\">c</artifact>", "tags": ["real"] },
+    { "name": "줄 머리 ``` 인라인 코드는 펜스가 아니다", "text": "```npm i``` 를 실행하세요.\n<artifact id=\"real\" kind=\"code\" lang=\"js\">x</artifact>\n```js\nconst a = 1;\n```", "tags": ["real"], "ios": [] },
+    { "name": "~~~ 펜스", "text": "~~~\n<artifact id=\"x\">a</artifact>\n~~~\n<artifact id=\"real\">b</artifact>", "tags": ["real"], "ios": ["x", "real"] },
+    { "name": "~~~ 펜스는 ``` 로 닫히지 않는다", "text": "~~~\n```\n<artifact id=\"x\">a</artifact>\n~~~\n<artifact id=\"real\">b</artifact>", "tags": ["real"], "ios": [] },
+    { "name": "펜스 안의 펜스(```` 안 ```)", "text": "````markdown\n```xml\n<artifact id=\"x\">a</artifact>\n```\n````\n<artifact id=\"real\">b</artifact>", "tags": ["real"], "ios": ["x", "real"] },
+    { "name": "연 길이보다 긴 닫는 펜스", "text": "```\nfoo\n`````\n<artifact id=\"real\">b</artifact>", "tags": ["real"] },
+    { "name": "뒤에 글이 붙은 ``` 줄은 닫는 줄이 아니다", "text": "```\n``` 아직 코드\n<artifact id=\"x\">a</artifact>\n```", "tags": [], "ios": ["x"] },
+    { "name": "목록 안 들여쓴 펜스", "text": "1. 예시:\n   ```xml\n   <artifact id=\"x\">a</artifact>\n   ```\n2. 끝\n\n<artifact id=\"real\">b</artifact>", "tags": ["real"], "ios": ["x", "real"] },
+    { "name": "목록 표시 바로 뒤에 연 펜스", "text": "- ```xml\n  <artifact id=\"x\">a</artifact>\n  ```\n\n<artifact id=\"real\">b</artifact>", "tags": ["real"], "ios": ["x", "real"] },
+    { "name": "인용 안 펜스", "text": "> ```\n> <artifact id=\"x\">a</artifact>\n> ```\n\n<artifact id=\"real\">b</artifact>", "tags": ["real"], "ios": ["x", "real"] },
+    { "name": "탭으로 들여쓴 펜스", "text": "\t```\n\t<artifact id=\"x\">a</artifact>\n\t```", "tags": [], "ios": ["x"] },
+    { "name": "펜스 여는 줄(정보 문자열)의 태그", "text": "```<artifact id=\"x\">\n본문\n```", "tags": [] },
+    { "name": "~~~ 정보 문자열엔 백틱이 있어도 펜스", "text": "~~~ `x`\n<artifact id=\"x\">a</artifact>\n~~~", "tags": [], "ios": ["x"] },
+    { "name": "들여쓰기(4칸) 코드 블록은 코드로 보지 않는다(목록 이어쓰기와 갈리지 않아 진짜를 지킨다)", "text": "설명:\n\n    <artifact id=\"real\" kind=\"text\">a</artifact>\n", "tags": ["real"] },
+    { "name": "CRLF 줄바꿈 펜스", "text": "```\r\n<artifact id=\"x\">a</artifact>\r\n```\r\n<artifact id=\"real\">b</artifact>", "tags": ["real"] },
+    { "name": "아티팩트 본문 속 펜스는 바깥 펜스를 뒤집지 않는다", "text": "<artifact id=\"doc\" kind=\"markdown\">\n```js\nlet x\n</artifact>\n뒤\n<artifact id=\"two\" kind=\"code\">y</artifact>", "tags": ["doc", "two"] },
+    { "name": "아티팩트 본문 속 홀수 백틱은 바깥 인라인 판정에 남지 않는다", "text": "<artifact id=\"a\">` 홀수 백틱</artifact> 뒤 <artifact id=\"b\">c</artifact>", "tags": ["a", "b"] },
+    { "name": "진짜 뒤 같은 줄의 인라인 예시", "text": "<artifact id=\"real\">a</artifact> 그리고 `<artifact id=\"x\">b</artifact>`", "tags": ["real"] },
+    { "name": "닫힌 펜스 바로 다음 줄의 진짜 태그", "text": "```\nfoo\n```\n<artifact id=\"real\">b</artifact>", "tags": ["real"] },
+    { "name": "닫히지 않은 펜스 안 태그 — 화면은 예시 글, 저장 후처리는 종전대로 꺼낸다", "text": "```xml\n<artifact id=\"x\" kind=\"html\">a</artifact>", "tags": [], "savedTags": ["x"] }
+  ]
+}
