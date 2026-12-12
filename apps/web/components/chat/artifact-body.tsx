@@ -5,17 +5,21 @@
  *
  * view:
  *  - preview: 종류별 렌더(마크다운 · CSV 표 · 샌드박스 iframe · 코드 실행 뷰)
- *  - code:    원문(코드 펜스). 미리보기가 없는 code 종류는 실행 뷰가 곧 코드 탭이다.
+ *  - code:    원문 줄 번호 보기(CodeLines — 패널 코드 탭). 미리보기가 없는 code 종류는 실행 뷰가 곧 코드 탭이다.
+ *             코드 탭이 아닌 곳(갤러리 상세 모달 · preview)의 원문은 복사 단추가 있는 코드 블록(RawView) 그대로다.
  *  - doc:     markdown 종류의 읽는 문서 배치(가운데 단 · 큰 글자 · 문서 머리) — 다른 종류는 preview 와 같다.
  * 스트리밍 중에는 어느 view 든 원문을 보인다.
  */
 import { useEffect, useMemo, useState } from "react";
 import { Loader2, PackageX, Play } from "lucide-react";
 import { useTranslations } from "next-intl";
+import ReactMarkdown, { type Components } from "react-markdown";
+import rehypeHighlight from "rehype-highlight";
 import { checkRunnable } from "@openmake/config";
 import type { Artifact } from "@/lib/store";
 import { ApiClient, ApiError } from "@/lib/api-client";
 import { buildArtifactSrcDoc, previewKindFor } from "@/lib/artifact-render";
+import { cn } from "@/lib/utils";
 import { ArtifactFrame } from "./artifact-frame";
 import { Markdown } from "./markdown";
 
@@ -46,10 +50,13 @@ function CodeArtifactView({
   artifact,
   sessionId,
   version,
+  lines = false,
 }: {
   artifact: Artifact;
   sessionId?: string | null;
   version?: number | null;
+  /** 패널 코드 탭 — 원문을 줄 번호 보기로(복사는 탭 줄). 아니면 복사 단추가 있는 코드 블록 */
+  lines?: boolean;
 }) {
   const t = useTranslations("artifacts");
   const lang = (artifact.lang ?? "").toLowerCase().trim();
@@ -136,36 +143,42 @@ function CodeArtifactView({
           <span>{t("run.externalDeps", { packages: blockedDeps.join(", ") })}</span>
         </div>
       )}
-      <div className="min-h-0 flex-1 overflow-auto px-3">
-        <Markdown content={"```" + (lang || "") + "\n" + artifact.content + "\n```"} />
-        {error && (
-          <div className="mb-3 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger">
-            {error}
-          </div>
+      <div className={cn("min-h-0 flex-1 overflow-auto", !lines && "px-3")}>
+        {lines ? (
+          <CodeLines content={artifact.content} lang={lang} scroll={false} />
+        ) : (
+          <Markdown content={"```" + (lang || "") + "\n" + artifact.content + "\n```"} />
         )}
-        {result && (
-          <div className="mb-3 rounded-md border border-border bg-surface-2">
-            <div className="flex items-center gap-2 border-b border-border px-3 py-1.5 text-[11px] text-muted">
-              <span>{t("output.title")}</span>
-              <span className="font-mono">exit={result.exitCode ?? "—"}</span>
-              <span className="font-mono">{result.durationMs}ms</span>
-              {result.timedOut && <span className="text-danger">{t("output.timedOut")}</span>}
-              {result.truncated && <span>{t("output.truncated")}</span>}
-              {restored && <span className="ml-auto">{t("run.restored")}</span>}
+        <div className={cn(lines && "px-3")}>
+          {error && (
+            <div className="mb-3 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger">
+              {error}
             </div>
-            {result.stdout && (
-              <pre className="overflow-x-auto px-3 py-2 text-xs text-fg-2">{result.stdout}</pre>
-            )}
-            {result.stderr && (
-              <pre className="overflow-x-auto border-t border-border px-3 py-2 text-xs text-danger">
-                {result.stderr}
-              </pre>
-            )}
-            {!result.stdout && !result.stderr && (
-              <p className="px-3 py-2 text-xs text-muted">{t("output.empty")}</p>
-            )}
-          </div>
-        )}
+          )}
+          {result && (
+            <div className="mb-3 rounded-md border border-border bg-surface-2">
+              <div className="flex items-center gap-2 border-b border-border px-3 py-1.5 text-[11px] text-muted">
+                <span>{t("output.title")}</span>
+                <span className="font-mono">exit={result.exitCode ?? "—"}</span>
+                <span className="font-mono">{result.durationMs}ms</span>
+                {result.timedOut && <span className="text-danger">{t("output.timedOut")}</span>}
+                {result.truncated && <span>{t("output.truncated")}</span>}
+                {restored && <span className="ml-auto">{t("run.restored")}</span>}
+              </div>
+              {result.stdout && (
+                <pre className="overflow-x-auto px-3 py-2 text-xs text-fg-2">{result.stdout}</pre>
+              )}
+              {result.stderr && (
+                <pre className="overflow-x-auto border-t border-border px-3 py-2 text-xs text-danger">
+                  {result.stderr}
+                </pre>
+              )}
+              {!result.stdout && !result.stderr && (
+                <p className="px-3 py-2 text-xs text-muted">{t("output.empty")}</p>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -227,6 +240,43 @@ function DocView({ artifact, version }: { artifact: Artifact; version?: number |
   );
 }
 
+/** 본문에 든 가장 긴 ` 묶음보다 하나 긴 펜스 — 본문 속 ``` 가 펜스를 일찍 닫지 못하게 한다 */
+function fenceFor(content: string): string {
+  let longest = 0;
+  for (const run of content.match(/`+/g) ?? []) longest = Math.max(longest, run.length);
+  return "`".repeat(Math.max(3, longest + 1));
+}
+const TRAILING_NEWLINE_RE = /\n$/;
+const CODE_LINES_REHYPE_PLUGINS = [rehypeHighlight];
+/** 하이라이트한 code 를 담는 pre — 글자 크기는 부모(data-code-lines)에서 받고, 행간은 줄 번호 칸과 같은 1.75 를 직접 둔다
+ *  (Astryx reset 이 pre 에 코드 행간 1.65 를 따로 입혀 부모 값이 내려오지 않는다) */
+const CODE_LINES_COMPONENTS: Components = {
+  pre: ({ children }) => <pre className="m-0 flex-1 pr-4 leading-[1.75]">{children}</pre>,
+};
+
+/**
+ * 패널 코드 탭의 줄 번호 보기 — 시안 .x-codev(12.5px · 행간 1.75 · 위아래 12, 번호 칸 44 · 오른쪽 16, 흐린 번호).
+ * 답 본문용 코드 블록(머리 · 줄바꿈 · 복사)을 패널 보기 칸 안에 또 넣지 않는다 — 복사는 패널 탭 줄 단추가 맡는다.
+ * 번호 칸과 코드가 같은 행간에 줄바꿈 없이(pre) 그려지므로 줄이 맞는다. 하이라이트는 답 본문과 같은 rehype-highlight.
+ */
+function CodeLines({ content, lang, scroll = true }: { content: string; lang: string; scroll?: boolean }) {
+  const code = content.replace(TRAILING_NEWLINE_RE, "");
+  const count = Math.max(1, countLines(content));
+  const numbers = useMemo(() => Array.from({ length: count }, (_, i) => i + 1).join("\n"), [count]);
+  const fence = fenceFor(code);
+  const body = (
+    <div data-code-lines="" className="flex min-w-max py-3 font-mono text-[12.5px] leading-[1.75] text-fg">
+      <pre aria-hidden className="m-0 w-11 shrink-0 select-none pr-4 text-right leading-[1.75] text-muted opacity-70">
+        {numbers}
+      </pre>
+      <ReactMarkdown rehypePlugins={CODE_LINES_REHYPE_PLUGINS} components={CODE_LINES_COMPONENTS}>
+        {`${fence}${lang}\n${code}\n${fence}`}
+      </ReactMarkdown>
+    </div>
+  );
+  return scroll ? <div className="h-full overflow-auto">{body}</div> : body;
+}
+
 function RawView({ content, lang }: { content: string; lang: string }) {
   return (
     <div className="h-full overflow-auto px-3">
@@ -249,11 +299,13 @@ export function ArtifactBody({
   const { kind, lang, content, streaming } = artifact;
   const previewKind = previewKindFor(kind, lang);
 
-  // 스트리밍 중 → 원본 표시
-  if (streaming) return <RawView content={content} lang={lang ?? kind} />;
+  // 패널 코드 탭은 줄 번호 보기(복사는 탭 줄). 탭 줄이 없는 곳(갤러리 상세 모달)은 복사 단추가 있는 코드 블록 그대로.
+  const lines = view === "code";
+  // 스트리밍 중 → 원본 표시(패널은 스트리밍 중 코드 탭만 연다)
+  if (streaming) return lines ? <CodeLines content={content} lang={lang ?? kind} /> : <RawView content={content} lang={lang ?? kind} />;
   // 미리보기가 없는 code 종류는 실행 뷰가 곧 코드 보기다(코드 탭 하나).
-  if (kind === "code" && !previewKind) return <CodeArtifactView artifact={artifact} sessionId={sessionId} version={version} />;
-  if (view === "code") return <RawView content={content} lang={lang ?? kind} />;
+  if (kind === "code" && !previewKind) return <CodeArtifactView artifact={artifact} sessionId={sessionId} version={version} lines={lines} />;
+  if (lines) return <CodeLines content={content} lang={lang ?? kind} />;
   if (kind === "markdown") {
     if (view === "doc") return <DocView artifact={artifact} version={version} />;
     return (
