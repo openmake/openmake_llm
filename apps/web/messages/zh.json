@@ -349,7 +349,7 @@
     "responseStyle": "回复风格",
     "stop": "停止",
     "send": "发送",
-    "disclaimer": "OpenMake 可能会出错，请核实重要信息。",
+    "disclaimer": "OpenMake 可能会出错，重要内容请核对出处。",
     "suppressedTag": "(未应用)",
     "externalModeNotice": "讨论和深度研究将使用所选的外部模型运行。",
     "toggle": {

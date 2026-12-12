@@ -349,7 +349,7 @@
     "responseStyle": "Response style",
     "stop": "Stop",
     "send": "Send",
-    "disclaimer": "OpenMake can make mistakes. Verify important information.",
+    "disclaimer": "OpenMake can make mistakes. Check the sources for important information.",
     "suppressedTag": "(not applied)",
     "externalModeNotice": "Discussion and Deep Research will run on the selected external model.",
     "toggle": {
