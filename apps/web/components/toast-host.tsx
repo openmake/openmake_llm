@@ -1,15 +1,22 @@
 "use client";
 
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { usePathname } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { CircleAlert, CircleCheck } from "lucide-react";
 import { ToastViewport, useToast } from "@astryxdesign/core/Toast";
 import { InternationalizationProvider } from "@astryxdesign/core/i18n";
 import { connectToastHost, localizeNetworkFailure, type ToastRequest } from "@/lib/toast";
-import { TOAST_ACTION_HIDE_MS, TOAST_MOBILE_BOTTOM_INSET_PX, TOAST_INSET_PX, TOAST_MAX_VISIBLE } from "@/lib/constants/workspace-shell";
+import { TOAST_ACTION_HIDE_MS, TOAST_BOTTOM_GAP_PX, TOAST_MAX_VISIBLE } from "@/lib/constants/workspace-shell";
+import { samePlacement, toastPlacement, type ToastBox, type ToastPlacement } from "@/lib/toast-placement";
 import { cn } from "@/lib/utils";
 
-/** 데스크톱(lg) 여부 — 모바일에서는 아래 탭바(52px) 위로 띄운다. matchMedia 가 없는 환경(시험)은 데스크톱 */
+/** 토스트가 가운데 설 본문 열(워크스페이스 레이아웃의 <main>) */
+export const TOAST_MAIN_SELECTOR = "[data-workspace-main]";
+/** 좁은 화면에서 토스트가 비켜 설 요소(탭바·아래 붙은 입력창). display:contents 감싸개면 자식들의 사각형을 쓴다 */
+export const TOAST_CLEARANCE_SELECTOR = "[data-toast-clearance]";
+
+/** 데스크톱(lg) 여부 — 모바일에서는 아래 탭바·입력창 위로 띄운다. matchMedia 가 없는 환경(시험)은 데스크톱 */
 const DESKTOP_QUERY = "(min-width: 1024px)";
 function subscribeDesktop(onChange: () => void): () => void {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") return () => {};
@@ -21,14 +28,40 @@ function readDesktop(): boolean {
   return typeof window === "undefined" || typeof window.matchMedia !== "function" || window.matchMedia(DESKTOP_QUERY).matches;
 }
 
+/** 보이는 사각형 — 상자가 없는 요소(display:contents 감싸개)는 자식들을 합친다. 그려지지 않으면(display:none 등) null */
+function boxOf(el: Element | null): ToastBox | null {
+  if (!el) return null;
+  const parts = el.getClientRects().length > 0 ? [el.getBoundingClientRect()] : [...el.children].map((child) => child.getBoundingClientRect());
+  const drawn = parts.filter((r) => r.width > 0 && r.height > 0);
+  if (drawn.length === 0) return null;
+  return {
+    top: Math.min(...drawn.map((r) => r.top)),
+    bottom: Math.max(...drawn.map((r) => r.bottom)),
+    left: Math.min(...drawn.map((r) => r.left)),
+    right: Math.max(...drawn.map((r) => r.right)),
+  };
+}
+
+function measurePlacement(isDesktop: boolean): ToastPlacement {
+  return toastPlacement({
+    viewportWidth: window.innerWidth,
+    viewportHeight: window.innerHeight,
+    main: boxOf(document.querySelector(TOAST_MAIN_SELECTOR)),
+    clearances: [...document.querySelectorAll(TOAST_CLEARANCE_SELECTOR)].map(boxOf).filter((b): b is ToastBox => b !== null),
+    isDesktop,
+  });
+}
+
 /** `notify()` 를 받아 Astryx 토스트로 띄운다 — ToastViewport 안에 있어야 useToast 가 그 뷰포트를 쓴다 */
-function ToastBridge() {
+function ToastBridge({ onBeforeShow }: { onBeforeShow: () => void }) {
   const showToast = useToast();
   // 서버에 닿지 못한 요청의 브라우저 원문("Failed to fetch" 등)은 화면 언어의 안내로 — 모든 토스트가 여기를 지난다
   const networkFailure = useTranslations("toast")("networkFailure");
   useEffect(
     () =>
       connectToastHost((received: ToastRequest) => {
+        // 띄우기 직전에 자리를 다시 잰다(입력창 높이·사이드바 접힘이 바뀌었을 수 있다) — 같은 틱이라 첫 그림부터 새 자리
+        onBeforeShow();
         const request = localizeNetworkFailure(received, networkFailure);
         const tone = request.tone ?? "info";
         let dismiss = () => {};
@@ -58,7 +91,8 @@ function ToastBridge() {
               className={cn(
                 "inline-flex h-8 shrink-0 items-center rounded-md px-2.5 text-sm font-medium text-inherit transition-colors pointer-coarse:h-11",
                 "hover:bg-[color-mix(in_srgb,currentColor_14%,transparent)]",
-                "outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-current",
+                // outline-solid — outline-none 이 둔 선 모양(none)을 포커스 때 되살린다(components/sidebar/styles.ts FOCUS_RING 참고)
+                "outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-current",
               )}
             >
               {action.label}
@@ -66,7 +100,7 @@ function ToastBridge() {
           ) : undefined,
         });
       }),
-    [showToast, networkFailure],
+    [showToast, networkFailure, onBeforeShow],
   );
   return null;
 }
@@ -74,24 +108,58 @@ function ToastBridge() {
 /**
  * 워크스페이스 토스트 자리 — 시안 v2 의 어두운 토스트(Astryx Toast, 반전 바탕).
  * Astryx 의 두 문구(닫기 단추·알림 영역 이름)는 앱 번역으로 덮는다 — 앱은 Astryx 번역 묶음을 싣지 않는다.
- * 시안은 화면 아래 가운데지만 Astryx 뷰포트는 네 모서리만 있어 오른쪽 아래에 둔다.
+ *
+ * 자리는 시안 `.x-toast` 처럼 본문 열(사이드바를 뺀 <main>)의 가운데 아래 22px 이다(`lib/toast-placement`).
+ * Astryx 뷰포트는 네 모서리 정렬만 있어서, 뷰포트의 양옆을 본문 열에 맞추고(layerInset) 줄을 가운데로 세운다
+ * (`app/globals.css` 의 `[data-toast-id]`). 좁은 화면에서는 탭바·아래 붙은 입력창 위로 띄워 전송 단추를 가리지 않는다.
+ * 쌓임은 Astryx 기본 — 새 토스트가 아래, 앞의 것은 위로 밀린다(시안은 한 장만 그린다).
  */
 export function ToastHost() {
   const locale = useLocale();
   const t = useTranslations("toast");
+  const pathname = usePathname();
   const isDesktop = useSyncExternalStore(subscribeDesktop, readDesktop, () => true);
+  const [placement, setPlacement] = useState<ToastPlacement>({ start: 0, end: 0, bottom: TOAST_BOTTOM_GAP_PX });
+  const remeasure = useCallback(() => {
+    const next = measurePlacement(isDesktop);
+    setPlacement((prev) => (samePlacement(prev, next) ? prev : next));
+  }, [isDesktop]);
+
+  // 본문 열·비켜 설 요소의 크기가 바뀌면(사이드바 접기, 입력창이 여러 줄로 늘어남, 창 크기) 다시 잰다. 화면을 옮기면 요소가 바뀐다
+  useLayoutEffect(() => {
+    remeasure();
+    window.addEventListener("resize", remeasure);
+    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(() => remeasure()) : null;
+    if (observer) {
+      const main = document.querySelector(TOAST_MAIN_SELECTOR);
+      if (main) observer.observe(main);
+      for (const el of document.querySelectorAll(TOAST_CLEARANCE_SELECTOR)) {
+        for (const target of el.getClientRects().length > 0 ? [el] : [...el.children]) observer.observe(target);
+      }
+    }
+    return () => {
+      window.removeEventListener("resize", remeasure);
+      observer?.disconnect();
+    };
+  }, [remeasure, pathname]);
+
   const overrides = useMemo(
     () => ({ [locale]: { "@astryx.toast.dismiss": t("dismiss"), "@astryx.toast.viewport": t("region") } }),
     [locale, t],
   );
+  // 뷰포트 자체의 아래 여백(Astryx: --spacing-4 + 안전 영역)을 빼서 토스트 아래 끝이 정확히 placement.bottom 에 오게 한다
+  const layerInset = useMemo(
+    () => ({
+      blockEnd: `calc(${placement.bottom}px - var(--spacing-4) - env(safe-area-inset-bottom, 0px))`,
+      inlineStart: placement.start,
+      inlineEnd: placement.end,
+    }),
+    [placement],
+  );
   return (
     <InternationalizationProvider locale={locale} overrides={overrides}>
-      <ToastViewport
-        position="bottomEnd"
-        maxVisible={TOAST_MAX_VISIBLE}
-        inset={{ bottom: isDesktop ? TOAST_INSET_PX : TOAST_MOBILE_BOTTOM_INSET_PX, end: TOAST_INSET_PX }}
-      >
-        <ToastBridge />
+      <ToastViewport position="bottomEnd" maxVisible={TOAST_MAX_VISIBLE} layerInset={layerInset}>
+        <ToastBridge onBeforeShow={remeasure} />
       </ToastViewport>
     </InternationalizationProvider>
   );
