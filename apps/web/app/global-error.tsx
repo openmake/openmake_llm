@@ -26,12 +26,12 @@ export default function GlobalError({
             <h1 className="text-lg font-bold text-fg">
               Something went wrong
               <span className="mt-0.5 block text-sm font-medium text-muted">
-                문제가 발생했습니다
+                문제가 발생했어요
               </span>
             </h1>
             <p className="mt-2 text-sm text-muted">
               The application failed to load. Please try again. / 애플리케이션을
-              불러오지 못했습니다. 다시 시도해 주세요.
+              불러오지 못했어요. 다시 시도해 주세요.
             </p>
             {error.digest && (
               <p className="mt-2 font-mono text-xs text-faint">ref: {error.digest}</p>

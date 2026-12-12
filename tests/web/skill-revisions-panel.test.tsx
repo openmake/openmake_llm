@@ -102,14 +102,14 @@ test('복원 실패는 패널에 오류를 보이고 onRestored 를 부르지 �
     await v.click(v.buttons('복원')[0]);
     await v.answer(true);
     await v.flush();
-    assert.match(v.text(), /복원하지 못했습니다/);
+    assert.match(v.text(), /복원하지 못했어요/);
     assert.equal(v.restored(), 0);
   } finally { v.cleanup(); }
 });
 
 test('이력이 없으면 안내, 볼 권한이 없으면(403) 패널을 숨긴다', async () => {
   const empty = await render({ list: [] });
-  try { assert.match(empty.text(), /아직 이전 버전이 없습니다/); } finally { empty.cleanup(); }
+  try { assert.match(empty.text(), /아직 이전 버전이 없어요/); } finally { empty.cleanup(); }
   const denied = await render({ listStatus: 403 });
   try { assert.equal(denied.panel(), null); } finally { denied.cleanup(); }
 });

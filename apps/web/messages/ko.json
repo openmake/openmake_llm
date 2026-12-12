@@ -272,28 +272,28 @@
   },
   "apiAccess": {
     "title": "OpenMake API 키",
-    "subtitle": "외부 애플리케이션에서 OpenMake API를 호출할 개발자 API 키를 발급·관리합니다.",
+    "subtitle": "외부 애플리케이션에서 OpenMake API를 호출할 개발자 API 키를 발급·관리해요.",
     "createTitle": "새 API 키 발급",
     "namePlaceholder": "키 이름 (예: my-app)",
     "createButton": "발급",
     "listTitle": "발급된 키",
     "loading": "불러오는 중…",
-    "empty": "아직 발급된 API 키가 없습니다.",
+    "empty": "아직 발급된 API 키가 없어요.",
     "neverUsed": "미사용",
-    "loadFailed": "API 키를 불러오지 못했습니다.",
-    "createFailed": "API 키 발급에 실패했습니다.",
-    "updateFailed": "상태 변경에 실패했습니다.",
-    "rotateFailed": "키 순환에 실패했습니다.",
-    "deleteFailed": "삭제에 실패했습니다.",
-    "rotateConfirm": "''{name}'' 키를 순환하시겠어요? 기존 키는 즉시 무효화됩니다.",
-    "deleteConfirm": "''{name}'' 키를 삭제하시겠어요? 되돌릴 수 없습니다.",
+    "loadFailed": "API 키를 불러오지 못했어요.",
+    "createFailed": "API 키 발급에 실패했어요.",
+    "updateFailed": "상태 변경에 실패했어요.",
+    "rotateFailed": "키 순환에 실패했어요.",
+    "deleteFailed": "삭제에 실패했어요.",
+    "rotateConfirm": "''{name}'' 키를 순환하시겠어요? 기존 키는 즉시 무효화돼요.",
+    "deleteConfirm": "''{name}'' 키를 삭제하시겠어요? 되돌릴 수 없어요.",
     "reveal": {
       "title": "지금만 표시되는 평문 키",
-      "warning": "이 키는 다시 볼 수 없습니다. 지금 안전한 곳에 복사해 두세요.",
+      "warning": "이 키는 다시 볼 수 없어요. 지금 안전한 곳에 복사해 두세요.",
       "dismiss": "닫기",
       "copyKey": "키 복사",
       "copied": "복사됨",
-      "bridgeHint": "이 키는 데스크톱 앱과 CLI 연결 전용입니다. 데스크톱 앱의 설정 또는 CLI 의 로그인(openmake-code login)에 넣으세요. 추론 API 호출에는 쓸 수 없습니다.",
+      "bridgeHint": "이 키는 데스크톱 앱과 CLI 연결 전용이에요. 데스크톱 앱의 설정 또는 CLI 의 로그인(openmake-code login)에 넣으세요. 추론 API 호출에는 쓸 수 없어요.",
       "curlTitle": "빠른 시작 (curl)",
       "copyCurl": "curl 복사"
     },
@@ -314,7 +314,7 @@
       "activate": "활성화",
       "deactivate": "비활성화",
       "rotate": "순환",
-      "rotateInactive": "비활성 키는 순환할 수 없습니다 — 먼저 활성화하세요",
+      "rotateInactive": "비활성 키는 순환할 수 없어요 — 먼저 활성화하세요",
       "delete": "삭제"
     },
     "scope": {
@@ -324,10 +324,10 @@
       "chat": "추론 API",
       "discord": "Discord 봇",
       "hint": {
-        "full": "모든 API 에 접근합니다.",
+        "full": "모든 API 에 접근해요.",
         "bridge": "OpenMake Code CLI 의 로컬 실행 전용 — 추론 API·토큰 소비는 불가.",
         "chat": "OpenAI 호환 추론 API 전용.",
-        "discord": "Discord 봇 전용 — 봇 설정 수신(discord)과 추론 API(chat) 스코프를 함께 발급합니다."
+        "discord": "Discord 봇 전용 — 봇 설정 수신(discord)과 추론 API(chat) 스코프를 함께 발급해요."
       }
     }
   },
@@ -543,7 +543,7 @@
     },
     "emptyState": {
       "title": "무엇부터 <grad>시작할까요?</grad>",
-      "languageHint": "어떤 언어로 질문해도 같은 언어로 답변합니다.",
+      "languageHint": "어떤 언어로 질문해도 같은 언어로 답변해요.",
       "compareCta": "모델 비교",
       "compareHint": "두 모델에게 같은 질문을 던지고 답변을 나란히 비교해 보세요.",
       "greeting": {
@@ -667,7 +667,7 @@
   },
   "compare": {
     "title": "모델 비교",
-    "subtitle": "같은 질문을 두 모델에게 동시에 보내고 답변을 나란히 봅니다",
+    "subtitle": "같은 질문을 두 모델에게 동시에 보내고 답변을 나란히 봐요",
     "backToChat": "채팅으로 돌아가기",
     "laneA": "패널 A",
     "laneB": "패널 B",
@@ -677,10 +677,10 @@
     "stop": "중지",
     "reset": "초기화",
     "notConnected": "연결 중...",
-    "resumeLost": "연결이 끊겨 답변을 이어받지 못했습니다. 다시 질문해 주세요.",
-    "emptyPane": "아직 답변이 없습니다.",
+    "resumeLost": "연결이 끊겨 답변을 이어받지 못했어요. 다시 질문해 주세요.",
+    "emptyPane": "아직 답변이 없어요.",
     "tokensPerSec": "{value} tok/s",
-    "sameModelHint": "두 패널이 같은 모델입니다 — 다른 모델을 골라야 비교가 됩니다.",
+    "sameModelHint": "두 패널이 같은 모델이에요 — 다른 모델을 골라야 비교가 돼요.",
     "thinking": "추론 과정",
     "thinkingToggle": "Thinking",
     "thinkingOn": "Thinking 켜기",
@@ -725,9 +725,9 @@
     "share": {
       "title": "아티팩트 공유",
       "close": "닫기",
-      "viewerDisabled": "뷰어가 비활성화되어 있습니다(ARTIFACT_VIEWER_ENABLED). 관리자에게 문의하세요.",
-      "publishFailed": "공유에 실패했습니다",
-      "unpublishFailed": "공유 중단에 실패했습니다",
+      "viewerDisabled": "뷰어가 비활성화돼 있어요(ARTIFACT_VIEWER_ENABLED). 관리자에게 문의하세요.",
+      "publishFailed": "공유에 실패했어요",
+      "unpublishFailed": "공유 중단에 실패했어요",
       "visibility": {
         "private": {
           "label": "비공개",
@@ -748,16 +748,16 @@
       "updateSettings": "공유 설정 갱신",
       "publish": "공유하기",
       "downloadBundle": "정적 HTML 내려받기",
-      "bundleMissing": "뷰어 파일이 없습니다 — 다시 게시한 뒤 시도하세요",
-      "bundleFailed": "HTML 을 내려받지 못했습니다"
+      "bundleMissing": "뷰어 파일이 없어요 — 다시 게시한 뒤 시도하세요",
+      "bundleFailed": "HTML 을 내려받지 못했어요"
     },
     "page": {
-      "viewerOpenFailed": "뷰어를 열 수 없습니다",
+      "viewerOpenFailed": "뷰어를 열 수 없어요",
       "title": "아티팩트",
-      "description": "생성한 산출물을 모아보고, 별도 오리진 뷰어로 공유합니다.",
+      "description": "생성한 산출물을 모아보고, 별도 오리진 뷰어로 공유해요.",
       "loading": "불러오는 중...",
-      "emptyTitle": "아티팩트가 없습니다",
-      "emptyDesc": "채팅에서 코드·HTML·차트 등 산출물을 만들면 여기에 모입니다.",
+      "emptyTitle": "아티팩트가 없어요",
+      "emptyDesc": "채팅에서 코드·HTML·차트 등 산출물을 만들면 여기에 모여요.",
       "notShared": "미공유",
       "openViewer": "뷰어 열기",
       "share": "공유",
@@ -908,13 +908,13 @@
     "userBadge": "사용자",
     "filterAll": "전체",
     "loading": "불러오는 중...",
-    "emptyTitle": "스킬이 없습니다",
+    "emptyTitle": "스킬이 없어요",
     "emptyDesc": "다른 카테고리를 선택하거나 새 스킬을 추가하세요.",
-    "deleteConfirm": "\"{name}\" 스킬을 삭제하시겠습니까?",
+    "deleteConfirm": "\"{name}\" 스킬을 삭제할까요?",
     "deleteFailed": "삭제 실패",
     "assignFailed": "할당 변경 실패",
     "pageTitle": "스킬 라이브러리",
-    "pageDescription": "재사용 가능한 매니페스트와 도구 바인딩을 관리합니다.",
+    "pageDescription": "재사용 가능한 매니페스트와 도구 바인딩을 관리해요.",
     "uploadButton": ".SKILL 업로드",
     "installButton": "주소로 설치",
     "autoButton": "AI 자동생성",
@@ -954,8 +954,8 @@
       "instructionsPlaceholder": "이 스킬이 수행할 작업을 상세히 기술하세요..."
     },
     "upload": {
-      "failed": "파일을 읽지 못했습니다.",
-      "hint": ".SKILL 또는 .md YAML frontmatter 파일을 업로드합니다. (최대 256KB)",
+      "failed": "파일을 읽지 못했어요.",
+      "hint": ".SKILL 또는 .md YAML frontmatter 파일을 업로드해요. (최대 256KB)",
       "fileLabel": "파일 선택",
       "submit": "다음"
     },
@@ -966,7 +966,7 @@
       "processing": "처리 중...",
       "done": "생성 완료!",
       "generateFailed": "생성 실패",
-      "hint": "자연어 목적을 입력하면 LLM이 스킬 매니페스트를 자동 생성합니다.",
+      "hint": "자연어 목적을 입력하면 LLM이 스킬 매니페스트를 자동 생성해요.",
       "purposeLabel": "스킬 목적 *",
       "purposePlaceholder": "예: PDF 문서를 업로드하면 핵심 내용을 3줄로 요약하는 스킬",
       "targetLabel": "대상 사용자 (선택)",
@@ -980,21 +980,21 @@
     },
     "draft": {
       "approveFailed": "승인 실패",
-      "rejectConfirm": "이 draft를 거부(보관)하시겠습니까?",
+      "rejectConfirm": "이 draft를 거부(보관)할까요?",
       "rejectFailed": "거부 실패",
       "loading": "Draft 불러오는 중...",
-      "emptyTitle": "승인 대기 중인 Draft가 없습니다",
-      "emptyDesc": "AI 로 자동 생성했거나 조직이 배포한 스킬이 여기 나타납니다.",
+      "emptyTitle": "승인 대기 중인 Draft가 없어요",
+      "emptyDesc": "AI 로 자동 생성했거나 조직이 배포한 스킬이 여기 나타나요.",
       "approve": "승인",
       "reject": "거부",
       "rewrite": {
         "button": "호환 재작성",
         "analyzing": "이 환경에 맞게 다듬을 부분을 확인하는 중…",
         "applying": "적용 중…",
-        "noChange": "이 환경 기준으로 바꿀 부분이 없습니다.",
-        "failed": "재작성 제안을 만들지 못했습니다 (원문은 그대로입니다).",
+        "noChange": "이 환경 기준으로 바꿀 부분이 없어요.",
+        "failed": "재작성 제안을 만들지 못했어요 (원문은 그대로예요).",
         "proposalTitle": "재작성 제안",
-        "reviewHint": "적용하면 스킬 본문이 이 내용으로 교체됩니다. 확인 후 적용하세요.",
+        "reviewHint": "적용하면 스킬 본문이 이 내용으로 교체돼요. 확인 후 적용하세요.",
         "apply": "적용",
         "discard": "버리기",
         "dismiss": "닫기",
@@ -1006,9 +1006,9 @@
         "approve": "선택 승인",
         "reject": "선택 거부",
         "otherGroup": "확장 외 스킬",
-        "approveConfirm": "선택한 {count}개를 승인할까요? 승인 즉시 채팅에서 사용됩니다.",
-        "rejectConfirm": "선택한 {count}개를 거부할까요? 보관 처리되며 삭제되지는 않습니다.",
-        "partial": "{total}개 중 {ok}개만 처리됐습니다. 나머지는 이미 처리됐거나 권한이 없습니다.",
+        "approveConfirm": "선택한 {count}개를 승인할까요? 승인 즉시 채팅에서 사용돼요.",
+        "rejectConfirm": "선택한 {count}개를 거부할까요? 보관 처리되며 삭제되지는 않아요.",
+        "partial": "{total}개 중 {ok}개만 처리됐어요. 나머지는 이미 처리됐거나 권한이 없어요.",
         "failed": "일괄 처리 실패"
       }
     },
@@ -1016,13 +1016,13 @@
     "revisions": {
       "title": "이전 버전",
       "loading": "불러오는 중…",
-      "empty": "아직 이전 버전이 없습니다. 수정하면 그 직전 내용이 여기에 남습니다.",
-      "loadFailed": "이전 버전을 불러오지 못했습니다.",
+      "empty": "아직 이전 버전이 없어요. 수정하면 그 직전 내용이 여기에 남아요.",
+      "loadFailed": "이전 버전을 불러오지 못했어요.",
       "savedAt": "{date} 까지의 내용",
       "restore": "복원",
-      "confirmRestore": "{date} 까지의 내용으로 복원할까요? 지금 내용은 이전 버전으로 남습니다.",
-      "restoreFailed": "복원하지 못했습니다: {error}",
-      "note": "수정할 때마다 직전 내용이 남습니다(최근 30개). 복원해도 지금 내용은 사라지지 않습니다."
+      "confirmRestore": "{date} 까지의 내용으로 복원할까요? 지금 내용은 이전 버전으로 남아요.",
+      "restoreFailed": "복원하지 못했어요: {error}",
+      "note": "수정할 때마다 직전 내용이 남아요(최근 30개). 복원해도 지금 내용은 사라지지 않아요."
     }
   },
   "agentTasks": {
@@ -1371,18 +1371,18 @@
   },
   "customAgents": {
     "pageTitle": "커스텀 에이전트",
-    "pageDescription": "나만의 시스템 프롬프트로 특화된 에이전트를 정의합니다.",
+    "pageDescription": "나만의 시스템 프롬프트로 특화된 에이전트를 정의해요.",
     "newAgent": "새 에이전트",
     "loading": "불러오는 중...",
-    "emptyTitle": "아직 커스텀 에이전트가 없습니다",
+    "emptyTitle": "아직 커스텀 에이전트가 없어요",
     "emptyDescription": "새 에이전트를 만들어 채팅에 사용하세요.",
     "createNewAgent": "새 에이전트 만들기",
     "systemPromptHeading": "시스템 프롬프트",
     "edit": "편집",
     "deleteAria": "삭제",
-    "deleteConfirm": "\"{name}\" 에이전트를 삭제하시겠습니까?",
+    "deleteConfirm": "\"{name}\" 에이전트를 삭제할까요?",
     "deleteFailed": "삭제 실패: {error}",
-    "noDescription": "설명이 없습니다.",
+    "noDescription": "설명이 없어요.",
     "genericError": "오류",
     "createModalTitle": "새 에이전트 생성",
     "editModalTitle": "에이전트 편집",
@@ -1401,18 +1401,18 @@
     "saveFailed": "저장 실패: {error}",
     "serverError": "서버 오류",
     "loadingDrafts": "Draft 불러오는 중...",
-    "noDraftsTitle": "승인 대기 중인 Draft가 없습니다",
+    "noDraftsTitle": "승인 대기 중인 Draft가 없어요",
     "approve": "승인",
     "reject": "거부",
     "approveFailed": "승인 실패: {error}",
     "rejectFailed": "거부 실패: {error}",
-    "rejectConfirm": "이 draft 에이전트를 거부(보관)하시겠습니까?",
+    "rejectConfirm": "이 draft 에이전트를 거부(보관)할까요?",
     "useInChat": "채팅에서 사용",
     "inUseDeselect": "사용 중 · 해제",
     "deselect": "에이전트 해제",
     "modelLabel": "모델",
     "modelInherit": "상속(요청 모델/기본값)",
-    "modelHelp": "지정 시 이 에이전트 대화는 항상 이 모델을 사용합니다(채팅에서 다른 모델을 직접 고르면 그 선택이 우선). 외부 모델은 API 키 등록이 필요합니다.",
+    "modelHelp": "지정 시 이 에이전트 대화는 항상 이 모델을 사용해요(채팅에서 다른 모델을 직접 고르면 그 선택이 우선). 외부 모델은 API 키 등록이 필요해요.",
     "sharedBadge": "공유됨",
     "sharedByOtherBadge": "워크스페이스",
     "share": "워크스페이스에 공유",
@@ -1427,25 +1427,25 @@
     "visibilityAria": "에이전트 공개 범위",
     "viewSystemPrompt": "시스템 프롬프트 보기",
     "agentOrigin": "출처: {source}",
-    "itemUnavailable": "이 에이전트를 열 수 없습니다."
+    "itemUnavailable": "이 에이전트를 열 수 없어요."
   },
   "research": {
     "pageTitle": "딥 리서치 기록",
-    "pageDescription": "지난 리서치 결과를 조회합니다. 실행은 채팅의 딥 리서치 모드에서 진행됩니다.",
-    "runBanner": "딥 리서치는 채팅 입력창의 <mode>딥 리서치</mode> 모드로 실행하세요. 이 페이지에서는 지난 리서치 결과를 조회합니다.",
+    "pageDescription": "지난 리서치 결과를 조회해요. 실행은 채팅의 딥 리서치 모드에서 진행돼요.",
+    "runBanner": "딥 리서치는 채팅 입력창의 <mode>딥 리서치</mode> 모드로 실행하세요. 이 페이지에서는 지난 리서치 결과를 조회해요.",
     "goToChat": "채팅으로 이동",
     "pastResearch": "지난 리서치",
-    "sessionEmpty": "아직 리서치가 없습니다.",
+    "sessionEmpty": "아직 리서치가 없어요.",
     "report": "보고서",
     "keyFindings": "주요 발견",
-    "reportPendingRunning": "리서치 진행 중 — 합성 완료 후 보고서가 표시됩니다.",
-    "reportPending": "보고서는 합성 완료 후 표시됩니다.",
+    "reportPendingRunning": "리서치 진행 중 — 합성 완료 후 보고서가 표시돼요.",
+    "reportPending": "보고서는 합성 완료 후 표시돼요.",
     "collectedSources": "수집 소스",
     "sourceCount": "{count}건",
     "verified": "검증됨",
     "unverified": "미검증",
     "deleteTitle": "삭제",
-    "deleteConfirm": "\"{topic}...\" 리서치를 삭제하시겠습니까?",
+    "deleteConfirm": "\"{topic}...\" 리서치를 삭제할까요?",
     "deleteFailed": "삭제 실패",
     "status": {
       "pending": "대기",
@@ -1488,7 +1488,7 @@
     "daysAgo": "{count}일 전",
     "cancel": "취소",
     "title": "MCP 서버",
-    "description": "로컬 도구를 LLM 이 사용할 수 있도록 연결합니다.",
+    "description": "로컬 도구를 LLM 이 사용할 수 있도록 연결해요.",
     "catalog": "카탈로그",
     "addServer": "서버 추가",
     "tabServers": "서버 목록",
@@ -1500,7 +1500,7 @@
     "colLastChecked": "마지막 확인",
     "colAction": "액션",
     "loading": "로딩 중…",
-    "emptyServers": "연결된 MCP 서버가 없습니다. 카탈로그에서 추가하세요.",
+    "emptyServers": "연결된 MCP 서버가 없어요. 카탈로그에서 추가하세요.",
     "status": {
       "connected": "연결됨",
       "degraded": "지연",
@@ -1515,14 +1515,14 @@
     "reject": "거부",
     "envEdit": "자격증명",
     "envEditTitle": "자격증명 변경",
-    "envEditHint": "변경할 값만 입력하세요. 비워 둔 항목은 기존 값이 그대로 유지됩니다.",
+    "envEditHint": "변경할 값만 입력하세요. 비워 둔 항목은 기존 값이 그대로 유지돼요.",
     "envSecretHint": "암호화 저장됨",
     "envOptionalTag": "선택",
     "envUnchangedPlaceholder": "변경하지 않음",
     "envSave": "저장",
-    "envSaved": "자격증명을 변경했습니다.",
-    "envSavedRespawn": "자격증명을 변경했습니다. 기존 연결이 종료되었으며, 다시 연결되면 새 값이 적용됩니다.",
-    "envUpdateError": "자격증명 변경에 실패했습니다",
+    "envSaved": "자격증명을 변경했어요.",
+    "envSavedRespawn": "자격증명을 변경했어요. 기존 연결이 종료되었으며, 다시 연결되면 새 값이 적용돼요.",
+    "envUpdateError": "자격증명 변경에 실패했어요",
     "tabInstances": "인스턴스 상태",
     "pendingApprovals": "승인 대기",
     "disabledLabel": "사용 안 함",
@@ -1538,22 +1538,22 @@
     "toggleFailed": "변경 실패",
     "oauthLogin": "로그인",
     "oauthLogout": "로그아웃",
-    "oauthLogoutTitle": "저장된 OAuth 토큰을 지우고 연결을 끊습니다",
+    "oauthLogoutTitle": "저장된 OAuth 토큰을 지우고 연결을 끊어요",
     "oauthStartFailed": "OAuth 로그인 시작 실패",
-    "oauthOk": "{server} 로그인 완료 — 연결을 시도합니다",
+    "oauthOk": "{server} 로그인 완료 — 연결을 시도해요",
     "oauthFailed": "{server} 로그인 실패 ({reason})",
     "renameTitle": "이름 변경",
     "renameLabel": "서버 이름",
-    "renameHint": "도구 이름 앞에 붙습니다(예: mcp-notion::search). 변경 후 재연결되어야 적용됩니다.",
-    "renameDone": "이름을 \"{name}\" 로 바꿨습니다. 다음 연결부터 적용됩니다.",
-    "renameError": "이름 변경에 실패했습니다",
+    "renameHint": "도구 이름 앞에 붙어요(예: mcp-notion::search). 변경 후 재연결되어야 적용돼요.",
+    "renameDone": "이름을 \"{name}\" 로 바꿨어요. 다음 연결부터 적용돼요.",
+    "renameError": "이름 변경에 실패했어요",
     "save": "저장",
     "delete": "삭제",
     "deleteTitle": "서버 삭제",
     "deleteConfirm": "이 MCP 서버 등록을 삭제할까요?",
-    "deleteHint": "되돌릴 수 없습니다. 저장된 자격증명(env)도 함께 삭제되며, 실행 중인 인스턴스가 있으면 종료됩니다. 다시 쓰려면 카탈로그에서 새로 설치해야 합니다.",
-    "deleteDone": "\"{name}\" 서버를 삭제했습니다.",
-    "deleteError": "삭제에 실패했습니다",
+    "deleteHint": "되돌릴 수 없어요. 저장된 자격증명(env)도 함께 삭제되며, 실행 중인 인스턴스가 있으면 종료돼요. 다시 쓰려면 카탈로그에서 새로 설치해야 해요.",
+    "deleteDone": "\"{name}\" 서버를 삭제했어요.",
+    "deleteError": "삭제에 실패했어요",
     "exposure": {
       "label": {
         "auto": "모델에 자동 노출",
@@ -1562,16 +1562,16 @@
         "none": "모델에 노출 안 됨"
       },
       "hint": {
-        "auto": "메시지에 서버를 언급하지 않아도 매 턴 일부 도구가 모델에 실립니다.",
-        "on_mention": "메시지에 이 서버 이름을 언급하면 도구가 모델에 실립니다.",
-        "on_demand": "도구가 직접 실리지 않고, 모델이 mcp_list_tools / mcp_call 로 찾아 씁니다.",
-        "viaMetaTools": "언급하지 않아도 모델이 mcp_call 로 쓸 수 있습니다."
+        "auto": "메시지에 서버를 언급하지 않아도 매 턴 일부 도구가 모델에 실려요.",
+        "on_mention": "메시지에 이 서버 이름을 언급하면 도구가 모델에 실려요.",
+        "on_demand": "도구가 직접 실리지 않고, 모델이 mcp_list_tools / mcp_call 로 찾아 써요.",
+        "viaMetaTools": "언급하지 않아도 모델이 mcp_call 로 쓸 수 있어요."
       },
       "reason": {
-        "disabled": "사용 안 함으로 둔 서버라 모델이 쓸 수 없습니다.",
-        "not_connected": "연결돼 있지 않아 모델이 쓸 수 없습니다.",
-        "no_tools": "연결됐지만 도구가 없어 모델이 쓸 수 없습니다.",
-        "meta_tools_off": "전역 서버는 mcp_call 로만 쓰는데 그 기능이 꺼져 있습니다."
+        "disabled": "사용 안 함으로 둔 서버라 모델이 쓸 수 없어요.",
+        "not_connected": "연결돼 있지 않아 모델이 쓸 수 없어요.",
+        "no_tools": "연결됐지만 도구가 없어 모델이 쓸 수 없어요.",
+        "meta_tools_off": "전역 서버는 mcp_call 로만 쓰는데 그 기능이 꺼져 있어요."
       }
     },
     "transportNotice": {
@@ -1581,14 +1581,14 @@
         "endpoint-moved": "새 주소로 이전 필요"
       },
       "hint": {
-        "deprecated-transport": "SSE 전송은 MCP 사양에서 지원 종료(deprecated)됐습니다. 지금은 그대로 연결됩니다.",
-        "endpoint-sunset": "이 서버 주소는 곧 꺼집니다.",
-        "endpoint-moved": "이 서버는 새 주소로 옮겨 갑니다."
+        "deprecated-transport": "SSE 전송은 MCP 사양에서 지원 종료(deprecated)됐어요. 지금은 그대로 연결돼요.",
+        "endpoint-sunset": "이 서버 주소는 곧 꺼져요.",
+        "endpoint-moved": "이 서버는 새 주소로 옮겨 가요."
       },
       "sunsetOn": "종료일: {date}.",
       "replacement": "새 주소: {url}",
       "replacementCandidate": "Streamable HTTP 주소 후보: {url} (서버 안내로 확인하세요)",
-      "reauth": "새 주소로 다시 등록한 뒤 다시 로그인해야 합니다(이전 OAuth 연결은 쓸 수 없습니다)."
+      "reauth": "새 주소로 다시 등록한 뒤 다시 로그인해야 해요(이전 OAuth 연결은 쓸 수 없어요)."
     },
     "declaredExtensions": {
       "label": {
@@ -1600,12 +1600,12 @@
         "unknown": "알 수 없는 확장"
       },
       "hint": {
-        "skills": "이 서버는 Skills over MCP 로 스킬을 제공합니다. OpenMake 는 아직 이 경로로 스킬을 받지 않습니다 — 서버의 도구는 그대로 쓸 수 있습니다.",
-        "apps": "이 서버는 MCP Apps(대화형 UI)를 선언했습니다. OpenMake 는 UI 를 그리지 않고 도구 결과만 받습니다.",
-        "tasks": "이 서버는 MCP Tasks(장기 작업)를 선언했습니다. OpenMake 는 Tasks 를 쓰지 않고 일반 도구 호출로만 부릅니다.",
-        "events": "이 서버는 MCP Events 를 선언했습니다. OpenMake 는 이벤트를 구독하지 않습니다.",
-        "auth": "이 서버는 인증 확장을 선언했습니다. OpenMake 는 이 확장을 쓰지 않고 기존 OAuth 로 로그인합니다.",
-        "unknown": "이 서버가 OpenMake 가 모르는 MCP 확장을 선언했습니다. 서버의 기본 도구는 그대로 쓸 수 있습니다."
+        "skills": "이 서버는 Skills over MCP 로 스킬을 제공해요. OpenMake 는 아직 이 경로로 스킬을 받지 않아요 — 서버의 도구는 그대로 쓸 수 있어요.",
+        "apps": "이 서버는 MCP Apps(대화형 UI)를 선언했어요. OpenMake 는 UI 를 그리지 않고 도구 결과만 받아요.",
+        "tasks": "이 서버는 MCP Tasks(장기 작업)를 선언했어요. OpenMake 는 Tasks 를 쓰지 않고 일반 도구 호출로만 불러요.",
+        "events": "이 서버는 MCP Events 를 선언했어요. OpenMake 는 이벤트를 구독하지 않아요.",
+        "auth": "이 서버는 인증 확장을 선언했어요. OpenMake 는 이 확장을 쓰지 않고 기존 OAuth 로 로그인해요.",
+        "unknown": "이 서버가 OpenMake 가 모르는 MCP 확장을 선언했어요. 서버의 기본 도구는 그대로 쓸 수 있어요."
       }
     },
     "dismissNotice": "닫기"
@@ -1615,8 +1615,8 @@
     "pageDescription": "설치 가능한 MCP 서버와 스킬을 둘러보고 워크스페이스에 추가하세요.",
     "searchPlaceholder": "이름, 제공자, 설명으로 검색…",
     "loading": "로딩 중…",
-    "emptyState": "검색 결과가 없습니다.",
-    "noDescription": "설명이 없습니다.",
+    "emptyState": "검색 결과가 없어요.",
+    "noDescription": "설명이 없어요.",
     "kindSkill": "스킬",
     "kindServer": "서버",
     "installed": "설치됨",
@@ -1626,7 +1626,7 @@
     "optionalTag": "(선택)",
     "installFormTitle": "설치 설정",
     "nameLabel": "서버 이름",
-    "nameHint": "도구 이름 앞에 붙습니다(예: mcp-notion::search). 영숫자·_·- 만 사용."
+    "nameHint": "도구 이름 앞에 붙어요(예: mcp-notion::search). 영숫자·_·- 만 사용."
   },
   "mcpMonitoring": {
     "title": "MCP 모니터링",
@@ -1684,7 +1684,7 @@
       "continueAsGuest": "게스트로 계속하기",
       "noAccount": "계정이 없으신가요?",
       "signUp": "회원가입",
-      "loginFailed": "로그인에 실패했습니다."
+      "loginFailed": "로그인에 실패했어요."
     },
     "register": {
       "subtitle": "계정을 만들고 시작하세요",
@@ -1693,13 +1693,13 @@
       "emailLabel": "이메일",
       "passwordLabel": "비밀번호",
       "birthDateLabel": "생년월일",
-      "agreeTerms": "<b>서비스 이용약관</b>에 동의합니다",
-      "agreePrivacy": "<b>개인정보 처리방침</b>에 동의합니다",
+      "agreeTerms": "<b>서비스 이용약관</b>에 동의해요",
+      "agreePrivacy": "<b>개인정보 처리방침</b>에 동의해요",
       "submit": "회원가입",
       "haveAccount": "이미 계정이 있으신가요?",
       "signIn": "로그인",
-      "agreementRequired": "서비스 이용약관 및 개인정보 처리방침에 동의해야 합니다.",
-      "registerFailed": "회원가입에 실패했습니다."
+      "agreementRequired": "서비스 이용약관 및 개인정보 처리방침에 동의해야 해요.",
+      "registerFailed": "회원가입에 실패했어요."
     }
   },
   "admin": {
@@ -2417,15 +2417,15 @@
     "passwordLabel": "비밀번호",
     "passwordHint": "8자 이상, 대문자·숫자·특수문자 각 1자 이상",
     "passwordConfirmLabel": "비밀번호 확인",
-    "passwordMismatch": "비밀번호가 일치하지 않습니다.",
+    "passwordMismatch": "비밀번호가 일치하지 않아요.",
     "llmSection": "LLM 게이트웨이 (선택)",
-    "llmOptionalHint": "나중에 관리자 → 시스템 설정에서도 변경할 수 있습니다.",
+    "llmOptionalHint": "나중에 관리자 → 시스템 설정에서도 변경할 수 있어요.",
     "llmBaseUrlLabel": "게이트웨이 주소",
     "llmApiKeyLabel": "API 키",
     "submit": "설정 완료",
-    "failed": "설정에 실패했습니다.",
+    "failed": "설정에 실패했어요.",
     "doneTitle": "설정 완료!",
-    "doneDesc": "관리자 계정이 생성되었습니다. 로그인해 주세요.",
+    "doneDesc": "관리자 계정이 생성됐어요. 로그인해 주세요.",
     "goLogin": "로그인으로 이동"
   },
   "adminSchedules": {
@@ -2453,18 +2453,18 @@
   },
   "usage": {
     "title": "사용량",
-    "description": "내 계정 기준 토큰·요청 사용량입니다.",
+    "description": "내 계정 기준 토큰·요청 사용량이에요.",
     "updatedAt": "갱신 {time}",
     "refresh": "새로고침",
     "loading": "불러오는 중...",
-    "noData": "데이터가 없습니다.",
+    "noData": "데이터가 없어요.",
     "dailyTitle": "일별 토큰 사용량 (최근 14일)",
     "tokenTooltip": "{date} · {count} 토큰",
     "systemMonitorTitle": "시스템 토큰 모니터링",
     "dailyTokens7d": "일별 토큰 (최근 7일)",
     "hourlyTokens": "시간별 토큰",
     "modelUsageTitle": "모델별 사용 비중",
-    "noModelData": "모델별 사용 데이터가 없습니다.",
+    "noModelData": "모델별 사용 데이터가 없어요.",
     "stat": {
       "monthTokens": "이번 달 토큰",
       "requests": "요청 수",
@@ -2498,33 +2498,33 @@
     "costColUsd": "USD",
     "costColKrw": "KRW",
     "costRateNote": "단가 가정: 입력 ${input}/1M · 출력 ${output}/1M (출력 비중 {ratio}%) · 환율 ₩{fx}/$ — 서버 환경변수로 조정 가능",
-    "costNoData": "집계할 사용량이 없습니다",
+    "costNoData": "집계할 사용량이 없어요",
     "costCoverage": "집계 범위: {since} 이후 기록 기준 (그 이전 사용분은 토큰 기록 부재로 미포함)",
     "quotaTitle": "내 토큰 쿼터",
-    "quotaSubtitle": "요청이 실제로 차단되는 기준입니다. 소진 시 새 응답이 거부됩니다.",
+    "quotaSubtitle": "요청이 실제로 차단되는 기준이에요. 소진 시 새 응답이 거부돼요.",
     "quotaHourly": "시간당",
     "quotaWeekly": "주간",
     "quotaResetAt": "{time}에 초기화",
-    "quotaExceeded": "시간당 쿼터를 모두 사용했습니다. 초기화 시각 이후 다시 요청할 수 있습니다.",
+    "quotaExceeded": "시간당 쿼터를 모두 사용했어요. 초기화 시각 이후 다시 요청할 수 있어요.",
     "globalQuotaTitle": "전역 쿼터 소진율 (서버 전체)",
     "globalQuotaNote": "프로세스 재시작 시 초기화되는 전역 관측치 — 개인 쿼터와 별개",
-    "loadFailed": "사용량을 불러오지 못했습니다",
+    "loadFailed": "사용량을 불러오지 못했어요",
     "quotaRequestMore": "추가 한도 요청",
     "quotaRequestPending": "관리자 승인 대기 중",
     "statementTitle": "월 명세서",
     "statementMonth": "월",
-    "statementSubtitle": "원장(cost_ledger) 기준 실제 회계 — 단가 미등록 항목은 0 으로 기록됩니다",
+    "statementSubtitle": "원장(cost_ledger) 기준 실제 회계 — 단가 미등록 항목은 0 으로 기록돼요",
     "statementFinal": "확정",
     "statementLive": "집계 중",
-    "statementEmpty": "이 달의 기록이 없습니다.",
+    "statementEmpty": "이 달의 기록이 없어요.",
     "statementQty": "수량",
     "statementTotal": "합계",
-    "monthlyCoverage": "원장에 기록된 토큰 · {from}부터 {to} 전까지 (UTC). 요청·오류·응답 시간은 계측된 모델 호출 기준입니다.",
+    "monthlyCoverage": "원장에 기록된 토큰 · {from}부터 {to} 전까지 (UTC). 요청·오류·응답 시간은 계측된 모델 호출 기준이에요.",
     "globalWindowTokens": "서버 토큰 사용 · 시간당 {hourly} · 주간 {weekly}",
     "quotaRequestHistory": "쿼터 신청 내역",
     "quotaGrants": "추가 부여 내역",
-    "quotaRequestFailed": "증액 신청에 실패했습니다.",
-    "quotaHistoryFailed": "신청 또는 부여 내역을 불러올 수 없습니다.",
+    "quotaRequestFailed": "증액 신청에 실패했어요.",
+    "quotaHistoryFailed": "신청 또는 부여 내역을 불러올 수 없어요.",
     "quotaRequestStatus": {
       "pending": "대기 중",
       "approved": "승인됨",
@@ -2539,19 +2539,19 @@
   },
   "developer": {
     "pageTitle": "개발자 문서",
-    "pageDescription": "OpenMake LLM API를 통합하고 자동화합니다.",
+    "pageDescription": "OpenMake LLM API를 통합하고 자동화해요.",
     "apiInfo": {
       "title": "API 기본 정보",
       "apiVersionLabel": "API 버전",
       "versionBlock": "/api/v1  — OpenAI 호환 엔드포인트\n/api — OpenMake 전용 엔드포인트",
-      "description": "OpenMake LLM API는 OpenAI Chat Completions API와 호환됩니다. 기존 OpenAI SDK를 <code>baseURL</code>만 변경하여 바로 사용할 수 있습니다."
+      "description": "OpenMake LLM API는 OpenAI Chat Completions API와 호환돼요. 기존 OpenAI SDK를 <code>baseURL</code>만 변경하여 바로 사용할 수 있어요."
     },
     "auth": {
       "title": "인증 방식",
       "apiKeyTitle": "API Key 인증",
-      "apiKeyDesc": "API 액세스 페이지(/api-access)에서 발급한 키를 <code>Authorization</code> 헤더에 전달합니다.",
+      "apiKeyDesc": "API 액세스 페이지(/api-access)에서 발급한 키를 <code>Authorization</code> 헤더에 전달해요.",
       "jwtTitle": "JWT 세션 인증",
-      "jwtDesc": "브라우저 세션은 HttpOnly 쿠키에 저장된 JWT를 자동으로 사용합니다. API 직접 호출 시에는 API Key를 권장합니다."
+      "jwtDesc": "브라우저 세션은 HttpOnly 쿠키에 저장된 JWT를 자동으로 사용해요. API 직접 호출 시에는 API Key를 권장해요."
     },
     "models": {
       "title": "모델 목록",
@@ -2573,11 +2573,11 @@
       },
       "chatCompletion": {
         "title": "채팅 완성 요청",
-        "description": "OpenAI 호환 /api/v1/chat/completions 엔드포인트에 요청을 보냅니다."
+        "description": "OpenAI 호환 /api/v1/chat/completions 엔드포인트에 요청을 보내요."
       },
       "streaming": {
         "title": "스트리밍 응답",
-        "description": "stream: true 를 추가하면 SSE 스트림으로 토큰을 실시간 수신합니다."
+        "description": "stream: true 를 추가하면 SSE 스트림으로 토큰을 실시간 수신해요."
       },
       "models": {
         "title": "모델 목록 조회",
@@ -2613,7 +2613,7 @@
   },
   "desktopApp": {
     "title": "데스크톱 앱",
-    "subtitle": "OpenMake 데스크톱 앱 — 내 PC 의 폴더에서 에이전트 작업을 실행하게 해 주는 앱입니다.",
+    "subtitle": "OpenMake 데스크톱 앱 — 내 PC 의 폴더에서 에이전트 작업을 실행하게 해 주는 앱이에요.",
     "loading": "불러오는 중…",
     "filesTitle": "설치 파일",
     "os": {
@@ -2624,19 +2624,19 @@
     "download": "내려받기",
     "sha256": "SHA-256",
     "copyFor": "{os} SHA-256 복사",
-    "notPublished": "이 서버에 게시된 설치 파일이 없습니다. 관리자에게 문의하세요.",
-    "loadFailed": "설치 파일 정보를 불러오지 못했습니다.",
+    "notPublished": "이 서버에 게시된 설치 파일이 없어요. 관리자에게 문의하세요.",
+    "loadFailed": "설치 파일 정보를 불러오지 못했어요.",
     "retry": "다시 시도",
     "install": {
       "title": "설치 안내",
-      "native": "macOS: dmg 를 열어 앱을 응용 프로그램 폴더로 옮깁니다. 처음 실행 때 경고가 나오면 시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기를 누릅니다.",
-      "windows": "Windows: 설치 파일을 실행합니다. \"Windows의 PC 보호\" 화면이 나오면 추가 정보 → 실행을 누릅니다.",
-      "apiKey": "설치 뒤 앱 설정에 서버 주소(이 웹의 주소)와 API key 를 넣습니다 — <link>API 액세스</link>에서 데스크톱 앱·CLI 연결용 키를 발급하세요."
+      "native": "macOS: dmg 를 열어 앱을 응용 프로그램 폴더로 옮겨요. 처음 실행 때 경고가 나오면 시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기를 눌러요.",
+      "windows": "Windows: 설치 파일을 실행해요. \"Windows의 PC 보호\" 화면이 나오면 추가 정보 → 실행을 눌러요.",
+      "apiKey": "설치 뒤 앱 설정에 서버 주소(이 웹의 주소)와 API key 를 넣어요 — <link>API 액세스</link>에서 데스크톱 앱·CLI 연결용 키를 발급하세요."
     }
   },
   "notFound": {
-    "title": "페이지를 찾을 수 없습니다",
-    "description": "요청하신 페이지가 존재하지 않거나 이동되었습니다.",
+    "title": "페이지를 찾을 수 없어요",
+    "description": "요청하신 페이지가 존재하지 않거나 이동됐어요.",
     "backHome": "홈으로 돌아가기"
   },
   "extensionWorkspace": {
@@ -3982,8 +3982,8 @@
   },
   "conversationShare": {
     "button": "공유",
-    "unavailable": "공유할 수 없는 대화입니다.",
-    "noSession": "저장된 대화를 연 뒤 공유할 수 있습니다.",
+    "unavailable": "공유할 수 없는 대화예요.",
+    "noSession": "저장된 대화를 연 뒤 공유할 수 있어요.",
     "title": "대화 공유",
     "loading": "불러오는 중…",
     "scopeLabel": "공개 범위",
@@ -3994,47 +3994,47 @@
       "org": "조직"
     },
     "scopeHint": {
-      "private": "나만 볼 수 있습니다.",
-      "authenticated": "이 서비스에 로그인한 모든 사용자가 볼 수 있습니다.",
-      "link": "링크를 가진 사람은 로그인 없이 볼 수 있습니다.",
-      "org": "선택한 조직의 현재 멤버만 볼 수 있습니다. 탈퇴하면 바로 볼 수 없습니다."
+      "private": "나만 볼 수 있어요.",
+      "authenticated": "이 서비스에 로그인한 모든 사용자가 볼 수 있어요.",
+      "link": "링크를 가진 사람은 로그인 없이 볼 수 있어요.",
+      "org": "선택한 조직의 현재 멤버만 볼 수 있어요. 탈퇴하면 바로 볼 수 없어요."
     },
     "orgLabel": "조직",
     "orgPlaceholder": "조직을 선택하세요",
     "preview": "미리보기",
     "previewing": "미리보기 만드는 중…",
-    "previewNote": "미리보기 시점의 저장된 대화입니다. 게시하면 이 내용이 그대로 고정되고, 이후 대화를 이어가도 공유본은 바뀌지 않습니다.",
-    "limitsNote": "첨부 파일·도구 실행 결과·키·승인 정보는 담지 않습니다. 본문에 직접 적은 민감한 내용은 자동으로 모두 지워지지 않으니 아래 내용을 끝까지 확인하세요.",
-    "confirm": "공개될 제목과 모든 메시지를 확인했습니다",
+    "previewNote": "미리보기 시점의 저장된 대화예요. 게시하면 이 내용이 그대로 고정되고, 이후 대화를 이어가도 공유본은 바뀌지 않아요.",
+    "limitsNote": "첨부 파일·도구 실행 결과·키·승인 정보는 담지 않아요. 본문에 직접 적은 민감한 내용은 자동으로 모두 지워지지 않으니 아래 내용을 끝까지 확인하세요.",
+    "confirm": "공개될 제목과 모든 메시지를 확인했어요",
     "publish": "게시",
     "republish": "다시 게시",
     "publishing": "게시 중…",
     "current": "현재 공유: {scope} · {date} 시점",
-    "published": "게시했습니다.",
+    "published": "게시했어요.",
     "copyLink": "링크 복사",
     "copied": "복사됨",
     "revoke": "공유 해제",
-    "revoked": "공유를 해제했습니다.",
+    "revoked": "공유를 해제했어요.",
     "close": "닫기",
     "untitled": "제목 없는 대화",
     "roleUser": "사용자",
     "roleAssistant": "어시스턴트",
     "imageOmitted": "[이미지 제외]",
     "error": {
-      "stale": "미리보기가 만료됐거나 그 사이 공유가 바뀌었습니다. 미리보기를 다시 만들어 주세요.",
-      "empty": "공유할 저장된 메시지가 없습니다.",
-      "tooLarge": "대화가 공유 한도(메시지 500개·1MiB)를 넘습니다.",
-      "notFound": "공유할 수 없는 대화이거나 선택한 조직의 멤버가 아닙니다.",
-      "generic": "요청을 처리하지 못했습니다. 잠시 후 다시 시도하세요."
+      "stale": "미리보기가 만료됐거나 그 사이 공유가 바뀌었어요. 미리보기를 다시 만들어 주세요.",
+      "empty": "공유할 저장된 메시지가 없어요.",
+      "tooLarge": "대화가 공유 한도(메시지 500개·1MiB)를 넘어요.",
+      "notFound": "공유할 수 없는 대화이거나 선택한 조직의 멤버가 아니에요.",
+      "generic": "요청을 처리하지 못했어요. 잠시 후 다시 시도하세요."
     }
   },
   "sharedConversation": {
     "readOnly": "읽기 전용 공유",
     "loading": "불러오는 중…",
-    "denied": "이 공유를 볼 수 없습니다.",
-    "deniedHint": "링크가 만료됐거나 공개 범위 밖이거나 로그인이 필요할 수 있습니다.",
+    "denied": "이 공유를 볼 수 없어요.",
+    "deniedHint": "링크가 만료됐거나 공개 범위 밖이거나 로그인이 필요할 수 있어요.",
     "login": "로그인",
-    "snapshotNote": "{date} 시점의 대화입니다 — 원본 대화가 이어져도 이 화면은 바뀌지 않습니다.",
+    "snapshotNote": "{date} 시점의 대화예요 — 원본 대화가 이어져도 이 화면은 바뀌지 않아요.",
     "scope": "공개 범위: {scope}"
   },
   "marketVerdicts": {
@@ -4196,7 +4196,7 @@
     "newChatWithMode": "{mode} 모드로 새 대화",
     "toggleTheme": "테마 바꾸기",
     "themeHint": "라이트 · 다크",
-    "empty": "일치하는 항목이 없습니다",
+    "empty": "일치하는 항목이 없어요",
     "searching": "검색 중…",
     "resultCount": "{count, plural, =0 {일치하는 항목 없음} other {항목 #개}}",
     "footer": {
