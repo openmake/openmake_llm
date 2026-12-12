@@ -187,7 +187,15 @@ export async function persistVerifySkippedStep(taskId: string, stepNumber: numbe
     }
 }
 
-/** PURE: 검증 건너뜀 안내문 — 스텝 본문과 WS 알림이 같은 문장을 쓴다. */
+/**
+ * PURE: 수정 한도를 다 쓴 검증 실패 안내문(하네스 A1) — 마지막 제출을 다시 검사했지만 통과하지 못했다.
+ * 스텝 유형은 verify_skipped 그대로(집계·감사 목록이 읽는 이름), 문두로 구분한다(guard-stats-markers verify_exhausted).
+ */
+export function verifyExhaustedMessage(gates: readonly string[]): string {
+    return `검증 실패: 수정 요청 한도에 닿아 마지막 제출을 다시 검사했지만 통과하지 못했습니다 (통과하지 못한 검증: ${gates.join(', ')}). 결과를 직접 확인하세요.`;
+}
+
+/** PURE: 검증 건너뜀 안내문(종전 기록 해석용 — 이제 검사를 건너뛰지 않는다) — 스텝 본문과 WS 알림이 같은 문장을 쓴다. */
 export function verifySkippedMessage(gates: readonly string[]): string {
     return `미검증 완료: 검증 실패가 재시도 상한을 넘어 다시 검증하지 않고 완료했습니다 (건너뛴 검증: ${gates.join(', ')}). 결과를 직접 확인하세요.`;
 }

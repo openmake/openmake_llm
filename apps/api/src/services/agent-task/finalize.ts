@@ -36,7 +36,8 @@ import { getPool } from '../../data/models/unified-database';
 import { verifyCodeArtifacts } from './deliverable-verify';
 import { verifyWorkspaceTests } from './workspace-test-verify';
 import { combineVerification, VERIFICATION_FAILED_ERROR, type VerificationStatus } from './verification-status';
-import { persistArtifactSteps, persistJudgeStep, persistVerifySkippedStep, verifySkippedMessage } from './task-steps';
+import { persistArtifactSteps, persistJudgeStep, persistVerifySkippedStep, verifyExhaustedMessage } from './task-steps';
+import type { VerifyGate, VerifyRetryCounts } from './verify-retry';
 import { maybePersistCodeDiff } from './code-diff';
 import { judgeClientFor } from './role-client';
 import { withWriteFailureFootnote } from './write-failure-footnote';
@@ -82,8 +83,11 @@ export interface FinalizeInput {
     /** 0-base 턴 인덱스. */
     turn: number;
     stepNumber: number;
-    /** 지금까지의 verify 자가수정 횟수 — 상한 초과 시 검증을 건너뛴다(무한루프 방지). */
-    verifyRetries: number;
+    /**
+     * 게이트별 수정 요청 횟수(하네스 A1) — 상한은 "한 번 더 고쳐 달라고 할 수 있는가" 만 정한다. 검사는 언제나 돌리고,
+     * 여유가 없을 때 실패하면 그 결과로 실패한다(종전: 카운터 하나를 두 게이트가 같이 쓰고 상한이면 검사를 건너뛰었다).
+     */
+    verifyRetries: VerifyRetryCounts;
     signal: AbortSignal;
     update: (u: AgentTaskUpdatePayload) => Promise<void>;
     emitStep: (stepType: string, toolName?: string, content?: string | null) => void;
@@ -103,8 +107,8 @@ type FinalizeOutcome =
     | { kind: 'completed'; stepNumber: number }
     /** 목표 미달성으로 failed 기록까지 끝냈다 — 호출부는 즉시 종료한다. */
     | { kind: 'goal_incomplete'; stepNumber: number }
-    /** 산출물 검증 실패 — 호출부가 nudge 를 conversation 에 넣고 루프를 계속한다. */
-    | { kind: 'verify_retry'; stepNumber: number; nudge: string };
+    /** 검증 실패 — 호출부가 nudge 를 conversation 에 넣고, gate 의 수정 요청 횟수를 올린 뒤 루프를 계속한다. */
+    | { kind: 'verify_retry'; stepNumber: number; nudge: string; gate: VerifyGate };
 
 /**
  * 완료 판정 관문. 상태 갱신(completed/failed)까지 이 함수가 수행하고, 호출부는 반환 kind 로
@@ -172,44 +176,49 @@ export async function finalizeTask(input: FinalizeInput): Promise<FinalizeOutcom
     }
 
     // 2. 산출물 실행 검증(결정적) — 코드 deliverable 이 컴파일되지 않으면 판정 전에 자가수정.
-    //    재시도 상한을 넘어 건너뛴 검증은 이름을 모아 두었다가 완료 직전에 스텝으로 남긴다.
-    //    턴 상한에서 꺼낸 보류 답변(verifyHeld)은 더 고칠 턴이 없으므로 상한을 넘긴 것과 같이 다룬다.
-    const verifyRetries = input.verifyHeld ? Number.POSITIVE_INFINITY : input.verifyRetries;
+    //    (하네스 A1) 검사는 언제나 돌린다. 게이트별 수정 요청 횟수가 남아 있으면 되돌려 보내고, 없으면 그 실패를 결과로 남긴다
+    //    (exhaustedGates → 완료 직전 스텝·strict failed). 종전에는 공유 카운터가 상한이면 검사를 건너뛰어, 고친 제출이 검사받지 못했다.
+    //    턴 상한에서 꺼낸 보류 답변(verifyHeld)은 실패했던 이전 제출이라 다시 돌리지 않는다 — 건너뜀으로 적고 failed.
+    const held = input.verifyHeld === true;
+    const canRetry = (gate: VerifyGate, max: number): boolean => input.verifyRetries[gate] < max;
     const skippedGates: string[] = [];
+    const exhaustedGates: VerifyGate[] = [];
     // 검증 4상태(하네스 P1-4) — 각 검증의 결과를 모아 완료 때 verification_status 로 남긴다(verification-status).
     const checks: VerificationStatus[] = [];
-    if (taskRuntime && AGENT_TASK_LIMITS.VERIFY_DELIVERABLE_ENABLED && artifacts.length > 0
-        && verifyRetries >= AGENT_TASK_LIMITS.VERIFY_DELIVERABLE_MAX_RETRIES) skippedGates.push('deliverable');
-    if (taskRuntime && AGENT_TASK_LIMITS.WORKSPACE_TEST_GATE_ENABLED
-        && verifyRetries >= AGENT_TASK_LIMITS.WORKSPACE_TEST_MAX_RETRIES) skippedGates.push('workspace_tests');
-    if (taskRuntime
-        && AGENT_TASK_LIMITS.VERIFY_DELIVERABLE_ENABLED
-        && verifyRetries < AGENT_TASK_LIMITS.VERIFY_DELIVERABLE_MAX_RETRIES
-        && artifacts.length > 0) {
-        const verify = await verifyCodeArtifacts(taskRuntime, artifacts, signal);
-        checks.push(verify.status);
-        if (!verify.ok) {
-            logger.info(`[AgentTask] 산출물 검증 실패 → 자가수정 유도: ${taskId} (재시도 ${input.verifyRetries + 1})`);
-            if (input.hold) input.hold.answer = input;
-            return { kind: 'verify_retry', stepNumber, nudge: getAgentTaskVerifyFailedNudge(verify.report) };
+    if (taskRuntime && AGENT_TASK_LIMITS.VERIFY_DELIVERABLE_ENABLED && artifacts.length > 0) {
+        if (held) skippedGates.push('deliverable');
+        else {
+            const verify = await verifyCodeArtifacts(taskRuntime, artifacts, signal);
+            checks.push(verify.status);
+            if (!verify.ok) {
+                if (canRetry('deliverable', AGENT_TASK_LIMITS.VERIFY_DELIVERABLE_MAX_RETRIES)) {
+                    logger.info(`[AgentTask] 산출물 검증 실패 → 자가수정 유도: ${taskId} (수정 요청 ${input.verifyRetries.deliverable + 1})`);
+                    if (input.hold) input.hold.answer = input;
+                    return { kind: 'verify_retry', stepNumber, nudge: getAgentTaskVerifyFailedNudge(verify.report), gate: 'deliverable' };
+                }
+                exhaustedGates.push('deliverable');
+            }
         }
     }
     // workspace 테스트 게이트 — 레포에 이미 있는 러너만 1회 실행(없으면 no-op). 파일을 편집한 작업 한정.
-    // 재시도 카운터는 deliverable 검증과 공유(둘 다 verifyRetries++) — 합산 상한으로 무한루프 방지.
+    // 수정 요청 횟수는 산출물 검증과 따로 센다 — 합계(1 + 2)와 턴 상한이 무한루프를 막는다.
     const evidence = VERIFY_EVIDENCE.ENABLED && input.conversation ? collectVerificationEvidence(input.conversation) : null;
-    if (taskRuntime
-        && AGENT_TASK_LIMITS.WORKSPACE_TEST_GATE_ENABLED
-        && verifyRetries < AGENT_TASK_LIMITS.WORKSPACE_TEST_MAX_RETRIES
-        && !noteTestGateSkip(evidence && !evidence.mutated ? VERIFY_EVIDENCE_SKIP_NOTES.no_change() : null, taskId, emitStep)) {
-        const tests = await verifyWorkspaceTests(taskRuntime, taskId, usedTools, stepNumber, signal, evidence?.freshPass?.runner);
-        stepNumber = tests.stepNumber;
-        noteTestGateSkip(tests.provenSkip && evidence?.freshPass ? VERIFY_EVIDENCE_SKIP_NOTES.fresh_pass(evidence.freshPass.command) : null, taskId, emitStep);
-        emitStepIfRan(tests, emitStep);
-        checks.push(tests.status);
-        if (tests.ran && !tests.ok) {
-            logger.info(`[AgentTask] 테스트 게이트 실패 → 수정 유도: ${taskId} (${tests.runner}, 재시도 ${input.verifyRetries + 1})`);
-            if (input.hold) input.hold.answer = input;
-            return { kind: 'verify_retry', stepNumber, nudge: getAgentTaskTestsFailedNudge(tests.runner ?? 'test', tests.report) };
+    if (taskRuntime && AGENT_TASK_LIMITS.WORKSPACE_TEST_GATE_ENABLED) {
+        if (held) skippedGates.push('workspace_tests');
+        else if (!noteTestGateSkip(evidence && !evidence.mutated ? VERIFY_EVIDENCE_SKIP_NOTES.no_change() : null, taskId, emitStep)) {
+            const tests = await verifyWorkspaceTests(taskRuntime, taskId, usedTools, stepNumber, signal, evidence?.freshPass?.runner);
+            stepNumber = tests.stepNumber;
+            noteTestGateSkip(tests.provenSkip && evidence?.freshPass ? VERIFY_EVIDENCE_SKIP_NOTES.fresh_pass(evidence.freshPass.command) : null, taskId, emitStep);
+            emitStepIfRan(tests, emitStep);
+            checks.push(tests.status);
+            if (tests.ran && !tests.ok) {
+                if (canRetry('workspace_tests', AGENT_TASK_LIMITS.WORKSPACE_TEST_MAX_RETRIES)) {
+                    logger.info(`[AgentTask] 테스트 게이트 실패 → 수정 유도: ${taskId} (${tests.runner}, 수정 요청 ${input.verifyRetries.workspace_tests + 1})`);
+                    if (input.hold) input.hold.answer = input;
+                    return { kind: 'verify_retry', stepNumber, nudge: getAgentTaskTestsFailedNudge(tests.runner ?? 'test', tests.report), gate: 'workspace_tests' };
+                }
+                exhaustedGates.push('workspace_tests');
+            }
         }
     }
 
@@ -278,13 +287,15 @@ export async function finalizeTask(input: FinalizeInput): Promise<FinalizeOutcom
     }
 
     // 4. 산출물 영속 후 완료.
-    // 재시도 상한을 넘겨 건너뛴 게이트·보류 답변은 앞선 검증 실패를 고치지 못했다는 뜻이다.
-    if (skippedGates.length > 0 || input.verifyHeld) checks.push('failed');
+    // 보류 답변은 앞선 검증 실패를 고치지 못했다는 뜻이다. 수정 한도를 다 쓴 게이트는 마지막 제출을 검사한 결과가 실패다
+    // (checks 에 이미 failed 가 들어 있다).
+    if (held) checks.push('failed');
     const verification = combineVerification(checks);
-    if (skippedGates.length > 0 || input.verifyHeld) {
-        const skippedNote = input.verifyHeld ? getVerifyHeldAnswerNote(skippedGates) : verifySkippedMessage(skippedGates);
-        stepNumber = await persistVerifySkippedStep(taskId, stepNumber, skippedGates, skippedNote);
-        emitStep('verify_skipped', undefined, skippedNote);
+    if (held || exhaustedGates.length > 0) {
+        const gates = held ? skippedGates : exhaustedGates;
+        const note = held ? getVerifyHeldAnswerNote(skippedGates) : verifyExhaustedMessage(exhaustedGates);
+        stepNumber = await persistVerifySkippedStep(taskId, stepNumber, gates, note);
+        emitStep('verify_skipped', undefined, note);
     }
     stepNumber = await persistArtifactSteps(taskId, artifacts, stepNumber, userId);
     stepNumber = await maybePersistCodeDiff(taskRuntime, sandboxCfg, taskId, stepNumber, emitStep);
@@ -300,7 +311,7 @@ export async function finalizeTask(input: FinalizeInput): Promise<FinalizeOutcom
             judgeVerdict: verdict,
             verificationStatus: verification,
         });
-        logger.info(`[AgentTask] 검증 실패 종료(strict): ${taskId} (turn ${turn + 1}, ${path}, 건너뛴 게이트 ${skippedGates.join(',') || '-'})`);
+        logger.info(`[AgentTask] 검증 실패 종료(strict): ${taskId} (turn ${turn + 1}, ${path}, 실패 게이트 ${[...exhaustedGates, ...skippedGates].join(',') || '-'})`);
         return { kind: 'goal_incomplete', stepNumber };
     }
     await update({
