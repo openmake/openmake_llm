@@ -144,12 +144,13 @@ export function CitationChip({ nums, sources }: { nums: number[]; sources: Searc
           aria-expanded={open !== null}
           aria-controls={popoverId}
           aria-label={label}
+          // 시안 .x-cite — 22px · 12px/500 · 여백 0 8 0 4 · 글자 원 15px(간격 5) · 2px 올림. 단락 · 목록 · 표 어디서나 같은 크기다.
           className={cn(
-            "mx-0.5 inline-flex h-[1.5em] max-w-[16em] items-center rounded-full bg-surface-2 pl-[0.3em] pr-[0.65em] align-[0.1em] text-[0.8em] font-medium leading-none text-fg-2 transition-colors hover:bg-accent-soft hover:text-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent",
+            "mx-0.5 inline-flex h-[22px] max-w-[16em] items-center rounded-full bg-surface-2 pl-1 pr-2 align-[2px] text-[12px] font-medium leading-none text-fg-2 transition-colors hover:bg-accent-soft hover:text-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent",
             open && "bg-accent-soft text-accent",
           )}
         >
-          <SourceMark domain={domain} className="mr-[0.4em] size-[1.3em] before:text-[length:0.68em]" />
+          <SourceMark domain={domain} className="mr-[5px] size-[15px] before:text-[length:0.68em]" />
           <span aria-hidden="true" data-domain={domain} className="min-w-0 truncate after:content-[attr(data-domain)]" />
           {grouped && (
             <span
