@@ -141,13 +141,14 @@ test('이어받을 자리는 마지막이 사용자 메시지일 때만 — 지�
 });
 
 test('표식이 있으면 그 대화를 열고, 소켓이 열릴 때 resume{streamId, afterSeq:0} 을 보내 답변을 잇는다', async () => {
-  const h = await mountSocket({ marker: { sessionId: 's1', streamId: 'st-1', at: Date.now() }, messages: history });
+  const h = await mountSocket({ marker: { sessionId: 's1', streamId: 'st-1', lane: 'tab_1', at: Date.now() }, messages: history });
   try {
     assert.ok(h.fetched.includes('/api/chat/sessions/s1/messages'), '그 대화를 연다');
     assert.equal(useAppStore.getState().currentSessionId, 's1');
     assert.equal(useAppStore.getState().chatHistory.length, 3);
     await act(async () => h.ws().open());
     assert.deepEqual(h.ws().resumes().map((m) => [m.streamId, m.afterSeq]), [['st-1', 0]]);
+    assert.equal(h.ws().resumes()[0].lane, 'tab_1');
     await h.serverSays({ type: 'stream_resume', streamId: 'st-1', seq: 4, sessionId: 's1', content: '이어지는 답' });
     const last = useAppStore.getState().chatHistory.at(-1)!;
     assert.equal(last.role, 'assistant');

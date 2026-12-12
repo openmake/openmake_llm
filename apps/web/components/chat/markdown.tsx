@@ -219,6 +219,22 @@ function CodeBlock({ node, children }: PreProps) {
   );
 }
 
+// 일반 문단의 단일 개행을 보존한다. Markdown 강제 개행 뒤의 공백은 중복하지 않는다.
+function chatLineBreaks() {
+  return (tree: import("mdast").Root) => {
+    function visit(node: import("mdast").Nodes) {
+      if (node.type === "paragraph") {
+        node.children = node.children.flatMap((child): import("mdast").PhrasingContent[] => {
+          if (child.type !== "text" || !child.value.includes("\n")) return [child];
+          return child.value.split("\n").flatMap((value, i): import("mdast").PhrasingContent[] =>
+            i ? [{ type: "break" }, { type: "text", value }] : [{ type: "text", value }]);
+        });
+      } else if ("children" in node) node.children.forEach(visit);
+    }
+    visit(tree);
+  };
+}
+
 const MD_COMPONENTS: Components = {
   a: MarkdownLink,
   img: MarkdownImage,
@@ -353,7 +369,7 @@ function MarkdownText({ text, sources }: { text: string; sources?: SearchSourceR
   if (!cleaned) return null;
   return (
     <ReactMarkdown
-      remarkPlugins={GFM_REMARK_PLUGINS}
+      remarkPlugins={[...GFM_REMARK_PLUGINS, chatLineBreaks]}
       rehypePlugins={sources?.length ? CITED_REHYPE_PLUGINS : PLAIN_REHYPE_PLUGINS}
       components={components}
     >

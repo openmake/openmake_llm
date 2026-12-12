@@ -27,6 +27,7 @@ import { CLIENT_TIMING } from "./config";
 import { announceAgentTaskChange } from "./agent-task-change";
 import { trackAgentTaskStart } from "./agent-task-chat-reroute";
 import { AUTH_RESTORED_EVENT } from "./auth-sync";
+import { autoTaskLimit } from "./auto-task-limit";
 import { uuid } from "./local-id";
 import { toWireHistory } from "./chat-history-wire";
 import { encodeMcpResources, type McpResourcePayload } from "@/components/chat/mcp-resource-card";
@@ -181,6 +182,8 @@ export function useChatSocket() {
   const adoptingSessionIdRef = useRef(false);
   // 스트리밍 도중 소켓이 끊겼음(탭 백그라운드·절전 등) — 재연결 직후 서버에 resume 을 보내
   // 서버가 계속 생성해 둔 답변을 이어받는다(서버 ws-stream-registry 와 페어).
+  // 탭마다 독립된 키를 발급하고 새로고침으로 복구할 때만 이전 키를 이어 쓴다.
+  const laneRef = useRef<string | undefined>(undefined);
   const pendingResumeRef = useRef(false);
   // 생성 중에 누른 중단 — 죽은 소켓으로 보냈으면 서버에 닿지 않았다. 재연결 뒤 resume 다음에 다시 보내고,
   // 서버가 결과(aborted·done·error·resume_none)를 알려 주면 푼다(ws-pending-abort).
@@ -336,7 +339,7 @@ export function useChatSocket() {
       let resume: Record<string, unknown> | null = null;
       if (pendingResumeRef.current) {
         pendingResumeRef.current = false;
-        resume = { type: "resume", anonSessionId: getAnonSessionId(), ...resumeCursorFields(streamCursorRef.current) };
+        resume = { type: "resume", lane: laneRef.current, anonSessionId: getAnonSessionId(), ...resumeCursorFields(streamCursorRef.current) };
       }
       // resume 이 스트림(과 서버 중단 컨트롤러)을 이 소켓에 붙인 뒤에 중단을 다시 보낸다
       const reopen = messagesOnReopen(resume, pendingAbortRef.current);
@@ -879,7 +882,7 @@ export function useChatSocket() {
       if (e.persisted) return; // 뒤로 가기 캐시 — 그대로 돌아와 종전 재연결 경로가 잇는다
       const s = useAppStore.getState();
       if (!s.isGenerating || !s.currentSessionId || pendingSendRef.current) return;
-      saveStreamResumeMarker(tabStorage(), { sessionId: s.currentSessionId, streamId: streamCursorRef.current.streamId, at: Date.now() });
+      saveStreamResumeMarker(tabStorage(), { lane: laneRef.current, sessionId: s.currentSessionId, streamId: streamCursorRef.current.streamId, at: Date.now() });
     };
     window.addEventListener("pagehide", onPageHide);
     return () => window.removeEventListener("pagehide", onPageHide);
@@ -891,9 +894,10 @@ export function useChatSocket() {
     void openChatSession(marker.sessionId).then((result) => {
       const s = useAppStore.getState();
       if (result !== "opened" || unmountedRef.current || s.isGenerating || !canResumeInto(s.chatHistory)) return;
+      laneRef.current = marker.lane;
       streamCursorRef.current = marker.streamId ? { streamId: marker.streamId, lastSeq: 0 } : EMPTY_STREAM_CURSOR;
       const ws = wsRef.current;
-      if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "resume", anonSessionId: getAnonSessionId(), ...resumeCursorFields(streamCursorRef.current) }));
+      if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "resume", lane: laneRef.current, anonSessionId: getAnonSessionId(), ...resumeCursorFields(streamCursorRef.current) }));
       else pendingResumeRef.current = true;
     });
   }, [authResolved]);
@@ -973,7 +977,9 @@ export function useChatSocket() {
 
       activeStreamIdRef.current = null; // 이번 요청의 스트림 id 는 첫 이벤트에서 안다
       discardRef.current = discardOnSend(discardRef.current);
+      laneRef.current ??= "t" + uuid().replaceAll("-", "").slice(0, 15);
       const payload: WsChatRequest = {
+        lane: laneRef.current,
         // 멱등 키(140) — 전송마다 새로 발급. 재생성(regenerate)도 의도된 새 요청이라 새 id.
         clientRequestId: uuid(), // http 접속에서도 발급한다(randomUUID 는 보안 컨텍스트 전용 — lib/local-id)
         type: "chat",
@@ -1110,6 +1116,7 @@ export function useChatSocket() {
         // 크기/메모리 한계를 피하는 근본 경로. 텍스트 첨부·이미지는 payload JSON 에 동승.
         // 단, 합계가 Cloudflare 요청당 상한(100MB)을 넘보면 청크 업로드로 전환 —
         // 파일별로 조각 업로드 후 uploadId 참조만 담은 JSON 으로 작업을 생성한다.
+        const limit = autoDelegated ? autoTaskLimit(goal) : {};
         const binaryParts = (files ?? []).filter((f) => f.rawFile);
         const totalBinaryBytes = binaryParts.reduce((sum, f) => sum + (f.rawFile?.size ?? 0), 0);
         let created: { data?: { task?: { id?: string; status?: string }; deduplicated?: boolean } } | null;
@@ -1127,6 +1134,7 @@ export function useChatSocket() {
             "/api/agent-tasks",
             {
               goal,
+              ...limit,
               files: [...payloadFiles, ...uploadRefs],
               ...(images && images.length > 0 ? { images } : {}),
               ...(localExecutor ? { executor: "local", ...(localDeviceId ? { deviceId: localDeviceId } : {}), ...(localDeviceId && localFolderRel ? { folderRel: localFolderRel } : {}) } : {}),
@@ -1140,6 +1148,7 @@ export function useChatSocket() {
           const fd = new FormData();
           fd.append("payload", JSON.stringify({
             goal,
+            ...limit,
             ...(payloadFiles.length > 0 ? { files: payloadFiles } : {}),
             ...(images && images.length > 0 ? { images } : {}),
             ...(localExecutor ? { executor: "local", ...(localDeviceId ? { deviceId: localDeviceId } : {}), ...(localDeviceId && localFolderRel ? { folderRel: localFolderRel } : {}) } : {}),
@@ -1162,6 +1171,7 @@ export function useChatSocket() {
             "/api/agent-tasks",
             {
               goal,
+              ...limit,
               ...(files && files.length > 0
                 ? { files: files.map(toWireFile) }
                 : {}),

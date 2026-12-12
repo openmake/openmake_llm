@@ -8,6 +8,7 @@
  */
 
 export interface StreamResumeMarker {
+  lane?: string;
   sessionId: string;
   /** 마지막으로 받은 스트림 id — 첫 이벤트 전이면 null(서버가 종전 규칙으로 고른다) */
   streamId: string | null;
@@ -51,7 +52,7 @@ export function takeStreamResumeMarker(storage: StorageLike | null, now: number,
     if (typeof v.sessionId !== "string" || !v.sessionId || typeof v.at !== "number") return null;
     const age = now - v.at;
     if (age < 0 || age > maxAgeMs) return null;
-    return { sessionId: v.sessionId, streamId: typeof v.streamId === "string" && v.streamId ? v.streamId : null, at: v.at };
+    return { ...(typeof v.lane === "string" && /^[a-z0-9_-]{1,16}$/.test(v.lane) ? { lane: v.lane } : {}), sessionId: v.sessionId, streamId: typeof v.streamId === "string" && v.streamId ? v.streamId : null, at: v.at };
   } catch {
     return null;
   }
