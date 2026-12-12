@@ -3,7 +3,7 @@
 /**
  * /knowledge 목록 화면 — Space 카드(아이콘·이름·문서/대화 수·최근 사용·처리/실패·임베딩 상태 배지)와 생성.
  * 관리자에겐 상단에 "관리" 패널(가용성·임베딩 색인 카탈로그·잡·프로파일 편집)을 함께 보인다.
- * 레이아웃 계약: fragment 루트 + 고정 헤더 + min-h-0 flex-1 overflow-y-auto 본문.
+ * 레이아웃 계약: Base 쪽 틀(PageFrame, wide 1120 — 관리 패널 두 열 · Space 카드 세 열이 좁아지지 않게)이 루트이자 스크롤 영역이다.
  */
 import { useState } from "react";
 import Link from "next/link";
@@ -11,7 +11,7 @@ import { useRouter } from "next/navigation";
 import { Plus, Search, FileText, MessageSquare, AlertTriangle, Loader2, Library } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { Badge, Button, Card, PageHeader, PageBody } from "@/components/ui/primitives";
+import { Badge, Button, Card, PageHeader, PageBody, PageFrame } from "@/components/ui/primitives";
 import { useAppStore } from "@/lib/store";
 import type { KnowledgeSpaceSummary } from "@openmake/shared-types";
 import { knowledgeApi } from "../api";
@@ -104,7 +104,7 @@ export function SpaceListView() {
     : spaces;
 
   return (
-    <>
+    <PageFrame width="wide">
       <PageHeader
         title={t("sectionTitle")}
         description={t("listSubtitle")}
@@ -160,6 +160,6 @@ export function SpaceListView() {
         onClose={() => setCreateOpen(false)}
         onCreated={(id) => router.push(`/knowledge/${id}`)}
       />
-    </>
+    </PageFrame>
   );
 }
