@@ -595,6 +595,7 @@
         "pages": "{count, plural, one {# Seite gelesen} other {# Seiten gelesen}}",
         "tools": "{count, plural, one {# Werkzeugaufruf} other {# Werkzeugaufrufe}}",
         "thought": "Nachgedacht",
+        "thoughtSeconds": "{count} s nachgedacht",
         "seconds": "{count} s"
       }
     },

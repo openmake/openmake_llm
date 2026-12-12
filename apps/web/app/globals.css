@@ -480,6 +480,9 @@ h4 {
 }
 .astryx-toast {
   width: fit-content;
+  /* 카드 높이 46 · 좌우 14/12 — 시안 .x-toast(여백 10 + 되돌리기 26 + 10).
+     Astryx 는 끝 단추를 글줄 높이(20) 안에 겹쳐 두므로 위아래 여백 13 이 시안 높이가 된다(기본 16 → 52px) */
+  padding: 13px 12px 13px 14px;
 }
 
 /* 답 머리 활동 줄의 흐르는 빛(components/chat/activity-line.tsx) — 생성 중에만 붙는다 */

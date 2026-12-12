@@ -165,7 +165,15 @@ test('생성 중엔 활동 한 줄 + 경과 초(흐르는 빛), 도구·승인�
     });
     assert.equal(q(doc, 'answer-pending'), null);
     assert.equal(q(doc, 'activity-line'), null, '본문이 흐르면 활동 줄은 알약으로 접힌다');
-    assert.equal(q(doc, 'turn-summary-text')!.textContent, fill(A.summary.searches, { count: 1 }), '시간은 끝난 뒤에만');
+    // 흐르는 중에도 알약이 초를 센다(시안 "검색 1회 · 3곳 읽음 · 6초") — 시작 시각부터 지금까지, 1초마다
+    const liveText = () => q(doc, 'turn-summary-text')!.textContent!;
+    const [searches, secs] = liveText().split(' · ');
+    assert.equal(searches, fill(A.summary.searches, { count: 1 }));
+    const n = Number(secs?.match(/\d+/)?.[0]);
+    assert.equal(secs, fill(A.summary.seconds, { count: n }));
+    assert.ok(n >= 4 && n <= 7, `흐르는 중 알약 초: ${liveText()}`);
+    await view.settle(1_100);
+    assert.ok(Number(liveText().match(/(\d+)\D*$/)![1]) > n, `1초 뒤 다시 센다: ${liveText()}`);
 
     await set(view, { activeTool: 'notion::query' });
     assert.equal(q(doc, 'activity-label')!.textContent, fill(ko.chat.tool.running, { tool: 'notion::query' }), '본문 도중 도구가 돌면 활동 줄로 돌아간다');

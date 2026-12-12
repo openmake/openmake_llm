@@ -397,7 +397,8 @@ function InterruptedNote({
             <button
               type="button"
               onClick={onRetry}
-              className="inline-flex min-h-8 items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 text-xs font-medium text-fg transition hover:bg-surface-2 pointer-coarse:min-h-11"
+              // 시안 .x-btn.sm — 28px · 13px(터치는 44px)
+              className="inline-flex min-h-7 items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 text-[13px] font-medium text-fg transition hover:bg-surface-2 pointer-coarse:min-h-11"
             >
               <RefreshCw className="h-3.5 w-3.5" aria-hidden />
               {error ? t("activity.retry") : t("regenerate")}
@@ -681,7 +682,7 @@ function StreamStatusAnnouncer() {
   );
 }
 
-/** 메시지 액션 — 본문 복사(완료된 assistant 메시지 공통) + 재생성(마지막 assistant 메시지 한정). */
+/** 메시지 액션 — 본문 복사(완료된 assistant 메시지 공통) · 재생성(마지막 assistant 메시지 한정) · 분기. 순서는 시안 v2 동작 줄(복사 · 다시 생성 · 분기 · 👍 · 👎) */
 function MessageActions({
   content,
   canRegenerate,
@@ -718,17 +719,6 @@ function MessageActions({
       >
         {copied ? <Check className="h-3.5 w-3.5 text-success" /> : <Copy className="h-3.5 w-3.5" />}
       </button>
-      {onBranch && (
-        <button
-          type="button"
-          aria-label={t("branchHere")}
-          title={t("branchHere")}
-          onClick={onBranch}
-          className="rounded-md p-1 text-muted transition hover:bg-surface-2 hover:text-fg"
-        >
-          <GitBranch className="h-3.5 w-3.5" />
-        </button>
-      )}
       {canRegenerate && (
         <button
           type="button"
@@ -738,6 +728,17 @@ function MessageActions({
           className="rounded-md p-1 text-muted transition hover:bg-surface-2 hover:text-fg"
         >
           <RefreshCw className="h-3.5 w-3.5" />
+        </button>
+      )}
+      {onBranch && (
+        <button
+          type="button"
+          aria-label={t("branchHere")}
+          title={t("branchHere")}
+          onClick={onBranch}
+          className="rounded-md p-1 text-muted transition hover:bg-surface-2 hover:text-fg"
+        >
+          <GitBranch className="h-3.5 w-3.5" />
         </button>
       )}
     </>
