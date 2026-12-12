@@ -12,11 +12,12 @@ import de from '../../apps/web/messages/de.json';
 import { MessageList } from '../../apps/web/components/chat/message-list';
 import { useAppStore } from '../../apps/web/lib/store';
 
+// 시안 v2 .x-sug 의 짧은 설명(한 줄) — 좁은 폭에서도 말줄임 없이 읽힌다(묶음 8 · E10 · E16)
 const koreanDescriptions = [
-  '요약할 글을 입력해 핵심 내용을 정리해요.',
-  '궁금한 주제를 입력해 관련 내용을 자세히 알아봐요.',
-  '문제를 입력해 단계별로 나누어 살펴봐요.',
-  '주제를 입력해 다양한 아이디어와 접근법을 떠올려요.',
+  '긴 글을 핵심만 정리해요',
+  '찾아서 출처와 함께 정리해요',
+  '문제를 단계로 나눠 살펴봐요',
+  '아이디어를 넓게 펼쳐 봐요',
 ];
 const locales = { ko, en, ja, zh, de };
 
