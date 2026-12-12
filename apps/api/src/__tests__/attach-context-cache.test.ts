@@ -6,6 +6,7 @@
  */
 import {
     getCachedAttachContext,
+    buildFileContext, composeAttachContext,
     appendCachedAttachContext,
     clearAttachContextCache,
 } from '../services/chat-service/attach-context';
@@ -47,5 +48,24 @@ describe('attach-context 세션 캐시', () => {
         appendCachedAttachContext('', 'ctx');
         expect(getCachedAttachContext('s1')).toBe('');
         expect(getCachedAttachContext('')).toBe('');
+    });
+});
+
+describe('attachment turn boundaries', () => {
+    it('keeps previous same-name content separate from current files', () => {
+        const old = buildFileContext([{ name: 'same.csv', content: 'MAPLE91' }]);
+        const current = buildFileContext([{ name: 'same.csv', content: 'BIRCH73' }]);
+        const result = composeAttachContext(old, current, 1);
+        expect(result).toContain('이전 대화 참고 자료');
+        const sections = result.split('이번 요청 첨부 파일 1개');
+        expect(sections).toHaveLength(2);
+        expect(sections[0]).toContain('MAPLE91');
+        expect(sections[1]).toContain('BIRCH73');
+        expect(sections[1]).not.toContain('MAPLE91');
+    });
+
+    it('preserves follow-up references without counting links as files', () => {
+        expect(composeAttachContext('old', 'link', 0)).toContain('이번 요청 첨부 파일 0개');
+        expect(composeAttachContext('', 'link', 0)).toBe('link');
     });
 });

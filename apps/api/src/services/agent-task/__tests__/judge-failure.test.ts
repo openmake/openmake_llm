@@ -73,3 +73,19 @@ describe('판정 스텝 사유 줄', () => {
         expect(describeJudgeFailure({ kind: 'call_error' })).toBe('판정 호출 실패 — 연결 오류');
     });
 });
+
+describe('judge provider denial categories', () => {
+    it.each([
+        [{ violation_code: 'invalid_api_key' }, '키 거부'],
+        [{ violation_code: 'concurrency', retry_after_sec: 5 }, '일시 차단'],
+        [{ error: 'security_policy_blocked' }, '정책 차단'],
+    ] as const)('keeps a safe category for %j', async (body, category) => {
+        const { withBlockHeaders } = await import('../../../llm/block-headers');
+        const res = await withBlockHeaders(new Response(JSON.stringify(body), {
+            status: 403, headers: { 'x-omk-denial': 'untrusted' },
+        }));
+        const line = describeJudgeFailure(judgeCallFailure({ status: 403, headers: res.headers }, 'judge-model'));
+        expect(line).toContain(category);
+        expect(line).not.toContain('untrusted');
+    });
+});
