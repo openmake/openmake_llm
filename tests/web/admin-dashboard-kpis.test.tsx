@@ -74,6 +74,10 @@ test('지표 응답이 비어 있으면 SLO 카드·차트를 그리지 않고 �
     assert.ok(table.textContent!.includes('root@example.test'));
     assert.equal(table.querySelectorAll(`button[aria-label="${a.col.edit}"]`).length, 2);
     assert.deepEqual([...table.querySelectorAll('[data-tone]')].map((b) => b.getAttribute('data-tone')), ['accent', 'neutral']);
+    // 표 머리의 숨김 글자(absolute)는 표를 감싼 카드가 기준 — 좁은 폭(320)에서 표가 넘쳐도 쪽 틀을 가로로 밀지 않는다
+    assert.ok(table.querySelector('th .sr-only'), '동작 열 머리는 숨김 글자');
+    const card = table.closest('[class~="overflow-hidden"]');
+    assert.ok(card && (card.getAttribute('class') ?? '').split(/\s+/).includes('relative'), `표 카드가 absolute 의 기준: ${card?.getAttribute('class')}`);
     assert.deepEqual(v.intlErrors, []);
   } finally { await v.cleanup(); }
 });

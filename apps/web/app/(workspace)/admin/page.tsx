@@ -659,7 +659,9 @@ export default function AdminPage() {
           </>
         )}
 
-        <Card className="mt-8">
+        {/* relative — 표가 카드보다 넓을 때(320) 머리의 숨김 글자("액션" sr-only, absolute)가 쪽 틀을 기준으로 잡혀
+            카드의 overflow-hidden 밖으로 나가 쪽 전체를 가로로 밀었다(틀 scrollWidth 365 / 320). 카드 안에 가둔다 */}
+        <Card className="relative mt-8">
           <CardHeader className="flex items-center justify-between">
             <CardTitle>{t("recentUsers")}</CardTitle>
             {/* "전체 보기"는 자기 페이지를 가리키던 링크라 제거(전용 사용자 목록 페이지가 없다) */}
@@ -675,7 +677,7 @@ export default function AdminPage() {
 
         {/* M8: 미성년자 동의 보류 섹션 */}
         {guardianPending.length > 0 && (
-          <Card className="mt-6">
+          <Card className="relative mt-6">
             <CardHeader>
               <CardTitle>{t("guardianPending")}</CardTitle>
             </CardHeader>
