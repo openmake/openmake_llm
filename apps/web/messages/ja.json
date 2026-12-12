@@ -89,6 +89,7 @@
       "noFolders": "フォルダがありません — フォルダの + で作成できます",
       "currentFolder": "現在のフォルダ",
       "removeFromFolder": "フォルダから外す",
+      "delete": "チャットを削除",
       "moveFailed": "チャットを移動できませんでした。",
       "moved": "{folder} に移動しました",
       "unfiled": "フォルダから外しました"

@@ -89,6 +89,7 @@
       "noFolders": "폴더가 없어요 — 폴더 묶음의 +로 만드세요",
       "currentFolder": "지금 폴더",
       "removeFromFolder": "폴더에서 빼기",
+      "delete": "삭제",
       "moveFailed": "대화를 폴더로 옮기지 못했어요.",
       "moved": "대화를 ‘{folder}’ 폴더로 옮겼어요",
       "unfiled": "폴더에서 뺐어요"

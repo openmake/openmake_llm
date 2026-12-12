@@ -89,6 +89,7 @@
       "noFolders": "还没有文件夹 — 用“文件夹”旁的 + 创建",
       "currentFolder": "当前文件夹",
       "removeFromFolder": "移出文件夹",
+      "delete": "删除对话",
       "moveFailed": "无法移动对话。",
       "moved": "已移动到 {folder}",
       "unfiled": "已移出文件夹"

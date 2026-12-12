@@ -75,7 +75,7 @@ async function sidebarView(routes: Routes) {
 
 /** 사이드바에서 그 대화를 지운다 — 행의 ⋯ 메뉴 → "대화 삭제"(시안 v2 04 부터 휴지통 단추 대신 행 메뉴) → 확인 대화상자에서 확인 */
 const deleteFromSidebar = async (v: View, title: string) => {
-  await chooseRowMenuItem(v, title, ko.sidebar.deleteChat);
+  await chooseRowMenuItem(v, title, ko.sidebar.rowMenu.delete);
   await answerConfirm(v.window, true);
 };
 const sidebarTitles = (v: View) => [...v.window.document.querySelectorAll('aside li > button:first-child')].map((b) => b.textContent?.trim());

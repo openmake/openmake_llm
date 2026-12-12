@@ -89,6 +89,7 @@
       "noFolders": "No folders yet — create one with + under Folders",
       "currentFolder": "Current folder",
       "removeFromFolder": "Remove from folder",
+      "delete": "Delete chat",
       "moveFailed": "Couldn't move the chat.",
       "moved": "Moved to {folder}",
       "unfiled": "Removed from folder"

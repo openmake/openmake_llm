@@ -89,6 +89,7 @@
       "noFolders": "Noch keine Ordner — mit + bei „Ordner“ anlegen",
       "currentFolder": "Aktueller Ordner",
       "removeFromFolder": "Aus Ordner entfernen",
+      "delete": "Chat löschen",
       "moveFailed": "Der Chat konnte nicht verschoben werden.",
       "moved": "In {folder} verschoben",
       "unfiled": "Aus dem Ordner entfernt"

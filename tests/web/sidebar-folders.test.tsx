@@ -130,7 +130,7 @@ test('대화 행 ⋯ 메뉴 — 키보드로 열고(Enter) 화살표로 하위 �
     const menu = menuOf(v, trigger);
     assert.deepEqual(
       menuItems(menu).map((el) => el.textContent?.trim()),
-      [ko.sidebar.rowMenu.rename, ko.sidebar.rowMenu.moveToFolder, ko.sidebar.deleteChat],
+      [ko.sidebar.rowMenu.rename, ko.sidebar.rowMenu.moveToFolder, ko.sidebar.rowMenu.delete],
     );
     // 첫 항목에 포커스 → ↓ 로 "폴더로 옮기기"
     const doc = v.window.document;
@@ -237,7 +237,7 @@ test('게스트 — 폴더 묶음과 "폴더로 옮기기"가 없다(서버가 �
     const trigger = rowMenuTrigger(v, A.title);
     await v.click(trigger);
     await v.until(() => trigger.getAttribute('aria-expanded') === 'true', '메뉴');
-    assert.deepEqual(menuItems(menuOf(v, trigger), { nested: true }).map((el) => el.textContent?.trim()), [ko.sidebar.rowMenu.rename, ko.sidebar.deleteChat]);
+    assert.deepEqual(menuItems(menuOf(v, trigger), { nested: true }).map((el) => el.textContent?.trim()), [ko.sidebar.rowMenu.rename, ko.sidebar.rowMenu.delete]);
     assert.equal(v.calls.some((c) => c.path.startsWith('/api/chat/folders')), false);
   } finally {
     await v.cleanup();
@@ -264,5 +264,14 @@ test('사용량 요약 — 주간 한도가 있으면 비율 막대, 무제한�
     assert.equal(unlimited.window.document.querySelector('aside a[href="/usage"][aria-label]'), null);
   } finally {
     await unlimited.cleanup();
+  }
+});
+
+test('행 메뉴 지우기 — 한국어는 시안 v2 처럼 "삭제", 확인 창 단추는 대상이 드러나는 "대화 삭제"(사용자 결정 2026-12-12), 다른 언어는 그대로', async () => {
+  assert.equal(ko.sidebar.rowMenu.delete, '삭제');
+  assert.equal(ko.sidebar.deleteChat, '대화 삭제', '확인 창 단추(시안에 확인 창이 없어 종전 문구)');
+  for (const locale of ['en', 'ja', 'zh', 'de'] as const) {
+    const m = (await import(`../../apps/web/messages/${locale}.json`)).default as typeof ko;
+    assert.equal(m.sidebar.rowMenu.delete, m.sidebar.deleteChat, `${locale}: 행 메뉴 이름은 종전 그대로`);
   }
 });

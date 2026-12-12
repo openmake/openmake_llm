@@ -155,7 +155,7 @@ test('대화를 지우면 완료 토스트', async () => {
   const v = await view(baseRoutes({ 'DELETE /api/chat/sessions/s-a': () => ok({ deleted: true }) }));
   try {
     await v.until(() => !!findSidebarRow(v, A.title), '목록');
-    await chooseRowMenuItem(v, A.title, ko.sidebar.deleteChat);
+    await chooseRowMenuItem(v, A.title, ko.sidebar.rowMenu.delete);
     await answerConfirm(v.window, true);
     await v.until(() => toasts(v).length === 1, '토스트');
     assert.deepEqual(toasts(v).map(({ tone, text }) => ({ tone, text })), [{ tone: 'success', text: ko.toast.chatDeleted }]);

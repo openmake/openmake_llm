@@ -46,7 +46,7 @@ test('본체 — 사이드바 대화 삭제: 취소하면 DELETE 를 보내지 �
   );
   try {
     await v.until(() => !!findSidebarRow(v, SAVED.title), '목록');
-    await chooseRowMenuItem(v, SAVED.title, ko.sidebar.deleteChat);
+    await chooseRowMenuItem(v, SAVED.title, ko.sidebar.rowMenu.delete);
     const shown = await answerConfirm(v.window, false);
     assert.deepEqual(shown, {
       message: ko.sidebar.deleteConfirm.replace('{title}', SAVED.title),
@@ -59,7 +59,7 @@ test('본체 — 사이드바 대화 삭제: 취소하면 DELETE 를 보내지 �
     assert.equal(sent(v, 'DELETE', '/api/chat/sessions/saved'), 0, '취소하면 보내지 않는다');
     assert.equal(useAppStore.getState().currentSessionId, SAVED.id, '지금 대화도 그대로');
 
-    await chooseRowMenuItem(v, SAVED.title, ko.sidebar.deleteChat);
+    await chooseRowMenuItem(v, SAVED.title, ko.sidebar.rowMenu.delete);
     await answerConfirm(v.window, true);
     await v.until(() => sent(v, 'DELETE', '/api/chat/sessions/saved') === 1, 'DELETE');
     await v.until(() => useAppStore.getState().currentSessionId === null, '지운 대화를 비운다');
