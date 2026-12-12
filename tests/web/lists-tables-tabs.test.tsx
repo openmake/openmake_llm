@@ -304,3 +304,16 @@ test('ST2 설정 — 카드 안에 탭 이름을 되풀이하는 제목 줄을 �
     } finally { await v.cleanup(); }
   }
 });
+
+test('AG4 에이전트 — 완료 기준은 문구만 보이고 "완료 기준:" 접두는 화면 읽기 프로그램에만', async () => {
+  const v = await mount(<div><TaskStepper plan={PLAN} steps={STEPS} status="failed" approvals={null} /></div>);
+  try {
+    const doc = v.window.document;
+    const first = doc.querySelector(`ol[aria-label="${ko.agentTasks.page.planList}"] > li`)!;
+    const shown = [...first.querySelectorAll('span[aria-hidden="true"]')].find((s) => s.textContent === '회의록 5개 이상');
+    assert.ok(shown, '보이는 글자는 기준 문구만');
+    const sr = [...first.querySelectorAll('span.sr-only')].find((s) => s.textContent === ko.agentTasks.page.doneWhen.replace('{text}', '회의록 5개 이상'));
+    assert.ok(sr, '읽기 프로그램에는 "완료 기준:" 이 붙은 그대로');
+    assert.ok(!sr!.parentElement!.textContent!.replace(sr!.textContent!, '').includes(ko.agentTasks.page.doneWhen.split('{text}')[0].trim()), '보이는 쪽에 접두가 다시 나오지 않는다');
+  } finally { await v.cleanup(); }
+});
