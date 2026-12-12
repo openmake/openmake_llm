@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.176.1](https://github.com/openmake/openmake_llm/compare/v1.176.0...v1.176.1) (2026-12-12)
+
+
+### 🐛 버그 수정
+
+* **api:** guard parked expiry and provider auth, correlate chat and task execution ([b193731](https://github.com/openmake/openmake_llm/commit/b193731a00e2f8eb2f16f3b46c4573dceb1d5284))
+* **web:** isolate tab streams, honor auto-task turn limits and preserve chat line breaks ([2bbae2e](https://github.com/openmake/openmake_llm/commit/2bbae2ed18f90814f5c5f9007ee8dd689b8ebf6f))
+
 ## [1.176.0](https://github.com/openmake/openmake_llm/compare/v1.175.0...v1.176.0) (2026-12-12)
 
 
