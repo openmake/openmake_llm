@@ -16,7 +16,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { ChevronRight, Clock, Download, Eye, FileText, GitBranch, LoaderCircle, Pencil, RefreshCw, RotateCcw, Sparkles, Trash2, X } from "lucide-react";
+import { ChevronRight, Clock, Download, Eye, FileCode, FileImage, FileText, GitBranch, LoaderCircle, Pencil, RefreshCw, RotateCcw, Sparkles, Table, Trash2, X, type LucideIcon } from "lucide-react";
 import type { ApiSuccess } from "@openmake/shared-types";
 import { BrowserTakeover } from "@/components/agent-tasks/browser-takeover";
 import { IsolationBadge } from "@/components/agent-tasks/isolation-badge";
@@ -49,9 +49,11 @@ import {
   formatSeconds,
   formatStartedAt,
   isTerminal,
+  outputFileParts,
   progressPercent,
   taskTitle,
   type AgentTaskDetailResponse,
+  type OutputFileKind,
   type ApiAgentTask,
   type ApiTaskStatus,
   type ApiTaskStep,
@@ -89,6 +91,9 @@ const TONE_PILL: Record<Tone, string> = {
 };
 
 /** 오른쪽 칸 카드 */
+/** 산출물 행 아이콘 — 시안 .x-perm(fileText · table 15px secondary) */
+const OUTPUT_FILE_ICON: Record<OutputFileKind, LucideIcon> = { table: Table, code: FileCode, image: FileImage, text: FileText };
+
 function SideCard({ title, children, className }: { title?: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
     <section className={cn("rounded-xl border border-border bg-surface p-4 shadow-1", className)}>
@@ -282,6 +287,8 @@ export function AgentTaskDetailScreen({ taskId }: { taskId: string }) {
       </nav>
       <PageHeader
         title={title}
+        // 좁은 폭에서 동작이 많아(실패 · 취소 — 미리보기 · 재개 · 다시 시도 · 삭제) 다음 줄로 내려가면 왼쪽부터 놓는다(오른쪽에 붙어 왼쪽이 비던 것)
+        actionsClassName="max-sm:ml-0"
         description={
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
             <span className={cn("inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium", TONE_PILL[tone])} data-testid="task-status-pill">
@@ -442,30 +449,41 @@ export function AgentTaskDetailScreen({ taskId }: { taskId: string }) {
           {/* 산출물 — 보존된 작업 폴더의 파일(완료 작업) */}
           {files.length > 0 && (
             <SideCard title={t("page.outputsCount", { count: files.length })}>
-              <ul className="space-y-1.5">
-                {files.map((f) => (
-                  <li key={f}>
-                    <button
-                      type="button"
-                      onClick={() => void ApiClient.download(`/api/agent-tasks/${enc}/files/download?path=${encodeURIComponent(f)}`, f.split("/").pop() || f)
-                        .catch((e) => notify({ tone: "error", message: t("downloadFailed", { error: e instanceof Error ? e.message : "error" }) }))}
-                      className="flex min-h-10 w-full items-center gap-2.5 rounded-md bg-surface-2 px-3 py-2 text-left text-sm text-fg hover:bg-surface-3"
-                      title={t("artifactDownload")}
-                    >
-                      <FileText className="h-4 w-4 shrink-0 text-muted" aria-hidden />
-                      <span className="min-w-0 flex-1 truncate font-mono text-[13px]">{f}</span>
-                      <Download className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden />
-                    </button>
-                  </li>
-                ))}
+              {/*
+                시안 .x-perm — 행 여백 10/12 · 모서리 element · surface-2 · 14px, 종류 아이콘 15 + 파일 이름(본문 글꼴) + 오른쪽 옅은 12px.
+                오른쪽 자리에는 폴더 경로를 둔다(전체 경로가 화면에 남는다. 시안의 "작성 중"·"12행" 같은 메타는 서버 값이 없다).
+              */}
+              <ul className="space-y-1.5" data-task-outputs="">
+                {files.map((f) => {
+                  const { name, dir, kind } = outputFileParts(f);
+                  const Icon = OUTPUT_FILE_ICON[kind];
+                  return (
+                    <li key={f}>
+                      <button
+                        type="button"
+                        onClick={() => void ApiClient.download(`/api/agent-tasks/${enc}/files/download?path=${encodeURIComponent(f)}`, name)
+                          .catch((e) => notify({ tone: "error", message: t("downloadFailed", { error: e instanceof Error ? e.message : "error" }) }))}
+                        className="flex min-h-10 w-full items-center gap-2.5 rounded-[var(--radius-element)] bg-surface-2 px-3 py-2.5 text-left text-sm text-fg hover:bg-surface-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+                        title={`${t("artifactDownload")} — ${f}`}
+                        data-output-kind={kind}
+                      >
+                        <Icon className="h-[15px] w-[15px] shrink-0 text-muted" aria-hidden />
+                        <span data-output-name="" className="min-w-0 flex-1 truncate">{name}</span>
+                        {dir && <span data-output-dir="" className="min-w-0 max-w-[45%] shrink truncate text-xs text-muted">{dir}</span>}
+                        <Download className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden />
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
             </SideCard>
           )}
 
           {/* 작업 방향 지시(steering) — 실행 중·일시정지 작업에만. 취소·재시작 없이 교정. */}
           {(task.status === "running" || task.status === "paused") && (
-            <SideCard>
-              <SteeringInput taskId={taskId} />
+            // 시안 "작업 방향 지시" 카드 — 여백 12/14(테두리 1 안쪽이라 11/13). 한 클래스라 cn 이 기본 p-4 를 걷는다
+            <SideCard className="p-[11px_13px]">
+              <SteeringInput taskId={taskId} variant="card" />
             </SideCard>
           )}
 
@@ -516,7 +534,8 @@ function TaskFacts({ task }: { task: ApiAgentTask }) {
       {started && (
         <div className="flex items-baseline justify-between gap-2">
           <dt className="text-muted">{t("startedLabel")}</dt>
-          <dd className="truncate font-mono text-fg-2">{started.full}</dd>
+          {/* 시안 v2 날짜 형식("오늘 14:14" · "12월 2일 14:14", lib/date-format) — 목록과 같다. 전체 시각은 title */}
+          <dd data-task-started="" className="truncate tabular-nums text-fg-2" title={started.full}>{started.short}</dd>
         </div>
       )}
       {tokens !== null && (

@@ -112,6 +112,12 @@ const LANGUAGES = [
 
 const CUSTOM_INSTRUCTIONS_MAX = 4000;
 
+/**
+ * 설정 카드의 행 여백 — 시안 v2 .x-field(14 18). 카드 테두리 1px 안쪽이라 17 을 주면 글자가 카드 바깥선에서 18 에 놓인다
+ * (CardContent 기본 px-5 는 1 + 20 = 21). 위아래는 행(FieldRow py-3.5)이 갖는다.
+ */
+const FIELD_CARD_CONTENT = "px-[17px] py-0";
+
 /* ── 공통 폼 프리미티브 ─────────────────────────────────── */
 /**
  * 설정 한 줄 = 라벨 · 도움말 · 컨트롤(시안 `.x-field`). 넓은 화면에선 한 줄, 좁은 화면에선 컨트롤이 아래로 간다.
@@ -775,7 +781,7 @@ export default function SettingsPage() {
             {/* 탭 이름 · 행 제목과 겹치는 카드 제목 줄은 두지 않는다(시안 v2 — 카드는 행만). 비밀번호 변경처럼 탭과 다른 제목만 남긴다 */}
             {activeTab === "general" && (
               <Card>
-                <CardContent className="py-0">
+                <CardContent className={FIELD_CARD_CONTENT}>
                   <FieldRow
                     title={tSettings("language.title")}
                     description={tSettings("language.description")}
@@ -811,7 +817,7 @@ export default function SettingsPage() {
             {activeTab === "model" && (
               <>
               <Card>
-                <CardContent className="py-0">
+                <CardContent className={FIELD_CARD_CONTENT}>
                   <FieldRow
                     title={tSettings("defaultModel.title")}
                     description={tSettings("defaultModel.description")}
@@ -875,8 +881,16 @@ export default function SettingsPage() {
                     <h3 className="text-sm font-medium text-fg">
                       {tSettings("customInstructions.title")}
                     </h3>
+                    {/* 시안 v2 "모든 대화에 붙는 안내 · 0 / 4000 자" — 글자 수는 설명 줄 끝(입력 아래 오른쪽이 아니라) */}
                     <p className="mt-0.5 text-[13px] leading-[1.45] text-muted">
                       {tSettings("customInstructions.description")}
+                      <span aria-hidden="true"> · </span>
+                      <span data-char-count="" className="whitespace-nowrap tabular-nums">
+                        {tSettings("customInstructions.charCount", {
+                          count: customInstructions.length,
+                          max: CUSTOM_INSTRUCTIONS_MAX,
+                        })}
+                      </span>
                     </p>
                     <Textarea
                       value={instructions === null ? "" : customInstructions}
@@ -889,14 +903,8 @@ export default function SettingsPage() {
                       // 시안 v2 설정 "사용자 지시문" 입력(높이 72) — 세 줄로 두고 늘리고 싶으면 끌어서 늘린다(resize-y)
                       rows={3}
                       placeholder={tSettings("customInstructions.placeholder")}
-                      className="mt-3"
+                      className="mt-2.5"
                     />
-                    <p className="mt-1 text-right text-xs text-muted">
-                      {tSettings("customInstructions.charCount", {
-                        count: customInstructions.length,
-                        max: CUSTOM_INSTRUCTIONS_MAX,
-                      })}
-                    </p>
                   </div>
                   {saveStatus("model")}
                 </CardContent>
@@ -908,7 +916,7 @@ export default function SettingsPage() {
 
             {activeTab === "notifications" && (
               <Card>
-                <CardContent className="py-0">
+                <CardContent className={FIELD_CARD_CONTENT}>
                   <FieldRow
                     inline
                     title={tSettings("pushAlerts.title")}
@@ -951,7 +959,7 @@ export default function SettingsPage() {
             {activeTab === "memory" && (
               <>
                 <Card>
-                  <CardContent className="py-0">
+                  <CardContent className={FIELD_CARD_CONTENT}>
                   <FieldRow
                     inline
                     title={tSettings("memoryLearning.title")}
@@ -976,7 +984,7 @@ export default function SettingsPage() {
 
             {activeTab === "privacy" && (
               <Card>
-                <CardContent className="py-0">
+                <CardContent className={FIELD_CARD_CONTENT}>
                   <FieldRow
                     inline
                     title={tSettings("saveHistory.title")}
@@ -1030,10 +1038,10 @@ export default function SettingsPage() {
 
             {activeTab === "security" && (
               <Card>
-                <CardHeader>
+                <CardHeader className="px-[17px]">
                   <CardTitle>{tSettings("passwordChange.title")}</CardTitle>
                 </CardHeader>
-                <CardContent className="py-0">
+                <CardContent className={FIELD_CARD_CONTENT}>
                   {pwMessage && (
                     <div
                       className={cn(

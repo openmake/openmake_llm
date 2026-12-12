@@ -32,17 +32,19 @@ import {
   MessageSquare,
   Minimize2,
   Share2,
+  Square,
   Table2,
   WrapText,
   X,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { isArtifactInterrupted, useAppStore } from "@/lib/store";
+import { requestGenerationStop } from "@/lib/generation-stop";
 import { isoOf, useDateFormat } from "@/lib/date-format";
 import type { Artifact } from "@/lib/store";
 import { ApiClient, ApiError } from "@/lib/api-client";
 import type { ApiSuccess } from "@openmake/shared-types";
-import { previewKindFor } from "@/lib/artifact-render";
+import { isPreviewBlank, previewKindFor } from "@/lib/artifact-render";
 import { appendAnonSessionId } from "@/lib/anon-session";
 import { artifactFileName, downloadArtifact } from "@/lib/artifact-download";
 import { useFocusTrap } from "@/components/ui/primitives";
@@ -141,6 +143,8 @@ export function ArtifactPanel() {
   const t = useTranslations("artifacts");
   // 줄바꿈 토글 이름은 답 본문 코드 블록과 같은 글자를 쓴다
   const tCode = useTranslations("chat.citation.codeBlock");
+  // 시트 머리 "중단"은 입력창 중단 단추와 같은 이름
+  const tComposer = useTranslations("composer");
   const date = useDateFormat();
   const artifacts = useAppStore((s) => s.artifacts);
   const activeArtifactId = useAppStore((s) => s.activeArtifactId);
@@ -154,6 +158,8 @@ export function ArtifactPanel() {
   const titleId = useId();
   const tabIdBase = useId();
   const [tab, setTab] = useState<ArtifactView>("preview");
+  // 사용자가 탭을 직접 고른 아티팩트 id — 그 아티팩트에서는 빈 미리보기라도 고른 탭을 바꾸지 않는다
+  const [tabPickedFor, setTabPickedFor] = useState<string | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const [copied, setCopied] = useState(false);
   // 코드 탭 긴 줄 꺾기 — 기본 끔(답 본문 코드 블록의 줄바꿈 토글과 같다)
@@ -397,7 +403,17 @@ export function ArtifactPanel() {
   const visibleCommentCount = commentCount?.id === active.id ? commentCount.count : null;
 
   const tabs = tabsFor(shown.kind, shown.lang);
-  const effectiveTab: ArtifactView = active.streaming ? "code" : tabs.includes(tab) ? tab : tabs[0];
+  // 본문이 오기 전에 끊긴 아티팩트처럼 미리보기에 그릴 것이 없으면 코드 탭을 먼저 연다(사용자가 탭을 고른 뒤에는 그대로)
+  const previewBlank = !active.streaming && tabs.includes("preview") && isPreviewBlank(shown.kind, shown.lang, shown.content);
+  const effectiveTab: ArtifactView = active.streaming
+    ? "code"
+    : previewBlank && tabPickedFor !== active.id
+      ? "code"
+      : tabs.includes(tab) ? tab : tabs[0];
+  const pickTab = (next: ArtifactView) => {
+    setTab(next);
+    setTabPickedFor(active.id);
+  };
   const previewKind = previewKindFor(shown.kind, shown.lang);
   const fileName = artifactFileName({ title: shown.title, kind: shown.kind, lang: shown.lang });
   const fileExt = fileName.slice(fileName.lastIndexOf(".") + 1);
@@ -525,7 +541,7 @@ export function ArtifactPanel() {
     if (!(e.key in keyMove) || enabled.length === 0) return;
     e.preventDefault();
     const next = enabled[(keyMove[e.key] + enabled.length) % enabled.length];
-    setTab(next);
+    pickTab(next);
     document.getElementById(`${tabIdBase}-${next}`)?.focus();
   };
 
@@ -616,6 +632,21 @@ export function ArtifactPanel() {
           </span>
         ) : null}
         <div className="ml-auto flex shrink-0 items-center gap-0.5">
+          {/*
+            좁은 화면 시트는 화면을 덮어 입력창의 "중단"을 가린다 — 답을 만드는 동안 시트 머리에 같은 동작 · 같은 이름의 단추(44)를 둔다.
+            시트를 저절로 여는 동작은 그대로다. 넓은 화면(분할 패널)은 입력창이 보이므로 그리지 않는다.
+          */}
+          {!isWide && isGenerating && (
+            <button
+              type="button"
+              onClick={requestGenerationStop}
+              aria-label={tComposer("stop")}
+              data-testid="artifact-sheet-stop"
+              className="mr-1 grid h-11 w-11 shrink-0 place-items-center rounded-full bg-fg text-surface transition-opacity hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent lg:hidden"
+            >
+              <Square aria-hidden className="h-3.5 w-3.5 fill-current" />
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setFullscreen((v) => !v)}
@@ -673,7 +704,7 @@ export function ArtifactPanel() {
                 aria-controls={`${tabIdBase}-panel`}
                 tabIndex={selected ? 0 : -1}
                 disabled={!!active.streaming && value !== "code"}
-                onClick={() => setTab(value)}
+                onClick={() => pickTab(value)}
                 className={cn(
                   "inline-flex h-[26px] items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-[13px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent disabled:opacity-50 pointer-coarse:min-h-11",
                   selected
