@@ -6,6 +6,7 @@
  * - L12 생각만 한 답 "생각 4초"
  * - L15 토스트 카드 46px · 되돌리기 단추 26px · 13px
  * - D9 동작 줄 순서 복사 · 다시 생성 · 분기 · 👍 · 👎
+ * - D16 모바일 틀(lg 아래)에선 답 아래 모델 · 시간 메타를 숨긴다 — 메타만 있는 줄은 줄째(데스크톱 · 폴백 고지는 그대로)
  */
 import './dom-before-react';
 import assert from 'node:assert/strict';
@@ -94,6 +95,55 @@ test('L12 — 생각만 한 답은 "생각 N초", D9 — 동작 줄은 복사 ·
     const order = [...answer.querySelectorAll('button[aria-label]')].map((b) => b.getAttribute('aria-label')).filter((l) => l !== null && l !== ko.chat.activity.summary.thought);
     const expected = [ko.chat.copyMessage, ko.chat.regenerate, ko.chat.branchHere, ko.chat.feedbackUp, ko.chat.feedbackDown];
     assert.deepEqual(order.filter((l) => expected.includes(l!)), expected);
+  });
+});
+
+test('D16 — 모바일 틀(lg 아래)에선 답 아래 메타를 숨긴다(데스크톱은 그대로)', async () => {
+  await withList(async (view, doc) => {
+    await set(view, { chatHistory: [{ role: 'user', content: '질문' }, { role: 'assistant', content: '끝난 답', servedModel: 'qwen-test', elapsedMs: 3_100 }] });
+    const meta = q(doc, 'answer-meta')!;
+    assert.ok(meta.textContent!.includes('qwen-test'));
+    assert.ok(classes(meta).includes('max-lg:hidden'), `메타: ${meta.className}`);
+    assert.ok(classes(meta).includes('flex'), 'lg 이상은 그대로 보인다');
+  });
+});
+
+/** 모바일 틀(lg 아래)에서 숨는가 — 자기나 조상에 max-lg:hidden */
+const hiddenOnMobile = (el: Element | null) => { for (let e = el; e; e = e.parentElement) if (classes(e).includes('max-lg:hidden')) return true; return false; };
+
+test('D16 — 메타만 있는 줄(첫 토큰 전 · 흐르는 중 · 내용 없이 끊긴 답)은 모바일에서 줄째 숨겨 빈 줄을 남기지 않는다. 동작 줄 · 폴백 고지는 그대로', async () => {
+  await withList(async (view, doc) => {
+    // 첫 토큰 전 — 답 자리에 메타만 담는 줄
+    await set(view, { chatHistory: [{ role: 'user', content: '질문' }], isGenerating: true, turnStartedAt: Date.now(), pendingServedModel: 'qwen-test' });
+    const pendingMeta = q(doc, 'answer-pending')!.querySelector('[data-testid="answer-meta"]')!;
+    assert.ok(pendingMeta, '데스크톱은 첫 토큰 전에도 모델이 보인다');
+    assert.ok(classes(pendingMeta.parentElement).includes('max-lg:hidden'), `첫 토큰 전 메타 줄: ${pendingMeta.parentElement?.className}`);
+
+    // 흐르는 중 — 동작 없이 메타만, 폴백 고지는 그대로
+    const fallback = { from: 'big-model', to: 'qwen-test', code: 'unavailable' };
+    await set(view, { pendingServedModel: null, chatHistory: [{ role: 'user', content: '질문' }, { role: 'assistant', content: '부분 답', streaming: true, servedModel: 'qwen-test', modelFallback: fallback }] });
+    const streamMeta = q(doc, 'answer-meta')!;
+    assert.ok(streamMeta.textContent!.includes('qwen-test'));
+    assert.ok(classes(streamMeta.parentElement).includes('max-lg:hidden'), `흐르는 중 메타 줄: ${streamMeta.parentElement?.className}`);
+    const notice = [...doc.querySelectorAll('[data-testid="assistant-message"] div')].find((d) => d.textContent!.includes('big-model') && classes(d).includes('border-warn/50'))!;
+    assert.ok(notice, '폴백 고지');
+    assert.ok(!hiddenOnMobile(notice), '폴백 고지는 모바일에서도 보인다');
+
+    // 끝난 답 — 동작 줄은 모바일에서도 보이고 메타만 숨는다
+    await set(view, { isGenerating: false, chatHistory: [{ role: 'user', content: '질문' }, { role: 'assistant', content: '끝난 답', servedModel: 'qwen-test', elapsedMs: 3_100, modelFallback: fallback }] });
+    const doneMeta = q(doc, 'answer-meta')!;
+    const row = doneMeta.parentElement!;
+    assert.ok(!classes(row).includes('max-lg:hidden'), `동작 줄은 숨기지 않는다: ${row.className}`);
+    assert.ok(row.querySelectorAll('button').length > 0, '동작 단추');
+    assert.ok(classes(doneMeta).includes('max-lg:hidden'), '메타만 숨는다');
+
+    // 내용 없이 멈춘 답 — 안내 상자만 보이고 메타 줄은 모바일에서 숨는다
+    await set(view, { chatHistory: [{ role: 'user', content: '질문' }, { role: 'assistant', content: '', servedModel: 'qwen-test' }, { role: 'system', notice: true, noticeKind: 'stopped', content: ko.chatSocket.streamStopped }] });
+    const stopped = q(doc, 'answer-stopped')!;
+    assert.ok(stopped && !hiddenOnMobile(stopped), '멈춤 안내는 그대로');
+    const cutMeta = q(doc, 'answer-meta')!;
+    assert.ok(cutMeta, '데스크톱은 끊긴 답에도 모델이 보인다');
+    assert.ok(classes(cutMeta.parentElement).includes('max-lg:hidden'), `끊긴 답 메타 줄: ${cutMeta.parentElement?.className}`);
   });
 });
 
