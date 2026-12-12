@@ -1,3 +1,5 @@
+import { historyEvent } from '../../utils/harness-history';
+import { canFallback, modelFailure } from '../../llm/execution-policy';
 /**
  * ============================================================
  * 채팅 provider dispatch — 외부 실패 시 로컬 폴백
@@ -45,12 +47,12 @@ async function shouldFallbackToLocal(err: unknown, req: ChatMessageRequest): Pro
     if (!EXTERNAL_CHAT_FALLBACK.ENABLED) return false;
     if (req.abortSignal?.aborted) return false;
 
-    const status = (err as { status?: number; statusCode?: number })?.status
-        ?? (err as { statusCode?: number })?.statusCode;
+    const { status, kind } = modelFailure(err);
+    if (kind === 'cancelled') return false;
     if (typeof status === 'number') {
         // 400(우리가 던진 vision 게이트 등 요청 자체 문제)은 재시도 무의미 — 제외
         if (status === 400) return false;
-        if (status >= 401 && status < 600) return true;
+        if (canFallback(status)) return true;
     }
     const code = (err as { code?: string })?.code;
     return !!code && EXTERNAL_CHAT_FALLBACK.RETRYABLE_CODES.includes(code);
@@ -92,6 +94,7 @@ export async function streamFromExternalProvider(
             throw err;
         }
 
+        historyEvent('model_fallback', { requestId: req.clientRequestId, status: modelFailure(err).kind });
         logger.warn(
             `외부 provider 실패 → 로컬 폴백: ${resolved.fullId} → ${localFullId} `
             + `(${err instanceof Error ? err.message.slice(0, 120) : String(err).slice(0, 120)})`,

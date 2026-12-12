@@ -6,8 +6,9 @@ const getAgentTaskSteps = jest.fn(async () => [{}, {}, {}]);
 const updateAgentTask = jest.fn(async () => undefined);
 jest.mock('../../../data/models/unified-database', () => ({ getUnifiedDatabase: () => ({ getAgentTask, getAgentTaskSteps, updateAgentTask }), getPool: () => ({}) }));
 const claimParkedTask = jest.fn(async () => true);
+const failParkedTask = jest.fn(async () => true);
 const listParkedTasks = jest.fn();
-jest.mock('../../../data/repositories/agent-task-repository', () => ({ AgentTaskRepository: jest.fn().mockImplementation(() => ({ claimParkedTask, listParkedTasks })) }));
+jest.mock('../../../data/repositories/agent-task-repository', () => ({ AgentTaskRepository: jest.fn().mockImplementation(() => ({ claimParkedTask, listParkedTasks, failParkedTask })) }));
 const expirePendingForTask = jest.fn(async () => undefined);
 jest.mock('../../../data/repositories/agent-task-approval-repository', () => ({ AgentTaskApprovalRepository: jest.fn().mockImplementation(() => ({ expirePendingForTask })) }));
 const execute = jest.fn(async () => undefined);
@@ -112,9 +113,8 @@ describe('sweepParkedTasks', () => {
         ]);
         getAgentTask.mockResolvedValue(parkedTask);
         await expect(sweepParkedTasks()).resolves.toEqual({ resumed: 1, expired: 1, touched: 1 });
-        expect(expirePendingForTask).toHaveBeenCalledWith('t2', 'expired');
         // 실행 루프 밖의 종료 — 알림 표식을 남겨 주기 점검이 사용자에게 알리게 한다(174)
-        expect(updateAgentTask).toHaveBeenCalledWith('t2', { status: 'failed', error: AGENT_TASK_PARK_EXPIRED_ERROR, terminalNotifyPending: true });
+        expect(failParkedTask).toHaveBeenCalledWith('t2', expect.objectContaining({ error: AGENT_TASK_PARK_EXPIRED_ERROR }));
         expect(utimes).toHaveBeenCalledWith('/ws/t3', expect.any(Date), expect.any(Date));
     });
 
@@ -122,7 +122,7 @@ describe('sweepParkedTasks', () => {
         listParkedTasks.mockRejectedValueOnce(new Error('db'));
         await expect(sweepParkedTasks()).resolves.toEqual({ resumed: 0, expired: 0, touched: 0 });
         listParkedTasks.mockResolvedValueOnce([{ id: 't2', workspace_path: null, has_decision: false, has_live_pending: false }]);
-        expirePendingForTask.mockRejectedValueOnce(new Error('boom'));
+        failParkedTask.mockRejectedValueOnce(new Error('boom'));
         await expect(sweepParkedTasks()).resolves.toEqual({ resumed: 0, expired: 0, touched: 0 });
     });
 });
@@ -167,7 +167,7 @@ describe('기기 대기(device_wait) 재개·스윕', () => {
         getAgentTask.mockResolvedValue(waiting);
         getDevice.mockReturnValue(undefined);
         await expect(sweepParkedTasks()).resolves.toMatchObject({ resumed: 0, expired: 1 });
-        expect(updateAgentTask).toHaveBeenCalledWith('t1', expect.objectContaining({ status: 'failed', error: 'device_wait_expired' }));
+        expect(failParkedTask).toHaveBeenCalledWith('t1', expect.objectContaining({ error: 'device_wait_expired' }));
     });
 });
 
@@ -197,7 +197,7 @@ describe('브라우저 넘겨받기(browser_takeover) 스윕', () => {
         getAgentTask.mockResolvedValue(waiting);
         getDevice.mockReturnValue({ deviceId: 'd1', browserUserControl: true });
         await expect(sweepParkedTasks()).resolves.toMatchObject({ resumed: 0, expired: 1 });
-        expect(updateAgentTask).toHaveBeenCalledWith('t1', expect.objectContaining({ status: 'failed', error: 'browser_takeover_expired' }));
+        expect(failParkedTask).toHaveBeenCalledWith('t1', expect.objectContaining({ error: 'browser_takeover_expired' }));
     });
 });
 
@@ -214,10 +214,9 @@ describe('expireParkedTasks — 상한 초과 판정만 따로 자주(재개·wo
         ]);
         getDevice.mockImplementation(devices);
         await expect(expireParkedTasks()).resolves.toEqual({ expired: 3 });
-        expect(updateAgentTask).toHaveBeenCalledWith('d', { status: 'failed', error: 'device_wait_expired', terminalNotifyPending: true });
-        expect(updateAgentTask).toHaveBeenCalledWith('b', { status: 'failed', error: 'browser_takeover_expired', terminalNotifyPending: true });
-        expect(expirePendingForTask).toHaveBeenCalledWith('h', 'expired');
-        expect(updateAgentTask).toHaveBeenCalledWith('h', { status: 'failed', error: AGENT_TASK_PARK_EXPIRED_ERROR, terminalNotifyPending: true });
+        expect(failParkedTask).toHaveBeenCalledWith('d', expect.objectContaining({ error: 'device_wait_expired' }));
+        expect(failParkedTask).toHaveBeenCalledWith('b', expect.objectContaining({ error: 'browser_takeover_expired' }));
+        expect(failParkedTask).toHaveBeenCalledWith('h', expect.objectContaining({ error: AGENT_TASK_PARK_EXPIRED_ERROR }));
     });
 
     it('상한 안·재개 가능한 작업은 건드리지 않고, 재개 시도·workspace 갱신도 하지 않는다', async () => {
@@ -242,7 +241,7 @@ describe('expireParkedTasks — 상한 초과 판정만 따로 자주(재개·wo
         listParkedTasks.mockRejectedValueOnce(new Error('db'));
         await expect(expireParkedTasks()).resolves.toEqual({ expired: 0 });
         listParkedTasks.mockResolvedValueOnce([row({ id: 'h', reason: 'hitl_parked' })]);
-        expirePendingForTask.mockRejectedValueOnce(new Error('boom'));
+        failParkedTask.mockRejectedValueOnce(new Error('boom'));
         await expect(expireParkedTasks()).resolves.toEqual({ expired: 0 });
     });
 });
@@ -274,4 +273,13 @@ describe('모델 대기(model_wait) — 주차 스윕은 건드리지 않는다'
         await expect(resumeParkedTask('t1')).resolves.toBe(true);
         expect((execute.mock.calls[0] as unknown[])[0]).not.toHaveProperty('resume');
     });
+});
+
+it.each([sweepParkedTasks, expireParkedTasks])('does not expire a resumed or reparked task (%#)', async run => {
+    listParkedTasks.mockResolvedValueOnce([{ id: 'race', reason: 'hitl_parked', park_event_id: '92', has_decision: false, has_live_pending: false }]);
+    failParkedTask.mockResolvedValueOnce(false);
+    expect((await run()).expired).toBe(0);
+    expect(failParkedTask).toHaveBeenCalledWith('race', expect.objectContaining({ parkEventId: '92', reason: 'hitl_parked' }));
+    expect(expirePendingForTask).not.toHaveBeenCalled();
+    expect(updateAgentTask).not.toHaveBeenCalled();
 });

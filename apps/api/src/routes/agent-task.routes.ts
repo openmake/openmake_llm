@@ -1,3 +1,5 @@
+import { historyEvent } from '../utils/harness-history';
+import { getRequestId } from '../utils/request-context';
 /**
  * ============================================================
  * Agent Task Routes - 자율 에이전트 작업 관리 API 라우트
@@ -131,6 +133,7 @@ router.post('/', createBodyMw, asyncHandler(async (req: Request, res: Response) 
     if (dup) {
         await discardTmpFiles(parts.map((p) => p.path));
         if (dup.kind === 'in_flight') return res.status(409).json(conflict('같은 작업 생성 요청을 처리하고 있습니다'));
+        historyEvent('task_duplicate', { requestId: getRequestId() ?? createKey, taskId: dup.task.id });
         return res.status(200).json(success({ task: toPublicTask(dup.task as unknown as Record<string, unknown>), deduplicated: true, concurrentActive: 0, warnings: [] }));
     }
 
@@ -204,10 +207,12 @@ router.post('/', createBodyMw, asyncHandler(async (req: Request, res: Response) 
         await removeTaskFiles(taskId);
         const existing = await db.findAgentTaskByCreateKey(userId, createKey);
         if (!existing) return res.status(409).json(conflict('같은 작업 생성 요청을 처리하고 있습니다'));
+        historyEvent('task_duplicate', { requestId: getRequestId() ?? createKey, taskId: existing.id });
         rememberCreatedTask(userId, createKey, existing.id);
         return res.status(200).json(success({ task: toPublicTask(existing as unknown as Record<string, unknown>), deduplicated: true, concurrentActive: 0, warnings: [] }));
     }
 
+    historyEvent('task_created', { requestId: getRequestId() ?? createKey, taskId });
     // 로컬 실행 작업 생성 감사 (helpers — 위임 이력, fire-and-forget)
     if (executor === 'local') await auditLocalTaskCreate(userId, taskId, deviceId, folderRel);
 

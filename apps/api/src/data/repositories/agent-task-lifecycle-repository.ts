@@ -1,3 +1,4 @@
+import { historyEvent } from '../../utils/harness-history';
 /**
  * 에이전트 작업 수명 주기 조회·claim — agent-task-repository.ts 에서 분리 (max-lines 가드).
  * 상태 전이 이벤트·주차 표식/재개 claim·부팅 복구 claim·종료 알림 claim·실패 큐/활성 건수 뷰.
@@ -141,11 +142,17 @@ export class AgentTaskLifecycleRepository extends BaseRepository {
             `UPDATE agent_tasks t SET status = 'failed', error = $2, failure_class = $3, completed_at = NOW(), updated_at = NOW(), terminal_notify_pending = TRUE
              FROM (SELECT id, status AS prev FROM agent_tasks WHERE id = $1 FOR UPDATE) o
              WHERE t.id = o.id AND o.prev = 'paused' AND COALESCE(${lastEventSql('reason')}, '') = $4
+               AND ($4 <> '${AGENT_TASK_PARKED_REASON}' OR NOT EXISTS (
+                   SELECT 1 FROM agent_task_approvals a WHERE a.task_id = t.id AND
+                       ((a.status = 'pending' AND a.expires_at > NOW()) OR
+                        (a.status IN ('approved','rejected') AND a.consumed_at IS NULL AND ${decidedAfterTakeoverBoundarySql('a', 't.id')}))))
                AND ($5::bigint IS NULL OR ${lastEventSql('id')} = $5::bigint)
-             RETURNING o.prev`, { taskId: '$1', to: "'failed'", reason: '$2' }),
+             RETURNING o.prev`, { taskId: '$1', to: "'failed'", reason: '$2', expireApprovals: p.reason === AGENT_TASK_PARKED_REASON }),
             [taskId, p.error, classifyAgentTaskFailure(p.error), p.reason, p.parkEventId ?? null],
         );
-        return (r.rowCount ?? 0) > 0 && !!r.rows[0];
+        const expired = (r.rowCount ?? 0) > 0 && !!r.rows[0];
+        if (expired) historyEvent('task_expired', { taskId, status: 'failed' });
+        return expired;
     }
 
     /**
