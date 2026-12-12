@@ -21,10 +21,16 @@
 ## 제거
 
 1. **한 PR 에서 코드·설정·웹 자산·테스트를 함께 지운다.** 카탈로그 항목, `KNOWN_FULLID_PREFIXES`,
-   모델 선택기 라벨, 로고, LiteLLM wildcard, `.env.example` 예시.
+   모델 선택기 라벨, 로고, LiteLLM wildcard, `.env.example`·`scripts/setup/profiles/ops-features.env` 의
+   `LLM_GATEWAY_PROVIDERS`, 원샷 설치 질문(`scripts/setup/common/questions.sh` — `omk.test.sh` 가 wildcard 와 대조한다).
+   운영 `.env` 의 `LLM_GATEWAY_PROVIDERS` 는 배포 때 손으로 뺀다(omk 는 적힌 값을 덮어쓰지 않는다).
 2. **DB 행을 마이그레이션으로 정리한다.** `provider_id` 열을 가진 표를 `information_schema` 로 확인하고
    (`SELECT table_name FROM information_schema.columns WHERE column_name='provider_id'`), 사용량 → 키 순으로 지운다.
    키 행이 남으면 모델 목록 조회와 라우터가 그 공급자를 계속 호출할 수 있다.
+   **모델 배정(`model_assignments.full_id` = `provider:model`)도 같은 마이그레이션에서 지운다** — 카탈로그에서 빠진
+   provider 의 fullId 는 외부로 인식되지 않아 로컬 태그로 해석되고, 게이트웨이에 없는 모델로 호출돼 역할·기능 호출이
+   매번 실패한다(행을 지우면 전역 → env → 기본값으로 내려간다). 저장된 기본 모델(`users.preferences.defaultModel`)은
+   판정(`services/default-model-selection`)이 `not_listed` 로 내리므로 지우지 않는다.
 3. **삭제 건수는 로그로 남기고 키·값은 싣지 않는다.** `RAISE NOTICE` 를 `MigrationRunner` 가 info 로그로 옮긴다.
 4. **멱등하게 만든다.** 재실행 시 0건이어야 한다.
 5. **릴리스 노출을 확인한다.** 그 코드가 릴리스 태그에 들어갔는지 보고, 들어갔으면 운영 DB 에 마이그레이션이

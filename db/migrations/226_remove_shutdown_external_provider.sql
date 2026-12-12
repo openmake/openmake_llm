@@ -9,6 +9,13 @@
 --   chat_requests, llm_request_metrics, orchestrator_jobs, user_external_api_keys, server_external_api_keys
 -- (지금은 이 표들 사이에 외래 키가 없지만 순서는 사용량 → 키로 둔다.)
 --
+-- 모델 배정(model_assignments, 170 — provider_id 열이 없고 full_id = 'provider:model')도 그 provider 모델을 가리키는
+-- 행(사용자·전역)을 지운다. 카탈로그에서 빠진 provider 의 fullId 는 외부로 인식되지 않아(config/model-roles
+-- isExternalFullId) 로컬 태그로 해석되고, 게이트웨이에 없는 모델 이름으로 호출돼 역할·기능 호출이 매번 실패한다.
+-- 행을 지우면 해석기가 다음 티어(전역 → env → 기본값)로 내려간다 — 사용자를 지울 때 배정을 지우는 것(UserManager)과
+-- 같은 성격의 설정 행이다. 저장된 기본 모델(users.preferences.defaultModel)은 건드리지 않는다 — 판정
+-- (services/default-model-selection)이 카탈로그에 없는 provider 를 not_listed 로 내리고 저장값은 그대로 보여 준다.
+--
 -- provider id 는 아래 상수 한 곳에서 조립한다(저장소 전체 검색에서 제거된 이름이 다시 잡히지 않도록 나눠 적었다).
 -- 멱등: 다시 돌면 0건 삭제. 트랜잭션은 MigrationRunner 가 감싼다(BEGIN/COMMIT 없음).
 -- 건수는 RAISE NOTICE 로 남기고 MigrationRunner 가 서버 로그(info)로 옮긴다 — 키·값은 싣지 않는다.
@@ -24,6 +31,7 @@ DECLARE
     n_chat_requests INT;
     n_llm_metrics INT;
     n_orchestrator_jobs INT;
+    n_assignments INT;
     n_user_keys INT;
     n_server_keys INT;
 BEGIN
@@ -41,12 +49,15 @@ BEGIN
     GET DIAGNOSTICS n_llm_metrics = ROW_COUNT;
     DELETE FROM orchestrator_jobs WHERE provider_id = v_provider;
     GET DIAGNOSTICS n_orchestrator_jobs = ROW_COUNT;
+    -- 접두사 비교는 LIKE 대신 left() — 이름에 패턴 문자가 없어도 'provider:' 정확 일치만 지운다
+    DELETE FROM model_assignments WHERE left(full_id, length(v_provider) + 1) = v_provider || ':';
+    GET DIAGNOSTICS n_assignments = ROW_COUNT;
     DELETE FROM user_external_api_keys WHERE provider_id = v_provider;
     GET DIAGNOSTICS n_user_keys = ROW_COUNT;
     DELETE FROM server_external_api_keys WHERE provider_id = v_provider;
     GET DIAGNOSTICS n_server_keys = ROW_COUNT;
 
-    RAISE NOTICE '[226] retired provider rows removed: usage=% server_usage=% availability=% models_cache=% chat_requests=% llm_metrics=% orchestrator_jobs=% user_keys=% server_keys=%',
+    RAISE NOTICE '[226] retired provider rows removed: usage=% server_usage=% availability=% models_cache=% chat_requests=% llm_metrics=% orchestrator_jobs=% assignments=% user_keys=% server_keys=%',
         n_usage, n_server_usage, n_availability, n_models_cache, n_chat_requests, n_llm_metrics,
-        n_orchestrator_jobs, n_user_keys, n_server_keys;
+        n_orchestrator_jobs, n_assignments, n_user_keys, n_server_keys;
 END$$;

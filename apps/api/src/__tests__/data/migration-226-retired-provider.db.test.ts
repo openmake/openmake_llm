@@ -1,11 +1,13 @@
 /**
  * 마이그레이션 226 — 종료되는 외부 provider(2026-12-17 서비스 종료) 행 정리, 실제 Postgres 의미 검증.
  * TEST_DATABASE_URL 이 없으면 skip 한다(로컬 본 DB·운영에 붙지 않는다).
- * 한 연결 안의 TEMP 표(provider_id 열을 가진 코어 표 9개)에 226 을 적용한다. TEMP 표는 검색 경로 맨 앞(pg_temp)이라
+ * 한 연결 안의 TEMP 표(provider_id 열을 가진 코어 표 9개 + model_assignments)에 226 을 적용한다. TEMP 표는 검색 경로 맨 앞(pg_temp)이라
  * 같은 이름의 실제 표를 가린다 — 실제 표의 데이터는 건드리지 않는다.
  *  ① 제거된 provider_id 행만 지운다(다른 provider 행은 그대로)
  *  ② 멱등: 다시 적용해도 오류 없이 0건
  *  ③ 건수는 NOTICE 로 남는다(MigrationRunner 가 서버 로그로 옮긴다)
+ *  ④ 모델 배정(model_assignments)은 'provider:' 접두사가 정확히 맞는 행만 지운다(다른 provider 의 모델 id 에 이름이
+ *     들어 있거나 이름으로 시작하는 다른 접두사는 그대로)
  */
 import { Pool, type PoolClient } from 'pg';
 import * as fs from 'fs';
@@ -44,7 +46,23 @@ describeOrSkip('마이그레이션 226 — 제거된 provider 행 정리 (TEMP �
             await client.query(`CREATE TEMP TABLE ${t} (id SERIAL PRIMARY KEY, provider_id TEXT)`);
             await client.query(`INSERT INTO ${t} (provider_id) VALUES ($1), ($1), ('openrouter')`, [RETIRED]);
         }
+        // 226 이 쓰는 열(full_id)과 기본 키만 — 사용자·전역 배정 각 1건 + 남아야 하는 3건
+        await client.query('CREATE TEMP TABLE model_assignments (scope TEXT NOT NULL, slot TEXT NOT NULL, full_id TEXT NOT NULL, PRIMARY KEY (scope, slot))');
+        await client.query(
+            `INSERT INTO model_assignments (scope, slot, full_id) VALUES
+                ('u1', 'code', $1 || ':kimi-k2.7-code'),
+                ('__global__', 'planner', $1 || ':gemma-4-26b'),
+                ('u1', 'reasoning', 'openrouter:' || $1 || '/auto'),
+                ('u2', 'code', $1 || 'x:model'),
+                ('u2', 'planner', 'local-llm:qwen-test')`,
+            [RETIRED],
+        );
     });
+
+    async function assignments(): Promise<string[]> {
+        const r = await client.query('SELECT scope || \'/\' || slot AS k FROM model_assignments ORDER BY 1');
+        return r.rows.map((row: { k: string }) => row.k);
+    }
 
     afterAll(async () => {
         client?.release();
@@ -53,19 +71,22 @@ describeOrSkip('마이그레이션 226 — 제거된 provider 행 정리 (TEMP �
 
     it('제거된 provider 행만 지우고, 다시 돌아도 오류 없이 0건이다', async () => {
         for (const t of TABLES) expect(await count(t, RETIRED)).toBe(2);
+        expect(await assignments()).toHaveLength(5);
 
         await client.query(MIGRATION);
         for (const t of TABLES) {
             expect(await count(t, RETIRED)).toBe(0);
             expect(await count(t, 'openrouter')).toBe(1);
         }
+        expect(await assignments()).toEqual(['u1/reasoning', 'u2/code', 'u2/planner']);
         expect(notices.at(-1)).toBe(
             '[226] retired provider rows removed: usage=2 server_usage=2 availability=2 models_cache=2 '
-            + 'chat_requests=2 llm_metrics=2 orchestrator_jobs=2 user_keys=2 server_keys=2',
+            + 'chat_requests=2 llm_metrics=2 orchestrator_jobs=2 assignments=2 user_keys=2 server_keys=2',
         );
 
         await client.query(MIGRATION);
-        expect(notices.at(-1)).toMatch(/usage=0 server_usage=0 .* user_keys=0 server_keys=0$/);
+        expect(notices.at(-1)).toMatch(/usage=0 server_usage=0 .* assignments=0 user_keys=0 server_keys=0$/);
         for (const t of TABLES) expect(await count(t, 'openrouter')).toBe(1);
+        expect(await assignments()).toEqual(['u1/reasoning', 'u2/code', 'u2/planner']);
     });
 });
