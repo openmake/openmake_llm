@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.173.2](https://github.com/openmake/openmake_llm/compare/v1.173.1...v1.173.2) (2026-12-12)
+
+
+### 🐛 버그 수정
+
+* **web:** 다크 입력창 · 제안 카드 · 코드 블록 · 표 머리 바탕을 시안 v2 에 맞춘다 ([8172cd6](https://github.com/openmake/openmake_llm/commit/8172cd6028545e1b3052015938b98828066fbb4d))
+* **web:** 비교 화면의 아래 붙은 입력 막대도 토스트가 비켜 선다 ([aeca62b](https://github.com/openmake/openmake_llm/commit/aeca62b052db35a7e20883dff3626df9cd4ddd1e))
+* **web:** 생성 중 입력창 테두리와 흐르는 답 끝 표시를 시안처럼 ([43495cd](https://github.com/openmake/openmake_llm/commit/43495cd120e9a9ada8ec875d236df7650e19d5ba))
+* **web:** 입력창 · 읽기 폭 · 안내 문구를 시안 치수로 ([e1467d5](https://github.com/openmake/openmake_llm/commit/e1467d5477d2171a07326db8c2529ad92b523387))
+* **web:** 채팅 머리줄을 시안 크기로 — 52 · 선 없음 · ghost sm 단추 ([490bff8](https://github.com/openmake/openmake_llm/commit/490bff8eb38c5ec74ca9c816b92a059a8e08ab04))
+* **web:** 코드 블록 여백 · 굵게 · 단락 간격 · 말풍선 최대 폭 · 본문 자간을 시안 v2 에 맞춘다 ([9735856](https://github.com/openmake/openmake_llm/commit/9735856b5ca2535d61c58234fa8b9ce19e2a8c01))
+
 ## [1.173.1](https://github.com/openmake/openmake_llm/compare/v1.173.0...v1.173.1) (2026-12-12)
 
 

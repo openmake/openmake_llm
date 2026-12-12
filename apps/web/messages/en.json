@@ -595,6 +595,7 @@
         "pages": "{count, plural, one {Read # page} other {Read # pages}}",
         "tools": "{count, plural, one {# tool call} other {# tool calls}}",
         "thought": "Thought",
+        "thoughtSeconds": "Thought for {count}s",
         "seconds": "{count}s"
       }
     },

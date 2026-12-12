@@ -65,7 +65,7 @@ test('a new version saved by the finished answer shows the version picker in the
     assert.equal(versionCalls, 2);
     const menu = picker();
     assert.ok(menu, 'picker appears after the answer ends');
-    assert.deepEqual(versionItems(), ['1', '2']);
+    assert.deepEqual(versionItems(), ['2', '1'], 'newest first');
     assert.equal(menu.dataset.value, '2');
   } finally {
     await act(async () => root.unmount());
