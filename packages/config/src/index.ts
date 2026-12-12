@@ -56,6 +56,16 @@ export const SENSITIVE_FILE_PATTERNS: readonly string[] = [
   "credentials", "credentials.*", "service-account*.json", "*.kdbx",
 ];
 
+/** 아티팩트 내려받기 파일 이름(알려진 확장자 · 중복 확장자 방지) — 웹 원본 내려받기 · 변환 폴백과 API 변환 내보내기 · 게시 번들 공용. */
+export {
+  ARTIFACT_FILE_EXTENSION_GROUPS,
+  ARTIFACT_FILE_NAME,
+  canonicalArtifactExtension,
+  splitKnownArtifactExtension,
+  artifactOriginalFileName,
+  artifactConvertedFileName,
+} from "./artifact-filename";
+
 /** CSP 위반 보고 수신 경로 — 웹 proxy(보고 주소)와 API 라우트(수신)가 함께 쓴다. */
 export { CSP_REPORT } from "./csp-report";
 

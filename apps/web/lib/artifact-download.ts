@@ -2,9 +2,11 @@
  * 아티팩트 본문을 종류/언어에 맞는 확장자로 파일 다운로드.
  * Claude Code Artifacts 의 "파일로 받기" 동등 — 외부 공유/보관용.
  */
+import { artifactConvertedFileName, artifactOriginalFileName } from "@openmake/config";
 import { OBJECT_URL_REVOKE_DELAY_MS } from "@/lib/constants/ui-limits";
 
-const KIND_EXT: Record<string, string> = {
+/** 종류별 확장자 — 값은 모두 @openmake/config 의 알려진 확장자 표에 있어야 한다(시험이 확인) */
+export const ARTIFACT_KIND_EXT: Readonly<Record<string, string>> = {
   html: "html",
   svg: "svg",
   markdown: "md",
@@ -14,7 +16,8 @@ const KIND_EXT: Record<string, string> = {
   react: "jsx",
 };
 
-const LANG_EXT: Record<string, string> = {
+/** 코드 아티팩트의 언어별 확장자 — 값은 모두 @openmake/config 의 알려진 확장자 표에 있어야 한다(시험이 확인) */
+export const ARTIFACT_LANG_EXT: Readonly<Record<string, string>> = {
   python: "py",
   py: "py",
   javascript: "js",
@@ -40,24 +43,17 @@ const LANG_EXT: Record<string, string> = {
   css: "css",
 };
 
-/** UUID(v4) 형태 문자열 — title 이 없어 artifact id(UUID)로 폴백된 경우 파일명으로 부적합. */
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function safeName(title: string): string {
-  const t = (title || "").trim();
-  // 빈 값 또는 UUID(제목 없이 id 로 폴백된 케이스)면 사람이 못 알아보는 파일명이 되므로 'artifact' 로.
-  const base = !t || UUID_RE.test(t) ? "artifact" : t;
-  return base.replace(/[^\w가-힣.-]+/g, "_").slice(0, 60) || "artifact";
-}
-
 function extFor(kind: string, lang: string | null): string {
-  if (kind === "code" && lang) return LANG_EXT[lang.toLowerCase()] ?? "txt";
-  return KIND_EXT[kind] ?? "txt";
+  if (kind === "code" && lang) return ARTIFACT_LANG_EXT[lang.toLowerCase()] ?? "txt";
+  return ARTIFACT_KIND_EXT[kind] ?? "txt";
 }
 
-/** 내려받을 때 쓰는 파일 이름 — 아티팩트 패널 상태 줄·내보내기 메뉴도 같은 이름을 보인다. */
+/**
+ * 내려받을 때 쓰는 파일 이름 — 아티팩트 패널 상태 줄·내보내기 메뉴도 같은 이름을 보인다.
+ * 제목이 이미 같은 확장자로 끝나면(`numbers-1-400.txt`) 다시 붙이지 않는다 — 규칙은 @openmake/config `artifactOriginalFileName`.
+ */
 export function artifactFileName(opts: { title: string; kind: string; lang: string | null }): string {
-  return `${safeName(opts.title)}.${extFor(opts.kind, opts.lang)}`;
+  return artifactOriginalFileName(opts.title, extFor(opts.kind, opts.lang));
 }
 
 export function downloadArtifact(opts: { title: string; kind: string; lang: string | null; content: string }) {
@@ -84,7 +80,8 @@ export async function downloadPublicationBundle(publicationId: string, title: st
     `/api/artifacts/publications/${encodeURIComponent(publicationId)}/bundle`,
   );
   const blob = new Blob([res.data.html], { type: "text/html;charset=utf-8" });
-  triggerBlobDownload(blob, res.data.filename || `${safeName(title)}.html`);
+  // 폴백도 서버(게시 번들)와 같은 규칙 — 제목 끝 알려진 확장자를 떼고 .html
+  triggerBlobDownload(blob, res.data.filename || artifactConvertedFileName(title, "html"));
 }
 
 /**
@@ -114,5 +111,6 @@ export async function downloadExportedArtifact(opts: {
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   const blob = new Blob([bytes], { type: d.mime });
-  triggerBlobDownload(blob, d.filename || `${safeName(opts.title)}.${opts.format}`);
+  // 폴백도 서버(변환 내보내기)와 같은 규칙 — 제목 끝 알려진 확장자를 떼고 형식을 붙인다
+  triggerBlobDownload(blob, d.filename || artifactConvertedFileName(opts.title, opts.format, opts.artifactId));
 }
