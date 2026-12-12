@@ -10,7 +10,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { ChevronRight, Eye, LoaderCircle, RefreshCw, RotateCcw, Sparkles, Trash2, Users, X } from "lucide-react";
-import { Badge, Button, PageBody } from "@/components/ui/primitives";
+import { Badge, Button, PageFrame, PageHeader } from "@/components/ui/primitives";
 import { TriggersPanel } from "@/components/agent-tasks/triggers-panel";
 import { ApiClient } from "@/lib/api-client";
 import { notify } from "@/lib/toast";
@@ -191,22 +191,23 @@ export function AgentTasksListScreen() {
   const shown = rows.filter((x) => matchesFilter(filter, x));
 
   return (
-    <PageBody>
-      <header className="mb-4 flex flex-wrap items-end gap-x-3 gap-y-3">
-        <div className="min-w-0 flex-1">
-          <h1 className="text-[22px] font-semibold leading-tight tracking-[-0.03em] text-fg sm:text-[26px]">{t("page.title")}</h1>
-          <p className="mt-1 text-sm text-muted">{t("pageDescription")}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {isAdmin && (
-            <Button size="sm" variant="outline" onClick={() => setViewAll((v) => !v)} aria-pressed={viewAll} className={cn(viewAll && "border-accent text-accent")}>
-              <Users className="h-3.5 w-3.5" aria-hidden />
-              {t("viewAllToggle")}
-            </Button>
-          )}
-          <Button size="sm" onClick={() => router.push("/")}>{t("chatCta")}</Button>
-        </div>
-      </header>
+    // 쪽 틀(시안 v2 .x-page — 에이전트 작업은 안쪽 최대 1120)
+    <PageFrame width="wide">
+      <PageHeader
+        title={t("page.title")}
+        description={t("pageDescription")}
+        actions={
+          <>
+            {isAdmin && (
+              <Button size="sm" variant="outline" onClick={() => setViewAll((v) => !v)} aria-pressed={viewAll} className={cn(viewAll && "border-accent text-accent")}>
+                <Users className="h-3.5 w-3.5" aria-hidden />
+                {t("viewAllToggle")}
+              </Button>
+            )}
+            <Button size="sm" onClick={() => router.push("/")}>{t("chatCta")}</Button>
+          </>
+        }
+      />
 
       <ViewTabs view={view} onChange={setView} panelId={panelId} taskCount={rows.length} />
 
@@ -276,7 +277,7 @@ export function AgentTasksListScreen() {
       )}
 
       {previewTaskId && <PreviewDialog taskId={previewTaskId} onClose={() => setPreviewTaskId(null)} />}
-    </PageBody>
+    </PageFrame>
   );
 }
 
