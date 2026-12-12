@@ -51,6 +51,19 @@ struct ArtifactDocument: Identifiable, Equatable {
             content: stored.content,
             isComplete: true)
     }
+
+    /// 저장된 답 본문에 남은 태그 원문에서 꺼낸 것(RawArtifactTags) — 서버에 없고 받은 본문만 있다.
+    /// 받다가 끊긴 카드와 같이 "받은 데까지만" 으로 보이고, 눌러 받은 본문을 연다(웹 "저장 안 됨" 카드와 같은 뜻).
+    init(raw: RawArtifact) {
+        self.init(
+            id: raw.id,
+            kind: raw.kind,
+            title: raw.title.isEmpty ? "아티팩트" : raw.title,
+            language: raw.language,
+            content: raw.content,
+            isComplete: true,
+            isPartial: true)
+    }
 }
 
 struct ArtifactCard: View {
