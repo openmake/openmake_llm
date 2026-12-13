@@ -30,9 +30,20 @@ export type CostOwner = 'user' | 'server' | 'byok';
 
 export const COST_KIND_LIST = Object.keys(COST_KINDS) as CostKind[];
 
+/**
+ * PURE: 실행 대상의 비용 주체(capability-resolver CapabilityTarget.costOwner) → 원장 cost_owner.
+ * 사용자 키 = byok, 서버 공용 키 = server, 로컬 = user(llm.local 과 같은 귀속). 서버 공용 키 호출을 사용자 몫으로 적지 않는다.
+ */
+export function ledgerOwnerOfTarget(owner: 'user' | 'server' | 'local'): CostOwner {
+    return owner === 'user' ? 'byok' : owner === 'server' ? 'server' : 'user';
+}
+
 export function isCostKind(v: string): v is CostKind {
     return Object.prototype.hasOwnProperty.call(COST_KINDS, v);
 }
 
 /** kind 내 단가 폴백 rate_key */
 export const COST_RATE_WILDCARD = '*';
+
+/** 원장 meta.rateSource 의 "단가 미등록" 값 — 이 행의 0 은 무료가 아니다(명세서가 미등록 수량을 따로 보인다). */
+export const RATE_SOURCE_UNPRICED = 'unpriced';

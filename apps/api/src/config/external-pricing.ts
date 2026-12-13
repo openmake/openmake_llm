@@ -15,6 +15,7 @@
  *
  * @see db/migrations/016_external_provider_integration.sql
  */
+import { RATE_SOURCE_UNPRICED } from './cost-kinds';
 
 /**
  * 1M 토큰당 USD 단가 — 입력 / 출력 분리
@@ -88,11 +89,11 @@ export function computeCostMicros(
 }
 
 // 단가가 없는 경우와 명시된 0을 구분한다. 공급자 기본 단가는 모델별 실측 단가가 아니다.
-export function externalRateSource(fullId: string): 'catalog_model' | 'catalog_provider' | 'unpriced' {
+export function externalRateSource(fullId: string): 'catalog_model' | 'catalog_provider' | typeof RATE_SOURCE_UNPRICED {
     const i = fullId.indexOf(':');
-    if (i <= 0) return 'unpriced';
+    if (i <= 0) return RATE_SOURCE_UNPRICED;
     if (Object.hasOwn(MODEL_PRICING, fullId)) return 'catalog_model';
-    return Object.hasOwn(PROVIDER_FALLBACK_PRICING, fullId.slice(0, i)) ? 'catalog_provider' : 'unpriced';
+    return Object.hasOwn(PROVIDER_FALLBACK_PRICING, fullId.slice(0, i)) ? 'catalog_provider' : RATE_SOURCE_UNPRICED;
 }
 
 /**

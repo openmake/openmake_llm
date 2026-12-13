@@ -13,6 +13,7 @@
  */
 import { createLogger } from '../../utils/logger';
 import { recordCost } from '../../services/cost/cost-ledger-service';
+import { ledgerOwnerOfTarget } from '../../config/cost-kinds';
 import { resolveTextEmbed, embedTexts, logTextEmbedFailure, type TextEmbedTarget } from '../../services/orchestrator/text-embed';
 import type { SearchResult } from './types';
 
@@ -29,7 +30,7 @@ const RERANK_TIMEOUT_MS = Number(process.env.SEARCH_RERANK_TIMEOUT_MS) || 2500;
  * 행위자 배정으로 해석해 한 번 임베딩한다. 재시도 없음.
  * 기한 하나가 해석(DB 조회·키 복호화)부터 임베딩까지 덮는다 — 지나면 공유 신호로 진행 중 요청이 끊기고(callJson) throw.
  */
-async function embedForRerank(texts: string[], costUserId: string | undefined): Promise<{ te: TextEmbedTarget; embs: number[][] }> {
+async function embedForRerank(texts: string[], costUserId: string | undefined): Promise<{ te: TextEmbedTarget; embs: number[][]; promptTokens?: number }> {
     const ac = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<never>((_, rej) => {
@@ -43,7 +44,9 @@ async function embedForRerank(texts: string[], costUserId: string | undefined): 
     const work = (async () => {
         const te = await resolveTextEmbed(costUserId);
         ac.signal.throwIfAborted(); // 해석이 기한 뒤에 끝났으면 호출하지 않는다
-        return { te, embs: await embedTexts(te, texts, { timeoutMs: RERANK_TIMEOUT_MS, signal: ac.signal }) };
+        let promptTokens: number | undefined;
+        const embs = await embedTexts(te, texts, { timeoutMs: RERANK_TIMEOUT_MS, signal: ac.signal, onUsage: (u) => { promptTokens = u.promptTokens; } });
+        return { te, embs, ...(promptTokens !== undefined ? { promptTokens } : {}) };
     })();
     work.catch(() => undefined); // 기한 초과 뒤의 늦은 실패는 race 가 이미 처리했다
     try {
@@ -68,10 +71,14 @@ function host(url: string): string {
     try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return url.slice(0, 24); }
 }
 
-/** 임베딩 호출 1건 원장 적재(kind search.rerank, unit call — F25 kind 배선, S6). costUserId 없으면 생략. 사용자 키 대상이면 byok. */
-function recordRerankCost(costUserId: string | undefined, te: TextEmbedTarget): void {
+/**
+ * 임베딩 호출 1건 원장 적재(kind search.rerank, unit call — F25 kind 배선, S6). costUserId 없으면 생략.
+ * 비용 주체는 대상 그대로(사용자 키 byok · 서버 공용 키 server · 로컬 user). 공급자가 준 입력 토큰 수는 meta.promptTokens(공급자 사용량 대조용).
+ */
+function recordRerankCost(costUserId: string | undefined, te: TextEmbedTarget, promptTokens?: number): void {
     if (!costUserId) return;
-    recordCost({ userId: costUserId, kind: 'search.rerank', unit: 'call', rateKey: te.target.model, quantity: 1, costOwner: te.target.costOwner === 'user' ? 'byok' : 'user', ctx: { feature: 'web_search_rerank' } });
+    recordCost({ userId: costUserId, kind: 'search.rerank', unit: 'call', rateKey: te.target.model, quantity: 1, costOwner: ledgerOwnerOfTarget(te.target.costOwner), ctx: { feature: 'web_search_rerank' },
+        ...(promptTokens !== undefined ? { meta: { promptTokens } } : {}) });
 }
 
 /**
@@ -92,7 +99,7 @@ export async function logSemanticRerankShadow(query: string, results: SearchResu
     try {
         const r = await embedForRerank(texts, costUserId);
         embs = r.embs;
-        recordRerankCost(costUserId, r.te);
+        recordRerankCost(costUserId, r.te, r.promptTokens);
     } catch (e) {
         logTextEmbedFailure(logger, '임베딩 실패(셰도우 skip)', e);
         return;
@@ -141,7 +148,7 @@ export async function rerankBySemantics(query: string, results: SearchResult[], 
     try {
         const r = await embedForRerank(texts, costUserId);
         embs = r.embs;
-        recordRerankCost(costUserId, r.te);
+        recordRerankCost(costUserId, r.te, r.promptTokens);
     } catch (e) {
         logTextEmbedFailure(logger, '리랭킹 skip(기존 랭킹 유지)', e);
         return results;

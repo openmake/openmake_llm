@@ -2580,6 +2580,8 @@
     "statementEmpty": "이 달의 기록이 없어요.",
     "statementQty": "수량",
     "statementTotal": "합계",
+    "statementUnpriced": "단가 미등록 {qty}",
+    "statementUnpricedHint": "단가 미등록 수량은 단가가 없어 0으로 집계됐어요. 무료라는 뜻이 아니며, 단가를 등록해도 지난 기록은 다시 계산하지 않아요.",
     "monthlyCoverage": "원장에 기록된 토큰 · {from}부터 {to} 전까지 (UTC). 요청·오류·응답 시간은 계측된 모델 호출 기준이에요.",
     "globalWindowTokens": "서버 토큰 사용 · 시간당 {hourly} · 주간 {weekly}",
     "quotaRequestHistory": "쿼터 신청 내역",

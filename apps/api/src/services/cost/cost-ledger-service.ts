@@ -5,6 +5,7 @@
  *   1. cost_rates(kind, rate_key 정확 일치, unit)  2. cost_rates(kind, '*', unit)
  *   3. kind 별 코드 폴백 — llm.external 은 config/external-pricing 상수표, llm.local 은 env LOCAL_LLM_COST_*
  *   4. 0 (기록은 남기되 비용 0 — "미등록 = 무비용" 은 현행 동작과 같다)
+ * 외부 모델·사용자 키(byok) 행은 meta.rateSource 로 그 단가의 근거를 남긴다 — 미등록(unpriced)의 0 은 무료가 아니고 명세서가 따로 보인다.
  * 단가 캐시는 60초(LOCAL_LLM_COST.RATE_CACHE_TTL_MS), 관리자 변경 시 clearCostRateCache().
  * 적재 실패는 warn 만 — 회계가 채팅을 죽이지 않는다.
  *
@@ -15,7 +16,7 @@ import { createLogger } from '../../utils/logger';
 import { getPool } from '../../data/models/unified-database';
 import { CostRateRepository } from '../../data/repositories/cost-rate-repository';
 import { CostLedgerRepository, type CostLedgerInsert } from '../../data/repositories/cost-ledger-repository';
-import { COST_RATE_WILDCARD, isCostKind, type CostKind, type CostOwner, type CostUnit } from '../../config/cost-kinds';
+import { COST_RATE_WILDCARD, RATE_SOURCE_UNPRICED, isCostKind, type CostKind, type CostOwner, type CostUnit } from '../../config/cost-kinds';
 import { LOCAL_LLM_COST, STORAGE_GENERATED_COST } from '../../config/cost-defaults';
 import { externalRateSource, getModelPricing } from '../../config/external-pricing';
 import { getRequestId } from '../../utils/request-context';
@@ -75,13 +76,26 @@ export function fallbackRate(kind: CostKind, rateKey: string, unit: CostUnit): n
     return 0;
 }
 
-/** PURE: 표 → 단가 (정확 일치 → 와일드카드 → 폴백). */
-function rateWithSource(table: RateTable, kind: CostKind, rateKey: string, unit: CostUnit) {
+/**
+ * 원장 행의 단가 근거(meta.rateSource) — 공급자 확정 비용 · DB 단가표(정확/와일드카드) · 코드 상수표(외부 모델/공급자 기본) ·
+ * 코드·env 폴백(0 초과) · 미등록. 미등록(unpriced)의 0 은 무료가 아니다 — DB 에 0 으로 등록한 것(db_*)만 명시적 0 이다.
+ */
+export type RateSource = 'direct' | 'db_exact' | 'db_wildcard' | 'catalog_model' | 'catalog_provider' | 'config' | typeof RATE_SOURCE_UNPRICED;
+
+/** PURE: 표 → 단가와 근거 (정확 일치 → 와일드카드 → 폴백). */
+function rateWithSource(table: RateTable, kind: CostKind, rateKey: string, unit: CostUnit): { rate: number; source: RateSource } {
     const exact = table.get(`${kind}|${rateKey}|${unit}`);
     if (exact !== undefined) return { rate: exact, source: 'db_exact' };
     const wild = table.get(`${kind}|${COST_RATE_WILDCARD}|${unit}`);
     if (wild !== undefined) return { rate: wild, source: 'db_wildcard' };
-    return { rate: fallbackRate(kind, rateKey, unit), source: kind === 'llm.external' ? externalRateSource(rateKey) : 'fallback' };
+    const rate = fallbackRate(kind, rateKey, unit);
+    if (kind === 'llm.external') return { rate, source: externalRateSource(rateKey) };
+    return { rate, source: rate > 0 ? 'config' : RATE_SOURCE_UNPRICED };
+}
+
+/** 단가 근거를 남기는 행 — 외부 모델 전부와 사용자 키(byok)로 부른 호출(임베딩·재순위·미디어 등). 미등록과 명시적 0 을 원장에서 가른다. */
+function recordsRateSource(entry: Pick<CostEntry, 'kind' | 'costOwner'>): boolean {
+    return entry.kind === 'llm.external' || entry.costOwner === 'byok';
 }
 
 export function resolveRateFromTable(table: RateTable, kind: CostKind, rateKey: string, unit: CostUnit): number {
@@ -116,7 +130,7 @@ export async function recordCostAsync(entry: CostEntry, now: number = Date.now()
     if (!isCostKind(entry.kind) || !(entry.quantity > 0)) return;
     const userId = entry.userId && entry.userId !== 'guest' ? String(entry.userId) : null;
     const { rate, source } = entry.directCostUsdMicros !== undefined
-        ? { rate: entry.directCostUsdMicros / entry.quantity, source: 'direct' }
+        ? { rate: entry.directCostUsdMicros / entry.quantity, source: 'direct' as const }
         : rateWithSource(await loadRates(now), entry.kind, entry.rateKey, entry.unit);
     const cost = entry.directCostUsdMicros !== undefined ? Math.round(entry.directCostUsdMicros) : Math.round(rate * entry.quantity);
     // 조직 귀속: 쿼터와 같은 청구 대상 조직(활성 조직, 없으면 가입이 가장 이른 예산 조직)
@@ -126,7 +140,7 @@ export async function recordCostAsync(entry: CostEntry, now: number = Date.now()
         usdMicrosPerUnit: rate, costUsdMicros: cost, costOwner: entry.costOwner,
         agentId: entry.ctx?.agentId ?? null, sessionId: entry.ctx?.sessionId ?? getCostSessionId() ?? null,
         requestId: entry.ctx?.requestId ?? getRequestId() ?? null, feature: entry.ctx?.feature ?? null,
-        meta: entry.kind === 'llm.external' ? { ...entry.meta, rateSource: source } : entry.meta,
+        meta: recordsRateSource(entry) ? { ...entry.meta, rateSource: source } : entry.meta,
         idempotencyKey: entry.idempotencyKey ?? null, occurredAt: entry.occurredAt,
     };
     const inserted = await new CostLedgerRepository(getPool()).insert(row);
