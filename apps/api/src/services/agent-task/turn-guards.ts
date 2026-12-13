@@ -4,10 +4,22 @@
  * @module services/agent-task/turn-guards
  */
 import type { ToolCall } from '../../llm/types';
+import { isConfirmedEmptyStop } from '../../llm/external-tool-policy';
 
 interface TurnResult {
     content?: string | null;
     tool_calls?: ToolCall[];
+}
+
+/**
+ * PURE: 빈 응답 중에서도 "확정된 빈 stop" — 상류가 stop 으로 끝냈고 본문·도구 호출·추론이 모두 없으며 깨진 도구 인자도 없다.
+ * 외부 필수 턴의 내부 전환(하네스 P1)만 이것을 쓴다. 종료 사유를 모르거나 length·거절이면 거짓 — 기존 빈 응답 유도(isEmptyTurn)로 둔다.
+ */
+export function isConfirmedEmptyToolTurn(result: TurnResult & { thinking?: string; metrics?: { finish_reason?: string } }): boolean {
+    return isConfirmedEmptyStop({
+        finishReason: result.metrics?.finish_reason ?? null, content: result.content, toolCallCount: result.tool_calls?.length ?? 0,
+        thinking: result.thinking, droppedToolFragment: (result.tool_calls ?? []).some((c) => c.argumentsInvalid),
+    });
 }
 
 /**
