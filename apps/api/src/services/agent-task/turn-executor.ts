@@ -22,7 +22,8 @@ import { notifyApprovalPending } from './approval-pending';
 
 import { AgentTaskAbort, AgentTaskParked, AgentTaskRecordError, AGENT_TASK_DEVICE_WAIT_REASON, AGENT_TASK_BROWSER_TAKEOVER_REASON } from './types';
 import { isShutdownAbort } from './shutdown-drain';
-import { proofFields, type ExecutionProof, writeTurnCheckpoint, markToolCallInFlight } from './turn-reentry';
+import { proofFields, type ExecutionProof } from './execution-proof';
+import { writeTurnCheckpoint, markToolCallInFlight } from './turn-reentry';
 import { hasSideEffects } from '../../config/tool-policy';
 import { priorRepetition, repetitionVerdict, cycleVerdict, sameErrorVerdict, rereadNote, retryAfterUnknownOutcome } from './tool-loop-guard';
 import { needsReceipt, startReceipt, finishReceipt, receiptStatusOf } from './tool-receipt';

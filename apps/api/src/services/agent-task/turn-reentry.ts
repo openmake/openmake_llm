@@ -13,7 +13,8 @@
  * @module services/agent-task/turn-reentry
  */
 import { getUnifiedDatabase, getPool } from '../../data/models/unified-database';
-import { AGENT_TASK_LIMITS, externalToolPolicy } from '../../config/runtime-limits';
+import { proofFields, type ExecutionProof } from './execution-proof';
+import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
 import { snapshotWorkspaceTurn } from './fork-workspace';
 import { handoffUsedToolNames } from './context-handoff';
 import { createLogger } from '../../utils/logger';
@@ -126,20 +127,6 @@ export async function loadToolCallJournal(taskId: string, calls: ToolCall[]): Pr
     const ids = calls.map((tc) => tc.id).filter((id): id is string => typeof id === 'string');
     if (ids.length === 0) return new Map();
     return new AgentTaskCheckpointRepository(getPool()).getToolCallJournal(taskId, ids);
-}
-
-/** 같은 작업의 최신 체크포인트에만 보관한다. 대화·모델 입력·fork 이력에는 싣지 않는다. */
-export interface ExecutionProof { executedTool?: boolean; requireExecutionProof?: boolean }
-export function proofFields(taskId: string, state?: ExecutionProof) {
-    if (!state?.executedTool && !state?.requireExecutionProof) return {};
-    return { executionProof: { taskId, executedTool: state.executedTool === true, required: state.requireExecutionProof === true } };
-}
-
-export function restoreExecutionProof(taskId: string, checkpoint: unknown, state: ExecutionProof): void {
-    const proof = (checkpoint as { executionProof?: { taskId?: unknown; executedTool?: unknown; required?: unknown } } | null)?.executionProof;
-    if (!proof || proof.taskId !== taskId) return;
-    state.executedTool = proof.executedTool === true;
-    state.requireExecutionProof = proof.required === true && externalToolPolicy().mode === 'enforce';
 }
 
 /** end-of-turn 체크포인트 — 완전한 conversation + 완료 턴 + 계획 스냅샷(재개 시 복원). */
