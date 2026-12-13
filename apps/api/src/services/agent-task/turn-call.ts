@@ -11,6 +11,7 @@
  */
 import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
 import { chatTurnWithRoleFallback, TurnCallCapExceeded, type AgentRoleState } from './role-client';
+import { agentToolRequirement } from './external-tool-routing';
 import { AgentTaskAbort } from './types';
 import { AGENT_TASK_TURN_LOOP } from '../../config/agent-task-turn-loop';
 import { detectOutputRepetition, cutRepeatedOutput, goalRequestsRepetition } from './output-repetition';
@@ -47,6 +48,8 @@ interface TurnCallInput {
     finalTurn: boolean;
     /** 이 호출에서 생긴 일을 단계 기록으로 남기는 훅(stepType, 본문) — 일시적 오류 재시도·컨텍스트 절단·출력 반복·추론 강등. 동기 호출, 실패해도 호출을 막지 않을 것. */
     onNote?: (stepType: string, note: string) => void;
+    /** 작업 계획 단계 — 끝나지 않은 단계가 있으면 이 턴은 도구가 필수다(외부 하네스 P1, 도구 목록 길이로 정하지 않는다) */
+    plan?: ReadonlyArray<{ status: string }>;
 }
 
 /**
@@ -86,6 +89,7 @@ export async function callAgentTurnWithBudget(p: TurnCallInput): Promise<TurnCal
             onRetry: (info) => { partialContent = ''; p.onNote?.('retry', getTransientRetryNote(info.attempt, info.maxAttempts, info.error)); },
             // 추론 강등(184) — 단계 기록으로 남긴다.
             onThinkingDowngrade: (note) => { p.onNote?.('thinking_downgrade', note); },
+            toolRequirement: agentToolRequirement({ finalTurn: p.finalTurn, toolCount: p.tools.length, plan: p.plan }),
         });
         // 창 초과로 요청 사본에서 오래된 메시지가 잘렸으면 단계 기록으로 남긴다 — 종전엔 로그 한 줄뿐이었다.
         const dropped = result.metrics?.context_dropped_messages ?? 0;

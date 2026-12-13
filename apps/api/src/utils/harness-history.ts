@@ -4,8 +4,13 @@ import { createLogger } from './logger';
 const log = createLogger('HarnessHistory');
 type Stage = 'chat_start' | 'chat_done' | 'chat_error' | 'chat_cancelled' | 'chat_duplicate'
     | 'task_created' | 'task_delegated' | 'task_duplicate' | 'task_transition' | 'task_expired'
-    | 'model_fallback' | 'model_retry';
-type Link = { requestId?: string | null; taskId?: string; status?: string };
+    | 'model_fallback' | 'model_retry' | 'tool_route';
+/** 외부 도구 판정·전환 기록(하네스 P1) — 모델 ID·사유 코드·횟수·결과만. 본문·도구 인자·비밀·사용자 ID 원문은 싣지 않는다 */
+export type ToolRouteHistory = {
+    path: 'chat' | 'agent'; requested: string; served?: string; reason: string;
+    requirement?: string; switches: number; outcome: string; latencyMs?: number;
+};
+type Link = { requestId?: string | null; taskId?: string; status?: string; route?: ToolRouteHistory };
 
 /** 요청 키를 직접 저장하지 않는다. 연결 이벤트의 taskId로 재기동 이후 DB 전이 이력까지 조회한다. */
 export function historyRecord(stage: Stage, link: Link) {
@@ -14,6 +19,7 @@ export function historyRecord(stage: Stage, link: Link) {
         ...(link.requestId ? { requestRef: createHash('sha256').update(link.requestId).digest('hex').slice(0, 32) } : {}),
         ...(link.taskId ? { taskId: link.taskId } : {}),
         ...(link.status ? { status: link.status } : {}),
+        ...(link.route ? { route: link.route } : {}),
     };
 }
 

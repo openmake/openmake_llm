@@ -298,6 +298,23 @@ export const EXTERNAL_CHAT_FALLBACK = {
         .split(',').map((s) => s.trim()).filter(Boolean),
 } as const;
 
+/** 외부 도구 판정·전환(하네스 P1, llm/external-tool-policy) — 기본 off. observe 는 판정만 기록, enforce 는 도구 생략·내부 전환까지.
+ * 빈 응답 전환은 enforce + EXTERNAL_EMPTY_FALLBACK=true 둘 다 필요. 배정 보호는 EXTERNAL_TOOL_REQUIRED_SLOTS 에 적은 슬롯만. 호출 시점에 읽는다. */
+export type ExternalToolPolicyMode = 'off' | 'observe' | 'enforce';
+export function externalToolPolicy() {
+    const raw = (process.env.EXTERNAL_TOOL_POLICY ?? '').trim().toLowerCase();
+    const mode: ExternalToolPolicyMode = raw === 'observe' || raw === 'enforce' ? raw : 'off';
+    const pos = (v: string | undefined, d: number) => { const n = Math.floor(Number(v)); return Number.isFinite(n) && n > 0 ? n : d; }; // 0·음수·문자는 기본값
+    return {
+        mode,
+        emptyFallback: mode === 'enforce' && process.env.EXTERNAL_EMPTY_FALLBACK === 'true',
+        evidenceMaxEntries: pos(process.env.EXTERNAL_TOOL_EVIDENCE_MAX, 2048),
+        unsupportedTtlMs: pos(process.env.EXTERNAL_TOOL_UNSUPPORTED_TTL_MS, 10 * 60_000),
+        supportedTtlMs: pos(process.env.EXTERNAL_TOOL_SUPPORTED_TTL_MS, 60 * 60_000),
+        requiredSlots: (process.env.EXTERNAL_TOOL_REQUIRED_SLOTS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
+    };
+}
+
 /**
  * 도구 결과 언어 리마인더 + 답변 언어 가드 관측 (2026-09-05).
  * 실측(90일 한국어 질문 140쌍): 영어 답변 15건(10.7%) 이 사실상 전부 **도구 결과 직후 턴**

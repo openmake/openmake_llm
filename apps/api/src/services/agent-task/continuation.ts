@@ -79,6 +79,7 @@ export async function askNextSteps(p: { roleState: AgentRoleState; conversation:
             conversation: [...p.conversation, { role: 'user', content: getContinuationNextStepsPrompt(max, p.reason) }],
             tools: [], signal: AbortSignal.any([p.signal, AbortSignal.timeout(C.HANDOFF_TURN_TIMEOUT_MS)]),
             taskId: p.taskId, userId: p.userId,
+            toolRequirement: 'none', // 인계 턴은 도구 없이 "다음에 할 일" 만 — 외부 도구 판정 대상이 아니다(하네스 P1)
         });
         const text = (result.content ?? '').trim();
         if (text) return text.slice(0, max);

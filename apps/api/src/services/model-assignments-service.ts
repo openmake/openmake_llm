@@ -23,7 +23,7 @@ import { EXTERNAL_PROVIDER_CATALOG } from '../config/external-providers';
 import { getPool } from '../data/models/unified-database';
 import { ModelAssignmentsRepository } from '../data/repositories/model-assignments-repo';
 import { ServerExternalKeysRepository } from '../data/repositories/server-external-keys-repo';
-import { validateModelAssignment } from './model-assignment-validation';
+import { toolContractReason, validateModelAssignment } from './model-assignment-validation';
 import {
     describeEffectiveCapabilityTarget, validateCapabilityAssignment, CapabilityUnavailableError,
 } from './orchestrator/capability-resolver';
@@ -148,7 +148,11 @@ export async function putAssignment(input: PutAssignmentInput): Promise<{ assign
     if (mismatch) throw new AppError(mismatch, 400, true, 'ASSIGNMENT_INVALID');
 
     if (slot.kind === 'text') {
-        const reason = await validateTextSlotAssignment(input.scope, fullId);
+        const reason = await validateTextSlotAssignment(input.scope, fullId)
+            // 도구 필수 슬롯(운영자 명시)의 신규·변경 배정만 — 전역은 서버 공용 키로만 본다(외부 하네스 P1, 기본 off)
+            ?? await toolContractReason({ slot: slot.id, fullId,
+                owner: input.scope === GLOBAL_CAPABILITY_SCOPE ? 'global' : { userId: input.scope },
+                current: async () => (await new ModelAssignmentsRepository(getPool()).get(input.scope, slot.id))?.fullId });
         if (reason) throw new AppError(reason, 400, true, 'ASSIGNMENT_INVALID');
         // 합쳐진 슬롯(code·reasoning)은 기능도 있으므로 그 기능의 허용 params 로 정제한다(그 외 text 슬롯은 params 없음)
         if (cap) params = sanitizeCapabilityParams(cap, input.params);

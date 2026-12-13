@@ -56,6 +56,7 @@ import { getPool } from '../data/models/unified-database';
 import { checkServerKeyBudget, recordServerKeyUsage } from './server-key-quota';
 import { createLogger } from '../utils/logger';
 import { recordLlmCost } from './cost/cost-ledger-service';
+import { CHAT_COMPLETIONS_PATH, keyRefOf, type ToolScopeBase } from './external-tool-evidence';
 
 const logger = createLogger('ModelRoleResolver');
 
@@ -76,6 +77,8 @@ interface RoleClientResolution {
     source: 'user' | 'global' | 'default';
     /** 상위 티어 해석 실패로 폴백이 발생한 경우 그 사유 (관측/audit 용) */
     degraded?: string;
+    /** 외부 API 키 경로의 도구 판정 범위 — 비밀 없음(키는 지문만). 로컬·OAuth 경로는 없다(외부 하네스 P1) */
+    toolScope?: ToolScopeBase;
 }
 
 interface ResolveRoleClientOptions {
@@ -232,6 +235,7 @@ async function tryBuildExternalResolution(
         providerId,
         modelId,
         source: 'user',
+        toolScope: { owner: `user:${userId}`, keyRef: keyRefOf({ key: plaintextKey }), fullId, endpoint: baseUrl, pathVersion: CHAT_COMPLETIONS_PATH, via: 'direct' },
     };
 }
 
@@ -290,6 +294,8 @@ async function tryBuildServerKeyResolution(
         providerId,
         modelId,
         source: 'global',
+        // 전역은 서버 공용 키로만 판정한다 — 사용자 키의 관찰과 섞이지 않는다
+        toolScope: { owner: 'global', keyRef: keyRefOf({ key: plaintextKey }), fullId, endpoint: baseUrl, pathVersion: CHAT_COMPLETIONS_PATH, via: 'direct' },
     };
 }
 
