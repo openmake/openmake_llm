@@ -16,6 +16,9 @@
  * - observe 의 빈 턴: enforce 였다면 전환·중단했을 턴(EXTERNAL_EMPTY_FALLBACK 값까지 같은 판정·같은 우선순위)에 그 사유로 observed 1건과
  *   [ToolRoute] 로그 1줄 — 시도당 처음 하나만(enforce 는 거기서 끝난다). 재질문·응답·턴 수는 그대로다.
  *   observed 기록은 모두 decision(enforce 였다면의 라우터 판정: text-only·local·blocked)을 싣는다 — 같은 사유도 실패·전환이 갈린다.
+ * - 서버 사전 검색 충족(preSearchMet): 같은 요청의 말로 서버가 검색해 결과를 첫 턴 입력에 실제로 실었고 강제가 검색 의도에서 왔으면
+ *   강제 검색은 이미 실행된 것이다 — enforce 는 그 시도(폴백 시도 포함)에서 web_search 를 다시 강제하지 않고 필수 판정도 강제 몫을 뺀다.
+ *   observe 는 요청을 그대로 두고 미호출(forced_tool_missing)로 기록하지 않는다. 결과 0건·실패·다른 요청·전달 안 된 근거는 종전대로다.
  * 전환 실행(로컬 1회·고지·도구 원장)은 external-fallback 의 기존 경로가 한다 — 여기서는 내부 분류 표식만 붙인다.
  *
  * @module services/chat-service/external-tool-routing
@@ -27,12 +30,13 @@ import {
 import { lookup, observe, type ToolEvidenceScope } from '../external-tool-evidence';
 import { modelFailure } from '../../llm/execution-policy';
 import { findAskUserCall } from './ask-user';
+import { preSearchCoverage, type PreSearchEvidence } from '../../tools/web-search/pre-search-evidence';
 import { externalEmptyFallbackSwitch, externalToolPolicy } from '../../config/runtime-limits';
 import { createLogger } from '../../utils/logger';
 import { historyEvent } from '../../utils/harness-history';
 import type { ResolvedProvider } from '../../providers/provider-router';
 import type { ChatStreamOptions, ChatStreamResult } from '../../providers/i-provider';
-import type { ToolDefinition } from '../../llm';
+import type { ChatMessage, ToolDefinition } from '../../llm';
 
 const logger = createLogger('ChatExternalProvider');
 
@@ -54,12 +58,24 @@ export interface ForcedToolGuard {
 }
 
 /**
- * 폴백 시도에서 앞 시도가 이미 실행한(결과가 이어 붙은) 강제 도구는 다시 강제하지 않는다 — 같은 검색 중복 실행 방지.
- * enforce 만 — off·observe 는 종전 그대로 강제한다.
+ * 폴백 시도에서 앞 시도가 이미 실행한(결과가 이어 붙은) 강제 도구, 그리고 서버 사전 검색이 이 시도의 입력에 결과를 실어
+ * 충족한 강제 검색은 다시 강제하지 않는다 — 같은 검색 중복 실행 방지. enforce 만 — off·observe 는 종전 그대로 강제한다.
  */
-export function forcedToolForAttempt(name: string | undefined, carried: ReadonlyArray<{ role: string; tool_name?: string }>): string | undefined {
+export function forcedToolForAttempt(name: string | undefined, carried: ReadonlyArray<{ role: string; tool_name?: string }>, preSearchCovered = false): string | undefined {
     if (!name || externalToolPolicy().mode !== 'enforce') return name;
+    if (preSearchCovered) return undefined;
     return carried.some((m) => m.role === 'tool' && m.tool_name === name) ? undefined : name;
+}
+
+/**
+ * 서버 사전 검색이 이 시도의 첫 턴 web_search 강제를 충족했는가(tools/web-search/pre-search-evidence) — sent 는 첫 턴에 실제로 보낼 메시지.
+ * 근거가 있는데 충족하지 못했으면 이유를 남긴다(검색 결과가 모델에 갔는지 추적). 정책과 무관한 사실 판정이다 — 쓰임은 정책이 정한다.
+ */
+export function preSearchMet(p: { fullId: string; forcedWebSearch: boolean; evidence?: PreSearchEvidence; message: string; sent: readonly ChatMessage[] }): boolean {
+    const coverage = preSearchCoverage(p);
+    if (coverage === 'covered') logger.info(`[ToolRoute] ${p.fullId} 사전 검색 결과 ${p.evidence?.resultCount ?? 0}건이 첫 턴 입력에 실려 web_search 강제를 충족`);
+    else if (p.evidence && coverage !== 'not-search') logger.warn(`[ToolRoute] ${p.fullId} 사전 검색 근거를 쓰지 않음(${coverage}) — 강제 검색은 종전대로`);
+    return coverage === 'covered';
 }
 
 export interface ChatToolRouter {
@@ -103,6 +119,8 @@ export function createChatToolRouter(p: {
     allowLocal: boolean;
     /** 이력 연결용 요청 키(원문은 기록하지 않는다 — harness-history 가 해시) */
     requestId?: string | null;
+    /** 서버 사전 검색이 첫 턴 검색 강제를 충족했다(preSearchMet) — 강제 턴의 미호출·빈 턴을 강제 도구 미실행으로 보지 않는다 */
+    preSearchCovered?: boolean;
 }): ChatToolRouter {
     const policy = externalToolPolicy();
     const describe = p.resolved.provider.describeToolWire?.bind(p.resolved.provider);
@@ -167,7 +185,8 @@ export function createChatToolRouter(p: {
                 wire,
                 emit: (token) => { if (enforce) held.push(token); else onToken(token, undefined); },
                 settle(result) {
-                    const called = (result.toolCalls ?? []).some((c) => c.name === name);
+                    // 서버 사전 검색이 같은 요청의 결과를 이 턴 입력에 실었으면 강제 검색은 이미 실행됐다 — 모델이 다시 부르지 않아도 미호출이 아니다
+                    const called = p.preSearchCovered === true || (result.toolCalls ?? []).some((c) => c.name === name);
                     // 사용자 확인 질문(ask_user)은 답이 아니라 되묻기 — 미호출로 보지 않고 루프의 기존 처리(질문으로 턴 종료)에 맡긴다
                     const asked = !called && !!findAskUserCall(result.toolCalls ?? []);
                     // 본문도 도구 호출도 없는 턴(빈 stop·추론만·깨진 도구 조각)은 빈 응답 규칙(emptyStop → afterEmpty)이 맡는다
@@ -186,6 +205,8 @@ export function createChatToolRouter(p: {
                     return routeError('forced_tool_missing', decided, false, name);
                 },
                 afterEmpty(hasDeterministicAnswer) {
+                    // 사전 검색 결과가 이미 입력에 있다 — 도구 없는 재질문도 실행된 검색의 결과로 답한다(기존 재질문, 기록 없음)
+                    if (p.preSearchCovered) return null;
                     // 결정적 결과로 끝내기(keep)는 전환·실패가 아니다 — observe 는 기록하지 않고 기존 재질문
                     if (hasDeterministicAnswer) return enforce ? 'keep' : null;
                     // 빈 응답 전환을 허용한 배포만 내부로(확정되지 않은 빈 턴 포함), 아니면 명시적 실패 — 재질문·일반 폴백 없음
