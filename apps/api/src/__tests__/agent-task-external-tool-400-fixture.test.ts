@@ -177,8 +177,8 @@ async function waitFor(what: string, pred: () => boolean, timeoutMs = 8000): Pro
         await new Promise((r) => setTimeout(r, 20));
     }
 }
-async function runTask(): Promise<void> {
-    void dispatchAgentTask({ taskId: 't1', userId: 'u1', run: () => new AgentTaskService().execute({ taskId: 't1', userId: 'u1', userRole: 'user', goal: GOAL, maxTurns: 6 } as never) });
+async function runTask(resume?: unknown): Promise<void> {
+    void dispatchAgentTask({ taskId: 't1', userId: 'u1', run: () => new AgentTaskService().execute({ taskId: 't1', userId: 'u1', userRole: 'user', goal: GOAL, maxTurns: 6, resume } as never) });
     await waitFor('작업 종료', () => TERMINAL.has(store.task.status) && !getAgentTaskQueue().has('t1'));
 }
 
@@ -285,6 +285,19 @@ describe('무실행 완료 경로 조사(enforce / false) — 도구 실행 0회
         expect(localTaskRequests()).toHaveLength(0);
         expect(routes().map((r) => r.route)).toEqual([expect.objectContaining({ requirement: 'optional', basis: 'tool_history', switches: 0, outcome: 'text-only' })]);
         expect(fallbacks()).toHaveLength(0);
+    });
+
+    it.each([['t1', 'completed'], ['another-task', 'failed']] as const)('재개: 이전 실행 근거는 같은 작업에서만 인정한다 (%s)', async (owner, status) => {
+        const conversation = [
+            { role: 'system', content: 'test' }, { role: 'user', content: GOAL },
+            { role: 'assistant', content: '', tool_calls: [{ id: 'previous', type: 'function', function: { name: SEARCH, arguments: {} } }] },
+            { role: 'tool', content: 'ok', tool_name: SEARCH, tool_call_id: 'previous' },
+        ];
+        store.task.checkpoint = { conversation, completedTurn: 0, executionProof: { taskId: owner, executedTool: true, required: true } };
+        await runTask({ conversation, fromTurn: 1, fromStep: 2 });
+        expect(executeTool).not.toHaveBeenCalled();
+        expect(store.task.status).toBe(status);
+        expect(routes().map((r) => r.route)).toEqual([expect.objectContaining({ outcome: 'text-only' })]);
     });
 
     it('전환 뒤 도구 자체가 실패해도 성공 근거를 만들지 않는다', async () => {

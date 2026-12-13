@@ -22,7 +22,7 @@ import { notifyApprovalPending } from './approval-pending';
 
 import { AgentTaskAbort, AgentTaskParked, AgentTaskRecordError, AGENT_TASK_DEVICE_WAIT_REASON, AGENT_TASK_BROWSER_TAKEOVER_REASON } from './types';
 import { isShutdownAbort } from './shutdown-drain';
-import { writeTurnCheckpoint, markToolCallInFlight } from './turn-reentry';
+import { proofFields, type ExecutionProof, writeTurnCheckpoint, markToolCallInFlight } from './turn-reentry';
 import { hasSideEffects } from '../../config/tool-policy';
 import { priorRepetition, repetitionVerdict, cycleVerdict, sameErrorVerdict, rereadNote, retryAfterUnknownOutcome } from './tool-loop-guard';
 import { needsReceipt, startReceipt, finishReceipt, receiptStatusOf } from './tool-receipt';
@@ -65,8 +65,8 @@ interface TurnToolExecInput {
     conversation: ChatMessage[];
     /** 실제 사용한 도구 추적 (goal judge 실행 컨텍스트) — 제자리 갱신. */
     usedTools: Set<string>;
-    /** 실제 핸들러가 끝난 뒤에만 호출한다. 승인 거절, 차단 안내, 종료 선언은 제외한다. */
-    onToolExecuted?: () => void;
+    /** 실제 핸들러가 끝난 뒤에만 표시한다. 승인 거절, 차단 안내, 종료 선언은 제외한다. */
+    executionProof?: ExecutionProof;
     signal: AbortSignal;
     stepNumber: number;
     searchCalls: number;
@@ -124,7 +124,7 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
     // reason 을 주면 그 사유로 표식한다(기기 대기) — 생략은 질문 응답 대기.
     const park = async (reason?: string): Promise<never> => {
         if (inFlightMarked) await markToolCallInFlight(taskId, null); // 주차된 호출은 재개 때 다시 실행된다
-        await writeTurnCheckpoint(taskId, conversation, turn - 1, taskRuntime);
+        await writeTurnCheckpoint(taskId, conversation, turn - 1, taskRuntime, input.executionProof);
         await update({ status: 'paused' });
         if (reason) await new AgentTaskRepository(getPool()).markParked(taskId, reason);
         else await new AgentTaskRepository(getPool()).markParked(taskId);
@@ -173,7 +173,7 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
     /** 다음에 기록할 도구 결과에 실을 조각(tool-answers) */
     const answers: string[] = [];
     const recordExecution = (result: string): string => {
-        if (receiptStatusOf(result) === 'succeeded') input.onToolExecuted?.();
+        if (input.executionProof && receiptStatusOf(result) === 'succeeded') input.executionProof.executedTool = true;
         return result;
     };
     // 호스트·외부 도구 호출 — 공통 시간 상한을 걸고, 중단 신호가 오면 호출이 끝나기를 기다리지 않는다(tool-call-cap).
@@ -369,7 +369,7 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
         // 에서 LLM 호출로 자연 이어져 이미 실행된 도구(특히 write)를 재실행하지 않는다.
         if (AGENT_TASK_LIMITS.MIDTURN_CHECKPOINT_ENABLED) {
             await db.updateAgentTask(taskId, {
-                checkpoint: { conversation, completedTurn: turn - 1 },
+                checkpoint: { conversation, completedTurn: turn - 1, ...proofFields(taskId, input.executionProof) },
             }).catch(() => { /* checkpoint 실패는 실행을 막지 않음 */ });
         }
         if (parkForDeviceAfterRecord) await park(AGENT_TASK_DEVICE_WAIT_REASON);

@@ -13,7 +13,7 @@
  * @module services/agent-task/turn-reentry
  */
 import { getUnifiedDatabase, getPool } from '../../data/models/unified-database';
-import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
+import { AGENT_TASK_LIMITS, externalToolPolicy } from '../../config/runtime-limits';
 import { snapshotWorkspaceTurn } from './fork-workspace';
 import { handoffUsedToolNames } from './context-handoff';
 import { createLogger } from '../../utils/logger';
@@ -128,11 +128,25 @@ export async function loadToolCallJournal(taskId: string, calls: ToolCall[]): Pr
     return new AgentTaskCheckpointRepository(getPool()).getToolCallJournal(taskId, ids);
 }
 
+/** 같은 작업의 최신 체크포인트에만 보관한다. 대화·모델 입력·fork 이력에는 싣지 않는다. */
+export interface ExecutionProof { executedTool?: boolean; requireExecutionProof?: boolean }
+export function proofFields(taskId: string, state?: ExecutionProof) {
+    if (!state?.executedTool && !state?.requireExecutionProof) return {};
+    return { executionProof: { taskId, executedTool: state.executedTool === true, required: state.requireExecutionProof === true } };
+}
+
+export function restoreExecutionProof(taskId: string, checkpoint: unknown, state: ExecutionProof): void {
+    const proof = (checkpoint as { executionProof?: { taskId?: unknown; executedTool?: unknown; required?: unknown } } | null)?.executionProof;
+    if (!proof || proof.taskId !== taskId) return;
+    state.executedTool = proof.executedTool === true;
+    state.requireExecutionProof = proof.required === true && externalToolPolicy().mode === 'enforce';
+}
+
 /** end-of-turn 체크포인트 — 완전한 conversation + 완료 턴 + 계획 스냅샷(재개 시 복원). */
-export async function writeTurnCheckpoint(taskId: string, conversation: ChatMessage[], completedTurn: number, taskRuntime: TaskRuntime | null): Promise<void> {
+export async function writeTurnCheckpoint(taskId: string, conversation: ChatMessage[], completedTurn: number, taskRuntime: TaskRuntime | null, proof?: ExecutionProof): Promise<void> {
     const plan = taskRuntime?.getPlanSnapshot();
     await getUnifiedDatabase().updateAgentTask(taskId, {
-        checkpoint: { conversation, completedTurn },
+        checkpoint: { conversation, completedTurn, ...proofFields(taskId, proof) },
         ...(plan && plan.length > 0 ? { plan } : {}),
     });
     // 이력(141) — fork 원천. 실패해도 최신 체크포인트(위)는 남는다(fail-open).

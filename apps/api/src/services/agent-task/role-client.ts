@@ -44,6 +44,7 @@ export interface AgentRoleState {
     externalFullId?: string;
     /** enforce 정책이 도구 경로를 바꾼 실행만 완료 전에 실행 근거를 검사한다. */
     requireExecutionProof?: boolean;
+    executedTool?: boolean;
 }
 
 const thinkingInit = (level: AgentTaskThinkingLevel | undefined) => ({ thinkingLevel: level ?? 'off', thinkingFailures: 0, thinkingDowngraded: false }) as const;
