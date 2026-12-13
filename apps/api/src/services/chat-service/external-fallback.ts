@@ -117,6 +117,7 @@ export async function streamFromExternalProvider(
                 ? `선택한 모델(${resolved.fullId})이 이 요청에 필요한 도구 호출을 처리하지 못해 기본 모델로 답변했습니다.`
                 : `선택한 모델(${resolved.fullId})이 응답하지 않아 기본 모델로 답변했습니다.`,
             metadata: {
+                ...(toolRoute ? { toolRouteReason: toolRoute.reason } : {}),
                 from: resolved.fullId,
                 to: localFullId,
                 reason: err instanceof Error ? err.message.slice(0, 200) : String(err).slice(0, 200),

@@ -635,6 +635,7 @@
       "download": ".patch 다운로드"
     },
     "servedModel": "답변 모델: {model}",
+    "toolFallbackNotice": "선택한 모델({from})이 도구 호출을 처리하지 못해 기본 모델({to})로 답변했어요.",
     "modelFallbackNotice": "선택한 모델({from})이 응답하지 않아 기본 모델({to})로 답변했어요.",
     "modelFallbackReasons": {
       "QUOTA_EXCEEDED": "사용량 한도 초과",

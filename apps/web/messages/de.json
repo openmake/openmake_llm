@@ -635,6 +635,7 @@
       "download": ".patch herunterladen"
     },
     "servedModel": "Antwortmodell: {model}",
+    "toolFallbackNotice": "Das ausgewählte Modell ({from}) konnte den Werkzeugaufruf nicht verarbeiten. Daher hat das Standardmodell ({to}) geantwortet.",
     "modelFallbackNotice": "Das ausgewählte Modell ({from}) hat nicht geantwortet, daher hat stattdessen das Standardmodell ({to}) geantwortet.",
     "modelFallbackReasons": {
       "QUOTA_EXCEEDED": "Nutzungslimit erreicht",
