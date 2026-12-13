@@ -162,7 +162,7 @@ describe('enforce — 자동 도구 선택 거절', () => {
         expect(sentTools(local.requests[0])).toEqual(expect.arrayContaining([toolDef]));
         expect(executeTool).toHaveBeenCalledTimes(1);
         expect(r.events.map((e) => e.type)).toEqual(['model_fallback']);
-        expect(r.events[0].metadata).toMatchObject({ from: `${EXT}:big-model`, to: expect.stringContaining('local-llm:') });
+        expect(r.events[0].metadata).toMatchObject({ toolRouteReason: 'tool_unsupported', from: `${EXT}:big-model`, to: expect.stringContaining('local-llm:') });
         expect(r.events[0].message).toContain('도구');
         expect(r.served).toHaveLength(1);
     });
@@ -224,6 +224,7 @@ describe('R8·R9 — 확정된 빈 stop 전환(enforce + EXTERNAL_EMPTY_FALLBACK
         await expect(r.out).resolves.toContain('로컬응답');
         expect(external.requests).toHaveLength(1);
         expect(local.requests).toHaveLength(1);
+        expect(r.events[0].metadata?.toolRouteReason).toBe('empty_tool_turn');
         expect(r.events.map((e) => e.type)).toEqual(['model_fallback']);
     });
 

@@ -54,7 +54,7 @@ interface ChatMessage extends Pick<SharedChatMessage, "role" | "content" | "imag
    * 모델 폴백 고지 — 선택한 모델이 실패해 다른 모델이 답한 경우.
    * 표시가 없으면 사용자가 "선택한 모델이 답했다"고 오인한다(실측).
    */
-  modelFallback?: { from: string; to: string; reason?: string; code?: string };
+  modelFallback?: { from: string; to: string; reason?: string; code?: string; toolRouteReason?: "tool_unsupported" | "empty_tool_turn" };
   /**
    * 이 답변을 실제로 생성한 모델(ws served_model·stream_resume.servedModel, 히스토리는 DB model).
    * 선택 모델과 다를 수 있다(자동 선택·쿼터 강등·외부→로컬 폴백). 히스토리 payload 에는 싣지 않는다.
@@ -378,7 +378,7 @@ interface AppState {
   /** 재연결 이어받기 — 마지막 assistant 본문을 서버 스냅샷으로 되돌리고 스트리밍 상태로 복귀 */
   resumeAssistant: (content: string, reasoning?: string) => void;
   /** 진행 중(또는 마지막) assistant 메시지에 모델 폴백 고지를 부착 */
-  setModelFallback: (info: { from: string; to: string; reason?: string }) => void;
+  setModelFallback: (info: NonNullable<ChatMessage["modelFallback"]>) => void;
   /** 실제 응답 모델 — 스트리밍 assistant 에 기록(첫 토큰 전이면 자리표시 assistant 를 만든다) */
   setServedModel: (model: string) => void;
   appendThinking: (token: string) => void;
