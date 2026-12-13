@@ -689,7 +689,7 @@ export function useChatSocket() {
           } else if (data.payload?.type === "model_fallback") {
             const md = (data.payload.metadata ?? {}) as { from?: string; to?: string; reason?: string; code?: string; toolRouteReason?: unknown };
             setModelFallback({
-              ...(md.toolRouteReason === "tool_unsupported" || md.toolRouteReason === "empty_tool_turn"
+              ...(md.toolRouteReason === "tool_unsupported" || md.toolRouteReason === "empty_tool_turn" || md.toolRouteReason === "forced_tool_missing"
                 ? { toolRouteReason: md.toolRouteReason } : {}),
               from: String(md.from ?? ""),
               to: String(md.to ?? ""),

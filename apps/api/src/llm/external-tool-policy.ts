@@ -152,7 +152,8 @@ export function isConfirmedEmptyStop(r: StopShape): boolean {
  * 채팅 폴백(external-fallback)·Agent 강등(role-client)이 "도구 판정 때문에 내부로 보낼 오류" 를 일반 400 과 구분하는 표식.
  * 원래 오류 객체를 그대로 두고(메시지·status·code 유지) 열거되지 않는 속성만 붙인다.
  */
-export type ToolRouteReason = 'tool_unsupported' | 'empty_tool_turn';
+/** forced_tool_missing: 첫 턴 강제 도구 없이 끝난 턴(본문·다른 도구, 또는 빈 응답 전환이 맡지 않은 빈 턴) — enforce 에서만 전환·중단 */
+export type ToolRouteReason = 'tool_unsupported' | 'empty_tool_turn' | 'forced_tool_missing';
 const ROUTE_TAG = Symbol.for('openmake.externalToolRoute');
 interface RouteTag { route: 'local' | 'blocked'; reason: ToolRouteReason }
 

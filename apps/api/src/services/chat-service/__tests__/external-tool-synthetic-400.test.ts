@@ -6,7 +6,8 @@
  * OpenAICompatProvider → openai SDK → HTTP 400 → 판정(external-tool-routing) → 전환(external-fallback) 전 구간을 지나가게 한다.
  * 판정 함수만 부르는 단위 시험(llm/__tests__/external-tool-policy)과 겹치지 않게, 단언은 실제로 오간 HTTP 요청과 이력·도구 실행 횟수로 한다.
  *
- * 채팅 어댑터는 항상 스트리밍이고 tool_choice 를 싣지 않는다(첫 턴 강제도) — 그래서 도구가 실린 채팅 요청은 upstream 에서 늘 자동 선택이다.
+ * 채팅 어댑터는 항상 스트리밍이고, 모델 프로필에 named 지원 근거(namedToolChoice)가 없으면 tool_choice 를 싣지 않는다(첫 턴 강제도) —
+ * 이 시험은 근거를 선언하지 않으므로 도구가 실린 채팅 요청은 upstream 에서 늘 자동 선택이다.
  */
 const executeTool = jest.fn();
 jest.mock('../../../runtime-ports/tool-runtime', () => ({
@@ -256,18 +257,38 @@ describe('5. 대조군', () => {
 describe('6. 400 이 아닌 확정된 빈 stop(운영 채팅에서 관측된 증상)과 구분', () => {
     beforeEach(() => { external.mode = 'empty-stop'; external.reply = () => textReply('재질문 답'); });
 
-    it('enforce / EXTERNAL_EMPTY_FALLBACK=false: 전환하지 않고 기존 재질문(도구 끈 턴) 1회 — 판정 기록 0건', async () => {
+    it('enforce / EXTERNAL_EMPTY_FALLBACK=false, 명시적 필수 턴: 전환도 도구 끈 재질문도 없이 명시적 실패 — 필수 도구 미실행 성공 0, 일반 폴백 0', async () => {
         policy('enforce', 'false');
         const r = chat(SEARCH_ASK);
+        await expect(r.out).rejects.toMatchObject({ name: 'ExternalToolRouteError', code: 'NOT_SUPPORTED', reason: 'forced_tool_missing' });
+        expect(external.shapes).toEqual([{ stream: true, toolCount: expect.any(Number), toolChoice: undefined, rejected: false }]);
+        expect(local.shapes).toHaveLength(0); // 채팅 폴백 스위치가 켜져 있어도 내부로 가지 않는다
+        expect(executeTool).not.toHaveBeenCalled();
+        expect(r.events).toHaveLength(0);
+        expect(routes()).toEqual([expect.objectContaining({ reason: 'forced_tool_missing', requirement: 'required', switches: 0, outcome: 'blocked' })]);
+        expect(toolEvidenceSize()).toBe(0); // 빈 응답은 미지원 근거가 아니다
+    });
+
+    it('enforce / EXTERNAL_EMPTY_FALLBACK=false, 선택 턴: 기존 재질문(도구 끈 턴) 1회 그대로 — 판정 기록 0건', async () => {
+        policy('enforce', 'false');
+        const r = chat(PLAIN_ASK);
         await expect(r.out).resolves.toContain('재질문 답');
         expect(external.shapes).toEqual([
             { stream: true, toolCount: expect.any(Number), toolChoice: undefined, rejected: false },
             { stream: true, toolCount: 0, toolChoice: undefined, rejected: false },
         ]);
         expect(local.shapes).toHaveLength(0);
-        expect(r.events).toHaveLength(0);
         expect(routes()).toHaveLength(0);
-        expect(toolEvidenceSize()).toBe(0); // 빈 응답은 미지원 근거가 아니다
+    });
+
+    it.each([['observe'], ['off']])('%s, 명시적 필수 턴: 기존 재질문(도구 끈 턴) 1회 그대로 — 실패·전환 없음', async (mode) => {
+        policy(mode === 'off' ? undefined : mode, 'false');
+        const r = chat(SEARCH_ASK);
+        await expect(r.out).resolves.toContain('재질문 답');
+        expect(external.shapes).toHaveLength(2);
+        expect(external.shapes[1].toolCount).toBe(0);
+        expect(local.shapes).toHaveLength(0);
+        expect(routes()).toHaveLength(0);
     });
 
     it('대조: EXTERNAL_EMPTY_FALLBACK=true 면 같은 빈 stop 이 empty_tool_turn 으로 전환된다(tool_unsupported 와 다른 사유)', async () => {
