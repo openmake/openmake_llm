@@ -46,13 +46,19 @@ describe('1. 서버 공용 키 정책 — 역할 경로와 같은 검사', () =>
         const l = await resolveCapabilityTarget('image.generate', undefined, deps({}));
         expect(l.costOwner).toBe('local');
     });
-    it('사용량 계상은 비용 주체를 따른다 — server 는 server_external_key_usage+상한 카운터, user 는 external_provider_usage', () => {
+    it('사용량 계상은 비용 주체를 따른다 — server 는 server_external_key_usage+상한 카운터, user 는 external_provider_usage', async () => {
         const res = (taskId: string, model: string): TaskResult => ({ taskId, capability: 'text.reason', ok: true, status: 'completed', text: '', media: [], ms: 1, model, usage: { promptTokens: 10, completionTokens: 5 } });
-        const targets = new Map<string, { costOwner: 'server' | 'user' }>([['s', { costOwner: 'server' }], ['u', { costOwner: 'user' }]]);
-        recordUsage('u1', [res('s', 'openrouter:m'), res('u', 'hasa:m')], targets as never);
+        const targets = new Map<string, { costOwner: 'server' | 'user' }>([['s', { costOwner: 'server' }], ['u', { costOwner: 'user' }], ['c', { costOwner: 'user' }]]);
+        recordUsage('u1', [res('s', 'openrouter:m'), res('u', 'hasa:m'), res('c', 'openrouter:openai/gpt-4o')], targets as never);
         expect(serverUsage).toHaveBeenCalledTimes(1); expect(serverUsage.mock.calls[0][0]).toMatchObject({ providerId: 'openrouter', callerUserId: 'u1', inputTokens: 10, outputTokens: 5 });
         expect(budget.recorded).toEqual([['openrouter', 15]]);
-        expect(userUsage).toHaveBeenCalledTimes(1); expect(userUsage.mock.calls[0][0]).toMatchObject({ providerId: 'hasa' });
+        // 사용자 키 사용량 표는 원장이 금액을 매긴 뒤 적는다(비동기) — 금액 = 원장과 같은 단가 해석(종전 늘 0)
+        for (let i = 0; i < 10 && userUsage.mock.calls.length < 2; i++) await new Promise((r) => setImmediate(r));
+        expect(userUsage).toHaveBeenCalledTimes(2);
+        expect(userUsage.mock.calls.map((c) => [c[0].providerId, c[0].modelId, c[0].costUsdMicros])).toEqual([
+            ['hasa', 'm', 0], // 미등록 — 0(원장 근거 unpriced)
+            ['openrouter', 'openai/gpt-4o', 75], // 상수표 2.5·10 USD/1M × 10·5 토큰
+        ]);
     });
 });
 

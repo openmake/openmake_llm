@@ -126,13 +126,33 @@ export function recordCost(entry: CostEntry): void {
     void recordCostAsync(entry, entry.occurredAt?.getTime()).catch((e) => logger.warn(`원장 적재 실패 (무시): ${entry.kind}/${entry.rateKey}`, e));
 }
 
-export async function recordCostAsync(entry: CostEntry, now: number = Date.now()): Promise<void> {
-    if (!isCostKind(entry.kind) || !(entry.quantity > 0)) return;
+/** PURE: 원장에 들어갈 수 있는 행인가 — 아는 kind 이고 수량이 0 보다 크다. */
+function isRecordable(entry: Pick<CostEntry, 'kind' | 'quantity'>): boolean {
+    return isCostKind(entry.kind) && entry.quantity > 0;
+}
+
+/** PURE: 공급자 확정 비용(micros)으로 쓸 수 있는 값 — 유한하고 0 이상. 그 밖(음수·NaN·무한)은 없는 것으로 본다. */
+export function usableDirectCost(v: unknown): number | undefined {
+    return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined;
+}
+
+/**
+ * PURE: 원장 1행의 단가·근거·금액 — 확정 비용이 있으면 그것(반올림), 없으면 표(정확 → 와일드카드 → 폴백) × 수량을 행마다 반올림.
+ * 원장 행과 사용량 표 금액이 모두 이 계산 하나를 쓴다(recordLlmCost 가 합계를 돌려준다).
+ */
+function priceEntry(table: RateTable, entry: Pick<CostEntry, 'kind' | 'rateKey' | 'unit' | 'quantity' | 'directCostUsdMicros'>): { rate: number; source: RateSource; cost: number } {
+    if (entry.directCostUsdMicros !== undefined) {
+        return { rate: entry.directCostUsdMicros / entry.quantity, source: 'direct', cost: Math.round(entry.directCostUsdMicros) };
+    }
+    const { rate, source } = rateWithSource(table, entry.kind, entry.rateKey, entry.unit);
+    return { rate, source, cost: Math.round(rate * entry.quantity) };
+}
+
+/** table: 호출부가 이미 읽은 단가표 — 한 사용 이벤트의 여러 행이 같은 표로 값을 매기게 한다(없으면 캐시에서 읽는다). */
+export async function recordCostAsync(entry: CostEntry, now: number = Date.now(), table?: RateTable): Promise<void> {
+    if (!isRecordable(entry)) return;
     const userId = entry.userId && entry.userId !== 'guest' ? String(entry.userId) : null;
-    const { rate, source } = entry.directCostUsdMicros !== undefined
-        ? { rate: entry.directCostUsdMicros / entry.quantity, source: 'direct' as const }
-        : rateWithSource(await loadRates(now), entry.kind, entry.rateKey, entry.unit);
-    const cost = entry.directCostUsdMicros !== undefined ? Math.round(entry.directCostUsdMicros) : Math.round(rate * entry.quantity);
+    const { rate, source, cost } = priceEntry(entry.directCostUsdMicros !== undefined ? new Map() : table ?? await loadRates(now), entry);
     // 조직 귀속: 쿼터와 같은 청구 대상 조직(활성 조직, 없으면 가입이 가장 이른 예산 조직)
     const orgId = userId ? (await chargeOrgFor(userId, now))?.orgId ?? null : null;
     const row: CostLedgerInsert = {
@@ -156,7 +176,11 @@ export async function recordCostAsync(entry: CostEntry, now: number = Date.now()
     }
 }
 
-/** LLM 토큰 비용 — 입력·출력(·사고) 토큰을 unit 별 행으로 적재. 로컬은 kind llm.local(rate_key=모델 id), 외부는 llm.external(rate_key=fullId). */
+/**
+ * LLM 토큰 비용 — 입력·출력(·사고) 토큰을 unit 별 행으로 적재. 로컬은 kind llm.local(rate_key=모델 id), 외부는 llm.external(rate_key=fullId).
+ * 돌려주는 값: 그 행들에 매긴 금액 합계(micros) — 사용량 표(external_provider_usage)는 이 값을 그대로 적는다(단가 해석·반올림이 원장과 같다).
+ * 한 이벤트의 행은 한 번 읽은 단가표로 값을 매긴다. 적재 실패는 warn 만 하고, 돌려주는 promise 는 거절되지 않는다.
+ */
 export function recordLlmCost(input: {
     userId: string | undefined | null;
     model: string;            // 로컬 bare id 또는 외부 fullId('provider:model')
@@ -170,23 +194,39 @@ export function recordLlmCost(input: {
     ctx?: CostContext;
     /** 같은 계측 이벤트를 재전달하는 호출자는 같은 ID를 넘긴다. */
     usageEventId?: string;
-}): void {
+}): Promise<number> {
     const kind: CostKind = input.external ? 'llm.external' : 'llm.local';
     const eventId = input.usageEventId ?? randomUUID();
     const occurredAt = new Date();
-    const record = (unit: CostUnit, quantity: number, directCostUsdMicros?: number, meta?: Record<string, unknown>): void => {
-        recordCost({
-            userId: input.userId, kind, rateKey: input.model, costOwner: input.costOwner, ctx: input.ctx,
-            unit, quantity, directCostUsdMicros, meta, occurredAt, idempotencyKey: `llm:${eventId}:${unit}`,
-        });
-    };
-    if (input.directCostUsdMicros !== undefined) {
+    const direct = usableDirectCost(input.directCostUsdMicros);
+    const row = (unit: CostUnit, quantity: number, directCostUsdMicros?: number, meta?: Record<string, unknown>): CostEntry => ({
+        userId: input.userId, kind, rateKey: input.model, costOwner: input.costOwner, ctx: input.ctx,
+        unit, quantity, directCostUsdMicros, meta, occurredAt, idempotencyKey: `llm:${eventId}:${unit}`,
+    });
+    const totalTokens = input.promptTokens + input.completionTokens + (input.thinkingTokens ?? 0);
+    const rows: CostEntry[] = direct !== undefined
         // 확정 비용은 한 행으로 기록한다. 이 행의 수량은 전체 토큰이다.
-        record('token_out', input.promptTokens + input.completionTokens + (input.thinkingTokens ?? 0),
-            input.directCostUsdMicros, { promptTokens: input.promptTokens, completionTokens: input.completionTokens });
-        return;
+        ? [row('token_out', totalTokens, direct, { promptTokens: input.promptTokens, completionTokens: input.completionTokens })]
+        : [row('token_in', input.promptTokens), row('token_out', input.completionTokens),
+            ...(input.thinkingTokens ? [row('token_think', input.thinkingTokens)] : [])];
+    // 토큰 0 의 확정 비용은 원장에 실을 행이 없다(수량 0 행 금지) — 사용량 표도 같은 0 을 적고 흔적은 로그로 남긴다
+    if (direct !== undefined && direct > 0 && !(totalTokens > 0)) logger.warn(`토큰 없이 받은 확정 비용은 원장에 싣지 못함: ${input.model} ${direct} micros`);
+    return priceAndRecordRows(rows, occurredAt.getTime());
+}
+
+/** 한 이벤트의 행들을 같은 단가표로 값 매기고 적재(fire-and-forget)한 뒤 금액 합계를 돌려준다. 거절되지 않는다. */
+async function priceAndRecordRows(rows: CostEntry[], now: number): Promise<number> {
+    try {
+        const recordable = rows.filter(isRecordable);
+        const table = recordable.some((r) => r.directCostUsdMicros === undefined) ? await loadRates(now) : new Map<string, number>();
+        let total = 0;
+        for (const r of recordable) {
+            total += priceEntry(table, r).cost;
+            void recordCostAsync(r, now, table).catch((e) => logger.warn(`원장 적재 실패 (무시): ${r.kind}/${r.rateKey}`, e));
+        }
+        return total;
+    } catch (e) {
+        logger.warn('LLM 비용 계산 실패 (0 으로 적음):', e);
+        return 0;
     }
-    record('token_in', input.promptTokens);
-    record('token_out', input.completionTokens);
-    if (input.thinkingTokens) record('token_think', input.thinkingTokens);
 }
