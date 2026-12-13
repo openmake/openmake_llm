@@ -145,6 +145,7 @@ import { startTestApprover, type TestApprover } from './utils/test-approver';
 import { getMalformedToolArgsResult } from '../prompts/agent-task-turn-loop';
 import { buildForkNotice } from '../prompts/agent-task-prompt';
 import { cleanConversationForFork } from '../services/agent-task/one-shot-notice';
+import { TOOL_EXECUTION_UNVERIFIED_ERROR } from '../services/agent-task/execution-proof';
 import type { ChatMessage } from '../llm/types';
 
 const history = require('../utils/harness-history') as typeof import('../utils/harness-history');
@@ -307,7 +308,7 @@ describe('무실행 완료 경로 조사(enforce / false) — 도구 실행 0회
         executeTool.mockRejectedValue(new Error('test tool failure'));
         await runTask();
         expect(store.task.status).toBe('failed');
-        expect(String(store.task.error)).toContain('도구 실행을 확인할 수 없어');
+        expect(store.task.error).toBe(TOOL_EXECUTION_UNVERIFIED_ERROR);
         expect(executeTool).toHaveBeenCalledTimes(1);
     });
 
@@ -316,7 +317,7 @@ describe('무실행 완료 경로 조사(enforce / false) — 도구 실행 0회
         await runTask();
 
         expect(store.task.status).toBe('failed');
-        expect(String(store.task.error)).toContain('도구 실행을 확인할 수 없어');
+        expect(store.task.error).toBe(TOOL_EXECUTION_UNVERIFIED_ERROR);
         expect(executeTool).not.toHaveBeenCalled();
         expect(toolResultSteps()).toHaveLength(0);
         expect(external.shapes).toHaveLength(1);
@@ -332,7 +333,7 @@ describe('무실행 완료 경로 조사(enforce / false) — 도구 실행 0회
         await runTask();
 
         expect(store.task.status).toBe('failed');
-        expect(String(store.task.error)).toContain('도구 실행을 확인할 수 없어');
+        expect(store.task.error).toBe(TOOL_EXECUTION_UNVERIFIED_ERROR);
         expect(executeTool).not.toHaveBeenCalled();
         // 실행 없이 남은 도구 결과 1건(인자 불량 안내) — 이것이 first_action 을 풀었다
         expect(toolResultSteps().map((s) => s.toolCallId)).toEqual(['call_bad']);
@@ -389,7 +390,7 @@ describe('재개 근거 경계(enforce / false) — 앞선 실행에서 도구�
         await runTask({ conversation: cp.conversation, fromTurn: cp.completedTurn + 1, fromStep: store.steps.length });
 
         expect(store.task.status).toBe(status);
-        if (status === 'failed') expect(String(store.task.error)).toContain('도구 실행을 확인할 수 없어');
+        if (status === 'failed') expect(store.task.error).toBe(TOOL_EXECUTION_UNVERIFIED_ERROR);
         expect(executeTool).not.toHaveBeenCalled();
         expect(external.shapes).toEqual([{ stream: false, toolCount: 0, toolChoice: undefined, rejected: false }]);
         expect(localTaskRequests()).toHaveLength(0);
@@ -408,7 +409,7 @@ describe('재개 근거 경계(enforce / false) — 앞선 실행에서 도구�
         await runTask({ conversation, fromTurn: src.completedTurn + 1, fromStep: 0 }, 'fork-1');
 
         expect(store.task.status).toBe('failed');
-        expect(String(store.task.error)).toContain('도구 실행을 확인할 수 없어');
+        expect(store.task.error).toBe(TOOL_EXECUTION_UNVERIFIED_ERROR);
         expect(executeTool).not.toHaveBeenCalled();
         // 분기 뒤 외부 요청에는 도구가 아예 실리지 않는다 — 계획 단계(pending_plan)가 없으면 새 근거를 만들 길이 없다
         expect(external.shapes).toEqual([{ stream: false, toolCount: 0, toolChoice: undefined, rejected: false }]);
