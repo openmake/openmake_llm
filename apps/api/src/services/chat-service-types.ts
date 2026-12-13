@@ -77,6 +77,11 @@ export interface ChatMessageRequest {
      * (REST 의 webSearchContext 는 클라이언트가 보낸 글이라 근거가 아니다). 채팅 승인이 "검색 결과 주소 그대로 읽기" 의 근거로 쓴다(external-tool-batch noteSearchResultUrls).
      */
     injectedSearchResultUrls?: string[];
+    /**
+     * 서버 사전 검색 근거(결과 1건 이상을 모델 입력에 넣은 경우만) — 서버가 검색해 채운다(WS). 클라이언트 본문에서 받지 않는다.
+     * 첫 턴 web_search 강제를 이미 충족했는지 판정하는 데만 쓴다(tools/web-search/pre-search-evidence)
+     */
+    preSearch?: import('../tools/web-search/pre-search-evidence').PreSearchEvidence;
     /** 첨부 파일 컨텍스트 (텍스트 파일 내용/바이너리 메타 — transient, DB 미저장) */
     fileContext?: string;
     /** 이 턴 시작 때 이미 붙은 출처 수 — 도구 출처 번호의 기준(UserContext.sourceNumberBase) */

@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.181.0](https://github.com/openmake/openmake_llm/compare/v1.180.0...v1.181.0) (2026-12-13)
+
+
+### ✨ 기능
+
+* **api:** observe 의 tool_route 기록에 decision(enforce 였다면의 라우터 판정) 추가 ([fd61874](https://github.com/openmake/openmake_llm/commit/fd618748636de3af287b8c0836fcc1e592967ddf))
+
 ## [1.180.0](https://github.com/openmake/openmake_llm/compare/v1.179.0...v1.180.0) (2026-12-13)
 
 
