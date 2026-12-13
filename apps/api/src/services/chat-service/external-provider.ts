@@ -310,6 +310,10 @@ export async function runExternalStream(
                     // 필수 도구를 쓰기 전 확정된 빈 stop 은 재질문 대신 내부 전환(외부 하네스 P1 — enforce + EXTERNAL_EMPTY_FALLBACK)
                     const routeErr = toolRouter.emptyStop(result, 'first', hasDeterministicAnswerOf(state));
                     if (routeErr) throw routeErr;
+                    // enforce 강제 턴은 도구 없는 재질문으로 필수 도구 미실행 성공을 만들지 않는다 — 결정적 결과만으로 끝내거나 명시적 실패
+                    const forcedEmpty = forced?.afterEmpty(hasDeterministicAnswerOf(state));
+                    if (forcedEmpty === 'keep') break;
+                    if (forcedEmpty) throw forcedEmpty;
                     toolRouter.noteEmptyRetry();
                     logger.warn('⚠️ 외부 LLM 빈 응답(텍스트·도구 모두 없음) — 도구 비활성 최종 턴으로 답변 강제');
                     suppressTools = true;

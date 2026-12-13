@@ -10,7 +10,8 @@
  *   선택적은 기존 재질문 1회 뒤에도 확정된 빈 stop 일 때만 전환. 표시된 토큰·추론·조각 유실·산출물·종료 사유 미상은 제외.
  * - 첫 턴 강제 도구(forcedTurn): enforce 는 모델 프로필이 named tool_choice 지원을 확정한 경로에만 그 값을 실제로 싣고,
  *   결과를 확인할 때까지 그 턴의 본문을 붙잡는다. 강제 도구 대신 본문(또는 다른 도구)으로 끝나면 그 본문 없이 내부 전환 1회 또는
- *   명시적 중단. 본문도 도구 호출도 없는 빈 턴은 기존 빈 응답 규칙(EXTERNAL_EMPTY_FALLBACK)이 맡는다. named 가 400 으로 거절되면
+ *   명시적 중단. 본문도 도구 호출도 없는 빈 턴은 확정된 빈 stop 이면 기존 빈 응답 전환(EXTERNAL_EMPTY_FALLBACK)이 먼저 보고,
+ *   전환하지 않으면 도구 없는 재질문 대신 명시적 실패(blocked — 일반 폴백도 없음) 또는 이미 있는 결정적 결과만. named 가 400 으로 거절되면
  *   그 요청은 named 없이 1회 다시. 검색어는 언제나 모델의 도구 호출 인자다(서버가 만들지 않는다). observe 는 기록만.
  * 전환 실행(로컬 1회·고지·도구 원장)은 external-fallback 의 기존 경로가 한다 — 여기서는 내부 분류 표식만 붙인다.
  *
@@ -41,6 +42,11 @@ export interface ForcedToolGuard {
     emit(token: string): void;
     /** 턴 결과 확인 — 던질 오류(전환·중단) 또는 null(붙잡은 본문을 내보내고 그대로 진행) */
     settle(result: ChatStreamResult): Error | null;
+    /**
+     * 빈 턴인데 빈 응답 전환(emptyStop)도 하지 않을 때 — enforce 는 도구 없는 재질문으로 "필수 도구 미실행 성공" 을 만들지 않는다.
+     * 'keep' = 재질문 없이 이미 있는 결정적 결과만으로 끝낸다 / 오류 = 명시적 실패(일반 폴백도 막는 blocked) / null = 기존 재질문
+     */
+    afterEmpty(hasDeterministicAnswer: boolean): Error | 'keep' | null;
 }
 
 /**
@@ -145,7 +151,7 @@ export function createChatToolRouter(p: {
                 emit: (token) => { if (enforce) held.push(token); else onToken(token, undefined); },
                 settle(result) {
                     const called = (result.toolCalls ?? []).some((c) => c.name === name);
-                    // 본문도 도구 호출도 없는 턴(빈 stop·추론만·깨진 도구 조각)은 기존 빈 응답 규칙(EXTERNAL_EMPTY_FALLBACK·재질문)이 맡는다
+                    // 본문도 도구 호출도 없는 턴(빈 stop·추론만·깨진 도구 조각)은 빈 응답 규칙(emptyStop → afterEmpty)이 맡는다
                     const emptyTurn = !called && !(result.content ?? '').trim() && !result.toolCalls?.length;
                     if (called || emptyTurn || result.finishReason === 'aborted' || !enforce) {
                         if (!called && !emptyTurn && result.finishReason !== 'aborted') {
@@ -159,6 +165,15 @@ export function createChatToolRouter(p: {
                     const decided = p.allowLocal ? 'local' : 'blocked';
                     route = decided;
                     logger.warn(`[ToolRoute] ${p.resolved.fullId} 첫 턴 강제 도구(${name}) 미호출(${named ? 'named' : 'implicit-auto'}, 본문 ${result.content?.length ?? 0}자) — ${decided}`);
+                    return routeError('forced_tool_missing', decided, false, name);
+                },
+                afterEmpty(hasDeterministicAnswer) {
+                    if (!enforce) return null;
+                    if (hasDeterministicAnswer) return 'keep';
+                    // 빈 응답 전환을 허용한 배포만 내부로(확정되지 않은 빈 턴 포함), 아니면 명시적 실패 — 재질문·일반 폴백 없음
+                    const decided = policy.emptyFallback && p.allowLocal && !visible ? 'local' : 'blocked';
+                    route = decided;
+                    logger.warn(`[ToolRoute] ${p.resolved.fullId} 첫 턴 강제 도구(${name}) 빈 턴 — 재질문 없이 ${decided}`);
                     return routeError('forced_tool_missing', decided, false, name);
                 },
             };

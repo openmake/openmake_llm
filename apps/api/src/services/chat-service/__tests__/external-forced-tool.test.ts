@@ -26,7 +26,8 @@ jest.mock('../model-capabilities', () => ({
 }));
 
 import { streamFromExternalProvider } from '../external-fallback';
-import { forcedToolForAttempt } from '../external-tool-routing';
+import { createChatToolRouter, forcedToolForAttempt } from '../external-tool-routing';
+import { toolRouteOf } from '../../../llm/external-tool-policy';
 import { OpenAICompatProvider } from '../../../providers/openai-compat-provider';
 import { compatSendableToolChoice } from '../../../providers/openai-compat-tool-wire';
 import type { ResolvedProvider } from '../../../providers/provider-router';
@@ -217,20 +218,51 @@ describe('enforce — 강제 도구 1회 실행 보장 또는 명시적 실패',
         expect(routes()).toEqual([expect.objectContaining({ reason: 'forced_tool_missing', requirement: 'required', outcome: 'switched', switches: 1, served: expect.stringMatching(/^local-llm:/) })]);
     });
 
-    it.each([
-        // false: 기존 재질문(도구 끈 턴, 검색 없음) / true: empty_tool_turn 전환 → 내부 시도가 강제 검색 1회 + 답
-        ['false', '재질문 답', 2, 0, 0, []],
-        ['true', '로컬 답', 1, 2, 1, ['empty_tool_turn']],
-    ] as const)('필수 턴의 빈 턴(본문·도구 호출 없음)은 forced_tool_missing 이 아니라 기존 빈 응답 규칙 — EXTERNAL_EMPTY_FALLBACK=%s', async (flag, answer, externalCount, localCount, searches, reasons) => {
-        process.env.EXTERNAL_EMPTY_FALLBACK = flag;
+    it('필수 턴의 확정된 빈 stop + EXTERNAL_EMPTY_FALLBACK=false: 도구 끈 재질문 없이 명시적 실패(일반 폴백도 없음) — 검색 미실행 성공 0', async () => {
+        process.env.EXTERNAL_EMPTY_FALLBACK = 'false';
         externalReply = (_i, body) => (body.tools ? emptyStop : text('재질문 답'));
         const r = run();
-        await expect(r.out).resolves.toContain(answer);
-        expect(external.requests).toHaveLength(externalCount);
-        if (externalCount === 2) expect(external.requests[1]).not.toHaveProperty('tools'); // 기존 재질문(도구 끈 턴)
-        expect(local.requests).toHaveLength(localCount);
-        expect(searchCalls()).toHaveLength(searches);
-        expect(routes().map((x) => x.reason)).toEqual(reasons);
+        await expect(r.out).rejects.toMatchObject({ name: 'ExternalToolRouteError', code: 'NOT_SUPPORTED', reason: 'forced_tool_missing' });
+        expect(external.requests).toHaveLength(1);
+        expect(local.requests).toHaveLength(0);
+        expect(r.tokens).toHaveLength(0);
+        expect(searchCalls()).toHaveLength(0);
+        expect(routes()).toEqual([expect.objectContaining({ reason: 'forced_tool_missing', outcome: 'blocked', switches: 0 })]);
+    });
+
+    it('필수 턴의 확정된 빈 stop + EXTERNAL_EMPTY_FALLBACK=true: 기존 empty_tool_turn 전환 → 내부 시도가 강제 검색 1회', async () => {
+        process.env.EXTERNAL_EMPTY_FALLBACK = 'true';
+        externalReply = (_i, body) => (body.tools ? emptyStop : text('재질문 답'));
+        const r = run();
+        await expect(r.out).resolves.toContain('로컬 답');
+        expect(external.requests).toHaveLength(1);
+        expect(searchCalls()).toHaveLength(1);
+        expect(routes().map((x) => x.reason)).toEqual(['empty_tool_turn']);
+    });
+
+    it.each([
+        ['true', 'local'],
+        ['false', 'blocked'],
+    ] as const)('확정되지 않은 빈 턴(본문 없는 length 절단)도 재질문하지 않는다 — EXTERNAL_EMPTY_FALLBACK=%s 면 %s', async (flag, outcome) => {
+        process.env.EXTERNAL_EMPTY_FALLBACK = flag;
+        externalReply = () => ({ kind: 'stream', chunks: [sseChunk({ role: 'assistant' }), sseChunk({}, { finish_reason: 'length' })] });
+        const r = run();
+        if (outcome === 'local') await expect(r.out).resolves.toContain('로컬 답');
+        else await expect(r.out).rejects.toMatchObject({ reason: 'forced_tool_missing' });
+        expect(external.requests).toHaveLength(1);
+        expect(searchCalls()).toHaveLength(outcome === 'local' ? 1 : 0);
+        expect(routes()).toEqual([expect.objectContaining({ reason: 'forced_tool_missing', outcome: outcome === 'local' ? 'switched' : 'blocked' })]);
+    });
+
+    it('빈 턴 판정 규칙(가드): 이미 있는 결정적 결과면 그것만으로 끝내고(keep), observe 는 기존 재질문(null)', () => {
+        process.env.EXTERNAL_EMPTY_FALLBACK = 'true';
+        const ext = { providerId: EXT, modelId: MODEL, fullId: `${EXT}:${MODEL}`, provider: provider(external, EXT) } as unknown as ResolvedProvider;
+        const guard = (allowLocal: boolean) => createChatToolRouter({ resolved: ext, userId: '3', requirement: 'required', allowLocal, requestId: 'r' }).forcedTurn(SEARCH, [searchDef], () => undefined)!;
+        expect(guard(true).afterEmpty(true)).toBe('keep');
+        expect(toolRouteOf(guard(true).afterEmpty(false))).toMatchObject({ route: 'local', reason: 'forced_tool_missing' });
+        expect(toolRouteOf(guard(false).afterEmpty(false))).toMatchObject({ route: 'blocked' }); // 채팅 폴백이 막혀 있으면 명시적 실패
+        process.env.EXTERNAL_TOOL_POLICY = 'observe';
+        expect(guard(true).afterEmpty(false)).toBeNull();
     });
 
     it('강제 도구 대신 다른 도구만 부르면 미호출 — 그 도구는 실행하지 않고(판정이 실행보다 먼저) 내부 시도가 검색을 1회', async () => {
