@@ -197,6 +197,7 @@ export const envSchema = z
          * OAuth provider(chatgpt)는 목록과 무관하게 direct 유지.
          */
         LLM_GATEWAY_PROVIDERS: z.string().optional(),
+        LLM_ROLE_GATEWAY_CANARY: z.string().optional(),
         LLM_ROLE_GATEWAY_PROVIDERS: z.string().optional(),
         /**
          * Qwen3 등 reasoning 모델의 `extra_body.chat_template_kwargs.enable_thinking` 토글.
@@ -269,7 +270,14 @@ export const envSchema = z
 
     })
     .superRefine((data, ctx) => {
-        if (data.LLM_ROLE_GATEWAY_PROVIDERS?.trim() &&
+        const canary = data.LLM_ROLE_GATEWAY_CANARY?.trim();
+        const roles = data.LLM_ROLE_GATEWAY_PROVIDERS?.trim();
+        if (canary && (roles || !/^[a-z0-9-]+:[A-Za-z0-9_-]+$/.test(canary) ||
+            !data.LLM_GATEWAY_PROVIDERS?.split(',').some(id => id.trim() === canary.split(':')[0]))) {
+            ctx.addIssue({ code: 'custom', path: ['LLM_ROLE_GATEWAY_CANARY'],
+                message: 'Specify one chat provider:userId and leave LLM_ROLE_GATEWAY_PROVIDERS empty' });
+        }
+        if ((roles || canary) &&
             (!data.LLM_API_KEY.trim() || data.LLM_API_KEY.trim() === DEFAULT_CONFIG.llmApiKey)) {
             ctx.addIssue({ code: 'custom', path: ['LLM_API_KEY'], message: 'Role gateway requires a configured master key' });
         }

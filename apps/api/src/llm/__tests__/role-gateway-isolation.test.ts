@@ -86,3 +86,15 @@ it.each([undefined, '', '  ', 'sk-no-key'])('역할 게이트웨이 활성 시 �
     expect(envSchema.safeParse({ ...config, LLM_ROLE_GATEWAY_PROVIDERS: '' }).success).toBe(true);
     expect(envSchema.safeParse({ ...config, LLM_API_KEY: 'fixture-valid' }).success).toBe(true);
 });
+
+it('계정 한정 역할 게이트웨이는 마스터 키와 단일 대상을 요구하며 전역 설정을 거절한다', () => {
+    const { envSchema } = jest.requireActual('../../config/env.schema') as typeof import('../../config/env.schema');
+    const config = { NODE_ENV: 'test', LLM_API_KEY: 'fixture-valid', LLM_GATEWAY_PROVIDERS: 'one,two', LLM_ROLE_GATEWAY_CANARY: 'one:trial' };
+    expect(envSchema.safeParse(config).success).toBe(true);
+    for (const override of [
+        { LLM_API_KEY: '' }, { LLM_ROLE_GATEWAY_PROVIDERS: 'inherit' },
+        { LLM_ROLE_GATEWAY_PROVIDERS: 'one' }, { LLM_ROLE_GATEWAY_CANARY: 'other:trial' },
+        { LLM_ROLE_GATEWAY_CANARY: 'one:*' }, { LLM_ROLE_GATEWAY_CANARY: 'one:' },
+        { LLM_ROLE_GATEWAY_CANARY: 'one:trial,two:trial' },
+    ]) expect(envSchema.safeParse({ ...config, ...override }).success).toBe(false);
+});

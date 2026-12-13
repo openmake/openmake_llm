@@ -20,3 +20,12 @@ test('헤더 전달 누락, 모델 누락, 경로 누락, 모니터링 모델 �
   assert.equal(errors.length, 4);
   assert.ok(errors.some(msg => msg.includes('two')));
 });
+
+test('한정 전환은 전체 설정과 배타적이며 채팅 공급자와 단일 사용자만 허용', () => {
+  const scoped = { ...app, LLM_ROLE_GATEWAY_PROVIDERS: '', LLM_ROLE_GATEWAY_CANARY: 'one:trial' };
+  assert.deepEqual(audit(scoped, proxy), []);
+  assert.ok(audit({ ...app, LLM_ROLE_GATEWAY_CANARY: 'one:trial' }, proxy).length);
+  for (const value of ['one:', 'one:*', 'other:trial', 'one:trial,other']) {
+    assert.ok(audit({ ...scoped, LLM_ROLE_GATEWAY_CANARY: value }, proxy).length);
+  }
+});
