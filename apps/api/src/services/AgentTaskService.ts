@@ -390,7 +390,7 @@ export class AgentTaskService {
                 // 시간 예산 바인딩·마무리 턴 최소 보장·부분 본문 보존 — agent-task/turn-call
                 const { result, callSignal } = await callAgentTurnWithContext({
                     roleState, conversation, tools: withMemorySaveExposure(effectiveTools, conversation), signal,
-                    taskId, userId: String(userId), turn,
+                    taskId, userId: String(userId), turn, plan: taskRuntime?.getPlanSnapshot(), // 미완 단계 → 도구 필수(외부 하네스 P1)
                     totalTimeoutMs, elapsedActiveMs: Date.now() - startedAt - pausedMs,
                     finalTurn: !!finalTurnReason,
                     // 재시도·컨텍스트 절단·출력 반복을 스텝으로 남긴다 — 발동 빈도·사유를 DB 로 집계(fail-open).

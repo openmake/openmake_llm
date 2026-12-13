@@ -1,0 +1,119 @@
+/**
+ * Agent Task 경로의 외부 도구 판정(하네스 P1 작업 4) — role-client 의 chatTurnWithRoleFallback 이 호출(턴)마다 하나 만든다.
+ * 판정은 llm/external-tool-policy, 기억은 services/external-tool-evidence. 전환 실행(내부 클라이언트로 교체)은
+ * role-client#switchToInternal 한 곳에서만 한다 — 여기서는 "무엇을 할지" 만 돌려준다.
+ *
+ * - off: 아무것도 하지 않는다. observe: 판정·기록만(호출 순서 그대로). enforce: 아래 경로 변경까지.
+ * - 내부 모델 상태(내부 전용·이미 전환함·명시 클라이언트)는 대상이 아니다 — 내부 실패를 외부로 보내는 경로는 없다.
+ * - 전송 방식: LLMClient.chat 은 tool_choice 를 받지 않을 때 싣지 않는다(role-client 는 주지 않는다) → 도구가 있으면 implicit-auto.
+ *
+ * @module services/agent-task/external-tool-routing
+ */
+import {
+    classifyToolFailure, classifyToolSuccess, decideToolRoute, wireToolChoice, ExternalToolRouteError,
+    type ToolAttempt, type ToolRequirement, type ToolRouteReason,
+} from '../../llm/external-tool-policy';
+import { lookup, observe, type ToolEvidenceScope, type ToolScopeBase } from '../external-tool-evidence';
+import { externalToolPolicy } from '../../config/runtime-limits';
+import { historyEvent } from '../../utils/harness-history';
+import { isConfirmedEmptyToolTurn } from './turn-guards';
+import type { ChatMessage, ToolDefinition } from '../../llm/types';
+
+/** 미완 계획 단계(시작 전·진행 중) */
+const PENDING: ReadonlySet<string> = new Set(['not_started', 'in_progress']);
+
+/**
+ * PURE: 이 턴에서 모델이 도구를 반드시 불러야 하는가 — 도구 목록 길이만으로 required 로 보지 않는다.
+ * 마무리 턴·도구 없음은 none, 계획에 끝나지 않은 단계가 있으면 required(도구 없이 답하면 허위 완료가 된다), 그 밖엔 optional.
+ */
+export function agentToolRequirement(p: { finalTurn: boolean; toolCount: number; plan?: ReadonlyArray<{ status: string }> }): ToolRequirement {
+    if (p.finalTurn || p.toolCount === 0) return 'none';
+    return (p.plan ?? []).some((s) => PENDING.has(s.status)) ? 'required' : 'optional';
+}
+
+/** 판정에 필요한 역할 상태 조각 — role-client 의 AgentRoleState 가 그대로 맞는다 */
+export interface AgentToolRouteState {
+    external: boolean;
+    fallbackDone: boolean;
+    toolScope?: ToolScopeBase;
+    externalFullId?: string;
+}
+
+export type AgentRouteAction = { kind: 'switch'; reason: ToolRouteReason } | { kind: 'text-only' } | { kind: 'blocked'; error: Error } | null;
+
+export interface AgentToolRoute {
+    /** 이번 시도에 실제로 보낼 도구 — text-only 로 바뀌었으면 빈 배열 */
+    tools(): ToolDefinition[];
+    /** 보내기 직전 — 확인된 미지원이면 전환·text-only·중단 */
+    beforeCall(): AgentRouteAction;
+    /** 호출 실패(취소 확인 뒤, 일반 재시도 전) */
+    onError(err: unknown): AgentRouteAction;
+    /** 정상 반환 직전 — 지원 관찰, 외부 필수 턴의 확정된 빈 stop 이면 전환 */
+    onResult(out: ChatMessage & { metrics?: { finish_reason?: string } }): AgentRouteAction;
+    requirement: ToolRequirement;
+}
+
+const NONE: AgentRouteAction = null;
+
+export function createAgentToolRoute(state: AgentToolRouteState, p: { tools: ToolDefinition[]; requirement?: ToolRequirement; stream: boolean; taskId?: string }): AgentToolRoute {
+    const requirement: ToolRequirement = p.requirement ?? (p.tools.length > 0 ? 'optional' : 'none');
+    const policy = externalToolPolicy();
+    let textOnly = false;
+    const startedAt = Date.now();
+    /** 전환하지 않고 끝난 결과의 이력 — 전환은 role-client#switchToInternal 이 남긴다 */
+    const record = (outcome: 'text-only' | 'observed' | 'blocked', reason: ToolRouteReason) => historyEvent('tool_route', { taskId: p.taskId, route: {
+        path: 'agent', requested: state.externalFullId ?? 'external', reason, requirement, switches: 0, outcome, latencyMs: Date.now() - startedAt,
+    } });
+    const sentTools = () => (textOnly ? [] : p.tools);
+    /** 지금 상태가 판정 대상인가 — 호출 중에 내부로 바뀌면(전환·기존 4xx 강등) 그 뒤로는 대상이 아니다 */
+    const active = (): { attempt: ToolAttempt; scope: ToolEvidenceScope } | null => {
+        if (policy.mode === 'off' || !state.external || !state.toolScope || !state.externalFullId) return null;
+        const toolCount = sentTools().length;
+        const choice = wireToolChoice(toolCount, undefined);
+        return {
+            attempt: { external: true, toolCount, choice, requirement },
+            scope: { ...state.toolScope, stream: p.stream, choice },
+        };
+    };
+    const blocked = (reason: ToolRouteReason): AgentRouteAction => ({
+        kind: 'blocked',
+        error: new ExternalToolRouteError(reason, reason === 'tool_unsupported'
+            ? `'${state.externalFullId}' 모델이 이 경로의 자동 도구 선택을 받지 않고, 이 작업은 이미 내부 모델로 한 번 전환했습니다`
+            : `'${state.externalFullId}' 모델이 도구가 필요한 턴에 빈 응답을 냈습니다`, 'blocked'),
+    });
+    const route = (reason: ToolRouteReason, decided: ReturnType<typeof decideToolRoute>): AgentRouteAction => {
+        if (decided === 'text-only') { textOnly = true; record('text-only', reason); return { kind: 'text-only' }; }
+        if (decided === 'local') return { kind: 'switch', reason };
+        if (decided === 'blocked') { record('blocked', reason); return blocked(reason); }
+        return NONE;
+    };
+
+    return {
+        requirement,
+        tools: sentTools,
+        beforeCall() {
+            const a = active();
+            if (!a || a.attempt.toolCount === 0 || policy.mode !== 'enforce') return NONE;
+            return route('tool_unsupported', decideToolRoute(requirement, lookup(a.scope, Date.now()), !state.fallbackDone));
+        },
+        onError(err) {
+            const a = active();
+            if (!a || classifyToolFailure(err, a.attempt) !== 'unsupported') return NONE;
+            observe(a.scope, 'unsupported', Date.now(), startedAt);
+            if (policy.mode !== 'enforce') { record('observed', 'tool_unsupported'); return NONE; }
+            const decided = decideToolRoute(requirement, 'unsupported', !state.fallbackDone);
+            if (decided === 'text-only' && textOnly) return NONE; // 도구 없이 다시 보낸 뒤라면 같은 판정은 다시 오지 않는다(방어)
+            return route('tool_unsupported', decided);
+        },
+        onResult(out) {
+            const a = active();
+            if (!a) return NONE;
+            if (a.attempt.toolCount > 0) {
+                const calls = (out.tool_calls ?? []).map((c) => ({ name: c.function.name, args: c.argumentsInvalid ? undefined : c.function.arguments }));
+                if (classifyToolSuccess(calls, a.attempt, sentTools()) === 'supported') observe(a.scope, 'supported', Date.now(), startedAt);
+            }
+            if (!policy.emptyFallback || requirement !== 'required' || !isConfirmedEmptyToolTurn(out)) return NONE;
+            return state.fallbackDone ? NONE : { kind: 'switch', reason: 'empty_tool_turn' }; // 이미 전환한 뒤면 기존 빈 응답 유도에 맡긴다
+        },
+    };
+}

@@ -1,5 +1,6 @@
 import { historyEvent } from '../../utils/harness-history';
 import { canFallback, modelFailure } from '../../llm/execution-policy';
+import { toolRouteOf } from '../../llm/external-tool-policy';
 /**
  * ============================================================
  * 채팅 provider dispatch — 외부 실패 시 로컬 폴백
@@ -49,6 +50,9 @@ async function shouldFallbackToLocal(err: unknown, req: ChatMessageRequest): Pro
 
     const { status, kind } = modelFailure(err);
     if (kind === 'cancelled') return false;
+    // 외부 도구 판정이 붙인 경로(하네스 P1) — 일반 400 제외보다 먼저 본다. blocked 는 폴백하지 않는다(명시적 중단)
+    const toolRoute = toolRouteOf(err);
+    if (toolRoute) return toolRoute.route === 'local';
     if (typeof status === 'number') {
         // 400(우리가 던진 vision 게이트 등 요청 자체 문제)은 재시도 무의미 — 제외
         if (status === 400) return false;
@@ -70,6 +74,7 @@ export async function streamFromExternalProvider(
     ctx: StreamFromExternalContext = {},
 ): Promise<string> {
     let emittedVisibleToken = false;
+    const startedAt = Date.now();
     const trackedOnToken = (token: string, thinking?: string): void => {
         if (token) emittedVisibleToken = true;
         onToken(token, thinking);
@@ -79,8 +84,12 @@ export async function streamFromExternalProvider(
         return await runExternalStream(deps, resolved, req, trackedOnToken, ctx);
     } catch (err) {
         if (resolved.providerId === 'local-llm' || emittedVisibleToken) throw err;
-        if (!(await shouldFallbackToLocal(err, req))) throw err;
-        if (!deps.providerRouter) throw err;
+        const toolRoute = toolRouteOf(err);
+        const routeHistory = (outcome: string, served?: string) => toolRoute && historyEvent('tool_route', { requestId: req.clientRequestId, route: {
+            path: 'chat', requested: resolved.fullId, ...(served ? { served } : {}), reason: toolRoute.reason,
+            ...(ctx.toolRoute ? { requirement: ctx.toolRoute().requirement } : {}), switches: served ? 1 : 0, outcome, latencyMs: Date.now() - startedAt,
+        } });
+        if (!(await shouldFallbackToLocal(err, req)) || !deps.providerRouter) { routeHistory('blocked'); throw err; }
 
         const localFullId = `local-llm:${getConfig().llmDefaultModel}`;
         let localResolved: ResolvedProvider;
@@ -95,6 +104,7 @@ export async function streamFromExternalProvider(
         }
 
         historyEvent('model_fallback', { requestId: req.clientRequestId, status: modelFailure(err).kind });
+        routeHistory('switched', localFullId);
         logger.warn(
             `외부 provider 실패 → 로컬 폴백: ${resolved.fullId} → ${localFullId} `
             + `(${err instanceof Error ? err.message.slice(0, 120) : String(err).slice(0, 120)})`,
@@ -103,7 +113,9 @@ export async function streamFromExternalProvider(
         // 오인한다(실측: Ollama Cloud 403 후 로컬이 답했는데 표시가 없었음).
         deps.onSystemEvent?.({
             type: 'model_fallback',
-            message: `선택한 모델(${resolved.fullId})이 응답하지 않아 기본 모델로 답변했습니다.`,
+            message: toolRoute
+                ? `선택한 모델(${resolved.fullId})이 이 요청에 필요한 도구 호출을 처리하지 못해 기본 모델로 답변했습니다.`
+                : `선택한 모델(${resolved.fullId})이 응답하지 않아 기본 모델로 답변했습니다.`,
             metadata: {
                 from: resolved.fullId,
                 to: localFullId,

@@ -20,6 +20,9 @@ import { summarizeProviderError } from '../providers/provider-error-summary';
 import { createClient } from '../llm';
 import { createLogger } from '../utils/logger';
 import { MODEL_PROBE } from '../config/model-defaults';
+import { externalToolPolicy } from '../config/runtime-limits';
+import { ServerExternalKeysRepository } from '../data/repositories/server-external-keys-repo';
+import { CHAT_COMPLETIONS_PATH, keyRefOf, lookup, type ToolScopeBase } from './external-tool-evidence';
 
 const logger = createLogger('ModelAssignmentValidation');
 
@@ -107,6 +110,51 @@ async function validateLocalAssignment(tag: string): Promise<string | null> {
         logger.warn(`로컬 모델 검증 스킵 (LLM 서버 무응답): ${err instanceof Error ? err.message : String(err)}`);
     }
     return null;
+}
+
+/** Custom Agent 모델(user_agents.model)의 슬롯 이름 — EXTERNAL_TOOL_REQUIRED_SLOTS 에 적으면 배정 보호 대상이 된다 */
+export const CUSTOM_AGENT_TOOL_SLOT = 'custom-agent';
+
+/** 배정 검사가 볼 판정 범위 — 슬롯이 실제로 도는 경로(LLMClient 직결)와 같게 만든다. 키가 없거나 OAuth 면 null(판정 없음) */
+async function assignmentToolScope(fullId: string, owner: 'global' | { userId: string }): Promise<ToolScopeBase | null> {
+    const providerId = fullId.slice(0, fullId.indexOf(':'));
+    const entry = EXTERNAL_PROVIDER_CATALOG.find((p) => p.id === providerId);
+    if (!entry || entry.sdkType !== 'openai-compatible') return null;
+    if (owner === 'global') {
+        // 전역 배정은 서버 공용 키로만 확인한다 — 사용자 키의 관찰을 빌려 쓰지 않는다
+        const repo = new ServerExternalKeysRepository(getPool());
+        const row = await repo.get(providerId);
+        const key = row?.isActive ? await repo.decryptKey(providerId) : null;
+        if (!row || !key) return null;
+        return { owner: 'global', keyRef: keyRefOf({ key }), fullId, endpoint: row.baseUrl || entry.defaultBaseUrl, pathVersion: CHAT_COMPLETIONS_PATH, via: 'direct' };
+    }
+    const repo = new ExternalKeysRepository(getPool());
+    const row = await repo.getByUserAndProvider(owner.userId, providerId, { includeDisabled: true });
+    if (!row || row.authMethod === 'oauth') return null;
+    const key = await repo.decryptKey(owner.userId, providerId);
+    if (!key) return null;
+    return { owner: `user:${owner.userId}`, keyRef: keyRefOf({ key }), fullId, endpoint: row.baseUrl || entry.defaultBaseUrl, pathVersion: CHAT_COMPLETIONS_PATH, via: 'direct' };
+}
+
+/**
+ * 도구 필수 슬롯 배정 보호(외부 하네스 P1) — enforce 이고 운영자가 EXTERNAL_TOOL_REQUIRED_SLOTS 에 적은 슬롯일 때만,
+ * 같은 경로(주인·키·엔드포인트·직결)에서 미지원이 관찰된 외부 모델의 **신규·변경** 배정을 사유·대안과 함께 거절한다.
+ * 기존 값 재저장·판정 미확정·목록에 없는 슬롯·내부 모델은 통과한다(미확정 배정은 실행 시 보호).
+ * current 는 정책이 켜져 있을 때만 부른다 — 기본(off)에서는 DB 를 더 읽지 않는다.
+ */
+export async function toolContractReason(p: {
+    slot: string; fullId: string; owner: 'global' | { userId: string }; current?: () => Promise<string | null | undefined>;
+}): Promise<string | null> {
+    const policy = externalToolPolicy();
+    if (policy.mode !== 'enforce' || !policy.requiredSlots.includes(p.slot) || !isExternalFullId(p.fullId)) return null;
+    if (p.current && (await p.current()) === p.fullId) return null;
+    const base = await assignmentToolScope(p.fullId, p.owner);
+    if (!base) return null;
+    const now = Date.now();
+    const unsupported = [false, true].some((stream) => lookup({ ...base, stream, choice: 'implicit-auto' }, now) === 'unsupported');
+    if (!unsupported) return null;
+    logger.warn(`도구 필수 슬롯 배정 거절: slot=${p.slot} model=${p.fullId} (같은 경로 미지원 관찰)`);
+    return `'${p.fullId}' 모델은 이 키·경로에서 자동 도구 선택을 받지 않아 도구가 필요한 '${p.slot}' 슬롯에 배정하지 않았습니다. 도구 호출을 지원하는 다른 모델(내부 기본 모델 등)을 선택하세요`;
 }
 
 /** fullId 배정 검증 단일 진입점 — 실패 사유 문자열 또는 null(통과) */

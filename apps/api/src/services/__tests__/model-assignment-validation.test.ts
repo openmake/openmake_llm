@@ -14,13 +14,20 @@ jest.mock('../../data/repositories/external-keys-repo', () => ({
     ExternalKeysRepository: jest.fn().mockImplementation(() => keysRepo),
 }));
 
+const serverKeysRepo = { get: jest.fn(), decryptKey: jest.fn() };
+jest.mock('../../data/repositories/server-external-keys-repo', () => ({
+    ServerExternalKeysRepository: jest.fn().mockImplementation(() => serverKeysRepo),
+}));
+
 const streamChat = jest.fn();
 jest.mock('../../providers/provider-router', () => ({
     createExternalProviderInstance: () => ({ streamChat }),
     buildOAuthSessionPersist: jest.fn(),
 }));
 
-import { validateModelAssignment } from '../model-assignment-validation';
+import { validateModelAssignment, toolContractReason, CUSTOM_AGENT_TOOL_SLOT } from '../model-assignment-validation';
+import { keyRefOf, observe, resetToolEvidenceForTest, CHAT_COMPLETIONS_PATH } from '../external-tool-evidence';
+import { EXTERNAL_PROVIDER_CATALOG } from '../../config/external-providers';
 
 describe('validateModelAssignment — 로컬 태그', () => {
     beforeEach(() => listModels.mockReset());
@@ -108,5 +115,82 @@ describe('validateModelAssignment — 실호출 확인', () => {
     it('응답하면 통과', async () => {
         streamChat.mockResolvedValue({ content: 'pong' });
         expect(await validateModelAssignment('3', 'nvidia:ok')).toBeNull();
+    });
+});
+
+describe('toolContractReason — 도구 필수 슬롯 배정 보호(외부 하네스 P1 R6)', () => {
+    const P = EXTERNAL_PROVIDER_CATALOG.find((p) => p.sdkType === 'openai-compatible')!;
+    const fullId = `${P.id}:synthetic-model`;
+    const USER_KEY = 'sk-synthetic-user';
+    const SERVER_KEY = 'sk-synthetic-server';
+    const ENV = ['EXTERNAL_TOOL_POLICY', 'EXTERNAL_TOOL_REQUIRED_SLOTS'] as const;
+    const saved: Record<string, string | undefined> = {};
+    const unsupportedFor = (owner: string, key: string) => {
+        observe({ owner, keyRef: keyRefOf({ key }), fullId, endpoint: P.defaultBaseUrl, pathVersion: CHAT_COMPLETIONS_PATH, via: 'direct', stream: false, choice: 'implicit-auto' }, 'unsupported', Date.now());
+    };
+
+    beforeEach(() => {
+        for (const k of ENV) saved[k] = process.env[k];
+        process.env.EXTERNAL_TOOL_POLICY = 'enforce';
+        process.env.EXTERNAL_TOOL_REQUIRED_SLOTS = `agent,${CUSTOM_AGENT_TOOL_SLOT}`;
+        resetToolEvidenceForTest();
+        keysRepo.getByUserAndProvider.mockReset().mockResolvedValue({ enabled: true, authMethod: 'api_key', baseUrl: null });
+        keysRepo.decryptKey.mockReset().mockResolvedValue(USER_KEY);
+        serverKeysRepo.get.mockReset().mockResolvedValue({ isActive: true, baseUrl: null });
+        serverKeysRepo.decryptKey.mockReset().mockResolvedValue(SERVER_KEY);
+    });
+    afterEach(() => { for (const k of ENV) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; } });
+
+    it('사용자: 같은 경로에서 미지원이 관찰된 외부 모델의 신규 배정만 사유·대안과 함께 거절', async () => {
+        unsupportedFor('user:3', USER_KEY);
+        const reason = await toolContractReason({ slot: 'agent', fullId, owner: { userId: '3' } });
+        expect(reason).toContain(fullId);
+        expect(reason).toContain('다른 모델');
+    });
+
+    it('기존 설정 재저장(현재 값과 같음)은 통과', async () => {
+        unsupportedFor('user:3', USER_KEY);
+        expect(await toolContractReason({ slot: 'agent', fullId, owner: { userId: '3' }, current: async () => fullId })).toBeNull();
+    });
+
+    it('Custom Agent 슬롯도 운영자가 적었을 때만 같은 규칙', async () => {
+        unsupportedFor('user:3', USER_KEY);
+        expect(await toolContractReason({ slot: CUSTOM_AGENT_TOOL_SLOT, fullId, owner: { userId: '3' }, current: async () => null })).not.toBeNull();
+        process.env.EXTERNAL_TOOL_REQUIRED_SLOTS = 'agent';
+        expect(await toolContractReason({ slot: CUSTOM_AGENT_TOOL_SLOT, fullId, owner: { userId: '3' } })).toBeNull();
+    });
+
+    it('Planner·Judge 등 목록에 없는 슬롯, 판정 미확정, 내부 모델은 저장 성공', async () => {
+        unsupportedFor('user:3', USER_KEY);
+        expect(await toolContractReason({ slot: 'planner', fullId, owner: { userId: '3' } })).toBeNull();
+        expect(await toolContractReason({ slot: 'judge', fullId, owner: { userId: '3' } })).toBeNull();
+        expect(await toolContractReason({ slot: 'agent', fullId: `${P.id}:other-model`, owner: { userId: '3' } })).toBeNull();
+        expect(await toolContractReason({ slot: 'agent', fullId: 'local-llm:qwen', owner: { userId: '3' } })).toBeNull();
+    });
+
+    it('다른 사용자·다른 키의 관찰은 빌려 쓰지 않는다', async () => {
+        unsupportedFor('user:4', USER_KEY);
+        expect(await toolContractReason({ slot: 'agent', fullId, owner: { userId: '3' } })).toBeNull();
+        unsupportedFor('user:3', 'sk-synthetic-old-key');
+        expect(await toolContractReason({ slot: 'agent', fullId, owner: { userId: '3' } })).toBeNull();
+    });
+
+    it('전역은 서버 공용 키 경로로만 본다 — 사용자 키 관찰과 섞이지 않는다', async () => {
+        unsupportedFor('user:3', USER_KEY);
+        expect(await toolContractReason({ slot: 'agent', fullId, owner: 'global' })).toBeNull();
+        unsupportedFor('global', SERVER_KEY);
+        expect(await toolContractReason({ slot: 'agent', fullId, owner: 'global' })).not.toBeNull();
+        expect(keysRepo.decryptKey).not.toHaveBeenCalled();
+    });
+
+    it('off·observe 에서는 아무것도 막지 않고 키·현재 값도 읽지 않는다', async () => {
+        unsupportedFor('user:3', USER_KEY);
+        const current = jest.fn(async () => null);
+        for (const mode of ['off', 'observe']) {
+            process.env.EXTERNAL_TOOL_POLICY = mode;
+            expect(await toolContractReason({ slot: 'agent', fullId, owner: { userId: '3' }, current })).toBeNull();
+        }
+        expect(current).not.toHaveBeenCalled();
+        expect(keysRepo.decryptKey).not.toHaveBeenCalled();
     });
 });

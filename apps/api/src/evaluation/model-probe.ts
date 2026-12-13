@@ -8,6 +8,7 @@
  * @module evaluation/model-probe
  */
 import { REASONING_EFFORT_LADDER, type ModelCapabilities, type ModelProfile, type ReasoningEffort } from '../config/model-profiles';
+import { classifyToolFailure, classifyToolSuccess, type ToolAttempt } from '../llm/external-tool-policy';
 
 export interface ProbeHttpResult {
     status: number;
@@ -41,6 +42,9 @@ export interface ProbeMediaInput {
 
 /** 도구 프로브의 함수 이름·비전 프로브의 정답 — 판정과 요청이 같은 값을 본다 */
 export const PROBE_TOOL_NAME = 'get_weather';
+const PROBE_TOOL = { type: 'function', function: { name: PROBE_TOOL_NAME, description: 'Get current weather for a city', parameters: { type: 'object', properties: { city: { type: 'string' } }, required: ['city'] } } } as const;
+/** 도구 프로브가 실제로 보낸 방식 — tool_choice:'auto' 를 명시한다(external-tool-policy 의 auto 판정에만 쓴다) */
+const PROBE_TOOL_ATTEMPT: ToolAttempt = { external: true, toolCount: 1, choice: 'auto', requirement: 'optional' };
 const PROBE_MAX_TOKENS = 256;
 
 function message(r: ProbeHttpResult): Record<string, unknown> | null {
@@ -59,6 +63,15 @@ function errorMessage(r: ProbeHttpResult): string {
     const e = r.body?.error;
     const msg = typeof e === 'string' ? e : (e as { message?: unknown } | undefined)?.message ?? r.body?.message;
     return typeof msg === 'string' ? msg.slice(0, 200) : '';
+}
+
+/** 비스트리밍 응답의 tool_call 한 건 → 판정용 {name, args}. 인자 문자열이 JSON 이 아니면 args 를 null 로 둔다(깨진 인자). */
+function probeCall(c: unknown): { name: string; args: unknown } {
+    const fn = (c as { function?: { name?: unknown; arguments?: unknown } } | null)?.function;
+    const raw = fn?.arguments;
+    let args: unknown = raw;
+    if (typeof raw === 'string') { try { args = JSON.parse(raw); } catch { args = null; } }
+    return { name: typeof fn?.name === 'string' ? fn.name : '', args };
 }
 
 function hasReasoning(r: ProbeHttpResult): boolean {
@@ -108,11 +121,15 @@ export function judgeProbe(o: ProbeObservations, visionAnswer: string, mediaAnsw
     else if (rejected(o.stream)) verdicts.streaming = false;
     else notes.push(`streaming 미확정 — status ${o.stream.status}, SSE ${o.stream.sseChunks ?? 0}줄`);
 
-    // toolCalling — 도구를 실제로 불렀을 때만 true. 200 인데 안 부른 것은 "못 한다" 의 증거가 아니다
+    // toolCalling — 기대한 이름과 유효한 인자로 실제로 불렀을 때만 true. 200 인데 안 부르거나 인자가 깨진 것은 미확정이다.
+    // false 는 공급자가 "자동 도구 선택 미지원" 을 밝힌 400 일 때만(external-tool-policy) — 그 밖의 4xx(스키마·잔액 등)는 미확정이다.
     const toolCalls = message(o.tools)?.tool_calls;
-    if (ok(o.tools) && Array.isArray(toolCalls) && toolCalls.some((c) => (c as { function?: { name?: string } })?.function?.name === PROBE_TOOL_NAME)) verdicts.toolCalling = true;
-    else if (rejected(o.tools)) { verdicts.toolCalling = false; notes.push('toolCalling=false — 도구 정의가 있는 요청을 4xx 로 거절'); }
-    else notes.push(`toolCalling 미확정 — status ${o.tools.status}, tool_calls 없음(모델이 본문으로 답했을 수 있다)`);
+    const observed = ok(o.tools) && Array.isArray(toolCalls) ? toolCalls.map(probeCall) : [];
+    if (classifyToolSuccess(observed, PROBE_TOOL_ATTEMPT, [PROBE_TOOL]) === 'supported') verdicts.toolCalling = true;
+    else if (classifyToolFailure({ status: o.tools.status, error: o.tools.body?.error ?? o.tools.body }, PROBE_TOOL_ATTEMPT) === 'unsupported') {
+        verdicts.toolCalling = false; notes.push('toolCalling=false — 공급자가 자동 도구 선택 미지원을 밝힌 400');
+    } else if (rejected(o.tools)) notes.push(`toolCalling 미확정 — 도구 요청 4xx 이지만 미지원 증거 아님${errorMessage(o.tools) ? ` (${errorMessage(o.tools)})` : ''}`);
+    else notes.push(`toolCalling 미확정 — status ${o.tools.status}, 유효한 tool_calls 없음(본문으로 답했거나 인자가 깨졌을 수 있다)`);
 
     // vision — 정답을 맞혔을 때만 true. 이미지를 조용히 버리고 200 을 주는 서버가 있다
     const visionText = String(message(o.vision)?.content ?? '');
@@ -195,7 +212,7 @@ export async function runProbe(
     const stream = await post({ ...base, stream: true, messages: user('Reply with the single word OK.') });
     const tools = await post({
         ...base, messages: user('What is the weather in Seoul right now? Use the tool.'), tool_choice: 'auto',
-        tools: [{ type: 'function', function: { name: PROBE_TOOL_NAME, description: 'Get current weather for a city', parameters: { type: 'object', properties: { city: { type: 'string' } }, required: ['city'] } } }],
+        tools: [PROBE_TOOL],
     });
     const vision = await post({
         ...base,

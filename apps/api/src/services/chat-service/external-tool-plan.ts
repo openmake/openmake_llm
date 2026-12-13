@@ -29,6 +29,7 @@ import { buildAskUserTool } from './ask-user';
 import { buildSpawnAgentsTool } from '../agent-spawn/spawn-agents';
 import { buildDelegateAgentTaskTool, contributedOrchestrationTools } from './orchestration-dispatch';
 import type { ToolDefinition } from '../../llm';
+import type { ToolRequirement } from '../../llm/external-tool-policy';
 import type { ChatMessageRequest } from '../chat-service-types';
 import { createLogger } from '../../utils/logger';
 
@@ -78,6 +79,19 @@ interface ExternalToolPlan {
     presetOnly: boolean;
     /** 먼저 부른 것이 낸 답변을 보고 이어 부를 호출 — 요청이 이것으로 끝나지 않으면 빈 배열(모델이 이어 간다) */
     presetsAfter: (answer: string | undefined) => PresetToolCalls;
+    /** 모델이 도구를 써야 하는가(외부 하네스 P1) — 서버가 먼저 실행하는 preset 은 모델의 몫이 아니다. 도구 목록 길이만으로 required 로 보지 않는다 */
+    requirement: ToolRequirement;
+}
+
+/**
+ * PURE: 이 턴에서 모델이 도구를 반드시 불러야 하는가. 첫 턴 강제 도구(통합·명시 검색·계획) 또는 활성 스킬이 required 로
+ * 바인딩한 도구가 노출돼 있으면 required, 설치만 요청해 서버가 끝내는 턴·도구 없음은 none, 그 밖에 도구가 있으면 optional.
+ */
+export function toolRequirementOf(p: { tools: ToolDefinition[]; forcedFirstTurnToolName?: string; presetOnly: boolean; presetCount: number; skillRequiredToolNames?: readonly string[] }): ToolRequirement {
+    if (p.tools.length === 0 || (p.presetOnly && p.presetCount > 0)) return 'none';
+    const names = new Set(p.tools.map((t) => t.function.name));
+    if (p.forcedFirstTurnToolName || (p.skillRequiredToolNames ?? []).some((n) => names.has(n))) return 'required';
+    return 'optional';
 }
 
 /**
@@ -203,5 +217,6 @@ export function buildExternalToolPlan(params: {
         presetToolCalls,
         presetOnly: install.only,
         presetsAfter: (answer) => installCalls(picksAfterReading(req.message, answer)),
+        requirement: toolRequirementOf({ tools, forcedFirstTurnToolName, presetOnly: install.only, presetCount: presetToolCalls.length, skillRequiredToolNames: params.skillRequiredToolNames }),
     };
 }
