@@ -73,6 +73,8 @@ interface ExternalToolPlan {
     tools: ToolDefinition[];
     /** 첫 턴 tool_choice 강제 대상 (통합 의도 > web_search 우선순위). */
     forcedFirstTurnToolName?: string;
+    /** 첫 턴 강제가 검색 의도(명시적 검색 요청·사실 꼬리 근거)에서 왔는가 — 서버 사전 검색이 대신할 수 있는 목적은 이것뿐이다 */
+    forcedWebSearch: boolean;
     /** 모델을 부르지 않고 먼저 실행할 호출. 없으면 빈 배열 */
     presetToolCalls: PresetToolCalls;
     /** 요청이 그 호출들뿐이다 — 낸 답변이 그대로 답이다. 아니면 모델이 결과를 받아 이어 간다 */
@@ -214,6 +216,7 @@ export function buildExternalToolPlan(params: {
     return {
         tools,
         ...(forcedFirstTurnToolName ? { forcedFirstTurnToolName } : {}),
+        forcedWebSearch: forcedWebSearchToolName !== undefined,
         presetToolCalls,
         presetOnly: install.only,
         presetsAfter: (answer) => installCalls(picksAfterReading(req.message, answer)),
