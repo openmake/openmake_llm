@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.181.1](https://github.com/openmake/openmake_llm/compare/v1.181.0...v1.181.1) (2026-12-13)
+
+
+### 🐛 버그 수정
+
+* **chat:** 서버 사전 검색이 결과를 실은 요청은 첫 턴 web_search 강제를 충족한 것으로 봄 ([ec2a8fe](https://github.com/openmake/openmake_llm/commit/ec2a8fe75a04931832cde1fc231eaeb6862e5efd))
+
 ## [1.181.0](https://github.com/openmake/openmake_llm/compare/v1.180.0...v1.181.0) (2026-12-13)
 
 
