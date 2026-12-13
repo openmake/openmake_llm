@@ -87,7 +87,7 @@ export async function streamFromExternalProvider(
         const toolRoute = toolRouteOf(err);
         const routeHistory = (outcome: string, served?: string) => toolRoute && historyEvent('tool_route', { requestId: req.clientRequestId, route: {
             path: 'chat', requested: resolved.fullId, ...(served ? { served } : {}), reason: toolRoute.reason,
-            ...(ctx.toolRoute ? { requirement: ctx.toolRoute().requirement } : {}), switches: served ? 1 : 0, outcome, latencyMs: Date.now() - startedAt,
+            ...(ctx.toolRoute ? { requirement: ctx.toolRoute().requirement, via: ctx.toolRoute().via } : {}), switches: served ? 1 : 0, outcome, latencyMs: Date.now() - startedAt,
         } });
         if (!(await shouldFallbackToLocal(err, req)) || !deps.providerRouter) { routeHistory('blocked'); throw err; }
 

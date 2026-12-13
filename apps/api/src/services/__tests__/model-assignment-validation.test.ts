@@ -4,6 +4,8 @@
  * 전부 실으면 400 본문이 수십 KB 가 되던 결함(2026-09-16) 회귀 방지.
  */
 const listModels = jest.fn();
+const mockRoutes = { llmGatewayProviders: [] as string[], llmRoleGatewayProviders: [] as string[], llmBaseUrl: 'http://localhost:13401' };
+jest.mock('../../config', () => ({ ...jest.requireActual('../../config'), getConfig: () => mockRoutes }));
 
 jest.mock('../../llm', () => ({
     createClient: () => ({ listModels }),
@@ -140,6 +142,20 @@ describe('toolContractReason — 도구 필수 슬롯 배정 보호(외부 하�
         serverKeysRepo.decryptKey.mockReset().mockResolvedValue(SERVER_KEY);
     });
     afterEach(() => { for (const k of ENV) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; } });
+
+    it('역할 편입 시 직결 판정은 무시하고 게이트웨이에서 확인한 같은 소유자의 판정만 적용한다', async () => {
+        mockRoutes.llmGatewayProviders = mockRoutes.llmRoleGatewayProviders = [P.id];
+        try {
+            const input = { slot: 'agent', fullId, owner: { userId: '3' } };
+            unsupportedFor('user:3', USER_KEY);
+            expect(await toolContractReason(input)).toBeNull();
+            observe({ owner: 'user:3', keyRef: keyRefOf({ key: USER_KEY }), fullId,
+                endpoint: mockRoutes.llmBaseUrl + '#' + P.id, pathVersion: CHAT_COMPLETIONS_PATH,
+                via: 'gateway', stream: false, choice: 'implicit-auto' }, 'unsupported', Date.now());
+            expect(await toolContractReason(input)).toContain(fullId);
+            expect(await toolContractReason({ ...input, owner: 'global' })).toBeNull();
+        } finally { mockRoutes.llmGatewayProviders = mockRoutes.llmRoleGatewayProviders = []; }
+    });
 
     it('사용자: 같은 경로에서 미지원이 관찰된 외부 모델의 신규 배정만 사유·대안과 함께 거절', async () => {
         unsupportedFor('user:3', USER_KEY);

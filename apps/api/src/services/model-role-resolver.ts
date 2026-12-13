@@ -8,7 +8,7 @@
  *
  *   ① 사용자별 매핑 (model_assignments scope=userId, userId 필요)
  *      — 외부 provider fullId 허용. 그 사용자의 BYOK 키(user_external_api_keys)로
- *        OpenAI 호환 endpoint 에 직결한 LLMClient 를 생성.
+ *        OpenAI 호환 경로를 선택해 LLMClient 를 생성.
  *   ② 전역 DB 매핑 (model_assignments scope=__global__ — Admin UI, 60s 캐시. 외부 fullId 는
  *      서버 공용 키(server_external_api_keys) 필요)
  *   ③ 전역 env (OMK_<ROLE>_MODEL — 외부 fullId 는 서버 공용 키 필요)
@@ -56,7 +56,8 @@ import { getPool } from '../data/models/unified-database';
 import { checkServerKeyBudget, recordServerKeyUsage } from './server-key-quota';
 import { createLogger } from '../utils/logger';
 import { recordLlmCost } from './cost/cost-ledger-service';
-import { CHAT_COMPLETIONS_PATH, keyRefOf, type ToolScopeBase } from './external-tool-evidence';
+import { roleTransport } from './role-transport';
+import type { ToolScopeBase } from './external-tool-evidence';
 
 const logger = createLogger('ModelRoleResolver');
 
@@ -215,9 +216,10 @@ async function tryBuildExternalResolution(
     }
 
     const baseUrl = keyRow.baseUrl || entry.defaultBaseUrl;
+    const { gateway, toolScope } = roleTransport(`user:${userId}`, fullId, baseUrl, plaintextKey);
     return {
         client: createClient({
-            baseUrl, apiKey: plaintextKey, model: modelId, userId, providerId,
+            baseUrl, apiKey: plaintextKey, model: modelId, userId, providerId, gateway,
             ...externalClientTiming(getConfig().llmTimeout),
             // 외부 BYOK 는 로컬 vLLM 용량을 쓰지 않으므로 토큰 쿼터 면제 (정책: LLMConfig.quotaExempt)
             quotaExempt: true,
@@ -235,7 +237,7 @@ async function tryBuildExternalResolution(
         providerId,
         modelId,
         source: 'user',
-        toolScope: { owner: `user:${userId}`, keyRef: keyRefOf({ key: plaintextKey }), fullId, endpoint: baseUrl, pathVersion: CHAT_COMPLETIONS_PATH, via: 'direct' },
+        toolScope,
     };
 }
 
@@ -273,9 +275,10 @@ async function tryBuildServerKeyResolution(
     if (!plaintextKey) return `서버 키 복호화 실패 ('${providerId}')`;
 
     const baseUrl = row.baseUrl || entry.defaultBaseUrl;
+    const { gateway, toolScope } = roleTransport('global', fullId, baseUrl, plaintextKey);
     return {
         client: createClient({
-            baseUrl, apiKey: plaintextKey, model: modelId, userId, providerId,
+            baseUrl, apiKey: plaintextKey, model: modelId, userId, providerId, gateway,
             ...externalClientTiming(getConfig().llmTimeout),
             // 외부 provider — 로컬 쿼터 면제 (서버 키 자체 상한은 recordServerKeyUsage 가 별도 관리)
             quotaExempt: true,
@@ -295,7 +298,7 @@ async function tryBuildServerKeyResolution(
         modelId,
         source: 'global',
         // 전역은 서버 공용 키로만 판정한다 — 사용자 키의 관찰과 섞이지 않는다
-        toolScope: { owner: 'global', keyRef: keyRefOf({ key: plaintextKey }), fullId, endpoint: baseUrl, pathVersion: CHAT_COMPLETIONS_PATH, via: 'direct' },
+        toolScope,
     };
 }
 

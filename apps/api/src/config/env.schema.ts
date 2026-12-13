@@ -197,6 +197,7 @@ export const envSchema = z
          * OAuth provider(chatgpt)는 목록과 무관하게 direct 유지.
          */
         LLM_GATEWAY_PROVIDERS: z.string().optional(),
+        LLM_ROLE_GATEWAY_PROVIDERS: z.string().optional(),
         /**
          * Qwen3 등 reasoning 모델의 `extra_body.chat_template_kwargs.enable_thinking` 토글.
          *

@@ -111,6 +111,7 @@ export async function initAgentRoleState(
  */
 export function switchToInternal(state: AgentRoleState, p: { taskId: string; userId: string; status: string; route?: { reason: string; requirement: string } }): void {
     const from = state.externalFullId;
+    const via = state.toolScope?.via;
     const to = getModelForRole('agent');
     state.fallbackDone = true;
     state.external = false;
@@ -119,7 +120,7 @@ export function switchToInternal(state: AgentRoleState, p: { taskId: string; use
     state.client = createClient({ model: to, userId: p.userId });
     historyEvent('model_fallback', { taskId: p.taskId, status: p.status });
     if (p.route) {
-        historyEvent('tool_route', { taskId: p.taskId, route: { path: 'agent', requested: from ?? 'external', served: `local-llm:${to}`, reason: p.route.reason, requirement: p.route.requirement, switches: 1, outcome: 'switched' } });
+        historyEvent('tool_route', { taskId: p.taskId, route: { path: 'agent', via, requested: from ?? 'external', served: `local-llm:${to}`, reason: p.route.reason, requirement: p.route.requirement, switches: 1, outcome: 'switched' } });
     }
 }
 

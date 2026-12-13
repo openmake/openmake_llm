@@ -7,7 +7,7 @@ type Stage = 'chat_start' | 'chat_done' | 'chat_error' | 'chat_cancelled' | 'cha
     | 'model_fallback' | 'model_retry' | 'tool_route';
 /** 외부 도구 판정·전환 기록(하네스 P1) — 모델 ID·사유 코드·횟수·결과만. 본문·도구 인자·비밀·사용자 ID 원문은 싣지 않는다 */
 export type ToolRouteHistory = {
-    path: 'chat' | 'agent'; requested: string; served?: string; reason: string;
+    path: 'chat' | 'agent'; via?: 'gateway' | 'direct'; requested: string; served?: string; reason: string;
     requirement?: string; switches: number; outcome: string; latencyMs?: number;
 };
 type Link = { requestId?: string | null; taskId?: string; status?: string; route?: ToolRouteHistory };

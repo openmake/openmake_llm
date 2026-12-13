@@ -107,7 +107,7 @@ describe('enforce — 자동 도구 선택 거절', () => {
         expect((localChat.mock.calls[0][3] as { tools: ToolDefinition[] }).tools).toEqual([tool]);
         expect(state).toMatchObject({ external: false, fallbackDone: true, toolScope: undefined, externalFullId: undefined });
         const rec = logs.map((l) => { try { return JSON.parse(l) as Record<string, unknown>; } catch { return null; } }).find((r) => r?.stage === 'tool_route');
-        expect(rec).toMatchObject({ taskId: 't1', route: { path: 'agent', requested: 'ext-a:big', served: 'local-llm:local-agent-model', reason: 'tool_unsupported', requirement: 'required', switches: 1 } });
+        expect(rec).toMatchObject({ taskId: 't1', route: { path: 'agent', via: 'direct', requested: 'ext-a:big', served: 'local-llm:local-agent-model', reason: 'tool_unsupported', requirement: 'required', switches: 1 } });
         expect(JSON.stringify(rec)).not.toContain('key-u1');
     });
 

@@ -94,5 +94,5 @@ export interface StreamFromExternalContext {
     /** 모델 폴백의 도구 실행 기록(하네스 C2) — 폴백 시도가 앞 시도에서 실행한 부작용 호출을 다시 실행하지 않는다(fallback-tool-ledger). */
     toolLedger?: import('./fallback-tool-ledger').FallbackToolLedger;
     /** 외부 도구 판정 요약(하네스 P1) — 마지막 외부 시도의 필수 여부·판정·경로. 관측 기록이 읽는다(본문·인자·비밀 없음) */
-    toolRoute?: () => { requirement: string; evidence: string; route: string; textOnly: boolean };
+    toolRoute?: () => { via?: 'gateway' | 'direct'; requirement: string; evidence: string; route: string; textOnly: boolean };
 }

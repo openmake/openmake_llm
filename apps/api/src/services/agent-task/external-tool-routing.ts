@@ -62,7 +62,7 @@ export function createAgentToolRoute(state: AgentToolRouteState, p: { tools: Too
     const startedAt = Date.now();
     /** 전환하지 않고 끝난 결과의 이력 — 전환은 role-client#switchToInternal 이 남긴다 */
     const record = (outcome: 'text-only' | 'observed' | 'blocked', reason: ToolRouteReason) => historyEvent('tool_route', { taskId: p.taskId, route: {
-        path: 'agent', requested: state.externalFullId ?? 'external', reason, requirement, switches: 0, outcome, latencyMs: Date.now() - startedAt,
+        path: 'agent', via: state.toolScope?.via, requested: state.externalFullId ?? 'external', reason, requirement, switches: 0, outcome, latencyMs: Date.now() - startedAt,
     } });
     const sentTools = () => (textOnly ? [] : p.tools);
     /** 지금 상태가 판정 대상인가 — 호출 중에 내부로 바뀌면(전환·기존 4xx 강등) 그 뒤로는 대상이 아니다 */
