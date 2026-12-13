@@ -17,7 +17,7 @@ import { CostRateRepository } from '../../data/repositories/cost-rate-repository
 import { CostLedgerRepository, type CostLedgerInsert } from '../../data/repositories/cost-ledger-repository';
 import { COST_RATE_WILDCARD, isCostKind, type CostKind, type CostOwner, type CostUnit } from '../../config/cost-kinds';
 import { LOCAL_LLM_COST, STORAGE_GENERATED_COST } from '../../config/cost-defaults';
-import { getModelPricing } from '../../config/external-pricing';
+import { externalRateSource, getModelPricing } from '../../config/external-pricing';
 import { getRequestId } from '../../utils/request-context';
 import { getCostSessionId } from '../../utils/cost-attribution-context';
 import { getKeyValueStore } from '../../storage';
@@ -76,12 +76,16 @@ export function fallbackRate(kind: CostKind, rateKey: string, unit: CostUnit): n
 }
 
 /** PURE: 표 → 단가 (정확 일치 → 와일드카드 → 폴백). */
-export function resolveRateFromTable(table: RateTable, kind: CostKind, rateKey: string, unit: CostUnit): number {
+function rateWithSource(table: RateTable, kind: CostKind, rateKey: string, unit: CostUnit) {
     const exact = table.get(`${kind}|${rateKey}|${unit}`);
-    if (exact !== undefined) return exact;
+    if (exact !== undefined) return { rate: exact, source: 'db_exact' };
     const wild = table.get(`${kind}|${COST_RATE_WILDCARD}|${unit}`);
-    if (wild !== undefined) return wild;
-    return fallbackRate(kind, rateKey, unit);
+    if (wild !== undefined) return { rate: wild, source: 'db_wildcard' };
+    return { rate: fallbackRate(kind, rateKey, unit), source: kind === 'llm.external' ? externalRateSource(rateKey) : 'fallback' };
+}
+
+export function resolveRateFromTable(table: RateTable, kind: CostKind, rateKey: string, unit: CostUnit): number {
+    return rateWithSource(table, kind, rateKey, unit).rate;
 }
 
 export async function resolveRate(kind: CostKind, rateKey: string, unit: CostUnit, now: number = Date.now()): Promise<number> {
@@ -111,9 +115,9 @@ export function recordCost(entry: CostEntry): void {
 export async function recordCostAsync(entry: CostEntry, now: number = Date.now()): Promise<void> {
     if (!isCostKind(entry.kind) || !(entry.quantity > 0)) return;
     const userId = entry.userId && entry.userId !== 'guest' ? String(entry.userId) : null;
-    const rate = entry.directCostUsdMicros !== undefined
-        ? entry.directCostUsdMicros / entry.quantity
-        : await resolveRate(entry.kind, entry.rateKey, entry.unit, now);
+    const { rate, source } = entry.directCostUsdMicros !== undefined
+        ? { rate: entry.directCostUsdMicros / entry.quantity, source: 'direct' }
+        : rateWithSource(await loadRates(now), entry.kind, entry.rateKey, entry.unit);
     const cost = entry.directCostUsdMicros !== undefined ? Math.round(entry.directCostUsdMicros) : Math.round(rate * entry.quantity);
     // 조직 귀속: 쿼터와 같은 청구 대상 조직(활성 조직, 없으면 가입이 가장 이른 예산 조직)
     const orgId = userId ? (await chargeOrgFor(userId, now))?.orgId ?? null : null;
@@ -122,7 +126,8 @@ export async function recordCostAsync(entry: CostEntry, now: number = Date.now()
         usdMicrosPerUnit: rate, costUsdMicros: cost, costOwner: entry.costOwner,
         agentId: entry.ctx?.agentId ?? null, sessionId: entry.ctx?.sessionId ?? getCostSessionId() ?? null,
         requestId: entry.ctx?.requestId ?? getRequestId() ?? null, feature: entry.ctx?.feature ?? null,
-        meta: entry.meta, idempotencyKey: entry.idempotencyKey ?? null, occurredAt: entry.occurredAt,
+        meta: entry.kind === 'llm.external' ? { ...entry.meta, rateSource: source } : entry.meta,
+        idempotencyKey: entry.idempotencyKey ?? null, occurredAt: entry.occurredAt,
     };
     const inserted = await new CostLedgerRepository(getPool()).insert(row);
     // 월 비용 버킷(136) — 사용자·조직 비용 예산 검사 재료. cost_owner 가 byok(사용자 본인 과금)여도 예산 관점에선 지출이다.
