@@ -21,8 +21,16 @@ export interface ConversationRow {
   createdAt?: string;
 }
 
-/** 서버가 목록에 함께 주는 폴더(157)와, 본문 검색(`q`)일 때 맞은 자리 앞뒤 글(snippet) */
-export type ConversationListRow = ConversationRow & { folderId?: string | null; snippet?: string };
+/**
+ * 서버가 목록에 함께 주는 폴더(157) · 고정 시각(227)과, 본문 검색(`q`)일 때 맞은 자리 앞뒤 글(snippet).
+ * pinnedAt — 있으면 고정한 대화(값은 고정한 시각, 고정 묶음 안의 순서). 종전 서버는 싣지 않는다(고정 없음으로 본다).
+ */
+export type ConversationListRow = ConversationRow & { folderId?: string | null; pinnedAt?: string | null; snippet?: string };
+
+/** 고정한 대화 — 고정 시각이 늦은 것부터(시안 v2 "고정됨" 묶음) */
+export function pinnedConversations<T extends { pinnedAt?: string | null }>(rows: readonly T[]): T[] {
+  return rows.filter((r) => !!r.pinnedAt).sort((a, b) => (b.pinnedAt ?? "").localeCompare(a.pinnedAt ?? ""));
+}
 
 /**
  * "최근 대화" 목록을 받는다 — 사이드바와 명령 팔레트가 같은 키(conversationsQueryKey)로 함께 쓴다.

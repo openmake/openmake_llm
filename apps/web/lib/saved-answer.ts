@@ -4,7 +4,38 @@
  */
 import type { SearchSourceRef } from "@openmake/shared-types";
 
-export interface WireMessage { id?: string | number; role: string; content: string; images?: string[]; thinking?: string; reasoningSummary?: string; sources?: SearchSourceRef[]; model?: string; responseTimeMs?: number }
+export interface WireMessage {
+  id?: string | number;
+  role: string;
+  content: string;
+  images?: string[];
+  thinking?: string;
+  reasoningSummary?: string;
+  sources?: SearchSourceRef[];
+  model?: string;
+  responseTimeMs?: number;
+  /** 답의 스트림 messageId — 피드백 키(키 없이 저장된 답에는 없다) */
+  clientMessageId?: string;
+  /** 내가 이 답에 남긴 마지막 👍/👎(D10) */
+  feedback?: "thumbs_up" | "thumbs_down";
+  /** 이 답의 웹 검색 횟수(D12) — 검색이 없었거나 옛 답에는 없다 */
+  searchCount?: number;
+}
+
+/** 저장된 답의 검색 횟수(D12) — 양의 정수일 때만 싣는다. 없으면 알약이 종전대로 센다(가짜 값 금지) */
+export function savedSearchCount(m: Pick<WireMessage, "role" | "searchCount">): { searchCount?: number } {
+  const n = m.searchCount;
+  return m.role === "assistant" && typeof n === "number" && Number.isInteger(n) && n > 0 ? { searchCount: n } : {};
+}
+
+/**
+ * 저장된 답의 피드백 자리(D10) — 화면 메시지의 id(라이브 답의 done messageId 와 같은 값)와 내가 남긴 👍/👎.
+ * 키가 없는 답(REST · 분기로 복사한 답 등)은 싣지 않는다 — 피드백 단추도 없다(종전과 같다).
+ */
+export function savedFeedback(m: Pick<WireMessage, "role" | "clientMessageId" | "feedback">): { id?: string; feedback?: "thumbs_up" | "thumbs_down" } {
+  if (m.role !== "assistant" || !m.clientMessageId) return {};
+  return { id: m.clientMessageId, ...(m.feedback === "thumbs_up" || m.feedback === "thumbs_down" ? { feedback: m.feedback } : {}) };
+}
 
 /**
  * 저장된 답변 소요 시간 → 화면 메시지의 elapsedMs(동작 줄 "모델 · 9.2초"·요약 알약의 초).
@@ -27,6 +58,9 @@ interface LocalMessage {
   servedModel?: string;
   agentTask?: unknown;
   elapsedMs?: number;
+  id?: string;
+  feedback?: "thumbs_up" | "thumbs_down";
+  searchCount?: number;
 }
 
 /**
@@ -52,6 +86,8 @@ export function mergeSavedAnswer<T extends LocalMessage>(local: readonly T[], sa
     ...(answer.sources?.length ? { sources: answer.sources } : {}),
     ...(answer.model ? { servedModel: answer.model } : {}),
     ...savedElapsed(answer),
+    ...savedFeedback(answer),
+    ...savedSearchCount(answer),
     ...(dbId !== undefined ? { dbId } : {}),
   };
   const next = [...local];

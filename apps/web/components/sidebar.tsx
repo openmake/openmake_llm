@@ -22,6 +22,7 @@ import {
   conversationDateGroup,
   conversationsQueryKey,
   fetchRecentConversations,
+  pinnedConversations,
 } from "@/lib/conversations-query";
 import { shortcutAria, shortcutKeys, shortcutLabel, useHydrated, useIsMac, type ShortcutId } from "@/lib/keyboard-shortcuts";
 import { notify } from "@/lib/toast";
@@ -142,12 +143,12 @@ export function Sidebar({
   };
 
   // 대화 행 동작(삭제 · 이름 바꾸기 · 폴더로 옮기기) — 채팅 머리줄 · 대화 기록과 같은 것(sidebar/conversation-actions)
-  const { deleteSession, renameSession, moveSession } = useConversationActions();
+  const { deleteSession, renameSession, moveSession, pinSession } = useConversationActions();
   /** 행 메뉴 "공유"로 연 대화 — 머리줄 "공유"와 같은 창 */
   const [sharingId, setSharingId] = useState<string | null>(null);
 
-  const createFolder = async (name: string) => {
-    await ApiClient.post("/api/chat/folders", { name });
+  const createFolder = async (name: string, color: string | null) => {
+    await ApiClient.post("/api/chat/folders", { name, ...(color ? { color } : {}) });
     await queryClient.invalidateQueries({ queryKey: ["chat-folders"] });
   };
 
@@ -185,14 +186,17 @@ export function Sidebar({
 
   // OpenWork형 시간대 그룹핑 — 최신순 20개를 today/yesterday/previous7Days/older 로 묶는다.
   // (검색은 명령 팔레트가 맡는다 — 사이드바 검색 행이 팔레트를 연다)
+  // 고정한 대화(227)는 "고정됨" 묶음에만 두고 날짜 묶음에서는 뺀다 — 날짜 묶음은 고정하지 않은 최신 20개.
+  const pinnedRows = pinnedConversations(sessions);
+  const unpinned = sessions.filter((s) => !s.pinnedAt);
   const groupedSessions = CONVERSATION_DATE_GROUP_ORDER.map((key) => ({
     key,
-    rows: sessions
+    rows: unpinned
       .slice(0, SIDEBAR_RECENT_LIMIT)
       .filter((s) => conversationDateGroup(s.updatedAt ?? s.createdAt) === key),
   })).filter((g) => g.rows.length > 0);
 
-  const renderRow = (s: SidebarConversation, index = 0) => {
+  const renderRow = (s: SidebarConversation, index = 0, { showPin = false }: { showPin?: boolean } = {}) => {
     const sid = conversationId(s);
     const title = s.title ?? s.name ?? t("untitledChat");
     if (!sid) {
@@ -220,6 +224,9 @@ export function Sidebar({
             folderName: userFolders?.find((f) => f.id === folderId)?.name,
           })
         }
+        // 고정은 서버가 로그인한 본인 대화만 받는다 — 게스트는 항목을 뺀다
+        onTogglePin={user ? () => void pinSession(sid, !s.pinnedAt) : undefined}
+        showPin={showPin}
         onShare={() => setSharingId(sid)}
         onDelete={() => void deleteSession(sid, title)}
       />
@@ -260,9 +267,16 @@ export function Sidebar({
       ))}
     </>
   );
-  // ④ 날짜별 최근 대화 + 히스토리 진입점(최근 대화 유무와 무관하게 상시 노출 — 없으면 이 링크가 /history 유일 경로)
+  // ④ 고정됨(227) + 날짜별 최근 대화 + 히스토리 진입점(최근 대화 유무와 무관하게 상시 노출 — 없으면 이 링크가 /history 유일 경로).
+  // 고정됨은 시안 v2 처럼 폴더 다음 · 날짜 묶음 앞 — 드로어(최근 대화가 폴더보다 먼저)에서도 최근 대화의 맨 위다.
   const recentSessions = (
     <>
+      {pinnedRows.length > 0 && (
+        <section className="mt-3.5" data-pinned-sessions="">
+          <h2 className={groupHeaderClass(size)}>{t("groups.pinned")}</h2>
+          <ul className="space-y-px">{pinnedRows.map((s, i) => renderRow(s, i, { showPin: true }))}</ul>
+        </section>
+      )}
       {groupedSessions.length > 0 && (
         <div className="mt-3.5" data-recent-sessions="">
           {groupedSessions.map((group, gi) => (

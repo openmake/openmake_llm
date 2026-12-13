@@ -96,6 +96,7 @@ public struct WsServerEvent: Codable {
     public let thinking: String?
     public let t: Double?
     public let sources: [SearchSourceRef]?
+    public let count: Double?
     /// 에러 분류(quota_exceeded / api_keys_exhausted / provider code 등)
     public let errorType: String?
     public let keysInCooldown: Double?
@@ -168,6 +169,7 @@ public struct WsServerEvent: Codable {
         case thinking = "thinking"
         case t = "t"
         case sources = "sources"
+        case count = "count"
         case errorType = "errorType"
         case keysInCooldown = "keysInCooldown"
         case resetTime = "resetTime"
@@ -200,7 +202,7 @@ public struct WsServerEvent: Codable {
         case waitReason = "waitReason"
     }
 
-    public init(token: String?, type: WsServerEventType, messageID: String?, summary: SummaryUnion?, issues: String?, sessionID: String?, model: String?, buildID: String?, message: String?, captureID: String?, expiresAt: ExpiresAt?, ttlHours: Double?, payload: Payload?, cleanedContent: String?, deduplicated: Bool?, metrics: Metrics?, taskSuggestion: TaskSuggestion?, streamID: String?, content: String?, finished: Bool?, gap: Bool?, lastSeq: Double?, servedModel: String?, thinking: String?, t: Double?, sources: [SearchSourceRef]?, errorType: String?, keysInCooldown: Double?, resetTime: String?, retryAfter: Double?, totalKeys: Double?, capabilities: WsServerCapabilities?, data: JSONAny?, agent: Agent?, skillNames: [String]?, skillNamesEn: [String: String]?, toolName: String?, approvalID: String?, args: [String: JSONAny]?, riskClass: ToolRiskClass?, decision: Decision?, reason: ApprovalRejectReason?, resources: [MCPToolResource]?, modeID: String?, progress: Progress?, artifact: ArtifactMeta?, delta: String?, id: String?, currentTurn: Double?, isolation: AgentTaskIsolation?, seq: Double?, status: String?, step: Step?, taskID: String?, ts: Double?, waitReason: String?) {
+    public init(token: String?, type: WsServerEventType, messageID: String?, summary: SummaryUnion?, issues: String?, sessionID: String?, model: String?, buildID: String?, message: String?, captureID: String?, expiresAt: ExpiresAt?, ttlHours: Double?, payload: Payload?, cleanedContent: String?, deduplicated: Bool?, metrics: Metrics?, taskSuggestion: TaskSuggestion?, streamID: String?, content: String?, finished: Bool?, gap: Bool?, lastSeq: Double?, servedModel: String?, thinking: String?, t: Double?, sources: [SearchSourceRef]?, count: Double?, errorType: String?, keysInCooldown: Double?, resetTime: String?, retryAfter: Double?, totalKeys: Double?, capabilities: WsServerCapabilities?, data: JSONAny?, agent: Agent?, skillNames: [String]?, skillNamesEn: [String: String]?, toolName: String?, approvalID: String?, args: [String: JSONAny]?, riskClass: ToolRiskClass?, decision: Decision?, reason: ApprovalRejectReason?, resources: [MCPToolResource]?, modeID: String?, progress: Progress?, artifact: ArtifactMeta?, delta: String?, id: String?, currentTurn: Double?, isolation: AgentTaskIsolation?, seq: Double?, status: String?, step: Step?, taskID: String?, ts: Double?, waitReason: String?) {
         self.token = token
         self.type = type
         self.messageID = messageID
@@ -227,6 +229,7 @@ public struct WsServerEvent: Codable {
         self.thinking = thinking
         self.t = t
         self.sources = sources
+        self.count = count
         self.errorType = errorType
         self.keysInCooldown = keysInCooldown
         self.resetTime = resetTime
@@ -305,6 +308,7 @@ public extension WsServerEvent {
         thinking: String?? = nil,
         t: Double?? = nil,
         sources: [SearchSourceRef]?? = nil,
+        count: Double?? = nil,
         errorType: String?? = nil,
         keysInCooldown: Double?? = nil,
         resetTime: String?? = nil,
@@ -363,6 +367,7 @@ public extension WsServerEvent {
             thinking: thinking ?? self.thinking,
             t: t ?? self.t,
             sources: sources ?? self.sources,
+            count: count ?? self.count,
             errorType: errorType ?? self.errorType,
             keysInCooldown: keysInCooldown ?? self.keysInCooldown,
             resetTime: resetTime ?? self.resetTime,
@@ -1264,6 +1269,7 @@ public enum WsServerEventType: String, Codable {
     case mcpToolStart = "mcp_tool_start"
     case pong = "pong"
     case resumeNone = "resume_none"
+    case searchCount = "search_count"
     case searchSources = "search_sources"
     case servedModel = "served_model"
     case sessionCreated = "session_created"

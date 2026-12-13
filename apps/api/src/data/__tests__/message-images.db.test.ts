@@ -108,12 +108,12 @@ describeOrSkip('메시지 첨부 이미지 저장(225) — 일회용 스키마 +
         await admin.query(`CREATE TABLE ${SCHEMA}.conversation_sessions (
             id TEXT PRIMARY KEY, user_id TEXT REFERENCES ${SCHEMA}.users(id) ON DELETE CASCADE, anon_session_id TEXT, title TEXT,
             created_at TIMESTAMPTZ DEFAULT NOW(), updated_at TIMESTAMPTZ DEFAULT NOW(), metadata JSONB, version INTEGER NOT NULL DEFAULT 1,
-            folder_id TEXT, tags TEXT[] NOT NULL DEFAULT '{}')`); // 157 — 내보내기가 폴더·태그를 함께 읽는다
+            folder_id TEXT, tags TEXT[] NOT NULL DEFAULT '{}', pinned_at TIMESTAMPTZ)`); // 157 — 내보내기가 폴더·태그를 함께 읽는다 · 227 — 세션 상한 축출이 고정을 본다
         await admin.query(`CREATE TABLE ${SCHEMA}.conversation_messages (
             id SERIAL PRIMARY KEY, session_id TEXT NOT NULL REFERENCES ${SCHEMA}.conversation_sessions(id) ON DELETE CASCADE,
             role TEXT NOT NULL CHECK (role IN ('user', 'assistant', 'system')), content TEXT NOT NULL, model TEXT, agent_id TEXT,
             thinking TEXT, reasoning_summary TEXT, tokens INTEGER, response_time_ms INTEGER, created_at TIMESTAMPTZ DEFAULT NOW(),
-            client_message_id TEXT, sources JSONB)`);
+            client_message_id TEXT, sources JSONB, search_count INTEGER)`); // 228 — 답 저장이 검색 횟수를 함께 넣는다
         await admin.query(`CREATE UNIQUE INDEX ON ${SCHEMA}.conversation_messages (session_id, client_message_id, role) WHERE client_message_id IS NOT NULL`);
 
         pool = new Pool({ connectionString: CONN, max: 4, options: `-c search_path=${SCHEMA},public` });

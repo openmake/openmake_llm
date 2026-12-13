@@ -61,6 +61,8 @@ export interface ConversationSession {
   folderId?: string | null;
   /** 태그(157) */
   tags?: string[];
+  /** 고정 시각(227, ISO) — null 이면 고정 안 함 */
+  pinnedAt?: string | null;
 }
 
 /** 대화 폴더(157) — 사용자 소유 */
@@ -69,6 +71,11 @@ export interface ConversationFolder {
   name: string;
   position: number;
   sessionCount: number;
+  /**
+   * 폴더 색 이름(227) — `@openmake/config` CONVERSATION_FOLDER_COLORS 중 하나, null 이면 색 없음.
+   * 옛 서버 응답에는 필드가 없다. 웹은 이름을 디자인 토큰으로 그린다(16진수가 아니다).
+   */
+  color?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -101,6 +108,12 @@ export interface ChatMessage {
   sources?: SearchSourceRef[];
   /** assistant 답변의 생성 소요 시간(ms, 저장값) — 이력 조회에만 있다. 히스토리 payload(클라→서버)에는 싣지 않는다 */
   responseTimeMs?: number;
+  /** assistant 답의 스트림 messageId(WS done 과 같은 값) — 피드백 키. 이력 조회에만, 키 없이 저장된 답에는 없다 */
+  clientMessageId?: string;
+  /** 요청한 로그인 사용자가 이 답에 남긴 마지막 👍/👎(D10) — 이력 조회에만 */
+  feedback?: "thumbs_up" | "thumbs_down";
+  /** 이 답의 웹 검색 횟수(D12) — 생성 중 search_count 와 같은 값. 이력 조회에만, 검색이 없었거나 옛 답에는 없다 */
+  searchCount?: number;
 }
 
 /* ── WebSocket 채팅 프로토콜 (sockets/ws-chat-handler 와 페어) ───────── */
@@ -335,6 +348,8 @@ export type WsServerEvent =
    * 같은 턴에 여러 번 오면 마지막 목록이 본문 [N] 의 번호 체계다(서버도 마지막 목록을 저장한다).
    */
   | { type: "search_sources"; messageId?: string; sources: SearchSourceRef[] }
+  /** 이 턴의 웹 검색 횟수(D12) — 검색할 때마다 지금까지의 합계. 규칙은 @openmake/config search-count, 저장값(ChatMessage.searchCount)과 같다 */
+  | { type: "search_count"; messageId?: string; count: number }
   | {
       type: "error";
       message: string;

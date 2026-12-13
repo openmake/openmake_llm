@@ -17,6 +17,7 @@ import { optionalAuth, requireAuth, requireAdmin } from '../auth';
 import { asyncHandler } from '../utils/error-handler';
 import { success, badRequest } from '../utils/api-response';
 import { FeedbackRepository } from '../data/repositories/feedback-repository';
+import { feedbackUserIdOf } from '../data/message-feedback-history';
 import { ConversationRepository } from '../data/repositories/conversation-repository';
 import { getPool } from '../data/models/unified-database';
 import { validate } from '../middlewares/validation';
@@ -95,7 +96,8 @@ router.post(
             !Array.isArray(routingMetadata)
                 ? routingMetadata
                 : undefined;
-        const feedbackUserId = req.user ? String((req.user as { userId?: string; id?: string | number }).userId ?? (req.user as { id?: string | number }).id ?? '') || undefined : undefined;
+        // 다시 연 대화가 같은 규칙으로 찾는다(data/message-feedback-history)
+        const feedbackUserId = feedbackUserIdOf(req.user as { userId?: string; id?: string | number } | undefined);
         const repo = new FeedbackRepository(getPool());
         try {
             await repo.recordFeedback({

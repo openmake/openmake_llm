@@ -31,7 +31,7 @@ import type { PdfVisionResult } from '../services/chat-service/pdf-vision';
 import { buildTurnAttachments } from '../services/chat-service/turn-attachments';
 import { saveAssistantMessage } from '../chat/request-persistence';
 import { buildWebSearchContext } from '../tools/web-search/build-search-context';
-import { createTurnSourceEmitter, parseUserLocation } from './ws-chat-sources';
+import { createTurnSearchCounter, createTurnSourceEmitter, parseUserLocation } from './ws-chat-sources';
 import { createServedModelEmitter, getInFlightStreamRegistry, resolveStreamKey } from './ws-stream-registry';
 import { isAutoModel } from '../services/chat-service/agent-model-override';
 import { countInlineImages } from '../data/message-image-refs';
@@ -208,7 +208,7 @@ export async function handleChatMessage(
         // 웹 검색: 사용자가 명시적으로 활성화했거나, 시사 관련 질문이 감지된 경우 수행.
         // 구조화(/structured) 경로와 동일 헬퍼를 공유해 "한 경로만 검색되는" 분기 누락·로직 드리프트를 방지한다.
         // (WS 는 기존 동작 보존을 위해 signal 미전달 — 중단 시 진행 중 검색은 메인 LLM 루프에서 정리.)
-        const { webSearchContext, sources: injectedSources } = await buildWebSearchContext({
+        const { webSearchContext, sources: injectedSources, searched: preSearched } = await buildWebSearchContext({
             message: rawMessage,
             userLang,
             webSearchEnabled: msg.webSearch === true,
@@ -257,6 +257,7 @@ export async function handleChatMessage(
         if (priorMessageId) { out({ type: 'done', messageId: priorMessageId, deduplicated: true, metrics: { tokensPerSec: '0.00', tokenCount: 0 } }); return; }
         const turnStartSources = [...(injectedSources ?? []), ...turnContexts.sources]; // 도구 출처는 이 뒤 번호로 이어 붙는다
         const emitToolSources = createTurnSourceEmitter(out, messageId, turnStartSources); // 사전 주입 검색·통합 출처 발행(F19.4) + 도구 출처 누적
+        const countToolSearch = createTurnSearchCounter(out, messageId, preSearched === true); // 검색 횟수(D12) — 사전 검색 1회 + 검색 도구 호출마다
 
         // 토큰 생성 메트릭 추적 (tokenCount, partialAssistantResponse 는 catch 접근을 위해 try 외부 선언)
         tokenCount = 0;
@@ -379,6 +380,7 @@ export async function handleChatMessage(
             // MCP tool 호출 시작 알림 — frontend "🔍 {도구} 실행 중" 진행 표시
             // (도구 실행 중 "생각 중..." 이 멈춘 듯 보이는 혼선 해소)
             onMcpToolStart: (event) => {
+                countToolSearch(event.toolName);
                 out({
                     type: 'mcp_tool_start',
                     toolName: event.toolName,

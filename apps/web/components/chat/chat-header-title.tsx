@@ -7,7 +7,13 @@ import { ChevronDown } from "lucide-react";
 import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
 import { useAppStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
-import { conversationsQueryKey, conversationTitleFrom, knownTitleFor, type ConversationRow } from "@/lib/conversations-query";
+import {
+  conversationsQueryKey,
+  conversationTitleFrom,
+  knownTitleFor,
+  type ConversationListRow,
+  type ConversationRow,
+} from "@/lib/conversations-query";
 import {
   conversationMenuItems,
   useConversationActions,
@@ -44,7 +50,7 @@ const TITLE_BUTTON =
  * 제목(store.knownSessionTitle)을 쓴다. 목록 쪽이 먼저다 — 답변마다 다시 받아 더 새롭다.
  * 둘 다 모르면(첫 답을 받는 중) 첫 질문 앞부분을 임시 제목으로 둔다(시안 v2 — 생성 중에도 머리줄에 제목).
  *
- * 저장된 대화(세션 있음)는 제목이 단추가 되고 ▾ 메뉴(이름 바꾸기 · 폴더로 옮기기 · 삭제)를 연다 — 사이드바 행 메뉴와 같은 동작.
+ * 저장된 대화(세션 있음)는 제목이 단추가 되고 ▾ 메뉴(이름 바꾸기 · 폴더로 옮기기 · 고정 · 삭제)를 연다 — 사이드바 행 메뉴와 같은 동작.
  * 공유는 머리줄 오른쪽 "공유" 단추가 따로 맡는다.
  *
  * 빈 화면(새 대화 · 메시지 없음 · 제목 모름)에서는 "새 대화"를 화면에서 감춘다(시안: 빈 화면 머리줄에 제목 없음).
@@ -71,8 +77,17 @@ export function ChatHeaderTitle() {
   const rows = useSyncExternalStore(subscribe, readRows, readRows);
   const title = conversationTitleFrom(rows, sessionId) ?? knownTitleFor(known, sessionId) ?? provisional ?? undefined;
   if (sessionId) {
-    const row = rows?.find((r) => (r.id ?? r.sessionId) === sessionId) as (ConversationRow & { folderId?: string | null }) | undefined;
-    return <TitleMenu key={sessionId} sessionId={sessionId} title={title ?? t("newChat")} folderId={row?.folderId ?? null} />;
+    const row = rows?.find((r) => (r.id ?? r.sessionId) === sessionId) as ConversationListRow | undefined;
+    return (
+      <TitleMenu
+        key={sessionId}
+        sessionId={sessionId}
+        title={title ?? t("newChat")}
+        folderId={row?.folderId ?? null}
+        pinned={!!row?.pinnedAt}
+        canPin={!!userId}
+      />
+    );
   }
   return (
     <h1 className={cn("truncate px-2 text-sm font-medium text-fg", empty && !title && "sr-only")} title={title}>
@@ -82,12 +97,26 @@ export function ChatHeaderTitle() {
 }
 
 /** 저장된 대화의 제목 단추 + ▾ 메뉴. 이름 바꾸기는 제목 자리의 입력칸에서 한다(사이드바 행과 같은 규칙) */
-function TitleMenu({ sessionId, title, folderId }: { sessionId: string; title: string; folderId: string | null }) {
+function TitleMenu({
+  sessionId,
+  title,
+  folderId,
+  pinned,
+  canPin,
+}: {
+  sessionId: string;
+  title: string;
+  folderId: string | null;
+  /** 목록 캐시가 아는 고정 상태 — 목록 밖의 대화(프로젝트에 연결된 대화 등)는 고정 안 됨으로 보인다 */
+  pinned: boolean;
+  /** 로그인 사용자만 고정할 수 있다(서버가 본인 대화만 받는다) */
+  canPin: boolean;
+}) {
   const t = useTranslations("sidebar");
   const titleId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const folders = useConversationFolders();
-  const { renameSession, moveSession, deleteSession } = useConversationActions();
+  const { renameSession, moveSession, deleteSession, pinSession } = useConversationActions();
   // 제목 단추의 ref 는 메뉴가 쓴다 — 편집을 끝내면 제목 안에서 단추를 찾아 포커스를 돌려준다
   const rename = useInlineRename<HTMLButtonElement>(
     title,
@@ -102,6 +131,8 @@ function TitleMenu({ sessionId, title, folderId }: { sessionId: string; title: s
       onRename: rename.start,
       onMove: (id) =>
         void moveSession(sessionId, id, { previousFolderId: folderId, folderName: folders?.find((f) => f.id === id)?.name }),
+      pinned,
+      onTogglePin: canPin ? () => void pinSession(sessionId, !pinned) : undefined,
       onDelete: () => void deleteSession(sessionId, title),
     },
   );

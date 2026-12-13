@@ -8,7 +8,7 @@
  * admin 전용 파라미터(offset·viewAll)·게스트 전용(claim·anonSessionId)은 계약 비노출.
  * 대화 메시지의 영속은 WS(ws-chat-handler)가 수행 — 메시지 저장 REST 는 계약에 없다.
  */
-import { envelope, failureResponse } from './schemas-core';
+import { envelope, failureResponse, SWAGGER_FOLDER_COLOR_NAMES } from './schemas-core';
 
 const sessionIdParam = {
     name: 'sessionId',
@@ -35,6 +35,12 @@ const folderResponse = (description: string, key: 'folder' | 'folders') => ({
 
 const folderIdParam = { name: 'id', in: 'path', required: true, schema: { type: 'string' }, description: '폴더 ID' };
 
+/**
+ * 폴더 색 입력(227) — 정해진 이름만 받는다(서버 Zod enum, 그 밖의 값은 400). 계약에는 enum 으로 적지 않는다 —
+ * 이름을 더할 때 생성 클라이언트(iOS Kit)의 열거형이 바뀌지 않게 응답 필드(ConversationFolder.color)와 같은 문자열로 둔다.
+ */
+const folderColorBody = { type: 'string', nullable: true, description: `폴더 색 이름(227) — ${SWAGGER_FOLDER_COLOR_NAMES.join('·')} 중 하나, null 이면 색 없음` };
+
 export const sessionPaths = {
     '/api/chat/folders': {
         get: {
@@ -47,17 +53,17 @@ export const sessionPaths = {
             tags: ['Chat'],
             summary: '대화 폴더 생성(157)',
             security: [{ bearerAuth: [] }],
-            requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['name'], properties: { name: { type: 'string', maxLength: 64 } } } } } },
+            requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['name'], properties: { name: { type: 'string', maxLength: 64 }, color: folderColorBody } } } } },
             responses: { '201': folderResponse('생성됨', 'folder'), '400': failureResponse('잘못된 입력'), '409': failureResponse('상한 초과 또는 같은 이름') }
         }
     },
     '/api/chat/folders/{id}': {
         patch: {
             tags: ['Chat'],
-            summary: '대화 폴더 이름·순서 변경(157)',
+            summary: '대화 폴더 이름·순서·색 변경(157 · 227)',
             security: [{ bearerAuth: [] }],
             parameters: [folderIdParam],
-            requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', properties: { name: { type: 'string', maxLength: 64 }, position: { type: 'integer', minimum: 0 } } } } } },
+            requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', properties: { name: { type: 'string', maxLength: 64 }, position: { type: 'integer', minimum: 0 }, color: folderColorBody } } } } },
             responses: { '200': folderResponse('성공', 'folder'), '404': failureResponse('없음'), '409': failureResponse('같은 이름') }
         },
         delete: {
@@ -154,8 +160,8 @@ export const sessionPaths = {
     '/api/chat/sessions/{sessionId}': {
         patch: {
             tags: ['Chat'],
-            summary: '세션 제목·폴더·태그 변경',
-            description: 'title·folderId·tags 중 보낸 필드만 바꾼다. 폴더·태그(157)는 로그인한 본인 세션만, folderId 는 본인 폴더만(null 이면 미분류로).',
+            summary: '세션 제목·폴더·태그·고정 변경',
+            description: 'title·folderId·tags·pinned 중 보낸 필드만 바꾼다. 폴더·태그(157)·고정(227)은 로그인한 본인 세션만, folderId 는 본인 폴더만(null 이면 미분류로). 고정은 사용자당 상한이 있고 넘으면 409 `PIN_LIMIT`.',
             security: [{ bearerAuth: [] }],
             parameters: [sessionIdParam],
             requestBody: {
@@ -167,7 +173,8 @@ export const sessionPaths = {
                             properties: {
                                 title: { type: 'string' },
                                 folderId: { type: 'string', nullable: true },
-                                tags: { type: 'array', items: { type: 'string' }, description: '정규화(소문자·중복 제거·상한) 후 저장' }
+                                tags: { type: 'array', items: { type: 'string' }, description: '정규화(소문자·중복 제거·상한) 후 저장' },
+                                pinned: { type: 'boolean', description: '대화 고정(227) — true 고정 · false 풀기. 이미 고정된 대화를 다시 고정하면 처음 고정한 시각을 그대로 둔다' }
                             }
                         }
                     }
@@ -181,12 +188,18 @@ export const sessionPaths = {
                             schema: envelope({
                                 type: 'object',
                                 required: ['updated'],
-                                properties: { updated: { type: 'boolean' } }
+                                properties: {
+                                    updated: { type: 'boolean' },
+                                    folderId: { type: 'string', nullable: true, description: '폴더·태그를 보냈을 때 — 바뀐 뒤 값' },
+                                    tags: { type: 'array', items: { type: 'string' }, description: '폴더·태그를 보냈을 때 — 바뀐 뒤 값' },
+                                    pinnedAt: { type: 'string', nullable: true, description: 'pinned 를 보냈을 때 — 바뀐 뒤 고정 시각(풀면 null)' }
+                                }
                             })
                         }
                     }
                 },
-                '403': failureResponse('접근 권한 없음')
+                '403': failureResponse('접근 권한 없음'),
+                '409': failureResponse('고정 상한 초과(PIN_LIMIT)')
             }
         },
         delete: {

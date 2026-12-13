@@ -8,6 +8,13 @@
  * OpenAPI components.schemas 로 표현한다. 백엔드 실응답과의 일치는
  * 계약 테스트(express-openapi-validator)가 검증한다 (축 1 Step 4).
  */
+/**
+ * 폴더 색 이름(227) — 계약 문서의 설명에 적는 목록. 값의 출처는 `@openmake/config` 의 CONVERSATION_FOLDER_COLORS 다.
+ * 그쪽을 import 하지 않는 이유: CI Gate 0(계약 drift)이 패키지를 빌드하기 **전에** `contracts:export` 로 swagger 를 읽어,
+ * 빌드된 dist 가 필요한 import 는 거기서 죽는다. 그래서 swagger 는 swagger 폴더 밖을 import 하지 않는다.
+ * 두 목록이 같은지(순서까지)는 `__tests__/contracts/swagger-self-contained.test.ts` 가 고정한다.
+ */
+export const SWAGGER_FOLDER_COLOR_NAMES = ['blue', 'green', 'amber', 'purple', 'teal', 'pink', 'gray'] as const;
 
 /** components.schemas 에 병합되는 공통 스키마 */
 export const coreSchemas = {
@@ -64,7 +71,8 @@ export const coreSchemas = {
             model: { type: 'string', description: '첫 메시지의 모델명 (없으면 기본 표시명)' },
             snippet: { type: 'string', description: '본문 검색(?q=) 매칭 발췌 — 검색 응답에만 존재' },
             folderId: { type: 'string', nullable: true, description: '폴더(157) — null 이면 미분류' },
-            tags: { type: 'array', items: { type: 'string' }, description: '태그(157)' }
+            tags: { type: 'array', items: { type: 'string' }, description: '태그(157)' },
+            pinnedAt: { type: 'string', nullable: true, description: '고정 시각(227, ISO) — null 이면 고정 안 함. 목록은 고정 대화를 먼저 골라 담지만 순서는 최신순 그대로다' }
         }
     },
     ConversationFolder: {
@@ -75,6 +83,8 @@ export const coreSchemas = {
             name: { type: 'string' },
             position: { type: 'integer' },
             sessionCount: { type: 'integer' },
+            // enum 으로 두지 않는다 — 이름을 더하면 생성 클라이언트(iOS Kit)의 열거형 디코딩이 깨진다
+            color: { type: 'string', nullable: true, description: `폴더 색 이름(227) — ${SWAGGER_FOLDER_COLOR_NAMES.join('·')} 중 하나, null 이면 색 없음. 서버가 이름을 더할 수 있으니 모르는 값은 색 없음으로 다룬다` },
             createdAt: { type: 'string' },
             updatedAt: { type: 'string' }
         }
@@ -91,7 +101,10 @@ export const coreSchemas = {
             images: { type: 'array', items: { type: 'string' }, description: '사용자 메시지에 붙인 이미지(225) — 같은 출처 경로 목록(`GET /api/chat/sessions/{sessionId}/messages/{messageId}/images/{index}`, 대화 소유자·관리자만). 로그인 사용자의 대화에 저장된 래스터 이미지만 싣고, 없으면 필드가 없다. 요청 history 로 되돌려 보내면 서버가 요청 세션의 것만 저장 파일에서 읽어 모델 입력에 싣는다(이미지 총량 상한 안에서 최신 메시지부터 — 다른 세션의 경로와 현재 턴 images 의 경로는 뺀다)' },
             created_at: { type: 'string' },
             sources: { type: 'array', items: { $ref: '#/components/schemas/SearchSourceRef' }, description: 'assistant 답변의 웹검색 출처(156) — 본문 [N] 과 같은 번호' },
-            responseTimeMs: { type: 'integer', description: 'assistant 답변의 생성 소요 시간(ms, 저장된 값) — 이력 조회에만 있고, 저장값이 없으면 필드가 없다. 요청 history 에는 싣지 않는다' }
+            responseTimeMs: { type: 'integer', description: 'assistant 답변의 생성 소요 시간(ms, 저장된 값) — 이력 조회에만 있고, 저장값이 없으면 필드가 없다. 요청 history 에는 싣지 않는다' },
+            clientMessageId: { type: 'string', description: 'assistant 답의 스트림 messageId(WS done 이벤트와 같은 값) — 피드백 POST 의 messageId. 이력 조회에만 있고, 키 없이 저장된 답(REST · 분기로 복사한 답 등)에는 없다' },
+            feedback: { type: 'string', enum: ['thumbs_up', 'thumbs_down'], description: '요청한 로그인 사용자가 이 답에 남긴 마지막 피드백(D10) — 이력 조회에만, 남긴 적이 없거나 잇지 못하면 필드가 없다' },
+            searchCount: { type: 'integer', minimum: 1, description: '이 답의 웹 검색 횟수(D12) — 사전 검색 1회 + 검색 도구 호출 수, 생성 중 WS search_count 와 같은 값. 검색이 없었거나 이 기능 이전의 답에는 필드가 없다' }
         }
     },
     SearchSourceRef: {

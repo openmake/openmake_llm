@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { Ellipsis } from "lucide-react";
+import { Ellipsis, Pin } from "lucide-react";
 import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
 import type { ConversationFolder } from "@openmake/shared-types";
 import type { ConversationRow as ListRow } from "@/lib/conversations-query";
@@ -9,15 +9,15 @@ import { cn } from "@/lib/utils";
 import { FOCUS_RING, rowClass, rowIconButtonClass, type SidebarSize } from "./styles";
 import { conversationMenuItems, useInlineRename } from "./conversation-actions";
 
-/** "최근 대화" 목록 한 줄 + 서버가 함께 주는 폴더(157) */
-export type SidebarConversation = ListRow & { folderId?: string | null };
+/** "최근 대화" 목록 한 줄 + 서버가 함께 주는 폴더(157) · 고정 시각(227) */
+export type SidebarConversation = ListRow & { folderId?: string | null; pinnedAt?: string | null };
 
 export function conversationId(row: SidebarConversation): string | undefined {
   return row.id ?? row.sessionId;
 }
 
 /**
- * 대화 한 줄 — 제목 단추 + ⋯ 메뉴(이름 바꾸기 · 폴더로 옮기기 · 공유 · 삭제 — 항목은 conversation-actions 공용).
+ * 대화 한 줄 — 제목 단추 + ⋯ 메뉴(이름 바꾸기 · 폴더로 옮기기 · 고정 · 공유 · 삭제 — 항목은 conversation-actions 공용).
  * 제목 단추를 `li` 의 첫 자식으로 둔다(목록·삭제 시험이 그 자리로 줄을 찾는다).
  * 폴더로 옮기기는 서버가 로그인한 본인 대화에만 허락하므로 `folders` 가 null(게스트)이면 뺀다.
  */
@@ -30,6 +30,8 @@ export function ConversationRow({
   onOpen,
   onRename,
   onMove,
+  onTogglePin,
+  showPin = false,
   onShare,
   onDelete,
 }: {
@@ -41,6 +43,10 @@ export function ConversationRow({
   onOpen: () => void;
   onRename: (title: string) => Promise<void>;
   onMove: (folderId: string | null) => Promise<void>;
+  /** 고정 · 풀기(227) — 게스트는 넘기지 않는다(항목이 빠진다) */
+  onTogglePin?: () => void;
+  /** 제목 앞에 핀을 그린다 — "고정됨" 묶음의 줄 */
+  showPin?: boolean;
   /** 공유 창을 연다(머리줄 "공유"와 같은 창) — 없으면 항목을 뺀다 */
   onShare?: () => void;
   onDelete: () => void;
@@ -49,10 +55,20 @@ export function ConversationRow({
   const tShare = useTranslations("conversationShare");
   const rename = useInlineRename<HTMLButtonElement>(title, onRename);
   const { editing, titleRef } = rename;
+  const pinned = !!row.pinnedAt;
 
   const items = conversationMenuItems(
     { t, tShare },
-    { folderId: row.folderId ?? null, folders, onRename: rename.start, onMove: (id) => void onMove(id), onShare, onDelete },
+    {
+      folderId: row.folderId ?? null,
+      folders,
+      onRename: rename.start,
+      onMove: (id) => void onMove(id),
+      pinned,
+      onTogglePin,
+      onShare,
+      onDelete,
+    },
   );
 
   return (
@@ -75,6 +91,8 @@ export function ConversationRow({
           aria-current={active ? "true" : undefined}
           className={cn(rowClass(size, { active, kind: "chat" }), "pr-9")}
         >
+          {/* 고정됨 묶음의 줄 — 시안 v2 처럼 14px 핀(묶음 이름 "고정됨"이 뜻을 전해 꾸밈으로 둔다) */}
+          {showPin && <Pin className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden />}
           <span className="min-w-0 truncate">{title}</span>
         </button>
       )}
