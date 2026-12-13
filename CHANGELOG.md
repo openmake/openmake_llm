@@ -1,5 +1,33 @@
 # Changelog
 
+## [1.179.0](https://github.com/openmake/openmake_llm/compare/v1.178.1...v1.179.0) (2026-12-13)
+
+
+### ✨ 기능
+
+* **llm:** 역할별 외부 추론을 LiteLLM 게이트웨이로 편입(후보 패치 적용) ([ea5d309](https://github.com/openmake/openmake_llm/commit/ea5d309d41f93f53eca7cbc8f684ed51bffc943a))
+
+
+### 🐛 버그 수정
+
+* **agent:** 같은 작업 체크포인트에서만 도구 실행 근거 복원 ([232c740](https://github.com/openmake/openmake_llm/commit/232c7402686787780ef8aa4811dcad31dc164558))
+* **agent:** 도구 경로 전환 뒤 실행 근거 없는 완료 차단 ([d136cf7](https://github.com/openmake/openmake_llm/commit/d136cf7cb57eb05b82014cb371fe8fe48aebf83f))
+* **agent:** 미완 계획 없는 첫 행동 턴의 도구 필요 여부를 구조 근거로 판정(first_action) ([9fadc30](https://github.com/openmake/openmake_llm/commit/9fadc30bf35a669c9155832e415e6fb5d2ff9a48))
+* **agent:** 실행 근거 없이 막힌 작업의 실패 사유를 원인·다음 행동 문구로 보여 줌 ([89beda5](https://github.com/openmake/openmake_llm/commit/89beda5db93da662d3312986eb2e3ecf04e140f6))
+* **agent:** 실행 근거가 없으면 기존 주차 체크포인트 호출 유지 ([d06a18c](https://github.com/openmake/openmake_llm/commit/d06a18c11227347305c39e6dfe356cd1d97113ee))
+* **api:** 외부 채팅 첫 턴 강제 도구를 1회 실행하거나 명시적으로 실패하게 함 ([2192429](https://github.com/openmake/openmake_llm/commit/21924290c7c66d444613bed48db0df4eacc8d55f))
+* **chat:** enforce 필수 검색 첫 턴의 빈 응답이 도구 없는 재질문으로 성공하지 않게 함 ([3eb51ac](https://github.com/openmake/openmake_llm/commit/3eb51acab7d26209fc82dce584e21a9a83ed29a5))
+* **chat:** 강제 턴의 빈 응답은 기존 빈 응답 규칙에 맡기고 named 근거를 자동 선택과 분리 ([c34f07f](https://github.com/openmake/openmake_llm/commit/c34f07f683c51b9a1cf0ec0e459c29db18e8412e))
+* **chat:** 강제 턴의 사용자 확인 질문은 미호출로 보지 않음 ([c1c31b0](https://github.com/openmake/openmake_llm/commit/c1c31b0bf19516ba3776920b2d49dfe8815525fb))
+* **cost:** 외부 모델 원장에서 미등록 단가와 명시된 0의 출처 구분 ([02da8fe](https://github.com/openmake/openmake_llm/commit/02da8fed93c1e40a1b31294b8f570deaa80f6d34))
+* **llm:** 역할 게이트웨이 예외를 카탈로그로 판정하고 재시도·키 격리 회귀 시험 보강 ([4d7a199](https://github.com/openmake/openmake_llm/commit/4d7a199ed875b76e80957c8024de0deb32d9e2ff))
+* **llm:** 역할 게이트웨이 인증 실패 격리 및 마스터 키 누락 차단 ([acb0acf](https://github.com/openmake/openmake_llm/commit/acb0acf4d82538ec06f42a0714ff43438ea1b7dd))
+
+
+### ♻️ 리팩터링
+
+* **agent:** 체크포인트 실행 근거를 저널 IO 에서 분리 ([7ed0628](https://github.com/openmake/openmake_llm/commit/7ed0628af8d622d5d5b52175ce8ccf3153361a60))
+
 ## [1.178.1](https://github.com/openmake/openmake_llm/compare/v1.178.0...v1.178.1) (2026-12-13)
 
 
