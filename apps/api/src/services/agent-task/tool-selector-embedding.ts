@@ -15,6 +15,7 @@ import type { ToolDefinition } from '../../llm/types';
 import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
 import { selectRelevantTools, type SelectToolsOptions } from './tool-selector';
 import { recordCost } from '../cost/cost-ledger-service';
+import { ledgerOwnerOfTarget } from '../../config/cost-kinds';
 import { resolveTextEmbed, embedTexts, logTextEmbedFailure } from '../orchestrator/text-embed';
 import { createLogger } from '../../utils/logger';
 
@@ -76,16 +77,19 @@ export async function selectRelevantToolsEmbedding(
             const te = await resolveTextEmbed(opts.costUserId);
             const cache = vecsFor(te.modelKey);
             let embedCalls = 0;
+            // 공급자가 준 입력 토큰 — 센 호출 전부가 줬을 때만 원장에 싣는다(일부만이면 합계가 실제보다 작아 대조를 그르친다)
+            let promptTokens = 0; let usageReports = 0;
+            const onUsage = (u: { promptTokens: number }): void => { promptTokens += u.promptTokens; usageReports++; };
             try {
                 // 캐시 미스 도구만 배치 임베딩(설명 변경 시 재임베딩).
                 const misses = candidates.filter((t) => cache.get(t.function.name)?.desc !== toolText(t));
                 for (let i = 0; i < misses.length; i += 64) {
                     const batch = misses.slice(i, i + 64);
-                    const vecs = await embedTexts(te, batch.map(toolText), { timeoutMs: deadline, signal });
+                    const vecs = await embedTexts(te, batch.map(toolText), { timeoutMs: deadline, signal, onUsage });
                     embedCalls++;
                     batch.forEach((t, j) => cache.set(t.function.name, { desc: toolText(t), vec: vecs[j] }));
                 }
-                const [goalVec] = await embedTexts(te, [goal.slice(0, 512)], { timeoutMs: deadline, signal });
+                const [goalVec] = await embedTexts(te, [goal.slice(0, 512)], { timeoutMs: deadline, signal, onUsage });
                 embedCalls++;
                 return candidates
                     .map((t) => ({ t, sim: cosine(goalVec, cache.get(t.function.name)!.vec) }))
@@ -98,7 +102,8 @@ export async function selectRelevantToolsEmbedding(
                 if (opts.costUserId && embedCalls > 0) {
                     recordCost({
                         userId: opts.costUserId, kind: 'search.embed', unit: 'call', rateKey: te.target.model, quantity: embedCalls,
-                        costOwner: te.target.costOwner === 'user' ? 'byok' : 'user', ctx: { feature: 'agent_task_tool_select' },
+                        costOwner: ledgerOwnerOfTarget(te.target.costOwner), ctx: { feature: 'agent_task_tool_select' },
+                        ...(usageReports === embedCalls ? { meta: { promptTokens } } : {}),
                     });
                 }
             }

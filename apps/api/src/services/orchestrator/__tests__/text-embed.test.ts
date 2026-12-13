@@ -54,6 +54,33 @@ describe('embedTexts — 응답 정렬·검증', () => {
     });
 });
 
+describe('embedTexts — 공급자 사용량(onUsage)', () => {
+    it('성공한 호출에서 usage.prompt_tokens 를 한 번 넘긴다', async () => {
+        callJsonMock.mockResolvedValue({ data: [{ index: 0, embedding: [1] }], usage: { prompt_tokens: 17 } });
+        const onUsage = jest.fn();
+        await embedTexts(te(USER, 'u1'), ['a'], { ...OPTS, onUsage });
+        expect(onUsage.mock.calls).toEqual([[{ promptTokens: 17 }]]);
+    });
+    it.each([
+        ['usage 없음', {}],
+        ['숫자가 아님', { usage: { prompt_tokens: '17' } }],
+        ['음수', { usage: { prompt_tokens: -1 } }],
+    ])('%s 이면 부르지 않는다 — 0 으로 간주하지 않는다', async (_label, extra) => {
+        callJsonMock.mockResolvedValue({ data: [{ index: 0, embedding: [1] }], ...extra });
+        const onUsage = jest.fn();
+        await embedTexts(te(USER, 'u1'), ['a'], { ...OPTS, onUsage });
+        expect(onUsage).not.toHaveBeenCalled();
+    });
+    it('검증에 실패한 호출은 부르지 않고, 훅이 던져도 결과는 그대로', async () => {
+        callJsonMock.mockResolvedValueOnce({ data: [{ index: 0, embedding: [] }], usage: { prompt_tokens: 3 } });
+        const onUsage = jest.fn();
+        await expect(embedTexts(te(USER, 'u1'), ['a'], { ...OPTS, onUsage })).rejects.toThrow('벡터');
+        expect(onUsage).not.toHaveBeenCalled();
+        callJsonMock.mockResolvedValueOnce({ data: [{ index: 0, embedding: [1] }], usage: { prompt_tokens: 3 } });
+        expect(await embedTexts(te(USER, 'u1'), ['a'], { ...OPTS, onUsage: () => { throw new Error('훅 실패'); } })).toEqual([[1]]);
+    });
+});
+
 describe('embedTexts — dimensions', () => {
     it('params.dimensions 가 있으면 숫자로 싣는다', async () => {
         callJsonMock.mockResolvedValue({ data: [{ index: 0, embedding: [1] }] });

@@ -19,6 +19,16 @@ import { runWithCostSession } from '../../../utils/cost-attribution-context';
 import { getKeyValueStore, resetKeyValueStoreForTests } from '../../../storage';
 import { resetConfig } from '../../../config/env';
 import { costMonthKey, orgCostMonthKey } from '../../../llm/user-quota';
+import { LOCAL_LLM_COST } from '../../../config/cost-defaults';
+import { ledgerOwnerOfTarget } from '../../../config/cost-kinds';
+
+describe('ledgerOwnerOfTarget', () => {
+    test('사용자 키 byok · 서버 공용 키 server · 로컬 user — 서버 공용 키 호출을 사용자 몫으로 적지 않는다', () => {
+        expect(ledgerOwnerOfTarget('user')).toBe('byok');
+        expect(ledgerOwnerOfTarget('server')).toBe('server');
+        expect(ledgerOwnerOfTarget('local')).toBe('user');
+    });
+});
 
 describe('resolveRateFromTable', () => {
     const table = new Map<string, number>([['llm.local|retired-chat-model|token_in', 0.5], ['llm.local|*|token_out', 1.5]]);
@@ -63,6 +73,42 @@ describe('recordCostAsync', () => {
             directCostUsdMicros, costOwner: 'byok', meta: { promptTokens: 2 } });
         expect(insert).toHaveBeenCalledWith(expect.objectContaining({ meta: { promptTokens: 2, rateSource } }));
         if (!rateSource.startsWith('catalog')) expect(insert).toHaveBeenCalledWith(expect.objectContaining({ costUsdMicros: 0 }));
+    });
+
+    // 운영 대조(2026-12-13): 사용자 HASA 키로 부른 재순위 임베딩 35건이 kind search.rerank·금액 0 으로만 남아 미등록인지 명시적 0 인지 알 수 없었다
+    test.each([
+        ['search.rerank', 'call', 'hasa/nemotron-embed-8b', undefined, 'unpriced'],
+        ['search.embed', 'call', 'hasa/nemotron-embed-8b', 'hasa/nemotron-embed-8b', 'db_exact'],
+        ['search.embed', 'call', 'hasa/nemotron-embed-8b', '*', 'db_wildcard'],
+        ['media.image.generate', 'image', 'gemini:imagen', undefined, 'unpriced'],
+    ] as const)('사용자 키(byok) 호출은 kind 와 무관하게 단가 근거를 남긴다 — %s/%s %s (DB %s) → %s', async (kind, unit, rateKey, dbKey, rateSource) => {
+        if (dbKey) listAll.mockResolvedValue([{ kind, rate_key: dbKey, unit, usd_micros_per_unit: '0' }]);
+        await recordCostAsync({ userId: 'u1', kind, rateKey, unit, quantity: 1, costOwner: 'byok', meta: { promptTokens: 9 } });
+        expect(insert).toHaveBeenCalledWith(expect.objectContaining({ costUsdMicros: 0, meta: { promptTokens: 9, rateSource } }));
+    });
+    test('외부 모델은 서버 키여도 근거를 남긴다(종전과 같다)', async () => {
+        await recordCostAsync({ userId: 'u1', kind: 'llm.external', rateKey: 'nowhere:model', unit: 'token_in', quantity: 1, costOwner: 'server' });
+        expect(insert).toHaveBeenCalledWith(expect.objectContaining({ meta: { rateSource: 'unpriced' } }));
+    });
+    test.each([
+        ['llm.local', 'token_in', 'user'],
+        ['search.embed', 'call', 'server'],
+        ['tool.web_search', 'call', 'server'],
+    ] as const)('사용자 키도 외부 모델도 아닌 행은 meta 를 바꾸지 않는다 — %s/%s %s', async (kind, unit, costOwner) => {
+        await recordCostAsync({ userId: 'u1', kind, rateKey: 'k', unit, quantity: 1, costOwner });
+        expect(insert).toHaveBeenCalledWith(expect.objectContaining({ meta: undefined }));
+    });
+    test('코드·env 폴백이 0 보다 크면 config, 0 이면 unpriced — 0 을 무료로 적지 않는다', async () => {
+        const local = LOCAL_LLM_COST as { INPUT_USD_PER_1M: number };
+        const before = local.INPUT_USD_PER_1M;
+        try {
+            local.INPUT_USD_PER_1M = 3;
+            await recordCostAsync({ userId: 'u1', kind: 'llm.local', rateKey: 'm', unit: 'token_in', quantity: 2, costOwner: 'byok' });
+            expect(insert).toHaveBeenLastCalledWith(expect.objectContaining({ costUsdMicros: 6, meta: { rateSource: 'config' } }));
+            local.INPUT_USD_PER_1M = 0;
+            await recordCostAsync({ userId: 'u1', kind: 'llm.local', rateKey: 'm', unit: 'token_in', quantity: 2, costOwner: 'byok' });
+            expect(insert).toHaveBeenLastCalledWith(expect.objectContaining({ costUsdMicros: 0, meta: { rateSource: 'unpriced' } }));
+        } finally { local.INPUT_USD_PER_1M = before; }
     });
 
     test('DB 단가 × 수량 을 반올림해 적재하고 활성 조직을 귀속', async () => {

@@ -2,6 +2,7 @@
  * 비용 원장 저장소 (134, append-only). @module data/repositories/cost-ledger-repository
  */
 import { BaseRepository } from './base-repository';
+import { RATE_SOURCE_UNPRICED } from '../../config/cost-kinds';
 
 export interface CostLedgerInsert {
     userId: string | null;
@@ -65,14 +66,18 @@ export class CostLedgerRepository extends BaseRepository {
         return r.rows;
     }
 
-    /** 주체별 기간 합계 — user|org|system(전체). 라인 = kind×rate_key×unit. */
-    async summarizeBySubject(subjectType: 'user' | 'org' | 'system', subjectId: string, from: Date, to: Date): Promise<Array<CostSummaryRow & { unit: string }>> {
+    /**
+     * 주체별 기간 합계 — user|org|system(전체). 라인 = kind×rate_key×unit.
+     * unpriced_quantity: 그중 단가 미등록(meta.rateSource) 행의 수량 — 그 몫의 0 은 무료가 아니다. 근거를 남기기 전 행은 세지 않는다.
+     */
+    async summarizeBySubject(subjectType: 'user' | 'org' | 'system', subjectId: string, from: Date, to: Date): Promise<Array<CostSummaryRow & { unit: string; unpriced_quantity: string }>> {
         const where = subjectType === 'user' ? 'user_id = $3' : subjectType === 'org' ? 'org_id = $3' : '$3 = $3';
-        const r = await this.query<CostSummaryRow & { unit: string }>(
-            `SELECT kind, rate_key, unit, SUM(quantity)::text AS quantity, SUM(cost_usd_micros)::text AS cost_usd_micros
+        const r = await this.query<CostSummaryRow & { unit: string; unpriced_quantity: string }>(
+            `SELECT kind, rate_key, unit, SUM(quantity)::text AS quantity, SUM(cost_usd_micros)::text AS cost_usd_micros,
+                    COALESCE(SUM(quantity) FILTER (WHERE meta->>'rateSource' = $4), 0)::text AS unpriced_quantity
              FROM cost_ledger WHERE occurred_at >= $1 AND occurred_at < $2 AND ${where}
              GROUP BY kind, rate_key, unit ORDER BY cost_usd_micros DESC`,
-            [from.toISOString(), to.toISOString(), subjectId],
+            [from.toISOString(), to.toISOString(), subjectId, RATE_SOURCE_UNPRICED],
         );
         return r.rows;
     }

@@ -79,6 +79,26 @@ it('사용자 키 대상이면 원장 costOwner byok', async () => {
     expect(recordCostMock.mock.calls[0][0]).toMatchObject({ rateKey: 'openai/emb', costOwner: 'byok' });
 });
 
+it('서버 공용 키 대상은 원장 costOwner server — 사용자 몫(user)으로 적지 않는다', async () => {
+    resolveMock.mockResolvedValue({ ...USER_TARGET, costOwner: 'server', source: 'global' });
+    callJsonMock.mockImplementation(rankingEmbed());
+    await rerankBySemantics('q', results(3), 'u1');
+    expect(recordCostMock.mock.calls[0][0]).toMatchObject({ kind: 'search.rerank', costOwner: 'server' });
+});
+
+it('공급자가 입력 토큰 수를 주면 원장 meta.promptTokens 로 남기고, 안 주면 싣지 않는다(0 으로 간주하지 않는다)', async () => {
+    resolveMock.mockResolvedValue(USER_TARGET);
+    const embed = rankingEmbed();
+    callJsonMock.mockImplementation(async (t: unknown, o: { body: { input: string[] } }) => ({ ...(await embed(t, o)), usage: { prompt_tokens: 42 } }));
+    await rerankBySemantics('q', results(3), 'u1');
+    expect(recordCostMock.mock.calls[0][0]).toMatchObject({ costOwner: 'byok', meta: { promptTokens: 42 } });
+
+    recordCostMock.mockReset();
+    callJsonMock.mockImplementation(rankingEmbed());
+    await rerankBySemantics('q', results(3), 'u1');
+    expect(recordCostMock.mock.calls[0][0].meta).toBeUndefined();
+});
+
 it.each([
     ['미배정', () => resolveMock.mockRejectedValue(new CapabilityUnavailableError('x', 'CAPABILITY_UNASSIGNED'))],
     ['키 없음', () => resolveMock.mockRejectedValue(new CapabilityUnavailableError('x', 'CAPABILITY_KEY_MISSING'))],

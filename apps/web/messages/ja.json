@@ -2580,6 +2580,8 @@
     "statementEmpty": "この月の記録はありません。",
     "statementQty": "数量",
     "statementTotal": "合計",
+    "statementUnpriced": "単価未登録 {qty}",
+    "statementUnpricedHint": "単価未登録の数量は単価がないため 0 で集計されています。無料という意味ではなく、後で単価を登録しても過去の記録は再計算しません。",
     "monthlyCoverage": "記録済みトークン · {from} から {to} の開始まで（UTC）。リクエスト数、エラー、応答時間は計測済みのモデル呼び出しが対象です。",
     "globalWindowTokens": "サーバートークン · 時間 {hourly} · 週 {weekly}",
     "quotaRequestHistory": "クォータ申請履歴",
