@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.178.1](https://github.com/openmake/openmake_llm/compare/v1.178.0...v1.178.1) (2026-12-13)
+
+
+### 🐛 버그 수정
+
+* **chat:** 도구 호출 실패 전환 사유를 다국어 안내에 반영 ([c983fbd](https://github.com/openmake/openmake_llm/commit/c983fbd53b4d27874b938889589c22ffead42bac))
+
 ## [1.178.0](https://github.com/openmake/openmake_llm/compare/v1.177.0...v1.178.0) (2026-12-13)
 
 
