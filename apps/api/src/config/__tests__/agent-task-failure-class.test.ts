@@ -4,6 +4,7 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { classifyAgentTaskFailure, AGENT_TASK_FAILURE_CLASSES } from '../agent-task-failure-class';
+import { TOOL_EXECUTION_UNVERIFIED_ERROR } from '../../services/agent-task/execution-proof';
 
 const SAMPLES: Array<[string | null, string]> = [
     ['goal_incomplete', 'goal_incomplete'],
@@ -20,6 +21,9 @@ const SAMPLES: Array<[string | null, string]> = [
     ['timeout', 'timeout'],
     ['token_limit', 'token_limit'],
     ['샌드박스 생성 실패', 'unknown'],
+    // 실행 근거 없음(enforce 전환 뒤) — 문구를 코드로 바꿔도 분류는 종전 자유 문구와 같은 unknown
+    [TOOL_EXECUTION_UNVERIFIED_ERROR, 'unknown'],
+    ['필요한 도구 실행을 확인할 수 없어 작업을 완료하지 않았습니다.', 'unknown'],
     [null, 'unknown'],
 ];
 

@@ -53,7 +53,7 @@ import { recordIsolationStart } from './agent-task/isolation-state';
 import { beginTaskLease } from './agent-task/task-lease';
 import { trackAgentTaskRun, isShutdownAbort, recordShutdownInterrupt } from './agent-task/shutdown-drain';
 import { withSpan } from '../observability/otel';
-import { restoreExecutionProof } from './agent-task/execution-proof';
+import { restoreExecutionProof, TOOL_EXECUTION_UNVERIFIED_ERROR } from './agent-task/execution-proof';
 import { findDanglingToolCalls, loadReentryState, writeTurnCheckpoint, usedToolNamesFrom } from './agent-task/turn-reentry';
 import { isEmptyTurn, pushStuckSignature } from './agent-task/turn-guards';
 import { nextTurnProgress } from './agent-task/turn-progress';
@@ -134,7 +134,7 @@ export class AgentTaskService {
         this.client = roleState.client;
         const checkExecution = () => {
             if (roleState.requireExecutionProof && !roleState.executedTool) {
-                throw new Error('필요한 도구 실행을 확인할 수 없어 작업을 완료하지 않았습니다.');
+                throw new Error(TOOL_EXECUTION_UNVERIFIED_ERROR);
             }
         };
 
