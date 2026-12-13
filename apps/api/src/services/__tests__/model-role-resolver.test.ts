@@ -3,6 +3,10 @@ import type { UserModelRoleLookup } from '../model-role-resolver';
 
 // env 파생 config 고정 (requireActual + override 관행)
 const mockConfig = {
+    llmGatewayProviders: ['openrouter'],
+    llmRoleGatewayProviders: [] as string[],
+    llmBaseUrl: 'http://127.0.0.1:13401',
+    llmApiKey: 'test-master',
     llmDefaultModel: 'qwen3.6-35b-a3b',
 };
 jest.mock('../../config', () => ({
@@ -219,6 +223,28 @@ describe('resolveRoleClient — 서버 공용 키 (전역 티어, Phase A)', () 
             ...overrides,
         } as never;
     }
+
+    it('역할 게이트웨이 편입 시 사용자·서버 경로와 키 범위를 구분한다', async () => {
+        mockConfig.llmRoleGatewayProviders = ['openrouter'];
+        try {
+            const fullId = 'openrouter:openai/gpt-5';
+            process.env.OMK_JUDGE_MODEL = fullId;
+            const server = await resolveRoleClient('judge', { serverKeysRepo: makeServerRepo() });
+            const user = await resolveRoleClient('agent', {
+                userId: 'u1', userMappingLookup: makeLookup(fullId), externalKeysRepo: makeRepo(),
+            });
+            for (const r of [server, user]) {
+                expect(r.toolScope).toMatchObject({ via: 'gateway', endpoint: mockConfig.llmBaseUrl + '#openrouter', fullId });
+                expect(JSON.stringify(r.toolScope)).not.toMatch(/test-master|sk-/);
+            }
+            expect(server.toolScope?.owner).toBe('global');
+            expect(user.toolScope?.owner).toBe('user:u1');
+            expect(server.toolScope?.keyRef).not.toBe(user.toolScope?.keyRef);
+            expect(createdClients.slice(-2).map(c => c.gateway)).toEqual([0,1].map(() => ({
+                modelPrefix: 'openrouter', url: mockConfig.llmBaseUrl, masterKey: 'test-master',
+            })));
+        } finally { mockConfig.llmRoleGatewayProviders = []; }
+    });
 
     it('전역 env 외부 fullId + 서버 키 활성 → 서버 키로 외부 client (source=global)', async () => {
         process.env.OMK_JUDGE_MODEL = 'openrouter:openai/gpt-5';

@@ -53,6 +53,7 @@ import { recordIsolationStart } from './agent-task/isolation-state';
 import { beginTaskLease } from './agent-task/task-lease';
 import { trackAgentTaskRun, isShutdownAbort, recordShutdownInterrupt } from './agent-task/shutdown-drain';
 import { withSpan } from '../observability/otel';
+import { restoreExecutionProof } from './agent-task/execution-proof';
 import { findDanglingToolCalls, loadReentryState, writeTurnCheckpoint, usedToolNamesFrom } from './agent-task/turn-reentry';
 import { isEmptyTurn, pushStuckSignature } from './agent-task/turn-guards';
 import { nextTurnProgress } from './agent-task/turn-progress';
@@ -131,6 +132,11 @@ export class AgentTaskService {
         // 'agent' role 해석 — 상세는 agent-task/role-client (생성자 model 명시 시 그대로 사용)
         const roleState = await initAgentRoleState(taskId, String(userId), this.explicitModel ? this.client : undefined, { internalOnly: taskEgress.internalOnly, hasImages: (input.images?.length ?? 0) > 0 });
         this.client = roleState.client;
+        const checkExecution = () => {
+            if (roleState.requireExecutionProof && !roleState.executedTool) {
+                throw new Error('필요한 도구 실행을 확인할 수 없어 작업을 완료하지 않았습니다.');
+            }
+        };
 
         let stepNumber = input.resume?.fromStep ?? 0;
         let totalTokens = 0;
@@ -199,6 +205,7 @@ export class AgentTaskService {
             // 부팅 claimAgentTaskForRecovery→pending) 여기서 보이는 cancelled 는 항상 claim 뒤에 들어온 새 취소다.
             // (종전엔 resume 이 영속 cancelled 를 무시했다 — 취소된 작업 재개가 202 직후 다시 aborted 로 끝나던 2026-08-26 문제는 claim 이 해결한다.)
             const preTask = await db.getAgentTask(taskId);
+            if (input.resume) restoreExecutionProof(taskId, preTask?.checkpoint, roleState);
             if (signal.aborted || preTask?.status === 'cancelled') throw new AgentTaskAbort('aborted');
             let chainCtx = await loadChainContext(taskId, preTask); // 장기 실행 체인(188)이면 현재·루트 행 — 아니면 null(종전과 같다)
             // resume: 이전 실행분 토큰을 이어서 누적(4-4) — runaway 토큰 가드도 통산 기준으로 동작.
@@ -341,7 +348,7 @@ export class AgentTaskService {
                     const { journal, unknownOutcomeId } = await loadReentryState(taskId, reentry.calls);
                     logger.info(`[AgentTask] 턴 중간 재개: ${taskId} (turn ${turn + 1}, 남은 호출 ${reentry.calls.length}건, 저널 재사용 ${journal.size}건)`);
                     await update({ currentTurn: turn + 1 });
-                    const re = await executeTurnToolCalls({ goal,
+                    const re = await executeTurnToolCalls({ goal, executionProof: roleState,
                         toolCalls: reentry.calls, journal, unknownOutcomeId, taskRuntime, sandboxCfg, extraToolNames, mcp, userCtx,
                         userId: String(userId), taskId, turn, conversation, usedTools, signal,
                         stepNumber, searchCalls, browserCalls, pausedMs, approvalTimeouts, getCurStatus: () => curStatus, update, emitStep,
@@ -350,6 +357,7 @@ export class AgentTaskService {
                     const content = reentry.content;
                     reentry = null;
                     if (re.terminated) {
+                        checkExecution();
                         const fin = await finalizeTask({
                             taskId, goal, userId: String(userId), path: 'terminate', rawContent: content, terminateSummary: re.terminateSummary,
                             taskRuntime, sandboxCfg, usedTools, conversation, toolEvidence: buildJudgeToolEvidence(conversation), turn, stepNumber, verifyRetries, hold: verifyHold,
@@ -360,7 +368,7 @@ export class AgentTaskService {
                         verifyRetries = bumpVerifyRetries(verifyRetries, fin.gate);
                         conversation.push(replyNudge(fin.nudge));
                     }
-                    await writeTurnCheckpoint(taskId, conversation, turn, taskRuntime);
+                    await writeTurnCheckpoint(taskId, conversation, turn, taskRuntime, roleState);
                     continue;
                 }
 
@@ -454,6 +462,7 @@ export class AgentTaskService {
                         continue;
                     }
                     // 완료 판정은 finalizeTask 단일 관문 — 마커·verify·judge·산출물 영속(091).
+                    checkExecution();
                     const fin = await finalizeTask({
                         taskId, goal, userId: String(userId), path: 'final_answer',
                         rawContent: result.content ?? '',
@@ -471,9 +480,9 @@ export class AgentTaskService {
 
                 // 도구 실행 전 체크포인트(124): assistant(tool_calls)까지 저장해 첫 도구에서 죽어도 턴 중간 재개가
                 // LLM 재호출 없이 같은 호출을 이어가게 한다(승인 이어받기의 args_hash 도 그래야 맞는다).
-                if (AGENT_TASK_LIMITS.MIDTURN_CHECKPOINT_ENABLED) await writeTurnCheckpoint(taskId, conversation, turn - 1, taskRuntime).catch(() => { /* fail-open */ });
+                if (AGENT_TASK_LIMITS.MIDTURN_CHECKPOINT_ENABLED) await writeTurnCheckpoint(taskId, conversation, turn - 1, taskRuntime, roleState).catch(() => { /* fail-open */ });
                 // 도구 실행 + 체크포인트 — 승인 게이트·terminate 감지·스텝 영속은 agent-task/turn-executor.
-                const turnExec = await executeTurnToolCalls({ goal,
+                const turnExec = await executeTurnToolCalls({ goal, executionProof: roleState,
                     toolCalls: result.tool_calls!,
                     taskRuntime, sandboxCfg, extraToolNames, mcp, userCtx,
                     userId: String(userId), taskId, turn, conversation, usedTools, signal,
@@ -493,6 +502,7 @@ export class AgentTaskService {
                 // 종전엔 이 경로가 판정 없이 바로 completed 였다(빈 terminate 로 산출물 0 완료가
                 // 라이브 재현). 최종 답변 경로와 같은 관문을 지나게 한다(091).
                 if (terminated) {
+                    checkExecution();
                     const fin = await finalizeTask({
                         taskId, goal, userId: String(userId), path: 'terminate',
                         rawContent: result.content ?? '', terminateSummary,
@@ -509,7 +519,7 @@ export class AgentTaskService {
                 }
 
                 // end-of-turn 체크포인트: tool 결과까지 포함된 완전한 conversation + 완료 턴 + 계획(turn-reentry).
-                await writeTurnCheckpoint(taskId, conversation, turn, taskRuntime);
+                await writeTurnCheckpoint(taskId, conversation, turn, taskRuntime, roleState);
             }
 
             // 턴 상한 도달 — 완주가 아니라 failed + checkpoint 보존(이어하기 가능). 근거는 finalize.

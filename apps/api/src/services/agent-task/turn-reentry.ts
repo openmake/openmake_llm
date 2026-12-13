@@ -13,6 +13,7 @@
  * @module services/agent-task/turn-reentry
  */
 import { getUnifiedDatabase, getPool } from '../../data/models/unified-database';
+import { proofFields, type ExecutionProof } from './execution-proof';
 import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
 import { snapshotWorkspaceTurn } from './fork-workspace';
 import { handoffUsedToolNames } from './context-handoff';
@@ -129,10 +130,10 @@ export async function loadToolCallJournal(taskId: string, calls: ToolCall[]): Pr
 }
 
 /** end-of-turn 체크포인트 — 완전한 conversation + 완료 턴 + 계획 스냅샷(재개 시 복원). */
-export async function writeTurnCheckpoint(taskId: string, conversation: ChatMessage[], completedTurn: number, taskRuntime: TaskRuntime | null): Promise<void> {
+export async function writeTurnCheckpoint(taskId: string, conversation: ChatMessage[], completedTurn: number, taskRuntime: TaskRuntime | null, proof?: ExecutionProof): Promise<void> {
     const plan = taskRuntime?.getPlanSnapshot();
     await getUnifiedDatabase().updateAgentTask(taskId, {
-        checkpoint: { conversation, completedTurn },
+        checkpoint: { conversation, completedTurn, ...proofFields(taskId, proof) },
         ...(plan && plan.length > 0 ? { plan } : {}),
     });
     // 이력(141) — fork 원천. 실패해도 최신 체크포인트(위)는 남는다(fail-open).

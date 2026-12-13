@@ -137,9 +137,10 @@ describe('1. enforce / false — 필수 도구 턴(명시적 검색)이 자동 �
         expect(executeTool).toHaveBeenCalledTimes(1);
         expect(executeTool.mock.calls[0][0]).toBe(SEARCH);
 
+        // 채팅은 게이트웨이 경유(운영과 같다) — 기록에 전송 경로가 남는다
         expect(routes()).toEqual([{
             path: 'chat', requested: `${EXT}:${EXT_MODEL}`, served: localFullId(), reason: 'tool_unsupported',
-            requirement: 'required', switches: 1, outcome: 'switched', latencyMs: expect.any(Number),
+            requirement: 'required', via: 'gateway', switches: 1, outcome: 'switched', latencyMs: expect.any(Number),
         }]);
         expect(fallbacks()).toHaveLength(1);
         expect(r.events.map((e) => e.type)).toEqual(['model_fallback']);
@@ -203,7 +204,7 @@ describe('3. enforce / false — 선택적 도구 턴의 같은 400', () => {
         expect(executeTool).not.toHaveBeenCalled();
         expect(r.events).toHaveLength(0);
         expect(routes()).toEqual([{
-            path: 'chat', requested: `${EXT}:${EXT_MODEL}`, reason: 'tool_unsupported', requirement: 'optional', switches: 0, outcome: 'text-only', latencyMs: expect.any(Number),
+            path: 'chat', via: 'gateway', requested: `${EXT}:${EXT_MODEL}`, reason: 'tool_unsupported', requirement: 'optional', switches: 0, outcome: 'text-only', latencyMs: expect.any(Number),
         }]);
     });
 
@@ -226,7 +227,7 @@ describe('5. 대조군', () => {
         expect(external.shapes).toHaveLength(1);
         expect(local.shapes).toHaveLength(0);
         expect(r.events).toHaveLength(0);
-        expect(routes()).toEqual([expect.objectContaining({ path: 'chat', reason: 'tool_unsupported', requirement: 'required', switches: 0, outcome: 'observed' })]);
+        expect(routes()).toEqual([expect.objectContaining({ path: 'chat', via: 'gateway', reason: 'tool_unsupported', requirement: 'required', switches: 0, outcome: 'observed' })]);
         expect(toolEvidenceSize()).toBe(1);
     });
 

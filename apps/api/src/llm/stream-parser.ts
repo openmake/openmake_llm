@@ -110,7 +110,7 @@ export async function streamChat(
     const responseFormat = toResponseFormat(request.format);
     const requestStartedAt = Date.now();
     const stream = await openai.chat.completions.create({
-        model: request.model,
+        model: request.gatewayPrefix ? `${request.gatewayPrefix}/${request.model}` : request.model,
         messages: toOpenAIMessages(request.messages, request.model, { providerId: request.providerId }),
         stream: true,
         stream_options: { include_usage: true },
@@ -400,7 +400,7 @@ export async function nonStreamChat(
     const tools = request.tools ? toOpenAITools(request.tools) : undefined;
     const responseFormat = toResponseFormat(request.format);
     const response = await openai.chat.completions.create({
-        model: request.model,
+        model: request.gatewayPrefix ? `${request.gatewayPrefix}/${request.model}` : request.model,
         messages: toOpenAIMessages(request.messages, request.model, { providerId: request.providerId }),
         stream: false,
         ...applyOptionsToRequest(request.options),
