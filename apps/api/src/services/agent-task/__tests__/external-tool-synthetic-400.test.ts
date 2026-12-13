@@ -178,7 +178,7 @@ describe('4-a. 운영에서 본 경우 — 계획 없는 첫 행동 턴(도구 �
         expect(local.shapes).toHaveLength(0);
         expect(routes()).toEqual([{
             path: 'agent', via: 'direct', requested: EXT_FULL_ID, reason: 'tool_unsupported', requirement: 'required', basis: 'first_action',
-            switches: 0, outcome: 'observed', latencyMs: expect.any(Number),
+            decision: 'local', switches: 0, outcome: 'observed', latencyMs: expect.any(Number),
         }]);
         expect(state).toMatchObject({ external: true, fallbackDone: false });
     });

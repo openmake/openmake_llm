@@ -12,7 +12,7 @@
  */
 import {
     classifyToolFailure, classifyToolSuccess, decideToolRoute, wireToolChoice, ExternalToolRouteError,
-    type ToolAttempt, type ToolRequirement, type ToolRouteReason,
+    type ToolAttempt, type ToolRequirement, type ToolRoute, type ToolRouteReason,
 } from '../../llm/external-tool-policy';
 import { lookup, observe, type ToolEvidenceScope, type ToolScopeBase } from '../external-tool-evidence';
 import { externalEmptyFallbackSwitch, externalToolPolicy } from '../../config/runtime-limits';
@@ -92,10 +92,10 @@ export function createAgentToolRoute(state: AgentToolRouteState, p: { tools: Too
     const policy = externalToolPolicy();
     let textOnly = false;
     const startedAt = Date.now();
-    /** 전환하지 않고 끝난 결과의 이력 — 전환은 role-client#switchToInternal 이 남긴다 */
-    const record = (outcome: 'text-only' | 'observed' | 'blocked', reason: ToolRouteReason) => historyEvent('tool_route', { taskId: p.taskId, route: {
+    /** 전환하지 않고 끝난 결과의 이력 — 전환은 role-client#switchToInternal 이 남긴다. observed 는 decision(enforce 였다면의 라우터 판정)도 */
+    const record = (outcome: 'text-only' | 'observed' | 'blocked', reason: ToolRouteReason, decision?: ToolRoute) => historyEvent('tool_route', { taskId: p.taskId, route: {
         path: 'agent', via: state.toolScope?.via, requested: state.externalFullId ?? 'external', reason, requirement, ...(basis && { basis }),
-        switches: 0, outcome, latencyMs: Date.now() - startedAt,
+        ...(decision && { decision }), switches: 0, outcome, latencyMs: Date.now() - startedAt,
     } });
     const sentTools = () => (textOnly ? [] : p.tools);
     /** 지금 상태가 판정 대상인가 — 호출 중에 내부로 바뀌면(전환·기존 4xx 강등) 그 뒤로는 대상이 아니다 */
@@ -134,8 +134,8 @@ export function createAgentToolRoute(state: AgentToolRouteState, p: { tools: Too
             const a = active();
             if (!a || classifyToolFailure(err, a.attempt) !== 'unsupported') return NONE;
             observe(a.scope, 'unsupported', Date.now(), startedAt);
-            if (policy.mode !== 'enforce') { record('observed', 'tool_unsupported'); return NONE; }
             const decided = decideToolRoute(requirement, 'unsupported', !state.fallbackDone);
+            if (policy.mode !== 'enforce') { record('observed', 'tool_unsupported', decided); return NONE; }
             if (decided === 'text-only' && textOnly) return NONE; // 도구 없이 다시 보낸 뒤라면 같은 판정은 다시 오지 않는다(방어)
             return route('tool_unsupported', decided);
         },
@@ -153,7 +153,7 @@ export function createAgentToolRoute(state: AgentToolRouteState, p: { tools: Too
                 if (!state.observedSwitch) {
                     state.observedSwitch = true;
                     logger.info(`[ToolRoute] ${p.taskId ?? '-'} ${state.externalFullId} 필수 턴(${basis ?? requirement})의 확정된 빈 stop — enforce 였다면 내부 전환 관찰(observe)`);
-                    record('observed', 'empty_tool_turn');
+                    record('observed', 'empty_tool_turn', 'local');
                 }
                 return NONE;
             }
