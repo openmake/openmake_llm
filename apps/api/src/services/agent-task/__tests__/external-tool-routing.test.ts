@@ -364,16 +364,33 @@ describe('observe — 외부 필수 턴의 확정된 빈 stop 도 enforce 였다
             // enforce 는 종전 그대로, observe 는 같은 사유로 observed — 최대 1건, 로그도 1줄
             const expected = flag === 'true' ? enforceTrue : enforceFalse;
             expect(enforced.routes.map((r) => [r.reason, r.outcome])).toEqual(expected);
-            expect(observed.routes.map((r) => [r.reason, r.outcome])).toEqual(expected.map(([reason]) => [reason, 'observed']));
+            expect(observed.routes.map((r) => [r.reason, r.outcome, r.decision])).toEqual(expected.map(([reason]) => [reason, 'observed', 'local']));
             expect(observed.lines).toHaveLength(expected.length);
         });
+    });
+
+    it.each([
+        ['선택 턴(tool_history)', LATER, false, 'text-only', 'text-only'],
+        ['첫 행동 턴(first_action)', FIRST, false, 'local', 'switched'],
+        ['이미 전환을 쓴 상태의 필수 턴', FIRST, true, 'blocked', 'blocked'],
+    ] as const)('자동 도구 선택 400 의 observed decision — %s: %s (enforce 는 %s)', async (_label, req, fallbackDone, decision, enforceOutcome) => {
+        const once = async (mode: 'observe' | 'enforce') => {
+            process.env.EXTERNAL_TOOL_POLICY = mode;
+            logs.length = 0;
+            resetToolEvidenceForTest();
+            const { state } = externalState([() => { throw apiError(400, AUTO_400); }, () => ok('도구 없이 다시')], { fallbackDone });
+            await chatTurnWithRoleFallback(state, params({ toolRequirement: req.requirement, toolRequirementBasis: req.basis })).catch(() => undefined);
+            return routes().map((r) => [r.reason, r.outcome, r.decision]);
+        };
+        expect(await once('observe')).toEqual([['tool_unsupported', 'observed', decision]]);
+        expect(await once('enforce')).toEqual([['tool_unsupported', enforceOutcome, undefined]]); // enforce 기록은 outcome 이 결과 — decision 없음
     });
 
     it('기록 모양: 근거(basis)·via·모델 ID·switches 0 — 요청 원문·키는 없다', async () => {
         const observed = await turn('observe', 'true', () => emptyStop(), FIRST);
         expect(observed.routes).toEqual([{
             taskId: 't1', path: 'agent', via: 'direct', requested: 'ext-a:big', reason: 'empty_tool_turn', requirement: 'required', basis: 'first_action',
-            switches: 0, outcome: 'observed', latencyMs: expect.any(Number),
+            decision: 'local', switches: 0, outcome: 'observed', latencyMs: expect.any(Number),
         }]);
         expect(observed.lines).toEqual([expect.stringContaining('t1 ext-a:big 필수 턴(first_action)의 확정된 빈 stop — enforce 였다면 내부 전환 관찰(observe)')]);
         const raw = JSON.stringify(observed.routes) + observed.lines.join('\n');

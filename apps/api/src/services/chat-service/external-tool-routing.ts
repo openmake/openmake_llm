@@ -15,13 +15,14 @@
  *   그 요청은 named 없이 1회 다시. 검색어는 언제나 모델의 도구 호출 인자다(서버가 만들지 않는다). observe 는 기록만.
  * - observe 의 빈 턴: enforce 였다면 전환·중단했을 턴(EXTERNAL_EMPTY_FALLBACK 값까지 같은 판정·같은 우선순위)에 그 사유로 observed 1건과
  *   [ToolRoute] 로그 1줄 — 시도당 처음 하나만(enforce 는 거기서 끝난다). 재질문·응답·턴 수는 그대로다.
+ *   observed 기록은 모두 decision(enforce 였다면의 라우터 판정: text-only·local·blocked)을 싣는다 — 같은 사유도 실패·전환이 갈린다.
  * 전환 실행(로컬 1회·고지·도구 원장)은 external-fallback 의 기존 경로가 한다 — 여기서는 내부 분류 표식만 붙인다.
  *
  * @module services/chat-service/external-tool-routing
  */
 import {
     classifyToolFailure, classifyToolSuccess, decideToolRoute, isConfirmedEmptyStop, tagToolRoute,
-    ExternalToolRouteError, type ToolAttempt, type ToolEvidence, type ToolRequirement, type ToolRouteReason,
+    ExternalToolRouteError, type ToolAttempt, type ToolEvidence, type ToolRequirement, type ToolRoute, type ToolRouteReason,
 } from '../../llm/external-tool-policy';
 import { lookup, observe, type ToolEvidenceScope } from '../external-tool-evidence';
 import { modelFailure } from '../../llm/execution-policy';
@@ -132,8 +133,9 @@ export function createChatToolRouter(p: {
     /** 이번 호출에서 추론이 왔는가 — 어댑터 결과에는 추론 본문이 없어(콜백으로만 흐른다) 여기서 센다. 호출마다 새로 */
     let sawThinking = false;
     /** 같은 모델로 끝난 결과(도구 없이 다시·관찰만)의 이력 — 전환·중단은 external-fallback 이 남긴다 */
-    const record = (outcome: 'text-only' | 'observed', reason: ToolRouteReason = 'tool_unsupported') => historyEvent('tool_route', { requestId: p.requestId, route: {
-        path: 'chat', via, requested: p.resolved.fullId, reason, requirement: p.requirement, switches: 0, outcome, latencyMs: Date.now() - startedAt,
+    // observed 는 decision(enforce 였다면의 라우터 판정)을 함께 남긴다 — 같은 사유라도 실패·전환이 갈린다
+    const record = (outcome: 'text-only' | 'observed', reason: ToolRouteReason = 'tool_unsupported', decision?: ToolRoute) => historyEvent('tool_route', { requestId: p.requestId, route: {
+        path: 'chat', via, requested: p.resolved.fullId, reason, requirement: p.requirement, ...(decision && { decision }), switches: 0, outcome, latencyMs: Date.now() - startedAt,
     } });
     const ROUTE_MESSAGES: Record<ToolRouteReason, (tool?: string) => string> = {
         tool_unsupported: () => `'${p.resolved.fullId}' 모델이 이 경로의 자동 도구 선택을 받지 않습니다`,
@@ -146,11 +148,11 @@ export function createChatToolRouter(p: {
     const emptyFallback = enforce ? policy.emptyFallback : externalEmptyFallbackSwitch();
     /** observe: enforce 였다면 이 시도를 끝냈을(전환·중단) 판정을 이미 남겼다 — enforce 에선 그 뒤 판정이 오지 않으므로 더 남기지 않는다 */
     let observedStop = false;
-    const observeStop = (reason: ToolRouteReason, what: string): void => {
+    const observeStop = (reason: ToolRouteReason, decision: ToolRoute, what: string): void => {
         if (observedStop) return;
         observedStop = true;
         logger.info(`[ToolRoute] ${p.resolved.fullId} ${what} 관찰(observe)`);
-        record('observed', reason);
+        record('observed', reason, decision);
     };
 
     return {
@@ -172,7 +174,7 @@ export function createChatToolRouter(p: {
                     const emptyTurn = !called && !(result.content ?? '').trim() && !result.toolCalls?.length;
                     if (called || asked || emptyTurn || result.finishReason === 'aborted' || !enforce) {
                         if (!called && !asked && !emptyTurn && result.finishReason !== 'aborted') {
-                            observeStop('forced_tool_missing', `첫 턴 강제 도구(${name}) 미호출`);
+                            observeStop('forced_tool_missing', p.allowLocal ? 'local' : 'blocked', `첫 턴 강제 도구(${name}) 미호출`);
                         }
                         flush();
                         return null;
@@ -188,7 +190,7 @@ export function createChatToolRouter(p: {
                     if (hasDeterministicAnswer) return enforce ? 'keep' : null;
                     // 빈 응답 전환을 허용한 배포만 내부로(확정되지 않은 빈 턴 포함), 아니면 명시적 실패 — 재질문·일반 폴백 없음
                     const decided = emptyFallback && p.allowLocal && !visible ? 'local' : 'blocked';
-                    if (!enforce) { observeStop('forced_tool_missing', `첫 턴 강제 도구(${name}) 빈 턴 — enforce 였다면 ${decided}`); return null; }
+                    if (!enforce) { observeStop('forced_tool_missing', decided, `첫 턴 강제 도구(${name}) 빈 턴 — enforce 였다면 ${decided}`); return null; }
                     route = decided;
                     logger.warn(`[ToolRoute] ${p.resolved.fullId} 첫 턴 강제 도구(${name}) 빈 턴 — 재질문 없이 ${decided}`);
                     return routeError('forced_tool_missing', decided, false, name);
@@ -226,8 +228,8 @@ export function createChatToolRouter(p: {
             if (verdict !== 'unsupported') return 'rethrow';
             evidence = 'unsupported';
             observe(scope, 'unsupported', Date.now(), startedAt);
-            if (!enforce) { logger.info(`[ToolRoute] ${p.resolved.fullId} 자동 도구 선택 미지원 관찰(observe)`); record('observed'); return 'rethrow'; }
             const decided = decideToolRoute(p.requirement, 'unsupported', p.allowLocal);
+            if (!enforce) { logger.info(`[ToolRoute] ${p.resolved.fullId} 자동 도구 선택 미지원 관찰(observe)`); record('observed', 'tool_unsupported', decided); return 'rethrow'; }
             route = decided;
             logger.warn(`[ToolRoute] ${p.resolved.fullId} 자동 도구 선택 거절 — ${decided}`);
             if (decided === 'text-only' && !textOnly) { textOnly = true; record('text-only'); return 'retry-text-only'; }
@@ -252,7 +254,7 @@ export function createChatToolRouter(p: {
                 droppedToolFragment: result.droppedToolFragment, aborted: result.finishReason === 'aborted',
             });
             if (!confirmed) return null;
-            if (!enforce) { observeStop('empty_tool_turn', `확정된 빈 stop(${p.requirement}, ${phase}) — enforce 였다면 local`); return null; }
+            if (!enforce) { observeStop('empty_tool_turn', 'local', `확정된 빈 stop(${p.requirement}, ${phase}) — enforce 였다면 local`); return null; }
             route = 'local';
             logger.warn(`[ToolRoute] ${p.resolved.fullId} 확정된 빈 stop(${p.requirement}, ${phase}) — 내부 전환`);
             return routeError('empty_tool_turn', 'local');
