@@ -349,6 +349,7 @@ export async function chatTurnWithRoleFallback(
             const { status, kind } = modelFailure(chatErr);
             if (p.signal.aborted || kind === 'cancelled') throw chatErr;
             // 공급자가 밝힌 자동 도구 선택 거절 — 일반 재시도·기존 4xx 강등보다 먼저(하네스 P1). 일반 400 은 여기서 아무것도 하지 않는다
+            if (state.toolScope?.via === 'gateway' && (status === 401 || (chatErr as { code?: string })?.code === 'gateway_auth_failed')) throw chatErr;
             if (apply(route.onError(chatErr), kind)) continue;
             const msg = chatErr instanceof Error ? chatErr.message : String(chatErr);
             // 외부 role 모델 401~499 → 로컬 강등(작업당 1회) 후 즉시 같은 턴 재호출.

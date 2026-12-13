@@ -83,7 +83,7 @@ export class LLMClient {
         this.openai = new OpenAI({
             baseURL, apiKey: gateway?.masterKey || apiKey || 'sk-no-key', timeout,
             fetch: quotaExempt && apiKey
-                ? guardedProviderFetch(transport, (providerId ?? 'external') + ':' + baseURL, apiKey) : transport,
+                ? guardedProviderFetch(transport, (providerId ?? 'external') + ':' + baseURL, apiKey, gateway?.masterKey) : transport,
             ...(gateway ? { maxRetries: 0 } : this.config.maxRetries !== undefined && { maxRetries: this.config.maxRetries }),
             ...(headers && { defaultHeaders: headers }),
         });

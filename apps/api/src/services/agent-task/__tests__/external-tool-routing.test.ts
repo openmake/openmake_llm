@@ -308,3 +308,11 @@ describe('첫 행동 턴 사각지대(운영 observe 실측 — 미완 계획 �
         expect(routes()).toEqual([expect.objectContaining({ outcome: 'text-only', requirement: 'optional', basis: 'tool_history' })]);
     });
 });
+
+it('역할 게이트웨이 인증 실패는 사용자 키 오류나 내부 모델 전환으로 숨기지 않는다', async () => {
+    const { state, chat } = externalState([() => { throw apiError(401, { error: { code: 'gateway_auth_failed' } }); }]);
+    state.toolScope = { ...scopeFor(), via: 'gateway' };
+    await expect(chatTurnWithRoleFallback(state, params())).rejects.toMatchObject({ status: 401 });
+    expect(chat).toHaveBeenCalledTimes(1);
+    expect(createClient).not.toHaveBeenCalled();
+});

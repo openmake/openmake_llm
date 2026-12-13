@@ -33,9 +33,9 @@ async function withServer(statusOf: (c: Call) => number, run: (url: string, call
     }
 }
 
-const gatewayClient = (url: string, key: string) => new LLMClient({
+const gatewayClient = (url: string, key: string, masterKey = 'fixture-master') => new LLMClient({
     baseUrl: url + '/direct', model: 'vendor/model', apiKey: key, providerId: 'openrouter', quotaExempt: true,
-    gateway: { url, modelPrefix: 'openrouter', masterKey: 'fixture-master' },
+    gateway: { url, modelPrefix: 'openrouter', masterKey },
 });
 const directClient = (url: string, key: string) => new LLMClient({ baseUrl: url + '/direct', model: 'vendor/model', apiKey: key, providerId: 'openrouter', quotaExempt: true });
 const messages = [{ role: 'user' as const, content: 'ping' }];
@@ -65,3 +65,24 @@ it('401 로 거절된 키의 차단은 그 키·게이트웨이 경로에만 —
         expect(calls[2]).toMatchObject({ path: '/direct/chat/completions', auth: 'Bearer fixture-key-a', key: undefined });
     });
 }, 15000);
+
+it('게이트웨이 401은 사용자 키 거절로 단정하지 않고 마스터키 교체 즉시 재검증한다', async () => {
+    await withServer((c) => c.auth === 'Bearer fixture-old' ? 401 : 200, async (url, calls) => {
+        for (let i = 0; i < 2; i++) {
+            await expect(gatewayClient(url, 'fixture-same', 'fixture-old').chat(messages))
+                .rejects.toMatchObject({ status: 401, code: 'gateway_auth_failed' });
+        }
+        expect(calls).toHaveLength(1);
+        await expect(gatewayClient(url, 'fixture-same', 'fixture-new').chat(messages)).resolves.toMatchObject({ content: 'ok' });
+        expect(calls).toHaveLength(2);
+    });
+});
+
+it.each([undefined, '', '  ', 'sk-no-key'])('역할 게이트웨이 활성 시 미설정 마스터키는 설정 검증에서 거절한다 (%s)', (key) => {
+    const { envSchema } = jest.requireActual('../../config/env.schema') as typeof import('../../config/env.schema');
+    const config = { NODE_ENV: 'test', LLM_ROLE_GATEWAY_PROVIDERS: 'inherit', LLM_API_KEY: key };
+    const invalid = envSchema.safeParse(config);
+    expect(invalid.error?.issues.some(issue => issue.path[0] === 'LLM_API_KEY')).toBe(true);
+    expect(envSchema.safeParse({ ...config, LLM_ROLE_GATEWAY_PROVIDERS: '' }).success).toBe(true);
+    expect(envSchema.safeParse({ ...config, LLM_API_KEY: 'fixture-valid' }).success).toBe(true);
+});

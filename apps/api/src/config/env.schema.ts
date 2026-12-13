@@ -125,7 +125,7 @@ export const envSchema = z
 
         // LLM Backend (vLLM via LiteLLM proxy)
         LLM_BASE_URL: z.url().default(DEFAULT_CONFIG.llmBaseUrl),
-        LLM_API_KEY: z.string().default('sk-no-key'),
+        LLM_API_KEY: z.string().default(DEFAULT_CONFIG.llmApiKey),
         LLM_DEFAULT_MODEL: z.string().min(1).default('qwen3.8-flash-next'),
         LLM_TIMEOUT: positiveIntWithDefault(120000).refine((value) => value <= LLM_TIMEOUT_MAX_MS, {
             message: `LLM_TIMEOUT must be between 1 and ${LLM_TIMEOUT_MAX_MS} milliseconds`,
@@ -269,6 +269,10 @@ export const envSchema = z
 
     })
     .superRefine((data, ctx) => {
+        if (data.LLM_ROLE_GATEWAY_PROVIDERS?.trim() &&
+            (!data.LLM_API_KEY.trim() || data.LLM_API_KEY.trim() === DEFAULT_CONFIG.llmApiKey)) {
+            ctx.addIssue({ code: 'custom', path: ['LLM_API_KEY'], message: 'Role gateway requires a configured master key' });
+        }
         // dev/test 가 아닌 모든 환경 (production, staging, uat, qa, ...) 에서 시크릿 강제.
         // 화이트리스트 (production 만 검사) 패턴은 staging silent fallback 위험을 만들어 사용 안 함.
         if (!isUnsafeEnv(data.NODE_ENV)) {
