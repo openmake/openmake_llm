@@ -121,6 +121,14 @@ describe('POST /:taskId/fork', () => {
         await handler('post', '/:taskId/fork')(req({ fromTurn: 1 }), mockRes(), jest.fn());
         expect(setThinkingLevel).not.toHaveBeenCalled();
     });
+    it('도구 실행 근거는 물려주지 않는다 — 새 작업 체크포인트는 대화·완료 턴만(근거는 같은 작업에서만 복원)', async () => {
+        // 이력 행에는 근거가 없지만, 행 모양이 바뀌어도 분기 경로는 새 체크포인트를 따로 만든다
+        getCheckpoint.mockResolvedValue({ conversation: [{ role: 'user', content: 'hi' }], plan: null, executionProof: { taskId: 'src', executedTool: true, required: true } });
+        const res = mockRes();
+        await handler('post', '/:taskId/fork')(req({ fromTurn: 1 }), res, jest.fn());
+        expect(res.statusCode).toBe(201);
+        expect(Object.keys((updateAgentTask.mock.calls[0] as any)[1].checkpoint).sort()).toEqual(['completedTurn', 'conversation']);
+    });
     it.each([-1, 0])('0 기준 체크포인트 턴 %i 도 분기한다', async (turn) => {
         getCheckpoint.mockResolvedValue({ conversation: [{ role: 'user', content: 'hi' }], plan: null });
         const res = mockRes();

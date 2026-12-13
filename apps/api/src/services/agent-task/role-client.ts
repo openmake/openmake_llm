@@ -20,7 +20,7 @@ import { thinkOptionFor, noteThinkingFailure, type ThinkingRunState } from './th
 import type { AgentTaskThinkingLevel } from './types';
 import type { ToolScopeBase } from '../external-tool-evidence';
 import type { ToolRequirement } from '../../llm/external-tool-policy';
-import { createAgentToolRoute, type AgentRouteAction } from './external-tool-routing';
+import { createAgentToolRoute, type AgentRequirementBasis, type AgentRouteAction } from './external-tool-routing';
 
 const logger = createLogger('AgentTaskService');
 
@@ -42,6 +42,9 @@ export interface AgentRoleState {
     /** 외부 모델의 판정 범위(비밀 없음)·ID — 외부 도구 판정(하네스 P1)용. 내부로 전환하면 지운다 */
     toolScope?: ToolScopeBase;
     externalFullId?: string;
+    /** enforce 정책이 도구 경로를 바꾼 실행만 완료 전에 실행 근거를 검사한다. */
+    requireExecutionProof?: boolean;
+    executedTool?: boolean;
 }
 
 const thinkingInit = (level: AgentTaskThinkingLevel | undefined) => ({ thinkingLevel: level ?? 'off', thinkingFailures: 0, thinkingDowngraded: false }) as const;
@@ -109,8 +112,9 @@ export async function initAgentRoleState(
  * 외부 role 모델 → 내부 기본 모델 전환(작업당 1회) — 기존 4xx 강등과 외부 도구 판정(하네스 P1)이 함께 쓰는 단일 경로.
  * 전환 전에 fallbackDone 을 세우고 외부 상태를 지운다. 같은 taskId·대화·권한·남은 시간으로 이어 가며 하위 작업을 만들지 않는다.
  */
-export function switchToInternal(state: AgentRoleState, p: { taskId: string; userId: string; status: string; route?: { reason: string; requirement: string } }): void {
+export function switchToInternal(state: AgentRoleState, p: { taskId: string; userId: string; status: string; route?: { reason: string; requirement: string; basis?: string } }): void {
     const from = state.externalFullId;
+    const via = state.toolScope?.via;
     const to = getModelForRole('agent');
     state.fallbackDone = true;
     state.external = false;
@@ -119,7 +123,10 @@ export function switchToInternal(state: AgentRoleState, p: { taskId: string; use
     state.client = createClient({ model: to, userId: p.userId });
     historyEvent('model_fallback', { taskId: p.taskId, status: p.status });
     if (p.route) {
-        historyEvent('tool_route', { taskId: p.taskId, route: { path: 'agent', requested: from ?? 'external', served: `local-llm:${to}`, reason: p.route.reason, requirement: p.route.requirement, switches: 1, outcome: 'switched' } });
+        historyEvent('tool_route', { taskId: p.taskId, route: {
+            path: 'agent', via, requested: from ?? 'external', served: `local-llm:${to}`, reason: p.route.reason, requirement: p.route.requirement,
+            ...(p.route.basis && { basis: p.route.basis }), switches: 1, outcome: 'switched',
+        } });
     }
 }
 
@@ -252,17 +259,23 @@ export async function chatTurnWithRoleFallback(
         onThinkingDowngrade?: (note: string) => void;
         /** 이 턴에서 모델이 도구를 반드시 불러야 하는가(외부 하네스 P1) — 미지정이면 도구가 있으면 optional */
         toolRequirement?: ToolRequirement;
+        /** toolRequirement 의 구조화 근거(external-tool-routing#agentToolRequirementOf) — 이력에만 쓴다 */
+        toolRequirementBasis?: AgentRequirementBasis;
     },
 ): Promise<Awaited<ReturnType<LLMClient['chat']>>> {
     // 외부 도구 판정(하네스 P1, 기본 off) — 전송 방식이 정해지는 시점(이 호출의 도구·스트리밍)에 만든다
-    const route = createAgentToolRoute(state, { tools: p.tools, requirement: p.toolRequirement, stream: !!p.onToken, taskId: p.taskId });
+    const route = createAgentToolRoute(state, { tools: p.tools, requirement: p.toolRequirement, basis: p.toolRequirementBasis, stream: !!p.onToken, taskId: p.taskId });
     /** 판정 결과 처리 — true 면 같은 턴을 다시 부른다. 중단은 던진다 */
     const apply = (action: AgentRouteAction, status: string): boolean => {
         if (!action) return false;
         if (action.kind === 'blocked') throw action.error;
+        // 도구 없이 다시 묻는 경우도 포함한다. 인자 오류 안내가 저널에 있어도 실행 근거는 아니다.
+        if (route.basis === 'first_action' || route.basis === 'pending_plan' || route.basis === 'tool_history') {
+            state.requireExecutionProof = true;
+        }
         if (action.kind === 'switch') {
             logger.warn(`[AgentTask] ${p.taskId} 외부 모델 ${state.externalFullId} 도구 경로(${action.reason}) — 내부 모델로 전환`);
-            switchToInternal(state, { taskId: p.taskId, userId: p.userId, status, route: { reason: action.reason, requirement: route.requirement } });
+            switchToInternal(state, { taskId: p.taskId, userId: p.userId, status, route: { reason: action.reason, requirement: route.requirement, basis: route.basis } });
         }
         return true;
     };
@@ -336,6 +349,7 @@ export async function chatTurnWithRoleFallback(
             const { status, kind } = modelFailure(chatErr);
             if (p.signal.aborted || kind === 'cancelled') throw chatErr;
             // 공급자가 밝힌 자동 도구 선택 거절 — 일반 재시도·기존 4xx 강등보다 먼저(하네스 P1). 일반 400 은 여기서 아무것도 하지 않는다
+            if (state.toolScope?.via === 'gateway' && (status === 401 || (chatErr as { code?: string })?.code === 'gateway_auth_failed')) throw chatErr;
             if (apply(route.onError(chatErr), kind)) continue;
             const msg = chatErr instanceof Error ? chatErr.message : String(chatErr);
             // 외부 role 모델 401~499 → 로컬 강등(작업당 1회) 후 즉시 같은 턴 재호출.
