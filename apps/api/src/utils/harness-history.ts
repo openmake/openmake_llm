@@ -8,7 +8,8 @@ type Stage = 'chat_start' | 'chat_done' | 'chat_error' | 'chat_cancelled' | 'cha
 /** 외부 도구 판정·전환 기록(하네스 P1) — 모델 ID·사유 코드·횟수·결과만. 본문·도구 인자·비밀·사용자 ID 원문은 싣지 않는다 */
 export type ToolRouteHistory = {
     path: 'chat' | 'agent'; via?: 'gateway' | 'direct'; requested: string; served?: string; reason: string;
-    requirement?: string; switches: number; outcome: string; latencyMs?: number;
+    requirement?: string; /** requirement 의 구조화 근거(Agent: pending_plan·first_action 등) — 요청 원문은 남기지 않는다 */ basis?: string;
+    switches: number; outcome: string; latencyMs?: number;
 };
 type Link = { requestId?: string | null; taskId?: string; status?: string; route?: ToolRouteHistory };
 

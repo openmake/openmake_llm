@@ -23,12 +23,35 @@ import type { ChatMessage, ToolDefinition } from '../../llm/types';
 const PENDING: ReadonlySet<string> = new Set(['not_started', 'in_progress']);
 
 /**
- * PURE: 이 턴에서 모델이 도구를 반드시 불러야 하는가 — 도구 목록 길이만으로 required 로 보지 않는다.
- * 마무리 턴·도구 없음은 none, 계획에 끝나지 않은 단계가 있으면 required(도구 없이 답하면 허위 완료가 된다), 그 밖엔 optional.
+ * 판정 근거(구조화) — 이력에 requirement 와 함께 남겨 "왜 필수였나" 를 키워드 없이 설명한다.
+ * - final_turn·no_tools: none
+ * - pending_plan: 계획에 끝나지 않은 단계(도구 없이 답하면 허위 완료)
+ * - first_action: 이 작업에서 아직 도구 결과가 하나도 없는 첫 행동 턴 — 여기서 도구 없이 답하면 작업 공간을 한 번도 보지 않은 채
+ *   끝난다(운영 observe 실측: 미완 계획 없는 첫 턴의 파일 목록 요청이 optional 로 분류됐다). 도구 결과가 한 번이라도 생기면 해제된다.
+ * - tool_history: 도구 결과가 이미 있고 미완 단계가 없다 — 모델이 도구 없이 마무리해도 된다(optional)
  */
-export function agentToolRequirement(p: { finalTurn: boolean; toolCount: number; plan?: ReadonlyArray<{ status: string }> }): ToolRequirement {
-    if (p.finalTurn || p.toolCount === 0) return 'none';
-    return (p.plan ?? []).some((s) => PENDING.has(s.status)) ? 'required' : 'optional';
+export type AgentRequirementBasis = 'final_turn' | 'no_tools' | 'pending_plan' | 'first_action' | 'tool_history';
+
+/**
+ * PURE: 이 턴에서 모델이 도구를 반드시 불러야 하는가와 그 근거 — 도구 목록 길이·요청 문구로 정하지 않는다.
+ * toolResults 는 이 작업 대화(저널)에 쌓인 도구 결과 수 — 모르면(undefined) first_action 을 적용하지 않는다.
+ */
+export function agentToolRequirementOf(p: { finalTurn: boolean; toolCount: number; plan?: ReadonlyArray<{ status: string }>; toolResults?: number }): { requirement: ToolRequirement; basis: AgentRequirementBasis } {
+    if (p.finalTurn) return { requirement: 'none', basis: 'final_turn' };
+    if (p.toolCount === 0) return { requirement: 'none', basis: 'no_tools' };
+    if ((p.plan ?? []).some((s) => PENDING.has(s.status))) return { requirement: 'required', basis: 'pending_plan' };
+    if (p.toolResults === 0) return { requirement: 'required', basis: 'first_action' };
+    return { requirement: 'optional', basis: 'tool_history' };
+}
+
+/** PURE: agentToolRequirementOf 의 requirement 만 */
+export function agentToolRequirement(p: Parameters<typeof agentToolRequirementOf>[0]): ToolRequirement {
+    return agentToolRequirementOf(p).requirement;
+}
+
+/** PURE: 대화(저널)에 쌓인 도구 결과 수 — turn-executor 가 실행한 도구마다 role 'tool' 메시지를 남긴다 */
+export function countToolResults(conversation: ReadonlyArray<{ role: string }>): number {
+    return conversation.reduce((n, m) => (m.role === 'tool' ? n + 1 : n), 0);
 }
 
 /** 판정에 필요한 역할 상태 조각 — role-client 의 AgentRoleState 가 그대로 맞는다 */
@@ -51,18 +74,22 @@ export interface AgentToolRoute {
     /** 정상 반환 직전 — 지원 관찰, 외부 필수 턴의 확정된 빈 stop 이면 전환 */
     onResult(out: ChatMessage & { metrics?: { finish_reason?: string } }): AgentRouteAction;
     requirement: ToolRequirement;
+    /** requirement 의 구조화 근거(호출부가 준 경우) — 전환 이력에도 그대로 남긴다 */
+    basis?: AgentRequirementBasis;
 }
 
 const NONE: AgentRouteAction = null;
 
-export function createAgentToolRoute(state: AgentToolRouteState, p: { tools: ToolDefinition[]; requirement?: ToolRequirement; stream: boolean; taskId?: string }): AgentToolRoute {
+export function createAgentToolRoute(state: AgentToolRouteState, p: { tools: ToolDefinition[]; requirement?: ToolRequirement; basis?: AgentRequirementBasis; stream: boolean; taskId?: string }): AgentToolRoute {
     const requirement: ToolRequirement = p.requirement ?? (p.tools.length > 0 ? 'optional' : 'none');
+    const basis = p.requirement ? p.basis : undefined; // requirement 없이 basis 만 오면 근거가 맞지 않는다
     const policy = externalToolPolicy();
     let textOnly = false;
     const startedAt = Date.now();
     /** 전환하지 않고 끝난 결과의 이력 — 전환은 role-client#switchToInternal 이 남긴다 */
     const record = (outcome: 'text-only' | 'observed' | 'blocked', reason: ToolRouteReason) => historyEvent('tool_route', { taskId: p.taskId, route: {
-        path: 'agent', via: state.toolScope?.via, requested: state.externalFullId ?? 'external', reason, requirement, switches: 0, outcome, latencyMs: Date.now() - startedAt,
+        path: 'agent', via: state.toolScope?.via, requested: state.externalFullId ?? 'external', reason, requirement, ...(basis && { basis }),
+        switches: 0, outcome, latencyMs: Date.now() - startedAt,
     } });
     const sentTools = () => (textOnly ? [] : p.tools);
     /** 지금 상태가 판정 대상인가 — 호출 중에 내부로 바뀌면(전환·기존 4xx 강등) 그 뒤로는 대상이 아니다 */
@@ -90,6 +117,7 @@ export function createAgentToolRoute(state: AgentToolRouteState, p: { tools: Too
 
     return {
         requirement,
+        basis,
         tools: sentTools,
         beforeCall() {
             const a = active();

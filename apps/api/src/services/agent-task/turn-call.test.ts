@@ -191,6 +191,30 @@ describe('callAgentTurnWithBudget — 출력 반복 기록', () => {
     });
 });
 
+describe('외부 도구 판정 인자 — 계획·도구 결과 수(구조 정보)로만 정한다', () => {
+    const tool = { type: 'function', function: { name: 'list_dir', description: 'x', parameters: { type: 'object', properties: {} } } } as never;
+    const argsOf = () => chat.mock.calls[0][1] as { toolRequirement: string; toolRequirementBasis: string };
+    beforeEach(() => chat.mockResolvedValue({ content: 'ok' }));
+
+    it('운영 observe 실측 재현: 미완 계획 없는 첫 턴(도구 결과 0)은 optional 이 아니라 required(first_action)', async () => {
+        await callAgentTurnWithBudget({ ...base(), tools: [tool], conversation: [{ role: 'user', content: '작업 공간의 파일 목록을 보여 줘' }] as never, plan: [] });
+        expect(argsOf()).toMatchObject({ toolRequirement: 'required', toolRequirementBasis: 'first_action' });
+    });
+    it('도구 결과가 한 번이라도 생긴 뒤에는 미완 단계가 없으면 optional — 모든 턴을 필수로 만들지 않는다', async () => {
+        const conversation = [{ role: 'user', content: 'q' }, { role: 'assistant', content: '' }, { role: 'tool', content: 'a.txt', tool_name: 'list_dir' }];
+        await callAgentTurnWithBudget({ ...base(), tools: [tool], conversation: conversation as never, plan: [] });
+        expect(argsOf()).toMatchObject({ toolRequirement: 'optional', toolRequirementBasis: 'tool_history' });
+    });
+    it('미완 단계가 있으면 도구 결과와 무관하게 required(pending_plan), 마무리 턴은 none', async () => {
+        const conversation = [{ role: 'tool', content: 'x', tool_name: 'list_dir' }];
+        await callAgentTurnWithBudget({ ...base(), tools: [tool], conversation: conversation as never, plan: [{ status: 'in_progress' }] });
+        expect(argsOf()).toMatchObject({ toolRequirement: 'required', toolRequirementBasis: 'pending_plan' });
+        chat.mockClear();
+        await callAgentTurnWithBudget({ ...base(), tools: [tool], finalTurn: true, plan: [{ status: 'in_progress' }] });
+        expect(argsOf()).toMatchObject({ toolRequirement: 'none', toolRequirementBasis: 'final_turn' });
+    });
+});
+
 describe('partialResultOf', () => {
     it('시간 예산으로 끊긴 마무리 턴의 부분 본문만 결과로 남긴다', () => {
         expect(partialResultOf(new AgentTaskTurnTimeout('보고서 초안')).result).toContain('보고서 초안');
