@@ -169,6 +169,28 @@ it('원장: 로컬 대상은 costOwner user 유지', async () => {
     expect(recordCostMock.mock.calls[0][0]).toMatchObject({ rateKey: 'assigned-embed', costOwner: 'user', quantity: 2 });
 });
 
+it('원장: 서버 공용 키 대상은 costOwner server — 사용자 몫(user)으로 적지 않는다', async () => {
+    resolveMock.mockResolvedValue({ ...TARGET, fullId: 'openai:emb', providerId: 'openai', model: 'openai/emb', costOwner: 'server' });
+    callJsonMock.mockImplementation(okEmbed());
+    await selectRelevantToolsEmbedding('g', [tool('a')] as never, { budget: 1, costUserId: 'u1' });
+    expect(recordCostMock.mock.calls[0][0]).toMatchObject({ kind: 'search.embed', costOwner: 'server', quantity: 2 });
+});
+
+it('원장: 센 호출 전부가 입력 토큰 수를 주면 합계를 meta.promptTokens 로, 하나라도 빠지면 싣지 않는다', async () => {
+    resolveMock.mockResolvedValue({ ...TARGET, fullId: 'openai:emb', providerId: 'openai', model: 'openai/emb', costOwner: 'user', source: 'user' });
+    const withUsage = (tokens: number | undefined) => async (t: unknown, o: { body: { input: string[] } }) =>
+        ({ ...(await okEmbed()(t, o)), ...(tokens !== undefined ? { usage: { prompt_tokens: tokens } } : {}) });
+    callJsonMock.mockImplementationOnce(withUsage(30)).mockImplementationOnce(withUsage(4));
+    await selectRelevantToolsEmbedding('g', [tool('a')] as never, { budget: 1, costUserId: 'u1' });
+    expect(recordCostMock.mock.calls[0][0]).toMatchObject({ costOwner: 'byok', quantity: 2, meta: { promptTokens: 34 } });
+
+    recordCostMock.mockReset(); clearToolVectorCache();
+    callJsonMock.mockImplementationOnce(withUsage(30)).mockImplementationOnce(withUsage(undefined));
+    await selectRelevantToolsEmbedding('g', [tool('a')] as never, { budget: 1, costUserId: 'u1' });
+    expect(recordCostMock.mock.calls[0][0]).toMatchObject({ quantity: 2 });
+    expect(recordCostMock.mock.calls[0][0].meta).toBeUndefined();
+});
+
 describe('부분 성공 원장', () => {
     const catalog = Array.from({ length: 65 }, (_, i) => tool(`t${i}`)) as never;
 

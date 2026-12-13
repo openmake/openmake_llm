@@ -70,7 +70,8 @@ interface CostEstimate {
 }
 
 /* ── 월 명세서 섹션 (F25 PR-5, GET /api/usage/statements) — 원장(cost_ledger) 기반 실제 회계. 가상 환산(CostEstimateSection)과 구분. */
-interface StatementLine { kind: string; rateKey: string; unit: string; quantity: number; usdMicros: number }
+/** unpricedQuantity — 단가 미등록 수량(그 몫의 0 은 무료가 아니다). null·없음 = 근거를 남기기 전 물질화본 */
+interface StatementLine { kind: string; rateKey: string; unit: string; quantity: number; usdMicros: number; unpricedQuantity?: number | null }
 interface Statement { periodStart: string; periodEnd: string; totalUsdMicros: number; lines: StatementLine[]; materialized: boolean }
 
 function StatementSection() {
@@ -118,13 +119,22 @@ function StatementSection() {
               {st.lines.map((l) => (
                 <tr key={`${l.kind}|${l.rateKey}|${l.unit}`}>
                   <Td>{l.kind}</Td><Td className="font-mono text-xs">{l.rateKey}</Td><Td>{l.unit}</Td>
-                  <Td>{l.quantity.toLocaleString(locale)}</Td><Td>{usd(l.usdMicros)}</Td>
+                  <Td>{l.quantity.toLocaleString(locale)}</Td>
+                  <Td>
+                    {usd(l.usdMicros)}
+                    {(l.unpricedQuantity ?? 0) > 0 && (
+                      <span className="ml-1 text-xs text-muted" title={t("statementUnpricedHint")}>
+                        {t("statementUnpriced", { qty: (l.unpricedQuantity ?? 0).toLocaleString(locale) })}
+                      </span>
+                    )}
+                  </Td>
                 </tr>
               ))}
               <tr><Td className="font-medium">{t("statementTotal")}</Td><Td></Td><Td></Td><Td></Td><Td className="font-medium">{usd(st.totalUsdMicros)}</Td></tr>
             </tbody>
           </Table>
         )}
+        {st.lines.some((l) => (l.unpricedQuantity ?? 0) > 0) && <p className="mt-2 text-xs text-muted">{t("statementUnpricedHint")}</p>}
       </CardContent>
     </Card>
   );
