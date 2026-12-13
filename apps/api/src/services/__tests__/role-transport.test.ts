@@ -5,6 +5,7 @@
 const mockConfig = {
     llmGatewayProviders: ['openrouter'],
     llmRoleGatewayProviders: ['openrouter'] as string[],
+    llmRoleGatewayCanary: '',
     llmBaseUrl: 'http://127.0.0.1:13401',
     llmApiKey: 'fixture-master',
 };
@@ -50,4 +51,20 @@ describe('roleTransport — 판정 범위와 전송 경로', () => {
         expect(custom.gateway).toBeUndefined();
         expect(custom.toolScope).toMatchObject({ via: 'direct', endpoint: 'https://custom.invalid/v1' });
     });
+});
+
+it('한정 전환은 같은 공급자의 정확한 사용자만 포함하고 해제 후 직결로 복귀한다', () => {
+    mockConfig.llmRoleGatewayProviders = [];
+    mockConfig.llmRoleGatewayCanary = 'openrouter:trial';
+    const route = (owner: string) => roleTransport(owner, fullId, base, 'fixture-key').toolScope.via;
+    try {
+        expect(route('user:trial')).toBe('gateway');
+        for (const owner of ['global', 'user:trial2', 'user:other', 'trial']) expect(route(owner)).toBe('direct');
+        expect(roleTransport('user:trial', fullId, 'https://custom.invalid/v1', 'fixture-key').gateway).toBeUndefined();
+        mockConfig.llmRoleGatewayCanary = 'other:trial';
+        expect(route('user:trial')).toBe('direct');
+    } finally {
+        mockConfig.llmRoleGatewayCanary = '';
+    }
+    expect(route('user:trial')).toBe('direct');
 });

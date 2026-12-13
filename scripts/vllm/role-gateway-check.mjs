@@ -21,6 +21,10 @@ export function audit(app, proxy, probeModel) {
   if (!(roles.length === 1 && roles[0] === 'inherit') && roles.some(id => !chat.has(id))) {
     issues.push('역할 목록은 채팅 목록의 부분집합 또는 inherit 단독이어야 함');
   }
+  const canary = app.LLM_ROLE_GATEWAY_CANARY?.trim();
+  if (canary && (roles.length || !/^[a-z0-9-]+:[A-Za-z0-9_-]+$/.test(canary) || !chat.has(canary.split(':')[0]))) {
+    issues.push('한정 전환은 역할 목록 없이 채팅 공급자와 단일 사용자만 지정해야 함');
+  }
   return issues;
 }
 
@@ -32,7 +36,7 @@ if (isEntrypoint(import.meta.url)) {
     const issues = audit(app, proxy, probe);
     for (const message of issues) console.error(message);
     console.log('설정 불일치 ' + issues.length + '건, 역할 정책 ' +
-      (app.LLM_ROLE_GATEWAY_PROVIDERS?.trim() ? '설정됨' : '기존 직결 유지') +
+      (app.LLM_ROLE_GATEWAY_CANARY?.trim() ? '계정 한정' : app.LLM_ROLE_GATEWAY_PROVIDERS?.trim() ? '설정됨' : '기존 직결 유지') +
       (probe ? '' : ', 점검 모델 미확인'));
     process.exitCode = issues.length ? 1 : 0;
   } catch {
