@@ -278,42 +278,8 @@ export const LOOP_DETECTION = {
 // (GV_METRICS 상수는 2026-07-18 strategy 계층 폐기 2단계로 삭제 —
 //  유일 소비자였던 generate-verify-strategy 와 함께 제거됨.)
 
-// ============================================
-// 외부 LLM 도구 노출 정책
-// ============================================
-
-export const MODEL_AVAILABILITY_PROBE = {
-    /** 모델 1건당 상한 — 초과 시 '판정 보류'(기록 안 함). MODEL_PROBE_TIMEOUT_MS */
-    TIMEOUT_MS: parseInt(process.env.MODEL_PROBE_TIMEOUT_MS || '20000', 10),
-    /** 동시 프로브 수 — upstream rate limit 회피. MODEL_PROBE_CONCURRENCY */
-    CONCURRENCY: parseInt(process.env.MODEL_PROBE_CONCURRENCY || '6', 10),
-} as const;
-
-export const EXTERNAL_CHAT_FALLBACK = {
-    /** 기능 게이트 — 끄려면 EXTERNAL_CHAT_LOCAL_FALLBACK=false */
-    ENABLED: process.env.EXTERNAL_CHAT_LOCAL_FALLBACK !== 'false',
-    /** status 코드가 없을 때 폴백 대상으로 볼 ProviderError code (CSV 오버라이드 가능) */
-    RETRYABLE_CODES: (process.env.EXTERNAL_CHAT_FALLBACK_CODES
-        || 'INVALID_API_KEY,QUOTA_EXCEEDED,INSUFFICIENT_CREDIT,SUBSCRIPTION_REQUIRED,MODEL_ACCESS_RESTRICTED,MODEL_NOT_FOUND,UPSTREAM_ERROR,UPSTREAM_TIMEOUT')
-        .split(',').map((s) => s.trim()).filter(Boolean),
-} as const;
-
-/** 외부 도구 판정·전환(하네스 P1, llm/external-tool-policy) — 기본 off. observe 는 판정만 기록, enforce 는 도구 생략·내부 전환까지.
- * 빈 응답 전환은 enforce + EXTERNAL_EMPTY_FALLBACK=true 둘 다 필요. 배정 보호는 EXTERNAL_TOOL_REQUIRED_SLOTS 에 적은 슬롯만. 호출 시점에 읽는다. */
-export type ExternalToolPolicyMode = 'off' | 'observe' | 'enforce';
-export function externalToolPolicy() {
-    const raw = (process.env.EXTERNAL_TOOL_POLICY ?? '').trim().toLowerCase();
-    const mode: ExternalToolPolicyMode = raw === 'observe' || raw === 'enforce' ? raw : 'off';
-    const pos = (v: string | undefined, d: number) => { const n = Math.floor(Number(v)); return Number.isFinite(n) && n > 0 ? n : d; }; // 0·음수·문자는 기본값
-    return {
-        mode,
-        emptyFallback: mode === 'enforce' && process.env.EXTERNAL_EMPTY_FALLBACK === 'true',
-        evidenceMaxEntries: pos(process.env.EXTERNAL_TOOL_EVIDENCE_MAX, 2048),
-        unsupportedTtlMs: pos(process.env.EXTERNAL_TOOL_UNSUPPORTED_TTL_MS, 10 * 60_000),
-        supportedTtlMs: pos(process.env.EXTERNAL_TOOL_SUPPORTED_TTL_MS, 60 * 60_000),
-        requiredSlots: (process.env.EXTERNAL_TOOL_REQUIRED_SLOTS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
-    };
-}
+// (외부 LLM 도구 노출 정책 — MODEL_AVAILABILITY_PROBE·EXTERNAL_CHAT_FALLBACK·externalToolPolicy 등은
+//  runtime-limits-external-tools 로 옮김. 공개 진입점은 그대로 config/runtime-limits.)
 
 /**
  * 도구 결과 언어 리마인더 + 답변 언어 가드 관측 (2026-09-05).

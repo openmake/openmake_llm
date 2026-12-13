@@ -281,14 +281,16 @@ describe('6. 400 이 아닌 확정된 빈 stop(운영 채팅에서 관측된 증
         expect(routes()).toHaveLength(0);
     });
 
-    it.each([['observe'], ['off']])('%s, 명시적 필수 턴: 기존 재질문(도구 끈 턴) 1회 그대로 — 실패·전환 없음', async (mode) => {
+    it.each([['observe'], ['off']])('%s, 명시적 필수 턴: 기존 재질문(도구 끈 턴) 1회 그대로 — 실패·전환 없음(observe 는 enforce 였다면의 사유로 기록만 1건)', async (mode) => {
         policy(mode === 'off' ? undefined : mode, 'false');
         const r = chat(SEARCH_ASK);
         await expect(r.out).resolves.toContain('재질문 답');
         expect(external.shapes).toHaveLength(2);
         expect(external.shapes[1].toolCount).toBe(0);
         expect(local.shapes).toHaveLength(0);
-        expect(routes()).toHaveLength(0);
+        expect(routes()).toEqual(mode === 'observe'
+            ? [expect.objectContaining({ reason: 'forced_tool_missing', requirement: 'required', switches: 0, outcome: 'observed' })]
+            : []);
     });
 
     it('대조: EXTERNAL_EMPTY_FALLBACK=true 면 같은 빈 stop 이 empty_tool_turn 으로 전환된다(tool_unsupported 와 다른 사유)', async () => {

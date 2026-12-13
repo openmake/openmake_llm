@@ -1,7 +1,7 @@
 /**
  * 외부 도구 판정·전환 정책 변수(하네스 P1) — 기본 off·false, 빈 응답 전환은 enforce + true 둘 다 필요.
  */
-import { externalToolPolicy } from './runtime-limits-tools';
+import { externalToolPolicy } from './runtime-limits-external-tools';
 
 const KEYS = ['EXTERNAL_TOOL_POLICY', 'EXTERNAL_EMPTY_FALLBACK', 'EXTERNAL_TOOL_REQUIRED_SLOTS', 'EXTERNAL_TOOL_EVIDENCE_MAX', 'EXTERNAL_TOOL_UNSUPPORTED_TTL_MS', 'EXTERNAL_TOOL_SUPPORTED_TTL_MS'] as const;
 const saved: Record<string, string | undefined> = {};
