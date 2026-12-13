@@ -50,6 +50,21 @@ describe('recordCostAsync', () => {
         resetConfig();
         resetKeyValueStoreForTests();
     });
+    test.each([
+        ['nowhere:model', undefined, undefined, 'unpriced'],
+        ['nowhere:model', undefined, 0, 'direct'],
+        ['nowhere:model', '*', undefined, 'db_wildcard'],
+        ['nowhere:model', 'nowhere:model', undefined, 'db_exact'],
+        ['openrouter:openai/gpt-5', undefined, undefined, 'catalog_model'],
+        ['openrouter:example', undefined, undefined, 'catalog_provider'],
+    ] as const)('외부 원장 단가 근거 %s %s %s → %s', async (rateKey, dbKey, directCostUsdMicros, rateSource) => {
+        if (dbKey) listAll.mockResolvedValue([{ kind: 'llm.external', rate_key: dbKey, unit: 'token_in', usd_micros_per_unit: '0' }]);
+        await recordCostAsync({ userId: 'u1', kind: 'llm.external', rateKey, unit: 'token_in', quantity: 2,
+            directCostUsdMicros, costOwner: 'byok', meta: { promptTokens: 2 } });
+        expect(insert).toHaveBeenCalledWith(expect.objectContaining({ meta: { promptTokens: 2, rateSource } }));
+        if (!rateSource.startsWith('catalog')) expect(insert).toHaveBeenCalledWith(expect.objectContaining({ costUsdMicros: 0 }));
+    });
+
     test('DB 단가 × 수량 을 반올림해 적재하고 활성 조직을 귀속', async () => {
         listAll.mockResolvedValue([{ kind: 'llm.local', rate_key: '*', unit: 'token_in', usd_micros_per_unit: '2' }]);
         await recordCostAsync({ userId: 'u1', kind: 'llm.local', rateKey: 'm', unit: 'token_in', quantity: 1001, costOwner: 'user' });
