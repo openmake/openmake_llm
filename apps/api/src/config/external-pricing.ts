@@ -87,6 +87,14 @@ export function computeCostMicros(
     return Math.round(inputCost + outputCost + thinkingCost);
 }
 
+// 단가가 없는 경우와 명시된 0을 구분한다. 공급자 기본 단가는 모델별 실측 단가가 아니다.
+export function externalRateSource(fullId: string): 'catalog_model' | 'catalog_provider' | 'unpriced' {
+    const i = fullId.indexOf(':');
+    if (i <= 0) return 'unpriced';
+    if (Object.hasOwn(MODEL_PRICING, fullId)) return 'catalog_model';
+    return Object.hasOwn(PROVIDER_FALLBACK_PRICING, fullId.slice(0, i)) ? 'catalog_provider' : 'unpriced';
+}
+
 /**
  * 디버깅용 — 등록된 모델 단가 조회
  */

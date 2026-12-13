@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.178.0](https://github.com/openmake/openmake_llm/compare/v1.177.0...v1.178.0) (2026-12-13)
+
+
+### ✨ 기능
+
+* **agent-task:** 외부 role 모델의 도구 거절·빈 필수 턴을 판정해 내부로 한 번 전환 ([325aaeb](https://github.com/openmake/openmake_llm/commit/325aaebe29cbe68df1ee6926e43e6dfb141a2d60))
+* **api:** 외부 도구 판정 기록과 도구 필수 슬롯 배정 보호 추가 ([b8f08cd](https://github.com/openmake/openmake_llm/commit/b8f08cdd78f3feb706617d20829a618ac62c83d2))
+* **api:** 외부 도구 판정 정책 변수 검증·이력 보강과 환경 변수 안내 추가 ([2746839](https://github.com/openmake/openmake_llm/commit/2746839bb17242c2c5419be5a1509d7064363747))
+* **chat:** 외부 도구 거절·빈 응답을 채팅 경로에서 판정하고 내부로 한 번 전환 ([c17b7aa](https://github.com/openmake/openmake_llm/commit/c17b7aaa46dc9246e97e624190e86c76f7d6f2cb))
+* **llm:** 외부 도구 판정 공통 함수와 정책 기본값 off 추가 ([ab7055d](https://github.com/openmake/openmake_llm/commit/ab7055d4253692be0955a35056a7beccf946e753))
+
+
+### 🐛 버그 수정
+
+* **chat:** 보내기 전에 내부로 돌린 요청은 외부 사용량 행을 남기지 않음 ([798d9d4](https://github.com/openmake/openmake_llm/commit/798d9d4dfc027417be2bcdecc8bfd26429998e7b))
+
 ## [1.177.0](https://github.com/openmake/openmake_llm/compare/v1.176.1...v1.177.0) (2026-12-13)
 
 
