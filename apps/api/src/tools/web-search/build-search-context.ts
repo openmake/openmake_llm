@@ -35,6 +35,7 @@ import {
 import { createLogger } from '../../utils/logger';
 import { decideEgress } from '../../config/egress-policy';
 import { MESSAGE_URL_PATTERN, URL_STRIPPED_QUERY_MIN_CHARS } from '../../config/message-urls';
+import { preSearchMessageDigest, type PreSearchEvidence } from './pre-search-evidence';
 
 const logger = createLogger('WebSearchContext');
 
@@ -57,6 +58,11 @@ interface BuildWebSearchContextResult {
     sources: SearchSourceRef[];
     /** 사전 검색을 실제로 돌려 응답을 받았는가(결과 0건 포함, 실패 · 건너뜀은 false) — 답의 검색 횟수(D12)에 1회로 센다 */
     searched: boolean;
+    /**
+     * 첫 턴 web_search 강제를 대신할 수 있는 근거 — 결과 1건 이상을 블록으로 넣었을 때만(결과 0건·실패·건너뜀·안전망 문구는 없음).
+     * `searched` 와 다르다: 검색 횟수는 0건도 세지만 근거는 모델이 볼 결과가 있어야 한다(pre-search-evidence)
+     */
+    evidence?: PreSearchEvidence;
 }
 
 /**
@@ -85,6 +91,7 @@ export async function buildWebSearchContext(opts: {
     let webSearchContext = '';
     let sources: SearchSourceRef[] = [];
     let searched = false;
+    let evidence: PreSearchEvidence | undefined;
 
     // 반출 관문(config/egress-policy) — 민감 자료가 든 메시지는 검색어로 밖에 보내지 않는다.
     const internalOnly = !explicitlyDisabled && (webSearchEnabled || isCurrentEventsQuery) && decideEgress({ texts: [message] }).internalOnly;
@@ -123,6 +130,7 @@ export async function buildWebSearchContext(opts: {
                 webSearchContext = `\n\n## 🔍 ${tpl.header} (${new Date().toLocaleDateString(tpl.locale)} )\n` +
                     `${tpl.instruction}\n\n${body}\n`;
                 sources = toSourceRefs(searchResults, { maxResults: WEB_SEARCH_INJECTION.MAX_RESULTS, maxSnippetChars: WEB_SEARCH_INJECTION.MAX_SNIPPET_CHARS });
+                if (sources.length > 0) evidence = { messageDigest: preSearchMessageDigest(message), block: webSearchContext, resultCount: sources.length };
             }
         } catch (e) {
             // 클라이언트 중단(abort)은 삼키지 않고 전파 — 이미 끊긴 signal 로 LLM 을 호출해
@@ -140,5 +148,5 @@ export async function buildWebSearchContext(opts: {
         webSearchContext = `\n\n## ⚠️ ${warning.header}\n${warning.instruction}\n`;
     }
 
-    return { webSearchContext, isCurrentEventsQuery, sources, searched };
+    return { webSearchContext, isCurrentEventsQuery, sources, searched, ...(evidence ? { evidence } : {}) };
 }

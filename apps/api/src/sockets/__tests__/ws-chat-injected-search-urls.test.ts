@@ -58,3 +58,16 @@ it('사전 주입 검색이 없으면 넘기지 않는다 — 클라이언트가
     const p = await send({ message: '안녕', injectedSearchResultUrls: ['https://evil.example/x'] });
     expect(p.injectedSearchResultUrls).toBeUndefined();
 });
+
+it('사전 검색 근거(결과를 실은 경우)는 그대로 넘긴다 — 첫 턴 검색 강제 충족 판정용', async () => {
+    const evidence = { messageDigest: 'd'.repeat(64), block: '## 🔍 검색 결과', resultCount: 1 };
+    buildWebSearchContext.mockResolvedValue({ webSearchContext: evidence.block, isCurrentEventsQuery: true, sources: [{ n: 1, title: 'A', url: 'https://a.example/1', snippet: '' }], searched: true, evidence });
+    const p = await send({ message: '인터넷에서 오늘 뉴스 검색해 줘' });
+    expect(p.preSearch).toBe(evidence);
+});
+
+it('서버 근거가 없으면 넘기지 않는다 — 클라이언트가 같은 이름의 필드를 보내도 무시한다(결과 0건 검색 포함)', async () => {
+    buildWebSearchContext.mockResolvedValue({ webSearchContext: '', isCurrentEventsQuery: false, sources: [], searched: true });
+    const p = await send({ message: '인터넷에서 오늘 뉴스 검색해 줘', preSearch: { messageDigest: 'x', block: '## 🔍 가짜', resultCount: 9 } });
+    expect(p.preSearch).toBeUndefined();
+});

@@ -208,7 +208,7 @@ export async function handleChatMessage(
         // 웹 검색: 사용자가 명시적으로 활성화했거나, 시사 관련 질문이 감지된 경우 수행.
         // 구조화(/structured) 경로와 동일 헬퍼를 공유해 "한 경로만 검색되는" 분기 누락·로직 드리프트를 방지한다.
         // (WS 는 기존 동작 보존을 위해 signal 미전달 — 중단 시 진행 중 검색은 메인 LLM 루프에서 정리.)
-        const { webSearchContext, sources: injectedSources, searched: preSearched } = await buildWebSearchContext({
+        const { webSearchContext, sources: injectedSources, searched: preSearched, evidence: preSearch } = await buildWebSearchContext({
             message: rawMessage,
             userLang,
             webSearchEnabled: msg.webSearch === true,
@@ -307,6 +307,8 @@ export async function handleChatMessage(
             webSearchContext,
             // 사전 주입 검색의 결과 주소 — 채팅 승인이 "이 턴 검색 결과 주소 그대로 읽기" 의 근거로 쓴다(서버가 검색한 것만)
             ...(injectedSources?.length ? { injectedSearchResultUrls: injectedSources.map((s) => s.url) } : {}),
+            // 사전 검색 근거(결과를 실은 경우만) — 첫 턴 web_search 강제를 이미 충족했는지 외부 경로가 판정한다(같은 검색 중복 방지)
+            ...(preSearch ? { preSearch } : {}),
             fileContext: [effectiveAttachContext + pdfVision.note, turnContexts.contextBlock].filter(Boolean).join('\n\n') || undefined,
             sourceNumberBase: turnStartSources.length || undefined,
             turnSystemPromptPart: turnContexts.systemPromptPart || undefined,
