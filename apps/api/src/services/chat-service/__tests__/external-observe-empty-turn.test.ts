@@ -43,6 +43,7 @@ import { startLlmFixture, sseChunk, type FixtureReply, type LlmFixture } from '.
 import { resetProviderRejectionsForTest } from '../../../llm/execution-policy';
 import { resetToolEvidenceForTest } from '../../external-tool-evidence';
 import { EXTERNAL_CHAT_FALLBACK } from '../../../config/runtime-limits';
+import { badRequestBody, AUTO_TOOL_CHOICE_UPSTREAM_MESSAGE } from '../../../__tests__/utils/auto-tool-choice-upstream';
 
 const SEARCH = 'web_search';
 const SAVE = 'save_note';
@@ -71,7 +72,9 @@ const provider = (fixture: LlmFixture, providerId: string) => new OpenAICompatPr
 });
 
 type Mode = 'off' | 'observe' | 'enforce';
-type Route = { reason: string; outcome: string; requirement?: string; switches: number };
+type Route = { reason: string; outcome: string; requirement?: string; decision?: string; switches: number };
+/** enforce 기록의 결과 → 같은 턴의 observe decision(라우터 판정) */
+const DECISION_OF: Record<string, string> = { switched: 'local', blocked: 'blocked', 'text-only': 'text-only' };
 interface RunResult {
     /** 끝난 모습 — 답 본문 또는 던진 오류의 이름·사유 */
     end: { answer: string } | { error: string; reason?: string };
@@ -168,9 +171,9 @@ describe('observe — 도구를 실은 턴의 빈 응답을 enforce 였다면의
             expect(off.observeLines).toEqual([]);
             // enforce 는 종전 그대로
             expect(enforced.routes.map((r) => [r.reason, r.outcome])).toEqual(flag === 'true' ? enforceTrue : enforceFalse);
-            // observe 는 enforce 와 같은 사유로 observed — 시도당 최대 1건, 로그도 1줄
-            const expected = enforced.routes.map((r) => [r.reason, 'observed']);
-            expect(observed.routes.map((r) => [r.reason, r.outcome])).toEqual(expected);
+            // observe 는 enforce 와 같은 사유로 observed, decision 은 enforce 가 실제로 한 일 — 시도당 최대 1건, 로그도 1줄
+            const expected = enforced.routes.map((r) => [r.reason, 'observed', DECISION_OF[r.outcome]]);
+            expect(observed.routes.map((r) => [r.reason, r.outcome, r.decision])).toEqual(expected);
             expect(observed.routes.every((r) => r.switches === 0 && r.requirement === enforced.routes[0]?.requirement)).toBe(true);
             expect(observed.observeLines).toHaveLength(expected.length);
         });
@@ -185,7 +188,7 @@ describe('observe — 도구를 실은 턴의 빈 응답을 enforce 였다면의
             const observed = await runOnce('observe', 'true', ASK, false);
             const enforced = await runOnce('enforce', 'true', ASK, false);
             expect(enforced.routes.map((r) => [r.reason, r.outcome])).toEqual([['forced_tool_missing', 'blocked']]);
-            expect(observed.routes.map((r) => [r.reason, r.outcome])).toEqual([['forced_tool_missing', 'observed']]);
+            expect(observed.routes.map((r) => [r.reason, r.outcome, r.decision])).toEqual([['forced_tool_missing', 'observed', 'blocked']]);
             expect(observed.end).toEqual(off.end);
             expect(observed.sent).toEqual(off.sent);
             expect(observed.observeLines).toEqual([expect.stringContaining('enforce 였다면 blocked')]);
@@ -197,9 +200,44 @@ describe('observe — 도구를 실은 턴의 빈 응답을 enforce 였다면의
     it('기록·로그에는 모델 ID·사유·결과만 — 요청 원문·검색어·키는 남지 않는다', async () => {
         externalReply = emptyWhenTools(empty());
         const observed = await runOnce('observe', 'false', ASK, false);
-        expect(observed.routes).toEqual([expect.objectContaining({ path: 'chat', requested: `${EXT}:${MODEL}`, reason: 'forced_tool_missing', requirement: 'required', outcome: 'observed', switches: 0 })]);
+        expect(observed.routes).toEqual([expect.objectContaining({ path: 'chat', requested: `${EXT}:${MODEL}`, reason: 'forced_tool_missing', requirement: 'required', decision: 'blocked', outcome: 'observed', switches: 0 })]);
         expect(observed.observeLines).toEqual([expect.stringContaining(`${EXT}:${MODEL} 첫 턴 강제 도구(${SEARCH}) 빈 턴 — enforce 였다면 blocked 관찰(observe)`)]);
         const raw = JSON.stringify(observed.routes) + observed.observeLines.join('\n');
         for (const secret of [ASK, 'fixture-user-key', 'fixture-master']) expect(raw).not.toContain(secret);
+    });
+});
+
+describe('observed 의 decision — enforce 였다면의 라우터 판정(같은 사유도 실패·전환이 갈린다)', () => {
+    const triple = (r: RunResult) => r.routes.map((x) => [x.reason, x.outcome, x.decision]);
+    const asObserved = (enforced: RunResult) => enforced.routes.map((x) => [x.reason, 'observed', DECISION_OF[x.outcome]]);
+
+    it.each([
+        ['본문으로 답함(enforce 는 그 본문 없이 전환)', () => text('검색 없이 쓴 답'), 'local'],
+        ['빈 턴(enforce 는 명시적 실패)', emptyWhenTools(empty()), 'blocked'],
+    ] as const)('EXTERNAL_EMPTY_FALLBACK=false 강제 검색 턴 — %s: forced_tool_missing / decision=%s', async (_label, reply, decision) => {
+        externalReply = reply;
+        const observed = await runOnce('observe', 'false', ASK, false);
+        const enforced = await runOnce('enforce', 'false', ASK, false);
+        expect(triple(observed)).toEqual([['forced_tool_missing', 'observed', decision]]);
+        expect(triple(observed)).toEqual(asObserved(enforced));
+    });
+
+    it.each([
+        ['선택 턴', PLAIN_ASK, false, true, 'text-only'],
+        ['강제 검색 턴(필수)', ASK, false, true, 'local'],
+        ['스킬 필수 턴', PLAIN_ASK, true, true, 'local'],
+        ['강제 검색 턴, 채팅 전환이 막힌 배포', ASK, false, false, 'blocked'],
+    ] as const)('자동 도구 선택 400 — %s: tool_unsupported / decision=%s', async (_label, message, skill, allowLocal, decision) => {
+        const flags = EXTERNAL_CHAT_FALLBACK as { ENABLED: boolean };
+        flags.ENABLED = allowLocal;
+        try {
+            externalReply = (body) => (body.tools ? { kind: 'error', status: 400, body: badRequestBody(AUTO_TOOL_CHOICE_UPSTREAM_MESSAGE) } : text('도구 없이 쓴 답'));
+            const observed = await runOnce('observe', 'false', message, skill);
+            const enforced = await runOnce('enforce', 'false', message, skill);
+            expect(triple(observed)).toEqual([['tool_unsupported', 'observed', decision]]);
+            expect(triple(observed)).toEqual(asObserved(enforced));
+        } finally {
+            flags.ENABLED = true;
+        }
     });
 });

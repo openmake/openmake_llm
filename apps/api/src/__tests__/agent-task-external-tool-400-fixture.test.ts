@@ -232,7 +232,7 @@ describe('운영 사례 재현 — agent 배정이 외부 모델인 계획 없�
         expect(executeTool).not.toHaveBeenCalled();
         expect(routes()).toEqual([{ taskId: 't1', route: {
             path: 'agent', via: 'direct', requested: EXT_FULL_ID, reason: 'tool_unsupported', requirement: 'required', basis: 'first_action',
-            switches: 0, outcome: 'observed', latencyMs: expect.any(Number),
+            decision: 'local', switches: 0, outcome: 'observed', latencyMs: expect.any(Number),
         } }]);
     });
 

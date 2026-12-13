@@ -9,6 +9,8 @@ type Stage = 'chat_start' | 'chat_done' | 'chat_error' | 'chat_cancelled' | 'cha
 export type ToolRouteHistory = {
     path: 'chat' | 'agent'; via?: 'gateway' | 'direct'; requested: string; served?: string; reason: string;
     requirement?: string; /** requirement 의 구조화 근거(Agent: pending_plan·first_action 등) — 요청 원문은 남기지 않는다 */ basis?: string;
+    /** observe 기록만 — enforce 였다면의 라우터 판정(llm/external-tool-policy ToolRoute: normal·text-only·local·blocked). 실제로 일어난 일은 outcome */
+    decision?: string;
     switches: number; outcome: string; latencyMs?: number;
 };
 type Link = { requestId?: string | null; taskId?: string; status?: string; route?: ToolRouteHistory };
