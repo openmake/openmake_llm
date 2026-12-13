@@ -1,6 +1,9 @@
 /**
  * 일시 차단(403) 정보를 응답 헤더로 옮기고, 오류 객체에서 되읽는다.
  * OpenAI SDK 는 오류 본문에서 `error` 값만 남겨 사유·대기 시간이 사라진다(로그에 `403 "security_policy_blocked"` 만 남던 원인).
+ * 바깥 error 가 `security_policy_blocked` 여도 키 거절일 수 있다 — 판정은 언제나 본문 전체로 한다.
+ * LiteLLM 게이트웨이 경유는 상류 사유를 버리거나 provider_specific_fields 로만 옮긴다. 옮긴 필드는 로그 사유로만 남기고
+ * 일시 차단·대기 판정(재시도)은 종전대로 상류가 직접 준 본문에서만 한다.
  * @module llm/block-headers
  */
 import { isProviderKeyRejection } from '../config/provider-key-rejection';
