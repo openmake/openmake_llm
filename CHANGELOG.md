@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.180.0](https://github.com/openmake/openmake_llm/compare/v1.179.0...v1.180.0) (2026-12-13)
+
+
+### ✨ 기능
+
+* **api:** observe 에서 도구를 실은 턴의 빈 응답도 enforce 였다면의 사유로 tool_route 기록 ([0e6cc39](https://github.com/openmake/openmake_llm/commit/0e6cc3951796aa23503de3fb35877a70b6a61c0a))
+
+
+### ♻️ 리팩터링
+
+* **api:** 외부 LLM 도구 노출 정책 설정을 runtime-limits-external-tools 로 분리 ([b586b7b](https://github.com/openmake/openmake_llm/commit/b586b7b5ef3ca4a7e072550f166793bf2687a6fc))
+
 ## [1.179.0](https://github.com/openmake/openmake_llm/compare/v1.178.1...v1.179.0) (2026-12-13)
 
 
