@@ -16,10 +16,10 @@ import { randomUUID } from 'crypto';
 import { createLogger } from '../../utils/logger';
 import { SPAWN_AGENTS_TOOL_NAME } from '../agent-spawn/spawn-agents';
 import { LOOP_DETECTION, AGENT_LOOP_LIMITS, SPAWN_INTENT_PATTERNS, EXTERNAL_LLM_INPUT_TOKEN_BUDGET, EXTERNAL_CHAT_FALLBACK } from '../../config/runtime-limits';
-import { createChatToolRouter, forcedToolForAttempt, hasDeterministicAnswerOf } from './external-tool-routing';
+import { createChatToolRouter, forcedToolForAttempt, hasDeterministicAnswerOf, preSearchMet } from './external-tool-routing';
 import { collectIntegrationSystemPromptParts, detectIntegrationIntents } from './turn-integrations';
 import { estimateMessageTokens, truncateMessagesPreservingSystem } from '../../llm/model-pool';
-import { buildExternalToolPlan, detectOrchestrationIntents, hasOrchestrationIntent } from './external-tool-plan';
+import { buildExternalToolPlan, detectOrchestrationIntents, hasOrchestrationIntent, toolRequirementOf } from './external-tool-plan';
 import { buildExternalMessages } from './external-messages';
 import { withHistoryArtifacts } from './history-artifacts';
 import { buildChatProvenance, CHAT_EMPTY_ANSWER_CODE, classifyChatOutcome, recordChatRequestFireAndForget } from './chat-request-recorder';
@@ -31,6 +31,7 @@ import { applyWallClockGuard, applyToolOveruseGuard } from './external-loop-guar
 import { isOrchestrationTool } from './orchestration-dispatch';
 import { ASK_USER_TOOL_NAME, findAskUserCall, formatAskUserQuestion } from './ask-user';
 import type { ChatMessageRequest } from '../chat-service-types';
+import type { ChatMessage } from '../../llm';
 import type { ResolvedProvider } from '../../providers/provider-router';
 
 import { recordExternalUsageFireAndForget } from './external-tool-exec';
@@ -48,6 +49,9 @@ import type { ExternalProviderDeps, ChatTimings, StreamFromExternalContext } fro
 import { detectAnswerLanguageMismatch } from './tool-result-language';
 import { toolErrorMessage } from '../../tool-contract/tool-error-classifier';
 
+/** context-fit 안전망 — 예산을 넘으면 system 보존 + 최근 우선으로 절단. 첫 턴 사전 검색 판정과 실제 호출이 같은 결과를 본다 */
+const fitExternal = (messages: ChatMessage[]): ChatMessage[] =>
+    estimateMessageTokens(messages) > EXTERNAL_LLM_INPUT_TOKEN_BUDGET ? truncateMessagesPreservingSystem(messages, EXTERNAL_LLM_INPUT_TOKEN_BUDGET) : messages;
 
 /**
  * 외부 LLM provider stream + multi-turn tool calling.
@@ -147,7 +151,7 @@ export async function runExternalStream(
     messages.push(...carried);
 
     // 도구 노출·억제·첫 턴 강제 결정은 external-tool-plan 으로 분리 (동작 동일).
-    const { tools, forcedFirstTurnToolName, presetToolCalls, presetOnly, presetsAfter, requirement } = buildExternalToolPlan({
+    const { tools, forcedFirstTurnToolName, forcedWebSearch, presetToolCalls, presetOnly, presetsAfter, requirement } = buildExternalToolPlan({
         allowedTools: deps.allowedTools,
         req,
         toolCalling: caps.toolCalling,
@@ -155,11 +159,14 @@ export async function runExternalStream(
         orchestration,
         ...(deps.skillRequiredToolNames ? { skillRequiredToolNames: deps.skillRequiredToolNames } : {}),
     });
+    // 서버 사전 검색이 같은 요청의 결과를 첫 턴에 실제로 보낼 메시지에 실었으면 검색 강제는 이미 충족됐다 — 필수 판정도 강제 몫을 뺀다
+    const preSearchCovered = preSearchMet({ fullId: resolved.fullId, forcedWebSearch, evidence: req.preSearch, message: req.message, sent: fitExternal(messages) });
+    const routeRequirement = preSearchCovered ? toolRequirementOf({ tools, presetOnly, presetCount: presetToolCalls.length, skillRequiredToolNames: deps.skillRequiredToolNames }) : requirement;
     // 외부 도구 판정·전환(하네스 P1, 기본 off) — 필수 여부는 도구를 빼기 전에 정했다. 내부 전환 실행은 external-fallback 이 한다.
-    const toolRouter = createChatToolRouter({ resolved, userId: req.userId, requirement, allowLocal: EXTERNAL_CHAT_FALLBACK.ENABLED && !!deps.providerRouter, requestId: req.clientRequestId });
+    const toolRouter = createChatToolRouter({ resolved, userId: req.userId, requirement: routeRequirement, allowLocal: EXTERNAL_CHAT_FALLBACK.ENABLED && !!deps.providerRouter, requestId: req.clientRequestId, preSearchCovered });
     onToken = toolRouter.trackTokens(onToken);
-    /** 첫 턴 강제 도구 — 폴백 시도에서 앞 시도가 이미 실행했으면 다시 강제하지 않는다(enforce, 같은 검색 중복 방지) */
-    const forcedName = forcedToolForAttempt(forcedFirstTurnToolName, carried);
+    /** 첫 턴 강제 도구 — 앞 시도가 이미 실행했거나 사전 검색이 충족했으면 다시 강제하지 않는다(enforce, 같은 검색 중복 방지) */
+    const forcedName = forcedToolForAttempt(forcedFirstTurnToolName, carried, preSearchCovered);
     ctx.toolRoute = toolRouter.summary;
     // Stage 2 셰도우 계측 — 의도 매칭 턴만 텔레메트리를 초기화(호출 시 아래 루프가 갱신).
     // 병렬 위임(spawn) 의도 턴도 적재 — 노출→채택률을 재야 설명문·가이드 조정의 효과를 안다(110).
@@ -241,9 +248,7 @@ export async function runExternalStream(
             // A. context-fit 안전망: external 경로는 LLMClient.chat 의 model-pool truncate 를
             // 우회하므로, 도구 루프로 누적된 messages 가 예산을 넘으면 system 보존 + 최근 우선
             // 으로 절단한다(큰 컨텍스트가 그대로 전달돼 모델이 빈 응답을 내는 회귀의 극단 방어).
-            const fittedMessages = estimateMessageTokens(messages) > EXTERNAL_LLM_INPUT_TOKEN_BUDGET
-                ? truncateMessagesPreservingSystem(messages, EXTERNAL_LLM_INPUT_TOKEN_BUDGET)
-                : messages;
+            const fittedMessages = fitExternal(messages);
             const presets = nextPresets;
             nextPresets = [];
             if (presets.length > 0) {
@@ -447,9 +452,7 @@ export async function runExternalStream(
                 role: 'user',
                 content: '도구 호출 한도에 도달했습니다. 추가 도구 호출 없이 지금까지 수집한 정보로 사용자 요청에 대한 답변(필요 시 <artifact> 산출물 포함)을 반드시 완성하세요. (이 제한은 이번 응답 1회에만 적용되는 일시 조치입니다 — 당신의 웹 검색·도구 능력이 사라진 것이 아니므로, 답변에서 "검색 불가/오프라인"이라고 말하지 마세요.)',
             });
-            const fittedFinal = estimateMessageTokens(messages) > EXTERNAL_LLM_INPUT_TOKEN_BUDGET
-                ? truncateMessagesPreservingSystem(messages, EXTERNAL_LLM_INPUT_TOKEN_BUDGET)
-                : messages;
+            const fittedFinal = fitExternal(messages);
             captureReplay(req.sessionId, { requestId: provenance.requestId, provider: resolved, messages: fittedFinal, thinking: resolveThinking(req, caps.thinking) });
             result = await resolved.provider.streamChat(
                 {
