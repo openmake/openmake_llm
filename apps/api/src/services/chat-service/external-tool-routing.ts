@@ -23,6 +23,7 @@ import {
 } from '../../llm/external-tool-policy';
 import { lookup, observe, type ToolEvidenceScope } from '../external-tool-evidence';
 import { modelFailure } from '../../llm/execution-policy';
+import { findAskUserCall } from './ask-user';
 import { externalToolPolicy } from '../../config/runtime-limits';
 import { createLogger } from '../../utils/logger';
 import { historyEvent } from '../../utils/harness-history';
@@ -151,10 +152,12 @@ export function createChatToolRouter(p: {
                 emit: (token) => { if (enforce) held.push(token); else onToken(token, undefined); },
                 settle(result) {
                     const called = (result.toolCalls ?? []).some((c) => c.name === name);
+                    // 사용자 확인 질문(ask_user)은 답이 아니라 되묻기 — 미호출로 보지 않고 루프의 기존 처리(질문으로 턴 종료)에 맡긴다
+                    const asked = !called && !!findAskUserCall(result.toolCalls ?? []);
                     // 본문도 도구 호출도 없는 턴(빈 stop·추론만·깨진 도구 조각)은 빈 응답 규칙(emptyStop → afterEmpty)이 맡는다
                     const emptyTurn = !called && !(result.content ?? '').trim() && !result.toolCalls?.length;
-                    if (called || emptyTurn || result.finishReason === 'aborted' || !enforce) {
-                        if (!called && !emptyTurn && result.finishReason !== 'aborted') {
+                    if (called || asked || emptyTurn || result.finishReason === 'aborted' || !enforce) {
+                        if (!called && !asked && !emptyTurn && result.finishReason !== 'aborted') {
                             logger.info(`[ToolRoute] ${p.resolved.fullId} 첫 턴 강제 도구(${name}) 미호출 관찰(observe)`);
                             record('observed', 'forced_tool_missing');
                         }
@@ -197,10 +200,12 @@ export function createChatToolRouter(p: {
         afterError(err, sentTools) {
             const { attempt, scope } = scopeOf(sentTools);
             if (attempt.choice === 'named') {
-                // 근거로 보낸 named 강제가 400(추론 병용 거절·잘못 적은 프로필 등) — 이 요청은 named 없이 같은 턴을 1회 다시(강제 판정 유지)
-                if (!enforce || namedRejected || modelFailure(err).status !== 400) return 'rethrow';
+                // 근거로 보낸 named 강제가 400(추론 병용 거절·잘못 적은 프로필 등)이면 이 요청은 named 없이 같은 턴을 1회 다시(강제 판정 유지).
+                // 그 밖의 상태는 어댑터 오류 매핑대로(예: 상태가 남지 않는 422 는 일반 폴백) — 여기서 넓히지 않는다
+                const status = modelFailure(err).status;
+                if (!enforce || namedRejected || status !== 400) return 'rethrow';
                 namedRejected = true;
-                logger.warn(`[ToolRoute] ${p.resolved.fullId} named tool_choice 거절(400) — 이 요청은 named 없이 1회 다시`);
+                logger.warn(`[ToolRoute] ${p.resolved.fullId} named tool_choice 거절(${status}) — 이 요청은 named 없이 1회 다시`);
                 return 'retry-without-named';
             }
             const verdict = classifyToolFailure(err, attempt);

@@ -274,6 +274,25 @@ describe('enforce — 강제 도구 1회 실행 보장 또는 명시적 실패',
         expect(routes()).toEqual([expect.objectContaining({ reason: 'forced_tool_missing', outcome: 'switched' })]);
     });
 
+    it('사용자 확인 질문(ask_user)은 미호출이 아니다 — 질문으로 턴을 끝내고(기존 처리) 전환·실패·검색 0', async () => {
+        externalReply = () => toolCall('c_ask', 'ask_user', { question: '어느 지역 일정을 찾을까요?' });
+        const r = run();
+        await expect(r.out).resolves.toContain('어느 지역 일정을 찾을까요?');
+        expect(r.tokens.join('')).toContain('어느 지역 일정을 찾을까요?');
+        expect(external.requests).toHaveLength(1);
+        expect(local.requests).toHaveLength(0);
+        expect(executeTool).not.toHaveBeenCalled();
+        expect(routes()).toHaveLength(0);
+    });
+
+    it('질문이 아닌 ask_user 는 되묻기가 아니다 — 강제 도구 미호출로 전환', async () => {
+        externalReply = () => toolCall('c_ask', 'ask_user', { question: '' });
+        const r = run();
+        await expect(r.out).resolves.toContain('로컬 답');
+        expect(searchCalls()).toHaveLength(1);
+        expect(routes()).toEqual([expect.objectContaining({ reason: 'forced_tool_missing', outcome: 'switched' })]);
+    });
+
     it('선택 턴(강제 없음)은 강제 판정 대상이 아니다 — 본문은 바로 흐르고 전환·기록 0', async () => {
         externalReply = () => text('선택 턴 답');
         const r = run(undefined, PLAIN_ASK);
@@ -302,6 +321,15 @@ describe('enforce — 강제 도구 1회 실행 보장 또는 명시적 실패',
         const second = run();
         await expect(second.out).resolves.toContain('이어 쓴 로컬 답');
         expect(external.requests).toHaveLength(2); // 두 번째 요청은 외부로 보내지 않는다(implicit-auto 미지원 근거)
+    });
+
+    it('근거로 보낸 named 가 422 면 어댑터 매핑대로 일반 폴백 — 하드 오류 없이 내부 시도가 검색 1회', async () => {
+        declareNamedSupport();
+        externalReply = (_i, body) => (body.tool_choice ? { kind: 'error', status: 422, body: badRequestBody('tool_choice is not supported with reasoning') } : searchCall('c1'));
+        const r = run();
+        await expect(r.out).resolves.toContain('로컬 답');
+        expect(external.requests).toHaveLength(1);
+        expect(searchCalls()).toHaveLength(1);
     });
 
     it('근거로 보낸 named 가 400 으로 거절되면 같은 모델로 named 없이 1회 다시 — 강제 판정은 그대로, 검색 1회', async () => {
