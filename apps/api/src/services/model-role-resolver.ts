@@ -56,10 +56,25 @@ import { getPool } from '../data/models/unified-database';
 import { checkServerKeyBudget, recordServerKeyUsage } from './server-key-quota';
 import { createLogger } from '../utils/logger';
 import { recordLlmCost } from './cost/cost-ledger-service';
+import { recordByokCallUsage } from './cost/byok-usage';
 import { roleTransport } from './role-transport';
 import type { ToolScopeBase } from './external-tool-evidence';
+import type { LLMConfig } from '../llm/types';
 
 const logger = createLogger('ModelRoleResolver');
+
+/**
+ * BYOK 역할 클라이언트의 사용량 훅 — 호출 1건에 원장 이벤트 1건 + 사용량 표 1행, 금액은 원장이 매긴 값(recordByokCallUsage).
+ * API 키·OAuth 두 경로가 같은 훅을 쓴다. 공급자가 준 확정 비용이 있으면 원장·사용량 표가 그 값을 쓴다.
+ */
+function byokRoleUsageHook(repo: ExternalKeysRepository, userId: string, providerId: string, role: ModelRole): NonNullable<LLMConfig['onUsage']> {
+    return (u) => {
+        void recordByokCallUsage(repo, {
+            userId, providerId, modelId: u.model, inputTokens: u.promptTokens, outputTokens: u.completionTokens,
+            directCostUsdMicros: u.costUsdMicros, feature: `role:${role}`,
+        }).catch(() => { /* 관측 실패 무시 */ });
+    };
+}
 
 /** 사용자별 역할→모델 매핑 조회 인터페이스 (실구현: user-model-roles-repo) */
 export interface UserModelRoleLookup {
@@ -196,13 +211,7 @@ async function tryBuildExternalResolution(
                     provider, modelId, userId,
                     // BYOK 사용량 귀속 — API 키 provider(아래 createClient 분기)와 동일 규약.
                     // 이 어댑터는 LLMClient 본체를 우회하므로 훅을 명시 전달해야 기록된다.
-                    onUsage: (u) => {
-                        recordLlmCost({ userId, model: `${providerId}:${u.model}`, external: true, costOwner: 'byok', promptTokens: u.promptTokens, completionTokens: u.completionTokens, ctx: { feature: `role:${role}` } });
-                        void externalKeysRepo.recordUsage({
-                            userId, providerId, modelId: u.model,
-                            inputTokens: u.promptTokens, outputTokens: u.completionTokens,
-                        }).catch(() => { /* 관측 실패 무시 */ });
-                    },
+                    onUsage: byokRoleUsageHook(externalKeysRepo, userId, providerId, role),
                 }), providerId),
                 role,
                 fullId,
@@ -224,13 +233,7 @@ async function tryBuildExternalResolution(
             // 외부 BYOK 는 로컬 vLLM 용량을 쓰지 않으므로 토큰 쿼터 면제 (정책: LLMConfig.quotaExempt)
             quotaExempt: true,
             // BYOK 사용량 귀속 — 비용 대시보드(external_provider_usage) 반영 (fire-and-forget)
-            onUsage: (u) => {
-                recordLlmCost({ userId, model: `${providerId}:${u.model}`, external: true, costOwner: 'byok', promptTokens: u.promptTokens, completionTokens: u.completionTokens, ctx: { feature: `role:${role}` } });
-                void externalKeysRepo.recordUsage({
-                    userId, providerId, modelId: u.model,
-                    inputTokens: u.promptTokens, outputTokens: u.completionTokens,
-                }).catch(() => { /* 관측 실패 무시 */ });
-            },
+            onUsage: byokRoleUsageHook(externalKeysRepo, userId, providerId, role),
         }),
         role,
         fullId,
@@ -284,7 +287,8 @@ async function tryBuildServerKeyResolution(
             quotaExempt: true,
             // 서버 키 사용량 귀속(운영자 비용 뷰) + 상한 카운터 누적
             onUsage: (u) => {
-                recordLlmCost({ userId, model: `${providerId}:${u.model}`, external: true, costOwner: 'server', promptTokens: u.promptTokens, completionTokens: u.completionTokens, ctx: { feature: `role:${role}` } });
+                // 서버 키 사용량 표(server_external_key_usage)에는 금액 열이 없다 — 금액은 원장만(확정 비용이 있으면 그 값)
+                void recordLlmCost({ userId, model: `${providerId}:${u.model}`, external: true, costOwner: 'server', promptTokens: u.promptTokens, completionTokens: u.completionTokens, directCostUsdMicros: u.costUsdMicros, ctx: { feature: `role:${role}` } });
                 void serverKeysRepo.recordUsage({
                     providerId, modelId: u.model, role, callerUserId: userId,
                     inputTokens: u.promptTokens, outputTokens: u.completionTokens,

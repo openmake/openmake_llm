@@ -292,6 +292,7 @@ export class LLMClient {
                             model: poolDecision.model,
                             promptTokens: result.metrics?.prompt_tokens ?? 0,
                             completionTokens: result.metrics?.completion_tokens ?? 0,
+                            ...(result.metrics?.cost_usd_micros !== undefined && { costUsdMicros: result.metrics.cost_usd_micros }),
                         });
                     } catch { /* 관측 훅 실패는 호출 결과에 영향 없음 */ }
                 }

@@ -39,6 +39,7 @@ import { ToolNameCodec } from './tool-name-codec';
 import { PseudoToolCallGate } from '../llm/pseudo-tool-call-parser';
 import { pingCredential } from './credential-ping';
 import { readCachedPromptTokens } from '../llm/cached-prompt-tokens';
+import { readUsageCostMicros } from '../llm/usage-cost';
 import { mapOpenAIError } from './openai-compat-errors';
 import { GATEWAY_NO_RETRY_HEADERS } from '../llm/gateway-headers';
 import { createExternalStreamMonitor } from './external-stream-monitor';
@@ -455,8 +456,8 @@ export class OpenAICompatProvider implements IProvider {
             let droppedToolFragment = false;
 
             // OpenRouter 응답은 표준 OpenAI usage 필드 + 'cost' (USD float) 를 추가로 노출 가능.
-            // 이를 캐치해서 UsageMetrics.cost_usd_micros 로 전달 — 카탈로그 fallback 우회.
-            let directCostUsd: number | undefined;
+            // 이를 캐치해서 UsageMetrics.cost_usd_micros 로 전달 — 원장이 단가 대신 이 값을 쓴다(llm/usage-cost, 역할 경로와 같은 해석).
+            let directCostMicros: number | undefined;
             let cachedPromptTokens: number | undefined;
 
             for await (const chunk of stream as unknown as AsyncIterable<CompatStreamChunk>) {
@@ -492,7 +493,7 @@ export class OpenAICompatProvider implements IProvider {
                 if (chunk.usage) {
                     if (chunk.usage.prompt_tokens) promptTokens = chunk.usage.prompt_tokens;
                     if (chunk.usage.completion_tokens) completionTokens = chunk.usage.completion_tokens;
-                    if (typeof chunk.usage.cost === 'number') directCostUsd = chunk.usage.cost;
+                    directCostMicros = readUsageCostMicros(chunk.usage) ?? directCostMicros;
                     cachedPromptTokens = readCachedPromptTokens(chunk.usage) ?? cachedPromptTokens;
                 }
             }
@@ -547,10 +548,8 @@ export class OpenAICompatProvider implements IProvider {
                 completion_tokens: completionTokens || undefined,
                 // 캐시 적중 토큰(관측용) — provider 가 주지 않으면 싣지 않는다
                 ...(cachedPromptTokens !== undefined ? { cached_prompt_tokens: cachedPromptTokens } : {}),
-                // OpenRouter 직접 cost (USD) → micros 변환. Math.round 로 정수화 (DB 컬럼이 BIGINT).
-                ...(directCostUsd !== undefined
-                    ? { cost_usd_micros: Math.round(directCostUsd * 1_000_000) }
-                    : {}),
+                // 직접 cost (USD → micros, 반올림 정수 — DB 컬럼이 BIGINT). 음수·NaN 은 readUsageCostMicros 가 버린다.
+                ...(directCostMicros !== undefined ? { cost_usd_micros: directCostMicros } : {}),
             };
             callbacks.onUsage?.(usage);
 

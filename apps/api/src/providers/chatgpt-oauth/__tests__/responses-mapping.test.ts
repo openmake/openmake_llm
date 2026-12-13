@@ -414,6 +414,18 @@ describe('ProviderRoleClient 사용량 기록·쿼터 면제 (2026-07-26 정책)
         expect(seen).toEqual([{ model: 'gpt-5.5', promptTokens: 120, completionTokens: 30 }]);
     });
 
+    it('공급자 확정 비용(usage.cost_usd_micros)은 훅의 costUsdMicros 로 넘긴다 — 원장·사용량 표가 단가 대신 그 값을 쓴다', async () => {
+        const seen: unknown[] = [];
+        const client = createProviderRoleClient({
+            provider: makeProvider({ prompt_tokens: 120, completion_tokens: 30, cost_usd_micros: 4321 }),
+            modelId: 'gpt-5.5',
+            userId: 'u1',
+            onUsage: (u: unknown) => seen.push(u),
+        });
+        await client.chat([{ role: 'user', content: 'hi' }]);
+        expect(seen).toEqual([{ model: 'gpt-5.5', promptTokens: 120, completionTokens: 30, costUsdMicros: 4321 }]);
+    });
+
     it('토큰이 0이면 발화하지 않는다 (빈 기록 방지)', async () => {
         const seen: unknown[] = [];
         const client = createProviderRoleClient({
