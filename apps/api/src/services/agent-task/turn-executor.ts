@@ -125,7 +125,8 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
     // reason 을 주면 그 사유로 표식한다(기기 대기) — 생략은 질문 응답 대기.
     const park = async (reason?: string): Promise<never> => {
         if (inFlightMarked) await markToolCallInFlight(taskId, null); // 주차된 호출은 재개 때 다시 실행된다
-        await writeTurnCheckpoint(taskId, conversation, turn - 1, taskRuntime, input.executionProof);
+        if (input.executionProof) await writeTurnCheckpoint(taskId, conversation, turn - 1, taskRuntime, input.executionProof);
+        else await writeTurnCheckpoint(taskId, conversation, turn - 1, taskRuntime);
         await update({ status: 'paused' });
         if (reason) await new AgentTaskRepository(getPool()).markParked(taskId, reason);
         else await new AgentTaskRepository(getPool()).markParked(taskId);
