@@ -171,9 +171,10 @@ describe('내부 분류 표식', () => {
         expect({ message: err.message, code: (err as { code?: string }).code, status: modelFailure(err).status, keys: Object.keys(err) }).toEqual(before);
         expect(toolRouteOf(new Error('plain'))).toBeNull();
     });
-    it('ExternalToolRouteError 는 NOT_SUPPORTED 코드를 갖는다', () => {
-        const e = new ExternalToolRouteError('empty_tool_turn', 'x');
+    it('ExternalToolRouteError 는 NOT_SUPPORTED 코드와 경로 표식을 갖는다', () => {
+        const e = new ExternalToolRouteError('empty_tool_turn', 'x', 'blocked');
         expect(e.code).toBe('NOT_SUPPORTED');
         expect(e.reason).toBe('empty_tool_turn');
+        expect(toolRouteOf(e)).toEqual({ route: 'blocked', reason: 'empty_tool_turn' });
     });
 });

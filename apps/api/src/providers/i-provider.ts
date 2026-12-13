@@ -167,6 +167,22 @@ export interface ChatStreamResult {
     usage: UsageMetrics;
     /** 종료 사유 — 'stop' 정상, 'length' 토큰 한도, 'tool_calls' 툴 호출 대기, 'aborted' 사용자 중단, 'error' 오류 */
     finishReason: 'stop' | 'length' | 'tool_calls' | 'aborted' | 'error';
+    /** 상류가 마지막으로 준 finish_reason 원문(있을 때만) — finishReason 은 어댑터가 계산한 값이라 length·거절도 stop 으로 보일 수 있다(외부 하네스 P1) */
+    upstreamFinishReason?: string;
+    /** 어댑터가 버린 도구 조각(파싱 실패한 텍스트 도구 호출·깨진 인자)이 있었다 — 빈 응답 전환 대상에서 뺀다 */
+    droppedToolFragment?: boolean;
+}
+
+/** 어댑터가 실제로 보낼 도구 요청의 모양과 판정 범위 조각(비밀 없음) — 외부 도구 판정(llm/external-tool-policy)용 */
+export interface ProviderToolWire {
+    toolCount: number;
+    /** 실제 전송 방식 — tool_choice 를 싣지 않는 어댑터는 도구가 있으면 implicit-auto */
+    choice: import('../llm/external-tool-policy').ToolChoiceMode;
+    /** 키 지문(버전 또는 프로세스 전용 HMAC)·엔드포인트·경로·직결 여부 — 주인(owner)·fullId·stream 은 호출자가 채운다 */
+    keyRef: string | null;
+    endpoint: string;
+    pathVersion: string;
+    via: 'direct' | 'gateway';
 }
 
 /**
@@ -202,6 +218,12 @@ export interface IProvider {
      * 스트림 종료 시 누적 결과를 Promise 로 반환
      */
     streamChat(opts: ChatStreamOptions, callbacks: ChatStreamCallbacks): Promise<ChatStreamResult>;
+
+    /**
+     * (선택) 이 옵션으로 streamChat 을 부르면 실제로 어떤 도구 요청이 나가는가 — 외부 도구 판정이 쓴다(외부 하네스 P1).
+     * 구현하지 않은 어댑터는 판정 대상이 아니다(기존 동작 그대로).
+     */
+    describeToolWire?(opts: Pick<ChatStreamOptions, 'tools' | 'tool_choice'>): ProviderToolWire;
 }
 
 /**

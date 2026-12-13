@@ -25,6 +25,7 @@ import {
     ChatStreamOptions,
     ChatStreamCallbacks,
     ChatStreamResult,
+    ProviderToolWire,
     buildFullModelId,
 } from './i-provider';
 import { ProviderError } from './provider-errors';
@@ -41,6 +42,8 @@ import { readCachedPromptTokens } from '../llm/cached-prompt-tokens';
 import { mapOpenAIError } from './openai-compat-errors';
 import { GATEWAY_NO_RETRY_HEADERS } from '../llm/gateway-headers';
 import { createExternalStreamMonitor } from './external-stream-monitor';
+import { compatDescribeToolWire, compatToolWireBase } from './openai-compat-tool-wire';
+import type { CompatStreamChunk } from './openai-compat-stream-chunk';
 
 // 오류 분류는 openai-compat-errors.ts 로 분리 — 기존 import 경로 호환을 위해 re-export.
 export { mapOpenAIError };
@@ -184,10 +187,12 @@ export class OpenAICompatProvider implements IProvider {
     private catalogClient: OpenAI;
     private baseUrl: string;
     private modelPrefix?: string;
+    private toolWireBase: Omit<ProviderToolWire, 'toolCount' | 'choice'>;
 
     constructor(opts: { providerId: string; apiKey: string; baseUrl: string; gateway?: GatewayRouteOptions }) {
         this.id = opts.providerId;
         this.baseUrl = opts.baseUrl;
+        this.toolWireBase = compatToolWireBase(opts);
         // OpenRouter 호출 시 권장 attribution 헤더를 디폴트로 첨부한다.
         // 다른 OpenAI-compat endpoint (Groq/Together 등) 에는 영향 없음 — 그쪽이 무시.
         const defaultHeaders = opts.providerId === 'openrouter' ? buildOpenRouterHeaders() : undefined;
@@ -337,6 +342,10 @@ export class OpenAICompatProvider implements IProvider {
         }
     }
 
+    describeToolWire(opts: Pick<ChatStreamOptions, 'tools' | 'tool_choice'>): ProviderToolWire {
+        return compatDescribeToolWire(this.toolWireBase, opts); // 아래 requestParams 는 tool_choice 를 싣지 않는다
+    }
+
     async streamChat(
         opts: ChatStreamOptions,
         callbacks: ChatStreamCallbacks,
@@ -438,41 +447,20 @@ export class OpenAICompatProvider implements IProvider {
             const reasoningDetails: unknown[] = [];
             let promptTokens = 0;
             let completionTokens = 0;
+            let upstreamFinishReason: string | undefined; // 상류 원문 — 아래 finishReason 은 계산값이다(외부 하네스 P1)
+            let droppedToolFragment = false;
 
             // OpenRouter 응답은 표준 OpenAI usage 필드 + 'cost' (USD float) 를 추가로 노출 가능.
             // 이를 캐치해서 UsageMetrics.cost_usd_micros 로 전달 — 카탈로그 fallback 우회.
             let directCostUsd: number | undefined;
             let cachedPromptTokens: number | undefined;
 
-            for await (const chunk of stream as unknown as AsyncIterable<{
-                choices: Array<{
-                    delta?: {
-                        content?: string;
-                        /**
-                         * vLLM `--reasoning-parser` (deepseek_r1, qwen3, granite 등) 활성 시
-                         * 응답 chunk 에 reasoning 필드가 추가됨. OpenRouter Anthropic extended thinking
-                         * 응답도 동일 필드명 사용.
-                         */
-                        reasoning?: string;
-                        /** DeepSeek·Qwen 계열 등 외부 OpenAI 호환 provider 의 추론 필드명 */
-                        reasoning_content?: string;
-                        /** OpenRouter 추론 블록 조각 — 받은 순서대로 이어 붙여 그대로 보존 */
-                        reasoning_details?: unknown[];
-                        tool_calls?: Array<{
-                            index: number;
-                            id?: string;
-                            function?: { name?: string; arguments?: string };
-                            /** Gemini 3 thought signature 등 불투명 값 — 다음 턴 재전송용으로 그대로 보존 */
-                            extra_content?: Record<string, unknown>;
-                        }>;
-                    };
-                }>;
-                usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number };
-            }>) {
+            for await (const chunk of stream as unknown as AsyncIterable<CompatStreamChunk>) {
                 monitor.onChunk();
                 if (aborted) break;
 
                 const choice = chunk.choices?.[0];
+                if (choice?.finish_reason) upstreamFinishReason = choice.finish_reason;
                 if (choice?.delta?.content) emitContent(choice.delta.content);
                 // reasoning chunk — i-provider 의 onThinking 콜백으로 전달. 로컬 stream-parser 와 같은 순서로
                 // reasoning 우선, 없으면 reasoning_content(둘 다 오면 한 번만).
@@ -521,6 +509,7 @@ export class OpenAICompatProvider implements IProvider {
                 callbacks.onToken?.(pseudoFlush.emit);
             }
             if (pseudoFlush.unparsedRaw) {
+                droppedToolFragment = true;
                 logger.warn('[PseudoToolCall] 텍스트 툴콜 블록 복구 실패 — 본문 노출 차단 후 폐기: '
                     + `raw=${pseudoFlush.unparsedRaw.slice(0, 200)}`);
             }
@@ -531,6 +520,7 @@ export class OpenAICompatProvider implements IProvider {
                 try {
                     args = buf.jsonBuffer ? JSON.parse(buf.jsonBuffer) : {};
                 } catch (parseErr) {
+                    droppedToolFragment = true;
                     logger.warn(`tool_call arguments 파싱 실패 — {} 로 강등: tool=${buf.name} raw=${buf.jsonBuffer.slice(0, 200)} (${parseErr})`);
                 }
                 const call = { id: buf.id, name: codec.restore(buf.name), args, ...(buf.extra && { extra_content: buf.extra }) };
@@ -564,6 +554,8 @@ export class OpenAICompatProvider implements IProvider {
                 content,
                 ...(toolCalls.length > 0 ? { toolCalls } : {}),
                 ...(reasoningDetails.length > 0 ? { reasoningDetails } : {}),
+                ...(upstreamFinishReason ? { upstreamFinishReason } : {}),
+                ...(droppedToolFragment ? { droppedToolFragment } : {}),
                 usage,
                 finishReason: aborted
                     ? 'aborted'

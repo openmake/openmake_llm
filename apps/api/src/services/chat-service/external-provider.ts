@@ -15,7 +15,8 @@
 import { randomUUID } from 'crypto';
 import { createLogger } from '../../utils/logger';
 import { SPAWN_AGENTS_TOOL_NAME } from '../agent-spawn/spawn-agents';
-import { LOOP_DETECTION, AGENT_LOOP_LIMITS, SPAWN_INTENT_PATTERNS, EXTERNAL_LLM_INPUT_TOKEN_BUDGET } from '../../config/runtime-limits';
+import { LOOP_DETECTION, AGENT_LOOP_LIMITS, SPAWN_INTENT_PATTERNS, EXTERNAL_LLM_INPUT_TOKEN_BUDGET, EXTERNAL_CHAT_FALLBACK } from '../../config/runtime-limits';
+import { createChatToolRouter, hasDeterministicAnswerOf } from './external-tool-routing';
 import { collectIntegrationSystemPromptParts, detectIntegrationIntents } from './turn-integrations';
 import { estimateMessageTokens, truncateMessagesPreservingSystem } from '../../llm/model-pool';
 import { buildExternalToolPlan, detectOrchestrationIntents, hasOrchestrationIntent } from './external-tool-plan';
@@ -145,7 +146,7 @@ export async function runExternalStream(
     messages.push(...carriedToolMessages(ctx, caps.toolCalling));
 
     // 도구 노출·억제·첫 턴 강제 결정은 external-tool-plan 으로 분리 (동작 동일).
-    const { tools, forcedFirstTurnToolName, presetToolCalls, presetOnly, presetsAfter } = buildExternalToolPlan({
+    const { tools, forcedFirstTurnToolName, presetToolCalls, presetOnly, presetsAfter, requirement } = buildExternalToolPlan({
         allowedTools: deps.allowedTools,
         req,
         toolCalling: caps.toolCalling,
@@ -153,6 +154,10 @@ export async function runExternalStream(
         orchestration,
         ...(deps.skillRequiredToolNames ? { skillRequiredToolNames: deps.skillRequiredToolNames } : {}),
     });
+    // 외부 도구 판정·전환(하네스 P1, 기본 off) — 필수 여부는 도구를 빼기 전에 정했다. 내부 전환 실행은 external-fallback 이 한다.
+    const toolRouter = createChatToolRouter({ resolved, userId: req.userId, requirement, allowLocal: EXTERNAL_CHAT_FALLBACK.ENABLED && !!deps.providerRouter });
+    onToken = toolRouter.trackTokens(onToken);
+    ctx.toolRoute = toolRouter.summary;
     // Stage 2 셰도우 계측 — 의도 매칭 턴만 텔레메트리를 초기화(호출 시 아래 루프가 갱신).
     // 병렬 위임(spawn) 의도 턴도 적재 — 노출→채택률을 재야 설명문·가이드 조정의 효과를 안다(110).
     if (hasOrchestrationIntent(orchestration) || wantsSpawn) {
@@ -227,7 +232,7 @@ export async function runExternalStream(
             if (!suppressTools && applyWallClockGuard({ startedAt: startedAt + state.approvalWaitMs, messages })) {
                 suppressTools = true;
             }
-            const turnTools = suppressTools ? [] : tools;
+            const turnTools = toolRouter.beforeCall(suppressTools ? [] : tools);
             // A. context-fit 안전망: external 경로는 LLMClient.chat 의 model-pool truncate 를
             // 우회하므로, 도구 루프로 누적된 messages 가 예산을 넘으면 system 보존 + 최근 우선
             // 으로 절단한다(큰 컨텍스트가 그대로 전달돼 모델이 빈 응답을 내는 회귀의 극단 방어).
@@ -247,7 +252,7 @@ export async function runExternalStream(
                 timings.turns++;
                 const replayTool = turn === 0 && forcedFirstTurnToolName && turnTools.length > 0 ? { type: 'function', function: { name: forcedFirstTurnToolName } } : undefined;
                 captureReplay(req.sessionId, { requestId: provenance.requestId, provider: resolved, messages: fittedMessages, tools: turnTools, tool_choice: replayTool, thinking: resolveThinking(req, caps.thinking) }); // 재현 번들(F24.7)
-                result = await resolved.provider.streamChat(
+                const streamed = await resolved.provider.streamChat(
                     {
                         messages: fittedMessages,
                         modelId: resolved.modelId,
@@ -278,7 +283,11 @@ export async function runExternalStream(
                             }
                         },
                     },
-                );
+                ).catch((err: unknown) => { if (toolRouter.afterError(err, turnTools) === 'retry-text-only') return null; throw err; });
+                // 자동 도구 선택 거절(선택적 도구) — 같은 모델로 도구 없이 한 번 다시(외부 하네스 P1). 턴 한도는 쓰지 않는다(재시도는 1회뿐)
+                if (!streamed) { turn--; continue; }
+                result = streamed;
+                toolRouter.afterResult(streamed, turnTools);
             }
             throwIfAborted(req, result.toolCalls?.length ?? 0);
 
@@ -289,6 +298,10 @@ export async function runExternalStream(
                 const noText = !(result.content && result.content.trim());
                 const noTools = !result.toolCalls || result.toolCalls.length === 0;
                 if (!suppressTools && noText && noTools) {
+                    // 필수 도구를 쓰기 전 확정된 빈 stop 은 재질문 대신 내부 전환(외부 하네스 P1 — enforce + EXTERNAL_EMPTY_FALLBACK)
+                    const routeErr = toolRouter.emptyStop(result, 'first', hasDeterministicAnswerOf(state));
+                    if (routeErr) throw routeErr;
+                    toolRouter.noteEmptyRetry();
                     logger.warn('⚠️ 외부 LLM 빈 응답(텍스트·도구 모두 없음) — 도구 비활성 최종 턴으로 답변 강제');
                     suppressTools = true;
                     messages.push({
@@ -379,6 +392,7 @@ export async function runExternalStream(
                 deps, req, ctx, tools, messages, toolCalls: result.toolCalls, state,
             });
             noteToolTurn(ctx, messages.slice(toolTurnStart)); // 폴백 시도가 이어 붙일 끝난 도구 턴(하네스 C2)
+            toolRouter.noteToolTurn();
 
             // 승인 대기는 도구 시간이 아니다(W3 S3) — 이 배치에서 기다린 몫을 뺀다.
             timings.toolMs += Date.now() - toolBatchStartedAt - (state.approvalWaitMs - approvalWaitBefore);
@@ -450,8 +464,11 @@ export async function runExternalStream(
         // D. 본문 없이 끝난 턴(하네스 C3): 위 B 의 재요청도 본문 없이(추론만 또는 아무것도 없이) 끝났으면 추론을 답변으로 올리지 않는다
         // (CLAUDE.md "추론만 나온 턴" — 종전 최후 수단은 깨진 추론이 답변으로 저장됐다). 붙일 결정적 답(미디어·통합 블록·산출물·도구 답변)도
         // 없으면 정해진 안내문을 본문으로 보내고 기록에 EMPTY_ANSWER 로 남긴다. 추론은 thinking 채널에만 남는다.
-        const hasDeterministicAnswer = state.generatedMediaMarkdowns.length > 0 || Object.keys(state.integrationBlocks).length > 0 || state.odArtifact !== null || state.answers.length > 0;
+        const hasDeterministicAnswer = hasDeterministicAnswerOf(state);
         if (!result.content?.trim() && !result.toolCalls?.length && !hasDeterministicAnswer) {
+            // 선택적 도구 턴이 기존 재질문 1회 뒤에도 확정된 빈 stop 이면 안내문 대신 내부 전환(외부 하네스 P1) — 안내문·완료 기록 전에 정한다
+            const routeErr = toolRouter.emptyStop(result, 'final', false);
+            if (routeErr) throw routeErr;
             logger.warn(`⚠️ 외부 LLM 본문 없이 끝남(추론 ${result.thinking?.trim() ? '있음' : '없음'}) — 추론을 올리지 않고 안내문으로 답함 (${resolved.fullId})`);
             const notice = getEmptyAnswerNotice(ctx.resolvedLanguage || req.userLanguagePreference);
             onToken(notice, undefined);

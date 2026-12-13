@@ -10,7 +10,20 @@
  *
  * @module llm/external-tool-policy
  */
+import { createHmac, randomBytes } from 'node:crypto';
 import { modelFailure } from './execution-policy';
+
+/** 공통 호출 규약 이름 — 외부 채팅 어댑터와 LLMClient 가 같은 `/chat/completions` 를 쓴다(판정 범위의 경로 버전) */
+export const CHAT_COMPLETIONS_PATH = 'chat.completions';
+
+const keySalt = randomBytes(32);
+
+/** 키 지문 — 버전이 있으면 버전, 없으면 프로세스 전용 HMAC(원문·HMAC 은 기록하지 않는다). 둘 다 없으면 null(식별 불가). */
+export function keyRefOf(src: { keyVersion?: string | number | null; key?: string | null }): string | null {
+    if (src.keyVersion !== undefined && src.keyVersion !== null && String(src.keyVersion) !== '') return `v:${String(src.keyVersion)}`;
+    if (src.key) return `h:${createHmac('sha256', keySalt).update(src.key).digest('hex')}`;
+    return null;
+}
 
 export type ToolEvidence = 'supported' | 'unsupported' | 'unknown';
 export type ToolRequirement = 'none' | 'optional' | 'required';
@@ -156,11 +169,15 @@ export function toolRouteOf(err: unknown): RouteTag | null {
     return tag && typeof tag === 'object' ? tag as RouteTag : null;
 }
 
-/** 요청을 보내기 전에 내린 결정(필수 도구 + 미지원 확인) 또는 빈 stop 을 오류로 올릴 때 쓴다 — 코드는 provider 오류 표와 같은 NOT_SUPPORTED. */
+/**
+ * 요청을 보내기 전에 내린 결정(필수 도구 + 미지원 확인) 또는 빈 stop 을 오류로 올릴 때 쓴다 — 코드는 provider 오류 표와 같은
+ * NOT_SUPPORTED(사용자 안내 문구가 있다). 만들 때 경로 표식을 함께 붙인다 — 모델 사용 불가 기록에서 빠진다.
+ */
 export class ExternalToolRouteError extends Error {
     readonly code = 'NOT_SUPPORTED';
-    constructor(public readonly reason: ToolRouteReason, message: string) {
+    constructor(public readonly reason: ToolRouteReason, message: string, route: 'local' | 'blocked') {
         super(message);
         this.name = 'ExternalToolRouteError';
+        tagToolRoute(this, route, reason);
     }
 }

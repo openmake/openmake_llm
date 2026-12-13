@@ -12,9 +12,12 @@
  *
  * @module services/external-tool-evidence
  */
-import { createHash, createHmac, randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { externalToolPolicy } from '../config/runtime-limits';
-import type { ToolChoiceMode, ToolEvidence } from '../llm/external-tool-policy';
+import { CHAT_COMPLETIONS_PATH, keyRefOf, type ToolChoiceMode, type ToolEvidence } from '../llm/external-tool-policy';
+
+// 지문·경로 이름은 llm 계층(어댑터도 쓴다)에 있다 — 기존 import 경로 호환으로 다시 내보낸다
+export { CHAT_COMPLETIONS_PATH, keyRefOf };
 
 /** 비밀이 없는 범위 식별자 — 요청 직전에 stream·choice 를 채운다 */
 export interface ToolScopeBase {
@@ -31,18 +34,6 @@ export interface ToolScopeBase {
 export interface ToolEvidenceScope extends ToolScopeBase {
     stream: boolean;
     choice: ToolChoiceMode;
-}
-
-/** 공통 호출 규약 이름 — 외부 채팅 어댑터와 LLMClient 가 같은 `/chat/completions` 를 쓴다 */
-export const CHAT_COMPLETIONS_PATH = 'chat.completions';
-
-const salt = randomBytes(32);
-
-/** 키 지문 — 버전이 있으면 버전, 없으면 프로세스 전용 HMAC. 둘 다 없으면 null(식별 불가). */
-export function keyRefOf(src: { keyVersion?: string | number | null; key?: string | null }): string | null {
-    if (src.keyVersion !== undefined && src.keyVersion !== null && String(src.keyVersion) !== '') return `v:${String(src.keyVersion)}`;
-    if (src.key) return `h:${createHmac('sha256', salt).update(src.key).digest('hex')}`;
-    return null;
 }
 
 const digest = (parts: unknown[]): string => createHash('sha256').update(JSON.stringify(parts)).digest('hex');

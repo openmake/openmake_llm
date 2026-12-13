@@ -11,6 +11,7 @@
 import { createLogger } from '../../utils/logger';
 import type { ResolvedProvider } from '../../providers/provider-router';
 import type { ExternalProviderDeps } from './external-provider-types';
+import { toolRouteOf } from '../../llm/external-tool-policy';
 
 const logger = createLogger('ChatExternalProvider');
 
@@ -36,6 +37,8 @@ export function markModelUnusableFireAndForget(
 ): void {
     if (!userId || resolved.providerId === 'local-llm') return;
     if (!UNUSABLE_ERROR_CODES.has(errorCode)) return;
+    // 도구 판정 경로 오류(자동 도구 선택 미지원·빈 도구 턴)는 그 전송 방식의 문제다 — 텍스트는 되는 모델을 목록에서 지우지 않는다(외부 하네스 P1)
+    if (toolRouteOf(err)) return;
     const repo = deps.providerRouter?.getExternalKeysRepo();
     if (!repo) return;
     void repo.markModelAvailability({
