@@ -145,7 +145,7 @@ test('D16 — 메타만 있는 줄은 모바일에서 줄째 숨겨 빈 줄을 �
     assert.ok(!hiddenOnMobile(notice), '폴백 고지는 모바일에서도 보인다');
 
     assert.match(notice.textContent!, /응답하지 않아/);
-    for (const toolRouteReason of ['empty_tool_turn', 'tool_unsupported'] as const) {
+    for (const toolRouteReason of ['empty_tool_turn', 'tool_unsupported', 'forced_tool_missing'] as const) {
       await set(view, { chatHistory: [{ role: 'assistant', content: '답', modelFallback: { ...fallback, toolRouteReason } }] });
       assert.match(doc.body.textContent!, /big-model.*도구 호출을 처리하지 못해.*qwen-test/);
       assert.doesNotMatch(doc.body.textContent!, /응답하지 않아/);

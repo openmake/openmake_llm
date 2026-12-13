@@ -139,6 +139,12 @@ export interface ChatStreamOptions {
     responseFormat?: Record<string, unknown>;
     /** 도구 선택 강제 — 특정 도구를 반드시 호출하게 하거나(function) 도구 사용을 강제/차단. vLLM tool_choice 시맨틱. */
     tool_choice?: 'auto' | 'none' | 'required' | { type: 'function'; function: { name: string } };
+    /**
+     * OpenAI 호환 어댑터에 named tool_choice 를 실제로 실으라는 표시(외부 도구 정책 enforce 의 첫 턴 강제만 켠다).
+     * 그 어댑터는 이 값이 true 이고 모델 프로필 `namedToolChoice` 가 지원을 확정한 경우에만 싣는다 — 그 밖엔 종전대로 싣지 않는다.
+     * 로컬 어댑터는 이 값과 무관하게 tool_choice 를 싣는다(종전).
+     */
+    sendToolChoice?: boolean;
     /** 호출 취소 신호 (사용자 중단/타임아웃) */
     abortSignal?: AbortSignal;
     /**
@@ -223,7 +229,7 @@ export interface IProvider {
      * (선택) 이 옵션으로 streamChat 을 부르면 실제로 어떤 도구 요청이 나가는가 — 외부 도구 판정이 쓴다(외부 하네스 P1).
      * 구현하지 않은 어댑터는 판정 대상이 아니다(기존 동작 그대로).
      */
-    describeToolWire?(opts: Pick<ChatStreamOptions, 'tools' | 'tool_choice'>): ProviderToolWire;
+    describeToolWire?(opts: Pick<ChatStreamOptions, 'tools' | 'tool_choice'> & Partial<Pick<ChatStreamOptions, 'modelId' | 'sendToolChoice'>>): ProviderToolWire;
 }
 
 /**

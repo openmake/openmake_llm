@@ -2,8 +2,9 @@
  * 재현 시험(현재 동작 고정) — 2026-12-13 운영 단계 적용 관찰 두 가지:
  *  ① 필수 도구 미호출: 강제 검색 턴에서 외부 모델이 도구를 부르지 않고 본문으로 답했다.
  *  ② 빈 응답: 도구가 실린 첫 호출마다 확정된 빈 stop — 기본 동작은 도구를 뺀 재질문으로 답을 받는다.
- * 가짜 LLM 서버에 실제 어댑터·SDK 를 붙인다. 공급자 이름은 쓰지 않는다. 개선안(분석 문서)을 적용하면 이 시험의
- * 기대값을 함께 바꾼다 — 그 전까지는 "지금 이렇게 동작한다" 의 근거다.
+ * 가짜 LLM 서버에 실제 어댑터·SDK 를 붙인다. 공급자 이름은 쓰지 않는다.
+ * 첫 턴 **강제** 도구의 보장(enforce)은 external-forced-tool 시험이 맡는다. 여기 사례(정책 off, 강제가 아닌 필수 도구,
+ * sendToolChoice 없는 어댑터 호출)는 그 개선 뒤에도 의도적으로 그대로인 동작이다.
  */
 const executeTool = jest.fn();
 jest.mock('../../../runtime-ports/tool-runtime', () => ({
@@ -78,7 +79,7 @@ beforeEach(() => {
 afterEach(() => { for (const k of ENV_KEYS) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; } });
 
 describe('① 필수 도구 미호출', () => {
-    it('어댑터: 앱이 첫 턴 도구를 강제(named tool_choice)해도 외부 OpenAI 호환 요청에는 tool_choice 가 실리지 않는다', async () => {
+    it('어댑터: sendToolChoice 없이(정책 off·observe) 첫 턴 도구를 강제(named tool_choice)해도 외부 OpenAI 호환 요청에는 tool_choice 가 실리지 않는다', async () => {
         externalReply = () => text('본문 답');
         const p = provider(external, 'ext-a');
         await p.streamChat(
