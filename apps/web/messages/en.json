@@ -1206,6 +1206,7 @@
       "model_wait_expired": "Stopped: the model server did not come back",
       "llm_error": "Model call failed",
       "sandbox_unavailable": "Execution environment unavailable",
+      "tool_execution_unverified": "The assigned external model did not accept tool calls, so the task switched to the internal model, but no tool run could be confirmed and the task was not completed",
       "next": {
         "goal_incomplete": "Review the result, then spell out what is missing in the goal and run it again.",
         "max_turns": "Resume to continue the remaining work, or split the goal into smaller tasks and run again.",
@@ -1219,7 +1220,8 @@
         "sandbox_unavailable": "Run it again in a little while. An execution environment frees up once fewer tasks are running. If it keeps happening, tell your administrator.",
         "interrupted_local_device": "Reconnect the desktop app (or the CLI), then resume if the option is available, or run the task again.",
         "lease_held_elsewhere": "Run it again in a moment.",
-        "recovery_limit": "You can resume from where it stopped. If it stops at the same point again, split the goal into smaller tasks and run it again, or tell your administrator."
+        "recovery_limit": "You can resume from where it stopped. If it stops at the same point again, split the goal into smaller tasks and run it again, or tell your administrator.",
+        "tool_execution_unverified": "Assign an agent model that accepts tool calls and run it again, or ask in chat if the question needs no tools."
       }
     },
     "planNode": "Step {n}",

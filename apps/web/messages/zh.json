@@ -1206,6 +1206,7 @@
       "model_wait_expired": "模型服务器未恢复，已停止",
       "llm_error": "模型调用出错",
       "sandbox_unavailable": "未能准备执行环境",
+      "tool_execution_unverified": "所分配的外部模型不接受工具调用，已切换到内部模型，但未能确认工具执行，因此未完成任务",
       "next": {
         "goal_incomplete": "请查看结果，把缺少的部分具体写进目标后重新运行。",
         "max_turns": "请继续运行以完成剩余部分，或把目标拆小后重新运行。",
@@ -1219,7 +1220,8 @@
         "sandbox_unavailable": "请稍后重新运行。同时运行的任务减少后即可获得执行环境。如果持续出现，请通知管理员。",
         "interrupted_local_device": "请重新连接桌面应用(或 CLI)，可继续时请继续运行，否则请重新运行。",
         "lease_held_elsewhere": "请稍后重新运行。",
-        "recovery_limit": "可以从中断处继续运行。如果再次停在同一位置，请将目标拆小后重新运行，或通知管理员。"
+        "recovery_limit": "可以从中断处继续运行。如果再次停在同一位置，请将目标拆小后重新运行，或通知管理员。",
+        "tool_execution_unverified": "请为代理分配支持工具调用的模型后重新运行；如果问题不需要工具，请在聊天中提问。"
       }
     },
     "planNode": "步骤{n}",
