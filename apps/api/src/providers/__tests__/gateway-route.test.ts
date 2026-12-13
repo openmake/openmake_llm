@@ -15,6 +15,14 @@ it('역할 전환 전에는 채팅 설정만 적용한다', () => {
     expect(resolveGatewayRoute('openrouter', 'api_key', base)).toBeDefined();
     expect(resolveGatewayRoute('openrouter', 'api_key', base, 'role')).toBeUndefined();
 });
+it('역할 목록은 채팅 목록과의 교집합만 적용하고, inherit 은 단독일 때만 전체 상속이다', () => {
+    mockConfig.llmRoleGatewayProviders = ['openrouter', 'gemini'];
+    expect(resolveGatewayRoute('openrouter', 'api_key', base, 'role')).toBeDefined();
+    // gemini 는 채팅 목록에 없다 — 역할 목록만으로 게이트웨이에 편입하지 않는다
+    expect(resolveGatewayRoute('gemini', 'api_key', getProviderCatalogEntry('gemini')!.defaultBaseUrl, 'role')).toBeUndefined();
+    mockConfig.llmRoleGatewayProviders = ['inherit', 'gemini'];
+    expect(resolveGatewayRoute('openrouter', 'api_key', base, 'role')).toBeUndefined();
+});
 it('역할 전체 편입 시 채팅과 동일한 게이트웨이 계약 및 예외를 사용한다', () => {
     mockConfig.llmRoleGatewayProviders = ['inherit'];
     expect(resolveGatewayRoute('openrouter', 'api_key', base + '/', 'role')).toEqual(

@@ -85,9 +85,10 @@ export async function streamFromExternalProvider(
     } catch (err) {
         if (resolved.providerId === 'local-llm' || emittedVisibleToken) throw err;
         const toolRoute = toolRouteOf(err);
+        const routeSummary = ctx.toolRoute?.();
         const routeHistory = (outcome: string, served?: string) => toolRoute && historyEvent('tool_route', { requestId: req.clientRequestId, route: {
             path: 'chat', requested: resolved.fullId, ...(served ? { served } : {}), reason: toolRoute.reason,
-            ...(ctx.toolRoute ? { requirement: ctx.toolRoute().requirement, via: ctx.toolRoute().via } : {}), switches: served ? 1 : 0, outcome, latencyMs: Date.now() - startedAt,
+            ...(routeSummary ? { requirement: routeSummary.requirement, via: routeSummary.via } : {}), switches: served ? 1 : 0, outcome, latencyMs: Date.now() - startedAt,
         } });
         if (!(await shouldFallbackToLocal(err, req)) || !deps.providerRouter) { routeHistory('blocked'); throw err; }
 
