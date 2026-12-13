@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.177.0](https://github.com/openmake/openmake_llm/compare/v1.176.1...v1.177.0) (2026-12-13)
+
+
+### ✨ 기능
+
+* **chat:** 다시 연 대화에 내가 남긴 👍/👎 (시안 D10) ([45cdb35](https://github.com/openmake/openmake_llm/commit/45cdb351081417825223c4ff2f19dfce3452211f))
+* **chat:** 답의 웹 검색 횟수를 저장해 다시 연 대화에도 "검색 N회" (시안 D12, 228) ([b68fec2](https://github.com/openmake/openmake_llm/commit/b68fec2bba982caf76bd3336c5c3f2ccfa4f940f))
+* **chat:** 오류 안내의 "다른 모델로" — 고른 모델로 같은 질문을 이번 한 번만 (시안 L14) ([31f16a3](https://github.com/openmake/openmake_llm/commit/31f16a3d321c4059e5e9bb29e7f27673f2e4635c))
+* **chat:** 폴더 색 · 대화 고정 (시안 G10 · H7 · RM1, 227) ([bfb1fd6](https://github.com/openmake/openmake_llm/commit/bfb1fd62fd66ba4b2ca5bffc239361defb3f52d5))
+
+
+### 🐛 버그 수정
+
+* **contracts:** swagger 가 빌드된 패키지 없이 서도록 — CI Gate 0(계약 drift) 복구 ([b8a7ee3](https://github.com/openmake/openmake_llm/commit/b8a7ee34b6105d68bf2b58e104d14afe66c927e8))
+* **web:** separate completed delegation instructions from auto-task goals ([5cb8bef](https://github.com/openmake/openmake_llm/commit/5cb8bef1ad25c21bfdced109a623e0d0c22e9d98))
+* **web:** 첨부·보고서 자동 위임에서 이미 실행한 작업 생성 지시 분리 ([eeed57b](https://github.com/openmake/openmake_llm/commit/eeed57bcfc2fcd54af44c969a1ce6831358a83fc))
+
 ## [1.176.1](https://github.com/openmake/openmake_llm/compare/v1.176.0...v1.176.1) (2026-12-12)
 
 
