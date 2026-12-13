@@ -42,6 +42,8 @@ export interface AgentRoleState {
     /** 외부 모델의 판정 범위(비밀 없음)·ID — 외부 도구 판정(하네스 P1)용. 내부로 전환하면 지운다 */
     toolScope?: ToolScopeBase;
     externalFullId?: string;
+    /** enforce 정책이 도구 경로를 바꾼 실행만 완료 전에 실행 근거를 검사한다. */
+    requireExecutionProof?: boolean;
 }
 
 const thinkingInit = (level: AgentTaskThinkingLevel | undefined) => ({ thinkingLevel: level ?? 'off', thinkingFailures: 0, thinkingDowngraded: false }) as const;
@@ -266,6 +268,10 @@ export async function chatTurnWithRoleFallback(
     const apply = (action: AgentRouteAction, status: string): boolean => {
         if (!action) return false;
         if (action.kind === 'blocked') throw action.error;
+        // 도구 없이 다시 묻는 경우도 포함한다. 인자 오류 안내가 저널에 있어도 실행 근거는 아니다.
+        if (route.basis === 'first_action' || route.basis === 'pending_plan' || route.basis === 'tool_history') {
+            state.requireExecutionProof = true;
+        }
         if (action.kind === 'switch') {
             logger.warn(`[AgentTask] ${p.taskId} 외부 모델 ${state.externalFullId} 도구 경로(${action.reason}) — 내부 모델로 전환`);
             switchToInternal(state, { taskId: p.taskId, userId: p.userId, status, route: { reason: action.reason, requirement: route.requirement, basis: route.basis } });

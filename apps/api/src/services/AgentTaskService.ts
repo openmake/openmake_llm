@@ -131,6 +131,13 @@ export class AgentTaskService {
         // 'agent' role 해석 — 상세는 agent-task/role-client (생성자 model 명시 시 그대로 사용)
         const roleState = await initAgentRoleState(taskId, String(userId), this.explicitModel ? this.client : undefined, { internalOnly: taskEgress.internalOnly, hasImages: (input.images?.length ?? 0) > 0 });
         this.client = roleState.client;
+        let executedTool = false;
+        const onToolExecuted = () => { executedTool = true; };
+        const checkExecution = () => {
+            if (roleState.requireExecutionProof && !executedTool) {
+                throw new Error('필요한 도구 실행을 확인할 수 없어 작업을 완료하지 않았습니다.');
+            }
+        };
 
         let stepNumber = input.resume?.fromStep ?? 0;
         let totalTokens = 0;
@@ -341,7 +348,7 @@ export class AgentTaskService {
                     const { journal, unknownOutcomeId } = await loadReentryState(taskId, reentry.calls);
                     logger.info(`[AgentTask] 턴 중간 재개: ${taskId} (turn ${turn + 1}, 남은 호출 ${reentry.calls.length}건, 저널 재사용 ${journal.size}건)`);
                     await update({ currentTurn: turn + 1 });
-                    const re = await executeTurnToolCalls({ goal,
+                    const re = await executeTurnToolCalls({ goal, onToolExecuted,
                         toolCalls: reentry.calls, journal, unknownOutcomeId, taskRuntime, sandboxCfg, extraToolNames, mcp, userCtx,
                         userId: String(userId), taskId, turn, conversation, usedTools, signal,
                         stepNumber, searchCalls, browserCalls, pausedMs, approvalTimeouts, getCurStatus: () => curStatus, update, emitStep,
@@ -350,6 +357,7 @@ export class AgentTaskService {
                     const content = reentry.content;
                     reentry = null;
                     if (re.terminated) {
+                        checkExecution();
                         const fin = await finalizeTask({
                             taskId, goal, userId: String(userId), path: 'terminate', rawContent: content, terminateSummary: re.terminateSummary,
                             taskRuntime, sandboxCfg, usedTools, conversation, toolEvidence: buildJudgeToolEvidence(conversation), turn, stepNumber, verifyRetries, hold: verifyHold,
@@ -454,6 +462,7 @@ export class AgentTaskService {
                         continue;
                     }
                     // 완료 판정은 finalizeTask 단일 관문 — 마커·verify·judge·산출물 영속(091).
+                    checkExecution();
                     const fin = await finalizeTask({
                         taskId, goal, userId: String(userId), path: 'final_answer',
                         rawContent: result.content ?? '',
@@ -473,7 +482,7 @@ export class AgentTaskService {
                 // LLM 재호출 없이 같은 호출을 이어가게 한다(승인 이어받기의 args_hash 도 그래야 맞는다).
                 if (AGENT_TASK_LIMITS.MIDTURN_CHECKPOINT_ENABLED) await writeTurnCheckpoint(taskId, conversation, turn - 1, taskRuntime).catch(() => { /* fail-open */ });
                 // 도구 실행 + 체크포인트 — 승인 게이트·terminate 감지·스텝 영속은 agent-task/turn-executor.
-                const turnExec = await executeTurnToolCalls({ goal,
+                const turnExec = await executeTurnToolCalls({ goal, onToolExecuted,
                     toolCalls: result.tool_calls!,
                     taskRuntime, sandboxCfg, extraToolNames, mcp, userCtx,
                     userId: String(userId), taskId, turn, conversation, usedTools, signal,
@@ -493,6 +502,7 @@ export class AgentTaskService {
                 // 종전엔 이 경로가 판정 없이 바로 completed 였다(빈 terminate 로 산출물 0 완료가
                 // 라이브 재현). 최종 답변 경로와 같은 관문을 지나게 한다(091).
                 if (terminated) {
+                    checkExecution();
                     const fin = await finalizeTask({
                         taskId, goal, userId: String(userId), path: 'terminate',
                         rawContent: result.content ?? '', terminateSummary,

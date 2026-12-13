@@ -65,6 +65,8 @@ interface TurnToolExecInput {
     conversation: ChatMessage[];
     /** 실제 사용한 도구 추적 (goal judge 실행 컨텍스트) — 제자리 갱신. */
     usedTools: Set<string>;
+    /** 실제 핸들러가 끝난 뒤에만 호출한다. 승인 거절, 차단 안내, 종료 선언은 제외한다. */
+    onToolExecuted?: () => void;
     signal: AbortSignal;
     stepNumber: number;
     searchCalls: number;
@@ -170,6 +172,10 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
             : result;
     /** 다음에 기록할 도구 결과에 실을 조각(tool-answers) */
     const answers: string[] = [];
+    const recordExecution = (result: string): string => {
+        if (receiptStatusOf(result) === 'succeeded') input.onToolExecuted?.();
+        return result;
+    };
     // 호스트·외부 도구 호출 — 공통 시간 상한을 걸고, 중단 신호가 오면 호출이 끝나기를 기다리지 않는다(tool-call-cap).
     const execTool = (name: string, args: Record<string, unknown>): Promise<string> => runWithToolCallCap(
         () => runWithToolMediaSink(toolMediaSinkFor(taskRuntime), () => getToolRuntime().runWithUserInputContext(elicitCtx, () => runTool(mcp, name, args, userCtx, taskRuntime?.spillLargeResult, signal, (a) => answers.push(a)))),
@@ -177,7 +183,7 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
             capMs: AGENT_TASK_TURN_LOOP.TOOL_CALL_TIMEOUT_MS, signal, isWaitingForUser: () => waitingForUser > 0,
             onTimeout: () => { logger.warn(`[AgentTask] 도구 호출 시간 상한 초과: ${taskId} — ${name}`); return getToolCallTimeoutResult(name, AGENT_TASK_TURN_LOOP.TOOL_CALL_TIMEOUT_MS); },
         },
-    );
+    ).then(recordExecution);
     // 외부 도구(175) — 영수증을 남기고 멱등 키를 호출 문맥에 실어 실행한다(외부 MCP 클라이언트가 읽어 서버에 보낸다).
     let receiptOpen = false;
     const execWithReceipt = async (name: string, args: Record<string, unknown>, toolCallId: string | undefined): Promise<string> => {
@@ -282,12 +288,13 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
         } else if (taskRuntime?.isTaskTool(name)) {
             // task 도구 — 승인 게이트 통과 후 영속 샌드박스에서 실행.
             // onApprovalWaited: 승인 대기 시간을 pausedMs 로 누적(4-1 pause-aware 타임아웃).
+            let started = false;
             toolResult = await taskRuntime.executeTaskTool(name, args, {
                 signal,
                 onApprovalPending: (p) => onApprovalPending(p.toolName),
                 onApprovalWaited: (ms) => { pausedMs += ms; },
                 onApprovalRejected,
-                onBeforeExecute: beforeExecute,
+                onBeforeExecute: async () => { await beforeExecute?.(); started = true; },
             }).catch((e: unknown) => (e instanceof AgentTaskParked ? park() : Promise.reject(e)));
             // 로컬 기기가 사라졌다 — 닿지 않은 호출은 결과 없이 주차(재개 때 다시 실행), 결과 불명은 안내를 남기고 주차.
             const deviceLoss = taskRuntime.consumeDeviceLoss?.() ?? null;
@@ -299,7 +306,7 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
             if (toolResult.includes(TASK_TERMINATE_SENTINEL)) {
                 terminated = true;
                 terminateSummary = String(args.summary ?? '');
-            }
+            } else if (started && !deviceLoss) recordExecution(toolResult);
         } else {
             // 호스트 실행 도구(extra·동적·legacy OFF 전체, 그리고 노출 목록 밖 이름) — 샌드박스 밖 API 프로세스에서 실행되지만
             // HITL 승인은 task 도구와 동일 적용한다. 실행 위치(샌드박스 ON/OFF)나 목록 노출 여부로 승인이 빠지지 않는다(#1469).

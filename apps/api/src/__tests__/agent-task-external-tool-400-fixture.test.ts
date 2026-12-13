@@ -9,8 +9,7 @@
  * "자동 도구 선택을 켜지 않은 upstream" 대역(직결), 내부 모델(완료 판정 포함)은 로컬 대역에 붙인다. DB 만 메모리 저장소로 바꾼다
  * (interrupt-resume fixture 와 같은 방식).
  *
- * 무실행 완료(도구 실행 0회로 completed) 조사 — 아래 "남은 경로" 두 건은 현행 동작을 고정하고 사용자 결정과 어긋난다고 적어 둔다
- * (제품 수정은 별도 지시). 고치면 그 단언을 뒤집는다.
+ * 강제 정책으로 경로를 변경한 뒤에는 실행 근거 없이 완료할 수 없다.
  *
  * 범위 밖: TASK_SANDBOX_ENABLED=false 라 taskRuntime 이 없어 계획(plan)이 턴에 실리지 않는다 — pending_plan 은 나오지 않는다.
  * 필수 턴(미완 계획 단계)의 전환은 services/agent-task/__tests__/external-tool-synthetic-400 이 턴 단위로 본다.
@@ -288,33 +287,36 @@ describe('무실행 완료 경로 조사(enforce / false) — 도구 실행 0회
         expect(fallbacks()).toHaveLength(0);
     });
 
-    // ⚠️ 남은 경로 1 — 사용자 결정(도구 실행 0회 완료 불허)과 어긋난다. 현행 동작을 고정한다(제품 수정 시 이 단언을 뒤집는다).
-    // first_action 은 외부 판정 경로(400·빈 stop)에서만 쓰인다. 전환 뒤 내부 모델에는 도구를 강제하지 않아, 내부 모델이 도구 없이 답하면
-    // 첫 턴 재촉(산출물 재촉) 한 번 뒤 그대로 완료 판정으로 간다. 완료를 막는 것은 판정 모델뿐이다(여기서는 대본상 달성).
-    it('남은 경로 1(현행 고정): 전환 뒤 내부 모델이 도구 없이 답하면 도구 실행 0회로 completed 가 된다', async () => {
+    it('전환 뒤 도구 자체가 실패해도 성공 근거를 만들지 않는다', async () => {
+        executeTool.mockRejectedValue(new Error('test tool failure'));
+        await runTask();
+        expect(store.task.status).toBe('failed');
+        expect(String(store.task.error)).toContain('도구 실행을 확인할 수 없어');
+        expect(executeTool).toHaveBeenCalledTimes(1);
+    });
+
+    it('내부 전환 뒤 모델이 도구 없이 답해도 실행 근거가 없으면 실패한다', async () => {
         localTaskReply = () => textReply(FINAL);
         await runTask();
 
-        expect(store.task.status).toBe('completed');
+        expect(store.task.status).toBe('failed');
+        expect(String(store.task.error)).toContain('도구 실행을 확인할 수 없어');
         expect(executeTool).not.toHaveBeenCalled();
         expect(toolResultSteps()).toHaveLength(0);
         expect(external.shapes).toHaveLength(1);
-        // 첫 응답 → 산출물 재촉 → 두 번째 응답에서 완료
+        // 첫 응답 → 산출물 재촉 → 두 번째 응답에서 완료 차단
         expect(localTaskRequests()).toHaveLength(2);
         expect(localTaskRequests().every(hasTools)).toBe(true);
         expect(routes().map((r) => r.route)).toEqual([expect.objectContaining({ basis: 'first_action', switches: 1, outcome: 'switched' })]);
     });
 
-    // ⚠️ 남은 경로 2 — 사용자 결정과 어긋난다. 현행 동작을 고정한다(제품 수정 시 이 단언을 뒤집는다).
-    // first_action 해제 조건은 "대화의 도구 결과(role 'tool') 수 > 0" 이다(external-tool-routing#countToolResults). 실행기는 인자 불량·중복·
-    // 반복 차단·승인 거절에도 실행 없이 도구 결과를 남기므로, 실행 0회인데 first_action 이 풀린다. 그 뒤 400 이면 optional(tool_history)
-    // → 같은 외부 모델로 도구 없이 → 완료.
-    it('남은 경로 2(현행 고정): 실행되지 않은 도구 결과(인자 불량)로 first_action 이 풀린 뒤 400 → 도구 없이 completed, 도구 실행 0회', async () => {
+    it('인자 불량 결과만 남고 400 이후 본문만 받아도 작업 완료로 인정하지 않는다', async () => {
         external.acceptFirstToolRequests = 1;
         external.reply = (_n, b) => (hasTools(b as Body) ? toolCallReply('call_bad', SEARCH, BROKEN_ARGS) : textReply(FINAL));
         await runTask();
 
-        expect(store.task.status).toBe('completed');
+        expect(store.task.status).toBe('failed');
+        expect(String(store.task.error)).toContain('도구 실행을 확인할 수 없어');
         expect(executeTool).not.toHaveBeenCalled();
         // 실행 없이 남은 도구 결과 1건(인자 불량 안내) — 이것이 first_action 을 풀었다
         expect(toolResultSteps().map((s) => s.toolCallId)).toEqual(['call_bad']);
