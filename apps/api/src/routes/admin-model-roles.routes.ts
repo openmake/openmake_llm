@@ -37,6 +37,7 @@ import { getAuditService } from '../services/AuditService';
 import type { AuditAction } from '../config/audit-actions';
 import { createLogger } from '../utils/logger';
 import { slotKindReason } from '../services/model-assignments-service';
+import { toolContractReason } from '../services/model-assignment-validation';
 
 const logger = createLogger('AdminModelRolesRoutes');
 
@@ -121,6 +122,10 @@ adminModelRolesRouter.put('/model-roles/:role', validate(putRoleSchema), asyncHa
     if (kindReason) { res.status(400).json(badRequest(kindReason)); return; }
 
     const repo = new GlobalModelRolesRepository(getPool());
+    // 도구 필수 슬롯(운영자 명시)의 신규·변경 배정만 — 서버 공용 키 경로의 판정으로 본다(외부 하네스 P1, 기본 off)
+    const toolReason = await toolContractReason({ slot: role, fullId, owner: 'global',
+        current: async () => (await repo.list()).find((m) => m.role === role)?.fullModelId });
+    if (toolReason) { res.status(400).json(badRequest(toolReason)); return; }
     // previous 는 upsert 트랜잭션에서 원자적으로 캡처된다 — 2026-08-08 배정 소실 사건의 복원 근거.
     const { mapping, previous } = await repo.upsert(role, fullId);
     invalidateGlobalAssignmentCaches();

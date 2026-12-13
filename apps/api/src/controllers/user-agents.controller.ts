@@ -27,7 +27,7 @@ import { requireAuth } from '../auth/middleware';
 import { validate } from '../middlewares/validation';
 import { getPool } from '../data/models/unified-database';
 import { UserAgentRepository } from '../data/repositories/user-agent-repository';
-import { validateModelAssignment } from '../services/model-assignment-validation';
+import { CUSTOM_AGENT_TOOL_SLOT, toolContractReason, validateModelAssignment } from '../services/model-assignment-validation';
 import { createLogger } from '../utils/logger';
 import { success, internalError, unauthorized, notFound, badRequest } from '../utils/api-response';
 import { activeOrgFor } from '../services/org/membership-cache';
@@ -152,7 +152,8 @@ export function createUserAgentsController(): Router {
         try {
             const body = req.body as z.infer<typeof createSchema>;
             if (body.model) {
-                const reason = await validateModelAssignment(userId, body.model.trim());
+                const reason = await validateModelAssignment(userId, body.model.trim())
+                    ?? await toolContractReason({ slot: CUSTOM_AGENT_TOOL_SLOT, fullId: body.model.trim(), owner: { userId } });
                 if (reason) { res.status(400).json(badRequest(reason)); return; }
             }
             const repo = new UserAgentRepository(getPool());
@@ -186,7 +187,10 @@ export function createUserAgentsController(): Router {
         try {
             const body = req.body as z.infer<typeof updateSchema>;
             if (body.model) {
-                const reason = await validateModelAssignment(userId, body.model.trim());
+                // 같은 모델로 다시 저장하는 기존 설정은 도구 계약 검사를 하지 않는다(신규·변경 배정만, 외부 하네스 P1)
+                const reason = await validateModelAssignment(userId, body.model.trim())
+                    ?? await toolContractReason({ slot: CUSTOM_AGENT_TOOL_SLOT, fullId: body.model.trim(), owner: { userId },
+                        current: async () => (await new UserAgentRepository(getPool()).getByIdForUser(req.params.id, userId))?.model });
                 if (reason) { res.status(400).json(badRequest(reason)); return; }
             }
             const repo = new UserAgentRepository(getPool());
