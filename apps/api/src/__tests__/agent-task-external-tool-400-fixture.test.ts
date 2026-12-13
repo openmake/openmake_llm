@@ -143,6 +143,9 @@ import { resetToolEvidenceForTest } from '../services/external-tool-evidence';
 import { resetProviderRejectionsForTest } from '../llm/execution-policy';
 import { startTestApprover, type TestApprover } from './utils/test-approver';
 import { getMalformedToolArgsResult } from '../prompts/agent-task-turn-loop';
+import { buildForkNotice } from '../prompts/agent-task-prompt';
+import { cleanConversationForFork } from '../services/agent-task/one-shot-notice';
+import type { ChatMessage } from '../llm/types';
 
 const history = require('../utils/harness-history') as typeof import('../utils/harness-history');
 
@@ -177,9 +180,9 @@ async function waitFor(what: string, pred: () => boolean, timeoutMs = 8000): Pro
         await new Promise((r) => setTimeout(r, 20));
     }
 }
-async function runTask(resume?: unknown): Promise<void> {
-    void dispatchAgentTask({ taskId: 't1', userId: 'u1', run: () => new AgentTaskService().execute({ taskId: 't1', userId: 'u1', userRole: 'user', goal: GOAL, maxTurns: 6, resume } as never) });
-    await waitFor('작업 종료', () => TERMINAL.has(store.task.status) && !getAgentTaskQueue().has('t1'));
+async function runTask(resume?: unknown, taskId = 't1'): Promise<void> {
+    void dispatchAgentTask({ taskId, userId: 'u1', run: () => new AgentTaskService().execute({ taskId, userId: 'u1', userRole: 'user', goal: GOAL, maxTurns: 6, resume } as never) });
+    await waitFor('작업 종료', () => TERMINAL.has(store.task.status) && !getAgentTaskQueue().has(taskId));
 }
 
 const ENV_KEYS = ['EXTERNAL_TOOL_POLICY', 'EXTERNAL_EMPTY_FALLBACK'] as const;
@@ -341,5 +344,75 @@ describe('무실행 완료 경로 조사(enforce / false) — 도구 실행 0회
         ]);
         expect(localTaskRequests()).toHaveLength(0);
         expect(routes().map((r) => r.route)).toEqual([expect.objectContaining({ requirement: 'optional', basis: 'tool_history', switches: 0, outcome: 'text-only' })]);
+    });
+});
+
+/** 실행이 실제로 쓴 체크포인트 */
+type WrittenCheckpoint = { conversation: ChatMessage[]; completedTurn: number; executionProof?: Record<string, unknown> };
+const checkpoint = () => store.task.checkpoint as WrittenCheckpoint;
+
+/**
+ * 1차 실행 — 외부 400 → 내부 전환 → 내부 모델이 web_search 를 실제로 실행 → 다음 턴에 내부도 400 이라 실패로 멈춘다.
+ * 체크포인트는 실행이 직접 쓴 것을 그대로 두고, 이중·기록만 비워 2차 실행(재개)의 관측을 가른다.
+ * 외부 판정 기억(같은 사용자·모델 범위)은 지우지 않는다 — 재개 첫 턴이 전송 전에 도구를 빼는 조건이 그것이다.
+ */
+async function firstRunExecutesToolThenStops(): Promise<void> {
+    local.mode = 'reject';
+    local.acceptFirstToolRequests = 1;
+    await runTask();
+    expect(store.task.status).toBe('failed');
+    expect(String(store.task.error)).toContain('400');
+    expect(executeTool).toHaveBeenCalledTimes(1);
+    expect(toolResultSteps().map((s) => s.toolCallId)).toEqual(['call_l1']);
+    expect(checkpoint().executionProof).toEqual({ taskId: 't1', executedTool: true, required: true });
+
+    external.reset({ mode: 'reject', reply: () => textReply(FINAL) });
+    local.reset({ mode: 'accept', reply: (_n, b) => (isTaskConv(b as Body) ? localTaskReply(b as Body) : textReply(VERDICT)) });
+    executeTool.mockClear();
+    historySpy.mockClear();
+    // 재개 라우트의 claim 과 같은 상태로
+    Object.assign(store.task, { status: 'pending', error: null, completed_at: null });
+}
+
+describe('재개 근거 경계(enforce / false) — 앞선 실행에서 도구가 성공한 작업을 다시 돌릴 때(제품 수정 없이 관측값 고정)', () => {
+    beforeEach(() => { process.env.EXTERNAL_TOOL_POLICY = 'enforce'; });
+
+    // 재개 첫 턴: 대화에 도구 결과가 있어 optional(tool_history), 판정 기억 때문에 전송 전에 도구를 뺀다(외부에 400 없이 도구 0개 요청 1건).
+    // 이 실행에서는 도구가 돌지 않는다 — 완료 여부는 체크포인트의 실행 근거만으로 갈린다. 저널(단계 기록)의 성공 결과는 근거로 보지 않는다.
+    it.each([
+        ['실행이 쓴 근거가 남은 체크포인트', true, 'completed'],
+        ['근거 필드가 없는 구버전 체크포인트', false, 'failed'],
+    ] as const)('재개(같은 작업): %s → %s', async (_label, keepProof, status) => {
+        await firstRunExecutesToolThenStops();
+        if (!keepProof) delete checkpoint().executionProof;
+        const cp = checkpoint();
+        await runTask({ conversation: cp.conversation, fromTurn: cp.completedTurn + 1, fromStep: store.steps.length });
+
+        expect(store.task.status).toBe(status);
+        if (status === 'failed') expect(String(store.task.error)).toContain('도구 실행을 확인할 수 없어');
+        expect(executeTool).not.toHaveBeenCalled();
+        expect(external.shapes).toEqual([{ stream: false, toolCount: 0, toolChoice: undefined, rejected: false }]);
+        expect(localTaskRequests()).toHaveLength(0);
+        // 앞선 실행의 성공 결과는 저널에 그대로 있다
+        expect(toolResultSteps().map((s) => s.toolCallId)).toEqual(['call_l1']);
+        expect(routes().map((r) => r.route)).toEqual([expect.objectContaining({ requirement: 'optional', basis: 'tool_history', switches: 0, outcome: 'text-only' })]);
+    });
+
+    it('분기: 원본에서 도구가 성공한 뒤 분기한 작업은 근거를 물려받지 않는다 — 경로가 바뀐 채 추가 도구 없이 마치면 failed(의도된 보수 동작으로 보고, 고치지 않음)', async () => {
+        await firstRunExecutesToolThenStops();
+        // 분기 경로(agent-task-fork.routes)와 같은 모양: 원본 이력의 대화(근거는 이력에 없다)를 정리하고 안내를 붙여 { conversation, completedTurn } 만 새 작업에 쓴다
+        const src = checkpoint();
+        const conversation = [...cleanConversationForFork(src.conversation, { stripReplies: true }), { role: 'user' as const, content: buildForkNotice({ restoreEnabled: false }) }];
+        store.task = { ...store.task, id: 'fork-1', checkpoint: { conversation, completedTurn: src.completedTurn }, forked_from_task_id: 't1', forked_from_turn: src.completedTurn };
+        store.steps.length = 0; // 새 작업 — 단계 기록(저널)도 비어 있다
+        await runTask({ conversation, fromTurn: src.completedTurn + 1, fromStep: 0 }, 'fork-1');
+
+        expect(store.task.status).toBe('failed');
+        expect(String(store.task.error)).toContain('도구 실행을 확인할 수 없어');
+        expect(executeTool).not.toHaveBeenCalled();
+        // 분기 뒤 외부 요청에는 도구가 아예 실리지 않는다 — 계획 단계(pending_plan)가 없으면 새 근거를 만들 길이 없다
+        expect(external.shapes).toEqual([{ stream: false, toolCount: 0, toolChoice: undefined, rejected: false }]);
+        expect(localTaskRequests()).toHaveLength(0);
+        expect(routes()).toEqual([{ taskId: 'fork-1', route: expect.objectContaining({ requirement: 'optional', basis: 'tool_history', switches: 0, outcome: 'text-only' }) }]);
     });
 });
