@@ -2,6 +2,8 @@ import * as barrel from '../runtime-limits';
 import * as context from '../runtime-limits-context';
 import * as attach from '../runtime-limits-attach';
 import * as search from '../runtime-limits-search';
+import * as tools from '../runtime-limits-tools';
+import * as externalTools from '../runtime-limits-external-tools';
 
 const CONTEXT_SYMBOLS = [
     'SCRAPE_ABORT_BUFFER_MS', 'HISTORY_SUMMARIZER', 'TRUNCATION', 'CAPACITY', 'MODEL_CONTEXT_DEFAULTS',
@@ -15,6 +17,18 @@ const ATTACH_SYMBOLS = [
 const SEARCH_SYMBOLS = [
     'parseInjectLimit', 'WEB_SEARCH_INJECTION', 'MODEL_SOURCE_SECTION', 'SEARCH_ESCALATION', 'SEARXNG_CATEGORY_SCOPE',
 ];
+/** runtime-limits-tools 에서 옮긴 외부 LLM 도구 노출 정책 묶음 */
+const EXTERNAL_TOOLS_SYMBOLS = ['MODEL_AVAILABILITY_PROBE', 'EXTERNAL_CHAT_FALLBACK', 'externalEmptyFallbackSwitch', 'externalToolPolicy'];
+
+describe('runtime-limits 배럴 — 외부 LLM 도구 노출 정책 분할', () => {
+    test('배럴은 runtime-limits-external-tools 의 심볼을 같은 값으로 내보내고, runtime-limits-tools 에는 남지 않는다', () => {
+        expect(Object.keys(externalTools).sort()).toEqual([...EXTERNAL_TOOLS_SYMBOLS].sort());
+        for (const name of EXTERNAL_TOOLS_SYMBOLS) {
+            expect((barrel as Record<string, unknown>)[name]).toBe((externalTools as Record<string, unknown>)[name]);
+            expect(tools).not.toHaveProperty(name);
+        }
+    });
+});
 
 describe('runtime-limits 배럴 — context 분할', () => {
     test('배럴은 분할 전 runtime-limits-context 의 25개 심볼을 모두 그대로 내보낸다', () => {
