@@ -34,7 +34,8 @@
 | 설정 | 효과 |
 |---|---|
 | LLM_GATEWAY_PROVIDERS | 기존 채팅의 공급사 목록 |
-| LLM_ROLE_GATEWAY_PROVIDERS 비어 있음 | 역할 전환 전 호환 모드. 기존 직접 연결 유지 |
+| LLM_ROLE_GATEWAY_CANARY=provider:userId | 해당 제공자와 키 소유자가 모두 일치하는 사용자 역할만 전환. 역할 목록은 비워 둔다. 전역 키와 다른 계정은 직결을 유지한다. 원복 시 이 설정을 지우고 프로세스 환경도 갱신한다. |
+| 두 역할 설정 모두 비어 있음 | 역할 전환 전 호환 모드. 기존 직접 연결 유지 |
 | LLM_ROLE_GATEWAY_PROVIDERS=gemini | 채팅 목록에도 있는 Gemini의 역할만 먼저 전환 |
 | LLM_ROLE_GATEWAY_PROVIDERS=inherit | 승인된 채팅 공급사 목록 전체를 역할에도 적용하는 목표 상태 |
 | EXTERNAL_TOOL_POLICY | 기존 off, observe, enforce 순으로 도구 정책 검증 |

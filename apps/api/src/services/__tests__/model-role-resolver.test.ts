@@ -5,6 +5,7 @@ import type { UserModelRoleLookup } from '../model-role-resolver';
 const mockConfig = {
     llmGatewayProviders: ['openrouter'],
     llmRoleGatewayProviders: [] as string[],
+    llmRoleGatewayCanary: '',
     llmBaseUrl: 'http://127.0.0.1:13401',
     llmApiKey: 'test-master',
     llmDefaultModel: 'qwen3.6-35b-a3b',
@@ -223,6 +224,26 @@ describe('resolveRoleClient — 서버 공용 키 (전역 티어, Phase A)', () 
             ...overrides,
         } as never;
     }
+
+    it('한정 전환은 planner와 review에서 지정 계정만 경유하며 공용 키에는 적용하지 않는다', async () => {
+        const fullId = 'openrouter:openai/gpt-5';
+        mockConfig.llmRoleGatewayCanary = 'openrouter:u1';
+        try {
+            process.env.OMK_JUDGE_MODEL = fullId;
+            const server = await resolveRoleClient('judge', { serverKeysRepo: makeServerRepo() });
+            expect(server.toolScope?.via).toBe('direct');
+            for (const role of ['planner', 'review'] as const) {
+                for (const userId of ['u1', 'u10']) {
+                    const result = await resolveRoleClient(role, {
+                        userId, userMappingLookup: makeLookup(fullId), externalKeysRepo: makeRepo(),
+                    });
+                    expect(result.toolScope?.via).toBe(userId === 'u1' ? 'gateway' : 'direct');
+                }
+            }
+        } finally {
+            mockConfig.llmRoleGatewayCanary = '';
+        }
+    });
 
     it('역할 게이트웨이 편입 시 사용자·서버 경로와 키 범위를 구분한다', async () => {
         mockConfig.llmRoleGatewayProviders = ['openrouter'];

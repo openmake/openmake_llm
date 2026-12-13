@@ -25,12 +25,19 @@ export function resolveGatewayRoute(
     authMethod: string,
     baseUrl: string,
     path: 'chat' | 'role' = 'chat',
+    owner?: string,
 ): GatewayRouteOptions | undefined {
     if (authMethod === 'oauth' || !getProviderCatalogEntry(providerId)?.authMethods.includes('api_key')) return undefined;
     const cfg = getConfig();
     const roles = cfg.llmRoleGatewayProviders ?? [];
     const inherit = roles.length === 1 && roles[0] === ROLE_GATEWAY_INHERIT;
-    if (path === 'role' && !inherit && !roles.includes(providerId)) return undefined;
+    if (path === 'role') {
+        const canary = cfg.llmRoleGatewayCanary;
+        if (canary) {
+            // 서버가 확인한 키 소유자만 대조한다. 전역 키와 소유자 없는 호출은 제외한다.
+            if (roles.length || !owner?.startsWith('user:') || canary !== providerId + ':' + owner.slice(5)) return undefined;
+        } else if (!inherit && !roles.includes(providerId)) return undefined;
+    }
     if (!cfg.llmGatewayProviders.includes(providerId)) return undefined;
     if (isCustomBaseUrl(providerId, baseUrl)) {
         logger.debug(
