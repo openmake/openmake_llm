@@ -309,6 +309,99 @@ describe('첫 행동 턴 사각지대(운영 observe 실측 — 미완 계획 �
     });
 });
 
+describe('observe — 외부 필수 턴의 확정된 빈 stop 도 enforce 였다면의 전환으로 기록만(반환·호출·상태 그대로)', () => {
+    const routes = () => logs.map((l) => { try { return JSON.parse(l) as { stage?: string; taskId?: string; route?: Record<string, unknown> }; } catch { return null; } })
+        .filter((r) => r?.stage === 'tool_route').map((r) => ({ taskId: r!.taskId, ...r!.route }) as Record<string, unknown>);
+    const observeLines = () => logs.filter((l) => l.startsWith('[ToolRoute]') && l.includes('관찰(observe)'));
+    const FIRST = agentToolRequirementOf({ finalTurn: false, toolCount: 1, plan: [], toolResults: 0 });
+    const PENDING_PLAN = agentToolRequirementOf({ finalTurn: false, toolCount: 1, plan: [{ status: 'in_progress' }], toolResults: 3 });
+    const LATER = agentToolRequirementOf({ finalTurn: false, toolCount: 1, plan: [], toolResults: 1 });
+    type Req = ReturnType<typeof agentToolRequirementOf>;
+
+    /** 같은 입력을 정책 하나로 한 턴 — 반환·호출·상태·기록을 모은다 */
+    async function turn(mode: 'off' | 'observe' | 'enforce', flag: 'true' | 'false', reply: () => unknown, req: Req) {
+        if (mode === 'off') delete process.env.EXTERNAL_TOOL_POLICY; else process.env.EXTERNAL_TOOL_POLICY = mode;
+        process.env.EXTERNAL_EMPTY_FALLBACK = flag;
+        jest.clearAllMocks();
+        logs.length = 0;
+        resetToolEvidenceForTest();
+        localChat.mockReset().mockResolvedValue(ok('내부 답'));
+        const { state, chat } = externalState([reply]);
+        const out = await chatTurnWithRoleFallback(state, params({ toolRequirement: req.requirement, toolRequirementBasis: req.basis }));
+        return {
+            out,
+            sent: chat.mock.calls.map((_c, i) => sentTools(chat, i).tools),
+            internalCalls: createClient.mock.calls.length,
+            state: { external: state.external, fallbackDone: state.fallbackDone, requireExecutionProof: state.requireExecutionProof },
+            routes: routes(),
+            lines: observeLines(),
+        };
+    }
+
+    /** [이름, 응답, 근거, enforce 기록(EXTERNAL_EMPTY_FALLBACK=false), enforce 기록(=true)] — enforce 는 종전 그대로의 기대값 */
+    const CASES: Array<[string, () => unknown, Req, string[][], string[][]]> = [
+        ['첫 행동 턴(required/first_action)의 확정된 빈 stop', () => emptyStop(), FIRST, [], [['empty_tool_turn', 'switched']]],
+        ['미완 계획 턴(required/pending_plan)의 확정된 빈 stop', () => emptyStop(), PENDING_PLAN, [], [['empty_tool_turn', 'switched']]],
+        ['선택 턴(optional/tool_history)의 빈 stop', () => emptyStop(), LATER, [], []],
+        ['필수 턴의 길이 제한', () => emptyStop('length'), FIRST, [], []],
+        ['필수 턴의 종료 사유 미상', () => ({ role: 'assistant', content: '' }), FIRST, [], []],
+        ['필수 턴의 추론 전용', () => ({ ...emptyStop(), thinking: '생각만' }), FIRST, [], []],
+    ];
+
+    describe.each(['false', 'true'] as const)('EXTERNAL_EMPTY_FALLBACK=%s', (flag) => {
+        it.each(CASES)('%s', async (_label, reply, req, enforceFalse, enforceTrue) => {
+            const off = await turn('off', flag, reply, req);
+            const observed = await turn('observe', flag, reply, req);
+            const enforced = await turn('enforce', flag, reply, req);
+            // 동작 무변화: 반환·외부 호출(보낸 도구)·내부 전환 0·상태(실행 근거 요구 포함)가 off 와 같다
+            expect(observed.out).toEqual(off.out);
+            expect(observed.sent).toEqual(off.sent);
+            expect(observed.internalCalls).toBe(0);
+            expect(off.internalCalls).toBe(0);
+            expect(observed.state).toEqual(off.state);
+            expect(off.routes).toEqual([]);
+            expect(off.lines).toEqual([]);
+            // enforce 는 종전 그대로, observe 는 같은 사유로 observed — 최대 1건, 로그도 1줄
+            const expected = flag === 'true' ? enforceTrue : enforceFalse;
+            expect(enforced.routes.map((r) => [r.reason, r.outcome])).toEqual(expected);
+            expect(observed.routes.map((r) => [r.reason, r.outcome])).toEqual(expected.map(([reason]) => [reason, 'observed']));
+            expect(observed.lines).toHaveLength(expected.length);
+        });
+    });
+
+    it('기록 모양: 근거(basis)·via·모델 ID·switches 0 — 요청 원문·키는 없다', async () => {
+        const observed = await turn('observe', 'true', () => emptyStop(), FIRST);
+        expect(observed.routes).toEqual([{
+            taskId: 't1', path: 'agent', via: 'direct', requested: 'ext-a:big', reason: 'empty_tool_turn', requirement: 'required', basis: 'first_action',
+            switches: 0, outcome: 'observed', latencyMs: expect.any(Number),
+        }]);
+        expect(observed.lines).toEqual([expect.stringContaining('t1 ext-a:big 필수 턴(first_action)의 확정된 빈 stop — enforce 였다면 내부 전환 관찰(observe)')]);
+        const raw = JSON.stringify(observed.routes) + observed.lines.join('\n');
+        for (const secret of ['key-u1', '레코드 7']) expect(raw).not.toContain(secret);
+    });
+
+    it('같은 실행의 다음 필수 턴이 또 빈 stop 이어도 기록은 1건 — enforce 는 첫 턴에서 내부로 바꿔 그 뒤 외부 판정이 없다', async () => {
+        process.env.EXTERNAL_TOOL_POLICY = 'observe';
+        process.env.EXTERNAL_EMPTY_FALLBACK = 'true';
+        const { state, chat } = externalState([() => emptyStop()]);
+        for (let i = 0; i < 2; i++) {
+            await expect(chatTurnWithRoleFallback(state, params({ toolRequirement: FIRST.requirement, toolRequirementBasis: FIRST.basis }))).resolves.toMatchObject({ content: '' });
+        }
+        expect(chat).toHaveBeenCalledTimes(2);
+        expect(createClient).not.toHaveBeenCalled();
+        expect(state).toMatchObject({ external: true, fallbackDone: false, observedSwitch: true });
+        expect(routes().map((r) => [r.reason, r.outcome])).toEqual([['empty_tool_turn', 'observed']]);
+        expect(observeLines()).toHaveLength(1);
+
+        process.env.EXTERNAL_TOOL_POLICY = 'enforce';
+        logs.length = 0;
+        const e = externalState([() => emptyStop()]);
+        for (let i = 0; i < 2; i++) await chatTurnWithRoleFallback(e.state, params({ toolRequirement: FIRST.requirement, toolRequirementBasis: FIRST.basis }));
+        expect(e.chat).toHaveBeenCalledTimes(1); // 둘째 턴은 내부 모델
+        expect(routes().map((r) => [r.reason, r.outcome])).toEqual([['empty_tool_turn', 'switched']]);
+    });
+});
+
 it('역할 게이트웨이 인증 실패는 사용자 키 오류나 내부 모델 전환으로 숨기지 않는다', async () => {
     const { state, chat } = externalState([() => { throw apiError(401, { error: { code: 'gateway_auth_failed' } }); }]);
     state.toolScope = { ...scopeFor(), via: 'gateway' };

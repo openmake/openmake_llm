@@ -45,6 +45,8 @@ export interface AgentRoleState {
     /** enforce 정책이 도구 경로를 바꾼 실행만 완료 전에 실행 근거를 검사한다. */
     requireExecutionProof?: boolean;
     executedTool?: boolean;
+    /** observe 가 "enforce 였다면 내부 전환" 을 이미 기록했다 — 기록 중복만 막고 동작에는 쓰지 않는다(external-tool-routing) */
+    observedSwitch?: boolean;
 }
 
 const thinkingInit = (level: AgentTaskThinkingLevel | undefined) => ({ thinkingLevel: level ?? 'off', thinkingFailures: 0, thinkingDowngraded: false }) as const;
