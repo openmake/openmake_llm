@@ -88,8 +88,8 @@ export function createChatToolRouter(p: {
     const record = (outcome: 'text-only' | 'observed') => historyEvent('tool_route', { requestId: p.requestId, route: {
         path: 'chat', requested: p.resolved.fullId, reason: 'tool_unsupported', requirement: p.requirement, switches: 0, outcome, latencyMs: Date.now() - startedAt,
     } });
-    const routeError = (reason: 'tool_unsupported' | 'empty_tool_turn', r: 'local' | 'blocked'): Error => new ExternalToolRouteError(reason,
-        reason === 'tool_unsupported' ? `'${p.resolved.fullId}' 모델이 이 경로의 자동 도구 선택을 받지 않습니다` : `'${p.resolved.fullId}' 모델이 도구가 필요한 요청에 빈 응답을 냈습니다`, r);
+    const routeError = (reason: 'tool_unsupported' | 'empty_tool_turn', r: 'local' | 'blocked', preSend = false): Error => new ExternalToolRouteError(reason,
+        reason === 'tool_unsupported' ? `'${p.resolved.fullId}' 모델이 이 경로의 자동 도구 선택을 받지 않습니다` : `'${p.resolved.fullId}' 모델이 도구가 필요한 요청에 빈 응답을 냈습니다`, r, preSend);
 
     return {
         beforeCall(turnTools) {
@@ -103,7 +103,7 @@ export function createChatToolRouter(p: {
             route = decided;
             logger.warn(`[ToolRoute] ${p.resolved.fullId} 미지원 확인(${attempt.choice}) — ${decided} (보내기 전)`);
             if (decided === 'text-only') { textOnly = true; record('text-only'); return []; }
-            throw routeError('tool_unsupported', decided);
+            throw routeError('tool_unsupported', decided, true);
         },
         afterError(err, sentTools) {
             const { attempt, scope } = scopeOf(sentTools);

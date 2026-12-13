@@ -175,7 +175,8 @@ export function toolRouteOf(err: unknown): RouteTag | null {
  */
 export class ExternalToolRouteError extends Error {
     readonly code = 'NOT_SUPPORTED';
-    constructor(public readonly reason: ToolRouteReason, message: string, route: 'local' | 'blocked') {
+    /** preSend: 외부로 아무것도 보내기 전에 정했다(확인된 미지원) — 외부 호출 사용량 기록 대상이 아니다 */
+    constructor(public readonly reason: ToolRouteReason, message: string, route: 'local' | 'blocked', public readonly preSend = false) {
         super(message);
         this.name = 'ExternalToolRouteError';
         tagToolRoute(this, route, reason);

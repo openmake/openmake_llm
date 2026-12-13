@@ -361,3 +361,21 @@ describe('이력(harness-history tool_route) — 모델 ID·사유·횟수·결�
         expect(JSON.stringify(spy.mock.calls)).not.toMatch(/user-key|메모 a\.txt/);
     });
 });
+
+describe('외부 사용량 기록 — 보내기 전 전환은 외부 호출이 아니다', () => {
+    const exec = require('../external-tool-exec') as typeof import('../external-tool-exec');
+    let spy: jest.SpyInstance;
+    beforeEach(() => { spy = jest.spyOn(exec, 'recordExternalUsageFireAndForget').mockImplementation(() => undefined); process.env.EXTERNAL_TOOL_POLICY = 'enforce'; });
+    afterEach(() => spy.mockRestore());
+    const externalRows = () => spy.mock.calls.filter((c) => (c[1] as { resolved: { providerId: string } }).resolved.providerId === EXT);
+
+    it('실호출 거절은 외부 사용량(오류)을 남기고, 다음 요청의 보내기 전 전환은 남기지 않는다', async () => {
+        externalReply = () => err400(AUTO_400);
+        await run({ required: true }).out;
+        expect(externalRows()).toHaveLength(1);
+        spy.mockClear();
+        await run({ required: true }).out;
+        expect(external.requests).toHaveLength(1); // 두 번째 요청은 외부로 가지 않았다
+        expect(externalRows()).toHaveLength(0);
+    });
+});

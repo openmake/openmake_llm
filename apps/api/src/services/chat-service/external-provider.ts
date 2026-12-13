@@ -491,7 +491,9 @@ export async function runExternalStream(
         // 모델(Ollama Cloud 구독 전용 403, NVIDIA 계정별 404 등)을 목록에서 걸러내기 위해
         // 실패를 영속화한다. fire-and-forget — 기록 실패가 채팅 오류를 덮지 않는다.
         markModelUnusableFireAndForget(deps, req.userId, resolved, errorCode, err);
-        recordExternalUsageFireAndForget(deps, {
+        // 보내기 전에 내부로 돌린 요청(외부 하네스 P1)은 외부 호출이 없었다 — 앞 턴 사용량이 없으면 외부 사용량 행을 남기지 않는다
+        const noExternalCall = (err as { preSend?: boolean } | null)?.preSend === true && inputTokensTotal + outputTokensTotal === 0;
+        if (!noExternalCall) recordExternalUsageFireAndForget(deps, {
             userId: req.userId,
             resolved,
             inputTokens: inputTokensTotal,
