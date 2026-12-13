@@ -1114,7 +1114,7 @@ export function MessageList() {
                 >
                   <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warn" aria-hidden />
                   <span>
-                    {t("modelFallbackNotice", {
+                    {t(m.modelFallback.toolRouteReason ? "toolFallbackNotice" : "modelFallbackNotice", {
                       from: m.modelFallback.from,
                       to: m.modelFallback.to,
                     })}

@@ -635,6 +635,7 @@
       "download": "下载 .patch"
     },
     "servedModel": "回答模型：{model}",
+    "toolFallbackNotice": "所选模型（{from}）未能处理工具调用，已由默认模型（{to}）作答。",
     "modelFallbackNotice": "所选模型（{from}）未响应，已由默认模型（{to}）作答。",
     "modelFallbackReasons": {
       "QUOTA_EXCEEDED": "已达使用上限",

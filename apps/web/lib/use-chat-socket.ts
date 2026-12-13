@@ -687,8 +687,10 @@ export function useChatSocket() {
           if (data.payload?.type?.startsWith("orchestrator_")) {
             applyOrchestratorEvent(data.payload.type, data.payload.metadata);
           } else if (data.payload?.type === "model_fallback") {
-            const md = (data.payload.metadata ?? {}) as { from?: string; to?: string; reason?: string; code?: string };
+            const md = (data.payload.metadata ?? {}) as { from?: string; to?: string; reason?: string; code?: string; toolRouteReason?: unknown };
             setModelFallback({
+              ...(md.toolRouteReason === "tool_unsupported" || md.toolRouteReason === "empty_tool_turn"
+                ? { toolRouteReason: md.toolRouteReason } : {}),
               from: String(md.from ?? ""),
               to: String(md.to ?? ""),
               ...(md.reason ? { reason: String(md.reason) } : {}),
