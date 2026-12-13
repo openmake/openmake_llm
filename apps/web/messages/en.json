@@ -635,6 +635,7 @@
       "download": "Download .patch"
     },
     "servedModel": "Answered by: {model}",
+    "toolFallbackNotice": "The selected model ({from}) could not handle the tool call, so the default model ({to}) answered instead.",
     "modelFallbackNotice": "The selected model ({from}) did not respond, so the default model ({to}) answered instead.",
     "modelFallbackReasons": {
       "QUOTA_EXCEEDED": "usage limit reached",

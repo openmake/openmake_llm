@@ -635,6 +635,7 @@
       "download": ".patch をダウンロード"
     },
     "servedModel": "回答モデル: {model}",
+    "toolFallbackNotice": "選択したモデル（{from}）がツール呼び出しを処理できなかったため、既定のモデル（{to}）が回答しました。",
     "modelFallbackNotice": "選択したモデル({from})が応答しなかったため、既定のモデル({to})が回答しました。",
     "modelFallbackReasons": {
       "QUOTA_EXCEEDED": "利用上限に到達",
