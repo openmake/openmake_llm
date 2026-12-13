@@ -51,6 +51,21 @@ test('the contract export script selects the pipeline suite', () => {
   const r = selectFeatures(['scripts/export-openapi.ts']);
   assert.equal(r.pipeline, true); assert.deepEqual(r.api, []); assert.equal(r.web, false);
 });
+// Root reproducer: CI 49100346801 (#2556) rejected the read-only BYOK reconcile script as "Unmapped changed source".
+// Its test (scripts/ci/byok-reconcile.test.mjs) runs in the pipeline suite, so the exact file maps there — not the scripts/ops/ prefix.
+test('the BYOK reconcile ops script selects the pipeline suite that runs its test', async () => {
+  const { existsSync, readFileSync } = await import('node:fs');
+  const r = selectFeatures(['scripts/ops/byok-reconcile.cjs']);
+  assert.equal(r.pipeline, true); assert.deepEqual(r.api, []); assert.equal(r.web, false); assert.equal(r.infra, false);
+  const both = selectFeatures(['scripts/ops/byok-reconcile.cjs', 'scripts/ci/byok-reconcile.test.mjs']);
+  assert.equal(both.pipeline, true); assert.deepEqual(both.api, []);
+  // The pipeline runner collects scripts/ci/*.test.mjs; that test loads exactly this script.
+  const testFile = new URL('../../scripts/ci/byok-reconcile.test.mjs', import.meta.url);
+  assert.equal(existsSync(testFile), true);
+  assert.match(readFileSync(testFile, 'utf8'), /require\('\.\.\/ops\/byok-reconcile\.cjs'\)/);
+  // Other ops scripts stay unmapped until they have their own coverage.
+  assert.throws(() => selectFeatures(['scripts/ops/new-audit.cjs']), /Unmapped changed source: scripts\/ops\/new-audit\.cjs/);
+});
 test('Rust core sources select the bridge suite so the TS conformance runner re-checks the shared fixture', () => {
   const r = selectFeatures(['apps/openmake-code/crates/omk-bridge-core/src/denylist.rs', 'apps/openmake-code/Cargo.toml']);
   assert.equal(r.bridge, true); assert.deepEqual(r.api, []); assert.equal(r.pipeline, false);

@@ -29,6 +29,7 @@ import { coerceChatCompletion } from './nonstream-body';
 import { STREAM_TTFC_WARN_MS } from '../config/core-runtime-limits';
 import { FALLBACK_REASONING_ONLY_NOTICE, shouldPromoteReasoningOnly } from './reasoning-only-recovery';
 import { readCachedPromptTokens } from './cached-prompt-tokens';
+import { readUsageCostMicros } from './usage-cost';
 import { isAbortedStream, markAborted } from './stream-abort';
 import { toResponseFormat, toOpenAIMessages, toOpenAITools, applyOptionsToRequest } from './openai-request';
 
@@ -148,6 +149,7 @@ export async function streamChat(
     let promptTokens: number | undefined;
     let completionTokens: number | undefined;
     let cachedPromptTokens: number | undefined;
+    let costUsdMicros: number | undefined; // 공급자 확정 비용(usage.cost) — 없으면 싣지 않는다
     let finishReason: string | null = null;
 
     // Streaming-time `</think>` boundary split (vLLM `--reasoning-parser` 미설정 환경 대응).
@@ -260,6 +262,7 @@ export async function streamChat(
             promptTokens = raw.usage.prompt_tokens ?? promptTokens;
             completionTokens = raw.usage.completion_tokens ?? completionTokens;
             cachedPromptTokens = readCachedPromptTokens(raw.usage) ?? cachedPromptTokens;
+            costUsdMicros = readUsageCostMicros(raw.usage) ?? costUsdMicros;
         }
     }
 
@@ -386,6 +389,7 @@ export async function streamChat(
             prompt_tokens: promptTokens,
             completion_tokens: completionTokens,
             ...(cachedPromptTokens !== undefined && { cached_prompt_tokens: cachedPromptTokens }),
+            ...(costUsdMicros !== undefined && { cost_usd_micros: costUsdMicros }),
             ...(finishReason && { finish_reason: finishReason }),
         },
     });
@@ -415,6 +419,7 @@ export async function nonStreamChat(
     const msg = choice0?.message ?? { content: '' };
     const finishReason = choice0?.finish_reason ?? undefined;
     const cachedPromptTokens = readCachedPromptTokens(r.usage);
+    const costUsdMicros = readUsageCostMicros(r.usage);
     const toolCalls: ChatMessage['tool_calls'] = (msg.tool_calls ?? []).map((tc) => {
         // 인자 JSON 불량 — {} 강등 + 관측 로그 + 표식 (스트리밍 경로와 동일 원칙)
         const { args, invalid } = parseToolCallArguments(tc.function.arguments, tc.function.name);
@@ -486,6 +491,7 @@ export async function nonStreamChat(
             prompt_tokens: r.usage?.prompt_tokens,
             completion_tokens: r.usage?.completion_tokens,
             ...(cachedPromptTokens !== undefined && { cached_prompt_tokens: cachedPromptTokens }),
+            ...(costUsdMicros !== undefined && { cost_usd_micros: costUsdMicros }),
             ...(finishReason && { finish_reason: finishReason }),
         },
     };

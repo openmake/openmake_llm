@@ -29,6 +29,7 @@ import { ServerExternalKeysRepository } from '../../data/repositories/server-ext
 import { recordServerKeyUsage, settleServerKeyReservation } from '../server-key-quota';
 import type { PreflightReservations } from './preflight';
 import { recordLlmCost, recordCost } from '../cost/cost-ledger-service';
+import { recordByokCallUsage } from '../cost/byok-usage';
 import type { CostKind, CostUnit } from '../../config/cost-kinds';
 
 /** TaskUsage.units.kind → 원장 kind/unit (audio_bytes 는 회계 단위가 없어 제외). */
@@ -358,13 +359,16 @@ export function recordUsage(userId: string | undefined, results: TaskResult[], t
             const providerId = r.model.slice(0, idx); const modelId = r.model.slice(idx + 1);
             // 비용 주체는 preflight 가 해석한 대상(target.costOwner)으로 — 서버 공용 키 호출을 사용자 BYOK 로 기록하지 않는다(Codex 검토 1)
             const owner = targets?.get(r.taskId)?.costOwner === 'server' ? 'server' : 'byok';
-            recordLlmCost({ userId, model: r.model, external: true, costOwner: owner, promptTokens: inTok, completionTokens: outTok, ctx: { feature: `orchestrator:${r.capability}` } });
+            const feature = `orchestrator:${r.capability}`;
             if (owner === 'server') {
+                // 서버 키 사용량 표에는 금액 열이 없다 — 금액은 원장만
+                void recordLlmCost({ userId, model: r.model, external: true, costOwner: owner, promptTokens: inTok, completionTokens: outTok, ctx: { feature } });
                 void new ServerExternalKeysRepository(getPool()).recordUsage({ providerId, modelId, role: `capability:${r.capability}`, callerUserId: userId, inputTokens: inTok, outputTokens: outTok });
                 // 예약이 있으면 위에서 정산했다 — 이중 계상 금지
                 if (!reservations?.serverKeys.has(r.taskId)) void recordServerKeyUsage(providerId, inTok + outTok, now).catch(() => undefined);
             } else {
-                void new ExternalKeysRepository(getPool()).recordUsage({ userId, providerId, modelId, inputTokens: inTok, outputTokens: outTok, durationMs: r.ms }).catch(() => undefined);
+                // 원장 이벤트 1건 + 사용량 표 1행, 사용량 표 금액 = 원장이 매긴 값(채팅·역할 경로와 같은 단가 해석)
+                void recordByokCallUsage(new ExternalKeysRepository(getPool()), { userId, providerId, modelId, inputTokens: inTok, outputTokens: outTok, durationMs: r.ms, feature }).catch(() => undefined);
             }
         } else {
             localTokens += inTok + outTok;

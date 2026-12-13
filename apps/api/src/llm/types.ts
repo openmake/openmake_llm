@@ -34,8 +34,9 @@ export interface LLMConfig {
      * 호출별 usage 관측 훅 — role 해석된 외부 endpoint 클라이언트의 사용량 귀속용
      * (BYOK → external_provider_usage, 서버 키 → server_external_key_usage).
      * 예외는 client 가 삼킨다 (관측 실패가 호출을 죽이지 않음).
+     * costUsdMicros: 공급자가 응답 usage 에 준 확정 비용(UsageMetrics.cost_usd_micros) — 없으면 undefined(원장이 단가로 매긴다).
      */
-    onUsage?: (usage: { model: string; promptTokens: number; completionTokens: number }) => void;
+    onUsage?: (usage: { model: string; promptTokens: number; completionTokens: number; costUsdMicros?: number }) => void;
     /**
      * 로컬 토큰 쿼터 면제 (외부 BYOK provider 전용).
      *

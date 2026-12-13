@@ -2580,6 +2580,8 @@
     "statementEmpty": "No records this month.",
     "statementQty": "Qty",
     "statementTotal": "Total",
+    "statementUnpriced": "{qty} without a rate",
+    "statementUnpricedHint": "Usage without a rate is counted at 0 because no rate is registered. It does not mean free, and registering a rate later does not recalculate past records.",
     "monthlyCoverage": "Recorded tokens · {from} through the start of {to} (UTC). Request counts, errors, and latency cover measured model calls.",
     "globalWindowTokens": "Server tokens · Hourly {hourly} · Weekly {weekly}",
     "quotaRequestHistory": "Quota requests",

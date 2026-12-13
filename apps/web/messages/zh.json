@@ -2580,6 +2580,8 @@
     "statementEmpty": "本月暂无记录。",
     "statementQty": "数量",
     "statementTotal": "合计",
+    "statementUnpriced": "未登记单价 {qty}",
+    "statementUnpricedHint": "未登记单价的数量因没有单价而按 0 统计。这并不表示免费，之后登记单价也不会重新计算过去的记录。",
     "monthlyCoverage": "已记录的令牌 · 自 {from} 起至 {to} 开始时（UTC）。请求数、错误和响应时间基于已测量的模型调用。",
     "globalWindowTokens": "服务器令牌 · 每小时 {hourly} · 每周 {weekly}",
     "quotaRequestHistory": "额度申请记录",

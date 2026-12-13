@@ -14,7 +14,8 @@ export interface Statement {
     subjectType: StatementSubject; subjectId: string;
     periodStart: string; periodEnd: string;
     totalUsdMicros: number;
-    lines: Array<{ kind: string; rateKey: string; unit: string; quantity: number; usdMicros: number }>;
+    /** unpricedQuantity: 그 라인 중 단가 미등록 수량(그 몫의 0 은 무료가 아니다). null = 근거를 남기기 전에 물질화한 라인 */
+    lines: Array<{ kind: string; rateKey: string; unit: string; quantity: number; usdMicros: number; unpricedQuantity: number | null }>;
     materialized: boolean;
 }
 
@@ -36,7 +37,7 @@ export function currentMonth(now: number = Date.now()): string {
 export async function buildStatement(subjectType: StatementSubject, subjectId: string, month: string): Promise<Statement | null> {
     const r = monthRange(month); if (!r) return null;
     const rows = await new CostLedgerRepository(getPool()).summarizeBySubject(subjectType, subjectId, r.from, r.to);
-    const lines = rows.map((x) => ({ kind: x.kind, rateKey: x.rate_key, unit: x.unit, quantity: Number(x.quantity), usdMicros: Number(x.cost_usd_micros) }));
+    const lines = rows.map((x) => ({ kind: x.kind, rateKey: x.rate_key, unit: x.unit, quantity: Number(x.quantity), usdMicros: Number(x.cost_usd_micros), unpricedQuantity: Number(x.unpriced_quantity) }));
     return { subjectType, subjectId, periodStart: r.periodStart, periodEnd: r.periodEnd, totalUsdMicros: lines.reduce((n, l) => n + l.usdMicros, 0), lines, materialized: false };
 }
 
@@ -46,7 +47,8 @@ export async function getStatement(subjectType: StatementSubject, subjectId: str
     const saved = await new BillingStatementRepository(getPool()).get(subjectType, subjectId, r.periodStart);
     if (saved) {
         return { subjectType, subjectId, periodStart: r.periodStart, periodEnd: r.periodEnd, totalUsdMicros: Number(saved.statement.total_usd_micros),
-            lines: saved.lines.map((l) => ({ kind: l.kind, rateKey: l.rate_key, unit: l.unit, quantity: Number(l.quantity), usdMicros: Number(l.usd_micros) })), materialized: true };
+            lines: saved.lines.map((l) => ({ kind: l.kind, rateKey: l.rate_key, unit: l.unit, quantity: Number(l.quantity), usdMicros: Number(l.usd_micros),
+                unpricedQuantity: l.unpriced_quantity === null || l.unpriced_quantity === undefined ? null : Number(l.unpriced_quantity) })), materialized: true };
     }
     return buildStatement(subjectType, subjectId, month);
 }
@@ -56,8 +58,8 @@ export async function materializeMonth(month: string): Promise<number> {
     const r = monthRange(month); if (!r) return 0;
     const ledger = new CostLedgerRepository(getPool()); const repo = new BillingStatementRepository(getPool());
     let n = 0;
-    const toLines = (rows: Array<{ kind: string; rate_key: string; unit: string; quantity: string; cost_usd_micros: string }>): StatementLine[] =>
-        rows.map((x) => ({ kind: x.kind, rate_key: x.rate_key, unit: x.unit, quantity: Number(x.quantity), usd_micros: Number(x.cost_usd_micros) }));
+    const toLines = (rows: Array<{ kind: string; rate_key: string; unit: string; quantity: string; cost_usd_micros: string; unpriced_quantity: string }>): StatementLine[] =>
+        rows.map((x) => ({ kind: x.kind, rate_key: x.rate_key, unit: x.unit, quantity: Number(x.quantity), usd_micros: Number(x.cost_usd_micros), unpriced_quantity: Number(x.unpriced_quantity) }));
     for (const userId of await ledger.distinctUsers(r.from, r.to)) {
         const lines = toLines(await ledger.summarizeBySubject('user', userId, r.from, r.to));
         await repo.upsert('user', userId, r.periodStart, r.periodEnd, lines.reduce((s, l) => s + Number(l.usd_micros), 0), lines); n++;
@@ -70,7 +72,8 @@ export async function materializeMonth(month: string): Promise<number> {
 
 /** PURE: CSV 직렬화 (utils/csv.csvCell 로 수식 인젝션 방어). */
 export function statementToCsv(st: Statement, csvCell: (v: unknown) => string): string {
-    const head = ['kind', 'rate_key', 'unit', 'quantity', 'usd'].join(',');
-    const rows = st.lines.map((l) => [l.kind, l.rateKey, l.unit, l.quantity, (l.usdMicros / 1_000_000).toFixed(6)].map(csvCell).join(','));
-    return [head, ...rows, ['TOTAL', '', '', '', (st.totalUsdMicros / 1_000_000).toFixed(6)].map(csvCell).join(',')].join('\n') + '\n';
+    // unpriced_quantity — 단가 미등록 수량(빈칸 = 근거 미기록 물질화본). 단위가 섞이므로 합계 행에는 없다.
+    const head = ['kind', 'rate_key', 'unit', 'quantity', 'usd', 'unpriced_quantity'].join(',');
+    const rows = st.lines.map((l) => [l.kind, l.rateKey, l.unit, l.quantity, (l.usdMicros / 1_000_000).toFixed(6), l.unpricedQuantity ?? ''].map(csvCell).join(','));
+    return [head, ...rows, ['TOTAL', '', '', '', (st.totalUsdMicros / 1_000_000).toFixed(6), ''].map(csvCell).join(',')].join('\n') + '\n';
 }

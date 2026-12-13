@@ -12,7 +12,7 @@
  */
 import { createLogger } from '../../utils/logger';
 import { getActiveChatTurnIntegrations } from './turn-integrations';
-import { recordLlmCost } from '../cost/cost-ledger-service';
+import { recordByokCallUsage } from '../cost/byok-usage';
 import { CHAT_TOOL_CARD } from '../../config/runtime-limits';
 import { toolResultMaxChars } from '../../tools/tool-results';
 import { prepareToolArgs } from '../agent-task/tool-args';
@@ -160,7 +160,7 @@ async function runExternalTool(
 }
 
 /**
- * 외부 provider 사용량 fire-and-forget 기록.
+ * 외부 provider 사용량 fire-and-forget 기록 — 요청 1건에 원장 이벤트 1건 + 사용량 표 1행(recordByokCallUsage, 금액은 원장과 같다).
  * FK 가드: guest / anon-* / anonymous sentinel 은 users 테이블에 없어 FK 위반 — 비인증 사용자 skip.
  */
 export function recordExternalUsageFireAndForget(
@@ -181,37 +181,18 @@ export function recordExternalUsageFireAndForget(
     if (!repo) return;
     const userId = input.userId;
 
-    let costUsdMicros: number;
-    if (input.directCostUsdMicros !== undefined && input.directCostUsdMicros >= 0) {
-        costUsdMicros = input.directCostUsdMicros;
-    } else {
-        const { computeCostMicros } = require('../../config/external-pricing') as
-            typeof import('../../config/external-pricing');
-        costUsdMicros = computeCostMicros(
-            input.resolved.providerId,
-            input.resolved.modelId,
-            input.inputTokens,
-            input.outputTokens,
-        );
-    }
-
-    // 비용 원장(F25) — external_provider_usage 와 병행 기록(원장이 단일 진실, 기존 표는 대시보드 호환)
-    recordLlmCost({
-        userId, model: input.resolved.fullId, external: true, costOwner: 'byok',
-        promptTokens: input.inputTokens, completionTokens: input.outputTokens,
-        directCostUsdMicros: input.directCostUsdMicros !== undefined && input.directCostUsdMicros >= 0 ? input.directCostUsdMicros : undefined,
-        ctx: { feature: 'chat' },
-    });
-    repo.recordUsage({
+    // 비용 원장(F25)이 단일 진실 — 사용량 표(대시보드 호환)는 원장이 매긴 금액을 그대로 적는다
+    recordByokCallUsage(repo, {
         userId,
         providerId: input.resolved.providerId,
         modelId: input.resolved.modelId,
         inputTokens: input.inputTokens,
         outputTokens: input.outputTokens,
-        costUsdMicros,
+        directCostUsdMicros: input.directCostUsdMicros,
         durationMs: input.durationMs,
         finishReason: input.finishReason,
         errorCode: input.errorCode ?? undefined,
+        feature: 'chat',
     }).then(() => {
         return repo.touchLastUsed(userId, input.resolved.providerId);
     }).catch((err) => {

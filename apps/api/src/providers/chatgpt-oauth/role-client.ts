@@ -38,7 +38,7 @@ interface ProviderRoleClientOptions {
      * API 키 provider 는 LLMClient 가 같은 훅을 호출하지만, 이 어댑터는 LLMClient
      * 본체를 우회하므로 여기서 직접 발화해야 기록이 남는다(2026-07-26 누락 확인).
      */
-    onUsage?: (u: { model: string; promptTokens: number; completionTokens: number }) => void;
+    onUsage?: (u: { model: string; promptTokens: number; completionTokens: number; costUsdMicros?: number }) => void;
 }
 
 /**
@@ -105,7 +105,8 @@ function getProviderRoleClientCtor(): new (opts: ProviderRoleClientOptions) => L
                     // 외부 BYOK 는 로컬 토큰 쿼터 면제 (정책: LLMConfig.quotaExempt) —
                     // 검사·로컬 누적은 하지 않고 BYOK 비용 귀속만 수행한다.
                     try {
-                        onUsage?.({ model: this.modelId, promptTokens, completionTokens });
+                        // 공급자 확정 비용(UsageMetrics.cost_usd_micros)이 있으면 원장·사용량 표가 그 값을 쓴다
+                        onUsage?.({ model: this.modelId, promptTokens, completionTokens, ...(result.usage?.cost_usd_micros !== undefined && { costUsdMicros: result.usage.cost_usd_micros }) });
                     } catch { /* 관측 훅 실패는 호출 결과에 영향 없음 */ }
                 }
 

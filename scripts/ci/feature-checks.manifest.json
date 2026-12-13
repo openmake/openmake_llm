@@ -280,7 +280,8 @@
     "scripts/nightly-eval.sh": "pipeline",
     "scripts/publish-desktop.sh": "pipeline",
     "scripts/publish-desktop-windows.sh": "pipeline",
-    "scripts/resolve-ports.cjs": "pipeline"
+    "scripts/resolve-ports.cjs": "pipeline",
+    "scripts/ops/byok-reconcile.cjs": "pipeline"
   },
   "hostSetup": [
     "scripts/setup/colima-boot-guard.cjs",
