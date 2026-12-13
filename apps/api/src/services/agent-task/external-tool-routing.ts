@@ -4,6 +4,7 @@
  * role-client#switchToInternal 한 곳에서만 한다 — 여기서는 "무엇을 할지" 만 돌려준다.
  *
  * - off: 아무것도 하지 않는다. observe: 판정·기록만(호출 순서 그대로). enforce: 아래 경로 변경까지.
+ *   observe 의 빈 응답: enforce 였다면 내부로 바꿨을 턴(EXTERNAL_EMPTY_FALLBACK 값까지 같은 판정)에 empty_tool_turn observed 1건 — 실행당 처음 하나만.
  * - 내부 모델 상태(내부 전용·이미 전환함·명시 클라이언트)는 대상이 아니다 — 내부 실패를 외부로 보내는 경로는 없다.
  * - 전송 방식: LLMClient.chat 은 tool_choice 를 받지 않을 때 싣지 않는다(role-client 는 주지 않는다) → 도구가 있으면 implicit-auto.
  *
@@ -14,10 +15,13 @@ import {
     type ToolAttempt, type ToolRequirement, type ToolRouteReason,
 } from '../../llm/external-tool-policy';
 import { lookup, observe, type ToolEvidenceScope, type ToolScopeBase } from '../external-tool-evidence';
-import { externalToolPolicy } from '../../config/runtime-limits';
+import { externalEmptyFallbackSwitch, externalToolPolicy } from '../../config/runtime-limits';
+import { createLogger } from '../../utils/logger';
 import { historyEvent } from '../../utils/harness-history';
 import { isConfirmedEmptyToolTurn } from './turn-guards';
 import type { ChatMessage, ToolDefinition } from '../../llm/types';
+
+const logger = createLogger('AgentToolRoute');
 
 /** 미완 계획 단계(시작 전·진행 중) */
 const PENDING: ReadonlySet<string> = new Set(['not_started', 'in_progress']);
@@ -60,6 +64,8 @@ export interface AgentToolRouteState {
     fallbackDone: boolean;
     toolScope?: ToolScopeBase;
     externalFullId?: string;
+    /** observe: enforce 였다면 이 실행을 내부로 바꿨을 빈 응답 판정을 이미 기록했다 — 그 뒤 턴은 enforce 에선 내부 모델이 맡아 다시 남기지 않는다 */
+    observedSwitch?: boolean;
 }
 
 export type AgentRouteAction = { kind: 'switch'; reason: ToolRouteReason } | { kind: 'text-only' } | { kind: 'blocked'; error: Error } | null;
@@ -140,8 +146,18 @@ export function createAgentToolRoute(state: AgentToolRouteState, p: { tools: Too
                 const calls = (out.tool_calls ?? []).map((c) => ({ name: c.function.name, args: c.argumentsInvalid ? undefined : c.function.arguments }));
                 if (classifyToolSuccess(calls, a.attempt, sentTools()) === 'supported') observe(a.scope, 'supported', Date.now(), startedAt);
             }
-            if (!policy.emptyFallback || requirement !== 'required' || !isConfirmedEmptyToolTurn(out)) return NONE;
-            return state.fallbackDone ? NONE : { kind: 'switch', reason: 'empty_tool_turn' }; // 이미 전환한 뒤면 기존 빈 응답 유도에 맡긴다
+            // 빈 응답 전환 스위치 — enforce 는 정책 값, observe 는 "enforce 였다면" 의 값(기록에만). 이미 전환한 뒤면 기존 빈 응답 유도에 맡긴다
+            const emptyFallback = policy.mode === 'enforce' ? policy.emptyFallback : externalEmptyFallbackSwitch();
+            if (!emptyFallback || requirement !== 'required' || state.fallbackDone || !isConfirmedEmptyToolTurn(out)) return NONE;
+            if (policy.mode !== 'enforce') {
+                if (!state.observedSwitch) {
+                    state.observedSwitch = true;
+                    logger.info(`[ToolRoute] ${p.taskId ?? '-'} ${state.externalFullId} 필수 턴(${basis ?? requirement})의 확정된 빈 stop — enforce 였다면 내부 전환 관찰(observe)`);
+                    record('observed', 'empty_tool_turn');
+                }
+                return NONE;
+            }
+            return { kind: 'switch', reason: 'empty_tool_turn' };
         },
     };
 }
