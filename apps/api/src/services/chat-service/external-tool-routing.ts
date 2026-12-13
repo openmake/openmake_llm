@@ -9,8 +9,9 @@
  * - 빈 stop(EXTERNAL_EMPTY_FALLBACK 도 켜야 함): 필수는 도구를 쓰기 전 확정된 빈 stop 에서 기존 재질문 대신 전환,
  *   선택적은 기존 재질문 1회 뒤에도 확정된 빈 stop 일 때만 전환. 표시된 토큰·추론·조각 유실·산출물·종료 사유 미상은 제외.
  * - 첫 턴 강제 도구(forcedTurn): enforce 는 모델 프로필이 named tool_choice 지원을 확정한 경로에만 그 값을 실제로 싣고,
- *   결과를 확인할 때까지 그 턴의 본문을 붙잡는다. 강제 도구를 부르지 않고 끝나면(본문만·빈 응답) 내부 전환 1회 또는 명시적 중단 —
- *   도구를 뺀 재질문으로 넘어가지 않는다. 검색어는 언제나 모델의 도구 호출 인자다(서버가 만들지 않는다). observe 는 기록만.
+ *   결과를 확인할 때까지 그 턴의 본문을 붙잡는다. 강제 도구 대신 본문(또는 다른 도구)으로 끝나면 그 본문 없이 내부 전환 1회 또는
+ *   명시적 중단. 본문도 도구 호출도 없는 빈 턴은 기존 빈 응답 규칙(EXTERNAL_EMPTY_FALLBACK)이 맡는다. named 가 400 으로 거절되면
+ *   그 요청은 named 없이 1회 다시. 검색어는 언제나 모델의 도구 호출 인자다(서버가 만들지 않는다). observe 는 기록만.
  * 전환 실행(로컬 1회·고지·도구 원장)은 external-fallback 의 기존 경로가 한다 — 여기서는 내부 분류 표식만 붙인다.
  *
  * @module services/chat-service/external-tool-routing
@@ -20,6 +21,7 @@ import {
     ExternalToolRouteError, type ToolAttempt, type ToolEvidence, type ToolRequirement, type ToolRouteReason,
 } from '../../llm/external-tool-policy';
 import { lookup, observe, type ToolEvidenceScope } from '../external-tool-evidence';
+import { modelFailure } from '../../llm/execution-policy';
 import { externalToolPolicy } from '../../config/runtime-limits';
 import { createLogger } from '../../utils/logger';
 import { historyEvent } from '../../utils/harness-history';
@@ -55,8 +57,11 @@ export interface ChatToolRouter {
     forcedTurn(name: string | undefined, turnTools: ToolDefinition[], onToken: (token: string, thinking?: string) => void): ForcedToolGuard | null;
     /** 이번 턴에 실제로 보낼 도구 — text-only 면 빈 배열. 필수 + 미지원 확인이면 경로 오류를 던진다 */
     beforeCall(turnTools: ToolDefinition[], forced?: ForcedToolGuard | null): ToolDefinition[];
-    /** 호출 실패 — 'retry-text-only' 면 호출자가 같은 모델로 도구 없이 다시 부른다. 그 밖엔 오류를 그대로(표식만 붙여) 던진다 */
-    afterError(err: unknown, sentTools: ToolDefinition[]): 'retry-text-only' | 'rethrow';
+    /**
+     * 호출 실패 — 'retry-text-only' 면 같은 모델로 도구 없이, 'retry-without-named' 면 named 강제 없이(강제 판정은 그대로)
+     * 호출자가 같은 턴을 다시 부른다. 그 밖엔 오류를 그대로(표식만 붙여) 던진다
+     */
+    afterError(err: unknown, sentTools: ToolDefinition[]): 'retry-text-only' | 'retry-without-named' | 'rethrow';
     afterResult(result: ChatStreamResult, sentTools: ToolDefinition[]): void;
     /** 빈 응답 전환 — 던질 오류 또는 null(기존 처리). phase: first=기존 재질문 전, final=재질문 뒤 안내문 전 */
     emptyStop(result: ChatStreamResult, phase: 'first' | 'final', hasDeterministicAnswer: boolean): Error | null;
@@ -111,6 +116,8 @@ export function createChatToolRouter(p: {
     let emptyRetried = false;
     let toolTurns = 0;
     let visible = false;
+    /** 이 요청에서 named 강제가 거절됐는가 — 다시 싣지 않는다(재시도는 1회뿐) */
+    let namedRejected = false;
     /** 이번 호출에서 추론이 왔는가 — 어댑터 결과에는 추론 본문이 없어(콜백으로만 흐른다) 여기서 센다. 호출마다 새로 */
     let sawThinking = false;
     /** 같은 모델로 끝난 결과(도구 없이 다시·관찰만)의 이력 — 전환·중단은 external-fallback 이 남긴다 */
@@ -128,7 +135,7 @@ export function createChatToolRouter(p: {
     return {
         forcedTurn(name, turnTools, onToken) {
             if (!name || !turnTools.some((t) => t.function.name === name)) return null;
-            const wire: CallChoice = { tool_choice: { type: 'function', function: { name } }, sendToolChoice: enforce };
+            const wire: CallChoice = { tool_choice: { type: 'function', function: { name } }, sendToolChoice: enforce && !namedRejected };
             const named = describe({ tools: turnTools, modelId: p.resolved.modelId, ...wire }).choice === 'named';
             /** enforce: 강제 도구 확인 전까지 본문을 내보내지 않는다 — 부르지 않았으면 그 본문 없이 전환·중단한다 */
             const held: string[] = [];
@@ -138,8 +145,10 @@ export function createChatToolRouter(p: {
                 emit: (token) => { if (enforce) held.push(token); else onToken(token, undefined); },
                 settle(result) {
                     const called = (result.toolCalls ?? []).some((c) => c.name === name);
-                    if (called || result.finishReason === 'aborted' || !enforce) {
-                        if (!called && result.finishReason !== 'aborted') {
+                    // 본문도 도구 호출도 없는 턴(빈 stop·추론만·깨진 도구 조각)은 기존 빈 응답 규칙(EXTERNAL_EMPTY_FALLBACK·재질문)이 맡는다
+                    const emptyTurn = !called && !(result.content ?? '').trim() && !result.toolCalls?.length;
+                    if (called || emptyTurn || result.finishReason === 'aborted' || !enforce) {
+                        if (!called && !emptyTurn && result.finishReason !== 'aborted') {
                             logger.info(`[ToolRoute] ${p.resolved.fullId} 첫 턴 강제 도구(${name}) 미호출 관찰(observe)`);
                             record('observed', 'forced_tool_missing');
                         }
@@ -156,9 +165,11 @@ export function createChatToolRouter(p: {
         },
         beforeCall(turnTools, forced) {
             sawThinking = false;
-            callChoice = forced?.wire ?? {};
+            // 조회·결정은 이후 턴과 같은 자동 선택 범위로 — named 강제 턴이라도 implicit-auto 미지원 근거를 놓치지 않는다
+            callChoice = {};
             if (turnTools.length === 0) return turnTools;
             const { attempt, scope } = scopeOf(turnTools);
+            callChoice = forced?.wire ?? {}; // 실제로 보내는 선택 방식 — afterResult·afterError 의 판정 범위
             if (evidence === 'unknown') evidence = lookup(scope, Date.now());
             if (!enforce || textOnly) return textOnly ? [] : turnTools;
             const decided = decideToolRoute(p.requirement, evidence, p.allowLocal);
@@ -170,6 +181,13 @@ export function createChatToolRouter(p: {
         },
         afterError(err, sentTools) {
             const { attempt, scope } = scopeOf(sentTools);
+            if (attempt.choice === 'named') {
+                // 근거로 보낸 named 강제가 400(추론 병용 거절·잘못 적은 프로필 등) — 이 요청은 named 없이 같은 턴을 1회 다시(강제 판정 유지)
+                if (!enforce || namedRejected || modelFailure(err).status !== 400) return 'rethrow';
+                namedRejected = true;
+                logger.warn(`[ToolRoute] ${p.resolved.fullId} named tool_choice 거절(400) — 이 요청은 named 없이 1회 다시`);
+                return 'retry-without-named';
+            }
             const verdict = classifyToolFailure(err, attempt);
             if (verdict !== 'unsupported') return 'rethrow';
             evidence = 'unsupported';
@@ -185,6 +203,7 @@ export function createChatToolRouter(p: {
         afterResult(result, sentTools) {
             if (sentTools.length === 0) return;
             const { attempt, scope } = scopeOf(sentTools);
+            if (attempt.choice === 'named') return; // named 강제 성공은 자동 선택 지원의 근거가 아니다(이후 턴은 implicit-auto)
             if (classifyToolSuccess(result.toolCalls, attempt, sentTools) !== 'supported') return;
             evidence = 'supported';
             observe(scope, 'supported', Date.now(), startedAt);

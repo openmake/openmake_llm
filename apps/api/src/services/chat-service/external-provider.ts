@@ -289,12 +289,12 @@ export async function runExternalStream(
                             }
                         },
                     },
-                ).catch((err: unknown) => { if (toolRouter.afterError(err, turnTools) === 'retry-text-only') return null; throw err; });
-                // 자동 도구 선택 거절(선택적 도구) — 같은 모델로 도구 없이 한 번 다시(외부 하네스 P1). 턴 한도는 쓰지 않는다(재시도는 1회뿐)
+                ).catch((err: unknown) => { if (toolRouter.afterError(err, turnTools) !== 'rethrow') return null; throw err; });
+                // 자동 도구 선택 거절(선택적 도구)이면 도구 없이, named 강제 거절이면 named 없이 같은 모델로 한 번 다시(외부 하네스 P1). 턴 한도는 쓰지 않는다(재시도는 1회뿐)
                 if (!streamed) { turn--; continue; }
                 result = streamed;
                 toolRouter.afterResult(streamed, turnTools);
-                // 강제 도구를 부르지 않고 끝났으면(본문만·빈 응답) 재질문 대신 내부 전환·중단(enforce) — 아래 빈 응답 재질문보다 먼저
+                // 강제 도구 대신 본문·다른 도구로 끝났으면 내부 전환·중단(enforce). 빈 턴은 null — 아래 빈 응답 규칙이 맡는다
                 const forcedErr = forced?.settle(streamed);
                 if (forcedErr) throw forcedErr;
             }

@@ -12,6 +12,8 @@ jest.mock('../../../runtime-ports/tool-runtime', () => ({
     ...jest.requireActual('../../../runtime-ports/tool-runtime'),
     getToolRuntime: () => ({ executeTool, normalizeToolCall: (name: string, args: Record<string, unknown>) => ({ name, args }) }),
 }));
+// 운영에서는 검색 add-on 이 web_search 를 읽기 등급으로 기여한다(원장의 실행 기록에서 빠진다) — 그 기여만 흉내 낸다
+jest.mock('../../../addon-host/contributions', () => ({ ...jest.requireActual('../../../addon-host/contributions'), contributedToolRisk: () => ({ web_search: 'read' }) }));
 jest.mock('../../tool-result-truncation-recorder', () => ({ recordToolResultTruncation: jest.fn() }));
 jest.mock('../chat-approval', () => ({
     ...jest.requireActual('../chat-approval'),
@@ -32,32 +34,39 @@ import type { ChatStreamOptions } from '../../../providers/i-provider';
 import type { ToolDefinition } from '../../../llm/types';
 import { startLlmFixture, sseChunk, type FixtureReply, type LlmFixture } from '../../../__tests__/utils/llm-fixture-server';
 import { resetProviderRejectionsForTest } from '../../../llm/execution-policy';
-import { resetToolEvidenceForTest } from '../../external-tool-evidence';
+import { resetToolEvidenceForTest, toolEvidenceSize } from '../../external-tool-evidence';
 import { resetModelProfileCache } from '../../../config/model-profiles';
 import { EXTERNAL_CHAT_FALLBACK } from '../../../config/runtime-limits';
+import { badRequestBody, AUTO_TOOL_CHOICE_UPSTREAM_MESSAGE } from '../../../__tests__/utils/auto-tool-choice-upstream';
 
 const SEARCH = 'web_search';
+const SAVE = 'save_note';
 const searchDef = { type: 'function', function: { name: SEARCH, description: '웹 검색', parameters: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] } } } as ToolDefinition;
-/** 명시적 검색 요청(기존 의도 패턴이 첫 턴 web_search 강제로 잇는다) */
+const saveDef = { type: 'function', function: { name: SAVE, description: '메모 저장', parameters: { type: 'object', properties: { path: { type: 'string' } } } } } as ToolDefinition;
+/** 명시적 검색 요청(기존 의도 패턴이 첫 턴 web_search 강제로 잇는다) — 필수 턴 */
 const ASK = '인터넷에서 오늘 일정 검색해 줘';
+/** 검색·스킬 의도가 없는 말 — 도구는 실리지만 강제·필수가 아니다(선택 턴) */
+const PLAIN_ASK = '메모를 잘 정리하는 요령을 알려 줘';
 const MODEL_QUERY = '모델이 고른 검색어';
 const EXT = 'ext-a';
 const MODEL = 'big-model';
 
 let external: LlmFixture;
 let local: LlmFixture;
-let externalReply: (i: number) => FixtureReply;
+let externalReply: (i: number, body: Record<string, unknown>) => FixtureReply;
 let localReply: (i: number) => FixtureReply;
 
 const text = (t: string): FixtureReply => ({ kind: 'stream', chunks: [sseChunk({ role: 'assistant', content: t }), sseChunk({}, { finish_reason: 'stop' })] });
 const emptyStop: FixtureReply = { kind: 'stream', chunks: [sseChunk({ role: 'assistant' }), sseChunk({}, { finish_reason: 'stop' })] };
-const searchCall = (id: string): FixtureReply => ({
+const toolCall = (id: string, name: string, args: Record<string, unknown>): FixtureReply => ({
     kind: 'stream',
     chunks: [
-        sseChunk({ role: 'assistant', tool_calls: [{ index: 0, id, type: 'function', function: { name: SEARCH, arguments: JSON.stringify({ query: MODEL_QUERY }) } }] }),
+        sseChunk({ role: 'assistant', tool_calls: [{ index: 0, id, type: 'function', function: { name, arguments: JSON.stringify(args) } }] }),
         sseChunk({}, { finish_reason: 'tool_calls' }),
     ],
 });
+const searchCall = (id: string): FixtureReply => toolCall(id, SEARCH, { query: MODEL_QUERY });
+const hasToolResult = (body: Record<string, unknown>) => ((body.messages as Array<{ role: string }> | undefined) ?? []).some((m) => m.role === 'tool');
 
 const provider = (fixture: LlmFixture, providerId: string) => new OpenAICompatProvider({
     providerId, apiKey: 'fixture-user-key', baseUrl: 'https://unused.example/v1',
@@ -72,16 +81,16 @@ function localResolved(): ResolvedProvider {
     return { providerId: 'local-llm', modelId: 'qwen-test', fullId: 'local-llm:qwen-test', provider: p } as unknown as ResolvedProvider;
 }
 
-function run(abortSignal?: AbortSignal) {
+function run(abortSignal?: AbortSignal, message = ASK) {
     const tokens: string[] = [];
     const events: Array<{ type: string; metadata?: Record<string, unknown> }> = [];
     const deps = {
         currentUserContext: { userId: '3', role: 'user' },
-        allowedTools: [searchDef],
+        allowedTools: [searchDef, saveDef],
         providerRouter: { resolve: jest.fn(async () => localResolved()), getExternalKeysRepo: () => undefined },
         onSystemEvent: (e: { type: string; metadata?: Record<string, unknown> }) => { events.push(e); },
     } as never;
-    const req = { message: ASK, userId: '3', userRole: 'user' as const, clientRequestId: 'req-forced', ...(abortSignal ? { abortSignal } : {}) };
+    const req = { message, userId: '3', userRole: 'user' as const, clientRequestId: 'req-forced', ...(abortSignal ? { abortSignal } : {}) };
     const resolved = { providerId: EXT, modelId: MODEL, fullId: `${EXT}:${MODEL}`, provider: provider(external, EXT) } as unknown as ResolvedProvider;
     const out = streamFromExternalProvider(deps, resolved, req as never, (t) => { if (t) tokens.push(t); });
     return { out, tokens, events };
@@ -98,7 +107,7 @@ const saved: Record<string, string | undefined> = {};
 const declareNamedSupport = () => { process.env.LLM_MODEL_PROFILES_JSON = JSON.stringify({ [`${EXT}:${MODEL}`]: { namedToolChoice: true } }); resetModelProfileCache(); };
 
 beforeAll(async () => {
-    external = await startLlmFixture((i) => externalReply(i));
+    external = await startLlmFixture((i, body) => externalReply(i, body));
     local = await startLlmFixture((i) => localReply(i));
 });
 afterAll(async () => { await external.close(); await local.close(); });
@@ -190,6 +199,7 @@ describe('enforce — 강제 도구 1회 실행 보장 또는 명시적 실패',
         expect(external.requests[1]).not.toHaveProperty('tool_choice'); // 둘째 턴부터는 강제하지 않는다
         expect(searchCalls()).toHaveLength(1);
         expect(JSON.stringify(searchCalls()[0])).toContain(MODEL_QUERY);
+        expect(toolEvidenceSize()).toBe(0); // named 강제 성공은 자동 선택 지원 근거로 남기지 않는다
         expect(local.requests).toHaveLength(0);
         expect(r.events).toHaveLength(0);
     });
@@ -207,12 +217,72 @@ describe('enforce — 강제 도구 1회 실행 보장 또는 명시적 실패',
         expect(routes()).toEqual([expect.objectContaining({ reason: 'forced_tool_missing', requirement: 'required', outcome: 'switched', switches: 1, served: expect.stringMatching(/^local-llm:/) })]);
     });
 
-    it('빈 응답도 미호출이다 — 도구를 뺀 재질문(검색 없음)으로 넘어가지 않고 내부 전환', async () => {
-        externalReply = () => emptyStop;
+    it.each([
+        // false: 기존 재질문(도구 끈 턴, 검색 없음) / true: empty_tool_turn 전환 → 내부 시도가 강제 검색 1회 + 답
+        ['false', '재질문 답', 2, 0, 0, []],
+        ['true', '로컬 답', 1, 2, 1, ['empty_tool_turn']],
+    ] as const)('필수 턴의 빈 턴(본문·도구 호출 없음)은 forced_tool_missing 이 아니라 기존 빈 응답 규칙 — EXTERNAL_EMPTY_FALLBACK=%s', async (flag, answer, externalCount, localCount, searches, reasons) => {
+        process.env.EXTERNAL_EMPTY_FALLBACK = flag;
+        externalReply = (_i, body) => (body.tools ? emptyStop : text('재질문 답'));
+        const r = run();
+        await expect(r.out).resolves.toContain(answer);
+        expect(external.requests).toHaveLength(externalCount);
+        if (externalCount === 2) expect(external.requests[1]).not.toHaveProperty('tools'); // 기존 재질문(도구 끈 턴)
+        expect(local.requests).toHaveLength(localCount);
+        expect(searchCalls()).toHaveLength(searches);
+        expect(routes().map((x) => x.reason)).toEqual(reasons);
+    });
+
+    it('강제 도구 대신 다른 도구만 부르면 미호출 — 그 도구는 실행하지 않고(판정이 실행보다 먼저) 내부 시도가 검색을 1회', async () => {
+        externalReply = () => toolCall('c_save', SAVE, { path: 'a.txt' });
         const r = run();
         await expect(r.out).resolves.toContain('로컬 답');
-        expect(external.requests).toHaveLength(1);
+        expect(executeTool.mock.calls.filter((c) => c[0] === SAVE)).toHaveLength(0);
         expect(searchCalls()).toHaveLength(1);
+        expect(routes()).toEqual([expect.objectContaining({ reason: 'forced_tool_missing', outcome: 'switched' })]);
+    });
+
+    it('선택 턴(강제 없음)은 강제 판정 대상이 아니다 — 본문은 바로 흐르고 전환·기록 0', async () => {
+        externalReply = () => text('선택 턴 답');
+        const r = run(undefined, PLAIN_ASK);
+        await expect(r.out).resolves.toContain('선택 턴 답');
+        expect(r.tokens.join('')).toContain('선택 턴 답');
+        expect(external.requests).toHaveLength(1);
+        expect(external.requests[0]).not.toHaveProperty('tool_choice');
+        expect(local.requests).toHaveLength(0);
+        expect(routes()).toHaveLength(0);
+    });
+
+    it('named 성공은 자동 선택 근거가 아니다 — 이후 턴의 자동 선택 400 은 중복 없이 전환되고, 다음 강제 턴은 그 근거로 보내기 전에 전환', async () => {
+        declareNamedSupport();
+        // 자동 도구 선택을 켜지 않은 서버: named 는 받고, 도구 + tool_choice 없음은 400
+        externalReply = (_i, body) => (body.tools && !body.tool_choice
+            ? { kind: 'error', status: 400, body: badRequestBody(AUTO_TOOL_CHOICE_UPSTREAM_MESSAGE) }
+            : searchCall('c1'));
+        localReply = () => text('이어 쓴 로컬 답');
+        const first = run();
+        await expect(first.out).resolves.toContain('이어 쓴 로컬 답');
+        expect(external.requests).toHaveLength(2);
+        expect(external.requests[0].tool_choice).toEqual({ type: 'function', function: { name: SEARCH } });
+        expect(searchCalls()).toHaveLength(1);
+        expect(localOpts[0].tool_choice).toBeUndefined(); // 앞 시도의 검색 결과가 이어 붙어 다시 강제하지 않는다
+
+        const second = run();
+        await expect(second.out).resolves.toContain('이어 쓴 로컬 답');
+        expect(external.requests).toHaveLength(2); // 두 번째 요청은 외부로 보내지 않는다(implicit-auto 미지원 근거)
+    });
+
+    it('근거로 보낸 named 가 400 으로 거절되면 같은 모델로 named 없이 1회 다시 — 강제 판정은 그대로, 검색 1회', async () => {
+        declareNamedSupport();
+        externalReply = (_i, body) => {
+            if (body.tool_choice) return { kind: 'error', status: 400, body: badRequestBody('tool_choice is not supported with reasoning') };
+            return hasToolResult(body) ? text('검색으로 쓴 답') : searchCall('c1');
+        };
+        const r = run();
+        await expect(r.out).resolves.toContain('검색으로 쓴 답');
+        expect(external.requests.map((b) => b.tool_choice)).toEqual([{ type: 'function', function: { name: SEARCH } }, undefined, undefined]);
+        expect(searchCalls()).toHaveLength(1);
+        expect(local.requests).toHaveLength(0);
     });
 
     it('전환이 막혀 있으면 명시적 실패 — 본문 노출 0·검색 0', async () => {
