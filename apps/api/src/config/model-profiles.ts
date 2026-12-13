@@ -57,6 +57,13 @@ export interface ModelProfile {
     maxPromptImages?: number;
     /** 가중치 라이선스 — 적지 않으면 제한 없음으로 본다 */
     license?: ModelLicense;
+    /**
+     * 이 외부 모델(실제로 쓰는 경로 — 직결이면 공급사, 게이트웨이면 게이트웨이 경유)이 이름을 지정한 tool_choice
+     * (`{type:'function', function:{name}}`)를 받아 그 도구를 부른다는 것을 **실측으로 확인했을 때만** true.
+     * true 인 모델에만 OpenAI 호환 어댑터가 첫 턴 강제 도구를 named tool_choice 로 실제 전송한다(외부 도구 정책 enforce 에서만).
+     * 없거나 false 면 종전대로 싣지 않는다 — 추정·이름 규칙으로 채우지 않는다.
+     */
+    namedToolChoice?: boolean;
 }
 
 /**
@@ -149,6 +156,7 @@ function parseProfile(raw: unknown): ModelProfile {
         if (thinking || instruct) out.sampling = { ...(thinking && { thinking }), ...(instruct && { instruct }) };
     }
     if (typeof r.toolStrict === 'boolean') out.toolStrict = r.toolStrict;
+    if (typeof r.namedToolChoice === 'boolean') out.namedToolChoice = r.namedToolChoice;
     if (typeof r.maxPromptImages === 'number' && Number.isInteger(r.maxPromptImages) && r.maxPromptImages >= 0) {
         out.maxPromptImages = r.maxPromptImages;
     }

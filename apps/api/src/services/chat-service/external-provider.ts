@@ -16,7 +16,7 @@ import { randomUUID } from 'crypto';
 import { createLogger } from '../../utils/logger';
 import { SPAWN_AGENTS_TOOL_NAME } from '../agent-spawn/spawn-agents';
 import { LOOP_DETECTION, AGENT_LOOP_LIMITS, SPAWN_INTENT_PATTERNS, EXTERNAL_LLM_INPUT_TOKEN_BUDGET, EXTERNAL_CHAT_FALLBACK } from '../../config/runtime-limits';
-import { createChatToolRouter, hasDeterministicAnswerOf } from './external-tool-routing';
+import { createChatToolRouter, forcedToolForAttempt, hasDeterministicAnswerOf } from './external-tool-routing';
 import { collectIntegrationSystemPromptParts, detectIntegrationIntents } from './turn-integrations';
 import { estimateMessageTokens, truncateMessagesPreservingSystem } from '../../llm/model-pool';
 import { buildExternalToolPlan, detectOrchestrationIntents, hasOrchestrationIntent } from './external-tool-plan';
@@ -143,7 +143,8 @@ export async function runExternalStream(
     let promptParts: { staticParts: string[]; dynamicParts: string[] } | undefined;
     const messages = buildExternalMessages({ req: effectiveReq, resolved, toolCalling: caps.toolCalling, ctx, integrationPromptParts, orchestration, wantsSpawn, onPromptParts: (p) => { promptParts = p; } });
     // 폴백 시도면 앞 시도가 끝낸 도구 턴을 이어 붙인다 — 끝난 동작을 보고 이어서 답한다(하네스 C2, 첫 시도는 빈 배열)
-    messages.push(...carriedToolMessages(ctx, caps.toolCalling));
+    const carried = carriedToolMessages(ctx, caps.toolCalling);
+    messages.push(...carried);
 
     // 도구 노출·억제·첫 턴 강제 결정은 external-tool-plan 으로 분리 (동작 동일).
     const { tools, forcedFirstTurnToolName, presetToolCalls, presetOnly, presetsAfter, requirement } = buildExternalToolPlan({
@@ -157,6 +158,8 @@ export async function runExternalStream(
     // 외부 도구 판정·전환(하네스 P1, 기본 off) — 필수 여부는 도구를 빼기 전에 정했다. 내부 전환 실행은 external-fallback 이 한다.
     const toolRouter = createChatToolRouter({ resolved, userId: req.userId, requirement, allowLocal: EXTERNAL_CHAT_FALLBACK.ENABLED && !!deps.providerRouter, requestId: req.clientRequestId });
     onToken = toolRouter.trackTokens(onToken);
+    /** 첫 턴 강제 도구 — 폴백 시도에서 앞 시도가 이미 실행했으면 다시 강제하지 않는다(enforce, 같은 검색 중복 방지) */
+    const forcedName = forcedToolForAttempt(forcedFirstTurnToolName, carried);
     ctx.toolRoute = toolRouter.summary;
     // Stage 2 셰도우 계측 — 의도 매칭 턴만 텔레메트리를 초기화(호출 시 아래 루프가 갱신).
     // 병렬 위임(spawn) 의도 턴도 적재 — 노출→채택률을 재야 설명문·가이드 조정의 효과를 안다(110).
@@ -232,7 +235,9 @@ export async function runExternalStream(
             if (!suppressTools && applyWallClockGuard({ startedAt: startedAt + state.approvalWaitMs, messages })) {
                 suppressTools = true;
             }
-            const turnTools = toolRouter.beforeCall(suppressTools ? [] : tools);
+            const forcedGuard = turn === 0 ? toolRouter.forcedTurn(forcedName, suppressTools ? [] : tools, onToken) : null;
+            const turnTools = toolRouter.beforeCall(suppressTools ? [] : tools, forcedGuard);
+            const forced = turnTools.length > 0 ? forcedGuard : null; // 도구를 실제로 보낸 턴만 확인한다
             // A. context-fit 안전망: external 경로는 LLMClient.chat 의 model-pool truncate 를
             // 우회하므로, 도구 루프로 누적된 messages 가 예산을 넘으면 system 보존 + 최근 우선
             // 으로 절단한다(큰 컨텍스트가 그대로 전달돼 모델이 빈 응답을 내는 회귀의 극단 방어).
@@ -250,7 +255,7 @@ export async function runExternalStream(
                     logger.debug(`[ExternalStream] pre ${resolved.fullId} preMs=${timings.firstLlmCallAt - timings.enteredAt}`);
                 }
                 timings.turns++;
-                const replayTool = turn === 0 && forcedFirstTurnToolName && turnTools.length > 0 ? { type: 'function', function: { name: forcedFirstTurnToolName } } : undefined;
+                const replayTool = turn === 0 && forcedName && turnTools.length > 0 ? { type: 'function', function: { name: forcedName } } : undefined;
                 captureReplay(req.sessionId, { requestId: provenance.requestId, provider: resolved, messages: fittedMessages, tools: turnTools, tool_choice: replayTool, thinking: resolveThinking(req, caps.thinking) }); // 재현 번들(F24.7)
                 const streamed = await resolved.provider.streamChat(
                     {
@@ -259,8 +264,9 @@ export async function runExternalStream(
                         thinking: resolveThinking(req, caps.thinking),
                         ...(turnTools.length > 0 ? { tools: turnTools } : {}),
                         // 첫 턴만 도구 강제(통합 의도 또는 명시적 웹 검색) — 이후 턴은 auto(모델이 결과로 답변 작성).
-                        ...(turn === 0 && forcedFirstTurnToolName && turnTools.length > 0
-                            ? { tool_choice: { type: 'function' as const, function: { name: forcedFirstTurnToolName } } }
+                        // 외부 OpenAI 호환은 enforce + 프로필 실측 지원일 때만 실제로 싣는다(sendToolChoice, forced.wire)
+                        ...(turn === 0 && forcedName && turnTools.length > 0
+                            ? { tool_choice: { type: 'function' as const, function: { name: forcedName } }, ...(forced?.wire.sendToolChoice ? { sendToolChoice: true } : {}) }
                             : {}),
                         ...(req.abortSignal ? { abortSignal: req.abortSignal } : {}),
                     },
@@ -268,7 +274,7 @@ export async function runExternalStream(
                         // 첫 청크는 content·thinking 중 먼저 오는 쪽 — 모델 큐잉+prefill 종료점.
                         onToken: (token) => {
                             if (!timings.firstChunkAt) timings.firstChunkAt = Date.now();
-                            onToken(token, undefined);
+                            if (forced) forced.emit(token); else onToken(token, undefined); // 강제 턴(enforce)은 확인 전까지 붙잡는다
                         },
                         onThinking: (thinking) => {
                             if (!timings.firstChunkAt) timings.firstChunkAt = Date.now();
@@ -283,11 +289,14 @@ export async function runExternalStream(
                             }
                         },
                     },
-                ).catch((err: unknown) => { if (toolRouter.afterError(err, turnTools) === 'retry-text-only') return null; throw err; });
-                // 자동 도구 선택 거절(선택적 도구) — 같은 모델로 도구 없이 한 번 다시(외부 하네스 P1). 턴 한도는 쓰지 않는다(재시도는 1회뿐)
+                ).catch((err: unknown) => { if (toolRouter.afterError(err, turnTools) !== 'rethrow') return null; throw err; });
+                // 자동 도구 선택 거절(선택적 도구)이면 도구 없이, named 강제 거절이면 named 없이 같은 모델로 한 번 다시(외부 하네스 P1). 턴 한도는 쓰지 않는다(재시도는 1회뿐)
                 if (!streamed) { turn--; continue; }
                 result = streamed;
                 toolRouter.afterResult(streamed, turnTools);
+                // 강제 도구 대신 본문·다른 도구로 끝났으면 내부 전환·중단(enforce). 빈 턴은 null — 아래 빈 응답 규칙이 맡는다
+                const forcedErr = forced?.settle(streamed);
+                if (forcedErr) throw forcedErr;
             }
             throwIfAborted(req, result.toolCalls?.length ?? 0);
 
@@ -301,6 +310,10 @@ export async function runExternalStream(
                     // 필수 도구를 쓰기 전 확정된 빈 stop 은 재질문 대신 내부 전환(외부 하네스 P1 — enforce + EXTERNAL_EMPTY_FALLBACK)
                     const routeErr = toolRouter.emptyStop(result, 'first', hasDeterministicAnswerOf(state));
                     if (routeErr) throw routeErr;
+                    // enforce 강제 턴은 도구 없는 재질문으로 필수 도구 미실행 성공을 만들지 않는다 — 결정적 결과만으로 끝내거나 명시적 실패
+                    const forcedEmpty = forced?.afterEmpty(hasDeterministicAnswerOf(state));
+                    if (forcedEmpty === 'keep') break;
+                    if (forcedEmpty) throw forcedEmpty;
                     toolRouter.noteEmptyRetry();
                     logger.warn('⚠️ 외부 LLM 빈 응답(텍스트·도구 모두 없음) — 도구 비활성 최종 턴으로 답변 강제');
                     suppressTools = true;

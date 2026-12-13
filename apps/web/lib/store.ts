@@ -54,7 +54,7 @@ interface ChatMessage extends Pick<SharedChatMessage, "role" | "content" | "imag
    * 모델 폴백 고지 — 선택한 모델이 실패해 다른 모델이 답한 경우.
    * 표시가 없으면 사용자가 "선택한 모델이 답했다"고 오인한다(실측).
    */
-  modelFallback?: { from: string; to: string; reason?: string; code?: string; toolRouteReason?: "tool_unsupported" | "empty_tool_turn" };
+  modelFallback?: { from: string; to: string; reason?: string; code?: string; toolRouteReason?: "tool_unsupported" | "empty_tool_turn" | "forced_tool_missing" };
   /**
    * 이 답변을 실제로 생성한 모델(ws served_model·stream_resume.servedModel, 히스토리는 DB model).
    * 선택 모델과 다를 수 있다(자동 선택·쿼터 강등·외부→로컬 폴백). 히스토리 payload 에는 싣지 않는다.

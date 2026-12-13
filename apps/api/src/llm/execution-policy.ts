@@ -24,13 +24,18 @@ const rejected = new Map<string, { until: number; status: number }>();
 const COOLDOWN_MS = 5 * 60_000;
 const MAX_ENTRIES = 2048;
 
-export function guardedProviderFetch(send: typeof fetch, provider: string, key: string): typeof fetch {
+export function guardedProviderFetch(send: typeof fetch, provider: string, key: string, gatewayMaster?: string): typeof fetch {
     if (!key) return send;
-    const id = createHmac('sha256', salt).update(JSON.stringify([provider, key])).digest('hex');
+    const id = createHmac('sha256', salt).update(JSON.stringify([provider, key, gatewayMaster])).digest('hex');
+    // 프록시의 인증 거절은 두 키 중 어느 쪽이 원인인지 알 수 없다. 두 키 조합만 냉각하고 원문은 내보내지 않는다.
+    const gatewayDenied = (status: number) => Response.json({
+        error: { code: 'gateway_auth_failed', message: 'Gateway authentication failed' },
+    }, { status, headers: { 'x-should-retry': 'false' } });
     return async (input, init) => {
         init?.signal?.throwIfAborted();
         const prior = rejected.get(id);
         if (prior && prior.until > Date.now()) {
+            if (gatewayMaster) return gatewayDenied(prior.status);
             return Response.json({ error: { code: 'invalid_api_key', message: 'Provider rejected this API key' } },
                 { status: prior.status, headers: { 'x-should-retry': 'false' } });
         }
@@ -40,6 +45,10 @@ export function guardedProviderFetch(send: typeof fetch, provider: string, key: 
             isProviderKeyRejection(403, await response.clone().text().catch(() => '')))) {
             if (rejected.size >= MAX_ENTRIES) rejected.delete(rejected.keys().next().value!);
             rejected.set(id, { status: response.status, until: Date.now() + COOLDOWN_MS });
+            if (gatewayMaster) {
+                await response.body?.cancel().catch(() => undefined);
+                return gatewayDenied(response.status);
+            }
         }
         return response;
     };

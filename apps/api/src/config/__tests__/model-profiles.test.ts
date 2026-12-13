@@ -94,4 +94,14 @@ describe('프로필만으로 모델을 도입한다 (코드 수정 없음)', () 
         process.env.MODEL_NONCOMMERCIAL_ALLOWED = 'true';
         expect(licenseBlockReason('newmodel-9b')).toBeNull();
     });
+
+    it('named tool_choice 지원(namedToolChoice)은 실측 근거로 적은 외부 모델에만 — 기본 항목엔 없고, 불리언만 받는다', () => {
+        expect(resolveModelProfile('any-model', 'ext-a').namedToolChoice).toBeUndefined();
+        expect(resolveModelProfile('qwen3.8-flash-next').namedToolChoice).toBeUndefined();
+        process.env.LLM_MODEL_PROFILES_JSON = JSON.stringify({ 'ext-a:measured': { namedToolChoice: true }, 'ext-a:bad': { namedToolChoice: 'yes' } });
+        resetModelProfileCache();
+        expect(resolveModelProfile('measured-v2', 'ext-a').namedToolChoice).toBe(true); // 접두어 규칙 그대로
+        expect(resolveModelProfile('measured-v2', 'ext-b').namedToolChoice).toBeUndefined(); // 다른 공급사로 새지 않는다
+        expect(resolveModelProfile('bad', 'ext-a').namedToolChoice).toBeUndefined();
+    });
 });

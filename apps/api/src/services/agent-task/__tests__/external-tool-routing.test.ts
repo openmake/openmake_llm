@@ -19,7 +19,7 @@ jest.mock('../../../utils/logger', () => ({ createLogger: () => mockLogger }));
 
 import { APIError } from 'openai';
 import { chatTurnWithRoleFallback, initAgentRoleState, type AgentRoleState } from '../role-client';
-import { agentToolRequirement } from '../external-tool-routing';
+import { agentToolRequirement, agentToolRequirementOf, countToolResults } from '../external-tool-routing';
 import { isConfirmedEmptyToolTurn } from '../turn-guards';
 import { CHAT_COMPLETIONS_PATH, keyRefOf, observe, resetToolEvidenceForTest, toolEvidenceSize, type ToolScopeBase } from '../../external-tool-evidence';
 import type { LLMClient } from '../../../llm';
@@ -107,7 +107,7 @@ describe('enforce — 자동 도구 선택 거절', () => {
         expect((localChat.mock.calls[0][3] as { tools: ToolDefinition[] }).tools).toEqual([tool]);
         expect(state).toMatchObject({ external: false, fallbackDone: true, toolScope: undefined, externalFullId: undefined });
         const rec = logs.map((l) => { try { return JSON.parse(l) as Record<string, unknown>; } catch { return null; } }).find((r) => r?.stage === 'tool_route');
-        expect(rec).toMatchObject({ taskId: 't1', route: { path: 'agent', requested: 'ext-a:big', served: 'local-llm:local-agent-model', reason: 'tool_unsupported', requirement: 'required', switches: 1 } });
+        expect(rec).toMatchObject({ taskId: 't1', route: { path: 'agent', via: 'direct', requested: 'ext-a:big', served: 'local-llm:local-agent-model', reason: 'tool_unsupported', requirement: 'required', switches: 1 } });
         expect(JSON.stringify(rec)).not.toContain('key-u1');
     });
 
@@ -248,4 +248,71 @@ describe('이력(tool_route) — 전환하지 않은 결과도 남긴다', () =>
         expect(routes().map((r) => r.outcome)).toEqual(['observed', 'text-only', 'blocked']);
         expect(routes().every((r) => r.taskId === 't1' && r.path === 'agent' && r.requested === 'ext-a:big')).toBe(true);
     });
+
+    it('게이트웨이 경로 전환 기록: via=gateway·근거(basis)가 남고, 키·키 지문·요청 원문은 남지 않는다', async () => {
+        process.env.EXTERNAL_TOOL_POLICY = 'enforce';
+        const { state } = externalState([() => { throw apiError(400, AUTO_400); }]);
+        state.toolScope = { ...state.toolScope!, endpoint: 'http://127.0.0.1:4000#ext-a', via: 'gateway' };
+        const keyRef = state.toolScope.keyRef;
+        await chatTurnWithRoleFallback(state, params({ toolRequirement: 'required', toolRequirementBasis: 'first_action' }));
+        const [rec] = routes();
+        expect(rec).toMatchObject({ outcome: 'switched', via: 'gateway', requirement: 'required', basis: 'first_action', switches: 1 });
+        const raw = JSON.stringify(rec);
+        for (const secret of ['key-u1', keyRef, '레코드 7']) expect(raw).not.toContain(secret);
+    });
+});
+
+describe('첫 행동 턴 사각지대(운영 observe 실측 — 미완 계획 없는 첫 턴의 명시적 도구 요청이 optional 로 처리됨)', () => {
+    const firstTurn = agentToolRequirementOf({ finalTurn: false, toolCount: 1, plan: [], toolResults: countToolResults(conversation) });
+    const routes = () => logs.map((l) => { try { return JSON.parse(l) as { stage?: string; route?: Record<string, unknown> }; } catch { return null; } })
+        .filter((r) => r?.stage === 'tool_route').map((r) => r!.route as Record<string, unknown>);
+
+    it('근거 표: final_turn·no_tools·pending_plan·first_action·tool_history — 요청 문구는 보지 않는다', () => {
+        expect(firstTurn).toEqual({ requirement: 'required', basis: 'first_action' });
+        expect(agentToolRequirementOf({ finalTurn: true, toolCount: 3, toolResults: 0 })).toEqual({ requirement: 'none', basis: 'final_turn' });
+        expect(agentToolRequirementOf({ finalTurn: false, toolCount: 0, toolResults: 0 })).toEqual({ requirement: 'none', basis: 'no_tools' });
+        expect(agentToolRequirementOf({ finalTurn: false, toolCount: 1, plan: [{ status: 'not_started' }], toolResults: 4 })).toEqual({ requirement: 'required', basis: 'pending_plan' });
+        expect(agentToolRequirementOf({ finalTurn: false, toolCount: 1, plan: [], toolResults: 1 })).toEqual({ requirement: 'optional', basis: 'tool_history' });
+        // 도구 결과 수를 모르면 first_action 을 적용하지 않는다(종전 동작)
+        expect(agentToolRequirementOf({ finalTurn: false, toolCount: 1 })).toEqual({ requirement: 'optional', basis: 'tool_history' });
+        expect(countToolResults([{ role: 'user' }, { role: 'tool' }, { role: 'assistant' }, { role: 'tool' }])).toBe(2);
+    });
+
+    it('observe: 첫 행동 턴의 자동 도구 선택 400 은 required·first_action 으로 기록만 — 호출 순서·전환 0회 그대로', async () => {
+        process.env.EXTERNAL_TOOL_POLICY = 'observe';
+        const { state, chat } = externalState([() => { throw apiError(400, AUTO_400); }]);
+        await expect(chatTurnWithRoleFallback(state, params({ toolRequirement: firstTurn.requirement, toolRequirementBasis: firstTurn.basis }))).rejects.toMatchObject({ status: 400 });
+        expect(chat).toHaveBeenCalledTimes(1);
+        expect(createClient).not.toHaveBeenCalled();
+        expect(routes()).toEqual([expect.objectContaining({ outcome: 'observed', requirement: 'required', basis: 'first_action', switches: 0 })]);
+    });
+
+    it('enforce: 첫 행동 턴은 도구를 뺀 외부 재질문(허위 완료 위험) 대신 내부 모델로 한 번 전환한다', async () => {
+        process.env.EXTERNAL_TOOL_POLICY = 'enforce';
+        const { state, chat } = externalState([() => { throw apiError(400, AUTO_400); }, () => ok('도구 없이 지어낸 목록')]);
+        const out = await chatTurnWithRoleFallback(state, params({ toolRequirement: firstTurn.requirement, toolRequirementBasis: firstTurn.basis }));
+        expect(out.content).toBe('내부 답');
+        expect(chat).toHaveBeenCalledTimes(1); // 외부 text-only 재질문 없음
+        expect((localChat.mock.calls[0][3] as { tools: ToolDefinition[] }).tools).toEqual([tool]);
+        expect(routes()).toEqual([expect.objectContaining({ outcome: 'switched', basis: 'first_action', switches: 1 })]);
+    });
+
+    it('enforce: 도구 결과가 생긴 뒤의 미완 단계 없는 턴은 optional — 같은 외부 모델로 도구 없이 다시(강제 전환 아님)', async () => {
+        process.env.EXTERNAL_TOOL_POLICY = 'enforce';
+        const later = agentToolRequirementOf({ finalTurn: false, toolCount: 1, plan: [], toolResults: 1 });
+        const { state, chat } = externalState([() => { throw apiError(400, AUTO_400); }, () => ok('외부 마무리')]);
+        const out = await chatTurnWithRoleFallback(state, params({ toolRequirement: later.requirement, toolRequirementBasis: later.basis }));
+        expect(out.content).toBe('외부 마무리');
+        expect(chat).toHaveBeenCalledTimes(2);
+        expect(createClient).not.toHaveBeenCalled();
+        expect(routes()).toEqual([expect.objectContaining({ outcome: 'text-only', requirement: 'optional', basis: 'tool_history' })]);
+    });
+});
+
+it('역할 게이트웨이 인증 실패는 사용자 키 오류나 내부 모델 전환으로 숨기지 않는다', async () => {
+    const { state, chat } = externalState([() => { throw apiError(401, { error: { code: 'gateway_auth_failed' } }); }]);
+    state.toolScope = { ...scopeFor(), via: 'gateway' };
+    await expect(chatTurnWithRoleFallback(state, params())).rejects.toMatchObject({ status: 401 });
+    expect(chat).toHaveBeenCalledTimes(1);
+    expect(createClient).not.toHaveBeenCalled();
 });

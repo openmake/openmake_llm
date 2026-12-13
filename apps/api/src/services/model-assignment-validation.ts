@@ -22,7 +22,8 @@ import { createLogger } from '../utils/logger';
 import { MODEL_PROBE } from '../config/model-defaults';
 import { externalToolPolicy } from '../config/runtime-limits';
 import { ServerExternalKeysRepository } from '../data/repositories/server-external-keys-repo';
-import { CHAT_COMPLETIONS_PATH, keyRefOf, lookup, type ToolScopeBase } from './external-tool-evidence';
+import { roleTransport } from './role-transport';
+import { lookup, type ToolScopeBase } from './external-tool-evidence';
 
 const logger = createLogger('ModelAssignmentValidation');
 
@@ -115,7 +116,7 @@ async function validateLocalAssignment(tag: string): Promise<string | null> {
 /** Custom Agent 모델(user_agents.model)의 슬롯 이름 — EXTERNAL_TOOL_REQUIRED_SLOTS 에 적으면 배정 보호 대상이 된다 */
 export const CUSTOM_AGENT_TOOL_SLOT = 'custom-agent';
 
-/** 배정 검사가 볼 판정 범위 — 슬롯이 실제로 도는 경로(LLMClient 직결)와 같게 만든다. 키가 없거나 OAuth 면 null(판정 없음) */
+/** 배정 검사가 볼 판정 범위 — 슬롯이 실제로 도는 경로(LLMClient 전송 경로)와 같게 만든다. 키가 없거나 OAuth 면 null(판정 없음) */
 async function assignmentToolScope(fullId: string, owner: 'global' | { userId: string }): Promise<ToolScopeBase | null> {
     const providerId = fullId.slice(0, fullId.indexOf(':'));
     const entry = EXTERNAL_PROVIDER_CATALOG.find((p) => p.id === providerId);
@@ -126,19 +127,19 @@ async function assignmentToolScope(fullId: string, owner: 'global' | { userId: s
         const row = await repo.get(providerId);
         const key = row?.isActive ? await repo.decryptKey(providerId) : null;
         if (!row || !key) return null;
-        return { owner: 'global', keyRef: keyRefOf({ key }), fullId, endpoint: row.baseUrl || entry.defaultBaseUrl, pathVersion: CHAT_COMPLETIONS_PATH, via: 'direct' };
+        return roleTransport('global', fullId, row.baseUrl || entry.defaultBaseUrl, key).toolScope;
     }
     const repo = new ExternalKeysRepository(getPool());
     const row = await repo.getByUserAndProvider(owner.userId, providerId, { includeDisabled: true });
     if (!row || row.authMethod === 'oauth') return null;
     const key = await repo.decryptKey(owner.userId, providerId);
     if (!key) return null;
-    return { owner: `user:${owner.userId}`, keyRef: keyRefOf({ key }), fullId, endpoint: row.baseUrl || entry.defaultBaseUrl, pathVersion: CHAT_COMPLETIONS_PATH, via: 'direct' };
+    return roleTransport(`user:${owner.userId}`, fullId, row.baseUrl || entry.defaultBaseUrl, key).toolScope;
 }
 
 /**
  * 도구 필수 슬롯 배정 보호(외부 하네스 P1) — enforce 이고 운영자가 EXTERNAL_TOOL_REQUIRED_SLOTS 에 적은 슬롯일 때만,
- * 같은 경로(주인·키·엔드포인트·직결)에서 미지원이 관찰된 외부 모델의 **신규·변경** 배정을 사유·대안과 함께 거절한다.
+ * 같은 경로(주인·키·엔드포인트·전송 방식)에서 미지원이 관찰된 외부 모델의 **신규·변경** 배정을 사유·대안과 함께 거절한다.
  * 기존 값 재저장·판정 미확정·목록에 없는 슬롯·내부 모델은 통과한다(미확정 배정은 실행 시 보호).
  * current 는 정책이 켜져 있을 때만 부른다 — 기본(off)에서는 DB 를 더 읽지 않는다.
  */

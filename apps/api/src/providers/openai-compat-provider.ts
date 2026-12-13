@@ -42,7 +42,7 @@ import { readCachedPromptTokens } from '../llm/cached-prompt-tokens';
 import { mapOpenAIError } from './openai-compat-errors';
 import { GATEWAY_NO_RETRY_HEADERS } from '../llm/gateway-headers';
 import { createExternalStreamMonitor } from './external-stream-monitor';
-import { compatDescribeToolWire, compatToolWireBase } from './openai-compat-tool-wire';
+import { compatDescribeToolWire, compatSendableToolChoice, compatToolWireBase } from './openai-compat-tool-wire';
 import type { CompatStreamChunk } from './openai-compat-stream-chunk';
 
 // 오류 분류는 openai-compat-errors.ts 로 분리 — 기존 import 경로 호환을 위해 re-export.
@@ -342,8 +342,8 @@ export class OpenAICompatProvider implements IProvider {
         }
     }
 
-    describeToolWire(opts: Pick<ChatStreamOptions, 'tools' | 'tool_choice'>): ProviderToolWire {
-        return compatDescribeToolWire(this.toolWireBase, opts); // 아래 requestParams 는 tool_choice 를 싣지 않는다
+    describeToolWire(opts: Parameters<NonNullable<IProvider['describeToolWire']>>[0]): ProviderToolWire {
+        return compatDescribeToolWire(this.toolWireBase, this.id, opts); // 아래 requestParams 와 같은 규칙(compatSendableToolChoice)
     }
 
     async streamChat(
@@ -355,6 +355,9 @@ export class OpenAICompatProvider implements IProvider {
         // 응답 tool call 을 원래 이름으로 복원한다(NVIDIA NIM 이 요청 전체를 400 거절하던 실측).
         const codec = new ToolNameCodec();
         const tools = opts.tools && opts.tools.length > 0 ? toOpenAITools(opts.tools, codec) : undefined;
+        // named tool_choice 는 enforce 첫 턴 강제 + 프로필 실측 지원일 때만(providers/openai-compat-tool-wire). 이름은 도구와 같은 인코딩
+        const named = compatSendableToolChoice(this.id, opts);
+        const sendableChoice = named && { type: 'function' as const, function: { name: codec.register(named.function.name) } };
         const messages = toOpenAIMessages(opts.messages, { cacheSystemPrompt, codec, providerId: this.id });
         const renamed = codec.renamed();
         if (renamed.length > 0) {
@@ -409,6 +412,7 @@ export class OpenAICompatProvider implements IProvider {
                 max_tokens: opts.maxTokens ?? DEFAULT_MAX_TOKENS,
                 ...(opts.temperature !== undefined ? { temperature: opts.temperature } : {}),
                 ...(tools ? { tools } : {}),
+                ...(tools && sendableChoice ? { tool_choice: sendableChoice } : {}),
                 ...(opts.responseFormat ? { response_format: opts.responseFormat } : {}),
                 ...openRouterProvider,
                 ...geminiThinkingDisable,

@@ -90,10 +90,11 @@ export function asRequested(body: Record<string, unknown>, r: FixtureReply): Fix
 export const textReply = (text: string): FixtureReply => ({ kind: 'stream', chunks: [sseChunk({ role: 'assistant', content: text }), sseChunk({}, { finish_reason: 'stop' })] });
 /** 확정된 빈 stop — 본문·도구 호출·추론 없이 정상 종료 */
 export const emptyStopReply = (): FixtureReply => ({ kind: 'stream', chunks: [sseChunk({ role: 'assistant' }), sseChunk({}, { finish_reason: 'stop' })] });
-export const toolCallReply = (id: string, name: string, args: Record<string, unknown>): FixtureReply => ({
+/** args 가 문자열이면 그대로 보낸다 — 모델이 깨진 JSON 인자를 낸 경우를 흉내 낼 때 */
+export const toolCallReply = (id: string, name: string, args: Record<string, unknown> | string): FixtureReply => ({
     kind: 'stream',
     chunks: [
-        sseChunk({ role: 'assistant', tool_calls: [{ index: 0, id, type: 'function', function: { name, arguments: JSON.stringify(args) } }] }),
+        sseChunk({ role: 'assistant', tool_calls: [{ index: 0, id, type: 'function', function: { name, arguments: typeof args === 'string' ? args : JSON.stringify(args) } }] }),
         sseChunk({}, { finish_reason: 'tool_calls' }),
     ],
 });
