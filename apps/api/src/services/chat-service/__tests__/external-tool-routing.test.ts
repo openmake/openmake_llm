@@ -343,7 +343,7 @@ describe('이력(harness-history tool_route) — 모델 ID·사유·횟수·결�
         process.env.EXTERNAL_TOOL_POLICY = 'observe';
         externalReply = () => err400(AUTO_400);
         await run({ required: true }).out.catch(() => undefined);
-        expect(routes()).toEqual([expect.objectContaining({ path: 'chat', outcome: 'observed', reason: 'tool_unsupported', switches: 0 })]);
+        expect(routes()).toEqual([expect.objectContaining({ path: 'chat', via: 'gateway', outcome: 'observed', reason: 'tool_unsupported', switches: 0 })]);
 
         spy.mockClear();
         resetToolEvidenceForTest();
@@ -358,7 +358,7 @@ describe('이력(harness-history tool_route) — 모델 ID·사유·횟수·결�
         externalReply = () => err400(AUTO_400);
         await run({ required: true }).out;
         const [r] = routes();
-        expect(r).toMatchObject({ outcome: 'switched', requested: `${EXT}:big-model`, served: expect.stringContaining('local-llm:'), switches: 1, requirement: 'required' });
+        expect(r).toMatchObject({ outcome: 'switched', via: 'gateway', requested: `${EXT}:big-model`, served: expect.stringContaining('local-llm:'), switches: 1, requirement: 'required' });
         expect(JSON.stringify(spy.mock.calls)).not.toMatch(/user-key|메모 a\.txt/);
     });
 });

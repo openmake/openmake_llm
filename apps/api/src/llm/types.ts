@@ -16,6 +16,8 @@
  */
 import type { ReasoningEffort } from '../config/reasoning-effort';
 export interface LLMConfig {
+    /** 서버에서 선택한 역할 게이트웨이. apiKey는 공급사 인증 및 스로틀에 계속 사용한다. */
+    gateway?: import('../providers/openai-compat-provider').GatewayRouteOptions;
     /** LLM 서버 기본 URL (예: http://localhost:4000 — LiteLLM proxy) */
     baseUrl: string;
     /** API 키 (vLLM `--api-key`, LiteLLM master key). 미설정 시 'sk-no-key' */
@@ -48,7 +50,7 @@ export interface LLMConfig {
      */
     quotaExempt?: boolean;
     /**
-     * 외부 provider 에 직결하는 클라이언트의 provider id (role·capability 해석기가 채운다). 있으면 요청 조립이 외부 규칙을 따른다 —
+     * 외부 추론 클라이언트의 provider id (role·capability 해석기가 채운다). 있으면 요청 조립이 외부 규칙을 따른다 —
      * vLLM/Qwen 템플릿 변수(`chat_template_kwargs`)를 보내지 않고, 모델 프로필은 `<provider>:<model>` 키로 찾는다(reasoning-adapter).
      */
     providerId?: string;
@@ -333,6 +335,8 @@ export interface ChatMessage {
  * @interface ChatRequest
  */
 export interface ChatRequest {
+    /** API 전송 모델명에만 적용한다. 프로필·비용·이력에는 원래 모델명을 쓴다. */
+    gatewayPrefix?: string;
     /** 사용할 모델 이름 */
     model: string;
     /** 대화 메시지 히스토리 */

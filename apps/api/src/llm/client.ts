@@ -71,17 +71,23 @@ export class LLMClient {
             timeout: cfg.llmTimeout,
             ...config,
         };
+        const { gateway, apiKey, providerId, quotaExempt, timeout } = this.config;
+        if (gateway && (!quotaExempt || !apiKey || !gateway.masterKey || gateway.modelPrefix !== providerId)) {
+            throw new Error('Invalid external role gateway configuration');
+        }
+        const baseURL = gateway ? gateway.url.replace(/\/+$/, '') + '/v1' : this.config.baseUrl;
+        const headers = gateway ? { ...GATEWAY_NO_RETRY_HEADERS, 'x-api-key': apiKey! }
+            : quotaExempt ? undefined : GATEWAY_NO_RETRY_HEADERS;
+        const transport: typeof fetch = gateway
+            ? (input, init) => llmFetch(input, { ...init, redirect: 'error' }) : llmFetch;
         this.openai = new OpenAI({
-            baseURL: this.config.baseUrl,
-            apiKey: this.config.apiKey && this.config.apiKey.length > 0 ? this.config.apiKey : 'sk-no-key',
-            timeout: this.config.timeout,
-            fetch: this.config.quotaExempt && this.config.apiKey
-                ? guardedProviderFetch(llmFetch, (this.config.providerId ?? "external") + ":" + this.config.baseUrl, this.config.apiKey) : llmFetch,
-            ...(this.config.maxRetries !== undefined && { maxRetries: this.config.maxRetries }),
-            // 로컬 주소(게이트웨이)는 Router 재시도를 끈다 — 재시도는 앱 SDK 한 층만. 외부 provider(quotaExempt)는 싣지 않는다.
-            ...(!this.config.quotaExempt && { defaultHeaders: { ...GATEWAY_NO_RETRY_HEADERS } }),
+            baseURL, apiKey: gateway?.masterKey || apiKey || 'sk-no-key', timeout,
+            fetch: quotaExempt && apiKey
+                ? guardedProviderFetch(transport, (providerId ?? 'external') + ':' + baseURL, apiKey) : transport,
+            ...(gateway ? { maxRetries: 0 } : this.config.maxRetries !== undefined && { maxRetries: this.config.maxRetries }),
+            ...(headers && { defaultHeaders: headers }),
         });
-        logger.debug(`LLMClient init: chat=${this.config.baseUrl} (model=${this.config.model})`);
+        logger.debug(`LLMClient init: via=${gateway ? 'gateway' : quotaExempt ? 'direct' : 'local'} (model=${this.config.model})`);
     }
 
     get model(): string {
@@ -171,7 +177,7 @@ export class LLMClient {
 
         // Model Pool routing — this.config.model 이 pool default 와 같을 때만 자동 선택.
         // 다른 model 로 인스턴스화 됐으면 manual 우회 (사용자 명시 모델 존중).
-        const isDefaultModel = this.config.model === MODEL_POOL_CONFIG.defaultModel;
+        const isDefaultModel = !this.config.quotaExempt && this.config.model === MODEL_POOL_CONFIG.defaultModel;
         const poolDecision = isDefaultModel
             ? await selectModelByCapacityExact(messages, { num_predict: options?.num_predict })
             : { model: this.config.model, source: 'manual' as const };
@@ -220,6 +226,7 @@ export class LLMClient {
         const request: ChatRequest = {
             model: poolDecision.model,
             messages: effectiveMessages,
+            ...(this.config.gateway && { gatewayPrefix: this.config.gateway.modelPrefix }),
             ...(this.config.providerId && { providerId: this.config.providerId }),
             stream: !!onToken,
             options: effectiveOptions,
@@ -238,8 +245,10 @@ export class LLMClient {
         };
         // 실제 라우팅된 모델 기준으로 reasoning_effort 를 정규화한다(모델별 지원값 상이).
         const cfg = getConfig();
+        const reasoning = buildExtraBody(advancedOptions?.think, poolDecision.model, this.config.providerId);
         const extraBody = mergeExtraBody(
-            buildExtraBody(advancedOptions?.think, poolDecision.model, this.config.providerId),
+            this.config.gateway && reasoning?.reasoning_effort
+                ? { ...reasoning, allowed_openai_params: ['reasoning_effort'] } : reasoning,
             buildSchedulingFields({
                 saltMode: cfg.llmPrefixCacheSaltMode, priorityEnabled: cfg.llmPriorityEnabled,
                 external: this.config.quotaExempt === true, userId: this.config.userId,

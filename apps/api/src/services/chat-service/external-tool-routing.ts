@@ -39,7 +39,7 @@ export interface ChatToolRouter {
     /** onToken 감싸기 — 이 시도에서 사용자에게 글자가 나갔는지 안다(나갔으면 전환하지 않는다) */
     trackTokens<F extends (token: string, thinking?: string) => void>(onToken: F): F;
     /** 관측용 요약(본문·인자·비밀 없음) */
-    summary(): { requirement: ToolRequirement; evidence: ToolEvidence; route: string; textOnly: boolean };
+    summary(): { via?: 'gateway' | 'direct'; requirement: ToolRequirement; evidence: ToolEvidence; route: string; textOnly: boolean };
 }
 
 const NOOP: ChatToolRouter = {
@@ -68,8 +68,10 @@ export function createChatToolRouter(p: {
     if (policy.mode === 'off' || p.resolved.providerId === 'local-llm' || !describe || p.userId === undefined) return NOOP;
     const enforce = policy.mode === 'enforce';
     const startedAt = Date.now();
+    let via: ToolEvidenceScope['via'];
     const scopeOf = (tools: ToolDefinition[]): { attempt: ToolAttempt; scope: ToolEvidenceScope } => {
         const wire = describe({ tools });
+        via = wire.via;
         return {
             attempt: { external: true, toolCount: wire.toolCount, choice: wire.choice, requirement: p.requirement },
             scope: { owner: `user:${String(p.userId)}`, keyRef: wire.keyRef, fullId: p.resolved.fullId, endpoint: wire.endpoint, pathVersion: wire.pathVersion, via: wire.via, stream: true, choice: wire.choice },
@@ -86,7 +88,7 @@ export function createChatToolRouter(p: {
     let sawThinking = false;
     /** 같은 모델로 끝난 결과(도구 없이 다시·관찰만)의 이력 — 전환·중단은 external-fallback 이 남긴다 */
     const record = (outcome: 'text-only' | 'observed') => historyEvent('tool_route', { requestId: p.requestId, route: {
-        path: 'chat', requested: p.resolved.fullId, reason: 'tool_unsupported', requirement: p.requirement, switches: 0, outcome, latencyMs: Date.now() - startedAt,
+        path: 'chat', via, requested: p.resolved.fullId, reason: 'tool_unsupported', requirement: p.requirement, switches: 0, outcome, latencyMs: Date.now() - startedAt,
     } });
     const routeError = (reason: 'tool_unsupported' | 'empty_tool_turn', r: 'local' | 'blocked', preSend = false): Error => new ExternalToolRouteError(reason,
         reason === 'tool_unsupported' ? `'${p.resolved.fullId}' 모델이 이 경로의 자동 도구 선택을 받지 않습니다` : `'${p.resolved.fullId}' 모델이 도구가 필요한 요청에 빈 응답을 냈습니다`, r, preSend);
@@ -149,7 +151,7 @@ export function createChatToolRouter(p: {
                 onToken(token, thinking);
             }) as typeof onToken;
         },
-        summary: () => ({ requirement: p.requirement, evidence, route, textOnly }),
+        summary: () => ({ via, requirement: p.requirement, evidence, route, textOnly }),
     };
 }
 

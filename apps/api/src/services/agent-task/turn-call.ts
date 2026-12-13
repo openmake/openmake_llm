@@ -11,7 +11,7 @@
  */
 import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
 import { chatTurnWithRoleFallback, TurnCallCapExceeded, type AgentRoleState } from './role-client';
-import { agentToolRequirement } from './external-tool-routing';
+import { agentToolRequirementOf, countToolResults } from './external-tool-routing';
 import { AgentTaskAbort } from './types';
 import { AGENT_TASK_TURN_LOOP } from '../../config/agent-task-turn-loop';
 import { detectOutputRepetition, cutRepeatedOutput, goalRequestsRepetition } from './output-repetition';
@@ -65,6 +65,14 @@ interface TurnCallResult {
     repetitionCut?: boolean;
 }
 
+/** 외부 도구 판정의 필수 여부와 근거 — 계획 상태와 이 작업 대화의 도구 결과 수(구조 정보)로만 정한다 */
+function toolRequirementArgs(p: TurnCallInput) {
+    const { requirement, basis } = agentToolRequirementOf({
+        finalTurn: p.finalTurn, toolCount: p.tools.length, plan: p.plan, toolResults: countToolResults(p.conversation),
+    });
+    return { toolRequirement: requirement, toolRequirementBasis: basis };
+}
+
 export async function callAgentTurnWithBudget(p: TurnCallInput): Promise<TurnCallResult> {
     const remainingMs = Math.max(
         p.finalTurn ? AGENT_TASK_LIMITS.FINAL_TURN_MIN_MS : 1_000,
@@ -89,7 +97,7 @@ export async function callAgentTurnWithBudget(p: TurnCallInput): Promise<TurnCal
             onRetry: (info) => { partialContent = ''; p.onNote?.('retry', getTransientRetryNote(info.attempt, info.maxAttempts, info.error)); },
             // 추론 강등(184) — 단계 기록으로 남긴다.
             onThinkingDowngrade: (note) => { p.onNote?.('thinking_downgrade', note); },
-            toolRequirement: agentToolRequirement({ finalTurn: p.finalTurn, toolCount: p.tools.length, plan: p.plan }),
+            ...toolRequirementArgs(p),
         });
         // 창 초과로 요청 사본에서 오래된 메시지가 잘렸으면 단계 기록으로 남긴다 — 종전엔 로그 한 줄뿐이었다.
         const dropped = result.metrics?.context_dropped_messages ?? 0;
