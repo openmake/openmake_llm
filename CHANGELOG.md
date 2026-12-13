@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.181.2](https://github.com/openmake/openmake_llm/compare/v1.181.1...v1.181.2) (2026-12-13)
+
+
+### 🐛 버그 수정
+
+* **ci:** BYOK 대조 스크립트를 그 시험이 도는 pipeline 묶음에 정확 매핑 ([f91e149](https://github.com/openmake/openmake_llm/commit/f91e149422e7c903592c0ca50a631fba7520985c))
+* **cost:** 미등록 단가 사용량을 명세서·원장에서 무료와 구분하고 임베딩 비용 주체·토큰을 바로잡음 ([709c230](https://github.com/openmake/openmake_llm/commit/709c2305d57f7499f9c00fdc281a43a93e982fd6))
+* **cost:** 외부 사용량 표 금액을 원장 단가 해석으로 일원화하고 역할 경로 확정 비용을 받음 ([42b07c2](https://github.com/openmake/openmake_llm/commit/42b07c2b5c8a4c0553ed25abc87bdb0351a4ab9e))
+* **llm:** 게이트웨이 경유 403 의 사유를 응답에 있는 만큼만 남기고, 없으면 게이트웨이가 넘기지 않았다고 적음 ([8095c79](https://github.com/openmake/openmake_llm/commit/8095c79a1556823ba95d6d11d245ce835e99e476))
+* **ops:** BYOK 대조 스크립트가 실패 호출만 있는 모델을 불일치로 보던 오탐을 고침 ([8181e46](https://github.com/openmake/openmake_llm/commit/8181e46b7c7c8b4cf88cf34f43f38f9ad45e9f21))
+
 ## [1.181.1](https://github.com/openmake/openmake_llm/compare/v1.181.0...v1.181.1) (2026-12-13)
 
 
