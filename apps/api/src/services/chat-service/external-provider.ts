@@ -155,7 +155,7 @@ export async function runExternalStream(
         ...(deps.skillRequiredToolNames ? { skillRequiredToolNames: deps.skillRequiredToolNames } : {}),
     });
     // 외부 도구 판정·전환(하네스 P1, 기본 off) — 필수 여부는 도구를 빼기 전에 정했다. 내부 전환 실행은 external-fallback 이 한다.
-    const toolRouter = createChatToolRouter({ resolved, userId: req.userId, requirement, allowLocal: EXTERNAL_CHAT_FALLBACK.ENABLED && !!deps.providerRouter });
+    const toolRouter = createChatToolRouter({ resolved, userId: req.userId, requirement, allowLocal: EXTERNAL_CHAT_FALLBACK.ENABLED && !!deps.providerRouter, requestId: req.clientRequestId });
     onToken = toolRouter.trackTokens(onToken);
     ctx.toolRoute = toolRouter.summary;
     // Stage 2 셰도우 계측 — 의도 매칭 턴만 텔레메트리를 초기화(호출 시 아래 루프가 갱신).

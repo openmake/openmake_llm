@@ -233,3 +233,19 @@ describe('R7 — 내부 전용 작업', () => {
         expect(JSON.stringify(state.toolScope)).not.toContain('key-u1');
     });
 });
+
+describe('이력(tool_route) — 전환하지 않은 결과도 남긴다', () => {
+    const routes = () => logs.map((l) => { try { return JSON.parse(l) as { stage?: string; taskId?: string; route?: Record<string, unknown> }; } catch { return null; } })
+        .filter((r) => r?.stage === 'tool_route').map((r) => ({ taskId: r!.taskId, ...r!.route }) as Record<string, unknown>);
+
+    it('observe 는 observed, 선택적 재시도는 text-only, 이미 전환한 상태의 필수 거절은 blocked', async () => {
+        process.env.EXTERNAL_TOOL_POLICY = 'observe';
+        await chatTurnWithRoleFallback(externalState([() => { throw apiError(400, AUTO_400); }]).state, params({ toolRequirement: 'required' })).catch(() => undefined);
+        process.env.EXTERNAL_TOOL_POLICY = 'enforce';
+        resetToolEvidenceForTest();
+        await chatTurnWithRoleFallback(externalState([() => { throw apiError(400, AUTO_400); }, () => ok('t')]).state, params({ toolRequirement: 'optional' }));
+        await chatTurnWithRoleFallback(externalState([() => { throw apiError(400, AUTO_400); }], { fallbackDone: true }).state, params({ toolRequirement: 'required' })).catch(() => undefined);
+        expect(routes().map((r) => r.outcome)).toEqual(['observed', 'text-only', 'blocked']);
+        expect(routes().every((r) => r.taskId === 't1' && r.path === 'agent' && r.requested === 'ext-a:big')).toBe(true);
+    });
+});

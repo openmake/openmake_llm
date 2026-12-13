@@ -15,6 +15,7 @@ import {
 } from '../../llm/external-tool-policy';
 import { lookup, observe, type ToolEvidenceScope, type ToolScopeBase } from '../external-tool-evidence';
 import { externalToolPolicy } from '../../config/runtime-limits';
+import { historyEvent } from '../../utils/harness-history';
 import { isConfirmedEmptyToolTurn } from './turn-guards';
 import type { ChatMessage, ToolDefinition } from '../../llm/types';
 
@@ -54,11 +55,15 @@ export interface AgentToolRoute {
 
 const NONE: AgentRouteAction = null;
 
-export function createAgentToolRoute(state: AgentToolRouteState, p: { tools: ToolDefinition[]; requirement?: ToolRequirement; stream: boolean }): AgentToolRoute {
+export function createAgentToolRoute(state: AgentToolRouteState, p: { tools: ToolDefinition[]; requirement?: ToolRequirement; stream: boolean; taskId?: string }): AgentToolRoute {
     const requirement: ToolRequirement = p.requirement ?? (p.tools.length > 0 ? 'optional' : 'none');
     const policy = externalToolPolicy();
     let textOnly = false;
     const startedAt = Date.now();
+    /** 전환하지 않고 끝난 결과의 이력 — 전환은 role-client#switchToInternal 이 남긴다 */
+    const record = (outcome: 'text-only' | 'observed' | 'blocked', reason: ToolRouteReason) => historyEvent('tool_route', { taskId: p.taskId, route: {
+        path: 'agent', requested: state.externalFullId ?? 'external', reason, requirement, switches: 0, outcome, latencyMs: Date.now() - startedAt,
+    } });
     const sentTools = () => (textOnly ? [] : p.tools);
     /** 지금 상태가 판정 대상인가 — 호출 중에 내부로 바뀌면(전환·기존 4xx 강등) 그 뒤로는 대상이 아니다 */
     const active = (): { attempt: ToolAttempt; scope: ToolEvidenceScope } | null => {
@@ -77,9 +82,9 @@ export function createAgentToolRoute(state: AgentToolRouteState, p: { tools: Too
             : `'${state.externalFullId}' 모델이 도구가 필요한 턴에 빈 응답을 냈습니다`, 'blocked'),
     });
     const route = (reason: ToolRouteReason, decided: ReturnType<typeof decideToolRoute>): AgentRouteAction => {
-        if (decided === 'text-only') { textOnly = true; return { kind: 'text-only' }; }
+        if (decided === 'text-only') { textOnly = true; record('text-only', reason); return { kind: 'text-only' }; }
         if (decided === 'local') return { kind: 'switch', reason };
-        if (decided === 'blocked') return blocked(reason);
+        if (decided === 'blocked') { record('blocked', reason); return blocked(reason); }
         return NONE;
     };
 
@@ -95,7 +100,7 @@ export function createAgentToolRoute(state: AgentToolRouteState, p: { tools: Too
             const a = active();
             if (!a || classifyToolFailure(err, a.attempt) !== 'unsupported') return NONE;
             observe(a.scope, 'unsupported', Date.now(), startedAt);
-            if (policy.mode !== 'enforce') return NONE;
+            if (policy.mode !== 'enforce') { record('observed', 'tool_unsupported'); return NONE; }
             const decided = decideToolRoute(requirement, 'unsupported', !state.fallbackDone);
             if (decided === 'text-only' && textOnly) return NONE; // 도구 없이 다시 보낸 뒤라면 같은 판정은 다시 오지 않는다(방어)
             return route('tool_unsupported', decided);

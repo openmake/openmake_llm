@@ -38,4 +38,22 @@ describe('externalToolPolicy', () => {
         process.env.EXTERNAL_TOOL_REQUIRED_SLOTS = ' agent , ,custom-agent';
         expect(externalToolPolicy().requiredSlots).toEqual(['agent', 'custom-agent']);
     });
+
+    it('상한·유지 시간은 양의 정수만 받고, 0·음수·문자는 기본값', () => {
+        process.env.EXTERNAL_TOOL_EVIDENCE_MAX = '-5';
+        process.env.EXTERNAL_TOOL_UNSUPPORTED_TTL_MS = 'abc';
+        process.env.EXTERNAL_TOOL_SUPPORTED_TTL_MS = '0';
+        expect(externalToolPolicy()).toMatchObject({ evidenceMaxEntries: 2048, unsupportedTtlMs: 600_000, supportedTtlMs: 3_600_000 });
+        process.env.EXTERNAL_TOOL_EVIDENCE_MAX = '16';
+        process.env.EXTERNAL_TOOL_UNSUPPORTED_TTL_MS = '1500';
+        expect(externalToolPolicy()).toMatchObject({ evidenceMaxEntries: 16, unsupportedTtlMs: 1500 });
+    });
+
+    it('호출 시점에 읽는다 — 모듈 로드 때 고정하지 않아, 환경값을 off 로 되돌리면 다음 요청부터 꺼진다(원복 수단)', () => {
+        process.env.EXTERNAL_TOOL_POLICY = 'enforce';
+        process.env.EXTERNAL_EMPTY_FALLBACK = 'true';
+        expect(externalToolPolicy()).toMatchObject({ mode: 'enforce', emptyFallback: true });
+        process.env.EXTERNAL_TOOL_POLICY = 'off';
+        expect(externalToolPolicy()).toMatchObject({ mode: 'off', emptyFallback: false });
+    });
 });

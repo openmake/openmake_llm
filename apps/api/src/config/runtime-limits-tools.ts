@@ -304,12 +304,13 @@ export type ExternalToolPolicyMode = 'off' | 'observe' | 'enforce';
 export function externalToolPolicy() {
     const raw = (process.env.EXTERNAL_TOOL_POLICY ?? '').trim().toLowerCase();
     const mode: ExternalToolPolicyMode = raw === 'observe' || raw === 'enforce' ? raw : 'off';
+    const pos = (v: string | undefined, d: number) => { const n = Math.floor(Number(v)); return Number.isFinite(n) && n > 0 ? n : d; }; // 0·음수·문자는 기본값
     return {
         mode,
         emptyFallback: mode === 'enforce' && process.env.EXTERNAL_EMPTY_FALLBACK === 'true',
-        evidenceMaxEntries: Number(process.env.EXTERNAL_TOOL_EVIDENCE_MAX) || 2048,
-        unsupportedTtlMs: Number(process.env.EXTERNAL_TOOL_UNSUPPORTED_TTL_MS) || 10 * 60_000,
-        supportedTtlMs: Number(process.env.EXTERNAL_TOOL_SUPPORTED_TTL_MS) || 60 * 60_000,
+        evidenceMaxEntries: pos(process.env.EXTERNAL_TOOL_EVIDENCE_MAX, 2048),
+        unsupportedTtlMs: pos(process.env.EXTERNAL_TOOL_UNSUPPORTED_TTL_MS, 10 * 60_000),
+        supportedTtlMs: pos(process.env.EXTERNAL_TOOL_SUPPORTED_TTL_MS, 60 * 60_000),
         requiredSlots: (process.env.EXTERNAL_TOOL_REQUIRED_SLOTS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
     };
 }

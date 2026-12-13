@@ -19,6 +19,7 @@ import {
 import { lookup, observe, type ToolEvidenceScope } from '../external-tool-evidence';
 import { externalToolPolicy } from '../../config/runtime-limits';
 import { createLogger } from '../../utils/logger';
+import { historyEvent } from '../../utils/harness-history';
 import type { ResolvedProvider } from '../../providers/provider-router';
 import type { ChatStreamResult } from '../../providers/i-provider';
 import type { ToolDefinition } from '../../llm';
@@ -58,6 +59,8 @@ export function createChatToolRouter(p: {
     requirement: ToolRequirement;
     /** 내부 전환 허용 — 채팅 폴백 스위치(EXTERNAL_CHAT_FALLBACK)와 providerRouter 주입이 모두 있을 때만 */
     allowLocal: boolean;
+    /** 이력 연결용 요청 키(원문은 기록하지 않는다 — harness-history 가 해시) */
+    requestId?: string | null;
 }): ChatToolRouter {
     const policy = externalToolPolicy();
     const describe = p.resolved.provider.describeToolWire?.bind(p.resolved.provider);
@@ -81,6 +84,10 @@ export function createChatToolRouter(p: {
     let visible = false;
     /** 이번 호출에서 추론이 왔는가 — 어댑터 결과에는 추론 본문이 없어(콜백으로만 흐른다) 여기서 센다. 호출마다 새로 */
     let sawThinking = false;
+    /** 같은 모델로 끝난 결과(도구 없이 다시·관찰만)의 이력 — 전환·중단은 external-fallback 이 남긴다 */
+    const record = (outcome: 'text-only' | 'observed') => historyEvent('tool_route', { requestId: p.requestId, route: {
+        path: 'chat', requested: p.resolved.fullId, reason: 'tool_unsupported', requirement: p.requirement, switches: 0, outcome, latencyMs: Date.now() - startedAt,
+    } });
     const routeError = (reason: 'tool_unsupported' | 'empty_tool_turn', r: 'local' | 'blocked'): Error => new ExternalToolRouteError(reason,
         reason === 'tool_unsupported' ? `'${p.resolved.fullId}' 모델이 이 경로의 자동 도구 선택을 받지 않습니다` : `'${p.resolved.fullId}' 모델이 도구가 필요한 요청에 빈 응답을 냈습니다`, r);
 
@@ -95,7 +102,7 @@ export function createChatToolRouter(p: {
             if (decided === 'normal') return turnTools;
             route = decided;
             logger.warn(`[ToolRoute] ${p.resolved.fullId} 미지원 확인(${attempt.choice}) — ${decided} (보내기 전)`);
-            if (decided === 'text-only') { textOnly = true; return []; }
+            if (decided === 'text-only') { textOnly = true; record('text-only'); return []; }
             throw routeError('tool_unsupported', decided);
         },
         afterError(err, sentTools) {
@@ -104,11 +111,11 @@ export function createChatToolRouter(p: {
             if (verdict !== 'unsupported') return 'rethrow';
             evidence = 'unsupported';
             observe(scope, 'unsupported', Date.now(), startedAt);
-            if (!enforce) { logger.info(`[ToolRoute] ${p.resolved.fullId} 자동 도구 선택 미지원 관찰(observe)`); return 'rethrow'; }
+            if (!enforce) { logger.info(`[ToolRoute] ${p.resolved.fullId} 자동 도구 선택 미지원 관찰(observe)`); record('observed'); return 'rethrow'; }
             const decided = decideToolRoute(p.requirement, 'unsupported', p.allowLocal);
             route = decided;
             logger.warn(`[ToolRoute] ${p.resolved.fullId} 자동 도구 선택 거절 — ${decided}`);
-            if (decided === 'text-only' && !textOnly) { textOnly = true; return 'retry-text-only'; }
+            if (decided === 'text-only' && !textOnly) { textOnly = true; record('text-only'); return 'retry-text-only'; }
             if (decided === 'local' || decided === 'blocked') tagToolRoute(err, decided, 'tool_unsupported');
             return 'rethrow';
         },

@@ -330,3 +330,34 @@ describe('필수 여부(toolRequirementOf)·모델 사용 불가 기록 제외',
         expect(mark).toHaveBeenCalledTimes(1);
     });
 });
+
+describe('이력(harness-history tool_route) — 모델 ID·사유·횟수·결과만', () => {
+    const history = require('../../../utils/harness-history') as typeof import('../../../utils/harness-history');
+    let spy: jest.SpyInstance;
+    beforeEach(() => { spy = jest.spyOn(history, 'historyEvent'); });
+    afterEach(() => spy.mockRestore());
+    const routes = () => spy.mock.calls.filter((c) => c[0] === 'tool_route').map((c) => (c[1] as { route: Record<string, unknown> }).route);
+
+    it('observe 는 observed, 선택적 재시도는 text-only, 필수 전환은 switched(실제 모델 포함)', async () => {
+        process.env.EXTERNAL_TOOL_POLICY = 'observe';
+        externalReply = () => err400(AUTO_400);
+        await run({ required: true }).out.catch(() => undefined);
+        expect(routes()).toEqual([expect.objectContaining({ path: 'chat', outcome: 'observed', reason: 'tool_unsupported', switches: 0 })]);
+
+        spy.mockClear();
+        resetToolEvidenceForTest();
+        process.env.EXTERNAL_TOOL_POLICY = 'enforce';
+        externalReply = (i) => (i === 0 ? err400(AUTO_400) : text('t'));
+        external.requests.length = 0;
+        await run().out;
+        expect(routes()).toEqual([expect.objectContaining({ outcome: 'text-only', requirement: 'optional' })]);
+
+        spy.mockClear();
+        resetToolEvidenceForTest();
+        externalReply = () => err400(AUTO_400);
+        await run({ required: true }).out;
+        const [r] = routes();
+        expect(r).toMatchObject({ outcome: 'switched', requested: `${EXT}:big-model`, served: expect.stringContaining('local-llm:'), switches: 1, requirement: 'required' });
+        expect(JSON.stringify(spy.mock.calls)).not.toMatch(/user-key|메모 a\.txt/);
+    });
+});

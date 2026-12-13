@@ -255,7 +255,7 @@ export async function chatTurnWithRoleFallback(
     },
 ): Promise<Awaited<ReturnType<LLMClient['chat']>>> {
     // 외부 도구 판정(하네스 P1, 기본 off) — 전송 방식이 정해지는 시점(이 호출의 도구·스트리밍)에 만든다
-    const route = createAgentToolRoute(state, { tools: p.tools, requirement: p.toolRequirement, stream: !!p.onToken });
+    const route = createAgentToolRoute(state, { tools: p.tools, requirement: p.toolRequirement, stream: !!p.onToken, taskId: p.taskId });
     /** 판정 결과 처리 — true 면 같은 턴을 다시 부른다. 중단은 던진다 */
     const apply = (action: AgentRouteAction, status: string): boolean => {
         if (!action) return false;
