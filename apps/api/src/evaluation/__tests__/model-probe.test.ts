@@ -95,3 +95,27 @@ describe('runProbe', () => {
         expect(o.efforts).toEqual({});
     });
 });
+
+describe('judgeProbe — 도구 판정 좁히기(외부 하네스 P1 R2·R4)', () => {
+    const body400 = (message: string): ProbeHttpResult => ({ status: 400, body: { error: { message, type: 'BadRequestError', code: 400 } } });
+
+    it('공급자가 자동 도구 선택 미지원을 밝힌 400 만 toolCalling=false', () => {
+        const v = judgeProbe(obs({ tools: body400('"auto" tool choice requires --enable-auto-tool-choice and --tool-call-parser to be set') }), '7');
+        expect(v.profile.capabilities?.toolCalling).toBe(false);
+    });
+
+    it('그 밖의 400·422(스키마·잔액)는 미확정 — 종전처럼 false 로 확정하지 않는다', () => {
+        for (const tools of [body400('Invalid schema for function'), body400('credit insufficient balance'), http(422)]) {
+            const v = judgeProbe(obs({ tools }), '7');
+            expect(v.profile.capabilities).toBeUndefined();
+            expect(v.notes.join('\n')).toContain('toolCalling 미확정');
+        }
+    });
+
+    it('이름은 맞지만 인자가 깨졌거나 필수 키가 없으면 미확정, 유효한 인자만 true', () => {
+        const call = (args: string) => okMsg({ content: null, tool_calls: [{ function: { name: PROBE_TOOL_NAME, arguments: args } }] });
+        expect(judgeProbe(obs({ tools: call('{"city":') }), '7').profile.capabilities).toBeUndefined();
+        expect(judgeProbe(obs({ tools: call('{}') }), '7').profile.capabilities).toBeUndefined();
+        expect(judgeProbe(obs({ tools: call('{"city":"Seoul"}') }), '7').profile.capabilities?.toolCalling).toBe(true);
+    });
+});

@@ -5,7 +5,8 @@ import { judgeProbe, runProbe, PROBE_TOOL_NAME, type ProbeHttpResult, type Probe
 
 const okMsg = (message: Record<string, unknown>): ProbeHttpResult => ({ status: 200, body: { choices: [{ message }] } });
 const http = (status: number): ProbeHttpResult => ({ status, body: null });
-const toolCall = okMsg({ content: null, tool_calls: [{ function: { name: PROBE_TOOL_NAME, arguments: '{}' } }] });
+// 도구 판정은 유효한 인자(필수 키 city)까지 갖춘 호출만 true 다(외부 하네스 P1) — 확정 관찰이므로 유효한 인자를 둔다.
+const toolCall = okMsg({ content: null, tool_calls: [{ function: { name: PROBE_TOOL_NAME, arguments: '{"city":"Seoul"}' } }] });
 
 /** 핵심 4능력이 전부 확정되는 기본 관찰(qwen 모양) — 미디어 필드만 갈아끼운다 */
 function obs(over: Partial<ProbeObservations> = {}): ProbeObservations {
