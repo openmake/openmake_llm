@@ -323,7 +323,7 @@ npm test                    # Pakete bauen, dann Infrastruktur-, Local-Bridge-Co
 npm run lint                # ESLint
 ```
 
-Playwright benötigt eine laufende Test-API mit einer eigenen Datenbank. Kopieren Sie die Beispielkonfiguration mit dem untenstehenden Befehl. Setzen Sie `E2E_BASE_URL` auf die URL der Test-API und `TEST_DATABASE_URL` auf die PostgreSQL-Datenbank für die Test-Fixtures. Der Datenbankname muss auf `_test` enden. Den Start der isolierten Test-API beschreibt [Anhang B des Betriebshandbuchs der Add-on-Plattform](docs/architecture/addon-platform-runbook.md#부록-b-로컬-e2e-대상-api-띄우기).
+Playwright benötigt eine laufende Test-API mit einer eigenen Datenbank. Kopieren Sie die Beispielkonfiguration mit dem untenstehenden Befehl. Setzen Sie `E2E_BASE_URL` auf die URL der Test-API und `TEST_DATABASE_URL` auf die PostgreSQL-Datenbank für die Test-Fixtures. Der Datenbankname muss auf `_test` enden. Den Start der isolierten Test-API beschreibt [Anhang B des Betriebshandbuchs der Add-on-Plattform](docs/architecture/addon-platform-runbook.md#부록-b-로컬-e2e-대상-api-띄우기) (Koreanisch).
 
 ```bash
 [ -f tests/e2e/.env.e2e ] || cp tests/e2e/.env.e2e.example tests/e2e/.env.e2e

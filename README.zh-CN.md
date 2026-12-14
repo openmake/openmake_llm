@@ -322,7 +322,7 @@ npm test                    # 构建各个包，再运行基础设施、本地�
 npm run lint                # ESLint
 ```
 
-运行 Playwright 前，先启动连接到专用数据库的测试 API。用下方命令复制示例配置，然后将 `E2E_BASE_URL` 指向测试 API，并将 `TEST_DATABASE_URL` 指向测试夹具使用的专用 PostgreSQL 数据库。数据库名必须以 `_test` 结尾。隔离测试 API 的启动步骤见[附加组件平台运维手册附录 B](docs/architecture/addon-platform-runbook.md#부록-b-로컬-e2e-대상-api-띄우기)。
+运行 Playwright 前，先启动连接到专用数据库的测试 API。用下方命令复制示例配置，然后将 `E2E_BASE_URL` 指向测试 API，并将 `TEST_DATABASE_URL` 指向测试夹具使用的专用 PostgreSQL 数据库。数据库名必须以 `_test` 结尾。隔离测试 API 的启动步骤见[附加组件平台运维手册附录 B](docs/architecture/addon-platform-runbook.md#부록-b-로컬-e2e-대상-api-띄우기)（韩语）。
 
 ```bash
 [ -f tests/e2e/.env.e2e ] || cp tests/e2e/.env.e2e.example tests/e2e/.env.e2e

@@ -323,7 +323,7 @@ npm test                    # パッケージをビルドし、インフラ、�
 npm run lint                # ESLint
 ```
 
-Playwright を実行するには、専用データベースに接続したテスト API が稼働している必要があります。以下のコマンドで設定例をコピーし、`E2E_BASE_URL` にテスト API の URL、`TEST_DATABASE_URL` にフィクスチャ用の PostgreSQL URL を設定します。データベース名の末尾は `_test` にしてください。隔離されたテスト API の起動手順は [アドオンプラットフォーム運用ガイドの付録 B](docs/architecture/addon-platform-runbook.md#부록-b-로컬-e2e-대상-api-띄우기)を参照してください。
+Playwright を実行するには、専用データベースに接続したテスト API が稼働している必要があります。以下のコマンドで設定例をコピーし、`E2E_BASE_URL` にテスト API の URL、`TEST_DATABASE_URL` にフィクスチャ用の PostgreSQL URL を設定します。データベース名の末尾は `_test` にしてください。隔離されたテスト API の起動手順は [アドオンプラットフォーム運用ガイドの付録 B](docs/architecture/addon-platform-runbook.md#부록-b-로컬-e2e-대상-api-띄우기)（韓国語）を参照してください。
 
 ```bash
 [ -f tests/e2e/.env.e2e ] || cp tests/e2e/.env.e2e.example tests/e2e/.env.e2e
