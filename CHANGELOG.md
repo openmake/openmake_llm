@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.182.5](https://github.com/openmake/openmake_llm/compare/v1.182.4...v1.182.5) (2026-12-14)
+
+
+### 📝 문서
+
+* **changelog:** 1.182.5 에 실리는 README 정리([#2581](https://github.com/openmake/openmake_llm/issues/2581))를 적는다 ([4b2d8b4](https://github.com/openmake/openmake_llm/commit/4b2d8b45f8246baca91bc895f86368d80483f651))
+
 ## [1.182.4](https://github.com/openmake/openmake_llm/compare/v1.182.3...v1.182.4) (2026-12-14)
 
 
