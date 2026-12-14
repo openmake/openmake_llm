@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.182.0](https://github.com/openmake/openmake_llm/compare/v1.181.2...v1.182.0) (2026-12-13)
+
+
+### ✨ 기능
+
+* **llm:** 역할 게이트웨이를 단일 공급자와 사용자에 한정해 단계 전환 ([5cde605](https://github.com/openmake/openmake_llm/commit/5cde605406c79e317722241ca6bedb98ba747c3a))
+
 ## [1.181.2](https://github.com/openmake/openmake_llm/compare/v1.181.1...v1.181.2) (2026-12-13)
 
 
