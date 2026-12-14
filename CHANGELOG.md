@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.182.1](https://github.com/openmake/openmake_llm/compare/v1.182.0...v1.182.1) (2026-12-14)
+
+
+### 🐛 버그 수정
+
+* **deps:** bump redis from 8.12.1-alpine to 8.12.2-alpine in /infra ([e1fc323](https://github.com/openmake/openmake_llm/commit/e1fc323102b8ebf8c2ed8a0b16b01f66167f5df5))
+
 ## [1.182.0](https://github.com/openmake/openmake_llm/compare/v1.181.2...v1.182.0) (2026-12-13)
 
 
