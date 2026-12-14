@@ -58,8 +58,8 @@
         "packages/*"
     ],
     "devDependencies": {
-        "@playwright/test": "^1.65.2",
-        "@types/node": "^26.6.11",
+        "@playwright/test": "^1.66.0",
+        "@types/node": "^26.6.12",
         "@types/nodemailer": "^8.0.2",
         "@types/supertest": "^7.2.1",
         "autocannon": "^9.0.0",
