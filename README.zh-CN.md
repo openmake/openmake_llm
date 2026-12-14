@@ -52,7 +52,7 @@ curl -fsSL https://raw.githubusercontent.com/openmake/openmake_llm/main/install.
 
 然后打开它输出的地址，以管理员身份登录并连接模型——本地 vLLM 或 Ollama 服务器，或任何 OpenAI 兼容端点均可。
 
-支持 Linux 和 macOS（Windows 请在 WSL2 中运行）。手动安装、参数、更新和反向代理说明见 **[自托管指南](https://openmake.cc/zh/docs/)**。
+服务端支持 Linux 和 macOS，在 Windows 上通过 WSL2 运行。OpenMake Companion 是可直接在 Windows 上运行的本地执行客户端。手动安装、参数、更新和反向代理说明见 **[自托管指南](https://openmake.cc/zh/docs/)**。
 
 这条命令会转交给对应操作系统的安装脚本——Linux 和 WSL2 使用 `install_linux.sh`，macOS 使用 `install_mac.sh`。在全新的机器上，它会先一次性提问，然后安装前置条件（macOS：Xcode 命令行工具、Homebrew、Colima（Docker） · Linux：发行版软件包、Docker Engine）以及完整技术栈（`scripts/env/omk.sh`——LiteLLM 网关、SearXNG、沙箱镜像、内网 HTTPS、备份、重启后自动启动）。进行非交互安装时，还需指定模型后端：`--yes --dgx-host <host> --vllm-api-key <key>` 或 `--yes --llm-provider <name> --llm-model <id> --llm-api-key <key>`。
 
@@ -100,14 +100,14 @@ flowchart TB
 - **请求生成图像、朗读或语音转写**——每个请求都会交给该能力所指定的模型。
 - **把目标交给智能体**——它会制定计划、浏览网页、编辑文件、在 Docker 沙箱中运行代码，并在高风险步骤前等待审批。
 - **通过 MCP 连接外部服务**，或安装 Claude Code 风格的插件和技能。
-- **在你自己电脑的文件夹中运行智能体工作**——通过 OpenMake Code 应用或 OpenMake Code CLI。
+- **在自己电脑的文件夹中运行智能体任务**——可使用 OpenMake Code（macOS）、OpenMake Companion（Windows）或 OpenMake Code CLI。
 
 | 领域 | 涵盖内容 |
 |---|---|
 | **模型** | vLLM + LiteLLM 网关、Ollama 或任意 OpenAI 兼容端点、BYOK 提供商、ChatGPT 订阅登录 |
 | **编排** | Planner、模型角色、按能力指定模型、并行能力任务 |
 | **智能体** | 多轮任务、子智能体、审批、定时运行、模板、本地执行 |
-| **研究与工具** | 深度研究、23 个内置工具、MCP 目录、技能、扩展 |
+| **研究与工具** | 深度研究、最多 23 个内置工具、MCP 目录、技能、扩展 |
 | **产出** | 流式回答、工件、HTML/PDF/DOCX 报告、文件、生成的媒体 |
 
 按任务划分的使用说明见 **[用户手册](https://openmake.cc/zh/manual/)**。
@@ -126,7 +126,9 @@ flowchart TB
 OpenMake
  ├── LiteLLM 网关 (OpenAI 兼容)
  │    ├── vLLM ─────────── 本地 / 开源权重模型
- │    └── BYOK 提供商 ──── OpenRouter · NVIDIA NIM · Ollama Cloud · Open AI Service Hub · B.AI
+ │    └── BYOK 提供商 （在 `LLM_GATEWAY_PROVIDERS` 中启用时）
+ │         OpenRouter · NVIDIA NIM · Ollama Cloud
+ │         Open AI Service Hub · B.AI · Gemini API · OrcaRouter
  ├── 直连 ──────────────── ChatGPT 订阅登录
  └── 按能力指定的专用模型
       ├── 文本 · 代码
@@ -161,15 +163,19 @@ OpenMake
 
 - ✓ 可暂停、恢复、取消，并能在服务器重启后恢复的持久任务
 - ✓ 集中处理智能体步骤、技能、扩展和 MCP 服务器的 **审批** 页面
+- ✓ 任务可等待审批，并在收到决定后继续运行
 - ✓ 模板、定时运行和任务结果分享
-- ✓ 通过 OpenMake Code（macOS）或 OpenMake Code CLI 本地执行——路径范围受限、命令需确认、使用 git worktree 隔离
+- ✓ 通过 OpenMake Code（macOS）、OpenMake Companion（Windows）或 OpenMake Code CLI 在本机执行，支持路径范围限制、命令执行确认和 Git worktree 隔离
+- ✓ 持久保存工具调用日志，支持从中断的轮次恢复。恢复时复用已完成的调用结果，对结果未知的调用可在重试前请求用户确认。
 
-**按需启用**——以下功能默认关闭，请在 `.env` 中开启：
+**运行时设置**
+
+智能体任务队列在生产环境默认启用，在开发和测试环境默认关闭。显式设置 `AGENT_TASK_QUEUE_ENABLED` 可覆盖默认值。应用默认关闭任务沙箱和本地执行器。`omk` 完整安装在成功构建运行时镜像后，会将尚未设置的 `TASK_SANDBOX_ENABLED` 设为 `true`，并保留显式设置的 `false`。
 
 | 设置 | 启用的功能 | 前提条件 |
 |---|---|---|
 | `TASK_SANDBOX_ENABLED=true` | 每个任务一个持久 Docker 工作区 | 先构建 `infra/mcp-runtime`，再构建 `infra/task-runtime` |
-| `LOCAL_EXECUTOR_ENABLED=true` | 在用户自己的电脑上执行工具调用 | 使用 `bridge` 权限 API 密钥连接的 OpenMake Code 或 CLI |
+| `LOCAL_EXECUTOR_ENABLED=true` | 在用户自己的电脑上执行工具调用 | 使用 `bridge` 权限 API 密钥连接的 OpenMake Code、OpenMake Companion 或 CLI |
 | `AGENT_TASK_QUEUE_ENABLED=true` | 全局和每用户并发上限 | — |
 
 ```bash
@@ -181,7 +187,6 @@ docker build -t openmake-task-runtime:latest infra/task-runtime
 
 - ○ **执行图**——每个节点自带依赖、权限、重试和完成条件的计划。目前保存的计划是扁平的步骤列表。
 - ○ **声明式策略引擎**——在现有审批关卡之外，由服务器强制执行的权限级别。
-- ○ **轮内持久性**——按工具调用记录日志，使中途中断的一轮可以安全重放。
 - ○ **作用域记忆**——带来源和过期时间的工作记忆、情景记忆和语义记忆。
 
 ---
@@ -190,7 +195,7 @@ docker build -t openmake-task-runtime:latest infra/task-runtime
 
 **深度研究**——把问题拆成子主题并行搜索，阅读来源，分块总结，再写出带引用的报告。Wikipedia、Google News 和 DuckDuckGo 无需密钥即可使用；配置 SearXNG、Google 自定义搜索、Naver 和 Kakao 后覆盖范围更广。
 
-**内置工具**——共 23 个，涵盖网络搜索与事实核查、网页提取与抓取、图像分析与 OCR、规划、代码与安全审查、技能加载以及从 Git 导入。大多数工具只在需要的轮次提供，以保持提示精简。
+**内置工具**——基础工具共 16 个。启用两个标准附加组件后，再加入 2 个技能工具和 5 个 MCP 工具，共 23 个。涵盖网络搜索和事实核查、网页提取和抓取、图像分析与 OCR、规划、代码和安全审查、技能加载以及从 Git 导入。可用工具取决于权限和当前轮次。
 
 **MCP**——从目录安装服务器，或自行注册。每个 stdio 服务器都可以在各自的 Docker 容器中运行，去除特权、使用非 root 用户，并可选只读文件系统；远程服务器通过 OAuth 登录。
 
@@ -208,7 +213,7 @@ docker build -t openmake-task-runtime:latest infra/task-runtime
 flowchart TB
     subgraph clients["客户端"]
         WEB["Web 应用 · Next.js"]
-        NATIVE["Code app (macOS) · Code CLI"]
+        NATIVE["OpenMake Code (macOS)<br/>OpenMake Companion (Windows)<br/>OpenMake Code CLI"]
         APIC["OpenAI 兼容 API · Discord 机器人"]
     end
     clients -->|"REST · WebSocket"| API["API 服务器 · Express 5 + TypeScript"]
@@ -242,7 +247,7 @@ flowchart TB
 | 数据 | 通过参数化原生 SQL 访问 PostgreSQL（不使用 ORM）、Redis |
 | LLM | vLLM、LiteLLM 网关、`openai` SDK |
 | 智能体与工具 | Model Context Protocol 客户端 v2、Docker 隔离沙箱 |
-| 原生客户端 | SwiftUI（macOS OpenMake Code，iOS 开发中）、Node CLI——共用 `packages/local-bridge-core` |
+| 原生客户端 | macOS 版 OpenMake Code 使用 SwiftUI，通过 UniFFI 调用 `apps/openmake-code` 中的 Rust crate `omk-ffi`。Node CLI 和基于 Electron 的 Windows 版 OpenMake Companion 使用 `packages/local-bridge-core`。SwiftUI iOS 客户端仍在开发中。 |
 
 ### 设计原则
 
@@ -291,21 +296,43 @@ Application host                                   Inference host (GPU)
 | `DATABASE_URL` · `REDIS_URL` | 数据存储 |
 | `JWT_SECRET` · `API_KEY_PEPPER` · `TOKEN_ENCRYPTION_KEY` | 密钥（缺失时首次启动自动生成） |
 
-完整列表见 `.env.example`，许多运维设置也可以在 **管理 → 系统设置** 中在运行时修改。数据库迁移在启动时自动执行。如需公网地址，安装时传入 `--public-url https://chat.example.com`；`scripts/caddy/` 中附带 Caddy 配置。
+完整列表见 `.env.example`，许多运维设置也可以在 **管理 → 系统设置** 中在运行时修改。数据库迁移在启动时自动执行。如需公网地址，请向安装程序传入 `--minimal --public-url https://chat.example.com`，或运行 `omk env install online --public-url https://chat.example.com`。使用完整安装程序时，请传入 `--host chat.example.com`，并为该公网主机配置 HTTPS。Caddy 配置位于 `scripts/caddy/`。
 
 ---
 
 ## 开发
 
+请使用 Node.js 26。
+
 ```bash
 git clone https://github.com/openmake/openmake_llm.git
 cd openmake_llm
 npm install
+npm run build:packages
+[ -f .env ] || cp .env.example .env
 
+# 运行应用前，先启动 PostgreSQL 和 Redis。
+```
+
+在 `.env` 中设置 `DATABASE_URL` 和 `REDIS_URL`，使其指向已启动的 PostgreSQL 和 Redis，并按部署一节设置模型端点变量。请替换新复制的 `.env` 中 `JWT_SECRET`、`API_KEY_PEPPER` 和 `TOKEN_ENCRYPTION_KEY` 的示例值，分别执行 `openssl rand -hex 32` 为每个变量生成独立的密钥。
+
+```bash
 npm run dev                 # API + Web
-npm test                    # 先构建共享包，再运行 Jest 单元测试
-npm run test:e2e            # Playwright (chromium + webkit)
+npm test                    # 构建各个包，再运行基础设施、本地桥接核心和 API Jest 测试
 npm run lint                # ESLint
+```
+
+运行 Playwright 前，先启动连接到专用数据库的测试 API。用下方命令复制示例配置，然后将 `E2E_BASE_URL` 指向测试 API，并将 `TEST_DATABASE_URL` 指向测试夹具使用的专用 PostgreSQL 数据库。数据库名必须以 `_test` 结尾。隔离测试 API 的启动步骤见[附加组件平台运维手册附录 B](docs/architecture/addon-platform-runbook.md#부록-b-로컬-e2e-대상-api-띄우기)。
+
+```bash
+[ -f tests/e2e/.env.e2e ] || cp tests/e2e/.env.e2e.example tests/e2e/.env.e2e
+```
+
+启动测试 API 并完成配置后，安装浏览器并运行测试。
+
+```bash
+npx playwright install chromium webkit
+npm run test:e2e
 ```
 
 ```
@@ -314,11 +341,14 @@ apps/
 ├── web/             Next.js Web 应用
 ├── cli/             OpenMake Code — 本地桥接 CLI
 ├── desktop-native/  OpenMake Code — SwiftUI 菜单栏应用 (macOS)
+├── desktop-windows/ OpenMake Companion — Electron (Windows)
+├── openmake-code/   Rust 工作区，包含 macOS 使用的 UniFFI crate omk-ffi
 ├── ios/             SwiftUI iOS 客户端 (开发中)
 └── discord-bot/     Discord 网关机器人
-packages/            共享类型、API 契约、配置、API 客户端、本地桥接核心
+packages/            共享类型、API 契约、配置、API 客户端、本地桥接核心, 附加组件契约（plugin-contracts）
 db/                  基础 schema 与迁移
 infra/               沙箱和数据存储的 Docker 镜像与 compose 文件
+scripts/             环境搭建、CI、发布和维护脚本
 ```
 
 ---
@@ -328,7 +358,7 @@ infra/               沙箱和数据存储的 Docker 镜像与 compose 文件
 | 当前——已提供 | 下一步 | 之后 |
 |---|---|---|
 | 支持角色与能力路由的多模型网关 | 执行图 | 作用域记忆 |
-| 持久任务运行时：检查点、暂停/恢复、重启后恢复、轮内持久性 | 声明式策略引擎与审批等待 | 组织、项目与多租户 |
+| 持久任务运行时：检查点、暂停/恢复、重启后恢复、轮内持久性、审批等待 | 声明式策略引擎 | 组织、项目与多租户 |
 | 插件契约与清单、工具、MCP 网关、审批、Docker 沙箱 | 可复用工作流与知识空间 | SSO（OIDC、SAML）、预算、部署审批 |
 | 深度研究、工件、本地执行桥接、独立 Knowledge Worker | 多分段任务审查与验证套件 | 离线（气隙）安装、高可用、Kubernetes |
 
@@ -360,7 +390,7 @@ OpenMake 是公开开发的。我们会持续公开实现笔记、失败经历�
 - 约定：TypeScript strict 模式、Zod 校验、参数化原生 SQL（不使用 ORM）、配置外置——不硬编码模型名、魔法数字或内联提示。
 - 提交 PR 前：`npm run lint` 和 `npm test` 通过；schema 变更包含迁移文件；新增环境变量写入 `.env.example`；UI 变更附上截图。
 
-CI 会在每次推送和 Pull Request 时运行一个 **CI Gate**（测试 → 构建 → 体积 → lint）。
+向 `main` 或 `dev` 推送，或提交以任一分支为目标的 Pull Request 时，都会触发 **CI Gate**。该任务会检查契约和安装程序，审计依赖，并执行单元测试、数据库测试、构建、文件大小检查、lint、国际化检查和运行时评估。
 
 **社区与联系方式**——问题和自托管帮助：support@openmake.cc。如果 OpenMake 对你有帮助，点一个 Star 能让更多开发者发现它。
 
