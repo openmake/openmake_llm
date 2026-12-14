@@ -53,7 +53,7 @@ Auf einem frischen Rechner richtet das Installationsskript die Voraussetzungen u
 
 Öffnen Sie anschließend die ausgegebene URL, melden Sie sich als Administrator an und verbinden Sie ein Modell — einen lokalen vLLM- oder Ollama-Server oder einen beliebigen OpenAI-kompatiblen Endpunkt.
 
-Läuft unter Linux und macOS (Windows: in WSL2). Manuelle Einrichtung, Optionen, Updates und Hinweise zum Reverse Proxy stehen im **[Self-Hosting-Leitfaden](https://openmake.cc/en/docs/)**.
+Der Server läuft unter Linux und macOS sowie unter Windows in WSL2. OpenMake Companion ist ein Client zur lokalen Ausführung und läuft direkt unter Windows. Manuelle Einrichtung, Optionen, Updates und Hinweise zum Reverse Proxy stehen im **[Self-Hosting-Leitfaden](https://openmake.cc/en/docs/)**.
 
 Der Einzeiler übergibt an das Installationsskript Ihres Betriebssystems — `install_linux.sh` unter Linux/WSL2, `install_mac.sh` unter macOS. Auf einem frischen Rechner stellt es seine Fragen einmal vorab und richtet dann die Voraussetzungen (macOS: Xcode Command Line Tools, Homebrew, Colima (Docker) · Linux: Distributionspakete, Docker Engine) und den kompletten Stack über `scripts/env/omk.sh` ein: LiteLLM-Gateway, SearXNG, Sandbox-Images, internes HTTPS, Backups und Autostart nach einem Neustart. Für eine Installation ohne Rückfragen geben Sie auch das Modell-Backend an: `--yes --dgx-host <host> --vllm-api-key <key>` oder `--yes --llm-provider <name> --llm-model <id> --llm-api-key <key>`.
 
@@ -101,14 +101,14 @@ Eine einfache Frage geht direkt an Ihr Chat-Modell. Eine Anfrage, die mehr brauc
 - **Ein Bild, eine Sprachausgabe oder eine Transkription anfordern** — jede Anfrage geht an das Modell, das dieser Fähigkeit zugewiesen ist.
 - **Einem Agenten ein Ziel übergeben** — er plant, recherchiert im Web, bearbeitet Dateien, führt Code in einer Docker-Sandbox aus und wartet vor riskanten Schritten auf eine Freigabe.
 - **Externe Dienste über MCP anbinden** oder Plugins und Skills im Claude-Code-Format installieren.
-- **Agentenarbeit in einem Ordner auf Ihrem eigenen Rechner ausführen** — mit der App OpenMake Code oder der OpenMake Code CLI.
+- **Agentenaufgaben in einem Ordner auf Ihrem Rechner ausführen** — mit OpenMake Code (macOS), OpenMake Companion (Windows) oder der OpenMake Code CLI.
 
 | Bereich | Umfang |
 |---|---|
 | **Modelle** | vLLM + LiteLLM-Gateway, Ollama oder beliebiger OpenAI-kompatibler Endpunkt, BYOK-Anbieter, Login mit ChatGPT-Abo |
 | **Orchestrierung** | Planner, Modellrollen, Modelle pro Fähigkeit, parallele Fähigkeitsaufgaben |
 | **Agenten** | Mehrstufige Aufgaben, Sub-Agenten, Freigaben, Zeitpläne, Vorlagen, lokale Ausführung |
-| **Recherche & Tools** | Deep Research, 23 integrierte Tools, MCP-Katalog, Skills, Erweiterungen |
+| **Recherche & Tools** | Deep Research, bis zu 23 integrierte Tools, MCP-Katalog, Skills, Erweiterungen |
 | **Ergebnisse** | Gestreamte Antworten, Artefakte, HTML/PDF/DOCX-Berichte, Dateien, generierte Medien |
 
 Die Anleitung nach Aufgaben steht im **[Benutzerhandbuch](https://openmake.cc/en/manual/)**.
@@ -127,7 +127,9 @@ Die Anleitung nach Aufgaben steht im **[Benutzerhandbuch](https://openmake.cc/en
 OpenMake
  ├── LiteLLM-Gateway (OpenAI-kompatibel)
  │    ├── vLLM ─────────── Ihre lokalen / Open-Weight-Modelle
- │    └── BYOK-Anbieter ── OpenRouter · NVIDIA NIM · Ollama Cloud · Open AI Service Hub · B.AI
+ │    └── BYOK-Anbieter (wenn in `LLM_GATEWAY_PROVIDERS` aktiviert)
+ │         OpenRouter · NVIDIA NIM · Ollama Cloud
+ │         Open AI Service Hub · B.AI · Gemini API · OrcaRouter
  ├── Direkt ────────────── Login mit ChatGPT-Abo
  └── Spezialisierte Modelle, pro Fähigkeit zugewiesen
       ├── Text & Code
@@ -162,15 +164,19 @@ Eine Agentenaufgabe verfolgt ein Ziel über viele Runden mit Tool-Aufrufen. Agen
 
 - ✓ Persistente Aufgaben mit Pausieren, Fortsetzen, Abbrechen und Wiederherstellung nach einem Serverneustart
 - ✓ Ein **Freigaben**-Postfach für Agentenschritte, Skills, Erweiterungen und MCP-Server
+- ✓ Aufgaben können auf eine Freigabe warten und nach der Entscheidung fortgesetzt werden
 - ✓ Vorlagen, geplante Ausführungen und teilbare Aufgabenergebnisse
-- ✓ Lokale Ausführung über OpenMake Code (macOS) oder die OpenMake Code CLI — mit Pfadbegrenzung, Bestätigung für Befehle und Isolation per Git-Worktree
+- ✓ Lokale Ausführung mit OpenMake Code (macOS), OpenMake Companion (Windows) oder der OpenMake Code CLI, mit Pfadbegrenzung, Bestätigung für Befehle und Isolation per Git-Worktree
+- ✓ Ein persistentes Journal für Tool-Aufrufe ermöglicht die Wiederaufnahme innerhalb einer Runde. Ergebnisse abgeschlossener Aufrufe werden wiederverwendet. Bei Aufrufen mit unbekanntem Ausgang kann OpenMake vor einem erneuten Versuch eine Bestätigung anfordern.
 
-**Opt-in** — diese Funktionen sind standardmäßig deaktiviert. Aktivieren Sie sie in der `.env`:
+**Laufzeiteinstellungen**
+
+Die Warteschlange für Agentenaufgaben ist in Produktion standardmäßig aktiv und in Entwicklung und Tests deaktiviert. Mit `AGENT_TASK_QUEUE_ENABLED` lässt sich dieser Standard überschreiben. Die Anwendung deaktiviert standardmäßig die Aufgaben-Sandbox und die lokale Ausführung. Nach erfolgreichem Build der Laufzeit-Images setzt eine vollständige `omk`-Installation `TASK_SANDBOX_ENABLED` auf `true`, sofern die Variable noch nicht gesetzt ist. Ein explizites `false` bleibt erhalten.
 
 | Einstellung | Aktiviert | Voraussetzung |
 |---|---|---|
 | `TASK_SANDBOX_ENABLED=true` | Persistenter Docker-Workspace pro Aufgabe | Zuerst `infra/mcp-runtime`, dann `infra/task-runtime` bauen |
-| `LOCAL_EXECUTOR_ENABLED=true` | Tool-Aufrufe auf dem Rechner eines Nutzers | OpenMake Code oder CLI mit einem API-Schlüssel mit `bridge`-Scope |
+| `LOCAL_EXECUTOR_ENABLED=true` | Tool-Aufrufe auf dem Rechner eines Nutzers | OpenMake Code, OpenMake Companion oder die CLI mit einem API-Schlüssel mit `bridge`-Scope |
 | `AGENT_TASK_QUEUE_ENABLED=true` | Globale Limits und Limits pro Nutzer für parallele Aufgaben | — |
 
 ```bash
@@ -182,7 +188,6 @@ docker build -t openmake-task-runtime:latest infra/task-runtime
 
 - ○ **Ausführungsgraph** — Planknoten, die ihre Abhängigkeiten, Berechtigungen, Wiederholungen und Abschlusskriterien selbst tragen. Heute ist der gespeicherte Plan eine flache Liste von Schritten.
 - ○ **Deklarative Policy-Engine** — serverseitig erzwungene Berechtigungsstufen über die heutige Freigabe hinaus.
-- ○ **Dauerhaftigkeit innerhalb einer Runde** — ein Journal pro Tool-Aufruf, damit eine unterbrochene Runde sicher wiederholt werden kann.
 - ○ **Begrenzter Speicher** — Arbeits-, episodisches und semantisches Gedächtnis mit Quelle und Ablaufdatum.
 
 ---
@@ -191,7 +196,7 @@ docker build -t openmake-task-runtime:latest infra/task-runtime
 
 **Deep Research** — zerlegt eine Frage in Unterthemen, durchsucht sie parallel, liest die Quellen, fasst sie abschnittsweise zusammen und schreibt einen Bericht mit Quellenangaben. Wikipedia, Google News und DuckDuckGo funktionieren ohne Schlüssel; SearXNG, Google Custom Search, Naver und Kakao erweitern die Abdeckung, sobald sie konfiguriert sind.
 
-**Integrierte Tools** — 23 Tools für Websuche und Faktenprüfung, Seitenextraktion und Crawling, Bildanalyse und OCR, Planung, Code- und Sicherheitsreview, das Laden von Skills sowie Git-Importe. Die meisten Tools werden nur in Runden angeboten, die sie brauchen — so bleiben Prompts klein.
+**Integrierte Tools** — 16 Basiswerkzeuge. Sind beide Standard-Add-ons aktiviert, kommen 2 Skill- und 5 MCP-Tools hinzu, insgesamt also 23. Sie decken Websuche, Faktenprüfung, Seitenextraktion und Crawling, Bildanalyse und OCR, Planung, Code- und Sicherheitsprüfungen, das Laden von Skills und Git-Importe ab. Welche Tools verfügbar sind, hängt von den Berechtigungen und der aktuellen Runde ab.
 
 **MCP** — installieren Sie Server aus dem Katalog oder registrieren Sie eigene. Jeder stdio-Server kann in einem eigenen Docker-Container laufen — mit entzogenen Capabilities, Nicht-Root-Nutzer und optional schreibgeschütztem Dateisystem; Remote-Server melden sich per OAuth an.
 
@@ -209,7 +214,7 @@ docker build -t openmake-task-runtime:latest infra/task-runtime
 flowchart TB
     subgraph clients["Clients"]
         WEB["Web-App · Next.js"]
-        NATIVE["Code app (macOS) · Code CLI"]
+        NATIVE["OpenMake Code (macOS)<br/>OpenMake Companion (Windows)<br/>OpenMake Code CLI"]
         APIC["OpenAI-kompatible API · Discord-Bot"]
     end
     clients -->|"REST · WebSocket"| API["API-Server · Express 5 + TypeScript"]
@@ -243,7 +248,7 @@ flowchart TB
 | Daten | PostgreSQL über rohes, parametrisiertes SQL (kein ORM), Redis |
 | LLM | vLLM, LiteLLM-Gateway, `openai` SDK |
 | Agenten & Tools | Model Context Protocol Client v2, Docker-isolierte Sandboxes |
-| Native Clients | SwiftUI (macOS OpenMake Code, iOS in Arbeit), Node-CLI — gemeinsam `packages/local-bridge-core` |
+| Native Clients | OpenMake Code für macOS verbindet SwiftUI über UniFFI mit dem Rust-Crate `omk-ffi` in `apps/openmake-code`. Die Node-CLI und der Electron-Client OpenMake Companion für Windows verwenden `packages/local-bridge-core`. Der SwiftUI-Client für iOS ist in Entwicklung. |
 
 ### Designprinzipien
 
@@ -292,21 +297,43 @@ Das Installationsskript schreibt eine funktionsfähige `.env`. Das Wichtigste:
 | `DATABASE_URL` · `REDIS_URL` | Datenspeicher |
 | `JWT_SECRET` · `API_KEY_PEPPER` · `TOKEN_ENCRYPTION_KEY` | Secrets (werden beim ersten Start erzeugt, falls sie fehlen) |
 
-`.env.example` ist die vollständige Referenz, und viele Betriebseinstellungen lassen sich zur Laufzeit unter **Admin → Systemeinstellungen** ändern. Datenbankmigrationen werden beim Start automatisch angewendet. Für eine öffentliche Adresse übergeben Sie dem Installationsskript `--public-url https://chat.example.com`; eine Caddy-Konfiguration liegt unter `scripts/caddy/`.
+`.env.example` ist die vollständige Referenz, und viele Betriebseinstellungen lassen sich zur Laufzeit unter **Admin → Systemeinstellungen** ändern. Datenbankmigrationen werden beim Start automatisch angewendet. Für eine öffentliche Adresse übergeben Sie `--minimal --public-url https://chat.example.com` an das Installationsprogramm oder führen `omk env install online --public-url https://chat.example.com` aus. Bei der vollständigen Installation geben Sie `--host chat.example.com` an und richten HTTPS für den öffentlichen Host ein. Die Caddy-Konfiguration liegt unter `scripts/caddy/`.
 
 ---
 
 ## Entwicklung
 
+Verwenden Sie Node.js 26.
+
 ```bash
 git clone https://github.com/openmake/openmake_llm.git
 cd openmake_llm
 npm install
+npm run build:packages
+[ -f .env ] || cp .env.example .env
 
+# Starten Sie PostgreSQL und Redis vor der Anwendung.
+```
+
+Tragen Sie in `.env` die URLs der laufenden PostgreSQL- und Redis-Instanzen in `DATABASE_URL` und `REDIS_URL` ein. Setzen Sie auch die Variablen für den Modell-Endpunkt aus dem Abschnitt zur Bereitstellung. Ersetzen Sie in einer neu kopierten `.env` die Beispielwerte für `JWT_SECRET`, `API_KEY_PEPPER` und `TOKEN_ENCRYPTION_KEY` durch unterschiedliche Geheimnisse. Erzeugen Sie jeden Wert mit einem eigenen Aufruf von `openssl rand -hex 32`.
+
+```bash
 npm run dev                 # API + Web
-npm test                    # gemeinsame Pakete bauen, dann Jest-Unit-Tests
-npm run test:e2e            # Playwright (chromium + webkit)
+npm test                    # Pakete bauen, dann Infrastruktur-, Local-Bridge-Core- und API-Jest-Tests ausführen
 npm run lint                # ESLint
+```
+
+Playwright benötigt eine laufende Test-API mit einer eigenen Datenbank. Kopieren Sie die Beispielkonfiguration mit dem untenstehenden Befehl. Setzen Sie `E2E_BASE_URL` auf die URL der Test-API und `TEST_DATABASE_URL` auf die PostgreSQL-Datenbank für die Test-Fixtures. Der Datenbankname muss auf `_test` enden. Den Start der isolierten Test-API beschreibt [Anhang B des Betriebshandbuchs der Add-on-Plattform](docs/architecture/addon-platform-runbook.md#부록-b-로컬-e2e-대상-api-띄우기).
+
+```bash
+[ -f tests/e2e/.env.e2e ] || cp tests/e2e/.env.e2e.example tests/e2e/.env.e2e
+```
+
+Sobald die Test-API läuft und die Konfiguration vollständig ist, installieren Sie die Browser und führen Sie die Tests aus.
+
+```bash
+npx playwright install chromium webkit
+npm run test:e2e
 ```
 
 ```
@@ -315,11 +342,14 @@ apps/
 ├── web/             Next.js-Web-App
 ├── cli/             OpenMake Code — Local-Bridge-CLI
 ├── desktop-native/  OpenMake Code — SwiftUI-Menüleisten-App (macOS)
+├── desktop-windows/ OpenMake Companion — Electron (Windows)
+├── openmake-code/   Rust-Workspace mit dem UniFFI-Crate omk-ffi für macOS
 ├── ios/             SwiftUI-iOS-Client (in Arbeit)
 └── discord-bot/     Discord-Gateway-Bot
-packages/            gemeinsame Typen, API-Verträge, Konfiguration, API-Client, Local-Bridge-Kern
+packages/            gemeinsame Typen, API-Verträge, Konfiguration, API-Client, Local-Bridge-Kern, Add-on-Verträge (plugin-contracts)
 db/                  Basisschema und Migrationen
 infra/               Docker-Images und Compose-Dateien für Sandboxes und Datenspeicher
+scripts/             Skripte für Einrichtung, CI, Releases und Wartung
 ```
 
 ---
@@ -329,7 +359,7 @@ infra/               Docker-Images und Compose-Dateien für Sandboxes und Datens
 | Aktuell — verfügbar | Als Nächstes | Später |
 |---|---|---|
 | Multi-Modell-Gateway mit Rollen- und Fähigkeits-Routing | Ausführungsgraph | Begrenzter Speicher |
-| Dauerhafte Aufgaben-Runtime: Checkpoints, Pausieren/Fortsetzen, Wiederherstellung nach Neustart, Dauerhaftigkeit innerhalb einer Runde | Deklarative Policy-Engine und Freigabe-Wartezustände | Organisationen, Projekte und Mandantenfähigkeit |
+| Dauerhafte Aufgaben-Runtime: Checkpoints, Pausieren/Fortsetzen, Wiederherstellung nach Neustart, Dauerhaftigkeit innerhalb einer Runde, Warten auf Freigaben | Deklarative Policy-Engine | Organisationen, Projekte und Mandantenfähigkeit |
 | Add-on-Verträge & Manifeste, Tools, MCP-Gateway, Freigaben, Docker-Sandboxes | Wiederverwendbare Workflows & Wissensräume | SSO (OIDC, SAML), Budgets, Deployment-Freigaben |
 | Deep Research, Artefakte, Local-Execution-Bridge, unabhängiger Knowledge Worker | Überprüfung mehrteiliger Aufgaben & Verifizierungs-Harness | Air-Gapped-Installation, Hochverfügbarkeit, Kubernetes |
 
@@ -361,7 +391,7 @@ Beiträge sind willkommen — Fehlerberichte, Fixes, Dokumentation sowie neue Sk
 - Konventionen: TypeScript im Strict-Modus, Validierung mit Zod, rohes parametrisiertes SQL (kein ORM) und ausgelagerte Konfiguration — keine fest codierten Modellnamen, Magic Numbers oder Inline-Prompts.
 - Vor dem Pull Request: `npm run lint` und `npm test` laufen durch; Schemaänderungen enthalten eine Migration; neue Umgebungsvariablen sind in `.env.example` dokumentiert; UI-Änderungen enthalten einen Screenshot.
 
-Die CI führt bei jedem Push und Pull Request ein einziges **CI Gate** aus (Test → Build → Größe → Lint).
+Der **CI Gate**-Job läuft bei Pushes auf `main` und `dev` sowie bei Pull Requests mit einem dieser Zielbranches. Sie prüft Verträge und Installationsprogramme, auditiert Abhängigkeiten und führt Unit- und Datenbanktests, Builds, Dateigrößenprüfungen sowie Lint-, Internationalisierungs- und Laufzeitprüfungen aus.
 
 **Community & Kontakt** — Fragen und Hilfe beim Self-Hosting: support@openmake.cc. Wenn Ihnen OpenMake hilft, hilft ein Stern anderen Entwicklern, das Projekt zu finden.
 

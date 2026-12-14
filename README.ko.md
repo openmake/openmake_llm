@@ -53,7 +53,7 @@ curl -fsSL https://raw.githubusercontent.com/openmake/openmake_llm/main/install.
 
 그다음 출력된 주소를 열어 관리자로 로그인하고 모델을 연결하세요 — 로컬 vLLM·Ollama 서버나 OpenAI 호환 엔드포인트면 됩니다.
 
-Linux 와 macOS 에서 동작합니다(Windows 는 WSL2 안에서). 수동 설치, 옵션, 업데이트, 리버스 프록시 설정은 **[셀프호스팅 가이드](https://openmake.cc/ko/docs/)** 에 있습니다.
+서버는 Linux와 macOS에서 실행되며, Windows에서는 WSL2에서 실행됩니다. 로컬 실행 클라이언트인 OpenMake Companion은 Windows에서 직접 실행됩니다. 수동 설치, 옵션, 업데이트, 리버스 프록시 설정은 **[셀프호스팅 가이드](https://openmake.cc/ko/docs/)** 에 있습니다.
 
 한 줄 명령은 OS 에 맞는 설치 스크립트로 넘어갑니다 — Linux·WSL2 는 `install_linux.sh`, macOS 는 `install_mac.sh`. 새 머신에서는 질문을 처음에 한 번에 받은 뒤, 사전 준비(macOS: Xcode 명령줄 도구·Homebrew·Colima(Docker) · Linux: 배포판 패키지·Docker Engine)와 전체 스택(`scripts/env/omk.sh` — LiteLLM 게이트웨이·SearXNG·샌드박스 이미지·내부망 HTTPS·백업·재부팅 자동 시작)을 설치합니다. 질문 없이 설치하려면 모델 백엔드도 함께 지정하세요: `--yes --dgx-host <주소> --vllm-api-key <키>` 또는 `--yes --llm-provider <이름> --llm-model <ID> --llm-api-key <키>`.
 
@@ -101,14 +101,14 @@ flowchart TB
 - **이미지 생성, 낭독, 음성 전사를 요청** — 요청마다 해당 기능에 배정된 모델로 갑니다.
 - **에이전트에게 목표 맡기기** — 계획을 세우고, 웹을 찾아보고, 파일을 고치고, Docker 샌드박스에서 코드를 실행하며, 위험한 단계 전에는 승인을 기다립니다.
 - **MCP 로 외부 서비스 연결**하거나 Claude Code 형식의 플러그인·스킬 설치하기.
-- **내 컴퓨터의 폴더에서 에이전트 작업 실행** — OpenMake Code 앱이나 OpenMake Code CLI 로.
+- **내 컴퓨터의 폴더에서 에이전트 작업 실행** — OpenMake Code(macOS), OpenMake Companion(Windows), OpenMake Code CLI로 실행합니다.
 
 | 영역 | 포함하는 것 |
 |---|---|
 | **모델** | vLLM + LiteLLM 게이트웨이, Ollama 또는 OpenAI 호환 엔드포인트, BYOK provider, ChatGPT 구독 로그인 |
 | **오케스트레이션** | Planner, 모델 역할, 기능별 모델, 병렬 기능 작업 |
 | **에이전트** | 여러 턴 작업, 서브에이전트, 승인, 예약 실행, 템플릿, 로컬 실행 |
-| **리서치·도구** | 딥 리서치, 내장 도구 23종, MCP 카탈로그, 스킬, 확장 |
+| **리서치·도구** | 딥 리서치, 내장 도구 최대 23종, MCP 카탈로그, 스킬, 확장 |
 | **결과물** | 스트리밍 답변, 아티팩트, HTML/PDF/DOCX 보고서, 파일, 생성 미디어 |
 
 작업별 사용법은 **[사용자 매뉴얼](https://openmake.cc/ko/manual/)** 에 있습니다.
@@ -127,7 +127,9 @@ flowchart TB
 OpenMake
  ├── LiteLLM 게이트웨이 (OpenAI 호환)
  │    ├── vLLM ─────────── 로컬 · 오픈 웨이트 모델
- │    └── BYOK provider ── OpenRouter · NVIDIA NIM · Ollama Cloud · Open AI Service Hub · B.AI
+ │    └── BYOK provider (`LLM_GATEWAY_PROVIDERS`에서 지정한 경우)
+ │         OpenRouter · NVIDIA NIM · Ollama Cloud
+ │         Open AI Service Hub · B.AI · Gemini API · OrcaRouter
  ├── 직접 연결 ─────────── ChatGPT 구독 로그인
  └── 기능별로 배정하는 전문 모델
       ├── 텍스트 · 코드
@@ -162,15 +164,19 @@ OpenMake
 
 - ✓ 일시정지·재개·취소가 되고, 서버 재시작 후에도 복구되는 영속 작업
 - ✓ 에이전트 단계·스킬·확장·MCP 서버를 한곳에서 처리하는 **승인** 화면
+- ✓ 승인을 기다리고 결정이 내려지면 재개할 수 있는 에이전트 작업
 - ✓ 템플릿, 예약 실행, 작업 결과 공유
-- ✓ OpenMake Code(macOS)이나 OpenMake Code CLI 를 통한 로컬 실행 — 경로 범위 제한, 명령 확인 게이트, git worktree 격리
+- ✓ OpenMake Code(macOS), OpenMake Companion(Windows), OpenMake Code CLI를 통한 로컬 실행. 경로 범위 제한, 명령 실행 전 확인, Git 워크트리 격리를 지원합니다.
+- ✓ 도구 호출 기록을 영구 저장해 턴 중간에 중단되어도 작업을 재개할 수 있습니다. 재개 시 완료된 호출의 결과를 재사용하고, 결과를 알 수 없는 호출은 재실행 전에 사용자에게 확인할 수 있습니다.
 
-**선택 활성화** — 기본값은 꺼져 있습니다. `.env` 에서 켜세요:
+**런타임 설정**
+
+에이전트 작업 큐는 운영 환경에서 기본으로 켜지고 개발·테스트 환경에서는 꺼집니다. `AGENT_TASK_QUEUE_ENABLED`를 명시적으로 설정하면 기본값을 바꿀 수 있습니다. 앱의 작업 샌드박스와 로컬 실행기는 기본으로 꺼집니다. `omk` 전체 설치는 런타임 이미지 빌드에 성공한 뒤 미설정 상태의 `TASK_SANDBOX_ENABLED`를 `true`로 설정하며, 명시한 `false` 값은 유지합니다.
 
 | 설정 | 켜지는 기능 | 준비 사항 |
 |---|---|---|
 | `TASK_SANDBOX_ENABLED=true` | 작업마다 영속 Docker 작업 공간 | `infra/mcp-runtime` 을 빌드한 뒤 `infra/task-runtime` 빌드 |
-| `LOCAL_EXECUTOR_ENABLED=true` | 사용자 컴퓨터에서 도구 실행 | `bridge` 스코프 API 키로 연결한 OpenMake 데스크톱 앱 또는 CLI |
+| `LOCAL_EXECUTOR_ENABLED=true` | 사용자 컴퓨터에서 도구 실행 | `bridge` 스코프 API 키로 연결한 OpenMake Code, OpenMake Companion 또는 CLI |
 | `AGENT_TASK_QUEUE_ENABLED=true` | 전체·사용자별 동시 실행 상한 | — |
 
 ```bash
@@ -182,7 +188,6 @@ docker build -t openmake-task-runtime:latest infra/task-runtime
 
 - ○ **실행 그래프** — 각 노드가 의존 관계·권한·재시도·완료 기준을 갖는 계획. 지금 저장되는 계획은 단계의 평면 목록입니다.
 - ○ **선언형 정책 엔진** — 지금의 승인 게이트를 넘어 서버가 강제하는 권한 수준.
-- ○ **턴 내부 내구성** — 도구 호출 단위 기록으로, 턴 중간에 끊겨도 안전하게 다시 실행.
 - ○ **범위 지정 메모리** — 출처와 만료를 가진 작업·에피소드·의미 메모리.
 
 ---
@@ -191,7 +196,7 @@ docker build -t openmake-task-runtime:latest infra/task-runtime
 
 **딥 리서치** — 질문을 하위 주제로 나눠 병렬로 검색하고, 출처를 읽고, 나눠서 요약한 뒤 출처가 달린 보고서를 씁니다. Wikipedia, Google News, DuckDuckGo 는 키 없이 동작하고, SearXNG·Google Custom Search·Naver·Kakao 는 설정하면 범위가 넓어집니다.
 
-**내장 도구** — 웹 검색·팩트체크, 페이지 추출·크롤링, 이미지 분석·OCR, 계획, 코드·보안 리뷰, 스킬 불러오기, Git 가져오기 등 23종. 대부분의 도구는 필요한 턴에만 노출해 프롬프트를 작게 유지합니다.
+**내장 도구** — 기본 16종에 표준 애드온 두 개를 모두 활성화하면 스킬 도구 2종과 MCP 도구 5종이 추가되어 총 23종입니다. 웹 검색과 팩트체크, 페이지 추출과 크롤링, 이미지 분석과 OCR, 계획, 코드와 보안 검토, 스킬 불러오기, Git 가져오기를 지원합니다. 사용할 수 있는 도구는 권한과 현재 턴에 따라 달라집니다.
 
 **MCP** — 카탈로그에서 서버를 설치하거나 직접 등록합니다. stdio 서버는 각자 Docker 컨테이너에서 권한 제거·비루트 사용자·선택적 읽기 전용 파일시스템으로 돌릴 수 있고, 원격 서버는 OAuth 로 로그인합니다.
 
@@ -209,7 +214,7 @@ docker build -t openmake-task-runtime:latest infra/task-runtime
 flowchart TB
     subgraph clients["클라이언트"]
         WEB["웹 앱 · Next.js"]
-        NATIVE["Code app (macOS) · Code CLI"]
+        NATIVE["OpenMake Code (macOS)<br/>OpenMake Companion (Windows)<br/>OpenMake Code CLI"]
         APIC["OpenAI 호환 API · Discord 봇"]
     end
     clients -->|"REST · WebSocket"| API["API 서버 · Express 5 + TypeScript"]
@@ -243,7 +248,7 @@ flowchart TB
 | 데이터 | 파라미터화 raw SQL 로 쓰는 PostgreSQL(ORM 없음), Redis |
 | LLM | vLLM, LiteLLM 게이트웨이, `openai` SDK |
 | 에이전트·도구 | Model Context Protocol 클라이언트 v2, Docker 격리 샌드박스 |
-| 네이티브 클라이언트 | SwiftUI(macOS OpenMake Code, iOS 개발 중), Node CLI — `packages/local-bridge-core` 공유 |
+| 네이티브 클라이언트 | macOS용 OpenMake Code는 SwiftUI와 `apps/openmake-code`의 Rust 크레이트 `omk-ffi`를 UniFFI로 연결합니다. Node CLI와 Electron 기반 Windows용 OpenMake Companion은 `packages/local-bridge-core`를 사용합니다. SwiftUI iOS 클라이언트는 개발 중입니다. |
 
 ### 설계 원칙
 
@@ -292,21 +297,43 @@ Application host                                   Inference host (GPU)
 | `DATABASE_URL` · `REDIS_URL` | 데이터 저장소 |
 | `JWT_SECRET` · `API_KEY_PEPPER` · `TOKEN_ENCRYPTION_KEY` | 비밀값(없으면 첫 부팅 때 생성) |
 
-전체 목록은 `.env.example` 에 있고, 운영 설정의 상당수는 **관리자 → 시스템 설정** 에서 실행 중에 바꿀 수 있습니다. DB 마이그레이션은 부팅 시 자동 적용됩니다. 공개 주소가 필요하면 설치할 때 `--public-url https://chat.example.com` 을 주세요. Caddy 설정은 `scripts/caddy/` 에 들어 있습니다.
+전체 목록은 `.env.example` 에 있고, 운영 설정의 상당수는 **관리자 → 시스템 설정** 에서 실행 중에 바꿀 수 있습니다. DB 마이그레이션은 부팅 시 자동 적용됩니다. 공개 주소를 지정하려면 설치 명령에 `--minimal --public-url https://chat.example.com`을 전달하거나 `omk env install online --public-url https://chat.example.com`을 실행하세요. 전체 설치 시에는 `--host chat.example.com`을 지정하고 해당 공개 호스트에 HTTPS를 설정하세요. Caddy 설정은 `scripts/caddy/`에 있습니다.
 
 ---
 
 ## 개발
 
+Node.js 26을 사용하세요.
+
 ```bash
 git clone https://github.com/openmake/openmake_llm.git
 cd openmake_llm
 npm install
+npm run build:packages
+[ -f .env ] || cp .env.example .env
 
+# 앱을 실행하기 전에 PostgreSQL과 Redis를 시작하세요.
+```
+
+`.env`에서 `DATABASE_URL`과 `REDIS_URL`을 실행 중인 PostgreSQL과 Redis에 맞게 설정하고, 배포 절에 나온 모델 엔드포인트 변수도 설정하세요. 새로 복사한 `.env`에서는 `JWT_SECRET`, `API_KEY_PEPPER`, `TOKEN_ENCRYPTION_KEY`의 예제 값을 서로 다른 비밀 값으로 바꾸세요. 각 값은 `openssl rand -hex 32`를 따로 실행해 생성하세요.
+
+```bash
 npm run dev                 # API + 웹
-npm test                    # 공유 패키지 빌드 후 Jest 단위 테스트
-npm run test:e2e            # Playwright (chromium + webkit)
+npm test                    # 패키지 빌드 후 인프라, 로컬 브리지 코어, API Jest 테스트 실행
 npm run lint                # ESLint
+```
+
+Playwright를 실행하려면 전용 데이터베이스에 연결된 테스트 API가 실행 중이어야 합니다. 아래 명령으로 예제 설정을 복사한 뒤 `E2E_BASE_URL`에 테스트 API 주소를, `TEST_DATABASE_URL`에 픽스처용 PostgreSQL 주소를 지정하세요. 데이터베이스 이름은 `_test`로 끝나야 합니다. 격리된 테스트 API의 시작 절차는 [애드온 플랫폼 운영 가이드의 부록 B](docs/architecture/addon-platform-runbook.md#부록-b-로컬-e2e-대상-api-띄우기)를 참고하세요.
+
+```bash
+[ -f tests/e2e/.env.e2e ] || cp tests/e2e/.env.e2e.example tests/e2e/.env.e2e
+```
+
+테스트 API를 시작하고 설정을 마쳤다면 브라우저를 설치하고 테스트를 실행하세요.
+
+```bash
+npx playwright install chromium webkit
+npm run test:e2e
 ```
 
 ```
@@ -315,11 +342,14 @@ apps/
 ├── web/             Next.js 웹 앱
 ├── cli/             OpenMake Code — 로컬 브리지 CLI
 ├── desktop-native/  OpenMake Code — SwiftUI 메뉴 막대 앱 (macOS)
+├── desktop-windows/ OpenMake Companion — Electron (Windows)
+├── openmake-code/   macOS UniFFI 크레이트 omk-ffi를 포함한 Rust 워크스페이스
 ├── ios/             SwiftUI iOS 클라이언트 (개발 중)
 └── discord-bot/     Discord 게이트웨이 봇
-packages/            공유 타입, API 계약, 설정, API 클라이언트, 로컬 브리지 코어
+packages/            공유 타입, API 계약, 설정, API 클라이언트, 로컬 브리지 코어, 애드온 계약(plugin-contracts)
 db/                  기본 스키마와 마이그레이션
 infra/               샌드박스·데이터 저장소용 Docker 이미지와 compose 파일
+scripts/             환경 설정, CI, 릴리스, 유지보수 스크립트
 ```
 
 ---
@@ -329,7 +359,7 @@ infra/               샌드박스·데이터 저장소용 Docker 이미지와 co
 | 현재 — 제공 중 | 다음 | 이후 |
 |---|---|---|
 | 역할·기능 라우팅을 갖춘 멀티모델 게이트웨이 | 실행 그래프 | 범위 지정 메모리 |
-| 영속 작업 런타임: 체크포인트, 일시정지·재개, 재시작 복구, 턴 내부 내구성 | 선언형 정책 엔진과 승인 대기 | 조직, 프로젝트, 멀티테넌시 |
+| 영속 작업 런타임: 체크포인트, 일시정지·재개, 재시작 복구, 턴 내부 내구성, 승인 대기 | 선언형 정책 엔진 | 조직, 프로젝트, 멀티테넌시 |
 | Add-on 계약·매니페스트, 도구, MCP 게이트웨이, 승인, Docker 샌드박스 | 재사용 워크플로와 지식 공간 | SSO(OIDC, SAML), 예산, 배포 승인 |
 | 딥 리서치, 아티팩트, 로컬 실행 브리지, 독립 Knowledge Worker | 다단계 작업 검토 및 검증 하네스 | 폐쇄망 설치, HA, Kubernetes |
 
@@ -361,7 +391,7 @@ OpenMake 는 공개적으로 만들어집니다. 구현 노트, 실패, 트레�
 - 규칙: TypeScript strict 모드, Zod 검증, 파라미터화 raw SQL(ORM 금지), 설정 외부화 — 모델 이름·매직 넘버·인라인 프롬프트를 하드코딩하지 않습니다.
 - PR 전에: `npm run lint` 와 `npm test` 통과, 스키마 변경에는 마이그레이션 포함, 새 환경변수는 `.env.example` 에 기록, UI 변경에는 스크린샷 첨부.
 
-CI 는 모든 푸시와 PR 에서 **CI Gate**(테스트 → 빌드 → 크기 → 린트) 하나를 돌립니다.
+**CI Gate**는 `main`과 `dev`에 대한 푸시와 두 브랜치를 대상으로 하는 PR에서 실행됩니다. 계약과 설치 스크립트 검증, 의존성 감사, 단위·데이터베이스 테스트, 빌드, 파일 크기 검사, 린트, 다국어 검사, 런타임 평가를 수행합니다.
 
 **커뮤니티·연락처** — 질문과 셀프호스팅 도움: support@openmake.cc. OpenMake 가 도움이 됐다면, 스타는 다른 개발자가 이 프로젝트를 찾는 데 도움이 됩니다.
 
