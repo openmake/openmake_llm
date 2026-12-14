@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.182.2](https://github.com/openmake/openmake_llm/compare/v1.182.1...v1.182.2) (2026-12-14)
+
+
+### 🐛 버그 수정
+
+* **deps:** bump pgvector/pgvector from 0.8.7-pg16-trixie to 1.0.0-pg16-trixie in /infra ([608c051](https://github.com/openmake/openmake_llm/commit/608c051d731a2d175af995d0e53bb7357384ee5b))
+* **deps:** bump pgvector/pgvector in /infra ([ca3ceb2](https://github.com/openmake/openmake_llm/commit/ca3ceb23cd6d0e046227959a1da26644c5112343))
+
 ## [1.182.1](https://github.com/openmake/openmake_llm/compare/v1.182.0...v1.182.1) (2026-12-14)
 
 
