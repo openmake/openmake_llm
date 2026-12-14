@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.182.4](https://github.com/openmake/openmake_llm/compare/v1.182.3...v1.182.4) (2026-12-14)
+
+
+### 🐛 버그 수정
+
+* **deps:** litellm 1.112.2 → 1.113.4 ([3271cc4](https://github.com/openmake/openmake_llm/commit/3271cc4323be570ec4fa3d51fe5bbfb491477a16))
+
 ## [1.182.3](https://github.com/openmake/openmake_llm/compare/v1.182.2...v1.182.3) (2026-12-14)
 
 
