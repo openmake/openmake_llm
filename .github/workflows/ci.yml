@@ -47,9 +47,10 @@ jobs:
 
     # DB 통합 테스트(*.db.test.ts)용 일회용 PostgreSQL(pgvector — knowledge add-on 마이그레이션이 vector 확장을 만든다).
     # Gate 1.5 만 TEST_DATABASE_URL 로 쓴다. 포트 5433 — model-assignments DB 테스트는 :5432 URL 이면 스스로 skip 한다.
+    # 이미지는 infra/docker-compose.yml 의 기본 DB 이미지와 같은 판이어야 한다(scripts/ci/db-image-pin.test.mjs).
     services:
       postgres:
-        image: pgvector/pgvector:0.8.7-pg16-trixie
+        image: pgvector/pgvector:1.0.0-pg16-trixie
         env:
           POSTGRES_USER: openmake
           POSTGRES_PASSWORD: openmake_test
