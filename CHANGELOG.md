@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.182.3](https://github.com/openmake/openmake_llm/compare/v1.182.2...v1.182.3) (2026-12-14)
+
+
+### 🐛 버그 수정
+
+* **deps:** bump helmet from 8.3.0 to 9.0.0 ([6aa215c](https://github.com/openmake/openmake_llm/commit/6aa215cdb5bc7542d7a6aee57765bde1d810f20a))
+* **deps:** bump helmet from 8.3.0 to 9.0.0 ([78460e0](https://github.com/openmake/openmake_llm/commit/78460e08cf77a8ea1efa4ec52f7445410d84ff1c))
+* **deps:** bump the minor-and-patch group with 18 updates ([2a7ac7a](https://github.com/openmake/openmake_llm/commit/2a7ac7a98110a2120df72f85d53bd7890a2e0383))
+* **deps:** bump the minor-and-patch group with 18 updates ([f35130b](https://github.com/openmake/openmake_llm/commit/f35130bcb7b2ce9b58f0317d82ed6363b61e4a2d))
+* **deps:** node 26.14.0 → 26.15.0 ([36b8e6e](https://github.com/openmake/openmake_llm/commit/36b8e6e201470f6572530f613ae3af6396cc4a0c))
+* **deps:** 디자인 시스템 0.7.22 올림에 맞춰 모델용 컴포넌트 참조를 다시 생성 ([3f5450e](https://github.com/openmake/openmake_llm/commit/3f5450e0ea2d68d8e3ea44060dda816a997f517a))
+
 ## [1.182.2](https://github.com/openmake/openmake_llm/compare/v1.182.1...v1.182.2) (2026-12-14)
 
 
