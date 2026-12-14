@@ -330,7 +330,7 @@ npm test                    # build packages, then run infrastructure, local bri
 npm run lint                # ESLint
 ```
 
-Playwright requires a running test API backed by a dedicated database. Copy the example below, set `E2E_BASE_URL` to the test API, and set `TEST_DATABASE_URL` to the dedicated PostgreSQL database for the fixtures. The database name must end in `_test`. See Appendix B of the [add-on platform runbook](docs/architecture/addon-platform-runbook.md#부록-b-로컬-e2e-대상-api-띄우기) to start the isolated API.
+Playwright requires a running test API backed by a dedicated database. Copy the example below, set `E2E_BASE_URL` to the test API, and set `TEST_DATABASE_URL` to the dedicated PostgreSQL database for the fixtures. The database name must end in `_test`. See Appendix B of the [add-on platform runbook](docs/architecture/addon-platform-runbook.md#부록-b-로컬-e2e-대상-api-띄우기) (Korean) to start the isolated API.
 
 ```bash
 [ -f tests/e2e/.env.e2e ] || cp tests/e2e/.env.e2e.example tests/e2e/.env.e2e
