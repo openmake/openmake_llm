@@ -7,6 +7,13 @@
 
 * **deps:** litellm 1.112.2 → 1.113.4 ([3271cc4](https://github.com/openmake/openmake_llm/commit/3271cc4323be570ec4fa3d51fe5bbfb491477a16))
 
+### 📝 이 판 다음(1.182.5)에 실리는 변경
+
+자동 노트에서 빠지는 커밋이다(release-please 설정에서 `docs` 는 숨김 범주라 릴리스 PR 을 열지 않고 노트에도 싣지 않는다). 코드 변경은 없고 README 문서만 1.182.5 에 들어 있다.
+
+* **readme:** 다섯 언어 README(en·ko·ja·zh-CN·de)의 설치·실행·시험 안내를 맞춘다 ([a04c586](https://github.com/openmake/openmake_llm/commit/a04c586362e2df55faf5ff55736593e8ce991b74)) — dev 직접 커밋, [#2580](https://github.com/openmake/openmake_llm/pull/2580) 으로 main 승격
+* **readme:** 부록 B 링크에 한국어 문서 표시 추가 ([c09467a](https://github.com/openmake/openmake_llm/commit/c09467aa2562c9f12d2d867d49552313d04acf11)) — [#2581](https://github.com/openmake/openmake_llm/pull/2581)
+
 ## [1.182.3](https://github.com/openmake/openmake_llm/compare/v1.182.2...v1.182.3) (2026-12-14)
 
 
