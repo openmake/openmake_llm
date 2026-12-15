@@ -17,7 +17,12 @@ import { CSP_REPORT } from '@openmake/config';
 import { proxy, config } from '../../apps/web/proxy';
 import { ARTIFACT_FRAME_SHELL } from '../../apps/web/lib/artifact-frame-shell';
 import { CSP_HEADER, reportingEndpointsHeader } from '../../apps/web/lib/csp-policy';
-import { artifactFrameAppOrigins, artifactFrameTrustedCdns, buildArtifactFrameCsp } from '../../apps/web/lib/artifact-frame-csp';
+import {
+  ARTIFACT_FRAME_PERMISSIONS_POLICY,
+  artifactFrameAppOrigins,
+  artifactFrameTrustedCdns,
+  buildArtifactFrameCsp,
+} from '../../apps/web/lib/artifact-frame-csp';
 
 const WEB = join(process.cwd(), 'apps/web');
 const matchers = getMiddlewareMatchers(config.matcher, {});
@@ -130,6 +135,13 @@ test('셸 응답: 셸 자기 CSP(강제)만 — 요청 Host 의 런타임·생�
   const oddPolicy = odd.headers.get(CSP_HEADER.ENFORCE) ?? '';
   assert.equal(oddPolicy, buildArtifactFrameCsp({ trustedCdns: artifactFrameTrustedCdns(), appOrigins: [] }));
   assert.ok(!oddPolicy.includes('evil.example'));
+});
+
+test('Permissions-Policy: 셸은 마이크·카메라·위치를 막고, 앱 화면은 헤더를 붙이지 않는다(받아쓰기 마이크는 기본값 self)', () => {
+  const shell = call(`https://chat.example.test${ARTIFACT_FRAME_SHELL.PATH}`).headers.get('permissions-policy') ?? '';
+  assert.equal(shell, ARTIFACT_FRAME_PERMISSIONS_POLICY);
+  assert.match(shell, /(^|, )microphone=\(\)/);
+  assert.equal(call('https://chat.example.test/').headers.get('permissions-policy'), null);
 });
 
 test('matcher: 앱 정책 항목은 아티팩트 셸(JSON 상수)·generated·api·_next·서비스 워커·artifact-runtime 을 뺀다', () => {

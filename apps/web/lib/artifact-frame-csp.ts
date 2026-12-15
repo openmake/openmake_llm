@@ -22,6 +22,13 @@ import { CSP_DIRECTIVE, CSP_HOST_PATTERN, CSP_SOURCE } from "./csp-policy";
 /** sandbox 지시어 값 — allow-same-origin 은 **절대** 넣지 않는다(셸·아티팩트는 opaque origin). */
 export const ARTIFACT_FRAME_SANDBOX = "allow-scripts allow-popups allow-modals";
 
+/**
+ * 셸 응답의 Permissions-Policy — 아티팩트는 마이크·카메라·위치를 쓰지 못한다. 앱 화면은 입력창 받아쓰기로 마이크를 쓰지만
+ * (앱 문서에는 이 헤더가 없어 기본값 self) 셸은 그 권한을 물려받지 않게 명시한다. iframe 에도 allow 속성을 주지 않는다.
+ * 값은 아티팩트 뷰어(infra/artifact-viewer/nginx.conf)와 같다.
+ */
+export const ARTIFACT_FRAME_PERMISSIONS_POLICY = "camera=(), microphone=(), geolocation=()";
+
 /** 셸이 앱 출처에서 읽어도 되는 경로(끝 `/` — 그 아래 전부). 그 밖의 앱 경로(API·화면·다른 정적 파일)는 막는다. */
 export const ARTIFACT_FRAME_APP_PATHS = {
   /** 디자인 시스템 런타임(JS·CSS) — script-src·style-src. */

@@ -244,6 +244,12 @@
       "noMatch": "검색 결과 없음",
       "notInList": "(목록에 없음)"
     },
+    "dictation": {
+      "title": "받아쓰기(음성 입력)",
+      "description": "입력창의 마이크 단추는 브라우저의 음성 인식을 써요. 말한 소리는 브라우저 회사의 서버(예: Chrome 은 Google, Edge 는 Microsoft, Safari 는 Apple)에서 글자로 바뀌고, 이 서비스의 서버로는 소리가 가지 않아요. 처음 켤 때 한 번 더 알려 드려요.",
+      "supported": "이 브라우저에서 쓸 수 있어요",
+      "unsupported": "이 브라우저는 지원하지 않아요"
+    },
     "dataExport": {
       "title": "내 데이터 내보내기",
       "description": "계정의 모든 데이터를 JSON 파일로 다운로드해요 (GDPR).",
@@ -358,6 +364,25 @@
     "responseStyle": "응답 스타일",
     "stop": "중단",
     "send": "전송",
+    "dictation": {
+      "label": "받아쓰기",
+      "stopHint": "받아쓰기 멈추기",
+      "listening": "듣는 중이에요. 말한 내용이 입력창에 들어가요.",
+      "stopped": "받아쓰기를 멈췄어요.",
+      "notice": {
+        "title": "받아쓰기 안내",
+        "message": "받아쓰기는 브라우저의 음성 인식을 써요. 말한 소리는 브라우저 회사의 서버(예: Chrome 은 Google, Edge 는 Microsoft, Safari 는 Apple)로 보내져 글자로 바뀌어요.\n이 서비스의 서버로는 소리가 가지 않아요. 바뀐 글자는 입력창에만 들어가고, 보내기 전까지 고칠 수 있어요.",
+        "confirm": "받아쓰기 시작"
+      },
+      "errors": {
+        "denied": { "message": "마이크를 쓸 수 없어요", "detail": "주소창의 사이트 설정에서 마이크를 허용한 뒤 다시 눌러 주세요." },
+        "noMic": { "message": "마이크를 찾지 못했어요", "detail": "마이크가 연결돼 있는지 확인해 주세요." },
+        "network": { "message": "음성 인식 서버에 닿지 못했어요", "detail": "인터넷 연결을 확인하고 다시 눌러 주세요." },
+        "noSpeech": { "message": "말소리가 들리지 않아 받아쓰기를 멈췄어요", "detail": "다시 누른 뒤 말해 주세요." },
+        "language": { "message": "이 브라우저는 지금 화면 언어의 받아쓰기를 지원하지 않아요", "detail": "다른 브라우저를 쓰거나 화면 언어를 바꿔 주세요." },
+        "failed": { "message": "받아쓰기를 시작하지 못했어요", "detail": "잠시 뒤 다시 눌러 주세요." }
+      }
+    },
     "disclaimer": "OpenMake 는 실수할 수 있어요. 중요한 내용은 출처를 확인해 주세요.",
     "suppressedTag": "(미적용)",
     "externalModeNotice": "토론·딥 리서치가 선택한 외부 모델로 실행돼요.",

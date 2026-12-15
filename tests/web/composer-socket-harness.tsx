@@ -4,12 +4,15 @@
  * 쓰는 시험 파일은 맨 위에서 './dom-before-react' 를 먼저 가져온다(react-dom 이 input 이벤트를 onChange 로 듣게).
  */
 import assert from 'node:assert/strict';
+import type { JSDOM } from 'jsdom';
 import React, { act } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
 import { PathnameContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime';
 import { Composer } from '../../apps/web/components/chat/composer';
 import { MessageList } from '../../apps/web/components/chat/message-list';
+import { ConfirmHost } from '../../apps/web/components/confirm-host';
+import { ToastHost } from '../../apps/web/components/toast-host';
 import { CLIENT_TIMING } from '../../apps/web/lib/config';
 import { useAppStore } from '../../apps/web/lib/store';
 import ko from '../../apps/web/messages/ko.json';
@@ -74,8 +77,13 @@ export interface Harness {
 /**
  * 실제 컴포저를 가짜 소켓과 함께 그린다 — routes 로 그 시험에 필요한 REST 응답을 더한다.
  * withMessages 면 메시지 목록(MessageList)도 컴포저 위에 함께 그린다(카드의 버튼 → 컴포저가 처리하는 흐름).
+ * withHosts 면 토스트·확인 대화상자 호스트도 그린다. beforeRender 는 처음 그리기 전에 창(브라우저 API 흉내)을 고친다.
  */
-export async function withComposer(fn: (h: Harness) => Promise<void>, routes: Routes = {}, { withMessages = false }: { withMessages?: boolean } = {}) {
+export async function withComposer(
+  fn: (h: Harness) => Promise<void>,
+  routes: Routes = {},
+  { withMessages = false, withHosts = false, beforeRender }: { withMessages?: boolean; withHosts?: boolean; beforeRender?: (w: JSDOM['window']) => void } = {},
+) {
   const originalWebSocket = globalThis.WebSocket;
   const originalFileReader = (globalThis as { FileReader?: unknown }).FileReader;
   const originalLocation = Object.getOwnPropertyDescriptor(globalThis, 'location');
@@ -96,6 +104,7 @@ export async function withComposer(fn: (h: Harness) => Promise<void>, routes: Ro
         <QueryClientProvider client={client}>
           {withMessages ? <MessageList /> : null}
           {withComposer ? <Composer /> : null}
+          {withHosts ? <><ToastHost /><ConfirmHost /></> : null}
         </QueryClientProvider>
       </PathnameContext.Provider>
     </AppRouterContext.Provider>
@@ -104,6 +113,7 @@ export async function withComposer(fn: (h: Harness) => Promise<void>, routes: Ro
     const view = await mount(
       tree(true),
       { 'GET /api/models': () => ok({ models: [] }), 'GET /api/addons': () => ok({ addons: [] }), ...routes },
+      { beforeRender },
     );
     // 컴포저가 첨부를 FileReader 로 읽는다 — JSDOM 의 것(JSDOM 의 File 만 읽는다)
     Object.assign(globalThis, { FileReader: view.window.FileReader });

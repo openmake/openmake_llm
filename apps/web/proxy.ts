@@ -1,7 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { buildCspPolicy, createCspNonce, cspWsSources, CSP_HEADER, reportingEndpointsHeader } from "@/lib/csp-policy";
 import { ARTIFACT_FRAME_SHELL } from "@/lib/artifact-frame-shell";
-import { artifactFrameAppOrigins, artifactFrameTrustedCdns, buildArtifactFrameCsp } from "@/lib/artifact-frame-csp";
+import {
+  ARTIFACT_FRAME_PERMISSIONS_POLICY,
+  artifactFrameAppOrigins,
+  artifactFrameTrustedCdns,
+  buildArtifactFrameCsp,
+} from "@/lib/artifact-frame-csp";
 
 /**
  * 앱 화면 CSP — 2단계(보고 전용). 요청마다 새 nonce 로 정책(lib/csp-policy)을 만들어
@@ -39,9 +44,13 @@ export function proxy(request: NextRequest) {
   return response;
 }
 
-/** 아티팩트 셸 — 셸 자기 CSP(강제)만 붙인다. 앱 nonce·보고 전용 정책은 주지 않는다(받으면 아티팩트 스크립트가 막힌다). */
+/**
+ * 아티팩트 셸 — 셸 자기 CSP(강제)만 붙인다. 앱 nonce·보고 전용 정책은 주지 않는다(받으면 아티팩트 스크립트가 막힌다).
+ * 마이크·카메라·위치도 막는다(Permissions-Policy) — 앱 화면의 받아쓰기 마이크가 셸로 열리지 않게.
+ */
 function artifactShellResponse(request: NextRequest) {
   const response = NextResponse.next();
+  response.headers.set("Permissions-Policy", ARTIFACT_FRAME_PERMISSIONS_POLICY);
   response.headers.set(
     CSP_HEADER.ENFORCE,
     buildArtifactFrameCsp({

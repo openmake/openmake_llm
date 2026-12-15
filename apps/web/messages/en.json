@@ -244,6 +244,12 @@
       "noMatch": "No matches",
       "notInList": "(not in list)"
     },
+    "dictation": {
+      "title": "Dictation (voice input)",
+      "description": "The microphone button in the message box uses your browser's speech recognition. Your voice is turned into text on the browser maker's servers (for example Google for Chrome, Microsoft for Edge, Apple for Safari) and never reaches this service's servers. You'll also be told this the first time you turn it on.",
+      "supported": "Available in this browser",
+      "unsupported": "Not supported in this browser"
+    },
     "dataExport": {
       "title": "Export my data",
       "description": "Download all your account data as a JSON file (GDPR).",
@@ -358,6 +364,25 @@
     "responseStyle": "Response style",
     "stop": "Stop",
     "send": "Send",
+    "dictation": {
+      "label": "Dictate",
+      "stopHint": "Stop dictation",
+      "listening": "Listening. What you say goes into the message box.",
+      "stopped": "Dictation stopped.",
+      "notice": {
+        "title": "About dictation",
+        "message": "Dictation uses your browser's speech recognition. Your voice is sent to the browser maker's servers (for example Google for Chrome, Microsoft for Edge, Apple for Safari) to be turned into text.\nYour voice never reaches this service's servers. The text only goes into the message box, and you can edit it before sending.",
+        "confirm": "Start dictation"
+      },
+      "errors": {
+        "denied": { "message": "Can't use the microphone", "detail": "Allow the microphone in the site settings next to the address bar, then try again." },
+        "noMic": { "message": "No microphone found", "detail": "Check that a microphone is connected." },
+        "network": { "message": "Couldn't reach the speech recognition service", "detail": "Check your internet connection and try again." },
+        "noSpeech": { "message": "No speech detected, so dictation stopped", "detail": "Press the button again and start speaking." },
+        "language": { "message": "This browser doesn't support dictation in the current language", "detail": "Try another browser or change the display language." },
+        "failed": { "message": "Couldn't start dictation", "detail": "Try again in a moment." }
+      }
+    },
     "disclaimer": "OpenMake can make mistakes. Check the sources for important information.",
     "suppressedTag": "(not applied)",
     "externalModeNotice": "Discussion and Deep Research will run on the selected external model.",
