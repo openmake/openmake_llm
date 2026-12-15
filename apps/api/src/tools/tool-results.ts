@@ -11,6 +11,11 @@ export function returnsInstructions(name: string): boolean {
     return getBuiltInTools().find((d) => d.tool.name === name)?.returnsInstructions === true;
 }
 
+/** 부를 때마다 다른 페이지를 읽는 도구인가 — 내장 도구의 선언만 본다 */
+export function readsPages(name: string): boolean {
+    return getBuiltInTools().find((d) => d.tool.name === name)?.readsPages === true;
+}
+
 /** 결과를 모델에게 전하는 글자 상한 */
 export function toolResultMaxChars(name: string): number {
     return returnsInstructions(name) ? INSTRUCTION_MAX_CHARS : MAX_TOOL_RESULT_CHARS;

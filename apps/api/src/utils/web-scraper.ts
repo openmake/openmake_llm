@@ -27,6 +27,7 @@ import { resolveStructuredSource, resolveBlockedSource, tryRssFallback } from '.
 import { impersonateFetch } from './impersonate-fetch';
 import { renderPageHtml } from './web-scraper-playwright';
 import { finalPageUrl } from './fetched-page-url';
+import { readResponseText } from './response-text';
 
 /** Cloudflare 등 봇 챌린지 안내 페이지 여부 — 제목 패턴 부분일치 (config 관리). */
 export function isBotChallengeResult(result: Pick<ScrapeResult, 'title'>): boolean {
@@ -332,7 +333,8 @@ async function scrapeWithFetch(
             throw new Error(`HTTP ${response.status}`);
         }
 
-        const html = await response.text();
+        // 페이지가 선언한 문자셋으로 푼다 — text() 는 늘 UTF-8 이라 EUC-KR 페이지가 깨졌다
+        const html = await readResponseText(response);
         const result = parseHtmlToMarkdown(html, url, onlyMainContent);
         const finalUrl = finalPageUrl(url, response.url);
         return finalUrl === url ? result : { ...result, finalUrl };
@@ -358,7 +360,8 @@ async function scrapeWithPlaywright(
 // HTML → Markdown 변환 (공통)
 // ============================================
 
-function parseHtmlToMarkdown(html: string, url: string, onlyMainContent: boolean): ScrapeResult {
+/** HTML → Markdown — 본문(Readability) 추출 후 turndown 변환. web_scrape 와 extract_webpage(page-reader)가 같은 변환을 쓴다 */
+export function parseHtmlToMarkdown(html: string, url: string, onlyMainContent: boolean): ScrapeResult {
     const dom = new JSDOM(html, { url });
     const document = dom.window.document;
 

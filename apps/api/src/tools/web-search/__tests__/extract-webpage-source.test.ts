@@ -10,6 +10,8 @@ jest.mock('../../../security/ssrf-guard', () => ({
     ...jest.requireActual('../../../security/ssrf-guard'),
     safeFetch: mockSafeFetch,
 }));
+// HTML→본문 변환 대역(jest 는 실물 jsdom·readability·turndown 을 못 읽는다 — html-standin 머리말)
+jest.mock('jsdom', () => require('./html-standin').htmlStandin);
 jest.mock('../search-orchestrator', () => ({
     performWebSearch: jest.fn(async () => [
         { title: 'A', url: 'https://a.example', snippet: 'a' },
@@ -18,7 +20,6 @@ jest.mock('../search-orchestrator', () => ({
 }));
 
 import { webSearchTools } from '../tools';
-import { TRUNCATION } from '../../../config/runtime-limits';
 import { WEB_SEARCH_TOOL_LIMITS } from '../../../config/addon-tool-limits';
 
 const extract = webSearchTools.find((t) => t.tool.name === 'extract_webpage')!;
@@ -60,15 +61,14 @@ describe('extract_webpage 출처 번호', () => {
         expect(r.sources?.[0].snippet).toHaveLength(WEB_SEARCH_TOOL_LIMITS.SNIPPET_CHARS + '...'.length);
     });
 
-    it('기준이 없는 문맥(채팅 턴 밖 — 에이전트 작업 등)은 텍스트·반환값이 종전과 같고 문맥을 바꾸지 않는다', async () => {
+    it('기준이 없는 문맥(채팅 턴 밖 — 에이전트 작업 등)은 번호 머리말·출처 없이 본문만 돌려주고 문맥을 바꾸지 않는다', async () => {
         const html = '<html><head><title>Bun 1.3</title></head><body><p>본문</p></body></html>';
-        const legacy = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().substring(0, TRUNCATION.WEB_CONTENT_MAX);
         const context: { userId: string; role: 'user'; sourceNumberBase?: number } = { userId: '3', role: 'user' };
         page(html);
-        expect(await extract.handler({ url: PAGE_URL }, context)).toEqual({ content: [{ type: 'text', text: legacy }] });
+        expect(await extract.handler({ url: PAGE_URL }, context)).toEqual({ content: [{ type: 'text', text: '본문' }] });
         expect(context.sourceNumberBase).toBeUndefined();
         page(html);
-        expect(await extract.handler({ url: PAGE_URL })).toEqual({ content: [{ type: 'text', text: legacy }] });
+        expect(await extract.handler({ url: PAGE_URL })).toEqual({ content: [{ type: 'text', text: '본문' }] });
     });
 
     it('실패하면 번호를 주지 않고 기준도 밀지 않는다', async () => {
@@ -81,13 +81,25 @@ describe('extract_webpage 출처 번호', () => {
         expect(context.sourceNumberBase).toBe(10);
     });
 
-    it('HTTP 오류 응답(403 등)은 본문은 종전대로 돌려주되 출처로 등록하지 않는다', async () => {
+    it('HTTP 오류 응답(403 등)은 상태 코드를 밝히고 본문을 돌려주되 출처로 등록하지 않는다', async () => {
         mockSafeFetch.mockResolvedValueOnce({ ok: false, status: 403, text: async () => 'Forbidden' });
         const context = { userId: '3', role: 'user' as const, sourceNumberBase: 18 };
         const r = await extract.handler({ url: PAGE_URL }, context);
         expect(r.sources).toBeUndefined();
-        expect(textOf(r)).toBe('Forbidden');
+        expect(textOf(r)).toBe('HTTP 403 — 페이지를 정상적으로 읽지 못했습니다.\n\nForbidden');
         expect(context.sourceNumberBase).toBe(18);
+    });
+
+    it('같은 턴에 같은 페이지를 다시 읽으면(이어 읽기 포함) 처음 번호를 다시 쓰고 출처를 늘리지 않는다', async () => {
+        const context = { userId: '3', role: 'user' as const, sourceNumberBase: 10 };
+        page('<html><head><title>Bun 1.3</title></head><body><p>본문</p></body></html>');
+        const first = await extract.handler({ url: PAGE_URL }, context);
+        page('<html><head><title>Bun 1.3</title></head><body><p>본문</p></body></html>');
+        const again = await extract.handler({ url: PAGE_URL }, context);
+        expect(first.sources?.map((s) => s.n)).toEqual([11]);
+        expect(again.sources).toEqual([]);
+        expect(textOf(again).startsWith(`[11] Bun 1.3\n   ${PAGE_URL}\n\n`)).toBe(true);
+        expect(context.sourceNumberBase).toBe(11);
     });
 
     it('web_search → extract_webpage → web_search 가 겹치지 않는 번호를 받는다', async () => {

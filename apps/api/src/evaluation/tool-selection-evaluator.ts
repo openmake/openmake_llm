@@ -25,6 +25,11 @@ const caseSchema = z.object({
     expectedTool: z.string().min(1).optional(),
     expectedToolsAny: z.array(z.string().min(1)).min(1).optional(),
     forbiddenTools: z.array(z.string().min(1)).optional(),
+    /**
+     * 노출은 되지만 이 질문에 부르면 안 되는 도구 — real 에서만 판정한다(mock 은 노출만 본다). 기본 제공 도구(web_search —
+     * 2026-12-15 부터 상시)는 노출 금지로 적을 수 없으니 "인사·일반 지식 질문에 검색하지 않는다" 를 이 칸으로 적는다.
+     */
+    forbiddenCalls: z.array(z.string().min(1)).optional(),
     expectedArgs: z.record(z.string(), argMatcher).optional(),
     language: z.string().optional(),
     tags: z.array(z.string()).optional(),
@@ -52,9 +57,11 @@ export function loadToolSelectionDataset(filePath: string = DEFAULT_TOOL_SELECTI
     for (const c of parsed.data.cases) {
         if (ids.has(c.id)) errors.push(`${c.id}: id 중복`);
         ids.add(c.id);
-        if (!c.expectedTool && !c.expectedToolsAny?.length && !c.forbiddenTools?.length) {
-            errors.push(`${c.id}: expectedTool, expectedToolsAny, forbiddenTools 중 하나 필요`);
+        if (!c.expectedTool && !c.expectedToolsAny?.length && !c.forbiddenTools?.length && !c.forbiddenCalls?.length) {
+            errors.push(`${c.id}: expectedTool, expectedToolsAny, forbiddenTools, forbiddenCalls 중 하나 필요`);
         }
+        const both = (c.forbiddenCalls ?? []).filter((t) => (c.forbiddenTools ?? []).includes(t));
+        if (both.length) errors.push(`${c.id}: ${both.join(', ')} 은 forbiddenTools 와 forbiddenCalls 중 하나에만`);
         if (c.expectedArgs && !c.expectedTool) errors.push(`${c.id}: expectedArgs 는 expectedTool 과 함께`);
     }
     if (errors.length) throw new Error(`도구 선택 골든셋 의미 검증 실패:\n${errors.map((e) => `  - ${e}`).join('\n')}`);
@@ -109,7 +116,7 @@ export function judgeExposure(c: ToolSelectionCase, exposed: string[]): string |
     return null;
 }
 
-/** PURE: real — 첫 턴 호출 판정. 기대 도구가 첫 배치에 있어야 하고, 금지 도구는 호출되면 안 된다. */
+/** PURE: real — 첫 턴 호출 판정. 기대 도구가 첫 배치에 있어야 하고, 금지 도구(노출 금지·호출 금지)는 호출되면 안 된다. */
 export function judgeObservedCalls(c: ToolSelectionCase, calls: ObservedToolCall[]): string | null {
     const names = calls.map((x) => x.name);
     if (c.expectedTool) {
@@ -123,7 +130,8 @@ export function judgeObservedCalls(c: ToolSelectionCase, calls: ObservedToolCall
     if (c.expectedToolsAny?.length && !names.some((n) => c.expectedToolsAny!.includes(n))) {
         return `기대 도구 후보 미호출: ${c.expectedToolsAny.join('|')} (실제 ${names.join(',') || '없음'})`;
     }
-    const bad = names.filter((n) => (c.forbiddenTools ?? []).includes(n));
+    const forbidden = [...(c.forbiddenTools ?? []), ...(c.forbiddenCalls ?? [])];
+    const bad = names.filter((n) => forbidden.includes(n));
     if (bad.length) return `금지 도구 호출: ${bad.join(', ')}`;
     return null;
 }

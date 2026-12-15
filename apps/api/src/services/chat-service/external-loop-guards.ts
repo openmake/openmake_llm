@@ -10,7 +10,7 @@
 import { createLogger } from '../../utils/logger';
 import { LOOP_DETECTION, AGENT_LOOP_LIMITS } from '../../config/runtime-limits';
 import type { ChatMessage } from '../../llm';
-import { returnsInstructions } from '../../tools/tool-results';
+import { readsPages, returnsInstructions } from '../../tools/tool-results';
 
 const logger = createLogger('ChatExternalProvider');
 
@@ -36,6 +36,17 @@ export function applyWallClockGuard(p: {
 }
 
 /**
+ * 도구별 반복 한도 — 페이지를 읽는 도구(`readsPages`)는 여러 페이지를 읽는 것이 조사의 진행이라 더 넉넉한 한도를 쓴다
+ * (2026-12-15 운영: 검색어 갈아 끼우기용 한도(3회)가 서로 다른 페이지 3번째 읽기에서 마무리를 유도해 비교 질문이 얕게 끝났다).
+ * 같은 페이지를 같은 인자로 다시 읽는 반복은 doom-loop 가드가, 전체 길이는 턴 수·시간 예산이 막는다.
+ */
+function repeatLimits(name: string): { warnAt: number; breakAt: number } {
+    return readsPages(name)
+        ? { warnAt: LOOP_DETECTION.PAGE_READ_WARN_AT, breakAt: LOOP_DETECTION.PAGE_READ_BREAK_AT }
+        : { warnAt: LOOP_DETECTION.SAME_TOOL_WARN_AT, breakAt: LOOP_DETECTION.SAME_TOOL_BREAK_AT };
+}
+
+/**
  * 같은 도구 반복 사용 가드 (인자 무관) — 검색어만 바꿔가며 부르는 패턴은
  * doom-loop(도구+인자 해시)에 걸리지 않아 최대 턴까지 소진된다.
  * 매 턴 모델 prefill 이 누적되므로 지연의 지배 요인이다(2026-08-02 실측).
@@ -55,10 +66,10 @@ export function applyToolOveruseGuard(p: {
         p.toolUseCounts.set(tc.name, (p.toolUseCounts.get(tc.name) ?? 0) + 1);
     }
     const overusedTool = [...p.toolUseCounts.entries()]
-        .find(([, n]) => n >= LOOP_DETECTION.SAME_TOOL_BREAK_AT);
+        .find(([name, n]) => n >= repeatLimits(name).breakAt);
     if (overusedTool) {
         logger.warn(`🔁 도구 과다 사용 — ${overusedTool[0]} ${overusedTool[1]}회 `
-            + `(상한 ${LOOP_DETECTION.SAME_TOOL_BREAK_AT}) — 도구 비활성 최종 턴으로 전환`);
+            + `(상한 ${repeatLimits(overusedTool[0]).breakAt}) — 도구 비활성 최종 턴으로 전환`);
         p.messages.push({
             role: 'user',
             content: `${overusedTool[0]} 도구를 ${overusedTool[1]}회 호출했습니다. `
@@ -70,7 +81,7 @@ export function applyToolOveruseGuard(p: {
         return true;
     }
     const warnTool = [...p.toolUseCounts.entries()]
-        .find(([name, n]) => n >= LOOP_DETECTION.SAME_TOOL_WARN_AT && !p.warnedTools.has(name));
+        .find(([name, n]) => n >= repeatLimits(name).warnAt && !p.warnedTools.has(name));
     if (warnTool) {
         p.warnedTools.add(warnTool[0]);
         logger.info(`⚠️ 도구 반복 경고 — ${warnTool[0]} ${warnTool[1]}회 (마무리 유도)`);

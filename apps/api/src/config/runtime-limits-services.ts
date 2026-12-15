@@ -399,8 +399,9 @@ export const READ_PAGE_SOURCE_TOOLS = 2;
 /**
  * 한 채팅 턴의 출처 번호 상한 — 번호를 매기는 자리마다 그 설정값의 상한을 더한 것(env 로 바꾸면 따라 바뀐다).
  * 번호는 이 순서로 이어진다: ① 사전 주입 웹검색(주입 캡, 0 = 수집 풀 전부) ② 오케스트레이터 web.search 작업(작업 수 × 작업당 결과)
- * ③ 도구 루프의 web_search(호출당 결과 수)와 읽은 페이지(호출당 1) — 같은 도구는 `LOOP_DETECTION.SAME_TOOL_BREAK_AT` 회째에서
- * 도구가 꺼진다(external-loop-guards). 기본값: 10 + 6×8 + 5×(30+2) = 218.
+ * ③ 도구 루프의 web_search(호출당 결과 수)와 읽은 페이지(호출당 1) — web_search 는 `LOOP_DETECTION.SAME_TOOL_BREAK_AT` 회째,
+ * 페이지 읽기 도구(`readsPages`)는 `LOOP_DETECTION.PAGE_READ_BREAK_AT` 회째에서 도구가 꺼진다(external-loop-guards — 같은 턴에
+ * 같은 페이지를 다시 읽으면 새 번호를 받지 않으니 상한 쪽으로 센 값이다). 기본값: 10 + 6×8 + 5×30 + 2×12 = 232.
  * ⚠️ 넘을 수 있는 경우 — 모델이 마지막 배치에 같은 도구를 한꺼번에 여러 번 부르면(가드는 배치를 실행한 뒤에 센다) 그만큼,
  * 그리고 채팅 통합(add-on)이 턴 시작에 붙이는 출처(Base 는 그 수를 모른다). 넘는 번호는 저장·전송에서 빠져 본문 칩이 되지 않는다.
  * ⚠️ 세 자리(999) 안에 둔다 — 근거 게이트의 라벨 없는 `[N]` 은 3자리까지만 읽는다(네 자리 연도 `[2026]` 을 문장에 남기려고).
@@ -411,7 +412,8 @@ export const TURN_SOURCES_MAX =
         ? Math.min(WEB_SEARCH_INJECTION.MAX_RESULTS, WEB_SEARCH_INJECTION.COLLECT_MAX_RESULTS)
         : WEB_SEARCH_INJECTION.COLLECT_MAX_RESULTS)
     + ORCHESTRATOR.MAX_TASKS * ORCHESTRATOR.WEB_SEARCH_MAX_RESULTS
-    + LOOP_DETECTION.SAME_TOOL_BREAK_AT * (WEB_SEARCH_TOOL_LIMITS.MAX_RESULTS + READ_PAGE_SOURCE_TOOLS);
+    + LOOP_DETECTION.SAME_TOOL_BREAK_AT * WEB_SEARCH_TOOL_LIMITS.MAX_RESULTS
+    + LOOP_DETECTION.PAGE_READ_BREAK_AT * READ_PAGE_SOURCE_TOOLS;
 
 /** 메시지 웹검색 출처(F19.4, 156) — 스트리밍 중 모아 assistant 행 저장 때 영속. 인메모리 대기는 TTL·개수 상한 */
 export const MESSAGE_SOURCES_LIMITS = {
