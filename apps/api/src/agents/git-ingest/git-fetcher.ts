@@ -213,8 +213,8 @@ export class GitFetcher {
         return { sha: data.sha, entries, truncated: data.truncated, rateLimitRemaining: rem };
     }
 
-    /** raw content (UTF-8 text) — binary 미지원, maxBytes 초과 시 throw */
-    async fetchFile(owner: string, repo: string, sha: string, path: string, maxBytes: number = 256 * 1024): Promise<string> {
+    /** raw 응답 — 상태·content-length 상한까지 확인한 것 */
+    private async rawFile(owner: string, repo: string, sha: string, path: string, maxBytes: number): Promise<Response> {
         const rawUrl = `https://raw.githubusercontent.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${encodeURIComponent(sha)}/${path.split('/').map(encodeURIComponent).join('/')}`;
         await this.assertPublicRepo(owner, repo);
         const headers: Record<string, string> = {};
@@ -226,6 +226,31 @@ export class GitFetcher {
         // 1차: content-length 헤더로 빠른 차단 (있을 때만)
         const cl = parseInt(readHeader(res.headers, 'content-length') || '0', 10);
         if (cl > maxBytes) throw new Error(`FILE_TOO_LARGE: ${cl} > ${maxBytes} (${path})`);
+        return res;
+    }
+
+    /** raw content 바이트 그대로(바이너리 안전) — maxBytes 초과 시 throw */
+    async fetchBytes(owner: string, repo: string, sha: string, path: string, maxBytes: number): Promise<Buffer> {
+        const res = await this.rawFile(owner, repo, sha, path, maxBytes);
+        const body = res.body as AsyncIterable<Uint8Array> | null;
+        const chunks: Uint8Array[] = [];
+        let total = 0;
+        const add = (chunk: Uint8Array) => {
+            total += chunk.length;
+            if (total > maxBytes) throw new Error(`FILE_TOO_LARGE: >${maxBytes} (${path})`);
+            chunks.push(chunk);
+        };
+        if (body && typeof (body as { [Symbol.asyncIterator]?: unknown })[Symbol.asyncIterator] === 'function') {
+            for await (const chunk of body) add(chunk);
+        } else {
+            add(new Uint8Array(await res.arrayBuffer()));
+        }
+        return Buffer.concat(chunks);
+    }
+
+    /** raw content (UTF-8 text) — binary 미지원, maxBytes 초과 시 throw */
+    async fetchFile(owner: string, repo: string, sha: string, path: string, maxBytes: number = 256 * 1024): Promise<string> {
+        const res = await this.rawFile(owner, repo, sha, path, maxBytes);
         // 2차: 헤더가 없거나 거짓일 수 있으므로 스트림으로 누적 바이트 상한 강제 (OOM 방지).
         const body = res.body as AsyncIterable<Uint8Array> | null;
         if (body && typeof (body as { [Symbol.asyncIterator]?: unknown })[Symbol.asyncIterator] === 'function') {

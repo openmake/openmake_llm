@@ -62,11 +62,16 @@ export class GithubArchive {
 
     /** 파일 하나의 본문 — 오류 머리는 GitFetcher.fetchFile 과 같다 */
     text(path: string, maxBytes: number): string {
+        return this.bytes(path, maxBytes).toString('utf8');
+    }
+
+    /** 파일 하나의 바이트 그대로(바이너리 안전) */
+    bytes(path: string, maxBytes: number): Buffer {
         const file = this.files.get(path);
         if (!file) throw new Error(`UPSTREAM_FETCH_FAIL: 404 ${path}`);
         if (file.size > maxBytes) throw new Error(`FILE_TOO_LARGE: ${file.size} > ${maxBytes} (${path})`);
         try {
-            return this.unpack(file).toString('utf8');
+            return this.unpack(file);
         } catch (e) {
             throw new Error(`UPSTREAM_FETCH_FAIL: ${path} — ${e instanceof Error ? e.message : String(e)}`);
         }

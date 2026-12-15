@@ -49,6 +49,8 @@ export interface PlanContext {
     now: string;
     /** `CODE: 메시지` */
     warnings: string[];
+    /** 업데이트 확인으로 만들어 보는 계획 — 동봉 파일은 목록으로만 판정하고(내용을 받지 않는다) 저장소·감사에 아무것도 남기지 않는다 */
+    probe?: boolean;
 }
 
 /**
@@ -89,13 +91,17 @@ const CODED_RE = /^([A-Z][A-Z0-9_]{2,}):\s*([\s\S]+)$/;
 /** 서버마다 `이름: 사유` 를 `; ` 로 이어 적는 알림 */
 const PER_SERVER_CODES: ReadonlySet<string> = new Set(['MCP_ENTRIES_SKIPPED', 'MCP_FIELDS_IGNORED']);
 const SERVER_NAME_RE = /(?:^|; )([\w@./:-]+): /g;
+/** 스킬이 부르는 MCP 서버 안내(mcp-dependency-hint) — 첫 `'이름'` 이 그 서버다 */
+const QUOTED_SERVER_CODES: ReadonlySet<string> = new Set(['MCP_SERVER_MISSING', 'MCP_SERVER_IN_PLUGIN_BLOCKED', 'MCP_SERVER_IN_PLUGIN_UNSELECTED']);
+const QUOTED_NAME_RE = /'([^']+)'/;
 
 /** `CODE: 메시지` → 알림. 코드가 없으면 NOTICE. 어느 서버의 일인지는 화면 언어와 상관없이 보이게 이름을 따로 싣는다 */
 export function toNotice(text: string): InstallNotice {
     const m = CODED_RE.exec(text);
     if (!m) return { code: 'NOTICE', message: text };
     const [code, message] = [m[1], m[2].trim()];
-    const names = PER_SERVER_CODES.has(code) ? [...new Set([...message.matchAll(SERVER_NAME_RE)].map((n) => n[1]))] : [];
+    const quoted = QUOTED_SERVER_CODES.has(code) ? QUOTED_NAME_RE.exec(message)?.[1] : undefined;
+    const names = PER_SERVER_CODES.has(code) ? [...new Set([...message.matchAll(SERVER_NAME_RE)].map((n) => n[1]))] : quoted ? [quoted] : [];
     return { code, message, ...(names.length > 0 ? { detail: names.join(', ') } : {}) };
 }
 

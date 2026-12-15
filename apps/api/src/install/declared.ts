@@ -54,6 +54,13 @@ export const hasFile = (repo: Repo, path: string): boolean => repo.entries.some(
 export const readRepoFile = (repo: Repo, path: string, maxBytes: number = EXTENSION_INGEST.manifestMaxBytes): Promise<string> =>
     repo.fetcher.fetchFile(repo.owner, repo.repo, repo.sha, path, maxBytes).catch((e: unknown) => { throw sourceReadError(e, repo.url); });
 
+/** 바이트 그대로 — 바이트 읽기가 없는 원본(시험용 가짜 등)은 이름을 밝혀 실패한다 */
+export const readRepoBytes = (repo: Repo, path: string, maxBytes: number): Promise<Buffer> =>
+    (typeof repo.fetcher.fetchBytes === 'function'
+        ? repo.fetcher.fetchBytes(repo.owner, repo.repo, repo.sha, path, maxBytes)
+        : Promise.reject(new Error(`BYTES_UNSUPPORTED: ${path}`))
+    ).catch((e: unknown) => { throw sourceReadError(e, repo.url); });
+
 /** 만들어 낸 매니페스트도 파일과 같은 검증을 지난다 */
 export function synthesizeManifest(raw: Record<string, unknown>): ExtensionManifest {
     const v = validateExtensionManifest(JSON.stringify(raw));

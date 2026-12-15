@@ -57,7 +57,7 @@ GitHub 저장소는 사용자가 접근 토큰을 주지 않으면 API 없이 �
 
 ## 5. 고를 수 없는 이유와 안내
 
-막힌 구성요소에는 `blocked` `{code, message}` 가 있다: 위험한 실행 명령(`CONVENTION_BLOCKED`, 규칙 `config/install.ts` `RISKY_COMMAND_RULES`) · MCP 서버 정책 · 권한(`PERMISSION_DENIED`·`PERMISSION_REVIEW_REQUIRED`) · 원격 주소(`MCP_REMOTE_URL_BLOCKED` 등) · 샌드박스에 없는 실행기(`MCP_RUNNER_UNSUPPORTED`) · 번들 파일이 필요한 서버(`MCP_PLUGIN_VAR_UNSUPPORTED`) · 인자·주소에 값을 채워야 하는 서버(`MCP_ARG_INPUT_UNSUPPORTED`·`MCP_URL_INPUT_UNSUPPORTED`, 예시 값 포함) · 배포되지 않은 패키지나 버전(`MCP_PACKAGE_NOT_FOUND`) · 읽을 수 없는 본문(`COMPONENT_INVALID`). `cmd /c`·`env A=B`·`sh -c "…"` 로 감싼 실행 명령은 안쪽이 명령 하나일 때만 벗겨서 본다. 실행 환경을 바꾸는 환경변수(`NODE_OPTIONS` 등)는 옮기지 않고 안내한다.
+막힌 구성요소에는 `blocked` `{code, message}` 가 있다: 위험한 실행 명령(`CONVENTION_BLOCKED`, 규칙 `config/install.ts` `RISKY_COMMAND_RULES`) · MCP 서버 정책 · 권한(`PERMISSION_DENIED`·`PERMISSION_REVIEW_REQUIRED`) · 원격 주소(`MCP_REMOTE_URL_BLOCKED` 등) · 샌드박스에 없는 실행기(`MCP_RUNNER_UNSUPPORTED`) · 플러그인 경로 변수를 지원하지 않는 자리에 쓰는 서버(`MCP_PLUGIN_VAR_UNSUPPORTED` — 아래 "동봉 파일로 실행하는 MCP 서버" 만 받는다) · 동봉 파일을 담을 수 없는 서버(`MCP_BUNDLE_*`) · 인자·주소에 값을 채워야 하는 서버(`MCP_ARG_INPUT_UNSUPPORTED`·`MCP_URL_INPUT_UNSUPPORTED`, 예시 값 포함) · 배포되지 않은 패키지나 버전(`MCP_PACKAGE_NOT_FOUND`) · 읽을 수 없는 본문(`COMPONENT_INVALID`). `cmd /c`·`env A=B`·`sh -c "…"` 로 감싼 실행 명령은 안쪽이 명령 하나일 때만 벗겨서 본다. 실행 환경을 바꾸는 환경변수(`NODE_OPTIONS` 등)는 옮기지 않고 안내한다.
 
 설치는 되지만 알아야 할 것은 구성요소의 `notes`, 원본 전체의 것은 계획의 `notices` 에 있다. 모양은 `{code, message, detail?}` 이고, 화면은 `code` 로 번역 문구를 고르며 모르는 코드는 `message` 를 그대로 보인다. `detail` 은 언어와 상관없는 값(서버·도구 이름·날짜·주소)이다. 사용자가 할 일이 없는 것(도구 이름 대응·원문 보존)은 화면에 내지 않고 설치 메타(`manifestMeta.compat`)에만 남긴다.
 
@@ -68,6 +68,15 @@ GitHub 저장소는 사용자가 접근 토큰을 주지 않으면 API 없이 �
 목록과 여는 방법은 본문 **앞**에 붙는다. 모델은 `load_skill` 로 본문을 받고, 파일이 필요하면 `asset_paths` 를 넣어 다시 불러 파일만 받는다(`addons/skill-runtime/load-skill-tool`·`skill-load-text`). 둘 다 `INSTRUCTION_MAX_CHARS` 까지 통째로 싣고, 들어가지 않는 것은 이름을 알려 따로 부르게 한다. 하나가 혼자서도 넘치면 줄 끝에서 끊고 이어 볼 자리를 알려 주며, 모델은 그 숫자를 `offset` 으로 넣어 끝까지 본다. `load_skill` 처럼 결과가 따를 지침인 내장 도구는 `MCPToolDefinition.returnsInstructions` 를 선언한다 — 채팅·에이전트 작업이 공통 결과 상한을 쓰지 않고, 작업에서는 데이터로 감싸거나 오래됐다고 접지 않는다(`tools/tool-results`). 다른 사용자가 공개한 스킬에는 시키지 않은 일을 하지 말라는 안내가 붙는다.
 
 서버 샌드박스에서 도는 에이전트 작업에서는 본문을 부를 때 파일을 작업 공간 `.skills/<이름>-<id 끝>/` 에 번들 폴더(플러그인이 저장소 하위 폴더에 있으면 그 폴더) 안의 자리 그대로 놓고 그 자리를 알려 준다 — 본문이 시키는 스크립트를 샌드박스에서 바로 실행한다(`addons/skill-runtime/skill-workspace`, 포트 `runtime-ports/tool-workspace`). 같은 판을 이미 놓았으면 다시 쓰지 않는다(작업이 고친 파일을 덮지 않는다). 사용자 컴퓨터에서 도는 작업과 다른 사용자가 공개한 스킬은 놓지 않는다.
+
+### 동봉 파일로 실행하는 MCP 서버
+
+플러그인 폴더의 스크립트를 이미지에 있는 인터프리터(`config/install.ts` `INSTALL_BUNDLED_INTERPRETERS` — node·python3)로 바로 실행하는 stdio 서버(`node ${CLAUDE_PLUGIN_ROOT}/server.mjs`)만 받는다. 첫 인자가 `${CLAUDE_PLUGIN_ROOT}/<상대 경로>` 이고 그 파일이 플러그인 폴더 안에 실제로 있어야 한다(`..`·심볼릭 링크는 거절). 다른 인자·env 값의 `${CLAUDE_PLUGIN_ROOT}` 도 같은 자리로 바꾸고, `${CLAUDE_PROJECT_DIR}` 는 거절한다. 샌드박스(Docker)를 쓸 수 없는 설치에서는 막는다(`MCP_BUNDLE_SANDBOX_REQUIRED`, 포트 `ToolRuntime.bundledServerSupport`).
+
+- 계획: 고정 커밋에서 플러그인 폴더를 통째로 받는다(`install/plan-bundle`). 상한 `INSTALL_MCP_BUNDLE_MAX_FILES`·`INSTALL_MCP_BUNDLE_MAX_BYTES` 를 넘으면 크기와 상한을 밝혀 막고(`MCP_BUNDLE_TOO_LARGE`) 일부만 담지 않는다. 폴더 안 다른 심볼릭 링크는 담지 않고 알린다. 계획 본문에는 경로·sha256·크기 목록만 싣고 내용은 `extension_install_blobs`(내용 해시 키, 마이그레이션 230)에 둔다 — 계획 수명이 지나면 db-retention 이 지운다. 설치 화면에 프로그램과 커밋을 보인다(`MCP_BUNDLED_PROGRAM`).
+- 적용: 원본을 다시 읽지 않고 내용 해시 표에서 꺼내 해시·지문을 다시 확인한 뒤 서버 쪽 `mcp_server_files`(add-on mcp-runtime 소유, 서버 행과 함께 지워진다)에 쓴다. 그 사이 정리됐으면 `INSTALL_PLAN_STALE`. 지문은 `manifest_meta.bundle.digest` — 파일만 바뀌어도 업데이트로 보고 다시 띄운다.
+- 실행: 연결 직전 DB 의 파일을 `MCP_SANDBOX_BUNDLE_ROOT`(없으면 `TASK_SANDBOX_ROOT` 옆 `mcp-bundles`)의 `<서버>/<지문>/` 에 해시를 확인하며 펼쳐 컨테이너 `/plugin` 에 읽기 전용으로 마운트한다(`addons/mcp-runtime/bundle-files`·`sandbox-docker`). 기존 격리 옵션은 그대로다. 서버를 지우면 폴더도 지우고, 부팅 때 주인 없는 폴더를 치운다.
+- 같은 커밋을 다시 설치해도 전에 들일 수 없던 구성요소가 새로 골라져 있으면 `mode=update` 다(스킬만 들어가 있던 확장에 서버가 추가된다). 업데이트 확인(`update-check`)도 같은 커밋이면 그 판으로 계획을 만들어 보고(`plan.countAddedComponents` — 동봉 파일은 목록으로만 판정하고 계획·내용·감사를 남기지 않는다) 새로 들어올 구성요소 수를 `addedComponents` 로 알린다. 그래서 같은 커밋 확인도 원본을 읽는다.
 
 ## 6. 거절과 상태 코드
 

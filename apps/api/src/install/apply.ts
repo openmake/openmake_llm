@@ -14,13 +14,15 @@ import { AddonStateRepository, type AddonSource } from '../data/repositories/add
 import { UserExtensionRepository, type UserExtensionRow } from '../data/repositories/user-extension-repository';
 import { withTransaction, type TransactionClient } from '../data/retry-wrapper';
 import { InstallError, InstallInputMissingError, type MissingInput } from '../errors/install.error';
-import type { InstalledSkillInput } from '../runtime-ports/component-stores';
+import type { InstalledMcpBundle, InstalledSkillInput } from '../runtime-ports/component-stores';
+import { bundleDigest, isSafeBundlePath, isSha256 } from '../runtime-ports/mcp-bundle';
 import { allowsNetwork, evaluateStored } from '../services/extensions/permission-state';
 import { activeOrgFor } from '../services/org/membership-cache';
 import { publicSourceUrl } from '../services/extensions/source-policy';
 import { isEnvPlaceholder } from '../tool-contract/env-placeholder';
 import { decryptToken } from '../utils/token-crypto';
 import { archiveAgents, insertAgent, lockLinkedAgents, replaceAgent } from './agent-store';
+import { InstallBlobRepository } from './blob-repository';
 import { buildInstallRecord } from './install-record';
 import { isSameTarget } from './mcp-target';
 import { ORG_SCOPE_PREVIEW } from './plan-context';
@@ -231,6 +233,22 @@ async function writeAgents(ctx: WriteContext): Promise<void> {
     ctx.result.removed.push(...gone.map((r) => ({ kind: 'agent' as const, name: r.name })));
 }
 
+/**
+ * 계획을 만들 때 받아 둔 동봉 파일 — 원본을 다시 읽지 않는다. 내용 해시 저장소에서 꺼내 해시·지문을 다시 확인한다.
+ * 그 사이 정리돼 없으면 낡은 계획이다(계획을 다시 만들면 다시 받는다).
+ */
+async function loadBundle(client: PoolClient, c: PlanMcpServer): Promise<InstalledMcpBundle | null> {
+    const b = c.bundle;
+    if (!b) return null;
+    if (!b.files.every((f) => isSafeBundlePath(f.path) && isSha256(f.sha256)) || bundleDigest(b.files) !== b.digest || !b.files.some((f) => f.path === b.script)) {
+        throw stale(`MCP 서버 "${c.name}" 의 동봉 파일 목록이 맞지 않습니다`);
+    }
+    const blobs = await new InstallBlobRepository(client).getMany(b.files.map((f) => f.sha256));
+    const files = b.files.map((f) => ({ ...f, content: blobs.get(f.sha256) }));
+    if (files.some((f) => !f.content || f.content.length !== f.size)) throw stale(`MCP 서버 "${c.name}" 의 동봉 파일이 정리됐습니다`);
+    return { digest: b.digest, script: b.script, fileCount: b.fileCount, totalBytes: b.totalBytes, files: files as InstalledMcpBundle['files'] };
+}
+
 async function writeServers(ctx: WriteContext): Promise<void> {
     const store = getComponentStore('mcpServers', ctx.client);
     const rows = new Map((await store.listInstalled(ctx.extensionId)).map((r) => [r.id, r]));
@@ -238,14 +256,15 @@ async function writeServers(ctx: WriteContext): Promise<void> {
         const row = c.existingId ? rows.get(c.existingId) : undefined;
         if (c.existingId && !row) throw stale(`MCP 서버 "${c.name}" 이(가) 그 사이 없어졌습니다`);
         const values = ctx.env.get(c.id) ?? { env: {}, sensitiveKeys: [], keepEnvKeys: [], entered: false };
+        // 그대로인 서버는 쓰지 않는다. 쓰는 경우에만 저장된 계획의 템플릿을 재검사하고 동봉 파일을 꺼낸다.
+        const replacing = row && (c.change !== 'same' || values.entered || row.status !== 'active');
         const input = {
             extensionId: ctx.extensionId, userId: ctx.userId, serverKey: c.serverKey, transportType: c.transport,
             command: c.command, args: c.transport === 'stdio' ? c.args : null, url: c.url,
             env: values.env, sensitiveKeys: values.sensitiveKeys, sandboxNetwork: c.sandboxNetwork, manifestMeta: c.manifestMeta, catalogTemplateId: c.catalogTemplateId,
             activate: ctx.activate,
+            bundle: !row || replacing ? await loadBundle(ctx.client, c) : null,
         };
-        // 그대로인 서버는 쓰지 않는다. 쓰는 경우에만 저장된 계획의 템플릿을 재검사한다.
-        const replacing = row && (c.change !== 'same' || values.entered || row.status !== 'active');
         if ((!row || replacing) && c.catalogTemplateId !== null && !await store.lockInstallableCatalogTemplate(c.catalogTemplateId)) {
             throw new InstallError('TEMPLATE_NOT_FOUND', '설치 계획을 만든 뒤 카탈로그 항목이 제거되거나 비활성화됐습니다');
         }

@@ -49,6 +49,11 @@ interface SandboxInput {
     ownerScope?: 'user' | 'global';
     /** 관리자가 bridge 네트워크를 허용한 사용자 소유 서버(DB sandbox_bridge_allowed) — 관리자 bridge 허용 옵션(2026-11-08 점검 후속). */
     bridgeAllowed?: boolean;
+    /**
+     * 동봉 파일을 펼친 호스트 폴더(realpath, bundle-files) — 있으면 컨테이너에 읽기 전용으로 마운트하고 `${CLAUDE_PLUGIN_ROOT}` 를
+     * 그 자리로 바꾼다. 없으면(null) `${CLAUDE_PLUGIN_ROOT}` 를 쓰는 서버는 거절한다. 격리 없이는 쓰지 않는다.
+     */
+    bundleDir?: string | null;
 }
 
 interface SandboxResult {
@@ -105,7 +110,10 @@ export const MCP_SANDBOX_PID_LABEL_KEY = 'openmake.pid';
 import { resolveDocker } from '../../utils/docker-path';
 import { boolEnvDefault } from '../../config/secure-defaults';
 import { isControlEnvKey } from '../../security/spawn-env-policy';
-import { expandPluginDataVar, PLUGIN_VAR_UNSUPPORTED_CODE, unsupportedPluginVars, usesPluginDataVar } from '../../runtime-ports/plugin-path-vars';
+import { MCP_SANDBOX_BUNDLES } from '../../config/mcp-sandbox-bundles';
+import {
+    expandPluginDataVar, expandPluginRootVar, PLUGIN_VAR_UNSUPPORTED_CODE, unsupportedPluginVars, usesPluginDataVar,
+} from '../../runtime-ports/plugin-path-vars';
 import { sandboxResourceLimits } from './sandbox-browser';
 import { needsPlaywrightBrowser, playwrightBrowsersFromEnv, wrapWithPlaywrightInstall } from './sandbox-playwright';
 export { resolveDocker };
@@ -207,11 +215,20 @@ function loopbackRewriter(input: SandboxInput): (s: string) => string {
  */
 export function buildSandboxedEnv(input: SandboxInput): Record<string, string> {
     const out: Record<string, string> = {};
-    const rewrite = loopbackRewriter(input);
+    const toContainer = containerValue(input);
     for (const [k, v] of Object.entries(serverEnv(input))) {
-        out[k] = expandPluginDataVar(rewrite(String(v)), PLUGIN_DATA_DIR);
+        out[k] = toContainer(String(v));
     }
     return out;
+}
+
+/** 값 하나를 컨테이너 안 값으로 — loopback 치환, `${CLAUDE_PLUGIN_DATA}`·(동봉 파일이 있을 때) `${CLAUDE_PLUGIN_ROOT}` 를 컨테이너 경로로 */
+function containerValue(input: SandboxInput): (s: string) => string {
+    const rewrite = loopbackRewriter(input);
+    return (s) => {
+        const data = expandPluginDataVar(rewrite(s), PLUGIN_DATA_DIR);
+        return input.bundleDir ? expandPluginRootVar(data, MCP_SANDBOX_BUNDLES.CONTAINER_DIR) : data;
+    };
 }
 
 /**
@@ -264,6 +281,8 @@ export function buildDockerArgs(input: SandboxInput, cfg: SandboxConfig): string
     a.push('--label', `openmake.serverId=${sanitizeId(input.serverId)}`);
     if (cfg.readonly) a.push('--read-only', '--tmpfs', '/tmp:rw,exec', '--tmpfs', '/run:rw');
     a.push('-v', `${cacheVol}:/home/node/.cache`);
+    // 동봉 파일 — 읽기 전용 bind. `--mount` 는 원본이 없으면 만들지 않고 실패한다(-v 와 달리)
+    if (input.bundleDir) a.push('--mount', `type=bind,source=${input.bundleDir},target=${MCP_SANDBOX_BUNDLES.CONTAINER_DIR},readonly`);
     if (input.ownerScope !== 'user' && referencesLoopback) a.push('--add-host', 'host.docker.internal:host-gateway');
     a.push('-w', '/home/node');
     // 홈은 볼륨 안의 쓰기 가능한 자리, 캐시는 종전 그대로 볼륨 뿌리(SANDBOX_HOME_SETUP_SCRIPT 가 디렉토리를 만든다).
@@ -288,8 +307,7 @@ export function buildDockerArgs(input: SandboxInput, cfg: SandboxConfig): string
     a.push(cfg.image);
     // 서버 홈 준비 후 원래 명령(아래 래핑 포함)을 exec — 프로세스 구조는 종전과 같다(sh 는 exec 로 사라진다).
     a.push('sh', '-c', SANDBOX_HOME_SETUP_SCRIPT, 'sh');
-    const rewrite = loopbackRewriter(input);
-    const toContainer = (s: string): string => expandPluginDataVar(rewrite(s), PLUGIN_DATA_DIR);
+    const toContainer = containerValue(input);
     const command = toContainer(input.command);
     const args = input.args.map((x) => toContainer(String(x)));
     if (usesPluginDataVar(spawnValues(input))) {
@@ -311,9 +329,12 @@ function spawnValues(input: SandboxInput): string[] {
     return [input.command, ...input.args.map(String), ...Object.values(input.env ?? {}).map(String)];
 }
 
-/** 값을 줄 수 없는 플러그인 변수가 남아 있으면 이름을 밝혀 거절한다(글자 그대로 실행하면 원인 없이 죽는다). */
+/**
+ * 값을 줄 수 없는 플러그인 변수가 남아 있으면 이름을 밝혀 거절한다(글자 그대로 실행하면 원인 없이 죽는다).
+ * 데이터 폴더는 격리할 때만, 플러그인 폴더는 격리하고 동봉 파일을 펼쳤을 때만 준다.
+ */
 function assertPluginVarsResolvable(input: SandboxInput, sandboxed: boolean): void {
-    const names = unsupportedPluginVars(spawnValues(input), sandboxed);
+    const names = unsupportedPluginVars(spawnValues(input), { data: sandboxed, root: sandboxed && !!input.bundleDir });
     if (names.length > 0) throw new Error(`${PLUGIN_VAR_UNSUPPORTED_CODE}: ${names.join(', ')}`);
 }
 
@@ -326,6 +347,10 @@ export function buildSandboxedCommand(input: SandboxInput, cfg: SandboxConfig = 
     // W3 S2·E1: 사용자 소유 서버는 환경과 무관하게 격리 없이 돌리지 않는다 — 샌드박스 꺼짐·docker 부재면 거부,
     // network='host' opt-out 도 무시하고 격리한다. 관리자 전역 서버(global)는 아래 종전 판정.
     const userOwned = input.ownerScope === 'user';
+    // 동봉 파일(저장소 코드)은 어떤 서버든 격리 없이 실행하지 않는다 — 호스트 실행 opt-out 도 받지 않는다
+    if (input.bundleDir && (!cfg.enabled || !cfg.dockerPath || (input.network === 'host' && !userOwned))) {
+        throw Object.assign(new Error(MCP_SANDBOX_REQUIRED_MESSAGE), { code: MCP_SANDBOX_REQUIRED_CODE });
+    }
     assertPluginVarsResolvable(input, cfg.enabled && (userOwned || input.network !== 'host'));
     if (userOwned && (!cfg.enabled || !cfg.dockerPath)) {
         throw Object.assign(new Error(MCP_SANDBOX_REQUIRED_MESSAGE), { code: MCP_SANDBOX_REQUIRED_CODE });

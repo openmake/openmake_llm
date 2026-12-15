@@ -503,6 +503,7 @@ export class ExternalMCPClient extends EventEmitter {
                     env: this.config.env,
                     ownerScope,
                     bridgeAllowed,
+                    bundleDir: await (await import('./bundle-files')).bundleDirFor(this.config),
                 }, sandboxCfg);
                 if (sb.sandboxed) {
                     logger.info(`MCP 서버 "${this.config.name}" docker 격리 적용 (net=${sb.network ?? network})`);
