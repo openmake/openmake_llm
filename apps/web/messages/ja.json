@@ -28,6 +28,7 @@
       "schedulesAdmin": "タスクスケジュール",
       "approvals": "承認待ち",
       "organizationsAdmin": "組織管理",
+      "usersAdmin": "ユーザー管理",
       "costRatesAdmin": "コスト単価",
       "bridgeDevicesAdmin": "接続デバイス",
       "agentTaskMetricsAdmin": "タスク指標",
@@ -243,6 +244,12 @@
       "noMatch": "該当なし",
       "notInList": "（一覧にありません）"
     },
+    "dictation": {
+      "title": "音声入力",
+      "description": "入力欄のマイクボタンはブラウザーの音声認識を使います。話した音声はブラウザー提供元のサーバー（例：Chrome は Google、Edge は Microsoft、Safari は Apple）で文字に変換され、このサービスのサーバーには送られません。初めてオンにするときにもお知らせします。",
+      "supported": "このブラウザーで使用できます",
+      "unsupported": "このブラウザーは対応していません"
+    },
     "dataExport": {
       "title": "データをエクスポート",
       "description": "アカウントの全データをJSONファイルでダウンロード（GDPR）。",
@@ -357,6 +364,25 @@
     "responseStyle": "応答スタイル",
     "stop": "停止",
     "send": "送信",
+    "dictation": {
+      "label": "音声入力",
+      "stopHint": "音声入力を停止",
+      "listening": "聞き取り中です。話した内容が入力欄に入ります。",
+      "stopped": "音声入力を停止しました。",
+      "notice": {
+        "title": "音声入力について",
+        "message": "音声入力はブラウザーの音声認識を使います。話した音声はブラウザー提供元のサーバー（例：Chrome は Google、Edge は Microsoft、Safari は Apple）に送られて文字に変換されます。\nこのサービスのサーバーには音声は送られません。変換された文字は入力欄に入るだけで、送信前に修正できます。",
+        "confirm": "音声入力を開始"
+      },
+      "errors": {
+        "denied": { "message": "マイクを使用できません", "detail": "アドレスバーのサイト設定でマイクを許可してから、もう一度押してください。" },
+        "noMic": { "message": "マイクが見つかりません", "detail": "マイクが接続されているか確認してください。" },
+        "network": { "message": "音声認識サーバーに接続できませんでした", "detail": "インターネット接続を確認して、もう一度押してください。" },
+        "noSpeech": { "message": "音声が聞こえなかったため音声入力を停止しました", "detail": "もう一度押してから話してください。" },
+        "language": { "message": "このブラウザーは現在の表示言語の音声入力に対応していません", "detail": "別のブラウザーを使うか、表示言語を変更してください。" },
+        "failed": { "message": "音声入力を開始できませんでした", "detail": "しばらくしてからもう一度押してください。" }
+      }
+    },
     "disclaimer": "OpenMake は誤ることがあります。重要な内容は出典を確認してください。",
     "suppressedTag": "(未適用)",
     "externalModeNotice": "ディスカッション・ディープリサーチは選択した外部モデルで実行されます。",
@@ -842,7 +868,8 @@
       "copied": "コピーしました",
       "fullscreen": "全画面",
       "splitView": "分割表示",
-      "sandbox": "サンドボックスプレビュー",
+      "sandbox": "サンドボックス · 外部接続をブロック（ライブラリCDNのみ許可）",
+      "blockedExternal": "外部リソース {count} 件をブロック",
       "lines": "{count}行",
       "unsaved": "未保存",
       "unsavedNotice": "受信した分だけです。保存されていないアーティファクトです。",
@@ -1763,6 +1790,23 @@
     "quickLinksHeading": "クイック管理",
     "recentUsers": "最近登録したユーザー",
     "viewAll": "すべて表示",
+    "users": {
+      "title": "ユーザー",
+      "description": "登録ユーザーを検索し、ロールと状態を管理します",
+      "searchLabel": "ユーザーを検索",
+      "searchPlaceholder": "メールアドレスまたはユーザー名で検索",
+      "roleFilter": "ロール",
+      "allRoles": "すべてのロール",
+      "loading": "ユーザー一覧を読み込み中",
+      "loadError": "ユーザー一覧を読み込めませんでした。",
+      "retry": "再試行",
+      "emptyFiltered": "条件に一致するユーザーはいません。",
+      "range": "{from}–{to} / 全{total}人",
+      "prev": "前へ",
+      "next": "次へ",
+      "pageNav": "ユーザー一覧のページ",
+      "selfDelete": "自分自身は削除できません"
+    },
     "guardianPending": "未成年者同意の保留",
     "approve": "承認",
     "close": "閉じる",

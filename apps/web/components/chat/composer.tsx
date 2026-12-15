@@ -27,6 +27,7 @@ import { ApiClient } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 import { canQueueFollowup, FOLLOWUP_QUEUE_MAX } from "@/lib/followup-queue";
 import { ModelChipMenu } from "./model-menu";
+import { DictationButton, useComposerDictation } from "./composer-dictation";
 import { mergeRestoredAttachments, mergeRestoredText } from "@/lib/composer-restore";
 import { detectFileTaskIntent, detectPresentationChatIntent } from "@/lib/file-task-intent";
 import { detectReportTaskIntent } from "@/lib/report-task-intent";
@@ -159,6 +160,8 @@ export function Composer() {
   const contextAddons = enabledAddons.filter((a) => a.composerContext);
   const modeAddons = enabledAddons.filter((a) => a.chatMode);
   const taRef = useRef<HTMLTextAreaElement>(null);
+  // 받아쓰기(E8) — 받은 글을 입력창 커서 자리에 넣는다. 동작은 composer-dictation · lib/speech-dictation
+  const dictation = useComposerDictation(taRef);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -427,6 +430,7 @@ export function Composer() {
   const queueFull = followupQueue.length >= FOLLOWUP_QUEUE_MAX;
 
   const submit = () => {
+    dictation.cancel(); // 보낸 뒤 늦게 온 받아쓰기 결과가 빈 입력창에 들어가지 않게
     if (queueable) {
       if (!useAppStore.getState().enqueueFollowup(text)) return; // 가득 참 — 입력은 그대로 둔다
       setText("");
@@ -1148,6 +1152,8 @@ export function Composer() {
                 }}
               />
             )}
+
+            <DictationButton dictation={dictation} />
 
             {queueable && (
               <button

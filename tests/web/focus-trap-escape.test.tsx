@@ -11,6 +11,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
 import { PathnameContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime';
 import { MobileSidebar } from '../../apps/web/components/mobile-sidebar';
+import { MobileMenuButton } from '../../apps/web/components/chat/mobile-chat-header';
 import { Dialog } from '../../apps/web/components/ui/primitives';
 import { useAppStore } from '../../apps/web/lib/store';
 import ko from '../../apps/web/messages/ko.json';
@@ -40,7 +41,8 @@ async function openDrawer(): Promise<View> {
   const v = await mount(
     <AppRouterContext.Provider value={router as never}>
       <PathnameContext.Provider value="/">
-        <QueryClientProvider client={client}><MobileSidebar /></QueryClientProvider>
+        {/* 채팅(`/`)은 하단 탭바가 없어 머리줄 ☰ 로 드로어를 연다 */}
+        <QueryClientProvider client={client}><MobileMenuButton /><MobileSidebar /></QueryClientProvider>
       </PathnameContext.Provider>
     </AppRouterContext.Provider>,
     ROUTES,

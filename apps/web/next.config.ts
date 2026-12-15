@@ -71,11 +71,10 @@ const REPORTS_CSP =
  * 아티팩트 셸(`ARTIFACT_FRAME_SHELL.PATH`, public/artifact-frame.html) — 채팅·작업 화면의 아티팩트 미리보기가 이 페이지를
  * iframe 으로 띄워 문서를 넘긴다(lib/artifact-frame-shell.ts). 종전 srcdoc 은 앱 페이지 CSP 를 물려받아, 앱에 엄격한
  * script-src 를 걸면 아티팩트 스크립트가 막혔다 — 셸은 응답 헤더로 자기 CSP 를 갖는다.
- * 헤더 sandbox(allow-same-origin 없음)라 셸을 최상위로 직접 열어도 opaque origin 이다. script·style·connect 제한은 일부러
- * 넣지 않는다 — 종전 srcdoc 과 같은 능력(인라인 스크립트·임의 https CDN·Babel eval)이어야 기존 아티팩트가 그대로 그려진다.
+ * 셸 CSP(sandbox + 외부 요청 제한 — 신뢰 CDN·인라인·eval 만, 앱 출처는 런타임·생성 미디어 경로만)는 앱 출처를 요청 Host 로
+ * 계산해야 해서 여기(정적 헤더)가 아니라 proxy.ts 가 요청마다 붙인다(lib/artifact-frame-csp.ts). 여기서는 Referrer-Policy 만 준다.
  */
 const ARTIFACT_FRAME_SHELL = createRequire(import.meta.url)("./lib/artifact-frame-shell.json") as typeof import("./lib/artifact-frame-shell.json");
-const ARTIFACT_FRAME_CSP = "sandbox allow-scripts allow-popups allow-modals; frame-ancestors 'self'";
 
 const nextConfig: NextConfig = {
   // 클라이언트 번들로 인라인될 공개 설정 — 위 주석 참고. 셸에서 직접 지정한 값이 있으면
@@ -85,6 +84,9 @@ const nextConfig: NextConfig = {
     NEXT_PUBLIC_WS_PORT: apiPort,
     NEXT_PUBLIC_HOMEPAGE_URL: publicSetting("NEXT_PUBLIC_HOMEPAGE_URL"),
     NEXT_PUBLIC_BENCH_URL: publicSetting("NEXT_PUBLIC_BENCH_URL"),
+    // 아티팩트 셸 CSP 의 신뢰 CDN 덮어쓰기(공백 구분, 비면 기본 목록) — API 공개 뷰어와 같은 env(@openmake/config
+    // ARTIFACT_TRUSTED_CDNS.ENV). proxy.ts 가 읽는다. 위 값들처럼 빌드(dev 는 기동) 때 굳으므로 바꾸면 웹을 다시 빌드한다.
+    ARTIFACT_VIEWER_TRUSTED_CDNS: publicSetting("ARTIFACT_VIEWER_TRUSTED_CDNS"),
   },
   // 워크스페이스 공통 패키지(.ts 소스)를 Next 가 트랜스파일하도록 지정.
   transpilePackages: [
@@ -120,7 +122,7 @@ const nextConfig: NextConfig = {
   // 여기 헤더는 앱 자체 보호(클릭재킹·MIME 스니핑·레퍼러). 전체 script-src CSP 는 Next 의 인라인 hydration 때문에
   // 요청마다 nonce 가 필요해 proxy.ts 가 붙인다 — 지금은 보고 전용(Content-Security-Policy-Report-Only, lib/csp-policy)이고
   // 아래 강제 CSP 는 frame-ancestors 하나뿐이다(아티팩트는 셸 페이지가 자기 CSP 로 그려 앱 CSP 의 영향을 받지 않는다 —
-  // 아래 ARTIFACT_FRAME_SHELL 항목).
+  // 셸 CSP 는 proxy.ts 가 요청마다 붙인다. 같은 키는 proxy 쪽이 이 전역 값을 덮는다).
   async headers() {
     return [
       {
@@ -146,13 +148,12 @@ const nextConfig: NextConfig = {
           { key: "Content-Security-Policy", value: `${REPORTS_CSP}; frame-ancestors 'self'` },
         ],
       },
-      // 아티팩트 셸 — 위 ARTIFACT_FRAME_CSP 주석 참고. 전역 항목 뒤에 둬 같은 키(CSP·Referrer-Policy)를 덮는다.
-      // ⚠️ 앱 CSP(proxy.ts nonce)의 matcher 는 이 경로를 뺀다(문자열로 적었다 — tests/web/csp-proxy 가 JSON PATH 와 맞춰 본다).
-      //    셸이 앱 CSP 를 받으면 아티팩트가 다시 막힌다.
+      // 아티팩트 셸 — 위 ARTIFACT_FRAME_SHELL 주석 참고. 전역 항목 뒤에 둬 Referrer-Policy 를 덮는다.
+      // CSP 는 proxy.ts 가 셸 자기 정책(강제)으로 붙인다 — 앱 CSP(nonce)를 받으면 아티팩트가 다시 막히므로 proxy 는 이 경로에
+      // 앱 정책을 주지 않는다(tests/web/csp-proxy 가 맞춰 본다).
       {
         source: ARTIFACT_FRAME_SHELL.PATH,
         headers: [
-          { key: "Content-Security-Policy", value: ARTIFACT_FRAME_CSP },
           { key: "Referrer-Policy", value: "no-referrer" },
         ],
       },

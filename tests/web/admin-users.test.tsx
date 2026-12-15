@@ -1,0 +1,137 @@
+/**
+ * 관리자 사용자 목록(/admin/users, 시안 AD7) — GET /api/admin/users 의 page · limit · role · search 로 읽고,
+ * 불러오기 실패와 빈 목록을 나눠 그린다(가짜 줄 없음). 모달은 대시보드와 같은 공용 컴포넌트, 자기 자신은 지우기 단추가 꺼진다.
+ */
+import { fail, mount, ok, type Call, type Routes } from './install-harness';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import React, { useState, type ReactNode } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
+import { PathnameContext, SearchParamsContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime';
+import ko from '../../apps/web/messages/ko.json';
+import AdminUsersPage from '../../apps/web/app/(workspace)/admin/users/page';
+import AdminPage from '../../apps/web/app/(workspace)/admin/page';
+import { useAppStore } from '../../apps/web/lib/store';
+import { ADMIN_USERS_PAGE_SIZE } from '../../apps/web/lib/constants/ui-limits';
+
+const a = ko.admin;
+
+function Providers({ path, children }: { path: string; children?: ReactNode }) {
+  const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } }));
+  const router = { push() {}, replace() {}, refresh() {}, back() {}, forward() {}, prefetch() {} };
+  return (
+    <AppRouterContext.Provider value={router as never}>
+      <PathnameContext.Provider value={path}>
+        <SearchParamsContext.Provider value={new URLSearchParams() as never}>
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        </SearchParamsContext.Provider>
+      </PathnameContext.Provider>
+    </AppRouterContext.Provider>
+  );
+}
+
+const user = (id: number, over: Record<string, unknown> = {}) => ({
+  id: String(id), email: `user${id}@example.com`, role: 'user', is_active: true, created_at: '2026-12-01T00:00:00Z', last_login: null, ...over,
+});
+const query = (call: Call) => Object.fromEntries(new URL(call.path, 'http://localhost').searchParams);
+const listCalls = (calls: Call[]) => calls.filter((c) => c.method === 'GET' && c.path.startsWith('/api/admin/users?'));
+
+function signIn() {
+  useAppStore.setState({ authResolved: true, auth: { currentUser: { id: '1', email: 'name@example.com', name: 'me', role: 'admin' }, isGuestMode: false } });
+}
+
+const page = (routes: Routes) => mount(<Providers path="/admin/users"><AdminUsersPage /></Providers>, { 'GET /api/addons': () => ok({ addons: [] }), ...routes });
+
+test('page · limit · role · search 로 읽고, 쪽을 넘기면 다음 쪽을 읽는다', async () => {
+  signIn();
+  const total = ADMIN_USERS_PAGE_SIZE + 3;
+  const v = await page({
+    'GET /api/admin/users': (call) => {
+      const q = query(call);
+      const first = (Number(q.page) - 1) * ADMIN_USERS_PAGE_SIZE + 1;
+      const count = Math.min(ADMIN_USERS_PAGE_SIZE, total - first + 1);
+      return ok({ users: Array.from({ length: count }, (_, i) => user(first + i, i === 0 && first === 1 ? { role: 'admin' } : {})), total, page: Number(q.page), limit: Number(q.limit) });
+    },
+  });
+  try {
+    await v.until(() => v.text().includes('user1@example.com'), '첫 쪽');
+    assert.deepEqual(query(listCalls(v.calls)[0]), { page: '1', limit: String(ADMIN_USERS_PAGE_SIZE) });
+    const range = () => v.window.document.querySelector('[data-testid="admin-users-range"]')!.textContent;
+    assert.equal(range(), a.users.range.replace('{from}', '1').replace('{to}', String(ADMIN_USERS_PAGE_SIZE)).replace('{total}', String(total)));
+    assert.equal(v.button(a.users.prev).disabled, true);
+    await v.click(v.button(a.users.next));
+    await v.until(() => v.text().includes(`user${total}@example.com`), '둘째 쪽');
+    assert.equal(query(listCalls(v.calls).at(-1)!).page, '2');
+    assert.equal(range(), a.users.range.replace('{from}', String(ADMIN_USERS_PAGE_SIZE + 1)).replace('{to}', String(total)).replace('{total}', String(total)));
+    assert.equal(v.button(a.users.next).disabled, true);
+
+    // 역할을 고르면 첫 쪽부터, 검색어는 입력이 멈춘 뒤 보낸다
+    const select = v.window.document.querySelector<HTMLSelectElement>(`select[aria-label="${a.users.roleFilter}"]`)!;
+    await v.click(select);
+    select.value = 'admin';
+    select.dispatchEvent(new v.window.Event('change', { bubbles: true }));
+    await v.until(() => query(listCalls(v.calls).at(-1)!).role === 'admin', '역할 거르기');
+    assert.equal(query(listCalls(v.calls).at(-1)!).page, '1');
+    await v.type(v.window.document.querySelector<HTMLInputElement>(`input[aria-label="${a.users.searchLabel}"]`)!, '  kim ');
+    await v.until(() => query(listCalls(v.calls).at(-1)!).search === 'kim', '검색어');
+    assert.deepEqual(v.intlErrors, []);
+  } finally { await v.cleanup(); }
+});
+
+test('불러오기 실패는 서버 사유와 다시 시도를, 빈 목록은 빈 문구를 — 서로 섞지 않는다', async () => {
+  signIn();
+  let failing = true;
+  const v = await page({
+    'GET /api/admin/users': () => (failing ? fail(500, 'INTERNAL_ERROR', '사용자 목록 조회 실패') : ok({ users: [], total: 0, page: 1, limit: ADMIN_USERS_PAGE_SIZE })),
+  });
+  try {
+    const doc = v.window.document;
+    await v.until(() => Boolean(doc.querySelector('[data-testid="admin-users-error"]')), '실패 표시');
+    assert.ok(doc.querySelector('[data-testid="admin-users-error"]')!.textContent!.includes('사용자 목록 조회 실패'));
+    assert.equal(doc.querySelector('[data-testid="admin-users-empty"]'), null, '실패를 빈 목록으로 그리지 않는다');
+    assert.equal(doc.querySelector('table'), null, '가짜 줄 없음');
+    failing = false;
+    await v.click(v.button(a.users.retry));
+    await v.until(() => Boolean(doc.querySelector('[data-testid="admin-users-empty"]')), '빈 목록');
+    assert.equal(doc.querySelector('[data-testid="admin-users-empty"]')!.textContent, a.empty);
+    assert.equal(doc.querySelector('[data-testid="admin-users-error"]'), null);
+    assert.equal(doc.querySelector('[data-testid="admin-users-range"]'), null, '빈 목록엔 쪽 넘기기 없음');
+  } finally { await v.cleanup(); }
+});
+
+test('자기 자신은 지우기 단추가 꺼지고, 서버가 거절한 사유(마지막 관리자)는 모달에 그대로 보인다', async () => {
+  signIn();
+  const v = await page({
+    'GET /api/admin/users': () => ok({ users: [user(1, { role: 'admin' }), user(2, { role: 'admin' })], total: 2, page: 1, limit: ADMIN_USERS_PAGE_SIZE }),
+    'DELETE /api/admin/users/2': () => fail(409, 'LAST_ADMIN', '마지막 활성 관리자는 지울 수 없습니다'),
+  });
+  try {
+    const doc = v.window.document;
+    await v.until(() => v.text().includes('user2@example.com'), '목록');
+    const deletes = [...doc.querySelectorAll<HTMLButtonElement>(`button[aria-label="${a.col.delete}"]`)];
+    assert.equal(deletes.length, 2);
+    assert.equal(deletes[0].disabled, true, '자기 자신(#1)');
+    assert.equal(deletes[0].getAttribute('title'), a.users.selfDelete);
+    assert.equal(deletes[1].disabled, false);
+    await v.click(deletes[1]);
+    const dialog = doc.querySelector('[role="dialog"]')!;
+    assert.ok(dialog.textContent!.includes('user2@example.com'));
+    await v.click([...dialog.querySelectorAll('button')].find((b) => b.textContent?.trim() === a.delete)!);
+    await v.until(() => dialog.textContent!.includes('마지막 활성 관리자는 지울 수 없습니다'), '서버 사유');
+    assert.ok(v.calls.some((c) => c.method === 'DELETE' && c.path === '/api/admin/users/2'));
+  } finally { await v.cleanup(); }
+});
+
+test('대시보드 "최근 가입 사용자" 카드에 사용자 목록으로 가는 "모두 보기"', async () => {
+  signIn();
+  const v = await mount(<Providers path="/admin"><AdminPage /></Providers>, {
+    'GET /api/admin/users': () => ok({ users: [user(1)] }),
+  });
+  try {
+    const link = v.window.document.querySelector('a[data-testid="admin-recent-users-all"]')!;
+    assert.equal(link.getAttribute('href'), '/admin/users');
+    assert.equal(link.textContent, a.viewAll);
+    assert.equal(a.viewAll, '모두 보기');
+  } finally { await v.cleanup(); }
+});

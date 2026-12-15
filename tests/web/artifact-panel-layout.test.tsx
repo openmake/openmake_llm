@@ -96,7 +96,7 @@ test('html offers preview and code only and the status bar reports what is known
   const ui = await mountPanel(t, page);
   assert.deepEqual(ui.tabs().map((tab) => tab.textContent?.trim()), ['미리보기', '코드']);
   const status = ui.aside().lastElementChild?.textContent ?? '';
-  assert.match(status, /샌드박스 미리보기/);
+  assert.ok(status.includes(ko.artifacts.panel.sandbox), status);
   assert.match(status, /대시보드\.html/);
   assert.match(status, /1줄/);
   await ui.click(ui.tabs()[1]);

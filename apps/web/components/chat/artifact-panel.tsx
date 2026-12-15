@@ -32,6 +32,7 @@ import {
   MessageSquare,
   Minimize2,
   Share2,
+  ShieldAlert,
   Square,
   Table2,
   WrapText,
@@ -167,6 +168,8 @@ export function ArtifactPanel() {
   const [shareOpen, setShareOpen] = useState(false);
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [commentCount, setCommentCount] = useState<{ id: string; count: number } | null>(null);
+  // 미리보기 셸 CSP 에 막힌 외부 자원 호스트(걸러 낸 글자, 표시 전용) — 새 문서를 띄울 때 ArtifactFrame 이 비운다
+  const [blockedHosts, setBlockedHosts] = useState<string[]>([]);
   // pdf/docx 서버 변환 상태 (P1 Phase 3) — busy 중 중복 실행 차단, 실패 메시지는 머리 밑 1줄.
   const [exportBusy, setExportBusy] = useState<ExportFormat | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
@@ -819,7 +822,14 @@ export function ArtifactPanel() {
               {showDiff ? (
                 diffResult ? <LineDiffView diff={diffResult} /> : null
               ) : (
-                <ArtifactBody artifact={shown} view={effectiveTab} sessionId={active.unsaved ? null : currentSessionId} version={shownVersion} wrap={wrap} />
+                <ArtifactBody
+                  artifact={shown}
+                  view={effectiveTab}
+                  sessionId={active.unsaved ? null : currentSessionId}
+                  version={shownVersion}
+                  wrap={wrap}
+                  onBlockedHostsChange={setBlockedHosts}
+                />
               )}
             </div>
           </div>
@@ -839,12 +849,25 @@ export function ArtifactPanel() {
         </div>
       </div>
 
-      {/* 상태 줄 — 지금 알 수 있는 것만: 샌드박스 미리보기 여부 · 파일 이름 · 줄 수 · 비교 결과 */}
+      {/* 상태 줄 — 지금 알 수 있는 것만: 샌드박스 미리보기 여부(외부 연결 차단 · 막힌 외부 자원 수) · 파일 이름 · 줄 수 · 비교 결과 */}
       <div className="flex shrink-0 items-center gap-2 px-4 pb-2.5 text-xs leading-[1.45] text-muted">
         {effectiveTab === "preview" && previewKind && (
-          <span className="inline-flex shrink-0 items-center gap-1.5">
-            <Lock aria-hidden className="h-[13px] w-[13px]" />
-            {t("panel.sandbox")}
+          <span data-testid="artifact-sandbox-note" title={t("panel.sandbox")} className="inline-flex min-w-0 items-center gap-1.5">
+            <Lock aria-hidden className="h-[13px] w-[13px] shrink-0" />
+            <span className="truncate">{t("panel.sandbox")}</span>
+          </span>
+        )}
+        {/* 막힌 호스트는 셸이 알린 값을 걸러 낸 글자 — 표시에만 쓴다(아티팩트 스크립트가 흉내 낼 수 있다) */}
+        {effectiveTab === "preview" && previewKind && blockedHosts.length > 0 && (
+          <span
+            role="status"
+            data-testid="artifact-blocked-hosts"
+            title={blockedHosts.join(", ")}
+            className="inline-flex shrink-0 items-center gap-1 text-warn"
+          >
+            <ShieldAlert aria-hidden className="h-[13px] w-[13px]" />
+            {t("panel.blockedExternal", { count: blockedHosts.length })}
+            <span className="sr-only">: {blockedHosts.join(", ")}</span>
           </span>
         )}
         <span className="ml-auto flex min-w-0 items-center gap-2">

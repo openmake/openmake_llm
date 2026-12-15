@@ -15,8 +15,16 @@ import { validatePasswordComplexity } from '../services/AuthService';
 import { listAlertHistory, exportAlertHistoryCsv, getAlertStats, getLlmPoolStats, acknowledgeAlert } from './admin-alerts.controller';
 import { getConversations, getStats, exportConversations } from './admin-conversations.controller';
 import type { AuditAction } from '../config/audit-actions';
+import { PAGINATION } from '../config/http-data-limits';
 
 const log = createLogger('AdminController');
+
+/** 쿼리 값이 1 이상의 안전한 정수면 그 수, 아니면 undefined(빈 값·음수·0·소수·숫자 아님·배열) */
+function positiveInt(v: unknown): number | undefined {
+    if (typeof v !== 'string' || !/^\d+$/.test(v)) return undefined;
+    const n = Number(v);
+    return Number.isSafeInteger(n) && n >= 1 ? n : undefined;
+}
 
 /** 도메인 AppError(마지막 관리자 보호 409 등)는 그 상태·메시지로 응답한다 — 500 으로 삼키지 않는다. */
 function sendAppError(res: Response, err: unknown): boolean {
@@ -121,17 +129,23 @@ class AdminController {
 
     /**
      * GET /api/admin/users - 사용자 목록
+     * page·limit 은 1 이상 정수만 받고(아니면 기본값) limit 은 상한까지 — 음수 OFFSET·LIMIT 로 500 이 나거나 한 번에 전체를 읽지 않게.
+     * role 은 아는 역할만, search 는 글자 하나만(같은 이름을 여러 번 주면 배열이 된다).
      */
     private async getUsers(req: Request, res: Response): Promise<void> {
         try {
             const userManager = getUserManager();
             const { page, limit, role, search } = req.query;
+            if (role !== undefined && (typeof role !== 'string' || !isUserRole(role))) {
+                res.status(400).json(badRequest('유효하지 않은 역할입니다'));
+                return;
+            }
 
             const result = await userManager.getAllUsers({
-                page: page ? parseInt(page as string) : undefined,
-                limit: limit ? parseInt(limit as string) : undefined,
-                role: role as UserRole,
-                search: search as string
+                page: positiveInt(page) ?? 1,
+                limit: Math.min(positiveInt(limit) ?? PAGINATION.USERS_DEFAULT_LIMIT, PAGINATION.USERS_MAX_LIMIT),
+                role,
+                search: typeof search === 'string' ? search : undefined,
             });
 
             res.json(success(result));

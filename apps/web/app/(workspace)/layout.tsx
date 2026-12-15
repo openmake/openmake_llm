@@ -1,5 +1,6 @@
 import { Sidebar } from "@/components/sidebar";
 import { MobileSidebar } from "@/components/mobile-sidebar";
+import { WorkspaceMain } from "@/components/workspace-main";
 import { CommandPalette } from "@/components/command-palette";
 import { ToastHost } from "@/components/toast-host";
 import { ConfirmHost } from "@/components/confirm-host";
@@ -35,10 +36,8 @@ export default function WorkspaceLayout({
         틀 밖 화면(종전 PageHeader 띠 + PageBody)은 페이지 루트를 <div> 로 감싸면 flex-1 이 <main> 에 닿지 않으므로
         fragment(<>)를 쓴다 — PageFrame 은 그 자체가 <main> 의 직접 자식이라 루트로 둔다.
       */}
-      {/* data-workspace-main — 토스트가 이 열의 가운데 아래에 선다(components/toast-host.tsx, 시안 v2 .x-toast) */}
-      <main data-workspace-main className="flex min-w-0 flex-1 flex-col overflow-hidden pb-[calc(3.25rem+env(safe-area-inset-bottom))] lg:pb-0">
-        {children}
-      </main>
+      {/* <main> — 좁은 화면에서 하단 탭바가 있는 화면만 그 높이만큼 아래를 비운다(채팅은 탭바 없음 — lib/mobile-shell) */}
+      <WorkspaceMain>{children}</WorkspaceMain>
       {/* 시안 v2 — 명령 팔레트(⌘K, 열렸을 때만 그린다)·토스트 자리(notify)·확인 대화상자 자리(confirmDialog) */}
       <CommandPalette />
       <ToastHost />

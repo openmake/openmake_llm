@@ -53,7 +53,8 @@ test('머리줄 — 시안 .x-top: 높이 52 · 아래 선 없음 · 좌우 16/1
   const c = new Set(header.split(/\s+/));
   for (const x of ['h-[52px]', 'pl-4', 'pr-3', 'items-center']) assert.ok(c.has(x), `머리줄 ${x}`);
   for (const x of ['h-14', 'border-b', 'px-5']) assert.ok(!c.has(x), `종전 ${x} 없음`);
-  assert.match(page, /<div className="min-w-0">\s*<ChatHeaderTitle \/>/, '제목 묶음');
+  // 좁은 화면(max-lg)만 제목을 가운데로 — lg 이상 클래스는 종전 그대로
+  assert.match(page, /<div className="min-w-0 max-lg:flex max-lg:flex-1 max-lg:justify-center">\s*<ChatHeaderTitle \/>/, '제목 묶음');
   // 안쪽 8 은 제목이 맡는다 — 저장된 대화는 제목 단추(시안 .x-title 좌우 8), 그 밖은 같은 여백의 h1 글자(G4)
   const title = src('apps/web/components/chat/chat-header-title.tsx');
   assert.match(title, /const TITLE_BUTTON =\s*"[^"]*\bh-8\b[^"]*\bpx-2\b[^"]*"/, '제목 단추 높이 32 · 좌우 8');

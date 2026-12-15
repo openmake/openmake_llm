@@ -4,6 +4,10 @@
  *
  * 429 대신 `403 {error, message, violation_code, retry_after_sec}` 로 답하는 provider 가 있다(2026-11-03 본문 실측).
  * 기다리면 풀리므로 재시도 대상이지만, 키가 무효·폐기라는 403 은 같은 모양이어도 기다려서 풀리지 않는다.
+ *
+ * LiteLLM 게이트웨이 경유는 상류 error 가 객체일 때만 그 추가 필드를 `error.provider_specific_fields` 로 옮긴다 —
+ * 상류가 직접 준 필드가 없으면 거기서 `retry_after_sec`·`violation_code` 를 읽는다(같은 값 검사·키 거절 우선).
+ * HASA 처럼 상류 error 가 글자인 응답은 게이트웨이가 시간까지 버려 여기서도 일시 차단이 아니다(재시도 없음).
  */
 import { isProviderKeyRejection } from './provider-key-rejection';
 
@@ -17,16 +21,28 @@ export interface TemporaryBlock {
 /** 로그에 남기는 위반 코드 문자 제한 — provider 문자열을 그대로 로그·헤더에 싣지 않는다 */
 const CODE_MAX_CHARS = 64;
 
-/** 403 본문이 "잠시 뒤 풀리는 차단" 이면 그 내용, 아니면 null(키 거절·기다릴 시간을 모르는 403·403 아님) */
+/**
+ * 403 본문이 "잠시 뒤 풀리는 차단" 이면 그 내용, 아니면 null(키 거절·기다릴 시간을 모르는 403·403 아님).
+ * 키 거절 판정은 본문 전체로 먼저 한다 — 게이트웨이가 옮긴 `violation_code` 가 키 무효여도 null 이다(재시도 0).
+ */
 export function parseTemporaryBlock(status: number | undefined, body: string): TemporaryBlock | null {
     if (status !== 403 || isProviderKeyRejection(status, body)) return null;
     let json: unknown;
     try { json = JSON.parse(body); } catch { return null; }
-    if (!json || typeof json !== 'object') return null;
-    const { retry_after_sec: secs, violation_code: code } = json as { retry_after_sec?: unknown; violation_code?: unknown };
+    const fields = blockFields(json);
+    if (!fields) return null;
+    const { retry_after_sec: secs, violation_code: code } = fields;
     if (typeof secs !== 'number' || !Number.isFinite(secs) || secs < 0) return null;
     const clean = typeof code === 'string' ? code.replace(/[^\w.-]/g, '').slice(0, CODE_MAX_CHARS) : '';
     return { code: clean || 'unknown', retryAfterMs: Math.ceil(secs * 1000) };
+}
+
+/** 대기 판정에 쓰는 필드 묶음 — 상류가 직접 준 본문이 먼저, 그 본문에 대기 시간이 없으면 게이트웨이가 옮겨 실은 필드 */
+function blockFields(json: unknown): Record<string, unknown> | undefined {
+    const o = asRecord(json);
+    if (!o) return undefined;
+    if (o.retry_after_sec !== undefined) return o;
+    return asRecord(gatewayError(o)?.provider_specific_fields) ?? o;
 }
 
 /** 로그에 남길 403 필드 — 본문 전체는 남기지 않는다(무엇이 들었는지 provider 마다 다르다) */
@@ -45,6 +61,7 @@ const pickFields = (o: Record<string, unknown>, fields: readonly string[]): stri
  * LiteLLM 게이트웨이가 만든 오류 본문의 error 객체 — `{error:{message:"litellm.…", provider_specific_fields?}}`.
  * 상류 본문의 error 가 객체일 때만 그 안의 추가 필드를 provider_specific_fields 로 옮기고, HASA 처럼 error 가 글자이면
  * message·violation_code 등을 모두 버린다(2026-12-13 LiteLLM 1.113.3·openai-python 3.68.0 격리 재현).
+ * 옮긴 필드는 로그 사유(describeForbidden)와 일시 차단 대기 판정(parseTemporaryBlock) 둘 다에 쓴다.
  */
 function gatewayError(o: Record<string, unknown>): Record<string, unknown> | undefined {
     const e = asRecord(o.error);

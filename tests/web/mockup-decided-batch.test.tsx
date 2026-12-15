@@ -17,6 +17,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
 import { PathnameContext, SearchParamsContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime';
 import { MobileSidebar } from '../../apps/web/components/mobile-sidebar';
+import { MobileMenuButton } from '../../apps/web/components/chat/mobile-chat-header';
 import { Sidebar } from '../../apps/web/components/sidebar';
 import { ToastHost } from '../../apps/web/components/toast-host';
 import { ConfirmHost } from '../../apps/web/components/confirm-host';
@@ -78,7 +79,8 @@ function sections(root: ParentNode) {
 
 test('N4 — 390 드로어는 대화 묶음이 폴더보다 위, 데스크톱 사이드바는 폴더가 위 그대로', async () => {
   signIn();
-  const drawer = await mount(<Shell><MobileSidebar /></Shell>, sidebarRoutes);
+  // 채팅(`/`)은 하단 탭바가 없어 머리줄 ☰ 로 드로어를 연다
+  const drawer = await mount(<Shell><MobileMenuButton /><MobileSidebar /></Shell>, sidebarRoutes);
   try {
     await drawer.click(drawer.window.document.querySelector(`button[aria-label="${ko.mobileNav.openMenu}"]`)!);
     await drawer.until(() => !!drawer.window.document.querySelector('[role="dialog"] [data-recent-sessions] li'), '드로어의 대화 목록');

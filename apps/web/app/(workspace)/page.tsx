@@ -6,6 +6,7 @@ import { ChatContextBanners } from "@/components/chat/chat-context-banners";
 import { ChatHeaderTitle } from "@/components/chat/chat-header-title";
 import { ChatStage } from "@/components/chat/chat-stage";
 import { CompareEntry } from "@/components/chat/empty-hero";
+import { MobileMenuButton, MobileNewChatButton } from "@/components/chat/mobile-chat-header";
 import { PanelSidebarRail } from "@/lib/panel-sidebar-rail";
 import { OpenSessionFromLink } from "@/lib/chat-session-link";
 
@@ -16,15 +17,21 @@ export default function ChatPage() {
       {/* 머리줄 — 시안 .x-top: 높이 52 · 선 없음 · 좌우 16/12. 제목은 시안 제목 단추(안쪽 여백 8)와 같은 x 에 둔다.
           오른쪽 단추는 시안 ghost sm(28 · 13px · 모서리 8, 터치 44) — 사이 4.
           화면 폭 전체에 걸친다 — 출처 · 아티팩트 패널은 이 아래에서 시작한다(시안 .x-srcpanel · .x-panel) */}
-      <header className="flex h-[52px] shrink-0 items-center justify-between gap-1.5 pl-4 pr-3">
+      {/* 좁은 화면(lg 아래)은 시안 v2 모바일 .x-top — ☰ · 가운데 제목 ▾ · ✎, 좌우 6. 하단 탭바가 없어 ☰ 가 메뉴 드로어를 연다.
+          공유 · 아티팩트 단추는 제목 ▾ 메뉴로 옮긴다(chat-header-title). lg 이상은 종전 그대로 */}
+      <header className="flex h-[52px] shrink-0 items-center justify-between gap-1.5 pl-4 pr-3 max-lg:gap-1 max-lg:px-1.5">
+        <MobileMenuButton />
         {/* 제목 글자는 안쪽 여백 8 뒤에 온다 — 저장된 대화는 제목 단추(시안 .x-title, ▾ 메뉴), 그 밖은 같은 여백의 글자 */}
-        <div className="min-w-0">
+        <div className="min-w-0 max-lg:flex max-lg:flex-1 max-lg:justify-center">
           <ChatHeaderTitle />
         </div>
         <div className="flex shrink-0 items-center gap-1">
           <CompareEntry />
-          <ConversationShareButton />
-          <ArtifactToggle />
+          <div className="contents max-lg:hidden">
+            <ConversationShareButton />
+            <ArtifactToggle />
+          </div>
+          <MobileNewChatButton />
         </div>
       </header>
 

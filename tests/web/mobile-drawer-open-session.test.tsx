@@ -12,6 +12,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
 import { PathnameContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime';
 import { MobileSidebar } from '../../apps/web/components/mobile-sidebar';
+import { MobileMenuButton } from '../../apps/web/components/chat/mobile-chat-header';
 import { ToastHost } from '../../apps/web/components/toast-host';
 import { useAppStore } from '../../apps/web/lib/store';
 import ko from '../../apps/web/messages/ko.json';
@@ -58,7 +59,8 @@ async function view(routes: Routes, { pathname = '/' }: { pathname?: string } = 
   const v = await mount(
     <AppRouterContext.Provider value={router as never}>
       <PathnameContext.Provider value={pathname}>
-        <QueryClientProvider client={client}><MobileSidebar /><ToastHost /></QueryClientProvider>
+        {/* 채팅(`/`)은 하단 탭바가 없어 머리줄 ☰ 로 드로어를 연다 — 다른 화면은 탭바 "메뉴"(같은 이름) */}
+        <QueryClientProvider client={client}>{pathname === '/' && <MobileMenuButton />}<MobileSidebar /><ToastHost /></QueryClientProvider>
       </PathnameContext.Provider>
     </AppRouterContext.Provider>,
     routes,

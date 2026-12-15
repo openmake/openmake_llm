@@ -28,6 +28,7 @@
       "schedulesAdmin": "Aufgaben-Zeitpläne",
       "approvals": "Freigaben",
       "organizationsAdmin": "Organisationen",
+      "usersAdmin": "Benutzer",
       "costRatesAdmin": "Kostensätze",
       "bridgeDevicesAdmin": "Verbundene Geräte",
       "agentTaskMetricsAdmin": "Aufgabenmetriken",
@@ -243,6 +244,12 @@
       "noMatch": "Keine Treffer",
       "notInList": "(nicht in der Liste)"
     },
+    "dictation": {
+      "title": "Diktieren (Spracheingabe)",
+      "description": "Die Mikrofontaste im Eingabefeld nutzt die Spracherkennung Ihres Browsers. Ihre Stimme wird auf den Servern des Browserherstellers (z. B. Google bei Chrome, Microsoft bei Edge, Apple bei Safari) in Text umgewandelt und erreicht die Server dieses Dienstes nicht. Beim ersten Einschalten werden Sie ebenfalls darauf hingewiesen.",
+      "supported": "In diesem Browser verfügbar",
+      "unsupported": "In diesem Browser nicht unterstützt"
+    },
     "dataExport": {
       "title": "Meine Daten exportieren",
       "description": "Laden Sie alle Ihre Kontodaten als JSON-Datei herunter (DSGVO).",
@@ -357,6 +364,25 @@
     "responseStyle": "Antwortstil",
     "stop": "Stopp",
     "send": "Senden",
+    "dictation": {
+      "label": "Diktieren",
+      "stopHint": "Diktieren beenden",
+      "listening": "Hört zu. Das Gesagte wird ins Eingabefeld geschrieben.",
+      "stopped": "Diktieren beendet.",
+      "notice": {
+        "title": "Hinweis zum Diktieren",
+        "message": "Das Diktieren nutzt die Spracherkennung Ihres Browsers. Ihre Stimme wird an die Server des Browserherstellers gesendet (z. B. Google bei Chrome, Microsoft bei Edge, Apple bei Safari) und dort in Text umgewandelt.\nDie Server dieses Dienstes erhalten Ihre Stimme nicht. Der Text landet nur im Eingabefeld und lässt sich vor dem Senden bearbeiten.",
+        "confirm": "Diktieren starten"
+      },
+      "errors": {
+        "denied": { "message": "Mikrofon kann nicht verwendet werden", "detail": "Erlauben Sie das Mikrofon in den Website-Einstellungen neben der Adressleiste und versuchen Sie es erneut." },
+        "noMic": { "message": "Kein Mikrofon gefunden", "detail": "Prüfen Sie, ob ein Mikrofon angeschlossen ist." },
+        "network": { "message": "Spracherkennungsdienst nicht erreichbar", "detail": "Prüfen Sie Ihre Internetverbindung und versuchen Sie es erneut." },
+        "noSpeech": { "message": "Keine Sprache erkannt, Diktieren beendet", "detail": "Drücken Sie die Taste erneut und sprechen Sie." },
+        "language": { "message": "Dieser Browser unterstützt das Diktieren in der aktuellen Sprache nicht", "detail": "Verwenden Sie einen anderen Browser oder ändern Sie die Anzeigesprache." },
+        "failed": { "message": "Diktieren konnte nicht gestartet werden", "detail": "Versuchen Sie es gleich noch einmal." }
+      }
+    },
     "disclaimer": "OpenMake kann Fehler machen. Prüfen Sie bei wichtigen Inhalten die Quellen.",
     "suppressedTag": "(nicht angewendet)",
     "externalModeNotice": "Diskussion und Deep Research laufen auf dem ausgewählten externen Modell.",
@@ -842,7 +868,8 @@
       "copied": "Kopiert",
       "fullscreen": "Vollbild",
       "splitView": "Geteilte Ansicht",
-      "sandbox": "Sandbox-Vorschau",
+      "sandbox": "Sandbox · externe Verbindungen blockiert (nur Bibliotheks-CDNs)",
+      "blockedExternal": "{count, plural, one {# externe Ressource blockiert} other {# externe Ressourcen blockiert}}",
       "lines": "{count, plural, one {# Zeile} other {# Zeilen}}",
       "unsaved": "Nicht gespeichert",
       "unsavedNotice": "Nur der empfangene Teil ist da. Dieses Artefakt wurde nicht gespeichert.",
@@ -1763,6 +1790,23 @@
     "quickLinksHeading": "Schnellverwaltung",
     "recentUsers": "Kürzlich registrierte Benutzer",
     "viewAll": "Alle anzeigen",
+    "users": {
+      "title": "Benutzer",
+      "description": "Benutzer finden und ihre Rollen und ihren Status verwalten",
+      "searchLabel": "Benutzer suchen",
+      "searchPlaceholder": "Nach E-Mail oder Benutzername suchen",
+      "roleFilter": "Rolle",
+      "allRoles": "Alle Rollen",
+      "loading": "Benutzerliste wird geladen",
+      "loadError": "Die Benutzerliste konnte nicht geladen werden.",
+      "retry": "Erneut versuchen",
+      "emptyFiltered": "Keine Benutzer entsprechen diesen Filtern.",
+      "range": "{from}–{to} von {total}",
+      "prev": "Zurück",
+      "next": "Weiter",
+      "pageNav": "Seiten der Benutzerliste",
+      "selfDelete": "Sie können Ihr eigenes Konto nicht löschen"
+    },
     "guardianPending": "Einwilligung für Minderjährige ausstehend",
     "approve": "Freigeben",
     "close": "Schließen",

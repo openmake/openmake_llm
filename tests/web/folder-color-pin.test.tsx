@@ -16,6 +16,7 @@ import { PathnameContext } from 'next/dist/shared/lib/hooks-client-context.share
 import { CONVERSATION_FOLDER_COLORS } from '@openmake/config';
 import { Sidebar } from '../../apps/web/components/sidebar';
 import { MobileSidebar } from '../../apps/web/components/mobile-sidebar';
+import { MobileMenuButton } from '../../apps/web/components/chat/mobile-chat-header';
 import { ChatHeaderTitle } from '../../apps/web/components/chat/chat-header-title';
 import { ToastHost } from '../../apps/web/components/toast-host';
 import { ConfirmHost } from '../../apps/web/components/confirm-host';
@@ -157,7 +158,8 @@ test('사이드바 — 고정됨 묶음: 폴더 다음 · 날짜 묶음 앞, 고
 
 test('드로어(390) — 고정됨이 최근 대화 맨 위(폴더보다 위)', async () => {
   signIn();
-  const v = await mount(<Shell><MobileSidebar /></Shell>, routes());
+  // 채팅(`/`)은 하단 탭바가 없어 머리줄 ☰ 로 드로어를 연다
+  const v = await mount(<Shell><MobileMenuButton /><MobileSidebar /></Shell>, routes());
   try {
     await v.click(doc(v).querySelector(`button[aria-label="${ko.mobileNav.openMenu}"]`)!);
     await v.until(() => !!doc(v).querySelector('[role="dialog"] [data-pinned-sessions] li'), '드로어 고정됨');
