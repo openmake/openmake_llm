@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.184.0](https://github.com/openmake/openmake_llm/compare/v1.183.0...v1.184.0) (2026-12-15)
+
+
+### ✨ 기능
+
+* **install:** 업데이트 확인이 같은 판에서 새로 들어올 구성요소를 알린다 ([7c9d6d1](https://github.com/openmake/openmake_llm/commit/7c9d6d1950d8d1e6a6120f7aab5fd75b8fcfbae8))
+* **install:** 플러그인에 동봉된 MCP 서버를 설치하고 샌드박스에서 실행한다 ([f0f8bdc](https://github.com/openmake/openmake_llm/commit/f0f8bdcfc80da28836948a5058e2219aed6288b3))
+
+
+### ♻️ 리팩터링
+
+* **mcp-runtime:** 600줄 상한에 맞춰 동봉 폴더 설정과 펼친 폴더 찾기를 옮긴다 ([83c7995](https://github.com/openmake/openmake_llm/commit/83c79957c759a3de1b7d907c61450e399de71cf7))
+
 ## [1.183.0](https://github.com/openmake/openmake_llm/compare/v1.182.5...v1.183.0) (2026-12-15)
 
 
