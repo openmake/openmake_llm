@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, type MouseEvent as ReactMouseEvent } from "react";
+import { useEffect, type MouseEvent as ReactMouseEvent } from "react";
 import { usePathname } from "next/navigation";
 import Link from "next/link";
 import { MessageSquare, Sparkles, Menu, X, LogIn, Package } from "lucide-react";
@@ -11,8 +11,13 @@ import { NAV_ROLE_RANK, type NavRole } from "@/lib/nav";
 import { cn } from "@/lib/utils";
 import { useFocusTrap } from "@/components/ui/primitives";
 import { EXTENSIONS_PATH } from "@/lib/extensions-workspace";
+import { hasMobileTabBar } from "@/lib/mobile-shell";
 
-/** 모바일: 하단 탭바(44px+ 터치 타깃) + "메뉴" 탭으로 전체 드로어. 데스크탑(lg)은 고정 사이드바. */
+/**
+ * 모바일: 하단 탭바(44px+ 터치 타깃) + "메뉴" 탭으로 전체 드로어. 데스크탑(lg)은 고정 사이드바.
+ * 채팅(`/`)은 탭바를 그리지 않고 머리줄 ☰ 가 같은 드로어를 연다(lib/mobile-shell) — 열림은 store.mobileDrawerOpen 하나라
+ * 닫힘 규칙 · 포커스 가두기 · 닫은 뒤 연 단추로 포커스 되돌리기(useFocusTrap)가 어느 단추로 열든 같다.
+ */
 const TABS: { labelKey: string; href: string; icon: typeof MessageSquare; minRole: NavRole }[] = [
   { labelKey: "chat", href: "/", icon: MessageSquare, minRole: "guest" },
   { labelKey: "agent", href: "/agent-tasks", icon: Sparkles, minRole: "user" },
@@ -47,7 +52,8 @@ const TAB_ITEM =
 
 export function MobileSidebar() {
   const t = useTranslations("mobileNav");
-  const [open, setOpen] = useState(false);
+  const open = useAppStore((s) => s.mobileDrawerOpen);
+  const setOpen = useAppStore((s) => s.setMobileDrawerOpen);
   const pathname = usePathname();
   const chatEpoch = useAppStore((s) => s.chatEpoch);
   const user = useAppStore((s) => s.auth.currentUser);
@@ -60,7 +66,7 @@ export function MobileSidebar() {
 
   // 채팅 화면에서 새 대화를 열면 URL 이 그대로여도 드로어를 닫는다.
   // 지난 대화를 열 때는 셋 다 바뀌지 않으므로(이미 `/` 면 주소도 그대로) 사이드바가 열림(opened)을 알려 닫는다.
-  useEffect(() => setOpen(false), [pathname, chatEpoch, paletteOpen]);
+  useEffect(() => setOpen(false), [pathname, chatEpoch, paletteOpen, setOpen]);
   // 드로어 focus trap·Escape 닫기(F19.8)
   const drawerRef = useFocusTrap<HTMLDivElement>(drawerOpen, () => setOpen(false));
 
@@ -103,41 +109,43 @@ export function MobileSidebar() {
         </div>
       )}
 
-      {/* 하단 탭바 (모바일 전용) */}
+      {/* 하단 탭바 (모바일 전용, 채팅 화면 제외 — 채팅은 머리줄 ☰) */}
       {/* data-toast-clearance — 토스트는 탭바 위로 띄운다(components/toast-host.tsx) */}
-      <nav data-toast-clearance className="fixed inset-x-0 bottom-0 z-30 flex items-stretch border-t border-border bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden">
-        {tabs.map((tab) => (
-          <Link
-            key={tab.href}
-            href={tab.href}
-            aria-current={isActive(tab.href) ? "page" : undefined}
-            className={cn(
-              TAB_ITEM,
-              isActive(tab.href) ? "text-accent" : "text-muted hover:text-fg",
-            )}
-          >
-            <tab.icon className="h-5 w-5" />
-            {t(tab.labelKey)}
-          </Link>
-        ))}
-        {!user && (
-          <Link
-            href="/login"
+      {hasMobileTabBar(pathname) && (
+        <nav data-toast-clearance className="fixed inset-x-0 bottom-0 z-30 flex items-stretch border-t border-border bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden">
+          {tabs.map((tab) => (
+            <Link
+              key={tab.href}
+              href={tab.href}
+              aria-current={isActive(tab.href) ? "page" : undefined}
+              className={cn(
+                TAB_ITEM,
+                isActive(tab.href) ? "text-accent" : "text-muted hover:text-fg",
+              )}
+            >
+              <tab.icon className="h-5 w-5" />
+              {t(tab.labelKey)}
+            </Link>
+          ))}
+          {!user && (
+            <Link
+              href="/login"
+              className={cn(TAB_ITEM, "text-muted hover:text-fg")}
+            >
+              <LogIn className="h-5 w-5" />
+              {t("login")}
+            </Link>
+          )}
+          <button
+            onClick={() => setOpen(true)}
+            aria-label={t("openMenu")}
             className={cn(TAB_ITEM, "text-muted hover:text-fg")}
           >
-            <LogIn className="h-5 w-5" />
-            {t("login")}
-          </Link>
-        )}
-        <button
-          onClick={() => setOpen(true)}
-          aria-label={t("openMenu")}
-          className={cn(TAB_ITEM, "text-muted hover:text-fg")}
-        >
-          <Menu className="h-5 w-5" />
-          {t("menu")}
-        </button>
-      </nav>
+            <Menu className="h-5 w-5" />
+            {t("menu")}
+          </button>
+        </nav>
+      )}
     </>
   );
 }

@@ -349,6 +349,7 @@ export function ArtifactBody({
   sessionId,
   version,
   wrap = false,
+  onBlockedHostsChange,
 }: {
   artifact: Artifact;
   view: ArtifactView;
@@ -356,6 +357,8 @@ export function ArtifactBody({
   version?: number | null;
   /** 코드 탭 줄 번호 보기에서 긴 줄 꺾기 — 패널 탭 줄의 "줄바꿈" 토글(기본 끔, 답 본문 코드 블록과 같다) */
   wrap?: boolean;
+  /** 미리보기(셸) CSP 에 막힌 외부 자원 호스트 — 패널 바닥 줄 표시용(ArtifactFrame 참고) */
+  onBlockedHostsChange?: (hosts: string[]) => void;
 }) {
   const { kind, lang, content, streaming } = artifact;
   const previewKind = previewKindFor(kind, lang);
@@ -378,7 +381,7 @@ export function ArtifactBody({
   if (kind === "csv") return <CsvTable content={content} />;
   // 미리보기 가능(html/svg/mermaid/chart/react) — kind=code+웹 lang(예: ```html 펜스) 포함
   if (previewKind) {
-    return <ArtifactFrame html={buildArtifactSrcDoc(previewKind, content)} title={artifact.title} />;
+    return <ArtifactFrame html={buildArtifactSrcDoc(previewKind, content)} title={artifact.title} onBlockedHostsChange={onBlockedHostsChange} />;
   }
   // 미지원 kind → 코드 폴백
   return <RawView content={content} lang="" />;

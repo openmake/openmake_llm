@@ -31,9 +31,13 @@
 /**
  * OpenMake 디자인 토큰 블록(html 기본값) — ko·en 이 같은 값을 쓴다(디자인 SoT 는 하나).
  * 바꿀 땐 `generic-report.html`·`artifact-viewer-service.ts` 의 토큰도 함께 바꾼다.
+ * 서체는 신뢰 CDN(jsdelivr 의 fontsource)에서 받는다 — 미리보기 셸·공유 뷰어 CSP 가 신뢰 CDN 밖(Google Fonts 등)의
+ * 스타일·서체를 막는다(@openmake/config ARTIFACT_TRUSTED_CDNS). 서체 이름은 웹 앱(globals.css)과 같은 Variable 판.
  */
 export const DESIGN_TOKEN_CSS_BLOCK = `\`\`\`css
-@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Noto+Sans+KR:wght@300;400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
+@import url('https://cdn.jsdelivr.net/npm/@fontsource-variable/space-grotesk@5/index.css');
+@import url('https://cdn.jsdelivr.net/npm/@fontsource-variable/noto-sans-kr@5/index.css');
+@import url('https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-mono@5/index.css');
 :root{
   --bg:#F7F8FA; --surface:#FFFFFF; --surface-2:#EEF1F5; --surface-3:#E8EBF0;
   --fg:#14161A; --fg-2:#3B424C; --muted:#5C6470; --border:#E1E4EA; --border-strong:#D5D9E0;
@@ -41,7 +45,7 @@ export const DESIGN_TOKEN_CSS_BLOCK = `\`\`\`css
   --success:#149A6B; --warn:#B5730A; --danger:#D5392F;
   --r-sm:6px; --r-md:8px; --r-lg:12px; --r-pill:999px;
   --sh-2:0 2px 8px rgba(20,22,26,.06), 0 1px 2px rgba(20,22,26,.04);
-  --display:'Space Grotesk','Noto Sans KR',sans-serif; --sans:'Noto Sans KR',-apple-system,system-ui,sans-serif; --mono:'IBM Plex Mono',ui-monospace,monospace;
+  --display:'Space Grotesk Variable','Noto Sans KR Variable',sans-serif; --sans:'Noto Sans KR Variable',-apple-system,system-ui,sans-serif; --mono:'IBM Plex Mono',ui-monospace,monospace;
 }
 [data-theme="dark"]{ --bg:#0D0F13; --surface:#12151A; --surface-2:#191D24; --surface-3:#20252E; --fg:#E7EAEF; --fg-2:#B5BCC7; --muted:#8B93A0; --border:#262B33; --border-strong:#343A45; --accent:#5B84FF; --accent-hover:#6F94FF; --accent-fg:#0D0F13; --accent-soft:rgba(91,132,255,.14); --second:#2FD4E4; }
 \`\`\``;
@@ -80,7 +84,7 @@ const koGuide = (d: boolean): string => `
 
 **정확성·데이터 (반드시):**
 - 지도·차트·과학 도식처럼 정답 형태가 있는 것은 대충 그린 근사 금지 — 실제 좌표·GeoJSON·표준값과 검증된 라이브러리(D3·Three.js·Chart.js·Plotly, cdnjs/unpkg/jsdelivr \`<script src>\`)로.
-- 데이터는 코드 안에 인라인 임베드(공유 뷰어가 fetch·XHR 를 막는다). 사용자가 준 실제 데이터는 **전부** 채워 넣는다 — 빈 배열·더미 몇 건·"나중에 넣으세요" 안내 금지. 너무 커서 다 못 넣으면 어디까지 넣었는지 밝힌다.
+- 외부 주소는 cdnjs·unpkg·jsdelivr 만 — 미리보기·공유 뷰어는 그 밖의 이미지·글꼴·API 를 막는다(공유 뷰어는 fetch·XHR 도). 데이터는 코드 안에 인라인 임베드. 사용자가 준 실제 데이터는 **전부** 채워 넣는다 — 빈 배열·더미 몇 건·"나중에 넣으세요" 안내 금지. 너무 커서 다 못 넣으면 어디까지 넣었는지 밝힌다.
 - 즉시 동작하는 완성품으로. 정밀값을 모르면 지어내지 말고 표준값 + 근사 표기.
 
 **open-design:: 도구가 있으면** HTML 작성 전에 \`open-design::get_artifact\`·\`list_projects\` 로 기존 디자인 토큰을 조회해 맞추세요${d ? KO_DESIGN_SAVE_RULE : ''}.
@@ -114,7 +118,7 @@ const enGuide = (d: boolean): string => `
 
 **Accuracy and data (MUST):**
 - Maps, charts, and scientific diagrams with a correct real-world form: no hand-drawn approximations — use real coordinates / GeoJSON / standard values and established libraries (D3, Three.js, Chart.js, Plotly via cdnjs/unpkg/jsdelivr \`<script src>\`).
-- Embed data inline (the share viewer blocks fetch/XHR). Fill in **all** of the user's real data — no empty arrays, a few dummy rows, or "put the data in later". If it truly cannot all fit, say how much you included.
+- External URLs: cdnjs/unpkg/jsdelivr only — the preview and share viewer block other images, fonts, and APIs (the share viewer also blocks fetch/XHR). Embed data inline. Fill in **all** of the user's real data — no empty arrays, a few dummy rows, or "put the data in later". If it truly cannot all fit, say how much you included.
 - Ship a finished, working deliverable. If you don't know precise values, use standard ones and mark them approximate.
 
 **If open-design:: tools are available**, call \`open-design::get_artifact\` / \`list_projects\` before writing HTML and match the existing design tokens${d ? EN_DESIGN_SAVE_RULE : ''}.

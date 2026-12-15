@@ -65,6 +65,7 @@ const ADMIN_NAVIGATION = [
   ] },
   { id: "accounts", pages: [
     { href: "/admin/organizations", labelKey: "nav.items.organizationsAdmin" },
+    { href: "/admin/users", labelKey: "nav.items.usersAdmin" },
     { href: "/admin/quota-requests", labelKey: "nav.items.quotaRequestsAdmin" },
     { href: "/admin/cost-rates", labelKey: "nav.items.costRatesAdmin" },
   ] },

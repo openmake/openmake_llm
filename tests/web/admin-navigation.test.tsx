@@ -15,7 +15,7 @@ const groups = {
   health: ['/admin/metrics', '/admin/slo', '/admin/alerts', '/admin/mcp-monitoring'],
   ai: ['/admin/model-roles', '/admin/evaluations', '/admin/mcp-catalog', '/admin/mcp-registry', '/admin/extensions'],
   tasks: ['/admin/agent-task-metrics', '/admin/schedules'],
-  accounts: ['/admin/organizations', '/admin/quota-requests', '/admin/cost-rates'],
+  accounts: ['/admin/organizations', '/admin/users', '/admin/quota-requests', '/admin/cost-rates'],
   system: ['/admin/system-settings', '/admin/addons', '/admin/audit', '/admin/bridge-devices'],
 } as const;
 
@@ -44,7 +44,7 @@ function groupNav(view: View, group: keyof typeof groups) {
   return view.window.document.querySelector('nav[aria-label="' + ko.adminNavigation.groups[group] + '"]');
 }
 
-test('관리자 21개 경로에서 일곱 그룹을 표시하고 현재 그룹의 페이지만 보여 준다', async () => {
+test('관리자 22개 경로에서 일곱 그룹을 표시하고 현재 그룹의 페이지만 보여 준다', async () => {
   identity('admin');
   const client = new QueryClient({ defaultOptions: { queries: { gcTime: 0, retry: false } } });
   const v = await mount(screen('/admin', client), {

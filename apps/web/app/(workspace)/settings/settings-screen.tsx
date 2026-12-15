@@ -49,6 +49,7 @@ import { ModelAssignmentsSection } from "@/components/settings/model-assignments
 import { useEnabledWebAddons } from "@/addons/registry";
 import { useErrorText } from "@/lib/error-text";
 import { confirmDialog } from "@/lib/confirm-dialog";
+import { useDictationSupported } from "@/lib/speech-dictation";
 
 /* ── 탭 정의 ────────────────────────────────────────────── */
 /**
@@ -155,6 +156,17 @@ function FieldRow({
       {/* 폭이 있는 컨트롤(select·입력)은 w-full 로 칸을 채우고, 스위치·세그먼트·버튼은 오른쪽에 붙는다 */}
       <div className={cn("flex shrink-0 flex-col sm:w-full sm:max-w-xs sm:items-end", inline && "ml-auto max-w-full items-end")}>{children}</div>
     </div>
+  );
+}
+
+/** 개인정보 — 입력창 받아쓰기의 소리가 어디로 가는지(처음 켤 때 안내와 같은 내용)와 이 브라우저의 지원 여부 */
+function DictationPrivacyRow() {
+  const t = useTranslations("settings.dictation");
+  const supported = useDictationSupported();
+  return (
+    <FieldRow inline title={t("title")} description={t("description")}>
+      <span className="text-[13px] text-muted">{supported ? t("supported") : t("unsupported")}</span>
+    </FieldRow>
   );
 }
 
@@ -1001,6 +1013,7 @@ export default function SettingsPage() {
                       {exporting ? tSettings("dataExport.exporting") : tSettings("dataExport.button")}
                     </Button>
                   </FieldRow>
+                  <DictationPrivacyRow />
                   {consents.map((c) => (
                     <FieldRow
                       inline

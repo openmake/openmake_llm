@@ -5,14 +5,18 @@
  * 받은 응답 그대로다(모델 이름만 모의 값).
  * - 상류 error 가 글자(HASA 모양)면 게이트웨이가 message·violation_code·retry_after_sec 를 모두 버린다.
  * - 상류 error 가 객체(OpenAI 표준 모양)면 추가 필드를 error.provider_specific_fields 로 옮긴다.
+ *   옮긴 retry_after_sec 는 직결과 같은 일시 차단 판정(재시도 1회 상한·키 거절 우선)에 쓴다.
  */
+import { createServer, type IncomingHttpHeaders } from 'node:http';
+import { once } from 'node:events';
+import type { AddressInfo } from 'node:net';
 import OpenAI from 'openai';
 import { EXTERNAL_PROVIDER_THROTTLE } from '../../config/runtime-limits';
 import { describeForbidden, parseTemporaryBlock } from '../../config/provider-temporary-block';
 import { isProviderKeyRejection } from '../../config/provider-key-rejection';
 import { blockFromError, denialFromError, withBlockHeaders } from '../block-headers';
 import { throttleExternalClient, __resetExternalThrottleForTest } from '../external-throttle';
-import type { LLMClient } from '../client';
+import { createClient, type LLMClient } from '../client';
 
 /** 상류(HASA 모양) 모의 본문 — 저장소 시험 고정값과 같은 모양의 가짜 값 */
 const HASA = {
@@ -102,18 +106,75 @@ describe('게이트웨이 — 표준 모양 403 은 옮겨 실은 필드를 사�
         expect(d).not.toContain('mock std message');
     });
 
-    it('옮긴 일시 차단 필드는 기록만 하고 대기·재시도 판정은 바꾸지 않는다(추가 재시도 없음)', async () => {
+    it('옮긴 대기 시간은 직결과 같은 일시 차단이다 — 한 번만 다시 보내고, 다시 막히면 그대로 던진다', async () => {
         const body = relayed({ violation_code: 'rate_limit', retry_after_sec: 0.01 });
         expect(describeForbidden(body)).toBe('게이트웨이 전달 violation_code=rate_limit retry_after_sec=0.01');
-        expect(parseTemporaryBlock(403, body)).toBeNull();
+        expect(parseTemporaryBlock(403, body)).toEqual({ code: 'rate_limit', retryAfterMs: 10 });
         const err = await sdkError(body);
+        expect(blockFromError(err)).toEqual({ code: 'rate_limit', retryAfterMs: 10 });
+        expect(denialFromError(err)).toBe('일시 차단');
+        let calls = 0;
+        const client = throttleExternalClient(fake(async () => { calls++; throw err; }), 'hasa', 'key-a');
+        await expect(client.chat([], undefined)).rejects.toBe(err);
+        expect(calls).toBe(2);
+    });
+
+    it('옮긴 violation_code 가 키 무효면 대기 시간이 있어도 키 거절이다(재시도 0)', async () => {
+        expect(parseTemporaryBlock(403, RELAYED_KEY)).toBeNull();
+        const err = await sdkError(RELAYED_KEY);
         expect(blockFromError(err)).toBeNull();
-        expect(denialFromError(err)).toBeUndefined();
         let calls = 0;
         const client = throttleExternalClient(fake(async () => { calls++; throw err; }), 'hasa', 'key-a');
         await expect(client.chat([], undefined)).rejects.toBe(err);
         expect(calls).toBe(1);
     });
+
+    it('값 검사는 직결과 같다 — 음수·유한수 아님·글자는 일시 차단이 아니고, 상류 직접 필드가 먼저다', () => {
+        for (const secs of [-1, '5', null]) expect(parseTemporaryBlock(403, relayed({ violation_code: 'rate_limit', retry_after_sec: secs }))).toBeNull();
+        // JSON 은 Infinity 를 싣지 못한다 — 1e999 는 Infinity 로 읽힌다
+        expect(parseTemporaryBlock(403, relayed({ violation_code: 'rate_limit' }).replace('"violation_code"', '"retry_after_sec":1e999,"violation_code"'))).toBeNull();
+        const both = JSON.stringify({ ...JSON.parse(relayed({ violation_code: 'relayed', retry_after_sec: 5 })), retry_after_sec: 2, violation_code: 'own' });
+        expect(parseTemporaryBlock(403, both)).toEqual({ code: 'own', retryAfterMs: 2000 });
+        // 게이트웨이 표시가 없는 error 객체 안의 필드는 읽지 않는다
+        expect(parseTemporaryBlock(403, JSON.stringify({ error: { message: 'denied', provider_specific_fields: { retry_after_sec: 1 } } }))).toBeNull();
+    });
+});
+
+describe('게이트웨이 경유 역할 클라이언트 — 앱 재시도 1회와 게이트웨이 재시도가 겹치지 않는다', () => {
+    const serve = async (body: string, run: (url: string) => Promise<void>): Promise<IncomingHttpHeaders[]> => {
+        const calls: IncomingHttpHeaders[] = [];
+        const server = createServer((req, res) => {
+            calls.push({ ...req.headers, ':path': req.url });
+            req.resume();
+            req.on('end', () => { res.writeHead(403, { 'content-type': 'application/json' }); res.end(body); });
+        });
+        server.listen(0, '127.0.0.1');
+        await once(server, 'listening');
+        try { await run('http://127.0.0.1:' + (server.address() as AddressInfo).port); } finally { server.closeAllConnections(); server.close(); }
+        return calls;
+    };
+    const roleClient = (url: string): LLMClient => createClient({
+        baseUrl: url + '/direct', model: 'm', apiKey: 'fixture-user', providerId: 'hasa', quotaExempt: true,
+        gateway: { url, modelPrefix: 'hasa', masterKey: 'fixture-master' },
+    });
+    const messages = [{ role: 'user' as const, content: 'ping' }];
+
+    it('옮긴 일시 차단은 게이트웨이로만 두 번(첫 호출 + 재시도 1회) 가고, 두 번 모두 게이트웨이 재시도를 끈다', async () => {
+        const calls = await serve(relayed({ violation_code: 'rate_limit', retry_after_sec: 0.01 }), async (url) => {
+            await expect(roleClient(url).chat(messages)).rejects.toMatchObject({ status: 403 });
+        });
+        expect(calls).toHaveLength(2);
+        for (const h of calls) expect(h).toMatchObject({ ':path': '/v1/chat/completions', 'x-litellm-num-retries': '0' });
+    }, 15000);
+
+    it('사유를 버린 응답(HASA 모양)·옮긴 키 무효는 한 번만 간다', async () => {
+        for (const body of [dropped('temporary'), RELAYED_KEY]) {
+            const calls = await serve(body, async (url) => {
+                await expect(roleClient(url).chat(messages)).rejects.toMatchObject({ status: 403 });
+            });
+            expect(calls).toHaveLength(1);
+        }
+    }, 15000);
 });
 
 describe('그 밖의 모양 — 종전과 같다', () => {

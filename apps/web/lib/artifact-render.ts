@@ -7,6 +7,8 @@
  * 여기서 빌드하는 문서 문자열은 그 iframe 이 띄운 아티팩트 셸(lib/artifact-frame-shell.ts)이 document.write 로 그린다
  * (함수 이름의 SrcDoc 은 종전 srcdoc 시절 이름). 상대 경로의 기준은 셸 URL(`ARTIFACT_FRAME_SHELL.PATH`, 사이트 루트)이다 —
  * srcdoc 은 부모 페이지 URL 이 기준이었다. 루트 기준(`/generated/…`)·절대 주소(CDN·런타임)는 어느 쪽이든 같다.
+ * 셸 CSP(lib/artifact-frame-csp.ts)는 신뢰 CDN·인라인·eval 과 앱 출처의 런타임·`/generated/` 경로만 허용한다 — 여기서
+ * 싣는 라이브러리(아래 CDN)·디자인 시스템 런타임은 그 안에 있어야 한다(tests/web/artifact-frame-csp.test.ts 가 맞춰 본다).
  *
  * react 아티팩트가 디자인 시스템(Astryx, `@astryxdesign/*`)을 import 하면 React 18 UMD 경로 대신 앱이 서빙하는
  * 디자인 시스템 런타임(React 19 + Astryx + 테마 CSS·서체, `infra/artifact-runtime`)으로 그린다 — 종전엔 import 줄을

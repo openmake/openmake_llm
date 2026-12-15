@@ -28,6 +28,7 @@
       "schedulesAdmin": "任务计划",
       "approvals": "待审批",
       "organizationsAdmin": "组织管理",
+      "usersAdmin": "用户管理",
       "costRatesAdmin": "成本单价",
       "bridgeDevicesAdmin": "已连接设备",
       "agentTaskMetricsAdmin": "任务指标",
@@ -243,6 +244,12 @@
       "noMatch": "无匹配结果",
       "notInList": "（不在列表中）"
     },
+    "dictation": {
+      "title": "语音输入",
+      "description": "输入框的麦克风按钮使用浏览器的语音识别。你的语音在浏览器厂商的服务器（例如 Chrome 为 Google、Edge 为 Microsoft、Safari 为 Apple）上转换为文字，不会发送到本服务的服务器。首次开启时也会提示。",
+      "supported": "此浏览器可以使用",
+      "unsupported": "此浏览器不支持"
+    },
     "dataExport": {
       "title": "导出我的数据",
       "description": "将账户所有数据导出为JSON文件（GDPR）。",
@@ -357,6 +364,25 @@
     "responseStyle": "回复风格",
     "stop": "停止",
     "send": "发送",
+    "dictation": {
+      "label": "语音输入",
+      "stopHint": "停止语音输入",
+      "listening": "正在聆听，所说内容会填入输入框。",
+      "stopped": "已停止语音输入。",
+      "notice": {
+        "title": "关于语音输入",
+        "message": "语音输入使用浏览器的语音识别。你的语音会发送到浏览器厂商的服务器（例如 Chrome 为 Google、Edge 为 Microsoft、Safari 为 Apple）转换为文字。\n语音不会发送到本服务的服务器。转换后的文字只会填入输入框，发送前可以修改。",
+        "confirm": "开始语音输入"
+      },
+      "errors": {
+        "denied": { "message": "无法使用麦克风", "detail": "请在地址栏的网站设置中允许麦克风，然后再按一次。" },
+        "noMic": { "message": "未找到麦克风", "detail": "请检查麦克风是否已连接。" },
+        "network": { "message": "无法连接语音识别服务", "detail": "请检查网络连接后再按一次。" },
+        "noSpeech": { "message": "未检测到语音，已停止语音输入", "detail": "请再按一次后开始说话。" },
+        "language": { "message": "此浏览器不支持当前界面语言的语音输入", "detail": "请换用其他浏览器或更改界面语言。" },
+        "failed": { "message": "无法开始语音输入", "detail": "请稍后再按一次。" }
+      }
+    },
     "disclaimer": "OpenMake 可能会出错，重要内容请核对出处。",
     "suppressedTag": "(未应用)",
     "externalModeNotice": "讨论和深度研究将使用所选的外部模型运行。",
@@ -842,7 +868,8 @@
       "copied": "已复制",
       "fullscreen": "全屏",
       "splitView": "分屏视图",
-      "sandbox": "沙盒预览",
+      "sandbox": "沙盒 · 已阻止外部连接（仅允许库 CDN）",
+      "blockedExternal": "已阻止 {count} 个外部资源",
       "lines": "{count} 行",
       "unsaved": "未保存",
       "unsavedNotice": "只有已接收的部分。此工件未保存。",
@@ -1763,6 +1790,23 @@
     "quickLinksHeading": "快速管理",
     "recentUsers": "最近注册的用户",
     "viewAll": "查看全部",
+    "users": {
+      "title": "用户",
+      "description": "查找用户并管理其角色和状态",
+      "searchLabel": "搜索用户",
+      "searchPlaceholder": "按邮箱或用户名搜索",
+      "roleFilter": "角色",
+      "allRoles": "所有角色",
+      "loading": "正在加载用户列表",
+      "loadError": "无法加载用户列表。",
+      "retry": "重试",
+      "emptyFiltered": "没有符合条件的用户。",
+      "range": "{from}–{to} / 共 {total} 人",
+      "prev": "上一页",
+      "next": "下一页",
+      "pageNav": "用户列表分页",
+      "selfDelete": "不能删除自己的账号"
+    },
     "guardianPending": "未成年人同意待审",
     "approve": "批准",
     "close": "关闭",
