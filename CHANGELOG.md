@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.185.1](https://github.com/openmake/openmake_llm/compare/v1.185.0...v1.185.1) (2026-12-15)
+
+
+### 🐛 버그 수정
+
+* **admin:** 사용자 추가에서 입력한 이름이 버려지던 것을 고친다 ([e8eef02](https://github.com/openmake/openmake_llm/commit/e8eef02ea9434813d78719407e7551465b4b90bd))
+* **mcp:** browser-use(uvx)도 브라우저 서버 상한(1536m·pids 512)으로 띄운다 ([19dae4c](https://github.com/openmake/openmake_llm/commit/19dae4cf2ea70a7b7fd107957754e4cf8eb0c5b2))
+
 ## [1.185.0](https://github.com/openmake/openmake_llm/compare/v1.184.0...v1.185.0) (2026-12-15)
 
 
