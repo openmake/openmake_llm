@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.183.0](https://github.com/openmake/openmake_llm/compare/v1.182.5...v1.183.0) (2026-12-15)
+
+
+### ✨ 기능
+
+* **search:** web_search 기본 제공 + extract_webpage 읽기 개선 ([e3c62ec](https://github.com/openmake/openmake_llm/commit/e3c62ec7d3ac5e8cbf34b51d184457f6c98724f2))
+
+
+### 🐛 버그 수정
+
+* **env:** SearXNG 기본 설정에서 yahoo 엔진 켜기 ([4c2136d](https://github.com/openmake/openmake_llm/commit/4c2136d624ff8d0a4485ef83b417868724385d98))
+
 ## [1.182.5](https://github.com/openmake/openmake_llm/compare/v1.182.4...v1.182.5) (2026-12-14)
 
 
