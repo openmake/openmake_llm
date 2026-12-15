@@ -221,8 +221,9 @@ export async function planMcpServers(ctx: PlanContext): Promise<PlanMcpServer[]>
         const spec = { name: server.name, transport, command: server.command ?? null, args: server.args ?? [], url: server.url ?? null };
         const findings = checkMcpServerStatic({ command: server.command, args: server.args });
         const verdict = gate?.evaluate(spec);
+        // 업데이트 확인은 감사에 남기지 않는다 — 실제로 계획을 만들 때 남는다
         const policy = verdict && !verdict.allowed
-            ? { code: EXTENSION_MCP_SERVER_BLOCKED_CODE, message: describeMcpServerBlock(await recordMcpServerBlocked(ctx.userId, 'extension-install', verdict)) }
+            ? { code: EXTENSION_MCP_SERVER_BLOCKED_CODE, message: describeMcpServerBlock(ctx.probe ? verdict : await recordMcpServerBlocked(ctx.userId, 'extension-install', verdict)) }
             : null;
         const found = await findProblem(ctx, { ...spec, envValues: Object.values(server.env ?? {}) }, findings, policy, launch.problem);
         const { problem, bundle, notes } = transport === 'stdio' ? await bundleOf(ctx, spec, found) : { problem: found, bundle: null, notes: [] };

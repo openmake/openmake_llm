@@ -10,7 +10,7 @@ import { UserExtensionRepository, type UserExtensionRow } from '../../data/repos
 import { INSTALL_MCP_BUNDLE } from '../../config/install';
 import { sha256Hex } from '../../runtime-ports/mcp-bundle';
 import { registerToolRuntime, resetToolRuntime, type ToolRuntime } from '../../runtime-ports/tool-runtime';
-import { buildInstallPlan } from '../plan';
+import { buildInstallPlan, countAddedComponents } from '../plan';
 import type { InstallSource } from '../source';
 import type { InstallPlan, PlanMcpServer } from '../types';
 import { latest } from './stubs';
@@ -173,5 +173,22 @@ describe('같은 커밋을 다시 설치 — 전에 막혔던 서버가 새로 �
     it('여전히 막히면 그대로 current', async () => {
         supported = false;
         expect((await plan(source(BUNDLED))).mode).toBe('current');
+    });
+
+    const count = (s: InstallSource) => countAddedComponents(pool, s, { userId: 'u1', packages: latest('9.9.9'), extensionId: 'ext-1' });
+
+    it('업데이트 확인 — 새로 들어올 서버를 센다. 동봉 파일 내용은 받지 않고 아무것도 저장하지 않는다', async () => {
+        const s = source(BUNDLED);
+        const readBytes = jest.fn(s.files.readBytes!);
+        expect(await count({ ...s, files: { ...s.files, readBytes } })).toBe(1);
+        expect(readBytes).not.toHaveBeenCalled();
+        expect(queries.filter((q) => /\b(INSERT|UPDATE|DELETE)\b/i.test(q.sql))).toEqual([]);
+    });
+
+    it('업데이트 확인 — 목록만으로도 막히는 것은 세지 않는다(상한·링크·샌드박스 부재)', async () => {
+        expect(await count(source(BUNDLED, { sizes: { 'plugins/demo/assets/blob.bin': INSTALL_MCP_BUNDLE.MAX_BYTES } }))).toBe(0);
+        expect(await count(source(BUNDLED, { symlinks: ['plugins/demo/server.mjs'] }))).toBe(0);
+        supported = false;
+        expect(await count(source(BUNDLED))).toBe(0);
     });
 });

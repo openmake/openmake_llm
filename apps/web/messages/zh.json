@@ -2807,6 +2807,7 @@
       "latest": "已是最新",
       "available": "可更新到 v{version}",
       "availableNoVersion": "有可用更新",
+      "availableComponents": "可添加 {count} 个新组件",
       "failed": "检查失败",
       "apply": "更新",
       "checkAll": "全部检查更新",

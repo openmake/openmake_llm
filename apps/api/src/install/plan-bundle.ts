@@ -29,7 +29,12 @@ interface Collected {
     links: string[];
 }
 
-type Outcome = Collected | { problem: InstallNotice };
+/** 업데이트 확인(probe) — 담을 파일의 경로만 */
+interface Listed {
+    listed: ReadonlySet<string>;
+}
+
+type Outcome = Collected | Listed | { problem: InstallNotice };
 
 const collected = new WeakMap<PlanContext, Promise<Outcome>>();
 /** 받은 파일을 실제로 쓰는 서버가 있는 계획 — 막힌 서버만 있으면 저장하지 않는다 */
@@ -64,6 +69,8 @@ async function collect(ctx: PlanContext): Promise<Outcome> {
     const { MAX_FILES, MAX_BYTES } = INSTALL_MCP_BUNDLE;
     const listedBytes = regular.reduce((n, e) => n + Math.max(0, e.size || 0), 0);
     if (regular.length > MAX_FILES || listedBytes > MAX_BYTES) return tooLarge(regular.length, listedBytes);
+    // 업데이트 확인은 막히는지만 본다 — 내용은 실제로 설치할 계획에서 받는다
+    if (ctx.probe) return { listed: new Set(regular.map((e) => e.path.slice(prefix.length))) };
     const read = files.readBytes;
     if (!read) return { problem: { code: 'MCP_BUNDLE_UNREADABLE', message: '이 원본에서는 플러그인 폴더의 파일을 받을 수 없습니다' } };
     const contents = new Map<string, Buffer>();
@@ -111,18 +118,20 @@ function collectOnce(ctx: PlanContext): Promise<Outcome> {
 
 /**
  * 스크립트를 실행하는 서버의 동봉 파일. 스크립트 경로는 `bundledScriptOf` 가 정규화한 플러그인 폴더 기준 경로다.
- * 막으면 사유, 아니면 계획에 실을 목록과 설치 화면 안내.
+ * 막으면 사유, 아니면 계획에 실을 목록과 설치 화면 안내. 업데이트 확인(probe)은 막히지 않는다는 것만 — 목록이 없다(null).
  */
-export async function planBundle(ctx: PlanContext, script: string): Promise<{ bundle: PlanMcpBundle; notes: InstallNotice[] } | { problem: InstallNotice }> {
+export async function planBundle(ctx: PlanContext, script: string): Promise<{ bundle: PlanMcpBundle | null; notes: InstallNotice[] } | { problem: InstallNotice }> {
     const entry = ctx.source.files.entries.find((e) => e.path === `${ctx.source.files.root}${script}`);
     if (!entry || entry.type !== 'blob') {
         return { problem: { code: 'MCP_BUNDLE_SCRIPT_NOT_FOUND', message: `실행할 파일 ${script} 이(가) 플러그인 폴더에 없습니다`, detail: script } };
     }
     const got = await collectOnce(ctx);
     if ('problem' in got) return got;
-    if (!got.files.some((f) => f.path === script)) {
+    const paths = 'listed' in got ? got.listed : new Set(got.files.map((f) => f.path));
+    if (!paths.has(script)) {
         return { problem: { code: 'MCP_BUNDLE_PATH_INVALID', message: `실행할 파일 ${script} 이(가) 심볼릭 링크라 실행하지 않습니다`, detail: script } };
     }
+    if ('listed' in got) return { bundle: null, notes: [] };
     const commit = shortCommit(ctx.source.commit);
     const notes: InstallNotice[] = [{
         code: 'MCP_BUNDLED_PROGRAM',
@@ -144,5 +153,5 @@ export async function bundleBlobs(ctx: PlanContext): Promise<InstallBlob[]> {
     const found = collected.get(ctx);
     if (!found || !used.has(ctx)) return [];
     const got = await found;
-    return 'problem' in got ? [] : [...got.contents].map(([sha256, content]) => ({ sha256, content }));
+    return 'contents' in got ? [...got.contents].map(([sha256, content]) => ({ sha256, content })) : [];
 }

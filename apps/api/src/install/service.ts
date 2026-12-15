@@ -9,24 +9,22 @@ import { UNVERSIONED } from '../config/install';
 import { getPool } from '../data/models/unified-database';
 import { ExtensionCatalogRepository } from '../data/repositories/extension-catalog-repository';
 import { UserExtensionRepository, type UserExtensionRow } from '../data/repositories/user-extension-repository';
-import { InstallError, sourceReadError, toInstallError } from '../errors/install.error';
+import { InstallError, toInstallError } from '../errors/install.error';
 import type { McpServerConnection } from '../runtime-ports/tool-runtime';
 import { clearAddonStateCache } from '../services/addon/addon-state';
 import { getAuditService } from '../services/AuditService';
-import { parseGitUrl } from '../schemas/git-ingest.schema';
 import { resolveNamedInstall } from '../services/extensions/named-install';
-import { assertExtensionSourceAllowed } from '../services/extensions/source-policy';
 import { createLogger } from '../utils/logger';
 import { applyInstallPlan, type AppliedInstall, type ApplyRequest } from './apply';
 import { connectServers, describeServers, settleConnections } from './connect';
 import { describeAddress, parseInstallAddress } from './address';
 import { installSourceDeps } from './fetchers';
 import { readInstallRecord } from './install-record';
-import { buildInstallPlan } from './plan';
+import { buildInstallPlan, countAddedComponents } from './plan';
 import { InstallPlanRepository, type StoredInstallPlan } from './plan-repository';
 import { assertIngestEnabled } from './policy';
 import { resolveInstallSource } from './resolve';
-import { isChoices, SOURCE_SCHEMES, sourceKindOf, type InstallSource, type SourceDeps, type SourceRequest, type UploadedFile } from './source';
+import { isChoices, SOURCE_SCHEMES, type InstallSource, type SourceDeps, type SourceRequest, type UploadedFile } from './source';
 import { templateUrl } from './template-source';
 import { uploadUrl } from './upload-source';
 import type { InstallChoices, PlanComponent, StoredSourceRequest } from './types';
@@ -69,6 +67,8 @@ export interface UpdateCheck {
     /** 새 판의 버전 — 적혀 있지 않으면 null */
     latestVersion: string | null;
     currentVersion: string;
+    /** 같은 판에서 새로 들일 수 있게 된 구성요소 수 — 판이 바뀌었으면 0(새 판의 계획에서 본다) */
+    addedComponents: number;
 }
 
 /** 설치 기록에 남은 원본 — 이 기록이 없는 설치는 저장된 주소·경로로 되찾는다 */
@@ -154,29 +154,27 @@ export class InstallService {
         }
     }
 
-    /** 설치된 확장의 새 판이 있는지 원본에서 확인한다 */
+    /**
+     * 설치된 확장의 새 판이 있는지 원본에서 확인한다. 같은 판이어도 이제 들일 수 있게 된 구성요소(전에 막혔던 MCP 서버 등)가
+     * 있으면 알린다 — 그 판으로 계획을 만들어 보되 아무것도 저장하지 않는다.
+     */
     async checkUpdate(extensionId: string, actor: InstallActor, accessToken?: string): Promise<UpdateCheck> {
         const row = await this.installedRow(extensionId, actor.userId);
         const target: InstallTarget = { extensionId, ...(accessToken ? { accessToken } : {}) };
-        const latest = { updateAvailable: false, currentRef: row.source_ref, latestRef: row.source_ref, latestVersion: null, currentVersion: row.version };
-        if (await this.isCurrentCommit(row, await this.sourceRequest(target, actor), actor)) return latest;
+        const latest: UpdateCheck = {
+            updateAvailable: false, currentRef: row.source_ref, latestRef: row.source_ref, latestVersion: null, currentVersion: row.version, addedComponents: 0,
+        };
         const source = await this.resolve(target, actor);
         if (isChoices(source)) throw new InstallError('INSTALL_CHOICE_REQUIRED', '원본이 바뀌어 어느 것인지 고를 수 없습니다 — 다시 설치하세요');
-        if (source.commit === row.source_ref) return latest;
-        const { version } = source.manifest;
-        return { ...latest, updateAvailable: true, latestRef: source.commit, latestVersion: version === UNVERSIONED ? null : version };
-    }
-
-    /** 저장소의 최신 커밋이 설치한 커밋 그대로면 더 읽지 않는다 */
-    private async isCurrentCommit(row: UserExtensionRow, req: SourceRequest, actor: InstallActor): Promise<boolean> {
-        const repo = sourceKindOf(req.url) === 'git' && req.url === row.source_url ? parseGitUrl(req.url) : null;
-        if (!repo) return false;
+        if (source.commit !== row.source_ref) {
+            const { version } = source.manifest;
+            return { ...latest, updateAvailable: true, latestRef: source.commit, latestVersion: version === UNVERSIONED ? null : version };
+        }
         try {
-            await assertExtensionSourceAllowed({ url: req.url, ref: req.ref, path: req.catalogSubpath, userId: actor.userId, action: 'update-check' });
-            const latest = await this.deps(actor).fetcherFactory({ ...(req.accessToken ? { accessToken: req.accessToken } : {}) }).resolveRef(repo.owner, repo.repo, req.ref ?? 'HEAD');
-            return latest === row.source_ref;
+            const added = await countAddedComponents(this.pool, source, { userId: actor.userId, packages: this.deps(actor).packages, extensionId });
+            return added > 0 ? { ...latest, updateAvailable: true, addedComponents: added } : latest;
         } catch (e) {
-            throw toInstallError(sourceReadError(e, req.url));
+            throw toInstallError(e);
         }
     }
 

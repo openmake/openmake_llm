@@ -2807,6 +2807,7 @@
       "latest": "最新です",
       "available": "v{version} が利用可能",
       "availableNoVersion": "更新があります",
+      "availableComponents": "新しい構成要素を{count}件追加できます",
       "failed": "確認失敗",
       "apply": "更新",
       "checkAll": "すべての更新を確認",

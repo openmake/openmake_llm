@@ -8,7 +8,7 @@
 import { Pool } from 'pg';
 import { validateExtensionManifest } from '../../agents/git-ingest/extension-manifest-validator';
 import { latest } from '../../install/__tests__/stubs';
-import { buildInstallPlan } from '../../install/plan';
+import { buildInstallPlan, countAddedComponents } from '../../install/plan';
 import { InstallPlanRepository } from '../../install/plan-repository';
 import { removeExtension } from '../../install/remove';
 import { InstallService } from '../../install/service';
@@ -129,6 +129,15 @@ describeOrSkip('동봉 MCP 서버 설치', () => {
         expect(await servers()).toEqual([]);
 
         mockRuntime.supported = true;
+        // 업데이트 확인 — 같은 커밋이어도 새로 들어올 서버를 센다. 아무것도 저장하지 않는다
+        const [{ id: extensionId }] = await q<{ id: string }>(`SELECT id FROM user_extensions WHERE user_id = $1`, [USER]);
+        const count = () => countAddedComponents(mockPool, source(V1, 'sha-1'), { userId: USER, packages: latest('9.9.9'), extensionId });
+        const stored = async () => (await q<{ blobs: string; plans: string }>(
+            `SELECT (SELECT count(*) FROM extension_install_blobs) AS blobs, (SELECT count(*) FROM extension_install_plans WHERE user_id = $1) AS plans`, [USER]))[0];
+        const before = await stored();
+        expect(await count()).toBe(1);
+        expect(await stored()).toEqual(before);
+
         const again = await planOf(source(V1, 'sha-1'));
         expect(again.plan.mode).toBe('update');
         expect(mcpOf(again.plan)).toMatchObject({ change: 'new', selected: true });
@@ -137,7 +146,8 @@ describeOrSkip('동봉 MCP 서버 설치', () => {
         expect(srv).toMatchObject({ status: 'active' });
         expect(await serverFiles(srv.id)).toHaveLength(5);
         expect(applied.result.mcpServers).toEqual([expect.objectContaining({ id: srv.id, change: 'new' })]);
-        // 그 뒤로는 같은 커밋이면 current
+        // 그 뒤로는 같은 커밋이면 current — 업데이트 확인도 더 알리지 않는다
+        expect(await count()).toBe(0);
         expect((await planOf(source(V1, 'sha-1'))).plan.mode).toBe('current');
     });
 

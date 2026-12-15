@@ -49,6 +49,8 @@ export interface PlanContext {
     now: string;
     /** `CODE: 메시지` */
     warnings: string[];
+    /** 업데이트 확인으로 만들어 보는 계획 — 동봉 파일은 목록으로만 판정하고(내용을 받지 않는다) 저장소·감사에 아무것도 남기지 않는다 */
+    probe?: boolean;
 }
 
 /**

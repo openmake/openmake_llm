@@ -2807,6 +2807,7 @@
       "latest": "최신 상태",
       "available": "v{version} 업데이트 가능",
       "availableNoVersion": "업데이트 가능",
+      "availableComponents": "새 구성요소 {count}개 추가 가능",
       "failed": "확인 실패",
       "apply": "업데이트",
       "checkAll": "모두 업데이트 확인",

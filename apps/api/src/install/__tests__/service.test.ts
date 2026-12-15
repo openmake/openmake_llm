@@ -19,6 +19,9 @@ jest.mock('../../data/repositories/extension-catalog-repository', () => ({
     ExtensionCatalogRepository: jest.fn().mockImplementation(() => ({ listEnabled: () => mockCatalog.listEnabled(), getById: () => mockCatalog.getById() })),
 }));
 jest.mock('../../data/models/unified-database', () => ({ getPool: () => ({}) }));
+// 같은 판의 업데이트 확인이 만들어 보는 계획(DB 를 읽는다) — 계획 자체는 plan-bundle·DB 시험이 본다
+const mockCountAdded = jest.fn(async (..._args: unknown[]) => 0);
+jest.mock('../plan', () => ({ ...jest.requireActual('../plan'), countAddedComponents: (...args: unknown[]) => mockCountAdded(...args) }));
 
 const KEYS = ['EXTENSION_SOURCE_POLICY_ENFORCED', 'EXTENSION_ARBITRARY_URL_INSTALL', 'EXTENSION_SOURCE_POLICY'] as const;
 const ORIGINAL = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
@@ -28,6 +31,7 @@ afterEach(() => {
     resetConfig();
     resetExtensionSourcePolicyState();
     mockLogAudit.mockClear();
+    mockCountAdded.mockReset().mockResolvedValue(0);
     mockCatalog.listEnabled.mockResolvedValue([]);
     mockCatalog.getById.mockResolvedValue(null);
 });
@@ -90,9 +94,10 @@ describe('원본 정책 — 받기 전에', () => {
         resetConfig();
         const request = { url: 'https://github.com/acme/pack', ref: null, path: null, choice: null, catalogSubpath: 'plugins/a', pinEntrySha: false };
         const spy = jest.spyOn(UserExtensionRepository.prototype, 'getByIdForUser');
+        const files = { 'plugins/a/.claude-plugin/plugin.json': plugin(), 'plugins/a/skills/a/SKILL.md': skill('a') };
         const check = (catalogSubpath: string) => {
             spy.mockResolvedValue(installed({ manifest: { request: { ...request, catalogSubpath } } as never }));
-            return setup({ 'acme/pack': { ...PACK, refs: { main: 'a'.repeat(40) } } }).svc.checkUpdate('ext-1', actor);
+            return setup({ 'acme/pack': { files, refs: { main: 'a'.repeat(40) } } }).svc.checkUpdate('ext-1', actor);
         };
         expect(await check('plugins/a')).toMatchObject({ updateAvailable: false });
         await expect(check('other')).rejects.toBeInstanceOf(ExtensionSourceBlockedError);
@@ -116,13 +121,31 @@ describe('업데이트 확인', () => {
     const record = (request: Record<string, unknown>) => ({ request });
     const stored = (row: UserExtensionRow | null) => jest.spyOn(UserExtensionRepository.prototype, 'getByIdForUser').mockResolvedValue(row);
 
-    it('최신 커밋이 설치한 커밋 그대로면 파일을 읽지 않는다', async () => {
+    it('최신 커밋이 설치한 커밋 그대로면 그 판으로 새로 들어올 구성요소를 세어 본다 — 없으면 최신', async () => {
         const s = setup({ 'acme/pack': { ...PACK, refs: { main: 'a'.repeat(40) } } });
         stored(installed());
         expect(await s.svc.checkUpdate('ext-1', actor)).toEqual({
-            updateAvailable: false, currentRef: 'a'.repeat(40), latestRef: 'a'.repeat(40), latestVersion: null, currentVersion: '1.0.0',
+            updateAvailable: false, currentRef: 'a'.repeat(40), latestRef: 'a'.repeat(40), latestVersion: null, currentVersion: '1.0.0', addedComponents: 0,
         });
-        expect(s.git.calls).toEqual(['ref acme/pack HEAD']);
+        expect(mockCountAdded).toHaveBeenCalledTimes(1);
+        expect(mockCountAdded.mock.calls[0][1]).toMatchObject({ commit: 'a'.repeat(40), manifest: { name: 'pack' } });
+        expect(mockCountAdded.mock.calls[0][2]).toMatchObject({ userId: 'u1', extensionId: 'ext-1' });
+    });
+
+    it('같은 커밋이어도 새로 들일 수 있게 된 구성요소가 있으면 업데이트로 알린다(판은 그대로)', async () => {
+        const s = setup({ 'acme/pack': { ...PACK, refs: { main: 'a'.repeat(40) } } });
+        stored(installed());
+        mockCountAdded.mockResolvedValue(2);
+        expect(await s.svc.checkUpdate('ext-1', actor)).toEqual({
+            updateAvailable: true, currentRef: 'a'.repeat(40), latestRef: 'a'.repeat(40), latestVersion: null, currentVersion: '1.0.0', addedComponents: 2,
+        });
+    });
+
+    it('커밋이 다르면 구성요소를 세지 않는다 — 새 판의 계획에서 본다', async () => {
+        const s = setup({ 'acme/pack': { ...PACK, refs: { main: 'b'.repeat(40) } } });
+        stored(installed());
+        expect(await s.svc.checkUpdate('ext-1', actor)).toMatchObject({ updateAvailable: true, latestRef: 'b'.repeat(40), addedComponents: 0 });
+        expect(mockCountAdded).not.toHaveBeenCalled();
     });
 
     it('커밋이 다르면 새 판의 버전을 알린다 — 버전이 적혀 있지 않으면 null', async () => {
@@ -136,7 +159,8 @@ describe('업데이트 확인', () => {
         const s = setup({ 'acme/pack': { ...PACK, refs: { next: 'a'.repeat(40) } } });
         stored(installed({ manifest: record({ url: URL_, ref: 'next', path: '.claude-plugin/plugin.json', choice: null, catalogSubpath: null, pinEntrySha: false }) as never }));
         expect((await s.svc.checkUpdate('ext-1', actor)).updateAvailable).toBe(false);
-        expect(s.git.calls).toEqual(['ref acme/pack next']);
+        expect(s.git.calls[0]).toBe('ref acme/pack next');
+        expect(s.git.calls.filter((c) => c.startsWith('ref '))).toEqual(['ref acme/pack next']);
     });
 
     it('패키지는 레지스트리의 버전으로 본다', async () => {

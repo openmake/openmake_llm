@@ -2807,6 +2807,7 @@
       "latest": "Aktuell",
       "available": "v{version} verfügbar",
       "availableNoVersion": "Update verfügbar",
+      "availableComponents": "{count, plural, one {# neue Komponente} other {# neue Komponenten}} verfügbar",
       "failed": "Prüfung fehlgeschlagen",
       "apply": "Aktualisieren",
       "checkAll": "Alle auf Updates prüfen",

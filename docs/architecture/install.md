@@ -76,7 +76,7 @@ GitHub 저장소는 사용자가 접근 토큰을 주지 않으면 API 없이 �
 - 계획: 고정 커밋에서 플러그인 폴더를 통째로 받는다(`install/plan-bundle`). 상한 `INSTALL_MCP_BUNDLE_MAX_FILES`·`INSTALL_MCP_BUNDLE_MAX_BYTES` 를 넘으면 크기와 상한을 밝혀 막고(`MCP_BUNDLE_TOO_LARGE`) 일부만 담지 않는다. 폴더 안 다른 심볼릭 링크는 담지 않고 알린다. 계획 본문에는 경로·sha256·크기 목록만 싣고 내용은 `extension_install_blobs`(내용 해시 키, 마이그레이션 230)에 둔다 — 계획 수명이 지나면 db-retention 이 지운다. 설치 화면에 프로그램과 커밋을 보인다(`MCP_BUNDLED_PROGRAM`).
 - 적용: 원본을 다시 읽지 않고 내용 해시 표에서 꺼내 해시·지문을 다시 확인한 뒤 서버 쪽 `mcp_server_files`(add-on mcp-runtime 소유, 서버 행과 함께 지워진다)에 쓴다. 그 사이 정리됐으면 `INSTALL_PLAN_STALE`. 지문은 `manifest_meta.bundle.digest` — 파일만 바뀌어도 업데이트로 보고 다시 띄운다.
 - 실행: 연결 직전 DB 의 파일을 `MCP_SANDBOX_BUNDLE_ROOT`(없으면 `TASK_SANDBOX_ROOT` 옆 `mcp-bundles`)의 `<서버>/<지문>/` 에 해시를 확인하며 펼쳐 컨테이너 `/plugin` 에 읽기 전용으로 마운트한다(`addons/mcp-runtime/bundle-files`·`sandbox-docker`). 기존 격리 옵션은 그대로다. 서버를 지우면 폴더도 지우고, 부팅 때 주인 없는 폴더를 치운다.
-- 같은 커밋을 다시 설치해도 전에 들일 수 없던 구성요소가 새로 골라져 있으면 `mode=update` 다(스킬만 들어가 있던 확장에 서버가 추가된다).
+- 같은 커밋을 다시 설치해도 전에 들일 수 없던 구성요소가 새로 골라져 있으면 `mode=update` 다(스킬만 들어가 있던 확장에 서버가 추가된다). 업데이트 확인(`update-check`)도 같은 커밋이면 그 판으로 계획을 만들어 보고(`plan.countAddedComponents` — 동봉 파일은 목록으로만 판정하고 계획·내용·감사를 남기지 않는다) 새로 들어올 구성요소 수를 `addedComponents` 로 알린다. 그래서 같은 커밋 확인도 원본을 읽는다.
 
 ## 6. 거절과 상태 코드
 

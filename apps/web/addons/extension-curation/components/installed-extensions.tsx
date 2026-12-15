@@ -45,7 +45,8 @@ import { confirmDialog } from "@/lib/confirm-dialog";
 type UpdateCheckState =
   | { state: "checking" }
   | { state: "latest" }
-  | { state: "available"; latestVersion: string | null }
+  /* added — 같은 판에서 새로 들일 수 있게 된 구성요소 수(판이 바뀌었으면 0) */
+  | { state: "available"; latestVersion: string | null; added: number }
   | { state: "failed" }
   /* 한꺼번에 업데이트 — 그 줄의 결과 */
   | { state: "updating" }
@@ -241,11 +242,13 @@ export function InstalledExtensions({
   async function checkUpdate(id: string) {
     setCheck(id, { state: "checking" });
     try {
-      const res = await ApiClient.post<ApiSuccess<{ updateAvailable: boolean; latestVersion: string | null }>>(
+      const res = await ApiClient.post<ApiSuccess<{ updateAvailable: boolean; latestVersion: string | null; addedComponents?: number }>>(
         `/api/users/me/extensions/${id}/update-check`,
         {},
       );
-      setCheck(id, res?.data?.updateAvailable ? { state: "available", latestVersion: res.data.latestVersion } : { state: "latest" });
+      setCheck(id, res?.data?.updateAvailable
+        ? { state: "available", latestVersion: res.data.latestVersion, added: res.data.addedComponents ?? 0 }
+        : { state: "latest" });
     } catch {
       setCheck(id, { state: "failed" });
     }
@@ -329,6 +332,7 @@ export function InstalledExtensions({
   function checkLabel(check: UpdateCheckState): string {
     switch (check.state) {
       case "available":
+        if (check.added > 0) return t("update.availableComponents", { count: check.added });
         return check.latestVersion && versionLabel(check.latestVersion)
           ? t("update.available", { version: check.latestVersion })
           : t("update.availableNoVersion");
