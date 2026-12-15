@@ -87,4 +87,9 @@ export class GithubFetcher extends GitFetcher {
         const archive = await this.archives.get(`${owner}/${repo}@${sha}`);
         return archive ? archive.text(path, maxBytes) : super.fetchFile(owner, repo, sha, path, maxBytes);
     }
+
+    override async fetchBytes(owner: string, repo: string, sha: string, path: string, maxBytes: number): Promise<Buffer> {
+        const archive = await this.archives.get(`${owner}/${repo}@${sha}`);
+        return archive ? archive.bytes(path, maxBytes) : super.fetchBytes(owner, repo, sha, path, maxBytes);
+    }
 }

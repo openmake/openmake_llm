@@ -10,6 +10,7 @@ import { loadExtensionMcpServerGate, recordMcpServerBlocked } from '../services/
 import { checkRemoteMcpUrl } from '../services/extensions/remote-mcp-registration';
 import { assertExtensionSourceAllowed } from '../services/extensions/source-policy';
 import { recordSecurityAudit } from '../runtime-ports/audit-port';
+import { getToolRuntime } from '../runtime-ports/tool-runtime';
 import { resolveEffectivePolicy } from '../services/org/effective-policy';
 import { isLocalSource } from './source';
 import type { InstallPlan, PlanMcpServer } from './types';
@@ -27,6 +28,14 @@ export async function assertTemplateAllowed(templateId: string, userId: string):
     throw new InstallError('TEMPLATE_NOT_ALLOWED', '조직 정책으로 허용되지 않은 MCP 서버입니다');
 }
 
+/** 동봉 파일로 실행하는 서버는 샌드박스가 있어야 한다 — 계획을 만든 뒤 꺼졌을 수 있다 */
+function assertBundledServerSupported(): void {
+    const support = getToolRuntime().bundledServerSupport?.() ?? { supported: false as const, reason: 'MCP 런타임이 없습니다' };
+    if (!support.supported) {
+        throw new InstallError('MCP_BUNDLE_SANDBOX_REQUIRED', `플러그인 폴더의 프로그램은 샌드박스(Docker)에서만 실행합니다 — ${support.reason}`);
+    }
+}
+
 export async function recheckPolicies(plan: InstallPlan, selected: ReadonlySet<string>, userId: string): Promise<void> {
     const { url, request } = plan.source;
     assertIngestEnabled(request.url);
@@ -41,6 +50,7 @@ export async function recheckPolicies(plan: InstallPlan, selected: ReadonlySet<s
         const verdict = gate?.evaluate({ name: s.serverKey, transport: s.transport, command: s.command, args: s.args, url: s.url });
         if (verdict && !verdict.allowed) throw new ExtensionMcpServerBlockedError(await recordMcpServerBlocked(userId, 'extension-install', verdict));
         if (s.catalogTemplateId !== null) await assertTemplateAllowed(s.catalogTemplateId, userId);
+        if (s.bundle) assertBundledServerSupported();
         if (s.transport === 'stdio') continue;
         const url = await checkRemoteMcpUrl(s.url, 'install');
         if (!url.allowed) throw new InstallError(url.code, url.reason);

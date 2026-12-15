@@ -35,6 +35,7 @@ import { McpServerRepository } from '../data/mcp-server-repository';
 import type { MCPConnectionStatus } from '../../../tool-contract/types';
 import { getLifecycleSupervisor } from '../lifecycle-supervisor';
 import { removeSandboxCacheVolume } from '../sandbox-bootstrap';
+import { removeServerBundle } from '../bundle-files';
 import { createLogger } from '../../../utils/logger';
 import { classifyConnectError, parseConnectError } from '../connect-error';
 import { exposureOfServer } from '../model-exposure';
@@ -217,6 +218,8 @@ export const mcpRouter = Router();
       await registry.unregisterServer(id, new McpServerRepository(db.getPool()));
       // 서버별 캐시 볼륨도 치운다 — 컨테이너가 내려가는 동안 재시도하므로 응답을 기다리게 하지 않는다.
       void removeSandboxCacheVolume(id).then((removed) => { if (removed) logger.info(`MCP 캐시 볼륨 제거: ${id}`); });
+      // 동봉 파일을 펼친 폴더 — DB 행(mcp_server_files)은 서버와 함께 지워졌다
+      void removeServerBundle(id).catch((e) => logger.warn(`MCP 동봉 파일 폴더 정리 실패: ${id}`, e));
       auditMcpServerDeleted(req, { id, name: server.name });
       res.json(success({ deleted: true }));
   }));

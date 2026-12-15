@@ -9,8 +9,11 @@
  */
 import { randomUUID } from 'crypto';
 import { isDeepStrictEqual } from 'util';
-import { isEnvPlaceholder, type ExportMcpServer, type InstalledMcpServerInput, type McpServerComponentStore, type StoreDb } from '../../../runtime-ports/component-stores';
+import {
+    isEnvPlaceholder, type ExportMcpServer, type InstalledMcpBundle, type InstalledMcpServerInput, type McpServerComponentStore, type StoreDb,
+} from '../../../runtime-ports/component-stores';
 import { withRetry } from '../../../runtime-ports/db-access';
+import { bundleDigest, isSafeBundlePath, sha256Hex } from '../../../runtime-ports/mcp-bundle';
 import { encryptToken } from '../../../utils/token-crypto';
 import { assertNoControlEnv } from './mcp-catalog-input';
 import { renderServerTemplate } from './mcp-server-template';
@@ -27,8 +30,8 @@ const SERVER_NAME_MAX = 100;
 /** 보관된(승인 거절) 행이 잡고 있던 이름을 비운다 — UNIQUE(user_id, name) 은 보관된 행에도 걸린다 */
 const FREED_NAME_SQL = `left(name, ${SERVER_NAME_MAX - 16}) || '-archived-' || substr(md5(random()::text), 1, 6)`;
 
-/** 떠 있는 연결이 쓰고 있는 설정 */
-type LaunchSettings = Record<'transport_type' | 'command' | 'args' | 'env' | 'url' | 'sandbox_network', unknown> & { env: Record<string, string> | null };
+/** 떠 있는 연결이 쓰고 있는 설정 — 동봉 파일 지문까지(파일만 바뀌어도 다시 띄운다) */
+type LaunchSettings = Record<'transport_type' | 'command' | 'args' | 'env' | 'url' | 'sandbox_network' | 'bundle_digest', unknown> & { env: Record<string, string> | null };
 
 /** 저장할 env — 비밀로 선언된 키는 암호화한다. 자리표시자는 그대로 둬야 "값이 비었다" 를 알 수 있다 */
 function storedEnv(input: Pick<InstalledMcpServerInput, 'env' | 'sensitiveKeys'>): Record<string, string> {
@@ -39,8 +42,31 @@ function storedEnv(input: Pick<InstalledMcpServerInput, 'env' | 'sensitiveKeys'>
     ));
 }
 
-function installedMeta(input: Pick<InstalledMcpServerInput, 'manifestMeta' | 'serverKey'>): string {
-    return JSON.stringify({ ...input.manifestMeta, serverKey: input.serverKey });
+/** 서버 행 manifest_meta — 동봉 파일 요약은 실제로 저장하는 묶음에서 만든다(없으면 지운다) */
+function installedMeta(input: Pick<InstalledMcpServerInput, 'manifestMeta' | 'serverKey' | 'bundle'>): string {
+    const { bundle: declared, ...meta } = input.manifestMeta;
+    const b = input.bundle;
+    const summary = b ? { ...(declared && typeof declared === 'object' ? declared : {}), digest: b.digest, script: b.script, fileCount: b.fileCount, totalBytes: b.totalBytes } : null;
+    return JSON.stringify({ ...meta, serverKey: input.serverKey, ...(summary ? { bundle: summary } : {}) });
+}
+
+/**
+ * 서버의 동봉 파일을 묶음 그대로 바꾼다 — 경로·해시·지문을 다시 확인하고, 하나라도 어긋나면 던진다(트랜잭션이 되돌린다).
+ * 묶음이 없으면 있던 파일을 지운다.
+ */
+async function writeBundleFiles(db: StoreDb, serverId: string, bundle: InstalledMcpBundle | null | undefined): Promise<void> {
+    await db.query(`DELETE FROM mcp_server_files WHERE server_id = $1`, [serverId]);
+    if (!bundle) return;
+    const bad = bundle.files.find((f) => !isSafeBundlePath(f.path) || sha256Hex(f.content) !== f.sha256 || f.content.length !== f.size);
+    if (bad || bundleDigest(bundle.files) !== bundle.digest || !bundle.files.some((f) => f.path === bundle.script)) {
+        throw new Error(`MCP_BUNDLE_INVALID: ${bad?.path ?? bundle.digest}`);
+    }
+    if (bundle.files.length === 0) return;
+    await db.query(
+        `INSERT INTO mcp_server_files (server_id, rel_path, sha256, size, content)
+         SELECT $1, p, s, z, c FROM unnest($2::text[], $3::text[], $4::int[], $5::bytea[]) AS t(p, s, z, c)`,
+        [serverId, bundle.files.map((f) => f.path), bundle.files.map((f) => f.sha256), bundle.files.map((f) => f.size), bundle.files.map((f) => f.content)],
+    );
 }
 
 export function mcpServerComponentStore(db: StoreDb): McpServerComponentStore {
@@ -89,19 +115,22 @@ export function mcpServerComponentStore(db: StoreDb): McpServerComponentStore {
                     input.sandboxNetwork, input.extensionId, input.catalogTemplateId,
                 ],
             );
+            if (input.bundle) await writeBundleFiles(db, id, input.bundle);
             return { id };
         },
 
         async replaceInstalled(id, input) {
             const prev = (await db.query<LaunchSettings>(
-                `SELECT transport_type, command, args, env, url, sandbox_network FROM mcp_servers WHERE id = $1 AND user_id = $2 FOR UPDATE`, [id, input.userId],
+                `SELECT transport_type, command, args, env, url, sandbox_network, manifest_meta->'bundle'->>'digest' AS bundle_digest
+                   FROM mcp_servers WHERE id = $1 AND user_id = $2 FOR UPDATE`, [id, input.userId],
             )).rows[0];
             if (!prev) throw new Error(`MCP_SERVER_NOT_FOUND: ${id}`);
             const keep = Object.fromEntries(input.keepEnvKeys.flatMap((k) => (prev.env?.[k] === undefined ? [] : [[k, prev.env[k]]])));
             const next: LaunchSettings = {
                 transport_type: input.transportType, command: input.command, args: input.args, env: { ...storedEnv(input), ...keep }, url: input.url,
-                sandbox_network: input.sandboxNetwork,
+                sandbox_network: input.sandboxNetwork, bundle_digest: input.bundle?.digest ?? null,
             };
+            await writeBundleFiles(db, id, input.bundle);
             await db.query(
                 `UPDATE mcp_servers
                     SET transport_type = $2, command = $3, args = $4::jsonb, env = $5::jsonb, url = $6, manifest_meta = $7::jsonb,
@@ -127,10 +156,11 @@ export function mcpServerComponentStore(db: StoreDb): McpServerComponentStore {
             const r = await db.query<{
                 id: string; name: string; status: string; enabled: boolean; server_key: string | null; transport_type: string;
                 command: string | null; args: unknown; url: string | null; env: Record<string, string> | null; sandbox_network: string;
-                off_by_permission: boolean;
+                off_by_permission: boolean; bundle_digest: string | null;
             }>(
                 `SELECT id, name, status, enabled, manifest_meta->>'serverKey' AS server_key, transport_type, command, args, url, env, sandbox_network,
-                        COALESCE(manifest_meta, '{}'::jsonb) ? 'disabledByPermission' AS off_by_permission
+                        COALESCE(manifest_meta, '{}'::jsonb) ? 'disabledByPermission' AS off_by_permission,
+                        manifest_meta->'bundle'->>'digest' AS bundle_digest
                    FROM mcp_servers WHERE extension_id = $1 ORDER BY name`,
                 [extensionId],
             );
@@ -138,6 +168,7 @@ export function mcpServerComponentStore(db: StoreDb): McpServerComponentStore {
                 id: x.id, name: x.name, status: x.status, enabled: x.enabled === true, serverKey: x.server_key, transport: x.transport_type,
                 command: x.command, args: Array.isArray(x.args) ? x.args.map(String) : [], url: x.url,
                 env: x.env ?? {}, sandboxNetwork: x.sandbox_network, offByPermission: x.off_by_permission,
+                ...(x.bundle_digest ? { bundleDigest: x.bundle_digest } : {}),
             }));
         },
 

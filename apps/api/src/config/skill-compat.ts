@@ -33,6 +33,12 @@ export const SKILL_COMPAT = {
 export const MCP_TOOL_ALIAS_PATTERN = /\bmcp__([A-Za-z0-9_-]+?)__([A-Za-z0-9_-]+)\b/g;
 
 /**
+ * 플러그인 폴더 안의 에이전트별 설정 폴더(`.claude-plugin`·`.codex-plugin`·`.zcode-plugin` …) — 그 안의 MCP 정의는 그 폴더가 아니라
+ * 그것을 담은 플러그인 폴더의 것이다(같은 플러그인을 다른 에이전트용으로 적은 것). 다른 플러그인으로 권하지 않는다.
+ */
+export const PLUGIN_AGENT_CONFIG_DIR_RE = /^\.[a-z0-9][a-z0-9-]*-plugin$/i;
+
+/**
  * Claude Code·Claude Desktop **설치·설정 지시** 표기 (2026-09-21 조사 ⑤ — 11개 스킬).
  *
  * 이미 설치된 스킬 본문에 남은 "`.mcp.json` 에 추가하세요"·"`/plugin install …`" 같은 문장을

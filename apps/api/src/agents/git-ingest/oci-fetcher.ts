@@ -287,4 +287,12 @@ export class OciFetcher {
         if (maxBytes && data.byteLength > maxBytes) throw new Error(`OCI_FILE_TOO_LARGE: ${path} (${data.byteLength} > ${maxBytes})`);
         return Buffer.from(data).toString('utf-8');
     }
+
+    async fetchBytes(_owner: string, _repo: string, _sha: string, path: string, maxBytes: number): Promise<Buffer> {
+        const { files } = await this.load();
+        const data = files.get(path);
+        if (!data) throw new Error(`OCI_FILE_NOT_FOUND: ${path}`);
+        if (data.byteLength > maxBytes) throw new Error(`OCI_FILE_TOO_LARGE: ${path} (${data.byteLength} > ${maxBytes})`);
+        return Buffer.from(data);
+    }
 }

@@ -8,6 +8,7 @@
  */
 import type { ExtensionPermissionState } from '../config/addon-permissions';
 import type { SkillToolBinding } from '../runtime-ports/component-stores';
+import type { McpBundleFileRef, McpBundleMeta } from '../runtime-ports/mcp-bundle';
 
 export type InstallComponentKind = 'skill' | 'agent' | 'mcp';
 
@@ -100,6 +101,17 @@ export interface PlanMcpServer extends PlanComponentBase {
     manifestMeta: Record<string, unknown>;
     /** 카탈로그 템플릿으로 설치하는 서버 */
     catalogTemplateId: string | null;
+    /**
+     * 플러그인 폴더의 스크립트를 실행하는 서버 — 계획을 만들 때 고정 커밋에서 받은 동봉 파일 목록.
+     * 내용은 계획 본문에 싣지 않고 내용 해시로 따로 둔다(`extension_install_blobs`) — 적용은 원본을 다시 읽지 않고 그것만 쓴다.
+     */
+    bundle?: PlanMcpBundle;
+}
+
+export interface PlanMcpBundle extends McpBundleMeta {
+    /** 원본 안 플러그인 폴더(끝 '/' 없음, 저장소 루트면 '') — 보여 주기용 */
+    root: string;
+    files: McpBundleFileRef[];
 }
 
 export type PlanComponent = PlanSkill | PlanAgent | PlanMcpServer;

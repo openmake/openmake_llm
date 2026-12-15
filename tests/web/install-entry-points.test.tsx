@@ -280,6 +280,26 @@ test('확장 워크스페이스: 한 줄을 업데이트 화면에서 적용해�
   } finally { await v.cleanup(); }
 });
 
+test('확장 워크스페이스: 같은 판이어도 새로 들일 수 있게 된 구성요소가 있으면 그 수를 알리고 업데이트를 권한다', async () => {
+  const u = ko.extensions.update;
+  const row = (id: string, name: string) => ({ ...ext, id, name, manifest: { warnings: [] } });
+  const v = await mount(<Providers path="/extensions?type=plugin" />, {
+    ...extensionRoutes,
+    [`GET ${EXT}`]: () => ok({ extensions: [row('a1', 'alpha'), row('b2', 'bravo')] }),
+    [`POST ${EXT}/a1/update-check`]: () => ok({ updateAvailable: true, latestVersion: null, addedComponents: 2 }),
+    [`POST ${EXT}/b2/update-check`]: () => ok({ updateAvailable: false, latestVersion: null, addedComponents: 0 }),
+  });
+  try {
+    await v.click(v.button(u.checkAll));
+    await v.until(() => rowText(v, 'alpha').includes(u.availableComponents.replace('{count}', '2')), '새 구성요소 수');
+    assert.ok(!rowText(v, 'alpha').includes(u.availableNoVersion), '판이 같으면 "업데이트 가능" 대신 추가될 수를 보인다');
+    assert.ok(inRow(v, 'alpha', u.apply), '그 줄에서 업데이트 화면을 연다');
+    assert.ok(v.text().includes(u.applyAll.replace('{count}', '1')), '모두 업데이트에 든다');
+    assert.ok(rowText(v, 'bravo').includes(u.latest));
+    assert.deepEqual(v.intlErrors, []);
+  } finally { await v.cleanup(); }
+});
+
 test('확장 워크스페이스: 사람이 알아볼 것이 없는 버전·리비전은 적지 않는다', async () => {
   const v = await extensionsTab('discover');
   try {

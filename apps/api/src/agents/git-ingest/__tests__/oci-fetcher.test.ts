@@ -14,6 +14,9 @@ import { UserExtensionRepository, type UserExtensionRow } from '../../../data/re
 import { sourceDeps } from '../../../install/__tests__/stubs';
 import { InstallService } from '../../../install/service';
 
+// 같은 판의 업데이트 확인이 만들어 보는 계획(DB 를 읽는다) — 여기서는 판 비교만 본다
+jest.mock('../../../install/plan', () => ({ ...jest.requireActual('../../../install/plan'), countAddedComponents: async () => 0 }));
+
 // ── tar·매니페스트 빌더 ──────────────────────────────────────────────────────────
 function header(name: string, size: number, type = '0', prefix = ''): Buffer {
     const h = Buffer.alloc(512, 0);

@@ -1,5 +1,5 @@
 /**
- * 설치 계획 만들기 — 원본을 읽어 무엇이 어떻게 설치되는지 전부 정한다. DB 는 읽기만 한다.
+ * 설치 계획 만들기 — 원본을 읽어 무엇이 어떻게 설치되는지 전부 정한다. DB 는 읽기만 한다 — 동봉 파일 내용(내용 해시 저장소)만 넣는다.
  *
  * @module install/plan
  */
@@ -15,8 +15,10 @@ import { parseGitUrl } from '../schemas/git-ingest.schema';
 import { evaluatePermissionState } from '../services/extensions/permission-state';
 import { activeOrgFor } from '../services/org/membership-cache';
 import { createLogger } from '../utils/logger';
+import { InstallBlobRepository } from './blob-repository';
 import { agentHash, readInstallRecord } from './install-record';
 import { planAgents } from './plan-agents';
+import { bundleBlobs } from './plan-bundle';
 import type { PackageLookup } from './package-registry';
 import { ORG_SCOPE_PREVIEW, toNotice, type InstalledAgentRow, type PlanContext, type PreviousInstall } from './plan-context';
 import { planMcpServers } from './plan-mcp';
@@ -40,9 +42,16 @@ function sameSource(row: UserExtensionRow, source: InstallSource): boolean {
     return !!parsed && parsed.owner.toLowerCase() === source.owner.toLowerCase() && parsed.repo.toLowerCase() === source.repo.toLowerCase();
 }
 
-/** 이미 이 판인가 — 붙여 넣은 설정은 판이 없어 내용으로 본다 */
+/** 이 계획으로 새로 들어오는 구성요소 */
+const isAddition = (c: PlanComponent): boolean => c.change === 'new' && c.selected && !c.blocked;
+
+/**
+ * 이미 이 판인가 — 붙여 넣은 설정은 판이 없어 내용으로 본다. 같은 커밋이어도 전에 들일 수 없던 구성요소(지금은 지원하는 MCP 서버 등)가
+ * 새로 골라져 있으면 업데이트다 — 그래야 다시 설치·업데이트에서 그것이 추가된다.
+ */
 function isCurrent(row: UserExtensionRow, source: InstallSource, components: readonly PlanComponent[]): boolean {
-    return source.kind === 'config' ? components.every((c) => c.change === 'same') : row.source_ref === source.commit;
+    if (source.kind === 'config') return components.every((c) => c.change === 'same');
+    return row.source_ref === source.commit && !components.some(isAddition);
 }
 
 /** 다른 원본이 이름을 쓰고 있으면 구분을 붙인다 — 설치를 막지 않는다 */
@@ -121,6 +130,26 @@ async function organizationOf(source: InstallSource, userId: string): Promise<{ 
 }
 
 export async function buildInstallPlan(pool: Pool, source: InstallSource, req: PlanRequest): Promise<InstallPlan> {
+    const { plan, ctx } = await assemblePlan(pool, source, req, false);
+    const json = JSON.stringify(plan, storable);
+    if (Buffer.byteLength(json) > INSTALL_PLAN.MAX_BYTES) {
+        throw new InstallError('INSTALL_PLAN_TOO_LARGE', '원본이 너무 커서 한 번에 설치할 수 없습니다 — 저장소의 하위 폴더 주소로 나눠 설치하세요');
+    }
+    // 동봉 파일 내용은 계획 본문이 아니라 내용 해시 저장소에 — 적용이 원본을 다시 읽지 않고 이것을 쓴다
+    await new InstallBlobRepository(pool).put(await bundleBlobs(ctx));
+    return JSON.parse(json) as InstallPlan;
+}
+
+/**
+ * 업데이트 확인 — 설치된 확장을 이 원본(같은 판)으로 다시 설치하면 새로 들어오는 구성요소 수. 전에 들일 수 없던 것(지금은
+ * 지원하는 MCP 서버 등)이 여기 잡힌다. 계획을 만들어 보기만 한다: 동봉 파일은 목록으로만 판정하고 아무것도 저장하지 않는다.
+ */
+export async function countAddedComponents(pool: Pool, source: InstallSource, req: PlanRequest & { extensionId: string }): Promise<number> {
+    const { plan } = await assemblePlan(pool, source, req, true);
+    return plan.mode === 'update' ? plan.components.filter(isAddition).length : 0;
+}
+
+async function assemblePlan(pool: Pool, source: InstallSource, req: PlanRequest, probe: boolean): Promise<{ plan: InstallPlan; ctx: PlanContext }> {
     const repo = new UserExtensionRepository(pool);
     const rows = await repo.listActiveForUser(req.userId, EXTENSION_INGEST.maxPerUser * 4);
     const declaredNameOf = (r: UserExtensionRow): string => readInstallRecord(r.manifest).declaredName ?? r.name;
@@ -145,6 +174,7 @@ export async function buildInstallPlan(pool: Pool, source: InstallSource, req: P
         packages: req.packages,
         now: new Date().toISOString(),
         warnings: [...source.warnings],
+        ...(probe ? { probe } : {}),
     };
     if (permission.blocked.length > 0) ctx.warnings.push(`PERMISSION_REVIEW_REQUIRED: ${permission.blocked.join(', ')} — 이전에 승인한 범위보다 넓어 재승인 전까지 막힙니다`);
     const organization = !existing && source.addonScope === 'organization' ? await organizationOf(source, req.userId) : null;
@@ -163,7 +193,11 @@ export async function buildInstallPlan(pool: Pool, source: InstallSource, req: P
         const names = await getComponentStore('mcpServers', pool).listActiveNamesForUser?.(req.userId) ?? [];
         ctx.warnings.push(...await buildMcpDependencyHints(source.files, {
             bodies: skills.filter((s) => s.selected).map((s) => s.content),
-            serverNames: [...names, ...mcpServers.filter((m) => m.selected).map((m) => m.name)],
+            serverNames: [...names, ...mcpServers.filter((m) => m.selected && !m.blocked).map((m) => m.name)],
+            plugin: {
+                name: source.manifest.name,
+                servers: mcpServers.map((m) => ({ key: m.serverKey, selected: m.selected, ...(m.blocked ? { blocked: m.blocked } : {}) })),
+            },
         }));
     } catch (e) {
         logger.warn(`MCP 의존 안내 실패(계획은 계속): ${e instanceof Error ? e.message : String(e)}`);
@@ -201,9 +235,5 @@ export async function buildInstallPlan(pool: Pool, source: InstallSource, req: P
         manifest: source.manifest.raw,
         notices: [...removalNotices(removals), ...ctx.warnings.map(toNotice)],
     };
-    const json = JSON.stringify(plan, storable);
-    if (Buffer.byteLength(json) > INSTALL_PLAN.MAX_BYTES) {
-        throw new InstallError('INSTALL_PLAN_TOO_LARGE', '원본이 너무 커서 한 번에 설치할 수 없습니다 — 저장소의 하위 폴더 주소로 나눠 설치하세요');
-    }
-    return JSON.parse(json) as InstallPlan;
+    return { plan, ctx };
 }
