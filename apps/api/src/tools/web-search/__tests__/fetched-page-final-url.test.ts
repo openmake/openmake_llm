@@ -114,12 +114,15 @@ describe('extract_webpage 출처 주소', () => {
         expect(r.sources?.[0].url).toBe(`${base}/plain#intro`);
     });
 
-    it('같은 페이지를 요청 주소·끝 주소로 각각 읽어도 출처 주소는 같은 문자열(끝 목록의 중복 제거 키)', async () => {
+    it('같은 페이지를 요청 주소·끝 주소로 각각 읽으면 같은 출처 하나 — 두 번째는 처음 번호를 다시 쓴다', async () => {
         const context = turn();
+        const final = `${base}${SLUG_PATH}17664`;
         const viaSlug = await extract.handler({ url: `${base}${SLUG_PATH}` }, context);
-        const direct = await extract.handler({ url: `${base}${SLUG_PATH}17664` }, context);
-        expect(viaSlug.sources?.[0].url).toBe(direct.sources?.[0].url);
-        expect([viaSlug.sources?.[0].n, direct.sources?.[0].n]).toEqual([1, 2]);
+        const direct = await extract.handler({ url: final }, context);
+        expect(viaSlug.sources).toEqual([expect.objectContaining({ n: 1, url: final })]);
+        expect(direct.sources).toEqual([]);
+        expect(textOf(direct).startsWith(`[1] Proposal Draft: Update the Blocks Per Year Parameter\n   ${final}\n\n`)).toBe(true);
+        expect(context.sourceNumberBase).toBe(1);
     });
 });
 

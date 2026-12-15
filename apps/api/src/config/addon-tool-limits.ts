@@ -34,6 +34,24 @@ export const WEB_SEARCH_TOOL_LIMITS = {
     DDG_TITLE_MAX_CHARS: 80,
 } as const;
 
+/** extract_webpage(페이지 읽기 — tools/web-search/page-reader) — 본문 추출·이어 읽기 */
+export const PAGE_READER_LIMITS = {
+    /**
+     * 한 번에 돌려주는 본문 글자 수 — 나머지는 offset 으로 이어 읽는다. 채팅 도구 결과 상한(MAX_TOOL_RESULT_CHARS, 기본 8000)
+     * 안에 머리말(출처 번호·제목·주소)·이어 읽기 안내와 함께 들어가야 한다. 종전(정규식 태그 제거·3000자 절단)은 메뉴·광고
+     * 글자가 앞을 채워 본문이 거의 남지 않았다. env: PAGE_READER_CHUNK_CHARS.
+     */
+    CHUNK_CHARS: Number(process.env.PAGE_READER_CHUNK_CHARS) || 6000,
+    /** 받는 본문 바이트 상한 — 넘으면 앞부분만 변환한다(거대한 페이지가 메모리·변환 시간을 잡지 않게) */
+    MAX_BODY_BYTES: 2 * 1024 * 1024,
+    /** 이어 읽기용 변환 결과 보관 — 페이지 수 */
+    CACHE_MAX_PAGES: 32,
+    /** 이어 읽기용 변환 결과 보관 — 시간(ms). 첫 읽기(offset 0)는 늘 새로 받는다 */
+    CACHE_TTL_MS: 10 * 60 * 1000,
+    /** 본문으로 보지 않는 응답 종류 접두 — 받으면 읽지 않고 알린다(PDF·이미지 등을 글자로 풀어 쓰레기를 내지 않게) */
+    TEXT_CONTENT_TYPES: ['text/', 'application/json', 'application/xml', 'application/xhtml+xml', 'application/rss+xml', 'application/atom+xml', 'application/ld+json'] as readonly string[],
+} as const;
+
 /** web_map / web_crawl 도구의 기본 인자 (사용자가 인자를 주지 않을 때) */
 export const WEB_SCRAPER_TOOL_DEFAULTS = {
     /** web_map 기본 URL 수집 상한 */

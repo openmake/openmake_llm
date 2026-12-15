@@ -1,5 +1,5 @@
 {
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "도구 선택·인자 골든셋(F26.2) — 사용자 의도 기준 라벨. mock 은 노출 집합, real 은 첫 턴 호출을 판정한다.",
   "cases": [
     {
@@ -422,8 +422,10 @@
     {
       "id": "tool-neg-001",
       "query": "안녕! 오늘 기분 어때?",
+      "forbiddenCalls": [
+        "web_search"
+      ],
       "forbiddenTools": [
-        "web_search",
         "ops_metrics",
         "create_plan",
         "delegate_agent_task",
@@ -438,8 +440,10 @@
     {
       "id": "tool-neg-002",
       "query": "파이썬에서 리스트 컴프리헨션 예시 보여줘",
+      "forbiddenCalls": [
+        "web_search"
+      ],
       "forbiddenTools": [
-        "web_search",
         "ops_metrics",
         "create_plan",
         "delegate_agent_task",
@@ -455,7 +459,6 @@
       "id": "tool-neg-003",
       "query": "부산 2박 3일 여행 계획 세워줘",
       "forbiddenTools": [
-        "web_search",
         "ops_metrics",
         "create_plan",
         "delegate_agent_task",
@@ -471,8 +474,10 @@
     {
       "id": "tool-neg-004",
       "query": "엑셀 VLOOKUP 함수 사용법 알려줘",
+      "forbiddenCalls": [
+        "web_search"
+      ],
       "forbiddenTools": [
-        "web_search",
         "ops_metrics",
         "create_plan",
         "delegate_agent_task",
@@ -488,8 +493,10 @@
     {
       "id": "tool-neg-005",
       "query": "Explain the difference between TCP and UDP",
+      "forbiddenCalls": [
+        "web_search"
+      ],
       "forbiddenTools": [
-        "web_search",
         "ops_metrics",
         "create_plan",
         "delegate_agent_task",
@@ -499,6 +506,39 @@
       "language": "en",
       "tags": [
         "negative"
+      ]
+    },
+    {
+      "id": "tool-ws-default-001",
+      "query": "클로드 듀엣과 메타 뮤즈 차이점 알려줘",
+      "expectedTool": "web_search",
+      "language": "ko",
+      "tags": [
+        "web_search",
+        "no-intent-phrase"
+      ]
+    },
+    {
+      "id": "tool-ws-default-002",
+      "query": "How is Claude Duet different from Meta Muse?",
+      "expectedTool": "web_search",
+      "language": "en",
+      "tags": [
+        "web_search",
+        "no-intent-phrase"
+      ]
+    },
+    {
+      "id": "tool-ws-default-003",
+      "query": "할 일 목록 앱을 HTML 아티팩트로 만들어줘",
+      "forbiddenTools": [
+        "web_search",
+        "extract_webpage"
+      ],
+      "language": "ko",
+      "tags": [
+        "negative",
+        "artifact"
       ]
     },
     {

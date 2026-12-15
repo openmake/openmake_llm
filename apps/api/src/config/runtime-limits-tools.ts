@@ -261,6 +261,13 @@ export const LOOP_DETECTION = {
     SAME_TOOL_WARN_AT: Number(process.env.LOOP_SAME_TOOL_WARN) || 3,
     /** 같은 도구 반복 누적이 이 횟수에 도달하면 도구를 끄고 마무리 턴으로 전환. */
     SAME_TOOL_BREAK_AT: Number(process.env.LOOP_SAME_TOOL_BREAK) || 5,
+    /**
+     * 페이지를 읽는 도구(`readsPages` — extract_webpage)의 반복 경고·중단 횟수. 서로 다른 페이지를 읽는 것은 조사의 진행이라
+     * 검색어 갈아 끼우기 한도(SAME_TOOL_*)보다 넉넉하다 — 검색 결과 몇 곳 + 이어 읽기 몇 번을 담는다. 한 턴에 여러 페이지를
+     * 한꺼번에 부르는 폭주는 이 한도가 막는다. env: LOOP_PAGE_READ_WARN · LOOP_PAGE_READ_BREAK.
+     */
+    PAGE_READ_WARN_AT: Number(process.env.LOOP_PAGE_READ_WARN) || 8,
+    PAGE_READ_BREAK_AT: Number(process.env.LOOP_PAGE_READ_BREAK) || 12,
     /** 동일 에러 메시지 반복 감지 임계값 (이 횟수 도달 시 경고 메시지 주입) */
     SAME_ERROR_WARN_AT: Number(process.env.LOOP_SAME_ERROR_WARN) || 3,
     /** 동일 에러 반복 시 루프 강제 종료 임계값 */
@@ -450,8 +457,10 @@ export const EXTERNAL_LLM_INPUT_TOKEN_BUDGET = parseInt(
  * 못함 → 도구 레벨 조정. 이 도구들은 아티팩트 "생성"에 불필요하므로 명시적 아티팩트
  * 요청 턴에서만 제외한다(이미지/에이전트 작업 조회 등 비-아티팩트 요청은 무영향).
  *
- * 값은 mcp/agent-task-tools.ts CHAT_ALWAYS_ON_TOOL_NAMES 와 일치 — always-on 으로
- * 무조건 주입되는 도구들이 곧 distractor 이기 때문.
+ * 값은 tools/agent-task-tools.ts CHAT_ALWAYS_ON_TOOL_NAMES 와 일치 — always-on 으로
+ * 무조건 주입되는 도구들이 곧 distractor 이기 때문. 단 web_search 는 여기 두지 않는다: 산출물 턴의 기본 제공분은
+ * 선별 단계(chat-tool-selection)가 이미 빼고, 이 목록에 넣으면 검색 의도·토글·스킬로 온 web_search 까지 지워
+ * "검색해서 보고서 작성해" 가 조사 없이 쓰인다.
  */
 export const ARTIFACT_REQUEST_SUPPRESSED_TOOLS: readonly string[] = [
     'agent_task_list',

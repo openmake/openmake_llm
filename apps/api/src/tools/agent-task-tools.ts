@@ -146,6 +146,10 @@ export const agentTaskTools: MCPToolDefinition[] = [agentTaskListTool, agentTask
 // extract_webpage 를 상시 제공 — URL 사전 분석(현재 메시지에 URL 있을 때만 동작)의 사각지대를
 // 메운다. 후속 턴에서 모델이 페이지/API 를 가져올 정식 수단이 생겨, 접속 결과를 지어내는 환각
 // ("보안 차단됨"·가짜 200 OK 등)을 방지. SSRF 가드(safeFetch)는 이 도구 경로에도 동일 적용된다.
+// web_search 도 기본 제공(2026-12-15) — 검색이 필요한지는 모델이 판단한다(문구 목록으로 미리 판정하던 방식은 말투가 바뀔
+// 때마다 샜다). 질문 턴에 쓸 수 있는 정보 접근 도구는 찾기(web_search)와 읽기(extract_webpage)가 한 벌이다.
 // 주의: always-on 도구는 곧 아티팩트 생성 turn 의 distractor 이므로 runtime-limits.ts 의
-// ARTIFACT_REQUEST_SUPPRESSED_TOOLS 와 항상 동일 집합을 유지할 것.
-export const CHAT_ALWAYS_ON_TOOL_NAMES: string[] = [agentTaskListTool.tool.name, agentTaskGetTool.tool.name, 'extract_webpage'];
+// ARTIFACT_REQUEST_SUPPRESSED_TOOLS 와 같은 집합을 유지할 것 — web_search 만 예외다: 산출물 턴에선 선별 단계
+// (chat-tool-selection)가 기본 제공분을 빼고, 검색 의도·토글·스킬로 온 web_search 는 산출물 턴에도 남아야 한다(보고서 조사).
+export const WEB_SEARCH_TOOL_NAME = 'web_search';
+export const CHAT_ALWAYS_ON_TOOL_NAMES: string[] = [agentTaskListTool.tool.name, agentTaskGetTool.tool.name, 'extract_webpage', WEB_SEARCH_TOOL_NAME];

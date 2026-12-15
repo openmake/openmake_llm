@@ -43,7 +43,7 @@ function auditIfSsrfBlocked(e: unknown, url: unknown, toolName: string, context:
 export const webScrapeTool: MCPToolDefinition = {
     tool: {
         name: 'web_scrape',
-        description: '주어진 URL 한 페이지의 본문을 마크다운으로 추출합니다(제목·표·링크 구조 유지, SPA 렌더링 지원). 페이지의 서식이나 구조까지 필요할 때 사용하고, 태그를 뺀 본문 텍스트만 필요하면 extract_webpage 가 더 가볍습니다. URL 을 모르면 먼저 web_search 로 찾으세요. 내부망·사설 주소는 SSRF 가드로 거절됩니다.',
+        description: '주어진 URL 한 페이지의 본문을 마크다운으로 추출합니다(제목·표·링크 구조 유지, 스크립트로 그리는 SPA 페이지도 렌더링). 보통 페이지는 extract_webpage 가 더 가볍고 긴 글을 나눠 읽을 수 있으니, extract_webpage 가 본문을 찾지 못한 페이지에 사용하세요. URL 을 모르면 먼저 web_search 로 찾으세요. 내부망·사설 주소는 SSRF 가드로 거절됩니다.',
         inputSchema: {
             type: 'object',
             properties: {
@@ -63,6 +63,8 @@ export const webScrapeTool: MCPToolDefinition = {
             required: ['url']
         }
     },
+    // 여러 페이지를 읽는 것은 조사의 진행이다 — 검색어 갈아 끼우기용 반복 한도를 쓰지 않는다(external-loop-guards)
+    readsPages: true,
     async handler(args: Record<string, unknown>, context): Promise<MCPToolResult> {
         try {
             const url = args.url as string;

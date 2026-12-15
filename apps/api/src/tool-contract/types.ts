@@ -238,6 +238,12 @@ export interface MCPToolDefinition<T extends Record<string, unknown> = Record<st
      * 데이터로 감싸거나 오래됐다고 접지 않는다. 내장 도구만 선언할 수 있다(외부 서버의 결과는 늘 자료다).
      */
     returnsInstructions?: boolean;
+    /**
+     * 부를 때마다 다른 페이지(또는 같은 페이지의 다음 부분)를 읽는다 — 인자를 바꿔 여러 번 부르는 것이 조사의 정상 진행이라
+     * 인자 무관 반복 가드(같은 도구 N회 → 마무리 유도)에서 뺀다. 같은 인자 반복은 doom-loop 가드가 그대로 막는다.
+     * 내장 도구만 선언할 수 있다.
+     */
+    readsPages?: boolean;
 }
 
 // ===== 외부 MCP 서버 관련 타입 =====
