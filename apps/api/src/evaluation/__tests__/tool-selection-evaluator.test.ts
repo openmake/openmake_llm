@@ -8,10 +8,10 @@ import {
 import { __setChatTurnIntegrationsForTest } from '../../services/chat-service/turn-integrations';
 
 describe('tool-selection-evaluator', () => {
-    it('기본 골든셋이 로드되고 49건 · id 유일', () => {
+    it('기본 골든셋이 로드되고 52건 · id 유일', () => {
         const ds = loadToolSelectionDataset();
-        expect(ds.cases).toHaveLength(49);
-        expect(new Set(ds.cases.map((c) => c.id)).size).toBe(49);
+        expect(ds.cases).toHaveLength(52);
+        expect(new Set(ds.cases.map((c) => c.id)).size).toBe(52);
     });
 
     it('의미 검증 — 기대/금지 없는 케이스·expectedTool 없는 expectedArgs 거부', () => {
@@ -45,6 +45,26 @@ describe('tool-selection-evaluator', () => {
         expect(judgeObservedCalls(c, [{ name: 'web_search', args: { query: 'nasdaq' } }])).toMatch(/인자 query/);
         expect(judgeObservedCalls(c, [])).toMatch(/미호출.*없음/);
         expect(judgeObservedCalls({ id: 'n', query: 'q', forbiddenTools: ['web_search'] }, [{ name: 'web_search', args: {} }])).toMatch(/금지 도구 호출/);
+    });
+
+    it('forbiddenCalls — 노출은 허용(mock 통과), 호출은 금지(real 실패)', () => {
+        const k: ToolSelectionCase = { id: 'g', query: '안녕', forbiddenCalls: ['web_search'] };
+        expect(judgeExposure(k, ['web_search', 'extract_webpage'])).toBeNull();
+        expect(judgeObservedCalls(k, [])).toBeNull();
+        expect(judgeObservedCalls(k, [{ name: 'web_search', args: { query: '안녕' } }])).toMatch(/금지 도구 호출: web_search/);
+    });
+
+    it('의미 검증 — forbiddenCalls 만 있는 케이스는 받고, 같은 도구를 두 칸에 적으면 거부', () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tools-ds-'));
+        try {
+            const f = path.join(dir, 'ds.json');
+            fs.writeFileSync(f, JSON.stringify({ version: '1', description: '', cases: [{ id: 'a', query: 'q', forbiddenCalls: ['web_search'] }] }));
+            expect(loadToolSelectionDataset(f).cases).toHaveLength(1);
+            fs.writeFileSync(f, JSON.stringify({ version: '1', description: '', cases: [{ id: 'b', query: 'q', forbiddenTools: ['web_search'], forbiddenCalls: ['web_search'] }] }));
+            expect(() => loadToolSelectionDataset(f)).toThrow(/b: web_search 은 forbiddenTools 와 forbiddenCalls 중 하나에만/);
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
     });
 
     it('mock 판정은 산출물 턴을 운영과 같이 본다', async () => {

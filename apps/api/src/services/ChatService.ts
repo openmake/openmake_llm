@@ -193,6 +193,7 @@ export class ChatService {
         const finalCombined = selectTurnTools({
             allTools, merged, userMcpAutoOn, message: reqCtx.message, installTalk: reqCtx.installTalk, tailWebGround: reqCtx.tailWebGround,
             artifactTurn: reqCtx.artifactTurn,
+            webSearchOff: enabledToggles.web_search === false,
         });
         const tools = await this.applySkillCatalog(finalCombined, allTools, reqCtx);
         // 내부 전용 턴(반출 관문) — 자료를 밖으로 보내는 도구는 노출하지 않는다(실행 게이트는 tool-dispatch 가 따로 막는다).

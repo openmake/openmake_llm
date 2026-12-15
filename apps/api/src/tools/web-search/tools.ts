@@ -8,15 +8,13 @@
  */
 
 import { MCPToolDefinition, MCPToolResult } from '../../tool-contract/types';
-import { TRUNCATION } from '../../config/runtime-limits';
-import { WEB_SEARCH_TOOL_LIMITS } from '../../config/addon-tool-limits';
-import { safeFetch } from '../../security/ssrf-guard';
+import { PAGE_READER_LIMITS, WEB_SEARCH_TOOL_LIMITS } from '../../config/addon-tool-limits';
 import { performWebSearch } from './search-orchestrator';
 import { memoizedWebSearch } from './search-memo';
 import { formatSearchSources, toSourceRefs } from './format-sources';
 import { registerPageSource } from './page-source';
 import { describeFetchError } from './providers';
-import { finalPageUrl } from '../../utils/fetched-page-url';
+import { offsetArg, pageChunk, readPage } from './page-reader';
 
 /**
  * 웹 검색 MCP 도구 (web_search)
@@ -92,35 +90,48 @@ const factCheckTool: MCPToolDefinition = {
 };
 
 /**
- * 웹페이지 콘텐츠 추출 MCP 도구 (extract_webpage)
+ * 웹페이지 읽기 MCP 도구 (extract_webpage)
  *
- * URL에서 HTML을 가져와 태그를 제거한 텍스트를 반환합니다.
- * 최대 3000자까지 추출합니다.
+ * URL 의 본문을 Markdown 으로 읽는다(메뉴·광고를 뺀 본문 추출 — page-reader). 한 번에 CHUNK_CHARS 글자,
+ * 긴 글은 결과 끝의 안내대로 offset 을 넘겨 이어 읽는다.
  *
- * @param args.url - 추출할 웹페이지 URL (필수)
- * @returns 태그 제거된 텍스트 콘텐츠 (최대 3000자)
+ * @param args.url - 읽을 웹페이지 URL (필수)
+ * @param args.offset - 이어 읽을 위치(글자, 선택)
  */
 export const extractWebpageTool: MCPToolDefinition = {
     tool: {
         name: 'extract_webpage',
-        description: '이미 알고 있는 특정 URL의 본문 텍스트를 추출합니다(태그 제거, 최대 3000자). 검색으로 찾은 페이지나 사용자가 준 링크의 내용을 읽어야 할 때 사용하세요. 마크다운·SPA 렌더링이 필요하면 web_scrape를, URL을 먼저 찾아야 하면 web_search를 사용하세요.',
+        description: `특정 URL의 본문(메뉴·광고 제외)을 Markdown 으로 읽습니다. 검색으로 찾은 페이지나 사용자가 준 링크를 읽을 때 쓰고, URL을 모르면 web_search를 먼저 쓰세요. 한 번에 약 ${PAGE_READER_LIMITS.CHUNK_CHARS}자 — 긴 글은 결과 끝의 offset 으로 이어 읽습니다.`,
         inputSchema: {
             type: 'object',
-            properties: { url: { type: 'string', description: '추출할 웹페이지의 전체 URL (http/https)' } },
+            properties: {
+                url: { type: 'string', description: '읽을 웹페이지의 전체 URL (http/https)' },
+                offset: { type: 'number', description: '이어 읽기 — 앞 결과 끝에 적힌 값. 처음엔 넣지 않음' },
+            },
             required: ['url']
         }
     },
+    // 검색 결과의 여러 페이지를 읽는 것은 조사의 진행이다 — 검색어 갈아 끼우기용 반복 한도를 쓰지 않는다(external-loop-guards)
+    readsPages: true,
     handler: async (args, context): Promise<MCPToolResult> => {
         const url = args.url as string;
+        const offset = offsetArg(args.offset);
         try {
-            const response = await safeFetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' } });
-            const html = await response.text();
-            const content = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().substring(0, TRUNCATION.WEB_CONTENT_MAX);
-            // 채팅 턴이면 읽은 페이지를 출처 1건으로 등록 — 번호가 없으면 모델이 이 내용을 검색 결과 번호로 인용한다
-            const title = /<title[^>]*>([^<]*)<\/title>/i.exec(html)?.[1].replace(/\s+/g, ' ');
-            // 오류 응답(403 등)의 본문은 출처가 아니다 — 번호를 주면 모델이 오류 페이지를 근거처럼 인용한다
-            // 출처 주소는 리디렉션을 따라간 끝 주소(이동이 없으면 요청 주소 그대로) — 요청 주소와 둘로 등록하지 않는다
-            const pageSource = response.ok === false ? undefined : registerPageSource(context, { title, url: finalPageUrl(url, response.url), text: content });
+            const page = await readPage(url, offset);
+            const chunk = pageChunk(page.text, offset);
+            // 사이트가 막은 페이지(403 등)는 상태만 알린다 — 봇 차단을 우회하지 않는다
+            const status = page.ok ? '' : `HTTP ${page.status} — 페이지를 정상적으로 읽지 못했습니다.`;
+            const emptyNote = offset > 0
+                ? '(offset 이 본문 끝을 넘었습니다)'
+                : page.ok ? '(본문 글자를 찾지 못했습니다 — 스크립트로 내용을 그리는 페이지일 수 있습니다)' : '';
+            const more = chunk.end < chunk.total
+                ? `\n\n[본문 ${chunk.start}–${chunk.end}자 / 전체 ${chunk.total}자 — 이어 읽으려면 offset=${chunk.end}]`
+                : '';
+            const content = [status, chunk.part || emptyNote].filter(Boolean).join('\n\n') + more;
+            // 채팅 턴이면 읽은 페이지를 출처 1건으로 등록 — 번호가 없으면 모델이 이 내용을 검색 결과 번호로 인용한다.
+            // 오류 응답(403 등)의 본문은 출처가 아니다 — 번호를 주면 모델이 오류 페이지를 근거처럼 인용한다.
+            // 출처 주소는 리디렉션을 따라간 끝 주소(이동이 없으면 요청 주소 그대로), 같은 턴에 이어 읽은 페이지는 처음 받은 번호를 다시 쓴다.
+            const pageSource = page.ok && chunk.part ? registerPageSource(context, { title: page.title, url: page.url, text: page.text }) : undefined;
             if (pageSource) return { content: [{ type: 'text', text: `${pageSource.header}\n\n${content}` }], sources: pageSource.sources };
             return { content: [{ type: 'text', text: content }] };
         } catch (e) {
