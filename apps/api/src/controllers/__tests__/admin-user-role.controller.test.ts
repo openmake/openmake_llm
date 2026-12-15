@@ -1,5 +1,6 @@
 /**
  * 관리자 사용자 관리 — 마지막 활성 관리자 보호(2026-11-07 점검)의 AppError 는 500 이 아니라 그 상태·메시지로 응답한다.
+ * 사용자 목록(GET /users)은 page·limit·role·search 를 검사해 넘긴다(관리자 사용자 목록 화면, 2026-12-16).
  */
 import express from 'express';
 import request from 'supertest';
@@ -12,7 +13,7 @@ jest.mock('../../auth', () => ({
     requireAdmin: (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),
     clearSessionsForUser: jest.fn(),
 }));
-const mockManager = { changeRole: jest.fn(), updateUser: jest.fn(), getUserById: jest.fn(), deleteUser: jest.fn() };
+const mockManager = { changeRole: jest.fn(), updateUser: jest.fn(), getUserById: jest.fn(), deleteUser: jest.fn(), getAllUsers: jest.fn() };
 jest.mock('../../data/user-manager', () => ({
     ...jest.requireActual('../../data/user-manager'),
     getUserManager: () => mockManager,
@@ -28,6 +29,7 @@ jest.mock('../admin-conversations.controller', () => ({ getConversations: jest.f
 import { createAdminController } from '../admin.controller';
 import { AppError } from '../../utils/error-handler';
 import { LAST_ADMIN_ERROR_CODE, LAST_ADMIN_ERROR_MESSAGE } from '../../data/last-admin-guard';
+import { PAGINATION } from '../../config/http-data-limits';
 
 const app = express();
 app.use(express.json());
@@ -78,5 +80,35 @@ describe('admin 사용자 역할·상태 변경 — 마지막 관리자 보호',
         mockManager.changeRole.mockRejectedValue(new Error('db down'));
         const res = await request(app).put('/api/admin/users/admin-1/role').send({ role: 'user' });
         expect(res.status).toBe(500);
+    });
+});
+
+describe('GET /users — 목록 쿼리 값 검사', () => {
+    const listed = () => mockManager.getAllUsers.mock.calls[0][0];
+    beforeEach(() => { mockManager.getAllUsers.mockResolvedValue({ users: [], total: 0, page: 1, limit: 20 }); });
+
+    test('주어진 page·limit·role·search 를 그대로 넘긴다', async () => {
+        const res = await request(app).get('/api/admin/users?page=3&limit=50&role=guest&search=kim');
+        expect(res.status).toBe(200);
+        expect(listed()).toEqual({ page: 3, limit: 50, role: 'guest', search: 'kim' });
+    });
+
+    test('limit 은 상한까지만 — 한 번에 전체를 읽지 않는다', async () => {
+        await request(app).get(`/api/admin/users?limit=${PAGINATION.USERS_MAX_LIMIT * 1000}`);
+        expect(listed()).toMatchObject({ page: 1, limit: PAGINATION.USERS_MAX_LIMIT });
+    });
+
+    test.each(['0', '-1', '1.5', 'abc', '', '99999999999999999999'])('page·limit=%p 는 기본값(음수 OFFSET·LIMIT 로 500 이 나지 않게)', async (v) => {
+        const res = await request(app).get(`/api/admin/users?page=${v}&limit=${v}`);
+        expect(res.status).toBe(200);
+        expect(listed()).toMatchObject({ page: 1, limit: PAGINATION.USERS_DEFAULT_LIMIT });
+    });
+
+    test('모르는 역할·배열 역할은 400, 배열 검색어는 버린다', async () => {
+        expect((await request(app).get('/api/admin/users?role=owner')).status).toBe(400);
+        expect((await request(app).get('/api/admin/users?role=user&role=admin')).status).toBe(400);
+        expect(mockManager.getAllUsers).not.toHaveBeenCalled();
+        await request(app).get('/api/admin/users?search=a&search=b');
+        expect(listed()).toMatchObject({ search: undefined });
     });
 });

@@ -22,6 +22,12 @@ export const SETTINGS_SAVED_BAR_LINGER_MS = 2500;
 /** 슬래시 명령 자동완성 debounce(ms). */
 export const SLASH_COMMAND_DEBOUNCE_MS = 150;
 
+/** 관리자 사용자 목록 — 검색어를 서버에 보내기까지 debounce(ms). */
+export const ADMIN_USER_SEARCH_DEBOUNCE_MS = 300;
+
+/** 관리자 사용자 목록 한 쪽의 줄 수 — 서버 상한(PAGINATION.USERS_MAX_LIMIT 100) 안. */
+export const ADMIN_USERS_PAGE_SIZE = 20;
+
 /** 에이전트 작업 상세 폴링 주기(ms). */
 export const AGENT_TASK_DETAIL_POLL_MS = 2500;
 
