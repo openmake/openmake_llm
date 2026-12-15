@@ -24,6 +24,7 @@
 
 import { getUnifiedDatabase } from './models/unified-database';
 import { getAddonDataModules } from '../addon-host/addon-data';
+import { INSTALL_PLAN } from '../config/install';
 import { createLogger } from '../utils/logger';
 
 const logger = createLogger('DbRetention');
@@ -151,6 +152,13 @@ async function runRetention(): Promise<void> {
         const planResult = await pool.query('DELETE FROM extension_install_plans WHERE expires_at < NOW()');
         if ((planResult.rowCount ?? 0) > 0) {
             logger.info(`[DbRetention] 설치 계획 ${planResult.rowCount}건 정리 완료`);
+        }
+        // 6-c. 계획이 받은 동봉 파일(230) — 계획을 만들 때 쓴 시각을 갱신하므로, 계획 수명보다 오래 쓰지 않은 것은 열린 계획이 없다
+        const blobResult = await pool.query(
+            `DELETE FROM extension_install_blobs WHERE last_used_at < NOW() - make_interval(hours => $1::int)`, [INSTALL_PLAN.TTL_HOURS + 1],
+        );
+        if ((blobResult.rowCount ?? 0) > 0) {
+            logger.info(`[DbRetention] 설치 계획 동봉 파일 ${blobResult.rowCount}건 정리 완료`);
         }
 
         // 7. audit_logs PII 익명화 (Article 5(1)(c) data minimization)

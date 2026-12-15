@@ -12,6 +12,7 @@
  */
 import { createHash } from 'crypto';
 import type { PoolClient } from 'pg';
+import type { McpBundleFileRef, McpBundleMeta } from './mcp-bundle';
 
 /** 값이 아니라 자리표시자인 접속 값 — 암호화하지 않는다 */
 export { isEnvPlaceholder } from '../tool-contract/env-placeholder';
@@ -210,6 +211,16 @@ export interface InstalledMcpServerInput {
     catalogTemplateId: string | null;
     /** true = 설치 확인이 곧 승인(바로 사용), false = draft(사용자 확인 없이 들어온 설치) */
     activate: boolean;
+    /**
+     * 플러그인 폴더의 스크립트를 실행하는 서버의 동봉 파일 — 해시를 확인한 내용. 저장소는 서버 행에 묶어 두고(서버를 지우면 함께 지워진다)
+     * 요약을 manifest_meta.bundle 에 둔다. 없으면(null·생략) 동봉 파일이 없는 서버다 — 있던 파일은 지운다.
+     */
+    bundle?: InstalledMcpBundle | null;
+}
+
+/** 저장할 동봉 파일 묶음 */
+export interface InstalledMcpBundle extends McpBundleMeta {
+    files: Array<McpBundleFileRef & { content: Buffer }>;
 }
 
 /** 설치된 서버를 바꾼다 */
@@ -236,6 +247,8 @@ export interface InstalledMcpServerRow {
     sandboxNetwork: string;
     /** 네트워크 권한을 거두며 꺼 둔 서버 */
     offByPermission: boolean;
+    /** 동봉 파일 묶음 지문 — 동봉 파일이 없는 서버는 null(생략) */
+    bundleDigest?: string | null;
 }
 
 export interface McpServerComponentStore extends ExtensionLinkedStore {

@@ -90,6 +90,11 @@ export interface ToolRuntime {
     /** 회수한 서버 — 연결을 닫고 그 서버만 쓰던 샌드박스 자원을 치운다. 실패해도 던지지 않는다 */
     disposeServers?(userId: string, serverIds: readonly string[]): Promise<void>;
     /**
+     * 플러그인 폴더의 동봉 파일로 실행하는 서버를 띄울 수 있는가 — 격리(샌드박스) 없이 저장소 코드를 실행하지 않는다.
+     * 설치 계획이 묻는다. 없으면(외부 런타임 없음) 띄울 수 없는 것으로 본다.
+     */
+    bundledServerSupport?(): { supported: true } | { supported: false; reason: string };
+    /**
      * 특정 사용자 MCP 서버의 도구를 이름 그대로 호출 — **자기 서버를 소유한 통합 add-on** 이 쓴다
      * (네임스페이스 라우팅을 거치지 않는다). 외부 런타임이 없으면 `null` 을 돌려 호출부가 503 을 낸다.
      */

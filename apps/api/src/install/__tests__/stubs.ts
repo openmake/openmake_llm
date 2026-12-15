@@ -74,6 +74,12 @@ export function fakeGit(repos: Record<string, FakeRepo>): GitFetcher & { calls: 
             if (c === undefined) throw new Error(`FILE_NOT_FOUND: ${path}`);
             return c;
         },
+        async fetchBytes(owner: string, repo: string, _sha: string, path: string) {
+            const c = of(owner, repo).files[path];
+            calls.push(`bytes ${owner}/${repo} ${path}`);
+            if (c === undefined) throw new Error(`FILE_NOT_FOUND: ${path}`);
+            return Buffer.from(c);
+        },
     };
     return Object.assign(fetcher as unknown as GitFetcher, { calls });
 }

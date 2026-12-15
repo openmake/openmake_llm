@@ -72,7 +72,7 @@ export const SHARED_ASSET_ADDON_NAME_BASELINE: Readonly<Record<string, number>> 
  * 판정: `__tests__/addons-no-base-table-sql.test.ts`(add-on → 남의 테이블), `__tests__/base-no-addon-table-sql.test.ts`(Base → 여기 테이블).
  */
 export const ADDON_OWNED_CORE_TABLES: Readonly<Record<string, readonly string[]>> = {
-    'mcp-runtime': ['mcp_catalog_oauth_clients', 'mcp_oauth_credentials', 'mcp_server_catalog', 'mcp_server_instances', 'mcp_servers'],
+    'mcp-runtime': ['mcp_catalog_oauth_clients', 'mcp_oauth_credentials', 'mcp_server_catalog', 'mcp_server_files', 'mcp_server_instances', 'mcp_servers'],
     'skill-runtime': [
         'skill_revisions',
         'agent_skill_assignments', 'agent_skills', 'skill_assets', 'skill_audit_log', 'skill_manifests', 'skill_mcp_bundles',

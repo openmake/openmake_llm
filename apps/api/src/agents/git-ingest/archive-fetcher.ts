@@ -149,4 +149,13 @@ export class ArchiveFetcher {
         }
         return Buffer.from(data).toString('utf-8');
     }
+
+    /** GitFetcher 동형 — 엔트리 바이트(바이너리 안전). */
+    async fetchBytes(_owner: string, _repo: string, _sha: string, path: string, maxBytes: number): Promise<Buffer> {
+        const { files } = await this.load();
+        const data = files.get(path);
+        if (!data) throw new Error(`ARCHIVE_FILE_NOT_FOUND: ${path}`);
+        if (data.byteLength > maxBytes) throw new Error(`ARCHIVE_FILE_TOO_LARGE: ${path} (${data.byteLength} > ${maxBytes})`);
+        return Buffer.from(data);
+    }
 }

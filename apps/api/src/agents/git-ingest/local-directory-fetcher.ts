@@ -128,4 +128,13 @@ export class LocalDirectoryFetcher {
         }
         return data.toString('utf-8');
     }
+
+    /** GitFetcher 동형 — 파일 바이트(바이너리 안전). */
+    async fetchBytes(_owner: string, _repo: string, _sha: string, p: string, maxBytes: number): Promise<Buffer> {
+        const { files } = this.load();
+        const data = files.get(p);
+        if (!data) throw new Error(`LOCAL_SOURCE_FILE_NOT_FOUND: ${p}`);
+        if (data.byteLength > maxBytes) throw new Error(`LOCAL_SOURCE_FILE_TOO_LARGE: ${p} (${data.byteLength} > ${maxBytes})`);
+        return Buffer.from(data);
+    }
 }

@@ -37,6 +37,21 @@ export const INSTALL_PLAN = {
  */
 export const INSTALL_MCP_RUNNERS: ReadonlySet<string> = new Set(['npx', 'npm', 'uvx', 'uv']);
 
+/**
+ * 샌드박스 이미지에 있는 인터프리터 — 플러그인에 동봉된 스크립트(`${CLAUDE_PLUGIN_ROOT}/…`)를 이것으로 실행하는 서버만 연결한다.
+ * 실행 명령은 이 이름 그대로여야 한다(경로·다른 실행기 불가). 이미지에 더하면 여기에도 더한다(infra/mcp-runtime/Dockerfile).
+ */
+export const INSTALL_BUNDLED_INTERPRETERS: ReadonlySet<string> = new Set(['node', 'python3']);
+
+/**
+ * 동봉 파일로 실행하는 MCP 서버 — 플러그인 폴더를 통째로 담는 상한. 어느 파일을 쓰는지 정적으로 알 수 없어 일부만 담지 않는다:
+ * 넘으면 크기와 상한을 밝혀 막는다. 기본값은 실제 플러그인(파일 38개·약 7MB) 이 들어가는 값이다.
+ */
+export const INSTALL_MCP_BUNDLE = {
+    MAX_FILES: int('INSTALL_MCP_BUNDLE_MAX_FILES', 500),
+    MAX_BYTES: int('INSTALL_MCP_BUNDLE_MAX_BYTES', 16 * 1024 * 1024),
+} as const;
+
 /** 입력 한 칸(접속 키 등)의 길이 상한 */
 export const INSTALL_INPUT_MAX_CHARS = 8192;
 

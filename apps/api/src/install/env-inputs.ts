@@ -4,7 +4,7 @@
  * @module install/env-inputs
  */
 import { EXAMPLE_ENV_VALUE_RE, SECRET_ENV_KEY_RE } from '../config/install-source';
-import { usesPluginDataVar } from '../runtime-ports/plugin-path-vars';
+import { usesExpandablePluginVar } from '../runtime-ports/plugin-path-vars';
 import type { UserConfigEntry } from '../tool-contract/env-placeholder';
 
 export interface EnvInputs {
@@ -14,7 +14,7 @@ export interface EnvInputs {
 }
 
 const isSecret = (key: string): boolean => SECRET_ENV_KEY_RE.test(key);
-const isExample = (value: string): boolean => EXAMPLE_ENV_VALUE_RE.test(value.trim()) && !usesPluginDataVar([value]);
+const isExample = (value: string): boolean => EXAMPLE_ENV_VALUE_RE.test(value.trim()) && !usesExpandablePluginVar([value]);
 
 /**
  * 채울 값이 하나로 정해질 때만 꼭 필요한 값으로 본다 — 접속 키가 하나면 그것, 키가 없으면 하나뿐인 빈 자리.

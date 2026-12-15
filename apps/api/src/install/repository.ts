@@ -24,7 +24,7 @@ import { assertExtensionSourceAllowed } from '../services/extensions/source-poli
 import { createLogger } from '../utils/logger';
 import { loadBundledAddonManifest } from './addon-manifest';
 import { choiceLabel } from './answer';
-import { DECLARED_UNIT_BASENAME, declaredUnit, hasFile, readRepoFile, SERVER_JSON, synthesizeManifest, type DeclaredOptions, type Repo, type Unit } from './declared';
+import { DECLARED_UNIT_BASENAME, declaredUnit, hasFile, readRepoBytes, readRepoFile, SERVER_JSON, synthesizeManifest, type DeclaredOptions, type Repo, type Unit } from './declared';
 import { sourceKindOf, storedRequest, type InstallSource, type SourceDeps, type SourceFiles, type SourceRequest } from './source';
 import type { InstallChoices } from './types';
 
@@ -328,6 +328,7 @@ export async function resolveRepositorySource(deps: SourceDeps, req: SourceReque
     const files: SourceFiles = {
         entries: unit.includes ? repo.entries.filter((e) => unit.includes!(e.path)) : repo.entries,
         root: unit.root, read: (path, maxBytes) => readRepoFile(repo, path, maxBytes),
+        readBytes: (path, maxBytes) => readRepoBytes(repo, path, maxBytes),
     };
     const addon = await loadBundledAddonManifest({ ...files, entries: repo.entries });
     logger.info(`설치 원본: ${owner}/${repo.repo}@${sha.slice(0, 7)} ${unit.path}`);

@@ -21,6 +21,8 @@ import { getLifecycleSupervisor } from './lifecycle-supervisor';
 import { runWithElicitationContext } from './elicitation-bridge';
 import { MCP_META_TOOL_NAMES } from './mcp-meta-tools';
 import { removeSandboxCacheVolume } from './sandbox-bootstrap';
+import { removeServerBundle } from './bundle-files';
+import { defaultSandboxConfig, MCP_SANDBOX_REQUIRED_MESSAGE } from './sandbox-docker';
 
 const logger = createLogger('McpToolRuntime');
 
@@ -171,6 +173,13 @@ export const mcpToolRuntime: ToolRuntime = {
         await this.releaseServers(userId, serverIds);
         // 서버별 캐시 볼륨 — 그 서버만 쓰고, 지우지 않으면 주인 없이 남는다
         for (const id of serverIds) await removeSandboxCacheVolume(id).catch((e) => logger.warn(`disposeServers: ${id} 캐시 볼륨 정리 실패`, e));
+        // 동봉 파일을 펼친 폴더 — DB 행은 서버와 함께 지워졌다
+        for (const id of serverIds) await removeServerBundle(id).catch((e) => logger.warn(`disposeServers: ${id} 동봉 파일 폴더 정리 실패`, e));
+    },
+
+    bundledServerSupport() {
+        const cfg = defaultSandboxConfig();
+        return cfg.enabled && cfg.dockerPath ? { supported: true as const } : { supported: false as const, reason: MCP_SANDBOX_REQUIRED_MESSAGE };
     },
 
     /** listen 완료 후 1회 — 사용자 MCP 풀 supervisor 기동(멱등). */

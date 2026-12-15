@@ -48,6 +48,11 @@ export async function startToolRuntime(): Promise<void> {
     if (reap.reaped > 0 || reap.errors.length > 0) {
         logger.warn(`MCP 샌드박스 고아 스윕: 검사 ${reap.scanned}, 정리 ${reap.reaped}, 보류 ${reap.skipped}, 오류 ${reap.errors.length}`);
     }
+    // 동봉 파일 폴더 — 주인 서버가 없어진 것(앱이 꺼진 사이 지워짐 등). 실패해도 기동은 계속한다
+    const { sweepOrphanBundles } = await import('./bundle-files');
+    await sweepOrphanBundles({ db: getPool() })
+        .then((n) => { if (n > 0) logger.info(`MCP 동봉 파일 폴더 ${n}개 정리`); })
+        .catch((e) => logger.warn('MCP 동봉 파일 폴더 정리 실패', e));
 }
 
 /** 사용자 MCP 풀 spawn 설정 → 외부 클라이언트 설정. 필드를 옮겨 담는 곳이라 새 필드는 여기서 빠지기 쉽다(테스트로 고정). */

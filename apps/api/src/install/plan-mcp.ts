@@ -12,12 +12,13 @@ import { parseMcpJsonFile, type NormalizedMcpServer } from '../agents/git-ingest
 import { ADDON_PERMISSIONS, hasAddonPermission } from '../config/addon-permissions';
 import { EXTENSION_INGEST } from '../config/constants';
 import { mcpServerNameCandidates } from '../config/extension-naming';
-import { INSTALL_MCP_RUNNERS, INSTALL_PLAN } from '../config/install';
+import { INSTALL_BUNDLED_INTERPRETERS, INSTALL_MCP_RUNNERS, INSTALL_PLAN } from '../config/install';
 import { EXAMPLE_ARG_RE } from '../config/install-source';
 import { describeMcpServerBlock, EXTENSION_MCP_SERVER_BLOCKED_CODE } from '../errors/extension-mcp-server-blocked.error';
 import type { InstalledMcpServerRow } from '../runtime-ports/component-stores';
 import { getMcpInstallHints } from '../runtime-ports/mcp-install-hints';
-import { unsupportedPluginVars } from '../runtime-ports/plugin-path-vars';
+import { bundledScriptOf, PLUGIN_ROOT_VAR, unsupportedPluginVars } from '../runtime-ports/plugin-path-vars';
+import { getToolRuntime } from '../runtime-ports/tool-runtime';
 import { isControlEnvKey } from '../security/spawn-env-policy';
 import { describeMcpServer, type Invocation, type McpServerSpec } from '../services/extensions/mcp-server-identity';
 import { loadExtensionMcpServerGate, recordMcpServerBlocked } from '../services/extensions/mcp-server-policy';
@@ -27,10 +28,11 @@ import { buildEnvInputHints, isEnvPlaceholder } from '../tool-contract/env-place
 import { encryptToken } from '../utils/token-crypto';
 import { checkMcpServerStatic, isBlockedByConvention, type ConventionFinding } from './command-rules';
 import { isSameTarget } from './mcp-target';
+import { planBundle } from './plan-bundle';
 import { capListed, defaultSelected, keptNotes, mapConcurrent, type PlanContext } from './plan-context';
 import { prepareLaunch, type PreparedLaunch } from './plan-mcp-launch';
 import type { DeclaredServer } from './source';
-import type { InstallNotice, McpTransport, PlanMcpInput, PlanMcpServer } from './types';
+import type { InstallNotice, McpTransport, PlanMcpBundle, PlanMcpInput, PlanMcpServer } from './types';
 
 /** 쓸 수 없어 뺀 서버와 옮기지 않은 항목을 알린다 */
 function noteEntries(ctx: PlanContext, skipped: readonly string[], ignored: readonly string[]): void {
@@ -63,11 +65,38 @@ async function collectServers(ctx: PlanContext): Promise<DeclaredServer[]> {
 
 const componentId = (server: Pick<NormalizedMcpServer, 'name'>): string => `mcp:${server.name}`;
 
+/** 우리가 채우는 플러그인 변수 — 사용자가 채울 자리가 아니다(줄 수 없는 경우는 앞에서 막는다) */
+const FILLED_PLUGIN_VARS: ReadonlySet<string> = new Set(['CLAUDE_PLUGIN_DATA', 'CLAUDE_PLUGIN_ROOT']);
+
 /** 채워야 하는 자리 — `${이름}` 과 예시로 적힌 값 */
 const blanks = (values: readonly string[]): string[] => [...new Set(values.flatMap((v) => [
-    ...[...v.matchAll(/\$\{([^}]+)\}/g)].map((m) => m[1]).filter((name) => name !== 'CLAUDE_PLUGIN_DATA'),
+    ...[...v.matchAll(/\$\{([^}]+)\}/g)].map((m) => m[1]).filter((name) => !FILLED_PLUGIN_VARS.has(name)),
     ...[...v.matchAll(EXAMPLE_ARG_RE)].map((m) => m[0]),
 ]))];
+
+/** 동봉 스크립트를 실행하는 서버면 그 경로(플러그인 폴더 기준), 폴더 밖을 가리키면 escapes */
+type BundledScript = ReturnType<typeof bundledScriptOf>;
+
+/** 플러그인 변수를 줄 수 없는 사유 — 어느 변수인지와 어떤 서버만 되는지 */
+function pluginVarProblem(unsupported: readonly string[], script: BundledScript): InstallNotice {
+    if (script && 'escapes' in script) {
+        return { code: 'MCP_BUNDLE_PATH_INVALID', message: `실행할 파일 경로(${script.escapes})가 플러그인 폴더 밖을 가리킵니다`, detail: script.escapes };
+    }
+    const why = unsupported.includes(PLUGIN_ROOT_VAR)
+        ? `${PLUGIN_ROOT_VAR} 는 플러그인 폴더의 스크립트를 ${[...INSTALL_BUNDLED_INTERPRETERS].join('·')} 로 바로 실행하는 서버(첫 인자가 ${PLUGIN_ROOT_VAR}/파일)에만 줄 수 있습니다`
+        : '프로젝트 폴더는 샌드박스에 없습니다';
+    return { code: 'MCP_PLUGIN_VAR_UNSUPPORTED', message: `${unsupported.join(', ')} 경로가 필요한 서버입니다 — ${why}`, detail: unsupported.join(', ') };
+}
+
+/** 동봉 파일은 샌드박스에서만 실행한다 — 호스트에서 저장소 코드를 바로 돌리지 않는다 */
+function bundleSandboxProblem(): InstallNotice | null {
+    const support = getToolRuntime().bundledServerSupport?.() ?? { supported: false as const, reason: 'MCP 런타임이 없습니다' };
+    return support.supported ? null : {
+        code: 'MCP_BUNDLE_SANDBOX_REQUIRED',
+        message: `플러그인 폴더의 프로그램은 샌드박스(Docker)에서만 실행합니다 — ${support.reason}`,
+        detail: support.reason,
+    };
+}
 
 const runnable = (inv: Invocation): boolean => {
     if (!inv.family || !inv.pkg || !INSTALL_MCP_RUNNERS.has(inv.base)) return false;
@@ -95,7 +124,7 @@ function networkDecision(ctx: Pick<PlanContext, 'permission'>): { allowed: boole
 /** 차단 사유 — 먼저 걸린 것 하나. 네트워크를 쓰는 확인(원격 주소)은 마지막 */
 async function findProblem(
     ctx: PlanContext,
-    spec: McpServerSpec & { transport: McpTransport; args: string[] },
+    spec: McpServerSpec & { transport: McpTransport; args: string[]; envValues: string[] },
     findings: ConventionFinding[],
     policy: InstallNotice | null,
     launch: InstallNotice | null,
@@ -114,12 +143,14 @@ async function findProblem(
         const url = await checkRemoteMcpUrl(spec.url, 'install');
         return url.allowed ? null : { code: url.code, message: url.reason };
     }
-    const unsupported = unsupportedPluginVars([spec.command ?? '', ...spec.args]);
-    if (unsupported.length > 0) {
-        return { code: 'MCP_PLUGIN_VAR_UNSUPPORTED', message: `${unsupported.join(', ')} 경로가 필요한 서버입니다 — 번들 파일·프로젝트 폴더는 샌드박스에 없습니다` };
-    }
+    const script = ctx.source.template ? null : bundledScriptOf(spec.command, spec.args);
+    const bundled = script !== null && 'script' in script;
+    const unsupported = unsupportedPluginVars([spec.command ?? '', ...spec.args, ...spec.envValues], { root: bundled });
+    if (unsupported.length > 0) return pluginVarProblem(unsupported, script);
     const empty = blanks([spec.command ?? '', ...spec.args]);
     if (empty.length > 0) return { code: 'MCP_ARG_INPUT_UNSUPPORTED', message: `실행 인자에 채워야 하는 자리(${empty.join(', ')})가 있어 연결할 수 없습니다 — 환경 변수로 받는 서버만 값을 넣을 수 있습니다` };
+    // 플러그인 폴더의 스크립트 — 패키지가 아니라 동봉 파일로 실행한다(파일은 계획에서 받는다)
+    if (bundled) return bundleSandboxProblem();
     // 관리자가 등록한 실행 명령이다 — 샌드박스 이미지에 든 실행기인지는 관리자가 안다
     return ctx.source.template ? null : launch ?? runnerProblem(spec);
 }
@@ -160,9 +191,21 @@ function inputsOf(ctx: PlanContext, server: NormalizedMcpServer, sealed: readonl
     return [...inputs, ...sealed.map((key) => ({ key, sensitive: true, required: true, satisfied: true }))];
 }
 
-/** 관리자가 등록한 실행 명령은 적힌 그대로 쓴다 */
+/** 관리자가 등록한 실행 명령·동봉 스크립트 실행은 적힌 그대로 쓴다(패키지가 아니라 옮기거나 고정할 버전이 없다) */
 const launchOf = (ctx: PlanContext, server: NormalizedMcpServer): Promise<PreparedLaunch> =>
-    (ctx.source.template ? Promise.resolve({ server, notes: [], problem: null }) : prepareLaunch(server, ctx.packages));
+    (ctx.source.template || (server.transportType === 'stdio' && bundledScriptOf(server.command, server.args ?? []))
+        ? Promise.resolve({ server, notes: [], problem: null })
+        : prepareLaunch(server, ctx.packages));
+
+/** 동봉 파일 — 막히지 않은 동봉 스크립트 서버만 받는다 */
+async function bundleOf(ctx: PlanContext, spec: { command: string | null; args: string[] }, problem: InstallNotice | null): Promise<{
+    problem: InstallNotice | null; bundle: PlanMcpBundle | null; notes: InstallNotice[];
+}> {
+    const script = problem || ctx.source.template ? null : bundledScriptOf(spec.command, spec.args);
+    if (!script || !('script' in script)) return { problem, bundle: null, notes: [] };
+    const got = await planBundle(ctx, script.script);
+    return 'problem' in got ? { problem: got.problem, bundle: null, notes: [] } : { problem: null, bundle: got.bundle, notes: got.notes };
+}
 
 export async function planMcpServers(ctx: PlanContext): Promise<PlanMcpServer[]> {
     const declared = await collectServers(ctx);
@@ -181,9 +224,12 @@ export async function planMcpServers(ctx: PlanContext): Promise<PlanMcpServer[]>
         const policy = verdict && !verdict.allowed
             ? { code: EXTENSION_MCP_SERVER_BLOCKED_CODE, message: describeMcpServerBlock(await recordMcpServerBlocked(ctx.userId, 'extension-install', verdict)) }
             : null;
-        const problem = await findProblem(ctx, spec, findings, policy, launch.problem);
+        const found = await findProblem(ctx, { ...spec, envValues: Object.values(server.env ?? {}) }, findings, policy, launch.problem);
+        const { problem, bundle, notes } = transport === 'stdio' ? await bundleOf(ctx, spec, found) : { problem: found, bundle: null, notes: [] };
         const row = rows.get(server.name) ?? null;
-        out.push(toPlanServer(ctx, { declared: d, server, launchNotes: launch.notes, spec, findings, problem, row, networkAllowed: network.allowed }));
+        out.push(toPlanServer(ctx, {
+            declared: d, server, launchNotes: [...launch.notes, ...notes], spec, findings, problem, row, networkAllowed: network.allowed, bundle,
+        }));
     }
     return out;
 }
@@ -197,8 +243,9 @@ function toPlanServer(ctx: PlanContext, i: {
     problem: InstallNotice | null;
     row: InstalledMcpServerRow | null;
     networkAllowed: boolean;
+    bundle: PlanMcpBundle | null;
 }): PlanMcpServer {
-    const { spec, row, server } = i;
+    const { spec, row, server, bundle } = i;
     const id = componentId(server);
     const { env, sealedEnv } = declaredEnv(ctx, server);
     const sameTarget = row !== null && isSameTarget(row, { ...spec, env });
@@ -215,7 +262,9 @@ function toPlanServer(ctx: PlanContext, i: {
     const unchanged = row !== null && !archived && !row.offByPermission && sameTarget && Object.keys(sealedEnv).length === 0
         && row.command === spec.command && row.url === spec.url && JSON.stringify(row.args) === JSON.stringify(spec.args)
         && row.sandboxNetwork === sandboxNetwork && isDeepStrictEqual(Object.fromEntries(stored.filter(([k]) => !filledIn.has(k))), env)
-        && inputs.every((x) => x.satisfied || !x.required);
+        && inputs.every((x) => x.satisfied || !x.required)
+        // 동봉 파일이 바뀌면(같은 실행 명령이어도) 새 파일로 다시 띄워야 한다
+        && (row.bundleDigest ?? null) === (bundle?.digest ?? null);
     // error 판정은 차단 사유로 보인다
     const notes: InstallNotice[] = [
         ...i.findings.filter((f) => f.severity !== 'error').map((f) => ({ code: 'MCP_COMMAND_CAUTION', message: f.message })),
@@ -247,6 +296,7 @@ function toPlanServer(ctx: PlanContext, i: {
         sandboxNetwork,
         nameCandidates: mcpServerNameCandidates(ctx.extensionName, server.name),
         catalogTemplateId: ctx.source.template?.id ?? null,
+        ...(bundle ? { bundle } : {}),
         manifestMeta: {
             version: '1.0',
             source: 'extension',
@@ -257,6 +307,7 @@ function toPlanServer(ctx: PlanContext, i: {
             gitRef: ctx.source.commit,
             gitPath: i.declared.path,
             ...(sandboxNetwork === 'none' ? { networkRestrictedByPermission: true } : {}),
+            ...(bundle ? { bundle: { digest: bundle.digest, script: bundle.script, fileCount: bundle.fileCount, totalBytes: bundle.totalBytes, root: bundle.root } } : {}),
             ...(spec.transport !== 'stdio' && spec.url ? buildRemoteRegistrationMeta(spec.url, new Date(ctx.now)) : {}),
             conventionFindings: i.findings,
             blockedByConvention: isBlockedByConvention(i.findings),

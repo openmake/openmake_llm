@@ -18,6 +18,8 @@ export interface SourceFiles {
     /** 확장 루트 prefix ('' 또는 'dir/') */
     root: string;
     read(path: string, maxBytes: number): Promise<string>;
+    /** 바이트 그대로(바이너리 안전) — 없으면 이 원본은 동봉 파일을 담을 수 없다 */
+    readBytes?(path: string, maxBytes: number): Promise<Buffer>;
 }
 
 /** 매니페스트·설정 파일 밖에 적힌 서버(README·package.json·pyproject) */
