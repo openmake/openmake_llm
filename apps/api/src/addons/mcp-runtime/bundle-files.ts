@@ -16,9 +16,10 @@
  */
 import { promises as fs } from 'fs';
 import * as path from 'path';
-import { MCP_SANDBOX_BUNDLES } from '../../config/runtime-limits';
+import { MCP_SANDBOX_BUNDLES } from '../../config/mcp-sandbox-bundles';
 import type { StoreDb } from '../../runtime-ports/component-stores';
 import { bundleDigest, isSafeBundlePath, readBundleMeta, sha256Hex, type McpBundleFileRef } from '../../runtime-ports/mcp-bundle';
+import { usesPluginRootVar } from '../../runtime-ports/plugin-path-vars';
 
 const TMP_PREFIX = '.tmp-';
 const FILE_MODE = 0o444;
@@ -105,6 +106,24 @@ async function writeFresh(serverDir: string, rows: ReadonlyArray<McpBundleFileRe
         await fs.rm(tmp, { recursive: true, force: true });
         throw e;
     }
+}
+
+/** 연결할 서버의 실행 설정 — 플러그인 폴더 변수를 쓰는지 본다 */
+export interface BundledServerSpec {
+    id: string;
+    command?: string | null;
+    args?: readonly string[] | null;
+    env?: Readonly<Record<string, string>> | null;
+}
+
+/**
+ * 플러그인 폴더(`${CLAUDE_PLUGIN_ROOT}`)를 쓰는 서버 — 설치 때 받아 둔 동봉 파일을 펼친 호스트 폴더.
+ * 쓰지 않거나 동봉 파일이 없는 서버는 null(그 변수를 쓰면 샌드박스가 거절한다). deps 를 주지 않으면 앱 풀·기본 자리를 쓴다.
+ */
+export async function bundleDirFor(server: BundledServerSpec, deps?: BundleDeps): Promise<string | null> {
+    const values = [server.command ?? '', ...(server.args ?? []), ...Object.values(server.env ?? {})].map(String);
+    if (!usesPluginRootVar(values)) return null;
+    return materializeServerBundle(server.id, deps ?? { db: (await import('../../runtime-ports/db-access')).getPool() });
 }
 
 /**

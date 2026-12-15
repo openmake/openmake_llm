@@ -51,9 +51,9 @@ interface SandboxInput {
     bridgeAllowed?: boolean;
     /**
      * 동봉 파일을 펼친 호스트 폴더(realpath, bundle-files) — 있으면 컨테이너에 읽기 전용으로 마운트하고 `${CLAUDE_PLUGIN_ROOT}` 를
-     * 그 자리로 바꾼다. 없으면 `${CLAUDE_PLUGIN_ROOT}` 를 쓰는 서버는 거절한다. 격리 없이는 쓰지 않는다.
+     * 그 자리로 바꾼다. 없으면(null) `${CLAUDE_PLUGIN_ROOT}` 를 쓰는 서버는 거절한다. 격리 없이는 쓰지 않는다.
      */
-    bundleDir?: string;
+    bundleDir?: string | null;
 }
 
 interface SandboxResult {
@@ -110,7 +110,7 @@ export const MCP_SANDBOX_PID_LABEL_KEY = 'openmake.pid';
 import { resolveDocker } from '../../utils/docker-path';
 import { boolEnvDefault } from '../../config/secure-defaults';
 import { isControlEnvKey } from '../../security/spawn-env-policy';
-import { MCP_SANDBOX_BUNDLES } from '../../config/runtime-limits';
+import { MCP_SANDBOX_BUNDLES } from '../../config/mcp-sandbox-bundles';
 import {
     expandPluginDataVar, expandPluginRootVar, PLUGIN_VAR_UNSUPPORTED_CODE, unsupportedPluginVars, usesPluginDataVar,
 } from '../../runtime-ports/plugin-path-vars';

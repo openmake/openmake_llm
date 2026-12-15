@@ -45,8 +45,8 @@ describe('동봉 파일 마운트', () => {
         expect(args[args.indexOf('--network') + 1]).toBe('none');
     });
 
-    it('펼친 폴더가 없으면 `${CLAUDE_PLUGIN_ROOT}` 를 쓰는 서버는 거절한다(마운트 없이 글자 그대로 실행하지 않는다)', () => {
-        expect(() => buildSandboxedCommand(bundled({ bundleDir: undefined }), cfg)).toThrow(/^PLUGIN_VAR_UNSUPPORTED: \$\{CLAUDE_PLUGIN_ROOT\}/);
+    it.each([undefined, null])('펼친 폴더가 없으면(%s) `${CLAUDE_PLUGIN_ROOT}` 를 쓰는 서버는 거절한다(마운트 없이 글자 그대로 실행하지 않는다)', (bundleDir) => {
+        expect(() => buildSandboxedCommand(bundled({ bundleDir }), cfg)).toThrow(/^PLUGIN_VAR_UNSUPPORTED: \$\{CLAUDE_PLUGIN_ROOT\}/);
     });
 
     it('프로젝트 폴더 변수는 동봉 파일이 있어도 거절', () => {

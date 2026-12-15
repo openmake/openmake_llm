@@ -5,7 +5,7 @@ import { promises as fs } from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { bundleDigest, sha256Hex } from '../../../runtime-ports/mcp-bundle';
-import { materializeServerBundle, removeServerBundle, sweepOrphanBundles } from '../bundle-files';
+import { bundleDirFor, materializeServerBundle, removeServerBundle, sweepOrphanBundles } from '../bundle-files';
 
 interface Row { rel_path: string; sha256: string; size: number; content: Buffer }
 
@@ -136,6 +136,25 @@ describe('materializeServerBundle', () => {
         } finally {
             await fs.rm(outside, { recursive: true, force: true });
         }
+    });
+});
+
+describe('bundleDirFor — 연결할 서버의 펼친 폴더', () => {
+    const digest = () => bundleDigest(ROWS().map((r) => ({ path: r.rel_path, sha256: r.sha256, size: r.size })));
+
+    it('`${CLAUDE_PLUGIN_ROOT}` 를 쓰지 않으면 DB 를 보지 않고 null', async () => {
+        const db = fakeDb({ 'mcp-a': ROWS() });
+        expect(await bundleDirFor({ id: 'mcp-a', command: 'npx', args: ['-y', 'some-mcp@1.0.0'], env: { A: 'b' } }, { db, root })).toBeNull();
+        expect(db.query).not.toHaveBeenCalled();
+        expect(await fs.readdir(root)).toEqual([]);
+    });
+
+    it.each<[string, { args: string[]; env?: Record<string, string> }]>([
+        ['인자', { args: ['${CLAUDE_PLUGIN_ROOT}/server.mjs', '--agent', 'x'] }],
+        ['env', { args: ['x.mjs'], env: { CONF: '${CLAUDE_PLUGIN_ROOT}/conf.json' } }],
+    ])('%s 에서 쓰면 동봉 파일을 펼친 폴더', async (_t, spec) => {
+        const dir = await bundleDirFor({ id: 'mcp-a', command: 'node', ...spec }, { db: fakeDb({ 'mcp-a': ROWS() }), root });
+        expect(dir).toBe(await fs.realpath(path.join(root, 'mcp-a', digest())));
     });
 });
 

@@ -27,7 +27,6 @@ import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { StringDecoder } from 'string_decoder';
 import type { MCPServerConfig, MCPConnectionStatus, MCPTool, MCPToolResult } from '../../tool-contract/types';
 import { buildSandboxedCommand } from './sandbox-docker';
-import { usesPluginRootVar } from '../../runtime-ports/plugin-path-vars';
 import { withStderrCause } from './connect-error';
 import { prepareSandboxConfig } from './sandbox-egress';
 import { needsPlaywrightBrowser } from './sandbox-playwright';
@@ -483,17 +482,6 @@ export class ExternalMCPClient extends EventEmitter {
         return (this.authProvider = new McpOAuthProvider({ serverId: this.config.id, userId: this.config.user_id }));
     }
 
-    /**
-     * 플러그인 폴더(`${CLAUDE_PLUGIN_ROOT}`)를 쓰는 서버 — 설치 때 받아 둔 동봉 파일을 펼친 호스트 폴더.
-     * 쓰지 않거나 동봉 파일이 없는 서버는 null(그 변수를 쓰면 샌드박스가 거절한다).
-     */
-    private async bundleDir(): Promise<string | null> {
-        const values = [this.config.command ?? '', ...(this.config.args ?? []), ...Object.values(this.config.env ?? {})].map(String);
-        if (!usesPluginRootVar(values)) return null;
-        const [{ materializeServerBundle }, { getPool }] = await Promise.all([import('./bundle-files'), import('../../runtime-ports/db-access')]);
-        return materializeServerBundle(this.config.id, { db: getPool() });
-    }
-
     private async createTransport(): Promise<TransportInstance> {
         switch (this.config.transport_type) {
             case 'stdio': {
@@ -507,7 +495,6 @@ export class ExternalMCPClient extends EventEmitter {
                 const ownerScope = this.config.user_id ? 'user' : 'global';
                 const bridgeAllowed = this.config.sandbox_bridge_allowed === true;
                 const sandboxCfg = await prepareSandboxConfig({ network, ownerScope, bridgeAllowed });
-                const bundleDir = await this.bundleDir();
                 const sb = buildSandboxedCommand({
                     command: this.config.command,
                     args: this.config.args || [],
@@ -516,7 +503,7 @@ export class ExternalMCPClient extends EventEmitter {
                     env: this.config.env,
                     ownerScope,
                     bridgeAllowed,
-                    ...(bundleDir ? { bundleDir } : {}),
+                    bundleDir: await (await import('./bundle-files')).bundleDirFor(this.config),
                 }, sandboxCfg);
                 if (sb.sandboxed) {
                     logger.info(`MCP 서버 "${this.config.name}" docker 격리 적용 (net=${sb.network ?? network})`);
