@@ -123,6 +123,44 @@ test('자기 자신은 지우기 단추가 꺼지고, 서버가 거절한 사유
   } finally { await v.cleanup(); }
 });
 
+test('사용자 추가는 이름을 서버 계약(username)으로 보내고, 이미 있는 이름(409)은 모달에 서버 문구 그대로', async () => {
+  signIn();
+  let taken = false;
+  const v = await page({
+    'GET /api/admin/users': () => ok({ users: [user(1, { role: 'admin' })], total: 1, page: 1, limit: ADMIN_USERS_PAGE_SIZE }),
+    'POST /api/admin/users': () => (taken ? fail(409, 'USERNAME_TAKEN', '이미 사용 중인 이름입니다') : ok({ user: user(9) })),
+  });
+  const posts = () => v.calls.filter((c) => c.method === 'POST' && c.path === '/api/admin/users');
+  const fill = async (name: string) => {
+    await v.click(v.button(a.addUser));
+    const dialog = v.window.document.querySelector('[role="dialog"]')!;
+    await v.type(dialog.querySelector<HTMLInputElement>(`input[placeholder="${a.namePlaceholder}"]`)!, name);
+    await v.type(dialog.querySelector<HTMLInputElement>('input[type="email"]')!, 'name@example.com');
+    await v.type(dialog.querySelector<HTMLInputElement>('input[type="password"]')!, 'placeholder-pass');
+    await v.click(dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!);
+    return dialog;
+  };
+  try {
+    await v.until(() => v.text().includes('user1@example.com'), '목록');
+    await fill('  홍길동 ');
+    await v.until(() => posts().length === 1, '추가 요청');
+    assert.deepEqual(posts()[0].body, { username: '홍길동', email: 'name@example.com', role: 'user', password: 'placeholder-pass' });
+    await v.until(() => !v.window.document.querySelector('[role="dialog"]'), '성공하면 모달이 닫힌다');
+
+    // 비운 이름은 보내지 않는다(서버가 이메일을 이름으로 쓴다)
+    await fill('   ');
+    await v.until(() => posts().length === 2, '이름 없는 추가 요청');
+    assert.equal('username' in posts()[1].body!, false);
+    assert.equal('name' in posts()[1].body!, false);
+    await v.until(() => !v.window.document.querySelector('[role="dialog"]'), '모달 닫힘');
+
+    taken = true;
+    const dialog = await fill('홍길동');
+    await v.until(() => dialog.textContent!.includes('이미 사용 중인 이름입니다'), '서버 사유');
+    assert.ok(v.window.document.querySelector('[role="dialog"]'), '실패하면 모달이 남는다');
+  } finally { await v.cleanup(); }
+});
+
 test('대시보드 "최근 가입 사용자" 카드에 사용자 목록으로 가는 "모두 보기"', async () => {
   signIn();
   const v = await mount(<Providers path="/admin"><AdminPage /></Providers>, {

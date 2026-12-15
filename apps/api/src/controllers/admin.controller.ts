@@ -95,7 +95,7 @@ class AdminController {
     private async createUser(req: Request, res: Response): Promise<void> {
         try {
             const userManager = getUserManager();
-            const { username, email, password, role } = req.body as { username?: string; email?: string; password?: string; role?: string };
+            const { username: rawUsername, email, password, role } = req.body as { username?: unknown; email?: string; password?: string; role?: string };
 
             if (!email || !email.includes('@')) {
                 res.status(400).json(badRequest('유효한 이메일을 입력하세요'));
@@ -111,6 +111,12 @@ class AdminController {
                 res.status(400).json(badRequest(passwordValidation.errors.join(', ')));
                 return;
             }
+            // 이름(선택) — 글자만 받고 앞뒤 공백을 뗀다. 비면 넘기지 않는다(userManager 가 이메일을 이름으로 쓴다).
+            if (rawUsername != null && typeof rawUsername !== 'string') {
+                res.status(400).json(badRequest('이름 형식이 올바르지 않습니다'));
+                return;
+            }
+            const username = typeof rawUsername === 'string' ? rawUsername.trim() || undefined : undefined;
             const userRole: UserRole = isUserRole(role) ? role : USER_ROLES.USER;
 
             const newUser = await userManager.createUser({ username, email, password, role: userRole });
@@ -122,6 +128,8 @@ class AdminController {
             log.info(`관리자가 사용자 생성: ${newUser.email} (${userRole})`);
             res.status(201).json(success({ user: newUser }));
         } catch (error) {
+            // 이미 있는 이름(USERNAME_TAKEN 409)은 그 상태·문구로
+            if (sendAppError(res, error)) return;
             log.error('[Admin Create User] 오류:', error);
             res.status(500).json(internalError('사용자 생성 실패'));
         }

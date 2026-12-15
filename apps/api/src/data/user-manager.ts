@@ -31,6 +31,7 @@ import { withTransaction } from './retry-wrapper';
 import { assertNotLastActiveAdmin } from './last-admin-guard';
 import { AppError } from '../utils/error-handler';
 import { buildUpdateUserStatement } from './user-manager-update';
+import { createUserInsertFailure } from './user-manager-username-conflict';
 import { removeUserMessageImages } from './message-images';
 
 const logger = createLogger('UserManager');
@@ -312,7 +313,8 @@ class UserManagerImpl {
             const row = result.rows[0] as UserRow | undefined;
             return row ? this.rowToPublicUser(row) : null;
         } catch (err) {
-            throw err;
+            // 이미 있는 이름은 409, 이름 자리에 이메일이 들어간 위반은 이메일 중복(null)
+            return createUserInsertFailure(err, displayName === input.email);
         }
     }
 

@@ -75,6 +75,34 @@ function hasNpxPackage(args: readonly unknown[], names: readonly string[]): bool
     return args.some((a) => names.includes(npmPackageName(String(a))));
 }
 
+/** uvx 인자를 옵션(값 포함)·`--from` 스펙·첫 위치 인자(패키지 스펙, `--from` 이 있으면 실행 이름)로 가른다. */
+function splitUvxArgs(args: string[]): { opts: string[]; fromSpec?: string; positional?: string } {
+    const opts: string[] = [];
+    let fromSpec: string | undefined;
+    for (let i = 0; i < args.length; i++) {
+        const t = args[i];
+        if (t === '--from') {
+            fromSpec = args[++i];
+        } else if (t.startsWith('--from=')) {
+            fromSpec = t.slice('--from='.length);
+        } else if (UVX_VALUE_OPTIONS.has(t)) {
+            opts.push(t, String(args[++i]));
+        } else if (t.startsWith('-')) {
+            opts.push(t);
+        } else {
+            return { opts, fromSpec, positional: t };
+        }
+    }
+    return { opts, fromSpec };
+}
+
+/** PURE: uvx 가 설치하는 패키지의 이름 — 패키지 자리(`--from` 스펙, 없으면 첫 위치 인자)만 본다. 버전·extra 는 뗀다. */
+export function uvxPackageName(args: readonly unknown[]): string | undefined {
+    const { fromSpec, positional } = splitUvxArgs(args.map(String));
+    const spec = fromSpec ?? positional;
+    return spec === undefined ? undefined : packageName(spec);
+}
+
 /** env opt-in 값 → 브라우저 이름 목록(안전한 이름만). */
 export function playwrightBrowsersFromEnv(env?: Record<string, string>): string[] {
     const raw = env?.[PLAYWRIGHT_BROWSERS_ENV_KEY];
@@ -163,24 +191,7 @@ export function wrapWithPlaywrightInstall(command: string, args: string[], brows
     }
 
     // uvx 옵션(값 포함)과 첫 위치 인자(패키지 스펙 또는 --from 이 있을 때의 실행 이름)를 가른다.
-    const opts: string[] = [];
-    let fromSpec: string | undefined;
-    let positional: string | undefined;
-    for (let i = 0; i < strArgs.length; i++) {
-        const t = strArgs[i];
-        if (t === '--from') {
-            fromSpec = strArgs[++i];
-        } else if (t.startsWith('--from=')) {
-            fromSpec = t.slice('--from='.length);
-        } else if (UVX_VALUE_OPTIONS.has(t)) {
-            opts.push(t, String(strArgs[++i]));
-        } else if (t.startsWith('-')) {
-            opts.push(t);
-        } else {
-            positional = t;
-            break;
-        }
-    }
+    const { opts, fromSpec, positional } = splitUvxArgs(strArgs);
     const spec = fromSpec ?? positional ?? '';
     const install = `${q([command, ...opts, '--from', spec])} python -m playwright install ${q(browsers)} </dev/null >&2 || true`;
     return ['sh', '-c', `${xvfb}; ${install}; exec ${q([command, ...strArgs])}`];

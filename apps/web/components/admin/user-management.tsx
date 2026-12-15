@@ -19,7 +19,8 @@ import { useAppStore } from "@/lib/store";
 export type AdminUser = {
   id: string;
   email: string;
-  name?: string;
+  /** 이름 — 서버 응답(PublicUser)의 필드 이름 그대로 */
+  username?: string;
   role: AdminUserRole;
   is_active: boolean;
   created_at: string;
@@ -209,7 +210,8 @@ function CreateUserModal({
     setSubmitting(true);
     setError("");
     try {
-      await ApiClient.post("/api/admin/users", { name: name || undefined, email, role, password });
+      // 서버 계약은 `username` — 비면 보내지 않는다(서버가 이메일을 이름으로 쓴다)
+      await ApiClient.post("/api/admin/users", { username: name.trim() || undefined, email, role, password });
       onCreated();
       onClose();
     } catch (e: unknown) {
