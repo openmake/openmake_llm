@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.185.0](https://github.com/openmake/openmake_llm/compare/v1.184.0...v1.185.0) (2026-12-15)
+
+
+### ✨ 기능
+
+* **admin:** 관리자 사용자 목록 화면(/admin/users)을 더한다 ([8eaf57e](https://github.com/openmake/openmake_llm/commit/8eaf57e671a6b233829648f01c0cebec2722dec7))
+* **web:** 아티팩트 미리보기 셸이 신뢰 CDN 밖으로 요청하지 못하게 막는다 ([7152c87](https://github.com/openmake/openmake_llm/commit/7152c876c9566a39de0af696910d0ea1ef788612))
+* **web:** 입력창에 받아쓰기(브라우저 음성 인식)를 더한다 ([1ab5127](https://github.com/openmake/openmake_llm/commit/1ab5127720d19a81d4f4ab8f731083cc70739394))
+* **web:** 좁은 화면 채팅은 하단 탭 대신 머리줄 ☰ · 제목 ▾ · ✎ 를 쓴다 ([9bab41f](https://github.com/openmake/openmake_llm/commit/9bab41fcfbf06a74bc33b7b9d3bbd5e64b635699))
+
+
+### 🐛 버그 수정
+
+* **llm:** 게이트웨이가 옮겨 실은 대기 시간도 일시 차단으로 판정한다 ([a5f808a](https://github.com/openmake/openmake_llm/commit/a5f808aac012c4b8b0024c8e22d66bc906563587))
+
 ## [1.184.0](https://github.com/openmake/openmake_llm/compare/v1.183.0...v1.184.0) (2026-12-15)
 
 
