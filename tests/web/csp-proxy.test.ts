@@ -4,6 +4,7 @@
  *    (클라이언트가 보낸 CSP 요청 헤더는 지운다) ③ 요청마다 새 nonce, dev 에서만 unsafe-eval
  * ④ matcher(Next 의 실제 matcher 컴파일러로): 모든 화면 라우트는 잡고, 아티팩트 셸(JSON 상수)·generated·api·정적 자산·
  *    메타데이터 파일·public HTML 은 뺀다. prefetch 는 뺀다.
+ * ⑤ 아티팩트 셸은 둘째 matcher 항목으로만 잡혀 셸 자기 CSP(강제, lib/artifact-frame-csp)만 받는다.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -16,10 +17,13 @@ import { CSP_REPORT } from '@openmake/config';
 import { proxy, config } from '../../apps/web/proxy';
 import { ARTIFACT_FRAME_SHELL } from '../../apps/web/lib/artifact-frame-shell';
 import { CSP_HEADER, reportingEndpointsHeader } from '../../apps/web/lib/csp-policy';
+import { artifactFrameAppOrigins, artifactFrameTrustedCdns, buildArtifactFrameCsp } from '../../apps/web/lib/artifact-frame-csp';
 
 const WEB = join(process.cwd(), 'apps/web');
 const matchers = getMiddlewareMatchers(config.matcher, {});
 const isMatched = (pathname: string) => matchers.some((m) => new RegExp(m.regexp).test(pathname));
+/** 앱 정책(nonce·보고 전용)을 받는 첫 항목만 — 둘째 항목은 아티팩트 셸 전용이다. */
+const isAppMatched = (pathname: string) => new RegExp(matchers[0].regexp).test(pathname);
 
 function walk(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]));
@@ -100,7 +104,35 @@ test('matcher: 앱 라우터의 모든 화면을 잡는다(`/api-keys`·`/api-ac
   for (const p of routes) assert.equal(isMatched(p), true, p);
 });
 
-test('matcher: 아티팩트 셸(JSON 상수)·generated·api·_next·서비스 워커·artifact-runtime 은 뺀다', () => {
+test('matcher: 아티팩트 셸은 앱 정책 항목에서 빼고 셸 전용 항목(JSON PATH 와 같은 글자)으로만 잡는다', () => {
+  const [appEntry, shellEntry] = config.matcher;
+  assert.equal(typeof shellEntry === 'object' && shellEntry.source, ARTIFACT_FRAME_SHELL.PATH);
+  assert.equal(matchers.length, 2);
+  assert.equal(new RegExp(matchers[0].regexp).test(ARTIFACT_FRAME_SHELL.PATH), false, '앱 정책 항목은 셸을 잡지 않는다');
+  assert.equal(new RegExp(matchers[1].regexp).test(ARTIFACT_FRAME_SHELL.PATH), true, '셸 전용 항목');
+  for (const p of ['/', '/settings', `${ARTIFACT_FRAME_SHELL.PATH}x`, '/artifact-frame.htm']) assert.equal(new RegExp(matchers[1].regexp).test(p), false, p);
+  assert.ok(appEntry.source.includes('artifact-frame\\.html$'));
+});
+
+test('셸 응답: 셸 자기 CSP(강제)만 — 요청 Host 의 런타임·생성 미디어 경로, 앱 nonce·보고 전용 정책은 없다', () => {
+  const res = call(`https://chat.example.test${ARTIFACT_FRAME_SHELL.PATH}`);
+  const policy = res.headers.get(CSP_HEADER.ENFORCE) ?? '';
+  assert.equal(policy, buildArtifactFrameCsp({ trustedCdns: artifactFrameTrustedCdns(), appOrigins: artifactFrameAppOrigins('chat.example.test') }));
+  assert.match(policy, /^sandbox allow-scripts allow-popups allow-modals; default-src 'none';/);
+  assert.match(policy, /script-src [^;]*https:\/\/chat\.example\.test\/artifact-runtime\//);
+  assert.match(policy, /img-src [^;]*https:\/\/chat\.example\.test\/generated\//);
+  assert.equal(res.headers.get(CSP_HEADER.REPORT_ONLY), null);
+  assert.equal(res.headers.get(CSP_HEADER.REPORTING_ENDPOINTS), null);
+  assert.equal(res.headers.get('x-middleware-override-headers'), null, '요청 헤더(nonce)를 건드리지 않는다');
+  assert.equal(res.headers.get('x-middleware-next'), '1');
+  // Host 가 형식에 맞지 않으면 앱 경로 없이(나머지 제한은 그대로)
+  const odd = proxy(new NextRequest(`https://chat.example.test${ARTIFACT_FRAME_SHELL.PATH}`, { headers: { host: 'evil.example; script-src *' } }));
+  const oddPolicy = odd.headers.get(CSP_HEADER.ENFORCE) ?? '';
+  assert.equal(oddPolicy, buildArtifactFrameCsp({ trustedCdns: artifactFrameTrustedCdns(), appOrigins: [] }));
+  assert.ok(!oddPolicy.includes('evil.example'));
+});
+
+test('matcher: 앱 정책 항목은 아티팩트 셸(JSON 상수)·generated·api·_next·서비스 워커·artifact-runtime 을 뺀다', () => {
   for (const p of [
     ARTIFACT_FRAME_SHELL.PATH,
     CSP_REPORT.PATH, '/api', '/api/', '/api/chat/sessions',
@@ -108,9 +140,11 @@ test('matcher: 아티팩트 셸(JSON 상수)·generated·api·_next·서비스 �
     '/generated', '/generated/a.png', '/generated/reports/r.html',
     '/artifact-runtime', '/artifact-runtime/astryx-runtime.js',
     '/sw.js',
-  ]) assert.equal(isMatched(p), false, p);
+  ]) assert.equal(isAppMatched(p), false, p);
+  // 셸 말고는 proxy 를 아예 거치지 않는다
+  for (const p of ['/api/chat/sessions', '/_next/static/chunks/main.js', '/generated/a.png', '/artifact-runtime/astryx-runtime.js', '/sw.js']) assert.equal(isMatched(p), false, p);
   // 경계: 같은 접두의 다른 경로는 잡는다
-  for (const p of [`${ARTIFACT_FRAME_SHELL.PATH}x`, '/apis', '/sw.jsx', '/generated-x', '/icons']) assert.equal(isMatched(p), true, p);
+  for (const p of [`${ARTIFACT_FRAME_SHELL.PATH}x`, '/apis', '/sw.jsx', '/generated-x', '/icons']) assert.equal(isAppMatched(p), true, p);
 });
 
 test('matcher: 메타데이터 아이콘·manifest(app 루트 파일)와 public 의 모든 파일은 뺀다', () => {
@@ -119,7 +153,9 @@ test('matcher: 메타데이터 아이콘·manifest(app 루트 파일)와 public 
   // public 은 정적 파일이라 nonce 를 받을 수 없다 — HTML 을 더하면 자기 CSP 를 주고 여기서 빼야 한다
   const publicFiles = walk(join(WEB, 'public')).map((f) => `/${relative(join(WEB, 'public'), f).split(sep).join('/')}`);
   assert.ok(publicFiles.includes(ARTIFACT_FRAME_SHELL.PATH) && publicFiles.includes('/sw.js'), publicFiles.join(','));
-  for (const p of [...metadata.map((f) => `/${f}`), ...publicFiles]) assert.equal(isMatched(p), false, p);
+  for (const p of [...metadata.map((f) => `/${f}`), ...publicFiles]) assert.equal(isAppMatched(p), false, p);
+  // 셸(자기 정책 항목) 말고는 proxy 를 거치지 않는다
+  for (const p of [...metadata.map((f) => `/${f}`), ...publicFiles].filter((p) => p !== ARTIFACT_FRAME_SHELL.PATH)) assert.equal(isMatched(p), false, p);
 });
 
 test('matcher: next/link prefetch 요청은 뺀다(Next CSP 가이드의 missing 조건)', () => {

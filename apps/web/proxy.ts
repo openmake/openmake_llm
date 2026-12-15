@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { buildCspPolicy, createCspNonce, cspWsSources, CSP_HEADER, reportingEndpointsHeader } from "@/lib/csp-policy";
+import { ARTIFACT_FRAME_SHELL } from "@/lib/artifact-frame-shell";
+import { artifactFrameAppOrigins, artifactFrameTrustedCdns, buildArtifactFrameCsp } from "@/lib/artifact-frame-csp";
 
 /**
  * 앱 화면 CSP — 2단계(보고 전용). 요청마다 새 nonce 로 정책(lib/csp-policy)을 만들어
@@ -8,11 +10,16 @@ import { buildCspPolicy, createCspNonce, cspWsSources, CSP_HEADER, reportingEndp
  *    `x-nonce` 는 루트 레이아웃이 앱 스크립트의 nonce 를 읽는 데 쓴다.
  * ② 응답 헤더 `Content-Security-Policy-Report-Only` + `Reporting-Endpoints` — 브라우저는 막지 않고 위반을 보고만 한다
  *    (수신: API `POST /api/csp-report`).
- * 강제 헤더(`Content-Security-Policy`)는 만들지 않는다. next.config 전역 `frame-ancestors 'self'`(강제)와 아티팩트 셸·예약 리포트
- * 경로의 자기 CSP 는 그대로다. nonce 는 페이지가 동적 렌더링일 때만 붙는다 — 루트 레이아웃이 locale 을 cookies·headers 로
- * 정해 모든 페이지가 동적이다.
+ * 앱 화면에는 강제 헤더(`Content-Security-Policy`)를 만들지 않는다. next.config 전역 `frame-ancestors 'self'`(강제)와
+ * 예약 리포트 경로의 자기 CSP 는 그대로다. nonce 는 페이지가 동적 렌더링일 때만 붙는다 — 루트 레이아웃이 locale 을
+ * cookies·headers 로 정해 모든 페이지가 동적이다.
+ *
+ * 아티팩트 셸(`ARTIFACT_FRAME_SHELL.PATH`)은 다른 갈래다 — 앱 정책이 아니라 셸 자기 정책(lib/artifact-frame-csp, 강제)을
+ * 붙인다. 셸 정책은 앱 출처를 요청 Host 로 계산해야 해서(정적 next.config 헤더로는 알 수 없다) 여기서 만든다.
  */
 export function proxy(request: NextRequest) {
+  if (request.nextUrl.pathname === ARTIFACT_FRAME_SHELL.PATH) return artifactShellResponse(request);
+
   const nonce = createCspNonce();
   const policy = buildCspPolicy({
     nonce,
@@ -32,6 +39,19 @@ export function proxy(request: NextRequest) {
   return response;
 }
 
+/** 아티팩트 셸 — 셸 자기 CSP(강제)만 붙인다. 앱 nonce·보고 전용 정책은 주지 않는다(받으면 아티팩트 스크립트가 막힌다). */
+function artifactShellResponse(request: NextRequest) {
+  const response = NextResponse.next();
+  response.headers.set(
+    CSP_HEADER.ENFORCE,
+    buildArtifactFrameCsp({
+      trustedCdns: artifactFrameTrustedCdns(),
+      appOrigins: artifactFrameAppOrigins(request.headers.get("host")),
+    }),
+  );
+  return response;
+}
+
 export const config = {
   matcher: [
     {
@@ -41,7 +61,7 @@ export const config = {
       // - _next/ : 정적 청크·이미지 최적화·HMR
       // - generated/ : 생성 미디어·예약 리포트 — 자기 CSP(next.config `/generated/reports`)
       // - artifact-runtime/ : 아티팩트 디자인 시스템 런타임(정적)
-      // - artifact-frame.html : 아티팩트 셸 — 자기 CSP. 이 정책을 받으면 아티팩트가 다시 막힌다(lib/artifact-frame-shell.json PATH)
+      // - artifact-frame.html : 아티팩트 셸 — 앱 정책 대신 아래 둘째 항목이 셸 자기 정책을 준다(lib/artifact-frame-shell.json PATH)
       // - sw.js : 서비스 워커 — 응답 CSP 가 워커 자신에 걸린다
       // - manifest.webmanifest 와 이미지 파일(메타데이터 아이콘 favicon.ico·icon.svg·apple-icon.png, public 의 아이콘·로고·공급자 이미지)
       source:
@@ -52,5 +72,7 @@ export const config = {
         { type: "header", key: "purpose", value: "prefetch" },
       ],
     },
+    // 아티팩트 셸 — 셸 자기 CSP(강제, lib/artifact-frame-csp)를 요청 때 붙인다. 위와 같은 이유로 문자열 리터럴(JSON PATH 와 같은 값).
+    { source: "/artifact-frame.html" },
   ],
 };

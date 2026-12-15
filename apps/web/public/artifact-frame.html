@@ -5,12 +5,14 @@
 <title></title>
 <!--
   아티팩트 셸 — 앱 CSP 를 물려받지 않고 아티팩트를 그리는 같은 출처의 고정 페이지(apps/web/lib/artifact-frame-shell.ts).
-  응답 헤더(apps/web/next.config.ts): CSP `sandbox allow-scripts allow-popups allow-modals; frame-ancestors 'self'` —
-  allow-same-origin 이 없어 iframe 으로 띄워도, 최상위로 직접 열어도 opaque origin 이다(쿠키·앱 저장소·부모 DOM 에 닿지 않는다).
-  script·style·connect 제한은 없다 — 종전 srcdoc 과 같은 능력(인라인 스크립트·임의 https CDN·eval)을 유지한다.
+  응답 CSP(강제, apps/web/lib/artifact-frame-csp.ts — proxy.ts 가 요청마다 붙인다): sandbox(allow-same-origin 없음)라
+  iframe 으로 띄워도, 최상위로 직접 열어도 opaque origin 이다(쿠키·앱 저장소·부모 DOM 에 닿지 않는다). 외부 요청은 신뢰 CDN 과
+  인라인·eval 만 — 그 밖의 호스트와 앱 출처(디자인 시스템 런타임·생성 미디어 경로 말고)로는 요청하지 못한다.
+  CSP 는 document.open() 뒤에도 이 문서에 그대로 걸린다(헤더로 받은 정책).
 
   약속: 셸이 뜨면 부모에게 '준비됨' 과 MessagePort 하나를 보내고, 그 포트로 온 첫 문서만 그린다(두 번째부터는 받지 않는다 —
-  내용이 바뀌면 부모가 iframe 을 새로 띄운다). 메시지 이름은 lib/artifact-frame-shell.json 과 같아야 한다
+  내용이 바뀌면 부모가 iframe 을 새로 띄운다). 문서를 그린 뒤에는 CSP 에 막힌 외부 자원의 **호스트 이름만** 부모에게 알린다
+  (바닥 줄 "외부 자원 N곳 차단됨"). 메시지 이름·상한은 lib/artifact-frame-shell.json 과 같아야 한다
   (tests/web/artifact-frame-shell.test.tsx 가 맞춰 본다).
 -->
 </head>
@@ -20,8 +22,33 @@
   "use strict";
   var READY_TYPE = "omk:artifact-frame:ready";
   var DOCUMENT_TYPE = "omk:artifact-frame:document";
+  var BLOCKED_TYPE = "omk:artifact-frame:blocked";
+  var BLOCKED_HOSTS_MAX = 20;
+  var REPORTED_PROTOCOLS = { "https:": 1, "http:": 1, "wss:": 1, "ws:": 1 };
   // 최상위로 직접 열렸으면 보낼 부모가 없다 — 빈 페이지로 둔다.
   if (window.parent === window) return;
+  var parentWindow = window.parent;
+  var parentOrigin = location.origin;
+
+  // CSP 에 막힌 외부 자원 → 호스트 이름만 모아 부모에게(표시 전용). inline·eval 위반과 http(s)·ws(s) 밖의 주소는 세지 않는다.
+  // 아티팩트 스크립트도 같은 메시지를 흉내 낼 수 있다 — 부모는 형식·길이·개수로 걸러 글자로만 그리고 다른 동작에 쓰지 않는다.
+  function reportBlockedHosts() {
+    var hosts = [];
+    document.addEventListener("securitypolicyviolation", function (event) {
+      var host;
+      try {
+        var url = new URL(event.blockedURI);
+        if (!REPORTED_PROTOCOLS[url.protocol]) return;
+        host = url.host;
+      } catch (_) {
+        return;
+      }
+      if (!host || hosts.indexOf(host) !== -1 || hosts.length >= BLOCKED_HOSTS_MAX) return;
+      hosts.push(host);
+      parentWindow.postMessage({ type: BLOCKED_TYPE, hosts: hosts.slice() }, parentOrigin);
+    }, true);
+  }
+
   var channel = new MessageChannel();
   channel.port1.onmessage = function (event) {
     var data = event.data;
@@ -34,11 +61,14 @@
     // 호환(quirks) 모드가 되므로 표준 doctype 을 앞에 둔다 — 본문의 doctype 은 뒤에 와서 무시된다(종전과 같은 표준 모드).
     document.write("<!DOCTYPE html>" + data.html);
     document.close();
+    // 듣기는 document.open() **뒤에** 건다 — open() 이 문서·창의 기존 듣기를 모두 지운다. 위반 이벤트는 작업(task)으로
+    // 나중에 오므로 문서를 쓰는 동안 막힌 자원도 여기서 받는다.
+    reportBlockedHosts();
   };
   // '준비됨'(+포트)은 셸 URL 의 origin(=앱 origin)인 부모에게만 간다. 셸 문서 자체는 opaque 지만
   // location.origin 은 URL 의 origin 이다. 포트를 받은 쪽만 문서를 보낼 수 있다 — 형제 프레임(다른 아티팩트)이
   // 이 창에 직접 postMessage 해도 셸은 창 메시지를 듣지 않으므로 끼어들 수 없다.
-  window.parent.postMessage({ type: READY_TYPE }, location.origin, [channel.port2]);
+  parentWindow.postMessage({ type: READY_TYPE }, parentOrigin, [channel.port2]);
 })();
 </script>
 </body>

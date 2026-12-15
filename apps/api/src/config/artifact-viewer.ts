@@ -9,6 +9,7 @@
  */
 import { createHmac } from 'crypto';
 import * as path from 'path';
+import { ARTIFACT_TRUSTED_CDNS, parseArtifactTrustedCdns } from '@openmake/config';
 
 /** 뷰어 공개 base URL (별도 오리진). 로컬: http://localhost:8088, 외부: 전용 공개 호스트 URL. */
 const ORIGIN = process.env.ARTIFACT_VIEWER_ORIGIN || 'http://localhost:8088';
@@ -51,11 +52,9 @@ export const ARTIFACT_VIEWER = {
      * 신뢰 CDN 화이트리스트 (안 B) — script/style/img/font 소스로만 허용.
      * connect-src 는 여전히 'none' (fetch/XHR/WebSocket 데이터 유출 차단) — 핵심 보호 유지.
      * Three.js/D3/Chart 등 외부 라이브러리에 의존하는 아티팩트가 공유 뷰어에서도 렌더되도록.
-     * space 구분 env override.
+     * 기본 목록·env 덮어쓰기(공백 구분)는 웹 미리보기 셸과 같은 단일 출처(@openmake/config ARTIFACT_TRUSTED_CDNS)를 쓴다.
      */
-    trustedCdns: (process.env.ARTIFACT_VIEWER_TRUSTED_CDNS
-        || 'https://cdnjs.cloudflare.com https://unpkg.com https://cdn.jsdelivr.net')
-        .split(/\s+/).filter(Boolean),
+    trustedCdns: parseArtifactTrustedCdns(process.env[ARTIFACT_TRUSTED_CDNS.ENV]),
 } as const;
 
 /** publish 한 artifact 의 뷰어 디렉토리 절대경로. */

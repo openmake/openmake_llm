@@ -72,6 +72,9 @@ export { MarkdownCodeTracker, type MarkdownCodeCheck } from "./markdown-code";
 /** CSP 위반 보고 수신 경로 — 웹 proxy(보고 주소)와 API 라우트(수신)가 함께 쓴다. */
 export { CSP_REPORT } from "./csp-report";
 
+/** 아티팩트 신뢰 CDN(단일 출처) — 웹 미리보기 셸 CSP 와 API 공개 뷰어 CSP 공용. */
+export { ARTIFACT_TRUSTED_CDNS, parseArtifactTrustedCdns } from "./artifact-trusted-cdns";
+
 /** 대화 폴더 색 이름 목록(227) — API 입력 검증과 웹 색 고르기 · 토큰 매핑 공용. */
 export {
   CONVERSATION_FOLDER_COLORS,

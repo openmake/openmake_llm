@@ -28,6 +28,7 @@ export const CSP_DIRECTIVE = {
   BASE_URI: "base-uri",
   FORM_ACTION: "form-action",
   FRAME_ANCESTORS: "frame-ancestors",
+  SANDBOX: "sandbox",
   REPORT_URI: "report-uri",
   REPORT_TO: "report-to",
 } as const;
