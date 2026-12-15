@@ -109,7 +109,8 @@ test('globals.css — 줄은 가운데, 카드는 내용 폭 · 어떤 층(@laye
 
 test('표시 — 레이아웃의 본문 열 · 모바일 탭바 · 채팅 입력창 감싸개(상자 없는 contents) · 비교 화면 입력 막대', () => {
   const src = (p: string) => readFileSync(join(process.cwd(), 'apps/web', p), 'utf8');
-  assert.match(src('app/(workspace)/layout.tsx'), /<main data-workspace-main /);
+  assert.match(src('app/(workspace)/layout.tsx'), /<WorkspaceMain>\{children\}<\/WorkspaceMain>/);
+  assert.match(src('components/workspace-main.tsx'), /<main\s+data-workspace-main\s/);
   assert.match(src('components/mobile-sidebar.tsx'), /<nav data-toast-clearance /);
   assert.match(src('components/chat/chat-stage.tsx'), /<div key="composer" data-toast-clearance className="contents">\s*<Composer \/>/);
   // 입력창 머리의 컨텍스트 줄 — 비어 있으면 그리지 않으므로 감싸개가 늘 있고 자식이 생겼다 사라진다

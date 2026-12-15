@@ -329,6 +329,9 @@ interface AppState {
   sidebarRailedByPanel: boolean;
   /** 명령 팔레트(⌘K)가 열려 있는지 — 사이드바·드로어의 검색 행과 단축키가 함께 연다 */
   commandPaletteOpen: boolean;
+  /** 좁은 화면(lg 아래)의 메뉴 드로어가 열려 있는지 — 하단 탭 "메뉴" 와 채팅 머리줄 ☰ 이 같이 연다(components/mobile-sidebar). 영속하지 않는다 */
+  mobileDrawerOpen: boolean;
+  setMobileDrawerOpen: (open: boolean) => void;
   /** 명령 팔레트에서 고른 폴더 — 대화 기록 화면이 그 폴더로 거르고 비운다(K1) */
   historyFolderRequest: string | null;
   requestHistoryFolder: (folderId: string | null) => void;
@@ -555,6 +558,8 @@ export const useAppStore = create<AppState>()(
   sidebarKeptWithPanel: false,
   sidebarRailedByPanel: false,
   commandPaletteOpen: false,
+  mobileDrawerOpen: false,
+  setMobileDrawerOpen: (open) => set({ mobileDrawerOpen: open }),
   // 패널이 열린 동안 사용자가 접고 펴면 그 선택을 기억하고(다음 패널부터 따른다), 되돌리기는 사용자에게 넘긴다
   toggleSidebarCollapsed: () =>
     set((s) => {

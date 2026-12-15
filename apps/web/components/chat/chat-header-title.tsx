@@ -1,12 +1,14 @@
 "use client";
 
-import { useCallback, useId, useRef, useSyncExternalStore } from "react";
+import { useCallback, useId, useRef, useState, useSyncExternalStore } from "react";
 import { hashKey, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, PanelRight } from "lucide-react";
 import { DropdownMenu } from "@astryxdesign/core/DropdownMenu";
 import { useAppStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { useNarrowShell } from "@/lib/mobile-shell";
+import { ConversationShareModal } from "@/components/chat/conversation-share-modal";
 import {
   conversationsQueryKey,
   conversationTitleFrom,
@@ -34,9 +36,9 @@ export function provisionalTitle(history: readonly { role: string; content?: str
   return text ? text.slice(0, PROVISIONAL_TITLE_CHARS) : null;
 }
 
-/** 머리줄 제목 단추 — 시안 .x-title: 높이 32 · 좌우 8 · 14/500 · 사이 6 · ▾ 14(secondary) · 모서리 element(터치 44) */
+/** 머리줄 제목 단추 — 시안 .x-title: 높이 32 · 좌우 8 · 14/500 · 사이 6 · ▾ 14(secondary) · 모서리 element(터치 44). 좁은 화면은 15(시안 모바일 .x-title) */
 const TITLE_BUTTON =
-  "inline-flex h-8 max-w-full min-w-0 items-center gap-1.5 rounded-[var(--radius-element)] px-2 text-sm font-medium text-fg transition-colors hover:bg-[var(--color-overlay-hover)] aria-expanded:bg-[var(--color-overlay-hover)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent pointer-coarse:h-11";
+  "inline-flex h-8 max-w-full min-w-0 items-center gap-1.5 rounded-[var(--radius-element)] px-2 text-sm font-medium text-fg transition-colors hover:bg-[var(--color-overlay-hover)] aria-expanded:bg-[var(--color-overlay-hover)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent pointer-coarse:h-11 max-lg:text-[15px]";
 
 /**
  * 채팅 헤더 제목 — 보고 있는 대화의 제목. 새 대화(세션 없음)이거나 제목을 모르면 "새 대화".
@@ -51,7 +53,7 @@ const TITLE_BUTTON =
  * 둘 다 모르면(첫 답을 받는 중) 첫 질문 앞부분을 임시 제목으로 둔다(시안 v2 — 생성 중에도 머리줄에 제목).
  *
  * 저장된 대화(세션 있음)는 제목이 단추가 되고 ▾ 메뉴(이름 바꾸기 · 폴더로 옮기기 · 고정 · 삭제)를 연다 — 사이드바 행 메뉴와 같은 동작.
- * 공유는 머리줄 오른쪽 "공유" 단추가 따로 맡는다.
+ * 공유는 머리줄 오른쪽 "공유" 단추가 따로 맡는다. 좁은 화면(lg 아래)은 머리줄 오른쪽에 ✎ 만 있어 공유 · 아티팩트 패널 열기도 이 메뉴에 든다.
  *
  * 빈 화면(새 대화 · 메시지 없음 · 제목 모름)에서는 "새 대화"를 화면에서 감춘다(시안: 빈 화면 머리줄에 제목 없음).
  * 화면낭독기용 쪽 제목(h1)으로는 남긴다 — sr-only.
@@ -90,7 +92,7 @@ export function ChatHeaderTitle() {
     );
   }
   return (
-    <h1 className={cn("truncate px-2 text-sm font-medium text-fg", empty && !title && "sr-only")} title={title}>
+    <h1 className={cn("truncate px-2 text-sm font-medium text-fg max-lg:text-[15px]", empty && !title && "sr-only")} title={title}>
       {title ?? t("newChat")}
     </h1>
   );
@@ -113,10 +115,17 @@ function TitleMenu({
   canPin: boolean;
 }) {
   const t = useTranslations("sidebar");
+  const tShare = useTranslations("conversationShare");
+  const tArtifacts = useTranslations("artifacts");
   const titleId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const folders = useConversationFolders();
   const { renameSession, moveSession, deleteSession, pinSession } = useConversationActions();
+  // 좁은 화면은 머리줄 오른쪽에 ✎ 만 두므로 공유 · 아티팩트 패널 열기를 이 메뉴가 맡는다(app/(workspace)/page.tsx)
+  const narrow = useNarrowShell();
+  const artifactCount = useAppStore((s) => s.artifacts.length);
+  const openArtifacts = useAppStore((s) => s.setArtifactPanelOpen);
+  const [sharing, setSharing] = useState(false);
   // 제목 단추의 ref 는 메뉴가 쓴다 — 편집을 끝내면 제목 안에서 단추를 찾아 포커스를 돌려준다
   const rename = useInlineRename<HTMLButtonElement>(
     title,
@@ -124,7 +133,7 @@ function TitleMenu({
     () => headingRef.current?.querySelector<HTMLElement>("[data-chat-title]"),
   );
   const items = conversationMenuItems(
-    { t },
+    { t, tShare },
     {
       folderId,
       folders,
@@ -133,38 +142,52 @@ function TitleMenu({
         void moveSession(sessionId, id, { previousFolderId: folderId, folderName: folders?.find((f) => f.id === id)?.name }),
       pinned,
       onTogglePin: canPin ? () => void pinSession(sessionId, !pinned) : undefined,
+      onShare: narrow ? () => setSharing(true) : undefined,
       onDelete: () => void deleteSession(sessionId, title),
     },
   );
+  if (narrow && artifactCount > 0) {
+    // 삭제 앞의 구분선 바로 앞 — 공유 다음 자리
+    const divider = items.findIndex((item) => "type" in item && item.type === "divider");
+    items.splice(divider < 0 ? items.length : divider, 0, {
+      id: "artifacts",
+      label: tArtifacts("artifactCount", { count: artifactCount }),
+      icon: <PanelRight className="h-4 w-4" />,
+      onClick: () => openArtifacts(true),
+    });
+  }
   return (
-    // 메뉴(닫혀 있어도 DOM 에 있다)가 제목 안에 놓이므로 쪽 제목의 이름은 제목 글자에만 묶는다
-    <h1 ref={headingRef} className="min-w-0 text-sm font-medium text-fg" aria-labelledby={rename.editing ? undefined : titleId}>
-      {rename.editing ? (
-        <input
-          {...rename.inputProps}
-          aria-label={t("rowMenu.renameLabel")}
-          className="h-8 w-[min(28rem,60vw)] min-w-0 rounded-[var(--radius-element)] border border-accent bg-surface px-2 text-sm font-medium text-fg outline-none pointer-coarse:h-11"
-        />
-      ) : (
-        <DropdownMenu
-          items={items}
-          menuWidth={208}
-          alignment="start"
-          renderTrigger={(props) => (
-            <button
-              type="button"
-              {...props}
-              data-chat-title=""
-              // 이름은 보이는 제목 그대로 — 쪽 제목(h1)의 이름이 "… 대화 메뉴"가 되지 않게. 메뉴임은 aria-haspopup 이 알린다
-              title={title}
-              className={TITLE_BUTTON}
-            >
-              <span id={titleId} className="min-w-0 truncate">{title}</span>
-              <ChevronDown aria-hidden className="h-3.5 w-3.5 shrink-0 text-fg-2" />
-            </button>
-          )}
-        />
-      )}
-    </h1>
+    <>
+      {/* 메뉴(닫혀 있어도 DOM 에 있다)가 제목 안에 놓이므로 쪽 제목의 이름은 제목 글자에만 묶는다 */}
+      <h1 ref={headingRef} className="min-w-0 text-sm font-medium text-fg max-lg:text-[15px]" aria-labelledby={rename.editing ? undefined : titleId}>
+        {rename.editing ? (
+          <input
+            {...rename.inputProps}
+            aria-label={t("rowMenu.renameLabel")}
+            className="h-8 w-[min(28rem,60vw)] min-w-0 rounded-[var(--radius-element)] border border-accent bg-surface px-2 text-sm font-medium text-fg outline-none pointer-coarse:h-11"
+          />
+        ) : (
+          <DropdownMenu
+            items={items}
+            menuWidth={208}
+            alignment="start"
+            renderTrigger={(props) => (
+              <button
+                type="button"
+                {...props}
+                data-chat-title=""
+                // 이름은 보이는 제목 그대로 — 쪽 제목(h1)의 이름이 "… 대화 메뉴"가 되지 않게. 메뉴임은 aria-haspopup 이 알린다
+                title={title}
+                className={TITLE_BUTTON}
+              >
+                <span id={titleId} className="min-w-0 truncate">{title}</span>
+                <ChevronDown aria-hidden className="h-3.5 w-3.5 shrink-0 text-fg-2" />
+              </button>
+            )}
+          />
+        )}
+      </h1>
+      {sharing && <ConversationShareModal sessionId={sessionId} onCloseAction={() => setSharing(false)} />}
+    </>
   );
 }

@@ -7,6 +7,7 @@ import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared
 import { PathnameContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime';
 import { Composer } from '../../apps/web/components/chat/composer';
 import { MobileSidebar } from '../../apps/web/components/mobile-sidebar';
+import { MobileMenuButton } from '../../apps/web/components/chat/mobile-chat-header';
 import { ApiClient } from '../../apps/web/lib/api-client';
 import { openChatSession } from '../../apps/web/lib/open-chat-session';
 import { useAppStore } from '../../apps/web/lib/store';
@@ -95,7 +96,8 @@ test('New Chat closes the mobile drawer and clears an unsent message on the same
     const view = await mount(
       <AppRouterContext.Provider value={router as never}>
         <PathnameContext.Provider value="/">
-          <QueryClientProvider client={client}><MobileSidebar /><Composer /></QueryClientProvider>
+          {/* 채팅(`/`)은 하단 탭바가 없어 머리줄 ☰ 로 드로어를 연다 */}
+          <QueryClientProvider client={client}><MobileMenuButton /><MobileSidebar /><Composer /></QueryClientProvider>
         </PathnameContext.Provider>
       </AppRouterContext.Provider>,
       { 'GET /api/models': () => ok({ models: [] }), 'GET /api/addons': () => ok({ addons: [] }) },
