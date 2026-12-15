@@ -27,6 +27,31 @@ const app = express().use((req, _res, next) => { (req as unknown as { user: unkn
 type Segs = Parameters<typeof resolveCancelTarget>[1];
 const seg = (id: string, status: string) => ({ id, status, user_id: 'u1', chain_root_task_id: 'root' });
 
+/**
+ * 시험마다 목의 호출 기록과 Once 대기열을 비우고 기본 구현을 다시 건다. clearAllMocks 는 Once 대기열을 남겨,
+ * 한 시험이 중간에 실패하면 남은 mockImplementationOnce·mockReturnValueOnce 가 뒤 시험의 응답을 바꿨다(main CI 연쇄 실패).
+ */
+function resetMocks(): void {
+    jest.clearAllMocks();
+    for (const m of [getAgentTask, updateAgentTask, listChain, markChainCancelled, cancel, cancelPending, closeTask]) m.mockReset();
+    getAgentTask.mockImplementation(async (id: string) => rows[id]);
+    updateAgentTask.mockResolvedValue(undefined);
+    markChainCancelled.mockResolvedValue(undefined);
+    cancelPending.mockReturnValue(false);
+    for (const k of Object.keys(rows)) delete rows[k];
+}
+
+/** 조건 대기의 상한·간격 — 고정 대기(30ms)는 러너가 느려 요청이 그 안에 닿지 않으면 흔들렸다. 상한은 testTimeout(10초) 안쪽. */
+const UNTIL_LIMIT_MS = 5000;
+const UNTIL_POLL_MS = 5;
+async function until(cond: () => boolean, what: string): Promise<void> {
+    const end = Date.now() + UNTIL_LIMIT_MS;
+    while (!cond()) {
+        if (Date.now() > end) throw new Error(`기다렸지만 되지 않음: ${what}`);
+        await new Promise((r) => setTimeout(r, UNTIL_POLL_MS));
+    }
+}
+
 describe('resolveCancelTarget', () => {
     const segments = [{ id: 'root', status: 'completed' }, { id: 's1', status: 'completed' }, { id: 's2', status: 'running' }] as Segs;
     it('끝난 루트·앞 세그먼트로 요청하면 끝나지 않은 세그먼트', () => {
@@ -41,18 +66,27 @@ describe('resolveCancelTarget', () => {
 });
 
 describe('POST /:taskId/cancel — 승인 정리 순서', () => {
-    beforeEach(() => { jest.clearAllMocks(); for (const k of Object.keys(rows)) delete rows[k]; });
+    beforeEach(resetMocks);
     it('실행 중이 아닌 작업은 closeTask(미소비 승인 무효화)가 끝난 뒤에 응답한다', async () => {
         rows.q = { id: 'q', status: 'queued', user_id: 'u1' };
         cancel.mockReturnValue(false);
         let release!: () => void;
         let closed = false;
         closeTask.mockImplementationOnce(() => new Promise<void>((r) => { release = () => { closed = true; r(); }; }));
-        const pending = request(app).post('/api/agent-tasks/q/cancel').then((res) => ({ res, closedAtResponse: closed }));
-        await new Promise((r) => setTimeout(r, 30));
+        // 응답을 보내는 순간(서버 쪽)의 closeTask 완료 여부 — 클라이언트가 받는 시점은 소켓을 거쳐 늦을 수 있어
+        // 조건 대기와 겨루면 순서가 깨져도 통과할 수 있다. 서버 쪽 기록은 요청 처리와 같은 흐름에서 남는다.
+        let closedAtResponse: boolean | undefined;
+        const watched = express().use((_req, res, next) => {
+            const json = res.json.bind(res);
+            res.json = ((body: unknown) => { closedAtResponse = closed; return json(body); }) as typeof res.json;
+            next();
+        }).use(app);
+        const pending = request(watched).post('/api/agent-tasks/q/cancel').then((res) => res);
+        await until(() => closeTask.mock.calls.length > 0, 'closeTask 호출');
         expect(closeTask).toHaveBeenCalledWith('q');
+        expect(closedAtResponse).toBeUndefined();   // closeTask 가 끝나기 전에는 응답하지 않는다
         release();
-        const { res, closedAtResponse } = await pending;
+        const res = await pending;
         expect(res.status).toBe(200);
         expect(closedAtResponse).toBe(true);
     });
@@ -65,11 +99,11 @@ describe('POST /:taskId/cancel — 승인 정리 순서', () => {
         updateAgentTask.mockImplementationOnce(() => new Promise<void>((r) => { saveCancelled = r; }));
         const pending = request(app).post('/api/agent-tasks/p/cancel');
         void pending.then(() => undefined);
-        await new Promise((r) => setTimeout(r, 30));
+        await until(() => closeTask.mock.calls.length > 0, 'closeTask 호출');
         expect(closeTask).toHaveBeenCalledWith('p');
         expect(updateAgentTask).not.toHaveBeenCalled();   // 무효화 전에는 재실행 가능한 상태(cancelled)가 공개되지 않는다
         release();
-        await new Promise((r) => setTimeout(r, 30));
+        await until(() => updateAgentTask.mock.calls.length > 0, 'cancelled 저장');
         expect(updateAgentTask).toHaveBeenCalledWith('p', { status: 'cancelled', onlyFrom: ['paused'] });   // 조건부 — 정리 중 claim 됐으면 덮어쓰지 않는다
         saveCancelled();
         expect((await pending).status).toBe(200);
@@ -77,7 +111,7 @@ describe('POST /:taskId/cancel — 승인 정리 순서', () => {
 });
 
 describe('POST /:taskId/cancel — 정리 중 재개 claim 과의 경쟁(Fable r3 P3)', () => {
-    beforeEach(() => { jest.clearAllMocks(); for (const k of Object.keys(rows)) delete rows[k]; });
+    beforeEach(resetMocks);
     const claimedMeanwhile = () => updateAgentTask.mockRejectedValueOnce(new AgentTaskTransitionError('p', 'pending', 'cancelled'));
     it('정리 중 다른 경로가 claim 해 실행됐으면 cancelled 로 덮어쓰지 않고 실행 중 작업에 취소 신호를 보낸다', async () => {
         rows.p = { id: 'p', status: 'paused', user_id: 'u1' };
@@ -106,8 +140,7 @@ describe('POST /:taskId/cancel — 정리 중 재개 claim 과의 경쟁(Fable r
 
 describe('POST /:taskId/cancel — 체인', () => {
     beforeEach(() => {
-        jest.clearAllMocks();
-        for (const k of Object.keys(rows)) delete rows[k];
+        resetMocks();
         rows.root = seg('root', 'completed'); rows.s1 = seg('s1', 'completed'); rows.s2 = seg('s2', 'running');
         listChain.mockResolvedValue([rows.root, rows.s1, rows.s2]);
     });
@@ -147,7 +180,7 @@ describe('POST /:taskId/cancel — 체인', () => {
 });
 
 describe('POST /:taskId/cancel — 미소비 승인 무효화', () => {
-    beforeEach(() => { jest.clearAllMocks(); for (const k of Object.keys(rows)) delete rows[k]; cancel.mockReturnValue(false); });
+    beforeEach(() => { resetMocks(); cancel.mockReturnValue(false); });
     it('대기열(queued) 작업 취소도 closeTask 를 부른다 — 자리가 없어 주차로 넘긴 미소비 승인이 다시 쓰이지 않게', async () => {
         rows.q = { id: 'q', status: 'queued', user_id: 'u1' };
         cancelPending.mockReturnValueOnce(true);
