@@ -1199,13 +1199,17 @@ search:
     - html
     - json
 engines:
-  # 응답이 불안정해 결과 지연만 만드는 엔진 (운영 실측)
+  # 응답이 불안정해 결과 지연만 만드는 엔진 (운영 실측) — brave 는 2026-12-15 에도 결과 주소가 http:///go/v1/… 로 깨진다
   - name: brave
     disabled: true
   - name: startpage
     disabled: true
   - name: mojeek
     disabled: true
+  # 기본값으로는 꺼져 있어 general 이 google cse·duckduckgo(CAPTCHA 잦음) 둘에만 기대던 것을 보탠다
+  # (2026-12-15 운영 실측: 한·영 질문 모두 관련 결과 7건·0.9초)
+  - name: yahoo
+    disabled: false
 EOF
     chmod 644 "$1"   # 컨테이너 안의 비루트 사용자가 읽어야 한다
 }

@@ -75,6 +75,8 @@ SX="$TMP/sx"; mkdir -p "$SX"; searxng_write_settings "$SX/settings.yml"
 ok "settings: json 포맷 허용"   'grep -qE "^    - json$" "$SX/settings.yml"'
 ok "settings: limiter 끔"       'grep -qE "^  limiter: false$" "$SX/settings.yml"'
 ok "settings: secret 64 hex"    'grep -qE "secret_key: \"[0-9a-f]{64}\"" "$SX/settings.yml"'
+ok "settings: yahoo 켬"         'grep -A1 -E "^  - name: yahoo$" "$SX/settings.yml" | grep -qE "^    disabled: false$"'
+ok "settings: brave 끔"         'grep -A1 -E "^  - name: brave$" "$SX/settings.yml" | grep -qE "^    disabled: true$"'
 printf 'A=1\nB=2\nA2=3\n' > "$SX/.env"; dotenv_unset "$SX/.env" A
 eq "unset: 그 키만 지운다"       "$(tr '\n' ' ' < "$SX/.env")" "B=2 A2=3 "
 dotenv_unset "$SX/.env" NOPE; eq "unset: 없는 키는 무해" "$(tr '\n' ' ' < "$SX/.env")" "B=2 A2=3 "
