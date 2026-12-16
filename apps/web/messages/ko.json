@@ -420,6 +420,12 @@
       "levelHint": "모델이 단계마다 생각한 뒤 행동해요. 느려지고 토큰이 늘어나요",
       "highHint": "가장 깊게 생각해요. 장문 작업에서 시간이 크게 늘 수 있어요"
     },
+    "longRunning": {
+      "label": "장시간 실행:",
+      "off": "꺼짐",
+      "on": "켜짐",
+      "hint": "한 번에 끝내지 못하면 멈추지 않고 자동으로 이어서 해요. 최대 {tokens, number} 토큰 · {hours, number}시간 · {segments, number}구간까지 쓸 수 있어요. 이번 작업에만 적용돼요."
+    },
     "localExec": {
       "label": "로컬 실행:",
       "off": "서버 샌드박스에서 실행",
@@ -1405,9 +1411,9 @@
       "high": "높음"
     },
     "chainSegment": "이어진 작업 {index}/{count}",
-    "chainRoot": "장기 실행 (세그먼트 {count}개)",
-    "chainContinuedTag": "다음 세그먼트로 이어짐",
-    "chainBudget": "체인 사용량 {usedMinutes}분 · {usedTokens} 토큰 · {segments}/{maxSegments} 세그먼트",
+    "chainRoot": "장시간 실행 ({count}구간)",
+    "chainContinuedTag": "다음 구간으로 이어짐",
+    "chainBudget": "전체 사용량 {usedMinutes}분 · {usedTokens} 토큰 · {segments}/{maxSegments}구간",
     "page": {
       "title": "에이전트 작업",
       "breadcrumb": "이동 경로",

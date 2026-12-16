@@ -34,6 +34,18 @@ export function resolveLongRunningBudget(input: LongRunningRequest, role: string
     return { ok: true, budget: { maxDurationMs: ms.value, maxTotalTokens: tokens.value, maxSegments: segments.value, startedAt: now } };
 }
 
+/** 작성창이 읽는 장기 실행 안내 — 켜져 있는지와 `longRunning: {}` 로 만들 때 받는 기본 예산. 꺼져 있으면 예산은 싣지 않는다. */
+export interface LongRunningOptions {
+    enabled: boolean;
+    defaults?: { maxDurationMs: number; maxTotalTokens: number; maxSegments: number };
+}
+
+/** 장기 실행 안내(PURE) — 숫자는 서버 설정(AGENT_TASK_LONG_RUNNING_DEFAULT_*)이 원천이라 웹에 박지 않는다. */
+export function longRunningOptions(enabled: boolean): LongRunningOptions {
+    if (!enabled) return { enabled: false };
+    return { enabled: true, defaults: { maxDurationMs: C.DEFAULT_MS, maxTotalTokens: C.DEFAULT_TOKENS, maxSegments: C.DEFAULT_SEGMENTS } };
+}
+
 /** 생성 라우트 게이트(PURE) — enabled 는 호출부가 AGENT_TASK_LONG_RUNNING.ENABLED 를 넘긴다(테스트에서 바꾸기 쉽게). */
 export function longRunningCreateGate(
     input: LongRunningRequest | undefined, role: string, now: number, enabled: boolean,

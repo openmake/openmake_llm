@@ -356,6 +356,11 @@ interface AppState {
   agentLocalDeviceId: string | null;
   /** 폴더 선택(102): 로컬 실행 폴더 — 연결 루트 기준 상대경로. null 은 루트. */
   agentLocalFolderRel: string | null;
+  /**
+   * 장기 실행(작성창 "장시간 실행" 토글) — ON 이면 다음 작업을 longRunning: {} 로 만든다. 기본 꺼짐.
+   * 비용이 큰 선택이라 작업 하나를 보내면 꺼지고(composer submit), 새로 고침에도 남기지 않는다(partialize 제외).
+   */
+  agentLongRunning: boolean;
   mcpToolsEnabled: Record<string, boolean>;
 
   // 개인정보 설정 (설정 페이지 · 서버 preferences 영속) — 채팅 WS 메시지로 전송돼 백엔드가 존중.
@@ -442,6 +447,7 @@ interface AppState {
   setAgentApprovalMode: (m: "all" | "high-risk" | "none") => void;
   setAgentThinkingLevel: (v: AgentThinkingLevel) => void;
   setAgentLocalExecutor: (v: boolean) => void;
+  setAgentLongRunning: (v: boolean) => void;
   setAgentLocalDeviceId: (v: string | null) => void;
   setAgentLocalFolderRel: (v: string | null) => void;
   cycleStyle: () => void;
@@ -580,6 +586,7 @@ export const useAppStore = create<AppState>()(
   agentLocalExecutor: false,
   agentLocalDeviceId: null,
   agentLocalFolderRel: null,
+  agentLongRunning: false,
   mcpToolsEnabled: {},
 
   saveHistory: true,
@@ -887,6 +894,7 @@ export const useAppStore = create<AppState>()(
   setAgentApprovalMode: (m) => set({ agentApprovalMode: m }),
   setAgentThinkingLevel: (v) => set({ agentThinkingLevel: v }),
   setAgentLocalExecutor: (v) => set({ agentLocalExecutor: v }),
+  setAgentLongRunning: (v) => set({ agentLongRunning: v }),
   // 디바이스 변경 시 폴더 선택은 리셋 — 다른 디바이스의 경로가 남지 않게.
   setAgentLocalDeviceId: (v) => set({ agentLocalDeviceId: v, agentLocalFolderRel: null }),
   setAgentLocalFolderRel: (v) => set({ agentLocalFolderRel: v }),

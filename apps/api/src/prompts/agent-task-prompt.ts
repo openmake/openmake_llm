@@ -7,6 +7,7 @@
  */
 
 import { BROWSER_FLOW_MAX_DEPTH, BROWSER_REPEAT_MAX } from '@openmake/config';
+import { getSpreadsheetEngineGuidance } from './agent-task-spreadsheet';
 
 /**
  * 목표 미달성 최종 답변 마커 — 시스템 프롬프트 지시와 AgentTaskService 종료 판정이 공유하는 계약.
@@ -164,7 +165,11 @@ const TASK_APPROVAL_AND_PLAN_GUIDANCE = [
     '- 막혔거나 더 진행할 수 없으면 terminate(또는 ask_human)로 깔끔히 마무리하세요.',
 ];
 
-export function getTaskSandboxGuidance(): string {
+/**
+ * 서버 샌드박스 작업환경 안내. spreadsheetEngine 은 이 실행기에 계산 엔진(soffice)이 있을 때의 실행 파일 이름 —
+ * 있으면 엑셀 안내 바로 뒤에 "수식은 다시 계산해 값을 확인하라" 한 줄을 붙인다(엔진이 없는 옛 이미지에선 붙이지 않는다).
+ */
+export function getTaskSandboxGuidance(opts: { spreadsheetEngine?: string } = {}): string {
     return [
         '',
         '## 작업 환경 (영속 샌드박스)',
@@ -176,6 +181,7 @@ export function getTaskSandboxGuidance(): string {
         '  (`wb.save(...)`), Word(.docx)=python-docx(`from docx import Document`), PowerPoint(.pptx)=python-pptx',
         '  (`from pptx import Presentation`), PDF 생성=reportlab/fpdf2, PDF 조작(병합/분할/회전/워터마크)=pypdf,',
         '  데이터 분석/CSV·표 집계=pandas, PDF 표·텍스트 정밀 추출=pdfplumber, OLE 컨테이너 판별(구형 hwp/doc)=olefile.',
+        ...(opts.spreadsheetEngine ? [getSpreadsheetEngineGuidance(opts.spreadsheetEngine)] : []),
         '- 한국 공문서(.hwp/.hwpx/.hml): bash 로 `kordoc 파일.hwpx -o 출력.md`(→ 마크다운),',
         '  `kordoc generate 초안.md -o 결과.hwpx --preset 보고서`(→ 공문서 생성: 기안문·보고서·계획서·통지·회의록),',
         '  `kordoc fill 서식.hwpx -j 값.json -o 결과.hwpx`(서식 빈칸 채우기, `--dry-run` 으로 필드 목록),',
@@ -457,55 +463,12 @@ export function getAgentTaskStuckNudge(): string {
     return '같은 시도를 반복하고 있습니다. 접근 방식을 바꾸세요: 다른 도구나 다른 입력을 시도하거나, 막혔다면 지금까지의 결과로 작업을 마무리(terminate)하거나 사용자에게 도움을 요청(ask_human)하세요.';
 }
 
-/** 재개 때 실행 도중 끊긴 부작용 도구 호출의 결과 자리에 넣는 안내(172) — 다시 실행하지 않고 모델이 상태를 확인하게 한다. */
-export function getAgentTaskUnknownOutcomeNotice(toolName: string): string {
-    return `이 도구 호출(${toolName})은 서버 재시작으로 실행 도중 끊겨 결과를 알 수 없습니다. 이미 일부 또는 전부 반영됐을 수 있으니 같은 호출을 바로 반복하지 마세요. 먼저 현재 상태(파일·작업 디렉터리·대상 시스템)를 확인하고, 반영되지 않은 부분만 이어서 수행하세요. 확인할 방법이 없으면 사용자에게 물어보세요(ask_human).`;
-}
-
-/** 실행 기록(실행 중 표식·외부 도구 영수증)을 저장하지 못해 부작용 도구를 실행하지 않았을 때의 안내 — fail-closed 모드. 도구 결과로 쓸 땐 `Error: ` 접두를 붙인다(실패로 집계). */
-export function getAgentTaskRecordFailedNotice(toolName: string): string {
-    return `이 도구 호출(${toolName})은 실행 기록을 저장하지 못해 실행하지 않았습니다(기록 없이 실행하면 재개 때 같은 부작용이 두 번 날 수 있습니다). 아무것도 반영되지 않았습니다. 잠시 뒤 같은 호출을 다시 시도하거나, 계속 실패하면 사용자에게 알리세요.`;
-}
-
-/**
- * 로컬 기기 결과 불명 안내에 들어가는 고정 문장 — 대화에서 "결과 불명으로 끝난 호출"을 찾는 표식으로도 쓴다
- * (tool-loop-guard 의 isRetryAfterUnknownOutcome). 문장을 바꾸면 이전 대화의 표식과 맞지 않게 되니 유의.
- */
-export const LOCAL_BRIDGE_UNKNOWN_OUTCOME_MARKER = '기기에서 이미 일부 또는 전부 실행됐을 수 있으니';
-
-/**
- * 로컬 기기로 보낸 쓰기·실행 요청이 응답 없이 끝났을 때(연결 끊김·시간 초과)의 도구 결과 — 기기에서 실행됐을 수 있으므로
- * 모델이 같은 호출을 바로 반복하지 않고 상태부터 확인하게 한다 (Companion P1).
- */
-export function getLocalBridgeUnknownOutcomeNotice(action: string, cause: 'timeout' | 'disconnected'): string {
-    const why = cause === 'timeout' ? '기기의 응답이 제시간에 오지 않아' : '기기와의 연결이 끊겨';
-    return `이 요청(${action})은 ${why} 결과를 알 수 없습니다. ${LOCAL_BRIDGE_UNKNOWN_OUTCOME_MARKER} 같은 호출을 바로 반복하지 마세요. 먼저 현재 상태(파일·작업 디렉터리·대상 시스템)를 읽어서 확인하고, 반영되지 않은 부분만 이어서 수행하세요. 확인할 방법이 없으면 사용자에게 물어보세요(ask_human).`;
-}
-
-/** 결과 불명 질문·거절·답변 안내에 공통으로 들어가는 구절 — 대화에서 "결과 불명으로 처리된 호출"을 찾는 표식. */
-export const UNKNOWN_OUTCOME_PHRASE = '실행 도중 끊겨 결과를 알 수 없';
-
-/** 사용자가 다시 실행하지 않기로 한 안내에 들어가는 구절 — 같은 쓰기를 또 하려 하면 묻지 않고 바로 막는 표식. */
-export const UNKNOWN_OUTCOME_DECLINED_PHRASE = '사용자가 다시 실행하지 않기로 했습니다';
-
-/** 결과 불명의 원인 — 질문·안내 문구에 들어간다. device 는 로컬 기기와의 연결이 끊긴 경우(Companion). */
-export type UnknownOutcomeCause = 'restart' | 'device';
-const UNKNOWN_OUTCOME_WHY: Record<UnknownOutcomeCause, string> = { restart: '서버 재시작으로', device: '기기와의 연결 문제로' };
-
-/** 결과 불명 호출을 사용자에게 묻는 질문 — 승인은 "다시 실행", 거절은 "다시 실행하지 않음" 이다. */
-export function getAgentTaskUnknownOutcomeQuestion(toolName: string, cause: UnknownOutcomeCause = 'restart'): string {
-    return `도구 호출(${toolName})이 ${UNKNOWN_OUTCOME_WHY[cause]} ${UNKNOWN_OUTCOME_PHRASE}습니다. 이미 일부 또는 전부 반영됐을 수 있습니다. 다시 실행할까요? 승인하면 같은 호출을 다시 실행하고, 거절하면 다시 실행하지 않고 현재 상태를 확인한 뒤 이어갑니다. 이미 끝났다면 그 내용을 답변으로 적어 주세요.`;
-}
-
-/** 사용자가 결과 불명 호출의 재실행을 거절했을 때의 도구 결과. */
-export function getAgentTaskUnknownOutcomeDeclinedNotice(toolName: string, cause: UnknownOutcomeCause = 'restart'): string {
-    return `이 도구 호출(${toolName})은 ${UNKNOWN_OUTCOME_WHY[cause]} ${UNKNOWN_OUTCOME_PHRASE}고, ${UNKNOWN_OUTCOME_DECLINED_PHRASE}. 같은 호출을 반복하지 마세요. 현재 상태(파일·작업 디렉터리·대상 시스템)를 확인하고, 반영되지 않은 부분이 있으면 사용자에게 알리거나 다른 방법으로 이어가세요.`;
-}
-
-/** 사용자가 결과 불명 호출에 텍스트로 답했을 때의 도구 결과 — 다시 실행하지 않고 답변을 근거로 이어간다. */
-export function getAgentTaskUnknownOutcomeAnswerNotice(toolName: string, answer: string, cause: UnknownOutcomeCause = 'restart'): string {
-    return `이 도구 호출(${toolName})은 ${UNKNOWN_OUTCOME_WHY[cause]} ${UNKNOWN_OUTCOME_PHRASE}어 사용자에게 물었습니다. 사용자 답변: ${answer}\n같은 호출을 바로 반복하지 말고, 이 답변을 근거로 이어서 수행하세요.`;
-}
+// 결과 불명·기록 실패 도구 호출의 안내(172·Companion P1)는 agent-task-unknown-outcome.ts — 기존 import 를 위해 같은 이름으로 다시 내보낸다.
+export {
+    getAgentTaskUnknownOutcomeNotice, getAgentTaskRecordFailedNotice, LOCAL_BRIDGE_UNKNOWN_OUTCOME_MARKER, getLocalBridgeUnknownOutcomeNotice,
+    UNKNOWN_OUTCOME_PHRASE, UNKNOWN_OUTCOME_DECLINED_PHRASE, getAgentTaskUnknownOutcomeQuestion, getAgentTaskUnknownOutcomeDeclinedNotice,
+    getAgentTaskUnknownOutcomeAnswerNotice, type UnknownOutcomeCause,
+} from './agent-task-unknown-outcome';
 
 /** browser 도구 호출 한도 도달 시 주입 — 더 이상 탐색하지 말고 수집한 정보로 종합·작성 유도. */
 export function getAgentTaskBrowserLimitNudge(): string {

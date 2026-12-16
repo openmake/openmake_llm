@@ -39,6 +39,8 @@ import { CHAT_MAX_IMAGES } from "@/lib/chat-history-wire";
 import { isOutside } from "@/lib/outside-pointer";
 import { ModeMenu, ModeSegmented, type ModeToggle } from "@/components/chat/composer-mode-menu";
 import { ComposerAttachments } from "@/components/chat/composer-attachments";
+import { LongRunningToggle } from "@/components/chat/composer-long-running";
+import { useLongRunningDefaults } from "@/lib/agent-task-long-running";
 
 // 슬래시 스킬 호출: "/" + 공백없는 단일 토큰일 때만 드롭다운 표시.
 const SLASH_PATTERN = /^\/(\S*)$/;
@@ -247,6 +249,7 @@ export function Composer() {
     agentLocalExecutor,
     agentLocalDeviceId,
     agentLocalFolderRel,
+    agentLongRunning,
     selectedModel,
     style,
     thinkingLevel,
@@ -257,6 +260,7 @@ export function Composer() {
     setAgentLocalExecutor,
     setAgentLocalDeviceId,
     setAgentLocalFolderRel,
+    setAgentLongRunning,
     setStyle,
     setThinkingLevel,
     setInputDraft,
@@ -264,6 +268,8 @@ export function Composer() {
   } = useAppStore();
   // 게스트(비로그인)는 기본 모델만 사용 가능 — 외부 provider(Ollama/OpenRouter)는 가입 이용자 전용.
   const isGuest = !auth.currentUser;
+  // 장기 실행 — 서버가 켜 둔 경우에만 토글을 보인다(꺼짐·옛 서버·실패는 null). 에이전트 모드를 켰을 때만 묻는다.
+  const longRunningDefaults = useLongRunningDefaults(agentTaskMode && !isGuest);
 
   // ── 슬래시(/) 메뉴 — 후보 조회·표시·삽입 텍스트는 켜진 add-on 의 slashMenu 가 준다(없으면 메뉴 없음) ──
   const slashExt = enabledAddons.find((a) => a.slashMenu)?.slashMenu;
@@ -450,7 +456,11 @@ export function Composer() {
         agentLocalExecutor ? (selectedBridgeDevice?.deviceId ?? null) : null,
         agentLocalExecutor ? agentLocalFolderRel : null,
         agentThinkingLevel,
+        undefined,
+        longRunningDefaults ? agentLongRunning : undefined,
       );
+      // 장기 실행은 작업 하나에만 — 보내면 끈다(다른 에이전트 옵션은 보낸 뒤에도 그대로 남는다).
+      if (agentLongRunning) setAgentLongRunning(false);
     } else if (
       !activeChatMode &&
       files.length > 0 && detectFileTaskIntent(text, files.map((f) => f.name)) && !detectPresentationChatIntent(text)
@@ -634,6 +644,8 @@ export function Composer() {
         <ModeSegmented label={t("approvalMode.label")} options={APPROVAL_MODES} value={agentApprovalMode} onChange={setAgentApprovalMode} />
         {/* 추론 수준(184) — 이 실행의 주 에이전트 턴 thinking. off 가 기본(종전 동작). */}
         <ModeSegmented label={t("thinkingMode.label")} options={THINKING_MODES} value={agentThinkingLevel} onChange={setAgentThinkingLevel} />
+        {/* 장기 실행(188) — 상한에 닿아도 후속 작업으로 이어 간다. 서버가 꺼 두면 숨긴다. */}
+        {longRunningDefaults && <LongRunningToggle defaults={longRunningDefaults} on={agentLongRunning} onChange={setAgentLongRunning} />}
         {/* Cowork D2 — 로컬 실행: 데스크톱 앱이 연결한 폴더에서 작업 실행. */}
         <div className="space-y-1">
           <p className="text-xs text-muted">{t("localExec.label")}</p>
