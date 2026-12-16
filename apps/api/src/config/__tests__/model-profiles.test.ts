@@ -104,4 +104,18 @@ describe('프로필만으로 모델을 도입한다 (코드 수정 없음)', () 
         expect(resolveModelProfile('measured-v2', 'ext-b').namedToolChoice).toBeUndefined(); // 다른 공급사로 새지 않는다
         expect(resolveModelProfile('bad', 'ext-a').namedToolChoice).toBeUndefined();
     });
+
+    it('생각 끄는 방법(chatTemplateThinkingOff)은 실측한 외부 모델에만 — 기본은 hasa:qwen4-35b-a3b 하나, env 는 불리언만 받는다', () => {
+        expect(resolveModelProfile('qwen4-35b-a3b', 'hasa').chatTemplateThinkingOff).toBe(true);
+        expect(resolveModelProfile('qwen4-35b-a3b').chatTemplateThinkingOff).toBeUndefined(); // 로컬 bare 키로 새지 않는다
+        expect(resolveModelProfile('qwen4-35b-a3b', 'openrouter').chatTemplateThinkingOff).toBeUndefined();
+        expect(resolveModelProfile('gpt-oss-120b', 'hasa').chatTemplateThinkingOff).toBeUndefined();
+        process.env.LLM_MODEL_PROFILES_JSON = JSON.stringify({
+            'ext-a:measured': { chatTemplateThinkingOff: true }, 'ext-a:bad': { chatTemplateThinkingOff: 'yes' }, 'hasa:qwen4-35b-a3b': { chatTemplateThinkingOff: false },
+        });
+        resetModelProfileCache();
+        expect(resolveModelProfile('measured-v2', 'ext-a').chatTemplateThinkingOff).toBe(true);
+        expect(resolveModelProfile('bad', 'ext-a').chatTemplateThinkingOff).toBeUndefined();
+        expect(resolveModelProfile('qwen4-35b-a3b', 'hasa').chatTemplateThinkingOff).toBe(false); // 배포 없이 env 로 끌 수 있다
+    });
 });

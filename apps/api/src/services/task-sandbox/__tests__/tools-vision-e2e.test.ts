@@ -53,6 +53,9 @@ import { resetCapabilityRuntimeForTest } from '../../../runtime-ports/capability
 import { ensureLegacyCapabilityBridge, resetLegacyCapabilityBridgeForTest } from '../../../addon-host/legacy-capability-bridge';
 import { __setChatTurnIntegrationsForTest } from '../../chat-service/turn-integrations';
 import type { CapabilityTarget } from '../../orchestrator/capability-resolver';
+import { getAnalyzeImageSystemPrompt, getVisionTruncatedNote } from '../../../prompts/agent-task-vision';
+import { getVisionBridgeSystemPrompt } from '../../../prompts/vision-bridge';
+import { getOcrSystemPrompt } from '../../../prompts/svc-orchestrator-executors';
 
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from(Array.from({ length: 256 }, (_, i) => i))]);
 
@@ -64,6 +67,7 @@ const sentImageUrl = (callIdx = 0): string => {
     return block?.image_url?.url ?? '';
 };
 const sentTarget = (callIdx = 0): CapabilityTarget => mockCallJson.mock.calls[callIdx][0] as CapabilityTarget;
+const sentSystem = (callIdx = 0): unknown => (mockCallJson.mock.calls[callIdx][1] as { body: SentBody }).body.messages.find((m) => m.role === 'system')?.content;
 
 describe('이미지 보기 도구 종단(실행 경계 포함)', () => {
     let base: string;
@@ -127,6 +131,35 @@ describe('이미지 보기 도구 종단(실행 경계 포함)', () => {
         mockCallJson.mockResolvedValueOnce({ choices: [{ message: { content: '' } }] });
         const out = await runtime().executeTaskTool('vision_ocr', { image_path: 'slides/1.png' });
         expect(out).toMatch(/^Error: 비전 모델 호출이 실패했습니다: 빈 응답/);
+    });
+
+    it('system prompt — analyze_image 는 작업 전용 프롬프트가 실제 요청에 실리고, vision_ocr 은 기존 OCR 프롬프트(계획을 거치지 않는 실행 문맥 전달)', async () => {
+        await runtime().executeTaskTool('analyze_image', { image_path: 'slides/1.png', question: '마디별 음표를 전부 나열' });
+        expect(sentSystem()).toBe(getAnalyzeImageSystemPrompt('ko'));
+        expect(sentSystem()).not.toBe(getVisionBridgeSystemPrompt('ko'));
+        await runtime().executeTaskTool('vision_ocr', { image_path: 'slides/1.png' });
+        expect(sentSystem(1)).toBe(getOcrSystemPrompt('ko'));
+    });
+
+    it('로컬 비전 모델 — 실제 요청에 enable_thinking=false 가 실린다', async () => {
+        await runtime().executeTaskTool('vision_ocr', { image_path: 'slides/1.png' });
+        expect(sentTarget().providerId).toBe('local-llm');
+        expect((mockCallJson.mock.calls[0][1] as { body: Record<string, unknown> }).body.chat_template_kwargs).toEqual({ enable_thinking: false });
+    });
+
+    it('길이 상한에서 잘린 출력(finish_reason=length) — 기록 끝에 잘렸다는 한 줄이 붙는다', async () => {
+        mockCallJson.mockResolvedValueOnce({ choices: [{ message: { content: '마디 1: 도 레' }, finish_reason: 'length' }], usage: { prompt_tokens: 300, completion_tokens: 1500 } });
+        const out = await runtime().executeTaskTool('analyze_image', { image_path: 'slides/1.png', question: '마디별 음표' });
+        expect(out).toContain('마디 1: 도 레');
+        expect(out.endsWith(getVisionTruncatedNote('ko'))).toBe(true);
+    });
+
+    it('question 길이 — 계획 검증 상한(4,000자)까지는 실제로 부르고, 넘으면 공급자 호출 없이 질문을 줄이라고 안내', async () => {
+        await runtime().executeTaskTool('analyze_image', { image_path: 'slides/1.png', question: 'x'.repeat(4000) });
+        expect(mockCallJson).toHaveBeenCalledTimes(1);
+        const out = await runtime().executeTaskTool('analyze_image', { image_path: 'slides/1.png', question: 'x'.repeat(4001) });
+        expect(out).toMatch(/^Error: question 이 너무 깁니다.*질문을 줄여 다시 부르세요/);
+        expect(mockCallJson).toHaveBeenCalledTimes(1);
     });
 
     it('작업 도구 목록에 두 도구가 한 번씩, 작업 취소 signal 이 공급자 호출까지 간다, 쓴 토큰은 작업 누적에 더한다', async () => {

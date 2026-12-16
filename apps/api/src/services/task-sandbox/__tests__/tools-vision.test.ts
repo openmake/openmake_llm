@@ -17,6 +17,8 @@ import { getTaskSandboxConfig } from '../../../config/task-sandbox';
 import type { MCPToolDefinition, MCPToolResult } from '../../../tool-contract/types';
 import type { TaskExecutor } from '../executor';
 import type { TaskResult } from '../../orchestrator/types';
+import { ORCHESTRATOR } from '../../../config/capabilities';
+import { getAnalyzeImageSystemPrompt, getVisionTruncatedNote } from '../../../prompts/agent-task-vision';
 
 /** PNG 시그니처 + 0x00~0xFF 전부 — utf8 로 한 번이라도 풀었다 다시 묶으면 바이트가 바뀐다. */
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from(Array.from({ length: 256 }, (_, i) => i))]);
@@ -197,6 +199,50 @@ describe('tools-vision', () => {
     it('내부 전용 작업 — 실행 경계에 internalOnly 를 넘긴다', async () => {
         await tool('analyze_image', { internalOnly: true }).handler({ image_path: 'crop/a.png', question: 'q' });
         expect(run.mock.calls[0][0].internalOnly).toBe(true);
+    });
+
+    it('system prompt — analyze_image 는 작업 전용 프롬프트(목표 언어)를 실행 경계로 넘기고, vision_ocr 은 넘기지 않는다(기존 OCR 프롬프트)', async () => {
+        await tool('analyze_image').handler({ image_path: 'crop/a.png', question: 'q' });
+        expect(run.mock.calls[0][0].systemPrompt).toBe(getAnalyzeImageSystemPrompt('ko'));
+        expect(getAnalyzeImageSystemPrompt('ko')).toMatch(/빠짐없이/);
+        expect(getAnalyzeImageSystemPrompt('ko')).toMatch(/불확실/);
+        expect(getAnalyzeImageSystemPrompt('ko')).not.toMatch(/답하지 마세요|300자/);
+        run.mockClear();
+        await tool('analyze_image', { lang: 'en' }).handler({ image_path: 'crop/a.png', question: 'q' });
+        expect(run.mock.calls[0][0].systemPrompt).toBe(getAnalyzeImageSystemPrompt('en'));
+        expect(getAnalyzeImageSystemPrompt('en')).toMatch(/no length limit/);
+        run.mockClear();
+        await tool('vision_ocr').handler({ image_path: 'crop/a.png' });
+        expect(run.mock.calls[0][0]).not.toHaveProperty('systemPrompt');
+    });
+
+    it('길이 상한 절단(truncated) — 기록 끝에 잘렸다는 한 줄과 다음 할 일(목표 언어), 잘리지 않았으면 붙이지 않는다', async () => {
+        run.mockResolvedValueOnce({ ...okResult('마디 1: 도 레'), truncated: true });
+        const r = await tool('analyze_image').handler({ image_path: 'crop/a.png', question: 'q' });
+        expect(r.isError).toBe(false);
+        expect(text(r)).toContain('마디 1: 도 레');
+        expect(text(r).endsWith(`\n${getVisionTruncatedNote('ko')}`)).toBe(true);
+        expect(getVisionTruncatedNote('ko')).toMatch(/길이 상한에서 잘렸습니다.*더 작게 잘라 다시 부르세요/);
+        run.mockResolvedValueOnce({ ...okResult('CODE: MAPLE'), truncated: true });
+        const en = await tool('vision_ocr', { lang: 'en' }).handler({ image_path: 'crop/a.png' });
+        expect(text(en).endsWith(`\n${getVisionTruncatedNote('en')}`)).toBe(true);
+        const whole = await tool('analyze_image').handler({ image_path: 'crop/a.png', question: 'q' });
+        expect(text(whole)).not.toContain(getVisionTruncatedNote('ko'));
+    });
+
+    it('question 이 지시문 상한(4,000자)을 넘으면 — isError, 질문을 줄여 다시 부르라고 안내, 파일 읽기·모델 호출 0', async () => {
+        const max = ORCHESTRATOR.PLAN_INSTRUCTION_MAX_CHARS;
+        expect(max).toBe(4000);
+        const spy = jest.spyOn(sb, 'readFileBytes');
+        const r = await tool('analyze_image').handler({ image_path: 'crop/a.png', question: 'x'.repeat(max + 1) });
+        expect(r.isError).toBe(true);
+        expect(text(r)).toBe('question 이 너무 깁니다(4,001자 > 상한 4,000자) — 질문을 줄여 다시 부르세요.');
+        expect(spy).not.toHaveBeenCalled();
+        expect(run).not.toHaveBeenCalled();
+        // 상한 이하면 그대로 부른다
+        const ok = await tool('analyze_image').handler({ image_path: 'crop/a.png', question: 'x'.repeat(max) });
+        expect(ok.isError).toBe(false);
+        expect(run).toHaveBeenCalledTimes(1);
     });
 
     it('노출 — 바이트를 못 읽는 실행기(로컬 브리지)에는 두 도구를 내놓지 않는다', () => {
