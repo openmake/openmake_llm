@@ -154,7 +154,8 @@ describe('최종 수정본 재검증 — 리뷰 표(A1)', () => {
 describe('bumpVerifyRetries', () => {
     it('되돌려 보낸 게이트만 올린다', () => {
         const a = bumpVerifyRetries(initialVerifyRetries(), 'workspace_tests');
-        expect(a).toEqual({ deliverable: 0, workspace_tests: 1 });
-        expect(bumpVerifyRetries(a, 'deliverable')).toEqual({ deliverable: 1, workspace_tests: 1 });
+        expect(a).toEqual({ deliverable: 0, workspace_tests: 1, spreadsheet: 0 });
+        expect(bumpVerifyRetries(a, 'deliverable')).toEqual({ deliverable: 1, workspace_tests: 1, spreadsheet: 0 });
+        expect(bumpVerifyRetries(a, 'spreadsheet')).toEqual({ deliverable: 0, workspace_tests: 1, spreadsheet: 1 });
     });
 });

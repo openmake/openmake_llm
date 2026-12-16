@@ -5,7 +5,7 @@
 import { fail, mount, ok, type Call, type Routes } from './install-harness';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import React, { useState, type ReactNode } from 'react';
+import React, { act, useState, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
 import { PathnameContext, SearchParamsContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime';
@@ -13,7 +13,7 @@ import ko from '../../apps/web/messages/ko.json';
 import AdminUsersPage from '../../apps/web/app/(workspace)/admin/users/page';
 import AdminPage from '../../apps/web/app/(workspace)/admin/page';
 import { useAppStore } from '../../apps/web/lib/store';
-import { ADMIN_USERS_PAGE_SIZE } from '../../apps/web/lib/constants/ui-limits';
+import { ADMIN_USER_SEARCH_DEBOUNCE_MS, ADMIN_USERS_PAGE_SIZE } from '../../apps/web/lib/constants/ui-limits';
 
 const a = ko.admin;
 
@@ -43,17 +43,41 @@ function signIn() {
 
 const page = (routes: Routes) => mount(<Providers path="/admin/users"><AdminUsersPage /></Providers>, { 'GET /api/addons': () => ok({ addons: [] }), ...routes });
 
+/** 요청한 page 에 맞춰 total 명 중 한 쪽을 돌려준다(첫 사용자는 관리자) */
+const pagedUsers = (total: number) => (call: Call) => {
+  const q = query(call);
+  const first = (Number(q.page) - 1) * ADMIN_USERS_PAGE_SIZE + 1;
+  const count = Math.min(ADMIN_USERS_PAGE_SIZE, total - first + 1);
+  return ok({ users: Array.from({ length: count }, (_, i) => user(first + i, i === 0 && first === 1 ? { role: 'admin' } : {})), total, page: Number(q.page), limit: Number(q.limit) });
+};
+
+/**
+ * 검색어 지연 타이머(ADMIN_USER_SEARCH_DEBOUNCE_MS)만 붙잡아 두었다가 flush() 때 돌린다 — 다른 타이머는 그대로 둔다.
+ * 실제 시간을 기다리지 않고 "지연 시간이 지난 뒤" 를 만들어, 러너가 빠르든 느리든 같은 순서로 시험한다.
+ */
+function holdSearchDebounce() {
+  const realSet = globalThis.setTimeout;
+  const realClear = globalThis.clearTimeout;
+  const held = new Map<object, () => void>();
+  globalThis.setTimeout = ((fn: (...args: unknown[]) => void, ms?: number, ...args: unknown[]) => {
+    if (ms !== ADMIN_USER_SEARCH_DEBOUNCE_MS) return realSet(fn, ms, ...args);
+    const id = {};
+    held.set(id, () => fn(...args));
+    return id;
+  }) as typeof setTimeout;
+  globalThis.clearTimeout = ((id?: Parameters<typeof clearTimeout>[0]) => {
+    if (!held.delete(id as object)) realClear(id);
+  }) as typeof clearTimeout;
+  return {
+    flush: () => act(async () => { const due = [...held.values()]; held.clear(); due.forEach((fn) => fn()); }),
+    restore: () => { globalThis.setTimeout = realSet; globalThis.clearTimeout = realClear; },
+  };
+}
+
 test('page · limit · role · search 로 읽고, 쪽을 넘기면 다음 쪽을 읽는다', async () => {
   signIn();
   const total = ADMIN_USERS_PAGE_SIZE + 3;
-  const v = await page({
-    'GET /api/admin/users': (call) => {
-      const q = query(call);
-      const first = (Number(q.page) - 1) * ADMIN_USERS_PAGE_SIZE + 1;
-      const count = Math.min(ADMIN_USERS_PAGE_SIZE, total - first + 1);
-      return ok({ users: Array.from({ length: count }, (_, i) => user(first + i, i === 0 && first === 1 ? { role: 'admin' } : {})), total, page: Number(q.page), limit: Number(q.limit) });
-    },
-  });
+  const v = await page({ 'GET /api/admin/users': pagedUsers(total) });
   try {
     await v.until(() => v.text().includes('user1@example.com'), '첫 쪽');
     assert.deepEqual(query(listCalls(v.calls)[0]), { page: '1', limit: String(ADMIN_USERS_PAGE_SIZE) });
@@ -77,6 +101,37 @@ test('page · limit · role · search 로 읽고, 쪽을 넘기면 다음 쪽을
     await v.until(() => query(listCalls(v.calls).at(-1)!).search === 'kim', '검색어');
     assert.deepEqual(v.intlErrors, []);
   } finally { await v.cleanup(); }
+});
+
+test('열자마자 다음 쪽으로 넘겨도 검색어 지연 시간이 지난 뒤 첫 쪽으로 되돌아가지 않고, 검색어가 바뀌면 첫 쪽을 한 번만 읽는다', async () => {
+  signIn();
+  const total = ADMIN_USERS_PAGE_SIZE + 3;
+  const timers = holdSearchDebounce();
+  try {
+    const v = await page({ 'GET /api/admin/users': pagedUsers(total) });
+    try {
+      await v.until(() => v.text().includes('user1@example.com'), '첫 쪽');
+      // 열 때 걸린 검색어 지연 타이머가 아직 돌지 않은 채로 다음 쪽
+      await v.click(v.button(a.users.next));
+      await v.until(() => v.text().includes(`user${total}@example.com`), '둘째 쪽');
+      const before = listCalls(v.calls).length;
+
+      // 지연 시간이 지났다 — 검색어는 그대로이므로 쪽도 목록도 그대로여야 한다
+      await timers.flush();
+      await v.settle();
+      assert.equal(listCalls(v.calls).length, before, '검색어가 그대로면 다시 읽지 않는다');
+      assert.ok(v.text().includes(`user${total}@example.com`), '둘째 쪽 유지');
+      assert.ok(!v.text().includes('user1@example.com'), '첫 쪽으로 되돌아가지 않는다');
+
+      // 검색어가 실제로 바뀌면 첫 쪽부터 — 쪽과 검색어가 함께 바뀌어 요청은 한 번
+      await v.type(v.window.document.querySelector<HTMLInputElement>(`input[aria-label="${a.users.searchLabel}"]`)!, '  kim ');
+      await timers.flush();
+      await v.until(() => listCalls(v.calls).length > before, '검색어 요청');
+      await v.settle();
+      assert.deepEqual(listCalls(v.calls).slice(before).map(query), [{ page: '1', limit: String(ADMIN_USERS_PAGE_SIZE), search: 'kim' }]);
+      assert.deepEqual(v.intlErrors, []);
+    } finally { await v.cleanup(); }
+  } finally { timers.restore(); }
 });
 
 test('불러오기 실패는 서버 사유와 다시 시도를, 빈 목록은 빈 문구를 — 서로 섞지 않는다', async () => {

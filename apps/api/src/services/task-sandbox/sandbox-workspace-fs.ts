@@ -121,13 +121,16 @@ export async function dirSizeBytes(root: string, cap = Number.MAX_SAFE_INTEGER):
     return total;
 }
 
+/** listWorkspaceFilesAt 의 기본 나열 상한 — 목록이 여기에 닿으면 빠진 파일이 있을 수 있다(엑셀 검증의 사전 거르기가 본다). */
+export const WORKSPACE_LIST_MAX_FILES = 1000;
+
 /**
  * 주어진 workspace 디렉토리의 전체 파일을 상대경로로 재귀 나열 (산출물 다운로드 엔드포인트용).
  * 라이브 TaskSandbox 인스턴스 없이도 동작(task 완료 후 workspace_path 로 호출).
  * **숨김 파일/디렉토리(dotfile) 제외** — `.git`(diff 캡처 메타), `.verify_*.py`(코드검증 임시),
  * 기타 시스템 dotfile 이 산출물 목록에 새어 "이상한 파일" 로 다운로드되던 것을 막는다.
  */
-export async function listWorkspaceFilesAt(root: string, maxFiles = 1000, strict = false): Promise<string[]> {
+export async function listWorkspaceFilesAt(root: string, maxFiles = WORKSPACE_LIST_MAX_FILES, strict = false): Promise<string[]> {
     const out: string[] = [];
     async function walk(dir: string): Promise<void> {
         if (out.length >= maxFiles) return;

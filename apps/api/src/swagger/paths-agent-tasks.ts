@@ -2,9 +2,9 @@
  * OpenAPI Paths: Agent Tasks — 에이전트 작업 생성
  *
  * @module swagger/paths-agent-tasks
- * @description `routes/agent-task.routes.ts`(마운트 `/api/agent-tasks`) 중 **생성**만 문서화한다 — 중복 생성 방지 계약
- * (`Idempotency-Key` 헤더, `deduplicated` 응답, 409)을 클라이언트가 알아야 하기 때문이다. 작업 객체는 서버가 컬럼을
- * 그대로 내보내는 열린 형태라 필수 필드만 적는다(나머지 엔드포인트는 라우트 파일 머리말 참고).
+ * @description `routes/agent-task.routes.ts`(마운트 `/api/agent-tasks`) 중 **생성**과 생성 옵션 안내만 문서화한다 — 중복 생성 방지 계약
+ * (`Idempotency-Key` 헤더, `deduplicated` 응답, 409)과 장기 실행(`longRunning`)을 받는지를 클라이언트가 알아야 하기 때문이다.
+ * 작업 객체는 서버가 컬럼을 그대로 내보내는 열린 형태라 필수 필드만 적는다(나머지 엔드포인트는 라우트 파일 머리말 참고).
  */
 import { envelope, failureResponse } from './schemas-core';
 
@@ -72,6 +72,17 @@ export const agentTaskPaths = {
                                 folderRel: { type: 'string', description: '디바이스 연결 루트 기준 상대경로' },
                                 files: { type: 'array', items: { type: 'object', additionalProperties: true } },
                                 images: { type: 'array', items: { type: 'string', description: 'data:image/… URL' } },
+                                longRunning: {
+                                    type: 'object',
+                                    additionalProperties: false,
+                                    description: '장기 실행 체인 — 한 작업의 상한에 닿으면 끝내지 않고 후속 작업으로 잇는다. `{}` 는 서버 기본 예산'
+                                        + '(`GET /api/agent-tasks/long-running/options` 의 defaults). 기본값을 넘는 값은 관리자만. 서버에서 꺼져 있으면 400.',
+                                    properties: {
+                                        maxDurationMs: { type: 'integer', minimum: 1 },
+                                        maxTotalTokens: { type: 'integer', minimum: 1 },
+                                        maxSegments: { type: 'integer', minimum: 1 },
+                                    },
+                                },
                             },
                         },
                     },
@@ -84,6 +95,44 @@ export const agentTaskPaths = {
                 '401': failureResponse('인증 필요'),
                 '409': failureResponse('같은 Idempotency-Key 의 첫 요청을 아직 처리 중 — 잠시 뒤 같은 키로 다시 보내면 그 작업을 받는다'),
                 '429': failureResponse('생성 요청 한도 초과'),
+            },
+        },
+    },
+    '/api/agent-tasks/long-running/options': {
+        get: {
+            tags: ['Agent Tasks'],
+            summary: '장기 실행 켜짐·기본 예산',
+            description: '작업 생성의 `longRunning` 을 이 서버가 받는지와, `longRunning: {}` 로 만들 때 받는 기본 예산. '
+                + '꺼져 있으면 `{ enabled: false }` 만 돌려준다(그때 `longRunning` 을 보내면 400).',
+            security: [{ bearerAuth: [] }, { apiKeyAuth: [] }],
+            responses: {
+                '200': {
+                    description: '장기 실행 안내',
+                    content: {
+                        'application/json': {
+                            schema: envelope({
+                                type: 'object',
+                                required: ['enabled'],
+                                additionalProperties: false,
+                                properties: {
+                                    enabled: { type: 'boolean' },
+                                    defaults: {
+                                        type: 'object',
+                                        required: ['maxDurationMs', 'maxTotalTokens', 'maxSegments'],
+                                        additionalProperties: false,
+                                        description: '`longRunning: {}` 의 예산 — 체인 전체 시간(ms, 승인 대기 제외)·누적 토큰·구간(작업) 수',
+                                        properties: {
+                                            maxDurationMs: { type: 'integer' },
+                                            maxTotalTokens: { type: 'integer' },
+                                            maxSegments: { type: 'integer' },
+                                        },
+                                    },
+                                },
+                            }),
+                        },
+                    },
+                },
+                '401': failureResponse('인증 필요'),
             },
         },
     },

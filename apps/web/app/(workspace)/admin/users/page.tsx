@@ -33,14 +33,17 @@ export default function AdminUsersPage() {
   const modals = useAdminUserModals(refresh);
   const columns = useAdminUserColumns({ onEdit: modals.openEdit, onDelete: modals.openDelete });
 
-  // 검색어는 입력이 멈춘 뒤 보낸다 — 거르는 조건이 바뀌면 첫 쪽부터
+  // 검색어는 입력이 멈춘 뒤 보낸다 — 거르는 조건이 바뀌면 첫 쪽부터.
+  // 정리한 검색어가 지금 것과 같으면(화면을 막 연 때 포함) 타이머를 걸지 않는다 — 그새 넘긴 쪽을 첫 쪽으로 되돌리지 않게
   useEffect(() => {
+    const next = query.trim();
+    if (next === search) return;
     const id = setTimeout(() => {
-      setSearch(query.trim());
+      setSearch(next);
       setPage(1);
     }, ADMIN_USER_SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(id);
-  }, [query]);
+  }, [query, search]);
 
   useEffect(() => {
     let alive = true;

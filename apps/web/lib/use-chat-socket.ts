@@ -29,6 +29,7 @@ import { trackAgentTaskStart } from "./agent-task-chat-reroute";
 import { AUTH_RESTORED_EVENT } from "./auth-sync";
 import { autoTaskGoal } from "./auto-task-goal";
 import { autoTaskLimit } from "./auto-task-limit";
+import { longRunningCreateField } from "./agent-task-long-running";
 import { uuid } from "./local-id";
 import { toWireHistory } from "./chat-history-wire";
 import { encodeMcpResources, type McpResourcePayload } from "@/components/chat/mcp-resource-card";
@@ -1117,6 +1118,8 @@ export function useChatSocket() {
       thinkingLevel?: "off" | "low" | "medium" | "high",
       /** 토글이 아니라 문구를 보고 자동 위임했으면 그 까닭 — 카드에 위임 안내·"채팅으로 다시 보내기" 를 그린다(delegateAgentTask). */
       autoDelegated?: AgentTaskAutoDelegation,
+      /** 장기 실행(작성창 "장시간 실행" 토글) — true 면 longRunning: {}(서버 기본 예산)을 싣는다. 미지정은 종전과 같다. */
+      longRunning?: boolean,
     ) => {
       const goal = message.trim();
       const s = useAppStore.getState();
@@ -1127,7 +1130,8 @@ export function useChatSocket() {
         // 크기/메모리 한계를 피하는 근본 경로. 텍스트 첨부·이미지는 payload JSON 에 동승.
         // 단, 합계가 Cloudflare 요청당 상한(100MB)을 넘보면 청크 업로드로 전환 —
         // 파일별로 조각 업로드 후 uploadId 참조만 담은 JSON 으로 작업을 생성한다.
-        const taskInput = autoDelegated ? { goal: autoTaskGoal(goal), ...autoTaskLimit(goal) } : { goal };
+        // 장기 실행 필드는 goal 과 함께 세 경로(청크·multipart·일반 JSON) 모두에 실린다.
+        const taskInput = { ...(autoDelegated ? { goal: autoTaskGoal(goal), ...autoTaskLimit(goal) } : { goal }), ...longRunningCreateField(longRunning) };
         const binaryParts = (files ?? []).filter((f) => f.rawFile);
         const totalBinaryBytes = binaryParts.reduce((sum, f) => sum + (f.rawFile?.size ?? 0), 0);
         let created: { data?: { task?: { id?: string; status?: string }; deduplicated?: boolean } } | null;
