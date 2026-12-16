@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.185.3](https://github.com/openmake/openmake_llm/compare/v1.185.2...v1.185.3) (2026-12-16)
+
+
+### 🐛 버그 수정
+
+* **agent-task:** 이미지 도구 관찰 기록에서 혼잣말·글자 수 제한을 걷어내고 잘린 기록을 알린다 ([0a79980](https://github.com/openmake/openmake_llm/commit/0a799806ce8a54f6ea44c013d46a0f8511ac8dd5))
+
 ## [1.185.2](https://github.com/openmake/openmake_llm/compare/v1.185.1...v1.185.2) (2026-12-16)
 
 
