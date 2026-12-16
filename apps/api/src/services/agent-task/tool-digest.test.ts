@@ -1,5 +1,7 @@
 import { digestToolCall, findToolCallArgs, toolErrorLine } from './tool-digest';
-import { foldOldToolResults } from './context-fold';
+import { foldOldToolResults, foldedDigestOf, isFoldedToolResult } from './context-fold';
+import { TOOL_DIGEST } from '../../config/agent-task-context';
+import { getVisionResultText } from '../../prompts/agent-task-vision';
 import type { ChatMessage } from '../../llm/types';
 
 describe('digestToolCall', () => {
@@ -62,6 +64,40 @@ describe('digestToolCall', () => {
     });
 });
 
+describe('digestToolCall — 이미지 보기(analyze_image·vision_ocr)', () => {
+    const record = (path: string, text: string) => getVisionResultText(path, text);
+
+    it('설정의 이미지 도구 목록에 두 도구가 있다', () => {
+        expect(TOOL_DIGEST.IMAGE_TOOLS).toEqual(expect.arrayContaining(['analyze_image', 'vision_ocr']));
+    });
+
+    it('파일 경로와 관찰 기록 앞부분(머리 줄은 떼고 한 줄로)을 싣는다', () => {
+        expect(digestToolCall('analyze_image', { image_path: 'uploads/score.png', question: '몇 단인가' }, record('uploads/score.png', '3단 악보.\n각 단 4마디.')))
+            .toBe('analyze_image uploads/score.png → 성공 (3단 악보. 각 단 4마디.)');
+        expect(digestToolCall('vision_ocr', { image_path: 'out/slide1.png' }, record('out/slide1.png', '새 노래\n1절')))
+            .toBe('vision_ocr out/slide1.png → 성공 (새 노래 1절)');
+    });
+
+    it('앞부분은 설정 글자 수(IMAGE_RESULT_MAX_CHARS)까지만, 넘으면 … 를 붙인다', () => {
+        const line = digestToolCall('analyze_image', { image_path: 'a.png', question: 'q' }, record('a.png', '가'.repeat(500)))!;
+        expect(line).toBe(`analyze_image a.png → 성공 (${'가'.repeat(TOOL_DIGEST.IMAGE_RESULT_MAX_CHARS)}…)`);
+    });
+
+    it('실패는 종전처럼 오류 줄', () => {
+        const line = digestToolCall('analyze_image', { image_path: 'missing.png', question: 'q' }, 'Error: 파일이 없습니다: missing.png — 경로를 확인하세요.');
+        expect(line).toBe('analyze_image missing.png → 오류 (파일이 없습니다: missing.png — 경로를 확인하세요.)');
+    });
+
+    it('데이터 래퍼에 싸여 있어도 래퍼를 떼고 앞부분을 읽는다', () => {
+        const wrapped = `<tool_output tool="analyze_image">\n${record('a.png', '짧은 기록')}\n</tool_output>\n작업 목표 다시 보기`;
+        expect(digestToolCall('analyze_image', { image_path: 'a.png', question: 'q' }, wrapped)).toBe('analyze_image a.png → 성공 (짧은 기록)');
+    });
+
+    it('경로 인자가 없으면 null(종전 스텁 문구)', () => {
+        expect(digestToolCall('analyze_image', { question: 'q' }, record('a.png', 'x'))).toBeNull();
+    });
+});
+
 describe('findToolCallArgs', () => {
     it('tool_call_id 로 앞선 assistant 의 호출 인자를 찾는다', () => {
         const c: ChatMessage[] = [
@@ -85,5 +121,17 @@ describe('접힌 스텁', () => {
         expect(first).toContain('make step0');
         expect(first).toContain('exit=3');
         expect(first).toContain('step0 failed badly');
+    });
+
+    it('이미지 보기 결과를 접어도 파일 경로와 관찰 기록 앞부분이 스텁 첫 줄에 남는다', () => {
+        const c: ChatMessage[] = [{ role: 'system', content: 'sys' }, { role: 'user', content: 'goal' }];
+        for (let t = 0; t < 4; t++) {
+            c.push({ role: 'assistant', content: '', tool_calls: [{ id: `c${t}`, type: 'function', function: { name: 'analyze_image', arguments: { image_path: `crop/${t}.png`, question: 'q' } } }] });
+            c.push({ role: 'tool', content: getVisionResultText(`crop/${t}.png`, `조각 ${t}: 가사 둘째 줄\n${'세부 '.repeat(200)}`), tool_name: 'analyze_image', tool_call_id: `c${t}` });
+        }
+        foldOldToolResults(c, { keepTurns: 2, minChars: 100, headChars: 40, minBatchSavedChars: 0 });
+        const stub = c.filter((m) => m.role === 'tool')[0].content;
+        expect(isFoldedToolResult(stub)).toBe(true);
+        expect(foldedDigestOf(stub)).toMatch(/^analyze_image crop\/0\.png → 성공 \(조각 0: 가사 둘째 줄 세부 /);
     });
 });

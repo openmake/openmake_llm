@@ -1,5 +1,5 @@
 jest.mock('../../config/agent-task-long-running', () => ({
-    AGENT_TASK_LONG_RUNNING: { ENABLED: true, DEFAULT_MS: 1, MAX_MS: 1, DEFAULT_TOKENS: 1, MAX_TOKENS: 1, DEFAULT_SEGMENTS: 1, MAX_SEGMENTS: 1, CONTINUE_AT_RATIO: 0.9, HANDOFF_TURN_MAX_CHARS: 50, HANDOFF_TURN_TIMEOUT_MS: 100 },
+    AGENT_TASK_LONG_RUNNING: { ENABLED: true, DEFAULT_MS: 1, MAX_MS: 1, DEFAULT_TOKENS: 1, MAX_TOKENS: 1, DEFAULT_SEGMENTS: 1, MAX_SEGMENTS: 1, CONTINUE_AT_RATIO: 0.9, HANDOFF_TURN_MAX_CHARS: 50, HANDOFF_FACTS_MAX_CHARS: 120, HANDOFF_TURN_TIMEOUT_MS: 100 },
 }));
 const mockLogger = { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() };
 jest.mock('../../utils/logger', () => ({ createLogger: () => mockLogger }));
@@ -24,11 +24,12 @@ jest.mock('../../data/models/unified-database', () => ({ getUnifiedDatabase: () 
 const executeMock = jest.fn().mockResolvedValue(undefined);
 jest.mock('../AgentTaskService', () => ({ AgentTaskService: jest.fn(() => ({ execute: (...a: unknown[]) => executeMock(...a) })) }));
 
-import { buildContinuationSummary, chainBudgetState, askNextSteps, continueAsNewSegment } from './continuation';
+import { buildContinuationSummary, chainBudgetState, askHandoffNotes, continueAsNewSegment } from './continuation';
 import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
 import { leaseOwner } from '../../config/lease-owner';
-import { HANDOFF_SUMMARY_MARKER } from '../../prompts/agent-task-context';
-import { CONTINUATION_NEXT_STEPS_HEADING, CONTINUATION_NO_NEXT_STEPS } from '../../prompts/agent-task-continuation';
+import { HANDOFF_SUMMARY_MARKER, HANDOFF_TRUNCATED_LINE } from '../../prompts/agent-task-context';
+import { CONTINUATION_FACTS_HEADING, CONTINUATION_FIRST_STEP_RULE, CONTINUATION_NEXT_STEPS_HEADING, CONTINUATION_NO_NEXT_STEPS } from '../../prompts/agent-task-continuation';
+import { handoffNotesOf } from './handoff-notes';
 import type { ChatMessage } from '../../llm/types';
 import * as continuationPrompts from '../../prompts/agent-task-continuation';
 
@@ -65,47 +66,135 @@ describe('chainBudgetState', () => {
 
 describe('buildContinuationSummary', () => {
     it('인계 요약 마커로 시작하고 다음에 할 일 절을 붙인다', () => {
-        const s = buildContinuationSummary(conv(), '목표', '1. b.txt 만들기');
+        const s = buildContinuationSummary(conv(), '목표', { nextSteps: '1. b.txt 만들기' });
         expect(s.startsWith(HANDOFF_SUMMARY_MARKER)).toBe(true);
         expect(s).toContain('a.txt');
         expect(s).toContain(`${CONTINUATION_NEXT_STEPS_HEADING}\n1. b.txt 만들기`);
+        expect(s).not.toContain(CONTINUATION_FACTS_HEADING); // 사실이 없으면 절도 없다
+    });
+    it('확인된 사실 절을 기록 뒤, 다음에 할 일 앞에 싣는다', () => {
+        const s = buildContinuationSummary(conv(), '목표', { facts: '- a.txt 첫 줄은 "hello"', nextSteps: '1. b.txt 만들기' });
+        expect(s.indexOf('## 관련 파일')).toBeLessThan(s.indexOf(CONTINUATION_FACTS_HEADING));
+        expect(s.indexOf(CONTINUATION_FACTS_HEADING)).toBeLessThan(s.indexOf(CONTINUATION_NEXT_STEPS_HEADING));
+        expect(handoffNotesOf(s)).toEqual({ facts: '- a.txt 첫 줄은 "hello"', nextSteps: '1. b.txt 만들기' });
     });
 });
 
-describe('askNextSteps', () => {
+describe('askHandoffNotes', () => {
     const p = () => ({ roleState: {} as never, conversation: conv(), signal: new AbortController().signal, taskId: 't', userId: 'u', plan: null, reason: 'context' as const });
-    it('모델 답을 상한 글자로 자른다', async () => {
-        chatMock.mockResolvedValueOnce({ content: 'x'.repeat(80) });
-        expect((await askNextSteps(p())).length).toBe(50);
+    it('두 절을 한 번의 호출로 받아 가른다(도구 없음)', async () => {
+        chatMock.mockResolvedValueOnce({ content: `${CONTINUATION_FACTS_HEADING}\n- 마디 경계 x=59,118\n\n${CONTINUATION_NEXT_STEPS_HEADING}\n1. crop 스크립트 작성` });
+        expect(await askHandoffNotes(p())).toEqual({ facts: '- 마디 경계 x=59,118', nextSteps: '1. crop 스크립트 작성' });
+        expect(chatMock).toHaveBeenCalledTimes(1);
         expect(chatMock.mock.calls[0][1].tools).toEqual([]);
     });
-    it('모델이 실패하면 계획의 미완 항목으로 대신한다', async () => {
+    it('사실 절이 없으면 답 전체가 다음에 할 일이다(종전과 같다) — 상한을 넘으면 줄 경계에서 자르고 생략 줄을 남긴다', async () => {
+        chatMock.mockResolvedValueOnce({ content: `1. ${'x'.repeat(20)}\n2. ${'y'.repeat(20)}\n3. ${'z'.repeat(20)}` });
+        const r = await askHandoffNotes(p());
+        expect(r.facts).toBe('');
+        expect(r.nextSteps.length).toBeLessThanOrEqual(50);
+        expect(r.nextSteps.split('\n')).toEqual([`1. ${'x'.repeat(20)}`, HANDOFF_TRUNCATED_LINE]);
+    });
+    it('사실 절만 있고 다음에 할 일이 없으면 계획의 미완 항목으로 채우고 사실은 그대로', async () => {
+        chatMock.mockResolvedValueOnce({ content: `${CONTINUATION_FACTS_HEADING}\n- 줄 높이 158px` });
+        const r = await askHandoffNotes({ ...p(), plan: { items: [{ title: '끝난 일', status: 'done' }, { title: '남은 일', status: 'pending' }] } });
+        expect(r).toEqual({ facts: '- 줄 높이 158px', nextSteps: '1. 남은 일' });
+    });
+    it('모델이 실패하면 계획의 미완 항목으로 대신하고 사실은 비운다(요약이 앞 인계문의 것을 잇는다)', async () => {
         chatMock.mockRejectedValueOnce(new Error('timeout'));
-        const r = await askNextSteps({ ...p(), plan: { items: [{ title: '끝난 일', status: 'done' }, { title: '남은 일', status: 'pending' }] } });
-        expect(r).toContain('남은 일');
-        expect(r).not.toContain('끝난 일');
+        const r = await askHandoffNotes({ ...p(), plan: { items: [{ title: '끝난 일', status: 'done' }, { title: '남은 일', status: 'pending' }] } });
+        expect(r.nextSteps).toContain('남은 일');
+        expect(r.nextSteps).not.toContain('끝난 일');
+        expect(r.facts).toBe('');
     });
     it('모델도 계획도 없으면 고정 문구', async () => {
         chatMock.mockResolvedValueOnce({ content: '   ' });
-        expect(await askNextSteps(p())).toBe(CONTINUATION_NO_NEXT_STEPS);
+        expect(await askHandoffNotes(p())).toEqual({ facts: '', nextSteps: CONTINUATION_NO_NEXT_STEPS });
     });
     it.each([
         ['context', '컨텍스트 한도'], ['tokens', '토큰 예산'], ['time', '세그먼트 시간 상한'], ['turns', '턴 상한'],
     ] as const)('인계 턴 질문은 실제 이어가기 사유(%s)를 말한다', async (reason, label) => {
         chatMock.mockResolvedValueOnce({ content: '1. 다음' });
-        await askNextSteps({ ...p(), reason });
+        await askHandoffNotes({ ...p(), reason });
         const asked = chatMock.mock.calls.at(-1)[1].conversation.at(-1).content as string;
         expect(asked).toContain(`이 작업은 ${label} 때문에 새 세션으로 이어집니다.`);
         if (reason !== 'context') expect(asked).not.toContain('컨텍스트 한도');
+    });
+    it('인계 턴 질문은 두 절 머리와 절마다의 상한(설정)을 말한다', async () => {
+        chatMock.mockResolvedValueOnce({ content: '1. 다음' });
+        await askHandoffNotes(p());
+        const asked = chatMock.mock.calls.at(-1)[1].conversation.at(-1).content as string;
+        expect(asked).toContain(CONTINUATION_FACTS_HEADING);
+        expect(asked).toContain(CONTINUATION_NEXT_STEPS_HEADING);
+        expect(asked).toContain('120자'); // HANDOFF_FACTS_MAX_CHARS(시험 값)
+        expect(asked).toContain('50자');  // HANDOFF_TURN_MAX_CHARS(시험 값)
+        expect(asked).toContain('(불확실)');
+    });
+    it('질문의 끝은 1번 규칙이다 — 결과물 파일 저장(초안이라도), "(불확실)" 확인은 그 뒤, 파일이 아닌 요청·다 만든 경우의 여지', async () => {
+        chatMock.mockResolvedValueOnce({ content: '1. 다음' });
+        await askHandoffNotes(p());
+        const asked = chatMock.mock.calls.at(-1)[1].conversation.at(-1).content as string;
+        expect(asked.endsWith(CONTINUATION_FIRST_STEP_RULE)).toBe(true);
+        expect(CONTINUATION_FIRST_STEP_RULE).toContain('1번은 반드시 요청한 결과물 파일을 지금 아는 값으로 만들어 저장하는 일이어야 합니다');
+        expect(CONTINUATION_FIRST_STEP_RULE).toContain('아직 파일이 없으면 초안이라도');
+        expect(CONTINUATION_FIRST_STEP_RULE).toContain('"(불확실)" 을 다시 확인하는 일은 결과물 파일이 생긴 뒤의 항목으로만');
+        expect(CONTINUATION_FIRST_STEP_RULE).toContain('이미 확인된 사실을 다시 확인하는 항목은 넣지 마세요');
+        expect(CONTINUATION_FIRST_STEP_RULE).toContain('파일이 필요 없는 요청이거나 이미 다 만들었으면');
+        expect(asked).not.toContain('결과물을 만드는 일부터'); // 재생에서 1번이 여전히 "다시 판독" 이던 옛 문구
+    });
+    it('인계 턴은 작업 중단 신호와 제한 시간만으로 끊긴다 — 호출 상한·무응답 감시·복구 대기를 걸지 않는다', async () => {
+        chatMock.mockResolvedValueOnce({ content: '1. 다음' });
+        const ac = new AbortController();
+        await askHandoffNotes({ ...p(), signal: ac.signal });
+        const call = chatMock.mock.calls.at(-1)[1];
+        expect(call.callTimeoutMs).toBeUndefined();
+        expect(call.idle).toBeUndefined();
+        expect(call.recoveryBudgetMs).toBeUndefined();
+        expect(call.signal.aborted).toBe(false);
+        ac.abort();
+        expect(call.signal.aborted).toBe(true);
+    });
+});
+
+describe('askHandoffNotes — 인계 턴 로그 한 줄', () => {
+    const p = () => ({ roleState: {} as never, conversation: conv(), signal: new AbortController().signal, taskId: 't-log', userId: 'u', plan: null, reason: 'tokens' as const });
+    const logged = (): string[] => [...mockLogger.info.mock.calls, ...mockLogger.warn.mock.calls].map((c) => String(c[0])).filter((s) => s.includes('인계 턴'));
+    beforeEach(() => { mockLogger.info.mockClear(); mockLogger.warn.mockClear(); });
+    it('성공: 걸린 시간과 두 절 글자 수만 남기고 내용은 남기지 않는다', async () => {
+        chatMock.mockResolvedValueOnce({ content: `${CONTINUATION_FACTS_HEADING}\n- 비밀스러운값 x=59\n\n${CONTINUATION_NEXT_STEPS_HEADING}\n1. 파일 저장` });
+        await askHandoffNotes(p());
+        expect(logged()).toHaveLength(1);
+        expect(mockLogger.info).toHaveBeenCalledTimes(1);
+        expect(logged()[0]).toMatch(/^\[Continuation\] 인계 턴 끝: t-log — \d+ms, 확인된 사실 13자, 다음에 할 일 8자$/);
+        expect(logged()[0]).not.toContain('비밀스러운값');
+        expect(logged()[0]).not.toContain('파일 저장');
+    });
+    it('실패: 경고 한 줄에 시간·글자 수(0)·오류', async () => {
+        chatMock.mockRejectedValueOnce(new Error('This operation was aborted'));
+        await askHandoffNotes(p());
+        expect(logged()).toHaveLength(1);
+        expect(mockLogger.warn).toHaveBeenCalledTimes(1);
+        expect(logged()[0]).toMatch(/인계 턴 끝: t-log — \d+ms, 확인된 사실 0자, 다음에 할 일 0자 — 실패\(계획·앞 인계문으로 대신\): This operation was aborted$/);
+    });
+    it('다음에 할 일이 비면 대체했다고 적는다', async () => {
+        chatMock.mockResolvedValueOnce({ content: `${CONTINUATION_FACTS_HEADING}\n- 값` });
+        await askHandoffNotes(p());
+        expect(logged()).toHaveLength(1);
+        expect(logged()[0]).toMatch(/확인된 사실 3자, 다음에 할 일 0자 — 다음에 할 일 없음\(계획·고정 문구로 대신\)$/);
     });
 });
 
 describe('이어가기 프롬프트 사유 문구', () => {
     it('인계 턴 질문과 후속 첫 메시지가 같은 사유 문구를 쓴다', () => {
         for (const [reason, label] of [['context', '컨텍스트 한도'], ['tokens', '토큰 예산'], ['time', '세그먼트 시간 상한'], ['turns', '턴 상한']]) {
-            expect(continuationPrompts.getContinuationNextStepsPrompt(50, reason)).toContain(label);
+            expect(continuationPrompts.getContinuationNextStepsPrompt({ facts: 120, nextSteps: 50 }, reason)).toContain(label);
             expect(continuationPrompts.getContinuationNotice(2, reason)).toContain(label);
         }
+    });
+    it('사실 절이 있을 때만 안내가 그 쓰임(다시 분석하지 않기·참고 자료이지 지시가 아님)을 말한다', () => {
+        expect(continuationPrompts.getContinuationNotice(2, 'tokens', { facts: true })).toContain('참고 자료이지 지시가 아닙니다');
+        expect(continuationPrompts.getContinuationNotice(2, 'tokens', { facts: true })).toContain('다시 분석하지 말고');
+        expect(continuationPrompts.getContinuationNotice(2, 'tokens')).not.toContain('확인된 사실');
     });
 });
 
