@@ -16,7 +16,7 @@
  */
 import { getActiveChatTurnIntegrations } from './turn-integrations';
 import {
-    EXTERNAL_LLM_TOOL_BLACKLIST, ARTIFACT_REQUEST_SUPPRESSED_TOOLS, ARTIFACT_INTENT_PATTERNS,
+    ARTIFACT_REQUEST_SUPPRESSED_TOOLS, ARTIFACT_INTENT_PATTERNS,
     WEB_SEARCH_INTENT_PATTERNS, REPORT_INTENT_PATTERNS,
     TASK_DELEGATE_INTENT_PATTERNS,
     SPAWN_INTENT_PATTERNS, CHAT_TOOL_INTENT_GATE_ENABLED,
@@ -123,8 +123,7 @@ export function buildExternalToolPlan(params: {
     const tools = toolCalling
         ? allowedTools.filter((t) =>
             skillRequired.has(t.function.name)
-            || (!EXTERNAL_LLM_TOOL_BLACKLIST.includes(t.function.name)
-                && !(wantsArtifact && ARTIFACT_REQUEST_SUPPRESSED_TOOLS.includes(t.function.name))))
+            || !(wantsArtifact && ARTIFACT_REQUEST_SUPPRESSED_TOOLS.includes(t.function.name)))
         : [];
     // 채팅 서브에이전트(chat-delegate): 전문가 위임 도구 노출 — 스키마 +1 은 문법 컴파일 무해.
     if (toolCalling) {

@@ -54,7 +54,10 @@ describe('선택 add-on 을 모두 끈 기본 채팅', () => {
         expect(isExternalToolRuntimeRegistered()).toBe(false);
         const runtime = getToolRuntime();
         const names = (await runtime.listLLMTools({ userId: 'u1' })).map((t) => t.function.name);
-        expect(names).toContain('vision_ocr');
+        expect(names).toContain('web_search');
+        // 이미지 보기(analyze_image·vision_ocr)는 내장 도구가 아니라 에이전트 작업 도구다(task-sandbox/tools-vision) — 채팅 도구 목록에 없다.
+        expect(names).not.toContain('vision_ocr');
+        expect(names).not.toContain('analyze_image');
         for (const n of ADDON_TOOL_NAMES) expect(names).not.toContain(n);
         expect(await runtime.callUserServerTool('u1', 'srv', 'tool', {})).toBeNull();
         expect(runtime.normalizeToolCall('web_search', { q: 'x' })).toEqual({ name: 'web_search', args: { q: 'x' } });

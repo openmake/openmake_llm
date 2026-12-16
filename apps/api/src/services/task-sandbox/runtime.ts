@@ -39,6 +39,7 @@ import type { DeviceLoss } from '../local-bridge/device-errors';
 import { validateBrowserFlow } from '@openmake/config';
 import { browserUploadRefusal, markSiteWritesApproved, sitePlanNeedsApproval, withSitePlan } from './browser-site-approval';
 import { getApprovalRejectedNotice } from '../../prompts/agent-task-approval';
+import { detectLanguage } from '../../chat/language-policy';
 
 const logger = createLogger('TaskRuntime');
 
@@ -99,8 +100,10 @@ export class TaskRuntime {
         spawn?: SpawnFn,
         /** 실행 백엔드 주입(D1 원격 실행기용). 미지정 시 현행 Docker 샌드박스. */
         executor?: TaskExecutor,
-        /** 작업 목표 — 번호 절차가 있으면 초기 계획으로 심는다(아래 seedPlanFromGoal). */
+        /** 작업 목표 — 번호 절차가 있으면 초기 계획으로 심는다(아래 seedPlanFromGoal). 이미지 보기 도구의 기록 언어도 여기서 정한다. */
         goal?: string,
+        /** onToolTokens — 모델을 부르는 작업 도구(이미지 보기)가 쓴 토큰. 호출부가 작업 누적 예산에 더한다(delegate·spawn 의 onTokens 와 같은 관례). */
+        hooks: { onToolTokens?: (tokens: number) => void } = {},
     ) {
         this.taskId = taskId;
         this.userId = userId;
@@ -124,7 +127,9 @@ export class TaskRuntime {
             ...createTaskHistoryTools(taskId, goal ? { goal } : {}), ...createMemorySaveTools(taskId),
         ];
         for (const c of contributed) if (c.precheck) this.prechecks.set(c.tool.name, c.precheck);
-        this.defs = createTaskTools(this.executor, this.plan, delegate, spawn, procedural, browserMetrics, contributed, { userId: this.userId });
+        // 작업 공간 이미지 보기 — 내부 전용 실행이면 내부 비전 모델로만 보낸다(tools-vision).
+        const vision = { userId: this.userId, internalOnly: cfg.internalOnly === true, lang: detectLanguage(goal ?? '').language, onTokens: hooks.onToolTokens };
+        this.defs = createTaskTools(this.executor, this.plan, delegate, spawn, procedural, browserMetrics, contributed, { userId: this.userId }, vision);
         for (const d of this.defs) this.handlers.set(d.tool.name, d.handler);
     }
 
@@ -325,13 +330,13 @@ export class TaskRuntime {
             if (sitePlan && sitePlanNeedsApproval(sitePlan)) markSiteWritesApproved(args);
         }
 
-        // 작업 취소 → 실행 중인 샌드박스 명령 중단(도구 핸들러는 signal 을 받지 않는다).
+        // 작업 취소 → 실행 중인 샌드박스 명령 중단. 모델을 부르는 핸들러(이미지 보기)는 같은 signal 을 받아 그 호출을 끊는다.
         const onAbort = (): void => this.executor.abortRunning?.();
         opts.signal?.addEventListener('abort', onAbort, { once: true });
         try {
             await opts.onBeforeExecute?.();
             hookCtx.startedAt = Date.now(); // 승인 대기 시간을 빼고 실제 실행 시간만 post 훅이 보게
-            const raw = await handler(args, { userId: this.userId, role: 'user' });
+            const raw = await handler(args, { userId: this.userId, role: 'user' }, opts.signal ? { signal: opts.signal } : undefined);
             const r = await runPostHooks(raw as MCPToolResult, hookCtx);
             const typed = r as { content: Array<{ text?: string }>; isError?: boolean };
             // G3 셰도우 계측 — task 도구는 turn-executor 의 runTool 을 타지 않아(이 경로가 캡 지점)

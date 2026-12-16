@@ -305,11 +305,6 @@ export const TOOL_RESULT_LANGUAGE_NOTE = {
     GUARD_MIN_ANSWER_CHARS: 80,
 } as const;
 
-export const EXTERNAL_LLM_TOOL_BLACKLIST: readonly string[] = [
-    'vision_ocr',
-    'analyze_image',
-] as const;
-
 /**
  * 채팅에서 자동 활성화(설치=기본 ON)되는 사용자 MCP 풀 도구 수 상한.
  *
@@ -510,9 +505,13 @@ export const READ_ONLY_TOOL_PARALLEL = {
     ENABLED: process.env.READ_ONLY_TOOL_PARALLEL_ENABLED !== 'false',
     /** 동시 실행 상한(기본 4) — 검색 백엔드(SearXNG 등) 과점유 방지. */
     MAX_CONCURRENT: parseInt(process.env.READ_ONLY_TOOL_PARALLEL_MAX || '4', 10),
-    /** 병렬 허용 도구 이름(CSV) — 부작용 없는 조회 도구만. 목록 밖은 종전대로 순차. */
+    /**
+     * 병렬 허용 도구 이름(CSV) — 부작용 없는 조회 도구만. 목록 밖은 종전대로 순차.
+     * 작업 도구는 넣어도 소용없다 — 작업 루프의 선실행은 작업 도구를 늘 빼고(turn-executor `isTaskTool`) 승인·장부를 지닌
+     * 순차 경로로만 돈다. 그래서 작업 도구가 된 이미지 보기(analyze_image·vision_ocr — 2026-12-16)는 여기서 뺐다.
+     */
     TOOL_NAMES: (process.env.READ_ONLY_TOOL_PARALLEL_TOOLS
-        || 'web_search,extract_webpage,web_scrape,web_map,web_crawl,fact_check,analyze_image')
+        || 'web_search,extract_webpage,web_scrape,web_map,web_crawl,fact_check')
         .split(',').map((s) => s.trim()).filter(Boolean),
     /**
      * 외부 MCP 도구(`server::tool`) 판정 — 이름에 조회 키워드가 있고 쓰기 키워드가 없으면 읽기 전용.
