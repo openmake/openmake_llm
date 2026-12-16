@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.185.2](https://github.com/openmake/openmake_llm/compare/v1.185.1...v1.185.2) (2026-12-16)
+
+
+### 🐛 버그 수정
+
+* **agent-task:** 이미지 도구(analyze_image·vision_ocr)가 작업 공간 이미지를 실제로 비전 모델에 보이게 한다 ([f44930b](https://github.com/openmake/openmake_llm/commit/f44930b8712ac48280f4afa855027d0923ced258))
+
 ## [1.185.1](https://github.com/openmake/openmake_llm/compare/v1.185.0...v1.185.1) (2026-12-15)
 
 
