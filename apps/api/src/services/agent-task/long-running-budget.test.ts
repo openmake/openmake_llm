@@ -45,3 +45,17 @@ describe('longRunningCreateGate', () => {
         expect(longRunningCreateGate({ maxSegments: 13 }, 'user', 0, true).ok).toBe(false);
     });
 });
+
+import { longRunningOptions } from './long-running-budget';
+
+describe('longRunningOptions (작성창 안내)', () => {
+    it('켜져 있으면 {} 로 만들 때의 기본 예산을 싣는다 — 서버 설정이 원천', () => {
+        expect(longRunningOptions(true)).toEqual({
+            enabled: true,
+            defaults: { maxDurationMs: 8 * 3_600_000, maxTotalTokens: 5_000_000, maxSegments: 12 },
+        });
+    });
+    it('꺼져 있으면 예산 없이 enabled:false 만', () => {
+        expect(longRunningOptions(false)).toEqual({ enabled: false });
+    });
+});

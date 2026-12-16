@@ -420,6 +420,12 @@
       "levelHint": "モデルが各ステップで考えてから行動します。遅くなりトークンが増えます",
       "highHint": "最も深く考えます。長文の作業では時間が大きく増えることがあります"
     },
+    "longRunning": {
+      "label": "長時間実行:",
+      "off": "オフ",
+      "on": "オン",
+      "hint": "一度で終わらないときは、止まらずに自動で続けます。最大 {tokens, number} トークン · {hours, number}時間 · {segments, number}区間まで使えます。この作業にだけ適用されます。"
+    },
     "localExec": {
       "label": "ローカル実行:",
       "off": "サーバーサンドボックスで実行",
@@ -1404,10 +1410,10 @@
       "medium": "中",
       "high": "高"
     },
-    "chainSegment": "継続セグメント {index}/{count}",
-    "chainRoot": "長時間実行（{count} セグメント）",
-    "chainContinuedTag": "次のセグメントへ継続",
-    "chainBudget": "チェーン使用量 {usedMinutes}分 · {usedTokens} トークン · {segments}/{maxSegments} セグメント",
+    "chainSegment": "続きの作業 {index}/{count}",
+    "chainRoot": "長時間実行（{count}区間）",
+    "chainContinuedTag": "次の区間へ続く",
+    "chainBudget": "全体の使用量 {usedMinutes}分 · {usedTokens} トークン · {segments}/{maxSegments}区間",
     "page": {
       "title": "エージェントタスク",
       "breadcrumb": "パンくずリスト",

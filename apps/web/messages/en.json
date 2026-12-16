@@ -420,6 +420,12 @@
       "levelHint": "The model thinks before each step. Slower and uses more tokens",
       "highHint": "Deepest reasoning. Long-form tasks may take much longer"
     },
+    "longRunning": {
+      "label": "Long-running:",
+      "off": "Off",
+      "on": "On",
+      "hint": "If the task can't finish in one go, it keeps going automatically instead of stopping. It can use up to {tokens, number} tokens · {hours, number} hours · {segments, number} parts. Applies to this task only."
+    },
     "localExec": {
       "label": "Local run:",
       "off": "Run in server sandbox",
@@ -1404,10 +1410,10 @@
       "medium": "Medium",
       "high": "High"
     },
-    "chainSegment": "Continued segment {index}/{count}",
-    "chainRoot": "Long-running ({count} segments)",
-    "chainContinuedTag": "Continued in next segment",
-    "chainBudget": "Chain usage {usedMinutes} min · {usedTokens} tokens · {segments}/{maxSegments} segments",
+    "chainSegment": "Continued task {index}/{count}",
+    "chainRoot": "Long-running ({count} parts)",
+    "chainContinuedTag": "Continued in the next part",
+    "chainBudget": "Total usage {usedMinutes} min · {usedTokens} tokens · {segments}/{maxSegments} parts",
     "page": {
       "title": "Agent tasks",
       "breadcrumb": "Breadcrumb",

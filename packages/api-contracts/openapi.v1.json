@@ -3702,6 +3702,25 @@
                       "type": "string",
                       "description": "data:image/… URL"
                     }
+                  },
+                  "longRunning": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "description": "장기 실행 체인 — 한 작업의 상한에 닿으면 끝내지 않고 후속 작업으로 잇는다. `{}` 는 서버 기본 예산(`GET /api/agent-tasks/long-running/options` 의 defaults). 기본값을 넘는 값은 관리자만. 서버에서 꺼져 있으면 400.",
+                    "properties": {
+                      "maxDurationMs": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "maxTotalTokens": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "maxSegments": {
+                        "type": "integer",
+                        "minimum": 1
+                      }
+                    }
                   }
                 }
               }
@@ -3907,6 +3926,94 @@
           },
           "429": {
             "description": "생성 요청 한도 초과",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiFailure"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/agent-tasks/long-running/options": {
+      "get": {
+        "tags": [
+          "Agent Tasks"
+        ],
+        "summary": "장기 실행 켜짐·기본 예산",
+        "description": "작업 생성의 `longRunning` 을 이 서버가 받는지와, `longRunning: {}` 로 만들 때 받는 기본 예산. 꺼져 있으면 `{ enabled: false }` 만 돌려준다(그때 `longRunning` 을 보내면 400).",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "apiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "장기 실행 안내",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "data",
+                    "meta"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "enabled"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "enabled": {
+                          "type": "boolean"
+                        },
+                        "defaults": {
+                          "type": "object",
+                          "required": [
+                            "maxDurationMs",
+                            "maxTotalTokens",
+                            "maxSegments"
+                          ],
+                          "additionalProperties": false,
+                          "description": "`longRunning: {}` 의 예산 — 체인 전체 시간(ms, 승인 대기 제외)·누적 토큰·구간(작업) 수",
+                          "properties": {
+                            "maxDurationMs": {
+                              "type": "integer"
+                            },
+                            "maxTotalTokens": {
+                              "type": "integer"
+                            },
+                            "maxSegments": {
+                              "type": "integer"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/ApiMeta"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "인증 필요",
             "content": {
               "application/json": {
                 "schema": {

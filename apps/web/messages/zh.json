@@ -420,6 +420,12 @@
       "levelHint": "模型在每一步前先思考。更慢且消耗更多令牌",
       "highHint": "最深入的推理。长篇任务可能耗时大幅增加"
     },
+    "longRunning": {
+      "label": "长时间运行:",
+      "off": "关",
+      "on": "开",
+      "hint": "一次做不完时不会停下，会自动接着做。最多可使用 {tokens, number} 令牌 · {hours, number} 小时 · {segments, number} 段。仅适用于本次任务。"
+    },
     "localExec": {
       "label": "本地执行:",
       "off": "在服务器沙箱中运行",
@@ -1404,10 +1410,10 @@
       "medium": "中",
       "high": "高"
     },
-    "chainSegment": "后续分段 {index}/{count}",
-    "chainRoot": "长时间运行（{count} 个分段）",
-    "chainContinuedTag": "已转入下一分段",
-    "chainBudget": "链路用量 {usedMinutes} 分钟 · {usedTokens} 令牌 · {segments}/{maxSegments} 分段",
+    "chainSegment": "接续的任务 {index}/{count}",
+    "chainRoot": "长时间运行（{count} 段）",
+    "chainContinuedTag": "已接着进入下一段",
+    "chainBudget": "总用量 {usedMinutes} 分钟 · {usedTokens} 令牌 · {segments}/{maxSegments} 段",
     "page": {
       "title": "智能体任务",
       "breadcrumb": "导航路径",

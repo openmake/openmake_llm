@@ -18,6 +18,7 @@ import { getRequestId } from '../utils/request-context';
  * - POST   /api/agent-tasks/:taskId/execute - 비동기 실행 (HTTP 202, detached)
  * - POST   /api/agent-tasks/:taskId/cancel  - 실행 중 작업 취소
  * - DELETE /api/agent-tasks/:taskId         - 작업 삭제
+ * - GET    /api/agent-tasks/long-running/options - 장기 실행 켜짐·기본 예산 (agent-task-long-running.ts)
  */
 import { resolveEffectivePolicy, strictestApprovalPolicy } from '../services/org/effective-policy';
 import { Router, Request, Response } from 'express';
@@ -56,7 +57,7 @@ import { forkRouter } from './agent-task-fork.routes';
 import { browserSessionRouter } from './agent-task-browser-session.routes';
 import { liveViewRouter } from './agent-task-live.routes';
 import { cancelRouter } from './agent-task-cancel.routes';
-import { longRunningCreateFields } from './agent-task-long-running';
+import { longRunningCreateFields, longRunningRouter } from './agent-task-long-running';
 import { chainTaskList, detailPayload, withChainSegmentCounts } from './agent-task-chain';
 import { getPlanEditRegistry } from '../services/agent-task/plan-edits';
 import { TaskPlan, type PlanStepInput } from '../services/task-sandbox/planning';
@@ -520,5 +521,7 @@ router.put('/:taskId/plan', validate(updatePlanSchema), asyncHandler(async (req:
 router.use(approvalsRouter);
 // 체크포인트 이력·분기(141)는 agent-task-fork.routes.ts, 브라우저 넘겨받기는 agent-task-browser-session.routes.ts, 취소는 agent-task-cancel.routes.ts, 실시간 작업 화면은 agent-task-live.routes.ts
 router.use(forkRouter, browserSessionRouter, cancelRouter, liveViewRouter);
+// 작성창 "장시간 실행" 토글의 안내(GET /long-running/options)는 agent-task-long-running.ts
+router.use(longRunningRouter);
 
 export default router;

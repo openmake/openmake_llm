@@ -420,6 +420,12 @@
       "levelHint": "Das Modell denkt vor jedem Schritt nach. Langsamer, mehr Tokens",
       "highHint": "Tiefstes Nachdenken. Lange Aufgaben können deutlich länger dauern"
     },
+    "longRunning": {
+      "label": "Langzeitausführung:",
+      "off": "Aus",
+      "on": "An",
+      "hint": "Wird die Aufgabe nicht in einem Durchgang fertig, macht sie automatisch weiter, statt anzuhalten. Sie kann bis zu {tokens, number} Tokens · {hours, number} Stunden · {segments, number} Abschnitte verbrauchen. Gilt nur für diese Aufgabe."
+    },
     "localExec": {
       "label": "Lokale Ausführung:",
       "off": "In Server-Sandbox ausführen",
@@ -1404,10 +1410,10 @@
       "medium": "Mittel",
       "high": "Hoch"
     },
-    "chainSegment": "Fortgesetztes Segment {index}/{count}",
-    "chainRoot": "Langläufer ({count} Segmente)",
-    "chainContinuedTag": "Im nächsten Segment fortgesetzt",
-    "chainBudget": "Kettenverbrauch {usedMinutes} Min. · {usedTokens} Tokens · {segments}/{maxSegments} Segmente",
+    "chainSegment": "Fortgesetzte Aufgabe {index}/{count}",
+    "chainRoot": "Langzeitausführung ({count} Abschnitte)",
+    "chainContinuedTag": "Im nächsten Abschnitt fortgesetzt",
+    "chainBudget": "Gesamtverbrauch {usedMinutes} Min. · {usedTokens} Tokens · {segments}/{maxSegments} Abschnitte",
     "page": {
       "title": "Agentenaufgaben",
       "breadcrumb": "Navigationspfad",
