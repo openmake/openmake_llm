@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.185.4](https://github.com/openmake/openmake_llm/compare/v1.185.3...v1.185.4) (2026-12-16)
+
+
+### 🐛 버그 수정
+
+* **agent-task:** 이어 하기 인계에 "확인된 사실" 칸을 두고, 구간 안 압축과 이미지 도구 기록에서 알아낸 값이 사라지지 않게 한다 ([351c51d](https://github.com/openmake/openmake_llm/commit/351c51de8854bad71f14eb4c1a21c23a7c06bc8a))
+
 ## [1.185.3](https://github.com/openmake/openmake_llm/compare/v1.185.2...v1.185.3) (2026-12-16)
 
 
