@@ -11,7 +11,8 @@
  * 판정 순서는 **결정적 검사 → LLM 판정** 이다. 코드가 깨졌으면 목표 달성 여부를 물을 것
  * 없이 자가수정 루프로 돌려보내는 편이 싸고 정확하다(실행 grounding > self-critique).
  *   1. `[GOAL_INCOMPLETE]` 자기신고 → 실행 증거가 있으면 후단 판정과 대조, 없으면 failed(goal_incomplete)
- *   2. deliverable verify(코드 산출물 문법/컴파일) → 실패 시 자가수정 유도로 반환
+ *   2. deliverable verify(코드 산출물 문법/컴파일) → 실패 시 자가수정 유도로 반환 · workspace 테스트 게이트
+ *      · 엑셀 검증(spreadsheet-verify — 계산 엔진으로 다시 계산) → 문제가 있으면 한 번 확인 요청, 남아도 실패시키지 않고 판정에 계산 요약
  *   3. goal judge(LLM 1회) → 미달성 확정 시 failed(goal_incomplete), 판정 실패는 fail-open
  *   4. 아티팩트·코드 diff 영속 → completed
  *
@@ -37,7 +38,10 @@ import { verifyCodeArtifacts } from './deliverable-verify';
 import { verifyWorkspaceTests } from './workspace-test-verify';
 import { combineVerification, VERIFICATION_FAILED_ERROR, type VerificationStatus } from './verification-status';
 import { persistArtifactSteps, persistJudgeStep, persistVerifySkippedStep, verifyExhaustedMessage } from './task-steps';
-import type { VerifyGate, VerifyRetryCounts } from './verify-retry';
+import { SOFT_VERIFY_GATES, type VerifyGate, type VerifyRetryCounts } from './verify-retry';
+import { checkWorkspaceSpreadsheets } from './spreadsheet-verify';
+import { SPREADSHEET_VERIFY } from '../../config/agent-task-spreadsheet-verify';
+import { getSpreadsheetJudgeNote, getSpreadsheetVerifyNudge } from '../../prompts/agent-task-spreadsheet';
 import { maybePersistCodeDiff } from './code-diff';
 import { judgeClientsFor } from './role-client';
 import { withWriteFailureFootnote } from './write-failure-footnote';
@@ -96,6 +100,11 @@ export interface FinalizeInput {
     hold?: VerifyHold;
     /** 들고 있던 답변을 턴 상한에서 꺼내 쓰는 호출 — 실패했던 검증을 다시 돌리지 않고 "검증 미통과"로 표시해 완료한다. */
     verifyHeld?: boolean;
+    /**
+     * 이 답변을 보류시킨 게이트 — 실패시키지 않는 게이트(SOFT_VERIFY_GATES, 엑셀 검증)면 턴 상한에서 꺼낼 때 "검증 미통과" 로 세지 않고
+     * 검사를 다시 돌려(되돌려 보내기 없이) 평소처럼 완료 관문을 지난다.
+     */
+    heldGate?: VerifyGate;
 }
 
 /** 검증이 보류한 답변 — 턴 루프가 소유하고 완료 관문이 제자리 갱신한다(가장 최근 것만 남는다). */
@@ -180,8 +189,10 @@ export async function finalizeTask(input: FinalizeInput): Promise<FinalizeOutcom
     //    (하네스 A1) 검사는 언제나 돌린다. 게이트별 수정 요청 횟수가 남아 있으면 되돌려 보내고, 없으면 그 실패를 결과로 남긴다
     //    (exhaustedGates → 완료 직전 스텝·strict failed). 종전에는 공유 카운터가 상한이면 검사를 건너뛰어, 고친 제출이 검사받지 못했다.
     //    턴 상한에서 꺼낸 보류 답변(verifyHeld)은 실패했던 이전 제출이라 다시 돌리지 않는다 — 건너뜀으로 적고 failed.
-    const held = input.verifyHeld === true;
-    const canRetry = (gate: VerifyGate, max: number): boolean => input.verifyRetries[gate] < max;
+    //    단 실패시키지 않는 게이트(엑셀 검증)가 보류한 답변은 실패한 제출이 아니다 — 검사는 돌리되 더는 되돌려 보내지 않는다.
+    const finalPass = input.verifyHeld === true;
+    const held = finalPass && !(input.heldGate !== undefined && SOFT_VERIFY_GATES.has(input.heldGate));
+    const canRetry = (gate: VerifyGate, max: number): boolean => !finalPass && input.verifyRetries[gate] < max;
     const skippedGates: string[] = [];
     const exhaustedGates: VerifyGate[] = [];
     // 검증 4상태(하네스 P1-4) — 각 검증의 결과를 모아 완료 때 verification_status 로 남긴다(verification-status).
@@ -222,6 +233,27 @@ export async function finalizeTask(input: FinalizeInput): Promise<FinalizeOutcom
             }
         }
     }
+    // 엑셀 결과 검증(spreadsheet-verify) — 작업 공간의 .xlsx 를 계산 엔진으로 다시 계산해 본다. 새 수식 오류 칸이나 계산된 칸 값에 없는
+    // 답변 숫자가 있으면 한 번 되돌려 보내고, 남으면 실패시키지 않고 inconclusive 로 둔 채 판정에 계산 요약을 싣는다.
+    // 검사할 파일·엔진이 없으면 아무것도 하지 않는다(추가 턴·LLM 호출 0). 비상 끄기는 산출물 검증과 같은 플래그.
+    let spreadsheetNote: string | null = null;
+    if (taskRuntime && AGENT_TASK_LIMITS.VERIFY_DELIVERABLE_ENABLED && !held) {
+        const sheet = await checkWorkspaceSpreadsheets(taskRuntime, { taskId, answer: body, goal, stepNumber, signal });
+        stepNumber = sheet.stepNumber;
+        if (sheet.ran) {
+            emitStep('spreadsheet_verify', undefined, sheet.stepLine);
+            spreadsheetNote = getSpreadsheetJudgeNote(sheet.summary);
+        }
+        if (sheet.hasIssues && canRetry('spreadsheet', SPREADSHEET_VERIFY.MAX_RETRIES)) {
+            logger.info(`[AgentTask] 엑셀 검사 → 확인 요청: ${taskId} (수식 오류 ${sheet.errorCells}, 답변 숫자 불일치 ${sheet.missingNumbers.length}, 요청 ${input.verifyRetries.spreadsheet + 1})`);
+            if (input.hold) input.hold.answer = { ...input, heldGate: 'spreadsheet' };
+            return {
+                kind: 'verify_retry', stepNumber, gate: 'spreadsheet',
+                nudge: getSpreadsheetVerifyNudge({ errorCells: sheet.errorCells, missingNumbers: sheet.missingNumbers, summary: sheet.summary, engine: SPREADSHEET_VERIFY.ENGINE_COMMAND }),
+            };
+        }
+        if (sheet.ran || sheet.status !== 'not_run') checks.push(sheet.hasIssues ? 'inconclusive' : sheet.status);
+    }
 
     // 3. goal judge — 아티팩트 없는 완료와 파일 도구 작업에 판정을 적용한다.
     //    그 밖의 아티팩트가 있는 완료는 셰도우로 판정만 돌려 기록한다(fail-open):
@@ -243,6 +275,8 @@ export async function finalizeTask(input: FinalizeInput): Promise<FinalizeOutcom
             try { execCtx = withWorkspaceJudgeNote(execCtx, await taskRuntime!.listWorkspace(true)); }
             catch (e) { logger.warn(`[AgentTask] 파일 목록 조회 실패 — 목록 없이 판정: ${taskId}: ${e instanceof Error ? e.message : String(e)}`); }
         }
+        // 엑셀 계산 요약 — 수식 칸의 값은 이 계산값이 사실이다(답변의 주장보다 우선). 요약 글자 수는 SPREADSHEET_VERIFY 가 정한다.
+        if (spreadsheetNote) execCtx = `${execCtx}\n\n${spreadsheetNote}`;
         // 셰도우 경로에선 ANSWER 에서 떨어져 나간 산출물을 함께 싣는다(적용 경로는 아티팩트 0 이라 빈 값).
         // 원장 귀속 — 판정 호출의 비용도 이 작업 id 로 묶는다.
         const outcome: JudgeOutcome = await runWithCostSession(taskId, async () => {

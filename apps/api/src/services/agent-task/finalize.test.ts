@@ -78,7 +78,7 @@ function input(over: Partial<FinalizeInput> = {}): FinalizeInput {
         usedTools: new Set<string>(['bash']),
         turn: 1,
         stepNumber: 5,
-        verifyRetries: { deliverable: 0, workspace_tests: 0 },
+        verifyRetries: { deliverable: 0, workspace_tests: 0, spreadsheet: 0 },
         signal: new AbortController().signal,
         update: async (u) => { updates.push(u as Record<string, unknown>); },
         emitStep: () => { /* noop */ },
@@ -346,7 +346,7 @@ describe('finalizeTask — 완료 관문 단일화(091)', () => {
     // 하네스 A1 — 계약 변경: 수정 요청 한도에 닿아도 검사는 돌리고(종전: 건너뜀), 그 결과가 실패면 더 되돌려 보내지 않고 failed.
     it('수정 요청 한도에 닿으면 검사는 다시 돌리되 더 되돌려 보내지 않는다(무한루프 방지) — 실패면 failed', async () => {
         verifyMock.mockResolvedValue({ ok: false, status: 'failed', report: 'SyntaxError' });
-        const i = input({ rawContent: WITH_ARTIFACT, verifyRetries: { deliverable: 1, workspace_tests: 0 } });
+        const i = input({ rawContent: WITH_ARTIFACT, verifyRetries: { deliverable: 1, workspace_tests: 0, spreadsheet: 0 } });
 
         const out = await finalizeTask(i);
 
@@ -358,7 +358,7 @@ describe('finalizeTask — 완료 관문 단일화(091)', () => {
     it('수정 한도에 닿은 검증 실패는 그 사실을 스텝으로 남기고 WS 로도 알린다 (조용한 통과 금지)', async () => {
         verifyMock.mockResolvedValue({ ok: false, status: 'failed', report: 'SyntaxError' });
         const emitted: string[] = [];
-        const i = input({ rawContent: WITH_ARTIFACT, verifyRetries: { deliverable: 1, workspace_tests: 0 }, emitStep: (t) => { emitted.push(t); } });
+        const i = input({ rawContent: WITH_ARTIFACT, verifyRetries: { deliverable: 1, workspace_tests: 0, spreadsheet: 0 }, emitStep: (t) => { emitted.push(t); } });
 
         const out = await finalizeTask(i);
 
@@ -369,7 +369,7 @@ describe('finalizeTask — 완료 관문 단일화(091)', () => {
     });
 
     it('수정 한도에 닿았어도 고친 제출이 검사를 통과하면 완료한다(하네스 A1)', async () => {
-        const i = input({ rawContent: WITH_ARTIFACT, verifyRetries: { deliverable: 1, workspace_tests: 2 } });
+        const i = input({ rawContent: WITH_ARTIFACT, verifyRetries: { deliverable: 1, workspace_tests: 2, spreadsheet: 0 } });
 
         const out = await finalizeTask(i);
 
@@ -389,7 +389,7 @@ describe('finalizeTask — 완료 관문 단일화(091)', () => {
 
     it('산출물이 없으면 산출물 검증은 대상이 아니므로 건너뜀으로 적지 않는다', async () => {
         judgeMock.mockResolvedValue({ achieved: true, reason: 'ok', raw: '' });
-        const i = input({ verifyRetries: { deliverable: 1, workspace_tests: 0 } });
+        const i = input({ verifyRetries: { deliverable: 1, workspace_tests: 0, spreadsheet: 0 } });
 
         await finalizeTask(i);
 
@@ -425,7 +425,7 @@ describe('finalizeTask — workspace 테스트 게이트(2026-09-06)', () => {
     it('수정 요청 한도에 닿으면 게이트를 다시 돌리고, 여전히 실패면 되돌려 보내지 않고 failed', async () => {
         judgeMock.mockResolvedValue({ achieved: true, reason: 'ok', raw: '' });
         testsMock.mockResolvedValueOnce({ ran: true, ok: false, status: 'failed', runner: 'npm', report: 'FAIL', stepNumber: 6 });
-        const i = input({ path: 'terminate', terminateSummary: '완료', verifyRetries: { deliverable: 0, workspace_tests: 2 } });
+        const i = input({ path: 'terminate', terminateSummary: '완료', verifyRetries: { deliverable: 0, workspace_tests: 2, spreadsheet: 0 } });
 
         const out = await finalizeTask(i);
 
@@ -436,7 +436,7 @@ describe('finalizeTask — workspace 테스트 게이트(2026-09-06)', () => {
 
     it('테스트 수정 요청 횟수는 산출물 검증 횟수와 따로 센다 — 산출물 쪽이 한도여도 테스트 실패는 되돌려 보낸다', async () => {
         testsMock.mockResolvedValueOnce({ ran: true, ok: false, status: 'failed', runner: 'npm', report: 'FAIL', stepNumber: 6 });
-        const i = input({ path: 'terminate', terminateSummary: '완료', verifyRetries: { deliverable: 1, workspace_tests: 0 } });
+        const i = input({ path: 'terminate', terminateSummary: '완료', verifyRetries: { deliverable: 1, workspace_tests: 0, spreadsheet: 0 } });
 
         const out = await finalizeTask(i);
 
@@ -533,7 +533,7 @@ describe('finalizeTask — 검증 결과 4상태(하네스 P1-4)', () => {
 
     it('검증 strict — 수정 한도를 다 쓰고도 검증에 실패한(실패를 못 고친) 완료는 failed(verification_failed), 산출물은 남긴다', async () => {
         verifyMock.mockResolvedValue({ ok: false, status: 'failed', report: 'SyntaxError' });
-        const i = input({ rawContent: WITH_ARTIFACT, verifyRetries: { deliverable: 1, workspace_tests: 0 } });
+        const i = input({ rawContent: WITH_ARTIFACT, verifyRetries: { deliverable: 1, workspace_tests: 0, spreadsheet: 0 } });
         const out = await finalizeTask(i);
         expect(out.kind).toBe('goal_incomplete');
         expect(lastUpdate(i)).toMatchObject({ status: 'failed', error: 'verification_failed', verificationStatus: 'failed', checkpoint: null });

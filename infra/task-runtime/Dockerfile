@@ -104,5 +104,15 @@ RUN apt-get update \
     && apt-get clean && rm -rf /var/lib/apt/lists/* \
     && VIRTUAL_ENV=/opt/pyenv uv pip install --no-cache defusedxml
 
+# 엑셀 계산 엔진(2026-12-16) — openpyxl 로 만든 .xlsx 에는 수식의 계산값이 없어, 모델도 완료 판정도 수식 글자만 보고
+# "열면 같은 값" 이라고 믿었다(합계 수식이 첫 품목만 더해 1,522,500 인데 답변은 4,439,000). 완료 관문의 엑셀 검증
+# (services/agent-task/spreadsheet-verify)과 모델이 `soffice --headless --convert-to xlsx` 로 다시 계산해 값을 확인하는 데 쓴다.
+# 화면 없는 Calc 만 넣는다(층 약 300MB — 실측 298MB, Impress 를 더하면 +18MB). 샌드박스 조건(network none·읽기 전용 루트·
+# 메모리 1g·non-root)에서 프로필을 /tmp 에 두고 돈다(-env:UserInstallation=file:///tmp/…). 앞의 큰 층을 다시 만들지 않게 마지막에 둔다.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libreoffice-calc-nogui \
+    && apt-get clean && rm -rf /var/lib/apt/lists/* \
+    && soffice --version
+
 USER node
 WORKDIR /workspace

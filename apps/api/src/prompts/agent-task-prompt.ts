@@ -7,6 +7,7 @@
  */
 
 import { BROWSER_FLOW_MAX_DEPTH, BROWSER_REPEAT_MAX } from '@openmake/config';
+import { getSpreadsheetEngineGuidance } from './agent-task-spreadsheet';
 
 /**
  * 목표 미달성 최종 답변 마커 — 시스템 프롬프트 지시와 AgentTaskService 종료 판정이 공유하는 계약.
@@ -164,7 +165,11 @@ const TASK_APPROVAL_AND_PLAN_GUIDANCE = [
     '- 막혔거나 더 진행할 수 없으면 terminate(또는 ask_human)로 깔끔히 마무리하세요.',
 ];
 
-export function getTaskSandboxGuidance(): string {
+/**
+ * 서버 샌드박스 작업환경 안내. spreadsheetEngine 은 이 실행기에 계산 엔진(soffice)이 있을 때의 실행 파일 이름 —
+ * 있으면 엑셀 안내 바로 뒤에 "수식은 다시 계산해 값을 확인하라" 한 줄을 붙인다(엔진이 없는 옛 이미지에선 붙이지 않는다).
+ */
+export function getTaskSandboxGuidance(opts: { spreadsheetEngine?: string } = {}): string {
     return [
         '',
         '## 작업 환경 (영속 샌드박스)',
@@ -176,6 +181,7 @@ export function getTaskSandboxGuidance(): string {
         '  (`wb.save(...)`), Word(.docx)=python-docx(`from docx import Document`), PowerPoint(.pptx)=python-pptx',
         '  (`from pptx import Presentation`), PDF 생성=reportlab/fpdf2, PDF 조작(병합/분할/회전/워터마크)=pypdf,',
         '  데이터 분석/CSV·표 집계=pandas, PDF 표·텍스트 정밀 추출=pdfplumber, OLE 컨테이너 판별(구형 hwp/doc)=olefile.',
+        ...(opts.spreadsheetEngine ? [getSpreadsheetEngineGuidance(opts.spreadsheetEngine)] : []),
         '- 한국 공문서(.hwp/.hwpx/.hml): bash 로 `kordoc 파일.hwpx -o 출력.md`(→ 마크다운),',
         '  `kordoc generate 초안.md -o 결과.hwpx --preset 보고서`(→ 공문서 생성: 기안문·보고서·계획서·통지·회의록),',
         '  `kordoc fill 서식.hwpx -j 값.json -o 결과.hwpx`(서식 빈칸 채우기, `--dry-run` 으로 필드 목록),',

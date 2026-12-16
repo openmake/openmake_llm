@@ -27,7 +27,7 @@ function argsHashOrNull(args: unknown): string | null {
  * 맞추는 쪽은 그 행이다. 도구 없이 답만 한 턴('assistant')·사고('thinking')는 뺀다.
  */
 export const TASK_AUDIT_STEP_TYPES: readonly string[] = [
-    'plan', 'assistant_tool_call', 'tool_result', 'judge', 'judge_shadow', 'test_verify', 'verify_skipped', 'diff', 'artifact',
+    'plan', 'assistant_tool_call', 'tool_result', 'judge', 'judge_shadow', 'test_verify', 'spreadsheet_verify', 'verify_skipped', 'diff', 'artifact',
     'retry', 'hitl_degrade', 'final_turn', 'sandbox_unavailable', 'sandbox_wait', 'steering',
 ];
 
