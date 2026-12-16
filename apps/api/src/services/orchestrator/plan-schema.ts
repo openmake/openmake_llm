@@ -14,7 +14,7 @@ const planTaskSchema = z.object({
     id: z.string().regex(PLAN_ID_RE),
     capability: z.string().min(1).max(40),
     input: z.object({
-        instruction: z.string().max(4000).optional(),
+        instruction: z.string().max(ORCHESTRATOR.PLAN_INSTRUCTION_MAX_CHARS).optional(),
         /** 낭독·합성·생성에 그대로 쓸 확정 콘텐츠(지시문과 구분). 없으면 refs 본문 → 사용자 원문 순 */
         text: z.string().max(20000).optional(),
         attachments: z.array(z.string().max(64)).max(16).optional(),

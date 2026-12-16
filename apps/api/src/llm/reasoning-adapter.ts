@@ -101,9 +101,14 @@ export function buildExtraBody(
  * JSON 스키마(response_format)를 함께 받으면 content:null 빈 답을 낸다(Planner 8/8 실패, 직결 재현). 추론을 끌 수 없는 모델
  * (프로필에 reasoningEfforts 가 선언된 모델)은 think:false 를 지원 강도 중 가장 낮은 값으로 보낸다(같은 조건 재현에서 정상 JSON).
  * 강도 지정(think:true·레벨)은 종전과 같다 — LLM_ENABLE_REASONING_EFFORT 가 켜져 있을 때 provider 기준으로 정규화해 보낸다.
+ * 예외 (2026-12-16): 프로필이 `chatTemplateThinkingOff` 를 선언한 외부 모델만 think:false 를 enable_thinking=false 로 보낸다 —
+ * 실측으로 그 값이 생각을 끈다고 확인한 모델이다(hasa qwen4-35b-a3b: reasoning_effort 로는 끌 수 없고 생각이 content 에 섞인다).
+ * 이때는 그 값만 보낸다(강도 하향은 생각을 끄지 못해 함께 싣지 않는다). 선언 없는 외부 모델의 결과는 종전과 한 글자도 같다.
  */
 function buildExternalExtraBody(t: ThinkOption | undefined, modelId: string | undefined, providerId: string): Record<string, unknown> | undefined {
-    const declared = resolveModelProfile(modelId, providerId).reasoningEfforts;
+    const profile = resolveModelProfile(modelId, providerId);
+    if (t === false && profile.chatTemplateThinkingOff === true) return { chat_template_kwargs: { enable_thinking: false } };
+    const declared = profile.reasoningEfforts;
     let effort: ReasoningEffort | undefined;
     if (t === false) {
         effort = declared?.length
@@ -114,5 +119,15 @@ function buildExternalExtraBody(t: ThinkOption | undefined, modelId: string | un
         effort = requested ? normalizeEffort(modelId, requested, providerId) : undefined;
     }
     return effort ? { reasoning_effort: effort } : undefined;
+}
+
+/**
+ * 외부 요청 body 에 추론 필드를 싣지 않던 호출부(오케스트레이터 관찰 실행기)용 — 프로필이 생각 끄는 방법(`chatTemplateThinkingOff`)을
+ * 선언한 외부 모델만 think:false 필드를, 아니면 undefined. 선언 없는 외부 모델의 body 는 종전 그대로다 — think:false 의
+ * reasoning_effort 하향(gpt-oss 'low')도 얹지 않는다. 로컬 모델은 이 함수가 아니라 `buildExtraBody(false, model)` 을 쓴다.
+ * @param modelId provider 접두가 없는 모델 id(fullId `<provider>:<model>` 의 뒷부분 — 게이트웨이 요청용 `<provider>/<model>` 아님)
+ */
+export function buildDeclaredExternalThinkingOff(modelId: string, providerId: string): Record<string, unknown> | undefined {
+    return resolveModelProfile(modelId, providerId).chatTemplateThinkingOff === true ? buildExtraBody(false, modelId, providerId) : undefined;
 }
 

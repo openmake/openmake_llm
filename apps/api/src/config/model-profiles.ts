@@ -64,6 +64,13 @@ export interface ModelProfile {
      * 없거나 false 면 종전대로 싣지 않는다 — 추정·이름 규칙으로 채우지 않는다.
      */
     namedToolChoice?: boolean;
+    /**
+     * 이 외부 모델은 `chat_template_kwargs: { enable_thinking: false }` 로 생각을 끈다는 것을 **실측으로 확인했을 때만** true.
+     * 외부에는 chat_template_kwargs 를 보내지 않는 것이 규칙이고(hasa gpt-oss 는 이 값에 content:null), 이 선언이 있는 모델만
+     * 예외로 think:false 를 그 값으로 보낸다(llm/reasoning-adapter buildExtraBody). 로컬 키에는 쓰지 않는다 — 로컬은 늘 보낸다.
+     * 없거나 false 면 종전대로 싣지 않는다 — 추정·이름 규칙으로 채우지 않는다.
+     */
+    chatTemplateThinkingOff?: boolean;
 }
 
 /**
@@ -78,6 +85,9 @@ export interface ModelProfile {
  *  - nvidia:nvidia/nemotron-3.5-lightning (2026-09-20 프로브): low~xhigh 전부 200 — 표준 3단 폴백이면 xhigh 요청이 high 로 깎인다.
  *    같은 날 kimi-k3·gemma-4-31b 는 목록엔 있으나 60~120초 무응답이라 재지 못했다(모델별 가용성 문제, 키는 정상).
  *  - bai:glm-5.3: 항상 사고 모델 — low/high/max 만 받고 medium 을 400 으로 거절(2026-09-03). 사다리에 max 는 없다.
+ *  - hasa:qwen4-35b-a3b (2026-12-16, 같은 이미지로 원본 응답 대조): 그대로 보내면 message.content 에 "생각 + 답" 이 구분자 없이
+ *    이어 붙고 추론 필드가 없어 받은 뒤에는 갈라낼 수 없다(작업 vision_ocr 결과에 혼잣말이 섞였다). reasoning_effort 'none'·'off' 는 400,
+ *    'low' 는 200 이지만 혼잣말 그대로. chat_template_kwargs.enable_thinking=false 는 200 에 답만(completion 86 → 21토큰).
  */
 const DEFAULT_MODEL_PROFILES: Readonly<Record<string, ModelProfile>> = {
     'gemma4': {
@@ -113,6 +123,9 @@ const DEFAULT_MODEL_PROFILES: Readonly<Record<string, ModelProfile>> = {
     },
     'hasa:gpt-oss': {
         reasoningEfforts: ['low', 'medium', 'high'],
+    },
+    'hasa:qwen4-35b-a3b': {
+        chatTemplateThinkingOff: true,
     },
 };
 
@@ -157,6 +170,7 @@ function parseProfile(raw: unknown): ModelProfile {
     }
     if (typeof r.toolStrict === 'boolean') out.toolStrict = r.toolStrict;
     if (typeof r.namedToolChoice === 'boolean') out.namedToolChoice = r.namedToolChoice;
+    if (typeof r.chatTemplateThinkingOff === 'boolean') out.chatTemplateThinkingOff = r.chatTemplateThinkingOff;
     if (typeof r.maxPromptImages === 'number' && Number.isInteger(r.maxPromptImages) && r.maxPromptImages >= 0) {
         out.maxPromptImages = r.maxPromptImages;
     }

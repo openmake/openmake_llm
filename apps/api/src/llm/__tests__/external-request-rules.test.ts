@@ -1,7 +1,7 @@
 /**
  * 외부 provider 직결 요청 규칙 · 문자열 본문 · 아티팩트 표시 펼치기 (2026-09-26 — hasa Planner 전 실패 대응).
  */
-import { buildExtraBody } from '../reasoning-adapter';
+import { buildDeclaredExternalThinkingOff, buildExtraBody } from '../reasoning-adapter';
 import { coerceChatCompletion } from '../nonstream-body';
 import { expandArtifactPlaceholders } from '../artifact-parser';
 import { MalformedLLMResponseError } from '../../errors/malformed-llm-response.error';
@@ -21,6 +21,23 @@ describe('buildExtraBody — 외부 직결(providerId)', () => {
     test('외부 + 프로필 없는 모델의 think:false 는 아무것도 보내지 않는다', () => {
         expect(buildExtraBody(false, 'kanana-2-30b-a3b', 'hasa')).toBeUndefined();
         expect(buildExtraBody(undefined, 'kanana-2-30b-a3b', 'hasa')).toBeUndefined();
+    });
+
+    test('외부 + 프로필이 생각 끄는 방법을 선언한 모델(chatTemplateThinkingOff)만 think:false 를 enable_thinking=false 로 (2026-12-16 hasa qwen4)', () => {
+        expect(buildExtraBody(false, 'qwen4-35b-a3b', 'hasa')).toEqual({ chat_template_kwargs: { enable_thinking: false } });
+        // think:false 가 아니면 종전 그대로 — 템플릿 변수를 싣지 않는다
+        expect(buildExtraBody(undefined, 'qwen4-35b-a3b', 'hasa')).toBeUndefined();
+        expect(buildExtraBody(true, 'qwen4-35b-a3b', 'hasa')).toBeUndefined();
+        // 같은 이름이라도 선언한 공급사가 아니면 새지 않는다 · 선언 없는 모델(gpt-oss 포함)은 종전 결과 그대로
+        expect(buildExtraBody(false, 'qwen4-35b-a3b', 'openrouter')).toBeUndefined();
+        expect(buildExtraBody(false, 'gpt-oss-120b', 'hasa')).toEqual({ reasoning_effort: 'low' });
+    });
+
+    test('buildDeclaredExternalThinkingOff — 선언한 외부 모델만 값, 선언 없는 외부(gpt-oss 포함)는 undefined(body 를 바꾸지 않는다)', () => {
+        expect(buildDeclaredExternalThinkingOff('qwen4-35b-a3b', 'hasa')).toEqual({ chat_template_kwargs: { enable_thinking: false } });
+        expect(buildDeclaredExternalThinkingOff('gpt-oss-120b', 'hasa')).toBeUndefined();
+        expect(buildDeclaredExternalThinkingOff('kanana-2-30b-a3b', 'hasa')).toBeUndefined();
+        expect(buildDeclaredExternalThinkingOff('qwen4-35b-a3b', 'openrouter')).toBeUndefined();
     });
 
     test('외부 강도 지정은 LLM_ENABLE_REASONING_EFFORT 일 때만, provider 기준 정규화 — 템플릿 변수는 없다', () => {

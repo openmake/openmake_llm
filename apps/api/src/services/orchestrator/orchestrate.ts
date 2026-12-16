@@ -473,10 +473,11 @@ export async function runOrchestrator(input: RunOrchestratorInput): Promise<Orch
  * Planner 없이 capability 1개를 **공통 실행 경계**(preflight 승인 → executor 게이트·데드라인·취소 → 사용량 계상)로 실행한다.
  * 이미지 모드 토글처럼 사용자가 명시한 단일 작업용 — Planner 만 생략하고 실행 정책은 자동 경로와 같다(Codex 검토 5).
  * attachments — 그 작업이 쓸 첨부(이미지 이해·OCR 처럼 입력이 필요한 capability). internalOnly — 반출 내부 전용(ExecContext.internalOnly).
+ * systemPrompt — 이 호출만의 system prompt(ExecContext.systemPrompt). 계획(validatePlan)을 거치지 않고 실행 문맥으로만 간다.
  */
 export async function runSingleCapabilityTask(input: {
     capability: Capability; instruction: string; userId?: string; lang: string; sessionId?: string; signal?: AbortSignal;
-    attachments?: readonly OrchestratorAttachment[]; internalOnly?: boolean;
+    attachments?: readonly OrchestratorAttachment[]; internalOnly?: boolean; systemPrompt?: string;
 }): Promise<TaskResult> {
     // 승인 판정을 먼저 — Registry 에 없으면(소유 add-on OFF) 계획 검증 이전에 같은 사유([disabled])로 거절한다(T23)
     const admission = await admitCapability(input.capability);
@@ -491,6 +492,7 @@ export async function runSingleCapabilityTask(input: {
     const ctx: ExecContext = {
         userId: input.userId, lang: input.lang, userMessage: input.instruction, attachments, results: new Map(), signal: input.signal, sessionId: input.sessionId,
         ...(input.internalOnly ? { internalOnly: true } : {}),
+        ...(input.systemPrompt ? { systemPrompt: input.systemPrompt } : {}),
     };
     const pre = await preflightPlan(v.plan, ctx);
     const rejected = pre.rejected.get('t1');

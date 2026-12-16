@@ -49,6 +49,8 @@ export interface TaskResult {
     usage?: TaskUsage;
     /** web.search 의 구조화 출처(번호 없음) — 종합 블록을 만들 때 턴 출처 번호를 매긴다(buildResultBlock) */
     sources?: TaskSource[];
+    /** 모델 출력이 길이 상한(max_tokens)에서 잘렸다(finish_reason=length) — text 는 끝부분이 빠졌을 수 있다. 알리는 문구는 호출부가 붙인다 */
+    truncated?: boolean;
 }
 
 export interface TaskSource {
@@ -91,6 +93,12 @@ export interface ExecContext {
     handles?: Map<string, import('../../capability-contract/admission').ApprovedInvocationHandle>;
     /** 진행 이벤트(WS) — 없으면 무시 */
     onProgress?: (event: OrchestratorProgressEvent) => void;
+    /**
+     * 이 호출만의 system prompt — 지원하는 실행기(vision)가 기본 프롬프트 대신 쓴다. 서버 코드가 runSingleCapabilityTask 로만 채운다:
+     * 계획 JSON(Planner → validatePlan — 작업 input 의 모르는 키는 task.extra 로 갈 뿐 여기 오지 않는다)·클라이언트 입력으로는 들어오지 않는다.
+     * 실행 문맥은 계획의 모든 작업이 함께 쓰므로 작업이 하나인 단일 실행에서만 채운다.
+     */
+    systemPrompt?: string;
 }
 
 export type OrchestratorProgressEvent =
