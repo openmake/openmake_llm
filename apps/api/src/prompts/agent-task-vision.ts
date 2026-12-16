@@ -51,9 +51,19 @@ export function getVisionTruncatedNote(lang: string): string {
         : '[Note] The vision model output was cut off at the length limit (the record above may be missing its end) — crop the image into smaller parts and call again.';
 }
 
+/** 성공 기록 머리 줄의 끝 — visionRecordBodyOf 가 이 끝으로 머리 줄을 알아본다. */
+const VISION_RECORD_HEAD_END = ' — 비전 모델 관찰 기록]';
+
 /** 성공 — 어느 파일의 기록인지 앞에 붙인다(한 턴에 여러 장을 볼 때 구분). */
 export function getVisionResultText(path: string, text: string): string {
-    return `[${path} — 비전 모델 관찰 기록]\n${text}`;
+    return `[${path}${VISION_RECORD_HEAD_END}\n${text}`;
+}
+
+/** PURE: 성공 기록에서 머리 줄(위 getVisionResultText 의 첫 줄)을 뗀 본문 — 도구 한 줄 요약(tool-digest)이 읽는다. 머리가 없으면 그대로. (위 문구와 짝 — 함께 고칠 것) */
+export function visionRecordBodyOf(content: string): string {
+    const nl = content.indexOf('\n');
+    const first = nl < 0 ? content : content.slice(0, nl);
+    return first.startsWith('[') && first.endsWith(VISION_RECORD_HEAD_END) ? (nl < 0 ? '' : content.slice(nl + 1)) : content;
 }
 
 /** 실패 문구 — 전부 isError 로 돌려주고, 모델이 다음에 할 일을 한 문장으로 알린다. */

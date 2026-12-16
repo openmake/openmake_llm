@@ -174,9 +174,10 @@ describe('buildJudgeToolEvidence', () => {
             { role: 'assistant', content: '', tool_calls: [{ id: 'write', type: 'function', function: { name: 'str_replace_editor', arguments: { command: 'create', path: 'chain-one.txt', file_text: 'FIRST' } } }] },
             { role: 'tool', tool_call_id: 'write', tool_name: 'str_replace_editor', content: '생성 완료: chain-one.txt' },
         ];
-        const evidence = buildJudgeToolEvidence([{ role: 'user', content: buildContinuationSummary(conv, 'goal', 'unverified-next-step-claim') }]);
+        const evidence = buildJudgeToolEvidence([{ role: 'user', content: buildContinuationSummary(conv, 'goal', { facts: '- unverified-fact-claim', nextSteps: 'unverified-next-step-claim' }) }]);
         expect(evidence).toContain('create chain-one.txt');
         expect(evidence).not.toContain('unverified-next-step-claim');
+        expect(evidence).not.toContain('unverified-fact-claim'); // 모델이 쓴 "확인된 사실" 도 수행 증거가 아니다
     });
     it('tool 메시지만 골라 최근 N개를 도구명과 함께 한 줄씩 렌더한다', () => {
         const evidence = buildJudgeToolEvidence([

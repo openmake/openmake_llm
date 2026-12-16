@@ -2,7 +2,7 @@ jest.mock('../../config/agent-task-long-running', () => ({
     AGENT_TASK_LONG_RUNNING: {
         ENABLED: true, DEFAULT_MS: 8 * 3_600_000, MAX_MS: 24 * 3_600_000,
         DEFAULT_TOKENS: 5_000_000, MAX_TOKENS: 20_000_000, DEFAULT_SEGMENTS: 12, MAX_SEGMENTS: 48,
-        CONTINUE_AT_RATIO: 0.9, HANDOFF_TURN_MAX_CHARS: 2000, HANDOFF_TURN_TIMEOUT_MS: 60_000,
+        CONTINUE_AT_RATIO: 0.9, HANDOFF_TURN_MAX_CHARS: 2000, HANDOFF_TURN_TIMEOUT_MS: 240_000,
     },
 }));
 import { resolveLongRunningBudget } from './long-running-budget';

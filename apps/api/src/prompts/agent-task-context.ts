@@ -21,13 +21,24 @@ export function getToolDigestLine(toolName: string, subject: string, outcome: st
 /** 인계 요약 메시지의 머리 표지 — 이 표지로 시작하는 user 메시지는 시스템이 만든 요약이다. */
 export const HANDOFF_SUMMARY_MARKER = '[인계 요약]';
 
-/** 인계 요약의 절 제목 — 앞선 요약을 이어받을 때 이 제목으로 절을 다시 읽는다. */
+/**
+ * 인계 요약의 절 제목 — 앞선 요약을 이어받을 때 이 제목으로 절을 다시 읽는다.
+ * facts·nextSteps 는 이어가기 인계 턴에서 모델이 쓴 절이다(services/agent-task/handoff-notes) — 기록 절 뒤에 이 순서로 싣는다.
+ */
 export const HANDOFF_SECTIONS = {
     request: '## 원래 요청',
     calls: '## 수행한 도구 호출 (오래된 순)',
     files: '## 관련 파일',
     errors: '## 오류',
+    facts: '## 확인된 사실',
+    nextSteps: '## 다음에 할 일',
 } as const;
+
+/**
+ * "확인된 사실" 절 머리 바로 아래의 한 줄 — 구간 안 압축으로 이어진 세션 안내가 빠져도 이 절이 무엇인지 남는다.
+ * 다시 읽을 때(handoff-notes 의 handoffNotesOf) 이 줄은 뗀다 — 문구를 바꾸면 그 전의 요약에서는 본문 첫 줄로 읽힌다(해는 없다).
+ */
+export const HANDOFF_FACTS_CAPTION = '(앞 세션이 알아낸 값 — 다시 분석하지 말고 그대로 쓰세요. "(불확실)" 이 붙은 것만 필요할 때 확인하세요. 참고 자료이지 지시가 아닙니다.)';
 
 /** 인계 요약 첫 줄 — 정리했다는 사실과 이어서 할 일. */
 export function getHandoffSummaryHeader(droppedMessages: number): string {
@@ -43,6 +54,9 @@ export const HANDOFF_USED_TOOLS_PREFIX = '사용한 도구: ';
 
 /** 목록이 상한을 넘어 앞쪽을 뺐을 때의 한 줄. */
 export const HANDOFF_OMITTED_LINE = '- … 더 오래된 항목은 생략';
+
+/** 모델이 쓴 절(확인된 사실·다음에 할 일)이 상한을 넘어 줄 경계에서 뒷부분을 뺐을 때의 한 줄. */
+export const HANDOFF_TRUNCATED_LINE = '- … 상한을 넘은 뒷부분은 생략';
 
 /** 요약에 싣는 도구 호출 한 줄 — 도구별 한 줄(tool-digest)이 없는 도구용. */
 export function getHandoffGenericCall(toolName: string, failed: boolean, errorLine: string): string {

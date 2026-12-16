@@ -1,7 +1,7 @@
 /**
  * 이어가기(188) — 장기 실행 작업이 턴·토큰·컨텍스트 상한에 닿으면 끝내는 대신 후속 작업으로 잇는다.
  *
- * 순서: 인계 턴(도구 없이 "다음에 할 일") → 작업 공간 스냅숏(fork-workspace 의 턴 ref) → **한 트랜잭션**으로 선점(continued_by
+ * 순서: 인계 턴(도구 없이 "확인된 사실"·"다음에 할 일") → 작업 공간 스냅숏(fork-workspace 의 턴 ref) → **한 트랜잭션**으로 선점(continued_by
  * 조건부 UPDATE)과 완전히 시드된 후속 INSERT(체크포인트·fork·plan·실효 정책·실행 소유권, #1473) → 커밋 뒤 디스패치.
  * 커밋 전에 죽으면 아무것도 남지 않고, 커밋 뒤 디스패치 전에 죽으면 소유권 점검(R2)이 완성된 후속을 회수한다.
  * 어느 단계가 실패해도 현재 작업은 호출부가 종전대로 마무리 턴으로 끝낸다(이어가기 실패는 결과에 사유만 남긴다).
@@ -27,8 +27,9 @@ import { snapshotWorkspaceTurn } from './fork-workspace';
 import { dispatchAgentTask } from './task-queue';
 import type { TaskRuntime } from '../task-sandbox/runtime';
 import type { ContinuationInfo, ContinuationReason, LongRunningBudget, AgentTaskUserRole, AgentTaskInputFile, AgentTaskRunInput, AgentTaskThinkingLevel } from './types';
-import { CONTINUATION_NEXT_STEPS_HEADING, CONTINUATION_NO_NEXT_STEPS, getContinuationNextStepsPrompt, getContinuationNotice } from '../../prompts/agent-task-continuation';
+import { CONTINUATION_NO_NEXT_STEPS, getContinuationNextStepsPrompt, getContinuationNotice } from '../../prompts/agent-task-continuation';
 import { carryToolAnswers } from './tool-answers';
+import { handoffNoteLimits, handoffNotesOf, splitHandoffAnswer, tidyNote, type HandoffNotes } from './handoff-notes';
 
 const logger = createLogger('AgentTaskContinuation');
 
@@ -56,12 +57,15 @@ export function chainBudgetState(task: AgentTask, root: AgentTask | null, active
     return { canContinue, usedMs, usedTokens, segmentIndex, limits };
 }
 
-/** PURE: 후속 작업의 첫 사용자 메시지 — 인계 요약(system·첫 user 를 뺀 전 구간) + 다음에 할 일. */
-export function buildContinuationSummary(conversation: ChatMessage[], goal: string, nextSteps: string): string {
+/**
+ * PURE: 후속 작업의 첫 사용자 메시지 — 인계 요약(system·첫 user 를 뺀 전 구간) + 확인된 사실 + 다음에 할 일.
+ * 확인된 사실이 비면(인계 턴 실패·절 없음) 앞 인계문의 것을 그대로 이어받는다(buildHandoffSummary).
+ */
+export function buildContinuationSummary(conversation: ChatMessage[], goal: string, notes: Partial<HandoffNotes>): string {
     const head = conversation[0]?.role === 'system' ? 1 : 0;
     const first = conversation[head]?.role === 'user' ? head + 1 : head;
     const dropped = conversation.slice(first);
-    return `${buildHandoffSummary(dropped, goal)}\n\n${CONTINUATION_NEXT_STEPS_HEADING}\n${nextSteps}`;
+    return buildHandoffSummary(dropped, goal, notes);
 }
 
 /** 계획(plan)에서 끝나지 않은 항목 제목들 — 인계 턴 실패 시 대체. */
@@ -71,24 +75,35 @@ function pendingPlanItems(plan: unknown): string[] {
     return items.filter((i) => i && i.status !== 'done' && typeof i.title === 'string').map((i) => String(i.title));
 }
 
-/** 인계 턴 — 도구 없이 "다음에 할 일" 만 받는다. 실패·빈 답이면 계획의 미완 항목, 그것도 없으면 고정 문구. */
-export async function askNextSteps(p: { roleState: AgentRoleState; conversation: ChatMessage[]; signal: AbortSignal; taskId: string; userId: string; plan: unknown; reason: ContinuationReason }): Promise<string> {
-    const max = C.HANDOFF_TURN_MAX_CHARS;
+/**
+ * 인계 턴 — 도구 없이 "확인된 사실"·"다음에 할 일" 두 절을 한 번에 받는다(LLM 왕복 1번, 나누기는 handoff-notes.splitHandoffAnswer).
+ * 다음에 할 일이 없으면(실패·빈 답·절 없음) 계획의 미완 항목, 그것도 없으면 고정 문구. 확인된 사실이 없으면 빈 문자열
+ * — 요약을 만들 때 앞 인계문의 것을 이어받는다.
+ * 끝나면 걸린 시간과 두 절의 글자 수(모델 답을 가른 값)를 로그 한 줄로 남긴다 — 내용은 남기지 않는다.
+ */
+export async function askHandoffNotes(p: { roleState: AgentRoleState; conversation: ChatMessage[]; signal: AbortSignal; taskId: string; userId: string; plan: unknown; reason: ContinuationReason }): Promise<HandoffNotes> {
+    const limits = handoffNoteLimits();
+    let notes: HandoffNotes = { facts: '', nextSteps: '' };
+    let failure: string | null = null;
+    const startedAt = Date.now();
     try {
         const result = await chatTurnWithRoleFallback(p.roleState, {
-            conversation: [...p.conversation, { role: 'user', content: getContinuationNextStepsPrompt(max, p.reason) }],
+            conversation: [...p.conversation, { role: 'user', content: getContinuationNextStepsPrompt(limits, p.reason) }],
             tools: [], signal: AbortSignal.any([p.signal, AbortSignal.timeout(C.HANDOFF_TURN_TIMEOUT_MS)]),
             taskId: p.taskId, userId: p.userId,
-            toolRequirement: 'none', // 인계 턴은 도구 없이 "다음에 할 일" 만 — 외부 도구 판정 대상이 아니다(하네스 P1)
+            toolRequirement: 'none', // 인계 턴은 도구 없이 두 절만 — 외부 도구 판정 대상이 아니다(하네스 P1)
         });
-        const text = (result.content ?? '').trim();
-        if (text) return text.slice(0, max);
+        notes = splitHandoffAnswer(result.content ?? '', limits);
     } catch (e) {
-        logger.warn(`[Continuation] 인계 턴 실패(계획으로 대신): ${p.taskId} — ${e instanceof Error ? e.message : String(e)}`);
+        failure = e instanceof Error ? e.message : String(e);
     }
+    const line = `[Continuation] 인계 턴 끝: ${p.taskId} — ${Date.now() - startedAt}ms, 확인된 사실 ${notes.facts.length}자, 다음에 할 일 ${notes.nextSteps.length}자`;
+    if (failure !== null) logger.warn(`${line} — 실패(계획·앞 인계문으로 대신): ${failure}`);
+    else logger.info(notes.nextSteps ? line : `${line} — 다음에 할 일 없음(계획·고정 문구로 대신)`);
+    if (notes.nextSteps) return notes;
     const pending = pendingPlanItems(p.plan);
-    if (pending.length > 0) return pending.map((t, i) => `${i + 1}. ${t}`).join('\n').slice(0, max);
-    return CONTINUATION_NO_NEXT_STEPS;
+    const nextSteps = pending.length > 0 ? tidyNote(pending.map((t, i) => `${i + 1}. ${t}`).join('\n'), limits.nextSteps) : CONTINUATION_NO_NEXT_STEPS;
+    return { facts: notes.facts, nextSteps };
 }
 
 export interface ContinueInput {
@@ -225,7 +240,7 @@ async function runContinuation(p: ContinueInput, track: ContinueTrack, abandon: 
     if (p.root.long_running?.cancelled || p.task.status === 'cancelled') return { skipped: '체인이 취소되었습니다' };
     if (!state.canContinue) return { skipped: '체인 예산 소진' };
 
-    const nextSteps = await askNextSteps({ roleState: p.roleState, conversation: p.conversation, signal: p.signal, taskId: p.task.id, userId: String(p.task.user_id), plan: p.task.plan, reason: p.reason });
+    const notes = await askHandoffNotes({ roleState: p.roleState, conversation: p.conversation, signal: p.signal, taskId: p.task.id, userId: String(p.task.user_id), plan: p.task.plan, reason: p.reason });
     // 장기 실행은 전역 플래그(FORK_WORKSPACE_RESTORE_ENABLED)와 무관하게 스냅숏을 강제한다 — 후속 세그먼트가 파일을 이어받는 유일한 길.
     if (p.taskRuntime) await snapshotWorkspaceTurn(p.taskRuntime, p.turn, { force: true }).catch((e) => logger.warn(`[Continuation] 작업 공간 스냅숏 실패(후속이 복원 실패로 멈출 수 있음): ${errMsg(e)}`));
 
@@ -241,13 +256,14 @@ async function runContinuation(p: ContinueInput, track: ContinueTrack, abandon: 
     const thinkingLevel = (p.thinkingLevel ?? p.task.thinking_level ?? undefined) as AgentTaskThinkingLevel | undefined;
 
     const segmentIndex = state.segmentIndex + 1;
-    const summary = buildContinuationSummary(p.conversation, p.task.goal, nextSteps);
+    const summary = buildContinuationSummary(p.conversation, p.task.goal, notes);
     const continuation: ContinuationInfo = { fromTaskId: p.task.id, segmentIndex, reason: p.reason, summary, chainUsedMs: state.usedMs, chainUsedTokens: state.usedTokens };
     // 로컬 실행은 앞 세그먼트의 worktree 를 잇는다 — 기기는 같은 키의 worktree 가 있으면 재사용한다
     if (p.task.executor === 'local') continuation.worktreeKey = p.task.continuation?.worktreeKey ?? p.task.id;
     // fork 와 같은 시드: [원 system 그대로, 목표, 인계 요약+안내] — 체크포인트와 resume 둘 다 이 배열을 쓴다
     const systemMsg = p.conversation[0]?.role === 'system' ? p.conversation[0] : { role: 'system' as const, content: '' };
-    const seeded: ChatMessage[] = [systemMsg, { role: 'user', content: p.task.goal }, { role: 'user', content: `${summary}\n\n${getContinuationNotice(segmentIndex, p.reason)}`, ...carryToolAnswers(p.conversation) }];
+    const notice = getContinuationNotice(segmentIndex, p.reason, { facts: handoffNotesOf(summary).facts.length > 0 });
+    const seeded: ChatMessage[] = [systemMsg, { role: 'user', content: p.task.goal }, { role: 'user', content: `${summary}\n\n${notice}`, ...carryToolAnswers(p.conversation) }];
     // 선점과 완전한 후속을 한 트랜잭션으로(#1473) — forked_from·턴은 후속의 작업 공간 복원(initWorkspaceBaseline)이, 승인 정책·추론 수준은
     // 재개 실행이 행에서 읽는다. 소유권은 이 프로세스의 기존 owner·TTL — 디스패치된 실행이 같은 owner 로 이어 잡고, 디스패치 전에 죽으면
     // 만료 뒤 소유권 점검(R2)이 회수한다. 소유권을 끄면 비워 둔다(R2 가 없으니 레거시 R3 가 회수한다).

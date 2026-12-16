@@ -200,7 +200,8 @@ const GOAL = '오늘의 날씨를 여러 번 검색해서 한 문장으로 알�
 const FINAL = '검색 결과에 따르면 오늘은 맑습니다. 요청하신 내용을 한 문장으로 정리했습니다.';
 const NEXT_STEPS = '1. 남은 지역의 날씨를 검색한다\n2. 결과를 한 문장으로 정리한다';
 /** 인계 턴 질문 — 사유별 문구라 이 테스트가 쓰는 사유(turns·tokens)의 둘 다 인계로 본다 */
-const HANDOFF_PROMPTS = new Set(['turns', 'tokens'].map((r) => getContinuationNextStepsPrompt(AGENT_TASK_LONG_RUNNING.HANDOFF_TURN_MAX_CHARS, r)));
+const HANDOFF_PROMPTS = new Set(['turns', 'tokens'].map((r) => getContinuationNextStepsPrompt(
+    { facts: AGENT_TASK_LONG_RUNNING.HANDOFF_FACTS_MAX_CHARS, nextSteps: AGENT_TASK_LONG_RUNNING.HANDOFF_TURN_MAX_CHARS }, r)));
 const ROOT = 'root';
 type Msg = { role: string; content?: unknown; tool_calls?: Array<Record<string, unknown>>; tool_call_id?: string };
 type Body = Record<string, unknown> & { messages?: Msg[]; tools?: unknown[] };

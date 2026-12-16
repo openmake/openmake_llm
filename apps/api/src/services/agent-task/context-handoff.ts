@@ -4,6 +4,8 @@
  * 종전에는 LLMClient 의 안전망(model-pool)이 요청 사본에서 오래된 메시지를 말없이 잘라냈다. 버렸다는
  * 표시도 요약도 없어, 모델은 이미 한 일을 모른 채 같은 일을 되풀이할 수 있었다.
  * 요약은 LLM 없이 기록에서 그대로 뽑는다: 사용한 도구 이름(전체), 원래 요청, 수행한 도구 호출(도구별 한 줄), 관련 파일 경로, 오류.
+ * 이어가기 인계 턴에서 모델이 쓴 "확인된 사실"·"다음에 할 일"(handoff-notes)은 기록 뒤에 싣고, 앞선 요약에서 이어받는다
+ * — 후속 세그먼트 안에서 압축이 일어나도 사라지지 않는다. 이 두 절은 기록 몫(SUMMARY_MAX_CHARS)과 따로 센다.
  * 원문은 agent_task_steps 에 그대로 남는다(대화만 줄인다).
  *
  * @module services/agent-task/context-handoff
@@ -17,6 +19,7 @@ import { foldedDigestOf, foldedHeadOf } from './context-fold';
 import { digestToolCall, findToolCallArgs, toolErrorLine } from './tool-digest';
 import type { ChatMessage } from '../../llm/types';
 import { carryToolAnswers } from './tool-answers';
+import { handoffNoteLimits, handoffNotesOf, handoffNotesText, tidyNote, type HandoffNotes } from './handoff-notes';
 
 export function isHandoffSummary(content: string): boolean {
     return content.startsWith(HANDOFF_SUMMARY_MARKER);
@@ -73,11 +76,33 @@ function callLine(dropped: ChatMessage[], index: number): string {
         ?? getHandoffGenericCall(name, err !== null, err ?? '');
 }
 
+/** PURE: 구간 안 앞선 요약들 중 마지막 것의 인계 노트 — 요약이 겹쳐도 하나만 이어받아 늘어나지 않는다. 없으면 빈 노트. */
+function carriedNotes(messages: ChatMessage[]): HandoffNotes {
+    const notes: HandoffNotes = { facts: '', nextSteps: '' };
+    for (const m of messages) {
+        if (m.role !== 'user' || !isHandoffSummary(m.content)) continue;
+        const n = handoffNotesOf(m.content);
+        if (n.facts) notes.facts = n.facts;
+        if (n.nextSteps) notes.nextSteps = n.nextSteps;
+    }
+    return notes;
+}
+
+/** PURE: 요약에 실을 인계 노트 — 새로 받은 절이 있으면 그것, 없으면 앞선 요약의 것. 절마다 정리·상한 적용. */
+function resolveNotes(carried: HandoffNotes, given: Partial<HandoffNotes>): HandoffNotes {
+    const limits = handoffNoteLimits();
+    return {
+        facts: tidyNote(given.facts?.trim() || carried.facts, limits.facts),
+        nextSteps: tidyNote(given.nextSteps?.trim() || carried.nextSteps, limits.nextSteps),
+    };
+}
+
 /**
- * PURE: 버려지는 구간(dropped)에서 요약 본문을 만든다. 구간 안에 앞선 요약이 있으면 그 목록을 이어받는다.
- * request 는 대화의 첫 user 메시지(작업 목표).
+ * PURE: 버려지는 구간(dropped)에서 요약 본문을 만든다. 구간 안에 앞선 요약이 있으면 그 목록과 인계 노트(확인된 사실·다음에 할 일)를
+ * 이어받는다. request 는 대화의 첫 user 메시지(작업 목표). notes 는 이어가기 인계 턴이 새로 받은 절 — 빈 절은 앞선 요약의 것을 쓴다.
+ * 기록 부분만 SUMMARY_MAX_CHARS 로 자르고, 인계 노트는 그 뒤에 절마다의 상한(handoffNoteLimits)으로 싣는다.
  */
-export function buildHandoffSummary(dropped: ChatMessage[], request: string): string {
+export function buildHandoffSummary(dropped: ChatMessage[], request: string, notes: Partial<HandoffNotes> = {}): string {
     const calls: string[] = [];
     const files: string[] = [];
     const errors: string[] = [];
@@ -109,7 +134,7 @@ export function buildHandoffSummary(dropped: ChatMessage[], request: string): st
     });
     const uniqueFiles = files.filter((f, i) => files.lastIndexOf(f) === i);
     const req = request.replace(/\s+/g, ' ').trim().slice(0, CONTEXT_HANDOFF.REQUEST_MAX_CHARS);
-    return [
+    const record = [
         getHandoffSummaryHeader(messages),
         ...(tools.size > 0 ? [`${HANDOFF_USED_TOOLS_PREFIX}${[...tools].join(', ')}`] : []),
         ...(req ? [HANDOFF_SECTIONS.request, req] : []),
@@ -117,6 +142,7 @@ export function buildHandoffSummary(dropped: ChatMessage[], request: string): st
         ...section(HANDOFF_SECTIONS.files, uniqueFiles, CONTEXT_HANDOFF.MAX_FILES),
         ...section(HANDOFF_SECTIONS.errors, errors, CONTEXT_HANDOFF.MAX_ERRORS),
     ].join('\n').slice(0, CONTEXT_HANDOFF.SUMMARY_MAX_CHARS);
+    return record + handoffNotesText(resolveNotes(carriedNotes(dropped), notes));
 }
 
 /**
@@ -137,8 +163,9 @@ export function compactWithHandoff(
     if (conversation.length - first < 2) return { dropped: 0 };
     if (estimate(conversation) <= targetTokens) return { dropped: 0 };
 
-    // 요약 몫은 상한 글자 수만큼 떼어 둔다(한글은 글자당 1토큰 — 가장 큰 경우).
-    const budget = targetTokens - estimate(conversation.slice(0, first)) - CONTEXT_HANDOFF.SUMMARY_MAX_CHARS;
+    // 요약 몫은 상한 글자 수만큼 떼어 둔다(한글은 글자당 1토큰 — 가장 큰 경우). 앞선 요약의 인계 노트를 이어받으면 그만큼 더.
+    const notesChars = handoffNotesText(resolveNotes(carriedNotes(conversation.slice(first)), {})).length;
+    const budget = targetTokens - estimate(conversation.slice(0, first)) - CONTEXT_HANDOFF.SUMMARY_MAX_CHARS - notesChars;
     let keepFrom = conversation.length;
     let used = 0;
     for (let i = conversation.length - 1; i >= first; i--) {

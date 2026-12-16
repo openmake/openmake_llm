@@ -26,6 +26,15 @@ export const TOOL_DIGEST = {
     FILE_TOOLS: ['str_replace_editor', 'file_ops'] as readonly string[],
     /** 검색 계열로 볼 질의 인자 이름(앞에서부터 먼저 있는 것). 도구 판별은 AGENT_TASK_LIMITS.SEARCH_TOOL_KEYWORDS 와 grep_code. */
     QUERY_ARG_KEYS: ['pattern', 'query', 'q', 'url', 'urls', 'topic'] as readonly string[],
+    /**
+     * 이미지 보기 계열(task-sandbox/tools-vision) — 파일 경로와 관찰 기록 앞부분을 싣는다. 종전에는 "호출 → 성공" 만 남아
+     * 인계 뒤 같은 이미지를 다시 봤다(2026-12-16 운영 체인, 5구간 119번).
+     */
+    IMAGE_TOOLS: ['analyze_image', 'vision_ocr'] as readonly string[],
+    /** 이미지 보기 계열의 파일 경로 인자 이름(앞에서부터 먼저 있는 것). */
+    IMAGE_PATH_ARG_KEYS: ['image_path'] as readonly string[],
+    /** 이미지 보기 한 줄에 싣는 관찰 기록 앞부분의 최대 글자 수(한 줄로 편다). AGENT_TASK_TOOL_DIGEST_IMAGE_RESULT_MAX_CHARS */
+    IMAGE_RESULT_MAX_CHARS: intEnv('AGENT_TASK_TOOL_DIGEST_IMAGE_RESULT_MAX_CHARS', 120),
 } as const;
 
 /** 접기를 묶음으로 — services/agent-task/context-fold. */
