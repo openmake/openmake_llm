@@ -35,12 +35,12 @@ describe('TaskRuntime 도구/게이트 (샌드박스 미생성 — 게이트 로
     const cfgAll = { ...getTaskSandboxConfig(), approvalPolicy: 'all' as const };
     const cfgNone = { ...getTaskSandboxConfig(), approvalPolicy: 'none' as const };
 
-    it('getLLMTools 13종 + isTaskTool', () => {
+    it('getLLMTools 15종 + isTaskTool', () => {
         const rt = new TaskRuntime('t1', 'u1', cfgNone);
         // 절차 스킬 도구(skill_save/skill_run)는 스킬 add-on 이 등록됐을 때만 실리므로 제외하고 base 11 검증.
         // memory_save 는 늘 등록되지만 모델에 보여 줄지는 턴 관문이 정한다(turn-gate 의 withMemorySaveExposure) — 여기서도 제외.
         const names = rt.getLLMTools().map((t) => t.function.name).filter((n) => n !== 'skill_save' && n !== 'skill_run' && n !== 'memory_save');
-        expect(names).toEqual(['bash', 'python_execute', 'str_replace_editor', 'file_ops', 'grep_code', 'repo_map', 'browser', 'plan_create', 'plan_update', 'plan_view', 'delegate', 'terminate', 'ask_human']);
+        expect(names).toEqual(['bash', 'python_execute', 'str_replace_editor', 'file_ops', 'grep_code', 'repo_map', 'analyze_image', 'vision_ocr', 'browser', 'plan_create', 'plan_update', 'plan_view', 'delegate', 'terminate', 'ask_human']);
         expect(rt.isTaskTool('bash')).toBe(true);
         expect(rt.isTaskTool('web_search')).toBe(false);
     });

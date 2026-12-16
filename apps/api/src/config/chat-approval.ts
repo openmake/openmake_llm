@@ -30,6 +30,8 @@ function nonNegativeIntOr(raw: string | undefined, fallback: number): number {
  * 스펙 S3 의 "외부 출력 뒤 쓰기 도구는 승인" 보다 넓게 묻지 않게 한다(검색 2회부터 매번 카드가 뜨는 승인 피로 방지).
  * ⚠️ 모델이 임의의 URL·경로를 넘기는 도구(extract_webpage·web_scrape, image_path 를 받는 vision_ocr·analyze_image 등)는 넣지 않는다 —
  * 오염된 문맥에서는 그 인자가 유출 통로가 된다. 집합에 있어도 도구 자체의 등급이 정책상 승인 대상이면 그대로 묻는다(등급표 불변).
+ * (vision_ocr·analyze_image 는 2026-12-16 부터 에이전트 작업 전용 도구라 채팅에는 없다. 등급표에선 read 라 오염 판정을 받지 않으니,
+ *  채팅에 들이게 되면 이 이유로 등급부터 다시 정할 것.)
  */
 const DEFAULT_TAINT_EXEMPT_TOOLS = ['web_search', 'fact_check', 'load_skill', 'agent_task_list', 'agent_task_get'] as const;
 

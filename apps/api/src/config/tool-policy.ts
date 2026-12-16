@@ -53,6 +53,10 @@ const TOOL_RISK: Readonly<Record<string, RiskRule>> = {
     str_replace_editor: (args) => EDITOR_RISK[String(args.command)] ?? 'write',
     grep_code: 'read',
     repo_map: 'read',
+    // 작업 공간 이미지 보기(task-sandbox/tools-vision) — 작업 공간을 읽어 사용자·관리자가 배정한 비전 모델로 보낸다(작업 모델과 같은 경계).
+    // 내부 전용 작업은 내부 비전 모델로만 보낸다(capability-resolver internalOnly) — 그래서 allowedWhenInternalOnly 도 남긴다.
+    analyze_image: 'read',
+    vision_ocr: 'read',
     // 외부 MCP resources/prompts 메타 도구(F13.2) — 읽기 전용
     mcp_list_resources: 'read',
     mcp_read_resource: 'read',

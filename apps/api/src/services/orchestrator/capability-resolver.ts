@@ -63,7 +63,8 @@ export type CapabilityUnavailableCode =
     | 'CAPABILITY_KEY_BUDGET'
     | 'CAPABILITY_LOOKUP_FAILED'
     | 'CAPABILITY_UNSUPPORTED'
-    | 'CAPABILITY_CUSTOM_ENDPOINT';
+    | 'CAPABILITY_CUSTOM_ENDPOINT'
+    | 'CAPABILITY_INTERNAL_ONLY';
 
 export class CapabilityUnavailableError extends AppError {
     constructor(message: string, code: CapabilityUnavailableCode) {
@@ -326,8 +327,14 @@ interface PickedAssignment {
     source: CapabilityTarget['source'];
 }
 
-/** 배정 우선순위(① 사용자 → ② 전역 → ③ 코드 기본값)로 fullId·params 를 고른다 — 키는 보지 않는다. 미배정이면 null */
-async function pickAssignment(capability: Capability, userId: string | undefined, d: Pick<ResolveDeps, 'models'>): Promise<PickedAssignment | null> {
+/**
+ * 배정 우선순위(① 사용자 → ② 전역 → ③ 코드 기본값)로 fullId·params 를 고른다 — 키는 보지 않는다. 미배정이면 null.
+ * accept 가 거른 배정은 건너뛰고 다음 순위를 본다(내부 전용 해석이 외부 배정을 넘길 때 — resolveCapabilityTarget).
+ */
+async function pickAssignment(
+    capability: Capability, userId: string | undefined, d: Pick<ResolveDeps, 'models'>,
+    accept: (fullId: string) => boolean = () => true,
+): Promise<PickedAssignment | null> {
     // ① 사용자 오버라이드
     if (userId) {
         let row: CapabilityModelRow | null = null;
@@ -339,16 +346,16 @@ async function pickAssignment(capability: Capability, userId: string | undefined
                 `${capability} 사용자 배정 조회 실패: ${err instanceof Error ? err.message : String(err)}`, 'CAPABILITY_LOOKUP_FAILED',
             );
         }
-        if (row) return { fullId: row.fullId, params: row.params, source: 'user' };
+        if (row && accept(row.fullId)) return { fullId: row.fullId, params: row.params, source: 'user' };
     }
 
     // ② 전역 DB
     const global = await getGlobalRow(d.models, capability);
-    if (global) return { fullId: global.fullId, params: global.params, source: 'global' };
+    if (global && accept(global.fullId)) return { fullId: global.fullId, params: global.params, source: 'global' };
 
     // ③ 코드 기본값 — 외부 fullId(env)는 키 정책을 따른다(actor-byok 면 사용자 키, 그 밖은 서버 키 분기에서 명시 실패)
     const fallback = CAPABILITY_DEFAULTS[capability];
-    return fallback ? { fullId: fallback, params: {}, source: 'default' } : null;
+    return fallback && accept(fallback) ? { fullId: fallback, params: {}, source: 'default' } : null;
 }
 
 /** 운영자가 끈 capability(`CAPABILITY_DISABLED`)는 배정과 무관하게 거절 — 안내가 "배정하라"로 사용자를 헛걸음시키지 않게 */
@@ -363,14 +370,27 @@ function assertCapabilityEnabled(capability: Capability): void {
 /**
  * capability의 실행 대상을 해석한다. 미배정·키 없음은 throw(CapabilityUnavailableError) —
  * 호출부는 message 를 그대로 사용자 안내로 쓴다.
+ *
+ * opts.internalOnly — 반출 내부 전용 문맥(config/egress-policy). 역할 해석(agent-task/role-client `chooseAgentModel`)과 같은 규칙으로
+ * 외부 배정은 쓰지 않고 내부(로컬) 모델로 바꾼다: 같은 우선순위에서 외부 배정을 건너뛰고 첫 내부 배정을 쓴다.
+ * 내부 배정이 하나도 없으면 외부로 보내지 않고 CAPABILITY_INTERNAL_ONLY 로 실패한다.
  */
 export async function resolveCapabilityTarget(
     capability: Capability,
     userId?: string,
     deps: Partial<ResolveDeps> = {},
+    opts: { internalOnly?: boolean } = {},
 ): Promise<CapabilityTarget> {
     assertCapabilityEnabled(capability);
     const d: ResolveDeps = { ...defaultDeps(), ...deps };
+    if (opts.internalOnly) {
+        const internal = await pickAssignment(capability, userId, d, (fullId) => !isExternalFullId(fullId));
+        if (internal) return localTarget(capability, internal.fullId, internal.params, internal.source);
+        throw new CapabilityUnavailableError(
+            `${capability}: 내부 전용 작업이라 외부 모델로 보낼 수 없는데, 내부(로컬) 모델이 배정되어 있지 않습니다. 관리자에게 내부 모델 배정을 요청하세요.`,
+            'CAPABILITY_INTERNAL_ONLY',
+        );
+    }
     const picked = await pickAssignment(capability, userId, d);
     if (picked) {
         return isExternalFullId(picked.fullId)

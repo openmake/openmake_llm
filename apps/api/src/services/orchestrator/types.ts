@@ -83,6 +83,8 @@ export interface ExecContext {
     signal?: AbortSignal;
     /** 이 턴의 대화 id — job 을 대화에 귀속(같은 대화의 job 만 보정 대상) */
     sessionId?: string;
+    /** 반출 내부 전용(config/egress-policy) — preflight 가 외부 배정을 내부 모델로 바꾸고, 내부 배정이 없으면 거절한다(capability-resolver) */
+    internalOnly?: boolean;
     /** preflight 가 승인한 작업별 실행 대상 — executor 는 재해석하지 않고 이것을 쓴다(승인 대상 = 실행 대상) */
     targets?: Map<string, import('./capability-resolver').CapabilityTarget>;
     /** preflight 가 발급한 작업별 승인 handle(P03) — 있으면 실행기는 handle 없는 작업을 실행하지 않고, 실행 직전 재검사한다 */

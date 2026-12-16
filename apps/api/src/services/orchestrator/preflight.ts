@@ -101,7 +101,7 @@ export async function preflightPlan(plan: ValidatedPlan, ctx: ExecContext): Prom
         // 완료·저장된 job 결과 조회는 외부 키 없이 반환되므로 배정·키 검사를 요구하지 않는다(Codex 검토 4 — T15)
         if (task.attachments.some((id) => savedJobResultPath(ctx.attachments.get(id), task.capability))) { handles.set(task.id, handle); continue; }
         try {
-            const target = await resolveCapabilityTarget(task.capability, ctx.userId);
+            const target = await resolveCapabilityTarget(task.capability, ctx.userId, {}, ctx.internalOnly ? { internalOnly: true } : {});
             // 서버 공용 키는 check-only 가 아니라 **원자적 예약**(T24) — 동시 요청이 각각 통과해 총한도를 넘지 못한다
             if (target.costOwner === 'server' && target.serverBudget) {
                 const r = await reserveServerKeyBudget(target.providerId, SERVER_KEY_MEDIA_RESERVE_TOKENS, target.serverBudget.dailyTokenLimit, target.serverBudget.monthlyTokenLimit, now);

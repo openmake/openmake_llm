@@ -28,7 +28,7 @@ import { SANDBOX_WORKSPACE_DIR } from './workspace-path';
 import { createLogger } from '../../utils/logger';
 import { withLiveTerminal } from './live-terminal';
 import { sanitizeId, buildRunArgs, buildBrowserRunArgs, browserRunContainerName, buildWriteArgs, EXEC_ID_ENV, buildKillExecArgs, runProcess } from './sandbox-docker-cli';
-import { safeRealWorkspacePath, dirSizeBytes, listWorkspaceFilesAt } from './sandbox-workspace-fs';
+import { safeRealWorkspacePath, dirSizeBytes, listWorkspaceFilesAt, readWorkspaceFileBounded } from './sandbox-workspace-fs';
 import { writeFileAtomicNoFollow, copyFileNoFollow, ensurePrivateRoot } from './sandbox-host-write';
 
 // 기존 소비처(runtime/tools 등)가 './sandbox' 에서 ExecResult 를 import 하므로 재노출 유지.
@@ -233,6 +233,11 @@ export class TaskSandbox implements TaskExecutor {
     async readFile(relPath: string): Promise<string> {
         const abs = await safeRealWorkspacePath(this.hostWorkdir, relPath);
         return fsReadFile(abs, 'utf8');
+    }
+
+    /** workspace 파일을 바이트 그대로 — 경로 가드 + O_NOFOLLOW + 크기 상한(readWorkspaceFileBounded). */
+    async readFileBytes(relPath: string, maxBytes: number): Promise<Buffer> {
+        return readWorkspaceFileBounded(this.hostWorkdir, relPath, maxBytes);
     }
 
     /** workspace 내 디렉토리 목록. 경로 가드(어휘+실경로) 적용. */

@@ -42,6 +42,14 @@ export interface ExecResult {
  * TaskSandbox 의 공개 표면과 1:1 — D0 은 동작 무변경 추출이며,
  * 원격 실행기 특화 요구(디바이스 핸드셰이크 등)는 D1 에서 이 계약 위에 얹는다.
  */
+/** readFileBytes 가 읽지 않은 이유 — not_file(디렉터리·FIFO 등 일반 파일 아님) · too_large(상한 초과, size 는 실제 바이트 수). */
+export class WorkspaceFileReadError extends Error {
+    constructor(readonly reason: 'not_file' | 'too_large', message: string, readonly size?: number) {
+        super(message);
+        this.name = 'WorkspaceFileReadError';
+    }
+}
+
 /** 코드 탐색 요청 — grep(정규식 매치) · files(파일별 줄 수). 경로는 workspace 상대. */
 export interface CodeNavSpec {
     op: 'grep' | 'files';
@@ -131,6 +139,13 @@ export interface TaskExecutor {
 
     /** workspace 파일 읽기 (utf8). 경로 가드 적용. */
     readFile(relPath: string): Promise<string>;
+
+    /**
+     * workspace 파일을 **바이트 그대로** 읽는다(이미지 보기 — tools-vision). readFile 은 utf8 로 풀어 바이너리가 깨진다.
+     * 일반 파일이 아니거나 maxBytes 를 넘으면 읽지 않고 WorkspaceFileReadError, 없는 파일은 ENOENT 그대로 던진다.
+     * 미구현 실행기는 바이너리를 읽을 수 없다는 뜻이다(로컬 브리지 — 기기의 `read` 가 utf8 문자열만 돌려준다).
+     */
+    readFileBytes?(relPath: string, maxBytes: number): Promise<Buffer>;
 
     /** workspace 디렉토리 목록. 경로 가드 적용. */
     listDir(relPath?: string): Promise<string[]>;
