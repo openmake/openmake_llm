@@ -358,6 +358,8 @@ export const ORCHESTRATOR = {
     /** 계획당 작업 수 상한 · 레벨당 병렬 상한(계획 검증) — 실행 때는 계획 안 동시 실행 상한으로도 쓴다 */
     MAX_TASKS: parseInt(process.env.ORCHESTRATOR_MAX_TASKS || '6', 10),
     MAX_PARALLEL: parseInt(process.env.ORCHESTRATOR_MAX_PARALLEL || '4', 10),
+    /** 계획 작업 지시문(input.instruction) 글자 수 상한(계획 검증) — 계획 없이 부르는 단일 실행(작업 이미지 도구 question 등)도 같은 검증을 거친다 */
+    PLAN_INSTRUCTION_MAX_CHARS: 4000,
     /** web.search 작업 1개의 결과 수 — 결과마다 이 턴의 출처 번호를 1개씩 받는다(턴 출처 상한 TURN_SOURCES_MAX 의 한 항) */
     WEB_SEARCH_MAX_RESULTS: 8,
     /** 작업 하나의 상한 ms (capability 별 타임아웃보다 큰 안전망) */

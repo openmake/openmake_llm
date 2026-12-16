@@ -236,6 +236,12 @@ export function extractChatText(json: unknown): string {
     return (typeof raw === 'string' ? raw : (raw ?? []).map((b) => b.text ?? '').join('')).trim();
 }
 
+/** chat/completions 응답 첫 선택지의 finish_reason("stop"·"length" 등) — 없으면 undefined */
+export function extractFinishReason(json: unknown): string | undefined {
+    const r = (json as { choices?: Array<{ finish_reason?: unknown }> } | null)?.choices?.[0]?.finish_reason;
+    return typeof r === 'string' ? r : undefined;
+}
+
 /** chat/completions 응답의 usage — 없으면 undefined */
 export function extractUsage(json: unknown): { promptTokens?: number; completionTokens?: number } | undefined {
     const u = (json as { usage?: { prompt_tokens?: number; completion_tokens?: number } }).usage;
