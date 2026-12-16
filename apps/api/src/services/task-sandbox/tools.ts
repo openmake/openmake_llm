@@ -38,6 +38,7 @@ import { createPlanTools } from './tools-plan';
 import type { SpawnFn } from '../agent-spawn/spawn-agents';
 import { createBrowserTool } from './tools-browser';
 import { createDelegationTools } from './tools-delegation';
+import { createVisionTools, type VisionToolDeps } from './tools-vision';
 
 export type { SpawnFn } from '../agent-spawn/spawn-agents';
 
@@ -130,6 +131,8 @@ export function createTaskTools(
     /** add-on 이 기여한 작업 도구 (예: 복수 전문가 토론) — 미주입이면 미노출(도구폭주 방지) */
     contributed: readonly ContributedAgentTaskTool[] = [],
     contributedCtx: { userId: string } = { userId: 'guest' },
+    /** 작업 공간 이미지 보기(analyze_image·vision_ocr) — 미주입이면 미노출. 실행기가 바이트를 못 읽으면 주입해도 미노출(tools-vision). */
+    vision?: VisionToolDeps,
 ): MCPToolDefinition[] {
     // 편집 해시 비교 후 교체(하네스 P2-6) — 이 도구 세트가 본/쓴 내용과 지금 파일이 다르면 덮어쓰지 않는다(edit-ledger).
     const ledger = new EditLedger();
@@ -346,6 +349,9 @@ export function createTaskTools(
     const [skillSave, skillRun] = createProceduralTools(sandbox, procedural, browserMetrics, { textResult, str, formatExec, runFresh, browserUnavailable: BROWSER_UNAVAILABLE, browserUrlBlock });
 
 
+    // ── 작업 공간 이미지 보기(analyze_image·vision_ocr) — tools-vision.ts ──
+    const visionTools = vision ? createVisionTools(sandbox, vision, { textResult, str }) : [];
+
     // ── B 흡수: 제어 시그널 도구 (sandbox 무관) ──
     const terminate: MCPToolDefinition = {
         tool: {
@@ -381,5 +387,5 @@ export function createTaskTools(
             textResult(`${TASK_ASK_HUMAN_SENTINEL} ${normalizeAskHuman(args).question}`),
     };
 
-    return [bash, pythonExecute, strReplaceEditor, fileOps, ...createCodeNavTools(sandbox), ...(sandbox.isBrowserEnabled ? [browser] : []), planCreate, planUpdate, planView, ...delegationTools, ...(procedural ? [skillSave, skillRun] : []), terminate, askHuman];
+    return [bash, pythonExecute, strReplaceEditor, fileOps, ...createCodeNavTools(sandbox), ...visionTools, ...(sandbox.isBrowserEnabled ? [browser] : []), planCreate, planUpdate, planView, ...delegationTools, ...(procedural ? [skillSave, skillRun] : []), terminate, askHuman];
 }
