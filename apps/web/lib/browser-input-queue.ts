@@ -61,8 +61,9 @@ export class SerialInputQueue<T> {
         let result: InputSendResult;
         try {
           result = await this.send(item);
-        } catch (e) {
-          result = { kind: "failed", message: e instanceof Error ? e.message : "" };
+        } catch {
+          // send 는 실패를 결과로 돌려줘야 한다 — 그래도 던지면 사유를 모르는 실패(문구는 화면이 정한다)
+          result = { kind: "failed", message: "" };
         }
         // 기다리는 동안 버린 줄이다 — 결과를 무시하고, 그 뒤에 새로 들어온 입력이 있으면 이어서 보낸다
         if (generation !== this.generation) continue;

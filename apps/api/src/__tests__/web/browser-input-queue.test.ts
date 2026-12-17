@@ -78,7 +78,7 @@ describe('SerialInputQueue', () => {
         expect(h.settled).toEqual([{ result: { kind: 'conflict' }, dropped: 1 }]);
     });
 
-    it('send 가 던져도 실패로 보고 남은 입력을 버린다', async () => {
+    it('send 가 던져도 사유 없는 실패로 보고 남은 입력을 버린다(예외 원문은 싣지 않는다)', async () => {
         const replies: string[] = [];
         const settled: SendResult[] = [];
         const queue = new SerialInputQueue<string>(
@@ -90,7 +90,7 @@ describe('SerialInputQueue', () => {
         queue.push('b');
         for (let i = 0; i < 10; i++) await Promise.resolve();
         expect(replies).toEqual(['a']);
-        expect(settled).toEqual([{ kind: 'failed', message: 'network' }]);
+        expect(settled).toEqual([{ kind: 'failed', message: '' }]);
     });
 
     it('drop() — 남은 입력을 버리고, 보내던 요청의 결과는 무시한다. 그 뒤 들어온 입력은 이어 보낸다', async () => {

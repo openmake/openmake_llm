@@ -155,9 +155,12 @@ export function TakeoverScreen({ taskId, epoch, paused, onLost, handle }: {
   const onInputsSettled = useCallback((result: InputSendResult, dropped: number) => {
     if (!alive.current) return;
     if (result.kind === "conflict") { setError(t("stateChanged")); onLost(); return; }
-    if (result.kind === "failed") setError(dropped > 0 ? `${result.message} ${t("inputDropped", { count: dropped })}` : result.message);
+    if (result.kind === "failed") {
+      const message = result.message || inputErrorMessage("");
+      setError(dropped > 0 ? `${message} ${t("inputDropped", { count: dropped })}` : message);
+    }
     setTimeout(() => { if (alive.current) void refresh(); }, BROWSER_TAKEOVER_INPUT_SETTLE_MS);
-  }, [t, onLost, refresh]);
+  }, [t, onLost, refresh, inputErrorMessage]);
 
   useEffect(() => {
     postInputRef.current = postInput;
