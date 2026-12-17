@@ -44,6 +44,8 @@ export interface TaskSandboxConfig {
     networkAllowlist: string[];
     /** 컨테이너 메모리 상한(docker --memory 표기). */
     memory: string;
+    /** 공유 브라우저 데몬 컨테이너의 메모리 상한 — TASK_SANDBOX_BROWSER_MEMORY, 비우면 memory 와 같다. */
+    browserMemory: string;
     /** CPU 상한(docker --cpus). */
     cpus: string;
     /** pids 상한. */
@@ -145,6 +147,7 @@ export function getTaskSandboxConfig(): TaskSandboxConfig {
     const policyRaw = process.env.TASK_SANDBOX_APPROVAL_POLICY;
     const approvalPolicy: TaskSandboxApprovalPolicy =
         policyRaw === 'none' || policyRaw === 'high-risk' ? policyRaw : 'all';
+    const memory = process.env.TASK_SANDBOX_MEMORY || '1g';
     return {
         enabled: process.env.TASK_SANDBOX_ENABLED === 'true',
         dockerPath: process.env.TASK_SANDBOX_DOCKER_PATH || 'docker',
@@ -154,7 +157,8 @@ export function getTaskSandboxConfig(): TaskSandboxConfig {
         network: net,
         networkAllowlist: (process.env.TASK_SANDBOX_NETWORK_ALLOWLIST || '')
             .split(',').map((s) => s.trim()).filter(Boolean),
-        memory: process.env.TASK_SANDBOX_MEMORY || '1g',
+        memory,
+        browserMemory: process.env.TASK_SANDBOX_BROWSER_MEMORY?.trim() || memory,
         cpus: process.env.TASK_SANDBOX_CPUS || '1.0',
         pidsLimit: intEnv(process.env.TASK_SANDBOX_PIDS_LIMIT, 512),
         user: process.env.TASK_SANDBOX_USER || '1000:1000',
