@@ -136,6 +136,7 @@ export function classifyDaemonExec(r: ExecResult): BrowserDaemonOutcome {
  * PURE: result 명령의 결과를 실행 판정(decideBrowserResult)의 입력으로 바꾼다.
  * 모름·그 밖의 거절은 다시 조회(timeout), 데몬 없음은 unavailable. 결과 없이 끝난 표시(ack 뒤·재설정·보관 상한)는
  * 결과가 사라진 것이므로 데몬 손실과 같이 다룬다 — 같은 id 로 다시 보내도 데몬이 실행하지 않아 조회가 끝나지 않는다.
+ * 실행 도중 데몬 오류(aborted)도 어디까지 했는지 모르므로 같다 — 빈 results 를 "아무 일도 없었음"으로 읽지 않는다.
  */
 export function toDaemonResult(outcome: BrowserDaemonOutcome): DaemonResult {
     if (outcome.kind === 'unavailable') return { state: 'unavailable' };
@@ -144,8 +145,8 @@ export function toDaemonResult(outcome: BrowserDaemonOutcome): DaemonResult {
     if (!r.ok) return r.error === 'stale_owner' || r.error === 'stale_epoch' ? { state: r.error } : { state: 'timeout' };
     const at = { instanceId: r.instanceId, epoch: r.epoch };
     if (r.state === 'running' || r.state === 'missing') return { state: r.state, ...at };
-    const result = r.result as { results?: unknown } | undefined;
-    if (r.state === 'done' && Array.isArray(result?.results)) {
+    const result = r.result as { results?: unknown; aborted?: unknown } | undefined;
+    if (r.state === 'done' && result?.aborted !== true && Array.isArray(result?.results)) {
         return { state: 'done', ...at, results: result.results as BrowserActionResult[] };
     }
     if (r.state === 'done') return { state: 'unavailable' };

@@ -87,6 +87,11 @@ describe('공유 브라우저 데몬 응답 판정', () => {
             .toEqual({ state: 'done', instanceId: 'inst', epoch: 2, results: [{ status: 'unknown' }] });
         // 결과 없이 끝난 표시를 같은 id 로 다시 보내면 데몬이 실행하지 않아 조회가 끝나지 않는다
         expect(toDaemonResult(r({ state: 'done', acked: true }))).toEqual({ state: 'unavailable' });
+        // 실행 도중 데몬 오류 — 빈 results 를 "아무 일도 없었음(done)"으로 읽지 않는다
+        expect(toDaemonResult(r({ state: 'done', result: { ok: false, results: [], aborted: true, error: 'x' } })))
+            .toEqual({ state: 'unavailable' });
+        expect(toDaemonResult(r({ state: 'done', result: { ok: false, results: [], error: 'flow' } })))
+            .toEqual({ state: 'done', instanceId: 'inst', epoch: 2, results: [] });
     });
 });
 

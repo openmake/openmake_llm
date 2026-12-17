@@ -165,6 +165,8 @@ test('취소는 남은 액션을 실행하지 않고, 실행 중 오류도 결�
     const lost = await broken.handle({ ...at, op: 'result', callId: 'x', waitMs: 500 });
     assert.equal(lost.state, 'done');
     assert.match(lost.result.error, /boom/);
+    // 빈 results 를 "아무 일도 없었음"으로 읽지 않게 한다
+    assert.equal(lost.result.aborted, true);
 });
 
 test('초기화 전 run·입력과 알 수 없는 명령은 거절한다', async () => {

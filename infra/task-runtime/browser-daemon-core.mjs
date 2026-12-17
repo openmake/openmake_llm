@@ -150,7 +150,8 @@ export function createDaemonCore({
                 try {
                     result = await adapter.executeCall(call, { shouldStop: () => stopReason(call) });
                 } catch (e) {
-                    result = { ok: false, finalUrl: '', results: [], error: `데몬 실행 오류: ${errorText(e)}` };
+                    // 어디까지 실행했는지 모른다 — 빈 results 를 "아무 일도 없었음"으로 읽지 않게 aborted 로 표시한다
+                    result = { ok: false, finalUrl: '', results: [], aborted: true, error: `데몬 실행 오류: ${errorText(e)}` };
                 } finally {
                     busy = null;
                     signal.notify();
