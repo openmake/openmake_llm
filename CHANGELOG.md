@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.186.0](https://github.com/openmake/openmake_llm/compare/v1.185.4...v1.186.0) (2026-12-16)
+
+
+### ✨ 기능
+
+* **agent-task:** 완료 전에 엑셀 파일을 계산 엔진으로 다시 계산해 수식 오류와 답변 숫자 불일치를 확인한다 ([d486503](https://github.com/openmake/openmake_llm/commit/d4865036db80c916327c86fdaf818eec914a73bf))
+* **web:** 작업 입력창에 "장시간 실행" 켜기를 두고, 켜면 한 번에 끝내지 못한 작업을 자동으로 이어 가게(longRunning: {}) 만든다 ([3528474](https://github.com/openmake/openmake_llm/commit/352847490f6945d71d98080de1aa5a681ecf2b63))
+
+
+### 🐛 버그 수정
+
+* **admin:** 사용자 목록을 열자마자 다음 쪽을 누르면 첫 쪽으로 돌아가던 것을 고친다 ([4de9d82](https://github.com/openmake/openmake_llm/commit/4de9d822364e9f439d9337a0886a00a61bf64133))
+
+
+### ♻️ 리팩터링
+
+* **agent-task:** 결과 불명 도구 호출 안내를 agent-task-unknown-outcome.ts 로 옮겨 프롬프트 파일을 600줄 아래로 낮춘다 ([af13213](https://github.com/openmake/openmake_llm/commit/af13213b8288f3eb9f259a43b480572aaa331dc0))
+
 ## [1.185.4](https://github.com/openmake/openmake_llm/compare/v1.185.3...v1.185.4) (2026-12-16)
 
 
