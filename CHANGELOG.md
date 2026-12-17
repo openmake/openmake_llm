@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.188.1](https://github.com/openmake/openmake_llm/compare/v1.188.0...v1.188.1) (2026-12-17)
+
+
+### 🐛 버그 수정
+
+* **agent-task:** 실행할 수 없는 MCP 도구를 찾게 하는 조회 도구를 함께 숨긴다 ([b2e62f1](https://github.com/openmake/openmake_llm/commit/b2e62f1c3d4ffef2b727849c28d76288e7fc480f))
+
 ## [1.188.0](https://github.com/openmake/openmake_llm/compare/v1.187.0...v1.188.0) (2026-12-17)
 
 
