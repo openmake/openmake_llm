@@ -39,6 +39,19 @@ export function isLiveBrowserHandedOver(browserControl: unknown): boolean {
   return browserControl === "handing_over" || browserControl === "user";
 }
 
+/** 끝난 작업 상태 — 공유 브라우저는 작업이 끝나면 정리된다. */
+export const LIVE_ENDED_STATUSES: readonly string[] = ["completed", "failed", "cancelled"];
+
+/**
+ * 브라우저 화면이 없을 때의 안내 문구 키(agentTasks.live.*).
+ * 공유 브라우저를 한 번이라도 연 작업은 세션이 남아 browserControl 이 none 이 아니다 — 그 작업이 끝났으면 정리로 닫힌 것(browserClosed),
+ * 열지 않고 끝났으면 browserUnused. 진행 중이거나 필드가 없으면(이전 서버) 예전 그대로 noFrame.
+ */
+export function liveNoFrameKey(s: { status: string | undefined; browserControl: unknown }): "noFrame" | "browserClosed" | "browserUnused" {
+  if (!s.status || !LIVE_ENDED_STATUSES.includes(s.status) || typeof s.browserControl !== "string") return "noFrame";
+  return s.browserControl === "none" ? "browserUnused" : "browserClosed";
+}
+
 /** 프레임이 몇 초 전 것인지 — 3초 미만이면 null("지금"으로 본다). */
 export function frameAgeSeconds(at: number, now: number): number | null {
   const seconds = Math.floor((now - at) / 1000);

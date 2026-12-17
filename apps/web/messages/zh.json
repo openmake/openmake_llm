@@ -1428,6 +1428,8 @@
       "tabScreen": "画面",
       "tabTerminal": "终端",
       "noFrame": "智能体尚未使用浏览器。",
+      "browserClosed": "任务已结束，浏览器已关闭。",
+      "browserUnused": "此任务未使用浏览器。",
       "handedOver": "接管浏览器期间会隐藏画面。交还后会再次显示。",
       "noTerminal": "尚未执行任何命令。",
       "frameAge": "{seconds} 秒前的画面",

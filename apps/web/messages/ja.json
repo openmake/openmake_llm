@@ -1428,6 +1428,8 @@
       "tabScreen": "画面",
       "tabTerminal": "ターミナル",
       "noFrame": "エージェントはまだブラウザを使っていません。",
+      "browserClosed": "タスクが終了したため、ブラウザを閉じました。",
+      "browserUnused": "このタスクではブラウザを使いませんでした。",
       "handedOver": "ブラウザを引き継いでいる間は画面を隠します。返却すると再び表示されます。",
       "noTerminal": "まだ実行したコマンドはありません。",
       "frameAge": "{seconds}秒前の画面",
