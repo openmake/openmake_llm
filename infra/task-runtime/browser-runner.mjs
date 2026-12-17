@@ -13,59 +13,28 @@
  *   BROWSER_GUARD_ALLOWED_HOSTS(호스트의 SSRF_ALLOWED_HOSTS)는 통과시키고, BROWSER_DEST_GUARD=off 로 끈다.
  * 확인창: 뜬 확인창을 그 액션의 결과(dialogs)에 싣는다. 기본은 confirm·prompt 취소, dialog{accept,promptText?}
  *   액션으로 이후의 것을 수락하게 바꾼다(dialog-policy.mjs).
+ * 액션 실행·결과 판정(status)은 공유 브라우저 데몬과 같은 모듈(browser-actions.mjs)을 쓴다. 데몬으로 옮긴 뒤 지운다.
  */
 import { chromium } from 'playwright';
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createGuardProxy, parseAllowedHosts } from './guard-proxy.mjs';
 import { createDialogPolicy } from './dialog-policy.mjs';
-import { filledValue, readTextOrValue } from './field-value.mjs';
 import { createLiveFrameWriter } from './live-frame.mjs';
-import { condExpression, runBrowserFlow, validateBrowserFlow } from './browser-flow.mjs';
+import { condExpression, validateBrowserFlow } from './browser-flow.mjs';
+import { DEFAULT_ACTION_TIMEOUT_MS, MAX_ACTIONS, createActionRunner, hostAllowedBy, runActions } from './browser-actions.mjs';
 
 const WORKSPACE = '/workspace';
-const MAX_ACTIONS = 40;
-const DEFAULT_TIMEOUT = 20000;
+const DEFAULT_TIMEOUT = DEFAULT_ACTION_TIMEOUT_MS;
 
 /**
- * 페이지가 있어야 의미 있는 액션. 호출마다 새 브라우저라 goto 없이 이것들을 실행하면 about:blank 에서
- * 빈 텍스트·빈 스크린샷이 "성공"으로 돌아간다 — 모델이 goto 를 앞선 호출에 두고 추출만 따로 부르는 실수가
- * 반복됐다(2026-06~08 실측 24건). 빈 페이지면 이유를 담은 실패로 돌려 그 자리에서 교정하게 한다.
+ * 호출마다 새 브라우저라 goto 없이 페이지 액션을 실행하면 about:blank 에서 빈 결과가 "성공"으로 돌아간다 —
+ * 모델이 goto 를 앞선 호출에 두고 추출만 따로 부르는 실수가 반복됐다(2026-06~08 실측 24건).
  */
-const PAGE_ACTIONS = new Set([
-    'click', 'fill', 'snapshot', 'smartClick', 'smartFill', 'press', 'waitFor', 'screenshot', 'extractText', 'extractHtml',
-]);
 const BLANK_PAGE_ERROR = '빈 페이지(about:blank)에서 실행됨 — browser 호출마다 새 페이지로 시작하므로(이전 호출의 페이지는 '
     + '남지 않음) 같은 actions 배열 앞에 goto 를 넣으세요';
 
-// #2 Part B — a11y 폴백: CSS 셀렉터가 실패하는 페이지에서 상호작용 요소를
-// {role,name} 으로 재해석한다. role/name 은 fresh page 에서도 안정적으로 재해석되므로
-// 일회성 컨테이너(호출 간 page 소멸) 제약과 자연히 양립한다(ref 캐시 불필요).
-const INTERACTIVE_ROLES = new Set([
-    'button', 'link', 'textbox', 'checkbox', 'radio', 'combobox', 'menuitem',
-    'tab', 'switch', 'searchbox', 'slider', 'spinbutton', 'option',
-]);
-
-/** ariaSnapshot() YAML(줄당 `- role "name" [attrs]`)에서 상호작용 요소만 {role,name} 으로 추출.
- *  (playwright 1.61 은 page.accessibility 를 제거 — ariaSnapshot 이 현행 a11y 조회 API.) */
-function parseAriaSnapshot(yaml) {
-    const acc = [];
-    for (const line of String(yaml).split('\n')) {
-        const m = line.match(/^\s*-\s+([a-z]+)\s+"([^"]*)"/);
-        if (m && INTERACTIVE_ROLES.has(m[1])) acc.push({ role: m[1], name: m[2].slice(0, 120) });
-    }
-    return acc;
-}
-
 function out(obj) { process.stdout.write(JSON.stringify(obj)); }
-
-/** screenshot 파일명 — 컨테이너 표기(/workspace/x.png)·./ 접두는 벗긴다. 벗기지 않으면 `/` 가 `_` 로 바뀌어
- *  `_workspace_x.png` 로 저장돼 모델이 기대한 파일과 어긋난다(2026-07~09 실측 14건). */
-function screenshotName(path, i) {
-    let name = String(path || '');
-    if (name.startsWith(`${WORKSPACE}/`)) name = name.slice(WORKSPACE.length + 1);
-    return name.replace(/^(\.\/)+/, '').replace(/[^A-Za-z0-9._-]/g, '_') || `screenshot-${i}.png`;
-}
 
 const argPath = process.argv[2];
 if (!argPath) { out({ ok: false, error: 'actions JSON 경로 인자 필요' }); process.exit(1); }
@@ -103,25 +72,9 @@ const live = spec.live && typeof spec.live === 'object' && typeof spec.live.fram
     }
     : null;
 
-function hostAllowed(url) {
-    if (!allowlist) return true;
-    try {
-        const h = new URL(url).hostname;
-        return allowlist.some((d) => h === d || h.endsWith('.' + d));
-    } catch { return false; }
-}
+const hostAllowed = (url) => hostAllowedBy(allowlist, url);
 
-/** 목적지 검사에 걸린 연결을 액션 오류에 덧붙인다 — 브라우저가 내는 오류(ERR_TUNNEL_CONNECTION_FAILED)만으로는 이유를 알 수 없다. */
-function withDenied(message, denied) {
-    // egress 프록시가 거절한 HTTPS 연결은 이유가 여기까지 오지 않는다 — 어디를 볼지만 알린다.
-    if (process.env.BROWSER_PROXY && /ERR_TUNNEL_CONNECTION_FAILED/.test(message)) {
-        return `${message} — egress 프록시가 연결을 거절했습니다(허용 도메인·허용 포트 밖이거나 사설 주소)`;
-    }
-    if (denied.length === 0) return message;
-    return `${message} — 목적지 차단: ${[...new Set(denied.map((d) => d.reason))].slice(0, 3).join(' / ')}`;
-}
-
-const results = [];
+let results = [];
 let finalUrl = '';
 let browser;
 let guard;
@@ -175,96 +128,29 @@ try {
         } catch { writer = null; /* 화면 전송 없이 진행 */ }
     }
 
-    // 단순 액션 하나 — 결과 객체를 돌려준다(실패면 ok:false). 이 액션 동안 뜬 확인창은 그 결과에 싣는다.
-    // key 는 기본 스크린샷 이름에 쓴다 — 중첩 액션은 같은 i 를 공유하므로 step("2.then.0")으로 구분한다.
-    const runSimple = async (a, i, step) => {
-        denied.length = 0;
-        let r;
-        try {
-            r = await runAction(a, i, step ?? i);
-        } catch (e) {
-            r = { i, type: a?.type, ok: false, error: withDenied(e.message, denied) };
-        }
-        const dialogs = dialogPolicy.drain();
-        if (dialogs.length) r.dialogs = dialogs;
-        return r;
-    };
-    const runAction = async (a, i, key) => {
-        if (PAGE_ACTIONS.has(a?.type) && page.url() === 'about:blank') throw new Error(BLANK_PAGE_ERROR);
-        switch (a.type) {
-            case 'goto':
-                if (!hostAllowed(a.url)) throw new Error(`allowlist 차단: ${a.url} — 허용 목록(${allowlist.join(', ')})에 없는 호스트입니다. 목록에 도메인을 추가하거나 allowlist 인자를 생략하세요`);
-                {
-                    const res = await page.goto(a.url, { waitUntil: a.waitUntil || 'domcontentloaded', timeout });
-                    // 평문 HTTP 는 프록시의 403 본문이 페이지로 뜬다 — 성공으로 돌리지 않는다.
-                    if (res?.headers()['x-guard-proxy'] === 'denied') throw new Error(`이동하지 못했습니다: ${page.url()}`);
-                }
-                return { i, type: a.type, ok: true, url: page.url() };
-            case 'click':
-                await page.click(a.selector, { timeout });
-                return { i, type: a.type, ok: true };
-            case 'fill':
-                await page.fill(a.selector, String(a.text ?? ''), { timeout });
-                // 실제 값을 돌려준다 — 확인하려고 같은 입력을 되풀이하지 않게(field-value.mjs).
-                return { i, type: a.type, ok: true, ...(await filledValue(page.locator(a.selector).first())) };
-            case 'snapshot': {
-                // 2단 폴백 발견: 상호작용 요소를 {role,name,index} 목록으로 반환 →
-                // 에이전트가 CSS 대신 안정적인 role/name 으로 smartClick/smartFill 지정.
-                const yaml = await page.locator('body').ariaSnapshot();
-                const elements = parseAriaSnapshot(yaml).slice(0, 100).map((e, idx) => ({ index: idx, ...e }));
-                return { i, type: a.type, ok: true, elements };
-            }
-            case 'smartClick':
-                // role/name 으로 요소 재해석 후 클릭(CSS 무관). nth 로 동명 요소 구분.
-                await page.getByRole(a.role, { name: a.name }).nth(Number(a.nth) || 0).click({ timeout });
-                return { i, type: a.type, ok: true };
-            case 'smartFill': {
-                const field = page.getByRole(a.role, { name: a.name }).nth(Number(a.nth) || 0);
-                await field.fill(String(a.text ?? ''), { timeout });
-                return { i, type: a.type, ok: true, ...(await filledValue(field)) };
-            }
-            case 'dialog':
-                dialogPolicy.set(a);
-                return { i, type: a.type, ok: true };
-            case 'press':
-                await page.keyboard.press(a.key);
-                return { i, type: a.type, ok: true };
-            case 'wait':
-                await page.waitForTimeout(Math.min(Number(a.ms) || 0, 10000));
-                return { i, type: a.type, ok: true };
-            case 'waitFor':
-                await page.waitForSelector(a.selector, { timeout });
-                return { i, type: a.type, ok: true };
-            case 'screenshot': {
-                const p = screenshotName(a.path, key);
-                await page.screenshot({ path: resolve(WORKSPACE, p), fullPage: !!a.fullPage });
-                return { i, type: a.type, ok: true, path: p };
-            }
-            case 'extractText': {
-                const text = a.selector
-                    ? await page.locator(a.selector).first().evaluate(readTextOrValue, undefined, { timeout }) // 입력 칸은 현재 값
-                    : await page.evaluate(() => document.body.innerText);
-                return { i, type: a.type, ok: true, text: String(text).slice(0, 8000) };
-            }
-            case 'extractHtml': {
-                const html = a.selector
-                    ? await page.locator(a.selector).first().innerHTML({ timeout })
-                    : await page.content();
-                return { i, type: a.type, ok: true, html: String(html).slice(0, 8000) };
-            }
-            default:
-                return { i, type: a.type, ok: false, error: '알 수 없는 action' };
-        }
-    };
+    // 단순 액션 하나 — 결과 객체(status 포함)를 돌려준다. 이 액션 동안 뜬 확인창은 그 결과에 싣는다.
+    // 기본 스크린샷 이름에는 step("2.then.0")을 쓴다 — 중첩 액션은 같은 i 를 공유한다.
+    const runSimple = createActionRunner({
+        page: () => page, allowlist, timeout, dialogPolicy, denied,
+        viaProxy: !!process.env.BROWSER_PROXY, blankPageError: BLANK_PAGE_ERROR,
+        saveScreenshot: async (p, name, fullPage) => {
+            await p.screenshot({ path: resolve(WORKSPACE, name), fullPage });
+            return { path: name };
+        },
+    });
     // if·repeat 를 포함해 실행한다 — 실패·조건 오류·실행 수 상한(MAX_ACTIONS)에서 멈춘다(browser-flow.mjs).
-    results.push(...await runBrowserFlow(actions, {
-        runSimple,
+    const run = await runActions(actions, {
+        runSimple, maxSimple: MAX_ACTIONS,
         evalCond: async (cond) => !!(await page.evaluate(condExpression(cond))),
-    }, MAX_ACTIONS));
+    });
+    results = run.results;
     finalUrl = page.url();
     // 세션 상태 저장(로그인 등) — 액션 일부 실패로 중단됐어도 이전까지의 상태는 보존.
     if (statePath) { try { await context.storageState({ path: statePath }); } catch { /* 저장 실패는 무시 */ } }
-    out({ ok: results.every((r) => r.ok), finalUrl, results, ...(statePath ? { sessionPersisted: true } : {}) });
+    out({
+        ok: !run.error && results.every((r) => r.ok), finalUrl, results,
+        ...(run.error ? { error: run.error } : {}), ...(statePath ? { sessionPersisted: true } : {}),
+    });
 } catch (e) {
     out({ ok: false, error: e.message, results });
 } finally {
