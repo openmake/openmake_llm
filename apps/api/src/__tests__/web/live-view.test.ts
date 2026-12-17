@@ -3,7 +3,10 @@
 export {}; // 모듈로 만들어 다른 테스트 파일의 전역 타입 이름과 겹치지 않게 한다
 type PollInput = { status: string | undefined; visible: boolean; eligible: boolean | null };
 type RecheckInput = { reason: string | undefined; status: string | undefined; visible: boolean };
-const { nextLivePollDelay, frameAgeSeconds, isLiveViewHiddenError, shouldFollowTail, ineligibleRecheckDelay, LIVE_RUNNING_STATUSES } = require('../../../../web/lib/live-view') as {
+const {
+    nextLivePollDelay, frameAgeSeconds, isLiveViewHiddenError, shouldFollowTail, ineligibleRecheckDelay, LIVE_RUNNING_STATUSES, isLiveBrowserHandedOver,
+} = require('../../../../web/lib/live-view') as {
+    isLiveBrowserHandedOver: (browserControl: unknown) => boolean;
     ineligibleRecheckDelay: (s: RecheckInput) => number | null;
     shouldFollowTail: (scrollTop: number, clientHeight: number, scrollHeight: number) => boolean;
     nextLivePollDelay: (s: PollInput) => number | null;
@@ -95,5 +98,21 @@ describe('ineligibleRecheckDelay', () => {
     });
     it('이유가 없으면 멈춘다', () => {
         expect(ineligibleRecheckDelay({ reason: undefined, status: 'running', visible: true })).toBeNull();
+    });
+});
+
+describe('isLiveBrowserHandedOver', () => {
+    it('사용자가 넘겨받는 중·조작 중이면 화면을 숨긴다', () => {
+        expect(isLiveBrowserHandedOver('handing_over')).toBe(true);
+        expect(isLiveBrowserHandedOver('user')).toBe(true);
+    });
+    it('에이전트가 쓰거나 세션이 없으면 예전 그대로', () => {
+        expect(isLiveBrowserHandedOver('agent')).toBe(false);
+        expect(isLiveBrowserHandedOver('none')).toBe(false);
+    });
+    it('필드가 없거나(이전 서버) 모르는 값이면 예전 그대로', () => {
+        expect(isLiveBrowserHandedOver(undefined)).toBe(false);
+        expect(isLiveBrowserHandedOver('paused')).toBe(false);
+        expect(isLiveBrowserHandedOver(null)).toBe(false);
     });
 });

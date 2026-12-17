@@ -27,6 +27,7 @@ import { createClient, type LLMClient } from '../../llm';
 import { resolveRoleClientForUser } from '../model-role-resolver';
 import { knownExternalVision } from '../chat-service/model-capabilities';
 import { getApprovalRegistry } from '../task-sandbox/approval-gate';
+import { stopTaskBrowser } from '../task-sandbox/browser-lifecycle';
 import { createLogger } from '../../utils/logger';
 import { chooseAgentModel, isModelOutageError } from './role-client';
 import { decideTaskEgress } from './task-egress';
@@ -145,7 +146,10 @@ async function sweepModelWaitTasksOnce(): Promise<{ resumed: number; expired: nu
             if (action === 'resume') { if (await resumeParkedTask(t.id)) out.resumed++; continue; }
             if (action === 'expire') {
                 // (A2) 읽은 주차 표식이 그대로일 때만 — 조회·모델 확인 사이에 재개됐거나 다시 대기에 들어간 작업은 덮지 않는다
-                if (await repo.failParkedTask(t.id, { parkEventId: t.park_event_id, reason: AGENT_TASK_MODEL_WAIT_REASON, error: AGENT_TASK_MODEL_WAIT_EXPIRED_ERROR })) out.expired++;
+                if (await repo.failParkedTask(t.id, { parkEventId: t.park_event_id, reason: AGENT_TASK_MODEL_WAIT_REASON, error: AGENT_TASK_MODEL_WAIT_EXPIRED_ERROR })) {
+                    out.expired++;
+                    await stopTaskBrowser(t.id, { saveState: true }); // 실행 루프 밖에서 끝난다 — 주차 동안 남겨 둔 브라우저를 내린다
+                }
             }
         } catch (e) {
             logger.warn(`[${t.id}] 모델 대기 처리 실패(다음 주기에 재시도): ${e instanceof Error ? e.message : e}`);

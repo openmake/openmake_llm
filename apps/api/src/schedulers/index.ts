@@ -131,6 +131,12 @@ export async function startAllSchedulers(): Promise<void> {
             await reapOrphanTaskSandboxes();
             await reapStaleWorkspaces(Date.now());
             track(setInterval(() => { void reapStaleWorkspaces(Date.now()).catch(() => { /* noop */ }); }, CLEANUP_INTERVALS.MAINTENANCE_SWEEP_MS));
+            // 공유 브라우저 — 끝난 작업의 컨테이너(부팅·10분)와 유휴·사라진 것(1분). 둘 다 던지지 않는다
+            const { checkSharedBrowsers, reapOrphanBrowsers } = await import('../services/task-sandbox/browser-lifecycle');
+            const { BROWSER_LIFECYCLE } = await import('../config/agent-task-browser-web');
+            await reapOrphanBrowsers();
+            track(setInterval(() => { void reapOrphanBrowsers(); }, BROWSER_LIFECYCLE.ORPHAN_SWEEP_INTERVAL_MS));
+            track(setInterval(() => { void checkSharedBrowsers(); }, BROWSER_LIFECYCLE.CHECK_INTERVAL_MS));
             logger.debug('TaskSandbox 정리 스케줄 등록 완료');
         }
     } catch (err) {

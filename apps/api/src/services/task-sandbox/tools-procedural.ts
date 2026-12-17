@@ -11,7 +11,8 @@ import { findPlaintextSecrets } from '../agent-task/procedural-secrets';
 import { proceduralSecretRejection } from '../../prompts/procedural-skill-prompt';
 import { findStructureProblems, staticGotoActions } from '../agent-task/procedural-structure';
 import { PROCEDURAL_STRUCTURE } from '../../config/agent-task-skill-memory';
-import { liveFrameSpec } from '../../config/agent-task-live-view';
+import { getBrowserCallContext } from '../../utils/tool-call-context';
+import { AgentTaskParked } from '../agent-task/types';
 import { SKILL_SAVE_UPDATE_ARG_DESCRIPTION, SKILL_SAVE_REVERT_ARG_DESCRIPTION, proceduralSavedMessage, proceduralStructureRejection, PROCEDURAL_URL_REJECTION_PREFIX } from '../../prompts/agent-task-skill-memory';
 
 /** 절차 스킬(save/load) 훅 — userId·repo 를 아는 TaskRuntime 이 바인딩한다.
@@ -150,7 +151,7 @@ export function createProceduralTools(
                 required: ['skill_id'],
             },
         },
-        handler: async (args): Promise<MCPToolResult> => {
+        handler: async (args, _user, extra): Promise<MCPToolResult> => {
             if (!procedural) return h.textResult('절차 스킬 재생이 비활성화되어 있습니다 (스킬 기능이 꺼져 있음).', true);
             const skillId = h.str(args.skill_id).trim();
             if (!skillId) return h.textResult('skill_id 가 필요합니다.', true);
@@ -181,22 +182,15 @@ export function createProceduralTools(
             try {
                 if (spec.kind === 'browser') {
                     // 로컬 브라우저(runBrowserSpec)는 저장된 절차의 재생을 지원하지 않는다 — 재생은 승인 결속(사이트 정책)을 거치지 않는다.
-                    if (!sandbox.isBrowserEnabled || sandbox.runBrowserSpec) return h.textResult(h.browserUnavailable, true);
+                    if (!sandbox.isBrowserEnabled || sandbox.runBrowserSpec || !sandbox.runBrowserActions) return h.textResult(h.browserUnavailable, true);
                     const renderedActions = deepSub(spec.actions ?? []);
-                    const urlBlock = await h.browserUrlBlock(Array.isArray(renderedActions) ? renderedActions : []);
+                    const actions = Array.isArray(renderedActions) ? renderedActions : [];
+                    const urlBlock = await h.browserUrlBlock(actions);
                     if (urlBlock) return h.textResult(urlBlock, true);
-                    const live = liveFrameSpec(); // tools.ts browser 와 같이 실행 중 화면을 남긴다(꺼져 있으면 null)
-                    const specOut = {
-                        actions: renderedActions,
-                        ...(Array.isArray(spec.allowlist) ? { allowlist: deepSub(spec.allowlist) } : {}),
-                        ...(sandbox.browserStatePath ? { statePath: sandbox.browserStatePath } : {}),
-                        ...(live ? { live } : {}),
-                    };
-                    const { result: r } = await h.runFresh(
-                        sandbox, { prefix: '.browser-actions', ext: '.json' }, JSON.stringify(specOut),
-                        (p) => sandbox.runBrowser(p),
-                    );
-                    browserMetrics?.(r.stdout); // Stage 0 계측(fail-open)
+                    // browser 도구와 같은 공유 브라우저에서 돈다 — 쓰기 판정·호출 기록은 치환 뒤 액션으로 한다
+                    const allowlist = Array.isArray(spec.allowlist) ? (deepSub(spec.allowlist) as unknown[]).map(String) : undefined;
+                    const r = await sandbox.runBrowserActions({ actions, ...(allowlist ? { allowlist } : {}) }, { signal: extra?.signal });
+                    if (!getBrowserCallContext()?.settlement?.notRun) browserMetrics?.(r.stdout); // Stage 0 계측(fail-open)
                     return h.formatExec(r);
                 }
                 // kind === 'script'
@@ -210,6 +204,8 @@ export function createProceduralTools(
                 }
                 return h.formatExec(await sandbox.exec(code));
             } catch (e) {
+                // 미해결 쓰기 확인의 주차 — 결과로 삼키면 재개 때 같은 호출을 이어받지 못한다
+                if (e instanceof AgentTaskParked) throw e;
                 return h.textResult(`스킬 재생 실패: ${e instanceof Error ? e.message : String(e)}`, true);
             }
             };

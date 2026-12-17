@@ -52,7 +52,7 @@ it('소유자는 eligible true 와 읽은 내용을 받는다', async () => {
     await handler(PATH)(req(), res);
     expect(res.statusCode).toBe(200);
     expect(res.body.data).toEqual({ eligible: true, status: 'running', ...LIVE });
-    expect(readLiveView).toHaveBeenCalledWith(workdir, { frameAt: undefined });
+    expect(readLiveView).toHaveBeenCalledWith('t1', workdir, { frameAt: undefined });
 });
 
 it('관리자가 남의 작업을 보면 eligible false · not_owner', async () => {
@@ -107,5 +107,5 @@ it.each([
 ])('frameAt 쿼리 %p 는 %p 로 넘긴다', async (q, expected) => {
     const res = mockRes();
     await handler(PATH)(req(undefined, { frameAt: q }), res);
-    expect(readLiveView).toHaveBeenCalledWith(workdir, { frameAt: expected });
+    expect(readLiveView).toHaveBeenCalledWith('t1', workdir, { frameAt: expected });
 });

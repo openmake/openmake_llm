@@ -1,4 +1,4 @@
-/** 실시간 작업 화면 설정 — 기본값·env 끄기·러너 spec 모양·diff 제외 목록. */
+/** 실시간 작업 화면 설정 — 기본값·env 끄기·diff 제외 목록. */
 const LIVE_ENV_KEYS = [
     'TASK_SANDBOX_LIVE_VIEW',
     'TASK_SANDBOX_LIVE_FRAME_INTERVAL_MS',
@@ -32,8 +32,6 @@ describe('config/agent-task-live-view', () => {
         const { LIVE_VIEW } = loadLiveView();
         expect(LIVE_VIEW).toEqual({
             ENABLED: true,
-            FRAME_FILE: '.live-frame.jpg',
-            META_FILE: '.live-frame.json',
             TERMINAL_FILE: '.live-terminal.json',
             FRAME_MIN_INTERVAL_MS: 700,
             FRAME_MAX_BYTES: 2097152,
@@ -55,18 +53,11 @@ describe('config/agent-task-live-view', () => {
         expect(LIVE_VIEW.TERMINAL_WRITE_MS).toBe(250);
     });
 
-    it('TASK_SANDBOX_LIVE_VIEW=false 면 liveFrameSpec 은 null', () => {
-        const { LIVE_VIEW, liveFrameSpec } = loadLiveView({ TASK_SANDBOX_LIVE_VIEW: 'false' });
-        expect(LIVE_VIEW.ENABLED).toBe(false);
-        expect(liveFrameSpec()).toBeNull();
+    it('TASK_SANDBOX_LIVE_VIEW=false 면 끈다', () => {
+        expect(loadLiveView({ TASK_SANDBOX_LIVE_VIEW: 'false' }).LIVE_VIEW.ENABLED).toBe(false);
     });
 
-    it('liveFrameSpec 은 파일명과 간격을 싣는다', () => {
-        const { liveFrameSpec } = loadLiveView();
-        expect(liveFrameSpec()).toEqual({ framePath: '.live-frame.jpg', metaPath: '.live-frame.json', minIntervalMs: 700 });
-    });
-
-    it('CODE_DIFF_INTERNAL_FILES 기본값에 실시간 화면 파일 셋이 들어 있다', () => {
+    it('CODE_DIFF_INTERNAL_FILES 기본값에 터미널 파일과 이전 판의 브라우저 파일이 들어 있다', () => {
         const { CODE_DIFF_INTERNAL_FILES } = withEnv({}, () => require('../agent-task-tools') as typeof import('../agent-task-tools'));
         expect(CODE_DIFF_INTERNAL_FILES).toEqual(expect.arrayContaining([
             '/.browser-state.json', '/.omk-browser-session.mjs', '/_exec.py',

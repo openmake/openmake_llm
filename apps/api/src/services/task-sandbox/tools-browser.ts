@@ -1,24 +1,21 @@
 /**
  * 브라우저 도구(browser) — tools.ts 에서 분리 (max-lines 가드).
- * 샌드박스: 별도 일회성 컨테이너의 chromium. 로컬 실행기(P2): 사용자 PC 전용 프로필 Chrome + 사이트 정책.
+ * 샌드박스: 작업마다 하나인 공유 브라우저 데몬의 chromium(사용자와 함께 씀). 로컬 실행기(P2): 사용자 PC 전용 프로필 Chrome + 사이트 정책.
  *
  * @module services/task-sandbox/tools-browser
  */
 import { BROWSER_FLOW_TOOL_NOTE, getBrowserLocalBlockedMessage, getBrowserSiteApprovalRequiredMessage, getLocalBrowserToolDescription } from '../../prompts/agent-task-prompt';
+import { getSharedBrowserToolDescription } from '../../prompts/agent-task-browser-session';
 import { validateBrowserFlow } from '@openmake/config';
-import { liveFrameSpec } from '../../config/agent-task-live-view';
+import { getBrowserCallContext } from '../../utils/tool-call-context';
 import { approvedHostsOf, approvedUploadsOf, areSiteWritesApproved, browserUploadRefusal, sitePlanNeedsApproval } from './browser-site-approval';
 import type { MCPToolDefinition, MCPToolResult } from '../../tool-contract/types';
 import type { TaskExecutor, ExecResult } from './executor';
 
-/** tools.ts 의 공용 도우미 — 결과 포맷·임시 파일 실행·주소 검사. */
+/** tools.ts 의 공용 도우미 — 결과 포맷·주소 검사. */
 interface BrowserToolHelpers {
     textResult: (text: string, isError?: boolean) => MCPToolResult;
     formatExec: (r: ExecResult) => MCPToolResult;
-    runFresh: (
-        sandbox: TaskExecutor, name: { dir?: string; prefix: string; ext: string }, content: string,
-        run: (relPath: string) => Promise<ExecResult>,
-    ) => Promise<{ result: ExecResult; relPath: string }>;
     browserUnavailable: string;
     browserUrlBlock: (actions: readonly unknown[]) => Promise<string | null>;
 }
@@ -31,15 +28,7 @@ export function createBrowserTool(
     return {
         tool: {
             name: 'browser',
-            description: sandbox.runBrowserSpec ? getLocalBrowserToolDescription(sandbox.supportsBrowserUpload === true) : '일회성 컨테이너의 chromium 으로 웹 브라우저를 자동화합니다(G2). 호출마다 빈 페이지(about:blank)에서 새로 시작하므로(쿠키·로그인만 유지) goto 와 이어지는 액션을 한 actions 배열에 함께 넣으세요. actions 배열을 순서대로 실행: ' +
-                'goto{url} · click{selector} · fill{selector,text} · press{key} · wait{ms} · waitFor{selector} · ' +
-                'screenshot{path?} · extractText{selector?} · extractHtml{selector?}. 결과를 JSON 으로 반환합니다. ' +
-                BROWSER_FLOW_TOOL_NOTE +
-                '페이지가 띄운 확인창은 그 액션 결과의 dialogs 에 실립니다 — confirm·prompt 는 기본으로 취소되고, 수락하려면 ' +
-                '확인창을 띄우는 액션 앞에 dialog{accept:true,promptText?} 를 넣으세요. ' +
-                'CSS 셀렉터(click/fill)가 실패하면 snapshot 으로 상호작용 요소를 {role,name,index} 목록으로 얻은 뒤 ' +
-                'smartClick{role,name,nth?}·smartFill{role,name,text,nth?} 로 재시도하세요(CSS 변동에 견고). ' +
-                '네트워크는 샌드박스 정책(none/restricted)에 따라 제한됩니다.',
+            description: sandbox.runBrowserSpec ? getLocalBrowserToolDescription(sandbox.supportsBrowserUpload === true) : getSharedBrowserToolDescription(BROWSER_FLOW_TOOL_NOTE),
             inputSchema: {
                 type: 'object',
                 properties: {
@@ -57,7 +46,7 @@ export function createBrowserTool(
                 required: ['actions'],
             },
         },
-        handler: async (args): Promise<MCPToolResult> => {
+        handler: async (args, _user, extra): Promise<MCPToolResult> => {
             if (!sandbox.isBrowserEnabled) {
                 return h.textResult(h.browserUnavailable, true);
             }
@@ -90,26 +79,15 @@ export function createBrowserTool(
                 browserMetrics?.(lr.stdout);
                 return h.formatExec(lr);
             }
+            if (!sandbox.runBrowserActions) return h.textResult(h.browserUnavailable, true);
             const urlBlock = await h.browserUrlBlock(actions);
             if (urlBlock) return h.textResult(urlBlock, true);
-            const live = liveFrameSpec(); // 실행 중 화면을 작업 폴더 숨김 파일에 쓰게 한다(꺼져 있으면 null)
-            const spec = {
-                actions,
-                ...(Array.isArray(args.allowlist) ? { allowlist: args.allowlist } : {}),
-                ...(sandbox.browserStatePath ? { statePath: sandbox.browserStatePath } : {}),
-                ...(live ? { live } : {}),
-            };
-            let r: ExecResult;
-            try {
-                // 메인 샌드박스(network none)가 아닌 별도 일회성 컨테이너에서 실행.
-                ({ result: r } = await h.runFresh(
-                    sandbox, { prefix: '.browser-actions', ext: '.json' }, JSON.stringify(spec),
-                    (p) => sandbox.runBrowser(p),
-                ));
-            } catch (e) {
-                return h.textResult(`액션 파일 쓰기 실패: ${e instanceof Error ? e.message : String(e)}`, true);
-            }
-            browserMetrics?.(r.stdout); // Stage 0 계측(fail-open)
+            // 작업마다 하나인 공유 브라우저(메인 샌드박스와 분리된 데몬)에서 실행한다. 확인 대기 주차(AgentTaskParked)는 런타임이 다시 던진다
+            const r = await sandbox.runBrowserActions({
+                actions, ...(Array.isArray(args.allowlist) ? { allowlist: args.allowlist.map(String) } : {}),
+            }, { signal: extra?.signal });
+            // 실행하지 않은 호출은 실패율 계측에 넣지 않는다
+            if (!getBrowserCallContext()?.settlement?.notRun) browserMetrics?.(r.stdout); // Stage 0 계측(fail-open)
             return h.formatExec(r);
         },
     };

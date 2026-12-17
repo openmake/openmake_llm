@@ -199,9 +199,8 @@ export const ASK_HUMAN = {
 
 /**
  * 작업 변경분(diff)에서 빼는 내부 파일 — 제품이 작업 공간에 스스로 쓰는 파일이라 사용자 산출물이 아니다.
- * 브라우저 로그인 상태 파일(config/task-sandbox BROWSER_SESSION.STATE_FILE·SCRIPT_FILE)과 python_execute 가 파일명 없이
- * 실행할 때 쓰는 임시 스크립트. 2026-10-04 라이브 시험에서 이 파일들이 산출물 diff 에 섞여 나왔다.
- * 실시간 작업 화면 파일(config/agent-task-live-view LIVE_VIEW 의 FRAME_FILE·META_FILE·TERMINAL_FILE)도 뺀다.
+ * python_execute 가 파일명 없이 실행할 때 쓰는 임시 스크립트와 실시간 작업 화면의 터미널 파일(LIVE_VIEW.TERMINAL_FILE).
+ * 브라우저 파일(로그인 상태·화면·스크립트)은 이전 판이 쓰던 이름이다 — 그때 만든 작업 공간에 남아 있을 수 있어 그대로 뺀다.
  * AGENT_TASK_DIFF_INTERNAL_FILES 로 바꾼다(쉼표 구분, .gitignore 패턴).
  */
 export const CODE_DIFF_INTERNAL_FILES: readonly string[] = (process.env.AGENT_TASK_DIFF_INTERNAL_FILES

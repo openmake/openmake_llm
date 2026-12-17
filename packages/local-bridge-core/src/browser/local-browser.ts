@@ -1,7 +1,7 @@
 /**
  * LocalBrowser — 사용자 PC 의 전용 프로필 Chrome 에서 브라우저 액션을 실행한다 (Companion P2, 2026-10-04).
  *
- * 서버 샌드박스의 브라우저 러너(infra/task-runtime/browser-runner.mjs)와 **같은 액션 형식·같은 결과 형식**을 쓴다 —
+ * 서버 샌드박스의 공유 브라우저(infra/task-runtime/browser-actions.mjs)와 **같은 액션 형식·같은 결과 형식**을 쓴다 —
  * 서버의 `browser` 도구가 실행 위치만 바꿔 그대로 쓸 수 있어야 한다. 다른 점:
  *   - 호출이 끝나도 창과 로그인 상태가 남는다(작업마다 창 하나). 서버 러너는 호출마다 새 브라우저다.
  *   - 실행 직전에 **실제 탭의 주소**로 사이트 정책을 다시 판정한다(@openmake/config checkBrowserAction).

@@ -133,7 +133,9 @@ const BASE_AUDIT_ACTION_SEVERITY = {
     // ── 에이전트 작업 ──
     'agent_task_local_create': null,
     'agent_task_browser_takeover': null,
+    'agent_task_browser_force_takeover': null,
     'agent_task_browser_release': null,
+    'agent_task_browser_handoff_answer': null,
     'agent_task.internal_only_enforced': null,
     'chat.egress_internal_only': null,
     'agent_task.retention_purged': null,

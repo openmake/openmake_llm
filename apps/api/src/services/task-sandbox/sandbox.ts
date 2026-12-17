@@ -14,27 +14,25 @@
  *
  * @module services/task-sandbox/sandbox
  */
-import { existsSync } from 'fs';
 import { randomUUID } from 'crypto';
 import { mkdir, rm, readFile as fsReadFile, readdir, stat, realpath } from 'fs/promises';
 import { resolve, sep, join, dirname, relative } from 'path';
-import { getTaskSandboxConfig, BROWSER_SESSION, type TaskSandboxConfig } from '../../config/task-sandbox';
-import { BROWSER_RUN } from '../../config/agent-task-browser-web';
-import { BROWSER_TAKEOVER_DISCARDED_MESSAGE } from '../../prompts/agent-task-browser-web';
-import { guardBrowserResult } from './browser-result-guard';
+import { getTaskSandboxConfig, type TaskSandboxConfig } from '../../config/task-sandbox';
 import type { TaskExecutor, ExecResult } from './executor';
 import { wrapPipeline, readPipeStatus, PIPE_STATUS_TAG_PREFIX } from './pipe-status';
 import { SANDBOX_WORKSPACE_DIR } from './workspace-path';
 import { createLogger } from '../../utils/logger';
 import { withLiveTerminal } from './live-terminal';
-import { sanitizeId, buildRunArgs, buildBrowserRunArgs, browserRunContainerName, buildWriteArgs, EXEC_ID_ENV, buildKillExecArgs, runProcess } from './sandbox-docker-cli';
+import { sanitizeId, buildRunArgs, buildWriteArgs, EXEC_ID_ENV, buildKillExecArgs, runProcess } from './sandbox-docker-cli';
 import { safeRealWorkspacePath, dirSizeBytes, listWorkspaceFilesAt, readWorkspaceFileBounded } from './sandbox-workspace-fs';
 import { writeFileAtomicNoFollow, copyFileNoFollow, ensurePrivateRoot } from './sandbox-host-write';
+import { clearLegacyBrowser } from './browser-legacy-cleanup';
+import { reapStaleLoginStates, removeLoginState } from './browser-login-state';
 
 // 기존 소비처(runtime/tools 등)가 './sandbox' 에서 ExecResult 를 import 하므로 재노출 유지.
 export type { ExecResult } from './executor';
 // docker 인자 조립·runProcess 와 workspace 경로 가드·나열은 max-lines 가드로 분리 — 기존 import 경로 유지용 재노출.
-export { sanitizeId, buildRunArgs, buildBrowserRunArgs, browserRunContainerName, buildWriteArgs, buildKillExecArgs, runProcess } from './sandbox-docker-cli';
+export { sanitizeId, buildRunArgs, buildWriteArgs, buildKillExecArgs, runProcess } from './sandbox-docker-cli';
 export { safeResolveWorkspacePath, safeRealWorkspacePath, dirSizeBytes, listWorkspaceFilesAt } from './sandbox-workspace-fs';
 
 const logger = createLogger('TaskSandbox');
@@ -63,6 +61,8 @@ export class TaskSandbox implements TaskExecutor {
     private created = false;
     /** 실행 중인 exec — abortRunning 이 중단시킨다. */
     private readonly running = new Set<AbortController>();
+    /** 이 실행의 공유 브라우저 세션(처음 쓸 때 소유 번호를 올린다) */
+    private sharedBrowser?: import('./browser-session-service').SharedBrowserSession;
 
     constructor(taskId: string, cfg: TaskSandboxConfig = getTaskSandboxConfig()) {
         this.taskId = taskId;
@@ -92,6 +92,8 @@ export class TaskSandbox implements TaskExecutor {
         // 동명 잔존 컨테이너 제거(이전 비정상 종료 대비).
         await runProcess(this.cfg.dockerPath, ['rm', '-f', this.containerName],
             { timeoutMs: 10_000, outputCap: 4096 });
+        // 배포 전에 시작한 작업 — 셸이 옛 로그인 상태를 읽지 못하게 먼저 치운다(못 치우면 컨테이너를 만들지 않는다)
+        await clearLegacyBrowser(this.taskId, this.hostWorkdir, this.cfg);
         const args = buildRunArgs(this.containerName, this.hostWorkdir, this.cfg);
         const r = await runProcess(this.cfg.dockerPath, args, { timeoutMs: 30_000, outputCap: 8192 });
         if (r.exitCode !== 0) {
@@ -154,43 +156,20 @@ export class TaskSandbox implements TaskExecutor {
     get isBrowserEnabled(): boolean { return this.cfg.browserEnabled; }
 
     /**
-     * 세션 지속(#2 Part A) ON 이면 storageState 파일명, OFF 면 null.
-     * 사용자가 브라우저를 넘겨받아 남긴 상태 파일이 있으면 설정이 꺼져 있어도 이어받는다 — 그러려고 넘겨받은 것이다.
+     * 공유 샌드박스 브라우저 실행 — 작업마다 하나인 데몬(omk-browser-*, 작업 폴더 미마운트)에서 돈다. 메인 컨테이너(network none)와
+     * 분리돼 bash/python 은 인터넷·로그인 상태·화면에 닿지 않는다. 스크린샷은 데몬이 돌려준 것을 여기서 작업 폴더에 쓴다.
      */
-    get browserStatePath(): string | null {
-        return this.cfg.browserPersist || existsSync(join(this.hostWorkdir, BROWSER_SESSION.STATE_FILE)) ? BROWSER_SESSION.STATE_FILE : null;
-    }
-
-    /**
-     * 브라우저 액션을 별도 일회성 컨테이너(browserNetwork)에서 실행 — 메인 컨테이너(network none)와
-     * 분리해 bash/python 인터넷 미접근 보장. workspace 공유(스크린샷 저장). actionsRelPath 는 사전에 쓰여 있어야 함.
-     */
-    async runBrowser(actionsRelPath: string): Promise<ExecResult> {
+    async runBrowserActions(spec: { actions: unknown[]; allowlist?: string[] }, opts: { signal?: AbortSignal }): Promise<ExecResult> {
         this.assertCreated();
-        // 사용자가 넘겨받은 동안에는 실행하지 않는다 — 같은 상태 파일을 두 브라우저가 쓰면 돌려줄 때 덮어쓴다.
-        const { isBrowserSessionActive, BROWSER_SESSION_BUSY_MESSAGE } = await import('./browser-session');
-        if (await isBrowserSessionActive(this.taskId, this.cfg)) {
-            return { stdout: '', stderr: BROWSER_SESSION_BUSY_MESSAGE, exitCode: -1, truncated: false, timedOut: false, durationMs: 0 };
-        }
-        // egress 프록시 ON: internal 망 + 프록시 보장 후 그 URL 을 브라우저에 주입.
-        let proxyUrl: string | undefined;
-        if (this.cfg.egressProxyEnabled) {
-            const { ensureEgressProxy } = await import('./egress-proxy');
-            proxyUrl = await ensureEgressProxy(this.cfg);
-        }
-        const name = browserRunContainerName(this.taskId);
-        const args = buildBrowserRunArgs(this.hostWorkdir, actionsRelPath, this.cfg, proxyUrl, name);
-        const r = await runProcess(this.cfg.dockerPath, args, {
-            timeoutMs: Math.max(this.cfg.execTimeoutMs, BROWSER_RUN.MIN_TIMEOUT_MS),
-            outputCap: this.cfg.outputCap,
-            // 시간 초과 — CLI 만 죽이면 컨테이너(chromium)는 계속 돈다. 이름으로 컨테이너까지 지운다.
-            onStop: () => runProcess(this.cfg.dockerPath, ['rm', '-f', name], { timeoutMs: 10_000, outputCap: 4096 }),
+        const [{ runBrowserActions }, { SharedBrowserSession }, { createUnresolvedWriteGate }] = await Promise.all([
+            import('./browser-call-runner'), import('./browser-session-service'), import('./browser-unresolved-gate'),
+        ]);
+        this.sharedBrowser ??= new SharedBrowserSession(this.taskId);
+        return runBrowserActions(spec, opts, {
+            session: this.sharedBrowser,
+            gate: createUnresolvedWriteGate(this.taskId, this.cfg.approvalTimeoutMs),
+            writeShot: (name, data) => this.writeFile(name, data),
         });
-        // 실행 중에 사용자가 넘겨받았으면 결과를 버린다 — 시작 전 확인만으로는 그 사이의 넘겨받기를 놓친다.
-        if (BROWSER_RUN.TAKEOVER_RECHECK_ENABLED && await isBrowserSessionActive(this.taskId, this.cfg)) {
-            return { ...r, stdout: '', stderr: BROWSER_TAKEOVER_DISCARDED_MESSAGE, exitCode: -1 };
-        }
-        return guardBrowserResult(r);
     }
 
     /** workspace 내 파일 쓰기 (호스트 bind-mount 직접). 경로 가드(어휘+실경로) + 디스크 쿼터 적용.
@@ -264,12 +243,13 @@ export class TaskSandbox implements TaskExecutor {
     /**
      * 컨테이너 정리. 멱등. removeWorkspace=true(기본) 면 workspace 도 삭제,
      * false 면 산출물 회수(다운로드)를 위해 workspace 를 보존하고 컨테이너만 제거한다.
+     * stopBrowser — 작업이 끝났을 때만 true. 주차·서버 종료에서는 브라우저를 남긴다(사용자가 넘겨받아 조작하는 때이고, 재개하면 이어 쓴다).
      */
-    async cleanup(removeWorkspace = true): Promise<void> {
-        // 작업 공간을 지울 때만 넘겨받은 브라우저 세션을 내린다(세션이 그 공간을 쓴다). 보존할 때는 두고 유휴 상한에 맡긴다 —
-        // 승인 대기로 주차될 때도 이 정리가 도는데, 그때가 바로 사용자가 넘겨받아 조작하는 때다.
-        if (removeWorkspace) {
-            await import('./browser-session').then((m) => m.stopBrowserSession(this.taskId, this.cfg)).catch(() => { /* best-effort */ });
+    async cleanup(removeWorkspace = true, opts: { stopBrowser?: boolean } = {}): Promise<void> {
+        if (removeWorkspace || opts.stopBrowser) {
+            const { stopTaskBrowser, dropBrowserLoginState } = await import('./browser-lifecycle');
+            await stopTaskBrowser(this.taskId, { saveState: !removeWorkspace });
+            if (removeWorkspace) await dropBrowserLoginState(this.taskId, this.cfg);
         }
         await runProcess(this.cfg.dockerPath, ['stop', '-t', '5', this.containerName],
             { timeoutMs: 15_000, outputCap: 4096 });
@@ -306,19 +286,24 @@ export async function reapStaleWorkspaces(
             if (nowMs - s.mtimeMs > cfg.workspaceTtlMs) {
                 await rm(dir, { recursive: true, force: true });
                 removed++;
+                await removeLoginState(e.name, cfg);
             }
         } catch { /* best-effort */ }
     }
+    await reapStaleLoginStates(nowMs, cfg);
     if (removed) logger.info(`stale workspace ${removed}개 정리(TTL ${cfg.workspaceTtlMs}ms)`);
     return removed;
 }
 
+/** 이전 판의 일회성 브라우저 러너 컨테이너 — 배포 직전에 돌던 것이 남을 수 있어 부팅 청소만 남긴다 */
+const LEGACY_BROWSER_RUN_PREFIX = 'omk-brun-';
+
 /**
- * 부팅 시 고아 task 컨테이너(omk-task-*)와 일회성 브라우저 컨테이너(omk-brun-*) 청소 — 비정상 종료로 남은 컨테이너 회수.
+ * 부팅 시 고아 task 컨테이너(omk-task-*)와 이전 판의 일회성 브라우저 컨테이너(omk-brun-*) 청소 — 비정상 종료로 남은 컨테이너 회수.
  */
 export async function reapOrphanTaskSandboxes(cfg: TaskSandboxConfig = getTaskSandboxConfig()): Promise<number> {
     const ids: string[] = [];
-    for (const prefix of [CONTAINER_PREFIX, BROWSER_RUN.CONTAINER_PREFIX]) {
+    for (const prefix of [CONTAINER_PREFIX, LEGACY_BROWSER_RUN_PREFIX]) {
         const list = await runProcess(cfg.dockerPath,
             ['ps', '-aq', '--filter', `name=${prefix}`], { timeoutMs: 10_000, outputCap: 65536 });
         ids.push(...list.stdout.split('\n').map((s) => s.trim()).filter(Boolean));

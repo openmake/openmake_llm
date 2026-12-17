@@ -1,5 +1,5 @@
 /**
- * 실시간 작업 화면 읽기 — 작업 폴더의 숨김 파일(LIVE_VIEW.FRAME_FILE·META_FILE·TERMINAL_FILE)을 안전하게 읽는다.
+ * 실시간 작업 화면 읽기 — 터미널은 작업 폴더의 숨김 파일(LIVE_VIEW.TERMINAL_FILE)에서, 브라우저 화면은 공유 브라우저에서.
  *
  * 에이전트 bash 는 작업 폴더를 마음대로 쓸 수 있다 — 숨김 파일을 심링크·거대 파일·FIFO·깨진 JSON·틀린 타입으로
  * 바꿀 수 있다고 가정한다. 실경로 검사(safeRealWorkspacePath)로 폴더 밖을 거부하고, O_NOFOLLOW·O_NONBLOCK 으로
@@ -9,23 +9,23 @@
  * @module services/task-sandbox/live-view
  */
 import { open, constants } from 'fs/promises';
+import type { BrowserControl } from '@openmake/shared-types';
 import { safeRealWorkspacePath } from './sandbox';
 import type { LiveTerminalState } from './live-terminal';
+import { readLiveBrowserFrame } from './live-browser-frame';
 import { LIVE_VIEW } from '../../config/agent-task-live-view';
 
-/** 프레임 메타 주소의 길이 상한(자). */
-const META_URL_MAX_CHARS = 2000;
-/** 프레임 메타 제목의 길이 상한(자). */
-const META_TITLE_MAX_CHARS = 300;
 /** 터미널 명령의 길이 상한(자) — 앞부분을 남긴다. */
 const TERMINAL_COMMAND_MAX_CHARS = 2000;
-/** JSON 숨김 파일(meta·terminal)의 크기 상한(byte) — 출력 꼬리(자)에 UTF-8·JSON 이스케이프 여유를 둔다. */
+/** 터미널 숨김 파일의 크기 상한(byte) — 출력 꼬리(자)에 UTF-8·JSON 이스케이프 여유를 둔다. */
 const JSON_MAX_BYTES = 1024 * 1024;
 
 export interface LiveViewData {
+    /** 사용자가 넘겨받은 동안(handing_over·user)에는 browser 를 주지 않는다 — 화면은 이 값으로 그 이유를 안내한다. */
+    browserControl: BrowserControl;
     /**
-     * image = JPEG base64 — 이미지가 없거나 상한을 넘으면 null(메타는 남는다).
-     * unchanged = 요청한 frameAt 이 meta.at 과 같아 이미지를 다시 보내지 않았다(그때만 true 로 붙는다).
+     * image = JPEG base64 — 크기 상한을 넘으면 null.
+     * unchanged = 요청한 frameAt 이 at 과 같아 이미지를 다시 보내지 않았다(그때만 true 로 붙고 image 는 null).
      */
     browser: { image: string | null; unchanged?: boolean; url: string; title: string; at: number } | null;
     terminal: LiveTerminalState | null;
@@ -77,20 +77,20 @@ function toTerminal(j: Record<string, unknown> | null): LiveTerminalState | null
     };
 }
 
-/** opts.frameAt — 화면이 이미 가진 프레임 시각(meta.at). 같으면 이미지를 읽지 않는다(1초 폴링의 응답 크기 줄이기). */
-export async function readLiveView(hostWorkdir: string, opts: { frameAt?: number } = {}): Promise<LiveViewData> {
-    const [meta, terminal] = await Promise.all([
-        readJson(hostWorkdir, LIVE_VIEW.META_FILE),
+/** opts.frameAt — 화면이 이미 가진 프레임 시각(at). 같으면 이미지를 빼고 답한다(1초 폴링의 응답 크기 줄이기). */
+export async function readLiveView(
+    taskId: string, hostWorkdir: string, opts: { frameAt?: number } = {}, readFrame: typeof readLiveBrowserFrame = readLiveBrowserFrame,
+): Promise<LiveViewData> {
+    const [live, terminal] = await Promise.all([
+        // 제어권을 읽지 못하면 화면도 주지 않는다 — 사용자가 넘겨받은 화면일 수 있다
+        readFrame(taskId).catch(() => ({ browserControl: 'none' as const, frame: null })),
         readJson(hostWorkdir, LIVE_VIEW.TERMINAL_FILE),
     ]);
-    if (!meta || typeof meta.url !== 'string' || typeof meta.title !== 'string' || !isNum(meta.at)) {
-        return { browser: null, terminal: toTerminal(terminal) };
-    }
-    const head = { url: meta.url.slice(0, META_URL_MAX_CHARS), title: meta.title.slice(0, META_TITLE_MAX_CHARS), at: meta.at };
-    if (opts.frameAt === meta.at) return { browser: { image: null, unchanged: true, ...head }, terminal: toTerminal(terminal) };
-    const image = await readBounded(hostWorkdir, LIVE_VIEW.FRAME_FILE, LIVE_VIEW.FRAME_MAX_BYTES);
+    const { frame, browserControl } = live;
+    const unchanged = frame !== null && opts.frameAt === frame.at;
     return {
-        browser: { image: image && image.length > 0 ? image.toString('base64') : null, ...head },
+        browserControl,
+        browser: frame && (unchanged ? { ...frame, image: null, unchanged: true } : { ...frame }),
         terminal: toTerminal(terminal),
     };
 }

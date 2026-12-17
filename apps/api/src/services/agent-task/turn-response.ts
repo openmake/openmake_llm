@@ -15,6 +15,7 @@ import { createLogger } from '../../utils/logger';
 import { shouldAdoptFinalTurnAnswer } from './turn-gate';
 import { recoverTextToolCalls } from './text-tool-calls';
 import { ensureUniqueToolCallIds } from './turn-reentry';
+import { assignBrowserCallIds } from './browser-turn';
 import { replyNudge } from './one-shot-notice';
 import { noteThinkingFailure } from './thinking-downgrade';
 import { prepareToolArgs } from './tool-args';
@@ -31,6 +32,8 @@ type EmitStep = (stepType: string, toolName?: string, content?: string | null) =
  */
 export async function normalizeTurnToolCalls(p: {
     result: TurnResult; finalTurnReason: unknown; taskId: string; turn: number; conversation: ChatMessage[]; stepNumber: number; emitStep: EmitStep;
+    /** 공유 샌드박스 브라우저를 쓰는 작업 — browser·skill_run 호출 id 를 새로 정하고 호출 기록을 남긴다 */
+    sharedBrowser?: boolean;
 }): Promise<{ skip: boolean; stepNumber: number }> {
     const { result, finalTurnReason, taskId, turn, conversation, emitStep } = p;
     let stepNumber = p.stepNumber;
@@ -80,6 +83,8 @@ export async function normalizeTurnToolCalls(p: {
         if (recovered.length > 0) { result.tool_calls = recovered; result.content = ''; }
     }
     if (result.tool_calls?.length) result.tool_calls = ensureUniqueToolCallIds(result.tool_calls, conversation, turn);
+    // 브라우저 호출 id 는 받은 값과 관계없이 늘 새로 — 요약·재실행 뒤에도 겹치지 않아야 실행 여부를 id 로 정할 수 있다
+    if (p.sharedBrowser && result.tool_calls?.length) await assignBrowserCallIds(result.tool_calls, taskId);
     return { skip: false, stepNumber };
 }
 

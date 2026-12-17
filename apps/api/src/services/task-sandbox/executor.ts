@@ -93,9 +93,6 @@ export interface TaskExecutor {
     /** browser 도구 활성 여부 (도구 노출 게이트). */
     readonly isBrowserEnabled: boolean;
 
-    /** 브라우저 세션 지속 ON 이면 storageState 상대경로, OFF 면 null. */
-    readonly browserStatePath: string | null;
-
     /** 실행 환경 준비 (docker: 컨테이너 기동 / 원격: 디바이스 세션 확립). 멱등. */
     create(): Promise<void>;
 
@@ -115,12 +112,15 @@ export interface TaskExecutor {
     /** 실행 중인 명령 중단(작업 취소) — 지원하는 실행기만 구현한다. 미구현이면 명령은 타임아웃까지 돈다. */
     abortRunning?(): void;
 
-    /** 브라우저 액션 배치 실행 (actions JSON 은 workspace 상대경로에 사전 기록). */
-    runBrowser(actionsRelPath: string): Promise<ExecResult>;
+    /**
+     * 공유 샌드박스 브라우저(작업마다 하나, 사용자와 함께 씀) 실행 — browser 도구와 브라우저 skill_run 의 진입점.
+     * 도구 호출 문맥(호출 id·체크포인트 여부)이 없으면 실행하지 않는다. 미구현이면(원격 실행기) 샌드박스 브라우저가 없다.
+     */
+    runBrowserActions?(spec: { actions: unknown[]; allowlist?: string[] }, opts: { signal?: AbortSignal }): Promise<ExecResult>;
 
     /**
      * 로컬 브라우저(원격 실행기만 구현, Companion P2) — 사이트 정책으로 액션을 훑어 막을 이동·허용 목록 밖 쓰기를 찾는다.
-     * 구현돼 있으면 browser 도구가 runBrowser(컨테이너) 대신 runBrowserSpec 으로 실행하고, 런타임이 승인 전에 이 계획을 본다.
+     * 구현돼 있으면 browser 도구가 runBrowserSpec 으로 실행하고, 런타임이 승인 전에 이 계획을 본다.
      */
     planBrowserSitePolicy?(actions: readonly unknown[]): Promise<import('@openmake/config').BrowserSitePlan>;
     /** 로컬 브라우저 실행 — approvedHosts·approvedUploads 는 사용자가 이번 호출에서 승인한 호스트·업로드. */
@@ -189,6 +189,9 @@ export interface TaskExecutor {
     notifyApprovalPending?(toolName: string): void;
 
     /** 실행 환경 정리. removeWorkspace=false 면 산출물 회수를 위해 workspace 보존. 멱등. */
-    /** handover: 이어가기로 넘겨준 세그먼트 — 후속이 같은 작업 공간을 쓴다(로컬 worktree 는 지우지 않는다, docker 는 무시). */
-    cleanup(removeWorkspace?: boolean, opts?: { handover?: boolean }): Promise<void>;
+    /**
+     * handover: 이어가기로 넘겨준 세그먼트 — 후속이 같은 작업 공간을 쓴다(로컬 worktree 는 지우지 않는다, docker 는 무시).
+     * stopBrowser: 작업이 끝나 공유 브라우저도 내린다(docker 만 — 주차·서버 종료에서는 남긴다).
+     */
+    cleanup(removeWorkspace?: boolean, opts?: { handover?: boolean; stopBrowser?: boolean }): Promise<void>;
 }

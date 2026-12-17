@@ -465,5 +465,6 @@ export * from "./conversation-share";
 export * from "./agent-task-isolation";
 export * from "./desktop-update";
 export * from "./default-model-selection";
+export * from "./browser-session";
 
 export * from "./developer-quickstart";

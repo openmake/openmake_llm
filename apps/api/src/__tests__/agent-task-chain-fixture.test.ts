@@ -54,6 +54,11 @@ const fakeDb = {
     getUserById: async () => ({ role: 'user' }),
 };
 jest.mock('../data/models/unified-database', () => ({ getUnifiedDatabase: () => fakeDb, getPool: () => ({}) }));
+// 이 체인의 도구는 웹 검색뿐이다. 빈 풀에 질의하면 브라우저 제어권 조회 실패로 이어가기가 대기한다.
+jest.mock('../data/repositories/agent-task-browser-repository', () => ({
+    ...jest.requireActual('../data/repositories/agent-task-browser-repository'),
+    AgentTaskBrowserRepository: jest.fn(() => ({ getSession: async () => undefined })),
+}));
 
 /** 이름 붙인 동작만 저장소에 닿고, 나머지 저장소 메서드는 아무 일도 하지 않는다(관측·이력 기록). */
 const repoOf = (impl: Record<string, (...a: never[]) => unknown>) => new Proxy(impl, {

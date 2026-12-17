@@ -41,7 +41,7 @@ export const ATOMIC_WRITE_TMP_PREFIX = '.omk-write-';
  * 임시 파일에 주어 권한 없는 순간이 보이지 않는다). 임시 파일은 O_EXCL|O_NOFOLLOW 로 만들고
  * 실패하면 지운다. rename 은 같은 파일시스템 안의 교체라 원자적이다(같은 폴더에 만들기 때문).
  */
-export async function writeFileAtomicNoFollow(abs: string, content: string | Buffer, opts: { executable?: boolean } = {}): Promise<void> {
+export async function writeFileAtomicNoFollow(abs: string, content: string | Buffer, opts: { executable?: boolean; mode?: number } = {}): Promise<void> {
     let mode = 0o644;
     try {
         const st = await lstat(abs);
@@ -57,7 +57,7 @@ export async function writeFileAtomicNoFollow(abs: string, content: string | Buf
     try {
         try {
             await fh.writeFile(content);
-            await fh.chmod(opts.executable ? EXECUTABLE_FILE_MODE : mode); // umask 와 무관하게 원래 권한으로
+            await fh.chmod(opts.executable ? EXECUTABLE_FILE_MODE : opts.mode ?? mode); // umask 와 무관하게 원래(또는 정한) 권한으로
             await fh.sync();
         } finally {
             await fh.close();
@@ -90,16 +90,16 @@ export async function copyFileNoFollow(src: string, dest: string): Promise<void>
     }
 }
 
-export async function ensurePrivateRoot(dir: string): Promise<void> {
+export async function ensurePrivateRoot(dir: string, setting = 'TASK_SANDBOX_ROOT'): Promise<void> {
     await mkdir(dir, { recursive: true });
     if ((await lstat(dir)).isSymbolicLink()) {
-        throw new Error(`TASK_SANDBOX_ROOT(${dir}) 가 심링크입니다 — 서버 계정이 소유한 실제 디렉터리를 지정하세요.`);
+        throw new Error(`${setting}(${dir}) 가 심링크입니다 — 서버 계정이 소유한 실제 디렉터리를 지정하세요.`);
     }
     try {
         await chmod(dir, 0o700);
     } catch (err) {
         if ((err as NodeJS.ErrnoException).code === 'EPERM') {
-            throw new Error(`TASK_SANDBOX_ROOT(${dir}) 권한을 0700 으로 바꾸지 못했습니다 — 이 디렉터리는 서버 계정이 소유해야 합니다(must be owned by the server user).`);
+            throw new Error(`${setting}(${dir}) 권한을 0700 으로 바꾸지 못했습니다 — 이 디렉터리는 서버 계정이 소유해야 합니다(must be owned by the server user).`);
         }
         throw err;
     }
