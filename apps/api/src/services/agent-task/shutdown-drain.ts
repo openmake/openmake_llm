@@ -46,6 +46,20 @@ export function isShutdownAbort(signal: AbortSignal): boolean {
     return signal.aborted && signal.reason === AGENT_TASK_SHUTDOWN_ABORT;
 }
 
+/** 실행 소유권을 잃었을 때의 중단 사유 — 다른 서버가 이어 실행하므로 사용자 취소처럼 진행 중인 일을 멈춰 세우지 않는다 */
+export const AGENT_TASK_OWNERSHIP_ABORT = Symbol('agent-task-ownership');
+
+export function isOwnershipAbort(signal: AbortSignal): boolean {
+    return signal.aborted && signal.reason === AGENT_TASK_OWNERSHIP_ABORT;
+}
+
+/** 중단 신호의 종류 — 사용자 취소만 진행 중인 일을 멈춘다. 서버 종료·소유권 상실은 멈추지 않고 손을 뗀다 */
+export function abortKindOf(signal: AbortSignal | undefined): 'cancel' | 'shutdown' | 'ownership' | null {
+    if (!signal?.aborted) return null;
+    if (signal.reason === AGENT_TASK_SHUTDOWN_ABORT) return 'shutdown';
+    return signal.reason === AGENT_TASK_OWNERSHIP_ABORT ? 'ownership' : 'cancel';
+}
+
 /**
  * 종료가 시작된 뒤 들어온 실행을 시작하지 않고 닫는다. 호출부(주차 재개·부팅 복구·예약·트리거)가 claim·생성으로 남긴
  * pending 은 부팅 복구의 조회 대상이 아니므로 queued 로 돌려 둔다(체크포인트가 있으면 이어서, 없으면 처음부터 다시 디스패치된다).

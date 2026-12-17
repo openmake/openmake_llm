@@ -312,6 +312,21 @@ export class AgentTaskBrowserRepository extends BaseRepository {
         return !!result.rowCount;
     }
 
+    /** 대조 대상 — 결과를 아직 확인하지 못한 호출 */
+    async listRunningCalls(taskId: string): Promise<BrowserCallRow[]> {
+        const result = await this.query<BrowserCallRow>(
+            `SELECT * FROM agent_task_browser_calls WHERE task_id = $1 AND state = 'running' ORDER BY created_at`, [taskId]);
+        return result.rows;
+    }
+
+    /** 다시 열 때 갈 주소 — 주소 검사를 통과한 에이전트 결과의 마지막 주소만 쓴다 */
+    async recordLastUrl(taskId: string, ownerGeneration: string, url: string): Promise<boolean> {
+        const result = await this.query(
+            `UPDATE agent_task_browser_sessions SET last_url = $3, updated_at = NOW()
+             WHERE task_id = $1 AND owner_generation = $2`, [taskId, ownerGeneration, url]);
+        return !!result.rowCount;
+    }
+
     async listUnresolved(taskId: string): Promise<string[]> {
         const result = await this.query<{ call_id: string }>(
             `SELECT call_id FROM agent_task_browser_calls

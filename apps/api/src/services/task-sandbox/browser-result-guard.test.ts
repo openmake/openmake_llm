@@ -39,12 +39,26 @@ describe('guardBrowserResult — 리다이렉트로 도착한 주소가 막힌 �
         { i: 1, type: 'extractText', ok: true, text: 'TOP SECRET' },
     ] });
 
-    it('막힌 주소에 도착했으면 결과 본문 대신 차단 안내를 돌려준다', async () => {
+    it('막힌 주소에 도착했으면 내용(본문·주소)은 지우고 액션별 상태만 남긴 채 차단 안내를 돌려준다', async () => {
         const r = await guardBrowserResult(exec(redirected), { validate: validate(['example.com']) });
-        expect(r.stdout).toBe('');
+        // 공유 브라우저는 쓰기가 실행됐는지를 모델이 알아야 한다 — 상태는 남기고 내용만 지운다
+        expect(JSON.parse(r.stdout)).toEqual({ ok: true, results: [
+            { i: 0, type: 'goto', ok: true },
+            { i: 1, type: 'extractText', ok: true },
+        ] });
+        expect(r.stdout).not.toContain('TOP SECRET');
+        expect(r.stdout).not.toContain('internal.corp');
         expect(r.stderr).toBe(getBrowserRedirectBlockedMessage(['http://internal.corp/secret']));
         expect(r.stderr).not.toContain('TOP SECRET');
         expect(r.exitCode).not.toBe(0);
+        expect(r.masked).toBe(true);
+    });
+
+    it('잘린 출력이면 상태를 골라낼 수 없어 내용을 통째로 지운다', async () => {
+        const cut = `${redirected.slice(0, -10)}`;
+        const r = await guardBrowserResult({ ...exec(cut), truncated: true }, { validate: validate(['example.com']) });
+        expect(r.stdout).toBe('');
+        expect(r.masked).toBe(true);
     });
 
     it('도착한 주소가 모두 공개 주소면 결과를 그대로 돌려준다', async () => {
