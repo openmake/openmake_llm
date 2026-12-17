@@ -155,13 +155,18 @@ export const HITL_ALWAYS_WAIT_TOOLS: ReadonlySet<string> = new Set(['ask_human',
 /** 범용 MCP 실행기 — `server` 인자가 가리키는 사용자·전역 MCP 서버의 도구를 실행한다(addons/mcp-runtime/mcp-meta-tools). */
 const MCP_GENERIC_CALL_TOOL = 'mcp_call';
 
+/** PURE: 외부 MCP 서버가 낸 도구 이름(`server::tool` 꼴, tool-router 와 같은 판정)인가 — 범용 실행기는 들지 않는다. */
+export function isMcpServerToolName(toolName: string): boolean {
+    return toolName.includes(MCP_NAMESPACE_SEPARATOR);
+}
+
 /**
- * PURE: 외부 MCP 서버가 제공한 도구를 실행하는 호출인가 — 이름이 `server::tool` 꼴(tool-router 와 같은 판정)이거나
+ * PURE: 외부 MCP 서버가 제공한 도구를 실행하는 호출인가 — 이름이 `server::tool` 꼴(isMcpServerToolName)이거나
  * 범용 실행기 mcp_call 이다. mcp_call 은 인자와 무관하게(늘 MCP 서버 도구를 부른다) true — 인자를 모르는 도구 선별
  * (stripApprovalGatedTools 의 `{}` 판정)에서도 걸러지게. args 는 호출 판정 경로의 계약을 맞추려 받는다.
  */
 export function isThirdPartyTool(toolName: string, _args: Record<string, unknown> = {}): boolean {
-    return toolName.includes(MCP_NAMESPACE_SEPARATOR) || toolName === MCP_GENERIC_CALL_TOOL;
+    return isMcpServerToolName(toolName) || toolName === MCP_GENERIC_CALL_TOOL;
 }
 
 /** PURE: 이 도구의 결과가 대화를 오염시키는가(W3 S3) — 외부 내용을 들여오는 등급(external·network)이거나 외부 MCP 도구.

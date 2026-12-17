@@ -13,7 +13,7 @@ import type { TaskSandboxConfig } from '../../config/task-sandbox';
 import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
 import { splitInternalOnlyTools } from '../../config/internal-only-policy';
 import { floorDeniedUnderPolicy } from '../task-sandbox/approval-floor';
-import { requiredToolsAllBlocked } from '../../config/tool-policy';
+import { isMcpServerToolName, requiredToolsAllBlocked } from '../../config/tool-policy';
 import { getSkillRuntime, LOAD_SKILL_TOOL_NAME } from '../../runtime-ports/skill-runtime';
 import { selectRelevantTools } from './tool-selector';
 import { selectRelevantToolsEmbedding } from './tool-selector-embedding';
@@ -36,6 +36,11 @@ interface AssembledTools {
     removedForInternalOnly: string[];
     /** 호스트에서 실행되는 비-샌드박스 도구 이름(extra + 동적) — 디스패치가 승인 게이트 적용. */
     extraToolNames: Set<string>;
+    /**
+     * 정책 none 의 바닥 판정으로 외부 MCP 서버 도구(`server::tool`)를 하나라도 숨겼는가 — 모델에게 이유를 알리는 데 쓴다.
+     * 범용 실행기·조회 도구만 빠진 경우(쓸 서버 도구가 없음)는 false — 알려도 할 수 있는 일이 없다.
+     */
+    serverToolsHiddenByPolicy: boolean;
 }
 
 /**
@@ -78,6 +83,11 @@ export async function assembleAgentTools(params: {
     });
     const mcpTools = hideFloorDenied(split.kept);
     if (hiddenByFloor.size > 0) logger.info(`[AgentTask] 승인 정책 none — 늘 거절되는 바닥 도구(와 그것으로만 쓰는 도구) ${hiddenByFloor.size}개 제외`);
+    // 세 분기의 공용 반환 — 마지막 hideFloorDenied 가 끝난 뒤(인자 평가 뒤) 숨긴 목록을 본다.
+    const assembled = (tools: ToolDefinition[]): AssembledTools => ({
+        tools, extraToolNames, removedForInternalOnly,
+        serverToolsHiddenByPolicy: [...hiddenByFloor].some(isMcpServerToolName),
+    });
 
     /**
      * 조립된 도구 세트에 load_skill(스킬 카탈로그 포함)을 합류시킨다.
@@ -146,10 +156,7 @@ export async function assembleAgentTools(params: {
         if (dynamicExtra.length > 0) {
             logger.info(`[AgentTask] 동적 도구 ${dynamicExtra.length}개 합류 (${AGENT_TASK_LIMITS.DYNAMIC_TOOLS_MODE}, 예산 ${budget}, 총 ${sandboxTools.length + staticExtra.length + dynamicExtra.length})`);
         }
-        return {
-            tools: hideFloorDenied(await withSkillCatalog([...staticExtra, ...dynamicExtra, ...sandboxTools])),
-            extraToolNames, removedForInternalOnly,
-        };
+        return assembled(hideFloorDenied(await withSkillCatalog([...staticExtra, ...dynamicExtra, ...sandboxTools])));
     }
 
     if (sandboxCfg.enabled) {
@@ -157,7 +164,7 @@ export async function assembleAgentTools(params: {
         // 화이트리스트 도구만으로 진행 — 셸 작업은 불가하나 검색·이미지·작성 작업은 계속 가능.
         const tools = buildExtra(new Set<string>());
         logger.warn(`[AgentTask] 샌드박스 미가용 — extraTools(${extraToolNames.size}개)만으로 진행 (전체 카탈로그 미전달)`);
-        return { tools: hideFloorDenied(await withSkillCatalog(tools)), extraToolNames, removedForInternalOnly };
+        return assembled(hideFloorDenied(await withSkillCatalog(tools)));
     }
 
     // 샌드박스 OFF(legacy) 경로 — 기존대로 전체 MCP 도구 사용.
@@ -165,5 +172,5 @@ export async function assembleAgentTools(params: {
     // 모든 도구가 호스트에서 실행되므로 전부 extraToolNames 에 올려 샌드박스 ON 과 같은 승인 게이트를 태운다(#1469).
     const tools = hideFloorDenied(await withSkillCatalog(mcpTools));
     for (const t of tools) extraToolNames.add(t.function.name);
-    return { tools, extraToolNames, removedForInternalOnly };
+    return assembled(tools);
 }
