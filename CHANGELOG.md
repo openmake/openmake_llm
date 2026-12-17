@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.188.0](https://github.com/openmake/openmake_llm/compare/v1.187.0...v1.188.0) (2026-12-17)
+
+
+### ✨ 기능
+
+* **task-sandbox:** 공유 브라우저 데몬의 메모리 상한을 따로 정한다 ([e44108f](https://github.com/openmake/openmake_llm/commit/e44108f0ccf0c482a7a0386b99a59ee8fc1990f5))
+
+
+### 🐛 버그 수정
+
+* **agent-task:** 관리자 지표가 서버 샌드박스 브라우저 넘겨받기도 따로 센다 ([2f84f31](https://github.com/openmake/openmake_llm/commit/2f84f31ef33e82ec40d03bd88fb8f2108b5e1301))
+* **llm:** LLMClient 도 도구 이름을 규약에 맞게 바꿔 보내고 받은 이름을 되돌린다 ([9fd080e](https://github.com/openmake/openmake_llm/commit/9fd080ed986046c7dc0df363779404f24fe24262))
+* **llm:** 본문 도구 호출을 실제 응답에 연결된 이름으로 복구한다 ([ba7ada2](https://github.com/openmake/openmake_llm/commit/ba7ada21b1f775b02dc7483e6dc47dfb6e4841d7))
+* **web:** 끝난 작업의 실시간 화면이 브라우저를 닫았다고 알린다 ([c6141b1](https://github.com/openmake/openmake_llm/commit/c6141b19cdac36ded070cc4f346da0d6eb89fb08))
+* **web:** 종료 응답에 남은 화면과 인계 상태보다 종료 안내를 우선한다 ([28b9532](https://github.com/openmake/openmake_llm/commit/28b9532b0b69340542f9dcf959b28bc152de06cf))
+
 ## [1.187.0](https://github.com/openmake/openmake_llm/compare/v1.186.0...v1.187.0) (2026-12-17)
 
 
