@@ -237,6 +237,20 @@ export function getLocalExecutorGuidance(opts: { browser?: boolean } = {}): stri
 }
 
 /**
+ * 승인 정책 "건너뜀"(none)으로 외부 MCP 서버 도구를 목록에서 뺐을 때 system 끝에 붙이는 안내.
+ * 모르면 모델이 없는 도구를 셸로 흉내 내고 원인을 "서버 미연결"로 잘못 답했다(2026-12-18 운영 실측).
+ * 개수·이름을 싣지 않는 고정 문장이다 — 같은 정책의 작업끼리 프롬프트 캐시가 갈리지 않게.
+ */
+export function getPolicyHiddenMcpToolsNote(): string {
+    return [
+        '',
+        '## 외부 MCP 도구 (승인 정책 "건너뜀")',
+        '- 이 작업은 승인 정책이 "건너뜀"이라 외부 MCP 서버 도구를 쓸 수 없습니다(도구 목록에서 뺐습니다).',
+        '- 목표가 그 도구를 요구하면 셸 등 다른 도구로 대신하거나 흉내 내지 말고, 그 사실과 "승인 정책을 자동이나 수동으로 바꿔 다시 실행하면 쓸 수 있다"는 것을 최종 답변에 적으세요.',
+    ].join('\n');
+}
+
+/**
  * 입력 첨부 파일이 작업 디렉토리(샌드박스 workspace·로컬 연결 폴더)에 기록됐을 때 goal 메시지에 덧붙이는 안내.
  * fileLines 는 "- uploads/xxx (...)" 형식의 목록 행 — AgentTaskService 가 기록 결과로 조립.
  */

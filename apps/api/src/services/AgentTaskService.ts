@@ -71,6 +71,7 @@ import { executeTurnToolCalls } from './agent-task/turn-executor';
 import { isRecordedBrowserCall } from './agent-task/browser-turn';
 import { normalizeTurnToolCalls, nudgeEmptyResponse, recordResponseStep } from './agent-task/turn-response';
 import { assembleAgentTools } from './agent-task/tool-assembly';
+import { appendPolicyHiddenToolsNote } from './agent-task/policy-hidden-tools-note';
 import { callAgentTurnWithContext } from './agent-task/turn-context';
 import { CacheUsageTally } from './agent-task/cache-usage';
 import { buildAgentTaskSystemContent, resolveSkillToolBindings } from './agent-task/skill-block';
@@ -337,11 +338,13 @@ export class AgentTaskService {
             // agent-task/tool-assembly. extraToolNames = 호스트 실행 도구(디스패치 승인 게이트 대상).
             // injectedSkillIds: 시스템 프롬프트로 전문 주입된 스킬은 load_skill 카탈로그에서 제외
             // (채팅 경로가 활성 바인딩을 제외하는 것과 동일 규칙 — 중복 노출 방지).
-            const { tools, extraToolNames, removedForInternalOnly } = await assembleAgentTools({
+            const { tools, extraToolNames, removedForInternalOnly, serverToolsHiddenByPolicy } = await assembleAgentTools({
                 mcpTools, taskRuntime, sandboxCfg, goal,
                 injectedSkillIds: new Set(skillBindings.map((b) => b.skill_id)),
                 userId,
             });
+            // 정책 none 으로 외부 MCP 서버 도구를 뺐으면 새 대화 system 에 이유를 한 번 알린다(재개는 체크포인트 그대로) — agent-task/policy-hidden-tools-note
+            appendPolicyHiddenToolsNote(conversation, { resume: !!input.resume, serverToolsHidden: serverToolsHiddenByPolicy });
             void auditInternalOnly({ taskId, userId: String(userId), blockedModel: roleState.blockedExternal, removedTools: removedForInternalOnly, egress: taskEgress });
 
             // 턴 중간 재개(124): 결과 없는 tool_call 로 끝난 체크포인트는 LLM 재호출 없이 남은 호출만 실행(turn-reentry).
