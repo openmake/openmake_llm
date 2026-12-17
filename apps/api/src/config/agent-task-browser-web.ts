@@ -6,6 +6,7 @@
  * @module config/agent-task-browser-web
  */
 
+import { createHash } from 'crypto';
 import { BROWSER_URL_GUARD_ENABLED } from './task-sandbox';
 
 function intEnv(raw: string | undefined, def: number): number {
@@ -29,6 +30,47 @@ export const BROWSER_RUN = {
      */
     TAKEOVER_RECHECK_ENABLED: process.env.TASK_SANDBOX_BROWSER_TAKEOVER_RECHECK !== 'false',
 } as const;
+
+/**
+ * 작업마다 하나인 공유 샌드박스 브라우저 데몬(infra/task-runtime/browser-daemon.mjs) — 컨테이너 시작·명령 전송.
+ * 명령은 `docker exec -i … curl` 로 컨테이너 안 루프백에만 보낸다(호스트로 포트를 열지 않는다).
+ */
+export const BROWSER_DAEMON = {
+    /** 데몬과 맞춰야 하는 규약 버전 — 컨테이너 라벨에도 싣고, 다르면 다시 쓰지 않고 새로 띄운다 */
+    PROTOCOL: 1,
+    /** 컨테이너 이름 접두 — 뒤에 작업 id. 영속 샌드박스(omk-task-)·일회성 러너(omk-brun-)의 이름 필터에 걸리지 않아야 한다 */
+    CONTAINER_PREFIX: 'omk-browser-',
+    /** 이미지 안 데몬 경로 */
+    SCRIPT_PATH: '/opt/browser/browser-daemon.mjs',
+    /** 컨테이너 안 루프백 포트 */
+    PORT: 9334,
+    /** 명령 하나의 전송 상한(ms) — 넘으면 실패가 아니라 "모름"으로 돌려준다. result·pause 의 대기(WAIT_MAX_MS)보다 길어야 한다 */
+    COMMAND_TIMEOUT_MS: intEnv(process.env.TASK_SANDBOX_BROWSER_COMMAND_TIMEOUT_MS, 30_000),
+    /** result·pause 가 데몬 안에서 한 번에 기다리는 상한(ms) */
+    WAIT_MAX_MS: 15_000,
+    /** 데몬이 뜨기를 기다리는 상한(ms) */
+    READY_TIMEOUT_MS: intEnv(process.env.TASK_SANDBOX_BROWSER_READY_TIMEOUT_MS, 30_000),
+    /** 명령이 이만큼 없으면 데몬이 스스로 끝난다 — 서버가 사라졌을 때의 안전장치(유휴 정리는 서버의 점검이 맡는다) */
+    IDLE_EXIT_MS: intEnv(process.env.TASK_SANDBOX_BROWSER_DAEMON_IDLE_EXIT_MS, 40 * 60_000),
+    /** 응답 글자 수 상한(UTF-16 단위, runProcess outputCap) — result 에 스크린샷(base64)이 실린다 */
+    OUTPUT_CAP: 16 * 1024 * 1024,
+    /** 한 호출의 스크린샷 총량(base64 글자) — 넘는 스크린샷은 실패로 돌려 응답이 OUTPUT_CAP 을 넘지 않게 한다 */
+    SCREENSHOT_BUDGET_CHARS: 6 * 1024 * 1024,
+    /** 컨테이너 라벨 키 */
+    LABEL: { ROLE: 'omk.role', TASK: 'omk.task', ENV: 'omk.env', PROTOCOL: 'omk.browser-protocol' },
+    /** omk.role 값 */
+    ROLE: 'browser',
+} as const;
+
+/**
+ * 컨테이너 라벨 omk.env 의 값 — 같은 docker 호스트를 쓰는 다른 설치의 브라우저를 정리 대상으로 삼지 않으려는 구분.
+ * TASK_SANDBOX_BROWSER_ENV_LABEL 이 없으면 작업 공간 루트에서 정한다(설치마다 다르고, 재시작해도 같다).
+ */
+export function browserDaemonEnvLabel(workspaceRoot: string, env: NodeJS.ProcessEnv = process.env): string {
+    const set = (env.TASK_SANDBOX_BROWSER_ENV_LABEL ?? '').trim();
+    if (set) return set.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 63);
+    return `ws-${createHash('sha256').update(workspaceRoot).digest('hex').slice(0, 12)}`;
+}
 
 /** 브라우저 실행 결과 검사(services/task-sandbox/browser-result-guard). */
 export const BROWSER_RESULT_GUARD = {

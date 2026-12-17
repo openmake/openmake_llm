@@ -1,0 +1,189 @@
+import { BROWSER_DAEMON, browserDaemonEnvLabel } from '../../config/agent-task-browser-web';
+import { getTaskSandboxConfig } from '../../config/task-sandbox';
+import type { ExecResult } from './executor';
+import {
+    BrowserDaemonError, buildBrowserDaemonBody, buildBrowserDaemonExecArgs, buildBrowserDaemonRunArgs, classifyDaemonExec,
+    ensureBrowserDaemon, sendBrowserDaemonCommand, stopBrowserDaemon, toDaemonResult, type BrowserDaemonOutcome,
+} from './browser-daemon-client';
+import { buildBrowserRunArgs } from './sandbox-docker-cli';
+
+const mockLogged: string[] = [];
+jest.mock('../../utils/logger', () => ({
+    createLogger: () => ({
+        debug: (m: string) => mockLogged.push(m), info: (m: string) => mockLogged.push(m),
+        warn: (m: string) => mockLogged.push(m), error: (m: string) => mockLogged.push(m),
+    }),
+}));
+
+const cfg = { ...getTaskSandboxConfig(), egressProxyEnabled: false, browserNetwork: 'bridge', workspaceRoot: '/srv/omk-ws' };
+const exec = (over: Partial<ExecResult>): ExecResult => ({
+    stdout: '', stderr: '', exitCode: 0, truncated: false, timedOut: false, durationMs: 1, ...over,
+});
+const reply = (body: Record<string, unknown>) => exec({ stdout: JSON.stringify({ instanceId: 'inst', epoch: 2, ownerGeneration: '1', ok: true, ...body }) });
+const fence = { ownerGeneration: '7', epoch: 3 };
+
+describe('공유 브라우저 데몬 시작 인자', () => {
+    it('작업 폴더를 붙이지 않고, 격리 플래그는 일회성 러너와 같다', () => {
+        const args = buildBrowserDaemonRunArgs('task-1', cfg, { guardEnv: [] });
+        expect(args).not.toContain('-v');
+        expect(args.some((a) => a.includes('/workspace'))).toBe(false);
+        const flags = (list: string[]) => list.slice(list.indexOf('--cap-drop'), list.indexOf('--tmpfs', list.indexOf('--tmpfs') + 1) + 2);
+        expect(flags(args)).toEqual(flags(buildBrowserRunArgs('/ws/t', 'a.json', cfg)));
+        expect(args.slice(0, 6)).toEqual(['run', '-d', '--rm', '--init', '--name', 'omk-browser-task-1']);
+        expect(args.slice(-3)).toEqual([cfg.image, 'node', BROWSER_DAEMON.SCRIPT_PATH]);
+        expect(args).toEqual(expect.arrayContaining(['--network', 'bridge', '--read-only', '--user', cfg.user]));
+    });
+
+    it('설치 환경·작업·규약 버전 라벨을 단다', () => {
+        const args = buildBrowserDaemonRunArgs('task-1', cfg, { guardEnv: [] });
+        const labels = args.flatMap((a, k) => (args[k - 1] === '--label' ? [a] : []));
+        expect(labels).toEqual([
+            'omk.role=browser', 'omk.task=task-1', `omk.env=${browserDaemonEnvLabel('/srv/omk-ws')}`, `omk.browser-protocol=${BROWSER_DAEMON.PROTOCOL}`,
+        ]);
+        expect(browserDaemonEnvLabel('/srv/omk-ws')).toBe(browserDaemonEnvLabel('/srv/omk-ws'));
+        expect(browserDaemonEnvLabel('/srv/omk-ws')).not.toBe(browserDaemonEnvLabel('/srv/other'));
+        expect(browserDaemonEnvLabel('/x', { TASK_SANDBOX_BROWSER_ENV_LABEL: 'prod 1' })).toBe('prod_1');
+    });
+
+    it('프록시가 있으면 internal 망과 프록시를, 없으면 검사 프록시 설정을 넘긴다', () => {
+        const viaProxy = buildBrowserDaemonRunArgs('t', cfg, { proxyUrl: 'http://omk-egress-proxy:8888' });
+        expect(viaProxy).toEqual(expect.arrayContaining(['--network', cfg.egressNetwork, '-e', 'BROWSER_PROXY=http://omk-egress-proxy:8888']));
+        const guarded = buildBrowserDaemonRunArgs('t', cfg, { guardEnv: ['BROWSER_GUARD_ALLOWED_HOSTS=10.0.0.5'] });
+        expect(guarded).toEqual(expect.arrayContaining(['-e', 'BROWSER_GUARD_ALLOWED_HOSTS=10.0.0.5']));
+        expect(guarded.some((a) => a.startsWith('BROWSER_PROXY='))).toBe(false);
+    });
+
+    it('본문은 stdin 으로만 넘기고 늘 규약·소유 번호·세대를 싣는다', () => {
+        const args = buildBrowserDaemonExecArgs('omk-browser-t');
+        expect(args.slice(0, 4)).toEqual(['exec', '-i', 'omk-browser-t', 'curl']);
+        expect(args).toEqual(expect.arrayContaining(['--data-binary', '@-', '--noproxy', '*']));
+        expect(Number(args[args.indexOf('--max-time') + 1]) * 1000).toBeLessThan(BROWSER_DAEMON.COMMAND_TIMEOUT_MS);
+        expect(JSON.parse(buildBrowserDaemonBody(fence, { op: 'result', callId: 'br_1', waitMs: 100 })))
+            .toEqual({ protocol: BROWSER_DAEMON.PROTOCOL, ownerGeneration: '7', epoch: 3, op: 'result', callId: 'br_1', waitMs: 100 });
+    });
+});
+
+describe('공유 브라우저 데몬 응답 판정', () => {
+    it('시간 초과는 실패가 아니라 모름, 데몬이 없을 때만 없음', () => {
+        expect(classifyDaemonExec(exec({ timedOut: true, exitCode: -1 }))).toEqual({ kind: 'unknown', reason: 'timeout' });
+        expect(classifyDaemonExec(exec({ exitCode: 28 }))).toEqual({ kind: 'unknown', reason: 'timeout' });
+        expect(classifyDaemonExec(exec({ exitCode: 52 }))).toEqual({ kind: 'unknown', reason: 'transport' });
+        expect(classifyDaemonExec(exec({ exitCode: 0, stdout: '{"ok":tr' }))).toEqual({ kind: 'unknown', reason: 'bad_reply' });
+        expect(classifyDaemonExec(exec({ exitCode: 0, truncated: true, stdout: '{}' }))).toEqual({ kind: 'unknown', reason: 'bad_reply' });
+        expect(classifyDaemonExec(exec({ exitCode: 7 }))).toEqual({ kind: 'unavailable', reason: 'not_listening' });
+        expect(classifyDaemonExec(exec({ exitCode: 1, stderr: 'Error response from daemon: No such container: omk-browser-x' })))
+            .toEqual({ kind: 'unavailable', reason: 'no_container' });
+        expect(classifyDaemonExec(reply({ state: 'missing' }))).toMatchObject({ kind: 'reply', reply: { instanceId: 'inst', epoch: 2 } });
+    });
+
+    it('result 응답을 실행 판정 입력으로 바꾼다', () => {
+        const r = (body: Record<string, unknown>) => classifyDaemonExec(reply(body));
+        expect(toDaemonResult({ kind: 'unknown', reason: 'timeout' })).toEqual({ state: 'timeout' });
+        expect(toDaemonResult({ kind: 'unavailable', reason: 'no_container' })).toEqual({ state: 'unavailable' });
+        expect(toDaemonResult(r({ ok: false, error: 'stale_owner' }))).toEqual({ state: 'stale_owner' });
+        expect(toDaemonResult(r({ ok: false, error: 'busy' }))).toEqual({ state: 'timeout' });
+        expect(toDaemonResult(r({ state: 'missing' }))).toEqual({ state: 'missing', instanceId: 'inst', epoch: 2 });
+        expect(toDaemonResult(r({ state: 'done', result: { results: [{ status: 'unknown' }] } })))
+            .toEqual({ state: 'done', instanceId: 'inst', epoch: 2, results: [{ status: 'unknown' }] });
+        // 결과 없이 끝난 표시를 같은 id 로 다시 보내면 데몬이 실행하지 않아 조회가 끝나지 않는다
+        expect(toDaemonResult(r({ state: 'done', acked: true }))).toEqual({ state: 'unavailable' });
+    });
+});
+
+describe('공유 브라우저 데몬 클라이언트', () => {
+    function docker(responses: Array<(args: string[]) => ExecResult | undefined>) {
+        const calls: Array<{ args: string[]; input?: string | Buffer }> = [];
+        const run = jest.fn(async (_d: string, args: string[], opts: { input?: string | Buffer }) => {
+            calls.push({ args, input: opts.input });
+            for (const respond of responses) {
+                const out = respond(args);
+                if (out) return out;
+            }
+            return exec({ exitCode: 1, stderr: 'unexpected' });
+        });
+        return { run, calls };
+    }
+    const labels = (protocol: string, env = browserDaemonEnvLabel(cfg.workspaceRoot)) =>
+        JSON.stringify({ 'omk.role': 'browser', 'omk.env': env, 'omk.browser-protocol': protocol });
+    const isInspect = (args: string[]) => args[0] === 'inspect';
+    const isPing = (args: string[], input?: unknown) => args[0] === 'exec' && String(input).includes('"op":"ping"');
+
+    it('본문·응답을 로그에 남기지 않는다', async () => {
+        mockLogged.length = 0;
+        const { run, calls } = docker([
+            (a) => (a[0] === 'exec' && calls.length === 1 ? exec({ exitCode: 28, stderr: 'curl: (28) Operation timed out' }) : undefined),
+            () => reply({ ok: false, error: 'input_failed', message: '비밀번호1234 입력 실패' }),
+        ]);
+        const secret = { op: 'input', input: { op: 'type', text: '비밀번호1234' } } as const;
+        expect(await sendBrowserDaemonCommand('t', fence, secret, cfg, { run })).toEqual({ kind: 'unknown', reason: 'timeout' });
+        expect(await sendBrowserDaemonCommand('t', fence, secret, cfg, { run })).toMatchObject({ kind: 'reply', reply: { ok: false } });
+        expect(String(calls[0].input)).toContain('비밀번호1234');
+        expect(calls[0].args.join(' ')).not.toContain('비밀번호1234');
+        expect(mockLogged).toHaveLength(2);
+        for (const line of mockLogged) expect(line).not.toContain('비밀번호1234');
+    });
+
+    it('떠 있는 같은 규약의 데몬은 그대로 쓰고, 옛 세션 컨테이너는 지우고 새로 띄운다', async () => {
+        const healthy = docker([
+            (a) => (isInspect(a) ? exec({ stdout: `${labels('1')}\ttrue\t\n` }) : undefined),
+            (a) => (a[0] === 'exec' ? reply({}) : undefined),
+        ]);
+        expect(await ensureBrowserDaemon('t', fence, cfg, { run: healthy.run }))
+            .toEqual({ instanceId: 'inst', epoch: 2, started: false });
+        expect(healthy.calls.some((c) => c.args[0] === 'run' || c.args[0] === 'rm')).toBe(false);
+
+        let started = false;
+        const legacy = docker([
+            (a) => (isInspect(a) ? exec({ stdout: 'null\ttrue\t/workspace \n' }) : undefined),
+            (a) => (a[0] === 'rm' ? exec({}) : undefined),
+            (a) => (a[0] === 'run' ? (started = true, exec({ stdout: 'cid' })) : undefined),
+            (a) => (a[0] === 'exec' ? (started ? reply({ epoch: 0 }) : exec({ exitCode: 7 })) : undefined),
+        ]);
+        expect(await ensureBrowserDaemon('t', fence, cfg, { run: legacy.run, proxyUrl: async () => undefined }))
+            .toEqual({ instanceId: 'inst', epoch: 0, started: true });
+        const order = legacy.calls.map((c) => c.args[0]);
+        expect(order.indexOf('rm')).toBeLessThan(order.indexOf('run'));
+        expect(legacy.calls.find((c) => c.args[0] === 'run')!.args).not.toContain('-v');
+    });
+
+    it('다른 설치의 컨테이너는 건드리지 않고, 응답을 모르는 데몬은 지우지 않는다', async () => {
+        const foreign = docker([(a) => (isInspect(a) ? exec({ stdout: `${labels('1', 'other')}\ttrue\t\n` }) : undefined)]);
+        await expect(ensureBrowserDaemon('t', fence, cfg, { run: foreign.run })).rejects.toMatchObject({ code: 'foreign' });
+        expect(await stopBrowserDaemon('t', cfg, { run: foreign.run })).toBe(false);
+        expect(foreign.calls.some((c) => c.args[0] === 'rm')).toBe(false);
+
+        const silent = docker([
+            (a) => (isInspect(a) ? exec({ stdout: `${labels('1')}\ttrue\t\n` }) : undefined),
+            (a) => (a[0] === 'exec' ? exec({ exitCode: 28 }) : undefined),
+        ]);
+        await expect(ensureBrowserDaemon('t', fence, cfg, { run: silent.run })).rejects.toBeInstanceOf(BrowserDaemonError);
+        expect(silent.calls.some((c) => c.args[0] === 'rm')).toBe(false);
+    });
+
+    it('바로 끝난 데몬은 기다리지 않고 지운 뒤 실패를 알린다', async () => {
+        const dead = docker([
+            (a) => (isInspect(a) ? exec({ exitCode: 1, stderr: 'Error: No such object: omk-browser-t' }) : undefined),
+            (a) => (a[0] === 'run' || a[0] === 'rm' ? exec({}) : undefined),
+            (a) => (a[0] === 'exec' ? exec({ exitCode: 1, stderr: 'No such container: omk-browser-t' }) : undefined),
+        ]);
+        const sleep = jest.fn(async () => {});
+        await expect(ensureBrowserDaemon('t', fence, cfg, { run: dead.run, sleep, proxyUrl: async () => undefined }))
+            .rejects.toMatchObject({ code: 'not_ready' });
+        expect(sleep).not.toHaveBeenCalled();
+        expect(dead.calls.filter((c) => c.args[0] === 'rm')).toHaveLength(1);
+        expect(dead.calls.filter((c) => isPing(c.args, c.input))).toHaveLength(1);
+    });
+
+    it('종료는 사라진 것을 확인한다', async () => {
+        let removed = false;
+        const { run } = docker([
+            (a) => (isInspect(a) ? (removed ? exec({ exitCode: 1, stderr: 'No such object' }) : exec({ stdout: `${labels('1')}\ttrue\t\n` })) : undefined),
+            (a) => (a[0] === 'rm' ? (removed = true, exec({})) : undefined),
+        ]);
+        expect(await stopBrowserDaemon('t', cfg, { run })).toBe(true);
+        const outcome: BrowserDaemonOutcome = await sendBrowserDaemonCommand('t', fence, { op: 'ping' }, cfg, {
+            run: async () => exec({ exitCode: 1, stderr: 'No such container: omk-browser-t' }),
+        });
+        expect(outcome).toEqual({ kind: 'unavailable', reason: 'no_container' });
+    });
+});

@@ -22,6 +22,24 @@ export function sanitizeId(id: string): string {
 }
 
 /**
+ * PURE: 샌드박스 컨테이너 공통 격리 플래그 — 권한 제거·자원 상한·비-root·읽기 전용 루트(쓰기는 tmpfs 만).
+ * 영속 샌드박스·브라우저(일회성 러너·공유 데몬) 모두 같은 값을 쓴다 — 브라우저라고 더 넓어지지 않는다.
+ */
+export function isolationFlags(cfg: TaskSandboxConfig): string[] {
+    return [
+        '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
+        '--pids-limit', String(cfg.pidsLimit), '--memory', cfg.memory, '--memory-swap', cfg.memory, '--cpus', cfg.cpus,
+        '--user', cfg.user,
+        '--read-only', '--tmpfs', '/tmp:rw,exec', '--tmpfs', '/run:rw',
+    ];
+}
+
+/** 브라우저 컨테이너의 망 — egress 프록시가 있으면 internal 망(인터넷 직접 차단), 없으면 browserNetwork(bridge). */
+export function browserNetworkOf(cfg: TaskSandboxConfig, proxyUrl?: string): string {
+    return proxyUrl ? cfg.egressNetwork : (cfg.browserNetwork || 'bridge');
+}
+
+/**
  * PURE: 영속 컨테이너 `docker run` 인자 조립 (유닛테스트 대상).
  * mcp/sandbox-docker buildDockerArgs 보안 플래그를 영속(-d + tail) 형태로 미러.
  */
@@ -36,10 +54,7 @@ export function buildRunArgs(
     const net = 'none';
     const a: string[] = ['run', '-d', '--init', '--name', containerName];
     a.push('--network', net);
-    a.push('--cap-drop', 'ALL', '--security-opt', 'no-new-privileges');
-    a.push('--pids-limit', String(cfg.pidsLimit), '--memory', cfg.memory, '--memory-swap', cfg.memory, '--cpus', cfg.cpus);
-    a.push('--user', cfg.user);
-    a.push('--read-only', '--tmpfs', '/tmp:rw,exec', '--tmpfs', '/run:rw');
+    a.push(...isolationFlags(cfg));
     a.push('-v', `${hostWorkdir}:${WORKSPACE}:rw`);
     a.push('-w', WORKSPACE);
     // git 소유자 검사 해제 — docker exec 로 띄우는 셸·스크립트가 모두 물려받는다(TASK_SANDBOX_GIT_ENV 주석).
@@ -65,11 +80,8 @@ export function buildBrowserRunArgs(
 ): string[] {
     const a: string[] = ['run', '--rm', '--init', ...(containerName ? ['--name', containerName] : [])];
     // egress 프록시 ON: internal 망(인터넷 직접 차단) + 프록시 env. OFF: browserNetwork(bridge).
-    a.push('--network', proxyUrl ? cfg.egressNetwork : (cfg.browserNetwork || 'bridge'));
-    a.push('--cap-drop', 'ALL', '--security-opt', 'no-new-privileges');
-    a.push('--pids-limit', String(cfg.pidsLimit), '--memory', cfg.memory, '--memory-swap', cfg.memory, '--cpus', cfg.cpus);
-    a.push('--user', cfg.user);
-    a.push('--read-only', '--tmpfs', '/tmp:rw,exec', '--tmpfs', '/run:rw');
+    a.push('--network', browserNetworkOf(cfg, proxyUrl));
+    a.push(...isolationFlags(cfg));
     a.push('-v', `${hostWorkdir}:${WORKSPACE}:rw`);
     a.push('-w', WORKSPACE);
     if (proxyUrl) a.push('-e', `BROWSER_PROXY=${proxyUrl}`);
