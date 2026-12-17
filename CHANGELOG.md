@@ -1,5 +1,39 @@
 # Changelog
 
+## [1.187.0](https://github.com/openmake/openmake_llm/compare/v1.186.0...v1.187.0) (2026-12-17)
+
+
+### ✨ 기능
+
+* **agent-task:** 공유 브라우저 세션 서비스와 호출 실행기를 추가한다 ([2830fb0](https://github.com/openmake/openmake_llm/commit/2830fb076448a296f00375c9dc044be44b1d35e1))
+* **agent-task:** 공유 브라우저 인계와 반환, 입력 보호, 세션 정리를 연결한다 ([7b96831](https://github.com/openmake/openmake_llm/commit/7b9683161e4beb612a3fea7b1dbd177a933300e9))
+* **agent-task:** 공유 브라우저의 제어권·호출 기록 저장소와 실행 판정 규칙을 추가한다 ([00e59c0](https://github.com/openmake/openmake_llm/commit/00e59c09b7b577e1154ebb7094a46781b471af18))
+* **agent-task:** 공유 샌드박스 브라우저 데몬의 시작 인자와 명령 클라이언트를 추가한다 ([2b432db](https://github.com/openmake/openmake_llm/commit/2b432dbe5f774193368a9359426aa0a8634befad))
+* **agent-task:** 브라우저 호출에 서버 id 를 붙이고 실행되지 않은 결과를 실행 기록에서 뺀다 ([31ad40f](https://github.com/openmake/openmake_llm/commit/31ad40f1fff20bd9a1ff7ba1364096e53365e573))
+* **shared-types:** 공유 샌드박스 브라우저 1단계 계약 타입을 더한다 ([f97dd02](https://github.com/openmake/openmake_llm/commit/f97dd02b96c11ec991b45afa3ebae87f6f5c0db1))
+* **task-runtime:** 외부 연결 설정이 바뀌었거나 브라우저가 죽은 공유 데몬은 새로 띄운다 ([1052f54](https://github.com/openmake/openmake_llm/commit/1052f54427981b37afdac5bad6aad77f977ce664))
+* **task-runtime:** 작업마다 하나인 공유 샌드박스 브라우저 데몬을 추가한다 ([5ea2856](https://github.com/openmake/openmake_llm/commit/5ea28567de156c8e86c3bce77243be9ec8c30f89))
+* **web:** handoff 질문 카드에 "브라우저 열기"를 두고 완료하고 돌려주기로 그 질문에 답한다 ([b8ef9c8](https://github.com/openmake/openmake_llm/commit/b8ef9c83554c9cf9a2940806ee0563fee7c60d85))
+* **web:** 공유 브라우저 넘겨받기를 control 로 분기하고 인계 대기·중단하고 다시 열기·세대를 더한다 ([3636cdb](https://github.com/openmake/openmake_llm/commit/3636cdb911deb534b7a928da1204239a893f5c26))
+* **web:** 넘겨받은 브라우저 입력을 한 줄로 세우고 돌려주기는 남은 입력 뒤에 보낸다 ([14f8ab6](https://github.com/openmake/openmake_llm/commit/14f8ab67f85ba624ca4d44fbc315b3ce53d4d952))
+* **web:** 실시간 작업 화면이 브라우저를 넘겨받은 동안 화면을 숨기고 안내한다 ([f64268f](https://github.com/openmake/openmake_llm/commit/f64268ff44ffcc3f37926c36e52bd200b43b8b25))
+
+
+### 🐛 버그 수정
+
+* **agent-task:** 공유 브라우저 세션이 데몬을 잃은 뒤의 인계·되돌리기 전이를 더한다 ([add0cfc](https://github.com/openmake/openmake_llm/commit/add0cfc92d1a3bd0ad2246f8ad35a04a4cb10eb3))
+* **agent-task:** 공유 브라우저의 중간 실패 복구와 겹친 시작을 바로잡는다 ([8cfbe86](https://github.com/openmake/openmake_llm/commit/8cfbe861ce68df312e2bbe36d62aa73d2e5a4686))
+* **agent-task:** 실행 도중 데몬 오류로 끝난 브라우저 호출을 완료로 읽지 않는다 ([42a9d33](https://github.com/openmake/openmake_llm/commit/42a9d33482528f2a6a1aef30d48d927e3b1efa69))
+* **api:** 브라우저 입력과 인계 요청의 제한 시간을 각각 기동 시 검증한다 ([ae7cab7](https://github.com/openmake/openmake_llm/commit/ae7cab79f003f318b189967deb6756faffb81b7e))
+* **task-runtime:** 멈춘 페이지가 공유 브라우저 데몬을 막지 않게 명령마다 시간 상한을 둔다 ([c6e0818](https://github.com/openmake/openmake_llm/commit/c6e0818a5e338c959561dbe451ee387901f17d50))
+* **web:** 입력 줄이 예외 원문을 화면 문구로 넘기지 않는다 ([b302145](https://github.com/openmake/openmake_llm/commit/b302145862dbeadea30225e6d27e3ac552009080))
+
+
+### ♻️ 리팩터링
+
+* **task-runtime:** browser 도구와 브라우저 절차를 공유 브라우저로 옮기고 일회성 러너를 지운다 ([c96e3ea](https://github.com/openmake/openmake_llm/commit/c96e3eae357e76ff4326751b7127bd9521025273))
+* **task-runtime:** 브라우저 액션 실행·판정을 러너와 데몬이 함께 쓰는 모듈로 옮긴다 ([7566dde](https://github.com/openmake/openmake_llm/commit/7566dde0e1955223edd5a057085188f813843d8e))
+
 ## [1.186.0](https://github.com/openmake/openmake_llm/compare/v1.185.4...v1.186.0) (2026-12-16)
 
 
