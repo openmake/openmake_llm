@@ -189,6 +189,9 @@ export interface TaskExecutor {
     notifyApprovalPending?(toolName: string): void;
 
     /** 실행 환경 정리. removeWorkspace=false 면 산출물 회수를 위해 workspace 보존. 멱등. */
-    /** handover: 이어가기로 넘겨준 세그먼트 — 후속이 같은 작업 공간을 쓴다(로컬 worktree 는 지우지 않는다, docker 는 무시). */
-    cleanup(removeWorkspace?: boolean, opts?: { handover?: boolean }): Promise<void>;
+    /**
+     * handover: 이어가기로 넘겨준 세그먼트 — 후속이 같은 작업 공간을 쓴다(로컬 worktree 는 지우지 않는다, docker 는 무시).
+     * stopBrowser: 작업이 끝나 공유 브라우저도 내린다(docker 만 — 주차·서버 종료에서는 남긴다).
+     */
+    cleanup(removeWorkspace?: boolean, opts?: { handover?: boolean; stopBrowser?: boolean }): Promise<void>;
 }

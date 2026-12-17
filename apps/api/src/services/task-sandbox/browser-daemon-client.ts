@@ -209,16 +209,37 @@ async function ensureInLine(
 /**
  * 데몬 컨테이너를 강제로 내리고 사라졌는지 확인한다. 로그인 상태가 필요하면 호출 전에 `state` 로 받아 둔다.
  * 다른 설치의 컨테이너는 건드리지 않는다. 사라졌으면 true. 띄우는 중이면 끝난 뒤에 내린다.
+ * before — 차례가 온 뒤 내리기 직전의 확인. false 면 내리지 않는다(그 사이 다시 쓰기 시작한 브라우저를 지우지 않게).
  */
 export function stopBrowserDaemon(
     taskId: string, cfg: TaskSandboxConfig = getTaskSandboxConfig(), deps: BrowserDaemonDeps = {},
+    before?: (found: BrowserDaemonContainer) => Promise<boolean>,
 ): Promise<boolean> {
     return inLine(taskId, async () => {
         const run = deps.run ?? runProcess;
         const found = await inspectBrowserDaemon(taskId, cfg, deps);
+        if (before && !await before(found)) return false;
         if (found.state === 'missing') return true;
         if (found.foreign) return false;
         await removeContainer(taskId, cfg, run);
         return (await inspectBrowserDaemon(taskId, cfg, deps)).state === 'missing';
     });
+}
+
+/** 이 설치(omk.env)의 브라우저 컨테이너 — 라벨이 없거나 다른 것은 나오지 않는다. docker 를 읽지 못하면 null */
+export async function listBrowserDaemons(
+    cfg: TaskSandboxConfig = getTaskSandboxConfig(), deps: BrowserDaemonDeps = {},
+): Promise<Map<string, { running: boolean }> | null> {
+    const { LABEL, ROLE } = BROWSER_DAEMON;
+    const r = await (deps.run ?? runProcess)(cfg.dockerPath, [
+        'ps', '-a', '--filter', `label=${LABEL.ROLE}=${ROLE}`, '--filter', `label=${LABEL.ENV}=${browserDaemonEnvLabel(cfg.workspaceRoot)}`,
+        '--format', `{{.Label "${LABEL.TASK}"}}\t{{.State}}`,
+    ], { timeoutMs: DOCKER_SHORT_TIMEOUT_MS, outputCap: 1024 * 1024 });
+    if (r.exitCode !== 0 || r.truncated) return null;
+    const found = new Map<string, { running: boolean }>();
+    for (const line of r.stdout.split('\n')) {
+        const [taskId, state] = line.trim().split('\t');
+        if (taskId) found.set(taskId, { running: state === 'running' });
+    }
+    return found;
 }

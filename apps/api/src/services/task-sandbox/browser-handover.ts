@@ -1,5 +1,5 @@
 /**
- * 공유 브라우저 인계(사용자 쪽) — 단위 D 의 HTTP 라우트가 부르는 함수들. 라우트 연결·요청 제한·감사·답변 처리는 D 가 한다.
+ * 공유 브라우저 인계(사용자 쪽) — 넘겨받기 라우트(routes/agent-task-browser-session)와 수명 점검이 부르는 함수들.
  *
  * 제어권과 세대는 DB 가 기준이다. 넘겨받기를 시작할 때 세대를 올려(takeover_epoch) 그 전에 계획된 에이전트 호출이 화면을 다시
  * 보게 하고, 데몬에는 pause 로 진행 중 액션 뒤에 멈추게 한다 — 남은 액션은 데몬이 실행하지 않는다(user_takeover).
@@ -7,6 +7,7 @@
  *
  * @module services/task-sandbox/browser-handover
  */
+import type { BrowserSessionStatus } from '@openmake/shared-types';
 import { BROWSER_CALL, BROWSER_DAEMON } from '../../config/agent-task-browser-web';
 import { getPool } from '../../data/models/unified-database';
 import {
@@ -17,16 +18,15 @@ import {
     ensureBrowserDaemon, sendBrowserDaemonCommand, type BrowserDaemonFence, type BrowserDaemonIdentity, type BrowserDaemonOutcome,
 } from './browser-daemon-client';
 import { readOnlyRunningCallIds } from './browser-running-calls';
-import { acquireBrowserSlot, fenceOf, getSharedBrowserHooks, initBrowserDaemon, MAX_PREPARE_ATTEMPTS } from './browser-session-service';
+import { acquireBrowserSlot, fenceOf, getSharedBrowserHooks, holdBrowserSlot, initBrowserDaemon, MAX_PREPARE_ATTEMPTS } from './browser-session-service';
 
 const logger = createLogger('SharedBrowser');
 
-export type BrowserHandoverControl = 'none' | 'agent' | 'handing_over' | 'user';
-/** 웹 브랜치 shared-types 의 BrowserSessionStatus 중 서버가 정하는 부분(서버 안 타입 — 공유 타입이 이 브랜치에 아직 없다) */
-export interface BrowserControlView { control: BrowserHandoverControl; epoch: number; restored: boolean }
+/** 화면에 주는 상태 중 세션이 정하는 부분 */
+export type BrowserControlView = Pick<BrowserSessionStatus, 'control' | 'epoch' | 'restored'>;
 
 type HandoverRepo = Pick<AgentTaskBrowserRepository,
-    'getSession' | 'openSession' | 'beginTakeover' | 'completeTakeover' | 'reopenTakeover' | 'recordInstance' | 'release' | 'forceTakeover'>;
+    'getSession' | 'openSession' | 'beginTakeover' | 'completeTakeover' | 'reopenTakeover' | 'recordInstance' | 'release' | 'forceTakeover' | 'touchUserInput'>;
 export interface HandoverPorts {
     repo: HandoverRepo;
     send: (taskId: string, fence: BrowserDaemonFence, command: Parameters<typeof sendBrowserDaemonCommand>[2]) => Promise<BrowserDaemonOutcome>;
@@ -74,8 +74,8 @@ export async function continueBrowserTakeover(taskId: string, ports: HandoverPor
 }
 
 async function continueTakeover(taskId: string, handing: BrowserSessionRow, url: string | undefined, ports: HandoverPorts): Promise<TakeoverOutcome> {
-    // 사용자가 쓰는 브라우저도 자리를 차지한다 — 사용자 요청은 기다리지 않고 잡는다(넘치면 D 의 유휴 정리가 비운다)
-    await acquireBrowserSlot(taskId, { waitMs: 0 });
+    // 사용자가 쓰는 브라우저도 자리를 차지한다 — 사용자 요청은 기다리지 않고 잡는다(넘친 만큼은 점검이 쉬는 것부터 내린다)
+    if (!await acquireBrowserSlot(taskId, { waitMs: 0 })) holdBrowserSlot(taskId);
     let row: BrowserSessionRow | undefined = handing;
     for (let attempt = 0; attempt < MAX_PREPARE_ATTEMPTS; attempt++) {
         const outcome = await stepTakeover(taskId, row, url, ports);
@@ -130,17 +130,22 @@ async function stepTakeover(taskId: string, current: BrowserSessionRow, url: str
     return { kind: 'ok', view: viewOf(now) };
 }
 
-/** 인계 취소·돌려주기 — 'released'·'already_released' 면 질문 답변(D)을 이어 가고, 'cancelled' 는 인계 취소다 */
+/**
+ * 인계 취소·돌려주기 — 'released'·'already_released' 면 호출부가 질문 답변을 이어 가고, 'cancelled' 는 인계 취소다.
+ * idleMs 는 무활동 반환(점검)에서만 준다 — 그 사이 다시 조작했으면 'conflict'.
+ */
 export async function releaseBrowser(
-    taskId: string, epoch: number, ports: HandoverPorts = defaultPorts(),
+    taskId: string, epoch: number, ports: HandoverPorts = defaultPorts(), opts: { idleMs?: number } = {},
 ): Promise<'released' | 'cancelled' | 'already_released' | 'conflict' | 'none'> {
     for (let attempt = 0; attempt < MAX_PREPARE_ATTEMPTS; attempt++) {
         const row = await ports.repo.getSession(taskId);
         if (!row) return 'none';
         const fence = { epoch, owner_generation: row.owner_generation };
-        const result = await ports.repo.release(taskId, fence);
+        const result = await ports.repo.release(taskId, fence, opts);
         if (result !== 'conflict') {
-            // 재시도(already_released)에도 다시 보낸다 — 앞선 resume 이 닿지 않았을 수 있고, 두 번 받아도 같다
+            // 이미 새 인계가 시작됐다면 이전 반환의 답변만 처리한다.
+            if (result === 'already_released' && row.epoch !== epoch) return result;
+            // 같은 세대의 재시도(already_released)에도 다시 보낸다 — 앞선 resume 이 닿지 않았을 수 있고, 두 번 받아도 같다
             await ports.send(taskId, fenceOf(fence), { op: 'resume' }).catch(() => undefined);
             return result;
         }
@@ -176,25 +181,57 @@ export async function forceBrowserTakeover(
 export async function sendBrowserInput(
     taskId: string, epoch: number, input: Record<string, unknown>, ports: HandoverPorts = defaultPorts(),
 ): Promise<{ kind: 'conflict' } | { kind: 'reply'; ok: boolean; body: Record<string, unknown> }> {
-    const row = await ports.repo.getSession(taskId);
-    if (!row || row.control !== 'user' || row.epoch !== epoch) return { kind: 'conflict' };
     const limit = BROWSER_DAEMON.INPUT_TIMEOUT_MS + BROWSER_CALL.INPUT_REPLY_MARGIN_MS;
+    let expired = false;
     let timer: NodeJS.Timeout | undefined;
-    const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), limit); });
+    const late = new Promise<null>((resolve) => {
+        timer = setTimeout(() => { expired = true; resolve(null); }, limit);
+    });
     try {
         const out = await Promise.race([sendInput(), late]);
+        if (out === 'conflict') return { kind: 'conflict' };
         if (!out || out.kind !== 'reply') return { kind: 'reply', ok: false, body: { error: out ? out.kind : 'timeout' } };
         return { kind: 'reply', ok: out.reply.ok === true, body: out.reply as Record<string, unknown> };
     } finally {
         if (timer) clearTimeout(timer);
     }
 
-    /** 제어권은 사용자인데 데몬이 멈춰 있지 않다(강제 인계의 pause 가 닿지 않았다) — 멈춘 뒤 한 번 더 보낸다 */
-    async function sendInput(): Promise<BrowserDaemonOutcome> {
-        const fence = fenceOf(row!);
+    async function sendInput(): Promise<BrowserDaemonOutcome | 'conflict' | null> {
+        // 무활동 반환을 막는 DB 갱신도 응답 상한에 포함한다.
+        const row = await ports.repo.touchUserInput(taskId, epoch);
+        if (!row) return 'conflict';
+        if (expired) return null;
+        const fence = fenceOf(row);
         const first = await ports.send(taskId, fence, { op: 'input', input });
-        if (first.kind !== 'reply' || first.reply.error !== 'not_paused') return first;
-        await ports.send(taskId, fence, { op: 'pause', waitMs: 0 });
+        if (expired || first.kind !== 'reply' || first.reply.error !== 'not_paused') return first;
+
+        // 강제 인계의 pause 누락만 복구한다. 응답을 기다리던 중 사용자가 이미 돌려줬을 수도 있다.
+        const stillHeld = (now?: BrowserSessionRow) => now?.control === 'user'
+            && now.epoch === epoch && now.owner_generation === row.owner_generation;
+        if (!stillHeld(await ports.repo.getSession(taskId))) return 'conflict';
+        if (expired) return null;
+        const paused = await ports.send(taskId, fence, { op: 'pause', waitMs: 0 });
+        const now = await ports.repo.getSession(taskId);
+        if (!stillHeld(now)) {
+            // 반환의 resume보다 늦게 닿은 pause를 푼다. 새 인계 세대는 건드리지 않는다.
+            if (now?.control === 'agent' && now.epoch === epoch) await ports.send(taskId, fenceOf(now), { op: 'resume' });
+            return 'conflict';
+        }
+        if (expired) return null;
+        if (paused.kind !== 'reply' || !paused.reply.ok) return paused;
         return ports.send(taskId, fence, { op: 'input', input });
     }
+}
+
+/** 넘겨받은 사용자가 볼 화면 — 사용자 제어가 아니면 화면을 주지 않는다 */
+export async function getBrowserScreenshot(
+    taskId: string, ports: HandoverPorts = defaultPorts(),
+): Promise<{ view: BrowserControlView; image: string | null; url: string; title: string }> {
+    const row = await ports.repo.getSession(taskId);
+    const view = viewOf(row);
+    if (row?.control !== 'user') return { view, image: null, url: '', title: '' };
+    const out = await ports.send(taskId, fenceOf(row), { op: 'shot' });
+    // 페이지 이동 중에는 찍지 못할 수 있다 — 다음 확인에서 다시 받는다
+    if (out.kind !== 'reply' || !out.reply.ok || typeof out.reply.image !== 'string') return { view, image: null, url: '', title: '' };
+    return { view, image: out.reply.image, url: String(out.reply.url ?? ''), title: String(out.reply.title ?? '') };
 }

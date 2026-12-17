@@ -119,6 +119,20 @@ export const RL_AGENT_TASK = {
 } as const;
 
 /**
+ * 공유 브라우저 넘겨받기 — 조작(입력)은 작업 예산과 나눠 쓰면 몇 분 만에 막히므로 전용 예산을 둔다.
+ * 입력은 사용자·작업당 1초, 그 밖의 쓰기(넘겨받기·돌려주기)는 사용자당 1분 기준이다.
+ */
+export const RL_BROWSER_SESSION = {
+    inputWindowMs: 1000,
+    inputLimit: Number(process.env.RL_BROWSER_SESSION_INPUT) || 20,
+    writeWindowMs: 60_000,
+    writeLimit: Number(process.env.RL_BROWSER_SESSION_WRITE) || 60,
+} as const;
+
+/** `/api/agent-tasks` 아래에서 본 넘겨받기 경로 — 에이전트 작업 예산에서 뺀다(전용 예산을 쓴다) */
+export const RL_BROWSER_SESSION_PATH = /^\/[^/]+\/browser-session(?:\/|$)/;
+
+/**
  * 대용량 업로드 레이트 리밋
  */
 export const RL_UPLOAD = {

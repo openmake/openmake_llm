@@ -26,6 +26,8 @@ import { withLiveTerminal } from './live-terminal';
 import { sanitizeId, buildRunArgs, buildWriteArgs, EXEC_ID_ENV, buildKillExecArgs, runProcess } from './sandbox-docker-cli';
 import { safeRealWorkspacePath, dirSizeBytes, listWorkspaceFilesAt, readWorkspaceFileBounded } from './sandbox-workspace-fs';
 import { writeFileAtomicNoFollow, copyFileNoFollow, ensurePrivateRoot } from './sandbox-host-write';
+import { clearLegacyBrowser } from './browser-legacy-cleanup';
+import { reapStaleLoginStates, removeLoginState } from './browser-login-state';
 
 // 기존 소비처(runtime/tools 등)가 './sandbox' 에서 ExecResult 를 import 하므로 재노출 유지.
 export type { ExecResult } from './executor';
@@ -90,6 +92,8 @@ export class TaskSandbox implements TaskExecutor {
         // 동명 잔존 컨테이너 제거(이전 비정상 종료 대비).
         await runProcess(this.cfg.dockerPath, ['rm', '-f', this.containerName],
             { timeoutMs: 10_000, outputCap: 4096 });
+        // 배포 전에 시작한 작업 — 셸이 옛 로그인 상태를 읽지 못하게 먼저 치운다(못 치우면 컨테이너를 만들지 않는다)
+        await clearLegacyBrowser(this.taskId, this.hostWorkdir, this.cfg);
         const args = buildRunArgs(this.containerName, this.hostWorkdir, this.cfg);
         const r = await runProcess(this.cfg.dockerPath, args, { timeoutMs: 30_000, outputCap: 8192 });
         if (r.exitCode !== 0) {
@@ -239,12 +243,13 @@ export class TaskSandbox implements TaskExecutor {
     /**
      * 컨테이너 정리. 멱등. removeWorkspace=true(기본) 면 workspace 도 삭제,
      * false 면 산출물 회수(다운로드)를 위해 workspace 를 보존하고 컨테이너만 제거한다.
+     * stopBrowser — 작업이 끝났을 때만 true. 주차·서버 종료에서는 브라우저를 남긴다(사용자가 넘겨받아 조작하는 때이고, 재개하면 이어 쓴다).
      */
-    async cleanup(removeWorkspace = true): Promise<void> {
-        // 작업 공간을 지울 때만 넘겨받은 브라우저 세션을 내린다(세션이 그 공간을 쓴다). 보존할 때는 두고 유휴 상한에 맡긴다 —
-        // 승인 대기로 주차될 때도 이 정리가 도는데, 그때가 바로 사용자가 넘겨받아 조작하는 때다.
-        if (removeWorkspace) {
-            await import('./browser-session').then((m) => m.stopBrowserSession(this.taskId, this.cfg)).catch(() => { /* best-effort */ });
+    async cleanup(removeWorkspace = true, opts: { stopBrowser?: boolean } = {}): Promise<void> {
+        if (removeWorkspace || opts.stopBrowser) {
+            const { stopTaskBrowser, dropBrowserLoginState } = await import('./browser-lifecycle');
+            await stopTaskBrowser(this.taskId, { saveState: !removeWorkspace });
+            if (removeWorkspace) await dropBrowserLoginState(this.taskId, this.cfg);
         }
         await runProcess(this.cfg.dockerPath, ['stop', '-t', '5', this.containerName],
             { timeoutMs: 15_000, outputCap: 4096 });
@@ -281,9 +286,11 @@ export async function reapStaleWorkspaces(
             if (nowMs - s.mtimeMs > cfg.workspaceTtlMs) {
                 await rm(dir, { recursive: true, force: true });
                 removed++;
+                await removeLoginState(e.name, cfg);
             }
         } catch { /* best-effort */ }
     }
+    await reapStaleLoginStates(nowMs, cfg);
     if (removed) logger.info(`stale workspace ${removed}개 정리(TTL ${cfg.workspaceTtlMs}ms)`);
     return removed;
 }

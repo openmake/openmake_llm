@@ -45,6 +45,7 @@ import { extractAttachedDocuments, isBinaryDocumentName } from '../services/chat
 import { getSteeringRegistry } from '../services/agent-task/steering';
 import { dispatchAgentTask, resolveQueuePriority } from '../services/agent-task/task-queue';
 import { listWorkspaceFilesAt } from '../services/task-sandbox/sandbox';
+import { discardTaskBrowser } from '../services/task-sandbox/browser-lifecycle';
 import { AGENT_TASK_LIMITS } from '../config/runtime-limits';
 import { discardTmpFiles, removeTaskFiles } from '../services/agent-task/upload-store';
 import { createBodyMw, storeMultipartInputFiles } from './agent-task-create-inputs';
@@ -439,6 +440,8 @@ router.delete('/:taskId', asyncHandler(async (req: Request, res: Response) => {
     const db = getUnifiedDatabase();
     await db.deleteAgentTask(task.id);
     await removeTaskFiles(task.id); // multipart 업로드 원본 디스크 정리 (없으면 no-op)
+    // 작업이 지워진 뒤라 브라우저를 새로 열 수 없다. 응답을 붙잡지 않는다 — 못 내리면 주기 정리가 다시 내린다
+    if (task.executor !== 'local' && (task as { workspace_path?: string | null }).workspace_path) void discardTaskBrowser(task.id);
     res.json(success({ message: '작업이 삭제되었습니다.', taskId: task.id }));
 }));
 

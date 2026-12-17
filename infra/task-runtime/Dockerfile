@@ -39,8 +39,8 @@ RUN mkdir -p /home/node/.cache \
 
 # 공유 브라우저 데몬 — `node /opt/browser/browser-daemon.mjs`(작업마다 하나, 작업 폴더를 붙이지 않는다).
 # 컨테이너 사용자(node, uid 1000)가 읽을 수 있어야 한다 — 빌드 문맥의 파일 권한과 무관하게 a+r 로 맞춘다.
-COPY browser-daemon.mjs browser-daemon-core.mjs browser-actions.mjs browser-flow.mjs guard-proxy.mjs dialog-policy.mjs field-value.mjs live-frame.mjs /opt/browser/
-RUN cd /opt/browser && chmod a+r browser-daemon.mjs browser-daemon-core.mjs browser-actions.mjs browser-flow.mjs guard-proxy.mjs dialog-policy.mjs field-value.mjs live-frame.mjs
+COPY browser-daemon.mjs browser-daemon-core.mjs browser-actions.mjs browser-flow.mjs guard-proxy.mjs dialog-policy.mjs field-value.mjs /opt/browser/
+RUN cd /opt/browser && chmod a+r browser-daemon.mjs browser-daemon-core.mjs browser-actions.mjs browser-flow.mjs guard-proxy.mjs dialog-policy.mjs field-value.mjs
 
 # 리포트 디자인 템플릿(Open Design ai-trend-daily) + 렌더러 — 픽셀-정합 재현용.
 # network=none 샌드박스라 런타임 fetch 불가 → 고정 디자인을 이미지에 베이킹. 에이전트는

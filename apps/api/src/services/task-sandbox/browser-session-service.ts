@@ -3,7 +3,7 @@
  *
  * 실행(시작·재개)마다 하나를 만든다. 처음 쓸 때 소유 번호를 올리고 데몬이 받은 것을 확인한 뒤(ping) 끝나지 않은 호출을
  * 대조한다 — 이전 서버(또는 이전 실행)가 보낸 명령은 그 뒤로 데몬과 DB 가 거절한다. 컨테이너 존재는 docker 가, 제어권과
- * 세대는 DB 가 기준이다. 로그인 상태 저장·유휴 정리·자리 비우기는 단위 D 가 hooks 로 넣는다.
+ * 세대는 DB 가 기준이다. 로그인 상태 저장·유휴 정리·자리 비우기는 수명 모듈(browser-lifecycle)이 hooks 로 넣는다.
  *
  * @module services/task-sandbox/browser-session-service
  */
@@ -31,7 +31,7 @@ export interface BrowserDaemonPort {
     ensure: (taskId: string, fence: BrowserDaemonFence) => Promise<BrowserDaemonIdentity>;
 }
 
-/** 단위 D 가 넣는 수명 훅 — 없으면 로그인 상태 없이 열고, 자리를 비우지 않고 기다린다 */
+/** 수명 모듈(browser-lifecycle)이 넣는 훅 — 없으면 로그인 상태 없이 열고, 자리를 비우지 않고 기다린다 */
 export interface SharedBrowserHooks {
     /** 새로 여는 브라우저에 넣을 로그인 상태(비공개 폴더의 state.json). 없으면 undefined */
     loadLoginState?: (taskId: string) => Promise<unknown | undefined>;
@@ -52,6 +52,8 @@ export function releaseBrowserSlot(taskId: string): void { slots.delete(taskId);
 export function browserSlotHolders(): Array<{ taskId: string; lastUsedAt: number }> {
     return [...slots].map(([taskId, lastUsedAt]) => ({ taskId, lastUsedAt }));
 }
+/** 상한과 상관없이 자리를 적는다 — 사용자의 넘겨받기(기다리지 않는다)와 이미 떠 있는 컨테이너. 넘친 만큼은 점검이 쉬는 것부터 내린다 */
+export function holdBrowserSlot(taskId: string, lastUsedAt = Date.now()): void { slots.set(taskId, lastUsedAt); }
 /** 시험 전용 */
 export function resetBrowserSlotsForTest(): void { slots.clear(); }
 

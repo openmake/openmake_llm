@@ -47,6 +47,19 @@ export interface BrowserCallRow {
     updated_at: Date;
 }
 
+/** 점검 대상 세션 — 무활동 시간은 DB 시계로 잰다(서버가 여럿이거나 다시 떠도 같다) */
+export interface BrowserSessionCheckRow extends BrowserSessionRow {
+    /** 에이전트 제어면 마지막 활동, 사용자 쪽 제어면 마지막 상태 변경 뒤 지난 시간(ms) */
+    idle_ms: number;
+    /** 넘겨받은 사용자의 마지막 조작 뒤 지난 시간(ms) */
+    user_idle_ms: number;
+    /** 사용자에게 브라우저 조작을 부탁한 질문이 답을 기다린다 */
+    handoff_pending: boolean;
+}
+
+/** 서버가 내린 브라우저 — 데몬의 instanceId 와 절대 같지 않아, 다시 쓸 때 새로 연 것(restart·restored)으로 알린다 */
+export const STOPPED_BROWSER_INSTANCE = 'stopped';
+
 interface StartCallOptions extends BrowserFence {
     taskId: string;
     callId: string;
@@ -198,8 +211,9 @@ export class AgentTaskBrowserRepository extends BaseRepository {
         return result.rows[0];
     }
 
+    /** opts.idleMs — 무활동 반환(점검): 그 사이 사용자가 다시 조작했으면 돌려주지 않는다('conflict') */
     async release(
-        taskId: string, fence: BrowserFence,
+        taskId: string, fence: BrowserFence, opts: { idleMs?: number } = {},
     ): Promise<'released' | 'cancelled' | 'already_released' | 'conflict'> {
         return withTransaction(this.pool, async (client) => {
             const session = await this.lockSession(client, taskId);
@@ -210,8 +224,11 @@ export class AgentTaskBrowserRepository extends BaseRepository {
                 `UPDATE agent_task_browser_sessions
                  SET control = 'agent', updated_at = NOW(),
                      released_epoch = CASE WHEN control = 'user' THEN epoch ELSE released_epoch END
-                 WHERE task_id = $1 AND epoch = $2 AND owner_generation = $3 AND control = $4`,
-                [taskId, fence.epoch, fence.owner_generation, session.control]);
+                 WHERE task_id = $1 AND epoch = $2 AND owner_generation = $3 AND control = $4
+                   AND ($5::double precision IS NULL
+                        OR CASE WHEN control = 'user' THEN COALESCE(last_user_at, updated_at) ELSE updated_at END
+                           <= NOW() - make_interval(secs => $5))`,
+                [taskId, fence.epoch, fence.owner_generation, session.control, opts.idleMs === undefined ? null : opts.idleMs / 1000]);
             if (!result.rowCount) return 'conflict';
             return session.control === 'user' ? 'released' : 'cancelled';
         });
@@ -363,6 +380,73 @@ export class AgentTaskBrowserRepository extends BaseRepository {
                  WHERE task_id = $1 AND unresolved`, [parentId, childId]);
             return true;
         });
+    }
+
+    /** 넘겨받은 사용자의 조작 — 세대와 제어권이 맞을 때만 마지막 조작 시각을 남기고 그 행을 준다(무활동 반환의 기준) */
+    async touchUserInput(taskId: string, epoch: number): Promise<BrowserSessionRow | undefined> {
+        const result = await this.query<BrowserSessionRow>(
+            `UPDATE agent_task_browser_sessions SET last_user_at = NOW()
+             WHERE task_id = $1 AND epoch = $2 AND control = 'user' RETURNING *`, [taskId, epoch]);
+        return result.rows[0];
+    }
+
+    /** 점검 대상 — 사용자 쪽 제어이거나 브라우저를 띄워 둔 세션 */
+    async listSessionsToCheck(): Promise<BrowserSessionCheckRow[]> {
+        const result = await this.query<BrowserSessionCheckRow>(
+            `SELECT s.*,
+                    (EXTRACT(EPOCH FROM NOW() - CASE WHEN s.control = 'agent' THEN GREATEST(s.updated_at, s.last_agent_at, s.last_user_at)
+                        ELSE s.updated_at END) * 1000)::double precision AS idle_ms,
+                    (EXTRACT(EPOCH FROM NOW() - CASE WHEN s.control = 'user' THEN COALESCE(s.last_user_at, s.updated_at)
+                        ELSE s.updated_at END) * 1000)::double precision AS user_idle_ms,
+                    EXISTS (SELECT 1 FROM agent_task_approvals a WHERE a.task_id = s.task_id AND a.status = 'pending'
+                        AND a.expires_at > NOW() AND a.tool_name = 'ask_human' AND a.args->>'handoff' = 'browser') AS handoff_pending
+             FROM agent_task_browser_sessions s
+             WHERE s.control IN ('user', 'handing_over') OR (s.instance_id IS NOT NULL AND s.instance_id <> $1)
+             ORDER BY s.updated_at`, [STOPPED_BROWSER_INSTANCE]);
+        return result.rows;
+    }
+
+    /**
+     * 쉬는 에이전트 브라우저를 내리기 직전에 세션에서 떼어 낸다 — 그 뒤의 호출 선점은 instance 가 달라 실패하고 새로 연다.
+     * 실행 중인 호출이 있거나 그 사이 다시 쓰기 시작했으면 바꾸지 않는다.
+     */
+    async retireIdleInstance(taskId: string, fence: BrowserFence, instanceId: string, idleMs: number): Promise<boolean> {
+        const result = await this.query(
+            `UPDATE agent_task_browser_sessions s SET instance_id = $5, updated_at = NOW()
+             WHERE s.task_id = $1 AND s.epoch = $2 AND s.owner_generation = $3 AND s.control = 'agent' AND s.instance_id = $4
+               AND GREATEST(s.updated_at, s.last_agent_at, s.last_user_at) <= NOW() - make_interval(secs => $6)
+               AND NOT EXISTS (SELECT 1 FROM agent_task_browser_calls c WHERE c.task_id = s.task_id AND c.state = 'running')`,
+            [taskId, fence.epoch, fence.owner_generation, instanceId, STOPPED_BROWSER_INSTANCE, idleMs / 1000]);
+        return !!result.rowCount;
+    }
+
+    /** 작업이 끝나 브라우저를 내린다 — 다시 실행하면 새로 연 것으로 알린다 */
+    async markStopped(taskId: string): Promise<void> {
+        await this.query(
+            `UPDATE agent_task_browser_sessions SET instance_id = $2, updated_at = NOW()
+             WHERE task_id = $1 AND control = 'agent' AND instance_id IS NOT NULL AND instance_id <> $2`,
+            [taskId, STOPPED_BROWSER_INSTANCE]);
+    }
+
+    /** 브라우저를 내린 작업의 끝나지 않은 호출을 결과 불명으로 닫는다 — 결과를 받을 길이 없다(이어가기 승계 전) */
+    async settleLostCalls(taskId: string): Promise<void> {
+        await withTransaction(this.pool, async (client) => {
+            await this.lockSession(client, taskId);
+            await this.settleRunningCalls(client, taskId, []);
+        });
+    }
+
+    /** 이미 브라우저를 쓰기 시작한 후속 작업에는 미해결 쓰기만 옮긴다(세션은 그대로) */
+    async moveUnresolvedCalls(parentId: string, childId: string): Promise<void> {
+        await this.query(
+            'UPDATE agent_task_browser_calls SET task_id = $2, updated_at = NOW() WHERE task_id = $1 AND unresolved', [parentId, childId]);
+    }
+
+    /** 컨테이너 정리용 작업 상태 — 지워진 작업은 나오지 않는다 */
+    async getTaskStates(taskIds: readonly string[]): Promise<Map<string, { status: string; error: string | null }>> {
+        const result = await this.query<{ id: string; status: string; error: string | null }>(
+            'SELECT id, status, error FROM agent_tasks WHERE id = ANY($1::text[])', [[...taskIds]]);
+        return new Map(result.rows.map((row) => [row.id, { status: row.status, error: row.error }]));
     }
 
     private async lockSession(client: TransactionClient, taskId: string): Promise<BrowserSessionRow | undefined> {

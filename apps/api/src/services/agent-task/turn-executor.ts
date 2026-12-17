@@ -247,6 +247,7 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
         } : undefined;
         const args = (tc.function.arguments ?? {}) as Record<string, unknown>;
         let toolResult: string;
+        let consumeAnswer: (() => Promise<void>) | undefined;
         // 기기 대기(P1-4) — 이 호출의 결과를 기록한 뒤 주차한다(쓰기·실행을 보낸 뒤 끊겨 결과 불명).
         let parkForDeviceAfterRecord = false;
         inFlightMarked = false;
@@ -283,6 +284,7 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
         if (journaled !== undefined) {
             // 저널 재사용(124) — 결과는 이미 스텝에 있으므로 대화에만 싣고 스텝·체크포인트는 건너뛴다.
             conversation.push({ role: 'tool', content: forModel(name, args, journaled), tool_name: name, tool_call_id: tc.id });
+            await taskRuntime?.settleReusedCall?.(name, args);
             continue;
         } else if (unknownResult !== undefined) {
             toolResult = unknownResult;
@@ -308,6 +310,7 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
                 onApprovalPending: (p) => onApprovalPending(p.toolName),
                 onApprovalWaited: (ms) => { pausedMs += ms; },
                 onApprovalRejected,
+                onStoredAnswer: (consume) => { consumeAnswer = consume; },
                 onBeforeExecute: async (info) => { if (!info?.sharedBrowser) await beforeExecute?.(); started = true; },
             });
             toolResult = await (browserCtx ? runWithToolCallContext({ browserCall: browserCtx }, run) : run())
@@ -381,6 +384,7 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
             // 도구 호출 저널(124) — 재개 시 이 id 가 있는 호출은 재실행하지 않는다.
             toolCallId: tc.id,
         });
+        await consumeAnswer?.(); // 답을 쓴 결과가 저장됐다 — 이제 다시 쓰지 않는다
         // 영수증 종료(175) — 실행했으면 결과대로, 결과 불명인데 다시 실행하지 않았으면 outcome_unknown 으로 닫는다.
         if (receiptOpen) await finishReceipt(taskId, tc.id!, receiptStatusOf(toolResult));
         else if (unknownResult !== undefined && needsReceipt(name, args)) await finishReceipt(taskId, tc.id!, 'outcome_unknown');

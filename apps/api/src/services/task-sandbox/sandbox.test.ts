@@ -5,6 +5,9 @@ import { buildRunArgs, buildWriteArgs, buildKillExecArgs, safeResolveWorkspacePa
 import { getTaskSandboxConfig, resolveWriteViaContainer, browserDestGuardEnv } from '../../config/task-sandbox';
 import { PIPE_STATUS_TAG_PREFIX } from './pipe-status';
 
+/** docker 대역의 inspect — 이름이 같은 브라우저 컨테이너가 없을 때 docker 가 주는 답. create 가 이전 판 컨테이너를 확인한다 */
+const NO_CONTAINER_CASE = '  inspect*) echo "Error: No such object" >&2; exit 1 ;;';
+
 describe('task-sandbox pure functions', () => {
     const cfg = getTaskSandboxConfig();
 
@@ -203,6 +206,7 @@ describe('task-sandbox pure functions', () => {
                 '#!/bin/sh',
                 `printf '%s\\n' "$*" >> '${log}'`,
                 'case "$1" in',
+                NO_CONTAINER_CASE,
                 '  exec)',
                 opts.execFails ? '    echo "container is not running" >&2; exit 1 ;;'
                 : opts.runScript ? '    shift 3; exec "$1" "$2" "$3" "$4" "$FAKE_WS/${5#/workspace/}" ;;' : [
@@ -381,6 +385,7 @@ describe('exec 타임아웃·취소 — 컨테이너 안 프로세스 정리', (
             '#!/bin/sh',
             `printf '%s\\n' "$*" >> '${log}'`,
             'case "$*" in',
+            NO_CONTAINER_CASE,
             '  *"-e OMK_EXEC_ID="*HANG*) exec sleep 30 ;;',
             '  *) exit 0 ;;',
             'esac',
@@ -451,7 +456,7 @@ describe('exec — 파이프라인 단계별 종료 코드(pipe-status)', () => 
     /** docker 대역 — `exec -e … <이름> sh -c <명령>` 은 호스트의 sh 로 그 명령을 workspace 에서 실제로 돌린다. 나머지는 성공. */
     async function shellDocker(dir: string, cwd: string): Promise<string> {
         const bin = join(dir, 'docker');
-        await writeFile(bin, ['#!/bin/sh', 'case "$1 $2" in', `  "exec -e") shift 4; cd '${cwd}' && exec "$@" ;;`, '  *) exit 0 ;;', 'esac', ''].join('\n'), 'utf8');
+        await writeFile(bin, ['#!/bin/sh', 'case "$1 $2" in', NO_CONTAINER_CASE, `  "exec -e") shift 4; cd '${cwd}' && exec "$@" ;;`, '  *) exit 0 ;;', 'esac', ''].join('\n'), 'utf8');
         await chmod(bin, 0o755);
         return bin;
     }

@@ -11,6 +11,7 @@ import { asyncHandler } from '../utils/error-handler';
 import { getUnifiedDatabase } from '../data/models/unified-database';
 import { AgentTaskService } from '../services/AgentTaskService';
 import { getApprovalRegistry } from '../services/task-sandbox/approval-gate';
+import { stopTaskBrowser } from '../services/task-sandbox/browser-lifecycle';
 import { getAgentTaskQueue } from '../services/agent-task/task-queue';
 import { AgentTaskTransitionError } from '../services/agent-task/task-state';
 import type { AgentTaskStatus } from '../data/models/unified-database.types';
@@ -54,6 +55,8 @@ cancelRouter.post('/:taskId/cancel', asyncHandler(async (req: Request, res: Resp
             if (AgentTaskService.cancel(task.id)) return res.json(success({ message: '작업 취소를 요청했습니다.', taskId: task.id }));
             return res.status(409).json(conflict('작업 상태가 바뀌었습니다. 다시 취소해 주세요.'));
         }
+        // 실행 루프가 없어 정리할 곳이 없다. 응답을 붙잡지 않는다 — 못 내리면 주기 정리가 다시 내린다
+        void stopTaskBrowser(task.id, { saveState: true });
         return res.json(success({ message: '작업이 취소되었습니다.', taskId: task.id }));
     }
     return res.status(400).json(badRequest('실행 중이거나 대기 중인 작업이 아닙니다.'));

@@ -24,6 +24,7 @@ import { spillToolResult } from '../agent-task/tool-result-spill';
 import { recordToolResultTruncation } from '../tool-result-truncation-recorder';
 import { bindSkillRunApproval } from './skill-run-binding';
 import { normalizeAskHuman } from './ask-human';
+import { isBrowserHandoffQuestion } from '../../data/repositories/agent-task-approval-repository';
 import { createTaskHistoryTools } from '../agent-task/task-history-tool';
 import { createMemorySaveTools } from '../agent-task/memory-save-tool';
 import { TaskPlan, parseGoalPlanSteps, type PlanStep } from './planning';
@@ -78,6 +79,8 @@ interface ExecuteTaskToolOpts {
      * 호출 기록이 같은 일을 한다(표식·결과 불명 질문에서 뺀다).
      */
     onBeforeExecute?: (info: { sharedBrowser: boolean }) => Promise<void>;
+    /** 저장된 답을 쓴 질문 — 호출부가 결과 스텝을 저장한 뒤 consume 을 부른다(그 전에 끊기면 재개가 같은 답을 다시 쓴다). */
+    onStoredAnswer?: (consume: () => Promise<void>) => void;
 }
 
 export class TaskRuntime {
@@ -194,7 +197,7 @@ export class TaskRuntime {
 
     async create(): Promise<void> { await this.executor.create(); }
     /** removeWorkspace=false 면 산출물 다운로드를 위해 workspace 보존(컨테이너만 제거). */
-    async cleanup(removeWorkspace = true, opts?: { handover?: boolean }): Promise<void> { await this.executor.cleanup(removeWorkspace, opts); }
+    async cleanup(removeWorkspace = true, opts?: { handover?: boolean; stopBrowser?: boolean }): Promise<void> { await this.executor.cleanup(removeWorkspace, opts); }
     /** 산출물 회수용 — workspace 파일 목록(상대경로, 재귀). */
     async listWorkspace(strict = false): Promise<string[]> { return this.executor.listWorkspaceFiles(strict); }
     /** 입력 첨부 주입 등 호스트 측 workspace 파일 쓰기 — 경로 가드(safeRealWorkspacePath)+쿼터 적용. */
@@ -256,6 +259,12 @@ export class TaskRuntime {
         const misused = detectShellToolMisuse(output, known);
         return misused.length > 0 ? output + formatShellToolMisuseHint(misused) : output;
     }
+    /** 결과를 저널에서 다시 쓴 호출 — 브라우저 조작을 부탁한 질문이면 소비 표시 전에 끊겨 남은 답을 닫는다. */
+    async settleReusedCall(name: string, args: Record<string, unknown>): Promise<void> {
+        if (!this.usesSharedBrowser || !isBrowserHandoffQuestion(name, args)) return;
+        await getApprovalRegistry().consumeReused(this.taskId, name, normalizeAskHuman(args, undefined, true));
+    }
+
     /**
      * 도구 실행 — 승인 정책 적용 후 핸들러 실행. 거절 시 도구 결과로 거절 메시지 반환
      * (루프는 정상 진행 — LLM 이 거절을 보고 대안을 모색).
@@ -277,11 +286,12 @@ export class TaskRuntime {
             // 질문 여러 개·선택지는 구조로 싣고, 구조를 모르는 클라이언트용으로 줄글 question 도 함께 싣는다(ask-human).
             const asked = normalizeAskHuman(args, undefined, this.usesSharedBrowser);
             const question = asked.question;
-            const { decision, reason, text, waitedMs } = await getApprovalRegistry().request(
+            const { decision, reason, text, waitedMs, consume } = await getApprovalRegistry().request(
                 { taskId: this.taskId, userId: this.userId, toolName: name, args: asked },
                 { timeoutMs: this.cfg.approvalTimeoutMs, signal: opts.signal, onPending: opts.onApprovalPending, parkable: true },
             );
             opts.onApprovalWaited?.(waitedMs);
+            if (consume) opts.onStoredAnswer?.(consume);
             if (reason === 'parked') throw new AgentTaskParked(); // 만료 → 주차(F16.7): 답이 오면 같은 호출로 재개
             if (decision !== 'approved') {
                 opts.onApprovalRejected?.({ toolName: name, reason: reason ?? 'user' });

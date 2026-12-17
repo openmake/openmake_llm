@@ -40,6 +40,12 @@ export interface ApprovalRow {
     escalation_reason?: string | null;
 }
 
+/** 사용자에게 브라우저 조작을 부탁한 질문(ask_human + handoff:'browser')인가 — SQL 과 코드가 같은 기준을 쓴다 */
+export const BROWSER_HANDOFF_SQL = "(tool_name = 'ask_human' AND args->>'handoff' = 'browser')";
+export function isBrowserHandoffQuestion(toolName: string, args: Record<string, unknown> | null | undefined): boolean {
+    return toolName === 'ask_human' && args?.handoff === 'browser';
+}
+
 /** PURE: 같은 도구 호출을 재시작 후 다시 알아보기 위한 키 — 키를 정렬한 인자 JSON 의 sha256(utils/args-hash). */
 export function hashApprovalArgs(args: Record<string, unknown>): string {
     return hashToolArgs(args);
@@ -142,10 +148,11 @@ export class AgentTaskApprovalRepository extends BaseRepository {
      * 작업의 마지막 취소·실패 전이(agent_task_events)보다 앞서 내린 결정은 쓰지 않는다 — 그 실행이 끝나며 closeTask 가 무효화했어야 할
      * 결정이라, 무효화가 실패하고 재시작돼도 재실행이 재승인 없이 쓰지 않게 한다(fail-closed, 영속 기준). 서버 재시작으로 끊긴 실패
      * ('server restarted' — 좀비 정리·종료 중단 기록)는 경계가 아니다: 그 결정은 재개가 이어받는다(124).
+     * 브라우저 조작을 부탁한 질문의 답은 여기서 소비하지 않는다 — 결과 스텝을 저장한 뒤 markConsumed 로 표시한다(그 전에 끊기면 다시 쓴다).
      */
     async takeoverForCall(taskId: string, toolName: string, argsHash: string): Promise<ApprovalRow | undefined> {
         const decided = await this.query<ApprovalRow>(
-            `UPDATE agent_task_approvals SET consumed_at = NOW()
+            `UPDATE agent_task_approvals SET consumed_at = CASE WHEN ${BROWSER_HANDOFF_SQL} THEN NULL ELSE NOW() END
              WHERE approval_id = (
                  SELECT approval_id FROM agent_task_approvals
                  WHERE task_id = $1 AND tool_name = $2 AND args_hash = $3
@@ -163,6 +170,34 @@ export class AgentTaskApprovalRepository extends BaseRepository {
             [taskId, toolName, argsHash],
         );
         return pending.rows[0];
+    }
+
+    /** 이 작업의 승인 행 — 이미 끝난 것까지(돌려주기 재시도가 앞 결과를 확인한다) */
+    async getForTask(approvalId: string, taskId: string): Promise<(ApprovalRow & { expired: boolean }) | undefined> {
+        const r = await this.query<ApprovalRow & { expired: boolean }>(
+            'SELECT *, (expires_at <= NOW()) AS expired FROM agent_task_approvals WHERE approval_id = $1 AND task_id = $2', [approvalId, taskId]);
+        return r.rows[0];
+    }
+
+    /** 브라우저를 돌려주며 함께 보낸 답 — 기다리는 질문에만 한 번 저장한다. 미소비로 남긴다(결과 스텝 저장 뒤 markConsumed) */
+    async answerBrowserHandoff(approvalId: string, taskId: string, text: string, decidedBy: string): Promise<boolean> {
+        const r = await this.query(
+            `UPDATE agent_task_approvals SET status = 'approved', answer_text = $3, decided_at = NOW(), decided_by = $4
+             WHERE approval_id = $1 AND task_id = $2 AND status = 'pending' AND expires_at > NOW() AND ${BROWSER_HANDOFF_SQL}`,
+            [approvalId, taskId, text, decidedBy]);
+        return (r.rowCount ?? 0) > 0;
+    }
+
+    async markConsumed(approvalId: string): Promise<void> {
+        await this.query('UPDATE agent_task_approvals SET consumed_at = NOW() WHERE approval_id = $1 AND consumed_at IS NULL', [approvalId]);
+    }
+
+    /** 결과가 이미 저널에 있는 호출의 남은 결정을 닫는다 — 나중에 같은 질문을 다시 할 때 옛 답이 쓰이지 않게 */
+    async consumeDecidedForCall(taskId: string, toolName: string, argsHash: string): Promise<void> {
+        await this.query(
+            `UPDATE agent_task_approvals SET consumed_at = NOW()
+             WHERE task_id = $1 AND tool_name = $2 AND args_hash = $3 AND status IN ('approved', 'rejected') AND consumed_at IS NULL`,
+            [taskId, toolName, argsHash]);
     }
 
     /** 주차(F16.7) — 질문형 승인의 만료를 연장해 pending 으로 남긴다(작업은 paused 로 실행 슬롯 반납). */

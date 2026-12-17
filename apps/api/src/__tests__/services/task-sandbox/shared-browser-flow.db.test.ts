@@ -8,6 +8,8 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { spawn } from 'node:child_process';
+import express from 'express';
+import request from 'supertest';
 import { Client, Pool } from 'pg';
 
 // docker context 는 명령줄에서 준다(DOCKER_CONTEXT=…) — 시험 안에서 바꾼 process.env 는 서버 코드가 띄우는 docker CLI 에 닿지 않는다
@@ -23,6 +25,22 @@ jest.mock('../../../config/agent-task-browser-web', () => {
     };
 });
 
+// HTTP 시험도 같은 임시 스키마와 격리된 데몬을 쓴다. 작업 소유자와 설정만 고정한다.
+jest.mock('../../../data/models/unified-database', () => ({
+    getPool: () => pool,
+    getUnifiedDatabase: () => ({
+        getAgentTask: async (id: string) => ({ id, user_id: 'u1', status: 'running', executor: 'sandbox', workspace_path: __dirname }),
+    }),
+}));
+jest.mock('../../../services/AuditService', () => ({ getAuditService: () => ({ logAudit: jest.fn() }) }));
+jest.mock('../../../config/task-sandbox', () => {
+    const actual = jest.requireActual('../../../config/task-sandbox');
+    return { ...actual, getTaskSandboxConfig: () => ({ ...actual.getTaskSandboxConfig(), enabled: true, browserEnabled: true, browserPersist: false }) };
+});
+import * as daemonClient from '../../../services/task-sandbox/browser-daemon-client';
+import { browserSessionRouter } from '../../../routes/agent-task-browser-session.routes';
+import { answerHandoffQuestion } from '../../../services/task-sandbox/browser-handoff-answer';
+import { AgentTaskApprovalRepository } from '../../../data/repositories/agent-task-approval-repository';
 import { AgentTaskBrowserRepository } from '../../../data/repositories/agent-task-browser-repository';
 import { SharedBrowserSession, resetBrowserSlotsForTest, type BrowserDaemonPort } from '../../../services/task-sandbox/browser-session-service';
 import { runBrowserActions, type UnresolvedWriteGate } from '../../../services/task-sandbox/browser-call-runner';
@@ -86,6 +104,11 @@ beforeAll(async () => {
     await pool.query(`CREATE SCHEMA "${schema}"`);
     await pool.query('CREATE TABLE agent_tasks (id TEXT PRIMARY KEY, status TEXT NOT NULL)');
     await pool.query('CREATE TABLE approvals (call_id TEXT PRIMARY KEY)');
+    await pool.query(`CREATE TABLE agent_task_approvals (
+        approval_id TEXT PRIMARY KEY, task_id TEXT, tool_name TEXT, args JSONB,
+        status TEXT, expires_at TIMESTAMPTZ, decided_at TIMESTAMPTZ, decided_by TEXT,
+        answer_text TEXT, consumed_at TIMESTAMPTZ
+    )`);
     await pool.query(readMigration('231_agent_task_browser.sql'));
     repo = new AgentTaskBrowserRepository(pool);
 });
@@ -124,6 +147,30 @@ function fakeDaemon() {
 }
 
 describeDb('공유 브라우저 실행 흐름 — 호출 기록(데몬 대역)', () => {
+    it('브라우저 질문 답을 저장한 직후 중단돼도 재시도는 원래 답으로 재개하고 소비 뒤에는 깨우지 않는다', async () => {
+        const taskId = await newTask();
+        const approvalId = randomUUID();
+        const approvals = new AgentTaskApprovalRepository(pool);
+        await pool.query(`INSERT INTO agent_task_approvals (approval_id, task_id, tool_name, args, status, expires_at)
+            VALUES ($1, $2, 'ask_human', '{"handoff":"browser"}', 'pending', NOW() + interval '1 hour')`, [approvalId, taskId]);
+        const session = await repo.openSession(taskId, { reason: 'takeover' });
+        expect((await repo.listSessionsToCheck()).find((row) => row.task_id === taskId)?.handoff_pending).toBe(true);
+        await repo.completeTakeover(taskId, session!);
+        expect(await repo.release(taskId, session!)).toBe('released');
+        expect(await approvals.answerBrowserHandoff(approvalId, taskId, '첫 답', 'u1')).toBe(true);
+        // 저장 직후 서버가 멈춰 대기자를 깨우지 못했고 클라이언트가 반환을 다시 보냈다.
+        expect(await repo.release(taskId, session!)).toBe('already_released');
+        const resume = jest.fn().mockResolvedValue(true);
+        const wake = jest.fn();
+        const retry = () => answerHandoffQuestion({ taskId, approvalId, actorId: 'u1', text: '다른 답' }, { repo: approvals, wake, resume });
+        expect(await retry()).toEqual({ answer: 'already_answered', resumed: true });
+        expect((await approvals.getForTask(approvalId, taskId))?.answer_text).toBe('첫 답');
+        await approvals.markConsumed(approvalId);
+        expect(await retry()).toEqual({ answer: 'already_answered', resumed: false });
+        expect(resume).toHaveBeenCalledTimes(1);
+        expect(wake).not.toHaveBeenCalled();
+    });
+
     it('행이 없으면(행 저장 실패) 실행하지 않는다 — record_failed', async () => {
         const taskId = await newTask();
         const d = fakeDaemon();
@@ -313,6 +360,43 @@ describeLive('공유 브라우저 실행 흐름 — 실제 데몬(chromium)', ()
     afterEach(async () => {
         for (const taskId of started) await docker(['rm', '-f', containerOf(taskId)]);
         started.clear();
+    });
+
+    it('HTTP로 에이전트의 화면을 넘겨받아 한 번 클릭하고 돌려준다 — 이전 반환을 재시도해도 새 조작은 유지된다', async () => {
+        const taskId = await newTask();
+        await opened(taskId);
+        const app = express();
+        app.use(express.json(), (req, _res, next) => {
+            Object.assign(req, { user: { id: 'u1', role: 'user' } });
+            next();
+        }, browserSessionRouter);
+        const api = request(app);
+        const path = `/${taskId}/browser-session`;
+        const ensure = jest.spyOn(daemonClient, 'ensureBrowserDaemon').mockImplementation(async (id, fence) => ({
+            ...await livePort.ensure(id, fence), started: false,
+        }));
+        try {
+            const start = await api.post(path).send({}).expect(201);
+            const { epoch } = start.body.data;
+            const shot = await api.get(path + '/screenshot').expect(200);
+            expect(shot.body.data).toMatchObject({ control: 'user', epoch, url: SITE + '/counter', image: expect.any(String) });
+            const input = { op: 'click', x: 16, y: 16, epoch };
+            const clickResult = await api.post(path + '/input').send(input).expect(200);
+            expect(clickResult.body.data.ok).toBe(true);
+            await api.post(path + '/release').send({ epoch }).expect(200);
+            expect((await repo.getSession(taskId))?.control).toBe('agent');
+            const again = await api.post(path).send({}).expect(201);
+            expect(again.body.data.epoch).toBeGreaterThan(epoch);
+            await api.post(path + '/input').send(input).expect(409);
+            const retry = await api.post(path + '/release').send({ epoch }).expect(200);
+            expect(retry.body.data.released).toBe(true);
+            await api.post(path + '/release').send({ epoch: again.body.data.epoch + 1 }).expect(409);
+            expect((await repo.getSession(taskId))?.control).toBe('user');
+            await api.post(path + '/release').send({ epoch: again.body.data.epoch }).expect(200);
+            expect((await counts(taskId))['/inc']).toBe(1);
+        } finally {
+            ensure.mockRestore();
+        }
     });
 
     it('페이지·상태가 호출 사이에 이어진다 — goto 없는 click 이 앞 호출의 페이지에서 돈다', async () => {

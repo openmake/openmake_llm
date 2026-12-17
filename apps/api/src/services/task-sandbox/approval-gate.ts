@@ -107,10 +107,12 @@ export interface ApprovalResult {
     text?: string;
     /** 승인 대기에 소요된 시간(ms) — pause-aware 타임아웃(4-1)이 총 예산에서 제외하는 데 사용. */
     waitedMs: number;
+    /** 아직 소비 표시하지 않은 저장된 답 — 호출부가 결과 스텝을 저장한 뒤 부른다(그 전에 끊기면 재개가 같은 답을 다시 쓴다). */
+    consume?: () => Promise<void>;
 }
 
-/** 내부 결정 — 결정자(REST actorId)는 agent_task_approvals.decided_by 로만 가고 호출자 결과에는 싣지 않는다. */
-type ApprovalDecisionInput = Omit<ApprovalResult, 'waitedMs'> & { decidedBy?: string };
+/** 내부 결정 — 결정자(REST actorId)는 agent_task_approvals.decided_by 로만 가고 호출자 결과에는 싣지 않는다. stored 는 이미 저장된 답(wakeAnswered). */
+type ApprovalDecisionInput = Omit<ApprovalResult, 'waitedMs' | 'consume'> & { decidedBy?: string; stored?: boolean };
 
 /**
  * PURE: HITL 무응답 강등 — 승인을 요구할 도구(+승인 정책과 무관하게 항상 사람을 기다리는
@@ -148,7 +150,7 @@ export interface PendingApproval {
 
 interface Waiter {
     pending: PendingApproval;
-    resolve: (r: ApprovalResult & { decidedBy?: string }) => void;
+    resolve: (r: ApprovalDecisionInput & { waitedMs: number }) => void;
     timer: NodeJS.Timeout;
     /** 자동승인에서도 묻는 바닥 호출(approval-floor) — 요청 시점의 원래 인자로 판정해 둔다. */
     floor: boolean;
@@ -159,7 +161,7 @@ interface Waiter {
 /** 영속 저장소 계약(124) — 테스트는 생략(메모리만), 운영은 AgentTaskApprovalRepository. */
 export type ApprovalStore = Pick<AgentTaskApprovalRepository,
     'insertPending' | 'markDecided' | 'listPending' | 'getPending' | 'takeoverForCall' | 'expirePendingForTask'>
-    & Partial<Pick<AgentTaskApprovalRepository, 'revokeUnconsumed' | 'listRecentDecisions' | 'recordEvent' | 'reassign' | 'extendPending' | 'voidUnconsumedForTask'>>;
+    & Partial<Pick<AgentTaskApprovalRepository, 'revokeUnconsumed' | 'listRecentDecisions' | 'recordEvent' | 'reassign' | 'extendPending' | 'voidUnconsumedForTask' | 'markConsumed' | 'consumeDecidedForCall'>>;
 
 /** 기본 슬롯 포트 — 동시성 큐. 첫 사용 때 불러온다(테스트·채팅 경로가 큐 모듈을 끌어오지 않게). */
 function defaultSlotPort(): ApprovalSlotPort {
@@ -322,9 +324,8 @@ export class ApprovalRegistry {
             // abort 우선 — 이어받기를 기다리는 사이 취소됐으면 결정과 무관하게 abort(호출부는 승인 뒤 중단 신호를 다시 보지 않는다)
             if (opts.signal?.aborted) return { decision: 'rejected', reason: 'abort', waitedMs: 0 };
             logger.info(`[${input.taskId}] 재시작 전 결정 이어받음(${prior.status}): ${input.toolName}`);
-            return prior.status === 'approved'
-                ? { decision: 'approved', waitedMs: 0, ...(prior.answer_text ? { text: prior.answer_text } : {}) }
-                : { decision: 'rejected', reason: 'user', waitedMs: 0, ...(prior.answer_text ? { text: prior.answer_text } : {}) };
+            const carried = { waitedMs: 0, ...(prior.answer_text ? { text: prior.answer_text } : {}), ...(prior.consumed_at ? {} : { consume: this.consumer(prior.approval_id) }) };
+            return prior.status === 'approved' ? { decision: 'approved', ...carried } : { decision: 'rejected', reason: 'user', ...carried };
         }
         const approvalId = prior?.approval_id ?? `apv_${input.taskId}_${Date.now().toString(36)}_${this.seq++}`;
         const riskClass = classifyToolRisk(input.toolName, input.args);
@@ -344,11 +345,22 @@ export class ApprovalRegistry {
         // 결정 때 자리가 없으면 결정을 미소비로 저장하고 주차로 넘기므로, 넘길 곳(대기 연장 저장소)이 있어야 한다.
         const yieldable = !!opts.parkable && !opts.parkDeferred && !!this.store?.extendPending;
         return new Promise<ApprovalResult>((resolvePromise) => {
-            const settle = ({ decidedBy, ...r }: ApprovalDecisionInput) => {
+            const settle = ({ decidedBy, stored, ...r }: ApprovalDecisionInput) => {
                 const w = this.waiters.get(approvalId);
                 if (!w || w.saving) return;
                 clearTimeout(w.timer);
-                if (yieldable && r.reason !== 'abort' && r.reason !== 'parked' && !this.slotPort.tryReclaimSlot(input.taskId)) {
+                const noSlot = yieldable && r.reason !== 'abort' && r.reason !== 'parked' && !this.slotPort.tryReclaimSlot(input.taskId);
+                if (stored) {
+                    // 답이 이미 저장돼 있다 — 자리가 있으면 바로 쓰고, 없으면 주차해 재개가 이어받는다
+                    this.waiters.delete(approvalId);
+                    if (noSlot) this.slotPort.resumeAfterRelease(input.taskId);
+                    resolvePromise({
+                        ...(noSlot ? { decision: 'rejected' as const, reason: 'parked' as const } : { ...r, consume: this.consumer(approvalId) }),
+                        waitedMs: Date.now() - pending.createdAt,
+                    });
+                    return;
+                }
+                if (noSlot) {
                     w.saving = true;
                     void this.saveForPark(approvalId, input.taskId, r, decidedBy, opts.signal,
                         (res) => resolvePromise({ ...res, waitedMs: Date.now() - pending.createdAt }));
@@ -479,6 +491,23 @@ export class ApprovalRegistry {
         return this.settleOrPersist(approvalId, { decision: 'approved', text, decidedBy: actorId });
     }
 
+    /** 저장소에 답을 저장한 뒤 기다리는 쪽을 깨운다(browser-handoff-answer). 이 프로세스에 기다리는 쪽이 없으면 false */
+    wakeAnswered(approvalId: string, text: string, actorId: string): boolean {
+        void this.event(approvalId, 'answered', actorId, { chars: text.length });
+        const w = this.waiters.get(approvalId);
+        w?.resolve({ decision: 'approved', text, stored: true, waitedMs: 0 });
+        return !!w;
+    }
+
+    private consumer(approvalId: string): () => Promise<void> {
+        return () => this.persist((s) => s.markConsumed?.(approvalId) ?? Promise.resolve()).then(() => undefined);
+    }
+
+    /** 결과를 저널에서 다시 쓴 호출 — 소비 표시 전에 끊겨 남은 답을 닫는다. */
+    async consumeReused(taskId: string, toolName: string, args: Record<string, unknown>): Promise<void> {
+        await this.persist((s) => s.consumeDecidedForCall?.(taskId, toolName, hashApprovalArgs(args)) ?? Promise.resolve());
+    }
+
     /** 작업 종료 시 저장소에 남은 pending 정리(124) — 메모리 waiter 는 signal abort 가 이미 해소했다.
      *  정리가 끝나야 풀린다. 그동안 같은 작업의 이어받기는 기다린다. 실패는 삼킨다 — pending 은 이어받아도 다시 묻고,
      *  무효화되지 못한 미소비 승인은 이어받기(takeoverForCall)가 마지막 취소·실패 전이보다 앞선 결정이라 쓰지 않는다(fail-closed, 영속 기준). */
@@ -520,6 +549,8 @@ export function getApprovalRegistry(): ApprovalRegistry {
             reassign: (id, to, o) => lazy().reassign(id, to, o),
             extendPending: (id, ms) => lazy().extendPending(id, ms),
             voidUnconsumedForTask: (t) => lazy().voidUnconsumedForTask(t),
+            markConsumed: (id) => lazy().markConsumed(id),
+            consumeDecidedForCall: (t, n, h) => lazy().consumeDecidedForCall(t, n, h),
         });
     }
     return registry;

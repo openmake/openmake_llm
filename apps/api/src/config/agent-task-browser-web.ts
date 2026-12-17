@@ -83,6 +83,29 @@ export function browserDaemonEnvLabel(workspaceRoot: string, env: NodeJS.Process
     return `ws-${createHash('sha256').update(workspaceRoot).digest('hex').slice(0, 12)}`;
 }
 
+/** 공유 브라우저의 유휴 종료·반환과 주인 없는 컨테이너 정리(services/task-sandbox/browser-lifecycle). */
+export const BROWSER_LIFECYCLE = {
+    /** 에이전트 제어인 브라우저를 로그인 상태 저장 뒤 내리는 무활동 시간(ms) */
+    AGENT_IDLE_MS: intEnv(process.env.TASK_SANDBOX_BROWSER_AGENT_IDLE_MS, 10 * 60_000),
+    /** 넘겨받은 사용자의 조작이 없으면 답 없이 에이전트에게 돌려주는 시간(ms) */
+    USER_IDLE_MS: intEnv(process.env.TASK_SANDBOX_BROWSER_SESSION_IDLE_MS, 10 * 60_000),
+    /** 사용자에게 브라우저 조작을 부탁한 질문이 답을 기다리는 동안의 무활동 시간(ms) — 위 둘 대신 쓴다 */
+    HANDOFF_IDLE_MS: intEnv(process.env.TASK_SANDBOX_BROWSER_HANDOFF_IDLE_MS, 30 * 60_000),
+    /** 유휴·사라진 브라우저 점검 주기(ms) */
+    CHECK_INTERVAL_MS: 60_000,
+    /** 끝난 작업의 브라우저 컨테이너를 찾는 주기(ms) */
+    ORPHAN_SWEEP_INTERVAL_MS: 10 * 60_000,
+    /** 자리가 모자랄 때 이만큼 쉰 에이전트 브라우저만 내린다(ms) — 호출과 호출 사이에 빼앗지 않는다 */
+    EVICT_MIN_IDLE_MS: 30_000,
+    /** 로그인 상태 파일 하나의 크기 상한(byte) — 넘으면 저장하지 않는다 */
+    LOGIN_STATE_MAX_BYTES: 8 * 1024 * 1024,
+} as const;
+
+/** 로그인 상태를 두는 비공개 폴더 — 작업 폴더 밖이라 에이전트의 셸이 보지 못한다. 기본은 작업 공간 루트 옆 */
+export function browserLoginStateRoot(workspaceRoot: string, env: NodeJS.ProcessEnv = process.env): string {
+    return (env.TASK_SANDBOX_BROWSER_STATE_ROOT ?? '').trim() || `${workspaceRoot.replace(/\/+$/, '')}-browser-state`;
+}
+
 /** 브라우저 실행 결과 검사(services/task-sandbox/browser-result-guard). */
 export const BROWSER_RESULT_GUARD = {
     /**
