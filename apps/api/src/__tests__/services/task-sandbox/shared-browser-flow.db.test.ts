@@ -31,7 +31,7 @@ import { takeOverBrowser, continueBrowserTakeover, releaseBrowser, type Handover
 import { newBrowserCallId } from '../../../services/agent-task/browser-turn';
 import { AGENT_TASK_SHUTDOWN_ABORT } from '../../../services/agent-task/shutdown-drain';
 import { runWithToolCallContext, type BrowserCallContext } from '../../../utils/tool-call-context';
-import { BROWSER_NOT_RUN_PREFIX, BROWSER_POLL_STOPPED_MESSAGE, BROWSER_RESULT_LOST_NOTICE } from '../../../prompts/agent-task-browser-session';
+import { BROWSER_NOT_RUN_PREFIX, BROWSER_POLL_STOPPED_MESSAGE, BROWSER_RESULT_LOST_NOTICE, BROWSER_SPEC_MISMATCH_MESSAGE } from '../../../prompts/agent-task-browser-session';
 import { hashBrowserSpec } from '../../../utils/browser-call-rules';
 
 const connectionString = process.env.TEST_DATABASE_URL;
@@ -105,7 +105,7 @@ function fakeDaemon() {
     let epoch = 0;
     const reply = (body: Record<string, unknown>): BrowserDaemonOutcome => ({ kind: 'reply', reply: { ok: true, instanceId: 'fake-1', epoch, ...body } as never });
     const port: BrowserDaemonPort = {
-        ensure: async () => ({ instanceId: 'fake-1', epoch, started: false }),
+        ensure: async () => ({ instanceId: 'fake-1', epoch, initialized: true, paused: false }),
         send: async (_taskId, fence, command) => {
             const cmd = command as { op: string; callId?: string; actions?: Action[] };
             sent.push({ op: cmd.op, callId: cmd.callId });
@@ -175,13 +175,13 @@ describeDb('공유 브라우저 실행 흐름 — 호출 기록(데몬 대역)',
         const first = await run(session, id, [goto('/counter'), click('#inc')]);
         const again = await run(session, id, [goto('/counter'), click('#inc')]);
         expect(statuses(again)).toEqual(statuses(first));
+        // 다른 액션으로 같은 id 를 쓰면 실행도 재사용도 하지 않는다 — 결과가 아직 남아 있을 때(ack 전)도
+        const other = await run(session, id, [goto('/form')]);
+        expect(other.text).toContain(BROWSER_SPEC_MISMATCH_MESSAGE);
+        expect(other.text).not.toContain('"status":"done"');
         await settle(again);
         const late = await run(session, id, [goto('/counter'), click('#inc')]);
         expect(late.text).toContain(BROWSER_RESULT_LOST_NOTICE);
-        expect(d.runs()).toBe(1);
-        // 다른 액션으로 같은 id 를 쓰면 실행도 재사용도 하지 않는다
-        const other = await run(session, id, [goto('/form')]);
-        expect(other.text).not.toContain('"status":"done"');
         expect(d.runs()).toBe(1);
         expect((await repo.getCall(taskId, id))!.spec_hash).toBe(hashBrowserSpec({ actions: [goto('/counter'), click('#inc')] }));
     });
@@ -195,7 +195,7 @@ describeDb('공유 브라우저 실행 흐름 — 결과를 오래 기다리는 
         const cancelled = new Promise<void>((r) => { release = r; });
         const reply = (body: Record<string, unknown>): BrowserDaemonOutcome => ({ kind: 'reply', reply: { ok: true, instanceId: 'hold-1', epoch: 1, ...body } as never });
         const port: BrowserDaemonPort = {
-            ensure: async () => ({ instanceId: 'hold-1', epoch: 1, started: false }),
+            ensure: async () => ({ instanceId: 'hold-1', epoch: 1, initialized: true, paused: false }),
             send: async (_t, _f, command) => {
                 ops.push(command.op);
                 if (command.op === 'cancel') release();
@@ -278,7 +278,7 @@ const livePort: BrowserDaemonPort = {
             const out = await sendBrowserDaemonCommand(taskId, fence, { op: 'ping' });
             const site = await docker(['exec', containerOf(taskId), 'curl', '-s', '-o', '/dev/null', '-w', '%{http_code}', '--noproxy', '*', `${SITE}/__count`]);
             if (out.kind === 'reply' && out.reply.ok && site.stdout === '200') {
-                return { instanceId: String(out.reply.instanceId), epoch: Number(out.reply.epoch), started: false };
+                return { instanceId: String(out.reply.instanceId), epoch: Number(out.reply.epoch), initialized: out.reply.initialized === true, paused: out.reply.paused === true };
             }
             last = `${JSON.stringify(out).slice(0, 200)} site=${site.stdout}`;
             await sleep(200);

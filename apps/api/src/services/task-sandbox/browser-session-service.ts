@@ -10,13 +10,13 @@
 import { BROWSER_CALL } from '../../config/agent-task-browser-web';
 import { getPool } from '../../data/models/unified-database';
 import {
-    AgentTaskBrowserRepository, type BrowserFence, type BrowserSessionRow,
+    AgentTaskBrowserRepository, type BrowserCallRow, type BrowserFence, type BrowserSessionRow,
 } from '../../data/repositories/agent-task-browser-repository';
-import { decideBrowserResult } from '../../utils/browser-call-rules';
+import { decideBrowserResult, type BrowserRunningOutcome } from '../../utils/browser-call-rules';
 import { createLogger } from '../../utils/logger';
 import {
     ensureBrowserDaemon, sendBrowserDaemonCommand, toDaemonResult,
-    type BrowserDaemonCommand, type BrowserDaemonFence, type BrowserDaemonOutcome,
+    type BrowserDaemonCommand, type BrowserDaemonFence, type BrowserDaemonIdentity, type BrowserDaemonOutcome,
 } from './browser-daemon-client';
 import type { BrowserScreen } from './browser-call-output';
 
@@ -28,7 +28,7 @@ export type BrowserRepoPort = Pick<AgentTaskBrowserRepository,
 
 export interface BrowserDaemonPort {
     send: (taskId: string, fence: BrowserDaemonFence, command: BrowserDaemonCommand) => Promise<BrowserDaemonOutcome>;
-    ensure: (taskId: string, fence: BrowserDaemonFence) => Promise<{ instanceId: string; epoch: number; started: boolean }>;
+    ensure: (taskId: string, fence: BrowserDaemonFence) => Promise<BrowserDaemonIdentity>;
 }
 
 /** 단위 D 가 넣는 수명 훅 — 없으면 로그인 상태 없이 열고, 자리를 비우지 않고 기다린다 */
@@ -86,13 +86,32 @@ function pristine(row: BrowserSessionRow): boolean {
 
 export const fenceOf = (row: BrowserFence): BrowserDaemonFence => ({ ownerGeneration: row.owner_generation, epoch: row.epoch });
 
+/** 세션을 준비하다 경합이 이어질 때 다시 읽는 상한 */
+export const MAX_PREPARE_ATTEMPTS = 3;
+
+/** 그 사이 세대가 올라갔다 — 실패가 아니라 경합이다 */
+export const isStaleEpoch = (out: BrowserDaemonOutcome): boolean => out.kind === 'reply' && out.reply.error === 'stale_epoch';
+export const describeOutcome = (out: BrowserDaemonOutcome): string => (out.kind === 'reply' ? `거절(${String(out.reply.error).slice(0, 40)})` : out.kind);
+
+/** 초기화되지 않은 데몬에 로그인 상태와 시작 주소로 init 을 보낸다 — 에이전트와 넘겨받기가 함께 쓴다 */
+export async function initBrowserDaemon(
+    send: BrowserDaemonPort['send'], row: BrowserSessionRow, url?: string,
+): Promise<'ok' | 'conflict' | { message: string }> {
+    const state = await hooks.loadLoginState?.(row.task_id).catch(() => undefined);
+    const start = url ?? row.last_url ?? undefined;
+    const out = await send(row.task_id, fenceOf(row), { op: 'init', ...(state ? { storageState: state } : {}), ...(start ? { url: start } : {}) });
+    if (out.kind === 'reply' && out.reply.ok) return 'ok';
+    return isStaleEpoch(out) ? 'conflict' : { message: `init ${describeOutcome(out)}` };
+}
+
 export class SharedBrowserSession {
     /** 이 실행이 올린 소유 번호 — 더 큰 값이 보이면 다른 실행이 가져간 것이다 */
     private owner: string | null = null;
-    private reconciled = false;
+    /** 이전 실행이 남긴 끝나지 않은 호출 — 아직 조회하지 않았으면 null */
+    private leftovers: BrowserCallRow[] | null = null;
     readonly repo: BrowserRepoPort;
     private readonly daemon: BrowserDaemonPort;
-    private readonly sleep: (ms: number) => Promise<void>;
+    readonly sleep: (ms: number) => Promise<void>;
 
     constructor(readonly taskId: string, deps: { repo?: BrowserRepoPort; daemon?: BrowserDaemonPort; sleep?: (ms: number) => Promise<void> } = {}) {
         this.repo = deps.repo ?? new AgentTaskBrowserRepository(getPool());
@@ -146,6 +165,15 @@ export class SharedBrowserSession {
      * restart 세대로 다시 열고 로그인 상태·마지막 주소로 init 한다. 사용자 제어면 데몬을 건드리지 않는다.
      */
     async ensureReady(signal?: AbortSignal, exceptCallId?: string): Promise<EnsureOutcome> {
+        for (let attempt = 0; attempt < MAX_PREPARE_ATTEMPTS; attempt++) {
+            const outcome = await this.prepare(signal, exceptCallId);
+            if (outcome !== 'conflict') return outcome;
+        }
+        return { kind: 'not_run', reason: 'record_failed' };
+    }
+
+    /** 'conflict' — 그 사이 넘겨받기가 시작됐거나 작업이 끝났다. 세션을 다시 읽어 판단한다 */
+    private async prepare(signal?: AbortSignal, exceptCallId?: string): Promise<EnsureOutcome | 'conflict'> {
         let row: BrowserSessionRow;
         try {
             const owned = await this.ownedSession();
@@ -157,64 +185,73 @@ export class SharedBrowserSession {
         }
         if (row.control !== 'agent') return { kind: 'control', session: row };
         if (!await acquireBrowserSlot(this.taskId, { signal, sleep: this.sleep })) return { kind: 'not_run', reason: 'capacity' };
-        let daemon: { instanceId: string };
+        let daemon: Awaited<ReturnType<BrowserDaemonPort['ensure']>>;
         try {
             daemon = await this.daemon.ensure(this.taskId, fenceOf(row));
         } catch (e) {
             return { kind: 'failed', message: e instanceof Error ? e.message : String(e) };
         }
-        const reopened = daemon.instanceId !== row.instance_id && !pristine(row);
+        let reopened = false;
         if (daemon.instanceId !== row.instance_id) {
             try {
-                if (reopened) {
+                if (!pristine(row)) {
                     const restarted = await this.repo.openSession(this.taskId, { reason: 'restart', epoch: row.epoch, owner_generation: row.owner_generation });
-                    // 그 사이 넘겨받기가 시작됐거나 작업이 끝났다 — 다시 읽어 판단한다
-                    if (!restarted) return this.ensureAfterConflict(signal, exceptCallId);
+                    if (!restarted) return 'conflict';
                     row = restarted;
+                    reopened = true;
                 }
                 const recorded = await this.repo.recordInstance(this.taskId, row, daemon.instanceId);
-                if (!recorded) return this.ensureAfterConflict(signal, exceptCallId);
+                if (!recorded) return 'conflict';
                 row = recorded;
             } catch {
                 return { kind: 'not_run', reason: 'record_failed' };
             }
-            const state = await hooks.loadLoginState?.(this.taskId).catch(() => undefined);
-            const init = await this.send(fenceOf(row), {
-                op: 'init', ...(state ? { storageState: state } : {}), ...(row.last_url ? { url: row.last_url } : {}),
-            });
-            if (init.kind !== 'reply' || !init.reply.ok) {
-                return { kind: 'failed', message: init.kind === 'reply' ? `init 거절(${String(init.reply.error).slice(0, 40)})` : `init ${init.kind}` };
-            }
+        }
+        if (!daemon.initialized) {
+            const init = await initBrowserDaemon(this.daemon.send, row);
+            if (init === 'conflict') return 'conflict';
+            if (init !== 'ok') return { kind: 'failed', message: init.message };
+            // 새로 연 세대의 init 이 이번에 닿았다 — 앞서 실패한 init 이 있었어도 사라진 폼을 이때 알린다
+            reopened ||= row.restored;
             if (reopened) logger.info(`[${this.taskId}] 공유 브라우저를 새로 열었습니다(세대 ${row.epoch})`);
+        } else if (daemon.paused) {
+            // 돌려주기의 resume 이 닿지 않았다 — 멈춘 데몬은 run 을 받기만 하고 실행하지 않는다
+            const resumed = await this.send(fenceOf(row), { op: 'resume' });
+            if (isStaleEpoch(resumed)) return 'conflict';
+            if (resumed.kind !== 'reply' || !resumed.reply.ok) return { kind: 'failed', message: `resume ${describeOutcome(resumed)}` };
         }
         slots.set(this.taskId, Date.now());
         await this.reconcile(row, exceptCallId);
         return { kind: 'ready', session: row, reopened };
     }
 
-    private conflictRetries = 0;
-    private async ensureAfterConflict(signal: AbortSignal | undefined, exceptCallId: string | undefined): Promise<EnsureOutcome> {
-        if (++this.conflictRetries > 2) return { kind: 'not_run', reason: 'record_failed' };
-        return this.ensureReady(signal, exceptCallId);
-    }
-
     /**
-     * 끝나지 않은 호출 대조 — 실행마다 한 번, 소유 번호를 데몬이 받은 뒤. 지금 호출(재개된 같은 호출)은 스스로 결과를 조회하므로 뺀다.
+     * 끝나지 않은 호출 대조 — 소유 번호를 데몬이 받은 뒤, 모두 닫힐 때까지. 지금 호출(재개된 같은 호출)은 스스로 결과를 조회하므로 뺀다.
      * 액션을 모르므로 쓰기가 있었다고 본다(데몬이 사라졌으면 결과 불명 + 미해결). 결과를 받을 수 있는 호출은 결과대로 닫는다.
+     * 데몬에 없는 호출은 미실행이다 — 이전 소유자가 보낸 run 은 늦게 닿아도 이제 거절된다. 아직 실행 중이면 다음에 다시 본다.
+     * 대상은 이 실행이 처음 쓸 때 남아 있던 것만이다 — 이 실행이 막 보낸 호출을 "데몬에 없음"으로 닫지 않는다.
      */
     async reconcile(row: BrowserSessionRow, exceptCallId?: string): Promise<void> {
-        if (this.reconciled) return;
-        this.reconciled = true;
-        const running = await this.repo.listRunningCalls(this.taskId).catch(() => []);
-        for (const call of running) {
-            if (call.call_id === exceptCallId || !call.spec_hash || !call.instance_id || call.epoch === null) continue;
+        if (!this.leftovers) {
+            const running = await this.repo.listRunningCalls(this.taskId).catch(() => null);
+            if (!running) return;
+            this.leftovers ??= running;
+        }
+        const left: BrowserCallRow[] = [];
+        for (const call of this.leftovers) {
+            if (call.call_id === exceptCallId) { left.push(call); continue; }
+            if (!call.spec_hash || !call.instance_id || call.epoch === null) continue;
             const execution = { epoch: call.epoch, instanceId: call.instance_id, specHash: call.spec_hash };
             const reply = toDaemonResult(await this.send(fenceOf(row), { op: 'result', callId: call.call_id, waitMs: 0 }));
             const decision = decideBrowserResult({ state: 'running', spec_hash: call.spec_hash, instance_id: call.instance_id, epoch: call.epoch }, call.spec_hash, true, reply);
-            if (decision.kind !== 'finish') continue;
-            const ok = await this.repo.finishCall(this.taskId, call.call_id, row.owner_generation, execution, decision.outcome).catch(() => false);
-            if (ok) logger.info(`[${this.taskId}] 끝나지 않은 브라우저 호출 대조: ${decision.outcome.state}`);
+            const outcome: BrowserRunningOutcome | null = decision.kind === 'finish' ? decision.outcome
+                : decision.kind === 'retry_run' ? { state: 'not_run', unresolved: false, reason: 'record_failed' } : null;
+            const saved = outcome
+                ? await this.repo.finishCall(this.taskId, call.call_id, row.owner_generation, execution, outcome).catch(() => null) : null;
+            if (saved === null) left.push(call);
+            else if (saved) logger.info(`[${this.taskId}] 끝나지 않은 브라우저 호출 대조: ${outcome!.state}`);
         }
+        this.leftovers = left;
     }
 
     /** 현재 화면(주소·제목·요소). 사용자 제어 중에는 부르지 않는다. 실패하면 null */

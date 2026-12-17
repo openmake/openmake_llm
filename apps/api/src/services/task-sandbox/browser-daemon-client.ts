@@ -111,33 +111,72 @@ async function removeContainer(taskId: string, cfg: TaskSandboxConfig, run: Run)
     await run(cfg.dockerPath, ['rm', '-f', browserDaemonContainerName(taskId)], { timeoutMs: DOCKER_SHORT_TIMEOUT_MS, outputCap: 4096 });
 }
 
-function identity(outcome: BrowserDaemonOutcome): { instanceId: string; epoch: number } | 'rejected' | null {
+/** 데몬이 알려 준 자기 상태 — epoch 는 init 전이면 0. initialized·paused 로 앞선 init·resume 이 닿았는지 안다 */
+export interface BrowserDaemonIdentity { instanceId: string; epoch: number; initialized: boolean; paused: boolean }
+
+function identity(outcome: BrowserDaemonOutcome): BrowserDaemonIdentity | 'rejected' | null {
     if (outcome.kind !== 'reply') return null;
-    return outcome.reply.ok ? { instanceId: outcome.reply.instanceId, epoch: outcome.reply.epoch } : 'rejected';
+    const { ok, instanceId, epoch, initialized, paused } = outcome.reply;
+    return ok ? { instanceId, epoch, initialized: initialized === true, paused: paused === true } : 'rejected';
 }
 
 /** 데몬은 살았는데 브라우저 프로세스만 죽었다 — 모든 액션이 실패하므로 컨테이너째 다시 띄운다 */
 const browserDead = (outcome: BrowserDaemonOutcome): boolean => outcome.kind === 'reply' && outcome.reply.browserAlive === false;
 
+/** docker 가 같은 이름이 이미 있어 만들지 못했다 — 그 컨테이너는 이 호출의 것이 아니다 */
+const NAME_IN_USE = /is already in use by container/i;
+
+const lines = new Map<string, Promise<void>>();
+/**
+ * 한 작업의 컨테이너 띄우기·내리기를 한 줄로 세운다 — 에이전트의 첫 실행과 넘겨받기가 겹치면 뒤쪽이 아직 준비 중인 앞쪽
+ * 컨테이너를 응답 없음으로 보고 지운다. 이 서버 안에서만 순서를 지키고, 다른 서버와는 이름 충돌로 가린다.
+ */
+function inLine<T>(taskId: string, fn: () => Promise<T>): Promise<T> {
+    const result = (lines.get(taskId) ?? Promise.resolve()).then(fn);
+    const done = result.then(() => undefined, () => undefined);
+    lines.set(taskId, done);
+    void done.then(() => { if (lines.get(taskId) === done) lines.delete(taskId); });
+    return result;
+}
+
 /**
  * 이 작업의 데몬이 떠 있게 한다. 이미 떠 있는 같은 규약의 데몬은 그대로 쓰고(started:false), 옛 세션 컨테이너·멈춘 것은
  * 지우고 새로 띄운다. 다른 설치의 컨테이너는 건드리지 않고 던진다. 떠 있는 데몬이 응답을 "모름"으로 주면 지우지 않고 던진다
- * — 지우면 받아 둔 결과가 사라진다. 돌려준 instanceId·epoch 는 데몬이 알려 준 값이다(새 데몬의 epoch 는 init 전이라 0).
+ * — 지우면 받아 둔 결과가 사라진다.
  */
-export async function ensureBrowserDaemon(
+export function ensureBrowserDaemon(
     taskId: string,
     fence: BrowserDaemonFence,
     cfg: TaskSandboxConfig = getTaskSandboxConfig(),
     deps: BrowserDaemonDeps = {},
-): Promise<{ instanceId: string; epoch: number; started: boolean }> {
+): Promise<BrowserDaemonIdentity & { started: boolean }> {
+    return inLine(taskId, () => ensureInLine(taskId, fence, cfg, deps));
+}
+
+async function ensureInLine(
+    taskId: string, fence: BrowserDaemonFence, cfg: TaskSandboxConfig, deps: BrowserDaemonDeps,
+): Promise<BrowserDaemonIdentity & { started: boolean }> {
     const run = deps.run ?? runProcess;
     const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
     const ping = () => sendBrowserDaemonCommand(taskId, fence, { op: 'ping' }, cfg, deps);
+    /** 듣기 시작할 때까지 ping — 응답을 받았거나(모름 포함), 컨테이너가 사라졌거나, 상한이 지나면 마지막 결과 */
+    const pingUntilListening = async (stopOnUnknown: boolean): Promise<BrowserDaemonOutcome> => {
+        const deadline = Date.now() + BROWSER_DAEMON.READY_TIMEOUT_MS;
+        for (;;) {
+            const outcome = await ping();
+            if (outcome.kind === 'reply' || (outcome.kind === 'unknown' && stopOnUnknown)) return outcome;
+            // 데몬이 바로 끝났으면(--rm 으로 컨테이너도 사라진다) 끝까지 기다리지 않는다
+            if (outcome.kind === 'unavailable' && outcome.reason === 'no_container') return outcome;
+            if (Date.now() >= deadline) return outcome;
+            await sleep(READY_POLL_MS);
+        }
+    };
     const found = await inspectBrowserDaemon(taskId, cfg, deps);
     if (found.state === 'present') {
         if (found.foreign) throw new BrowserDaemonError('다른 설치의 브라우저 컨테이너가 같은 이름으로 있습니다', 'foreign');
         if (found.running && !found.legacy && !found.egressChanged) {
-            const outcome = await ping();
+            // 다른 서버가 막 띄워 아직 듣지 않는 컨테이너일 수 있다 — 지우기 전에 준비되기를 기다린다
+            const outcome = await pingUntilListening(true);
             const id = identity(outcome);
             if (id === 'rejected') throw new BrowserDaemonError('브라우저 데몬이 명령을 거절했습니다', 'rejected');
             if (id && !browserDead(outcome)) return { ...id, started: false };
@@ -151,38 +190,35 @@ export async function ensureBrowserDaemon(
     const proxyUrl = await (deps.proxyUrl ?? defaultProxyUrl)(cfg);
     const started = await run(cfg.dockerPath, buildBrowserDaemonRunArgs(taskId, cfg, { proxyUrl }),
         { timeoutMs: BROWSER_DAEMON.READY_TIMEOUT_MS, outputCap: 8192 });
-    if (started.exitCode !== 0) {
+    // 다른 서버가 먼저 띄웠다 — 지우지 않고 그 데몬이 준비되기를 기다려 함께 쓴다
+    const othersContainer = started.exitCode !== 0 && NAME_IN_USE.test(started.stderr);
+    if (started.exitCode !== 0 && !othersContainer) {
         await removeContainer(taskId, cfg, run);
         throw new BrowserDaemonError(`브라우저 데몬 시작 실패: ${(started.stderr || started.stdout).trim().slice(0, 300)}`, 'start_failed');
     }
-    const deadline = Date.now() + BROWSER_DAEMON.READY_TIMEOUT_MS;
-    while (Date.now() < deadline) {
-        const outcome = await ping();
-        const id = identity(outcome);
-        if (id === 'rejected') throw new BrowserDaemonError('브라우저 데몬이 명령을 거절했습니다', 'rejected');
-        if (id) {
-            logger.info(`[${taskId}] 브라우저 데몬 시작 (${browserDaemonContainerName(taskId)})`);
-            return { ...id, started: true };
-        }
-        // 데몬이 바로 끝났으면(--rm 으로 컨테이너도 사라진다) 끝까지 기다리지 않는다
-        if (outcome.kind === 'unavailable' && outcome.reason === 'no_container') break;
-        await sleep(READY_POLL_MS);
+    const id = identity(await pingUntilListening(false));
+    if (id === 'rejected') throw new BrowserDaemonError('브라우저 데몬이 명령을 거절했습니다', 'rejected');
+    if (id) {
+        if (!othersContainer) logger.info(`[${taskId}] 브라우저 데몬 시작 (${browserDaemonContainerName(taskId)})`);
+        return { ...id, started: !othersContainer };
     }
-    await removeContainer(taskId, cfg, run);
+    if (!othersContainer) await removeContainer(taskId, cfg, run);
     throw new BrowserDaemonError('브라우저 데몬이 준비되지 않았습니다', 'not_ready');
 }
 
 /**
  * 데몬 컨테이너를 강제로 내리고 사라졌는지 확인한다. 로그인 상태가 필요하면 호출 전에 `state` 로 받아 둔다.
- * 다른 설치의 컨테이너는 건드리지 않는다. 사라졌으면 true.
+ * 다른 설치의 컨테이너는 건드리지 않는다. 사라졌으면 true. 띄우는 중이면 끝난 뒤에 내린다.
  */
-export async function stopBrowserDaemon(
+export function stopBrowserDaemon(
     taskId: string, cfg: TaskSandboxConfig = getTaskSandboxConfig(), deps: BrowserDaemonDeps = {},
 ): Promise<boolean> {
-    const run = deps.run ?? runProcess;
-    const found = await inspectBrowserDaemon(taskId, cfg, deps);
-    if (found.state === 'missing') return true;
-    if (found.foreign) return false;
-    await removeContainer(taskId, cfg, run);
-    return (await inspectBrowserDaemon(taskId, cfg, deps)).state === 'missing';
+    return inLine(taskId, async () => {
+        const run = deps.run ?? runProcess;
+        const found = await inspectBrowserDaemon(taskId, cfg, deps);
+        if (found.state === 'missing') return true;
+        if (found.foreign) return false;
+        await removeContainer(taskId, cfg, run);
+        return (await inspectBrowserDaemon(taskId, cfg, deps)).state === 'missing';
+    });
 }

@@ -3,7 +3,7 @@ import { getTaskSandboxConfig } from '../../config/task-sandbox';
 import type { ExecResult } from './executor';
 import {
     BrowserDaemonError, buildBrowserDaemonBody, buildBrowserDaemonExecArgs, buildBrowserDaemonRunArgs, classifyDaemonExec,
-    ensureBrowserDaemon, sendBrowserDaemonCommand, stopBrowserDaemon, toDaemonResult, type BrowserDaemonOutcome,
+    ensureBrowserDaemon, runNeverAccepted, sendBrowserDaemonCommand, stopBrowserDaemon, toDaemonResult, type BrowserDaemonOutcome,
 } from './browser-daemon-client';
 import { browserDaemonEgressLabel } from './browser-daemon-args';
 import { isolationFlags } from './sandbox-docker-cli';
@@ -143,7 +143,7 @@ describe('공유 브라우저 데몬 클라이언트', () => {
             (a) => (a[0] === 'exec' ? reply({}) : undefined),
         ]);
         expect(await ensureBrowserDaemon('t', fence, cfg, { run: healthy.run }))
-            .toEqual({ instanceId: 'inst', epoch: 2, started: false });
+            .toEqual({ instanceId: 'inst', epoch: 2, initialized: false, paused: false, started: false });
         expect(healthy.calls.some((c) => c.args[0] === 'run' || c.args[0] === 'rm')).toBe(false);
 
         let started = false;
@@ -154,7 +154,7 @@ describe('공유 브라우저 데몬 클라이언트', () => {
             (a) => (a[0] === 'exec' ? (started ? reply({ epoch: 0 }) : exec({ exitCode: 7 })) : undefined),
         ]);
         expect(await ensureBrowserDaemon('t', fence, cfg, { run: legacy.run, proxyUrl: async () => undefined }))
-            .toEqual({ instanceId: 'inst', epoch: 0, started: true });
+            .toEqual({ instanceId: 'inst', epoch: 0, initialized: false, paused: false, started: true });
         const order = legacy.calls.map((c) => c.args[0]);
         expect(order.indexOf('rm')).toBeLessThan(order.indexOf('run'));
         expect(legacy.calls.find((c) => c.args[0] === 'run')!.args).not.toContain('-v');
@@ -173,7 +173,7 @@ describe('공유 브라우저 데몬 클라이언트', () => {
                 (a) => (a[0] === 'exec' ? (started ? reply({ instanceId: 'fresh', epoch: 0 }) : stale.ping()) : undefined),
             ]);
             expect(await ensureBrowserDaemon('t', fence, cfg, { run: d.run, proxyUrl: async () => undefined }))
-                .toEqual({ instanceId: 'fresh', epoch: 0, started: true });
+                .toEqual({ instanceId: 'fresh', epoch: 0, initialized: false, paused: false, started: true });
             const order = d.calls.map((c) => c.args[0]);
             expect(order.indexOf('rm')).toBeGreaterThan(-1);
             expect(order.indexOf('rm')).toBeLessThan(order.indexOf('run'));
@@ -206,6 +206,85 @@ describe('공유 브라우저 데몬 클라이언트', () => {
         expect(sleep).not.toHaveBeenCalled();
         expect(dead.calls.filter((c) => c.args[0] === 'rm')).toHaveLength(1);
         expect(dead.calls.filter((c) => isPing(c.args, c.input))).toHaveLength(1);
+    });
+
+    /** 이름으로 컨테이너 하나를 흉내 낸다 — run 은 같은 이름이 있으면 실패하고, 데몬은 listenAfter 번째 ping 부터 듣는다 */
+    function fakeHost(opts: { exists?: boolean; listenAfter?: number } = {}) {
+        let generation = opts.exists ? 1 : 0;
+        let present = opts.exists ?? false;
+        let pings = 0;
+        const ops: string[] = [];
+        const run = jest.fn(async (_d: string, args: string[]) => {
+            await new Promise((r) => setTimeout(r, 1));
+            ops.push(args[0]);
+            if (args[0] === 'inspect') return present ? exec({ stdout: `${labels('1')}\ttrue\t\n` }) : exec({ exitCode: 1, stderr: 'No such object' });
+            if (args[0] === 'rm') { present = false; return exec({}); }
+            if (args[0] === 'run') {
+                if (present) return exec({ exitCode: 125, stderr: 'docker: Error response from daemon: Conflict. The container name "/omk-browser-t" is already in use by container "abc".' });
+                present = true; generation++; pings = 0;
+                return exec({ stdout: 'cid' });
+            }
+            if (!present) return exec({ exitCode: 1, stderr: 'No such container: omk-browser-t' });
+            return ++pings > (opts.listenAfter ?? 0) ? reply({ instanceId: `gen-${generation}`, epoch: 0, initialized: false, paused: false }) : exec({ exitCode: 7 });
+        });
+        return { run, ops, appear: () => { present = true; generation++; } };
+    }
+    const noProxy = async () => undefined;
+    const fast = async () => { await new Promise((r) => setTimeout(r, 1)); };
+
+    it('에이전트의 첫 실행과 넘겨받기가 겹쳐도 한 번만 띄우고, 준비 중인 컨테이너를 지우지 않는다', async () => {
+        const host = fakeHost({ listenAfter: 3 });
+        const deps = { run: host.run, sleep: fast, proxyUrl: noProxy };
+        const [a, b] = await Promise.all([ensureBrowserDaemon('t', fence, cfg, deps), ensureBrowserDaemon('t', fence, cfg, deps)]);
+        expect(a).toEqual({ instanceId: 'gen-1', epoch: 0, initialized: false, paused: false, started: true });
+        expect(b).toMatchObject({ instanceId: 'gen-1', started: false });
+        expect(host.ops.filter((op) => op === 'run')).toHaveLength(1);
+        expect(host.ops).not.toContain('rm');
+    });
+
+    it('다른 서버가 먼저 띄워 이름이 겹치면 지우지 않고 그 데몬이 준비되기를 기다려 쓴다', async () => {
+        const host = fakeHost({ listenAfter: 2 });
+        // 확인한 뒤 시작하기 직전에 다른 서버가 띄웠다
+        const deps = { run: host.run, sleep: fast, proxyUrl: async () => { host.appear(); return undefined; } };
+        expect(await ensureBrowserDaemon('t', fence, cfg, deps)).toMatchObject({ instanceId: 'gen-1', started: false });
+        expect(host.ops).not.toContain('rm');
+
+        // 이미 떠 있지만 아직 듣지 않는 컨테이너도 마찬가지다
+        const starting = fakeHost({ exists: true, listenAfter: 2 });
+        expect(await ensureBrowserDaemon('t', fence, cfg, { run: starting.run, sleep: fast, proxyUrl: noProxy })).toMatchObject({ instanceId: 'gen-1', started: false });
+        expect(starting.ops).not.toContain('rm');
+    });
+
+    it('종료는 띄우는 중인 것이 끝난 뒤에 내린다 — 다른 작업의 줄은 막지 않는다', async () => {
+        const host = fakeHost({ listenAfter: 3 });
+        const deps = { run: host.run, sleep: fast, proxyUrl: noProxy };
+        const starting = ensureBrowserDaemon('t', fence, cfg, deps);
+        const stopping = stopBrowserDaemon('t', cfg, deps);
+        await expect(starting).resolves.toMatchObject({ started: true });
+        expect(await stopping).toBe(true);
+        expect(host.ops.lastIndexOf('rm')).toBeGreaterThan(host.ops.lastIndexOf('exec'));
+
+        let finish: () => void = () => undefined;
+        const stuck = new Promise<void>((r) => { finish = r; });
+        const slow = ensureBrowserDaemon('slow', fence, cfg, { ...deps, run: async () => { await stuck; return exec({ exitCode: 1, stderr: 'boom' }); } });
+        const other = fakeHost();
+        await expect(ensureBrowserDaemon('other', fence, cfg, { ...deps, run: other.run })).resolves.toMatchObject({ started: true });
+        finish();
+        await expect(slow).rejects.toBeInstanceOf(BrowserDaemonError);
+        // 앞의 것이 실패해도 같은 작업의 다음 차례는 돈다
+        await expect(ensureBrowserDaemon('slow', fence, cfg, { ...deps, run: fakeHost().run })).resolves.toMatchObject({ started: true });
+    });
+
+    it('run 거절이 접수된 적 없음을 뜻하는 때를 가린다', () => {
+        const rejected = (error: string, instanceId = 'inst') => classifyDaemonExec(reply({ ok: false, error, instanceId }));
+        for (const error of ['not_initialized', 'bad_request', 'closing']) expect(runNeverAccepted(rejected(error), 'inst', false)).toBe(true);
+        // 다시 보낸 run 이면 앞선 run 이 닿았을 수 있다 — 닫히는 데몬은 중복 확인 전에 거절한다
+        expect(runNeverAccepted(rejected('closing'), 'inst', true)).toBe(false);
+        expect(runNeverAccepted(rejected('not_initialized'), 'inst', true)).toBe(true);
+        expect(runNeverAccepted(rejected('not_initialized', 'other'), 'inst', false)).toBe(false);
+        for (const error of ['stale_epoch', 'stale_owner', 'hash_mismatch']) expect(runNeverAccepted(rejected(error), 'inst', false)).toBe(false);
+        expect(runNeverAccepted({ kind: 'unknown', reason: 'timeout' }, 'inst', false)).toBe(false);
+        expect(runNeverAccepted(classifyDaemonExec(reply({ accepted: true })), 'inst', false)).toBe(false);
     });
 
     it('종료는 사라진 것을 확인한다', async () => {

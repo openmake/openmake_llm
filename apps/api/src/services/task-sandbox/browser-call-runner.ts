@@ -22,9 +22,9 @@ import { getBrowserCallContext, type BrowserCallContext, type BrowserCallSettlem
 import { createLogger } from '../../utils/logger';
 import { AgentTaskParked } from '../agent-task/types';
 import { abortKindOf } from '../agent-task/shutdown-drain';
-import { toDaemonResult, type BrowserDaemonOutcome } from './browser-daemon-client';
+import { runNeverAccepted, toDaemonResult, type BrowserDaemonFence, type BrowserDaemonOutcome } from './browser-daemon-client';
 import { guardScreen, noticeResult, notRunResult, shapeRunResult, type BrowserRunPayload, type BrowserScreen } from './browser-call-output';
-import { fenceOf, getSharedBrowserHooks, type SharedBrowserSession } from './browser-session-service';
+import { getSharedBrowserHooks, type SharedBrowserSession } from './browser-session-service';
 import { trackRunningBrowserCall } from './browser-running-calls';
 import type { ExecResult } from './executor';
 
@@ -43,6 +43,8 @@ export interface RunBrowserActionsDeps {
 }
 
 const MAX_CLAIM_ATTEMPTS = 4;
+/** 데몬이 run 을 받은 적이 없다 — 다음 호출이 세션 준비(init 다시 보내기)부터 다시 한다 */
+const NEVER_ACCEPTED: BrowserRunningOutcome = { state: 'not_run', unresolved: false, reason: 'record_failed' };
 
 export async function runBrowserActions(
     spec: BrowserActionSpec, opts: { signal?: AbortSignal }, deps: RunBrowserActionsDeps,
@@ -82,9 +84,11 @@ export async function runBrowserActions(
         return noticeResult(getBrowserSettledNotice(recorded.state));
     }
     if (recorded.kind === 'query_result') {
+        // 같은 id 로 다른 액션이 들어왔다 — 실행도, 앞 결과의 재사용도 하지 않는다
+        if (call!.spec_hash !== specHash) return noticeResult(BROWSER_SPEC_MISMATCH_MESSAGE);
         const owner = (await session.current())?.owner_generation;
         if (!owner) return noticeResult(BROWSER_POLL_STOPPED_MESSAGE);
-        return awaitResult(call!, owner, false);
+        return awaitResult(call!, owner, { restored: false, firstRun: false });
     }
     const planned = call!;
 
@@ -151,18 +155,11 @@ export async function runBrowserActions(
         if (started === 'approval_required') { approval = null; continue; }
         if (started === 'conflict') continue;
         const running: BrowserCallRow = { ...planned, state: 'running', spec_hash: specHash, epoch: row.epoch, instance_id: row.instance_id };
-        await sendRun(row);
-        return awaitResult(running, row.owner_generation, reopened);
+        return awaitResult(running, row.owner_generation, { restored: reopened, firstRun: true });
     }
     logger.warn(`[${taskId}] 브라우저 호출 선점이 거듭 어긋났습니다 — 실행하지 않음`);
     await markNotRun('record_failed');
     return notRun('record_failed');
-
-    async function sendRun(row: BrowserSessionRow): Promise<void> {
-        await session.send(fenceOf(row), {
-            op: 'run', callId, specHash, actions, ...(spec.allowlist ? { allowlist: spec.allowlist } : {}),
-        });
-    }
 
     /** 4단계 — 먼저 미실행으로 기록하고 돌려받기를 기다린다. 돌려받았으면 현재 화면을 준다 */
     async function userControl(): Promise<ExecResult> {
@@ -180,8 +177,9 @@ export async function runBrowserActions(
         return notRun('user_control', { screen: seen, returned: true, restored: ready.kind === 'ready' && ready.reopened });
     }
 
-    /** 8단계 — 결과를 15초씩 기다리며 되풀이한다 */
-    async function awaitResult(row: BrowserCallRow, owner: string, restored: boolean): Promise<ExecResult> {
+    /** 8단계 — (처음 선점한 호출이면 run 을 보내고) 결과를 15초씩 기다리며 되풀이한다 */
+    async function awaitResult(row: BrowserCallRow, owner: string, entry: { restored: boolean; firstRun: boolean }): Promise<ExecResult> {
+        const { restored } = entry;
         if (!row.spec_hash || !row.instance_id || row.epoch === null) return noticeResult(BROWSER_RESULT_LOST_NOTICE);
         const execution = { epoch: row.epoch, instanceId: row.instance_id, specHash: row.spec_hash };
         const fence = { ownerGeneration: owner, epoch: row.epoch };
@@ -192,6 +190,7 @@ export async function runBrowserActions(
         let cancelSent = false;
         const untrack = trackRunningBrowserCall(taskId, callId, hasWrite);
         try {
+            if (entry.firstRun && await sendRun(false)) return await finish(NEVER_ACCEPTED, null);
             for (;;) {
                 const stop = abortKindOf(opts.signal);
                 if (stop === 'shutdown' || stop === 'ownership') return noticeResult(BROWSER_POLL_STOPPED_MESSAGE);
@@ -207,14 +206,20 @@ export async function runBrowserActions(
                 const waitMs = Math.max(0, Math.min(BROWSER_DAEMON.WAIT_MAX_MS, deadline - Date.now()));
                 const outcome = await pollResult(fence, waitMs);
                 if (!outcome) continue;
-                const decision = decideBrowserResult(callRow, row.spec_hash, hasWrite, toDaemonResult(outcome));
+                const reply = toDaemonResult(outcome);
+                const decision = decideBrowserResult(callRow, specHash, hasWrite, reply);
                 switch (decision.kind) {
                     case 'hash_mismatch': return noticeResult(BROWSER_SPEC_MISMATCH_MESSAGE);
                     case 'stop': return noticeResult(BROWSER_POLL_STOPPED_MESSAGE);
-                    case 'poll': continue;
+                    case 'poll':
+                        // 실행 중이면 데몬이 기다렸다 답한 것이고, 그 밖에는 바로 돌아온 응답이다 — 연달아 묻지 않는다
+                        if (reply.state !== 'running') await rest();
+                        continue;
                     case 'retry_run':
-                        // 같은 세대의 missing — 첫 run 이 늦을 수 있다. 같은 id 로 다시 보내면 데몬이 중복을 거른다
-                        await session.send(fence, { op: 'run', callId, specHash, actions, ...(spec.allowlist ? { allowlist: spec.allowlist } : {}) });
+                        // 같은 세대의 missing — 첫 run 이 늦을 수 있다. 같은 id 로 다시 보내면 데몬이 중복을 거른다.
+                        // 멈추라고 한 뒤에는 보내지 않는다 — 받은 적 없는 호출을 취소 뒤에 실행시키게 된다
+                        if (!cancelSent && await sendRun(true)) return await finish(NEVER_ACCEPTED, null);
+                        await rest();
                         continue;
                     case 'result_lost': return noticeResult(BROWSER_RESULT_LOST_NOTICE);
                     case 'use_saved_result': return deliver(payloadOf(outcome), { restored, startedAt, owner, epoch: execution.epoch });
@@ -225,15 +230,29 @@ export async function runBrowserActions(
             untrack();
         }
 
+        /** run 을 보낸다 — 이 호출이 접수된 적 없음이 확실하면 true. 응답을 모르면 조회가 정한다 */
+        async function sendRun(resend: boolean): Promise<boolean> {
+            const out = await session.send(fence, { op: 'run', callId, specHash, actions, ...(spec.allowlist ? { allowlist: spec.allowlist } : {}) });
+            return runNeverAccepted(out, execution.instanceId, resend);
+        }
+
         /** 결과 조회는 길게 기다린다 — 그 사이 취소·종료가 오면 기다림만 버린다(조회는 읽기라 늦은 응답을 버려도 된다) */
-        function pollResult(fence: { ownerGeneration: string; epoch: number }, waitMs: number): Promise<BrowserDaemonOutcome | null> {
-            const poll = session.send(fence, { op: 'result', callId, waitMs });
+        function pollResult(at: BrowserDaemonFence, waitMs: number): Promise<BrowserDaemonOutcome | null> {
+            return untilAbort(session.send(at, { op: 'result', callId, waitMs }));
+        }
+
+        function rest(): Promise<unknown> {
+            return untilAbort(session.sleep(BROWSER_CALL.POLL_MS));
+        }
+
+        /** 이미 중단된 뒤(취소를 보내고 결과를 기다리는 중)에는 끝까지 기다린다 */
+        function untilAbort<T>(work: Promise<T>): Promise<T | null> {
             const signal = opts.signal;
-            if (!signal || signal.aborted) return poll;
+            if (!signal || signal.aborted) return work;
             return new Promise((resolve, reject) => {
                 const onAbort = () => resolve(null);
                 signal.addEventListener('abort', onAbort, { once: true });
-                poll.then(
+                work.then(
                     (o) => { signal.removeEventListener('abort', onAbort); resolve(o); },
                     (e: unknown) => { signal.removeEventListener('abort', onAbort); reject(e); },
                 );
@@ -250,7 +269,7 @@ export async function runBrowserActions(
             }
             if (outcomeToSave.state === 'not_run') {
                 settlement.notRun = true;
-                return notRunResult(actions, 'user_takeover');
+                return notRunResult(actions, outcomeToSave.reason);
             }
             if (!payload) return noticeResult(getBrowserSettledNotice(outcomeToSave.state === 'done' ? 'failed' : outcomeToSave.state));
             return deliver(payload, { restored, startedAt, owner, epoch: execution.epoch });

@@ -93,7 +93,7 @@ type BrowserKnownOutcome =
     | { state: 'unknown'; unresolved: true };
 
 export type BrowserRunningOutcome = BrowserKnownOutcome
-    | { state: 'not_run'; unresolved: false; reason: 'user_takeover' };
+    | { state: 'not_run'; unresolved: false; reason: 'user_takeover' | 'record_failed' };
 
 export function browserActionOutcome(results: readonly BrowserActionResult[]): BrowserKnownOutcome {
     const unknown = results.some((item) =>

@@ -14,10 +14,10 @@ import {
 } from '../../data/repositories/agent-task-browser-repository';
 import { createLogger } from '../../utils/logger';
 import {
-    ensureBrowserDaemon, sendBrowserDaemonCommand, type BrowserDaemonFence, type BrowserDaemonOutcome,
+    ensureBrowserDaemon, sendBrowserDaemonCommand, type BrowserDaemonFence, type BrowserDaemonIdentity, type BrowserDaemonOutcome,
 } from './browser-daemon-client';
 import { readOnlyRunningCallIds } from './browser-running-calls';
-import { acquireBrowserSlot, fenceOf, getSharedBrowserHooks } from './browser-session-service';
+import { acquireBrowserSlot, fenceOf, getSharedBrowserHooks, initBrowserDaemon, MAX_PREPARE_ATTEMPTS } from './browser-session-service';
 
 const logger = createLogger('SharedBrowser');
 
@@ -30,7 +30,7 @@ type HandoverRepo = Pick<AgentTaskBrowserRepository,
 export interface HandoverPorts {
     repo: HandoverRepo;
     send: (taskId: string, fence: BrowserDaemonFence, command: Parameters<typeof sendBrowserDaemonCommand>[2]) => Promise<BrowserDaemonOutcome>;
-    ensure: (taskId: string, fence: BrowserDaemonFence) => Promise<{ instanceId: string }>;
+    ensure: (taskId: string, fence: BrowserDaemonFence) => Promise<BrowserDaemonIdentity>;
 }
 
 const defaultPorts = (): HandoverPorts => ({
@@ -54,74 +54,100 @@ export type TakeoverOutcome = { kind: 'ok'; view: BrowserControlView } | { kind:
  * 세션이 없으면 새로 열고 url(없으면 last_url)로 간다. url 은 새로 열 때만 쓴다.
  */
 export async function takeOverBrowser(taskId: string, opts: { url?: string } = {}, ports: HandoverPorts = defaultPorts()): Promise<TakeoverOutcome> {
-    let row = await ports.repo.getSession(taskId);
-    if (!row) {
-        row = await ports.repo.openSession(taskId, { reason: 'takeover' }) ?? await ports.repo.getSession(taskId);
+    for (let attempt = 0; attempt < MAX_PREPARE_ATTEMPTS; attempt++) {
+        const row = await ports.repo.getSession(taskId)
+            ?? await ports.repo.openSession(taskId, { reason: 'takeover' })
+            ?? await ports.repo.getSession(taskId);
         if (!row) return { kind: 'ended' };
+        // 그 사이 다른 요청이나 에이전트의 소유 번호가 먼저 바꿨으면(undefined) 다시 읽어 판단한다
+        const handing = row.control === 'agent' ? await ports.repo.beginTakeover(taskId, row) : row;
+        if (handing) return continueTakeover(taskId, handing, opts.url, ports);
     }
-    if (row.control === 'user') return { kind: 'ok', view: viewOf(row) };
-    if (row.control === 'agent') {
-        const begun = await ports.repo.beginTakeover(taskId, row);
-        // 그 사이 다른 요청이 먼저 바꿨다 — 바뀐 상태로 다시 판단한다
-        row = begun ?? await ports.repo.getSession(taskId);
-        if (!row) return { kind: 'ended' };
-        if (row.control !== 'handing_over') return { kind: 'ok', view: viewOf(row) };
-    }
-    return continueTakeover(taskId, row, opts.url, ports);
+    return { kind: 'failed', message: '브라우저 상태가 거듭 바뀌었습니다' };
 }
 
 /** handing_over 를 user 로 마치려 한다(GET 확인마다) */
 export async function continueBrowserTakeover(taskId: string, ports: HandoverPorts = defaultPorts()): Promise<TakeoverOutcome> {
     const row = await ports.repo.getSession(taskId);
-    if (!row) return { kind: 'ok', view: viewOf(undefined) };
-    if (row.control !== 'handing_over') return { kind: 'ok', view: viewOf(row) };
+    if (row?.control !== 'handing_over') return { kind: 'ok', view: viewOf(row) };
     return continueTakeover(taskId, row, undefined, ports);
 }
 
 async function continueTakeover(taskId: string, handing: BrowserSessionRow, url: string | undefined, ports: HandoverPorts): Promise<TakeoverOutcome> {
-    let row = handing;
     // 사용자가 쓰는 브라우저도 자리를 차지한다 — 사용자 요청은 기다리지 않고 잡는다(넘치면 D 의 유휴 정리가 비운다)
     await acquireBrowserSlot(taskId, { waitMs: 0 });
-    let instanceId: string;
+    let row: BrowserSessionRow | undefined = handing;
+    for (let attempt = 0; attempt < MAX_PREPARE_ATTEMPTS; attempt++) {
+        const outcome = await stepTakeover(taskId, row, url, ports);
+        if (outcome !== 'conflict') return outcome;
+        row = await ports.repo.getSession(taskId);
+        if (!row || row.control === 'agent') break;
+    }
+    return { kind: 'ok', view: viewOf(row) };
+}
+
+/** 'conflict' — 소유 번호나 세대가 그 사이 바뀌었다. 다시 읽어 잇는다 */
+async function stepTakeover(taskId: string, current: BrowserSessionRow, url: string | undefined, ports: HandoverPorts): Promise<TakeoverOutcome | 'conflict'> {
+    let row = current;
+    let daemon: Awaited<ReturnType<HandoverPorts['ensure']>>;
     try {
-        ({ instanceId } = await ports.ensure(taskId, fenceOf(row)));
+        daemon = await ports.ensure(taskId, fenceOf(row));
     } catch (e) {
+        const now = await ports.repo.getSession(taskId);
+        if (now && (now.owner_generation !== row.owner_generation || now.epoch !== row.epoch)) return 'conflict';
         return { kind: 'failed', message: e instanceof Error ? e.message : String(e) };
     }
-    if (instanceId !== row.instance_id) {
+    if (daemon.instanceId !== row.instance_id) {
         // 브라우저가 없었다(처음이거나 사라졌다) — 사라진 것이면 새로 연 세대로 인계한다(폼 입력이 사라졌음을 restored 로 알린다)
         if (row.instance_id !== null) {
             const reopened = await ports.repo.reopenTakeover(taskId, row, row.instance_id);
-            if (!reopened) return { kind: 'ok', view: viewOf(await ports.repo.getSession(taskId)) };
+            if (!reopened) return 'conflict';
             row = reopened;
         }
-        const recorded = await ports.repo.recordInstance(taskId, row, instanceId);
-        if (!recorded) return { kind: 'ok', view: viewOf(await ports.repo.getSession(taskId)) };
+        const recorded = await ports.repo.recordInstance(taskId, row, daemon.instanceId);
+        if (!recorded) return 'conflict';
         row = recorded;
-        const state = await getSharedBrowserHooks().loadLoginState?.(taskId).catch(() => undefined);
-        const start = url ?? row.last_url ?? undefined;
-        const init = await ports.send(taskId, fenceOf(row), { op: 'init', ...(state ? { storageState: state } : {}), ...(start ? { url: start } : {}) });
-        if (init.kind !== 'reply' || !init.reply.ok) return { kind: 'failed', message: `init ${init.kind === 'reply' ? 'rejected' : init.kind}` };
     }
+    if (!daemon.initialized) {
+        const init = await initBrowserDaemon(ports.send, row, url);
+        if (init === 'conflict') return 'conflict';
+        if (init !== 'ok') return { kind: 'failed', message: init.message };
+    }
+    // 이미 사용자 제어다 — 살아 있는 데몬인 것을 확인했으니 그대로 둔다
+    if (row.control === 'user' && daemon.paused) return { kind: 'ok', view: viewOf(row) };
     // 진행 중 액션 뒤에 멈추게 한다 — 남은 액션은 실행하지 않는다
     const paused = await ports.send(taskId, fenceOf(row), { op: 'pause', waitMs: BROWSER_CALL.TAKEOVER_PAUSE_WAIT_MS });
-    if (paused.kind !== 'reply' || !paused.reply.ok || paused.reply.idle !== true) return { kind: 'ok', view: viewOf(row) };
-    const done = await ports.repo.completeTakeover(taskId, row);
-    if (done) logger.info(`[${taskId}] 사용자가 공유 브라우저를 넘겨받았습니다(세대 ${done.epoch})`);
-    return { kind: 'ok', view: viewOf(done ?? await ports.repo.getSession(taskId)) };
+    if (paused.kind === 'reply' && paused.reply.ok && paused.reply.idle === true) {
+        const done = await ports.repo.completeTakeover(taskId, row);
+        if (done) {
+            logger.info(`[${taskId}] 사용자가 공유 브라우저를 넘겨받았습니다(세대 ${done.epoch})`);
+            return { kind: 'ok', view: viewOf(done) };
+        }
+    }
+    const now = await ports.repo.getSession(taskId);
+    // 그 사이 인계를 취소했다 — 취소의 resume 보다 늦게 닿은 pause 를 푼다(새 인계가 시작됐으면 세대가 낮아 거절된다)
+    if (now?.control === 'agent') await ports.send(taskId, fenceOf(now), { op: 'resume' });
+    return { kind: 'ok', view: viewOf(now) };
 }
 
 /** 인계 취소·돌려주기 — 'released'·'already_released' 면 질문 답변(D)을 이어 가고, 'cancelled' 는 인계 취소다 */
 export async function releaseBrowser(
     taskId: string, epoch: number, ports: HandoverPorts = defaultPorts(),
 ): Promise<'released' | 'cancelled' | 'already_released' | 'conflict' | 'none'> {
-    const row = await ports.repo.getSession(taskId);
-    if (!row) return 'none';
-    const fence = { epoch, owner_generation: row.owner_generation };
-    const result = await ports.repo.release(taskId, fence);
-    // 재시도(already_released)에도 다시 보낸다 — 앞선 resume 이 닿지 않았을 수 있고, 두 번 받아도 같다
-    if (result !== 'conflict') await ports.send(taskId, fenceOf(fence), { op: 'resume' }).catch(() => undefined);
-    return result;
+    for (let attempt = 0; attempt < MAX_PREPARE_ATTEMPTS; attempt++) {
+        const row = await ports.repo.getSession(taskId);
+        if (!row) return 'none';
+        const fence = { epoch, owner_generation: row.owner_generation };
+        const result = await ports.repo.release(taskId, fence);
+        if (result !== 'conflict') {
+            // 재시도(already_released)에도 다시 보낸다 — 앞선 resume 이 닿지 않았을 수 있고, 두 번 받아도 같다
+            await ports.send(taskId, fenceOf(fence), { op: 'resume' }).catch(() => undefined);
+            return result;
+        }
+        // 읽은 뒤 에이전트 실행이 소유 번호만 올렸으면 사용자의 세대는 그대로다 — 다시 읽어 돌려준다
+        if ((await ports.repo.getSession(taskId))?.owner_generation === row.owner_generation) break;
+    }
+    return 'conflict';
 }
 
 /**
@@ -156,10 +182,19 @@ export async function sendBrowserInput(
     let timer: NodeJS.Timeout | undefined;
     const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), limit); });
     try {
-        const out = await Promise.race([ports.send(taskId, fenceOf(row), { op: 'input', input }), late]);
+        const out = await Promise.race([sendInput(), late]);
         if (!out || out.kind !== 'reply') return { kind: 'reply', ok: false, body: { error: out ? out.kind : 'timeout' } };
         return { kind: 'reply', ok: out.reply.ok === true, body: out.reply as Record<string, unknown> };
     } finally {
         if (timer) clearTimeout(timer);
+    }
+
+    /** 제어권은 사용자인데 데몬이 멈춰 있지 않다(강제 인계의 pause 가 닿지 않았다) — 멈춘 뒤 한 번 더 보낸다 */
+    async function sendInput(): Promise<BrowserDaemonOutcome> {
+        const fence = fenceOf(row!);
+        const first = await ports.send(taskId, fence, { op: 'input', input });
+        if (first.kind !== 'reply' || first.reply.error !== 'not_paused') return first;
+        await ports.send(taskId, fence, { op: 'pause', waitMs: 0 });
+        return ports.send(taskId, fence, { op: 'input', input });
     }
 }

@@ -147,6 +147,17 @@ export function classifyDaemonExec(r: ExecResult): BrowserDaemonOutcome {
 }
 
 /**
+ * PURE: run 의 응답이 "이 호출은 접수된 적이 없다"를 뜻하는가 — 그러면 결과를 조회하지 않고 미실행으로 닫는다.
+ * instance 가 다르면 앞선 데몬이 받았을 수 있어 조회로 정한다. 다시 보낸 run 의 closing 도 같다 — 늦게 닿은 첫 run 이
+ * 이미 접수됐을 수 있고, 닫히는 데몬은 중복인지 확인하기 전에 거절한다.
+ */
+export function runNeverAccepted(outcome: BrowserDaemonOutcome, instanceId: string, resend: boolean): boolean {
+    if (outcome.kind !== 'reply' || outcome.reply.ok || outcome.reply.instanceId !== instanceId) return false;
+    const error = outcome.reply.error;
+    return error === 'not_initialized' || error === 'bad_request' || (error === 'closing' && !resend);
+}
+
+/**
  * PURE: result 명령의 결과를 실행 판정(decideBrowserResult)의 입력으로 바꾼다.
  * 모름·그 밖의 거절은 다시 조회(timeout), 데몬 없음은 unavailable. 결과 없이 끝난 표시(ack 뒤·재설정·보관 상한)는
  * 결과가 사라진 것이므로 데몬 손실과 같이 다룬다 — 같은 id 로 다시 보내도 데몬이 실행하지 않아 조회가 끝나지 않는다.
