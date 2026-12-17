@@ -7,10 +7,14 @@ type InputErrorKind = 'blocked' | 'unresolved' | 'timeout' | 'unknown';
 type Control = 'none' | 'agent' | 'handing_over' | 'user';
 type ReleaseResult = { released: boolean; answer: 'none' | 'answered' | 'already_answered' | 'expired' | 'failed'; resumed: boolean };
 type Origin = { approvalId: string; epoch: number; question?: string };
+type SessionInput =
+    | { op: 'click'; x: number; y: number } | { op: 'type'; text: string } | { op: 'key'; key: string }
+    | { op: 'scroll'; dy: number } | { op: 'goto'; url: string } | { op: 'back' };
 const {
     toViewportPoint, keyToInput, classifyInputError, browserSessionPath, sessionControl, isTakeoverOpenControl, releaseOutcome,
-    handoffAnswerText, rememberHandoffOrigin, handoffOriginFor, forgetHandoffOrigin,
+    handoffAnswerText, rememberHandoffOrigin, handoffOriginFor, forgetHandoffOrigin, mergeTakeoverInputs,
 } = require('../../../../web/lib/browser-takeover') as {
+    mergeTakeoverInputs: (last: SessionInput, next: SessionInput, limits: { typeMaxChars: number; scrollMaxPx: number }) => SessionInput | null;
     toViewportPoint: (cx: number, cy: number, rect: { left: number; top: number; width: number; height: number },
         natural: { width: number; height: number }) => { x: number; y: number } | null;
     keyToInput: (e: KeyLike) => Input;
@@ -150,5 +154,27 @@ describe('classifyInputError', () => {
     it('그 외는 unknown', () => {
         expect(classifyInputError('Element is not attached to the DOM')).toBe('unknown');
         expect(classifyInputError('')).toBe('unknown');
+    });
+});
+
+describe('입력 줄에서 기다리는 입력 합치기(mergeTakeoverInputs)', () => {
+    const limits = { typeMaxChars: 5, scrollMaxPx: 100 };
+    it('이어 친 글자는 하나로', () => {
+        expect(mergeTakeoverInputs({ op: 'type', text: 'ab' }, { op: 'type', text: 'c' }, limits)).toEqual({ op: 'type', text: 'abc' });
+    });
+    it('한 번에 보내는 글자 상한을 넘으면 합치지 않는다', () => {
+        expect(mergeTakeoverInputs({ op: 'type', text: 'abc' }, { op: 'type', text: 'def' }, limits)).toBeNull();
+        expect(mergeTakeoverInputs({ op: 'type', text: 'abc' }, { op: 'type', text: 'de' }, limits)).toEqual({ op: 'type', text: 'abcde' });
+    });
+    it('이어 굴린 스크롤은 더하고, 상한을 넘으면 합치지 않는다', () => {
+        expect(mergeTakeoverInputs({ op: 'scroll', dy: 40 }, { op: 'scroll', dy: -10 }, limits)).toEqual({ op: 'scroll', dy: 30 });
+        expect(mergeTakeoverInputs({ op: 'scroll', dy: -60 }, { op: 'scroll', dy: -60 }, limits)).toBeNull();
+    });
+    it('키·클릭·이동은 합치지 않는다 — 순서 그대로 따로 보낸다', () => {
+        expect(mergeTakeoverInputs({ op: 'type', text: 'a' }, { op: 'key', key: 'Enter' }, limits)).toBeNull();
+        expect(mergeTakeoverInputs({ op: 'key', key: 'Enter' }, { op: 'type', text: 'a' }, limits)).toBeNull();
+        expect(mergeTakeoverInputs({ op: 'key', key: 'Tab' }, { op: 'key', key: 'Tab' }, limits)).toBeNull();
+        expect(mergeTakeoverInputs({ op: 'click', x: 1, y: 1 }, { op: 'click', x: 1, y: 1 }, limits)).toBeNull();
+        expect(mergeTakeoverInputs({ op: 'back' }, { op: 'back' }, limits)).toBeNull();
     });
 });

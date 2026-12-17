@@ -1403,6 +1403,8 @@
       "expired": "已交还浏览器。问题已过期，未能回答。",
       "notAnswered": "浏览器已回到代理手中，但未能回答问题。请在问题卡片上直接回答。",
       "stateChanged": "浏览器状态已变化并重新确认。请重试。",
+      "inputDropped": "之后输入的 {count} 项未发送。",
+      "releaseHeld": "最后的输入未送达，因此没有交还浏览器。请检查画面后再交还。",
       "openBrowser": "打开浏览器",
       "hide": "隐藏",
       "release": "交还",

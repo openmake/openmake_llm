@@ -5,104 +5,16 @@
  */
 import './dom-before-react';
 import assert from 'node:assert/strict';
-import test, { mock } from 'node:test';
-import { JSDOM } from 'jsdom';
-import React, { act } from 'react';
-import { createRoot } from 'react-dom/client';
-import { NextIntlClientProvider } from 'next-intl';
-import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
-import messages from '../../apps/web/messages/ko.json';
+import test from 'node:test';
+import { act } from 'react';
 import { BrowserTakeover } from '../../apps/web/components/agent-tasks/browser-takeover';
 import { StepApprovals } from '../../apps/web/components/agent-tasks/step-approvals';
 import { TaskApprovals } from '../../apps/web/components/approvals/task-approvals';
-import { ConfirmHost } from '../../apps/web/components/confirm-host';
-import { connectToastHost, type ToastRequest } from '../../apps/web/lib/toast';
 import { BROWSER_HANDOVER_FORCE_AFTER_MS, BROWSER_HANDOVER_POLL_MS } from '../../apps/web/lib/constants/ui-limits';
 import { confirmButtonOf, confirmDialogOf, readConfirm } from './confirm-test-helpers';
-
-type Call = { method: string; pathname: string; search: string; body?: Record<string, unknown> };
-type Control = 'none' | 'agent' | 'handing_over' | 'user';
-const tk = messages.agentTasks.takeover;
-const SESSION = '/api/agent-tasks/t1/browser-session';
-
-/** 서버 흉내 — 세션 상태를 들고 요청마다 respond 가 답한다(Response 를 돌려주면 그대로, 아니면 성공 봉투의 data) */
-function setup(respond: (call: Call) => unknown) {
-  const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/agent-tasks/t1' });
-  Object.assign(globalThis, {
-    window: dom.window, self: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement,
-    Event: dom.window.Event, CustomEvent: dom.window.CustomEvent, KeyboardEvent: dom.window.KeyboardEvent,
-    getComputedStyle: dom.window.getComputedStyle.bind(dom.window), IS_REACT_ACT_ENVIRONMENT: true,
-  });
-  dom.window.HTMLElement.prototype.scrollIntoView = () => {};
-  const toasts: ToastRequest[] = [];
-  const disconnectToasts = connectToastHost((r) => { toasts.push(r); });
-  const calls: Call[] = [];
-  const originalFetch = globalThis.fetch;
-  globalThis.fetch = async (input, init) => {
-    const url = new URL(String(input), 'http://localhost');
-    const call: Call = {
-      method: init?.method ?? 'GET', pathname: url.pathname, search: url.search,
-      body: typeof init?.body === 'string' ? JSON.parse(init.body) as Record<string, unknown> : undefined,
-    };
-    calls.push(call);
-    const out = respond(call);
-    return out instanceof Response ? out : Response.json({ success: true, data: out ?? {} });
-  };
-  const router = { push: () => {}, replace: () => {}, refresh: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} };
-  const root = createRoot(document.getElementById('root')!);
-  const render = (node: React.ReactNode) => act(async () => {
-    root.render(
-      <AppRouterContext.Provider value={router}>
-        <NextIntlClientProvider locale="ko" messages={messages} timeZone="Asia/Seoul">
-          {node}
-          <ConfirmHost />
-        </NextIntlClientProvider>
-      </AppRouterContext.Provider>,
-    );
-  });
-  const cleanup = async () => {
-    await act(async () => root.unmount());
-    disconnectToasts();
-    globalThis.fetch = originalFetch;
-    dom.window.close();
-  };
-  return { dom, toasts, calls, render, cleanup };
-}
-
-/** 가짜 시계 — 대기 폴링(1초)·"중단하고 다시 열기"(20초)를 기다리지 않고 돌린다 */
-function useFakeClock() {
-  mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
-  return () => mock.timers.reset();
-}
-/** 미뤄 둔 응답·렌더를 끝까지 흘린다(가짜 시계에서는 setTimeout 으로 기다릴 수 없다) */
-async function settle() {
-  for (let i = 0; i < 30; i++) await act(async () => { await Promise.resolve(); });
-}
-async function advance(ms: number) {
-  await act(async () => { mock.timers.tick(ms); });
-  await settle();
-}
-
-const status = (control: Control, epoch: number, extra: Record<string, unknown> = {}) =>
-  ({ active: control === 'user', eligible: true, control, epoch, restored: false, ...extra });
-const screenshot = (epoch: number, control: Control = 'user') => ({ image: 'aGk=', url: 'https://example.com/login', title: 'Example', control, epoch });
-
-const byText = (text: string) =>
-  [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === text) ?? null;
-async function click(el: Element | null) {
-  assert.ok(el, 'element to click exists');
-  await act(async () => { el.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true })); });
-  await settle();
-}
-async function typeInto(input: HTMLInputElement, value: string) {
-  await act(async () => {
-    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!;
-    setter.call(input, value);
-    input.dispatchEvent(new window.Event('input', { bubbles: true }));
-  });
-}
-const dialog = () => document.querySelector<HTMLElement>('[role="dialog"][data-takeover-phase]');
-const posts = (calls: Call[], path: string) => calls.filter((c) => c.method === 'POST' && c.pathname === path);
+import {
+  SESSION, advance, byText, click, dialog, posts, screenshot, settle, setup, status, tk, typeInto, useFakeClock, type Call,
+} from './browser-takeover-test-helpers';
 
 test('넘겨받기: 202 handing_over 대기("현재 동작을 마치는 중") → user 조작 → 돌려주기, 입력과 반환에 세대를 싣는다', async () => {
   const restore = useFakeClock();

@@ -1403,6 +1403,8 @@
       "expired": "Browser zurückgegeben. Die Frage war abgelaufen und konnte nicht beantwortet werden.",
       "notAnswered": "Der Browser ist wieder beim Agenten, aber die Frage wurde nicht beantwortet. Antworten Sie direkt auf der Fragekarte.",
       "stateChanged": "Der Browserstatus hat sich geändert und wurde erneut geprüft. Bitte versuchen Sie es noch einmal.",
+      "inputDropped": "Die {count} danach getätigten Eingaben wurden nicht gesendet.",
+      "releaseHeld": "Die letzte Eingabe wurde nicht zugestellt, daher wurde der Browser nicht zurückgegeben. Prüfen Sie den Bildschirm und geben Sie ihn dann erneut zurück.",
       "openBrowser": "Browser öffnen",
       "hide": "Ausblenden",
       "release": "Zurückgeben",

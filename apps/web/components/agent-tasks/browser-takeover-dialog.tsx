@@ -23,7 +23,7 @@ import {
 import { confirmDialog } from "@/lib/confirm-dialog";
 import { BROWSER_HANDOVER_FORCE_AFTER_MS, BROWSER_HANDOVER_POLL_MS, HITL_ANSWER_MAX_CHARS } from "@/lib/constants/ui-limits";
 import { useErrorText } from "@/lib/error-text";
-import { TakeoverScreen, takeoverButtonClass, takeoverFieldClass } from "./browser-takeover-screen";
+import { TakeoverScreen, takeoverButtonClass, takeoverFieldClass, type TakeoverScreenHandle } from "./browser-takeover-screen";
 
 /** 넘겨받기를 시작한다(멱등) — 201 control `user` 또는 202 control `handing_over`. 세션이 없으면 서버가 새로 연다. */
 export async function requestTakeover(taskId: string, body: { force?: boolean; epoch?: number } = {}): Promise<BrowserTakeoverResult | null> {
@@ -69,6 +69,7 @@ export function TakeoverDialog({ taskId, initial, approvalId, question, onClosed
   const [answer, setAnswer] = useState("");
   // 요청 중에는 폴링 결과로 창을 닫지 않는다(돌려주기와 겹친 조회가 "세션이 끝났어요"로 잘못 닫던 경합)
   const busyRef = useRef<Busy>(null);
+  const screenHandle = useRef<TakeoverScreenHandle>(null);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -120,6 +121,15 @@ export function TakeoverDialog({ taskId, initial, approvalId, question, onClosed
     setBusy(kind);
     setError(null);
     try {
+      // 조작 화면의 줄에 남은 입력(마지막에 친 글자)이 끝난 뒤에 돌려준다. 대기 중 취소·다시 보내기는 화면이 없어 바로 간다
+      const flushed = (kind === "release" || kind === "complete") ? await screenHandle.current?.flush() : undefined;
+      if (!alive.current) return;
+      if (flushed === "failed") { setError(t("releaseHeld")); return; }
+      if (flushed === "conflict" || flushed === "dropped") {
+        // 제어·세대가 바뀌어 입력이 버려졌다 — 돌려주지 않고 지금 상태를 따른다
+        if (await resync(body.approvalId ? "notAnswered" : "ended")) setError(t("stateChanged"));
+        return;
+      }
       const r = await ApiClient.post<{ data: BrowserReleaseResult }>(`${browserSessionPath(taskId)}/release`, body);
       if (!alive.current) return;
       const outcome: ReleaseOutcome = r?.data
@@ -241,7 +251,7 @@ export function TakeoverDialog({ taskId, initial, approvalId, question, onClosed
                 {t("restored")}
               </p>
             )}
-            <TakeoverScreen taskId={taskId} epoch={epoch} paused={busy !== null} onLost={onScreenLost} />
+            <TakeoverScreen taskId={taskId} epoch={epoch} paused={busy !== null} onLost={onScreenLost} handle={screenHandle} />
             <div className="flex flex-col gap-1.5 border-t border-border pt-2" data-takeover-release="">
               {approvalId && question && (
                 <p className="line-clamp-2 break-words text-xs text-fg-2"><span className="font-medium text-fg">{t("questionLabel")}</span> {question}</p>

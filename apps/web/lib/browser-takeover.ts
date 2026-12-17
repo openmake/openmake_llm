@@ -96,6 +96,35 @@ export function onBrowserSessionChange(handler: (taskId: string) => void): () =>
 
 export type TakeoverKeyInput = { op: "type"; text: string } | { op: "key"; key: string };
 
+/** 세션 입력 명령 — 백엔드 browserSessionInputSchema 와 짝(보낼 때 세대 epoch 를 더한다). */
+export type TakeoverSessionInput =
+  | { op: "click"; x: number; y: number }
+  | { op: "type"; text: string }
+  | { op: "key"; key: string }
+  | { op: "scroll"; dy: number }
+  | { op: "goto"; url: string }
+  | { op: "back" };
+
+/**
+ * 입력 줄에서 기다리는 입력과 새 입력을 하나로 합친다 — 이어 친 글자, 이어 굴린 스크롤.
+ * 한 번에 보내는 상한(글자 수·스크롤 px)을 넘으면 합치지 않는다(null). 그 밖의 명령은 순서 그대로 따로 보낸다.
+ */
+export function mergeTakeoverInputs(
+  last: TakeoverSessionInput,
+  next: TakeoverSessionInput,
+  limits: { typeMaxChars: number; scrollMaxPx: number },
+): TakeoverSessionInput | null {
+  if (last.op === "type" && next.op === "type") {
+    const text = last.text + next.text;
+    return text.length <= limits.typeMaxChars ? { op: "type", text } : null;
+  }
+  if (last.op === "scroll" && next.op === "scroll") {
+    const dy = last.dy + next.dy;
+    return Math.abs(dy) <= limits.scrollMaxPx ? { op: "scroll", dy } : null;
+  }
+  return null;
+}
+
 /** 그대로 전달하는 특수 키(Playwright 키 이름과 같다). */
 const SPECIAL_KEYS: ReadonlySet<string> = new Set([
   "Enter", "Backspace", "Tab", "Escape", "Delete",

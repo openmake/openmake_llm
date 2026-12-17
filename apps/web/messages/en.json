@@ -1403,6 +1403,8 @@
       "expired": "Browser handed back. The question had expired, so it could not be answered.",
       "notAnswered": "The browser went back to the agent, but the question was not answered. Answer it directly on the question card.",
       "stateChanged": "The browser state changed and was checked again. Please try again.",
+      "inputDropped": "The {count} inputs typed after it were not sent.",
+      "releaseHeld": "The last input wasn't delivered, so the browser wasn't handed back. Check the screen, then hand it back again.",
       "openBrowser": "Open browser",
       "hide": "Hide",
       "release": "Hand back",
