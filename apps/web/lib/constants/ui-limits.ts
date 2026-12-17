@@ -52,6 +52,21 @@ export const BROWSER_TAKEOVER_INPUT_SETTLE_MS = 250;
 /** 브라우저 넘겨받기 — 휠 스크롤을 모아 보내는 간격(ms). */
 export const BROWSER_TAKEOVER_SCROLL_FLUSH_MS = 150;
 
+/** 브라우저 넘겨받기 — 모아 보내는 스크롤 한 번의 상한(px). 서버 BROWSER_SESSION.SCROLL_MAX 기본값과 같다. */
+export const BROWSER_TAKEOVER_SCROLL_STEP_MAX_PX = 5000;
+
+/** 브라우저 넘겨받기 — 조합 입력칸 상한(자). 서버 BROWSER_SESSION.TEXT_MAX 기본값과 같다. */
+export const BROWSER_TAKEOVER_TYPE_MAX_CHARS = 2000;
+
+/** 브라우저 넘겨받기 — 인계 대기(handing_over) 중 상태를 다시 묻는 주기(ms). 규격: 웹이 GET 을 1초마다 확인. */
+export const BROWSER_HANDOVER_POLL_MS = 1000;
+
+/** 브라우저 넘겨받기 — 인계 대기가 이만큼(ms) 지나면 "중단하고 다시 열기"를 보인다. 서버의 액션 상한(20초)과 같다. */
+export const BROWSER_HANDOVER_FORCE_AFTER_MS = 20_000;
+
+/** 질문(ask_human) 답변 상한(자) — 서버 AGENT_TASK_HITL_ANSWER_MAX_CHARS 기본값과 같다("완료하고 돌려주기" 답 칸). */
+export const HITL_ANSWER_MAX_CHARS = 4000;
+
 /** 승인 거절 사유 입력 상한(자) — 서버(AGENT_TASK_APPROVAL_REJECT_REASON_MAX_CHARS 기본값)와 같다. 넘는 분량은 서버가 자른다. */
 export const REJECT_REASON_MAX_CHARS = 500;
 

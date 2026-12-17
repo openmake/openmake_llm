@@ -6,11 +6,16 @@
  * 실행 중·탭이 보일 때만 1초마다 다시 읽고, 끝난 작업은 한 번만 읽는다.
  * 백엔드: routes/agent-task-live.routes.ts (소유자 전용 — 대상이 아니면 200 + eligible:false, 403·404 도 조용히 숨긴다.
  * 일시 오류(5xx·네트워크)는 마지막 내용을 그대로 두고 다음 폴링에서 다시 읽는다)
+ * 사용자가 브라우저를 넘겨받는 중·조작 중(`browserControl` handing_over·user)이면 서버가 화면을 주지 않는다 —
+ * 남아 있던 화면을 치우고 "넘겨받은 동안 화면을 숨긴다"고 안내한다. 필드가 없으면(이전 서버) 예전 그대로.
  */
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
+import type { BrowserControl } from "@openmake/shared-types";
 import { ApiClient, ApiError } from "@/lib/api-client";
-import { frameAgeSeconds, ineligibleRecheckDelay, isLiveViewHiddenError, nextLivePollDelay, shouldFollowTail } from "@/lib/live-view";
+import {
+  frameAgeSeconds, ineligibleRecheckDelay, isLiveBrowserHandedOver, isLiveViewHiddenError, nextLivePollDelay, shouldFollowTail,
+} from "@/lib/live-view";
 import { cn } from "@/lib/utils";
 
 interface LiveBrowser { image: string | null; unchanged?: boolean; url: string; title: string; at: number }
@@ -23,7 +28,11 @@ interface LiveTerminal {
   exitCode: number | null;
 }
 type LiveResponse = {
-  data?: { eligible: false; reason?: string } | { eligible: true; status: string; browser: LiveBrowser | null; terminal: LiveTerminal | null };
+  data?: { eligible: false; reason?: string } | {
+    eligible: true; status: string; browser: LiveBrowser | null; terminal: LiveTerminal | null;
+    /** 공유 브라우저의 제어 — 이전 서버는 싣지 않는다 */
+    browserControl?: BrowserControl;
+  };
 };
 type Tab = "screen" | "terminal";
 
@@ -38,6 +47,8 @@ export function LiveView({ taskId, status, onEligibleChange }: {
   const [eligible, setEligible] = useState<boolean | null>(null);
   const [browser, setBrowser] = useState<LiveBrowser | null>(null);
   const [terminal, setTerminal] = useState<LiveTerminal | null>(null);
+  // 사용자가 브라우저를 넘겨받는 중·조작 중 — 화면 대신 안내를 보인다
+  const [handedOver, setHandedOver] = useState(false);
   // 프레임 경과 시간 계산 기준 — 렌더 중 Date.now() 를 부르지 않도록 받은 시각을 둔다
   const [receivedAt, setReceivedAt] = useState(0);
   const [pickedTab, setPickedTab] = useState<Tab | null>(null);
@@ -88,7 +99,10 @@ export function LiveView({ taskId, status, onEligibleChange }: {
         }
         decide(true);
         nextStatus = d.status;
-        const b = d.browser;
+        const hidden = isLiveBrowserHandedOver(d.browserControl);
+        setHandedOver(hidden);
+        // 넘겨받은 동안엔 남아 있던 화면도 치운다 — 돌려받은 뒤 첫 조회는 frameAt 없이 새 화면을 받는다
+        const b = hidden ? null : d.browser;
         // unchanged — 갖고 있던 이미지를 그대로 쓴다
         setBrowser((prev) => (b?.unchanged ? { ...b, image: prev?.image ?? null } : b));
         frameAt.current = b?.at ?? null;
@@ -109,7 +123,8 @@ export function LiveView({ taskId, status, onEligibleChange }: {
 
   // 기본 탭: 터미널이 브라우저보다 최근이면 터미널. 사용자가 고른 뒤에는 바꾸지 않는다.
   const terminalAt = terminal ? Math.max(terminal.startedAt, terminal.endedAt ?? 0) : null;
-  const autoTab: Tab = terminalAt !== null && (!browser || terminalAt > browser.at) ? "terminal" : "screen";
+  // 넘겨받은 동안엔 화면 탭에 그 안내를 둔다
+  const autoTab: Tab = !handedOver && terminalAt !== null && (!browser || terminalAt > browser.at) ? "terminal" : "screen";
   const tab = pickedTab ?? autoTab;
 
   // 터미널 탭으로 오면 맨 아래부터, 새 출력은 맨 아래 근처에 있을 때만 따라간다
@@ -156,7 +171,9 @@ export function LiveView({ taskId, status, onEligibleChange }: {
 
       {tab === "screen" ? (
         <div role="tabpanel" aria-label={t("tabScreen")}>
-          {browser?.image ? (
+          {handedOver ? (
+            <p className="py-8 text-center text-xs text-fg-2" data-live-handed-over="">{t("handedOver")}</p>
+          ) : browser?.image ? (
             // eslint-disable-next-line @next/next/no-img-element -- base64 스크린샷이라 next/image 최적화 대상이 아니다
             <img
               src={`data:image/jpeg;base64,${browser.image}`}
