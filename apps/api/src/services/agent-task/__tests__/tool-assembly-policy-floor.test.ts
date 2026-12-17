@@ -2,7 +2,18 @@
  * 정책 none 의 정적 금지 도구 노출 제외(#1470) — 인자와 무관하게 floorDeniedUnderPolicy('none', name, {}) 가 거절하는
  * 외부 MCP 도구(server::tool·mcp_call)만 모델 목록에서 뺀다. memory_save·사이트 쓰기 같은 "묻는" 예외와
  * 인자에 따라 갈리는 file_ops·str_replace_editor, 읽기·제어 도구는 남는다. 실행 시점 방어는 그대로다.
+ * 결과를 쓰려면 다른 도구가 필요하다고 선언된 도구(toolRequires)는 그 도구가 모두 같은 판정으로 막히면 함께 빠진다.
  */
+// add-on 기여 대역 — 실제 mcp-runtime 선언(목록 조회 → 실행기)과 같은 모양에 일반 규칙을 보는 이름을 더했다.
+jest.mock('../../../addon-host/contributions', () => ({
+    ...jest.requireActual('../../../addon-host/contributions'),
+    contributedToolRequires: () => ({
+        mcp_list_tools: ['mcp_call'],
+        srv_lister: ['srv::create_item', 'srv::search_docs'],
+        mixed_lister: ['srv::create_item', 'web_search'],
+        absent_lister: ['not_in_catalog'],
+    }),
+}));
 jest.mock('../../../runtime-ports/skill-runtime', () => ({
     LOAD_SKILL_TOOL_NAME: 'load_skill',
     getSkillRuntime: () => ({ applyCatalogToTools: async (tools: unknown[]) => tools }),
@@ -17,7 +28,8 @@ jest.mock('../../../security/security-audit', () => ({ auditSecurityEvent: jest.
 jest.mock('../../../data/models/unified-database', () => ({ getPool: () => ({}) }));
 
 import { assembleAgentTools } from '../tool-assembly';
-import { ApprovalRegistry } from '../../task-sandbox/approval-gate';
+import { ApprovalRegistry, requiresApproval } from '../../task-sandbox/approval-gate';
+import { floorDeniedUnderPolicy } from '../../task-sandbox/approval-floor';
 import type { ToolDefinition } from '../../../llm/types';
 import type { TaskRuntime } from '../../task-sandbox/runtime';
 import type { TaskSandboxApprovalPolicy, TaskSandboxConfig } from '../../../config/task-sandbox';
@@ -33,8 +45,9 @@ const DENIED = ['mcp_call', 'srv::create_item', 'srv::search_docs'];
 describe('assembleAgentTools — 정책 none 정적 금지 도구', () => {
     it('샌드박스 ON: none 이면 외부 MCP 도구가 정적·동적 어느 경로로도 보이지 않는다', async () => {
         const r = await assembleAgentTools({ mcpTools: catalog, taskRuntime: runtime, sandboxCfg: cfg('none'), goal: 'g' });
-        expect(names(r)).toEqual(['ask_human', 'bash', 'browser', 'file_ops', 'load_skill', 'mcp_list_tools', 'memory_save', 'plan_update', 'str_replace_editor', 'web_search']);
-        for (const n of DENIED) expect(r.extraToolNames.has(n)).toBe(false);
+        // mcp_list_tools 는 결과를 쓸 mcp_call 이 막혀 함께 빠진다
+        expect(names(r)).toEqual(['ask_human', 'bash', 'browser', 'file_ops', 'load_skill', 'memory_save', 'plan_update', 'str_replace_editor', 'web_search']);
+        for (const n of [...DENIED, 'mcp_list_tools']) expect(r.extraToolNames.has(n)).toBe(false);
     });
 
     it.each(['high-risk', 'all'] as const)('샌드박스 ON: %s 는 외부 MCP 도구를 그대로 노출한다', async (policy) => {
@@ -50,7 +63,7 @@ describe('assembleAgentTools — 정책 none 정적 금지 도구', () => {
 
     it('샌드박스 OFF(legacy): none 이면 외부 MCP 도구만 빠지고 나머지 카탈로그는 남는다', async () => {
         const r = await assembleAgentTools({ mcpTools: catalog, taskRuntime: null, sandboxCfg: cfg('none', { enabled: false }), goal: 'g' });
-        expect(names(r)).toEqual(['ask_human', 'load_skill', 'mcp_list_tools', 'web_search']);
+        expect(names(r)).toEqual(['ask_human', 'load_skill', 'web_search']);
         expect([...r.extraToolNames].sort()).toEqual(names(r));
     });
 
@@ -72,6 +85,41 @@ describe('assembleAgentTools — 정책 none 정적 금지 도구', () => {
             { timeoutMs: 1000, policy: 'none' },
         );
         expect(r).toMatchObject({ decision: 'rejected', reason: 'policy_floor' });
+    });
+});
+
+describe('assembleAgentTools — 결과를 쓰려면 다른 도구가 필요한 도구(toolRequires)', () => {
+    const listers = ['mcp_list_tools', 'mcp_call', 'mcp_list_resources', 'mcp_read_resource', 'mcp_get_prompt',
+        'srv::create_item', 'srv::search_docs', 'srv_lister', 'mixed_lister', 'absent_lister', 'web_search'].map(tool);
+    const legacy = (policy: TaskSandboxApprovalPolicy, mcpTools = listers) =>
+        assembleAgentTools({ mcpTools, taskRuntime: null, sandboxCfg: cfg(policy, { enabled: false }), goal: 'g' });
+
+    it('none: 필요 도구가 모두 막힌 도구는 빠지고, 하나라도 열렸거나 선언이 없는 도구는 남는다', async () => {
+        // mcp_list_tools(→ mcp_call)·srv_lister(→ srv:: 둘) 는 빠진다. mixed_lister 는 web_search 가 열려 남고,
+        // resources·prompts 메타 도구와 web_search 는 선언이 없어 영향이 없다.
+        expect(names(await legacy('none'))).toEqual(['absent_lister', 'mcp_get_prompt', 'mcp_list_resources', 'mcp_read_resource', 'mixed_lister', 'web_search']);
+    });
+
+    it.each(['high-risk', 'all'] as const)('%s: 바닥 거절이 없으니 선언된 도구도 그대로 노출한다', async (policy) => {
+        expect(names(await legacy(policy))).toEqual(listers.map((t) => t.function.name).sort());
+    });
+
+    it('판정은 이름으로 한다 — 필요 도구가 카탈로그에 없어도 막힌 이름이면 빼고, 막히지 않은 이름이면 남긴다', async () => {
+        // mcp_call 은 카탈로그에 없지만 정책 none 에서 막히는 이름이다 / not_in_catalog 는 없지만 막히지 않는다
+        expect(names(await legacy('none', ['mcp_list_tools', 'absent_lister', 'web_search'].map(tool)))).toEqual(['absent_lister', 'web_search']);
+    });
+
+    it('샌드박스 ON: 화이트리스트에 있어도 빠지고 호스트 실행 목록(extraToolNames)에도 남지 않는다', async () => {
+        const sandboxCfg = { ...cfg('none'), extraTools: ['web_search', 'mcp_list_tools'] } as TaskSandboxConfig;
+        const r = await assembleAgentTools({ mcpTools: listers, taskRuntime: runtime, sandboxCfg, goal: 'g' });
+        expect(names(r)).not.toContain('mcp_list_tools');
+        expect(r.extraToolNames.has('mcp_list_tools')).toBe(false);
+        expect(names(r)).toEqual(expect.arrayContaining(['mcp_list_resources', 'mcp_read_resource', 'mcp_get_prompt', 'web_search']));
+    });
+
+    it('목록에서만 뺀다 — 이름으로 불러도 실행 게이트는 막지 않는다(읽기 전용이라 바닥이 아니다)', () => {
+        expect(floorDeniedUnderPolicy('none', 'mcp_list_tools', {})).toBeNull();
+        expect(requiresApproval('none', 'mcp_list_tools', {})).toBe(false);
     });
 });
 

@@ -5,8 +5,14 @@
  * @module addons/mcp-runtime/contributions
  */
 import type { AddonContribution } from '../../addon-host/contributions';
+import { MCP_META_TOOL_NAMES } from './mcp-meta-tools';
+
+const [MCP_LIST_TOOLS_NAME, MCP_CALL_NAME] = MCP_META_TOOL_NAMES;
 
 export const mcpRuntimeContributions: AddonContribution = {
+    // 목록 조회 결과는 "mcp_call 로 호출하라"는 도구 목록뿐이라, mcp_call 이 막힌 실행(정책 none 등)에서는 받아 놓고 쓸 수 없다.
+    // resources·prompts 메타 도구는 그 자체로 읽기가 끝나므로 선언하지 않는다.
+    toolRequires: { [MCP_LIST_TOOLS_NAME]: [MCP_CALL_NAME] },
     cliCommands: [
         { name: 'mcp', description: 'MCP 서버 모드로 실행', entry: 'cli-mcp-server#runMcpServerMode' },
     ],
