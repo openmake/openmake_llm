@@ -1,7 +1,7 @@
 import { mkdtemp, mkdir, writeFile, readFile, symlink, rm, chmod, stat } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join, sep } from 'path';
-import { buildRunArgs, buildBrowserRunArgs, buildWriteArgs, buildKillExecArgs, safeResolveWorkspacePath, safeRealWorkspacePath, sanitizeId, dirSizeBytes, listWorkspaceFilesAt, runProcess, TaskSandbox } from './sandbox';
+import { buildRunArgs, buildWriteArgs, buildKillExecArgs, safeResolveWorkspacePath, safeRealWorkspacePath, sanitizeId, dirSizeBytes, listWorkspaceFilesAt, runProcess, TaskSandbox } from './sandbox';
 import { getTaskSandboxConfig, resolveWriteViaContainer, browserDestGuardEnv } from '../../config/task-sandbox';
 import { PIPE_STATUS_TAG_PREFIX } from './pipe-status';
 
@@ -355,35 +355,6 @@ describe('task-sandbox pure functions', () => {
             const r = buildRunArgs('n', '/w', { ...cfg, network: 'restricted' });
             expect(r.join(' ')).toContain('--network none');
             expect(r.join(' ')).not.toContain('--network bridge');
-        });
-    });
-
-    describe('buildBrowserRunArgs', () => {
-        it('별도 일회성(--rm) 컨테이너 + browserNetwork + 러너 실행', () => {
-            const r = buildBrowserRunArgs('/tmp/ws/abc', '.browser-actions.json', { ...cfg, browserNetwork: 'bridge' });
-            const j = r.join(' ');
-            expect(r.slice(0, 3)).toEqual(['run', '--rm', '--init']);
-            expect(j).toContain('--network bridge'); // browser 만 인터넷
-            expect(j).toContain('--cap-drop ALL');
-            expect(j).toContain('--user 1000:1000');
-            expect(j).toContain('-v /tmp/ws/abc:/workspace:rw');
-            expect(r.slice(-4)).toEqual([cfg.image, 'node', '/opt/browser/browser-runner.mjs', '.browser-actions.json']);
-        });
-        it('egress 프록시 URL 주입 시 internal 망 + BROWSER_PROXY env', () => {
-            const r = buildBrowserRunArgs('/tmp/ws/abc', '.browser-actions.json',
-                { ...cfg, egressNetwork: 'omk-egress-internal' }, 'http://omk-egress-proxy:8888');
-            const j = r.join(' ');
-            expect(j).toContain('--network omk-egress-internal'); // bridge 아님(직접 인터넷 차단)
-            expect(j).toContain('-e BROWSER_PROXY=http://omk-egress-proxy:8888');
-        });
-        it('목적지 검사 설정을 컨테이너 env 로 넘긴다', () => {
-            const r = buildBrowserRunArgs('/tmp/ws/abc', '.browser-actions.json', cfg, undefined, undefined,
-                ['BROWSER_GUARD_ALLOWED_HOSTS=rag.internal,127.0.0.1:9100']);
-            expect(r.join(' ')).toContain('-e BROWSER_GUARD_ALLOWED_HOSTS=rag.internal,127.0.0.1:9100');
-            expect(r.slice(-4)).toEqual([cfg.image, 'node', '/opt/browser/browser-runner.mjs', '.browser-actions.json']);
-        });
-        it('작업 컨테이너의 git 설정은 브라우저 일회성 컨테이너에 붙지 않는다', () => {
-            expect(buildBrowserRunArgs('/tmp/ws/abc', '.browser-actions.json', cfg).join(' ')).not.toContain('GIT_CONFIG');
         });
     });
 

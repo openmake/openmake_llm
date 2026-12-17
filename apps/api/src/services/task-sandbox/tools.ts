@@ -21,7 +21,7 @@ import { viewWindow } from './file-view';
 import { resolveMissedStrReplace } from './str-replace-match';
 import { interpretExitCode } from './exit-code';
 import { maskedPipeFailureNote } from './pipe-status';
-import { ASK_HUMAN_STRUCTURED_SCHEMA, normalizeAskHuman } from './ask-human';
+import { ASK_HUMAN_STRUCTURED_SCHEMA, normalizeAskHuman, withAskHumanHandoff } from './ask-human';
 import { ASK_HUMAN } from '../../config/agent-task-tools';
 import { ASK_HUMAN_STRUCTURED_DESCRIPTION } from '../../prompts/agent-task-tools';
 import { FILE_VIEW_MAX_CHARS } from '../../config/runtime-limits';
@@ -337,7 +337,7 @@ export function createTaskTools(
     };
 
     // ── 브라우저 — tools-browser.ts ──
-    const browser = createBrowserTool(sandbox, browserMetrics, { textResult, formatExec, runFresh, browserUnavailable: BROWSER_UNAVAILABLE, browserUrlBlock });
+    const browser = createBrowserTool(sandbox, browserMetrics, { textResult, formatExec, browserUnavailable: BROWSER_UNAVAILABLE, browserUrlBlock });
 
     // ── G3 플래닝 — tools-plan.ts(노드 속성 done_when/after, Execution Graph 증분 4) ──
     const [planCreate, planUpdate, planView] = createPlanTools(plan);
@@ -370,6 +370,13 @@ export function createTaskTools(
             textResult(`${TASK_TERMINATE_SENTINEL} ${str(args.status) || 'success'}: ${str(args.summary)}`),
     };
 
+    // 공유 샌드박스 브라우저를 쓸 수 있는 작업만 브라우저 인계 요청(handoff)을 받는다
+    const handoffAllowed = sandbox.isBrowserEnabled && !!sandbox.runBrowserActions && !sandbox.runBrowserSpec;
+    const askHumanSchema = ASK_HUMAN.STRUCTURED_ENABLED ? ASK_HUMAN_STRUCTURED_SCHEMA : {
+        type: 'object' as const,
+        properties: { question: { type: 'string', description: '사용자에게 물을 질문' } } as Record<string, unknown>,
+        required: ['question'],
+    };
     const askHuman: MCPToolDefinition = {
         tool: {
             name: 'ask_human',
@@ -377,14 +384,10 @@ export function createTaskTools(
                 '사용자는 글로 답하거나 답 없이 거절할 수 있습니다 — 한 번에 답할 수 있게 필요한 것을 구체적으로 물으세요.' +
                 (ASK_HUMAN.STRUCTURED_ENABLED ? ASK_HUMAN_STRUCTURED_DESCRIPTION : ''),
             // 구조화 질문(ask-human) — 질문 여러 개·선택지·권장안. 끄면 종전처럼 question 하나만 받는다.
-            inputSchema: ASK_HUMAN.STRUCTURED_ENABLED ? ASK_HUMAN_STRUCTURED_SCHEMA : {
-                type: 'object',
-                properties: { question: { type: 'string', description: '사용자에게 물을 질문' } },
-                required: ['question'],
-            },
+            inputSchema: handoffAllowed ? withAskHumanHandoff(askHumanSchema) : askHumanSchema,
         },
         handler: async (args): Promise<MCPToolResult> =>
-            textResult(`${TASK_ASK_HUMAN_SENTINEL} ${normalizeAskHuman(args).question}`),
+            textResult(`${TASK_ASK_HUMAN_SENTINEL} ${normalizeAskHuman(args, undefined, handoffAllowed).question}`),
     };
 
     return [bash, pythonExecute, strReplaceEditor, fileOps, ...createCodeNavTools(sandbox), ...visionTools, ...(sandbox.isBrowserEnabled ? [browser] : []), planCreate, planUpdate, planView, ...delegationTools, ...(procedural ? [skillSave, skillRun] : []), terminate, askHuman];

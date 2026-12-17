@@ -23,6 +23,7 @@
     "scripts/bench/": "infra"
   },
   "deletedTests": {
+    "apps/api/src/services/task-sandbox/browser-takeover-race.test.ts": "일회성 브라우저 러너(runBrowser)의 넘겨받기 경합 시험 — 공유 브라우저 데몬으로 바뀌어 경로가 없다. 호출 도중 넘겨받기는 __tests__/services/task-sandbox/shared-browser-flow.db.test.ts(실제 데몬)가 검증한다",
     "apps/api/src/addons/notebooklm/chat-integration.test.ts": "NotebookLM 내장 노트북 선택기와 턴 통합을 제거했다. 내장 목록·라우트 제거는 addon-host/__tests__/routes.test.ts에서 검증한다",
     "apps/api/src/addons/kakao-map/__tests__/chat-integration.test.ts": "Kakao Map 내장 모듈과 지도 블록 생성 기능 삭제 — 남은 내장 모듈과 라우트 목록은 addon-host/__tests__/routes.test.ts가 검증한다",
     "apps/api/src/addons/kakao-map/__tests__/hallucinated-map-html.test.ts": "Kakao Map 전용 후처리와 함께 삭제 — 내장 모듈 제거는 addon-host/__tests__/routes.test.ts가 검증한다",
@@ -87,6 +88,7 @@
     "apps/api/src/config/__tests__/extension-agent-provenance.test.ts": "운영에서 늘 켜 쓰던 EXTENSION_AGENT_BUNDLE_PROVENANCE 스위치를 지우며 함께 삭제 — 스위치 읽기(기본 끔·true 만 켬)만 보던 시험이다. 승인 대기 목록이 늘 확장 출처를 싣는 것은 apps/api/src/__tests__/user-agents-pending-origin.controller.test.ts 와 apps/api/src/__tests__/data/repositories/extension-agent-approval-lifecycle.db.test.ts 가 검증한다"
   },
   "deletedSources": {
+    "infra/task-runtime/browser-runner.mjs": ["apps/api/src/services/task-sandbox/tools.test.ts", "apps/api/src/__tests__/services/task-sandbox/shared-browser-flow.db.test.ts"],
     "apps/api/src/services/chat-service/answer-verifier.ts": ["apps/api/src/sockets/__tests__/ws-chat-language.test.ts", "apps/api/src/sockets/__tests__/ws-chat-session-continuity.test.ts"],
     "apps/api/src/prompts/answer-verification.ts": ["apps/api/src/sockets/__tests__/ws-chat-language.test.ts"],
     "apps/api/src/utils/json-parser.ts": ["apps/api/src/__tests__/keyword-router.test.ts", "apps/api/src/__tests__/query-classifier.test.ts"],
@@ -170,6 +172,12 @@
     "apps/api/src/config/addon-list-state.ts": ["apps/api/src/addon-host/__tests__/list-reflect-db-state.test.ts", "apps/api/src/addon-host/__tests__/routes.test.ts"]
   },
   "fixedTests": {
+    "apps/api/src/services/task-sandbox/sandbox.ts": ["apps/api/src/services/task-sandbox/browser-run.test.ts", "apps/api/src/services/task-sandbox/browser-session.test.ts"],
+    "apps/api/src/services/task-sandbox/sandbox-docker-cli.ts": ["apps/api/src/services/task-sandbox/sandbox.test.ts", "apps/api/src/services/task-sandbox/browser-daemon-client.test.ts"],
+    "apps/api/src/services/task-sandbox/browser-daemon-args.ts": ["apps/api/src/services/task-sandbox/browser-daemon-client.test.ts"],
+    "apps/api/src/services/task-sandbox/tools-browser.ts": ["apps/api/src/services/task-sandbox/tools.test.ts"],
+    "apps/api/src/services/task-sandbox/browser-result-guard.ts": ["apps/api/src/services/task-sandbox/browser-result-guard.test.ts"],
+    "apps/api/src/services/local-bridge/remote-executor.ts": ["apps/api/src/services/local-bridge/remote-executor.test.ts"],
     "apps/api/src/config/system-settings-registry.ts": ["apps/api/src/config/__tests__/system-settings-overlay.test.ts"],
     "apps/api/src/services/system-settings-service.ts": ["apps/api/src/services/__tests__/system-settings-service.test.ts"],
     "apps/api/src/utils/redact.ts": ["apps/api/src/utils/__tests__/logger-redact.test.ts"],

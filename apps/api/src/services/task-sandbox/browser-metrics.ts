@@ -1,7 +1,7 @@
 /**
  * Agent Task 브라우저 액션 계측 (Computer Use Stage 0).
  *
- * browser-runner.mjs 의 결과 JSON(results[])을 집계해 browser_action_metrics(079)에 영속.
+ * 공유 브라우저 결과 JSON(results[])을 집계해 browser_action_metrics(079)에 영속.
  * 목적: a11y 폴백 실효 검증 + DOM/a11y 한계(canvas 신호) 실수요 측정 → Stage 1 분기 결정.
  * 순수 파서(parseBrowserMetric)와 영속(recordBrowserMetric)을 분리해 파서만 단위 테스트한다.
  *
@@ -28,7 +28,7 @@ interface BrowserMetricSignal {
     overallOk: boolean;
 }
 
-/** browser-runner stdout(JSON) → 집계 신호. 파싱 불가/결과 없음이면 null(잡음 미기록). */
+/** 브라우저 결과 stdout(JSON) → 집계 신호. 파싱 불가/결과 없음이면 null(잡음 미기록). */
 export function parseBrowserMetric(stdout: string): BrowserMetricSignal | null {
     let obj: unknown;
     try { obj = JSON.parse(stdout); } catch { return null; }

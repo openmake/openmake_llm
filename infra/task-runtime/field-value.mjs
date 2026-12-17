@@ -1,5 +1,5 @@
 /**
- * field-value — 입력 칸의 현재 값 읽기 (browser-runner 가 쓴다).
+ * field-value — 입력 칸의 현재 값 읽기 (browser-actions·browser-flow 가 쓴다).
  *
  * 입력(fill·smartFill) 결과가 `{ok:true}` 뿐이면 모델은 값이 들어갔는지 알 수 없어 같은 입력을 되풀이했다.
  * 입력 칸의 extractText 도 보이는 글(innerText)이 비어 있어 빈 문자열이 돌아왔다(2026-10-05 로컬 브라우저에서 실측,

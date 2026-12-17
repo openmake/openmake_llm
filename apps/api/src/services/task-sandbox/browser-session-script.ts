@@ -6,7 +6,7 @@
  * 종료(close·유휴 상한·SIGTERM) 때 로그인 상태(storageState)를 파일에 저장한다 — 에이전트의 다음 browser 호출이 이어받는다.
  *
  * 목적지 검사: egress 프록시(BROWSER_PROXY)가 없으면 이미지의 guard-proxy 를 컨테이너 안 루프백에 띄워 모든 연결
- * (리다이렉트·하위 요청 포함)을 지나게 한다 — 에이전트 브라우저 러너(infra/task-runtime/browser-runner.mjs)와 같은 방식.
+ * (리다이렉트·하위 요청 포함)을 지나게 한다 — 에이전트 공유 브라우저(infra/task-runtime/browser-daemon.mjs)와 같은 방식.
  * guard-proxy 가 없는 옛 이미지에서는 띄우지 못한다(이동 주소는 서버 라우트가 먼저 검사한다).
  *
  * @module services/task-sandbox/browser-session-script

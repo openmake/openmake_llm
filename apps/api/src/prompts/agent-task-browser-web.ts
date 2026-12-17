@@ -6,15 +6,10 @@
  * @module prompts/agent-task-browser-web
  */
 
-/** 브라우저 명령이 도는 동안 사용자가 넘겨받아(Take control) 결과를 버렸을 때의 도구 결과. */
-export const BROWSER_TAKEOVER_DISCARDED_MESSAGE =
-    '브라우저 명령이 실행되는 동안 사용자가 브라우저를 넘겨받았습니다(직접 조작 중). 이 실행의 결과는 버렸습니다 — '
-    + '사용자가 조작한 뒤의 화면과 다를 수 있습니다. 브라우저를 쓰지 않는 다른 일을 먼저 하거나, '
-    + 'ask_human 으로 조작이 끝났는지 물은 뒤 같은 명령을 다시 실행하세요.';
-
 /** 브라우저가 리다이렉트 등으로 막힌 주소에 도착해 결과 본문을 주지 않을 때의 도구 결과(browser-result-guard). */
 export function getBrowserRedirectBlockedMessage(urls: readonly string[]): string {
-    return `브라우저 결과를 전달하지 않았습니다 — 페이지가 내부망·로컬·메타데이터 주소로 이동했습니다(리다이렉트): ${urls.join(', ')}. `
+    return `브라우저 결과의 내용(본문·주소·요소)을 전달하지 않았습니다 — 페이지가 내부망·로컬·메타데이터 주소로 이동했습니다(리다이렉트): ${urls.join(', ')}. `
+        + '액션별 실행 상태(status)만 남겼습니다. '
         + '이 주소의 내용은 읽을 수 없습니다. 같은 주소로 다시 시도하지 말고 다른 공개 출처를 쓰세요.';
 }
 

@@ -134,20 +134,6 @@ describe('browser-session (사용자가 넘겨받는 브라우저)', () => {
         expect(browserSessionStartSchema.safeParse({ url: 'file:///x' }).success).toBe(false);
     });
 
-    it('넘겨받아 남긴 상태 파일이 있으면 지속 설정이 꺼져 있어도 에이전트가 이어받는다', async () => {
-        const { mkdtemp, mkdir, writeFile, rm } = await import('fs/promises');
-        const { tmpdir } = await import('os');
-        const { join } = await import('path');
-        const { TaskSandbox } = await import('./sandbox');
-        const root = await mkdtemp(join(tmpdir(), 'omk-bs-state-'));
-        const sb = new TaskSandbox('t1', { ...cfg, workspaceRoot: root, browserPersist: false });
-        expect(sb.browserStatePath).toBeNull();
-        await mkdir(sb.hostWorkdir, { recursive: true });
-        await writeFile(join(sb.hostWorkdir, BROWSER_SESSION.STATE_FILE), '{}');
-        expect(sb.browserStatePath).toBe(BROWSER_SESSION.STATE_FILE);
-        await rm(root, { recursive: true, force: true });
-    });
-
     it('작업 공간을 보존하는 정리(승인 대기 주차 등)는 넘겨받은 세션을 내리지 않는다 — 지울 때만 내린다', async () => {
         const { mkdtemp, writeFile, readFile, chmod, rm } = await import('fs/promises');
         const { tmpdir } = await import('os');

@@ -305,7 +305,7 @@ export function sbSub(base: string, list: string[]): string {
 
 /**
  * 로컬 브라우저(Companion P2) — 전용 프로필 Chrome 을 CDP 로 제어한다.
- * 액션 형식·상한은 서버 샌드박스 러너(infra/task-runtime/browser-runner.mjs)와 같게 둔다.
+ * 액션 형식·상한은 서버 샌드박스 브라우저(infra/task-runtime/browser-actions.mjs)와 같게 둔다.
  */
 /** 한 번의 요청에서 실행하는 액션 수 상한 */
 export const BROWSER_MAX_ACTIONS = 40;

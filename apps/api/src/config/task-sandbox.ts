@@ -266,7 +266,7 @@ export const BROWSER_SESSION = {
 export const BROWSER_URL_GUARD_ENABLED = process.env.TASK_SANDBOX_BROWSER_URL_GUARD !== 'false';
 
 /**
- * 브라우저 컨테이너에 넘기는 목적지 검사 설정(`-e` 값 목록) — 러너(infra/task-runtime/browser-runner.mjs)가
+ * 브라우저 컨테이너에 넘기는 목적지 검사 설정(`-e` 값 목록) — 공유 브라우저 데몬(infra/task-runtime/browser-daemon.mjs)이
  * 컨테이너 안에서 리다이렉트·하위 요청까지 같은 기준으로 막는다. 실행 전 검사와 같은 스위치·같은 허용 예외를 쓴다.
  * egress 프록시를 켠 배포에서는 러너가 이 값을 쓰지 않는다(프록시가 검사한다).
  */

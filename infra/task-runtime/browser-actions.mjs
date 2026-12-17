@@ -1,5 +1,5 @@
 /**
- * browser-actions — 샌드박스 브라우저의 액션 실행(공용: browser-daemon·browser-runner).
+ * browser-actions — 샌드박스 브라우저의 액션 실행(공유 브라우저 데몬 browser-daemon).
  *
  * 액션 하나를 실행해 결과마다 status 를 붙이고(done·failed·unknown, 실행하지 않은 것은 not_run), 호출 하나의 액션 목록을
  * if·repeat 를 포함해 실행한다(browser-flow.mjs). 두 실행기가 같은 판정을 쓰게 하려고 따로 둔다.

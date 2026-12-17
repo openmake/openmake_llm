@@ -1,5 +1,5 @@
 /**
- * browser-flow — 샌드박스 브라우저(browser-daemon·browser-runner)의 제한된 제어 흐름(if·repeat) (2026-11-04).
+ * browser-flow — 공유 샌드박스 브라우저(browser-daemon)의 제한된 제어 흐름(if·repeat) (2026-11-04).
  *
  * 컨테이너 안이라 @openmake/config 를 import 하지 못한다 — 같은 규칙(packages/config/src/browser-flow.ts 의 검사·평탄화,
  * packages/local-bridge-core/src/browser/browser-flow.ts 의 실행 순서)을 여기 따로 두고, 같은 사례 파일

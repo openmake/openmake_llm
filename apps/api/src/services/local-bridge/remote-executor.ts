@@ -8,7 +8,7 @@
  *
  * 샌드박스와의 차이:
  *   - localWorkdir=null → 호스트측 git 연산(diff/clone/PR)·파일 다운로드 미지원(가드로 skip)
- *   - runBrowser 미지원(D1) · cleanup 은 task_end 통지만 — **사용자 폴더를 삭제하지 않는다**
+ *   - 공유 샌드박스 브라우저(runBrowserActions) 없음 — 브라우저는 기기의 runBrowserSpec · cleanup 은 task_end 통지만 — **사용자 폴더를 삭제하지 않는다**
  *
  * @module services/local-bridge/remote-executor
  */
@@ -69,8 +69,6 @@ export class RemoteExecutor implements TaskExecutor {
     get supportsBrowserUpload(): boolean {
         return getLocalBridgeRegistry().supports(this.userId, this.deviceId, 'browser_upload');
     }
-    /** 로그인 상태는 기기의 전용 프로필에 남는다 — 서버가 상태 파일을 다루지 않는다. */
-    readonly browserStatePath = null;
     /** 기기가 마지막으로 알려 준 탭 주소 — 다음 호출의 사이트 정책 판정 시작점. 기기는 실제 주소로 다시 판정한다. */
     private lastBrowserUrl: string | null = null;
     private readonly userId: string;
@@ -304,16 +302,6 @@ export class RemoteExecutor implements TaskExecutor {
         return out.trim() === '' ? null : out;
     }
 
-    /**
-     * 파일 경로로 받는 컨테이너용 계약은 쓰지 않는다 — 로컬 브라우저는 runBrowserSpec 으로만 실행한다
-     * (액션 파일을 사용자 폴더에 썼다 지우지 않는다). 이 경로로 들어오면 브리지 요청 없이 거절한다.
-     */
-    async runBrowser(_actionsRelPath: string): Promise<ExecResult> {
-        return {
-            stdout: '', exitCode: -1, truncated: false, timedOut: false, durationMs: 0,
-            stderr: '로컬 실행기의 브라우저는 이 경로로 실행할 수 없습니다(runBrowserSpec 사용).',
-        };
-    }
 
     /** 사이트 정책으로 액션을 훑는다 — 정책은 호출마다 읽는다(관리자가 허용 목록을 바꾸면 다음 호출부터 반영). */
     async planBrowserSitePolicy(actions: readonly unknown[]): Promise<BrowserSitePlan> {
