@@ -1428,6 +1428,7 @@
       "tabScreen": "Bildschirm",
       "tabTerminal": "Terminal",
       "noFrame": "Der Agent hat den Browser noch nicht verwendet.",
+      "handedOver": "Während Sie den Browser übernehmen, wird der Bildschirm ausgeblendet. Nach der Rückgabe wird er wieder angezeigt.",
       "noTerminal": "Es wurden noch keine Befehle ausgeführt.",
       "frameAge": "Bildschirm von vor {seconds} s",
       "running": "Läuft",

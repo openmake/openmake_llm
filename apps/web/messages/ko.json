@@ -1428,6 +1428,7 @@
       "tabScreen": "화면",
       "tabTerminal": "터미널",
       "noFrame": "에이전트가 아직 브라우저를 쓰지 않았어요.",
+      "handedOver": "브라우저를 넘겨받는 동안에는 화면을 숨겨요. 돌려주면 다시 보여요.",
       "noTerminal": "아직 실행한 명령이 없어요.",
       "frameAge": "{seconds}초 전 화면",
       "running": "실행 중",

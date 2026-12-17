@@ -1428,6 +1428,7 @@
       "tabScreen": "Screen",
       "tabTerminal": "Terminal",
       "noFrame": "The agent hasn't used the browser yet.",
+      "handedOver": "The screen is hidden while you take over the browser. It shows again once you hand it back.",
       "noTerminal": "No commands have run yet.",
       "frameAge": "Screen from {seconds}s ago",
       "running": "Running",

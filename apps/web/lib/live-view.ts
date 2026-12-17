@@ -31,6 +31,14 @@ export function ineligibleRecheckDelay(s: { reason: string | undefined; status: 
   return LIVE_VIEW_RECHECK_MS;
 }
 
+/**
+ * 사용자가 공유 브라우저를 넘겨받는 중·조작 중인지(live 응답 browserControl) — 그동안 서버는 브라우저 화면을 주지 않는다.
+ * 필드가 없거나(이전 서버) 모르는 값이면 false — 예전 동작 그대로.
+ */
+export function isLiveBrowserHandedOver(browserControl: unknown): boolean {
+  return browserControl === "handing_over" || browserControl === "user";
+}
+
 /** 프레임이 몇 초 전 것인지 — 3초 미만이면 null("지금"으로 본다). */
 export function frameAgeSeconds(at: number, now: number): number | null {
   const seconds = Math.floor((now - at) / 1000);
