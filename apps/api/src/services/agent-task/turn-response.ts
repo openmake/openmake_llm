@@ -5,6 +5,7 @@
  * @module services/agent-task/turn-response
  */
 import type { ChatMessage, ToolCall } from '../../llm/types';
+import { ToolNameCodec } from '../../providers/tool-name-codec';
 import { getUnifiedDatabase } from '../../data/models/unified-database';
 import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
 import { getAgentTaskEmptyResponseNudge, AGENT_TASK_EMPTY_RESPONSE_PLACEHOLDER } from '../../prompts/agent-task-prompt';
@@ -80,6 +81,8 @@ export async function normalizeTurnToolCalls(p: {
     // 대화 기록 **전에** 승격해야 assistant.tool_calls 에 남아 tool 결과와 짝이 맞고 턴 중간 재개가 된다.
     if ((!result.tool_calls || result.tool_calls.length === 0) && result.content) {
         const recovered = recoverTextToolCalls(result.content);
+        // 모델은 wire 에서 본 이름(코덱으로 바꾼 `a__b`)을 글로 쓴다 — 구조화 호출은 LLMClient 경계가 되돌리지만 글은 여기서 되돌린다
+        for (const c of recovered) c.function.name = ToolNameCodec.restoreFor(result, c.function.name);
         if (recovered.length > 0) { result.tool_calls = recovered; result.content = ''; }
     }
     if (result.tool_calls?.length) result.tool_calls = ensureUniqueToolCallIds(result.tool_calls, conversation, turn);

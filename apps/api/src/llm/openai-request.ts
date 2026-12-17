@@ -14,6 +14,7 @@ import { buildImageDataUrl } from '../utils/image-mime';
 import { capPromptImages, resolvePromptImageCap } from './prompt-image-cap';
 import { LOCAL_PRESERVE_THINKING_ENABLED } from '../config/llm-parameters';
 import { createLogger } from '../utils/logger';
+import type { ToolNameCodec } from '../providers/tool-name-codec';
 
 const log = createLogger('OpenAIRequest');
 
@@ -45,7 +46,12 @@ export function toResponseFormat(f: FormatOption | undefined): Record<string, un
 /** reasoning_details 를 되돌려 보내는 공급자 — 그 밖(로컬·다른 외부)은 모르는 메시지 필드를 거절할 수 있어 싣지 않는다(#1657) */
 export const REASONING_DETAILS_PROVIDER = 'openrouter';
 
-export function toOpenAIMessages(messages: ChatMessage[], modelId?: string, opts?: { providerId?: string }): unknown[] {
+/**
+ * @param opts.codec 도구 이름 코덱(요청 1회분) — 주면 assistant.tool_calls 의 이름을 tools 와 같은 규칙으로 인코딩한다.
+ *   wire 의 tool 메시지는 tool_call_id 만 싣고 이름 필드가 없다.
+ */
+export function toOpenAIMessages(messages: ChatMessage[], modelId?: string, opts?: { providerId?: string; codec?: ToolNameCodec }): unknown[] {
+    const codec = opts?.codec;
     // 로컬 vLLM `--limit-mm-per-prompt` 페어 — history 포함 총량을 상한에 맞춘다(초과 시 400).
     // 상한(프로필 maxPromptImages > 전역, env 명시가 우선)은 resolvePromptImageCap 한 곳에서 정한다.
     const { messages: capped } = capPromptImages(messages, resolvePromptImageCap(modelId));
@@ -92,7 +98,8 @@ export function toOpenAIMessages(messages: ChatMessage[], modelId?: string, opts
                     // 응답이 준 불투명 값(Gemini 3 thought signature 등)을 그대로 되돌린다 — 없으면 키도 없다.
                     ...(tc.extra_content && { extra_content: tc.extra_content }),
                     function: {
-                        name: tc.function.name,
+                        // 이력의 tool_calls 도 요청 방향이라 tools 와 같은 이름으로 내보낸다(대화에는 원래 이름이 남는다).
+                        name: codec ? codec.register(tc.function.name) : tc.function.name,
                         arguments: JSON.stringify(tc.function.arguments ?? {}),
                     },
                 })),
@@ -102,16 +109,33 @@ export function toOpenAIMessages(messages: ChatMessage[], modelId?: string, opts
     });
 }
 
-export function toOpenAITools(tools: ToolDefinition[]): unknown[] {
+export function toOpenAITools(tools: ToolDefinition[], codec?: ToolNameCodec): unknown[] {
     return tools.map((t) => ({
         type: 'function',
         function: {
-            name: t.function.name,
+            // `server::tool` 등 OpenAI 함수 이름 규약 밖 문자는 이 경계에서만 인코딩한다(providers/tool-name-codec)
+            name: codec ? codec.register(t.function.name) : t.function.name,
             description: t.function.description,
             parameters: t.function.parameters,
             ...(t.function.strict !== undefined && { strict: t.function.strict }),
         },
     }));
+}
+
+/**
+ * wire 요청 하나의 `tools`·`tool_choice` — 코덱에 tools → 지정한 tool_choice 순으로 이름을 등록한다(이력은 그 뒤 toOpenAIMessages 가
+ * 같은 코덱으로). providers/openai-compat-provider 와 같은 순서·규칙이다. 도구가 없으면 tool_choice 도 싣지 않는다(종전과 같다).
+ * LLMClient 경로의 코덱은 stream-parser 의 요청 하나에 한 번뿐이고, provider 계층(openai-compat·chatgpt-oauth)은 LLMClient 를
+ * 거치지 않으므로 한 요청의 이름이 두 번 인코딩되지 않는다.
+ */
+export function toWireToolFields(request: Pick<ChatRequest, 'tools' | 'tool_choice'>, codec: ToolNameCodec): Record<string, unknown> {
+    if (!request.tools) return {};
+    const choice = request.tool_choice;
+    const tools = toOpenAITools(request.tools, codec);
+    const wireChoice = choice && typeof choice === 'object'
+        ? { type: 'function' as const, function: { name: codec.register(choice.function.name) } }
+        : choice;
+    return { tools, ...(wireChoice !== undefined && { tool_choice: wireChoice }) };
 }
 
 /**

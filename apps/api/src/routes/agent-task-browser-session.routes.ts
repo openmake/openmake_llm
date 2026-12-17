@@ -17,7 +17,7 @@ import type { BrowserReleaseResult, BrowserSessionStatus } from '@openmake/share
 import { createLogger } from '../utils/logger';
 import { success, badRequest, forbidden, conflict } from '../utils/api-response';
 import { asyncHandler } from '../utils/error-handler';
-import type { AuditAction } from '../config/audit-actions';
+import { AGENT_TASK_BROWSER_TAKEOVER_COMPLETED_ACTION, type AuditAction } from '../config/audit-actions';
 import { getTaskSandboxConfig } from '../config/task-sandbox';
 import { browserSessionInputLimiter, browserSessionWriteLimiter } from '../middlewares/browser-session-limiters';
 import { loadOwnedTask } from './agent-task.helpers';
@@ -85,6 +85,12 @@ const statusOf = (view: BrowserControlView): BrowserSessionStatus => ({ active: 
 const ineligibleStatus = (reason: SessionIneligible['reason']): BrowserSessionStatus =>
     ({ active: false, eligible: false, reason, control: 'none', epoch: 0, restored: false });
 
+/**
+ * 넘겨받기 완료 — 시작(takeover, 202 포함)과 달리 사용자가 실제로 넘겨받은 순간이다. 전이를 일으킨 요청에서만 남아
+ * (POST 의 바로 완료·강제 인계, 202 뒤 GET 확인의 완료) 세대마다 한 번이다. 관리자 작업 지표가 이것을 센다.
+ */
+const TAKEOVER_COMPLETED = AGENT_TASK_BROWSER_TAKEOVER_COMPLETED_ACTION;
+
 /** 감사 — 화면·입력 내용은 남기지 않는다 */
 async function audit(req: Request, taskId: string, action: AuditAction, details: Record<string, unknown>): Promise<void> {
     try {
@@ -102,6 +108,7 @@ browserSessionRouter.get('/:taskId/browser-session', asyncHandler(async (req: Re
     // 넘겨받는 중이면 확인할 때마다 이어서 마치려 한다(아니면 지금 상태 그대로다)
     const outcome = await continueBrowserTakeover(target.taskId);
     if (outcome.kind === 'failed') logger.warn(`[${target.taskId}] 넘겨받기 진행 실패(다음 확인에서 다시): ${outcome.message}`);
+    if (outcome.kind === 'ok' && outcome.taken) void audit(req, target.taskId, TAKEOVER_COMPLETED, { epoch: outcome.view.epoch });
     res.json(success(statusOf(outcome.kind === 'ok' ? outcome.view : await getBrowserControl(target.taskId))));
 }));
 
@@ -126,6 +133,7 @@ browserSessionRouter.post('/:taskId/browser-session', browserSessionWriteLimiter
     if (body.force || view.epoch !== before.epoch) {
         void audit(req, taskId, body.force ? 'agent_task_browser_force_takeover' : 'agent_task_browser_takeover', { epoch: view.epoch });
     }
+    if (outcome.taken) void audit(req, taskId, TAKEOVER_COMPLETED, { epoch: view.epoch, ...(body.force ? { force: true } : {}) });
     res.status(view.control === 'user' ? 201 : 202).json(success(statusOf(view)));
 }));
 
