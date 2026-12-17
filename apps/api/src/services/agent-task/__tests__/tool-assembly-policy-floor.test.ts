@@ -123,6 +123,39 @@ describe('assembleAgentTools — 결과를 쓰려면 다른 도구가 필요한 
     });
 });
 
+describe('assembleAgentTools — 정책으로 외부 서버 도구를 숨겼는가(serverToolsHiddenByPolicy)', () => {
+    // 사용자에게 연결된 서버 도구가 없을 때의 카탈로그 — 범용 실행기와 그 조회 도구만 숨겨진다
+    const noServerTools = [tool('web_search'), tool('mcp_call'), tool('mcp_list_tools'), tool('ask_human')];
+    const assemble = (policy: TaskSandboxApprovalPolicy, mcpTools: ToolDefinition[], o: { runtime?: TaskRuntime | null; enabled?: boolean; internalOnly?: boolean } = {}) =>
+        assembleAgentTools({ mcpTools, taskRuntime: o.runtime === undefined ? runtime : o.runtime, sandboxCfg: cfg(policy, o), goal: 'g' });
+
+    it.each([
+        ['샌드박스 ON', {}],
+        ['샌드박스 degrade', { runtime: null }],
+        ['샌드박스 OFF(legacy)', { runtime: null, enabled: false }],
+    ] as const)('none + server::tool 을 숨김 → true (%s)', async (_label, o) => {
+        expect((await assemble('none', catalog, o)).serverToolsHiddenByPolicy).toBe(true);
+    });
+
+    it('none 이어도 숨긴 것이 범용 실행기·조회 도구뿐이면 false — 쓸 서버 도구가 없다', async () => {
+        const r = await assemble('none', noServerTools, { runtime: null, enabled: false });
+        expect(names(r)).not.toContain('mcp_call'); // 숨기기는 그대로 일어난다
+        expect(names(r)).not.toContain('mcp_list_tools');
+        expect(r.serverToolsHiddenByPolicy).toBe(false);
+    });
+
+    it.each(['high-risk', 'all'] as const)('%s 는 아무것도 숨기지 않으니 false', async (policy) => {
+        expect((await assemble(policy, catalog)).serverToolsHiddenByPolicy).toBe(false);
+        expect((await assemble(policy, catalog, { runtime: null, enabled: false })).serverToolsHiddenByPolicy).toBe(false);
+    });
+
+    it('내부 전용이 먼저 뺀 서버 도구는 정책 때문이 아니므로 false — 정책을 바꿔도 쓸 수 없다', async () => {
+        const r = await assemble('none', catalog, { internalOnly: true });
+        expect(r.removedForInternalOnly).toEqual(expect.arrayContaining(['srv::create_item']));
+        expect(r.serverToolsHiddenByPolicy).toBe(false);
+    });
+});
+
 describe('assembleAgentTools — APPROVAL_FLOOR 설정 존중', () => {
     it('third_party_tool 이 바닥에 없으면 none 에서도 외부 MCP 도구를 숨기지 않는다', async () => {
         const prev = process.env.AGENT_TASK_APPROVAL_FLOOR;
