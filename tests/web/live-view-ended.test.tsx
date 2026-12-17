@@ -17,9 +17,9 @@ import { lv, settle, setup, useFakeClock } from './browser-takeover-test-helpers
 const LIVE = '/api/agent-tasks/t1/live';
 
 /** 끝난(또는 진행 중인) 작업을 한 번 그려 화면 탭의 글을 돌려준다 */
-async function screenText(status: string, browserControl: string | undefined): Promise<string> {
+async function screenText(status: string, browserControl: string | undefined, browser: object | null = null): Promise<string> {
   const restore = useFakeClock();
-  const reply = { eligible: true, status, browser: null, terminal: null, ...(browserControl ? { browserControl } : {}) };
+  const reply = { eligible: true, status, browser, terminal: null, ...(browserControl ? { browserControl } : {}) };
   const env = setup((c) => (c.pathname === LIVE ? reply : {}), { visible: true });
   try {
     await env.render(<LiveView taskId="t1" status={status} />);
@@ -52,4 +52,11 @@ test('세 안내는 다섯 언어 모두 있고 서로 다르다', () => {
     assert.ok(texts.every(Boolean), `${locale}: 빈 문구`);
     assert.equal(new Set(texts).size, 3, `${locale}: 문구가 겹친다`);
   }
+});
+
+test('종료 직후 정리 전의 마지막 화면과 인계 상태가 종료 안내를 가리지 않는다', async () => {
+  const frame = { at: 123, image: 'YWJj', url: 'https://example.org', title: '마지막 화면' };
+  assert.equal(await screenText('completed', 'agent', frame), lv.browserClosed);
+  assert.equal(await screenText('cancelled', 'user'), lv.browserClosed);
+  assert.equal(await screenText('failed', 'handing_over'), lv.browserClosed);
 });

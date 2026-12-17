@@ -102,11 +102,13 @@ export function LiveView({ taskId, status, onEligibleChange }: {
         }
         decide(true);
         nextStatus = d.status;
-        const hidden = isLiveBrowserHandedOver(d.browserControl);
+        // 종료 응답이 데몬 정리보다 빠를 수 있다. 이 응답에서 폴링이 멈추므로 마지막 화면과 인계 상태도 지운다.
+        const key = liveNoFrameKey({ status: d.status, browserControl: d.browserControl });
+        const hidden = key === "noFrame" && isLiveBrowserHandedOver(d.browserControl);
         setHandedOver(hidden);
-        setNoFrameKey(liveNoFrameKey({ status: d.status, browserControl: d.browserControl }));
+        setNoFrameKey(key);
         // 넘겨받은 동안엔 남아 있던 화면도 치운다 — 돌려받은 뒤 첫 조회는 frameAt 없이 새 화면을 받는다
-        const b = hidden ? null : d.browser;
+        const b = hidden || key !== "noFrame" ? null : d.browser;
         // unchanged — 갖고 있던 이미지를 그대로 쓴다
         setBrowser((prev) => (b?.unchanged ? { ...b, image: prev?.image ?? null } : b));
         frameAt.current = b?.at ?? null;
