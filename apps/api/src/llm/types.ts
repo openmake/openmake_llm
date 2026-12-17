@@ -336,6 +336,8 @@ export interface ChatMessage {
  * @interface ChatRequest
  */
 export interface ChatRequest {
+    /** 에이전트 턴에서만 본문 전체가 Hermes JSON 호출이면 복구한다. 업스트림에 보내지 않는다. */
+    recoverAgentHermes?: boolean;
     /** API 전송 모델명에만 적용한다. 프로필·비용·이력에는 원래 모델명을 쓴다. */
     gatewayPrefix?: string;
     /** 사용할 모델 이름 */

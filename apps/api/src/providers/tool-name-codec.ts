@@ -62,14 +62,17 @@ export class ToolNameCodec {
         return this.toOriginal.get(sanitized) ?? sanitized;
     }
 
-    /**
-     * 보낸 도구 목록으로 코덱을 다시 세운다 — wire 밖에서 복구한 호출(본문에 글로 새어 나온 도구 호출)의 이름을 되돌리는 용도.
-     * 요청을 만들 때처럼 도구를 보낸 순서대로 먼저 등록하므로, 같은 목록이면 요청 때와 같은 이름이 된다.
-     */
-    static fromSent(names: readonly string[]): ToolNameCodec {
-        const codec = new ToolNameCodec();
-        for (const n of names) codec.register(n);
-        return codec;
+    // 외부 모델 재시도로 도구가 빠지거나 이력과 이름이 충돌할 수 있다. 본문 복구에도
+    // 응답을 만든 요청의 매핑만 쓰고, 대화 저장·직렬화에는 포함하지 않는다.
+    private static readonly responses = new WeakMap<object, ToolNameCodec>();
+
+    bindResponse<T extends object>(response: T): T {
+        ToolNameCodec.responses.set(response, this);
+        return response;
+    }
+
+    static restoreFor(response: object, name: string): string {
+        return ToolNameCodec.responses.get(response)?.restore(name) ?? name;
     }
 
     /** 정규화가 실제로 일어난 항목 (관측/로깅용) */

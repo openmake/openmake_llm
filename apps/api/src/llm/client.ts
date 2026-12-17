@@ -224,6 +224,7 @@ export class LLMClient {
         );
 
         const request: ChatRequest = {
+            ...(advancedOptions?.requestClass === 'agent_turn' && { recoverAgentHermes: true }),
             model: poolDecision.model,
             messages: effectiveMessages,
             ...(this.config.gateway && { gatewayPrefix: this.config.gateway.modelPrefix }),

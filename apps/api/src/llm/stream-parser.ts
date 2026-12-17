@@ -22,7 +22,7 @@ import type {
 import { parseReasoningTags } from './reasoning-tag-parser';
 import { ArtifactStreamParser, type ArtifactStreamCallbacks } from './artifact-parser';
 import { extractCoTFromContent } from './cot-extractor';
-import { PseudoToolCallGate, stripPseudoToolCalls } from './pseudo-tool-call-parser';
+import { PseudoToolCallGate, stripPseudoToolCalls, recoverAgentHermes } from './pseudo-tool-call-parser';
 import { parseToolCallArguments } from './tool-call-args';
 import { createLogger } from '../utils/logger';
 import { coerceChatCompletion } from './nonstream-body';
@@ -284,6 +284,7 @@ export async function streamChat(
     // (artifact flush 보다 먼저 — 잔여 텍스트가 아티팩트 파서를 거치도록)
     const pseudoFlush = pseudoGate.flush();
     pushVisible(pseudoFlush.emit);
+    recoverAgentHermes(pseudoFlush, content, request, codec);
     if (pseudoFlush.unparsedRaw) {
         log.warn('[PseudoToolCall] 텍스트 툴콜 블록 복구 실패 — 본문 노출 차단 후 폐기: '
             + `raw=${pseudoFlush.unparsedRaw.slice(0, 200)}`);
@@ -382,8 +383,8 @@ export async function streamChat(
         log.warn(`[ModelPool] response truncated at max_tokens — model=${request.model} completion_tokens=${completionTokens}`);
     }
 
-    return markAborted(aborted, {
-        role: 'assistant',
+    return codec.bindResponse(markAborted(aborted, {
+        role: 'assistant' as const,
         content: finalContent,
         ...(finalThinking && { thinking: finalThinking }),
         ...(toolCalls.length > 0 && { tool_calls: toolCalls }),
@@ -395,7 +396,7 @@ export async function streamChat(
             ...(costUsdMicros !== undefined && { cost_usd_micros: costUsdMicros }),
             ...(finishReason && { finish_reason: finishReason }),
         },
-    });
+    }));
 }
 
 export async function nonStreamChat(
@@ -443,6 +444,7 @@ export async function nonStreamChat(
     // 텍스트로 새어나온 툴콜 안전망 (non-stream 동일 원칙 — streamChat 의 게이트와 같은 계층).
     // CoT 판정 이전에 떼어낸다 — 툴콜 XML 이 평문 CoT 휴리스틱을 교란하지 않도록.
     const pseudoNS = stripPseudoToolCalls(reasoningSplit.content);
+    recoverAgentHermes(pseudoNS, pseudoNS.content, request, codec);
     if (pseudoNS.unparsedRaw) {
         log.warn('[PseudoToolCall] non-stream 텍스트 툴콜 복구 실패 — 본문 노출 차단 후 폐기: '
             + `raw=${pseudoNS.unparsedRaw.slice(0, 200)}`);
@@ -485,8 +487,8 @@ export async function nonStreamChat(
         log.warn(`[ModelPool] response truncated at max_tokens — model=${request.model} completion_tokens=${r.usage?.completion_tokens ?? '?'}`);
     }
 
-    return {
-        role: 'assistant',
+    return codec.bindResponse({
+        role: 'assistant' as const,
         content: finalContent,
         ...(finalThinking && { thinking: finalThinking }),
         ...(toolCalls.length > 0 && { tool_calls: toolCalls }),
@@ -498,5 +500,5 @@ export async function nonStreamChat(
             ...(costUsdMicros !== undefined && { cost_usd_micros: costUsdMicros }),
             ...(finishReason && { finish_reason: finishReason }),
         },
-    };
+    });
 }

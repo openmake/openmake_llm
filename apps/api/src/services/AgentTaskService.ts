@@ -403,9 +403,8 @@ export class AgentTaskService {
                 // 턴 사이 assertWithinLimits 까지 도달하지 못하므로 호출 자체를 끊는다.
                 // 승인 대기 누적(pausedMs)은 예산에서 제외(4-1 pause-aware).
                 // 시간 예산 바인딩·마무리 턴 최소 보장·부분 본문 보존 — agent-task/turn-call
-                const turnTools = withMemorySaveExposure(effectiveTools, conversation);
                 const { result, callSignal } = await callAgentTurnWithContext({
-                    roleState, conversation, tools: turnTools, signal,
+                    roleState, conversation, tools: withMemorySaveExposure(effectiveTools, conversation), signal,
                     taskId, userId: String(userId), turn, plan: taskRuntime?.getPlanSnapshot(), // 미완 단계 → 도구 필수(외부 하네스 P1)
                     totalTimeoutMs, elapsedActiveMs: Date.now() - startedAt - pausedMs,
                     finalTurn: !!finalTurnReason,
@@ -427,7 +426,7 @@ export class AgentTaskService {
                 }
 
                 // 도구 호출 정리(마무리 턴 차단·텍스트 도구 호출 승격·id 정리) — agent-task/turn-response.
-                const screened = await normalizeTurnToolCalls({ result, finalTurnReason, taskId, turn, conversation, stepNumber, emitStep, sharedBrowser: !!taskRuntime?.usesSharedBrowser, sentTools: turnTools });
+                const screened = await normalizeTurnToolCalls({ result, finalTurnReason, taskId, turn, conversation, stepNumber, emitStep, sharedBrowser: !!taskRuntime?.usesSharedBrowser });
                 stepNumber = screened.stepNumber;
                 if (screened.skip) continue;
 

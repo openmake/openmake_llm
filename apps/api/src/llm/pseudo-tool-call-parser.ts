@@ -27,6 +27,9 @@
  * @module llm/pseudo-tool-call-parser
  */
 
+import type { ChatRequest } from './types';
+import type { ToolNameCodec } from '../providers/tool-name-codec';
+
 /** 툴콜 블록 시작 태그 — Qwen/Hermes 계열 공통. */
 const OPEN_TAG = '<tool_call>';
 
@@ -173,4 +176,22 @@ function partialOpenTagLength(buf: string): number {
         if (buf.endsWith(OPEN_TAG.slice(0, k))) return k;
     }
     return 0;
+}
+
+/** 일반 대화의 예시, 잘린 JSON, 이력에만 있는 도구는 실행할 호출로 승격하지 않는다. */
+export function recoverAgentHermes(
+    capture: { unparsedRaw?: string; toolCalls: ParsedPseudoToolCall[] },
+    prefix: string, request: ChatRequest, codec: ToolNameCodec,
+): void {
+    if (!request.recoverAgentHermes || !capture.unparsedRaw || prefix.trim() || !request.tools?.length || request.tool_choice === 'none') return;
+    const block = /^<tool_call>([\s\S]*)<\/tool_call>\s*$/.exec(capture.unparsedRaw);
+    if (!block) return;
+    let call: { name?: unknown; arguments?: unknown };
+    try { call = JSON.parse(block[1]); } catch { return; }
+    if (!call || typeof call.name !== 'string' || !call.arguments || typeof call.arguments !== 'object' || Array.isArray(call.arguments)) return;
+    const original = codec.restore(call.name);
+    if (!request.tools.some(t => t.function.name === original) || codec.register(original) !== call.name) return;
+    if (typeof request.tool_choice === 'object' && request.tool_choice.function.name !== original) return;
+    capture.toolCalls.push({ id: 'pseudo_call_0', name: call.name, args: call.arguments as Record<string, unknown> });
+    delete capture.unparsedRaw;
 }
