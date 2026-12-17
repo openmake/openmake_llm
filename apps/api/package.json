@@ -1,6 +1,6 @@
 {
     "name": "openmake-api",
-    "version": "1.188.1",
+    "version": "1.188.2",
     "description": "OpenMake API Server",
     "main": "dist/server.js",
     "scripts": {
