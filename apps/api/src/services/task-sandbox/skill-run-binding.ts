@@ -46,10 +46,13 @@ export function buildSkillRunPreview(spec: ProcedureBody): string {
 export async function bindSkillRunApproval(
     args: Record<string, unknown>,
     load: (skillId: string) => Promise<ProcedureBody | null>,
+    /** 불러온 절차 — 런타임이 브라우저 절차인지 알아 실행 중 표식을 고른다 */
+    onLoaded?: (spec: ProcedureBody) => void,
 ): Promise<string | null> {
     delete args[SKILL_RUN_CHECKSUM_ARG];
     const spec = await load(String(args.skill_id ?? '').trim()).catch(() => null);
     if (!spec) return null;
+    onLoaded?.(spec);
     args[SKILL_RUN_CHECKSUM_ARG] = procedureChecksum(spec);
     return buildSkillRunPreview(spec);
 }

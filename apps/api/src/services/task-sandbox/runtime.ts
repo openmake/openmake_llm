@@ -73,8 +73,11 @@ interface ExecuteTaskToolOpts {
     onApprovalWaited?: (ms: number) => void;
     /** 승인 거절 시 사유 통지 — 호출부가 무응답('timeout') 연속 횟수를 세어 HITL 강등 판단. */
     onApprovalRejected?: (info: { toolName: string; reason: ApprovalRejectReason }) => void;
-    /** 승인을 통과해 핸들러를 부르기 직전 — 호출부가 실행 중 표식(172)을 남긴다. */
-    onBeforeExecute?: () => Promise<void>;
+    /**
+     * 승인을 통과해 핸들러를 부르기 직전 — 호출부가 실행 중 표식(172)을 남긴다. sharedBrowser 면 공유 브라우저 호출이라
+     * 호출 기록이 같은 일을 한다(표식·결과 불명 질문에서 뺀다).
+     */
+    onBeforeExecute?: (info: { sharedBrowser: boolean }) => Promise<void>;
 }
 
 export class TaskRuntime {
@@ -153,6 +156,11 @@ export class TaskRuntime {
 
     /** worktree 격리 상태(200) — 실행기 값을 그대로. 서버 샌드박스는 null. */
     get isolation(): AgentTaskIsolation | null { return this.executor.isolation ?? null; }
+
+    /** 공유 샌드박스 브라우저를 쓰는 작업인가 — 브라우저 호출 id·호출 기록·브라우저 인계 질문(handoff)의 기준 */
+    get usesSharedBrowser(): boolean {
+        return this.executor.isBrowserEnabled && !!this.executor.runBrowserActions && !this.executor.runBrowserSpec;
+    }
 
     /**
      * 상한을 넘는 도구 결과를 작업 공간 파일로 보관하고 미리보기 + 경로 안내를 돌려준다(tool-result-spill, 기본 꺼짐).
@@ -267,7 +275,7 @@ export class TaskRuntime {
         // 자체가 HITL 이므로 승인 레지스트리(pause + push + REST approve/reject/answer)를 응답 채널로 사용.
         if (name === 'ask_human') {
             // 질문 여러 개·선택지는 구조로 싣고, 구조를 모르는 클라이언트용으로 줄글 question 도 함께 싣는다(ask-human).
-            const asked = normalizeAskHuman(args);
+            const asked = normalizeAskHuman(args, undefined, this.usesSharedBrowser);
             const question = asked.question;
             const { decision, reason, text, waitedMs } = await getApprovalRegistry().request(
                 { taskId: this.taskId, userId: this.userId, toolName: name, args: asked },
@@ -298,7 +306,11 @@ export class TaskRuntime {
         args = pre.args;
 
         // skill_run — 승인 전에 절차를 불러 인자에 체크섬을 묶는다. 승인 카드에는 절차 본문을 싣고, 실행 단계가 같은 절차인지 확인한다.
-        const skillPreview = name === 'skill_run' && this.loadProcedure ? await bindSkillRunApproval(args, this.loadProcedure) : null;
+        let skillKind: string | undefined;
+        const skillPreview = name === 'skill_run' && this.loadProcedure
+            ? await bindSkillRunApproval(args, this.loadProcedure, (spec) => { skillKind = spec.kind; })
+            : null;
+        const sharedBrowser = this.usesSharedBrowser && (name === 'browser' || (name === 'skill_run' && skillKind === 'browser'));
         // 제어 흐름(if·repeat) 형태가 어긋나면 묻지 않고 거절한다 — 실행 위치가 실행하지 않고, 아래 검사는 펼친 액션을 훑는다.
         const flowError = name === 'browser' ? validateBrowserFlow(args.actions) : null;
         if (flowError) return `Error: ${flowError}`;
@@ -334,7 +346,7 @@ export class TaskRuntime {
         const onAbort = (): void => this.executor.abortRunning?.();
         opts.signal?.addEventListener('abort', onAbort, { once: true });
         try {
-            await opts.onBeforeExecute?.();
+            await opts.onBeforeExecute?.({ sharedBrowser });
             hookCtx.startedAt = Date.now(); // 승인 대기 시간을 빼고 실제 실행 시간만 post 훅이 보게
             const raw = await handler(args, { userId: this.userId, role: 'user' }, opts.signal ? { signal: opts.signal } : undefined);
             const r = await runPostHooks(raw as MCPToolResult, hookCtx);

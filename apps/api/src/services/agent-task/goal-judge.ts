@@ -11,6 +11,7 @@ import { createLogger } from '../../utils/logger';
 import { CONTEXT_HANDOFF, TOOL_DIGEST } from '../../config/agent-task-context';
 import { handoffToolCallLines } from './context-handoff';
 import { findToolCallArgs } from './tool-digest';
+import { isBrowserNotRunResult } from './browser-not-run';
 import type { ChatMessage } from '../../llm/types';
 
 const logger = createLogger('AgentTaskService');
@@ -31,6 +32,8 @@ export function buildJudgeToolEvidence(
             if (m.role !== 'tool' || typeof m.content !== 'string' || !m.content.trim()) return [];
             // terminate·plan 결과가 실제 파일 목록·검증 로그를 증거 창에서 밀어내지 않게 한다.
             if (JUDGE_EVIDENCE_EXCLUDED_TOOLS.has(m.tool_name ?? '') || m.content.startsWith('__TASK_TERMINATE__')) return [];
+            // 실행하지 않은 브라우저 호출은 수행 증거가 아니다
+            if (isBrowserNotRunResult(m.content)) return [];
             const args = TOOL_DIGEST.FILE_TOOLS.includes(m.tool_name ?? '') ? findToolCallArgs(conversation, index) : undefined;
             const operation = args ? `${String(args.command ?? args.op ?? '')} ${String(args.path ?? '')}`.trim() : '';
             const subject = operation ? ` [${operation}]` : '';

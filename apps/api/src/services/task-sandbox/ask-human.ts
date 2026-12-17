@@ -10,6 +10,7 @@
  */
 import { ASK_HUMAN } from '../../config/agent-task-tools';
 import { ASK_HUMAN_ARG_DESCRIPTIONS, formatAskHumanLine } from '../../prompts/agent-task-tools';
+import { ASK_HUMAN_HANDOFF_DESCRIPTION, BROWSER_HANDOFF_LINE } from '../../prompts/agent-task-browser-session';
 
 export interface AskHumanQuestion {
     question: string;
@@ -25,6 +26,14 @@ interface AskHumanArgs extends Record<string, unknown> {
     questions?: AskHumanQuestion[];
     /** 모델이 question 과 questions 를 함께 보냈을 때의 question — 질문들 앞의 설명. */
     intro?: string;
+}
+
+/** 브라우저 인계 요청 인자(선택) — 샌드박스 브라우저를 쓸 수 있는 작업의 두 스키마에만 더한다 */
+export const ASK_HUMAN_HANDOFF_PROPERTY = { type: 'string', enum: ['browser'], description: ASK_HUMAN_HANDOFF_DESCRIPTION } as const;
+
+/** 스키마에 handoff 를 더한 사본 — 원본 상수는 바꾸지 않는다 */
+export function withAskHumanHandoff<T extends { properties: Record<string, unknown> }>(schema: T): T {
+    return { ...schema, properties: { ...schema.properties, handoff: ASK_HUMAN_HANDOFF_PROPERTY } };
 }
 
 /** 도구 인자 스키마(구조화 질문). 끄면 tools.ts 의 종전 스키마(question 하나)를 쓴다. */
@@ -73,7 +82,19 @@ function parseQuestion(raw: unknown): AskHumanQuestion | null {
  * PURE: 모델이 보낸 인자 → 승인 항목에 실을 인자. 같은 입력이면 같은 결과다(재개 때 같은 호출로 다시 요청된다).
  * 구조로 쓸 것이 없으면(질문 하나에 선택지 없음 포함) 종전과 같은 `{ question }` 이다.
  */
-export function normalizeAskHuman(args: Record<string, unknown>, structured: boolean = ASK_HUMAN.STRUCTURED_ENABLED): AskHumanArgs {
+export function normalizeAskHuman(
+    args: Record<string, unknown>, structured: boolean = ASK_HUMAN.STRUCTURED_ENABLED, handoffAllowed = false,
+): AskHumanArgs {
+    // 브라우저 인계 요청 — 샌드박스 브라우저를 쓸 수 있는 작업의 'browser' 만 남기고 질문 끝에 안내 한 줄을 붙인다(같은 입력이면 같은 글)
+    const { handoff, ...plain } = args;
+    if (handoffAllowed && handoff === 'browser') {
+        const asked = normalizePlain(plain, structured);
+        return { ...asked, handoff, question: [asked.question.trim(), BROWSER_HANDOFF_LINE].filter((l) => l.length > 0).join('\n') };
+    }
+    return normalizePlain(plain, structured);
+}
+
+function normalizePlain(args: Record<string, unknown>, structured: boolean): AskHumanArgs {
     // 그 밖의 인자는 그대로 둔다 — 승인 항목은 인자 해시로 같은 호출을 알아본다(배포 전에 주차된 질문 포함).
     const { questions: rawQuestions, ...rest } = args;
     const intro = typeof args.question === 'string' ? args.question : '';
