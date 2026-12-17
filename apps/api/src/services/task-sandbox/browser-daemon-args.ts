@@ -90,7 +90,7 @@ export function buildBrowserDaemonRunArgs(
     const a: string[] = ['run', '-d', '--rm', '--init', '--name', browserDaemonContainerName(taskId)];
     for (const [key, value] of browserDaemonLabels(taskId, cfg)) a.push('--label', `${key}=${value}`);
     a.push('--network', browserNetworkOf(cfg, opts.proxyUrl));
-    a.push(...isolationFlags(cfg));
+    a.push(...isolationFlags(cfg, { memory: cfg.browserMemory }));
     a.push('-w', '/tmp');
     a.push('-e', `OMK_DAEMON_PORT=${BROWSER_DAEMON.PORT}`);
     a.push('-e', `OMK_DAEMON_IDLE_EXIT_MS=${BROWSER_DAEMON.IDLE_EXIT_MS}`);

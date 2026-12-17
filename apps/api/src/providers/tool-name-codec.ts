@@ -62,6 +62,19 @@ export class ToolNameCodec {
         return this.toOriginal.get(sanitized) ?? sanitized;
     }
 
+    // 외부 모델 재시도로 도구가 빠지거나 이력과 이름이 충돌할 수 있다. 본문 복구에도
+    // 응답을 만든 요청의 매핑만 쓰고, 대화 저장·직렬화에는 포함하지 않는다.
+    private static readonly responses = new WeakMap<object, ToolNameCodec>();
+
+    bindResponse<T extends object>(response: T): T {
+        ToolNameCodec.responses.set(response, this);
+        return response;
+    }
+
+    static restoreFor(response: object, name: string): string {
+        return ToolNameCodec.responses.get(response)?.restore(name) ?? name;
+    }
+
     /** 정규화가 실제로 일어난 항목 (관측/로깅용) */
     renamed(): Array<{ from: string; to: string }> {
         return [...this.toSanitized.entries()]

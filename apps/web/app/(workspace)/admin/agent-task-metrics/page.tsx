@@ -34,6 +34,7 @@ const ROWS: Array<{ key: keyof AgentTaskMetricsGroup; fmt: Fmt }> = [
   { key: "questions", fmt: "int" },
   { key: "deviceWaits", fmt: "int" },
   { key: "browserTakeovers", fmt: "int" },
+  { key: "sharedBrowserTakeovers", fmt: "int" },
   { key: "interventionsPerTask", fmt: "dec" },
 ];
 /** 행 키 → 문구 키(칼럼 이름과 다른 것만). */

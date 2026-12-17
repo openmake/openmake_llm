@@ -8,13 +8,14 @@
  * 일시 오류(5xx·네트워크)는 마지막 내용을 그대로 두고 다음 폴링에서 다시 읽는다)
  * 사용자가 브라우저를 넘겨받는 중·조작 중(`browserControl` handing_over·user)이면 서버가 화면을 주지 않는다 —
  * 남아 있던 화면을 치우고 "넘겨받은 동안 화면을 숨긴다"고 안내한다. 필드가 없으면(이전 서버) 예전 그대로.
+ * 끝난 작업에 화면이 없으면 브라우저를 썼는지(browserControl 이 none 이 아님)에 따라 "끝나 닫았다"·"쓰지 않았다"로 가른다.
  */
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import type { BrowserControl } from "@openmake/shared-types";
 import { ApiClient, ApiError } from "@/lib/api-client";
 import {
-  frameAgeSeconds, ineligibleRecheckDelay, isLiveBrowserHandedOver, isLiveViewHiddenError, nextLivePollDelay, shouldFollowTail,
+  frameAgeSeconds, ineligibleRecheckDelay, isLiveBrowserHandedOver, isLiveViewHiddenError, liveNoFrameKey, nextLivePollDelay, shouldFollowTail,
 } from "@/lib/live-view";
 import { cn } from "@/lib/utils";
 
@@ -49,6 +50,8 @@ export function LiveView({ taskId, status, onEligibleChange }: {
   const [terminal, setTerminal] = useState<LiveTerminal | null>(null);
   // 사용자가 브라우저를 넘겨받는 중·조작 중 — 화면 대신 안내를 보인다
   const [handedOver, setHandedOver] = useState(false);
+  // 화면이 없을 때의 안내 — 끝난 작업은 "브라우저를 닫았다"·"쓰지 않았다"를 가른다
+  const [noFrameKey, setNoFrameKey] = useState<ReturnType<typeof liveNoFrameKey>>("noFrame");
   // 프레임 경과 시간 계산 기준 — 렌더 중 Date.now() 를 부르지 않도록 받은 시각을 둔다
   const [receivedAt, setReceivedAt] = useState(0);
   const [pickedTab, setPickedTab] = useState<Tab | null>(null);
@@ -99,10 +102,13 @@ export function LiveView({ taskId, status, onEligibleChange }: {
         }
         decide(true);
         nextStatus = d.status;
-        const hidden = isLiveBrowserHandedOver(d.browserControl);
+        // 종료 응답이 데몬 정리보다 빠를 수 있다. 이 응답에서 폴링이 멈추므로 마지막 화면과 인계 상태도 지운다.
+        const key = liveNoFrameKey({ status: d.status, browserControl: d.browserControl });
+        const hidden = key === "noFrame" && isLiveBrowserHandedOver(d.browserControl);
         setHandedOver(hidden);
+        setNoFrameKey(key);
         // 넘겨받은 동안엔 남아 있던 화면도 치운다 — 돌려받은 뒤 첫 조회는 frameAt 없이 새 화면을 받는다
-        const b = hidden ? null : d.browser;
+        const b = hidden || key !== "noFrame" ? null : d.browser;
         // unchanged — 갖고 있던 이미지를 그대로 쓴다
         setBrowser((prev) => (b?.unchanged ? { ...b, image: prev?.image ?? null } : b));
         frameAt.current = b?.at ?? null;
@@ -181,7 +187,7 @@ export function LiveView({ taskId, status, onEligibleChange }: {
               className="w-full rounded border border-border bg-black/5"
             />
           ) : (
-            <p className="py-8 text-center text-xs text-muted">{t("noFrame")}</p>
+            <p className="py-8 text-center text-xs text-muted">{t(noFrameKey)}</p>
           )}
           {browser && (
             <div className="mt-2 space-y-0.5 text-[11px]">

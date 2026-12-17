@@ -134,6 +134,8 @@ const BASE_AUDIT_ACTION_SEVERITY = {
     'agent_task_local_create': null,
     'agent_task_browser_takeover': null,
     'agent_task_browser_force_takeover': null,
+    // 넘겨받기 완료(handing_over → user 전이를 일으킨 요청에서만, details.epoch) — 위 takeover 는 시작 시점이다. 관리자 지표가 센다.
+    'agent_task_browser_takeover_completed': null,
     'agent_task_browser_release': null,
     'agent_task_browser_handoff_answer': null,
     'agent_task.internal_only_enforced': null,
@@ -193,6 +195,9 @@ export interface AddonAuditActions {}
 
 /** 서버가 기록할 수 있는 감사 action — Base 등록분 + add-on 기여분. */
 export type AuditAction = keyof typeof BASE_AUDIT_ACTION_SEVERITY | keyof AddonAuditActions;
+
+/** 공유 브라우저 넘겨받기 완료 — 넘겨받기 라우트가 남기고 작업 지표(agent-task-outcome-metrics-repository)가 센다. */
+export const AGENT_TASK_BROWSER_TAKEOVER_COMPLETED_ACTION: AuditAction = 'agent_task_browser_takeover_completed';
 
 /** action → 알림 심각도. Base 등록분에 켜진 add-on 의 기여를 합친 것. */
 export const AUDIT_ACTION_SEVERITY: Readonly<Record<string, AuditSeverity | null>> = {

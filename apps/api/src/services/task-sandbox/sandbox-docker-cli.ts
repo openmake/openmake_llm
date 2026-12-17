@@ -22,11 +22,13 @@ export function sanitizeId(id: string): string {
 /**
  * PURE: 샌드박스 컨테이너 공통 격리 플래그 — 권한 제거·자원 상한·비-root·읽기 전용 루트(쓰기는 tmpfs 만).
  * 영속 샌드박스·브라우저(일회성 러너·공유 데몬) 모두 같은 값을 쓴다 — 브라우저라고 더 넓어지지 않는다.
+ * 메모리 상한만 공유 데몬이 따로 준다(memory — cfg.browserMemory). --memory-swap 은 같은 값이라 swap 을 쓰지 않는다.
  */
-export function isolationFlags(cfg: TaskSandboxConfig): string[] {
+export function isolationFlags(cfg: TaskSandboxConfig, opts: { memory?: string } = {}): string[] {
+    const memory = opts.memory ?? cfg.memory;
     return [
         '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
-        '--pids-limit', String(cfg.pidsLimit), '--memory', cfg.memory, '--memory-swap', cfg.memory, '--cpus', cfg.cpus,
+        '--pids-limit', String(cfg.pidsLimit), '--memory', memory, '--memory-swap', memory, '--cpus', cfg.cpus,
         '--user', cfg.user,
         '--read-only', '--tmpfs', '/tmp:rw,exec', '--tmpfs', '/run:rw',
     ];
