@@ -31,7 +31,8 @@ import { FALLBACK_REASONING_ONLY_NOTICE, shouldPromoteReasoningOnly } from './re
 import { readCachedPromptTokens } from './cached-prompt-tokens';
 import { readUsageCostMicros } from './usage-cost';
 import { isAbortedStream, markAborted } from './stream-abort';
-import { toResponseFormat, toOpenAIMessages, toOpenAITools, applyOptionsToRequest } from './openai-request';
+import { toResponseFormat, toOpenAIMessages, toOpenAITools, toWireToolFields, applyOptionsToRequest } from './openai-request';
+import { ToolNameCodec } from '../providers/tool-name-codec';
 
 // 요청 변환 헬퍼는 openai-request.ts 로 분리 — 기존 import 경로 호환을 위해 re-export.
 export { toResponseFormat, toOpenAIMessages, toOpenAITools, applyOptionsToRequest };
@@ -107,16 +108,18 @@ export async function streamChat(
     /** SSE 청크를 받을 때마다 호출 — 호출자의 무응답(청크 간격) 감시용. 본문 없이 도구 호출 인자만 오는 동안에도 발화한다. */
     onChunk?: () => void,
 ): Promise<ChatMessage & { metrics?: UsageMetrics; aborted?: true }> {
-    const tools = request.tools ? toOpenAITools(request.tools) : undefined;
+    // `server::tool` 은 OpenAI 함수 이름 규약 밖 — 이 요청의 wire 에서만 인코딩하고 받은 호출 이름은 되돌린다(로컬·게이트웨이·외부 직결 공통).
+    const codec = new ToolNameCodec();
+    const wireTools = toWireToolFields(request, codec);
     const responseFormat = toResponseFormat(request.format);
     const requestStartedAt = Date.now();
     const stream = await openai.chat.completions.create({
         model: request.gatewayPrefix ? `${request.gatewayPrefix}/${request.model}` : request.model,
-        messages: toOpenAIMessages(request.messages, request.model, { providerId: request.providerId }),
+        messages: toOpenAIMessages(request.messages, request.model, { providerId: request.providerId, codec }),
         stream: true,
         stream_options: { include_usage: true },
         ...applyOptionsToRequest(request.options),
-        ...(tools ? { tools, ...(request.tool_choice !== undefined && { tool_choice: request.tool_choice }) } : {}),
+        ...wireTools,
         ...(responseFormat && { response_format: responseFormat }),
         ...(extraBody ?? {}),
     } as never, signal ? { signal } : undefined);
@@ -296,7 +299,7 @@ export async function streamChat(
         const { args, invalid } = parseToolCallArguments(buf.jsonBuffer, buf.name);
         // vLLM 발급 id 보존 — agent-loop 다음 턴에서 tool 메시지 tool_call_id 와 일치 필요.
         // extra_content(Gemini 3 thought signature 등)는 다음 턴 재전송용으로 그대로 보존.
-        toolCalls.push({ type: 'function', id: buf.id, ...(invalid && { argumentsInvalid: true }), ...(buf.extra && { extra_content: buf.extra }), function: { name: buf.name, arguments: args } });
+        toolCalls.push({ type: 'function', id: buf.id, ...(invalid && { argumentsInvalid: true }), ...(buf.extra && { extra_content: buf.extra }), function: { name: codec.restore(buf.name), arguments: args } });
     }
 
     // 네이티브 tool_calls 가 하나도 없을 때만 텍스트 툴콜을 승격한다 — 정상 파싱된 호출과
@@ -305,7 +308,7 @@ export async function streamChat(
         log.warn(`[PseudoToolCall] 텍스트로 새어나온 툴콜 ${pseudoFlush.toolCalls.length}건 복구 — `
             + `tools=${pseudoFlush.toolCalls.map((c) => c.name).join(',')} (요청 tools=${request.tools?.length ?? 0}종)`);
         for (const c of pseudoFlush.toolCalls) {
-            toolCalls.push({ type: 'function', id: c.id, function: { name: c.name, arguments: c.args } });
+            toolCalls.push({ type: 'function', id: c.id, function: { name: codec.restore(c.name), arguments: c.args } });
         }
     }
 
@@ -401,14 +404,15 @@ export async function nonStreamChat(
     extraBody?: Record<string, unknown>,
     signal?: AbortSignal,
 ): Promise<ChatMessage & { metrics?: UsageMetrics }> {
-    const tools = request.tools ? toOpenAITools(request.tools) : undefined;
+    const codec = new ToolNameCodec(); // streamChat 과 같은 규칙 — wire 에서만 인코딩, 받은 이름은 되돌린다
+    const wireTools = toWireToolFields(request, codec);
     const responseFormat = toResponseFormat(request.format);
     const response = await openai.chat.completions.create({
         model: request.gatewayPrefix ? `${request.gatewayPrefix}/${request.model}` : request.model,
-        messages: toOpenAIMessages(request.messages, request.model, { providerId: request.providerId }),
+        messages: toOpenAIMessages(request.messages, request.model, { providerId: request.providerId, codec }),
         stream: false,
         ...applyOptionsToRequest(request.options),
-        ...(tools ? { tools, ...(request.tool_choice !== undefined && { tool_choice: request.tool_choice }) } : {}),
+        ...wireTools,
         ...(responseFormat && { response_format: responseFormat }),
         ...(extraBody ?? {}),
     } as never, signal ? { signal } : undefined);
@@ -424,7 +428,7 @@ export async function nonStreamChat(
         // 인자 JSON 불량 — {} 강등 + 관측 로그 + 표식 (스트리밍 경로와 동일 원칙)
         const { args, invalid } = parseToolCallArguments(tc.function.arguments, tc.function.name);
         // vLLM 발급 id 보존 — non-stream 응답에서도 동일 원칙.
-        return { type: 'function' as const, id: tc.id, ...(invalid && { argumentsInvalid: true as const }), ...(tc.extra_content && { extra_content: tc.extra_content }), function: { name: tc.function.name, arguments: args } };
+        return { type: 'function' as const, id: tc.id, ...(invalid && { argumentsInvalid: true as const }), ...(tc.extra_content && { extra_content: tc.extra_content }), function: { name: codec.restore(tc.function.name), arguments: args } };
     });
 
     // Defensive client-side reasoning-tag split (non-stream 동일 원칙):
@@ -448,7 +452,7 @@ export async function nonStreamChat(
         log.warn(`[PseudoToolCall] non-stream 텍스트 툴콜 ${pseudoNS.toolCalls.length}건 복구 — `
             + `tools=${pseudoNS.toolCalls.map((c) => c.name).join(',')} (요청 tools=${request.tools?.length ?? 0}종)`);
         for (const c of pseudoNS.toolCalls) {
-            toolCalls.push({ type: 'function', id: c.id, function: { name: c.name, arguments: c.args } });
+            toolCalls.push({ type: 'function', id: c.id, function: { name: codec.restore(c.name), arguments: c.args } });
         }
     }
 

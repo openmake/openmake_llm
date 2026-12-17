@@ -4,7 +4,8 @@
  *
  * @module services/agent-task/turn-response
  */
-import type { ChatMessage, ToolCall } from '../../llm/types';
+import type { ChatMessage, ToolCall, ToolDefinition } from '../../llm/types';
+import { ToolNameCodec } from '../../providers/tool-name-codec';
 import { getUnifiedDatabase } from '../../data/models/unified-database';
 import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
 import { getAgentTaskEmptyResponseNudge, AGENT_TASK_EMPTY_RESPONSE_PLACEHOLDER } from '../../prompts/agent-task-prompt';
@@ -34,6 +35,8 @@ export async function normalizeTurnToolCalls(p: {
     result: TurnResult; finalTurnReason: unknown; taskId: string; turn: number; conversation: ChatMessage[]; stepNumber: number; emitStep: EmitStep;
     /** 공유 샌드박스 브라우저를 쓰는 작업 — browser·skill_run 호출 id 를 새로 정하고 호출 기록을 남긴다 */
     sharedBrowser?: boolean;
+    /** 이 턴에 모델에 보낸 도구 — 글로 새어 나온 호출의 이름을 wire 이름(`a__b`)에서 원래 이름(`a::b`)으로 되돌린다 */
+    sentTools?: ToolDefinition[];
 }): Promise<{ skip: boolean; stepNumber: number }> {
     const { result, finalTurnReason, taskId, turn, conversation, emitStep } = p;
     let stepNumber = p.stepNumber;
@@ -80,6 +83,9 @@ export async function normalizeTurnToolCalls(p: {
     // 대화 기록 **전에** 승격해야 assistant.tool_calls 에 남아 tool 결과와 짝이 맞고 턴 중간 재개가 된다.
     if ((!result.tool_calls || result.tool_calls.length === 0) && result.content) {
         const recovered = recoverTextToolCalls(result.content);
+        // 모델은 wire 에서 본 이름(코덱으로 바꾼 `a__b`)을 글로 쓴다 — 구조화 호출은 LLMClient 경계가 되돌리지만 글은 여기서 되돌린다
+        const codec = ToolNameCodec.fromSent((p.sentTools ?? []).map((t) => t.function.name));
+        for (const c of recovered) c.function.name = codec.restore(c.function.name);
         if (recovered.length > 0) { result.tool_calls = recovered; result.content = ''; }
     }
     if (result.tool_calls?.length) result.tool_calls = ensureUniqueToolCallIds(result.tool_calls, conversation, turn);
