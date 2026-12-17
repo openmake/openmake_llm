@@ -55,6 +55,43 @@ test('press 오류는 unknown, fill·읽기·이동 오류는 failed', async () 
     assert.equal((await run({ type: 'nope' }, 4)).status, 'failed');
 });
 
+test('알 수 없는 키 이름은 누르기 전에 거절해 failed — 조합키의 뒤 토큰이 틀려도 앞 키를 누르지 않는다', async () => {
+    const pressed = [];
+    const page = fakePage({ keyboard: { press: async (k) => { pressed.push(k); } } });
+    const run = runner(page);
+    for (const key of ['Ctrl+a', 'Control+enterr', 'ㄱ', 'Return', '', 'Shift+tab']) {
+        const r = await run({ type: 'press', key }, 0);
+        assert.equal(r.status, 'failed', key);
+        assert.match(r.error, /알 수 없는 키 이름/);
+    }
+    assert.deepEqual(pressed, []);
+    for (const key of ['Enter', 'Tab', 'Control+a', 'Shift+Tab', 'ControlOrMeta+KeyC', 'Control++', 'a', ' ', 'F5', 'Numpad3', 'ArrowDown']) {
+        assert.equal((await run({ type: 'press', key }, 0)).status, 'done', key);
+    }
+    assert.equal(pressed.length, 11);
+});
+
+test('hangGuard: 상한 + 여유를 넘긴 액션은 끊고(쓰기는 unknown, 읽기는 failed) 그 탭을 버린다', { timeout: 5000 }, async () => {
+    const never = () => new Promise(() => {});
+    const page = fakePage({ evaluate: never, keyboard: { press: never }, locator: () => ({ first: () => ({ evaluate: never }) }) });
+    const hung = [];
+    const run = runner(page, { timeout: 100, hangGuard: { marginMs: 50, onHang: async (p) => { hung.push(p); } } });
+    const t0 = Date.now();
+    const read = await run({ type: 'extractText' }, 0);
+    assert.deepEqual([read.status, read.pageHung], ['failed', true]);
+    assert.ok(Date.now() - t0 < 1000);
+    const press = await run({ type: 'press', key: 'Enter' }, 1);
+    assert.deepEqual([press.status, press.pageHung], ['unknown', true]);
+    const fill = await run({ type: 'extractText', selector: '#a' }, 2);
+    assert.equal(fill.status, 'failed');
+    assert.deepEqual(hung, [page, page, page]);
+    // 상한 안에 끝나는 액션은 건드리지 않는다 — wait 는 기다리는 시간만큼 상한을 늘린다
+    const slow = fakePage({ waitForTimeout: (ms) => new Promise((r) => setTimeout(r, ms)) });
+    const ok = await runner(slow, { timeout: 100, hangGuard: { marginMs: 50, onHang: async () => { hung.push('x'); } } })({ type: 'wait', ms: 300 }, 0);
+    assert.equal(ok.status, 'done');
+    assert.equal(hung.length, 3);
+});
+
 // 끝나지 않는 액션을 기다리면 멈추지 말고 실패해야 한다
 test('진행 중에 탭이 죽으면 쓰기는 unknown, 읽기는 failed — 끝나지 않는 액션을 기다리지 않는다', { timeout: 5000 }, async () => {
     const never = () => new Promise(() => {});

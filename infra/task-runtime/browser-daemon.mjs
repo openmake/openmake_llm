@@ -15,7 +15,7 @@ import { createGuardProxy, parseAllowedHosts } from './guard-proxy.mjs';
 import { createDialogPolicy } from './dialog-policy.mjs';
 import { condExpression, validateBrowserFlow } from './browser-flow.mjs';
 import {
-    DEFAULT_ACTION_TIMEOUT_MS, MAX_ACTIONS, createActionRunner, hostAllowedBy, isNavigableUrl, readScreen, runActions,
+    DEFAULT_ACTION_TIMEOUT_MS, HANG_MARGIN_MS, MAX_ACTIONS, createActionRunner, hostAllowedBy, isKnownKey, isNavigableUrl, readScreen, runActions,
 } from './browser-actions.mjs';
 import { createDaemonCore } from './browser-daemon-core.mjs';
 
@@ -35,6 +35,17 @@ const BODY_MAX_BYTES = 8 * 1024 * 1024;
 const TEXT_MAX = 2000;
 const SCROLL_MAX = 5000;
 const KEY_PATTERN = /^[A-Za-z0-9]+(\+[A-Za-z0-9]+){0,3}$/;
+// 멈춘 페이지(while(true) 등)에서는 evaluate·키·마우스·storageState 가 끝나지 않는다(실측) — 명령마다 상한을 두고
+// 넘으면 그 명령만 실패로 답한다. 차례대로 처리하는 명령이 막혀 pause·resume·reset·close 가 밀리지 않게.
+/** 액션 상한 위에 더 기다리는 여유 — 넘기면 멈춘 페이지로 본다 */
+const HANG_MARGIN = num(env.OMK_HANG_MARGIN_MS, HANG_MARGIN_MS);
+/** 사용자 입력(클릭·키·스크롤) 하나의 상한. 글자 입력은 글자 수만큼 더 준다, 이동은 NAV_TIMEOUT_MS 를 따른다 */
+const INPUT_TIMEOUT_MS = num(env.OMK_INPUT_TIMEOUT_MS, 5000);
+const TYPE_PER_CHAR_MS = 10;
+/** 화면·로그인 상태 읽기(observe·state·shot)의 상한 */
+const READ_TIMEOUT_MS = num(env.OMK_READ_TIMEOUT_MS, 10000);
+/** 탭·context·브라우저 닫기의 상한 */
+const CLOSE_TIMEOUT_MS = 5000;
 const DENIED_MAX = 50;
 const DOWNLOADS_MAX = 20;
 const BLANK_PAGE_ERROR = '빈 페이지(about:blank)에서 실행됨 — 아직 연 페이지가 없습니다. 같은 actions 배열 앞에 goto 를 넣어 페이지를 여세요'
@@ -74,6 +85,44 @@ let callDialogs = null;
 let downloads = [];
 const crashes = new WeakMap();
 let held = { mouse: false, keys: [] };
+/** 멈춰서 버린 탭 — 닫기가 늦어도 다시 현재 탭으로 고르지 않는다 */
+const discarded = new WeakSet();
+
+class TimeLimitError extends Error {
+    constructor(what) {
+        super(`${what}: 페이지가 응답하지 않습니다(시간 상한 초과)`);
+        this.timedOut = true;
+    }
+}
+
+/** work 가 ms 안에 끝나지 않으면 TimeLimitError — work 자체는 멈추지 않으므로 늦은 결과는 버려진다 */
+async function withinLimit(work, ms, what) {
+    let timer = null;
+    const p = Promise.resolve().then(typeof work === 'function' ? work : () => work);
+    p.catch(() => {});
+    try {
+        return await Promise.race([p, new Promise((_, reject) => { timer = setTimeout(() => reject(new TimeLimitError(what)), ms); })]);
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+/**
+ * 멈춘 탭을 버린다 — 끝나지 않은 입력·조작이 나중에 그 탭에 닿지 않게 닫고, 새 빈 탭을 현재 탭으로 둔다
+ * (다른 탭으로 넘어가 엉뚱한 화면에 이어 쓰지 않게). 눌린 키 기록도 그 탭과 함께 버린다.
+ */
+async function discardPage(page) {
+    if (!page) return;
+    discarded.add(page);
+    held = { mouse: false, keys: [] };
+    if (current === page) current = null;
+    await withinLimit(() => page.close(), CLOSE_TIMEOUT_MS, '탭 닫기').catch(() => {});
+    if (context && !current) {
+        const ctx = context;
+        const fresh = await withinLimit(() => ctx.newPage(), CLOSE_TIMEOUT_MS, '새 탭').catch(() => null);
+        if (fresh) adoptPage(ctx, fresh);
+    }
+}
 
 function pageCrashState(page) {
     let s = crashes.get(page);
@@ -143,8 +192,9 @@ async function openContext(storageState) {
 /** 지금 탭 — 닫혔거나 죽었으면 남은 마지막 탭, 없으면 새 탭 */
 async function cur() {
     if (!context) throw new Error('브라우저가 열려 있지 않습니다');
-    if (current && !current.isClosed() && !pageCrashState(current).crashed) return current;
-    const rest = context.pages().filter((p) => !p.isClosed() && !pageCrashState(p).crashed);
+    const usable = (p) => !p.isClosed() && !pageCrashState(p).crashed && !discarded.has(p);
+    if (current && usable(current)) return current;
+    const rest = context.pages().filter(usable);
     if (rest.length) current = rest[rest.length - 1];
     else {
         const page = await context.newPage();
@@ -183,6 +233,7 @@ async function executeCall(call, { shouldStop }) {
         const runSimple = createActionRunner({
             page: cur, allowlist, timeout, dialogPolicy, denied, viaProxy: !!env.BROWSER_PROXY, blankPageError: BLANK_PAGE_ERROR,
             watchCrash,
+            hangGuard: { marginMs: HANG_MARGIN, onHang: discardPage },
             drainDownloads: () => { const out = downloads; downloads = []; return out; },
             saveScreenshot: async (page, name, fullPage) => {
                 const buf = await page.screenshot({ type: /\.jpe?g$/i.test(name) ? 'jpeg' : 'png', fullPage });
@@ -194,10 +245,17 @@ async function executeCall(call, { shouldStop }) {
                 return { path: name, image };
             },
         });
-        const run = await runActions(actions, {
-            runSimple, shouldStop, maxSimple: MAX_ACTIONS,
-            evalCond: async (c) => !!(await (await cur()).evaluate(condExpression(c))),
-        });
+        // 조건 평가도 페이지 안에서 돌아 멈춘 페이지에서는 끝나지 않는다 — 넘기면 그 탭을 버리고 조건 오류(failed)로 둔다
+        const evalCond = async (c) => {
+            const page = await cur();
+            try {
+                return !!(await withinLimit(() => page.evaluate(condExpression(c)), timeout + HANG_MARGIN, '조건 평가'));
+            } catch (e) {
+                if (e?.timedOut) await discardPage(page);
+                throw e;
+            }
+        };
+        const run = await runActions(actions, { runSimple, shouldStop, maxSimple: MAX_ACTIONS, evalCond });
         const finalUrl = current && !current.isClosed() ? current.url() : '';
         return {
             ok: !run.error && !run.interrupted && run.results.every((r) => r.ok),
@@ -214,8 +272,24 @@ async function executeCall(call, { shouldStop }) {
     }
 }
 
+/** 사용자 입력 하나의 상한(ms) */
+function inputLimitMs(op) {
+    if (op?.op === 'goto' || op?.op === 'back') return NAV_TIMEOUT_MS + HANG_MARGIN;
+    return INPUT_TIMEOUT_MS + (op?.op === 'type' ? String(op.text ?? '').length * TYPE_PER_CHAR_MS : 0);
+}
+
+/** 상한을 넘긴 입력은 그 탭을 버린 뒤에 실패로 답한다 — 남은 입력이 페이지에 닿은 채로 에이전트가 이어받지 않게 */
 async function input(op) {
     const page = await cur();
+    try {
+        return await withinLimit(() => applyInput(page, op), inputLimitMs(op), '입력');
+    } catch (e) {
+        if (e?.timedOut) await discardPage(page);
+        throw e;
+    }
+}
+
+async function applyInput(page, op) {
     switch (op?.op) {
         case 'click': {
             const x = Number(op.x);
@@ -236,7 +310,8 @@ async function input(op) {
         }
         case 'key': {
             const key = String(op.key ?? '');
-            if (!KEY_PATTERN.test(key)) throw new Error('키 이름이 올바르지 않습니다');
+            // 조합키의 뒤 토큰에서 거절되면 앞 키가 눌린 채 남는다 — 누르기 전에 모든 토큰을 본다
+            if (!KEY_PATTERN.test(key) || !isKnownKey(key)) throw new Error('키 이름이 올바르지 않습니다');
             held.keys = key.split('+');
             await page.keyboard.press(key);
             held.keys = [];
@@ -256,20 +331,29 @@ async function input(op) {
     }
 }
 
+/** 눌린 키·마우스를 놓는다. 멈춘 탭이라 놓지 못하면 그 탭을 버린다(돌려주기는 막지 않는다) */
 async function releaseHeld() {
     const pending = held;
     held = { mouse: false, keys: [] };
     const page = current;
-    if (!page || page.isClosed()) return;
-    if (pending.mouse) await page.mouse.up().catch(() => {});
-    for (const key of [...pending.keys].reverse()) await page.keyboard.up(key).catch(() => {});
+    if (!page || page.isClosed() || (!pending.mouse && pending.keys.length === 0)) return { released: true };
+    try {
+        await withinLimit(async () => {
+            if (pending.mouse) await page.mouse.up().catch(() => {});
+            for (const key of [...pending.keys].reverse()) await page.keyboard.up(key).catch(() => {});
+        }, INPUT_TIMEOUT_MS, '키 놓기');
+        return { released: true };
+    } catch {
+        await discardPage(page);
+        return { released: false };
+    }
 }
 
 let shuttingDown = false;
 async function shutdown(code = 0) {
     if (shuttingDown) return;
     shuttingDown = true;
-    await browser.close().catch(() => {});
+    await withinLimit(() => browser.close(), CLOSE_TIMEOUT_MS, '브라우저 닫기').catch(() => {});
     guard?.close();
     process.exit(code);
 }
@@ -297,7 +381,9 @@ const core = createDaemonCore({
             const old = context;
             context = null;
             current = null;
-            await old?.close().catch(() => {});
+            held = { mouse: false, keys: [] };
+            // 멈춘 탭이 있어도 닫기는 상한 안에서 끝난다(못 닫아도 새 context 로 연다)
+            if (old) await withinLimit(() => old.close(), CLOSE_TIMEOUT_MS, '이전 브라우저 닫기').catch(() => {});
             return openContext(storageState);
         },
         executeCall,
@@ -305,13 +391,20 @@ const core = createDaemonCore({
         releaseHeld,
         async shot() {
             const page = await cur();
-            const buf = await page.screenshot({ type: 'jpeg', quality: JPEG_QUALITY });
-            return { image: buf.toString('base64'), url: page.url(), title: await page.title().catch(() => '') };
+            return withinLimit(async () => {
+                const buf = await page.screenshot({ type: 'jpeg', quality: JPEG_QUALITY, timeout: READ_TIMEOUT_MS });
+                const title = await withinLimit(() => page.title(), CLOSE_TIMEOUT_MS, '제목').catch(() => '');
+                return { image: buf.toString('base64'), url: page.url(), title };
+            }, READ_TIMEOUT_MS + CLOSE_TIMEOUT_MS, '화면');
         },
-        async observe() { return readScreen(await cur()); },
+        async observe() {
+            const page = await cur();
+            return withinLimit(() => readScreen(page), READ_TIMEOUT_MS, '화면 읽기');
+        },
         async state() {
-            if (!context) throw new Error('브라우저가 열려 있지 않습니다');
-            return context.storageState();
+            const ctx = context;
+            if (!ctx) throw new Error('브라우저가 열려 있지 않습니다');
+            return withinLimit(() => ctx.storageState(), READ_TIMEOUT_MS, '로그인 상태');
         },
         async status() {
             return { browserAlive, tabs: context ? context.pages().filter((p) => !p.isClosed()).length : 0 };

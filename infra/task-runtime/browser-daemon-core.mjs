@@ -22,6 +22,8 @@ const ID_MAX = 200;
 
 const isId = (v) => typeof v === 'string' && v.length > 0 && v.length <= ID_MAX;
 const errorText = (e) => String((e && e.message) || e).slice(0, 500);
+/** adapter 가 시간 상한으로 끊은 오류는 <op>_timeout 으로 답한다(멈춘 페이지) */
+const failCode = (op, e) => (e && e.timedOut ? `${op}_timeout` : `${op}_failed`);
 
 function createSignal() {
     let waiters = [];
@@ -241,11 +243,11 @@ export function createDaemonCore({
         },
         async resume(cmd) {
             epoch = cmd.epoch;
-            // 눌린 키·마우스를 놓은 뒤에 에이전트로 돌린다
-            await adapter.releaseHeld().catch(() => {});
+            // 눌린 키·마우스를 놓은 뒤에 에이전트로 돌린다. 놓지 못해도(멈춘 탭은 adapter 가 버린다) 돌려주기는 막지 않는다
+            const out = await adapter.releaseHeld().catch(() => ({ released: false }));
             paused = false;
             signal.notify();
-            return { reply: ok({}) };
+            return { reply: ok({ released: out?.released !== false }) };
         },
         async reset(cmd) {
             if (closing) return { reply: fail('closing') };
@@ -272,20 +274,20 @@ export function createDaemonCore({
             try {
                 return { reply: ok((await adapter.input(cmd.input)) ?? {}) };
             } catch (e) {
-                return { reply: fail('input_failed', { message: errorText(e) }) };
+                return { reply: fail(failCode('input', e), { message: errorText(e) }) };
             }
         },
         async shot() {
             if (!initialized) return { reply: fail('not_initialized') };
-            try { return { reply: ok(await adapter.shot()) }; } catch (e) { return { reply: fail('shot_failed', { message: errorText(e) }) }; }
+            try { return { reply: ok(await adapter.shot()) }; } catch (e) { return { reply: fail(failCode('shot', e), { message: errorText(e) }) }; }
         },
         async observe() {
             if (!initialized) return { reply: fail('not_initialized') };
-            try { return { reply: ok({ screen: await adapter.observe() }) }; } catch (e) { return { reply: fail('observe_failed', { message: errorText(e) }) }; }
+            try { return { reply: ok({ screen: await adapter.observe() }) }; } catch (e) { return { reply: fail(failCode('observe', e), { message: errorText(e) }) }; }
         },
         async state() {
             if (!initialized) return { reply: fail('not_initialized') };
-            try { return { reply: ok({ storageState: await adapter.state() }) }; } catch (e) { return { reply: fail('state_failed', { message: errorText(e) }) }; }
+            try { return { reply: ok({ storageState: await adapter.state() }) }; } catch (e) { return { reply: fail(failCode('state', e), { message: errorText(e) }) }; }
         },
         async close() {
             closing = true;

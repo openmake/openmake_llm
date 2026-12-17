@@ -32,6 +32,8 @@ describe('공유 브라우저 데몬 시작 인자', () => {
         expect(args.slice(0, 6)).toEqual(['run', '-d', '--rm', '--init', '--name', 'omk-browser-task-1']);
         expect(args.slice(-3)).toEqual([cfg.image, 'node', BROWSER_DAEMON.SCRIPT_PATH]);
         expect(args).toEqual(expect.arrayContaining(['--network', 'bridge', '--read-only', '--user', cfg.user]));
+        // 멈춘 페이지에서도 넘겨받기 입력이 정해진 시간 안에 답하도록 상한을 넘긴다
+        expect(args).toEqual(expect.arrayContaining(['-e', `OMK_INPUT_TIMEOUT_MS=${BROWSER_DAEMON.INPUT_TIMEOUT_MS}`]));
     });
 
     it('설치 환경·작업·규약 버전 라벨을 단다', () => {

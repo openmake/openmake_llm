@@ -81,6 +81,7 @@ export function buildBrowserDaemonRunArgs(
     a.push('-w', '/tmp');
     a.push('-e', `OMK_DAEMON_PORT=${BROWSER_DAEMON.PORT}`);
     a.push('-e', `OMK_DAEMON_IDLE_EXIT_MS=${BROWSER_DAEMON.IDLE_EXIT_MS}`);
+    a.push('-e', `OMK_INPUT_TIMEOUT_MS=${BROWSER_DAEMON.INPUT_TIMEOUT_MS}`);
     a.push('-e', `OMK_VIEW_W=${BROWSER_SESSION.VIEWPORT.width}`, '-e', `OMK_VIEW_H=${BROWSER_SESSION.VIEWPORT.height}`);
     a.push('-e', `OMK_JPEG_QUALITY=${BROWSER_SESSION.JPEG_QUALITY}`);
     a.push('-e', `OMK_SCREENSHOT_BUDGET_CHARS=${BROWSER_DAEMON.SCREENSHOT_BUDGET_CHARS}`);

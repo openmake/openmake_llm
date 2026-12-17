@@ -25,6 +25,9 @@ const pages = {
         + '</script><p id="loaded">loaded</p>'),
     '/popup': () => doc('창', '<a id="pop" href="/form?popup=1" target="_blank">새 창</a><a id="dl" href="/file.bin" download>받기</a>'
         + '<button id="many" onclick="for(let i=0;i<7;i++)window.open(\'/form?n=\'+i)">여러 창</button>'),
+    // 불러온 뒤 ms 가 지나면 페이지 스크립트가 멈춘다(끝나지 않는 루프) — evaluate·키·마우스가 끝나지 않는다
+    '/hang': (q) => doc('멈춤', '<input id="q"><button id="b">b</button><p id="t">hang</p>'
+        + `<script>setTimeout(()=>{while(true){}},${Number(q.get('ms')) || 300})</script>`),
     '/set-state': () => doc('상태', "<script>document.cookie='sid=abc123; path=/';localStorage.setItem('k','v-한글')</script><p id=\"set\">set</p>"),
     '/echo-state': () => doc('상태 확인', '<p id="cookie"></p><p id="ls"></p><script>'
         + "document.getElementById('cookie').textContent=document.cookie;document.getElementById('ls').textContent=localStorage.getItem('k')||''"

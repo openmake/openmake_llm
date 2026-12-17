@@ -178,3 +178,26 @@ test('초기화 전 run·입력과 알 수 없는 명령은 거절한다', async
     assert.equal((await send('run', { callId: '', specHash: 'h', actions: [] })).error, 'bad_request');
     assert.equal((await send('init')).already, true);
 });
+
+test('멈춘 페이지: 시간 상한으로 끊긴 명령은 <op>_timeout, 키를 놓지 못해도 resume 은 돌려준다', async () => {
+    const timedOut = () => Promise.reject(Object.assign(new Error('멈춤'), { timedOut: true }));
+    const adapter = {
+        init: async () => ({}), reset: async () => ({}), status: async () => ({ browserAlive: true, tabs: 1 }),
+        executeCall: async () => ({ ok: true, finalUrl: '', results: [] }),
+        input: timedOut, observe: timedOut, state: timedOut, shot: timedOut,
+        releaseHeld: async () => ({ released: false }),
+    };
+    const core = createDaemonCore({ adapter, instanceId: 'i0' });
+    const send = (op, body = {}) => core.handle({ protocol: BROWSER_DAEMON_PROTOCOL, ownerGeneration: '1', epoch: 1, op, ...body });
+    await send('init');
+    await send('pause');
+    assert.equal((await send('input', { input: { op: 'type', text: 'a' } })).error, 'input_timeout');
+    for (const op of ['observe', 'state', 'shot']) assert.equal((await send(op)).error, `${op}_timeout`, op);
+    const resumed = await send('resume');
+    assert.deepEqual([resumed.ok, resumed.released], [true, false]);
+    assert.equal(core.snapshot().paused, false);
+    // 그 밖의 오류는 종전대로 <op>_failed
+    adapter.input = async () => { throw new Error('화면 밖 좌표'); };
+    await send('pause');
+    assert.equal((await send('input', { input: { op: 'click', x: -1, y: 0 } })).error, 'input_failed');
+});

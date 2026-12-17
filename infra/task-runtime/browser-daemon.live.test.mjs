@@ -24,6 +24,9 @@ const MODULES = ['browser-daemon.mjs', 'browser-daemon-core.mjs', 'browser-actio
 const SITE = 'http://127.0.0.1:8090';
 const PORT = 9334;
 const ACTION_TIMEOUT_MS = 4000;
+const HANG_MARGIN_MS = 1500;
+const INPUT_TIMEOUT_MS = 2000;
+const READ_TIMEOUT_MS = 3000;
 
 function docker(args, input) {
     return new Promise((resolve) => {
@@ -103,6 +106,7 @@ describe('공유 브라우저 데몬 실증(chromium)', { skip: !ENABLED && 'OMK
             '--read-only', '--tmpfs', '/tmp:rw,exec', '--tmpfs', '/run:rw', '-w', '/tmp',
             ...mounts, '-v', `${join(DIR, '__fixtures__/browser-daemon-site.mjs')}:/opt/omk-test/site.mjs:ro`,
             '-e', `OMK_DAEMON_PORT=${PORT}`, '-e', `OMK_ACTION_TIMEOUT_MS=${ACTION_TIMEOUT_MS}`,
+            '-e', `OMK_HANG_MARGIN_MS=${HANG_MARGIN_MS}`, '-e', `OMK_INPUT_TIMEOUT_MS=${INPUT_TIMEOUT_MS}`, '-e', `OMK_READ_TIMEOUT_MS=${READ_TIMEOUT_MS}`,
             // 시험 사이트만 검사 프록시의 예외 — 8091(사설 주소 역할)과 데몬 포트는 막혀야 한다
             '-e', 'BROWSER_GUARD_ALLOWED_HOSTS=127.0.0.1:8090',
             IMAGE, 'node', '/opt/browser/browser-daemon.mjs',
@@ -291,5 +295,84 @@ describe('공유 브라우저 데몬 실증(chromium)', { skip: !ENABLED && 'OMK
         const echoed = await call([{ type: 'goto', url: `${SITE}/echo-state` }, { type: 'extractText', selector: '#cookie' }, { type: 'extractText', selector: '#ls' }]);
         assert.match(echoed.results[1].text, /sid=abc123/);
         assert.equal(echoed.results[2].text, 'v-한글');
+    });
+
+    it('⑪ 멈춘 페이지에서 사용자 입력은 정해진 시간 안에 실패로 답하고, resume·reset 이 듣고 새 페이지에서 이어진다', async () => {
+        assert.deepEqual(statuses(await call([{ type: 'goto', url: `${SITE}/hang?ms=200` }])), ['done']);
+        await sleep(500);
+        await takeover();
+        const t0 = Date.now();
+        // 입력이 막혀 있는 동안 보낸 resume 은 입력의 상한 뒤에 처리된다(무한히 밀리지 않는다)
+        const typing = send('input', { input: { op: 'type', text: 'abc' } });
+        await sleep(200);
+        const resumed = send('resume');
+        const typed = await typing;
+        assert.deepEqual([typed.ok, typed.error], [false, 'input_timeout']);
+        assert.ok(Date.now() - t0 < INPUT_TIMEOUT_MS + 4000, `입력 응답 ${Date.now() - t0}ms`);
+        assert.equal((await resumed).ok, true);
+        assert.ok(Date.now() - t0 < INPUT_TIMEOUT_MS + 6000, `resume 응답 ${Date.now() - t0}ms`);
+        // 멈춘 탭은 버려지고 새 빈 탭이 현재 탭이다 — 에이전트 호출이 이어진다
+        const after = await call([{ type: 'goto', url: `${SITE}/form` }, { type: 'fill', selector: '#name', text: '이어짐' }]);
+        assert.deepEqual(statuses(after), ['done', 'done']);
+        // 다시 멈춘 페이지에서: 화면·상태 읽기는 상한 안에 실패로 답하고 reset 이 듣는다
+        await call([{ type: 'goto', url: `${SITE}/hang?ms=200` }]);
+        await sleep(500);
+        const t1 = Date.now();
+        const observed = await send('observe');
+        assert.deepEqual([observed.ok, observed.error], [false, 'observe_timeout']);
+        assert.equal((await send('state')).error, 'state_timeout');
+        assert.ok(Date.now() - t1 < 2 * READ_TIMEOUT_MS + 4000, `읽기 응답 ${Date.now() - t1}ms`);
+        const before = (await send('ping')).instanceId;
+        const reset = await send('reset', {});
+        assert.equal(reset.ok, true);
+        assert.notEqual(reset.instanceId, before);
+        const fresh = await call([{ type: 'goto', url: `${SITE}/form` }, { type: 'extractText', selector: '#name' }]);
+        assert.deepEqual(statuses(fresh), ['done', 'done']);
+    });
+
+    it('⑫ 에이전트 호출 도중 페이지가 멈추면 그 액션만 상한 뒤 끊기고(쓰기는 unknown) 인계·다음 호출이 막히지 않는다', async () => {
+        const limit = ACTION_TIMEOUT_MS + HANG_MARGIN_MS;
+        await call([{ type: 'goto', url: `${SITE}/hang?ms=200` }]);
+        await sleep(500);
+        const t0 = Date.now();
+        const id = await start([{ type: 'extractText' }, { type: 'extractText', selector: '#t' }]);
+        await sleep(300);
+        // 실행 중에도 ping·pause 는 바로 답하고, 진행 중 액션이 끊긴 뒤 인계가 된다
+        assert.equal((await send('ping')).busy, true);
+        epoch += 1;
+        assert.equal((await send('pause', { waitMs: 0 })).idle, false);
+        assert.equal((await send('pause', { waitMs: 15000 })).idle, true);
+        const read = await result(id);
+        await giveBack();
+        assert.ok(Date.now() - t0 < limit + 4000, `읽기 액션 ${Date.now() - t0}ms`);
+        // 실패한 액션에서 흐름이 멈춘다(종전과 같다) — 다른 탭으로 넘어가 이어 실행하지 않는다
+        assert.equal(read.results.length, 1);
+        assert.deepEqual([read.results[0].status, read.results[0].pageHung], ['failed', true]);
+        // 조건 평가가 멈추면 조건 오류(failed), 키 입력이 멈추면 unknown
+        await call([{ type: 'goto', url: `${SITE}/hang?ms=200` }]);
+        await sleep(500);
+        const cond = await call([{ type: 'if', cond: { exists: '#q' }, then: [{ type: 'extractText', selector: '#q' }] }]);
+        assert.equal(cond.results[0].status, 'failed');
+        await call([{ type: 'goto', url: `${SITE}/hang?ms=200` }]);
+        await sleep(500);
+        const press = await call([{ type: 'press', key: 'Enter' }]);
+        assert.deepEqual([press.results[0].status, press.results[0].pageHung], ['unknown', true]);
+        const html = await call([{ type: 'goto', url: `${SITE}/hang?ms=200` }, { type: 'wait', ms: 500 }, { type: 'extractHtml' }]);
+        assert.deepEqual(statuses(html), ['done', 'done', 'failed']);
+        // 그 뒤에도 같은 데몬에서 이어진다
+        assert.deepEqual(statuses(await call([{ type: 'goto', url: `${SITE}/form` }, { type: 'extractText', selector: '#name' }])), ['done', 'done']);
+    });
+
+    it('⑬ 없는 키 이름의 press 는 아무것도 보내지 않고 failed', async () => {
+        const first = await call([{ type: 'goto', url: `${SITE}/form` }, { type: 'press', key: 'Ctrl+a' }]);
+        assert.deepEqual(statuses(first), ['done', 'failed']);
+        assert.match(first.results[1].error, /알 수 없는 키 이름/);
+        // 조합키의 뒤 토큰이 틀려도 앞 키를 누르기 전에 거절한다
+        assert.deepEqual(statuses(await call([{ type: 'press', key: 'Control+enterr' }])), ['failed']);
+        assert.deepEqual(statuses(await call([{ type: 'press', key: 'ㄱ' }])), ['failed']);
+        // Control 이 눌린 채 남지 않았다 — 이어서 친 글자가 그대로 들어간다
+        assert.deepEqual(statuses(await call([{ type: 'fill', selector: '#name', text: '' }, { type: 'press', key: 'x' }])), ['done', 'done']);
+        assert.equal((await call([{ type: 'extractText', selector: '#name' }])).results[0].text, 'x');
+        assert.deepEqual(statuses(await call([{ type: 'press', key: 'Control+a' }])), ['done']);
     });
 });

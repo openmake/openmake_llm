@@ -6,8 +6,11 @@
  *
  * status 판정 — "외부에 쓰기가 나갔을 수 있는가":
  *   - 클릭류(click·smartClick)는 trial 로 요소를 먼저 확인한다. 여기서 실패하면 failed, 본 클릭의 오류는 unknown.
- *   - press 의 오류는 unknown. fill 류·읽기·이동의 오류는 failed.
+ *   - press 의 오류는 unknown. 단 알 수 없는 키 이름은 보내기 전에 거절하므로 failed. fill 류·읽기·이동의 오류는 failed.
  *   - 진행 중에 탭이 죽으면(crash) 쓰기 액션은 unknown — 죽은 탭의 액션은 상한까지 끝나지 않으므로(실측) crash 와 겨룬다.
+ *   - 페이지가 멈추면(while(true) 등) evaluate·키 입력은 Playwright 상한과 무관하게 끝나지 않는다(실측) — hangGuard 를 주면
+ *     액션 상한 + 여유를 넘긴 액션을 멈춘 것으로 보고 끊는다(쓰기 액션이면 unknown). 늦게 끝나도 결과를 바꾸지 않게
+ *     onHang 이 그 탭을 버린다.
  */
 import { filledValue, readTextOrValue } from './field-value.mjs';
 import { runBrowserFlow } from './browser-flow.mjs';
@@ -26,6 +29,56 @@ export const PAGE_ACTIONS = new Set([
 ]);
 /** 진행 중에 탭이 죽으면 결과 불명인 쓰기 액션(@openmake/config 의 classifyBrowserAction 의 write·click 과 같다, dialog 는 정책만 바꾼다). */
 export const WRITE_ACTIONS = new Set(['click', 'smartClick', 'fill', 'smartFill', 'press']);
+/** 멈춘 페이지로 보기 전에 액션 상한 위에 더 기다리는 시간(ms) */
+export const HANG_MARGIN_MS = 5000;
+
+/**
+ * Playwright 미국 배열의 키 이름 — 여기 없는 이름은 Playwright 가 'Unknown key' 로 거절한다. 조합키는 앞 토큰을 먼저 누른 뒤
+ * 뒤 토큰에서 거절되므로(앞 키는 이미 나갔다) 누르기 전에 모든 토큰을 본다. 인쇄 가능한 ASCII 한 글자도 받는다.
+ */
+const KEY_NAMES = new Set([
+    'Escape', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12',
+    'Backquote', 'Minus', 'Equal', 'Backslash', 'Backspace', 'Tab', 'BracketLeft', 'BracketRight', 'CapsLock',
+    'Semicolon', 'Quote', 'Enter', 'Comma', 'Period', 'Slash', 'Space', 'ContextMenu',
+    'Shift', 'ShiftLeft', 'ShiftRight', 'Control', 'ControlLeft', 'ControlRight', 'Alt', 'AltLeft', 'AltRight', 'AltGraph',
+    'Meta', 'MetaLeft', 'MetaRight', 'ControlOrMeta',
+    'PrintScreen', 'ScrollLock', 'Pause', 'PageUp', 'PageDown', 'Insert', 'Delete', 'Home', 'End', 'Clear',
+    'ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown',
+    'NumLock', 'NumpadDivide', 'NumpadMultiply', 'NumpadSubtract', 'NumpadAdd', 'NumpadDecimal', 'NumpadEnter',
+    ...Array.from({ length: 10 }, (_, d) => [`Digit${d}`, `Numpad${d}`]).flat(),
+    ...Array.from({ length: 26 }, (_, k) => `Key${String.fromCharCode(65 + k)}`),
+    '\n', '\r',
+]);
+
+/** Playwright 와 같은 조합키 나누기 — 'Control++' 는 ['Control', '+'] */
+export function splitKeyCombo(key) {
+    const tokens = [];
+    let building = '';
+    for (const ch of String(key)) {
+        if (ch === '+' && building) { tokens.push(building); building = ''; } else building += ch;
+    }
+    tokens.push(building);
+    return tokens;
+}
+
+/** Playwright 가 받는 키 이름인가 — 조합키는 모든 토큰이 알려진 이름이어야 한다 */
+export function isKnownKey(key) {
+    if (typeof key !== 'string' || !key) return false;
+    return splitKeyCombo(key).every((t) => KEY_NAMES.has(t) || (t.length === 1 && t >= ' ' && t <= '~'));
+}
+
+/** 액션 하나가 정상이면 끝나야 하는 시간(ms) — 클릭은 trial 과 본 클릭이 각각 상한을 쓴다 */
+function actionLimitMs(a, timeout) {
+    const base = a?.type === 'wait' ? Math.max(timeout, Math.min(Number(a.ms) || 0, 10000)) : timeout;
+    return a?.type === 'click' || a?.type === 'smartClick' ? base * 2 : base;
+}
+
+class PageHangError extends Error {
+    constructor(ms) {
+        super(`페이지가 ${Math.round(ms / 1000)}초 동안 응답하지 않아 중단했습니다(페이지의 스크립트가 멈췄을 수 있습니다) — 그 탭은 닫았습니다`);
+        this.name = 'PageHangError';
+    }
+}
 
 // a11y 폴백 — CSS 셀렉터가 실패하는 페이지에서 상호작용 요소를 {role,name} 으로 재해석한다.
 const INTERACTIVE_ROLES = new Set([
@@ -99,6 +152,7 @@ const errorText = (e) => String((e && e.message) || e);
  *   saveScreenshot(page, name, fullPage) — 결과에 덧붙일 필드({path} 또는 {path,image})
  *   watchCrash(page)  — 선택. { crashed: Promise(거절), isCrashed(), dispose() }
  *   drainDownloads()  — 선택. 이 액션 동안 막힌 다운로드 목록
+ *   hangGuard         — 선택. { marginMs, onHang(page) } — 액션 상한 + marginMs 를 넘기면 끊고 onHang 으로 그 탭을 버린다
  */
 export function createActionRunner(opts) {
     const { allowlist, timeout, dialogPolicy, denied, viaProxy, blankPageError, saveScreenshot } = opts;
@@ -141,6 +195,10 @@ export function createActionRunner(opts) {
                 dialogPolicy.set(a);
                 return { i, type: a.type, ok: true };
             case 'press':
+                // 모르는 키 이름은 아무것도 보내기 전에 거절한다 — 키 이름을 틀릴 때마다 결과 불명이 되지 않게
+                if (!isKnownKey(a.key)) {
+                    throw new Error(`알 수 없는 키 이름입니다: ${String(a.key).slice(0, 40)} — 예: Enter, Tab, Escape, ArrowDown, Control+a`);
+                }
                 progress.committed = true;
                 await page.keyboard.press(a.key);
                 return { i, type: a.type, ok: true };
@@ -173,20 +231,35 @@ export function createActionRunner(opts) {
         denied.length = 0;
         const progress = { committed: false };
         let watch = null;
+        let page = null;
+        let hangTimer = null;
         let r;
         try {
-            const page = await opts.page();
+            page = await opts.page();
             watch = opts.watchCrash ? opts.watchCrash(page) : null;
             const work = runAction(page, a, i, step ?? i, progress);
-            work.catch(() => { /* crash 와 겨뤄 진 쪽 — 결과는 아래에서 정한다 */ });
-            r = await (watch ? Promise.race([work, watch.crashed]) : work);
+            work.catch(() => { /* crash·멈춤과 겨뤄 진 쪽 — 결과는 아래에서 정한다 */ });
+            const racers = [work];
+            if (watch) racers.push(watch.crashed);
+            if (opts.hangGuard) {
+                const ms = actionLimitMs(a, timeout) + opts.hangGuard.marginMs;
+                racers.push(new Promise((_, reject) => { hangTimer = setTimeout(() => reject(new PageHangError(ms)), ms); }));
+            }
+            r = await (racers.length > 1 ? Promise.race(racers) : work);
             r.status = r.ok ? 'done' : 'failed';
         } catch (e) {
             const crashed = !!watch?.isCrashed();
-            const unknown = progress.committed || (crashed && WRITE_ACTIONS.has(a?.type));
+            const hung = e instanceof PageHangError;
+            const unknown = progress.committed || ((crashed || hung) && WRITE_ACTIONS.has(a?.type));
             r = { i, type: a?.type, ok: false, status: unknown ? 'unknown' : 'failed', error: withDenied(errorText(e), denied, viaProxy) };
             if (crashed) r.pageCrashed = true;
+            if (hung) {
+                r.pageHung = true;
+                // 끝나지 않은 조작이 나중에 그 탭에 닿지 않게 버린다
+                await Promise.resolve(opts.hangGuard.onHang(page)).catch(() => {});
+            }
         } finally {
+            clearTimeout(hangTimer);
             watch?.dispose();
         }
         const dialogs = dialogPolicy.drain();
