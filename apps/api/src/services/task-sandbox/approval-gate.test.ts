@@ -2,6 +2,11 @@ jest.mock('../../security/security-audit', () => ({
     ...jest.requireActual('../../security/security-audit'),
     auditSecurityEvent: jest.fn().mockResolvedValue(undefined),
 }));
+// add-on 기여 대역 — 실제 mcp-runtime 선언(목록 조회 → 실행기)과 같은 모양에 일반 규칙을 보는 이름을 더했다.
+jest.mock('../../addon-host/contributions', () => ({
+    ...jest.requireActual('../../addon-host/contributions'),
+    contributedToolRequires: () => ({ mcp_list_tools: ['mcp_call'], mixed_lister: ['mcp_call', 'web_search'], asking_lister: ['ask_human'] }),
+}));
 import { requiresApproval, stripApprovalGatedTools, ApprovalRegistry } from './approval-gate';
 import { auditSecurityEvent } from '../../security/security-audit';
 
@@ -79,9 +84,22 @@ describe('stripApprovalGatedTools (HITL 무응답 강등)', () => {
         expect(names(stripApprovalGatedTools(tools, 'high-risk'))).toEqual(['file_ops', 'str_replace_editor']);
     });
 
-    it('정책 high-risk — mcp_call 은 인자 없이도 제거, mcp_list_tools 는 유지', () => {
+    it('정책 high-risk — mcp_call 은 인자 없이도 제거, 그 결과로만 쓰는 mcp_list_tools 도 함께 제거', () => {
+        // mcp_list_tools 자체는 승인 대상이 아니지만(위 requiresApproval) 결과를 쓸 mcp_call 이 빠지면 막다른 길이다
         const tools = ['mcp_list_tools', 'mcp_call', 'web_search'].map(tool);
-        expect(names(stripApprovalGatedTools(tools, 'high-risk'))).toEqual(['mcp_list_tools', 'web_search']);
+        expect(names(stripApprovalGatedTools(tools, 'high-risk'))).toEqual(['web_search']);
+    });
+
+    it('정책 none — 바닥인 mcp_call 과 함께 mcp_list_tools 도 제거, resources·prompts 메타 도구는 유지', () => {
+        const tools = ['mcp_list_tools', 'mcp_call', 'mcp_list_resources', 'mcp_read_resource', 'mcp_get_prompt', 'web_search'].map(tool);
+        expect(names(stripApprovalGatedTools(tools, 'none'))).toEqual(['mcp_list_resources', 'mcp_read_resource', 'mcp_get_prompt', 'web_search']);
+    });
+
+    it('필요 도구 중 하나라도 남으면 유지 · 판정은 이름으로(세트에 없어도 빠지는 이름이면 제거) · 사람 대기 도구도 빠지는 쪽으로 센다', () => {
+        // mixed_lister: mcp_call 은 빠지지만 web_search 가 남는다 / mcp_list_tools: mcp_call 이 세트에 없어도 승인 대상 이름이다
+        // asking_lister: 필요 도구 ask_human 이 강등에서 늘 빠진다
+        const tools = ['mixed_lister', 'mcp_list_tools', 'asking_lister', 'web_search'].map(tool);
+        expect(names(stripApprovalGatedTools(tools, 'high-risk'))).toEqual(['mixed_lister', 'web_search']);
     });
 
     it('정책 none — ask_human 만 제거(항상 사람 대기라 부재 시 무의미)', async () => {

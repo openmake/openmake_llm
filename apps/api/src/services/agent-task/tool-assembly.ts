@@ -13,6 +13,7 @@ import type { TaskSandboxConfig } from '../../config/task-sandbox';
 import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
 import { splitInternalOnlyTools } from '../../config/internal-only-policy';
 import { floorDeniedUnderPolicy } from '../task-sandbox/approval-floor';
+import { requiredToolsAllBlocked } from '../../config/tool-policy';
 import { getSkillRuntime, LOAD_SKILL_TOOL_NAME } from '../../runtime-ports/skill-runtime';
 import { selectRelevantTools } from './tool-selector';
 import { selectRelevantToolsEmbedding } from './tool-selector-embedding';
@@ -65,15 +66,18 @@ export async function assembleAgentTools(params: {
     // 판정은 실행 게이트와 같은 floorDeniedUnderPolicy(인자 {}) — memory_save·사이트 쓰기처럼 묻는 바닥과 인자 의존 도구는 남는다.
     // 카탈로그 단계에서 좁혀 정적·동적·degrade·legacy 모두에 적용하고(동적 예산도 쓸 수 있는 도구에 쓴다), 조립 결과에도 한 번 더 건다.
     // 실행 시점 거절(ApprovalRegistry policy_floor)은 방어선으로 그대로 둔다.
+    // 결과를 쓰려면 다른 도구가 필요한 도구(add-on 선언 — 예: 목록 조회 → 실행기)는 그 도구가 모두 같은 판정으로 막히면 함께 뺀다
+    // — 목록만 받고 실행하지 못해 질문으로 멈추던 막다른 길. 숨긴 도구를 이름으로 불러도 실행은 종전대로다.
     const hiddenByFloor = new Set<string>();
+    const isFloorDenied = (name: string): boolean => floorDeniedUnderPolicy(sandboxCfg.approvalPolicy, name, {}) !== null;
     const hideFloorDenied = (tools: ToolDefinition[]): ToolDefinition[] => tools.filter((t) => {
-        if (floorDeniedUnderPolicy(sandboxCfg.approvalPolicy, t.function.name, {}) === null) return true;
+        if (!isFloorDenied(t.function.name) && !requiredToolsAllBlocked(t.function.name, isFloorDenied)) return true;
         hiddenByFloor.add(t.function.name);
         extraToolNames.delete(t.function.name);
         return false;
     });
     const mcpTools = hideFloorDenied(split.kept);
-    if (hiddenByFloor.size > 0) logger.info(`[AgentTask] 승인 정책 none — 늘 거절되는 바닥 도구 ${hiddenByFloor.size}개 제외`);
+    if (hiddenByFloor.size > 0) logger.info(`[AgentTask] 승인 정책 none — 늘 거절되는 바닥 도구(와 그것으로만 쓰는 도구) ${hiddenByFloor.size}개 제외`);
 
     /**
      * 조립된 도구 세트에 load_skill(스킬 카탈로그 포함)을 합류시킨다.
