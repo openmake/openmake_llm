@@ -1,0 +1,315 @@
+import { BaseRepository } from './base-repository';
+import { withTransaction, type TransactionClient } from '../retry-wrapper';
+import {
+    checkBrowserScreen, type BrowserCallState, type BrowserEpochReason, type BrowserNotRunReason,
+    type BrowserRunningOutcome, type BrowserSessionControl,
+} from '../../utils/browser-call-rules';
+
+export interface BrowserFence {
+    epoch: number;
+    owner_generation: string;
+}
+
+export interface BrowserSessionRow extends BrowserFence {
+    task_id: string;
+    control: BrowserSessionControl;
+    epoch_reason: BrowserEpochReason;
+    takeover_epoch: number;
+    observed_epoch: number;
+    released_epoch: number;
+    restored: boolean;
+    instance_id: string | null;
+    last_url: string | null;
+    last_agent_at: Date | null;
+    last_user_at: Date | null;
+    updated_at: Date;
+}
+
+export interface BrowserCallRow {
+    call_id: string;
+    task_id: string;
+    seen_epoch: number;
+    state: BrowserCallState;
+    reason: string | null;
+    spec_hash: string | null;
+    epoch: number | null;
+    instance_id: string | null;
+    unresolved: boolean;
+    created_at: Date;
+    updated_at: Date;
+}
+
+interface StartCallOptions extends BrowserFence {
+    taskId: string;
+    callId: string;
+    instanceId: string;
+    specHash: string;
+    firstAction: unknown;
+    hasWrite: boolean;
+    approval?: {
+        unresolvedIds: readonly string[];
+        // 승인 소비는 이 연결에서만 실행해야 호출 선점과 함께 확정된다.
+        consume: (client: TransactionClient) => Promise<boolean>;
+    };
+}
+
+export class AgentTaskBrowserRepository extends BaseRepository {
+    async getSession(taskId: string): Promise<BrowserSessionRow | undefined> {
+        const result = await this.query<BrowserSessionRow>(
+            'SELECT * FROM agent_task_browser_sessions WHERE task_id = $1', [taskId]);
+        return result.rows[0];
+    }
+
+    async getCall(taskId: string, callId: string): Promise<BrowserCallRow | undefined> {
+        const result = await this.query<BrowserCallRow>(
+            'SELECT * FROM agent_task_browser_calls WHERE task_id = $1 AND call_id = $2', [taskId, callId]);
+        return result.rows[0];
+    }
+
+    async planCalls(taskId: string, callIds: readonly string[]): Promise<BrowserCallRow[]> {
+        const result = await this.query<BrowserCallRow>(
+            `INSERT INTO agent_task_browser_calls (task_id, call_id, seen_epoch, state)
+             SELECT $1, ids.call_id, COALESCE(s.observed_epoch, 0), 'planned'
+             FROM unnest($2::text[]) AS ids(call_id)
+             LEFT JOIN agent_task_browser_sessions s ON s.task_id = $1
+             RETURNING *`, [taskId, [...callIds]]);
+        return result.rows;
+    }
+
+    async openSession(
+        taskId: string,
+        opening: { reason: 'start' | 'takeover' } | ({ reason: 'restart' } & BrowserFence),
+    ): Promise<BrowserSessionRow | undefined> {
+        if (opening.reason === 'restart') {
+            const result = await this.query<BrowserSessionRow>(
+                `WITH active_task AS (
+                    SELECT id FROM agent_tasks WHERE id = $1
+                    AND status NOT IN ('completed', 'failed', 'cancelled') FOR NO KEY UPDATE
+                 )
+                 UPDATE agent_task_browser_sessions s
+                 SET epoch = s.epoch + 1, epoch_reason = 'restart', restored = TRUE,
+                     instance_id = NULL, updated_at = NOW()
+                 FROM active_task
+                 WHERE s.task_id = active_task.id AND s.control = 'agent'
+                   AND s.epoch = $2 AND s.owner_generation = $3
+                 RETURNING s.*`, [taskId, opening.epoch, opening.owner_generation]);
+            return result.rows[0];
+        }
+        const result = await this.query<BrowserSessionRow>(
+            `INSERT INTO agent_task_browser_sessions (task_id, control, epoch_reason, takeover_epoch)
+             SELECT id, CASE WHEN $2::text = 'takeover' THEN 'handing_over' ELSE 'agent' END,
+                    $2, CASE WHEN $2 = 'takeover' THEN 1 ELSE 0 END
+             FROM agent_tasks WHERE id = $1 AND status NOT IN ('completed', 'failed', 'cancelled')
+             FOR NO KEY UPDATE
+             ON CONFLICT (task_id) DO NOTHING RETURNING *`, [taskId, opening.reason]);
+        return result.rows[0];
+    }
+
+    async claimOwner(taskId: string, expectedOwner: string): Promise<BrowserSessionRow | undefined> {
+        const result = await this.query<BrowserSessionRow>(
+            `UPDATE agent_task_browser_sessions
+             SET owner_generation = owner_generation + 1, updated_at = NOW()
+             WHERE task_id = $1 AND owner_generation = $2 RETURNING *`, [taskId, expectedOwner]);
+        return result.rows[0];
+    }
+
+    async recordInstance(
+        taskId: string, fence: BrowserFence, instanceId: string,
+    ): Promise<BrowserSessionRow | undefined> {
+        const result = await this.query<BrowserSessionRow>(
+            `UPDATE agent_task_browser_sessions
+             SET instance_id = $4, updated_at = NOW()
+             WHERE task_id = $1 AND epoch = $2 AND owner_generation = $3
+               AND (instance_id IS NULL OR instance_id = $4)
+             RETURNING *`, [taskId, fence.epoch, fence.owner_generation, instanceId]);
+        return result.rows[0];
+    }
+
+    async beginTakeover(taskId: string, fence: BrowserFence): Promise<BrowserSessionRow | undefined> {
+        const result = await this.query<BrowserSessionRow>(
+            `UPDATE agent_task_browser_sessions
+             SET control = 'handing_over', epoch = epoch + 1, epoch_reason = 'takeover',
+                 takeover_epoch = epoch + 1, restored = FALSE, updated_at = NOW()
+             WHERE task_id = $1 AND epoch = $2 AND owner_generation = $3 AND control = 'agent'
+             RETURNING *`, [taskId, fence.epoch, fence.owner_generation]);
+        return result.rows[0];
+    }
+
+    async completeTakeover(taskId: string, fence: BrowserFence): Promise<BrowserSessionRow | undefined> {
+        const result = await this.query<BrowserSessionRow>(
+            `UPDATE agent_task_browser_sessions
+             SET control = 'user', last_user_at = NOW(), updated_at = NOW()
+             WHERE task_id = $1 AND epoch = $2 AND owner_generation = $3 AND control = 'handing_over'
+             RETURNING *`, [taskId, fence.epoch, fence.owner_generation]);
+        return result.rows[0];
+    }
+
+    async release(
+        taskId: string, fence: BrowserFence,
+    ): Promise<'released' | 'cancelled' | 'already_released' | 'conflict'> {
+        return withTransaction(this.pool, async (client) => {
+            const session = await this.lockSession(client, taskId);
+            if (!session || session.owner_generation !== fence.owner_generation) return 'conflict';
+            if (session.released_epoch > 0 && session.released_epoch === fence.epoch) return 'already_released';
+            if (session.epoch !== fence.epoch || session.control === 'agent') return 'conflict';
+            const result = await client.query(
+                `UPDATE agent_task_browser_sessions
+                 SET control = 'agent', updated_at = NOW(),
+                     released_epoch = CASE WHEN control = 'user' THEN epoch ELSE released_epoch END
+                 WHERE task_id = $1 AND epoch = $2 AND owner_generation = $3 AND control = $4`,
+                [taskId, fence.epoch, fence.owner_generation, session.control]);
+            if (!result.rowCount) return 'conflict';
+            return session.control === 'user' ? 'released' : 'cancelled';
+        });
+    }
+
+    async forceTakeover(
+        taskId: string, fence: BrowserFence, instanceId: string, readOnlyCallIds: readonly string[],
+    ): Promise<BrowserSessionRow | undefined> {
+        return withTransaction(this.pool, async (client) => {
+            const result = await client.query(
+                `UPDATE agent_task_browser_sessions
+                 SET control = 'user', restored = TRUE, instance_id = $4, last_url = NULL,
+                     last_user_at = NOW(), updated_at = NOW()
+                 WHERE task_id = $1 AND epoch = $2 AND owner_generation = $3 AND control = 'handing_over'
+                 RETURNING *`, [taskId, fence.epoch, fence.owner_generation, instanceId]);
+            const session = result.rows[0] as BrowserSessionRow | undefined;
+            if (!session) return undefined;
+            // 읽기 전용임을 확인한 호출만 결과 불명에서 제외한다.
+            await client.query(
+                `UPDATE agent_task_browser_calls
+                 SET state = CASE WHEN call_id = ANY($2::text[]) THEN 'failed' ELSE 'unknown' END,
+                     unresolved = NOT (call_id = ANY($2::text[])), updated_at = NOW()
+                 WHERE task_id = $1 AND state = 'running'`, [taskId, [...readOnlyCallIds]]);
+            return session;
+        });
+    }
+
+    async markNotRun(taskId: string, callId: string, reason: BrowserNotRunReason): Promise<boolean> {
+        const result = await this.query(
+            `UPDATE agent_task_browser_calls SET state = 'not_run', reason = $3, updated_at = NOW()
+             WHERE task_id = $1 AND call_id = $2 AND state = 'planned'`, [taskId, callId, reason]);
+        return !!result.rowCount;
+    }
+
+    async startCall(options: StartCallOptions): Promise<'started' | 'conflict' | 'approval_required'> {
+        return withTransaction(this.pool, async (client) => {
+            const { taskId, callId, epoch, owner_generation, instanceId, specHash, approval } = options;
+            // 인계와 결과 불명 종결도 이 행에서 직렬화한다.
+            const session = await this.lockSession(client, taskId);
+            if (!session || session.control !== 'agent' || session.epoch !== epoch
+                || session.owner_generation !== owner_generation || session.instance_id !== instanceId) {
+                return 'conflict';
+            }
+            const call = await client.query(
+                `SELECT seen_epoch FROM agent_task_browser_calls
+                 WHERE task_id = $1 AND call_id = $2 AND state = 'planned' FOR NO KEY UPDATE`, [taskId, callId]);
+            const planned = call.rows[0] as { seen_epoch: number } | undefined;
+            if (!planned || checkBrowserScreen(session, planned.seen_epoch, options.firstAction).kind === 'not_run') {
+                return 'conflict';
+            }
+            const unresolved = options.hasWrite ? await this.unresolvedIds(client, taskId) : [];
+            if (unresolved.length) {
+                const approvedIds = new Set(approval?.unresolvedIds);
+                if (!approval || approvedIds.size !== unresolved.length || !unresolved.every((id) => approvedIds.has(id))) {
+                    return 'approval_required';
+                }
+            }
+            if (unresolved.length) await client.query('SAVEPOINT browser_call_start');
+            const started = await client.query(
+                `UPDATE agent_task_browser_calls
+                 SET state = 'running', spec_hash = $3, epoch = $4, instance_id = $5, updated_at = NOW()
+                 WHERE task_id = $1 AND call_id = $2 AND state = 'planned'`,
+                [taskId, callId, specHash, epoch, instanceId]);
+            if (!started.rowCount) return 'conflict';
+            if (unresolved.length && approval) {
+                if (!await approval.consume(client)) {
+                    await client.query('ROLLBACK TO SAVEPOINT browser_call_start');
+                    return 'approval_required';
+                }
+                await client.query(
+                    `UPDATE agent_task_browser_calls SET unresolved = FALSE, updated_at = NOW()
+                     WHERE task_id = $1 AND call_id = ANY($2::text[]) AND unresolved`, [taskId, unresolved]);
+            }
+            await client.query(
+                'UPDATE agent_task_browser_sessions SET last_agent_at = NOW(), updated_at = NOW() WHERE task_id = $1',
+                [taskId]);
+            return 'started';
+        });
+    }
+
+    async finishCall(
+        taskId: string, callId: string, ownerGeneration: string,
+        execution: { epoch: number; instanceId: string; specHash: string }, outcome: BrowserRunningOutcome,
+    ): Promise<boolean> {
+        return withTransaction(this.pool, async (client) => {
+            const session = await this.lockSession(client, taskId);
+            if (!session || session.owner_generation !== ownerGeneration) return false;
+            // 정상 인계 이후에도 앞 세대의 결과는 종결할 수 있다.
+            const result = await client.query(
+                `UPDATE agent_task_browser_calls SET state = $6, unresolved = $7, reason = $8, updated_at = NOW()
+                 WHERE task_id = $1 AND call_id = $2 AND state = 'running'
+                   AND epoch = $3 AND instance_id = $4 AND spec_hash = $5`,
+                [taskId, callId, execution.epoch, execution.instanceId, execution.specHash,
+                    outcome.state, outcome.unresolved, 'reason' in outcome ? outcome.reason : null]);
+            return !!result.rowCount;
+        });
+    }
+
+    async recordObservation(taskId: string, fence: BrowserFence): Promise<boolean> {
+        const result = await this.query(
+            `UPDATE agent_task_browser_sessions SET observed_epoch = $2, updated_at = NOW()
+             WHERE task_id = $1 AND epoch >= $2 AND owner_generation = $3 AND observed_epoch < $2`, [taskId, fence.epoch, fence.owner_generation]);
+        return !!result.rowCount;
+    }
+
+    async listUnresolved(taskId: string): Promise<string[]> {
+        const result = await this.query<{ call_id: string }>(
+            `SELECT call_id FROM agent_task_browser_calls
+             WHERE task_id = $1 AND unresolved ORDER BY call_id`, [taskId]);
+        return result.rows.map((row) => row.call_id);
+    }
+
+    async inheritContinuation(parentId: string, childId: string): Promise<boolean> {
+        return withTransaction(this.pool, async (client) => {
+            // 첫 세션 생성과 순서를 맞추고 부모·자식은 항상 같은 순서로 잠근다.
+            const tasks = await client.query(
+                'SELECT id FROM agent_tasks WHERE id = ANY($1::text[]) ORDER BY id FOR NO KEY UPDATE', [[parentId, childId]]);
+            if (tasks.rowCount !== 2) return false;
+            const sessions = await client.query(
+                `SELECT * FROM agent_task_browser_sessions WHERE task_id = ANY($1::text[])
+                 ORDER BY task_id FOR NO KEY UPDATE`, [[parentId, childId]]);
+            const rows = sessions.rows as BrowserSessionRow[];
+            const parent = rows.find((row) => row.task_id === parentId);
+            const child = rows.find((row) => row.task_id === childId);
+            if (parent && parent.control !== 'agent') return false;
+            if (child && (child.control !== 'agent' || child.epoch_reason !== 'start'
+                || child.epoch !== 1 || child.instance_id !== null || child.observed_epoch !== 0)) return false;
+            const pending = await client.query(
+                `SELECT 1 FROM agent_task_browser_calls WHERE task_id = $1 AND state = 'running' LIMIT 1`, [parentId]);
+            if (pending.rowCount) return false;
+            if (parent && parent.observed_epoch < parent.takeover_epoch) {
+                await client.query(
+                    `INSERT INTO agent_task_browser_sessions (task_id, control, epoch_reason, takeover_epoch)
+                     VALUES ($1, 'agent', 'start', 1)
+                     ON CONFLICT (task_id) DO UPDATE SET takeover_epoch = 1, updated_at = NOW()`, [childId]);
+            }
+            await client.query(
+                `UPDATE agent_task_browser_calls SET task_id = $2, updated_at = NOW()
+                 WHERE task_id = $1 AND unresolved`, [parentId, childId]);
+            return true;
+        });
+    }
+
+    private async lockSession(client: TransactionClient, taskId: string): Promise<BrowserSessionRow | undefined> {
+        const result = await client.query(
+            'SELECT * FROM agent_task_browser_sessions WHERE task_id = $1 FOR NO KEY UPDATE', [taskId]);
+        return result.rows[0] as BrowserSessionRow | undefined;
+    }
+
+    private async unresolvedIds(client: TransactionClient, taskId: string): Promise<string[]> {
+        const result = await client.query(
+            'SELECT call_id FROM agent_task_browser_calls WHERE task_id = $1 AND unresolved', [taskId]);
+        return (result.rows as Array<{ call_id: string }>).map((row) => row.call_id);
+    }
+}
