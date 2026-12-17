@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.188.2](https://github.com/openmake/openmake_llm/compare/v1.188.1...v1.188.2) (2026-12-17)
+
+
+### 🐛 버그 수정
+
+* **agent-task:** 정책 "건너뜀"으로 외부 MCP 도구를 숨기면 모델에게 이유를 알린다 ([95862a3](https://github.com/openmake/openmake_llm/commit/95862a3b6a03b090983baa41d845c71f2556c8d1))
+
 ## [1.188.1](https://github.com/openmake/openmake_llm/compare/v1.188.0...v1.188.1) (2026-12-17)
 
 
