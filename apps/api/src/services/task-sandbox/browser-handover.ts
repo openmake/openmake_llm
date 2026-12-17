@@ -47,7 +47,11 @@ export async function getBrowserControl(taskId: string, ports: HandoverPorts = d
     return viewOf(await ports.repo.getSession(taskId));
 }
 
-export type TakeoverOutcome = { kind: 'ok'; view: BrowserControlView } | { kind: 'ended' } | { kind: 'failed'; message: string };
+/**
+ * taken — 이 호출이 넘겨받기를 마쳤다(handing_over → user 전이를 DB 에서 직접 일으켰다). 같은 세대에서 한 번만 true 라
+ * 호출부가 "넘겨받기 완료" 감사를 남기는 기준이다(관리자 지표가 센다). 이미 user 였거나 아직 넘겨받는 중이면 없다.
+ */
+export type TakeoverOutcome = { kind: 'ok'; view: BrowserControlView; taken?: true } | { kind: 'ended' } | { kind: 'failed'; message: string };
 
 /**
  * 넘겨받기(멱등) — 결과 control 이 user 면 201, handing_over 면 202(웹이 GET 으로 다시 확인하며 continueBrowserTakeover 를 부른다).
@@ -121,7 +125,7 @@ async function stepTakeover(taskId: string, current: BrowserSessionRow, url: str
         const done = await ports.repo.completeTakeover(taskId, row);
         if (done) {
             logger.info(`[${taskId}] 사용자가 공유 브라우저를 넘겨받았습니다(세대 ${done.epoch})`);
-            return { kind: 'ok', view: viewOf(done) };
+            return { kind: 'ok', view: viewOf(done), taken: true };
         }
     }
     const now = await ports.repo.getSession(taskId);
@@ -161,7 +165,7 @@ export async function releaseBrowser(
  */
 export async function forceBrowserTakeover(
     taskId: string, epoch: number, ports: HandoverPorts = defaultPorts(),
-): Promise<{ kind: 'ok'; view: BrowserControlView } | { kind: 'conflict' } | { kind: 'failed'; message: string }> {
+): Promise<{ kind: 'ok'; view: BrowserControlView; taken: true } | { kind: 'conflict' } | { kind: 'failed'; message: string }> {
     const row = await ports.repo.getSession(taskId);
     if (!row || row.control !== 'handing_over' || row.epoch !== epoch) return { kind: 'conflict' };
     const state = await getSharedBrowserHooks().loadLoginState?.(taskId).catch(() => undefined);
@@ -174,7 +178,7 @@ export async function forceBrowserTakeover(
     // reset 은 일시 정지를 풀지 않는다 — 사용자 입력을 받으려면 멈춘 상태여야 한다
     await ports.send(taskId, fenceOf(forced), { op: 'pause', waitMs: 0 });
     logger.info(`[${taskId}] 공유 브라우저를 강제로 넘겨받았습니다(세대 ${forced.epoch})`);
-    return { kind: 'ok', view: viewOf(forced) };
+    return { kind: 'ok', view: viewOf(forced), taken: true };
 }
 
 /** 넘겨받은 사용자 입력 — 정해진 시간 안에 반드시 답한다(넘으면 ok:false). 세대가 다르거나 사용자 제어가 아니면 conflict(409) */

@@ -30,10 +30,12 @@ export interface AgentTaskMetricsGroup {
   /** 승인 요청 수(질문 도구 제외)·질문(ask_human·mcp_elicit) 수 — agent_task_approvals. */
   approvalRequests: number;
   questions: number;
-  /** 주차 이벤트 수 — agent_task_events.reason. */
+  /** 주차 이벤트 수 — agent_task_events.reason. browserTakeovers 는 로컬 기기(브리지) 브라우저 넘겨받기다. */
   deviceWaits: number;
   browserTakeovers: number;
-  /** 작업당 사용자 개입(승인 요청 + 질문 + 기기 대기 + 넘겨받기) 평균. */
+  /** 서버 샌드박스 공유 브라우저를 넘겨받은 횟수 — 넘겨받기 완료 감사(audit_logs)를 작업·세대마다 한 번. 취소한 인계는 빠진다. */
+  sharedBrowserTakeovers: number;
+  /** 작업당 사용자 개입(승인 요청 + 질문 + 기기 대기 + 넘겨받기 두 종류) 평균. */
   interventionsPerTask: number | null;
 }
 

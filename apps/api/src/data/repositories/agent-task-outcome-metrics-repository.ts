@@ -7,7 +7,10 @@
  *
  * - 소요 시간: 첫 running 전이(agent_task_events) → completed_at. 전이 기록이 없으면 created_at 부터(대기 포함).
  * - 승인 요청·질문: agent_task_approvals 행 수. 질문 도구(HITL_ALWAYS_WAIT_TOOLS)면 질문, 나머지는 승인 요청.
- * - 기기 대기·넘겨받기: agent_task_events.reason 이 해당 주차 사유인 이벤트 수.
+ * - 기기 대기·넘겨받기(로컬 기기): agent_task_events.reason 이 해당 주차 사유인 이벤트 수(로컬 브리지가 작업을 세운 횟수).
+ * - 넘겨받기(서버 샌드박스): 공유 브라우저 인계는 작업 상태를 바꾸지 않아 이벤트가 없고, 세션 행은 마지막 세대만 갖는다.
+ *   그래서 넘겨받기가 실제로 끝난(handing_over → user) 요청이 남기는 감사(audit_logs, AGENT_TASK_BROWSER_TAKEOVER_COMPLETED_ACTION)
+ *   를 작업·세대(details.epoch)마다 한 번 센다. 시작했다 취소한 인계는 들지 않는다. 이 감사를 남기기 전 판(v1.187.0)의 인계는 세지 않는다.
  *
  * 기존 AgentTaskMetricsRepository 는 도구 오류 신호 집계(ops-metrics)라 별도 파일로 둔다.
  *
@@ -16,6 +19,7 @@
 import { BaseRepository } from './base-repository';
 import { HITL_ALWAYS_WAIT_TOOLS } from '../../config/tool-policy';
 import { AGENT_TASK_DEVICE_WAIT_REASON, AGENT_TASK_BROWSER_TAKEOVER_REASON } from '../../config/agent-task-park-reasons';
+import { AGENT_TASK_BROWSER_TAKEOVER_COMPLETED_ACTION } from '../../config/audit-actions';
 import type { AgentTaskFailureCount, AgentTaskMetricsGroup } from '@openmake/shared-types';
 
 type Num = string | number | null;
@@ -25,7 +29,7 @@ interface GroupRow {
     total: Num; completed: Num; failed: Num; cancelled: Num; in_progress: Num;
     duration_p50_ms: Num; duration_p95_ms: Num;
     token_tasks: Num; tokens_avg: Num; tokens_sum: Num; cached_prompt_tokens_sum: Num;
-    approval_requests: Num; questions: Num; device_waits: Num; browser_takeovers: Num;
+    approval_requests: Num; questions: Num; device_waits: Num; browser_takeovers: Num; shared_browser_takeovers: Num;
 }
 
 const GROUP_SQL = `
@@ -47,6 +51,11 @@ WITH t AS (
       FROM agent_task_events e JOIN t ON t.id = e.task_id
      WHERE e.reason IN ($3, $4)
      GROUP BY e.task_id
+), sb AS (
+    SELECT l.resource_id AS task_id, COUNT(DISTINCT l.details->>'epoch') AS shared_browser_takeovers
+      FROM audit_logs l JOIN t ON t.id = l.resource_id
+     WHERE l.action = $5 AND l.resource_type = 'agent_task' AND l.timestamp >= NOW() - make_interval(days => $1)
+     GROUP BY l.resource_id
 )
 SELECT t.executor,
        GROUPING(t.executor) = 1 AS is_total,
@@ -66,10 +75,12 @@ SELECT t.executor,
        SUM(ap.approval_requests) AS approval_requests,
        SUM(ap.questions) AS questions,
        SUM(ev.device_waits) AS device_waits,
-       SUM(ev.browser_takeovers) AS browser_takeovers
+       SUM(ev.browser_takeovers) AS browser_takeovers,
+       SUM(sb.shared_browser_takeovers) AS shared_browser_takeovers
   FROM t
   LEFT JOIN ap ON ap.task_id = t.id
   LEFT JOIN ev ON ev.task_id = t.id
+  LEFT JOIN sb ON sb.task_id = t.id
  GROUP BY GROUPING SETS ((t.executor), ())
  ORDER BY is_total, t.executor`;
 
@@ -91,14 +102,16 @@ SELECT COALESCE(failure_class, 'unknown') AS failure_class, COUNT(*) AS count
  ORDER BY count DESC, failure_class
  LIMIT $2`;
 
-const int = (v: Num): number => (v === null ? 0 : Math.round(Number(v)));
-const intOrNull = (v: Num): number | null => (v === null ? null : Math.round(Number(v)));
+// 칸이 없을 때(undefined)도 null 처럼 다룬다 — 집계 칸이 늘어도 숫자 대신 NaN 이 나가지 않게
+const int = (v: Num | undefined): number => (v == null ? 0 : Math.round(Number(v)));
+const intOrNull = (v: Num | undefined): number | null => (v == null ? null : Math.round(Number(v)));
 
 function toGroup(r: GroupRow): AgentTaskMetricsGroup {
     const total = int(r.total), completed = int(r.completed), failed = int(r.failed), cancelled = int(r.cancelled);
     const finished = completed + failed + cancelled;
     const approvalRequests = int(r.approval_requests), questions = int(r.questions);
     const deviceWaits = int(r.device_waits), browserTakeovers = int(r.browser_takeovers);
+    const sharedBrowserTakeovers = int(r.shared_browser_takeovers);
     return {
         executor: r.is_total ? null : r.executor,
         ...(r.thinking_level !== undefined && r.thinking_level !== null ? { thinkingLevel: r.thinking_level } : {}),
@@ -110,8 +123,8 @@ function toGroup(r: GroupRow): AgentTaskMetricsGroup {
         tokensAvg: intOrNull(r.tokens_avg),
         tokensSum: int(r.tokens_sum),
         cachedPromptTokensSum: int(r.cached_prompt_tokens_sum),
-        approvalRequests, questions, deviceWaits, browserTakeovers,
-        interventionsPerTask: total > 0 ? (approvalRequests + questions + deviceWaits + browserTakeovers) / total : null,
+        approvalRequests, questions, deviceWaits, browserTakeovers, sharedBrowserTakeovers,
+        interventionsPerTask: total > 0 ? (approvalRequests + questions + deviceWaits + browserTakeovers + sharedBrowserTakeovers) / total : null,
     };
 }
 
@@ -122,7 +135,7 @@ function byThinkingLevelOf(rows: GroupRow[]): AgentTaskMetricsGroup[] {
         const r = rows.find((x) => x.thinking_level === level);
         return r ? { ...toGroup(r), executor: null } : { ...toGroup({ executor: null, is_total: false, total: '0', completed: '0', failed: '0', cancelled: '0', in_progress: '0',
             duration_p50_ms: null, duration_p95_ms: null, token_tasks: '0', tokens_avg: null, tokens_sum: null, cached_prompt_tokens_sum: null,
-            approval_requests: null, questions: null, device_waits: null, browser_takeovers: null }), thinkingLevel: level };
+            approval_requests: null, questions: null, device_waits: null, browser_takeovers: null, shared_browser_takeovers: null }), thinkingLevel: level };
     });
 }
 
@@ -136,10 +149,11 @@ export interface AgentTaskOutcomeMetrics {
 export class AgentTaskOutcomeMetricsRepository extends BaseRepository {
     async getMetrics(opts: { days: number; failureTopN: number }): Promise<AgentTaskOutcomeMetrics> {
         const questionTools = [...HITL_ALWAYS_WAIT_TOOLS];
+        const groupParams = [opts.days, questionTools, AGENT_TASK_DEVICE_WAIT_REASON, AGENT_TASK_BROWSER_TAKEOVER_REASON, AGENT_TASK_BROWSER_TAKEOVER_COMPLETED_ACTION];
         const [groups, failures, thinking] = await Promise.all([
-            this.query<GroupRow>(GROUP_SQL, [opts.days, questionTools, AGENT_TASK_DEVICE_WAIT_REASON, AGENT_TASK_BROWSER_TAKEOVER_REASON]),
+            this.query<GroupRow>(GROUP_SQL, groupParams),
             this.query<{ failure_class: string; count: Num }>(FAILURE_SQL, [opts.days, opts.failureTopN]),
-            this.query<GroupRow>(THINKING_SQL, [opts.days, questionTools, AGENT_TASK_DEVICE_WAIT_REASON, AGENT_TASK_BROWSER_TAKEOVER_REASON]),
+            this.query<GroupRow>(THINKING_SQL, groupParams),
         ]);
         const rows = groups.rows.map(toGroup);
         const overallRow = groups.rows.findIndex((r) => r.is_total);
