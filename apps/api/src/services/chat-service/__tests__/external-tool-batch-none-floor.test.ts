@@ -21,6 +21,11 @@ jest.mock('../../org/effective-policy', () => ({
     ...jest.requireActual('../../org/effective-policy'),
     resolveEffectivePolicy: jest.fn(async () => ({})), // 조직 하한 없음 — 테스트 환경 채팅 기본(none)이 정책
 }));
+// add-on 기여 대역 — 실제 mcp-runtime 선언(목록 조회 → 실행기)과 같은 모양
+jest.mock('../../../addon-host/contributions', () => ({
+    ...jest.requireActual('../../../addon-host/contributions'),
+    contributedToolRequires: () => ({ mcp_list_tools: ['mcp_call'] }),
+}));
 
 import { runToolCallBatch, createToolBatchState } from '../external-tool-batch';
 import { executeExternalTool } from '../external-tool-exec';
@@ -110,13 +115,14 @@ describe('runToolCallBatch — 채팅 정책 none 의 바닥 거절', () => {
         expect(read.pendings).toHaveLength(0);
     });
 
-    it('위임·병렬 서브에이전트 도구 목록에서 바닥 도구(외부 MCP·mcp_call·memory_save)를 뺀다', async () => {
+    it('위임·병렬 서브에이전트 도구 목록에서 바닥 도구(외부 MCP·mcp_call·memory_save)와 그 결과로만 쓰는 mcp_list_tools 를 뺀다', async () => {
         const tools = ['web_search', 'srv::search_docs', 'mcp_call', 'memory_save', 'mcp_list_tools'].map(fn);
         const { run } = setup();
         await run([{ id: 'd1', name: CHAT_DELEGATE_TOOL_NAME, args: { task: 'x' } }, { id: 'd2', name: SPAWN_AGENTS_TOOL_NAME, args: { tasks: ['x'] } }], tools);
         for (const m of [delegate, spawn]) {
             const names = (m.mock.calls[0][0] as { chatTools: Array<{ function: { name: string } }> }).chatTools.map((t) => t.function.name);
-            expect(names).toEqual(['web_search', 'mcp_list_tools']);
+            // mcp_list_tools 의 결과는 mcp_call 로만 쓸 수 있는데 mcp_call 이 빠지므로 막다른 길이다
+            expect(names).toEqual(['web_search']);
             // 서브는 같은 정책으로 실제 인자를 판정한다(#1469) — 부모 정책을 넘긴다
             expect(m.mock.calls[0][0]).toMatchObject({ parentPolicy: 'none' });
         }

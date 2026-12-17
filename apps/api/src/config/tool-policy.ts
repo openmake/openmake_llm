@@ -27,7 +27,7 @@
  * @module config/tool-policy
  */
 import type { TaskSandboxApprovalPolicy } from './task-sandbox';
-import { contributedToolRisk } from '../addon-host/contributions';
+import { contributedToolRisk, contributedToolRequires } from '../addon-host/contributions';
 import { MCP_NAMESPACE_SEPARATOR } from '../tool-contract/types';
 import { createLogger } from '../utils/logger';
 
@@ -118,6 +118,26 @@ export function classifyToolRisk(toolName: string, args: Record<string, unknown>
     const rule = TOOL_RISK[toolName] ?? (contributedRisk()[toolName] as ToolRiskClass | undefined);
     if (!rule) return 'external';
     return typeof rule === 'function' ? rule(args) : rule;
+}
+
+/** add-on 이 기여한 "결과를 쓰는 데 필요한 도구"(addon-host/contributions) — 비었거나 문자열 배열이 아닌 값은 버린다(빈 목록이
+ *  "모두 막힘"으로 읽히지 않게). 첫 사용 시 한 번 읽는다. */
+let requiresCache: ReadonlyMap<string, readonly string[]> | null = null;
+function contributedRequires(): ReadonlyMap<string, readonly string[]> {
+    requiresCache ??= new Map(Object.entries(contributedToolRequires()).filter(
+        (e): e is [string, readonly string[]] => Array.isArray(e[1]) && e[1].length > 0 && e[1].every((n) => typeof n === 'string'),
+    ));
+    return requiresCache;
+}
+
+/**
+ * PURE: 이 도구의 결과를 쓰는 데 필요한 도구가 선언돼 있고 그것이 모두 막혔는가 — 그렇다면 이 도구만 남겨 봐야
+ * 결과를 받아 놓고 쓸 수 없어 모델이 멈춘다. 판정은 이름으로 한다(지금 도구 세트에 있는지로 보면 상한·노출 규칙으로
+ * 빠진 것까지 막힌 것으로 섞인다). 선언이 없는 도구는 false.
+ */
+export function requiredToolsAllBlocked(toolName: string, isBlocked: (name: string) => boolean): boolean {
+    const needs = contributedRequires().get(toolName);
+    return needs !== undefined && needs.every(isBlocked);
 }
 
 /** PURE: 다시 실행하면 부작용이 겹칠 수 있는 호출인가 — 읽기·제어 등급이 아니면 그렇다(표 밖 도구는 external). */

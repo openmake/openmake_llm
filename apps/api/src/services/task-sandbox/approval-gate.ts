@@ -20,7 +20,7 @@ import { redactApprovalArgs, redactApprovalPreview } from './approval-redact';
 import { approvalFloorReason, floorDeniedUnderPolicy, writeTargetPath } from './approval-floor';
 import { createLogger } from '../../utils/logger';
 import { getPool } from '../../data/models/unified-database';
-import { classifyToolRisk, policyRequiresApproval, isThirdPartyTool, HITL_ALWAYS_WAIT_TOOLS, type ToolRiskClass } from '../../config/tool-policy';
+import { classifyToolRisk, policyRequiresApproval, isThirdPartyTool, requiredToolsAllBlocked, HITL_ALWAYS_WAIT_TOOLS, type ToolRiskClass } from '../../config/tool-policy';
 import { AgentTaskApprovalRepository, hashApprovalArgs, type ApprovalRow } from '../../data/repositories/agent-task-approval-repository';
 import { getConfig } from '../../config/env';
 import { AGENT_TASK_LIMITS, APPROVAL_RECENT_WINDOW_MS } from '../../config/runtime-limits';
@@ -120,14 +120,15 @@ type ApprovalDecisionInput = Omit<ApprovalResult, 'waitedMs' | 'consume'> & { de
  * "대기→만료 반복으로 예산만 소진하고 산출물 0" 대신 확보한 정보로 마무리하게 한다.
  * ⚠️ args 미지 상태의 보수 판정({}) — high-risk 정책의 file_ops(delete 만 승인 대상)처럼
  * 인자 의존 도구는 남는다(해당 호출은 여전히 게이트에서 거절되고, 강등 nudge 가 우회를 지시).
+ * 결과를 쓰려면 다른 도구가 필요한 도구(add-on 선언)는 그 도구가 모두 여기서 빠지면 함께 뺀다 — 쓸 수 없는 결과만 받는 막다른 길.
  */
 export function stripApprovalGatedTools<T extends { function: { name: string } }>(
     tools: T[],
     policy: TaskSandboxApprovalPolicy,
     opts: { deviceGatesShell?: boolean } = {},
 ): T[] {
-    return tools.filter((t) => !HITL_ALWAYS_WAIT_TOOLS.has(t.function.name)
-        && !requiresApproval(policy, t.function.name, {}, opts));
+    const gated = (name: string): boolean => HITL_ALWAYS_WAIT_TOOLS.has(name) || requiresApproval(policy, name, {}, opts);
+    return tools.filter((t) => !gated(t.function.name) && !requiredToolsAllBlocked(t.function.name, gated));
 }
 
 export interface PendingApproval {
