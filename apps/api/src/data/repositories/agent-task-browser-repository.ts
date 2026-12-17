@@ -1,3 +1,11 @@
+/**
+ * 공유 샌드박스 브라우저의 제어권·세대와 브라우저 호출 기록 저장소(231).
+ *
+ * 실행 여부는 이 기록 하나로 판단한다. 상태 변경은 모두 조건부 UPDATE 한 문장이거나 한 트랜잭션이고,
+ * 인계·실행 선점·결과 불명 종결은 세션 행 잠금으로 직렬화한다.
+ *
+ * @module data/repositories/agent-task-browser-repository
+ */
 import { BaseRepository } from './base-repository';
 import { withTransaction, type TransactionClient } from '../retry-wrapper';
 import {
@@ -135,6 +143,52 @@ export class AgentTaskBrowserRepository extends BaseRepository {
         return result.rows[0];
     }
 
+    /**
+     * 컨테이너가 사라진 세션을 새로 열며 바로 인계한다. restart 뒤 beginTakeover 로 나누면 restored 가 지워져
+     * "새로 열림" 안내가 사라진다. 데몬이 죽은 user·handing_over 도 여기서 이어진다.
+     * expectedInstance 는 컨테이너가 없다고 확인한 그 instance — 그 사이 다른 쪽이 띄웠으면 바꾸지 않는다.
+     */
+    async reopenTakeover(
+        taskId: string, fence: BrowserFence, expectedInstance: string | null,
+    ): Promise<BrowserSessionRow | undefined> {
+        const result = await this.query<BrowserSessionRow>(
+            `WITH active_task AS (
+                SELECT id FROM agent_tasks WHERE id = $1
+                AND status NOT IN ('completed', 'failed', 'cancelled') FOR NO KEY UPDATE
+             )
+             UPDATE agent_task_browser_sessions s
+             SET control = 'handing_over', epoch = s.epoch + 1, epoch_reason = 'takeover',
+                 takeover_epoch = s.epoch + 1, restored = TRUE, instance_id = NULL, updated_at = NOW()
+             FROM active_task
+             WHERE s.task_id = active_task.id AND s.epoch = $2 AND s.owner_generation = $3
+               AND s.instance_id IS NOT DISTINCT FROM $4
+             RETURNING s.*`, [taskId, fence.epoch, fence.owner_generation, expectedInstance]);
+        return result.rows[0];
+    }
+
+    /**
+     * 데몬이 죽은 user·handing_over 를 아무도 다시 열지 않을 때 점검이 agent 로 되돌린다. 실행 중이던 호출은
+     * 결과를 받을 길이 없으므로 같은 트랜잭션에서 종결한다(읽기 전용으로 확인된 것만 failed, 나머지는 unknown+unresolved).
+     * user 였으면 실제로 반환된 것이므로 released_epoch 를 남긴다.
+     */
+    async returnLostControl(
+        taskId: string, fence: BrowserFence, expectedInstance: string | null, readOnlyCallIds: readonly string[],
+    ): Promise<BrowserSessionRow | undefined> {
+        return withTransaction(this.pool, async (client) => {
+            const result = await client.query(
+                `UPDATE agent_task_browser_sessions
+                 SET control = 'agent', instance_id = NULL, updated_at = NOW(),
+                     released_epoch = CASE WHEN control = 'user' THEN epoch ELSE released_epoch END
+                 WHERE task_id = $1 AND epoch = $2 AND owner_generation = $3
+                   AND control IN ('user', 'handing_over') AND instance_id IS NOT DISTINCT FROM $4
+                 RETURNING *`, [taskId, fence.epoch, fence.owner_generation, expectedInstance]);
+            const session = result.rows[0] as BrowserSessionRow | undefined;
+            if (!session) return undefined;
+            await this.settleRunningCalls(client, taskId, readOnlyCallIds);
+            return session;
+        });
+    }
+
     async completeTakeover(taskId: string, fence: BrowserFence): Promise<BrowserSessionRow | undefined> {
         const result = await this.query<BrowserSessionRow>(
             `UPDATE agent_task_browser_sessions
@@ -175,12 +229,7 @@ export class AgentTaskBrowserRepository extends BaseRepository {
                  RETURNING *`, [taskId, fence.epoch, fence.owner_generation, instanceId]);
             const session = result.rows[0] as BrowserSessionRow | undefined;
             if (!session) return undefined;
-            // 읽기 전용임을 확인한 호출만 결과 불명에서 제외한다.
-            await client.query(
-                `UPDATE agent_task_browser_calls
-                 SET state = CASE WHEN call_id = ANY($2::text[]) THEN 'failed' ELSE 'unknown' END,
-                     unresolved = NOT (call_id = ANY($2::text[])), updated_at = NOW()
-                 WHERE task_id = $1 AND state = 'running'`, [taskId, [...readOnlyCallIds]]);
+            await this.settleRunningCalls(client, taskId, readOnlyCallIds);
             return session;
         });
     }
@@ -305,6 +354,17 @@ export class AgentTaskBrowserRepository extends BaseRepository {
         const result = await client.query(
             'SELECT * FROM agent_task_browser_sessions WHERE task_id = $1 FOR NO KEY UPDATE', [taskId]);
         return result.rows[0] as BrowserSessionRow | undefined;
+    }
+
+    /** 결과를 더는 받을 수 없는 실행 중 호출의 종결. 읽기 전용임을 확인한 호출만 결과 불명에서 제외한다. */
+    private async settleRunningCalls(
+        client: TransactionClient, taskId: string, readOnlyCallIds: readonly string[],
+    ): Promise<void> {
+        await client.query(
+            `UPDATE agent_task_browser_calls
+             SET state = CASE WHEN call_id = ANY($2::text[]) THEN 'failed' ELSE 'unknown' END,
+                 unresolved = NOT (call_id = ANY($2::text[])), updated_at = NOW()
+             WHERE task_id = $1 AND state = 'running'`, [taskId, [...readOnlyCallIds]]);
     }
 
     private async unresolvedIds(client: TransactionClient, taskId: string): Promise<string[]> {

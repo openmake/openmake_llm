@@ -121,4 +121,9 @@ describe('브라우저 결과 판정', () => {
         expect(decideBrowserResult(done, 'hash', true, { ...daemon, state: 'done', results: [] }))
             .toEqual({ kind: 'use_saved_result' });
     });
+
+    it('전송 시간 초과는 데몬 손실이 아니라 다시 조회한다', () => {
+        expect(decideBrowserResult(call, 'hash', true, { state: 'timeout' })).toEqual({ kind: 'poll' });
+        expect(decideBrowserResult({ ...call, state: 'done' }, 'hash', true, { state: 'timeout' })).toEqual({ kind: 'poll' });
+    });
 });

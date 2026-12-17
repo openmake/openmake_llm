@@ -311,10 +311,95 @@ describeDb('AgentTaskBrowserRepository (PostgreSQL)', () => {
         expect(await other.openSession(ended, { reason: 'start' })).toBeUndefined();
     });
 
+    it('컨테이너가 사라진 세션의 넘겨받기는 새로 열며 바로 인계하고 restored 를 남긴다', async () => {
+        const session = await open();
+        await repo.planCalls(taskId, ['before-idle']);
+        let racing: Promise<BrowserSessionRow | undefined> | undefined;
+        const reopening = onConnection(a, async () => {
+            racing = other.reopenTakeover(taskId, session, 'daemon');
+            await waitForBlocked();
+        });
+        let reopened: BrowserSessionRow | undefined;
+        try {
+            reopened = await reopening.reopenTakeover(taskId, session, 'daemon');
+        } finally {
+            await racing;
+        }
+        expect(reopened).toMatchObject({
+            control: 'handing_over', epoch: 2, epoch_reason: 'takeover', takeover_epoch: 2, restored: true, instance_id: null,
+        });
+        expect(await racing).toBeUndefined();
+        expect(await other.openSession(taskId, { ...session, reason: 'restart' })).toBeUndefined();
+        const daemon = (await repo.recordInstance(taskId, reopened!, 'reopened'))!;
+        expect(await repo.completeTakeover(taskId, daemon)).toMatchObject({ control: 'user', restored: true, epoch: 2 });
+        // 인계 뒤 화면을 보지 않은 예전 호출은 여전히 막힌다.
+        expect(await repo.release(taskId, daemon)).toBe('released');
+        expect(await other.startCall(start(daemon, 'before-idle', [goto, click]))).toBe('conflict');
+    });
+
+    it('조작 중 데몬이 죽은 세션은 다시 열 때만 다음 세대로 인계되고 늦은 반환은 거절된다', async () => {
+        const session = await open();
+        const handover = (await repo.beginTakeover(taskId, session))!;
+        const user = (await repo.completeTakeover(taskId, handover))!;
+        expect(await other.reopenTakeover(taskId, user, 'someone-else')).toBeUndefined();
+        const reopened = (await other.reopenTakeover(taskId, user, 'daemon'))!;
+        expect(reopened).toMatchObject({ control: 'handing_over', epoch: 3, takeover_epoch: 3, restored: true, released_epoch: 0 });
+        expect(await repo.release(taskId, user)).toBe('conflict');
+        const ended = randomUUID();
+        await a.query('INSERT INTO agent_tasks VALUES ($1, $2)', [ended, 'running']);
+        const endedSession = (await repo.openSession(ended, { reason: 'start' }))!;
+        await a.query('UPDATE agent_tasks SET status = $2 WHERE id = $1', [ended, 'cancelled']);
+        expect(await repo.reopenTakeover(ended, endedSession, null)).toBeUndefined();
+    });
+
+    it('아무도 다시 열지 않으면 점검이 agent 로 되돌리고 실행 중 호출을 같은 트랜잭션에서 종결한다', async () => {
+        const session = await open();
+        await repo.planCalls(taskId, ['lost-write', 'lost-read']);
+        const write = start(session, 'lost-write');
+        expect(await repo.startCall(write)).toBe('started');
+        expect(await repo.startCall(start(session, 'lost-read', [goto]))).toBe('started');
+        const handover = (await repo.beginTakeover(taskId, session))!;
+        expect(await repo.returnLostControl(taskId, handover, 'other-instance', [])).toBeUndefined();
+        let lateFinish: Promise<boolean> | undefined;
+        const reverting = onConnection(a, async () => {
+            // 커밋 전에는 바깥에서 아무것도 바뀌지 않았고, 옛 조회의 종결은 세션 잠금을 기다린다.
+            expect(await other.getSession(taskId)).toMatchObject({ control: 'handing_over' });
+            expect(await other.getCall(taskId, 'lost-write')).toMatchObject({ state: 'running' });
+            lateFinish = other.finishCall(taskId, 'lost-write', session.owner_generation, write, { state: 'done', unresolved: false });
+            await waitForBlocked();
+        });
+        let reverted: BrowserSessionRow | undefined;
+        try {
+            reverted = await reverting.returnLostControl(taskId, handover, 'daemon', ['lost-read']);
+        } finally {
+            await lateFinish;
+        }
+        expect(reverted).toMatchObject({ control: 'agent', epoch: 2, instance_id: null, released_epoch: 0 });
+        expect(await lateFinish).toBe(false);
+        expect(await repo.getCall(taskId, 'lost-write')).toMatchObject({ state: 'unknown', unresolved: true });
+        expect(await repo.getCall(taskId, 'lost-read')).toMatchObject({ state: 'failed', unresolved: false });
+        expect(await repo.listUnresolved(taskId)).toEqual(['lost-write']);
+        // 되돌린 뒤에는 에이전트의 다음 호출이 restart 로 새로 연다.
+        expect(await other.openSession(taskId, { ...reverted!, reason: 'restart' }))
+            .toMatchObject({ control: 'agent', epoch: 3, epoch_reason: 'restart', restored: true });
+    });
+
+    it('사용자 제어 중이던 세션을 점검이 되돌리면 실제 반환으로 기록한다', async () => {
+        const session = await open();
+        const handover = (await repo.beginTakeover(taskId, session))!;
+        const user = (await repo.completeTakeover(taskId, handover))!;
+        expect(await other.returnLostControl(taskId, user, 'daemon', [])).toMatchObject({ control: 'agent', released_epoch: 2 });
+        expect(await repo.release(taskId, user)).toBe('already_released');
+        expect(await repo.returnLostControl(taskId, user, null, [])).toBeUndefined();
+    });
+
     it('롤백을 두 번 적용하고 재적용할 수 있다', async () => {
+        const index = "SELECT to_regclass('idx_agent_task_browser_calls_task') AS idx";
+        expect((await a.query(index)).rows[0].idx).not.toBeNull();
         await a.query('BEGIN');
         try {
             await a.query(readMigration('rollbacks/' + migration));
+            expect((await a.query(index)).rows[0]).toEqual({ idx: null });
             await a.query(readMigration('rollbacks/' + migration));
             const result = await a.query("SELECT to_regclass('agent_task_browser_calls') AS calls, to_regclass('agent_task_browser_sessions') AS sessions");
             expect(result.rows[0]).toEqual({ calls: null, sessions: null });

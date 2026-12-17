@@ -1,3 +1,10 @@
+/**
+ * 공유 샌드박스 브라우저 호출의 실행 판정 규칙(PURE) — 호출 기록·세션 행·데몬 응답만 보고 다음 단계를 정한다.
+ *
+ * DB·docker 를 모르는 순수 함수라 저장소(agent-task-browser-repository)와 실행 흐름이 같은 판정을 쓴다.
+ *
+ * @module utils/browser-call-rules
+ */
 import { classifyBrowserAction, flattenBrowserActions } from '@openmake/config';
 import { hashToolArgs } from './args-hash';
 
@@ -94,8 +101,9 @@ export function browserActionOutcome(results: readonly BrowserActionResult[]): B
     return unknown ? { state: 'unknown', unresolved: true } : { state: 'done', unresolved: false };
 }
 
-type DaemonResult =
-    | { state: 'unavailable' | 'stale_owner' | 'stale_epoch' }
+// timeout = 전송 시간 초과. 데몬이 없다는 뜻이 아니므로 다시 조회한다(unavailable 은 데몬이 없음이 확인된 것).
+export type DaemonResult =
+    | { state: 'unavailable' | 'stale_owner' | 'stale_epoch' | 'timeout' }
     | { state: 'missing' | 'running'; instanceId: string; epoch: number }
     | { state: 'done'; instanceId: string; epoch: number; results: readonly BrowserActionResult[] };
 
@@ -108,7 +116,7 @@ export function decideBrowserResult(
     | { kind: 'finish'; outcome: BrowserRunningOutcome } {
     if (call.spec_hash !== specHash) return { kind: 'hash_mismatch' };
     if (reply.state === 'stale_owner') return { kind: 'stop' };
-    if (reply.state === 'stale_epoch') return { kind: 'poll' };
+    if (reply.state === 'stale_epoch' || reply.state === 'timeout') return { kind: 'poll' };
     if (!('instanceId' in reply) || reply.instanceId !== call.instance_id) {
         if (call.state === 'done') return { kind: 'result_lost' };
         return { kind: 'finish', outcome: hasWrite
