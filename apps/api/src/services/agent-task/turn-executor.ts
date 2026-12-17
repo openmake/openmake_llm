@@ -21,13 +21,14 @@ import { prefetchReadOnlyCalls } from '../tool-parallel';
 import { notifyApprovalPending } from './approval-pending';
 
 import { AgentTaskAbort, AgentTaskParked, AgentTaskRecordError, AGENT_TASK_DEVICE_WAIT_REASON, AGENT_TASK_BROWSER_TAKEOVER_REASON } from './types';
-import { isShutdownAbort } from './shutdown-drain';
+import { isOwnershipAbort, isShutdownAbort } from './shutdown-drain';
+import { isRecordedBrowserCall } from './browser-turn';
 import { proofFields, type ExecutionProof } from './execution-proof';
 import { writeTurnCheckpoint, markToolCallInFlight } from './turn-reentry';
 import { hasSideEffects } from '../../config/tool-policy';
 import { priorRepetition, repetitionVerdict, cycleVerdict, sameErrorVerdict, rereadNote, retryAfterUnknownOutcome } from './tool-loop-guard';
 import { needsReceipt, startReceipt, finishReceipt, receiptStatusOf } from './tool-receipt';
-import { runWithToolCallContext } from '../../utils/tool-call-context';
+import { runWithToolCallContext, type BrowserCallContext } from '../../utils/tool-call-context';
 import { runWithToolMediaSink, toolMediaSinkFor } from '../../utils/tool-media-sink';
 import { isRejectedCall, findDuplicateCalls } from './turn-call-guards';
 import { getMalformedToolArgsResult, getDuplicateToolCallResult, getToolCallTimeoutResult } from '../../prompts/agent-task-turn-loop';
@@ -83,6 +84,8 @@ interface TurnToolExecInput {
     unknownOutcomeId?: string;
     /** 턴 중간 재개(124): tool_call_id → 이미 실행된 결과. 있는 호출은 재실행하지 않고 결과만 대화에 싣는다. */
     journal?: Map<string, string>;
+    /** 이 턴의 실행 전 체크포인트가 저장됐는가 — 공유 브라우저의 쓰기 호출은 저장된 턴에서만 실행한다 */
+    checkpointSaved?: boolean;
 }
 
 interface TurnToolExecResult {
@@ -228,13 +231,23 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
         // 인자 JSON 이 깨진 호출·한 응답 안의 중복 호출 — 실행하지 않으므로 사용 도구·검색/브라우저 횟수에 세지 않는다(turn-call-guards).
         const malformed = isRejectedCall(tc);
         const original = duplicateOf.get(tc);
+        // 이 호출이 사용 도구에 처음 넣었는가 — 공유 브라우저가 실행하지 않은 호출이면 되돌린다
+        const addedTool = !malformed && !original && !usedTools.has(name);
         if (!malformed && !original) {
             usedTools.add(name);
             if (isSearchTool(name)) searchCalls++;
             if (name === 'browser') browserCalls++;
         }
+        // 공유 브라우저 호출(browser, 브라우저 절차 skill_run) — 호출 기록이 실행 여부를 정하므로 실행 중 표식·결과 불명 질문에서 뺀다
+        const recordedBrowser = !!taskRuntime?.usesSharedBrowser && isRecordedBrowserCall(tc);
+        const sharedBrowserTool = recordedBrowser && name === 'browser';
+        const browserCtx: BrowserCallContext | undefined = recordedBrowser ? {
+            callId: tc.id!, userId, checkpointSaved: input.checkpointSaved === true,
+            onWaited: (ms) => { pausedMs += ms; }, onApprovalPending: (toolName) => onApprovalPending(toolName),
+        } : undefined;
         const args = (tc.function.arguments ?? {}) as Record<string, unknown>;
         let toolResult: string;
+        let consumeAnswer: (() => Promise<void>) | undefined;
         // 기기 대기(P1-4) — 이 호출의 결과를 기록한 뒤 주차한다(쓰기·실행을 보낸 뒤 끊겨 결과 불명).
         let parkForDeviceAfterRecord = false;
         inFlightMarked = false;
@@ -247,9 +260,9 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
         const pre = tc.id !== undefined ? prefetched.get(tc.id) : undefined;
         // 기기와 끊겨 결과 불명으로 끝난 쓰기를 다시 하려 하는가 — 두 번 나가지 않게 사용자에게 묻고(승인하면 다시 실행),
         // 이미 다시 실행하지 않기로 한 쓰기는 묻지 않고 막는다.
-        const deviceRetry = journaled === undefined && tc.id !== undefined && !malformed && hasSideEffects(name, args)
+        const deviceRetry = journaled === undefined && tc.id !== undefined && !malformed && !sharedBrowserTool && hasSideEffects(name, args)
             ? retryAfterUnknownOutcome(conversation, name, args) : null;
-        const unknownResult = journaled === undefined && tc.id !== undefined && tc.id === input.unknownOutcomeId
+        const unknownResult = journaled === undefined && tc.id !== undefined && !sharedBrowserTool && tc.id === input.unknownOutcomeId
             ? await resolveUnknownOutcome(name, tc.id)
             : deviceRetry === 'ask' ? await resolveUnknownOutcome(name, tc.id!, 'device')
                 : deviceRetry === 'declined' ? getAgentTaskUnknownOutcomeDeclinedNotice(name, 'device') : undefined;
@@ -271,6 +284,7 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
         if (journaled !== undefined) {
             // 저널 재사용(124) — 결과는 이미 스텝에 있으므로 대화에만 싣고 스텝·체크포인트는 건너뛴다.
             conversation.push({ role: 'tool', content: forModel(name, args, journaled), tool_name: name, tool_call_id: tc.id });
+            await taskRuntime?.settleReusedCall?.(name, args);
             continue;
         } else if (unknownResult !== undefined) {
             toolResult = unknownResult;
@@ -291,13 +305,22 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
             // task 도구 — 승인 게이트 통과 후 영속 샌드박스에서 실행.
             // onApprovalWaited: 승인 대기 시간을 pausedMs 로 누적(4-1 pause-aware 타임아웃).
             let started = false;
-            toolResult = await taskRuntime.executeTaskTool(name, args, {
+            const run = (): Promise<string> => taskRuntime.executeTaskTool(name, args, {
                 signal,
                 onApprovalPending: (p) => onApprovalPending(p.toolName),
                 onApprovalWaited: (ms) => { pausedMs += ms; },
                 onApprovalRejected,
-                onBeforeExecute: async () => { await beforeExecute?.(); started = true; },
-            }).catch((e: unknown) => (e instanceof AgentTaskParked ? park() : Promise.reject(e)));
+                onStoredAnswer: (consume) => { consumeAnswer = consume; },
+                onBeforeExecute: async (info) => { if (!info?.sharedBrowser) await beforeExecute?.(); started = true; },
+            });
+            toolResult = await (browserCtx ? runWithToolCallContext({ browserCall: browserCtx }, run) : run())
+                .catch((e: unknown) => (e instanceof AgentTaskParked ? park() : Promise.reject(e)));
+            if (browserCtx?.settlement?.notRun) {
+                // 실행하지 않은 브라우저 호출 — 호출 횟수·사용 도구·실행 증거에 넣지 않는다
+                started = false;
+                if (name === 'browser') browserCalls--;
+                if (addedTool) usedTools.delete(name);
+            }
             // 로컬 기기가 사라졌다 — 닿지 않은 호출은 결과 없이 주차(재개 때 다시 실행), 결과 불명은 안내를 남기고 주차.
             const deviceLoss = taskRuntime.consumeDeviceLoss?.() ?? null;
             if (deviceLoss === 'rerunnable') await park(AGENT_TASK_DEVICE_WAIT_REASON);
@@ -338,7 +361,8 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
         if (parkRequested) await park(); // mcp_elicit 주차 — 결과(cancel 응답)는 기록하지 않는다
         // 서버 종료로 끊긴 호출의 결과(중단 오류·승인 자동 거절)는 저널에 남기지 않는다 — 남기면 재개가 그것을 실제 결과로 읽는다.
         // 비정상 종료와 같이 둔다: 재개 때 읽기 호출은 다시 실행하고, 부작용 호출은 실행 중 표식으로 결과 불명 처리된다.
-        if (isShutdownAbort(signal)) throw new AgentTaskAbort('aborted');
+        // 실행 소유권을 잃은 실행도 같다 — 다른 실행이 이 작업을 이어 가므로 결과를 쓰지 않는다
+        if (isShutdownAbort(signal) || isOwnershipAbort(signal)) throw new AgentTaskAbort('aborted');
         if (loop && !loop.block && !cycle?.block && !sameError?.block) toolResult += loop.noteFor(forModel(name, args, toolResult)) || cycle!.noteFor(forModel(name, args, toolResult)) || sameError!.noteFor(forModel(name, args, toolResult)) || rereadNote(conversation, name, args, toolResult);
         conversation.push({
             role: 'tool',
@@ -360,10 +384,13 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
             // 도구 호출 저널(124) — 재개 시 이 id 가 있는 호출은 재실행하지 않는다.
             toolCallId: tc.id,
         });
+        await consumeAnswer?.(); // 답을 쓴 결과가 저장됐다 — 이제 다시 쓰지 않는다
         // 영수증 종료(175) — 실행했으면 결과대로, 결과 불명인데 다시 실행하지 않았으면 outcome_unknown 으로 닫는다.
         if (receiptOpen) await finishReceipt(taskId, tc.id!, receiptStatusOf(toolResult));
         else if (unknownResult !== undefined && needsReceipt(name, args)) await finishReceipt(taskId, tc.id!, 'outcome_unknown');
         if (inFlightMarked) await markToolCallInFlight(taskId, null);
+        // 공유 브라우저 — 결과 스텝이 저장된 뒤에만 ack·화면 본 세대를 남긴다(그 전에 끊기면 재개가 같은 결과를 다시 받는다)
+        await browserCtx?.settlement?.settle?.().catch(() => { /* 다음 호출이 다시 확인한다 */ });
         emitStep('tool_result', name, toolResult);
         touchProgress(taskId); // 마지막 진행 시각(191, R8)
         // 턴 중간 체크포인트(6-4, opt-in): 도구 결과 단위로 저장 — 이 시점 conversation 은

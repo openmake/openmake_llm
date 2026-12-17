@@ -1,7 +1,7 @@
 /**
- * browser-flow — browser-runner 의 제한된 제어 흐름(if·repeat) (2026-11-04).
+ * browser-flow — 공유 샌드박스 브라우저(browser-daemon)의 제한된 제어 흐름(if·repeat) (2026-11-04).
  *
- * 러너는 컨테이너 안이라 @openmake/config 를 import 하지 못한다 — 같은 규칙(packages/config/src/browser-flow.ts 의 검사·평탄화,
+ * 컨테이너 안이라 @openmake/config 를 import 하지 못한다 — 같은 규칙(packages/config/src/browser-flow.ts 의 검사·평탄화,
  * packages/local-bridge-core/src/browser/browser-flow.ts 의 실행 순서)을 여기 따로 두고, 같은 사례 파일
  * (__fixtures__/browser-flow-cases.json)로 결과가 같은지 확인한다(browser-flow.test.mjs). 한쪽을 고치면 다른 쪽도 고친다.
  *
@@ -106,17 +106,35 @@ const message = (e) => (e instanceof Error ? e.message : String(e));
  * 검사를 통과한 액션 배열을 실행한다. 단순 액션은 runSimple(action, i, step) 이 결과({ok,...})를 돌려주고, 조건은 evalCond(cond) 가 판정한다.
  * 결과: 단순 액션마다 1건(중첩이면 step — "2.then.0"·"3.r1.0"), 제어 액션은 {i,type:'if',ok,branch} · {i,type:'repeat',ok,rounds,stoppedBy}.
  * 단순 액션이 실패하거나, 조건 평가가 실패하거나, 실행한 단순 액션 수가 maxSimple 을 넘으려 하면 그 자리에서 멈춘다.
+ *
+ * shouldStop(선택) — 항목(단순·if·repeat)·반복 회차·until 평가를 시작하기 전에 묻는다. 참이면 새로 시작하지 않고, 지금 목록과
+ * 바깥 목록의 남은 항목을 {status:'not_run'} 으로 싣는다(아직 시작하지 않은 if·repeat 의 안쪽은 펼치지 않는다).
+ * 공유 브라우저의 인계가 액션 사이에서만 일어나게 하려는 것이라 로컬 브라우저 쪽(TS)은 이 인자를 쓰지 않는다.
  */
-export async function runBrowserFlow(actions, { runSimple, evalCond }, maxSimple) {
+export async function runBrowserFlow(actions, { runSimple, evalCond, shouldStop }, maxSimple) {
     const results = [];
     let executed = 0;
+    let stopped = false;
+    const stopNow = () => {
+        if (!stopped && shouldStop?.()) stopped = true;
+        return stopped;
+    };
+    const skipRest = (list, from, top, prefix) => {
+        for (let k = from; k < list.length; k++) {
+            const a = isObj(list[k]) ? list[k] : {};
+            results.push({ i: top ?? k, type: a.type, ok: false, status: 'not_run', ...(prefix === null ? {} : { step: `${prefix}.${k}` }) });
+        }
+    };
     const runList = async (list, top, prefix) => {
         for (let k = 0; k < list.length; k++) {
+            if (stopNow()) { skipRest(list, k, top, prefix); return false; }
             const a = isObj(list[k]) ? list[k] : {};
             const i = top ?? k;
             const step = prefix === null ? undefined : `${prefix}.${k}`;
             const here = step ?? String(k);
             const at = step ? { step } : {};
+            // 안쪽에서 멈췄으면 이 목록의 남은 항목도 싣는다
+            const interrupted = (r) => { r.ok = false; r.interrupted = true; skipRest(list, k + 1, top, prefix); return false; };
             if (a.type === 'if') {
                 const r = { i, type: 'if', ok: true, ...at };
                 results.push(r);
@@ -124,17 +142,27 @@ export async function runBrowserFlow(actions, { runSimple, evalCond }, maxSimple
                 try { c = await evalCond(a.cond); } catch (e) { r.ok = false; r.error = message(e); return false; }
                 r.branch = c ? 'then' : Array.isArray(a.else) ? 'else' : 'none';
                 const body = c ? a.then : a.else;
-                if (Array.isArray(body) && !(await runList(body, i, `${here}.${r.branch}`))) { r.ok = false; return false; }
+                if (Array.isArray(body) && !(await runList(body, i, `${here}.${r.branch}`))) {
+                    if (stopped) return interrupted(r);
+                    r.ok = false;
+                    return false;
+                }
             } else if (a.type === 'repeat') {
                 const r = { i, type: 'repeat', ok: true, rounds: 0, ...at };
                 results.push(r);
                 let stoppedBy = 'times';
                 for (let round = 1; round <= a.times; round++) {
+                    if (round > 1 && stopNow()) { r.stoppedBy = 'interrupted'; return interrupted(r); }
                     try {
                         if (a.while !== undefined && !(await evalCond(a.while))) { stoppedBy = 'while'; break; }
                     } catch (e) { r.ok = false; r.error = message(e); return false; }
                     r.rounds = round;
-                    if (!(await runList(a.actions, i, `${here}.r${round}`))) { r.ok = false; return false; }
+                    if (!(await runList(a.actions, i, `${here}.r${round}`))) {
+                        if (stopped) { r.stoppedBy = 'interrupted'; return interrupted(r); }
+                        r.ok = false;
+                        return false;
+                    }
+                    if (a.until !== undefined && stopNow()) { r.stoppedBy = 'interrupted'; return interrupted(r); }
                     try {
                         if (a.until !== undefined && (await evalCond(a.until))) { stoppedBy = 'until'; break; }
                     } catch (e) { r.ok = false; r.error = message(e); return false; }

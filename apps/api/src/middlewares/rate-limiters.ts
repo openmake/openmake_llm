@@ -8,7 +8,7 @@ import { rateLimited } from '../utils/api-response';
 import {
     RL_GENERAL, RL_AUTH, RL_CHAT, RL_RESEARCH, RL_UPLOAD, RL_CHUNK_UPLOAD,
     RL_WEB_SEARCH, RL_MEMORY, RL_MCP, RL_API_KEY_MGMT, RL_PUSH, RL_ADMIN,
-    RL_AGENT_TASK,
+    RL_AGENT_TASK, BROWSER_SESSION_PATH,
 } from '../config/rate-limits';
 import { createHash } from 'crypto';
 import { getKeyValueStore } from '../storage';
@@ -448,7 +448,7 @@ export const agentTaskLimiter = createAdvancedRateLimiter({
     endpointRules: [
         { path: /^POST:\/api\/agent-tasks\/?$/, limit: RL_AGENT_TASK.createLimit },
     ],
-    skip: (req) => req.method === 'GET' || req.method === 'HEAD',
+    skip: (req) => req.method === 'GET' || req.method === 'HEAD' || BROWSER_SESSION_PATH.test(req.path),
     message: '에이전트 작업 요청이 너무 많습니다. 잠시 후 다시 시도하세요.',
 });
 

@@ -15,6 +15,13 @@ const initWorkspaceBaseline = jest.fn();
 jest.mock('./code-diff', () => ({ initWorkspaceBaseline: (...a: unknown[]) => initWorkspaceBaseline(...a) }));
 const markChainCancelled = jest.fn().mockResolvedValue(undefined);
 jest.mock('../../data/repositories/agent-task-chain-repository', () => ({ AgentTaskChainRepository: jest.fn(() => ({ markChainCancelled })) }));
+const inheritBrowser = jest.fn();
+const waitForBrowserReturn = jest.fn();
+jest.mock('../task-sandbox/browser-continuation', () => ({
+    inheritBrowser: (...a: unknown[]) => inheritBrowser(...a), waitForBrowserReturn: (...a: unknown[]) => waitForBrowserReturn(...a),
+}));
+const removeLegacyBrowserFiles = jest.fn();
+jest.mock('../task-sandbox/browser-legacy-cleanup', () => ({ removeLegacyBrowserFiles: (...a: unknown[]) => removeLegacyBrowserFiles(...a) }));
 jest.mock('../../config/runtime-limits', () => {
     const actual = jest.requireActual('../../config/runtime-limits');
     return { ...actual, AGENT_TASK_LIMITS: { ...actual.AGENT_TASK_LIMITS, FINAL_TURN_NUDGE_ENABLED: true } };
@@ -26,7 +33,12 @@ import { HANDOFF_SUMMARY_MARKER } from '../../prompts/agent-task-context';
 import type { ChatMessage, ToolDefinition } from '../../llm/types';
 
 const budget = { maxDurationMs: 10_000, maxTotalTokens: 1000, maxSegments: 3, startedAt: 0 };
-const rt = {} as never;
+const rt = { localWorkdir: '/ws', workspacePath: '/ws' } as never;
+beforeEach(() => {
+    waitForBrowserReturn.mockReset().mockResolvedValue(true);
+    inheritBrowser.mockReset().mockResolvedValue(undefined);
+    removeLegacyBrowserFiles.mockReset().mockResolvedValue(undefined);
+});
 
 describe('continuation-hook', () => {
     beforeEach(() => jest.clearAllMocks());
@@ -229,6 +241,12 @@ describe('effectiveSegmentTimeoutMs — 세그먼트 시간 상한을 체인 남
 });
 
 describe('prepareSegmentWorkspace', () => {
+    it('요청과 실제 실행기가 다르면 호스트 경로가 있는 쪽에서만 이전 파일을 지운다', async () => {
+        await prepareSegmentWorkspace({ localWorkdir: null } as never, undefined, true, undefined);
+        expect(removeLegacyBrowserFiles).not.toHaveBeenCalled();
+        await prepareSegmentWorkspace(rt, undefined, true, 'local');
+        expect(removeLegacyBrowserFiles).toHaveBeenCalledWith('/ws');
+    });
     beforeEach(() => jest.clearAllMocks());
     it('이어받은 세그먼트가 아니면 종전대로 code-diff 설정일 때만 기준점을 만든다', async () => {
         await prepareSegmentWorkspace(rt, { id: 't' } as never, false, undefined);
@@ -254,6 +272,33 @@ describe('prepareSegmentWorkspace', () => {
         initWorkspaceBaseline.mockResolvedValueOnce(false);
         await prepareSegmentWorkspace(rt, { id: 's1', continuation: {}, chain_root_task_id: 'root' } as never, false, 'local');
         expect(markChainCancelled).not.toHaveBeenCalled();
+    });
+});
+
+describe('prepareSegmentWorkspace — 앞 세그먼트의 브라우저 승계', () => {
+    const seg = { id: 's2', continuation: { fromTaskId: 's1' }, chain_root_task_id: 'root' } as never;
+    beforeEach(() => { jest.clearAllMocks(); initWorkspaceBaseline.mockResolvedValue(true); });
+    it('복원한 뒤 이전 판의 로그인 파일을 지우고, 그 다음 앞 작업의 브라우저를 이어받는다', async () => {
+        await prepareSegmentWorkspace(rt, seg, false, 'sandbox');
+        expect(removeLegacyBrowserFiles).toHaveBeenCalledWith('/ws');
+        expect(inheritBrowser).toHaveBeenCalledWith('s1', 's2');
+        const order = [initWorkspaceBaseline, removeLegacyBrowserFiles, inheritBrowser].map((m) => m.mock.invocationCallOrder[0]);
+        expect(order).toEqual([...order].sort((a, b) => a - b));
+    });
+    it('승계에 실패하면 시작하지 않는다 — 체인을 멈추고 이유를 작업의 오류로 남긴다', async () => {
+        inheritBrowser.mockRejectedValueOnce(new Error('db'));
+        await expect(prepareSegmentWorkspace(rt, seg, false, undefined)).rejects.toThrow('앞 작업의 브라우저 상태를 이어받지 못했습니다(browser_inherit_failed)');
+        expect(markChainCancelled).toHaveBeenCalledWith('root');
+    });
+    it('이전 판의 로그인 파일을 지우지 못하면 도구를 실행하지 않는다', async () => {
+        removeLegacyBrowserFiles.mockRejectedValueOnce(new Error('이전 판 브라우저 파일을 지우지 못했습니다'));
+        await expect(prepareSegmentWorkspace(rt, seg, false, 'sandbox')).rejects.toThrow('지우지 못했습니다');
+        expect(inheritBrowser).not.toHaveBeenCalled();
+    });
+    it('로컬 실행에는 공유 브라우저가 없다 — 사용자의 폴더를 건드리지 않는다', async () => {
+        await prepareSegmentWorkspace({ localWorkdir: null } as never, seg, false, 'local');
+        expect(removeLegacyBrowserFiles).not.toHaveBeenCalled();
+        expect(inheritBrowser).not.toHaveBeenCalled();
     });
 });
 

@@ -19,8 +19,9 @@ import { Badge, Button } from "@/components/ui/primitives";
 import { ApiClient } from "@/lib/api-client";
 import { notify } from "@/lib/toast";
 import { shouldSubmitOnEnter } from "@/lib/approval-input";
-import { elicitationHint, isQuestionApproval, structuredQuestions } from "@/lib/hitl-question";
+import { elicitationHint, isBrowserHandoffQuestion, isQuestionApproval, structuredQuestions } from "@/lib/hitl-question";
 import { approvalTargetPath } from "@/lib/workspace-targets";
+import { BrowserHandoffButton } from "./browser-handoff-button";
 
 export interface PendingTaskApproval {
   approvalId: string;
@@ -127,10 +128,16 @@ export function StepApprovals({ items, onDone }: { items: PendingTaskApproval[];
             )}
             <div className="flex flex-wrap items-center gap-1.5 px-3.5 py-3">
               {isQuestion ? (
-                <Button size="sm" disabled={acting || !answer.trim()} onClick={() => sendAnswer(a.approvalId)}>
-                  {acting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
-                  {t("sendAnswer")}
-                </Button>
+                <>
+                  <Button size="sm" disabled={acting || !answer.trim()} onClick={() => sendAnswer(a.approvalId)}>
+                    {acting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
+                    {t("sendAnswer")}
+                  </Button>
+                  {/* 브라우저에서 직접 해 달라는 질문 — 넘겨받아 마친 뒤 "완료하고 돌려주기"로 답한다 */}
+                  {isBrowserHandoffQuestion(a.toolName, a.args) && (
+                    <BrowserHandoffButton taskId={a.taskId} approvalId={a.approvalId} question={summary.text} disabled={acting} onDone={onDone} />
+                  )}
+                </>
               ) : (
                 <Button size="sm" disabled={acting} onClick={() => void run(a.approvalId, () => ApiClient.post(`/api/agent-tasks/approvals/${a.approvalId}/approve`, {}))}>
                   {acting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}

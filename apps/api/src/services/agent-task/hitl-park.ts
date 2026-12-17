@@ -22,6 +22,7 @@ import type { ParkedTaskRow } from '../../data/repositories/agent-task-park-repo
 import { AgentTaskService, type AgentTaskInputFile } from '../AgentTaskService';
 import { dispatchAgentTask, getAgentTaskQueue } from './task-queue';
 import { getApprovalRegistry } from '../task-sandbox/approval-gate';
+import { stopTaskBrowser } from '../task-sandbox/browser-lifecycle';
 import { resolveUserRole } from './boot-recovery';
 import { LOCAL_BRIDGE } from '../../config/local-bridge';
 import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
@@ -110,9 +111,12 @@ export async function resumeParkedTask(taskId: string): Promise<boolean> {
 }
 
 async function expireIfStillParked(t: ParkedTaskRow, error: string): Promise<boolean> {
-    return new AgentTaskRepository(getPool()).failParkedTask(t.id, {
+    const expired = await new AgentTaskRepository(getPool()).failParkedTask(t.id, {
         reason: t.reason ?? AGENT_TASK_PARKED_REASON, parkEventId: t.park_event_id, error,
     });
+    // 주차 중에는 브라우저를 남겨 둔다 — 실행 루프 밖에서 끝나므로 여기서 내린다
+    if (expired) await stopTaskBrowser(t.id, { saveState: true });
+    return expired;
 }
 
 /** 주기 스윕 — 결정 도착분 재개 · 상한 초과분 실패 · 대기분 workspace 유지. 절대 throw 하지 않는다. */

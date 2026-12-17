@@ -23,7 +23,7 @@ export const PROCEDURAL_DORMANCY = {
 } as const;
 
 /**
- * 절차 스킬 저장 시 구조 검사 — 브라우저 러너(infra/task-runtime/browser-runner.mjs)가 아는 액션과 액션별 필수 값.
+ * 절차 스킬 저장 시 구조 검사 — 샌드박스 브라우저(infra/task-runtime/browser-actions.mjs)가 아는 액션과 액션별 필수 값.
  * 러너에 액션이 늘면 여기도 맞춘다(모르는 액션은 러너가 재생 때 '알 수 없는 action' 으로 실패한다).
  */
 export const PROCEDURAL_STRUCTURE = {

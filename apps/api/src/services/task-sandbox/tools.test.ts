@@ -6,7 +6,6 @@ import { createTaskTools, TASK_TERMINATE_SENTINEL, TASK_ASK_HUMAN_SENTINEL } fro
 import { procedureChecksum, SKILL_RUN_CHECKSUM_ARG } from './skill-run-binding';
 import type { TaskSandbox, ExecResult } from './sandbox';
 import type { MCPToolResult } from '../../tool-contract/types';
-import { liveFrameSpec } from '../../config/agent-task-live-view';
 
 /** 인메모리 가짜 샌드박스 — docker 없이 도구 로직만 검증. */
 type FakeSandbox = TaskSandbox & { files: Map<string, string>; lastCmd: string; lastBrowser: string; lastBrowserSpec: string; ranCode: string };
@@ -26,9 +25,10 @@ function fakeSandbox({ browserEnabled = true }: { browserEnabled?: boolean } = {
             if (m) (sb as { ranCode: string }).ranCode = files.get(m[1]) ?? '';
             return ok(`ran:${cmd}`);
         },
-        async runBrowser(rel: string) {
-            (sb as { lastBrowser: string }).lastBrowser = rel;
-            (sb as { lastBrowserSpec: string }).lastBrowserSpec = files.get(rel) ?? '';
+        // 공유 브라우저 진입점 — 받은 spec 을 남긴다(작업 폴더에 액션 파일을 쓰지 않는다)
+        async runBrowserActions(spec: unknown) {
+            (sb as { lastBrowser: string }).lastBrowser = 'shared';
+            (sb as { lastBrowserSpec: string }).lastBrowserSpec = JSON.stringify(spec);
             return ok('browser-ran');
         },
         async writeFile(p: string, c: string) { files.set(p, c); },
@@ -63,10 +63,12 @@ describe('task-sandbox tools', () => {
         expect(schemas).not.toContain('/workspace');
     });
 
-    it('browser 설명은 "호출마다 새 페이지 — goto 를 같은 actions 에" 규칙을 담는다', () => {
+    it('browser 설명은 공유 브라우저 규칙(페이지가 호출 사이에 이어짐·사용자 인계·액션별 status)을 담는다', () => {
         const description = byName(createTaskTools(fakeSandbox()), 'browser').tool.description;
-        expect(description).toContain('about:blank');
-        expect(description).toContain('한 actions 배열에 함께');
+        expect(description).toContain('호출 사이에 그대로 이어지고');
+        expect(description).toContain('넘겨받아');
+        expect(description).toContain('status(done·failed·not_run·unknown)');
+        expect(description).not.toContain('about:blank');
     });
 
     describe('delegate', () => {
@@ -125,14 +127,12 @@ describe('task-sandbox tools', () => {
             expect(txt(r)).toContain('ran:python3 job.py');
             expect(txt(r)).not.toMatch(/\.run-[0-9a-f]{8}/);
         });
-        it('browser: 액션 파일 이름이 호출마다 다르고, 끝나면 지운다', async () => {
+        it('browser: 공유 브라우저로 spec 을 넘기고 작업 폴더에 액션 파일을 남기지 않는다', async () => {
             const sb = fakeSandbox();
             const br = byName(createTaskTools(sb), 'browser');
             await br.handler({ actions: [{ type: 'goto', url: 'https://a.example' }] });
-            const first = sb.lastBrowser;
             await br.handler({ actions: [{ type: 'goto', url: 'https://b.example' }] });
-            expect(first).toMatch(/^\.browser-actions-[0-9a-f]{8}\.json$/);
-            expect(sb.lastBrowser).not.toBe(first);
+            expect(sb.lastBrowser).toBe('shared');
             expect(JSON.parse(sb.lastBrowserSpec).actions[0].url).toBe('https://b.example');
             expect([...sb.files.keys()]).toEqual([]);
         });
@@ -362,7 +362,7 @@ describe('task-sandbox tools', () => {
     });
 
     describe('browser', () => {
-        it('actions JSON 작성 후 러너 실행', async () => {
+        it('actions·allowlist 를 공유 브라우저로 실행', async () => {
             const sb = fakeSandbox();
             const r = await byName(createTaskTools(sb), 'browser').handler({
                 actions: [{ type: 'goto', url: 'https://example.com' }, { type: 'extractText' }],
@@ -371,7 +371,7 @@ describe('task-sandbox tools', () => {
             const spec = JSON.parse(sb.lastBrowserSpec);
             expect(spec.actions).toHaveLength(2);
             expect(spec.allowlist).toEqual(['example.com']);
-            expect(sb.lastBrowser).toMatch(/^\.browser-actions-[0-9a-f]{8}\.json$/); // 별도 일회성 컨테이너로 실행
+            expect(sb.lastBrowser).toBe('shared'); // 메인 샌드박스와 분리된 공유 브라우저 데몬으로 실행
             expect(txt(r)).toContain('browser-ran');
         });
         it('빈 actions 거절', async () => {
@@ -384,12 +384,10 @@ describe('task-sandbox tools', () => {
             const spec = JSON.parse(sb.lastBrowserSpec);
             expect(spec.actions).toEqual([{ type: 'goto', url: 'https://example.com' }]);
         });
-        it('docker 샌드박스 경로: 액션 파일에 실시간 화면 설정(live)을 싣는다', async () => {
+        it('docker 샌드박스 경로: spec 에는 액션·허용 목록만 싣는다(화면·로그인 상태는 데몬이 가진다)', async () => {
             const sb = fakeSandbox();
             await byName(createTaskTools(sb), 'browser').handler({ actions: [{ type: 'goto', url: 'https://example.com' }] });
-            const spec = JSON.parse(sb.lastBrowserSpec);
-            expect(liveFrameSpec()).not.toBeNull();
-            expect(spec.live).toEqual(liveFrameSpec());
+            expect(Object.keys(JSON.parse(sb.lastBrowserSpec))).toEqual(['actions']);
         });
         it('로컬 기기 경로(runBrowserSpec): spec 에 live 가 없다(기존 동작 유지)', async () => {
             const sb = fakeSandbox();
@@ -552,13 +550,13 @@ describe('task-sandbox tools', () => {
             expect(recordRun).toHaveBeenCalledWith(expect.objectContaining({ skillId: 'skill-1', kind: 'script', status: 'ok' }));
         });
 
-        it('browser 절차 재생도 액션 파일에 실시간 화면 설정(live)을 싣는다', async () => {
+        it('browser 절차 재생도 같은 공유 브라우저로 치환된 액션을 넘긴다', async () => {
             const sb = fakeSandbox();
-            const browserSpec = { id: 'skill-b', kind: 'browser' as const, actions: [{ type: 'goto', url: 'https://example.com' }] };
+            const browserSpec = { id: 'skill-b', kind: 'browser' as const, actions: [{ type: 'goto', url: 'https://{{host}}' }], allowlist: ['{{host}}'] };
             const tools = createTaskTools(sb, undefined, undefined, undefined, { save: async () => ({ id: 'id', version: 1, updated: false }), load: async () => browserSpec });
-            await byName(tools, 'skill_run').handler({ skill_id: 'skill-b' });
-            expect(liveFrameSpec()).not.toBeNull();
-            expect(JSON.parse(sb.lastBrowserSpec).live).toEqual(liveFrameSpec());
+            await byName(tools, 'skill_run').handler({ skill_id: 'skill-b', params: { host: 'example.com' } });
+            expect(sb.lastBrowser).toBe('shared');
+            expect(JSON.parse(sb.lastBrowserSpec)).toEqual({ actions: [{ type: 'goto', url: 'https://example.com' }], allowlist: ['example.com'] });
         });
 
         it('절차를 찾지 못하면 기록하지 않는다', async () => {

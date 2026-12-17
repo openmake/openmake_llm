@@ -24,6 +24,7 @@ import { spillToolResult } from '../agent-task/tool-result-spill';
 import { recordToolResultTruncation } from '../tool-result-truncation-recorder';
 import { bindSkillRunApproval } from './skill-run-binding';
 import { normalizeAskHuman } from './ask-human';
+import { isBrowserHandoffQuestion } from '../../data/repositories/agent-task-approval-repository';
 import { createTaskHistoryTools } from '../agent-task/task-history-tool';
 import { createMemorySaveTools } from '../agent-task/memory-save-tool';
 import { TaskPlan, parseGoalPlanSteps, type PlanStep } from './planning';
@@ -73,8 +74,13 @@ interface ExecuteTaskToolOpts {
     onApprovalWaited?: (ms: number) => void;
     /** 승인 거절 시 사유 통지 — 호출부가 무응답('timeout') 연속 횟수를 세어 HITL 강등 판단. */
     onApprovalRejected?: (info: { toolName: string; reason: ApprovalRejectReason }) => void;
-    /** 승인을 통과해 핸들러를 부르기 직전 — 호출부가 실행 중 표식(172)을 남긴다. */
-    onBeforeExecute?: () => Promise<void>;
+    /**
+     * 승인을 통과해 핸들러를 부르기 직전 — 호출부가 실행 중 표식(172)을 남긴다. sharedBrowser 면 공유 브라우저 호출이라
+     * 호출 기록이 같은 일을 한다(표식·결과 불명 질문에서 뺀다).
+     */
+    onBeforeExecute?: (info: { sharedBrowser: boolean }) => Promise<void>;
+    /** 저장된 답을 쓴 질문 — 호출부가 결과 스텝을 저장한 뒤 consume 을 부른다(그 전에 끊기면 재개가 같은 답을 다시 쓴다). */
+    onStoredAnswer?: (consume: () => Promise<void>) => void;
 }
 
 export class TaskRuntime {
@@ -154,6 +160,11 @@ export class TaskRuntime {
     /** worktree 격리 상태(200) — 실행기 값을 그대로. 서버 샌드박스는 null. */
     get isolation(): AgentTaskIsolation | null { return this.executor.isolation ?? null; }
 
+    /** 공유 샌드박스 브라우저를 쓰는 작업인가 — 브라우저 호출 id·호출 기록·브라우저 인계 질문(handoff)의 기준 */
+    get usesSharedBrowser(): boolean {
+        return this.executor.isBrowserEnabled && !!this.executor.runBrowserActions && !this.executor.runBrowserSpec;
+    }
+
     /**
      * 상한을 넘는 도구 결과를 작업 공간 파일로 보관하고 미리보기 + 경로 안내를 돌려준다(tool-result-spill, 기본 꺼짐).
      * 서버 샌드박스에서만 — 로컬 실행기의 작업 공간은 사용자 폴더라 쓰지 않는다. 보관하지 않았으면 null(호출부가 종전 절단).
@@ -186,7 +197,7 @@ export class TaskRuntime {
 
     async create(): Promise<void> { await this.executor.create(); }
     /** removeWorkspace=false 면 산출물 다운로드를 위해 workspace 보존(컨테이너만 제거). */
-    async cleanup(removeWorkspace = true, opts?: { handover?: boolean }): Promise<void> { await this.executor.cleanup(removeWorkspace, opts); }
+    async cleanup(removeWorkspace = true, opts?: { handover?: boolean; stopBrowser?: boolean }): Promise<void> { await this.executor.cleanup(removeWorkspace, opts); }
     /** 산출물 회수용 — workspace 파일 목록(상대경로, 재귀). */
     async listWorkspace(strict = false): Promise<string[]> { return this.executor.listWorkspaceFiles(strict); }
     /** 입력 첨부 주입 등 호스트 측 workspace 파일 쓰기 — 경로 가드(safeRealWorkspacePath)+쿼터 적용. */
@@ -248,6 +259,12 @@ export class TaskRuntime {
         const misused = detectShellToolMisuse(output, known);
         return misused.length > 0 ? output + formatShellToolMisuseHint(misused) : output;
     }
+    /** 결과를 저널에서 다시 쓴 호출 — 브라우저 조작을 부탁한 질문이면 소비 표시 전에 끊겨 남은 답을 닫는다. */
+    async settleReusedCall(name: string, args: Record<string, unknown>): Promise<void> {
+        if (!this.usesSharedBrowser || !isBrowserHandoffQuestion(name, args)) return;
+        await getApprovalRegistry().consumeReused(this.taskId, name, normalizeAskHuman(args, undefined, true));
+    }
+
     /**
      * 도구 실행 — 승인 정책 적용 후 핸들러 실행. 거절 시 도구 결과로 거절 메시지 반환
      * (루프는 정상 진행 — LLM 이 거절을 보고 대안을 모색).
@@ -267,13 +284,14 @@ export class TaskRuntime {
         // 자체가 HITL 이므로 승인 레지스트리(pause + push + REST approve/reject/answer)를 응답 채널로 사용.
         if (name === 'ask_human') {
             // 질문 여러 개·선택지는 구조로 싣고, 구조를 모르는 클라이언트용으로 줄글 question 도 함께 싣는다(ask-human).
-            const asked = normalizeAskHuman(args);
+            const asked = normalizeAskHuman(args, undefined, this.usesSharedBrowser);
             const question = asked.question;
-            const { decision, reason, text, waitedMs } = await getApprovalRegistry().request(
+            const { decision, reason, text, waitedMs, consume } = await getApprovalRegistry().request(
                 { taskId: this.taskId, userId: this.userId, toolName: name, args: asked },
                 { timeoutMs: this.cfg.approvalTimeoutMs, signal: opts.signal, onPending: opts.onApprovalPending, parkable: true },
             );
             opts.onApprovalWaited?.(waitedMs);
+            if (consume) opts.onStoredAnswer?.(consume);
             if (reason === 'parked') throw new AgentTaskParked(); // 만료 → 주차(F16.7): 답이 오면 같은 호출로 재개
             if (decision !== 'approved') {
                 opts.onApprovalRejected?.({ toolName: name, reason: reason ?? 'user' });
@@ -298,7 +316,11 @@ export class TaskRuntime {
         args = pre.args;
 
         // skill_run — 승인 전에 절차를 불러 인자에 체크섬을 묶는다. 승인 카드에는 절차 본문을 싣고, 실행 단계가 같은 절차인지 확인한다.
-        const skillPreview = name === 'skill_run' && this.loadProcedure ? await bindSkillRunApproval(args, this.loadProcedure) : null;
+        let skillKind: string | undefined;
+        const skillPreview = name === 'skill_run' && this.loadProcedure
+            ? await bindSkillRunApproval(args, this.loadProcedure, (spec) => { skillKind = spec.kind; })
+            : null;
+        const sharedBrowser = this.usesSharedBrowser && (name === 'browser' || (name === 'skill_run' && skillKind === 'browser'));
         // 제어 흐름(if·repeat) 형태가 어긋나면 묻지 않고 거절한다 — 실행 위치가 실행하지 않고, 아래 검사는 펼친 액션을 훑는다.
         const flowError = name === 'browser' ? validateBrowserFlow(args.actions) : null;
         if (flowError) return `Error: ${flowError}`;
@@ -334,7 +356,7 @@ export class TaskRuntime {
         const onAbort = (): void => this.executor.abortRunning?.();
         opts.signal?.addEventListener('abort', onAbort, { once: true });
         try {
-            await opts.onBeforeExecute?.();
+            await opts.onBeforeExecute?.({ sharedBrowser });
             hookCtx.startedAt = Date.now(); // 승인 대기 시간을 빼고 실제 실행 시간만 post 훅이 보게
             const raw = await handler(args, { userId: this.userId, role: 'user' }, opts.signal ? { signal: opts.signal } : undefined);
             const r = await runPostHooks(raw as MCPToolResult, hookCtx);

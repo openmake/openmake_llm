@@ -14,6 +14,9 @@ import { initWorkspaceBaseline } from './code-diff';
 import { chainBudgetState, continueAsNewSegment, followExistingSuccessor, type ContinueInput } from './continuation';
 import { contextUsageRatio } from './turn-context';
 import { applyTurnResourceGates } from './turn-gate';
+import { touchProgress } from './progress-tracker';
+import { inheritBrowser, waitForBrowserReturn } from '../task-sandbox/browser-continuation';
+import { removeLegacyBrowserFiles } from '../task-sandbox/browser-legacy-cleanup';
 import { HANDOFF_SUMMARY_MARKER } from '../../prompts/agent-task-context';
 import { createLogger } from '../../utils/logger';
 
@@ -99,7 +102,9 @@ export async function gateTurnWithContinuation(p: { gate: GateInput; chain: Chai
         logger.warn(`[Continuation] 진행 없음 — 이어가기 보류: ${g.taskId} (턴 ${g.turn}, 시작 ${g.startTurn}, 컨텍스트 ${chainIn!.contextRatio ?? '-'})`);
     }
     if (!first.continuationReason || !p.chain) return { gate: first, chain: p.chain };
-    if (await finishAsContinued({ ...p.cont, ctx: p.chain, reason: first.continuationReason, conversation: g.conversation, turn: g.turn, totalTokens: g.totalTokens })) return { gate: null, chain: p.chain };
+    // 사용자가 브라우저를 쥐고 있으면 돌려줄 때까지 미룬다 — 끝내 돌려받지 못하면 이어가지 않고 아래의 마무리 턴으로 간다
+    const returned = p.chain.task.executor === 'local' || await waitForBrowserReturn(g.taskId, { signal: p.cont.signal, onWait: () => touchProgress(g.taskId) });
+    if (returned && await finishAsContinued({ ...p.cont, ctx: p.chain, reason: first.continuationReason, conversation: g.conversation, turn: g.turn, totalTokens: g.totalTokens })) return { gate: null, chain: p.chain };
     return { gate: await applyTurnResourceGates({ ...g, stepNumber: first.stepNumber }), chain: null };
 }
 
@@ -123,7 +128,11 @@ export async function prepareSegmentWorkspace(runtime: TaskRuntime, preTask: Age
     const continued = !!preTask?.continuation;
     if (!codeDiffEnabled && !continued) return;
     const restored = await initWorkspaceBaseline(runtime, preTask, { forceRestore: continued });
-    if (!continued || restored) return;
+    // 복원한 작업 공간에 이전 판의 로그인 상태 파일이 들어 있을 수 있다 — 첫 도구 실행 전에 지운다
+    // 요청한 실행기와 실제 배정이 다를 수 있다. 호스트 작업 폴더가 있는 실행기만 정리한다.
+    if (runtime.localWorkdir !== null) await removeLegacyBrowserFiles(runtime.workspacePath);
+    if (!continued) return;
+    if (restored) return executor === 'local' ? undefined : inheritPreviousBrowser(preTask!);
     if (executor === 'local') {
         const fromId = preTask?.continuation?.fromTaskId;
         // 조회 실패(DB 오류)는 '기록 없음' 이 아니다 — 확인할 수 없으면 멈춘다(닫힌 실패). 행 없음·앞 id 없음은 종전대로 기록 없음으로 본다.
@@ -131,8 +140,25 @@ export async function prepareSegmentWorkspace(runtime: TaskRuntime, preTask: Age
         if (prev && sameSegmentWorkspace(prev.row?.isolation, runtime.isolation)) return;
         logger.warn(`[Continuation] 앞 세그먼트와 작업 자리가 다르다 — 체인을 멈춘다: ${preTask?.id} (앞 ${prev ? JSON.stringify(prev.row?.isolation) : '조회 실패'}, 이번 ${JSON.stringify(runtime.isolation)})`);
     }
+    return stopChain(preTask, '이어받은 작업 공간을 복원하지 못했습니다(workspace_restore_failed) — 체인을 멈춥니다');
+}
+
+/** 이어받을 수 없는 후속 — 되풀이를 막는 취소 표식을 남기고, 이유를 작업의 실패로 남긴다 */
+async function stopChain(preTask: AgentTask | undefined, reason: string): Promise<never> {
     if (preTask?.chain_root_task_id) await new AgentTaskChainRepository(getPool()).markChainCancelled(preTask.chain_root_task_id).catch(() => { /* 표식 실패 무시 */ });
-    throw new Error('이어받은 작업 공간을 복원하지 못했습니다(workspace_restore_failed) — 체인을 멈춥니다');
+    throw new Error(reason);
+}
+
+/** 앞 세그먼트의 로그인 상태와 확인되지 않은 쓰기를 이어받는다 — 못 받으면 같은 제출을 묻지 않고 다시 보낼 수 있어 시작하지 않는다 */
+async function inheritPreviousBrowser(preTask: AgentTask): Promise<void> {
+    const fromId = preTask.continuation?.fromTaskId;
+    if (!fromId) return;
+    try {
+        await inheritBrowser(fromId, preTask.id);
+    } catch (e) {
+        logger.warn(`[Continuation] 브라우저 승계 실패: ${preTask.id} ← ${fromId} — ${e instanceof Error ? e.message : String(e)}`);
+        await stopChain(preTask, '앞 작업의 브라우저 상태를 이어받지 못했습니다(browser_inherit_failed) — 체인을 멈춥니다');
+    }
 }
 
 /**

@@ -53,7 +53,7 @@ import { loadChainContext, gateTurnWithContinuation, prepareSegmentWorkspace, ef
 import { cleanupTaskRun } from './agent-task/run-cleanup';
 import { recordIsolationStart } from './agent-task/isolation-state';
 import { beginTaskLease } from './agent-task/task-lease';
-import { trackAgentTaskRun, isShutdownAbort, recordShutdownInterrupt } from './agent-task/shutdown-drain';
+import { trackAgentTaskRun, isShutdownAbort, recordShutdownInterrupt, AGENT_TASK_OWNERSHIP_ABORT } from './agent-task/shutdown-drain';
 import { withSpan } from '../observability/otel';
 import { restoreExecutionProof, TOOL_EXECUTION_UNVERIFIED_ERROR } from './agent-task/execution-proof';
 import { findDanglingToolCalls, loadReentryState, writeTurnCheckpoint, usedToolNamesFrom } from './agent-task/turn-reentry';
@@ -68,6 +68,7 @@ import { effectiveThinkingLevel, persistThinkingLevel } from './agent-task/think
 import { noteThinkingSuccess } from './agent-task/thinking-downgrade';
 import { createSandboxWaiting, handleSandboxUnavailable } from './agent-task/sandbox-unavailable';
 import { executeTurnToolCalls } from './agent-task/turn-executor';
+import { isRecordedBrowserCall } from './agent-task/browser-turn';
 import { normalizeTurnToolCalls, nudgeEmptyResponse, recordResponseStep } from './agent-task/turn-response';
 import { assembleAgentTools } from './agent-task/tool-assembly';
 import { callAgentTurnWithContext } from './agent-task/turn-context';
@@ -198,7 +199,7 @@ export class AgentTaskService {
         // (DB claim·디스패치 중복 거부(큐 submit·runDirect)가 먼저 막는다 — 디스패치를 거치지 않는 호출의 방어). 등록을 덮어쓰면 /cancel 이 첫 루프에 못 닿는다.
         if (AgentTaskService.running.has(taskId)) { logger.warn(`[AgentTask] 이미 실행 중인 작업 — 두 번째 인스턴스 시작 안 함: ${taskId}`); return; }
         AgentTaskService.running.set(taskId, this);
-        const lease = await beginTaskLease(taskId, () => { leaseLost = true; this.abortController.abort(); }); // 실행 소유권(176): 잃으면 루프를 멈춘다
+        const lease = await beginTaskLease(taskId, () => { leaseLost = true; this.abortController.abort(AGENT_TASK_OWNERSHIP_ABORT); }); // 실행 소유권(176): 잃으면 루프를 멈춘다(사유로 사용자 취소와 구분)
         if (!lease.acquired) { AgentTaskService.running.delete(taskId); return; }
         try {
             touchProgress(taskId); // 마지막 진행 시각(191, R8) — 소유권을 잡은 실행의 시작도 진행이다(finally 가 clear)
@@ -353,7 +354,8 @@ export class AgentTaskService {
                     const { journal, unknownOutcomeId } = await loadReentryState(taskId, reentry.calls);
                     logger.info(`[AgentTask] 턴 중간 재개: ${taskId} (turn ${turn + 1}, 남은 호출 ${reentry.calls.length}건, 저널 재사용 ${journal.size}건)`);
                     await update({ currentTurn: turn + 1 });
-                    const re = await executeTurnToolCalls({ goal, executionProof: roleState,
+                    // 재개한 호출은 체크포인트에서 왔다 — 실행 전 체크포인트가 저장된 턴이다
+                    const re = await executeTurnToolCalls({ goal, executionProof: roleState, checkpointSaved: true,
                         toolCalls: reentry.calls, journal, unknownOutcomeId, taskRuntime, sandboxCfg, extraToolNames, mcp, userCtx,
                         userId: String(userId), taskId, turn, conversation, usedTools, signal,
                         stepNumber, searchCalls, browserCalls, pausedMs, approvalTimeouts, getCurStatus: () => curStatus, update, emitStep,
@@ -424,7 +426,7 @@ export class AgentTaskService {
                 }
 
                 // 도구 호출 정리(마무리 턴 차단·텍스트 도구 호출 승격·id 정리) — agent-task/turn-response.
-                const screened = await normalizeTurnToolCalls({ result, finalTurnReason, taskId, turn, conversation, stepNumber, emitStep });
+                const screened = await normalizeTurnToolCalls({ result, finalTurnReason, taskId, turn, conversation, stepNumber, emitStep, sharedBrowser: !!taskRuntime?.usesSharedBrowser });
                 stepNumber = screened.stepNumber;
                 if (screened.skip) continue;
 
@@ -485,9 +487,13 @@ export class AgentTaskService {
 
                 // 도구 실행 전 체크포인트(124): assistant(tool_calls)까지 저장해 첫 도구에서 죽어도 턴 중간 재개가
                 // LLM 재호출 없이 같은 호출을 이어가게 한다(승인 이어받기의 args_hash 도 그래야 맞는다).
-                if (AGENT_TASK_LIMITS.MIDTURN_CHECKPOINT_ENABLED) await writeTurnCheckpoint(taskId, conversation, turn - 1, taskRuntime, roleState).catch(() => { /* fail-open */ });
+                // 공유 브라우저 호출이 든 턴은 설정과 관계없이 저장한다 — 쓰기 호출은 저장된 턴에서만 실행한다(재개가 같은 id 로 이어받는다).
+                const browserTurn = result.tool_calls!.some(isRecordedBrowserCall);
+                const checkpointSaved = AGENT_TASK_LIMITS.MIDTURN_CHECKPOINT_ENABLED || browserTurn
+                    ? await writeTurnCheckpoint(taskId, conversation, turn - 1, taskRuntime, roleState).then(() => true, () => false)
+                    : false;
                 // 도구 실행 + 체크포인트 — 승인 게이트·terminate 감지·스텝 영속은 agent-task/turn-executor.
-                const turnExec = await executeTurnToolCalls({ goal, executionProof: roleState,
+                const turnExec = await executeTurnToolCalls({ goal, executionProof: roleState, checkpointSaved,
                     toolCalls: result.tool_calls!,
                     taskRuntime, sandboxCfg, extraToolNames, mcp, userCtx,
                     userId: String(userId), taskId, turn, conversation, usedTools, signal,

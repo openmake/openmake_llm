@@ -6,6 +6,7 @@
  */
 import type { WebSocket } from 'ws';
 import { RemoteExecutor } from './remote-executor';
+import type { TaskExecutor } from '../task-sandbox/executor';
 import { getLocalBridgeRegistry } from './registry';
 import { LOCAL_BRIDGE } from '../../config/local-bridge';
 import { getAuditService } from '../AuditService';
@@ -150,8 +151,10 @@ describe('RemoteExecutor 브라우저 기본값', () => {
         expect(new RemoteExecutor('task-1', 'user-none').isBrowserEnabled).toBe(false);
     });
 
-    it('browserStatePath 는 없다 — 로그인 상태는 기기의 전용 프로필에 남는다', () => {
-        expect(new RemoteExecutor('task-1', 'user-1').browserStatePath).toBeNull();
+    it('공유 샌드박스 브라우저는 없다 — 로그인 상태는 기기의 전용 프로필에 남고 브라우저는 runBrowserSpec 으로만 돈다', () => {
+        const executor: TaskExecutor = new RemoteExecutor('task-1', 'user-1');
+        expect(executor.runBrowserActions).toBeUndefined();
+        expect(typeof executor.runBrowserSpec).toBe('function');
     });
 });
 
@@ -391,10 +394,9 @@ describe('RemoteExecutor 로컬 브라우저 (Companion P2)', () => {
         });
     });
 
-    it('컨테이너용 runBrowser 경로로는 브리지 요청을 내보내지 않는다', async () => {
+    it('샌드박스 브라우저 경로(runBrowserActions)가 없어 브리지 요청이 그 길로 나가지 않는다', () => {
         const spy = jest.spyOn(getLocalBridgeRegistry(), 'request');
-        const r = await new RemoteExecutor('task-1', 'user-1').runBrowser('.browser-actions.json');
-        expect(r.exitCode).not.toBe(0);
+        expect('runBrowserActions' in new RemoteExecutor('task-1', 'user-1')).toBe(false);
         expect(spy).not.toHaveBeenCalled();
     });
 });

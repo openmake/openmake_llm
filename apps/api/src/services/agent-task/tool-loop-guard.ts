@@ -21,6 +21,7 @@ import { classifyBrowserAction } from '@openmake/config';
 import { DUPLICATE_TOOL_CALL_PREFIX, TOOL_LOOP_NOTE_MARKER, getToolLoopCycleNote, getToolLoopCycleBlockedResult, getRereadNote } from '../../prompts/agent-task-turn-loop';
 import { AGENT_TASK_TURN_LOOP } from '../../config/agent-task-turn-loop';
 import { hasSideEffects } from '../../config/tool-policy';
+import { isBrowserNotRunResult } from './browser-not-run';
 
 interface PriorRepetition {
     /** 직전까지 같은 이름·인자로 연속 실패한 횟수. */
@@ -67,6 +68,8 @@ function doneCalls(conversation: readonly ChatMessage[]): DoneCall[] {
             const content = typeof m.content === 'string' ? m.content : '';
             // 한 응답 안의 중복 호출에 준 짧은 결과는 실행 결과가 아니다 — 집계에서 뺀다(같은 결과 연속이 끊기지 않게).
             if (DUPLICATE_TOOL_CALL_RE.test(content)) continue;
+            // 공유 브라우저가 실행하지 않은 호출(사용자 조작 중·화면 미확인 등)도 실행 결과가 아니다
+            if (isBrowserNotRunResult(content)) continue;
             done.push({ ...callById.get(m.tool_call_id)!, content: stripLoopNotes(content) });
         }
     }

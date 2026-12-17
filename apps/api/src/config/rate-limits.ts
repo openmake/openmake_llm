@@ -119,6 +119,22 @@ export const RL_AGENT_TASK = {
 } as const;
 
 /**
+ * 공유 브라우저 넘겨받기 — 조작(입력)은 작업 예산과 나눠 쓰면 몇 분 만에 막히므로 전용 예산을 둔다.
+ * 입력은 사용자·작업당 1초, 그 밖의 쓰기(넘겨받기·돌려주기)는 사용자당 1분 기준이다.
+ */
+export const RL_BROWSER_SESSION_INPUT = {
+    windowMs: 1000,
+    limit: Number(process.env.RL_BROWSER_SESSION_INPUT) || 20,
+} as const;
+export const RL_BROWSER_SESSION_WRITE = {
+    windowMs: 60_000,
+    limit: Number(process.env.RL_BROWSER_SESSION_WRITE) || 60,
+} as const;
+
+/** `/api/agent-tasks` 아래에서 본 넘겨받기 경로 — 에이전트 작업 예산에서 뺀다(전용 예산을 쓴다) */
+export const BROWSER_SESSION_PATH = /^\/[^/]+\/browser-session(?:\/|$)/;
+
+/**
  * 대용량 업로드 레이트 리밋
  */
 export const RL_UPLOAD = {
@@ -302,6 +318,8 @@ const _windowMsInvariant = [
     { name: 'RL_MESSAGE_IMAGES', cfg: RL_MESSAGE_IMAGES },
     { name: 'RL_RESEARCH', cfg: RL_RESEARCH },
     { name: 'RL_AGENT_TASK', cfg: RL_AGENT_TASK },
+    { name: 'RL_BROWSER_SESSION_INPUT', cfg: RL_BROWSER_SESSION_INPUT },
+    { name: 'RL_BROWSER_SESSION_WRITE', cfg: RL_BROWSER_SESSION_WRITE },
     { name: 'RL_UPLOAD', cfg: RL_UPLOAD },
     { name: 'RL_CHUNK_UPLOAD', cfg: RL_CHUNK_UPLOAD },
     { name: 'RL_WEB_SEARCH', cfg: RL_WEB_SEARCH },

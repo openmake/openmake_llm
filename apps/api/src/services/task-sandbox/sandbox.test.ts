@@ -1,9 +1,12 @@
 import { mkdtemp, mkdir, writeFile, readFile, symlink, rm, chmod, stat } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join, sep } from 'path';
-import { buildRunArgs, buildBrowserRunArgs, buildWriteArgs, buildKillExecArgs, safeResolveWorkspacePath, safeRealWorkspacePath, sanitizeId, dirSizeBytes, listWorkspaceFilesAt, runProcess, TaskSandbox } from './sandbox';
+import { buildRunArgs, buildWriteArgs, buildKillExecArgs, safeResolveWorkspacePath, safeRealWorkspacePath, sanitizeId, dirSizeBytes, listWorkspaceFilesAt, runProcess, TaskSandbox } from './sandbox';
 import { getTaskSandboxConfig, resolveWriteViaContainer, browserDestGuardEnv } from '../../config/task-sandbox';
 import { PIPE_STATUS_TAG_PREFIX } from './pipe-status';
+
+/** docker 대역의 inspect — 이름이 같은 브라우저 컨테이너가 없을 때 docker 가 주는 답. create 가 이전 판 컨테이너를 확인한다 */
+const NO_CONTAINER_CASE = '  inspect*) echo "Error: No such object" >&2; exit 1 ;;';
 
 describe('task-sandbox pure functions', () => {
     const cfg = getTaskSandboxConfig();
@@ -203,6 +206,7 @@ describe('task-sandbox pure functions', () => {
                 '#!/bin/sh',
                 `printf '%s\\n' "$*" >> '${log}'`,
                 'case "$1" in',
+                NO_CONTAINER_CASE,
                 '  exec)',
                 opts.execFails ? '    echo "container is not running" >&2; exit 1 ;;'
                 : opts.runScript ? '    shift 3; exec "$1" "$2" "$3" "$4" "$FAKE_WS/${5#/workspace/}" ;;' : [
@@ -358,35 +362,6 @@ describe('task-sandbox pure functions', () => {
         });
     });
 
-    describe('buildBrowserRunArgs', () => {
-        it('별도 일회성(--rm) 컨테이너 + browserNetwork + 러너 실행', () => {
-            const r = buildBrowserRunArgs('/tmp/ws/abc', '.browser-actions.json', { ...cfg, browserNetwork: 'bridge' });
-            const j = r.join(' ');
-            expect(r.slice(0, 3)).toEqual(['run', '--rm', '--init']);
-            expect(j).toContain('--network bridge'); // browser 만 인터넷
-            expect(j).toContain('--cap-drop ALL');
-            expect(j).toContain('--user 1000:1000');
-            expect(j).toContain('-v /tmp/ws/abc:/workspace:rw');
-            expect(r.slice(-4)).toEqual([cfg.image, 'node', '/opt/browser/browser-runner.mjs', '.browser-actions.json']);
-        });
-        it('egress 프록시 URL 주입 시 internal 망 + BROWSER_PROXY env', () => {
-            const r = buildBrowserRunArgs('/tmp/ws/abc', '.browser-actions.json',
-                { ...cfg, egressNetwork: 'omk-egress-internal' }, 'http://omk-egress-proxy:8888');
-            const j = r.join(' ');
-            expect(j).toContain('--network omk-egress-internal'); // bridge 아님(직접 인터넷 차단)
-            expect(j).toContain('-e BROWSER_PROXY=http://omk-egress-proxy:8888');
-        });
-        it('목적지 검사 설정을 컨테이너 env 로 넘긴다', () => {
-            const r = buildBrowserRunArgs('/tmp/ws/abc', '.browser-actions.json', cfg, undefined, undefined,
-                ['BROWSER_GUARD_ALLOWED_HOSTS=rag.internal,127.0.0.1:9100']);
-            expect(r.join(' ')).toContain('-e BROWSER_GUARD_ALLOWED_HOSTS=rag.internal,127.0.0.1:9100');
-            expect(r.slice(-4)).toEqual([cfg.image, 'node', '/opt/browser/browser-runner.mjs', '.browser-actions.json']);
-        });
-        it('작업 컨테이너의 git 설정은 브라우저 일회성 컨테이너에 붙지 않는다', () => {
-            expect(buildBrowserRunArgs('/tmp/ws/abc', '.browser-actions.json', cfg).join(' ')).not.toContain('GIT_CONFIG');
-        });
-    });
-
     describe('browserDestGuardEnv', () => {
         it('기본은 넘길 것이 없다(러너의 검사는 켜져 있고 예외는 없다)', () => {
             expect(browserDestGuardEnv({})).toEqual([]);
@@ -410,6 +385,7 @@ describe('exec 타임아웃·취소 — 컨테이너 안 프로세스 정리', (
             '#!/bin/sh',
             `printf '%s\\n' "$*" >> '${log}'`,
             'case "$*" in',
+            NO_CONTAINER_CASE,
             '  *"-e OMK_EXEC_ID="*HANG*) exec sleep 30 ;;',
             '  *) exit 0 ;;',
             'esac',
@@ -480,7 +456,7 @@ describe('exec — 파이프라인 단계별 종료 코드(pipe-status)', () => 
     /** docker 대역 — `exec -e … <이름> sh -c <명령>` 은 호스트의 sh 로 그 명령을 workspace 에서 실제로 돌린다. 나머지는 성공. */
     async function shellDocker(dir: string, cwd: string): Promise<string> {
         const bin = join(dir, 'docker');
-        await writeFile(bin, ['#!/bin/sh', 'case "$1 $2" in', `  "exec -e") shift 4; cd '${cwd}' && exec "$@" ;;`, '  *) exit 0 ;;', 'esac', ''].join('\n'), 'utf8');
+        await writeFile(bin, ['#!/bin/sh', 'case "$1 $2" in', NO_CONTAINER_CASE, `  "exec -e") shift 4; cd '${cwd}' && exec "$@" ;;`, '  *) exit 0 ;;', 'esac', ''].join('\n'), 'utf8');
         await chmod(bin, 0o755);
         return bin;
     }

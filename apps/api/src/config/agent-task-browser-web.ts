@@ -6,6 +6,7 @@
  * @module config/agent-task-browser-web
  */
 
+import { createHash } from 'crypto';
 import { BROWSER_URL_GUARD_ENABLED } from './task-sandbox';
 
 function intEnv(raw: string | undefined, def: number): number {
@@ -13,22 +14,97 @@ function intEnv(raw: string | undefined, def: number): number {
     return Number.isFinite(n) && n > 0 ? n : def;
 }
 
-/** 에이전트 browser 도구의 일회성 컨테이너 실행. */
-export const BROWSER_RUN = {
-    /**
-     * 일회성 브라우저 컨테이너 이름 접두 — 뒤에 작업 id 와 호출마다 다른 꼬리가 붙는다.
-     * 영속 샌드박스(omk-task-)·넘겨받기 세션(omk-browser-)의 이름 필터에 걸리지 않는 값이어야 한다
-     * (docker 의 name 필터는 부분 일치다 — 걸리면 동시 실행 상한 집계에 섞인다).
-     */
-    CONTAINER_PREFIX: 'omk-brun-',
-    /** 브라우저 한 번 실행의 최소 상한(ms) — 명령 상한(TASK_SANDBOX_EXEC_TIMEOUT_MS)이 더 짧아도 이만큼은 준다. */
-    MIN_TIMEOUT_MS: intEnv(process.env.TASK_SANDBOX_BROWSER_MIN_TIMEOUT_MS, 90_000),
-    /**
-     * 실행이 끝난 뒤 넘겨받기(Take control) 여부를 다시 확인해, 그 사이 사용자가 넘겨받았으면 결과를 버린다.
-     * 호출마다 `docker inspect` 한 번이 더 든다. TASK_SANDBOX_BROWSER_TAKEOVER_RECHECK=false 로 끈다.
-     */
-    TAKEOVER_RECHECK_ENABLED: process.env.TASK_SANDBOX_BROWSER_TAKEOVER_RECHECK !== 'false',
+/** 공유 브라우저의 호출 실행 흐름(services/task-sandbox/browser-call-runner). */
+export const BROWSER_CALL = {
+    /** 이 서버가 동시에 띄우는 데몬 수 — 넘으면 에이전트 제어 중 가장 오래 쉰 것을 내리고, 없으면 기다린다 */
+    MAX_DAEMONS: intEnv(process.env.TASK_SANDBOX_BROWSER_MAX, 4),
+    /** 자리가 나기를 기다리는 상한(ms) — 넘으면 실행하지 않는다(capacity). 다른 방식으로 몰래 실행하지 않는다 */
+    CAPACITY_WAIT_MS: 60_000,
+    /** 사용자가 조작 중일 때 돌려받기를 기다리는 상한(ms) — 기다린 시간은 작업 시간 예산에서 뺀다 */
+    CONTROL_WAIT_MS: 60_000,
+    /** 호출 하나 전체의 상한(ms) — 넘으면 cancel 로 현재 액션 뒤에 멈춘다. env 이름은 종전 일회성 러너의 상한을 잇는다 */
+    CALL_TIMEOUT_MS: intEnv(process.env.TASK_SANDBOX_BROWSER_MIN_TIMEOUT_MS, 90_000),
+    /** cancel 뒤 결과를 더 기다리는 상한(ms) — 진행 중 액션 하나(상한 20초)와 전송 여유 */
+    CANCEL_GRACE_MS: 45_000,
+    /** 자리·돌려받기 확인 간격(ms) */
+    POLL_MS: 1000,
+    /** 넘겨받기 요청 한 번이 진행 중 액션이 끝나기를 기다리는 시간(ms) — 넘으면 handing_over 로 두고 웹이 다시 확인한다 */
+    TAKEOVER_PAUSE_WAIT_MS: 2000,
+    /** 넘겨받은 사용자 입력 응답의 전송 여유(ms) — 데몬의 입력 상한(BROWSER_DAEMON.INPUT_TIMEOUT_MS)에 더한다 */
+    INPUT_REPLY_MARGIN_MS: 2000,
 } as const;
+
+/**
+ * 작업마다 하나인 공유 샌드박스 브라우저 데몬(infra/task-runtime/browser-daemon.mjs) — 컨테이너 시작·명령 전송.
+ * 명령은 `docker exec -i … curl` 로 컨테이너 안 루프백에만 보낸다(호스트로 포트를 열지 않는다).
+ */
+export const BROWSER_DAEMON = {
+    /** 데몬과 맞춰야 하는 규약 버전 — 컨테이너 라벨에도 싣고, 다르면 다시 쓰지 않고 새로 띄운다 */
+    PROTOCOL: 1,
+    /** 컨테이너 이름 접두 — 뒤에 작업 id. 영속 샌드박스(omk-task-)의 이름 필터에 걸리지 않아야 한다 */
+    CONTAINER_PREFIX: 'omk-browser-',
+    /** 이미지 안 데몬 경로 */
+    SCRIPT_PATH: '/opt/browser/browser-daemon.mjs',
+    /** 컨테이너 안 루프백 포트 */
+    PORT: 9334,
+    /** 명령 하나의 전송 상한(ms) — 넘으면 실패가 아니라 "모름"으로 돌려준다. result·pause 의 대기(WAIT_MAX_MS)보다 길어야 한다 */
+    COMMAND_TIMEOUT_MS: intEnv(process.env.TASK_SANDBOX_BROWSER_COMMAND_TIMEOUT_MS, 30_000),
+    /** result·pause 가 데몬 안에서 한 번에 기다리는 상한(ms) */
+    WAIT_MAX_MS: 15_000,
+    /** 데몬이 뜨기를 기다리는 상한(ms) */
+    READY_TIMEOUT_MS: intEnv(process.env.TASK_SANDBOX_BROWSER_READY_TIMEOUT_MS, 30_000),
+    /** 명령이 이만큼 없으면 데몬이 스스로 끝난다 — 서버가 사라졌을 때의 안전장치(유휴 정리는 서버의 점검이 맡는다) */
+    IDLE_EXIT_MS: intEnv(process.env.TASK_SANDBOX_BROWSER_DAEMON_IDLE_EXIT_MS, 40 * 60_000),
+    /**
+     * 사용자 입력(클릭·키·스크롤) 하나의 데몬 안 상한(ms) — 멈춘 페이지에서도 넘으면 실패로 답한다. 글자 입력은 글자당 10ms 를,
+     * 이동(goto·back)은 이동 상한 20초 + 5초를 따른다. 넘겨받기 입력 라우트의 응답 상한은 이 값 + 전송 여유다
+     */
+    INPUT_TIMEOUT_MS: intEnv(process.env.TASK_SANDBOX_BROWSER_INPUT_TIMEOUT_MS, 5000),
+    /** 응답 글자 수 상한(UTF-16 단위, runProcess outputCap) — result 에 스크린샷(base64)이 실린다 */
+    OUTPUT_CAP: 16 * 1024 * 1024,
+    /** 한 호출의 스크린샷 총량(base64 글자) — 넘는 스크린샷은 실패로 돌려 응답이 OUTPUT_CAP 을 넘지 않게 한다 */
+    SCREENSHOT_BUDGET_CHARS: 6 * 1024 * 1024,
+    /**
+     * 컨테이너 라벨 키. EGRESS 는 시작 때의 외부 연결 설정(프록시 주소·망) 지문 — 서버를 다시 띄우며 설정이 바뀌면
+     * 옛 주소를 쥔 데몬의 연결이 모두 실패하므로 다시 쓰지 않고 새로 띄운다
+     */
+    LABEL: { ROLE: 'omk.role', TASK: 'omk.task', ENV: 'omk.env', PROTOCOL: 'omk.browser-protocol', EGRESS: 'omk.egress' },
+    /** omk.role 값 */
+    ROLE: 'browser',
+} as const;
+
+/**
+ * 컨테이너 라벨 omk.env 의 값 — 같은 docker 호스트를 쓰는 다른 설치의 브라우저를 정리 대상으로 삼지 않으려는 구분.
+ * TASK_SANDBOX_BROWSER_ENV_LABEL 이 없으면 작업 공간 루트에서 정한다(설치마다 다르고, 재시작해도 같다).
+ */
+export function browserDaemonEnvLabel(workspaceRoot: string, env: NodeJS.ProcessEnv = process.env): string {
+    const set = (env.TASK_SANDBOX_BROWSER_ENV_LABEL ?? '').trim();
+    if (set) return set.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 63);
+    return `ws-${createHash('sha256').update(workspaceRoot).digest('hex').slice(0, 12)}`;
+}
+
+/** 공유 브라우저의 유휴 종료·반환과 주인 없는 컨테이너 정리(services/task-sandbox/browser-lifecycle). */
+export const BROWSER_LIFECYCLE = {
+    /** 에이전트 제어인 브라우저를 로그인 상태 저장 뒤 내리는 무활동 시간(ms) */
+    AGENT_IDLE_MS: intEnv(process.env.TASK_SANDBOX_BROWSER_AGENT_IDLE_MS, 10 * 60_000),
+    /** 넘겨받은 사용자의 조작이 없으면 답 없이 에이전트에게 돌려주는 시간(ms) */
+    USER_IDLE_MS: intEnv(process.env.TASK_SANDBOX_BROWSER_SESSION_IDLE_MS, 10 * 60_000),
+    /** 사용자에게 브라우저 조작을 부탁한 질문이 답을 기다리는 동안의 무활동 시간(ms) — 위 둘 대신 쓴다 */
+    HANDOFF_IDLE_MS: intEnv(process.env.TASK_SANDBOX_BROWSER_HANDOFF_IDLE_MS, 30 * 60_000),
+    /** 유휴·사라진 브라우저 점검 주기(ms) */
+    CHECK_INTERVAL_MS: 60_000,
+    /** 끝난 작업의 브라우저 컨테이너를 찾는 주기(ms) */
+    ORPHAN_SWEEP_INTERVAL_MS: 10 * 60_000,
+    /** 자리가 모자랄 때 이만큼 쉰 에이전트 브라우저만 내린다(ms) — 호출과 호출 사이에 빼앗지 않는다 */
+    EVICT_MIN_IDLE_MS: 30_000,
+    /** 로그인 상태 파일 하나의 크기 상한(byte) — 넘으면 저장하지 않는다 */
+    LOGIN_STATE_MAX_BYTES: 8 * 1024 * 1024,
+} as const;
+
+/** 로그인 상태를 두는 비공개 폴더 — 작업 폴더 밖이라 에이전트의 셸이 보지 못한다. 기본은 작업 공간 루트 옆 */
+export function browserLoginStateRoot(workspaceRoot: string, env: NodeJS.ProcessEnv = process.env): string {
+    return (env.TASK_SANDBOX_BROWSER_STATE_ROOT ?? '').trim() || `${workspaceRoot.replace(/\/+$/, '')}-browser-state`;
+}
 
 /** 브라우저 실행 결과 검사(services/task-sandbox/browser-result-guard). */
 export const BROWSER_RESULT_GUARD = {

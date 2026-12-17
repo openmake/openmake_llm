@@ -5,6 +5,7 @@ type Q = { question: string; options?: string[]; recommended?: string };
 const lib = require('../../../../web/lib/hitl-question') as {
     structuredQuestions: (toolName: string, args?: Record<string, unknown>) => { intro: string; questions: Q[] } | null;
     composeStructuredAnswer: (questions: readonly Q[], picks: Readonly<Record<number, string>>) => string;
+    isBrowserHandoffQuestion: (toolName: string, args?: Record<string, unknown>) => boolean;
 };
 
 describe('web hitl-question — 구조화 질문', () => {
@@ -37,5 +38,15 @@ describe('web hitl-question — 구조화 질문', () => {
         expect(lib.composeStructuredAnswer(args.questions, { 0: '서울', 1: '월 10만원' })).toBe('1) 서울; 2) 월 10만원');
         expect(lib.composeStructuredAnswer(args.questions, { 1: '월 10만원' })).toBe('2) 월 10만원');
         expect(lib.composeStructuredAnswer(args.questions, {})).toBe('');
+    });
+});
+
+describe('web hitl-question — 브라우저 넘겨받기 질문', () => {
+    it('ask_human 에 handoff:browser 가 있을 때만 "브라우저 열기" 대상이다', () => {
+        expect(lib.isBrowserHandoffQuestion('ask_human', { question: '로그인해 주세요', handoff: 'browser' })).toBe(true);
+        expect(lib.isBrowserHandoffQuestion('ask_human', { question: '계속할까요?' })).toBe(false);
+        expect(lib.isBrowserHandoffQuestion('ask_human', { question: 'q', handoff: 'terminal' })).toBe(false);
+        expect(lib.isBrowserHandoffQuestion('ask_human', undefined)).toBe(false);
+        expect(lib.isBrowserHandoffQuestion('mcp_elicit', { handoff: 'browser' })).toBe(false);
     });
 });

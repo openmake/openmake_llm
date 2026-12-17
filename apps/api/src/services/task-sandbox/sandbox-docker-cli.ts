@@ -6,9 +6,7 @@
  */
 import { spawn } from 'child_process';
 import { cappedUtf8Text } from '../../utils/capped-utf8-text';
-import { randomUUID } from 'crypto';
-import { browserDestGuardEnv, TASK_SANDBOX_GIT_ENV, type TaskSandboxConfig } from '../../config/task-sandbox';
-import { BROWSER_RUN } from '../../config/agent-task-browser-web';
+import { TASK_SANDBOX_GIT_ENV, type TaskSandboxConfig } from '../../config/task-sandbox';
 import type { ExecResult } from './executor';
 import { SANDBOX_WORKSPACE_DIR } from './workspace-path';
 import { tapOutput } from './live-terminal';
@@ -19,6 +17,24 @@ const WORKSPACE = SANDBOX_WORKSPACE_DIR;
 /** docker 식별자 안전화. */
 export function sanitizeId(id: string): string {
     return id.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 64) || 'unknown';
+}
+
+/**
+ * PURE: 샌드박스 컨테이너 공통 격리 플래그 — 권한 제거·자원 상한·비-root·읽기 전용 루트(쓰기는 tmpfs 만).
+ * 영속 샌드박스·브라우저(일회성 러너·공유 데몬) 모두 같은 값을 쓴다 — 브라우저라고 더 넓어지지 않는다.
+ */
+export function isolationFlags(cfg: TaskSandboxConfig): string[] {
+    return [
+        '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
+        '--pids-limit', String(cfg.pidsLimit), '--memory', cfg.memory, '--memory-swap', cfg.memory, '--cpus', cfg.cpus,
+        '--user', cfg.user,
+        '--read-only', '--tmpfs', '/tmp:rw,exec', '--tmpfs', '/run:rw',
+    ];
+}
+
+/** 브라우저 컨테이너의 망 — egress 프록시가 있으면 internal 망(인터넷 직접 차단), 없으면 browserNetwork(bridge). */
+export function browserNetworkOf(cfg: TaskSandboxConfig, proxyUrl?: string): string {
+    return proxyUrl ? cfg.egressNetwork : (cfg.browserNetwork || 'bridge');
 }
 
 /**
@@ -36,51 +52,13 @@ export function buildRunArgs(
     const net = 'none';
     const a: string[] = ['run', '-d', '--init', '--name', containerName];
     a.push('--network', net);
-    a.push('--cap-drop', 'ALL', '--security-opt', 'no-new-privileges');
-    a.push('--pids-limit', String(cfg.pidsLimit), '--memory', cfg.memory, '--memory-swap', cfg.memory, '--cpus', cfg.cpus);
-    a.push('--user', cfg.user);
-    a.push('--read-only', '--tmpfs', '/tmp:rw,exec', '--tmpfs', '/run:rw');
+    a.push(...isolationFlags(cfg));
     a.push('-v', `${hostWorkdir}:${WORKSPACE}:rw`);
     a.push('-w', WORKSPACE);
     // git 소유자 검사 해제 — docker exec 로 띄우는 셸·스크립트가 모두 물려받는다(TASK_SANDBOX_GIT_ENV 주석).
     for (const kv of TASK_SANDBOX_GIT_ENV) a.push('-e', kv);
     a.push(cfg.image, 'tail', '-f', '/dev/null');
     return a;
-}
-
-/**
- * PURE: 브라우저 전용 일회성 컨테이너 `docker run --rm` 인자 (유닛테스트 대상).
- * 메인 샌드박스(network none)와 분리 — browser 만 browserNetwork(기본 bridge)에서 실행해
- * bash/python 의 인터넷 미접근을 보장한다. workspace 는 공유(스크린샷·결과 저장).
- */
-export function buildBrowserRunArgs(
-    hostWorkdir: string,
-    actionsRelPath: string,
-    cfg: TaskSandboxConfig,
-    proxyUrl?: string,
-    /** 시간 초과 때 지울 수 있게 붙이는 이름(browserRunContainerName). */
-    containerName?: string,
-    /** 러너의 목적지 검사 설정(`KEY=값`). */
-    guardEnv: readonly string[] = browserDestGuardEnv(),
-): string[] {
-    const a: string[] = ['run', '--rm', '--init', ...(containerName ? ['--name', containerName] : [])];
-    // egress 프록시 ON: internal 망(인터넷 직접 차단) + 프록시 env. OFF: browserNetwork(bridge).
-    a.push('--network', proxyUrl ? cfg.egressNetwork : (cfg.browserNetwork || 'bridge'));
-    a.push('--cap-drop', 'ALL', '--security-opt', 'no-new-privileges');
-    a.push('--pids-limit', String(cfg.pidsLimit), '--memory', cfg.memory, '--memory-swap', cfg.memory, '--cpus', cfg.cpus);
-    a.push('--user', cfg.user);
-    a.push('--read-only', '--tmpfs', '/tmp:rw,exec', '--tmpfs', '/run:rw');
-    a.push('-v', `${hostWorkdir}:${WORKSPACE}:rw`);
-    a.push('-w', WORKSPACE);
-    if (proxyUrl) a.push('-e', `BROWSER_PROXY=${proxyUrl}`);
-    for (const kv of guardEnv) a.push('-e', kv);
-    a.push(cfg.image, 'node', '/opt/browser/browser-runner.mjs', actionsRelPath);
-    return a;
-}
-
-/** 일회성 브라우저 컨테이너 이름 — 접두 + 작업 id + 호출마다 다른 꼬리(같은 작업의 호출이 겹쳐도 충돌하지 않는다). */
-export function browserRunContainerName(taskId: string): string {
-    return `${BROWSER_RUN.CONTAINER_PREFIX}${sanitizeId(taskId)}-${randomUUID().slice(0, 8)}`;
 }
 
 /**

@@ -22,7 +22,8 @@ import { Button, Badge, Card } from "@/components/ui/primitives";
 import { ApiClient } from "@/lib/api-client";
 import { notify } from "@/lib/toast";
 import { useAppStore } from "@/lib/store";
-import { isQuestionApproval, elicitationHint, structuredQuestions } from "@/lib/hitl-question";
+import { isQuestionApproval, isBrowserHandoffQuestion, elicitationHint, structuredQuestions } from "@/lib/hitl-question";
+import { BrowserHandoffButton } from "@/components/agent-tasks/browser-handoff-button";
 import { QuestionChoices } from "./question-choices";
 import { onAgentTaskChange } from "@/lib/agent-task-change";
 import { REJECT_REASON_MAX_CHARS } from "@/lib/constants/ui-limits";
@@ -119,7 +120,8 @@ export function TaskApprovals({ onRefreshAction, targetId }: { onRefreshAction?:
     }
   }
 
-  if (loading) {
+  // 처음 읽을 때만 스피너 — 다시 읽는 동안 목록을 지우면 카드에서 연 브라우저 넘겨받기 창이 함께 사라진다
+  if (loading && items.length === 0 && recent.length === 0) {
     return (
       <div className="grid place-items-center py-10 text-muted">
         <Loader2 className="h-5 w-5 animate-spin" />
@@ -262,6 +264,11 @@ export function TaskApprovals({ onRefreshAction, targetId }: { onRefreshAction?:
                   {acting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
                   {t("tasks.sendAnswer")}
                 </Button>
+              )}
+              {/* 브라우저에서 직접 해 달라는 질문 — 넘겨받아 마친 뒤 "완료하고 돌려주기"로 답한다 */}
+              {isBrowserHandoffQuestion(a.toolName, a.args) && (
+                <BrowserHandoffButton taskId={a.taskId} approvalId={a.approvalId} question={summary.text} disabled={acting}
+                  onDone={() => { void load(); onRefreshAction?.(); }} />
               )}
               {!isQuestion && (
                 <Button

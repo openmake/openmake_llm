@@ -10,6 +10,14 @@ export function isQuestionApproval(toolName: string): boolean {
   return HITL_QUESTION_TOOLS.has(toolName);
 }
 
+/**
+ * 브라우저 넘겨받기를 요청한 질문인가 — 에이전트가 `ask_human` 에 `handoff:'browser'` 를 실었다(공유 샌드박스 브라우저 1단계).
+ * 서버는 샌드박스 브라우저를 쓸 수 있는 작업에서만 이 인자를 남긴다. 질문 카드가 "브라우저 열기"를 보인다.
+ */
+export function isBrowserHandoffQuestion(toolName: string, args?: Record<string, unknown>): boolean {
+  return toolName === "ask_human" && args?.handoff === "browser";
+}
+
 interface ElicitSchemaLike {
   properties?: Record<string, { type?: string }>;
   required?: string[];

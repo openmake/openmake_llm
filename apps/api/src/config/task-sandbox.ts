@@ -69,16 +69,15 @@ export interface TaskSandboxConfig {
     workspaceTtlMs: number;
     /**
      * 브라우저 도구 활성 여부(기본 true). 메인 샌드박스는 항상 TASK_SANDBOX_NETWORK(기본 none)이고,
-     * browser 만 별도 일회성 컨테이너(browserNetwork)에서 실행 — bash/python 은 인터넷 미접근.
+     * browser 만 작업마다 하나인 별도 컨테이너(browserNetwork)에서 실행 — bash/python 은 인터넷 미접근.
      */
     browserEnabled: boolean;
     /**
-     * 브라우저 세션 지속(#2 Part A, 기본 false). ON 시 브라우저 호출 간 storageState(쿠키·localStorage)를
-     * workspace 파일(.browser-state.json)에 저장/복원 → 로그인 유지. 일회성 컨테이너 모델은 무변경
-     * (컨테이너는 계속 --rm, 상태만 workspace 에 영속). 파일은 task 격리·정리와 동일 수명.
+     * 로그인 유지(기본 false). ON 이면 공유 브라우저가 내려갔다 다시 열려도 storageState(쿠키·localStorage)를 되살린다.
+     * 상태는 작업 폴더 밖 비공개 폴더에 둔다(services/task-sandbox/browser-login-state) — 작업 공간과 수명이 같다.
      */
     browserPersist: boolean;
-    /** 브라우저 전용 일회성 컨테이너의 네트워크(기본 bridge — 브라우저는 인터넷 필요). egress 프록시 ON 시 무시. */
+    /** 공유 브라우저 컨테이너의 네트워크(기본 bridge — 브라우저는 인터넷 필요). egress 프록시 ON 시 무시. */
     browserNetwork: string;
     /**
      * 브라우저 egress 프록시(네트워크 레벨 도메인 allowlist) 활성 여부(운영 기본 ON(W3), dev/test 기본 OFF).
@@ -229,15 +228,8 @@ export const APPROVAL_PREVIEW = {
     DIFF_MAX_CHARS: parseInt(process.env.APPROVAL_PREVIEW_DIFF_MAX_CHARS || '32768', 10),
 } as const;
 
-/**
- * 브라우저 넘겨받기(Take control) — 사용자가 에이전트의 브라우저 세션을 직접 조작한다.
- * 세션은 작업별 컨테이너 하나이고, 명령은 `docker exec` 로만 전달한다(호스트로 포트를 열지 않는다).
- */
+/** 공유 브라우저의 화면과 넘겨받은 사용자의 입력 상한. 데몬·수명 설정은 config/agent-task-browser-web. */
 export const BROWSER_SESSION = {
-    /** 입력이 없으면 세션을 내리는 시간(ms) — 로그인 상태를 저장한 뒤 종료한다. */
-    IDLE_MS: intEnv(process.env.TASK_SANDBOX_BROWSER_SESSION_IDLE_MS, 10 * 60_000),
-    /** 컨테이너 안 루프백 포트 */
-    PORT: 9333,
     /** 화면 크기 — 클릭 좌표 검증과 스크린샷의 기준 */
     VIEWPORT: { width: 1280, height: 800 },
     /** 스크린샷 JPEG 품질 */
@@ -246,16 +238,6 @@ export const BROWSER_SESSION = {
     TEXT_MAX: 2000,
     /** 한 번에 스크롤할 수 있는 거리(px) */
     SCROLL_MAX: 5000,
-    /** 에이전트 browser 도구와 함께 쓰는 로그인 상태 파일(workspace 상대경로) */
-    STATE_FILE: '.browser-state.json',
-    /** workspace 에 써 두고 실행하는 세션 스크립트(이미지 재빌드 없이 배포) */
-    SCRIPT_FILE: '.omk-browser-session.mjs',
-    /** 세션이 뜰 때까지 기다리는 시간(ms) */
-    READY_TIMEOUT_MS: 30_000,
-    /** 명령 하나의 상한(ms) */
-    COMMAND_TIMEOUT_MS: 30_000,
-    /** 명령 응답 크기 상한 — 글자 수(UTF-16 단위, runProcess outputCap). 스크린샷(base64)이 실린다 */
-    OUTPUT_CAP: 4 * 1024 * 1024,
 } as const;
 
 /**
@@ -266,7 +248,7 @@ export const BROWSER_SESSION = {
 export const BROWSER_URL_GUARD_ENABLED = process.env.TASK_SANDBOX_BROWSER_URL_GUARD !== 'false';
 
 /**
- * 브라우저 컨테이너에 넘기는 목적지 검사 설정(`-e` 값 목록) — 러너(infra/task-runtime/browser-runner.mjs)가
+ * 브라우저 컨테이너에 넘기는 목적지 검사 설정(`-e` 값 목록) — 공유 브라우저 데몬(infra/task-runtime/browser-daemon.mjs)이
  * 컨테이너 안에서 리다이렉트·하위 요청까지 같은 기준으로 막는다. 실행 전 검사와 같은 스위치·같은 허용 예외를 쓴다.
  * egress 프록시를 켠 배포에서는 러너가 이 값을 쓰지 않는다(프록시가 검사한다).
  */

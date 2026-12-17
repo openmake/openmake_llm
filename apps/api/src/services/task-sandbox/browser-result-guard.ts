@@ -29,8 +29,8 @@ function isHttpUrl(v: unknown): v is string {
 export function visitedUrls(stdout: string): string[] {
     const found: unknown[] = [];
     try {
-        const obj = JSON.parse(stdout) as { finalUrl?: unknown; results?: unknown } | null;
-        found.push(obj?.finalUrl);
+        const obj = JSON.parse(stdout) as { finalUrl?: unknown; results?: unknown; screen?: { url?: unknown } } | null;
+        found.push(obj?.finalUrl, obj?.screen?.url);
         if (Array.isArray(obj?.results)) for (const r of obj.results) found.push((r as { url?: unknown } | null)?.url);
     } catch {
         // 출력 상한에 잘렸으면 JSON 이 깨진다 — 주소 필드만 찾는다
@@ -76,17 +76,44 @@ interface GuardOptions {
     botNotice?: boolean;
 }
 
-/** 실행 결과를 검사해 모델에 줄 결과를 돌려준다. 문제가 없으면 받은 결과 그대로. */
-export async function guardBrowserResult(r: ExecResult, opts: GuardOptions = {}): Promise<ExecResult> {
+/** 막힌 주소에서 온 결과에서 지우는 내용 필드 — 실행 상태(status·ok·error·단계)는 남겨 무엇을 실행했는지는 알 수 있게 한다 */
+const CONTENT_FIELDS = ['text', 'html', 'elements', 'screen', 'url', 'finalUrl', 'title', 'dialogs', 'image', 'path', 'value'];
+
+/** PURE: 러너 결과 객체에서 내용 필드를 지운 사본(결과 배열·screen 포함). */
+export function stripBrowserContent(run: Record<string, unknown>): Record<string, unknown> {
+    const strip = (o: Record<string, unknown>): Record<string, unknown> =>
+        Object.fromEntries(Object.entries(o).filter(([k]) => !CONTENT_FIELDS.includes(k)));
+    const out = strip(run);
+    if (Array.isArray(run.results)) {
+        out.results = run.results.map((r) => (r && typeof r === 'object' ? strip(r as Record<string, unknown>) : r));
+    }
+    return out;
+}
+
+/** 주소 중 목적지 가드를 통과하지 못한 것(리다이렉트 검사가 꺼져 있으면 빈 목록). */
+export async function blockedBrowserUrls(urls: readonly string[], opts: GuardOptions = {}): Promise<string[]> {
+    if (!(opts.redirectGuard ?? BROWSER_RESULT_GUARD.REDIRECT_GUARD_ENABLED)) return [];
     const validate = opts.validate ?? ((url: string) => validateOutboundUrl(url));
-    if (opts.redirectGuard ?? BROWSER_RESULT_GUARD.REDIRECT_GUARD_ENABLED) {
-        const blocked: string[] = [];
-        for (const url of visitedUrls(r.stdout)) {
-            try { await validate(url); } catch { blocked.push(url); }
-        }
-        if (blocked.length > 0) {
-            return { ...r, stdout: '', stderr: getBrowserRedirectBlockedMessage(blocked), exitCode: -1 };
-        }
+    const blocked: string[] = [];
+    for (const url of [...new Set(urls.filter(isHttpUrl))]) {
+        try { await validate(url); } catch { blocked.push(url); }
+    }
+    return blocked;
+}
+
+/**
+ * 실행 결과를 검사해 모델에 줄 결과를 돌려준다. 문제가 없으면 받은 결과 그대로.
+ * 막힌 주소에 도착했으면 내용 필드만 지우고 액션별 status 는 남긴다(masked) — 무엇이 실행됐는지(쓰기 결과 불명 포함)는 모델이 알아야 한다.
+ */
+export async function guardBrowserResult(r: ExecResult, opts: GuardOptions = {}): Promise<ExecResult & { masked?: boolean }> {
+    const blocked = await blockedBrowserUrls(visitedUrls(r.stdout), opts);
+    if (blocked.length > 0) {
+        let stdout = '';
+        try {
+            const parsed = JSON.parse(r.stdout) as unknown;
+            if (parsed && typeof parsed === 'object') stdout = JSON.stringify(stripBrowserContent(parsed as Record<string, unknown>));
+        } catch { /* 잘린 출력 — 상태도 믿을 수 없어 통째로 뺀다 */ }
+        return { ...r, stdout, stderr: getBrowserRedirectBlockedMessage(blocked), exitCode: -1, masked: true };
     }
     // 경고는 stderr 뒤에 붙인다 — stdout(JSON)은 계측·절차 스킬이 파싱하므로 건드리지 않는다.
     if ((opts.botNotice ?? BROWSER_BOT_BLOCK.NOTICE_ENABLED) && looksBotBlocked(r.stdout)) {
