@@ -13,7 +13,7 @@ import { createLogger } from '../../utils/logger';
 import type { ExecResult } from './executor';
 import { runProcess } from './sandbox-docker-cli';
 import {
-    browserDaemonContainerName, buildBrowserDaemonBody, buildBrowserDaemonExecArgs, buildBrowserDaemonRunArgs,
+    browserDaemonContainerName, browserDaemonEgressLabel, buildBrowserDaemonBody, buildBrowserDaemonExecArgs, buildBrowserDaemonRunArgs,
     classifyDaemonExec, type BrowserDaemonCommand, type BrowserDaemonFence, type BrowserDaemonOutcome,
 } from './browser-daemon-args';
 
@@ -41,6 +41,8 @@ export type BrowserDaemonContainer =
         running: boolean;
         /** 작업 폴더를 붙인 옛 세션 컨테이너이거나 규약 버전이 다르다 — 다시 쓰지 않는다 */
         legacy: boolean;
+        /** 시작 뒤 외부 연결 설정(프록시 주소·망)이 바뀌었다 — 옛 주소로는 모든 연결이 실패하므로 다시 쓰지 않는다 */
+        egressChanged: boolean;
         /** 다른 설치(omk.env)의 컨테이너 — 건드리지 않는다 */
         foreign: boolean;
     };
@@ -100,6 +102,7 @@ export async function inspectBrowserDaemon(
         running: running === 'true',
         legacy: labels[BROWSER_DAEMON.LABEL.PROTOCOL] !== String(BROWSER_DAEMON.PROTOCOL)
             || mounts.split(' ').includes(LEGACY_MOUNT),
+        egressChanged: labels[BROWSER_DAEMON.LABEL.EGRESS] !== browserDaemonEgressLabel(cfg),
         foreign: env !== undefined && env !== browserDaemonEnvLabel(cfg.workspaceRoot),
     };
 }
@@ -112,6 +115,9 @@ function identity(outcome: BrowserDaemonOutcome): { instanceId: string; epoch: n
     if (outcome.kind !== 'reply') return null;
     return outcome.reply.ok ? { instanceId: outcome.reply.instanceId, epoch: outcome.reply.epoch } : 'rejected';
 }
+
+/** 데몬은 살았는데 브라우저 프로세스만 죽었다 — 모든 액션이 실패하므로 컨테이너째 다시 띄운다 */
+const browserDead = (outcome: BrowserDaemonOutcome): boolean => outcome.kind === 'reply' && outcome.reply.browserAlive === false;
 
 /**
  * 이 작업의 데몬이 떠 있게 한다. 이미 떠 있는 같은 규약의 데몬은 그대로 쓰고(started:false), 옛 세션 컨테이너·멈춘 것은
@@ -130,12 +136,15 @@ export async function ensureBrowserDaemon(
     const found = await inspectBrowserDaemon(taskId, cfg, deps);
     if (found.state === 'present') {
         if (found.foreign) throw new BrowserDaemonError('다른 설치의 브라우저 컨테이너가 같은 이름으로 있습니다', 'foreign');
-        if (found.running && !found.legacy) {
+        if (found.running && !found.legacy && !found.egressChanged) {
             const outcome = await ping();
             const id = identity(outcome);
             if (id === 'rejected') throw new BrowserDaemonError('브라우저 데몬이 명령을 거절했습니다', 'rejected');
-            if (id) return { ...id, started: false };
+            if (id && !browserDead(outcome)) return { ...id, started: false };
             if (outcome.kind === 'unknown') throw new BrowserDaemonError('브라우저 데몬의 응답을 알 수 없습니다', 'unknown');
+            if (id) logger.warn(`[${taskId}] 브라우저 프로세스가 죽어 데몬을 다시 띄웁니다`);
+        } else if (found.running && found.egressChanged && !found.legacy) {
+            logger.warn(`[${taskId}] 외부 연결 설정이 바뀌어 브라우저 데몬을 다시 띄웁니다`);
         }
         await removeContainer(taskId, cfg, run);
     }

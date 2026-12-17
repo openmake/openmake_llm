@@ -6,10 +6,12 @@
  *
  * @module services/task-sandbox/browser-daemon-args
  */
+import { createHash } from 'crypto';
 import { BROWSER_DAEMON, browserDaemonEnvLabel } from '../../config/agent-task-browser-web';
 import { BROWSER_SESSION, browserDestGuardEnv, type TaskSandboxConfig } from '../../config/task-sandbox';
 import type { DaemonResult, BrowserActionResult } from '../../utils/browser-call-rules';
 import type { ExecResult } from './executor';
+import { egressProxyUrl } from './egress-proxy-url';
 import { browserNetworkOf, isolationFlags, sanitizeId } from './sandbox-docker-cli';
 
 /** 서버 소유 번호와 제어 세대 — 모든 명령에 싣는다 */
@@ -55,6 +57,16 @@ export function browserDaemonContainerName(taskId: string): string {
     return `${BROWSER_DAEMON.CONTAINER_PREFIX}${sanitizeId(taskId)}`;
 }
 
+/**
+ * PURE: 데몬이 시작 때 받는 외부 연결 설정(망·프록시 주소·검사 프록시 설정)의 지문.
+ * 프록시 주소는 env(컨테이너 이름·포트)로 정해져 서버를 다시 띄우며 바뀔 수 있다 — 바뀌면 옛 주소를 쥔 데몬의 연결이 모두 실패한다.
+ */
+export function browserDaemonEgressLabel(cfg: TaskSandboxConfig): string {
+    const proxy = cfg.egressProxyEnabled ? egressProxyUrl(cfg) : '';
+    const parts = [browserNetworkOf(cfg, proxy || undefined), proxy, ...(proxy ? [] : browserDestGuardEnv())];
+    return createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 16);
+}
+
 /** 컨테이너 라벨(키, 값) — 정리 점검이 설치 환경·작업·규약 버전으로 대조한다 */
 export function browserDaemonLabels(taskId: string, cfg: TaskSandboxConfig): Array<[string, string]> {
     return [
@@ -62,6 +74,7 @@ export function browserDaemonLabels(taskId: string, cfg: TaskSandboxConfig): Arr
         [BROWSER_DAEMON.LABEL.TASK, taskId],
         [BROWSER_DAEMON.LABEL.ENV, browserDaemonEnvLabel(cfg.workspaceRoot)],
         [BROWSER_DAEMON.LABEL.PROTOCOL, String(BROWSER_DAEMON.PROTOCOL)],
+        [BROWSER_DAEMON.LABEL.EGRESS, browserDaemonEgressLabel(cfg)],
     ];
 }
 

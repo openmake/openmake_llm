@@ -14,6 +14,7 @@ import { spawn } from 'child_process';
 import type { TaskSandboxConfig } from '../../config/task-sandbox';
 import { createLogger } from '../../utils/logger';
 import { cappedUtf8Text } from '../../utils/capped-utf8-text';
+import { egressProxyUrl } from './egress-proxy-url';
 
 const logger = createLogger('EgressProxy');
 
@@ -193,6 +194,6 @@ export async function ensureEgressProxy(cfg: TaskSandboxConfig, exec: DockerRun 
     }
     // 이미 떠 있던 프록시도 listen 을 확인한다 — 다른 경로가 방금 띄워 아직 listen 전일 수 있다(2026-11-08 점검).
     await waitProxyReady(cfg, exec);
-    return `http://${cfg.egressProxyContainer}:${cfg.egressProxyPort}`;
+    return egressProxyUrl(cfg);
 }
 

@@ -14,21 +14,24 @@ function intEnv(raw: string | undefined, def: number): number {
     return Number.isFinite(n) && n > 0 ? n : def;
 }
 
-/** 에이전트 browser 도구의 일회성 컨테이너 실행. */
-export const BROWSER_RUN = {
-    /**
-     * 일회성 브라우저 컨테이너 이름 접두 — 뒤에 작업 id 와 호출마다 다른 꼬리가 붙는다.
-     * 영속 샌드박스(omk-task-)·넘겨받기 세션(omk-browser-)의 이름 필터에 걸리지 않는 값이어야 한다
-     * (docker 의 name 필터는 부분 일치다 — 걸리면 동시 실행 상한 집계에 섞인다).
-     */
-    CONTAINER_PREFIX: 'omk-brun-',
-    /** 브라우저 한 번 실행의 최소 상한(ms) — 명령 상한(TASK_SANDBOX_EXEC_TIMEOUT_MS)이 더 짧아도 이만큼은 준다. */
-    MIN_TIMEOUT_MS: intEnv(process.env.TASK_SANDBOX_BROWSER_MIN_TIMEOUT_MS, 90_000),
-    /**
-     * 실행이 끝난 뒤 넘겨받기(Take control) 여부를 다시 확인해, 그 사이 사용자가 넘겨받았으면 결과를 버린다.
-     * 호출마다 `docker inspect` 한 번이 더 든다. TASK_SANDBOX_BROWSER_TAKEOVER_RECHECK=false 로 끈다.
-     */
-    TAKEOVER_RECHECK_ENABLED: process.env.TASK_SANDBOX_BROWSER_TAKEOVER_RECHECK !== 'false',
+/** 공유 브라우저의 호출 실행 흐름(services/task-sandbox/browser-call-runner). */
+export const BROWSER_CALL = {
+    /** 이 서버가 동시에 띄우는 데몬 수 — 넘으면 에이전트 제어 중 가장 오래 쉰 것을 내리고, 없으면 기다린다 */
+    MAX_DAEMONS: intEnv(process.env.TASK_SANDBOX_BROWSER_MAX, 4),
+    /** 자리가 나기를 기다리는 상한(ms) — 넘으면 실행하지 않는다(capacity). 다른 방식으로 몰래 실행하지 않는다 */
+    CAPACITY_WAIT_MS: 60_000,
+    /** 사용자가 조작 중일 때 돌려받기를 기다리는 상한(ms) — 기다린 시간은 작업 시간 예산에서 뺀다 */
+    CONTROL_WAIT_MS: 60_000,
+    /** 호출 하나 전체의 상한(ms) — 넘으면 cancel 로 현재 액션 뒤에 멈춘다. env 이름은 종전 일회성 러너의 상한을 잇는다 */
+    CALL_TIMEOUT_MS: intEnv(process.env.TASK_SANDBOX_BROWSER_MIN_TIMEOUT_MS, 90_000),
+    /** cancel 뒤 결과를 더 기다리는 상한(ms) — 진행 중 액션 하나(상한 20초)와 전송 여유 */
+    CANCEL_GRACE_MS: 45_000,
+    /** 자리·돌려받기 확인 간격(ms) */
+    POLL_MS: 1000,
+    /** 넘겨받기 요청 한 번이 진행 중 액션이 끝나기를 기다리는 시간(ms) — 넘으면 handing_over 로 두고 웹이 다시 확인한다 */
+    TAKEOVER_PAUSE_WAIT_MS: 2000,
+    /** 넘겨받은 사용자 입력 응답의 전송 여유(ms) — 데몬의 입력 상한(BROWSER_DAEMON.INPUT_TIMEOUT_MS)에 더한다 */
+    INPUT_REPLY_MARGIN_MS: 2000,
 } as const;
 
 /**
@@ -38,7 +41,7 @@ export const BROWSER_RUN = {
 export const BROWSER_DAEMON = {
     /** 데몬과 맞춰야 하는 규약 버전 — 컨테이너 라벨에도 싣고, 다르면 다시 쓰지 않고 새로 띄운다 */
     PROTOCOL: 1,
-    /** 컨테이너 이름 접두 — 뒤에 작업 id. 영속 샌드박스(omk-task-)·일회성 러너(omk-brun-)의 이름 필터에 걸리지 않아야 한다 */
+    /** 컨테이너 이름 접두 — 뒤에 작업 id. 영속 샌드박스(omk-task-)의 이름 필터에 걸리지 않아야 한다 */
     CONTAINER_PREFIX: 'omk-browser-',
     /** 이미지 안 데몬 경로 */
     SCRIPT_PATH: '/opt/browser/browser-daemon.mjs',
@@ -61,8 +64,11 @@ export const BROWSER_DAEMON = {
     OUTPUT_CAP: 16 * 1024 * 1024,
     /** 한 호출의 스크린샷 총량(base64 글자) — 넘는 스크린샷은 실패로 돌려 응답이 OUTPUT_CAP 을 넘지 않게 한다 */
     SCREENSHOT_BUDGET_CHARS: 6 * 1024 * 1024,
-    /** 컨테이너 라벨 키 */
-    LABEL: { ROLE: 'omk.role', TASK: 'omk.task', ENV: 'omk.env', PROTOCOL: 'omk.browser-protocol' },
+    /**
+     * 컨테이너 라벨 키. EGRESS 는 시작 때의 외부 연결 설정(프록시 주소·망) 지문 — 서버를 다시 띄우며 설정이 바뀌면
+     * 옛 주소를 쥔 데몬의 연결이 모두 실패하므로 다시 쓰지 않고 새로 띄운다
+     */
+    LABEL: { ROLE: 'omk.role', TASK: 'omk.task', ENV: 'omk.env', PROTOCOL: 'omk.browser-protocol', EGRESS: 'omk.egress' },
     /** omk.role 값 */
     ROLE: 'browser',
 } as const;

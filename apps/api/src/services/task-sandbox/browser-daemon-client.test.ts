@@ -5,7 +5,8 @@ import {
     BrowserDaemonError, buildBrowserDaemonBody, buildBrowserDaemonExecArgs, buildBrowserDaemonRunArgs, classifyDaemonExec,
     ensureBrowserDaemon, sendBrowserDaemonCommand, stopBrowserDaemon, toDaemonResult, type BrowserDaemonOutcome,
 } from './browser-daemon-client';
-import { buildBrowserRunArgs } from './sandbox-docker-cli';
+import { browserDaemonEgressLabel } from './browser-daemon-args';
+import { isolationFlags } from './sandbox-docker-cli';
 
 const mockLogged: string[] = [];
 jest.mock('../../utils/logger', () => ({
@@ -23,12 +24,12 @@ const reply = (body: Record<string, unknown>) => exec({ stdout: JSON.stringify({
 const fence = { ownerGeneration: '7', epoch: 3 };
 
 describe('공유 브라우저 데몬 시작 인자', () => {
-    it('작업 폴더를 붙이지 않고, 격리 플래그는 일회성 러너와 같다', () => {
+    it('작업 폴더를 붙이지 않고, 격리 플래그는 영속 샌드박스와 같다', () => {
         const args = buildBrowserDaemonRunArgs('task-1', cfg, { guardEnv: [] });
         expect(args).not.toContain('-v');
         expect(args.some((a) => a.includes('/workspace'))).toBe(false);
         const flags = (list: string[]) => list.slice(list.indexOf('--cap-drop'), list.indexOf('--tmpfs', list.indexOf('--tmpfs') + 1) + 2);
-        expect(flags(args)).toEqual(flags(buildBrowserRunArgs('/ws/t', 'a.json', cfg)));
+        expect(flags(args)).toEqual(isolationFlags(cfg));
         expect(args.slice(0, 6)).toEqual(['run', '-d', '--rm', '--init', '--name', 'omk-browser-task-1']);
         expect(args.slice(-3)).toEqual([cfg.image, 'node', BROWSER_DAEMON.SCRIPT_PATH]);
         expect(args).toEqual(expect.arrayContaining(['--network', 'bridge', '--read-only', '--user', cfg.user]));
@@ -41,7 +42,13 @@ describe('공유 브라우저 데몬 시작 인자', () => {
         const labels = args.flatMap((a, k) => (args[k - 1] === '--label' ? [a] : []));
         expect(labels).toEqual([
             'omk.role=browser', 'omk.task=task-1', `omk.env=${browserDaemonEnvLabel('/srv/omk-ws')}`, `omk.browser-protocol=${BROWSER_DAEMON.PROTOCOL}`,
+            `omk.egress=${browserDaemonEgressLabel(cfg)}`,
         ]);
+        // 외부 연결 설정(망·프록시 주소)이 바뀌면 지문이 달라져 다시 띄운다
+        expect(browserDaemonEgressLabel(cfg)).toBe(browserDaemonEgressLabel({ ...cfg }));
+        expect(browserDaemonEgressLabel({ ...cfg, browserNetwork: 'other-net' })).not.toBe(browserDaemonEgressLabel(cfg));
+        expect(browserDaemonEgressLabel({ ...cfg, egressProxyEnabled: true, egressProxyPort: 8888 }))
+            .not.toBe(browserDaemonEgressLabel({ ...cfg, egressProxyEnabled: true, egressProxyPort: 8889 }));
         expect(browserDaemonEnvLabel('/srv/omk-ws')).toBe(browserDaemonEnvLabel('/srv/omk-ws'));
         expect(browserDaemonEnvLabel('/srv/omk-ws')).not.toBe(browserDaemonEnvLabel('/srv/other'));
         expect(browserDaemonEnvLabel('/x', { TASK_SANDBOX_BROWSER_ENV_LABEL: 'prod 1' })).toBe('prod_1');
@@ -110,8 +117,8 @@ describe('공유 브라우저 데몬 클라이언트', () => {
         });
         return { run, calls };
     }
-    const labels = (protocol: string, env = browserDaemonEnvLabel(cfg.workspaceRoot)) =>
-        JSON.stringify({ 'omk.role': 'browser', 'omk.env': env, 'omk.browser-protocol': protocol });
+    const labels = (protocol: string, env = browserDaemonEnvLabel(cfg.workspaceRoot), egress = browserDaemonEgressLabel(cfg)) =>
+        JSON.stringify({ 'omk.role': 'browser', 'omk.env': env, 'omk.browser-protocol': protocol, 'omk.egress': egress });
     const isInspect = (args: string[]) => args[0] === 'inspect';
     const isPing = (args: string[], input?: unknown) => args[0] === 'exec' && String(input).includes('"op":"ping"');
 
@@ -151,6 +158,26 @@ describe('공유 브라우저 데몬 클라이언트', () => {
         const order = legacy.calls.map((c) => c.args[0]);
         expect(order.indexOf('rm')).toBeLessThan(order.indexOf('run'));
         expect(legacy.calls.find((c) => c.args[0] === 'run')!.args).not.toContain('-v');
+    });
+
+    it('외부 연결 설정이 바뀌었거나 브라우저만 죽은 데몬은 지우고 새로 띄운다', async () => {
+        for (const stale of [
+            { inspect: `${labels('1', undefined, 'old-egress')}\ttrue\t\n`, ping: () => reply({}) },
+            { inspect: `${labels('1')}\ttrue\t\n`, ping: () => reply({ browserAlive: false }) },
+        ]) {
+            let started = false;
+            const d = docker([
+                (a) => (isInspect(a) ? exec({ stdout: stale.inspect }) : undefined),
+                (a) => (a[0] === 'rm' ? exec({}) : undefined),
+                (a) => (a[0] === 'run' ? (started = true, exec({ stdout: 'cid' })) : undefined),
+                (a) => (a[0] === 'exec' ? (started ? reply({ instanceId: 'fresh', epoch: 0 }) : stale.ping()) : undefined),
+            ]);
+            expect(await ensureBrowserDaemon('t', fence, cfg, { run: d.run, proxyUrl: async () => undefined }))
+                .toEqual({ instanceId: 'fresh', epoch: 0, started: true });
+            const order = d.calls.map((c) => c.args[0]);
+            expect(order.indexOf('rm')).toBeGreaterThan(-1);
+            expect(order.indexOf('rm')).toBeLessThan(order.indexOf('run'));
+        }
     });
 
     it('다른 설치의 컨테이너는 건드리지 않고, 응답을 모르는 데몬은 지우지 않는다', async () => {
