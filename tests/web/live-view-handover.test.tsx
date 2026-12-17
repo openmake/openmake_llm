@@ -26,7 +26,8 @@ test('browserControl 이 user·handing_over 면 남은 화면을 치우고 넘�
     // 화면 정보가 함께 와도(unchanged — 갖고 있던 이미지를 쓰라는 뜻) 넘겨받은 동안엔 보이지 않는다
     reply = { eligible: true, status: 'running', browser: { ...frame, image: null, unchanged: true }, terminal: null, browserControl: 'user' };
     await advance(LIVE_VIEW_POLL_MS);
-    assert.equal(img(), null, '남아 있던 화면을 치운다');
+    // 요소를 assert 값으로 넘기지 않는다 — 실패하면 JSDOM 요소를 통째로 inspect 하느라 수십 초 멈춘다
+    assert.ok(!img(), '남아 있던 화면을 치운다');
     assert.match(document.body.textContent!, new RegExp(lv.handedOver));
     assert.doesNotMatch(document.body.textContent!, new RegExp(lv.noFrame), '"아직 브라우저를 쓰지 않았어요"가 아니다');
 

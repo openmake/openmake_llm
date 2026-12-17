@@ -173,7 +173,7 @@ test('창을 닫으면(숨기기) 줄에 남은 입력을 버린다', async () =
     await pressKey('b');
     await settle();
     await click(byText(tk.hide));
-    assert.equal(dialog(), null);
+    assert.ok(!dialog());
     await s.reply();
     assert.equal(s.inputs().length, 1, '닫힌 창의 남은 입력은 보내지 않는다');
   } finally {
@@ -203,7 +203,7 @@ test('돌려주기는 줄에 남은 입력이 끝난 뒤에 보낸다 — 마지
     assert.deepEqual(posts(s.env.calls, RELEASE).at(-1)?.body, { epoch: 3 });
     const order = s.env.calls.filter((c) => c.method === 'POST' && (c.pathname === INPUT || c.pathname === RELEASE)).map((c) => c.pathname);
     assert.deepEqual(order, [INPUT, INPUT, RELEASE], '입력 → 돌려주기 순서');
-    assert.equal(dialog(), null);
+    assert.ok(!dialog());
   } finally {
     await s.env.cleanup();
     restore();
@@ -228,7 +228,7 @@ test('돌려주기 전 남은 입력이 실패하면 돌려주지 않고 알린�
 
     await click(byText(tk.release));
     assert.deepEqual(posts(s.env.calls, RELEASE).at(-1)?.body, { epoch: 3 }, '확인한 뒤 다시 누르면 돌려준다');
-    assert.equal(dialog(), null);
+    assert.ok(!dialog());
   } finally {
     await s.env.cleanup();
     restore();

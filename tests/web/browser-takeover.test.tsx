@@ -37,13 +37,13 @@ test('넘겨받기: 202 handing_over 대기("현재 동작을 마치는 중") �
     assert.equal(dialog()?.dataset.takeoverPhase, 'handing_over', '202 뒤 active:false 는 끝난 것이 아니다 — 대기 창');
     assert.match(dialog()!.textContent!, new RegExp(tk.handingOverTitle));
     assert.ok(byText(tk.cancel), '대기 중 취소');
-    assert.equal(byText(tk.forceReopen), null, '20초 전에는 "중단하고 다시 열기"가 없다');
+    assert.ok(!byText(tk.forceReopen), '20초 전에는 "중단하고 다시 열기"가 없다');
 
     server = status('user', 2);
     await advance(BROWSER_HANDOVER_POLL_MS);
     assert.equal(dialog()?.dataset.takeoverPhase, 'user', '1초 폴링으로 user 를 보고 조작 화면으로');
     assert.match(dialog()!.textContent!, new RegExp(tk.recordNotice), '돌려주기 옆 기록 고지');
-    assert.equal(byText(tk.complete), null, '질문에서 열지 않았으면 "돌려주기"만');
+    assert.ok(!byText(tk.complete), '질문에서 열지 않았으면 "돌려주기"만');
 
     const screen = document.querySelector<HTMLElement>('[role="application"]')!;
     await act(async () => { screen.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'a', bubbles: true, cancelable: true })); });
@@ -52,7 +52,7 @@ test('넘겨받기: 202 handing_over 대기("현재 동작을 마치는 중") �
 
     await click(byText(tk.release));
     assert.deepEqual(posts(env.calls, `${SESSION}/release`).at(-1)?.body, { epoch: 2 });
-    assert.equal(dialog(), null, '돌려주면 창을 닫는다');
+    assert.ok(!dialog(), '돌려주면 창을 닫는다');
     assert.match(document.body.textContent!, new RegExp(tk.released));
   } finally {
     await env.cleanup();
@@ -67,7 +67,7 @@ test('카드는 control 로 분기한다 — active:false 여도 handing_over �
     await env.render(<BrowserTakeover taskId="t1" status="running" />);
     await settle();
     assert.ok(byText(tk.reopenHandingOver));
-    assert.equal(byText(tk.start), null);
+    assert.ok(!byText(tk.start));
     server = status('user', 4);
     await env.render(<BrowserTakeover taskId="t1" status="paused" />);
     await settle();
@@ -90,7 +90,7 @@ test('대기 중 취소는 세대만 실은 돌려주기 — 답하지 않고 "�
     await click(byText(tk.reopenHandingOver));
     await click(byText(tk.cancel));
     assert.deepEqual(posts(env.calls, `${SESSION}/release`).at(-1)?.body, { epoch: 5 });
-    assert.equal(dialog(), null);
+    assert.ok(!dialog());
     assert.match(document.body.textContent!, new RegExp(tk.cancelled));
   } finally {
     await env.cleanup();
@@ -111,7 +111,7 @@ test('20초가 지나면 "중단하고 다시 열기" — 확인창 뒤 force+ep
     await settle();
     await click(byText(tk.reopenHandingOver));
     await advance(BROWSER_HANDOVER_FORCE_AFTER_MS - BROWSER_HANDOVER_POLL_MS);
-    assert.equal(byText(tk.forceReopen), null, '상한 전에는 없다');
+    assert.ok(!byText(tk.forceReopen), '상한 전에는 없다');
     await advance(BROWSER_HANDOVER_POLL_MS);
     await click(byText(tk.forceReopen));
     const confirm = confirmDialogOf(window);
@@ -192,7 +192,7 @@ test('handoff 질문 카드(작업 상세)에만 "브라우저 열기" — 완�
 
     await click(byText(tk.complete));
     assert.deepEqual(posts(env.calls, `${SESSION}/release`).at(-1)?.body, { epoch: 10, approvalId: 'ap-9', text: tk.defaultAnswer });
-    assert.equal(dialog(), null);
+    assert.ok(!dialog());
     assert.equal(env.toasts.at(-1)?.message, tk.answered);
     assert.equal(done, 1, '닫힌 뒤 승인 목록을 다시 읽는다');
   } finally {
@@ -217,7 +217,7 @@ test('답변만 실패하면 "반환 완료, 답변 미완료"와 다시 보내�
       { epoch: 10, approvalId: 'ap-9', text: '로그인 끝났어요' },
       { epoch: 10, approvalId: 'ap-9', text: '로그인 끝났어요' },
     ]);
-    assert.equal(dialog(), null);
+    assert.ok(!dialog());
     assert.equal(env.toasts.at(-1)?.message, tk.answered);
   } finally {
     await env.cleanup();
@@ -249,7 +249,7 @@ test('돌려주기가 409 이고 세션이 이미 끝났으면 상태를 다시 
     const gets = env.calls.filter((c) => c.method === 'GET' && c.pathname === SESSION).length;
     await click(byText(tk.complete));
     assert.equal(env.calls.filter((c) => c.method === 'GET' && c.pathname === SESSION).length, gets + 1, '409 → 상태 다시 조회');
-    assert.equal(dialog(), null);
+    assert.ok(!dialog());
     assert.equal(env.toasts.at(-1)?.message, tk.notAnswered);
   } finally {
     await env.cleanup();
