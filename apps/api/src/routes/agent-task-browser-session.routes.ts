@@ -36,6 +36,7 @@ export const browserSessionRouter = Router();
 
 const BLOCKED_URL = '내부망·로컬 주소로는 이동할 수 없습니다. 공개 웹 주소만 열 수 있습니다.';
 const STALE = '브라우저 상태가 바뀌었습니다(이미 돌려줬거나 다른 창에서 다시 넘겨받았을 수 있습니다).';
+const TASK_ENDED = '작업이 끝나 브라우저를 쓸 수 없습니다.';
 const OPEN_FAILED = '브라우저를 열지 못했습니다. 잠시 후 다시 시도하세요.';
 
 /** 넘겨받을 수 없는 이유 — 상태 조회는 이것을 200 으로 돌려주고, 조작 라우트는 status 로 응답한다. */
@@ -54,7 +55,7 @@ async function resolveSessionTarget(req: Request, res: Response): Promise<Sessio
     if (!cfg.enabled || !cfg.browserEnabled || task.executor === 'local' || !workdir) {
         return no(400, 'not_sandbox', '이 작업의 브라우저는 넘겨받을 수 없습니다(샌드박스에서 실행된 작업만 가능합니다).');
     }
-    if (isEndedTask(task)) return no(409, 'task_ended', '작업이 끝나 브라우저를 쓸 수 없습니다.');
+    if (isEndedTask(task)) return no(409, 'task_ended', TASK_ENDED);
     if (!(await stat(workdir).then((s) => s.isDirectory(), () => false))) {
         return no(400, 'workspace_gone', '작업 공간이 정리되어 브라우저를 넘겨받을 수 없습니다.');
     }
@@ -161,9 +162,9 @@ browserSessionRouter.post('/:taskId/browser-session/input', browserSessionInputL
 
 /** 돌려주기 — 세대가 다르면 409 로 응답을 끝내고 undefined */
 async function release(req: Request, res: Response, taskId: string, epoch: number): Promise<Awaited<ReturnType<typeof releaseBrowser>> | undefined> {
-    const result = await releaseBrowser(taskId, epoch);
-    if (result === 'conflict') {
-        res.status(409).json(conflict(STALE));
+    const result = await releaseBrowser(taskId, epoch, undefined, { userRequest: true });
+    if (result === 'conflict' || result === 'task_ended') {
+        res.status(409).json(conflict(result === 'task_ended' ? TASK_ENDED : STALE));
         return undefined;
     }
     if (result === 'released') {

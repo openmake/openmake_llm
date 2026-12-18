@@ -17,6 +17,7 @@ import { createLogger } from '../../utils/logger';
 import {
     ensureBrowserDaemon, sendBrowserDaemonCommand, type BrowserDaemonFence, type BrowserDaemonIdentity, type BrowserDaemonOutcome,
 } from './browser-daemon-client';
+import { AGENT_TASK_RESTART_ERROR } from '../agent-task/shutdown-drain';
 import { readOnlyRunningCallIds } from './browser-running-calls';
 import { acquireBrowserSlot, fenceOf, getSharedBrowserHooks, holdBrowserSlot, initBrowserDaemon, MAX_PREPARE_ATTEMPTS } from './browser-session-service';
 
@@ -137,15 +138,21 @@ async function stepTakeover(taskId: string, current: BrowserSessionRow, url: str
 /**
  * 인계 취소·돌려주기 — 'released'·'already_released' 면 호출부가 질문 답변을 이어 가고, 'cancelled' 는 인계 취소다.
  * idleMs 는 무활동 반환(점검)에서만 준다 — 그 사이 다시 조작했으면 'conflict'.
+ * userRequest 는 사용자의 돌려주기·인계 취소 — 끝난 작업에서는 이미 돌려준 세대의 재시도만 받는다('task_ended').
  */
 export async function releaseBrowser(
-    taskId: string, epoch: number, ports: HandoverPorts = defaultPorts(), opts: { idleMs?: number } = {},
-): Promise<'released' | 'cancelled' | 'already_released' | 'conflict' | 'none'> {
+    taskId: string, epoch: number, ports: HandoverPorts = defaultPorts(), opts: { idleMs?: number; userRequest?: boolean } = {},
+): Promise<'released' | 'cancelled' | 'already_released' | 'conflict' | 'task_ended' | 'none'> {
+    const repoOpts = {
+        ...(opts.idleMs === undefined ? {} : { idleMs: opts.idleMs }),
+        ...(opts.userRequest ? { refuseEnded: { restartError: AGENT_TASK_RESTART_ERROR } } : {}),
+    };
     for (let attempt = 0; attempt < MAX_PREPARE_ATTEMPTS; attempt++) {
         const row = await ports.repo.getSession(taskId);
         if (!row) return 'none';
         const fence = { epoch, owner_generation: row.owner_generation };
-        const result = await ports.repo.release(taskId, fence, opts);
+        const result = await ports.repo.release(taskId, fence, repoOpts);
+        if (result === 'task_ended') return result;
         if (result !== 'conflict') {
             // 이미 새 인계가 시작됐다면 이전 반환의 답변만 처리한다.
             if (result === 'already_released' && row.epoch !== epoch) return result;

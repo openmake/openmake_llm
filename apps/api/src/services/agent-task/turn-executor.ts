@@ -22,6 +22,7 @@ import { notifyApprovalPending } from './approval-pending';
 
 import { AgentTaskAbort, AgentTaskParked, AgentTaskRecordError, AGENT_TASK_DEVICE_WAIT_REASON, AGENT_TASK_BROWSER_TAKEOVER_REASON } from './types';
 import { isOwnershipAbort, isShutdownAbort } from './shutdown-drain';
+import { isBrowserNotRunResult } from './browser-not-run';
 import { isRecordedBrowserCall } from './browser-turn';
 import { proofFields, type ExecutionProof } from './execution-proof';
 import { writeTurnCheckpoint, markToolCallInFlight } from './turn-reentry';
@@ -285,6 +286,11 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
             // 저널 재사용(124) — 결과는 이미 스텝에 있으므로 대화에만 싣고 스텝·체크포인트는 건너뛴다.
             conversation.push({ role: 'tool', content: forModel(name, args, journaled), tool_name: name, tool_call_id: tc.id });
             await taskRuntime?.settleReusedCall?.(name, args);
+            if (recordedBrowser && isBrowserNotRunResult(journaled)) {
+                // 처음 실행 때 빼 둔 미실행 호출 — 재개에서도 호출 횟수·사용 도구에 넣지 않는다
+                if (name === 'browser') browserCalls--;
+                if (addedTool) usedTools.delete(name);
+            }
             continue;
         } else if (unknownResult !== undefined) {
             toolResult = unknownResult;

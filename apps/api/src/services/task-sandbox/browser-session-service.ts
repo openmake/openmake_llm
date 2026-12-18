@@ -242,7 +242,8 @@ export class SharedBrowserSession {
             if (!call.spec_hash || !call.instance_id || call.epoch === null) continue;
             const execution = { epoch: call.epoch, instanceId: call.instance_id, specHash: call.spec_hash };
             const reply = toDaemonResult(await this.send(fenceOf(row), { op: 'result', callId: call.call_id, waitMs: 0 }));
-            const decision = decideBrowserResult({ state: 'running', spec_hash: call.spec_hash, instance_id: call.instance_id, epoch: call.epoch }, call.spec_hash, true, reply);
+            // 쓰기 여부는 선점 때 남긴 값(232) — 모르면(옛 호출) 쓰기로 본다
+            const decision = decideBrowserResult({ state: 'running', spec_hash: call.spec_hash, instance_id: call.instance_id, epoch: call.epoch }, call.spec_hash, call.has_write !== false, reply);
             const outcome: BrowserRunningOutcome | null = decision.kind === 'finish' ? decision.outcome
                 : decision.kind === 'retry_run' ? { state: 'not_run', unresolved: false, reason: 'record_failed' } : null;
             const saved = outcome

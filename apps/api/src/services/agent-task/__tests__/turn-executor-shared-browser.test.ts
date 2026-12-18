@@ -89,6 +89,23 @@ describe('executeTurnToolCalls — 공유 브라우저', () => {
         expect(addAgentTaskStep).toHaveBeenCalledWith(expect.objectContaining({ stepType: 'tool_result', toolCallId: BR }));
     });
 
+    it('저널로 재개한 미실행 호출도 호출 횟수·사용 도구에 넣지 않는다 — 실행한 저널 호출은 센다', async () => {
+        const notRun = '[stdout]\n{}\n[stderr]\n[브라우저 미실행] 사용자 조작 중\n[exit=-1 1ms]';
+        const ran = `${BR.slice(0, -1)}0`;
+        const rt = runtime(() => ({ result: 'unused' }));
+        const journal = new Map([[BR, notRun]]);
+        const first = input(rt, [call(BR, 'browser')], { journal });
+        const out = await executeTurnToolCalls(first.args);
+        expect(rt.executeTaskTool).not.toHaveBeenCalled();
+        expect(out.browserCalls).toBe(0);
+        expect((first.args.usedTools as Set<string>).has('browser')).toBe(false);
+
+        const again = input(rt, [call(BR, 'browser'), call(ran, 'browser')], { journal: new Map([[BR, notRun], [ran, '[stdout]\n{"ok":true}\n[exit=0 1ms]']]) });
+        const both = await executeTurnToolCalls(again.args);
+        expect(both.browserCalls).toBe(1);
+        expect((again.args.usedTools as Set<string>).has('browser')).toBe(true);
+    });
+
     it('앞선 호출이 이미 넣은 사용 도구는 미실행 호출이 빼지 않는다', async () => {
         let n = 0;
         const rt = runtime(() => ({ result: 'ok', notRun: n++ === 1 }));

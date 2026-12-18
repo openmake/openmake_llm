@@ -43,6 +43,8 @@ export interface BrowserCallRow {
     epoch: number | null;
     instance_id: string | null;
     unresolved: boolean;
+    /** 선점 때 정한 쓰기 포함 여부(232) — null 은 모름(쓰기로 본다) */
+    has_write: boolean | null;
     created_at: Date;
     updated_at: Date;
 }
@@ -211,14 +213,22 @@ export class AgentTaskBrowserRepository extends BaseRepository {
         return result.rows[0];
     }
 
-    /** opts.idleMs — 무활동 반환(점검): 그 사이 사용자가 다시 조작했으면 돌려주지 않는다('conflict') */
+    /**
+     * opts.idleMs — 무활동 반환(점검): 그 사이 사용자가 다시 조작했으면 돌려주지 않는다('conflict').
+     * opts.refuseEnded — 사용자 요청: 끝난 작업에서는 이미 돌려준 세대의 재시도만 받고 새 반환은 'task_ended'
+     * (종료 기록과 브라우저 정리 사이에 온 반환이 제어권을 바꾸지 않게 — 부팅 복구가 되살릴 실패는 끝난 것이 아니다).
+     */
     async release(
-        taskId: string, fence: BrowserFence, opts: { idleMs?: number } = {},
-    ): Promise<'released' | 'cancelled' | 'already_released' | 'conflict'> {
+        taskId: string, fence: BrowserFence, opts: { idleMs?: number; refuseEnded?: { restartError: string } } = {},
+    ): Promise<'released' | 'cancelled' | 'already_released' | 'conflict' | 'task_ended'> {
         return withTransaction(this.pool, async (client) => {
             const session = await this.lockSession(client, taskId);
             if (!session || session.owner_generation !== fence.owner_generation) return 'conflict';
             if (session.released_epoch > 0 && session.released_epoch === fence.epoch) return 'already_released';
+            if (opts.refuseEnded && (await client.query(
+                `SELECT 1 FROM agent_tasks WHERE id = $1
+                   AND (status IN ('completed', 'cancelled') OR (status = 'failed' AND error IS DISTINCT FROM $2))`,
+                [taskId, opts.refuseEnded.restartError])).rowCount) return 'task_ended';
             if (session.epoch !== fence.epoch || session.control === 'agent') return 'conflict';
             const result = await client.query(
                 `UPDATE agent_task_browser_sessions
@@ -275,8 +285,10 @@ export class AgentTaskBrowserRepository extends BaseRepository {
             if (!planned || checkBrowserScreen(session, planned.seen_epoch, options.firstAction).kind === 'not_run') {
                 return 'conflict';
             }
-            if (options.hasWrite && (await client.query(`SELECT 1 FROM agent_task_browser_calls
-                 WHERE task_id = $1 AND state = 'running' AND call_id <> $2 LIMIT 1`, [taskId, callId])).rowCount) return 'prior_running';
+            if (options.hasWrite && (await client.query(`SELECT 1 FROM agent_task_browser_calls WHERE task_id = $1
+                 AND state = 'running' AND call_id <> $2 AND has_write IS DISTINCT FROM FALSE LIMIT 1`, [taskId, callId])).rowCount) {
+                return 'prior_running';
+            }
             const unresolved = options.hasWrite ? await this.unresolvedIds(client, taskId) : [];
             if (unresolved.length) {
                 const approvedIds = new Set(approval?.unresolvedIds);
@@ -287,9 +299,9 @@ export class AgentTaskBrowserRepository extends BaseRepository {
             if (unresolved.length) await client.query('SAVEPOINT browser_call_start');
             const started = await client.query(
                 `UPDATE agent_task_browser_calls
-                 SET state = 'running', spec_hash = $3, epoch = $4, instance_id = $5, updated_at = NOW()
+                 SET state = 'running', spec_hash = $3, epoch = $4, instance_id = $5, has_write = $6, updated_at = NOW()
                  WHERE task_id = $1 AND call_id = $2 AND state = 'planned'`,
-                [taskId, callId, specHash, epoch, instanceId]);
+                [taskId, callId, specHash, epoch, instanceId, options.hasWrite]);
             if (!started.rowCount) return 'conflict';
             if (unresolved.length && approval) {
                 if (!await approval.consume(client)) {
@@ -458,14 +470,17 @@ export class AgentTaskBrowserRepository extends BaseRepository {
         return result.rows[0] as BrowserSessionRow | undefined;
     }
 
-    /** 결과를 더는 받을 수 없는 실행 중 호출의 종결. 읽기 전용임을 확인한 호출만 결과 불명에서 제외한다. */
+    /**
+     * 결과를 더는 받을 수 없는 실행 중 호출의 종결. 읽기 전용임을 확인한 호출(실행 중인 서버가 아는 것, 선점 때 기록한 것)만
+     * 결과 불명에서 제외한다 — 기록이 없는 옛 호출은 쓰기로 본다.
+     */
     private async settleRunningCalls(
         client: TransactionClient, taskId: string, readOnlyCallIds: readonly string[],
     ): Promise<void> {
         await client.query(
             `UPDATE agent_task_browser_calls
-             SET state = CASE WHEN call_id = ANY($2::text[]) THEN 'failed' ELSE 'unknown' END,
-                 unresolved = NOT (call_id = ANY($2::text[])), updated_at = NOW()
+             SET state = CASE WHEN call_id = ANY($2::text[]) OR has_write = FALSE THEN 'failed' ELSE 'unknown' END,
+                 unresolved = NOT (call_id = ANY($2::text[]) OR has_write IS NOT DISTINCT FROM FALSE), updated_at = NOW()
              WHERE task_id = $1 AND state = 'running'`, [taskId, [...readOnlyCallIds]]);
     }
 
