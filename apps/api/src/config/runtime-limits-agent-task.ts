@@ -157,10 +157,14 @@ export const AGENT_TASK_LIMITS = {
     TURN_RETRY_MAX: parseInt(process.env.AGENT_TASK_TURN_RETRY_MAX || '2', 10),
     /** 도구 턴의 모델 호출 한 번의 상한(ms). 넘으면 끊고 다시 시도한다. 0 이면 끔(남은 총 예산만 적용).
      *  종전에는 호출 상한이 "남은 총 예산"뿐이라 멈춘 호출 하나가 16~20분을 태운 뒤 재시도 없이 실패했다.
-     *  기본 5분의 근거(2026-10-04 로컬 실측, agent_turn 207건): p50 5초 · p95 12초 · p99 21초 · 최대 221초(4,341토큰 출력).
+     *  첫 기본 5분의 근거(2026-10-04 로컬 실측, agent_turn 207건): p50 5초 · p95 12초 · p99 21초 · 최대 221초(4,341토큰 출력).
+     *  기본 10분(2026-12-18): 내부 모델은 무응답 감시(TURN_STREAM_IDLE_MS)가 이 상한을 대신하므로, 실제로 이 값을 받는 것은
+     *  감시가 없는 외부 모델 호출이다. 운영 2026-12-17~18 에 외부 모델(nvidia:z-ai/glm-5.3-flash, 추론 high)의 도구 턴이
+     *  첫 턴 209초, 이후 턴은 5분 상한과 재시도 1회를 모두 넘겨 같은 작업이 6번 '시간 상한 초과'로 실패했다.
+     *  대가로 멈춘 외부 호출은 실패까지 최대 2배 오래 걸린다(남은 총 예산이 함께 막는다 — callAgentTurnWithBudget).
      *  마무리 턴에는 적용하지 않는다(장문 생성 — FINAL_TURN_MIN_MS 가 따로 보장). AGENT_TASK_TURN_CALL_TIMEOUT_MS */
     TURN_CALL_TIMEOUT_MS: parseInt(process.env.AGENT_TASK_TURN_CALL_TIMEOUT_MS || '', 10) >= 0
-        ? parseInt(process.env.AGENT_TASK_TURN_CALL_TIMEOUT_MS as string, 10) : 5 * 60 * 1000,
+        ? parseInt(process.env.AGENT_TASK_TURN_CALL_TIMEOUT_MS as string, 10) : 10 * 60 * 1000,
     /** 도구 턴 모델 호출의 무응답 감시(ms) — 청크 사이 간격이 이 값을 넘으면 호출을 끊고 일시적 오류처럼 다시 시도한다. 0 이면 끔(종전처럼 비스트림).
      *  켜면 도구 턴도 스트리밍으로 부른다(내부 모델만). 근거(2026-10-05 05:00 실측): 모델 서버는 정상 완료했는데 응답이 네트워크에서 유실돼
      *  호출 상한 5분을 다 채운 뒤에야 재시도했다. 상한을 줄이면 정상적인 긴 생성(최대 221초)이 끊기므로 "진행 여부"로 판별한다.
