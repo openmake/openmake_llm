@@ -13,7 +13,7 @@ import {
   browserStreamUrl, nextStreamStep, parseStreamEnd, parseStreamFrame, parseStreamState,
 } from '../../apps/web/lib/browser-frame-stream';
 import {
-  BROWSER_STREAM_CONNECT_TIMEOUT_MS, BROWSER_STREAM_RETRY_MS, BROWSER_TAKEOVER_POLL_MS, LIVE_VIEW_POLL_MS,
+  BROWSER_STREAM_CONNECT_TIMEOUT_MS, BROWSER_STREAM_FIRST_FRAME_TIMEOUT_MS, BROWSER_STREAM_RETRY_MS, BROWSER_TAKEOVER_POLL_MS, LIVE_VIEW_POLL_MS,
 } from '../../apps/web/lib/constants/ui-limits';
 import { SESSION, advance, byText, click, dialog, screenshot, settle, setup, status, tk, useFakeClock, type Call } from './browser-takeover-test-helpers';
 
@@ -222,6 +222,78 @@ test('실시간 작업 화면 — 에이전트가 쥐고 있으면 흐름을 열
     assert.equal(live().length, 0);
   } finally {
     await env.cleanup();
+    restoreEs();
+    restore();
+  }
+});
+
+test('실시간 작업 화면 — 흐름이 열렸는데 제어 상태만 오고 화면이 한 장도 오지 않으면 닫고 조회로 화면을 받는다, 잠시 뒤 다시 연다', async () => {
+  assert.deepEqual(nextStreamStep('stalled'), { kind: 'retry', afterMs: BROWSER_STREAM_RETRY_MS });
+  assert.equal(parseStreamEnd(JSON.stringify({ reason: 'stalled' })), 'error', 'stalled 는 화면이 정한다 — 서버가 보낸 값은 받지 않는다');
+  const restore = useFakeClock();
+  const restoreEs = withFakeEventSource();
+  const LIVE = '/api/agent-tasks/t1/live';
+  const polled = { image: 'cG9sbA==', url: 'https://example.com/poll', title: 'Poll', at: 100 };
+  let reply: Record<string, unknown> = { eligible: true, status: 'paused', browser: polled, terminal: null, browserControl: 'agent' };
+  const env = setup((c) => (c.pathname === LIVE ? reply : {}), { visible: true });
+  const lives = () => env.calls.filter((c) => c.pathname === LIVE);
+  const img = () => document.querySelector('section img');
+  try {
+    await env.render(<LiveView taskId="t1" status="paused" />);
+    await settle();
+    const es = latest();
+    await streamDo(() => es.open());
+    await streamEmit(es, 'state', { control: 'agent', epoch: 2 });
+    reply = { eligible: true, status: 'paused', browser: null, terminal: null, browserControl: 'agent' };
+    await advance(BROWSER_STREAM_FIRST_FRAME_TIMEOUT_MS - LIVE_VIEW_POLL_MS);
+    assert.equal(es.closed, false, '첫 화면을 기다리는 동안은 흐름을 둔다');
+    assert.equal(lives().at(-1)?.search, '?browser=0');
+
+    const fresh = { image: 'ZnJlc2g=', url: 'https://example.com/fresh', title: 'Fresh', at: 300 };
+    reply = { eligible: true, status: 'paused', browser: fresh, terminal: null, browserControl: 'agent' };
+    await advance(LIVE_VIEW_POLL_MS);
+    assert.equal(es.closed, true, '화면이 오지 않은 흐름은 닫는다');
+    await advance(LIVE_VIEW_POLL_MS);
+    assert.notEqual(lives().at(-1)?.search, '?browser=0', '조회가 다시 화면을 받는다');
+    assert.match(img()?.getAttribute('src') ?? '', /ZnJlc2g=$/, '얼어 있던 화면 대신 조회한 화면을 그린다');
+    assert.equal(live().length, 0);
+    await advance(BROWSER_STREAM_RETRY_MS);
+    assert.equal(live().length, 1, '잠시 뒤 흐름을 다시 연다');
+
+    // 다시 연 흐름이 화면을 주면 기다림이 지나도 닫지 않는다
+    const again = latest();
+    await streamDo(() => again.open());
+    await streamEmit(again, 'state', { control: 'agent', epoch: 2 });
+    await streamEmit(again, 'frame', { image: 'YWdhaW4=', url: 'https://example.com/again', title: 'Again', epoch: 2, at: 400 });
+    await advance(BROWSER_STREAM_FIRST_FRAME_TIMEOUT_MS * 2);
+    assert.equal(again.closed, false);
+    assert.match(img()?.getAttribute('src') ?? '', /YWdhaW4=$/);
+  } finally {
+    await env.cleanup();
+    restoreEs();
+    restore();
+  }
+});
+
+test('넘겨받은 화면 — 흐름이 열렸는데 화면이 한 장도 오지 않으면 닫고 스크린샷 조회로 돌아간다', async () => {
+  const restore = useFakeClock();
+  const restoreEs = withFakeEventSource();
+  const s = userSession(3);
+  try {
+    await s.open();
+    const es = latest();
+    await streamDo(() => es.open());
+    await streamEmit(es, 'state', { control: 'user', epoch: 3 });
+    const before = s.shots();
+    await advance(BROWSER_STREAM_FIRST_FRAME_TIMEOUT_MS - BROWSER_TAKEOVER_POLL_MS);
+    assert.equal(s.shots(), before, '첫 화면을 기다리는 동안은 조회를 쉰다');
+    await advance(BROWSER_TAKEOVER_POLL_MS);
+    assert.equal(es.closed, true, '화면이 오지 않은 흐름은 닫는다');
+    await advance(BROWSER_TAKEOVER_POLL_MS);
+    assert.ok(s.shots() > before, '스크린샷 조회로 돌아간다');
+    assert.ok(screenImg(), '조회한 화면을 그린다');
+  } finally {
+    await s.env.cleanup();
     restoreEs();
     restore();
   }

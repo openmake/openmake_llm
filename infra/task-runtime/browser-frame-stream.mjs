@@ -112,18 +112,18 @@ export function createFrameStream({
     /** 지금 탭에 붙어 있는지 보고, 바뀌었으면 옮겨 붙는다(한 번에 하나) */
     function retarget() {
         if (retargeting) return retargeting;
-        retargeting = (async () => {
-            try {
-                let page = null;
-                try { page = currentPage(); } catch { page = null; }
-                if (attached && attached.page === page && !page?.isClosed?.()) return;
-                await detach();
-                if (page && subscribers.size > 0) await attach(page);
-            } finally {
-                retargeting = null;
-            }
+        const run = (async () => {
+            let page = null;
+            try { page = currentPage(); } catch { page = null; }
+            if (attached && attached.page === page && !page?.isClosed?.()) return;
+            await detach();
+            if (page && subscribers.size > 0) await attach(page);
         })();
-        return retargeting;
+        // 표시는 대입한 뒤에 푼다 — 탭이 그대로면 본문이 기다림 없이 끝나, 안에서 풀면 대입이 끝난 약속으로 다시 묶어
+        // 그 뒤의 확인(탭 바뀜·다시 구독)이 모두 아무것도 하지 않았다
+        const tracked = run.catch(() => {}).finally(() => { if (retargeting === tracked) retargeting = null; });
+        retargeting = tracked;
+        return tracked;
     }
 
     function start() {
