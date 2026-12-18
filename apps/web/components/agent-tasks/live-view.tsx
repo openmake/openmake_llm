@@ -11,6 +11,7 @@
  * 끝난 작업에 화면이 없으면 브라우저를 썼는지(browserControl 이 none 이 아님)에 따라 "끝나 닫았다"·"쓰지 않았다"로 가른다.
  * 에이전트가 브라우저를 쥐고 있는 동안은 화면을 실시간 흐름(lib/browser-frame-stream)으로 받고, 흐름이 열려 있으면
  * 조회는 화면을 빼고(browser=0) 터미널·제어권만 읽는다. 흐름을 못 쓰면 종전처럼 조회가 화면도 받는다.
+ * "N초 전 화면"은 흐름이 살아 있는 동안(화면·제어 상태를 최근에 받음) 띄우지 않는다 — 흐름은 화면이 바뀔 때만 프레임을 보낸다.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
@@ -18,7 +19,7 @@ import type { BrowserControl } from "@openmake/shared-types";
 import { ApiClient, ApiError } from "@/lib/api-client";
 import { useBrowserFrameStream, type BrowserStreamFrame, type BrowserStreamState } from "@/lib/browser-frame-stream";
 import {
-  frameAgeSeconds, ineligibleRecheckDelay, isLiveBrowserHandedOver, isLiveViewHiddenError, liveNoFrameKey, nextLivePollDelay, shouldFollowTail,
+  ineligibleRecheckDelay, isLiveBrowserHandedOver, isLiveViewHiddenError, liveFrameAgeSeconds, liveNoFrameKey, nextLivePollDelay, shouldFollowTail,
   shouldStreamLiveBrowser,
 } from "@/lib/live-view";
 import { cn } from "@/lib/utils";
@@ -72,12 +73,18 @@ export function LiveView({ taskId, status, onEligibleChange }: {
   useEffect(() => { onEligibleRef.current = onEligibleChange; }, [onEligibleChange]);
   // 마지막으로 안 브라우저 제어 — 에이전트가 쥐고 있을 때만 실시간 흐름을 연다
   const [browserControl, setBrowserControl] = useState<BrowserControl | undefined>(undefined);
+  // 흐름에서 마지막으로 신호(화면·제어 상태)를 받은 시각 — 흐름이 살아 있는 동안은 화면이 그대로여도 낡았다고 하지 않는다
+  const [streamAliveAt, setStreamAliveAt] = useState<number | null>(null);
   const onStreamFrame = useCallback((f: BrowserStreamFrame) => {
     setBrowser({ image: f.image, url: f.url, title: f.title, at: f.at });
     frameAt.current = f.at;
-    setReceivedAt(Date.now());
+    const now = Date.now();
+    setReceivedAt(now);
+    setStreamAliveAt(now);
   }, []);
   const onStreamState = useCallback((s: BrowserStreamState) => {
+    // 서버는 데몬의 주기 신호마다 제어 상태를 다시 보낸다 — 화면이 그대로여도 흐름이 살아 있다는 근거다
+    setStreamAliveAt(Date.now());
     setBrowserControl(s.control as BrowserControl);
     // 사용자가 넘겨받았다 — 남은 화면을 치우고 안내를 보인다(흐름은 서버가 끝낸다)
     if (isLiveBrowserHandedOver(s.control)) { setHandedOver(true); setBrowser(null); }
@@ -173,7 +180,10 @@ export function LiveView({ taskId, status, onEligibleChange }: {
 
   if (!eligible) return null;
 
-  const age = browser ? frameAgeSeconds(browser.at, receivedAt) : null;
+  // 흐름이 열려 있을 때만 그 신호를 본다 — 조회로 받는 화면은 종전처럼 프레임 시각으로 센다
+  const age = browser
+    ? liveFrameAgeSeconds({ at: browser.at, now: receivedAt, streamAliveAt: streamPhase === "open" ? streamAliveAt : null })
+    : null;
   const tabs: Array<{ id: Tab; label: string }> = [
     { id: "screen", label: t("tabScreen") },
     { id: "terminal", label: t("tabTerminal") },

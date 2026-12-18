@@ -5,7 +5,9 @@ type PollInput = { status: string | undefined; visible: boolean; eligible: boole
 type RecheckInput = { reason: string | undefined; status: string | undefined; visible: boolean };
 const {
     nextLivePollDelay, frameAgeSeconds, isLiveViewHiddenError, shouldFollowTail, ineligibleRecheckDelay, LIVE_RUNNING_STATUSES, isLiveBrowserHandedOver,
+    liveFrameAgeSeconds,
 } = require('../../../../web/lib/live-view') as {
+    liveFrameAgeSeconds: (s: { at: number; now: number; streamAliveAt: number | null }) => number | null;
     isLiveBrowserHandedOver: (browserControl: unknown) => boolean;
     ineligibleRecheckDelay: (s: RecheckInput) => number | null;
     shouldFollowTail: (scrollTop: number, clientHeight: number, scrollHeight: number) => boolean;
@@ -44,6 +46,23 @@ describe('frameAgeSeconds', () => {
     });
     it('몇 초 전인지 정수로', () => {
         expect(frameAgeSeconds(1000, 11000)).toBe(10);
+    });
+});
+
+describe('liveFrameAgeSeconds', () => {
+    const { LIVE_VIEW_STREAM_ALIVE_MS } = require('../../../../web/lib/constants/ui-limits') as { LIVE_VIEW_STREAM_ALIVE_MS: number };
+    it('흐름이 살아 있으면(마지막 신호가 기준 안) 프레임이 오래돼도 null — 화면이 그대로면 프레임이 오지 않는다', () => {
+        expect(liveFrameAgeSeconds({ at: 1000, now: 121_000, streamAliveAt: 120_000 })).toBeNull();
+        expect(liveFrameAgeSeconds({ at: 1000, now: 121_000, streamAliveAt: 121_000 - LIVE_VIEW_STREAM_ALIVE_MS + 1 })).toBeNull();
+        // 신호가 이 화면의 마지막 조회보다 늦게 와도 살아 있다
+        expect(liveFrameAgeSeconds({ at: 1000, now: 121_000, streamAliveAt: 121_500 })).toBeNull();
+    });
+    it('신호가 끊겼으면 종전처럼 프레임 시각으로 센다', () => {
+        expect(liveFrameAgeSeconds({ at: 1000, now: 121_000, streamAliveAt: 121_000 - LIVE_VIEW_STREAM_ALIVE_MS })).toBe(120);
+    });
+    it('흐름이 없으면(조회·끊김·옛 데몬) 종전 그대로', () => {
+        expect(liveFrameAgeSeconds({ at: 1000, now: 121_000, streamAliveAt: null })).toBe(120);
+        expect(liveFrameAgeSeconds({ at: 1000, now: 3500, streamAliveAt: null })).toBeNull();
     });
 });
 

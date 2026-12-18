@@ -10,6 +10,8 @@
  *   control·revoked → 대상(작업·화면·세대)이 바뀌거나 다시 켜질 때까지 열지 않는다 · unsupported → 이 화면에서는 다시 열지 않는다.
  * stalled 는 이 화면이 정한다 — 열린 뒤 BROWSER_STREAM_FIRST_FRAME_TIMEOUT_MS 안에 화면이 한 장도 오지 않았다(제어 상태만 오고
  * 화면이 오지 않는 서버 결함에도 화면이 얼지 않게).
+ * state 는 제어 상태가 바뀔 때와 데몬의 주기 신호마다 같은 값으로 다시 온다 — 화면이 그대로면 frame 은 오지 않으므로, 실시간 작업
+ * 화면은 마지막으로 받은 frame·state 의 시각으로 흐름이 살아 있는지 본다("N초 전 화면" 표시, lib/live-view liveFrameAgeSeconds).
  * EventSource 는 쿠키로 인증한다(ApiClient 로 처리할 수 없는 흐름이라 직접 연다).
  */
 import { useEffect, useRef, useState } from "react";

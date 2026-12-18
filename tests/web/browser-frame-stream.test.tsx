@@ -5,7 +5,7 @@
  */
 import './dom-before-react';
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import { act } from 'react';
 import { BrowserTakeover } from '../../apps/web/components/agent-tasks/browser-takeover';
 import { LiveView } from '../../apps/web/components/agent-tasks/live-view';
@@ -14,8 +14,9 @@ import {
 } from '../../apps/web/lib/browser-frame-stream';
 import {
   BROWSER_STREAM_CONNECT_TIMEOUT_MS, BROWSER_STREAM_FIRST_FRAME_TIMEOUT_MS, BROWSER_STREAM_RETRY_MS, BROWSER_TAKEOVER_POLL_MS, LIVE_VIEW_POLL_MS,
+  LIVE_VIEW_STREAM_ALIVE_MS,
 } from '../../apps/web/lib/constants/ui-limits';
-import { SESSION, advance, byText, click, dialog, screenshot, settle, setup, status, tk, useFakeClock, type Call } from './browser-takeover-test-helpers';
+import { SESSION, advance, byText, click, dialog, lv, screenshot, settle, setup, status, tk, useFakeClock, type Call } from './browser-takeover-test-helpers';
 
 type Listener = (e: { data: string }) => void;
 class FakeEventSource {
@@ -296,5 +297,62 @@ test('넘겨받은 화면 — 흐름이 열렸는데 화면이 한 장도 오지
     await s.env.cleanup();
     restoreEs();
     restore();
+  }
+});
+
+test('실시간 작업 화면 — 흐름이 살아 있는 동안에는 화면이 그대로여도 "N초 전 화면"을 띄우지 않는다, 신호가 끊기거나 조회로 돌아가면 띄운다', async () => {
+  // 화면 낡음은 Date.now() 로 센다 — 시계(Date)까지 가짜로 돌린다
+  const t0 = 1_700_000_000_000;
+  mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: t0 });
+  const restoreEs = withFakeEventSource();
+  const LIVE = '/api/agent-tasks/t1/live';
+  // 조회 화면은 흐름을 열기 전의 것 — 시각은 처음 그대로(조회로 돌아가면 낡은 화면이다)
+  const polled = { image: 'cG9sbA==', url: 'https://example.com/poll', title: 'Poll', at: t0 };
+  let reply: Record<string, unknown> = { eligible: true, status: 'running', browser: polled, terminal: null, browserControl: 'agent' };
+  const env = setup((c) => (c.pathname === LIVE ? reply : {}), { visible: true });
+  const lives = () => env.calls.filter((c) => c.pathname === LIVE);
+  const agePattern =new RegExp(`^${lv.frameAge.replace('{seconds}', '(\\d+)')}$`);
+  const ageText = () => [...document.querySelectorAll('section p')].map((p) => p.textContent ?? '').find((s) => agePattern.test(s)) ?? null;
+  /** 1초 조회를 n 번 돌린다(조회는 응답 뒤에 다음 조회를 잡아 한 번에 건너뛸 수 없다) */
+  const polls = async (n: number, each?: (i: number) => Promise<void>) => {
+    for (let i = 1; i <= n; i++) {
+      await advance(LIVE_VIEW_POLL_MS);
+      await each?.(i);
+    }
+  };
+  try {
+    await env.render(<LiveView taskId="t1" status="running" />);
+    await settle();
+    const es = latest();
+    await streamDo(() => es.open());
+    await streamEmit(es, 'state', { control: 'agent', epoch: 1 });
+    await streamEmit(es, 'frame', { image: 'bGl2ZQ==', url: 'https://example.com/live', title: 'Live', epoch: 1, at: Date.now() });
+    reply = { eligible: true, status: 'running', browser: null, terminal: null, browserControl: 'agent' };
+
+    // 화면이 그대로라 프레임은 더 오지 않고, 서버는 데몬 신호(5초)마다 제어 상태를 다시 보낸다
+    const ping = async (i: number) => { if (i % 5 === 0) await streamEmit(es, 'state', { control: 'agent', epoch: 1 }); };
+    await polls(30, ping);
+    assert.equal(es.closed, false);
+    assert.equal(ageText(), null, '흐름이 살아 있으면 멈춘 화면을 낡았다고 하지 않는다');
+
+    // 연결은 열려 있지만 신호가 끊겼다 — 살아 있는지 모르니 종전처럼 프레임 시각으로 센다
+    await polls(Math.ceil(LIVE_VIEW_STREAM_ALIVE_MS / LIVE_VIEW_POLL_MS) + 1);
+    assert.match(ageText() ?? '', agePattern, '신호가 끊긴 흐름의 화면은 낡음을 띄운다');
+    // 신호가 다시 오면 다시 숨긴다
+    await streamEmit(es, 'state', { control: 'agent', epoch: 1 });
+    await polls(1);
+    assert.equal(ageText(), null, '신호가 다시 오면 낡음을 숨긴다');
+
+    // 흐름이 끊겨 조회로 돌아가면 조회한 화면의 시각으로 센다(종전 그대로)
+    reply = { eligible: true, status: 'running', browser: polled, terminal: null, browserControl: 'agent' };
+    await streamDo(() => es.fail());
+    await polls(2);
+    assert.notEqual(lives().at(-1)?.search, '?browser=0', '조회가 화면을 받는다');
+    assert.match(document.querySelector('section img')?.getAttribute('src') ?? '', /cG9sbA==$/);
+    assert.match(ageText() ?? '', agePattern, '조회로만 받는 화면은 종전처럼 낡음을 띄운다');
+  } finally {
+    await env.cleanup();
+    restoreEs();
+    mock.timers.reset();
   }
 });
