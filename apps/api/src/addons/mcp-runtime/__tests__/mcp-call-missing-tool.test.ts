@@ -137,7 +137,8 @@ describe('셸 글자 규칙은 바꾸지 않는다(범위 변경 2026-12-19 — 
         const dc = fakeClient('mcp_3_dc', 'desktop-commander', DC_TOOLS);
         const r = await mcpCall({ server: 'desktop-commander', tool: 'start_process', args: { command: 'ls | head' } }, ctx);
         expect(r.isError).toBe(true);
-        expect(textOf(r)).toBe('차단된 도구 인자: command (도구: desktop-commander::start_process) — 위험한 패턴 감지 [shell]');
+        // 첫 줄(차단 머리)은 종전 그대로 — 둘째 줄의 규칙 안내는 2026-12-19 추가(tool-execution-guard-block-guidance.test)
+        expect(textOf(r).split('\n')[0]).toBe('차단된 도구 인자: command (도구: desktop-commander::start_process) — 위험한 패턴 감지 [shell]');
         expect(dc.callTool).not.toHaveBeenCalled();
         await new Promise((res) => setImmediate(res));
         expect(audit.mock.calls[0][0]).toMatchObject({ action: 'security.tool_args_blocked', details: { reason: 'shell', key: 'command' } });

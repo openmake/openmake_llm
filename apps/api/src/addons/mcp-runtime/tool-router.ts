@@ -334,6 +334,21 @@ export class ToolRouter implements ExternalToolDispatch {
     }
 
     /**
+     * 보안 실행기에 넘길 이름 — 내장 도구는 그대로, 별칭(`mcp__<키>__<도구>`·플러그인 꼴)은 이 사용자의 실제 `서버::도구` 로.
+     * 디스패처(`resolveAlias`)와 같은 해석(`resolveToolName`)이라, 인자 깊이 검사·감사가 실제로 실행될 이름을 본다(2026-12-19).
+     * 해석할 것이 없거나 실패하면 원래 이름(fail-open — 디스패처가 종전대로 not-found 를 낸다).
+     */
+    async resolveExecutionName(name: string, userId?: string): Promise<string> {
+        if (getBuiltInTools().some((d: MCPToolDefinition) => d.tool.name === name)) return name;
+        try {
+            return (await this.resolveToolName(name, userId)) ?? name;
+        } catch (e) {
+            logger.warn(`도구 이름 별칭 해석 실패 — 원래 이름으로 진행 [${name}]: ${e instanceof Error ? e.message : String(e)}`);
+            return name;
+        }
+    }
+
+    /**
      * 외부(`::`) 도구 실행 — 사용자 풀 우선, 없으면 전역 externalTools.
      * 이름을 모르면 `undefined` 를 돌려 not-found 처리를 Base 디스패처에 맡기고,
      * 실행 실패는 throw 해서 같은 곳에서 분류·기록되게 한다.

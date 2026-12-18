@@ -16,6 +16,7 @@
  *
  * @module mcp/tool-error-classifier
  */
+import { TOOL_ARG_BLOCK_HEADS } from '../prompts/tool-arg-block-notices';
 
 /** 도구 실행 에러 카테고리 */
 export type ToolErrorCategory =
@@ -46,16 +47,77 @@ interface ToolErrorClassification {
 interface CategoryRule {
     category: ToolErrorCategory;
     pattern: RegExp;
+    /** 이 규칙을 대기 전에 글에서 지우는 조각 — 낱말이 인자·도구 이름 속에 붙은 것(아래 identifierFragments) */
+    ignore?: readonly RegExp[];
     retryable: boolean;
     hint: string;
 }
 
+/**
+ * 낱말이 식별자에 붙은 조각 — 인자 이름·도구 이름·플래그이지 오류 문장이 아니다(2026-12-19).
+ * 운영 v1.191.2: zod 인자 오류의 path `timeout_ms` 가 timeout 으로 읽혀 "재시도 가능" 이 붙었고 서킷이 셌다.
+ * 오류 클래스 꼴(`TimeoutError`·`ReadTimeout`·`UnauthorizedError`)과 낱말 그대로(`Request timeout`·`403 Forbidden`)는 남긴다.
+ * @param words 소문자 낱말
+ */
+function identifierFragments(words: readonly string[]): RegExp[] {
+    const lower = words.join('|');
+    const upper = words.map((w) => w[0].toUpperCase() + w.slice(1)).join('|');
+    return [
+        // snake_case·kebab-case·플래그: timeout_ms, set_timeout, --timeout, check_unauthorized
+        new RegExp(`[\\w-]*(?:[_-](?:${lower})|(?:${lower})[_-])[\\w-]*`, 'gi'),
+        // lowerCamel 안의 낱말: requestTimeout, setTimeout, isForbidden
+        new RegExp(`\\b[a-z][a-z0-9]*(?:[A-Z][a-z0-9]*)*(?:${upper})\\w*`, 'g'),
+        // 뒤에 다른 낱말이 붙은 camel: timeoutMs, forbiddenWords (…Error·…Exception 은 오류 클래스라 남긴다)
+        new RegExp(`\\b(?:${lower}|${upper})(?!Error\\b|Exception\\b)[A-Z0-9]\\w*`, 'g'),
+    ];
+}
+
+/** 권한·정책 거절 안내 — 일시 장애가 아니고, 도구 자체가 아니라 그 호출(인자·리소스)이 거절됐을 수 있다 */
+const PERMISSION_HINT = '권한 또는 보안 정책으로 거절된 호출입니다(일시 장애가 아니라서 같은 호출을 반복해도 결과가 같습니다). '
+    + '허용되는 인자·리소스로 바꾸거나 다른 접근 방식을 시도하세요.';
+const INVALID_ARGS_HINT = '입력 인자가 도구 스키마와 맞지 않습니다. 필수 필드와 형식을 점검하여 인자를 수정한 뒤 다시 호출하세요.';
+
+/**
+ * 구조가 분명한 인자 검증 실패 — 낱말 규칙(권한·시간 초과 …)보다 먼저 본다. 검증 글에는 인자 이름이 그대로 실려
+ * (`"path": ["timeout_ms"]`) 낱말 규칙에 걸리기 쉽다. 실제로 오는 꼴:
+ *  - MCP SDK 1.x 서버 입력 검증: `MCP error -32602: Input validation error: Invalid arguments for tool <도구>: [zod issues]`
+ *  - zod 메시지를 그대로 싣는 서버(desktop-commander 등): `[ { "code": "invalid_type", … } ]` — zod v3·v4 issue code
+ *  - JSON-RPC -32602 일반 문구 `Invalid params`, pydantic(FastMCP) `1 validation error for …` / `Field required [type=missing`
+ *  - 디스패처의 내장 도구 필수 인자 검증 `필수 인자 누락 (…)`
+ */
+const ARG_VALIDATION_FAILURE = new RegExp([
+    'input validation error',
+    'invalid arguments for tool',
+    '\\binvalid_arguments\\b',
+    '\\binvalid params\\b',
+    '"code"\\s*:\\s*"(?:invalid_[a-z_]+|unrecognized_keys|too_small|too_big|not_multiple_of|not_finite)"',
+    '\\b\\d+ validation errors? for ',
+    'field required \\[type=missing',
+    '필수 인자 누락',
+].join('|'), 'i');
+
+/** 보안 실행기의 인자 차단 머리(prompts/tool-arg-block-notices) — 정책 거절이다(도구 오류가 아니다) */
+const TOOL_ARG_BLOCKED = new RegExp(Object.values(TOOL_ARG_BLOCK_HEADS).join('|'));
+
 const CATEGORY_RULES: readonly CategoryRule[] = [
+    {
+        category: 'invalid_args',
+        pattern: ARG_VALIDATION_FAILURE,
+        retryable: false,
+        hint: INVALID_ARGS_HINT,
+    },
+    {
+        category: 'permission',
+        pattern: TOOL_ARG_BLOCKED,
+        retryable: false,
+        hint: PERMISSION_HINT,
+    },
     {
         category: 'permission',
         pattern: /권한\s*없음|🔒|접근 권한이 없는|permission denied|forbidden|unauthorized|\b401\b|\b403\b/i,
+        ignore: identifierFragments(['forbidden', 'unauthorized']),
         retryable: false,
-        hint: '이 도구 또는 경로에 대한 접근 권한이 없습니다. 허용된 리소스를 사용하거나 다른 접근 방식을 시도하세요. 같은 호출을 반복하지 마세요.',
+        hint: PERMISSION_HINT,
     },
     {
         category: 'rate_limit',
@@ -66,6 +128,7 @@ const CATEGORY_RULES: readonly CategoryRule[] = [
     {
         category: 'timeout',
         pattern: /타임아웃|timed?\s*out|timeout|ETIMEDOUT|ms\s*초과|deadline exceeded/i,
+        ignore: identifierFragments(['timeout']),
         retryable: true,
         hint: '도구가 제한 시간 내 응답하지 않았습니다. 범위를 더 좁혀 재시도하거나 대체 도구를 사용하세요.',
     },
@@ -85,7 +148,7 @@ const CATEGORY_RULES: readonly CategoryRule[] = [
         category: 'invalid_args',
         pattern: /invalid|유효하지 않|필수|required|missing (?:param|argument|field|required)|스키마|schema|\b400\b|bad request|필요합니다/i,
         retryable: false,
-        hint: '입력 인자가 도구 스키마와 맞지 않습니다. 필수 필드와 형식을 점검하여 인자를 수정한 뒤 다시 호출하세요.',
+        hint: INVALID_ARGS_HINT,
     },
     {
         category: 'provider',
@@ -126,6 +189,9 @@ const ANTI_FABRICATION_GUIDANCE =
     '⚠️ 이 정보를 도구로 확인하지 못했다면 사실을 추측하거나 지어내지 마세요. ' +
     '확인할 수 없다는 점을 사용자에게 명확히 알리고, 정확한 답을 위해 필요한 정보를 요청하세요.';
 
+/** 원문 뒤에 붙는 모델용 안내의 시작 */
+const GUIDANCE_HEAD = '\n[오류 유형: ';
+
 /**
  * 연결 자체가 죽었음을 뜻하는 에러 신호 패턴.
  *
@@ -153,21 +219,23 @@ export function isConnectionDeathError(message: string): boolean {
  * @returns 카테고리 + 재시도 가능 여부 + 교정 힌트
  */
 export function classifyToolError(message: string): ToolErrorClassification {
-    const text = message ?? '';
+    // 이미 안내가 붙은 글(안쪽 도구의 실패를 바깥 도구가 그대로 돌려준 경우 — mcp_call)은 원문만 본다.
+    // 붙은 안내 문장의 낱말이 분류를 바꾸지 않고, 안쪽 분류와 같게 읽힌다.
+    const text = (message ?? '').split(GUIDANCE_HEAD)[0];
     for (const rule of CATEGORY_RULES) {
-        if (rule.pattern.test(text)) {
+        const subject = rule.ignore ? rule.ignore.reduce((t, re) => t.replace(re, ' '), text) : text;
+        if (rule.pattern.test(subject)) {
             return { category: rule.category, retryable: rule.retryable, hint: rule.hint };
         }
     }
     return { ...DEFAULT_CLASSIFICATION };
 }
 
-/** 원문 뒤에 붙는 모델용 안내의 시작 */
-const GUIDANCE_HEAD = '\n[오류 유형: ';
-
 /**
  * 분류 결과를 모델에게 전달할 에러 텍스트로 포맷합니다.
  * 원문 메시지를 보존하면서 카테고리·재시도 가능성·교정 힌트를 덧붙입니다.
+ * 이미 안내가 붙은 글이면 그대로 돌려준다 — mcp_call 처럼 안쪽 도구의 실패를 바깥 디스패처가 다시 감쌀 때
+ * `[오류 유형]` 과 환각 방지 지시가 두 번 붙던 것을 막는다(2026-12-19).
  *
  * @param rawMessage - 원본 에러 메시지
  * @param classification - classifyToolError 결과 (생략 시 내부 계산)
@@ -177,6 +245,7 @@ export function formatToolError(
     rawMessage: string,
     classification?: ToolErrorClassification
 ): string {
+    if ((rawMessage ?? '').includes(GUIDANCE_HEAD)) return rawMessage;
     const c = classification ?? classifyToolError(rawMessage);
     const retryLabel = c.retryable ? ', 재시도 가능' : '';
     return `${rawMessage}${GUIDANCE_HEAD}${c.category}${retryLabel}] ${c.hint}\n${ANTI_FABRICATION_GUIDANCE}`;
