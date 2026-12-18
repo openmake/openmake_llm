@@ -81,6 +81,35 @@ describe('splitHandoffAnswer — 인계 턴 답을 두 절로', () => {
     });
 });
 
+describe('splitHandoffAnswer — 자격증명 모양 가리기', () => {
+    const sha = 'a'.repeat(40);
+    const answer = [
+        F,
+        '- API 키는 sk-ABCDEFGHIJKLMNOPqrstuvwx 로 확인됨',
+        '- 설정: GITHUB_TOKEN=ghp_1234567890abcdefABCDEF',
+        `- 기준 커밋 ${sha}, 좌표 (120, 340)`,
+        N,
+        '1. Authorization: Bearer abcdefghijklmnopqrstuv 로 다시 호출',
+    ].join('\n');
+
+    it('두 절 모두에서 키·토큰·Bearer 를 가리고, 커밋 해시·좌표 같은 값은 남긴다', () => {
+        const notes = splitHandoffAnswer(answer, L);
+        expect(notes.facts).not.toMatch(/sk-ABCDEF|ghp_1234|abcdefghijklmnopqrstuv/);
+        expect(notes.facts).toContain('<redacted:api-key>');
+        expect(notes.facts).toContain('GITHUB_TOKEN=<redacted>');
+        expect(notes.facts).toContain(sha);
+        expect(notes.facts).toContain('(120, 340)');
+        expect(notes.nextSteps).toBe('1. Authorization: Bearer <redacted> 로 다시 호출');
+    });
+
+    it('이어받은 절(인계 요약)에도 가린 채로 실리고, 다시 정리해도 같다', () => {
+        const notes = splitHandoffAnswer(answer, L);
+        const summary = buildHandoffSummary([], '목표', notes);
+        expect(summary).not.toMatch(/sk-ABCDEF|ghp_1234/);
+        expect(splitHandoffAnswer(`${F}\n${notes.facts}\n${N}\n${notes.nextSteps}`, L)).toEqual(notes);
+    });
+});
+
 describe('clipAtLine', () => {
     it('상한 안이면 그대로, 넘으면 줄 경계 + 생략 줄(전체가 상한 안), 여러 번 불러도 같다', () => {
         expect(clipAtLine('a\nb', 10)).toBe('a\nb');

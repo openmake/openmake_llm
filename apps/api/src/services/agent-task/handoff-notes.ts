@@ -14,6 +14,7 @@
 import { AGENT_TASK_LONG_RUNNING as C } from '../../config/agent-task-long-running';
 import { HANDOFF_FACTS_CAPTION, HANDOFF_SECTIONS, HANDOFF_TRUNCATED_LINE } from '../../prompts/agent-task-context';
 import { stripContinuationNotice } from '../../prompts/agent-task-continuation';
+import { redactSecrets } from '../../utils/redact';
 
 /** 인계 노트 두 절의 본문 — 없는 절은 빈 문자열. */
 export interface HandoffNotes { facts: string; nextSteps: string }
@@ -76,9 +77,14 @@ export function clipAtLine(text: string, max: number): string {
     return [...kept, HANDOFF_TRUNCATED_LINE].join('\n');
 }
 
-/** PURE: 절 본문 정리 — 앞뒤 빈 줄을 떼고, `## ` 줄을 낮추고, 상한으로 자른다. */
+/**
+ * PURE: 절 본문 정리 — 자격증명 모양(키·토큰·JWT·`*_KEY=` 등, utils/redact.redactSecrets)을 가리고, 앞뒤 빈 줄을 떼고,
+ * `## ` 줄을 낮추고, 상한으로 자른다. 두 절은 모델이 쓴 글이라 도구 결과에서 옮겨 적은 비밀값이 들어올 수 있고,
+ * `continuation.summary` 와 후속 첫 메시지에 그대로 남는다. 자르기 전에 가려 잘린 비밀값 조각이 남지 않게 한다.
+ * 가린 표시는 다시 가리지 않으므로 여러 번 불러도 같다.
+ */
 export function tidyNote(body: string, max: number): string {
-    return clipAtLine(neutralizeSectionHeadings(body.replace(/\r\n?/g, '\n').replace(/^\s*\n/, '').replace(/\s+$/, '')), max).trim();
+    return clipAtLine(neutralizeSectionHeadings(redactSecrets(body.replace(/\r\n?/g, '\n').replace(/^\s*\n/, '').replace(/\s+$/, ''))), max).trim();
 }
 
 /**
