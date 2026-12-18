@@ -6,7 +6,9 @@
  */
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 import express from 'express';
 import request from 'supertest';
@@ -51,6 +53,9 @@ import { AGENT_TASK_SHUTDOWN_ABORT } from '../../../services/agent-task/shutdown
 import { runWithToolCallContext, type BrowserCallContext } from '../../../utils/tool-call-context';
 import { BROWSER_NOT_RUN_PREFIX, BROWSER_POLL_STOPPED_MESSAGE, BROWSER_RESULT_LOST_NOTICE, BROWSER_SPEC_MISMATCH_MESSAGE } from '../../../prompts/agent-task-browser-session';
 import { hashBrowserSpec } from '../../../utils/browser-call-rules';
+import { inheritBrowser, type ContinuationPorts } from '../../../services/task-sandbox/browser-continuation';
+import { readLoginState, writeLoginState } from '../../../services/task-sandbox/browser-login-state';
+import { getTaskSandboxConfig } from '../../../config/task-sandbox';
 
 const connectionString = process.env.TEST_DATABASE_URL;
 const LIVE = process.env.OMK_BROWSER_LIVE_TEST === '1';
@@ -282,6 +287,164 @@ describeDb('공유 브라우저 실행 흐름 — 결과를 오래 기다리는 
         expect(d.ops).toContain('cancel');
         expect(r.payload?.interrupted).toBe('cancelled');
         expect((await repo.getCall(taskId, id))!.state).toBe('done');
+    });
+});
+
+describeDb('공유 브라우저 — 병합 후 검토의 막음 1~5(데몬 대역)', () => {
+    /** 결과를 시험이 정하는 데몬 대역 — click 의 결과 상태, 결과를 붙잡을 호출(실행 중), 화면 조회 때 끼어들 일 */
+    function ctrlDaemon() {
+        const sent: Array<{ op: string; callId?: string }> = [];
+        const results = new Map<string, unknown[]>();
+        const ctl = { epoch: 0, clickStatus: 'done', hold: new Set<string>(), onObserve: async () => undefined as void };
+        const reply = (body: Record<string, unknown>): BrowserDaemonOutcome => ({ kind: 'reply', reply: { ok: true, instanceId: 'ctl-1', epoch: ctl.epoch, ...body } as never });
+        const port: BrowserDaemonPort = {
+            ensure: async () => ({ instanceId: 'ctl-1', epoch: ctl.epoch, initialized: true, paused: false }),
+            send: async (_taskId, fence, command) => {
+                const cmd = command as { op: string; callId?: string; actions?: Action[] };
+                sent.push({ op: cmd.op, callId: cmd.callId });
+                ctl.epoch = Math.max(ctl.epoch, fence.epoch);
+                if (cmd.op === 'run' && !ctl.hold.has(cmd.callId!)) {
+                    results.set(cmd.callId!, cmd.actions!.map((a, i) => ({ i, type: a.type, ok: true, status: a.type === 'click' ? ctl.clickStatus : 'done' })));
+                }
+                if (cmd.op === 'result') {
+                    if (ctl.hold.has(cmd.callId!)) { await sleep(20); return reply({ state: 'running' }); }
+                    const r = results.get(cmd.callId!);
+                    return reply(r ? { state: 'done', result: { ok: true, finalUrl: `${SITE}/form`, results: r } } : { state: 'missing' });
+                }
+                if (cmd.op === 'ack') results.delete(cmd.callId!);
+                if (cmd.op === 'observe') {
+                    await ctl.onObserve();
+                    return reply({ screen: { url: `${SITE}/private`, title: '사용자 화면', elements: [{ ref: 'e1' }] } });
+                }
+                return reply({});
+            },
+        };
+        /** 붙잡았던 호출을 끝낸다 */
+        const complete = (callId: string) => {
+            ctl.hold.delete(callId);
+            results.set(callId, [{ i: 0, type: 'click', ok: true, status: 'done' }]);
+        };
+        return { sent, port, ctl, complete, runsOf: (id: string) => sent.filter((s) => s.op === 'run' && s.callId === id).length };
+    }
+    const submit = [goto('/form'), click('#submit')];
+
+    it('1. 종결 저장에 실패하면 결과를 넘기지 않고 ack 도 보내지 않는다 — 다음 쓰기 전 대조가 미해결로 닫아 확인을 거친다', async () => {
+        const taskId = await newTask();
+        const d = ctrlDaemon();
+        d.ctl.clickStatus = 'unknown';
+        // 종결 저장만 한 번 실패한다(재조회는 성공해 running 을 본다)
+        const flaky = new AgentTaskBrowserRepository(pool);
+        const realFinish = flaky.finishCall.bind(flaky);
+        let failOnce = true;
+        flaky.finishCall = async (...args) => {
+            if (failOnce) { failOnce = false; throw new Error('일시적 DB 오류'); }
+            return realFinish(...args);
+        };
+        const session = new SharedBrowserSession(taskId, { repo: flaky, daemon: d.port });
+        const [a, b] = await plan(taskId, 2);
+        const first = await run(session, a, submit);
+        expect(first.text).toContain(BROWSER_POLL_STOPPED_MESSAGE);
+        await settle(first);
+        expect(d.sent.some((s) => s.op === 'ack')).toBe(false);
+        expect(await repo.getCall(taskId, a)).toMatchObject({ state: 'running', unresolved: false });
+        // 같은 실행의 다음 제출 — 대조가 a 를 결과 불명 + 미해결로 닫고, 다시 쓰기 전에 사용자에게 묻는다(거절 → 실행하지 않음)
+        const asked: string[][] = [];
+        const gate: UnresolvedWriteGate = { ask: async ({ unresolvedIds }) => { asked.push([...unresolvedIds]); return { decision: 'denied', waitedMs: 0 }; } };
+        const second = await run(session, b, submit, { gate });
+        expect(asked).toEqual([[a]]);
+        expect(second.payload?.notRunReason).toBe('unresolved_write');
+        expect(await repo.getCall(taskId, a)).toMatchObject({ state: 'unknown', unresolved: true });
+        expect(d.runsOf(b)).toBe(0);
+    });
+
+    it('2. 이전 실행의 쓰기가 아직 실행 중이면 다른 호출의 쓰기를 선점하지 않는다 — 읽기는 실행하고, 끝난 뒤의 쓰기는 보낸다', async () => {
+        const taskId = await newTask();
+        const d = ctrlDaemon();
+        const [a, b, c, e] = await plan(taskId, 4);
+        d.ctl.hold.add(a);
+        // 이전 실행이 a 를 보낸 뒤 서버가 내려갔다(행은 running, 데몬에서는 아직 실행 중)
+        const ac = new AbortController();
+        setTimeout(() => ac.abort(AGENT_TASK_SHUTDOWN_ABORT), 200);
+        const first = await run(new SharedBrowserSession(taskId, { repo, daemon: d.port }), a, submit, { signal: ac.signal });
+        expect(first.text).toContain(BROWSER_POLL_STOPPED_MESSAGE);
+        // 새 실행 — 대조가 a 를 닫지 못했으므로 다른 id 의 제출을 보내지 않는다
+        const next = new SharedBrowserSession(taskId, { repo, daemon: d.port });
+        const write = await run(next, b, submit);
+        expect(write.payload?.notRunReason).toBe('prior_running');
+        expect(write.text).toContain('앞서 보낸 브라우저 호출의 결과를 아직 확인하지 못해');
+        expect(d.runsOf(b)).toBe(0);
+        expect(await repo.getCall(taskId, b)).toMatchObject({ state: 'not_run', reason: 'prior_running' });
+        const read = await run(next, c, [goto('/form'), { type: 'extractText' }]);
+        expect(read.notRun).toBe(false);
+        expect(d.runsOf(c)).toBe(1);
+        // a 가 끝나면 다음 준비의 대조가 결과대로 닫고 다음 제출을 보낸다
+        d.complete(a);
+        const after = await run(next, e, submit);
+        expect(after.notRun).toBe(false);
+        expect(await repo.getCall(taskId, a)).toMatchObject({ state: 'done', unresolved: false });
+        expect(d.runsOf(e)).toBe(1);
+    });
+
+    it('3. 브라우저를 쓰지 않은 중간 작업을 거쳐도 미해결 쓰기와 로그인 상태가 다음 작업까지 넘어간다', async () => {
+        const [a, b, c] = [await newTask(), await newTask(), await newTask()];
+        const base = await mkdtemp(join(tmpdir(), 'omk-browser-inherit-'));
+        const cfg = { ...getTaskSandboxConfig(), workspaceRoot: join(base, 'ws'), browserPersist: true };
+        try {
+            await repo.openSession(a, { reason: 'start' });
+            const [callId] = await plan(a);
+            await pool.query(`UPDATE agent_task_browser_calls SET state = 'unknown', unresolved = TRUE WHERE call_id = $1`, [callId]);
+            expect(await writeLoginState(a, { cookies: [{ name: 'sid', value: 'x' }] }, cfg)).toBe(true);
+            const ports: ContinuationPorts = { repo, cfg, stop: async () => true, sleep: async () => undefined };
+            await inheritBrowser(a, b, ports);
+            expect(await repo.getSession(b)).toBeUndefined(); // b 는 브라우저를 열지 않는다
+            expect(await repo.listUnresolved(b)).toEqual([callId]);
+            await inheritBrowser(b, c, ports);
+            expect(await repo.listUnresolved(c)).toEqual([callId]);
+            expect(await repo.listUnresolved(b)).toEqual([]);
+            expect(await readLoginState(c, cfg)).toEqual({ cookies: [{ name: 'sid', value: 'x' }] });
+        } finally {
+            await rm(base, { recursive: true, force: true });
+        }
+    });
+
+    it('4. 사용자 취소가 준비·선점 사이에 오면 첫 run 을 보내지 않고 실행하지 않음으로 닫는다', async () => {
+        const taskId = await newTask();
+        const d = ctrlDaemon();
+        const [beforeClaim, afterClaim] = await plan(taskId, 2);
+        // 준비(데몬 기동)를 기다리는 동안 취소
+        const ac1 = new AbortController();
+        const ensure = d.port.ensure;
+        const cancelOnEnsure: BrowserDaemonPort = { ...d.port, ensure: async (...args) => { ac1.abort(); return ensure(...args); } };
+        const r1 = await run(new SharedBrowserSession(taskId, { repo, daemon: cancelOnEnsure }), beforeClaim, submit, { signal: ac1.signal });
+        expect(r1.payload?.notRunReason).toBe('task_ended');
+        expect(await repo.getCall(taskId, beforeClaim)).toMatchObject({ state: 'not_run', reason: 'task_ended' });
+        // 선점 트랜잭션을 기다리는 동안 취소 — 행은 running 이 됐지만 데몬은 받은 적이 없다
+        const ac2 = new AbortController();
+        const claiming = new AgentTaskBrowserRepository(pool);
+        const realStart = claiming.startCall.bind(claiming);
+        claiming.startCall = async (options) => { const out = await realStart(options); ac2.abort(); return out; };
+        const r2 = await run(new SharedBrowserSession(taskId, { repo: claiming, daemon: d.port }), afterClaim, submit, { signal: ac2.signal });
+        expect(r2.notRun).toBe(true);
+        expect(await repo.getCall(taskId, afterClaim)).toMatchObject({ state: 'not_run', reason: 'task_ended' });
+        expect(d.sent.filter((s) => s.op === 'run' || s.op === 'cancel')).toEqual([]);
+    });
+
+    it('5. 조회가 닿기 전에 사용자가 넘겨받으면 화면을 버린다 — 세대가 오른 응답도 버린다', async () => {
+        const taskId = await newTask();
+        const d = ctrlDaemon();
+        const session = new SharedBrowserSession(taskId, { repo, daemon: d.port });
+        const ready = await session.ensureReady();
+        if (ready.kind !== 'ready') throw new Error(`준비 실패: ${ready.kind}`);
+        expect(await session.observe(ready.session)).toMatchObject({ title: '사용자 화면' });
+        // 데몬 응답 직전에 넘겨받기가 끝났다(세션 행: 사용자 제어·세대 오름)
+        d.ctl.onObserve = async () => {
+            await pool.query(`UPDATE agent_task_browser_sessions SET control = 'user', epoch = epoch + 1 WHERE task_id = $1`, [taskId]);
+        };
+        expect(await session.observe(ready.session)).toBeNull();
+        // 행은 그대로인데 데몬의 세대만 앞서 있다(인계의 pause 가 먼저 닿음)
+        await pool.query(`UPDATE agent_task_browser_sessions SET control = 'agent', epoch = epoch - 1 WHERE task_id = $1`, [taskId]);
+        d.ctl.onObserve = async () => { d.ctl.epoch += 1; };
+        expect(await session.observe(ready.session)).toBeNull();
     });
 });
 

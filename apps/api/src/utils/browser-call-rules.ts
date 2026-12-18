@@ -10,7 +10,7 @@ import { hashToolArgs } from './args-hash';
 
 export type BrowserNotRunReason =
     | 'user_control' | 'stale_screen' | 'user_takeover' | 'unresolved_write'
-    | 'record_failed' | 'capacity' | 'task_ended';
+    | 'prior_running' | 'record_failed' | 'capacity' | 'task_ended';
 export type BrowserCallState = 'planned' | 'not_run' | 'running' | 'done' | 'failed' | 'unknown';
 export type BrowserSessionControl = 'agent' | 'handing_over' | 'user';
 export type BrowserEpochReason = 'start' | 'restart' | 'takeover';
@@ -93,7 +93,7 @@ type BrowserKnownOutcome =
     | { state: 'unknown'; unresolved: true };
 
 export type BrowserRunningOutcome = BrowserKnownOutcome
-    | { state: 'not_run'; unresolved: false; reason: 'user_takeover' | 'record_failed' };
+    | { state: 'not_run'; unresolved: false; reason: 'user_takeover' | 'record_failed' | 'task_ended' };
 
 export function browserActionOutcome(results: readonly BrowserActionResult[]): BrowserKnownOutcome {
     const unknown = results.some((item) =>

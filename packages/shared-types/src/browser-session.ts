@@ -23,6 +23,7 @@ export type BrowserNotRunReason =
   | 'stale_screen'     // 지금 세대의 화면을 아직 보지 않음
   | 'user_takeover'    // 이 호출 도중 인계됨(남은 액션)
   | 'unresolved_write' // 확인되지 않은 쓰기가 있고 사용자가 재실행을 거절함
+  | 'prior_running'    // 앞선 쓰기의 결과를 아직 확인하지 못함(재시작 대조 전·종결 저장 실패)
   | 'record_failed' | 'capacity' | 'task_ended';
 
 export interface BrowserSessionStatus {

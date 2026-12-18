@@ -17,6 +17,11 @@ export function trackRunningBrowserCall(taskId: string, callId: string, hasWrite
     };
 }
 
+/** 이 서버가 지금 결과를 기다리는 호출인가 — 대조가 이 호출을 "데몬에 없음"으로 닫지 않게 한다(조회는 그 실행기가 한다) */
+export function isBrowserCallInFlight(taskId: string, callId: string): boolean {
+    return running.get(taskId)?.has(callId) ?? false;
+}
+
 /** 이 작업의 실행 중 호출 가운데 쓰기가 없는 것 */
 export function readOnlyRunningCallIds(taskId: string): string[] {
     return [...(running.get(taskId) ?? new Map<string, boolean>())].filter(([, write]) => !write).map(([id]) => id);

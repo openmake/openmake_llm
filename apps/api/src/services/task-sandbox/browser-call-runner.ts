@@ -97,6 +97,9 @@ export async function runBrowserActions(
     let approval: { ids: readonly string[]; consume: (client: TransactionClient) => Promise<boolean> } | null = null;
     for (let attempt = 0; attempt < MAX_CLAIM_ATTEMPTS; attempt++) {
         const ready = await session.ensureReady(opts.signal, callId);
+        // 준비(슬롯 대기·데몬 기동)와 승인 대기 사이에 중단됐을 수 있다 — 선점하기 전에 확인한다
+        const stopped = await stopBeforeClaim();
+        if (stopped) return stopped;
         if (ready.kind === 'owner_lost') return noticeResult(BROWSER_POLL_STOPPED_MESSAGE);
         if (ready.kind === 'not_run') {
             await markNotRun(ready.reason);
@@ -141,7 +144,7 @@ export async function runBrowserActions(
             continue; // 기다리는 동안 바뀌었을 수 있다 — 3단계부터 다시 본다
         }
         // 7. 선점(제어권·세대·instance 확인, 승인 소비, 미해결 표시 해제) 뒤 run
-        let started: 'started' | 'conflict' | 'approval_required';
+        let started: Awaited<ReturnType<typeof repo.startCall>>;
         try {
             started = await repo.startCall({
                 taskId, callId, epoch: row.epoch, owner_generation: row.owner_generation, instanceId: row.instance_id ?? '',
@@ -154,12 +157,26 @@ export async function runBrowserActions(
         }
         if (started === 'approval_required') { approval = null; continue; }
         if (started === 'conflict') continue;
+        if (started === 'prior_running') {
+            // 앞서 보낸 호출의 결과를 대조로도 확인하지 못했다 — 그 호출이 제출됐을 수 있으므로 다른 id 의 쓰기를 보내지 않는다
+            await markNotRun('prior_running');
+            return notRun('prior_running');
+        }
         const running: BrowserCallRow = { ...planned, state: 'running', spec_hash: specHash, epoch: row.epoch, instance_id: row.instance_id };
         return awaitResult(running, row.owner_generation, { restored: reopened, firstRun: true });
     }
     logger.warn(`[${taskId}] 브라우저 호출 선점이 거듭 어긋났습니다 — 실행하지 않음`);
     await markNotRun('record_failed');
     return notRun('record_failed');
+
+    /** 선점 전 중단 — 사용자 취소는 실행하지 않음으로 닫고, 종료·소유권 상실은 행을 planned 로 두고 멈춘다(재개가 다시 판단) */
+    async function stopBeforeClaim(): Promise<ExecResult | null> {
+        const stop = abortKindOf(opts.signal);
+        if (!stop) return null;
+        if (stop !== 'cancel') return noticeResult(BROWSER_POLL_STOPPED_MESSAGE);
+        await markNotRun('task_ended');
+        return notRun('task_ended');
+    }
 
     /** 4단계 — 먼저 미실행으로 기록하고 돌려받기를 기다린다. 돌려받았으면 현재 화면을 준다 */
     async function userControl(): Promise<ExecResult> {
@@ -190,7 +207,14 @@ export async function runBrowserActions(
         let cancelSent = false;
         const untrack = trackRunningBrowserCall(taskId, callId, hasWrite);
         try {
-            if (entry.firstRun && await sendRun(false)) return await finish(NEVER_ACCEPTED, null);
+            if (entry.firstRun) {
+                // 보내기 직전 — 선점 트랜잭션을 기다리는 동안 중단됐으면 데몬은 이 호출을 받은 적이 없다.
+                // 사용자 취소는 실행하지 않음으로 닫는다(취소 뒤에 클릭이 시작되지 않게). 종료·소유권 상실은 재개·대조가 정한다
+                const stop = abortKindOf(opts.signal);
+                if (stop === 'cancel') return await finish({ state: 'not_run', unresolved: false, reason: 'task_ended' }, null);
+                if (stop) return noticeResult(BROWSER_POLL_STOPPED_MESSAGE);
+                if (await sendRun(false)) return await finish(NEVER_ACCEPTED, null);
+            }
             for (;;) {
                 const stop = abortKindOf(opts.signal);
                 if (stop === 'shutdown' || stop === 'ownership') return noticeResult(BROWSER_POLL_STOPPED_MESSAGE);
@@ -265,7 +289,9 @@ export async function runBrowserActions(
                 // 강제 인계 등으로 이미 닫혔다 — 기록된 상태를 따른다
                 const now = await repo.getCall(taskId, callId).catch(() => undefined);
                 if (now?.state === 'failed' || now?.state === 'unknown') return noticeResult(getBrowserSettledNotice(now.state));
-                if (now?.state !== 'running' || !payload) return noticeResult(BROWSER_POLL_STOPPED_MESSAGE);
+                // 종결을 기록하지 못했다(아직 running 이거나 읽지 못함) — 결과를 넘기지 않아 ack 도 나가지 않는다.
+                // 데몬 결과가 남아 있어야 다음 준비의 대조가 이 호출을 결과대로(쓰기면 미해결로) 닫고, 그 전에는 다른 쓰기의 선점이 거절된다
+                if (now?.state !== outcomeToSave.state) return noticeResult(BROWSER_POLL_STOPPED_MESSAGE);
             }
             if (outcomeToSave.state === 'not_run') {
                 settlement.notRun = true;

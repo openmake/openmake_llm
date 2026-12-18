@@ -54,7 +54,7 @@ test('정책 전문: GA 연결은 관찰한 DoubleClick 호스트까지 허용�
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob: https:",
     "font-src 'self' data:",
-    "connect-src 'self' wss://chat.example.test https://www.googletagmanager.com https://*.google-analytics.com https://*.google.com https://stats.g.doubleclick.net",
+    "connect-src 'self' wss://chat.example.test https://www.googletagmanager.com https://*.google-analytics.com https://*.google.com https://stats.g.doubleclick.net https://www.google.co.kr",
     "media-src 'self' blob: data:",
     "frame-src 'self'",
     "worker-src 'self' blob:",

@@ -6,11 +6,12 @@ import { createLogger } from '../utils/logger';
 
 const logger = createLogger('GatewayRoute');
 
-/** LLM_ROLE_GATEWAY_PROVIDERS 를 이 값 하나로 두면 채팅 목록 전체를 역할에도 적용한다(scripts/vllm/role-gateway-check 와 같은 규칙 — 다른 id 와 섞으면 무효) */
-export const ROLE_GATEWAY_INHERIT = 'inherit';
-
 /**
  * providerId 가 LiteLLM 게이트웨이 경유 대상이면 GatewayRouteOptions 반환.
+ * 채팅과 역할(Planner·Agent·Judge·Research·Spawn·Review·사용자 에이전트) 호출이 같은 규칙 하나를 쓴다 —
+ * LLM_GATEWAY_PROVIDERS 에 있는 API 키 provider 는 어느 호출이든 게이트웨이를 거친다.
+ * 2026-12-18 역할 전용 스위치(LLM_ROLE_GATEWAY_PROVIDERS·LLM_ROLE_GATEWAY_CANARY)를 없앴다 — 역할 호출이 그 목록 밖이라
+ * provider 에 직결돼, 게이트웨이 기록에 남지 않은 채 provider 쪽 300초 504 로 끊겼다(운영 nvidia 에이전트 턴).
  *
  * OAuth 행·OAuth 전용 provider(카탈로그 authMethods 에 api_key 없음)는 사용자별 세션 격리 미해결로 항상 direct —
  * LiteLLM 의 공용 device 인증 구조로는 사용자별 격리가 불가하다(2026-07-31 스파이크 No-Go).
@@ -24,20 +25,9 @@ export function resolveGatewayRoute(
     providerId: string,
     authMethod: string,
     baseUrl: string,
-    path: 'chat' | 'role' = 'chat',
-    owner?: string,
 ): GatewayRouteOptions | undefined {
     if (authMethod === 'oauth' || !getProviderCatalogEntry(providerId)?.authMethods.includes('api_key')) return undefined;
     const cfg = getConfig();
-    const roles = cfg.llmRoleGatewayProviders ?? [];
-    const inherit = roles.length === 1 && roles[0] === ROLE_GATEWAY_INHERIT;
-    if (path === 'role') {
-        const canary = cfg.llmRoleGatewayCanary;
-        if (canary) {
-            // 서버가 확인한 키 소유자만 대조한다. 전역 키와 소유자 없는 호출은 제외한다.
-            if (roles.length || !owner?.startsWith('user:') || canary !== providerId + ':' + owner.slice(5)) return undefined;
-        } else if (!inherit && !roles.includes(providerId)) return undefined;
-    }
     if (!cfg.llmGatewayProviders.includes(providerId)) return undefined;
     if (isCustomBaseUrl(providerId, baseUrl)) {
         logger.debug(

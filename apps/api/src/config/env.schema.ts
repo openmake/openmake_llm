@@ -195,10 +195,10 @@ export const envSchema = z
          * LiteLLM 통합 게이트웨이로 inference 를 라우팅할 외부 provider id 콤마 목록
          * (예: 'openrouter,ollama-cloud,nvidia'). 빈값(기본) = 전부 direct.
          * OAuth provider(chatgpt)는 목록과 무관하게 direct 유지.
+         * 채팅과 역할(Planner·Agent·Judge 등) 호출이 이 목록 하나를 따른다 — 역할 전용 목록·카나리
+         * (LLM_ROLE_GATEWAY_PROVIDERS·LLM_ROLE_GATEWAY_CANARY)는 2026-12-18 없앴다(.env 에 남은 줄은 읽지 않는다).
          */
         LLM_GATEWAY_PROVIDERS: z.string().optional(),
-        LLM_ROLE_GATEWAY_CANARY: z.string().optional(),
-        LLM_ROLE_GATEWAY_PROVIDERS: z.string().optional(),
         /**
          * Qwen3 등 reasoning 모델의 `extra_body.chat_template_kwargs.enable_thinking` 토글.
          *
@@ -270,17 +270,6 @@ export const envSchema = z
 
     })
     .superRefine((data, ctx) => {
-        const canary = data.LLM_ROLE_GATEWAY_CANARY?.trim();
-        const roles = data.LLM_ROLE_GATEWAY_PROVIDERS?.trim();
-        if (canary && (roles || !/^[a-z0-9-]+:[A-Za-z0-9_-]+$/.test(canary) ||
-            !data.LLM_GATEWAY_PROVIDERS?.split(',').some(id => id.trim() === canary.split(':')[0]))) {
-            ctx.addIssue({ code: 'custom', path: ['LLM_ROLE_GATEWAY_CANARY'],
-                message: 'Specify one chat provider:userId and leave LLM_ROLE_GATEWAY_PROVIDERS empty' });
-        }
-        if ((roles || canary) &&
-            (!data.LLM_API_KEY.trim() || data.LLM_API_KEY.trim() === DEFAULT_CONFIG.llmApiKey)) {
-            ctx.addIssue({ code: 'custom', path: ['LLM_API_KEY'], message: 'Role gateway requires a configured master key' });
-        }
         // dev/test 가 아닌 모든 환경 (production, staging, uat, qa, ...) 에서 시크릿 강제.
         // 화이트리스트 (production 만 검사) 패턴은 staging silent fallback 위험을 만들어 사용 안 함.
         if (!isUnsafeEnv(data.NODE_ENV)) {
