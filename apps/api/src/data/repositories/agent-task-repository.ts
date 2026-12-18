@@ -16,6 +16,7 @@ import { withTransaction } from '../retry-wrapper';
 import type { AgentTask, AgentTaskStatus, AgentTaskStep } from '../models/unified-database.types';
 import { allowedSources, AgentTaskTransitionError } from '../../services/agent-task/task-state';
 import { classifyAgentTaskFailure } from '../../config/agent-task-failure-class';
+import type { AgentTaskUnattendedOrigin } from '../../config/role-model-fallback';
 import { chainCreateColumns, CLAIM_CONTINUATION_SQL, type AgentTaskChainCreateParams } from './agent-task-chain-repository';
 import { AgentTaskLifecycleRepository } from './agent-task-lifecycle-repository';
 import { isTakeoverBoundary, withTransitionEventSql } from './agent-task-event-sql';
@@ -43,6 +44,8 @@ export type AgentTaskCreateParams = {
     folderRel?: string;
     /** 생성 요청의 Idempotency-Key (174) — 같은 사용자·같은 키의 행이 이미 있으면 만들지 않는다 */
     idempotencyKey?: string;
+    /** 무인 출처(233) — 예약 실행기·트리거가 만든 작업. 미지정은 사람이 만든 작업(NULL) */
+    unattendedOrigin?: AgentTaskUnattendedOrigin;
 } & AgentTaskChainCreateParams;
 
 /** 이어가기 후속 시드(#1473) — 생성 입력에 더해 후속이 처음부터 가져야 하는 값 전부. lease 가 없으면(소유권 꺼짐) 소유권 열을 비운다. */
@@ -87,6 +90,11 @@ function createColumns(params: AgentTaskCreateParams): { cols: string[]; values:
     if (params.idempotencyKey !== undefined) {
         cols.push('create_idempotency_key');
         values.push(params.idempotencyKey);
+    }
+    // 무인 출처도 값이 있을 때만 — 사람이 만든 작업의 생성 경로는 233 미적용 배포에서도 그대로 돈다.
+    if (params.unattendedOrigin !== undefined) {
+        cols.push('unattended_origin');
+        values.push(params.unattendedOrigin);
     }
     for (const [col, v] of chainCreateColumns(params)) { cols.push(col); values.push(v); } // 장기 실행 체인(188) — 값이 있을 때만
     return { cols, values };

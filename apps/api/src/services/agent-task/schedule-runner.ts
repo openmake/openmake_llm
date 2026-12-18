@@ -87,7 +87,8 @@ async function fireSchedule(repo: AgentTaskScheduleRepository, s: AgentTaskSched
         const taskId = uuidv4();
         // 발화 멱등 키 — 작업을 만든 뒤 markRun 전에 죽었다면, 재시작 뒤 같은 발화는 작업을 다시 만들지 않는다.
         const fireKey = retry ? `${scheduleFireKey(s.id, s.retry_at!)}:retry` : scheduleFireKey(s.id, s.next_run_at);
-        const created = await db.createAgentTask({ id: taskId, userId: s.user_id, goal: s.goal, maxTurns: s.max_turns, idempotencyKey: fireKey });
+        // 무인 출처를 행에 남긴다(233) — 다른 이유로 주차했다 재개돼도 무인으로 판단한다(역할 모델 전환 auto)
+        const created = await db.createAgentTask({ id: taskId, userId: s.user_id, goal: s.goal, maxTurns: s.max_turns, idempotencyKey: fireKey, unattendedOrigin: 'schedule' });
         if (!created) {
             const existing = await db.findAgentTaskByCreateKey(String(s.user_id), fireKey);
             await repo.markRun(s.id, nextRunAtMs, existing?.id ?? taskId, resetOnSubmit);

@@ -362,4 +362,18 @@ describe('startModelSwitch — 실행 시작', () => {
         expect(state.switchMode).toBe('auto');
         expect(mockTakeoverLatest).not.toHaveBeenCalled();
     });
+
+    it('실행 입력에 출처가 없으면 작업 행의 무인 출처(233)를 쓴다 — 주차·부팅 복구 재개도 auto', async () => {
+        mockGetPreferences.mockResolvedValue({ roleModelFallback: 'never' });
+        const resumed = extState({ switchMode: undefined });
+        const out = await startModelSwitch({ ...ctx(resumed).c, resume: true, storedOrigin: 'trigger' });
+        expect(resumed.switchMode).toBe('auto');
+        expect(out).not.toHaveProperty('storedOrigin');
+        // NULL(사람이 만든 작업·233 이전 행)·알 수 없는 값은 사용자 설정을 따른다
+        for (const storedOrigin of [null, undefined, 'cron']) {
+            const s = extState({ switchMode: undefined });
+            await startModelSwitch({ ...ctx(s).c, resume: true, storedOrigin });
+            expect(s.switchMode).toBe('never');
+        }
+    });
 });

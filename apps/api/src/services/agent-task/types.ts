@@ -6,6 +6,7 @@ import { AGENT_TASK_PARKED_REASON, AGENT_TASK_DEVICE_WAIT_REASON, AGENT_TASK_BRO
 import type { ChatMessage } from '../../llm/types';
 import type { AttachedFileInput } from '../chat-service/attach-context';
 import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
+import type { AgentTaskUnattendedOrigin } from '../../config/role-model-fallback';
 
 export type AgentTaskUserRole = 'admin' | 'user' | 'guest';
 
@@ -82,8 +83,9 @@ export interface AgentTaskRunInput {
     userId: string;
     userRole: AgentTaskUserRole;
     maxTurns: number;
-    /** 사람이 지켜보지 않는 실행(예약·트리거) — 배정 외부 모델을 못 쓰면 묻지 않고 로컬로 전환한다(config/role-model-fallback). 비영속 */
-    unattendedOrigin?: 'schedule' | 'trigger';
+    /** 사람이 지켜보지 않는 실행(예약·트리거) — 배정 외부 모델을 못 쓰면 묻지 않고 로컬로 전환한다(config/role-model-fallback).
+     *  작업 행(agent_tasks.unattended_origin, 233)에도 남아 재개 때는 행 값을 쓴다 — 이 입력이 없으면 행 값. */
+    unattendedOrigin?: AgentTaskUnattendedOrigin;
     /** 이 실행에서 사용할 스킬 범위(skill_id 목록). 지정 시 활성 스킬 바인딩을 이 집합으로 제한.
      *  미지정/빈 배열이면 사용자 전체 활성 스킬 사용(기존 동작). */
     allowedSkills?: string[];

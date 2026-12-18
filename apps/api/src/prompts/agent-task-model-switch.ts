@@ -69,6 +69,12 @@ export function getModelSwitchRetryNote(fromModel: string): string {
     return `사용자 답에 따라 배정 모델 ${fromModel} 로 다시 시도합니다`;
 }
 
+/** 외부 모델 호출 한도 초과(429) — 전환을 정하기 전에 기다린다(agent-task/rate-limit-wait). 단계 기록(retry)에 남기는 사유. */
+export function getRateLimitWaitNote(p: { fromModel: string; waitMs: number; retryAfter: boolean }): string {
+    const secs = Math.round(p.waitMs / 1000);
+    return `배정 모델 ${p.fromModel} 이(가) 호출 한도에 걸렸어요(429) — ${p.retryAfter ? '서버가 알려 준 ' : ''}${secs}초 기다린 뒤 같은 모델로 다시 부릅니다`;
+}
+
 /** 전환하지 않고 멈춘다 — 단계 기록(작업 error 는 코드, 사유는 여기). */
 export function getModelSwitchStoppedNote(p: { fromModel: string; reason: ModelSwitchReason; cause: 'never' | 'abort' | 'rejected' | 'timeout' }): string {
     const why: Record<typeof p.cause, string> = {

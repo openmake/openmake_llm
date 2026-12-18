@@ -356,7 +356,7 @@ export class AgentTaskService {
             // 턴 중간 재개(124): 결과 없는 tool_call 로 끝난 체크포인트는 LLM 재호출 없이 남은 호출만 실행(turn-reentry).
             let reentry = input.resume ? findDanglingToolCalls(conversation) : null;
             // 배정 외부 모델을 못 쓸 때의 전환 방식(묻기·자동·안 함, 예약·트리거면 묻지 않고 자동)과 재개 시 주차 중 받은 답 — 첫 모델 호출 전(agent-task/model-switch)
-            const switchCtx = await startModelSwitch({ state: roleState, taskId, userId: String(userId), unattendedOrigin: input.unattendedOrigin, resume: !!input.resume, signal,
+            const switchCtx = await startModelSwitch({ state: roleState, taskId, userId: String(userId), unattendedOrigin: input.unattendedOrigin, storedOrigin: preTask?.unattended_origin, resume: !!input.resume, signal,
                 approvalTimeoutMs: sandboxCfg.approvalTimeoutMs, onNote: addNote, onWaited: (ms) => { pausedMs += ms; }, ...buildSubagentApprovalHooks({ userId, taskId, update, getCurStatus: () => curStatus, getTaskRuntime: () => taskRuntime }),
                 park: (completedTurn) => parkForModelSwitch({ taskId, conversation, completedTurn, taskRuntime, proof: roleState, update }) });
             totalTimeoutMs = effectiveSegmentTimeoutMs(chainCtx, totalTimeoutMs, Date.now() - startedAt - pausedMs); // 체인이면 체인 남은 시간으로 묶는다(최소 한 턴) — continuation-hook

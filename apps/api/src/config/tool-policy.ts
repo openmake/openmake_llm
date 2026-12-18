@@ -155,6 +155,13 @@ export function hasSideEffects(toolName: string, args: Record<string, unknown> =
  */
 export const HITL_ALWAYS_WAIT_TOOLS: ReadonlySet<string> = new Set(['ask_human', 'mcp_elicit', MODEL_SWITCH_QUESTION_TOOL]);
 
+/**
+ * 답이 없으면 플래그(`AGENT_TASK_HITL_PARK_ON_TIMEOUT`)와 관계없이 **주차하는** 질문 — 만료로 끝내지 않고 주차 상한
+ * (`AGENT_TASK_HITL_PARK_MAX_MS`)까지 답을 기다린다. 역할 모델 전환 질문은 답이 없다고 멈추거나 바꾸면 안 된다
+ * (사용자 결정 2026-12-18: 기존 주차 상한까지 기다리고 절대 자동 전환하지 않는다). HITL_ALWAYS_WAIT_TOOLS 의 부분집합.
+ */
+export const HITL_PARK_ALWAYS_TOOLS: ReadonlySet<string> = new Set([MODEL_SWITCH_QUESTION_TOOL]);
+
 /** 범용 MCP 실행기 — `server` 인자가 가리키는 사용자·전역 MCP 서버의 도구를 실행한다(addons/mcp-runtime/mcp-meta-tools). */
 const MCP_GENERIC_CALL_TOOL = 'mcp_call';
 

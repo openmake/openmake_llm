@@ -9,6 +9,9 @@ jest.mock('../../config/runtime-limits', () => {
             TURN_RETRY_BACKOFF_MS: 1,
             TURN_CALL_TIMEOUT_RETRY_MAX: 1,
             TURN_EXTERNAL_IDLE_RETRY_MAX: 1,
+            TURN_RATE_LIMIT_WAIT_MAX: 2,
+            TURN_RATE_LIMIT_WAIT_BASE_MS: 1,
+            TURN_RATE_LIMIT_WAIT_TOTAL_MS: 60_000,
         },
     };
 });
@@ -394,7 +397,7 @@ describe('전환 결정(role-model-switch 2단계) — 외부 4xx', () => {
         [402, 'insufficient balance', 'INSUFFICIENT_CREDIT'],
         [401, 'bad key', 'INVALID_API_KEY'],
         [404, 'no such model', 'MODEL_NOT_FOUND'],
-        [429, 'rate limit', 'QUOTA_EXCEEDED'],
+        [429, 'You exceeded your current quota, please check your plan and billing details', 'INSUFFICIENT_CREDIT'],
     ] as const)('%i → ask 면 전환하지 않고 사유(%s → %s)를 실어 던진다 — 같은 모델을 다시 부르지 않는다', async (status, message, reason) => {
         const { ext, state } = extState(statusError(status, message), 'ask');
         const err = await chatTurnWithRoleFallback(state, params()).catch((e) => e);
@@ -448,6 +451,74 @@ describe('전환 결정(role-model-switch 2단계) — 외부 4xx', () => {
         expect(modelSwitchReasonOf(new TurnCallIdle(1000))).toBe('NO_RESPONSE');
         expect(modelSwitchReasonOf(new ProviderError('SUBSCRIPTION_REQUIRED', 'x'))).toBe('SUBSCRIPTION_REQUIRED');
         expect(modelSwitchReasonOf(statusError(429))).toBe('QUOTA_EXCEEDED');
+        expect(modelSwitchReasonOf(statusError(429, 'insufficient_quota'))).toBe('INSUFFICIENT_CREDIT');
+    });
+});
+
+describe('호출 한도(429) — 기다린 뒤에도 안 풀릴 때만 전환 결정(role-model-switch 추가 지시)', () => {
+    const createClientMock = createClient as jest.Mock;
+    afterEach(() => createClientMock.mockReset());
+    const withRetryAfter = (secs: string) => Object.assign(statusError(429, 'rate limit'), { headers: { 'retry-after': secs } });
+    const extState = (chat: jest.Mock, mode: AgentRoleState['switchMode']): AgentRoleState => ({
+        client: { derive: () => ({ chat }) } as unknown as LLMClient, external: true, fallbackDone: false, externalFullId: 'ext:model', switchMode: mode,
+    });
+
+    it.each(['ask', 'auto'] as const)('방식 %s — 분당 한도 429 는 TURN_RATE_LIMIT_WAIT_MAX(2)번 기다려 같은 모델로 다시 부르고, 단계(retry)에 기다린다고 남긴다', async (mode) => {
+        const ext = jest.fn()
+            .mockRejectedValueOnce(statusError(429, 'rate limit'))
+            .mockRejectedValueOnce(statusError(429, 'rate limit'))
+            .mockResolvedValueOnce({ content: 'ext ok' });
+        const state = extState(ext, mode);
+        const onRetry = jest.fn();
+        expect(await chatTurnWithRoleFallback(state, { ...params(), onRetry })).toEqual({ content: 'ext ok' });
+        expect(ext).toHaveBeenCalledTimes(3);
+        expect(state).toMatchObject({ external: true, fallbackDone: false });
+        expect(onRetry).toHaveBeenCalledTimes(2);
+        expect(onRetry.mock.calls[0][0]).toMatchObject({ attempt: 1, maxAttempts: 2, error: expect.stringContaining('호출 한도') });
+        expect(createClientMock).not.toHaveBeenCalled();
+    });
+
+    it('기다려도 풀리지 않으면 그때 전환 결정(ask → QUOTA_EXCEEDED 로 묻는다) — 외부 3회', async () => {
+        const ext = jest.fn(() => Promise.reject(statusError(429, 'rate limit')));
+        const err = await chatTurnWithRoleFallback(extState(ext, 'ask'), params()).catch((e) => e);
+        expect((err as ModelSwitchRequired).info).toMatchObject({ reason: 'QUOTA_EXCEEDED', status: 429, mode: 'ask' });
+        expect(ext).toHaveBeenCalledTimes(3);
+    });
+
+    it('잔액·월 한도 소진(insufficient_quota)은 기다리지 않고 바로 결정 — 사유는 INSUFFICIENT_CREDIT', async () => {
+        const ext = jest.fn(() => Promise.reject(Object.assign(statusError(429, 'quota exhausted'), { code: 'insufficient_quota' })));
+        const onRetry = jest.fn();
+        const err = await chatTurnWithRoleFallback(extState(ext, 'ask'), { ...params(), onRetry }).catch((e) => e);
+        expect((err as ModelSwitchRequired).info).toMatchObject({ reason: 'INSUFFICIENT_CREDIT', status: 429 });
+        expect(ext).toHaveBeenCalledTimes(1);
+        expect(onRetry).not.toHaveBeenCalled();
+    });
+
+    it('Retry-After 를 존중하되 대기 합계 상한(60초)보다 길면 기다리지 않고 결정', async () => {
+        const ext = jest.fn(() => Promise.reject(withRetryAfter('120')));
+        await chatTurnWithRoleFallback(extState(ext, 'ask'), params()).catch((e) => e);
+        expect(ext).toHaveBeenCalledTimes(1);
+    });
+
+    it('남은 작업 시간 예산이 없으면 기다리지 않는다', async () => {
+        const ext = jest.fn(() => Promise.reject(statusError(429, 'rate limit')));
+        await chatTurnWithRoleFallback(extState(ext, 'ask'), { ...params(), recoveryBudgetMs: 0 }).catch((e) => e);
+        expect(ext).toHaveBeenCalledTimes(1);
+    });
+
+    it('대기 합계는 턴 호출 시작부터 — 스로틀이 429 를 넘기기 전에 상한(60초)을 다 썼으면 더 기다리지 않는다', async () => {
+        const realNow = Date.now;
+        let now = realNow();
+        const nowSpy = jest.spyOn(Date, 'now').mockImplementation(() => now);
+        try {
+            // 호출 안(스로틀 재시도)에서 61초가 흐른 뒤 429 가 올라온다
+            const ext = jest.fn(async () => { now += 61_000; throw statusError(429, 'rate limit'); });
+            const err = await chatTurnWithRoleFallback(extState(ext, 'ask'), params()).catch((e) => e);
+            expect((err as ModelSwitchRequired).info).toMatchObject({ reason: 'QUOTA_EXCEEDED', status: 429 });
+            expect(ext).toHaveBeenCalledTimes(1);
+        } finally {
+            nowSpy.mockRestore();
+        }
     });
 });
 

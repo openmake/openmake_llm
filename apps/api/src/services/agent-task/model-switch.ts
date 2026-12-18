@@ -22,8 +22,8 @@ import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
 import { ROLE_SLOT } from '../../config/model-slots';
 import {
     MODEL_SWITCH_CHOICES, MODEL_SWITCH_QUESTION_TOOL, MODEL_SWITCH_UNKNOWN_REASON, ROLE_MODEL_FALLBACK_PREFERENCE_KEY, ROLE_MODEL_SWITCH_REFUSED_ERROR,
-    ROLE_MODEL_SWITCH_STOPPED_ERROR, modelSwitchChoicesFor, resolveRoleModelFallbackMode,
-    type ModelSwitchChoice, type ModelSwitchReason, type RoleModelFallbackMode,
+    ROLE_MODEL_SWITCH_STOPPED_ERROR, modelSwitchChoicesFor, resolveRoleModelFallbackMode, unattendedOriginOf,
+    type AgentTaskUnattendedOrigin, type ModelSwitchChoice, type ModelSwitchReason, type RoleModelFallbackMode,
 } from '../../config/role-model-fallback';
 import {
     MODEL_SWITCH_CHOICE_LABELS, getModelSwitchAskedNote, getModelSwitchQuestion, getModelSwitchResumedNote, getModelSwitchRetryNote,
@@ -54,7 +54,7 @@ type Note = (stepType: string, note: string) => void;
  * 작업 시작 때 전환 방식을 정해 역할 상태에 싣는다 — 외부 모델로 시작하는 작업만. 예약·트리거(무인)면 설정과 무관하게 auto.
  * 사용자 설정·조직 하한을 읽지 못하면 관리자 기본값(fail-open — 설정 조회 장애가 작업을 막지 않는다).
  */
-export async function prepareModelSwitch(state: AgentRoleState, p: { taskId: string; userId: string; unattendedOrigin?: 'schedule' | 'trigger' }): Promise<void> {
+export async function prepareModelSwitch(state: AgentRoleState, p: { taskId: string; userId: string; unattendedOrigin?: AgentTaskUnattendedOrigin }): Promise<void> {
     if (!state.external || state.fallbackDone) return; // 내부 모델 작업은 아무것도 읽지 않는다(동작 불변)
     // 예약은 무인 표시(승인 레지스트리)도 단다 — 둘 중 하나면 무인
     const unattended = !!p.unattendedOrigin || getApprovalRegistry().isUnattended(p.taskId);
@@ -105,9 +105,16 @@ export interface ModelSwitchContext {
 
 /**
  * 실행 시작(첫 모델 호출 전) — 전환 방식을 정하고, 재개면 주차 중 받은·앞서 쓴 답을 먼저 적용한다. 턴마다 callTurnWithModelSwitch 에 줄 맥락을 돌려준다.
+ * 무인 출처는 실행 입력(예약 실행기·트리거) → 작업 행(agent_tasks.unattended_origin, 233 — 주차·부팅 복구·이어가기 재개) 순.
  */
-export async function startModelSwitch(c: ModelSwitchContext & { unattendedOrigin?: 'schedule' | 'trigger' | undefined; resume: boolean }): Promise<ModelSwitchContext> {
-    const { unattendedOrigin, resume, ...ctx } = c;
+export async function startModelSwitch(c: ModelSwitchContext & {
+    unattendedOrigin?: AgentTaskUnattendedOrigin | undefined;
+    /** 작업 행의 무인 출처 — NULL·알 수 없는 값은 사람이 만든 작업 */
+    storedOrigin?: string | null | undefined;
+    resume: boolean;
+}): Promise<ModelSwitchContext> {
+    const { unattendedOrigin: given, storedOrigin, resume, ...ctx } = c;
+    const unattendedOrigin = given ?? unattendedOriginOf(storedOrigin);
     await prepareModelSwitch(ctx.state, { taskId: ctx.taskId, userId: ctx.userId, ...(unattendedOrigin ? { unattendedOrigin } : {}) });
     if (resume) await applyCarriedModelSwitch(ctx.state, { taskId: ctx.taskId, userId: ctx.userId, onNote: ctx.onNote });
     return ctx;
