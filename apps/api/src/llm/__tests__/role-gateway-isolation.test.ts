@@ -78,23 +78,20 @@ it('게이트웨이 401은 사용자 키 거절로 단정하지 않고 마스터
     });
 });
 
-it.each([undefined, '', '  ', 'sk-no-key'])('역할 게이트웨이 활성 시 미설정 마스터키는 설정 검증에서 거절한다 (%s)', (key) => {
-    const { envSchema } = jest.requireActual('../../config/env.schema') as typeof import('../../config/env.schema');
-    const config = { NODE_ENV: 'test', LLM_ROLE_GATEWAY_PROVIDERS: 'inherit', LLM_API_KEY: key };
-    const invalid = envSchema.safeParse(config);
-    expect(invalid.error?.issues.some(issue => issue.path[0] === 'LLM_API_KEY')).toBe(true);
-    expect(envSchema.safeParse({ ...config, LLM_ROLE_GATEWAY_PROVIDERS: '' }).success).toBe(true);
-    expect(envSchema.safeParse({ ...config, LLM_API_KEY: 'fixture-valid' }).success).toBe(true);
-});
+describe('역할 전용 게이트웨이 스위치 폐기(2026-12-18) — 역할 호출은 LLM_GATEWAY_PROVIDERS 하나를 따른다', () => {
+    const KEYS = ['LLM_ROLE_GATEWAY_PROVIDERS', 'LLM_ROLE_GATEWAY_CANARY'] as const;
+    const saved = KEYS.map((k) => process.env[k]);
+    afterEach(() => KEYS.forEach((k, i) => { if (saved[i] === undefined) delete process.env[k]; else process.env[k] = saved[i]; }));
 
-it('계정 한정 역할 게이트웨이는 마스터 키와 단일 대상을 요구하며 전역 설정을 거절한다', () => {
-    const { envSchema } = jest.requireActual('../../config/env.schema') as typeof import('../../config/env.schema');
-    const config = { NODE_ENV: 'test', LLM_API_KEY: 'fixture-valid', LLM_GATEWAY_PROVIDERS: 'one,two', LLM_ROLE_GATEWAY_CANARY: 'one:trial' };
-    expect(envSchema.safeParse(config).success).toBe(true);
-    for (const override of [
-        { LLM_API_KEY: '' }, { LLM_ROLE_GATEWAY_PROVIDERS: 'inherit' },
-        { LLM_ROLE_GATEWAY_PROVIDERS: 'one' }, { LLM_ROLE_GATEWAY_CANARY: 'other:trial' },
-        { LLM_ROLE_GATEWAY_CANARY: 'one:*' }, { LLM_ROLE_GATEWAY_CANARY: 'one:' },
-        { LLM_ROLE_GATEWAY_CANARY: 'one:trial,two:trial' },
-    ]) expect(envSchema.safeParse({ ...config, ...override }).success).toBe(false);
+    it('운영 .env 에 남은 옛 줄(카나리·목록)은 부팅을 막지 않고 설정에도 실리지 않는다', () => {
+        const { envSchema } = jest.requireActual('../../config/env.schema') as typeof import('../../config/env.schema');
+        const { loadConfig } = jest.requireActual('../../config/env') as typeof import('../../config/env');
+        for (const leftover of [{ LLM_ROLE_GATEWAY_CANARY: 'one:trial' }, { LLM_ROLE_GATEWAY_PROVIDERS: 'inherit', LLM_ROLE_GATEWAY_CANARY: '' }]) {
+            expect(envSchema.safeParse({ NODE_ENV: 'test', LLM_GATEWAY_PROVIDERS: 'one', ...leftover }).success).toBe(true);
+            Object.assign(process.env, leftover);
+            const cfg = loadConfig();
+            expect(Object.hasOwn(cfg, 'llmRoleGatewayProviders')).toBe(false);
+            expect(Object.hasOwn(cfg, 'llmRoleGatewayCanary')).toBe(false);
+        }
+    });
 });

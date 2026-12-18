@@ -72,8 +72,6 @@ export const DEFAULT_CONFIG: EnvConfig = {
     tailRouting2bEnabled: false,
     searchSemanticRerankShadow: false,
     searchSemanticRerankEnabled: true,
-    llmRoleGatewayCanary: '',
-    llmRoleGatewayProviders: [] as string[],
     llmGatewayProviders: [] as string[],
 
     // Log

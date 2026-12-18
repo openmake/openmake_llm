@@ -6,6 +6,7 @@
  *
  *  - 모든 명령: protocol 이 다르면 거절, 더 낮은 ownerGeneration 은 stale_owner, 더 높으면 받아들인다(새 서버가 소유).
  *  - 세대(epoch) 검사는 상태를 바꾸는 명령에만 — 인계 뒤에도 앞 세대 호출의 result·ack·cancel 은 받아야 한다.
+ *    예외로 observe(에이전트의 화면 읽기)는 지난 세대와 멈춤(사용자 제어) 중에 거절한다 — 사용자가 조작하는 화면을 넘기지 않는다.
  *  - result·ping·shot 말고는 하나씩 처리하고, 세대 검사도 차례가 왔을 때 한다. run 의 접수와 세대 올리기가 같은
  *    차례 안에서 끝나므로, 세대가 오른 뒤의 missing 은 확정이다.
  *  - 실행은 접수 순서대로 하나씩. 세대가 오르면(인계) 진행 중 액션이 끝난 뒤 멈추고 남은 것은 실행하지 않음으로 남긴다.
@@ -281,7 +282,10 @@ export function createDaemonCore({
             if (!initialized) return { reply: fail('not_initialized') };
             try { return { reply: ok(await adapter.shot()) }; } catch (e) { return { reply: fail(failCode('shot', e), { message: errorText(e) }) }; }
         },
-        async observe() {
+        async observe(cmd) {
+            // 에이전트가 화면을 읽는 명령 — 넘겨받은 뒤(멈춤)나 지난 세대에서 보낸 조회는 사용자가 조작 중인 화면을 읽게 되므로 거절한다
+            if (paused) return { reply: fail('user_control') };
+            if (!Number.isSafeInteger(cmd.epoch) || cmd.epoch < epoch) return { reply: fail('stale_epoch') };
             if (!initialized) return { reply: fail('not_initialized') };
             try { return { reply: ok({ screen: await adapter.observe() }) }; } catch (e) { return { reply: fail(failCode('observe', e), { message: errorText(e) }) }; }
         },

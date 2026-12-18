@@ -168,6 +168,7 @@ Eine Agentenaufgabe verfolgt ein Ziel über viele Runden mit Tool-Aufrufen. Agen
 - ✓ Vorlagen, geplante Ausführungen und teilbare Aufgabenergebnisse
 - ✓ Lokale Ausführung mit OpenMake Code (macOS), OpenMake Companion (Windows) oder der OpenMake Code CLI, mit Pfadbegrenzung, Bestätigung für Befehle und Isolation per Git-Worktree
 - ✓ Ein persistentes Journal für Tool-Aufrufe ermöglicht die Wiederaufnahme innerhalb einer Runde. Ergebnisse abgeschlossener Aufrufe werden wiederverwendet. Bei Aufrufen mit unbekanntem Ausgang kann OpenMake vor einem erneuten Versuch eine Bestätigung anfordern.
+- ✓ Planschritte können vorausgehende Schritte und ein Abschlusskriterium angeben; der Ziel-Prüfer gleicht das Ergebnis mit diesen Kriterien ab. Die Aufgabe selbst läuft weiterhin Runde für Runde nacheinander.
 
 **Laufzeiteinstellungen**
 
@@ -186,7 +187,7 @@ docker build -t openmake-task-runtime:latest infra/task-runtime
 
 **Geplant**
 
-- ○ **Ausführungsgraph** — Planknoten, die ihre Abhängigkeiten, Berechtigungen, Wiederholungen und Abschlusskriterien selbst tragen. Heute ist der gespeicherte Plan eine flache Liste von Schritten.
+- ○ **Ausführungsgraph** — Berechtigungen und Wiederholungsrichtlinien pro Knoten sowie deklarative bedingte Verzweigungen. Wir prüfen sie, sobald Bedarf bestätigt ist.
 - ○ **Deklarative Policy-Engine** — serverseitig erzwungene Berechtigungsstufen über die heutige Freigabe hinaus.
 - ○ **Begrenzter Speicher** — Arbeits-, episodisches und semantisches Gedächtnis mit Quelle und Ablaufdatum.
 
@@ -358,7 +359,7 @@ scripts/             Skripte für Einrichtung, CI, Releases und Wartung
 
 | Aktuell — verfügbar | Als Nächstes | Später |
 |---|---|---|
-| Multi-Modell-Gateway mit Rollen- und Fähigkeits-Routing | Ausführungsgraph | Begrenzter Speicher |
+| Multi-Modell-Gateway mit Rollen- und Fähigkeits-Routing | Ausführungsgraph: Berechtigungen & Wiederholungen pro Knoten, bedingte Verzweigungen (bei bestätigtem Bedarf) | Begrenzter Speicher |
 | Dauerhafte Aufgaben-Runtime: Checkpoints, Pausieren/Fortsetzen, Wiederherstellung nach Neustart, Dauerhaftigkeit innerhalb einer Runde, Warten auf Freigaben | Deklarative Policy-Engine | Organisationen, Projekte und Mandantenfähigkeit |
 | Add-on-Verträge & Manifeste, Tools, MCP-Gateway, Freigaben, Docker-Sandboxes | Wiederverwendbare Workflows & Wissensräume | SSO (OIDC, SAML), Budgets, Deployment-Freigaben |
 | Deep Research, Artefakte, Local-Execution-Bridge, unabhängiger Knowledge Worker | Überprüfung mehrteiliger Aufgaben & Verifizierungs-Harness | Air-Gapped-Installation, Hochverfügbarkeit, Kubernetes |

@@ -51,12 +51,15 @@ export const CSP_SOURCE = {
  * 기본 GA 연결 출처에 운영에서 보고된 stats.g.doubleclick.net만 더한다(2026-12-11). 가이드의
  * *.g.doubleclick.net 중 관찰된 호스트다. GA 이미지 출처는 img-src의 `https:`가 덮고,
  * gtag.js는 nonce가 붙은 Next 스크립트에서 로드되어 strict-dynamic으로 허용된다.
+ * www.google.co.kr 는 Google 신호의 국가 도메인 수집(`/ads/ga-audiences`)이다. 가이드는 `*.google.<TLD>` 를
+ * 나라마다 적으라고 하나, 1주 보고(2026-12-11~18)의 98%인 이 호스트만 더한다(co.jp·co.za 는 각 1건이라 막아도 앱 동작과 무관).
  */
 export const GA_CONNECT_SOURCES = [
   "https://www.googletagmanager.com",
   "https://*.google-analytics.com",
   "https://*.google.com",
   "https://stats.g.doubleclick.net",
+  "https://www.google.co.kr",
 ] as const;
 
 /** 위반 보고 — report-uri(모든 브라우저)와 Reporting API 그룹(report-to + Reporting-Endpoints, Chromium 계열). */

@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
+import type { ComponentProps } from "react";
 import { useTranslations } from "next-intl";
 import { BarChart3, ChevronDown, Gauge, Globe, LogOut, Settings, Terminal } from "lucide-react";
 import { DropdownMenu, type DropdownMenuOption } from "@astryxdesign/core/DropdownMenu";
 import { LinkProvider } from "@astryxdesign/core/Link";
-import { EXTERNAL_LINKS } from "@/lib/external-links";
+import { EXTERNAL_LINKS, isNoPrefetchHref } from "@/lib/external-links";
 import { cn } from "@/lib/utils";
 import { FOCUS_RING, ROW_HOVER, type SidebarSize } from "./styles";
 
@@ -20,6 +21,11 @@ function Avatar({ initial }: { initial: string }) {
       {initial}
     </span>
   );
+}
+
+/** 메뉴 항목 링크 — Next Link 그대로이되, `/api/` 주소(bench SSO 시작)는 미리 불러오지 않는다(isNoPrefetchHref). */
+function MenuLink({ href, prefetch, ...rest }: ComponentProps<typeof Link>) {
+  return <Link href={href} prefetch={isNoPrefetchHref(href) ? false : prefetch} {...rest} />;
 }
 
 /**
@@ -82,7 +88,7 @@ export function AccountMenu({
   ];
 
   return (
-    <LinkProvider component={Link}>
+    <LinkProvider component={MenuLink}>
       <DropdownMenu
         items={items}
         placement="above"

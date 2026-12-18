@@ -54,7 +54,6 @@ import { resetToolEvidenceForTest, toolEvidenceSize } from '../../external-tool-
 import { resetProviderRejectionsForTest } from '../../../llm/execution-policy';
 import { AGENT_TASK_LIMITS } from '../../../config/runtime-limits';
 import { resetConfig } from '../../../config';
-import { ROLE_GATEWAY_INHERIT } from '../../../providers/gateway-route';
 import type { ChatMessage, ToolDefinition } from '../../../llm/types';
 import {
     startAutoToolChoiceUpstream, badRequestBody, textReply, toolCallReply,
@@ -111,16 +110,20 @@ let historySpy: jest.SpyInstance;
 const ofStage = (stage: string) => historySpy.mock.calls.filter((c) => c[0] === stage).map((c) => c[1] as { taskId?: string; route?: Record<string, unknown> });
 const routes = () => ofStage('tool_route').map((l) => l.route);
 
-const ENV_KEYS = ['EXTERNAL_TOOL_POLICY', 'EXTERNAL_EMPTY_FALLBACK', 'LLM_GATEWAY_PROVIDERS', 'LLM_ROLE_GATEWAY_PROVIDERS', 'LLM_BASE_URL', 'LLM_API_KEY'] as const;
+const ENV_KEYS = ['EXTERNAL_TOOL_POLICY', 'EXTERNAL_EMPTY_FALLBACK', 'LLM_GATEWAY_PROVIDERS', 'LLM_ROLE_GATEWAY_PROVIDERS', 'LLM_ROLE_GATEWAY_CANARY', 'LLM_BASE_URL', 'LLM_API_KEY'] as const;
 const saved: Record<string, string | undefined> = {};
 const policy = (mode: string | undefined, emptyFallback: 'true' | 'false' = 'false') => {
     if (mode === undefined) delete process.env.EXTERNAL_TOOL_POLICY; else process.env.EXTERNAL_TOOL_POLICY = mode;
     process.env.EXTERNAL_EMPTY_FALLBACK = emptyFallback;
 };
-/** 역할 게이트웨이 스위치 — 채팅 목록(LLM_GATEWAY_PROVIDERS)과 역할 목록의 교집합만 경유한다. 게이트웨이 주소는 대역 */
-const roleGateway = (roles: string) => {
-    process.env.LLM_GATEWAY_PROVIDERS = PROVIDER;
-    process.env.LLM_ROLE_GATEWAY_PROVIDERS = roles;
+/**
+ * 게이트웨이 목록(LLM_GATEWAY_PROVIDERS) — 역할 호출도 채팅과 같은 이 목록 하나를 따른다. 게이트웨이 주소는 대역.
+ * 폐기된 역할 전용 스위치는 운영 .env 에 남은 모양 그대로 둔다(빈 목록·다른 대상 카나리) — 읽지 않으므로 경로를 바꾸지 않는다.
+ */
+const roleGateway = (listed: boolean) => {
+    process.env.LLM_GATEWAY_PROVIDERS = listed ? PROVIDER : '';
+    process.env.LLM_ROLE_GATEWAY_PROVIDERS = '';
+    process.env.LLM_ROLE_GATEWAY_CANARY = 'other:1';
     process.env.LLM_BASE_URL = gateway.fixture.baseURL.replace(/\/v1$/, ''); // LLMClient 가 /v1 을 붙인다
     process.env.LLM_API_KEY = MASTER_KEY;
     resetConfig();
@@ -334,14 +337,11 @@ describe('스트리밍 요청의 같은 400 — LLMClient 스트림 경로에서
     });
 });
 
-describe('3. 역할 게이트웨이 편입(LLM_ROLE_GATEWAY_PROVIDERS) — 게이트웨이가 감싼 400 도 판정·전환이 같다', () => {
+describe('3. 역할 호출의 게이트웨이 경유(LLM_GATEWAY_PROVIDERS) — 게이트웨이가 감싼 400 도 판정·전환이 같다', () => {
     beforeEach(() => policy('enforce'));
 
-    it.each([
-        ['inherit(채팅 목록 전체)', ROLE_GATEWAY_INHERIT],
-        ['공급사 지정', PROVIDER],
-    ])('%s: 게이트웨이 경유 첫 행동 턴 400 → 내부 1회 전환, 기록에 via=gateway·basis=first_action', async (_label, roles) => {
-        roleGateway(roles);
+    it('게이트웨이 경유 첫 행동 턴 400 → 내부 1회 전환, 기록에 via=gateway·basis=first_action', async () => {
+        roleGateway(true);
         const state = await externalState('gateway');
         const out = await toolTurn(state);
 
@@ -364,7 +364,7 @@ describe('3. 역할 게이트웨이 편입(LLM_ROLE_GATEWAY_PROVIDERS) — 게�
 
     it('게이트웨이 경유 observe: 감싼 원래 400 을 그대로 던지고 observed(via=gateway) 로만 남긴다', async () => {
         policy('observe');
-        roleGateway(ROLE_GATEWAY_INHERIT);
+        roleGateway(true);
         const state = await externalState('gateway');
         await expect(toolTurn(state)).rejects.toMatchObject({ status: HTTP_BAD_REQUEST, error: { message: expect.stringContaining(AUTO_TOOL_CHOICE_UPSTREAM_MESSAGE) } });
         expect(gateway.shapes).toHaveLength(1);
@@ -372,8 +372,8 @@ describe('3. 역할 게이트웨이 편입(LLM_ROLE_GATEWAY_PROVIDERS) — 게�
         expect(routes()).toEqual([expect.objectContaining({ via: 'gateway', requirement: 'required', basis: 'first_action', switches: 0, outcome: 'observed' })]);
     });
 
-    it('대조: 역할 목록이 빈 값이면 채팅 목록에 있어도 직결(기본 동작 그대로) — 게이트웨이 요청 0', async () => {
-        roleGateway('');
+    it('대조: 게이트웨이 목록에서 뺀 공급사(원복)는 직결 — 게이트웨이 요청 0', async () => {
+        roleGateway(false);
         const state = await externalState('direct');
         await toolTurn(state);
         expect(gateway.shapes).toHaveLength(0);

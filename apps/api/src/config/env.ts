@@ -119,10 +119,6 @@ export interface EnvConfig {
      * (게이트웨이 이전 ADR — LiteLLM 의 공용 device 인증으로는 사용자별 격리 불가).
      */
     llmGatewayProviders: string[];
-    /** 단계별 역할 전환 대상. 채팅 게이트웨이에 이미 편입한 제공사만 적용한다. */
-    llmRoleGatewayProviders: string[];
-    /** 단일 공급자와 사용자에 한정하는 단계 배포 설정(provider:userId). */
-    llmRoleGatewayCanary: string;
 
     // Log
     logLevel: 'debug' | 'info' | 'warn' | 'error';
@@ -300,8 +296,6 @@ export function loadConfig(): EnvConfig {
         TAIL_ROUTING_STAGE2B_ENABLED: env('TAIL_ROUTING_STAGE2B_ENABLED'),
         SEARCH_SEMANTIC_RERANK_SHADOW: env('SEARCH_SEMANTIC_RERANK_SHADOW'),
         SEARCH_SEMANTIC_RERANK_ENABLED: env('SEARCH_SEMANTIC_RERANK_ENABLED'),
-        LLM_ROLE_GATEWAY_CANARY: env('LLM_ROLE_GATEWAY_CANARY'),
-        LLM_ROLE_GATEWAY_PROVIDERS: env('LLM_ROLE_GATEWAY_PROVIDERS'),
         LLM_GATEWAY_PROVIDERS: env('LLM_GATEWAY_PROVIDERS'),
         LLM_DISABLE_THINKING_BY_DEFAULT: env('LLM_DISABLE_THINKING_BY_DEFAULT'),
         LOG_LEVEL: env('LOG_LEVEL'),
@@ -445,8 +439,6 @@ export function loadConfig(): EnvConfig {
         tailRouting2bEnabled: (parsed.TAIL_ROUTING_STAGE2B_ENABLED ?? 'false').toLowerCase() === 'true',
         searchSemanticRerankShadow: (parsed.SEARCH_SEMANTIC_RERANK_SHADOW ?? 'false').toLowerCase() === 'true',
         searchSemanticRerankEnabled: (parsed.SEARCH_SEMANTIC_RERANK_ENABLED ?? 'true').toLowerCase() !== 'false',
-        llmRoleGatewayCanary: parsed.LLM_ROLE_GATEWAY_CANARY?.trim() ?? '',
-        llmRoleGatewayProviders: (parsed.LLM_ROLE_GATEWAY_PROVIDERS ?? '').split(',').map(s => s.trim()).filter(Boolean),
         llmGatewayProviders: (parsed.LLM_GATEWAY_PROVIDERS ?? '')
             .split(',')
             .map((s) => s.trim())
