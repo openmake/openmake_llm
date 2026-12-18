@@ -40,6 +40,12 @@ export type { ToolSummary, ToolUserInputContext, ToolUserInputResult } from '@op
 /** 보안 실행기(경로 샌드박스·인자 검사·감사, Base 거버넌스) — add-on 의 메타 도구(mcp_call)가 안쪽 도구 실행에 이 포트로 쓴다. */
 export { executeToolSecurely } from '../tool-contract/tool-execution-guard';
 
+/**
+ * 서버에 없는 도구를 불렀을 때의 결과 문구(그 서버의 도구 이름 목록) — 서버·도구를 인자로 지목하는 메타 도구(mcp_call)가
+ * 직접 호출의 not-found(Base tool-name-suggest)와 같은 문구 자리를 쓰도록 이 포트로 받는다.
+ */
+export { serverToolNotFoundMessage } from '../prompts/tool-name-notices';
+
 /** 사용자 MCP 서버의 연결 상태 — 설치 결과 화면이 본다 */
 export interface McpServerConnection {
     id: string;
