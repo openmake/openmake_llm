@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.188.3](https://github.com/openmake/openmake_llm/compare/v1.188.2...v1.188.3) (2026-12-18)
+
+
+### 🐛 버그 수정
+
+* **agent-task:** 도구 턴 모델 호출 한 번의 기본 상한을 5분에서 10분으로 늘린다 ([bfcd506](https://github.com/openmake/openmake_llm/commit/bfcd5061c37acb35505a68b87ee71b36adea1077))
+
 ## [1.188.2](https://github.com/openmake/openmake_llm/compare/v1.188.1...v1.188.2) (2026-12-17)
 
 
