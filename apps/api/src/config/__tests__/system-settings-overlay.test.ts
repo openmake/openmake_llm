@@ -75,6 +75,8 @@ describe('system-settings-registry', () => {
             else if (def.key === 'MCP_TOOL_LIST_STALE_MS') sample[def.key] = '781';
             else if (def.key === 'AGENT_TASK_QUEUE_PRIORITY_MAX') sample[def.key] = '782';
             else if (def.key === 'AGENT_TASK_HITL_PARK_ON_TIMEOUT') sample[def.key] = 'true';
+            // 역할 모델 전환 방식 기본값 — ask·auto·never(기본 ask 가 아닌 값)
+            else if (def.key === 'ROLE_MODEL_FALLBACK_DEFAULT') sample[def.key] = 'never';
             else if (def.key === 'LLM_PREFIX_CACHE_SALT_MODE') sample[def.key] = 'user';
             else if (def.key === 'LLM_PRIORITY_ENABLED') sample[def.key] = 'true';
             // 확장 원본 정책(M2) — 불리언·모드

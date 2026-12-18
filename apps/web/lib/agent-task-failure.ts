@@ -23,6 +23,8 @@ const CODE_CLASS: Readonly<Record<string, FailureClass | null>> = {
   recovery_limit: "interrupted",
   model_wait_expired: "llm_error",
   sandbox_unavailable: "interrupted",
+  role_model_switch_refused: "llm_error",
+  role_model_switch_stopped: "llm_error",
   // 서버 분류표에 따로 두지 않은 코드 — 분류는 unknown 이지만 원인·다음 행동은 코드별 문구로 보여 준다
   tool_execution_unverified: "unknown",
   aborted: null,
@@ -62,8 +64,11 @@ export function failureLabelKey(error: string, serverClass?: string | null): str
  * 기기가 돌아오지 않아 끝난 작업은 시간 상한이 아니라 기기 연결이 문제다. 로컬 기기가 끊겨 중단된 작업은 기기부터 다시 연결해야 하고,
  * 다른 서버가 실행 소유권을 쥐고 있어 시작하지 못한 작업은 이어 할 지점 없이 다시 실행하면 된다.
  * 자동 복구를 되풀이하다 멈춘 작업은 이어 해도 같은 지점에서 다시 멈출 수 있다.
- * 외부 모델이 도구 호출을 받지 않아 내부로 바꾼 뒤 도구 실행을 확인하지 못한 작업은 다시 실행해도 같다 — 모델 배정을 바꾸거나 채팅으로 물어야 한다. */
+ * 외부 모델이 도구 호출을 받지 않아 내부로 바꾼 뒤 도구 실행을 확인하지 못한 작업은 다시 실행해도 같다 — 모델 배정을 바꾸거나 채팅으로 물어야 한다.
+ * 배정한 외부 모델을 못 써 전환하지 않고 멈춘 작업은 모델 배정·전환 설정을 바꾸거나 모델이 돌아온 뒤 다시 실행한다(사유는 단계 기록). */
 const CODE_NEXT: Readonly<Record<string, string>> = {
+  role_model_switch_refused: "role_model_switch",
+  role_model_switch_stopped: "role_model_switch",
   sandbox_unavailable: "sandbox_unavailable",
   device_wait_expired: "device_wait_expired",
   browser_takeover_expired: "browser_takeover_expired",

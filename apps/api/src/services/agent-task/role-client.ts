@@ -15,12 +15,16 @@ import { runWithCostSession } from '../../utils/cost-attribution-context';
 import { createLogger } from '../../utils/logger';
 import { recoveryWaitMs } from './turn-recovery';
 import { AGENT_TASK_TURN_LOOP } from '../../config/agent-task-turn-loop';
-import { getRecoveryWaitNote, getTurnCallIdleNote, getThinkingDowngradeNote, getExternalIdleFallbackNote } from '../../prompts/agent-task-turn-loop';
+import { getRecoveryWaitNote, getTurnCallIdleNote, getThinkingDowngradeNote } from '../../prompts/agent-task-turn-loop';
 import { thinkOptionFor, noteThinkingFailure, type ThinkingRunState } from './thinking-downgrade';
 import type { AgentTaskThinkingLevel } from './types';
 import type { ToolScopeBase } from '../external-tool-evidence';
 import type { ToolRequirement } from '../../llm/external-tool-policy';
 import { createAgentToolRoute, type AgentRequirementBasis, type AgentRouteAction } from './external-tool-routing';
+import { MODEL_SWITCH_NO_RESPONSE, type ModelSwitchReason, type RoleModelFallbackMode } from '../../config/role-model-fallback';
+import { ProviderError } from '../../providers/provider-errors';
+import { mapOpenAIError } from '../../providers/openai-compat-errors';
+import { getModelSwitchedNote } from '../../prompts/agent-task-model-switch';
 
 const logger = createLogger('AgentTaskService');
 
@@ -47,6 +51,34 @@ export interface AgentRoleState {
     executedTool?: boolean;
     /** observe 가 "enforce 였다면 내부 전환" 을 이미 기록했다 — 기록 중복만 막고 동작에는 쓰지 않는다(external-tool-routing) */
     observedSwitch?: boolean;
+    /** 외부 모델을 못 쓰게 됐을 때의 전환 방식(config/role-model-fallback) — 미지정은 auto(종전: 묻지 않고 전환). 작업 시작 때 model-switch 가 정한다 */
+    switchMode?: RoleModelFallbackMode;
+    /** 예약·트리거로 만든 작업이라 auto 다 — 단계 기록 문구에만 쓴다 */
+    switchUnattended?: boolean;
+}
+
+/**
+ * 배정 외부 모델을 못 쓰게 됐고 전환 방식이 ask·never 다 — 턴 호출 밖(agent-task/model-switch)이 묻거나 멈춘다.
+ * 던질 때 상태는 바꾸지 않는다(아직 외부 모델). 일시적 오류 재시도·외부 도구 판정 전환과는 무관하다.
+ */
+export class ModelSwitchRequired extends Error {
+    constructor(
+        public readonly info: { reason: ModelSwitchReason; status?: number; fromModel: string; mode: 'ask' | 'never' },
+        public readonly cause?: unknown,
+    ) {
+        super(`role model unavailable: ${info.reason}`);
+        this.name = 'ModelSwitchRequired';
+    }
+}
+
+/**
+ * PURE: 외부 모델 실패의 전환 사유 — 무응답이면 NO_RESPONSE, provider 오류 코드가 있으면 그 코드, 없으면 OpenAI 호환 분류(providers/openai-compat-errors).
+ * 무응답을 잔액 소진으로 적지 않는다.
+ */
+export function modelSwitchReasonOf(err: unknown): ModelSwitchReason {
+    if (err instanceof TurnCallIdle) return MODEL_SWITCH_NO_RESPONSE;
+    if (err instanceof ProviderError) return err.code;
+    return mapOpenAIError(err).code;
 }
 
 const thinkingInit = (level: AgentTaskThinkingLevel | undefined) => ({ thinkingLevel: level ?? 'off', thinkingFailures: 0, thinkingDowngraded: false }) as const;
@@ -130,6 +162,30 @@ export function switchToInternal(state: AgentRoleState, p: { taskId: string; use
             ...(p.route.basis && { basis: p.route.basis }), switches: 1, outcome: 'switched',
         } });
     }
+}
+
+/** 전환하면 쓰는 내부 기본 agent 모델의 fullId — 단계 기록·질문 카드·배정 저장이 같은 값을 쓴다. */
+export function internalAgentFullId(): string {
+    return `local-llm:${getModelForRole('agent')}`;
+}
+
+/**
+ * 전환 결정(role-model-switch 2단계) — 외부 4xx 와 외부 무응답 소진이 지나는 한 단계. 외부 도구 판정의 전환(전송 경로 결정)은 지나지 않는다.
+ * auto(미지정 포함)면 지금처럼 바로 전환하고 단계 기록 훅에 남긴다(호출자는 같은 턴을 다시 부른다).
+ * ask·never 면 ModelSwitchRequired 를 던진다 — 묻기·멈추기는 턴 호출 밖(agent-task/model-switch)이 한다.
+ */
+function decideSwitch(
+    state: AgentRoleState,
+    p: { taskId: string; userId: string; onModelFallback?: (note: string) => void },
+    f: { reason: ModelSwitchReason; status?: number; historyStatus: string; cause: unknown },
+): void {
+    const mode = state.switchMode ?? 'auto';
+    const fromModel = state.externalFullId ?? 'external';
+    if (mode !== 'auto') throw new ModelSwitchRequired({ reason: f.reason, ...(f.status !== undefined ? { status: f.status } : {}), fromModel, mode }, f.cause);
+    switchToInternal(state, { taskId: p.taskId, userId: p.userId, status: f.historyStatus });
+    const note = getModelSwitchedNote({ fromModel, toModel: internalAgentFullId(), reason: f.reason, how: state.switchUnattended ? 'unattended' : 'auto' });
+    logger.warn(`[AgentTask] ${p.taskId} ${note}`);
+    try { p.onModelFallback?.(note); } catch { /* 관측 실패 무시 */ }
 }
 
 /**
@@ -241,9 +297,9 @@ function downgradeIfNeeded(state: AgentRoleState, p: { taskId: string; onThinkin
  * 도구 루프의 단계별 reasoning 은 대화 구조 자체가 대신한다.
  * 184 부터는 작업의 추론 수준(thinkOptionFor)을 따르고, off 가 종전 동작이다.
  *
- * 외부 role 모델의 4xx(tools 미지원 등 — 예: NVIDIA 소형 모델 tools 400) 는
- * 로컬 default 로 1회 강등 후 같은 턴을 재시도한다 (state.client 교체). 무응답 감시(externalIdle)에 걸려
- * 짧은 재시도를 다 쓴 외부 호출도 같은 1회 강등을 탄다.
+ * 외부 role 모델의 4xx(tools 미지원 등 — 예: NVIDIA 소형 모델 tools 400) 는 전환 결정(decideSwitch)을 지난다 —
+ * auto 면 로컬 default 로 1회 강등 후 같은 턴을 재시도하고(state.client 교체), ask·never 면 ModelSwitchRequired 를 던진다.
+ * 무응답 감시(externalIdle)에 걸린 외부 호출은 TURN_EXTERNAL_IDLE_RETRY_MAX 회 다시 시도한 뒤 같은 결정을 지난다.
  *
  * 일시적 오류(isTransientLLMError)는 지수 백오프로 TURN_RETRY_MAX 회 재시도 —
  * 후향 실측(failed 20건 중 6~7건이 timeout/connection 류)에 근거한 노드 retry 정책.
@@ -270,7 +326,7 @@ export async function chatTurnWithRoleFallback(
         idle?: IdleLimits;
         /** 외부 모델용 무응답 감시(ms) — 청크 신호를 주는 외부 클라이언트에만 건다(idleLimitsFor). 추론 모델의 늦은 첫 청크 때문에 내부와 따로 받는다. */
         externalIdle?: IdleLimits;
-        /** 외부 모델이 무응답으로 짧은 재시도를 다 써 내부 기본 모델로 넘어갔을 때 단계 기록으로 남길 훅 — 작업당 한 번. */
+        /** 외부 모델을 못 써(4xx·무응답) 전환 결정이 auto 로 내부 기본 모델에 넘어갔을 때 단계 기록으로 남길 훅 — 작업당 한 번. */
         onModelFallback?: (note: string) => void;
         /** 이 호출을 시작할 때 남은 작업 시간 예산(ms) — 주면 짧은 재시도 소진 뒤 이 예산 안에서 더 기다린다. */
         recoveryBudgetMs?: number;
@@ -316,7 +372,9 @@ export async function chatTurnWithRoleFallback(
             ...slot,
         }));
     const maxRetries = Math.max(0, AGENT_TASK_LIMITS.TURN_RETRY_MAX);
+    const externalIdleRetryMax = Math.max(0, AGENT_TASK_LIMITS.TURN_EXTERNAL_IDLE_RETRY_MAX);
     let attempt = 0;
+    let idleRetries = 0;
     let capRetries = 0;
     let recoveryCycles = 0;
     const startedAt = Date.now();
@@ -355,7 +413,8 @@ export async function chatTurnWithRoleFallback(
             if (idleMs !== null && !p.signal.aborted && !cap?.aborted) {
                 chatErr = new TurnCallIdle(idleMs);
                 // 감시가 켜진 턴에는 호출 상한이 없다 — 무응답 감시 발동도 추론 실패로 센다. 임계 전이면 아래 재시도 경로로 간다.
-                if (downgradeIfNeeded(state, p)) continue;
+                // 전환 결정으로 갈 외부 모델의 무응답은 세지 않는다 — 강등이 재시도를 세지 않고 같은 턴을 또 불러 결정이 늦어진다(role-model-switch 2단계).
+                if (!(state.external && !state.fallbackDone) && downgradeIfNeeded(state, p)) continue;
             }
             if (cap?.aborted && !p.signal.aborted) {
                 // 추론을 켠 호출의 상한 초과 — 연속 실패로 세고, 임계에 닿으면 이번 실행만 추론을 끄고 같은 턴을 다시 부른다(강등은 cap 재시도 횟수를 쓰지 않는다).
@@ -373,24 +432,24 @@ export async function chatTurnWithRoleFallback(
             if (state.toolScope?.via === 'gateway' && (status === 401 || (chatErr as { code?: string })?.code === 'gateway_auth_failed')) throw chatErr;
             if (apply(route.onError(chatErr), kind)) continue;
             const msg = chatErr instanceof Error ? chatErr.message : String(chatErr);
-            // 외부 role 모델 401~499 → 로컬 강등(작업당 1회) 후 즉시 같은 턴 재호출.
+            // 외부 role 모델 401~499 → 전환 결정(작업당 1회 전환) — auto 면 로컬 강등 후 즉시 같은 턴 재호출, ask·never 면 밖에서 묻거나 멈춘다.
             // continue 라 강등 후의 일시적 오류도 아래 재시도 대상이 된다.
             if (state.external && !state.fallbackDone
                 && canFallback(status) && status < 500) {
-                logger.warn(`[AgentTask] ${p.taskId} 외부 role 모델 ${status} — 로컬 폴백: ${msg}`);
-                switchToInternal(state, { taskId: p.taskId, userId: p.userId, status: kind });
+                logger.warn(`[AgentTask] ${p.taskId} 외부 role 모델 ${status} — 전환 결정: ${msg}`);
+                decideSwitch(state, p, { reason: modelSwitchReasonOf(chatErr), status, historyStatus: kind, cause: chatErr });
                 continue;
             }
             if (p.signal.aborted || !(chatErr instanceof TurnCallIdle || isTransientLLMError(chatErr))) throw chatErr;
-            if (attempt >= maxRetries) {
-                // 외부 모델이 짧은 재시도 내내 아무 청크도 보내지 않았다 — 모델 서버 재기동용 복구 대기 대신 4xx 강등과 같은 길(작업당 1회)로
-                // 내부 기본 모델에 넘겨 같은 턴을 다시 부른다(운영 2026-12-18: 외부 무응답 16분 뒤 실패). 새 모델의 짧은 재시도는 처음부터 센다.
-                if (chatErr instanceof TurnCallIdle && state.external && !state.fallbackDone) {
-                    const note = getExternalIdleFallbackNote(state.externalFullId ?? 'external', chatErr.idleMs);
-                    logger.warn(`[AgentTask] ${p.taskId} ${note}`);
-                    try { p.onModelFallback?.(note); } catch { /* 관측 실패 무시 */ }
-                    switchToInternal(state, { taskId: p.taskId, userId: p.userId, status: 'no_response' });
+            // 외부 모델 무응답 — 일반 재시도(TURN_RETRY_MAX)를 다 쓰면 결정까지 첫 청크 기한 × 3 이 걸렸다. 짧은 재시도 TURN_EXTERNAL_IDLE_RETRY_MAX 회 뒤
+            // 전환 결정으로 간다(운영 2026-12-18: 외부 무응답 16분 뒤 실패 → #2643 → role-model-switch 2단계). 새 모델의 짧은 재시도는 처음부터 센다.
+            const extIdle = chatErr instanceof TurnCallIdle && state.external && !state.fallbackDone;
+            const retryMax = extIdle ? externalIdleRetryMax : maxRetries;
+            if ((extIdle ? idleRetries : attempt) >= retryMax) {
+                if (extIdle) {
+                    decideSwitch(state, p, { reason: MODEL_SWITCH_NO_RESPONSE, historyStatus: 'no_response', cause: chatErr });
                     attempt = 0;
+                    idleRetries = 0;
                     continue;
                 }
                 const waitMs = recoveryWaitMs(recoveryCycles + 1,
@@ -403,10 +462,10 @@ export async function chatTurnWithRoleFallback(
                 continue;
             }
             historyEvent('model_retry', { taskId: p.taskId, status: kind });
-            attempt++;
-            const delayMs = AGENT_TASK_LIMITS.TURN_RETRY_BACKOFF_MS * 2 ** (attempt - 1);
-            logger.warn(`[AgentTask] ${p.taskId} 일시적 LLM 오류 — ${delayMs}ms 후 재시도 ${attempt}/${maxRetries}: ${msg}`);
-            try { p.onRetry?.({ attempt, maxAttempts: maxRetries, error: msg }); } catch { /* 관측 실패 무시 */ }
+            const tried = extIdle ? ++idleRetries : ++attempt;
+            const delayMs = AGENT_TASK_LIMITS.TURN_RETRY_BACKOFF_MS * 2 ** (tried - 1);
+            logger.warn(`[AgentTask] ${p.taskId} 일시적 LLM 오류 — ${delayMs}ms 후 재시도 ${tried}/${retryMax}: ${msg}`);
+            try { p.onRetry?.({ attempt: tried, maxAttempts: retryMax, error: msg }); } catch { /* 관측 실패 무시 */ }
             await abortableDelay(delayMs, p.signal);
         }
     }

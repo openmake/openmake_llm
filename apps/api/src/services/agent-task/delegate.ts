@@ -36,6 +36,8 @@ export function subagentCheckpointKey(subgoal: string, role: string | undefined)
 
 export interface DelegateFactoryParams {
     client: LLMClient;
+    /** 부모의 지금 클라이언트 — 주면 위임·병렬 실행 시점에 읽는다(부모가 로컬로 전환했으면 남은 서브에이전트도 따른다, agent-task/model-switch). */
+    currentClient?: () => LLMClient;
     userId: string;
     taskId: string;
     userCtx: UserContext;
@@ -84,7 +86,7 @@ export function buildDelegateFn(p: DelegateFactoryParams): DelegateFn {
         let exit: SubagentExitReason | undefined;
         const result = await runSubagent({
             trace,
-            client: p.client, personaPrompt: prompt, subgoal,
+            client: p.currentClient?.() ?? p.client, personaPrompt: prompt, subgoal,
             tools: subTools, userCtx: p.userCtx, taskId: p.taskId,
             sandboxCfg: p.sandboxCfg, signal: p.signal,
             onTokens: p.onTokens, onPausedMs: p.onPausedMs,

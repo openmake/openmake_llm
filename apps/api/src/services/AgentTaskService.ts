@@ -38,6 +38,7 @@ import { withMemorySaveExposure, type TurnGateFlags } from './agent-task/turn-ga
 import { AgentTaskAbort, AgentTaskParked, assertWithinLimits, type AgentTaskRunInput } from './agent-task/types';
 import { parkForMissingDevice } from './agent-task/device-wait';
 import { parkForModelOutage } from './agent-task/model-wait';
+import { callTurnWithModelSwitch, parkForModelSwitch, startModelSwitch } from './agent-task/model-switch';
 import { decideTaskEgress } from './agent-task/task-egress';
 import { splitInternalOnlyTools } from '../config/internal-only-policy';
 import { touchProgress, clearProgress } from './agent-task/progress-tracker';
@@ -268,6 +269,11 @@ export class AgentTaskService {
                     step: { stepType, ...(toolName ? { toolName } : {}), preview: (content ?? '').slice(0, 200) },
                 });
             };
+            // 재시도·컨텍스트 절단·출력 반복·모델 전환을 스텝으로 남긴다 — 발동 빈도·사유를 DB 로 집계(관측 실패가 작업을 죽이지 않게 fail-open).
+            const addNote = (stepType: string, note: string): void => {
+                void db.addAgentTaskStep({ taskId, stepNumber: stepNumber++, stepType, content: note, planStepIndex: planIdx() }).catch(() => undefined);
+                emitStep(stepType, undefined, note);
+            };
 
             // 영속 샌드박스(Manus화, 플래그 ON 시만). 생성 실패는 상한이면 기다리고, 끝내 못 만들면 정책대로 알리거나 끝낸다(agent-task/sandbox-unavailable).
             // 설정은 한 번만 읽어 스냅샷 공유. 승인 3모드는 input.approvalPolicy 로 이 실행에만 override
@@ -281,14 +287,14 @@ export class AgentTaskService {
                     // G4 위임 — 상세는 agent-task/delegate (depth=1 tool-loop,
                     // 토큰·승인대기는 부모 누적에 합산되어 runaway 가드·pause-aware 타임아웃 공유).
                     const delegateFn = buildDelegateFn({
-                        client: this.client, userId, taskId, userCtx, sandboxCfg, mcpTools: subagentMcpTools, signal,
+                        client: this.client, currentClient: () => roleState.client, userId, taskId, userCtx, sandboxCfg, mcpTools: subagentMcpTools, signal,
                         onTokens: (n, m) => { totalTokens += n; cacheUsage.add(m); }, remainingTokens: () => AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS - totalTokens,
                         onPausedMs: (ms) => { pausedMs += ms; },
                         ...buildSubagentApprovalHooks({ userId, taskId, update, getCurStatus: () => curStatus, getTaskRuntime: () => taskRuntime }),
                     });
                     // 병렬 fan-out(spawn_agents)
                     const spawnFn = buildTaskSpawnFn({
-                        client: this.client, userId, taskId, userCtx, sandboxCfg, mcpTools: subagentMcpTools, signal,
+                        client: this.client, currentClient: () => roleState.client, userId, taskId, userCtx, sandboxCfg, mcpTools: subagentMcpTools, signal,
                         onTokens: (n, m) => { totalTokens += n; cacheUsage.add(m); }, remainingTokens: () => AGENT_TASK_LIMITS.MAX_TOTAL_TOKENS - totalTokens,
                         onPausedMs: (ms) => { pausedMs += ms; },
                     });
@@ -349,6 +355,10 @@ export class AgentTaskService {
 
             // 턴 중간 재개(124): 결과 없는 tool_call 로 끝난 체크포인트는 LLM 재호출 없이 남은 호출만 실행(turn-reentry).
             let reentry = input.resume ? findDanglingToolCalls(conversation) : null;
+            // 배정 외부 모델을 못 쓸 때의 전환 방식(묻기·자동·안 함, 예약·트리거면 묻지 않고 자동)과 재개 시 주차 중 받은 답 — 첫 모델 호출 전(agent-task/model-switch)
+            const switchCtx = await startModelSwitch({ state: roleState, taskId, userId: String(userId), unattendedOrigin: input.unattendedOrigin, resume: !!input.resume, signal,
+                approvalTimeoutMs: sandboxCfg.approvalTimeoutMs, onNote: addNote, onWaited: (ms) => { pausedMs += ms; }, ...buildSubagentApprovalHooks({ userId, taskId, update, getCurStatus: () => curStatus, getTaskRuntime: () => taskRuntime }),
+                park: (completedTurn) => parkForModelSwitch({ taskId, conversation, completedTurn, taskRuntime, proof: roleState, update }) });
             totalTimeoutMs = effectiveSegmentTimeoutMs(chainCtx, totalTimeoutMs, Date.now() - startedAt - pausedMs); // 체인이면 체인 남은 시간으로 묶는다(최소 한 턴) — continuation-hook
 
             for (let turn = startTurn; turn < turnCeiling; turn++) {
@@ -406,18 +416,13 @@ export class AgentTaskService {
                 // 턴 사이 assertWithinLimits 까지 도달하지 못하므로 호출 자체를 끊는다.
                 // 승인 대기 누적(pausedMs)은 예산에서 제외(4-1 pause-aware).
                 // 시간 예산 바인딩·마무리 턴 최소 보장·부분 본문 보존 — agent-task/turn-call
-                const { result, callSignal } = await callAgentTurnWithContext({
+                // 배정 외부 모델을 못 쓰면 설정대로 묻거나 멈춘 뒤 같은 턴을 다시 부른다 — 대기는 예산에서 빠진다(agent-task/model-switch)
+                const { result, callSignal } = await callTurnWithModelSwitch(() => callAgentTurnWithContext({
                     roleState, conversation, tools: withMemorySaveExposure(effectiveTools, conversation), signal,
                     taskId, userId: String(userId), turn, plan: taskRuntime?.getPlanSnapshot(), // 미완 단계 → 도구 필수(외부 하네스 P1)
                     totalTimeoutMs, elapsedActiveMs: Date.now() - startedAt - pausedMs,
-                    finalTurn: !!finalTurnReason,
-                    // 재시도·컨텍스트 절단·출력 반복을 스텝으로 남긴다 — 발동 빈도·사유를 DB 로 집계(fail-open).
-                    onNote: (stepType, note) => {
-                        void db.addAgentTaskStep({ taskId, stepNumber: stepNumber++, stepType, content: note, planStepIndex: planIdx() })
-                            .catch(() => { /* 관측 실패가 작업을 죽이지 않게 fail-open */ });
-                        emitStep(stepType, undefined, note);
-                    },
-                }).catch((e) => parkForModelOutage(e, { taskId, signal, update })); // 모델 서버가 끝내 응답하지 않으면 실패 대신 주차(model-wait)
+                    finalTurn: !!finalTurnReason, onNote: addNote,
+                }), switchCtx, turn - 1).catch((e) => parkForModelOutage(e, { taskId, signal, update })); // 모델 서버가 끝내 응답하지 않으면 실패 대신 주차(model-wait)
                 this.client = roleState.client;
                 totalTokens +=
                     (result.metrics?.prompt_tokens ?? 0) + (result.metrics?.completion_tokens ?? 0);

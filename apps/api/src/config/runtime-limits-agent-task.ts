@@ -188,6 +188,14 @@ export const AGENT_TASK_LIMITS = {
      *  0 이면 외부 감시를 끈다(종전). AGENT_TASK_TURN_EXTERNAL_STREAM_IDLE_MS */
     TURN_EXTERNAL_STREAM_IDLE_MS: parseInt(process.env.AGENT_TASK_TURN_EXTERNAL_STREAM_IDLE_MS || '', 10) >= 0
         ? parseInt(process.env.AGENT_TASK_TURN_EXTERNAL_STREAM_IDLE_MS as string, 10) : 120_000,
+    /** 외부 모델 무응답(무응답 감시 발동)을 전환 결정 전에 다시 시도하는 횟수 — 일반 재시도(TURN_RETRY_MAX)를 다 쓰면
+     *  첫 청크 기한 × 3(9~12분)이 걸려 결정까지 너무 늦었다(role-model-switch 2단계). 추론 강등 횟수에는 세지 않는다.
+     *  전환을 아직 쓰지 않은 외부 모델에만 적용된다. AGENT_TASK_TURN_EXTERNAL_IDLE_RETRY_MAX (기본 1) */
+    TURN_EXTERNAL_IDLE_RETRY_MAX: parseInt(process.env.AGENT_TASK_TURN_EXTERNAL_IDLE_RETRY_MAX || '', 10) >= 0
+        ? parseInt(process.env.AGENT_TASK_TURN_EXTERNAL_IDLE_RETRY_MAX as string, 10) : 1,
+    /** 같은 작업에서 역할 모델 전환을 묻는 횟수 상한 — 이 번째 질문에는 '다시 시도' 를 빼고 묻는다(config/role-model-fallback).
+     *  AGENT_TASK_MODEL_SWITCH_ASK_MAX (기본 3, 최소 1) */
+    MODEL_SWITCH_ASK_MAX: Math.max(1, parseInt(process.env.AGENT_TASK_MODEL_SWITCH_ASK_MAX || '', 10) || 3),
     /** 호출 상한에 걸린 호출을 다시 시도하는 횟수(정상적으로 긴 생성이 되풀이되지 않게 작게 둔다). AGENT_TASK_TURN_CALL_TIMEOUT_RETRY_MAX */
     TURN_CALL_TIMEOUT_RETRY_MAX: parseInt(process.env.AGENT_TASK_TURN_CALL_TIMEOUT_RETRY_MAX || '1', 10),
     /** 빈 응답(본문·도구 호출 없음)을 되묻는 횟수. 넘으면 종전대로 완료 관문으로 보낸다. AGENT_TASK_EMPTY_RESPONSE_MAX_RETRIES */

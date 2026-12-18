@@ -5,6 +5,7 @@
  * @module config/env-defaults
  */
 import { SERVER_CONFIG } from './constants';
+import { ROLE_MODEL_FALLBACK_DEFAULT_MODE } from './role-model-fallback';
 import type { EnvConfig } from './env';
 
 export const DEFAULT_CONFIG: EnvConfig = {
@@ -61,6 +62,7 @@ export const DEFAULT_CONFIG: EnvConfig = {
     browserSitePolicy: '',
     extensionSourcePolicyEnforced: true,
     extensionArbitraryUrlInstall: 'allow',
+    roleModelFallbackDefault: ROLE_MODEL_FALLBACK_DEFAULT_MODE,
     extensionSourcePolicy: '',
     extensionMcpServerPolicyEnforced: true,
     extensionMcpServerPolicy: '',

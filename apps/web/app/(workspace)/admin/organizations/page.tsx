@@ -27,7 +27,12 @@ interface AdminUser { id: string; email: string; username?: string }
 
 const inputCls = "h-9 w-full rounded-md border border-border bg-surface-2 px-2 text-sm text-fg focus:border-accent focus:outline-none";
 const selectCls = "h-9 rounded-md border border-border bg-surface-2 px-2 text-sm text-fg focus:border-accent focus:outline-none";
-const POLICY_KEYS = ["EXTERNAL_MODEL_POLICY", "TOOL_APPROVAL_POLICY_MIN", "MCP_ALLOWED_SERVERS", "EXTENSION_SOURCE_POLICY", "EXTENSION_MCP_SERVER_POLICY"] as const;
+const POLICY_KEYS = ["EXTERNAL_MODEL_POLICY", "TOOL_APPROVAL_POLICY_MIN", "ROLE_MODEL_FALLBACK_MIN", "MCP_ALLOWED_SERVERS", "EXTENSION_SOURCE_POLICY", "EXTENSION_MCP_SERVER_POLICY"] as const;
+/** 값이 정해진 정책 키 — 고를 수 있는 값(느슨한 것부터, 서버 스키마 config/org-policy-registry 와 같다) */
+const ENUM_POLICY_VALUES: Readonly<Record<string, readonly string[]>> = {
+  TOOL_APPROVAL_POLICY_MIN: ["none", "high-risk", "all"],
+  ROLE_MODEL_FALLBACK_MIN: ["auto", "ask", "never"],
+};
 /** 값이 JSON 객체인 정책 키 */
 const JSON_POLICY_KEYS: ReadonlySet<string> = new Set(["EXTERNAL_MODEL_POLICY", "EXTENSION_SOURCE_POLICY", "EXTENSION_MCP_SERVER_POLICY"]);
 const POLICY_PLACEHOLDERS: Record<string, string> = {
@@ -106,12 +111,10 @@ function PolicyEditor({ orgId, policies, onChanged }: { orgId: string; policies:
             {current(key) !== undefined && <Badge tone="accent">{t("policySet")}</Badge>}
           </div>
           <p className="mb-2 text-[11px] text-muted">{t(`policyHelp.${key}`)}</p>
-          {key === "TOOL_APPROVAL_POLICY_MIN" ? (
+          {ENUM_POLICY_VALUES[key] ? (
             <select className={selectCls} value={drafts[key] ?? ""} onChange={(e) => setDrafts({ ...drafts, [key]: e.target.value })} aria-label={key}>
               <option value="">{t("policyUnset")}</option>
-              <option value="none">none</option>
-              <option value="high-risk">high-risk</option>
-              <option value="all">all</option>
+              {ENUM_POLICY_VALUES[key].map((v) => <option key={v} value={v}>{v}</option>)}
             </select>
           ) : (
             <input className={inputCls} value={drafts[key] ?? ""} onChange={(e) => setDrafts({ ...drafts, [key]: e.target.value })} aria-label={key}

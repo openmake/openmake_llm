@@ -397,6 +397,17 @@ describe('buildTaskSpawnFn — 에이전트 작업 경로', () => {
         expect(passed).toEqual(['web_search', 'browser']);
     });
 
+    it('부모가 쓰고 있는 모델을 spawn 시점에 읽어 서브에 준다 — 부모가 로컬로 전환한 뒤의 spawn 은 로컬로(role-model-switch)', async () => {
+        const external = { name: 'external' } as never;
+        const local = { name: 'local' } as never;
+        let current = external;
+        const spawn = buildTaskSpawnFn({ ...makeFactoryParams('none', ['web_search']), client: external, currentClient: () => current });
+        await spawn({ tasks: [{ prompt: 'x' }] });
+        current = local;
+        await spawn({ tasks: [{ prompt: 'y' }] });
+        expect(runSubagentMock.mock.calls.map((c) => c[0].client)).toEqual([external, local]);
+    });
+
     it("정책 'all' + 수동 승인이면 승인 필요 도구가 전부 배제되고, 결과에 그 사실이 실린다", async () => {
         const spawn = buildTaskSpawnFn(makeFactoryParams('all', ['web_search', 'browser']));
         const out = await spawn({ tasks: [{ prompt: 'x' }] });

@@ -109,7 +109,7 @@ async function fireSchedule(repo: AgentTaskScheduleRepository, s: AgentTaskSched
                 // 무인 표시 — 정책을 올린 예약에서 승인이 필요한 호출을 30분 기다리지 않고 설정된 결론으로 끝낸다(config/agent-task-approval).
                 getApprovalRegistry().setUnattended(taskId, true);
                 await service.execute({
-                    taskId, goal: runGoal, userId: String(s.user_id), userRole: role, maxTurns: s.max_turns,
+                    taskId, goal: runGoal, userId: String(s.user_id), userRole: role, maxTurns: s.max_turns, unattendedOrigin: 'schedule',
                     // 예약 task 는 무인 실행 — 사람이 승인할 수 없으므로 승인정책을 분리(기본 none).
                     // 전역 approvalPolicy='all' 이면 첫 도구서 pause 되어 예약이 영영 멈추는 것을 방지.
                     approvalPolicy,

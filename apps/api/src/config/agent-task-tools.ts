@@ -198,6 +198,12 @@ export const ASK_HUMAN = {
 } as const;
 
 /**
+ * 선택지가 정해진 질문(services/task-sandbox/fixed-choice-answer)에 번호로 답한 글 — `2`, `2)`, `2.`, `2번`.
+ * 첫 묶음이 1부터 센 번호다.
+ */
+export const FIXED_CHOICE_NUMBER_PATTERN = /^(\d+)\s*(?:\)|\.|번)?$/;
+
+/**
  * 작업 변경분(diff)에서 빼는 내부 파일 — 제품이 작업 공간에 스스로 쓰는 파일이라 사용자 산출물이 아니다.
  * python_execute 가 파일명 없이 실행할 때 쓰는 임시 스크립트와 실시간 작업 화면의 터미널 파일(LIVE_VIEW.TERMINAL_FILE).
  * 브라우저 파일(로그인 상태·화면·스크립트)은 이전 판이 쓰던 이름이다 — 그때 만든 작업 공간에 남아 있을 수 있어 그대로 뺀다.

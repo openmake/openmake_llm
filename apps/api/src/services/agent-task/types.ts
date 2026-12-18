@@ -82,6 +82,8 @@ export interface AgentTaskRunInput {
     userId: string;
     userRole: AgentTaskUserRole;
     maxTurns: number;
+    /** 사람이 지켜보지 않는 실행(예약·트리거) — 배정 외부 모델을 못 쓰면 묻지 않고 로컬로 전환한다(config/role-model-fallback). 비영속 */
+    unattendedOrigin?: 'schedule' | 'trigger';
     /** 이 실행에서 사용할 스킬 범위(skill_id 목록). 지정 시 활성 스킬 바인딩을 이 집합으로 제한.
      *  미지정/빈 배열이면 사용자 전체 활성 스킬 사용(기존 동작). */
     allowedSkills?: string[];

@@ -29,6 +29,7 @@ import { getPushService } from '../services/PushService';
 import { AuthorizationError } from '../utils/error-handler';
 import type { PendingApproval } from '../services/task-sandbox/approval-gate';
 import { resumeParkedTask } from '../services/agent-task/hitl-park';
+import { fixedAnswerChoices, resolveFixedChoiceAnswer } from '../services/task-sandbox/fixed-choice-answer';
 import { notifyApprovalChange } from '../services/agent-task/approval-change-notify';
 import { PAGINATION } from '../config/http-data-limits';
 import { APPROVAL_REJECT_REASON_MAX_CHARS } from '../config/agent-task-approval';
@@ -184,6 +185,10 @@ router.post('/approvals/:approvalId/answer', asyncHandler(async (req: Request, r
     const pending = await registry.get(approvalId);
     if (!pending) return res.status(404).json(notFound('대기 중인 승인 요청을 찾을 수 없습니다(만료 가능).'));
     assertApprovalActor(pending, req.user!);
+    // 선택지가 정해진 질문(역할 모델 전환 등)은 선택지 하나로만 답한다 — id·번호·라벨을 id 로 바꿔 저장(task-sandbox/fixed-choice-answer)
+    const choices = fixedAnswerChoices(pending.args);
+    const answer = choices ? resolveFixedChoiceAnswer(text, pending.args) : text;
+    if (!answer) return res.status(400).json(badRequest(`다음 중 하나로 답하세요: ${choices!.join(', ')}`));
 
     // 브라우저 조작을 부탁한 질문은 반환 경로와 같은 순서로 끝낸다 — 답 저장 확인 → 대기자 깨움 → 결과 스텝 저장 → 소비.
     // 일반 answer 는 살아 있는 대기자에게 바로 소비된 답으로 넘겨, 결과 스텝 저장 전에 서버가 멈추면 재개가 답을 찾지 못했다
@@ -193,7 +198,7 @@ router.post('/approvals/:approvalId/answer', asyncHandler(async (req: Request, r
         if (out.answer === 'expired') return res.status(404).json(notFound('대기 중인 승인 요청을 찾을 수 없습니다(만료 가능).'));
         return res.json(success({ approvalId, answered: true, resumed: out.resumed }));
     }
-    const ok = await registry.answer(approvalId, text, String(req.user!.id));
+    const ok = await registry.answer(approvalId, answer, String(req.user!.id));
     if (!ok) return res.status(404).json(notFound('대기 중인 승인 요청을 찾을 수 없습니다(만료 가능).'));
     res.json(success({ approvalId, answered: true, resumed: await resumeIfParked(pending.taskId) }));
 }));

@@ -14,6 +14,7 @@ import { envSchema, resolveBlacklistFailMode } from './env.schema';
 import { parseEnvFile } from './env-file';
 import { validateConfig } from './env-validate';
 import { DEFAULT_CONFIG } from './env-defaults';
+import { isRoleModelFallbackMode, type RoleModelFallbackMode } from './role-model-fallback';
 import type { SupportedLanguageCode } from '../chat/language-policy';
 
 export interface EnvConfig {
@@ -90,6 +91,8 @@ export interface EnvConfig {
     extensionSourcePolicyEnforced: boolean;
     /** 'allow'(기본) · 'catalog-only' — 강제 ON 일 때만 의미 */
     extensionArbitraryUrlInstall: 'allow' | 'catalog-only';
+    /** 역할 모델 전환 방식 관리자 기본값(config/role-model-fallback) — 사용자가 고르지 않았을 때 */
+    roleModelFallbackDefault: RoleModelFallbackMode;
     /** 전역 확장 원본 규칙 원문(JSON {allow?,deny?}) — 빈 값 = 전역 층 없음 */
     extensionSourcePolicy: string;
     /** 확장 MCP 서버 정책(§8-3) 강제 — 기본 true(false = 검사 없음). config/extension-mcp-server-policy 가 읽는다 */
@@ -285,6 +288,7 @@ export function loadConfig(): EnvConfig {
         BROWSER_SITE_POLICY: env('BROWSER_SITE_POLICY'),
         EXTENSION_SOURCE_POLICY_ENFORCED: env('EXTENSION_SOURCE_POLICY_ENFORCED'),
         EXTENSION_ARBITRARY_URL_INSTALL: env('EXTENSION_ARBITRARY_URL_INSTALL'),
+        ROLE_MODEL_FALLBACK_DEFAULT: env('ROLE_MODEL_FALLBACK_DEFAULT'),
         EXTENSION_SOURCE_POLICY: env('EXTENSION_SOURCE_POLICY'),
         EXTENSION_MCP_SERVER_POLICY_ENFORCED: env('EXTENSION_MCP_SERVER_POLICY_ENFORCED'),
         EXTENSION_MCP_SERVER_POLICY: env('EXTENSION_MCP_SERVER_POLICY'),
@@ -424,6 +428,8 @@ export function loadConfig(): EnvConfig {
         // 확장 원본 정책(M2) — 알 수 없는 값은 기본값(종전 동작). 부팅을 막지 않게 스키마는 문자열로 받는다
         extensionSourcePolicyEnforced: parsed.EXTENSION_SOURCE_POLICY_ENFORCED === undefined ? DEFAULT_CONFIG.extensionSourcePolicyEnforced : parsed.EXTENSION_SOURCE_POLICY_ENFORCED !== 'false',
         extensionArbitraryUrlInstall: parsed.EXTENSION_ARBITRARY_URL_INSTALL === 'catalog-only' ? 'catalog-only' : DEFAULT_CONFIG.extensionArbitraryUrlInstall,
+        // 역할 모델 전환 기본값 — 알 수 없는 값은 기본값(매번 묻기). 부팅을 막지 않게 스키마는 문자열로 받는다
+        roleModelFallbackDefault: isRoleModelFallbackMode(parsed.ROLE_MODEL_FALLBACK_DEFAULT) ? parsed.ROLE_MODEL_FALLBACK_DEFAULT : DEFAULT_CONFIG.roleModelFallbackDefault,
         extensionSourcePolicy: parsed.EXTENSION_SOURCE_POLICY ?? DEFAULT_CONFIG.extensionSourcePolicy,
         // 확장 MCP 서버 정책(§8-3) — 기본 켜짐, 'false' 로만 끈다
         extensionMcpServerPolicyEnforced: parsed.EXTENSION_MCP_SERVER_POLICY_ENFORCED === undefined ? DEFAULT_CONFIG.extensionMcpServerPolicyEnforced : parsed.EXTENSION_MCP_SERVER_POLICY_ENFORCED !== 'false',

@@ -22,7 +22,8 @@ import { Button, Badge, Card } from "@/components/ui/primitives";
 import { ApiClient } from "@/lib/api-client";
 import { notify } from "@/lib/toast";
 import { useAppStore } from "@/lib/store";
-import { isApprovalQuestion, isQuestionApproval, isBrowserHandoffQuestion, elicitationHint, structuredQuestions } from "@/lib/hitl-question";
+import { isApprovalQuestion, isQuestionApproval, isBrowserHandoffQuestion, elicitationHint, modelSwitchQuestion, structuredQuestions } from "@/lib/hitl-question";
+import { ModelSwitchChoices } from "./model-switch-choices";
 import { BrowserHandoffButton } from "@/components/agent-tasks/browser-handoff-button";
 import { QuestionChoices } from "./question-choices";
 import { onAgentTaskChange } from "@/lib/agent-task-change";
@@ -177,6 +178,9 @@ export function TaskApprovals({ onRefreshAction, targetId }: { onRefreshAction?:
         const confirm = isApprovalQuestion(a.toolName, a.args);
         const elicit = elicitationHint(a.toolName, a.args);
         const structured = structuredQuestions(a.toolName, a.args);
+        // 역할 모델 전환 질문 — 선택지 버튼이 곧 답이다(입력란·전송·거절 없음)
+        const modelSwitch = modelSwitchQuestion(a.toolName, a.args);
+        const freeAnswer = isQuestion && !confirm && !modelSwitch;
         const summary = summarizeApprovalArgs(a.args, ARGS_SUMMARY_MAX_CHARS, a.toolName);
         const acting = busy === a.approvalId;
         return (
@@ -212,7 +216,10 @@ export function TaskApprovals({ onRefreshAction, targetId }: { onRefreshAction?:
             </div>
 
             {/* 구조화 질문 — 선택지를 버튼으로. 고르면 아래 답변 입력란이 채워진다(고쳐 쓸 수 있다). */}
-            {structured ? (
+            {modelSwitch ? (
+              <ModelSwitchChoices q={modelSwitch} disabled={acting} busy={acting}
+                onChooseAction={(choice) => void run(a.approvalId, () => ApiClient.post(`/api/agent-tasks/approvals/${a.approvalId}/answer`, { text: choice }))} />
+            ) : structured ? (
               <QuestionChoices intro={structured.intro} questions={structured.questions} disabled={acting} recommendedLabel={t("tasks.recommended")}
                 onAnswerAction={(text) => setAnswers((p) => ({ ...p, [a.approvalId]: text }))} />
             ) : (
@@ -231,7 +238,7 @@ export function TaskApprovals({ onRefreshAction, targetId }: { onRefreshAction?:
             )}
             <ApprovalPreview toolName={a.toolName} preview={a.preview} diffLabel={t("tasks.preview")} procedureLabel={t("tasks.procedurePreview")} />
 
-            {isQuestion && !confirm && (
+            {freeAnswer && (
               <input
                 value={answers[a.approvalId] ?? ""}
                 onChange={(e) => setAnswers((p) => ({ ...p, [a.approvalId]: e.target.value }))}
@@ -257,7 +264,7 @@ export function TaskApprovals({ onRefreshAction, targetId }: { onRefreshAction?:
             )}
 
             <div className="mt-3 flex flex-wrap gap-2">
-              {isQuestion && !confirm && (
+              {freeAnswer && (
                 <Button
                   size="sm"
                   disabled={acting || !(answers[a.approvalId] ?? "").trim()}
@@ -303,20 +310,22 @@ export function TaskApprovals({ onRefreshAction, targetId }: { onRefreshAction?:
                   {t("tasks.autoApprove")}
                 </Button>
               )}
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={acting}
-                onClick={() =>
-                  void run(a.approvalId, () =>
-                    ApiClient.post(`/api/agent-tasks/approvals/${a.approvalId}/reject`,
-                      !isQuestion && (rejectReasons[a.approvalId] ?? "").trim() ? { reason: rejectReasons[a.approvalId].trim() } : {}),
-                  )
-                }
-              >
-                <X className="h-3.5 w-3.5" />
-                {t("tasks.reject")}
-              </Button>
+              {!modelSwitch && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={acting}
+                  onClick={() =>
+                    void run(a.approvalId, () =>
+                      ApiClient.post(`/api/agent-tasks/approvals/${a.approvalId}/reject`,
+                        !isQuestion && (rejectReasons[a.approvalId] ?? "").trim() ? { reason: rejectReasons[a.approvalId].trim() } : {}),
+                    )
+                  }
+                >
+                  <X className="h-3.5 w-3.5" />
+                  {t("tasks.reject")}
+                </Button>
+              )}
               {activeOrgId && (
                 <>
                   <select

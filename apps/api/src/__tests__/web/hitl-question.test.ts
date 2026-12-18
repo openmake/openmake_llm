@@ -60,3 +60,38 @@ describe('web hitl-question — 승인·거절로 답하는 질문', () => {
         expect(lib.isApprovalQuestion('ask_human')).toBe(false);
     });
 });
+
+describe('web hitl-question — 역할 모델 전환 질문(model_switch)', () => {
+    const web = lib as unknown as {
+        HITL_QUESTION_TOOLS: ReadonlySet<string>;
+        isQuestionApproval: (toolName: string) => boolean;
+        modelSwitchQuestion: (toolName: string, args?: Record<string, unknown>) => unknown;
+        modelSwitchReasonKey: (reason: string) => string;
+    };
+    const { HITL_ALWAYS_WAIT_TOOLS } = require('../../config/tool-policy') as { HITL_ALWAYS_WAIT_TOOLS: ReadonlySet<string> };
+    const args = { question: '…', role: 'agent', fromModel: 'ext:model', toModel: 'local-llm:m', reason: 'NO_RESPONSE', answerChoices: ['local_once', 'local_always', 'retry', 'abort'] };
+
+    it('질문형 승인 목록이 서버(HITL_ALWAYS_WAIT_TOOLS)와 같다 — model_switch 포함', () => {
+        // 양방향 — 서버가 질문으로 기다리는 도구 = 화면이 답 입력으로 그리는 도구(한쪽만 넣으면 카드가 승인 버튼이 되거나, 무인 작업이 질문을 건너뛴다)
+        expect([...HITL_ALWAYS_WAIT_TOOLS].sort()).toEqual([...web.HITL_QUESTION_TOOLS].sort());
+        expect(HITL_ALWAYS_WAIT_TOOLS.has('model_switch')).toBe(true);
+    });
+
+    it('카드에 그릴 구조 — 역할·지금 모델·바꿀 모델·사유·선택지(서버가 준 것만, 정해진 순서)', () => {
+        expect(web.modelSwitchQuestion('model_switch', args)).toEqual({ role: 'agent', fromModel: 'ext:model', toModel: 'local-llm:m', reason: 'NO_RESPONSE', choices: ['local_once', 'local_always', 'retry', 'abort'] });
+        expect((web.modelSwitchQuestion('model_switch', { ...args, answerChoices: ['abort', 'local_once', 'bogus'] }) as { choices: string[] }).choices).toEqual(['local_once', 'abort']);
+    });
+
+    it('다른 질문이거나 선택지가 없으면 null — 일반 질문으로 그린다', () => {
+        expect(web.modelSwitchQuestion('ask_human', args)).toBeNull();
+        expect(web.modelSwitchQuestion('model_switch', { ...args, answerChoices: [] })).toBeNull();
+        expect(web.modelSwitchQuestion('model_switch')).toBeNull();
+    });
+
+    it('사유 → 번역 키 — 키·구독·접근 문제는 묶고, 모르는 코드는 other', () => {
+        expect(web.modelSwitchReasonKey('INSUFFICIENT_CREDIT')).toBe('INSUFFICIENT_CREDIT');
+        expect(web.modelSwitchReasonKey('NO_RESPONSE')).toBe('NO_RESPONSE');
+        expect(web.modelSwitchReasonKey('SUBSCRIPTION_REQUIRED')).toBe('access');
+        expect(web.modelSwitchReasonKey('UPSTREAM_ERROR')).toBe('other');
+    });
+});

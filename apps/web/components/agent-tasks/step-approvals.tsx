@@ -19,7 +19,8 @@ import { Badge, Button } from "@/components/ui/primitives";
 import { ApiClient } from "@/lib/api-client";
 import { notify } from "@/lib/toast";
 import { shouldSubmitOnEnter } from "@/lib/approval-input";
-import { elicitationHint, isApprovalQuestion, isBrowserHandoffQuestion, isQuestionApproval, structuredQuestions } from "@/lib/hitl-question";
+import { elicitationHint, isApprovalQuestion, isBrowserHandoffQuestion, isQuestionApproval, modelSwitchQuestion, structuredQuestions } from "@/lib/hitl-question";
+import { ModelSwitchChoices } from "@/components/approvals/model-switch-choices";
 import { approvalTargetPath } from "@/lib/workspace-targets";
 import { BrowserHandoffButton } from "./browser-handoff-button";
 
@@ -69,6 +70,16 @@ export function StepApprovals({ items, onDone }: { items: PendingTaskApproval[];
         const summary = summarizeApprovalArgs(a.args, ARGS_SUMMARY_MAX_CHARS, a.toolName);
         const acting = busy === a.approvalId;
         const answer = answers[a.approvalId] ?? "";
+        // 역할 모델 전환 질문 — 선택지 버튼이 곧 답(승인함·채팅과 같은 카드, 입력란·승인·거절 없음)
+        const modelSwitch = modelSwitchQuestion(a.toolName, a.args);
+        if (modelSwitch) {
+          return (
+            <section key={a.approvalId} aria-label={t("question")} className="overflow-hidden rounded-lg border border-border-strong bg-surface px-3.5 py-3">
+              <ModelSwitchChoices q={modelSwitch} disabled={acting} busy={acting}
+                onChooseAction={(choice) => void run(a.approvalId, () => ApiClient.post(`/api/agent-tasks/approvals/${a.approvalId}/answer`, { text: choice }))} />
+            </section>
+          );
+        }
         return (
           <section
             key={a.approvalId}
