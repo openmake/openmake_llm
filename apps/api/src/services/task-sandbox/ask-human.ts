@@ -94,6 +94,15 @@ export function normalizeAskHuman(
     return normalizePlain(plain, structured);
 }
 
+/**
+ * PURE: 사용자에게 물을 내용이 있는가 — question 또는 (구조화가 켜졌으면) 유효한 questions.
+ * 브라우저 인계(handoff)가 붙이는 안내 줄은 물을 내용으로 치지 않는다 — 안내만 있는 질문 카드가 되기 때문이다.
+ */
+export function hasAskHumanQuestion(args: Record<string, unknown>, structured: boolean = ASK_HUMAN.STRUCTURED_ENABLED): boolean {
+    const { handoff: _handoff, ...plain } = args;
+    return normalizePlain(plain, structured).question.trim().length > 0;
+}
+
 function normalizePlain(args: Record<string, unknown>, structured: boolean): AskHumanArgs {
     // 그 밖의 인자는 그대로 둔다 — 승인 항목은 인자 해시로 같은 호출을 알아본다(배포 전에 주차된 질문 포함).
     const { questions: rawQuestions, ...rest } = args;

@@ -83,7 +83,12 @@ export const VERIFY_EVIDENCE_SKIP_NOTES = {
 
 /** ask_human 도구 설명·인자 설명(구조화 질문). 기본 설명 뒤에 붙는다. */
 export const ASK_HUMAN_STRUCTURED_DESCRIPTION =
-    ' 질문이 하나면 question 을, 여러 개이거나 고를 선택지가 있으면 questions 를 쓰세요 — 따로따로 여러 번 묻지 말고 한 번에 모아 물으세요.';
+    ' 질문이 하나면 question 을, 여러 개이거나 고를 선택지가 있으면 questions 를 쓰세요 — 따로따로 여러 번 묻지 말고 한 번에 모아 물으세요.'
+    + ' 둘 중 하나는 꼭 채웁니다.';
+/** ask_human 을 물을 내용 없이 불렀을 때 모델에 돌려주는 결과 — 사용자에게는 보내지 않는다(빈 질문 카드 방지) */
+export const ASK_HUMAN_EMPTY_QUESTION_ERROR =
+    'ask_human 에 물을 내용이 없어 사용자에게 보내지 않았습니다. question(여러 개면 questions)에 사용자에게 물을 문장을 적어 다시 부르세요'
+    + ' — 브라우저를 넘길 때(handoff)도 사용자가 무엇을 하고 돌려주면 되는지 question 에 적습니다.';
 export const ASK_HUMAN_ARG_DESCRIPTIONS = {
     question: '사용자에게 물을 질문(하나일 때). questions 와 함께 쓰면 질문들 앞의 설명이 됩니다',
     questions: '질문 목록 — 여러 개를 한 번에 묻거나 선택지를 줄 때',

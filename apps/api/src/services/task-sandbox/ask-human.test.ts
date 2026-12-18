@@ -1,4 +1,4 @@
-import { normalizeAskHuman } from './ask-human';
+import { hasAskHumanQuestion, normalizeAskHuman } from './ask-human';
 
 describe('ask_human 인자 정규화', () => {
     it('문자열 하나짜리 호출은 그대로다', () => {
@@ -57,5 +57,25 @@ describe('ask_human 인자 정규화', () => {
 
     it('끄면 questions 를 무시한다', () => {
         expect(normalizeAskHuman({ question: 'q', questions: [{ question: 'a', options: ['x', 'y'] }] }, false)).toEqual({ question: 'q' });
+    });
+});
+
+describe('ask_human 물을 내용 판정(hasAskHumanQuestion)', () => {
+    it.each([
+        [{ question: '계속할까요?' }, true],
+        [{ questions: [{ question: '어느 리전?' }] }, true],
+        [{ question: '설명', questions: 'x' }, true],
+        [{}, false],
+        [{ question: '   ' }, false],
+        [{ handoff: 'browser' }, false],
+        [{ question: '', handoff: 'browser' }, false],
+        [{ questions: [{ question: ' ' }, { options: ['a'] }] }, false],
+        [{ question: '로그인해 주세요', handoff: 'browser' }, true],
+    ] as const)('%j → %s — 인계 안내 줄은 물을 내용으로 치지 않는다', (args, expected) => {
+        expect(hasAskHumanQuestion(args as Record<string, unknown>, true)).toBe(expected);
+    });
+
+    it('구조화를 끄면 questions 만 있는 호출은 물을 내용이 없다', () => {
+        expect(hasAskHumanQuestion({ questions: [{ question: '어느 리전?' }] }, false)).toBe(false);
     });
 });

@@ -12,6 +12,7 @@ import { getApprovalRegistry } from './approval-gate';
 import { waitFor } from './__tests__/helpers/wait-for';
 import { AgentTaskParked } from '../agent-task/types';
 import { getTaskSandboxConfig } from '../../config/task-sandbox';
+import { ASK_HUMAN_EMPTY_QUESTION_ERROR } from '../../prompts/agent-task-tools';
 import type { MCPToolDefinition } from '../../tool-contract/types';
 
 describe('toLLMTool 어댑터', () => {
@@ -128,6 +129,19 @@ describe('TaskRuntime 도구/게이트 (샌드박스 미생성 — 게이트 로
         expect(out).toContain('사용자 답변');
         expect(out).toContain('1) 서울; 2) 월 10만원');
         expect(out).toContain('어느 리전을 쓸까요?');
+    });
+
+    it('물을 내용 없는 ask_human 은 승인 대기를 만들지 않고 모델에게 오류로 되돌린다', async () => {
+        const request = jest.spyOn(getApprovalRegistry(), 'request');
+        const pending = jest.fn();
+        try {
+            const out = await new TaskRuntime('t-ask-empty', 'u1', cfgNone).executeTaskTool('ask_human', {}, { onApprovalPending: pending });
+            expect(out).toBe(`Error: ${ASK_HUMAN_EMPTY_QUESTION_ERROR}`);
+            expect(request).not.toHaveBeenCalled();
+            expect(pending).not.toHaveBeenCalled();
+        } finally {
+            request.mockRestore();
+        }
     });
 
     it('ask_human 만료가 주차(parked)면 결과 대신 AgentTaskParked 를 던진다(F16.7)', async () => {
