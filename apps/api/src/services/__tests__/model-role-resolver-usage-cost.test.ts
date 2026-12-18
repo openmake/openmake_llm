@@ -17,7 +17,7 @@ jest.mock('../server-key-quota', () => ({
     checkServerKeyBudget: async () => null,
     recordServerKeyUsage: async (p: string, t: number) => { serverKeyUsage.push([p, t]); },
 }));
-const mockConfig = { llmGatewayProviders: [] as string[], llmRoleGatewayProviders: [] as string[], llmBaseUrl: 'http://127.0.0.1:13401', llmApiKey: 'test-master', llmDefaultModel: 'local-default' };
+const mockConfig = { llmGatewayProviders: [] as string[], llmBaseUrl: 'http://127.0.0.1:13401', llmApiKey: 'test-master', llmDefaultModel: 'local-default' };
 jest.mock('../../config', () => ({ ...jest.requireActual('../../config'), getConfig: () => mockConfig }));
 type OnUsage = (u: { model: string; promptTokens: number; completionTokens: number; costUsdMicros?: number }) => void;
 const createdClients: Array<{ onUsage?: OnUsage }> = [];
