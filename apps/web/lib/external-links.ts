@@ -12,3 +12,12 @@ export const EXTERNAL_LINKS = {
   /** 로그인 사용자용 — 서버 화이트리스트에 등록된 bench redirect URI 로 exchange code 와 함께 이동 */
   benchSso: "/api/auth/sso/authorize?client=bench",
 } as const;
+
+/**
+ * 미리 불러오면 안 되는 주소인가 — `/api/` 는 Next 화면이 아니고, GET 한 번이 곧 일이다.
+ * benchSso 를 Next Link 가 미리 불러오면 메뉴를 열 때마다 일회성 교환 코드가 발급되고, 자매 서비스로의 리디렉트가
+ * 웹 CSP connect-src 위반으로 보고됐다(2026-12-11~18 운영 보고 41건).
+ */
+export function isNoPrefetchHref(href: unknown): boolean {
+  return typeof href === "string" && href.startsWith("/api/");
+}
