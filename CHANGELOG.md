@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.189.0](https://github.com/openmake/openmake_llm/compare/v1.188.3...v1.189.0) (2026-12-18)
+
+
+### ✨ 기능
+
+* **llm:** 역할 호출도 채팅과 같은 게이트웨이 목록 하나로 LiteLLM 을 거친다 ([e1fb71a](https://github.com/openmake/openmake_llm/commit/e1fb71a61f2ba53da1b5732e1ae2a2578df79cd7))
+
+
+### 🐛 버그 수정
+
+* **agent-task:** 공유 브라우저의 중복 제출·취소 뒤 실행·인계 화면 노출을 막는다 ([c23cac9](https://github.com/openmake/openmake_llm/commit/c23cac9547ec128b5d17bafc90c9ef2b03a2888b))
+* **agent-task:** 인계 노트의 자격증명 모양을 가린다 ([6288f90](https://github.com/openmake/openmake_llm/commit/6288f90bb374565120c98835d9182b4c385d520e))
+* **web:** CSP 보고의 두 원천을 정리한다 — bench SSO 미리 불러오기와 GA 신호 호스트 ([2463eed](https://github.com/openmake/openmake_llm/commit/2463eedeaf4c9424a51c8ff9e2ed3a22be4b689b))
+
 ## [1.188.3](https://github.com/openmake/openmake_llm/compare/v1.188.2...v1.188.3) (2026-12-18)
 
 
