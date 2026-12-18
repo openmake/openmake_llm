@@ -61,6 +61,11 @@ const logger = createLogger('LLMClient');
 export class LLMClient {
     private openai: OpenAI;
     private config: LLMConfig;
+    /**
+     * 스트리밍 chat 이 SSE 청크마다 advancedOptions.onChunk 를 부르는가 — 호출자의 무응답 감시(에이전트 도구 턴)가 이 신호에 기대도 되는지.
+     * chat 을 덮어써 이 신호를 주지 않는 어댑터는 false 로 덮는다(신호 없이 감시를 걸면 정상 응답도 첫 청크 기한에 끊긴다).
+     */
+    readonly reportsStreamChunks: boolean = true;
 
     constructor(config: Partial<LLMConfig> = {}) {
         const cfg = getConfig();

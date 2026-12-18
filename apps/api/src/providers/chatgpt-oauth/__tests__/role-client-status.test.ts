@@ -7,6 +7,7 @@
 import { createProviderRoleClient } from '../role-client';
 import { ProviderError, PROVIDER_ERROR_HTTP_STATUS, type ProviderErrorCode } from '../../provider-errors';
 import type { IProvider } from '../../i-provider';
+import { throttleExternalClient } from '../../../llm/external-throttle';
 
 const mkProvider = (err: unknown): IProvider =>
     ({ streamChat: jest.fn().mockRejectedValue(err) } as unknown as IProvider);
@@ -19,6 +20,12 @@ describe('ProviderRoleClient — ProviderError status 부착', () => {
         const caught = await client.chat([{ role: 'user', content: 'hi' }]).catch((e: unknown) => e);
         expect(caught).toBeInstanceOf(ProviderError);
         expect((caught as { status?: number }).status).toBe(PROVIDER_ERROR_HTTP_STATUS[code]);
+    });
+
+    it('청크 신호(onChunk)를 주지 않는다고 밝힌다 — 에이전트 도구 턴의 무응답 감시를 받지 않는다(스로틀 프록시를 거쳐도 같다)', () => {
+        const client = createProviderRoleClient({ provider: mkProvider(new Error('x')), modelId: 'm' });
+        expect(client.reportsStreamChunks).toBe(false);
+        expect(throttleExternalClient(client, 'oauth-provider').reportsStreamChunks).toBe(false);
     });
 
     it('ProviderError 가 아니면 status 를 붙이지 않고 그대로 재throw 한다', async () => {

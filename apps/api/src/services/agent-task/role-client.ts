@@ -15,7 +15,7 @@ import { runWithCostSession } from '../../utils/cost-attribution-context';
 import { createLogger } from '../../utils/logger';
 import { recoveryWaitMs } from './turn-recovery';
 import { AGENT_TASK_TURN_LOOP } from '../../config/agent-task-turn-loop';
-import { getRecoveryWaitNote, getTurnCallIdleNote, getThinkingDowngradeNote } from '../../prompts/agent-task-turn-loop';
+import { getRecoveryWaitNote, getTurnCallIdleNote, getThinkingDowngradeNote, getExternalIdleFallbackNote } from '../../prompts/agent-task-turn-loop';
 import { thinkOptionFor, noteThinkingFailure, type ThinkingRunState } from './thinking-downgrade';
 import type { AgentTaskThinkingLevel } from './types';
 import type { ToolScopeBase } from '../external-tool-evidence';
@@ -157,12 +157,24 @@ export class TurnCallIdle extends Error {
     }
 }
 
+/** 무응답 감시 기한 — 첫 청크(firstChunkMs)와 청크 사이(gapMs). 둘 중 하나라도 0 이하면 감시하지 않는다. */
+type IdleLimits = { firstChunkMs: number; gapMs: number };
+
+/**
+ * PURE: 지금 상태의 호출에 걸 무응답 기한 — 내부 모델은 idle, 외부 모델은 청크 신호를 주는 클라이언트(LLMClient.reportsStreamChunks)일 때만
+ * externalIdle. 없으면 null(감시 없음 — 종전처럼 비스트림, 호출 상한만). 신호를 주지 않는 외부 어댑터에 감시를 걸면 정상 응답도 끊긴다.
+ */
+export function idleLimitsFor(state: Pick<AgentRoleState, 'client' | 'external'>, p: { idle?: IdleLimits; externalIdle?: IdleLimits }): IdleLimits | null {
+    const limits = !state.external ? p.idle : state.client.reportsStreamChunks === true ? p.externalIdle : undefined;
+    return limits && limits.gapMs > 0 && limits.firstChunkMs > 0 ? limits : null;
+}
+
 /**
  * 무응답 감시 — 첫 청크는 firstChunkMs, 그 뒤로는 청크 사이 gapMs 안에 다음 청크가 와야 한다. 넘기면 signal 을 끊는다.
  * 호출당 상한(callTimeoutMs)은 정상적인 긴 생성을 끊지 않도록 길게 둘 수밖에 없어, 응답이 유실된 호출이 그 상한을 다 채웠다
  * (2026-10-05 실측: 모델 서버는 정상 완료, 응답만 유실 → 5분 뒤에야 재시도).
  */
-function idleWatch(idle: { firstChunkMs: number; gapMs: number }): { signal: AbortSignal; onChunk: () => void; pause: () => void; rearm: () => void; stop: () => void; firedMs: () => number | null; maxGapMs: () => number } {
+function idleWatch(idle: IdleLimits): { signal: AbortSignal; onChunk: () => void; pause: () => void; rearm: () => void; stop: () => void; firedMs: () => number | null; maxGapMs: () => number } {
     const ac = new AbortController();
     let fired: number | null = null;
     let last: number | null = null;
@@ -230,7 +242,8 @@ function downgradeIfNeeded(state: AgentRoleState, p: { taskId: string; onThinkin
  * 184 부터는 작업의 추론 수준(thinkOptionFor)을 따르고, off 가 종전 동작이다.
  *
  * 외부 role 모델의 4xx(tools 미지원 등 — 예: NVIDIA 소형 모델 tools 400) 는
- * 로컬 default 로 1회 강등 후 같은 턴을 재시도한다 (state.client 교체).
+ * 로컬 default 로 1회 강등 후 같은 턴을 재시도한다 (state.client 교체). 무응답 감시(externalIdle)에 걸려
+ * 짧은 재시도를 다 쓴 외부 호출도 같은 1회 강등을 탄다.
  *
  * 일시적 오류(isTransientLLMError)는 지수 백오프로 TURN_RETRY_MAX 회 재시도 —
  * 후향 실측(failed 20건 중 6~7건이 timeout/connection 류)에 근거한 노드 retry 정책.
@@ -253,8 +266,12 @@ export async function chatTurnWithRoleFallback(
         onToken?: (token: string) => void;
         /** 호출 한 번의 상한(ms) — 넘으면 그 시도만 끊고 TURN_CALL_TIMEOUT_RETRY_MAX 회 다시 시도한다. 미지정·0 이면 p.signal 만 쓴다. */
         callTimeoutMs?: number;
-        /** 무응답 감시(ms) — 주면 내부 모델 호출을 스트리밍으로 바꿔 청크가 끊긴 호출을 일찍 끊고 다시 시도한다. 외부 모델에는 걸지 않는다. */
-        idle?: { firstChunkMs: number; gapMs: number };
+        /** 무응답 감시(ms) — 주면 내부 모델 호출을 스트리밍으로 바꿔 청크가 끊긴 호출을 일찍 끊고 다시 시도한다. */
+        idle?: IdleLimits;
+        /** 외부 모델용 무응답 감시(ms) — 청크 신호를 주는 외부 클라이언트에만 건다(idleLimitsFor). 추론 모델의 늦은 첫 청크 때문에 내부와 따로 받는다. */
+        externalIdle?: IdleLimits;
+        /** 외부 모델이 무응답으로 짧은 재시도를 다 써 내부 기본 모델로 넘어갔을 때 단계 기록으로 남길 훅 — 작업당 한 번. */
+        onModelFallback?: (note: string) => void;
         /** 이 호출을 시작할 때 남은 작업 시간 예산(ms) — 주면 짧은 재시도 소진 뒤 이 예산 안에서 더 기다린다. */
         recoveryBudgetMs?: number;
         /** 추론 강등(184) 때 단계 기록으로 남길 훅 — 한 실행에 한 번만 불린다. */
@@ -265,8 +282,9 @@ export async function chatTurnWithRoleFallback(
         toolRequirementBasis?: AgentRequirementBasis;
     },
 ): Promise<Awaited<ReturnType<LLMClient['chat']>>> {
-    // 외부 도구 판정(하네스 P1, 기본 off) — 전송 방식이 정해지는 시점(이 호출의 도구·스트리밍)에 만든다
-    const route = createAgentToolRoute(state, { tools: p.tools, requirement: p.toolRequirement, basis: p.toolRequirementBasis, stream: !!p.onToken, taskId: p.taskId });
+    // 외부 도구 판정(하네스 P1, 기본 off) — 전송 방식이 정해지는 시점(이 호출의 도구·스트리밍)에 만든다.
+    // 무응답 감시가 걸리면 도구 턴도 스트리밍으로 보낸다 — 판정 근거 범위(stream)가 실제 전송과 같아야 비스트림 근거와 섞이지 않는다.
+    const route = createAgentToolRoute(state, { tools: p.tools, requirement: p.toolRequirement, basis: p.toolRequirementBasis, stream: !!p.onToken || idleLimitsFor(state, p) !== null, taskId: p.taskId });
     /** 판정 결과 처리 — true 면 같은 턴을 다시 부른다. 중단은 던진다 */
     const apply = (action: AgentRouteAction, status: string): boolean => {
         if (!action) return false;
@@ -306,8 +324,9 @@ export async function chatTurnWithRoleFallback(
         // 확인된 미지원은 보내기 전에(하네스 P1). 전환한 뒤의 호출도 같은 p.signal(남은 예산) 안에서만 돈다
         if (apply(route.beforeCall(), 'tool_unsupported')) continue;
         // 시도마다 상한을 새로 건다 — 멈춘 호출 하나가 남은 예산 전부를 태우지 못하게 한다.
-        // 외부 모델 클라이언트 중에는 청크 신호를 주지 않는 구현이 있다 — 내부 모델 호출에만 건다.
-        const watch = p.idle && p.idle.gapMs > 0 && p.idle.firstChunkMs > 0 && !state.external ? idleWatch(p.idle) : null;
+        // 기한은 시도마다 지금 상태로 고른다(내부 전환 뒤에는 내부 기한). 외부 모델 클라이언트 중 청크 신호를 주지 않는 구현에는 걸지 않는다.
+        const limits = idleLimitsFor(state, p);
+        const watch = limits ? idleWatch(limits) : null;
         // 무응답 감시가 멈춘 호출을 잡으므로 그때는 호출 상한을 걸지 않는다 — 청크가 오는 긴 생성을 상한이 끊지 않게
         // (2026-10-05 실측: 5,145토큰 파일 쓰기 호출이 290초로 상한 300초에 닿았다). 길이는 출력 토큰 상한과 작업 시간 예산(p.signal)이 막는다.
         const capCtl = !watch && p.callTimeoutMs && p.callTimeoutMs > 0 ? callCap(p.callTimeoutMs) : null;
@@ -320,7 +339,7 @@ export async function chatTurnWithRoleFallback(
         try {
             const out = await call(signals.length > 1 ? AbortSignal.any(signals) : p.signal, watch?.onChunk, slot);
             // 끊기지는 않았지만 기한의 절반을 넘긴 간격 — 기한(AGENT_TASK_TURN_STREAM_IDLE_MS)을 조정할 근거로 남긴다.
-            if (watch && watch.maxGapMs() > p.idle!.gapMs / 2) logger.warn(`[AgentTask] ${p.taskId} 청크 간격 ${watch.maxGapMs()}ms — 무응답 기한 ${p.idle!.gapMs}ms 의 절반 초과`);
+            if (watch && limits && watch.maxGapMs() > limits.gapMs / 2) logger.warn(`[AgentTask] ${p.taskId} 청크 간격 ${watch.maxGapMs()}ms — 무응답 기한 ${limits.gapMs}ms 의 절반 초과${state.external ? ' (외부)' : ''}`);
             // 외부 필수 턴의 확정된 빈 stop 은 내부로 한 번 전환해 같은 턴을 다시(하네스 P1 — enforce + EXTERNAL_EMPTY_FALLBACK)
             if (apply(route.onResult(out), 'empty_tool_turn')) continue;
             // 성공 처리(연속 실패 수 되돌리기)는 서비스가 본문·도구 호출이 있는 턴에서만 한다 — 빈 본문 응답도 여기로 온다.
@@ -364,6 +383,16 @@ export async function chatTurnWithRoleFallback(
             }
             if (p.signal.aborted || !(chatErr instanceof TurnCallIdle || isTransientLLMError(chatErr))) throw chatErr;
             if (attempt >= maxRetries) {
+                // 외부 모델이 짧은 재시도 내내 아무 청크도 보내지 않았다 — 모델 서버 재기동용 복구 대기 대신 4xx 강등과 같은 길(작업당 1회)로
+                // 내부 기본 모델에 넘겨 같은 턴을 다시 부른다(운영 2026-12-18: 외부 무응답 16분 뒤 실패). 새 모델의 짧은 재시도는 처음부터 센다.
+                if (chatErr instanceof TurnCallIdle && state.external && !state.fallbackDone) {
+                    const note = getExternalIdleFallbackNote(state.externalFullId ?? 'external', chatErr.idleMs);
+                    logger.warn(`[AgentTask] ${p.taskId} ${note}`);
+                    try { p.onModelFallback?.(note); } catch { /* 관측 실패 무시 */ }
+                    switchToInternal(state, { taskId: p.taskId, userId: p.userId, status: 'no_response' });
+                    attempt = 0;
+                    continue;
+                }
                 const waitMs = recoveryWaitMs(recoveryCycles + 1,
                     p.recoveryBudgetMs === undefined ? undefined : p.recoveryBudgetMs - (Date.now() - startedAt));
                 if (waitMs === null) throw chatErr;

@@ -9,7 +9,8 @@
  *   → 전환(role-client#switchToInternal) → 내부 LLMClient → 로컬 대역.
  * 바꾼 것은 저장소(매핑·키 조회)와 내부 모델 주소, 그리고 게이트웨이 시험의 환경 변수뿐이다.
  *
- * 작업의 도구 턴은 callAgentTurnWithBudget 으로 부른다(운영과 같이 비스트리밍 — 토큰 훅은 마무리 턴에만). 필수 여부와 근거는 그 안에서
+ * 작업의 도구 턴은 callAgentTurnWithBudget 으로 부른다(운영과 같이 토큰 훅은 마무리 턴에만 — 외부 무응답 감시가 켜져 있으면 감시 때문에 스트리밍,
+ * 끄면 비스트리밍: EXT_TOOL_STREAM). 필수 여부와 근거는 그 안에서
  * 계획과 대화의 도구 결과 수로 정해진다. 스트리밍 요청의 400 은 chatTurnWithRoleFallback 에 토큰 훅을 주어 따로 본다.
  */
 let mockLocalBaseURL = '';
@@ -88,7 +89,12 @@ let external: AutoToolChoiceUpstream;
 let local: AutoToolChoiceUpstream;
 let gateway: AutoToolChoiceUpstream;
 
-/** 작업의 도구 턴 한 번 — 운영 AgentTaskService 가 부르는 것과 같은 진입점(비스트리밍, 호출 상한·무응답 감시 포함) */
+/**
+ * 외부 도구 턴의 전송 — 외부 무응답 감시(TURN_EXTERNAL_STREAM_*)가 켜져 있으면 스트리밍이다. 실제 해석기가 만든 API 키 클라이언트(LLMClient)는
+ * 청크 신호를 준다(reportsStreamChunks). 감시를 끄면(0) 종전처럼 비스트리밍.
+ */
+const EXT_TOOL_STREAM = AGENT_TASK_LIMITS.TURN_EXTERNAL_STREAM_IDLE_MS > 0 && AGENT_TASK_LIMITS.TURN_EXTERNAL_STREAM_FIRST_CHUNK_MS > 0;
+/** 작업의 도구 턴 한 번 — 운영 AgentTaskService 가 부르는 것과 같은 진입점(호출 상한·무응답 감시 포함 — 감시가 켜지면 스트리밍) */
 const toolTurn = (state: AgentRoleState, o: { plan?: ReadonlyArray<{ status: string }>; conv?: ChatMessage[] } = {}) => callAgentTurnWithBudget({
     roleState: state, conversation: o.conv ?? conversation, tools, signal: new AbortController().signal, taskId: TASK, userId: USER,
     totalTimeoutMs: AGENT_TASK_LIMITS.TOTAL_TIMEOUT_MS, elapsedActiveMs: 0, finalTurn: false, ...(o.plan ? { plan: o.plan } : {}),
@@ -153,14 +159,14 @@ afterEach(() => {
     resetConfig();
 });
 
-describe('4-a. 운영에서 본 경우 — 계획 없는 첫 행동 턴(도구 결과 0)은 required(first_action), 비스트리밍 400', () => {
+describe('4-a. 운영에서 본 경우 — 계획 없는 첫 행동 턴(도구 결과 0)은 required(first_action), 도구 턴 400', () => {
     it('enforce / false: 도구 없이 외부에 다시 묻지 않고 내부로 정확히 1회 전환 — 내부 모델이 같은 턴에서 도구를 부른다', async () => {
         policy('enforce');
         const state = await externalState();
         const out = await toolTurn(state);
 
         expect(out.tool_calls?.map((c) => c.function.name)).toEqual([READ]);
-        expect(external.shapes).toEqual([{ stream: false, toolCount: tools.length, toolChoice: undefined, rejected: true }]);
+        expect(external.shapes).toEqual([{ stream: EXT_TOOL_STREAM,toolCount: tools.length, toolChoice: undefined, rejected: true }]);
         // 직결 — 사용자 키가 Authorization 으로 나간다(게이트웨이 경유가 아니다)
         expect(external.fixture.headers[0].authorization).toBe(`Bearer ${USER_KEY}`);
         expect(external.fixture.headers[0]['x-api-key']).toBeUndefined();
@@ -177,7 +183,7 @@ describe('4-a. 운영에서 본 경우 — 계획 없는 첫 행동 턴(도구 �
         policy('observe');
         const state = await externalState();
         await expect(toolTurn(state)).rejects.toMatchObject({ status: HTTP_BAD_REQUEST, error: { message: AUTO_TOOL_CHOICE_UPSTREAM_MESSAGE } });
-        expect(external.shapes).toEqual([{ stream: false, toolCount: tools.length, toolChoice: undefined, rejected: true }]);
+        expect(external.shapes).toEqual([{ stream: EXT_TOOL_STREAM,toolCount: tools.length, toolChoice: undefined, rejected: true }]);
         expect(local.shapes).toHaveLength(0);
         expect(routes()).toEqual([{
             path: 'agent', via: 'direct', requested: EXT_FULL_ID, reason: 'tool_unsupported', requirement: 'required', basis: 'first_action',
@@ -219,8 +225,8 @@ describe('4-a2. 도구 결과가 생긴 뒤(first_action 해제, 미완 단계 �
         expect(out.content).toBe('외부 텍스트');
         expect(out.tool_calls ?? []).toHaveLength(0);
         expect(external.shapes).toEqual([
-            { stream: false, toolCount: tools.length, toolChoice: undefined, rejected: true },
-            { stream: false, toolCount: 0, toolChoice: undefined, rejected: false },
+            { stream: EXT_TOOL_STREAM,toolCount: tools.length, toolChoice: undefined, rejected: true },
+            { stream: EXT_TOOL_STREAM,toolCount: 0, toolChoice: undefined, rejected: false },
         ]);
         expect(local.shapes).toHaveLength(0);
         expect(state).toMatchObject({ external: true, fallbackDone: false });
@@ -237,7 +243,7 @@ describe('4-a2. 도구 결과가 생긴 뒤(first_action 해제, 미완 단계 �
         await toolTurn(state, { conv: AFTER_TOOL });
 
         expect(external.rejectedCount()).toBe(1);
-        expect(external.shapes.slice(2)).toEqual([{ stream: false, toolCount: 0, toolChoice: undefined, rejected: false }]);
+        expect(external.shapes.slice(2)).toEqual([{ stream: EXT_TOOL_STREAM,toolCount: 0, toolChoice: undefined, rejected: false }]);
         expect(local.shapes).toHaveLength(0);
         expect(routes().map((r) => r?.outcome)).toEqual(['text-only', 'text-only']);
     });
@@ -264,7 +270,7 @@ describe('4-b. 필수 도구 턴(끝나지 않은 계획 단계) — 작업당 �
         const out = await toolTurn(state, { plan: PENDING_PLAN, conv: AFTER_TOOL });
 
         expect(out.tool_calls?.map((c) => c.function.name)).toEqual([READ]);
-        expect(external.shapes).toEqual([{ stream: false, toolCount: tools.length, toolChoice: undefined, rejected: true }]);
+        expect(external.shapes).toEqual([{ stream: EXT_TOOL_STREAM,toolCount: tools.length, toolChoice: undefined, rejected: true }]);
         // 내부 모델은 같은 대화·같은 도구로 — 무응답 감시가 켜져 스트리밍으로 보낸다
         expect(local.shapes).toEqual([{ stream: AGENT_TASK_LIMITS.TURN_STREAM_IDLE_MS > 0, toolCount: tools.length, toolChoice: undefined, rejected: false }]);
         expect(local.fixture.requests[0].messages).toEqual(external.fixture.requests[0].messages);
@@ -347,7 +353,7 @@ describe('3. 역할 호출의 게이트웨이 경유(LLM_GATEWAY_PROVIDERS) — 
 
         expect(out.tool_calls?.map((c) => c.function.name)).toEqual([READ]);
         // 게이트웨이로 1회만 — 직결 주소로는 보내지 않고, 게이트웨이 거절 뒤 직결로 다시 보내지도 않는다
-        expect(gateway.shapes).toEqual([{ stream: false, toolCount: tools.length, toolChoice: undefined, rejected: true }]);
+        expect(gateway.shapes).toEqual([{ stream: EXT_TOOL_STREAM,toolCount: tools.length, toolChoice: undefined, rejected: true }]);
         expect(external.shapes).toHaveLength(0);
         // 게이트웨이 인증은 마스터키, 공급사(사용자) 키는 x-api-key 로만. 전송 모델명에만 공급사 접두어
         expect(gateway.fixture.headers[0]).toMatchObject({ authorization: `Bearer ${MASTER_KEY}`, 'x-api-key': USER_KEY });
@@ -392,7 +398,7 @@ describe('6. 400 이 아닌 확정된 빈 stop 과 구분', () => {
         const out = await toolTurn(state, { plan: PENDING_PLAN });
         expect(out.content ?? '').toBe('');
         expect(out.tool_calls ?? []).toHaveLength(0);
-        expect(external.shapes).toEqual([{ stream: false, toolCount: tools.length, toolChoice: undefined, rejected: false }]);
+        expect(external.shapes).toEqual([{ stream: EXT_TOOL_STREAM,toolCount: tools.length, toolChoice: undefined, rejected: false }]);
         expect(local.shapes).toHaveLength(0);
         expect(state).toMatchObject({ external: true, fallbackDone: false });
         expect(routes()).toHaveLength(0);
