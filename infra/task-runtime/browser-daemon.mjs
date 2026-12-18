@@ -278,11 +278,15 @@ function inputLimitMs(op) {
     return INPUT_TIMEOUT_MS + (op?.op === 'type' ? String(op.text ?? '').length * TYPE_PER_CHAR_MS : 0);
 }
 
-/** 상한을 넘긴 입력은 그 탭을 버린 뒤에 실패로 답한다 — 남은 입력이 페이지에 닿은 채로 에이전트가 이어받지 않게 */
-async function input(op) {
+/**
+ * 상한을 넘긴 입력은 그 탭을 버린 뒤에 실패로 답한다 — 남은 입력이 페이지에 닿은 채로 에이전트가 이어받지 않게.
+ * 서버가 남은 응답 시간(budgetMs)을 주면 그 안에서 끝낸다 — 서버가 실패로 답한 뒤에 이동·입력이 끝나지 않게
+ */
+async function input(op, { budgetMs } = {}) {
     const page = await cur();
+    const limit = budgetMs > 0 ? Math.min(inputLimitMs(op), budgetMs) : inputLimitMs(op);
     try {
-        return await withinLimit(() => applyInput(page, op), inputLimitMs(op), '입력');
+        return await withinLimit(() => applyInput(page, op), limit, '입력');
     } catch (e) {
         if (e?.timedOut) await discardPage(page);
         throw e;

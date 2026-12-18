@@ -48,7 +48,8 @@ describe('guardBrowserResult — 리다이렉트로 도착한 주소가 막힌 �
         ] });
         expect(r.stdout).not.toContain('TOP SECRET');
         expect(r.stdout).not.toContain('internal.corp');
-        expect(r.stderr).toBe(getBrowserRedirectBlockedMessage(['http://internal.corp/secret']));
+        expect(r.stderr).toBe(getBrowserRedirectBlockedMessage(1));
+        expect(r.stderr).not.toContain('internal.corp'); // 지운 주소를 오류 문구로 다시 넣지 않는다
         expect(r.stderr).not.toContain('TOP SECRET');
         expect(r.exitCode).not.toBe(0);
         expect(r.masked).toBe(true);

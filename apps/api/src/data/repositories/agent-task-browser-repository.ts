@@ -8,71 +8,16 @@
  */
 import { BaseRepository } from './base-repository';
 import { withTransaction, type TransactionClient } from '../retry-wrapper';
+import { checkBrowserScreen, type BrowserNotRunReason, type BrowserRunningOutcome } from '../../utils/browser-call-rules';
 import {
-    checkBrowserScreen, type BrowserCallState, type BrowserEpochReason, type BrowserNotRunReason,
-    type BrowserRunningOutcome, type BrowserSessionControl,
-} from '../../utils/browser-call-rules';
+    STOPPED_BROWSER_INSTANCE,
+    type BrowserCallRow, type BrowserFence, type BrowserSessionCheckRow, type BrowserSessionRow, type StartCallOptions,
+} from './agent-task-browser-types';
 
-export interface BrowserFence {
-    epoch: number;
-    owner_generation: string;
-}
-
-export interface BrowserSessionRow extends BrowserFence {
-    task_id: string;
-    control: BrowserSessionControl;
-    epoch_reason: BrowserEpochReason;
-    takeover_epoch: number;
-    observed_epoch: number;
-    released_epoch: number;
-    restored: boolean;
-    instance_id: string | null;
-    last_url: string | null;
-    last_agent_at: Date | null;
-    last_user_at: Date | null;
-    updated_at: Date;
-}
-
-export interface BrowserCallRow {
-    call_id: string;
-    task_id: string;
-    seen_epoch: number;
-    state: BrowserCallState;
-    reason: string | null;
-    spec_hash: string | null;
-    epoch: number | null;
-    instance_id: string | null;
-    unresolved: boolean;
-    created_at: Date;
-    updated_at: Date;
-}
-
-/** 점검 대상 세션 — 무활동 시간은 DB 시계로 잰다(서버가 여럿이거나 다시 떠도 같다) */
-export interface BrowserSessionCheckRow extends BrowserSessionRow {
-    /** 에이전트 제어면 마지막 활동, 사용자 쪽 제어면 마지막 상태 변경 뒤 지난 시간(ms) */
-    idle_ms: number;
-    /** 넘겨받은 사용자의 마지막 조작 뒤 지난 시간(ms) */
-    user_idle_ms: number;
-    /** 사용자에게 브라우저 조작을 부탁한 질문이 답을 기다린다 */
-    handoff_pending: boolean;
-}
-
-/** 서버가 내린 브라우저 — 데몬의 instanceId 와 절대 같지 않아, 다시 쓸 때 새로 연 것(restart·restored)으로 알린다 */
-export const STOPPED_BROWSER_INSTANCE = 'stopped';
-
-interface StartCallOptions extends BrowserFence {
-    taskId: string;
-    callId: string;
-    instanceId: string;
-    specHash: string;
-    firstAction: unknown;
-    hasWrite: boolean;
-    approval?: {
-        unresolvedIds: readonly string[];
-        // 승인 소비는 이 연결에서만 실행해야 호출 선점과 함께 확정된다.
-        consume: (client: TransactionClient) => Promise<boolean>;
-    };
-}
+export {
+    STOPPED_BROWSER_INSTANCE,
+    type BrowserCallRow, type BrowserFence, type BrowserSessionCheckRow, type BrowserSessionRow,
+} from './agent-task-browser-types';
 
 export class AgentTaskBrowserRepository extends BaseRepository {
     async getSession(taskId: string): Promise<BrowserSessionRow | undefined> {
@@ -211,14 +156,22 @@ export class AgentTaskBrowserRepository extends BaseRepository {
         return result.rows[0];
     }
 
-    /** opts.idleMs — 무활동 반환(점검): 그 사이 사용자가 다시 조작했으면 돌려주지 않는다('conflict') */
+    /**
+     * opts.idleMs — 무활동 반환(점검): 그 사이 사용자가 다시 조작했으면 돌려주지 않는다('conflict').
+     * opts.refuseEnded — 사용자 요청: 끝난 작업에서는 이미 돌려준 세대의 재시도만 받고 새 반환은 'task_ended'
+     * (종료 기록과 브라우저 정리 사이에 온 반환이 제어권을 바꾸지 않게 — 부팅 복구가 되살릴 실패는 끝난 것이 아니다).
+     */
     async release(
-        taskId: string, fence: BrowserFence, opts: { idleMs?: number } = {},
-    ): Promise<'released' | 'cancelled' | 'already_released' | 'conflict'> {
+        taskId: string, fence: BrowserFence, opts: { idleMs?: number; refuseEnded?: { restartError: string } } = {},
+    ): Promise<'released' | 'cancelled' | 'already_released' | 'conflict' | 'task_ended'> {
         return withTransaction(this.pool, async (client) => {
             const session = await this.lockSession(client, taskId);
             if (!session || session.owner_generation !== fence.owner_generation) return 'conflict';
             if (session.released_epoch > 0 && session.released_epoch === fence.epoch) return 'already_released';
+            if (opts.refuseEnded && (await client.query(
+                `SELECT 1 FROM agent_tasks WHERE id = $1
+                   AND (status IN ('completed', 'cancelled') OR (status = 'failed' AND error IS DISTINCT FROM $2))`,
+                [taskId, opts.refuseEnded.restartError])).rowCount) return 'task_ended';
             if (session.epoch !== fence.epoch || session.control === 'agent') return 'conflict';
             const result = await client.query(
                 `UPDATE agent_task_browser_sessions
@@ -237,18 +190,43 @@ export class AgentTaskBrowserRepository extends BaseRepository {
     async forceTakeover(
         taskId: string, fence: BrowserFence, instanceId: string, readOnlyCallIds: readonly string[],
     ): Promise<BrowserSessionRow | undefined> {
+        return withTransaction(this.pool, (client) => this.applyForce(client, taskId, fence, instanceId, readOnlyCallIds));
+    }
+
+    /**
+     * 강제 인계 — 세션 행을 먼저 잡고(그 세대의 handing_over 일 때만) 잡은 동안에만 페이지를 버린다(reset). 인계 취소·정상 완료·반환이
+     * 먼저 확정됐으면 reset 을 보내지 않는다('conflict'). reset 결과를 모르면(실패·응답 없음) 페이지가 사라졌을 수 있으므로
+     * instance 를 'stopped' 로 두어 다음 사용이 새로 연 것(restored)으로 알게 하고 'reset_failed'.
+     */
+    async forceTakeoverWithReset(
+        taskId: string, fence: BrowserFence, readOnlyCallIds: readonly string[], reset: () => Promise<string | null>,
+    ): Promise<BrowserSessionRow | 'conflict' | 'reset_failed'> {
         return withTransaction(this.pool, async (client) => {
-            const result = await client.query(
-                `UPDATE agent_task_browser_sessions
-                 SET control = 'user', restored = TRUE, instance_id = $4, last_url = NULL,
-                     last_user_at = NOW(), updated_at = NOW()
-                 WHERE task_id = $1 AND epoch = $2 AND owner_generation = $3 AND control = 'handing_over'
-                 RETURNING *`, [taskId, fence.epoch, fence.owner_generation, instanceId]);
-            const session = result.rows[0] as BrowserSessionRow | undefined;
-            if (!session) return undefined;
-            await this.settleRunningCalls(client, taskId, readOnlyCallIds);
-            return session;
+            const session = await this.lockSession(client, taskId);
+            if (session?.control !== 'handing_over' || session.epoch !== fence.epoch
+                || session.owner_generation !== fence.owner_generation) return 'conflict';
+            const instanceId = await reset();
+            if (!instanceId) {
+                await client.query('UPDATE agent_task_browser_sessions SET instance_id = $2, updated_at = NOW() WHERE task_id = $1',
+                    [taskId, STOPPED_BROWSER_INSTANCE]);
+                return 'reset_failed';
+            }
+            return await this.applyForce(client, taskId, fence, instanceId, readOnlyCallIds) ?? 'conflict';
         });
+    }
+
+    private async applyForce(
+        client: TransactionClient, taskId: string, fence: BrowserFence, instanceId: string, readOnlyCallIds: readonly string[],
+    ): Promise<BrowserSessionRow | undefined> {
+        const result = await client.query(
+            `UPDATE agent_task_browser_sessions
+             SET control = 'user', restored = TRUE, instance_id = $4, last_url = NULL,
+                 last_user_at = NOW(), updated_at = NOW()
+             WHERE task_id = $1 AND epoch = $2 AND owner_generation = $3 AND control = 'handing_over'
+             RETURNING *`, [taskId, fence.epoch, fence.owner_generation, instanceId]);
+        const session = result.rows[0] as BrowserSessionRow | undefined;
+        if (session) await this.settleRunningCalls(client, taskId, readOnlyCallIds);
+        return session;
     }
 
     async markNotRun(taskId: string, callId: string, reason: BrowserNotRunReason): Promise<boolean> {
@@ -275,8 +253,10 @@ export class AgentTaskBrowserRepository extends BaseRepository {
             if (!planned || checkBrowserScreen(session, planned.seen_epoch, options.firstAction).kind === 'not_run') {
                 return 'conflict';
             }
-            if (options.hasWrite && (await client.query(`SELECT 1 FROM agent_task_browser_calls
-                 WHERE task_id = $1 AND state = 'running' AND call_id <> $2 LIMIT 1`, [taskId, callId])).rowCount) return 'prior_running';
+            if (options.hasWrite && (await client.query(`SELECT 1 FROM agent_task_browser_calls WHERE task_id = $1
+                 AND state = 'running' AND call_id <> $2 AND has_write IS DISTINCT FROM FALSE LIMIT 1`, [taskId, callId])).rowCount) {
+                return 'prior_running';
+            }
             const unresolved = options.hasWrite ? await this.unresolvedIds(client, taskId) : [];
             if (unresolved.length) {
                 const approvedIds = new Set(approval?.unresolvedIds);
@@ -287,9 +267,9 @@ export class AgentTaskBrowserRepository extends BaseRepository {
             if (unresolved.length) await client.query('SAVEPOINT browser_call_start');
             const started = await client.query(
                 `UPDATE agent_task_browser_calls
-                 SET state = 'running', spec_hash = $3, epoch = $4, instance_id = $5, updated_at = NOW()
+                 SET state = 'running', spec_hash = $3, epoch = $4, instance_id = $5, has_write = $6, updated_at = NOW()
                  WHERE task_id = $1 AND call_id = $2 AND state = 'planned'`,
-                [taskId, callId, specHash, epoch, instanceId]);
+                [taskId, callId, specHash, epoch, instanceId, options.hasWrite]);
             if (!started.rowCount) return 'conflict';
             if (unresolved.length && approval) {
                 if (!await approval.consume(client)) {
@@ -386,11 +366,27 @@ export class AgentTaskBrowserRepository extends BaseRepository {
     }
 
     /** 넘겨받은 사용자의 조작 — 세대와 제어권이 맞을 때만 마지막 조작 시각을 남기고 그 행을 준다(무활동 반환의 기준) */
-    async touchUserInput(taskId: string, epoch: number): Promise<BrowserSessionRow | undefined> {
-        const result = await this.query<BrowserSessionRow>(
-            `UPDATE agent_task_browser_sessions SET last_user_at = NOW()
-             WHERE task_id = $1 AND epoch = $2 AND control = 'user' RETURNING *`, [taskId, epoch]);
-        return result.rows[0];
+    /**
+     * 넘겨받은 사용자 입력 — 사용자 제어인 그 세대의 행을 잠그고(마지막 조작 시각 갱신) 잠근 채 send(데몬 전송)의 응답을 기다린다.
+     * 반환·강제 인계·새 인계는 같은 행을 잠그므로 이 입력이 데몬에서 끝난 뒤에야 확정된다 — 반환 뒤에 늦게 닿는 입력이 없다.
+     * 데몬에 이미 닿은 뒤 COMMIT 만 실패하면(시각 저장 실패) 데몬의 답을 그대로 돌려준다
+     */
+    async withUserInput<T>(taskId: string, epoch: number, send: (row: BrowserSessionRow) => Promise<T>): Promise<T | 'conflict'> {
+        let sent: { value: T } | undefined;
+        try {
+            return await withTransaction(this.pool, async (client) => {
+                const result = await client.query(
+                    `UPDATE agent_task_browser_sessions SET last_user_at = NOW()
+                     WHERE task_id = $1 AND epoch = $2 AND control = 'user' RETURNING *`, [taskId, epoch]);
+                const row = result.rows[0] as BrowserSessionRow | undefined;
+                if (!row) return 'conflict' as const;
+                sent = { value: await send(row) };
+                return sent.value;
+            });
+        } catch (e) {
+            if (sent) return sent.value;
+            throw e;
+        }
     }
 
     /** 점검 대상 — 사용자 쪽 제어이거나 브라우저를 띄워 둔 세션 */
@@ -458,14 +454,17 @@ export class AgentTaskBrowserRepository extends BaseRepository {
         return result.rows[0] as BrowserSessionRow | undefined;
     }
 
-    /** 결과를 더는 받을 수 없는 실행 중 호출의 종결. 읽기 전용임을 확인한 호출만 결과 불명에서 제외한다. */
+    /**
+     * 결과를 더는 받을 수 없는 실행 중 호출의 종결. 읽기 전용임을 확인한 호출(실행 중인 서버가 아는 것, 선점 때 기록한 것)만
+     * 결과 불명에서 제외한다 — 기록이 없는 옛 호출은 쓰기로 본다.
+     */
     private async settleRunningCalls(
         client: TransactionClient, taskId: string, readOnlyCallIds: readonly string[],
     ): Promise<void> {
         await client.query(
             `UPDATE agent_task_browser_calls
-             SET state = CASE WHEN call_id = ANY($2::text[]) THEN 'failed' ELSE 'unknown' END,
-                 unresolved = NOT (call_id = ANY($2::text[])), updated_at = NOW()
+             SET state = CASE WHEN call_id = ANY($2::text[]) OR has_write = FALSE THEN 'failed' ELSE 'unknown' END,
+                 unresolved = NOT (call_id = ANY($2::text[]) OR has_write IS NOT DISTINCT FROM FALSE), updated_at = NOW()
              WHERE task_id = $1 AND state = 'running'`, [taskId, [...readOnlyCallIds]]);
     }
 

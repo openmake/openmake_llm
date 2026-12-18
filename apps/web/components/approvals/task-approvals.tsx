@@ -22,7 +22,7 @@ import { Button, Badge, Card } from "@/components/ui/primitives";
 import { ApiClient } from "@/lib/api-client";
 import { notify } from "@/lib/toast";
 import { useAppStore } from "@/lib/store";
-import { isQuestionApproval, isBrowserHandoffQuestion, elicitationHint, structuredQuestions } from "@/lib/hitl-question";
+import { isApprovalQuestion, isQuestionApproval, isBrowserHandoffQuestion, elicitationHint, structuredQuestions } from "@/lib/hitl-question";
 import { BrowserHandoffButton } from "@/components/agent-tasks/browser-handoff-button";
 import { QuestionChoices } from "./question-choices";
 import { onAgentTaskChange } from "@/lib/agent-task-change";
@@ -173,6 +173,8 @@ export function TaskApprovals({ onRefreshAction, targetId }: { onRefreshAction?:
       {target}
       {items.map((a) => {
         const isQuestion = isQuestionApproval(a.toolName);
+        // 승인·거절로 답하는 질문 — 답변 입력란 대신 승인 버튼(자동 승인·거절 사유는 질문형과 같이 없다)
+        const confirm = isApprovalQuestion(a.toolName, a.args);
         const elicit = elicitationHint(a.toolName, a.args);
         const structured = structuredQuestions(a.toolName, a.args);
         const summary = summarizeApprovalArgs(a.args, ARGS_SUMMARY_MAX_CHARS, a.toolName);
@@ -229,7 +231,7 @@ export function TaskApprovals({ onRefreshAction, targetId }: { onRefreshAction?:
             )}
             <ApprovalPreview toolName={a.toolName} preview={a.preview} diffLabel={t("tasks.preview")} procedureLabel={t("tasks.procedurePreview")} />
 
-            {isQuestion && (
+            {isQuestion && !confirm && (
               <input
                 value={answers[a.approvalId] ?? ""}
                 onChange={(e) => setAnswers((p) => ({ ...p, [a.approvalId]: e.target.value }))}
@@ -255,7 +257,7 @@ export function TaskApprovals({ onRefreshAction, targetId }: { onRefreshAction?:
             )}
 
             <div className="mt-3 flex flex-wrap gap-2">
-              {isQuestion && (
+              {isQuestion && !confirm && (
                 <Button
                   size="sm"
                   disabled={acting || !(answers[a.approvalId] ?? "").trim()}
@@ -270,7 +272,7 @@ export function TaskApprovals({ onRefreshAction, targetId }: { onRefreshAction?:
                 <BrowserHandoffButton taskId={a.taskId} approvalId={a.approvalId} question={summary.text} disabled={acting}
                   onDone={() => { void load(); onRefreshAction?.(); }} />
               )}
-              {!isQuestion && (
+              {(!isQuestion || confirm) && (
                 <Button
                   size="sm"
                   disabled={acting}

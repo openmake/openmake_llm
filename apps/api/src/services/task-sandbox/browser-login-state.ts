@@ -7,7 +7,7 @@
  * @module services/task-sandbox/browser-login-state
  */
 import { constants } from 'fs';
-import { lstat, mkdir, open, readdir, rm, stat } from 'fs/promises';
+import { chmod, lstat, mkdir, open, readdir, rm, stat } from 'fs/promises';
 import { join } from 'path';
 import { BROWSER_LIFECYCLE, browserLoginStateRoot } from '../../config/agent-task-browser-web';
 import { getTaskSandboxConfig, type TaskSandboxConfig } from '../../config/task-sandbox';
@@ -24,6 +24,23 @@ function stateDir(taskId: string, cfg: StateConfig): string {
     return join(browserLoginStateRoot(cfg.workspaceRoot), name);
 }
 
+/**
+ * 로그인 상태 폴더(루트·작업별) — 심링크·폴더 아닌 것은 거절하고, 다른 계정에 열린 권한은 0700 으로 맞춘다. 없으면 false.
+ * lstat 이라 심링크는 isDirectory 가 아니다.
+ */
+async function checkPrivateDir(dir: string): Promise<boolean> {
+    let st;
+    try {
+        st = await lstat(dir);
+    } catch (e) {
+        if (missing(e)) return false;
+        throw e;
+    }
+    if (!st.isDirectory()) throw new Error('로그인 상태 폴더가 실제 폴더가 아닙니다(심링크 등)');
+    if ((st.mode & 0o077) !== 0) await chmod(dir, 0o700);
+    return true;
+}
+
 export async function writeLoginState(taskId: string, state: unknown, cfg: StateConfig = getTaskSandboxConfig()): Promise<boolean> {
     if (!cfg.browserPersist) return false;
     const body = JSON.stringify(state);
@@ -31,7 +48,7 @@ export async function writeLoginState(taskId: string, state: unknown, cfg: State
     await ensurePrivateRoot(browserLoginStateRoot(cfg.workspaceRoot), 'TASK_SANDBOX_BROWSER_STATE_ROOT');
     const dir = stateDir(taskId, cfg);
     await mkdir(dir, { mode: 0o700 }).catch((e: unknown) => { if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e; });
-    if (!(await lstat(dir)).isDirectory()) throw new Error('로그인 상태 폴더가 폴더가 아닙니다');
+    await checkPrivateDir(dir);
     await writeFileAtomicNoFollow(join(dir, STATE_FILE), body, { mode: 0o600 });
     return true;
 }
@@ -39,9 +56,13 @@ export async function writeLoginState(taskId: string, state: unknown, cfg: State
 /** 저장된 로그인 상태 — 없거나 쓰지 않는 설치면 undefined, 읽지 못하거나 깨졌으면 던진다 */
 export async function readLoginState(taskId: string, cfg: StateConfig = getTaskSandboxConfig()): Promise<unknown | undefined> {
     if (!cfg.browserPersist) return undefined;
+    // 루트와 작업 폴더를 쓰기와 같은 기준으로 확인한다 — 파일만 O_NOFOLLOW 로 열면 상위 폴더의 심링크는 따라간다
+    if (!await checkPrivateDir(browserLoginStateRoot(cfg.workspaceRoot))) return undefined;
+    const dir = stateDir(taskId, cfg);
+    if (!await checkPrivateDir(dir)) return undefined;
     let fh;
     try {
-        fh = await open(join(stateDir(taskId, cfg), STATE_FILE), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+        fh = await open(join(dir, STATE_FILE), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     } catch (e) {
         if (missing(e)) return undefined;
         throw e;

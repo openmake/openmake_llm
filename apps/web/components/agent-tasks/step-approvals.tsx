@@ -19,7 +19,7 @@ import { Badge, Button } from "@/components/ui/primitives";
 import { ApiClient } from "@/lib/api-client";
 import { notify } from "@/lib/toast";
 import { shouldSubmitOnEnter } from "@/lib/approval-input";
-import { elicitationHint, isBrowserHandoffQuestion, isQuestionApproval, structuredQuestions } from "@/lib/hitl-question";
+import { elicitationHint, isApprovalQuestion, isBrowserHandoffQuestion, isQuestionApproval, structuredQuestions } from "@/lib/hitl-question";
 import { approvalTargetPath } from "@/lib/workspace-targets";
 import { BrowserHandoffButton } from "./browser-handoff-button";
 
@@ -62,6 +62,8 @@ export function StepApprovals({ items, onDone }: { items: PendingTaskApproval[];
     <div className="mt-3 space-y-2" data-testid="step-approvals">
       {items.map((a) => {
         const isQuestion = isQuestionApproval(a.toolName);
+        // 승인·거절로 답하는 질문 — 입력란 없이 승인 버튼(자동 승인은 여전히 없다)
+        const confirm = isApprovalQuestion(a.toolName, a.args);
         const structured = structuredQuestions(a.toolName, a.args);
         const elicit = elicitationHint(a.toolName, a.args);
         const summary = summarizeApprovalArgs(a.args, ARGS_SUMMARY_MAX_CHARS, a.toolName);
@@ -107,7 +109,7 @@ export function StepApprovals({ items, onDone }: { items: PendingTaskApproval[];
                     {elicit.jsonExample && <> · {tApprovals("tasks.elicitJsonHint", { example: elicit.jsonExample })}</>}
                   </p>
                 )}
-                <input
+                {!confirm && <input
                   value={answer}
                   onChange={(e) => setAnswers((p) => ({ ...p, [a.approvalId]: e.target.value }))}
                   onKeyDown={(e) => {
@@ -118,7 +120,7 @@ export function StepApprovals({ items, onDone }: { items: PendingTaskApproval[];
                   placeholder={t("answerPlaceholder")}
                   aria-label={t("answerPlaceholder")}
                   className="h-9 w-full rounded-md border border-border-strong bg-surface px-3 text-sm text-fg outline-none focus:border-accent"
-                />
+                />}
               </div>
             )}
             {!isQuestion && a.preview && (
@@ -127,7 +129,7 @@ export function StepApprovals({ items, onDone }: { items: PendingTaskApproval[];
               </div>
             )}
             <div className="flex flex-wrap items-center gap-1.5 px-3.5 py-3">
-              {isQuestion ? (
+              {isQuestion && !confirm ? (
                 <>
                   <Button size="sm" disabled={acting || !answer.trim()} onClick={() => sendAnswer(a.approvalId)}>
                     {acting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}

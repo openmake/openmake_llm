@@ -4,16 +4,18 @@
  */
 process.env.SSRF_ALLOWED_HOSTS = '127.0.0.1:8090';
 
-import { BROWSER_LIFECYCLE } from '../../../config/agent-task-browser-web';
+import { BROWSER_CALL, BROWSER_LIFECYCLE } from '../../../config/agent-task-browser-web';
 import { getTaskSandboxConfig } from '../../../config/task-sandbox';
 import { STOPPED_BROWSER_INSTANCE } from '../../../data/repositories/agent-task-browser-repository';
 import { AGENT_TASK_RESTART_ERROR } from '../../../services/agent-task/shutdown-drain';
-import type { BrowserDaemonContainer } from '../../../services/task-sandbox/browser-daemon-client';
+import { BrowserDaemonError, type BrowserDaemonContainer } from '../../../services/task-sandbox/browser-daemon-client';
 import { releaseBrowser, takeOverBrowser } from '../../../services/task-sandbox/browser-handover';
 import {
-    checkSharedBrowsers, reapOrphanBrowsers, stopTaskBrowser, type LifecyclePorts,
+    checkSharedBrowsers, reapOrphanBrowsers, restoreBrowserSlots, stopTaskBrowser, type LifecyclePorts,
 } from '../../../services/task-sandbox/browser-lifecycle';
-import { resetBrowserSlotsForTest } from '../../../services/task-sandbox/browser-session-service';
+import {
+    acquireBrowserSlot, browserSlotHolders, getSharedBrowserHooks, resetBrowserSlotsForTest, setSharedBrowserHooks, SharedBrowserSession,
+} from '../../../services/task-sandbox/browser-session-service';
 import { createDaemonDouble } from '../../helpers/browser-daemon-double';
 import { browserSchema } from '../../helpers/shared-browser-db';
 
@@ -167,5 +169,44 @@ describeDb('끝난 작업의 컨테이너(완료 기준 8)', () => {
         await checkSharedBrowsers(ports);
         expect(containers.has(taskId)).toBe(false);
         expect((await repo.getSession(taskId))?.instance_id).toBe(STOPPED_BROWSER_INSTANCE);
+    });
+});
+
+describeDb('동시 실행 자리(고칠 것 10)', () => {
+    const hooksBefore = getSharedBrowserHooks();
+    afterEach(() => setSharedBrowserHooks(hooksBefore));
+
+    /** 이 서버가 모르는 에이전트 브라우저 — 세션 행과 떠 있는 컨테이너만 있다(재시작 전의 서버가 띄운 것) */
+    async function runningBrowser(): Promise<string> {
+        const taskId = await newTask();
+        const opened = await repo.openSession(taskId, { reason: 'start' });
+        await repo.recordInstance(taskId, opened!, `daemon-${taskId}`);
+        return taskId;
+    }
+
+    it('다시 뜬 서버는 첫 자리 배정 전에 떠 있는 컨테이너를 자리로 적어 상한을 넘겨 띄우지 않는다', async () => {
+        const d = createDaemonDouble();
+        const running: string[] = [];
+        for (let i = 0; i < BROWSER_CALL.MAX_DAEMONS; i++) running.push(await runningBrowser());
+        const { ports } = lifecycle(d, running);
+        setSharedBrowserHooks({ restoreSlots: () => restoreBrowserSlots(ports) });
+        resetBrowserSlotsForTest(true);
+        expect(await acquireBrowserSlot(await newTask(), { waitMs: 0 })).toBe(false);
+        expect(browserSlotHolders().map((h) => h.taskId).sort()).toEqual([...running].sort());
+        // 이미 떠 있던 작업은 제 자리를 그대로 쓴다
+        expect(await acquireBrowserSlot(running[0], { waitMs: 0 })).toBe(true);
+    });
+
+    it('데몬을 띄우지 못하면 잡은 자리를 바로 돌려주고, 떠 있는데 응답을 모르는 데몬은 자리를 둔다', async () => {
+        setSharedBrowserHooks({});
+        for (const [code, kept] of [['start_failed', false], ['not_ready', false], ['unknown', true]] as const) {
+            const taskId = await newTask();
+            const session = new SharedBrowserSession(taskId, {
+                repo,
+                daemon: { send: async () => ({ kind: 'unavailable', reason: 'no_container' }), ensure: async () => { throw new BrowserDaemonError('실패', code); } },
+            });
+            expect(await session.ensureReady()).toMatchObject({ kind: 'failed' });
+            expect(browserSlotHolders().some((h) => h.taskId === taskId)).toBe(kept);
+        }
     });
 });

@@ -37,6 +37,7 @@ jest.mock('../../config/task-sandbox', () => {
     return { ...actual, getTaskSandboxConfig: () => ({ ...actual.getTaskSandboxConfig(), enabled: true, browserEnabled: true }) };
 });
 
+import * as inputDeadline from '../../services/task-sandbox/browser-input-deadline';
 import { browserSessionRouter } from '../agent-task-browser-session.routes';
 
 type Method = 'get' | 'post' | 'delete';
@@ -185,7 +186,7 @@ describe('POST 입력', () => {
     it('검증된 입력만 세대와 함께 보낸다', async () => {
         handover.sendBrowserInput.mockResolvedValue({ kind: 'reply', ok: true, body: {} });
         expect((await input(req({ op: 'click', x: 10, y: 20, epoch: 3 }))).body.data).toEqual({ ok: true });
-        expect(handover.sendBrowserInput).toHaveBeenCalledWith('t1', 3, { op: 'click', x: 10, y: 20 });
+        expect(handover.sendBrowserInput).toHaveBeenCalledWith('t1', 3, { op: 'click', x: 10, y: 20 }, undefined, { deadline: expect.any(Number) });
     });
     it.each([
         ['허용되지 않은 명령', { op: 'close', epoch: 3 }], ['세대 없는 입력', { op: 'back' }],
@@ -197,6 +198,18 @@ describe('POST 입력', () => {
     it('세대가 다르거나 제어 중이 아니면 409', async () => {
         handover.sendBrowserInput.mockResolvedValue({ kind: 'conflict' });
         expect((await input(req({ op: 'back', epoch: 2 }))).statusCode).toBe(409);
+    });
+    it('주소 검사(DNS)가 늦어도 들어온 때부터의 상한 안에 timeout 으로 답하고 세션에 보내지 않는다', async () => {
+        const { validateOutboundUrl } = jest.requireMock('../../security/ssrf-guard') as { validateOutboundUrl: jest.Mock };
+        validateOutboundUrl.mockImplementationOnce(() => new Promise(() => undefined));
+        // 상한은 들어온 때부터 — 이 시험에서는 짧게 두고, 상한 계산 자체는 browser-handover.test 가 본다
+        const deadline = jest.spyOn(inputDeadline, 'browserInputDeadline').mockImplementation(() => Date.now() + 50);
+        try {
+            const res = await input(req({ op: 'goto', url: 'https://slow-dns.example', epoch: 3 }));
+            expect(res.statusCode).toBe(200);
+            expect(res.body.data).toEqual({ ok: false, error: 'timeout' });
+            expect(handover.sendBrowserInput).not.toHaveBeenCalled();
+        } finally { deadline.mockRestore(); }
     });
     it('조작이 실패하면 200 으로 사유를 돌려준다', async () => {
         handover.sendBrowserInput.mockResolvedValue({ kind: 'reply', ok: false, body: { error: 'Timeout 5000ms exceeded' } });
@@ -266,7 +279,7 @@ describe('돌려주기', () => {
     it('DELETE ?epoch= 는 답 없는 돌려주기와 같다', async () => {
         const del = handler('delete', BASE);
         expect((await del(req({}, undefined, { epoch: '3' }))).body.data).toEqual({ active: false });
-        expect(handover.releaseBrowser).toHaveBeenCalledWith('t1', 3);
+        expect(handover.releaseBrowser).toHaveBeenCalledWith('t1', 3, undefined, { userRequest: true });
         handover.releaseBrowser.mockResolvedValue('conflict');
         expect((await del(req({}, undefined, { epoch: '2' }))).statusCode).toBe(409);
         expect((await del(req({}, undefined, { epoch: 'x' }))).statusCode).toBe(400);

@@ -6,6 +6,7 @@ const lib = require('../../../../web/lib/hitl-question') as {
     structuredQuestions: (toolName: string, args?: Record<string, unknown>) => { intro: string; questions: Q[] } | null;
     composeStructuredAnswer: (questions: readonly Q[], picks: Readonly<Record<number, string>>) => string;
     isBrowserHandoffQuestion: (toolName: string, args?: Record<string, unknown>) => boolean;
+    isApprovalQuestion: (toolName: string, args?: Record<string, unknown>) => boolean;
 };
 
 describe('web hitl-question — 구조화 질문', () => {
@@ -48,5 +49,14 @@ describe('web hitl-question — 브라우저 넘겨받기 질문', () => {
         expect(lib.isBrowserHandoffQuestion('ask_human', { question: 'q', handoff: 'terminal' })).toBe(false);
         expect(lib.isBrowserHandoffQuestion('ask_human', undefined)).toBe(false);
         expect(lib.isBrowserHandoffQuestion('mcp_elicit', { handoff: 'browser' })).toBe(false);
+    });
+});
+
+describe('web hitl-question — 승인·거절로 답하는 질문', () => {
+    it('ask_human 에 answerMode:approval 이 실린 질문만 — 글 답은 서버가 거절로 처리하므로 승인 버튼을 보인다', () => {
+        expect(lib.isApprovalQuestion('ask_human', { question: '다시 해도 될까요?', answerMode: 'approval' })).toBe(true);
+        expect(lib.isApprovalQuestion('ask_human', { question: '어느 리전?' })).toBe(false);
+        expect(lib.isApprovalQuestion('mcp_elicit', { answerMode: 'approval' })).toBe(false);
+        expect(lib.isApprovalQuestion('ask_human')).toBe(false);
     });
 });

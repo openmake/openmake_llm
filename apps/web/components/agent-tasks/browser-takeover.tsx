@@ -27,6 +27,8 @@ export function BrowserTakeover({ taskId, status }: { taskId: string; status?: s
   // null = 아직 모름. eligible:false 면 이 작업은 넘겨받을 수 없다(카드를 숨긴다)
   const [session, setSession] = useState<BrowserSessionStatus | null>(null);
   const [open, setOpen] = useState(false);
+  // 돌려주기는 끝났고 답 저장만 실패한 창 — 제어가 에이전트로 돌아가도(재조회) 다시 보내기 화면을 남긴다
+  const [answerPending, setAnswerPending] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [visible, setVisible] = useState(() => typeof document === "undefined" || document.visibilityState === "visible");
@@ -79,9 +81,11 @@ export function BrowserTakeover({ taskId, status }: { taskId: string; status?: s
 
   const onClosed = useCallback((closedWith: ReleaseNotice) => {
     setOpen(false);
+    setAnswerPending(false);
     setNotice(t(closedWith));
   }, [t]);
   const onHide = useCallback(() => setOpen(false), []);
+  const onAnswerPending = useCallback(() => setAnswerPending(true), []);
 
   if (!session || session.eligible === false) return null;
   const control = sessionControl(session);
@@ -101,9 +105,9 @@ export function BrowserTakeover({ taskId, status }: { taskId: string; status?: s
         </button>
         <p role="status" className="text-[11px] text-fg-2">{notice ?? t(HINT_KEY[control])}</p>
       </div>
-      {open && opened && (
+      {open && (opened || answerPending) && (
         <TakeoverDialog taskId={taskId} initial={session} approvalId={origin?.approvalId} question={origin?.question}
-          onClosed={onClosed} onHide={onHide} />
+          onClosed={onClosed} onHide={onHide} onAnswerPending={onAnswerPending} />
       )}
     </div>
   );

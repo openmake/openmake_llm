@@ -6,9 +6,12 @@
  * @module prompts/agent-task-browser-web
  */
 
-/** 브라우저가 리다이렉트 등으로 막힌 주소에 도착해 결과 본문을 주지 않을 때의 도구 결과(browser-result-guard). */
-export function getBrowserRedirectBlockedMessage(urls: readonly string[]): string {
-    return `브라우저 결과의 내용(본문·주소·요소)을 전달하지 않았습니다 — 페이지가 내부망·로컬·메타데이터 주소로 이동했습니다(리다이렉트): ${urls.join(', ')}. `
+/**
+ * 브라우저가 리다이렉트 등으로 막힌 주소에 도착해 결과 본문을 주지 않을 때의 도구 결과(browser-result-guard).
+ * 막힌 주소 자체는 적지 않는다 — 본문에서 지운 주소(쿼리의 토큰 포함)가 이 문구로 모델과 작업 기록에 다시 들어가면 안 된다.
+ */
+export function getBrowserRedirectBlockedMessage(blockedCount: number): string {
+    return `브라우저 결과의 내용(본문·주소·요소)을 전달하지 않았습니다 — 페이지가 내부망·로컬·메타데이터 주소로 이동했습니다(리다이렉트, ${blockedCount}곳). `
         + '액션별 실행 상태(status)만 남겼습니다. '
         + '이 주소의 내용은 읽을 수 없습니다. 같은 주소로 다시 시도하지 말고 다른 공개 출처를 쓰세요.';
 }

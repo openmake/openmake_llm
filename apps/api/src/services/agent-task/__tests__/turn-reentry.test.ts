@@ -104,6 +104,19 @@ describe('usedToolNamesFrom — 재개 때 사용 도구 목록 복원', () => {
     it('대화가 없으면(새 실행) 비어 있다', () => {
         expect(usedToolNamesFrom(undefined).size).toBe(0);
     });
+
+    it('공유 브라우저가 실행하지 않은 호출의 결과는 사용 도구로 되살리지 않는다', () => {
+        const notRun = '[stdout]\n{}\n[stderr]\n[브라우저 미실행] 사용자 조작 중\n[exit=-1 1ms]';
+        expect([...usedToolNamesFrom([
+            { role: 'tool', content: notRun, tool_name: 'browser', tool_call_id: 'a' },
+            { role: 'tool', content: 'ok', tool_name: 'bash', tool_call_id: 'b' },
+        ] as never)]).toEqual(['bash']);
+        // 실제로 실행한 브라우저 호출이 하나라도 있으면 남는다
+        expect(usedToolNamesFrom([
+            { role: 'tool', content: notRun, tool_name: 'browser', tool_call_id: 'a' },
+            { role: 'tool', content: '[stdout]\n{"ok":true}', tool_name: 'browser', tool_call_id: 'c' },
+        ] as never).has('browser')).toBe(true);
+    });
 });
 
 describe('markToolCallInFlight — 기록 실패', () => {

@@ -80,4 +80,36 @@ describeDb('넘겨받기 완료 신호(taken)', () => {
         const forced = await forceBrowserTakeover(taskId, start.view.epoch, ports);
         expect(forced).toMatchObject({ kind: 'ok', view: { control: 'user', epoch: start.view.epoch, restored: true }, taken: true });
     });
+
+    it('강제 요청이 세션을 읽은 뒤 인계 취소가 먼저 확정되면 페이지를 버리지 않는다(reset 을 보내지 않는다)', async () => {
+        const taskId = await newTask();
+        const d = createDaemonDouble({ intercept: busy });
+        const ports = portsOf(d);
+        const start = await takeOverBrowser(taskId, {}, ports);
+        if (start.kind !== 'ok') throw new Error('넘겨받기 시작 실패');
+        // 강제 요청이 handing_over 를 읽은 직후 다른 창의 취소가 확정된다
+        const racing: HandoverPorts = {
+            ...ports,
+            repo: Object.assign(Object.create(repo) as typeof repo, {
+                getSession: async (id: string) => {
+                    const seen = await repo.getSession(id);
+                    expect(await releaseBrowser(taskId, start.view.epoch, ports)).toBe('cancelled');
+                    return seen;
+                },
+            }),
+        };
+        expect(await forceBrowserTakeover(taskId, start.view.epoch, racing)).toEqual({ kind: 'conflict' });
+        expect(d.state.ops).not.toContain('reset');
+        expect(await repo.getSession(taskId)).toMatchObject({ control: 'agent', restored: false });
+    });
+
+    it('reset 결과를 모르면 실패로 알리고, 다음 사용이 새로 연 것으로 알도록 브라우저를 내린 표시를 남긴다', async () => {
+        const taskId = await newTask();
+        const d = createDaemonDouble({ intercept: busy });
+        const start = await takeOverBrowser(taskId, {}, portsOf(d));
+        if (start.kind !== 'ok') throw new Error('넘겨받기 시작 실패');
+        d.setIntercept((c, fence, dd) => (c.op === 'reset' ? { kind: 'unknown', reason: 'timeout' } : busy(c, fence, dd)));
+        expect(await forceBrowserTakeover(taskId, start.view.epoch, portsOf(d))).toMatchObject({ kind: 'failed' });
+        expect(await repo.getSession(taskId)).toMatchObject({ control: 'handing_over', instance_id: 'stopped' });
+    });
 });

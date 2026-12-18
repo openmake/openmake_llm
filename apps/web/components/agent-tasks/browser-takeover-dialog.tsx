@@ -53,9 +53,14 @@ export interface TakeoverDialogProps {
   onClosed: (notice: ReleaseNotice) => void;
   /** 숨기기 — 세션은 그대로 둔다(다시 열 수 있다) */
   onHide: () => void;
+  /**
+   * 반환은 끝났고 답 저장만 실패했다 — 제어가 에이전트로 돌아가도 다시 보내기 화면을 지우지 않도록 부모가 창을 남겨 둔다.
+   * 상태가 바뀌었다고 알리기(재조회) 전에 부른다. 창을 닫으면(onClosed) 끝난다
+   */
+  onAnswerPending?: () => void;
 }
 
-export function TakeoverDialog({ taskId, initial, approvalId, question, onClosed, onHide }: TakeoverDialogProps) {
+export function TakeoverDialog({ taskId, initial, approvalId, question, onClosed, onHide, onAnswerPending }: TakeoverDialogProps) {
   const t = useTranslations("agentTasks.takeover");
   const errorText = useErrorText();
   const [control, setControl] = useState<"handing_over" | "user">(sessionControl(initial) === "user" ? "user" : "handing_over");
@@ -79,7 +84,12 @@ export function TakeoverDialog({ taskId, initial, approvalId, question, onClosed
   // 부모 콜백은 ref 로 — 부모가 다시 그릴 때마다 대기 폴링·20초 타이머가 처음부터 다시 돌지 않게
   const onClosedRef = useRef(onClosed);
   const onHideRef = useRef(onHide);
-  useEffect(() => { onClosedRef.current = onClosed; onHideRef.current = onHide; }, [onClosed, onHide]);
+  const onAnswerPendingRef = useRef(onAnswerPending);
+  useEffect(() => {
+    onClosedRef.current = onClosed;
+    onHideRef.current = onHide;
+    onAnswerPendingRef.current = onAnswerPending;
+  }, [onClosed, onHide, onAnswerPending]);
 
   const close = useCallback((notice: ReleaseNotice) => {
     forgetHandoffOrigin(taskId);
@@ -137,6 +147,8 @@ export function TakeoverDialog({ taskId, initial, approvalId, question, onClosed
         : { kind: "closed", notice: "ended" };
       if (outcome.kind === "answerFailed") {
         setFailedAnswer(body);
+        // 부모가 재조회해 에이전트 제어를 보더라도 다시 보내기 화면을 남기게 먼저 알린다
+        onAnswerPendingRef.current?.();
         announceBrowserSessionChange(taskId);
         return;
       }

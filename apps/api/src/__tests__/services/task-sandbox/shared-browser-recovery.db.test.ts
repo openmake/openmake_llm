@@ -269,3 +269,36 @@ describeDb('끝나지 않은 호출 대조', () => {
         expect(d.state.executed).toEqual([a, next]);
     });
 });
+
+describeDb('반환과 사용자 입력(고칠 것 4)', () => {
+    it('반환은 이미 보낸 입력이 데몬에서 끝난 뒤에 확정된다 — resume 을 잃어도 늦은 입력이 반환 뒤에 실행되지 않는다', async () => {
+        const taskId = await newTask();
+        const d = createDaemonDouble({ intercept: (c) => (c.op === 'resume' ? LOST : undefined) });
+        let open!: () => void;
+        const gate = new Promise<void>((resolve) => { open = resolve; });
+        let inFlight = false;
+        let released = false;
+        let inputAfterRelease: boolean | undefined;
+        const ports: HandoverPorts = {
+            ...portsOf(d),
+            send: async (t, fence, command) => {
+                if (command.op === 'input') { inFlight = true; await gate; inputAfterRelease = released; }
+                return d.port.send(t, fence, command);
+            },
+        };
+        const took = await takeOverBrowser(taskId, {}, ports);
+        if (took.kind !== 'ok') throw new Error('넘겨받기 실패');
+        const typing = sendBrowserInput(taskId, took.view.epoch, { op: 'type', text: '가' }, ports);
+        while (!inFlight) await new Promise((resolve) => setTimeout(resolve, 10));
+        const releasing = releaseBrowser(taskId, took.view.epoch, ports).then((r) => { released = true; return r; });
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        open();
+        expect(await typing).toMatchObject({ kind: 'reply', ok: true });
+        expect(await releasing).toBe('released');
+        expect(inputAfterRelease).toBe(false);
+        expect(d.state.inputs).toHaveLength(1);
+        // 반환 뒤의 입력은 데몬에 닿지 않는다
+        expect(await sendBrowserInput(taskId, took.view.epoch, { op: 'type', text: '나' }, ports)).toEqual({ kind: 'conflict' });
+        expect(d.state.inputs).toHaveLength(1);
+    });
+});

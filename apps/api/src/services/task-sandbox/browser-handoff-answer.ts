@@ -44,6 +44,8 @@ export async function answerHandoffQuestion(
         }
         const row = await ports.repo.getForTask(approvalId, taskId);
         if (row?.status !== 'approved' || !isBrowserHandoffQuestion(row.tool_name, row.args)) return { answer: 'expired', resumed: false };
+        // 글 없이 닫힌 질문(일반 승인 경로) — 저장된 답이 없으니 '이미 답함'이 아니라 답을 받을 수 없게 닫힌 것이다
+        if (!row.answer_text?.trim()) return { answer: 'expired', resumed: false };
         // 앞선 요청이 답을 저장했다 — 아직 쓰이지 않았으면 그때 못 한 재개를 마저 한다
         return { answer: 'already_answered', resumed: row.consumed_at ? false : await resume() };
     } catch (e) {
