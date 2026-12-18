@@ -87,7 +87,8 @@ async function fireSchedule(repo: AgentTaskScheduleRepository, s: AgentTaskSched
         const taskId = uuidv4();
         // 발화 멱등 키 — 작업을 만든 뒤 markRun 전에 죽었다면, 재시작 뒤 같은 발화는 작업을 다시 만들지 않는다.
         const fireKey = retry ? `${scheduleFireKey(s.id, s.retry_at!)}:retry` : scheduleFireKey(s.id, s.next_run_at);
-        const created = await db.createAgentTask({ id: taskId, userId: s.user_id, goal: s.goal, maxTurns: s.max_turns, idempotencyKey: fireKey });
+        // 무인 출처를 행에 남긴다(233) — 다른 이유로 주차했다 재개돼도 무인으로 판단한다(역할 모델 전환 auto)
+        const created = await db.createAgentTask({ id: taskId, userId: s.user_id, goal: s.goal, maxTurns: s.max_turns, idempotencyKey: fireKey, unattendedOrigin: 'schedule' });
         if (!created) {
             const existing = await db.findAgentTaskByCreateKey(String(s.user_id), fireKey);
             await repo.markRun(s.id, nextRunAtMs, existing?.id ?? taskId, resetOnSubmit);
@@ -109,7 +110,7 @@ async function fireSchedule(repo: AgentTaskScheduleRepository, s: AgentTaskSched
                 // 무인 표시 — 정책을 올린 예약에서 승인이 필요한 호출을 30분 기다리지 않고 설정된 결론으로 끝낸다(config/agent-task-approval).
                 getApprovalRegistry().setUnattended(taskId, true);
                 await service.execute({
-                    taskId, goal: runGoal, userId: String(s.user_id), userRole: role, maxTurns: s.max_turns,
+                    taskId, goal: runGoal, userId: String(s.user_id), userRole: role, maxTurns: s.max_turns, unattendedOrigin: 'schedule',
                     // 예약 task 는 무인 실행 — 사람이 승인할 수 없으므로 승인정책을 분리(기본 none).
                     // 전역 approvalPolicy='all' 이면 첫 도구서 pause 되어 예약이 영영 멈추는 것을 방지.
                     approvalPolicy,

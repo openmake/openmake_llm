@@ -1,12 +1,13 @@
 /**
  * 질문 응답 대기 주차(F16.7) — 질문형 승인 + 플래그 ON + 대기 연장 저장소일 때만 만료가 'parked' 가 되고,
- * 저장소 행은 결정(expired) 대신 만료 연장으로 pending 에 남는다.
+ * 저장소 행은 결정(expired) 대신 만료 연장으로 pending 에 남는다. 역할 모델 전환 질문(model_switch)은 플래그와 관계없이 주차한다.
  */
 let parkOn = true;
 jest.mock('../../../config/env', () => ({ getConfig: () => ({ agentTaskHitlParkOnTimeout: parkOn }) }));
 
 import { ApprovalRegistry, type ApprovalStore } from '../approval-gate';
 import { AGENT_TASK_LIMITS } from '../../../config/runtime-limits';
+import { HITL_ALWAYS_WAIT_TOOLS, HITL_PARK_ALWAYS_TOOLS } from '../../../config/tool-policy';
 
 function store(withExtend = true) {
     const s = {
@@ -50,6 +51,27 @@ describe('ApprovalRegistry — 만료 주차(F16.7)', () => {
         parkOn = true;
         await expect(new ApprovalRegistry(store(false)).request(input('ask_human'), { timeoutMs: 5 })).resolves.toMatchObject({ reason: 'timeout' });
         await expect(new ApprovalRegistry().request(input('ask_human'), { timeoutMs: 5 })).resolves.toMatchObject({ reason: 'timeout' });
+    });
+
+    it('역할 모델 전환 질문(model_switch)은 플래그가 꺼져 있어도 만료 대신 주차한다 — 답 없이 멈추거나 바꾸지 않는다', async () => {
+        parkOn = false;
+        const s = store();
+        const r = await new ApprovalRegistry(s).request(input('model_switch'), { timeoutMs: 5, parkable: true });
+        expect(r).toMatchObject({ decision: 'rejected', reason: 'parked' });
+        await flush();
+        expect(s.extendPending).toHaveBeenCalledWith(expect.stringContaining('apv_t1_'), AGENT_TASK_LIMITS.HITL_PARK_MAX_MS);
+        expect(s.markDecided).not.toHaveBeenCalled();
+    });
+
+    it('늘 주차하는 질문은 질문형 승인(HITL_ALWAYS_WAIT_TOOLS)의 부분집합이다', () => {
+        expect(HITL_PARK_ALWAYS_TOOLS.has('model_switch')).toBe(true);
+        for (const tool of HITL_PARK_ALWAYS_TOOLS) expect(HITL_ALWAYS_WAIT_TOOLS.has(tool)).toBe(true);
+    });
+
+    it('model_switch 도 대기 연장 저장소가 없으면 주차할 수 없어 timeout(재개할 근거가 없다)', async () => {
+        parkOn = false;
+        await expect(new ApprovalRegistry(store(false)).request(input('model_switch'), { timeoutMs: 5 })).resolves.toMatchObject({ reason: 'timeout' });
+        await expect(new ApprovalRegistry().request(input('model_switch'), { timeoutMs: 5 })).resolves.toMatchObject({ reason: 'timeout' });
     });
 });
 

@@ -1,7 +1,8 @@
 /**
  * 질문 응답 대기 주차·재개 (F16.7, 2026-09-17).
  *
- * `AGENT_TASK_HITL_PARK_ON_TIMEOUT` 이면 질문형 승인(ask_human·mcp_elicit)의 만료가 거절이 아니라 **주차**가 된다:
+ * `AGENT_TASK_HITL_PARK_ON_TIMEOUT` 이면 질문형 승인(ask_human·mcp_elicit)의 만료가 거절이 아니라 **주차**가 된다
+ * (역할 모델 전환 질문 model_switch 는 플래그와 관계없이 늘 — config/tool-policy 의 HITL_PARK_ALWAYS_TOOLS):
  * 승인 행은 pending 으로 연장되고(approval-gate), 작업은 체크포인트 후 paused + 주차 표식(turn-executor)으로 실행 슬롯을 반납한다.
  *
  * - `resumeParkedTask`: 승인함에서 답·승인·거절이 오면(approvals 라우트) 원자적 claim 후 체크포인트에서 재개한다.

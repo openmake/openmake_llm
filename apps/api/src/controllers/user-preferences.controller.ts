@@ -32,6 +32,8 @@ import { createLogger } from '../utils/logger';
 import { success, internalError, unauthorized, badRequest } from '../utils/api-response';
 import { membershipsFor, activeOrgFor, clearOrgMembershipCache } from '../services/org/membership-cache';
 import { triggerMemberReconcile } from '../services/extensions/org-deployment';
+import { ROLE_MODEL_FALLBACK_MODES, ROLE_MODEL_FALLBACK_PREFERENCE_KEY, isRoleModelFallbackMode } from '../config/role-model-fallback';
+import { describeRoleModelFallback } from '../services/agent-task/model-switch';
 
 const log = createLogger('UserPreferencesController');
 
@@ -106,7 +108,8 @@ export function createUserPreferencesController(): Router {
 
     /**
      * GET /api/users/me/preferences — 앱 설정 조회.
-     * 미설정 키는 프론트 기본값 적용. { preferences: {...} }
+     * 미설정 키는 프론트 기본값 적용. { preferences: {...}, roleModelFallback: { default, orgMin } }
+     * roleModelFallback — 사용자가 고르지 않았을 때 쓰일 전환 방식(관리자 기본값과 조직 하한 중 엄격한 쪽)과 조직 하한(없으면 null).
      */
     router.get('/preferences', requireAuth, async (req: Request, res: Response) => {
         const userId = getUserId(req);
@@ -117,7 +120,7 @@ export function createUserPreferencesController(): Router {
         try {
             const repo = new UserRepository(getPool());
             const prefs = await repo.getPreferences(userId);
-            res.json(success({ preferences: prefs }));
+            res.json(success({ preferences: prefs, roleModelFallback: await describeRoleModelFallback(userId) }));
         } catch (err) {
             log.error('preferences 조회 실패:', err);
             res.status(500).json(internalError('설정 조회 실패'));
@@ -127,7 +130,7 @@ export function createUserPreferencesController(): Router {
     /**
      * PUT /api/users/me/preferences — 앱 설정 부분 갱신(merge).
      * body: 허용 키만 수용 — 문자열(defaultModel/responseStyle/theme) + 불리언
-     * (emailAlerts/saveHistory/memoryLearning). 알 수 없는 키는 무시.
+     * (emailAlerts/saveHistory/memoryLearning) + 역할 모델 전환 방식(roleModelFallback: ask·auto·never). 알 수 없는 키는 무시.
      */
     router.put('/preferences', requireAuth, async (req: Request, res: Response) => {
         const userId = getUserId(req);
@@ -141,6 +144,15 @@ export function createUserPreferencesController(): Router {
         const patch: Record<string, unknown> = {};
         for (const k of STR_KEYS) if (typeof body[k] === 'string' && (body[k] as string).length <= 200) patch[k] = body[k];
         for (const k of BOOL_KEYS) if (typeof body[k] === 'boolean') patch[k] = body[k];
+        // 역할 모델 전환 방식(ask·auto·never) — 값이 정해진 키라 모르는 값은 무시하지 않고 거절한다(config/role-model-fallback)
+        const fallbackMode = body[ROLE_MODEL_FALLBACK_PREFERENCE_KEY];
+        if (fallbackMode !== undefined) {
+            if (!isRoleModelFallbackMode(fallbackMode)) {
+                res.status(400).json(badRequest(`${ROLE_MODEL_FALLBACK_PREFERENCE_KEY} 는 ${ROLE_MODEL_FALLBACK_MODES.join('·')} 중 하나여야 합니다`));
+                return;
+            }
+            patch[ROLE_MODEL_FALLBACK_PREFERENCE_KEY] = fallbackMode;
+        }
         if (Object.keys(patch).length === 0) {
             res.status(400).json({ error: 'INVALID_BODY', detail: '허용된 설정 키(문자열/불리언)가 없습니다' });
             return;

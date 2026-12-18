@@ -20,7 +20,7 @@ import { notify } from "@/lib/toast";
 import { failureLabelKey, failureNextKey } from "@/lib/agent-task-failure";
 import { orchestratorFailureMessage, formatElapsed, hasRunningTask, showOrchestratorBanner } from "@/lib/orchestrator-task-display";
 import { QUEUE_POSITION_POLL_MS, FAILURE_REASON_MAX_CHARS } from "@/lib/constants/ui-limits";
-import { isQuestionApproval, elicitationHint, structuredQuestions } from "@/lib/hitl-question";
+import { isQuestionApproval, elicitationHint, modelSwitchQuestion, structuredQuestions } from "@/lib/hitl-question";
 import { LiveSubagentPanel } from "@/components/agent-tasks/subagent-panel";
 import { Markdown } from "./markdown";
 import { SourcesButton } from "./sources-panel";
@@ -43,6 +43,7 @@ import { canSwitchModelFor } from "@/lib/constants/model-switch-errors";
 import { cn } from "@/lib/utils";
 import { ApprovalArgsFull, ApprovalPreview, ApprovalSiteUploads, ApprovalSiteWrites, summarizeApprovalArgs } from "@/components/approvals/approval-args";
 import { QuestionChoices } from "@/components/approvals/question-choices";
+import { ModelSwitchChoices } from "@/components/approvals/model-switch-choices";
 import { findScroller, isNearBottom, scrollToBottomOf } from "@/lib/chat-scroll";
 import { COPY_FEEDBACK_RESET_MS, REJECT_REASON_MAX_CHARS } from "@/lib/constants/ui-limits";
 import { shouldSubmitOnEnter, keepStillPending } from "@/lib/approval-input";
@@ -126,6 +127,16 @@ function InlineApprovals({ approvals }: { approvals: PendingApproval[] }) {
         )}
       </div>
       {approvals.map((a) => {
+        // 역할 모델 전환 질문 — 선택지 버튼이 곧 답(승인함·작업 상세와 같은 카드)
+        const modelSwitch = modelSwitchQuestion(a.toolName, a.args);
+        if (modelSwitch) {
+          return (
+            <div key={a.approvalId} className="rounded-md border border-border bg-surface-1 p-2">
+              <ModelSwitchChoices q={modelSwitch} disabled={busy === a.approvalId} busy={busy === a.approvalId}
+                onChooseAction={(choice) => void run(a, () => ApiClient.post(`/api/agent-tasks/approvals/${a.approvalId}/answer`, { text: choice }))} />
+            </div>
+          );
+        }
         // ask_human·mcp_elicit 은 도구 승인이 아니라 사용자 질문 — 자유텍스트 답변 채널을 렌더.
         if (isQuestionApproval(a.toolName)) {
           const question = typeof a.args?.question === "string" ? a.args.question : "";

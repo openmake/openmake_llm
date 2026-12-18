@@ -19,7 +19,16 @@ export function isTakeoverBoundary(to: string, reason: string | null | undefined
  * approvalAlias = agent_task_approvals 별칭, taskIdExpr = 작업 id SQL 식.
  */
 export function decidedAfterTakeoverBoundarySql(approvalAlias: string, taskIdExpr: string): string {
-    return `${approvalAlias}.decided_at > COALESCE((SELECT MAX(e.created_at) FROM agent_task_events e
+    return afterTakeoverBoundarySql(`${approvalAlias}.decided_at`, taskIdExpr);
+}
+
+/** 승인 행을 작업의 마지막 이어받기 경계 전이 뒤에 만들었는가(SQL 조건) — 같은 실행 묶음 안에서 물은 횟수를 셀 때(역할 모델 전환 질문 상한). */
+export function createdAfterTakeoverBoundarySql(approvalAlias: string, taskIdExpr: string): string {
+    return afterTakeoverBoundarySql(`${approvalAlias}.created_at`, taskIdExpr);
+}
+
+function afterTakeoverBoundarySql(columnExpr: string, taskIdExpr: string): string {
+    return `${columnExpr} > COALESCE((SELECT MAX(e.created_at) FROM agent_task_events e
                 WHERE e.task_id = ${taskIdExpr} AND (e.to_status = 'cancelled' OR (e.to_status = 'failed' AND e.reason IS DISTINCT FROM '${RESTART_FAILURE_REASON}'))),
                 '-infinity'::timestamptz)`;
 }

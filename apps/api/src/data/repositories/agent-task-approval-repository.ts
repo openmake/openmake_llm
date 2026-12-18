@@ -10,7 +10,7 @@
  * @module data/repositories/agent-task-approval-repository
  */
 import { BaseRepository } from './base-repository';
-import { decidedAfterTakeoverBoundarySql } from './agent-task-event-sql';
+import { createdAfterTakeoverBoundarySql, decidedAfterTakeoverBoundarySql } from './agent-task-event-sql';
 import { hashToolArgs } from '../../utils/args-hash';
 
 export type ApprovalRowStatus = 'pending' | 'approved' | 'rejected' | 'expired' | 'aborted' | 'revoked';
@@ -170,6 +170,39 @@ export class AgentTaskApprovalRepository extends BaseRepository {
             [taskId, toolName, argsHash],
         );
         return pending.rows[0];
+    }
+
+    /**
+     * 재개 때 이 작업·도구의 가장 최근 결정(approved/rejected) — 인자와 무관. 미소비면 소비 표시하고 fresh=true 로 돌려준다.
+     * 같은 호출을 다시 만들 수 없는 질문(역할 모델 전환 — 재개는 모델을 다시 부르기 전에 답을 써야 하고, 이미 쓴 답도 다시 적용한다:
+     * 전환 상태는 메모리뿐이라 재개가 되살린다)이 쓴다. 경계는 takeoverForCall 과 같다(취소·실패 뒤에 새로 실행하면 앞 답을 쓰지 않는다).
+     */
+    async takeoverLatestDecisionForTool(taskId: string, toolName: string): Promise<(ApprovalRow & { fresh: boolean }) | undefined> {
+        const r = await this.query<ApprovalRow & { fresh: boolean }>(
+            `WITH pick AS (
+                 SELECT approval_id, consumed_at IS NULL AS fresh FROM agent_task_approvals
+                 WHERE task_id = $1 AND tool_name = $2 AND status IN ('approved', 'rejected')
+                   AND ${decidedAfterTakeoverBoundarySql('agent_task_approvals', '$1')}
+                 ORDER BY decided_at DESC LIMIT 1)
+             UPDATE agent_task_approvals a SET consumed_at = COALESCE(a.consumed_at, NOW())
+             FROM pick WHERE a.approval_id = pick.approval_id
+             RETURNING a.*, pick.fresh`,
+            [taskId, toolName],
+        );
+        return r.rows[0];
+    }
+
+    /**
+     * 이 작업에서 이 도구로 물어 끝난(대기 중이 아닌) 횟수 — 마지막 취소·실패 전이 뒤에 만든 행만 센다(새로 실행하면 처음부터).
+     * 대기 중인 행은 세지 않는다 — 재개가 같은 질문을 다시 낼 때 인자가 같아야 살아 있는 대기 행을 이어받는다(takeoverForCall).
+     */
+    async countConcludedForTaskTool(taskId: string, toolName: string): Promise<number> {
+        const r = await this.query<{ n: string }>(
+            `SELECT COUNT(*)::text AS n FROM agent_task_approvals
+             WHERE task_id = $1 AND tool_name = $2 AND status <> 'pending' AND ${createdAfterTakeoverBoundarySql('agent_task_approvals', '$1')}`,
+            [taskId, toolName],
+        );
+        return Number(r.rows[0]?.n ?? 0) || 0;
     }
 
     /** 이 작업의 승인 행 — 이미 끝난 것까지(돌려주기 재시도가 앞 결과를 확인한다) */

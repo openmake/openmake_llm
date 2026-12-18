@@ -30,6 +30,24 @@ const MODEL_ACCESS_RESTRICTED_PATTERN = /only available (on|to|for|via)|not avai
  */
 const INVALID_TOOL_NAME_PATTERN = /(function|tool)[^\n]{0,80}(invalid name|does not match pattern)|invalid '?tools\[/i;
 
+/**
+ * 429 중 기다려도 풀리지 않는 한도 — OpenAI 호환 규약의 `insufficient_quota`(잔액·월 한도 소진, 우리 호환 API 도 같은 코드로 답한다
+ * — routes/openai-compat-quota-error)와 위 잔액 부족 문구. 분당 호출 한도(rate limit)는 여기 들지 않는다.
+ */
+const LASTING_QUOTA_PATTERN = /insufficient[_ ]quota|check your plan and billing/i;
+
+/**
+ * PURE: 기다려도 풀리지 않는 한도·잔액 오류인가 — 429 재시도·대기를 건너뛰고 곧바로 다음 결정(실패·모델 전환)으로 가게 한다.
+ * 이미 분류된 ProviderError 는 INSUFFICIENT_CREDIT 만, 원본 오류는 문구·code·type 에서 잔액 부족·insufficient_quota 를 찾는다.
+ * 구분할 수 없으면 false(기다리면 풀릴 수 있는 한도로 본다).
+ */
+export function isLastingQuotaError(err: unknown): boolean {
+    if (err instanceof ProviderError) return err.code === 'INSUFFICIENT_CREDIT';
+    const e = err as { message?: unknown; code?: unknown; type?: unknown } | null;
+    const text = [e?.message, e?.code, e?.type].filter((v): v is string => typeof v === 'string').join(' ');
+    return INSUFFICIENT_CREDIT_PATTERN.test(text) || LASTING_QUOTA_PATTERN.test(text);
+}
+
 export function mapOpenAIError(err: unknown): ProviderError {
     const message = err instanceof Error ? err.message : String(err);
     if (err && typeof err === 'object' && 'status' in err) {
@@ -53,6 +71,8 @@ export function mapOpenAIError(err: unknown): ProviderError {
             return new ProviderError('INSUFFICIENT_CREDIT', `잔액 부족: ${message}`, err);
         }
         if (status === 429) {
+            // 잔액·월 한도 소진 429 는 기다려도 풀리지 않는다 — 충전 안내(INSUFFICIENT_CREDIT)로. 둘 다 채팅 폴백 대상(RETRYABLE_CODES)이다.
+            if (isLastingQuotaError(err)) return new ProviderError('INSUFFICIENT_CREDIT', `잔액·한도 소진: ${message}`, err);
             return new ProviderError('QUOTA_EXCEEDED', `OpenAI 호환 할당량 초과: ${message}`, err);
         }
         if (status === 404) {

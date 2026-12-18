@@ -3,8 +3,44 @@
  *
  * 백엔드 `config/tool-policy.ts` 의 `HITL_ALWAYS_WAIT_TOOLS` 와 짝이다. `mcp_elicit`(F13.10)는 외부 MCP 서버가
  * 도구 실행 중 요청한 입력으로, 인자에 `server`·`question`·`requestedSchema` 가 실린다.
+ * `model_switch` 는 배정한 외부 역할 모델을 못 쓰게 됐을 때 로컬로 바꿀지 묻는 질문(백엔드 `config/role-model-fallback.ts`).
  */
-export const HITL_QUESTION_TOOLS: ReadonlySet<string> = new Set(["ask_human", "mcp_elicit"]);
+export const MODEL_SWITCH_QUESTION_TOOL = "model_switch";
+export const HITL_QUESTION_TOOLS: ReadonlySet<string> = new Set(["ask_human", "mcp_elicit", MODEL_SWITCH_QUESTION_TOOL]);
+
+/** 역할 모델 전환 질문의 선택지 id — 답변 글로 그대로 보낸다(백엔드 `MODEL_SWITCH_CHOICES`). */
+export const MODEL_SWITCH_CHOICES = ["local_once", "local_always", "retry", "abort"] as const;
+export type ModelSwitchChoice = (typeof MODEL_SWITCH_CHOICES)[number];
+
+export interface ModelSwitchQuestion {
+  role: string;
+  fromModel: string;
+  toModel: string;
+  /** provider 오류 코드 또는 NO_RESPONSE */
+  reason: string;
+  /** 이번 질문의 선택지 — 질문 상한에 닿으면 retry 가 빠진다 */
+  choices: ModelSwitchChoice[];
+}
+
+/** 역할 모델 전환 질문이면 카드에 그릴 구조 — 아니거나 모양이 다르면 null(일반 질문으로 그린다). */
+export function modelSwitchQuestion(toolName: string, args?: Record<string, unknown>): ModelSwitchQuestion | null {
+  if (toolName !== MODEL_SWITCH_QUESTION_TOOL || !args) return null;
+  const str = (v: unknown) => (typeof v === "string" ? v : "");
+  const raw = Array.isArray(args.answerChoices) ? args.answerChoices : [];
+  const choices = MODEL_SWITCH_CHOICES.filter((c) => raw.includes(c));
+  if (choices.length === 0) return null;
+  return { role: str(args.role), fromModel: str(args.fromModel), toModel: str(args.toModel), reason: str(args.reason), choices };
+}
+
+/** 키·구독·모델 접근 문제로 묶는 사유 — 사용자가 할 일이 같다(설정 확인). */
+const MODEL_SWITCH_ACCESS_REASONS = new Set(["INVALID_API_KEY", "API_KEY_DISABLED", "MISSING_API_KEY", "SUBSCRIPTION_REQUIRED", "MODEL_ACCESS_RESTRICTED", "MODEL_NOT_FOUND"]);
+const MODEL_SWITCH_OWN_REASONS = new Set(["INSUFFICIENT_CREDIT", "QUOTA_EXCEEDED", "NO_RESPONSE"]);
+
+/** 사유 → 번역 키(modelSwitch.reasons.*). 모르는 코드는 other(코드를 함께 보인다). */
+export function modelSwitchReasonKey(reason: string): string {
+  if (MODEL_SWITCH_OWN_REASONS.has(reason)) return reason;
+  return MODEL_SWITCH_ACCESS_REASONS.has(reason) ? "access" : "other";
+}
 
 export function isQuestionApproval(toolName: string): boolean {
   return HITL_QUESTION_TOOLS.has(toolName);

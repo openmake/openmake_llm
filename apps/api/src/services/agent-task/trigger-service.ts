@@ -91,14 +91,14 @@ export async function fireTrigger(trigger: AgentTaskTrigger, rawBody: Buffer): P
     const goal = buildTriggerGoal(template, rawBody);
     const taskId = uuidv4();
     const userId = String(trigger.user_id);
-    await db.createAgentTask({ id: taskId, userId, goal, maxTurns: template.max_turns });
+    await db.createAgentTask({ id: taskId, userId, goal, maxTurns: template.max_turns, unattendedOrigin: 'trigger' }); // 무인 출처(233) — 재개 때도 무인
 
     const approvalPolicy = strictestApprovalPolicy(trigger.approval_policy as TaskSandboxApprovalPolicy, (await resolveEffectivePolicy(userId)).approvalPolicyMin);
     const role = await resolveUserRole(db, userId);
     const service = new AgentTaskService();
     const outcome = await dispatchAgentTask({
         taskId, userId, priority: AGENT_TASK_LIMITS.QUEUE_PRIORITY_DEFAULT,
-        run: () => service.execute({ taskId, goal, userId, userRole: role, maxTurns: template.max_turns, approvalPolicy }),
+        run: () => service.execute({ taskId, goal, userId, userRole: role, maxTurns: template.max_turns, approvalPolicy, unattendedOrigin: 'trigger' }),
     });
     await new AgentTaskTriggerRepository(getPool()).recordFired(trigger.id, taskId);
     return { taskId, queued: outcome === 'queued' };

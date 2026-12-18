@@ -47,6 +47,13 @@ describe('throttleExternalClient', () => {
         await expect(client.chat([], undefined)).rejects.toThrow(/429/);
     });
 
+    it('잔액·월 한도 소진 429(insufficient_quota)는 기다려도 풀리지 않는다 — 백오프 없이 즉시 전파', async () => {
+        let calls = 0;
+        const client = throttleExternalClient(fakeClient(async () => { calls++; throw Object.assign(new Error('429 quota'), { status: 429, code: 'insufficient_quota' }); }), 'bai');
+        await expect(client.chat([], undefined)).rejects.toThrow('429 quota');
+        expect(calls).toBe(1);
+    });
+
     it('429 가 아닌 오류는 재시도 없이 즉시 전파', async () => {
         let calls = 0;
         const client = throttleExternalClient(fakeClient(async () => { calls++; throw Object.assign(new Error('boom'), { status: 500 }); }), 'bai');

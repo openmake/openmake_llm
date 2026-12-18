@@ -21,6 +21,7 @@ import { DB_POOL_TIMEOUTS } from '../../config/timeouts';
 import { createLogger } from '../../utils/logger';
 import type { AuditAction } from '../../config/audit-actions';
 import type { AgentTaskChainCreateParams } from '../repositories/agent-task-chain-repository';
+import type { AgentTaskUnattendedOrigin } from '../../config/role-model-fallback';
 import {
     ApiKeyRepository,
     AuditRepository,
@@ -340,6 +341,8 @@ export class UnifiedDatabase {
         deviceId?: string;
         folderRel?: string;
         idempotencyKey?: string;
+        /** 무인 출처(233) — 예약 실행기·트리거만 준다 */
+        unattendedOrigin?: AgentTaskUnattendedOrigin;
     } & AgentTaskChainCreateParams): Promise<boolean> {
         return this.agentTaskRepository.createAgentTask(params);
     }

@@ -14,6 +14,8 @@
  *                             `[]` = 전부 차단, 깨진 값 = 전부 차단(fail-closed — 다른 키와 달리 무시하지 않는다)
  *   - EXTENSION_MCP_SERVER_POLICY 확장 MCP 서버 매처 {allow?, deny?}(§8-3 — url·command 규칙) — EXTENSION_SOURCE_POLICY 와 같은
  *                             층 규칙(services/extensions/mcp-server-policy). MCP_ALLOWED_SERVERS(템플릿 id)와는 별개 키다
+ *   - ROLE_MODEL_FALLBACK_MIN 배정한 외부 역할 모델을 못 쓸 때의 전환 방식 하한(auto < ask < never) — 사용자 설정과 하한 중 더 엄격한 쪽
+ *                             (config/role-model-fallback). 예약·트리거 작업은 답할 사람이 없어 하한과 무관하게 auto
  *
  * @module config/org-policy-registry
  */
@@ -22,6 +24,7 @@ import { browserSitePolicyProblems } from '@openmake/config';
 import type { TaskSandboxApprovalPolicy } from './task-sandbox';
 import { EXTENSION_SOURCE_POLICY_SCHEMA } from './extension-source-policy';
 import { EXTENSION_MCP_SERVER_POLICY_SCHEMA } from './extension-mcp-server-policy';
+import { ROLE_MODEL_FALLBACK_MODES } from './role-model-fallback';
 
 export const ORG_POLICY_KEYS = {
     EXTERNAL_MODEL_POLICY: 'EXTERNAL_MODEL_POLICY',
@@ -31,6 +34,7 @@ export const ORG_POLICY_KEYS = {
     BROWSER_SITE_POLICY: 'BROWSER_SITE_POLICY',
     EXTENSION_SOURCE_POLICY: 'EXTENSION_SOURCE_POLICY',
     EXTENSION_MCP_SERVER_POLICY: 'EXTENSION_MCP_SERVER_POLICY',
+    ROLE_MODEL_FALLBACK_MIN: 'ROLE_MODEL_FALLBACK_MIN',
 } as const;
 export type OrgPolicyKey = typeof ORG_POLICY_KEYS[keyof typeof ORG_POLICY_KEYS];
 
@@ -44,6 +48,7 @@ export const ORG_POLICY_SCHEMAS: Record<OrgPolicyKey, z.ZodTypeAny> = {
     BROWSER_SITE_POLICY: z.object({ allow: patternList.optional(), deny: patternList.optional() }).strict(),
     EXTENSION_SOURCE_POLICY: EXTENSION_SOURCE_POLICY_SCHEMA,
     EXTENSION_MCP_SERVER_POLICY: EXTENSION_MCP_SERVER_POLICY_SCHEMA,
+    ROLE_MODEL_FALLBACK_MIN: z.enum(ROLE_MODEL_FALLBACK_MODES),
 };
 
 /**

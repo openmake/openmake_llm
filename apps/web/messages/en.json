@@ -1240,6 +1240,8 @@
       "llm_error": "Model call failed",
       "sandbox_unavailable": "Execution environment unavailable",
       "tool_execution_unverified": "The assigned external model did not accept tool calls, so the task switched to the internal model, but no tool run could be confirmed and the task was not completed",
+      "role_model_switch_refused": "Stopped: the assigned model was unavailable (setting: don't switch)",
+      "role_model_switch_stopped": "Stopped: the assigned model was unavailable (stop was chosen or no answer came)",
       "next": {
         "goal_incomplete": "Review the result, then spell out what is missing in the goal and run it again.",
         "max_turns": "Resume to continue the remaining work, or split the goal into smaller tasks and run again.",
@@ -1254,7 +1256,8 @@
         "interrupted_local_device": "Reconnect the desktop app (or the CLI), then resume if the option is available, or run the task again.",
         "lease_held_elsewhere": "Run it again in a moment.",
         "recovery_limit": "You can resume from where it stopped. If it stops at the same point again, split the goal into smaller tasks and run it again, or tell your administrator.",
-        "tool_execution_unverified": "Assign an agent model that accepts tool calls and run it again, or ask in chat if the question needs no tools."
+        "tool_execution_unverified": "Assign an agent model that accepts tool calls and run it again, or ask in chat if the question needs no tools.",
+        "role_model_switch": "The reason is in the steps. Run it again once the model is available, or pick another model or change the switch setting in Settings → Model assignments."
       }
     },
     "planNode": "Step {n}",
@@ -3498,6 +3501,7 @@
     "policyHelp": {
       "EXTERNAL_MODEL_POLICY": "Allow/deny globs for external models as JSON. deny is unioned with global, allow is intersected — an org cannot lift a global block.",
       "TOOL_APPROVAL_POLICY_MIN": "Minimum approval policy for agent tasks. If stricter than the request, the minimum wins.",
+      "ROLE_MODEL_FALLBACK_MIN": "Minimum for switching to local when an assigned external model can't be used (auto < ask < never). If stricter than the user's setting, the minimum wins. Scheduled and triggered tasks always use auto.",
       "MCP_ALLOWED_SERVERS": "Comma-separated MCP catalog template ids allowed for installation. Empty = no restriction.",
       "BROWSER_SITE_POLICY": "Browser site policy for this organization. The deny list is unioned with global. If global has an allow list, only entries present in both remain; if global is empty, the org list applies. Clear it to follow global.",
       "EXTENSION_SOURCE_POLICY": "Extension source allow/deny rules as JSON (github, git, archive, hostPattern, catalog, internal, local, oci). A deny in any layer blocks; if both global and organization define allow, a source must match both. Omit allow for no restriction; [] blocks everything. Applied only when EXTENSION_SOURCE_POLICY_ENFORCED is on.",
@@ -4399,5 +4403,39 @@
   },
   "time": {
     "justNow": "just now"
+  },
+  "modelSwitch": {
+    "title": "The assigned model can't be used right now",
+    "role": "Role",
+    "current": "Current model",
+    "reason": "Reason",
+    "target": "Switch to",
+    "roles": {
+      "agent": "Agent",
+      "spawn": "Subagent"
+    },
+    "reasons": {
+      "INSUFFICIENT_CREDIT": "Out of credit",
+      "QUOTA_EXCEEDED": "Usage limit reached",
+      "NO_RESPONSE": "No response (cause unknown)",
+      "access": "Key, subscription or model access problem",
+      "other": "The model couldn't handle the request ({code})"
+    },
+    "choices": {
+      "local_once": "Continue with the local model",
+      "local_always": "Always use local for this role",
+      "retry": "Try again",
+      "abort": "Stop the task"
+    },
+    "setting": {
+      "label": "When an assigned model can't be used",
+      "hint": "Decide whether to switch to the local model on credit, limit or key problems, or when there's no response. Scheduled and triggered tasks always switch, since no one is there to answer.",
+      "ask": "Ask every time",
+      "auto": "Always switch to local",
+      "never": "Don't switch; stop",
+      "default": "Default — {mode}",
+      "orgMin": "Your organization’s policy doesn’t allow anything looser than “{mode}”",
+      "saveFailed": "Couldn't save the switch setting"
+    }
   }
 }

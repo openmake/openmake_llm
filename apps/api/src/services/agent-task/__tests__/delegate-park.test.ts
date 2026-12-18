@@ -55,6 +55,23 @@ describe('buildDelegateFn — 서브에이전트 체크포인트', () => {
         expect(repo.deleteCheckpoint).not.toHaveBeenCalled();
     });
 
+    it('부모가 쓰고 있는 모델을 위임 시점에 읽어 서브에 준다 — 부모가 로컬로 전환한 뒤의 위임은 로컬로(role-model-switch)', async () => {
+        repo.loadCheckpoint.mockResolvedValue(null);
+        runSubagent.mockResolvedValue('결과');
+        const external = { name: 'external' } as never;
+        const local = { name: 'local' } as never;
+        let current = external;
+        const delegate = buildDelegateFn({
+            client: external, currentClient: () => current, userId: 'u1', taskId: 't1', userCtx: { userId: 'u1' } as never,
+            sandboxCfg: { extraTools: [], approvalPolicy: 'all' } as never, mcpTools: [], signal: new AbortController().signal,
+            onTokens: () => undefined, onPausedMs: () => undefined,
+        });
+        await delegate('목표 하나');
+        current = local;
+        await delegate('목표 둘');
+        expect(runSubagent.mock.calls.map((c) => c[0].client)).toEqual([external, local]);
+    });
+
     it('빈 껍데기 목표는 서브를 돌리지 않고 이유를 돌려준다', async () => {
         await expect(fn()('위 작업 계속')).resolves.toMatch(/^Error: [\s\S]*맥락/);
         expect(runSubagent).not.toHaveBeenCalled();

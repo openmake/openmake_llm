@@ -18,6 +18,7 @@ import { AgentTaskRepository } from '../../data/repositories/agent-task-reposito
 import { AgentTaskChainRepository } from '../../data/repositories/agent-task-chain-repository';
 import { AgentTaskLeaseRepository, hasLiveLease, type UnleasedClaimCutoff } from '../../data/repositories/agent-task-lease-repository';
 import { leaseOwner } from '../../config/lease-owner';
+import { unattendedOriginOf } from '../../config/role-model-fallback';
 import type { AgentTask } from '../../data/models/unified-database.types';
 import type { ChatMessage } from '../../llm/types';
 import type { AgentRoleState } from './role-client';
@@ -254,6 +255,8 @@ async function runContinuation(p: ContinueInput, track: ContinueTrack, abandon: 
     // 후속이 물려받을 승인 정책·추론 수준 — 실행의 실효 값(요청 본문 override 포함), 없으면 현재 행 값
     const approvalPolicy = (p.approvalPolicy ?? p.task.approval_policy ?? undefined) as AgentTaskRunInput['approvalPolicy'];
     const thinkingLevel = (p.thinkingLevel ?? p.task.thinking_level ?? undefined) as AgentTaskThinkingLevel | undefined;
+    // 무인 출처(233)도 물려받는다 — 예약·트리거 체인의 후속 세그먼트도 답할 사람이 없다
+    const unattendedOrigin = unattendedOriginOf(p.task.unattended_origin);
 
     const segmentIndex = state.segmentIndex + 1;
     const summary = buildContinuationSummary(p.conversation, p.task.goal, notes);
@@ -277,6 +280,7 @@ async function runContinuation(p: ContinueInput, track: ContinueTrack, abandon: 
                 inputFiles: p.task.input_files ?? undefined, inputImages: p.task.input_images ?? undefined,
                 executor: p.task.executor === 'local' ? 'local' : undefined, deviceId: p.task.device_id ?? undefined, folderRel: p.task.folder_rel ?? undefined,
                 chainRootTaskId: p.root.id, continuedFromTaskId: p.task.id, continuation,
+                ...(unattendedOrigin ? { unattendedOrigin } : {}),
             },
             checkpoint: { conversation: seeded, completedTurn: -1 }, plan: p.task.plan ?? undefined, forkedFromTurn: p.turn,
             approvalPolicy, thinkingLevel, lease,

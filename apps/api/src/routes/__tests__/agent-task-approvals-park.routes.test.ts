@@ -45,6 +45,24 @@ describe('승인 결정 후 주차 작업 재개', () => {
         expect(res.body.data).toEqual({ approvalId: 'apv1', answered: true, resumed: true });
     });
 
+    it('선택지가 정해진 질문(역할 모델 전환)은 번호·라벨을 선택지 id 로 바꿔 저장하고, 알아보지 못한 답은 400(질문은 그대로)', async () => {
+        const fixed = { ...pending, toolName: 'model_switch', args: { answerChoices: ['local_once', 'local_always', 'retry', 'abort'], answerChoiceLabels: { retry: '다시 시도' } } };
+        registry.get.mockResolvedValue(fixed as never);
+        resumeParkedTask.mockResolvedValue(true);
+        try {
+            await handler('/approvals/:approvalId/answer')({ params: { approvalId: 'apv1' }, body: { text: '2' }, user }, mockRes(), jest.fn());
+            expect(registry.answer).toHaveBeenLastCalledWith('apv1', 'local_always', 'u1');
+            await handler('/approvals/:approvalId/answer')({ params: { approvalId: 'apv1' }, body: { text: '다시 시도' }, user }, mockRes(), jest.fn());
+            expect(registry.answer).toHaveBeenLastCalledWith('apv1', 'retry', 'u1');
+            const res = mockRes();
+            await handler('/approvals/:approvalId/answer')({ params: { approvalId: 'apv1' }, body: { text: '글쎄요' }, user }, res, jest.fn());
+            expect(res.statusCode).toBe(400);
+            expect(registry.answer).toHaveBeenCalledTimes(2);
+        } finally {
+            registry.get.mockResolvedValue(pending);
+        }
+    });
+
     it('approve/reject 도 재개를 시도하고, 재개 실패는 resumed:false 로 응답한다', async () => {
         resumeParkedTask.mockRejectedValue(new Error('dispatch down'));
         const res = mockRes();

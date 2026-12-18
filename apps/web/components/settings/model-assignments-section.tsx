@@ -34,6 +34,7 @@ import {
   SELECT_MIN_WIDTH_CLASS,
 } from "./model-assignments-constants";
 import { useErrorText } from "@/lib/error-text";
+import { RoleModelFallbackRow } from "./role-model-fallback-row";
 
 /**
  * 모델 배정 — 역할별(ModelRole)·기능별(Capability) 배정을 합친 **단일 슬롯 배정** 화면.
@@ -154,6 +155,8 @@ export function ModelAssignmentsSection({ scope }: { scope: "user" | "global" })
         <p className="mt-0.5 text-xs text-muted">{t("externalNote")}</p>
       </CardHeader>
       <CardContent className="space-y-4">
+        {/* 배정한 외부 모델을 못 쓸 때의 전환 방식 — 사용자 설정에만(관리자 기본값은 시스템 설정 ROLE_MODEL_FALLBACK_DEFAULT) */}
+        {scope === "user" && <RoleModelFallbackRow />}
         {error && (
           <p className="text-sm text-danger" role="alert">
             {error}

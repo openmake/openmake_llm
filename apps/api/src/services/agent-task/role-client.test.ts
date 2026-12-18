@@ -8,6 +8,10 @@ jest.mock('../../config/runtime-limits', () => {
             TURN_RETRY_MAX: 2,
             TURN_RETRY_BACKOFF_MS: 1,
             TURN_CALL_TIMEOUT_RETRY_MAX: 1,
+            TURN_EXTERNAL_IDLE_RETRY_MAX: 1,
+            TURN_RATE_LIMIT_WAIT_MAX: 2,
+            TURN_RATE_LIMIT_WAIT_BASE_MS: 1,
+            TURN_RATE_LIMIT_WAIT_TOTAL_MS: 60_000,
         },
     };
 });
@@ -22,7 +26,11 @@ jest.mock('../../config/model-roles', () => ({ getModelForRole: (role: string) =
 const mockLogger = { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() };
 jest.mock('../../utils/logger', () => ({ createLogger: () => mockLogger }));
 
-import { chatTurnWithRoleFallback, idleLimitsFor, initAgentRoleState, isTransientLLMError, TurnCallCapExceeded, type AgentRoleState } from './role-client';
+import {
+    chatTurnWithRoleFallback, idleLimitsFor, initAgentRoleState, isTransientLLMError, ModelSwitchRequired, modelSwitchReasonOf, TurnCallCapExceeded, TurnCallIdle,
+    type AgentRoleState,
+} from './role-client';
+import { ProviderError } from '../../providers/provider-errors';
 import type { LLMClient } from '../../llm';
 import { createClient } from '../../llm';
 import { resolveRoleClientForUser } from '../model-role-resolver';
@@ -319,7 +327,7 @@ describe('chatTurnWithRoleFallback 외부 모델 무응답 감시(externalIdle) 
         expect(createClientMock).not.toHaveBeenCalled();
     });
 
-    it('외부 무응답이 짧은 재시도를 다 쓰면 내부 기본 모델로 한 번 넘어가 같은 턴을 다시 부르고, 이유를 단계 기록 훅에 남긴다', async () => {
+    it('외부 무응답은 한 번만 다시 시도한 뒤 전환 결정으로 간다 — 방식이 없으면(auto) 내부 기본 모델로 넘어가 같은 턴을 다시 부르고 이유를 남긴다', async () => {
         const ext = jest.fn(silent);
         const localChat = jest.fn(() => Promise.resolve({ content: 'local ok' }));
         createClientMock.mockReturnValueOnce({ derive: () => ({ chat: localChat }) });
@@ -327,12 +335,40 @@ describe('chatTurnWithRoleFallback 외부 모델 무응답 감시(externalIdle) 
         const onModelFallback = jest.fn();
         const r = await chatTurnWithRoleFallback(state, { ...params(), externalIdle, onModelFallback });
         expect(r).toEqual({ content: 'local ok' });
-        expect(ext).toHaveBeenCalledTimes(3); // 첫 호출 + 짧은 재시도 2회(TURN_RETRY_MAX)
+        expect(ext).toHaveBeenCalledTimes(2); // 첫 호출 + 외부 무응답 재시도 1회(TURN_EXTERNAL_IDLE_RETRY_MAX) — TURN_RETRY_MAX(2) 를 쓰지 않는다
         expect(localChat).toHaveBeenCalledTimes(1);
         expect(createClientMock).toHaveBeenCalledWith({ model: 'local-agent-model', userId: 'u1' });
         expect(state).toMatchObject({ external: false, fallbackDone: true, externalFullId: undefined });
         expect(onModelFallback).toHaveBeenCalledTimes(1);
         expect(onModelFallback.mock.calls[0][0]).toEqual(expect.stringContaining('ext:model'));
+        expect(onModelFallback.mock.calls[0][0]).toEqual(expect.stringContaining('NO_RESPONSE'));
+        expect(onModelFallback.mock.calls[0][0]).not.toMatch(/잔액|크레딧|토큰/); // 무응답을 소진으로 적지 않는다
+    });
+
+    it('외부 무응답 재시도는 추론 강등으로 세지 않는다 — 두 번 다 같은 추론 수준으로 부르고 강등 안내가 없다', async () => {
+        const ext = jest.fn(silent);
+        createClientMock.mockReturnValueOnce({ derive: () => ({ chat: jest.fn(() => Promise.resolve({ content: 'local ok' })) }) });
+        const state: AgentRoleState = { ...extState(ext, { fallbackDone: false }), thinkingLevel: 'high', thinkingFailures: 0, thinkingDowngraded: false };
+        const onThinkingDowngrade = jest.fn();
+        await chatTurnWithRoleFallback(state, { ...params(), externalIdle, onThinkingDowngrade });
+        expect(ext).toHaveBeenCalledTimes(2);
+        const calls = ext.mock.calls as unknown as Array<[unknown, unknown, unknown, { think?: unknown }]>;
+        expect(calls[1][3]).toMatchObject({ think: 'high' });
+        expect(onThinkingDowngrade).not.toHaveBeenCalled();
+        expect(state.thinkingFailures).toBe(0);
+    });
+
+    it.each(['ask', 'never'] as const)('방식이 %s 면 외부 무응답 재시도 1회 뒤 전환하지 않고 ModelSwitchRequired(NO_RESPONSE) 를 던진다', async (mode) => {
+        const ext = jest.fn(silent);
+        const state: AgentRoleState = { ...extState(ext, { fallbackDone: false }), switchMode: mode };
+        const onModelFallback = jest.fn();
+        const err = await chatTurnWithRoleFallback(state, { ...params(), externalIdle, onModelFallback }).catch((e) => e);
+        expect(err).toBeInstanceOf(ModelSwitchRequired);
+        expect((err as ModelSwitchRequired).info).toEqual({ reason: 'NO_RESPONSE', fromModel: 'ext:model', mode });
+        expect(ext).toHaveBeenCalledTimes(2);
+        expect(state).toMatchObject({ external: true, fallbackDone: false });
+        expect(createClientMock).not.toHaveBeenCalled();
+        expect(onModelFallback).not.toHaveBeenCalled();
     });
 
     it('이미 내부 전환을 쓴 작업(fallbackDone)이면 넘어가지 않고 종전처럼 실패한다', async () => {
@@ -342,6 +378,147 @@ describe('chatTurnWithRoleFallback 외부 모델 무응답 감시(externalIdle) 
         expect(ext).toHaveBeenCalledTimes(3);
         expect(onModelFallback).not.toHaveBeenCalled();
         expect(createClientMock).not.toHaveBeenCalled();
+    });
+});
+
+describe('전환 결정(role-model-switch 2단계) — 외부 4xx', () => {
+    const createClientMock = createClient as jest.Mock;
+    afterEach(() => createClientMock.mockReset());
+    const extState = (err: Error, mode?: AgentRoleState['switchMode'], unattended?: boolean) => {
+        const ext = jest.fn(() => Promise.reject(err));
+        const state: AgentRoleState = {
+            client: { derive: () => ({ chat: ext }) } as unknown as LLMClient, external: true, fallbackDone: false, externalFullId: 'ext:model',
+            ...(mode ? { switchMode: mode } : {}), ...(unattended ? { switchUnattended: true } : {}),
+        };
+        return { ext, state };
+    };
+
+    it.each([
+        [402, 'insufficient balance', 'INSUFFICIENT_CREDIT'],
+        [401, 'bad key', 'INVALID_API_KEY'],
+        [404, 'no such model', 'MODEL_NOT_FOUND'],
+        [429, 'You exceeded your current quota, please check your plan and billing details', 'INSUFFICIENT_CREDIT'],
+    ] as const)('%i → ask 면 전환하지 않고 사유(%s → %s)를 실어 던진다 — 같은 모델을 다시 부르지 않는다', async (status, message, reason) => {
+        const { ext, state } = extState(statusError(status, message), 'ask');
+        const err = await chatTurnWithRoleFallback(state, params()).catch((e) => e);
+        expect(err).toBeInstanceOf(ModelSwitchRequired);
+        expect((err as ModelSwitchRequired).info).toEqual({ reason, status, fromModel: 'ext:model', mode: 'ask' });
+        expect(ext).toHaveBeenCalledTimes(1);
+        expect(state).toMatchObject({ external: true, fallbackDone: false });
+        expect(createClientMock).not.toHaveBeenCalled();
+    });
+
+    it('never 면 같은 오류에 mode never 로 던진다', async () => {
+        const { state } = extState(statusError(402, 'payment required'), 'never');
+        const err = await chatTurnWithRoleFallback(state, params()).catch((e) => e);
+        expect((err as ModelSwitchRequired).info).toMatchObject({ reason: 'INSUFFICIENT_CREDIT', mode: 'never' });
+    });
+
+    it.each([
+        [undefined, '설정'], ['auto', '설정'],
+    ] as const)('방식 %s(미지정=종전) 면 묻지 않고 전환해 같은 턴을 다시 부르고, 사유 코드를 단계 기록에 남긴다', async (mode, how) => {
+        const { state } = extState(statusError(402, 'payment required'), mode);
+        const localChat = jest.fn(() => Promise.resolve({ content: 'local ok' }));
+        createClientMock.mockReturnValueOnce({ derive: () => ({ chat: localChat }) });
+        const onModelFallback = jest.fn();
+        expect(await chatTurnWithRoleFallback(state, { ...params(), onModelFallback })).toEqual({ content: 'local ok' });
+        expect(state).toMatchObject({ external: false, fallbackDone: true });
+        expect(onModelFallback).toHaveBeenCalledTimes(1);
+        expect(onModelFallback.mock.calls[0][0]).toEqual(expect.stringContaining('INSUFFICIENT_CREDIT'));
+        expect(onModelFallback.mock.calls[0][0]).toEqual(expect.stringContaining(how));
+        expect(onModelFallback.mock.calls[0][0]).toEqual(expect.stringContaining('local-llm:local-agent-model'));
+    });
+
+    it('예약·트리거(무인) 작업의 자동 전환은 그 사실을 단계 기록에 남긴다', async () => {
+        const { state } = extState(statusError(401, 'bad key'), 'auto', true);
+        createClientMock.mockReturnValueOnce({ derive: () => ({ chat: jest.fn(() => Promise.resolve({ content: 'ok' })) }) });
+        const onModelFallback = jest.fn();
+        await chatTurnWithRoleFallback(state, { ...params(), onModelFallback });
+        expect(onModelFallback.mock.calls[0][0]).toEqual(expect.stringContaining('예약·트리거'));
+    });
+
+    it('이미 전환한 작업(fallbackDone)·내부 모델은 결정을 지나지 않는다 — ask 여도 종전처럼 오류를 그대로 던진다', async () => {
+        const { state } = extState(statusError(402, 'payment required'), 'ask');
+        state.fallbackDone = true;
+        const err = await chatTurnWithRoleFallback(state, params()).catch((e) => e);
+        expect(err).not.toBeInstanceOf(ModelSwitchRequired);
+        const internal: AgentRoleState = { client: { derive: () => ({ chat: jest.fn(() => Promise.reject(statusError(402))) }) } as unknown as LLMClient,
+            external: false, fallbackDone: false, switchMode: 'ask' };
+        expect(await chatTurnWithRoleFallback(internal, params()).catch((e) => e)).not.toBeInstanceOf(ModelSwitchRequired);
+    });
+
+    it('modelSwitchReasonOf — 무응답은 NO_RESPONSE, provider 오류는 그 코드, 그 밖은 상태 코드 분류', () => {
+        expect(modelSwitchReasonOf(new TurnCallIdle(1000))).toBe('NO_RESPONSE');
+        expect(modelSwitchReasonOf(new ProviderError('SUBSCRIPTION_REQUIRED', 'x'))).toBe('SUBSCRIPTION_REQUIRED');
+        expect(modelSwitchReasonOf(statusError(429))).toBe('QUOTA_EXCEEDED');
+        expect(modelSwitchReasonOf(statusError(429, 'insufficient_quota'))).toBe('INSUFFICIENT_CREDIT');
+    });
+});
+
+describe('호출 한도(429) — 기다린 뒤에도 안 풀릴 때만 전환 결정(role-model-switch 추가 지시)', () => {
+    const createClientMock = createClient as jest.Mock;
+    afterEach(() => createClientMock.mockReset());
+    const withRetryAfter = (secs: string) => Object.assign(statusError(429, 'rate limit'), { headers: { 'retry-after': secs } });
+    const extState = (chat: jest.Mock, mode: AgentRoleState['switchMode']): AgentRoleState => ({
+        client: { derive: () => ({ chat }) } as unknown as LLMClient, external: true, fallbackDone: false, externalFullId: 'ext:model', switchMode: mode,
+    });
+
+    it.each(['ask', 'auto'] as const)('방식 %s — 분당 한도 429 는 TURN_RATE_LIMIT_WAIT_MAX(2)번 기다려 같은 모델로 다시 부르고, 단계(retry)에 기다린다고 남긴다', async (mode) => {
+        const ext = jest.fn()
+            .mockRejectedValueOnce(statusError(429, 'rate limit'))
+            .mockRejectedValueOnce(statusError(429, 'rate limit'))
+            .mockResolvedValueOnce({ content: 'ext ok' });
+        const state = extState(ext, mode);
+        const onRetry = jest.fn();
+        expect(await chatTurnWithRoleFallback(state, { ...params(), onRetry })).toEqual({ content: 'ext ok' });
+        expect(ext).toHaveBeenCalledTimes(3);
+        expect(state).toMatchObject({ external: true, fallbackDone: false });
+        expect(onRetry).toHaveBeenCalledTimes(2);
+        expect(onRetry.mock.calls[0][0]).toMatchObject({ attempt: 1, maxAttempts: 2, error: expect.stringContaining('호출 한도') });
+        expect(createClientMock).not.toHaveBeenCalled();
+    });
+
+    it('기다려도 풀리지 않으면 그때 전환 결정(ask → QUOTA_EXCEEDED 로 묻는다) — 외부 3회', async () => {
+        const ext = jest.fn(() => Promise.reject(statusError(429, 'rate limit')));
+        const err = await chatTurnWithRoleFallback(extState(ext, 'ask'), params()).catch((e) => e);
+        expect((err as ModelSwitchRequired).info).toMatchObject({ reason: 'QUOTA_EXCEEDED', status: 429, mode: 'ask' });
+        expect(ext).toHaveBeenCalledTimes(3);
+    });
+
+    it('잔액·월 한도 소진(insufficient_quota)은 기다리지 않고 바로 결정 — 사유는 INSUFFICIENT_CREDIT', async () => {
+        const ext = jest.fn(() => Promise.reject(Object.assign(statusError(429, 'quota exhausted'), { code: 'insufficient_quota' })));
+        const onRetry = jest.fn();
+        const err = await chatTurnWithRoleFallback(extState(ext, 'ask'), { ...params(), onRetry }).catch((e) => e);
+        expect((err as ModelSwitchRequired).info).toMatchObject({ reason: 'INSUFFICIENT_CREDIT', status: 429 });
+        expect(ext).toHaveBeenCalledTimes(1);
+        expect(onRetry).not.toHaveBeenCalled();
+    });
+
+    it('Retry-After 를 존중하되 대기 합계 상한(60초)보다 길면 기다리지 않고 결정', async () => {
+        const ext = jest.fn(() => Promise.reject(withRetryAfter('120')));
+        await chatTurnWithRoleFallback(extState(ext, 'ask'), params()).catch((e) => e);
+        expect(ext).toHaveBeenCalledTimes(1);
+    });
+
+    it('남은 작업 시간 예산이 없으면 기다리지 않는다', async () => {
+        const ext = jest.fn(() => Promise.reject(statusError(429, 'rate limit')));
+        await chatTurnWithRoleFallback(extState(ext, 'ask'), { ...params(), recoveryBudgetMs: 0 }).catch((e) => e);
+        expect(ext).toHaveBeenCalledTimes(1);
+    });
+
+    it('대기 합계는 턴 호출 시작부터 — 스로틀이 429 를 넘기기 전에 상한(60초)을 다 썼으면 더 기다리지 않는다', async () => {
+        const realNow = Date.now;
+        let now = realNow();
+        const nowSpy = jest.spyOn(Date, 'now').mockImplementation(() => now);
+        try {
+            // 호출 안(스로틀 재시도)에서 61초가 흐른 뒤 429 가 올라온다
+            const ext = jest.fn(async () => { now += 61_000; throw statusError(429, 'rate limit'); });
+            const err = await chatTurnWithRoleFallback(extState(ext, 'ask'), params()).catch((e) => e);
+            expect((err as ModelSwitchRequired).info).toMatchObject({ reason: 'QUOTA_EXCEEDED', status: 429 });
+            expect(ext).toHaveBeenCalledTimes(1);
+        } finally {
+            nowSpy.mockRestore();
+        }
     });
 });
 

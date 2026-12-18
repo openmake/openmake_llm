@@ -160,6 +160,8 @@ export const envSchema = z
         /** 확장 원본 정책(M2, 기본 켜짐) — 해석·검증은 config/extension-source-policy · system-settings-registry */
         EXTENSION_SOURCE_POLICY_ENFORCED: z.string().optional(),
         EXTENSION_ARBITRARY_URL_INSTALL: z.string().optional(),
+        /** 역할 모델 전환 방식 기본값(ask·auto·never) — 해석은 config/role-model-fallback */
+        ROLE_MODEL_FALLBACK_DEFAULT: z.string().optional(),
         EXTENSION_SOURCE_POLICY: z.string().optional(),
         /** 확장 MCP 서버 정책(§8-3, 기본 켜짐) — 해석·검증은 config/extension-mcp-server-policy · system-settings-registry */
         EXTENSION_MCP_SERVER_POLICY_ENFORCED: z.string().optional(),

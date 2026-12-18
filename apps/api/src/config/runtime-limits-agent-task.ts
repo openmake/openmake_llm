@@ -188,6 +188,24 @@ export const AGENT_TASK_LIMITS = {
      *  0 이면 외부 감시를 끈다(종전). AGENT_TASK_TURN_EXTERNAL_STREAM_IDLE_MS */
     TURN_EXTERNAL_STREAM_IDLE_MS: parseInt(process.env.AGENT_TASK_TURN_EXTERNAL_STREAM_IDLE_MS || '', 10) >= 0
         ? parseInt(process.env.AGENT_TASK_TURN_EXTERNAL_STREAM_IDLE_MS as string, 10) : 120_000,
+    /** 외부 모델 무응답(무응답 감시 발동)을 전환 결정 전에 다시 시도하는 횟수 — 일반 재시도(TURN_RETRY_MAX)를 다 쓰면
+     *  첫 청크 기한 × 3(9~12분)이 걸려 결정까지 너무 늦었다(role-model-switch 2단계). 추론 강등 횟수에는 세지 않는다.
+     *  전환을 아직 쓰지 않은 외부 모델에만 적용된다. AGENT_TASK_TURN_EXTERNAL_IDLE_RETRY_MAX (기본 1) */
+    TURN_EXTERNAL_IDLE_RETRY_MAX: parseInt(process.env.AGENT_TASK_TURN_EXTERNAL_IDLE_RETRY_MAX || '', 10) >= 0
+        ? parseInt(process.env.AGENT_TASK_TURN_EXTERNAL_IDLE_RETRY_MAX as string, 10) : 1,
+    /** 외부 모델의 호출 한도 초과(429)를 전환 결정 전에 기다려 다시 부르는 횟수 — 분당 한도처럼 잠깐이면 풀리는 한도에 질문·전환이
+     *  뜨지 않게(role-model-switch 추가 지시). 잔액·월 한도 소진(insufficient_quota 등)은 기다리지 않는다. 0 이면 종전처럼 바로 결정.
+     *  설정 auto 도 같은 대기를 거친다. AGENT_TASK_TURN_RATE_LIMIT_WAIT_MAX (기본 2) */
+    TURN_RATE_LIMIT_WAIT_MAX: parseInt(process.env.AGENT_TASK_TURN_RATE_LIMIT_WAIT_MAX || '', 10) >= 0
+        ? parseInt(process.env.AGENT_TASK_TURN_RATE_LIMIT_WAIT_MAX as string, 10) : 2,
+    /** 호출 한도 대기 간격(ms) — Retry-After 가 없을 때 이 값 × 2^(대기 횟수). AGENT_TASK_TURN_RATE_LIMIT_WAIT_BASE_MS (기본 30000) */
+    TURN_RATE_LIMIT_WAIT_BASE_MS: Math.max(0, parseInt(process.env.AGENT_TASK_TURN_RATE_LIMIT_WAIT_BASE_MS || '', 10) || 30_000),
+    /** 호출 한도 대기 합계 상한(ms) — 이 턴 호출 시작부터 잰다(스로틀 재시도 시간 포함). Retry-After 가 남은 시간보다 길면 기다리지 않고 결정한다.
+     *  작업 시간 예산(남은 시간)도 넘지 않는다. AGENT_TASK_TURN_RATE_LIMIT_WAIT_TOTAL_MS (기본 180000) */
+    TURN_RATE_LIMIT_WAIT_TOTAL_MS: Math.max(0, parseInt(process.env.AGENT_TASK_TURN_RATE_LIMIT_WAIT_TOTAL_MS || '', 10) || 180_000),
+    /** 같은 작업에서 역할 모델 전환을 묻는 횟수 상한 — 이 번째 질문에는 '다시 시도' 를 빼고 묻는다(config/role-model-fallback).
+     *  AGENT_TASK_MODEL_SWITCH_ASK_MAX (기본 3, 최소 1) */
+    MODEL_SWITCH_ASK_MAX: Math.max(1, parseInt(process.env.AGENT_TASK_MODEL_SWITCH_ASK_MAX || '', 10) || 3),
     /** 호출 상한에 걸린 호출을 다시 시도하는 횟수(정상적으로 긴 생성이 되풀이되지 않게 작게 둔다). AGENT_TASK_TURN_CALL_TIMEOUT_RETRY_MAX */
     TURN_CALL_TIMEOUT_RETRY_MAX: parseInt(process.env.AGENT_TASK_TURN_CALL_TIMEOUT_RETRY_MAX || '1', 10),
     /** 빈 응답(본문·도구 호출 없음)을 되묻는 횟수. 넘으면 종전대로 완료 관문으로 보낸다. AGENT_TASK_EMPTY_RESPONSE_MAX_RETRIES */
@@ -219,7 +237,8 @@ export const AGENT_TASK_LIMITS = {
      *  0 이면 비활성. AGENT_TASK_HITL_TIMEOUT_DEGRADE_AFTER 로 오버라이드(기본 2). */
     HITL_TIMEOUT_DEGRADE_AFTER: parseInt(process.env.AGENT_TASK_HITL_TIMEOUT_DEGRADE_AFTER || '2', 10),
     /** 주차(F16.7)된 ask_human·mcp_elicit 승인의 최대 대기(ms) — 이후 종전처럼 만료. AGENT_TASK_HITL_PARK_MAX_MS(기본 7일).
-     *  켜는 플래그는 system_settings `AGENT_TASK_HITL_PARK_ON_TIMEOUT`(getConfig().agentTaskHitlParkOnTimeout). */
+     *  켜는 플래그는 system_settings `AGENT_TASK_HITL_PARK_ON_TIMEOUT`(getConfig().agentTaskHitlParkOnTimeout).
+     *  역할 모델 전환 질문(model_switch)은 플래그와 관계없이 주차하고 이 상한을 쓴다(config/tool-policy HITL_PARK_ALWAYS_TOOLS). */
     HITL_PARK_MAX_MS: parseInt(process.env.AGENT_TASK_HITL_PARK_MAX_MS || '', 10) || 7 * 24 * 60 * 60 * 1000,
     /** 주차 스윕 주기(ms) — 결정이 왔는데 재개되지 못한 작업(로컬 디바이스 미연결 등) 재시도·상한 초과 정리·workspace 유지. AGENT_TASK_HITL_PARK_SWEEP_MS(기본 10분) */
     HITL_PARK_SWEEP_MS: parseInt(process.env.AGENT_TASK_HITL_PARK_SWEEP_MS || '', 10) || 10 * 60 * 1000,

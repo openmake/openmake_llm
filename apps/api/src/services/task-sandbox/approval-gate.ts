@@ -20,7 +20,7 @@ import { redactApprovalArgs, redactApprovalPreview } from './approval-redact';
 import { approvalFloorReason, floorDeniedUnderPolicy, writeTargetPath } from './approval-floor';
 import { createLogger } from '../../utils/logger';
 import { getPool } from '../../data/models/unified-database';
-import { classifyToolRisk, policyRequiresApproval, isThirdPartyTool, requiredToolsAllBlocked, HITL_ALWAYS_WAIT_TOOLS, type ToolRiskClass } from '../../config/tool-policy';
+import { classifyToolRisk, policyRequiresApproval, isThirdPartyTool, requiredToolsAllBlocked, HITL_ALWAYS_WAIT_TOOLS, HITL_PARK_ALWAYS_TOOLS, type ToolRiskClass } from '../../config/tool-policy';
 import { AgentTaskApprovalRepository, hashApprovalArgs, type ApprovalRow } from '../../data/repositories/agent-task-approval-repository';
 import { getConfig } from '../../config/env';
 import { AGENT_TASK_LIMITS, APPROVAL_RECENT_WINDOW_MS } from '../../config/runtime-limits';
@@ -92,7 +92,8 @@ export function isSensitiveWrite(toolName: string, args: Record<string, unknown>
 type ApprovalDecision = 'approved' | 'rejected';
 /** 거절 사유 — 'timeout'(무응답 만료) 은 사용자 부재 신호로, 명시 거절('user')과 달리
  *  HITL 무응답 강등(연속 N회 시 승인 필요 도구 제거 → 산출물 유도)의 카운트 대상이다.
- *  'parked'(F16.7): 질문형 승인이 만료됐지만 AGENT_TASK_HITL_PARK_ON_TIMEOUT 이라 저장소에 pending 으로 남긴 경우 —
+ *  'parked'(F16.7): 질문형 승인이 만료됐지만 AGENT_TASK_HITL_PARK_ON_TIMEOUT 이라(model_switch 는 플래그 무관 — HITL_PARK_ALWAYS_TOOLS)
+ *  저장소에 pending 으로 남긴 경우 —
  *  호출부는 작업을 주차(AgentTaskParked)하고, 답이 오면 재개된 작업이 같은 호출에서 결정을 이어받는다.
  *  'unattended': 무인 작업(예약 실행)이라 기다리지 않고 설정된 결론으로 끝낸 경우 — 사용자의 거절이 아니다.
  *  'policy_floor': 정책 none 에서 바닥 호출(승인할 사람이 없으므로 거절). */
@@ -264,9 +265,13 @@ export class ApprovalRegistry {
         return this.autoApproveTasks.has(taskId) && !HITL_ALWAYS_WAIT_TOOLS.has(toolName) && approvalFloorReason(toolName, args) === null;
     }
 
-    /** 만료 시 주차할 수 있는가(F16.7) — 질문형 도구 + 플래그 ON + 대기 연장을 영속할 저장소(없으면 재개할 근거가 없다). */
+    /**
+     * 만료 시 주차할 수 있는가(F16.7) — 질문형 도구 + 플래그 ON(늘 주차하는 질문은 플래그 무관) + 대기 연장을 영속할 저장소
+     * (없으면 재개할 근거가 없다).
+     */
     private canPark(toolName: string): boolean {
-        return HITL_ALWAYS_WAIT_TOOLS.has(toolName) && getConfig().agentTaskHitlParkOnTimeout && !!this.store?.extendPending;
+        return HITL_ALWAYS_WAIT_TOOLS.has(toolName) && !!this.store?.extendPending
+            && (HITL_PARK_ALWAYS_TOOLS.has(toolName) || getConfig().agentTaskHitlParkOnTimeout);
     }
 
     /** 유예 후 주차 시각(ms) — 호출부가 재개 지점이 있다고 알린(parkable) 대기만. 0 이면 유예 없음(종전 만료 경로). */

@@ -30,6 +30,15 @@ describe('AgentTaskRepository — 체인 열(188)', () => {
         expect(params).toContain(JSON.stringify({ maxDurationMs: 1, maxTotalTokens: 2, maxSegments: 3, startedAt: 4 }));
     });
 
+    it('createAgentTask 가 무인 출처(233)를 값이 있을 때만 INSERT 에 넣는다', async () => {
+        const query = jest.fn().mockResolvedValue({ rows: [], rowCount: 1 });
+        await repoWith(query).createAgentTask({ id: 't1', goal: 'g', unattendedOrigin: 'trigger' });
+        expect(String(query.mock.calls[0][0])).toContain('unattended_origin');
+        expect(query.mock.calls[0][1]).toContain('trigger');
+        await repoWith(query).createAgentTask({ id: 't2', goal: 'g' });
+        expect(String(query.mock.calls[1][0])).not.toContain('unattended_origin');
+    });
+
     it('createAgentTask 가 후속 세그먼트의 직전 id·continuation 을 넣는다', async () => {
         const query = jest.fn().mockResolvedValue({ rows: [], rowCount: 1 });
         const continuation = { segmentIndex: 1 } as unknown as import('../../services/agent-task/types').ContinuationInfo;

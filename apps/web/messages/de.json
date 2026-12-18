@@ -1240,6 +1240,8 @@
       "llm_error": "Fehler beim Modellaufruf",
       "sandbox_unavailable": "Ausführungsumgebung nicht verfügbar",
       "tool_execution_unverified": "Das zugewiesene externe Modell hat keine Tool-Aufrufe angenommen, daher wurde auf das interne Modell gewechselt, aber keine Tool-Ausführung bestätigt; die Aufgabe wurde nicht abgeschlossen",
+      "role_model_switch_refused": "Angehalten: Das zugewiesene Modell war nicht verfügbar (Einstellung: nicht wechseln)",
+      "role_model_switch_stopped": "Angehalten: Das zugewiesene Modell war nicht verfügbar (Abbruch gewählt oder keine Antwort)",
       "next": {
         "goal_incomplete": "Prüfen Sie das Ergebnis, beschreiben Sie im Ziel genau, was fehlt, und starten Sie erneut.",
         "max_turns": "Setzen Sie die Aufgabe fort oder teilen Sie das Ziel in kleinere Aufgaben und starten Sie erneut.",
@@ -1254,7 +1256,8 @@
         "interrupted_local_device": "Verbinden Sie die Desktop-App (oder die CLI) erneut und setzen Sie die Aufgabe fort, falls möglich; andernfalls starten Sie sie erneut.",
         "lease_held_elsewhere": "Starten Sie die Aufgabe in Kürze erneut.",
         "recovery_limit": "Sie können die Aufgabe an der unterbrochenen Stelle fortsetzen. Wenn sie erneut an derselben Stelle stoppt, teilen Sie das Ziel in kleinere Aufgaben auf und starten Sie erneut, oder informieren Sie die Administration.",
-        "tool_execution_unverified": "Weisen Sie dem Agenten ein Modell zu, das Tool-Aufrufe annimmt, und starten Sie erneut, oder stellen Sie die Frage im Chat, wenn sie keine Tools braucht."
+        "tool_execution_unverified": "Weisen Sie dem Agenten ein Modell zu, das Tool-Aufrufe annimmt, und starten Sie erneut, oder stellen Sie die Frage im Chat, wenn sie keine Tools braucht.",
+        "role_model_switch": "Der Grund steht in den Schritten. Starten Sie erneut, sobald das Modell wieder verfügbar ist, oder wählen Sie unter Einstellungen → Modellzuweisung ein anderes Modell bzw. eine andere Wechselart."
       }
     },
     "planNode": "Schritt {n}",
@@ -3498,6 +3501,7 @@
     "policyHelp": {
       "EXTERNAL_MODEL_POLICY": "Allow/Deny-Globs für externe Modelle als JSON. deny wird mit global vereinigt, allow geschnitten — eine Organisation kann eine globale Sperre nicht aufheben.",
       "TOOL_APPROVAL_POLICY_MIN": "Untergrenze der Genehmigungsrichtlinie für Agentenaufgaben. Ist sie strenger als die Anfrage, gilt die Untergrenze.",
+      "ROLE_MODEL_FALLBACK_MIN": "Untergrenze für den Wechsel auf lokal, wenn ein zugewiesenes externes Modell nicht nutzbar ist (auto < ask < never). Ist sie strenger als die Benutzereinstellung, gilt die Untergrenze. Geplante und ausgelöste Aufgaben nutzen immer auto.",
       "MCP_ALLOWED_SERVERS": "Kommagetrennte MCP-Katalogvorlagen-IDs, deren Installation erlaubt ist. Leer = keine Einschränkung.",
       "BROWSER_SITE_POLICY": "Browser-Website-Richtlinie dieser Organisation. Die Deny-Liste wird mit global vereinigt. Hat global eine Allow-Liste, bleiben nur Einträge, die in beiden stehen; ist global leer, gilt die Liste der Organisation. Zurücksetzen folgt global.",
       "EXTENSION_SOURCE_POLICY": "Erlaubnis-/Sperrregeln für Erweiterungsquellen als JSON (github, git, archive, hostPattern, catalog, internal, local, oci). Eine Sperre in einer beliebigen Ebene blockiert; definieren global und Organisation beide allow, muss die Quelle beide erfüllen. Ohne allow keine Einschränkung, [] sperrt alles. Gilt nur, wenn EXTENSION_SOURCE_POLICY_ENFORCED aktiv ist.",
@@ -4399,5 +4403,39 @@
   },
   "time": {
     "justNow": "gerade eben"
+  },
+  "modelSwitch": {
+    "title": "Das zugewiesene Modell ist gerade nicht nutzbar",
+    "role": "Rolle",
+    "current": "Aktuelles Modell",
+    "reason": "Grund",
+    "target": "Wechseln zu",
+    "roles": {
+      "agent": "Agent",
+      "spawn": "Subagent"
+    },
+    "reasons": {
+      "INSUFFICIENT_CREDIT": "Guthaben aufgebraucht",
+      "QUOTA_EXCEEDED": "Nutzungslimit erreicht",
+      "NO_RESPONSE": "Keine Antwort (Ursache unbekannt)",
+      "access": "Problem mit Schlüssel, Abo oder Modellzugriff",
+      "other": "Das Modell konnte die Anfrage nicht verarbeiten ({code})"
+    },
+    "choices": {
+      "local_once": "Mit lokalem Modell fortfahren",
+      "local_always": "Für diese Rolle künftig lokal",
+      "retry": "Erneut versuchen",
+      "abort": "Aufgabe abbrechen"
+    },
+    "setting": {
+      "label": "Wenn ein zugewiesenes Modell nicht nutzbar ist",
+      "hint": "Legt fest, ob bei Guthaben-, Limit- oder Schlüsselproblemen oder fehlender Antwort auf das lokale Modell gewechselt wird. Geplante und ausgelöste Aufgaben wechseln immer, da niemand antworten kann.",
+      "ask": "Jedes Mal fragen",
+      "auto": "Immer lokal wechseln",
+      "never": "Nicht wechseln, anhalten",
+      "default": "Standard — {mode}",
+      "orgMin": "Die Richtlinie Ihrer Organisation erlaubt nichts Lockereres als „{mode}“",
+      "saveFailed": "Die Wechselart konnte nicht gespeichert werden"
+    }
   }
 }
