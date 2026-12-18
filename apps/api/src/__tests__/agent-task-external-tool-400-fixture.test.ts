@@ -147,6 +147,7 @@ import { buildForkNotice } from '../prompts/agent-task-prompt';
 import { cleanConversationForFork } from '../services/agent-task/one-shot-notice';
 import { TOOL_EXECUTION_UNVERIFIED_ERROR } from '../services/agent-task/execution-proof';
 import type { ChatMessage } from '../llm/types';
+import { AGENT_TASK_LIMITS } from '../config/runtime-limits';
 
 const history = require('../utils/harness-history') as typeof import('../utils/harness-history');
 
@@ -154,6 +155,11 @@ const GOAL = '레코드 7의 상태를 읽어서 한 문장으로 알려 줘';
 const FINAL = '레코드 7은 정상 상태입니다. 요청하신 내용을 한 문장으로 정리했습니다.';
 const VERDICT = '{"verdict":"achieved","reason":"목표를 달성했습니다."}';
 const EXT_FULL_ID = 'ext-synth:big-model';
+/**
+ * 외부 도구 턴의 전송 — 외부 무응답 감시(TURN_EXTERNAL_STREAM_*)가 켜져 있으면 스트리밍이다. 실제 해석기가 만든 API 키 클라이언트(LLMClient)는
+ * 청크 신호를 준다(reportsStreamChunks). 감시를 끄면(0) 종전처럼 비스트리밍.
+ */
+const EXT_TOOL_STREAM = AGENT_TASK_LIMITS.TURN_EXTERNAL_STREAM_IDLE_MS > 0 && AGENT_TASK_LIMITS.TURN_EXTERNAL_STREAM_FIRST_CHUNK_MS > 0;
 const SEARCH = 'web_search';
 /** 파싱할 수 없는 인자 — 실행기는 실행하지 않고 "인자 불량" 결과만 남긴다 */
 const BROKEN_ARGS = 'not json at all {';
@@ -227,7 +233,7 @@ describe('운영 사례 재현 — agent 배정이 외부 모델인 계획 없�
 
         expect(store.task.status).toBe('failed');
         expect(String(store.task.error)).toContain('400');
-        expect(external.shapes).toEqual([{ stream: false, toolCount: 2, toolChoice: undefined, rejected: true }]);
+        expect(external.shapes).toEqual([{ stream: EXT_TOOL_STREAM,toolCount: 2, toolChoice: undefined, rejected: true }]);
         expect(localTaskRequests()).toHaveLength(0);
         expect(executeTool).not.toHaveBeenCalled();
         expect(routes()).toEqual([{ taskId: 't1', route: {
@@ -243,7 +249,7 @@ describe('운영 사례 재현 — agent 배정이 외부 모델인 계획 없�
         expect(store.task.status).toBe('completed');
         expect(String(store.task.result)).toContain(FINAL);
         // 외부는 도구를 실은 첫 요청 1건(거절)뿐 — 도구를 뺀 외부 재질문이 없다
-        expect(external.shapes).toEqual([{ stream: false, toolCount: 2, toolChoice: undefined, rejected: true }]);
+        expect(external.shapes).toEqual([{ stream: EXT_TOOL_STREAM,toolCount: 2, toolChoice: undefined, rejected: true }]);
         // 내부 모델이 같은 턴을 이어 도구를 부르고(1), 결과를 받아 답했다(2)
         expect(localTaskRequests()).toHaveLength(2);
         expect(executeTool).toHaveBeenCalledTimes(1);
@@ -282,9 +288,9 @@ describe('무실행 완료 경로 조사(enforce / false) — 도구 실행 0회
         expect(store.task.status).toBe('completed');
         expect(executeTool).toHaveBeenCalledTimes(1);
         expect(external.shapes).toEqual([
-            { stream: false, toolCount: 2, toolChoice: undefined, rejected: false },
-            { stream: false, toolCount: 2, toolChoice: undefined, rejected: true },
-            { stream: false, toolCount: 0, toolChoice: undefined, rejected: false },
+            { stream: EXT_TOOL_STREAM,toolCount: 2, toolChoice: undefined, rejected: false },
+            { stream: EXT_TOOL_STREAM,toolCount: 2, toolChoice: undefined, rejected: true },
+            { stream: EXT_TOOL_STREAM,toolCount: 0, toolChoice: undefined, rejected: false },
         ]);
         expect(localTaskRequests()).toHaveLength(0);
         expect(routes().map((r) => r.route)).toEqual([expect.objectContaining({ requirement: 'optional', basis: 'tool_history', switches: 0, outcome: 'text-only' })]);
@@ -339,9 +345,9 @@ describe('무실행 완료 경로 조사(enforce / false) — 도구 실행 0회
         expect(toolResultSteps().map((s) => s.toolCallId)).toEqual(['call_bad']);
         expect(String(toolResultSteps()[0].content)).toContain(getMalformedToolArgsResult(SEARCH));
         expect(external.shapes).toEqual([
-            { stream: false, toolCount: 2, toolChoice: undefined, rejected: false },
-            { stream: false, toolCount: 2, toolChoice: undefined, rejected: true },
-            { stream: false, toolCount: 0, toolChoice: undefined, rejected: false },
+            { stream: EXT_TOOL_STREAM,toolCount: 2, toolChoice: undefined, rejected: false },
+            { stream: EXT_TOOL_STREAM,toolCount: 2, toolChoice: undefined, rejected: true },
+            { stream: EXT_TOOL_STREAM,toolCount: 0, toolChoice: undefined, rejected: false },
         ]);
         expect(localTaskRequests()).toHaveLength(0);
         expect(routes().map((r) => r.route)).toEqual([expect.objectContaining({ requirement: 'optional', basis: 'tool_history', switches: 0, outcome: 'text-only' })]);
@@ -392,7 +398,7 @@ describe('재개 근거 경계(enforce / false) — 앞선 실행에서 도구�
         expect(store.task.status).toBe(status);
         if (status === 'failed') expect(store.task.error).toBe(TOOL_EXECUTION_UNVERIFIED_ERROR);
         expect(executeTool).not.toHaveBeenCalled();
-        expect(external.shapes).toEqual([{ stream: false, toolCount: 0, toolChoice: undefined, rejected: false }]);
+        expect(external.shapes).toEqual([{ stream: EXT_TOOL_STREAM,toolCount: 0, toolChoice: undefined, rejected: false }]);
         expect(localTaskRequests()).toHaveLength(0);
         // 앞선 실행의 성공 결과는 저널에 그대로 있다
         expect(toolResultSteps().map((s) => s.toolCallId)).toEqual(['call_l1']);
@@ -412,7 +418,7 @@ describe('재개 근거 경계(enforce / false) — 앞선 실행에서 도구�
         expect(store.task.error).toBe(TOOL_EXECUTION_UNVERIFIED_ERROR);
         expect(executeTool).not.toHaveBeenCalled();
         // 분기 뒤 외부 요청에는 도구가 아예 실리지 않는다 — 계획 단계(pending_plan)가 없으면 새 근거를 만들 길이 없다
-        expect(external.shapes).toEqual([{ stream: false, toolCount: 0, toolChoice: undefined, rejected: false }]);
+        expect(external.shapes).toEqual([{ stream: EXT_TOOL_STREAM,toolCount: 0, toolChoice: undefined, rejected: false }]);
         expect(localTaskRequests()).toHaveLength(0);
         expect(routes()).toEqual([{ taskId: 'fork-1', route: expect.objectContaining({ requirement: 'optional', basis: 'tool_history', switches: 0, outcome: 'text-only' }) }]);
     });

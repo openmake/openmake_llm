@@ -17,6 +17,7 @@ import { callAgentTurnWithBudget, AgentTaskTurnTimeout, partialResultOf } from '
 import { chatTurnWithRoleFallback, TurnCallCapExceeded } from './role-client';
 import { AgentTaskAbort } from './types';
 import { OUTPUT_REPETITION_CUT_MARKER } from '../../prompts/agent-task-turn-loop';
+import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
 
 const chat = chatTurnWithRoleFallback as jest.Mock;
 const base = () => ({
@@ -108,6 +109,23 @@ describe('callAgentTurnWithBudget', () => {
         expect((chat.mock.calls[0][1] as { callTimeoutMs?: number }).callTimeoutMs).toBeGreaterThan(0);
         await callAgentTurnWithBudget({ ...base(), finalTurn: true });
         expect((chat.mock.calls[1][1] as { callTimeoutMs?: number }).callTimeoutMs).toBeUndefined();
+    });
+
+    it('도구 턴에는 외부 모델용 무응답 기한(설정값)을 넘기고, 마무리 턴에는 넘기지 않는다', async () => {
+        chat.mockResolvedValue({ content: 'ok' });
+        await callAgentTurnWithBudget(base());
+        expect((chat.mock.calls[0][1] as { externalIdle?: unknown }).externalIdle).toEqual({
+            firstChunkMs: AGENT_TASK_LIMITS.TURN_EXTERNAL_STREAM_FIRST_CHUNK_MS, gapMs: AGENT_TASK_LIMITS.TURN_EXTERNAL_STREAM_IDLE_MS,
+        });
+        await callAgentTurnWithBudget({ ...base(), finalTurn: true });
+        expect((chat.mock.calls[1][1] as { externalIdle?: unknown }).externalIdle).toBeUndefined();
+    });
+
+    it('외부 무응답으로 내부 모델에 넘어가면 단계 기록(model_fallback)으로 남긴다', async () => {
+        chat.mockImplementation((_s, p: { onModelFallback?: (note: string) => void }) => { p.onModelFallback?.('넘어감'); return Promise.resolve({ content: 'ok' }); });
+        const onNote = jest.fn();
+        await callAgentTurnWithBudget({ ...base(), onNote });
+        expect(onNote).toHaveBeenCalledWith('model_fallback', '넘어감');
     });
 
     it('예산 밖의 일반 오류는 그대로 전파된다', async () => {

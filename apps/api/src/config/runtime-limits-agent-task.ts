@@ -159,14 +159,14 @@ export const AGENT_TASK_LIMITS = {
      *  종전에는 호출 상한이 "남은 총 예산"뿐이라 멈춘 호출 하나가 16~20분을 태운 뒤 재시도 없이 실패했다.
      *  첫 기본 5분의 근거(2026-10-04 로컬 실측, agent_turn 207건): p50 5초 · p95 12초 · p99 21초 · 최대 221초(4,341토큰 출력).
      *  기본 10분(2026-12-18): 내부 모델은 무응답 감시(TURN_STREAM_IDLE_MS)가 이 상한을 대신하므로, 실제로 이 값을 받는 것은
-     *  감시가 없는 외부 모델 호출이다. 운영 2026-12-17~18 에 외부 모델(nvidia:z-ai/glm-5.3-flash, 추론 high)의 도구 턴이
+     *  감시가 없는 외부 모델 호출이다(같은 날 외부에도 감시가 생겼다 — TURN_EXTERNAL_STREAM_*; 그 뒤로는 청크 신호를 주지 않는 외부 클라이언트와 외부 감시를 끈 경우만). 운영 2026-12-17~18 에 외부 모델(nvidia:z-ai/glm-5.3-flash, 추론 high)의 도구 턴이
      *  첫 턴 209초, 이후 턴은 5분 상한과 재시도 1회를 모두 넘겨 같은 작업이 6번 '시간 상한 초과'로 실패했다.
      *  대가로 멈춘 외부 호출은 실패까지 최대 2배 오래 걸린다(남은 총 예산이 함께 막는다 — callAgentTurnWithBudget).
      *  마무리 턴에는 적용하지 않는다(장문 생성 — FINAL_TURN_MIN_MS 가 따로 보장). AGENT_TASK_TURN_CALL_TIMEOUT_MS */
     TURN_CALL_TIMEOUT_MS: parseInt(process.env.AGENT_TASK_TURN_CALL_TIMEOUT_MS || '', 10) >= 0
         ? parseInt(process.env.AGENT_TASK_TURN_CALL_TIMEOUT_MS as string, 10) : 10 * 60 * 1000,
     /** 도구 턴 모델 호출의 무응답 감시(ms) — 청크 사이 간격이 이 값을 넘으면 호출을 끊고 일시적 오류처럼 다시 시도한다. 0 이면 끔(종전처럼 비스트림).
-     *  켜면 도구 턴도 스트리밍으로 부른다(내부 모델만). 근거(2026-10-05 05:00 실측): 모델 서버는 정상 완료했는데 응답이 네트워크에서 유실돼
+     *  켜면 도구 턴도 스트리밍으로 부른다(내부 모델 — 외부는 TURN_EXTERNAL_STREAM_* 가 따로 정한다). 근거(2026-10-05 05:00 실측): 모델 서버는 정상 완료했는데 응답이 네트워크에서 유실돼
      *  호출 상한 5분을 다 채운 뒤에야 재시도했다. 상한을 줄이면 정상적인 긴 생성(최대 221초)이 끊기므로 "진행 여부"로 판별한다.
      *  감시가 걸린 호출에는 호출 상한(TURN_CALL_TIMEOUT_MS)을 적용하지 않는다 — 청크가 오는 긴 생성을 끊지 않게.
      *  실측(2026-10-05, retired-chat-model): 5,145토큰 도구 인자 생성 290초 동안 청크 간격은 4초 미만이었다.
@@ -176,6 +176,18 @@ export const AGENT_TASK_LIMITS = {
     /** 무응답 감시의 첫 청크 기한(ms) — 첫 청크 전에는 모델 서버 대기열·프롬프트 처리 시간이 들어 청크 간격보다 길게 둔다.
      *  AGENT_TASK_TURN_STREAM_FIRST_CHUNK_MS (기본 120초) */
     TURN_STREAM_FIRST_CHUNK_MS: parseInt(process.env.AGENT_TASK_TURN_STREAM_FIRST_CHUNK_MS || '', 10) || 120_000,
+    /** 외부 모델 도구 턴의 무응답 감시 — 첫 청크 기한(ms). 내부(TURN_STREAM_FIRST_CHUNK_MS)와 따로 둔다: 추론 모델은 첫 청크가 늦고,
+     *  추론을 델타로 흘리지 않는 provider 는 답이 나올 때까지 청크가 없다(SSE 주석 keep-alive 는 청크로 세지 않는다).
+     *  근거: 운영 2026-12-18 작업 54ec0a3d — 외부 추론 모델의 첫 호출이 600초 동안 아무 응답 없이 호출 상한에 걸렸고
+     *  재시도도 응답 없이 실패했다(16분). 감시는 청크 신호를 주는 외부 클라이언트(LLMClient — 게이트웨이 경유 포함)에만 걸린다.
+     *  기본 180초는 실측 전 값이다(채팅 경로 외부 기한 120초보다 길게 — 도구 턴은 프롬프트가 길다). 감시가 걸린 호출에는 호출 상한을 걸지 않는다(내부와 같은 규칙).
+     *  0 이면 외부 감시를 끈다(종전 — 비스트림, 호출 상한 TURN_CALL_TIMEOUT_MS 만). AGENT_TASK_TURN_EXTERNAL_STREAM_FIRST_CHUNK_MS */
+    TURN_EXTERNAL_STREAM_FIRST_CHUNK_MS: parseInt(process.env.AGENT_TASK_TURN_EXTERNAL_STREAM_FIRST_CHUNK_MS || '', 10) >= 0
+        ? parseInt(process.env.AGENT_TASK_TURN_EXTERNAL_STREAM_FIRST_CHUNK_MS as string, 10) : 180_000,
+    /** 외부 모델 도구 턴의 무응답 감시 — 첫 청크 뒤 청크 사이 기한(ms). 기본 120초는 실측 전 값(채팅 경로 외부 유휴 기한과 같다).
+     *  0 이면 외부 감시를 끈다(종전). AGENT_TASK_TURN_EXTERNAL_STREAM_IDLE_MS */
+    TURN_EXTERNAL_STREAM_IDLE_MS: parseInt(process.env.AGENT_TASK_TURN_EXTERNAL_STREAM_IDLE_MS || '', 10) >= 0
+        ? parseInt(process.env.AGENT_TASK_TURN_EXTERNAL_STREAM_IDLE_MS as string, 10) : 120_000,
     /** 호출 상한에 걸린 호출을 다시 시도하는 횟수(정상적으로 긴 생성이 되풀이되지 않게 작게 둔다). AGENT_TASK_TURN_CALL_TIMEOUT_RETRY_MAX */
     TURN_CALL_TIMEOUT_RETRY_MAX: parseInt(process.env.AGENT_TASK_TURN_CALL_TIMEOUT_RETRY_MAX || '1', 10),
     /** 빈 응답(본문·도구 호출 없음)을 되묻는 횟수. 넘으면 종전대로 완료 관문으로 보낸다. AGENT_TASK_EMPTY_RESPONSE_MAX_RETRIES */
