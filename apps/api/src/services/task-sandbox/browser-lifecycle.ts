@@ -269,7 +269,15 @@ export function connectBrowserLifecycle(): void {
         loadLoginState: (taskId) => readLoginState(taskId),
         afterCall: (taskId) => { void saveBrowserLoginState(taskId); },
         evictIdle: (exceptTaskId, holders) => evictIdleBrowser(exceptTaskId, holders),
+        restoreSlots: () => restoreBrowserSlots(),
     });
+}
+
+/** 다시 뜬 서버의 첫 자리 배정 전 — 떠 있는 이 설치의 컨테이너를 자리로 적는다. docker 를 읽지 못하면 던진다 */
+export async function restoreBrowserSlots(ports: LifecyclePorts = defaultPorts()): Promise<void> {
+    const containers = await ports.list();
+    if (!containers) throw new Error('브라우저 컨테이너 목록을 읽지 못했습니다');
+    syncSlots(containers, await ports.repo.listSessionsToCheck());
 }
 // 라우트와 작업 실행이 모두 이 모듈을 불러온다 — 부팅 순서와 상관없이 첫 브라우저부터 이어지게 한다
 connectBrowserLifecycle();

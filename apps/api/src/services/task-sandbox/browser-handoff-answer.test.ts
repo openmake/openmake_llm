@@ -18,7 +18,7 @@ const input = { taskId: 't1', approvalId: 'a1', text: '로그인했습니다', a
 
 describe('answerHandoffQuestion — 이미 닫힌 질문', () => {
     it('앞선 요청이 답을 저장했으면 already_answered', async () => {
-        const { p } = ports({ status: 'approved', answer_text: '로그인했습니다', consumed_at: new Date() });
+        const { p } = ports({ status: 'approved', answer_text: '로그인했습니다', consumed_at: new Date().toISOString() });
         expect(await answerHandoffQuestion(input, p)).toEqual({ answer: 'already_answered', resumed: false });
     });
 

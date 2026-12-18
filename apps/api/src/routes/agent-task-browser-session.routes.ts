@@ -25,6 +25,7 @@ import {
     continueBrowserTakeover, forceBrowserTakeover, getBrowserControl, getBrowserScreenshot, releaseBrowser, sendBrowserInput,
     takeOverBrowser, type BrowserControlView,
 } from '../services/task-sandbox/browser-handover';
+import { browserInputDeadline, INPUT_TIMED_OUT, untilDeadline } from '../services/task-sandbox/browser-input-deadline';
 import { answerHandoffQuestion } from '../services/task-sandbox/browser-handoff-answer';
 import { isEndedTask, saveBrowserLoginState } from '../services/task-sandbox/browser-lifecycle';
 import {
@@ -153,8 +154,14 @@ browserSessionRouter.post('/:taskId/browser-session/input', browserSessionInputL
     const body = parseBody(res, browserSessionInputSchema, req.body);
     if (!body) return;
     const { epoch, ...input } = body;
-    if (input.op === 'goto' && await isBlockedSessionUrl(input.url)) return res.status(400).json(badRequest(BLOCKED_URL));
-    const r = await sendBrowserInput(taskId, epoch, input);
+    // 응답 상한은 들어온 때부터 — 주소 검사(DNS)가 늦어도 그 안에 답한다
+    const deadline = browserInputDeadline(input);
+    if (input.op === 'goto') {
+        const blocked = await untilDeadline(isBlockedSessionUrl(input.url), deadline);
+        if (blocked === INPUT_TIMED_OUT) return res.json(success({ ok: false, error: 'timeout' }));
+        if (blocked) return res.status(400).json(badRequest(BLOCKED_URL));
+    }
+    const r = await sendBrowserInput(taskId, epoch, input, undefined, { deadline });
     if (r.kind === 'conflict') return res.status(409).json(conflict(STALE));
     // 세션은 살아 있는데 조작이 실패한 경우(이동 시간 초과 등)는 화면에 사유를 보여 준다
     res.json(success({ ok: r.ok, ...(r.ok ? {} : { error: typeof r.body.error === 'string' ? r.body.error : 'failed' }) }));

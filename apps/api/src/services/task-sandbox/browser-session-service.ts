@@ -15,7 +15,7 @@ import {
 import { decideBrowserResult, type BrowserRunningOutcome } from '../../utils/browser-call-rules';
 import { createLogger } from '../../utils/logger';
 import {
-    ensureBrowserDaemon, sendBrowserDaemonCommand, toDaemonResult,
+    BrowserDaemonError, ensureBrowserDaemon, sendBrowserDaemonCommand, toDaemonResult,
     type BrowserDaemonCommand, type BrowserDaemonFence, type BrowserDaemonIdentity, type BrowserDaemonOutcome,
 } from './browser-daemon-client';
 import type { BrowserScreen } from './browser-call-output';
@@ -40,14 +40,31 @@ export interface SharedBrowserHooks {
     afterCall?: (taskId: string) => void;
     /** 자리가 없을 때 에이전트 제어 중 가장 오래 쉰 다른 작업의 브라우저를 상태 저장 뒤 내린다 — 내렸으면 true(releaseBrowserSlot 포함) */
     evictIdle?: (exceptTaskId: string, holders: ReadonlyArray<{ taskId: string; lastUsedAt: number }>) => Promise<boolean>;
+    /** 다시 뜬 서버의 첫 자리 배정 전 — 실제로 떠 있는 컨테이너를 holdBrowserSlot 으로 적는다 */
+    restoreSlots?: () => Promise<void>;
 }
 
 let hooks: SharedBrowserHooks = {};
 export function setSharedBrowserHooks(next: SharedBrowserHooks): void { hooks = next; }
 export function getSharedBrowserHooks(): SharedBrowserHooks { return hooks; }
 
-// ── 동시 실행 자리(이 서버 기준). 서버를 다시 띄우면 비어 있고, 재개된 작업이 처음 쓸 때 다시 잡는다 ──
+// ── 동시 실행 자리(이 서버 기준). 다시 뜬 서버는 첫 배정 전에 실제 컨테이너로 복원한다(hooks.restoreSlots) ──
 const slots = new Map<string, number>();
+let restored: Promise<void> | undefined;
+/** 데몬을 띄우지 못해 이 작업의 컨테이너가 남지 않는 실패 — 자리를 바로 돌려준다 */
+const NO_CONTAINER_CODES: ReadonlySet<BrowserDaemonError['code']> = new Set(['start_failed', 'not_ready', 'foreign']);
+
+/**
+ * 첫 자리 배정 전에 한 번 — 떠 있는 컨테이너를 자리로 적는다. 다시 뜬 서버가 빈 기록으로 상한을 넘겨 더 띄우지 않게 한다.
+ * docker 를 읽지 못하면 그대로 진행한다(1분 점검이 맞춘다).
+ */
+function restoreSlotsOnce(): Promise<void> {
+    if (!hooks.restoreSlots) return Promise.resolve();
+    restored ??= hooks.restoreSlots().catch((e: unknown) => {
+        logger.warn(`브라우저 자리 복원 실패(점검이 다시 맞춘다): ${e instanceof Error ? e.message : String(e)}`);
+    });
+    return restored;
+}
 
 export function releaseBrowserSlot(taskId: string): void { slots.delete(taskId); }
 export function browserSlotHolders(): Array<{ taskId: string; lastUsedAt: number }> {
@@ -55,8 +72,11 @@ export function browserSlotHolders(): Array<{ taskId: string; lastUsedAt: number
 }
 /** 상한과 상관없이 자리를 적는다 — 사용자의 넘겨받기(기다리지 않는다)와 이미 떠 있는 컨테이너. 넘친 만큼은 점검이 쉬는 것부터 내린다 */
 export function holdBrowserSlot(taskId: string, lastUsedAt = Date.now()): void { slots.set(taskId, lastUsedAt); }
-/** 시험 전용 */
-export function resetBrowserSlotsForTest(): void { slots.clear(); }
+/** 시험 전용 — restore 를 주면 다음 배정 때 그것으로 복원한다(주지 않으면 복원을 마친 것으로 둔다) */
+export function resetBrowserSlotsForTest(restore = false): void {
+    slots.clear();
+    restored = restore ? undefined : Promise.resolve();
+}
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -64,6 +84,7 @@ export async function acquireBrowserSlot(
     taskId: string, opts: { signal?: AbortSignal; waitMs?: number; sleep?: (ms: number) => Promise<void> } = {},
 ): Promise<boolean> {
     const deadline = Date.now() + (opts.waitMs ?? BROWSER_CALL.CAPACITY_WAIT_MS);
+    await restoreSlotsOnce();
     for (;;) {
         if (slots.has(taskId) || slots.size < BROWSER_CALL.MAX_DAEMONS) {
             slots.set(taskId, Date.now());
@@ -190,6 +211,9 @@ export class SharedBrowserSession {
         try {
             daemon = await this.daemon.ensure(this.taskId, fenceOf(row));
         } catch (e) {
+            // 띄우지 못해 이 작업의 컨테이너가 없다 — 잡은 자리를 바로 돌려준다(점검을 기다리면 다른 작업이 capacity 로 기다린다).
+            // 떠 있지만 응답을 모르는 데몬(unknown·rejected)은 컨테이너가 남아 있으므로 자리를 둔다.
+            if (e instanceof BrowserDaemonError && NO_CONTAINER_CODES.has(e.code)) releaseBrowserSlot(this.taskId);
             return { kind: 'failed', message: e instanceof Error ? e.message : String(e) };
         }
         let reopened = false;

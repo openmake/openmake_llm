@@ -13,12 +13,14 @@
  */
 import { Router, Request, Response } from 'express';
 import { createLogger } from '../utils/logger';
-import { success, badRequest, notFound } from '../utils/api-response';
+import { success, badRequest, notFound, serviceUnavailable } from '../utils/api-response';
 import { asyncHandler } from '../utils/error-handler';
 import { assertResourceOwnerOrAdmin } from '../auth/ownership';
 import { getPool } from '../data/models/unified-database';
 import { AgentTaskRepository } from '../data/repositories/agent-task-repository';
 import { getApprovalRegistry } from '../services/task-sandbox/approval-gate';
+import { answerHandoffQuestion } from '../services/task-sandbox/browser-handoff-answer';
+import { isBrowserHandoffQuestion } from '../data/repositories/agent-task-approval-repository';
 import { AGENT_TASK_LIMITS, APPROVAL_RECENT_WINDOW_MS } from '../config/runtime-limits';
 import { loadOwnedTask } from './agent-task.helpers';
 import { membershipsFor } from '../services/org/membership-cache';
@@ -183,6 +185,14 @@ router.post('/approvals/:approvalId/answer', asyncHandler(async (req: Request, r
     if (!pending) return res.status(404).json(notFound('대기 중인 승인 요청을 찾을 수 없습니다(만료 가능).'));
     assertApprovalActor(pending, req.user!);
 
+    // 브라우저 조작을 부탁한 질문은 반환 경로와 같은 순서로 끝낸다 — 답 저장 확인 → 대기자 깨움 → 결과 스텝 저장 → 소비.
+    // 일반 answer 는 살아 있는 대기자에게 바로 소비된 답으로 넘겨, 결과 스텝 저장 전에 서버가 멈추면 재개가 답을 찾지 못했다
+    if (isBrowserHandoffQuestion(pending.toolName, pending.args)) {
+        const out = await answerHandoffQuestion({ taskId: pending.taskId, approvalId, text, actorId: String(req.user!.id) });
+        if (out.answer === 'failed') return res.status(503).json(serviceUnavailable('답을 저장하지 못했습니다. 다시 보내 주세요.'));
+        if (out.answer === 'expired') return res.status(404).json(notFound('대기 중인 승인 요청을 찾을 수 없습니다(만료 가능).'));
+        return res.json(success({ approvalId, answered: true, resumed: out.resumed }));
+    }
     const ok = await registry.answer(approvalId, text, String(req.user!.id));
     if (!ok) return res.status(404).json(notFound('대기 중인 승인 요청을 찾을 수 없습니다(만료 가능).'));
     res.json(success({ approvalId, answered: true, resumed: await resumeIfParked(pending.taskId) }));

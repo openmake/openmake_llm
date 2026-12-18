@@ -28,6 +28,8 @@ import { useErrorText } from "@/lib/error-text";
 interface Frame { image: string | null; url: string; title: string }
 type ScreenshotData = Frame & { control?: unknown; epoch?: number };
 const MERGE_LIMITS = { typeMaxChars: BROWSER_TAKEOVER_TYPE_MAX_CHARS, scrollMaxPx: BROWSER_TAKEOVER_SCROLL_STEP_MAX_PX };
+/** 화면을 보고 하는 입력인가 — 주소 이동·뒤로는 화면이 없어도 보낸다(멈춘 페이지에서 벗어날 수 있게) */
+const needsScreen = (input: TakeoverSessionInput) => input.op !== "goto" && input.op !== "back";
 
 export interface TakeoverScreenHandle {
   /** 줄에 남은 입력(모아 둔 스크롤 포함)이 모두 끝날 때까지 기다린다 — 돌려주기 전에 부른다 */
@@ -62,6 +64,8 @@ export function TakeoverScreen({ taskId, epoch, paused, onLost, handle }: {
   const epochRef = useRef(epoch);
   const pendingScroll = useRef(0);
   const scrollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // 화면을 받은 세대 — 지금 세대의 화면이 오기 전에는 화면을 보고 하는 입력(클릭·키·글자·스크롤)을 받지 않는다
+  const frameEpoch = useRef<number | null>(null);
   useEffect(() => { pausedRef.current = paused; }, [paused]);
   // 입력 줄 — 처음 쓸 때 한 번 만든다(렌더 밖). 보내기·결과 처리 함수는 아래 effect 가 그릴 때마다 새것으로 바꿔 끼운다
   const queueRef = useRef<SerialInputQueue<TakeoverSessionInput> | null>(null);
@@ -75,9 +79,18 @@ export function TakeoverScreen({ taskId, epoch, paused, onLost, handle }: {
     );
     return queueRef.current;
   }, []);
-  // 세대가 바뀌었다 — 이전 세대에 친 입력은 보내지 않는다
+  // 세대가 바뀌었다 — 이전 세대에 친 입력(모아 두던 스크롤 포함)은 보내지 않고, 이전 화면을 지운다.
+  // 새 세대의 화면이 올 때까지 이전 화면의 좌표로 클릭하지 않게 한다
   useEffect(() => {
-    if (epochRef.current !== epoch) inputQueue().drop();
+    if (epochRef.current !== epoch) {
+      inputQueue().drop();
+      pendingScroll.current = 0;
+      if (scrollTimer.current) { clearTimeout(scrollTimer.current); scrollTimer.current = null; }
+      frameEpoch.current = null;
+      setFrame(null);
+      addressDirty.current = false;
+      setAddress("");
+    }
     epochRef.current = epoch;
   }, [epoch, inputQueue]);
   // 화면이 닫힌다 — 남은 입력을 버리고, 보내는 중이던 요청의 결과도 무시한다
@@ -96,7 +109,8 @@ export function TakeoverScreen({ taskId, epoch, paused, onLost, handle }: {
       if (!next) return;
       // 제어가 사용자에게 없거나 다른 세대다(유휴 자동 반환·다른 창의 돌려주기) — 창이 상태를 다시 묻는다
       if (sessionControl(next) !== "user" || (typeof next.epoch === "number" && next.epoch !== epochRef.current)) { onLost(); return; }
-      // 이동 중이라 캡처가 없으면 직전 화면을 유지한다
+      // 이동 중이라 캡처가 없으면 직전 화면을 유지한다(세대가 바뀌면 직전 화면은 이미 지웠다)
+      if (next.image) frameEpoch.current = epochRef.current;
       setFrame((prev) => (next.image ? next : prev ? { ...prev, url: next.url || prev.url } : next));
       if (!addressDirty.current && next.url) setAddress(next.url);
     } catch (e) {
@@ -105,6 +119,9 @@ export function TakeoverScreen({ taskId, epoch, paused, onLost, handle }: {
       loading.current = false;
     }
   }, [taskId, onLost]);
+
+  // 세대가 바뀌면 새 화면을 바로 받는다 — 받기 전에는 화면을 보고 하는 입력을 받지 않는다
+  useEffect(() => { if (frameEpoch.current !== epoch) void refresh(); }, [epoch, refresh]);
 
   // 조작 화면의 Escape 는 원격 페이지 몫이다 — 창의 포커스 가둠(useFocusTrap)이 창을 숨기지 않도록 먼저 표시한다.
   // 가둠은 창 노드에서 듣고 React 처리기는 그보다 바깥(루트)에서 돌기 때문에 화면 요소에 직접 단다.
@@ -167,19 +184,22 @@ export function TakeoverScreen({ taskId, epoch, paused, onLost, handle }: {
     inputsSettledRef.current = onInputsSettled;
   }, [postInput, onInputsSettled]);
 
-  const send = useCallback((input: TakeoverSessionInput) => {
-    if (pausedRef.current) return;
-    setError(null);
-    inputQueue().push(input);
-  }, [inputQueue]);
-
-  // 모아 두던 스크롤을 바로 줄에 넣는다(돌려주기 직전)
+  // 모아 두던 스크롤을 바로 줄에 넣는다 — 다른 입력보다 먼저(사용자가 한 순서), 돌려주기 직전에도
   const pushPendingScroll = useCallback(() => {
     if (scrollTimer.current) { clearTimeout(scrollTimer.current); scrollTimer.current = null; }
     const dy = Math.max(-BROWSER_TAKEOVER_SCROLL_STEP_MAX_PX, Math.min(BROWSER_TAKEOVER_SCROLL_STEP_MAX_PX, Math.round(pendingScroll.current)));
     pendingScroll.current = 0;
     if (dy !== 0) inputQueue().push({ op: "scroll", dy });
   }, [inputQueue]);
+
+  const send = useCallback((input: TakeoverSessionInput) => {
+    if (pausedRef.current) return;
+    // 지금 세대의 화면을 받기 전에는 화면을 기준으로 한 입력을 받지 않는다(주소 이동·뒤로는 화면과 무관하다)
+    if (needsScreen(input) && frameEpoch.current !== epochRef.current) return;
+    setError(null);
+    pushPendingScroll();
+    inputQueue().push(input);
+  }, [inputQueue, pushPendingScroll]);
 
   useImperativeHandle(handle, () => ({
     flush: () => { pushPendingScroll(); return inputQueue().flush(); },
@@ -201,6 +221,7 @@ export function TakeoverScreen({ taskId, epoch, paused, onLost, handle }: {
   }
 
   function onScreenWheel(e: React.WheelEvent) {
+    if (pausedRef.current || frameEpoch.current !== epochRef.current) return;
     // 휠 이벤트는 잘게 쏟아진다 — 모아서 한 번에 보낸다
     pendingScroll.current += e.deltaY;
     if (scrollTimer.current) return;

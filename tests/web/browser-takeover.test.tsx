@@ -11,6 +11,7 @@ import { BrowserTakeover } from '../../apps/web/components/agent-tasks/browser-t
 import { StepApprovals } from '../../apps/web/components/agent-tasks/step-approvals';
 import { TaskApprovals } from '../../apps/web/components/approvals/task-approvals';
 import { BROWSER_HANDOVER_FORCE_AFTER_MS, BROWSER_HANDOVER_POLL_MS } from '../../apps/web/lib/constants/ui-limits';
+import messages from '../../apps/web/messages/ko.json';
 import { confirmButtonOf, confirmDialogOf, readConfirm } from './confirm-test-helpers';
 import {
   SESSION, advance, byText, click, dialog, posts, screenshot, settle, setup, status, tk, typeInto, useFakeClock, type Call,
@@ -219,6 +220,51 @@ test('답변만 실패하면 "반환 완료, 답변 미완료"와 다시 보내�
     ]);
     assert.ok(!dialog());
     assert.equal(env.toasts.at(-1)?.message, tk.answered);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test('질문에서 연 창을 숨겼다가 옆 카드로 다시 열어도, 답만 실패하면 제어가 돌아간 뒤에도 다시 보내기 화면이 남는다', async () => {
+  const answers = ['failed', 'answered'];
+  const env = setup(questionServer(() => ({ released: true, answer: answers.shift(), resumed: false })));
+  try {
+    await env.render(<><StepApprovals items={[handoffItem]} onDone={() => {}} /><BrowserTakeover taskId="t1" status="running" /></>);
+    await settle();
+    await click(document.querySelector('[data-browser-handoff]'));
+    assert.equal(dialog()?.dataset.takeoverPhase, 'user');
+    await click(byText(tk.hide));
+    assert.ok(!dialog(), '숨겼다');
+    await click(byText(tk.reopen));
+    assert.equal(dialog()?.dataset.takeoverPhase, 'user', '옆 카드에서 같은 질문의 창으로 다시 열었다');
+    await typeInto(document.querySelector<HTMLInputElement>(`input[aria-label="${tk.answerLabel}"]`)!, '로그인 끝났어요');
+    await click(byText(tk.complete));
+    // 반환은 끝나 서버는 에이전트 제어다 — 옆 카드가 재조회해도 창을 지우지 않는다
+    assert.equal(dialog()?.dataset.takeoverPhase, 'answer_failed');
+    await click(byText(tk.resend));
+    assert.deepEqual(posts(env.calls, `${SESSION}/release`).map((c) => c.body), [
+      { epoch: 10, approvalId: 'ap-9', text: '로그인 끝났어요' },
+      { epoch: 10, approvalId: 'ap-9', text: '로그인 끝났어요' },
+    ]);
+    assert.ok(!dialog());
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test('승인·거절로 답하는 질문(미해결 쓰기 확인)은 입력란 대신 승인 버튼 — /approve 로 보낸다(자동 승인은 없다)', async () => {
+  const ak = messages.agentTasks;
+  const confirmItem = { approvalId: 'ap-7', taskId: 't1', toolName: 'ask_human', args: { question: '다시 써도 될까요?', answerMode: 'approval' } };
+  const env = setup(() => ({}));
+  try {
+    await env.render(<StepApprovals items={[confirmItem]} onDone={() => {}} />);
+    await settle();
+    const card = document.querySelector('section')!;
+    assert.equal(card.querySelectorAll('input').length, 0, '글 답 입력란이 없다');
+    assert.ok(byText(ak.approve), '승인 버튼');
+    assert.ok(!byText(ak.autoApprove), '질문형이라 자동 승인은 없다');
+    await click(byText(ak.approve));
+    assert.equal(posts(env.calls, '/api/agent-tasks/approvals/ap-7/approve').length, 1);
   } finally {
     await env.cleanup();
   }
