@@ -12,7 +12,7 @@
     · Model Gateway/Durable Runtime = have (provider-router, 7상태 머신, boot-recovery)
       단 큐는 opt-in(AGENT_TASK_QUEUE_ENABLED), 체크포인트는 턴 단위
     · Tool/Sandbox/Approval = partial (정책 엔진 없음, 승인 대기는 인메모리)
-    · Execution Graph = plan (agent_tasks.plan 은 평면 JSONB 리스트)
+    · Execution Graph = plan (agent_tasks.plan 의 단계는 선행 단계 after · 완료 기준 done_when 을 가진다. 실행은 한 턴씩)
     · Memory = Procedural have / Episodic partial(파생) / Semantic plan(pgvector 없음)
     · Observability = partial (OTel·게이트 리포트 있음, 1급 감사 보고서 없음)
     · Control Plane = plan (스키마에 tenant·project·workspace 컬럼 자체가 없음)
@@ -139,7 +139,7 @@ const D = {
   agent: [
     ['have', 'Durable Task Runtime', { ko: '7상태 머신 · 턴 종료 체크포인트 · 부팅 자동 복구 · 스케줄', en: 'Seven-state machine · end-of-turn checkpoints · boot recovery · schedules' }],
     ['partial', { ko: '큐 · 멱등 재실행', en: 'Queue · idempotent replay' }, { ko: '동시성 큐는 opt-in·단일 프로세스. 턴 중간 크래시는 도구 호출을 재실행한다', en: 'The queue is opt-in and in-process. A crash mid-turn re-runs that turn’s tool calls' }],
-    ['plan', 'Execution Graph', { ko: '노드마다 의존성 · 권한 · 비용 한도 · 재시도 · 완료 기준. 지금 계획은 평면 리스트', en: 'Per-node dependencies · permissions · cost cap · retry · completion criteria. Today the plan is a flat list' }],
+    ['plan', 'Execution Graph', { ko: '계획 단계에 선행 단계 · 완료 기준이 있다(실행은 한 턴씩). 남은 것: 노드별 권한 · 재시도 정책 · 조건 분기', en: 'Plan steps carry prerequisites · completion criteria (execution is still one turn at a time). Remaining: per-node permissions · retry policy · conditional branches' }],
     ['partial', { ko: 'Approval Workflow', en: 'Approval workflow' }, { ko: '승인 3모드는 동작. 대기 자체는 메모리에 있어 재시작을 넘기지 못한다', en: 'Three approval modes work. The wait itself lives in memory and does not survive a restart' }],
   ],
   exec: [
@@ -167,7 +167,7 @@ const ORDER = {
   ko: [
     ['#059669', 'Durable Task Runtime', '구현 완료 — 남은 것은 턴 이하 내구성'],
     ['#059669', '도구 · 승인 · 샌드박스', '대부분 완료 — 남은 것은 선언형 정책 엔진'],
-    ['#2563eb', 'Execution Graph', '다음 단계 — 선형 턴 루프를 대체하는 계획 단위'],
+    ['#2563eb', 'Execution Graph', '선행 단계 · 완료 기준은 반영 — 노드별 권한 · 재시도 · 조건 분기는 수요 확인 뒤 검토'],
     ['#2563eb', 'Agent · Skill manifest', '진행 중 — 역할 표준화와 패키지 단위'],
     ['#7c3aed', '범위 있는 Memory', 'Semantic 저장소와 출처·만료'],
     ['#7c3aed', '조직 Control Plane', 'tenant · project · 예산 · 반출 통제'],
@@ -175,7 +175,7 @@ const ORDER = {
   en: [
     ['#059669', 'Durable task runtime', 'Built — what remains is sub-turn durability'],
     ['#059669', 'Tools · approval · sandbox', 'Mostly built — what remains is a declarative policy engine'],
-    ['#2563eb', 'Execution graph', 'Next — the planning unit that replaces the linear turn loop'],
+    ['#2563eb', 'Execution graph', 'Prerequisites and completion criteria are in — per-node permissions, retries and conditional branches once demand is confirmed'],
     ['#2563eb', 'Agent · skill manifests', 'In progress — standard roles and a package unit'],
     ['#7c3aed', 'Scoped memory', 'A semantic store, plus source and expiry'],
     ['#7c3aed', 'Organization control plane', 'tenant · project · budget · egress control'],

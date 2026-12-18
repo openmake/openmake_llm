@@ -166,6 +166,7 @@ An agent task pursues a goal across many tool-calling turns. Agents can:
 - ✓ Templates, scheduled runs, and shareable task results
 - ✓ Local execution through OpenMake Code (macOS), OpenMake Companion (Windows), or the OpenMake Code CLI, with path scoping, command confirmation, and Git worktree isolation
 - ✓ Sub-turn durability through a persistent tool-call journal. Resumed turns reuse completed results and can request confirmation before retrying a call with an unknown outcome.
+- ✓ Plan steps can name prerequisite steps and a completion criterion, and the goal judge checks the result against those criteria. The task itself still runs one turn at a time.
 
 **Runtime settings**
 
@@ -185,7 +186,7 @@ docker --context colima-openmake build -t openmake-task-runtime:latest infra/tas
 
 **Planned**
 
-- ○ **Execution graph** — plan nodes that own their dependencies, permissions, retries, and completion criteria. Today the stored plan is a flat list of steps.
+- ○ **Execution graph** — per-node permissions and retry policies, and declarative conditional branches. We will consider them once demand is confirmed.
 - ○ **Declarative policy engine** — server-enforced permission levels beyond today's approval gate.
 - ○ **Scoped memory** — working, episodic, and semantic memory with source and expiry.
 
@@ -235,7 +236,7 @@ flowchart TB
 ```
 
 - **One execution path** — local and external models share the same streaming dispatch and tool loop. Discussion and Deep Research are separate modes, intercepted before dispatch.
-- **Planner → capabilities → synthesis** — a `simple` plan adds no extra model call. A `multi` plan is checked up front (assignments, key status, quotas), its tasks run by dependency level in parallel, and only successful media is attached to the answer.
+- **Planner → capabilities → synthesis** — a `simple` plan adds no extra model call. A `multi` plan is checked up front (assignments, key status, quotas), its tasks run in parallel as soon as the tasks they depend on finish, and only successful media is attached to the answer.
 - **Model resolution** — every model-calling subsystem resolves its model through a role or capability: user setting → administrator default → built-in default.
 - **Resilient streaming** — if a browser tab goes to the background or a socket drops, generation keeps running and the client re-attaches to the same answer.
 - **Single-host design** — the application runs under PM2; PostgreSQL, Redis, and every sandbox run in Docker.
@@ -365,7 +366,7 @@ scripts/             environment setup, CI, release, and maintenance scripts
 
 | Current — shipped | Next | Later |
 |---|---|---|
-| Multi-model gateway with role and capability routing | Execution graph | Scoped memory |
+| Multi-model gateway with role and capability routing | Execution graph: per-node permissions & retries, conditional branches (on confirmed demand) | Scoped memory |
 | Durable task runtime: checkpoints, pause/resume, restart recovery, sub-turn durability, approval waits | Declarative policy engine | Organizations, projects, and multi-tenancy |
 | Add-on contracts & manifests, tools, MCP gateway, approvals, Docker sandboxes | Reusable workflows & knowledge spaces | SSO (OIDC, SAML), budgets, deployment approvals |
 | Deep research, artifacts, local execution bridge, independent Knowledge Worker | Multi-segment task review & verification harness | Air-gapped installs, HA, Kubernetes |
