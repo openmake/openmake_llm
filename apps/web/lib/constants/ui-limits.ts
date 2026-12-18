@@ -49,6 +49,13 @@ export const BROWSER_TAKEOVER_POLL_MS = 1000;
 /** 공유 브라우저 실시간 화면(SSE) — 연결이 이만큼(ms) 안에 열리지 않으면 닫고 주기 조회로 돌아간다. */
 export const BROWSER_STREAM_CONNECT_TIMEOUT_MS = 5000;
 
+/**
+ * 공유 브라우저 실시간 화면 — 흐름이 열린 뒤 이만큼(ms) 화면이 한 장도 오지 않으면 닫고 주기 조회로 돌아간다(BROWSER_STREAM_RETRY_MS 뒤
+ * 다시 열어 본다). 정상이면 첫 화면은 1초 안에 온다 — 서버 쪽 결함으로 제어 상태만 오고 화면이 오지 않아도 화면이 얼지 않게 한다.
+ * 첫 화면 뒤의 공백은 보지 않는다(화면이 그대로면 프레임이 오지 않는 것이 정상이다).
+ */
+export const BROWSER_STREAM_FIRST_FRAME_TIMEOUT_MS = 6000;
+
 /** 공유 브라우저 실시간 화면 — 끊긴 뒤(데몬·한도·네트워크) 주기 조회로 지내다 다시 열어 보는 간격(ms). */
 export const BROWSER_STREAM_RETRY_MS = 15_000;
 

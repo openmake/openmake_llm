@@ -7,6 +7,7 @@
  * - 흐름이 끊기면 구독자가 남아 있는 동안 다시 붙는다. hello 를 못 받고 연달아 끊기면 'unavailable' 로 끝낸다.
  * - 제어권·세대는 작업마다 한 번씩(SESSION_RECHECK_MS) 읽어 구독자에게 알린다 — 어떤 화면을 누구에게 보낼지는
  *   frameVisibleTo 가 프레임의 꼬리표(데몬이 찍은 세대·사용자 제어 여부)와 이 값으로 정한다.
+ *   새로 붙은 창에는 읽어 둔 값이 아니라 붙은 뒤에 새로 읽은 값을 준다 — 읽어 둔 값은 넘겨받는 중의 handing_over 일 수 있다.
  * - 마지막 구독이 끝나면 IDLE_GRACE_MS 뒤 exec 를 끝내고 컨테이너 안에 남은 curl 도 꼬리표로 정리한다.
  * 어떤 실패도 던지지 않는다 — 화면 흐름이 브라우저 조작을 막지 않는다.
  *
@@ -116,8 +117,15 @@ export function toStreamFrame(raw: Record<string, unknown>): BrowserStreamFrame 
 
 type Listener = (ev: BrowserHubEvent) => void;
 
+/**
+ * 창 하나의 제어 상태 수신 — freshFrom 은 이 창이 받을 첫 제어 상태의 최소 읽기 순번이다(붙은 뒤에 시작한 읽기).
+ * 그 전까지는 제어 상태를 보내지 않는다 — 읽어 둔 값은 SESSION_RECHECK_MS 만큼 낡았을 수 있다(넘겨받는 중에 읽은 handing_over 로
+ * 막 넘겨받은 창을 control 로 끝냈다). null 이면 이미 받았고, 그 뒤로는 바뀔 때만 받는다.
+ */
+interface ListenerState { freshFrom: number | null }
+
 class TaskFrameHub {
-    private readonly listeners = new Set<Listener>();
+    private readonly listeners = new Map<Listener, ListenerState>();
     private child: StreamProcess | null = null;
     private execId: string | null = null;
     private startedAt = 0;
@@ -129,6 +137,9 @@ class TaskFrameHub {
     private latest: BrowserStreamFrame | null = null;
     private session: BrowserStreamSession | null = null;
     private sessionKnown = false;
+    /** 시작한 읽기의 순번과, 반영한 가장 늦은 읽기의 순번 — 늦게 끝난 앞선 읽기가 뒤의 값을 덮지 않게 */
+    private readSeq = 0;
+    private appliedSeq = 0;
     private sessionTimer: unknown = null;
     private restartTimer: unknown = null;
     private idleTimer: unknown = null;
@@ -144,11 +155,12 @@ class TaskFrameHub {
 
     subscribe(fn: Listener): () => void {
         if (this.idleTimer !== null) { this.ports.clearTimeout(this.idleTimer); this.idleTimer = null; }
-        this.listeners.add(fn);
-        if (this.sessionKnown) fn({ type: 'session', session: this.session });
+        // 제어 상태는 붙은 뒤에 새로 읽은 값으로 준다(아래 읽기가 그 순번이다). 화면은 바로 준다 — 받는 쪽이 제어 상태를 알 때까지 쥐고 있다
+        this.listeners.set(fn, { freshFrom: this.readSeq + 1 });
         if (this.latest) fn({ type: 'frame', frame: this.latest });
         if (!this.child && this.restartTimer === null) this.start();
         if (this.sessionTimer === null) void this.pollSession();
+        else void this.readSession();
         return () => {
             if (!this.listeners.delete(fn) || this.listeners.size > 0 || this.closed) return;
             this.idleTimer = this.ports.setTimeout(() => { this.idleTimer = null; this.close(null); }, BROWSER_STREAM.IDLE_GRACE_MS);
@@ -156,22 +168,43 @@ class TaskFrameHub {
     }
 
     private emit(ev: BrowserHubEvent): void {
-        for (const fn of [...this.listeners]) {
-            try { fn(ev); } catch (err) { logger.debug(`[${this.taskId}] 화면 구독자 오류: ${(err as Error).message}`); }
+        for (const fn of [...this.listeners.keys()]) this.deliver(fn, ev);
+    }
+
+    private deliver(fn: Listener, ev: BrowserHubEvent): void {
+        try { fn(ev); } catch (err) { logger.debug(`[${this.taskId}] 화면 구독자 오류: ${(err as Error).message}`); }
+    }
+
+    /**
+     * 제어 상태를 한 번 읽어 반영한다. 앞서 시작한 읽기가 늦게 끝나면 버린다. 바뀌었으면 받은 창들에게 알리고,
+     * 붙은 뒤의 첫 값을 기다리던 창에게는 바뀌지 않았어도 준다. 읽지 못하면 앞 값을 둔다 — 기다리던 창은 다음 확인에서 받는다.
+     */
+    private async readSession(): Promise<void> {
+        const seq = ++this.readSeq;
+        let next: BrowserStreamSession | null;
+        try {
+            next = await this.ports.getSession(this.taskId);
+        } catch {
+            return;
+        }
+        if (this.closed || seq <= this.appliedSeq) return;
+        this.appliedSeq = seq;
+        const changed = !this.sessionKnown || next?.control !== this.session?.control || next?.epoch !== this.session?.epoch;
+        this.session = next;
+        this.sessionKnown = true;
+        for (const [fn, state] of [...this.listeners]) {
+            if (state.freshFrom !== null) {
+                if (seq < state.freshFrom) continue;
+                state.freshFrom = null;
+            } else if (!changed) continue;
+            // 앞 창의 처리 중에 빠진 창에는 보내지 않는다
+            if (this.listeners.get(fn) === state) this.deliver(fn, { type: 'session', session: next });
         }
     }
 
     private async pollSession(): Promise<void> {
         this.sessionTimer = 'pending';
-        try {
-            const next = await this.ports.getSession(this.taskId);
-            const changed = !this.sessionKnown || next?.control !== this.session?.control || next?.epoch !== this.session?.epoch;
-            this.session = next;
-            this.sessionKnown = true;
-            if (changed && !this.closed) this.emit({ type: 'session', session: next });
-        } catch {
-            // 읽지 못하면 앞 값을 둔다 — 다음 확인에서 다시 읽는다
-        }
+        await this.readSession();
         if (this.closed) { this.sessionTimer = null; return; }
         this.sessionTimer = this.ports.setTimeout(() => { void this.pollSession(); }, BROWSER_STREAM.SESSION_RECHECK_MS);
     }

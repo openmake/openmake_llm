@@ -46,7 +46,7 @@ interface TurnCallInput {
     elapsedActiveMs: number;
     /** 마무리 턴 여부 — 최소 시간 보장 + 스트리밍 부분 본문 보존이 켜진다. */
     finalTurn: boolean;
-    /** 이 호출에서 생긴 일을 단계 기록으로 남기는 훅(stepType, 본문) — 일시적 오류 재시도·컨텍스트 절단·출력 반복·추론 강등. 동기 호출, 실패해도 호출을 막지 않을 것. */
+    /** 이 호출에서 생긴 일을 단계 기록으로 남기는 훅(stepType, 본문) — 일시적 오류 재시도·컨텍스트 절단·출력 반복·추론 강등·외부 무응답 폴백. 동기 호출, 실패해도 호출을 막지 않을 것. */
     onNote?: (stepType: string, note: string) => void;
     /** 작업 계획 단계 — 끝나지 않은 단계가 있으면 이 턴은 도구가 필수다(외부 하네스 P1, 도구 목록 길이로 정하지 않는다) */
     plan?: ReadonlyArray<{ status: string }>;
@@ -55,7 +55,7 @@ interface TurnCallInput {
 /**
  * 잔여 예산을 이 호출에 바인딩해 hang 을 끊는다(턴 사이 assertWithinLimits 까지 못 가는 경우 대비).
  * 마무리 턴은 도구 없이 장문을 생성하므로 잔여와 무관하게 FINAL_TURN_MIN_MS 를 보장하고, 그 턴만
- * 스트리밍해(도구 턴은 종전대로 비스트림) 예산 abort 시 부분 본문을 AgentTaskTurnTimeout 에 실어 던진다.
+ * 스트리밍해(도구 턴은 무응답 감시가 걸릴 때만 스트리밍 — role-client) 예산 abort 시 부분 본문을 AgentTaskTurnTimeout 에 실어 던진다.
  */
 interface TurnCallResult {
     result: Awaited<ReturnType<typeof chatTurnWithRoleFallback>>;
@@ -91,6 +91,11 @@ export async function callAgentTurnWithBudget(p: TurnCallInput): Promise<TurnCal
             // 도구 턴은 청크가 끊긴 호출을 상한 전에 끊는다(무응답 감시) — 0 이면 끔.
             idle: p.finalTurn || AGENT_TASK_LIMITS.TURN_STREAM_IDLE_MS <= 0 ? undefined
                 : { firstChunkMs: AGENT_TASK_LIMITS.TURN_STREAM_FIRST_CHUNK_MS, gapMs: AGENT_TASK_LIMITS.TURN_STREAM_IDLE_MS },
+            // 외부 모델은 따로 둔 기한으로 감시한다(추론 모델의 첫 청크가 늦다) — 청크 신호를 주는 클라이언트에만 걸린다. 0 이면 끔(종전 — 비스트림·상한만).
+            externalIdle: p.finalTurn ? undefined
+                : { firstChunkMs: AGENT_TASK_LIMITS.TURN_EXTERNAL_STREAM_FIRST_CHUNK_MS, gapMs: AGENT_TASK_LIMITS.TURN_EXTERNAL_STREAM_IDLE_MS },
+            // 외부 무응답으로 내부 기본 모델에 넘어가면 단계 기록으로 남긴다.
+            onModelFallback: (note) => { p.onNote?.('model_fallback', note); },
             // 짧은 재시도가 소진된 일시적 오류는 이 호출의 남은 예산 안에서 더 기다린다(turn-recovery).
             recoveryBudgetMs: remainingMs,
             // 재시도는 처음부터 다시 받는다 — 끊긴 시도의 부분 본문을 버려 겹치지 않게 한다.
