@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.189.1](https://github.com/openmake/openmake_llm/compare/v1.189.0...v1.189.1) (2026-12-18)
+
+
+### 🐛 버그 수정
+
+* **agent-task:** 공유 브라우저 검토의 고칠 것 8건 — 기록·반환·컨테이너·로그인 상태 ([65686bf](https://github.com/openmake/openmake_llm/commit/65686bf4656be150e907eaceb0eed1159acf6da8))
+* **agent-task:** 공유 브라우저 검토의 고칠 것 나머지 — 강제 인계·입력 시한·반환 뒤 입력·답 소비·자리 복원·웹 승인과 화면 ([e617150](https://github.com/openmake/openmake_llm/commit/e61715073dda2f3fb6629a28d0330444ff2d5df9))
+
 ## [1.189.0](https://github.com/openmake/openmake_llm/compare/v1.188.3...v1.189.0) (2026-12-18)
 
 
