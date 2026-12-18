@@ -32,7 +32,8 @@ describe('web agent-task-failure', () => {
     });
 
     it('서버가 코드로 남기는 사유는 웹도 같은 분류로 읽는다', () => {
-        for (const code of ['goal_incomplete', 'max_turns_exhausted', 'token_limit', 'timeout', 'hitl_park_expired', 'interrupted', 'interrupted_local_device', 'server restarted', 'sandbox_unavailable']) {
+        for (const code of ['goal_incomplete', 'max_turns_exhausted', 'token_limit', 'timeout', 'hitl_park_expired', 'interrupted', 'interrupted_local_device', 'server restarted', 'sandbox_unavailable',
+            'role_model_switch_refused', 'role_model_switch_stopped']) {
             expect(lib.failureClassOf(code, null)).toBe(classifyAgentTaskFailure(code));
         }
     });
@@ -71,5 +72,16 @@ describe('web agent-task-failure', () => {
             expect(typeof at(m, key)).toBe('string');
             expect((at(m, key) as string).length).toBeGreaterThan(0);
         }
+    });
+
+    it.each(LOCALES)('%s: 배정 모델을 못 써 멈춘 실패(역할 모델 전환)는 코드별 라벨과 모델 배정·전환 설정 안내를 쓴다', (locale) => {
+        const m = messages(locale);
+        for (const code of ['role_model_switch_refused', 'role_model_switch_stopped']) {
+            expect(lib.failureClassOf(code, null)).toBe('llm_error');
+            expect(lib.failureLabelKey(code, 'llm_error')).toBe(`errorReason.${code}`);
+            expect(lib.failureNextKey(code, 'llm_error')).toBe('errorReason.next.role_model_switch');
+            expect(typeof at(m, `errorReason.${code}`)).toBe('string');
+        }
+        expect(typeof at(m, 'errorReason.next.role_model_switch')).toBe('string');
     });
 });

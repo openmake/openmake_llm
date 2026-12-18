@@ -18,6 +18,7 @@ import { contributedSettings, type AddonSettingValidator } from '../addon-host/c
 import { ARBITRARY_URL_INSTALL_MODES, EXTENSION_SOURCE_POLICY_KEYS, extensionSourcePolicyProblems } from './extension-source-policy';
 import { EXTENSION_MCP_SERVER_POLICY_KEYS, extensionMcpServerPolicyProblems } from './extension-mcp-server-policy';
 import { EXTENSION_CATALOG_SYNC_KEYS } from './extension-catalog-sync';
+import { ROLE_MODEL_FALLBACK_MODES } from './role-model-fallback';
 import { smtpAddress, smtpHost, smtpPort, smtpRecipients } from './alert-smtp';
 
 /** Base 그룹 또는 add-on 이 기여한 그룹 이름 */
@@ -153,6 +154,8 @@ const BASE_SYSTEM_SETTINGS: SystemSettingDef[] = [
     { key: 'MCP_TOOL_LIST_STALE_MS', group: 'agent', secret: false, requiresRestart: false, validate: nonNegativeIntString },
     { key: 'AGENT_TASK_HITL_PARK_ON_TIMEOUT', group: 'agent', secret: false, requiresRestart: false, validate: z.enum(['true', 'false']) },
     { key: 'AGENT_TASK_QUEUE_PRIORITY_MAX', group: 'agent', secret: false, requiresRestart: false, validate: nonNegativeIntString },
+    // 역할 모델 전환 방식 기본값(ask·auto·never) — 사용자가 고르지 않았을 때. 작업 시작 때 읽는다(실시간). 규칙은 config/role-model-fallback
+    { key: 'ROLE_MODEL_FALLBACK_DEFAULT', group: 'agent', secret: false, requiresRestart: false, validate: z.enum(ROLE_MODEL_FALLBACK_MODES) },
     // 로컬 브라우저 사이트 허용 목록(Companion P2) — {"allow":["groupware.example.co.kr"],"deny":[]}. 작업이 도구를 부를 때마다 읽는다(실시간)
     { key: 'BROWSER_SITE_POLICY', group: 'agent', secret: false, requiresRestart: false, validate: browserSitePolicy },
     // 확장 원본 정책(M2, opt-in) — 설치·업데이트·카탈로그 동기화가 호출 시점에 읽는다(실시간). 규칙은 config/extension-source-policy

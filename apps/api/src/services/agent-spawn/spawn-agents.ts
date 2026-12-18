@@ -483,7 +483,7 @@ export function buildTaskSpawnFn(p: DelegateFactoryParams): SpawnFn {
         return runSpawnAgents({
             args,
             ...(noToolsReason ? { noToolsReason } : {}),
-            client: p.client,
+            client: p.currentClient?.() ?? p.client,
             tools: subTools,
             userCtx: p.userCtx,
             taskId: p.taskId,

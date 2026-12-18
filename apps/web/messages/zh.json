@@ -1240,6 +1240,8 @@
       "llm_error": "模型调用出错",
       "sandbox_unavailable": "未能准备执行环境",
       "tool_execution_unverified": "所分配的外部模型不接受工具调用，已切换到内部模型，但未能确认工具执行，因此未完成任务",
+      "role_model_switch_refused": "所分配的模型无法使用，已停止(设置：不切换)",
+      "role_model_switch_stopped": "所分配的模型无法使用，已停止(选择了停止任务或没有回答)",
       "next": {
         "goal_incomplete": "请查看结果，把缺少的部分具体写进目标后重新运行。",
         "max_turns": "请继续运行以完成剩余部分，或把目标拆小后重新运行。",
@@ -1254,7 +1256,8 @@
         "interrupted_local_device": "请重新连接桌面应用(或 CLI)，可继续时请继续运行，否则请重新运行。",
         "lease_held_elsewhere": "请稍后重新运行。",
         "recovery_limit": "可以从中断处继续运行。如果再次停在同一位置，请将目标拆小后重新运行，或通知管理员。",
-        "tool_execution_unverified": "请为代理分配支持工具调用的模型后重新运行；如果问题不需要工具，请在聊天中提问。"
+        "tool_execution_unverified": "请为代理分配支持工具调用的模型后重新运行；如果问题不需要工具，请在聊天中提问。",
+        "role_model_switch": "原因记录在步骤中。模型恢复可用后请重新运行，或在 设置 → 模型分配 中选择其他模型或更改切换方式。"
       }
     },
     "planNode": "步骤{n}",
@@ -3498,6 +3501,7 @@
     "policyHelp": {
       "EXTERNAL_MODEL_POLICY": "外部模型允许/拒绝通配 JSON。deny 与全局取并集，allow 取交集 — 组织无法解除全局拒绝。",
       "TOOL_APPROVAL_POLICY_MIN": "智能体任务审批策略下限。若比请求值更严格，则以下限为准。",
+      "ROLE_MODEL_FALLBACK_MIN": "所分配的外部模型无法使用时切换到本地的方式下限(auto < ask < never)。若比用户设置更严格，则以下限为准。计划和触发的任务始终为 auto。",
       "MCP_ALLOWED_SERVERS": "允许安装的 MCP 目录模板 id（逗号分隔）。留空 = 不限制。",
       "BROWSER_SITE_POLICY": "此组织的浏览器站点策略。拒绝列表与全局取并集。全局有允许列表时只保留两边都有的条目；全局为空时使用组织列表。清除后跟随全局。",
       "EXTENSION_SOURCE_POLICY": "扩展来源允许/拒绝规则 JSON(github、git、archive、hostPattern、catalog、internal、local、oci)。任一层的拒绝规则命中即阻止;若全局和组织都定义了允许列表,来源必须同时匹配两者。省略 allow 表示不限制,[] 表示全部阻止。仅在 EXTENSION_SOURCE_POLICY_ENFORCED 开启时生效。",
@@ -4399,5 +4403,39 @@
   },
   "time": {
     "justNow": "刚刚"
+  },
+  "modelSwitch": {
+    "title": "所分配的模型暂时无法使用",
+    "role": "角色",
+    "current": "当前模型",
+    "reason": "原因",
+    "target": "切换到",
+    "roles": {
+      "agent": "代理",
+      "spawn": "子代理"
+    },
+    "reasons": {
+      "INSUFFICIENT_CREDIT": "额度已用完",
+      "QUOTA_EXCEEDED": "已达到使用上限",
+      "NO_RESPONSE": "没有响应(原因不明)",
+      "access": "密钥、订阅或模型访问问题",
+      "other": "模型无法处理该请求({code})"
+    },
+    "choices": {
+      "local_once": "使用本地模型继续",
+      "local_always": "此角色今后一直使用本地",
+      "retry": "重试",
+      "abort": "停止任务"
+    },
+    "setting": {
+      "label": "所分配的模型无法使用时",
+      "hint": "决定在额度、上限、密钥出现问题或没有响应时是否切换到本地模型。计划和触发的任务没有人回答，因此始终切换到本地。",
+      "ask": "每次询问",
+      "auto": "始终切换到本地",
+      "never": "不切换并停止",
+      "default": "默认 — {mode}",
+      "orgMin": "根据组织策略，不能选择比“{mode}”更宽松的设置",
+      "saveFailed": "无法保存切换方式"
+    }
   }
 }

@@ -1240,6 +1240,8 @@
       "llm_error": "모델 호출 오류",
       "sandbox_unavailable": "실행 환경을 준비하지 못함",
       "tool_execution_unverified": "배정된 외부 모델이 도구 호출을 받지 않아 내부 모델로 바꿨지만, 도구 실행을 확인하지 못해 완료하지 않음",
+      "role_model_switch_refused": "배정한 모델을 쓸 수 없어 멈춤(설정: 전환하지 않음)",
+      "role_model_switch_stopped": "배정한 모델을 쓸 수 없어 멈춤(작업 중단을 골랐거나 답이 없었음)",
       "next": {
         "goal_incomplete": "결과를 확인하고, 빠진 부분을 목표에 구체적으로 적어 다시 실행하세요.",
         "max_turns": "이어하기로 남은 부분을 계속하거나, 목표를 더 작게 나눠 다시 실행하세요.",
@@ -1254,7 +1256,8 @@
         "interrupted_local_device": "데스크톱 앱(또는 CLI)을 다시 연결한 뒤, 이어하기가 있으면 이어서 하고 없으면 다시 실행하세요.",
         "lease_held_elsewhere": "잠시 뒤 다시 실행하세요.",
         "recovery_limit": "이어하기로 중단된 지점부터 다시 시도할 수 있어요. 같은 지점에서 또 멈추면 목표를 더 작게 나눠 다시 실행하거나 관리자에게 알리세요.",
-        "tool_execution_unverified": "에이전트에 도구 호출을 받는 모델을 배정한 뒤 다시 실행하거나, 도구가 필요 없는 질문이면 채팅으로 물어보세요."
+        "tool_execution_unverified": "에이전트에 도구 호출을 받는 모델을 배정한 뒤 다시 실행하거나, 도구가 필요 없는 질문이면 채팅으로 물어보세요.",
+        "role_model_switch": "사유는 단계 기록에 있어요. 모델이 다시 쓸 수 있게 되면 다시 실행하거나, 설정 → 모델 배정에서 다른 모델을 고르거나 전환 방식을 바꾸세요."
       }
     },
     "planNode": "{n}단계",
@@ -3498,6 +3501,7 @@
     "policyHelp": {
       "EXTERNAL_MODEL_POLICY": "외부 모델 허용·차단 글롭 JSON. deny 는 글로벌과 합집합, allow 는 교집합 — 글로벌 차단을 풀 수 없어요.",
       "TOOL_APPROVAL_POLICY_MIN": "에이전트 작업 승인 정책 하한. 요청값보다 엄격하면 하한이 적용돼요.",
+      "ROLE_MODEL_FALLBACK_MIN": "배정한 외부 모델을 못 쓸 때 로컬로 바꾸는 방식의 하한(auto < ask < never). 사용자 설정보다 엄격하면 하한이 적용돼요. 예약·트리거 작업은 늘 auto 예요.",
       "MCP_ALLOWED_SERVERS": "설치를 허용할 MCP 카탈로그 템플릿 id 목록(쉼표 구분). 비우면 제한 없음.",
       "BROWSER_SITE_POLICY": "이 조직의 브라우저 사이트 정책. 거부 목록은 글로벌과 합쳐져요. 허용 목록은 글로벌에 허용 목록이 있으면 양쪽에 똑같이 있는 항목만 남고, 글로벌이 비어 있으면 조직 목록을 써요. 해제하면 글로벌을 따라요.",
       "EXTENSION_SOURCE_POLICY": "확장 원본 허용·차단 규칙 JSON(github·git·archive·hostPattern·catalog·internal·local·oci). 차단은 어느 층이든 걸리면 막고, 허용 목록은 글로벌과 조직에 모두 있으면 양쪽에서 일치해야 해요. allow 를 빼면 제한 없음, [] 이면 전부 차단. EXTENSION_SOURCE_POLICY_ENFORCED 가 켜져 있을 때만 적용돼요.",
@@ -4399,5 +4403,39 @@
   },
   "time": {
     "justNow": "방금"
+  },
+  "modelSwitch": {
+    "title": "배정한 모델을 지금 쓸 수 없어요",
+    "role": "역할",
+    "current": "지금 모델",
+    "reason": "사유",
+    "target": "바꿀 모델",
+    "roles": {
+      "agent": "에이전트",
+      "spawn": "서브에이전트"
+    },
+    "reasons": {
+      "INSUFFICIENT_CREDIT": "크레딧이 떨어졌어요",
+      "QUOTA_EXCEEDED": "사용 한도를 다 썼어요",
+      "NO_RESPONSE": "응답이 오지 않아요(원인은 알 수 없어요)",
+      "access": "키·구독·모델 접근 문제예요",
+      "other": "모델이 요청을 처리하지 못했어요({code})"
+    },
+    "choices": {
+      "local_once": "로컬 모델로 계속",
+      "local_always": "이 역할은 앞으로도 로컬로",
+      "retry": "다시 시도",
+      "abort": "작업 중단"
+    },
+    "setting": {
+      "label": "배정한 모델을 쓸 수 없을 때",
+      "hint": "크레딧·한도·키 문제나 응답이 없을 때 로컬 모델로 바꿀지 정해요. 예약·트리거 작업은 답할 사람이 없어 항상 로컬로 바꿔요.",
+      "ask": "매번 묻기",
+      "auto": "항상 로컬로 전환",
+      "never": "전환하지 않고 멈춤",
+      "default": "기본값 — {mode}",
+      "orgMin": "조직 정책으로 “{mode}” 보다 느슨하게 고를 수 없어요",
+      "saveFailed": "전환 방식을 저장하지 못했어요"
+    }
   }
 }

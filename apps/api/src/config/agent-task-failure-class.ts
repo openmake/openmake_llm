@@ -32,6 +32,8 @@ const EXACT: Readonly<Record<string, AgentTaskFailureClass>> = {
     model_wait_expired: 'llm_error', // 모델 대기 상한 초과(agent-task/model-wait) — 모델 서버가 끝내 돌아오지 않았다
     recovery_limit: 'interrupted', // 진행 없이 되풀이된 자동 복구를 멈춤(boot-recovery) — 체크포인트가 남아 사용자가 이어 할 수 있다
     sandbox_unavailable: 'interrupted', // 실행 환경(샌드박스)을 받지 못해 끝냄(정책 fail) — 작업 탓이 아니고 다시 실행하면 될 수 있다
+    role_model_switch_refused: 'llm_error', // 배정 외부 모델을 못 써 멈춤 — 설정이 '전환하지 않음'(config/role-model-fallback)
+    role_model_switch_stopped: 'llm_error', // 배정 외부 모델을 못 써 멈춤 — 전환 질문에 중단·거절·응답 없음
 };
 
 /** 예외 메시지(SDK·게이트웨이 문구) — 위에서부터 첫 일치. */

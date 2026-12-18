@@ -61,4 +61,8 @@ describe('parseOrgPolicyRows', () => {
         ]);
         expect(set.browserSite).toEqual({ allow: ['ok.example.com', '*.com'], deny: ['user@bad.example.com'] });
     });
+    test('ROLE_MODEL_FALLBACK_MIN — 정해진 값(auto·ask·never)만 하한으로 받고 모르는 값은 무시', () => {
+        expect(parseOrgPolicyRows([{ key: 'ROLE_MODEL_FALLBACK_MIN', value: 'never' }]).roleModelFallbackMin).toBe('never');
+        expect(parseOrgPolicyRows([{ key: 'ROLE_MODEL_FALLBACK_MIN', value: 'always' }]).roleModelFallbackMin).toBeUndefined();
+    });
 });

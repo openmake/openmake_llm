@@ -15,6 +15,7 @@ import { ORG_CONTEXT } from '../../config/runtime-limits';
 import { parseExtensionSourcePolicy, type ExtensionSourcePolicyLayer } from '../../config/extension-source-policy';
 import { parseExtensionMcpServerPolicy, type ExtensionMcpServerPolicyLayer } from '../../config/extension-mcp-server-policy';
 import type { TaskSandboxApprovalPolicy } from '../../config/task-sandbox';
+import type { RoleModelFallbackMode } from '../../config/role-model-fallback';
 import { activeOrgForStrict, membershipsForStrict, type OrgContext } from './membership-cache';
 
 const logger = createLogger('EffectivePolicy');
@@ -29,6 +30,8 @@ export interface OrgPolicySet {
     extensionSource?: ExtensionSourcePolicyLayer;
     /** 확장 MCP 서버 정책 조직 층(§8-3) — 깨진 값도 전부 차단 층으로 남긴다(fail-closed) */
     extensionMcpServer?: ExtensionMcpServerPolicyLayer;
+    /** 역할 모델 전환 방식 하한(config/role-model-fallback) */
+    roleModelFallbackMin?: RoleModelFallbackMode;
 }
 
 export interface EffectivePolicy {
@@ -45,6 +48,8 @@ export interface EffectivePolicy {
     extensionSource?: ExtensionSourcePolicyLayer;
     /** 확장 MCP 서버 정책의 **조직 층**(§8-3) — undefined = 조직 층 없음 */
     extensionMcpServer?: ExtensionMcpServerPolicyLayer;
+    /** 역할 모델 전환 방식 하한 — undefined = 하한 없음(사용자 설정·관리자 기본값 그대로). 병합은 소비처가 더 엄격한 쪽으로(config/role-model-fallback) */
+    roleModelFallbackMin?: RoleModelFallbackMode;
     orgId: string | null;
 }
 
@@ -77,6 +82,8 @@ export function parseOrgPolicyRows(rows: Array<{ key: string; value: unknown }>)
             if (list.length > 0) out.addonAllowlist = list;
         } else if (row.key === ORG_POLICY_KEYS.BROWSER_SITE_POLICY) {
             out.browserSite = parseBrowserSitePolicy(parsed.data);
+        } else if (row.key === ORG_POLICY_KEYS.ROLE_MODEL_FALLBACK_MIN) {
+            out.roleModelFallbackMin = parsed.data as RoleModelFallbackMode;
         }
     }
     return out;
@@ -190,6 +197,7 @@ function mergeEffectivePolicy(org: OrgContext | null, set: OrgPolicySet): Effect
         browserSite: mergeBrowserSitePolicy(globalSite, set.browserSite),
         extensionSource: set.extensionSource,
         extensionMcpServer: set.extensionMcpServer,
+        roleModelFallbackMin: set.roleModelFallbackMin,
         orgId: org.orgId,
     };
 }
