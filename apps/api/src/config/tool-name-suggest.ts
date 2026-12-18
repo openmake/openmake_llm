@@ -23,6 +23,12 @@ export const TOOL_NAME_SUGGEST = {
     /** 후보를 계산할 도구 목록 상한(비용 가드). */
     maxCandidates: parseInt(process.env.TOOL_NAME_SUGGEST_MAX_CANDIDATES || '400', 10),
     /**
+     * 서버는 맞고 도구 이름만 틀렸을 때(`서버::없는도구`) 알려 줄 그 서버의 도구 이름 수 상한 — 넘으면 "외 N개" 로 줄인다.
+     * 비슷한 이름이 없는 오답(운영 2026-12-19 `execute_command` ↔ 실제 `start_process`)은 편집거리 후보가 비어
+     * 모델이 다음 턴에 고칠 단서가 없었다.
+     */
+    maxServerToolsListed: parseInt(process.env.TOOL_NAME_SUGGEST_MAX_SERVER_TOOLS || '40', 10),
+    /**
      * 셸에서 도구 이름을 명령으로 실행했을 때(`sh: 1: web_search: not found`)
      * 결과 끝에 교정 안내를 덧붙인다.
      */
