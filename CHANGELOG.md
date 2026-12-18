@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.189.2](https://github.com/openmake/openmake_llm/compare/v1.189.1...v1.189.2) (2026-12-18)
+
+
+### 🐛 버그 수정
+
+* **agent-task:** 물을 내용 없는 ask_human 은 사용자에게 보내지 않고 모델에게 되돌린다 ([42b48e3](https://github.com/openmake/openmake_llm/commit/42b48e3b31774effe7739cce50985960dde2e895))
+
 ## [1.189.1](https://github.com/openmake/openmake_llm/compare/v1.189.0...v1.189.1) (2026-12-18)
 
 
