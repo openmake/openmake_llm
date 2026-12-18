@@ -41,11 +41,14 @@ const TASK_ENDED = '작업이 끝나 브라우저를 쓸 수 없습니다.';
 const OPEN_FAILED = '브라우저를 열지 못했습니다. 잠시 후 다시 시도하세요.';
 
 /** 넘겨받을 수 없는 이유 — 상태 조회는 이것을 200 으로 돌려주고, 조작 라우트는 status 로 응답한다. */
-interface SessionIneligible { status: 400 | 403 | 409; message: string; reason: NonNullable<BrowserSessionStatus['reason']> }
+export interface SessionIneligible { status: 400 | 403 | 409; message: string; reason: NonNullable<BrowserSessionStatus['reason']> }
 type SessionTarget = { taskId: string; ineligible?: SessionIneligible };
 
-/** 소유자·실행 방식·종료·작업 공간 검증 — 작업이 없거나 권한이 없으면(loadOwnedTask) 응답을 끝내고 undefined. */
-async function resolveSessionTarget(req: Request, res: Response): Promise<SessionTarget | undefined> {
+/**
+ * 소유자·실행 방식·종료·작업 공간 검증 — 작업이 없거나 권한이 없으면(loadOwnedTask) 응답을 끝내고 undefined.
+ * 실시간 화면 흐름(agent-task-browser-stream.routes)도 같은 판정을 쓴다.
+ */
+export async function resolveSessionTarget(req: Request, res: Response): Promise<SessionTarget | undefined> {
     const task = await loadOwnedTask(req, res, req.params.taskId);
     if (!task) return undefined;
     const no = (status: SessionIneligible['status'], reason: SessionIneligible['reason'], message: string): SessionTarget =>

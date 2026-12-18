@@ -7,7 +7,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { execFileSync } from 'child_process';
 import { readLiveView } from './live-view';
-import { readLiveBrowserFrame, resetLiveFramesForTest, type LiveBrowserFrame, type LiveFramePorts } from './live-browser-frame';
+import { readLiveBrowserControl, readLiveBrowserFrame, resetLiveFramesForTest, type LiveBrowserFrame, type LiveFramePorts } from './live-browser-frame';
 import type { BrowserSessionRow } from '../../data/repositories/agent-task-browser-repository';
 import { LIVE_VIEW } from '../../config/agent-task-live-view';
 
@@ -162,5 +162,26 @@ describe('공유 브라우저에서 찍는 화면', () => {
         const image = Buffer.alloc(LIVE_VIEW.FRAME_MAX_BYTES + 1).toString('base64');
         const { frame } = await readLiveBrowserFrame('t1', setup([row()], { image, url: 'u'.repeat(5000), title: 't'.repeat(1000) }).ports);
         expect(frame).toMatchObject({ image: null, url: 'u'.repeat(2000), title: 't'.repeat(300) });
+    });
+});
+
+describe('실시간 흐름으로 화면을 받는 동안(skipFrame)', () => {
+    it('화면을 찍지 않고 제어권만 읽는다', async () => {
+        const frame = jest.fn(withFrame);
+        const control = jest.fn(async () => ({ browserControl: 'agent' as const, frame: null }));
+        expect(await readLiveView('t1', dir, { skipFrame: true }, frame, control)).toEqual({ browserControl: 'agent', browser: null, terminal: null });
+        expect(frame).not.toHaveBeenCalled();
+        expect(control).toHaveBeenCalledWith('t1');
+    });
+
+    it('제어권을 읽지 못하면 none', async () => {
+        const control = jest.fn(async () => { throw new Error('db'); });
+        expect((await readLiveView('t1', dir, { skipFrame: true }, noFrame, control)).browserControl).toBe('none');
+    });
+
+    it('readLiveBrowserControl 은 세션이 없으면 none, 있으면 그 제어권', async () => {
+        const repo = (row: Partial<BrowserSessionRow> | undefined) => ({ getSession: async () => row as BrowserSessionRow | undefined });
+        expect(await readLiveBrowserControl('t1', { repo: repo(undefined) })).toEqual({ browserControl: 'none', frame: null });
+        expect(await readLiveBrowserControl('t1', { repo: repo({ control: 'user' }) })).toEqual({ browserControl: 'user', frame: null });
     });
 });

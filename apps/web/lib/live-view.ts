@@ -18,6 +18,14 @@ export function nextLivePollDelay(s: { status: string | undefined; visible: bool
   return LIVE_VIEW_POLL_MS;
 }
 
+/**
+ * 브라우저 화면을 실시간 흐름(SSE)으로 받을까 — 조회가 도는 동안(실행 중·탭 보임·대상) 에이전트가 브라우저를 쥐고 있을 때만.
+ * 흐름이 열려 있는 동안 조회는 화면을 빼고(browser=0) 터미널·제어권만 읽는다.
+ */
+export function shouldStreamLiveBrowser(s: { status: string | undefined; visible: boolean; eligible: boolean | null; browserControl: unknown }): boolean {
+  return s.eligible === true && s.browserControl === "agent" && nextLivePollDelay(s) !== null;
+}
+
 /** 시간이 지나면 풀릴 수 있는 "대상 아님" 이유 — 작업 폴더 경로가 아직 없음·폴더 없음(시작 직후·재개 직후). */
 export const LIVE_RECHECK_REASONS: readonly string[] = ["not_sandbox", "workspace_gone"];
 

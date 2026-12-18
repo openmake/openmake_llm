@@ -9,11 +9,15 @@
  * 입력은 한 줄로 세워 앞 요청이 끝난 뒤 다음을 보낸다(lib/browser-input-queue) — 키마다 동시에 보내면 서버에 닿는
  * 순서가 바뀔 수 있다. 실패·409 면 줄에 남은 입력을 버리고, 세대가 바뀌거나 화면이 닫혀도 버린다.
  * 창은 돌려주기 전에 `handle.flush()` 로 남은 입력이 끝나기를 기다린다.
+ *
+ * 화면은 실시간 흐름(lib/browser-frame-stream, SSE)으로 받는다 — 흐름이 열려 있거나 여는 중이면 스크린샷 조회를 쉬고,
+ * 흐름을 못 쓰면(옛 데몬·한도·끊김) 종전 주기 조회로 돌아간다. 흐름의 state 가 제어·세대 어긋남을 알리면 `onLost`.
  */
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { useTranslations } from "next-intl";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import { ApiClient, ApiError } from "@/lib/api-client";
+import { useBrowserFrameStream, type BrowserStreamFrame, type BrowserStreamPhase, type BrowserStreamState } from "@/lib/browser-frame-stream";
 import { SerialInputQueue, type InputFlushResult, type InputSendResult } from "@/lib/browser-input-queue";
 import {
   browserSessionPath, classifyInputError, keyToInput, mergeTakeoverInputs, sessionControl, toViewportPoint,
@@ -99,8 +103,25 @@ export function TakeoverScreen({ taskId, epoch, paused, onLost, handle }: {
     return () => queue.drop();
   }, [inputQueue]);
 
+  // 실시간 흐름 — 열려 있거나 여는 중이면 아래 조회는 쉰다(둘을 함께 돌리지 않는다)
+  const streamPhaseRef = useRef<BrowserStreamPhase>("idle");
+  const onStreamFrame = useCallback((f: BrowserStreamFrame) => {
+    if (!alive.current || pausedRef.current || f.epoch !== epochRef.current) return;
+    frameEpoch.current = epochRef.current;
+    setFrame({ image: f.image, url: f.url, title: f.title });
+    if (!addressDirty.current && f.url) setAddress(f.url);
+  }, []);
+  const onStreamState = useCallback((s: BrowserStreamState) => {
+    if (!alive.current || pausedRef.current) return;
+    // 제어가 사용자에게 없거나 다른 세대다(유휴 자동 반환·다른 창의 돌려주기) — 창이 상태를 다시 묻는다
+    if (s.control !== "user" || s.epoch !== epochRef.current) onLost();
+  }, [onLost]);
+  const streamPhase = useBrowserFrameStream({
+    taskId, view: "takeover", epoch, enabled: !paused, onFrame: onStreamFrame, onState: onStreamState,
+  });
+
   const refresh = useCallback(async () => {
-    if (!alive.current || pausedRef.current || loading.current) return;
+    if (!alive.current || pausedRef.current || loading.current || streamPhaseRef.current !== "idle") return;
     loading.current = true;
     try {
       const r = await ApiClient.get<{ data: ScreenshotData }>(`${browserSessionPath(taskId)}/screenshot`, { redirectOnUnauthorized: false });
@@ -119,6 +140,13 @@ export function TakeoverScreen({ taskId, epoch, paused, onLost, handle }: {
       loading.current = false;
     }
   }, [taskId, onLost]);
+
+  // 흐름이 닫혀 조회로 돌아오면 다음 주기를 기다리지 않고 바로 화면을 받는다
+  useEffect(() => {
+    const was = streamPhaseRef.current;
+    streamPhaseRef.current = streamPhase;
+    if (streamPhase === "idle" && was !== "idle") void refresh();
+  }, [streamPhase, refresh]);
 
   // 세대가 바뀌면 새 화면을 바로 받는다 — 받기 전에는 화면을 보고 하는 입력을 받지 않는다
   useEffect(() => { if (frameEpoch.current !== epoch) void refresh(); }, [epoch, refresh]);

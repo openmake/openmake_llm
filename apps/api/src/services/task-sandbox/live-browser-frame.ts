@@ -30,6 +30,14 @@ export interface LiveFramePorts {
 }
 const defaultPorts = (): LiveFramePorts => ({ repo: new AgentTaskBrowserRepository(getPool()), send: sendBrowserDaemonCommand, now: Date.now });
 
+/** 제어권만 읽는다 — 화면이 실시간 흐름(SSE)으로 프레임을 받는 동안 조회가 화면을 다시 찍지 않게 */
+export async function readLiveBrowserControl(
+    taskId: string, ports: Pick<LiveFramePorts, 'repo'> = defaultPorts(),
+): Promise<{ browserControl: BrowserControl; frame: null }> {
+    const row = await ports.repo.getSession(taskId);
+    return { browserControl: row?.control ?? 'none', frame: null };
+}
+
 export async function readLiveBrowserFrame(
     taskId: string, ports: LiveFramePorts = defaultPorts(),
 ): Promise<{ browserControl: BrowserControl; frame: LiveBrowserFrame | null }> {
