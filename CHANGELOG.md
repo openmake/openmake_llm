@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.191.1](https://github.com/openmake/openmake_llm/compare/v1.191.0...v1.191.1) (2026-12-18)
+
+
+### 🐛 버그 수정
+
+* **agent-task:** 실시간 흐름이 살아 있는 동안에는 멈춘 화면에 "N초 전 화면"을 띄우지 않는다 ([9c515d9](https://github.com/openmake/openmake_llm/commit/9c515d9dd232bea1fe54aa9968dda441c7a7cc75))
+
 ## [1.191.0](https://github.com/openmake/openmake_llm/compare/v1.190.2...v1.191.0) (2026-12-18)
 
 
