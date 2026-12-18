@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.191.2](https://github.com/openmake/openmake_llm/compare/v1.191.1...v1.191.2) (2026-12-18)
+
+
+### 🐛 버그 수정
+
+* **mcp:** mcp_call 의 안내 문구를 runtime-ports 포트로 받아 add-on 경계 검사를 통과시킨다 ([c9ea802](https://github.com/openmake/openmake_llm/commit/c9ea802d33d9cae01dc1ed0837adca3a5b67a3ff))
+* **mcp:** 서버에 없는 도구를 부르면 그 서버의 도구 이름을 알려 준다 ([ab6fe08](https://github.com/openmake/openmake_llm/commit/ab6fe087b077a2f52459e231ecc336b646be24de))
+
 ## [1.191.1](https://github.com/openmake/openmake_llm/compare/v1.191.0...v1.191.1) (2026-12-18)
 
 
