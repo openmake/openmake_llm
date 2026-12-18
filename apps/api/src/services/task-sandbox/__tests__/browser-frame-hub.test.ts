@@ -175,23 +175,26 @@ it('창 A 가 빠진 직후 붙은 창 B 는 읽어 둔 제어 상태가 아니�
     expect(b.events.filter((e) => e.type === 'session')).toHaveLength(1);
 });
 
+/** 이 허브에 붙은 SSE 창 하나 — 보낸 이벤트를 모은다 */
+function sseClient(hubs: BrowserFrameHubs, view: 'live' | 'takeover', epoch?: number) {
+    const res = new EventEmitter() as EventEmitter & BrowserStreamSink;
+    const events: Array<{ event: string; data: Record<string, unknown> }> = [];
+    Object.assign(res, {
+        statusCode: 0, setHeader: () => undefined, flushHeaders: () => undefined,
+        write: (c: string) => {
+            const m = /^event: (\w+)\ndata: (.*)\n\n$/s.exec(c);
+            if (m) events.push({ event: m[1], data: JSON.parse(m[2]) as Record<string, unknown> });
+            return true;
+        },
+        end: () => { res.emit('close'); },
+    });
+    openBrowserStream({ userId: 'u-hub' }, res, { taskId: 't1', view, epoch, hubs });
+    return { res, events, ended: () => events.find((e) => e.event === 'end')?.data.reason ?? null };
+}
+
 it('SSE 연결 — 넘겨받은 창이 막 빠진 실시간 창의 허브에 붙어도 control 로 바로 끝나지 않고 넘겨받은 화면을 받는다', async () => {
     const s = setup({ control: 'agent', epoch: 1 });
-    const sse = (view: 'live' | 'takeover', epoch?: number) => {
-        const res = new EventEmitter() as EventEmitter & BrowserStreamSink;
-        const events: Array<{ event: string; data: Record<string, unknown> }> = [];
-        Object.assign(res, {
-            statusCode: 0, setHeader: () => undefined, flushHeaders: () => undefined,
-            write: (c: string) => {
-                const m = /^event: (\w+)\ndata: (.*)\n\n$/s.exec(c);
-                if (m) events.push({ event: m[1], data: JSON.parse(m[2]) as Record<string, unknown> });
-                return true;
-            },
-            end: () => { res.emit('close'); },
-        });
-        openBrowserStream({ userId: 'u-hub' }, res, { taskId: 't1', view, epoch, hubs: s.hubs });
-        return { res, events, ended: () => events.find((e) => e.event === 'end')?.data.reason ?? null };
-    };
+    const sse = (view: 'live' | 'takeover', epoch?: number) => sseClient(s.hubs, view, epoch);
     const live = sse('live');
     await jest.advanceTimersByTimeAsync(0);
     s.procs[0].send(HELLO + line(frame({ epoch: 1, paused: false })));
@@ -206,6 +209,22 @@ it('SSE 연결 — 넘겨받은 창이 막 빠진 실시간 창의 허브에 붙
     expect(takeover.events.map((e) => e.event)).toEqual(['state', 'frame']);
     expect(takeover.events[1].data).toMatchObject({ image: 'VVNFUg==', epoch: 2 });
     takeover.res.emit('close');
+});
+
+it('데몬의 주기 신호(ping)를 창들에게 넘기고, SSE 창은 화면이 그대로여도 그때마다 제어 상태를 다시 받는다', async () => {
+    const s = setup({ control: 'agent', epoch: 1 });
+    const a = collector();
+    s.hubs.subscribe('t1', a.fn);
+    const live = sseClient(s.hubs, 'live');
+    await jest.advanceTimersByTimeAsync(0);
+    s.procs[0].send(HELLO + line(frame({ epoch: 1, paused: false })) + line({ type: 'ping' }));
+    expect(a.events.map((e) => e.type)).toEqual(['session', 'frame', 'ping']);
+    // 화면이 그대로라 프레임은 더 오지 않는다 — 데몬 신호만 온다
+    s.procs[0].send(line({ type: 'ping' }) + line({ type: 'ping' }));
+    expect(live.events.map((e) => e.event)).toEqual(['state', 'frame', 'state', 'state', 'state']);
+    expect(live.events.filter((e) => e.event === 'state').map((e) => e.data)).toEqual(Array(4).fill({ control: 'agent', epoch: 1 }));
+    expect(live.ended()).toBeNull();
+    live.res.emit('close');
 });
 
 it('창이 붙기 전에 시작한 확인이 늦게 끝나도 그 낡은 값으로 새 창을 판단하지 않는다', async () => {
