@@ -10,6 +10,8 @@
  */
 import type { MCPToolDefinition, MCPToolResult } from '../../tool-contract/types';
 import { MCP_NAMESPACE_SEPARATOR } from '../../tool-contract/types';
+import { TOOL_NAME_SUGGEST } from '../../config/tool-name-suggest';
+import { serverToolNotFoundMessage } from '../../prompts/tool-name-notices';
 
 export const MCP_META_TOOL_NAMES = ['mcp_list_tools', 'mcp_call'] as const;
 /** resources/prompts 메타 도구(F13.2) — 상시 노출이 아니라 의도 턴(MCP_RESOURCE_INTENT_PATTERNS)에만. */
@@ -30,6 +32,18 @@ function norm(s: string): string {
 /** 모델이 적은 서버 이름과 displayName 이 같은 서버를 가리키는가. */
 function sameServer(displayName: string, server: string): boolean {
     return norm(displayName) === norm(server) || displayName.toLowerCase() === server.toLowerCase();
+}
+
+/**
+ * 사용자 풀 서버의 도구 원본 이름 전체 — 실행 경로(collectUserPoolTools)와 같은 기준이라 카탈로그 tool_allowlist 로
+ * 자동 노출에서 뺀 도구도 들어간다(mcp_call 로는 부를 수 있다).
+ */
+async function userServerToolNames(userId: string, displayName: string): Promise<string[]> {
+    const { collectUserPoolTools } = await import('./user-pool-tools');
+    const { getUserMCPPool } = await import('./user-pool');
+    return collectUserPoolTools(getUserMCPPool(), userId)
+        .filter(e => e.displayName === displayName)
+        .map(e => e.originalToolName);
 }
 
 function toolListing(displayName: string, detail: unknown): MCPToolResult {
@@ -129,13 +143,30 @@ const mcpCallTool: MCPToolDefinition = {
 
         const { getUnifiedMCPClient } = await import('./unified-client');
         const router = getUnifiedMCPClient().getToolRouter();
-        const g = router.getUserPoolToolGroups(userId).find(x => sameServer(x.displayName, server))
-            ?? router.getGlobalToolGroups().find(x => sameServer(x.displayName, server));
+        const userGroup = router.getUserPoolToolGroups(userId).find(x => sameServer(x.displayName, server));
+        const globalGroup = userGroup ? undefined : router.getGlobalToolGroups().find(x => sameServer(x.displayName, server));
+        const g = userGroup ?? globalGroup;
         if (!g) return text(`서버 '${server}' 를 찾을 수 없습니다.`);
 
         // 네임스페이스 이름으로 재구성 → executeTool 의 해석 경로 재사용(사용자 풀 우선, 없으면 전역).
         // 바깥 실행의 중단 신호를 그대로 넘긴다(#1474) — 이미 중단됐으면 디스패처가 외부 호출을 시작하지 않는다.
         const namespaced = `${g.displayName}${MCP_NAMESPACE_SEPARATOR}${tool}`;
+
+        // 서버는 있는데 그 도구가 없으면 실행기·인자 검사 전에 그 서버의 도구 이름을 돌려준다(2026-12-19).
+        // 종전에는 인자 차단이 먼저 나와 모델이 원인을 잘못 읽었고, 비슷한 이름이 없는 오답(execute_command ↔ start_process)
+        // 에는 후보도 붙지 않았다. 실행 경로가 아는 이름(사용자 풀·전역)이거나 별칭으로 이어지는 이름은 없는 것으로 치지 않는다.
+        // 이름을 대신 고르지 않는다(자동 치환 금지 — 목록만).
+        const known = await router.knownToolNames(userId);
+        if (!known.includes(namespaced) && !(await router.resolveToolName(namespaced, userId))) {
+            const names = globalGroup
+                ? globalGroup.tools.map(t => t.tool)
+                : await userServerToolNames(userId, g.displayName);
+            return {
+                content: [{ type: 'text', text: serverToolNotFoundMessage(g.displayName, tool, names, TOOL_NAME_SUGGEST.maxServerToolsListed) }],
+                isError: true,
+            };
+        }
+
         // 바깥 mcp_call 의 보안 검사는 args 객체 안을 보지 않는다 — 안쪽 도구도 Base 보안 실행기(경로 샌드박스·
         // 인자 검사·감사)를 거치고, 중첩 인자까지 검사한다(E6). 차단은 isError + security.tool_args_blocked.
         const { executeToolSecurely } = await import('../../runtime-ports/tool-runtime');

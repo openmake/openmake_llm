@@ -17,6 +17,8 @@
  */
 import { CLAUDE_TOOL_ALIASES } from '../config/skill-compat';
 import { TOOL_NAME_SUGGEST } from '../config/tool-name-suggest';
+import { serverToolListNote } from '../prompts/tool-name-notices';
+import { MCP_NAMESPACE_SEPARATOR } from './types';
 
 /** 대소문자·구분자(`_`,`-`,`::`,공백)를 지운 비교용 키. */
 export function normalizeToolName(name: string): string {
@@ -147,8 +149,43 @@ export function suggestToolNames(
 }
 
 /**
+ * PURE: `서버::도구` 꼴 이름의 서버는 목록에 있는데 그 도구만 없을 때 — 그 서버 이름과 도구 원본 이름(목록 순서).
+ *
+ * 실측(운영 2026-12-19): 모델이 `desktop-commander::execute_command` 를 불렀지만 그 서버의 명령 실행 도구는
+ * `start_process` 였다. 비슷한 이름이 없어 편집거리 후보가 비었고, 모델은 고칠 단서 없이 포기했다 —
+ * 서버가 맞으면 그 서버의 도구 이름을 알려 준다(이름을 대신 고르지 않는다).
+ * 서버 비교는 정확히 같은 서버를 먼저 찾고, 없으면 대소문자·구분자를 무시해 처음 맞는 서버 하나만 본다.
+ * 서버가 없거나 그 이름이 실제로 있으면 null.
+ */
+export function sameServerToolNames(unknown: string, available: readonly string[]): { server: string; tools: string[] } | null {
+    const sep = MCP_NAMESPACE_SEPARATOR;
+    if (available.includes(unknown)) return null;
+    const i = unknown.indexOf(sep);
+    if (i <= 0) return null;
+    const wanted = unknown.slice(0, i);
+    const key = normalizeToolName(wanted);
+    if (!key) return null;
+    const serverOf = (n: string): string | null => {
+        const j = n.indexOf(sep);
+        return j > 0 ? n.slice(0, j) : null;
+    };
+    const servers = available.map(serverOf);
+    const server = servers.find((s) => s === wanted)
+        ?? servers.find((s) => s !== null && normalizeToolName(s) === key);
+    if (!server) return null;
+    const tools: string[] = [];
+    for (const n of available) {
+        if (serverOf(n) !== server) continue;
+        const t = n.slice(server.length + sep.length);
+        if (t && !tools.includes(t)) tools.push(t);
+    }
+    return tools.length > 0 ? { server, tools } : null;
+}
+
+/**
  * PURE: "도구를 찾을 수 없습니다" 계열 메시지에 후보를 덧붙인다.
- * 후보가 없으면 원문 그대로 (fail-open).
+ * 서버는 맞고 도구만 없으면 그 서버의 도구 이름 목록(상한 maxServerToolsListed)도 덧붙인다.
+ * 후보도 목록도 없으면 원문 그대로 (fail-open).
  */
 export function withToolNameSuggestions(
     baseMessage: string,
@@ -158,11 +195,13 @@ export function withToolNameSuggestions(
 ): string {
     if (!TOOL_NAME_SUGGEST.enabled) return baseMessage;
     const names = suggestToolNames(unknown, available, opts);
-    if (names.length === 0) return baseMessage;
+    const same = sameServerToolNames(unknown, available);
+    const serverTools = same ? `\n${serverToolListNote(same.server, same.tools, TOOL_NAME_SUGGEST.maxServerToolsListed)}` : '';
+    if (names.length === 0) return baseMessage + serverTools;
     const suggested = `${baseMessage} — 다음 이름을 의도한 것 같습니다: ${names.join(', ')}. 정확한 이름으로 다시 호출하세요.`;
     const server = serverNameGuess(unknown);
-    if (server === null || !names.some((n) => serverPrefixMatches(unknown, available).includes(n))) return suggested;
-    return `${suggested}\n\`${server}\` 는 MCP 서버 이름입니다 — 도구는 \`서버::도구\` 형식으로 부르세요.`;
+    if (server === null || !names.some((n) => serverPrefixMatches(unknown, available).includes(n))) return suggested + serverTools;
+    return `${suggested}\n\`${server}\` 는 MCP 서버 이름입니다 — 도구는 \`서버::도구\` 형식으로 부르세요.${serverTools}`;
 }
 
 /** `sh: 1: web_search: not found` / `bash: line 2: foo: command not found` 양식. */
