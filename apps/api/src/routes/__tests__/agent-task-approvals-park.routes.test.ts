@@ -13,6 +13,8 @@ jest.mock('../../services/task-sandbox/approval-gate', () => ({ getApprovalRegis
 const resumeParkedTask = jest.fn();
 jest.mock('../../services/agent-task/hitl-park', () => ({ resumeParkedTask: (id: string) => resumeParkedTask(id) }));
 jest.mock('../../data/models/unified-database', () => ({ getPool: () => ({}) }));
+const answerHandoffQuestion = jest.fn();
+jest.mock('../../services/task-sandbox/browser-handoff-answer', () => ({ answerHandoffQuestion: (input: unknown) => answerHandoffQuestion(input) }));
 
 import { approvalsRouter as router } from '../agent-task-approvals.routes';
 import { APPROVAL_REJECT_REASON_MAX_CHARS } from '../../config/agent-task-approval';
@@ -69,5 +71,28 @@ describe('승인 결정 후 주차 작업 재개', () => {
         await handler('/approvals/:approvalId/:decision')({ params: { approvalId: 'apv1', decision: 'approve' }, body: {}, user }, res, jest.fn());
         expect(res.statusCode).toBe(404);
         expect(resumeParkedTask).not.toHaveBeenCalled();
+    });
+});
+
+describe('브라우저 조작을 부탁한 질문의 글 답(고칠 것 5)', () => {
+    const handoff = { ...pending, args: { handoff: 'browser' } };
+    it('반환 경로와 같은 저장 → 깨움 → 결과 스텝 → 소비 순서를 쓰고, 소비된 답으로 넘기는 일반 answer 를 부르지 않는다', async () => {
+        registry.get.mockResolvedValueOnce(handoff);
+        answerHandoffQuestion.mockResolvedValueOnce({ answer: 'answered', resumed: false });
+        const res = mockRes();
+        await handler('/approvals/:approvalId/answer')({ params: { approvalId: 'apv1' }, body: { text: '로그인했습니다' }, user }, res, jest.fn());
+        expect(answerHandoffQuestion).toHaveBeenCalledWith({ taskId: 't1', approvalId: 'apv1', text: '로그인했습니다', actorId: 'u1' });
+        expect(registry.answer).not.toHaveBeenCalled();
+        expect(res.body.data).toEqual({ approvalId: 'apv1', answered: true, resumed: false });
+    });
+
+    it('저장에 실패하면 503, 닫힌 질문이면 404 — 다시 보낸 같은 답은 그대로 받는다', async () => {
+        for (const [answer, status] of [['failed', 503], ['expired', 404], ['already_answered', 200]] as const) {
+            registry.get.mockResolvedValueOnce(handoff);
+            answerHandoffQuestion.mockResolvedValueOnce({ answer, resumed: false });
+            const res = mockRes();
+            await handler('/approvals/:approvalId/answer')({ params: { approvalId: 'apv1' }, body: { text: '다시' }, user }, res, jest.fn());
+            expect(res.statusCode).toBe(status);
+        }
     });
 });

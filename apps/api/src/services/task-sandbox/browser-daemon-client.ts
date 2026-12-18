@@ -196,6 +196,16 @@ async function ensureInLine(
         await removeContainer(taskId, cfg, run);
         throw new BrowserDaemonError(`브라우저 데몬 시작 실패: ${(started.stderr || started.stdout).trim().slice(0, 300)}`, 'start_failed');
     }
+    if (othersContainer) {
+        // 먼저 띄운 쪽이 같은 설치·규약·외부 연결 설정일 때만 함께 쓴다 — 이름에는 설치가 들어 있지 않다
+        const theirs = await inspectBrowserDaemon(taskId, cfg, deps);
+        if (theirs.state === 'present' && theirs.foreign) {
+            throw new BrowserDaemonError('다른 설치의 브라우저 컨테이너가 같은 이름으로 있습니다', 'foreign');
+        }
+        if (theirs.state === 'present' && (theirs.legacy || theirs.egressChanged)) {
+            throw new BrowserDaemonError('다른 설정으로 먼저 띄운 브라우저 컨테이너가 있습니다 — 잠시 뒤 다시 시도합니다', 'not_ready');
+        }
+    }
     const id = identity(await pingUntilListening(false));
     if (id === 'rejected') throw new BrowserDaemonError('브라우저 데몬이 명령을 거절했습니다', 'rejected');
     if (id) {

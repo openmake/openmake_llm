@@ -272,8 +272,11 @@ export function createDaemonCore({
             if (cmd.epoch > epoch || !paused) return { reply: fail('not_paused') };
             if (busy) return { reply: fail('busy') };
             if (!initialized) return { reply: fail('not_initialized') };
+            // 서버가 응답을 기다리는 남은 시간 — 넘기면 서버는 이미 실패로 답했으므로 그 뒤에 실행하지 않는다(받은 시점부터 잰다)
+            const budgetMs = Number(cmd.budgetMs);
+            if (cmd.budgetMs !== undefined && !(budgetMs > 0)) return { reply: fail('input_expired') };
             try {
-                return { reply: ok((await adapter.input(cmd.input)) ?? {}) };
+                return { reply: ok((await adapter.input(cmd.input, cmd.budgetMs === undefined ? {} : { budgetMs })) ?? {}) };
             } catch (e) {
                 return { reply: fail(failCode('input', e), { message: errorText(e) }) };
             }

@@ -8,7 +8,7 @@
  * @module services/task-sandbox/browser-handover
  */
 import type { BrowserSessionStatus } from '@openmake/shared-types';
-import { BROWSER_CALL, BROWSER_DAEMON } from '../../config/agent-task-browser-web';
+import { BROWSER_CALL } from '../../config/agent-task-browser-web';
 import { getPool } from '../../data/models/unified-database';
 import {
     AgentTaskBrowserRepository, type BrowserSessionRow,
@@ -17,6 +17,8 @@ import { createLogger } from '../../utils/logger';
 import {
     ensureBrowserDaemon, sendBrowserDaemonCommand, type BrowserDaemonFence, type BrowserDaemonIdentity, type BrowserDaemonOutcome,
 } from './browser-daemon-client';
+import { AGENT_TASK_RESTART_ERROR } from '../agent-task/shutdown-drain';
+import { browserInputBudgetMs, browserInputDeadline, INPUT_TIMED_OUT, untilDeadline } from './browser-input-deadline';
 import { readOnlyRunningCallIds } from './browser-running-calls';
 import { acquireBrowserSlot, fenceOf, getSharedBrowserHooks, holdBrowserSlot, initBrowserDaemon, MAX_PREPARE_ATTEMPTS } from './browser-session-service';
 
@@ -26,7 +28,7 @@ const logger = createLogger('SharedBrowser');
 export type BrowserControlView = Pick<BrowserSessionStatus, 'control' | 'epoch' | 'restored'>;
 
 type HandoverRepo = Pick<AgentTaskBrowserRepository,
-    'getSession' | 'openSession' | 'beginTakeover' | 'completeTakeover' | 'reopenTakeover' | 'recordInstance' | 'release' | 'forceTakeover' | 'touchUserInput'>;
+    'getSession' | 'openSession' | 'beginTakeover' | 'completeTakeover' | 'reopenTakeover' | 'recordInstance' | 'release' | 'forceTakeoverWithReset' | 'withUserInput'>;
 export interface HandoverPorts {
     repo: HandoverRepo;
     send: (taskId: string, fence: BrowserDaemonFence, command: Parameters<typeof sendBrowserDaemonCommand>[2]) => Promise<BrowserDaemonOutcome>;
@@ -137,15 +139,21 @@ async function stepTakeover(taskId: string, current: BrowserSessionRow, url: str
 /**
  * 인계 취소·돌려주기 — 'released'·'already_released' 면 호출부가 질문 답변을 이어 가고, 'cancelled' 는 인계 취소다.
  * idleMs 는 무활동 반환(점검)에서만 준다 — 그 사이 다시 조작했으면 'conflict'.
+ * userRequest 는 사용자의 돌려주기·인계 취소 — 끝난 작업에서는 이미 돌려준 세대의 재시도만 받는다('task_ended').
  */
 export async function releaseBrowser(
-    taskId: string, epoch: number, ports: HandoverPorts = defaultPorts(), opts: { idleMs?: number } = {},
-): Promise<'released' | 'cancelled' | 'already_released' | 'conflict' | 'none'> {
+    taskId: string, epoch: number, ports: HandoverPorts = defaultPorts(), opts: { idleMs?: number; userRequest?: boolean } = {},
+): Promise<'released' | 'cancelled' | 'already_released' | 'conflict' | 'task_ended' | 'none'> {
+    const repoOpts = {
+        ...(opts.idleMs === undefined ? {} : { idleMs: opts.idleMs }),
+        ...(opts.userRequest ? { refuseEnded: { restartError: AGENT_TASK_RESTART_ERROR } } : {}),
+    };
     for (let attempt = 0; attempt < MAX_PREPARE_ATTEMPTS; attempt++) {
         const row = await ports.repo.getSession(taskId);
         if (!row) return 'none';
         const fence = { epoch, owner_generation: row.owner_generation };
-        const result = await ports.repo.release(taskId, fence, opts);
+        const result = await ports.repo.release(taskId, fence, repoOpts);
+        if (result === 'task_ended') return result;
         if (result !== 'conflict') {
             // 이미 새 인계가 시작됐다면 이전 반환의 답변만 처리한다.
             if (result === 'already_released' && row.epoch !== epoch) return result;
@@ -169,61 +177,52 @@ export async function forceBrowserTakeover(
     const row = await ports.repo.getSession(taskId);
     if (!row || row.control !== 'handing_over' || row.epoch !== epoch) return { kind: 'conflict' };
     const state = await getSharedBrowserHooks().loadLoginState?.(taskId).catch(() => undefined);
-    const reset = await ports.send(taskId, fenceOf(row), { op: 'reset', ...(state ? { storageState: state } : {}) });
-    if (reset.kind !== 'reply' || !reset.reply.ok || typeof reset.reply.instanceId !== 'string') {
-        return { kind: 'failed', message: `reset ${reset.kind === 'reply' ? 'rejected' : reset.kind}` };
-    }
-    const forced = await ports.repo.forceTakeover(taskId, row, reset.reply.instanceId, readOnlyRunningCallIds(taskId));
-    if (!forced) return { kind: 'conflict' };
+    let failure = '';
+    // 세션 행을 잡은 뒤에만 reset 을 보낸다 — 겹친 인계 취소·정상 완료가 이기면 페이지(작성 중인 폼)를 버리지 않는다
+    const forced = await ports.repo.forceTakeoverWithReset(taskId, row, readOnlyRunningCallIds(taskId), async () => {
+        const reset = await ports.send(taskId, fenceOf(row), { op: 'reset', ...(state ? { storageState: state } : {}) });
+        if (reset.kind === 'reply' && reset.reply.ok && typeof reset.reply.instanceId === 'string') return reset.reply.instanceId;
+        failure = `reset ${reset.kind === 'reply' ? 'rejected' : reset.kind}`;
+        return null;
+    });
+    if (forced === 'reset_failed') return { kind: 'failed', message: failure };
+    if (forced === 'conflict') return { kind: 'conflict' };
     // reset 은 일시 정지를 풀지 않는다 — 사용자 입력을 받으려면 멈춘 상태여야 한다
     await ports.send(taskId, fenceOf(forced), { op: 'pause', waitMs: 0 });
     logger.info(`[${taskId}] 공유 브라우저를 강제로 넘겨받았습니다(세대 ${forced.epoch})`);
     return { kind: 'ok', view: viewOf(forced), taken: true };
 }
 
-/** 넘겨받은 사용자 입력 — 정해진 시간 안에 반드시 답한다(넘으면 ok:false). 세대가 다르거나 사용자 제어가 아니면 conflict(409) */
+/**
+ * 넘겨받은 사용자 입력 — deadline(기본: 지금부터 입력 상한 + 전송 여유) 안에 반드시 답한다(넘으면 ok:false·timeout).
+ * 세대가 다르거나 사용자 제어가 아니면 conflict(409).
+ *
+ * 세션 행을 잠근 채 데몬의 답까지 기다리므로 반환·강제 인계는 이 입력이 끝난 뒤에 확정된다. 데몬에는 남은 시간(budgetMs)을 넘겨
+ * 서버가 실패로 답한 뒤에 이동·입력이 끝나지 않게 한다 — 남은 시간이 없으면 보내지 않는다.
+ */
 export async function sendBrowserInput(
     taskId: string, epoch: number, input: Record<string, unknown>, ports: HandoverPorts = defaultPorts(),
+    opts: { deadline?: number } = {},
 ): Promise<{ kind: 'conflict' } | { kind: 'reply'; ok: boolean; body: Record<string, unknown> }> {
-    const limit = BROWSER_DAEMON.INPUT_TIMEOUT_MS + BROWSER_CALL.INPUT_REPLY_MARGIN_MS;
-    let expired = false;
-    let timer: NodeJS.Timeout | undefined;
-    const late = new Promise<null>((resolve) => {
-        timer = setTimeout(() => { expired = true; resolve(null); }, limit);
-    });
-    try {
-        const out = await Promise.race([sendInput(), late]);
-        if (out === 'conflict') return { kind: 'conflict' };
-        if (!out || out.kind !== 'reply') return { kind: 'reply', ok: false, body: { error: out ? out.kind : 'timeout' } };
-        return { kind: 'reply', ok: out.reply.ok === true, body: out.reply as Record<string, unknown> };
-    } finally {
-        if (timer) clearTimeout(timer);
-    }
+    const deadline = opts.deadline ?? browserInputDeadline(input);
+    const out = await untilDeadline(ports.repo.withUserInput(taskId, epoch, sendInput), deadline);
+    if (out === 'conflict') return { kind: 'conflict' };
+    if (out === INPUT_TIMED_OUT || out === 'expired') return { kind: 'reply', ok: false, body: { error: 'timeout' } };
+    if (out.kind !== 'reply') return { kind: 'reply', ok: false, body: { error: out.kind } };
+    return { kind: 'reply', ok: out.reply.ok === true, body: out.reply as Record<string, unknown> };
 
-    async function sendInput(): Promise<BrowserDaemonOutcome | 'conflict' | null> {
-        // 무활동 반환을 막는 DB 갱신도 응답 상한에 포함한다.
-        const row = await ports.repo.touchUserInput(taskId, epoch);
-        if (!row) return 'conflict';
-        if (expired) return null;
+    async function sendInput(row: BrowserSessionRow): Promise<BrowserDaemonOutcome | 'expired'> {
         const fence = fenceOf(row);
-        const first = await ports.send(taskId, fence, { op: 'input', input });
-        if (expired || first.kind !== 'reply' || first.reply.error !== 'not_paused') return first;
-
-        // 강제 인계의 pause 누락만 복구한다. 응답을 기다리던 중 사용자가 이미 돌려줬을 수도 있다.
-        const stillHeld = (now?: BrowserSessionRow) => now?.control === 'user'
-            && now.epoch === epoch && now.owner_generation === row.owner_generation;
-        if (!stillHeld(await ports.repo.getSession(taskId))) return 'conflict';
-        if (expired) return null;
+        const send = (): Promise<BrowserDaemonOutcome | 'expired'> => {
+            const budgetMs = browserInputBudgetMs(deadline);
+            return budgetMs > 0 ? ports.send(taskId, fence, { op: 'input', input, budgetMs }) : Promise.resolve('expired');
+        };
+        const first = await send();
+        if (first === 'expired' || first.kind !== 'reply' || first.reply.error !== 'not_paused') return first;
+        // 강제 인계의 pause 누락만 복구한다 — 행을 잠그고 있어 그 사이 반환·새 인계가 끼지 않는다
         const paused = await ports.send(taskId, fence, { op: 'pause', waitMs: 0 });
-        const now = await ports.repo.getSession(taskId);
-        if (!stillHeld(now)) {
-            // 반환의 resume보다 늦게 닿은 pause를 푼다. 새 인계 세대는 건드리지 않는다.
-            if (now?.control === 'agent' && now.epoch === epoch) await ports.send(taskId, fenceOf(now), { op: 'resume' });
-            return 'conflict';
-        }
-        if (expired) return null;
         if (paused.kind !== 'reply' || !paused.reply.ok) return paused;
-        return ports.send(taskId, fence, { op: 'input', input });
+        return send();
     }
 }
 

@@ -27,7 +27,7 @@ export type BrowserDaemonCommand =
     | { op: 'ack' | 'cancel'; callId: string }
     | { op: 'pause'; waitMs?: number }
     | { op: 'reset'; storageState?: unknown }
-    | { op: 'input'; input: Record<string, unknown> }
+    | { op: 'input'; input: Record<string, unknown>; budgetMs?: number }
     | { op: 'ping' | 'resume' | 'shot' | 'observe' | 'state' | 'close' };
 
 /** 데몬 응답 — 모든 응답에 데몬의 instanceId·epoch 가 실린다 */

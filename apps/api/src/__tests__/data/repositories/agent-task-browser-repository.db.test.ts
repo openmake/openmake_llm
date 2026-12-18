@@ -13,6 +13,7 @@ const connectionString = process.env.TEST_DATABASE_URL;
 const describeDb = connectionString ? describe : describe.skip;
 const schema = 'browser_' + randomUUID().replaceAll('-', '');
 const migration = '231_agent_task_browser.sql';
+const writeMigration = '232_agent_task_browser_call_write.sql';
 const readMigration = (file: string) => readFileSync(resolve(__dirname, '../../../../../../db/migrations', file), 'utf8');
 const goto = { type: 'goto', url: 'https://example.test' };
 const click = { type: 'click', selector: '#submit' };
@@ -43,10 +44,12 @@ describeDb('AgentTaskBrowserRepository (PostgreSQL)', () => {
             await client.query("SELECT set_config('search_path', $1, false), set_config('lock_timeout', $2, false)", [schema, '3s']);
         }
         pidB = (await b.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0].pid;
-        await a.query('CREATE TABLE agent_tasks (id TEXT PRIMARY KEY, status TEXT NOT NULL)');
+        await a.query('CREATE TABLE agent_tasks (id TEXT PRIMARY KEY, status TEXT NOT NULL, error TEXT)');
         await a.query('CREATE TABLE approvals (call_id TEXT PRIMARY KEY)');
         await a.query(readMigration(migration));
         await a.query(readMigration(migration));
+        await a.query(readMigration(writeMigration));
+        await a.query(readMigration(writeMigration));
         repo = onConnection(a);
         other = onConnection(b);
     });
@@ -279,6 +282,38 @@ describeDb('AgentTaskBrowserRepository (PostgreSQL)', () => {
         expect(await repo.getCall(taskId, 'force-read')).toMatchObject({ state: 'failed', unresolved: false });
     });
 
+    it('선점 때 쓰기 여부를 남겨, 결과를 받지 못한 읽기 전용 호출은 실행하던 서버가 없어도 미해결 쓰기로 닫지 않는다', async () => {
+        const session = await open();
+        await repo.planCalls(taskId, ['gone-read', 'gone-write', 'gone-old']);
+        expect(await repo.startCall(start(session, 'gone-read', [goto]))).toBe('started');
+        // 실행 중인 읽기 전용 호출은 다른 쓰기의 선점을 막지 않는다
+        expect(await repo.startCall(start(session, 'gone-write'))).toBe('started');
+        expect(await repo.startCall(start(session, 'gone-old', [goto]))).toBe('started');
+        expect(await repo.getCall(taskId, 'gone-read')).toMatchObject({ state: 'running', has_write: false });
+        expect(await repo.getCall(taskId, 'gone-write')).toMatchObject({ state: 'running', has_write: true });
+        // 열이 생기기 전에 시작한 호출 — 쓰기 여부를 모른다
+        await a.query("UPDATE agent_task_browser_calls SET has_write = NULL WHERE call_id = 'gone-old'");
+        // 서버 재시작 — 이 서버는 실행 중 호출을 모른다(읽기 전용 목록이 비어 있다)
+        await repo.settleLostCalls(taskId);
+        expect(await repo.getCall(taskId, 'gone-read')).toMatchObject({ state: 'failed', unresolved: false });
+        expect(await repo.getCall(taskId, 'gone-write')).toMatchObject({ state: 'unknown', unresolved: true });
+        expect(await repo.getCall(taskId, 'gone-old')).toMatchObject({ state: 'unknown', unresolved: true });
+    });
+
+    it('끝난 작업에서는 사용자의 새 반환을 거절하고 이미 돌려준 세대의 재시도만 받는다', async () => {
+        const ended = { refuseEnded: { restartError: 'server restarted' } };
+        const session = await open();
+        const user = (await repo.completeTakeover(taskId, (await repo.beginTakeover(taskId, session))!))!;
+        await a.query("UPDATE agent_tasks SET status = 'completed' WHERE id = $1", [taskId]);
+        expect(await repo.release(taskId, user, ended)).toBe('task_ended');
+        expect(await repo.getSession(taskId)).toMatchObject({ control: 'user', released_epoch: 0 });
+        // 부팅 복구가 되살릴 실패는 끝난 것이 아니다
+        await a.query("UPDATE agent_tasks SET status = 'failed', error = 'server restarted' WHERE id = $1", [taskId]);
+        expect(await repo.release(taskId, user, ended)).toBe('released');
+        await a.query("UPDATE agent_tasks SET status = 'cancelled', error = NULL WHERE id = $1", [taskId]);
+        expect(await repo.release(taskId, user, ended)).toBe('already_released');
+    });
+
     it('이어가기를 미루고 반환 뒤 미해결 쓰기와 못 본 인계 경계를 한 번에 옮긴다', async () => {
         const session = await open();
         const child = randomUUID();
@@ -398,6 +433,12 @@ describeDb('AgentTaskBrowserRepository (PostgreSQL)', () => {
         expect((await a.query(index)).rows[0].idx).not.toBeNull();
         await a.query('BEGIN');
         try {
+            const column = "SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'agent_task_browser_calls' AND column_name = 'has_write'";
+            await a.query(readMigration('rollbacks/' + writeMigration));
+            await a.query(readMigration('rollbacks/' + writeMigration));
+            expect((await a.query(column)).rowCount).toBe(0);
+            await a.query(readMigration(writeMigration));
+            expect((await a.query(column)).rowCount).toBe(1);
             await a.query(readMigration('rollbacks/' + migration));
             expect((await a.query(index)).rows[0]).toEqual({ idx: null });
             await a.query(readMigration('rollbacks/' + migration));

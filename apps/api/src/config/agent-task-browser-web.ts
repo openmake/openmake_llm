@@ -56,10 +56,15 @@ export const BROWSER_DAEMON = {
     /** 명령이 이만큼 없으면 데몬이 스스로 끝난다 — 서버가 사라졌을 때의 안전장치(유휴 정리는 서버의 점검이 맡는다) */
     IDLE_EXIT_MS: intEnv(process.env.TASK_SANDBOX_BROWSER_DAEMON_IDLE_EXIT_MS, 40 * 60_000),
     /**
-     * 사용자 입력(클릭·키·스크롤) 하나의 데몬 안 상한(ms) — 멈춘 페이지에서도 넘으면 실패로 답한다. 글자 입력은 글자당 10ms 를,
-     * 이동(goto·back)은 이동 상한 20초 + 5초를 따른다. 넘겨받기 입력 라우트의 응답 상한은 이 값 + 전송 여유다
+     * 사용자 입력(클릭·키·스크롤) 하나의 상한(ms) — 멈춘 페이지에서도 넘으면 실패로 답한다. 글자 입력은 글자당
+     * INPUT_TYPE_PER_CHAR_MS 를 더하고, 이동(goto·back)은 INPUT_NAV_TIMEOUT_MS 를 쓴다. 입력 라우트는 들어온 때부터
+     * 이 상한 + 전송 여유 안에 답하고, 데몬에는 남은 시간을 넘겨 그 안에서 끝내게 한다(browserInputLimitMs)
      */
     INPUT_TIMEOUT_MS: intEnv(process.env.TASK_SANDBOX_BROWSER_INPUT_TIMEOUT_MS, 5000),
+    /** 사용자의 주소 이동·뒤로 하나의 상한(ms) — 데몬의 이동 상한(20초)을 넘지 않는다 */
+    INPUT_NAV_TIMEOUT_MS: 20_000,
+    /** 사용자 글자 입력의 글자당 추가 상한(ms) — 데몬과 같은 값 */
+    INPUT_TYPE_PER_CHAR_MS: 10,
     /** 응답 글자 수 상한(UTF-16 단위, runProcess outputCap) — result 에 스크린샷(base64)이 실린다 */
     OUTPUT_CAP: 16 * 1024 * 1024,
     /** 한 호출의 스크린샷 총량(base64 글자) — 넘는 스크린샷은 실패로 돌려 응답이 OUTPUT_CAP 을 넘지 않게 한다 */

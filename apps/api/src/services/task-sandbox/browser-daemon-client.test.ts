@@ -255,6 +255,23 @@ describe('공유 브라우저 데몬 클라이언트', () => {
         expect(starting.ops).not.toContain('rm');
     });
 
+    it('확인 직후 다른 설치·다른 설정이 같은 이름으로 먼저 띄웠으면 그 데몬을 쓰지 않는다', async () => {
+        const conflictRun = exec({ exitCode: 125, stderr: 'docker: Error response from daemon: Conflict. The container name "/omk-browser-t" is already in use by container "abc".' });
+        for (const [theirs, code] of [[labels('1', 'other'), 'foreign'], [labels('1', undefined, 'other-egress'), 'not_ready']] as const) {
+            let inspected = 0;
+            const host = docker([
+                (a) => (isInspect(a) ? (++inspected === 1
+                    ? exec({ exitCode: 1, stderr: 'Error: No such object: omk-browser-t' })
+                    : exec({ stdout: `${theirs}\ttrue\t\n` })) : undefined),
+                (a) => (a[0] === 'run' ? conflictRun : undefined),
+                () => reply({ instanceId: 'theirs', epoch: 0, initialized: false, paused: false }),
+            ]);
+            await expect(ensureBrowserDaemon('t', fence, cfg, { run: host.run, sleep: fast, proxyUrl: noProxy })).rejects.toMatchObject({ code });
+            expect(host.calls.some((c) => isPing(c.args, c.input))).toBe(false);
+            expect(host.calls.some((c) => c.args[0] === 'rm')).toBe(false);
+        }
+    });
+
     it('종료는 띄우는 중인 것이 끝난 뒤에 내린다 — 다른 작업의 줄은 막지 않는다', async () => {
         const host = fakeHost({ listenAfter: 3 });
         const deps = { run: host.run, sleep: fast, proxyUrl: noProxy };

@@ -12,12 +12,13 @@ function setup() {
     const gates = [];
     const executed = [];
     const inputs = [];
+    const inputOpts = [];
     let instance = 0;
     const adapter = {
         init: async () => ({ stateRestored: false }),
         reset: async () => ({ stateRestored: false }),
         releaseHeld: async () => {},
-        input: async (op) => { inputs.push(op); return {}; },
+        input: async (op, opts) => { inputs.push(op); inputOpts.push(opts); return {}; },
         shot: async () => ({ image: '', url: '', title: '' }),
         observe: async () => ({ url: 'u', title: 't', elements: [] }),
         state: async () => ({ cookies: [] }),
@@ -42,7 +43,7 @@ function setup() {
         for (let k = 0; k < 50 && !gates.length; k++) await new Promise((r) => setTimeout(r, 2));
         gates.shift()?.();
     };
-    return { core, send, release, executed, inputs };
+    return { core, send, release, executed, inputs, inputOpts };
 }
 
 const actions = [{ type: 'click', selector: '#a' }, { type: 'wait' }, { type: 'wait' }];
@@ -223,4 +224,16 @@ test('멈춘 페이지: 시간 상한으로 끊긴 명령은 <op>_timeout, 키�
     adapter.input = async () => { throw new Error('화면 밖 좌표'); };
     await send('pause');
     assert.equal((await send('input', { input: { op: 'click', x: -1, y: 0 } })).error, 'input_failed');
+});
+
+test('서버가 준 남은 응답 시간을 입력에 넘기고, 시간이 남지 않은 입력은 실행하지 않는다', async () => {
+    const { send, inputs, inputOpts } = setup();
+    await send('init');
+    assert.equal((await send('pause', { waitMs: 0 }, { epoch: 2 })).idle, true);
+    assert.equal((await send('input', { input: { op: 'click', x: 1, y: 1 }, budgetMs: 0 }, { epoch: 2 })).error, 'input_expired');
+    assert.equal((await send('input', { input: { op: 'click', x: 1, y: 1 }, budgetMs: -5 }, { epoch: 2 })).error, 'input_expired');
+    assert.equal(inputs.length, 0);
+    assert.equal((await send('input', { input: { op: 'click', x: 1, y: 1 }, budgetMs: 1500 }, { epoch: 2 })).ok, true);
+    assert.equal((await send('input', { input: { op: 'click', x: 2, y: 2 } }, { epoch: 2 })).ok, true);
+    assert.deepEqual(inputOpts, [{ budgetMs: 1500 }, {}]);
 });

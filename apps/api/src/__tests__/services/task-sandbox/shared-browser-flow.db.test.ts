@@ -107,7 +107,7 @@ beforeAll(async () => {
     if (!connectionString) return;
     pool = new Pool({ connectionString, max: 6, options: `-c search_path=${schema}` });
     await pool.query(`CREATE SCHEMA "${schema}"`);
-    await pool.query('CREATE TABLE agent_tasks (id TEXT PRIMARY KEY, status TEXT NOT NULL)');
+    await pool.query('CREATE TABLE agent_tasks (id TEXT PRIMARY KEY, status TEXT NOT NULL, error TEXT)');
     await pool.query('CREATE TABLE approvals (call_id TEXT PRIMARY KEY)');
     await pool.query(`CREATE TABLE agent_task_approvals (
         approval_id TEXT PRIMARY KEY, task_id TEXT, tool_name TEXT, args JSONB,
@@ -115,6 +115,7 @@ beforeAll(async () => {
         answer_text TEXT, consumed_at TIMESTAMPTZ
     )`);
     await pool.query(readMigration('231_agent_task_browser.sql'));
+    await pool.query(readMigration('232_agent_task_browser_call_write.sql'));
     repo = new AgentTaskBrowserRepository(pool);
 });
 afterAll(async () => {
@@ -295,10 +296,10 @@ describeDb('공유 브라우저 — 병합 후 검토의 막음 1~5(데몬 대�
     function ctrlDaemon() {
         const sent: Array<{ op: string; callId?: string }> = [];
         const results = new Map<string, unknown[]>();
-        const ctl = { epoch: 0, clickStatus: 'done', hold: new Set<string>(), onObserve: async () => undefined as void };
-        const reply = (body: Record<string, unknown>): BrowserDaemonOutcome => ({ kind: 'reply', reply: { ok: true, instanceId: 'ctl-1', epoch: ctl.epoch, ...body } as never });
+        const ctl = { instance: 'ctl-1', epoch: 0, clickStatus: 'done', hold: new Set<string>(), onObserve: async () => undefined as void };
+        const reply = (body: Record<string, unknown>): BrowserDaemonOutcome => ({ kind: 'reply', reply: { ok: true, instanceId: ctl.instance, epoch: ctl.epoch, ...body } as never });
         const port: BrowserDaemonPort = {
-            ensure: async () => ({ instanceId: 'ctl-1', epoch: ctl.epoch, initialized: true, paused: false }),
+            ensure: async () => ({ instanceId: ctl.instance, epoch: ctl.epoch, initialized: true, paused: false }),
             send: async (_taskId, fence, command) => {
                 const cmd = command as { op: string; callId?: string; actions?: Action[] };
                 sent.push({ op: cmd.op, callId: cmd.callId });
@@ -427,6 +428,27 @@ describeDb('공유 브라우저 — 병합 후 검토의 막음 1~5(데몬 대�
         expect(r2.notRun).toBe(true);
         expect(await repo.getCall(taskId, afterClaim)).toMatchObject({ state: 'not_run', reason: 'task_ended' });
         expect(d.sent.filter((s) => s.op === 'run' || s.op === 'cancel')).toEqual([]);
+    });
+
+    it('고칠 것 16. 서버와 데몬이 함께 바뀌어 결과를 잃은 읽기 전용 호출은 미해결 쓰기로 남기지 않는다', async () => {
+        const taskId = await newTask();
+        const d = ctrlDaemon();
+        const [readId, writeId] = await plan(taskId, 2);
+        d.ctl.hold.add(readId);
+        const ac = new AbortController();
+        setTimeout(() => ac.abort(AGENT_TASK_SHUTDOWN_ABORT), 200);
+        const first = await run(new SharedBrowserSession(taskId, { repo, daemon: d.port }), readId, [goto('/form'), { type: 'extractText' }], { signal: ac.signal });
+        expect(first.text).toContain(BROWSER_POLL_STOPPED_MESSAGE);
+        // 새 서버 — 데몬도 새로 떠 앞선 호출의 결과가 없다(실행 중이던 서버의 메모리도 없다)
+        d.ctl.instance = 'ctl-2';
+        d.ctl.hold.clear();
+        const asked: string[][] = [];
+        const gate: UnresolvedWriteGate = { ask: async ({ unresolvedIds }) => { asked.push([...unresolvedIds]); return { decision: 'denied', waitedMs: 0 }; } };
+        const write = await run(new SharedBrowserSession(taskId, { repo, daemon: d.port }), writeId, submit, { gate });
+        expect(await repo.getCall(taskId, readId)).toMatchObject({ state: 'failed', unresolved: false });
+        expect(asked).toEqual([]);
+        expect(write.notRun).toBe(false);
+        expect(d.runsOf(writeId)).toBe(1);
     });
 
     it('5. 조회가 닿기 전에 사용자가 넘겨받으면 화면을 버린다 — 세대가 오른 응답도 버린다', async () => {

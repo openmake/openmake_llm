@@ -94,6 +94,7 @@ export async function shapeRunResult(
     if (guarded.masked) {
         return { exec: { ...guarded, stdout: JSON.stringify(stripBrowserContent(payload)), stderr: [guarded.stderr, ...notes].filter(Boolean).join('\n') }, masked: true };
     }
+    let shotFailed = false;
     for (const r of results) {
         if (typeof r.image !== 'string') continue;
         const name = typeof r.path === 'string' ? r.path : `screenshot-${String(r.i)}.png`;
@@ -102,11 +103,15 @@ export async function shapeRunResult(
         } catch (e) {
             Object.assign(r, { ok: false, status: 'failed', error: `스크린샷 파일 저장 실패: ${e instanceof Error ? e.message : String(e)}` });
             delete r.path;
+            shotFailed = true;
         }
         delete r.image;
     }
+    // 파일 저장까지 끝난 뒤 전체 결과를 다시 정한다 — 받을 파일이 없는데 ok·종료 코드 0 으로 보고하지 않는다
+    if (shotFailed) payload.ok = false;
+    const exitCode = shotFailed && guarded.exitCode === 0 ? 1 : guarded.exitCode;
     const finalUrl = typeof run.finalUrl === 'string' && /^https?:\/\//i.test(run.finalUrl) ? run.finalUrl : undefined;
-    return { exec: { ...guarded, stdout: JSON.stringify(payload) }, masked: false, ...(finalUrl ? { finalUrl } : {}) };
+    return { exec: { ...guarded, stdout: JSON.stringify(payload), exitCode }, masked: false, ...(finalUrl ? { finalUrl } : {}) };
 }
 
 function stripImages(payload: Record<string, unknown>): Record<string, unknown> {

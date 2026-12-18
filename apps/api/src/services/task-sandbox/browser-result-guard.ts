@@ -113,7 +113,7 @@ export async function guardBrowserResult(r: ExecResult, opts: GuardOptions = {})
             const parsed = JSON.parse(r.stdout) as unknown;
             if (parsed && typeof parsed === 'object') stdout = JSON.stringify(stripBrowserContent(parsed as Record<string, unknown>));
         } catch { /* 잘린 출력 — 상태도 믿을 수 없어 통째로 뺀다 */ }
-        return { ...r, stdout, stderr: getBrowserRedirectBlockedMessage(blocked), exitCode: -1, masked: true };
+        return { ...r, stdout, stderr: getBrowserRedirectBlockedMessage(blocked.length), exitCode: -1, masked: true };
     }
     // 경고는 stderr 뒤에 붙인다 — stdout(JSON)은 계측·절차 스킬이 파싱하므로 건드리지 않는다.
     if ((opts.botNotice ?? BROWSER_BOT_BLOCK.NOTICE_ENABLED) && looksBotBlocked(r.stdout)) {

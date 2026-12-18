@@ -18,6 +18,15 @@ export function isBrowserHandoffQuestion(toolName: string, args?: Record<string,
   return toolName === "ask_human" && args?.handoff === "browser";
 }
 
+/**
+ * 글이 아니라 승인·거절로 답하는 질문인가 — 서버가 `ask_human` 에 `answerMode:'approval'` 을 실었다
+ * (결과를 알 수 없는 브라우저 쓰기를 다시 해도 되는지 묻는 확인, 백엔드 `browser-unresolved-gate.ts`).
+ * 글 답은 거절로 처리되므로 입력란 대신 승인 버튼을 보인다. 질문형이라 자동 승인 대상은 아니다.
+ */
+export function isApprovalQuestion(toolName: string, args?: Record<string, unknown>): boolean {
+  return toolName === "ask_human" && args?.answerMode === "approval";
+}
+
 interface ElicitSchemaLike {
   properties?: Record<string, { type?: string }>;
   required?: string[];

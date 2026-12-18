@@ -13,6 +13,11 @@ import type { UnresolvedWriteGate } from './browser-call-runner';
 
 /** 사용자 질문으로 묻는 도구 이름 — 승인함·재개 이어받기가 질문으로 다룬다 */
 const QUESTION_TOOL = 'ask_human';
+/**
+ * 글이 아니라 승인·거절로 답하는 질문 표시 — 웹(apps/web/lib/hitl-question.ts isApprovalQuestion)이 입력란 대신 승인 버튼을 보이고
+ * `/approve` 로 보낸다. 글 답은 여전히 거절이다
+ */
+export const APPROVAL_ANSWER_MODE = 'approval';
 
 export function createUnresolvedWriteGate(taskId: string, approvalTimeoutMs: number): UnresolvedWriteGate {
     return {
@@ -20,7 +25,10 @@ export function createUnresolvedWriteGate(taskId: string, approvalTimeoutMs: num
             const r = await getApprovalRegistry().request(
                 {
                     taskId, userId: ctx.userId, toolName: QUESTION_TOOL,
-                    args: { question: getBrowserUnresolvedWriteQuestion(unresolvedIds.length), toolName: 'browser', callId, unresolvedCallIds: [...unresolvedIds].sort() },
+                    args: {
+                        question: getBrowserUnresolvedWriteQuestion(unresolvedIds.length), answerMode: APPROVAL_ANSWER_MODE,
+                        toolName: 'browser', callId, unresolvedCallIds: [...unresolvedIds].sort(),
+                    },
                 },
                 { timeoutMs: approvalTimeoutMs, signal, onPending: (p) => ctx.onApprovalPending?.(p.toolName), parkable: true },
             );

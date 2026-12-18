@@ -45,6 +45,7 @@ export function browserSchema(connectionString: string) {
             await pool.query(`CREATE SCHEMA "${schema}"`);
             await pool.query('CREATE TABLE agent_tasks (id TEXT PRIMARY KEY, status TEXT NOT NULL)');
             await pool.query(readMigration('231_agent_task_browser.sql'));
+            await pool.query(readMigration('232_agent_task_browser_call_write.sql'));
         },
         async drop(): Promise<void> {
             // 시험 공용 설정(jest.setup-after-env)이 파일 끝에서 풀을 먼저 닫는다 — 스키마는 따로 연결해 지운다

@@ -7,8 +7,9 @@
 import './dom-before-react';
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { act } from 'react';
 import { BrowserTakeover } from '../../apps/web/components/agent-tasks/browser-takeover';
-import { BROWSER_TAKEOVER_POLL_MS } from '../../apps/web/lib/constants/ui-limits';
+import { BROWSER_TAKEOVER_POLL_MS, BROWSER_TAKEOVER_SCROLL_FLUSH_MS } from '../../apps/web/lib/constants/ui-limits';
 import {
   SESSION, advance, byText, click, conflict, deferred, dialog, posts, pressKey, screenshot, settle, setup, status, tk,
   useFakeClock, type Call,
@@ -24,11 +25,11 @@ type InputReply = { ok: boolean; error?: string } | Response;
  */
 function userSession(epoch: number) {
   const pending: Array<(reply: InputReply) => void> = [];
-  const state = { status: status('user', epoch), shotEpoch: epoch };
+  const state = { status: status('user', epoch), shotEpoch: epoch, noImage: false };
   const env = setup((c: Call) => {
     if (c.pathname === SESSION && c.method === 'GET') return state.status;
     if (c.pathname === SESSION && c.method === 'POST') return Response.json({ success: true, data: state.status }, { status: 201 });
-    if (c.pathname === `${SESSION}/screenshot`) return screenshot(state.shotEpoch);
+    if (c.pathname === `${SESSION}/screenshot`) return state.noImage ? { ...screenshot(state.shotEpoch), image: null } : screenshot(state.shotEpoch);
     if (c.pathname === INPUT) {
       const d = deferred<InputReply>();
       pending.push(d.resolve);
@@ -156,6 +157,67 @@ test('세대가 바뀌면 줄에 남은 입력을 버리고, 보내던 요청의
     await pressKey('c');
     await settle();
     assert.deepEqual(s.inputs()[1], { op: 'type', text: 'c', epoch: 4 });
+    await s.reply();
+  } finally {
+    await s.env.cleanup();
+    restore();
+  }
+});
+
+/** 조작 화면에 휠을 굴린다 */
+async function wheel(deltaY: number) {
+  const screen = document.querySelector<HTMLElement>('[role="application"]');
+  assert.ok(screen, '조작 화면이 있다');
+  await act(async () => { screen.dispatchEvent(new window.WheelEvent('wheel', { deltaY, bubbles: true, cancelable: true })); });
+}
+
+test('굴린 휠은 뒤에 친 입력보다 먼저 보낸다 — 모으는 시간 안에 클릭·키를 눌러도 순서가 뒤집히지 않는다', async () => {
+  const restore = useFakeClock();
+  const s = userSession(3);
+  try {
+    await s.open();
+    await wheel(120);
+    await pressKey('a');
+    await settle();
+    assert.deepEqual(s.inputs()[0], { op: 'scroll', dy: 120, epoch: 3 }, '스크롤이 먼저');
+    await s.reply();
+    assert.deepEqual(s.inputs()[1], { op: 'type', text: 'a', epoch: 3 });
+    await s.reply();
+    await advance(BROWSER_TAKEOVER_SCROLL_FLUSH_MS);
+    assert.equal(s.inputs().length, 2, '이미 보낸 스크롤을 타이머가 다시 보내지 않는다');
+  } finally {
+    await s.env.cleanup();
+    restore();
+  }
+});
+
+test('세대가 바뀌면 모아 두던 휠도 버리고, 새 세대의 화면을 받기 전에는 화면 입력을 받지 않는다', async () => {
+  const restore = useFakeClock();
+  const s = userSession(3);
+  try {
+    await s.open();
+    // 다음 폴링 바로 앞에서 휠을 굴린다 — 모으는 시간(150ms) 안에 세대가 바뀐다
+    await advance(BROWSER_TAKEOVER_POLL_MS - 50);
+    await wheel(200);
+    // 다른 창에서 다시 열어 세대가 4 — 새 세대의 화면은 아직 오지 않는다(이미지 없는 캡처)
+    s.state.status = status('user', 4);
+    s.state.shotEpoch = 4;
+    s.state.noImage = true;
+    await advance(50);
+    await advance(BROWSER_TAKEOVER_SCROLL_FLUSH_MS);
+    assert.equal(s.inputs().length, 0, '세대 3 에 굴린 휠을 세대 4 로 보내지 않는다');
+    assert.equal(document.querySelector('[role="application"] img'), null, '이전 세대 화면을 지웠다');
+    await pressKey('x');
+    await wheel(50);
+    await settle();
+    assert.equal(s.inputs().length, 0, '새 화면이 오기 전 키·휠은 받지 않는다');
+
+    s.state.noImage = false;
+    await advance(BROWSER_TAKEOVER_POLL_MS);
+    assert.ok(document.querySelector('[role="application"] img'), '새 세대의 화면');
+    await pressKey('y');
+    await settle();
+    assert.deepEqual(s.inputs(), [{ op: 'type', text: 'y', epoch: 4 }]);
     await s.reply();
   } finally {
     await s.env.cleanup();
