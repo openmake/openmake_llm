@@ -8,14 +8,18 @@
 
   상태 표기는 3단계이며 근거는 소스 대조 결과다:
     have — 구현됨. partial — 있으나 미완. plan — 아직 없음.
-  판정 근거(2026-08-23 기준):
-    · Model Gateway/Durable Runtime = have (provider-router, 7상태 머신, boot-recovery)
-      단 큐는 opt-in(AGENT_TASK_QUEUE_ENABLED), 체크포인트는 턴 단위
-    · Tool/Sandbox/Approval = partial (정책 엔진 없음, 승인 대기는 인메모리)
+  판정 근거(2026-12-18 기준):
+    · Model Gateway/Durable Runtime = have (LiteLLM 게이트웨이 — 역할 호출 포함, task-state 전이표,
+      turn-reentry 턴 중간 재개, 체크포인트 이력, boot-recovery)
+      단 큐는 단일 프로세스, 도구 완료 뒤 기록 전에 끊긴 호출은 다시 실행된다(최소 1회)
+    · Tool/Sandbox/Approval = have (tool-contract 디스패처, config/tool-policy 위험 등급표,
+      agent_task_approvals 영속 대기, 공유 샌드박스 브라우저). 브라우저 실시간 화면은 아직
     · Execution Graph = plan (agent_tasks.plan 의 단계는 선행 단계 after · 완료 기준 done_when 을 가진다. 실행은 한 턴씩)
-    · Memory = Procedural have / Episodic partial(파생) / Semantic plan(pgvector 없음)
-    · Observability = partial (OTel·게이트 리포트 있음, 1급 감사 보고서 없음)
-    · Control Plane = plan (스키마에 tenant·project·workspace 컬럼 자체가 없음)
+    · Memory = Procedural have / Episodic partial(파생) / Semantic partial(pgvector 는 Knowledge 문서만,
+      user_memories 는 임베딩 없이 키워드 겹침) / 범위·확신도·민감도·만료 have(config/memory-metadata)
+    · Observability = 요청·작업 이벤트·SLO·평가 게이트·비용 원장 have, 작업 단위 비용 한도·감사자용 보고서 없음(감사 CSV 만)
+    · Control Plane = partial (organizations·조직 정책·월 비용 예산·반출 관문 있음. 소유 경계는 여전히 user_id —
+      tenant 격리·project 없음)
 -->
 <script src="icons.js"></script>
 <style>
@@ -130,55 +134,55 @@ const S = { have: T.key[0], partial: T.key[1], plan: T.key[2] };
 
 const D = {
   ctrl: [
-    ['plan', { ko: 'Organization · Tenant · Project', en: 'Organization · tenant · project' }, { ko: '스키마에 해당 컬럼 자체가 없다. 지금은 모든 설치가 단일 조직', en: 'No such column exists in the schema. Every installation today is a single organization' }],
-    ['partial', 'RBAC', { ko: 'admin · user · guest 3종. tenant/project 범위의 역할은 아직', en: 'admin · user · guest. Roles scoped to a tenant or project are not there yet' }],
-    ['plan', { ko: 'Policy Engine', en: 'Policy engine' }, { ko: '권한 등급을 서버가 강제. 지금은 승인 게이트가 그 일부를 대신한다', en: 'Server-enforced permission levels. The approval gate covers part of this today' }],
-    ['plan', { ko: 'Budget · Data Egress', en: 'Budget · data egress' }, { ko: '예산 정책과 반출 통제. 토큰 쿼터는 있으나 fail-open', en: 'Budget policy and egress control. A token quota exists but fails open' }],
-    ['partial', { ko: 'Secrets · API Key', en: 'Secrets · API keys' }, { ko: 'AES-256-GCM 보관 · bridge/chat 스코프까지. 회전·위임은 이후', en: 'AES-256-GCM at rest · bridge/chat scopes. Rotation and delegation come later' }],
+    ['partial', { ko: 'Organization · Tenant · Project', en: 'Organization · tenant · project' }, { ko: '조직 · 멤버십이 공유 범위 · 정책 · 예산을 덧씌운다. 소유 경계는 여전히 사용자 — tenant 격리 · project 는 아직', en: 'Organizations and membership add sharing, policy and budget on top. Ownership is still per user — tenant isolation and projects are not there yet' }],
+    ['partial', 'RBAC', { ko: 'admin · user · guest 와 조직 소유자 · 관리자 · 멤버를 권한표 한 곳에서 판정. tenant/project 범위 역할은 아직', en: 'admin · user · guest plus org owner · admin · member, decided from one permission table. Tenant- or project-scoped roles are not there yet' }],
+    ['have', { ko: 'Policy Engine', en: 'Policy engine' }, { ko: '도구 위험 등급표 · 역할 게이트 · 모델 · 확장 허용 목록을 서버가 강제. 조직 정책은 더 제한하는 쪽으로만 합친다', en: 'The server enforces a tool risk-class table, role gates and model and extension allow-lists. Org policies only ever tighten them' }],
+    ['have', { ko: 'Budget · Data Egress', en: 'Budget · data egress' }, { ko: '사용자 · 조직 월 비용 예산과 먼저 잡는 쿼터(fail-closed 선택) · 민감도 기준 반출 관문', en: 'Per-user and per-org monthly cost budgets, reserve-first quotas (fail-closed optional) · a sensitivity-based egress gate' }],
+    ['partial', { ko: 'Secrets · API Key', en: 'Secrets · API keys' }, { ko: 'AES-256-GCM 보관 · 스코프별 API 키 · 키 순환. 위임은 이후', en: 'AES-256-GCM at rest · scoped API keys · key rotation. Delegation comes later' }],
   ],
   agent: [
-    ['have', 'Durable Task Runtime', { ko: '7상태 머신 · 턴 종료 체크포인트 · 부팅 자동 복구 · 스케줄', en: 'Seven-state machine · end-of-turn checkpoints · boot recovery · schedules' }],
-    ['partial', { ko: '큐 · 멱등 재실행', en: 'Queue · idempotent replay' }, { ko: '동시성 큐는 opt-in·단일 프로세스. 턴 중간 크래시는 도구 호출을 재실행한다', en: 'The queue is opt-in and in-process. A crash mid-turn re-runs that turn’s tool calls' }],
+    ['have', 'Durable Task Runtime', { ko: '전이표 상태 머신 · 이벤트 기록 · 체크포인트 이력 · 턴 중간 재개 · 부팅 복구 · 분기', en: 'Transition-table state machine · event log · checkpoint history · mid-turn resume · boot recovery · forks' }],
+    ['partial', { ko: '큐 · 멱등 재실행', en: 'Queue · idempotent replay' }, { ko: '우선순위 큐 · 실패 분류. 결과가 저널에 남은 호출은 다시 실행하지 않는다. 큐는 단일 프로세스', en: 'Priority queue · failure classes. Calls whose result is journaled are not re-run. The queue is still in-process' }],
     ['plan', 'Execution Graph', { ko: '계획 단계에 선행 단계 · 완료 기준이 있다(실행은 한 턴씩). 남은 것: 노드별 권한 · 재시도 정책 · 조건 분기', en: 'Plan steps carry prerequisites · completion criteria (execution is still one turn at a time). Remaining: per-node permissions · retry policy · conditional branches' }],
-    ['partial', { ko: 'Approval Workflow', en: 'Approval workflow' }, { ko: '승인 3모드는 동작. 대기 자체는 메모리에 있어 재시작을 넘기지 못한다', en: 'Three approval modes work. The wait itself lives in memory and does not survive a restart' }],
+    ['have', { ko: 'Approval Workflow', en: 'Approval workflow' }, { ko: '승인 대기를 DB 에 두어 재시작을 넘긴다 · 철회 · 미리보기 diff · 이관 · 무응답 주차', en: 'Approval waits live in the database and survive restarts · revoke · diff preview · reassignment · parking on timeout' }],
   ],
   exec: [
-    ['have', 'Model Gateway', { ko: '로컬 우선 라우팅 · 역할별 배정 · 외부 어댑터 · fallback · 토큰 계산', en: 'Local-first routing · per-role assignment · external adapters · fallback · token accounting' }],
-    ['partial', 'Tool Runtime', { ko: '내장 22종 + 외부 MCP. 스키마·권한 메타데이터를 갖춘 레지스트리는 아직', en: '22 built-ins + external MCP. A registry with schemas and permission metadata is not there yet' }],
-    ['have', 'Workspace Sandbox', { ko: '작업별 워크스페이스 · Docker 격리 · egress allowlist · 자원 상한', en: 'Per-task workspace · Docker isolation · egress allowlist · resource caps' }],
+    ['have', 'Model Gateway', { ko: 'LiteLLM 게이트웨이 경유(역할 호출 포함) · 모델 프로필 · 슬롯 배정 · 상태 기반 대체 · 비용 계상', en: 'Through the LiteLLM gateway (role calls included) · model profiles · slot assignment · health-based fallback · cost accounting' }],
+    ['have', 'Tool Runtime', { ko: '도구 계약 · 디스패처(역할 게이트 · 서킷 · 훅 · 출력 상한) · 위험 등급표. 외부 MCP 는 add-on 런타임', en: 'Tool contract · dispatcher (role gates · circuit · hooks · output caps) · risk-class table. External MCP runs as an add-on runtime' }],
+    ['have', 'Workspace Sandbox', { ko: '작업별 워크스페이스 · Docker 격리 · egress allowlist · 자원 상한 · 사용자와 넘겨 쓰는 브라우저', en: 'Per-task workspace · Docker isolation · egress allowlist · resource caps · a browser the user can take over' }],
     ['have', { ko: '로컬 실행 노드', en: 'Local execution node' }, { ko: '공용 브리지 코어 위의 컴패니언·CLI. 경로 스코프와 우회 불가 확인', en: 'Companion and CLI on one shared bridge core. Path scoping and non-bypassable confirmation' }],
   ],
   mem: [
     ['have', { ko: 'Task State · Artifact', en: 'Task state · artifacts' }, { ko: '작업 row · 단계 로그 · 체크포인트 · 아티팩트 버전', en: 'Task rows · step logs · checkpoints · versioned artifacts' }],
     ['have', 'Procedural Memory', { ko: '성공한 절차를 스킬로 저장해 유사 목표에서 LLM 없이 재생', en: 'A successful procedure is saved as a skill and replayed without asking the model again' }],
     ['partial', 'Episodic Memory', { ko: '과거 유사 작업을 row 에서 파생해 주입. 저장소는 따로 없다', en: 'Past similar tasks are derived from rows and injected. There is no store of its own' }],
-    ['plan', 'Semantic Memory', { ko: '벡터 저장소가 없다. 사용자 메모리는 trigram 매칭으로 검색', en: 'No vector store. User memory is searched by trigram match' }],
-    ['plan', { ko: '범위 · 출처 · 만료', en: 'Scope · source · expiry' }, { ko: '기억마다 출처 · 확신도 · 민감도 · 만료를 달아 통제', en: 'Each memory carries source, confidence, sensitivity, and expiry' }],
+    ['partial', 'Semantic Memory', { ko: '벡터 검색은 Knowledge 스페이스 문서에 있다. 사용자 기억은 임베딩 없이 키워드 겹침으로 고른다', en: 'Vector search exists for Knowledge space documents. User memory has no embeddings and is ranked by keyword overlap' }],
+    ['have', { ko: '범위 · 출처 · 만료', en: 'Scope · source · expiry' }, { ko: '기억마다 범위 · 출처별 확신도 · 민감도 · 만료. 자동 추출은 민감 내용을 저장하지 않는다', en: 'Each memory carries scope, source-based confidence, sensitivity and expiry. Auto-extraction skips sensitive content' }],
   ],
   obs: [
-    ['have', { ko: '실행 타임라인 · 감사 로그', en: 'Execution timeline · audit log' }, { ko: '단계별 이벤트 · CRITICAL_ACTIONS 알림 · 사용량', en: 'Step-level events · CRITICAL_ACTIONS alerts · usage' }],
-    ['have', { ko: '트레이싱 · 평가 게이트', en: 'Tracing · evaluation gates' }, { ko: 'OTel · 골든셋 CI 게이트 · 주간 게이트 리포트', en: 'OTel · golden-dataset CI gates · weekly gate report' }],
-    ['partial', { ko: '비용 관측', en: 'Cost observability' }, { ko: '작업별 토큰과 일·월 추정 비용. 작업 단위 비용 한도는 없다', en: 'Per-task tokens and estimated daily cost. There is no per-task cost cap' }],
-    ['plan', { ko: '1급 감사 보고서', en: 'First-class audit report' }, { ko: '조직이 감사자에게 그대로 건넬 수 있는 형태', en: 'Something an organization can hand to a reviewer as-is' }],
+    ['have', { ko: '실행 타임라인 · 감사 로그', en: 'Execution timeline · audit log' }, { ko: '작업 상태 이벤트 · 단계 로그 · CRITICAL_ACTIONS 알림 · 사용량', en: 'Task state events · step logs · CRITICAL_ACTIONS alerts · usage' }],
+    ['have', { ko: '트레이싱 · 평가 게이트', en: 'Tracing · evaluation gates' }, { ko: '요청 지문 · 모델 호출 지표 · SLO · 골든셋 CI 게이트 · nightly 실평가', en: 'Request fingerprints · per-call model metrics · SLOs · golden-dataset CI gates · nightly real evals' }],
+    ['partial', { ko: '비용 관측', en: 'Cost observability' }, { ko: 'USD 비용 원장 · 월 명세서 · 에이전트별 비용. 작업 단위 비용 한도는 없다', en: 'A USD cost ledger · monthly statements · cost per agent. There is no per-task cost cap' }],
+    ['plan', { ko: '1급 감사 보고서', en: 'First-class audit report' }, { ko: '조직이 감사자에게 그대로 건넬 수 있는 형태. 지금은 감사 로그 CSV 내보내기뿐', en: 'Something an organization can hand to a reviewer as-is. Today there is only a CSV export of the audit log' }],
   ],
 };
 
 const ORDER = {
   ko: [
-    ['#059669', 'Durable Task Runtime', '구현 완료 — 남은 것은 턴 이하 내구성'],
-    ['#059669', '도구 · 승인 · 샌드박스', '대부분 완료 — 남은 것은 선언형 정책 엔진'],
+    ['#059669', 'Durable Task Runtime', '구현 완료 — 남은 것은 여러 프로세스가 나눠 쓰는 큐'],
+    ['#059669', '도구 · 승인 · 샌드박스', '구현 완료 — 남은 것은 공유 브라우저의 실시간 화면'],
     ['#2563eb', 'Execution Graph', '선행 단계 · 완료 기준은 반영 — 노드별 권한 · 재시도 · 조건 분기는 수요 확인 뒤 검토'],
-    ['#2563eb', 'Agent · Skill manifest', '진행 중 — 역할 표준화와 패키지 단위'],
-    ['#7c3aed', '범위 있는 Memory', 'Semantic 저장소와 출처·만료'],
-    ['#7c3aed', '조직 Control Plane', 'tenant · project · 예산 · 반출 통제'],
+    ['#2563eb', 'Agent · Skill manifest', '구현 완료 — add-on 매니페스트와 설치 한 경로. 외부 에이전트(A2A)는 수요 확인 뒤'],
+    ['#7c3aed', '범위 있는 Memory', '범위 · 민감도 · 만료는 반영 — 남은 것은 사용자 기억의 의미 검색'],
+    ['#7c3aed', '조직 Control Plane', '조직 · 예산 · 반출 관문은 반영 — 남은 것은 tenant 격리 · project · 감사 보고서'],
   ],
   en: [
-    ['#059669', 'Durable task runtime', 'Built — what remains is sub-turn durability'],
-    ['#059669', 'Tools · approval · sandbox', 'Mostly built — what remains is a declarative policy engine'],
+    ['#059669', 'Durable task runtime', 'Built — what remains is a queue shared across processes'],
+    ['#059669', 'Tools · approval · sandbox', 'Built — what remains is a live view of the shared browser'],
     ['#2563eb', 'Execution graph', 'Prerequisites and completion criteria are in — per-node permissions, retries and conditional branches once demand is confirmed'],
-    ['#2563eb', 'Agent · skill manifests', 'In progress — standard roles and a package unit'],
-    ['#7c3aed', 'Scoped memory', 'A semantic store, plus source and expiry'],
-    ['#7c3aed', 'Organization control plane', 'tenant · project · budget · egress control'],
+    ['#2563eb', 'Agent · skill manifests', 'Built — add-on manifests and one install path. External agents (A2A) once demand is confirmed'],
+    ['#7c3aed', 'Scoped memory', 'Scope, sensitivity and expiry are in — what remains is semantic search over user memory'],
+    ['#7c3aed', 'Organization control plane', 'Orgs, budgets and the egress gate are in — what remains is tenant isolation, projects and an audit report'],
   ],
 }[L];
 
