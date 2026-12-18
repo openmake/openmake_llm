@@ -20,7 +20,7 @@ const CONTEXT = process.env.OMK_BROWSER_LIVE_CONTEXT || 'colima-openmake';
 const IMAGE = process.env.OMK_BROWSER_LIVE_IMAGE || 'openmake-task-runtime:local';
 const NAME = `omk-test-browser-${randomBytes(4).toString('hex')}`;
 const DIR = dirname(fileURLToPath(import.meta.url));
-const MODULES = ['browser-daemon.mjs', 'browser-daemon-core.mjs', 'browser-actions.mjs', 'browser-flow.mjs', 'guard-proxy.mjs', 'dialog-policy.mjs', 'field-value.mjs'];
+const MODULES = ['browser-daemon.mjs', 'browser-daemon-core.mjs', 'browser-actions.mjs', 'browser-flow.mjs', 'browser-frame-stream.mjs', 'guard-proxy.mjs', 'dialog-policy.mjs', 'field-value.mjs'];
 const SITE = 'http://127.0.0.1:8090';
 const PORT = 9334;
 const ACTION_TIMEOUT_MS = 4000;
@@ -86,6 +86,41 @@ async function start(actions, extra = {}) {
 }
 const call = async (actions, extra) => result(await start(actions, extra));
 const statuses = (res) => res.results.map((r) => r.status);
+
+/** 화면 흐름을 연다 — 서버와 같은 길(`docker exec -i -e OMK_EXEC_ID … curl -N … /stream`). 받은 줄을 모아 둔다 */
+function openStream(execId) {
+    const child = spawn('docker', ['--context', CONTEXT, 'exec', '-i', '-e', `OMK_EXEC_ID=${execId}`, NAME, 'curl', '-sS', '-N', '--noproxy', '*',
+        '--max-time', '60', '-H', 'content-type: application/json', '--data-binary', '@-', `http://127.0.0.1:${PORT}/stream`], { stdio: ['pipe', 'pipe', 'pipe'] });
+    const lines = [];
+    let buf = '';
+    child.stdout.setEncoding('utf8').on('data', (d) => {
+        buf += d;
+        for (let i = buf.indexOf('\n'); i >= 0; i = buf.indexOf('\n')) {
+            const line = buf.slice(0, i);
+            buf = buf.slice(i + 1);
+            if (line.trim()) lines.push(JSON.parse(line));
+        }
+    });
+    child.stdin.on('error', () => {});
+    child.stdin.end(JSON.stringify({ protocol: 1 }));
+    const closed = new Promise((r) => child.on('close', r));
+    // CLI 를 죽여도 컨테이너 안 curl 은 남는다 — 서버처럼 꼬리표로 찾아 끝낸다
+    const stop = async () => {
+        child.kill('SIGKILL');
+        await docker(['exec', NAME, 'sh', '-c', `for p in /proc/[0-9]*; do if tr '\\0' '\\n' < "$p/environ" 2>/dev/null | grep -qx "OMK_EXEC_ID=${execId}"; then kill -9 "\${p#/proc/}"; fi; done; exit 0`]);
+        await closed;
+    };
+    return { lines, closed, stop, frames: () => lines.filter((l) => l.type === 'frame') };
+}
+async function waitFor(fn, ms = 15000, what = '기다린 것') {
+    const deadline = Date.now() + ms;
+    while (Date.now() < deadline) {
+        const v = fn();
+        if (v) return v;
+        await sleep(100);
+    }
+    throw new Error(`${what}이(가) 오지 않았습니다`);
+}
 
 async function takeover() {
     epoch += 1;
@@ -374,5 +409,38 @@ describe('공유 브라우저 데몬 실증(chromium)', { skip: !ENABLED && 'OMK
         assert.deepEqual(statuses(await call([{ type: 'fill', selector: '#name', text: '' }, { type: 'press', key: 'x' }])), ['done', 'done']);
         assert.equal((await call([{ type: 'extractText', selector: '#name' }])).results[0].text, 'x');
         assert.deepEqual(statuses(await call([{ type: 'press', key: 'Control+a' }])), ['done']);
+    });
+
+    it('⑭ 화면 흐름 — hello 뒤 곧바로 화면, 이동하면 새 주소의 화면, 넘겨받으면 paused·새 세대, 닫으면 데몬이 흐름을 놓는다', async () => {
+        await call([{ type: 'goto', url: `${SITE}/form` }]);
+        const s = openStream('live-test-stream-1');
+        try {
+            await waitFor(() => s.lines[0], 15000, 'hello');
+            assert.deepEqual(s.lines[0], { type: 'hello', version: 1 });
+            const first = await waitFor(() => s.frames()[0], 15000, '첫 화면');
+            assert.ok(first.image.length > 100, 'JPEG base64');
+            assert.match(first.url, /\/form$/);
+            assert.equal(first.paused, false);
+
+            // 에이전트가 이동하면 새 주소의 화면이 흐름으로 온다(폴링 없이)
+            await call([{ type: 'goto', url: `${SITE}/counter` }]);
+            await waitFor(() => s.frames().some((f) => /\/counter$/.test(f.url)), 15000, '이동 뒤 화면');
+
+            // 넘겨받으면 화면이 그대로여도(다시 그려지지 않아도) 같은 흐름에 paused·새 세대의 화면이 한 장 온다
+            await takeover();
+            const paused = await waitFor(() => s.frames().find((f) => f.paused && f.epoch === epoch), 15000, '넘겨받은 뒤 화면');
+            assert.equal(paused.epoch, epoch);
+            await giveBack();
+            assert.equal(s.frames().every((f) => typeof f.at === 'number'), true);
+        } finally {
+            await s.stop();
+        }
+        // 흐름이 닫히면 데몬 쪽 구독자도 0 — 새 흐름을 다시 열 수 있다(상한 4)
+        const again = [1, 2, 3, 4].map((n) => openStream(`live-test-stream-r${n}`));
+        try {
+            await waitFor(() => again.every((x) => x.lines[0]?.type === 'hello'), 15000, '다시 연 흐름 4개');
+        } finally {
+            for (const x of again) await x.stop();
+        }
     });
 });

@@ -155,6 +155,14 @@ function serverShutdownSteps(server: { stop(): Promise<void> }): ShutdownStep[] 
                 beginAgentTaskShutdown();
             },
         },
+        {
+            // 열린 실시간 브라우저 화면(SSE)은 끝나지 않는 요청이라 연결 정리의 유예를 다 쓴다 — 먼저 끝내고 데몬 흐름 exec 도 내린다
+            name: '실시간 브라우저 화면 닫기',
+            run: async () => {
+                const { getBrowserFrameHubs } = await import('../services/task-sandbox/browser-frame-hub');
+                getBrowserFrameHubs().closeAll();
+            },
+        },
         { name: '연결 수신 중단·진행 중 연결 정리', run: () => server.stop() },
         {
             // 도구 런타임·DB 풀을 닫기 전에 — 작업 루프와 그 종료 정리가 둘 다 쓴다

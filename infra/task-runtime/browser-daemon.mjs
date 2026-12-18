@@ -4,6 +4,7 @@
  * 사용: docker run -d … openmake-task-runtime node /opt/browser/browser-daemon.mjs (작업 폴더를 붙이지 않는다)
  * 통신: 컨테이너 루프백 HTTP 하나(POST /cmd, JSON). 서버는 `docker exec -i … curl` 의 stdin 으로 본문을 넣는다.
  *   명령 처리·세대 검사는 browser-daemon-core.mjs, 액션 실행은 browser-actions.mjs(러너와 같은 판정).
+ *   실시간 화면은 POST /stream — 연결을 열어 둔 채 화면을 줄 단위 JSON 으로 흘려보낸다(browser-frame-stream.mjs).
  * 페이지가 이 포트로 보내는 요청은 받지 않는다 — Host 가 루프백 주소가 아니거나 브라우저 머리글(Origin·Sec-Fetch-*)이 있으면 거절.
  * 목적지 검사: egress 프록시(BROWSER_PROXY)가 없으면 루프백에 guard-proxy 를 띄워 모든 연결(리다이렉트·하위 요청 포함)을
  *   지나게 하고, 띄우지 못하면 시작하지 않는다. BROWSER_DEST_GUARD=off 는 존중한다. 이동은 http·https·about:blank 만.
@@ -17,7 +18,8 @@ import { condExpression, validateBrowserFlow } from './browser-flow.mjs';
 import {
     DEFAULT_ACTION_TIMEOUT_MS, HANG_MARGIN_MS, MAX_ACTIONS, createActionRunner, hostAllowedBy, isKnownKey, isNavigableUrl, readScreen, runActions,
 } from './browser-actions.mjs';
-import { createDaemonCore } from './browser-daemon-core.mjs';
+import { BROWSER_DAEMON_PROTOCOL, createDaemonCore } from './browser-daemon-core.mjs';
+import { FRAME_STREAM_VERSION, createFrameStream, createNdjsonWriter } from './browser-frame-stream.mjs';
 
 const env = process.env;
 const num = (v, d) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : d; };
@@ -48,6 +50,13 @@ const READ_TIMEOUT_MS = num(env.OMK_READ_TIMEOUT_MS, 10000);
 const CLOSE_TIMEOUT_MS = 5000;
 const DENIED_MAX = 50;
 const DOWNLOADS_MAX = 20;
+/** 실시간 화면 — 프레임 사이 최소 간격, 지금 탭이 바뀌었는지 보는 간격, 연결이 살아 있음을 알리는 간격, 동시 연결 상한 */
+const STREAM_MIN_INTERVAL_MS = num(env.OMK_STREAM_MIN_INTERVAL_MS, 200);
+const STREAM_RETARGET_MS = 500;
+const STREAM_PING_MS = num(env.OMK_STREAM_PING_MS, 5000);
+const STREAM_MAX = 4;
+/** 실시간 화면에 싣는 제목을 다시 읽는 간격 — 제목 읽기도 페이지 안에서 돌아 프레임마다 묻지 않는다 */
+const TITLE_REFRESH_MS = 1000;
 const BLANK_PAGE_ERROR = '빈 페이지(about:blank)에서 실행됨 — 아직 연 페이지가 없습니다. 같은 actions 배열 앞에 goto 를 넣어 페이지를 여세요'
     + '(브라우저는 호출 사이에 유지되므로 한 번 연 페이지는 다음 호출에서도 그대로입니다)';
 
@@ -189,12 +198,13 @@ async function openContext(storageState) {
     return { stateRestored };
 }
 
+const usablePage = (p) => !p.isClosed() && !pageCrashState(p).crashed && !discarded.has(p);
+
 /** 지금 탭 — 닫혔거나 죽었으면 남은 마지막 탭, 없으면 새 탭 */
 async function cur() {
     if (!context) throw new Error('브라우저가 열려 있지 않습니다');
-    const usable = (p) => !p.isClosed() && !pageCrashState(p).crashed && !discarded.has(p);
-    if (current && usable(current)) return current;
-    const rest = context.pages().filter(usable);
+    if (current && usablePage(current)) return current;
+    const rest = context.pages().filter(usablePage);
     if (rest.length) current = rest[rest.length - 1];
     else {
         const page = await context.newPage();
@@ -202,6 +212,26 @@ async function cur() {
         current = page;
     }
     return current;
+}
+
+/** 실시간 화면이 볼 탭 — cur() 와 같은 탭을 고르되 새로 만들지 않는다(보기만 하는 쪽이 탭을 늘리지 않게) */
+function peekPage() {
+    if (!context) return null;
+    if (current && usablePage(current)) return current;
+    const rest = context.pages().filter(usablePage);
+    return rest.length ? rest[rest.length - 1] : null;
+}
+
+const titles = new WeakMap();
+/** 주소는 그 자리에서, 제목은 TITLE_REFRESH_MS 마다 뒤에서 읽어 둔 것을 준다(멈춘 페이지에서도 프레임을 막지 않게) */
+function pageMeta(page) {
+    const seen = titles.get(page);
+    if (!seen || Date.now() - seen.at >= TITLE_REFRESH_MS) {
+        titles.set(page, { title: seen?.title ?? '', at: Date.now() });
+        withinLimit(() => page.title(), CLOSE_TIMEOUT_MS, '제목')
+            .then((title) => { titles.set(page, { title: String(title ?? ''), at: Date.now() }); }, () => {});
+    }
+    return { url: page.url(), title: titles.get(page)?.title ?? '' };
 }
 
 async function gotoChecked(page, url) {
@@ -416,13 +446,59 @@ const core = createDaemonCore({
     },
 });
 
+/** 화면 꼬리표(세대·사용자 제어) — 명령 앞뒤로 비교해 바뀌었으면 화면을 한 장 다시 보낸다 */
+function frameTagKey() {
+    const s = core.snapshot();
+    return `${s.epoch}:${s.paused}`;
+}
+
+const frames = createFrameStream({
+    currentPage: peekPage,
+    openCdp: (page) => page.context().newCDPSession(page),
+    capture: async (page) => {
+        const buf = await withinLimit(() => page.screenshot({ type: 'jpeg', quality: JPEG_QUALITY, timeout: READ_TIMEOUT_MS }), READ_TIMEOUT_MS, '화면');
+        return buf.toString('base64');
+    },
+    meta: pageMeta,
+    tag: () => { const s = core.snapshot(); return { epoch: s.epoch, paused: s.paused }; },
+    // 뷰포트 크기 그대로 — 화면의 클릭 좌표를 이미지 크기로 바꾸기 때문이다
+    screencast: { format: 'jpeg', quality: JPEG_QUALITY, maxWidth: VIEWPORT.width, maxHeight: VIEWPORT.height },
+    minIntervalMs: STREAM_MIN_INTERVAL_MS,
+    retargetMs: STREAM_RETARGET_MS,
+});
+
+let streams = 0;
+/** 실시간 화면 연결 — 첫 줄은 hello, 이어 frame·ping 을 줄 단위 JSON 으로 쓴다. 명령이 아니므로 유휴 시각을 늘리지 않는다 */
+function openStream(req, res, cmd, send) {
+    if (cmd?.protocol !== BROWSER_DAEMON_PROTOCOL) return send(409, { ok: false, error: 'protocol' });
+    if (streams >= STREAM_MAX) return send(429, { ok: false, error: 'too_many_streams' });
+    streams += 1;
+    res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' });
+    const out = createNdjsonWriter(res);
+    out.write({ type: 'hello', version: FRAME_STREAM_VERSION });
+    const unsubscribe = frames.subscribe((frame) => out.write(frame));
+    const ping = setInterval(() => out.write({ type: 'ping' }), STREAM_PING_MS);
+    let ended = false;
+    res.on('close', () => {
+        if (ended) return;
+        ended = true;
+        streams -= 1;
+        clearInterval(ping);
+        unsubscribe();
+        out.close();
+    });
+    return undefined;
+}
+
+const ROUTES = new Set(['/cmd', '/stream']);
+
 const server = http.createServer((req, res) => {
     const send = (code, body) => {
         res.writeHead(code, { 'content-type': 'application/json' });
         res.end(JSON.stringify(body));
     };
     const h = req.headers;
-    if (req.method !== 'POST' || req.url !== '/cmd') return send(404, { ok: false, error: 'not_found' });
+    if (req.method !== 'POST' || !ROUTES.has(req.url)) return send(404, { ok: false, error: 'not_found' });
     // 페이지(브라우저)가 보낸 요청은 받지 않는다 — curl 은 이 머리글들을 싣지 않고 Host 는 루프백 주소다(DNS 재바인딩 차단)
     if (h.host !== `127.0.0.1:${PORT}` || h.origin !== undefined || h.referer !== undefined
         || h['sec-fetch-site'] !== undefined || h['sec-fetch-mode'] !== undefined) {
@@ -441,7 +517,13 @@ const server = http.createServer((req, res) => {
         let cmd;
         // 조각을 모아 한 번에 디코드한다 — 경계에 걸린 한글이 깨지지 않게
         try { cmd = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch { return send(400, { ok: false, error: 'bad_json' }); }
-        core.handle(cmd).then((out) => send(200, out), () => send(500, { ok: false, error: 'internal' }));
+        if (req.url === '/stream') return openStream(req, res, cmd, send);
+        const tagBefore = frameTagKey();
+        core.handle(cmd).then((out) => {
+            send(200, out);
+            // 넘겨받기·돌려주기로 꼬리표가 바뀌었다 — 화면이 그대로면 screencast 가 프레임을 주지 않으니 한 장 다시 보낸다
+            if (frameTagKey() !== tagBefore) frames.refresh();
+        }, () => send(500, { ok: false, error: 'internal' }));
     });
 });
 server.on('error', (e) => {

@@ -109,3 +109,9 @@ it.each([
     await handler(PATH)(req(undefined, { frameAt: q }), res);
     expect(readLiveView).toHaveBeenCalledWith('t1', workdir, { frameAt: expected });
 });
+
+it('browser=0 이면 화면을 찍지 않게 skipFrame 으로 넘긴다(실시간 흐름을 받는 중)', async () => {
+    const res = mockRes();
+    await handler(PATH)(req(undefined, { browser: '0', frameAt: '5' }), res);
+    expect(readLiveView).toHaveBeenCalledWith('t1', workdir, { skipFrame: true });
+});

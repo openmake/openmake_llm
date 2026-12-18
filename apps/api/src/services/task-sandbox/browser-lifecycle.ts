@@ -18,6 +18,7 @@ import { AGENT_TASK_RESTART_ERROR } from '../agent-task/shutdown-drain';
 import {
     listBrowserDaemons, sendBrowserDaemonCommand, stopBrowserDaemon, type BrowserDaemonContainer,
 } from './browser-daemon-client';
+import { getBrowserFrameHubs } from './browser-frame-hub';
 import { releaseBrowser } from './browser-handover';
 import { readLoginState, removeLoginState, writeLoginState } from './browser-login-state';
 import { readOnlyRunningCallIds } from './browser-running-calls';
@@ -118,7 +119,11 @@ async function closeBrowser(taskId: string, ports: LifecyclePorts, guard?: () =>
             await detachSession(taskId, ports).catch((e: unknown) => logger.warn(`[${taskId}] 브라우저 종료 기록 실패: ${e instanceof Error ? e.message : String(e)}`));
             return true;
         });
-        if (gone) releaseBrowserSlot(taskId);
+        if (gone) {
+            releaseBrowserSlot(taskId);
+            // 보던 실시간 화면은 다시 붙어 보지 않고 바로 끝낸다(화면은 주기 조회로 돌아가 닫힌 상태를 안내한다)
+            getBrowserFrameHubs().closeTask(taskId);
+        }
         return gone;
     } catch (e) {
         logger.warn(`[${taskId}] 브라우저 종료 실패(주기 정리가 다시 시도): ${e instanceof Error ? e.message : String(e)}`);

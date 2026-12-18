@@ -45,6 +45,9 @@ import { answerHandoffQuestion } from '../../../services/task-sandbox/browser-ha
 import { AgentTaskApprovalRepository } from '../../../data/repositories/agent-task-approval-repository';
 import { AgentTaskBrowserRepository } from '../../../data/repositories/agent-task-browser-repository';
 import { SharedBrowserSession, resetBrowserSlotsForTest, type BrowserDaemonPort } from '../../../services/task-sandbox/browser-session-service';
+import {
+    BrowserFrameHubs, frameVisibleTo, type BrowserHubEvent, type BrowserStreamSession,
+} from '../../../services/task-sandbox/browser-frame-hub';
 import { runBrowserActions, type UnresolvedWriteGate } from '../../../services/task-sandbox/browser-call-runner';
 import { sendBrowserDaemonCommand, type BrowserDaemonOutcome } from '../../../services/task-sandbox/browser-daemon-client';
 import { takeOverBrowser, continueBrowserTakeover, releaseBrowser, type HandoverPorts } from '../../../services/task-sandbox/browser-handover';
@@ -471,7 +474,7 @@ describeDb('공유 브라우저 — 병합 후 검토의 막음 1~5(데몬 대�
 });
 
 // ── 실제 데몬 ──
-const MODULES = ['browser-daemon.mjs', 'browser-daemon-core.mjs', 'browser-actions.mjs', 'browser-flow.mjs', 'guard-proxy.mjs', 'dialog-policy.mjs', 'field-value.mjs'];
+const MODULES = ['browser-daemon.mjs', 'browser-daemon-core.mjs', 'browser-actions.mjs', 'browser-flow.mjs', 'browser-frame-stream.mjs', 'guard-proxy.mjs', 'dialog-policy.mjs', 'field-value.mjs'];
 const IMAGE = process.env.OMK_BROWSER_LIVE_IMAGE || 'openmake-task-runtime:local';
 const RUNTIME_DIR = resolve(REPO_ROOT, 'infra/task-runtime');
 const containerOf = (taskId: string) => `omk-test-browser-${taskId}`;
@@ -728,5 +731,41 @@ describeLive('공유 브라우저 실행 흐름 — 실제 데몬(chromium)', ()
         expect((await counts(stopTask))['/inc']).toBe(1);
         expect((await counts(cancelTask))['/inc']).toBeUndefined();
         expect((await repo.getCall(stopTask, stopId))!.state).toBe('running');
+    });
+
+    it('실시간 화면 — 허브가 실제 데몬의 흐름에서 받은 화면을 제어 상태대로 나누고, 닫으면 컨테이너 안 curl 까지 끝낸다', async () => {
+        const taskId = await newTask();
+        await opened(taskId);
+        const hubs = new BrowserFrameHubs();
+        const events: BrowserHubEvent[] = [];
+        let session: BrowserStreamSession | null = null;
+        const sub = hubs.subscribe(taskId, (ev) => {
+            events.push(ev);
+            if (ev.type === 'session') session = ev.session;
+        });
+        expect(sub.kind).toBe('ok');
+        const visible = (view: 'live' | 'takeover') => events.some((ev) => ev.type === 'frame' && frameVisibleTo(view, ev.frame, session));
+        const waitUntil = async (ok: () => boolean, what: string): Promise<void> => {
+            for (let k = 0; k < 150 && !ok(); k++) await sleep(100);
+            if (!ok()) throw new Error(`${what}: ${JSON.stringify(events.map((e) => (e.type === 'frame' ? { ...e.frame, image: e.frame.image.length } : e))).slice(0, 600)}`);
+        };
+        const execIds = async (): Promise<string> => (await docker(['exec', containerOf(taskId), 'sh', '-c',
+            "for p in /proc/[0-9]*; do tr '\\0' '\\n' < \"$p/environ\" 2>/dev/null | grep '^OMK_EXEC_ID='; done; exit 0"])).stdout;
+        try {
+            await waitUntil(() => visible('live'), '에이전트가 쥔 동안 실시간 작업 화면에 보일 화면');
+            expect(await execIds()).toContain('OMK_EXEC_ID=');
+            // 넘겨받으면 화면이 그대로여도 데몬이 새 세대·paused 의 화면을 한 장 다시 보낸다
+            await takeOver(taskId);
+            await waitUntil(() => visible('takeover'), '넘겨받은 창에 보일 화면');
+            const userEpoch = (await repo.getSession(taskId))!.epoch;
+            const last = [...events].reverse().find((ev) => ev.type === 'frame');
+            expect(last).toMatchObject({ type: 'frame', frame: { epoch: userEpoch, paused: true, url: SITE + '/counter' } });
+        } finally {
+            if (sub.kind === 'ok') sub.unsubscribe();
+            hubs.closeAll();
+        }
+        // CLI 만 죽이면 컨테이너 안 curl 이 남는다 — 꼬리표로 찾아 끝냈는지 본다
+        for (let k = 0; k < 50 && (await execIds()).includes('OMK_EXEC_ID='); k++) await sleep(200);
+        expect(await execIds()).not.toContain('OMK_EXEC_ID=');
     });
 });

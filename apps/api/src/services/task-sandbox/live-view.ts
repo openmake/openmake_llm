@@ -12,7 +12,7 @@ import { open, constants } from 'fs/promises';
 import type { BrowserControl } from '@openmake/shared-types';
 import { safeRealWorkspacePath } from './sandbox';
 import type { LiveTerminalState } from './live-terminal';
-import { readLiveBrowserFrame } from './live-browser-frame';
+import { readLiveBrowserControl, readLiveBrowserFrame } from './live-browser-frame';
 import { LIVE_VIEW } from '../../config/agent-task-live-view';
 
 /** 터미널 명령의 길이 상한(자) — 앞부분을 남긴다. */
@@ -78,12 +78,17 @@ function toTerminal(j: Record<string, unknown> | null): LiveTerminalState | null
 }
 
 /** opts.frameAt — 화면이 이미 가진 프레임 시각(at). 같으면 이미지를 빼고 답한다(1초 폴링의 응답 크기 줄이기). */
+/**
+ * opts.skipFrame — 화면이 실시간 흐름으로 프레임을 받는 중이다. 제어권만 읽고 browser 는 null(화면을 다시 찍지 않는다).
+ */
 export async function readLiveView(
-    taskId: string, hostWorkdir: string, opts: { frameAt?: number } = {}, readFrame: typeof readLiveBrowserFrame = readLiveBrowserFrame,
+    taskId: string, hostWorkdir: string, opts: { frameAt?: number; skipFrame?: boolean } = {},
+    readFrame: typeof readLiveBrowserFrame = readLiveBrowserFrame,
+    readControl: typeof readLiveBrowserControl = readLiveBrowserControl,
 ): Promise<LiveViewData> {
     const [live, terminal] = await Promise.all([
         // 제어권을 읽지 못하면 화면도 주지 않는다 — 사용자가 넘겨받은 화면일 수 있다
-        readFrame(taskId).catch(() => ({ browserControl: 'none' as const, frame: null })),
+        (opts.skipFrame ? readControl(taskId) : readFrame(taskId)).catch(() => ({ browserControl: 'none' as const, frame: null })),
         readJson(hostWorkdir, LIVE_VIEW.TERMINAL_FILE),
     ]);
     const { frame, browserControl } = live;
