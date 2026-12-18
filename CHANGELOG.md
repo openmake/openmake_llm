@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.191.0](https://github.com/openmake/openmake_llm/compare/v1.190.2...v1.191.0) (2026-12-18)
+
+
+### ✨ 기능
+
+* **agent-task:** 모델 전환 질문은 늘 주차하고, 429 는 기다린 뒤 묻고, 예약·트리거 출처를 작업에 남긴다 ([35f7fd7](https://github.com/openmake/openmake_llm/commit/35f7fd7107b934ae1eaf7fb5642d974310fb0c23))
+* **agent-task:** 배정 역할 모델을 못 쓰면 로컬 전환을 묻는다(전환 방식 설정·질문 카드) ([08518ae](https://github.com/openmake/openmake_llm/commit/08518ae3968929502ea170e494c861191a30dda7))
+
 ## [1.190.2](https://github.com/openmake/openmake_llm/compare/v1.190.1...v1.190.2) (2026-12-18)
 
 
