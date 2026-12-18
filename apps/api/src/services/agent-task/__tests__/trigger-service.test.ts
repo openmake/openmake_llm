@@ -107,7 +107,7 @@ describe('fireTrigger', () => {
         orgMin = 'high-risk';
         const r = await fireTrigger(trigger, body);
         expect(r.queued).toBe(true);
-        expect(createAgentTask).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u1', maxTurns: 7, goal: expect.stringContaining('<webhook_payload>') }));
+        expect(createAgentTask).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u1', maxTurns: 7, goal: expect.stringContaining('<webhook_payload>'), unattendedOrigin: 'trigger' }));
         expect(dispatchAgentTask).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u1', priority: 0 }));
         expect(execute).toHaveBeenCalledWith(expect.objectContaining({ approvalPolicy: 'high-risk', maxTurns: 7 }));
         expect(recordFired).toHaveBeenCalledWith('tr1', r.taskId);

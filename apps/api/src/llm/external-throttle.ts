@@ -24,6 +24,7 @@ import { getProviderCatalogEntry } from '../config/external-providers';
 import { createLogger } from '../utils/logger';
 import { pacerKey, paceWaitMs, noteSent, noteBlocked, __resetPacerForTest } from './provider-pacer';
 import { blockFromError } from './block-headers';
+import { isLastingQuotaError } from '../providers/openai-compat-errors';
 import type { TemporaryBlock } from '../config/provider-temporary-block';
 
 const logger = createLogger('ExternalThrottle');
@@ -173,8 +174,9 @@ export function is429(err: unknown): boolean {
 /**
  * Retry-After(초 또는 HTTP-date) → ms. 없거나 파싱 불가면 undefined.
  * ProviderError 로 감싸인 공급자 오류(OAuth role 경로)는 원본 응답이 `cause` 에 있다 — 한 단계만 본다.
+ * 에이전트 턴의 호출 한도 대기(agent-task/rate-limit-wait)도 이 값을 존중한다.
  */
-function retryAfterMs(err: unknown): number | undefined {
+export function retryAfterMs(err: unknown): number | undefined {
     type HeaderSource = { headers?: Record<string, string> | { get?: (k: string) => string | null } };
     const e = err as (HeaderSource & { cause?: HeaderSource | null }) | null;
     const headers = e?.headers ?? e?.cause?.headers;
@@ -289,7 +291,8 @@ export function throttleExternalClient<T extends LLMClient>(client: T, providerI
                         hooks?.onSlotAcquired?.();
                         continue;
                     }
-                    if (!is429(err) || attempt >= RETRY_429_MAX || signal?.aborted) {
+                    // 잔액·월 한도 소진 429 는 기다려도 풀리지 않는다 — 백오프로 시간을 쓰지 않고 바로 호출자에게(호출자가 실패·전환을 정한다)
+                    if (!is429(err) || isLastingQuotaError(err) || attempt >= RETRY_429_MAX || signal?.aborted) {
                         cooldown = abortCooldownMs(providerId, err, signal);
                         throw err;
                     }

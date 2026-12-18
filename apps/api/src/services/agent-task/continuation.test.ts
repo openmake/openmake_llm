@@ -248,6 +248,16 @@ describe('continueAsNewSegment', () => {
         await continueAsNewSegment({ ...base, task: { ...task, id: 'seg1', executor: 'local', continuation: { fromTaskId: 'root', segmentIndex: 1, reason: 'context', summary: 's', chainUsedMs: 0, chainUsedTokens: 0, worktreeKey: 'root' } } as never });
         expect(repo.createContinuationSuccessor.mock.calls[1][0].create.continuation.worktreeKey).toBe('root');
     });
+    it('무인 출처(233)를 후속이 물려받는다 — 사람이 만든 작업(NULL)·알 수 없는 값이면 싣지 않는다', async () => {
+        const base = input();
+        const task = base.task as unknown as Record<string, unknown>;
+        await continueAsNewSegment({ ...base, task: { ...task, unattended_origin: 'schedule' } as never });
+        expect(repo.createContinuationSuccessor.mock.calls[0][0].create.unattendedOrigin).toBe('schedule');
+        await continueAsNewSegment(input());
+        expect(repo.createContinuationSuccessor.mock.calls[1][0].create).not.toHaveProperty('unattendedOrigin');
+        await continueAsNewSegment({ ...base, task: { ...task, unattended_origin: 'cron' } as never });
+        expect(repo.createContinuationSuccessor.mock.calls[2][0].create).not.toHaveProperty('unattendedOrigin');
+    });
     it('샌드박스 실행이면 worktreeKey 를 싣지 않는다', async () => {
         await continueAsNewSegment(input());
         expect(repo.createContinuationSuccessor.mock.calls[0][0].create.continuation).not.toHaveProperty('worktreeKey');

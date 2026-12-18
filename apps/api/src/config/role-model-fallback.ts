@@ -29,6 +29,15 @@ export function isRoleModelFallbackMode(v: unknown): v is RoleModelFallbackMode 
     return typeof v === 'string' && (ROLE_MODEL_FALLBACK_MODES as readonly string[]).includes(v);
 }
 
+/** 사람이 지켜보지 않는 실행의 출처 — 예약 실행기·트리거가 만든 작업. `agent_tasks.unattended_origin`(233)의 값(DB CHECK 와 같다). */
+export const AGENT_TASK_UNATTENDED_ORIGINS = ['schedule', 'trigger'] as const;
+export type AgentTaskUnattendedOrigin = typeof AGENT_TASK_UNATTENDED_ORIGINS[number];
+
+/** PURE: 실행 입력·행 값(NULL·알 수 없는 문자열 포함) → 무인 출처. 아니면 undefined(사람이 만든 작업). */
+export function unattendedOriginOf(v: unknown): AgentTaskUnattendedOrigin | undefined {
+    return typeof v === 'string' && (AGENT_TASK_UNATTENDED_ORIGINS as readonly string[]).includes(v) ? v as AgentTaskUnattendedOrigin : undefined;
+}
+
 /**
  * PURE: 작업에 적용할 전환 방식 — 무인 실행이면 auto, 아니면 (사용자 설정 ?? 관리자 기본값)과 조직 하한 중 더 엄격한 쪽.
  * 잘못된 값은 없는 것으로 본다.

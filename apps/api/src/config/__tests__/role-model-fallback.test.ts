@@ -1,7 +1,22 @@
 /**
  * 역할 모델 전환 방식 결정(role-model-switch 2단계) — 사용자 설정 · 관리자 기본값 · 조직 하한 · 무인 실행.
  */
-import { modelSwitchChoicesFor, resolveRoleModelFallbackMode } from '../role-model-fallback';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { AGENT_TASK_UNATTENDED_ORIGINS, modelSwitchChoicesFor, resolveRoleModelFallbackMode, unattendedOriginOf } from '../role-model-fallback';
+
+describe('unattendedOriginOf — 작업 행의 무인 출처(233)', () => {
+    it('schedule·trigger 만 출처, NULL·알 수 없는 값은 사람이 만든 작업(undefined)', () => {
+        expect(unattendedOriginOf('schedule')).toBe('schedule');
+        expect(unattendedOriginOf('trigger')).toBe('trigger');
+        for (const v of [null, undefined, '', 'cron', 1]) expect(unattendedOriginOf(v)).toBeUndefined();
+    });
+    it('출처 목록이 마이그레이션 233 의 CHECK 와 같다', () => {
+        const sql = readFileSync(resolve(__dirname, '../../../../../db/migrations/233_agent_task_unattended_origin.sql'), 'utf8');
+        const allowed = /CHECK \(unattended_origin IN \(([^)]*)\)\)/.exec(sql)?.[1].split(',').map((s) => s.trim().replace(/'/g, ''));
+        expect(allowed).toEqual([...AGENT_TASK_UNATTENDED_ORIGINS]);
+    });
+});
 
 describe('resolveRoleModelFallbackMode', () => {
     it('사용자가 고르지 않았으면 관리자 기본값, 그것도 없거나 모르는 값이면 ask', () => {

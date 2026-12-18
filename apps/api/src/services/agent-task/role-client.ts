@@ -24,7 +24,9 @@ import { createAgentToolRoute, type AgentRequirementBasis, type AgentRouteAction
 import { MODEL_SWITCH_NO_RESPONSE, type ModelSwitchReason, type RoleModelFallbackMode } from '../../config/role-model-fallback';
 import { ProviderError } from '../../providers/provider-errors';
 import { mapOpenAIError } from '../../providers/openai-compat-errors';
-import { getModelSwitchedNote } from '../../prompts/agent-task-model-switch';
+import { getModelSwitchedNote, getRateLimitWaitNote } from '../../prompts/agent-task-model-switch';
+import { rateLimitWaitMs } from './rate-limit-wait';
+import { retryAfterMs } from '../../llm/external-throttle';
 
 const logger = createLogger('AgentTaskService');
 
@@ -300,6 +302,7 @@ function downgradeIfNeeded(state: AgentRoleState, p: { taskId: string; onThinkin
  * 외부 role 모델의 4xx(tools 미지원 등 — 예: NVIDIA 소형 모델 tools 400) 는 전환 결정(decideSwitch)을 지난다 —
  * auto 면 로컬 default 로 1회 강등 후 같은 턴을 재시도하고(state.client 교체), ask·never 면 ModelSwitchRequired 를 던진다.
  * 무응답 감시(externalIdle)에 걸린 외부 호출은 TURN_EXTERNAL_IDLE_RETRY_MAX 회 다시 시도한 뒤 같은 결정을 지난다.
+ * 호출 한도(429)는 기다리면 풀릴 수 있어 TURN_RATE_LIMIT_WAIT_* 만큼 기다린 뒤에도 안 풀릴 때만 결정한다(잔액·월 한도 소진은 바로 — rate-limit-wait).
  *
  * 일시적 오류(isTransientLLMError)는 지수 백오프로 TURN_RETRY_MAX 회 재시도 —
  * 후향 실측(failed 20건 중 6~7건이 timeout/connection 류)에 근거한 노드 retry 정책.
@@ -377,6 +380,7 @@ export async function chatTurnWithRoleFallback(
     let idleRetries = 0;
     let capRetries = 0;
     let recoveryCycles = 0;
+    let rateLimitWaits = 0;
     const startedAt = Date.now();
     for (;;) {
         // 확인된 미지원은 보내기 전에(하네스 P1). 전환한 뒤의 호출도 같은 p.signal(남은 예산) 안에서만 돈다
@@ -436,6 +440,20 @@ export async function chatTurnWithRoleFallback(
             // continue 라 강등 후의 일시적 오류도 아래 재시도 대상이 된다.
             if (state.external && !state.fallbackDone
                 && canFallback(status) && status < 500) {
+                // 호출 한도(429)는 기다리면 풀릴 수 있다 — 정해진 만큼 기다려 같은 모델로 다시 부르고, 그래도 안 풀릴 때만 결정(agent-task/rate-limit-wait)
+                // 대기 합계는 이 턴 호출 시작부터 잰다 — 스로틀 프록시가 429 를 넘기기 전에 쓴 재시도 시간도 들어간다(겹쳐 쌓이지 않게)
+                if (status === 429) {
+                    const waitMs = rateLimitWaitMs(chatErr, { waits: rateLimitWaits, elapsedMs: Date.now() - startedAt,
+                        ...(p.recoveryBudgetMs === undefined ? {} : { budgetLeftMs: p.recoveryBudgetMs - (Date.now() - startedAt) }) });
+                    if (waitMs !== null) {
+                        rateLimitWaits++;
+                        const note = getRateLimitWaitNote({ fromModel: state.externalFullId ?? 'external', waitMs, retryAfter: retryAfterMs(chatErr) !== undefined });
+                        logger.warn(`[AgentTask] ${p.taskId} ${note} ${rateLimitWaits}/${AGENT_TASK_LIMITS.TURN_RATE_LIMIT_WAIT_MAX}: ${msg}`);
+                        try { p.onRetry?.({ attempt: rateLimitWaits, maxAttempts: AGENT_TASK_LIMITS.TURN_RATE_LIMIT_WAIT_MAX, error: note }); } catch { /* 관측 실패 무시 */ }
+                        await abortableDelay(waitMs, p.signal);
+                        continue;
+                    }
+                }
                 logger.warn(`[AgentTask] ${p.taskId} 외부 role 모델 ${status} — 전환 결정: ${msg}`);
                 decideSwitch(state, p, { reason: modelSwitchReasonOf(chatErr), status, historyStatus: kind, cause: chatErr });
                 continue;
