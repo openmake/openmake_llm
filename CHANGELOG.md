@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.190.0](https://github.com/openmake/openmake_llm/compare/v1.189.2...v1.190.0) (2026-12-18)
+
+
+### ✨ 기능
+
+* **agent-task:** 공유 브라우저 화면을 실시간 흐름으로 보낸다 ([eed2201](https://github.com/openmake/openmake_llm/commit/eed2201131a4aec2c5d1fff5db730f49e2566b5d))
+
 ## [1.189.2](https://github.com/openmake/openmake_llm/compare/v1.189.1...v1.189.2) (2026-12-18)
 
 
