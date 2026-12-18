@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.190.2](https://github.com/openmake/openmake_llm/compare/v1.190.1...v1.190.2) (2026-12-18)
+
+
+### 🐛 버그 수정
+
+* **agent-task:** 실시간 화면을 보던 중 넘겨받으면 흐름이 죽던 결함을 고친다 ([5efbabf](https://github.com/openmake/openmake_llm/commit/5efbabf1ad222ca1a996429d3101ddbcf6ed8906))
+* **agent-task:** 외부 모델 도구 턴에도 첫 응답 기한(무응답 감시)을 건다 ([7558096](https://github.com/openmake/openmake_llm/commit/755809670158de9074a0c8ec2f29a6f46ab43802))
+
 ## [1.190.1](https://github.com/openmake/openmake_llm/compare/v1.190.0...v1.190.1) (2026-12-18)
 
 
