@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.190.1](https://github.com/openmake/openmake_llm/compare/v1.190.0...v1.190.1) (2026-12-18)
+
+
+### 🐛 버그 수정
+
+* **agent-task:** ask_human 의 handoff 를 스키마 맨 앞에 선언한다 ([f7e3f80](https://github.com/openmake/openmake_llm/commit/f7e3f802d9079939f5c86ae1184fc22faee2f664))
+
 ## [1.190.0](https://github.com/openmake/openmake_llm/compare/v1.189.2...v1.190.0) (2026-12-18)
 
 

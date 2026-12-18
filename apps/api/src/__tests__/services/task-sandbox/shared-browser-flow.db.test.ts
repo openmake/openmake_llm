@@ -48,9 +48,11 @@ import { SharedBrowserSession, resetBrowserSlotsForTest, type BrowserDaemonPort 
 import {
     BrowserFrameHubs, frameVisibleTo, type BrowserHubEvent, type BrowserStreamSession,
 } from '../../../services/task-sandbox/browser-frame-hub';
+import { openBrowserStream, type BrowserStreamSink } from '../../../services/task-sandbox/browser-stream-connection';
 import { runBrowserActions, type UnresolvedWriteGate } from '../../../services/task-sandbox/browser-call-runner';
 import { sendBrowserDaemonCommand, type BrowserDaemonOutcome } from '../../../services/task-sandbox/browser-daemon-client';
-import { takeOverBrowser, continueBrowserTakeover, releaseBrowser, type HandoverPorts } from '../../../services/task-sandbox/browser-handover';
+import { takeOverBrowser, continueBrowserTakeover, releaseBrowser, sendBrowserInput, type HandoverPorts } from '../../../services/task-sandbox/browser-handover';
+import { BROWSER_STREAM } from '../../../config/agent-task-live-view';
 import { newBrowserCallId } from '../../../services/agent-task/browser-turn';
 import { AGENT_TASK_SHUTDOWN_ABORT } from '../../../services/agent-task/shutdown-drain';
 import { runWithToolCallContext, type BrowserCallContext } from '../../../utils/tool-call-context';
@@ -527,11 +529,11 @@ async function counts(taskId: string): Promise<Record<string, number>> {
     return JSON.parse(r.stdout || '{}') as Record<string, number>;
 }
 /** 사용자 제어가 될 때까지 넘겨받기를 이어 간다 */
-async function takeOver(taskId: string): Promise<void> {
-    let out = await takeOverBrowser(taskId, {}, handover());
+async function takeOver(taskId: string, ports: HandoverPorts = handover()): Promise<void> {
+    let out = await takeOverBrowser(taskId, {}, ports);
     for (let k = 0; k < 60 && !(out.kind === 'ok' && out.view.control === 'user'); k++) {
         await sleep(200);
-        out = await continueBrowserTakeover(taskId, handover());
+        out = await continueBrowserTakeover(taskId, ports);
     }
     expect(out).toMatchObject({ kind: 'ok', view: { control: 'user' } });
 }
@@ -768,4 +770,144 @@ describeLive('공유 브라우저 실행 흐름 — 실제 데몬(chromium)', ()
         for (let k = 0; k < 50 && (await execIds()).includes('OMK_EXEC_ID='); k++) await sleep(200);
         expect(await execIds()).not.toContain('OMK_EXEC_ID=');
     });
+
+    it('실시간 화면 — 보던 중 넘겨받고 돌려줘도(에이전트가 멈춘 채) 넘겨받은 창과 다시 연 실시간 창이 모두 화면을 받는다', async () => {
+        const taskId = await newTask();
+        await opened(taskId);
+        const hubs = new BrowserFrameHubs();
+        const sinks: SseSink[] = [];
+        const open = (view: 'live' | 'takeover', epoch?: number): SseSink => {
+            const sink = sseSink();
+            sinks.push(sink);
+            openBrowserStream({ userId: 'u1' }, sink, { taskId, view, epoch, hubs });
+            return sink;
+        };
+        const waitFor = async (ok: () => boolean, what: string, sink: SseSink): Promise<void> => {
+            for (let k = 0; k < 100 && !ok(); k++) await sleep(100);
+            if (!ok()) throw new Error(`${what}: ${sink.describe()}`);
+        };
+        try {
+            // 1) 에이전트가 쥔 동안 실시간 작업 화면이 흐른다
+            const live = open('live');
+            await waitFor(() => live.frames() > 0, '처음 연 실시간 창의 화면', live);
+            // 2) 넘겨받는다 — 진행 중 액션을 기다리는 pause 처럼 넘겨받는 중(handing_over)이 제어 확인 한 번보다 길다.
+            //    허브가 그 사이 handing_over 를 읽어 실시간 창은 끝나고, 넘겨받기를 마친 직후엔 그 값을 아직 쥐고 있다
+            const slowPause: HandoverPorts = {
+                ...handover(),
+                send: async (id, fence, command) => {
+                    if (command.op === 'pause') await sleep(BROWSER_STREAM.SESSION_RECHECK_MS + 500);
+                    return livePort.send(id, fence, command);
+                },
+            };
+            await takeOver(taskId, slowPause);
+            const { epoch } = (await repo.getSession(taskId))!;
+            await waitFor(() => live.ended() !== null, '넘겨받은 뒤 실시간 창의 끝', live);
+            expect(live.ended()).toBe('control');
+            expect(live.states().map((st) => st.control)).toEqual(['agent', 'handing_over']);
+            // 3) 넘겨받은 창은 막 끝난 실시간 창의 허브에 바로 붙어도(다음 확인 전) control 로 끝나지 않고 화면을 받는다
+            const takeover = open('takeover', epoch);
+            await waitFor(() => takeover.frames() > 0 || takeover.ended() !== null, '넘겨받은 창의 화면', takeover);
+            expect(takeover.ended()).toBeNull();
+            expect(takeover.lastFrame()).toMatchObject({ epoch, url: SITE + '/counter', title: '카운터' });
+            // 뒤로 가서 제목 없는 화면(about:blank)이 되면 그 화면에 앞 페이지의 제목을 싣지 않는다
+            await sleep(1200);
+            expect(await sendBrowserInput(taskId, epoch, { op: 'back' }, handover())).toMatchObject({ kind: 'reply', ok: true });
+            await waitFor(() => takeover.lastFrame()?.url === 'about:blank', '뒤로 간 화면', takeover);
+            await sleep(1500);
+            expect(takeover.lastFrame()).toMatchObject({ url: 'about:blank', title: '' });
+            // 4) 돌려준다(에이전트 실행은 멈춘 채 — 아무도 데몬을 다시 깨우지 않는다)
+            expect(await releaseBrowser(taskId, epoch, handover(), { userRequest: true })).toBe('released');
+            await waitFor(() => takeover.ended() !== null, '돌려준 뒤 넘겨받은 창의 끝', takeover);
+            // 5) 다시 연 실시간 작업 화면이 화면을 받는다
+            const again = open('live');
+            await waitFor(() => again.frames() > 0 || again.ended() !== null, '돌려준 뒤 실시간 창의 화면', again);
+            expect(again.ended()).toBeNull();
+            expect(again.states().at(-1)).toEqual({ control: 'agent', epoch });
+        } finally {
+            for (const sink of sinks) sink.close();
+            hubs.closeAll();
+        }
+    });
+
+    it.each([
+        ['그대로 둔 화면', false],
+        ['뒤로 가서 제목 없는 화면(about:blank)', true],
+    ])('실시간 화면 — 넘겨받은 동안 흐름이 끝났다가(허브 정리) 돌려준 뒤 새로 연 실시간 창이 화면을 받는다 — %s', async (_label, back) => {
+        const taskId = await newTask();
+        await opened(taskId);
+        const hubs = new BrowserFrameHubs();
+        const sinks: SseSink[] = [];
+        const open = (view: 'live' | 'takeover', epoch?: number): SseSink => {
+            const sink = sseSink();
+            sinks.push(sink);
+            openBrowserStream({ userId: 'u1' }, sink, { taskId, view, epoch, hubs });
+            return sink;
+        };
+        const waitFor = async (ok: () => boolean, what: string, sink: SseSink): Promise<void> => {
+            for (let k = 0; k < 100 && !ok(); k++) await sleep(100);
+            if (!ok()) throw new Error(`${what}: ${sink.describe()}`);
+        };
+        try {
+            const live = open('live');
+            await waitFor(() => live.frames() > 0, '처음 연 실시간 창의 화면', live);
+            await takeOver(taskId);
+            const { epoch } = (await repo.getSession(taskId))!;
+            await waitFor(() => live.ended() !== null, '넘겨받은 뒤 실시간 창의 끝', live);
+            // 넘겨받은 창이 흐름 없이(주기 조회로) 지내는 동안 허브가 유예 뒤 exec 를 정리한다
+            await sleep(BROWSER_STREAM.IDLE_GRACE_MS + 1500);
+            expect(hubs.activeTasks).toBe(0);
+            if (back) {
+                const r = await sendBrowserInput(taskId, epoch, { op: 'back' }, handover());
+                expect(r).toMatchObject({ kind: 'reply', ok: true });
+            }
+            expect(await releaseBrowser(taskId, epoch, handover(), { userRequest: true })).toBe('released');
+            // 새 허브·새 exec — 데몬의 화면 흐름은 구독자가 0 이 됐다가 다시 붙는다
+            const again = open('live');
+            await waitFor(() => again.frames() > 0 || again.ended() !== null, '돌려준 뒤 새로 연 실시간 창의 화면', again);
+            expect(again.ended()).toBeNull();
+            expect(again.lastFrame()).toMatchObject({ epoch, url: back ? 'about:blank' : SITE + '/counter' });
+        } finally {
+            for (const sink of sinks) sink.close();
+            hubs.closeAll();
+        }
+    });
 });
+
+interface SseSink extends BrowserStreamSink {
+    frames: () => number;
+    lastFrame: () => Record<string, unknown> | null;
+    states: () => Array<Record<string, unknown>>;
+    ended: () => string | null;
+    describe: () => string;
+    close: () => void;
+}
+/** 실시간 화면 응답 대역 — 받은 SSE 이벤트를 모은다. close() 는 브라우저가 창을 닫은 것과 같다 */
+function sseSink(): SseSink {
+    const events: Array<{ name: string; data: Record<string, unknown>; at: number }> = [];
+    const handlers: Record<string, Array<() => void>> = { drain: [], close: [] };
+    const openedAt = Date.now();
+    let closed = false;
+    const close = () => {
+        if (closed) return;
+        closed = true;
+        for (const fn of handlers.close) fn();
+    };
+    return {
+        statusCode: 0,
+        setHeader: () => undefined,
+        flushHeaders: () => undefined,
+        write(chunk: string) {
+            const m = /^event: (\w+)\ndata: (.*)\n\n$/s.exec(chunk);
+            if (m) events.push({ name: m[1], data: JSON.parse(m[2]) as Record<string, unknown>, at: Date.now() - openedAt });
+            return true;
+        },
+        end: () => { close(); },
+        on(event, fn) { handlers[event].push(fn); },
+        frames: () => events.filter((e) => e.name === 'frame').length,
+        lastFrame: () => [...events].reverse().find((e) => e.name === 'frame')?.data ?? null,
+        states: () => events.filter((e) => e.name === 'state').map((e) => e.data),
+        ended: () => (events.find((e) => e.name === 'end')?.data.reason as string | undefined) ?? null,
+        describe: () => JSON.stringify(events.map((e) => (e.name === 'frame' ? { ...e, data: { ...e.data, image: String(e.data.image).length } } : e))).slice(0, 800),
+        close,
+    };
+}

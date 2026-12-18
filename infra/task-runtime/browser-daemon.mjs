@@ -223,15 +223,27 @@ function peekPage() {
 }
 
 const titles = new WeakMap();
-/** 주소는 그 자리에서, 제목은 TITLE_REFRESH_MS 마다 뒤에서 읽어 둔 것을 준다(멈춘 페이지에서도 프레임을 막지 않게) */
+/**
+ * 주소는 그 자리에서, 제목은 TITLE_REFRESH_MS 마다 뒤에서 읽어 둔 것을 준다(멈춘 페이지에서도 프레임을 막지 않게).
+ * 읽어 둔 제목은 읽은 주소의 것만 쓴다 — 이동한 직후엔 빈 제목을 주고 바로 다시 읽는다(뒤로 가 about:blank 가 된 화면에 앞 페이지의
+ * 제목이 남았다). 다시 읽은 제목이 달라졌으면 한 장 다시 보낸다 — 화면이 그대로면 screencast 가 프레임을 더 주지 않는다.
+ */
 function pageMeta(page) {
+    const url = page.url();
     const seen = titles.get(page);
-    if (!seen || Date.now() - seen.at >= TITLE_REFRESH_MS) {
-        titles.set(page, { title: seen?.title ?? '', at: Date.now() });
-        withinLimit(() => page.title(), CLOSE_TIMEOUT_MS, '제목')
-            .then((title) => { titles.set(page, { title: String(title ?? ''), at: Date.now() }); }, () => {});
+    const known = seen?.url === url;
+    if (!known || Date.now() - seen.at >= TITLE_REFRESH_MS) {
+        const shown = known ? seen.title : '';
+        titles.set(page, { title: shown, url, at: Date.now() });
+        withinLimit(() => page.title(), CLOSE_TIMEOUT_MS, '제목').then((title) => {
+            if (page.url() !== url) return;
+            const text = String(title ?? '');
+            titles.set(page, { title: text, url, at: Date.now() });
+            if (text !== shown) frames.refresh();
+        }, () => {});
+        return { url, title: shown };
     }
-    return { url: page.url(), title: titles.get(page)?.title ?? '' };
+    return { url, title: seen.title };
 }
 
 async function gotoChecked(page, url) {

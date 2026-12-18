@@ -170,6 +170,36 @@ test('마지막 구독이 끝나면 screencast 를 끄고, 다시 구독하면 �
     assert.deepEqual(s.log.slice(0, 2), [['open', 'a'], ['Page.startScreencast', { format: 'jpeg' }]]);
 });
 
+test('지금 탭 그대로인 확인을 거친 뒤에도 마지막 구독이 끝났다 다시 구독하면 새로 켜고 한 장 보낸다', async () => {
+    const s = setup();
+    const off = s.stream.subscribe(() => {});
+    await flush(); await flush();
+    // 탭이 그대로인 확인 — 이 확인이 끝난 뒤에도 다음 확인을 막지 않아야 한다
+    await s.clock.advance(500);
+    off();
+    await flush(); await flush();
+    s.log.length = 0;
+    const got = [];
+    s.stream.subscribe((f) => got.push(f.image));
+    await flush(); await flush();
+    assert.deepEqual(s.log.slice(0, 2), [['open', 'a'], ['Page.startScreencast', { format: 'jpeg' }]]);
+    assert.deepEqual(got, ['shot']);
+});
+
+test('지금 탭 그대로인 확인을 거친 뒤에 탭이 바뀌어도 새 탭으로 옮겨 붙는다', async () => {
+    const s = setup({ captureImage: 'fresh' });
+    const got = [];
+    s.stream.subscribe((f) => got.push(`${f.url}|${f.image}`));
+    await flush(); await flush();
+    await s.clock.advance(500);
+    await s.clock.advance(500);
+    s.setPage(fakePage('b'));
+    await s.clock.advance(500);
+    await flush();
+    assert.ok(s.log.some(([m, p]) => m === 'open' && p === 'b'));
+    assert.equal(got.at(-1), 'https://example.com/b|fresh');
+});
+
 test('탭이 없으면 붙지 않고, 생기면 다음 확인에서 붙는다', async () => {
     const s = setup();
     s.setPage(null);

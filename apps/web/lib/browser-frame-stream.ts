@@ -6,22 +6,27 @@
  *
  * 흐름을 쓸 수 없으면(EventSource 없음·연결 실패·옛 데몬·한도) phase 가 "idle" 이고, 화면은 그때만 종전 주기 조회를 한다 —
  * 둘을 함께 돌리지 않는다. 끝나는 이유마다 다음 행동이 다르다(nextStreamStep):
- *   expired → 토큰을 갱신하고 바로 다시 연다 · unavailable·busy·error → 주기 조회로 지내다 BROWSER_STREAM_RETRY_MS 뒤 다시 ·
+ *   expired → 토큰을 갱신하고 바로 다시 연다 · unavailable·busy·error·stalled → 주기 조회로 지내다 BROWSER_STREAM_RETRY_MS 뒤 다시 ·
  *   control·revoked → 대상(작업·화면·세대)이 바뀌거나 다시 켜질 때까지 열지 않는다 · unsupported → 이 화면에서는 다시 열지 않는다.
+ * stalled 는 이 화면이 정한다 — 열린 뒤 BROWSER_STREAM_FIRST_FRAME_TIMEOUT_MS 안에 화면이 한 장도 오지 않았다(제어 상태만 오고
+ * 화면이 오지 않는 서버 결함에도 화면이 얼지 않게).
  * EventSource 는 쿠키로 인증한다(ApiClient 로 처리할 수 없는 흐름이라 직접 연다).
  */
 import { useEffect, useRef, useState } from "react";
 import { refreshOnce } from "@/lib/api-client";
-import { BROWSER_STREAM_CONNECT_TIMEOUT_MS, BROWSER_STREAM_RETRY_MS } from "@/lib/constants/ui-limits";
+import { BROWSER_STREAM_CONNECT_TIMEOUT_MS, BROWSER_STREAM_FIRST_FRAME_TIMEOUT_MS, BROWSER_STREAM_RETRY_MS } from "@/lib/constants/ui-limits";
 
 export type BrowserStreamView = "takeover" | "live";
 export interface BrowserStreamFrame { image: string; url: string; title: string; epoch: number; at: number }
 export interface BrowserStreamState { control: string; epoch: number }
-export type BrowserStreamEnd = "control" | "expired" | "revoked" | "unsupported" | "unavailable" | "busy" | "error";
+/** 서버가 보내는 끝 이유 */
+type ServerStreamEnd = "control" | "expired" | "revoked" | "unsupported" | "unavailable" | "busy";
+/** error — 연결 실패·모르는 이유, stalled — 열렸는데 화면이 오지 않음(이 화면이 정한다) */
+export type BrowserStreamEnd = ServerStreamEnd | "error" | "stalled";
 export type BrowserStreamPhase = "idle" | "connecting" | "open";
 export type BrowserStreamStep = { kind: "reopen" } | { kind: "retry"; afterMs: number } | { kind: "stop" } | { kind: "disable" };
 
-const END_REASONS: readonly BrowserStreamEnd[] = ["control", "expired", "revoked", "unsupported", "unavailable", "busy", "error"];
+const END_REASONS: readonly ServerStreamEnd[] = ["control", "expired", "revoked", "unsupported", "unavailable", "busy"];
 
 /** PURE: 흐름 주소 — 넘겨받은 화면은 아는 세대를 싣는다(다르면 서버가 바로 끝낸다) */
 export function browserStreamUrl(taskId: string, view: BrowserStreamView, epoch?: number): string {
@@ -68,7 +73,7 @@ export function parseStreamState(data: unknown): BrowserStreamState | null {
 /** PURE: end 이벤트 — 모르는 이유는 error 로 본다 */
 export function parseStreamEnd(data: unknown): BrowserStreamEnd {
   const reason = parse(data)?.reason;
-  return END_REASONS.includes(reason as BrowserStreamEnd) ? (reason as BrowserStreamEnd) : "error";
+  return END_REASONS.includes(reason as ServerStreamEnd) ? (reason as ServerStreamEnd) : "error";
 }
 
 /**
@@ -101,6 +106,8 @@ export function useBrowserFrameStream({ taskId, view, epoch, enabled, onFrame, o
     }
     let done = false;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let firstFrameTimer: ReturnType<typeof setTimeout> | null = null;
+    let gotFrame = false;
     const es = new EventSource(browserStreamUrl(taskId, view, epoch), { withCredentials: true });
     setPhase("connecting");
     const connectTimer = setTimeout(() => finish("error"), BROWSER_STREAM_CONNECT_TIMEOUT_MS);
@@ -108,6 +115,7 @@ export function useBrowserFrameStream({ taskId, view, epoch, enabled, onFrame, o
       if (done) return;
       done = true;
       clearTimeout(connectTimer);
+      if (firstFrameTimer) clearTimeout(firstFrameTimer);
       es.close();
       setPhase("idle");
       handlers.current.onEnd?.(reason);
@@ -117,11 +125,20 @@ export function useBrowserFrameStream({ taskId, view, epoch, enabled, onFrame, o
       else if (step.kind === "stop") stoppedKey.current = key;
       else disabled.current = true;
     }
-    es.onopen = () => { if (!done) { clearTimeout(connectTimer); setPhase("open"); } };
+    es.onopen = () => {
+      if (done) return;
+      clearTimeout(connectTimer);
+      setPhase("open");
+      // 열렸는데 화면이 한 장도 오지 않으면 흐름을 믿지 않는다 — 닫고 조회로 돌아간다(첫 화면 뒤의 공백은 정상이라 보지 않는다)
+      if (!gotFrame && !firstFrameTimer) firstFrameTimer = setTimeout(() => finish("stalled"), BROWSER_STREAM_FIRST_FRAME_TIMEOUT_MS);
+    };
     es.onerror = () => finish("error");
     es.addEventListener("frame", (e) => {
       const frame = parseStreamFrame((e as MessageEvent).data);
-      if (!done && frame) handlers.current.onFrame(frame);
+      if (done || !frame) return;
+      gotFrame = true;
+      if (firstFrameTimer) { clearTimeout(firstFrameTimer); firstFrameTimer = null; }
+      handlers.current.onFrame(frame);
     });
     es.addEventListener("state", (e) => {
       const state = parseStreamState((e as MessageEvent).data);
@@ -131,6 +148,7 @@ export function useBrowserFrameStream({ taskId, view, epoch, enabled, onFrame, o
     return () => {
       done = true;
       clearTimeout(connectTimer);
+      if (firstFrameTimer) clearTimeout(firstFrameTimer);
       if (retryTimer) clearTimeout(retryTimer);
       es.close();
     };
