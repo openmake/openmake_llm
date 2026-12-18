@@ -8,6 +8,7 @@
  * - 제어권·세대는 작업마다 한 번씩(SESSION_RECHECK_MS) 읽어 구독자에게 알린다 — 어떤 화면을 누구에게 보낼지는
  *   frameVisibleTo 가 프레임의 꼬리표(데몬이 찍은 세대·사용자 제어 여부)와 이 값으로 정한다.
  *   새로 붙은 창에는 읽어 둔 값이 아니라 붙은 뒤에 새로 읽은 값을 준다 — 읽어 둔 값은 넘겨받는 중의 handing_over 일 수 있다.
+ * - 데몬의 주기 신호(ping)는 구독자에게 ping 으로 넘긴다 — 화면이 그대로면 프레임이 오지 않으므로, 흐름이 살아 있다는 근거가 된다.
  * - 마지막 구독이 끝나면 IDLE_GRACE_MS 뒤 exec 를 끝내고 컨테이너 안에 남은 curl 도 꼬리표로 정리한다.
  * 어떤 실패도 던지지 않는다 — 화면 흐름이 브라우저 조작을 막지 않는다.
  *
@@ -44,6 +45,8 @@ export type BrowserStreamEndReason = 'unsupported' | 'unavailable';
 export type BrowserHubEvent =
     | { type: 'frame'; frame: BrowserStreamFrame }
     | { type: 'session'; session: BrowserStreamSession | null }
+    /** 데몬이 살아 있다(주기 신호) */
+    | { type: 'ping' }
     | { type: 'end'; reason: BrowserStreamEndReason };
 export type BrowserStreamView = 'takeover' | 'live';
 
@@ -262,6 +265,8 @@ class TaskFrameHub {
             this.rejected = msg.error === 'too_many_streams' ? 'busy' : 'old';
             return;
         }
+        // 데몬의 주기 신호 — 창들이 흐름이 살아 있다는 근거로 쓴다(화면이 그대로면 프레임이 오지 않는다)
+        if (msg.type === 'ping') { this.emit({ type: 'ping' }); return; }
         if (msg.type !== 'frame') return;
         const parsed = toStreamFrame(msg);
         if (!parsed) return;

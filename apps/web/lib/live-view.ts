@@ -3,7 +3,7 @@
  * 조회는 components/agent-tasks/live-view 가 한다. 백엔드: routes/agent-task-live.routes.ts
  * 상수는 상대 경로로 가져온다 — api Jest 가 이 파일을 직접 require 하는데 거기서 `@/` 는 api src 를 가리킨다.
  */
-import { LIVE_VIEW_FOLLOW_TAIL_PX, LIVE_VIEW_POLL_MS, LIVE_VIEW_RECHECK_MS } from "./constants/ui-limits";
+import { LIVE_VIEW_FOLLOW_TAIL_PX, LIVE_VIEW_POLL_MS, LIVE_VIEW_RECHECK_MS, LIVE_VIEW_STREAM_ALIVE_MS } from "./constants/ui-limits";
 
 /** 화면을 계속 다시 읽는 작업 상태. */
 export const LIVE_RUNNING_STATUSES: readonly string[] = ["running", "paused"];
@@ -64,6 +64,18 @@ export function liveNoFrameKey(s: { status: string | undefined; browserControl: 
 export function frameAgeSeconds(at: number, now: number): number | null {
   const seconds = Math.floor((now - at) / 1000);
   return seconds < FRESH_FRAME_SECONDS ? null : seconds;
+}
+
+/**
+ * 화면에 띄울 낡음(초) — 실시간 흐름이 살아 있으면(마지막 신호가 LIVE_VIEW_STREAM_ALIVE_MS 안) null.
+ * 흐름은 화면이 바뀔 때만 프레임을 보내므로 화면이 그대로면 프레임 시각은 낡아도 화면은 최신이다. 살아 있음의 근거는 흐름에서
+ * 마지막으로 받은 화면·제어 상태의 시각이다(서버가 데몬의 주기 신호마다 제어 상태를 다시 보낸다).
+ * streamAliveAt 이 null(흐름이 열려 있지 않음 — 조회만 쓰거나 끊김·옛 데몬)이거나 신호가 끊겼으면 종전처럼 프레임 시각으로 센다.
+ * now 와 streamAliveAt 은 이 화면의 시계, at 은 서버 시계다.
+ */
+export function liveFrameAgeSeconds(s: { at: number; now: number; streamAliveAt: number | null }): number | null {
+  if (s.streamAliveAt !== null && s.now - s.streamAliveAt < LIVE_VIEW_STREAM_ALIVE_MS) return null;
+  return frameAgeSeconds(s.at, s.now);
 }
 
 /** 조회 오류 중 패널을 숨길 것 — 403(소유자·관리자 아님)·404(작업 없음). 그 밖(5xx·네트워크·재기동)은 일시 오류로 보고 다음 폴링에서 다시 읽는다. */

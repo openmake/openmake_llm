@@ -169,6 +169,41 @@ it('연결 유지 주석을 보낸다', () => {
     s.res.emit('close');
 });
 
+it('데몬 신호(ping)마다 아는 제어 상태를 다시 보낸다 — 모를 때는 보내지 않고, 막혀 있으면 쌓지 않는다', () => {
+    const s = open({ view: 'live' });
+    // 실패해도 연결을 닫는다 — 열린 채 남으면 뒤의 연결 수 시험까지 깨진다
+    try {
+        // 제어 상태를 알기 전에는 보낼 값이 없다
+        s.emit({ type: 'ping' });
+        expect(s.events()).toEqual([]);
+        s.emit({ type: 'session', session: { control: 'agent', epoch: 3 } });
+        s.emit({ type: 'frame', frame: frame({ paused: false }) });
+        s.emit({ type: 'ping' });
+        s.emit({ type: 'ping' });
+        expect(s.events()).toEqual([
+            { event: 'state', data: { control: 'agent', epoch: 3 } },
+            { event: 'frame', data: { image: 'QUJD', url: 'https://example.com/', title: '예시', epoch: 3, at: 1 } },
+            { event: 'state', data: { control: 'agent', epoch: 3 } },
+            { event: 'state', data: { control: 'agent', epoch: 3 } },
+        ]);
+
+        // 받는 쪽이 막혀 있으면 신호는 건너뛴다 — 쌓아 두면 상한을 넘겨 느린 창을 끊는다
+        s.setWritable(false);
+        s.emit({ type: 'ping' });
+        const sent = s.chunks.length;
+        for (let i = 0; i <= BROWSER_STREAM.MAX_PENDING_EVENTS; i++) s.emit({ type: 'ping' });
+        expect(s.chunks).toHaveLength(sent);
+        expect(s.res.ended).toBe(false);
+        s.setWritable(true);
+        s.res.emit('drain');
+        s.emit({ type: 'ping' });
+        expect(s.events().at(-1)).toEqual({ event: 'state', data: { control: 'agent', epoch: 3 } });
+        expect(s.events().filter((e) => e.event === 'end')).toEqual([]);
+    } finally {
+        s.res.emit('close');
+    }
+});
+
 it('허브가 옛 데몬·한도로 거절하면 그 이유로 바로 끝내고 자리를 돌려준다', () => {
     const a = open({}, 'unsupported');
     expect(a.events()).toEqual([{ event: 'end', data: { reason: 'unsupported' } }]);
