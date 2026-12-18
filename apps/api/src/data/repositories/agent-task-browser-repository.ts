@@ -258,7 +258,8 @@ export class AgentTaskBrowserRepository extends BaseRepository {
         return !!result.rowCount;
     }
 
-    async startCall(options: StartCallOptions): Promise<'started' | 'conflict' | 'approval_required'> {
+    /** prior_running — 결과를 확인하지 못한 다른 호출이 있어 쓰기를 선점하지 않았다(대조로 닫히기 전에는 다른 id 의 쓰기 금지) */
+    async startCall(options: StartCallOptions): Promise<'started' | 'conflict' | 'approval_required' | 'prior_running'> {
         return withTransaction(this.pool, async (client) => {
             const { taskId, callId, epoch, owner_generation, instanceId, specHash, approval } = options;
             // 인계와 결과 불명 종결도 이 행에서 직렬화한다.
@@ -274,6 +275,8 @@ export class AgentTaskBrowserRepository extends BaseRepository {
             if (!planned || checkBrowserScreen(session, planned.seen_epoch, options.firstAction).kind === 'not_run') {
                 return 'conflict';
             }
+            if (options.hasWrite && (await client.query(`SELECT 1 FROM agent_task_browser_calls
+                 WHERE task_id = $1 AND state = 'running' AND call_id <> $2 LIMIT 1`, [taskId, callId])).rowCount) return 'prior_running';
             const unresolved = options.hasWrite ? await this.unresolvedIds(client, taskId) : [];
             if (unresolved.length) {
                 const approvedIds = new Set(approval?.unresolvedIds);

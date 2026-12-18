@@ -10,7 +10,7 @@
 import { BROWSER_CALL } from '../../config/agent-task-browser-web';
 import { getPool } from '../../data/models/unified-database';
 import {
-    AgentTaskBrowserRepository, type BrowserCallRow, type BrowserFence, type BrowserSessionRow,
+    AgentTaskBrowserRepository, type BrowserFence, type BrowserSessionRow,
 } from '../../data/repositories/agent-task-browser-repository';
 import { decideBrowserResult, type BrowserRunningOutcome } from '../../utils/browser-call-rules';
 import { createLogger } from '../../utils/logger';
@@ -19,6 +19,7 @@ import {
     type BrowserDaemonCommand, type BrowserDaemonFence, type BrowserDaemonIdentity, type BrowserDaemonOutcome,
 } from './browser-daemon-client';
 import type { BrowserScreen } from './browser-call-output';
+import { isBrowserCallInFlight } from './browser-running-calls';
 
 const logger = createLogger('SharedBrowser');
 
@@ -109,8 +110,6 @@ export async function initBrowserDaemon(
 export class SharedBrowserSession {
     /** 이 실행이 올린 소유 번호 — 더 큰 값이 보이면 다른 실행이 가져간 것이다 */
     private owner: string | null = null;
-    /** 이전 실행이 남긴 끝나지 않은 호출 — 아직 조회하지 않았으면 null */
-    private leftovers: BrowserCallRow[] | null = null;
     readonly repo: BrowserRepoPort;
     private readonly daemon: BrowserDaemonPort;
     readonly sleep: (ms: number) => Promise<void>;
@@ -228,20 +227,18 @@ export class SharedBrowserSession {
     }
 
     /**
-     * 끝나지 않은 호출 대조 — 소유 번호를 데몬이 받은 뒤, 모두 닫힐 때까지. 지금 호출(재개된 같은 호출)은 스스로 결과를 조회하므로 뺀다.
+     * 끝나지 않은 호출 대조 — 소유 번호를 데몬이 받은 뒤, 모두 닫힐 때까지 준비할 때마다 다시 읽는다. 지금 호출(재개된 같은 호출)과
+     * 이 서버가 결과를 기다리는 호출은 그 실행기가 스스로 조회하므로 건드리지 않는다 — 막 보낸 호출을 "데몬에 없음"으로 닫지 않는다.
      * 액션을 모르므로 쓰기가 있었다고 본다(데몬이 사라졌으면 결과 불명 + 미해결). 결과를 받을 수 있는 호출은 결과대로 닫는다.
      * 데몬에 없는 호출은 미실행이다 — 이전 소유자가 보낸 run 은 늦게 닿아도 이제 거절된다. 아직 실행 중이면 다음에 다시 본다.
-     * 대상은 이 실행이 처음 쓸 때 남아 있던 것만이다 — 이 실행이 막 보낸 호출을 "데몬에 없음"으로 닫지 않는다.
+     * 이 실행에서 종결 저장에 실패해 남은 호출도 여기서 데몬 결과로 닫힌다(실행기는 그때 ack 를 보내지 않아 결과가 남아 있다).
+     * 닫지 못한 호출이 남아 있는 동안 다른 호출의 쓰기는 선점(startCall)이 거절한다 — 같은 제출이 다른 id 로 두 번 나가지 않게.
      */
     async reconcile(row: BrowserSessionRow, exceptCallId?: string): Promise<void> {
-        if (!this.leftovers) {
-            const running = await this.repo.listRunningCalls(this.taskId).catch(() => null);
-            if (!running) return;
-            this.leftovers ??= running;
-        }
-        const left: BrowserCallRow[] = [];
-        for (const call of this.leftovers) {
-            if (call.call_id === exceptCallId) { left.push(call); continue; }
+        const running = await this.repo.listRunningCalls(this.taskId).catch(() => null);
+        if (!running) return;
+        for (const call of running) {
+            if (call.call_id === exceptCallId || isBrowserCallInFlight(this.taskId, call.call_id)) continue;
             if (!call.spec_hash || !call.instance_id || call.epoch === null) continue;
             const execution = { epoch: call.epoch, instanceId: call.instance_id, specHash: call.spec_hash };
             const reply = toDaemonResult(await this.send(fenceOf(row), { op: 'result', callId: call.call_id, waitMs: 0 }));
@@ -249,17 +246,23 @@ export class SharedBrowserSession {
             const outcome: BrowserRunningOutcome | null = decision.kind === 'finish' ? decision.outcome
                 : decision.kind === 'retry_run' ? { state: 'not_run', unresolved: false, reason: 'record_failed' } : null;
             const saved = outcome
-                ? await this.repo.finishCall(this.taskId, call.call_id, row.owner_generation, execution, outcome).catch(() => null) : null;
-            if (saved === null) left.push(call);
-            else if (saved) logger.info(`[${this.taskId}] 끝나지 않은 브라우저 호출 대조: ${outcome!.state}`);
+                ? await this.repo.finishCall(this.taskId, call.call_id, row.owner_generation, execution, outcome).catch(() => false) : false;
+            if (saved) logger.info(`[${this.taskId}] 끝나지 않은 브라우저 호출 대조: ${outcome!.state}`);
         }
-        this.leftovers = left;
     }
 
-    /** 현재 화면(주소·제목·요소). 사용자 제어 중에는 부르지 않는다. 실패하면 null */
+    /**
+     * 현재 화면(주소·제목·요소). 사용자 제어 중에는 부르지 않는다. 실패하면 null.
+     * 조회가 닿기 전에 사용자가 넘겨받았으면 그 화면은 사용자가 조작 중인 화면이다 — 응답의 세대·instance 와, 응답 뒤 다시 읽은
+     * 세션의 제어권·세대·소유·instance 가 조회한 행 그대로일 때만 준다(모델과 작업 기록에 남지 않게 버린다).
+     */
     async observe(row: BrowserSessionRow): Promise<BrowserScreen | null> {
         const out = await this.send(fenceOf(row), { op: 'observe' });
         if (out.kind !== 'reply' || !out.reply.ok) return null;
+        if (out.reply.epoch !== row.epoch || out.reply.instanceId !== row.instance_id) return null;
+        const now = await this.repo.getSession(this.taskId).catch(() => undefined);
+        if (!now || now.control !== 'agent' || now.epoch !== row.epoch
+            || now.owner_generation !== row.owner_generation || now.instance_id !== row.instance_id) return null;
         const screen = out.reply.screen;
         if (!screen || typeof screen !== 'object') return null;
         const { url, title, elements } = screen as Record<string, unknown>;

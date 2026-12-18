@@ -50,13 +50,18 @@ export async function waitForBrowserReturn(
     }
 }
 
-/** 앞 작업의 브라우저를 닫고 후속 작업에 넘긴다. 다시 실행해도 같다. 넘기지 못하면 던진다 */
+/**
+ * 앞 작업의 브라우저를 닫고 후속 작업에 넘긴다. 다시 실행해도 같다. 넘기지 못하면 던진다.
+ * 세션이 있는지와 넘길 것이 있는지는 따로 본다 — 앞 작업이 브라우저를 열지 않았어도(세션 없음) 그 앞에서 물려받은 로그인 상태와
+ * 미해결 쓰기는 다시 넘긴다. A→B→C 에서 B 가 파일 일만 해도 C 가 A 의 미해결 쓰기를 확인하게 한다.
+ */
 export async function inheritBrowser(parentId: string, childId: string, ports: ContinuationPorts = defaultPorts()): Promise<void> {
     const { repo } = ports;
-    if (!await repo.getSession(parentId)) return;
-    if (!await ports.stop(parentId)) logger.warn(`[${parentId}] 앞 작업의 브라우저를 아직 내리지 못했습니다(주기 정리가 다시 시도)`);
-    // 결과를 받을 길이 없어진 호출 — 미해결로 닫아야 아래에서 함께 넘어간다
-    await repo.settleLostCalls(parentId);
+    if (await repo.getSession(parentId)) {
+        if (!await ports.stop(parentId)) logger.warn(`[${parentId}] 앞 작업의 브라우저를 아직 내리지 못했습니다(주기 정리가 다시 시도)`);
+        // 결과를 받을 길이 없어진 호출 — 미해결로 닫아야 아래에서 함께 넘어간다
+        await repo.settleLostCalls(parentId);
+    }
     if (!await repo.getSession(childId)) await copyLoginState(parentId, childId, ports.cfg);
     if (await repo.inheritContinuation(parentId, childId)) return;
     // 후속이 이미 브라우저를 쓰기 시작했다(다시 실행했거나 사용자가 먼저 넘겨받았다) — 그 세션은 두고 미해결 쓰기만 넘긴다

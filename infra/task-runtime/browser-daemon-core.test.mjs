@@ -90,6 +90,27 @@ test('같은 callId 는 같은 해시면 다시 실행하지 않고, 다른 해�
     assert.deepEqual(executed, ['c1']);
 });
 
+test('에이전트의 화면 읽기(observe)는 넘겨받은 동안과 지난 세대에서 거절한다 — 돌려받은 세대에서만 화면을 준다', async () => {
+    const { send } = setup();
+    await send('init');
+    assert.equal((await send('observe')).ok, true);
+    // 인계(멈춤) — 앞 세대에서 출발해 늦게 닿은 조회도, 새 세대의 조회도 사용자가 조작 중인 화면을 주지 않는다
+    await send('pause', { waitMs: 500 }, { epoch: 2 });
+    for (const epoch of [1, 2]) {
+        const r = await send('observe', {}, { epoch });
+        assert.equal(r.ok, false, `epoch ${epoch}`);
+        assert.equal(r.screen, undefined);
+        assert.equal(r.error, 'user_control');
+    }
+    // 돌려받은 뒤 — 지난 세대의 조회는 여전히 거절, 지금 세대만 받는다
+    await send('resume', {}, { epoch: 2 });
+    assert.equal((await send('observe', {}, { epoch: 1 })).error, 'stale_epoch');
+    assert.equal((await send('observe', { epoch: undefined })).error, 'stale_epoch');
+    const now = await send('observe', {}, { epoch: 2 });
+    assert.equal(now.ok, true);
+    assert.equal(now.screen.url, 'u');
+});
+
 test('인계는 진행 중 액션이 끝난 뒤 넘어가고, 그 전에는 입력을 받지 않는다', async () => {
     const { send, release, inputs } = setup();
     await send('init');
@@ -190,9 +211,11 @@ test('멈춘 페이지: 시간 상한으로 끊긴 명령은 <op>_timeout, 키�
     const core = createDaemonCore({ adapter, instanceId: 'i0' });
     const send = (op, body = {}) => core.handle({ protocol: BROWSER_DAEMON_PROTOCOL, ownerGeneration: '1', epoch: 1, op, ...body });
     await send('init');
+    // observe 는 에이전트 제어 중에만 받는다(넘겨받은 동안은 user_control) — 멈추기 전에 확인한다
+    assert.equal((await send('observe')).error, 'observe_timeout');
     await send('pause');
     assert.equal((await send('input', { input: { op: 'type', text: 'a' } })).error, 'input_timeout');
-    for (const op of ['observe', 'state', 'shot']) assert.equal((await send(op)).error, `${op}_timeout`, op);
+    for (const op of ['state', 'shot']) assert.equal((await send(op)).error, `${op}_timeout`, op);
     const resumed = await send('resume');
     assert.deepEqual([resumed.ok, resumed.released], [true, false]);
     assert.equal(core.snapshot().paused, false);
