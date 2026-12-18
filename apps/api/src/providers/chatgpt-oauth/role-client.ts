@@ -59,6 +59,8 @@ function getProviderRoleClientCtor(): new (opts: ProviderRoleClientOptions) => L
         private readonly provider: IProvider;
         private readonly modelId: string;
         private readonly onUsage?: ProviderRoleClientOptions['onUsage'];
+        /** chat 이 advancedOptions.onChunk 를 부르지 않는다 — 호출자의 무응답 감시를 받지 않는다. 무응답은 provider 자체 감시(외부 스트림 기한)가 잡는다. */
+        override readonly reportsStreamChunks = false;
 
         constructor(opts: ProviderRoleClientOptions) {
             // base LLMClient 는 타입 정체성 유지를 위해서만 초기화한다 (호출 경로는 전부 override).

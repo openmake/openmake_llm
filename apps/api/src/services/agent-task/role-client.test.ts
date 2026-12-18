@@ -22,7 +22,7 @@ jest.mock('../../config/model-roles', () => ({ getModelForRole: (role: string) =
 const mockLogger = { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() };
 jest.mock('../../utils/logger', () => ({ createLogger: () => mockLogger }));
 
-import { chatTurnWithRoleFallback, initAgentRoleState, isTransientLLMError, TurnCallCapExceeded, type AgentRoleState } from './role-client';
+import { chatTurnWithRoleFallback, idleLimitsFor, initAgentRoleState, isTransientLLMError, TurnCallCapExceeded, type AgentRoleState } from './role-client';
 import type { LLMClient } from '../../llm';
 import { createClient } from '../../llm';
 import { resolveRoleClientForUser } from '../model-role-resolver';
@@ -219,7 +219,7 @@ describe('chatTurnWithRoleFallback 무응답 감지', () => {
         expect(calls[1][2]).toBeUndefined();
     });
 
-    it('외부 모델에는 걸지 않는다 — 청크 신호를 주지 않는 클라이언트가 있다', async () => {
+    it('외부 모델에는 내부 기한(idle)을 걸지 않는다 — 외부는 externalIdle 을 따로 받고, 청크 신호를 밝히지 않은 클라이언트는 감시하지 않는다', async () => {
         const chat = jest.fn(() => new Promise((res) => setTimeout(() => res({ content: 'slow' }), 80)));
         expect(await chatTurnWithRoleFallback(stateWith(chat, true), { ...params(), idle })).toEqual({ content: 'slow' });
         expect(chat).toHaveBeenCalledTimes(1);
@@ -230,6 +230,134 @@ describe('chatTurnWithRoleFallback 무응답 감지', () => {
         const chat = jest.fn(stalls(5, 0) as (...x: unknown[]) => Promise<unknown>);
         await expect(chatTurnWithRoleFallback(stateWith(chat), { ...params(), idle })).rejects.toThrow('응답 없음');
         expect(chat).toHaveBeenCalledTimes(3);
+    });
+});
+
+describe('chatTurnWithRoleFallback 외부 모델 무응답 감시(externalIdle) — 운영 2026-12-18 외부 무응답 16분', () => {
+    type Opts = { signal: AbortSignal; onChunk?: () => void };
+    type Call = [unknown, unknown, unknown, Opts];
+    /** 청크 신호를 주는 외부 클라이언트(LLMClient 와 같다) — 신호를 주지 않는 어댑터는 reportsStreamChunks:false */
+    const extState = (chat: jest.Mock, o: { chunks?: boolean; fallbackDone?: boolean } = {}): AgentRoleState => ({
+        client: { reportsStreamChunks: o.chunks ?? true, derive: () => ({ chat }) } as unknown as LLMClient,
+        external: true, fallbackDone: o.fallbackDone ?? true, externalFullId: 'ext:model',
+    });
+    /** 청크를 한 번도 보내지 않고 매달린 호출 — signal 이 abort 되면 실패한다(운영: 600초 동안 응답 없음). */
+    const silent = (_c: unknown, _o: unknown, _t: unknown, opts: Opts) => new Promise((_res, rej) => {
+        opts.signal.addEventListener('abort', () => rej(new Error('Request was aborted.')), { once: true });
+    });
+    /** everyMs 간격으로 청크를 count 번 보낸 뒤 끝나는 호출(추론 델타가 계속 오는 긴 생성). */
+    const streaming = (everyMs: number, count: number, content = 'long') => (_c: unknown, _o: unknown, _t: unknown, opts: Opts) => new Promise((res, rej) => {
+        let sent = 0;
+        const timer = setInterval(() => { opts.onChunk?.(); if (++sent === count) { clearInterval(timer); res({ content }); } }, everyMs);
+        opts.signal.addEventListener('abort', () => { clearInterval(timer); rej(new Error('Request was aborted.')); }, { once: true });
+    });
+    const externalIdle = { firstChunkMs: 40, gapMs: 30 };
+    const createClientMock = createClient as jest.Mock;
+    afterEach(() => createClientMock.mockReset());
+
+    it('① 외부 모델의 첫 청크가 기한 안에 오지 않으면 호출 상한을 기다리지 않고 끊어 다시 시도한다(스트리밍으로 부른다)', async () => {
+        let n = 0;
+        const chat = jest.fn((...a: unknown[]) => (n++ === 0 ? (silent as (...x: unknown[]) => Promise<unknown>)(...a) : Promise.resolve({ content: 'ok' })));
+        const onRetry = jest.fn();
+        const startedAt = Date.now();
+        // 운영과 같이 호출 상한도 함께 준다 — 감시가 걸리면 상한은 쓰지 않는다
+        const r = await chatTurnWithRoleFallback(extState(chat), { ...params(), externalIdle, callTimeoutMs: 1_000, onRetry });
+        expect(r).toEqual({ content: 'ok' });
+        expect(chat).toHaveBeenCalledTimes(2);
+        expect(Date.now() - startedAt).toBeLessThan(1_000);
+        expect(onRetry).toHaveBeenCalledWith(expect.objectContaining({ error: expect.stringContaining('응답 없음') }));
+        const first = (chat.mock.calls as unknown as Call[])[0];
+        expect(typeof first[2]).toBe('function');
+        expect(typeof first[3].onChunk).toBe('function');
+    });
+
+    it('② 청크가 계속 오면 호출 상한을 넘겨도 끊지 않는다 — 긴 정상 생성(운영 209초)을 지킨다', async () => {
+        const chat = jest.fn(streaming(10, 12));
+        expect(await chatTurnWithRoleFallback(extState(chat), { ...params(), externalIdle, callTimeoutMs: 30 })).toEqual({ content: 'long' });
+        expect(chat).toHaveBeenCalledTimes(1);
+    });
+
+    it('② 외부는 외부 기한을 쓴다 — 내부 첫 청크 기한(40ms)보다 늦은 첫 청크(80ms)도 외부 기한(200ms) 안이면 끊지 않는다', async () => {
+        const chat = jest.fn(streaming(80, 1, 'late'));
+        const r = await chatTurnWithRoleFallback(extState(chat), { ...params(), idle: { firstChunkMs: 40, gapMs: 30 }, externalIdle: { firstChunkMs: 200, gapMs: 100 } });
+        expect(r).toEqual({ content: 'late' });
+        expect(chat).toHaveBeenCalledTimes(1);
+    });
+
+    it('③ 외부 기한이 0 이면 종전 — 비스트림으로 부르고 호출 상한만 받는다', async () => {
+        const chat = jest.fn(silent);
+        await expect(chatTurnWithRoleFallback(extState(chat), { ...params(), externalIdle: { firstChunkMs: 0, gapMs: 120 }, callTimeoutMs: 20 }))
+            .rejects.toBeInstanceOf(TurnCallCapExceeded);
+        expect(chat).toHaveBeenCalledTimes(2);
+        expect((chat.mock.calls as unknown as Call[])[0][2]).toBeUndefined();
+    });
+
+    it('③ 청크 신호를 주지 않는 외부 클라이언트에는 걸지 않는다 — 비스트림·호출 상한만(무응답은 provider 자체 감시가 잡는다)', async () => {
+        const chat = jest.fn(silent);
+        await expect(chatTurnWithRoleFallback(extState(chat, { chunks: false }), { ...params(), externalIdle, callTimeoutMs: 20 }))
+            .rejects.toBeInstanceOf(TurnCallCapExceeded);
+        expect((chat.mock.calls as unknown as Call[])[0][2]).toBeUndefined();
+    });
+
+    it('④ 내부 모델은 종전 그대로 — 외부 기한만 주면 감시하지 않고, 둘 다 주면 내부 기한으로 끊는다', async () => {
+        const internal = (chat: jest.Mock): AgentRoleState => ({ client: { derive: () => ({ chat }) } as unknown as LLMClient, external: false, fallbackDone: false });
+        const plain = jest.fn(() => Promise.resolve({ content: 'ok' }));
+        await chatTurnWithRoleFallback(internal(plain), { ...params(), externalIdle });
+        expect((plain.mock.calls as unknown as Call[])[0][2]).toBeUndefined();
+        let n = 0;
+        const chat = jest.fn((...a: unknown[]) => (n++ === 0 ? (silent as (...x: unknown[]) => Promise<unknown>)(...a) : Promise.resolve({ content: 'ok' })));
+        const r = await chatTurnWithRoleFallback(internal(chat), { ...params(), idle: { firstChunkMs: 40, gapMs: 30 }, externalIdle: { firstChunkMs: 5_000, gapMs: 5_000 } });
+        expect(r).toEqual({ content: 'ok' });
+        expect(chat).toHaveBeenCalledTimes(2);
+    });
+
+    it('④ 내부 모델의 무응답은 재시도를 다 써도 내부 전환(폴백)을 타지 않고 종전처럼 실패한다', async () => {
+        const chat = jest.fn(silent);
+        const state: AgentRoleState = { client: { derive: () => ({ chat }) } as unknown as LLMClient, external: false, fallbackDone: false };
+        await expect(chatTurnWithRoleFallback(state, { ...params(), idle: { firstChunkMs: 40, gapMs: 30 } })).rejects.toThrow('응답 없음');
+        expect(chat).toHaveBeenCalledTimes(3);
+        expect(createClientMock).not.toHaveBeenCalled();
+    });
+
+    it('외부 무응답이 짧은 재시도를 다 쓰면 내부 기본 모델로 한 번 넘어가 같은 턴을 다시 부르고, 이유를 단계 기록 훅에 남긴다', async () => {
+        const ext = jest.fn(silent);
+        const localChat = jest.fn(() => Promise.resolve({ content: 'local ok' }));
+        createClientMock.mockReturnValueOnce({ derive: () => ({ chat: localChat }) });
+        const state = extState(ext, { fallbackDone: false });
+        const onModelFallback = jest.fn();
+        const r = await chatTurnWithRoleFallback(state, { ...params(), externalIdle, onModelFallback });
+        expect(r).toEqual({ content: 'local ok' });
+        expect(ext).toHaveBeenCalledTimes(3); // 첫 호출 + 짧은 재시도 2회(TURN_RETRY_MAX)
+        expect(localChat).toHaveBeenCalledTimes(1);
+        expect(createClientMock).toHaveBeenCalledWith({ model: 'local-agent-model', userId: 'u1' });
+        expect(state).toMatchObject({ external: false, fallbackDone: true, externalFullId: undefined });
+        expect(onModelFallback).toHaveBeenCalledTimes(1);
+        expect(onModelFallback.mock.calls[0][0]).toEqual(expect.stringContaining('ext:model'));
+    });
+
+    it('이미 내부 전환을 쓴 작업(fallbackDone)이면 넘어가지 않고 종전처럼 실패한다', async () => {
+        const ext = jest.fn(silent);
+        const onModelFallback = jest.fn();
+        await expect(chatTurnWithRoleFallback(extState(ext, { fallbackDone: true }), { ...params(), externalIdle, onModelFallback })).rejects.toThrow('응답 없음');
+        expect(ext).toHaveBeenCalledTimes(3);
+        expect(onModelFallback).not.toHaveBeenCalled();
+        expect(createClientMock).not.toHaveBeenCalled();
+    });
+});
+
+describe('idleLimitsFor — 호출에 걸 무응답 기한', () => {
+    const idle = { firstChunkMs: 120, gapMs: 60 };
+    const externalIdle = { firstChunkMs: 180, gapMs: 120 };
+    const client = (reportsStreamChunks?: boolean) => ({ reportsStreamChunks }) as unknown as LLMClient;
+    it.each([
+        ['내부 — 내부 기한', { client: client(), external: false }, { idle, externalIdle }, idle],
+        ['내부 — 내부 기한이 없으면 감시 없음', { client: client(true), external: false }, { externalIdle }, null],
+        ['외부·청크 신호 있음 — 외부 기한', { client: client(true), external: true }, { idle, externalIdle }, externalIdle],
+        ['외부·청크 신호 없음 — 감시 없음', { client: client(false), external: true }, { idle, externalIdle }, null],
+        ['외부·신호를 밝히지 않음 — 감시 없음', { client: client(), external: true }, { idle, externalIdle }, null],
+        ['외부·기한 0 — 감시 없음', { client: client(true), external: true }, { idle, externalIdle: { firstChunkMs: 180, gapMs: 0 } }, null],
+    ])('%s', (_name, state, p, expected) => {
+        expect(idleLimitsFor(state, p)).toEqual(expected);
     });
 });
 
