@@ -60,6 +60,18 @@ export const TOOL_ARG_SCAN_LIMITS = {
 } as const;
 
 /**
+ * 도구 오류 분류(tool-error-classifier)가 보는 글 길이 — 앞 HEAD_CHARS + 뒤 TAIL_CHARS 만 본다(2026-12-19 검토 결함).
+ * 도구 오류 글은 길 수 있고(큰 출력·base64 — 분류 앞에서 길이를 자르지 않는다) 분류는 이벤트 루프에서 정규식을 여러 번 댄다 — 길이를 묶어 한 글이
+ * API 전체를 붙잡지 못하게 한다. 분류 신호(서버가 붙인 오류 문장·접두)는 앞머리에 있다. 0 이하·숫자 아님은 기본값.
+ * TOOL_ERROR_CLASSIFY_HEAD_CHARS(기본 8000) / TOOL_ERROR_CLASSIFY_TAIL_CHARS(기본 2000).
+ */
+const positiveIntEnv = (v: string | undefined, d: number): number => { const n = Math.floor(Number(v)); return Number.isFinite(n) && n > 0 ? n : d; };
+export const TOOL_ERROR_CLASSIFY_LIMITS = {
+    HEAD_CHARS: positiveIntEnv(process.env.TOOL_ERROR_CLASSIFY_HEAD_CHARS, 8000),
+    TAIL_CHARS: positiveIntEnv(process.env.TOOL_ERROR_CLASSIFY_TAIL_CHARS, 2000),
+} as const;
+
+/**
  * 에이전트 작업의 도구 결과 절단 방식 — 상한(MAX_TOOL_RESULT_CHARS)을 넘으면 앞·뒤를 남기고 가운데를 생략한다
  * (services/agent-task/tool-result-truncate). 채팅 경로는 종전대로 앞부분만 남긴다.
  */
