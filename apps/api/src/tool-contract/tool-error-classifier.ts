@@ -17,6 +17,7 @@
  * @module mcp/tool-error-classifier
  */
 import { TOOL_ARG_BLOCK_HEADS } from '../prompts/tool-arg-block-notices';
+import { TOOL_ERROR_CLASSIFY_LIMITS } from '../config/runtime-limits';
 
 /** 도구 실행 에러 카테고리 */
 export type ToolErrorCategory =
@@ -40,36 +41,140 @@ interface ToolErrorClassification {
     hint: string;
 }
 
+/** 글 판정 — 정규식(RegExp)이거나 같은 꼴의 선형 판정 함수 */
+export interface TextMatcher {
+    test(text: string): boolean;
+}
+
 /**
  * 카테고리별 매칭 규칙 (순서 = 우선순위, 위에서부터 먼저 매칭).
  * No-Hardcoding: 키워드/정규식을 인라인하지 않고 이 명명 테이블에 외부화.
  */
-interface CategoryRule {
-    category: ToolErrorCategory;
-    pattern: RegExp;
-    /** 이 규칙을 대기 전에 글에서 지우는 조각 — 낱말이 인자·도구 이름 속에 붙은 것(아래 identifierFragments) */
-    ignore?: readonly RegExp[];
-    retryable: boolean;
-    hint: string;
+export interface CategoryRule {
+    readonly category: ToolErrorCategory;
+    readonly pattern: TextMatcher;
+    /** 이 규칙을 대기 전에 글에서 가리는 것 — 낱말이 든 인자·도구 이름 토큰(아래 identifierFragmentMask) */
+    readonly mask?: (text: string) => string;
+    readonly retryable: boolean;
+    readonly hint: string;
+}
+
+const ASCII = { UNDERSCORE: 0x5f, HYPHEN: 0x2d } as const;
+const isUpper = (c: number): boolean => c >= 0x41 && c <= 0x5a;
+const isLower = (c: number): boolean => c >= 0x61 && c <= 0x7a;
+const isDigit = (c: number): boolean => c >= 0x30 && c <= 0x39;
+const isAlnum = (c: number): boolean => isUpper(c) || isLower(c) || isDigit(c);
+const isJoiner = (c: number): boolean => c === ASCII.UNDERSCORE || c === ASCII.HYPHEN;
+const isTokenChar = (c: number): boolean => isAlnum(c) || isJoiner(c);
+/** 낱말 바로 뒤에 오면 오류 클래스 이름이다(`TimeoutError`·`UnauthorizedException`) — 고정 길이 앞부분에만 댄다 */
+const ERROR_CLASS_SUFFIX = /^(?:Error|Exception)(?![A-Za-z0-9_])/;
+const ERROR_CLASS_SUFFIX_SPAN = 'Exception'.length + 1;
+/** 가린 토큰 자리에 넣는 글자 — 낱말 글자(\w)라 주변의 \b 경계가 원래 글과 같고, 어떤 규칙의 낱말도 만들지 않는다 */
+const FRAGMENT_MARK = '_';
+
+/**
+ * 낱말이 식별자에 붙은 토큰을 가리는 함수 — 인자 이름·도구 이름·플래그이지 오류 문장이 아니다(2026-12-19).
+ * 운영 v1.191.2: zod 인자 오류의 path `timeout_ms` 가 timeout 으로 읽혀 "재시도 가능" 이 붙었고 서킷이 셌다.
+ *
+ * 식별자로 보는 것: ① 낱말 앞이나 뒤가 `_`·`-`(snake·kebab·플래그 — `timeout_ms`·`set_timeout`·`--timeout`)
+ * ② 소문자로 시작한 영숫자 낱말 안에 대문자로 붙음(lowerCamel — `requestTimeout`·`isForbidden`)
+ * ③ 낱말로 시작해 바로 뒤에 대문자·숫자가 붙음(`timeoutMs`) — 단 `…Error`·`…Exception` 은 오류 클래스라 남긴다.
+ * 그러면 낱말이 든 토큰(영숫자·`_`·`-` 이 이어진 것) 전체를 가린다 — `timeout_ms 초과` 의 `_ms` 가 남아 다른 낱말이 되지 않게.
+ * 남기는 것: 낱말 그대로(`Request timeout`·`403 Forbidden`), 오류 클래스(`TimeoutError`·`ReadTimeout`·`UnauthorizedError`).
+ *
+ * ⚠️ 선형으로 돈다 — 낱말 자리는 고정 낱말 검색으로 찾고, 토큰 경계는 앞에서부터 한 번만 훑는다. 첫 구현의
+ * `[\w-]*(…)[\w-]*` 는 긴 토큰 하나에서 시작 위치마다 끝까지 훑어 제곱으로 느렸다
+ * (`a-` 20만 자 32초 — 이벤트 루프를 멈춘다, 검토 결함 2026-12-19).
+ * @param words 소문자 낱말(영문자만)
+ */
+export function identifierFragmentMask(words: readonly string[]): (text: string) => string {
+    const find = new RegExp(words.join('|'), 'gi');
+    const capitalized = new Set(words.map((w) => w[0].toUpperCase() + w.slice(1)));
+    const plain = new Set([...words, ...capitalized]);
+    return (text: string): string => {
+        const parts: string[] = [];
+        let last = 0; // 가린 토큰의 끝 — 그 안의 낱말은 다시 보지 않는다
+        let scanned = 0; // 토큰 시작을 찾느라 훑은 곳(한 글자는 한 번만 훑는다)
+        let tokenStart = 0; // 낱말이 든 토큰(영숫자·`_`·`-`)의 시작
+        let wordStart = 0; // 낱말이 든 영숫자 낱말의 시작(camel 판정)
+        for (const m of text.matchAll(find)) {
+            const start = m.index ?? 0;
+            if (start < last) continue;
+            const end = start + m[0].length;
+            for (let i = scanned; i < start; i++) {
+                const c = text.charCodeAt(i);
+                if (!isTokenChar(c)) tokenStart = i + 1;
+                if (!isAlnum(c)) wordStart = i + 1;
+            }
+            scanned = end;
+            const before = text.charCodeAt(start - 1);
+            const after = text.charCodeAt(end);
+            const joined = isJoiner(before) || isJoiner(after);
+            const camelInside = capitalized.has(m[0]) && isAlnum(before) && isLower(text.charCodeAt(wordStart));
+            const camelTail = plain.has(m[0]) && !isAlnum(before) && (isUpper(after) || isDigit(after))
+                && !ERROR_CLASS_SUFFIX.test(text.slice(end, end + ERROR_CLASS_SUFFIX_SPAN));
+            if (joined || camelInside || camelTail) {
+                let tokenEnd = end;
+                while (tokenEnd < text.length && isTokenChar(text.charCodeAt(tokenEnd))) tokenEnd++;
+                parts.push(text.slice(last, tokenStart), FRAGMENT_MARK);
+                last = tokenEnd;
+                scanned = tokenEnd;
+                tokenStart = tokenEnd;
+                wordStart = tokenEnd;
+            }
+        }
+        if (last === 0) return text;
+        parts.push(text.slice(last));
+        return parts.join('');
+    };
 }
 
 /**
- * 낱말이 식별자에 붙은 조각 — 인자 이름·도구 이름·플래그이지 오류 문장이 아니다(2026-12-19).
- * 운영 v1.191.2: zod 인자 오류의 path `timeout_ms` 가 timeout 으로 읽혀 "재시도 가능" 이 붙었고 서킷이 셌다.
- * 오류 클래스 꼴(`TimeoutError`·`ReadTimeout`·`UnauthorizedError`)과 낱말 그대로(`Request timeout`·`403 Forbidden`)는 남긴다.
- * @param words 소문자 낱말
+ * 분류가 보는 글 조각 — 길면 앞 HEAD_CHARS 와 뒤 TAIL_CHARS 두 조각만(config TOOL_ERROR_CLASSIFY_LIMITS).
+ * 도구 오류 글은 길 수 있고(큰 출력·base64) 분류는 이벤트 루프에서 돈다. 분류 신호는 거의 앞머리(서버가 붙인 오류 문장)에 있고
+ * 끝에 붙는 경우(마지막 줄의 시간 초과 등)를 위해 뒤도 본다. 두 조각은 따로 대어 잘린 자리를 넘는 일치가 생기지 않게 하고,
+ * 잘린 자리에 걸친 토큰(영숫자·`_`·`-`)은 버린다 — `14031` 이 잘려 `\b403\b` 처럼 읽히거나 `--timeout` 이 `timeout` 이 되지 않게.
  */
-function identifierFragments(words: readonly string[]): RegExp[] {
-    const lower = words.join('|');
-    const upper = words.map((w) => w[0].toUpperCase() + w.slice(1)).join('|');
-    return [
-        // snake_case·kebab-case·플래그: timeout_ms, set_timeout, --timeout, check_unauthorized
-        new RegExp(`[\\w-]*(?:[_-](?:${lower})|(?:${lower})[_-])[\\w-]*`, 'gi'),
-        // lowerCamel 안의 낱말: requestTimeout, setTimeout, isForbidden
-        new RegExp(`\\b[a-z][a-z0-9]*(?:[A-Z][a-z0-9]*)*(?:${upper})\\w*`, 'g'),
-        // 뒤에 다른 낱말이 붙은 camel: timeoutMs, forbiddenWords (…Error·…Exception 은 오류 클래스라 남긴다)
-        new RegExp(`\\b(?:${lower}|${upper})(?!Error\\b|Exception\\b)[A-Z0-9]\\w*`, 'g'),
-    ];
+function classificationPieces(text: string): string[] {
+    const { HEAD_CHARS, TAIL_CHARS } = TOOL_ERROR_CLASSIFY_LIMITS;
+    if (text.length <= HEAD_CHARS + TAIL_CHARS) return [text];
+    let headEnd = HEAD_CHARS;
+    while (headEnd > 0 && isTokenChar(text.charCodeAt(headEnd)) && isTokenChar(text.charCodeAt(headEnd - 1))) headEnd--;
+    let tailStart = text.length - TAIL_CHARS;
+    while (tailStart < text.length && isTokenChar(text.charCodeAt(tailStart - 1)) && isTokenChar(text.charCodeAt(tailStart))) tailStart++;
+    return [text.slice(0, headEnd), text.slice(tailStart)];
+}
+
+/** 정규식 `.` 이 넘지 않는 줄바꿈 글자 */
+const LINE_BREAK = /[\n\r\u2028\u2029]/g;
+
+/**
+ * `/${first}.*${second}/` 와 같은 판정(first 뒤 같은 줄에 second)을 선형으로 — 정규식은 한 줄에 first 가 많으면
+ * 시작 위치마다 줄 끝까지 훑고 되돌아와 제곱으로 느리다. first·second 에는 줄바꿈이 없어야 한다.
+ */
+function laterOnSameLine(first: string, second: string): TextMatcher {
+    return {
+        test(text: string): boolean {
+            let nextSecond = -1; // 지금 위치 뒤의 가장 가까운 second(다시 찾지 않게 기억)
+            let from = 0;
+            for (;;) {
+                const at = text.indexOf(first, from);
+                if (at < 0) return false;
+                const after = at + first.length;
+                if (nextSecond < after) nextSecond = text.indexOf(second, after);
+                if (nextSecond < 0) return false;
+                LINE_BREAK.lastIndex = after;
+                const lineEnd = LINE_BREAK.exec(text)?.index ?? text.length;
+                if (nextSecond + second.length <= lineEnd) return true;
+                from = lineEnd + 1;
+            }
+        },
+    };
+}
+
+/** 판정 여럿 중 하나라도 맞으면 맞음 */
+function anyOf(...matchers: readonly TextMatcher[]): TextMatcher {
+    return { test: (text: string): boolean => matchers.some((m) => m.test(text)) };
 }
 
 /** 권한·정책 거절 안내 — 일시 장애가 아니고, 도구 자체가 아니라 그 호출(인자·리소스)이 거절됐을 수 있다 */
@@ -99,7 +204,8 @@ const ARG_VALIDATION_FAILURE = new RegExp([
 /** 보안 실행기의 인자 차단 머리(prompts/tool-arg-block-notices) — 정책 거절이다(도구 오류가 아니다) */
 const TOOL_ARG_BLOCKED = new RegExp(Object.values(TOOL_ARG_BLOCK_HEADS).join('|'));
 
-const CATEGORY_RULES: readonly CategoryRule[] = [
+/** 규칙 표 — 시험이 규칙마다 긴 글(20만 자) 처리 시간을 잰다(되추적 정규식이 섞이지 않게) */
+export const CATEGORY_RULES: readonly CategoryRule[] = [
     {
         category: 'invalid_args',
         pattern: ARG_VALIDATION_FAILURE,
@@ -115,7 +221,7 @@ const CATEGORY_RULES: readonly CategoryRule[] = [
     {
         category: 'permission',
         pattern: /권한\s*없음|🔒|접근 권한이 없는|permission denied|forbidden|unauthorized|\b401\b|\b403\b/i,
-        ignore: identifierFragments(['forbidden', 'unauthorized']),
+        mask: identifierFragmentMask(['forbidden', 'unauthorized']),
         retryable: false,
         hint: PERMISSION_HINT,
     },
@@ -128,7 +234,7 @@ const CATEGORY_RULES: readonly CategoryRule[] = [
     {
         category: 'timeout',
         pattern: /타임아웃|timed?\s*out|timeout|ETIMEDOUT|ms\s*초과|deadline exceeded/i,
-        ignore: identifierFragments(['timeout']),
+        mask: identifierFragmentMask(['timeout']),
         retryable: true,
         hint: '도구가 제한 시간 내 응답하지 않았습니다. 범위를 더 좁혀 재시도하거나 대체 도구를 사용하세요.',
     },
@@ -140,7 +246,9 @@ const CATEGORY_RULES: readonly CategoryRule[] = [
     },
     {
         category: 'output_truncated',
-        pattern: /출력이 .*잘렸|초과하여 잘렸|truncated|출력 크기/i,
+        // 종전 /출력이 .*잘렸|초과하여 잘렸|truncated|출력 크기/i 와 같은 판정 — `출력이 .*잘렸` 은 한 줄에 `출력이 ` 가 많으면
+        // 제곱으로 되추적해(20만 자 약 6초) 같은 줄 판정 함수로 바꿨다(2026-12-19 검토 결함)
+        pattern: anyOf(laterOnSameLine('출력이 ', '잘렸'), /초과하여 잘렸|truncated|출력 크기/i),
         retryable: false,
         hint: '출력이 너무 커서 잘렸습니다. 더 구체적인 질의로 범위를 좁혀 다시 호출하세요.',
     },
@@ -220,11 +328,12 @@ export function isConnectionDeathError(message: string): boolean {
  */
 export function classifyToolError(message: string): ToolErrorClassification {
     // 이미 안내가 붙은 글(안쪽 도구의 실패를 바깥 도구가 그대로 돌려준 경우 — mcp_call)은 원문만 본다.
-    // 붙은 안내 문장의 낱말이 분류를 바꾸지 않고, 안쪽 분류와 같게 읽힌다.
-    const text = (message ?? '').split(GUIDANCE_HEAD)[0];
+    // 붙은 안내 문장의 낱말이 분류를 바꾸지 않고, 안쪽 분류와 같게 읽힌다. 긴 글은 앞·뒤 일부만 본다.
+    const raw = message ?? '';
+    const guidanceAt = raw.indexOf(GUIDANCE_HEAD);
+    const pieces = classificationPieces(guidanceAt >= 0 ? raw.slice(0, guidanceAt) : raw);
     for (const rule of CATEGORY_RULES) {
-        const subject = rule.ignore ? rule.ignore.reduce((t, re) => t.replace(re, ' '), text) : text;
-        if (rule.pattern.test(subject)) {
+        if (pieces.some((piece) => rule.pattern.test(rule.mask ? rule.mask(piece) : piece))) {
             return { category: rule.category, retryable: rule.retryable, hint: rule.hint };
         }
     }
