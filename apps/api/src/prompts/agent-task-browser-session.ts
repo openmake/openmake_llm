@@ -84,6 +84,7 @@ export const BROWSER_HANDOFF_LINE = '(웹 작업 화면에서 "브라우저 열�
 
 export const ASK_HUMAN_HANDOFF_DESCRIPTION =
     '"browser" 를 넣으면 사용자가 이 작업의 브라우저를 넘겨받아 직접 조작(로그인·캡차·결제 확인 등)한 뒤 돌려줍니다. '
+    + '이때도 question 에 사용자가 할 일을 적습니다. '
     + '돌려받은 뒤의 첫 browser 호출은 현재 화면을 먼저 보여 줍니다.';
 
 /** 샌드박스 browser 도구 설명 — 페이지가 호출 사이에 이어진다. */

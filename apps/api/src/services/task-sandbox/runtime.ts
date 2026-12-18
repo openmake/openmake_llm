@@ -23,7 +23,7 @@ import { truncateToolResult } from '../agent-task/tool-result-truncate';
 import { spillToolResult } from '../agent-task/tool-result-spill';
 import { recordToolResultTruncation } from '../tool-result-truncation-recorder';
 import { bindSkillRunApproval } from './skill-run-binding';
-import { normalizeAskHuman } from './ask-human';
+import { hasAskHumanQuestion, normalizeAskHuman } from './ask-human';
 import { isBrowserHandoffQuestion } from '../../data/repositories/agent-task-approval-repository';
 import { createTaskHistoryTools } from '../agent-task/task-history-tool';
 import { createMemorySaveTools } from '../agent-task/memory-save-tool';
@@ -40,6 +40,7 @@ import type { DeviceLoss } from '../local-bridge/device-errors';
 import { validateBrowserFlow } from '@openmake/config';
 import { browserUploadRefusal, markSiteWritesApproved, sitePlanNeedsApproval, withSitePlan } from './browser-site-approval';
 import { getApprovalRejectedNotice } from '../../prompts/agent-task-approval';
+import { ASK_HUMAN_EMPTY_QUESTION_ERROR } from '../../prompts/agent-task-tools';
 import { detectLanguage } from '../../chat/language-policy';
 
 const logger = createLogger('TaskRuntime');
@@ -283,6 +284,8 @@ export class TaskRuntime {
         // ask_human 은 승인 정책·자동승인과 무관하게 항상 사용자 응답을 대기한다 — 도구의 목적
         // 자체가 HITL 이므로 승인 레지스트리(pause + push + REST approve/reject/answer)를 응답 채널로 사용.
         if (name === 'ask_human') {
+            // 물을 내용이 없으면(handoff 만 보낸 호출 등) 사용자에게 빈 질문 카드를 띄우지 않고 모델에게 되돌린다
+            if (!hasAskHumanQuestion(args)) return `Error: ${ASK_HUMAN_EMPTY_QUESTION_ERROR}`;
             // 질문 여러 개·선택지는 구조로 싣고, 구조를 모르는 클라이언트용으로 줄글 question 도 함께 싣는다(ask-human).
             const asked = normalizeAskHuman(args, undefined, this.usesSharedBrowser);
             const question = asked.question;

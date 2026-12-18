@@ -25,6 +25,7 @@ import { getApprovalRegistry, type PendingApproval } from '../approval-gate';
 import { waitFor } from './helpers/wait-for';
 import { getTaskSandboxConfig } from '../../../config/task-sandbox';
 import { BROWSER_HANDOFF_LINE } from '../../../prompts/agent-task-browser-session';
+import { ASK_HUMAN_EMPTY_QUESTION_ERROR } from '../../../prompts/agent-task-tools';
 import { AgentTaskParked } from '../../agent-task/types';
 import type { TaskExecutor, ExecResult } from '../executor';
 
@@ -88,6 +89,19 @@ describe('TaskRuntime — 공유 브라우저', () => {
         expect((localPending!.args as { question: string }).question).toBe('로그인해 주세요');
         await getApprovalRegistry().approve(localPending!.approvalId);
         await plain;
+    });
+
+    it('handoff 만 있고 물을 내용이 없는 ask_human 은 사용자에게 묻지 않고 모델에게 오류로 되돌린다', async () => {
+        const request = jest.spyOn(getApprovalRegistry(), 'request');
+        try {
+            for (const args of [{ handoff: 'browser' }, { question: ' ', handoff: 'browser' }]) {
+                const out = await runtime('t-handoff-empty', sandboxExecutor()).executeTaskTool('ask_human', args);
+                expect(out).toBe(`Error: ${ASK_HUMAN_EMPTY_QUESTION_ERROR}`);
+            }
+            expect(request).not.toHaveBeenCalled();
+        } finally {
+            request.mockRestore();
+        }
     });
 
     it('도구 스키마는 공유 브라우저 작업에서만 handoff 를 보인다', () => {
