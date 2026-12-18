@@ -2,6 +2,7 @@
  * 실시간 작업 화면 조회 라우트 — agent-task.routes.ts 에서 router.use 로 마운트.
  *   GET /api/agent-tasks/:taskId/live[?frameAt=<ms>] — 실행 중 브라우저 화면(JPEG base64)·주소·제목과 터미널 출력 꼬리
  *     frameAt 이 현재 프레임 시각과 같으면 이미지 없이 browser.unchanged:true 로 답한다.
+ *     browser=0 — 화면이 실시간 흐름(browser-session/stream?view=live)으로 프레임을 받는 중이다. 화면을 찍지 않고 browser:null.
  *     browserControl 은 늘 싣는다 — 사용자가 넘겨받은 동안에는 browser 가 null 이다.
  *
  * 작업 소유자만 볼 수 있다(관리자도 불가 — 사용자의 로그인된 화면이 비칠 수 있다). 샌드박스(docker) 실행 작업만 대상이다.
@@ -41,5 +42,6 @@ liveViewRouter.get('/:taskId/live', asyncHandler(async (req: Request, res: Respo
     const workdir = (task as { workspace_path?: string | null }).workspace_path;
     if (!cfg.enabled || task.executor === 'local' || !workdir) return ineligible('not_sandbox');
     if (!(await stat(workdir).then((s) => s.isDirectory(), () => false))) return ineligible('workspace_gone');
-    res.json(success({ eligible: true, status: task.status, ...(await readLiveView(task.id, workdir, { frameAt: parseFrameAt(req.query.frameAt) })) }));
+    const opts = req.query.browser === '0' ? { skipFrame: true } : { frameAt: parseFrameAt(req.query.frameAt) };
+    res.json(success({ eligible: true, status: task.status, ...(await readLiveView(task.id, workdir, opts)) }));
 }));

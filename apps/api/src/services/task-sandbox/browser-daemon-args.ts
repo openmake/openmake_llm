@@ -12,7 +12,7 @@ import { BROWSER_SESSION, browserDestGuardEnv, type TaskSandboxConfig } from '..
 import type { DaemonResult, BrowserActionResult } from '../../utils/browser-call-rules';
 import type { ExecResult } from './executor';
 import { egressProxyUrl } from './egress-proxy-url';
-import { browserNetworkOf, isolationFlags, sanitizeId } from './sandbox-docker-cli';
+import { browserNetworkOf, EXEC_ID_ENV, isolationFlags, sanitizeId } from './sandbox-docker-cli';
 
 /** 서버 소유 번호와 제어 세대 — 모든 명령에 싣는다 */
 export interface BrowserDaemonFence {
@@ -113,6 +113,24 @@ export function buildBrowserDaemonExecArgs(containerName: string): string[] {
         '-H', 'content-type: application/json', '--data-binary', '@-',
         `http://127.0.0.1:${BROWSER_DAEMON.PORT}/cmd`,
     ];
+}
+
+/**
+ * PURE: 화면 흐름을 여는 `docker exec … curl -N` 인자 — 응답을 버퍼링하지 않고 줄 단위로 흘려받는다.
+ * execId 꼬리표(EXEC_ID_ENV)로 CLI 를 죽인 뒤 컨테이너 안에 남는 curl 을 찾아 정리하고, maxTimeSec 가 마지막 안전장치다.
+ */
+export function buildBrowserStreamExecArgs(containerName: string, execId: string, maxTimeSec: number): string[] {
+    return [
+        'exec', '-i', '-e', `${EXEC_ID_ENV}=${execId}`, containerName, 'curl', '-sS', '-N', '--noproxy', '*',
+        '--max-time', String(Math.max(1, Math.floor(maxTimeSec))),
+        '-H', 'content-type: application/json', '--data-binary', '@-',
+        `http://127.0.0.1:${BROWSER_DAEMON.PORT}/stream`,
+    ];
+}
+
+/** PURE: 화면 흐름 본문 — 상태를 바꾸지 않으므로 규약 버전만 싣는다 */
+export function buildBrowserStreamBody(): string {
+    return JSON.stringify({ protocol: BROWSER_DAEMON.PROTOCOL });
 }
 
 /** PURE: 명령 본문 — 규약 버전·소유 번호·세대를 늘 싣는다 */

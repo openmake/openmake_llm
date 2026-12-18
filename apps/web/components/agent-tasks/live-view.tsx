@@ -9,13 +9,17 @@
  * 사용자가 브라우저를 넘겨받는 중·조작 중(`browserControl` handing_over·user)이면 서버가 화면을 주지 않는다 —
  * 남아 있던 화면을 치우고 "넘겨받은 동안 화면을 숨긴다"고 안내한다. 필드가 없으면(이전 서버) 예전 그대로.
  * 끝난 작업에 화면이 없으면 브라우저를 썼는지(browserControl 이 none 이 아님)에 따라 "끝나 닫았다"·"쓰지 않았다"로 가른다.
+ * 에이전트가 브라우저를 쥐고 있는 동안은 화면을 실시간 흐름(lib/browser-frame-stream)으로 받고, 흐름이 열려 있으면
+ * 조회는 화면을 빼고(browser=0) 터미널·제어권만 읽는다. 흐름을 못 쓰면 종전처럼 조회가 화면도 받는다.
  */
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import type { BrowserControl } from "@openmake/shared-types";
 import { ApiClient, ApiError } from "@/lib/api-client";
+import { useBrowserFrameStream, type BrowserStreamFrame, type BrowserStreamState } from "@/lib/browser-frame-stream";
 import {
   frameAgeSeconds, ineligibleRecheckDelay, isLiveBrowserHandedOver, isLiveViewHiddenError, liveNoFrameKey, nextLivePollDelay, shouldFollowTail,
+  shouldStreamLiveBrowser,
 } from "@/lib/live-view";
 import { cn } from "@/lib/utils";
 
@@ -66,6 +70,25 @@ export function LiveView({ taskId, status, onEligibleChange }: {
   // 부모 콜백은 ref 로 — 바뀔 때마다 폴링 효과를 다시 돌리지 않도록
   const onEligibleRef = useRef(onEligibleChange);
   useEffect(() => { onEligibleRef.current = onEligibleChange; }, [onEligibleChange]);
+  // 마지막으로 안 브라우저 제어 — 에이전트가 쥐고 있을 때만 실시간 흐름을 연다
+  const [browserControl, setBrowserControl] = useState<BrowserControl | undefined>(undefined);
+  const onStreamFrame = useCallback((f: BrowserStreamFrame) => {
+    setBrowser({ image: f.image, url: f.url, title: f.title, at: f.at });
+    frameAt.current = f.at;
+    setReceivedAt(Date.now());
+  }, []);
+  const onStreamState = useCallback((s: BrowserStreamState) => {
+    setBrowserControl(s.control as BrowserControl);
+    // 사용자가 넘겨받았다 — 남은 화면을 치우고 안내를 보인다(흐름은 서버가 끝낸다)
+    if (isLiveBrowserHandedOver(s.control)) { setHandedOver(true); setBrowser(null); }
+  }, []);
+  const streamPhase = useBrowserFrameStream({
+    taskId, view: "live", enabled: shouldStreamLiveBrowser({ status, visible, eligible, browserControl }),
+    onFrame: onStreamFrame, onState: onStreamState,
+  });
+  // 조회 효과는 상태·보임이 바뀔 때만 다시 돈다 — 흐름이 열렸는지는 ref 로 읽는다
+  const streamingRef = useRef(false);
+  useEffect(() => { streamingRef.current = streamPhase === "open"; }, [streamPhase]);
 
   useEffect(() => {
     const onChange = () => setVisible(document.visibilityState === "visible");
@@ -89,7 +112,9 @@ export function LiveView({ taskId, status, onEligibleChange }: {
     const load = async () => {
       let nextStatus: string | undefined = status;
       try {
-        const q = frameAt.current !== null ? `?frameAt=${frameAt.current}` : "";
+        // 흐름이 화면을 맡는 동안에는 화면을 빼고 묻는다(서버가 다시 찍지 않는다)
+        const streaming = streamingRef.current;
+        const q = streaming ? "?browser=0" : frameAt.current !== null ? `?frameAt=${frameAt.current}` : "";
         const r = await ApiClient.get<LiveResponse>(`/api/agent-tasks/${taskId}/live${q}`, { redirectOnUnauthorized: false });
         if (!alive) return;
         const d = r?.data;
@@ -107,11 +132,16 @@ export function LiveView({ taskId, status, onEligibleChange }: {
         const hidden = key === "noFrame" && isLiveBrowserHandedOver(d.browserControl);
         setHandedOver(hidden);
         setNoFrameKey(key);
+        setBrowserControl(d.browserControl);
         // 넘겨받은 동안엔 남아 있던 화면도 치운다 — 돌려받은 뒤 첫 조회는 frameAt 없이 새 화면을 받는다
         const b = hidden || key !== "noFrame" ? null : d.browser;
-        // unchanged — 갖고 있던 이미지를 그대로 쓴다
-        setBrowser((prev) => (b?.unchanged ? { ...b, image: prev?.image ?? null } : b));
-        frameAt.current = b?.at ?? null;
+        // 흐름이 화면을 맡고 있으면(화면을 빼고 물었거나, 묻는 사이 흐름이 열렸다) 흐름이 준 화면을 그대로 둔다
+        const keepStreamed = (streaming || streamingRef.current) && !hidden && key === "noFrame" && d.browserControl === "agent";
+        if (!keepStreamed) {
+          // unchanged — 갖고 있던 이미지를 그대로 쓴다
+          setBrowser((prev) => (b?.unchanged ? { ...b, image: prev?.image ?? null } : b));
+          frameAt.current = b?.at ?? null;
+        }
         setTerminal(d.terminal);
         setReceivedAt(Date.now());
         loadedOnce.current = true;

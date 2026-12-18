@@ -46,6 +46,12 @@ export const ACTIVITY_OPEN_POLL_MS = 5_000;
 /** 브라우저 넘겨받기 — 스크린샷 폴링 주기(ms). */
 export const BROWSER_TAKEOVER_POLL_MS = 1000;
 
+/** 공유 브라우저 실시간 화면(SSE) — 연결이 이만큼(ms) 안에 열리지 않으면 닫고 주기 조회로 돌아간다. */
+export const BROWSER_STREAM_CONNECT_TIMEOUT_MS = 5000;
+
+/** 공유 브라우저 실시간 화면 — 끊긴 뒤(데몬·한도·네트워크) 주기 조회로 지내다 다시 열어 보는 간격(ms). */
+export const BROWSER_STREAM_RETRY_MS = 15_000;
+
 /** 브라우저 넘겨받기 — 입력을 보낸 뒤 화면을 다시 받기까지 대기(ms). */
 export const BROWSER_TAKEOVER_INPUT_SETTLE_MS = 250;
 
