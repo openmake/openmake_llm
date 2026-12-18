@@ -1,4 +1,10 @@
-import { hasAskHumanQuestion, normalizeAskHuman } from './ask-human';
+import {
+    ASK_HUMAN_HANDOFF_PROPERTY,
+    ASK_HUMAN_STRUCTURED_SCHEMA,
+    hasAskHumanQuestion,
+    normalizeAskHuman,
+    withAskHumanHandoff,
+} from './ask-human';
 
 describe('ask_human 인자 정규화', () => {
     it('문자열 하나짜리 호출은 그대로다', () => {
@@ -77,5 +83,33 @@ describe('ask_human 물을 내용 판정(hasAskHumanQuestion)', () => {
 
     it('구조화를 끄면 questions 만 있는 호출은 물을 내용이 없다', () => {
         expect(hasAskHumanQuestion({ questions: [{ question: '어느 리전?' }] }, false)).toBe(false);
+    });
+});
+
+describe('ask_human 브라우저 인계 스키마(withAskHumanHandoff)', () => {
+    // strict 도구 호출은 선언 순서대로만 쓴다 — handoff 가 뒤에 있으면 먼저 쓴 모델이 question 을 못 쓴다
+    it('handoff 를 properties 맨 앞에 두고 question·questions 는 원래 순서로 그 뒤에 남긴다', () => {
+        const before = JSON.stringify(ASK_HUMAN_STRUCTURED_SCHEMA);
+        const schema = withAskHumanHandoff(ASK_HUMAN_STRUCTURED_SCHEMA);
+
+        expect(Object.keys(schema.properties)).toEqual(['handoff', 'question', 'questions']);
+        expect(schema.properties).toMatchObject({ handoff: ASK_HUMAN_HANDOFF_PROPERTY });
+        expect(schema.required).toEqual([]);
+        // 원본 상수는 그대로다
+        expect(JSON.stringify(ASK_HUMAN_STRUCTURED_SCHEMA)).toBe(before);
+        expect(Object.keys(ASK_HUMAN_STRUCTURED_SCHEMA.properties)).toEqual(['question', 'questions']);
+    });
+
+    it('구조화를 끈 종전 스키마(question 하나)에도 handoff 가 맨 앞이다', () => {
+        const legacy = {
+            type: 'object' as const,
+            properties: { question: { type: 'string' } } as Record<string, unknown>,
+            required: ['question'],
+        };
+        const schema = withAskHumanHandoff(legacy);
+
+        expect(Object.keys(schema.properties)).toEqual(['handoff', 'question']);
+        expect(schema.required).toEqual(['question']);
+        expect(Object.keys(legacy.properties)).toEqual(['question']);
     });
 });

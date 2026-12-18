@@ -31,9 +31,13 @@ interface AskHumanArgs extends Record<string, unknown> {
 /** 브라우저 인계 요청 인자(선택) — 샌드박스 브라우저를 쓸 수 있는 작업의 두 스키마에만 더한다 */
 export const ASK_HUMAN_HANDOFF_PROPERTY = { type: 'string', enum: ['browser'], description: ASK_HUMAN_HANDOFF_DESCRIPTION } as const;
 
-/** 스키마에 handoff 를 더한 사본 — 원본 상수는 바꾸지 않는다 */
+/**
+ * 스키마에 handoff 를 더한 사본 — 원본 상수는 바꾸지 않는다.
+ * handoff 는 맨 앞에 선언한다: 로컬 모델의 strict 도구 호출은 속성을 선언 순서대로만 쓸 수 있어,
+ * 뒤에 두면 handoff 를 먼저 쓴 모델이 그 앞의 question·questions 를 더 쓰지 못하고 `{"handoff":"browser"}` 만 낸다.
+ */
 export function withAskHumanHandoff<T extends { properties: Record<string, unknown> }>(schema: T): T {
-    return { ...schema, properties: { ...schema.properties, handoff: ASK_HUMAN_HANDOFF_PROPERTY } };
+    return { ...schema, properties: { handoff: ASK_HUMAN_HANDOFF_PROPERTY, ...schema.properties } };
 }
 
 /** 도구 인자 스키마(구조화 질문). 끄면 tools.ts 의 종전 스키마(question 하나)를 쓴다. */
