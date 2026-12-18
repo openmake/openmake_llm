@@ -11,7 +11,6 @@
 import type { MCPToolDefinition, MCPToolResult } from '../../tool-contract/types';
 import { MCP_NAMESPACE_SEPARATOR } from '../../tool-contract/types';
 import { TOOL_NAME_SUGGEST } from '../../config/tool-name-suggest';
-import { serverToolNotFoundMessage } from '../../prompts/tool-name-notices';
 
 export const MCP_META_TOOL_NAMES = ['mcp_list_tools', 'mcp_call'] as const;
 /** resources/prompts 메타 도구(F13.2) — 상시 노출이 아니라 의도 턴(MCP_RESOURCE_INTENT_PATTERNS)에만. */
@@ -156,6 +155,8 @@ const mcpCallTool: MCPToolDefinition = {
         // 종전에는 인자 차단이 먼저 나와 모델이 원인을 잘못 읽었고, 비슷한 이름이 없는 오답(execute_command ↔ start_process)
         // 에는 후보도 붙지 않았다. 실행 경로가 아는 이름(사용자 풀·전역)이거나 별칭으로 이어지는 이름은 없는 것으로 치지 않는다.
         // 이름을 대신 고르지 않는다(자동 치환 금지 — 목록만).
+        // 보안 실행기와 안내 문구는 Base 포트(runtime-ports/tool-runtime)로 받는다(add-on → Base 내부 import 를 늘리지 않는다).
+        const { executeToolSecurely, serverToolNotFoundMessage } = await import('../../runtime-ports/tool-runtime');
         const known = await router.knownToolNames(userId);
         if (!known.includes(namespaced) && !(await router.resolveToolName(namespaced, userId))) {
             const names = globalGroup
@@ -169,7 +170,6 @@ const mcpCallTool: MCPToolDefinition = {
 
         // 바깥 mcp_call 의 보안 검사는 args 객체 안을 보지 않는다 — 안쪽 도구도 Base 보안 실행기(경로 샌드박스·
         // 인자 검사·감사)를 거치고, 중첩 인자까지 검사한다(E6). 차단은 isError + security.tool_args_blocked.
-        const { executeToolSecurely } = await import('../../runtime-ports/tool-runtime');
         return executeToolSecurely(
             (name, sandboxedArgs, ctx) => router.executeTool(name, sandboxedArgs, ctx, opts),
             namespaced, toolArgs, context, { deepArgScan: true },
