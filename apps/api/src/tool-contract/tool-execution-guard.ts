@@ -17,8 +17,35 @@ import { auditSecurityEvent, securityAuditActor } from '../security/security-aud
 import { hashToolArgs } from '../utils/args-hash';
 import { classifyToolRisk } from '../config/tool-policy';
 import { TOOL_ARG_SCAN_LIMITS } from '../config/runtime-limits';
+import { TOOL_ARG_BLOCK_GUIDANCE, blockedArgHead, blockedPathHead } from '../prompts/tool-arg-block-notices';
 
 const logger = createLogger('ToolExecutionGuard');
+
+/**
+ * 막는 글자·낱말 목록 — 규칙의 패턴과 모델 안내가 이 목록 하나에서 나온다(따로 놀지 않게, 2026-12-19).
+ * ⚠️ 목록을 바꾸면 규칙이 바뀐다. 셸 글자 규칙은 그대로 둔다(2026-12-19 사용자 결정 — 문구만 바꿨다).
+ */
+const SHELL_CONTROL_CHARS: readonly string[] = [';', '&', '|', '`', '$', '(', ')', '{', '}'];
+const SQL_BLOCKED_KEYWORDS: readonly string[] = ['DROP', 'ALTER', 'TRUNCATE', 'EXEC', 'EXECUTE', 'GRANT', 'REVOKE'];
+const BLOCKED_URL_SCHEMES: readonly string[] = ['file', 'data', 'javascript', 'vbscript'];
+/** 비밀 정보 파일 패턴이 막는 것 중 안내에 적는 예 — 시험이 예마다 실제로 막히는지 본다(안내가 지어내지 않게) */
+const SENSITIVE_PATH_EXAMPLES: readonly string[] = [
+    '.env', '.ssh', 'id_rsa', 'id_ed25519', '.aws/credentials', '/etc/shadow', '/etc/passwd', '/etc/sudoers', '.pem', '.p12', 'private_key',
+];
+
+/** 문자 클래스 안에서 뜻이 바뀌는 글자(\ ] ^ -)만 escape 한다 */
+const charClass = (chars: readonly string[]): string => `[${chars.map((c) => (/[\\\]^-]/.test(c) ? `\\${c}` : c)).join('')}]`;
+
+/** 위험 인자 규칙 — 키 이름 패턴 · 값 패턴 · 안내에 적는 목록 · 모델 안내 */
+export interface DangerousArgRule {
+    readonly label: string;
+    readonly keyRe: RegExp;
+    readonly patterns: readonly RegExp[];
+    /** 안내에 적는 막는 글자·낱말·예(패턴과 같은 목록) */
+    readonly listed: readonly string[];
+    /** 막을 때 머리 다음 줄에 붙이는 안내(prompts/tool-arg-block-notices) */
+    readonly guidance: string;
+}
 
 /**
  * 도구 인자 위험 패턴 룰 (best-effort defense-in-depth).
@@ -29,14 +56,38 @@ const logger = createLogger('ToolExecutionGuard');
  * 개선(2026-06-22): key 를 snake_case 경계(_ 또는 양끝) 매칭으로 넓히고, path/file key 에
  *   민감파일 접근 패턴을 추가했다. (주의: 'query' 의 SQL DDL 패턴은 웹검색 등에서 오탐 가능 —
  *   기존 동작 보존 차원 유지.)
+ * 안내(2026-12-19): 패턴은 위 목록에서 만들고(종전 정규식과 같은 글 — 시험이 고정), 같은 목록으로 안내를 만든다.
  */
 const SENSITIVE_FILE_RE = /(\.env\b|\.ssh\b|id_rsa|id_ed25519|\.aws\/credentials|\/etc\/(shadow|passwd|sudoers)|\.pem\b|\.p12\b|private[_-]?key)/i;
-const DANGEROUS_ARG_RULES: ReadonlyArray<{ label: string; keyRe: RegExp; patterns: RegExp[] }> = [
-    { label: 'SQL', keyRe: /(?:^|_)(sql|query)(?:_|$)/i, patterns: [/\b(DROP|ALTER|TRUNCATE|EXEC|EXECUTE|GRANT|REVOKE)\b/i] },
-    { label: 'shell', keyRe: /(?:^|_)(command|cmd)(?:_|$)/i, patterns: [/[;&|`$(){}]/] },
-    { label: 'URL scheme', keyRe: /(?:^|_)(url|href|uri|link|endpoint)(?:_|$)/i, patterns: [/^(file|data|javascript|vbscript):/i] },
-    { label: 'sensitive-path', keyRe: /(?:^|_)(path|file|filepath|filename|dir|directory|source|dest|destination)(?:_|$)/i, patterns: [SENSITIVE_FILE_RE] },
+export const DANGEROUS_ARG_RULES: ReadonlyArray<DangerousArgRule> = [
+    {
+        label: 'SQL', keyRe: /(?:^|_)(sql|query)(?:_|$)/i,
+        patterns: [new RegExp(`\\b(${SQL_BLOCKED_KEYWORDS.join('|')})\\b`, 'i')],
+        listed: SQL_BLOCKED_KEYWORDS, guidance: TOOL_ARG_BLOCK_GUIDANCE.sql(SQL_BLOCKED_KEYWORDS),
+    },
+    {
+        label: 'shell', keyRe: /(?:^|_)(command|cmd)(?:_|$)/i,
+        patterns: [new RegExp(charClass(SHELL_CONTROL_CHARS))],
+        listed: SHELL_CONTROL_CHARS, guidance: TOOL_ARG_BLOCK_GUIDANCE.shell(SHELL_CONTROL_CHARS),
+    },
+    {
+        label: 'URL scheme', keyRe: /(?:^|_)(url|href|uri|link|endpoint)(?:_|$)/i,
+        patterns: [new RegExp(`^(${BLOCKED_URL_SCHEMES.join('|')}):`, 'i')],
+        listed: BLOCKED_URL_SCHEMES, guidance: TOOL_ARG_BLOCK_GUIDANCE.urlScheme(BLOCKED_URL_SCHEMES),
+    },
+    {
+        label: 'sensitive-path', keyRe: /(?:^|_)(path|file|filepath|filename|dir|directory|source|dest|destination)(?:_|$)/i,
+        patterns: [SENSITIVE_FILE_RE],
+        listed: SENSITIVE_PATH_EXAMPLES, guidance: TOOL_ARG_BLOCK_GUIDANCE.sensitivePath(SENSITIVE_PATH_EXAMPLES),
+    },
 ];
+
+/** 차단 사유(규칙 이름)별 모델 안내 — 규칙 표 + 중첩 깊이 상한 + 작업 폴더 밖 경로 */
+const BLOCK_GUIDANCE: Readonly<Record<string, string>> = {
+    ...Object.fromEntries(DANGEROUS_ARG_RULES.map((r) => [r.label, r.guidance])),
+    depth: TOOL_ARG_BLOCK_GUIDANCE.depth(TOOL_ARG_SCAN_LIMITS.MAX_DEPTH),
+    'sandbox-path': TOOL_ARG_BLOCK_GUIDANCE.sandboxPath(),
+};
 
 /**
  * 단일 인자(key, string value)가 위험 패턴에 걸리는지 검사 (순수, 테스트 가능).
@@ -89,6 +140,17 @@ export function detectDangerousArgsDeep(args: unknown, path = ''): { key: string
 /** 차단된 인자 — 감사(S10)에 키 이름·사유만 넘기려고 메시지와 별도로 싣는다(값은 싣지 않는다). */
 class BlockedArgError extends Error {
     constructor(message: string, readonly key: string, readonly reason: string) { super(message); }
+    /** 모델에게 돌려줄 글 — 머리(종전 문구, 로그·감사와 같은 글) 다음 줄에 사유별 안내. 값은 없다. */
+    get resultText(): string {
+        const guidance = BLOCK_GUIDANCE[this.reason];
+        return guidance ? `${this.message}\n${guidance}` : this.message;
+    }
+}
+
+/** 차단 응답 — BlockedArgError 면 안내를 붙이고, 그 밖의 검증 실패는 메시지 그대로 */
+function blockedResult(error: unknown, message: string): MCPToolResult {
+    const text = error instanceof BlockedArgError ? error.resultText : message;
+    return { content: [{ type: 'text', text }], isError: true };
 }
 
 /** 경로 인자를 사용자 샌드박스 안의 실제 경로로 바꾼다. 밖을 가리키면 throw. */
@@ -102,7 +164,7 @@ function applySandboxPaths(args: Record<string, unknown>, userId: string | numbe
                 result[key] = safePath;
             } else {
                 delete result[key];
-                throw new BlockedArgError(`차단된 경로 인자: ${key}`, key, 'sandbox-path');
+                throw new BlockedArgError(blockedPathHead(key), key, 'sandbox-path');
             }
         }
     }
@@ -115,7 +177,7 @@ function sanitizeToolArgs(args: Record<string, unknown>, toolName: string): Reco
         if (typeof value !== 'string') continue;
         const violation = detectDangerousArg(key, value);
         if (violation) {
-            throw new BlockedArgError(`차단된 도구 인자: ${key} (도구: ${toolName}) — 위험한 패턴 감지 [${violation}]`, key, violation);
+            throw new BlockedArgError(blockedArgHead(key, toolName, violation), key, violation);
         }
     }
     return result;
@@ -206,7 +268,7 @@ export async function executeToolSecurely(
         const message = error instanceof Error ? error.message : '샌드박스 경로 검증 실패';
         logger.warn(`⚠️ 도구 실행 차단: ${toolName} (user: ${context.userId}) - ${message}`);
         auditBlockedArgs(toolName, args, context, error);
-        return { content: [{ type: 'text', text: message }], isError: true };
+        return blockedResult(error, message);
     }
 
     // 비경로 인자 보안 검증 (SQL 인젝션, 명령어 인젝션 등)
@@ -214,13 +276,13 @@ export async function executeToolSecurely(
         sandboxedArgs = sanitizeToolArgs(sandboxedArgs, toolName);
         const nested = options.deepArgScan ? detectDangerousArgsDeep(sandboxedArgs) : null;
         if (nested) {
-            throw new BlockedArgError(`차단된 도구 인자: ${nested.key} (도구: ${toolName}) — 위험한 패턴 감지 [${nested.violation}]`, nested.key, nested.violation);
+            throw new BlockedArgError(blockedArgHead(nested.key, toolName, nested.violation), nested.key, nested.violation);
         }
     } catch (error) {
         const message = error instanceof Error ? error.message : '도구 인자 검증 실패';
         logger.warn(`⚠️ 도구 인자 차단: ${toolName} (user: ${context.userId}) - ${message}`);
         auditBlockedArgs(toolName, args, context, error);
-        return { content: [{ type: 'text', text: message }], isError: true };
+        return blockedResult(error, message);
     }
 
     logger.info(`🔧 도구 실행: ${toolName} (user: ${context.userId})`);

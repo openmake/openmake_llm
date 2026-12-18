@@ -115,9 +115,12 @@ export class UnifiedMCPClient {
         opts?: { signal?: AbortSignal }
     ): Promise<MCPToolResult> {
         // E6: 외부 도구(`server::tool`)는 mcp_call 을 거치지 않은 직접 호출도 중첩 인자까지 검사한다.
+        // 별칭(`mcp__<키>__<도구>` 등)은 먼저 실제 이름으로 해석해 같은 깊이로 검사한다(2026-12-19) — 판정은 이름 모양이 아니라
+        // 해석 결과다. 해석된 이름으로 실행·감사하므로 감사에는 실제 외부 도구 이름이 남는다(종전: 별칭이 내장 도구로 기록).
+        const name = await this.toolRouter.resolveExecutionName(toolName, context.userId != null ? String(context.userId) : undefined);
         return executeToolSecurely(
-            (name, sandboxedArgs, ctx) => this.toolRouter.executeTool(name, sandboxedArgs, ctx, opts),
-            toolName, args, context, { deepArgScan: toolName.includes(MCP_NAMESPACE_SEPARATOR) },
+            (resolved, sandboxedArgs, ctx) => this.toolRouter.executeTool(resolved, sandboxedArgs, ctx, opts),
+            name, args, context, { deepArgScan: name.includes(MCP_NAMESPACE_SEPARATOR) },
         );
     }
 
