@@ -69,12 +69,13 @@ describe('MCP 런타임 add-on 경로 — 정책 거절 표지 전달', () => {
         expect(ran).toEqual([]);
     });
 
-    it.each([
+    const externalFailures: Array<[string, MCPToolResult]> = [
         ['403 실패 글', { content: [{ type: 'text', text: 'HTTP 403 Forbidden' }], isError: true }],
         ['401 실패 글', { content: [{ type: 'text', text: '401 Unauthorized: token expired' }], isError: true }],
         ['서버가 자칭한 표지', { content: [{ type: 'text', text: '거절' }], isError: true, denial: { kind: 'role' } }],
-    ] as const)('외부 서버의 실행 실패에는 싣지 않는다 — %s', async (_label, result) => {
-        fetchResult = result as MCPToolResult;
+    ];
+    it.each(externalFailures)('외부 서버의 실행 실패에는 싣지 않는다 — %s', async (_label, result) => {
+        fetchResult = result;
         const r = await mcpToolRuntime.executeTool('everything::fetch', {}, USER);
         expect(ran).toEqual(['fetch']);
         expect(r.isError).toBe(true);
