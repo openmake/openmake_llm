@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.192.0](https://github.com/openmake/openmake_llm/compare/v1.191.7...v1.192.0) (2026-12-19)
+
+
+### ✨ 기능
+
+* **chat:** 승인을 받지 못한 도구 호출도 도구 카드에 "거절됨"으로 보이게 ([6c277d0](https://github.com/openmake/openmake_llm/commit/6c277d07fab11398a36f2efd5027683fc6c694df))
+
 ## [1.191.7](https://github.com/openmake/openmake_llm/compare/v1.191.6...v1.191.7) (2026-12-19)
 
 
