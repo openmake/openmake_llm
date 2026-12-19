@@ -503,6 +503,8 @@ private struct ChatComposer: View {
     @State private var speech = SpeechRecognizer()
     /// 녹음 시작 시점의 기존 입력 — 실시간 전사가 이어붙도록 보존(덮어쓰기 방지)
     @State private var draftBeforeRecording = ""
+    /// 에이전트 작업 승인 정책 시트 — "+" 메뉴 항목·정책 칩에서 연다
+    @State private var showApprovalPolicy = false
     @Binding var draft: String
     @Binding var photoItems: [PhotosPickerItem]
     @Binding var pendingImages: [String]
@@ -544,6 +546,9 @@ private struct ChatComposer: View {
                         Toggle("토론", systemImage: "person.2.wave.2", isOn: $model.modes.discussion)
                         Toggle("딥리서치", systemImage: "magnifyingglass.circle", isOn: $model.modes.deepResearch)
                         Toggle("에이전트 작업", systemImage: "wand.and.stars", isOn: $model.modes.agentTask)
+                        if model.modes.agentTask {
+                            approvalPolicyMenuItem
+                        }
                         Toggle("위치 첨부", systemImage: "location", isOn: $model.modes.attachLocation)
                     }
                     Picker("응답 스타일", systemImage: "text.alignleft", selection: $model.modes.style) {
@@ -608,6 +613,9 @@ private struct ChatComposer: View {
             }
             .ignoresSafeArea()
         }
+        .sheet(isPresented: $showApprovalPolicy) {
+            AgentTaskApprovalPolicySheet(policy: $model.modes.agentApprovalPolicy)
+        }
         .onChange(of: speech.transcript) { _, text in
             // 실시간 전사 — 녹음 시작 시점 입력 뒤에 이어붙인다(기존 입력 덮어쓰기 방지)
             guard speech.isRecording, !text.isEmpty else { return }
@@ -624,9 +632,26 @@ private struct ChatComposer: View {
                     ForEach(labels, id: \.self) { label in
                         ModeChip(label: label, systemImage: modeSymbol(label))
                     }
+                    // 에이전트 작업으로 보낼 때 쓰일 승인 정책 — 눌러서 바로 바꿀 수 있다(웹 작성창의 "승인:" 선택과 같은 자리).
+                    if model.modes.agentTask {
+                        Button { showApprovalPolicy = true } label: {
+                            ModeChip(label: AgentTaskApprovalText.title(model.modes.agentApprovalPolicy), systemImage: "checkmark.shield")
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("\(AgentTaskApprovalText.policyHeader): \(AgentTaskApprovalText.title(model.modes.agentApprovalPolicy))")
+                    }
                 }
                 .padding(.horizontal, 4)
             }
+        }
+    }
+
+    /// "+" 메뉴 안의 승인 정책 항목 — 이름 아래에 지금 고른 정책을 보이고, 누르면 정책 시트(세 정책 + 각주)를 연다.
+    /// 메뉴 하위 항목의 보조 줄은 세 줄에서 잘려 각주를 다 보일 수 없어서 시트로 띄운다.
+    private var approvalPolicyMenuItem: some View {
+        Button { showApprovalPolicy = true } label: {
+            Label(AgentTaskApprovalText.policyHeader, systemImage: "checkmark.shield")
+            Text(AgentTaskApprovalText.title(model.modes.agentApprovalPolicy))
         }
     }
 

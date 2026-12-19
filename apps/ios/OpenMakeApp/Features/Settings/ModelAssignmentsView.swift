@@ -21,6 +21,8 @@ struct ModelAssignmentsView: View {
                     .font(.footnote)
                     .foregroundStyle(Instrument.muted)
             }
+            // 웹처럼 슬롯 목록 맨 위 — 배정한 외부 역할 모델을 못 쓸 때 로컬로 바꿀지(따로 불러오고 따로 저장한다)
+            RoleModelFallbackSection()
             if let data {
                 ForEach(data.grouped(), id: \.group) { entry in
                     Section {

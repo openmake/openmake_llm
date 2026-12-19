@@ -16,8 +16,15 @@ import Foundation
 /// 웹 문구는 `apps/api/src/__tests__/web/approval-mode-hints.test.ts` 가 판정과 대조한다 — 판정이 바뀌어 그 시험을 고치면
 /// 여기와 `AgentTaskApprovalTextTests` 도 함께 고친다.
 public enum AgentTaskApprovalText {
-    /// 새 작업 화면의 정책 선택 순서 — 기본값(high-risk)을 맨 앞에.
-    public static let policyOrder: [AgentTaskApprovalPolicy] = [.highRisk, .all, .none]
+    /// 기본 정책 — 웹 작성창(`apps/web/lib/store.ts` `agentApprovalMode` 기본 "all")과 같다(사용자 결정 2026-12-20, 이전 high-risk).
+    /// 새 작업 화면·채팅 "에이전트 작업" 모드 모두 이 값에서 시작하고, 고른 값은 저장하지 않는다(웹도 새로 고치면 "all").
+    public static let defaultPolicy: AgentTaskApprovalPolicy = .all
+
+    /// 정책 선택 순서 — 기본값(all)을 맨 앞에, 그다음 묻는 것이 적은 순.
+    public static let policyOrder: [AgentTaskApprovalPolicy] = [.all, .highRisk, .none]
+
+    /// 정책 고르기의 제목 — 새 작업 화면의 구역 머리말·채팅 "에이전트 작업" 모드의 하위 메뉴.
+    public static let policyHeader = "도구 승인"
 
     /// 정책 선택지 이름. 값(`rawValue`)과의 짝은 시험이 고정한다.
     /// none 은 "자동"이라는 낱말을 쓰지 않는다 — 웹 "자동"은 high-risk 라서, 같은 낱말이 다른 정책을 가리키게 된다(사용자 결정 2026-12-20).

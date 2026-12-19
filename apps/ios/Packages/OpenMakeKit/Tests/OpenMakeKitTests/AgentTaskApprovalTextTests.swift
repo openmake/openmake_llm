@@ -19,9 +19,28 @@ final class AgentTaskApprovalTextTests: XCTestCase {
     func testPolicyTitlesPairWithServerValues() {
         // 라벨 ↔ 서버 값(POST /api/agent-tasks/:id/execute approvalPolicy) — 어긋나면 고른 것과 다른 정책으로 실행된다.
         let pairs = AgentTaskApprovalText.policyOrder.map { ($0.rawValue, AgentTaskApprovalText.title($0)) }
-        XCTAssertEqual(pairs.map(\.0), ["high-risk", "all", "none"])
-        XCTAssertEqual(pairs.map(\.1), ["고위험만 확인", "항상 확인", "승인 없이 실행"])
+        XCTAssertEqual(pairs.map(\.0), ["all", "high-risk", "none"])
+        XCTAssertEqual(pairs.map(\.1), ["항상 확인", "고위험만 확인", "승인 없이 실행"])
         XCTAssertEqual(Set(AgentTaskApprovalText.policyOrder), Set(AgentTaskApprovalPolicy.allCases))
+    }
+
+    func testDefaultPolicyMatchesWebComposer() throws {
+        // 웹 작성창의 기본값 — store 의 agentApprovalMode 초기값(`agentApprovalMode: "all",` — 타입 줄 `"all" | …` 은 쉼표가 없어 걸리지 않는다).
+        // 기본값은 선택 목록 맨 앞에 둔다.
+        let store = try String(contentsOf: Self.repoRoot().appendingPathComponent("apps/web/lib/store.ts"), encoding: .utf8)
+        let re = try NSRegularExpression(pattern: #"agentApprovalMode:\s*"([^"]+)","#)
+        let ns = store as NSString
+        let webDefault = try XCTUnwrap(re.firstMatch(in: store, range: NSRange(location: 0, length: ns.length)).map { ns.substring(with: $0.range(at: 1)) },
+                                       "웹 store 에서 agentApprovalMode 기본값을 찾지 못함")
+        XCTAssertEqual(AgentTaskApprovalText.defaultPolicy.rawValue, webDefault)
+        XCTAssertEqual(AgentTaskApprovalText.policyOrder.first, AgentTaskApprovalText.defaultPolicy)
+    }
+
+    /// 이 파일 → OpenMakeKitTests → Tests → OpenMakeKit → Packages → ios → apps → 저장소 루트
+    private static func repoRoot() -> URL {
+        var url = URL(fileURLWithPath: #filePath)
+        for _ in 0..<7 { url.deleteLastPathComponent() }
+        return url
     }
 
     func testNonePolicyAvoidsWebAutoWord() {

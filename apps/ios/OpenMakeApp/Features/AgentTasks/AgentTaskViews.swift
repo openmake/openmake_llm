@@ -190,11 +190,61 @@ struct AgentTaskListView: View {
     }
 }
 
+/// 도구 승인 정책 고르기 — 새 작업 화면과 채팅 "에이전트 작업" 모드의 정책 시트가 함께 쓴다.
+struct AgentTaskApprovalPolicySection: View {
+    @Binding var policy: AgentTaskApprovalPolicy
+
+    var body: some View {
+        Section {
+            // 펼친 목록(inline) — 메뉴형은 큰 글자에서 고른 값이 "고위…확인"처럼 잘리고, 셋을 한눈에 비교할 수도 없다.
+            Picker("정책", selection: $policy) {
+                ForEach(AgentTaskApprovalText.policyOrder, id: \.self) { option in
+                    Text(AgentTaskApprovalText.title(option)).tag(option)
+                }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        } header: {
+            Text(AgentTaskApprovalText.policyHeader)
+        } footer: {
+            // 고른 정책이 실제로 무엇을 묻고 막는지 — 서버 판정과 같은 말(AgentTaskApprovalText).
+            Text(AgentTaskApprovalText.summary(policy))
+                .foregroundStyle(Instrument.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// 채팅 "에이전트 작업" 모드의 정책 시트 — 각주가 메뉴 항목의 보조 줄로는 세 줄에서 잘려서 시트로 띄운다.
+/// 고른 값은 앱 상태(`AppModel.ChatModes.agentApprovalPolicy`)에만 두고 저장하지 않는다(웹 작성창과 같다).
+struct AgentTaskApprovalPolicySheet: View {
+    @Binding var policy: AgentTaskApprovalPolicy
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                AgentTaskApprovalPolicySection(policy: $policy)
+            }
+            .navigationTitle("에이전트 작업")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("완료") { dismiss() }
+                }
+            }
+        }
+        // 큰 접근성 글자에서는 반 높이에 정책 하나도 다 들어가지 않는다 — 처음부터 전체 높이로
+        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+    }
+}
+
 private struct NewAgentTaskSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var goal = ""
-    @State private var policy = AgentTaskApprovalPolicy.highRisk
+    @State private var policy = AgentTaskApprovalText.defaultPolicy
     @State private var isSubmitting = false
     @State private var errorMessage: String?
     let onCreated: () async -> Void
@@ -206,23 +256,7 @@ private struct NewAgentTaskSheet: View {
                     TextEditor(text: $goal)
                         .frame(minHeight: 130)
                 }
-                Section {
-                    // 펼친 목록(inline) — 메뉴형은 큰 글자에서 고른 값이 "고위…확인"처럼 잘리고, 셋을 한눈에 비교할 수도 없다.
-                    Picker("정책", selection: $policy) {
-                        ForEach(AgentTaskApprovalText.policyOrder, id: \.self) { option in
-                            Text(AgentTaskApprovalText.title(option)).tag(option)
-                        }
-                    }
-                    .pickerStyle(.inline)
-                    .labelsHidden()
-                } header: {
-                    Text("도구 승인")
-                } footer: {
-                    // 고른 정책이 실제로 무엇을 묻고 막는지 — 서버 판정과 같은 말(AgentTaskApprovalText).
-                    Text(AgentTaskApprovalText.summary(policy))
-                        .foregroundStyle(Instrument.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                AgentTaskApprovalPolicySection(policy: $policy)
                 if let errorMessage {
                     Section {
                         Text(errorMessage).foregroundStyle(.red)
@@ -458,10 +492,11 @@ private struct AgentTaskApprovalCard: View {
                     .foregroundStyle(Instrument.muted)
             }
             // 무엇을 승인하는지 — bash 는 실행할 명령, 질문(ask_human·mcp_elicit)은 질문 본문.
-            // 구조화 질문(선택지·권장안)은 버튼으로 — 누르면 아래 답변 입력란이 채워진다. 구조가 없으면 줄글 그대로.
+            // 구조화 질문(선택지·권장안)은 버튼으로 — 누르면 아래 답변 입력란이 채워진다. 구조가 없거나 답변 입력란이 없는
+            // 질문(승인·거절, 넘겨받기)이면 줄글 그대로(서버 줄글에 질문과 선택지가 다 적혀 있다).
             if approval.modelSwitch != nil {
                 EmptyView()
-            } else if !approval.questions.isEmpty {
+            } else if !approval.questions.isEmpty && approval.answerKind == .text {
                 AgentTaskQuestionChoices(intro: approval.intro, questions: approval.questions) { answer = $0 }
             } else if let summary = approval.argumentSummary {
                 Text(summary)
@@ -476,13 +511,37 @@ private struct AgentTaskApprovalCard: View {
                     .background(Instrument.bg, in: RoundedRectangle(cornerRadius: 10))
                     .textSelection(.enabled)
             }
-            if !approval.answerChoices.isEmpty {
+            switch approval.answerKind {
+            case .choices:
                 // 선택지가 정해진 질문 — 버튼이 곧 답(id 를 답변으로 보낸다). 웹처럼 답변 입력란·거절은 없다('작업 중단'이 거절을 대신한다).
                 AgentTaskAnswerChoiceButtons(choices: approval.answerChoices) { choice in
                     Task { await answer(choice) }
                 }
                 .disabled(isBusy)
-            } else if approval.isQuestion {
+            case .approval:
+                // 승인·거절로 답하는 질문 — 웹처럼 답변 입력란 없이 두 버튼. 글을 보내지 않고 승인·거절로 결정한다
+                // (글 답은 서버가 거절로 읽는다). 질문이라 작업 자동 승인은 없다.
+                AgentTaskAnswerChoiceButtons(
+                    choices: AgentTaskQuestionText.approvalChoices,
+                    destructiveChoiceID: AgentTaskQuestionText.rejectChoice.id
+                ) { choice in
+                    Task { await decide(approve: choice == AgentTaskQuestionText.approveChoice) }
+                }
+                .disabled(isBusy)
+            case .browserHandoff:
+                // 브라우저 넘겨받기 질문 — 앱에는 넘겨받기 창이 없다. 웹에서 이어 달라고 알리고 거절만 남긴다
+                // (승인은 질문을 닫아 웹의 돌려주기를 막고, 글 답은 하지 않은 일을 한 것으로 에이전트에 알린다).
+                Text(AgentTaskQuestionText.browserHandoffNotice)
+                    .font(.caption)
+                    .foregroundStyle(Instrument.fg2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    rejectButton
+                    Spacer()
+                }
+                .disabled(isBusy)
+            case .text:
                 TextField("에이전트에게 답변", text: $answer)
                     .textFieldStyle(.roundedBorder)
                 HStack {
@@ -496,7 +555,7 @@ private struct AgentTaskApprovalCard: View {
                     .buttonStyle(.borderedProminent)
                     .disabled(answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isBusy)
                 }
-            } else {
+            case nil:
                 // 좁은 화면·큰 글자에서는 세 버튼이 한 줄에 들어가지 않는다 — 글자를 쪼개지 않고 세로로 쌓는다.
                 ViewThatFits(in: .horizontal) {
                     HStack {
