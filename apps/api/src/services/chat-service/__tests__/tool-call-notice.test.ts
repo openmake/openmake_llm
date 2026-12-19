@@ -2,7 +2,10 @@
  * tool-call-notice — 채팅 도구 호출 한 번의 알림 짝(시작 → 실행 → 결과 요약). 시작을 알린 호출은 결과도 정확히 한 번 알린다.
  * 웹 도구 카드가 결과를 못 받은 호출을 실패로 닫기 때문이다(apps/web lib/tool-calls settleToolCalls).
  */
-import { runToolCallWithNotice, isToolErrorResult, summarizeToolCall, abortedToolResult, type ToolCallNoticeDeps, type ToolCallSummary } from '../tool-call-notice';
+import {
+    runToolCallWithNotice, isToolErrorResult, summarizeToolCall, summarizeDeniedToolCall, notifyToolCallDenied, abortedToolResult,
+    type ToolCallNoticeDeps, type ToolCallSummary,
+} from '../tool-call-notice';
 
 type Event = { kind: 'start' | 'result'; toolName: string; summary?: ToolCallSummary; resources?: unknown[]; sources?: unknown[]; activatedSkills?: string[] };
 
@@ -86,6 +89,47 @@ describe('runToolCallWithNotice', () => {
 
     it('콜백이 없어도 실행한다', async () => {
         await expect(runToolCallWithNotice({}, 'tool_a', {}, async () => 'ok')).resolves.toBe('ok');
+    });
+});
+
+describe('notifyToolCallDenied — 승인을 받지 못한 호출(2026-12-19)', () => {
+    const DENIED = 'Error: 사용자가 도구 tool_a 실행을 승인하지 않았습니다.';
+
+    it('시작 없이 결과 한 번 — ok=false·denied·사유, 시간 0(흐른 시간과 무관), 인자 가림·앞부분은 다른 카드와 같다', () => {
+        const { deps, events } = makeDeps();
+        clock += 90_000;
+        notifyToolCallDenied(deps, 'tool_a', { q: '날씨', token: 'tok-placeholder' }, DENIED, 'user');
+        expect(events.map((e) => e.kind)).toEqual(['result']);
+        const base = summarizeToolCall({ q: '날씨', token: 'tok-placeholder' }, DENIED, 0);
+        expect(events[0]).toEqual({ kind: 'result', toolName: 'tool_a', resources: [], summary: { ...base, ok: false, denied: true, deniedReason: 'user' } });
+        expect(events[0].summary!.args).not.toContain('tok-placeholder');
+    });
+
+    it.each(['timeout', 'parked', 'unattended', 'policy_floor'] as const)('사유 %s 도 그대로 싣는다', (reason) => {
+        const { deps, events } = makeDeps();
+        notifyToolCallDenied(deps, 'tool_a', {}, DENIED, reason);
+        expect(events[0].summary).toMatchObject({ ok: false, durationMs: 0, denied: true, deniedReason: reason });
+    });
+
+    it('사유를 모르면 deniedReason 없이 denied 만', () => {
+        expect(summarizeDeniedToolCall({}, DENIED, undefined)).toEqual({ ok: false, durationMs: 0, denied: true, preview: DENIED });
+    });
+
+    it('거절 글이 Error: 로 시작하지 않아도 ok=false', () => {
+        expect(summarizeDeniedToolCall({}, '승인되지 않음', 'user')).toMatchObject({ ok: false, denied: true });
+    });
+
+    it('중단(abort)은 거절이 아니다 — 알리지 않는다', () => {
+        const { deps, events } = makeDeps();
+        notifyToolCallDenied(deps, 'tool_a', {}, DENIED, 'abort');
+        expect(events).toEqual([]);
+    });
+
+    it('콜백이 던져도 삼키고, 콜백이 없어도 그냥 지나간다', () => {
+        const { deps, events } = makeDeps({ throwing: true });
+        expect(() => notifyToolCallDenied(deps, 'tool_a', {}, DENIED, 'user')).not.toThrow();
+        expect(events.map((e) => e.kind)).toEqual(['result']);
+        expect(() => notifyToolCallDenied({}, 'tool_a', {}, DENIED, 'user')).not.toThrow();
     });
 });
 

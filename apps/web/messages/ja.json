@@ -720,7 +720,12 @@
       "result": "結果",
       "search": "ウェブ検索",
       "searchFor": "ウェブ検索 · 「{query}」",
-      "pagesRead": "{count}件のページを閲覧"
+      "pagesRead": "{count}件のページを閲覧",
+      "denied": "拒否",
+      "deniedUser": "承認されませんでした",
+      "deniedTimeout": "承認の応答がなくタイムアウト",
+      "deniedNoChannel": "ここでは承認を受けられません",
+      "deniedPolicy": "承認ポリシーにより使用できません"
     }
   },
   "compare": {

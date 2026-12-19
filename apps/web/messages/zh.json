@@ -720,7 +720,12 @@
       "result": "结果",
       "search": "网页搜索",
       "searchFor": "网页搜索 · “{query}”",
-      "pagesRead": "阅读 {count} 个页面"
+      "pagesRead": "阅读 {count} 个页面",
+      "denied": "已拒绝",
+      "deniedUser": "未获批准",
+      "deniedTimeout": "审批无响应，已超时",
+      "deniedNoChannel": "此处无法进行审批",
+      "deniedPolicy": "审批策略不允许使用"
     }
   },
   "compare": {

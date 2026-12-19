@@ -720,7 +720,12 @@
       "result": "결과",
       "search": "웹 검색",
       "searchFor": "웹 검색 · “{query}”",
-      "pagesRead": "페이지 {count}곳 읽음"
+      "pagesRead": "페이지 {count}곳 읽음",
+      "denied": "거절됨",
+      "deniedUser": "사용자가 승인하지 않음",
+      "deniedTimeout": "승인 응답이 없어 시간 초과",
+      "deniedNoChannel": "이 화면에서는 승인을 받을 수 없음",
+      "deniedPolicy": "승인 정책상 쓸 수 없음"
     }
   },
   "compare": {
