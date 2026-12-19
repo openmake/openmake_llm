@@ -730,7 +730,9 @@
       "deniedHook": "ポリシーによりブロック",
       "deniedEgress": "内部専用の作業のため外部に送信できません",
       "deniedArgs": "許可されていない引数・パス",
-      "deniedSsrf": "許可されていないアドレス"
+      "deniedSsrf": "許可されていないアドレス",
+      "tempBlocked": "一時ブロック",
+      "deniedCircuit": "失敗が続いたため一時停止中"
     }
   },
   "compare": {

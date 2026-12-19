@@ -12,9 +12,10 @@
  * 승인을 받지 못해 실행하지 않은 호출(사람의 거절·무응답·승인 채널 없음·바닥 거절)은 시작을 알리지 않고 결과(거절 요약) 한 번만
  * 알린다(notifyToolCallDenied) — 웹은 시작 없이 온 거절 결과를 "거절됨" 카드로 붙인다(2026-12-19, 그전에는 카드가 아예 없었다).
  *
- * 실행부 안에서 정책이 막은 호출(역할 게이트·정책 훅·반출 관문·위험 인자/경로·SSRF)은 시작을 알린 뒤 결과로 거절을 알린다 —
- * 실행부가 도구 결과의 거절 표지(MCPToolResult.denial, 거절한 자리가 싣는다)를 side 에 담으면 요약에 denied·deniedPolicy 를 싣는다.
- * 결과 글로 되짚지 않는다(외부 API 의 401/403 은 종전대로 실패). 웹은 deniedPolicy 가 있는 거절로 "실행 중" 카드를 거절로 닫는다.
+ * 실행부 안에서 정책이 막은 호출(역할 게이트·정책 훅·반출 관문·위험 인자/경로·SSRF)과 서킷이 잠시 막은 호출(circuit)은 시작을 알린 뒤
+ * 결과로 거절을 알린다 — 실행부가 도구 결과의 거절 표지(MCPToolResult.denial, 거절한 자리가 싣는다)를 side 에 담으면 요약에
+ * denied·deniedPolicy 를 싣는다. 결과 글로 되짚지 않는다(외부 API 의 401/403 은 종전대로 실패). 웹은 deniedPolicy 가 있는 거절로
+ * "실행 중" 카드를 거절로 닫는다(circuit 이면 머리말이 "일시 차단").
  *
  * @module services/chat-service/tool-call-notice
  */
@@ -48,9 +49,9 @@ function clip(text: string, max: number): string {
 
 /**
  * 도구 호출 요약 — 채팅의 도구 카드가 보여 준다.
- * denied: 승인을 받지 못했거나 정책이 막아 실행하지 않은 호출(ok 는 false — 이 필드를 모르는 클라이언트에는 종전 "실패" 카드로 보인다).
+ * denied: 승인을 받지 못했거나 정책·서킷이 막아 실행하지 않은 호출(ok 는 false — 이 필드를 모르는 클라이언트에는 종전 "실패" 카드로 보인다).
  * deniedReason: 승인 거절의 사유 — 승인 결정 알림(chat_approval_decided.reason)과 같은 어휘. 시작 알림 없이 온다.
- * deniedPolicy: 실행부 안 정책 거절의 종류(MCPToolResult.denial.kind) — 시작 알림 뒤에 온다. deniedReason 과 함께 실리지 않는다.
+ * deniedPolicy: 실행부 안 정책 거절·서킷 차단의 종류(MCPToolResult.denial.kind) — 시작 알림 뒤에 온다. deniedReason 과 함께 실리지 않는다.
  */
 export interface ToolCallSummary {
     ok: boolean;

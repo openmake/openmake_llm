@@ -115,7 +115,7 @@ export async function runTool(
     /** 도구가 낸 구조화 출처(검색 결과 주소 등) — 채팅 서브에이전트가 오염 전 검색 결과 주소를 모으는 데 쓴다(chat-taint-rules). */
     onSources?: (sources: NonNullable<MCPToolResult['sources']>) => void,
     /**
-     * 정책이 막아 실행하지 않은 호출(실패 결과의 denial — 거절한 자리가 싣는다) — 작업 스텝이 "거절됨"으로 남긴다(step-denial).
+     * 정책이나 서킷이 막아 실행하지 않은 호출(실패 결과의 denial — 거절한 자리가 싣는다) — 작업 스텝이 "거절됨"(서킷은 "일시 차단")으로 남긴다(step-denial).
      * 결과 글로 되짚지 않는다. 돌려주는 글은 표지와 무관하게 종전 그대로다.
      */
     onDenial?: (denial: ToolPolicyDenial) => void,
