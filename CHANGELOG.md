@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.191.7](https://github.com/openmake/openmake_llm/compare/v1.191.6...v1.191.7) (2026-12-19)
+
+
+### 🐛 버그 수정
+
+* **chat:** 위임·오케스트레이션 도구 호출도 결과를 알려 도구 카드가 "실패"로 닫히지 않게 ([02722c8](https://github.com/openmake/openmake_llm/commit/02722c8a162a98f8c588653aa3c4af1c4d156ac3))
+
 ## [1.191.6](https://github.com/openmake/openmake_llm/compare/v1.191.5...v1.191.6) (2026-12-19)
 
 
