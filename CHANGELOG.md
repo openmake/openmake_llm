@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.191.5](https://github.com/openmake/openmake_llm/compare/v1.191.4...v1.191.5) (2026-12-19)
+
+
+### 🐛 버그 수정
+
+* **chat:** 첨부 없는 턴의 위임이 같은 대화의 이전 메시지 이미지를 작업에 넘긴다 ([92a091b](https://github.com/openmake/openmake_llm/commit/92a091bb1312d3d3e089dedd926437dff8f376a5))
+* **orchestrator:** 임베딩 실패 로그에 upstream 상태·단서 헤더·본문 앞부분을 남긴다 ([d553743](https://github.com/openmake/openmake_llm/commit/d553743c19be2850cc741f58d0f9a31dde753933))
+
 ## [1.191.4](https://github.com/openmake/openmake_llm/compare/v1.191.3...v1.191.4) (2026-12-19)
 
 
