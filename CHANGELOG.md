@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.191.3](https://github.com/openmake/openmake_llm/compare/v1.191.2...v1.191.3) (2026-12-18)
+
+
+### 🐛 버그 수정
+
+* **tool-contract:** 도구 오류 분류가 긴 글에서 선형으로 돌게 하고 보는 글 길이에 상한을 둔다 ([eadef75](https://github.com/openmake/openmake_llm/commit/eadef7560c3219b4e4a142c1194a29a9fc076c27))
+* **tool-contract:** 인자 차단 문구에 고칠 방법을 싣고, 인자 오류를 시간 초과로 읽지 않으며, 별칭 호출도 중첩 인자를 검사한다 ([32f9650](https://github.com/openmake/openmake_llm/commit/32f96507b410a5becabc6a3418d4db3c4ad674bf))
+
 ## [1.191.2](https://github.com/openmake/openmake_llm/compare/v1.191.1...v1.191.2) (2026-12-18)
 
 
