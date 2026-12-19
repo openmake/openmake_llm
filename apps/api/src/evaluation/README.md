@@ -169,6 +169,7 @@ npm run eval:tools -- --real --limit 10    # real — ChatService evalToolObserv
 - real 은 도구를 실행하지 않고(dry-run) 첫 관찰 직후 중단해 비용이 첫 턴 1회분이다. 단 멀티모달 오케스트레이터 Planner 가 `multi` 로 판정한 턴은 도구 루프 **이전에** 웹검색 capability 를 실행한다(도구 호출이 아니라 dry-run 대상이 아니다). 2026-09-17 `--limit 3` 실측 3/3.
 - 기준선: mock 40/40(100%). 도입 시 39/40 이던 실패 1건 `tool-ws-009`("Look it up online")는 영어 명시 검색 표현이 `WEB_SEARCH_INTENT_PATTERNS` 에 없던 **실제 노출 누락**이라 라벨이 아니라 패턴을 보강했다(2026-09-17 — 동사+online 조합만, "server is online" 류 상태 질문은 음성 테스트로 고정).
 - 민감도 확인: `CHAT_TOOL_INTENT_GATE_ENABLED=false`(과다 노출 5건)·`OPS_METRICS_TOOL_ENABLED=false`(누락 5건) 모두 실패한다.
+- 검색 금지 문장(v1.2.0, `search-prohibited` 2건 — 2026-12-19): "웹 검색은 하지 마"·"Don't search the web" 턴은 web_search 가 노출되지 않아야 한다(웹 토글을 끈 턴과 같은 길, 판정 `tools/web-search/search-directive`). 사용자가 이름을 적은 `extract_webpage` 는 그대로 노출된다. 판정을 되돌리면(요청 패턴 some) 두 건 모두 실패한다.
 
 ## nightly 지연 회귀 기준선 (2026-09-17, F26.8)
 

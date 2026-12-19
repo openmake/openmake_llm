@@ -8,10 +8,10 @@ import {
 import { __setChatTurnIntegrationsForTest } from '../../services/chat-service/turn-integrations';
 
 describe('tool-selection-evaluator', () => {
-    it('기본 골든셋이 로드되고 52건 · id 유일', () => {
+    it('기본 골든셋이 로드되고 54건 · id 유일', () => {
         const ds = loadToolSelectionDataset();
-        expect(ds.cases).toHaveLength(52);
-        expect(new Set(ds.cases.map((c) => c.id)).size).toBe(52);
+        expect(ds.cases).toHaveLength(54);
+        expect(new Set(ds.cases.map((c) => c.id)).size).toBe(54);
     });
 
     it('의미 검증 — 기대/금지 없는 케이스·expectedTool 없는 expectedArgs 거부', () => {
