@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.191.6](https://github.com/openmake/openmake_llm/compare/v1.191.5...v1.191.6) (2026-12-19)
+
+
+### 🐛 버그 수정
+
+* **search:** 검색을 하지 말라는 말을 검색 요청으로 읽지 않는다 ([bf2ce18](https://github.com/openmake/openmake_llm/commit/bf2ce18c0c208bf1c08b2c1985071d949a33b3d0))
+
 ## [1.191.5](https://github.com/openmake/openmake_llm/compare/v1.191.4...v1.191.5) (2026-12-19)
 
 
