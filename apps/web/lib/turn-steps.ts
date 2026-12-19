@@ -14,8 +14,16 @@ export type TurnStep =
   | { kind: "search"; query: string | null; status: ToolCallView["status"]; calls: ToolCallView[] }
   /** 읽은 곳 — 페이지 읽기 도구 호출 + 웹검색 출처(요약 알약의 "N곳 읽음"과 같은 수) */
   | { kind: "pages"; count: number; domains: string[]; status: ToolCallView["status"]; calls: ToolCallView[] }
-  /** 그 밖의 도구 한 번 — 거절된 호출(status denied)은 종류와 상관없이 이 줄이다(deniedReason: 사유) */
-  | { kind: "tool"; name: string; status: ToolCallView["status"]; durationMs?: number; deniedReason?: ToolCallView["deniedReason"]; calls: ToolCallView[] };
+  /** 그 밖의 도구 한 번 — 거절된 호출(status denied)은 종류와 상관없이 이 줄이다(deniedReason: 승인 거절 사유 · deniedPolicy: 실행 안 정책 거절 종류) */
+  | {
+      kind: "tool";
+      name: string;
+      status: ToolCallView["status"];
+      durationMs?: number;
+      deniedReason?: ToolCallView["deniedReason"];
+      deniedPolicy?: ToolCallView["deniedPolicy"];
+      calls: ToolCallView[];
+    };
 
 /** 검색어로 읽는 인자 이름 — 내장 웹 도구(web_search · fact_check · research_topic)의 인자 */
 const QUERY_KEYS = ["query", "q", "search_query", "topic", "claim", "question"] as const;
@@ -76,8 +84,8 @@ function mergedStatus(calls: readonly ToolCallView[]): ToolCallView["status"] {
  *  - 웹 검색은 호출마다 한 줄("웹 검색 · “검색어”", 검색어는 끝난 뒤에 온다)
  *  - 페이지 읽기 호출과 웹검색 출처는 한 줄("페이지 N곳 읽음 · 도메인 · 도메인") — 첫 읽기 호출 자리, 읽기 호출이 없으면 마지막 검색 바로 뒤
  *  - 그 밖의 도구는 호출마다 한 줄(이름 · 상태 · 시간)
- *  - 거절된 호출(승인을 받지 못해 실행하지 않음)은 검색·읽기여도 호출마다 한 줄(이름 · 거절됨 · 사유) — 하지 않은 검색이 "웹 검색"으로,
- *    읽지 않은 페이지가 "N곳 읽음"으로 보이지 않게
+ *  - 거절된 호출(승인을 받지 못했거나 정책이 막아 실행하지 않음 — SSRF 로 막힌 페이지 읽기 등)은 검색·읽기여도 호출마다 한 줄
+ *    (이름 · 거절됨 · 사유) — 하지 않은 검색이 "웹 검색"으로, 읽지 않은 페이지가 "N곳 읽음"으로 보이지 않게
  */
 export function buildTurnSteps(calls: readonly ToolCallView[], sources: readonly SearchSourceRef[] = []): TurnStep[] {
   const steps: TurnStep[] = [];
@@ -87,7 +95,14 @@ export function buildTurnSteps(calls: readonly ToolCallView[], sources: readonly
   for (const call of calls) {
     const kind = toolKind(call.toolName);
     if (call.status === "denied") {
-      steps.push({ kind: "tool", name: call.toolName, status: "denied", ...(call.deniedReason ? { deniedReason: call.deniedReason } : {}), calls: [call] });
+      steps.push({
+        kind: "tool",
+        name: call.toolName,
+        status: "denied",
+        ...(call.deniedReason ? { deniedReason: call.deniedReason } : {}),
+        ...(call.deniedPolicy ? { deniedPolicy: call.deniedPolicy } : {}),
+        calls: [call],
+      });
     } else if (kind === "search") {
       steps.push({ kind: "search", query: searchQueryOf(call.args), status: call.status, calls: [call] });
       lastSearchAt = steps.length - 1;

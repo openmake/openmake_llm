@@ -82,6 +82,25 @@ describe('주소를 고르는 도구의 SSRF 차단 → permission(재시도 불
     });
 });
 
+describe('SSRF 차단은 정책 거절 표지(ssrf)를 싣는다 — 도구 카드의 "거절됨 · 허용되지 않는 주소" (2026-12-19)', () => {
+    it.each(URL_TOOLS)('%s %j', async (name, args) => {
+        const r = await dispatchTool(name, args, USER, deps);
+        expect(r.denial).toEqual({ kind: 'ssrf' });
+    });
+
+    it('보안 실행기(런타임 포트와 같은 조립)를 지나도 남는다', async () => {
+        const r = await executeToolSecurely((n, a, c) => dispatchTool(n, a, c, deps), 'extract_webpage', { url: 'http://127.0.0.1:52416/health' }, USER);
+        expect(r.isError).toBe(true);
+        expect(r.denial).toEqual({ kind: 'ssrf' });
+    });
+
+    it('SSRF 가 아닌 실패에는 싣지 않는다(주소 형식 오류)', async () => {
+        const r = await dispatchTool('web_scrape', { url: 'not a url' }, USER, deps);
+        expect(r.isError).toBe(true);
+        expect(r.denial).toBeUndefined();
+    });
+});
+
 describe('도구가 SSRF 차단을 던지거나 외부 도구가 돌려줘도 permission', () => {
     it('내장 도구가 던진 차단 → `도구 실행 오류 (…): SSRF blocked: …`', async () => {
         const r = await dispatchTool('fetch_thrower', {}, USER, deps);

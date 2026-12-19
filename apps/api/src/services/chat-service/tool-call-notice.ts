@@ -12,12 +12,17 @@
  * 승인을 받지 못해 실행하지 않은 호출(사람의 거절·무응답·승인 채널 없음·바닥 거절)은 시작을 알리지 않고 결과(거절 요약) 한 번만
  * 알린다(notifyToolCallDenied) — 웹은 시작 없이 온 거절 결과를 "거절됨" 카드로 붙인다(2026-12-19, 그전에는 카드가 아예 없었다).
  *
+ * 실행부 안에서 정책이 막은 호출(역할 게이트·정책 훅·반출 관문·위험 인자/경로·SSRF)은 시작을 알린 뒤 결과로 거절을 알린다 —
+ * 실행부가 도구 결과의 거절 표지(MCPToolResult.denial, 거절한 자리가 싣는다)를 side 에 담으면 요약에 denied·deniedPolicy 를 싣는다.
+ * 결과 글로 되짚지 않는다(외부 API 의 401/403 은 종전대로 실패). 웹은 deniedPolicy 가 있는 거절로 "실행 중" 카드를 거절로 닫는다.
+ *
  * @module services/chat-service/tool-call-notice
  */
 import { createLogger } from '../../utils/logger';
 import { CHAT_TOOL_CARD } from '../../config/runtime-limits';
 import { prepareToolArgs } from '../agent-task/tool-args';
 import type { ApprovalRejectReason } from '../task-sandbox/approval-gate';
+import type { ToolPolicyDenial, ToolPolicyDenialKind } from '../../tool-contract/types';
 import type { ExternalProviderDeps } from './external-provider-types';
 import type { SearchSourceRef } from '../../tools/web-search/types';
 
@@ -43,8 +48,9 @@ function clip(text: string, max: number): string {
 
 /**
  * 도구 호출 요약 — 채팅의 도구 카드가 보여 준다.
- * denied: 승인을 받지 못해 실행하지 않은 호출(ok 는 false — 이 필드를 모르는 클라이언트에는 종전 "실패" 카드로 보인다).
- * deniedReason: 그 사유 — 승인 결정 알림(chat_approval_decided.reason)과 같은 어휘.
+ * denied: 승인을 받지 못했거나 정책이 막아 실행하지 않은 호출(ok 는 false — 이 필드를 모르는 클라이언트에는 종전 "실패" 카드로 보인다).
+ * deniedReason: 승인 거절의 사유 — 승인 결정 알림(chat_approval_decided.reason)과 같은 어휘. 시작 알림 없이 온다.
+ * deniedPolicy: 실행부 안 정책 거절의 종류(MCPToolResult.denial.kind) — 시작 알림 뒤에 온다. deniedReason 과 함께 실리지 않는다.
  */
 export interface ToolCallSummary {
     ok: boolean;
@@ -53,6 +59,7 @@ export interface ToolCallSummary {
     preview?: string;
     denied?: boolean;
     deniedReason?: ApprovalRejectReason;
+    deniedPolicy?: ToolPolicyDenialKind;
 }
 
 /**
@@ -76,8 +83,28 @@ export function summarizeDeniedToolCall(toolArgs: Record<string, unknown>, denie
 
 type ToolResources = Array<{ uri: string; mimeType?: string; text?: string }>;
 
-/** 실행부가 결과 글 말고 화면·답변에 따로 내는 것 — 리소스 카드, 웹검색 출처, 답변 조각, 불러온 스킬. */
-export interface ToolSideOutput { resources: ToolResources; sources?: SearchSourceRef[]; answer?: string; activatedSkills?: string[] }
+/**
+ * PURE: 실행부 안에서 정책이 막은 호출의 요약 — summarizeToolCall 에 거절 표시(denied·deniedPolicy)를 더한다.
+ * 결과 글이 실패(`Error: …`)일 때만 거절로 싣는다(표지가 있어도 성공 글이면 종전 요약 그대로). 걸린 시간은 잰 값 그대로(웹은 거절 줄에 시간을 보이지 않는다).
+ */
+export function summarizePolicyDeniedToolCall(
+    toolArgs: Record<string, unknown>, resultText: string, durationMs: number, denial: ToolPolicyDenial,
+): ToolCallSummary {
+    const summary = summarizeToolCall(toolArgs, resultText, durationMs);
+    return summary.ok ? summary : { ...summary, denied: true, deniedPolicy: denial.kind };
+}
+
+/**
+ * 실행부가 결과 글 말고 화면·답변에 따로 내는 것 — 리소스 카드, 웹검색 출처, 답변 조각, 불러온 스킬,
+ * 정책 거절 표지(도구 결과의 denial — 도구 카드가 "실패" 대신 "거절됨 · 사유"로 닫는다).
+ */
+export interface ToolSideOutput {
+    resources: ToolResources;
+    sources?: SearchSourceRef[];
+    answer?: string;
+    activatedSkills?: string[];
+    denial?: ToolPolicyDenial;
+}
 
 /** 알림 짝이 쓰는 콜백 — 채팅 경로의 deps 에서 두 개만 본다. */
 export type ToolCallNoticeDeps = Pick<ExternalProviderDeps, 'mcpToolStartCallback' | 'mcpToolResultCallback'>;
@@ -90,10 +117,13 @@ function notifySafely(what: string, fn: () => void): void {
 function notifyResult(deps: ToolCallNoticeDeps, toolName: string, toolArgs: Record<string, unknown>, text: string, side: ToolSideOutput, startedAt: number): void {
     const cb = deps.mcpToolResultCallback;
     if (!cb) return;
+    const durationMs = Date.now() - startedAt;
     notifySafely('onMcpToolResult', () => cb({
         toolName, resources: side.resources, ...(side.sources ? { sources: side.sources } : {}),
         ...(side.activatedSkills ? { activatedSkills: side.activatedSkills } : {}),
-        summary: summarizeToolCall(toolArgs, text, Date.now() - startedAt),
+        summary: side.denial
+            ? summarizePolicyDeniedToolCall(toolArgs, text, durationMs, side.denial)
+            : summarizeToolCall(toolArgs, text, durationMs),
     }));
 }
 

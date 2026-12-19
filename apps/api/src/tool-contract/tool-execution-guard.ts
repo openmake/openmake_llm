@@ -147,10 +147,15 @@ class BlockedArgError extends Error {
     }
 }
 
-/** 차단 응답 — BlockedArgError 면 안내를 붙이고, 그 밖의 검증 실패는 메시지 그대로 */
+/**
+ * 차단 응답 — BlockedArgError 면 안내를 붙이고 정책 거절 표지(args — 도구 카드의 "거절됨")를 싣는다.
+ * 그 밖의 검증 실패(규칙이 아니라 검사 자체가 깨짐)는 메시지 그대로, 표지 없이(종전대로 실패).
+ */
 function blockedResult(error: unknown, message: string): MCPToolResult {
-    const text = error instanceof BlockedArgError ? error.resultText : message;
-    return { content: [{ type: 'text', text }], isError: true };
+    if (error instanceof BlockedArgError) {
+        return { content: [{ type: 'text', text: error.resultText }], isError: true, denial: { kind: 'args' } };
+    }
+    return { content: [{ type: 'text', text: message }], isError: true };
 }
 
 /** 경로 인자를 사용자 샌드박스 안의 실제 경로로 바꾼다. 밖을 가리키면 throw. */

@@ -725,7 +725,12 @@
       "deniedUser": "未获批准",
       "deniedTimeout": "审批无响应，已超时",
       "deniedNoChannel": "此处无法进行审批",
-      "deniedPolicy": "审批策略不允许使用"
+      "deniedPolicy": "审批策略不允许使用",
+      "deniedRole": "没有权限，无法使用",
+      "deniedHook": "被策略阻止",
+      "deniedEgress": "仅限内部的任务，无法向外发送",
+      "deniedArgs": "不允许的参数或路径",
+      "deniedSsrf": "不允许的地址"
     }
   },
   "compare": {

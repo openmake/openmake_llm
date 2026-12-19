@@ -725,7 +725,12 @@
       "deniedUser": "Nicht genehmigt",
       "deniedTimeout": "Keine Freigabe-Antwort – Zeit abgelaufen",
       "deniedNoChannel": "Freigabe ist hier nicht möglich",
-      "deniedPolicy": "Durch die Freigaberichtlinie nicht erlaubt"
+      "deniedPolicy": "Durch die Freigaberichtlinie nicht erlaubt",
+      "deniedRole": "Für Ihre Rolle nicht erlaubt",
+      "deniedHook": "Durch Richtlinie blockiert",
+      "deniedEgress": "Nur interne Arbeit – Daten dürfen nicht nach außen",
+      "deniedArgs": "Argumente oder Pfad nicht erlaubt",
+      "deniedSsrf": "Adresse nicht erlaubt"
     }
   },
   "compare": {

@@ -725,7 +725,12 @@
       "deniedUser": "사용자가 승인하지 않음",
       "deniedTimeout": "승인 응답이 없어 시간 초과",
       "deniedNoChannel": "이 화면에서는 승인을 받을 수 없음",
-      "deniedPolicy": "승인 정책상 쓸 수 없음"
+      "deniedPolicy": "승인 정책상 쓸 수 없음",
+      "deniedRole": "권한이 없어 쓸 수 없음",
+      "deniedHook": "정책이 막음",
+      "deniedEgress": "내부 전용 작업이라 밖으로 보낼 수 없음",
+      "deniedArgs": "허용되지 않는 인자·경로",
+      "deniedSsrf": "허용되지 않는 주소"
     }
   },
   "compare": {
