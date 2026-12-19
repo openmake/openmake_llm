@@ -20,8 +20,15 @@ final class AgentTaskApprovalTextTests: XCTestCase {
         // 라벨 ↔ 서버 값(POST /api/agent-tasks/:id/execute approvalPolicy) — 어긋나면 고른 것과 다른 정책으로 실행된다.
         let pairs = AgentTaskApprovalText.policyOrder.map { ($0.rawValue, AgentTaskApprovalText.title($0)) }
         XCTAssertEqual(pairs.map(\.0), ["high-risk", "all", "none"])
-        XCTAssertEqual(pairs.map(\.1), ["고위험만 확인", "항상 확인", "자동 실행"])
+        XCTAssertEqual(pairs.map(\.1), ["고위험만 확인", "항상 확인", "승인 없이 실행"])
         XCTAssertEqual(Set(AgentTaskApprovalText.policyOrder), Set(AgentTaskApprovalPolicy.allCases))
+    }
+
+    func testNonePolicyAvoidsWebAutoWord() {
+        // 웹 "자동" = high-risk 다. iOS 의 none 이름에 "자동"이 들어가면 같은 낱말이 다른 정책을 가리킨다(사용자 결정 2026-12-20).
+        XCTAssertFalse(AgentTaskApprovalText.title(.none).contains("자동"), AgentTaskApprovalText.title(.none))
+        // 각주는 이름을 되풀이하지 않고 무엇을 하고 무엇을 막는지 말한다.
+        XCTAssertFalse(AgentTaskApprovalText.summary(.none).contains(AgentTaskApprovalText.title(.none)), AgentTaskApprovalText.summary(.none))
     }
 
     func testHighRiskSummaryNamesEveryApprovedTarget() {
@@ -40,7 +47,7 @@ final class AgentTaskApprovalTextTests: XCTestCase {
     func testNoneSummarySaysBlockedToolsInsteadOfRunningEverything() {
         let text = AgentTaskApprovalText.summary(.none)
         for word in deniedUnderNone {
-            XCTAssertTrue(text.contains(word), "자동 실행 각주에 차단 대상 '\(word)' 가 없다: \(text)")
+            XCTAssertTrue(text.contains(word), "승인 없이 실행 각주에 차단 대상 '\(word)' 가 없다: \(text)")
         }
         XCTAssertTrue(text.contains("차단"), text)
         XCTAssertFalse(text.contains("모든 도구"), "정책 none 은 외부 MCP 도구 등을 막는다 — 모든 도구를 실행한다고 읽히면 안 된다: \(text)")

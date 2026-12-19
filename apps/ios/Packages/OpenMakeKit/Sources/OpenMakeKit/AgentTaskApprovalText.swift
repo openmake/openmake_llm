@@ -20,11 +20,12 @@ public enum AgentTaskApprovalText {
     public static let policyOrder: [AgentTaskApprovalPolicy] = [.highRisk, .all, .none]
 
     /// 정책 선택지 이름. 값(`rawValue`)과의 짝은 시험이 고정한다.
+    /// none 은 "자동"이라는 낱말을 쓰지 않는다 — 웹 "자동"은 high-risk 라서, 같은 낱말이 다른 정책을 가리키게 된다(사용자 결정 2026-12-20).
     public static func title(_ policy: AgentTaskApprovalPolicy) -> String {
         switch policy {
         case .highRisk: "고위험만 확인"
         case .all: "항상 확인"
-        case .none: "자동 실행"
+        case .none: "승인 없이 실행"
         }
     }
 
@@ -36,7 +37,7 @@ public enum AgentTaskApprovalText {
         case .all:
             "모든 도구 호출을 실행 전에 승인받아요 (계획·종료 같은 제어 도구 제외). 승인은 에이전트 작업 화면에서 할 수 있어요."
         case .none:
-            "승인 없이 자동 실행해요. 외부 MCP 도구, 자격증명·지시 파일 쓰기는 차단돼요."
+            "묻지 않고 도구를 바로 실행해요. 외부 MCP 도구, 자격증명·지시 파일 쓰기는 차단돼요."
         }
     }
 
