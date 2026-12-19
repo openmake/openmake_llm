@@ -5,6 +5,7 @@
  * @module errors/install.error
  */
 import { UPSTREAM_FAILED_STATUS } from '../config/constants';
+import { SSRF_BLOCKED_PREFIX } from '../config/security';
 import { AppError } from '../utils/error-handler';
 
 /** 코드별 HTTP 상태 — 표에 없으면 400(요청을 고치면 되는 거절) */
@@ -73,7 +74,7 @@ export function toInstallError(e: unknown): unknown {
 export function sourceReadError(e: unknown, url: string): unknown {
     const message = (e as { message?: unknown } | null | undefined)?.message;
     if (e instanceof AppError || typeof message !== 'string' || CODED_MESSAGE_RE.test(message)) return e;
-    if (message.startsWith('SSRF blocked')) return new InstallError('SOURCE_BLOCKED', '내부·사설 주소는 설치 원본으로 쓸 수 없습니다');
+    if (message.startsWith(SSRF_BLOCKED_PREFIX)) return new InstallError('SOURCE_BLOCKED', '내부·사설 주소는 설치 원본으로 쓸 수 없습니다');
     // 주소의 `?…` 에는 접근 값이 있을 수 있다
     return new InstallError('UPSTREAM_FETCH_FAIL', `원본을 읽지 못했습니다(${message}): ${url.split('?')[0]}`);
 }

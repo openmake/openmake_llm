@@ -41,6 +41,22 @@ export function hookDeniedNotice(toolName: string, reason: string): string {
     return `도구 "${toolName}" 호출이 ${TOOL_POLICY_DENIAL_MARKS.hook}: ${reason}`;
 }
 
+/**
+ * SSRF 차단 안내 — 모델이 주소를 직접 고르는 도구(web_scrape·web_map·web_crawl·extract_webpage)의 실패 글 다음 줄.
+ * 분류 표지는 SSRF 가드의 오류 머리(config/security `SSRF_BLOCKED_PREFIX`)다 — 이 안내는 분류와 상관없다.
+ * security/ssrf-guard 가 실제로 보는 것만 적는다: http·https 가 아닌 scheme, 내부·사설·예약 IP 대역으로 풀리는 주소,
+ * 리디렉션마다 같은 검사, https → http 로 내리는 리디렉션. 던지는 오류 메시지에는 넣지 않는다 — 감사·설치 원본 오류·
+ * 확장 원격 MCP 등록이 같은 메시지를 쓴다.
+ */
+const SSRF_BLOCKED_GUIDANCE = '보안 정책(SSRF 방어)으로 막은 주소입니다(도구 오류가 아닙니다). http·https 가 아닌 주소와 '
+    + '내부·사설·예약 IP(127.x·10.x·192.168.x 등)로 풀리는 주소는 가져올 수 없고, 리디렉션도 이동할 때마다 같은 검사를 받습니다'
+    + '(https 에서 http 로 내리는 이동도 막습니다). 공개 인터넷의 http(s) 주소로 바꿔 다시 호출하세요. 같은 주소로 다시 부르면 또 막힙니다.';
+
+/** SSRF 차단이면 실패 글 다음 줄에 안내를 붙인다 — 첫 줄(실패 글)은 그대로 */
+export function withSsrfBlockedGuidance(failureText: string, ssrfBlocked: boolean): string {
+    return ssrfBlocked ? `${failureText}\n${SSRF_BLOCKED_GUIDANCE}` : failureText;
+}
+
 /** 서킷 차단 거절(종전 문구 그대로) — 무엇 때문인지(반복 실패)와 할 일(지금은 다른 도구·방법)을 이미 말한다 */
 export function circuitOpenNotice(toolName: string): string {
     return `도구 "${toolName}" 은 ${TOOL_CIRCUIT_OPEN_MARK}. 잠시 후 자동으로 재시도되며, 지금은 다른 도구나 방법을 사용하세요.`;

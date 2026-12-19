@@ -4,7 +4,7 @@ import { isIP } from 'node:net';
 // dispatcher 로 넘기면 메이저가 다를 때 UND_ERR_INVALID_ARG 로 모든 연결이 실패한다(undici 8 업그레이드, 2026-09-23).
 import { Agent, fetch as undiciFetch } from 'undici';
 import { createLogger } from '../utils/logger';
-import { SSRF_LIMITS } from '../config/security';
+import { SSRF_BLOCKED_PREFIX, SSRF_LIMITS } from '../config/security';
 
 const logger = createLogger('SSRFGuard');
 
@@ -340,7 +340,7 @@ export async function resolveOutboundUrl(
     const url = new URL(rawUrl);
 
     if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-        const message = `SSRF blocked: scheme not allowed: ${url.protocol}`;
+        const message = `${SSRF_BLOCKED_PREFIX}: scheme not allowed: ${url.protocol}`;
         logger.warn(message, { rawUrl: redactUrlForLog(rawUrl) });
         throw new Error(message);
     }
@@ -350,7 +350,7 @@ export async function resolveOutboundUrl(
         if (isAllowlistedHost(url.hostname, address, effectivePort(url))) {
             logger.info('SSRF allowlist bypass: host explicitly allowed', { rawUrl: redactUrlForLog(rawUrl), hostname: url.hostname, address });
         } else {
-            const message = `SSRF blocked: resolved to blocked IP range: ${address}`;
+            const message = `${SSRF_BLOCKED_PREFIX}: resolved to blocked IP range: ${address}`;
             logger.warn(message, { rawUrl: redactUrlForLog(rawUrl), hostname: url.hostname, address });
             throw new Error(message);
         }
@@ -415,7 +415,7 @@ export async function safeFetch(
     for (let redirectCount = 0; redirectCount < SSRF_LIMITS.MAX_REDIRECTS; redirectCount += 1) {
         const url = new URL(currentUrl);
         if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-            const message = `SSRF blocked: scheme not allowed: ${url.protocol}`;
+            const message = `${SSRF_BLOCKED_PREFIX}: scheme not allowed: ${url.protocol}`;
             logger.warn(message, { rawUrl: redactUrlForLog(currentUrl) });
             throw new Error(message);
         }
@@ -425,7 +425,7 @@ export async function safeFetch(
             if (isAllowlistedHost(url.hostname, address, effectivePort(url))) {
                 logger.info('SSRF allowlist bypass: host explicitly allowed', { rawUrl: redactUrlForLog(currentUrl), hostname: url.hostname, address });
             } else {
-                const message = `SSRF blocked: resolved to blocked IP range: ${address}`;
+                const message = `${SSRF_BLOCKED_PREFIX}: resolved to blocked IP range: ${address}`;
                 logger.warn(message, { rawUrl: redactUrlForLog(currentUrl), hostname: url.hostname, address });
                 throw new Error(message);
             }
@@ -450,14 +450,14 @@ export async function safeFetch(
             // 리다이렉트 응답 본문은 쓰지 않는다 — 연결을 바로 놓는다
             await response.body?.cancel().catch(() => undefined);
             if (init?.redirect === 'error') {
-                const message = 'SSRF blocked: redirect not allowed (redirect: error)';
+                const message = `${SSRF_BLOCKED_PREFIX}: redirect not allowed (redirect: error)`;
                 logger.warn(message, { rawUrl: redactUrlForLog(currentUrl), location: redactUrlForLog(location) });
                 throw new Error(message);
             }
             const nextUrl = new URL(location, currentUrl);
             // https → http 다운그레이드 리다이렉트는 거부 (자격증명·본문 평문 노출)
             if (url.protocol === 'https:' && nextUrl.protocol === 'http:') {
-                const message = 'SSRF blocked: redirect downgrades https to http';
+                const message = `${SSRF_BLOCKED_PREFIX}: redirect downgrades https to http`;
                 logger.warn(message, { rawUrl: redactUrlForLog(currentUrl), location: redactUrlForLog(location) });
                 throw new Error(message);
             }
@@ -472,8 +472,9 @@ export async function safeFetch(
         return response;
     }
 
-    logger.warn('SSRF blocked: too many redirects', { rawUrl: redactUrlForLog(rawUrl), maxRedirects: SSRF_LIMITS.MAX_REDIRECTS });
-    throw new Error('SSRF blocked: too many redirects');
+    const message = `${SSRF_BLOCKED_PREFIX}: too many redirects`;
+    logger.warn(message, { rawUrl: redactUrlForLog(rawUrl), maxRedirects: SSRF_LIMITS.MAX_REDIRECTS });
+    throw new Error(message);
 }
 
 /**
