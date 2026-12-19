@@ -74,7 +74,7 @@ describe('디스패처의 정책 거절은 종류를 싣는다', () => {
         const r = await dispatchTool('srv::search', {}, USER, deps);
         expect(r.isError).toBe(true);
         expect([r.errorCategory, r.retryable]).toEqual(['provider', true]);
-        expect(r.denial).toEqual({ kind: 'circuit' }); // 자세한 것은 tool-dispatch-circuit-denial.test.ts
+        expect(r.denial).toEqual({ kind: 'circuit', retryAfterMs: expect.any(Number) }); // 자세한 것은 tool-dispatch-circuit-denial·circuit-retry-after 시험
         expect(externalExecute).not.toHaveBeenCalled();
     });
 

@@ -89,6 +89,14 @@ describe('스텝 거절 표지 — 서비스 연결', () => {
         expect(progress).toEqual({ stepType: 'tool_result', toolName: 'web_search', preview: String(step.content).slice(0, 200), denial: { deniedPolicy: 'egress' } });
     });
 
+    it('서킷 차단의 남은 시간 → 스텝 denial 칸과 진행 알림 step.denial 의 deniedRetryAfterMs', async () => {
+        executeTool.mockResolvedValue({ content: [{ type: 'text', text: '도구가 반복 실패해 잠시 막혔습니다' }], isError: true, denial: { kind: 'circuit', retryAfterMs: 540_000 } });
+        const { step, progress } = await runOnce();
+        const denial = { deniedPolicy: 'circuit', deniedRetryAfterMs: 540_000 };
+        expect(step).toMatchObject({ toolName: 'web_search', toolCallId: 'c1', denial });
+        expect(progress).toEqual({ stepType: 'tool_result', toolName: 'web_search', preview: String(step.content).slice(0, 200), denial });
+    });
+
     it('외부 API 의 403(글만 거절처럼 보이는 실패)은 둘 다 비어 있다', async () => {
         executeTool.mockResolvedValue({ content: [{ type: 'text', text: 'HTTP 403 Forbidden — permission denied' }], isError: true });
         const { step, progress } = await runOnce();

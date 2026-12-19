@@ -732,7 +732,9 @@
       "deniedArgs": "不允许的参数或路径",
       "deniedSsrf": "不允许的地址",
       "tempBlocked": "暂时阻止",
-      "deniedCircuit": "多次失败，暂时停用"
+      "deniedCircuit": "多次失败，暂时停用",
+      "retryInMinutes": "约 {minutes} 分钟后重试",
+      "retryWithinMinute": "1 分钟内重试"
     }
   },
   "compare": {

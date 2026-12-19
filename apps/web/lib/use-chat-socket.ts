@@ -754,8 +754,9 @@ export function useChatSocket() {
           // 격리 상태(200) — 실린 이벤트(시작·종료 정리 뒤)면 카드에 넣는다.
           const isolationExtra = isolationFromEvent(data);
           // 스텝 실시간 스트림(4-5) — 있으면 "현재 단계"로 반영(터미널에선 정리).
+          // at: 서버가 알림을 낸 시각(ts, 없으면 받은 시각) — 서킷 차단의 남은 시간을 지금 기준으로 다시 셈하는 기준(재연결 재생으로 늦게 받아도 맞게)
           const stepExtra: Partial<AgentTaskState> = step
-            ? { lastStep: step as AgentTaskState["lastStep"] }
+            ? { lastStep: { ...step, at: typeof data.ts === "number" ? data.ts : Date.now() } as AgentTaskState["lastStep"] }
             : {};
           const merge = (extra: Partial<AgentTaskState> & AgentTaskVerificationExtra, approvals: PendingApproval[] | undefined) =>
             setChatHistory((prev) =>

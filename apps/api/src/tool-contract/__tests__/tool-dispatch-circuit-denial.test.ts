@@ -59,7 +59,7 @@ describe('서킷이 열린 도구 — 실행하지 않고 circuit 표지를 싣�
         expect(snapshotOf(TOOL)?.state).toBe('open');
         const r = await dispatchTool(TOOL, {}, USER, deps);
         expect(r.isError).toBe(true);
-        expect(r.denial).toEqual({ kind: 'circuit' });
+        expect(r.denial).toEqual({ kind: 'circuit', retryAfterMs: expect.any(Number) }); // 남은 차단 시간의 값은 아래 시계 고정 시험
         expect(externalExecute).not.toHaveBeenCalled();
     });
 
@@ -87,7 +87,7 @@ describe('서킷이 열린 도구 — 실행하지 않고 circuit 표지를 싣�
         openCircuit(TOOL);
         const r = await executeToolSecurely((n, a, c) => dispatchTool(n, a, c, deps), TOOL, {}, USER);
         expect(r.isError).toBe(true);
-        expect(r.denial).toEqual({ kind: 'circuit' });
+        expect(r.denial).toEqual({ kind: 'circuit', retryAfterMs: expect.any(Number) });
         expect(r).not.toHaveProperty('errorCategory');
         expect(r).not.toHaveProperty('retryable');
     });
@@ -96,7 +96,7 @@ describe('서킷이 열린 도구 — 실행하지 않고 circuit 표지를 싣�
         openCircuit(TOOL);
         const r = await dispatchTool('fake_meta_call', { tool: TOOL }, USER, deps);
         expect(r.isError).toBe(true);
-        expect(r.denial).toEqual({ kind: 'circuit' });
+        expect(r.denial).toEqual({ kind: 'circuit', retryAfterMs: expect.any(Number) });
         expect(externalExecute).not.toHaveBeenCalled();
     });
 });
@@ -117,7 +117,7 @@ describe('서킷 차단이 아닌 실패에는 싣지 않는다(오탐 없음)',
         expect(results.map((r) => r.denial)).toEqual(results.map(() => undefined));
         expect(snapshotOf(TOOL)?.state).toBe('open');
         // 다음 호출부터 일시 차단
-        expect((await dispatchTool(TOOL, {}, USER, deps)).denial).toEqual({ kind: 'circuit' });
+        expect((await dispatchTool(TOOL, {}, USER, deps)).denial).toEqual({ kind: 'circuit', retryAfterMs: expect.any(Number) });
     });
 
     it('차단 시간이 지나 반개방으로 넘어간 호출은 실제로 실행한다 — 실패해도 표지가 없다', async () => {

@@ -24,6 +24,7 @@ import { CHAT_TOOL_CARD } from '../../config/runtime-limits';
 import { prepareToolArgs } from '../agent-task/tool-args';
 import type { ApprovalRejectReason } from '../task-sandbox/approval-gate';
 import type { ToolPolicyDenial, ToolPolicyDenialKind } from '../../tool-contract/types';
+import { denialRetryAfterMs } from '../../tool-contract/tool-denial';
 import type { ExternalProviderDeps } from './external-provider-types';
 import type { SearchSourceRef } from '../../tools/web-search/types';
 
@@ -52,6 +53,8 @@ function clip(text: string, max: number): string {
  * denied: 승인을 받지 못했거나 정책·서킷이 막아 실행하지 않은 호출(ok 는 false — 이 필드를 모르는 클라이언트에는 종전 "실패" 카드로 보인다).
  * deniedReason: 승인 거절의 사유 — 승인 결정 알림(chat_approval_decided.reason)과 같은 어휘. 시작 알림 없이 온다.
  * deniedPolicy: 실행부 안 정책 거절·서킷 차단의 종류(MCPToolResult.denial.kind) — 시작 알림 뒤에 온다. deniedReason 과 함께 실리지 않는다.
+ * deniedRetryAfterMs: 서킷 차단(deniedPolicy circuit)에만 — 막힌 순간 기준 차단이 풀릴 때까지 남은 시간(ms, MCPToolResult.denial.retryAfterMs).
+ *   웹은 받은 시각 기준으로 "약 N분 뒤 다시"를 붙인다. 모르면 싣지 않는다.
  */
 export interface ToolCallSummary {
     ok: boolean;
@@ -61,6 +64,7 @@ export interface ToolCallSummary {
     denied?: boolean;
     deniedReason?: ApprovalRejectReason;
     deniedPolicy?: ToolPolicyDenialKind;
+    deniedRetryAfterMs?: number;
 }
 
 /**
@@ -87,12 +91,15 @@ type ToolResources = Array<{ uri: string; mimeType?: string; text?: string }>;
 /**
  * PURE: 실행부 안에서 정책이 막은 호출의 요약 — summarizeToolCall 에 거절 표시(denied·deniedPolicy)를 더한다.
  * 결과 글이 실패(`Error: …`)일 때만 거절로 싣는다(표지가 있어도 성공 글이면 종전 요약 그대로). 걸린 시간은 잰 값 그대로(웹은 거절 줄에 시간을 보이지 않는다).
+ * 서킷 차단이면 남은 차단 시간(deniedRetryAfterMs)도 싣는다 — 값의 규칙은 tool-denial 한 곳(서킷·0 이상 정수일 때만).
  */
 export function summarizePolicyDeniedToolCall(
     toolArgs: Record<string, unknown>, resultText: string, durationMs: number, denial: ToolPolicyDenial,
 ): ToolCallSummary {
     const summary = summarizeToolCall(toolArgs, resultText, durationMs);
-    return summary.ok ? summary : { ...summary, denied: true, deniedPolicy: denial.kind };
+    if (summary.ok) return summary;
+    const retryAfterMs = denialRetryAfterMs(denial);
+    return { ...summary, denied: true, deniedPolicy: denial.kind, ...(retryAfterMs !== undefined ? { deniedRetryAfterMs: retryAfterMs } : {}) };
 }
 
 /**

@@ -20,6 +20,10 @@ export interface ToolCallView {
   deniedReason?: ApprovalRejectReason;
   /** 실행 안 정책 거절의 종류 — status 가 denied 이고 서버가 종류를 실었을 때 */
   deniedPolicy?: ToolPolicyDenialKind;
+  /** 서킷 차단의 남은 시간(막힌 순간 기준 ms) — 서버가 실었을 때 */
+  deniedRetryAfterMs?: number;
+  /** 그 결과를 받은 시각(이 브라우저 시계 epoch ms) — 남은 시간을 지금 기준으로 다시 셈하는 기준(lib/tool-denial-labels) */
+  deniedAt?: number;
 }
 
 /** 서버가 보내는 도구 호출 요약(WS 계약 mcp_tool_result.summary) */
@@ -35,9 +39,11 @@ export function startToolCall(calls: ToolCallView[], toolName: string): ToolCall
  * - 승인 거절(deniedPolicy 없음)은 시작 없이 오는 결과라 실행 중 항목을 닫지 않고 늘 새로 붙인다(같은 이름이 실행 중이어도 그것을 바꾸지 않는다).
  * - 실행 안 정책 거절(deniedPolicy 있음)은 시작 뒤에 오는 결과라 일반 결과처럼 실행 중 항목을 거절로 닫는다(없으면 새로 붙인다).
  * denied 필드가 없는 실패(옛 서버의 거절 포함)는 종전대로 실패다.
+ * 서킷 차단의 남은 시간(deniedRetryAfterMs)이 오면 받은 시각(receivedAt — 부르는 쪽이 넘긴다)과 함께 남긴다 — 화면이 지금 기준으로 다시 셈한다.
  */
-export function finishToolCall(calls: ToolCallView[], toolName: string, summary?: ToolCallSummary): ToolCallView[] {
+export function finishToolCall(calls: ToolCallView[], toolName: string, summary?: ToolCallSummary, receivedAt?: number): ToolCallView[] {
   if (summary?.denied) {
+    const retry = typeof summary.deniedRetryAfterMs === "number" && typeof receivedAt === "number";
     const denied: ToolCallView = {
       toolName,
       status: "denied",
@@ -45,6 +51,7 @@ export function finishToolCall(calls: ToolCallView[], toolName: string, summary?
       ...(summary.preview ? { preview: summary.preview } : {}),
       ...(summary.deniedReason ? { deniedReason: summary.deniedReason } : {}),
       ...(summary.deniedPolicy ? { deniedPolicy: summary.deniedPolicy } : {}),
+      ...(retry ? { deniedRetryAfterMs: summary.deniedRetryAfterMs, deniedAt: receivedAt } : {}),
     };
     return summary.deniedPolicy ? closeRunning(calls, toolName, denied) : [...calls, denied];
   }

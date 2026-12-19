@@ -732,7 +732,9 @@
       "deniedArgs": "허용되지 않는 인자·경로",
       "deniedSsrf": "허용되지 않는 주소",
       "tempBlocked": "일시 차단",
-      "deniedCircuit": "반복 실패로 잠시 막음"
+      "deniedCircuit": "반복 실패로 잠시 막음",
+      "retryInMinutes": "약 {minutes}분 뒤 다시",
+      "retryWithinMinute": "1분 이내 다시"
     }
   },
   "compare": {
