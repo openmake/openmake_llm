@@ -7,7 +7,7 @@
 import { readdir, stat, lstat, realpath, open, constants } from 'fs/promises';
 import { resolve, sep, join, dirname, basename, relative } from 'path';
 import { stripWorkspacePrefix } from './workspace-path';
-import { WorkspaceFileReadError } from './executor';
+import { WorkspaceFileReadError, WorkspacePathEscapeError } from './executor';
 
 /**
  * PURE: workspace 내부로만 해석되는 안전 경로 반환 (유닛테스트 대상).
@@ -27,7 +27,7 @@ export function safeResolveWorkspacePath(hostWorkdir: string, userPath: string):
     const normalized = stripWorkspacePrefix(userPath);
     const abs = resolve(root, normalized);
     if (abs !== root && !abs.startsWith(root + sep)) {
-        throw new Error(
+        throw new WorkspacePathEscapeError(
             `workspace 경로 탈출 차단: ${userPath}`
             + ' (파일 도구는 /workspace 내부만 접근 가능 — /opt/... 같은 컨테이너 경로는'
             + ' bash 로 `cp -r <경로> ./` 하여 workspace 에 복사한 뒤 사본을 여세요)',
@@ -59,7 +59,7 @@ export async function safeRealWorkspacePath(hostWorkdir: string, userPath: strin
             // realpath ENOENT 는 "경로 없음" 과 "대상이 없는 심링크" 를 구분하지 못한다. 후자를 미실존으로
             // 넘기면 부모 실경로 + 이름으로 통과해 writeFile 이 링크를 따라 밖에 파일을 만든다(2026-09-06).
             if (await lstat(probe).then(() => true, () => false)) {
-                throw new Error(`workspace 경로 탈출 차단(symlink): ${userPath}`);
+                throw new WorkspacePathEscapeError(`workspace 경로 탈출 차단(symlink): ${userPath}`);
             }
             const parent = dirname(probe);
             if (parent === probe) throw e; // 파일시스템 루트까지 미실존 — 비정상
@@ -69,7 +69,7 @@ export async function safeRealWorkspacePath(hostWorkdir: string, userPath: strin
         }
         const mapped = rest ? join(real, rest) : real;
         if (mapped !== realRoot && !mapped.startsWith(realRoot + sep)) {
-            throw new Error(`workspace 경로 탈출 차단(symlink): ${userPath}`);
+            throw new WorkspacePathEscapeError(`workspace 경로 탈출 차단(symlink): ${userPath}`);
         }
         return mapped;
     }

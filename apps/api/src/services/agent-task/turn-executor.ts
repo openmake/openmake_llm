@@ -11,7 +11,8 @@ import { getUnifiedDatabase, getPool } from '../../data/models/unified-database'
 import { getToolRuntime, TOOL_USER_INPUT_APPROVAL_NAME, type ToolRuntime, type ToolUserInputContext } from '../../runtime-ports/tool-runtime';
 import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
 import { TASK_TERMINATE_SENTINEL } from '../task-sandbox/tools';
-import { requiresApproval, getApprovalRegistry } from '../task-sandbox/approval-gate';
+import { requiresApproval, getApprovalRegistry, type ApprovalRejectReason } from '../task-sandbox/approval-gate';
+import { approvalStepDenial, policyStepDenial, type AgentTaskStepDenial } from './step-denial';
 import { currentPlanStepIndex } from '../task-sandbox/planning';
 import { runTool, isSearchTool } from './task-steps';
 import { toolOutputSource, wrapUntrustedToolResult } from './tool-result-wrap';
@@ -80,7 +81,8 @@ interface TurnToolExecInput {
     /** 상태 전이(paused↔running) 판단용 — 최신 curStatus 를 읽는다. */
     getCurStatus: () => string;
     update: (u: AgentTaskUpdatePayload) => Promise<void>;
-    emitStep: (stepType: string, toolName?: string, content?: string | null) => void;
+    /** denial: 실행하지 않은 호출의 거절 표지(step-denial) — 진행 알림의 step 에 실린다(채팅 작업 카드의 "거절됨"). */
+    emitStep: (stepType: string, toolName?: string, content?: string | null, denial?: AgentTaskStepDenial) => void;
     /** 턴 중간 재개(172): 실행 도중 끊겨 결과를 알 수 없는 호출 id — 다시 실행하지 않고 안내를 결과로 기록한다. */
     unknownOutcomeId?: string;
     /** 턴 중간 재개(124): tool_call_id → 이미 실행된 결과. 있는 호출은 재실행하지 않고 결과만 대화에 싣는다. */
@@ -183,20 +185,31 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
         return result;
     };
     // 호스트·외부 도구 호출 — 공통 시간 상한을 걸고, 중단 신호가 오면 호출이 끝나기를 기다리지 않는다(tool-call-cap).
-    const execTool = (name: string, args: Record<string, unknown>): Promise<string> => runWithToolCallCap(
-        () => runWithToolMediaSink(toolMediaSinkFor(taskRuntime), () => getToolRuntime().runWithUserInputContext(elicitCtx, () => runTool(mcp, name, args, userCtx, taskRuntime?.spillLargeResult, signal, (a) => answers.push(a)))),
-        {
-            capMs: AGENT_TASK_TURN_LOOP.TOOL_CALL_TIMEOUT_MS, signal, isWaitingForUser: () => waitingForUser > 0,
-            onTimeout: () => { logger.warn(`[AgentTask] 도구 호출 시간 상한 초과: ${taskId} — ${name}`); return getToolCallTimeoutResult(name, AGENT_TASK_TURN_LOOP.TOOL_CALL_TIMEOUT_MS); },
-        },
-    ).then(recordExecution);
+    // onDenial: 정책이 막아 실행하지 않은 호출(도구 결과의 denial — 거절한 자리가 싣는다)을 호출부가 스텝에 남긴다.
+    // 시간 상한으로 끝난 호출은 늦게 온 표지를 받지 않는다(결과 글은 시간 초과 안내다).
+    const execTool = (name: string, args: Record<string, unknown>, onDenial?: (d: AgentTaskStepDenial) => void): Promise<string> => {
+        let denial: AgentTaskStepDenial | undefined;
+        let timedOut = false;
+        return runWithToolCallCap(
+            () => runWithToolMediaSink(toolMediaSinkFor(taskRuntime), () => getToolRuntime().runWithUserInputContext(elicitCtx, () => runTool(
+                mcp, name, args, userCtx, taskRuntime?.spillLargeResult, signal, (a) => answers.push(a), undefined, (d) => { denial = policyStepDenial(d); },
+            ))),
+            {
+                capMs: AGENT_TASK_TURN_LOOP.TOOL_CALL_TIMEOUT_MS, signal, isWaitingForUser: () => waitingForUser > 0,
+                onTimeout: () => { timedOut = true; logger.warn(`[AgentTask] 도구 호출 시간 상한 초과: ${taskId} — ${name}`); return getToolCallTimeoutResult(name, AGENT_TASK_TURN_LOOP.TOOL_CALL_TIMEOUT_MS); },
+            },
+        ).then((result) => {
+            if (denial && !timedOut) onDenial?.(denial);
+            return recordExecution(result);
+        });
+    };
     // 외부 도구(175) — 영수증을 남기고 멱등 키를 호출 문맥에 실어 실행한다(외부 MCP 클라이언트가 읽어 서버에 보낸다).
     let receiptOpen = false;
-    const execWithReceipt = async (name: string, args: Record<string, unknown>, toolCallId: string | undefined): Promise<string> => {
-        if (!AGENT_TASK_LIMITS.REENTRY_UNKNOWN_OUTCOME_ENABLED || toolCallId === undefined || !needsReceipt(name, args)) return execTool(name, args);
+    const execWithReceipt = async (name: string, args: Record<string, unknown>, toolCallId: string | undefined, onDenial?: (d: AgentTaskStepDenial) => void): Promise<string> => {
+        if (!AGENT_TASK_LIMITS.REENTRY_UNKNOWN_OUTCOME_ENABLED || toolCallId === undefined || !needsReceipt(name, args)) return execTool(name, args, onDenial);
         const idempotencyKey = await startReceipt(taskId, toolCallId, name, args);
         receiptOpen = true;
-        return runWithToolCallContext({ idempotencyKey }, () => execTool(name, args));
+        return runWithToolCallContext({ idempotencyKey }, () => execTool(name, args, onDenial));
     };
     // 읽기 전용 extra 도구(web_search 등) 병렬 선실행. 승인이 필요한 호출은 **자동 승인 작업에서만**
     // 포함한다 — 아니면 승인 창이 동시에 N개 뜬다(HITL fan-in). 결과·스텝 영속은 아래 루프가
@@ -204,6 +217,8 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
     const journal = input.journal ?? new Map<string, string>();
     // 한 응답 안의 같은 읽기 호출 — 첫 호출만 실행하고 나머지는 그 호출을 가리키는 짧은 결과로 답한다(turn-call-guards).
     const duplicateOf = findDuplicateCalls(toolCalls);
+    // 선실행 호출의 거절 표지(tool_call_id → 표지) — 결과와 함께 아래 순차 루프가 스텝에 남긴다(선실행은 병렬이라 호출별로 둔다).
+    const prefetchDenials = new Map<string, AgentTaskStepDenial>();
     const prefetched = await prefetchReadOnlyCalls(
         toolCalls.filter((tc) => (tc.id === undefined || !journal.has(tc.id)) && !isRejectedCall(tc) && !duplicateOf.has(tc)).map((tc) => ({ id: tc.id, name: tc.function.name, tc })),
         ({ name, tc }) => !taskRuntime?.isTaskTool(name)
@@ -211,6 +226,7 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
                 || getApprovalRegistry().autoApproves(taskId, name, (tc.function.arguments ?? {}) as Record<string, unknown>)),
         async ({ name, tc }) => {
             const args = (tc.function.arguments ?? {}) as Record<string, unknown>;
+            const noteDenial = (d: AgentTaskStepDenial | undefined): void => { if (d && tc.id !== undefined) prefetchDenials.set(tc.id, d); };
             // task 도구가 아닌 호출은 모두 호스트 실행 — 아래 순차 경로와 같이 extra 집합 여부와 무관하게 게이트를 거친다(#1469).
             if (requiresApproval(sandboxCfg.approvalPolicy, name, args)) {
                 // 자동 승인 작업만 여기 온다 — 감사·집계를 위해 같은 레지스트리를 거친다(즉시 approved).
@@ -219,9 +235,12 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
                     { timeoutMs: sandboxCfg.approvalTimeoutMs, signal, policy: sandboxCfg.approvalPolicy },
                 );
                 pausedMs += r.waitedMs;
-                if (r.decision !== 'approved') return getApprovalRejectedNotice(name, r.reason, r.text);
+                if (r.decision !== 'approved') {
+                    noteDenial(approvalStepDenial(r.reason));
+                    return getApprovalRejectedNotice(name, r.reason, r.text);
+                }
             }
-            return execTool(name, args);
+            return execTool(name, args, noteDenial);
         },
         { signal, path: 'agent-task' },
     );
@@ -248,6 +267,9 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
         } : undefined;
         const args = (tc.function.arguments ?? {}) as Record<string, unknown>;
         let toolResult: string;
+        // 이 호출을 실행하지 않은 까닭(승인 거절·정책 거절) — 거절한 자리가 알린 것만, 결과 스텝·진행 알림에 싣는다(step-denial)
+        let stepDenial: AgentTaskStepDenial | undefined;
+        const noteDenial = (d: AgentTaskStepDenial | undefined): void => { stepDenial = d; };
         let consumeAnswer: (() => Promise<void>) | undefined;
         // 기기 대기(P1-4) — 이 호출의 결과를 기록한 뒤 주차한다(쓰기·실행을 보낸 뒤 끊겨 결과 불명).
         let parkForDeviceAfterRecord = false;
@@ -307,6 +329,7 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
             toolResult = sameError.blockedResult;
         } else if (pre !== undefined) {
             toolResult = pre;
+            noteDenial(prefetchDenials.get(tc.id!)); // pre 는 id 가 있는 호출만 있다
         } else if (taskRuntime?.isTaskTool(name)) {
             // task 도구 — 승인 게이트 통과 후 영속 샌드박스에서 실행.
             // onApprovalWaited: 승인 대기 시간을 pausedMs 로 누적(4-1 pause-aware 타임아웃).
@@ -316,6 +339,7 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
                 onApprovalPending: (p) => onApprovalPending(p.toolName),
                 onApprovalWaited: (ms) => { pausedMs += ms; },
                 onApprovalRejected,
+                onDenial: noteDenial,
                 onStoredAnswer: (consume) => { consumeAnswer = consume; },
                 onBeforeExecute: async (info) => { if (!info?.sharedBrowser) await beforeExecute?.(); started = true; },
             });
@@ -342,7 +366,7 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
             // 호스트 실행 도구(extra·동적·legacy OFF 전체, 그리고 노출 목록 밖 이름) — 샌드박스 밖 API 프로세스에서 실행되지만
             // HITL 승인은 task 도구와 동일 적용한다. 실행 위치(샌드박스 ON/OFF)나 목록 노출 여부로 승인이 빠지지 않는다(#1469).
             let decision: 'approved' | 'rejected' = 'approved';
-            let rejectReason: string | undefined;
+            let rejectReason: ApprovalRejectReason | undefined;
             let rejectText: string | undefined;
             if (requiresApproval(sandboxCfg.approvalPolicy, name, args)) {
                 const r = await getApprovalRegistry().request(
@@ -359,8 +383,9 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
                 if (getCurStatus() === 'paused') await update({ status: 'running' }).catch(() => { /* noop */ });
             }
             // 실행 기록(표식·영수증) 저장 실패 — fail-closed 모드에서만 던진다: 실행하지 않고 안내를 결과로 남긴다.
+            if (decision !== 'approved') noteDenial(approvalStepDenial(rejectReason)); // 중단(abort)은 거절로 남기지 않는다
             toolResult = decision === 'approved'
-                ? await (async () => { await beforeExecute?.(); return execWithReceipt(name, args, tc.id); })()
+                ? await (async () => { await beforeExecute?.(); return execWithReceipt(name, args, tc.id, noteDenial); })()
                     .catch((e: unknown) => (e instanceof AgentTaskRecordError ? `Error: ${e.message}` : Promise.reject(e)))
                 : getApprovalRejectedNotice(name, rejectReason, rejectText);
         }
@@ -389,6 +414,8 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
             toolArgs: prepareToolArgs(args),
             // 도구 호출 저널(124) — 재개 시 이 id 가 있는 호출은 재실행하지 않는다.
             toolCallId: tc.id,
+            // 실행하지 않은 호출의 거절 표지(234) — 작업 화면이 "실패" 대신 "거절됨 · 사유"로 보인다. 글·status 는 그대로다.
+            ...(stepDenial ? { denial: stepDenial } : {}),
         });
         await consumeAnswer?.(); // 답을 쓴 결과가 저장됐다 — 이제 다시 쓰지 않는다
         // 영수증 종료(175) — 실행했으면 결과대로, 결과 불명인데 다시 실행하지 않았으면 outcome_unknown 으로 닫는다.
@@ -397,7 +424,8 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
         if (inFlightMarked) await markToolCallInFlight(taskId, null);
         // 공유 브라우저 — 결과 스텝이 저장된 뒤에만 ack·화면 본 세대를 남긴다(그 전에 끊기면 재개가 같은 결과를 다시 받는다)
         await browserCtx?.settlement?.settle?.().catch(() => { /* 다음 호출이 다시 확인한다 */ });
-        emitStep('tool_result', name, toolResult);
+        if (stepDenial) emitStep('tool_result', name, toolResult, stepDenial);
+        else emitStep('tool_result', name, toolResult);
         touchProgress(taskId); // 마지막 진행 시각(191, R8)
         // 턴 중간 체크포인트(6-4, opt-in): 도구 결과 단위로 저장 — 이 시점 conversation 은
         // assistant(tool_calls)+실행된 tool 결과들로 유효하며, resume 이 같은 턴(fromTurn=turn)

@@ -9,15 +9,18 @@ import { getSharedBrowserToolDescription } from '../../prompts/agent-task-browse
 import { validateBrowserFlow } from '@openmake/config';
 import { getBrowserCallContext } from '../../utils/tool-call-context';
 import { approvedHostsOf, approvedUploadsOf, areSiteWritesApproved, browserUploadRefusal, sitePlanNeedsApproval } from './browser-site-approval';
-import type { MCPToolDefinition, MCPToolResult } from '../../tool-contract/types';
+import type { MCPToolDefinition, MCPToolResult, ToolPolicyDenial } from '../../tool-contract/types';
 import type { TaskExecutor, ExecResult } from './executor';
+
+/** 이동 주소 검사의 거절 — 문구와, 주소 가드가 막았을 때만 정책 거절 표지(ssrf). 흐름 형태 오류는 표지가 없다. */
+export interface BrowserUrlBlock { text: string; denial?: ToolPolicyDenial }
 
 /** tools.ts 의 공용 도우미 — 결과 포맷·주소 검사. */
 interface BrowserToolHelpers {
-    textResult: (text: string, isError?: boolean) => MCPToolResult;
+    textResult: (text: string, isError?: boolean, denial?: ToolPolicyDenial) => MCPToolResult;
     formatExec: (r: ExecResult) => MCPToolResult;
     browserUnavailable: string;
-    browserUrlBlock: (actions: readonly unknown[]) => Promise<string | null>;
+    browserUrlBlock: (actions: readonly unknown[]) => Promise<BrowserUrlBlock | null>;
 }
 
 export function createBrowserTool(
@@ -81,7 +84,7 @@ export function createBrowserTool(
             }
             if (!sandbox.runBrowserActions) return h.textResult(h.browserUnavailable, true);
             const urlBlock = await h.browserUrlBlock(actions);
-            if (urlBlock) return h.textResult(urlBlock, true);
+            if (urlBlock) return h.textResult(urlBlock.text, true, urlBlock.denial);
             // 작업마다 하나인 공유 브라우저(메인 샌드박스와 분리된 데몬)에서 실행한다. 확인 대기 주차(AgentTaskParked)는 런타임이 다시 던진다
             const r = await sandbox.runBrowserActions({
                 actions, ...(Array.isArray(args.allowlist) ? { allowlist: args.allowlist.map(String) } : {}),

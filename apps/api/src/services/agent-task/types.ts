@@ -8,6 +8,9 @@ import type { AttachedFileInput } from '../chat-service/attach-context';
 import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
 import type { AgentTaskUnattendedOrigin } from '../../config/role-model-fallback';
 
+/** 스텝의 거절 표지(step-denial) — 서비스 루프가 진행 알림에 싣는다(AgentTaskService 의 파일 크기 가드로 여기서 다시 내보낸다). */
+export type { AgentTaskStepDenial } from './step-denial';
+
 export type AgentTaskUserRole = 'admin' | 'user' | 'guest';
 
 /** 작업 실행의 추론 수준 — 'off' 는 종전 동작(턴 호출 think:false). */

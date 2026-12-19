@@ -14,6 +14,7 @@ import { Badge, Button, Dialog } from "@/components/ui/primitives";
 import { ApiClient } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 import { openSandboxedDocument } from "@/lib/open-sandboxed-document";
+import { useDeniedLabel } from "@/lib/tool-denial-labels";
 import { errorReasonLabel, isTerminal, type ApiAgentTask, type ApiTaskStep } from "./task-model";
 
 /* ── 아티팩트 스텝 뷰 ──────────────────────────────────────
@@ -207,6 +208,7 @@ export function ResultBlock({ task, steps }: { task: ApiAgentTask; steps: ApiTas
 /* ── 실행 기록 한 줄 ─────────────────────────────────────── */
 export function StepEntry({ step, as: Tag = "li" }: { step: ApiTaskStep; as?: "li" | "div" }) {
   const t = useTranslations("agentTasks");
+  const deniedLabel = useDeniedLabel();
   const body = step.tool_output || step.content || "";
   const stepType = step.step_type ?? step.type;
   const isDiff = stepType === "diff";
@@ -219,6 +221,8 @@ export function StepEntry({ step, as: Tag = "li" }: { step: ApiTaskStep; as?: "l
         <Badge tone="neutral">{stepType ?? "step"}</Badge>
         {typeof step.plan_step_index === "number" && <Badge tone="accent">{t("planNode", { n: step.plan_step_index + 1 })}</Badge>}
         {step.tool_name && <span className="font-mono">{step.tool_name}</span>}
+        {/* 실행하지 않은 호출 — 서버가 거절한 자리에서 실은 표지(denial)만 본다(본문 글로 되짚지 않는다). 없으면(옛 스텝 포함) 종전 그대로 */}
+        {step.denial && <Badge tone="warn" data-step-denied="">{deniedLabel(step.denial)}</Badge>}
       </div>
       {body && (artifact ? (
         <ArtifactStepView artifact={artifact} />

@@ -13,7 +13,7 @@ import type { MCPToolDefinition, MCPToolResult } from '../../tool-contract/types
 import { runPreHooks, runPostHooks, type ToolHookContext } from '../../tool-contract/tool-hooks';
 import { getTaskSandboxConfig, type TaskSandboxConfig } from '../../config/task-sandbox';
 import { TaskSandbox, type ExecResult } from './sandbox';
-import type { TaskExecutor } from './executor';
+import { policyDenialOfError, type TaskExecutor } from './executor';
 import type { AgentTaskIsolation } from '@openmake/shared-types';
 import { getSkillRuntime } from '../../runtime-ports/skill-runtime';
 import { createTaskTools, type DelegateFn, type SpawnFn, type ProceduralHooks } from './tools';
@@ -36,6 +36,7 @@ import type { ContributedAgentTaskTool } from '../chat-service/turn-integrations
 import { APPROVAL_PREVIEW } from '../../config/task-sandbox';
 import { createLogger } from '../../utils/logger';
 import { AgentTaskParked } from '../agent-task/types';
+import { approvalStepDenial, policyStepDenial, type AgentTaskStepDenial } from '../agent-task/step-denial';
 import type { DeviceLoss } from '../local-bridge/device-errors';
 import { validateBrowserFlow } from '@openmake/config';
 import { browserUploadRefusal, markSiteWritesApproved, sitePlanNeedsApproval, withSitePlan } from './browser-site-approval';
@@ -83,6 +84,12 @@ interface ExecuteTaskToolOpts {
     onBeforeExecute?: (info: { sharedBrowser: boolean }) => Promise<void>;
     /** 저장된 답을 쓴 질문 — 호출부가 결과 스텝을 저장한 뒤 consume 을 부른다(그 전에 끊기면 재개가 같은 답을 다시 쓴다). */
     onStoredAnswer?: (consume: () => Promise<void>) => void;
+    /**
+     * 실행하지 않은 호출의 거절 표지 — 호출부가 결과 스텝에 남긴다(agent_task_steps.denial). 거절한 자리가 아는 것만 알린다:
+     * 정책 훅 거절(hook)·승인 거절(사유)·핸들러 결과의 표지(작업 폴더 밖 경로 args·브라우저 주소 가드 ssrf)·작업 폴더 밖 경로 예외(args).
+     * ask_human 의 무응답·거절은 알리지 않는다(질문은 나갔다 — 실행을 막은 것이 아니다). 돌려주는 글은 그대로다.
+     */
+    onDenial?: (denial: AgentTaskStepDenial) => void;
 }
 
 export class TaskRuntime {
@@ -316,7 +323,10 @@ export class TaskRuntime {
         // 훅이 바꾼 인자가 곧 승인받는 인자이고, 훅이 거절한 호출은 승인을 묻지 않는다. post 는 핸들러 결과에 건다(아래).
         const hookCtx: ToolHookContext = { name, external: false, userId: this.userId, role: 'user', startedAt: Date.now(), surface: 'task' };
         const pre = await runPreHooks(args, hookCtx);
-        if (pre.deny) return `Error: ${hookDeniedNotice(name, pre.deny)}`;
+        if (pre.deny) {
+            opts.onDenial?.(policyStepDenial({ kind: 'hook' })); // 디스패처의 pre 훅 거절과 같은 종류(fail-closed 훅 예외 포함)
+            return `Error: ${hookDeniedNotice(name, pre.deny)}`;
+        }
         args = pre.args;
 
         // skill_run — 승인 전에 절차를 불러 인자에 체크섬을 묶는다. 승인 카드에는 절차 본문을 싣고, 실행 단계가 같은 절차인지 확인한다.
@@ -350,6 +360,8 @@ export class TaskRuntime {
             if (reason === 'parked') throw new AgentTaskParked(); // 유예 초과 → 주차: 결정이 오면 같은 호출로 재개(실행 전이라 부작용 없음)
             if (decision !== 'approved') {
                 opts.onApprovalRejected?.({ toolName: name, reason: reason ?? 'user' });
+                const denial = approvalStepDenial(reason); // 중단(abort)은 거절로 남기지 않는다
+                if (denial) opts.onDenial?.(denial);
                 return getApprovalRejectedNotice(name, reason, rejectText);
             }
             // 사이트 쓰기를 사용자가 승인했다 — 핸들러가 이 표식이 있을 때만 승인된 호스트를 기기로 보낸다.
@@ -364,7 +376,7 @@ export class TaskRuntime {
             hookCtx.startedAt = Date.now(); // 승인 대기 시간을 빼고 실제 실행 시간만 post 훅이 보게
             const raw = await handler(args, { userId: this.userId, role: 'user' }, opts.signal ? { signal: opts.signal } : undefined);
             const r = await runPostHooks(raw as MCPToolResult, hookCtx);
-            const typed = r as { content: Array<{ text?: string }>; isError?: boolean };
+            const typed = r as { content: Array<{ text?: string }>; isError?: boolean; denial?: MCPToolResult['denial'] };
             // G3 셰도우 계측 — task 도구는 turn-executor 의 runTool 을 타지 않아(이 경로가 캡 지점)
             // 여기서 적재한다 (2026-08-08 라이브 점검에서 발견된 계측 사각).
             recordToolResultTruncation({
@@ -373,11 +385,15 @@ export class TaskRuntime {
                 capChars: MAX_TOOL_RESULT_CHARS,
             });
             const spilled = await this.spillLargeResult(name, resultToString(typed, Number.MAX_SAFE_INTEGER));
+            // 핸들러가 정책 거절을 실었다(작업 폴더 밖 경로·브라우저 주소 가드) — post 훅을 지난 결과 기준(디스패처의 finalize 와 같다)
+            if (typed.isError && typed.denial) opts.onDenial?.(policyStepDenial(typed.denial));
             return this.appendShellToolHint(name, spilled ?? resultToString(typed));
         } catch (e) {
             if (e instanceof AgentTaskParked) throw e; // delegate 안의 승인 주차(173) — 오류 결과로 삼키지 않는다
             const msg = e instanceof Error ? e.message : String(e);
             logger.warn(`[${this.taskId}] task 도구 실행 실패 (${name}): ${msg}`);
+            const denial = policyDenialOfError(e); // 핸들러가 삼키지 않은 작업 폴더 밖 경로 예외
+            if (denial) opts.onDenial?.(policyStepDenial(denial));
             return `Error: ${msg}`;
         } finally {
             opts.signal?.removeEventListener('abort', onAbort);

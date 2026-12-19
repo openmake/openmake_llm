@@ -230,6 +230,16 @@ export type ApprovalRejectReason = "timeout" | "user" | "abort" | "parked" | "un
 export type ToolPolicyDenialKind = "role" | "hook" | "egress" | "args" | "ssrf";
 
 /**
+ * 에이전트 작업 스텝의 거절 표지 — 도구 호출을 실행하지 않은 까닭(백엔드 agent-task/step-denial 과 같은 값, 스텝의 denial 칸).
+ * 어휘는 채팅 도구 카드 요약(mcp_tool_result.summary)과 같고 둘 중 하나만 실린다:
+ * deniedReason: 승인을 받지 못했다(사람의 거절·무응답 만료·승인 창 없음·정책 바닥, 중단은 싣지 않는다) ·
+ * deniedPolicy: 도구 실행 안에서 정책이 막았다(종류). 거절한 자리가 싣는다 — 일반 실패·성공·옛 스텝에는 없다.
+ */
+export type AgentTaskStepDenial =
+  | { deniedReason: ApprovalRejectReason }
+  | { deniedPolicy: ToolPolicyDenialKind };
+
+/**
  * 스트림 이벤트 공통 봉투(F19.11, 2026-09-17) — 채팅 스트림 이벤트에 서버가 덧붙이는 이어받기 커서.
  * `streamId` 는 스트림(한 번의 생성)마다 새로 발급되고 `seq` 는 그 안에서 1부터 단조 증가한다(토큰 포함).
  * 클라이언트는 마지막으로 받은 값을 기억해 재연결 시 `resume{streamId, afterSeq}` 로 보내고,
@@ -437,8 +447,11 @@ export type WsServerEvent =
       status: string;
       progress: number;
       currentTurn: number;
-      /** 방금 기록된 스텝 요약(4-5 실시간 스트림) — "현재 단계" 라이브 표시용. */
-      step?: { stepType: string; toolName?: string; preview?: string };
+      /**
+       * 방금 기록된 스텝 요약(4-5 실시간 스트림) — "현재 단계" 라이브 표시용.
+       * denial: 실행하지 않은 호출의 거절 표지 — 거절 스텝에만 실린다(카드는 "실패" 대신 "거절됨 · 사유").
+       */
+      step?: { stepType: string; toolName?: string; preview?: string; denial?: AgentTaskStepDenial };
       /** 승인 이관·에스컬레이션·철회 대상 승인 id(HITL 2단계) — 계획 편집 알림엔 없다 */
       approvalId?: string;
       /** 승인·계획 변경 알림 사유 — 받은 클라이언트는 승인함(·계획)을 다시 읽는다. "isolation" 은 종료 뒤 worktree 정리 결과(isolation.outcome)를 알린다 — 받은 쪽은 격리 표시만 갱신한다 */

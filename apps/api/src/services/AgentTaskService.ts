@@ -35,7 +35,7 @@ import { TaskRuntime } from './task-sandbox/runtime';
 import { getApprovalRegistry } from './task-sandbox/approval-gate';
 import { currentPlanStepIndex } from './task-sandbox/planning';
 import { withMemorySaveExposure, type TurnGateFlags } from './agent-task/turn-gate';
-import { AgentTaskAbort, AgentTaskParked, assertWithinLimits, type AgentTaskRunInput } from './agent-task/types';
+import { AgentTaskAbort, AgentTaskParked, assertWithinLimits, type AgentTaskRunInput, type AgentTaskStepDenial } from './agent-task/types';
 import { parkForMissingDevice } from './agent-task/device-wait';
 import { parkForModelOutage } from './agent-task/model-wait';
 import { callTurnWithModelSwitch, parkForModelSwitch, startModelSwitch } from './agent-task/model-switch';
@@ -263,10 +263,11 @@ export class AgentTaskService {
             });
 
             // 스텝 실시간 발행(4-5) — DB 기록 직후 요약을 WS 로 브로드캐스트(채팅 인라인 카드의 "현재 단계").
-            const emitStep = (stepType: string, toolName?: string, content?: string | null): void => {
+            // denial: 실행하지 않은 호출의 거절 표지(step-denial) — 카드가 "거절됨 · 사유"로 보인다(없으면 싣지 않는다).
+            const emitStep = (stepType: string, toolName?: string, content?: string | null, denial?: AgentTaskStepDenial): void => {
                 emitAgentTaskProgress({
                     userId, taskId, status: curStatus, progress: curProgress, currentTurn: curTurn,
-                    step: { stepType, ...(toolName ? { toolName } : {}), preview: (content ?? '').slice(0, 200) },
+                    step: { stepType, ...(toolName ? { toolName } : {}), preview: (content ?? '').slice(0, 200), ...(denial ? { denial } : {}) },
                 });
             };
             // 재시도·컨텍스트 절단·출력 반복·모델 전환을 스텝으로 남긴다 — 발동 빈도·사유를 DB 로 집계(관측 실패가 작업을 죽이지 않게 fail-open).

@@ -5,7 +5,7 @@
  * 여기 없는 값(단계별 소요 시간·일시 정지 등)은 서버가 주지 않으므로 화면도 그리지 않는다.
  */
 import type { useTranslations } from "next-intl";
-import type { AgentTaskIsolation, ApiSuccess } from "@openmake/shared-types";
+import type { AgentTaskIsolation, AgentTaskStepDenial, ApiSuccess } from "@openmake/shared-types";
 import { failureLabelKey } from "@/lib/agent-task-failure";
 import { formatStamp } from "@/lib/date-format";
 
@@ -103,6 +103,8 @@ export interface ApiTaskStep {
   tool_output?: string;
   /** 스텝 기록 시점의 플랜 단계 인덱스(0-base, 088) — 없으면 플랜 외 구간 */
   plan_step_index?: number | null;
+  /** 실행하지 않은 호출의 거절 표지(234) — 거절한 자리가 실은 구조. 없거나 null 이면 거절이 아니다(옛 스텝 포함). */
+  denial?: AgentTaskStepDenial | null;
   created_at?: string;
 }
 
