@@ -77,6 +77,10 @@ const TOOL_RISK: Readonly<Record<string, RiskRule>> = {
     ask_human: 'control',
     // 외부 MCP 서버의 사용자 입력 요청(F13.10) — ask_human 과 같은 질문 채널
     mcp_elicit: 'control',
+    // 역할 모델 전환 질문(config/role-model-fallback) — 모델에게 주는 도구가 아니라 서버가 ApprovalRegistry.request 로 직접 내는 질문이다.
+    // 등급은 승인 카드·요청 이벤트의 riskClass 로만 쓰이고 질문은 정책과 무관하게 묻는다. 표 밖(external)이면 질문이 "외부 도구"로
+    // 기록됐고, 모델이 이 이름을 지어 부르면 정책 all 에서 그 호출에 승인 카드가 났다(있지도 않은 도구라 실행은 "없는 도구"로 끝난다).
+    [MODEL_SWITCH_QUESTION_TOOL]: 'control',
     plan_create: 'control',
     plan_update: 'control',
     plan_view: 'control',
