@@ -206,15 +206,22 @@ private struct NewAgentTaskSheet: View {
                     TextEditor(text: $goal)
                         .frame(minHeight: 130)
                 }
-                Section("도구 승인") {
+                Section {
+                    // 펼친 목록(inline) — 메뉴형은 큰 글자에서 고른 값이 "고위…확인"처럼 잘리고, 셋을 한눈에 비교할 수도 없다.
                     Picker("정책", selection: $policy) {
-                        Text("고위험만 확인").tag(AgentTaskApprovalPolicy.highRisk)
-                        Text("항상 확인").tag(AgentTaskApprovalPolicy.all)
-                        Text("자동 실행").tag(AgentTaskApprovalPolicy.none)
+                        ForEach(AgentTaskApprovalText.policyOrder, id: \.self) { option in
+                            Text(AgentTaskApprovalText.title(option)).tag(option)
+                        }
                     }
-                    Text("고위험 작업은 실행 전에 에이전트 작업 화면에서 승인할 수 있습니다")
-                        .font(.footnote)
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                } header: {
+                    Text("도구 승인")
+                } footer: {
+                    // 고른 정책이 실제로 무엇을 묻고 막는지 — 서버 판정과 같은 말(AgentTaskApprovalText).
+                    Text(AgentTaskApprovalText.summary(policy))
                         .foregroundStyle(Instrument.muted)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 if let errorMessage {
                     Section {
@@ -476,25 +483,51 @@ private struct AgentTaskApprovalCard: View {
                     .disabled(answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isBusy)
                 }
             } else {
-                HStack {
-                    Button("거절", role: .destructive) {
-                        Task { await decide(approve: false) }
+                // 좁은 화면·큰 글자에서는 세 버튼이 한 줄에 들어가지 않는다 — 글자를 쪼개지 않고 세로로 쌓는다.
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        rejectButton
+                        Spacer()
+                        autoApproveButton
+                        approveButton
                     }
-                    Spacer()
-                    Button("이후 자동 승인") {
-                        Task { await autoApprove() }
+                    VStack(alignment: .leading, spacing: 10) {
+                        rejectButton
+                        autoApproveButton
+                        approveButton
                     }
-                    Button("승인") {
-                        Task { await decide(approve: true) }
-                    }
-                    .buttonStyle(.borderedProminent)
                 }
                 .disabled(isBusy)
+                // 웹은 버튼 말풍선으로 보이는 설명 — iOS 는 말풍선이 없어 보조 줄로 그린다(질문 카드에는 이 버튼이 없다).
+                Text(AgentTaskApprovalText.autoApproveSummary)
+                    .font(.caption)
+                    .foregroundStyle(Instrument.muted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(14)
         .background(Instrument.surface, in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Instrument.warn.opacity(0.5)))
+    }
+
+    private var rejectButton: some View {
+        Button("거절", role: .destructive) {
+            Task { await decide(approve: false) }
+        }
+    }
+
+    private var autoApproveButton: some View {
+        Button(AgentTaskApprovalText.autoApproveButton) {
+            Task { await autoApprove() }
+        }
+    }
+
+    private var approveButton: some View {
+        Button("승인") {
+            Task { await decide(approve: true) }
+        }
+        .buttonStyle(.borderedProminent)
     }
 
     private func decide(approve: Bool) async {
