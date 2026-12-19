@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.193.0](https://github.com/openmake/openmake_llm/compare/v1.192.0...v1.193.0) (2026-12-19)
+
+
+### ✨ 기능
+
+* **chat:** 도구 실행 안에서 정책이 막은 호출도 도구 카드에 "거절됨"으로 보이게 ([b571d66](https://github.com/openmake/openmake_llm/commit/b571d66abbae0cbb4608fc39ca32bca9d6eb9b02))
+
+
+### 🐛 버그 수정
+
+* **test:** 외부 실패 표 시험의 readonly 단언을 MCPToolResult 타입 표로 바꾼다 ([7d7b9f8](https://github.com/openmake/openmake_llm/commit/7d7b9f83c5cd886f156a8532f868f7e751eb50bc))
+
 ## [1.192.0](https://github.com/openmake/openmake_llm/compare/v1.191.7...v1.192.0) (2026-12-19)
 
 
