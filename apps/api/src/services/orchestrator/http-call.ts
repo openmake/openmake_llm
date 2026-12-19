@@ -15,6 +15,7 @@ import { classifyLlmError, recordLlmRequestMetric } from '../../llm/request-metr
 
 import { isProviderKeyRejection, KEY_REJECTION_SCAN_CHARS } from '../../config/provider-key-rejection';
 import { parseTemporaryBlock } from '../../config/provider-temporary-block';
+import { CAPABILITY_HTTP_ERROR_LOG } from '../../config/capabilities';
 
 export const HTTP_CALL_LIMITS = {
     /** JSON 응답 본문 상한 (b64 이미지 포함 — 1024² PNG ≈ 3MB×1.37) */
@@ -23,16 +24,47 @@ export const HTTP_CALL_LIMITS = {
     BINARY_MAX_BYTES: parseInt(process.env.ORCHESTRATOR_BINARY_MAX_BYTES || String(64 * 1024 * 1024), 10),
 } as const;
 
+/**
+ * HTTP 실패의 진단 정보 — **로그 전용**(사용자·모델에 가는 message 와 별개). upstream 본문 앞부분(공백 정리, CAPABILITY_HTTP_ERROR_LOG.BODY_CHARS)과
+ * 원인 단서 헤더(retry-after·x-ratelimit-*). 출력할 때 로거의 자격증명 마스킹(redactSecrets)을 지난다.
+ */
+export interface HttpCallErrorDetail {
+    bodyHead: string;
+    hintHeaders: Record<string, string>;
+}
+
 export class HttpCallError extends Error {
+    /**
+     * HTTP 응답 실패에만 — 로그에 upstream 사유를 남길 때 쓴다(message 는 앞 160자로 그대로).
+     * 열거되지 않는 속성이라 오류 객체를 JSON 으로 옮기는 곳(응답·저장)에는 실리지 않는다.
+     */
+    declare readonly detail?: HttpCallErrorDetail;
+
     /** keyRejected: provider 가 API 키를 거절(401·무효 키 본문) — 호출부가 문구 매칭 대신 이 값으로 판정한다 */
     constructor(
         message: string,
         public readonly status?: number,
         public readonly kind: 'http' | 'size' | 'aborted' | 'type' = 'http',
         public readonly keyRejected: boolean = false,
+        detail?: HttpCallErrorDetail,
     ) {
         super(message);
+        if (detail) Object.defineProperty(this, 'detail', { value: detail, enumerable: false });
     }
+}
+
+/** PURE: 실패 응답의 진단 정보 — 본문 앞부분(공백 한 칸으로)과 단서 헤더(이름 소문자, 값 상한) */
+export function httpErrorDetail(buf: Buffer, headers?: Pick<Headers, 'forEach'>): HttpCallErrorDetail {
+    const max = CAPABILITY_HTTP_ERROR_LOG.BODY_CHARS;
+    // 바이트로 넉넉히 읽은 뒤(utf8 한 글자 최대 4바이트) 글자 수로 자른다
+    const bodyHead = buf.toString('utf8', 0, max * 4).replace(/\s+/g, ' ').trim().slice(0, max);
+    const hintHeaders: Record<string, string> = {};
+    headers?.forEach((value, name) => {
+        if (CAPABILITY_HTTP_ERROR_LOG.HINT_HEADER_PATTERN.test(name)) {
+            hintHeaders[name.toLowerCase()] = value.slice(0, CAPABILITY_HTTP_ERROR_LOG.HEADER_VALUE_CHARS);
+        }
+    });
+    return { bodyHead, hintHeaders };
 }
 
 /**
@@ -131,18 +163,20 @@ async function measured<T>(target: CapabilityTarget, run: () => Promise<T>): Pro
  * HTTP 실패 문구 — 종합 모델이 이 문구로 사용자에게 사유를 알린다.
  * 키 거절은 본문 앞 160자에 사유가 없을 수 있어 따로 판정하고, 무엇을 해야 하는지까지 적는다
  * (같은 키로 다시 시도하면 provider 가 차단 시간을 늘리는 경우가 있다 — hasa 실측).
+ * 문구와 별개로 본문 앞부분·단서 헤더를 detail 에 싣는다(로그 전용 — 문구는 바꾸지 않는다).
  */
-function httpFailure(target: CapabilityTarget, status: number, buf: Buffer): HttpCallError {
+function httpFailure(target: CapabilityTarget, status: number, buf: Buffer, headers?: Headers): HttpCallError {
     const text = buf.toString('utf8', 0, KEY_REJECTION_SCAN_CHARS);
+    const detail = httpErrorDetail(buf, headers);
     const block = parseTemporaryBlock(status, text);
     if (block) noteProviderBlock(target.providerId, block, upstreamKeyOf(target)); // 재시도는 하지 않는다 — 풀릴 때까지 다음 호출만 미룬다
     if (isProviderKeyRejection(status, text)) {
         return new HttpCallError(
             `HTTP ${status} provider '${target.providerId}' 가 API 키를 거절했습니다(무효 또는 만료). 설정 > 외부 API 키에서 '${target.providerId}' 키를 새 키로 교체해야 합니다. 같은 키로 다시 시도하지 마세요.`,
-            status, 'http', true,
+            status, 'http', true, detail,
         );
     }
-    return new HttpCallError(`HTTP ${status} ${text.slice(0, 160).replace(/\s+/g, ' ')}`, status);
+    return new HttpCallError(`HTTP ${status} ${text.slice(0, 160).replace(/\s+/g, ' ')}`, status, 'http', false, detail);
 }
 
 /** 호출 조절 단위가 되는 upstream 키 — 게이트웨이 경유는 `x-api-key`(Authorization 은 게이트웨이 master), 직결은 Authorization */
@@ -188,7 +222,7 @@ export async function callJson<T>(target: CapabilityTarget, opts: CallOptions): 
         if (signal.aborted) throw new HttpCallError('취소됨', undefined, 'aborted');
         const res = await fetchFor(target)(opts.url ?? `${target.baseUrl}${target.endpoint}`, buildInit(target, opts, signal));
         const buf = await readCapped(res, HTTP_CALL_LIMITS.JSON_MAX_BYTES);
-        if (!res.ok) throw httpFailure(target, res.status, buf);
+        if (!res.ok) throw httpFailure(target, res.status, buf, res.headers);
         try { return JSON.parse(buf.toString('utf8')) as T; } catch { throw new HttpCallError('JSON 파싱 실패', res.status, 'type'); }
     }));
 }
@@ -201,7 +235,7 @@ export async function callBinary(target: CapabilityTarget, opts: CallOptions): P
         const res = await fetchFor(target)(opts.url ?? `${target.baseUrl}${target.endpoint}`, buildInit(target, opts, signal));
         if (!res.ok) {
             const buf = await readCapped(res, 64 * 1024);
-            throw httpFailure(target, res.status, buf);
+            throw httpFailure(target, res.status, buf, res.headers);
         }
         const bytes = await readCapped(res, HTTP_CALL_LIMITS.BINARY_MAX_BYTES);
         return { bytes, contentType: (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase() };

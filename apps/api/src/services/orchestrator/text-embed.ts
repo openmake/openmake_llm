@@ -10,7 +10,7 @@
 import { createHash } from 'crypto';
 import { resolveCapabilityTarget, CapabilityUnavailableError, type CapabilityTarget } from './capability-resolver';
 import { callJson, HttpCallError } from './http-call';
-import { CAPABILITY_LIMITS } from '../../config/capabilities';
+import { CAPABILITY_HTTP_ERROR_LOG, CAPABILITY_LIMITS } from '../../config/capabilities';
 import { createLogger } from '../../utils/logger';
 
 const logger = createLogger('TextEmbed');
@@ -32,9 +32,45 @@ export async function resolveTextEmbed(actorUserId?: string): Promise<TextEmbedT
 /** 이미 경고한 설정 상태(호출처 접두 × 해석기 코드) — 미배정 환경에서 요청마다 경고가 쌓이지 않게 */
 const warnedUnavailable = new Set<string>();
 
+/** upstream 본문을 남긴 시각 — `${호출처}\u0000${상태}\u0000${본문 지문}` → ms. 같은 오류가 몰려도 본문은 TTL 에 한 번만 */
+const loggedBodyAt = new Map<string, number>();
+
+/** 이번 실패에 upstream 본문을 실을지 — 같은 (호출처, 상태, 본문) 을 TTL 안에 이미 실었으면 false. 기억은 상한 안에서 오래된 것부터 지운다 */
+function shouldLogBody(prefix: string, status: number | undefined, bodyHead: string, now: number): boolean {
+    const ttl = CAPABILITY_HTTP_ERROR_LOG.BODY_REPEAT_TTL_MS;
+    const key = `${prefix}\u0000${status ?? ''}\u0000${createHash('sha256').update(bodyHead).digest('hex').slice(0, 16)}`;
+    const at = loggedBodyAt.get(key);
+    if (at !== undefined && now - at < ttl) return false;
+    for (const [k, t] of loggedBodyAt) if (now - t >= ttl) loggedBodyAt.delete(k);
+    while (loggedBodyAt.size >= CAPABILITY_HTTP_ERROR_LOG.BODY_REPEAT_MEMO_MAX) {
+        const oldest = loggedBodyAt.keys().next().value;
+        if (oldest === undefined) break;
+        loggedBodyAt.delete(oldest);
+    }
+    loggedBodyAt.delete(key);
+    loggedBodyAt.set(key, now);
+    return true;
+}
+
+/** HTTP 실패의 진단 꼬리 — 상태·단서 헤더는 매번, upstream 본문 앞부분은 같은 본문이면 TTL 에 한 번(그 사이는 생략 표시) */
+function httpFailureTail(prefix: string, err: HttpCallError, now: number): string {
+    const detail = err.detail;
+    if (!detail) return '';
+    const headers = Object.entries(detail.hintHeaders).map(([k, v]) => `${k}=${v}`).join(', ');
+    const parts = [`upstream status=${err.status ?? '?'}`];
+    if (headers) parts.push(`headers: ${headers}`);
+    if (detail.bodyHead) {
+        parts.push(shouldLogBody(prefix, err.status, detail.bodyHead, now)
+            ? `body: ${detail.bodyHead}`
+            : `body: (같은 본문을 최근 ${Math.round(CAPABILITY_HTTP_ERROR_LOG.BODY_REPEAT_TTL_MS / 60_000)}분 안에 기록함)`);
+    }
+    return ` | ${parts.join(' | ')}`;
+}
+
 /**
  * 임베딩 실패 로그 — 설정 상태(CapabilityUnavailableError: 미배정·키 없음)는 호출처·코드별로 프로세스당 한 번만 warn,
- * 그 뒤는 debug. 그 밖의 실패는 매번 warn.
+ * 그 뒤는 debug. 그 밖의 실패는 매번 warn. HTTP 실패면 upstream 상태·단서 헤더(retry-after·x-ratelimit-*)·본문 앞부분
+ * (HttpCallError.detail — 오류 문구는 앞 160자에서 잘린다)을 덧붙인다. 출력은 로거의 자격증명 마스킹(redactForLog)을 지난다.
  */
 export function logTextEmbedFailure(log: ReturnType<typeof createLogger>, prefix: string, err: unknown): void {
     const msg = `${prefix}: ${err instanceof Error ? err.message : String(err)}`;
@@ -43,7 +79,12 @@ export function logTextEmbedFailure(log: ReturnType<typeof createLogger>, prefix
         if (warnedUnavailable.has(k)) { log.debug(msg); return; }
         warnedUnavailable.add(k);
     }
-    log.warn(msg);
+    log.warn(err instanceof HttpCallError ? `${msg}${httpFailureTail(prefix, err, Date.now())}` : msg);
+}
+
+/** 테스트용 — 본문 기록 기억 초기화 */
+export function clearTextEmbedFailureLogMemo(): void {
+    loggedBodyAt.clear();
 }
 
 /** `${userId}\u0000${providerId}\u0000${키 지문}` → 거절 기록 시각(ms) */

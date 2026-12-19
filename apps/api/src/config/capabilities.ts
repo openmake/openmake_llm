@@ -249,6 +249,24 @@ export const CAPABILITY_LIMITS = {
     GLOBAL_CACHE_TTL_MS: 60_000,
 } as const;
 
+/**
+ * capability HTTP 실패의 진단 정보 — 로그 전용(HttpCallError.detail, services/orchestrator/http-call).
+ * 오류 문구(message)는 종합 모델이 사용자에게 사유로 옮기므로 본문 앞 160자 그대로 두고, upstream 이 무엇이라고 했는지는 여기 상한으로
+ * 따로 붙잡아 로그만 남긴다(임베딩 실패 로그 — services/orchestrator/text-embed logTextEmbedFailure). 출력은 로거의 자격증명 마스킹을 지난다.
+ */
+export const CAPABILITY_HTTP_ERROR_LOG = {
+    /** 로그에 남길 upstream 오류 본문 앞부분 글자 수 — LiteLLM 403 은 앞 160자가 머리말뿐이라 원인이 잘렸다(운영 14일 69건) */
+    BODY_CHARS: 2000,
+    /** 원인 단서로 남길 응답 헤더 — 재시도 대기·호출 한도 */
+    HINT_HEADER_PATTERN: /^(retry-after|x-ratelimit-[a-z0-9-]+)$/i,
+    /** 헤더 값 하나의 글자 상한 */
+    HEADER_VALUE_CHARS: 200,
+    /** 같은 (호출처, 상태, 본문) 의 본문은 이 시간에 한 번만 남긴다 — 같은 오류가 분 단위로 몰려도 본문이 쌓이지 않게(그 사이는 한 줄) */
+    BODY_REPEAT_TTL_MS: 10 * 60 * 1000,
+    /** 위 기억의 최대 항목 수 */
+    BODY_REPEAT_MEMO_MAX: 200,
+} as const;
+
 export const TTS_ALLOWED_FORMATS: ReadonlySet<string> = new Set(['mp3', 'wav', 'opus', 'aac', 'flac']);
 export const TTS_DEFAULT_FORMAT = 'mp3';
 export const TTS_DEFAULT_VOICE = 'alloy';
