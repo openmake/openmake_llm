@@ -17,6 +17,7 @@
  * @module mcp/tool-error-classifier
  */
 import { TOOL_ARG_BLOCK_HEADS } from '../prompts/tool-arg-block-notices';
+import { TOOL_CIRCUIT_OPEN_MARK, TOOL_POLICY_DENIAL_MARKS } from '../prompts/tool-denial-notices';
 import { TOOL_ERROR_CLASSIFY_LIMITS } from '../config/runtime-limits';
 
 /** 도구 실행 에러 카테고리 */
@@ -177,10 +178,16 @@ function anyOf(...matchers: readonly TextMatcher[]): TextMatcher {
     return { test: (text: string): boolean => matchers.some((m) => m.test(text)) };
 }
 
+/** 고정 글(표지) 중 하나가 들어 있으면 맞음 — 정규식이 아니라 부분 문자열 검색이라 선형이고 `(` 같은 글자도 그대로 본다 */
+function containsAny(marks: readonly string[]): TextMatcher {
+    return { test: (text: string): boolean => marks.some((m) => text.includes(m)) };
+}
+
 /** 권한·정책 거절 안내 — 일시 장애가 아니고, 도구 자체가 아니라 그 호출(인자·리소스)이 거절됐을 수 있다 */
 const PERMISSION_HINT = '권한 또는 보안 정책으로 거절된 호출입니다(일시 장애가 아니라서 같은 호출을 반복해도 결과가 같습니다). '
     + '허용되는 인자·리소스로 바꾸거나 다른 접근 방식을 시도하세요.';
 const INVALID_ARGS_HINT = '입력 인자가 도구 스키마와 맞지 않습니다. 필수 필드와 형식을 점검하여 인자를 수정한 뒤 다시 호출하세요.';
+const PROVIDER_HINT = '외부 서비스/제공자 측 일시 장애로 보입니다. 잠시 후 재시도하거나 대체 도구를 사용하세요.';
 
 /**
  * 구조가 분명한 인자 검증 실패 — 낱말 규칙(권한·시간 초과 …)보다 먼저 본다. 검증 글에는 인자 이름이 그대로 실려
@@ -201,8 +208,14 @@ const ARG_VALIDATION_FAILURE = new RegExp([
     '필수 인자 누락',
 ].join('|'), 'i');
 
-/** 보안 실행기의 인자 차단 머리(prompts/tool-arg-block-notices) — 정책 거절이다(도구 오류가 아니다) */
-const TOOL_ARG_BLOCKED = new RegExp(Object.values(TOOL_ARG_BLOCK_HEADS).join('|'));
+/**
+ * 실행 전 정책 거절 표지 — 정책이 그 호출을 거절했다(도구 오류도, 인자 형식 오류도 아니다). 문구를 만드는 곳의 상수를 그대로 읽는다:
+ * 보안 실행기의 인자 차단 머리(prompts/tool-arg-block-notices), 디스패처의 역할 게이트·정책 훅·반출 관문(prompts/tool-denial-notices).
+ * 머리에 도구 이름이 실려(`browser_network_requests`) 낱말 규칙보다 먼저 본다.
+ */
+const POLICY_DENIAL = containsAny([...Object.values(TOOL_ARG_BLOCK_HEADS), ...Object.values(TOOL_POLICY_DENIAL_MARKS)]);
+/** 서킷 차단 표지(prompts/tool-denial-notices) — 반복 실패로 잠시 막은 것이라 정책 거절이 아니고 일시 장애다 */
+const CIRCUIT_OPEN = containsAny([TOOL_CIRCUIT_OPEN_MARK]);
 
 /** 규칙 표 — 시험이 규칙마다 긴 글(20만 자) 처리 시간을 잰다(되추적 정규식이 섞이지 않게) */
 export const CATEGORY_RULES: readonly CategoryRule[] = [
@@ -214,9 +227,15 @@ export const CATEGORY_RULES: readonly CategoryRule[] = [
     },
     {
         category: 'permission',
-        pattern: TOOL_ARG_BLOCKED,
+        pattern: POLICY_DENIAL,
         retryable: false,
         hint: PERMISSION_HINT,
+    },
+    {
+        category: 'provider',
+        pattern: CIRCUIT_OPEN,
+        retryable: true,
+        hint: PROVIDER_HINT,
     },
     {
         category: 'permission',
@@ -262,7 +281,7 @@ export const CATEGORY_RULES: readonly CategoryRule[] = [
         category: 'provider',
         pattern: /\b5\d\d\b|upstream|bad gateway|service unavailable|ECONNREFUSED|ECONNRESET|socket hang up|fetch failed|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|network|연결|connect/i,
         retryable: true,
-        hint: '외부 서비스/제공자 측 일시 장애로 보입니다. 잠시 후 재시도하거나 대체 도구를 사용하세요.',
+        hint: PROVIDER_HINT,
     },
 ];
 
