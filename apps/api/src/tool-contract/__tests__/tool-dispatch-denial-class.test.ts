@@ -149,11 +149,25 @@ describe('서킷 집계는 그대로 — 실행 전 거절은 세지 않는다(r
     });
 
     it('서킷 차단 거절은 실패 수를 늘리지 않는다(차단이 스스로를 연장하지 않는다)', async () => {
-        const tool = 'srv::search';
-        for (let i = 0; i < TOOL_CIRCUIT.FAILURE_THRESHOLD + 1; i++) recordToolResult(tool, false, 'provider');
-        const before = JSON.stringify(getCircuitSnapshot());
-        for (let i = 0; i < 5; i++) await dispatchTool(tool, {}, USER, deps);
-        expect(JSON.stringify(getCircuitSnapshot())).toBe(before);
+        // 시계를 손으로 움직인다 — 스냅숏의 남은 차단 시간(opensInMs)은 그 순간 시각으로 계산돼, 실제 시계로는
+        // 두 스냅숏 사이에 1ms 만 흘러도 값이 달라진다(CI 에서 300000 → 299999 로 실패).
+        // 차단 중에 시간이 흐른 뒤 거절이 들어오게 해, 거절이 차단을 다시 걸면 남은 시간이 처음 값으로 되돌아가는 것까지 잡는다.
+        // 흐르는 시간은 차단 길이·집계 창보다 짧게 — 그 안에서는 차단이 풀리지도, 실패가 창 밖으로 빠지지도 않는다.
+        const elapsedMs = Math.floor(Math.min(TOOL_CIRCUIT.OPEN_MS, TOOL_CIRCUIT.WINDOW_MS) / 2);
+        let now = Date.now();
+        const clock = jest.spyOn(Date, 'now').mockImplementation(() => now);
+        try {
+            const tool = 'srv::search';
+            for (let i = 0; i < TOOL_CIRCUIT.FAILURE_THRESHOLD + 1; i++) recordToolResult(tool, false, 'provider');
+            const before = getCircuitSnapshot();
+            expect(before).toEqual([expect.objectContaining({ tool, state: 'open', opensInMs: before[0]?.openMs })]);
+            now += elapsedMs;
+            for (let i = 0; i < 5; i++) await dispatchTool(tool, {}, USER, deps);
+            // 실패 수·호출 수·차단 길이·상태는 그대로, 남은 시간은 흐른 만큼만 줄었다
+            expect(getCircuitSnapshot()).toEqual([{ ...before[0], opensInMs: (before[0]?.openMs ?? 0) - elapsedMs }]);
+        } finally {
+            clock.mockRestore();
+        }
     });
 });
 
