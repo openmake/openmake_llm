@@ -19,6 +19,7 @@
 import { TOOL_ARG_BLOCK_HEADS } from '../prompts/tool-arg-block-notices';
 import { TOOL_CIRCUIT_OPEN_MARK, TOOL_POLICY_DENIAL_MARKS } from '../prompts/tool-denial-notices';
 import { TOOL_ERROR_CLASSIFY_LIMITS } from '../config/runtime-limits';
+import { SSRF_BLOCKED_PREFIX } from '../config/security';
 
 /** 도구 실행 에러 카테고리 */
 export type ToolErrorCategory =
@@ -210,10 +211,13 @@ const ARG_VALIDATION_FAILURE = new RegExp([
 
 /**
  * 실행 전 정책 거절 표지 — 정책이 그 호출을 거절했다(도구 오류도, 인자 형식 오류도 아니다). 문구를 만드는 곳의 상수를 그대로 읽는다:
- * 보안 실행기의 인자 차단 머리(prompts/tool-arg-block-notices), 디스패처의 역할 게이트·정책 훅·반출 관문(prompts/tool-denial-notices).
+ * 보안 실행기의 인자 차단 머리(prompts/tool-arg-block-notices), 디스패처의 역할 게이트·정책 훅·반출 관문(prompts/tool-denial-notices),
+ * SSRF 가드의 차단 머리(config/security — 도구가 `스크래핑 실패: SSRF blocked: …` 처럼 감싸도 본다).
  * 머리에 도구 이름이 실려(`browser_network_requests`) 낱말 규칙보다 먼저 본다.
  */
-const POLICY_DENIAL = containsAny([...Object.values(TOOL_ARG_BLOCK_HEADS), ...Object.values(TOOL_POLICY_DENIAL_MARKS)]);
+const POLICY_DENIAL = containsAny([
+    ...Object.values(TOOL_ARG_BLOCK_HEADS), ...Object.values(TOOL_POLICY_DENIAL_MARKS), SSRF_BLOCKED_PREFIX,
+]);
 /** 서킷 차단 표지(prompts/tool-denial-notices) — 반복 실패로 잠시 막은 것이라 정책 거절이 아니고 일시 장애다 */
 const CIRCUIT_OPEN = containsAny([TOOL_CIRCUIT_OPEN_MARK]);
 
