@@ -28,6 +28,12 @@ test('도구 이름을 검색·읽기·그 밖으로 나눈다 — 서버 접두
   assert.equal(toolKind('vision_ocr'), 'other');
 });
 
+test('요약 — 거절된 호출(승인을 받지 못해 실행하지 않음)은 검색·읽기여도 "도구 N회" 로 센다(하지 않은 검색·읽지 않은 곳으로 세지 않는다)', () => {
+  const s = summarizeTurn({ toolCalls: [call('web_search', 'denied'), call('web_scrape', 'denied'), call('bash', 'denied'), call('web_search')] });
+  assert.deepEqual(s, { searches: 1, pages: 0, tools: 3, thought: false, seconds: null });
+  assert.equal(turnSummaryIcon(summarizeTurn({ toolCalls: [call('web_search', 'denied')] })), 'tool', '거절된 검색만 있으면 웹 아이콘이 아니다');
+});
+
 test('요약 — 검색·읽은 곳(읽기 도구 + 출처)·그 밖의 도구·초를 센다', () => {
   const s = summarizeTurn({
     toolCalls: [call('web_search'), call('web_search', 'error'), call('web_scrape'), call('notion::query')],

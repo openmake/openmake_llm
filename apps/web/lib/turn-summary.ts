@@ -45,7 +45,7 @@ export interface TurnSummary {
   searches: number;
   /** 읽은 곳 — 페이지 읽기 도구 호출 + 웹검색 출처 */
   pages: number;
-  /** 그 밖의 도구 호출 */
+  /** 그 밖의 도구 호출 — 거절된 호출(승인을 받지 못해 실행하지 않음)은 검색·읽기여도 여기에 센다(단계 줄과 같은 규칙) */
   tools: number;
   thought: boolean;
   /** 정수 초(1초 미만도 1초) — 시간을 모르면 null */
@@ -74,7 +74,7 @@ export function summarizeTurn({ toolCalls = [], sources = 0, searchCount, reason
   let reads = 0;
   let tools = 0;
   for (const call of toolCalls) {
-    const kind = toolKind(call.toolName);
+    const kind = call.status === "denied" ? "other" : toolKind(call.toolName);
     if (kind === "search") searches += 1;
     else if (kind === "read") reads += 1;
     else tools += 1;

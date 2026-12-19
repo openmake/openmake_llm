@@ -720,7 +720,12 @@
       "result": "Ergebnis",
       "search": "Websuche",
       "searchFor": "Websuche · „{query}“",
-      "pagesRead": "{count, plural, one {# Seite gelesen} other {# Seiten gelesen}}"
+      "pagesRead": "{count, plural, one {# Seite gelesen} other {# Seiten gelesen}}",
+      "denied": "Abgelehnt",
+      "deniedUser": "Nicht genehmigt",
+      "deniedTimeout": "Keine Freigabe-Antwort – Zeit abgelaufen",
+      "deniedNoChannel": "Freigabe ist hier nicht möglich",
+      "deniedPolicy": "Durch die Freigaberichtlinie nicht erlaubt"
     }
   },
   "compare": {

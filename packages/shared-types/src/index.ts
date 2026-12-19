@@ -401,8 +401,19 @@ export type WsServerEvent =
       type: "mcp_tool_result";
       toolName: string;
       resources?: McpToolResource[];
-      /** 도구 호출 요약 — 채팅의 도구 카드가 보여 준다. 결과 전문이 아니라 앞부분(서버가 자름)이다 */
-      summary?: { ok: boolean; durationMs: number; args?: string; preview?: string };
+      /**
+       * 도구 호출 요약 — 채팅의 도구 카드가 보여 준다. 결과 전문이 아니라 앞부분(서버가 자름)이다.
+       * denied: 승인을 받지 못해 실행하지 않은 호출(시작 알림 없이 이 결과만 온다 · ok 는 false · durationMs 0 · preview 는 모델에게 돌려준 거절 글).
+       * deniedReason: 그 사유 — chat_approval_decided.reason 과 같은 어휘(user 사람이 거절 · timeout/parked 무응답 · unattended 승인 창을 띄울 수 없는 클라이언트 · policy_floor 정책 바닥).
+       */
+      summary?: {
+        ok: boolean;
+        durationMs: number;
+        args?: string;
+        preview?: string;
+        denied?: boolean;
+        deniedReason?: ApprovalRejectReason;
+      };
       messageId?: string;
     }
   // 채팅 모드 진행 (백엔드 ws-chat-handler onModeProgress) — progress 모양은 그 모드가 정한다. modeId 는 add-on id

@@ -17,7 +17,7 @@ import { CHAT_DELEGATE_TOOL_NAME, runChatDelegate } from './chat-delegate';
 import { SPAWN_AGENTS_TOOL_NAME, runChatSpawnAgents } from '../agent-spawn/spawn-agents';
 import { isOrchestrationTool, runOrchestrationTool } from './orchestration-dispatch';
 import { executeExternalTool } from './external-tool-exec';
-import { abortedToolResult, isToolErrorResult, runToolCallWithNotice } from './tool-call-notice';
+import { abortedToolResult, isToolErrorResult, notifyToolCallDenied, runToolCallWithNotice } from './tool-call-notice';
 import { recordDelegatedTask } from './delegated-task-record';
 import { captureOdArtifactHtml, normalizeOdToolCall, type OdArtifactCapture } from './external-deterministic-append';
 import { prefetchReadOnlyCalls } from '../tool-parallel';
@@ -33,7 +33,7 @@ import { addressPlace } from '../../install/address';
 import { bringsExternalContent, hasSideEffects } from '../../config/tool-policy';
 import { noteToolStart, takePriorResult } from './fallback-tool-ledger';
 import type { TaskSandboxApprovalPolicy } from '../../config/task-sandbox';
-import { requiresApproval, stripApprovalGatedTools } from '../task-sandbox/approval-gate';
+import { requiresApproval, stripApprovalGatedTools, type ApprovalRejectReason } from '../task-sandbox/approval-gate';
 import { floorDeniedUnderPolicy } from '../task-sandbox/approval-floor';
 import { hasChatApprovalChannel, rejectWithoutApprovalChannel, requestChatApproval, resolveChatApprovalPolicy } from './chat-approval';
 import { wroteAddressOf } from './install-intent';
@@ -150,8 +150,11 @@ function notifySafely(what: string, fn: () => void): void {
     }
 }
 
+/** 승인을 받지 못한 호출 — 모델에게 줄 거절 결과 글과 그 사유(도구 카드의 거절 표시 — tool-call-notice.notifyToolCallDenied). */
+interface ChatToolDenial { text: string; reason: ApprovalRejectReason | undefined }
+
 /**
- * 채팅 도구 승인(W3 S3) — 정책이 요구하는 호출이면 사람의 결정을 기다린다. 실행해도 되면 null, 아니면 모델에게 줄 거절 결과.
+ * 채팅 도구 승인(W3 S3) — 정책이 요구하는 호출이면 사람의 결정을 기다린다. 실행해도 되면 null, 아니면 모델에게 줄 거절 결과와 사유.
  * 대기 키는 대화 id(없으면 — REST 경로 — 사용자 id). 정책 none 에서 늘 거절되는 바닥(외부 MCP·자격증명/지시 파일 쓰기)은
  * 승인 채널·앞선 무응답과 무관하게 레지스트리가 대기 없이 policy_floor 로 거절하고 감사한다(바닥은 정책으로 내려가지 않는다 — #1469,
  * 설계 2026-10-22 §2.3). 묻는 바닥(memory_save·사이트 쓰기)은 none 에서도 종전 승인 경로를 탄다.
@@ -172,7 +175,7 @@ async function gateChatToolCall(p: {
     queryRule?: TaintedQueryRule;
     /** 승인 대상이었고 승인(사람의 결정·대화 자동승인·이어받은 승인)으로 끝났을 때 — 오염 뒤 검색의 결과를 근거로 남길지 정한다. */
     onApproved?: () => void;
-}): Promise<string | null> {
+}): Promise<ChatToolDenial | null> {
     const { deps, req, tc, policy, userId } = p;
     const args = tc.args as Record<string, unknown>;
     if (!requiresApproval(policy, tc.name, args, { taintedContext: p.taintedContext })) return null;
@@ -180,13 +183,15 @@ async function gateChatToolCall(p: {
     // 검색어 자체는 남기지 않는다 — 비밀이 실렸을 수 있다(규칙 이름만)
     if (p.queryRule) logger.info(`[chat:${chatId}] 오염 뒤 검색어 규칙(${p.queryRule})으로 승인 필요: ${tc.name}`);
     const floorDenied = floorDeniedUnderPolicy(policy, tc.name, args) !== null;
+    const deny = (reason: ApprovalRejectReason | undefined): ChatToolDenial =>
+        ({ text: getChatApprovalDeniedResult(tc.name, reason, p.langCode, p.queryRule), reason });
     if (!floorDenied && !p.hasChannel) {
         const r = rejectWithoutApprovalChannel({ chatId, userId, toolName: tc.name, args });
-        return getChatApprovalDeniedResult(tc.name, r.reason, p.langCode, p.queryRule);
+        return deny(r.reason);
     }
     if (!floorDenied && p.state.approvalUnanswered) {
         logger.info(`[chat:${chatId}] 앞선 승인이 무응답으로 끝나 대기 없이 거절: ${tc.name}`);
-        return getChatApprovalDeniedResult(tc.name, 'timeout', p.langCode, p.queryRule);
+        return deny('timeout');
     }
     const shown: { approvalId?: string } = {};
     const r = await requestChatApproval({
@@ -214,7 +219,7 @@ async function gateChatToolCall(p: {
         p.onApproved?.();
         return null;
     }
-    return getChatApprovalDeniedResult(tc.name, r.reason, p.langCode, p.queryRule);
+    return deny(r.reason);
 }
 
 /**
@@ -325,22 +330,25 @@ export async function runToolCallBatch(params: {
         // 질문이면 앞에서 턴이 끝났다 — 여기까지 온 ask_user 는 실행할 것이 없다.
         // 선실행된 호출은 이미 실행됐다(배치 시작 시점의 문맥에서 승인 불요로 판정) — 다시 묻지 않는다. 앞 시도가 실행한 호출도 묻지 않는다(C2).
         const reused = reusedResults.get(tc);
-        const denied = tc.name === ASK_USER_TOOL_NAME ? ASK_USER_NOT_A_QUESTION
-            : reused !== undefined || parallelReadOnlyResults.has(tc.id) ? null
+        const denial = tc.name === ASK_USER_TOOL_NAME || reused !== undefined || parallelReadOnlyResults.has(tc.id) ? null
             : await gateChatToolCall({
                 deps, req, tc, policy, taintedContext: taintedFor(tc), hasChannel, userId,
                 langCode: ctx.resolvedLanguage || req.userLanguagePreference, state, queryRule: judge.queryRule(tc),
                 onApproved: () => { approvedByUser.add(tc); },
             });
+        const denied = tc.name === ASK_USER_TOOL_NAME ? ASK_USER_NOT_A_QUESTION : denial?.text ?? null;
         if (denied === null && skipIfAborted(tc)) continue; // 승인 대기 중 중단 — 승인이 났어도 실행하지 않는다(거절이면 그 문구를 그대로 쓴다)
         // 실행을 시작하는 부작용 호출을 적는다 — 실행 중 실패로 폴백하면 그 시도는 결과 불명으로 보고 다시 실행하지 않는다(C2)
         const ledgerEntry = denied === null && reused === undefined && ledgered(tc) ? noteToolStart(ctx, tc.name, tc.args as Record<string, unknown>) : null;
         // 위임·병렬 위임·오케스트레이션 갈래도 일반 도구(executeExternalTool)와 같은 알림 짝을 거친다 — 시작을 알린 호출은 결과도
-        // 한 번 알린다(한도 초과 거절 글도 결과로 알린다 — 실패로 보인다). 거절·재사용·선실행 소비는 여기서 시작하지 않으니 알리지 않는다.
+        // 한 번 알린다(한도 초과 거절 글도 결과로 알린다 — 실패로 보인다). 재사용·선실행 소비는 여기서 시작하지 않으니 알리지 않는다.
+        // 승인을 받지 못한 호출은 시작 없이 거절 요약을 결과로 한 번 알린다(notifyToolCallDenied — 중단은 알리지 않는다).
+        // ask_user 잔여는 사람이 거절한 것이 아니라 알리지 않는다.
         const noticed = (run: () => Promise<string>): Promise<string> =>
             runToolCallWithNotice(deps, tc.name, tc.args as Record<string, unknown>, run, req.abortSignal ? { signal: req.abortSignal } : {});
         if (denied !== null) {
             toolResult = denied;
+            if (denial) notifyToolCallDenied(deps, tc.name, tc.args as Record<string, unknown>, denial.text, denial.reason);
         } else if (reused !== undefined) {
             toolResult = reused;
         } else if (tc.name === CHAT_DELEGATE_TOOL_NAME) {

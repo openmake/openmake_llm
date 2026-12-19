@@ -1,7 +1,7 @@
 /** 채팅의 도구 호출 목록(apps/web/lib/tool-calls.ts) — 순수 함수라 api Jest 에서 검증한다. */
 // apps/api tsconfig rootDir 밖 파일이라 require 로 런타임만 불러온다(ts-jest 가 변환)
-interface Call { toolName: string; status: 'running' | 'done' | 'error'; durationMs?: number; args?: string; preview?: string }
-type Summary = { ok: boolean; durationMs: number; args?: string; preview?: string };
+interface Call { toolName: string; status: 'running' | 'done' | 'error' | 'denied'; durationMs?: number; args?: string; preview?: string; deniedReason?: string }
+type Summary = { ok: boolean; durationMs: number; args?: string; preview?: string; denied?: boolean; deniedReason?: string };
 const { startToolCall, finishToolCall, settleToolCalls } = require('../../../../web/lib/tool-calls') as {
     startToolCall: (calls: Call[], toolName: string) => Call[];
     finishToolCall: (calls: Call[], toolName: string, summary?: Summary) => Call[];
@@ -39,6 +39,32 @@ describe('finishToolCall', () => {
     });
     it('요약이 없는 결과(구버전 서버)는 실행 중 항목을 끝난 것으로만 바꾼다', () => {
         expect(finishToolCall(startToolCall([], 'x'), 'x')).toEqual([{ toolName: 'x', status: 'done' }]);
+    });
+});
+
+describe('finishToolCall — 승인을 받지 못한 호출(summary.denied, 2026-12-19)', () => {
+    const DENIED = 'Error: 사용자가 도구 web_fetch 실행을 승인하지 않았습니다.';
+    it.each([
+        ['거절(denied) → denied', { ok: false, durationMs: 0, denied: true, deniedReason: 'user', preview: DENIED }, 'denied'],
+        ['denied 필드가 없는 실패(옛 서버의 거절 포함) → error', { ok: false, durationMs: 0, preview: DENIED }, 'error'],
+        ['성공 → done', { ok: true, durationMs: 12 }, 'done'],
+    ] as const)('%s', (_name, summary, status) => {
+        expect(finishToolCall([], 'web_fetch', summary as Summary)[0].status).toBe(status);
+    });
+    it('거절 항목은 사유·인자·미리보기를 싣고 걸린 시간은 싣지 않는다', () => {
+        expect(finishToolCall([], 'web_fetch', { ok: false, durationMs: 0, denied: true, deniedReason: 'timeout', args: '{"url":"https://example.com/"}', preview: DENIED }))
+            .toEqual([{ toolName: 'web_fetch', status: 'denied', deniedReason: 'timeout', args: '{"url":"https://example.com/"}', preview: DENIED }]);
+    });
+    it('사유가 없으면 사유 없이 거절', () => {
+        expect(finishToolCall([], 'x', { ok: false, durationMs: 0, denied: true })).toEqual([{ toolName: 'x', status: 'denied' }]);
+    });
+    it('거절은 시작 없이 오는 결과 — 같은 이름의 실행 중 항목을 닫지 않고 뒤에 붙인다', () => {
+        const calls = finishToolCall(startToolCall([], 'bash'), 'bash', { ok: false, durationMs: 0, denied: true, deniedReason: 'user' });
+        expect(calls.map((c) => c.status)).toEqual(['running', 'denied']);
+    });
+    it('답변이 끝나도 거절 항목은 그대로다(실행 중만 실패로 닫는다)', () => {
+        const calls = finishToolCall(startToolCall([], 'a'), 'b', { ok: false, durationMs: 0, denied: true });
+        expect(settleToolCalls(calls).map((c) => c.status)).toEqual(['error', 'denied']);
     });
 });
 
