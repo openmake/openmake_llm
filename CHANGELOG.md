@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.196.1](https://github.com/openmake/openmake_llm/compare/v1.196.0...v1.196.1) (2026-12-19)
+
+
+### 🐛 버그 수정
+
+* **web:** 승인 방식 힌트를 실제 승인 판정에 맞춘다 — "자동"에 외부 MCP 도구·자격증명·지시 파일 쓰기 ([2c50a99](https://github.com/openmake/openmake_llm/commit/2c50a992af032849dcf6e6039a480b17456d9246))
+
 ## [1.196.0](https://github.com/openmake/openmake_llm/compare/v1.195.0...v1.196.0) (2026-12-19)
 
 
