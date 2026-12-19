@@ -725,7 +725,12 @@
       "deniedUser": "Not approved",
       "deniedTimeout": "No approval response — timed out",
       "deniedNoChannel": "Approval isn't available here",
-      "deniedPolicy": "Not allowed by the approval policy"
+      "deniedPolicy": "Not allowed by the approval policy",
+      "deniedRole": "Your role isn't allowed to use this",
+      "deniedHook": "Blocked by policy",
+      "deniedEgress": "Internal-only work can't send data out",
+      "deniedArgs": "Arguments or path not allowed",
+      "deniedSsrf": "Address not allowed"
     }
   },
   "compare": {

@@ -224,6 +224,12 @@ export type ToolRiskClass = "read" | "write" | "destructive" | "exec" | "network
 export type ApprovalRejectReason = "timeout" | "user" | "abort" | "parked" | "unattended" | "policy_floor";
 
 /**
+ * 도구 실행 안에서 정책이 막은 호출의 종류 — 백엔드 tool-contract 의 ToolPolicyDenialKind 와 같은 값.
+ * role: 역할 게이트 · hook: 정책 훅 · egress: 반출 관문(내부 전용 작업) · args: 위험 인자·작업 폴더 밖 경로 인자 · ssrf: SSRF 가드에 막힌 주소.
+ */
+export type ToolPolicyDenialKind = "role" | "hook" | "egress" | "args" | "ssrf";
+
+/**
  * 스트림 이벤트 공통 봉투(F19.11, 2026-09-17) — 채팅 스트림 이벤트에 서버가 덧붙이는 이어받기 커서.
  * `streamId` 는 스트림(한 번의 생성)마다 새로 발급되고 `seq` 는 그 안에서 1부터 단조 증가한다(토큰 포함).
  * 클라이언트는 마지막으로 받은 값을 기억해 재연결 시 `resume{streamId, afterSeq}` 로 보내고,
@@ -403,8 +409,9 @@ export type WsServerEvent =
       resources?: McpToolResource[];
       /**
        * 도구 호출 요약 — 채팅의 도구 카드가 보여 준다. 결과 전문이 아니라 앞부분(서버가 자름)이다.
-       * denied: 승인을 받지 못해 실행하지 않은 호출(시작 알림 없이 이 결과만 온다 · ok 는 false · durationMs 0 · preview 는 모델에게 돌려준 거절 글).
-       * deniedReason: 그 사유 — chat_approval_decided.reason 과 같은 어휘(user 사람이 거절 · timeout/parked 무응답 · unattended 승인 창을 띄울 수 없는 클라이언트 · policy_floor 정책 바닥).
+       * denied: 승인을 받지 못했거나 정책이 막아 실행하지 않은 호출(ok 는 false · preview 는 모델에게 돌려준 거절 글).
+       * deniedReason: 승인 거절의 사유 — chat_approval_decided.reason 과 같은 어휘(user 사람이 거절 · timeout/parked 무응답 · unattended 승인 창을 띄울 수 없는 클라이언트 · policy_floor 정책 바닥). 시작 알림 없이 이 결과만 온다(durationMs 0).
+       * deniedPolicy: 도구 실행 안에서 정책이 막은 호출의 종류(ToolPolicyDenialKind) — 시작 알림 뒤에 온다(그 "실행 중" 항목을 닫는다). deniedReason 과 함께 실리지 않는다.
        */
       summary?: {
         ok: boolean;
@@ -413,6 +420,7 @@ export type WsServerEvent =
         preview?: string;
         denied?: boolean;
         deniedReason?: ApprovalRejectReason;
+        deniedPolicy?: ToolPolicyDenialKind;
       };
       messageId?: string;
     }

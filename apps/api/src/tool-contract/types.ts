@@ -100,6 +100,20 @@ export interface MCPTool {
 }
 
 /**
+ * 정책이 막아 실행하지 않은 호출의 종류 — 거절한 자리가 직접 싣는다(결과 글을 되짚어 정하지 않는다, 2026-12-19).
+ * - role: 역할 게이트(tool-dispatch) · hook: pre 훅 deny(fail-closed 훅 예외 포함, tool-dispatch) · egress: 반출 관문 — 내부 전용 문맥(tool-dispatch)
+ * - args: 위험 인자·작업 폴더 밖 경로 인자(tool-execution-guard 의 BlockedArgError) · ssrf: SSRF 가드에 막힌 주소(주소를 받는 내장 웹 도구)
+ * 서킷 차단은 넣지 않는다 — 정책이 아니라 공급자 상태(반복 실패로 잠시 막음)라 종전대로 실패다.
+ * (값 이름은 WS 계약·iOS 생성물에 그대로 나간다 — Swift 예약어(guard 등)를 피한다.)
+ */
+export type ToolPolicyDenialKind = 'role' | 'hook' | 'egress' | 'args' | 'ssrf';
+
+/** 정책 거절 표지 — 모델에게 가는 글(content)·오류 분류와 따로 간다. 채팅 도구 카드가 "거절됨 · 사유"로 보인다 */
+export interface ToolPolicyDenial {
+    kind: ToolPolicyDenialKind;
+}
+
+/**
  * MCP 도구 실행 결과
  *
  * 도구 실행 후 반환되는 콘텐츠 배열입니다.
@@ -146,6 +160,12 @@ export interface MCPToolResult {
     errorCategory?: ToolErrorCategory;
     /** 실패가 재시도로 해소될 수 있는지 — errorCategory 와 같은 경로·같은 수명. */
     retryable?: boolean;
+    /**
+     * 정책이 막아 실행하지 않은 호출(isError 와 함께만) — 거절한 자리(디스패처·보안 실행기·SSRF 가드를 쓰는 내장 도구)가 싣는다.
+     * errorCategory 와 달리 소비자(채팅 실행부)에게 간다 — 도구 카드가 실패와 거절을 가른다. 모델에는 안 간다(글은 content 그대로).
+     * 외부 MCP 서버의 결과는 이 필드를 실을 수 없다(디스패처가 받지 않는다) — 외부 API 의 401/403 은 종전대로 실패다.
+     */
+    denial?: ToolPolicyDenial;
 }
 
 /**

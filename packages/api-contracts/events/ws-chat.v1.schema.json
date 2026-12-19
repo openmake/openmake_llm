@@ -173,6 +173,17 @@
       ],
       "description": "웹검색 구조화 출처(F19.4) — 본문 [N] 인용과 같은 번호. 서버 formatSearchSources 와 같은 순서·캡"
     },
+    "ToolPolicyDenialKind": {
+      "type": "string",
+      "enum": [
+        "role",
+        "hook",
+        "egress",
+        "args",
+        "ssrf"
+      ],
+      "description": "도구 실행 안에서 정책이 막은 호출의 종류 — 백엔드 tool-contract 의 ToolPolicyDenialKind 와 같은 값. role: 역할 게이트 · hook: 정책 훅 · egress: 반출 관문(내부 전용 작업) · args: 위험 인자·작업 폴더 밖 경로 인자 · ssrf: SSRF 가드에 막힌 주소."
+    },
     "ToolRiskClass": {
       "type": "string",
       "enum": [
@@ -1110,13 +1121,16 @@
                 },
                 "deniedReason": {
                   "$ref": "#/definitions/ApprovalRejectReason"
+                },
+                "deniedPolicy": {
+                  "$ref": "#/definitions/ToolPolicyDenialKind"
                 }
               },
               "required": [
                 "ok",
                 "durationMs"
               ],
-              "description": "도구 호출 요약 — 채팅의 도구 카드가 보여 준다. 결과 전문이 아니라 앞부분(서버가 자름)이다. denied: 승인을 받지 못해 실행하지 않은 호출(시작 알림 없이 이 결과만 온다 · ok 는 false · durationMs 0 · preview 는 모델에게 돌려준 거절 글). deniedReason: 그 사유 — chat_approval_decided.reason 과 같은 어휘(user 사람이 거절 · timeout/parked 무응답 · unattended 승인 창을 띄울 수 없는 클라이언트 · policy_floor 정책 바닥)."
+              "description": "도구 호출 요약 — 채팅의 도구 카드가 보여 준다. 결과 전문이 아니라 앞부분(서버가 자름)이다. denied: 승인을 받지 못했거나 정책이 막아 실행하지 않은 호출(ok 는 false · preview 는 모델에게 돌려준 거절 글). deniedReason: 승인 거절의 사유 — chat_approval_decided.reason 과 같은 어휘(user 사람이 거절 · timeout/parked 무응답 · unattended 승인 창을 띄울 수 없는 클라이언트 · policy_floor 정책 바닥). 시작 알림 없이 이 결과만 온다(durationMs 0). deniedPolicy: 도구 실행 안에서 정책이 막은 호출의 종류(ToolPolicyDenialKind) — 시작 알림 뒤에 온다(그 \"실행 중\" 항목을 닫는다). deniedReason 과 함께 실리지 않는다."
             },
             "messageId": {
               "type": "string"

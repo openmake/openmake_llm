@@ -725,7 +725,12 @@
       "deniedUser": "承認されませんでした",
       "deniedTimeout": "承認の応答がなくタイムアウト",
       "deniedNoChannel": "ここでは承認を受けられません",
-      "deniedPolicy": "承認ポリシーにより使用できません"
+      "deniedPolicy": "承認ポリシーにより使用できません",
+      "deniedRole": "権限がないため使用できません",
+      "deniedHook": "ポリシーによりブロック",
+      "deniedEgress": "内部専用の作業のため外部に送信できません",
+      "deniedArgs": "許可されていない引数・パス",
+      "deniedSsrf": "許可されていないアドレス"
     }
   },
   "compare": {

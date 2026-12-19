@@ -139,7 +139,13 @@ export const extractWebpageTool: MCPToolDefinition = {
         } catch (e) {
             // undici 의 진짜 원인(error.cause)을 남긴다 — `TypeError: fetch failed` 만으로는 모델이 재시도·대체를 판단할 수 없다
             // SSRF 차단(내부·사설 주소 등)은 다음 줄에 고칠 방법을 붙인다(prompts/tool-denial-notices) — 분류는 오류 머리로 permission
-            return { content: [{ type: 'text', text: withSsrfBlockedGuidance(`오류: ${describeFetchError(e)}`, isSsrfBlockedError(e)) }], isError: true };
+            // 차단이면 정책 거절 표지(ssrf)도 싣는다 — 도구 카드가 실패가 아니라 "거절됨 · 허용되지 않는 주소"로 보인다(글은 그대로)
+            const blocked = isSsrfBlockedError(e);
+            return {
+                content: [{ type: 'text', text: withSsrfBlockedGuidance(`오류: ${describeFetchError(e)}`, blocked) }],
+                isError: true,
+                ...(blocked ? { denial: { kind: 'ssrf' as const } } : {}),
+            };
         }
     }
 };
