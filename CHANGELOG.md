@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.196.3](https://github.com/openmake/openmake_llm/compare/v1.196.2...v1.196.3) (2026-12-19)
+
+
+### 🐛 버그 수정
+
+* **ios:** 승인 방식·자동 승인 설명을 실제 승인 판정에 맞춘다 — 정책 각주·자동 승인 보조 줄 ([c293b14](https://github.com/openmake/openmake_llm/commit/c293b144ef733371868ba056c0856f0d5f0f175a))
+
 ## [1.196.2](https://github.com/openmake/openmake_llm/compare/v1.196.1...v1.196.2) (2026-12-19)
 
 
