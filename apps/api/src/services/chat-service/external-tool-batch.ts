@@ -385,6 +385,8 @@ export async function runToolCallBatch(params: {
                     ...(req.abortSignal ? { signal: req.abortSignal } : {}),
                     attachments: req.attachments,
                     ...(req.clientRequestId ? { requestId: req.clientRequestId } : {}),
+                    // 요청 세션(접근 검사를 지난 것) — 위임이 이번 턴 첨부가 없을 때 이전 메시지 이미지를 찾는 범위
+                    ...(req.sessionId ? { sessionId: req.sessionId } : {}),
                 });
             // 위임한 백그라운드 작업을 ctx 에 남긴다 — REST 응답의 agent_tasks 로 나가 클라이언트가 지켜본다.
             recordDelegatedTask(ctx, tc.name, tc.args as Record<string, unknown>, toolResult);

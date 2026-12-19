@@ -64,6 +64,8 @@ export const ORCHESTRATION_DISPATCH = {
     RESULT_CAP_CHARS: parseInt(process.env.ORCH_RESULT_CAP_CHARS || '8000', 10),
     /** 메시지당 오케스트레이션 도구 호출 캡(종류 무관 합산, 기본 1). */
     MAX_CALLS_PER_MESSAGE: parseInt(process.env.ORCH_MAX_CALLS_PER_MESSAGE || '1', 10),
+    /** 위임 결과에 싣는 "이전 메시지" 본문 앞부분 글자 수 — 이전 턴 이미지를 넘겼을 때 모델이 어느 메시지인지 알아보게(prompts/chat-delegate-task) */
+    PRIOR_ATTACHMENT_EXCERPT_CHARS: 60,
 } as const;
 
 /** 백그라운드 작업 위임 의도 프리필터 — delegate_agent_task 노출 게이트.

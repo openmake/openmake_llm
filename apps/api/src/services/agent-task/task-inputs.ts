@@ -104,16 +104,30 @@ export async function writeInputFilesToWorkspace(
         }
     }
     for (const [i, dataUrl] of images.entries()) {
-        const m = dataUrl.match(/^data:image\/([a-zA-Z0-9+.-]+);base64,(.+)$/s);
-        if (!m) {
+        const name = inputImageUploadName(dataUrl, i);
+        const m = name ? dataUrl.match(INPUT_IMAGE_DATA_URL_RE) : null;
+        if (!name || !m) {
             lines.push(`- (형식을 해석하지 못해 제외된 이미지 #${i + 1})`);
             continue;
         }
-        const ext = m[1] === 'jpeg' ? 'jpg' : m[1].replace(/[^a-zA-Z0-9]/g, '') || 'img';
-        const rel = `${TASK_UPLOAD_DIR}/${claim(`image_${i + 1}.${ext}`, files.length + i)}`;
+        const rel = `${TASK_UPLOAD_DIR}/${claim(name, files.length + i)}`;
         await write(rel, Buffer.from(m[2], 'base64'), ' (첨부 이미지 — 대화에도 vision 으로 전달됨)');
     }
     return lines;
+}
+
+const INPUT_IMAGE_DATA_URL_RE = /^data:image\/([a-zA-Z0-9+.-]+);base64,(.+)$/s;
+
+/**
+ * PURE: 입력 이미지가 작업 공간 uploads/ 에 쓰일 이름(`image_<N>.<확장자>`) — 형식을 해석하지 못하면 null.
+ * writeInputFilesToWorkspace 와 채팅 위임 결과의 첨부 안내(services/chat-service/delegate-attachments)가 같은 이름을 쓴다.
+ * (같은 이름의 파일과 겹치면 기록 때 인덱스 접두어가 붙는다 — 이름 계산에는 넣지 않는다.)
+ */
+export function inputImageUploadName(dataUrl: string, i: number): string | null {
+    const m = dataUrl.match(INPUT_IMAGE_DATA_URL_RE);
+    if (!m) return null;
+    const ext = m[1] === 'jpeg' ? 'jpg' : m[1].replace(/[^a-zA-Z0-9]/g, '') || 'img';
+    return `image_${i + 1}.${ext}`;
 }
 
 /**

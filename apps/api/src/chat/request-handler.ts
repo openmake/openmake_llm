@@ -44,6 +44,7 @@ import { createThinkingSummarySession } from '../services/chat-service/thinking-
 import { getConversationDB } from '../data/conversation-db';
 import { resolveInboundImages, resolveHistoryImages, InboundImageError, type InboundImageErrorCode } from './inbound-images';
 import { attachStoredHistoryImages } from './history-stored-images';
+import { buildTurnAttachments } from '../services/chat-service/turn-attachments';
 import { FILE_ATTACH_LIMITS } from '../config/runtime-limits';
 import type {
     ChatUserContext,
@@ -341,6 +342,10 @@ export class ChatRequestHandler {
         }
         const effectiveHistory = cachedSummary ?? history;
 
+        // 위임 작업 첨부 — WS·OpenAI 호환은 이번 턴 첨부를 만들어 넘긴다. REST(/api/chat·/stream)는 넘기지 않아 이번 턴 이미지가
+        // 위임 작업에 가지 않았고, 이전 메시지 이미지 대체(delegate-attachments)가 방금 저장한 이번 턴 이미지를 "이전 메시지" 로 집었다.
+        const turnAttachments = params.attachments ?? buildTurnAttachments(undefined, images);
+
         const chatRequest: ChatMessageRequest = {
             message,
             sessionId: currentSessionId,
@@ -353,7 +358,7 @@ export class ChatRequestHandler {
             ...(sourceNumberBase ? { sourceNumberBase } : {}),
             ...(turnSystemPromptPart ? { turnSystemPromptPart } : {}),
             ...(mediaFiles && mediaFiles.length > 0 ? { mediaFiles } : {}),
-            ...(params.attachments ? { attachments: params.attachments } : {}),
+            ...(turnAttachments ? { attachments: turnAttachments } : {}),
             // 채팅 요청 id(140) — 위임 도구의 중복 판정 범위(같은 요청의 재전송만 같은 작업, 하네스 C1)
             ...(params.clientRequestId ? { clientRequestId: params.clientRequestId } : {}),
             modes,
