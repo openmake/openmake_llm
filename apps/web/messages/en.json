@@ -730,7 +730,9 @@
       "deniedHook": "Blocked by policy",
       "deniedEgress": "Internal-only work can't send data out",
       "deniedArgs": "Arguments or path not allowed",
-      "deniedSsrf": "Address not allowed"
+      "deniedSsrf": "Address not allowed",
+      "tempBlocked": "Temporarily blocked",
+      "deniedCircuit": "Paused after repeated failures"
     }
   },
   "compare": {

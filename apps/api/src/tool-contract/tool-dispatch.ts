@@ -111,7 +111,7 @@ export async function dispatchTool(
         };
         /** `record:false` 는 서킷 자신이 낸 거절 — 세면 차단이 스스로를 연장한다. */
         /** `aborted`: 호출자가 끊었다(#1472) — 서킷에는 실패도 성공도 아니다(기록하지 않는다). */
-        /** `denial`: 정책이 막아 실행하지 않았다 — 결과에 그대로 싣는다(도구 카드의 거절 표시). 글·분류·서킷 기록은 바꾸지 않는다. */
+        /** `denial`: 정책이 막았거나 서킷이 잠시 막아 실행하지 않았다 — 결과에 그대로 싣는다(도구 카드의 거절·일시 차단 표시). 글·분류·서킷 기록은 바꾸지 않는다. */
         const fail = (rawMessage: string, opts: { record?: boolean; aborted?: boolean; denial?: ToolPolicyDenial } = {}): MCPToolResult => {
             const c = opts.aborted ? ABORTED_CLASSIFICATION : classifyToolError(rawMessage);
             if (opts.record !== false && !opts.aborted) recordToolResult(name, false, c.category);
@@ -162,7 +162,8 @@ export async function dispatchTool(
 
         // 아래 실행 전 거절 넷은 모두 record:false(도구 잘못이 아니라 서킷에 세지 않는다). 분류는 문구 속 표지로 정해진다
         // (prompts/tool-denial-notices): 반출 관문·역할 게이트·정책 훅 = permission(정책 거절), 서킷 차단 = provider(일시 장애).
-        // 정책 거절 셋은 결과에 거절 표지(denial)도 싣는다 — 도구 카드가 실패와 가른다. 서킷 차단은 공급자 상태라 싣지 않는다(실패 그대로).
+        // 넷 모두 결과에 표지(denial)도 싣는다 — 도구 카드가 실패와 가른다. 서킷 차단(circuit)은 정책이 아니라 공급자 상태라
+        // 카드가 "거절됨"이 아니라 "일시 차단"으로 보인다(분류 provider·재시도 가능, 모델에게 가는 글은 종전 그대로).
 
         // 반출 관문(config/egress-policy) — 내부 전용 문맥이면 자료를 밖으로 보내는 도구는 실행하지 않는다.
         // 노출 목록에서 이미 빠지지만, 모델이 이름을 지어 부를 수 있으므로 실행 지점에서 한 번 더 막는다.
@@ -173,7 +174,7 @@ export async function dispatchTool(
         // 서킷 차단 도구는 실행하지 않고 즉시 거절한다. 노출에서 빠져도 모델이 이름을
         // 기억해 호출할 수 있으므로 2차 방어가 필요하다(그리고 죽은 서버를 두드리지 않는다).
         if (isToolCircuitOpen(name)) {
-            return fail(circuitOpenNotice(name), { record: false });
+            return fail(circuitOpenNotice(name), { record: false, denial: { kind: 'circuit' } });
         }
 
         // 역할 게이트 2차 방어 — 노출 필터(filterRestrictedTools)에서 빠진 고위험 서버 도구를

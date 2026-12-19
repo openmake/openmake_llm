@@ -126,7 +126,7 @@ describe('승인 거절 → deniedReason', () => {
 });
 
 describe('정책 거절(runTool onDenial) → deniedPolicy', () => {
-    it.each(['role', 'hook', 'egress', 'args', 'ssrf'] as const)('%s: 스텝·진행 알림에 싣고 글은 runTool 이 준 그대로', async (kind) => {
+    it.each(['role', 'hook', 'egress', 'args', 'ssrf', 'circuit'] as const)('%s: 스텝·진행 알림에 싣고 글은 runTool 이 준 그대로', async (kind) => {
         runTool.mockImplementation(deniedBy(kind));
         const { args, conversation, emitStep } = await input('none', [{ id: 'c1', name: 'web_search', args: { query: 'a' } }]);
         await executeTurnToolCalls(args);

@@ -13,7 +13,8 @@ jest.mock('../../../security/security-audit', () => ({
 import { UnifiedMCPClient } from '../unified-client';
 import type { MCPTool, MCPToolResult, UserContext } from '../../../tool-contract/types';
 import { __resetToolHooksForTest, registerToolHook } from '../../../tool-contract/tool-hooks';
-import { __resetCircuitsForTest } from '../../../tool-contract/tool-health';
+import { __resetCircuitsForTest, recordToolResult } from '../../../tool-contract/tool-health';
+import { TOOL_CIRCUIT } from '../../../config/tool-health';
 
 let client: UnifiedMCPClient;
 jest.mock('../index', () => ({ getUnifiedMCPClient: () => client }));
@@ -53,6 +54,10 @@ describe('MCP 런타임 add-on 경로 — 정책 거절 표지 전달', () => {
             registerToolHook({ id: 'policy', pre: () => ({ deny: '막음' }) });
             return mcpToolRuntime.executeTool('everything::run', {}, USER);
         }, 'hook'],
+        ['디스패처 — 서킷 차단', async () => {
+            for (let i = 0; i < Math.max(TOOL_CIRCUIT.FAILURE_THRESHOLD, TOOL_CIRCUIT.MIN_CALLS); i++) recordToolResult('everything::run', false, 'provider');
+            return mcpToolRuntime.executeTool('everything::run', {}, USER);
+        }, 'circuit'],
     ] as const)('런타임 포트를 지나도 남는다 — %s', async (_label, call, kind) => {
         const r = await call();
         expect(r.isError).toBe(true);
@@ -66,6 +71,14 @@ describe('MCP 런타임 add-on 경로 — 정책 거절 표지 전달', () => {
         registerToolHook({ id: 'policy', pre: () => ({ deny: '막음' }) });
         const hooked = await mcpCall({ server: 'everything', tool: 'run', args: {} }, USER);
         expect(hooked.denial).toEqual({ kind: 'hook' });
+        expect(ran).toEqual([]);
+    });
+
+    it('mcp_call 은 안쪽 도구의 서킷 차단도 그대로 돌려준다(circuit)', async () => {
+        for (let i = 0; i < Math.max(TOOL_CIRCUIT.FAILURE_THRESHOLD, TOOL_CIRCUIT.MIN_CALLS); i++) recordToolResult('everything::run', false, 'provider');
+        const r = await mcpCall({ server: 'everything', tool: 'run', args: {} }, USER);
+        expect(r.isError).toBe(true);
+        expect(r.denial).toEqual({ kind: 'circuit' });
         expect(ran).toEqual([]);
     });
 
