@@ -136,6 +136,20 @@ describe('정책 거절(runTool onDenial) → deniedPolicy', () => {
         expect(emitStep).toHaveBeenCalledWith('tool_result', 'web_search', text, { deniedPolicy: kind });
     });
 
+    it('서킷 차단의 남은 시간: 스텝(저장)·진행 알림 모두에 deniedRetryAfterMs 로 싣고 글은 그대로', async () => {
+        const text = 'Error: 서킷 차단';
+        runTool.mockImplementation(async (...a: unknown[]): Promise<string> => {
+            (a[8] as ((d: ToolPolicyDenial) => void) | undefined)?.({ kind: 'circuit', retryAfterMs: 287_000 });
+            return text;
+        });
+        const { args, conversation, emitStep } = await input('none', [{ id: 'c1', name: 'web_search', args: { query: 'a' } }]);
+        await executeTurnToolCalls(args);
+        const denial = { deniedPolicy: 'circuit', deniedRetryAfterMs: 287_000 };
+        expect(toolResults(conversation)).toEqual([text]);
+        expect(steps()).toEqual([expect.objectContaining({ content: text, toolCallId: 'c1', denial })]);
+        expect(emitStep).toHaveBeenCalledWith('tool_result', 'web_search', text, denial);
+    });
+
     it('승인한 뒤 실행 안에서 막힌 호출도 정책 거절이다', async () => {
         runTool.mockImplementation(deniedBy('args'));
         const { args } = await input('high-risk', [{ id: 'c1', name: 'srv::create_item', args: { path: '/opt/elsewhere/x' } }]);

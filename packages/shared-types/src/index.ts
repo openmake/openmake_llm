@@ -235,10 +235,12 @@ export type ToolPolicyDenialKind = "role" | "hook" | "egress" | "args" | "ssrf" 
  * 어휘는 채팅 도구 카드 요약(mcp_tool_result.summary)과 같고 둘 중 하나만 실린다:
  * deniedReason: 승인을 받지 못했다(사람의 거절·무응답 만료·승인 창 없음·정책 바닥, 중단은 싣지 않는다) ·
  * deniedPolicy: 도구 실행 안에서 정책이나 서킷이 막았다(종류 — circuit 이면 "일시 차단"). 거절한 자리가 싣는다 — 일반 실패·성공·옛 스텝에는 없다.
+ * deniedRetryAfterMs: 서킷 차단(deniedPolicy circuit)에만 — 막힌 순간 기준 차단이 풀릴 때까지 남은 시간(ms, 0 이상 정수). 스텝은 나중에 다시 열리므로
+ * 화면은 스텝 기록 시각(created_at, 진행 알림은 ts) + 이 값으로 지금 기준 남은 시간을 셈하고, 지났으면 시간을 보이지 않는다. 모르면 없다.
  */
 export type AgentTaskStepDenial =
   | { deniedReason: ApprovalRejectReason }
-  | { deniedPolicy: ToolPolicyDenialKind };
+  | { deniedPolicy: ToolPolicyDenialKind; deniedRetryAfterMs?: number };
 
 /**
  * 스트림 이벤트 공통 봉투(F19.11, 2026-09-17) — 채팅 스트림 이벤트에 서버가 덧붙이는 이어받기 커서.
@@ -423,6 +425,7 @@ export type WsServerEvent =
        * denied: 승인을 받지 못했거나 정책·서킷이 막아 실행하지 않은 호출(ok 는 false · preview 는 모델에게 돌려준 거절 글).
        * deniedReason: 승인 거절의 사유 — chat_approval_decided.reason 과 같은 어휘(user 사람이 거절 · timeout/parked 무응답 · unattended 승인 창을 띄울 수 없는 클라이언트 · policy_floor 정책 바닥). 시작 알림 없이 이 결과만 온다(durationMs 0).
        * deniedPolicy: 도구 실행 안에서 정책이나 서킷이 막은 호출의 종류(ToolPolicyDenialKind, circuit 이면 "일시 차단") — 시작 알림 뒤에 온다(그 "실행 중" 항목을 닫는다). deniedReason 과 함께 실리지 않는다.
+       * deniedRetryAfterMs: 서킷 차단(deniedPolicy circuit)에만 — 막힌 순간 기준 차단이 풀릴 때까지 남은 시간(ms, 0 이상 정수). 받은 시각 기준으로 "약 N분 뒤 다시"를 붙인다. 모르면 없다.
        */
       summary?: {
         ok: boolean;
@@ -432,6 +435,7 @@ export type WsServerEvent =
         denied?: boolean;
         deniedReason?: ApprovalRejectReason;
         deniedPolicy?: ToolPolicyDenialKind;
+        deniedRetryAfterMs?: number;
       };
       messageId?: string;
     }

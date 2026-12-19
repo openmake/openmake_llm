@@ -732,7 +732,9 @@
       "deniedArgs": "Arguments or path not allowed",
       "deniedSsrf": "Address not allowed",
       "tempBlocked": "Temporarily blocked",
-      "deniedCircuit": "Paused after repeated failures"
+      "deniedCircuit": "Paused after repeated failures",
+      "retryInMinutes": "{minutes, plural, one {retry in about # minute} other {retry in about # minutes}}",
+      "retryWithinMinute": "retry within a minute"
     }
   },
   "compare": {

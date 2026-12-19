@@ -4,8 +4,9 @@
  */
 import {
     runToolCallWithNotice, isToolErrorResult, summarizeToolCall, summarizeDeniedToolCall, notifyToolCallDenied, abortedToolResult,
-    type ToolCallNoticeDeps, type ToolCallSummary,
+    summarizePolicyDeniedToolCall, type ToolCallNoticeDeps, type ToolCallSummary,
 } from '../tool-call-notice';
+import type { ToolPolicyDenial } from '../../../tool-contract/types';
 
 type Event = { kind: 'start' | 'result'; toolName: string; summary?: ToolCallSummary; resources?: unknown[]; sources?: unknown[]; activatedSkills?: string[] };
 
@@ -144,5 +145,23 @@ describe('isToolErrorResult — 도구 카드·셰도우 계측이 함께 쓰는
     ])('%s → %s', (text, expected) => {
         expect(isToolErrorResult(text)).toBe(expected);
         expect(summarizeToolCall({}, text, 0).ok).toBe(!expected);
+    });
+});
+
+describe('summarizePolicyDeniedToolCall — 서킷 차단의 남은 시간(deniedRetryAfterMs)', () => {
+    const ERR = 'Error: 잠시 막힘';
+    it.each([
+        [{ kind: 'circuit', retryAfterMs: 240_000 }, { deniedPolicy: 'circuit', deniedRetryAfterMs: 240_000 }],
+        [{ kind: 'circuit', retryAfterMs: 0 }, { deniedPolicy: 'circuit', deniedRetryAfterMs: 0 }],
+        [{ kind: 'circuit' }, { deniedPolicy: 'circuit' }],
+        [{ kind: 'circuit', retryAfterMs: -5 }, { deniedPolicy: 'circuit' }],
+        [{ kind: 'hook', retryAfterMs: 240_000 }, { deniedPolicy: 'hook' }], // 정책 거절에는 남은 시간이 없다
+    ] as Array<[ToolPolicyDenial, Partial<ToolCallSummary>]>)('%j', (denial, expected) => {
+        const s = summarizePolicyDeniedToolCall({}, ERR, 3, denial);
+        expect(s).toEqual({ ...summarizeToolCall({}, ERR, 3), denied: true, ...expected });
+    });
+
+    it('성공 글이면 표지가 있어도 종전 요약 그대로 — 남은 시간도 없다', () => {
+        expect(summarizePolicyDeniedToolCall({}, '결과 3건', 3, { kind: 'circuit', retryAfterMs: 60_000 })).toEqual(summarizeToolCall({}, '결과 3건', 3));
     });
 });

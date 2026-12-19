@@ -1,10 +1,10 @@
 /** 채팅의 도구 호출 목록(apps/web/lib/tool-calls.ts) — 순수 함수라 api Jest 에서 검증한다. */
 // apps/api tsconfig rootDir 밖 파일이라 require 로 런타임만 불러온다(ts-jest 가 변환)
-interface Call { toolName: string; status: 'running' | 'done' | 'error' | 'denied'; durationMs?: number; args?: string; preview?: string; deniedReason?: string; deniedPolicy?: string }
-type Summary = { ok: boolean; durationMs: number; args?: string; preview?: string; denied?: boolean; deniedReason?: string; deniedPolicy?: string };
+interface Call { toolName: string; status: 'running' | 'done' | 'error' | 'denied'; durationMs?: number; args?: string; preview?: string; deniedReason?: string; deniedPolicy?: string; deniedRetryAfterMs?: number; deniedAt?: number }
+type Summary = { ok: boolean; durationMs: number; args?: string; preview?: string; denied?: boolean; deniedReason?: string; deniedPolicy?: string; deniedRetryAfterMs?: number };
 const { startToolCall, finishToolCall, settleToolCalls } = require('../../../../web/lib/tool-calls') as {
     startToolCall: (calls: Call[], toolName: string) => Call[];
-    finishToolCall: (calls: Call[], toolName: string, summary?: Summary) => Call[];
+    finishToolCall: (calls: Call[], toolName: string, summary?: Summary, receivedAt?: number) => Call[];
     settleToolCalls: (calls: Call[]) => Call[];
 };
 
@@ -96,6 +96,21 @@ describe('finishToolCall — 도구 실행 안에서 정책이 막은 호출(sum
     it('denied 없이 실패만 온 결과(외부 API 401/403 등)는 종전대로 실패로 닫는다', () => {
         const calls = finishToolCall(startToolCall([], 'srv::fetch'), 'srv::fetch', { ok: false, durationMs: 9, preview: 'Error: 403 Forbidden' });
         expect(calls).toEqual([{ toolName: 'srv::fetch', status: 'error', durationMs: 9, preview: 'Error: 403 Forbidden' }]);
+    });
+});
+
+describe('finishToolCall — 서킷 차단의 남은 시간(summary.deniedRetryAfterMs)', () => {
+    const CIRCUIT: Summary = { ok: false, durationMs: 0, denied: true, deniedPolicy: 'circuit', deniedRetryAfterMs: 300_000 };
+    it('받은 시각(receivedAt)과 함께 남긴다 — 화면이 지금 기준으로 다시 셈하는 기준', () => {
+        const calls = finishToolCall(startToolCall([], 'srv::search'), 'srv::search', CIRCUIT, 1_700_000_000_000);
+        expect(calls).toEqual([{ toolName: 'srv::search', status: 'denied', deniedPolicy: 'circuit', deniedRetryAfterMs: 300_000, deniedAt: 1_700_000_000_000 }]);
+    });
+    it('받은 시각을 모르면(넘기지 않으면) 남은 시간도 남기지 않는다 — 기준 없는 값은 화면이 틀린 말을 하게 한다', () => {
+        expect(finishToolCall([], 'srv::search', CIRCUIT)).toEqual([{ toolName: 'srv::search', status: 'denied', deniedPolicy: 'circuit' }]);
+    });
+    it('남은 시간이 없는 거절은 받은 시각도 남기지 않는다(종전 모양 그대로)', () => {
+        const { deniedRetryAfterMs: _drop, ...noRetry } = CIRCUIT;
+        expect(finishToolCall([], 'srv::search', noRetry, 1_700_000_000_000)).toEqual([{ toolName: 'srv::search', status: 'denied', deniedPolicy: 'circuit' }]);
     });
 });
 

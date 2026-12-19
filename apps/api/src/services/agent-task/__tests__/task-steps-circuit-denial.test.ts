@@ -42,14 +42,23 @@ beforeEach(() => {
 });
 
 describe('runTool — 서킷 차단', () => {
-    it('서킷이 열린 도구 → circuit, 부르지 않고 글은 종전 그대로, 스텝 표지는 {deniedPolicy:circuit}', async () => {
-        for (let i = 0; i < Math.max(TOOL_CIRCUIT.FAILURE_THRESHOLD, TOOL_CIRCUIT.MIN_CALLS); i++) recordToolResult(TOOL, false, 'provider');
-        const r = await call();
-        expect(externalExecute).not.toHaveBeenCalled();
-        expect(r.denials).toEqual([{ kind: 'circuit' }]);
-        expect(r.withCb).toMatch(/^Error: /);
-        expect(r.withCb).toBe(r.without);
-        expect(policyStepDenial(r.denials[0])).toEqual({ deniedPolicy: 'circuit' });
+    it('서킷이 열린 도구 → circuit, 부르지 않고 글은 종전 그대로, 스텝 표지는 {deniedPolicy:circuit, deniedRetryAfterMs}(시계 고정)', async () => {
+        let now = 1_700_000_000_000;
+        const clock = jest.spyOn(Date, 'now').mockImplementation(() => now);
+        try {
+            for (let i = 0; i < Math.max(TOOL_CIRCUIT.FAILURE_THRESHOLD, TOOL_CIRCUIT.MIN_CALLS); i++) recordToolResult(TOOL, false, 'provider');
+            now += 30_000; // 차단 30초 뒤에 부른다
+            const r = await call();
+            expect(externalExecute).not.toHaveBeenCalled();
+            // 남은 차단 시간은 막힌 순간 기준 — 종류와 함께 onDenial 까지 간다
+            expect(r.denials).toEqual([{ kind: 'circuit', retryAfterMs: TOOL_CIRCUIT.OPEN_MS - 30_000 }]);
+            expect(r.withCb).toMatch(/^Error: /);
+            expect(r.withCb).toBe(r.without);
+            expect(r.withCb).not.toContain(String(TOOL_CIRCUIT.OPEN_MS - 30_000)); // 모델에게 가는 글에는 시간을 넣지 않는다
+            expect(policyStepDenial(r.denials[0])).toEqual({ deniedPolicy: 'circuit', deniedRetryAfterMs: TOOL_CIRCUIT.OPEN_MS - 30_000 });
+        } finally {
+            clock.mockRestore();
+        }
     });
 
     it('서킷을 여는 실패들(실행한 호출)에는 넘기지 않는다 — 그 뒤 호출부터 circuit', async () => {
@@ -60,6 +69,20 @@ describe('runTool — 서킷 차단', () => {
         }
         expect(denials).toEqual([]);
         await runTool(mcp, TOOL, {}, USER, undefined, undefined, undefined, undefined, (d) => denials.push(d));
-        expect(denials).toEqual([{ kind: 'circuit' }]);
+        expect(denials).toEqual([{ kind: 'circuit', retryAfterMs: expect.any(Number) }]);
+    });
+});
+
+describe('스텝 표지 — 남은 차단 시간은 서킷 차단의 0 이상 정수만(tool-contract/tool-denial 한 규칙)', () => {
+    it.each([
+        [{ kind: 'circuit', retryAfterMs: 0 }, { deniedPolicy: 'circuit', deniedRetryAfterMs: 0 }],
+        [{ kind: 'circuit', retryAfterMs: 600_000 }, { deniedPolicy: 'circuit', deniedRetryAfterMs: 600_000 }],
+        [{ kind: 'circuit' }, { deniedPolicy: 'circuit' }],
+        [{ kind: 'circuit', retryAfterMs: -1 }, { deniedPolicy: 'circuit' }],
+        [{ kind: 'circuit', retryAfterMs: 1.5 }, { deniedPolicy: 'circuit' }],
+        [{ kind: 'circuit', retryAfterMs: Number.NaN }, { deniedPolicy: 'circuit' }],
+        [{ kind: 'hook', retryAfterMs: 60_000 }, { deniedPolicy: 'hook' }], // 정책 거절에는 풀리는 시각이 없다
+    ] as Array<[ToolPolicyDenial, unknown]>)('%j → %j', (denial, step) => {
+        expect(policyStepDenial(denial)).toEqual(step);
     });
 });

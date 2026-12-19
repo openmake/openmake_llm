@@ -113,6 +113,12 @@ export type ToolPolicyDenialKind = 'role' | 'hook' | 'egress' | 'args' | 'ssrf' 
 /** 실행하지 않은 호출의 표지(정책 거절·서킷 차단) — 모델에게 가는 글(content)·오류 분류와 따로 간다. 채팅 도구 카드가 "거절됨 · 사유"(서킷은 "일시 차단 · 사유")로 보인다 */
 export interface ToolPolicyDenial {
     kind: ToolPolicyDenialKind;
+    /**
+     * 서킷 차단(circuit)에만 — 막힌 순간 기준 차단이 풀릴 때까지 남은 시간(ms, 0 이상 정수, tool-health 가 계산).
+     * 닫힘·반개방·알 수 없음이면 없다. 화면이 "약 N분 뒤 다시"로 보인다(모델에게 가는 글에는 넣지 않는다).
+     * 옮겨 실을 때는 tool-denial 의 copyToolPolicyDenial 한 규칙을 거친다(다른 종류·잘못된 값은 버린다).
+     */
+    retryAfterMs?: number;
 }
 
 /**

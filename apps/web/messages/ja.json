@@ -732,7 +732,9 @@
       "deniedArgs": "許可されていない引数・パス",
       "deniedSsrf": "許可されていないアドレス",
       "tempBlocked": "一時ブロック",
-      "deniedCircuit": "失敗が続いたため一時停止中"
+      "deniedCircuit": "失敗が続いたため一時停止中",
+      "retryInMinutes": "約{minutes}分後に再試行",
+      "retryWithinMinute": "1分以内に再試行"
     }
   },
   "compare": {
