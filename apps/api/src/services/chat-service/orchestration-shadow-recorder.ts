@@ -26,7 +26,7 @@ export interface OrchestrationTelemetry {
     exposed: string[];
     /** 모델이 실제 호출한 도구 (미호출 = undefined — 모델 재량 직접 답변) */
     called?: string;
-    /** 호출 결과 성공 여부 (도구 결과가 'Error' 로 시작하지 않음) */
+    /** 호출 결과 성공 여부 (도구 결과가 실패 글이 아님 — 도구 카드와 같은 판정, tool-call-notice.isToolErrorResult) */
     success?: boolean;
 }
 
