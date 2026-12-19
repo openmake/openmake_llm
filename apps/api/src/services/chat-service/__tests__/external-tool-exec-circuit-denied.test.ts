@@ -17,7 +17,13 @@ const externalExecute = jest.fn();
 jest.mock('../../../runtime-ports/tool-runtime', () => {
     const { dispatchTool } = jest.requireActual('../../../tool-contract/tool-dispatch');
     const { executeToolSecurely } = jest.requireActual('../../../tool-contract/tool-execution-guard');
-    const deps = { builtInTools: () => [], external: { execute: (...a: unknown[]) => externalExecute(...a), knownToolNames: async () => [] } };
+    // fake_meta_call: 안쪽 실행을 디스패처로 다시 거치는 내장 메타 도구(mcp_call 과 같은 모양) — 안쪽 결과(표지 포함)를 그대로 돌려준다
+    const deps: Record<string, unknown> = { external: { execute: (...a: unknown[]) => externalExecute(...a), knownToolNames: async () => [] } };
+    const metaCall = {
+        tool: { name: 'fake_meta_call', description: 't', inputSchema: { type: 'object', properties: {} } },
+        handler: (args: Record<string, unknown>, ctx: unknown) => dispatchTool(String(args.tool), {}, ctx, deps),
+    };
+    deps.builtInTools = () => [metaCall];
     return {
         ...jest.requireActual('../../../runtime-ports/tool-runtime'),
         getToolRuntime: () => ({
@@ -93,5 +99,41 @@ describe('executeExternalTool — 서킷 차단은 결과 요약에 denied·deni
         await executeExternalTool(noticeDeps(next), TOOL, {});
         expect(externalExecute).toHaveBeenCalledTimes(TOOL_CIRCUIT.FAILURE_THRESHOLD);
         expect(resultsOf(next)[0].summary).toMatchObject({ ok: false, denied: true, deniedPolicy: 'circuit' });
+    });
+});
+
+describe('executeExternalTool — 서킷 차단의 남은 시간은 요약 deniedRetryAfterMs 로 간다(시계 고정)', () => {
+    let now = 1_700_000_000_000;
+    let clock: jest.SpyInstance<number, []>;
+    beforeEach(() => { now = 1_700_000_000_000; clock = jest.spyOn(Date, 'now').mockImplementation(() => now); });
+    afterEach(() => clock.mockRestore());
+
+    it('막힌 순간 기준 값 — 모델에게 가는 글에는 넣지 않는다', async () => {
+        openCircuit();
+        now += 45_000;
+        const events: Event[] = [];
+        const out = await executeExternalTool(noticeDeps(events), TOOL, {});
+        const summary = resultsOf(events)[0].summary!;
+        expect(summary).toMatchObject({ ok: false, denied: true, deniedPolicy: 'circuit', deniedRetryAfterMs: TOOL_CIRCUIT.OPEN_MS - 45_000 });
+        const notice = circuitOpenNotice(TOOL);
+        expect(out).toBe(`Error: ${formatToolError(notice, classifyToolError(notice))}`);
+        expect(out).not.toContain(String(TOOL_CIRCUIT.OPEN_MS - 45_000));
+    });
+
+    it('mcp_call 같은 메타 도구가 안쪽 서킷 차단을 돌려줘도 값이 지워지지 않는다', async () => {
+        openCircuit();
+        now += 200_000;
+        const events: Event[] = [];
+        await executeExternalTool(noticeDeps(events), 'fake_meta_call', { tool: TOOL });
+        expect(externalExecute).not.toHaveBeenCalled();
+        expect(resultsOf(events)[0].summary).toMatchObject({ denied: true, deniedPolicy: 'circuit', deniedRetryAfterMs: TOOL_CIRCUIT.OPEN_MS - 200_000 });
+    });
+
+    it('일반 실패에는 없다', async () => {
+        externalExecute.mockResolvedValueOnce(failure('upstream timeout (503)'));
+        const events: Event[] = [];
+        await executeExternalTool(noticeDeps(events), TOOL, {});
+        expect(resultsOf(events)[0].summary).not.toHaveProperty('deniedRetryAfterMs');
+        expect(resultsOf(events)[0].summary).not.toHaveProperty('denied');
     });
 });

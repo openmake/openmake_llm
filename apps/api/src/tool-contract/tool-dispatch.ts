@@ -16,7 +16,8 @@ import { MCP_NAMESPACE_SEPARATOR } from './types';
 import { isToolRestrictedForRole } from './tool-role-gate';
 import { ABORTED_CLASSIFICATION, classifyToolError, formatToolError } from './tool-error-classifier';
 import { withToolNameSuggestions } from './tool-name-suggest';
-import { isToolCircuitOpen, recordToolResult } from './tool-health';
+import { getToolCircuitRetryAfterMs, isToolCircuitOpen, recordToolResult } from './tool-health';
+import { copyToolPolicyDenial } from './tool-denial';
 import { runPreHooks, runPostHooks, type ToolHookContext } from './tool-hooks';
 import './default-hooks';
 import { withSpan } from '../observability/otel';
@@ -111,7 +112,10 @@ export async function dispatchTool(
         };
         /** `record:false` 는 서킷 자신이 낸 거절 — 세면 차단이 스스로를 연장한다. */
         /** `aborted`: 호출자가 끊었다(#1472) — 서킷에는 실패도 성공도 아니다(기록하지 않는다). */
-        /** `denial`: 정책이 막았거나 서킷이 잠시 막아 실행하지 않았다 — 결과에 그대로 싣는다(도구 카드의 거절·일시 차단 표시). 글·분류·서킷 기록은 바꾸지 않는다. */
+        /**
+         * `denial`: 정책이 막았거나 서킷이 잠시 막아 실행하지 않았다 — 결과에 싣는다(도구 카드의 거절·일시 차단 표시). 글·분류·서킷 기록은 바꾸지 않는다.
+         * 옮길 때는 종류와 서킷의 남은 차단 시간(retryAfterMs)만 — copyToolPolicyDenial 한 규칙(메타 도구가 이어 싣는 안쪽 표지도 이 길이다).
+         */
         const fail = (rawMessage: string, opts: { record?: boolean; aborted?: boolean; denial?: ToolPolicyDenial } = {}): MCPToolResult => {
             const c = opts.aborted ? ABORTED_CLASSIFICATION : classifyToolError(rawMessage);
             if (opts.record !== false && !opts.aborted) recordToolResult(name, false, c.category);
@@ -127,7 +131,7 @@ export async function dispatchTool(
                 isError: true,
                 errorCategory: c.category,
                 retryable: c.retryable,
-                ...(opts.denial ? { denial: { kind: opts.denial.kind } } : {}),
+                ...(opts.denial ? { denial: copyToolPolicyDenial(opts.denial) } : {}),
             };
         };
         // 호출자 중단 판정(#1472) — 결과 문구가 아니라 호출자 신호로. 대기(훅·실제 호출)가 끝날 때마다 다시 본다 —
@@ -173,8 +177,13 @@ export async function dispatchTool(
 
         // 서킷 차단 도구는 실행하지 않고 즉시 거절한다. 노출에서 빠져도 모델이 이름을
         // 기억해 호출할 수 있으므로 2차 방어가 필요하다(그리고 죽은 서버를 두드리지 않는다).
+        // 표지에는 막힌 순간 기준 남은 차단 시간도 싣는다(화면의 "약 N분 뒤 다시") — 모르면(OPEN 이 아니면) 싣지 않는다. 글은 그대로다.
         if (isToolCircuitOpen(name)) {
-            return fail(circuitOpenNotice(name), { record: false, denial: { kind: 'circuit' } });
+            const retryAfterMs = getToolCircuitRetryAfterMs(name);
+            return fail(circuitOpenNotice(name), {
+                record: false,
+                denial: { kind: 'circuit', ...(retryAfterMs !== undefined ? { retryAfterMs } : {}) },
+            });
         }
 
         // 역할 게이트 2차 방어 — 노출 필터(filterRestrictedTools)에서 빠진 고위험 서버 도구를

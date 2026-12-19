@@ -15,6 +15,7 @@ import { getActiveChatTurnIntegrations } from './turn-integrations';
 import { recordByokCallUsage } from '../cost/byok-usage';
 import { toolResultMaxChars } from '../../tools/tool-results';
 import { toolContentToText } from '../../tool-contract/tool-content-text';
+import { copyToolPolicyDenial } from '../../tool-contract/tool-denial';
 import { recordToolResultTruncation } from '../tool-result-truncation-recorder';
 import { getToolRuntime } from '../../runtime-ports/tool-runtime';
 import { isPersistableUserId } from '../../utils/user-id-validation';
@@ -78,8 +79,9 @@ async function runExternalTool(
 
         if (result.answer) side.answer = result.answer;
         if (result.isError) {
-            // 정책이나 서킷이 막아 실행하지 않은 호출 — 거절한 자리가 실은 표지를 도구 카드 요약으로 넘긴다(모델에게 가는 글은 그대로)
-            if (result.denial) side.denial = { kind: result.denial.kind };
+            // 정책이나 서킷이 막아 실행하지 않은 호출 — 거절한 자리가 실은 표지를 도구 카드 요약으로 넘긴다(모델에게 가는 글은 그대로).
+            // 종류와 서킷의 남은 차단 시간만 옮긴다(copyToolPolicyDenial).
+            if (result.denial) side.denial = copyToolPolicyDenial(result.denial);
             return `Error: ${toolContentToText(result.content)}`;
         }
         // 실패한 호출의 스킬은 쓰이지 않았으니 성공했을 때만 알린다

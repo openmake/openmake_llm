@@ -68,7 +68,8 @@ public struct WsServerEvent: Codable {
     /// chat_approval_decided.reason 과 같은 어휘(user 사람이 거절 · timeout/parked 무응답 · unattended 승인 창을
     /// 띄울 수 없는 클라이언트 · policy_floor 정책 바닥). 시작 알림 없이 이 결과만 온다(durationMs 0). deniedPolicy: 도구 실행
     /// 안에서 정책이나 서킷이 막은 호출의 종류(ToolPolicyDenialKind, circuit 이면 "일시 차단") — 시작 알림 뒤에 온다(그 "실행 중"
-    /// 항목을 닫는다). deniedReason 과 함께 실리지 않는다.
+    /// 항목을 닫는다). deniedReason 과 함께 실리지 않는다. deniedRetryAfterMs: 서킷 차단(deniedPolicy circuit)에만 —
+    /// 막힌 순간 기준 차단이 풀릴 때까지 남은 시간(ms, 0 이상 정수). 받은 시각 기준으로 "약 N분 뒤 다시"를 붙인다. 모르면 없다.
     public let summary: SummaryUnion?
     public let issues: String?
     public let sessionID: String?
@@ -1123,20 +1124,25 @@ public extension Step {
 /// 에이전트 작업 스텝의 거절 표지 — 도구 호출을 실행하지 않은 까닭(백엔드 agent-task/step-denial 과 같은 값, 스텝의 denial 칸).
 /// 어휘는 채팅 도구 카드 요약(mcp_tool_result.summary)과 같고 둘 중 하나만 실린다: deniedReason: 승인을 받지 못했다(사람의
 /// 거절·무응답 만료·승인 창 없음·정책 바닥, 중단은 싣지 않는다) · deniedPolicy: 도구 실행 안에서 정책이나 서킷이 막았다(종류 — circuit
-/// 이면 "일시 차단"). 거절한 자리가 싣는다 — 일반 실패·성공·옛 스텝에는 없다.
+/// 이면 "일시 차단"). 거절한 자리가 싣는다 — 일반 실패·성공·옛 스텝에는 없다. deniedRetryAfterMs: 서킷 차단(deniedPolicy
+/// circuit)에만 — 막힌 순간 기준 차단이 풀릴 때까지 남은 시간(ms, 0 이상 정수). 스텝은 나중에 다시 열리므로 화면은 스텝 기록
+/// 시각(created_at, 진행 알림은 ts) + 이 값으로 지금 기준 남은 시간을 셈하고, 지났으면 시간을 보이지 않는다. 모르면 없다.
 // MARK: - AgentTaskStepDenial
 public struct AgentTaskStepDenial: Codable {
     public let deniedReason: DeniedReasonEnum?
     public let deniedPolicy: ToolPolicyDenialKind?
+    public let deniedRetryAfterMS: Double?
 
     public enum CodingKeys: String, CodingKey {
         case deniedReason = "deniedReason"
         case deniedPolicy = "deniedPolicy"
+        case deniedRetryAfterMS = "deniedRetryAfterMs"
     }
 
-    public init(deniedReason: DeniedReasonEnum?, deniedPolicy: ToolPolicyDenialKind?) {
+    public init(deniedReason: DeniedReasonEnum?, deniedPolicy: ToolPolicyDenialKind?, deniedRetryAfterMS: Double?) {
         self.deniedReason = deniedReason
         self.deniedPolicy = deniedPolicy
+        self.deniedRetryAfterMS = deniedRetryAfterMS
     }
 }
 
@@ -1160,11 +1166,13 @@ public extension AgentTaskStepDenial {
 
     func with(
         deniedReason: DeniedReasonEnum?? = nil,
-        deniedPolicy: ToolPolicyDenialKind?? = nil
+        deniedPolicy: ToolPolicyDenialKind?? = nil,
+        deniedRetryAfterMS: Double?? = nil
     ) -> AgentTaskStepDenial {
         return AgentTaskStepDenial(
             deniedReason: deniedReason ?? self.deniedReason,
-            deniedPolicy: deniedPolicy ?? self.deniedPolicy
+            deniedPolicy: deniedPolicy ?? self.deniedPolicy,
+            deniedRetryAfterMS: deniedRetryAfterMS ?? self.deniedRetryAfterMS
         )
     }
 
@@ -1233,13 +1241,15 @@ public enum SummaryUnion: Codable {
 /// chat_approval_decided.reason 과 같은 어휘(user 사람이 거절 · timeout/parked 무응답 · unattended 승인 창을
 /// 띄울 수 없는 클라이언트 · policy_floor 정책 바닥). 시작 알림 없이 이 결과만 온다(durationMs 0). deniedPolicy: 도구 실행
 /// 안에서 정책이나 서킷이 막은 호출의 종류(ToolPolicyDenialKind, circuit 이면 "일시 차단") — 시작 알림 뒤에 온다(그 "실행 중"
-/// 항목을 닫는다). deniedReason 과 함께 실리지 않는다.
+/// 항목을 닫는다). deniedReason 과 함께 실리지 않는다. deniedRetryAfterMs: 서킷 차단(deniedPolicy circuit)에만 —
+/// 막힌 순간 기준 차단이 풀릴 때까지 남은 시간(ms, 0 이상 정수). 받은 시각 기준으로 "약 N분 뒤 다시"를 붙인다. 모르면 없다.
 // MARK: - SummaryClass
 public struct SummaryClass: Codable {
     public let args: String?
     public let denied: Bool?
     public let deniedPolicy: ToolPolicyDenialKind?
     public let deniedReason: DeniedReasonEnum?
+    public let deniedRetryAfterMS: Double?
     public let durationMS: Double
     public let ok: Bool
     public let preview: String?
@@ -1249,16 +1259,18 @@ public struct SummaryClass: Codable {
         case denied = "denied"
         case deniedPolicy = "deniedPolicy"
         case deniedReason = "deniedReason"
+        case deniedRetryAfterMS = "deniedRetryAfterMs"
         case durationMS = "durationMs"
         case ok = "ok"
         case preview = "preview"
     }
 
-    public init(args: String?, denied: Bool?, deniedPolicy: ToolPolicyDenialKind?, deniedReason: DeniedReasonEnum?, durationMS: Double, ok: Bool, preview: String?) {
+    public init(args: String?, denied: Bool?, deniedPolicy: ToolPolicyDenialKind?, deniedReason: DeniedReasonEnum?, deniedRetryAfterMS: Double?, durationMS: Double, ok: Bool, preview: String?) {
         self.args = args
         self.denied = denied
         self.deniedPolicy = deniedPolicy
         self.deniedReason = deniedReason
+        self.deniedRetryAfterMS = deniedRetryAfterMS
         self.durationMS = durationMS
         self.ok = ok
         self.preview = preview
@@ -1288,6 +1300,7 @@ public extension SummaryClass {
         denied: Bool?? = nil,
         deniedPolicy: ToolPolicyDenialKind?? = nil,
         deniedReason: DeniedReasonEnum?? = nil,
+        deniedRetryAfterMS: Double?? = nil,
         durationMS: Double? = nil,
         ok: Bool? = nil,
         preview: String?? = nil
@@ -1297,6 +1310,7 @@ public extension SummaryClass {
             denied: denied ?? self.denied,
             deniedPolicy: deniedPolicy ?? self.deniedPolicy,
             deniedReason: deniedReason ?? self.deniedReason,
+            deniedRetryAfterMS: deniedRetryAfterMS ?? self.deniedRetryAfterMS,
             durationMS: durationMS ?? self.durationMS,
             ok: ok ?? self.ok,
             preview: preview ?? self.preview

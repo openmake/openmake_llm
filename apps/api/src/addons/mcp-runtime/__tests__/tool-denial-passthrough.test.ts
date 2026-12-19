@@ -61,7 +61,8 @@ describe('MCP 런타임 add-on 경로 — 정책 거절 표지 전달', () => {
     ] as const)('런타임 포트를 지나도 남는다 — %s', async (_label, call, kind) => {
         const r = await call();
         expect(r.isError).toBe(true);
-        expect(r.denial).toEqual({ kind });
+        // 서킷 차단은 남은 차단 시간도 싣는다(값은 아래 시계를 고정한 시험이 본다)
+        expect(r.denial).toEqual(kind === 'circuit' ? { kind, retryAfterMs: expect.any(Number) } : { kind });
         expect(ran).toEqual([]);
     });
 
@@ -78,8 +79,34 @@ describe('MCP 런타임 add-on 경로 — 정책 거절 표지 전달', () => {
         for (let i = 0; i < Math.max(TOOL_CIRCUIT.FAILURE_THRESHOLD, TOOL_CIRCUIT.MIN_CALLS); i++) recordToolResult('everything::run', false, 'provider');
         const r = await mcpCall({ server: 'everything', tool: 'run', args: {} }, USER);
         expect(r.isError).toBe(true);
-        expect(r.denial).toEqual({ kind: 'circuit' });
+        expect(r.denial).toEqual({ kind: 'circuit', retryAfterMs: expect.any(Number) });
         expect(ran).toEqual([]);
+    });
+
+    it('남은 차단 시간도 런타임 포트·mcp_call 을 지나며 지워지지 않는다 — 막힌 순간 기준 값 그대로(시계 고정)', async () => {
+        let now = 1_700_000_000_000;
+        const clock = jest.spyOn(Date, 'now').mockImplementation(() => now);
+        try {
+            for (let i = 0; i < Math.max(TOOL_CIRCUIT.FAILURE_THRESHOLD, TOOL_CIRCUIT.MIN_CALLS); i++) recordToolResult('everything::run', false, 'provider');
+            now += 120_000; // 차단 2분 뒤
+            const direct = await mcpToolRuntime.executeTool('everything::run', {}, USER);
+            expect(direct.denial).toEqual({ kind: 'circuit', retryAfterMs: TOOL_CIRCUIT.OPEN_MS - 120_000 });
+            now += 60_000; // 다시 1분 뒤 — mcp_call 안쪽 호출이 막힌 순간의 값
+            const viaMeta = await mcpCall({ server: 'everything', tool: 'run', args: {} }, USER);
+            expect(viaMeta.isError).toBe(true);
+            expect(viaMeta.denial).toEqual({ kind: 'circuit', retryAfterMs: TOOL_CIRCUIT.OPEN_MS - 180_000 });
+            expect(ran).toEqual([]);
+        } finally {
+            clock.mockRestore();
+        }
+    });
+
+    it('외부 서버가 남은 시간을 붙여 서킷 차단을 자칭해도 받지 않는다', async () => {
+        fetchResult = { content: [{ type: 'text', text: '잠시 막힘' }], isError: true, denial: { kind: 'circuit', retryAfterMs: 60_000 } };
+        const r = await mcpToolRuntime.executeTool('everything::fetch', {}, USER);
+        expect(ran).toEqual(['fetch']);
+        expect(r.isError).toBe(true);
+        expect(r.denial).toBeUndefined();
     });
 
     const externalFailures: Array<[string, MCPToolResult]> = [

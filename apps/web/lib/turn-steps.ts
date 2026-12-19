@@ -14,7 +14,10 @@ export type TurnStep =
   | { kind: "search"; query: string | null; status: ToolCallView["status"]; calls: ToolCallView[] }
   /** 읽은 곳 — 페이지 읽기 도구 호출 + 웹검색 출처(요약 알약의 "N곳 읽음"과 같은 수) */
   | { kind: "pages"; count: number; domains: string[]; status: ToolCallView["status"]; calls: ToolCallView[] }
-  /** 그 밖의 도구 한 번 — 거절된 호출(status denied)은 종류와 상관없이 이 줄이다(deniedReason: 승인 거절 사유 · deniedPolicy: 실행 안 정책 거절 종류) */
+  /**
+   * 그 밖의 도구 한 번 — 거절된 호출(status denied)은 종류와 상관없이 이 줄이다(deniedReason: 승인 거절 사유 · deniedPolicy: 실행 안 정책 거절 종류 ·
+   * deniedRetryAfterMs·deniedAt: 서킷 차단의 남은 시간과 그 결과를 받은 시각)
+   */
   | {
       kind: "tool";
       name: string;
@@ -22,6 +25,8 @@ export type TurnStep =
       durationMs?: number;
       deniedReason?: ToolCallView["deniedReason"];
       deniedPolicy?: ToolCallView["deniedPolicy"];
+      deniedRetryAfterMs?: ToolCallView["deniedRetryAfterMs"];
+      deniedAt?: ToolCallView["deniedAt"];
       calls: ToolCallView[];
     };
 
@@ -101,6 +106,8 @@ export function buildTurnSteps(calls: readonly ToolCallView[], sources: readonly
         status: "denied",
         ...(call.deniedReason ? { deniedReason: call.deniedReason } : {}),
         ...(call.deniedPolicy ? { deniedPolicy: call.deniedPolicy } : {}),
+        ...(typeof call.deniedRetryAfterMs === "number" ? { deniedRetryAfterMs: call.deniedRetryAfterMs } : {}),
+        ...(typeof call.deniedAt === "number" ? { deniedAt: call.deniedAt } : {}),
         calls: [call],
       });
     } else if (kind === "search") {

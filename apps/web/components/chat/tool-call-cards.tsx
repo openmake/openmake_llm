@@ -4,7 +4,7 @@ import { useTranslations } from "next-intl";
 import { ChevronRight, FileText, Search, Wrench } from "lucide-react";
 import type { SearchSourceRef } from "@openmake/shared-types";
 import type { ToolCallView } from "@/lib/tool-calls";
-import { useDeniedLabel } from "@/lib/tool-denial-labels";
+import { retryAtOf, useDeniedLabel, useRetryNow } from "@/lib/tool-denial-labels";
 import { buildTurnSteps, type TurnStep } from "@/lib/turn-steps";
 import { cn } from "@/lib/utils";
 
@@ -28,13 +28,15 @@ export function ToolCallCards({ calls, sources = [] }: { calls: readonly ToolCal
   const t = useTranslations("chat.toolCards");
   const deniedLabel = useDeniedLabel();
   const steps = buildTurnSteps(calls, sources);
+  // 서킷 차단의 남은 시간 기준 — 그 결과를 받은 시각(deniedAt). 문구가 바뀌는 순간에만 지금을 다시 읽는다(lib/tool-denial-labels)
+  const now = useRetryNow(steps.map((s) => (s.kind === "tool" && s.status === "denied" ? retryAtOf(s, s.deniedAt) : null)));
   if (steps.length === 0) return null;
   const labelOf = (s: TurnStep): string => {
     if (s.kind === "search") return s.query ? t("searchFor", { query: s.query }) : t("search");
     if (s.kind === "pages") return [t("pagesRead", { count: s.count }), ...s.domains].join(" · ");
     // 실행하지 않았으니 시간은 없다 — "거절됨 · 사유"(승인 거절 사유 또는 실행 안 정책 거절 종류, 모르는 값이면 "거절됨"만).
-    // 서킷 차단은 "일시 차단 · 사유" — 머리말은 lib/tool-denial-labels 가 고른다(색·data-step-status 는 거절과 같다)
-    if (s.status === "denied") return deniedLabel(s);
+    // 서킷 차단은 "일시 차단 · 사유 · 약 N분 뒤 다시" — 머리말·남은 시간은 lib/tool-denial-labels 가 고른다(색·data-step-status 는 거절과 같다)
+    if (s.status === "denied") return deniedLabel(s, { since: s.deniedAt, now });
     const state = s.status === "running" ? t("running") : s.status === "error" ? t("failed") : t("done");
     const time = typeof s.durationMs === "number" ? ` · ${t("duration", { seconds: (s.durationMs / 1000).toFixed(1) })}` : "";
     return `${state}${time}`;

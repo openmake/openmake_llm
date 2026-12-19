@@ -137,6 +137,27 @@ export function recordToolResult(tool: string, ok: boolean, category?: string): 
     evictIfNeeded();
 }
 
+/**
+ * OPEN 이면 차단이 풀릴 때까지 남은 시간(ms, 0 이상 정수), 아니면 null.
+ * 관측 스냅샷(opensInMs)과 서킷이 막은 호출의 표지(getToolCircuitRetryAfterMs → denial.retryAfterMs)가 함께 쓰는 한 계산이다.
+ * cooldown 이 지났는데 아직 반개방으로 바뀌지 않은 엔트리(다음 isToolCircuitOpen 이 바꾼다)는 0.
+ */
+function remainingOpenMs(e: CircuitEntry, now: number): number | null {
+    return e.state === 'open' ? Math.max(0, Math.ceil(e.openMs - (now - e.openedAt))) : null;
+}
+
+/**
+ * 이 도구의 차단이 풀릴 때까지 남은 시간(ms, 0 이상 정수) — 디스패처가 서킷 거절 표지(denial.retryAfterMs)에 싣는다.
+ * OPEN 일 때만 값이 있다 — 닫힘·반개방·추적하지 않는 도구(범위 밖·엔트리 없음)는 undefined.
+ * 상태를 바꾸지 않는다(반개방 전이는 isToolCircuitOpen 만 한다). 재차단(반개방 실패)으로 늘어난 차단 시간이 그대로 반영된다.
+ */
+export function getToolCircuitRetryAfterMs(tool: string): number | undefined {
+    if (!inScope(tool)) return undefined;
+    const e = entries.get(tool);
+    if (!e) return undefined;
+    return remainingOpenMs(e, Date.now()) ?? undefined;
+}
+
 /** 관측용 스냅샷 — closed 로 돌아온 엔트리도 최근 실패 이력을 보여주기 위해 포함한다. */
 export function getCircuitSnapshot(): Array<{
     tool: string;
@@ -155,8 +176,8 @@ export function getCircuitSnapshot(): Array<{
             failuresInWindow: trim(e.failures, now).length,
             callsInWindow: trim(e.calls, now).length,
             openMs: e.openMs,
-            // OPEN 이면 해제까지 남은 시간(ms), 아니면 null.
-            opensInMs: e.state === 'open' ? Math.max(0, e.openMs - (now - e.openedAt)) : null,
+            // OPEN 이면 해제까지 남은 시간(ms), 아니면 null — 서킷 거절 표지의 남은 시간과 같은 계산(remainingOpenMs).
+            opensInMs: remainingOpenMs(e, now),
             lastCategory: e.lastCategory,
         }))
         .sort((a, b) => (a.state === b.state ? b.failuresInWindow - a.failuresInWindow : a.state === 'open' ? -1 : 1));

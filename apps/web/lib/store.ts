@@ -122,8 +122,11 @@ export interface AgentTaskState {
   failureClass?: string | null;
   /** 멈춘 작업이 기다리는 것 — device_wait 면 로컬 기기 연결을 기다린다(승인 대기와 구분해 보인다). */
   waitReason?: string;
-  /** 방금 실행된 스텝 요약(4-5 실시간 스트림) — "현재 단계" 라인 표시. denial: 실행하지 않은 호출의 거절 표지(거절 스텝에만). */
-  lastStep?: { stepType: string; toolName?: string; preview?: string; denial?: AgentTaskStepDenial };
+  /**
+   * 방금 실행된 스텝 요약(4-5 실시간 스트림) — "현재 단계" 라인 표시. denial: 실행하지 않은 호출의 거절 표지(거절 스텝에만).
+   * at: 서버가 그 진행 알림을 낸 시각(ts, 없으면 받은 시각 epoch ms) — 서킷 차단의 남은 시간을 지금 기준으로 다시 셈하는 기준.
+   */
+  lastStep?: { stepType: string; toolName?: string; preview?: string; denial?: AgentTaskStepDenial; at?: number };
   /** 로컬 실행 worktree 격리 상태(200) — 서버 값(진행 이벤트·작업 조회)을 그대로. 없으면 표시 없음. */
   isolation?: AgentTaskIsolation;
   /** 문구를 보고 자동 위임한 작업이면 그 까닭 — 토글로 시작한 작업엔 없다. */
@@ -771,7 +774,8 @@ export const useAppStore = create<AppState>()(
   },
   removeFollowup: (id) => set((s) => ({ followupQueue: removeFollowup(s.followupQueue, id) })),
   toolCallStarted: (toolName) => set((s) => ({ turnToolCalls: startToolCall(s.turnToolCalls, toolName) })),
-  toolCallFinished: (toolName, summary) => set((s) => ({ turnToolCalls: finishToolCall(s.turnToolCalls, toolName, summary) })),
+  // 받은 시각 — 서킷 차단의 남은 시간("약 N분 뒤 다시")을 지금 기준으로 다시 셈하는 기준(lib/tool-denial-labels)
+  toolCallFinished: (toolName, summary) => set((s) => ({ turnToolCalls: finishToolCall(s.turnToolCalls, toolName, summary, Date.now()) })),
   commitTurnToolCalls: () =>
     set((s) => {
       if (s.turnToolCalls.length === 0) return {};

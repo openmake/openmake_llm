@@ -13,6 +13,7 @@ import { AGENT_TASK_LIMITS, TOOL_RESULT_TRUNCATION } from '../../config/runtime-
 import { toolResultMaxChars } from '../../tools/tool-results';
 import { truncateToolResult } from './tool-result-truncate';
 import { toolContentToText } from '../../tool-contract/tool-content-text';
+import { copyToolPolicyDenial } from '../../tool-contract/tool-denial';
 import { recordToolResultTruncation } from '../tool-result-truncation-recorder';
 import { createLogger } from '../../utils/logger';
 
@@ -133,7 +134,7 @@ export async function runTool(
             path: 'agent_task', toolName: name, rawChars: raw.length, capChars: cap,
         });
         const text = (await spill?.(name, raw, cap)) ?? truncateToolResult(raw, cap, TOOL_RESULT_TRUNCATION.HEAD_RATIO);
-        if (r.isError && r.denial) onDenial?.({ kind: r.denial.kind });
+        if (r.isError && r.denial) onDenial?.(copyToolPolicyDenial(r.denial)); // 종류와 서킷의 남은 차단 시간만
         return r.isError ? `Error: ${text}` : text;
     } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
