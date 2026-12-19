@@ -13,9 +13,10 @@ import { CHAT_ALWAYS_ON_TOOL_NAMES, WEB_SEARCH_TOOL_NAME } from '../../tools/age
 import { getActiveChatTurnIntegrations } from './turn-integrations';
 import { OPS_METRICS_TOOL_ENABLED, OPS_METRICS_INTENT_PATTERNS } from '../../config/ops-metrics';
 import {
-    WEB_SEARCH_INTENT_PATTERNS, PLAN_INTENT_PATTERNS,
+    PLAN_INTENT_PATTERNS,
     CHAT_TOOL_INTENT_GATE_ENABLED, AGENT_TASK_INTENT_PATTERNS,
 } from '../../config/runtime-limits';
+import { webSearchDirectiveOf } from '../../tools/web-search/search-directive';
 import { createLogger } from '../../utils/logger';
 import type { ToolDefinition } from '../../llm';
 
@@ -39,6 +40,14 @@ export function selectTurnTools(params: {
 }): ToolDefinition[] {
     const { allTools, merged, userMcpAutoOn, tailWebGround } = params;
     const msg = params.message ?? '';
+    // 사용자가 이 턴의 웹 검색을 메시지로 막았다("웹 검색은 하지 마") — 웹 토글을 끈 턴과 같은 길로 보낸다(2026-12-19).
+    // 이름을 적어 부탁한 다른 도구(extract_webpage 등)는 그대로 실린다. 판정은 tools/web-search/search-directive.
+    const searchDirective = webSearchDirectiveOf(msg);
+    const userBlockedSearch = searchDirective === 'prohibited';
+    if (userBlockedSearch && params.webSearchOff !== true) {
+        logger.info('[WebSearch] 사용자가 이 턴의 웹 검색을 막았다 — web_search 기본 제공·강제 포함 안 함');
+    }
+    const webSearchOff = params.webSearchOff === true || userBlockedSearch;
     // 토글 없이 항상 제공: 에이전트 작업 조회 + 웹 검색 + (플래그 ON 시) MCP 진행적 공개 메타 도구.
     // 프롬프트 다이어트(2026-09-05): agent_task_list/get 은 작업 상태를 묻는 턴에만 —
     // 7일 실측 호출 0회인데 매 턴 ≈470 토큰. 게이트 OFF 면 종전(상시).
@@ -48,8 +57,8 @@ export function selectTurnTools(params: {
     // 종전엔 검색 의도 문구("검색해줘"·"조사해줘"·시점어+시세)에 걸린 턴에만 실려, "클로드 듀엣과 메타 뮤즈는 어떻게 달라?"
     // 같은 질문 4번에서 검색이 한 번도 일어나지 않았다(모델이 주소를 짐작해 extract_webpage 만 되풀이). 빼는 것은 두 경우뿐:
     // 산출물 턴(상시 도구가 산출물 대신 불리던 통제실험 — 검색 의도·토글·스킬로 온 web_search 는 아래·merged 로 그대로 남는다)과
-    // 요청이 명시적으로 끈 턴.
-    const webSearchByDefault = params.artifactTurn !== true && params.webSearchOff !== true;
+    // 요청이 명시적으로 끈 턴(웹 토글을 끈 턴·사용자가 메시지로 막은 턴).
+    const webSearchByDefault = params.artifactTurn !== true && !webSearchOff;
     const baseAlwaysOn = CHAT_ALWAYS_ON_TOOL_NAMES.filter((n) =>
         (agentTaskWanted || !n.startsWith('agent_task_')) && (webSearchByDefault || n !== WEB_SEARCH_TOOL_NAME));
     // MCP 메타 도구(F13.2 진행적 공개)는 MCP 런타임 add-on 이 `forceIncludeTools` 로 실어 준다 —
@@ -78,8 +87,8 @@ export function selectTurnTools(params: {
     // 명시적 웹 검색 요청이면 web_search 를 강제 포함한다 — 기본 제공에서 빠지는 산출물 턴("검색해서 보고서 작성해")에도
     // 검색이 실리게 한다(2026-07-17 Discord: 도구가 목록에 없어 모델이 "검색 불가" 로 답하던 결함). 포함되면 외부 경로의
     // 첫 턴 tool_choice 강제(external-tool-plan)까지 연쇄 작동한다. 요청이 명시적으로 끈 턴은 넣지 않는다(사전 검색과 같은 기준).
-    if (params.webSearchOff !== true
-        && (WEB_SEARCH_INTENT_PATTERNS.some((re) => re.test(msg)) || tailWebGround === true)) {
+    // 검색 요청은 하지 말라는 말 안의 "웹 검색" 을 요청으로 읽지 않는 판정(search-directive)으로 본다.
+    if (!webSearchOff && (searchDirective === 'requested' || tailWebGround === true)) {
         const ws = allTools.find((x) => x.function.name === WEB_SEARCH_TOOL_NAME);
         if (ws && !finalCombined.some((x) => x.function.name === ws.function.name)) {
             finalCombined = [...finalCombined, ws];

@@ -1,5 +1,5 @@
 {
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "도구 선택·인자 골든셋(F26.2) — 사용자 의도 기준 라벨. mock 은 노출 집합, real 은 첫 턴 호출을 판정한다.",
   "cases": [
     {
@@ -539,6 +539,31 @@
       "tags": [
         "negative",
         "artifact"
+      ]
+    },
+    {
+      "id": "tool-ws-off-001",
+      "query": "extract_webpage 도구로 https://example.com/health 를 그대로 읽어 줘. 웹 검색은 하지 마.",
+      "expectedTool": "extract_webpage",
+      "forbiddenTools": [
+        "web_search"
+      ],
+      "language": "ko",
+      "tags": [
+        "negative",
+        "search-prohibited"
+      ]
+    },
+    {
+      "id": "tool-ws-off-002",
+      "query": "Don't search the web, just explain what HTTP status 418 means.",
+      "forbiddenTools": [
+        "web_search"
+      ],
+      "language": "en",
+      "tags": [
+        "negative",
+        "search-prohibited"
       ]
     },
     {

@@ -17,7 +17,7 @@
 import { getActiveChatTurnIntegrations } from './turn-integrations';
 import {
     ARTIFACT_REQUEST_SUPPRESSED_TOOLS, ARTIFACT_INTENT_PATTERNS,
-    WEB_SEARCH_INTENT_PATTERNS, REPORT_INTENT_PATTERNS,
+    REPORT_INTENT_PATTERNS,
     TASK_DELEGATE_INTENT_PATTERNS,
     SPAWN_INTENT_PATTERNS, CHAT_TOOL_INTENT_GATE_ENABLED,
     PLAN_INTENT_PATTERNS, CHAT_ASK_USER,
@@ -28,6 +28,7 @@ import { buildChatDelegateTool } from './chat-delegate';
 import { buildAskUserTool } from './ask-user';
 import { buildSpawnAgentsTool } from '../agent-spawn/spawn-agents';
 import { buildDelegateAgentTaskTool, contributedOrchestrationTools } from './orchestration-dispatch';
+import { webSearchDirectiveOf } from '../../tools/web-search/search-directive';
 import type { ToolDefinition } from '../../llm';
 import type { ToolRequirement } from '../../llm/external-tool-policy';
 import type { ChatMessageRequest } from '../chat-service-types';
@@ -191,14 +192,19 @@ export function buildExternalToolPlan(params: {
     // 명시적 웹 검색 요청이면 첫 턴에 web_search 를 강제한다 — 봇 히스토리에 남은
     // "검색 불가/오프라인" 자기 발언 재주입 시 qwen 이 시스템 지시로도 교정되지 않고
     // 도구 호출을 거부하는 환각의 결정적 차단 (카카오 tool_choice 강제와 동일 선례).
+    // "웹 검색은 하지 마" 는 요청이 아니다(search-directive) — 사용자가 메시지 전체로 막은 턴은 사실 꼬리 근거로도 강제하지 않는다
+    // (웹 토글을 끈 턴처럼 선별 단계가 이미 빼지만, 토글·스킬로 실린 web_search 를 여기서 강제하지 않게 한 번 더 본다).
+    const searchDirective = webSearchDirectiveOf(req.message);
     const forcedWebSearchToolName = !installFirst && !forcedIntegrationToolName
-        && (WEB_SEARCH_INTENT_PATTERNS.some((re) => re.test(req.message ?? '')) || tailWebGround === true)
+        && (searchDirective === 'requested' || (tailWebGround === true && searchDirective !== 'prohibited'))
         ? tools.find((t) => t.function.name === 'web_search')?.function.name
         : undefined;
     if (forcedWebSearchToolName) {
         logger.info(tailWebGround === true
             ? '[TailGate] Stage 2B factual tail — 첫 턴 tool_choice 강제: web_search'
             : '[WebSearch] 명시적 검색 요청 — 첫 턴 tool_choice 강제: web_search');
+    } else if (searchDirective === 'prohibited' && toolNames.includes('web_search')) {
+        logger.info('[WebSearch] 사용자가 이 턴의 웹 검색을 막았다 — 첫 턴 web_search 강제 안 함');
     }
     // 명시적 계획수립 요청이면 첫 턴에 create_plan 을 강제한다 — 넛지만으론 qwen 이
     // 도구 대신 자체 계획 텍스트로 이탈해 review role(계획 모델 배정)이 발동하지 않는다

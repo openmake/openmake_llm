@@ -36,6 +36,7 @@ import { createLogger } from '../../utils/logger';
 import { decideEgress } from '../../config/egress-policy';
 import { MESSAGE_URL_PATTERN, URL_STRIPPED_QUERY_MIN_CHARS } from '../../config/message-urls';
 import { preSearchMessageDigest, type PreSearchEvidence } from './pre-search-evidence';
+import { prohibitsWebSearch } from './search-directive';
 
 const logger = createLogger('WebSearchContext');
 
@@ -73,13 +74,17 @@ export async function buildWebSearchContext(opts: {
     userLang: string;
     /** 사용자 웹검색 토글 (UI webSearch=true). */
     webSearchEnabled: boolean;
-    /** enabledTools.web_search === false 처럼 명시적으로 끈 경우. */
+    /** enabledTools.web_search === false 처럼 명시적으로 끈 경우. 메시지로 막은 턴("웹 검색은 하지 마")도 같이 본다(search-directive). */
     explicitlyDisabled?: boolean;
     signal?: AbortSignal;
     /** 원장 귀속 사용자(F25 PR-4) */
     userId?: string;
 }): Promise<BuildWebSearchContextResult> {
-    const { message, userLang, webSearchEnabled, explicitlyDisabled = false, signal } = opts;
+    const { message, userLang, webSearchEnabled, signal } = opts;
+    // 사용자가 이 턴의 웹 검색을 메시지로 막았다 — 웹 토글을 끈 턴과 같다(사전 검색·시사 자동 검색을 하지 않는다, 2026-12-19)
+    const userBlockedSearch = prohibitsWebSearch(message);
+    if (userBlockedSearch && opts.explicitlyDisabled !== true) logger.info('[WebSearch] 사용자가 이 턴의 웹 검색을 막았다 — 사전 검색 건너뜀');
+    const explicitlyDisabled = opts.explicitlyDisabled === true || userBlockedSearch;
 
     const langKeywords = getLocalizedTemplate(CURRENT_EVENTS_KEYWORDS, userLang);
     const allKeywords = [...langKeywords, ...(CURRENT_EVENTS_KEYWORDS['en'] || [])];
@@ -143,7 +148,9 @@ export async function buildWebSearchContext(opts: {
     // 시사 질의인데 외부 데이터를 얻지 못한 경우 환각 방지 안전망 주입.
     // 주소 때문에 사전 검색을 하지 않은 턴은 그 페이지가 근거다(URL 사전 분석 본문·실패 안내) — "웹 검색 결과가 없다·켜 달라"
     // 는 안내를 붙이지 않는다. 사용자가 끈 검색·반출 관문으로 막힌 검색은 종전대로 안내한다.
-    if (isCurrentEventsQuery && !webSearchContext && !skippedForUserUrls) {
+    // 메시지로 검색을 막은 턴도 주소를 줬으면 그 페이지가 근거다 — 종전(주소 턴)처럼 안내를 붙이지 않는다.
+    const pageIsGround = skippedForUserUrls || (userBlockedSearch && userUrlCount > 0);
+    if (isCurrentEventsQuery && !webSearchContext && !pageIsGround) {
         const warning = getStaleDataWarning(userLang);
         webSearchContext = `\n\n## ⚠️ ${warning.header}\n${warning.instruction}\n`;
     }
