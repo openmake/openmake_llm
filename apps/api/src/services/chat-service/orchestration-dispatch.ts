@@ -33,6 +33,8 @@ import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
 import { createLogger } from '../../utils/logger';
 import { isAdminRole } from '../../data/user-manager';
 import { DELEGATE_GUIDE_CLAUSE, orchestrationGuide, type ChatDirectiveLocale } from '../../prompts/chat-turn-directives';
+import { DELEGATE_AGENT_TASK_DESCRIPTION } from '../../prompts/chat-delegate-task';
+import { resolveDelegateAttachments, delegateAttachmentsResult, delegateAttachmentSourceLabel } from './delegate-attachments';
 
 const logger = createLogger('OrchestrationDispatch');
 
@@ -71,11 +73,7 @@ export function buildDelegateAgentTaskTool(): ToolDefinition {
         type: 'function',
         function: {
             name: DELEGATE_AGENT_TASK_TOOL_NAME,
-            description: '파일을 만들거나 코드를 실행해야 하는 요청에 사용합니다 — 백그라운드 에이전트가 '
-                + '샌드박스에서 작업을 수행하고 산출물을 남깁니다(위험 도구는 사용자 승인을 거칩니다). '
-                + '엑셀·CSV·스크립트·텍스트 파일 생성 요청이면 이 도구로 위임하세요. '
-                + '이번 턴에 첨부된 파일·이미지는 작업 공간 uploads/ 로 함께 전달되므로 goal 에 파일명을 언급하면 됩니다. '
-                + '즉시 말로 답할 수 있는 질문에는 사용하지 마세요.',
+            description: DELEGATE_AGENT_TASK_DESCRIPTION,
             parameters: {
                 type: 'object',
                 properties: {
@@ -96,14 +94,18 @@ async function runDelegateAgentTask(params: {
     attachments?: ChatTurnAttachments;
     /** 채팅 요청 id(clientRequestId) — 같은 요청의 재전송만 같은 작업으로 묶는다(하네스 C1) */
     requestId?: string;
+    /** 이 턴의 대화 id(요청 세션 — 접근 검사를 지난 것) — 이번 턴 첨부가 없을 때 이전 메시지 이미지를 찾는 범위 */
+    sessionId?: string;
 }): Promise<string> {
     const goal = String(params.args.goal ?? '').trim();
     if (!goal) return 'Error: goal 이 필요합니다.';
     const userId = String(params.userCtx.userId ?? '');
     if (!userId || userId === 'guest') return 'Error: 로그인된 사용자만 에이전트 작업을 위임할 수 있습니다.';
 
-    const inputFiles = params.attachments?.files?.length ? params.attachments.files : undefined;
-    const inputImages = params.attachments?.images?.length ? params.attachments.images : undefined;
+    // 이번 턴 첨부가 있으면 그것, 없으면 같은 대화의 이전 사용자 메시지 이미지(소유자 확인) — 중복 판정 범위보다 먼저 정한다
+    const picked = await resolveDelegateAttachments({ current: params.attachments, sessionId: params.sessionId, userId });
+    const inputFiles = picked.attachments?.files?.length ? picked.attachments.files : undefined;
+    const inputImages = picked.attachments?.images?.length ? picked.attachments.images : undefined;
     const rawTurns = Number(params.args.max_turns);
     // 인자가 없으면 첨부 기준 기본값 — 샌드박스에서 직접 파싱해야 하는 대형·미추출 문서는 턴 예산을 올린다
     const maxTurns = Number.isFinite(rawTurns) && rawTurns > 0
@@ -149,12 +151,13 @@ async function runDelegateAgentTask(params: {
                 images: inputImages,
             }),
         });
-        logger.info(`[delegate_agent_task] 작업 위임: ${taskId} (${outcome}) 첨부 파일 ${inputFiles?.length ?? 0}·이미지 ${inputImages?.length ?? 0}`);
+        logger.info(`[delegate_agent_task] 작업 위임: ${taskId} (${outcome}) 첨부 파일 ${inputFiles?.length ?? 0}·이미지 ${inputImages?.length ?? 0} — 출처 ${delegateAttachmentSourceLabel(picked)}`);
         return JSON.stringify({
             task_id: taskId,
             status: outcome,
             note: '백그라운드 에이전트 작업으로 위임되었습니다. 위험 도구 사용 시 채팅/작업 페이지에 승인 요청이 표시됩니다. '
                 + '진행 상황은 agent_task_get 도구 또는 "에이전트 작업" 페이지에서 확인할 수 있습니다.',
+            attachments: delegateAttachmentsResult(picked),
         });
     } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
@@ -175,6 +178,8 @@ export async function runOrchestrationTool(params: {
     attachments?: ChatTurnAttachments;
     /** 채팅 요청 id(clientRequestId) — delegate_agent_task 의 중복 판정 범위 */
     requestId?: string;
+    /** 이 턴의 대화 id — delegate_agent_task 가 이번 턴 첨부가 없을 때 이전 메시지 이미지를 찾는 범위 */
+    sessionId?: string;
 }): Promise<string> {
     const owner = getChatTurnIntegrations().find((i) => i.orchestrationTool?.name === params.name);
     if (owner?.orchestrationTool) {
@@ -191,7 +196,9 @@ export async function runOrchestrationTool(params: {
         });
     }
     if (params.name === DELEGATE_AGENT_TASK_TOOL_NAME) {
-        return runDelegateAgentTask({ args: params.args, userCtx: params.userCtx, attachments: params.attachments, requestId: params.requestId });
+        return runDelegateAgentTask({
+            args: params.args, userCtx: params.userCtx, attachments: params.attachments, requestId: params.requestId, sessionId: params.sessionId,
+        });
     }
     return `Error: 알 수 없는 오케스트레이션 도구 — ${params.name}`;
 }

@@ -109,3 +109,27 @@ describe('runToolCallBatch — 위임에 채팅 요청 id 를 넘긴다(하네�
         expect(runOrchestrationTool).toHaveBeenCalledWith(expect.objectContaining({ requestId: 'req-abcdef-0002' }));
     });
 });
+
+describe('runToolCallBatch — 위임에 요청 세션을 넘긴다(이전 턴 첨부를 찾는 범위)', () => {
+    const run = (req: Record<string, unknown>) => runToolCallBatch({
+        deps: { currentUserContext: { userId: '3', role: 'user' }, allowedTools: [] } as never,
+        req: { message: 'q', ...req } as never,
+        ctx: {}, tools: [], messages: [] as never,
+        toolCalls: [{ id: 'c1', name: 'delegate_agent_task', args: { goal: 'g' } }] as never,
+        state: createToolBatchState(),
+    });
+
+    it('요청에 sessionId 가 있으면 runOrchestrationTool 의 sessionId 로 전달된다', async () => {
+        runOrchestrationTool.mockClear();
+        runOrchestrationTool.mockResolvedValueOnce(JSON.stringify({ task_id: 'new-3', status: 'started' }));
+        await run({ sessionId: 'sess-abc' });
+        expect(runOrchestrationTool).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'sess-abc' }));
+    });
+
+    it('세션이 없으면 sessionId 를 싣지 않는다', async () => {
+        runOrchestrationTool.mockClear();
+        runOrchestrationTool.mockResolvedValueOnce(JSON.stringify({ task_id: 'new-4', status: 'started' }));
+        await run({});
+        expect('sessionId' in runOrchestrationTool.mock.calls[0][0]).toBe(false);
+    });
+});

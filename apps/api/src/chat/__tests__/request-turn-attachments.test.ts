@@ -1,0 +1,92 @@
+/**
+ * processChat — 위임 작업 첨부(ChatMessageRequest.attachments).
+ * WS·OpenAI 호환은 이번 턴 첨부를 만들어 넘기지만 REST(/api/chat·/stream)는 넘기지 않아, REST 로 붙인 이번 턴 이미지가 위임 작업에
+ * 가지 않았다. 이전 메시지 이미지 대체(services/chat-service/delegate-attachments)가 생긴 뒤로는 방금 저장한 이번 턴 이미지를
+ * "이전 메시지" 로 집게 된다 — 호출자가 첨부를 넘기지 않으면 이번 턴 이미지로 만든다.
+ * 실제 ChatRequestHandler.processChat 을 부르고 DB·모델 경계만 막는다(request-injected-search-urls.test 와 같은 경계).
+ */
+const mockEnsureSession = jest.fn();
+const mockSaveUser = jest.fn();
+const mockSaveAssistant = jest.fn();
+const mockProcessMessage = jest.fn();
+const mockToolPath = jest.fn();
+
+jest.mock('../../utils/logger', () => ({
+    createLogger: () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() }),
+}));
+jest.mock('../request-persistence', () => ({
+    ensureSession: (...a: unknown[]) => mockEnsureSession(...a),
+    saveUserMessage: (...a: unknown[]) => mockSaveUser(...a),
+    saveAssistantMessage: (...a: unknown[]) => mockSaveAssistant(...a),
+}));
+jest.mock('../../services/ChatService', () => ({
+    ChatService: jest.fn().mockImplementation(() => ({
+        processMessage: (...a: unknown[]) => mockProcessMessage(...a),
+        getDelegatedTasks: () => [],
+    })),
+}));
+jest.mock('../tool-calling-path', () => ({ handleToolCallingPath: (...a: unknown[]) => mockToolPath(...a) }));
+jest.mock('../../cluster/manager', () => ({}));
+jest.mock('../../llm', () => ({ createClient: () => ({ model: 'engine-m' }) }));
+jest.mock('../profile-resolver', () => ({ buildExecutionPlan: () => ({ resolvedEngine: 'engine-m' }) }));
+jest.mock('../slash-command', () => ({ applySlashCommand: async (m: string) => m, languageDetectionInput: (r: string) => r }));
+jest.mock('../../services/chat-service/language-resolver', () => ({ resolveLanguagePolicy: () => undefined }));
+jest.mock('../fast-path-detector', () => ({ detectFastPath: () => ({ matched: false }) }));
+jest.mock('../task-gate-session', () => ({ buildTaskGateSessionInput: () => ({}), startTaskGateSession: () => ({ finish: () => undefined }) }));
+jest.mock('../../services/chat-service/history-summary-cache', () => ({ historySummaryCache: { get: () => null } }));
+jest.mock('../history-presummary', () => ({ scheduleHistoryPresummary: () => undefined }));
+jest.mock('../../providers/local-llm-provider', () => ({ LocalLLMProvider: jest.fn() }));
+jest.mock('../../providers/provider-router', () => ({ ProviderRouter: jest.fn() }));
+jest.mock('../../data/repositories/external-keys-repo', () => ({ ExternalKeysRepository: jest.fn() }));
+jest.mock('../../data/models/unified-database', () => ({ getPool: () => ({}) }));
+jest.mock('../../data/conversation-db', () => ({ getConversationDB: () => ({}) }));
+jest.mock('../request-artifacts', () => ({
+    persistResponseArtifacts: async (r: string) => ({ cleanedResponse: r, extractedArtifacts: [] }),
+}));
+jest.mock('../request-branch-meta', () => ({ validateBranchMeta: async () => undefined }));
+jest.mock('../../services/chat-service/thinking-summarizer', () => ({
+    createThinkingSummarySession: () => ({ startFinal: async () => undefined, onThinking: () => undefined, getThinking: () => '' }),
+}));
+
+import { ChatRequestHandler } from '../request-handler';
+import type { ChatRequestParams } from '../request-handler-types';
+
+/** 1×1 PNG */
+const PNG_DATA_URL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+
+function params(over: Record<string, unknown> = {}): ChatRequestParams {
+    return {
+        message: '이 악보를 PPT 로',
+        model: 'm1',
+        userContext: { authenticatedUserId: 'u1', userRole: 'user', userId: 'u1' },
+        clusterManager: { getBestNode: () => undefined },
+        onToken: () => undefined,
+        ...over,
+    } as unknown as ChatRequestParams;
+}
+
+beforeEach(() => {
+    jest.clearAllMocks();
+    mockEnsureSession.mockImplementation(async (sid?: string) => sid ?? 's-new-0001');
+    mockSaveUser.mockResolvedValue(undefined);
+    mockSaveAssistant.mockResolvedValue('msg-1');
+    mockProcessMessage.mockResolvedValue('응답');
+});
+
+describe('processChat — 위임 작업 첨부', () => {
+    it('호출자가 첨부를 넘기지 않아도(REST) 이번 턴 이미지를 위임 첨부로 싣는다', async () => {
+        await ChatRequestHandler.processChat(params({ images: [PNG_DATA_URL] }));
+        expect(mockProcessMessage.mock.calls[0][0].attachments).toEqual({ images: [PNG_DATA_URL] });
+    });
+
+    it('호출자가 넘긴 첨부(WS·OpenAI 호환)는 그대로 둔다', async () => {
+        const attachments = { files: [{ name: 'a.csv', type: 'text/csv', content: 'x' }] };
+        await ChatRequestHandler.processChat(params({ images: [PNG_DATA_URL], attachments }));
+        expect(mockProcessMessage.mock.calls[0][0].attachments).toBe(attachments);
+    });
+
+    it('이번 턴에 이미지도 첨부도 없으면 싣지 않는다 — 위임이 이전 메시지를 볼 수 있게', async () => {
+        await ChatRequestHandler.processChat(params());
+        expect('attachments' in mockProcessMessage.mock.calls[0][0]).toBe(false);
+    });
+});
