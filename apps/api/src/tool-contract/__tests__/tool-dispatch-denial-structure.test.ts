@@ -5,7 +5,7 @@
  * 결과 글로 되짚지 않는다 — 분류기의 permission 범주는 글 정규식이라 외부 API 의 401/403 도 잡는다(그것이 "거절됨"으로 보이면 안 된다).
  *
  * 싣는 자리: 디스패처의 역할 게이트(role)·pre 훅 deny(hook, fail-closed 예외 포함)·반출 관문(egress), 보안 실행기의 인자·경로 차단(args),
- * SSRF 가드를 쓰는 내장 웹 도구(ssrf — 도구 결과에 실어 디스패처가 이어 싣는다). 서킷 차단은 싣지 않는다(공급자 상태).
+ * SSRF 가드를 쓰는 내장 웹 도구(ssrf — 도구 결과에 실어 디스패처가 이어 싣는다). 서킷 차단은 circuit(공급자 상태 — 화면은 "일시 차단").
  * 바뀌지 않아야 하는 것: 모델에게 가는 글·오류 분류·서킷 기록·감사.
  */
 const logAudit = jest.fn().mockResolvedValue(undefined);
@@ -69,12 +69,13 @@ describe('디스패처의 정책 거절은 종류를 싣는다', () => {
         expect([r.errorCategory, r.retryable]).toEqual(['permission', false]);
     });
 
-    it('서킷 차단은 싣지 않는다 — 정책이 아니라 공급자 상태(종전대로 실패)', async () => {
+    it('서킷 차단은 circuit 을 싣는다 — 정책이 아니라 공급자 상태라 분류는 종전대로 provider(재시도 가능)', async () => {
         for (let i = 0; i < TOOL_CIRCUIT.FAILURE_THRESHOLD + 1; i++) recordToolResult('srv::search', false, 'provider');
         const r = await dispatchTool('srv::search', {}, USER, deps);
         expect(r.isError).toBe(true);
-        expect(r.errorCategory).toBe('provider');
-        expect(r.denial).toBeUndefined();
+        expect([r.errorCategory, r.retryable]).toEqual(['provider', true]);
+        expect(r.denial).toEqual({ kind: 'circuit' }); // 자세한 것은 tool-dispatch-circuit-denial.test.ts
+        expect(externalExecute).not.toHaveBeenCalled();
     });
 
     it('표지는 글을 바꾸지 않는다 — 같은 거절 글에 표지만 더해진다', async () => {

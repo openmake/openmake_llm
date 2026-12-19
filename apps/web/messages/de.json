@@ -730,7 +730,9 @@
       "deniedHook": "Durch Richtlinie blockiert",
       "deniedEgress": "Nur interne Arbeit – Daten dürfen nicht nach außen",
       "deniedArgs": "Argumente oder Pfad nicht erlaubt",
-      "deniedSsrf": "Adresse nicht erlaubt"
+      "deniedSsrf": "Adresse nicht erlaubt",
+      "tempBlocked": "Vorübergehend gesperrt",
+      "deniedCircuit": "Nach wiederholten Fehlern kurz pausiert"
     }
   },
   "compare": {

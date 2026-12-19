@@ -59,7 +59,7 @@ beforeEach(() => {
 });
 
 describe('executeExternalTool — 실행 안 정책 거절은 결과 요약에 denied·deniedPolicy', () => {
-    it.each(['role', 'hook', 'egress', 'args', 'ssrf'] as const)('%s — 시작 1·결과 1, ok=false·denied=true·deniedPolicy', async (kind: ToolPolicyDenialKind) => {
+    it.each(['role', 'hook', 'egress', 'args', 'ssrf', 'circuit'] as const)('%s — 시작 1·결과 1, ok=false·denied=true·deniedPolicy', async (kind: ToolPolicyDenialKind) => {
         const text = `막힌 호출(${kind})`;
         executeTool.mockResolvedValue(failure(text, { denial: { kind } }));
         const events: Event[] = [];

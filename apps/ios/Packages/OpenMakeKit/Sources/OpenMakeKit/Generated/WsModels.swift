@@ -63,12 +63,12 @@ public struct WsServerEvent: Codable {
     public let token: String?
     public let type: WsServerEventType
     public let messageID: String?
-    /// 도구 호출 요약 — 채팅의 도구 카드가 보여 준다. 결과 전문이 아니라 앞부분(서버가 자름)이다. denied: 승인을 받지 못했거나 정책이 막아 실행하지 않은
-    /// 호출(ok 는 false · preview 는 모델에게 돌려준 거절 글). deniedReason: 승인 거절의 사유 —
+    /// 도구 호출 요약 — 채팅의 도구 카드가 보여 준다. 결과 전문이 아니라 앞부분(서버가 자름)이다. denied: 승인을 받지 못했거나 정책·서킷이 막아 실행하지
+    /// 않은 호출(ok 는 false · preview 는 모델에게 돌려준 거절 글). deniedReason: 승인 거절의 사유 —
     /// chat_approval_decided.reason 과 같은 어휘(user 사람이 거절 · timeout/parked 무응답 · unattended 승인 창을
     /// 띄울 수 없는 클라이언트 · policy_floor 정책 바닥). 시작 알림 없이 이 결과만 온다(durationMs 0). deniedPolicy: 도구 실행
-    /// 안에서 정책이 막은 호출의 종류(ToolPolicyDenialKind) — 시작 알림 뒤에 온다(그 "실행 중" 항목을 닫는다). deniedReason 과
-    /// 함께 실리지 않는다.
+    /// 안에서 정책이나 서킷이 막은 호출의 종류(ToolPolicyDenialKind, circuit 이면 "일시 차단") — 시작 알림 뒤에 온다(그 "실행 중"
+    /// 항목을 닫는다). deniedReason 과 함께 실리지 않는다.
     public let summary: SummaryUnion?
     public let issues: String?
     public let sessionID: String?
@@ -1122,8 +1122,8 @@ public extension Step {
 
 /// 에이전트 작업 스텝의 거절 표지 — 도구 호출을 실행하지 않은 까닭(백엔드 agent-task/step-denial 과 같은 값, 스텝의 denial 칸).
 /// 어휘는 채팅 도구 카드 요약(mcp_tool_result.summary)과 같고 둘 중 하나만 실린다: deniedReason: 승인을 받지 못했다(사람의
-/// 거절·무응답 만료·승인 창 없음·정책 바닥, 중단은 싣지 않는다) · deniedPolicy: 도구 실행 안에서 정책이 막았다(종류). 거절한 자리가 싣는다 —
-/// 일반 실패·성공·옛 스텝에는 없다.
+/// 거절·무응답 만료·승인 창 없음·정책 바닥, 중단은 싣지 않는다) · deniedPolicy: 도구 실행 안에서 정책이나 서킷이 막았다(종류 — circuit
+/// 이면 "일시 차단"). 거절한 자리가 싣는다 — 일반 실패·성공·옛 스텝에는 없다.
 // MARK: - AgentTaskStepDenial
 public struct AgentTaskStepDenial: Codable {
     public let deniedReason: DeniedReasonEnum?
@@ -1177,10 +1177,12 @@ public extension AgentTaskStepDenial {
     }
 }
 
-/// 도구 실행 안에서 정책이 막은 호출의 종류 — 백엔드 tool-contract 의 ToolPolicyDenialKind 와 같은 값. role: 역할 게이트 ·
-/// hook: 정책 훅 · egress: 반출 관문(내부 전용 작업) · args: 위험 인자·작업 폴더 밖 경로 인자 · ssrf: SSRF 가드에 막힌 주소.
+/// 도구 실행 안에서 정책이나 서킷이 막아 실행하지 않은 호출의 종류 — 백엔드 tool-contract 의 ToolPolicyDenialKind 와 같은 값.
+/// role: 역할 게이트 · hook: 정책 훅 · egress: 반출 관문(내부 전용 작업) · args: 위험 인자·작업 폴더 밖 경로 인자 · ssrf:
+/// SSRF 가드에 막힌 주소 · circuit: 서킷 차단(같은 도구가 반복 실패해 잠시 막았다 — 정책 거절이 아니라 잠시 뒤 풀린다, 화면은 "일시 차단").
 public enum ToolPolicyDenialKind: String, Codable {
     case args = "args"
+    case circuit = "circuit"
     case egress = "egress"
     case hook = "hook"
     case role = "role"
@@ -1226,12 +1228,12 @@ public enum SummaryUnion: Codable {
     }
 }
 
-/// 도구 호출 요약 — 채팅의 도구 카드가 보여 준다. 결과 전문이 아니라 앞부분(서버가 자름)이다. denied: 승인을 받지 못했거나 정책이 막아 실행하지 않은
-/// 호출(ok 는 false · preview 는 모델에게 돌려준 거절 글). deniedReason: 승인 거절의 사유 —
+/// 도구 호출 요약 — 채팅의 도구 카드가 보여 준다. 결과 전문이 아니라 앞부분(서버가 자름)이다. denied: 승인을 받지 못했거나 정책·서킷이 막아 실행하지
+/// 않은 호출(ok 는 false · preview 는 모델에게 돌려준 거절 글). deniedReason: 승인 거절의 사유 —
 /// chat_approval_decided.reason 과 같은 어휘(user 사람이 거절 · timeout/parked 무응답 · unattended 승인 창을
 /// 띄울 수 없는 클라이언트 · policy_floor 정책 바닥). 시작 알림 없이 이 결과만 온다(durationMs 0). deniedPolicy: 도구 실행
-/// 안에서 정책이 막은 호출의 종류(ToolPolicyDenialKind) — 시작 알림 뒤에 온다(그 "실행 중" 항목을 닫는다). deniedReason 과
-/// 함께 실리지 않는다.
+/// 안에서 정책이나 서킷이 막은 호출의 종류(ToolPolicyDenialKind, circuit 이면 "일시 차단") — 시작 알림 뒤에 온다(그 "실행 중"
+/// 항목을 닫는다). deniedReason 과 함께 실리지 않는다.
 // MARK: - SummaryClass
 public struct SummaryClass: Codable {
     public let args: String?
