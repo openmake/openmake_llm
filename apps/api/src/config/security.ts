@@ -20,6 +20,13 @@ export const SSRF_LIMITS = {
     REQUEST_TIMEOUT_MS: 30_000,
 } as const;
 
+/**
+ * SSRF 가드(security/ssrf-guard)가 던지는 차단 오류의 머리 — `SSRF blocked: <사유>`.
+ * 이 머리가 곧 표지다: 감사(security-audit `isSsrfBlockedError`)·설치 원본 오류·확장 원격 MCP 등록이 차단을 알아보고,
+ * 도구 오류 분류기가 정책 거절(permission)로 읽는다(2026-12-19). 바꾸면 모두 함께 바뀐다.
+ */
+export const SSRF_BLOCKED_PREFIX = 'SSRF blocked';
+
 export const WS_SECURITY = {
     /** 연결 거부 시 표준 WebSocket close code (Policy Violation) */
     ORIGIN_REJECTED_CLOSE_CODE: 1008,

@@ -15,6 +15,8 @@ import { formatSearchSources, toSourceRefs } from './format-sources';
 import { registerPageSource } from './page-source';
 import { describeFetchError } from './providers';
 import { offsetArg, pageChunk, readPage } from './page-reader';
+import { isSsrfBlockedError } from '../../security/security-audit';
+import { withSsrfBlockedGuidance } from '../../prompts/tool-denial-notices';
 
 /**
  * 웹 검색 MCP 도구 (web_search)
@@ -136,7 +138,8 @@ export const extractWebpageTool: MCPToolDefinition = {
             return { content: [{ type: 'text', text: content }] };
         } catch (e) {
             // undici 의 진짜 원인(error.cause)을 남긴다 — `TypeError: fetch failed` 만으로는 모델이 재시도·대체를 판단할 수 없다
-            return { content: [{ type: 'text', text: `오류: ${describeFetchError(e)}` }], isError: true };
+            // SSRF 차단(내부·사설 주소 등)은 다음 줄에 고칠 방법을 붙인다(prompts/tool-denial-notices) — 분류는 오류 머리로 permission
+            return { content: [{ type: 'text', text: withSsrfBlockedGuidance(`오류: ${describeFetchError(e)}`, isSsrfBlockedError(e)) }], isError: true };
         }
     }
 };

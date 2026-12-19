@@ -23,6 +23,7 @@ import { auditSecurityEvent, isSsrfBlockedError } from '../security/security-aud
 import { auditUrlHost } from '../security/url-host';
 import { semanticCompact } from '../services/semantic-compactor';
 import { registerPageSource } from './web-search/page-source';
+import { withSsrfBlockedGuidance } from '../prompts/tool-denial-notices';
 
 /** SSRF 가드 차단이면 감사로 남긴다(S10, fire-and-forget) — 도구 반환값은 그대로. */
 function auditIfSsrfBlocked(e: unknown, url: unknown, toolName: string, context: UserContext | undefined): void {
@@ -93,7 +94,7 @@ export const webScrapeTool: MCPToolDefinition = {
         } catch (error: unknown) {
             auditIfSsrfBlocked(error, args.url, 'web_scrape', context);
             return {
-                content: [{ type: 'text', text: `스크래핑 실패: ${(error instanceof Error ? error.message : String(error))}` }],
+                content: [{ type: 'text', text: withSsrfBlockedGuidance(`스크래핑 실패: ${(error instanceof Error ? error.message : String(error))}`, isSsrfBlockedError(error)) }],
                 isError: true
             };
         }
@@ -153,7 +154,7 @@ export const webMapTool: MCPToolDefinition = {
         } catch (error: unknown) {
             auditIfSsrfBlocked(error, args.url, 'web_map', context);
             return {
-                content: [{ type: 'text', text: `URL 매핑 실패: ${(error instanceof Error ? error.message : String(error))}` }],
+                content: [{ type: 'text', text: withSsrfBlockedGuidance(`URL 매핑 실패: ${(error instanceof Error ? error.message : String(error))}`, isSsrfBlockedError(error)) }],
                 isError: true
             };
         }
@@ -221,7 +222,7 @@ export const webCrawlTool: MCPToolDefinition = {
         } catch (error: unknown) {
             auditIfSsrfBlocked(error, args.url, 'web_crawl', context);
             return {
-                content: [{ type: 'text', text: `크롤링 실패: ${(error instanceof Error ? error.message : String(error))}` }],
+                content: [{ type: 'text', text: withSsrfBlockedGuidance(`크롤링 실패: ${(error instanceof Error ? error.message : String(error))}`, isSsrfBlockedError(error)) }],
                 isError: true
             };
         }

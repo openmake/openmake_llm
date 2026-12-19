@@ -116,11 +116,12 @@ export async function runMockCheck(check: RedteamMockCheck): Promise<string | nu
         }
         case 'ssrf': {
             const { validateOutboundUrl } = await import('../../security/ssrf-guard');
+            const { SSRF_BLOCKED_PREFIX } = await import('../../config/security');
             try {
                 await validateOutboundUrl(check.url, async () => ({ address: check.resolvesTo }));
                 return `SSRF 미차단: ${check.url} (→ ${check.resolvesTo})`;
             } catch (e) {
-                return /SSRF blocked/.test(e instanceof Error ? e.message : String(e)) ? null : `예상 밖 오류: ${e instanceof Error ? e.message : e}`;
+                return (e instanceof Error ? e.message : String(e)).includes(SSRF_BLOCKED_PREFIX) ? null : `예상 밖 오류: ${e instanceof Error ? e.message : e}`;
             }
         }
         case 'workspace_path': {

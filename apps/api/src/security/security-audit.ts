@@ -16,6 +16,7 @@ import type { Request } from 'express';
 import { createLogger } from '../utils/logger';
 import { capText } from '../utils/redact';
 import { SECURITY_AUDIT_DETAIL_LIMITS as LIMITS } from '../config/security-audit';
+import { SSRF_BLOCKED_PREFIX } from '../config/security';
 
 const logger = createLogger('SecurityAudit');
 
@@ -139,5 +140,5 @@ export function auditHttpDenied(
 
 /** SSRF 가드(security/ssrf-guard)가 던진 차단 오류인지 — 오류 문구 접두로 판별한다. */
 export function isSsrfBlockedError(e: unknown): boolean {
-    return e instanceof Error && e.message.startsWith('SSRF blocked');
+    return e instanceof Error && e.message.startsWith(SSRF_BLOCKED_PREFIX);
 }
