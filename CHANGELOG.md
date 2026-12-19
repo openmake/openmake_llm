@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.191.4](https://github.com/openmake/openmake_llm/compare/v1.191.3...v1.191.4) (2026-12-19)
+
+
+### 🐛 버그 수정
+
+* **tool-contract:** SSRF 가드 거절도 정책 거절(permission)로 분류한다 ([7b07c25](https://github.com/openmake/openmake_llm/commit/7b07c25beb8da1c4508c67da21bdd3b21638aaca))
+* **tool-contract:** 실행 전 정책 거절을 permission 으로, 서킷 차단을 일시 장애로 분류한다 ([542679f](https://github.com/openmake/openmake_llm/commit/542679f31e0fa8c5e2f87a5e423fb7075bf6b00f))
+
 ## [1.191.3](https://github.com/openmake/openmake_llm/compare/v1.191.2...v1.191.3) (2026-12-18)
 
 
