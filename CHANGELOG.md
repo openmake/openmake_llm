@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.196.4](https://github.com/openmake/openmake_llm/compare/v1.196.3...v1.196.4) (2026-12-19)
+
+
+### 🐛 버그 수정
+
+* **ios:** 역할 모델 전환 질문을 질문 카드로 그리고 웹과 같은 선택지로 답한다 — 정책 이름 "승인 없이 실행" ([dfa9627](https://github.com/openmake/openmake_llm/commit/dfa9627e1282471df550dd46f6e1f567c5601d09))
+
 ## [1.196.3](https://github.com/openmake/openmake_llm/compare/v1.196.2...v1.196.3) (2026-12-19)
 
 
