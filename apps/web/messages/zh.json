@@ -406,9 +406,9 @@
       "manual": "手动",
       "auto": "自动",
       "skip": "跳过",
-      "manualHint": "批准每次工具调用",
-      "autoHint": "仅批准高风险工具 (shell/python/浏览器/删除)",
-      "skipHint": "自动运行所有工具"
+      "manualHint": "批准每次工具调用 (规划、结束等控制类工具除外)",
+      "autoHint": "仅批准高风险工具 (shell/python/浏览器/删除、外部 MCP 工具、写入凭据或指令文件)",
+      "skipHint": "无需批准自动运行 (外部 MCP 工具及写入凭据或指令文件会被阻止)"
     },
     "thinkingMode": {
       "label": "推理:",

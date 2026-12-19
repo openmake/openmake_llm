@@ -406,9 +406,9 @@
       "manual": "Manuell",
       "auto": "Auto",
       "skip": "Überspringen",
-      "manualHint": "Jeden Tool-Aufruf freigeben",
-      "autoHint": "Nur risikoreiche Tools freigeben (Shell/Python/Browser/Löschen)",
-      "skipHint": "Alle Tools automatisch ausführen"
+      "manualHint": "Jeden Tool-Aufruf freigeben (außer Steuerungs-Tools wie Planen und Beenden)",
+      "autoHint": "Nur risikoreiche Tools freigeben (Shell/Python/Browser/Löschen, externe MCP-Tools, Schreiben in Zugangsdaten- oder Anweisungsdateien)",
+      "skipHint": "Ohne Freigabe ausführen (externe MCP-Tools und Schreiben in Zugangsdaten- oder Anweisungsdateien sind gesperrt)"
     },
     "thinkingMode": {
       "label": "Denken:",
