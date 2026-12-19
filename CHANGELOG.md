@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.196.0](https://github.com/openmake/openmake_llm/compare/v1.195.0...v1.196.0) (2026-12-19)
+
+
+### ✨ 기능
+
+* **chat:** 서킷 "일시 차단"에 남은 차단 시간을 보인다 ([93c2a67](https://github.com/openmake/openmake_llm/commit/93c2a6700f0bf0c4c64956ffecd9ad969ead877f))
+
 ## [1.195.0](https://github.com/openmake/openmake_llm/compare/v1.194.0...v1.195.0) (2026-12-19)
 
 
