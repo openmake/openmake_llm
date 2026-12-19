@@ -334,6 +334,28 @@ final class OpenMakeClientTests: XCTestCase {
         XCTAssertEqual(detail.steps.first?.toolName, "web_search")
     }
 
+    func testModelSwitchChoiceIsSentAsAnswerTextNotApproval() async throws {
+        // 역할 모델 전환 질문 — 승인함 목록에서 선택지를 읽고, 고른 선택지 id 를 답변 글로 보낸다(웹 카드와 같은 본문).
+        // 승인(approve)으로 보내면 서버는 글 없는 승인을 "이번만 로컬로"로 읽는다 — 다른 선택지를 골라도 그렇게 된다.
+        store.save(AuthTokens(access: "at", refresh: "rt"))
+        MockURLProtocol.script("/api/agent-tasks/approvals/pending", .init(status: 200, json:
+            #"{"success":true,"data":{"pending":[{"approvalId":"ap1","taskId":"t1","userId":"u1","toolName":"model_switch","riskClass":"external","sensitive":false,"createdAt":1,"args":{"question":"q","role":"agent","fromModel":"openrouter:example/model-a","toModel":"local-llm:example-local","reason":"NO_RESPONSE","answerChoices":["local_once","local_always","retry","abort"],"answerChoiceLabels":{"local_once":"로컬 모델로 계속"}}}]},"meta":\#(Self.meta)}"#))
+        MockURLProtocol.script("/api/agent-tasks/approvals/ap1/answer", .init(status: 200, json:
+            #"{"success":true,"data":{"approvalId":"ap1","answered":true,"resumed":false},"meta":\#(Self.meta)}"#))
+
+        let pending = try await client.pendingAgentTaskApprovals()
+        let approval = try XCTUnwrap(pending.first)
+        XCTAssertEqual(approval.modelSwitch?.reason, "NO_RESPONSE")
+        let choice = try XCTUnwrap(approval.answerChoices.first { $0.id == "local_always" })
+        try await client.answerAgentTaskApproval(id: approval.id, choice: choice)
+
+        let request = try XCTUnwrap(MockURLProtocol.requests(to: "/api/agent-tasks/approvals/ap1/answer").first)
+        XCTAssertEqual(request.httpMethod, "POST")
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(bodyData(from: request))) as? [String: String])
+        XCTAssertEqual(json, ["text": "local_always"])
+        XCTAssertTrue(MockURLProtocol.requests(to: "/api/agent-tasks/approvals/ap1/approve").isEmpty)
+    }
+
     func testArtifactsListDecodesLatestContent() async throws {
         store.save(AuthTokens(access: "at", refresh: "rt"))
         MockURLProtocol.script("/api/sessions/s1/artifacts", .init(status: 200, json:

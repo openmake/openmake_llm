@@ -444,16 +444,24 @@ private struct AgentTaskApprovalCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Label(
-                approval.isQuestion ? "에이전트 질문" : "도구 실행 승인",
+                headerTitle,
                 systemImage: approval.isQuestion ? "questionmark.bubble" : "checkmark.shield")
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(Instrument.warn)
-            Text(approval.toolName)
-                .font(Instrument.mono(size: 12))
-                .foregroundStyle(Instrument.muted)
+            // 역할 모델 전환 질문 — 웹 카드처럼 도구 이름·질문 줄글 대신 역할·지금 모델·사유·바꿀 모델을 보인다
+            // (줄글은 구조를 모르는 클라이언트용이라 "번호나 선택지 이름으로 답하세요"로 끝난다).
+            if let modelSwitch = approval.modelSwitch {
+                AgentTaskModelSwitchSummary(question: modelSwitch)
+            } else {
+                Text(approval.toolName)
+                    .font(Instrument.mono(size: 12))
+                    .foregroundStyle(Instrument.muted)
+            }
             // 무엇을 승인하는지 — bash 는 실행할 명령, 질문(ask_human·mcp_elicit)은 질문 본문.
             // 구조화 질문(선택지·권장안)은 버튼으로 — 누르면 아래 답변 입력란이 채워진다. 구조가 없으면 줄글 그대로.
-            if !approval.questions.isEmpty {
+            if approval.modelSwitch != nil {
+                EmptyView()
+            } else if !approval.questions.isEmpty {
                 AgentTaskQuestionChoices(intro: approval.intro, questions: approval.questions) { answer = $0 }
             } else if let summary = approval.argumentSummary {
                 Text(summary)
@@ -468,7 +476,13 @@ private struct AgentTaskApprovalCard: View {
                     .background(Instrument.bg, in: RoundedRectangle(cornerRadius: 10))
                     .textSelection(.enabled)
             }
-            if approval.isQuestion {
+            if !approval.answerChoices.isEmpty {
+                // 선택지가 정해진 질문 — 버튼이 곧 답(id 를 답변으로 보낸다). 웹처럼 답변 입력란·거절은 없다('작업 중단'이 거절을 대신한다).
+                AgentTaskAnswerChoiceButtons(choices: approval.answerChoices) { choice in
+                    Task { await answer(choice) }
+                }
+                .disabled(isBusy)
+            } else if approval.isQuestion {
                 TextField("에이전트에게 답변", text: $answer)
                     .textFieldStyle(.roundedBorder)
                 HStack {
@@ -488,27 +502,34 @@ private struct AgentTaskApprovalCard: View {
                     HStack {
                         rejectButton
                         Spacer()
-                        autoApproveButton
+                        if approval.offersAutoApprove { autoApproveButton }
                         approveButton
                     }
                     VStack(alignment: .leading, spacing: 10) {
                         rejectButton
-                        autoApproveButton
+                        if approval.offersAutoApprove { autoApproveButton }
                         approveButton
                     }
                 }
                 .disabled(isBusy)
                 // 웹은 버튼 말풍선으로 보이는 설명 — iOS 는 말풍선이 없어 보조 줄로 그린다(질문 카드에는 이 버튼이 없다).
-                Text(AgentTaskApprovalText.autoApproveSummary)
-                    .font(.caption)
-                    .foregroundStyle(Instrument.muted)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
+                if approval.offersAutoApprove {
+                    Text(AgentTaskApprovalText.autoApproveSummary)
+                        .font(.caption)
+                        .foregroundStyle(Instrument.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
         .padding(14)
         .background(Instrument.surface, in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Instrument.warn.opacity(0.5)))
+    }
+
+    private var headerTitle: String {
+        if approval.modelSwitch != nil { return AgentTaskModelSwitchText.title }
+        return approval.isQuestion ? "에이전트 질문" : "도구 실행 승인"
     }
 
     private var rejectButton: some View {
@@ -543,6 +564,13 @@ private struct AgentTaskApprovalCard: View {
         isBusy = true
         defer { isBusy = false }
         try? await model.client.answerAgentTaskApproval(id: approval.id, text: value)
+        await onResolved()
+    }
+
+    private func answer(_ choice: AgentTaskAnswerChoice) async {
+        isBusy = true
+        defer { isBusy = false }
+        try? await model.client.answerAgentTaskApproval(id: approval.id, choice: choice)
         await onResolved()
     }
 

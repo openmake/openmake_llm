@@ -186,6 +186,11 @@ public struct AgentTaskApproval: Decodable, Identifiable, Sendable, Equatable {
     public let questions: [AgentTaskQuestion]
     /// 구조화 질문 앞의 설명 — 서버가 줄 때만.
     public let intro: String?
+    /// 선택지가 정해진 질문의 선택지 — 있으면 카드는 답변 입력란·거절 대신 이 버튼을 그리고, 누르면 id 를 답으로 보낸다.
+    /// 질문 도구(`isQuestion`)일 때만 읽는다. 일반 도구 인자에 같은 이름이 있어도 버리므로 도구 승인이 질문 카드로 보이지 않는다.
+    public let answerChoices: [AgentTaskAnswerChoice]
+    /// 역할 모델 전환 질문의 구조(역할·지금 모델·사유·바꿀 모델) — `model_switch` 이고 아는 선택지가 있을 때만.
+    public let modelSwitch: AgentTaskModelSwitchQuestion?
     /// 이관·에스컬레이션(HITL2, 2026-09-17) — 담당자가 바뀐 승인은 assigneeUserId 가 요청자와 다르다. 서버가 안 주면 nil.
     public let assigneeUserId: String?
     public let escalatedAt: String?
@@ -194,7 +199,8 @@ public struct AgentTaskApproval: Decodable, Identifiable, Sendable, Equatable {
 
     public init(id: String, taskId: String, toolName: String, args: [String: String] = [:],
                 assigneeUserId: String? = nil, escalatedAt: String? = nil, riskClass: String? = nil,
-                questions: [AgentTaskQuestion] = [], intro: String? = nil) {
+                questions: [AgentTaskQuestion] = [], intro: String? = nil,
+                answerChoices: [AgentTaskAnswerChoice] = [], modelSwitch: AgentTaskModelSwitchQuestion? = nil) {
         self.id = id
         self.taskId = taskId
         self.toolName = toolName
@@ -204,6 +210,8 @@ public struct AgentTaskApproval: Decodable, Identifiable, Sendable, Equatable {
         self.riskClass = riskClass
         self.questions = questions
         self.intro = intro
+        self.answerChoices = answerChoices
+        self.modelSwitch = modelSwitch
     }
 
     enum CodingKeys: String, CodingKey {
@@ -228,12 +236,40 @@ public struct AgentTaskApproval: Decodable, Identifiable, Sendable, Equatable {
         let structured = toolName == "ask_human" ? try? container.decode(StructuredQuestionArgs.self, forKey: .args) : nil
         questions = structured?.questions ?? []
         intro = questions.isEmpty ? nil : structured?.intro
+        let fixed = Self.questionToolNames.contains(toolName) ? try? container.decode(FixedChoiceArgs.self, forKey: .args) : nil
+        if toolName == AgentTaskModelSwitchQuestion.toolName {
+            // 웹 modelSwitchQuestion 과 같은 규칙 — 아는 선택지만 정해진 순서로, 글자는 웹 문구. 하나도 없으면 구조 없는 질문
+            // (줄글 + 답변 입력란)으로 떨어진다: 서버 줄글이 "번호나 선택지 이름으로 답하세요"이고 답변 라우트가 그것도 받는다.
+            let offered = Set(fixed?.choices.map(\.id) ?? [])
+            let known = AgentTaskModelSwitchChoice.allCases.filter { offered.contains($0.rawValue) }
+            answerChoices = known.map { AgentTaskAnswerChoice(id: $0.rawValue, label: AgentTaskModelSwitchText.choiceTitle($0)) }
+            modelSwitch = known.isEmpty ? nil : AgentTaskModelSwitchQuestion(
+                role: args["role"] ?? "",
+                fromModel: args["fromModel"] ?? "",
+                toModel: args["toModel"] ?? "",
+                reason: args["reason"] ?? "")
+        } else {
+            answerChoices = fixed?.choices ?? []
+            modelSwitch = nil
+        }
     }
 
-    /// 도구 승인이 아니라 사람의 답을 기다리는 질문 — 서버 config/tool-policy 의 HITL_ALWAYS_WAIT_TOOLS 와 짝.
-    /// mcp_elicit(2026-09-17)은 외부 MCP 서버가 도구 실행 중 요청한 입력이다(args: server·question).
+    /// 사람의 답을 기다리는 질문 도구 — 서버 `config/tool-policy.ts` 의 `HITL_ALWAYS_WAIT_TOOLS`·웹 `lib/hitl-question.ts` 의
+    /// `HITL_QUESTION_TOOLS` 와 같은 목록이어야 한다(시험이 고정한다). 서버는 승인 행에 "질문인지"를 따로 싣지 않아서
+    /// 도구 이름으로 가린다. 빠지면 질문이 "도구 실행 승인" 카드로 보이고 승인·자동 승인 버튼이 붙는다.
+    /// - mcp_elicit(2026-09-17): 외부 MCP 서버가 도구 실행 중 요청한 입력(args: server·question).
+    /// - model_switch(2026-12-18): 역할 모델 전환 질문 — 모델에게 주는 도구가 아니다(`AgentTaskModelSwitchQuestion`).
+    public static let questionToolNames: Set<String> = ["ask_human", "mcp_elicit", AgentTaskModelSwitchQuestion.toolName]
+
+    /// 도구 승인이 아니라 사람의 답을 기다리는 질문.
     public var isQuestion: Bool {
-        toolName == "ask_human" || toolName == "mcp_elicit"
+        Self.questionToolNames.contains(toolName)
+    }
+
+    /// 카드에 "이후 자동 승인"을 보일지 — 질문은 작업 자동 승인으로 풀리지 않는다(서버 `ApprovalRegistry.autoApproves`).
+    /// 질문 카드에서 누르면 질문은 그대로 남고 이 작업의 이후 도구 실행만 승인 없이 진행된다.
+    public var offersAutoApprove: Bool {
+        !isQuestion
     }
 
     /// 사용자에게 보여줄 인자 요약 — 도구별 핵심 키를 우선하고, 없으면 첫 스칼라 인자.
@@ -435,6 +471,12 @@ public extension OpenMakeClient {
             method: "POST",
             path: "/api/agent-tasks/approvals/\(id)/answer",
             body: Request(text: text))
+    }
+
+    /// 선택지가 정해진 질문(역할 모델 전환 등)에 답한다 — 선택지 id 를 답변 글로 보낸다(웹 카드와 같은 본문 `{text: id}`).
+    /// 승인(`approve`)으로 보내면 서버는 글 없는 승인을 "이번만 로컬로"로 읽으므로, 선택지는 반드시 이 길로 보낸다.
+    func answerAgentTaskApproval(id: String, choice: AgentTaskAnswerChoice) async throws {
+        try await answerAgentTaskApproval(id: id, text: choice.id)
     }
 
     func autoApproveAgentTask(id: String) async throws {
