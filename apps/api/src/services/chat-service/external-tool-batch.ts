@@ -16,7 +16,8 @@ import { ASK_USER_NOT_A_QUESTION, ASK_USER_TOOL_NAME } from './ask-user';
 import { CHAT_DELEGATE_TOOL_NAME, runChatDelegate } from './chat-delegate';
 import { SPAWN_AGENTS_TOOL_NAME, runChatSpawnAgents } from '../agent-spawn/spawn-agents';
 import { isOrchestrationTool, runOrchestrationTool } from './orchestration-dispatch';
-import { abortedToolResult, executeExternalTool } from './external-tool-exec';
+import { executeExternalTool } from './external-tool-exec';
+import { abortedToolResult, isToolErrorResult, runToolCallWithNotice } from './tool-call-notice';
 import { recordDelegatedTask } from './delegated-task-record';
 import { captureOdArtifactHtml, normalizeOdToolCall, type OdArtifactCapture } from './external-deterministic-append';
 import { prefetchReadOnlyCalls } from '../tool-parallel';
@@ -334,50 +335,51 @@ export async function runToolCallBatch(params: {
         if (denied === null && skipIfAborted(tc)) continue; // 승인 대기 중 중단 — 승인이 났어도 실행하지 않는다(거절이면 그 문구를 그대로 쓴다)
         // 실행을 시작하는 부작용 호출을 적는다 — 실행 중 실패로 폴백하면 그 시도는 결과 불명으로 보고 다시 실행하지 않는다(C2)
         const ledgerEntry = denied === null && reused === undefined && ledgered(tc) ? noteToolStart(ctx, tc.name, tc.args as Record<string, unknown>) : null;
+        // 위임·병렬 위임·오케스트레이션 갈래도 일반 도구(executeExternalTool)와 같은 알림 짝을 거친다 — 시작을 알린 호출은 결과도
+        // 한 번 알린다(한도 초과 거절 글도 결과로 알린다 — 실패로 보인다). 거절·재사용·선실행 소비는 여기서 시작하지 않으니 알리지 않는다.
+        const noticed = (run: () => Promise<string>): Promise<string> =>
+            runToolCallWithNotice(deps, tc.name, tc.args as Record<string, unknown>, run, req.abortSignal ? { signal: req.abortSignal } : {});
         if (denied !== null) {
             toolResult = denied;
         } else if (reused !== undefined) {
             toolResult = reused;
         } else if (tc.name === CHAT_DELEGATE_TOOL_NAME) {
             // 서브에이전트 위임 — 부모 채팅 활성 도구 서브셋으로 depth=1 tool-loop.
-            deps.mcpToolStartCallback?.({ toolName: tc.name });
             state.delegateCalls++;
-            toolResult = state.delegateCalls > CHAT_SUBAGENT.MAX_CALLS
+            toolResult = await noticed(async () => state.delegateCalls > CHAT_SUBAGENT.MAX_CALLS
                 ? `Error: 이 메시지의 전문가 위임 한도(${CHAT_SUBAGENT.MAX_CALLS}회)에 도달했습니다. 지금까지의 정보로 직접 답변하세요.`
-                : await runChatDelegate({
+                : runChatDelegate({
                     args: tc.args as Record<string, unknown>,
                     chatTools: subagentTools,
                     parentPolicy: policy,
                     chatTaint: subagentTaint(),
                     userCtx: deps.currentUserContext ?? { userId: 'guest', role: 'guest' },
                     ...(req.abortSignal ? { signal: req.abortSignal } : {}),
-                });
+                }));
         } else if (tc.name === SPAWN_AGENTS_TOOL_NAME) {
             // 병렬 서브에이전트 fan-out — 부모 채팅 활성 도구 서브셋으로 depth=1 × N.
-            deps.mcpToolStartCallback?.({ toolName: tc.name });
             state.spawnCalls++;
-            toolResult = state.spawnCalls > AGENT_SPAWN.MAX_CALLS_PER_MESSAGE
+            toolResult = await noticed(async () => state.spawnCalls > AGENT_SPAWN.MAX_CALLS_PER_MESSAGE
                 ? `Error: 이 메시지의 병렬 위임 한도(${AGENT_SPAWN.MAX_CALLS_PER_MESSAGE}회)에 도달했습니다. 지금까지의 결과로 직접 답변하세요.`
-                : await runChatSpawnAgents({
+                : runChatSpawnAgents({
                     args: tc.args as Record<string, unknown>,
                     chatTools: subagentTools,
                     parentPolicy: policy,
                     chatTaint: subagentTaint(),
                     userCtx: deps.currentUserContext ?? { userId: 'guest', role: 'guest' },
                     ...(req.abortSignal ? { signal: req.abortSignal } : {}),
-                });
-            // 셰도우 계측(110) — 이 턴에서 처음 호출된 오케스트레이션류 도구로 기록.
+                }));
+            // 셰도우 계측(110) — 이 턴에서 처음 호출된 오케스트레이션류 도구로 기록. 성공 판정은 도구 카드와 같은 규칙(isToolErrorResult).
             if (ctx.orchestrationTelemetry && !ctx.orchestrationTelemetry.called) {
                 ctx.orchestrationTelemetry.called = tc.name;
-                ctx.orchestrationTelemetry.success = !toolResult.startsWith('Error');
+                ctx.orchestrationTelemetry.success = !isToolErrorResult(toolResult);
             }
         } else if (isOrchestrationTool(tc.name)) {
             // 오케스트레이션 자동 배정 — 토론 인라인 실행 / 백그라운드 작업 위임.
-            deps.mcpToolStartCallback?.({ toolName: tc.name });
             state.orchestrationCalls++;
-            toolResult = state.orchestrationCalls > ORCHESTRATION_DISPATCH.MAX_CALLS_PER_MESSAGE
+            toolResult = await noticed(async () => state.orchestrationCalls > ORCHESTRATION_DISPATCH.MAX_CALLS_PER_MESSAGE
                 ? `Error: 이 메시지의 오케스트레이션 호출 한도(${ORCHESTRATION_DISPATCH.MAX_CALLS_PER_MESSAGE}회)에 도달했습니다. 지금까지의 결과로 직접 답변하세요.`
-                : await runOrchestrationTool({
+                : runOrchestrationTool({
                     name: tc.name,
                     args: tc.args as Record<string, unknown>,
                     userCtx: deps.currentUserContext ?? { userId: 'guest', role: 'guest' },
@@ -387,13 +389,13 @@ export async function runToolCallBatch(params: {
                     ...(req.clientRequestId ? { requestId: req.clientRequestId } : {}),
                     // 요청 세션(접근 검사를 지난 것) — 위임이 이번 턴 첨부가 없을 때 이전 메시지 이미지를 찾는 범위
                     ...(req.sessionId ? { sessionId: req.sessionId } : {}),
-                });
+                }));
             // 위임한 백그라운드 작업을 ctx 에 남긴다 — REST 응답의 agent_tasks 로 나가 클라이언트가 지켜본다.
             recordDelegatedTask(ctx, tc.name, tc.args as Record<string, unknown>, toolResult);
-            // Stage 2 셰도우 계측 — 첫 호출의 도구명·성공 여부 기록.
+            // Stage 2 셰도우 계측 — 첫 호출의 도구명·성공 여부 기록. 성공 판정은 도구 카드와 같은 규칙(isToolErrorResult).
             if (ctx.orchestrationTelemetry && !ctx.orchestrationTelemetry.called) {
                 ctx.orchestrationTelemetry.called = tc.name;
-                ctx.orchestrationTelemetry.success = !toolResult.startsWith('Error');
+                ctx.orchestrationTelemetry.success = !isToolErrorResult(toolResult);
             }
         } else {
             // 병렬 선실행된 읽기 전용 결과가 있으면 재실행 없이 소비.

@@ -13,44 +13,23 @@
 import { createLogger } from '../../utils/logger';
 import { getActiveChatTurnIntegrations } from './turn-integrations';
 import { recordByokCallUsage } from '../cost/byok-usage';
-import { CHAT_TOOL_CARD } from '../../config/runtime-limits';
 import { toolResultMaxChars } from '../../tools/tool-results';
-import { prepareToolArgs } from '../agent-task/tool-args';
 import { toolContentToText } from '../../tool-contract/tool-content-text';
 import { recordToolResultTruncation } from '../tool-result-truncation-recorder';
 import { getToolRuntime } from '../../runtime-ports/tool-runtime';
 import { isPersistableUserId } from '../../utils/user-id-validation';
+import { runToolCallWithNotice, type ToolSideOutput } from './tool-call-notice';
 import type { ResolvedProvider } from '../../providers/provider-router';
 import type { ExternalProviderDeps } from './external-provider-types';
 
 const logger = createLogger('ChatExternalProvider');
 
-type ToolResources = Array<{ uri: string; mimeType?: string; text?: string }>;
-interface ToolSideOutput { resources: ToolResources; sources?: import('../../tools/web-search/types').SearchSourceRef[]; answer?: string; activatedSkills?: string[] }
-
-/** PURE: 화면에 보낼 길이로 자른다 — 넘으면 말줄임표를 붙인다. */
-function clip(text: string, max: number): string {
-    return text.length > max ? `${text.slice(0, max)}…` : text;
-}
+// 도구 카드 요약·중단 문구는 알림 짝(tool-call-notice)으로 옮겼다 — 종전 import 경로를 위해 재수출.
+export { summarizeToolCall, abortedToolResult } from './tool-call-notice';
 
 /**
- * PURE: 도구 호출 한 번의 요약 — 채팅의 도구 카드가 보여 준다(성공·실패, 걸린 시간, 인자, 결과 앞부분).
- * 인자는 에이전트 작업과 같은 가림 규칙(prepareToolArgs)을 거친다. 결과 전문은 싣지 않는다.
- */
-export function summarizeToolCall(toolArgs: Record<string, unknown>, resultText: string, durationMs: number): { ok: boolean; durationMs: number; args?: string; preview?: string } {
-    const masked = prepareToolArgs(toolArgs);
-    const args = masked === undefined ? undefined : clip(JSON.stringify(masked), CHAT_TOOL_CARD.ARGS_CHARS);
-    const preview = resultText.trim() ? clip(resultText.trim(), CHAT_TOOL_CARD.PREVIEW_CHARS) : undefined;
-    return { ok: !resultText.startsWith('Error:'), durationMs, ...(args ? { args } : {}), ...(preview ? { preview } : {}) };
-}
-
-/** 요청 중단으로 실행하지 않은 도구 호출의 결과 문구(#1474) — 도구 실행부와 배치 루프가 같은 문구를 쓴다. */
-export function abortedToolResult(toolName: string): string {
-    return `Error: 요청이 중단되어 도구를 실행하지 않았습니다: ${toolName}`;
-}
-
-/**
- * 외부 LLM Tool Calling — MCP 도구 실행 + user sandbox. 끝나면 결과 요약(+리소스·출처)을 콜백으로 한 번 알린다.
+ * 외부 LLM Tool Calling — MCP 도구 실행 + user sandbox. 시작을 알리고, 끝나면 결과 요약(+리소스·출처)을 콜백으로 한 번 알린다
+ * (알림 짝 — tool-call-notice.runToolCallWithNotice, 이미 중단된 요청은 시작하지 않는다).
  * toolSources·answers 를 넘기면 이 호출의 출처 목록·답변 조각을 거기에 쌓는다 — 답변 끝에 붙이는 데 쓴다(콜백 유무와 무관).
  * signal: 채팅 요청의 중단 신호(#1474) — 런타임 포트 → 라우터 → 외부 MCP 호출까지 그대로 내려간다.
  */
@@ -62,20 +41,12 @@ export async function executeExternalTool(
     signal?: AbortSignal,
     answers?: string[],
 ): Promise<string> {
-    const startedAt = Date.now();
     const side: ToolSideOutput = { resources: [] };
-    const text = await runExternalTool(deps, toolName, toolArgs, side, signal);
+    const text = await runToolCallWithNotice(deps, toolName, toolArgs, (s) => runExternalTool(deps, toolName, toolArgs, s, signal), {
+        side, ...(signal ? { signal } : {}),
+    });
     if (side.sources) toolSources?.push(side.sources);
     if (side.answer) answers?.push(side.answer);
-    if (deps.mcpToolResultCallback) {
-        try {
-            deps.mcpToolResultCallback({
-                toolName, resources: side.resources, ...(side.sources ? { sources: side.sources } : {}),
-                ...(side.activatedSkills ? { activatedSkills: side.activatedSkills } : {}),
-                summary: summarizeToolCall(toolArgs, text, Date.now() - startedAt),
-            });
-        } catch (e) { logger.warn(`onMcpToolResult 콜백 실패: ${e instanceof Error ? e.message : String(e)}`); }
-    }
     return text;
 }
 
@@ -87,20 +58,12 @@ async function runExternalTool(
     side: ToolSideOutput,
     signal?: AbortSignal,
 ): Promise<string> {
-    // 이미 중단된 요청은 도구를 시작하지 않는다 — 진행 표시("실행 중")도 보내지 않는다.
-    if (signal?.aborted) return abortedToolResult(toolName);
     try {
         const mcpClient = getToolRuntime();
         const userCtx = deps.currentUserContext || {
             userId: 'guest',
             role: 'guest' as const,
         };
-        // 도구 실행 시작 알림 — 권한 체크 통과 후, 실제 호출 직전.
-        // frontend 가 "🔍 {도구} 실행 중" 진행 표시로 "생각 중..." 멈춤 혼선 해소.
-        if (deps.mcpToolStartCallback) {
-            try { deps.mcpToolStartCallback({ toolName }); }
-            catch (e) { logger.warn(`onMcpToolStart 콜백 실패: ${e instanceof Error ? e.message : String(e)}`); }
-        }
 
         const result = signal ? await mcpClient.executeTool(toolName, toolArgs, userCtx, { signal }) : await mcpClient.executeTool(toolName, toolArgs, userCtx);
 
