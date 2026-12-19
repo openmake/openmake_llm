@@ -101,8 +101,8 @@ interface SubagentParams {
      * AgentTaskParked 를 던져 부모가 delegate 호출 지점에서 주차된다. restored 가 있으면 그 대화에서 이어간다.
      */
     park?: { restored?: SubagentResumeState; save: (state: SubagentResumeState) => Promise<void> };
-    /** 승인이 대기에 들어감 — delegate 경로만 넘긴다(부모 작업 paused + 알림, 부모 턴의 승인과 같은 발행). */
-    onApprovalPending?: (toolName: string) => void;
+    /** 승인이 대기에 들어감 — delegate 경로만 넘긴다(부모 작업 paused + 알림, 부모 턴의 승인과 같은 발행). args 는 승인 행의 인자. */
+    onApprovalPending?: (toolName: string, args?: Record<string, unknown>) => void;
     /** 그 대기가 유예 안에 결정(승인·거절)됨 — 부모 작업을 running 으로 되돌린다. 주차되면 부르지 않는다. */
     onApprovalDecided?: () => void;
     /** 종료 사유 — 결과 문자열을 돌려주기 직전에 한 번 부른다. 주차(AgentTaskParked)는 종료가 아니라 부르지 않는다. */
@@ -363,7 +363,7 @@ export async function runSubagent(p: SubagentParams): Promise<string> {
                             ...(p.onApprovalPending || p.trace ? { onPending: (pa) => {
                                 pended = true;
                                 p.trace?.record('awaiting', JSON.stringify(prepareToolArgs(args)), name);
-                                p.onApprovalPending?.(pa.toolName);
+                                p.onApprovalPending?.(pa.toolName, pa.args);
                             } } : {}),
                         },
                     );

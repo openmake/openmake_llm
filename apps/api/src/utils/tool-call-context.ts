@@ -24,8 +24,8 @@ export interface BrowserCallContext {
     checkpointSaved: boolean;
     /** 사람을 기다린 시간(돌려받기·확인) — 작업 시간 예산에서 뺀다 */
     onWaited: (ms: number) => void;
-    /** 확인 대기에 들어갔다(작업 상태 paused + 알림) */
-    onApprovalPending?: (toolName: string) => void;
+    /** 확인 대기에 들어갔다(작업 상태 paused + 알림). args 는 승인 행의 인자 — 질문이면 알림에 질문 앞부분을 싣는다 */
+    onApprovalPending?: (toolName: string, args?: Record<string, unknown>) => void;
     /** 실행 흐름이 채운다 */
     settlement?: BrowserCallSettlement;
 }
