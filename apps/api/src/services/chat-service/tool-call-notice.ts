@@ -9,11 +9,15 @@
  *
  * 성공·실패 판정은 도구 결과 글의 접두 하나로 한다(isToolErrorResult) — 실행부는 실패를 `Error: …` 글로 돌려준다.
  *
+ * 승인을 받지 못해 실행하지 않은 호출(사람의 거절·무응답·승인 채널 없음·바닥 거절)은 시작을 알리지 않고 결과(거절 요약) 한 번만
+ * 알린다(notifyToolCallDenied) — 웹은 시작 없이 온 거절 결과를 "거절됨" 카드로 붙인다(2026-12-19, 그전에는 카드가 아예 없었다).
+ *
  * @module services/chat-service/tool-call-notice
  */
 import { createLogger } from '../../utils/logger';
 import { CHAT_TOOL_CARD } from '../../config/runtime-limits';
 import { prepareToolArgs } from '../agent-task/tool-args';
+import type { ApprovalRejectReason } from '../task-sandbox/approval-gate';
 import type { ExternalProviderDeps } from './external-provider-types';
 import type { SearchSourceRef } from '../../tools/web-search/types';
 
@@ -37,8 +41,19 @@ function clip(text: string, max: number): string {
     return text.length > max ? `${text.slice(0, max)}…` : text;
 }
 
-/** 도구 호출 요약 — 채팅의 도구 카드가 보여 준다. */
-export interface ToolCallSummary { ok: boolean; durationMs: number; args?: string; preview?: string }
+/**
+ * 도구 호출 요약 — 채팅의 도구 카드가 보여 준다.
+ * denied: 승인을 받지 못해 실행하지 않은 호출(ok 는 false — 이 필드를 모르는 클라이언트에는 종전 "실패" 카드로 보인다).
+ * deniedReason: 그 사유 — 승인 결정 알림(chat_approval_decided.reason)과 같은 어휘.
+ */
+export interface ToolCallSummary {
+    ok: boolean;
+    durationMs: number;
+    args?: string;
+    preview?: string;
+    denied?: boolean;
+    deniedReason?: ApprovalRejectReason;
+}
 
 /**
  * PURE: 도구 호출 한 번의 요약 — 채팅의 도구 카드가 보여 준다(성공·실패, 걸린 시간, 인자, 결과 앞부분).
@@ -49,6 +64,14 @@ export function summarizeToolCall(toolArgs: Record<string, unknown>, resultText:
     const args = masked === undefined ? undefined : clip(JSON.stringify(masked), CHAT_TOOL_CARD.ARGS_CHARS);
     const preview = resultText.trim() ? clip(resultText.trim(), CHAT_TOOL_CARD.PREVIEW_CHARS) : undefined;
     return { ok: !isToolErrorResult(resultText), durationMs, ...(args ? { args } : {}), ...(preview ? { preview } : {}) };
+}
+
+/**
+ * PURE: 승인을 받지 못해 실행하지 않은 호출의 요약 — 인자 가림·결과 앞부분은 summarizeToolCall 과 같고(앞부분은 모델에게 돌려준 거절 글),
+ * 실행하지 않았으니 걸린 시간은 0(승인을 기다린 시간은 도구 시간이 아니다 — 배치도 approvalWaitMs 로 따로 뺀다).
+ */
+export function summarizeDeniedToolCall(toolArgs: Record<string, unknown>, deniedText: string, reason: ApprovalRejectReason | undefined): ToolCallSummary {
+    return { ...summarizeToolCall(toolArgs, deniedText, 0), ok: false, denied: true, ...(reason ? { deniedReason: reason } : {}) };
 }
 
 type ToolResources = Array<{ uri: string; mimeType?: string; text?: string }>;
@@ -107,4 +130,22 @@ export async function runToolCallWithNotice(
     }
     notifyResult(deps, toolName, toolArgs, text, side, startedAt);
     return text;
+}
+
+/**
+ * 승인을 받지 못해 실행하지 않은 호출을 알린다 — 시작은 알리지 않고(실행하지 않았다) 거절 요약을 담은 결과를 한 번 알린다.
+ * 배치의 거절 갈래(external-tool-batch)가 승인 게이트의 거절마다 부른다. 알림 콜백이 throw 해도 배치를 깨지 않는다.
+ * - 중단(abort — 승인을 기다리던 중 요청이 끊김)은 거절이 아니다: 알리지 않는다(중단 건너뜀과 같이 카드 없음).
+ */
+export function notifyToolCallDenied(
+    deps: ToolCallNoticeDeps,
+    toolName: string,
+    toolArgs: Record<string, unknown>,
+    deniedText: string,
+    reason: ApprovalRejectReason | undefined,
+): void {
+    if (reason === 'abort') return;
+    const cb = deps.mcpToolResultCallback;
+    if (!cb) return;
+    notifySafely('onMcpToolResult', () => cb({ toolName, resources: [], summary: summarizeDeniedToolCall(toolArgs, deniedText, reason) }));
 }

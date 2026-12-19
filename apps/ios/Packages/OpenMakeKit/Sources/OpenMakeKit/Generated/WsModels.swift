@@ -63,7 +63,10 @@ public struct WsServerEvent: Codable {
     public let token: String?
     public let type: WsServerEventType
     public let messageID: String?
-    /// 도구 호출 요약 — 채팅의 도구 카드가 보여 준다. 결과 전문이 아니라 앞부분(서버가 자름)이다
+    /// 도구 호출 요약 — 채팅의 도구 카드가 보여 준다. 결과 전문이 아니라 앞부분(서버가 자름)이다. denied: 승인을 받지 못해 실행하지 않은 호출(시작 알림
+    /// 없이 이 결과만 온다 · ok 는 false · durationMs 0 · preview 는 모델에게 돌려준 거절 글). deniedReason: 그 사유 —
+    /// chat_approval_decided.reason 과 같은 어휘(user 사람이 거절 · timeout/parked 무응답 · unattended 승인 창을
+    /// 띄울 수 없는 클라이언트 · policy_floor 정책 바닥).
     public let summary: SummaryUnion?
     public let issues: String?
     public let sessionID: String?
@@ -120,7 +123,7 @@ public struct WsServerEvent: Codable {
     public let decision: Decision?
     /// 승인·계획 변경 알림 사유 — 받은 클라이언트는 승인함(·계획)을 다시 읽는다. "isolation" 은 종료 뒤 worktree 정리
     /// 결과(isolation.outcome)를 알린다 — 받은 쪽은 격리 표시만 갱신한다
-    public let reason: ApprovalRejectReason?
+    public let reason: ReasonEnum?
     public let resources: [MCPToolResource]?
     public let modeID: String?
     public let progress: Progress?
@@ -202,7 +205,7 @@ public struct WsServerEvent: Codable {
         case waitReason = "waitReason"
     }
 
-    public init(token: String?, type: WsServerEventType, messageID: String?, summary: SummaryUnion?, issues: String?, sessionID: String?, model: String?, buildID: String?, message: String?, captureID: String?, expiresAt: ExpiresAt?, ttlHours: Double?, payload: Payload?, cleanedContent: String?, deduplicated: Bool?, metrics: Metrics?, taskSuggestion: TaskSuggestion?, streamID: String?, content: String?, finished: Bool?, gap: Bool?, lastSeq: Double?, servedModel: String?, thinking: String?, t: Double?, sources: [SearchSourceRef]?, count: Double?, errorType: String?, keysInCooldown: Double?, resetTime: String?, retryAfter: Double?, totalKeys: Double?, capabilities: WsServerCapabilities?, data: JSONAny?, agent: Agent?, skillNames: [String]?, skillNamesEn: [String: String]?, toolName: String?, approvalID: String?, args: [String: JSONAny]?, riskClass: ToolRiskClass?, decision: Decision?, reason: ApprovalRejectReason?, resources: [MCPToolResource]?, modeID: String?, progress: Progress?, artifact: ArtifactMeta?, delta: String?, id: String?, currentTurn: Double?, isolation: AgentTaskIsolation?, seq: Double?, status: String?, step: Step?, taskID: String?, ts: Double?, waitReason: String?) {
+    public init(token: String?, type: WsServerEventType, messageID: String?, summary: SummaryUnion?, issues: String?, sessionID: String?, model: String?, buildID: String?, message: String?, captureID: String?, expiresAt: ExpiresAt?, ttlHours: Double?, payload: Payload?, cleanedContent: String?, deduplicated: Bool?, metrics: Metrics?, taskSuggestion: TaskSuggestion?, streamID: String?, content: String?, finished: Bool?, gap: Bool?, lastSeq: Double?, servedModel: String?, thinking: String?, t: Double?, sources: [SearchSourceRef]?, count: Double?, errorType: String?, keysInCooldown: Double?, resetTime: String?, retryAfter: Double?, totalKeys: Double?, capabilities: WsServerCapabilities?, data: JSONAny?, agent: Agent?, skillNames: [String]?, skillNamesEn: [String: String]?, toolName: String?, approvalID: String?, args: [String: JSONAny]?, riskClass: ToolRiskClass?, decision: Decision?, reason: ReasonEnum?, resources: [MCPToolResource]?, modeID: String?, progress: Progress?, artifact: ArtifactMeta?, delta: String?, id: String?, currentTurn: Double?, isolation: AgentTaskIsolation?, seq: Double?, status: String?, step: Step?, taskID: String?, ts: Double?, waitReason: String?) {
         self.token = token
         self.type = type
         self.messageID = messageID
@@ -324,7 +327,7 @@ public extension WsServerEvent {
         args: [String: JSONAny]?? = nil,
         riskClass: ToolRiskClass?? = nil,
         decision: Decision?? = nil,
-        reason: ApprovalRejectReason?? = nil,
+        reason: ReasonEnum?? = nil,
         resources: [MCPToolResource]?? = nil,
         modeID: String?? = nil,
         progress: Progress?? = nil,
@@ -895,7 +898,7 @@ public enum Progress: Codable {
 ///
 /// 승인·계획 변경 알림 사유 — 받은 클라이언트는 승인함(·계획)을 다시 읽는다. "isolation" 은 종료 뒤 worktree 정리
 /// 결과(isolation.outcome)를 알린다 — 받은 쪽은 격리 표시만 갱신한다
-public enum ApprovalRejectReason: String, Codable {
+public enum ReasonEnum: String, Codable {
     case abort = "abort"
     case assigned = "assigned"
     case escalated = "escalated"
@@ -1136,23 +1139,32 @@ public enum SummaryUnion: Codable {
     }
 }
 
-/// 도구 호출 요약 — 채팅의 도구 카드가 보여 준다. 결과 전문이 아니라 앞부분(서버가 자름)이다
+/// 도구 호출 요약 — 채팅의 도구 카드가 보여 준다. 결과 전문이 아니라 앞부분(서버가 자름)이다. denied: 승인을 받지 못해 실행하지 않은 호출(시작 알림
+/// 없이 이 결과만 온다 · ok 는 false · durationMs 0 · preview 는 모델에게 돌려준 거절 글). deniedReason: 그 사유 —
+/// chat_approval_decided.reason 과 같은 어휘(user 사람이 거절 · timeout/parked 무응답 · unattended 승인 창을
+/// 띄울 수 없는 클라이언트 · policy_floor 정책 바닥).
 // MARK: - SummaryClass
 public struct SummaryClass: Codable {
     public let args: String?
+    public let denied: Bool?
+    public let deniedReason: DeniedReasonEnum?
     public let durationMS: Double
     public let ok: Bool
     public let preview: String?
 
     public enum CodingKeys: String, CodingKey {
         case args = "args"
+        case denied = "denied"
+        case deniedReason = "deniedReason"
         case durationMS = "durationMs"
         case ok = "ok"
         case preview = "preview"
     }
 
-    public init(args: String?, durationMS: Double, ok: Bool, preview: String?) {
+    public init(args: String?, denied: Bool?, deniedReason: DeniedReasonEnum?, durationMS: Double, ok: Bool, preview: String?) {
         self.args = args
+        self.denied = denied
+        self.deniedReason = deniedReason
         self.durationMS = durationMS
         self.ok = ok
         self.preview = preview
@@ -1179,12 +1191,16 @@ public extension SummaryClass {
 
     func with(
         args: String?? = nil,
+        denied: Bool?? = nil,
+        deniedReason: DeniedReasonEnum?? = nil,
         durationMS: Double? = nil,
         ok: Bool? = nil,
         preview: String?? = nil
     ) -> SummaryClass {
         return SummaryClass(
             args: args ?? self.args,
+            denied: denied ?? self.denied,
+            deniedReason: deniedReason ?? self.deniedReason,
             durationMS: durationMS ?? self.durationMS,
             ok: ok ?? self.ok,
             preview: preview ?? self.preview
@@ -1198,6 +1214,17 @@ public extension SummaryClass {
     func jsonString(encoding: String.Encoding = .utf8) throws -> String? {
         return String(data: try self.jsonData(), encoding: encoding)
     }
+}
+
+/// 승인 거절 사유 — 백엔드 approval-gate 의 ApprovalRejectReason 과 같은 값(user: 사람이 거절, timeout: 무응답 만료,
+/// abort: 요청 중단 등).
+public enum DeniedReasonEnum: String, Codable {
+    case abort = "abort"
+    case parked = "parked"
+    case policyFloor = "policy_floor"
+    case timeout = "timeout"
+    case unattended = "unattended"
+    case user = "user"
 }
 
 /// 작업 게이트 제안 — 이 요청은 여러 단계의 작업(agent-task)으로 처리하는 편이 낫다는 판정 확률. 서버 설정이 on 이고 기준 이상일 때만 온다

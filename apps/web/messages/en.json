@@ -720,7 +720,12 @@
       "result": "Result",
       "search": "Web search",
       "searchFor": "Web search · “{query}”",
-      "pagesRead": "{count, plural, one {Read # page} other {Read # pages}}"
+      "pagesRead": "{count, plural, one {Read # page} other {Read # pages}}",
+      "denied": "Denied",
+      "deniedUser": "Not approved",
+      "deniedTimeout": "No approval response — timed out",
+      "deniedNoChannel": "Approval isn't available here",
+      "deniedPolicy": "Not allowed by the approval policy"
     }
   },
   "compare": {
