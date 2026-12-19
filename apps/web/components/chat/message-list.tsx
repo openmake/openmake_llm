@@ -18,6 +18,7 @@ import { useAppStore, type PendingApproval, type AgentTaskState } from "@/lib/st
 import { ApiClient } from "@/lib/api-client";
 import { notify } from "@/lib/toast";
 import { failureLabelKey, failureNextKey } from "@/lib/agent-task-failure";
+import { useDeniedLabel } from "@/lib/tool-denial-labels";
 import { orchestratorFailureMessage, formatElapsed, hasRunningTask, showOrchestratorBanner } from "@/lib/orchestrator-task-display";
 import { QUEUE_POSITION_POLL_MS, FAILURE_REASON_MAX_CHARS } from "@/lib/constants/ui-limits";
 import { isQuestionApproval, elicitationHint, modelSwitchQuestion, structuredQuestions } from "@/lib/hitl-question";
@@ -543,6 +544,7 @@ function QueuePosition({ taskId }: { taskId: string }) {
 function AgentTaskCard({ task, approvals, taskId }: { task: AgentTaskState; approvals?: PendingApproval[]; taskId?: string }) {
   const t = useTranslations("chat");
   const ta = useTranslations("agentTasks");
+  const deniedLabel = useDeniedLabel();
   const failureKey = task.error ? failureLabelKey(task.error, task.failureClass) : null;
   const cfg = TASK_STATUS[task.status] ?? TASK_STATUS.running;
   const pct = Math.max(0, Math.min(100, Math.round(task.progress || 0)));
@@ -583,6 +585,8 @@ function AgentTaskCard({ task, approvals, taskId }: { task: AgentTaskState; appr
             {task.lastStep.toolName
               ? <><Wrench className="mr-1 inline h-3 w-3 align-[-1px]" />{task.lastStep.toolName}</>
               : <><Pencil className="mr-1 inline h-3 w-3 align-[-1px]" />{task.lastStep.stepType}</>}
+            {/* 실행하지 않은 호출 — 서버가 실은 거절 표지만 본다(작업 화면 스텝 줄과 같은 문구). 없으면 종전 그대로 */}
+            {task.lastStep.denial && <span className="text-warn" data-step-denied=""> · {deniedLabel(task.lastStep.denial)}</span>}
             {task.lastStep.preview ? ` · ${task.lastStep.preview.slice(0, 80)}` : ""}
           </p>
         )}

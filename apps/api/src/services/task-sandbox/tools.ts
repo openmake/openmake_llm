@@ -28,15 +28,15 @@ import { FILE_VIEW_MAX_CHARS } from '../../config/runtime-limits';
 import { EditLedger } from './edit-ledger';
 import { getEditConflictNotice } from '../../prompts/edit-conflict';
 import { randomUUID } from 'crypto';
-import type { MCPToolDefinition, MCPToolResult } from '../../tool-contract/types';
+import type { MCPToolDefinition, MCPToolResult, ToolPolicyDenial } from '../../tool-contract/types';
 import type { ContributedAgentTaskTool } from '../chat-service/turn-integrations';
-import type { TaskExecutor, ExecResult } from './executor';
+import { policyDenialOfError, type TaskExecutor, type ExecResult } from './executor';
 import { withDiagnostics } from './diagnostics-attach';
 import { createCodeNavTools } from './tools-code-nav';
 import { TaskPlan } from './planning';
 import { createPlanTools } from './tools-plan';
 import type { SpawnFn } from '../agent-spawn/spawn-agents';
-import { createBrowserTool } from './tools-browser';
+import { createBrowserTool, type BrowserUrlBlock } from './tools-browser';
 import { createDelegationTools } from './tools-delegation';
 import { createVisionTools, type VisionToolDeps } from './tools-vision';
 
@@ -53,21 +53,23 @@ const BROWSER_UNAVAILABLE = '이 실행 환경에서는 브라우저를 쓸 수 
 
 export const TASK_ASK_HUMAN_SENTINEL = '__TASK_ASK_HUMAN__';
 
-function textResult(text: string, isError = false): MCPToolResult {
-    return { content: [{ type: 'text', text }], isError };
+/** denial: 정책이 막아 실행하지 않은 호출(isError 와 함께만) — 거절한 자리가 싣는다. 실행부가 작업 스텝의 "거절됨"으로 남긴다(글은 그대로). */
+function textResult(text: string, isError = false, denial?: ToolPolicyDenial): MCPToolResult {
+    return { content: [{ type: 'text', text }], isError, ...(isError && denial ? { denial } : {}) };
 }
 
 /**
  * 브라우저가 이동하려는 주소 중 막아야 할 것이 있으면 오류 문구, 없으면 null(browser-url-guard).
  * if·repeat 는 펼쳐서 분기·반복 본문의 goto 도 본다. 제어 흐름 형태가 어긋나면 그 이유를 돌려준다(가드 설정과 무관 — 러너도 실행하지 않는다).
+ * 주소 가드가 막았을 때만 정책 거절 표지(ssrf — 사설망·메타데이터 주소)를 함께 준다 — 흐름 형태 오류는 표지 없이(실패 그대로).
  * TASK_SANDBOX_BROWSER_URL_GUARD=false 로 끈다.
  */
-async function browserUrlBlock(actions: readonly unknown[]): Promise<string | null> {
+async function browserUrlBlock(actions: readonly unknown[]): Promise<BrowserUrlBlock | null> {
     const flowError = validateBrowserFlow(actions);
-    if (flowError) return flowError;
+    if (flowError) return { text: flowError };
     if (!BROWSER_URL_GUARD_ENABLED) return null;
     const blocked = await findBlockedBrowserUrls(flattenBrowserActions(actions));
-    return blocked.length > 0 ? getBrowserUrlBlockedMessage(blocked.map((b) => b.url)) : null;
+    return blocked.length > 0 ? { text: getBrowserUrlBlockedMessage(blocked.map((b) => b.url)), denial: { kind: 'ssrf' } } : null;
 }
 
 /** exec 결과를 LLM 친화 텍스트로 포맷. command 를 주면 오류가 아닌 종료 코드(grep 1 등)에 뜻을 덧붙인다(exit-code). */
@@ -278,7 +280,7 @@ export function createTaskTools(
                 }
                 return textResult(`알 수 없는 command: ${command}`, true);
             } catch (e) {
-                return textResult(`편집 실패: ${e instanceof Error ? e.message : String(e)}`, true);
+                return textResult(`편집 실패: ${e instanceof Error ? e.message : String(e)}`, true, policyDenialOfError(e));
             }
         },
     };
@@ -331,7 +333,7 @@ export function createTaskTools(
                 }
                 return textResult(`알 수 없는 op: ${op}`, true);
             } catch (e) {
-                return textResult(`파일 작업 실패: ${e instanceof Error ? e.message : String(e)}`, true);
+                return textResult(`파일 작업 실패: ${e instanceof Error ? e.message : String(e)}`, true, policyDenialOfError(e));
             }
         },
     };

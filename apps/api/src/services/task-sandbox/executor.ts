@@ -18,6 +18,7 @@
  * @module services/task-sandbox/executor
  */
 import type { AgentTaskIsolation } from '@openmake/shared-types';
+import type { ToolPolicyDenial } from '../../tool-contract/types';
 
 /** 도구 실행 결과 — 출력 캡/timeout 메타 포함 (기존 sandbox.ts 에서 이동, 재노출 유지). */
 export interface ExecResult {
@@ -48,6 +49,17 @@ export class WorkspaceFileReadError extends Error {
         super(message);
         this.name = 'WorkspaceFileReadError';
     }
+}
+
+/**
+ * 작업 폴더 밖을 가리키는 경로라 거절했다(어휘 검사·심링크 실경로 검사) — 거절한 자리가 구조로 알린다: 파일 도구가 결과에
+ * 정책 거절 표지(args)를 싣고 작업 스텝이 "거절됨"으로 남긴다(2026-12-19). 메시지·이름은 종전 Error 그대로(모델에게 가는 글 불변).
+ */
+export class WorkspacePathEscapeError extends Error {}
+
+/** PURE: 정책이 막은 거절이면 그 표지 — 작업 폴더 밖 경로만(그 밖의 예외는 실패 그대로). */
+export function policyDenialOfError(e: unknown): ToolPolicyDenial | undefined {
+    return e instanceof WorkspacePathEscapeError ? { kind: 'args' } : undefined;
 }
 
 /** 코드 탐색 요청 — grep(정규식 매치) · files(파일별 줄 수). 경로는 workspace 상대. */
