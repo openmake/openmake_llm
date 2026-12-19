@@ -2,7 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { ChevronRight, FileText, Search, Wrench } from "lucide-react";
-import type { ApprovalRejectReason, SearchSourceRef } from "@openmake/shared-types";
+import type { ApprovalRejectReason, SearchSourceRef, ToolPolicyDenialKind } from "@openmake/shared-types";
 import type { ToolCallView } from "@/lib/tool-calls";
 import { buildTurnSteps, type TurnStep } from "@/lib/turn-steps";
 import { cn } from "@/lib/utils";
@@ -31,6 +31,15 @@ const DENIED_REASON_KEYS: Record<ApprovalRejectReason, string | null> = {
   abort: null,
 };
 
+/** 도구 실행 안 정책 거절의 종류 → 문구 키(chat.toolCards.*) — 서버가 거절한 자리에서 실어 보낸 종류다(결과 글로 되짚지 않는다). */
+const DENIED_POLICY_KEYS: Record<ToolPolicyDenialKind, string> = {
+  role: "deniedRole",
+  hook: "deniedHook",
+  egress: "deniedEgress",
+  args: "deniedArgs",
+  ssrf: "deniedSsrf",
+};
+
 /**
  * 답 한 번의 단계 — 도구 호출을 사람이 읽는 줄로(시안 v2 .x-steps, L9): "웹 검색 · “검색어”" · "페이지 3곳 읽음 · 도메인" · 그 밖의 도구 이름 · 상태 · 시간.
  * 인자 · 결과 앞부분(서버가 가리고 자른 요약)이 있는 줄은 눌러 펼친다 — 종전 도구 카드가 보이던 것을 그대로 남긴다.
@@ -44,8 +53,12 @@ export function ToolCallCards({ calls, sources = [] }: { calls: readonly ToolCal
     if (s.kind === "search") return s.query ? t("searchFor", { query: s.query }) : t("search");
     if (s.kind === "pages") return [t("pagesRead", { count: s.count }), ...s.domains].join(" · ");
     if (s.status === "denied") {
-      // 실행하지 않았으니 시간은 없다 — "거절됨 · 사유"
-      const reasonKey = s.deniedReason ? DENIED_REASON_KEYS[s.deniedReason] : null;
+      // 실행하지 않았으니 시간은 없다 — "거절됨 · 사유"(승인 거절 사유 또는 실행 안 정책 거절 종류, 모르는 값이면 "거절됨"만)
+      const reasonKey = s.deniedReason
+        ? DENIED_REASON_KEYS[s.deniedReason]
+        : s.deniedPolicy
+          ? (DENIED_POLICY_KEYS[s.deniedPolicy] ?? null)
+          : null;
       return reasonKey ? `${t("denied")} · ${t(reasonKey)}` : t("denied");
     }
     const state = s.status === "running" ? t("running") : s.status === "error" ? t("failed") : t("done");

@@ -1,7 +1,7 @@
 /** 채팅의 도구 호출 목록(apps/web/lib/tool-calls.ts) — 순수 함수라 api Jest 에서 검증한다. */
 // apps/api tsconfig rootDir 밖 파일이라 require 로 런타임만 불러온다(ts-jest 가 변환)
-interface Call { toolName: string; status: 'running' | 'done' | 'error' | 'denied'; durationMs?: number; args?: string; preview?: string; deniedReason?: string }
-type Summary = { ok: boolean; durationMs: number; args?: string; preview?: string; denied?: boolean; deniedReason?: string };
+interface Call { toolName: string; status: 'running' | 'done' | 'error' | 'denied'; durationMs?: number; args?: string; preview?: string; deniedReason?: string; deniedPolicy?: string }
+type Summary = { ok: boolean; durationMs: number; args?: string; preview?: string; denied?: boolean; deniedReason?: string; deniedPolicy?: string };
 const { startToolCall, finishToolCall, settleToolCalls } = require('../../../../web/lib/tool-calls') as {
     startToolCall: (calls: Call[], toolName: string) => Call[];
     finishToolCall: (calls: Call[], toolName: string, summary?: Summary) => Call[];
@@ -65,6 +65,37 @@ describe('finishToolCall — 승인을 받지 못한 호출(summary.denied, 2026
     it('답변이 끝나도 거절 항목은 그대로다(실행 중만 실패로 닫는다)', () => {
         const calls = finishToolCall(startToolCall([], 'a'), 'b', { ok: false, durationMs: 0, denied: true });
         expect(settleToolCalls(calls).map((c) => c.status)).toEqual(['error', 'denied']);
+    });
+});
+
+describe('finishToolCall — 도구 실행 안에서 정책이 막은 호출(summary.deniedPolicy, 2026-12-19)', () => {
+    const SSRF = 'Error: 오류: SSRF blocked: resolved to blocked IP range: 127.0.0.1';
+    const policy = (extra: Partial<Summary> = {}): Summary => ({ ok: false, durationMs: 4, denied: true, deniedPolicy: 'ssrf', preview: SSRF, ...extra });
+    it('시작 뒤에 오는 거절 — 같은 이름의 실행 중 항목을 거절로 닫는다(줄 하나, 걸린 시간 없음)', () => {
+        const calls = finishToolCall(startToolCall([], 'extract_webpage'), 'extract_webpage', policy({ args: '{"url":"http://127.0.0.1:52416/health"}' }));
+        expect(calls).toEqual([{ toolName: 'extract_webpage', status: 'denied', deniedPolicy: 'ssrf', args: '{"url":"http://127.0.0.1:52416/health"}', preview: SSRF }]);
+    });
+    it('같은 이름이 여럿 실행 중이면 가장 먼저 시작한 것부터 닫는다(일반 결과와 같은 규칙)', () => {
+        let calls = startToolCall(startToolCall([], 'extract_webpage'), 'extract_webpage');
+        calls = finishToolCall(calls, 'extract_webpage', policy());
+        expect(calls.map((c) => c.status)).toEqual(['denied', 'running']);
+    });
+    it('실행 중 항목이 없으면(시작 이벤트 유실) 거절 항목으로 새로 붙인다', () => {
+        expect(finishToolCall([], 'mcp_call', policy({ deniedPolicy: 'args' }))).toEqual([{ toolName: 'mcp_call', status: 'denied', deniedPolicy: 'args', preview: SSRF }]);
+    });
+    it('다른 이름의 실행 중 항목은 건드리지 않는다', () => {
+        const calls = finishToolCall(startToolCall([], 'web_search'), 'ops_metrics', policy({ deniedPolicy: 'role' }));
+        expect(calls.map((c) => [c.toolName, c.status])).toEqual([['web_search', 'running'], ['ops_metrics', 'denied']]);
+    });
+    it('승인 거절(deniedPolicy 없음)은 종전대로 실행 중 항목을 닫지 않고 뒤에 붙인다 — 두 경우가 갈린다', () => {
+        const approval = finishToolCall(startToolCall([], 'bash'), 'bash', { ok: false, durationMs: 0, denied: true, deniedReason: 'user' });
+        const inner = finishToolCall(startToolCall([], 'bash'), 'bash', policy({ deniedPolicy: 'hook' }));
+        expect(approval.map((c) => c.status)).toEqual(['running', 'denied']);
+        expect(inner.map((c) => c.status)).toEqual(['denied']);
+    });
+    it('denied 없이 실패만 온 결과(외부 API 401/403 등)는 종전대로 실패로 닫는다', () => {
+        const calls = finishToolCall(startToolCall([], 'srv::fetch'), 'srv::fetch', { ok: false, durationMs: 9, preview: 'Error: 403 Forbidden' });
+        expect(calls).toEqual([{ toolName: 'srv::fetch', status: 'error', durationMs: 9, preview: 'Error: 403 Forbidden' }]);
     });
 });
 

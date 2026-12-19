@@ -63,10 +63,12 @@ public struct WsServerEvent: Codable {
     public let token: String?
     public let type: WsServerEventType
     public let messageID: String?
-    /// 도구 호출 요약 — 채팅의 도구 카드가 보여 준다. 결과 전문이 아니라 앞부분(서버가 자름)이다. denied: 승인을 받지 못해 실행하지 않은 호출(시작 알림
-    /// 없이 이 결과만 온다 · ok 는 false · durationMs 0 · preview 는 모델에게 돌려준 거절 글). deniedReason: 그 사유 —
+    /// 도구 호출 요약 — 채팅의 도구 카드가 보여 준다. 결과 전문이 아니라 앞부분(서버가 자름)이다. denied: 승인을 받지 못했거나 정책이 막아 실행하지 않은
+    /// 호출(ok 는 false · preview 는 모델에게 돌려준 거절 글). deniedReason: 승인 거절의 사유 —
     /// chat_approval_decided.reason 과 같은 어휘(user 사람이 거절 · timeout/parked 무응답 · unattended 승인 창을
-    /// 띄울 수 없는 클라이언트 · policy_floor 정책 바닥).
+    /// 띄울 수 없는 클라이언트 · policy_floor 정책 바닥). 시작 알림 없이 이 결과만 온다(durationMs 0). deniedPolicy: 도구 실행
+    /// 안에서 정책이 막은 호출의 종류(ToolPolicyDenialKind) — 시작 알림 뒤에 온다(그 "실행 중" 항목을 닫는다). deniedReason 과
+    /// 함께 실리지 않는다.
     public let summary: SummaryUnion?
     public let issues: String?
     public let sessionID: String?
@@ -1139,14 +1141,17 @@ public enum SummaryUnion: Codable {
     }
 }
 
-/// 도구 호출 요약 — 채팅의 도구 카드가 보여 준다. 결과 전문이 아니라 앞부분(서버가 자름)이다. denied: 승인을 받지 못해 실행하지 않은 호출(시작 알림
-/// 없이 이 결과만 온다 · ok 는 false · durationMs 0 · preview 는 모델에게 돌려준 거절 글). deniedReason: 그 사유 —
+/// 도구 호출 요약 — 채팅의 도구 카드가 보여 준다. 결과 전문이 아니라 앞부분(서버가 자름)이다. denied: 승인을 받지 못했거나 정책이 막아 실행하지 않은
+/// 호출(ok 는 false · preview 는 모델에게 돌려준 거절 글). deniedReason: 승인 거절의 사유 —
 /// chat_approval_decided.reason 과 같은 어휘(user 사람이 거절 · timeout/parked 무응답 · unattended 승인 창을
-/// 띄울 수 없는 클라이언트 · policy_floor 정책 바닥).
+/// 띄울 수 없는 클라이언트 · policy_floor 정책 바닥). 시작 알림 없이 이 결과만 온다(durationMs 0). deniedPolicy: 도구 실행
+/// 안에서 정책이 막은 호출의 종류(ToolPolicyDenialKind) — 시작 알림 뒤에 온다(그 "실행 중" 항목을 닫는다). deniedReason 과
+/// 함께 실리지 않는다.
 // MARK: - SummaryClass
 public struct SummaryClass: Codable {
     public let args: String?
     public let denied: Bool?
+    public let deniedPolicy: ToolPolicyDenialKind?
     public let deniedReason: DeniedReasonEnum?
     public let durationMS: Double
     public let ok: Bool
@@ -1155,15 +1160,17 @@ public struct SummaryClass: Codable {
     public enum CodingKeys: String, CodingKey {
         case args = "args"
         case denied = "denied"
+        case deniedPolicy = "deniedPolicy"
         case deniedReason = "deniedReason"
         case durationMS = "durationMs"
         case ok = "ok"
         case preview = "preview"
     }
 
-    public init(args: String?, denied: Bool?, deniedReason: DeniedReasonEnum?, durationMS: Double, ok: Bool, preview: String?) {
+    public init(args: String?, denied: Bool?, deniedPolicy: ToolPolicyDenialKind?, deniedReason: DeniedReasonEnum?, durationMS: Double, ok: Bool, preview: String?) {
         self.args = args
         self.denied = denied
+        self.deniedPolicy = deniedPolicy
         self.deniedReason = deniedReason
         self.durationMS = durationMS
         self.ok = ok
@@ -1192,6 +1199,7 @@ public extension SummaryClass {
     func with(
         args: String?? = nil,
         denied: Bool?? = nil,
+        deniedPolicy: ToolPolicyDenialKind?? = nil,
         deniedReason: DeniedReasonEnum?? = nil,
         durationMS: Double? = nil,
         ok: Bool? = nil,
@@ -1200,6 +1208,7 @@ public extension SummaryClass {
         return SummaryClass(
             args: args ?? self.args,
             denied: denied ?? self.denied,
+            deniedPolicy: deniedPolicy ?? self.deniedPolicy,
             deniedReason: deniedReason ?? self.deniedReason,
             durationMS: durationMS ?? self.durationMS,
             ok: ok ?? self.ok,
@@ -1214,6 +1223,16 @@ public extension SummaryClass {
     func jsonString(encoding: String.Encoding = .utf8) throws -> String? {
         return String(data: try self.jsonData(), encoding: encoding)
     }
+}
+
+/// 도구 실행 안에서 정책이 막은 호출의 종류 — 백엔드 tool-contract 의 ToolPolicyDenialKind 와 같은 값. role: 역할 게이트 ·
+/// hook: 정책 훅 · egress: 반출 관문(내부 전용 작업) · args: 위험 인자·작업 폴더 밖 경로 인자 · ssrf: SSRF 가드에 막힌 주소.
+public enum ToolPolicyDenialKind: String, Codable {
+    case args = "args"
+    case egress = "egress"
+    case hook = "hook"
+    case role = "role"
+    case ssrf = "ssrf"
 }
 
 /// 승인 거절 사유 — 백엔드 approval-gate 의 ApprovalRejectReason 과 같은 값(user: 사람이 거절, timeout: 무응답 만료,

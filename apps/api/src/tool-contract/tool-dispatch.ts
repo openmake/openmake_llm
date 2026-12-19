@@ -11,7 +11,7 @@
  *
  * @module tool-contract/tool-dispatch
  */
-import type { MCPToolResult, MCPToolDefinition, UserContext } from './types';
+import type { MCPToolResult, MCPToolDefinition, ToolPolicyDenial, UserContext } from './types';
 import { MCP_NAMESPACE_SEPARATOR } from './types';
 import { isToolRestrictedForRole } from './tool-role-gate';
 import { ABORTED_CLASSIFICATION, classifyToolError, formatToolError } from './tool-error-classifier';
@@ -111,7 +111,8 @@ export async function dispatchTool(
         };
         /** `record:false` 는 서킷 자신이 낸 거절 — 세면 차단이 스스로를 연장한다. */
         /** `aborted`: 호출자가 끊었다(#1472) — 서킷에는 실패도 성공도 아니다(기록하지 않는다). */
-        const fail = (rawMessage: string, opts: { record?: boolean; aborted?: boolean } = {}): MCPToolResult => {
+        /** `denial`: 정책이 막아 실행하지 않았다 — 결과에 그대로 싣는다(도구 카드의 거절 표시). 글·분류·서킷 기록은 바꾸지 않는다. */
+        const fail = (rawMessage: string, opts: { record?: boolean; aborted?: boolean; denial?: ToolPolicyDenial } = {}): MCPToolResult => {
             const c = opts.aborted ? ABORTED_CLASSIFICATION : classifyToolError(rawMessage);
             if (opts.record !== false && !opts.aborted) recordToolResult(name, false, c.category);
             span.setAttribute('tool.duration_ms', Date.now() - startedAt);
@@ -126,6 +127,7 @@ export async function dispatchTool(
                 isError: true,
                 errorCategory: c.category,
                 retryable: c.retryable,
+                ...(opts.denial ? { denial: { kind: opts.denial.kind } } : {}),
             };
         };
         // 호출자 중단 판정(#1472) — 결과 문구가 아니라 호출자 신호로. 대기(훅·실제 호출)가 끝날 때마다 다시 본다 —
@@ -138,7 +140,9 @@ export async function dispatchTool(
         };
         // 도구가 isError 결과를 반환하면 분류·교정해 정규화, 정상이면 그대로 통과.
         // post 훅(F13.5)은 정규화 전에 돈다 — 훅이 결과를 바꾸면 그 결과가 분류된다.
-        const finalize = async (raw: MCPToolResult): Promise<MCPToolResult> => {
+        // 정책 거절 표지(denial)는 내장 도구 결과에서만 이어 싣는다 — SSRF 가드를 쓰는 웹 도구, 안쪽 실행을 Base 보안 실행기·
+        // 디스패처로 다시 거치는 메타 도구(안쪽 거절)가 싣는다. 외부 MCP 서버 결과의 것은 받지 않는다(서버가 거절을 자칭할 수 없다).
+        const finalize = async (raw: MCPToolResult, from: 'builtin' | 'external'): Promise<MCPToolResult> => {
             const result = await runPostHooks(raw, hookCtx);
             if (aborted()) return fail(abortedMessage, { aborted: true }); // post 훅 대기 중 중단 — 성공·실패 분류 전에
             if (result?.isError) {
@@ -146,8 +150,9 @@ export async function dispatchTool(
                     .map((c) => ('text' in c && typeof c.text === 'string' ? c.text : ''))
                     .filter(Boolean)
                     .join('\n') || '도구 실행 오류';
+                const failed = fail(text, from === 'builtin' && result.denial ? { denial: result.denial } : {});
                 // 실패를 정규화해도 사용자에게 보일 답변(이어서 할 일)은 그대로 간다
-                return result.answer ? { ...fail(text), answer: result.answer } : fail(text);
+                return result.answer ? { ...failed, answer: result.answer } : failed;
             }
             return ok(result);
         };
@@ -157,11 +162,12 @@ export async function dispatchTool(
 
         // 아래 실행 전 거절 넷은 모두 record:false(도구 잘못이 아니라 서킷에 세지 않는다). 분류는 문구 속 표지로 정해진다
         // (prompts/tool-denial-notices): 반출 관문·역할 게이트·정책 훅 = permission(정책 거절), 서킷 차단 = provider(일시 장애).
+        // 정책 거절 셋은 결과에 거절 표지(denial)도 싣는다 — 도구 카드가 실패와 가른다. 서킷 차단은 공급자 상태라 싣지 않는다(실패 그대로).
 
         // 반출 관문(config/egress-policy) — 내부 전용 문맥이면 자료를 밖으로 보내는 도구는 실행하지 않는다.
         // 노출 목록에서 이미 빠지지만, 모델이 이름을 지어 부를 수 있으므로 실행 지점에서 한 번 더 막는다.
         if (context?.egressInternalOnly === true && !allowedWhenInternalOnly(name, args)) {
-            return fail(getEgressToolBlockedMessage(name), { record: false });
+            return fail(getEgressToolBlockedMessage(name), { record: false, denial: { kind: 'egress' } });
         }
 
         // 서킷 차단 도구는 실행하지 않고 즉시 거절한다. 노출에서 빠져도 모델이 이름을
@@ -174,12 +180,13 @@ export async function dispatchTool(
         // 프롬프트 인젝션·REST 직접 호출로 지목해도 실행하지 않는다(B7-01). context 없는
         // 호출은 서버 내부 신뢰 경계라 종전대로 통과.
         if (context && isToolRestrictedForRole(name, context.role)) {
-            return fail(roleDeniedNotice(name, context.role), { record: false });
+            return fail(roleDeniedNotice(name, context.role), { record: false, denial: { kind: 'role' } });
         }
 
         // pre 훅(F13.5) — 서킷·역할 게이트 뒤, 실제 호출 앞. deny 는 서킷 집계에 넣지 않는다(도구 잘못이 아니다).
+        // 거절 종류는 일반 값(hook) 하나 — 어느 훅(add-on 이 등록한 정책 훅 포함)이 막았는지는 싣지 않는다.
         const pre = await runPreHooks(args, hookCtx);
-        if (pre.deny) return fail(hookDeniedNotice(name, pre.deny), { record: false });
+        if (pre.deny) return fail(hookDeniedNotice(name, pre.deny), { record: false, denial: { kind: 'hook' } });
         if (aborted()) return fail(abortedMessage, { aborted: true }); // pre 훅 대기 중 중단 — 실제 호출 전에
         args = pre.args;
 
@@ -198,7 +205,7 @@ export async function dispatchTool(
                 const result = await deps.external.execute(name, args, context, opts);
                 if (result === undefined) return fail(await suggest(`외부 도구를 찾을 수 없습니다: ${name}`));
                 if (aborted()) return fail(abortedMessage, { aborted: true });
-                return finalize(capToolOutput(result));
+                return finalize(capToolOutput(result), 'external');
             } catch (error) {
                 return fail(error instanceof Error ? error.message : '외부 도구 실행 실패', { aborted: aborted() });
             }
@@ -218,7 +225,7 @@ export async function dispatchTool(
                 return fail(`필수 인자 누락 (${name}): ${missing.join(', ')} — 누락된 인자를 모두 포함해 도구를 다시 호출하세요.`);
             }
             try {
-                return finalize(await builtIn.handler(args, context, opts));
+                return finalize(await builtIn.handler(args, context, opts), 'builtin');
             } catch (error) {
                 const message = error instanceof Error ? error.message : String(error);
                 return fail(`도구 실행 오류 (${name}): ${message}`);

@@ -37,6 +37,19 @@ function auditIfSsrfBlocked(e: unknown, url: unknown, toolName: string, context:
     }).catch(() => undefined);
 }
 
+/**
+ * 실패 결과 — SSRF 가드가 막았으면 다음 줄 안내(prompts/tool-denial-notices)와 정책 거절 표지(ssrf — 도구 카드의 "거절됨")를 싣는다.
+ * 그 밖의 실패(사이트 오류·시간 초과 등)는 표지 없이 종전대로 실패다. 글은 종전과 같다.
+ */
+function scrapeFailure(failureText: string, error: unknown): MCPToolResult {
+    const blocked = isSsrfBlockedError(error);
+    return {
+        content: [{ type: 'text', text: withSsrfBlockedGuidance(failureText, blocked) }],
+        isError: true,
+        ...(blocked ? { denial: { kind: 'ssrf' as const } } : {}),
+    };
+}
+
 // ============================================
 // web_scrape — 웹 페이지 스크래핑
 // ============================================
@@ -93,10 +106,7 @@ export const webScrapeTool: MCPToolDefinition = {
             };
         } catch (error: unknown) {
             auditIfSsrfBlocked(error, args.url, 'web_scrape', context);
-            return {
-                content: [{ type: 'text', text: withSsrfBlockedGuidance(`스크래핑 실패: ${(error instanceof Error ? error.message : String(error))}`, isSsrfBlockedError(error)) }],
-                isError: true
-            };
+            return scrapeFailure(`스크래핑 실패: ${(error instanceof Error ? error.message : String(error))}`, error);
         }
     }
 };
@@ -153,10 +163,7 @@ export const webMapTool: MCPToolDefinition = {
             };
         } catch (error: unknown) {
             auditIfSsrfBlocked(error, args.url, 'web_map', context);
-            return {
-                content: [{ type: 'text', text: withSsrfBlockedGuidance(`URL 매핑 실패: ${(error instanceof Error ? error.message : String(error))}`, isSsrfBlockedError(error)) }],
-                isError: true
-            };
+            return scrapeFailure(`URL 매핑 실패: ${(error instanceof Error ? error.message : String(error))}`, error);
         }
     }
 };
@@ -221,10 +228,7 @@ export const webCrawlTool: MCPToolDefinition = {
             };
         } catch (error: unknown) {
             auditIfSsrfBlocked(error, args.url, 'web_crawl', context);
-            return {
-                content: [{ type: 'text', text: withSsrfBlockedGuidance(`크롤링 실패: ${(error instanceof Error ? error.message : String(error))}`, isSsrfBlockedError(error)) }],
-                isError: true
-            };
+            return scrapeFailure(`크롤링 실패: ${(error instanceof Error ? error.message : String(error))}`, error);
         }
     }
 };
