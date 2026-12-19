@@ -17,8 +17,10 @@
  *
  * 정책 매핑(현행 판정과 동일 — approval-gate 테스트가 고정):
  *   none      → 없음
- *   high-risk → exec · network · destructive + 자격증명 파일 쓰기(sensitive)
+ *   high-risk → exec · network · destructive + 자격증명 파일 쓰기(sensitive) + 외부 MCP 서버 도구(isThirdPartyTool)
  *   all       → control 제외 전부
+ *   (승인 바닥 — 지시 파일 쓰기·메모리 저장 등 — 은 approval-gate requiresApproval 이 더한다)
+ * 웹 승인 방식 힌트(composer.approvalMode.*Hint)는 이 매핑을 말한다 — __tests__/web/approval-mode-hints.test.ts 가 대조.
  *
  * 재분류는 배포 없이 env `TOOL_RISK_OVERRIDES_JSON`('{"도구명":"등급"}') 으로(L1). 표 밖 도구는
  * `external` 이다. 그중 외부 MCP 서버 도구(`server::tool`)는 제3자 코드라 high-risk 에서도 승인하고,
