@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.196.2](https://github.com/openmake/openmake_llm/compare/v1.196.1...v1.196.2) (2026-12-19)
+
+
+### 🐛 버그 수정
+
+* **web:** "이 작업 자동 승인" 힌트를 실제 바닥에 맞춘다 — 메모리 저장·허용 목록 밖 사이트·PC 파일 업로드 ([9dbc4dc](https://github.com/openmake/openmake_llm/commit/9dbc4dcf0ab75cc750f7e9efa4e48a47f2d95fcf))
+
 ## [1.196.1](https://github.com/openmake/openmake_llm/compare/v1.196.0...v1.196.1) (2026-12-19)
 
 
