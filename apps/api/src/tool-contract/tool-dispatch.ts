@@ -24,6 +24,7 @@ import { createLogger } from '../utils/logger';
 import { MCP_EXTERNAL_TOOL_LIMITS } from '../config/timeouts';
 import { allowedWhenInternalOnly } from '../config/egress-policy';
 import { getEgressToolBlockedMessage } from '../prompts/egress-notices';
+import { circuitOpenNotice, hookDeniedNotice, roleDeniedNotice } from '../prompts/tool-denial-notices';
 
 const logger = createLogger('ToolDispatch');
 
@@ -154,6 +155,9 @@ export async function dispatchTool(
         // 이미 중단된 요청은 어떤 실행도 시작하지 않는다 — 서킷 반개방 전이·훅·실제 호출 모두 앞에서 끊는다.
         if (aborted()) return fail(abortedMessage, { aborted: true });
 
+        // 아래 실행 전 거절 넷은 모두 record:false(도구 잘못이 아니라 서킷에 세지 않는다). 분류는 문구 속 표지로 정해진다
+        // (prompts/tool-denial-notices): 반출 관문·역할 게이트·정책 훅 = permission(정책 거절), 서킷 차단 = provider(일시 장애).
+
         // 반출 관문(config/egress-policy) — 내부 전용 문맥이면 자료를 밖으로 보내는 도구는 실행하지 않는다.
         // 노출 목록에서 이미 빠지지만, 모델이 이름을 지어 부를 수 있으므로 실행 지점에서 한 번 더 막는다.
         if (context?.egressInternalOnly === true && !allowedWhenInternalOnly(name, args)) {
@@ -163,22 +167,19 @@ export async function dispatchTool(
         // 서킷 차단 도구는 실행하지 않고 즉시 거절한다. 노출에서 빠져도 모델이 이름을
         // 기억해 호출할 수 있으므로 2차 방어가 필요하다(그리고 죽은 서버를 두드리지 않는다).
         if (isToolCircuitOpen(name)) {
-            return fail(
-                `도구 "${name}" 은 반복 실패로 일시 비활성화되었습니다. 잠시 후 자동으로 재시도되며, 지금은 다른 도구나 방법을 사용하세요.`,
-                { record: false },
-            );
+            return fail(circuitOpenNotice(name), { record: false });
         }
 
         // 역할 게이트 2차 방어 — 노출 필터(filterRestrictedTools)에서 빠진 고위험 서버 도구를
         // 프롬프트 인젝션·REST 직접 호출로 지목해도 실행하지 않는다(B7-01). context 없는
         // 호출은 서버 내부 신뢰 경계라 종전대로 통과.
         if (context && isToolRestrictedForRole(name, context.role)) {
-            return fail(`도구 "${name}" 은 현재 역할(${context.role})로 실행할 수 없습니다.`, { record: false });
+            return fail(roleDeniedNotice(name, context.role), { record: false });
         }
 
         // pre 훅(F13.5) — 서킷·역할 게이트 뒤, 실제 호출 앞. deny 는 서킷 집계에 넣지 않는다(도구 잘못이 아니다).
         const pre = await runPreHooks(args, hookCtx);
-        if (pre.deny) return fail(`도구 "${name}" 호출이 정책 훅에 의해 거절되었습니다: ${pre.deny}`, { record: false });
+        if (pre.deny) return fail(hookDeniedNotice(name, pre.deny), { record: false });
         if (aborted()) return fail(abortedMessage, { aborted: true }); // pre 훅 대기 중 중단 — 실제 호출 전에
         args = pre.args;
 

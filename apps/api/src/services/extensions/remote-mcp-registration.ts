@@ -14,6 +14,7 @@
  */
 import { validateOutboundUrl, type DnsResolver } from '../../security/ssrf-guard';
 import { EXTENSION_REMOTE_MCP_CODES, REMOTE_MCP_REGISTRATION_META_KEY } from '../../config/extension-remote-mcp';
+import { SSRF_BLOCKED_PREFIX } from '../../config/security';
 import { describeMcpServerBlock, EXTENSION_MCP_SERVER_BLOCKED_CODE } from '../../errors/extension-mcp-server-blocked.error';
 import { loadExtensionMcpServerGate, recordMcpServerBlocked, type ExtensionMcpServerPolicyDeps } from './mcp-server-policy';
 
@@ -51,8 +52,6 @@ export async function checkMcpServerPolicyAtApproval(input: ExtensionRemoteMcpIn
     const detail = await recordMcpServerBlocked(input.userId, 'extension-approve', verdict, deps);
     return { allowed: false, code: EXTENSION_MCP_SERVER_BLOCKED_CODE, reason: describeMcpServerBlock(detail) };
 }
-
-const SSRF_BLOCKED_PREFIX = 'SSRF blocked';
 
 /**
  * 네트워크 없는 정적 URL 검사 — 형식·https·URL 자격증명. 네트워크를 쓰지 않는다.
