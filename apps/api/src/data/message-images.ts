@@ -8,6 +8,8 @@
  *   바로 지우고, 그 밖의 경로(CASCADE·실패한 정리)는 고아 스윕(`sweepOrphanMessageImages`)이 뒤처리한다.
  * - 이력으로 다시 싣기: 다시 연 대화에서 이어 물으면 요청 history 의 같은 출처 경로를 요청 세션의 것만 이 파일에서 읽어 data URL 로
  *   바꾼다(`loadStoredMessageImages` ← chat/history-stored-images, 이미지 총량 상한 안에서). 현재 턴 images 로 온 경로는 버린다.
+ * - 위임 작업 입력으로 되살리기: 첨부 없는 턴의 delegate_agent_task 가 같은 대화에서 이미지가 저장된 가장 최근 사용자 메시지의 장을
+ *   작업 입력으로 넘긴다(`loadLatestUserMessageImages` ← services/chat-service/delegate-attachments — 세션 id·소유자 둘 다 확인).
  *
  * @module data/message-images
  */
@@ -116,6 +118,49 @@ export async function loadStoredMessageImages(sessionId: string, addresses: Read
         }
     }));
     return out;
+}
+
+/** 저장 이미지가 있는 가장 최근 사용자 메시지와 그 장들 — loadLatestUserMessageImages 의 결과 */
+export interface LatestUserMessageImages {
+    messageId: number;
+    createdAt: Date | null;
+    /** 그 메시지 본문(사용자가 친 글) */
+    content: string;
+    /** 읽은 장(data URL) — 붙인 순서 */
+    images: string[];
+    /** 행에 저장돼 있던 장 수(첨부 상한 안) — images 보다 많으면 그만큼 읽지 못했다 */
+    storedCount: number;
+}
+
+/**
+ * 채팅 위임이 이전 턴 첨부를 작업 입력으로 되살릴 때(services/chat-service/delegate-attachments) — **세션 id 와 소유자를 함께**
+ * 확인한 세션에서, 저장 이미지가 있는 가장 최근 사용자 메시지 한 건의 장을 읽는다. 세션이 ownerUserId 의 것이 아니면(다른 사용자·
+ * 관리자가 연 남의 대화·익명 세션) 아무것도 읽지 않는다. 장수는 첨부 상한(FILE_ATTACH_LIMITS.MAX_IMAGES) 안, 읽기 기준은
+ * loadStoredMessageImages 와 같다. 그런 메시지가 없으면 null. 던진다(DB 실패 — 호출자가 잡는다).
+ */
+export async function loadLatestUserMessageImages(sessionId: string, ownerUserId: string): Promise<LatestUserMessageImages | null> {
+    if (!sessionId || !ownerUserId) return null;
+    const row = (await getPool().query<{ id: number; images: unknown; content: string | null; created_at: Date | null }>(
+        `SELECT m.id, m.images, m.content, m.created_at
+           FROM conversation_messages m
+           JOIN conversation_sessions s ON s.id = m.session_id
+          WHERE m.session_id = $1 AND s.user_id = $2 AND m.role = 'user'
+            AND jsonb_typeof(m.images) = 'array' AND jsonb_array_length(m.images) > 0
+          ORDER BY m.id DESC
+          LIMIT 1`,
+        [sessionId, ownerUserId],
+    )).rows[0];
+    if (!row) return null;
+    const messageId = Number(row.id);
+    const addresses = parseMessageImageRefs(row.images).slice(0, FILE_ATTACH_LIMITS.MAX_IMAGES)
+        .flatMap((ref, index) => (ref ? [{ messageId, index }] : []));
+    if (addresses.length === 0) return null;
+    const loaded = await loadStoredMessageImages(sessionId, addresses);
+    const images = addresses.flatMap(({ index }) => {
+        const dataUrl = loaded.get(`${messageId}:${index}`);
+        return dataUrl ? [dataUrl] : [];
+    });
+    return { messageId, createdAt: row.created_at, content: row.content ?? '', images, storedCount: addresses.length };
 }
 
 /** 지운 세션들의 이미지 디렉토리를 지운다 — 던지지 않는다(실패는 로그, 고아 스윕이 뒤처리) */
