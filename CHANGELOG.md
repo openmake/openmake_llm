@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.195.0](https://github.com/openmake/openmake_llm/compare/v1.194.0...v1.195.0) (2026-12-19)
+
+
+### ✨ 기능
+
+* **chat:** 서킷이 막은 도구 호출을 "일시 차단"으로 보인다 ([707749b](https://github.com/openmake/openmake_llm/commit/707749b4744e0d29294e4f6f4cd2c05cdeae1d15))
+
 ## [1.194.0](https://github.com/openmake/openmake_llm/compare/v1.193.0...v1.194.0) (2026-12-19)
 
 
