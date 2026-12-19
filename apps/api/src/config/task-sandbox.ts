@@ -12,10 +12,11 @@ import { boolEnvDefault } from './secure-defaults';
 export type TaskSandboxNetwork = 'none' | 'restricted';
 
 /**
- * 도구 호출 승인 정책 (HITL 게이트).
- * - all: 모든 도구 호출에 사용자 승인 필요 (가장 안전, 기본값).
- * - high-risk: 고위험 도구(bash·file 삭제·network egress)만 승인.
- * - none: 승인 없이 자동 실행 (빠름, 위험↑).
+ * 도구 호출 승인 정책 (HITL 게이트). 판정 규칙은 config/tool-policy `policyRequiresApproval` 과 approval-gate `requiresApproval`.
+ * - all: 제어 등급(계획·종료 등)을 뺀 모든 도구 호출에 사용자 승인 필요 (가장 안전, 기본값).
+ * - high-risk: 고위험 도구(셸·파이썬·브라우저·파일 삭제) + 외부 MCP 서버 도구 + 자격증명·지시 파일 쓰기만 승인.
+ * - none: 승인 없이 자동 실행 (빠름, 위험↑). 외부 MCP 서버 도구·자격증명·지시 파일 쓰기는 거절(approval-floor).
+ * 화면 설명(웹 composer.approvalMode.*Hint)은 __tests__/web/approval-mode-hints.test.ts 가 판정과 대조한다.
  */
 export type TaskSandboxApprovalPolicy = 'all' | 'high-risk' | 'none';
 

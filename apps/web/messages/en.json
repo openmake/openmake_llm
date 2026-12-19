@@ -406,9 +406,9 @@
       "manual": "Manual",
       "auto": "Auto",
       "skip": "Skip",
-      "manualHint": "Approve every tool call",
-      "autoHint": "Approve only high-risk tools (shell/python/browser/delete)",
-      "skipHint": "Run all tools automatically"
+      "manualHint": "Approve every tool call (except control tools such as planning and finishing)",
+      "autoHint": "Approve only high-risk tools (shell/python/browser/delete, external MCP tools, writes to credential or instruction files)",
+      "skipHint": "Run without approval (external MCP tools and writes to credential or instruction files are blocked)"
     },
     "thinkingMode": {
       "label": "Reasoning:",
