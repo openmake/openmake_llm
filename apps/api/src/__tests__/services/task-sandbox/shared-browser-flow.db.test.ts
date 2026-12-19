@@ -108,6 +108,26 @@ async function run(
 const settle = async (r: Ran) => { await r.ctx.settlement?.settle?.(); };
 const statuses = (r: Ran) => ((r.payload?.results ?? []) as Array<{ status?: string }>).map((x) => x.status);
 
+/**
+ * 데몬 대역이 op 명령을 처음 받은 그 사건에 맞춰 중단한다. 고정 지연(setTimeout)으로 걸면 느린 CI 에서는 run 앞의 DB 왕복(8번)이
+ * 그보다 길어 run 을 보내기도 전에 중단된다 — 사용자 취소면 실행하지 않음으로, 서버 종료면 행이 planned 인 채로 끝나 "기다리는 중"을 놓친다.
+ * 중단은 그 명령을 보낸 흐름이 기다림에 들어간 뒤(setImmediate — 대기 중인 마이크로태스크가 다 돈 다음)에 건다.
+ */
+function abortOnFirst(port: BrowserDaemonPort, op: string, abort: () => void): BrowserDaemonPort {
+    let fired = false;
+    return {
+        ...port,
+        send: (taskId, fence, command) => {
+            const out = port.send(taskId, fence, command);
+            if (!fired && command.op === op) {
+                fired = true;
+                setImmediate(abort);
+            }
+            return out;
+        },
+    };
+}
+
 beforeAll(async () => {
     if (!connectionString) return;
     pool = new Pool({ connectionString, max: 6, options: `-c search_path=${schema}` });
@@ -267,17 +287,18 @@ describeDb('공유 브라우저 실행 흐름 — 결과를 오래 기다리는 
         return { ops, port };
     }
 
+    // 중단은 결과 조회를 받은 그때 건다(run 은 이미 보냈다). run 을 보내기 전의 사용자 취소는 아래 막음 4 가 따로 묶는다(보내지 않고 실행하지 않음)
     it('서버 종료면 기다리던 조회를 버리고 곧바로 멈춘다 — cancel 을 보내지 않는다', async () => {
         const taskId = await newTask();
         const d = holdingDaemon();
         const [id] = await plan(taskId);
         const ac = new AbortController();
-        setTimeout(() => ac.abort(AGENT_TASK_SHUTDOWN_ABORT), 200);
+        const daemon = abortOnFirst(d.port, 'result', () => ac.abort(AGENT_TASK_SHUTDOWN_ABORT));
         const startedAt = Date.now();
-        const r = await run(new SharedBrowserSession(taskId, { repo, daemon: d.port }), id, [click('#inc')], { signal: ac.signal });
+        const r = await run(new SharedBrowserSession(taskId, { repo, daemon }), id, [click('#inc')], { signal: ac.signal });
         expect(r.text).toContain(BROWSER_POLL_STOPPED_MESSAGE);
         expect(Date.now() - startedAt).toBeLessThan(5_000);
-        expect(d.ops).not.toContain('cancel');
+        expect(d.ops).toEqual(['run', 'result']);
         expect((await repo.getCall(taskId, id))!.state).toBe('running');
     });
 
@@ -286,11 +307,32 @@ describeDb('공유 브라우저 실행 흐름 — 결과를 오래 기다리는 
         const d = holdingDaemon();
         const [id] = await plan(taskId);
         const ac = new AbortController();
-        setTimeout(() => ac.abort(), 200);
+        const daemon = abortOnFirst(d.port, 'result', () => ac.abort());
         const startedAt = Date.now();
-        const r = await run(new SharedBrowserSession(taskId, { repo, daemon: d.port }), id, [click('#inc')], { signal: ac.signal });
+        const r = await run(new SharedBrowserSession(taskId, { repo, daemon }), id, [click('#inc')], { signal: ac.signal });
         expect(Date.now() - startedAt).toBeLessThan(5_000);
-        expect(d.ops).toContain('cancel');
+        expect(d.ops).toEqual(['run', 'result', 'cancel', 'result']);
+        expect(r.payload?.interrupted).toBe('cancelled');
+        expect((await repo.getCall(taskId, id))!.state).toBe('done');
+    });
+
+    it('run 을 보내고 응답을 받기 전에 사용자 취소가 와도 cancel 을 보내 데몬이 받은 run 을 멈추게 한다', async () => {
+        const taskId = await newTask();
+        const d = holdingDaemon();
+        const [id] = await plan(taskId);
+        const ac = new AbortController();
+        // 데몬이 run 을 받아 응답을 돌려주기 전에 취소된다 — 응답 뒤 조회에 들어가기 전에 취소를 보고 cancel 을 보내야 한다
+        const daemon: BrowserDaemonPort = {
+            ...d.port,
+            send: async (t, fence, command) => {
+                if (command.op === 'run') ac.abort();
+                return d.port.send(t, fence, command);
+            },
+        };
+        const startedAt = Date.now();
+        const r = await run(new SharedBrowserSession(taskId, { repo, daemon }), id, [click('#inc')], { signal: ac.signal });
+        expect(Date.now() - startedAt).toBeLessThan(5_000);
+        expect(d.ops).toEqual(['run', 'cancel', 'result']);
         expect(r.payload?.interrupted).toBe('cancelled');
         expect((await repo.getCall(taskId, id))!.state).toBe('done');
     });
@@ -368,11 +410,12 @@ describeDb('공유 브라우저 — 병합 후 검토의 막음 1~5(데몬 대�
         const d = ctrlDaemon();
         const [a, b, c, e] = await plan(taskId, 4);
         d.ctl.hold.add(a);
-        // 이전 실행이 a 를 보낸 뒤 서버가 내려갔다(행은 running, 데몬에서는 아직 실행 중)
+        // 이전 실행이 a 를 보내고 결과를 기다리던 중 서버가 내려갔다(행은 running, 데몬에서는 아직 실행 중)
         const ac = new AbortController();
-        setTimeout(() => ac.abort(AGENT_TASK_SHUTDOWN_ABORT), 200);
-        const first = await run(new SharedBrowserSession(taskId, { repo, daemon: d.port }), a, submit, { signal: ac.signal });
+        const stopping = abortOnFirst(d.port, 'result', () => ac.abort(AGENT_TASK_SHUTDOWN_ABORT));
+        const first = await run(new SharedBrowserSession(taskId, { repo, daemon: stopping }), a, submit, { signal: ac.signal });
         expect(first.text).toContain(BROWSER_POLL_STOPPED_MESSAGE);
+        expect(d.runsOf(a)).toBe(1);
         // 새 실행 — 대조가 a 를 닫지 못했으므로 다른 id 의 제출을 보내지 않는다
         const next = new SharedBrowserSession(taskId, { repo, daemon: d.port });
         const write = await run(next, b, submit);
@@ -440,10 +483,12 @@ describeDb('공유 브라우저 — 병합 후 검토의 막음 1~5(데몬 대�
         const d = ctrlDaemon();
         const [readId, writeId] = await plan(taskId, 2);
         d.ctl.hold.add(readId);
+        // 읽기 호출을 보내고 결과를 기다리던 중 서버가 내려갔다
         const ac = new AbortController();
-        setTimeout(() => ac.abort(AGENT_TASK_SHUTDOWN_ABORT), 200);
-        const first = await run(new SharedBrowserSession(taskId, { repo, daemon: d.port }), readId, [goto('/form'), { type: 'extractText' }], { signal: ac.signal });
+        const stopping = abortOnFirst(d.port, 'result', () => ac.abort(AGENT_TASK_SHUTDOWN_ABORT));
+        const first = await run(new SharedBrowserSession(taskId, { repo, daemon: stopping }), readId, [goto('/form'), { type: 'extractText' }], { signal: ac.signal });
         expect(first.text).toContain(BROWSER_POLL_STOPPED_MESSAGE);
+        expect(d.runsOf(readId)).toBe(1);
         // 새 서버 — 데몬도 새로 떠 앞선 호출의 결과가 없다(실행 중이던 서버의 메모리도 없다)
         d.ctl.instance = 'ctl-2';
         d.ctl.hold.clear();
