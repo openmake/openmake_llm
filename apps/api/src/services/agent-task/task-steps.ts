@@ -4,7 +4,7 @@
  */
 import { getUnifiedDatabase } from '../../data/models/unified-database';
 import type { ToolRuntime } from '../../runtime-ports/tool-runtime';
-import type { MCPToolResult, UserContext } from '../../tool-contract/types';
+import type { MCPToolResult, ToolPolicyDenial, UserContext } from '../../tool-contract/types';
 import type { ExtractedArtifact } from '../../llm/artifact-parser';
 import type { ArtifactKind } from '../../data/repositories/artifact-repository';
 import type { JudgeFailure } from './goal-judge';
@@ -114,6 +114,11 @@ export async function runTool(
     onAnswer?: (answer: string) => void,
     /** 도구가 낸 구조화 출처(검색 결과 주소 등) — 채팅 서브에이전트가 오염 전 검색 결과 주소를 모으는 데 쓴다(chat-taint-rules). */
     onSources?: (sources: NonNullable<MCPToolResult['sources']>) => void,
+    /**
+     * 정책이 막아 실행하지 않은 호출(실패 결과의 denial — 거절한 자리가 싣는다) — 작업 스텝이 "거절됨"으로 남긴다(step-denial).
+     * 결과 글로 되짚지 않는다. 돌려주는 글은 표지와 무관하게 종전 그대로다.
+     */
+    onDenial?: (denial: ToolPolicyDenial) => void,
 ): Promise<string> {
     try {
         const r = await mcp.executeTool(name, args, userCtx, signal ? { signal } : undefined);
@@ -128,6 +133,7 @@ export async function runTool(
             path: 'agent_task', toolName: name, rawChars: raw.length, capChars: cap,
         });
         const text = (await spill?.(name, raw, cap)) ?? truncateToolResult(raw, cap, TOOL_RESULT_TRUNCATION.HEAD_RATIO);
+        if (r.isError && r.denial) onDenial?.({ kind: r.denial.kind });
         return r.isError ? `Error: ${text}` : text;
     } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);

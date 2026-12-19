@@ -4,8 +4,9 @@
  *
  * @module services/task-sandbox/tools-procedural
  */
-import type { MCPToolDefinition, MCPToolResult } from '../../tool-contract/types';
+import type { MCPToolDefinition, MCPToolResult, ToolPolicyDenial } from '../../tool-contract/types';
 import type { TaskExecutor, ExecResult } from './executor';
+import type { BrowserUrlBlock } from './tools-browser';
 import { procedureChecksum, SKILL_RUN_CHECKSUM_ARG } from './skill-run-binding';
 import { findPlaintextSecrets } from '../agent-task/procedural-secrets';
 import { proceduralSecretRejection } from '../../prompts/procedural-skill-prompt';
@@ -49,7 +50,7 @@ export interface ProceduralHooks {
 
 /** tools.ts 의 공용 도우미 — 결과 포맷·임시 파일 실행. */
 interface ProceduralToolHelpers {
-    textResult: (text: string, isError?: boolean) => MCPToolResult;
+    textResult: (text: string, isError?: boolean, denial?: ToolPolicyDenial) => MCPToolResult;
     str: (v: unknown) => string;
     formatExec: (r: ExecResult) => MCPToolResult;
     runFresh: (
@@ -57,8 +58,8 @@ interface ProceduralToolHelpers {
         run: (relPath: string) => Promise<ExecResult>,
     ) => Promise<{ result: ExecResult; relPath: string }>;
     browserUnavailable: string;
-    /** 브라우저가 이동하려는 주소 중 막아야 할 것이 있으면 오류 문구, 없으면 null(browser-url-guard). */
-    browserUrlBlock: (actions: readonly unknown[]) => Promise<string | null>;
+    /** 브라우저가 이동하려는 주소 중 막아야 할 것이 있으면 오류 문구(주소 가드면 ssrf 표지도), 없으면 null(browser-url-guard). */
+    browserUrlBlock: (actions: readonly unknown[]) => Promise<BrowserUrlBlock | null>;
 }
 
 /** [skill_save, skill_run] 정의 — procedural 훅이 없으면(플래그 OFF) 핸들러가 비활성 안내를 돌려준다. */
@@ -115,7 +116,8 @@ export function createProceduralTools(
                 const problems = findStructureProblems({ kind, actions: Array.isArray(args.actions) ? args.actions : undefined, code: h.str(args.code) });
                 if (problems.length > 0) return h.textResult(proceduralStructureRejection(problems), true);
                 const urlBlock = kind === 'browser' ? await h.browserUrlBlock(staticGotoActions(args.actions as unknown[])) : null;
-                if (urlBlock) return h.textResult(`${PROCEDURAL_URL_REJECTION_PREFIX}\n${urlBlock}`, true);
+                // 저장 규칙(재생하면 막힐 주소는 저장하지 않는다)이라 거절 표지를 싣지 않는다 — 주소로 이동한 호출이 아니다
+                if (urlBlock) return h.textResult(`${PROCEDURAL_URL_REJECTION_PREFIX}\n${urlBlock.text}`, true);
             }
             try {
                 const saved = await procedural.save({
@@ -186,7 +188,7 @@ export function createProceduralTools(
                     const renderedActions = deepSub(spec.actions ?? []);
                     const actions = Array.isArray(renderedActions) ? renderedActions : [];
                     const urlBlock = await h.browserUrlBlock(actions);
-                    if (urlBlock) return h.textResult(urlBlock, true);
+                    if (urlBlock) return h.textResult(urlBlock.text, true, urlBlock.denial);
                     // browser 도구와 같은 공유 브라우저에서 돈다 — 쓰기 판정·호출 기록은 치환 뒤 액션으로 한다
                     const allowlist = Array.isArray(spec.allowlist) ? (deepSub(spec.allowlist) as unknown[]).map(String) : undefined;
                     const r = await sandbox.runBrowserActions({ actions, ...(allowlist ? { allowlist } : {}) }, { signal: extra?.signal });

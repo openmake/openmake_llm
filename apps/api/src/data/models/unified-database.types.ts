@@ -6,6 +6,7 @@
  *
  * @module data/models/unified-database.types
  */
+import type { AgentTaskStepDenial } from '../../services/agent-task/step-denial';
 
 /**
  * 사용자 엔티티 인터페이스
@@ -202,6 +203,8 @@ export interface AgentTaskStep {
     tool_args?: unknown;
     /** tool_result 스텝의 원 tool_call id(124 저널) */
     tool_call_id?: string | null;
+    /** 실행하지 않은 호출의 거절 표지(234) — 승인 거절·정책 거절. NULL 은 거절이 아닌 스텝(옛 스텝 포함) */
+    denial?: AgentTaskStepDenial | null;
     created_at: string;
 }
 

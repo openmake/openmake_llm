@@ -15,6 +15,7 @@ import { QueryParam } from './base-repository';
 import { withTransaction } from '../retry-wrapper';
 import type { AgentTask, AgentTaskStatus, AgentTaskStep } from '../models/unified-database.types';
 import { allowedSources, AgentTaskTransitionError } from '../../services/agent-task/task-state';
+import type { AgentTaskStepDenial } from '../../services/agent-task/step-denial';
 import { classifyAgentTaskFailure } from '../../config/agent-task-failure-class';
 import type { AgentTaskUnattendedOrigin } from '../../config/role-model-fallback';
 import { chainCreateColumns, CLAIM_CONTINUATION_SQL, type AgentTaskChainCreateParams } from './agent-task-chain-repository';
@@ -348,14 +349,16 @@ export class AgentTaskRepository extends AgentTaskLifecycleRepository {
         toolArgs?: unknown;
         /** tool_result 스텝의 원 tool_call id(124 저널). */
         toolCallId?: string;
+        /** 실행하지 않은 호출의 거절 표지(234) — 거절한 자리가 아는 것만(services/agent-task/step-denial). 없으면 NULL. */
+        denial?: AgentTaskStepDenial;
     }): Promise<void> {
         // NUL(0x00) 제거 — 바이너리 파일을 도구로 열람하면 도구 결과에 0x00 이 섞일 수 있고,
         // Postgres TEXT/JSON 은 이를 거부한다("invalid byte sequence for encoding UTF8: 0x00").
         // 저장 backstop 으로 content·messages_snapshot 모두 정화한다(resultToString 소스 차단과 병행).
         const stripNul = (s: string): string => s.replace(/\u0000/g, '');
         await this.query(
-            `INSERT INTO agent_task_steps (task_id, step_number, step_type, tool_name, content, messages_snapshot, status, plan_step_index, tool_args, tool_call_id)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+            `INSERT INTO agent_task_steps (task_id, step_number, step_type, tool_name, content, messages_snapshot, status, plan_step_index, tool_args, tool_call_id, denial)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
             [
                 params.taskId,
                 params.stepNumber,
@@ -367,6 +370,7 @@ export class AgentTaskRepository extends AgentTaskLifecycleRepository {
                 params.planStepIndex ?? null,
                 params.toolArgs !== undefined ? stripNul(JSON.stringify(params.toolArgs)) : null,
                 params.toolCallId ?? null,
+                params.denial !== undefined ? JSON.stringify(params.denial) : null,
             ]
         );
     }

@@ -14,7 +14,7 @@
  * @module utils/event-bus
  */
 import { EventEmitter } from 'events';
-import type { AgentTaskIsolation } from '@openmake/shared-types';
+import type { AgentTaskIsolation, AgentTaskStepDenial } from '@openmake/shared-types';
 
 export const AGENT_TASK_PROGRESS = 'agent_task_progress';
 
@@ -31,8 +31,11 @@ export interface AgentTaskProgressEvent {
     status: string;
     progress: number;
     currentTurn: number;
-    /** 방금 기록된 스텝 요약(4-5) — 채팅 인라인 카드가 "현재 단계"를 실시간 표시. 선택적. */
-    step?: { stepType: string; toolName?: string; preview?: string };
+    /**
+     * 방금 기록된 스텝 요약(4-5) — 채팅 인라인 카드가 "현재 단계"를 실시간 표시. 선택적.
+     * denial: 실행하지 않은 호출의 거절 표지(스텝의 denial 칸과 같은 값) — 거절 스텝에만 실린다.
+     */
+    step?: { stepType: string; toolName?: string; preview?: string; denial?: AgentTaskStepDenial };
     /** 승인·계획 변경 알림일 때 대상 승인 id(계획 편집은 없음) — 클라이언트가 승인함을 재조회하는 신호 */
     approvalId?: string;
     reason?: AgentTaskProgressReason;
