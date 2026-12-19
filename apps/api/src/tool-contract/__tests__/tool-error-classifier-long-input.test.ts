@@ -11,6 +11,8 @@
 import { CATEGORY_RULES, classifyToolError, identifierFragmentMask } from '../tool-error-classifier';
 import { DANGEROUS_ARG_RULES, detectDangerousArg, detectDangerousArgsDeep } from '../tool-execution-guard';
 import { TOOL_ERROR_CLASSIFY_LIMITS } from '../../config/runtime-limits';
+import { TOOL_CIRCUIT_OPEN_MARK, TOOL_POLICY_DENIAL_MARKS } from '../../prompts/tool-denial-notices';
+import { TOOL_ARG_BLOCK_HEADS } from '../../prompts/tool-arg-block-notices';
 
 const LONG = 200_000;
 /** 한 번 대는 데 허용하는 시간 — 선형은 20만 자에 수 ms, 제곱은 초 단위 */
@@ -39,6 +41,9 @@ const LONG_INPUTS: ReadonlyArray<readonly [string, string]> = [
     ['권한 되풀이', repeatTo('권한 ')],
     ['base64 꼴', repeatTo('QUJD+/9z')],
     ['긴 JSON', repeatTo(JSON.stringify({ code: 'invalid_type', path: ['timeout_ms'], message: 'Required', nested: { requestTimeout: 1 } }))],
+    // 실행 전 거절·인자 차단 표지(부분 문자열 검색) — 끝 한 글자가 빠진 꼴을 되풀이해 거의 맞는 자리가 가장 많게
+    ...[...Object.values(TOOL_POLICY_DENIAL_MARKS), TOOL_CIRCUIT_OPEN_MARK, ...Object.values(TOOL_ARG_BLOCK_HEADS)]
+        .map((mark) => [`표지 앞부분 되풀이 — ${mark}`, repeatTo(mark.slice(0, -1))] as const),
 ];
 
 /** 가장 빠른 한 번(최대 3번) — 크게 넘으면 바로 돌려준다 */

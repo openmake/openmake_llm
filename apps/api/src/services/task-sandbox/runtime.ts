@@ -41,6 +41,7 @@ import { validateBrowserFlow } from '@openmake/config';
 import { browserUploadRefusal, markSiteWritesApproved, sitePlanNeedsApproval, withSitePlan } from './browser-site-approval';
 import { getApprovalRejectedNotice } from '../../prompts/agent-task-approval';
 import { ASK_HUMAN_EMPTY_QUESTION_ERROR } from '../../prompts/agent-task-tools';
+import { hookDeniedNotice } from '../../prompts/tool-denial-notices';
 import { detectLanguage } from '../../chat/language-policy';
 
 const logger = createLogger('TaskRuntime');
@@ -315,7 +316,7 @@ export class TaskRuntime {
         // 훅이 바꾼 인자가 곧 승인받는 인자이고, 훅이 거절한 호출은 승인을 묻지 않는다. post 는 핸들러 결과에 건다(아래).
         const hookCtx: ToolHookContext = { name, external: false, userId: this.userId, role: 'user', startedAt: Date.now(), surface: 'task' };
         const pre = await runPreHooks(args, hookCtx);
-        if (pre.deny) return `Error: 도구 "${name}" 호출이 정책 훅에 의해 거절되었습니다: ${pre.deny}`;
+        if (pre.deny) return `Error: ${hookDeniedNotice(name, pre.deny)}`;
         args = pre.args;
 
         // skill_run — 승인 전에 절차를 불러 인자에 체크섬을 묶는다. 승인 카드에는 절차 본문을 싣고, 실행 단계가 같은 절차인지 확인한다.
