@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.194.0](https://github.com/openmake/openmake_llm/compare/v1.193.0...v1.194.0) (2026-12-19)
+
+
+### ✨ 기능
+
+* **agent-task:** 작업 스텝에도 정책·승인 거절을 "거절됨 · 사유"로 보인다 ([a1971c8](https://github.com/openmake/openmake_llm/commit/a1971c85faa2e52c275061ef938076d662f8c0c2))
+
 ## [1.193.0](https://github.com/openmake/openmake_llm/compare/v1.192.0...v1.193.0) (2026-12-19)
 
 
