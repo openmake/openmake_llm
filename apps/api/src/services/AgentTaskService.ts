@@ -64,7 +64,7 @@ import { replyNudge } from './agent-task/one-shot-notice';
 import { pickNoToolNudge, isFirstModelTurn } from './agent-task/turn-stall';
 import { applyPendingSteering } from './agent-task/steering';
 import { resolveExecutorPlan } from './agent-task/executor-select';
-import { effectiveApprovalPolicy, persistApprovalPolicy } from './agent-task/approval-policy-restore';
+import { effectiveApprovalPolicy } from './agent-task/approval-policy-restore';
 import { effectiveThinkingLevel, persistThinkingLevel } from './agent-task/thinking-level-restore';
 import { noteThinkingSuccess } from './agent-task/thinking-downgrade';
 import { createSandboxWaiting, handleSandboxUnavailable } from './agent-task/sandbox-unavailable';
@@ -219,10 +219,10 @@ export class AgentTaskService {
             // 이미 후속을 만든 로컬 세그먼트의 재실행은 같은 worktree 를 후속과 함께 고치지 않게 곧바로 후속을 따른다(continuation-hook) — 토큰 복원 뒤: 마감 update 가 누적값을 싣는다
             if (input.resume && input.executor === 'local' && await finishIfAlreadyContinued({ preTask, userRole, update })) { continuedToSuccessor = true; return; }
             if (input.resume && preTask?.auto_approve) getApprovalRegistry().setAutoApprove(taskId, true);
-            // 승인 정책(183) — 처음 시작이면 남기고, 재개면 남긴 값으로 되살린다(주차 재개는 요청 본문이 없다).
+            // 승인 정책(183) — 요청 값, 재개면 남긴 값으로 되살린다(주차 재개는 요청 본문이 없다). 행에 남기는 것은 디스패치가 한다
+            // (task-queue dispatchAgentTask → persistApprovalPolicy — 대기열에 넣는 시점이라 재시작으로 대기열이 사라져도 복구가 같은 정책으로 돈다).
             const approvalPolicy = effectiveApprovalPolicy(input, preTask?.approval_policy);
             userCtx.approvalPolicy = approvalPolicy; // 도구 호출 감사의 판정 근거(tool-execution-guard toolCallPolicyBasis)
-            await persistApprovalPolicy(taskId, input);
             // 추론 수준(184) — 승인 정책과 같은 규칙(처음 시작이면 남기고, 재개면 남긴 값). 역할 상태는 위에서 'off' 로 만들어졌으므로 여기서 덮는다.
             roleState.thinkingLevel = effectiveThinkingLevel(input, preTask?.thinking_level);
             await persistThinkingLevel(taskId, input);

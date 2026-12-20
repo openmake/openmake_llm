@@ -3353,7 +3353,8 @@
     "colPid": "PID",
     "colStarted": "启动",
     "colStopped": "结束",
-    "colError": "错误"
+    "colError": "错误/说明",
+    "runnerCacheRepaired": "已清理运行缓存并重新连接"
   },
   "approvals": {
     "title": "待审批",

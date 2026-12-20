@@ -1,8 +1,9 @@
 /**
  * 부팅 복구도 조직 승인 하한(129)을 지난다.
  *  - 체크포인트에서 이어 가면 저장된 정책에 하한을 건다(하한이 없으면 저장값 그대로 — 서비스가 되살리던 값과 같다).
- *  - 대기열 증발분(queued)·첫 체크포인트 전 중단은 처음부터 다시 디스패치한다 — 종전처럼 정하지 않은 값에 하한을 건다.
- *    종전엔 하한 없이 실행기 기본값으로 돌았다(대기 중이던 작업은 요청 정책이 아직 행에 남기 전이다).
+ *  - 대기열 증발분(queued)·첫 체크포인트 전 중단은 처음부터 다시 디스패치한다 — 그래도 저장된 정책에 하한을 건다(대기열 작업은
+ *    디스패치가 대기열에 넣을 때 요청 정책을 남겼다). 종전엔 저장값을 무시해 실행기 기본값으로 돌았다. 저장값이 없을 때만 기본값.
+ *  - 디스패치에 같은 정책과 재개 여부를 싣는다(행 저장은 디스패치가 한다).
  * 하한 계산 자체는 __tests__/org-approval-floor.test.ts 가 본다.
  */
 const interrupted: unknown[] = [];
@@ -33,8 +34,9 @@ const execute = jest.fn(async (_input: Record<string, unknown>) => undefined);
 jest.mock('../AgentTaskService', () => ({
     AgentTaskService: Object.assign(jest.fn().mockImplementation(() => ({ execute })), { isRunning: () => false }),
 }));
+const dispatched: Array<{ approval?: unknown }> = [];
 jest.mock('./task-queue', () => ({
-    dispatchAgentTask: async (entry: { run: () => Promise<void> }) => { await entry.run(); return 'started'; },
+    dispatchAgentTask: async (entry: { run: () => Promise<void>; approval?: unknown }) => { dispatched.push(entry); await entry.run(); return 'started'; },
     getAgentTaskQueue: () => ({ has: () => false }),
 }));
 jest.mock('../../monitoring/agent-task-alerts', () => ({ ...jest.requireActual('../../monitoring/agent-task-alerts'), sendAgentTaskAlert: jest.fn(async () => undefined) }));
@@ -49,6 +51,7 @@ const input = () => execute.mock.calls[0][0];
 
 beforeEach(() => {
     interrupted.length = 0;
+    dispatched.length = 0;
     jest.clearAllMocks();
     withOrgApprovalFloor.mockImplementation(async (_u: string, requested?: string) => requested);
 });
@@ -60,6 +63,7 @@ describe('recoverInterruptedAgentTasks — 조직 승인 하한', () => {
         await expect(recoverInterruptedAgentTasks()).resolves.toMatchObject({ resumed: 1 });
         expect(withOrgApprovalFloor).toHaveBeenCalledWith('u1', 'none', 'server');
         expect(input()).toMatchObject({ approvalPolicy: 'high-risk', resume: expect.objectContaining({ fromTurn: 3 }) });
+        expect(dispatched[0].approval).toEqual({ approvalPolicy: 'high-risk', resume: true });
     });
 
     it('하한이 없으면 저장값 그대로 이어 간다', async () => {
@@ -68,18 +72,26 @@ describe('recoverInterruptedAgentTasks — 조직 승인 하한', () => {
         expect(input()).toMatchObject({ approvalPolicy: 'none' });
     });
 
-    it('대기열 증발분은 처음부터 — 정하지 않은 값으로 하한 함수를 부르고 그 결과로 실행한다', async () => {
+    it('대기열 증발분은 처음부터 — 저장된 정책으로 하한 함수를 부르고 그 결과로 실행한다', async () => {
         interrupted.push({ ...base, status: 'queued', checkpoint: null });
-        withOrgApprovalFloor.mockResolvedValue('all');
+        withOrgApprovalFloor.mockResolvedValue('high-risk');
         await recoverInterruptedAgentTasks();
-        expect(withOrgApprovalFloor).toHaveBeenCalledWith('u1', undefined, 'server');
-        expect(input()).toMatchObject({ approvalPolicy: 'all' });
+        expect(withOrgApprovalFloor).toHaveBeenCalledWith('u1', 'none', 'server');
+        expect(input()).toMatchObject({ approvalPolicy: 'high-risk' });
         expect(input().resume).toBeUndefined();
+        expect(dispatched[0].approval).toEqual({ approvalPolicy: 'high-risk', resume: false });
     });
 
-    it('처음부터 다시 디스패치하고 하한이 없으면 종전처럼 정책 없이(실행기 기본값)', async () => {
+    it('처음부터 다시 디스패치하고 하한이 없으면 저장값 그대로(종전엔 정책 없이 실행기 기본값)', async () => {
         interrupted.push({ ...base, status: 'queued', checkpoint: null });
         await recoverInterruptedAgentTasks();
+        expect(input().approvalPolicy).toBe('none');
+    });
+
+    it('처음부터 다시 디스패치하는데 저장값이 없으면 정책 없이(실행기 기본값)', async () => {
+        interrupted.push({ ...base, status: 'queued', checkpoint: null, approval_policy: null });
+        await recoverInterruptedAgentTasks();
+        expect(withOrgApprovalFloor).toHaveBeenCalledWith('u1', undefined, 'server');
         expect(input().approvalPolicy).toBeUndefined();
     });
 });

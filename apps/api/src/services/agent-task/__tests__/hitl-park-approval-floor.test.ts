@@ -1,8 +1,9 @@
 /**
  * 주차 재개(승인 답·기기 대기·모델 대기)도 조직 승인 하한(129)을 지난다.
  *  - 체크포인트에서 이어 가면 저장된 정책에 하한을 건다(하한이 없으면 저장값 그대로 — 서비스가 되살리던 값과 같다).
- *  - 체크포인트 없이 처음부터 다시 시작하면(기기·모델 대기) 종전처럼 정하지 않은 값에 하한을 건다 — 종전엔 하한도 저장값도 없이
- *    실행기 기본값으로 돌아, 시작 때 하한을 지났어도 다시 시작하면 하한보다 느슨해질 수 있었다.
+ *  - 체크포인트 없이 처음부터 다시 시작해도(기기·모델 대기) 저장된 정책에 하한을 건다 — 종전엔 저장값을 무시해 실행기 기본값으로
+ *    돌았다(none 으로 시작한 작업이 설치본 기본값 all 로). 저장값이 없을 때만 정하지 않은 값(실행기 기본값).
+ *  - 디스패치에 같은 정책과 재개 여부를 싣는다(행 저장은 디스패치가 한다).
  * 하한 계산 자체는 org-approval-floor.test.ts 가 본다.
  */
 const getAgentTask = jest.fn();
@@ -10,8 +11,9 @@ jest.mock('../../../data/models/unified-database', () => ({ getUnifiedDatabase: 
 jest.mock('../../../data/repositories/agent-task-repository', () => ({ AgentTaskRepository: jest.fn().mockImplementation(() => ({ claimParkedTask: jest.fn(async () => true) })) }));
 const execute = jest.fn(async (_input: Record<string, unknown>) => undefined);
 jest.mock('../../AgentTaskService', () => ({ AgentTaskService: jest.fn().mockImplementation(() => ({ execute })) }));
+const dispatched: Array<{ approval?: unknown }> = [];
 jest.mock('../task-queue', () => ({
-    dispatchAgentTask: async (e: { run: () => Promise<void> }) => { await e.run(); return 'started'; },
+    dispatchAgentTask: async (e: { run: () => Promise<void>; approval?: unknown }) => { dispatched.push(e); await e.run(); return 'started'; },
     getAgentTaskQueue: () => ({ has: () => false, retryAfterRelease: jest.fn() }),
 }));
 jest.mock('../../task-sandbox/approval-gate', () => ({ getApprovalRegistry: () => ({ isClosing: () => false }) }));
@@ -32,6 +34,7 @@ const input = () => execute.mock.calls[0][0];
 
 beforeEach(() => {
     jest.clearAllMocks();
+    dispatched.length = 0;
     withOrgApprovalFloor.mockImplementation(async (_u: string, requested?: string) => requested);
 });
 
@@ -42,6 +45,7 @@ describe('resumeParkedTask — 조직 승인 하한', () => {
         await expect(resumeParkedTask('t1')).resolves.toBe(true);
         expect(withOrgApprovalFloor).toHaveBeenCalledWith('u1', 'none', 'sandbox');
         expect(input()).toMatchObject({ approvalPolicy: 'high-risk', resume: expect.objectContaining({ fromTurn: 4 }) });
+        expect(dispatched[0].approval).toEqual({ approvalPolicy: 'high-risk', resume: true });
     });
 
     it('하한이 없으면 저장값 그대로 이어 간다', async () => {
@@ -50,18 +54,26 @@ describe('resumeParkedTask — 조직 승인 하한', () => {
         expect(input()).toMatchObject({ approvalPolicy: 'none' });
     });
 
-    it('체크포인트 없이 처음부터 다시 시작하면(기기 대기) 정하지 않은 값으로 하한 함수를 부른다', async () => {
+    it('체크포인트 없이 처음부터 다시 시작해도(기기 대기) 저장된 정책으로 하한 함수를 부른다', async () => {
         getAgentTask.mockResolvedValue({ ...parked, executor: 'local', checkpoint: null });
-        withOrgApprovalFloor.mockResolvedValue('all');
+        withOrgApprovalFloor.mockResolvedValue('high-risk');
         await expect(resumeParkedTask('t1')).resolves.toBe(true);
-        expect(withOrgApprovalFloor).toHaveBeenCalledWith('u1', undefined, 'local');
-        expect(input()).toMatchObject({ approvalPolicy: 'all', executor: 'local' });
+        expect(withOrgApprovalFloor).toHaveBeenCalledWith('u1', 'none', 'local');
+        expect(input()).toMatchObject({ approvalPolicy: 'high-risk', executor: 'local' });
         expect(input().resume).toBeUndefined();
+        expect(dispatched[0].approval).toEqual({ approvalPolicy: 'high-risk', resume: false });
     });
 
-    it('처음부터 다시 시작하고 하한이 없으면 종전처럼 정책 없이(실행기 기본값)', async () => {
+    it('처음부터 다시 시작하고 하한이 없으면 저장값 그대로(종전엔 정책 없이 실행기 기본값)', async () => {
         getAgentTask.mockResolvedValue({ ...parked, executor: 'local', checkpoint: null });
         await resumeParkedTask('t1');
+        expect(input().approvalPolicy).toBe('none');
+    });
+
+    it('처음부터 다시 시작하는데 저장값이 없으면 정책 없이(실행기 기본값)', async () => {
+        getAgentTask.mockResolvedValue({ ...parked, executor: 'local', checkpoint: null, approval_policy: null });
+        await resumeParkedTask('t1');
+        expect(withOrgApprovalFloor).toHaveBeenCalledWith('u1', undefined, 'local');
         expect(input().approvalPolicy).toBeUndefined();
     });
 });

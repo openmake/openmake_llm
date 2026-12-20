@@ -106,6 +106,7 @@ async function fireSchedule(repo: AgentTaskScheduleRepository, s: AgentTaskSched
             userId: String(s.user_id),
             // 무인 예약은 사람이 기다리는 실행보다 뒤로(131)
             priority: AGENT_TASK_LIMITS.QUEUE_PRIORITY_SCHEDULED,
+            approval: { approvalPolicy }, // 대기열에서 증발해도 부팅 복구가 예약 정책으로 돈다(종전엔 실행기 기본값 — all 이면 무인 작업이 승인 대기로 멈췄다)
             run: async () => {
                 // 무인 표시 — 정책을 올린 예약에서 승인이 필요한 호출을 30분 기다리지 않고 설정된 결론으로 끝낸다(config/agent-task-approval).
                 getApprovalRegistry().setUnattended(taskId, true);

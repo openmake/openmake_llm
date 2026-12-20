@@ -329,6 +329,7 @@ router.post('/:taskId/execute', validate(executeAgentTaskSchema), asyncHandler(a
         taskId: task.id,
         userId: String(req.user!.id),
         priority: resolveQueuePriority(priority, role === 'admin'),
+        approval: { approvalPolicy }, // 행에 남긴다 — 정하지 않았으면 이전 실행의 값을 비운다(이번 실행은 실행기 기본값)
         run: () => service.execute({
             taskId: task.id,
             goal: task.goal,
@@ -403,6 +404,7 @@ router.post('/:taskId/resume', asyncHandler(async (req: Request, res: Response) 
         taskId: task.id,
         userId: String(req.user!.id),
         priority: task.priority, // 재개는 처음 실행의 우선순위를 잇는다(131)
+        approval: { approvalPolicy, resume: true }, // 하한이 올렸을 때만 행에 남긴다
         run: () => service.execute({
             taskId: task.id,
             goal: task.goal,

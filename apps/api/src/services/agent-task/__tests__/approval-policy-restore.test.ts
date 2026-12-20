@@ -19,14 +19,36 @@ describe('effectiveApprovalPolicy — 재개 때 처음의 승인 정책을 되�
     });
 });
 
-describe('policyToPersist — 처음 시작할 때만 저장한다', () => {
+describe('policyToPersist — 처음 시작할 때 저장하고, 재개는 조직 하한이 올렸을 때만', () => {
     it('새 시작 + 정책 지정이면 저장할 값을 돌려준다', () => {
         expect(policyToPersist({ approvalPolicy: 'none' })).toBe('none');
     });
 
-    it('재개이거나 정책이 없으면 저장하지 않는다(처음 값을 덮지 않는다)', () => {
-        expect(policyToPersist({ approvalPolicy: 'all', resume: {} })).toBeNull();
+    it('새 시작에 정책이 없으면 비운다(null) — 이전 실행의 값이 남아 처음부터 다시 시작하는 복구가 그 값으로 돌지 않게', () => {
         expect(policyToPersist({})).toBeNull();
+    });
+
+    it('재개는 기준 없이는 저장하지 않는다(처음 값을 덮지 않는다)', () => {
+        expect(policyToPersist({ approvalPolicy: 'all', resume: {} })).toBeUndefined();
+        expect(policyToPersist({ resume: {} }, { stored: 'none', executorDefault: 'all' })).toBeUndefined();
+    });
+
+    it('재개 — 하한이 저장값보다 엄격하게 올렸으면 그 값을 남긴다(화면이 실제 정책을 보인다)', () => {
+        expect(policyToPersist({ approvalPolicy: 'high-risk', resume: {} }, { stored: 'none', executorDefault: 'all' })).toBe('high-risk');
+        expect(policyToPersist({ approvalPolicy: 'all', resume: {} }, { stored: 'high-risk', executorDefault: 'none' })).toBe('all');
+    });
+
+    it('재개 — 하한이 없거나 느슨하면 저장값 그대로 넘어오므로 쓰지 않는다(종전과 같다)', () => {
+        expect(policyToPersist({ approvalPolicy: 'none', resume: {} }, { stored: 'none', executorDefault: 'all' })).toBeUndefined();
+        expect(policyToPersist({ approvalPolicy: 'all', resume: {} }, { stored: 'all', executorDefault: 'none' })).toBeUndefined();
+    });
+
+    it('재개 — 저장값이 없으면 실행기 기본값과 비교한다: 하한이 기본값보다 엄격할 때만 남긴다', () => {
+        expect(policyToPersist({ approvalPolicy: 'high-risk', resume: {} }, { stored: null, executorDefault: 'none' })).toBe('high-risk');
+        // 하한(none·high-risk)이 기본값 all 보다 느슨하면 하한 함수는 기본값 all 을 넘긴다 — 기본값으로 도는 것이니 비워 둔다
+        expect(policyToPersist({ approvalPolicy: 'all', resume: {} }, { stored: null, executorDefault: 'all' })).toBeUndefined();
+        // 모르는 저장값은 없는 것과 같다
+        expect(policyToPersist({ approvalPolicy: 'high-risk', resume: {} }, { stored: 'whatever', executorDefault: 'high-risk' })).toBeUndefined();
     });
 });
 

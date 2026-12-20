@@ -3353,7 +3353,8 @@
     "colPid": "PID",
     "colStarted": "시작",
     "colStopped": "종료",
-    "colError": "오류"
+    "colError": "오류·사유",
+    "runnerCacheRepaired": "실행 캐시를 정리하고 다시 연결했어요"
   },
   "approvals": {
     "title": "승인 대기",
