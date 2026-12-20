@@ -210,6 +210,7 @@ async function dispatchSuccessor(p: { successor: AgentTask; seeded: ChatMessage[
             images: Array.isArray(s.input_images) ? s.input_images as string[] : undefined,
             executor: s.executor === 'local' ? 'local' : undefined, deviceId: s.device_id ?? undefined, folderRel: s.folder_rel ?? undefined,
             approvalPolicy, thinkingLevel: p.thinkingLevel,
+            unattendedOrigin: unattendedOriginOf(s.unattended_origin), // 후속은 새 작업 id — 예약 체인이면 무인 표시를 행의 출처로 켠다
             resume: { conversation: p.seeded, fromTurn: 0, fromStep: 0, ...(s.plan ? { plan: s.plan } : {}) },
         }),
     });

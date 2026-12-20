@@ -128,3 +128,22 @@ describe('recoverInterruptedAgentTasks — 추론 수준', () => {
         expect(input().thinkingLevel).toBeUndefined();
     });
 });
+
+describe('recoverInterruptedAgentTasks — 무인 출처', () => {
+    it.each([
+        ['체크포인트 재개', { status: 'failed', checkpoint }, true],
+        ['대기열 증발분', { status: 'queued', checkpoint: null }, true],
+        ['첫 체크포인트 전 중단', { status: 'running', checkpoint: null }, false],
+    ])('예약 작업(행의 무인 출처 schedule) — %s 도 무인 출처를 넘긴다(실행이 무인 표시를 되살린다)', async (_label, over, hasTrace) => {
+        interrupted.push({ ...base, ...over, unattended_origin: 'schedule' });
+        mockHasTrace = hasTrace;
+        await expect(recoverInterruptedAgentTasks()).resolves.toMatchObject({ resumed: 1 });
+        expect(input().unattendedOrigin).toBe('schedule');
+    });
+
+    it('사람이 만든 작업은 출처 없이 — 동작이 달라지지 않는다', async () => {
+        interrupted.push({ ...base, status: 'failed', checkpoint, unattended_origin: null });
+        await recoverInterruptedAgentTasks();
+        expect(input().unattendedOrigin).toBeUndefined();
+    });
+});

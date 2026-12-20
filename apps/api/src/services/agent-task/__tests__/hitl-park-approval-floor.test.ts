@@ -102,3 +102,28 @@ describe('resumeParkedTask — 추론 수준', () => {
         expect(input().thinkingLevel).toBeUndefined();
     });
 });
+
+describe('resumeParkedTask — 무인 출처', () => {
+    it.each([
+        ['체크포인트에서 이어 감', parked],
+        ['처음부터 다시 시작(기기 대기)', { ...parked, executor: 'local', checkpoint: null }],
+    ])('예약 작업(행의 무인 출처 schedule)은 %s 때도 무인 출처를 넘긴다 — 실행이 무인 표시를 되살린다', async (_label, row) => {
+        getAgentTask.mockResolvedValue({ ...row, unattended_origin: 'schedule' });
+        await resumeParkedTask('t1');
+        expect(input().unattendedOrigin).toBe('schedule');
+    });
+
+    it('트리거는 트리거 출처를, 사람이 만든 작업(NULL·알 수 없는 값)은 출처 없이', async () => {
+        getAgentTask.mockResolvedValue({ ...parked, unattended_origin: 'trigger' });
+        await resumeParkedTask('t1');
+        expect(input().unattendedOrigin).toBe('trigger');
+        execute.mockClear();
+        getAgentTask.mockResolvedValue({ ...parked, unattended_origin: null });
+        await resumeParkedTask('t1');
+        expect(input().unattendedOrigin).toBeUndefined();
+        execute.mockClear();
+        getAgentTask.mockResolvedValue({ ...parked, unattended_origin: 'cron' });
+        await resumeParkedTask('t1');
+        expect(input().unattendedOrigin).toBeUndefined();
+    });
+});

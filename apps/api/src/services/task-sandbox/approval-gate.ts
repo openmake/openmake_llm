@@ -193,7 +193,7 @@ export class ApprovalRegistry {
     private seq = 0;
     /** task 자동승인(4-2) — 사용자가 "나머지 모두 승인"을 누른 task 집합. 종료 시 해제. */
     private autoApproveTasks = new Set<string>();
-    /** 무인 작업(예약 실행) — 승인할 사람이 없어 승인 요청을 기다리지 않고 설정된 결론으로 끝낸다. 메모리뿐이라 재시작 뒤 재개분은 종전처럼 기다린다. */
+    /** 무인 작업(예약 실행) — 승인할 사람이 없어 승인 요청을 기다리지 않고 설정된 결론으로 끝낸다. 메모리뿐이다 — 다시 도는 실행(부팅 복구·주차 재개·후속 세그먼트)은 실행 서비스가 행의 무인 출처로 다시 켠다. */
     private unattendedTasks = new Set<string>();
     /** 진행 중인 closeTask 정리 — 같은 작업의 이어받기는 이게 끝난 뒤에만 한다(취소 직후 재실행이 취소 전 승인을 소비하지 않게). */
     private closing = new Map<string, Promise<void>>();
@@ -252,7 +252,7 @@ export class ApprovalRegistry {
 
     isAutoApprove(taskId: string): boolean { return this.autoApproveTasks.has(taskId); }
 
-    /** 무인 작업 표시 — 예약 실행이 시작 전에 켠다. 작업 종료(closeTask) 때 풀린다. */
+    /** 무인 작업 표시 — 실행 서비스가 예약 출처 실행의 시작 때 켠다(config/agent-task-approval marksUnattendedApproval). 작업 종료(closeTask) 때 풀린다. */
     setUnattended(taskId: string, enabled: boolean): void {
         if (enabled) this.unattendedTasks.add(taskId); else this.unattendedTasks.delete(taskId);
     }

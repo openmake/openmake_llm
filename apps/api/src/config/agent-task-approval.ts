@@ -105,6 +105,15 @@ export function resolveUnattendedOutcome(mode: UnattendedApprovalOutcome, isFloo
 export const UNATTENDED_APPROVAL_OUTCOME = parseUnattendedApprovalOutcome(process.env.AGENT_TASK_UNATTENDED_APPROVAL);
 
 /**
+ * PURE: 이 무인 출처(agent_tasks.unattended_origin, 233)의 실행을 승인 레지스트리에 무인으로 표시하는가(위 결론을 따르는가) — 예약만.
+ * 트리거는 표시하지 않는다(종전 동작) — 트리거 정책(기본 all)은 소유자가 승인함에서 답하게 하려는 것이다.
+ * 실행 서비스가 시작 때 이 규칙으로 켠다: 처음 실행은 예약 실행기가, 다시 도는 실행(부팅 복구·주차 재개·후속 세그먼트)은 행의 출처를 싣는다.
+ */
+export function marksUnattendedApproval(origin: unknown): boolean {
+    return origin === 'schedule';
+}
+
+/**
  * 승인 대기 푸시(웹 푸시·iOS 네이티브 푸시가 같은 글을 쓴다)의 질문 앞부분 — 잠금 화면에도 보이는 글이다.
  * 질문 글을 이 작업의 에이전트나 서버가 쓰는 질문 도구만 앞부분을 싣는다. 외부 MCP 서버가 보낸 입력 요청은 제3자가 쓴 글이라
  * 싣지 않고 고정 글로 보낸다. 앞부분은 제어 문자를 접고 자격증명·이메일 주소를 가린 뒤 자른다(services/agent-task/approval-pending).

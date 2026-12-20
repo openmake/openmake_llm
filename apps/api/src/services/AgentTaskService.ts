@@ -33,6 +33,7 @@ import { buildTaskSpawnFn } from './agent-spawn/spawn-agents';
 import { filterRestrictedTools } from './chat-service/tool-restrictions';
 import { TaskRuntime } from './task-sandbox/runtime';
 import { getApprovalRegistry } from './task-sandbox/approval-gate';
+import { marksUnattendedApproval } from '../config/agent-task-approval';
 import { currentPlanStepIndex } from './task-sandbox/planning';
 import { withMemorySaveExposure, type TurnGateFlags } from './agent-task/turn-gate';
 import { AgentTaskAbort, AgentTaskParked, assertWithinLimits, type AgentTaskRunInput, type AgentTaskStepDenial } from './agent-task/types';
@@ -219,6 +220,8 @@ export class AgentTaskService {
             // 이미 후속을 만든 로컬 세그먼트의 재실행은 같은 worktree 를 후속과 함께 고치지 않게 곧바로 후속을 따른다(continuation-hook) — 토큰 복원 뒤: 마감 update 가 누적값을 싣는다
             if (input.resume && input.executor === 'local' && await finishIfAlreadyContinued({ preTask, userRole, update })) { continuedToSuccessor = true; return; }
             if (input.resume && preTask?.auto_approve) getApprovalRegistry().setAutoApprove(taskId, true);
+            // 무인 표시(예약) — 승인할 사람이 없어 승인 대기 없이 결론낸다. 처음 실행은 예약 실행기가, 다시 도는 실행(부팅 복구·주차 재개·후속 세그먼트)은 행의 무인 출처(233)를 싣는다. 종료(closeTask) 때 풀린다
+            if (marksUnattendedApproval(input.unattendedOrigin)) getApprovalRegistry().setUnattended(taskId, true);
             // 승인 정책(183) — 요청 값, 재개면 남긴 값으로 되살린다(주차 재개는 요청 본문이 없다). 행에 남기는 것은 디스패치가 한다
             // (task-queue dispatchAgentTask → persistApprovalPolicy — 대기열에 넣는 시점이라 재시작으로 대기열이 사라져도 복구가 같은 정책으로 돈다).
             const approvalPolicy = effectiveApprovalPolicy(input, preTask?.approval_policy);

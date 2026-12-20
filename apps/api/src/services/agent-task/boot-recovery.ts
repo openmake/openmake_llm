@@ -30,6 +30,7 @@ import { dispatchAgentTask, getAgentTaskQueue } from './task-queue';
 import { withOrgApprovalFloor } from './org-approval-floor';
 import { storedApprovalPolicy } from './approval-policy-restore';
 import { storedThinkingLevel } from './thinking-level-restore';
+import { unattendedOriginOf } from '../../config/role-model-fallback';
 import type { ChatMessage } from '../../llm/types';
 import type { AgentTaskUserRole } from './types';
 import { leaseOwner } from './task-lease';
@@ -146,6 +147,7 @@ async function recoverTask(
             images: Array.isArray(task.input_images) ? task.input_images as string[] : undefined,
             approvalPolicy,
             thinkingLevel,
+            unattendedOrigin: unattendedOriginOf(task.unattended_origin), // 예약 작업이면 무인 표시를 되살린다(메모리 표시는 재시작에 사라진다)
             ...(hasCheckpoint ? {
                 resume: {
                     conversation: cp!.conversation as ChatMessage[],

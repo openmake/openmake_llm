@@ -87,7 +87,9 @@ export interface AgentTaskRunInput {
     userRole: AgentTaskUserRole;
     maxTurns: number;
     /** 사람이 지켜보지 않는 실행(예약·트리거) — 배정 외부 모델을 못 쓰면 묻지 않고 로컬로 전환한다(config/role-model-fallback).
-     *  작업 행(agent_tasks.unattended_origin, 233)에도 남아 재개 때는 행 값을 쓴다 — 이 입력이 없으면 행 값. */
+     *  작업 행(agent_tasks.unattended_origin, 233)에도 남아 재개 때는 행 값을 쓴다 — 이 입력이 없으면 행 값.
+     *  예약이면 승인 레지스트리의 무인 표시도 켠다(config/agent-task-approval) — 이 입력으로만 판단한다: 처음 실행은 예약 실행기·트리거가,
+     *  다시 도는 실행(부팅 복구·주차 재개·후속 세그먼트)은 행 값을 싣는다. 사람이 다시 실행하는 /execute·/resume 은 싣지 않는다. */
     unattendedOrigin?: AgentTaskUnattendedOrigin;
     /** 이 실행에서 사용할 스킬 범위(skill_id 목록). 지정 시 활성 스킬 바인딩을 이 집합으로 제한.
      *  미지정/빈 배열이면 사용자 전체 활성 스킬 사용(기존 동작). */

@@ -25,6 +25,7 @@ import { dispatchAgentTask, getAgentTaskQueue } from './task-queue';
 import { withOrgApprovalFloor } from './org-approval-floor';
 import { storedApprovalPolicy } from './approval-policy-restore';
 import { storedThinkingLevel } from './thinking-level-restore';
+import { unattendedOriginOf } from '../../config/role-model-fallback';
 import { getApprovalRegistry } from '../task-sandbox/approval-gate';
 import { stopTaskBrowser } from '../task-sandbox/browser-lifecycle';
 import { resolveUserRole } from './boot-recovery';
@@ -108,6 +109,7 @@ export async function resumeParkedTask(taskId: string): Promise<boolean> {
             folderRel: task.folder_rel ?? undefined,
             approvalPolicy,
             thinkingLevel,
+            unattendedOrigin: unattendedOriginOf(task.unattended_origin), // 예약 작업이면 무인 표시를 되살린다(메모리 표시는 재시작에 사라진다)
             ...(hasCheckpoint ? {
                 resume: {
                     conversation: cp!.conversation as ChatMessage[],
