@@ -83,13 +83,15 @@ export async function resumeParkedTask(taskId: string): Promise<boolean> {
 
     const role = await resolveUserRole(db, task.user_id);
     const steps = await db.getAgentTaskSteps(taskId);
-    // 조직 승인 하한(129) — 이어 가면 저장된 정책, 처음부터 다시 시작하면 종전처럼 정하지 않은 값(실행기 기본값)에 하한을 건다.
-    const approvalPolicy = await withOrgApprovalFloor(String(task.user_id), hasCheckpoint ? storedApprovalPolicy(task.approval_policy) : undefined, task.executor);
+    // 저장된 정책에 조직 하한(129)을 건다 — 처음부터 다시 시작해도(기기·모델 대기, 체크포인트 없음) 저장값을 쓴다. 저장값이 없을 때만
+    // 실행기 기본값. 종전엔 처음부터면 저장값을 무시해 none 으로 시작한 작업이 설치본 기본값(all)으로, all 로 시작한 작업이 기본값 none 으로 돌았다.
+    const approvalPolicy = await withOrgApprovalFloor(String(task.user_id), storedApprovalPolicy(task.approval_policy), task.executor);
     const service = new AgentTaskService();
     const outcome = await dispatchAgentTask({
         taskId,
         userId: String(task.user_id),
         priority: task.priority,
+        approval: { approvalPolicy, resume: hasCheckpoint },
         run: () => service.execute({
             taskId,
             goal: task.goal,

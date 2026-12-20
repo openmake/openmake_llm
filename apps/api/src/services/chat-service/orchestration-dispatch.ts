@@ -144,6 +144,7 @@ async function runDelegateAgentTask(params: {
         const outcome = await dispatchAgentTask({
             taskId,
             userId,
+            approval: { approvalPolicy },
             run: () => service.execute({
                 taskId,
                 goal,
