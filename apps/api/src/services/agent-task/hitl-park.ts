@@ -22,6 +22,8 @@ import { AgentTaskRepository } from '../../data/repositories/agent-task-reposito
 import type { ParkedTaskRow } from '../../data/repositories/agent-task-park-repository';
 import { AgentTaskService, type AgentTaskInputFile } from '../AgentTaskService';
 import { dispatchAgentTask, getAgentTaskQueue } from './task-queue';
+import { withOrgApprovalFloor } from './org-approval-floor';
+import { storedApprovalPolicy } from './approval-policy-restore';
 import { getApprovalRegistry } from '../task-sandbox/approval-gate';
 import { stopTaskBrowser } from '../task-sandbox/browser-lifecycle';
 import { resolveUserRole } from './boot-recovery';
@@ -81,6 +83,8 @@ export async function resumeParkedTask(taskId: string): Promise<boolean> {
 
     const role = await resolveUserRole(db, task.user_id);
     const steps = await db.getAgentTaskSteps(taskId);
+    // 조직 승인 하한(129) — 이어 가면 저장된 정책, 처음부터 다시 시작하면 종전처럼 정하지 않은 값(실행기 기본값)에 하한을 건다.
+    const approvalPolicy = await withOrgApprovalFloor(String(task.user_id), hasCheckpoint ? storedApprovalPolicy(task.approval_policy) : undefined, task.executor);
     const service = new AgentTaskService();
     const outcome = await dispatchAgentTask({
         taskId,
@@ -97,6 +101,7 @@ export async function resumeParkedTask(taskId: string): Promise<boolean> {
             executor: task.executor === 'local' ? 'local' : undefined,
             deviceId: task.device_id ?? undefined,
             folderRel: task.folder_rel ?? undefined,
+            approvalPolicy,
             ...(hasCheckpoint ? {
                 resume: {
                     conversation: cp!.conversation as ChatMessage[],

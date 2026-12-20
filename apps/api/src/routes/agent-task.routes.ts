@@ -20,7 +20,8 @@ import { getRequestId } from '../utils/request-context';
  * - DELETE /api/agent-tasks/:taskId         - 작업 삭제
  * - GET    /api/agent-tasks/long-running/options - 장기 실행 켜짐·기본 예산 (agent-task-long-running.ts)
  */
-import { resolveEffectivePolicy, strictestApprovalPolicy } from '../services/org/effective-policy';
+import { withOrgApprovalFloor } from '../services/agent-task/org-approval-floor';
+import { storedApprovalPolicy } from '../services/agent-task/approval-policy-restore';
 import { Router, Request, Response } from 'express';
 import { createLogger } from '../utils/logger';
 import { success, badRequest, conflict } from '../utils/api-response';
@@ -308,8 +309,8 @@ router.post('/:taskId/execute', validate(executeAgentTaskSchema), asyncHandler(a
     // 스킬 범위(allowedSkills, 미지정이면 전체 활성 스킬)와 승인 3모드(Manual/Auto/Skip)는
     // executeAgentTaskSchema 가 검증한다 — 잘못된 값은 여기 오기 전에 400 이다.
     const { allowedSkills, approvalPolicy: requestedPolicy, priority, thinkingLevel } = req.body as ExecuteAgentTaskInput;
-    // 조직 승인 하한(129) — 활성 조직이 TOOL_APPROVAL_POLICY_MIN 을 두면 요청값과 비교해 더 엄격한 쪽을 쓴다.
-    const approvalPolicy = strictestApprovalPolicy(requestedPolicy, (await resolveEffectivePolicy(String(req.user!.id))).approvalPolicyMin);
+    // 조직 승인 하한(129) — 활성 조직이 TOOL_APPROVAL_POLICY_MIN 을 두면 요청값(없으면 실행기 기본값)과 비교해 더 엄격한 쪽을 쓴다.
+    const approvalPolicy = await withOrgApprovalFloor(String(req.user!.id), requestedPolicy, task.executor);
 
     // 실행 시작 claim(2026-10-09 점검 ①) — 위 상태 검사는 SELECT 기반이라 동시 요청을 못 막는다. 모든 조기 400 뒤·디스패치
     // 직전에 조건부 UPDATE 로 잡고, 0행이면 다른 요청이 먼저 잡은 것. failed/cancelled 재실행의 progress 리셋도 여기서 한다.
@@ -388,6 +389,8 @@ router.post('/:taskId/resume', asyncHandler(async (req: Request, res: Response) 
     const role: UserRole = (req.user!.role as UserRole) || 'user';
     const db = getUnifiedDatabase();
     const steps = await db.getAgentTaskSteps(task.id);
+    // 재개는 저장된 정책을 잇고(분기 작업은 원본 정책을 복사해 둔다) 조직 하한을 다시 건다 — 시작 뒤 하한이 올랐거나 저장값이 없을 때.
+    const approvalPolicy = await withOrgApprovalFloor(String(req.user!.id), storedApprovalPolicy(task.approval_policy), task.executor);
 
     // 실행 시작 claim(2026-10-09 점검 ①) — execute 와 같은 이유. 재개는 progress 를 잇는다.
     const runRepo = new AgentTaskRunRepository(getPool());
@@ -411,6 +414,7 @@ router.post('/:taskId/resume', asyncHandler(async (req: Request, res: Response) 
             executor: (task.executor === 'local' ? 'local' : undefined),
             deviceId: task.device_id ?? undefined,
             folderRel: task.folder_rel ?? undefined,
+            approvalPolicy,
             resume: {
                 conversation: cp.conversation as ChatMessage[],
                 fromTurn: (cp.completedTurn ?? 0) + 1,

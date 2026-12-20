@@ -26,6 +26,7 @@ import { chatTurnWithRoleFallback } from './role-client';
 import { buildHandoffSummary } from './context-handoff';
 import { snapshotWorkspaceTurn } from './fork-workspace';
 import { dispatchAgentTask } from './task-queue';
+import { withOrgApprovalFloor } from './org-approval-floor';
 import type { TaskRuntime } from '../task-sandbox/runtime';
 import type { ContinuationInfo, ContinuationReason, LongRunningBudget, AgentTaskUserRole, AgentTaskInputFile, AgentTaskRunInput, AgentTaskThinkingLevel } from './types';
 import { CONTINUATION_NO_NEXT_STEPS, getContinuationNextStepsPrompt, getContinuationNotice } from '../../prompts/agent-task-continuation';
@@ -196,6 +197,8 @@ async function dispatchSuccessor(p: { successor: AgentTask; seeded: ChatMessage[
     const s = p.successor;
     const { AgentTaskService } = await import('../AgentTaskService'); // 순환 import 회피
     const service = new AgentTaskService();
+    // 조직 승인 하한(129) — 앞 세그먼트의 정책을 잇되 지금의 하한을 다시 건다(하한이 없으면 그대로)
+    const approvalPolicy = await withOrgApprovalFloor(String(s.user_id), p.approvalPolicy, s.executor);
     await dispatchAgentTask({
         taskId: s.id, userId: String(s.user_id),
         run: () => service.execute({
@@ -203,7 +206,7 @@ async function dispatchSuccessor(p: { successor: AgentTask; seeded: ChatMessage[
             files: Array.isArray(s.input_files) ? s.input_files as AgentTaskInputFile[] : undefined,
             images: Array.isArray(s.input_images) ? s.input_images as string[] : undefined,
             executor: s.executor === 'local' ? 'local' : undefined, deviceId: s.device_id ?? undefined, folderRel: s.folder_rel ?? undefined,
-            approvalPolicy: p.approvalPolicy, thinkingLevel: p.thinkingLevel,
+            approvalPolicy, thinkingLevel: p.thinkingLevel,
             resume: { conversation: p.seeded, fromTurn: 0, fromStep: 0, ...(s.plan ? { plan: s.plan } : {}) },
         }),
     });
