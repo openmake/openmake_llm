@@ -32,6 +32,7 @@ import { storedApprovalPolicy } from './approval-policy-restore';
 import { storedThinkingLevel } from './thinking-level-restore';
 import { unattendedOriginOf } from '../../config/role-model-fallback';
 import { resolveScheduleRunInputs } from './schedule-run-inputs';
+import { endTaskOutOfRun } from './out-of-run-terminal';
 import type { ChatMessage } from '../../llm/types';
 import type { AgentTaskUserRole } from './types';
 import { leaseOwner } from './task-lease';
@@ -65,8 +66,9 @@ async function recoverTask(
     if (!hasCheckpoint && !wasQueued && !freshRestart) {
         // 재개 지점이 없음. restart 마킹(failed)은 이미 정리된 상태이므로 건드리지 않고,
         // 잔존 running/paused 만 실패(interrupted)로 정리(완료 오표시·영구 polling 방지).
+        // 복구가 포기한 중단은 실행 밖 종료 — 예약 작업이면 실행 안 종료와 같은 결과 반영·알림(out-of-run-terminal; 중단 분류라 실패로 세지 않는다)
         if (task.status === 'running' || task.status === 'paused') {
-            await db.updateAgentTask(task.id, { status: 'failed', error: 'interrupted', checkpoint: null, terminalNotifyPending: true });
+            await endTaskOutOfRun(task.id, async () => { await db.updateAgentTask(task.id, { status: 'failed', error: 'interrupted', checkpoint: null, terminalNotifyPending: true }); return true; });
             logger.info(`[BootRecovery] checkpoint 없음 → failed(interrupted): ${task.id}`);
         }
         return task.status === 'running' || task.status === 'paused' || wasQueued ? 'failed' : 'skipped';
@@ -78,7 +80,7 @@ async function recoverTask(
     const parkLocal = task.executor === 'local' && LOCAL_BRIDGE.ENABLED && LOCAL_BRIDGE.DEVICE_WAIT_ENABLED;
     if (task.executor === 'local' && !parkLocal) {
         if (task.status === 'running' || task.status === 'paused' || task.status === 'pending' || wasQueued) {
-            await db.updateAgentTask(task.id, { status: 'failed', error: 'interrupted_local_device', terminalNotifyPending: true });
+            await endTaskOutOfRun(task.id, async () => { await db.updateAgentTask(task.id, { status: 'failed', error: 'interrupted_local_device', terminalNotifyPending: true }); return true; });
             logger.info(`[BootRecovery] 로컬 실행 작업 자동재개 보류 → failed(디바이스 재연결 후 수동 resume): ${task.id}`);
         }
         return task.status === 'running' || task.status === 'paused' || task.status === 'pending' || wasQueued ? 'failed' : 'skipped';
@@ -93,7 +95,7 @@ async function recoverTask(
     // 실행한 적 없는 대기(queued) 재제출은 해당 없다 — 체크포인트 없는 pending 고아는 센다(claim → running 전 죽음이 끝없이 돌지 않게, R2).
     // 횟수 조회 실패는 복구를 막지 않는다.
     if (task.status !== 'queued' && await recoveryLimitReached(task.id)) {
-        if (!(await new AgentTaskRunRepository(getPool()).failRecoveryLimit(task.id, task.status, lease?.owner))) return 'skipped';
+        if (!(await endTaskOutOfRun(task.id, () => new AgentTaskRunRepository(getPool()).failRecoveryLimit(task.id, task.status, lease?.owner)))) return 'skipped';
         logger.warn(`[BootRecovery] 진행 없는 복구가 ${AGENT_TASK_LIMITS.RECOVERY_MAX_ATTEMPTS}회 되풀이됨 → 자동 재개 중단(recovery_limit): ${task.id}`);
         const limitAlert = { taskId: task.id, attempts: AGENT_TASK_LIMITS.RECOVERY_MAX_ATTEMPTS };
         void sendAgentTaskAlert('agent_task_recovery_limit', ALERT_TEXT.agent_task_recovery_limit.title, ALERT_TEXT.agent_task_recovery_limit.message(limitAlert), limitAlert);

@@ -60,6 +60,9 @@ const queueHas = jest.fn((_id: string) => false);
 jest.mock('./task-queue', () => ({ dispatchAgentTask: (e: never) => dispatch(e), getAgentTaskQueue: () => ({ has: queueHas }) }));
 const sendAgentTaskAlert = jest.fn(async (..._a: unknown[]) => undefined);
 jest.mock('../../monitoring/agent-task-alerts', () => ({ ...jest.requireActual('../../monitoring/agent-task-alerts'), sendAgentTaskAlert: (...a: unknown[]) => sendAgentTaskAlert(...a) }));
+// 실행 밖 종료 공용 지점 — 쓰기를 그대로 돌리고 어느 작업에 불렸는지만 본다(후처리는 __tests__/out-of-run-terminal.test)
+const endTaskOutOfRun = jest.fn(async (_id: string, write: () => Promise<boolean>) => write());
+jest.mock('./out-of-run-terminal', () => ({ endTaskOutOfRun: (id: string, w: () => Promise<boolean>) => endTaskOutOfRun(id, w) }));
 
 import { recoverInterruptedAgentTasks, sweepExpiredTaskLeases } from './boot-recovery';
 import { leaseOwner } from './task-lease';
@@ -396,6 +399,45 @@ describe('진행 없이 되풀이되는 복구 끊기', () => {
         await expect(sweepExpiredTaskLeases()).resolves.toEqual({ resumed: 0, failed: 1 });
         expect(failRecoveryLimit).toHaveBeenCalledWith('t1', 'running', leaseOwner());
         expect(dispatch).not.toHaveBeenCalled();
+    });
+});
+
+// 복구가 포기한 중단은 실행 루프 밖의 종료다 — 예약 작업이면 실행 안 종료와 같은 결과 반영·알림을 받게 공용 지점으로 쓴다
+describe('복구가 포기한 중단 — 실행 밖 종료 공용 지점(out-of-run-terminal)으로 쓴다', () => {
+    it('체크포인트 없이 무엇이든 실행한 중단(interrupted)', async () => {
+        interrupted.push({ ...base, status: 'running', checkpoint: null });
+        await expect(recoverInterruptedAgentTasks()).resolves.toMatchObject({ failed: 1 });
+        expect(endTaskOutOfRun.mock.calls.map((c) => c[0])).toEqual(['t1']);
+        expect(updateAgentTask).toHaveBeenCalledWith('t1', expect.objectContaining({ status: 'failed', error: 'interrupted', terminalNotifyPending: true }));
+    });
+
+    it('기기 대기를 쓰지 않는 로컬 실행 보류(interrupted_local_device)', async () => {
+        localBridge.ENABLED = false;
+        interrupted.push({ ...base, executor: 'local', status: 'running', checkpoint: { conversation: [{ role: 'user', content: 'x' }], completedTurn: 1 } });
+        await expect(recoverInterruptedAgentTasks()).resolves.toMatchObject({ failed: 1 });
+        expect(endTaskOutOfRun.mock.calls.map((c) => c[0])).toEqual(['t1']);
+        expect(updateAgentTask).toHaveBeenCalledWith('t1', expect.objectContaining({ status: 'failed', error: 'interrupted_local_device' }));
+    });
+
+    it('복구 상한(recovery_limit) — 부팅 복구·지난 소유권 점검 모두', async () => {
+        const resumable = { ...base, status: 'failed', checkpoint: { conversation: [{ role: 'user', content: 'x' }], completedTurn: 2 } };
+        interrupted.push(resumable);
+        countRecoveries.mockResolvedValueOnce(3);
+        await recoverInterruptedAgentTasks();
+        expired.push({ ...resumable, id: 't2', status: 'running', lease_owner: 'other:0' });
+        countRecoveries.mockResolvedValueOnce(3);
+        await sweepExpiredTaskLeases();
+        expect(endTaskOutOfRun.mock.calls.map((c) => c[0])).toEqual(['t1', 't2']);
+        expect(failRecoveryLimit.mock.calls.map((c) => c[0])).toEqual(['t1', 't2']);
+    });
+
+    it('재개하거나 건드리지 않는 작업(재시작 마킹 그대로 둠)은 부르지 않는다', async () => {
+        interrupted.push(
+            { ...base, id: 'resume', status: 'failed', checkpoint: { conversation: [{ role: 'user', content: 'x' }], completedTurn: 1 } },
+            { ...base, id: 'marked', status: 'failed', checkpoint: null },
+        );
+        await recoverInterruptedAgentTasks();
+        expect(endTaskOutOfRun).not.toHaveBeenCalled();
     });
 });
 

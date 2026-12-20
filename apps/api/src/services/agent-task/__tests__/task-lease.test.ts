@@ -13,6 +13,9 @@ const failUnstartedClaim = jest.fn(async (_taskId: string, _error: string) => tr
 jest.mock('../../../data/repositories/agent-task-run-repository', () => ({
     AgentTaskRunRepository: jest.fn(() => ({ failUnstartedClaim })),
 }));
+// 실행 밖 종료 공용 지점 — 쓰기를 그대로 돌리고 어느 작업에 불렸는지만 본다(후처리는 out-of-run-terminal.test)
+const endTaskOutOfRun = jest.fn(async (_id: string, write: () => Promise<boolean>) => write());
+jest.mock('../out-of-run-terminal', () => ({ endTaskOutOfRun: (id: string, w: () => Promise<boolean>) => endTaskOutOfRun(id, w) }));
 
 import { beginTaskLease, leaseOwner, sanitizeLeaseOwner, AGENT_TASK_LEASE_HELD_ERROR } from '../task-lease';
 import { AGENT_TASK_LIMITS } from '../../../config/runtime-limits';
@@ -67,6 +70,8 @@ describe('beginTaskLease', () => {
         acquireLease.mockResolvedValue(false);
         expect((await beginTaskLease('t1', jest.fn())).acquired).toBe(false);
         expect(failUnstartedClaim).toHaveBeenCalledWith('t1', AGENT_TASK_LEASE_HELD_ERROR);
+        // 실행 밖 종료 공용 지점으로 닫는다 — 예약 작업이면 실행 안 종료와 같은 결과 반영·알림(중단 분류라 세지 않는다)
+        expect(endTaskOutOfRun.mock.calls.map((c) => c[0])).toEqual(['t1']);
         failUnstartedClaim.mockRejectedValueOnce(new Error('db down'));
         expect((await beginTaskLease('t1', jest.fn())).acquired).toBe(false);
     });

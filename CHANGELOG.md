@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.198.0](https://github.com/openmake/openmake_llm/compare/v1.197.6...v1.198.0) (2026-12-20)
+
+
+### ✨ 기능
+
+* **agent-task:** 예약 작업 행에 어느 예약의 실행인지 남긴다(235) ([116e3bd](https://github.com/openmake/openmake_llm/commit/116e3bdc67489cb8972962e7f48f6bf145642366))
+
+
+### 🐛 버그 수정
+
+* **agent-task:** 다시 도는 예약 실행에 예약 전용 입력을 한 함수로 다시 붙인다 ([7437a5d](https://github.com/openmake/openmake_llm/commit/7437a5dcee892c42b4a7b9e892b496e2c0abbcb8))
+
 ## [1.197.6](https://github.com/openmake/openmake_llm/compare/v1.197.5...v1.197.6) (2026-12-20)
 
 

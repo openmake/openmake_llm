@@ -40,6 +40,7 @@ import { AgentTaskParkRepository } from '../../data/repositories/agent-task-park
 import { AGENT_TASK_BROWSER_TAKEOVER_EXPIRED_ERROR, browserTakeoverAction } from './browser-takeover';
 import { AGENT_TASK_DEVICE_WAIT_EXPIRED_ERROR, deviceWaitAction } from './device-wait';
 import { listParkedTasksPaged } from './parked-pages';
+import { endTaskOutOfRun } from './out-of-run-terminal';
 import type { ChatMessage } from '../../llm/types';
 
 const logger = createLogger('AgentTaskHitlPark');
@@ -129,9 +130,10 @@ export async function resumeParkedTask(taskId: string): Promise<boolean> {
 }
 
 async function expireIfStillParked(t: ParkedTaskRow, error: string): Promise<boolean> {
-    const expired = await new AgentTaskRepository(getPool()).failParkedTask(t.id, {
+    // 실행 밖 종료 — 예약 작업이면 실행 안 종료와 같은 결과 반영·알림(out-of-run-terminal)
+    const expired = await endTaskOutOfRun(t.id, () => new AgentTaskRepository(getPool()).failParkedTask(t.id, {
         reason: t.reason ?? AGENT_TASK_PARKED_REASON, parkEventId: t.park_event_id, error,
-    });
+    }));
     // 주차 중에는 브라우저를 남겨 둔다 — 실행 루프 밖에서 끝나므로 여기서 내린다
     if (expired) await stopTaskBrowser(t.id, { saveState: true });
     return expired;
@@ -179,7 +181,7 @@ export async function sweepParkedTasks(): Promise<{ resumed: number; expired: nu
             if (t.has_decision) {
                 if (await resumeParkedTask(t.id)) out.resumed++;
             } else if (!t.has_live_pending) {
-                // 알림 표식(174) — 실행 루프 밖의 종료라 여기서는 알리지 않고, 주기 점검이 사용자에게 알린다.
+                // 알림 표식(174) — 실행 루프 밖의 종료라 주기 점검이 사용자에게 알린다. 예약 작업은 결과 반영의 판단대로 바로 알린다(out-of-run-terminal).
                 if (await expireIfStillParked(t, AGENT_TASK_PARK_EXPIRED_ERROR)) out.expired++;
             } else if (t.workspace_path) {
                 await utimes(t.workspace_path, now, now);
