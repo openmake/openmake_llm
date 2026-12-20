@@ -420,6 +420,24 @@ describe('BridgeConnection (가짜 WS 서버)', () => {
         });
     });
 
+    it('질문형 알림은 질문 정보까지 onNotice 로 넘긴다 — 정보가 없는 알림(구 서버)은 종전 꼴 그대로', async () => {
+        const notices: BridgeNotice[] = [];
+        await withFakeClock(async () => {
+            await noticeConn(notices).connect();
+            await openAndHello(1);
+            await until('bridge_ready', () => statuses.some((s) => s.startsWith('연결됨')));
+            server.send({ type: 'bridge_notice', notice: 'approval_pending', taskId: 'task-aaaaaaaa-0001', toolName: 'ask_human', question: 'ask', questionExcerpt: '배포할까요?' });
+            server.send({ type: 'bridge_notice', notice: 'approval_pending', taskId: 'task-aaaaaaaa-0002', toolName: 'model_switch', question: 'model_switch' });
+            server.send({ type: 'bridge_notice', notice: 'approval_pending', taskId: 'task-aaaaaaaa-0003', toolName: 'ask_human' });
+            await until('알림 셋', () => notices.length === 3);
+            expect(notices).toEqual([
+                { notice: 'approval_pending', taskId: 'task-aaaaaaaa-0001', toolName: 'ask_human', question: 'ask', questionExcerpt: '배포할까요?' },
+                { notice: 'approval_pending', taskId: 'task-aaaaaaaa-0002', toolName: 'model_switch', question: 'model_switch' },
+                { notice: 'approval_pending', taskId: 'task-aaaaaaaa-0003', toolName: 'ask_human' },
+            ]);
+        });
+    });
+
     it('notifyBrowserControl 은 bridge_event(browser_control) 단방향 프레임을 보낸다', async () => {
         await withFakeClock(async () => {
             await noticeConn([]).connect();

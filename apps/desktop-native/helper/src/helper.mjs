@@ -23,7 +23,8 @@
 // stdio 계약 (한 줄 = JSON 하나, folder = 루트 realpath):
 //   helper→app: {ev:'status',folder?,text,code?,arg?} {ev:'confirm',id,command,taskId,base,folder,sandbox}
 //               {ev:'autoApprove',count}(전 루트 합계) {ev:'taskEnd',taskId,folder}
-//               {ev:'approvalPending',taskId,toolName,folder}
+//               {ev:'approvalPending',taskId,toolName,folder,question?,questionExcerpt?}
+//                 (question: 질문형이면 'model_switch'|'ask', questionExcerpt: 질문 앞부분 — 값이 없으면 키 자체가 없다, 2026-12-20)
 //               {ev:'connected',folder} {ev:'disconnected',folder}
 //               {ev:'endpoints',webUrl,bridgeUrl,discovered} — 기동 직후 한 번(서버 주소에서 정한 연결·웹 주소)
 //   app→helper: {cmd:'auth',apiKey}(기동 직후 한 번 — connect 보다 먼저)
@@ -125,7 +126,7 @@ async function connectFolder(folder) {
     label: `${os.hostname()} · ${path.basename(real)}`,
     headers: () => ({ Authorization: `Bearer ${apiKey}` }),
     onStatus: (s, code, arg) => send({ ev: 'status', folder: real, text: s, ...(code ? { code } : {}), ...(arg !== undefined ? { arg } : {}) }),
-    onNotice: (n) => send({ ev: 'approvalPending', taskId: n.taskId, toolName: n.toolName, folder: real }),
+    onNotice: (n) => send({ ev: 'approvalPending', taskId: n.taskId, toolName: n.toolName, folder: real, ...(n.question ? { question: n.question } : {}), ...(n.questionExcerpt ? { questionExcerpt: n.questionExcerpt } : {}) }),
     shouldReconnect: () => roots.has(real),
   });
   roots.set(real, { core, connection });

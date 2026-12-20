@@ -48,10 +48,13 @@ pub enum Event {
         task_id: Option<String>,
         folder: String,
     },
+    /// 승인 대기 알림 — `question` 이 있으면 사람의 답을 기다리는 질문(값이 없으면 줄에 키 자체가 없다, 2026-12-20 추가).
     ApprovalPending {
         task_id: String,
         tool_name: String,
         folder: String,
+        question: Option<String>,
+        question_excerpt: Option<String>,
     },
     BrowserControl {
         user: bool,
@@ -140,11 +143,25 @@ impl Event {
         }
     }
 
+    /// 도구 실행 승인(또는 질문 정보를 싣지 않은 구 서버의 알림).
     pub fn approval_pending(task_id: &str, tool_name: &str, folder: &str) -> Event {
+        Self::approval_pending_with(task_id, tool_name, None, None, folder)
+    }
+
+    /// 질문 정보까지 — 연결이 검증한 알림(`Notice`)의 값을 그대로 옮긴다.
+    pub fn approval_pending_with(
+        task_id: &str,
+        tool_name: &str,
+        question: Option<&str>,
+        question_excerpt: Option<&str>,
+        folder: &str,
+    ) -> Event {
         Event::ApprovalPending {
             task_id: task_id.to_owned(),
             tool_name: tool_name.to_owned(),
             folder: folder.to_owned(),
+            question: question.map(str::to_owned),
+            question_excerpt: question_excerpt.map(str::to_owned),
         }
     }
 

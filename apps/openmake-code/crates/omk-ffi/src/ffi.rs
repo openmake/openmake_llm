@@ -66,10 +66,13 @@ pub enum HostEvent {
         task_id: Option<String>,
         folder: String,
     },
+    /// `question` 이 있으면 사람의 답을 기다리는 질문(`model_switch`·`ask`) — 앱이 도구 이름 대신 "답을 기다린다"는 글을 만든다.
     ApprovalPending {
         task_id: String,
         tool_name: String,
         folder: String,
+        question: Option<String>,
+        question_excerpt: Option<String>,
     },
     BrowserControl {
         user: bool,

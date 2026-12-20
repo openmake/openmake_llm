@@ -65,11 +65,27 @@ export function normalizeCapabilities(raw: unknown): Set<BridgeCapability> | und
  */
 export type BridgeNoticeKind = 'approval_pending';
 
+/**
+ * approval_pending 이 질문(사람의 답)을 기다릴 때 무엇을 묻는지 — 디바이스 코어 NOTICE_QUESTION_KINDS 와 1:1(2026-12-20, 추가 전용).
+ * model_switch: 역할 모델 전환 질문 · ask: 그 밖의 질문(ask_human·외부 MCP 서버의 입력 요청).
+ * 디바이스는 이 값으로 "답을 기다린다"는 글을 자기 언어로 만든다. 이 필드를 모르는 구 디바이스는 무시하고 toolName 으로 종전 글을 만든다.
+ */
+export type BridgeNoticeQuestion = 'model_switch' | 'ask';
+
+/** 질문형 승인 대기에 더 싣는 정보 — questionExcerpt 는 질문 앞부분(서버가 접고 가리고 자른 글, 웹·iOS 푸시와 같은 글). 싣지 않는 질문도 있다. */
+export interface BridgeNoticeQuestionInfo {
+    question: BridgeNoticeQuestion;
+    questionExcerpt?: string;
+}
+
 export interface BridgeNoticePayload {
     notice: BridgeNoticeKind;
     taskId: string;
-    /** 표시 전용 — 디바이스가 제어문자·길이를 다시 정리한다. */
+    /** 표시 전용 — 디바이스가 제어문자·길이를 다시 정리한다. 질문이어도 싣는다(구 디바이스는 이것만 읽는다). */
     toolName: string;
+    /** 질문형일 때만 — BridgeNoticeQuestionInfo. */
+    question?: BridgeNoticeQuestion;
+    questionExcerpt?: string;
 }
 
 /** worktree 연산 — 서버는 op 만 지정하고 git 명령은 디바이스가 고정 인자로 조립한다(명령 주입 차단). */
@@ -527,14 +543,18 @@ class LocalBridgeRegistry {
 
     /**
      * 단방향 알림 — 응답을 기다리지 않는다(fire-and-forget). 라우팅은 request() 와 같다(deviceId 지정 시
-     * 정확 일치, 미지정은 최근 접속 디바이스). 프레임엔 화이트리스트 필드만 싣는다. 보냈으면 true,
-     * 디바이스 없음·닫힌 소켓·전송 예외는 false(throw 하지 않음 — 알림 실패가 작업을 흔들지 않게).
+     * 정확 일치, 미지정은 최근 접속 디바이스). 프레임엔 화이트리스트 필드만 싣는다 — 질문 정보는 질문형일 때만(없으면 종전 프레임 그대로).
+     * 보냈으면 true, 디바이스 없음·닫힌 소켓·전송 예외는 false(throw 하지 않음 — 알림 실패가 작업을 흔들지 않게).
      */
     notify(userId: string, payload: BridgeNoticePayload, deviceId?: string): boolean {
         const dev = this.getDevice(userId, deviceId);
         if (!dev || dev.ws.readyState !== dev.ws.OPEN) return false;
         try {
-            dev.ws.send(JSON.stringify({ type: 'bridge_notice', notice: payload.notice, taskId: payload.taskId, toolName: payload.toolName }));
+            dev.ws.send(JSON.stringify({
+                type: 'bridge_notice', notice: payload.notice, taskId: payload.taskId, toolName: payload.toolName,
+                ...(payload.question ? { question: payload.question } : {}),
+                ...(payload.question && payload.questionExcerpt ? { questionExcerpt: payload.questionExcerpt } : {}),
+            }));
             return true;
         } catch (e) {
             logger.warn(`[Bridge] 알림 전송 실패: user=${userId} device=${dev.deviceId} ${e instanceof Error ? e.message : String(e)}`);

@@ -176,6 +176,12 @@ function spawnHelper(args, opts = {}) {
     socks.get(dev1).send(JSON.stringify({ type: 'bridge_notice', notice: 'exec_now', taskId: 'harness-task-notice-0002', toolName: 'x' }));
     await new Promise((r) => setTimeout(r, 200));
     assert.equal(events.filter((e) => e.ev === 'approvalPending').length, 1, '부적합 알림은 버린다');
+    assert.ok(!('question' in ap) && !('questionExcerpt' in ap), '질문 정보가 없는 알림은 키 자체가 없다');
+    // 질문형(2026-12-20 추가 필드) — 질문 종류·앞부분이 이벤트에 그대로 실린다(앱이 "답을 기다린다"는 글을 만든다).
+    socks.get(dev1).send(JSON.stringify({ type: 'bridge_notice', notice: 'approval_pending', taskId: 'harness-task-notice-0003', toolName: 'ask_human', question: 'ask', questionExcerpt: '배포할까요?' }));
+    await waitEv((e) => e.ev === 'approvalPending' && e.taskId === 'harness-task-notice-0003');
+    const aq = events.filter((e) => e.ev === 'approvalPending').pop();
+    assert.deepEqual(aq, { ev: 'approvalPending', taskId: 'harness-task-notice-0003', toolName: 'ask_human', folder: realFolder, question: 'ask', questionExcerpt: '배포할까요?' }, '질문형 approvalPending 이벤트');
     assert.equal(received.length, framesBefore, '알림은 단방향 — 헬퍼가 응답 프레임을 보내지 않는다');
 
     // ③ exec — denylist / stdio confirm 승인 / 거부

@@ -14,7 +14,7 @@
  */
 import type { TaskExecutor, ExecResult, CodeNavSpec, CodeNavData } from '../task-sandbox/executor';
 import { stripWorkspacePrefix } from '../task-sandbox/workspace-path';
-import { getLocalBridgeRegistry, type BridgeKind, type BridgeResult, type BridgeRequestPayload } from './registry';
+import { getLocalBridgeRegistry, type BridgeKind, type BridgeNoticeQuestionInfo, type BridgeResult, type BridgeRequestPayload } from './registry';
 import { getLocalBridgeUnknownOutcomeNotice } from '../../prompts/agent-task-prompt';
 import { getBrowserUserStoppedNotice } from '../../prompts/agent-task-approval';
 import { LocalDeviceUnavailableError, isUnsupportedKindError, isNotARepoError, isBrowserUserStoppedError, type DeviceLoss } from './device-errors';
@@ -260,11 +260,11 @@ export class RemoteExecutor implements TaskExecutor {
     /**
      * 승인 대기 알림 — 이 작업을 실행 중인 디바이스로 bridge_notice 를 보낸다(컴패니언이 네이티브
      * 알림으로 띄움). 단방향이라 결과를 기다리지 않고, 미연결은 조용히 넘긴다. 구 디바이스는 모르는
-     * type 을 무시하므로 추가 전용으로 안전하다.
+     * type·필드를 무시하므로 추가 전용으로 안전하다. 질문형이면 질문 정보(question)를 더 싣는다.
      */
-    notifyApprovalPending(toolName: string): void {
-        const sent = getLocalBridgeRegistry().notify(this.userId, { notice: 'approval_pending', taskId: this.taskId, toolName }, this.deviceId);
-        logger.info(`[${this.taskId}] 승인 대기 알림 → 디바이스 ${sent ? '전송' : '미전송(연결 없음)'}: ${toolName}`);
+    notifyApprovalPending(toolName: string, question?: BridgeNoticeQuestionInfo): void {
+        const sent = getLocalBridgeRegistry().notify(this.userId, { notice: 'approval_pending', taskId: this.taskId, toolName, ...question }, this.deviceId);
+        logger.info(`[${this.taskId}] 승인 대기 알림 → 디바이스 ${sent ? '전송' : '미전송(연결 없음)'}: ${toolName}${question ? ` (질문 ${question.question})` : ''}`);
     }
 
     /**

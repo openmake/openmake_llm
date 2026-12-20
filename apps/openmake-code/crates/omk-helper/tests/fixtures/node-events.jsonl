@@ -15,6 +15,8 @@
 {"ev":"taskEnd","taskId":null,"folder":"/tmp/한글 \"따옴표\" \\역슬래시\\ \u0001\u001f\t\n\r 이모지😀    /슬래시"}
 {"ev":"taskEnd","taskId":"task-0001","folder":"/tmp/한글 \"따옴표\" \\역슬래시\\ \u0001\u001f\t\n\r 이모지😀    /슬래시"}
 {"ev":"approvalPending","taskId":"task-0001","toolName":"한글 \"따옴표\" \\역슬래시\\ \u0001\u001f\t\n\r 이모지😀    /슬래시","folder":"/tmp/한글 \"따옴표\" \\역슬래시\\ \u0001\u001f\t\n\r 이모지😀    /슬래시"}
+{"ev":"approvalPending","taskId":"task-0001","toolName":"model_switch","folder":"/tmp/한글 \"따옴표\" \\역슬래시\\ \u0001\u001f\t\n\r 이모지😀    /슬래시","question":"model_switch"}
+{"ev":"approvalPending","taskId":"task-0001","toolName":"ask_human","folder":"/tmp/한글 \"따옴표\" \\역슬래시\\ \u0001\u001f\t\n\r 이모지😀    /슬래시","question":"ask","questionExcerpt":"한글 \"따옴표\" \\역슬래시\\ \u0001\u001f\t\n\r 이모지😀    /슬래시"}
 {"ev":"browserControl","user":true}
 {"ev":"browserControl","user":false}
 {"ev":"browserStopped"}
