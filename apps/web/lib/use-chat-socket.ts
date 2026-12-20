@@ -1109,7 +1109,7 @@ export function useChatSocket() {
       files?: AttachedFileUI[],
       images?: string[],
       approvalPolicy?: "all" | "high-risk" | "none",
-      /** Cowork D2: true 면 데스크톱 브리지가 연결한 로컬 폴더에서 실행 (승인 정책은 그대로 적용, 미지정 시 서버가 'all') */
+      /** Cowork D2: true 면 데스크톱 브리지가 연결한 로컬 폴더에서 실행 (승인 정책은 그대로 적용) */
       localExecutor?: boolean,
       /** 다중 디바이스(101): 로컬 실행 대상 디바이스 id — 미지정은 최근 접속 디바이스 */
       localDeviceId?: string | null,
@@ -1212,12 +1212,14 @@ export function useChatSocket() {
         // 서버가 중복 요청으로 판정해 기존 작업을 돌려줬고 이미 시작된 상태면 다시 실행하지 않는다.
         const alreadyStarted = created?.data?.deduplicated === true && created.data.task?.status !== "pending";
         if (alreadyStarted) return;
-        // 승인 3모드 — all(기본)이면 전역 정책이므로 미전송, 그 외만 이 실행에 override 전달.
-        // 추론 수준도 같은 규칙 — off(기본)면 미전송, 그 외만 전달.
+        // 승인 3모드 — 고른 값을 늘 싣는다("수동" all 포함). 빼면 서버가 설치본 기본값(TASK_SANDBOX_APPROVAL_POLICY)이나
+        // 조직 하한으로 돌려 화면의 "수동"과 실제 정책이 어긋날 수 있다(iOS #2704 와 같은 원칙). 서버는 받은 값과 조직 하한 중
+        // 더 엄격한 쪽을 쓰고, all 이 가장 엄격하다.
+        // 추론 수준은 off(기본)면 미전송, 그 외만 전달.
         const execution = ApiClient.post(
           `/api/agent-tasks/${taskId}/execute`,
           {
-            ...(approvalPolicy && approvalPolicy !== "all" ? { approvalPolicy } : {}),
+            ...(approvalPolicy ? { approvalPolicy } : {}),
             ...(thinkingLevel && thinkingLevel !== "off" ? { thinkingLevel } : {}),
           },
         ).catch((e: unknown) => {
