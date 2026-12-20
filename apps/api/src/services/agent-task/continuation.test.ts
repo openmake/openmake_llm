@@ -258,6 +258,14 @@ describe('continueAsNewSegment', () => {
         await continueAsNewSegment({ ...base, task: { ...task, unattended_origin: 'cron' } as never });
         expect(repo.createContinuationSuccessor.mock.calls[2][0].create).not.toHaveProperty('unattendedOrigin');
     });
+    it('예약 id(235)도 후속이 물려받는다 — 예약 작업이 아니면(NULL) 싣지 않는다', async () => {
+        const base = input();
+        const task = base.task as unknown as Record<string, unknown>;
+        await continueAsNewSegment({ ...base, task: { ...task, unattended_origin: 'schedule', schedule_id: 'sch1' } as never });
+        expect(repo.createContinuationSuccessor.mock.calls[0][0].create.scheduleId).toBe('sch1');
+        await continueAsNewSegment({ ...base, task: { ...task, schedule_id: null } as never });
+        expect(repo.createContinuationSuccessor.mock.calls[1][0].create).not.toHaveProperty('scheduleId');
+    });
     it('샌드박스 실행이면 worktreeKey 를 싣지 않는다', async () => {
         await continueAsNewSegment(input());
         expect(repo.createContinuationSuccessor.mock.calls[0][0].create.continuation).not.toHaveProperty('worktreeKey');

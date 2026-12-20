@@ -21,6 +21,8 @@ import type { AgentTaskTerminalInfo } from './types';
 const logger = createLogger('AgentTaskSchedule');
 
 export type ScheduleOutcomeRepo = Pick<AgentTaskScheduleRepository, 'get' | 'recordRunSuccess' | 'recordRunFailure' | 'scheduleRetry'>;
+/** 실행 하나의 결과 반영(applyScheduleRunOutcome)이 쓰는 저장소 — 그 실행이 최신 회차인지도 본다. */
+export type ScheduleRunOutcomeRepo = ScheduleOutcomeRepo & Pick<AgentTaskScheduleRepository, 'isSupersededRun'>;
 
 export interface ScheduleRunState {
     consecutiveFailures: number;
@@ -80,17 +82,21 @@ export function decideScheduleOutcome(
     };
 }
 
+/** 설정에서 읽은 반영 규칙 — 부를 때마다 읽는다. */
+function scheduleOutcomeConfig(): ScheduleOutcomeConfig {
+    return {
+        disableAfter: AGENT_TASK_SCHEDULE.RUN_FAILURE_DISABLE_AFTER,
+        ...(AGENT_TASK_SCHEDULE.UNREACHABLE_RETRY_ENABLED ? { retryDelaysMs: AGENT_TASK_SCHEDULE.UNREACHABLE_RETRY_DELAYS_MS } : {}),
+        ...(AGENT_TASK_SCHEDULE.SILENT_ENABLED ? { silentMarker: AGENT_TASK_SCHEDULE_SILENT_MARKER } : {}),
+    };
+}
+
 /**
  * 종료 결과를 예약에 반영하고 종료 푸시를 보낼지 돌려준다. 던지지 않는다 — 반영 실패가 작업 종료 처리를 깨면 안 되고,
  * 판단할 수 없으면 알리는 쪽(true)으로 둔다.
  */
 export async function applyScheduleOutcome(
-    repo: ScheduleOutcomeRepo, scheduleId: string, t: AgentTaskTerminalInfo,
-    cfg: ScheduleOutcomeConfig = {
-        disableAfter: AGENT_TASK_SCHEDULE.RUN_FAILURE_DISABLE_AFTER,
-        ...(AGENT_TASK_SCHEDULE.UNREACHABLE_RETRY_ENABLED ? { retryDelaysMs: AGENT_TASK_SCHEDULE.UNREACHABLE_RETRY_DELAYS_MS } : {}),
-        ...(AGENT_TASK_SCHEDULE.SILENT_ENABLED ? { silentMarker: AGENT_TASK_SCHEDULE_SILENT_MARKER } : {}),
-    },
+    repo: ScheduleOutcomeRepo, scheduleId: string, t: AgentTaskTerminalInfo, cfg: ScheduleOutcomeConfig = scheduleOutcomeConfig(),
 ): Promise<boolean> {
     try {
         const s = await repo.get(scheduleId);
@@ -121,4 +127,22 @@ export async function applyScheduleOutcome(
         logger.warn(`[Schedule] 실행 결과 반영 실패: ${scheduleId} — ${e instanceof Error ? e.message : e}`);
         return true;
     }
+}
+
+/**
+ * 예약 실행 하나(taskId)의 종료 결과 반영 — 예약 실행기의 처음 실행과 다시 도는 실행(schedule-run-inputs)이 같이 쓴다.
+ * 그 뒤 다른 발화가 작업을 만들었으면(isSupersededRun — 주차했다 늦게 끝난 앞 회차) 새 회차가 예약 상태를 맡으므로 반영하지 않는다:
+ * 연속 실패를 풀거나 더하지 않고 재실행도 걸지 않는다(새 회차와 같은 일을 다시 돌리지 않게). 종료 알림은 이 실행의 결과로만 정한다 —
+ * 같은 서명 억제·재실행 없이, 표식뿐인 응답은 생략. 확인이 실패하면 종전대로 반영한다. 던지지 않는다.
+ */
+export async function applyScheduleRunOutcome(
+    repo: ScheduleRunOutcomeRepo, scheduleId: string, taskId: string, t: AgentTaskTerminalInfo, cfg: ScheduleOutcomeConfig = scheduleOutcomeConfig(),
+): Promise<boolean> {
+    const superseded = await repo.isSupersededRun(scheduleId, taskId).catch((e) => {
+        logger.warn(`[Schedule] 최신 회차 확인 실패 — 종전대로 반영: ${scheduleId} ← ${taskId} — ${e instanceof Error ? e.message : e}`);
+        return false;
+    });
+    if (!superseded) return applyScheduleOutcome(repo, scheduleId, t, cfg);
+    logger.info(`[Schedule] 앞 회차의 늦은 종료 — 예약에 반영하지 않음(새 회차가 맡는다): ${scheduleId} ← ${taskId}`);
+    return decideScheduleOutcome({ consecutiveFailures: 0, lastFailureSignature: null }, t, { ...cfg, retryDelaysMs: undefined }).push;
 }

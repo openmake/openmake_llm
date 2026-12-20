@@ -24,8 +24,18 @@ jest.mock('../../local-bridge/registry', () => ({ getLocalBridgeRegistry: () => 
 jest.mock('../../../data/repositories/agent-task-park-repository', () => ({ AgentTaskParkRepository: jest.fn().mockImplementation(() => ({ getParkReason: async () => null })) }));
 const withOrgApprovalFloor = jest.fn();
 jest.mock('../org-approval-floor', () => ({ withOrgApprovalFloor: (...a: unknown[]) => withOrgApprovalFloor(...a) }));
+// 예약 전용 입력(schedule-run-inputs) — 행의 예약 id 로 찾는 예약과 게시
+const scheduleRepo = {
+    get: jest.fn(), isSupersededRun: jest.fn(async () => false),
+    recordRunSuccess: jest.fn(async () => undefined), recordRunFailure: jest.fn(async () => undefined), scheduleRetry: jest.fn(async () => undefined),
+};
+jest.mock('../../../data/repositories/agent-task-schedule-repository', () => ({ AgentTaskScheduleRepository: jest.fn(() => scheduleRepo) }));
+const publishScheduleOutput = jest.fn(async (_slug: string, _ws?: string): Promise<string | null> => null);
+jest.mock('../schedule-publish', () => ({ publishScheduleOutput: (slug: string, ws?: string) => publishScheduleOutput(slug, ws) }));
 
 import { resumeParkedTask } from '../hitl-park';
+import { AGENT_TASK_LIMITS } from '../../../config/runtime-limits';
+import { getScheduleSilentNote } from '../../../prompts/agent-task-schedule';
 
 const parked = {
     id: 't1', user_id: 'u1', goal: 'g', status: 'paused', max_turns: 10, priority: 0, executor: 'sandbox', approval_policy: 'none',
@@ -125,5 +135,51 @@ describe('resumeParkedTask — 무인 출처', () => {
         getAgentTask.mockResolvedValue({ ...parked, unattended_origin: 'cron' });
         await resumeParkedTask('t1');
         expect(input().unattendedOrigin).toBeUndefined();
+    });
+});
+
+describe('resumeParkedTask — 예약 전용 입력(235)', () => {
+    const scheduled = { ...parked, unattended_origin: 'schedule', schedule_id: 'sch1' };
+
+    it.each([
+        ['체크포인트에서 이어 감', scheduled],
+        ['처음부터 다시 시작(기기 대기)', { ...scheduled, executor: 'local', checkpoint: null }],
+    ])('예약 작업은 %s 때도 처음 실행과 같은 예약 전용 입력으로 돈다 — 모델 장애 즉시 실패는 싣지 않는다', async (_label, row) => {
+        scheduleRepo.get.mockResolvedValue({ id: 'sch1', user_id: 'u1', goal: '예약의 지금 목표', publish_slug: null });
+        getAgentTask.mockResolvedValue(row);
+        await resumeParkedTask('t1');
+        expect(scheduleRepo.get).toHaveBeenCalledWith('sch1');
+        expect(input()).toMatchObject({ goal: 'g' + getScheduleSilentNote(), totalTimeoutMs: AGENT_TASK_LIMITS.SCHEDULE_TOTAL_TIMEOUT_MS, unattendedOrigin: 'schedule' });
+        expect(input().failOnModelOutage).toBeUndefined();
+        // 종료 결과 반영도 붙는다 — 이 작업의 결과를 그 예약에
+        await expect((input().onTerminal as (t: unknown) => Promise<boolean>)({ status: 'completed' })).resolves.toBe(true);
+        expect(scheduleRepo.isSupersededRun).toHaveBeenCalledWith('sch1', 't1');
+        expect(scheduleRepo.recordRunSuccess).toHaveBeenCalledWith('sch1');
+    });
+
+    it('실행이 끝나면 게시를 시도한다 — 완료된 게시 대상이면', async () => {
+        scheduleRepo.get.mockResolvedValue({ id: 'sch1', user_id: 'u1', goal: 'g', publish_slug: 'daily' });
+        getAgentTask.mockResolvedValueOnce(scheduled).mockResolvedValue({ ...scheduled, status: 'completed', workspace_path: '/ws/t1' });
+        await resumeParkedTask('t1');
+        expect(execute).toHaveBeenCalledTimes(1);
+        expect(publishScheduleOutput).toHaveBeenCalledWith('daily', '/ws/t1');
+    });
+
+    it('예약이 지워졌으면 예약 전용 입력 없이 종전처럼 돈다(실패시키지 않는다)', async () => {
+        scheduleRepo.get.mockResolvedValue(undefined);
+        getAgentTask.mockResolvedValue(scheduled);
+        await expect(resumeParkedTask('t1')).resolves.toBe(true);
+        expect(input().goal).toBe('g');
+        expect(input()).not.toHaveProperty('totalTimeoutMs');
+        expect(input()).not.toHaveProperty('onTerminal');
+    });
+
+    it('예약 id 가 없는 작업(사람이 만든 작업·트리거)은 예약을 조회하지 않고 입력이 종전과 같다', async () => {
+        getAgentTask.mockResolvedValue({ ...parked, unattended_origin: 'trigger' });
+        await resumeParkedTask('t1');
+        expect(scheduleRepo.get).not.toHaveBeenCalled();
+        expect(input().goal).toBe('g');
+        expect(Object.keys(input()).sort()).toEqual(['approvalPolicy', 'deviceId', 'executor', 'files', 'folderRel', 'goal', 'images', 'maxTurns',
+            'resume', 'taskId', 'thinkingLevel', 'unattendedOrigin', 'userId', 'userRole']);
     });
 });

@@ -137,10 +137,11 @@ export async function withWaitReasons<T extends { id: string; status?: unknown }
 }
 
 export function toPublicTask(t: Record<string, unknown>) {
-    const { checkpoint, input_files, input_images, create_idempotency_key, terminal_notify_pending, lease_owner, lease_until, in_flight_tool_call_id, ...rest } = t;
+    const { checkpoint, input_files, input_images, create_idempotency_key, terminal_notify_pending, lease_owner, lease_until, in_flight_tool_call_id, schedule_id, ...rest } = t;
     void input_images; // dataURL 배열 — 응답에서 제외(팽창 방지)
     void create_idempotency_key; void terminal_notify_pending; // 내부 운영 컬럼(174) — 응답에서 제외
     void lease_owner; void lease_until; void in_flight_tool_call_id; // 내부 운영 컬럼(172·176) — 서버 이름이 드러난다
+    void schedule_id; // 내부 연결 컬럼(235) — 다시 도는 실행이 예약을 찾는 데만 쓴다. 응답 계약을 바꾸지 않는다
     const fileMetas = Array.isArray(input_files)
         ? (input_files as AgentTaskInputFile[]).map((f) => ({ name: f?.name, type: f?.type, size: f?.size }))
         : undefined;

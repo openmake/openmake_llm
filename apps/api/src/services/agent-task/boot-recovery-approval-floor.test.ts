@@ -8,10 +8,19 @@
  * 하한 계산 자체는 __tests__/org-approval-floor.test.ts 가 본다.
  */
 const interrupted: unknown[] = [];
+const getAgentTask = jest.fn(async (_id: string): Promise<unknown> => undefined); // 게시(schedule-run-inputs)가 끝난 작업을 다시 읽는다
 jest.mock('../../data/models/unified-database', () => ({
-    getUnifiedDatabase: () => ({ updateAgentTask: jest.fn(async () => undefined), getAgentTaskSteps: jest.fn(async () => []), getUserById: jest.fn(async () => ({ role: 'user' })) }),
+    getUnifiedDatabase: () => ({ updateAgentTask: jest.fn(async () => undefined), getAgentTaskSteps: jest.fn(async () => []), getUserById: jest.fn(async () => ({ role: 'user' })), getAgentTask }),
     getPool: () => ({}),
 }));
+// 예약 전용 입력(schedule-run-inputs) — 행의 예약 id 로 찾는 예약과 게시
+const scheduleRepo = {
+    get: jest.fn(), isSupersededRun: jest.fn(async () => false),
+    recordRunSuccess: jest.fn(async () => undefined), recordRunFailure: jest.fn(async () => undefined), scheduleRetry: jest.fn(async () => undefined),
+};
+jest.mock('../../data/repositories/agent-task-schedule-repository', () => ({ AgentTaskScheduleRepository: jest.fn(() => scheduleRepo) }));
+const publishScheduleOutput = jest.fn(async (_slug: string, _ws?: string): Promise<string | null> => null);
+jest.mock('./schedule-publish', () => ({ publishScheduleOutput: (slug: string, ws?: string) => publishScheduleOutput(slug, ws) }));
 jest.mock('../../data/repositories/agent-task-repository', () => ({
     AgentTaskRepository: jest.fn().mockImplementation(() => ({ getInterruptedAgentTasks: async () => interrupted, claimAgentTaskForRecovery: jest.fn(async () => true) })),
 }));
@@ -27,7 +36,10 @@ jest.mock('../../data/repositories/agent-task-run-repository', () => ({
 }));
 jest.mock('../../config/runtime-limits', () => ({
     ...jest.requireActual('../../config/runtime-limits'),
-    AGENT_TASK_LIMITS: { BOOT_RECOVERY_ENABLED: true, BOOT_RECOVERY_WINDOW_MS: 60_000, LEASE_ENABLED: true, LEASE_MS: 60_000, RECOVERY_MAX_ATTEMPTS: 3 },
+    AGENT_TASK_LIMITS: {
+        BOOT_RECOVERY_ENABLED: true, BOOT_RECOVERY_WINDOW_MS: 60_000, LEASE_ENABLED: true, LEASE_MS: 60_000, RECOVERY_MAX_ATTEMPTS: 3,
+        SCHEDULE_TOTAL_TIMEOUT_MS: jest.requireActual('../../config/runtime-limits').AGENT_TASK_LIMITS.SCHEDULE_TOTAL_TIMEOUT_MS,
+    },
 }));
 jest.mock('../../config/local-bridge', () => ({ LOCAL_BRIDGE: { ENABLED: false, DEVICE_WAIT_ENABLED: true } }));
 jest.mock('../../data/repositories/agent-task-park-repository', () => ({ AgentTaskParkRepository: jest.fn().mockImplementation(() => ({ parkForDeviceRecovery: jest.fn(async () => true) })) }));
@@ -46,6 +58,7 @@ const withOrgApprovalFloor = jest.fn();
 jest.mock('./org-approval-floor', () => ({ withOrgApprovalFloor: (...a: unknown[]) => withOrgApprovalFloor(...a) }));
 
 import { recoverInterruptedAgentTasks } from './boot-recovery';
+import { getScheduleSilentNote } from '../../prompts/agent-task-schedule';
 
 const base = { id: 't1', user_id: 'u1', goal: '목표', max_turns: 10, executor: 'server', input_files: null, input_images: null, approval_policy: 'none' };
 const checkpoint = { conversation: [{ role: 'user', content: 'x' }], completedTurn: 2 };
@@ -145,5 +158,52 @@ describe('recoverInterruptedAgentTasks — 무인 출처', () => {
         interrupted.push({ ...base, status: 'failed', checkpoint, unattended_origin: null });
         await recoverInterruptedAgentTasks();
         expect(input().unattendedOrigin).toBeUndefined();
+    });
+});
+
+describe('recoverInterruptedAgentTasks — 예약 전용 입력(235)', () => {
+    const REAL_SCHEDULE_BUDGET = jest.requireActual('../../config/runtime-limits').AGENT_TASK_LIMITS.SCHEDULE_TOTAL_TIMEOUT_MS;
+    const scheduled = { ...base, unattended_origin: 'schedule', schedule_id: 'sch1' };
+
+    it.each([
+        ['체크포인트 재개', { status: 'failed', checkpoint }, true],
+        ['대기열 증발분', { status: 'queued', checkpoint: null }, true],
+        ['첫 체크포인트 전 중단', { status: 'running', checkpoint: null }, false],
+    ])('예약 작업 — %s 도 처음 실행과 같은 예약 전용 입력으로 돈다(모델 장애 즉시 실패는 싣지 않는다)', async (_label, over, hasTrace) => {
+        scheduleRepo.get.mockResolvedValue({ id: 'sch1', user_id: 'u1', goal: '예약의 지금 목표', publish_slug: null });
+        interrupted.push({ ...scheduled, ...over });
+        mockHasTrace = hasTrace;
+        await expect(recoverInterruptedAgentTasks()).resolves.toMatchObject({ resumed: 1 });
+        expect(scheduleRepo.get).toHaveBeenCalledWith('sch1');
+        expect(input()).toMatchObject({ goal: '목표' + getScheduleSilentNote(), totalTimeoutMs: REAL_SCHEDULE_BUDGET, unattendedOrigin: 'schedule' });
+        expect(input().failOnModelOutage).toBeUndefined();
+        await expect((input().onTerminal as (t: unknown) => Promise<boolean>)({ status: 'failed', error: 'timeout' })).resolves.toBe(true);
+        expect(scheduleRepo.isSupersededRun).toHaveBeenCalledWith('sch1', 't1');
+        expect(scheduleRepo.recordRunFailure).toHaveBeenCalledWith('sch1', expect.objectContaining({ failures: 1 }));
+    });
+
+    it('실행이 끝나면 게시를 시도한다 — 완료된 게시 대상이면', async () => {
+        scheduleRepo.get.mockResolvedValue({ id: 'sch1', user_id: 'u1', goal: 'g', publish_slug: 'daily' });
+        getAgentTask.mockResolvedValue({ id: 't1', status: 'completed', workspace_path: '/ws/t1' });
+        interrupted.push({ ...scheduled, status: 'failed', checkpoint });
+        await recoverInterruptedAgentTasks();
+        expect(publishScheduleOutput).toHaveBeenCalledWith('daily', '/ws/t1');
+    });
+
+    it('예약이 지워졌으면 예약 전용 입력 없이 종전처럼 복구한다(실패시키지 않는다)', async () => {
+        scheduleRepo.get.mockResolvedValue(undefined);
+        interrupted.push({ ...scheduled, status: 'failed', checkpoint });
+        await expect(recoverInterruptedAgentTasks()).resolves.toMatchObject({ resumed: 1 });
+        expect(input().goal).toBe('목표');
+        expect(input()).not.toHaveProperty('totalTimeoutMs');
+        expect(input()).not.toHaveProperty('onTerminal');
+    });
+
+    it('예약 id 가 없는 작업은 예약을 조회하지 않고 입력이 종전과 같다', async () => {
+        interrupted.push({ ...base, status: 'failed', checkpoint, unattended_origin: 'schedule' }); // 235 전의 예약 작업(백필 대상 밖)도 같다
+        await recoverInterruptedAgentTasks();
+        expect(scheduleRepo.get).not.toHaveBeenCalled();
+        expect(input().goal).toBe('목표');
+        expect(Object.keys(input()).sort()).toEqual(['approvalPolicy', 'files', 'goal', 'images', 'maxTurns', 'resume', 'taskId', 'thinkingLevel', 'unattendedOrigin', 'userId', 'userRole']);
     });
 });
