@@ -259,6 +259,9 @@ export function AgentTaskDetailScreen({ taskId }: { taskId: string }) {
   const thinking = task.thinking_level === "low" || task.thinking_level === "medium" || task.thinking_level === "high" ? task.thinking_level : null;
   // 실제 적용 정책(AG3) — 정책을 지정하지 않고 시작한 작업도 실행기 기본값이 보이게. 이전 서버면 저장값만
   const policy = task.effective_approval_policy ?? task.approval_policy;
+  // "다시 시도"는 이 화면에 보인 정책을 명시해 보낸다 — 빼면 서버가 저장값 대신 설치본 기본값·조직 하한으로 다시 돌려
+  // 화면의 정책과 실제가 어긋난다(저장값은 그대로 남아 계속 옛 정책이 보인다). 서버는 조직 하한과 더 엄격한 쪽을 쓴다.
+  const retryBody = policy && APPROVAL_POLICIES.has(policy) ? { approvalPolicy: policy } : {};
   const meta = [
     task.executor === "local" ? `${t("localBadge")}${task.folder_rel ? ` · ${task.folder_rel}` : ""}` : t("page.executorSandbox"),
     policy && APPROVAL_POLICIES.has(policy) ? t(`triggers.policies.${policy}`) : null,
@@ -319,7 +322,7 @@ export function AgentTaskDetailScreen({ taskId }: { taskId: string }) {
           )}
           {(task.status === "failed" || task.status === "cancelled") && (
             <Button size="sm" variant="outline" disabled={acting}
-              onClick={() => void (async () => { if (await confirmDialog({ message: t("retryConfirm", { goal: goalShort }), confirmLabel: t("retryTitle") })) void runAction(() => ApiClient.post(`/api/agent-tasks/${enc}/execute`, {}), "retryFailed", true); })()}>
+              onClick={() => void (async () => { if (await confirmDialog({ message: t("retryConfirm", { goal: goalShort }), confirmLabel: t("retryTitle") })) void runAction(() => ApiClient.post(`/api/agent-tasks/${enc}/execute`, retryBody), "retryFailed", true); })()}>
               <RefreshCw className="h-3.5 w-3.5" aria-hidden />
               {t("retryTitle")}
             </Button>
