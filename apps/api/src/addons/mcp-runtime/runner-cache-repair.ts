@@ -45,6 +45,12 @@ export type RunnerCacheRepairOutcome =
     | { repaired: false; reason: RunnerCacheSkipReason; detail?: string };
 
 /**
+ * 치운 뒤 다시 띄우는 시도의 starting 행에 남기는 사유 머리말 — 크래시가 아니라(스스로 고쳤다) 크래시 집계(status='crashed')에
+ * 잡히지 않는다. starting 행은 pid 가 없어 헬스체크가 crashed 로 바꾸지 않고, 부팅 고아 정리는 stopped 로 마감하며 이 글을 남긴다.
+ */
+export const MCP_RUNNER_CACHE_REPAIRED_NOTE = 'runner cache repaired';
+
+/**
  * PURE: 정리 컨테이너의 docker 인자 — 고정 조립(유닛 시험 대상). 폴더 이름이 16진 한 단계가 아니면 throw.
  */
 export function buildRunnerCacheRepairArgs(
