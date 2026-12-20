@@ -24,7 +24,7 @@ const TEXT = {
 } as const;
 
 /** 터미널 제어 문자(ESC·BEL 등)를 지운다 — 질문·선택지는 모델이 쓴 글이다. 줄바꿈·탭은 둔다. */
-function clean(s: string): string {
+export function clean(s: string): string {
     return s.replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '');
 }
 
