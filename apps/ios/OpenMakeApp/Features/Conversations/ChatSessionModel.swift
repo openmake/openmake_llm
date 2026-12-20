@@ -80,7 +80,7 @@ final class ChatSessionModel {
             images: images.isEmpty ? nil : images, created_at: nil))
 
         if modes.agentTask {
-            await startAgentTask(goal: text, images: images, files: files)
+            await startAgentTask(goal: text, images: images, files: files, approvalPolicy: modes.agentApprovalPolicy)
             return
         }
 
@@ -233,7 +233,8 @@ final class ChatSessionModel {
     private func startAgentTask(
         goal: String,
         images: [String],
-        files: [WsAttachedFile]
+        files: [WsAttachedFile],
+        approvalPolicy: AgentTaskApprovalPolicy
     ) async {
         isStreaming = true
         statusText = "에이전트 작업을 만들고 있어요"
@@ -250,7 +251,8 @@ final class ChatSessionModel {
             if creation.alreadyStarted {
                 queued = creation.task.status == .queued
             } else {
-                queued = try await client.executeAgentTask(id: creation.task.id).queued
+                // 고른 정책을 늘 실어 보낸다 — 빼면 서버 설치본 기본값으로 실행돼 화면에 보인 정책과 다를 수 있다
+                queued = try await client.executeAgentTask(id: creation.task.id, approvalPolicy: approvalPolicy).queued
             }
             await NotificationManager.shared.requestAuthorization()
             statusText = queued

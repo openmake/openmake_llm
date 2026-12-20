@@ -9,6 +9,7 @@ jest.mock('../../addon-host/contributions', () => ({
 }));
 import { requiresApproval, stripApprovalGatedTools, ApprovalRegistry } from './approval-gate';
 import { auditSecurityEvent } from '../../security/security-audit';
+import { MODEL_SWITCH_QUESTION_TOOL } from '../../config/role-model-fallback';
 
 const audit = auditSecurityEvent as jest.Mock;
 
@@ -67,6 +68,28 @@ describe('requiresApproval — 오염 문맥(taintedContext, W3 S3)', () => {
     it('정책 none + 오염 문맥 → 묻지 않는다(바닥은 종전 규칙)', () => {
         expect(requiresApproval('none', 'str_replace_editor', { command: 'create', path: 'a.txt' }, { taintedContext: true })).toBe(false);
         expect(requiresApproval('none', 'notion::create_page', {}, { taintedContext: true })).toBe(true);
+    });
+});
+
+describe('역할 모델 전환 질문(model_switch) — 제어 등급', () => {
+    it('등급으로는 어느 정책·오염 문맥에서도 묻지 않는다 — 모델이 이 이름을 지어 불러도 승인 카드가 나지 않는다', () => {
+        for (const policy of ['all', 'high-risk', 'none'] as const) {
+            expect(requiresApproval(policy, MODEL_SWITCH_QUESTION_TOOL, {})).toBe(false);
+            expect(requiresApproval(policy, MODEL_SWITCH_QUESTION_TOOL, { answerChoices: ['local_once'] }, { taintedContext: true })).toBe(false);
+        }
+    });
+    it('서버가 직접 낸 질문은 정책과 무관하게 기다리고, 승인 행의 riskClass 는 control', async () => {
+        const reg = new ApprovalRegistry();
+        let riskClass = '';
+        let id = '';
+        const p = reg.request(
+            { taskId: 't-ms', userId: 'u1', toolName: MODEL_SWITCH_QUESTION_TOOL, args: { answerChoices: ['local_once', 'abort'] } },
+            { timeoutMs: 5000, onPending: (pa) => { riskClass = pa.riskClass; id = pa.approvalId; } },
+        );
+        expect(riskClass).toBe('control');
+        expect((await reg.list('u1'))[0]).toMatchObject({ toolName: MODEL_SWITCH_QUESTION_TOOL, riskClass: 'control' });
+        expect(await reg.answer(id, 'local_once')).toBe(true);
+        await expect(p).resolves.toMatchObject({ decision: 'approved', text: 'local_once' });
     });
 });
 

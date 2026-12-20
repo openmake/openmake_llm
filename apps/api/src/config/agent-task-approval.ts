@@ -103,3 +103,17 @@ export function resolveUnattendedOutcome(mode: UnattendedApprovalOutcome, isFloo
 }
 
 export const UNATTENDED_APPROVAL_OUTCOME = parseUnattendedApprovalOutcome(process.env.AGENT_TASK_UNATTENDED_APPROVAL);
+
+/**
+ * 승인 대기 푸시(웹 푸시·iOS 네이티브 푸시가 같은 글을 쓴다)의 질문 앞부분 — 잠금 화면에도 보이는 글이다.
+ * 질문 글을 이 작업의 에이전트나 서버가 쓰는 질문 도구만 앞부분을 싣는다. 외부 MCP 서버가 보낸 입력 요청은 제3자가 쓴 글이라
+ * 싣지 않고 고정 글로 보낸다. 앞부분은 제어 문자를 접고 자격증명·이메일 주소를 가린 뒤 자른다(services/agent-task/approval-pending).
+ */
+export const APPROVAL_PUSH_EXCERPT_TOOLS: ReadonlySet<string> = new Set(['ask_human']);
+/** 푸시에 싣는 질문 앞부분의 최대 글자 수(코드 포인트) — 넘으면 잘라 생략 표시를 붙인다. */
+export const APPROVAL_PUSH_QUESTION_MAX_CHARS = 80;
+/**
+ * 질문 앞부분을 한 줄로 접는 문자 — 공백·제어 문자(줄바꿈·탭 등)·줄/문단 구분자와 글 방향 제어 문자(잠금 화면의 글 순서를
+ * 뒤집어 보이게 할 수 있다). 이어진 것은 공백 하나가 된다.
+ */
+export const APPROVAL_PUSH_FOLD_PATTERN = /[\s\p{Cc}\p{Zl}\p{Zp}\u200E\u200F\u202A-\u202E\u2066-\u2069]+/gu;

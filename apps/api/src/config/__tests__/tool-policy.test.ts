@@ -1,7 +1,8 @@
 /**
  * 도구 정책 등급표(2단계) — 분류와 정책 매핑. 현행 승인 판정과의 동일성은 approval-gate.test 가 고정한다.
  */
-import { classifyToolRisk, policyRequiresApproval, isThirdPartyTool } from '../tool-policy';
+import { classifyToolRisk, policyRequiresApproval, isThirdPartyTool, hasSideEffects, HITL_ALWAYS_WAIT_TOOLS } from '../tool-policy';
+import { MODEL_SWITCH_QUESTION_TOOL } from '../role-model-fallback';
 
 describe('classifyToolRisk', () => {
     it('샌드박스 도구를 등급으로 나눈다', () => {
@@ -13,6 +14,11 @@ describe('classifyToolRisk', () => {
         expect(classifyToolRisk('terminate')).toBe('control');
         expect(classifyToolRisk('ask_human')).toBe('control');
         expect(classifyToolRisk('mcp_elicit')).toBe('control');
+    });
+    it('질문 도구(HITL_ALWAYS_WAIT_TOOLS)는 모두 제어 등급 — 역할 모델 전환 질문도 "외부 도구"가 아니다', () => {
+        expect(classifyToolRisk(MODEL_SWITCH_QUESTION_TOOL)).toBe('control');
+        expect(hasSideEffects(MODEL_SWITCH_QUESTION_TOOL)).toBe(false);
+        for (const name of HITL_ALWAYS_WAIT_TOOLS) expect(classifyToolRisk(name)).toBe('control');
     });
     it('file_ops·str_replace_editor 는 인자로 갈린다', () => {
         expect(classifyToolRisk('file_ops', { op: 'read' })).toBe('read');

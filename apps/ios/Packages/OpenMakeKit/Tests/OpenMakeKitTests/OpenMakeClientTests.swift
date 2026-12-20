@@ -303,6 +303,54 @@ final class OpenMakeClientTests: XCTestCase {
         XCTAssertEqual(json["approvalPolicy"], "high-risk")
     }
 
+    func testAgentTaskExecuteDefaultsToAlwaysAskLikeWeb() async throws {
+        // 기본 정책은 웹 작성창과 같은 all(항상 확인) — 값은 늘 본문에 실어 서버 설치본의 기본값과 무관하게 화면과 같게 실행한다
+        store.save(AuthTokens(access: "at", refresh: "rt"))
+        MockURLProtocol.script("/api/agent-tasks/t1/execute", .init(status: 202, json:
+            #"{"success":true,"data":{"message":"작업이 시작되었습니다.","taskId":"t1","queued":false},"meta":\#(Self.meta)}"#))
+        _ = try await client.executeAgentTask(id: "t1")
+        let body = try XCTUnwrap(bodyData(from: MockURLProtocol.requests(to: "/api/agent-tasks/t1/execute").first))
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: String])
+        XCTAssertEqual(json["approvalPolicy"], "all")
+    }
+
+    func testRoleModelFallbackSettingsReadOwnDefaultAndOrgMin() async throws {
+        store.save(AuthTokens(access: "at", refresh: "rt"))
+        MockURLProtocol.script("/api/users/me/preferences", .init(status: 200, json:
+            #"{"success":true,"data":{"preferences":{"emailAlerts":true,"roleModelFallback":"never","theme":{"mode":"dark"}},"roleModelFallback":{"default":"ask","orgMin":"ask"}},"meta":\#(Self.meta)}"#))
+        let settings = try await client.roleModelFallbackSettings()
+        XCTAssertEqual(settings, RoleModelFallbackSettings(own: .never, defaultMode: .ask, orgMin: .ask))
+        XCTAssertEqual(settings.shown, .never)
+    }
+
+    func testRoleModelFallbackSettingsWithoutChoiceShowDefault() async throws {
+        // 고른 적이 없고 조직 하한이 없다 — 서버 기본값을 보인다. 모르는 값은 버린다(웹과 같이 ask 로)
+        store.save(AuthTokens(access: "at", refresh: "rt"))
+        MockURLProtocol.script("/api/users/me/preferences", .init(status: 200, json:
+            #"{"success":true,"data":{"preferences":{"roleModelFallback":"sometimes"},"roleModelFallback":{"default":"auto","orgMin":null}},"meta":\#(Self.meta)}"#))
+        let settings = try await client.roleModelFallbackSettings()
+        XCTAssertEqual(settings, RoleModelFallbackSettings(own: nil, defaultMode: .auto, orgMin: nil))
+        XCTAssertEqual(settings.shown, .auto)
+
+        MockURLProtocol.script("/api/users/me/preferences", .init(status: 200, json:
+            #"{"success":true,"data":{"preferences":{},"roleModelFallback":{"default":"later","orgMin":"maybe"}},"meta":\#(Self.meta)}"#))
+        let unknown = try await client.roleModelFallbackSettings()
+        XCTAssertEqual(unknown, RoleModelFallbackSettings(own: nil, defaultMode: .ask, orgMin: nil))
+    }
+
+    func testSetRoleModelFallbackSendsOnlyThatKey() async throws {
+        // 서버는 부분 갱신 — 이 키만 보내야 다른 앱 설정(메일 알림 등)을 덮지 않는다
+        store.save(AuthTokens(access: "at", refresh: "rt"))
+        scriptCsrf()
+        MockURLProtocol.script("/api/users/me/preferences", .init(status: 200, json:
+            #"{"success":true,"data":{"saved":true,"preferences":{"roleModelFallback":"auto"}},"meta":\#(Self.meta)}"#))
+        try await client.setRoleModelFallback(.auto)
+        let request = try XCTUnwrap(MockURLProtocol.requests(to: "/api/users/me/preferences").first)
+        XCTAssertEqual(request.httpMethod, "PUT")
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(bodyData(from: request))) as? [String: String])
+        XCTAssertEqual(json, ["roleModelFallback": "auto"])
+    }
+
     func testAgentTaskCreateDecodesDeduplicatedResponse() async throws {
         store.save(AuthTokens(access: "at", refresh: "rt"))
         // 같은 Idempotency-Key 의 재요청 — 서버가 이미 실행 중인 기존 작업을 200 으로 돌려준다

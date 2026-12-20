@@ -30,7 +30,7 @@ export function createUnresolvedWriteGate(taskId: string, approvalTimeoutMs: num
                         toolName: 'browser', callId, unresolvedCallIds: [...unresolvedIds].sort(),
                     },
                 },
-                { timeoutMs: approvalTimeoutMs, signal, onPending: (p) => ctx.onApprovalPending?.(p.toolName), parkable: true },
+                { timeoutMs: approvalTimeoutMs, signal, onPending: (p) => ctx.onApprovalPending?.(p.toolName, p.args), parkable: true },
             );
             if (r.reason === 'parked') return { decision: 'parked', waitedMs: r.waitedMs };
             if (r.reason === 'abort') return { decision: 'aborted', waitedMs: r.waitedMs };
