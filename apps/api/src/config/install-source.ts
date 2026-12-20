@@ -47,6 +47,10 @@ export const REMOTE_PROBE = {
     TIMEOUT_MS: int('INSTALL_REMOTE_PROBE_TIMEOUT_MS', 10_000),
     MAX_BYTES: 64 * 1024,
     PROTOCOL_VERSION: '2025-06-18',
+    /** 스트림(SSE) 응답에서 서버 소개(serverInfo)를 기다리는 시간 — 응답 뒤에도 스트림을 열어 두는 서버가 있다 */
+    STREAM_READ_MS: int('INSTALL_REMOTE_PROBE_STREAM_READ_MS', 3_000),
+    /** 서버가 밝힌 이름·판을 받아 두는 길이 — 이름은 다시 80자로 줄인다 */
+    INFO_MAX_CHARS: 200,
 } as const;
 
 /** 저장소가 스스로 적은 실행 방법을 읽는 문서 */

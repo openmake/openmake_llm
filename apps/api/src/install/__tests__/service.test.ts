@@ -58,7 +58,7 @@ describe('원본 정책 — 받기 전에', () => {
 
     it.each(['https://github.com/evil/pack', 'ssh://git@github.com/Evil/Pack.git', 'https://cdn.evil.example/pack.zip', 'https://mcp.evil.example/mcp'])(
         '%s — 아무것도 요청하지 않고 거절하고 감사에 남긴다', async (address) => {
-            const probeRemote = jest.fn(async () => 'mcp' as const);
+            const probeRemote = jest.fn(async () => ({ state: 'mcp' as const }));
             const s = setup({ 'evil/pack': PACK }, { probeRemote });
             await expect(s.svc.resolve({ address }, actor)).rejects.toBeInstanceOf(ExtensionSourceBlockedError);
             for (const f of [s.fetcherFactory, s.makeArchiveFetcher, probeRemote]) expect(f).not.toHaveBeenCalled();

@@ -27,7 +27,7 @@ import { publicSourceUrl } from '../services/extensions/source-policy';
 import { buildEnvInputHints, isEnvPlaceholder } from '../tool-contract/env-placeholder';
 import { encryptToken } from '../utils/token-crypto';
 import { checkMcpServerStatic, isBlockedByConvention, type ConventionFinding } from './command-rules';
-import { isSameTarget } from './mcp-target';
+import { isSameLaunch, isSameTarget } from './mcp-target';
 import { planBundle } from './plan-bundle';
 import { capListed, defaultSelected, keptNotes, mapConcurrent, type PlanContext } from './plan-context';
 import { prepareLaunch, type PreparedLaunch } from './plan-mcp-launch';
@@ -207,13 +207,32 @@ async function bundleOf(ctx: PlanContext, spec: { command: string | null; args: 
     return 'problem' in got ? { problem: got.problem, bundle: null, notes: [] } : { problem: null, bundle: got.bundle, notes: got.notes };
 }
 
+/**
+ * 이번 서버의 이전 행 — 서버 키로 찾고, 없으면 같은 곳을 띄우는(원격은 같은 주소) 행이 하나뿐일 때 그것. 이름 짓는 규칙이나
+ * 서버가 밝히는 이름이 바뀌어 서버 키가 달라져도(`go` → `law-mcp`) 같은 서버를 새로 만들지 않고 지우지도 않는다 — 사람이
+ * 바꾼 서버 이름도 그대로다. 다른 선언이 키로 가져가는 행과 이미 짝지은 행은 고르지 않는다.
+ */
+function previousRowFinder(previous: readonly InstalledMcpServerRow[], keys: readonly string[]):
+    (key: string, launch: Parameters<typeof isSameLaunch>[1]) => InstalledMcpServerRow | null {
+    const byKey = new Map(previous.filter((r) => r.serverKey !== null).map((r) => [r.serverKey!, r]));
+    const taken = new Set(keys.flatMap((k) => byKey.get(k)?.id ?? []));
+    return (key, launch) => {
+        const hit = byKey.get(key);
+        if (hit) return hit;
+        const same = previous.filter((r) => !taken.has(r.id) && isSameLaunch(r, launch));
+        if (same.length !== 1) return null;
+        taken.add(same[0].id);
+        return same[0];
+    };
+}
+
 export async function planMcpServers(ctx: PlanContext): Promise<PlanMcpServer[]> {
     const declared = await collectServers(ctx);
     if (declared.length === 0) return [];
     const gate = await loadExtensionMcpServerGate(ctx.userId);
     const network = networkDecision(ctx);
-    const rows = new Map((ctx.previous?.mcpServers ?? []).filter((r) => r.serverKey !== null).map((r) => [r.serverKey!, r]));
     const prepared = await mapConcurrent(declared, async (d) => ({ d, launch: await launchOf(ctx, d.server) }));
+    const previousRow = previousRowFinder(ctx.previous?.mcpServers ?? [], prepared.map(({ launch }) => launch.server.name));
     const out: PlanMcpServer[] = [];
     for (const { d, launch } of prepared) {
         const server = dropControlEnv(ctx, launch.server);
@@ -227,7 +246,7 @@ export async function planMcpServers(ctx: PlanContext): Promise<PlanMcpServer[]>
             : null;
         const found = await findProblem(ctx, { ...spec, envValues: Object.values(server.env ?? {}) }, findings, policy, launch.problem);
         const { problem, bundle, notes } = transport === 'stdio' ? await bundleOf(ctx, spec, found) : { problem: found, bundle: null, notes: [] };
-        const row = rows.get(server.name) ?? null;
+        const row = previousRow(server.name, spec);
         out.push(toPlanServer(ctx, {
             declared: d, server, launchNotes: [...launch.notes, ...notes], spec, findings, problem, row, networkAllowed: network.allowed, bundle,
         }));
