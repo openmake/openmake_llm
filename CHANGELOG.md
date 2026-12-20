@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.199.0](https://github.com/openmake/openmake_llm/compare/v1.198.2...v1.199.0) (2026-12-20)
+
+
+### ✨ 기능
+
+* **mcp:** 연결된 MCP 서버의 짧은 목록을 모델에게 알려 스스로 고르게 한다 ([58b5066](https://github.com/openmake/openmake_llm/commit/58b5066f96279b22e0bc4e605f41b73c31ed2582))
+
 ## [1.198.2](https://github.com/openmake/openmake_llm/compare/v1.198.1...v1.198.2) (2026-12-20)
 
 
