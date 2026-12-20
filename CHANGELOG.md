@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.197.0](https://github.com/openmake/openmake_llm/compare/v1.196.4...v1.197.0) (2026-12-20)
+
+
+### ✨ 기능
+
+* **ios:** 승인·질문 카드를 웹과 맞추고 역할 모델 전환 설정·기본 승인 정책 all 을 넣는다 ([31db6b6](https://github.com/openmake/openmake_llm/commit/31db6b669cf4043a5650235a36a9ca49c14e2443))
+
+
+### 🐛 버그 수정
+
+* **agent-task:** 역할 모델 전환 질문(model_switch)을 위험 등급 control 로 분류한다 ([02edd27](https://github.com/openmake/openmake_llm/commit/02edd273b89b19214582846f8d6e8bb656ec1f4a))
+* **agent-task:** 질문형 승인의 푸시 알림을 "답을 기다립니다" 꼴로 보낸다 ([c34c332](https://github.com/openmake/openmake_llm/commit/c34c3327c47c0e88a85d4a67c219795ca3237853))
+
 ## [1.196.4](https://github.com/openmake/openmake_llm/compare/v1.196.3...v1.196.4) (2026-12-19)
 
 
