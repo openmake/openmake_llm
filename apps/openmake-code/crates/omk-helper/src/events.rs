@@ -94,14 +94,23 @@ pub fn line(e: &Event) -> String {
             task_id,
             tool_name,
             folder,
-        } => ev(
-            "approvalPending",
-            vec![
+            question,
+            question_excerpt,
+        } => {
+            // 질문 정보는 값이 있을 때만 `folder` 뒤에 — helper.mjs 의 펼침(`...(n.question ? {question} : {})`)과 같은 순서.
+            let mut f = vec![
                 ("taskId", s(task_id)),
                 ("toolName", s(tool_name)),
                 ("folder", s(folder)),
-            ],
-        ),
+            ];
+            if let Some(q) = question {
+                f.push(("question", s(q)));
+            }
+            if let Some(e) = question_excerpt {
+                f.push(("questionExcerpt", s(e)));
+            }
+            ev("approvalPending", f)
+        }
         Event::BrowserControl { user } => ev("browserControl", vec![("user", user.to_string())]),
         Event::BrowserStopped => ev("browserStopped", Vec::new()),
     }
@@ -169,6 +178,23 @@ fn task_end(task_id: Option<&str>, folder: &str) -> String {
 #[cfg(test)]
 fn approval_pending(task_id: &str, tool_name: &str, folder: &str) -> String {
     line(&Event::approval_pending(task_id, tool_name, folder))
+}
+
+#[cfg(test)]
+fn approval_pending_with(
+    task_id: &str,
+    tool_name: &str,
+    question: Option<&str>,
+    question_excerpt: Option<&str>,
+    folder: &str,
+) -> String {
+    line(&Event::approval_pending_with(
+        task_id,
+        tool_name,
+        question,
+        question_excerpt,
+        folder,
+    ))
 }
 
 #[cfg(test)]
@@ -246,6 +272,14 @@ mod tests {
             task_end(None, &real),
             task_end(Some("task-0001"), &real),
             approval_pending("task-0001", S, &real),
+            approval_pending_with(
+                "task-0001",
+                "model_switch",
+                Some("model_switch"),
+                None,
+                &real,
+            ),
+            approval_pending_with("task-0001", "ask_human", Some("ask"), Some(S), &real),
             browser_control(true),
             browser_control(false),
             browser_stopped(),

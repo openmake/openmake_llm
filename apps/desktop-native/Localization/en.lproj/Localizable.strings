@@ -70,8 +70,10 @@
 "notify.taskEnd.body" = "Your local task has finished. Check the results on the web.";
 "notify.approval.title" = "Agent task — approval needed";
 "notify.approval.body" = "Waiting for approval to run a tool: %@. Click to approve on the web.";
-"notify.question.title" = "The agent asked a question";
+"notify.question.title" = "Agent task — answer needed";
 "notify.question.body" = "The task is paused waiting for your answer. Click to answer on the web.";
+"notify.question.bodyAbout" = "Waiting for your answer: %@\nClick to answer on the web.";
+"notify.question.modelSwitch" = "The assigned model can't be used right now";
 
 /* Updates */
 "update.insecure" = "Updates are only allowed from an HTTPS (or localhost) backend";

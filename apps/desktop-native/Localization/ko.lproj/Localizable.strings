@@ -70,8 +70,10 @@
 "notify.taskEnd.body" = "로컬 작업이 끝났습니다. 결과를 웹에서 확인하세요.";
 "notify.approval.title" = "에이전트 작업 — 승인 필요";
 "notify.approval.body" = "도구 실행 승인을 기다립니다: %@. 눌러서 웹에서 승인하세요.";
-"notify.question.title" = "에이전트가 질문했습니다";
+"notify.question.title" = "에이전트 작업 — 답 필요";
 "notify.question.body" = "작업이 답을 기다리며 멈췄습니다. 눌러서 웹에서 답하세요.";
+"notify.question.bodyAbout" = "답을 기다립니다: %@\n눌러서 웹에서 답하세요.";
+"notify.question.modelSwitch" = "배정한 모델을 지금 쓸 수 없어요";
 
 /* 업데이트 */
 "update.insecure" = "업데이트는 HTTPS(또는 로컬호스트) 백엔드에서만 허용됩니다";

@@ -154,5 +154,12 @@ fn approval_pending_notice() {
     );
     std::thread::sleep(Duration::from_millis(200));
     assert_eq!(h.count(is("approvalPending")), 1, "부적합 알림은 버린다");
+    // 질문 정보(2026-12-20 추가)는 줄에 그대로 실린다 — 없는 알림은 위처럼 키 자체가 없다.
+    server.send(&dev, &json!({"type": "bridge_notice", "notice": "approval_pending", "taskId": "task-notice-0003", "toolName": "ask_human", "question": "ask", "questionExcerpt": "배포할까요?"}));
+    let q = h.wait_n("approvalPending question", 2, is("approvalPending"));
+    assert_eq!(
+        q,
+        json!({"ev": "approvalPending", "taskId": "task-notice-0003", "toolName": "ask_human", "folder": root, "question": "ask", "questionExcerpt": "배포할까요?"})
+    );
     assert_eq!(server.read(|s| s.frames.len()), frames, "알림은 단방향");
 }

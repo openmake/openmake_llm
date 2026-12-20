@@ -14,7 +14,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { BridgeConnection, BridgeCore, bulkApprovalAllowed, discoverEndpoints, normalizeServerAddress } from '@openmake/local-bridge-core';
-import { AUTH_STATUS_KEYS, DEVICE_CONFLICT_STATUS_KEY, isAuthClosed, pickLocale, translate } from './i18n.mjs';
+import { AUTH_STATUS_KEYS, DEVICE_CONFLICT_STATUS_KEY, approvalNoticeText, isAuthClosed, pickLocale, translate } from './i18n.mjs';
 import { Store, DEFAULT_SERVER } from './store.mjs';
 import { pickWindowsUpdate, sha256Of } from './update.mjs';
 
@@ -105,7 +105,7 @@ async function connectFolder(folder) {
       rebuildMenu();
     },
     onNotice: (n) => {
-      const note = new Notification({ title: t('notice.approval.title'), body: t('notice.approval.body', n.toolName) });
+      const note = new Notification(approvalNoticeText(locale, n));
       note.on('click', () => { void openWeb(`/agent-tasks?task=${encodeURIComponent(n.taskId)}`); });
       note.show();
     },

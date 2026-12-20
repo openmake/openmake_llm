@@ -20,7 +20,7 @@
 |---|---|---|
 | `conn-constants` | `values` | 연결 상수. 정규식은 `{source, flags}`. TS 는 `constants.ts`·`endpoints.ts` 에서 찾는다 |
 | `conn-reconnect-delay` | `cases` | `input: {attempt, baseMs, maxMs, random}` → `{ms}`. `attempt` 는 0 이상의 정수 |
-| `conn-notice` | `cases` · `trim` | `cases`: `input` 은 서버 프레임 필드, `expect` 는 알림 또는 `null`. `trim`: JS `String.prototype.trim` |
+| `conn-notice` | `cases` · `trim` | `cases`: `input` 은 서버 프레임 필드, `expect` 는 알림 또는 `null`. 질문 정보(`question`·`questionExcerpt`, 2026-12-20 추가)는 선택 — 글이 아니거나 비면 없는 것으로 보고, 모르는 `question` 은 `NOTICE_QUESTION_FALLBACK` 으로, `questionExcerpt` 는 `question` 이 있을 때만 남긴다. `trim`: JS `String.prototype.trim` |
 | `conn-endpoints` | `normalize` · `plainRemoteHttp` · `resolve` · `discover` | 주소 입력은 문자열만. `resolve.expect` 는 결과 또는 `{error}`. `discover.input.response` 는 `{status, body}`(body 는 응답 본문 글자 — `fetch` 의 `res.json()` 처럼 UTF-8 로 풀며 앞의 BOM 하나를 떼고 JSON 으로 읽는다, 2xx 만 읽는다) 또는 `{fail: true}`(조회가 던짐), `expect` 는 `{url, result}`(url = 요청한 주소) 또는 `{error}` |
 | `conn-device-id` | `rootDeviceId` · `realpathSync` · `baseId` | `realpathSync` 는 Node `fs.realpathSync`(JS 구현) — 오류는 Node 문구 그대로. 기준 판은 툴체인의 Node 다: 26.14 부터 링크를 뒤따르는 `..` 보다 먼저 풀어(nodejs/node#65457) 커널 `realpath(3)` 과 같고, 그 전 판은 `..` 를 글자로 먼저 접어 `symlink-then-dot-dot`·`dot-dot-over-missing`·`symlink-target-symlink-dot-dot*` 이 다르다(대소문자·유니코드 정규화 글자를 입력 그대로 두는 것은 같다). `baseId` 의 지원 폴더는 `{{TMP}}/support`, 파일은 그 안의 `device-id`. `expect` 는 `{id}`(파일을 읽은 값) 또는 `{generated: true, written}`(UUID v4 를 만들었고, `written` = 파일에 그 값이 쓰였는가) |
 | `conn-frames` | `cases` | 아래 |
@@ -52,6 +52,7 @@ Rust 가 일부러 다르게 하는 자리다 — 모두 더 엄격하거나 서
 | `error` 프레임의 `message` 가 문자열·`null`·없음이 아닐 때 | JS 문자열 변환 | 빈 문구 | `frames.rs` |
 | 짝 없는 대리 문자가 든 프레임 | 받는다 | JSON 해석 실패 → 무시 | `frames.rs` |
 | `toolName` 100 단위 절단이 대리 쌍 한가운데 | 반쪽이 남는다 | 그 글자를 뺀다 | `notice.rs` |
+| `questionExcerpt` 200 단위 절단이 대리 쌍 한가운데 — 서버가 80자(코드 포인트)로 잘라 보내 실영향 없음 | 반쪽이 남는다 | 그 글자를 뺀다 | `notice.rs` |
 | `random` 이 NaN | 대기 1ms | 1.0 으로 본다 | `reconnect.rs` |
 | 주소 조회 리디렉션·64KiB 넘는 본문 | 따른다·받는다 | 조회 실패 | `real_socket.rs` |
 | 잘못된 punycode 호스트 라벨(`xn--`·`xn--a` 등 — 차등 실험에서 찾음) | Node `URL`(ada)은 받는다 | WHATWG IDNA 규칙대로 주소 오류 | `endpoints.rs` |

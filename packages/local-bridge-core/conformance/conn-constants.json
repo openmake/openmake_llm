@@ -23,6 +23,9 @@
     "DEVICE_CONFLICT_TEXT": "같은 기기 id 로 다른 앱이 이미 연결돼 있습니다 — 실행 중인 다른 OpenMake Companion·CLI 를 종료하세요",
     "NOTICE_KINDS": ["approval_pending"],
     "NOTICE_TOOL_NAME_MAX": 100,
+    "NOTICE_QUESTION_KINDS": ["model_switch", "ask"],
+    "NOTICE_QUESTION_FALLBACK": "ask",
+    "NOTICE_QUESTION_EXCERPT_MAX": 200,
     "TASK_ID_RE": {"source": "^[a-zA-Z0-9-]{8,64}$", "flags": ""},
     "DESKTOP_CONFIG_PATH": "/api/desktop/config",
     "DESKTOP_CONFIG_TIMEOUT_MS": 5000

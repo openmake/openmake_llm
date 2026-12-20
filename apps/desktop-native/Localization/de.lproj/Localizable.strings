@@ -70,8 +70,10 @@
 "notify.taskEnd.body" = "Ihre lokale Aufgabe ist abgeschlossen. Prüfen Sie die Ergebnisse im Web.";
 "notify.approval.title" = "Agentenaufgabe – Freigabe erforderlich";
 "notify.approval.body" = "Warte auf Freigabe zum Ausführen eines Tools: %@. Klicken Sie, um im Web freizugeben.";
-"notify.question.title" = "Der Agent hat eine Frage gestellt";
+"notify.question.title" = "Agentenaufgabe – Antwort erforderlich";
 "notify.question.body" = "Die Aufgabe wartet auf Ihre Antwort. Klicken Sie, um im Web zu antworten.";
+"notify.question.bodyAbout" = "Wartet auf Ihre Antwort: %@\nKlicken Sie, um im Web zu antworten.";
+"notify.question.modelSwitch" = "Das zugewiesene Modell ist gerade nicht nutzbar";
 
 /* Updates */
 "update.insecure" = "Updates sind nur von einem HTTPS-Backend (oder localhost) erlaubt";

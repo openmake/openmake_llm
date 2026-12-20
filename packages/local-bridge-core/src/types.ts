@@ -39,6 +39,10 @@ export interface BridgeMsg {
     notice?: string;
     /** bridge_notice approval_pending — 승인을 기다리는 도구 이름(표시 전용, 서버 발 텍스트). */
     toolName?: string;
+    /** bridge_notice approval_pending — 질문형이면 질문 종류(NOTICE_QUESTION_KINDS, 2026-12-20 추가 — 구 서버는 보내지 않는다). */
+    question?: string;
+    /** bridge_notice approval_pending — 질문 앞부분(서버가 접고 가리고 자른 글, 표시 전용). */
+    questionExcerpt?: string;
 }
 
 /** code_nav 결과 — 읽기 전용 코드 탐색(grep/files)의 공통 표현. */
@@ -120,12 +124,21 @@ export interface BrowserPolicyBlock {
  * 서버→디바이스 단방향 알림 — BridgeConnection 이 검증한 것만 호스트(onNotice)로 넘어간다.
  * approval_pending: 로컬 실행 작업이 도구 승인·ask_human 응답을 기다리며 멈췄다.
  * 디바이스는 표시만 한다(아무것도 실행하지 않는다 — 임의 RPC 금지).
+ * question 이 있으면 사람의 답을 기다리는 질문이다 — 호스트는 도구 이름 대신 "답을 기다린다"는 글을 자기 언어로 만든다.
+ * 없으면(도구 실행 승인, 또는 이 필드를 모르는 구 서버) 종전대로 toolName 으로 만든다.
  */
 export interface BridgeNotice {
     notice: 'approval_pending';
     taskId: string;
     toolName: string;
+    /** 질문 종류 — NOTICE_QUESTION_KINDS 중 하나로 정리된 값(모르는 종류는 NOTICE_QUESTION_FALLBACK). */
+    question?: NoticeQuestion;
+    /** 질문 앞부분 — question 이 있을 때만. 서버가 싣지 않는 질문(역할 모델 전환·외부 MCP 입력 요청 등)이면 없다. */
+    questionExcerpt?: string;
 }
+
+/** approval_pending 의 질문 종류 — model_switch: 역할 모델 전환 질문 · ask: 그 밖의 질문. */
+export type NoticeQuestion = 'model_switch' | 'ask';
 
 /**
  * 연결 상태 코드 — onStatus 의 두 번째 인자. 상태 텍스트는 한국어 고정이라 호스트가 다국어로

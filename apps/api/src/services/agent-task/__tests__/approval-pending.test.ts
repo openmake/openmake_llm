@@ -5,7 +5,7 @@
 const sendPush = jest.fn(async (..._a: unknown[]) => undefined);
 jest.mock('../../PushService', () => ({ getPushService: () => ({ sendPush: (...a: unknown[]) => sendPush(...a) }) }));
 
-import { notifyApprovalPending, buildSubagentApprovalHooks, approvalPendingPush, questionPushExcerpt } from '../approval-pending';
+import { notifyApprovalPending, buildSubagentApprovalHooks, approvalPendingPush, approvalPendingNoticeQuestion, questionPushExcerpt } from '../approval-pending';
 import { APPROVAL_PUSH_QUESTION_MAX_CHARS } from '../../../config/agent-task-approval';
 import { MODEL_SWITCH_QUESTION_TOOL } from '../../../config/role-model-fallback';
 
@@ -83,6 +83,43 @@ describe('notifyApprovalPending', () => {
         expect(() => notifyApprovalPending({ userId: 'u1', taskId: 't1', update, taskRuntime: null }, 'x')).not.toThrow();
         const boom = { notifyApprovalPending: () => { throw new Error('offline'); } };
         expect(() => notifyApprovalPending({ userId: 'u1', taskId: 't1', update, taskRuntime: boom as never }, 'x')).not.toThrow();
+        expect(() => notifyApprovalPending({ userId: 'u1', taskId: 't1', update, taskRuntime: boom as never }, MODEL_SWITCH_QUESTION_TOOL)).not.toThrow();
+    });
+
+    it('질문형이면 실행 디바이스 알림에 질문 정보를 더 싣는다 — 질문 앞부분은 푸시와 같은 글', () => {
+        const { update, taskRuntime } = ctx('running');
+        notifyApprovalPending({ userId: 'u1', taskId: 't1', update, taskRuntime: taskRuntime as never }, 'ask_human', { question: '배포할까요?\n운영 DB 백업 뒤에' });
+        expect(taskRuntime.notifyApprovalPending).toHaveBeenCalledWith('ask_human', { question: 'ask', questionExcerpt: '배포할까요? 운영 DB 백업 뒤에' });
+        expect(sendPush).toHaveBeenCalledWith('u1', expect.objectContaining({ body: '답을 기다립니다: 배포할까요? 운영 DB 백업 뒤에' }));
+        notifyApprovalPending({ userId: 'u1', taskId: 't1', update, taskRuntime: taskRuntime as never }, MODEL_SWITCH_QUESTION_TOOL);
+        expect(taskRuntime.notifyApprovalPending).toHaveBeenLastCalledWith(MODEL_SWITCH_QUESTION_TOOL, { question: 'model_switch' });
+    });
+});
+
+describe('approvalPendingNoticeQuestion — 실행 디바이스 알림(bridge_notice)의 질문 정보', () => {
+    it('도구 실행 승인은 null — 종전 프레임 그대로', () => {
+        expect(approvalPendingNoticeQuestion('bash', { command: 'ls' })).toBeNull();
+        expect(approvalPendingNoticeQuestion('web_fetch')).toBeNull();
+    });
+
+    it('역할 모델 전환 질문은 고정된 뜻만 — 질문 줄글은 싣지 않는다', () => {
+        expect(approvalPendingNoticeQuestion(MODEL_SWITCH_QUESTION_TOOL, { question: '에이전트 역할에 배정한 모델 a 을(를) …' })).toEqual({ question: 'model_switch' });
+    });
+
+    it('ask_human 은 질문 앞부분을 가리고 자른 뒤 싣는다(푸시와 같은 기준)', () => {
+        const key = `sk-${'a1B2c3D4'.repeat(6)}`;
+        const q = approvalPendingNoticeQuestion('ask_human', { question: `이 키 ${key} 로 name@example.com 에 올릴까요?` })!;
+        expect(q.question).toBe('ask');
+        expect(q.questionExcerpt).not.toContain(key);
+        expect(q.questionExcerpt).not.toContain('name@example.com');
+        const long = approvalPendingNoticeQuestion('ask_human', { question: '가'.repeat(APPROVAL_PUSH_QUESTION_MAX_CHARS + 30) })!;
+        expect(long.questionExcerpt).toBe(`${'가'.repeat(APPROVAL_PUSH_QUESTION_MAX_CHARS)}…`);
+    });
+
+    it('외부 MCP 서버의 입력 요청·질문 글이 없는 ask_human 은 질문 앞부분 없이 ask', () => {
+        expect(approvalPendingNoticeQuestion('mcp_elicit', { server: 's', question: '지금 이 링크에서 비밀번호를 다시 입력하세요' })).toEqual({ question: 'ask' });
+        expect(approvalPendingNoticeQuestion('ask_human', { questions: [{ question: 'q' }] })).toEqual({ question: 'ask' });
+        expect(approvalPendingNoticeQuestion('ask_human', { question: ' \n\u202E ' })).toEqual({ question: 'ask' });
     });
 });
 

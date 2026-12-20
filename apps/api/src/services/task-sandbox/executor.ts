@@ -197,8 +197,9 @@ export interface TaskExecutor {
      * 승인 대기 알림 — 실행기가 사용자 디바이스에 닿아 있으면 구현한다(로컬 브리지: 컴패니언이
      * 네이티브 알림을 띄운다). 웹 푸시는 사용자가 설정에서 켜야 하는 opt-in 이라 운영 구독 0건이던
      * 실측(2026-09-11)을 메우는 채널이다. 전송 실패는 조용히 넘긴다(fail-open, 작업 무영향).
+     * question: 질문형 승인이면 무엇을 묻는지(디바이스가 "답을 기다린다"는 글을 만든다) — 도구 실행 승인이면 없다.
      */
-    notifyApprovalPending?(toolName: string): void;
+    notifyApprovalPending?(toolName: string, question?: import('../local-bridge/registry').BridgeNoticeQuestionInfo): void;
 
     /** 실행 환경 정리. removeWorkspace=false 면 산출물 회수를 위해 workspace 보존. 멱등. */
     /**

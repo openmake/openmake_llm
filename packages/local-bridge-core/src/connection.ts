@@ -11,12 +11,12 @@ import { randomUUID } from 'crypto';
 import WebSocket from 'ws';
 import {
     AUTH_CLOSE_REASONS, AUTH_CLOSE_TEXT, AUTH_RETRY_MS, BROWSER_KIND, DEVICE_CONFLICT_REASON, DEVICE_CONFLICT_TEXT, HANDSHAKE_TIMEOUT_MS, HELLO_DELAY_MS, LIVENESS_PING_MS, LIVENESS_TIMEOUT_MS,
-    NOTICE_KINDS, NOTICE_TOOL_NAME_MAX, RECONNECT_MAX_MS, RECONNECT_MS, TASK_ID_RE,
+    NOTICE_KINDS, NOTICE_QUESTION_EXCERPT_MAX, NOTICE_QUESTION_FALLBACK, NOTICE_QUESTION_KINDS, NOTICE_TOOL_NAME_MAX, RECONNECT_MAX_MS, RECONNECT_MS, TASK_ID_RE,
 } from './constants';
 import { RequestGuard } from './request-guard';
 import { folderNameOf } from './platform';
 import type { BridgeCore } from './core';
-import type { BridgeAuthCloseReason, BridgeMsg, BridgeNotice, BridgeResult, BridgeStatusCode } from './types';
+import type { BridgeAuthCloseReason, BridgeMsg, BridgeNotice, BridgeResult, BridgeStatusCode, NoticeQuestion } from './types';
 
 export interface BridgeConnectionOptions {
     /** 서버 http(s) URL — ws(s) 로 변환해 접속한다 (서버 WSS 는 { server } 라 경로 무관). */
@@ -80,14 +80,29 @@ function stripControl(s: string): string {
     return out;
 }
 
-/** bridge_notice 검증 — 화이트리스트 종류·taskId 형식·표시 텍스트 정리. 부적합하면 null. */
+/** 서버 발 표시 텍스트 정리 — 제어문자 제거 → 앞뒤 공백 제거 → 상한(UTF-16 단위)에서 자른다. 글이 아니면 ''. */
+function displayText(v: unknown, max: number): string {
+    return typeof v === 'string' ? stripControl(v).trim().slice(0, max) : '';
+}
+
+/**
+ * bridge_notice 검증 — 화이트리스트 종류·taskId 형식·표시 텍스트 정리. 부적합하면 null.
+ * 질문 정보(question·questionExcerpt, 2026-12-20 추가)는 선택이다 — 글이 아니거나 비면 없는 것으로 보고(종전 알림),
+ * 모르는 질문 종류는 NOTICE_QUESTION_FALLBACK 으로 읽는다. 질문 앞부분은 question 이 있을 때만 남긴다.
+ */
 export function parseNotice(m: BridgeMsg): BridgeNotice | null {
     if (!NOTICE_KINDS.includes(m.notice ?? '')) return null;
     if (typeof m.taskId !== 'string' || !TASK_ID_RE.test(m.taskId)) return null;
     if (typeof m.toolName !== 'string') return null;
-    const toolName = stripControl(m.toolName).trim().slice(0, NOTICE_TOOL_NAME_MAX);
+    const toolName = displayText(m.toolName, NOTICE_TOOL_NAME_MAX);
     if (!toolName) return null;
-    return { notice: 'approval_pending', taskId: m.taskId, toolName };
+    const n: BridgeNotice = { notice: 'approval_pending', taskId: m.taskId, toolName };
+    const q = typeof m.question === 'string' ? stripControl(m.question).trim() : '';
+    if (!q) return n;
+    n.question = (NOTICE_QUESTION_KINDS.includes(q) ? q : NOTICE_QUESTION_FALLBACK) as NoticeQuestion;
+    const excerpt = displayText(m.questionExcerpt, NOTICE_QUESTION_EXCERPT_MAX);
+    if (excerpt) n.questionExcerpt = excerpt;
+    return n;
 }
 
 /** 서버가 인증 사유로 닫는 코드 — 정책 위반(1008). 서버의 #1164·#1168 종료와 같다. 같은 기기 id 충돌도 이 코드다. */
