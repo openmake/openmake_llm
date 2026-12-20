@@ -34,6 +34,8 @@ type ExternalSystemPromptParams = {
     ctx: StreamFromExternalContext;
     /** 통합(add-on)이 이 턴에 넣는 시스템 프롬프트 조각 — 호출부가 원 메시지 기준으로 계산해 전달 */
     integrationPromptParts?: readonly string[];
+    /** 통합(add-on)의 사용자별 고정 조각 — 호출부가 이 턴의 도구 계획 뒤에 모아 전달(`collectUserSystemPromptParts`) */
+    userPromptParts?: readonly string[];
     /** 오케스트레이션 자동 배정 의도(external-tool-plan 과 공유) — 매칭 턴에만 가이드 주입. */
     orchestration?: OrchestrationIntents;
     /** 병렬 위임 의도(SPAWN_INTENT_PATTERNS) — 매칭 턴에만 spawn_agents 가이드 주입. */
@@ -54,7 +56,7 @@ export function buildExternalSystemPrompt(params: ExternalSystemPromptParams): s
  * `buildExternalSystemPrompt` 는 이 두 배열을 순서대로 이어 붙인 것과 바이트 단위로 같다.
  */
 export function buildExternalSystemPromptParts(params: ExternalSystemPromptParams): { staticParts: string[]; dynamicParts: string[] } {
-    const { req, resolved, ctx, integrationPromptParts, orchestration, wantsSpawn } = params;
+    const { req, resolved, ctx, integrationPromptParts, userPromptParts, orchestration, wantsSpawn } = params;
     const staticParts: string[] = [];
     const dynamicParts: string[] = [];
     let systemPromptParts = staticParts;
@@ -109,6 +111,8 @@ export function buildExternalSystemPromptParts(params: ExternalSystemPromptParam
     if (ctx.customInstructionsBlock) {
         systemPromptParts.push(ctx.customInstructionsBlock.trim());
     }
+    // 통합(add-on)의 사용자별 고정 조각(예: 연결된 서버 목록) — 같은 사용자의 턴끼리 같은 글이라 턴마다 바뀌는 조각보다 앞에 둔다.
+    if (userPromptParts && userPromptParts.length > 0) systemPromptParts.push(...userPromptParts);
     // 턴 통합(add-on)의 시스템 프롬프트 조각 — custom instructions 바로 뒤(동적 경계 뒤)에 붙인다.
     // Base 는 문구·형식을 모른 채 문자열만 싣는다(예: Knowledge Space 소유자 지침·메모리). WS 만 채운다(REST 미지원).
     if (req.turnSystemPromptPart) {

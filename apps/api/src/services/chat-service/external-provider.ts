@@ -17,7 +17,7 @@ import { createLogger } from '../../utils/logger';
 import { SPAWN_AGENTS_TOOL_NAME } from '../agent-spawn/spawn-agents';
 import { LOOP_DETECTION, AGENT_LOOP_LIMITS, SPAWN_INTENT_PATTERNS, EXTERNAL_LLM_INPUT_TOKEN_BUDGET, EXTERNAL_CHAT_FALLBACK } from '../../config/runtime-limits';
 import { createChatToolRouter, forcedToolForAttempt, hasDeterministicAnswerOf, preSearchMet } from './external-tool-routing';
-import { collectIntegrationSystemPromptParts, detectIntegrationIntents } from './turn-integrations';
+import { collectIntegrationSystemPromptParts, collectUserSystemPromptParts, detectIntegrationIntents } from './turn-integrations';
 import { estimateMessageTokens, truncateMessagesPreservingSystem } from '../../llm/model-pool';
 import { buildExternalToolPlan, detectOrchestrationIntents, hasOrchestrationIntent, toolRequirementOf } from './external-tool-plan';
 import { buildExternalMessages } from './external-messages';
@@ -143,14 +143,7 @@ export async function runExternalStream(
     // 이력의 `[[artifact:id]]` 표기를 같은 대화의 최신 `<artifact>` 로 펼친다 — 고칠 원본을 보고 표기를 흉내 내지 않게.
     effectiveReq = await withHistoryArtifacts(effectiveReq);
 
-    // 메시지 배열 조립(시스템 프롬프트 + history + 현재 turn)은 external-messages 로 분리.
-    let promptParts: { staticParts: string[]; dynamicParts: string[] } | undefined;
-    const messages = buildExternalMessages({ req: effectiveReq, resolved, toolCalling: caps.toolCalling, ctx, integrationPromptParts, orchestration, wantsSpawn, onPromptParts: (p) => { promptParts = p; } });
-    // 폴백 시도면 앞 시도가 끝낸 도구 턴을 이어 붙인다 — 끝난 동작을 보고 이어서 답한다(하네스 C2, 첫 시도는 빈 배열)
-    const carried = carriedToolMessages(ctx, caps.toolCalling);
-    messages.push(...carried);
-
-    // 도구 노출·억제·첫 턴 강제 결정은 external-tool-plan 으로 분리 (동작 동일).
+    // 도구 노출·억제·첫 턴 강제 결정은 external-tool-plan 으로 분리 (동작 동일). 사용자별 조각이 이 턴의 도구를 보므로 메시지보다 먼저 정한다.
     const { tools, forcedFirstTurnToolName, forcedWebSearch, presetToolCalls, presetOnly, presetsAfter, requirement } = buildExternalToolPlan({
         allowedTools: deps.allowedTools,
         req,
@@ -159,6 +152,15 @@ export async function runExternalStream(
         orchestration,
         ...(deps.skillRequiredToolNames ? { skillRequiredToolNames: deps.skillRequiredToolNames } : {}),
     });
+    // 통합(add-on)의 사용자별 고정 조각(연결된 서버 목록 등) — 이 턴에 실리는 도구 이름을 넘겨, 부를 수 없는 것은 알리지 않게 한다.
+    const userPromptParts = req.userId ? await collectUserSystemPromptParts({ userId: req.userId, toolNames: tools.map((t) => t.function.name) }) : [];
+
+    // 메시지 배열 조립(시스템 프롬프트 + history + 현재 turn)은 external-messages 로 분리.
+    let promptParts: { staticParts: string[]; dynamicParts: string[] } | undefined;
+    const messages = buildExternalMessages({ req: effectiveReq, resolved, toolCalling: caps.toolCalling, ctx, integrationPromptParts, userPromptParts, orchestration, wantsSpawn, onPromptParts: (p) => { promptParts = p; } });
+    // 폴백 시도면 앞 시도가 끝낸 도구 턴을 이어 붙인다 — 끝난 동작을 보고 이어서 답한다(하네스 C2, 첫 시도는 빈 배열)
+    const carried = carriedToolMessages(ctx, caps.toolCalling);
+    messages.push(...carried);
     // 서버 사전 검색이 같은 요청의 결과를 첫 턴에 실제로 보낼 메시지에 실었으면 검색 강제는 이미 충족됐다 — 필수 판정도 강제 몫을 뺀다
     const preSearchCovered = preSearchMet({ fullId: resolved.fullId, forcedWebSearch, evidence: req.preSearch, message: req.message, sent: fitExternal(messages) });
     const routeRequirement = preSearchCovered ? toolRequirementOf({ tools, presetOnly, presetCount: presetToolCalls.length, skillRequiredToolNames: deps.skillRequiredToolNames }) : requirement;

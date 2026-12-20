@@ -3,13 +3,14 @@
  *
  * 종전에는 Base 의 `chat-tool-selection` 이 `MCP_META_TOOL_NAMES` 를 직접 always-on 목록에 넣었다.
  * 도구 이름과 노출 조건은 이 add-on 의 것이므로 Base 확장점(`forceIncludeTools`)으로 옮겼다.
- * 훅은 순수 함수다 — 프롬프트 지문·평가 하네스가 이 결과에 의존한다.
+ * 도구 훅은 순수 함수다 — 프롬프트 지문·평가 하네스가 이 결과에 의존한다. 연결된 서버 목록(`userSystemPromptPart`)만 DB 를 읽는다.
  *
  * @module addons/mcp-runtime/chat-integration
  */
 import type { ChatTurnIntegration } from '../../services/chat-service/turn-integrations';
 import { MCP_PROGRESSIVE_DISCLOSURE_ENABLED, MCP_RESOURCE_INTENT_PATTERNS, MCP_USE_INTENT_PATTERNS, CHAT_TOOL_INTENT_GATE_ENABLED } from '../../config/runtime-limits';
 import { isServerToolName, MCP_META_TOOL_NAMES, MCP_RESOURCE_META_TOOL_NAMES } from './mcp-meta-tools';
+import { canReachServers, connectedServersPrompt } from './connected-servers';
 
 export const mcpRuntimeChatIntegration: ChatTurnIntegration = {
     id: 'mcp-runtime',
@@ -26,5 +27,13 @@ export const mcpRuntimeChatIntegration: ChatTurnIntegration = {
         const resourceWanted = !CHAT_TOOL_INTENT_GATE_ENABLED || MCP_RESOURCE_INTENT_PATTERNS.some((re) => re.test(message));
         const names = [...MCP_META_TOOL_NAMES, ...(resourceWanted ? MCP_RESOURCE_META_TOOL_NAMES : [])];
         return names.map(name => ({ nameIncludes: name, reason: 'mcp-progressive-disclosure' }));
+    },
+    /**
+     * 연결된 서버의 짧은 목록 — 메시지에 서버 이름이 없어도 모델이 같은 턴에 메타 도구로 골라 부를 수 있게.
+     * 두 메타 도구가 이 턴에 실릴 때만 싣는다(산출물 턴 규칙·내부 전용 턴·도구를 못 쓰는 모델에서 빠지면 목록도 뺀다).
+     */
+    async userSystemPromptPart({ userId, toolNames }) {
+        if (!canReachServers(toolNames)) return undefined;
+        return connectedServersPrompt(userId);
     },
 };
