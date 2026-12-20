@@ -31,6 +31,7 @@ import { DictationButton, useComposerDictation } from "./composer-dictation";
 import { mergeRestoredAttachments, mergeRestoredText } from "@/lib/composer-restore";
 import { detectFileTaskIntent, detectPresentationChatIntent } from "@/lib/file-task-intent";
 import { detectReportTaskIntent } from "@/lib/report-task-intent";
+import { autoDelegationApprovalPolicy } from "@/lib/auto-delegation-approval";
 import { rerouteTaskToChat } from "@/lib/agent-task-chat-reroute";
 import { SLASH_COMMAND_DEBOUNCE_MS } from "@/lib/constants/ui-limits";
 import { uuid } from "@/lib/local-id";
@@ -245,6 +246,7 @@ export function Composer() {
     toggleChatMode,
     agentTaskMode,
     agentApprovalMode,
+    agentApprovalModeChosen,
     agentThinkingLevel,
     agentLocalExecutor,
     agentLocalDeviceId,
@@ -472,14 +474,13 @@ export function Composer() {
       // 에이전트 작업으로 매끄럽게 위임한다. 샌드박스가 원본 파일을 python
       // (openpyxl/python-docx/reportlab 등)으로 처리 → 진행·결과·생성파일 다운로드는
       // 인라인 AgentTaskCard 가 그대로 렌더(별도 모드 전환 없음). 순수 읽기/요약은 채팅 유지.
-      // 승인정책: 자동 위임은 매끄러움 우선으로 high-risk(파일 읽기/쓰기는 자동, bash/python/
-      // 파일삭제만 1회 승인). 사용자가 Skip(none, 전부 자동)을 골랐다면 그 의도를 존중.
+      // 승인정책: 작성창 "승인:"을 직접 골랐으면 그 값(수동이면 all), 고른 적 없으면 매끄러움 우선으로 high-risk
+      // (파일 읽기/쓰기는 자동, bash/python/파일삭제만 1회 승인) — lib/auto-delegation-approval.
       // 카드에 위임 까닭과 "채팅으로 다시 보내기" 를 그린다(같은 첨부로 채팅에 다시 보낸다).
-      const delegationApproval = agentApprovalMode === "none" ? "none" : "high-risk";
       void delegateAgentTask(
         "file",
         text.trim(),
-        delegationApproval,
+        autoDelegationApprovalPolicy(agentApprovalMode, agentApprovalModeChosen),
         files,
         images.length ? images.map((i) => i.dataUrl) : undefined,
       );
@@ -490,10 +491,9 @@ export function Composer() {
       // 조사형 보고서 자동 위임(P1 Phase 2) — "X를 조사해서 보고서로" 류 self-contained
       // 요청은 채팅(도구 5턴 예산) 대신 에이전트 작업으로. 백엔드가 goal 의 보고서 의도를
       // 감지해 reportdata 계약 주입 → 완료 시 고정 템플릿 아티팩트가 칩으로 인라인 도착.
-      // 승인정책은 Option B 와 동일(high-risk — web_search 등 조사 도구는 자동).
+      // 승인정책은 Option B 와 동일(고른 값, 고른 적 없으면 high-risk — web_search 등 조사 도구는 자동).
       // 카드에 위임 까닭과 "채팅으로 다시 보내기" 를 그린다 — 문구만 보고 바꾼 경로라 사용자가 되돌릴 수 있게.
-      const reportApproval = agentApprovalMode === "none" ? "none" : "high-risk";
-      void delegateAgentTask("report", text.trim(), reportApproval);
+      void delegateAgentTask("report", text.trim(), autoDelegationApprovalPolicy(agentApprovalMode, agentApprovalModeChosen));
     } else {
       // add-on 컨텍스트 참조 — 접두 주입은 백엔드(그 add-on 의 채팅 통합)가 한다.
       // 가로채기 모드(토론/딥리서치)는 도구를 우회하므로 미전송 — 칩은 흐림 표시로 안내.

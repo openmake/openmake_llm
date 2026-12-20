@@ -34,6 +34,7 @@ import {
 import { AGENT_TASK_LIMITS } from '../config/runtime-limits';
 import { AgentTaskService } from '../services/AgentTaskService';
 import { dispatchAgentTask } from '../services/agent-task/task-queue';
+import { withOrgApprovalFloor } from '../services/agent-task/org-approval-floor';
 
 const logger = createLogger('AgentTaskTemplateRoutes');
 const router = Router();
@@ -128,10 +129,12 @@ router.post('/:id/instantiate', validateWithSecurity(instantiateTemplateSchema, 
     let queued = false;
     if (execute !== false) {
         const role = (req.user!.role as 'admin' | 'user' | 'guest') || 'user';
+        // 템플릿은 정책을 받지 않는다 — 조직 승인 하한(129)만 건다(요청자 = 작업 소유자의 활성 조직, 공유 템플릿이어도). 하한이 없으면 종전대로 실행기 기본값.
+        const approvalPolicy = await withOrgApprovalFloor(userId, undefined);
         const service = new AgentTaskService();
         const outcome = await dispatchAgentTask({
             taskId, userId,
-            run: () => service.execute({ taskId, goal, userId, userRole: role, maxTurns: t.max_turns }),
+            run: () => service.execute({ taskId, goal, userId, userRole: role, maxTurns: t.max_turns, approvalPolicy }),
         });
         queued = outcome === 'queued';
     }

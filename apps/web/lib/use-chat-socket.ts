@@ -1252,7 +1252,7 @@ export function useChatSocket() {
     (
       reason: AgentTaskAutoDelegation,
       message: string,
-      approvalPolicy: "high-risk" | "none",
+      approvalPolicy: "all" | "high-risk" | "none",
       files?: AttachedFileUI[],
       images?: string[],
     ) => startAgentTask(message, files, images, approvalPolicy, undefined, undefined, undefined, undefined, reason),

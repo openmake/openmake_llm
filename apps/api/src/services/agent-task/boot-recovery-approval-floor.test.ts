@@ -1,0 +1,85 @@
+/**
+ * 부팅 복구도 조직 승인 하한(129)을 지난다.
+ *  - 체크포인트에서 이어 가면 저장된 정책에 하한을 건다(하한이 없으면 저장값 그대로 — 서비스가 되살리던 값과 같다).
+ *  - 대기열 증발분(queued)·첫 체크포인트 전 중단은 처음부터 다시 디스패치한다 — 종전처럼 정하지 않은 값에 하한을 건다.
+ *    종전엔 하한 없이 실행기 기본값으로 돌았다(대기 중이던 작업은 요청 정책이 아직 행에 남기 전이다).
+ * 하한 계산 자체는 __tests__/org-approval-floor.test.ts 가 본다.
+ */
+const interrupted: unknown[] = [];
+jest.mock('../../data/models/unified-database', () => ({
+    getUnifiedDatabase: () => ({ updateAgentTask: jest.fn(async () => undefined), getAgentTaskSteps: jest.fn(async () => []), getUserById: jest.fn(async () => ({ role: 'user' })) }),
+    getPool: () => ({}),
+}));
+jest.mock('../../data/repositories/agent-task-repository', () => ({
+    AgentTaskRepository: jest.fn().mockImplementation(() => ({ getInterruptedAgentTasks: async () => interrupted, claimAgentTaskForRecovery: jest.fn(async () => true) })),
+}));
+jest.mock('../../data/repositories/agent-task-lease-repository', () => ({
+    AgentTaskLeaseRepository: jest.fn().mockImplementation(() => ({ listExpiredLeaseTasks: async () => [], takeOverExpiredLease: jest.fn(async () => true) })),
+}));
+jest.mock('../../data/repositories/agent-task-run-repository', () => ({
+    ...jest.requireActual('../../data/repositories/agent-task-run-repository'),
+    AgentTaskRunRepository: jest.fn().mockImplementation(() => ({
+        countRecoveriesWithoutProgress: jest.fn(async () => 0), failRecoveryLimit: jest.fn(async () => true), hasExecutionTrace: jest.fn(async () => true),
+    })),
+}));
+jest.mock('../../config/runtime-limits', () => ({
+    ...jest.requireActual('../../config/runtime-limits'),
+    AGENT_TASK_LIMITS: { BOOT_RECOVERY_ENABLED: true, BOOT_RECOVERY_WINDOW_MS: 60_000, LEASE_ENABLED: true, LEASE_MS: 60_000, RECOVERY_MAX_ATTEMPTS: 3 },
+}));
+jest.mock('../../config/local-bridge', () => ({ LOCAL_BRIDGE: { ENABLED: false, DEVICE_WAIT_ENABLED: true } }));
+jest.mock('../../data/repositories/agent-task-park-repository', () => ({ AgentTaskParkRepository: jest.fn().mockImplementation(() => ({ parkForDeviceRecovery: jest.fn(async () => true) })) }));
+jest.mock('./hitl-park', () => ({ resumeParkedTask: jest.fn(async () => false) }));
+const execute = jest.fn(async (_input: Record<string, unknown>) => undefined);
+jest.mock('../AgentTaskService', () => ({
+    AgentTaskService: Object.assign(jest.fn().mockImplementation(() => ({ execute })), { isRunning: () => false }),
+}));
+jest.mock('./task-queue', () => ({
+    dispatchAgentTask: async (entry: { run: () => Promise<void> }) => { await entry.run(); return 'started'; },
+    getAgentTaskQueue: () => ({ has: () => false }),
+}));
+jest.mock('../../monitoring/agent-task-alerts', () => ({ ...jest.requireActual('../../monitoring/agent-task-alerts'), sendAgentTaskAlert: jest.fn(async () => undefined) }));
+const withOrgApprovalFloor = jest.fn();
+jest.mock('./org-approval-floor', () => ({ withOrgApprovalFloor: (...a: unknown[]) => withOrgApprovalFloor(...a) }));
+
+import { recoverInterruptedAgentTasks } from './boot-recovery';
+
+const base = { id: 't1', user_id: 'u1', goal: '목표', max_turns: 10, executor: 'server', input_files: null, input_images: null, approval_policy: 'none' };
+const checkpoint = { conversation: [{ role: 'user', content: 'x' }], completedTurn: 2 };
+const input = () => execute.mock.calls[0][0];
+
+beforeEach(() => {
+    interrupted.length = 0;
+    jest.clearAllMocks();
+    withOrgApprovalFloor.mockImplementation(async (_u: string, requested?: string) => requested);
+});
+
+describe('recoverInterruptedAgentTasks — 조직 승인 하한', () => {
+    it('체크포인트에서 이어 가면 저장된 정책·실행기를 하한 함수에 넘기고 그 결과로 재개한다', async () => {
+        interrupted.push({ ...base, status: 'failed', checkpoint });
+        withOrgApprovalFloor.mockResolvedValue('high-risk');
+        await expect(recoverInterruptedAgentTasks()).resolves.toMatchObject({ resumed: 1 });
+        expect(withOrgApprovalFloor).toHaveBeenCalledWith('u1', 'none', 'server');
+        expect(input()).toMatchObject({ approvalPolicy: 'high-risk', resume: expect.objectContaining({ fromTurn: 3 }) });
+    });
+
+    it('하한이 없으면 저장값 그대로 이어 간다', async () => {
+        interrupted.push({ ...base, status: 'failed', checkpoint });
+        await recoverInterruptedAgentTasks();
+        expect(input()).toMatchObject({ approvalPolicy: 'none' });
+    });
+
+    it('대기열 증발분은 처음부터 — 정하지 않은 값으로 하한 함수를 부르고 그 결과로 실행한다', async () => {
+        interrupted.push({ ...base, status: 'queued', checkpoint: null });
+        withOrgApprovalFloor.mockResolvedValue('all');
+        await recoverInterruptedAgentTasks();
+        expect(withOrgApprovalFloor).toHaveBeenCalledWith('u1', undefined, 'server');
+        expect(input()).toMatchObject({ approvalPolicy: 'all' });
+        expect(input().resume).toBeUndefined();
+    });
+
+    it('처음부터 다시 디스패치하고 하한이 없으면 종전처럼 정책 없이(실행기 기본값)', async () => {
+        interrupted.push({ ...base, status: 'queued', checkpoint: null });
+        await recoverInterruptedAgentTasks();
+        expect(input().approvalPolicy).toBeUndefined();
+    });
+});

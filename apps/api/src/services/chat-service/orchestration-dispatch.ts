@@ -28,6 +28,7 @@ import { AgentTaskService } from '../AgentTaskService';
 import { dispatchAgentTask } from '../agent-task/task-queue';
 import { claimDelegatedTaskDurable, releaseDelegatedTask } from '../agent-task/create-idempotency';
 import { resolveDefaultMaxTurns } from '../agent-task/task-inputs';
+import { withOrgApprovalFloor } from '../agent-task/org-approval-floor';
 import type { ChatTurnAttachments } from '../chat-service-types';
 import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
 import { createLogger } from '../../utils/logger';
@@ -137,6 +138,8 @@ async function runDelegateAgentTask(params: {
             throw new Error('작업을 저장하지 못했습니다');
         }
         historyEvent('task_delegated', { requestId, taskId });
+        // 위임은 정책을 받지 않는다 — 조직 승인 하한(129)만 건다(채팅 사용자 = 작업 소유자의 활성 조직). 하한이 없으면 종전대로 실행기 기본값.
+        const approvalPolicy = await withOrgApprovalFloor(userId, undefined);
         const service = new AgentTaskService();
         const outcome = await dispatchAgentTask({
             taskId,
@@ -149,6 +152,7 @@ async function runDelegateAgentTask(params: {
                 maxTurns,
                 files: inputFiles,
                 images: inputImages,
+                approvalPolicy,
             }),
         });
         logger.info(`[delegate_agent_task] 작업 위임: ${taskId} (${outcome}) 첨부 파일 ${inputFiles?.length ?? 0}·이미지 ${inputImages?.length ?? 0} — 출처 ${delegateAttachmentSourceLabel(picked)}`);

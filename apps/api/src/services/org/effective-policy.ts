@@ -2,7 +2,8 @@
  * 유효 정책 해석 (F22 Phase C-1) — 글로벌(system_settings/env) ⊕ 활성 조직 정책.
  *
  * 병합 규칙은 config/org-policy-registry.ts 머리말. 조직 정책 조회는 org 단위 60초 캐시(fail-open:
- * 실패 시 글로벌만). 소비처: provider-gate(외부 모델), agent-task execute(승인 하한), 카탈로그 설치(허용 서버).
+ * 실패 시 글로벌만). 소비처: provider-gate(외부 모델), 에이전트 작업 시작·재개(승인 하한 — services/agent-task/org-approval-floor),
+ * 채팅 도구 승인(chat-approval), 카탈로그 설치(허용 서버).
  *
  * @module services/org/effective-policy
  */

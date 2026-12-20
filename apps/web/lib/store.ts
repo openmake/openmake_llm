@@ -351,6 +351,11 @@ interface AppState {
   agentTaskMode: boolean;
   /** 에이전트 작업 승인 3모드 — all=Manual(전부 승인·기본)·high-risk=Auto(고위험만)·none=Skip(전부 자동). */
   agentApprovalMode: "all" | "high-risk" | "none";
+  /**
+   * 사용자가 이 화면에서 승인 모드를 직접 골랐는가(setAgentApprovalMode). 자동 위임(첨부 가공·조사형 보고서)은 고른 값을 그대로 쓰고,
+   * 고른 적이 없으면 종전 기본(high-risk)으로 돈다 — 기본값 all 은 고른 것이 아니다. 승인 모드처럼 새로 고침에는 남기지 않는다.
+   */
+  agentApprovalModeChosen: boolean;
   /** 에이전트 작업 추론 수준(184) — off 가 기본(종전 동작). 채팅의 thinkingLevel 과 별개(작업 단위). */
   agentThinkingLevel: AgentThinkingLevel;
   /** 에이전트 작업 Git repo URL(Phase 2) — 있으면 태스크가 해당 repo 를 clone 해 작업 후 PR 생성. */
@@ -586,6 +591,7 @@ export const useAppStore = create<AppState>()(
   activeChatMode: null,
   agentTaskMode: false,
   agentApprovalMode: "all",
+  agentApprovalModeChosen: false,
   agentThinkingLevel: "off",
   agentLocalExecutor: false,
   agentLocalDeviceId: null,
@@ -896,7 +902,7 @@ export const useAppStore = create<AppState>()(
       return { [key]: next } as Partial<AppState>;
     }),
   setSelectedModel: (m, owner) => set({ selectedModel: m, selectedModelOwner: owner }),
-  setAgentApprovalMode: (m) => set({ agentApprovalMode: m }),
+  setAgentApprovalMode: (m) => set({ agentApprovalMode: m, agentApprovalModeChosen: true }),
   setAgentThinkingLevel: (v) => set({ agentThinkingLevel: v }),
   setAgentLocalExecutor: (v) => set({ agentLocalExecutor: v }),
   setAgentLongRunning: (v) => set({ agentLongRunning: v }),
