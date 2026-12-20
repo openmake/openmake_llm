@@ -35,6 +35,7 @@ import {
   isTerminal,
   mapStatus,
   progressPercent,
+  retryExecuteBody,
   type AgentTasksResponse,
   type ApiAgentTask,
   type TaskStatus,
@@ -173,9 +174,10 @@ export function AgentTasksListScreen() {
   const handleResume = (task: ApiAgentTask) =>
     void run(task, () => ApiClient.post(`/api/agent-tasks/${task.id}/resume`, {}), "resumeFailed", () => markPending(task.id));
   // 처음부터 재시도 — execute 가 failed/cancelled 작업의 fresh 재실행을 지원. 토큰을 다시 쓰므로 확인 후 실행.
+  // 승인 정책은 작업 화면의 "다시 시도"와 같다 — 그 행의 실제 적용 정책(없으면 저장값)을 명시한다(목록 응답도 toPublicTask 라 두 값이 온다).
   const handleRetry = async (task: ApiAgentTask) => {
     if (!(await confirmDialog({ message: t("retryConfirm", { goal: goal40(task) }), confirmLabel: t("retryTitle") }))) return;
-    void run(task, () => ApiClient.post(`/api/agent-tasks/${task.id}/execute`, {}), "retryFailed", () => markPending(task.id));
+    void run(task, () => ApiClient.post(`/api/agent-tasks/${task.id}/execute`, retryExecuteBody(task)), "retryFailed", () => markPending(task.id));
   };
   const handleDelete = async (task: ApiAgentTask) => {
     if (!(await confirmDialog({ message: t("deleteConfirm", { goal: goal40(task) }), confirmLabel: t("deleteTitle"), tone: "danger" }))) return;
