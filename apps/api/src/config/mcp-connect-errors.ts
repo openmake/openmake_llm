@@ -11,6 +11,7 @@
  *
  * @module config/mcp-connect-errors
  */
+import { MCP_NPX_BROKEN_CACHE_RE } from './mcp-runner-cache';
 
 /** 연결 실패 원인 코드 — 프론트 i18n 키와 1:1 대응한다. */
 export type McpConnectErrorCode =
@@ -23,6 +24,7 @@ export type McpConnectErrorCode =
     | 'sandbox_required'
     | 'plugin_var_unsupported'
     | 'process_exited'
+    | 'broken_runner_cache'
     | 'unknown';
 
 /** 로그인 서버가 클라이언트 등록을 받지 않는다(SDK 문구) — 로그인을 눌러도 풀리지 않는다. 429·5xx 로 거절한 것은 잠깐의 장애다 */
@@ -47,6 +49,15 @@ export const MCP_CONNECT_ERROR_RULES: readonly { code: McpConnectErrorCode; patt
     { code: 'timeout', pattern: /timeout|timed out|ETIMEDOUT|ESOCKETTIMEDOUT/i },
     { code: 'unreachable', pattern: /ECONNREFUSED|ENOTFOUND|EHOSTUNREACH|ENETUNREACH|ECONNRESET|fetch failed|socket hang up/i },
     { code: 'protocol', pattern: /jsonrpc|protocol|invalid.*(response|message)|unexpected token|parse/i },
+];
+
+/**
+ * 서버 출력(stderr)에서만 판정하는 규칙 — 오류 문구(앞부분)가 위 규칙 어디에도 걸리지 않았을 때, 종전의 `process_exited`
+ * 자리에서만 본다(출력 속 낱말이 앞부분의 원인 코드를 바꾸지 않게). 위에서부터 먼저 맞는 것.
+ */
+export const MCP_STDERR_ERROR_RULES: readonly { code: McpConnectErrorCode; pattern: RegExp }[] = [
+    // npx 설치가 끊겨 `_npx/<해시>/` 에 package.json 이 없다 — 감독기가 그 폴더만 치우고 한 번 다시 띄운다(config/mcp-runner-cache)
+    { code: 'broken_runner_cache', pattern: MCP_NPX_BROKEN_CACHE_RE },
 ];
 
 /** 원문 메시지를 화면에 실어 보낼 때의 길이 상한 — 스택/HTML 본문이 통째로 새는 것을 막는다. */

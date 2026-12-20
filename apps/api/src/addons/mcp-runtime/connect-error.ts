@@ -14,8 +14,10 @@ import {
     MCP_STDERR_CAUSE_RE,
     MCP_STDERR_NOISE_RE,
     MCP_STDERR_SUMMARY_MAX_CHARS,
+    MCP_STDERR_ERROR_RULES,
     type McpConnectErrorCode,
 } from '../../config/mcp-connect-errors';
+import { MCP_NPX_BROKEN_CACHE_RE, MCP_NPX_CACHE_ENTRY_RE } from '../../config/mcp-runner-cache';
 import { UPSTREAM_FAILED_STATUS } from '../../config/constants';
 import { AppError } from '../../utils/error-handler';
 import { redactSecrets } from '../../utils/redact';
@@ -46,7 +48,7 @@ export function withStderrCause(error: unknown, tail: string, env?: Record<strin
     return Object.assign(new Error(`${base}${STDERR_MARK}${summary}`, { cause: error }), { code: (error as { code?: unknown } | null)?.code });
 }
 
-interface ClassifiedConnectError {
+export interface ClassifiedConnectError {
     /** 원인 코드 — 프론트 i18n 키로 쓰인다 */
     code: McpConnectErrorCode;
     /** 원문 메시지(상한 적용) — 코드만으로 부족한 진단을 위해 함께 남긴다 */
@@ -94,7 +96,23 @@ export function classifyConnectError(error: unknown, { remote = true }: { remote
     const mark = raw.indexOf(STDERR_MARK);
     const own = mark >= 0 ? raw.slice(0, mark) : raw;
     const rule = MCP_CONNECT_ERROR_RULES.find((r) => (remote || r.code !== 'auth_required') && r.pattern.test(own));
-    return { code: rule?.code ?? (mark >= 0 ? 'process_exited' : 'unknown'), message };
+    if (rule) return { code: rule.code, message };
+    if (mark < 0) return { code: 'unknown', message };
+    // 오류 문구로 가를 수 없는 종료 — 서버 출력에서만 알 수 있는 원인(깨진 실행기 캐시 등)을 본다
+    const stderr = raw.slice(mark + STDERR_MARK.length);
+    return { code: MCP_STDERR_ERROR_RULES.find((r) => r.pattern.test(stderr))?.code ?? 'process_exited', message };
+}
+
+/**
+ * 깨진 npx 캐시(`broken_runner_cache`)로 판정되는 연결 실패에서 — 출력에 적힌 npm 캐시 폴더와 지울 폴더 이름
+ * (`_npx/` 바로 아래 16진 해시 한 단계). 아니면 null. 길이 상한(분류 결과의 message)을 적용하기 전 원문의 서버 출력
+ * 부분에서만 뽑고, 폴더 이름은 16진 한 단계인지 다시 본다(경로 탈출 금지).
+ */
+export function brokenNpxCache(error: unknown): { cacheDir: string; entry: string } | null {
+    if (classifyConnectError(error, { remote: false }).code !== 'broken_runner_cache') return null;
+    const raw = errorText(error);
+    const m = MCP_NPX_BROKEN_CACHE_RE.exec(raw.slice(raw.indexOf(STDERR_MARK) + STDERR_MARK.length));
+    return m && MCP_NPX_CACHE_ENTRY_RE.test(m[2]) ? { cacheDir: m[1], entry: m[2] } : null;
 }
 
 /** 연결 시도가 던진 것 → 밖으로 내보낼 오류. 우리가 거절한 것(권한·정책)은 그대로 둔다 */

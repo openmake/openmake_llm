@@ -3136,6 +3136,7 @@
         "protocol": "MCP 프로토콜 응답 오류",
         "sandbox_required": "격리 실행 불가 — 사용자 MCP 서버는 Docker 샌드박스가 필요해요(관리자에게 문의)",
         "process_exited": "서버가 시작하지 못하고 종료됨",
+        "broken_runner_cache": "실행기(npx)의 패키지 캐시가 깨져 시작하지 못함 — 계속되면 서버를 지우고 다시 설치하세요(새 캐시로 시작해요)",
         "plugin_var_unsupported": "이 환경에서 지원하지 않는 플러그인 경로 변수를 사용해 실행할 수 없음",
         "unknown": "연결 실패"
       }

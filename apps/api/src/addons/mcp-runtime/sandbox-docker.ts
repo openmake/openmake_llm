@@ -126,8 +126,9 @@ export const MCP_SANDBOX_REQUIRED_CODE = 'MCP_SANDBOX_REQUIRED';
 export const MCP_SANDBOX_EGRESS_REQUIRED_MESSAGE = '사용자 MCP 서버는 egress 프록시 없이 실행하지 않습니다 — MCP_SANDBOX_USER_EGRESS 와 egress 프록시 이미지(infra/egress-proxy)·Docker 를 확인하세요';
 export const MCP_SANDBOX_EGRESS_REQUIRED_CODE = 'MCP_SANDBOX_EGRESS_REQUIRED';
 
-/** 컨테이너 안 서버별 캐시 볼륨 마운트 지점 — 쓰기 가능하고 재기동해도 남는 유일한 자리(rootfs 는 read-only). */
-const CACHE_DIR = '/home/node/.cache';
+/** 컨테이너 안 서버별 캐시 볼륨 마운트 지점 — 쓰기 가능하고 재기동해도 남는 유일한 자리(rootfs 는 read-only). 깨진 캐시 정리(runner-cache-repair)도 같은 자리에 붙인다. */
+export const SANDBOX_CACHE_DIR = '/home/node/.cache';
+const CACHE_DIR = SANDBOX_CACHE_DIR;
 /** 컨테이너 안 플러그인 데이터 디렉토리(`${CLAUDE_PLUGIN_DATA}`) — 서버별 캐시 볼륨이라 쓰기 가능하고 재기동해도 남는다. */
 const PLUGIN_DATA_DIR = `${CACHE_DIR}/plugin-data`;
 /**

@@ -3136,6 +3136,7 @@
         "protocol": "MCP 协议响应错误",
         "sandbox_required": "无法隔离运行 — 用户 MCP 服务器需要 Docker 沙箱（请联系管理员）",
         "process_exited": "服务器未能启动即已退出",
+        "broken_runner_cache": "运行器（npx）的软件包缓存已损坏，服务器无法启动 — 如果持续出现，请删除并重新安装该服务器（将使用全新的缓存启动）",
         "plugin_var_unsupported": "使用了此环境不支持的插件路径变量，无法运行",
         "unknown": "连接失败"
       }
