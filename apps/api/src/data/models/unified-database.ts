@@ -343,6 +343,8 @@ export class UnifiedDatabase {
         idempotencyKey?: string;
         /** 무인 출처(233) — 예약 실행기·트리거만 준다 */
         unattendedOrigin?: AgentTaskUnattendedOrigin;
+        /** 이 작업을 만든 예약(235) — 예약 실행기만 준다 */
+        scheduleId?: string;
     } & AgentTaskChainCreateParams): Promise<boolean> {
         return this.agentTaskRepository.createAgentTask(params);
     }

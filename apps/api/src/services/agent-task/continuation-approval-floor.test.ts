@@ -15,8 +15,16 @@ const executeMock = jest.fn(async (_input: Record<string, unknown>) => undefined
 jest.mock('../AgentTaskService', () => ({ AgentTaskService: jest.fn(() => ({ execute: (...a: unknown[]) => executeMock(...(a as [never])) })) }));
 const withOrgApprovalFloor = jest.fn();
 jest.mock('./org-approval-floor', () => ({ withOrgApprovalFloor: (...a: unknown[]) => withOrgApprovalFloor(...a) }));
+// 예약 전용 입력(schedule-run-inputs) — 후속 행이 물려받은 예약 id 로 찾는 예약
+const scheduleRepo = {
+    get: jest.fn(), isSupersededRun: jest.fn(async () => false),
+    recordRunSuccess: jest.fn(async () => undefined), recordRunFailure: jest.fn(async () => undefined), scheduleRetry: jest.fn(async () => undefined),
+};
+jest.mock('../../data/repositories/agent-task-schedule-repository', () => ({ AgentTaskScheduleRepository: jest.fn(() => scheduleRepo) }));
 
 import { redispatchUnleasedSuccessor } from './continuation';
+import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
+import { getScheduleSilentNote } from '../../prompts/agent-task-schedule';
 import type { AgentTask } from '../../data/models/unified-database.types';
 import type { ChatMessage } from '../../llm/types';
 
@@ -70,5 +78,25 @@ describe('redispatchUnleasedSuccessor — 무인 출처·추론 수준', () => {
         executeMock.mockClear();
         await redispatchUnleasedSuccessor({ ...successor, thinking_level: 'xhigh' } as AgentTask, seeded, 'user', { staleMs: 1 });
         expect(input().thinkingLevel).toBeUndefined();
+    });
+});
+
+describe('redispatchUnleasedSuccessor — 예약 전용 입력(235)', () => {
+    it('예약 체인의 후속은 물려받은 예약 id 로 처음 실행과 같은 예약 전용 입력을 싣는다 — 모델 장애 즉시 실패는 싣지 않는다', async () => {
+        scheduleRepo.get.mockResolvedValue({ id: 'sch1', user_id: 'u1', goal: '예약의 지금 목표', publish_slug: null });
+        await redispatchUnleasedSuccessor({ ...successor, unattended_origin: 'schedule', schedule_id: 'sch1' } as AgentTask, seeded, 'user', { staleMs: 1 });
+        expect(scheduleRepo.get).toHaveBeenCalledWith('sch1');
+        expect(input()).toMatchObject({ goal: '목표' + getScheduleSilentNote(), totalTimeoutMs: AGENT_TASK_LIMITS.SCHEDULE_TOTAL_TIMEOUT_MS });
+        expect(input().failOnModelOutage).toBeUndefined();
+        await (input().onTerminal as (t: unknown) => Promise<boolean>)({ status: 'completed' });
+        expect(scheduleRepo.isSupersededRun).toHaveBeenCalledWith('sch1', 's1');
+    });
+
+    it('예약 id 가 없는 체인은 예약을 조회하지 않고 입력이 종전과 같다', async () => {
+        await redispatchUnleasedSuccessor(successor, seeded, 'user', { staleMs: 1 });
+        expect(scheduleRepo.get).not.toHaveBeenCalled();
+        expect(input().goal).toBe('목표');
+        expect(input()).not.toHaveProperty('totalTimeoutMs');
+        expect(input()).not.toHaveProperty('onTerminal');
     });
 });

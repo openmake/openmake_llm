@@ -196,6 +196,22 @@ export class AgentTaskScheduleRepository extends BaseRepository {
         await this.query('UPDATE agent_task_schedules SET next_run_at = to_timestamp($2), retry_at = NULL, updated_at = NOW() WHERE id = $1', [id, nextRunAtMs / 1000]);
     }
 
+    /**
+     * 이 작업이 예약의 최신 실행이 아닌가 — 그 뒤 다른 발화가 작업을 만들고 기록했다(last_task_id 가 다른 작업이고 마지막 발화가 이 작업보다 나중).
+     * 발화 기록(markRun) 전에 끝난 처음 실행은 last_task_id 가 앞 작업이지만 마지막 발화가 이 작업보다 앞이라 최신으로 본다. 건너뛴 발화는
+     * 두 칸을 바꾸지 않는다. 이어가기 후속(188)은 체인 루트(발화가 만든 작업)로 본다. 작업·예약이 없으면 false. 시각은 DB 시계끼리 비교한다.
+     */
+    async isSupersededRun(scheduleId: string, taskId: string): Promise<boolean> {
+        const r = await this.query<{ superseded: boolean | null }>(
+            `SELECT (s.last_task_id IS DISTINCT FROM root.id AND s.last_run_at > root.created_at) AS superseded
+               FROM agent_task_schedules s
+               JOIN agent_tasks t ON t.id = $2
+               JOIN agent_tasks root ON root.id = COALESCE(t.chain_root_task_id, t.id)
+              WHERE s.id = $1`,
+            [scheduleId, taskId]);
+        return r.rows[0]?.superseded === true;
+    }
+
     /** 이전 실행 작업의 상태 — 겹침 판단용. 작업이 없으면 null. */
     async getLastTaskState(taskId: string | null | undefined): Promise<{ status: string; updatedAt: Date } | null> {
         if (!taskId) return null;
