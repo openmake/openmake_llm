@@ -8,6 +8,7 @@
  * 승인됨(status active)). 확장을 지우면 그 서버 행도 같은 트랜잭션에서 지워진다(install/remove). 가장 최근에 설치한 것부터
  * 상한만큼 고르고, 줄 순서는 호출부가 설치 순으로 되돌린다. 표가 아직 없으면(팩 마이그레이션 전) 소개 없이 조회한다.
  * 확장 설명은 Base 표라 SQL 로 읽지 않고 Base 데이터 포트로 받는다.
+ * 같은 조건의 이름 조회(상한 없음)는 서버별 산출물 안내를 실을지 판정하는 데 쓴다(`server-guides`).
  *
  * @module addons/mcp-runtime/data/mcp-server-introduction-repository
  */
@@ -32,6 +33,11 @@ export interface ConnectedServerSource {
     listConnectedServers(userId: string, limit: number): Promise<{ rows: ConnectedServerRow[]; total: number }>;
 }
 
+/** 연결된 서버 이름만 — 목록과 같은 조건, 상한 없음(서버별 안내를 실을지 판정할 때) */
+export interface ConnectedServerNameSource {
+    listConnectedServerNames(userId: string): Promise<string[]>;
+}
+
 /** 확장 id → 설명(Base 데이터 포트) */
 export type ExtensionDescriptions = (ids: readonly string[]) => Promise<Map<string, string>>;
 
@@ -49,6 +55,9 @@ interface Row {
 
 const UNDEFINED_TABLE = '42P01';
 
+/** 채팅이 쓸 수 있는 서버 — 본인 소유·enabled·auto_spawn·승인됨. 목록과 이름 조회가 같은 조건을 쓴다(`$1` = 사용자) */
+const CONNECTED_SERVER_FILTER = "s.user_id = $1 AND s.enabled = TRUE AND s.auto_spawn = TRUE AND s.status = 'active'";
+
 function listSql(withIntroductions: boolean): string {
     const intro = withIntroductions
         ? 'i.title, i.description AS server_description, i.instructions_line, i.tool_names'
@@ -58,14 +67,14 @@ function listSql(withIntroductions: boolean): string {
               FROM mcp_servers s
               LEFT JOIN mcp_server_catalog c ON c.id = s.catalog_template_id
               ${withIntroductions ? 'LEFT JOIN mcp_server_introductions i ON i.server_id = s.id' : ''}
-             WHERE s.user_id = $1 AND s.enabled = TRUE AND s.auto_spawn = TRUE AND s.status = 'active'
+             WHERE ${CONNECTED_SERVER_FILTER}
              ORDER BY s.created_at DESC, s.id DESC
              LIMIT $2`;
 }
 
 const toolNamesOf = (raw: unknown): string[] => (Array.isArray(raw) ? raw.filter((n): n is string => typeof n === 'string') : []);
 
-export class McpServerIntroductionRepository implements IntroductionSink, ConnectedServerSource {
+export class McpServerIntroductionRepository implements IntroductionSink, ConnectedServerSource, ConnectedServerNameSource {
     constructor(
         private readonly pool: Pool,
         private readonly extensionDescriptions: ExtensionDescriptions = (ids) => baseDataPort.userExtensions.descriptionsByIds(ids),
@@ -113,5 +122,13 @@ export class McpServerIntroductionRepository implements IntroductionSink, Connec
             })),
             total: rows.length > 0 ? Number(rows[0].total) : 0,
         };
+    }
+
+    async listConnectedServerNames(userId: string): Promise<string[]> {
+        const { rows } = await this.pool.query<{ name: string }>(
+            `SELECT s.name FROM mcp_servers s WHERE ${CONNECTED_SERVER_FILTER} ORDER BY s.created_at, s.id`,
+            [userId],
+        );
+        return rows.map((r) => r.name);
     }
 }

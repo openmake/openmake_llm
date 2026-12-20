@@ -10,6 +10,8 @@ import { selectTurnTools } from '../../../services/chat-service/chat-tool-select
 import { __setChatTurnIntegrationsForTest } from '../../../services/chat-service/turn-integrations';
 import { allowedWhenInternalOnly } from '../../../config/egress-policy';
 import { setConnectedServerSource } from '../connected-servers';
+import { setServerGuideSource } from '../server-guides';
+import { SERVER_ARTIFACT_GUIDES } from '../server-guides-prompt';
 
 const tool = (name: string) => ({ type: 'function' as const, function: { name, description: name, parameters: { type: 'object' as const, properties: {} } } });
 const META = [...MCP_META_TOOL_NAMES];
@@ -98,5 +100,55 @@ describe('연결된 서버 목록(userSystemPromptPart) — 두 메타 도구가
 
     it('도구를 못 쓰는 모델(도구 없음)에도 없다', async () => {
         expect(await part([])).toBeUndefined();
+    });
+});
+
+describe('사용자별 조각 — 연결된 서버 목록 뒤에 서버별 산출물 안내(2026-12-21)', () => {
+    const rows = (names: string[]) => names.map((name, i) => ({
+        id: `s${i}`, name, catalogDescription: null, extensionDescription: null, title: null,
+        serverDescription: `${name} 소개`, instructionsLine: null, toolNames: [],
+    }));
+    const useServers = (names: string[]) => {
+        setConnectedServerSource({ listConnectedServers: async () => ({ rows: rows(names), total: names.length }) });
+        setServerGuideSource({ listConnectedServerNames: async () => names });
+    };
+    const turnTools = (message: string, artifactTurn: boolean, allTools = BUILTIN) =>
+        selectTurnTools({ allTools, merged: [], userMcpAutoOn: [], message, artifactTurn }).map((t) => t.function.name);
+    const GUIDE = SERVER_ARTIFACT_GUIDES['open-design'];
+
+    afterEach(() => { setConnectedServerSource(null); setServerGuideSource(null); });
+
+    it('그 서버가 있는 사용자 — 목록 다음에 안내(산출물 안내가 실린 턴)', async () => {
+        useServers(['law-mcp', 'open-design']);
+        const out = await mcp.userSystemPromptPart!({ userId: 'u1', toolNames: turnTools('민법 제750조 알려줘', false), language: 'ko', artifactGuide: true });
+        expect(out).toContain('- open-design: open-design 소개');
+        expect(out!.endsWith(`</mcp_server_list>\n\n${GUIDE.ko}`)).toBe(true);
+    });
+
+    it('산출물 안내가 없는 턴이면 목록만(종전과 같은 글)', async () => {
+        useServers(['open-design']);
+        const toolNames = turnTools('민법 제750조 알려줘', false);
+        const withoutFlag = await mcp.userSystemPromptPart!({ userId: 'u1', toolNames });
+        expect(await mcp.userSystemPromptPart!({ userId: 'u1', toolNames, language: 'ko', artifactGuide: false })).toBe(withoutFlag);
+        expect(withoutFlag).not.toContain(GUIDE.ko);
+    });
+
+    it('그 서버가 없는 사용자 — 목록에도 안내에도 그 서버 이름이 없다', async () => {
+        useServers(['law-mcp']);
+        const out = await mcp.userSystemPromptPart!({ userId: 'u1', toolNames: turnTools('민법 제750조 알려줘', false), language: 'ko', artifactGuide: true });
+        expect(out).toContain('law-mcp');
+        expect(out).not.toContain('open-design');
+    });
+
+    it('연결된 서버 목록을 꺼도(조회처 없음) 서버별 안내는 따로 판정한다', async () => {
+        setServerGuideSource({ listConnectedServerNames: async () => ['open-design'] });
+        expect(await mcp.userSystemPromptPart!({ userId: 'u1', toolNames: META, language: 'en', artifactGuide: true })).toBe(GUIDE.en);
+    });
+
+    it('서버 도구가 풀에 있는 사용자의 산출물 턴(#2134 — 메타 도구 실림)에도 싣는다', async () => {
+        useServers(['open-design']);
+        const toolNames = turnTools(ARTIFACT, true, [...BUILTIN, tool('open-design::list_projects')]);
+        expect(toolNames).toEqual(expect.arrayContaining(META));
+        expect(await mcp.userSystemPromptPart!({ userId: 'u1', toolNames, language: 'ko', artifactGuide: true })).toContain(GUIDE.ko);
     });
 });

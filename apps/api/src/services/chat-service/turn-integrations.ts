@@ -95,6 +95,10 @@ export interface UserPromptPartInput {
     userId: string;
     /** 이 턴에 모델에게 실리는 도구 이름 — 부를 수 없는 것을 알려 주지 않게 통합이 스스로 거른다 */
     toolNames: readonly string[];
+    /** 이 턴의 응답 언어 판정값(산출물 안내와 같은 값, 없으면 미지정) — 언어별 글을 고르는 데만 쓴다 */
+    language?: string;
+    /** 이 턴에 Base 산출물 안내(`<artifact>` 형식 가이드)가 실렸는가 — 산출물 작성에 딸린 안내는 이때만 싣는다(꺼진 사용자·보고서 턴 제외) */
+    artifactGuide?: boolean;
 }
 
 export interface ChatTurnIntegration {

@@ -37,13 +37,14 @@ export async function startToolRuntime(): Promise<void> {
         import('../../runtime-ports/component-insights'), import('./component-insights'),
     ]);
     registerComponentInsightProvider('mcpServers', mcpServerInsightProvider(negotiationRepo));
-    // 서버 소개(연결 때 기록)와 채팅의 연결된 서버 목록이 같은 저장소를 쓴다 — 연결 전에 등록해야 첫 연결도 기록된다
-    const [{ setIntroductionSink }, { setConnectedServerSource }, { McpServerIntroductionRepository }] = await Promise.all([
-        import('./server-introduction'), import('./connected-servers'), import('./data/mcp-server-introduction-repository'),
+    // 서버 소개(연결 때 기록)와 채팅의 연결된 서버 목록·서버별 산출물 안내 판정이 같은 저장소를 쓴다 — 연결 전에 등록해야 첫 연결도 기록된다
+    const [{ setIntroductionSink }, { setConnectedServerSource }, { setServerGuideSource }, { McpServerIntroductionRepository }] = await Promise.all([
+        import('./server-introduction'), import('./connected-servers'), import('./server-guides'), import('./data/mcp-server-introduction-repository'),
     ]);
     const introductionRepo = new McpServerIntroductionRepository(getPool());
     setIntroductionSink(introductionRepo);
     setConnectedServerSource(introductionRepo);
+    setServerGuideSource(introductionRepo);
     await getUnifiedMCPClient().initializeExternalServers(new McpServerRepository(getPool()));
     logger.info('외부 MCP 서버 초기화 완료');
     // 샌드박스 자세 관측(1회) — OFF+docker 가용(격리 권장) / ON+docker 부재(fail-closed 조기 경보)

@@ -2,7 +2,7 @@
  * 외부 스킬의 MCP 도구 표기 → 이 환경의 실제 이름 (2026-11-25, 확장 보안·연결 1단계).
  * 확장 MCP 서버는 `<확장>-<키>` 로 저장된다 — 스킬 본문의 `mcp__<키>__<도구>`·`<키>::<도구>` 가 그대로는 못 닿았다.
  */
-import { looksLikeToolAlias, resolveToolNameAlias } from '../tool-name-alias';
+import { looksLikeToolAlias, resolveToolNameAlias, serverMatchesAliasKey } from '../tool-name-alias';
 
 const SEP = '::';
 
@@ -68,5 +68,29 @@ describe('플러그인 표기 mcp__plugin_<플러그인>_<키>__ (ruflo 실측)'
         expect(resolveToolNameAlias(call, ['ruflo-core-ruflo::swarm_init'], SEP)).toEqual({ resolved: 'ruflo-core-ruflo::swarm_init' });
         expect(resolveToolNameAlias(call, ['ruflo::swarm_init', 'other::swarm_init'], SEP)).toEqual({ resolved: 'ruflo::swarm_init' });
         expect(resolveToolNameAlias(call, ['ruflo::swarm_status'], SEP)).toEqual({});
+    });
+});
+
+describe('serverMatchesAliasKey — 서버 판정만(해석과 같은 서버 규칙)', () => {
+    it('정확히 같거나 `_<키>` 로 끝나면 같은 서버, 충돌 접미는 떼고 본다', () => {
+        expect(serverMatchesAliasKey('apollo', 'apollo')).toBe(true);
+        expect(serverMatchesAliasKey('apollo-plugin-apollo', 'apollo')).toBe(true);
+        expect(serverMatchesAliasKey('apollo-plugin-apollo-a1b2c3', 'apollo')).toBe(true);
+        expect(serverMatchesAliasKey('Apollo_Plugin.Apollo', 'apollo')).toBe(true);
+    });
+
+    it('앞부분만 같거나 키를 품기만 한 이름은 다른 서버다', () => {
+        expect(serverMatchesAliasKey('apollo-helper', 'apollo')).toBe(false);
+        expect(serverMatchesAliasKey('myapollo', 'apollo')).toBe(false);
+        expect(serverMatchesAliasKey('apollo', '')).toBe(false);
+    });
+
+    it('resolveToolNameAlias 가 잇는 서버와 같다', () => {
+        for (const k of known.filter((n) => n.includes(SEP))) {
+            const server = k.slice(0, k.indexOf(SEP));
+            const tool = k.slice(k.indexOf(SEP) + SEP.length);
+            const { resolved } = resolveToolNameAlias(`apollo${SEP}${tool}`, [k], SEP);
+            expect(serverMatchesAliasKey(server, 'apollo')).toBe(resolved === k);
+        }
     });
 });
