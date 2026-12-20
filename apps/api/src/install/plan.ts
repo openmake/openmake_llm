@@ -23,7 +23,7 @@ import type { PackageLookup } from './package-registry';
 import { ORG_SCOPE_PREVIEW, toNotice, type InstalledAgentRow, type PlanContext, type PreviousInstall } from './plan-context';
 import { planMcpServers } from './plan-mcp';
 import { planSkills } from './plan-skills';
-import { isShareableSource, type InstallSource } from './source';
+import { hasDerivedName, isShareableSource, type InstallSource } from './source';
 import { adaptSuperpowersSessionStart } from './superpowers-session-start';
 import type { InstallNotice, InstallPlan, PlanComponent } from './types';
 
@@ -40,6 +40,18 @@ function sameSource(row: UserExtensionRow, source: InstallSource): boolean {
     if (source.kind !== 'git') return row.source_url === source.url;
     const parsed = parseGitUrl(row.source_url);
     return !!parsed && parsed.owner.toLowerCase() === source.owner.toLowerCase() && parsed.repo.toLowerCase() === source.repo.toLowerCase();
+}
+
+/**
+ * 같은 원본·같은 이름의 설치. 이 앱이 이름을 짓는 원본(원격 주소·패키지·레지스트리)은 이름 짓는 규칙이나 서버가 밝히는 이름이
+ * 바뀌면 이름이 달라진다 — 그때는 같은 원본(고른 항목까지 같은)의 설치가 하나뿐일 때 그것을 쓴다. 새 행을 만들지 않는다.
+ */
+function findExisting(rows: readonly UserExtensionRow[], source: InstallSource): UserExtensionRow | null {
+    const same = rows.filter((r) => sameSource(r, source));
+    const byName = same.find((r) => (readInstallRecord(r.manifest).declaredName ?? r.name) === source.manifest.name);
+    if (byName || !hasDerivedName(source.kind)) return byName ?? null;
+    const sameChoice = same.filter((r) => (readInstallRecord(r.manifest).request?.choice ?? null) === (source.request.choice ?? null));
+    return sameChoice.length === 1 ? sameChoice[0] : null;
 }
 
 /** 이 계획으로 새로 들어오는 구성요소 */
@@ -152,10 +164,7 @@ export async function countAddedComponents(pool: Pool, source: InstallSource, re
 async function assemblePlan(pool: Pool, source: InstallSource, req: PlanRequest, probe: boolean): Promise<{ plan: InstallPlan; ctx: PlanContext }> {
     const repo = new UserExtensionRepository(pool);
     const rows = await repo.listActiveForUser(req.userId, EXTENSION_INGEST.maxPerUser * 4);
-    const declaredNameOf = (r: UserExtensionRow): string => readInstallRecord(r.manifest).declaredName ?? r.name;
-    const existing = req.extensionId
-        ? rows.find((r) => r.id === req.extensionId) ?? null
-        : rows.find((r) => sameSource(r, source) && declaredNameOf(r) === source.manifest.name) ?? null;
+    const existing = req.extensionId ? rows.find((r) => r.id === req.extensionId) ?? null : findExisting(rows, source);
     if (req.extensionId && !existing) throw new InstallError('EXTENSION_NOT_FOUND', '설치된 확장을 찾지 못했습니다');
 
     const permission = evaluatePermissionState({
