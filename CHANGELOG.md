@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.198.2](https://github.com/openmake/openmake_llm/compare/v1.198.1...v1.198.2) (2026-12-20)
+
+
+### 🐛 버그 수정
+
+* **install:** 원격 MCP 주소의 이름을 서버가 밝힌 이름과 등록 도메인에서 짓는다 ([45d4bce](https://github.com/openmake/openmake_llm/commit/45d4bce20921f6ff971572932495bb97d9efe54c))
+* **install:** 이름 짓는 규칙이 바뀌어도 이전 설치와 서버 행을 주소로 찾는다 ([b332c1b](https://github.com/openmake/openmake_llm/commit/b332c1b99bd4583dd16e67d0d212e0f054183e17))
+
 ## [1.198.1](https://github.com/openmake/openmake_llm/compare/v1.198.0...v1.198.1) (2026-12-20)
 
 
