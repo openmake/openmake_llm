@@ -17,7 +17,7 @@ jest.mock('../../../data/repositories/organization-policy-repository', () => ({
 }));
 const getAgentTask = jest.fn();
 jest.mock('../../../data/models/unified-database', () => ({ getPool: () => ({}), getUnifiedDatabase: () => ({ getAgentTask }) }));
-const setApprovalPolicy = jest.fn(async (_id: string, _p: string) => undefined);
+const setApprovalPolicy = jest.fn(async (_id: string, _p: string | null) => undefined);
 jest.mock('../../../data/repositories/agent-task-park-repository', () => ({
     AgentTaskParkRepository: jest.fn().mockImplementation(() => ({ setApprovalPolicy })),
 }));
@@ -107,6 +107,12 @@ describe('persistApprovalPolicy — 처음 시작·실패', () => {
     it('처음 시작은 행을 읽지 않고 요청 정책을 남긴다(종전 규칙)', async () => {
         await persistApprovalPolicy('t1', { approvalPolicy: 'none' });
         expect(setApprovalPolicy).toHaveBeenCalledWith('t1', 'none');
+        expect(getAgentTask).not.toHaveBeenCalled();
+    });
+
+    it('처음 시작에 정책이 없으면 비운다(null — 실행기 기본값)', async () => {
+        await persistApprovalPolicy('t1', {});
+        expect(setApprovalPolicy).toHaveBeenCalledWith('t1', null);
         expect(getAgentTask).not.toHaveBeenCalled();
     });
 

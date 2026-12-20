@@ -98,6 +98,7 @@ export async function fireTrigger(trigger: AgentTaskTrigger, rawBody: Buffer): P
     const service = new AgentTaskService();
     const outcome = await dispatchAgentTask({
         taskId, userId, priority: AGENT_TASK_LIMITS.QUEUE_PRIORITY_DEFAULT,
+        approval: { approvalPolicy },
         run: () => service.execute({ taskId, goal, userId, userRole: role, maxTurns: template.max_turns, approvalPolicy, unattendedOrigin: 'trigger' }),
     });
     await new AgentTaskTriggerRepository(getPool()).recordFired(trigger.id, taskId);

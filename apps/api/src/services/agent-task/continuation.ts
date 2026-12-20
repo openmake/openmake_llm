@@ -201,6 +201,7 @@ async function dispatchSuccessor(p: { successor: AgentTask; seeded: ChatMessage[
     const approvalPolicy = await withOrgApprovalFloor(String(s.user_id), p.approvalPolicy, s.executor);
     await dispatchAgentTask({
         taskId: s.id, userId: String(s.user_id),
+        approval: { approvalPolicy, resume: true }, // 후속 행은 앞 세그먼트의 정책으로 만들어졌다 — 하한이 올렸을 때만 남긴다
         run: () => service.execute({
             taskId: s.id, goal: s.goal, userId: String(s.user_id), userRole: p.userRole, maxTurns: s.max_turns,
             files: Array.isArray(s.input_files) ? s.input_files as AgentTaskInputFile[] : undefined,

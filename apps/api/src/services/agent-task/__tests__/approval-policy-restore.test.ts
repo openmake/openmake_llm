@@ -24,9 +24,13 @@ describe('policyToPersist — 처음 시작할 때 저장하고, 재개는 조�
         expect(policyToPersist({ approvalPolicy: 'none' })).toBe('none');
     });
 
-    it('재개이거나 정책이 없으면 저장하지 않는다(처음 값을 덮지 않는다)', () => {
+    it('새 시작에 정책이 없으면 비운다(null) — 이전 실행의 값이 남아 처음부터 다시 시작하는 복구가 그 값으로 돌지 않게', () => {
+        expect(policyToPersist({})).toBeNull();
+    });
+
+    it('재개는 기준 없이는 저장하지 않는다(처음 값을 덮지 않는다)', () => {
         expect(policyToPersist({ approvalPolicy: 'all', resume: {} })).toBeUndefined();
-        expect(policyToPersist({})).toBeUndefined();
+        expect(policyToPersist({ resume: {} }, { stored: 'none', executorDefault: 'all' })).toBeUndefined();
     });
 
     it('재개 — 하한이 저장값보다 엄격하게 올렸으면 그 값을 남긴다(화면이 실제 정책을 보인다)', () => {

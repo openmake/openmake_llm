@@ -120,8 +120,9 @@ async function recoverTask(
 
     const role = await resolveUserRole(db, task.user_id);
     const steps = await db.getAgentTaskSteps(task.id);
-    // 조직 승인 하한(129) — 이어 가면 저장된 정책, 처음부터·대기열 증발분이면 종전처럼 정하지 않은 값(실행기 기본값)에 하한을 건다.
-    const approvalPolicy = await withOrgApprovalFloor(String(task.user_id), hasCheckpoint ? storedApprovalPolicy(task.approval_policy) : undefined, task.executor);
+    // 저장된 정책에 조직 하한(129)을 건다 — 처음부터 다시 시작하는 첫 체크포인트 전 중단·대기열 증발분도 저장값을 쓴다(대기열 작업은
+    // 디스패치가 대기열에 넣을 때 요청 정책을 남겼다). 저장값이 없을 때만 실행기 기본값. 종전엔 처음부터면 저장값을 무시했다.
+    const approvalPolicy = await withOrgApprovalFloor(String(task.user_id), storedApprovalPolicy(task.approval_policy), task.executor);
 
     // detached 재개 — /resume 라우트와 동일 계약. 큐(3-B) 활성 시 상한 초과분은 'queued' 로 대기.
     const service = new AgentTaskService();
@@ -131,6 +132,7 @@ async function recoverTask(
         priority: task.priority, // 증발한 대기열의 순위를 그대로(131)
         // 증발한 대기열의 등록 시각 — 'queued' 로 바뀐 뒤엔 행이 갱신되지 않아 updated_at 이 곧 대기 등록 시각이다(pg 는 Date 로 줄 수 있다)
         ...(wasQueued && Number.isFinite(new Date(task.updated_at).getTime()) ? { enqueuedAt: new Date(task.updated_at).getTime() } : {}),
+        approval: { approvalPolicy, resume: hasCheckpoint },
         run: () => service.execute({
             taskId: task.id,
             goal: task.goal,

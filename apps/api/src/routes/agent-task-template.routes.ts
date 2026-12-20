@@ -134,6 +134,7 @@ router.post('/:id/instantiate', validateWithSecurity(instantiateTemplateSchema, 
         const service = new AgentTaskService();
         const outcome = await dispatchAgentTask({
             taskId, userId,
+            approval: { approvalPolicy },
             run: () => service.execute({ taskId, goal, userId, userRole: role, maxTurns: t.max_turns, approvalPolicy }),
         });
         queued = outcome === 'queued';

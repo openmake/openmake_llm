@@ -36,9 +36,12 @@ export interface ParkedListOptions {
 }
 
 export class AgentTaskParkRepository extends BaseRepository {
-    /** 시작 요청의 승인 정책을 남긴다(183) — 주차에서 재개될 때 같은 정책으로 이어가게. */
-    async setApprovalPolicy(taskId: string, policy: string): Promise<void> {
-        await this.query('UPDATE agent_tasks SET approval_policy = $2 WHERE id = $1', [taskId, policy]);
+    /**
+     * 시작 요청의 승인 정책을 남긴다(183) — 주차에서 재개될 때 같은 정책으로 이어가게. null 은 지정 없음(실행기 기본값)으로 비운다.
+     * 값이 같으면 쓰지 않는다(디스패치마다 부르므로 새 작업의 NULL → NULL 같은 헛쓰기를 줄인다).
+     */
+    async setApprovalPolicy(taskId: string, policy: string | null): Promise<void> {
+        await this.query('UPDATE agent_tasks SET approval_policy = $2 WHERE id = $1 AND approval_policy IS DISTINCT FROM $2', [taskId, policy]);
     }
 
     /** 실행 요청의 추론 수준을 남긴다(184) — 재개·분기될 때 같은 수준으로 이어가게. */
