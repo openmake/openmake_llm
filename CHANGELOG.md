@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.197.1](https://github.com/openmake/openmake_llm/compare/v1.197.0...v1.197.1) (2026-12-20)
+
+
+### 🐛 버그 수정
+
+* **local-bridge:** 질문형 승인 대기의 컴패니언 알림을 "답을 기다립니다" 글로 맞춘다 ([cbb710b](https://github.com/openmake/openmake_llm/commit/cbb710b15a7f2ed44d669954f032158628625814))
+
+
+### ♻️ 리팩터링
+
+* **local-bridge:** bridge_notice 와이어 타입을 새 파일로 옮겨 registry.ts 를 600줄 아래로 줄인다 ([cdff586](https://github.com/openmake/openmake_llm/commit/cdff5869ea9f10b34772a176d59f645041067caf))
+
 ## [1.197.0](https://github.com/openmake/openmake_llm/compare/v1.196.4...v1.197.0) (2026-12-20)
 
 
