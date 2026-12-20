@@ -21,6 +21,7 @@ import { AgentTaskRunRepository } from '../../data/repositories/agent-task-run-r
 import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
 import { createLogger } from '../../utils/logger';
 import { leaseOwner } from '../../config/lease-owner';
+import { endTaskOutOfRun } from './out-of-run-terminal';
 
 const logger = createLogger('AgentTaskLease');
 
@@ -45,7 +46,8 @@ const NO_LEASE: TaskLease = { acquired: true, end: async () => undefined };
  */
 async function closeUnstartedClaim(taskId: string): Promise<void> {
     try {
-        await new AgentTaskRunRepository(getPool()).failUnstartedClaim(taskId, AGENT_TASK_LEASE_HELD_ERROR);
+        // 실행 밖 종료 — 예약 작업이면 실행 안 종료와 같은 결과 반영·알림(out-of-run-terminal; 중단 분류라 실패로 세지 않는다)
+        await endTaskOutOfRun(taskId, () => new AgentTaskRunRepository(getPool()).failUnstartedClaim(taskId, AGENT_TASK_LEASE_HELD_ERROR));
     } catch (e) {
         logger.warn(`[${taskId}] 시작하지 못한 claim 정리 실패: ${e instanceof Error ? e.message : e}`);
     }

@@ -26,6 +26,9 @@ jest.mock('../../../config/agent-task-turn-loop', () => ({ AGENT_TASK_TURN_LOOP:
 const chat = jest.fn();
 jest.mock('../../../llm', () => ({ createClient: () => ({ derive: () => ({ chat: (...a: unknown[]) => chat(...a) }) }) }));
 jest.mock('../../../config/model-roles', () => ({ getModelForRole: () => 'agent-model' }));
+// 실행 밖 종료 공용 지점 — 쓰기를 그대로 돌리고 어느 작업에 불렸는지만 본다(후처리는 out-of-run-terminal.test)
+const endTaskOutOfRun = jest.fn(async (_id: string, write: () => Promise<boolean>) => write());
+jest.mock('../out-of-run-terminal', () => ({ endTaskOutOfRun: (id: string, w: () => Promise<boolean>) => endTaskOutOfRun(id, w) }));
 
 import { parkForModelOutage, modelWaitAction, probeAgentModel, sweepModelWaitTasks, AGENT_TASK_MODEL_WAIT_EXPIRED_ERROR } from '../model-wait';
 import { AgentTaskParked, AgentTaskAbort } from '../types';
@@ -150,6 +153,7 @@ describe('sweepModelWaitTasks', () => {
         await expect(sweepModelWaitTasks()).resolves.toEqual({ resumed: 0, expired: 0 });
         expect(resumeParkedTask).not.toHaveBeenCalled();
         expect(updateAgentTask).not.toHaveBeenCalled();
+        expect(endTaskOutOfRun).not.toHaveBeenCalled();
     });
 
     it('응답하지 않는 채 상한을 넘기면 model_wait_expired 로 실패시킨다 — 읽은 주차 표식 그대로일 때만(조건부 만료, 알림 표식은 저장소가 남긴다)', async () => {
@@ -158,6 +162,8 @@ describe('sweepModelWaitTasks', () => {
         await expect(sweepModelWaitTasks()).resolves.toEqual({ resumed: 0, expired: 1 });
         expect(failParkedTask).toHaveBeenCalledWith('t1', { parkEventId: '42', reason: 'model_wait', error: 'model_wait_expired' });
         expect(updateAgentTask).not.toHaveBeenCalled();
+        // 실행 밖 종료 공용 지점으로 쓴다 — 예약 작업이면 실행 안 종료와 같은 결과 반영·알림
+        expect(endTaskOutOfRun.mock.calls.map((c) => c[0])).toEqual(['t1']);
     });
 
     it('조회·개별 처리 실패는 삼킨다', async () => {

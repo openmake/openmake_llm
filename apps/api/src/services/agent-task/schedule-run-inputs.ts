@@ -5,6 +5,7 @@
  * 재실행·알림 생략, schedule-outcome), 실행 뒤 완료 산출물 게시. 처음 실행은 발화한 예약으로, 다시 도는 실행은 작업 행의 예약 id
  * (agent_tasks.schedule_id, 235)로 찾은 예약으로 만든다 — 종전에는 행에 어느 예약의 실행인지가 없어 다시 도는 실행에 모두 빠졌다
  * (복구된 실행의 결과가 예약에 반영되지 않고, 게시가 없고, 예산이 대화형 10분이었다).
+ * 실행 밖 종료(주차 만료·복구가 포기한 중단 — update 를 거치지 않는다)도 resolveScheduleRunInputs 의 onTerminal 로 반영한다(out-of-run-terminal).
  *
  * 여기에 없는 것(처음 실행에만 붙는다):
  * - 발화 기록(markRun·recordRun) — 발화 한 번에 한 번. 다시 도는 실행은 발화가 아니다.
