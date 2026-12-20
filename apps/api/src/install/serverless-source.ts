@@ -9,6 +9,7 @@
 import { createHash } from 'crypto';
 import type { ExtensionManifest } from '../agents/git-ingest/extension-manifest-validator';
 import { UNVERSIONED } from '../config/install';
+import { SERVER_INFO_VERSION } from '../config/install-server-name';
 import { InstallError } from '../errors/install.error';
 import { parseGitUrl } from '../schemas/git-ingest.schema';
 import { assertExtensionSourceAllowed } from '../services/extensions/source-policy';
@@ -16,7 +17,9 @@ import type { UserConfigEntry } from '../tool-contract/env-placeholder';
 import { declObject, declText, isPinnedVersion } from '../utils/mcp-server-declaration';
 import { synthesizeManifest } from './declared';
 import { documentedEnv, pastedEnv } from './env-inputs';
-import { isSamePackage, pinLaunchArgs, serverKeyOfPackage, serverKeyOfUrl, type LaunchPackage, type LaunchServer } from './launch-command';
+import {
+    isSamePackage, pinLaunchArgs, serverKeyOfPackage, serverKeyOfServerInfo, serverKeyOfUrl, type LaunchPackage, type LaunchServer,
+} from './launch-command';
 import type { PackageInfo } from './package-registry';
 import { extractLaunchDeclarations } from './repo-declarations';
 import { planServerJson } from './server-json';
@@ -94,16 +97,30 @@ export async function resolvePackageSource(deps: SourceDeps, req: SourceRequest)
 
 // ── 원격 주소 ──────────────────────────────────────────────────────────────────
 
+/** 서버가 밝힌 판 — 매니페스트 버전으로 받을 수 있는 것만(길면 빌드 꼬리 `+…` 를 떼 본다). 아니면 null */
+function serverVersionOf(raw: string | undefined): string | null {
+    const fits = (v: string): boolean => v.length <= SERVER_INFO_VERSION.MAX_CHARS && SERVER_INFO_VERSION.RE.test(v);
+    if (!raw) return null;
+    if (fits(raw)) return raw;
+    const core = raw.split('+')[0];
+    return fits(core) ? core : null;
+}
+
+/**
+ * 원격 주소 — 이름은 서버가 initialize 응답에 밝힌 이름(쓸 수 없으면 주소)에서, 판은 서버가 밝힌 판에서 짓는다.
+ * 고정 커밋은 주소의 해시라 서버의 이름·판이 바뀌어도 업데이트로 보지 않는다.
+ */
 export async function resolveRemoteSource(deps: SourceDeps, req: SourceRequest): Promise<InstallSource> {
     await assertExtensionSourceAllowed({ url: req.url, userId: req.userId, action: 'install' });
-    const state = await deps.probeRemote(req.url);
+    const { state, serverInfo } = await deps.probeRemote(req.url);
     const { host } = new URL(req.url);
     if (state === 'unreachable') throw new InstallError('REMOTE_UNREACHABLE', `${host} 에 연결하지 못했습니다 — 주소를 확인하세요`);
     if (state === 'other') throw new InstallError('REMOTE_NOT_MCP', `${host} 은(는) MCP 서버 주소가 아닙니다 — MCP 서버 주소나 GitHub 저장소 주소를 넣으세요`);
-    const key = serverKeyOfUrl(req.url);
+    const key = serverKeyOfServerInfo(serverInfo?.name) ?? serverKeyOfUrl(req.url);
+    const version = serverVersionOf(serverInfo?.version) ?? UNVERSIONED;
     return sourceOf(req, {
         owner: host, repo: key, commit: digest(req.url), path: 'mcp.json',
-        manifest: synthesizeManifest({ name: key, version: UNVERSIONED, mcpServers: { [key]: { type: 'http', url: req.url } } }),
+        manifest: synthesizeManifest({ name: key, version, mcpServers: { [key]: { type: 'http', url: req.url } } }),
     });
 }
 

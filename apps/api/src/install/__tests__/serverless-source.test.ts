@@ -51,14 +51,42 @@ describe('패키지', () => {
 describe('원격 주소', () => {
     it('MCP 서버로 확인된 주소만', async () => {
         for (const state of ['mcp', 'sign_in'] as const) {
-            const s = await source('https://mcp.acme.dev/mcp', { probeRemote: async () => state });
+            const s = await source('https://mcp.acme.dev/mcp', { probeRemote: async () => ({ state }) });
             expect(s).toMatchObject({ kind: 'remote', owner: 'mcp.acme.dev', manifest: { name: 'acme', mcpServers: [{ name: 'acme', transportType: 'streamable-http', url: 'https://mcp.acme.dev/mcp' }] } });
         }
-        await expect(source('https://acme.dev/pricing', { probeRemote: async () => 'other' })).rejects.toMatchObject({ installCode: 'REMOTE_NOT_MCP' });
-        await expect(source('https://acme.dev/mcp', { probeRemote: async () => 'unreachable' })).rejects.toMatchObject({ installCode: 'REMOTE_UNREACHABLE', statusCode: 424 });
+        await expect(source('https://acme.dev/pricing', { probeRemote: async () => ({ state: 'other' }) })).rejects.toMatchObject({ installCode: 'REMOTE_NOT_MCP' });
+        await expect(source('https://acme.dev/mcp', { probeRemote: async () => ({ state: 'unreachable' }) })).rejects.toMatchObject({ installCode: 'REMOTE_UNREACHABLE', statusCode: 424 });
     });
     it('경로에 github.com 이 든 다른 주소는 저장소가 아니다', async () => {
-        expect((await source('https://evil.invalid/github.com/o/r', { probeRemote: async () => 'mcp' })).kind).toBe('remote');
+        expect((await source('https://evil.invalid/github.com/o/r', { probeRemote: async () => ({ state: 'mcp' }) })).kind).toBe('remote');
+    });
+
+    describe('이름과 판 — 서버가 밝힌 것을 먼저, 쓸 수 없으면 주소에서', () => {
+        const url = 'https://www.example.go.kr/lawmcp';
+        const named = async (serverInfo: { name?: string; version?: string } | undefined, at = url) => {
+            const s = await source(at, { probeRemote: async () => ({ state: 'mcp', ...(serverInfo ? { serverInfo } : {}) }) });
+            return { name: s.manifest.name, server: s.manifest.mcpServers[0].name, version: s.manifest.version, commit: s.commit };
+        };
+        it('서버가 밝힌 이름(serverInfo.name)과 판', async () => {
+            expect(await named({ name: 'law-mcp', version: '1.1.0+build.7' })).toMatchObject({ name: 'law-mcp', server: 'law-mcp', version: '1.1.0+build.7' });
+            expect(await named({ name: 'Law MCP' })).toMatchObject({ name: 'law-mcp', server: 'law-mcp', version: '0.0.0' });
+        });
+        it('이름이 없거나 비거나 너무 일반적이면 호스트 — 국가 도메인 2단계 접미사(.go.kr)는 함께 뗀다', async () => {
+            for (const info of [undefined, { name: 'mcp-server' }, { name: 'FastMCP' }, { name: '법령 서버' }, { name: '   ' }, { version: '2.0.0' }]) {
+                expect(await named(info)).toMatchObject({ name: 'example', server: 'example' });
+            }
+            expect((await named(undefined, 'https://api.example.co.kr/mcp')).name).toBe('example');
+            expect((await named(undefined, 'https://law.example.go.kr/mcp')).name).toBe('example');
+        });
+        it('판은 매니페스트가 받는 것만 — 길면 빌드 꼬리를 떼 보고, 아니면 판 없음', async () => {
+            expect((await named({ name: 'law-mcp', version: `1.2.3+${'a'.repeat(60)}` })).version).toBe('1.2.3');
+            for (const version of ['1 2', `${'9'.repeat(41)}`, '-1']) expect((await named({ name: 'law-mcp', version })).version).toBe('0.0.0');
+        });
+        it('고정 커밋은 주소의 해시 — 서버가 밝힌 이름·판이 바뀌어도 그대로다', async () => {
+            const a = await named({ name: 'law-mcp', version: '1.0.0' });
+            const b = await named({ name: 'law-mcp-v2', version: '2.0.0' });
+            expect(a.commit).toBe(b.commit);
+        });
     });
 });
 

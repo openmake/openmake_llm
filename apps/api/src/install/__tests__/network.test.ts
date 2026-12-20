@@ -83,9 +83,10 @@ describe('패키지 설명', () => {
 });
 
 describe('원격 주소 확인', () => {
+    const sse = 'text/event-stream';
     it.each([
         ['JSON 응답', () => json({ jsonrpc: '2.0', id: 1, result: {} }), 'mcp'],
-        ['스트림 응답', () => new Response('event: message', { headers: { 'content-type': 'text/event-stream' } }), 'mcp'],
+        ['스트림 응답', () => new Response('event: message', { headers: { 'content-type': sse } }), 'mcp'],
         ['JSON-RPC 오류', () => json({ jsonrpc: '2.0', id: null, error: { code: -32000 } }, 400), 'mcp'],
         ['로그인 필요', () => new Response('', { status: 401 }), 'sign_in'],
         ['소개 페이지', () => new Response('<html></html>', { headers: { 'content-type': 'text/html' } }), 'other'],
@@ -94,7 +95,47 @@ describe('원격 주소 확인', () => {
         ['연결 실패', () => { throw new Error('ENOTFOUND'); }, 'unreachable'],
     ])('%s', async (_n, reply, expected) => {
         mockReply = reply;
-        expect(await probeRemoteMcp('https://mcp.a.dev/mcp')).toBe(expected);
+        expect(await probeRemoteMcp('https://mcp.a.dev/mcp')).toEqual({ state: expected });
+    });
+
+    describe('서버가 밝힌 이름·판(serverInfo)', () => {
+        const initialize = { jsonrpc: '2.0', id: 1, result: { protocolVersion: '2025-06-18', capabilities: {}, serverInfo: { name: 'law-mcp', version: '1.1.0+build.7' } } };
+        const expected = { state: 'mcp', serverInfo: { name: 'law-mcp', version: '1.1.0+build.7' } };
+        const event = `event: message\ndata: ${JSON.stringify(initialize)}\n\n`;
+        /** 보낸 뒤 닫지 않는 스트림 — 응답 뒤에도 스트림을 열어 두는 서버 */
+        const openStream = (...parts: string[]) => new Response(new ReadableStream<Uint8Array>({
+            start(c) { for (const p of parts) c.enqueue(new TextEncoder().encode(p)); },
+        }), { headers: { 'content-type': sse } });
+
+        it('JSON 응답', async () => {
+            mockReply = () => json(initialize);
+            expect(await probeRemoteMcp('https://mcp.a.dev/mcp')).toEqual(expected);
+        });
+        it('스트림 응답 — 닫히면 마지막 이벤트까지, 열려 있으면 끝난 첫 이벤트에서 끊는다', async () => {
+            mockReply = () => new Response(event, { headers: { 'content-type': sse } });
+            expect(await probeRemoteMcp('https://mcp.a.dev/mcp')).toEqual(expected);
+            mockReply = () => new Response(`data: ${JSON.stringify(initialize)}`, { headers: { 'content-type': sse } });
+            expect(await probeRemoteMcp('https://mcp.a.dev/mcp')).toEqual(expected);
+            mockReply = () => openStream(': ping\n\n', event.slice(0, 40), event.slice(40));
+            expect(await probeRemoteMcp('https://mcp.a.dev/mcp')).toEqual(expected);
+        });
+        it('스트림이 아무것도 보내지 않으면 기다리다 그만 읽는다 — MCP 서버라는 판정은 그대로', async () => {
+            jest.useFakeTimers();
+            try {
+                mockReply = () => openStream();
+                const probing = probeRemoteMcp('https://mcp.a.dev/mcp');
+                await jest.advanceTimersByTimeAsync(10_000);
+                expect(await probing).toEqual({ state: 'mcp' });
+            } finally {
+                jest.useRealTimers();
+            }
+        });
+        it('모양이 다르면 버린다 — 길이는 자른다', async () => {
+            mockReply = () => json({ jsonrpc: '2.0', id: 1, result: { serverInfo: { name: 7, version: ['1'] } } });
+            expect(await probeRemoteMcp('https://mcp.a.dev/mcp')).toEqual({ state: 'mcp' });
+            mockReply = () => json({ jsonrpc: '2.0', id: 1, result: { serverInfo: { name: 'n'.repeat(500) } } });
+            expect((await probeRemoteMcp('https://mcp.a.dev/mcp')).serverInfo?.name).toHaveLength(200);
+        });
     });
     it('자격증명을 보내지 않는다', async () => {
         mockReply = () => json({ jsonrpc: '2.0' });
