@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.197.2](https://github.com/openmake/openmake_llm/compare/v1.197.1...v1.197.2) (2026-12-20)
+
+
+### 📝 문서
+
+* **changelog:** 1.197.2 에 실리는 컴패니언 판 올림([#2711](https://github.com/openmake/openmake_llm/issues/2711))을 적는다 ([9c0beac](https://github.com/openmake/openmake_llm/commit/9c0beacb2cd54a25c11a7d5c1c866f01bb163850))
+
 ## [1.197.1](https://github.com/openmake/openmake_llm/compare/v1.197.0...v1.197.1) (2026-12-20)
 
 
