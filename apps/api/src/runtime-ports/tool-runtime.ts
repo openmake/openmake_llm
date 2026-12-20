@@ -127,6 +127,12 @@ export interface ToolRuntime {
      * listen 전에는 포트 점유 없이 죽을 수 있어 감독을 걸지 않는다(cli cluster·직접 실행 공통).
      */
     onServerReady(): Promise<void>;
+    /**
+     * 프로세스가 종료 절차에 들어갔다 — 종료 신호를 받은 직후, 정리 단계보다 먼저 한 번 부른다(표시만, 기다리지 않는다).
+     * 종료 신호는 런타임이 띄운 자식 프로세스에도 함께 갈 수 있어(프로세스 관리자의 트리 종료) 정리 단계보다 먼저 끊긴다 —
+     * 그 뒤의 끊김은 장애가 아니라 종료의 일부로 다루고, 새로 띄우거나 다시 잇지 않는다. 선택 — 없으면 shutdown() 만 부른다.
+     */
+    beginShutdown?(): void;
     /** graceful shutdown — 외부 프로세스·연결 정리 */
     shutdown(): Promise<void>;
 }
