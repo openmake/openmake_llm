@@ -30,6 +30,12 @@ describe('toPublicTask', () => {
         expect(pub).not.toHaveProperty('in_flight_tool_call_id');
     });
 
+    it('작업의 예약 id(235 — 다시 도는 실행이 예약을 찾는 내부 연결 칸)를 내보내지 않는다 — 응답 계약이 그대로다', () => {
+        const pub = toPublicTask({ ...row, unattended_origin: 'schedule', schedule_id: 'sch-1' }) as Record<string, unknown>;
+        expect(pub).not.toHaveProperty('schedule_id');
+        expect(pub).toHaveProperty('unattended_origin', 'schedule'); // 233 은 종전대로 실린다(이번에 바꾸지 않음)
+    });
+
     it('종전 계약은 그대로 — 체크포인트·이미지·첨부 본문 제외, 첨부 메타와 resumable 포함', () => {
         const pub = toPublicTask(row) as Record<string, unknown>;
         expect(pub).not.toHaveProperty('checkpoint');

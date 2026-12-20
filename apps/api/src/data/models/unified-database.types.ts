@@ -173,6 +173,8 @@ export interface AgentTask {
     thinking_level?: string | null;
     /** 무인 출처(233) — 'schedule' | 'trigger'. 재개 때 무인 판단(역할 모델 전환 auto)에 쓴다. NULL 은 사람이 만든 작업 */
     unattended_origin?: string | null;
+    /** 이 작업을 만든 예약(235, FK 없음) — 다시 도는 실행이 예약 전용 입력을 되살린다(schedule-run-inputs). 이어가기 후속은 부모 값. NULL 은 예약 작업이 아님. 응답에는 싣지 않는다 */
+    schedule_id?: string | null;
     /** "나머지 모두 승인" 플래그 영속(124) — 재개 시 승인 레지스트리에 복원 */
     auto_approve?: boolean;
     /** 완료 출구 구분(091) — 'final_answer' | 'terminate'. 미완료/기존 행은 NULL */

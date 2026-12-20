@@ -59,8 +59,8 @@ describe('runScheduleTick — 발화', () => {
         repo.getDue.mockResolvedValue([s]);
         repo.getLastTaskState.mockResolvedValue({ status: 'completed', updatedAt: new Date(NOW) });
         await runScheduleTick(NOW);
-        // 무인 출처(233)를 행에 남긴다 — 주차했다 재개돼도 무인으로 판단(역할 모델 전환 auto)
-        expect(createAgentTask).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u1', idempotencyKey: scheduleFireKey('s1', s.next_run_at), unattendedOrigin: 'schedule' }));
+        // 무인 출처(233)·예약 id(235)를 행에 남긴다 — 주차했다 재개돼도 무인으로 판단하고, 다시 도는 실행이 이 예약을 찾아 예약 전용 입력을 되살린다
+        expect(createAgentTask).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u1', idempotencyKey: scheduleFireKey('s1', s.next_run_at), unattendedOrigin: 'schedule', scheduleId: 's1' }));
         expect(dispatchAgentTask).toHaveBeenCalledTimes(1);
         expect(repo.markRun).toHaveBeenCalledWith('s1', expect.any(Number), dispatchAgentTask.mock.calls[0][0].taskId, false);
         expect(repo.recordRun).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'fired' }));

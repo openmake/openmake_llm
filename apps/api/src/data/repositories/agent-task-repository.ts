@@ -47,6 +47,8 @@ export type AgentTaskCreateParams = {
     idempotencyKey?: string;
     /** 무인 출처(233) — 예약 실행기·트리거가 만든 작업. 미지정은 사람이 만든 작업(NULL) */
     unattendedOrigin?: AgentTaskUnattendedOrigin;
+    /** 이 작업을 만든 예약(235) — 예약 실행기가 주고, 이어가기 후속은 부모 값을 준다. 미지정은 NULL */
+    scheduleId?: string;
 } & AgentTaskChainCreateParams;
 
 /** 이어가기 후속 시드(#1473) — 생성 입력에 더해 후속이 처음부터 가져야 하는 값 전부. lease 가 없으면(소유권 꺼짐) 소유권 열을 비운다. */
@@ -96,6 +98,11 @@ function createColumns(params: AgentTaskCreateParams): { cols: string[]; values:
     if (params.unattendedOrigin !== undefined) {
         cols.push('unattended_origin');
         values.push(params.unattendedOrigin);
+    }
+    // 예약 id 도 값이 있을 때만 — 예약이 아닌 생성 경로는 235 미적용 배포에서도 그대로 돈다.
+    if (params.scheduleId !== undefined) {
+        cols.push('schedule_id');
+        values.push(params.scheduleId);
     }
     for (const [col, v] of chainCreateColumns(params)) { cols.push(col); values.push(v); } // 장기 실행 체인(188) — 값이 있을 때만
     return { cols, values };
