@@ -219,7 +219,7 @@ export class AgentTaskService {
             // 이미 후속을 만든 로컬 세그먼트의 재실행은 같은 worktree 를 후속과 함께 고치지 않게 곧바로 후속을 따른다(continuation-hook) — 토큰 복원 뒤: 마감 update 가 누적값을 싣는다
             if (input.resume && input.executor === 'local' && await finishIfAlreadyContinued({ preTask, userRole, update })) { continuedToSuccessor = true; return; }
             if (input.resume && preTask?.auto_approve) getApprovalRegistry().setAutoApprove(taskId, true);
-            // 승인 정책(183) — 처음 시작이면 남기고, 재개면 남긴 값으로 되살린다(주차 재개는 요청 본문이 없다).
+            // 승인 정책(183) — 처음 시작이면 남기고, 재개면 남긴 값으로 되살린다(주차 재개는 요청 본문이 없다). 재개에서 조직 하한이 올렸으면 그 값을 남긴다(화면이 실제 정책을 보인다).
             const approvalPolicy = effectiveApprovalPolicy(input, preTask?.approval_policy);
             userCtx.approvalPolicy = approvalPolicy; // 도구 호출 감사의 판정 근거(tool-execution-guard toolCallPolicyBasis)
             await persistApprovalPolicy(taskId, input);
