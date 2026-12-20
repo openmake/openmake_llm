@@ -13,7 +13,8 @@
  *   응답하면 재개하고, 상한(`MODEL_WAIT_MAX_MS`)을 넘기면 실패(model_wait_expired)로 끝낸다.
  *   주차 스윕(hitl-park)은 이 사유의 작업을 재개·만료하지 않는다.
  * - 예약 실행기의 처음 실행(무인 + failOnModelOutage)은 대상이 아니다 — 그 실행에는 자체 재실행 규칙이 붙어 있다(schedule-outcome).
- *   다시 도는 예약 실행(부팅 복구·주차 재개·후속 세그먼트)은 무인이어도 재실행을 맡을 쪽이 없어 주차한다.
+ *   다시 도는 예약 실행(부팅 복구·주차 재개·후속 세그먼트)은 무인이어도 재실행을 맡을 쪽이 없어 주차한다. 그 대기가 만료되면 실행 밖 종료로
+ *   예약에 반영한다(out-of-run-terminal) — 모델 미도달 재실행 없이 실패로 센다(이미 상한만큼 모델이 돌아오지 않았다).
  *
  * @module services/agent-task/model-wait
  */
@@ -33,6 +34,7 @@ import { createLogger } from '../../utils/logger';
 import { chooseAgentModel, isModelOutageError } from './role-client';
 import { decideTaskEgress } from './task-egress';
 import { listParkedTasksPaged } from './parked-pages';
+import { endTaskOutOfRun } from './out-of-run-terminal';
 import { AgentTaskAbort, AgentTaskParked, type AgentTaskInputFile } from './types';
 
 const logger = createLogger('AgentTaskModelWait');
@@ -147,8 +149,9 @@ async function sweepModelWaitTasksOnce(): Promise<{ resumed: number; expired: nu
             const action = modelWaitAction({ modelUp: await up, waitedMs: modelWaitElapsedMs(t), maxMs: AGENT_TASK_TURN_LOOP.MODEL_WAIT_MAX_MS });
             if (action === 'resume') { if (await resumeParkedTask(t.id)) out.resumed++; continue; }
             if (action === 'expire') {
-                // (A2) 읽은 주차 표식이 그대로일 때만 — 조회·모델 확인 사이에 재개됐거나 다시 대기에 들어간 작업은 덮지 않는다
-                if (await repo.failParkedTask(t.id, { parkEventId: t.park_event_id, reason: AGENT_TASK_MODEL_WAIT_REASON, error: AGENT_TASK_MODEL_WAIT_EXPIRED_ERROR })) {
+                // (A2) 읽은 주차 표식이 그대로일 때만 — 조회·모델 확인 사이에 재개됐거나 다시 대기에 들어간 작업은 덮지 않는다.
+                // 실행 밖 종료 — 예약 작업이면 실행 안 종료와 같은 결과 반영·알림(out-of-run-terminal; 재실행 없이 실패로 센다)
+                if (await endTaskOutOfRun(t.id, () => repo.failParkedTask(t.id, { parkEventId: t.park_event_id, reason: AGENT_TASK_MODEL_WAIT_REASON, error: AGENT_TASK_MODEL_WAIT_EXPIRED_ERROR }))) {
                     out.expired++;
                     await stopTaskBrowser(t.id, { saveState: true }); // 실행 루프 밖에서 끝난다 — 주차 동안 남겨 둔 브라우저를 내린다
                 }

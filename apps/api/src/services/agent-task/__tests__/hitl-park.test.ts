@@ -27,6 +27,9 @@ const getParkReason = jest.fn(async (_id: string): Promise<string | null> => nul
 jest.mock('../../../data/repositories/agent-task-park-repository', () => ({ AgentTaskParkRepository: jest.fn().mockImplementation(() => ({ getParkReason })) }));
 const utimes = jest.fn(async () => undefined);
 jest.mock('fs/promises', () => ({ utimes: (...a: unknown[]) => utimes(...(a as [])) }));
+// 실행 밖 종료 공용 지점 — 쓰기를 그대로 돌리고 어느 작업에 불렸는지만 본다(후처리는 out-of-run-terminal.test)
+const endTaskOutOfRun = jest.fn(async (_id: string, write: () => Promise<boolean>) => write());
+jest.mock('../out-of-run-terminal', () => ({ endTaskOutOfRun: (id: string, w: () => Promise<boolean>) => endTaskOutOfRun(id, w) }));
 
 import { resumeParkedTask, sweepParkedTasks, expireParkedTasks, AGENT_TASK_PARK_EXPIRED_ERROR } from '../hitl-park';
 import { AGENT_TASK_LIMITS } from '../../../config/runtime-limits';
@@ -115,6 +118,8 @@ describe('sweepParkedTasks', () => {
         await expect(sweepParkedTasks()).resolves.toEqual({ resumed: 1, expired: 1, touched: 1 });
         // 실행 루프 밖의 종료 — 알림 표식을 남겨 주기 점검이 사용자에게 알리게 한다(174)
         expect(failParkedTask).toHaveBeenCalledWith('t2', expect.objectContaining({ error: AGENT_TASK_PARK_EXPIRED_ERROR }));
+        // 실행 밖 종료 공용 지점으로 쓴다 — 예약 작업이면 실행 안 종료와 같은 결과 반영·알림(만료한 작업에만 한 번)
+        expect(endTaskOutOfRun.mock.calls.map((c) => c[0])).toEqual(['t2']);
         expect(utimes).toHaveBeenCalledWith('/ws/t3', expect.any(Date), expect.any(Date));
     });
 
@@ -217,6 +222,8 @@ describe('expireParkedTasks — 상한 초과 판정만 따로 자주(재개·wo
         expect(failParkedTask).toHaveBeenCalledWith('d', expect.objectContaining({ error: 'device_wait_expired' }));
         expect(failParkedTask).toHaveBeenCalledWith('b', expect.objectContaining({ error: 'browser_takeover_expired' }));
         expect(failParkedTask).toHaveBeenCalledWith('h', expect.objectContaining({ error: AGENT_TASK_PARK_EXPIRED_ERROR }));
+        // 기기 대기·브라우저 인계·질문 주차 만료 모두 실행 밖 종료 공용 지점으로 쓴다
+        expect(endTaskOutOfRun.mock.calls.map((c) => c[0])).toEqual(['d', 'b', 'h']);
     });
 
     it('상한 안·재개 가능한 작업은 건드리지 않고, 재개 시도·workspace 갱신도 하지 않는다', async () => {
@@ -235,6 +242,7 @@ describe('expireParkedTasks — 상한 초과 판정만 따로 자주(재개·wo
         expect(claimParkedTask).not.toHaveBeenCalled();
         expect(getAgentTask).not.toHaveBeenCalled();
         expect(utimes).not.toHaveBeenCalled();
+        expect(endTaskOutOfRun).not.toHaveBeenCalled();
     });
 
     it('조회·개별 처리 실패는 삼킨다', async () => {
