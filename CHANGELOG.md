@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.197.6](https://github.com/openmake/openmake_llm/compare/v1.197.5...v1.197.6) (2026-12-20)
+
+
+### 🐛 버그 수정
+
+* **agent-task:** 다시 도는 예약 작업은 모델 장애 때 종전대로 모델 대기 주차를 한다 ([f7027a3](https://github.com/openmake/openmake_llm/commit/f7027a34d4baf80eed285faa7189d9c1d0af2861))
+* **agent-task:** 부팅 복구·주차 재개·후속 세그먼트로 다시 도는 예약 작업도 무인 표시를 되살린다 ([6252d42](https://github.com/openmake/openmake_llm/commit/6252d420e6e2adce2e981ca27d21bc9bde403dc0))
+* **agent-task:** 추론 수준도 디스패치 때 남기고, 처음부터 다시 시작하는 복구가 그 값으로 돈다 ([ba37bb2](https://github.com/openmake/openmake_llm/commit/ba37bb26727515eaa9894122eedaa688b7fd650d))
+
 ## [1.197.5](https://github.com/openmake/openmake_llm/compare/v1.197.4...v1.197.5) (2026-12-20)
 
 
