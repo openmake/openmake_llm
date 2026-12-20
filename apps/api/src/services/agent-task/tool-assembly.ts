@@ -1,7 +1,7 @@
 /**
  * Agent Task LLM 도구 세트 조립 — AgentTaskService 에서 분리 (파일 크기 가드).
  *
- * 샌드박스 활성 시: 샌드박스 도구 + 정적 extraTools 화이트리스트 + (2-A) 목표 관련 동적 도구를
+ * 샌드박스 활성 시: 샌드박스 도구 + 정적 extraTools 화이트리스트 + add-on 이 고른 소수(includeTools) + (2-A) 목표 관련 동적 도구를
  * 조립한다. 전체 MCP 카탈로그(~150)는 vLLM 문법 컴파일 폭주를 유발하므로 예산으로 캡한다.
  * extraToolNames 는 호스트 실행(비-샌드박스) 도구 집합 — 디스패치가 HITL 승인 게이트 적용에 쓴다.
  *
@@ -59,6 +59,11 @@ export async function assembleAgentTools(params: {
     injectedSkillIds?: ReadonlySet<string>;
     /** 작업 소유자 id — 본인 소유 비공개 스킬(확장 설치분 등)을 카탈로그에 포함. */
     userId?: string;
+    /**
+     * 목표 관련성 선별과 무관하게 실을 도구를 고른다(add-on 훅 — 그 도구로 할 일이 있는 사용자에게만). 실을 수 있는 카탈로그
+     * (내부 전용·정책 바닥을 거른 뒤)의 이름을 받아 그 안에서 고른다. 샌드박스·degrade 분기만 — legacy 는 이미 전체 카탈로그다.
+     */
+    includeTools?: (toolNames: readonly string[]) => Promise<readonly string[]>;
 }): Promise<AssembledTools> {
     const { taskRuntime, sandboxCfg, goal, injectedSkillIds, userId } = params;
     const extraToolNames = new Set<string>();
@@ -140,31 +145,49 @@ export async function assembleAgentTools(params: {
         return extra;
     };
 
+    // add-on 이 고른 도구(includeTools) — 이미 실린 이름은 건너뛰고 호스트 실행 도구로 올린다(승인 게이트 대상). 고르기 실패는 없는 것으로(fail-open).
+    const buildIncluded = async (taken: ReadonlySet<string>): Promise<ToolDefinition[]> => {
+        if (!params.includeTools) return [];
+        let names: ReadonlySet<string>;
+        try {
+            names = new Set(await params.includeTools(mcpTools.map((t) => t.function.name)));
+        } catch (e) {
+            logger.warn(`[AgentTask] 포함 도구 고르기 실패 — 없이 진행: ${e instanceof Error ? e.message : String(e)}`);
+            return [];
+        }
+        const included = mcpTools.filter((t) => names.has(t.function.name) && !taken.has(t.function.name));
+        for (const t of included) extraToolNames.add(t.function.name);
+        if (included.length > 0) logger.info(`[AgentTask] 포함 도구 ${included.length}개 합류 (${included.map((t) => t.function.name).join(', ')})`);
+        return included;
+    };
+
     if (taskRuntime) {
         const sandboxTools = taskRuntime.getLLMTools();
         const sandboxNames = new Set(sandboxTools.map((t) => t.function.name));
         const staticExtra = buildExtra(sandboxNames);
+        const included = await buildIncluded(new Set([...sandboxNames, ...extraToolNames]));
         // 2-A/5-4 동적 도구: 목표 관련성 top-K MCP 도구를 예산 내에서 합류. 호스트 실행이므로
         // extraToolNames 에 등록해 디스패치가 extra 도구와 동일하게 HITL 승인 게이트를 적용한다.
-        // 관련성/유사도 임계 미만은 제외 → 문법 컴파일 폭주 재유발 없음.
-        const budget = AGENT_TASK_LIMITS.DYNAMIC_TOOLS_BUDGET - sandboxTools.length - staticExtra.length;
+        // 관련성/유사도 임계 미만은 제외 → 문법 컴파일 폭주 재유발 없음. 포함 도구도 정적 도구처럼 예산에서 뺀다(총량 그대로).
+        const budget = AGENT_TASK_LIMITS.DYNAMIC_TOOLS_BUDGET - sandboxTools.length - staticExtra.length - included.length;
         const selectOpts = { budget, exclude: new Set<string>([...sandboxNames, ...extraToolNames]), costUserId: userId };
         const dynamicExtra: ToolDefinition[] = AGENT_TASK_LIMITS.DYNAMIC_TOOLS_MODE === 'embedding'
             ? await selectRelevantToolsEmbedding(goal, mcpTools, selectOpts) // 실패 시 내부 키워드 폴백
             : selectRelevantTools(goal, mcpTools, selectOpts);
         for (const t of dynamicExtra) extraToolNames.add(t.function.name);
         if (dynamicExtra.length > 0) {
-            logger.info(`[AgentTask] 동적 도구 ${dynamicExtra.length}개 합류 (${AGENT_TASK_LIMITS.DYNAMIC_TOOLS_MODE}, 예산 ${budget}, 총 ${sandboxTools.length + staticExtra.length + dynamicExtra.length})`);
+            logger.info(`[AgentTask] 동적 도구 ${dynamicExtra.length}개 합류 (${AGENT_TASK_LIMITS.DYNAMIC_TOOLS_MODE}, 예산 ${budget}, 총 ${sandboxTools.length + staticExtra.length + included.length + dynamicExtra.length})`);
         }
-        return assembled(hideFloorDenied(await withSkillCatalog([...staticExtra, ...dynamicExtra, ...sandboxTools])));
+        return assembled(hideFloorDenied(await withSkillCatalog([...staticExtra, ...included, ...dynamicExtra, ...sandboxTools])));
     }
 
     if (sandboxCfg.enabled) {
         // 샌드박스 ENABLED 인데 생성 실패(degrade): 전체 카탈로그(~150)는 hang 을 유발하므로
-        // 화이트리스트 도구만으로 진행 — 셸 작업은 불가하나 검색·이미지·작성 작업은 계속 가능.
+        // 화이트리스트 도구(+ add-on 이 고른 소수)만으로 진행 — 셸 작업은 불가하나 검색·이미지·작성 작업은 계속 가능.
         const tools = buildExtra(new Set<string>());
         logger.warn(`[AgentTask] 샌드박스 미가용 — extraTools(${extraToolNames.size}개)만으로 진행 (전체 카탈로그 미전달)`);
-        return assembled(hideFloorDenied(await withSkillCatalog(tools)));
+        const included = await buildIncluded(new Set(extraToolNames));
+        return assembled(hideFloorDenied(await withSkillCatalog([...tools, ...included])));
     }
 
     // 샌드박스 OFF(legacy) 경로 — 기존대로 전체 MCP 도구 사용.

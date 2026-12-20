@@ -76,7 +76,9 @@ import { assembleAgentTools } from './agent-task/tool-assembly';
 import { appendPolicyHiddenToolsNote } from './agent-task/policy-hidden-tools-note';
 import { callAgentTurnWithContext } from './agent-task/turn-context';
 import { CacheUsageTally } from './agent-task/cache-usage';
-import { buildAgentTaskSystemContent, resolveSkillToolBindings } from './agent-task/skill-block';
+import { buildAgentTaskSystemParts, resolveSkillToolBindings } from './agent-task/skill-block';
+import { insertUserSystemPromptParts } from './agent-task/user-prompt-parts';
+import { collectAgentTaskIncludeTools } from './chat-service/turn-integrations';
 import { ensureAddonStates } from './addon/addon-state';
 import { detectLanguage } from '../chat/language-policy';
 
@@ -231,15 +233,11 @@ export class AgentTaskService {
 
             // resume 은 checkpoint(end-of-turn conversation)에서 복원, 새 시작은 system 에 활성 스킬
             // 지식(prompt_md)+크로스-task 학습(5-2, 플래그 OFF/실패 시 '') 주입. resume 은 old system 유지.
-            const conversation: ChatMessage[] = input.resume
-                ? [...input.resume.conversation]
-                : [
-                    {
-                        role: 'system',
-                        content: await buildAgentTaskSystemContent(userId, goal, taskId),
-                    },
-                    { role: 'user', content: goal },
-                ];
+            // 새 시작의 공통 정적 앞부분(head) 뒤에는 도구 조립 뒤 사용자별 고정 조각을 끼운다(agent-task/user-prompt-parts).
+            const freshSystem = input.resume ? null : await buildAgentTaskSystemParts(userId, goal, taskId);
+            const conversation: ChatMessage[] = freshSystem
+                ? [{ role: 'system', content: freshSystem.head + freshSystem.tail }, { role: 'user', content: goal }]
+                : [...(input.resume?.conversation ?? [])];
             const startTurn = input.resume?.fromTurn ?? 0;
 
             // fresh 재실행 시 이전 시도의 checkpoint 도 함께 리셋 — 남겨두면 turn 1 완료 전
@@ -350,10 +348,11 @@ export class AgentTaskService {
             const { tools, extraToolNames, removedForInternalOnly, serverToolsHiddenByPolicy } = await assembleAgentTools({
                 mcpTools, taskRuntime, sandboxCfg, goal,
                 injectedSkillIds: new Set(skillBindings.map((b) => b.skill_id)),
-                userId,
+                userId, includeTools: (toolNames) => collectAgentTaskIncludeTools({ userId: String(userId), toolNames }),
             });
             // 정책 none 으로 외부 MCP 서버 도구를 뺐으면 새 대화 system 에 이유를 한 번 알린다(재개는 체크포인트 그대로) — agent-task/policy-hidden-tools-note
             appendPolicyHiddenToolsNote(conversation, { resume: !!input.resume, serverToolsHidden: serverToolsHiddenByPolicy });
+            await insertUserSystemPromptParts(conversation, { resume: !!input.resume, staticHead: freshSystem?.head ?? '', userId: String(userId), toolNames: tools.map((t) => t.function.name) });
             void auditInternalOnly({ taskId, userId: String(userId), blockedModel: roleState.blockedExternal, removedTools: removedForInternalOnly, egress: taskEgress });
 
             // 턴 중간 재개(124): 결과 없는 tool_call 로 끝난 체크포인트는 LLM 재호출 없이 남은 호출만 실행(turn-reentry).
