@@ -91,7 +91,7 @@ export function sourceDeps(over: Partial<SourceDeps> & { git?: GitFetcher } = {}
         makeArchiveFetcher: () => git,
         packages: packagesOf({}),
         packageReadme: async () => null,
-        probeRemote: async () => 'mcp',
+        probeRemote: async () => ({ state: 'mcp' }),
         registryServer: async () => null,
         serverTemplate: async () => null,
         ...over,

@@ -117,6 +117,14 @@ export const SOURCE_SCHEMES = { npm: 'npm:', pypi: 'pypi:', registry: 'registry:
 const LOCAL_KINDS: ReadonlySet<InstallSourceKind> = new Set(['template', 'upload']);
 export const isLocalSource = (url: string): boolean => LOCAL_KINDS.has(sourceKindOf(url));
 
+/**
+ * 원본이 이름을 적지 않아 이 앱이 주소·서버 응답에서 이름을 짓는 원본 — 이름 짓는 규칙이 바뀌거나 서버가 밝히는 이름이
+ * 바뀌어도 같은 설치다. 그래서 이전 설치를 이름이 아니라 주소로도 찾는다(`install/plan`). 저장소·아카이브는 한 원본에
+ * 이름이 다른 플러그인이 여럿일 수 있고, 붙여 넣은 설정은 주소에 이름이 들어 있어 뺀다.
+ */
+const DERIVED_NAME_KINDS: ReadonlySet<InstallSourceKind> = new Set(['remote', 'package', 'registry']);
+export const hasDerivedName = (kind: InstallSourceKind): boolean => DERIVED_NAME_KINDS.has(kind);
+
 /** 남에게 공개할 수 있는 주소들인가 — 올린 파일은 되찾을 수 없고, 붙여 넣은 설정의 실행 인자와 주소의 `?…` 에는 비밀이 있을 수 있다. 공개하면 요청한 주소도 남에게 간다 */
 export const isShareableSource = (...urls: ReadonlyArray<string | null | undefined>): boolean =>
     urls.every((url) => !url || (!url.startsWith(SOURCE_SCHEMES.config) && !url.startsWith(SOURCE_SCHEMES.upload) && !url.includes('?')));

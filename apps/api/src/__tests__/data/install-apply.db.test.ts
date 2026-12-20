@@ -8,6 +8,8 @@
 import { Pool } from 'pg';
 import { validateExtensionManifest } from '../../agents/git-ingest/extension-manifest-validator';
 import { applyInstallPlan } from '../../install/apply';
+import { synthesizeManifest } from '../../install/declared';
+import { digest, sourceOf } from '../../install/serverless-source';
 import { fakeGit, latest, packagesOf, sourceDeps, superpowersHookEntries } from '../../install/__tests__/stubs';
 import { readInstallRecord } from '../../install/install-record';
 import { buildInstallPlan } from '../../install/plan';
@@ -596,6 +598,51 @@ describeOrSkip('설치 적용', () => {
             expect(created.stored.plan).toMatchObject({ mode: 'update', components: [{ change: 'changed' }] });
             await service().applyPlan({ userId: USER, planId: created.stored.id });
             expect(await servers()).toMatchObject([{ id: before.id, args: ['-y', 'notes-mcp@1.1.0'] }]);
+        });
+
+        it('원격 주소 — 이름 짓는 규칙이 바뀌어도 같은 설치·같은 서버를 이어 쓰고, 사람이 바꾼 서버 이름을 되돌리지 않는다', async () => {
+            // 운영 2026-12-21 의 상태 — 종전 규칙이 호스트(.go.kr)에서 `go` 를 이름으로 골랐고, 사람이 서버 이름만 `law-mcp` 로 바꿨다
+            const REMOTE = 'https://www.example.go.kr/lawmcp';
+            const old = sourceOf({ userId: USER, isAdmin: false, url: REMOTE, address: REMOTE }, {
+                owner: 'www.example.go.kr', repo: 'go', commit: digest(REMOTE), path: 'mcp.json',
+                manifest: synthesizeManifest({ name: 'go', version: '0.0.0', mcpServers: { go: { type: 'http', url: REMOTE } } }),
+            });
+            const { result } = await service().applyPlan({ userId: USER, planId: (await planOf(old)).id });
+            const [before] = await servers();
+            expect(before.name).toBe('go');
+            await q(`UPDATE mcp_servers SET name = 'law-mcp' WHERE id = $1`, [before.id]);
+
+            // 이제 이름은 서버가 밝힌 것(law-mcp) — 주소로 다시 설치해도 새 설치가 아니다
+            const deps = { probeRemote: async () => ({ state: 'mcp' as const, serverInfo: { name: 'law-mcp', version: '1.1.0' } }) };
+            const again = await viaAddress(REMOTE, deps);
+            expect(again.plan).toMatchObject({ mode: 'current', existing: { extensionId: result.extensionId }, removals: [], extension: { name: 'go', declaredName: 'law-mcp' } });
+            expect(again.plan!.components).toMatchObject([{ kind: 'mcp', serverKey: 'law-mcp', name: 'law-mcp', existingId: before.id, change: 'same', selected: true }]);
+            await service().applyPlan({ userId: USER, planId: again.id });
+
+            // 업데이트 확인·업데이트도 같은 행 — 새로 들어올 것이 없고, 지우는 것도 없다
+            const svc = new InstallService(mockPool, () => sourceDeps(deps));
+            expect(await svc.checkUpdate(result.extensionId, actor)).toMatchObject({ updateAvailable: false, addedComponents: 0 });
+            const update = await svc.createPlan({ extensionId: result.extensionId }, actor);
+            if (update.kind !== 'plan') throw new Error('계획이 아님');
+            expect(update.stored.plan).toMatchObject({ mode: 'current', removals: [], components: [{ existingId: before.id, name: 'law-mcp', change: 'same' }] });
+            await service().applyPlan({ userId: USER, planId: update.stored.id });
+
+            expect(await servers()).toMatchObject([{ id: before.id, name: 'law-mcp', status: 'active' }]);
+            expect(await q(`SELECT id FROM user_extensions WHERE user_id = $1 AND status = 'active'`, [USER])).toEqual([{ id: result.extensionId }]);
+        });
+
+        it('원격 주소 — 같은 주소의 설치가 없으면 서버가 밝힌 이름으로 새로 설치한다', async () => {
+            const deps = { probeRemote: async () => ({ state: 'mcp' as const, serverInfo: { name: 'law-mcp', version: '1.1.0+build.7' } }) };
+            const stored = await viaAddress('https://www.example.go.kr/lawmcp', deps);
+            expect(stored.plan).toMatchObject({ mode: 'install', extension: { name: 'law-mcp', version: '1.1.0+build.7' }, components: [{ serverKey: 'law-mcp', name: 'law-mcp', change: 'new' }] });
+            await service().applyPlan({ userId: USER, planId: stored.id });
+            expect(await servers()).toMatchObject([{ name: 'law-mcp', status: 'active' }]);
+            // 다른 주소는 다른 설치 — 같은 이름은 기존 규칙대로 확장·서버 모두 구분을 붙인다(`config/extension-naming`)
+            const other = await viaAddress('https://mcp.example.co.kr/lawmcp', deps);
+            expect(other.plan).toMatchObject({ mode: 'install', extension: { name: 'law-mcp-mcp-example-co-kr' }, components: [{ change: 'new' }] });
+            await service().applyPlan({ userId: USER, planId: other.id });
+            const names = (await servers()).map((s) => s.name);
+            expect([names.length, new Set(names).size, names[0]]).toEqual([2, 2, 'law-mcp']);
         });
 
         it('저장소 주소 — 선택 입력은 비워도 설치되고, 채우면 저장된다', async () => {

@@ -25,11 +25,16 @@ function withoutVersions(launcher: 'npx' | 'uvx', args: readonly string[]): stri
     return args.map((arg, i) => (i <= program ? bare(arg) : arg));
 }
 
-function launchOf({ transport, command, args, url }: McpTarget): string {
+function launchOf({ transport, command, args, url }: Omit<McpTarget, 'env'>): string {
     if (transport !== 'stdio') return `${url}`;
     return JSON.stringify([command, ...(command === 'npx' || command === 'uvx' ? withoutVersions(command, args) : args)]);
 }
 
+/** 같은 곳을 띄우는가 — 원격은 주소, 그 밖은 실행 명령(패키지 버전 제외). 환경변수는 보지 않는다 */
+export function isSameLaunch(stored: Omit<McpTarget, 'env'>, next: Omit<McpTarget, 'env'>): boolean {
+    return launchOf(stored) === launchOf(next);
+}
+
 export function isSameTarget(stored: McpTarget, next: McpTarget): boolean {
-    return launchOf(stored) === launchOf(next) && Object.entries(next.env).every(([key, value]) => stored.env[key] === value);
+    return isSameLaunch(stored, next) && Object.entries(next.env).every(([key, value]) => stored.env[key] === value);
 }

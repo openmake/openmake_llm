@@ -497,6 +497,45 @@ describe('업데이트', () => {
         expect(skill(p, 'c')).toMatchObject({ change: 'new', existingId: null, selected: true });
     });
 
+    describe('이 앱이 이름을 짓는 원본 — 이름이 달라져도 같은 설치·같은 서버', () => {
+        const URL = 'https://www.example.go.kr/lawmcp';
+        const remote = (name: string, over: Partial<InstallSource> = {}) => source({}, {
+            kind: 'remote', address: URL, url: URL, path: 'mcp.json', owner: 'www.example.go.kr', repo: name,
+            request: { url: URL, ref: null, path: null, choice: null, catalogSubpath: null, pinEntrySha: false }, ...over,
+        }, { name, version: '0.0.0', mcpServers: { [name]: { type: 'http', url: URL } } });
+        const remoteRow = (over: Partial<InstalledMcpServerRow> = {}) => mcpRow({
+            name: 'law-mcp', serverKey: 'go', transport: 'streamable-http', command: null, args: [], url: URL, env: {}, ...over,
+        });
+
+        it('같은 원본의 설치가 하나뿐이면 그것 — 서버 행은 같은 주소로 찾고 사람이 바꾼 이름을 둔다', async () => {
+            rows = [row({ name: 'go', source_url: URL, source_ref: 'c'.repeat(40) })];
+            mockMcpRows.push(remoteRow());
+            const p = await build(remote('law-mcp'));
+            expect(p).toMatchObject({ mode: 'current', existing: { extensionId: 'ext-1' }, extension: { name: 'go', declaredName: 'law-mcp' }, removals: [] });
+            expect(mcp(p, 'law-mcp')).toMatchObject({ existingId: 'm-1', name: 'law-mcp', change: 'same' });
+        });
+        it('같은 원본의 설치가 여럿이거나, 저장소이거나, 고른 항목이 다르면 이름으로만 찾는다', async () => {
+            // 비어 있지 않은 설치여야 한다 — 구성요소를 다 지운 설치는 어차피 새 설치로 본다
+            mockMcpRows.push(remoteRow());
+            rows = [row({ name: 'go', source_url: URL }), row({ id: 'ext-2', name: 'go-2', source_url: URL })];
+            expect((await build(remote('law-mcp'))).mode).toBe('install');
+            rows = [row({ name: 'other' })];
+            expect((await build(source({ 'skills/a/SKILL.md': skillMd('a') }))).mode).toBe('install');
+            rows = [row({ name: 'go', source_url: URL })];
+            const chosen = remote('law-mcp', { kind: 'registry', request: { url: URL, ref: null, path: null, choice: 'sse', catalogSubpath: null, pinEntrySha: false } });
+            expect((await build(chosen)).mode).toBe('install');
+        });
+        it('서버 행 — 같은 주소의 행이 둘이거나 다른 선언이 키로 가져가면 고르지 않는다', async () => {
+            rows = [row({ name: 'go', source_url: URL })];
+            mockMcpRows.push(remoteRow(), remoteRow({ id: 'm-2', name: 'law-mcp-2', serverKey: 'go-2' }));
+            const twice = await build(remote('law-mcp'));
+            expect(mcp(twice, 'law-mcp')).toMatchObject({ existingId: null, change: 'new' });
+            mockMcpRows.splice(0, mockMcpRows.length, remoteRow({ serverKey: 'docs' }));
+            const keyed = await build(source(mcpJson({ docs: { type: 'http', url: URL }, law: { type: 'http', url: URL } }), { url: URL, kind: 'remote' }));
+            expect([mcp(keyed, 'docs').existingId, mcp(keyed, 'law').existingId]).toEqual(['m-1', null]);
+        });
+    });
+
     it('내용이 같으면 same, 커밋이 같으면 current', async () => {
         const first = await build(source({ 'skills/a/SKILL.md': skillMd('a') }));
         const a = skill(first, 'a');

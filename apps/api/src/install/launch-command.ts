@@ -6,7 +6,11 @@
  *
  * @module install/launch-command
  */
+import { isIP } from 'net';
 import { GENERIC_SERVER_NAMES } from '../config/extension-source';
+import {
+    GENERIC_HOST_LABELS, GENERIC_SERVER_NAME_NUMBER_RE, GENERIC_SERVER_NAME_TOKENS, SECOND_LEVEL_PUBLIC_SUFFIXES, SERVER_NAME_LIMITS,
+} from '../config/install-server-name';
 import {
     ADDRESS_LIMITS as L, LAUNCHER_ALIASES, LAUNCHER_FLAGS, MCP_ADD_BOOLEAN_FLAGS, MCP_ADD_COMMAND_RE, MCP_ADD_IGNORED_FLAGS,
     MCP_ADD_VALUE_FLAGS, REMOTE_BRIDGE_PACKAGES, SHELL_COMMAND_FLAG_RE, SHELL_WRAPPERS,
@@ -91,11 +95,53 @@ export function serverKeyOfPackage(identifier: string): string {
     return serverKeyOf(scope && GENERIC_SERVER_NAMES.has(short.toLowerCase()) ? scope : short);
 }
 
-/** 주소 → 서버 이름(mcp.context7.com → context7) */
+/** 이름으로 쓰기에 너무 일반적인가 — 짧거나, `-`·`_` 로 나눈 조각이 모두 일반 낱말·번호다 */
+function isGenericKey(key: string): boolean {
+    return key.length < SERVER_NAME_LIMITS.MIN_CHARS
+        || key.split(/[-_]+/).every((t) => t === '' || GENERIC_SERVER_NAME_TOKENS.has(t) || GENERIC_SERVER_NAME_NUMBER_RE.test(t));
+}
+
+/**
+ * 서버가 밝힌 이름(initialize 응답의 serverInfo.name) → 서버 이름. 믿을 수 없는 입력이다 — 허용 글자로 바꾸고,
+ * 남는 것이 없거나 너무 일반적이면(`mcp-server`·`fastmcp`) null 이라 다음 후보(주소)로 넘어간다.
+ */
+export function serverKeyOfServerInfo(raw: unknown): string | null {
+    if (typeof raw !== 'string') return null;
+    const key = serverKeyOf(raw);
+    return isGenericKey(key) ? null : key;
+}
+
+/**
+ * 호스트 → 등록 도메인의 이름 조각(`mcp.context7.com` → `context7`, `www.law.go.kr` → `law`). 국가 도메인 2단계 접미사는
+ * 함께 떼고, 용도 조각(`www`·`mcp`·`api`)은 건너뛴다. IP 주소면 null.
+ */
+function hostLabel(hostname: string): string | null {
+    const host = hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+    if (isIP(host) !== 0) return null;
+    const labels = host.split('.').filter((l) => l !== '');
+    if (labels.length < 2) return labels[0] ?? null;
+    const suffix = labels.length > 2 && SECOND_LEVEL_PUBLIC_SUFFIXES.has(labels.slice(-2).join('.')) ? 2 : 1;
+    const named = labels.slice(0, -suffix);
+    return named.filter((l) => !GENERIC_HOST_LABELS.has(l)).pop() ?? named[named.length - 1];
+}
+
+/** 경로의 이름 단서 — 일반 낱말이 아닌 마지막 조각(`/v1/weather/mcp` → `weather`) */
+function pathLabel(pathname: string): string | null {
+    const keys = pathname.split('/').map((s) => {
+        try { return serverKeyOf(decodeURIComponent(s)); } catch { return serverKeyOf(s); }
+    });
+    return keys.filter((k) => !isGenericKey(k)).pop() ?? null;
+}
+
+/**
+ * 주소 → 서버 이름. 호스트의 등록 도메인 이름 조각, 그것이 없거나(IP 주소) 용도 조각뿐이면 경로의 이름 단서.
+ * 둘 다 없으면 호스트 그대로(`203-0-113-7`) — 비지 않는다.
+ */
 export function serverKeyOfUrl(url: string): string {
-    const labels = new URL(url).hostname.replace(/^www\./, '').split('.');
-    const meaningful = labels.slice(0, -1).filter((l) => !['mcp', 'api', 'server'].includes(l));
-    return serverKeyOf(meaningful.pop() ?? labels[0]);
+    const u = new URL(url);
+    const host = hostLabel(u.hostname);
+    const usable = host !== null && !GENERIC_HOST_LABELS.has(host) ? host : null;
+    return serverKeyOf(usable ?? pathLabel(u.pathname) ?? host ?? u.hostname);
 }
 
 /** 고정 버전 — npm 의 `1`·`1.2` 는 그때그때 다른 버전이 실행되는 범위다 */
