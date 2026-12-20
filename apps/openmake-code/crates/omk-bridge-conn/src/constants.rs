@@ -26,6 +26,12 @@ pub const DEVICE_CONFLICT_TEXT: &str = "같은 기기 id 로 다른 앱이 이�
 pub const NOTICE_KINDS: &[&str] = &["approval_pending"];
 /// 알림 도구 이름 상한(UTF-16 단위 — JS `slice`).
 pub const NOTICE_TOOL_NAME_MAX: usize = 100;
+/// `approval_pending` 의 질문 종류(추가 필드 `question`, 2026-12-20) — `model_switch`: 역할 모델 전환 질문 · `ask`: 그 밖의 질문.
+pub const NOTICE_QUESTION_KINDS: &[&str] = &["model_switch", "ask"];
+/// 모르는 질문 종류를 읽는 값 — 뒤에 서버가 더한 종류도 질문인 것은 같다.
+pub const NOTICE_QUESTION_FALLBACK: &str = "ask";
+/// 질문 앞부분(`questionExcerpt`) 상한(UTF-16 단위 — JS `slice`). 서버가 이미 80자(코드 포인트)로 자른 글이다.
+pub const NOTICE_QUESTION_EXCERPT_MAX: usize = 200;
 /// taskId 형식 — 판정(`notice`)도 이 글자를 컴파일해 쓴다.
 pub const TASK_ID_RE_SOURCE: &str = "^[a-zA-Z0-9-]{8,64}$";
 pub const TASK_ID_RE_FLAGS: &str = "";

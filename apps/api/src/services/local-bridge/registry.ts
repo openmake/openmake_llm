@@ -23,6 +23,7 @@ import type { ExtendedWebSocket } from '../../sockets/ws-types';
 import { LOCAL_BRIDGE, BRIDGE_CONFLICT_LOG_INTERVAL_MS, BRIDGE_SILENT_REPLACE_WINDOW_MS } from '../../config/local-bridge';
 import { createLogger } from '../../utils/logger';
 import { probeAlive } from './reregister-probe';
+import type { BridgeNoticePayload } from './bridge-notice-types';
 
 const logger = createLogger('LocalBridge');
 
@@ -59,18 +60,8 @@ export function normalizeCapabilities(raw: unknown): Set<BridgeCapability> | und
     return out;
 }
 
-/**
- * 서버→디바이스 단방향 알림 종류 — 디바이스 코어 NOTICE_KINDS 와 1:1.
- * approval_pending: 로컬 실행 작업이 도구 승인·ask_human 응답을 기다리며 멈췄다(컴패니언이 네이티브 알림).
- */
-export type BridgeNoticeKind = 'approval_pending';
-
-export interface BridgeNoticePayload {
-    notice: BridgeNoticeKind;
-    taskId: string;
-    /** 표시 전용 — 디바이스가 제어문자·길이를 다시 정리한다. */
-    toolName: string;
-}
+/** bridge_notice 와이어 타입은 bridge-notice-types.ts 에 둔다 — 종전 import 경로('./registry')가 그대로 쓰이게 re-export 한다. */
+export type { BridgeNoticeKind, BridgeNoticePayload, BridgeNoticeQuestion, BridgeNoticeQuestionInfo } from './bridge-notice-types';
 
 /** worktree 연산 — 서버는 op 만 지정하고 git 명령은 디바이스가 고정 인자로 조립한다(명령 주입 차단). */
 export type WorktreeOp = 'add' | 'diff' | 'remove';
@@ -527,14 +518,18 @@ class LocalBridgeRegistry {
 
     /**
      * 단방향 알림 — 응답을 기다리지 않는다(fire-and-forget). 라우팅은 request() 와 같다(deviceId 지정 시
-     * 정확 일치, 미지정은 최근 접속 디바이스). 프레임엔 화이트리스트 필드만 싣는다. 보냈으면 true,
-     * 디바이스 없음·닫힌 소켓·전송 예외는 false(throw 하지 않음 — 알림 실패가 작업을 흔들지 않게).
+     * 정확 일치, 미지정은 최근 접속 디바이스). 프레임엔 화이트리스트 필드만 싣는다 — 질문 정보는 질문형일 때만(없으면 종전 프레임 그대로).
+     * 보냈으면 true, 디바이스 없음·닫힌 소켓·전송 예외는 false(throw 하지 않음 — 알림 실패가 작업을 흔들지 않게).
      */
     notify(userId: string, payload: BridgeNoticePayload, deviceId?: string): boolean {
         const dev = this.getDevice(userId, deviceId);
         if (!dev || dev.ws.readyState !== dev.ws.OPEN) return false;
         try {
-            dev.ws.send(JSON.stringify({ type: 'bridge_notice', notice: payload.notice, taskId: payload.taskId, toolName: payload.toolName }));
+            dev.ws.send(JSON.stringify({
+                type: 'bridge_notice', notice: payload.notice, taskId: payload.taskId, toolName: payload.toolName,
+                ...(payload.question ? { question: payload.question } : {}),
+                ...(payload.question && payload.questionExcerpt ? { questionExcerpt: payload.questionExcerpt } : {}),
+            }));
             return true;
         } catch (e) {
             logger.warn(`[Bridge] 알림 전송 실패: user=${userId} device=${dev.deviceId} ${e instanceof Error ? e.message : String(e)}`);

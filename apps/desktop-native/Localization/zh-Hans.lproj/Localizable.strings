@@ -70,8 +70,10 @@
 "notify.taskEnd.body" = "本地任务已完成。请在网页上查看结果。";
 "notify.approval.title" = "智能体任务 — 需要批准";
 "notify.approval.body" = "正在等待批准运行工具：%@。点击后在网页上批准。";
-"notify.question.title" = "智能体提出了问题";
+"notify.question.title" = "智能体任务 — 需要回答";
 "notify.question.body" = "任务已暂停，正在等待你的回答。点击后在网页上回答。";
+"notify.question.bodyAbout" = "正在等待你的回答：%@\n点击后在网页上回答。";
+"notify.question.modelSwitch" = "所分配的模型暂时无法使用";
 
 /* 更新 */
 "update.insecure" = "仅允许从 HTTPS（或 localhost）后端更新";

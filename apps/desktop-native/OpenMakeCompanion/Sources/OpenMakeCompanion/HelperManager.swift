@@ -394,8 +394,9 @@ final class HelperManager: NSObject, ObservableObject {
         case let .taskEnd(taskId, _):
             notifyTaskEnd(taskId: taskId)
             TasksModel.shared.serverSignaled() // 작업 창이 보이면 다시 읽는다(PR-3.3 D-256 ④)
-        case let .approvalPending(taskId, toolName, _):
-            notifyApprovalPending(taskId: taskId, toolName: toolName)
+        case let .approvalPending(taskId, toolName, _, question, questionExcerpt):
+            notifyApprovalPending(taskId: taskId,
+                                  notice: Self.approvalNotice(toolName: toolName, question: question, questionExcerpt: questionExcerpt))
             TasksModel.shared.serverSignaled()
         case .browserStopped, .exited:
             break
@@ -455,6 +456,40 @@ final class HelperManager: NSObject, ObservableObject {
         try? host?.answerConfirm(id: id, choice: Self.confirmChoice(r, offersBulk: offersBulk))
     }
 
+    /** 승인 대기 알림의 종류 — 도구 실행 승인이면 도구 이름, 질문이면 무엇을 묻는지(웹·iOS 푸시와 같은 뜻). */
+    enum ApprovalNotice: Equatable {
+        case toolApproval(toolName: String)
+        /** 질문 앞부분이 없는 질문(외부 MCP 서버의 입력 요청·질문 글이 없는 질문·질문 정보를 싣지 않는 구 서버의 ask_human). */
+        case question
+        /** 질문 앞부분 — 서버가 접고 가리고 자른 글. */
+        case questionAbout(String)
+        /** 역할 모델 전환 질문 — 도구 이름(model_switch) 대신 "배정한 모델을 지금 쓸 수 없어요". */
+        case modelSwitch
+    }
+
+    /** 알림(서버 bridge_notice → 호스트 이벤트) → 종류. 서버가 질문 정보(question: model_switch·ask, 2026-12-20)를 실으면 그것을,
+        싣지 않는 구 서버라도 ask_human 은 질문으로 본다(종전 동작). 모르는 질문 종류는 연결(코어)이 이미 ask 로 읽어 넘긴다. */
+    static func approvalNotice(toolName: String, question: String?, questionExcerpt: String?) -> ApprovalNotice {
+        guard let kind = question ?? (toolName == "ask_human" ? "ask" : nil) else { return .toolApproval(toolName: toolName) }
+        if kind == "model_switch" { return .modelSwitch }
+        if let excerpt = questionExcerpt, !excerpt.isEmpty { return .questionAbout(excerpt) }
+        return .question
+    }
+
+    /** 종류 → 알림 제목·본문. 질문은 모두 "답 필요" 제목이고, 본문은 무엇을 묻는지가 있으면 "답을 기다립니다: …" 꼴이다. */
+    static func approvalNoticeText(_ notice: ApprovalNotice) -> (title: String, body: String) {
+        switch notice {
+        case let .toolApproval(toolName):
+            return (L("notify.approval.title"), L("notify.approval.body", toolName))
+        case .question:
+            return (L("notify.question.title"), L("notify.question.body"))
+        case let .questionAbout(excerpt):
+            return (L("notify.question.title"), L("notify.question.bodyAbout", excerpt))
+        case .modelSwitch:
+            return (L("notify.question.title"), L("notify.question.bodyAbout", L("notify.question.modelSwitch")))
+        }
+    }
+
     /** 웹 작업 상세 딥링크 계약: /agent-tasks?task=<id> (admin/conversations 와 동일 패턴). */
     private func taskUrl(_ taskId: String?) -> String {
         taskId.map { "\(webUrl)/agent-tasks?task=\($0)" } ?? webUrl
@@ -481,11 +516,11 @@ final class HelperManager: NSObject, ObservableObject {
         운영 구독 0건 = 실제 도달 0 이었다. 로컬 작업을 돌리는 동안 이 앱은 항상 떠 있으므로 여기서
         직접 띄운다. 웹 푸시도 켠 사용자는 두 번 받을 수 있으나 놓치는 것보다 낫다.
         식별자를 작업 단위로 고정해 다중 루트·연속 승인에서도 쌓이지 않고 최신 1건으로 교체된다. */
-    private func notifyApprovalPending(taskId: String, toolName: String) {
+    private func notifyApprovalPending(taskId: String, notice: ApprovalNotice) {
         let content = UNMutableNotificationContent()
-        let isQuestion = toolName == "ask_human"
-        content.title = isQuestion ? L("notify.question.title") : L("notify.approval.title")
-        content.body = isQuestion ? L("notify.question.body") : L("notify.approval.body", toolName)
+        let text = Self.approvalNoticeText(notice)
+        content.title = text.title
+        content.body = text.body
         content.sound = .default
         content.userInfo = ["url": taskUrl(taskId)]
         let req = UNNotificationRequest(identifier: "approval-\(taskId)", content: content, trigger: nil)

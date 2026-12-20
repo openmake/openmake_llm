@@ -10,6 +10,7 @@ import { APPROVAL_PUSH_EXCERPT_TOOLS, APPROVAL_PUSH_FOLD_PATTERN, APPROVAL_PUSH_
 import { APPROVAL_PUSH_ELLIPSIS, MODEL_SWITCH_PUSH_SUBJECT, getQuestionPendingPush, getToolApprovalPendingPush } from '../../prompts/agent-task-approval-push';
 import { redactEmails, redactSecrets } from '../../utils/redact';
 import { getPushService } from '../PushService';
+import type { BridgeNoticeQuestionInfo } from '../local-bridge/registry';
 import type { TaskRuntime } from '../task-sandbox/runtime';
 
 type AgentTaskUpdatePayload = Parameters<ReturnType<typeof getUnifiedDatabase>['updateAgentTask']>[1];
@@ -36,26 +37,52 @@ export function questionPushExcerpt(text: unknown): string | null {
 }
 
 /**
- * PURE: 승인 대기 푸시의 글자와 링크. 질문형(HITL_ALWAYS_WAIT_TOOLS — 판정은 그 집합 한 곳)이면 "답을 기다립니다" 꼴로,
- * 역할 모델 전환 질문은 도구 이름 대신 뜻을, 질문 글을 에이전트·서버가 쓰는 질문(APPROVAL_PUSH_EXCERPT_TOOLS)은 질문 앞부분을 싣는다.
- * args 는 승인 행의 인자(PendingApproval.args)다. 링크는 작업 상세로 바로 연다.
+ * PURE: 승인 대기가 질문이면 무엇을 묻는지 — 도구 실행 승인이면 null. 질문형 판정은 HITL_ALWAYS_WAIT_TOOLS 한 곳이고,
+ * 푸시(approvalPendingPush)와 실행 디바이스 알림(approvalPendingNoticeQuestion)이 같은 판정을 쓴다.
+ * 역할 모델 전환 질문은 고정된 뜻(model_switch)이고, 질문 글을 에이전트·서버가 쓰는 질문(APPROVAL_PUSH_EXCERPT_TOOLS)만
+ * 질문 앞부분을 싣는다(외부 MCP 서버의 입력 요청은 제3자 글이라 null). args 는 승인 행의 인자(PendingApproval.args)다.
+ */
+export function pendingQuestion(toolName: string, args?: Record<string, unknown>): { kind: 'model_switch' } | { kind: 'ask'; excerpt: string | null } | null {
+    if (!HITL_ALWAYS_WAIT_TOOLS.has(toolName)) return null;
+    if (toolName === MODEL_SWITCH_QUESTION_TOOL) return { kind: 'model_switch' };
+    return { kind: 'ask', excerpt: APPROVAL_PUSH_EXCERPT_TOOLS.has(toolName) ? questionPushExcerpt(args?.question) : null };
+}
+
+/**
+ * PURE: 승인 대기 푸시의 글자와 링크. 질문형이면 "답을 기다립니다" 꼴로, 역할 모델 전환 질문은 도구 이름 대신 뜻을,
+ * 질문 앞부분이 있으면 그것을 싣는다(pendingQuestion). 링크는 작업 상세로 바로 연다.
  */
 export function approvalPendingPush(taskId: string, toolName: string, args?: Record<string, unknown>): { title: string; body: string; url: string } {
     const url = `/agent-tasks?task=${encodeURIComponent(taskId)}`;
-    if (!HITL_ALWAYS_WAIT_TOOLS.has(toolName)) return { ...getToolApprovalPendingPush(toolName), url };
-    const subject = toolName === MODEL_SWITCH_QUESTION_TOOL ? MODEL_SWITCH_PUSH_SUBJECT
-        : APPROVAL_PUSH_EXCERPT_TOOLS.has(toolName) ? questionPushExcerpt(args?.question) : null;
-    return { ...getQuestionPendingPush(subject), url };
+    const q = pendingQuestion(toolName, args);
+    if (!q) return { ...getToolApprovalPendingPush(toolName), url };
+    return { ...getQuestionPendingPush(q.kind === 'model_switch' ? MODEL_SWITCH_PUSH_SUBJECT : q.excerpt), url };
+}
+
+/**
+ * PURE: 실행 디바이스 알림(bridge_notice)에 더 싣는 질문 정보 — 도구 실행 승인이면 null(종전 프레임 그대로).
+ * 글은 디바이스가 자기 언어로 만든다. 질문 앞부분은 푸시와 같은 글(서버가 접고 가리고 자른 것)이다.
+ */
+export function approvalPendingNoticeQuestion(toolName: string, args?: Record<string, unknown>): BridgeNoticeQuestionInfo | null {
+    const q = pendingQuestion(toolName, args);
+    if (!q) return null;
+    if (q.kind === 'model_switch') return { question: 'model_switch' };
+    return q.excerpt ? { question: 'ask', questionExcerpt: q.excerpt } : { question: 'ask' };
 }
 
 /**
  * status='paused' + 알림. 알림은 두 채널: 푸시(웹 푸시 — 설정에서 켠 사용자만, 운영 구독 0건이던 opt-in — 와 iOS 네이티브 푸시가
- * 같은 글) + 로컬 실행 작업이면 실행 디바이스(컴패니언 네이티브 알림, 2026-09-11 — 글은 컴패니언이 도구 이름으로 만든다).
+ * 같은 글) + 로컬 실행 작업이면 실행 디바이스(컴패니언 네이티브 알림, 2026-09-11). 디바이스 알림엔 도구 이름과, 질문형이면
+ * 질문 정보를 더 싣는다(2026-12-20) — 그 정보를 아는 디바이스는 "답을 기다린다"는 글을, 모르는 구 디바이스는 도구 이름으로 종전 글을 만든다.
  */
 export function notifyApprovalPending(c: ApprovalPendingContext, toolName: string, args?: Record<string, unknown>): void {
     void c.update({ status: 'paused' }).catch(() => { /* noop */ });
     void getPushService().sendPush(c.userId, approvalPendingPush(c.taskId, toolName, args)).catch(() => { /* noop */ });
-    try { c.taskRuntime?.notifyApprovalPending(toolName); } catch { /* 알림 실패는 작업에 영향 없음 */ }
+    const question = approvalPendingNoticeQuestion(toolName, args);
+    try {
+        if (question) c.taskRuntime?.notifyApprovalPending(toolName, question);
+        else c.taskRuntime?.notifyApprovalPending(toolName);
+    } catch { /* 알림 실패는 작업에 영향 없음 */ }
 }
 
 /**

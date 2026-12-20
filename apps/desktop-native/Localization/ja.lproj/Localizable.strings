@@ -70,8 +70,10 @@
 "notify.taskEnd.body" = "ローカルのタスクが終わりました。結果を Web で確認してください。";
 "notify.approval.title" = "エージェントのタスク — 承認が必要です";
 "notify.approval.body" = "ツール実行の承認を待っています: %@。クリックして Web で承認してください。";
-"notify.question.title" = "エージェントから質問があります";
+"notify.question.title" = "エージェントのタスク — 回答が必要です";
 "notify.question.body" = "タスクが回答を待って停止しています。クリックして Web で回答してください。";
+"notify.question.bodyAbout" = "回答を待っています: %@\nクリックして Web で回答してください。";
+"notify.question.modelSwitch" = "割り当てたモデルが今は使えません";
 
 /* アップデート */
 "update.insecure" = "アップデートは HTTPS（または localhost）のバックエンドからのみ許可されます";

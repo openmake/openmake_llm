@@ -181,7 +181,13 @@ impl App {
         }));
         let (emit, f) = (self.emit.clone(), real.clone());
         o.on_notice = Some(Box::new(move |n| {
-            emit.emit(Event::approval_pending(&n.task_id, &n.tool_name, &f));
+            emit.emit(Event::approval_pending_with(
+                &n.task_id,
+                &n.tool_name,
+                n.question,
+                n.question_excerpt.as_deref(),
+                &f,
+            ));
         }));
         let a = Arc::clone(&alive);
         o.should_reconnect = Some(Box::new(move || a.load(Ordering::SeqCst)));

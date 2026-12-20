@@ -272,6 +272,136 @@
       "id": "type-not-checked",
       "input": {"type": "bridge_exec", "notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "file_ops"},
       "expect": {"notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "file_ops"}
+    },
+    {
+      "id": "question-model-switch",
+      "input": {"type": "bridge_notice", "notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "model_switch", "question": "model_switch"},
+      "expect": {"notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "model_switch", "question": "model_switch"}
+    },
+    {
+      "id": "question-ask-with-excerpt",
+      "input": {"type": "bridge_notice", "notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "ask_human", "question": "ask", "questionExcerpt": "배포할까요? 운영 DB 백업 뒤에"},
+      "expect": {"notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "ask_human", "question": "ask", "questionExcerpt": "배포할까요? 운영 DB 백업 뒤에"}
+    },
+    {
+      "id": "question-ask-without-excerpt",
+      "input": {"type": "bridge_notice", "notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "mcp_elicit", "question": "ask"},
+      "expect": {"notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "mcp_elicit", "question": "ask"}
+    },
+    {
+      "id": "question-unknown-kind-reads-as-ask",
+      "input": {"type": "bridge_notice", "notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "some_tool", "question": "credential_request", "questionExcerpt": "토큰을 넣어 주세요"},
+      "expect": {"notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "some_tool", "question": "ask", "questionExcerpt": "토큰을 넣어 주세요"}
+    },
+    {
+      "id": "question-case-differs-reads-as-ask",
+      "input": {"type": "bridge_notice", "notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "model_switch", "question": "Model_Switch"},
+      "expect": {"notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "model_switch", "question": "ask"}
+    },
+    {
+      "id": "question-control-stripped-and-trimmed",
+      "input": {"type": "bridge_notice", "notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "model_switch", "question": " model\u0000_switch\n"},
+      "expect": {"notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "model_switch", "question": "model_switch"}
+    },
+    {
+      "id": "question-empty-ignored",
+      "input": {"type": "bridge_notice", "notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "ask_human", "question": "", "questionExcerpt": "x"},
+      "expect": {"notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "ask_human"}
+    },
+    {
+      "id": "question-only-space-ignored",
+      "input": {"type": "bridge_notice", "notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "ask_human", "question": " \u3000\ufeff\u0001 ", "questionExcerpt": "x"},
+      "expect": {"notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "ask_human"}
+    },
+    {
+      "id": "question-number-ignored",
+      "input": {"type": "bridge_notice", "notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "ask_human", "question": 1, "questionExcerpt": "x"},
+      "expect": {"notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "ask_human"}
+    },
+    {
+      "id": "question-null-ignored",
+      "input": {"type": "bridge_notice", "notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "ask_human", "question": null},
+      "expect": {"notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "ask_human"}
+    },
+    {
+      "id": "question-array-ignored",
+      "input": {"type": "bridge_notice", "notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "ask_human", "question": ["ask"]},
+      "expect": {"notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "ask_human"}
+    },
+    {
+      "id": "question-object-ignored",
+      "input": {"type": "bridge_notice", "notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "ask_human", "question": {"kind": "ask"}},
+      "expect": {"notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "ask_human"}
+    },
+    {
+      "id": "excerpt-without-question-ignored",
+      "input": {"type": "bridge_notice", "notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "ask_human", "questionExcerpt": "질문만 있고 종류가 없다"},
+      "expect": {"notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "ask_human"}
+    },
+    {
+      "id": "excerpt-number-ignored",
+      "input": {"type": "bridge_notice", "notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "ask_human", "question": "ask", "questionExcerpt": 5},
+      "expect": {"notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "ask_human", "question": "ask"}
+    },
+    {
+      "id": "excerpt-null-ignored",
+      "input": {"type": "bridge_notice", "notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "ask_human", "question": "ask", "questionExcerpt": null},
+      "expect": {"notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "ask_human", "question": "ask"}
+    },
+    {
+      "id": "excerpt-only-space-ignored",
+      "input": {"type": "bridge_notice", "notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "ask_human", "question": "ask", "questionExcerpt": " \n\t\u3000\u0007 "},
+      "expect": {"notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "ask_human", "question": "ask"}
+    },
+    {
+      "id": "excerpt-control-stripped-and-trimmed",
+      "input": {"type": "bridge_notice", "notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "ask_human", "question": "ask", "questionExcerpt": " \u0000앞\t뒤\u007f \n"},
+      "expect": {"notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "ask_human", "question": "ask", "questionExcerpt": "앞뒤"}
+    },
+    {
+      "id": "excerpt-c1-kept",
+      "input": {"type": "bridge_notice", "notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "ask_human", "question": "ask", "questionExcerpt": "x\u0080y"},
+      "expect": {"notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "ask_human", "question": "ask", "questionExcerpt": "x\u0080y"}
+    },
+    {
+      "id": "excerpt-kept-for-any-question",
+      "input": {"type": "bridge_notice", "notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "model_switch", "question": "model_switch", "questionExcerpt": "x"},
+      "expect": {"notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "model_switch", "question": "model_switch", "questionExcerpt": "x"}
+    },
+    {
+      "id": "question-still-needs-valid-task-id",
+      "input": {"type": "bridge_notice", "notice": "approval_pending", "taskId": "../../etc", "toolName": "ask_human", "question": "ask", "questionExcerpt": "x"},
+      "expect": null
+    },
+    {
+      "id": "question-still-needs-tool-name",
+      "input": {"type": "bridge_notice", "notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "question": "ask", "questionExcerpt": "x"},
+      "expect": null
+    },
+    {
+      "id": "excerpt-200",
+      "input": {"type": "bridge_notice", "notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "ask_human", "question": "ask", "questionExcerpt": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"},
+      "expect": {"notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "ask_human", "question": "ask", "questionExcerpt": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"}
+    },
+    {
+      "id": "excerpt-201",
+      "input": {"type": "bridge_notice", "notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "ask_human", "question": "ask", "questionExcerpt": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"},
+      "expect": {"notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "ask_human", "question": "ask", "questionExcerpt": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"}
+    },
+    {
+      "id": "excerpt-hangul-cut",
+      "input": {"type": "bridge_notice", "notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "ask_human", "question": "ask", "questionExcerpt": "한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한"},
+      "expect": {"notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "ask_human", "question": "ask", "questionExcerpt": "한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한한"}
+    },
+    {
+      "id": "excerpt-emoji-within-200",
+      "input": {"type": "bridge_notice", "notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "ask_human", "question": "ask", "questionExcerpt": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"},
+      "expect": {"notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "ask_human", "question": "ask", "questionExcerpt": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"}
+    },
+    {
+      "id": "excerpt-trim-before-cut",
+      "input": {"type": "bridge_notice", "notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "ask_human", "question": "ask", "questionExcerpt": "   rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr   "},
+      "expect": {"notice": "approval_pending", "taskId": "task-aaaaaaaa-0001", "toolName": "ask_human", "question": "ask", "questionExcerpt": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr"}
     }
   ],
   "trim": [

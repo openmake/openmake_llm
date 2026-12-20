@@ -200,6 +200,15 @@ export const WORKTREE_DISPOSABLE_DIRS: readonly string[] = ['node_modules', '.ve
  */
 export const NOTICE_KINDS: readonly string[] = ['approval_pending'];
 export const NOTICE_TOOL_NAME_MAX = 100;
+/**
+ * approval_pending 의 질문 종류(2026-12-20, 추가 필드 question) — 서버 BridgeNoticeQuestion 과 1:1.
+ * model_switch: 역할 모델 전환 질문 · ask: 그 밖의 질문. 이 밖의 값(뒤에 서버가 더한 종류)은 ask 로 읽는다 — 질문인 것은 같다.
+ */
+export const NOTICE_QUESTION_KINDS: readonly string[] = ['model_switch', 'ask'];
+/** 모르는 질문 종류를 읽는 값. */
+export const NOTICE_QUESTION_FALLBACK = 'ask';
+/** 질문 앞부분(questionExcerpt) 표시 상한(UTF-16 단위) — 서버가 이미 80자(코드 포인트)로 자른 글이라 여유를 둔 방어선. */
+export const NOTICE_QUESTION_EXCERPT_MAX = 200;
 
 /**
  * 이 코어가 처리하는 요청 종류 — bridge_hello.capabilities 로 서버에 알린다. core.ts handleExec 의 case 와 1:1
