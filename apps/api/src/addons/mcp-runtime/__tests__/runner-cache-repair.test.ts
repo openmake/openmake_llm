@@ -54,7 +54,7 @@ describe('repairBrokenRunnerCache', () => {
 
     it('샌드박스가 꺼진 설치(호스트 npx)는 건드리지 않고 이유만 돌려준다', async () => {
         const dockerExec = jest.fn();
-        const hostBroken = brokenAt('/Users/someone/.npm/_npx/0f1e2d3c/package.json');
+        const hostBroken = brokenAt('/Users/user/.npm/_npx/0f1e2d3c/package.json');
         await expect(repairBrokenRunnerCache('srv-1', hostBroken, { config: () => ({ ...cfg, enabled: false, dockerPath: null }), dockerExec }))
             .resolves.toEqual({ repaired: false, reason: 'sandbox_off' });
         expect(dockerExec).not.toHaveBeenCalled();

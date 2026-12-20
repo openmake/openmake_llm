@@ -33,9 +33,9 @@ describe('깨진 실행기 캐시 판정', () => {
     });
 
     it('호스트 npx 의 캐시 경로도 판정은 같다 — 지울지는 정리 쪽이 캐시 폴더로 가른다', () => {
-        const err = exited("npm error enoent Could not read package.json: Error: ENOENT: no such file or directory, open '/Users/someone/.npm/_npx/0f1e2d3c/package.json'");
+        const err = exited("npm error enoent Could not read package.json: Error: ENOENT: no such file or directory, open '/Users/user/.npm/_npx/0f1e2d3c/package.json'");
         expect(classifyConnectError(err, { remote: false }).code).toBe('broken_runner_cache');
-        expect(brokenNpxCache(err)).toEqual({ cacheDir: '/Users/someone/.npm', entry: '0f1e2d3c' });
+        expect(brokenNpxCache(err)).toEqual({ cacheDir: '/Users/user/.npm', entry: '0f1e2d3c' });
     });
 
     it.each([
@@ -44,7 +44,7 @@ describe('깨진 실행기 캐시 판정', () => {
         ['package-lock.json', 'npm error enoent ENOENT: no such file or directory, open /home/node/.cache/npm/_npx/d48a43ed96baaf3a/package-lock.json'],
         ['package.json 뒤에 더 붙은 이름', 'npm error enoent ENOENT: open /home/node/.cache/npm/_npx/d48a43ed96baaf3a/package.json.bak'],
         ['ENOENT 가 아닌 오류(같은 경로)', 'npm error code EACCES | npm error path /home/node/.cache/npm/_npx/d48a43ed96baaf3a/package.json'],
-        ['다른 파일을 못 찾은 ENOENT', "Error: ENOENT: no such file or directory, open '/home/node/.cache/home/config.json'"],
+        ['다른 파일을 못 찾은 ENOENT', "Error: ENOENT: no such file or directory, open '/home/node/.cache/plugin-data/config.json'"],
     ])('비슷하지만 다른 실패 — %s 는 broken_runner_cache 가 아니다', (_name, tail) => {
         const err = exited(tail);
         expect(classifyConnectError(err, { remote: false }).code).toBe('process_exited');
