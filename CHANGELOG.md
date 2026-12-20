@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.198.1](https://github.com/openmake/openmake_llm/compare/v1.198.0...v1.198.1) (2026-12-20)
+
+
+### 🐛 버그 수정
+
+* **agent-task:** 실행 밖에서 끝난 예약 작업도 예약 결과에 반영한다 ([0b2cd11](https://github.com/openmake/openmake_llm/commit/0b2cd1153ca7127d75eb42450ae40050bdb61b1f))
+
 ## [1.198.0](https://github.com/openmake/openmake_llm/compare/v1.197.6...v1.198.0) (2026-12-20)
 
 
