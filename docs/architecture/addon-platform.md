@@ -127,9 +127,12 @@ env 차단은 모든 경로에서 "관리자가 끔"과 같게 취급한다(항�
 | 훅 | 종류 | 꺼진 add-on | 판정 실패 |
 |---|---|---|---|
 | `prepareTurnContext`, 오케스트레이션 도구 `run` | 기능 | **멈춘다(턴마다 `integrationGate`)** | 그 통합만 건너뜀 |
+| `userSystemPromptPart`(사용자별 고정 조각 — 예: 연결된 MCP 서버 목록) | 기능(프롬프트) | **멈춘다(턴마다 `integrationGate`)** — 게스트는 부르지 않는다 | 그 통합만 건너뜀(실패·시간 초과 `TURN_CONTEXT_TIMEOUT_MS`) |
 | 순수 동기 훅 `detectIntent`·`forceIncludeTools`·`forcedFirstTurnTool`·`systemPromptParts`·`userLocationHint`·`enhancedMessagePrefix`·`mcpSelectionHint`·`extractBlocks`·`scrubFinalContent`·`preserveFromRawResult`·`agentTaskTools`·기여 도구 노출 | 기능(프롬프트·노출) | **턴마다 캐시 판정으로 건너뜀**(`getActiveChatTurnIntegrations` → `isAddonEnabledSync`, 턴 시작에 적재·TTL 30초, 첫 적재 전에만 켜짐; 조직 사용권 축은 안 봄) | 해당 없음(동기 — 적재 실패 시 마지막 값, 첫 적재 전엔 켜짐) |
 | `isMemoryIsolatedSession` | 보호 | **계속 돈다** — 채팅 통합 훅과 데이터 모듈(§8.7, Knowledge 는 여기) 둘 다 본다. 데이터 모듈은 env 로 꺼도 불러온다 | 격리로 간주(fail-closed). 데이터 모듈을 불러오지 못한 add-on 이 하나라도 있으면 격리 |
 | `listHiddenSessionIds` | 표시 | 계속 돈다 | 숨김만 건너뜀(본인 목록 배치, 누출 아님) |
+
+사용자별 고정 조각(`userSystemPromptPart`, 2026-12-21)은 도구 계획 뒤에 모은다(`collectUserSystemPromptParts` — 입력은 사용자 id 와 이 턴에 실리는 도구 이름뿐). 시스템 프롬프트에서는 custom instructions 바로 뒤에 싣는다 — 동적 경계 뒤라 사용자 사이에 공유하는 정적 prefix 는 그대로고, 날짜·검색 문맥처럼 턴마다 바뀌는 조각보다 앞이라 같은 사용자의 연속 턴은 이 조각까지 같은 글이다(prefix cache). 그래서 조각에 메시지·시각처럼 턴마다 바뀌는 값을 넣지 않는다. WS·REST(`/api/chat`, SSE)·OpenAI 호환 경로가 모두 `runExternalStream` 을 거치므로 한 곳에서 실린다. `mcp-runtime` 의 연결된 서버 목록: 본인 소유·켜짐·자동 실행·승인됨(status active) 서버(확장을 지우면 그 서버 행도 지워진다)를 설치 순으로, 이름 + 한 줄 소개(카탈로그 설명 → 서버가 initialize 에서 밝힌 설명 → 확장 설명 → 서버 제목 → instructions 첫 줄 → 도구 이름 몇 개)를 경계 태그 안의 데이터로 싣는다(확장 설명은 Base 표라 데이터 포트 `userExtensions.descriptionsByIds` 로 받는다). 두 메타 도구(`mcp_list_tools`·`mcp_call`)가 이 턴에 실릴 때만 싣는다(산출물 턴 규칙·내부 전용 턴·도구를 못 쓰는 모델에서는 빠진다). 서버 소개는 연결 때마다 initialize 응답(`serverInfo.title`·`description`, `instructions`)과 도구 이름에서 뽑아 팩 마이그레이션 표 `mcp_server_introductions`(addon:mcp-runtime:002)에 남긴다 — 지어내지 않는다(요약 호출 없음). 상한·끄기: `MCP_CONNECTED_SERVERS_MAX`(0=끄기)·`MCP_CONNECTED_SERVERS_MAX_CHARS`.
 
 채팅 기능 훅 게이트(`integrationGate`)는 라우트 게이트와 같은 판정(`checkAddonEntitlement` — 상태 + 조직 사용권)을 쓴다 — 조직 allowlist 밖 add-on 은 라우트 403 과 함께 채팅 기능 훅도 멈춘다(사용자가 없는 게스트 턴은 조직 축을 보지 않는다).
 
@@ -164,6 +167,7 @@ add-on 이 Base 소유 테이블을 읽어야 할 때의 문이다. 지금은 �
 | `conversationSessions.exists(actor, sessionId)` | 같음 — user 가 아니면 false | 세션이 있고 그 user 소유면 true |
 | `conversationSessions.ownerOf(sessionId)` | **없음** — 호출부가 상위 자원(예: Knowledge Space)으로 인가한 뒤에만 | 소유자 id, 익명·없는 세션은 null |
 | `conversationSessions.summaries(sessionIds)` | **없음** — 같음 | 제목·갱신 시각(ISO), 최근 갱신 순, 없는 id 는 빠짐, 빈 입력은 조회 없이 `[]` |
+| `userExtensions.descriptionsByIds(ids)` | **없음** — 호출부가 상위 자원(예: 본인 MCP 서버의 `extension_id`)으로 인가한 id 만 | 지워지지 않은 확장 id → 설명, 설명 없음·지운 확장·없는 id 는 빠짐, 빈 입력은 조회 없이 빈 Map |
 
 Knowledge 는 바인딩(연결·해제·해석·사이드바 숨김)과 Space 대화 목록의 소유·제목 조회를 이 포트로 한다 — 종전의 `conversation_sessions` JOIN 5곳을 바꿨고 결과·404 는 같다. 제목·갱신 시각이 없는 세션은 null 그대로 내려간다(`KnowledgeConversation.title`·`updatedAt` 은 `string | null`; `conversation_sessions.updated_at` 은 NOT NULL 이 아니다). 바인딩 연결의 소유 확인은 actor 범위의 `exists` 를 쓴다. 쿼리는 `data/conversation-session-lookup.ts` 에 있다. Base 테이블 SQL 스캔(§8.5)은 schema-qualified 이름·따옴표 식별자·문자열 보간으로 만든 이름·콤마 조인을 잡지 못하고 `evaluation/` 은 제외한다. **같은 DB·같은 풀의 코드 경계**이며 물리 SQL 권한 격리(별도 DB 역할)를 주장하지 않는다.
 

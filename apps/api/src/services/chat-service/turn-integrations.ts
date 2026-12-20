@@ -89,6 +89,14 @@ export interface ToolSelectionTurn {
     artifact: boolean;
 }
 
+/** 사용자별 시스템 프롬프트 조각의 입력 — 일반 필드만 */
+export interface UserPromptPartInput {
+    /** 인증 사용자 */
+    userId: string;
+    /** 이 턴에 모델에게 실리는 도구 이름 — 부를 수 없는 것을 알려 주지 않게 통합이 스스로 거른다 */
+    toolNames: readonly string[];
+}
+
 export interface ChatTurnIntegration {
     /** add-on id */
     id: string;
@@ -117,6 +125,12 @@ export interface ChatTurnIntegration {
     forcedFirstTurnTool?(message: string, toolNames: readonly string[]): string | undefined;
     /** 시스템 프롬프트에 덧붙일 조각 */
     systemPromptParts?(req: TurnIntegrationRequest): string[];
+    /**
+     * 사용자별로 고정인 시스템 프롬프트 조각 — custom instructions 바로 뒤(동적 경계 뒤, 턴마다 바뀌는 조각 앞)에 싣는다.
+     * 같은 사용자·같은 상태면 글자 하나 다르지 않아야 한다(prefix cache — 메시지·시각처럼 턴마다 바뀌는 값을 넣지 않는다).
+     * 순수 훅과 달리 I/O 를 할 수 있고, 던지거나 시간 상한을 넘기면 Base 가 그 통합만 건너뛴다.
+     */
+    userSystemPromptPart?(input: UserPromptPartInput): Promise<string | undefined>;
     /** 기기 위치가 첨부된 턴의 위치 안내 뒤에 이어 붙일 문장 (도구 인자 사용법 등) */
     userLocationHint?(): string | undefined;
     /** 사용자 메시지(LLM 전용 enhancedMessage) 앞에 붙일 접두 */
@@ -198,6 +212,29 @@ export function detectIntegrationIntents(message: string): Record<string, boolea
 /** 활성 통합의 시스템 프롬프트 조각 — 꺼진 add-on 의 조각은 싣지 않는다. */
 export function collectIntegrationSystemPromptParts(req: TurnIntegrationRequest): string[] {
     return getActiveChatTurnIntegrations().flatMap((i) => i.systemPromptParts?.(req) ?? []);
+}
+
+/**
+ * 활성 통합의 사용자별 시스템 프롬프트 조각(통합 순서) — 게스트는 없다. 턴 전 컨텍스트와 같은 기능 훅 게이트(관리자 토글·조직 사용권)를
+ * 지난 통합만, 통합마다 시간 상한을 두고, 실패·초과한 통합은 건너뛴다(채팅은 계속).
+ */
+export async function collectUserSystemPromptParts(input: UserPromptPartInput): Promise<string[]> {
+    if (!input.userId || input.userId === 'guest') return [];
+    const parts = await Promise.all(getActiveChatTurnIntegrations().map(async (integration) => {
+        if (!integration.userSystemPromptPart) return undefined;
+        let timedOut = false;
+        try {
+            return await withTurnContextTimeout((async () => {
+                const gate = await integrationGate(integration.id, input.userId);
+                if (!gate.allowed || timedOut) return undefined;
+                return integration.userSystemPromptPart!(input);
+            })(), integration.id, () => { timedOut = true; });
+        } catch (err) {
+            turnContextLog.warn(`[TurnContext] '${integration.id}' 사용자별 프롬프트 조각 실패 — 이 통합 없이 진행: ${err instanceof Error ? err.message : String(err)}`);
+            return undefined;
+        }
+    }));
+    return parts.map((p) => p?.trim() ?? '').filter((p) => p.length > 0);
 }
 
 /** 통합별 결정적 첨부 블록 상태 (턴 상태에 둔다). */

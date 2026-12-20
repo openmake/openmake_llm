@@ -1,6 +1,6 @@
 /**
  * 협상 관측 배선(MCP-1) — 연결 성공 뒤 관측기를 1회 부르고, 관측기가 실패해도 연결은 정상이다.
- * 연결 실패에는 부르지 않는다.
+ * 연결 실패에는 부르지 않는다. 같은 자리에서 서버 소개(initialize 의 serverInfo·instructions + 도구 이름)도 기록한다.
  */
 import { PassThrough } from 'stream';
 
@@ -16,6 +16,8 @@ class FakeClient {
     listTools = jest.fn(async () => ({ tools: [{ name: 'read', inputSchema: { type: 'object' } }] }));
     close = jest.fn(async () => undefined);
     getServerCapabilities = () => ({ tools: {} });
+    getServerVersion = () => ({ name: 'fs', version: '1.0.0', title: '파일 서버', description: '로컬 파일 읽기' });
+    getInstructions = () => undefined;
     setRequestHandler(): void { /* noop */ }
 }
 
@@ -30,6 +32,7 @@ jest.mock('../../../security/ssrf-guard', () => ({ createPinnedFetch: () => fetc
 jest.mock('../../../config/env', () => ({ getConfig: () => ({ mcpToolListStaleMs: 0 }) }));
 
 import { ExternalMCPClient } from '../external-client';
+import { setIntroductionSink } from '../server-introduction';
 import type { MCPServerConfig } from '../../../tool-contract/types';
 
 const cfg = { id: 'mcp_1', name: 'fs', transport_type: 'stdio', command: '/usr/bin/node', args: ['cli.js'], sandbox_network: 'host' } as unknown as MCPServerConfig;
@@ -55,6 +58,21 @@ describe('ExternalMCPClient 협상 관측 배선', () => {
         await new Promise(r => setImmediate(r));
         expect(c.getStatus().status).toBe('connected');
         expect(c.getStatus().toolCount).toBe(1);
+    });
+
+    it('연결 성공 뒤 서버 소개를 기록한다 — 서버가 밝힌 제목·설명과 찾은 도구 이름', async () => {
+        observe.mockResolvedValue(undefined);
+        const upsertIntroduction = jest.fn(async () => undefined);
+        setIntroductionSink({ upsertIntroduction });
+        try {
+            await new ExternalMCPClient(cfg).connect();
+            await new Promise(r => setImmediate(r));
+            expect(upsertIntroduction).toHaveBeenCalledWith({
+                serverId: 'mcp_1', title: '파일 서버', description: '로컬 파일 읽기', instructionsLine: null, toolNames: ['read'],
+            });
+        } finally {
+            setIntroductionSink(null);
+        }
     });
 
     it('연결 실패면 부르지 않는다', async () => {

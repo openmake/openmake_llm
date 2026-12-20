@@ -41,7 +41,7 @@ import { sdkToolToMCPTool, type SDKTool } from './tool-schema';
 import { offloadMediaBlocks } from './media-content';
 import { ElicitationCallTracker } from './elicitation-bridge';
 import { getConfig } from '../../config/env';
-import { observeNegotiation } from './negotiation-observer';
+import { observeConnection } from './connection-observer';
 import { forgetVerdict, priorFor, rememberVerdict, resolveNegotiationMode, versionNegotiationOption } from './protocol-negotiation';
 
 const logger = createLogger('ExternalMCP');
@@ -200,8 +200,8 @@ export class ExternalMCPClient extends EventEmitter {
             this.lastUsedAt = Date.now();
             this.lastPing = new Date().toISOString();
             logger.info(`Connected to "${this.config.name}" — ${this.discoveredTools.length} tools discovered`);
-            // 협상 관측(MCP-1) — 기다리지 않으며 실패해도 연결에 영향이 없다.
-            void observeNegotiation(this.config, this.client, this.authProvider).catch(() => undefined);
+            // 연결 관측(협상 MCP-1·서버 소개) — 기다리지 않으며 실패해도 연결에 영향이 없다.
+            void observeConnection(this.config, this.client, this.authProvider, this.discoveredTools).catch(() => undefined);
         } catch (cause) {
             // 자식이 시작 중 죽으면 SDK 는 'Connection closed' 만 준다 — 자식이 남긴 출력에서 원인을 붙인다
             const error = withStderrCause(cause, this.stderrTail, this.config.env);
