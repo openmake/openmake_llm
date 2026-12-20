@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.197.4](https://github.com/openmake/openmake_llm/compare/v1.197.3...v1.197.4) (2026-12-20)
+
+
+### 🐛 버그 수정
+
+* **agent-task:** 템플릿 실행·채팅 위임·재개 경로에도 조직 승인 하한을 건다 ([4bd1286](https://github.com/openmake/openmake_llm/commit/4bd1286022090e56747044c220e84097963b77a0))
+* **mcp:** 깨진 실행기 캐시를 치우고 다시 붙으면 첫 실패를 크래시로 세지 않는다 ([9cc7386](https://github.com/openmake/openmake_llm/commit/9cc73865e4dcc45f42b72266f7fc643706ffa4ec))
+* **web:** 목록 "다시 시도"도 그 행의 승인 정책을 싣는다 ([085be3b](https://github.com/openmake/openmake_llm/commit/085be3bb3b10005484f0070270c8fd51d4665403))
+* **web:** 자동 위임은 작성창에서 고른 승인 모드를 그대로 쓴다 ([913f49c](https://github.com/openmake/openmake_llm/commit/913f49c0c5dc01d24ed7ac2d6f7472f52dd8624a))
+
 ## [1.197.3](https://github.com/openmake/openmake_llm/compare/v1.197.2...v1.197.3) (2026-12-20)
 
 
