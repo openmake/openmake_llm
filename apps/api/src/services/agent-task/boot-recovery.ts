@@ -27,6 +27,8 @@ import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
 import { createLogger } from '../../utils/logger';
 import { AgentTaskService, type AgentTaskInputFile } from '../AgentTaskService';
 import { dispatchAgentTask, getAgentTaskQueue } from './task-queue';
+import { withOrgApprovalFloor } from './org-approval-floor';
+import { storedApprovalPolicy } from './approval-policy-restore';
 import type { ChatMessage } from '../../llm/types';
 import type { AgentTaskUserRole } from './types';
 import { leaseOwner } from './task-lease';
@@ -118,6 +120,8 @@ async function recoverTask(
 
     const role = await resolveUserRole(db, task.user_id);
     const steps = await db.getAgentTaskSteps(task.id);
+    // 조직 승인 하한(129) — 이어 가면 저장된 정책, 처음부터·대기열 증발분이면 종전처럼 정하지 않은 값(실행기 기본값)에 하한을 건다.
+    const approvalPolicy = await withOrgApprovalFloor(String(task.user_id), hasCheckpoint ? storedApprovalPolicy(task.approval_policy) : undefined, task.executor);
 
     // detached 재개 — /resume 라우트와 동일 계약. 큐(3-B) 활성 시 상한 초과분은 'queued' 로 대기.
     const service = new AgentTaskService();
@@ -135,6 +139,7 @@ async function recoverTask(
             maxTurns: task.max_turns,
             files: Array.isArray(task.input_files) ? task.input_files as AgentTaskInputFile[] : undefined,
             images: Array.isArray(task.input_images) ? task.input_images as string[] : undefined,
+            approvalPolicy,
             ...(hasCheckpoint ? {
                 resume: {
                     conversation: cp!.conversation as ChatMessage[],

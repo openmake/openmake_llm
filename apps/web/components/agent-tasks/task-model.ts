@@ -131,6 +131,25 @@ export function mapStatus(s: ApiTaskStatus): TaskStatus {
 /** 재개 가능한 사유 — resume 버튼과 시각적으로 연결. 실제 재개 가능 여부는 서버의 resumable(체크포인트 유무)로 함께 본다. */
 export const RESUMABLE_ERROR_CODES: ReadonlySet<string> = new Set(["max_turns_exhausted", "interrupted", "server restarted", "interrupted_local_device", "recovery_limit"]);
 
+/** 승인 정책 원값 — 표시 문구는 agentTasks.triggers.policies.* */
+export const APPROVAL_POLICIES: ReadonlySet<string> = new Set(["all", "high-risk", "none"]);
+
+/** 작업에 보일 승인 정책 — 실제 적용 정책(AG3)이 먼저, 이전 서버면 저장값. 알 수 없는 값이면 null(보이지도 보내지도 않는다). */
+export function shownApprovalPolicy(task: Pick<ApiAgentTask, "approval_policy" | "effective_approval_policy">): string | null {
+  const policy = task.effective_approval_policy ?? task.approval_policy;
+  return policy && APPROVAL_POLICIES.has(policy) ? policy : null;
+}
+
+/**
+ * "다시 시도"(POST /execute) 본문 — 작업 화면과 목록이 함께 쓴다. 그 작업에 보인 정책을 명시한다: 빼면 서버가 저장값 대신
+ * 설치본 기본값·조직 하한으로 다시 돌려 정책과 실제가 어긋난다(저장값은 그대로 남아 계속 옛 정책이 보인다).
+ * 보인 정책이 없으면 종전처럼 싣지 않는다. 서버는 조직 하한과 더 엄격한 쪽을 쓴다.
+ */
+export function retryExecuteBody(task: Pick<ApiAgentTask, "approval_policy" | "effective_approval_policy">): { approvalPolicy?: string } {
+  const policy = shownApprovalPolicy(task);
+  return policy ? { approvalPolicy: policy } : {};
+}
+
 /** 실패 사유 원문을 줄여 보이는 길이 — 전문은 title 로 */
 const ERROR_LABEL_MAX_CHARS = 48;
 

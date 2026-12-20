@@ -16,7 +16,7 @@ import { AgentTaskTriggerRepository, type AgentTaskTrigger } from '../../data/re
 import { AGENT_TASK_LIMITS, TRIGGER_LIMITS } from '../../config/runtime-limits';
 import { TRIGGER_PAYLOAD_NOTICE } from '../../prompts/agent-task-prompt';
 import { membershipsFor } from '../org/membership-cache';
-import { resolveEffectivePolicy, strictestApprovalPolicy } from '../org/effective-policy';
+import { withOrgApprovalFloor } from './org-approval-floor';
 import { AgentTaskService } from '../AgentTaskService';
 import { dispatchAgentTask } from './task-queue';
 import { resolveUserRole } from './boot-recovery';
@@ -93,7 +93,7 @@ export async function fireTrigger(trigger: AgentTaskTrigger, rawBody: Buffer): P
     const userId = String(trigger.user_id);
     await db.createAgentTask({ id: taskId, userId, goal, maxTurns: template.max_turns, unattendedOrigin: 'trigger' }); // 무인 출처(233) — 재개 때도 무인
 
-    const approvalPolicy = strictestApprovalPolicy(trigger.approval_policy as TaskSandboxApprovalPolicy, (await resolveEffectivePolicy(userId)).approvalPolicyMin);
+    const approvalPolicy = await withOrgApprovalFloor(userId, trigger.approval_policy as TaskSandboxApprovalPolicy);
     const role = await resolveUserRole(db, userId);
     const service = new AgentTaskService();
     const outcome = await dispatchAgentTask({

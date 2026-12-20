@@ -15,10 +15,26 @@ const POLICIES: readonly string[] = ['all', 'high-risk', 'none'] satisfies reado
 
 type PolicyInput = { approvalPolicy?: ApprovalPolicy; resume?: unknown };
 
+/** PURE: 행에 남은 정책 원값 — 알려진 값만, 그 밖(NULL·옛 값)은 undefined. */
+export function storedApprovalPolicy(stored: unknown): ApprovalPolicy | undefined {
+    return typeof stored === 'string' && POLICIES.includes(stored) ? (stored as ApprovalPolicy) : undefined;
+}
+
+/**
+ * PURE: 정책을 정하지 않은 실행이 실제로 쓰는 기본값 — 로컬 실행기(켜져 있을 때)면 'all', 서버 샌드박스면 운영 기본값
+ * (TASK_SANDBOX_APPROVAL_POLICY). resolveExecutorPlan 과 같은 규칙.
+ */
+export function executorDefaultApprovalPolicy(
+    executor: unknown,
+    defaults: { localExecutorEnabled: boolean; sandboxDefault: ApprovalPolicy },
+): ApprovalPolicy {
+    return executor === 'local' && defaults.localExecutorEnabled ? 'all' : defaults.sandboxDefault;
+}
+
 /** PURE: 이번 실행에 쓸 정책 — 요청 값이 먼저, 재개면 저장값, 그 밖에는 정하지 않는다(실행기 기본값). */
 export function effectiveApprovalPolicy(input: PolicyInput, stored: string | null | undefined): ApprovalPolicy | undefined {
     if (input.approvalPolicy) return input.approvalPolicy;
-    return input.resume && stored && POLICIES.includes(stored) ? (stored as ApprovalPolicy) : undefined;
+    return input.resume ? storedApprovalPolicy(stored) : undefined;
 }
 
 /** PURE: 행에 저장할 정책 — 처음 시작하면서 정책을 지정했을 때만. 재개는 처음 값을 덮지 않는다. */
@@ -38,10 +54,10 @@ export function displayedApprovalPolicy(
     task: { approval_policy?: unknown; executor?: unknown; progress?: unknown },
     defaults: { localExecutorEnabled: boolean; sandboxDefault: ApprovalPolicy },
 ): ApprovalPolicy | undefined {
-    const stored = task.approval_policy;
-    if (typeof stored === 'string' && POLICIES.includes(stored)) return stored as ApprovalPolicy;
+    const stored = storedApprovalPolicy(task.approval_policy);
+    if (stored) return stored;
     if (!(Number(task.progress) > 0)) return undefined;
-    return task.executor === 'local' && defaults.localExecutorEnabled ? 'all' : defaults.sandboxDefault;
+    return executorDefaultApprovalPolicy(task.executor, defaults);
 }
 
 /** 처음 시작이면 정책을 행에 남긴다. 저장 실패는 실행을 막지 않는다 — 재개 때 기본값으로 돌아갈 뿐이다. */

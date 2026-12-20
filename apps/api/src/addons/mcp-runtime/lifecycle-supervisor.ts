@@ -25,7 +25,7 @@ import { classifyConnectError, connectFailure, serializeConnectError } from './c
 import { MCP_SANDBOX_EGRESS_REQUIRED_CODE, MCP_SANDBOX_REQUIRED_CODE } from './sandbox-docker';
 import { McpServerDisabledError } from './server-disabled.error';
 import { isMcpShutdownStarted, MCP_SHUTDOWN_STOP_NOTE } from './shutdown-state';
-import { repairBrokenRunnerCache, type RunnerCacheRepairOutcome } from './runner-cache-repair';
+import { MCP_RUNNER_CACHE_REPAIRED_NOTE, repairBrokenRunnerCache, type RunnerCacheRepairOutcome } from './runner-cache-repair';
 import { recordSecurityAudit } from '../../runtime-ports/audit-port';
 import { USER_POOL_IDLE_TTL_MS } from '../../config/timeouts';
 import { EXTENSION_REMOTE_MCP_CODES } from '../../runtime-ports/extension-remote-mcp';
@@ -419,7 +419,9 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
 
         if (run.stopped) throw stopped();
         await this.repo.recordInstanceTransition(serverId, userId, 'starting').catch(() => { /* noop */ });
-        // 깨진 실행기(npx) 캐시는 이 연결 시도 안에서 한 번만 치우고 다시 띄운다 — 또 실패하면 그 실패를 그대로 남긴다
+        // 깨진 실행기(npx) 캐시는 이 연결 시도 안에서 한 번만 치우고 다시 띄운다 — 또 실패하면 그 실패를 그대로 남긴다.
+        // 치우고 다시 띄워 성공하면 첫 실패는 크래시로 남기지 않는다(스스로 고쳤다 — Top 크래시에 잡히지 않게). 치우는 중에
+        // 프로세스가 죽으면 처음의 starting 행만 남고 부팅 고아 정리가 stopped('process restart')로 마감한다(실패는 warn 로그에 남는다).
         for (let repaired = false; ; repaired = true) {
             if (run.stopped || this.isClosing()) throw stopped();
             const client = this.clientFactory(config);
@@ -438,6 +440,13 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
                 const failure = connectFailure(e, { remote: config.transport_type !== 'stdio' });
                 const classified = classifyConnectError(failure);
                 logger.warn(`connect 실패 u=${userId} s=${serverId} code=${classified.code}: ${classified.message}`);
+                // 깨진 캐시면 크래시로 남기기 전에 먼저 치워 본다 — 치웠으면 다시 띄우는 시도의 starting 행에 사유 글만 남긴다
+                const repairedEntry = !repaired && classified.code === 'broken_runner_cache' ? await this.repairRunnerCache(userId, serverId, e) : null;
+                if (repairedEntry !== null) {
+                    await this.repo.recordInstanceTransition(serverId, userId, 'starting', undefined, `${MCP_RUNNER_CACHE_REPAIRED_NOTE}: npx=${repairedEntry}`)
+                        .catch(() => { /* noop */ });
+                    continue;
+                }
                 await this.repo
                     .recordInstanceTransition(serverId, userId, 'crashed', undefined, serializeConnectError(classified))
                     .catch(() => { /* 기록 실패가 원인 전파를 막지 않게 한다 */ });
@@ -446,9 +455,7 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
                     const reason = code === MCP_SANDBOX_REQUIRED_CODE ? 'sandbox_required' : 'egress_proxy_required';
                     void recordSecurityAudit({ action: 'mcp_server.spawn_refused', userId, resourceType: 'mcp_server', resourceId: serverId, details: { reason } });
                 }
-                if (repaired || classified.code !== 'broken_runner_cache' || !(await this.repairRunnerCache(userId, serverId, e))) throw failure;
-                await this.repo.recordInstanceTransition(serverId, userId, 'starting').catch(() => { /* noop */ });
-                continue;
+                throw failure;
             }
             if (run.stopped) {
                 await closeQuietly(client);
@@ -465,13 +472,16 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
         }
     }
 
-    /** 깨진 실행기 캐시 — 그 폴더만 치운다. 치웠으면 true(호출자가 한 번 다시 띄운다), 못 치웠으면 이유를 남기고 false */
-    private async repairRunnerCache(userId: string, serverId: string, error: unknown): Promise<boolean> {
+    /** 깨진 실행기 캐시 — 그 폴더만 치운다. 치웠으면 그 npx 폴더 이름(호출자가 한 번 다시 띄운다), 못 치웠으면 이유를 남기고 null */
+    private async repairRunnerCache(userId: string, serverId: string, error: unknown): Promise<string | null> {
         const outcome = await this.runnerCacheRepair(serverId, error)
             .catch((e: unknown): RunnerCacheRepairOutcome => ({ repaired: false, reason: 'failed', detail: e instanceof Error ? e.message : String(e) }));
-        if (outcome.repaired) logger.info(`깨진 실행기 캐시를 치웠다 u=${userId} s=${serverId} npx=${outcome.entry} — 한 번 다시 띄운다`);
-        else logger.warn(`깨진 실행기 캐시 — 치우지 않음 u=${userId} s=${serverId} reason=${outcome.reason}${outcome.detail ? `: ${outcome.detail}` : ''}`);
-        return outcome.repaired;
+        if (outcome.repaired) {
+            logger.info(`깨진 실행기 캐시를 치웠다 u=${userId} s=${serverId} npx=${outcome.entry} — 한 번 다시 띄운다(첫 실패는 크래시로 세지 않음)`);
+            return outcome.entry;
+        }
+        logger.warn(`깨진 실행기 캐시 — 치우지 않음 u=${userId} s=${serverId} reason=${outcome.reason}${outcome.detail ? `: ${outcome.detail}` : ''}`);
+        return null;
     }
 
     /** 띄운 서버의 끊김·도구 목록 갱신을 지켜본다 */

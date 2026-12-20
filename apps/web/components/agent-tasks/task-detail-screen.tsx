@@ -52,6 +52,8 @@ import {
   isTerminal,
   outputFileParts,
   progressPercent,
+  retryExecuteBody,
+  shownApprovalPolicy,
   taskTitle,
   type AgentTaskDetailResponse,
   type OutputFileKind,
@@ -70,8 +72,6 @@ type CheckpointsResponse = ApiSuccess<{ checkpoints: Array<{ turn: number; messa
 const ELAPSED_TICK_MS = 1000;
 /** 확인 대화상자에 싣는 목표 앞부분 길이(자) */
 const CONFIRM_GOAL_CHARS = 40;
-/** 승인 정책 원값 — 표시 문구는 agentTasks.triggers.policies.* */
-const APPROVAL_POLICIES: ReadonlySet<string> = new Set(["all", "high-risk", "none"]);
 /** 상태 한 줄 배지 색 */
 type Tone = "accent" | "success" | "warn" | "danger" | "neutral";
 const STATUS_TONE: Record<ApiTaskStatus, Tone> = {
@@ -258,13 +258,12 @@ export function AgentTaskDetailScreen({ taskId }: { taskId: string }) {
   const pillLabel = handedOff ? t("chainContinuedTag") : deviceWait ? t("status.waitingDevice") : statusLabel;
   const thinking = task.thinking_level === "low" || task.thinking_level === "medium" || task.thinking_level === "high" ? task.thinking_level : null;
   // 실제 적용 정책(AG3) — 정책을 지정하지 않고 시작한 작업도 실행기 기본값이 보이게. 이전 서버면 저장값만
-  const policy = task.effective_approval_policy ?? task.approval_policy;
-  // "다시 시도"는 이 화면에 보인 정책을 명시해 보낸다 — 빼면 서버가 저장값 대신 설치본 기본값·조직 하한으로 다시 돌려
-  // 화면의 정책과 실제가 어긋난다(저장값은 그대로 남아 계속 옛 정책이 보인다). 서버는 조직 하한과 더 엄격한 쪽을 쓴다.
-  const retryBody = policy && APPROVAL_POLICIES.has(policy) ? { approvalPolicy: policy } : {};
+  const policy = shownApprovalPolicy(task);
+  // "다시 시도"는 이 화면에 보인 정책을 명시해 보낸다(목록의 다시 시도와 같은 규칙 — task-model retryExecuteBody)
+  const retryBody = retryExecuteBody(task);
   const meta = [
     task.executor === "local" ? `${t("localBadge")}${task.folder_rel ? ` · ${task.folder_rel}` : ""}` : t("page.executorSandbox"),
-    policy && APPROVAL_POLICIES.has(policy) ? t(`triggers.policies.${policy}`) : null,
+    policy ? t(`triggers.policies.${policy}`) : null,
     thinking ? t("thinkingBadge", { level: t(`thinkingLevel.${thinking}`) }) : null,
     task.model || null,
   ].filter((x): x is string => !!x);
