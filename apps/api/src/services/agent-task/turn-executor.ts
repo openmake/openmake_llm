@@ -122,7 +122,7 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
     let terminated = false;
     let terminateSummary = '';
     // 승인 대기 진입 콜백 — task 도구·extra 도구 공용(status='paused' + 알림). 발행 내용은 approval-pending 참고.
-    const onApprovalPending = (toolName: string) => notifyApprovalPending({ userId, taskId, update, taskRuntime }, toolName);
+    const onApprovalPending = (toolName: string, args?: Record<string, unknown>) => notifyApprovalPending({ userId, taskId, update, taskRuntime }, toolName, args);
     // 질문형 승인 만료 → 주차(F16.7): 질문 호출은 결과 없이 남겨 체크포인트하고 주차 표식 후 실행을 끝낸다.
     // 답이 오면 hitl-park 가 재개하고, turn-reentry 가 같은 호출을 다시 실행해 결정을 이어받는다(이미 끝난 호출은 저널 재사용).
     let parkRequested = false;
@@ -148,7 +148,7 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
             const r = await getApprovalRegistry().request(
                 { taskId, userId, toolName: TOOL_USER_INPUT_APPROVAL_NAME, args },
                 // parkDeferred — parked 뒤에도 도구 호출(병렬 선실행 전부)이 끝나야 주차하므로 슬롯을 양보하지 않는다
-                { timeoutMs: sandboxCfg.approvalTimeoutMs, signal, onPending: (p) => onApprovalPending(p.toolName), parkable: true, parkDeferred: true },
+                { timeoutMs: sandboxCfg.approvalTimeoutMs, signal, onPending: (p) => onApprovalPending(p.toolName, p.args), parkable: true, parkDeferred: true },
             ).finally(() => { waitingForUser--; });
             pausedMs += r.waitedMs;
             if (r.reason === 'parked') { parkRequested = true; return r; } // 서버엔 cancel, 도구가 끝나면 주차
@@ -163,7 +163,7 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
         if (!AGENT_TASK_LIMITS.REENTRY_UNKNOWN_OUTCOME_ASK) return getAgentTaskUnknownOutcomeNotice(name);
         const r = await getApprovalRegistry().request(
             { taskId, userId, toolName: 'ask_human', args: { question: getAgentTaskUnknownOutcomeQuestion(name, cause), toolName: name, toolCallId } },
-            { timeoutMs: sandboxCfg.approvalTimeoutMs, signal, onPending: (p) => onApprovalPending(p.toolName), parkable: true },
+            { timeoutMs: sandboxCfg.approvalTimeoutMs, signal, onPending: (p) => onApprovalPending(p.toolName, p.args), parkable: true },
         );
         pausedMs += r.waitedMs;
         if (r.reason === 'parked') await park();
@@ -263,7 +263,7 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
         const sharedBrowserTool = recordedBrowser && name === 'browser';
         const browserCtx: BrowserCallContext | undefined = recordedBrowser ? {
             callId: tc.id!, userId, checkpointSaved: input.checkpointSaved === true,
-            onWaited: (ms) => { pausedMs += ms; }, onApprovalPending: (toolName) => onApprovalPending(toolName),
+            onWaited: (ms) => { pausedMs += ms; }, onApprovalPending: (toolName, args) => onApprovalPending(toolName, args),
         } : undefined;
         const args = (tc.function.arguments ?? {}) as Record<string, unknown>;
         let toolResult: string;
@@ -336,7 +336,7 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
             let started = false;
             const run = (): Promise<string> => taskRuntime.executeTaskTool(name, args, {
                 signal,
-                onApprovalPending: (p) => onApprovalPending(p.toolName),
+                onApprovalPending: (p) => onApprovalPending(p.toolName, p.args),
                 onApprovalWaited: (ms) => { pausedMs += ms; },
                 onApprovalRejected,
                 onDenial: noteDenial,
@@ -371,7 +371,7 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
             if (requiresApproval(sandboxCfg.approvalPolicy, name, args)) {
                 const r = await getApprovalRegistry().request(
                     { taskId, userId, toolName: name, args },
-                    { timeoutMs: sandboxCfg.approvalTimeoutMs, signal, onPending: (p) => onApprovalPending(p.toolName), parkable: true, policy: sandboxCfg.approvalPolicy },
+                    { timeoutMs: sandboxCfg.approvalTimeoutMs, signal, onPending: (p) => onApprovalPending(p.toolName, p.args), parkable: true, policy: sandboxCfg.approvalPolicy },
                 );
                 decision = r.decision;
                 rejectReason = r.reason;

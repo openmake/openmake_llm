@@ -233,7 +233,7 @@ public struct AgentTaskApproval: Decodable, Identifiable, Sendable, Equatable {
         assigneeUserId = try? container.decodeIfPresent(String.self, forKey: .assigneeUserId)
         escalatedAt = try? container.decodeIfPresent(String.self, forKey: .escalatedAt)
         riskClass = try? container.decodeIfPresent(String.self, forKey: .riskClass)
-        let structured = toolName == "ask_human" ? try? container.decode(StructuredQuestionArgs.self, forKey: .args) : nil
+        let structured = toolName == Self.askHumanToolName ? try? container.decode(StructuredQuestionArgs.self, forKey: .args) : nil
         questions = structured?.questions ?? []
         intro = questions.isEmpty ? nil : structured?.intro
         let fixed = Self.questionToolNames.contains(toolName) ? try? container.decode(FixedChoiceArgs.self, forKey: .args) : nil
@@ -376,9 +376,11 @@ public extension OpenMakeClient {
             deduplicated: payload.deduplicated ?? false)
     }
 
+    /// 작업 실행 — 승인 정책은 늘 본문에 싣는다. 빼면 서버가 설치본 기본값(`TASK_SANDBOX_APPROVAL_POLICY`)을 써서 화면에 보인
+    /// 정책과 다르게 실행될 수 있다. 기본값 all 은 웹 작성창의 기본값(`agentApprovalMode` "all")과 같다(2026-12-20, 이전 high-risk).
     func executeAgentTask(
         id: String,
-        approvalPolicy: AgentTaskApprovalPolicy = .highRisk
+        approvalPolicy: AgentTaskApprovalPolicy = AgentTaskApprovalText.defaultPolicy
     ) async throws -> AgentTaskExecution {
         struct Request: Encodable {
             let approvalPolicy: AgentTaskApprovalPolicy

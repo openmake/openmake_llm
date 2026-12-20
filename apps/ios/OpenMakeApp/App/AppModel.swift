@@ -35,6 +35,9 @@ final class AppModel {
         var discussion = false
         var deepResearch = false
         var agentTask = false
+        /// 에이전트 작업의 승인 정책 — 웹 작성창의 "승인:" 선택과 같이 앱을 켜 둔 동안만 유지하고 저장하지 않는다
+        /// (웹 `agentApprovalMode` 는 새로 고치면 "all"). 작업을 보낼 때 늘 이 값을 실어 보낸다.
+        var agentApprovalPolicy: AgentTaskApprovalPolicy = AgentTaskApprovalText.defaultPolicy
         /// 위치 첨부 (폰 기능 2단계, 옵트인) — 켠 턴에만 GPS 1회 획득해 요청에 첨부
         var attachLocation = false
         var style: Style = .styleDefault

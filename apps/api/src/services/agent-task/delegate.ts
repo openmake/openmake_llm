@@ -51,8 +51,8 @@ export interface DelegateFactoryParams {
     remainingTokens?: () => number;
     /** 승인 대기 시간을 부모 pausedMs 에 합산(4-1 pause-aware 일관). */
     onPausedMs: (ms: number) => void;
-    /** 서브 안의 승인이 대기에 들어감 — 부모 작업 paused + 알림(부모 턴의 승인과 같은 발행). */
-    onApprovalPending?: (toolName: string) => void;
+    /** 서브 안의 승인이 대기에 들어감 — 부모 작업 paused + 알림(부모 턴의 승인과 같은 발행). args 는 승인 행의 인자. */
+    onApprovalPending?: (toolName: string, args?: Record<string, unknown>) => void;
     /** 그 대기가 유예 안에 결정됨 — 부모 작업을 running 으로 되돌린다. */
     onApprovalDecided?: () => void;
 }

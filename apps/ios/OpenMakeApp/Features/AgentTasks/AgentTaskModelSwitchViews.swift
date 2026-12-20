@@ -69,8 +69,10 @@ struct AgentTaskModelSwitchSummary: View {
 
 /// 선택지가 정해진 질문의 답 버튼 — 누르면 그 선택지를 곧바로 답으로 보낸다(호출부). 한 줄에 들어가면 한 줄, 아니면 세로로
 /// 쌓는다(글자를 자르지 않는다 — 승인 카드 버튼 줄과 같은 방식). '작업 중단'은 거절과 같은 결과라 파괴 표시를 단다.
+/// 승인·거절로 답하는 질문도 이 버튼 줄을 쓴다(그때는 '거절'이 파괴 표시).
 struct AgentTaskAnswerChoiceButtons: View {
     let choices: [AgentTaskAnswerChoice]
+    var destructiveChoiceID: String = AgentTaskModelSwitchChoice.abort.rawValue
     let onChoose: (AgentTaskAnswerChoice) -> Void
 
     var body: some View {
@@ -89,7 +91,7 @@ struct AgentTaskAnswerChoiceButtons: View {
     }
 
     private func button(_ choice: AgentTaskAnswerChoice, fullWidth: Bool) -> some View {
-        Button(role: choice.id == AgentTaskModelSwitchChoice.abort.rawValue ? .destructive : nil) {
+        Button(role: choice.id == destructiveChoiceID ? .destructive : nil) {
             onChoose(choice)
         } label: {
             Text(choice.label)

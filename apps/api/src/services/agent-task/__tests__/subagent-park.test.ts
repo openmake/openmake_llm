@@ -126,10 +126,10 @@ describe('runSubagent — 승인 주차', () => {
 
 describe('runSubagent — 유예 안 승인 대기의 부모 상태 알림', () => {
     const hooks = () => ({ onApprovalPending: jest.fn(), onApprovalDecided: jest.fn() });
-    /** 레지스트리 대역 — 대기 진입(onPending)을 알린 뒤 결과를 돌려준다. */
+    /** 레지스트리 대역 — 대기 진입(onPending)을 알린 뒤 결과를 돌려준다(대기 행처럼 인자도 싣는다). */
     const pendThen = (result: Record<string, unknown>) =>
-        async (input: { toolName: string }, opts: { onPending?: (p: { toolName: string }) => void }) => {
-            opts.onPending?.({ toolName: input.toolName });
+        async (input: { toolName: string; args: Record<string, unknown> }, opts: { onPending?: (p: { toolName: string; args: Record<string, unknown> }) => void }) => {
+            opts.onPending?.({ toolName: input.toolName, args: input.args });
             return result;
         };
 
@@ -139,7 +139,8 @@ describe('runSubagent — 유예 안 승인 대기의 부모 상태 알림', () 
         request.mockImplementation(pendThen({ decision: 'approved', waitedMs: 3 }));
         runTool.mockImplementation(async () => { expect(h.onApprovalDecided).toHaveBeenCalledTimes(1); return '본문'; });
         await runSubagent({ ...base, ...h, park: { save: jest.fn() } } as never);
-        expect(h.onApprovalPending).toHaveBeenCalledWith('web_fetch');
+        // 승인 행의 인자도 넘긴다 — 질문이면 알림이 질문 앞부분을 싣는다(approval-pending)
+        expect(h.onApprovalPending).toHaveBeenCalledWith('web_fetch', { q: 's2' });
         expect(runTool).toHaveBeenCalledTimes(1);
     });
 
