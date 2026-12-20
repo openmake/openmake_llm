@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.197.5](https://github.com/openmake/openmake_llm/compare/v1.197.4...v1.197.5) (2026-12-20)
+
+
+### 🐛 버그 수정
+
+* **agent-task:** 재개 때 조직 하한이 올린 승인 정책을 작업 행에도 남긴다 ([0affcfe](https://github.com/openmake/openmake_llm/commit/0affcfe81b44ee38948400e3cf02575f6dff2f4f))
+* **agent-task:** 처음부터 다시 시작하는 재개도 저장된 승인 정책으로 돌고, 정책은 대기열에 넣을 때 남긴다 ([f7797fd](https://github.com/openmake/openmake_llm/commit/f7797fd526b21d22607b7f31f7ea29e97a022a15))
+* **mcp:** 인스턴스 목록의 사유 글은 crashed 행만 오류 색으로 그리고, 실행 캐시 정리 기록은 문구로 보인다 ([c624d50](https://github.com/openmake/openmake_llm/commit/c624d50a7c84b96ea4e99ea60cf75392821c3a70))
+
 ## [1.197.4](https://github.com/openmake/openmake_llm/compare/v1.197.3...v1.197.4) (2026-12-20)
 
 
