@@ -12,7 +12,8 @@
  * - 재개·만료: 전용 스윕(`sweepModelWaitTasks`)이 대기 중인 작업이 있을 때만 모델에 짧게 물어 보고(`probeAgentModel`),
  *   응답하면 재개하고, 상한(`MODEL_WAIT_MAX_MS`)을 넘기면 실패(model_wait_expired)로 끝낸다.
  *   주차 스윕(hitl-park)은 이 사유의 작업을 재개·만료하지 않는다.
- * - 예약(무인) 실행은 대상이 아니다 — 예약에는 자체 재실행 규칙이 있다(schedule-outcome).
+ * - 예약 실행기의 처음 실행(무인 + failOnModelOutage)은 대상이 아니다 — 그 실행에는 자체 재실행 규칙이 붙어 있다(schedule-outcome).
+ *   다시 도는 예약 실행(부팅 복구·주차 재개·후속 세그먼트)은 무인이어도 재실행을 맡을 쪽이 없어 주차한다.
  *
  * @module services/agent-task/model-wait
  */
@@ -41,11 +42,12 @@ export const AGENT_TASK_MODEL_WAIT_EXPIRED_ERROR = 'model_wait_expired';
 
 /**
  * 턴의 모델 호출이 실패했을 때 — 모델 서버 쪽 사정이면 주차하고 AgentTaskParked 를 던진다. 그 밖에는 받은 오류를 그대로 던진다
- * (예산·토큰 상한·취소·서버 종료·모델 탓이 아닌 오류·무인 실행·기능 꺼짐). 항상 던진다.
+ * (예산·토큰 상한·취소·서버 종료·모델 탓이 아닌 오류·재실행이 붙은 무인 실행·기능 꺼짐). 항상 던진다.
+ * failOnModelOutage: 이 실행에 실패를 받아 다시 실행할 결과 반영이 붙어 있는가(실행 입력, AgentTaskRunInput.failOnModelOutage).
  */
-export async function parkForModelOutage(err: unknown, p: { taskId: string; signal: AbortSignal; update: (u: { status: 'paused' }) => Promise<void> }): Promise<never> {
+export async function parkForModelOutage(err: unknown, p: { taskId: string; signal: AbortSignal; update: (u: { status: 'paused' }) => Promise<void>; failOnModelOutage?: boolean }): Promise<never> {
     if (!AGENT_TASK_TURN_LOOP.MODEL_WAIT_ENABLED || p.signal.aborted || err instanceof AgentTaskAbort || !isModelOutageError(err)
-        || getApprovalRegistry().isUnattended(p.taskId)) throw err;
+        || (p.failOnModelOutage && getApprovalRegistry().isUnattended(p.taskId))) throw err;
     await p.update({ status: 'paused' });
     await new AgentTaskRepository(getPool()).markParked(p.taskId, AGENT_TASK_MODEL_WAIT_REASON);
     logger.warn(`[${p.taskId}] 모델 서버 응답 없음 — 모델 대기로 주차: ${err instanceof Error ? err.message : String(err)}`);

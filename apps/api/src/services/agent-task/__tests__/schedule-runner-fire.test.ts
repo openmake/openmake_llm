@@ -32,6 +32,7 @@ jest.mock('../../../data/user-manager', () => ({ isAdminRole: () => false, getUs
 import { runScheduleTick } from '../schedule-runner';
 import { scheduleFireKey } from '../schedule-fire';
 import { beginAgentTaskShutdown, resetAgentTaskShutdownForTest } from '../shutdown-drain';
+import { AGENT_TASK_SCHEDULE } from '../../../config/agent-task-schedule';
 
 const NOW = Date.parse('2026-10-04T01:00:00Z');
 const schedule = (over: Record<string, unknown> = {}) => ({
@@ -71,6 +72,22 @@ describe('runScheduleTick — 발화', () => {
         dispatchAgentTask.mockImplementationOnce(async (p) => { await p.run(); return undefined; });
         await runScheduleTick(NOW);
         expect(execute).toHaveBeenCalledWith(expect.objectContaining({ taskId: dispatchAgentTask.mock.calls[0][0].taskId, unattendedOrigin: 'schedule' }));
+    });
+
+    it.each([true, false])('처음 실행은 모델 장애 때 주차하지 않고 실패한다고 싣는다(결과 반영 %s — 끈 설정에서도 종전 동작 그대로)', async (runOutcome) => {
+        const cfg = AGENT_TASK_SCHEDULE as { RUN_OUTCOME_ENABLED: boolean };
+        const before = cfg.RUN_OUTCOME_ENABLED;
+        cfg.RUN_OUTCOME_ENABLED = runOutcome;
+        try {
+            repo.getDue.mockResolvedValue([schedule()]);
+            repo.getLastTaskState.mockResolvedValue(null);
+            dispatchAgentTask.mockImplementationOnce(async (p) => { await p.run(); return undefined; });
+            await runScheduleTick(NOW);
+            expect(execute).toHaveBeenCalledWith(expect.objectContaining({ unattendedOrigin: 'schedule', failOnModelOutage: true }));
+            expect(typeof execute.mock.calls[0][0].onTerminal).toBe(runOutcome ? 'function' : 'undefined');
+        } finally {
+            cfg.RUN_OUTCOME_ENABLED = before;
+        }
     });
 
     it('같은 발화의 작업이 이미 있으면(재시작 뒤) 다시 만들거나 제출하지 않고 발화 기록만 맞춘다', async () => {

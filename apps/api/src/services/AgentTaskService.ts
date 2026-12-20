@@ -425,7 +425,7 @@ export class AgentTaskService {
                     taskId, userId: String(userId), turn, plan: taskRuntime?.getPlanSnapshot(), // 미완 단계 → 도구 필수(외부 하네스 P1)
                     totalTimeoutMs, elapsedActiveMs: Date.now() - startedAt - pausedMs,
                     finalTurn: !!finalTurnReason, onNote: addNote,
-                }), switchCtx, turn - 1).catch((e) => parkForModelOutage(e, { taskId, signal, update })); // 모델 서버가 끝내 응답하지 않으면 실패 대신 주차(model-wait)
+                }), switchCtx, turn - 1).catch((e) => parkForModelOutage(e, { taskId, signal, update, failOnModelOutage: input.failOnModelOutage })); // 모델 서버가 끝내 응답하지 않으면 실패 대신 주차(model-wait) — 재실행이 붙은 예약 처음 실행만 실패
                 this.client = roleState.client;
                 totalTokens +=
                     (result.metrics?.prompt_tokens ?? 0) + (result.metrics?.completion_tokens ?? 0);

@@ -72,10 +72,23 @@ describe('parkForModelOutage', () => {
         expect(markParked).not.toHaveBeenCalled();
     });
 
-    it('무인 실행(예약)은 주차하지 않는다 — 예약은 자체 재실행 규칙이 있다', async () => {
+    it('예약 실행기의 처음 실행(무인 + 재실행이 붙음)은 주차하지 않는다 — 결과 반영이 모델 미도달을 다시 실행한다(종전과 같음)', async () => {
         unattended.add('t1');
-        await expect(parkForModelOutage(outage, ctx())).rejects.toBe(outage);
+        await expect(parkForModelOutage(outage, { ...ctx(), failOnModelOutage: true })).rejects.toBe(outage);
         expect(markParked).not.toHaveBeenCalled();
+    });
+
+    it('다시 도는 예약 실행(무인이지만 재실행이 붙지 않음 — 부팅 복구·주차 재개·후속)은 주차한다(종전과 같음)', async () => {
+        unattended.add('t1');
+        const c = ctx();
+        await expect(parkForModelOutage(outage, c)).rejects.toBeInstanceOf(AgentTaskParked);
+        expect(markParked).toHaveBeenCalledWith('t1', 'model_wait');
+        expect(c.update).toHaveBeenCalledWith({ status: 'paused' });
+    });
+
+    it('재실행 표시만 있고 무인이 아니면 주차한다 — 둘이 함께일 때만 실패', async () => {
+        await expect(parkForModelOutage(outage, { ...ctx(), failOnModelOutage: true })).rejects.toBeInstanceOf(AgentTaskParked);
+        expect(markParked).toHaveBeenCalledWith('t1', 'model_wait');
     });
 
     it('꺼져 있으면 종전대로 실패시킨다', async () => {

@@ -39,6 +39,12 @@ const ORIGIN_ENTRIES = new Set([
     'services/agent-task/boot-recovery.ts',
 ]);
 
+/**
+ * 모델 장애 때 주차 대신 실패(failOnModelOutage)를 싣는 진입점 — 실패를 받아 다시 실행할 결과 반영이 붙는 예약 실행기의 처음 실행뿐.
+ * 다시 도는 실행(후속·주차 재개·부팅 복구)이 실으면 재실행할 쪽 없이 실패로 끝난다 — 모델 대기 주차를 해야 한다.
+ */
+const FAIL_FAST_ENTRIES = new Set(['services/agent-task/schedule-runner.ts']);
+
 function sources(dir: string): string[] {
     return readdirSync(dir).flatMap((name) => {
         const full = path.join(dir, name);
@@ -118,6 +124,13 @@ describe('dispatchAgentTask 진입점 — 행에 남길 실행 입력(persist)�
             expect(call?.executeInput).not.toBeNull();
             if (ORIGIN_ENTRIES.has(file)) expect(call?.executeInput).toContain('unattendedOrigin');
             else expect(call?.executeInput).not.toContain('unattendedOrigin');
+        }
+    });
+
+    it.each(Object.keys(EXPECTED))('%s — 모델 장애 즉시 실패는 예약 실행기의 처음 실행만 싣는다', (file) => {
+        for (const call of found.get(file) ?? []) {
+            if (FAIL_FAST_ENTRIES.has(file)) expect(call?.executeInput).toContain('failOnModelOutage');
+            else expect(call?.executeInput).not.toContain('failOnModelOutage');
         }
     });
 });

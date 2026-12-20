@@ -257,7 +257,7 @@ export class ApprovalRegistry {
         if (enabled) this.unattendedTasks.add(taskId); else this.unattendedTasks.delete(taskId);
     }
 
-    /** 무인 작업(예약 실행)인가 */
+    /** 무인 작업(예약 실행)인가 — 승인 게이트·모델 자동 전환이 보고, 모델 대기(model-wait)는 실행 입력 failOnModelOutage 와 함께 본다 */
     isUnattended(taskId: string): boolean { return this.unattendedTasks.has(taskId); }
 
     /** 이 호출이 자동승인으로 대기 없이 통과하는가 — 바닥 검사가 전체 허용보다 먼저다. 선실행·서브 도구 선별도 이 판정을 쓴다. */

@@ -119,6 +119,8 @@ async function fireSchedule(repo: AgentTaskScheduleRepository, s: AgentTaskSched
                     totalTimeoutMs: AGENT_TASK_LIMITS.SCHEDULE_TOTAL_TIMEOUT_MS,
                     // 종료 결과를 예약에 반영 — 같은 실패는 한 번만 알리고 연속 실패면 예약을 끈다.
                     ...(AGENT_TASK_SCHEDULE.RUN_OUTCOME_ENABLED ? { onTerminal: (t) => applyScheduleOutcome(repo, s.id, t) } : {}),
+                    // 모델 장애면 주차하지 않고 실패 — 이 실행의 결과 반영이 모델 미도달을 다시 실행한다(종전 동작). 다시 도는 실행은 싣지 않아 주차한다
+                    failOnModelOutage: true,
                 });
                 // 산출물 게시 — 무인 실행은 채팅 세션도 아티팩트도 없어 이 경로가 유일한 도달 수단이다.
                 // 게시 실패가 task 성공을 뒤집지 않게 격리(산출물은 workspace 에 그대로 남는다).
