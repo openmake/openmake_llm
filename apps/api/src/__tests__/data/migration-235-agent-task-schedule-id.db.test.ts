@@ -5,6 +5,7 @@
  *     updated_at 은 그대로다(겹침 판단·복구 창이 본다)
  *  ② 다시 돌려도 안전 — 이미 채운 칸을 덮지 않는다
  *  ③ 실제 저장소(createAgentTask)가 예약 id 를 쓰고 getAgentTask 로 다시 읽힌다 — 주지 않으면 NULL
+ *  ④ 최신 회차 판정(isSupersededRun) — 발화 기록 전·자기 기록·뒤 발화·후속 세그먼트(체인 루트 기준)·없는 행
  *  ⑤ 롤백은 칸을 걷는다(다시 돌려도 안전)
  */
 import { readFileSync } from 'node:fs';
@@ -12,6 +13,7 @@ import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { Pool, type PoolClient } from 'pg';
 import { AgentTaskRepository } from '../../data/repositories/agent-task-repository';
+import { AgentTaskScheduleRepository } from '../../data/repositories/agent-task-schedule-repository';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const describeIfDatabase = databaseUrl ? describe : describe.skip;
@@ -32,6 +34,7 @@ describeIfDatabase('migration 235 — 에이전트 작업의 예약 id', () => {
     /** 같은 트랜잭션(일회용 스키마)에서 도는 실제 저장소 */
     const db = { query: (sql: string, params?: unknown[]) => client.query(sql, params) } as unknown as Pool;
     const taskRepo = () => new AgentTaskRepository(db);
+    const scheduleRepo = () => new AgentTaskScheduleRepository(db);
 
     beforeAll(async () => {
         pool = new Pool({ connectionString: databaseUrl });
@@ -91,6 +94,34 @@ describeIfDatabase('migration 235 — 에이전트 작업의 예약 id', () => {
         expect(await taskRepo().createAgentTask({ id: 'by-human', userId: 'u1', goal: 'g' })).toBe(true);
         expect((await taskRepo().getAgentTask('from-schedule'))?.schedule_id).toBe('sch-new');
         expect((await taskRepo().getAgentTask('by-human'))?.schedule_id).toBeNull();
+    });
+
+    describe('④ 최신 회차 판정(isSupersededRun)', () => {
+        const at = (hhmm: string) => `2026-12-21T${hhmm}:00.000Z`;
+        beforeAll(async () => {
+            await client.query(`INSERT INTO agent_tasks (id, goal, created_at) VALUES ('run', 'g', $1), ('root', 'g', $1), ('newer', 'g', $2)`, [at('10:00'), at('11:00')]);
+            await client.query(`INSERT INTO agent_tasks (id, goal, chain_root_task_id, created_at) VALUES ('seg', 'g', 'root', $1)`, [at('12:00')]);
+            await client.query(`INSERT INTO agent_task_schedules (id, goal, last_task_id, last_run_at) VALUES
+                ('own', 'g', 'run', $1),       -- 자기 발화 기록 뒤
+                ('pre', 'g', 'prev', $2),      -- 발화 기록(markRun) 전 — 앞 회차가 남은 상태
+                ('later', 'g', 'newer', $3),   -- 그 뒤 다른 발화가 작업을 만들고 기록했다
+                ('chain', 'g', 'root', $1),    -- 후속 세그먼트의 루트가 마지막 작업
+                ('mid', 'g', 'newer', $3),     -- 루트(10:00)와 후속 생성(12:00) 사이의 발화
+                ('never', 'g', NULL, NULL)`, [at('10:01'), at('09:00'), at('11:01')]);
+        });
+
+        it.each([
+            ['자기 발화 기록 뒤면 최신', 'own', 'run', false],
+            ['발화 기록 전(마지막 발화가 이 작업보다 앞)도 최신 — 기록보다 먼저 끝난 처음 실행', 'pre', 'run', false],
+            ['그 뒤 다른 발화가 있었으면 앞 회차', 'later', 'run', true],
+            ['후속 세그먼트는 체인 루트로 본다 — 루트가 마지막 작업이면 최신', 'chain', 'seg', false],
+            ['후속 세그먼트 — 루트 뒤의 발화가 있으면 후속이 그보다 늦게 생겼어도 앞 회차', 'mid', 'seg', true],
+            ['발화 기록이 없는 예약은 최신', 'never', 'run', false],
+            ['없는 예약은 false', 'gone', 'run', false],
+            ['없는 작업은 false', 'later', 'missing', false],
+        ])('%s', async (_label, scheduleId, taskId, expected) => {
+            await expect(scheduleRepo().isSupersededRun(scheduleId, taskId)).resolves.toBe(expected);
+        });
     });
 
     it('⑤ 롤백은 칸을 걷고, 다시 돌려도 안전하다', async () => {

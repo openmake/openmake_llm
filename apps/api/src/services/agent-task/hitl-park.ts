@@ -26,6 +26,7 @@ import { withOrgApprovalFloor } from './org-approval-floor';
 import { storedApprovalPolicy } from './approval-policy-restore';
 import { storedThinkingLevel } from './thinking-level-restore';
 import { unattendedOriginOf } from '../../config/role-model-fallback';
+import { resolveScheduleRunInputs } from './schedule-run-inputs';
 import { getApprovalRegistry } from '../task-sandbox/approval-gate';
 import { stopTaskBrowser } from '../task-sandbox/browser-lifecycle';
 import { resolveUserRole } from './boot-recovery';
@@ -90,13 +91,15 @@ export async function resumeParkedTask(taskId: string): Promise<boolean> {
     const approvalPolicy = await withOrgApprovalFloor(String(task.user_id), storedApprovalPolicy(task.approval_policy), task.executor);
     // 추론 수준도 저장값으로 — 처음부터 다시 시작하면 실행이 저장값을 보지 않으므로(재개가 아니다) 입력으로 넘긴다. 종전엔 'off' 로 돌았다.
     const thinkingLevel = storedThinkingLevel(task.thinking_level);
+    // 예약 작업이면 처음 실행과 같은 예약 전용 입력(목표 안내·예약 총 예산·종료 결과 반영·완료 게시) — 아니면 null 이라 종전 그대로
+    const scheduleRun = await resolveScheduleRunInputs(task);
     const service = new AgentTaskService();
     const outcome = await dispatchAgentTask({
         taskId,
         userId: String(task.user_id),
         priority: task.priority,
         persist: { approvalPolicy, thinkingLevel, resume: hasCheckpoint },
-        run: () => service.execute({
+        run: async () => { await service.execute({
             taskId,
             goal: task.goal,
             userId: String(task.user_id),
@@ -118,7 +121,8 @@ export async function resumeParkedTask(taskId: string): Promise<boolean> {
                     plan: task.plan,
                 },
             } : {}),
-        }),
+            ...scheduleRun?.input, // 모델 장애 즉시 실패(failOnModelOutage)는 싣지 않는다 — 다시 도는 실행은 모델 대기 주차(schedule-run-inputs)
+        }); await scheduleRun?.afterRun(); },
     });
     logger.info(`[${taskId}] 주차 작업 재개 ${outcome === 'queued' ? '대기열 등록' : outcome === 'duplicate' ? '생략 — 다른 경로가 먼저 제출' : '시작'} (${hasCheckpoint ? `turn ${(cp!.completedTurn ?? 0) + 1}` : '처음부터'})`);
     return true;

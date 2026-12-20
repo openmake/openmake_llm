@@ -17,11 +17,9 @@ import { getPushService } from '../PushService';
 import { dispatchAgentTask } from './task-queue';
 import { isAgentTaskShutdown } from './shutdown-drain';
 import { markLoopRun } from './background-liveness';
-import { publishScheduleOutput } from './schedule-publish';
 import { computeNextRun } from './schedule-cron';
 import { scheduleFireKey, isPreviousRunActive, isRetryFire } from './schedule-fire';
-import { applyScheduleOutcome } from './schedule-outcome';
-import { getScheduleSilentNote } from '../../prompts/agent-task-schedule';
+import { buildScheduleRunInputs } from './schedule-run-inputs';
 import { AGENT_TASK_SCHEDULE } from '../../config/agent-task-schedule';
 import type { AgentTaskUserRole } from './types';
 import { isAdminRole } from '../../data/user-manager';
@@ -39,29 +37,6 @@ async function resolveRole(userId?: string): Promise<AgentTaskUserRole> {
         return isAdminRole(u?.role) || u?.role === 'guest' ? u.role : 'user';
     } catch {
         return 'user';
-    }
-}
-
-/**
- * 완료된 예약 task 의 산출물을 게시하고, 소유자에게 링크를 push 한다.
- * 게시 대상이 아니거나(publish_slug 없음) 실패해도 task 결과에는 영향 없음.
- */
-async function publishCompleted(taskId: string, s: AgentTaskSchedule): Promise<void> {
-    if (!s.publish_slug) return;
-    try {
-        const task = await getUnifiedDatabase().getAgentTask(taskId);
-        if (task?.status !== 'completed') return;
-        const url = await publishScheduleOutput(s.publish_slug, (task as { workspace_path?: string }).workspace_path);
-        if (!url) return;
-        // 완료 push 는 AgentTaskService 가 이미 보냈지만 목적지가 /agent-tasks 라 무인 실행에는
-        // 쓸모가 적다. 게시된 리포트로 바로 열리는 링크를 한 번 더 보낸다.
-        void getPushService().sendPush(String(s.user_id), {
-            title: 'OpenMake 예약 리포트',
-            body: `오늘의 리포트가 준비되었습니다: ${s.goal.slice(0, 40)}`,
-            url,
-        }).catch(() => { /* noop */ });
-    } catch (e) {
-        logger.warn(`[Schedule] 산출물 게시 실패: ${taskId} — ${e instanceof Error ? e.message : e}`);
     }
 }
 
@@ -86,7 +61,8 @@ async function fireSchedule(repo: AgentTaskScheduleRepository, s: AgentTaskSched
         const taskId = uuidv4();
         // 발화 멱등 키 — 작업을 만든 뒤 markRun 전에 죽었다면, 재시작 뒤 같은 발화는 작업을 다시 만들지 않는다.
         const fireKey = retry ? `${scheduleFireKey(s.id, s.retry_at!)}:retry` : scheduleFireKey(s.id, s.next_run_at);
-        // 무인 출처를 행에 남긴다(233) — 다른 이유로 주차했다 재개돼도 무인으로 판단한다(역할 모델 전환 auto)
+        // 무인 출처를 행에 남긴다(233) — 다른 이유로 주차했다 재개돼도 무인으로 판단한다(역할 모델 전환 auto).
+        // 예약 id 도 남긴다(235) — 다시 도는 실행(부팅 복구·주차 재개·후속 세그먼트)이 이 예약을 찾아 예약 전용 입력을 되살린다(schedule-run-inputs)
         const created = await db.createAgentTask({ id: taskId, userId: s.user_id, goal: s.goal, maxTurns: s.max_turns, idempotencyKey: fireKey, unattendedOrigin: 'schedule', scheduleId: s.id });
         if (!created) {
             const existing = await db.findAgentTaskByCreateKey(String(s.user_id), fireKey);
@@ -98,8 +74,8 @@ async function fireSchedule(repo: AgentTaskScheduleRepository, s: AgentTaskSched
         // 조직 승인 하한(129) — 예약도 대화형 실행·트리거와 같이 활성 조직의 TOOL_APPROVAL_POLICY_MIN 보다 느슨하게 돌지 않는다.
         const approvalPolicy = await withOrgApprovalFloor(String(s.user_id), AGENT_TASK_LIMITS.SCHEDULE_APPROVAL_POLICY);
         const service = new AgentTaskService();
-        // "보고할 것 없음" 선언(기본 켜짐) — 목표 뒤에 표식 안내를 붙인다. 결과 반영이 꺼져 있으면 표식을 읽을 곳이 없어 붙이지 않는다.
-        const runGoal = AGENT_TASK_SCHEDULE.RUN_OUTCOME_ENABLED && AGENT_TASK_SCHEDULE.SILENT_ENABLED ? s.goal + getScheduleSilentNote() : s.goal;
+        // 예약 전용 입력(목표 안내·예약 총 예산·종료 결과 반영·완료 게시) — 다시 도는 실행도 같은 함수로 만든다(schedule-run-inputs)
+        const scheduleRun = buildScheduleRunInputs(repo, s, { taskId, goal: s.goal });
         await dispatchAgentTask({
             taskId,
             userId: String(s.user_id),
@@ -111,20 +87,17 @@ async function fireSchedule(repo: AgentTaskScheduleRepository, s: AgentTaskSched
                 await service.execute({
                     // 무인 출처 — 실행 서비스가 무인 표시를 켜 승인이 필요한 호출을 30분 기다리지 않고 설정된 결론으로 끝낸다(config/agent-task-approval).
                     // 행에도 남겼으므로(위 createAgentTask) 부팅 복구·주차 재개도 같은 표시로 돈다.
-                    taskId, goal: runGoal, userId: String(s.user_id), userRole: role, maxTurns: s.max_turns, unattendedOrigin: 'schedule',
+                    taskId, userId: String(s.user_id), userRole: role, maxTurns: s.max_turns, unattendedOrigin: 'schedule',
                     // 예약 task 는 무인 실행 — 사람이 승인할 수 없으므로 승인정책을 분리(기본 none).
                     // 전역 approvalPolicy='all' 이면 첫 도구서 pause 되어 예약이 영영 멈추는 것을 방지.
                     approvalPolicy,
-                    // 무거운 리포트 생성은 대화형 10분을 넘길 수 있어 예약 전용 총 예산(기본 20분) 부여.
-                    totalTimeoutMs: AGENT_TASK_LIMITS.SCHEDULE_TOTAL_TIMEOUT_MS,
-                    // 종료 결과를 예약에 반영 — 같은 실패는 한 번만 알리고 연속 실패면 예약을 끈다.
-                    ...(AGENT_TASK_SCHEDULE.RUN_OUTCOME_ENABLED ? { onTerminal: (t) => applyScheduleOutcome(repo, s.id, t) } : {}),
                     // 모델 장애면 주차하지 않고 실패 — 이 실행의 결과 반영이 모델 미도달을 다시 실행한다(종전 동작). 다시 도는 실행은 싣지 않아 주차한다
                     failOnModelOutage: true,
+                    // 목표(안내 포함)·예약 총 예산·종료 결과 반영
+                    ...scheduleRun.input,
                 });
-                // 산출물 게시 — 무인 실행은 채팅 세션도 아티팩트도 없어 이 경로가 유일한 도달 수단이다.
                 // 게시 실패가 task 성공을 뒤집지 않게 격리(산출물은 workspace 에 그대로 남는다).
-                await publishCompleted(taskId, s);
+                await scheduleRun.afterRun();
             },
         });
         await repo.markRun(s.id, nextRunAtMs, taskId, resetOnSubmit);

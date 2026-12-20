@@ -30,6 +30,7 @@ jest.mock('../../org/effective-policy', () => ({
 jest.mock('../../../data/user-manager', () => ({ isAdminRole: () => false, getUserManager: () => ({ getUserById: async () => ({ role: 'user' }) }) }));
 
 import { runScheduleTick } from '../schedule-runner';
+import { buildScheduleRunInputs } from '../schedule-run-inputs';
 import { scheduleFireKey } from '../schedule-fire';
 import { beginAgentTaskShutdown, resetAgentTaskShutdownForTest } from '../shutdown-drain';
 import { AGENT_TASK_SCHEDULE } from '../../../config/agent-task-schedule';
@@ -72,6 +73,17 @@ describe('runScheduleTick — 발화', () => {
         dispatchAgentTask.mockImplementationOnce(async (p) => { await p.run(); return undefined; });
         await runScheduleTick(NOW);
         expect(execute).toHaveBeenCalledWith(expect.objectContaining({ taskId: dispatchAgentTask.mock.calls[0][0].taskId, unattendedOrigin: 'schedule' }));
+    });
+
+    it('처음 실행도 예약 전용 입력을 공유 함수로 싣는다 — 예약 총 예산·안내 붙은 목표(다시 도는 실행과 같은 값)', async () => {
+        const { AGENT_TASK_LIMITS } = jest.requireActual('../../../config/runtime-limits');
+        repo.getDue.mockResolvedValue([schedule()]);
+        repo.getLastTaskState.mockResolvedValue(null);
+        dispatchAgentTask.mockImplementationOnce(async (p) => { await p.run(); return undefined; });
+        await runScheduleTick(NOW);
+        const taskId = dispatchAgentTask.mock.calls[0][0].taskId;
+        const shared = buildScheduleRunInputs(repo as never, schedule() as never, { taskId, goal: '일일 보고' }).input;
+        expect(execute.mock.calls[0][0]).toMatchObject({ goal: shared.goal, totalTimeoutMs: AGENT_TASK_LIMITS.SCHEDULE_TOTAL_TIMEOUT_MS });
     });
 
     it.each([true, false])('처음 실행은 모델 장애 때 주차하지 않고 실패한다고 싣는다(결과 반영 %s — 끈 설정에서도 종전 동작 그대로)', async (runOutcome) => {

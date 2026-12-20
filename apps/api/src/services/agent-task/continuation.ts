@@ -28,6 +28,7 @@ import { snapshotWorkspaceTurn } from './fork-workspace';
 import { dispatchAgentTask } from './task-queue';
 import { withOrgApprovalFloor } from './org-approval-floor';
 import { storedThinkingLevel } from './thinking-level-restore';
+import { resolveScheduleRunInputs } from './schedule-run-inputs';
 import type { TaskRuntime } from '../task-sandbox/runtime';
 import type { ContinuationInfo, ContinuationReason, LongRunningBudget, AgentTaskUserRole, AgentTaskInputFile, AgentTaskRunInput, AgentTaskThinkingLevel } from './types';
 import { CONTINUATION_NO_NEXT_STEPS, getContinuationNextStepsPrompt, getContinuationNotice } from '../../prompts/agent-task-continuation';
@@ -200,11 +201,13 @@ async function dispatchSuccessor(p: { successor: AgentTask; seeded: ChatMessage[
     const service = new AgentTaskService();
     // 조직 승인 하한(129) — 앞 세그먼트의 정책을 잇되 지금의 하한을 다시 건다(하한이 없으면 그대로)
     const approvalPolicy = await withOrgApprovalFloor(String(s.user_id), p.approvalPolicy, s.executor);
+    // 예약 체인이면 처음 실행과 같은 예약 전용 입력 — 후속 행은 부모의 예약 id 를 물려받았다(235). 아니면 null 이라 종전 그대로
+    const scheduleRun = await resolveScheduleRunInputs(s);
     await dispatchAgentTask({
         taskId: s.id, userId: String(s.user_id),
         // 후속 행은 앞 세그먼트의 정책·추론 수준으로 만들어졌다 — 정책은 하한이 올렸을 때만 남기고, 추론 수준은 덮지 않는다
         persist: { approvalPolicy, thinkingLevel: p.thinkingLevel, resume: true },
-        run: () => service.execute({
+        run: async () => { await service.execute({
             taskId: s.id, goal: s.goal, userId: String(s.user_id), userRole: p.userRole, maxTurns: s.max_turns,
             files: Array.isArray(s.input_files) ? s.input_files as AgentTaskInputFile[] : undefined,
             images: Array.isArray(s.input_images) ? s.input_images as string[] : undefined,
@@ -212,7 +215,8 @@ async function dispatchSuccessor(p: { successor: AgentTask; seeded: ChatMessage[
             approvalPolicy, thinkingLevel: p.thinkingLevel,
             unattendedOrigin: unattendedOriginOf(s.unattended_origin), // 후속은 새 작업 id — 예약 체인이면 무인 표시를 행의 출처로 켠다
             resume: { conversation: p.seeded, fromTurn: 0, fromStep: 0, ...(s.plan ? { plan: s.plan } : {}) },
-        }),
+            ...scheduleRun?.input, // 모델 장애 즉시 실패(failOnModelOutage)는 싣지 않는다 — 다시 도는 실행은 모델 대기 주차(schedule-run-inputs)
+        }); await scheduleRun?.afterRun(); },
     });
 }
 

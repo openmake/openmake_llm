@@ -31,6 +31,7 @@ import { withOrgApprovalFloor } from './org-approval-floor';
 import { storedApprovalPolicy } from './approval-policy-restore';
 import { storedThinkingLevel } from './thinking-level-restore';
 import { unattendedOriginOf } from '../../config/role-model-fallback';
+import { resolveScheduleRunInputs } from './schedule-run-inputs';
 import type { ChatMessage } from '../../llm/types';
 import type { AgentTaskUserRole } from './types';
 import { leaseOwner } from './task-lease';
@@ -127,6 +128,8 @@ async function recoverTask(
     const approvalPolicy = await withOrgApprovalFloor(String(task.user_id), storedApprovalPolicy(task.approval_policy), task.executor);
     // 추론 수준도 저장값으로 — 처음부터 다시 실행하면 실행이 저장값을 보지 않으므로(재개가 아니다) 입력으로 넘긴다. 종전엔 'off' 로 돌았다.
     const thinkingLevel = storedThinkingLevel(task.thinking_level);
+    // 예약 작업이면 처음 실행과 같은 예약 전용 입력(목표 안내·예약 총 예산·종료 결과 반영·완료 게시) — 아니면 null 이라 종전 그대로
+    const scheduleRun = await resolveScheduleRunInputs(task);
 
     // detached 재개 — /resume 라우트와 동일 계약. 큐(3-B) 활성 시 상한 초과분은 'queued' 로 대기.
     const service = new AgentTaskService();
@@ -137,7 +140,7 @@ async function recoverTask(
         // 증발한 대기열의 등록 시각 — 'queued' 로 바뀐 뒤엔 행이 갱신되지 않아 updated_at 이 곧 대기 등록 시각이다(pg 는 Date 로 줄 수 있다)
         ...(wasQueued && Number.isFinite(new Date(task.updated_at).getTime()) ? { enqueuedAt: new Date(task.updated_at).getTime() } : {}),
         persist: { approvalPolicy, thinkingLevel, resume: hasCheckpoint },
-        run: () => service.execute({
+        run: async () => { await service.execute({
             taskId: task.id,
             goal: task.goal,
             userId: String(task.user_id),
@@ -156,7 +159,8 @@ async function recoverTask(
                     plan: task.plan,
                 },
             } : {}),
-        }),
+            ...scheduleRun?.input, // 모델 장애 즉시 실패(failOnModelOutage)는 싣지 않는다 — 다시 도는 실행은 모델 대기 주차(schedule-run-inputs)
+        }); await scheduleRun?.afterRun(); },
     });
     logger.info(hasCheckpoint
         ? `[BootRecovery] 자동 재개: ${task.id} (turn ${(cp!.completedTurn ?? 0) + 1})`
