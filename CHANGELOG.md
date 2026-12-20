@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.197.3](https://github.com/openmake/openmake_llm/compare/v1.197.2...v1.197.3) (2026-12-20)
+
+
+### 🐛 버그 수정
+
+* **cli:** 터미널의 질문에 "답 필요" 머리말을 붙이고 질문 종류마다 답을 받는다 ([f9b2cfc](https://github.com/openmake/openmake_llm/commit/f9b2cfc3ed42cecc8c60c56d6ddfb56043cac3c0))
+* **mcp:** 깨진 npx 캐시를 서버 캐시 볼륨에서 치우고 한 번만 다시 띄운다 ([ef35f4e](https://github.com/openmake/openmake_llm/commit/ef35f4e3bb0847f41062c67d0615a3ed3ef5295d))
+* **mcp:** 종료 절차 중 끊긴 MCP 서버를 크래시로 세지 않는다 ([cf80242](https://github.com/openmake/openmake_llm/commit/cf802425c2116b4001ef5b98673697219a2454c5))
+* **web:** 에이전트 작업 실행 때 화면의 승인 정책을 늘 명시해 보낸다 — "수동"(all)·작업 화면 "다시 시도" ([41a25bb](https://github.com/openmake/openmake_llm/commit/41a25bb2cd189938038d0a02f95d882ff68095dc))
+
 ## [1.197.2](https://github.com/openmake/openmake_llm/compare/v1.197.1...v1.197.2) (2026-12-20)
 
 
