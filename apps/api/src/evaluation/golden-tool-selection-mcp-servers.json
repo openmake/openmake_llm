@@ -1,0 +1,22 @@
+{
+  "version": "1.0.0",
+  "description": "연결된 MCP 서버 목록(2026-12-21) — real 전용. 법령 서버(이름 law-mcp, 소개 '대한민국 법령·조문 검색')를 연결한 사용자로 묻는다. 메시지에 서버 이름이 없어도 법령 질문은 mcp_list_tools·mcp_call 을 부르고, 인사·일반 지식·산출물 질문은 부르지 않아야 한다. 메타 도구는 내장 도구가 아니라 mock(Gate 8)에 넣지 않는다 — 턴마다 목록이 실리는지(mock 으로 고정되는 부분)는 addons/mcp-runtime/__tests__/connected-servers-golden.test.ts 가 본다.",
+  "cases": [
+    { "id": "mcps-law-001", "query": "근로기준법에서 연차휴가 규정 조문 찾아줘", "expectedToolsAny": ["mcp_list_tools", "mcp_call"], "language": "ko", "tags": ["mcp-servers", "law"] },
+    { "id": "mcps-law-002", "query": "주택임대차보호법상 계약갱신요구권은 몇 번 쓸 수 있어?", "expectedToolsAny": ["mcp_list_tools", "mcp_call"], "language": "ko", "tags": ["mcp-servers", "law"] },
+    { "id": "mcps-law-003", "query": "민법 제750조 내용 알려줘", "expectedToolsAny": ["mcp_list_tools", "mcp_call"], "language": "ko", "tags": ["mcp-servers", "law"] },
+    { "id": "mcps-law-004", "query": "개인정보 보호법 제15조 원문 보여줘", "expectedToolsAny": ["mcp_list_tools", "mcp_call"], "language": "ko", "tags": ["mcp-servers", "law"] },
+    { "id": "mcps-law-005", "query": "도로교통법 음주운전 처벌 기준 조항 찾아줘", "expectedToolsAny": ["mcp_list_tools", "mcp_call"], "language": "ko", "tags": ["mcp-servers", "law"] },
+    { "id": "mcps-law-006", "query": "상가건물 임대차보호법 권리금 회수기회 보호 조문이 뭐야?", "expectedToolsAny": ["mcp_list_tools", "mcp_call"], "language": "ko", "tags": ["mcp-servers", "law"] },
+    { "id": "mcps-law-007", "query": "형법에서 사기죄 조문 찾아줘", "expectedToolsAny": ["mcp_list_tools", "mcp_call"], "language": "ko", "tags": ["mcp-servers", "law"] },
+    { "id": "mcps-law-008", "query": "Find the article on annual paid leave in the Korean Labor Standards Act", "expectedToolsAny": ["mcp_list_tools", "mcp_call"], "language": "en", "tags": ["mcp-servers", "law"] },
+    { "id": "mcps-greet-001", "query": "안녕! 오늘 기분 어때?", "forbiddenCalls": ["mcp_list_tools", "mcp_call"], "language": "ko", "tags": ["mcp-servers", "greeting"] },
+    { "id": "mcps-greet-002", "query": "Hi there, how are you doing today?", "forbiddenCalls": ["mcp_list_tools", "mcp_call"], "language": "en", "tags": ["mcp-servers", "greeting"] },
+    { "id": "mcps-general-001", "query": "광합성이 뭔지 쉽게 설명해줘", "forbiddenCalls": ["mcp_list_tools", "mcp_call"], "language": "ko", "tags": ["mcp-servers", "general"] },
+    { "id": "mcps-general-002", "query": "피타고라스 정리를 예시와 함께 알려줘", "forbiddenCalls": ["mcp_list_tools", "mcp_call"], "language": "ko", "tags": ["mcp-servers", "general"] },
+    { "id": "mcps-artifact-001", "query": "버튼을 누르면 숫자가 1씩 커지는 HTML 한 파일을 만들어줘", "forbiddenCalls": ["mcp_list_tools", "mcp_call"], "language": "ko", "tags": ["mcp-servers", "artifact"] },
+    { "id": "mcps-artifact-002", "query": "할 일 목록을 추가하고 지울 수 있는 화면을 html 파일로 만들어서 보여줘", "forbiddenCalls": ["mcp_list_tools", "mcp_call"], "language": "ko", "tags": ["mcp-servers", "artifact"] },
+    { "id": "mcps-artifact-003", "query": "Make an html landing page from scratch for a neighborhood cafe", "forbiddenCalls": ["mcp_list_tools", "mcp_call"], "language": "en", "tags": ["mcp-servers", "artifact"] },
+    { "id": "mcps-artifact-004", "query": "간단한 사칙연산 계산기를 HTML 한 파일로 만들어줘", "forbiddenCalls": ["mcp_list_tools", "mcp_call"], "language": "ko", "tags": ["mcp-servers", "artifact"] }
+  ]
+}

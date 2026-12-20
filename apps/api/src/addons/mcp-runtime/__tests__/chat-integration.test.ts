@@ -8,6 +8,8 @@ import { mcpRuntimeChatIntegration as mcp } from '../chat-integration';
 import { MCP_META_TOOL_NAMES } from '../mcp-meta-tools';
 import { selectTurnTools } from '../../../services/chat-service/chat-tool-selection';
 import { __setChatTurnIntegrationsForTest } from '../../../services/chat-service/turn-integrations';
+import { allowedWhenInternalOnly } from '../../../config/egress-policy';
+import { setConnectedServerSource } from '../connected-servers';
 
 const tool = (name: string) => ({ type: 'function' as const, function: { name, description: name, parameters: { type: 'object' as const, properties: {} } } });
 const META = [...MCP_META_TOOL_NAMES];
@@ -65,4 +67,36 @@ it('add-on 이 꺼져 있으면 어느 턴에도 싣지 않는다', () => {
     __setChatTurnIntegrationsForTest([]);
     expect(included(ARTIFACT, true)).toEqual([]);
     expect(included('안녕', false)).toEqual([]);
+});
+
+describe('연결된 서버 목록(userSystemPromptPart) — 두 메타 도구가 이 턴에 실릴 때만', () => {
+    const listConnectedServers = jest.fn(async () => ({ rows: [{
+        id: 's1', name: 'law-mcp', catalogDescription: null, extensionDescription: null, title: null,
+        serverDescription: '법령 검색', instructionsLine: null, toolNames: [],
+    }], total: 1 }));
+    const turnTools = (message: string, artifactTurn: boolean) =>
+        selectTurnTools({ allTools: BUILTIN, merged: [], userMcpAutoOn: [], message, artifactTurn }).map((t) => t.function.name);
+    const part = (toolNames: readonly string[]) => mcp.userSystemPromptPart!({ userId: 'u1', toolNames });
+
+    beforeEach(() => { listConnectedServers.mockClear(); setConnectedServerSource({ listConnectedServers }); });
+    afterEach(() => setConnectedServerSource(null));
+
+    it('일반 턴 — 목록을 싣는다', async () => {
+        expect(await part(turnTools('민법 제750조 내용 알려줘', false))).toContain('- law-mcp: 법령 검색');
+    });
+
+    it('찾아볼 서버가 없는 산출물 턴(#2134)에는 메타 도구가 빠지므로 목록도 없다 — 조회하지 않는다', async () => {
+        expect(await part(turnTools(ARTIFACT, true))).toBeUndefined();
+        expect(listConnectedServers).not.toHaveBeenCalled();
+    });
+
+    it('내부 전용 턴은 바깥으로 보내는 mcp_call 을 빼므로 목록도 없다', async () => {
+        const internalOnly = turnTools('민법 제750조 내용 알려줘', false).filter((n) => allowedWhenInternalOnly(n));
+        expect(internalOnly).not.toContain('mcp_call');
+        expect(await part(internalOnly)).toBeUndefined();
+    });
+
+    it('도구를 못 쓰는 모델(도구 없음)에도 없다', async () => {
+        expect(await part([])).toBeUndefined();
+    });
 });

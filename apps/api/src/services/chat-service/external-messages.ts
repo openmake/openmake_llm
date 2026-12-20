@@ -39,16 +39,18 @@ export function buildExternalMessages(params: {
     ctx: StreamFromExternalContext;
     /** 통합(add-on)이 이 턴에 넣는 시스템 프롬프트 조각 */
     integrationPromptParts: readonly string[];
+    /** 통합(add-on)의 사용자별 고정 조각 */
+    userPromptParts?: readonly string[];
     orchestration: OrchestrationIntents;
     wantsSpawn: boolean;
     /** 정적/가변 파트 관측(요청 지문 F24.2) — 조립 결과는 바꾸지 않는다 */
     onPromptParts?: (parts: { staticParts: string[]; dynamicParts: string[] }) => void;
 }): ChatMessage[] {
-    const { req, resolved, ctx, integrationPromptParts, orchestration, wantsSpawn } = params;
+    const { req, resolved, ctx, integrationPromptParts, userPromptParts, orchestration, wantsSpawn } = params;
     const messages: ChatMessage[] = [];
 
     // 시스템 프롬프트 조립(정적 헌법 → DYNAMIC → 가변)은 external-system-prompt 로 분리.
-    const parts = buildExternalSystemPromptParts({ req, resolved, ctx, integrationPromptParts, orchestration, wantsSpawn });
+    const parts = buildExternalSystemPromptParts({ req, resolved, ctx, integrationPromptParts, userPromptParts, orchestration, wantsSpawn });
     params.onPromptParts?.(parts);
     const systemContent = [...parts.staticParts, ...parts.dynamicParts].join('\n\n');
     if (systemContent) {
