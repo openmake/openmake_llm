@@ -33,6 +33,7 @@ import { buildTaskSpawnFn } from './agent-spawn/spawn-agents';
 import { filterRestrictedTools } from './chat-service/tool-restrictions';
 import { TaskRuntime } from './task-sandbox/runtime';
 import { getApprovalRegistry } from './task-sandbox/approval-gate';
+import { marksUnattendedApproval } from '../config/agent-task-approval';
 import { currentPlanStepIndex } from './task-sandbox/planning';
 import { withMemorySaveExposure, type TurnGateFlags } from './agent-task/turn-gate';
 import { AgentTaskAbort, AgentTaskParked, assertWithinLimits, type AgentTaskRunInput, type AgentTaskStepDenial } from './agent-task/types';
@@ -65,7 +66,7 @@ import { pickNoToolNudge, isFirstModelTurn } from './agent-task/turn-stall';
 import { applyPendingSteering } from './agent-task/steering';
 import { resolveExecutorPlan } from './agent-task/executor-select';
 import { effectiveApprovalPolicy } from './agent-task/approval-policy-restore';
-import { effectiveThinkingLevel, persistThinkingLevel } from './agent-task/thinking-level-restore';
+import { effectiveThinkingLevel } from './agent-task/thinking-level-restore';
 import { noteThinkingSuccess } from './agent-task/thinking-downgrade';
 import { createSandboxWaiting, handleSandboxUnavailable } from './agent-task/sandbox-unavailable';
 import { executeTurnToolCalls } from './agent-task/turn-executor';
@@ -219,13 +220,14 @@ export class AgentTaskService {
             // 이미 후속을 만든 로컬 세그먼트의 재실행은 같은 worktree 를 후속과 함께 고치지 않게 곧바로 후속을 따른다(continuation-hook) — 토큰 복원 뒤: 마감 update 가 누적값을 싣는다
             if (input.resume && input.executor === 'local' && await finishIfAlreadyContinued({ preTask, userRole, update })) { continuedToSuccessor = true; return; }
             if (input.resume && preTask?.auto_approve) getApprovalRegistry().setAutoApprove(taskId, true);
+            // 무인 표시(예약) — 승인할 사람이 없어 승인 대기 없이 결론낸다. 처음 실행은 예약 실행기가, 다시 도는 실행(부팅 복구·주차 재개·후속 세그먼트)은 행의 무인 출처(233)를 싣는다. 종료(closeTask) 때 풀린다
+            if (marksUnattendedApproval(input.unattendedOrigin)) getApprovalRegistry().setUnattended(taskId, true);
             // 승인 정책(183) — 요청 값, 재개면 남긴 값으로 되살린다(주차 재개는 요청 본문이 없다). 행에 남기는 것은 디스패치가 한다
             // (task-queue dispatchAgentTask → persistApprovalPolicy — 대기열에 넣는 시점이라 재시작으로 대기열이 사라져도 복구가 같은 정책으로 돈다).
             const approvalPolicy = effectiveApprovalPolicy(input, preTask?.approval_policy);
             userCtx.approvalPolicy = approvalPolicy; // 도구 호출 감사의 판정 근거(tool-execution-guard toolCallPolicyBasis)
-            // 추론 수준(184) — 승인 정책과 같은 규칙(처음 시작이면 남기고, 재개면 남긴 값). 역할 상태는 위에서 'off' 로 만들어졌으므로 여기서 덮는다.
+            // 추론 수준(184) — 승인 정책과 같은 규칙(요청 값, 재개면 남긴 값 — 행에 남기는 것도 디스패치가 한다). 역할 상태는 위에서 'off' 로 만들어졌으므로 여기서 덮는다.
             roleState.thinkingLevel = effectiveThinkingLevel(input, preTask?.thinking_level);
-            await persistThinkingLevel(taskId, input);
 
             // resume 은 checkpoint(end-of-turn conversation)에서 복원, 새 시작은 system 에 활성 스킬
             // 지식(prompt_md)+크로스-task 학습(5-2, 플래그 OFF/실패 시 '') 주입. resume 은 old system 유지.
@@ -423,7 +425,7 @@ export class AgentTaskService {
                     taskId, userId: String(userId), turn, plan: taskRuntime?.getPlanSnapshot(), // 미완 단계 → 도구 필수(외부 하네스 P1)
                     totalTimeoutMs, elapsedActiveMs: Date.now() - startedAt - pausedMs,
                     finalTurn: !!finalTurnReason, onNote: addNote,
-                }), switchCtx, turn - 1).catch((e) => parkForModelOutage(e, { taskId, signal, update })); // 모델 서버가 끝내 응답하지 않으면 실패 대신 주차(model-wait)
+                }), switchCtx, turn - 1).catch((e) => parkForModelOutage(e, { taskId, signal, update, failOnModelOutage: input.failOnModelOutage })); // 모델 서버가 끝내 응답하지 않으면 실패 대신 주차(model-wait) — 재실행이 붙은 예약 처음 실행만 실패
                 this.client = roleState.client;
                 totalTokens +=
                     (result.metrics?.prompt_tokens ?? 0) + (result.metrics?.completion_tokens ?? 0);

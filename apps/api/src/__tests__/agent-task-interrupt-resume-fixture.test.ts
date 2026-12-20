@@ -349,3 +349,46 @@ describe('모델 서버 장애 → 모델 대기 주차 → 모델이 돌아오�
     });
 });
 
+describe('예약 작업의 모델 장애 — 처음 실행은 실패, 다시 도는 실행은 주차 (실제 루프·부팅 복구, 가짜 LLM 서버)', () => {
+    /** 예약 실행기의 처음 실행과 같은 입력 — 무인 출처 + 재실행이 붙은 실행(failOnModelOutage) + 예약 승인 정책 none */
+    function startScheduledTask(): void {
+        void dispatchAgentTask({ taskId: 't1', userId: 'u1', run: () => new AgentTaskService().execute({
+            taskId: 't1', userId: 'u1', userRole: 'user', goal: GOAL, maxTurns: 6, unattendedOrigin: 'schedule', approvalPolicy: 'none', failOnModelOutage: true,
+        } as never) });
+    }
+    // 주차로 끝난 작업은 종료 정리(closeTask)를 타지 않아 무인 표시가 남는다 — 다음 시험으로 새지 않게 지운다
+    afterEach(() => { getApprovalRegistry().setUnattended('t1', false); });
+
+    it('처음 실행: 무인이고 결과 반영이 다시 실행하므로 모델 대기 주차를 하지 않고 실패한다(종전과 같음)', async () => {
+        modelDown = true;
+        agentReply = () => textReply(FINAL);
+        startScheduledTask();
+        await waitFor('실패로 끝남', () => store.task.status === 'failed' && !getAgentTaskQueue().has('t1'));
+        expect(store.parked).toBeNull();
+        expect(store.events).not.toContain('paused');
+    });
+
+    it('부팅 복구된 실행: 무인 표시는 행의 출처로 되살리되, 재실행할 쪽이 없으니 모델 장애면 주차한다(종전과 같음)', async () => {
+        store.task.unattended_origin = 'schedule'; // 예약 실행기가 행에 남긴 무인 출처(233)
+        store.task.approval_policy = 'none'; // 디스패치가 남긴 예약 정책
+        agentReply = (turn) => (turn === 0 ? toolCallReply() : textReply(FINAL));
+        executeTool
+            .mockImplementationOnce(() => new Promise(() => { /* 종료 때까지 끝나지 않는 호출 */ }))
+            .mockResolvedValue({ content: [{ type: 'text', text: '오늘은 맑음' }] });
+
+        startScheduledTask();
+        await waitFor('첫 도구 호출 시작', () => executeTool.mock.calls.length === 1);
+        await restartServer();
+        expect(store.task).toMatchObject({ status: 'failed', error: 'server restarted' });
+        getApprovalRegistry().setUnattended('t1', false); // 새 프로세스에는 메모리 표시가 없다
+        expect(getApprovalRegistry().isUnattended('t1')).toBe(false);
+
+        modelDown = true; // 복구된 실행의 모델 호출이 실패한다
+        await expect(recoverInterruptedAgentTasks()).resolves.toMatchObject({ resumed: 1 });
+        await waitFor('모델 대기 주차', () => store.parked === 'model_wait' && !getAgentTaskQueue().has('t1'));
+        expect(store.task.status).toBe('paused');
+        expect(store.events.slice(store.events.lastIndexOf('pending'))).not.toContain('failed'); // 복구 뒤로는 실패가 없다
+        expect(getApprovalRegistry().isUnattended('t1')).toBe(true); // 무인 표시는 되살아났다(승인은 기다리지 않고 결론낸다)
+    });
+});
+

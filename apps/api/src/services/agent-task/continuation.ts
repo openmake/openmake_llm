@@ -27,6 +27,7 @@ import { buildHandoffSummary } from './context-handoff';
 import { snapshotWorkspaceTurn } from './fork-workspace';
 import { dispatchAgentTask } from './task-queue';
 import { withOrgApprovalFloor } from './org-approval-floor';
+import { storedThinkingLevel } from './thinking-level-restore';
 import type { TaskRuntime } from '../task-sandbox/runtime';
 import type { ContinuationInfo, ContinuationReason, LongRunningBudget, AgentTaskUserRole, AgentTaskInputFile, AgentTaskRunInput, AgentTaskThinkingLevel } from './types';
 import { CONTINUATION_NO_NEXT_STEPS, getContinuationNextStepsPrompt, getContinuationNotice } from '../../prompts/agent-task-continuation';
@@ -187,7 +188,7 @@ export async function redispatchUnleasedSuccessor(successor: AgentTask, seeded: 
     await dispatchSuccessor({
         successor, seeded, userRole,
         approvalPolicy: (successor.approval_policy ?? undefined) as AgentTaskRunInput['approvalPolicy'],
-        thinkingLevel: (successor.thinking_level ?? undefined) as AgentTaskThinkingLevel | undefined,
+        thinkingLevel: storedThinkingLevel(successor.thinking_level),
     });
     return true;
 }
@@ -201,13 +202,15 @@ async function dispatchSuccessor(p: { successor: AgentTask; seeded: ChatMessage[
     const approvalPolicy = await withOrgApprovalFloor(String(s.user_id), p.approvalPolicy, s.executor);
     await dispatchAgentTask({
         taskId: s.id, userId: String(s.user_id),
-        approval: { approvalPolicy, resume: true }, // 후속 행은 앞 세그먼트의 정책으로 만들어졌다 — 하한이 올렸을 때만 남긴다
+        // 후속 행은 앞 세그먼트의 정책·추론 수준으로 만들어졌다 — 정책은 하한이 올렸을 때만 남기고, 추론 수준은 덮지 않는다
+        persist: { approvalPolicy, thinkingLevel: p.thinkingLevel, resume: true },
         run: () => service.execute({
             taskId: s.id, goal: s.goal, userId: String(s.user_id), userRole: p.userRole, maxTurns: s.max_turns,
             files: Array.isArray(s.input_files) ? s.input_files as AgentTaskInputFile[] : undefined,
             images: Array.isArray(s.input_images) ? s.input_images as string[] : undefined,
             executor: s.executor === 'local' ? 'local' : undefined, deviceId: s.device_id ?? undefined, folderRel: s.folder_rel ?? undefined,
             approvalPolicy, thinkingLevel: p.thinkingLevel,
+            unattendedOrigin: unattendedOriginOf(s.unattended_origin), // 후속은 새 작업 id — 예약 체인이면 무인 표시를 행의 출처로 켠다
             resume: { conversation: p.seeded, fromTurn: 0, fromStep: 0, ...(s.plan ? { plan: s.plan } : {}) },
         }),
     });

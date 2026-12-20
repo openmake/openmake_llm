@@ -22,10 +22,6 @@ jest.mock('../data/models/unified-database', () => ({
         deleteAgentTaskSteps: jest.fn().mockResolvedValue(undefined),
     }),
 }));
-jest.mock('../services/agent-task/thinking-level-restore', () => ({
-    ...jest.requireActual('../services/agent-task/thinking-level-restore'),
-    persistThinkingLevel: jest.fn().mockResolvedValue(undefined),
-}));
 const executeTool = jest.fn();
 jest.mock('../runtime-ports/tool-runtime', () => ({
     ...jest.requireActual('../runtime-ports/tool-runtime'),

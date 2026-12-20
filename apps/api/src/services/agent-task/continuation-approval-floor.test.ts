@@ -51,3 +51,24 @@ describe('redispatchUnleasedSuccessor — 조직 승인 하한', () => {
         expect(input().approvalPolicy).toBeUndefined();
     });
 });
+
+describe('redispatchUnleasedSuccessor — 무인 출처·추론 수준', () => {
+    it('후속 행의 무인 출처를 넘긴다 — 후속은 새 작업 id 라 예약 체인이면 행 값으로 무인 표시를 켠다', async () => {
+        await redispatchUnleasedSuccessor({ ...successor, unattended_origin: 'schedule' } as AgentTask, seeded, 'user', { staleMs: 1 });
+        expect(input().unattendedOrigin).toBe('schedule');
+    });
+
+    it('사람이 만든 체인은 출처 없이', async () => {
+        await redispatchUnleasedSuccessor(successor, seeded, 'user', { staleMs: 1 });
+        expect(input().unattendedOrigin).toBeUndefined();
+    });
+
+    it('후속 행의 추론 수준은 알려진 값만 넘긴다(재개라 디스패치는 덮지 않는다)', async () => {
+        await redispatchUnleasedSuccessor({ ...successor, thinking_level: 'high' } as AgentTask, seeded, 'user', { staleMs: 1 });
+        expect(input().thinkingLevel).toBe('high');
+        expect(dispatchMock.mock.calls[0][0]).toMatchObject({ persist: { thinkingLevel: 'high', resume: true } });
+        executeMock.mockClear();
+        await redispatchUnleasedSuccessor({ ...successor, thinking_level: 'xhigh' } as AgentTask, seeded, 'user', { staleMs: 1 });
+        expect(input().thinkingLevel).toBeUndefined();
+    });
+});
