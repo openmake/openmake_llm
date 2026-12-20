@@ -18,10 +18,8 @@ jest.mock('../../../data/models/unified-database', () => ({
 }));
 const dispatchAgentTask = jest.fn(async (_p: { taskId: string; run: () => Promise<void> }) => undefined);
 jest.mock('../task-queue', () => ({ dispatchAgentTask: (p: { taskId: string; run: () => Promise<void> }) => dispatchAgentTask(p) }));
-const calls: string[] = [];
-jest.mock('../../AgentTaskService', () => ({ AgentTaskService: jest.fn(() => ({ execute: async () => { calls.push('execute'); } })) }));
-const setUnattended = jest.fn((_taskId: string, _on: boolean) => { calls.push('unattended'); });
-jest.mock('../../task-sandbox/approval-gate', () => ({ getApprovalRegistry: () => ({ setUnattended }) }));
+const execute = jest.fn(async (_input: Record<string, unknown>) => undefined);
+jest.mock('../../AgentTaskService', () => ({ AgentTaskService: jest.fn(() => ({ execute })) }));
 jest.mock('../../PushService', () => ({ getPushService: () => ({ sendPush: async () => undefined }) }));
 jest.mock('../schedule-publish', () => ({ publishScheduleOutput: async () => undefined }));
 const resolveEffectivePolicy = jest.fn(async (_userId: string) => ({} as { approvalPolicyMin?: string }));
@@ -34,6 +32,7 @@ jest.mock('../../../data/user-manager', () => ({ isAdminRole: () => false, getUs
 import { runScheduleTick } from '../schedule-runner';
 import { scheduleFireKey } from '../schedule-fire';
 import { beginAgentTaskShutdown, resetAgentTaskShutdownForTest } from '../shutdown-drain';
+import { AGENT_TASK_SCHEDULE } from '../../../config/agent-task-schedule';
 
 const NOW = Date.parse('2026-10-04T01:00:00Z');
 const schedule = (over: Record<string, unknown> = {}) => ({
@@ -67,14 +66,28 @@ describe('runScheduleTick — 발화', () => {
         expect(repo.recordRun).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'fired' }));
     });
 
-    it('예약 실행은 시작 전에 무인 작업으로 표시한다 — 승인이 필요한 호출을 기다리지 않게', async () => {
+    it('예약 실행은 무인 출처를 실행 입력으로 넘긴다 — 실행 서비스가 무인 표시를 켜 승인이 필요한 호출을 기다리지 않게', async () => {
         repo.getDue.mockResolvedValue([schedule()]);
         repo.getLastTaskState.mockResolvedValue(null);
-        calls.length = 0;
         dispatchAgentTask.mockImplementationOnce(async (p) => { await p.run(); return undefined; });
         await runScheduleTick(NOW);
-        expect(setUnattended).toHaveBeenCalledWith(dispatchAgentTask.mock.calls[0][0].taskId, true);
-        expect(calls).toEqual(['unattended', 'execute']);
+        expect(execute).toHaveBeenCalledWith(expect.objectContaining({ taskId: dispatchAgentTask.mock.calls[0][0].taskId, unattendedOrigin: 'schedule' }));
+    });
+
+    it.each([true, false])('처음 실행은 모델 장애 때 주차하지 않고 실패한다고 싣는다(결과 반영 %s — 끈 설정에서도 종전 동작 그대로)', async (runOutcome) => {
+        const cfg = AGENT_TASK_SCHEDULE as { RUN_OUTCOME_ENABLED: boolean };
+        const before = cfg.RUN_OUTCOME_ENABLED;
+        cfg.RUN_OUTCOME_ENABLED = runOutcome;
+        try {
+            repo.getDue.mockResolvedValue([schedule()]);
+            repo.getLastTaskState.mockResolvedValue(null);
+            dispatchAgentTask.mockImplementationOnce(async (p) => { await p.run(); return undefined; });
+            await runScheduleTick(NOW);
+            expect(execute).toHaveBeenCalledWith(expect.objectContaining({ unattendedOrigin: 'schedule', failOnModelOutage: true }));
+            expect(typeof execute.mock.calls[0][0].onTerminal).toBe(runOutcome ? 'function' : 'undefined');
+        } finally {
+            cfg.RUN_OUTCOME_ENABLED = before;
+        }
     });
 
     it('같은 발화의 작업이 이미 있으면(재시작 뒤) 다시 만들거나 제출하지 않고 발화 기록만 맞춘다', async () => {

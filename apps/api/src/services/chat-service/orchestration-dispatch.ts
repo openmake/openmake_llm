@@ -144,7 +144,7 @@ async function runDelegateAgentTask(params: {
         const outcome = await dispatchAgentTask({
             taskId,
             userId,
-            approval: { approvalPolicy },
+            persist: { approvalPolicy, thinkingLevel: undefined }, // 위임은 추론 수준을 받지 않는다('off')
             run: () => service.execute({
                 taskId,
                 goal,

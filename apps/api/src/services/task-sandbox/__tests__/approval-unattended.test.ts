@@ -4,7 +4,7 @@
 import { ApprovalRegistry, getApprovalRegistry } from '../approval-gate';
 import { TaskRuntime } from '../runtime';
 import { getTaskSandboxConfig } from '../../../config/task-sandbox';
-import { parseUnattendedApprovalOutcome, resolveUnattendedOutcome } from '../../../config/agent-task-approval';
+import { marksUnattendedApproval, parseUnattendedApprovalOutcome, resolveUnattendedOutcome } from '../../../config/agent-task-approval';
 import { getApprovalRejectedNotice } from '../../../prompts/agent-task-approval';
 
 describe('무인 실행 결론 설정', () => {
@@ -22,6 +22,12 @@ describe('무인 실행 결론 설정', () => {
         expect(resolveUnattendedOutcome('approve', true)).toBe('reject');
         expect(resolveUnattendedOutcome('wait', false)).toBe('wait');
         expect(resolveUnattendedOutcome('wait', true)).toBe('wait');
+    });
+    it('무인 표시는 예약 출처만 — 트리거·사람이 만든 작업은 승인함에서 답을 기다린다(종전 동작)', () => {
+        expect(marksUnattendedApproval('schedule')).toBe(true);
+        expect(marksUnattendedApproval('trigger')).toBe(false);
+        expect(marksUnattendedApproval(undefined)).toBe(false);
+        expect(marksUnattendedApproval(null)).toBe(false);
     });
 });
 

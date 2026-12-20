@@ -134,7 +134,7 @@ router.post('/:id/instantiate', validateWithSecurity(instantiateTemplateSchema, 
         const service = new AgentTaskService();
         const outcome = await dispatchAgentTask({
             taskId, userId,
-            approval: { approvalPolicy },
+            persist: { approvalPolicy, thinkingLevel: undefined }, // 템플릿은 추론 수준을 받지 않는다('off')
             run: () => service.execute({ taskId, goal, userId, userRole: role, maxTurns: t.max_turns, approvalPolicy }),
         });
         queued = outcome === 'queued';

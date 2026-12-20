@@ -44,9 +44,12 @@ export class AgentTaskParkRepository extends BaseRepository {
         await this.query('UPDATE agent_tasks SET approval_policy = $2 WHERE id = $1 AND approval_policy IS DISTINCT FROM $2', [taskId, policy]);
     }
 
-    /** 실행 요청의 추론 수준을 남긴다(184) — 재개·분기될 때 같은 수준으로 이어가게. */
-    async setThinkingLevel(taskId: string, level: string): Promise<void> {
-        await this.query('UPDATE agent_tasks SET thinking_level = $2 WHERE id = $1', [taskId, level]);
+    /**
+     * 실행 요청의 추론 수준을 남긴다(184) — 재개·분기될 때 같은 수준으로 이어가게. null 은 지정 없음('off')으로 비운다.
+     * 값이 같으면 쓰지 않는다(승인 정책과 같이 디스패치마다 부른다).
+     */
+    async setThinkingLevel(taskId: string, level: string | null): Promise<void> {
+        await this.query('UPDATE agent_tasks SET thinking_level = $2 WHERE id = $1 AND thinking_level IS DISTINCT FROM $2', [taskId, level]);
     }
 
     /** 주차 중인 작업의 사유(hitl_parked·device_wait) — 주차가 아니면 null. 화면이 "무엇을 기다리는지" 보여 주는 데 쓴다. */

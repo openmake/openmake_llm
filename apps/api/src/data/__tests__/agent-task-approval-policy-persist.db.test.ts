@@ -5,6 +5,7 @@
  *  ② 같은 값이면 행을 갱신하지 않는다(xmin 그대로 — 새 작업의 NULL → NULL 같은 헛쓰기 없음) · updated_at 도 건드리지 않는다
  *     (부팅 복구가 대기열 증발분의 updated_at 을 대기 등록 시각으로 쓴다)
  *  ③ 다른 작업 행은 그대로
+ *  ④ 추론 수준(setThinkingLevel)도 같은 규칙 — 값 쓰기 · null 로 비우기(지정 없음 = off) · 같은 값이면 쓰지 않기
  */
 jest.mock('../models/unified-database', () => ({ getPool: jest.fn() }));
 jest.mock('../../utils/logger', () => ({
@@ -32,7 +33,7 @@ describeOrSkip('작업 승인 정책 저장 — 일회용 스키마', () => {
         admin = new Pool({ connectionString: CONN, max: 1 });
         await admin.query(`CREATE SCHEMA ${SCHEMA}`);
         pool = new Pool({ connectionString: CONN, max: 2, options: `-c search_path=${SCHEMA},public` });
-        await pool.query(`CREATE TABLE agent_tasks (id TEXT PRIMARY KEY, goal TEXT NOT NULL, approval_policy TEXT,
+        await pool.query(`CREATE TABLE agent_tasks (id TEXT PRIMARY KEY, goal TEXT NOT NULL, approval_policy TEXT, thinking_level TEXT,
             updated_at TIMESTAMPTZ DEFAULT '2026-12-20T00:00:00Z')`);
         repo = new AgentTaskParkRepository(pool);
     });
@@ -74,5 +75,26 @@ describeOrSkip('작업 승인 정책 저장 — 일회용 스키마', () => {
         expect((await rowOf('e')).approval_policy).toBe('all');
         await repo.setApprovalPolicy('missing', 'none'); // 없는 작업 — 아무것도 바뀌지 않고 throw 하지 않는다
         expect((await pool.query('SELECT count(*)::int AS n FROM agent_tasks')).rows[0].n).toBe(5);
+    });
+
+    it('④ 추론 수준 — 값을 쓰고 null 이면 비우며, 같은 값이면 행을 갱신하지 않는다', async () => {
+        const levelOf = async (id: string) => (await pool.query<{ thinking_level: string | null; xmin: string; updated_at: Date }>(
+            'SELECT thinking_level, xmin::text AS xmin, updated_at FROM agent_tasks WHERE id = $1', [id])).rows[0];
+        await pool.query(`INSERT INTO agent_tasks (id, goal, thinking_level) VALUES ('f', 'g', NULL), ('h', 'g', 'low')`);
+        await repo.setThinkingLevel('f', 'high');
+        expect((await levelOf('f')).thinking_level).toBe('high');
+        await repo.setThinkingLevel('f', null);
+        expect((await levelOf('f')).thinking_level).toBeNull();
+        const f0 = await levelOf('f');
+        const h0 = await levelOf('h');
+        await repo.setThinkingLevel('f', null);
+        await repo.setThinkingLevel('h', 'low');
+        expect(await levelOf('f')).toEqual(f0);
+        expect(await levelOf('h')).toEqual(h0);
+        await repo.setThinkingLevel('h', 'medium');
+        const h1 = await levelOf('h');
+        expect(h1.thinking_level).toBe('medium');
+        expect(h1.xmin).not.toBe(h0.xmin);
+        expect(h1.updated_at).toEqual(h0.updated_at);
     });
 });
