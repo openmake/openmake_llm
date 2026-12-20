@@ -3136,6 +3136,7 @@
         "protocol": "Fehler in der MCP-Protokollantwort",
         "sandbox_required": "Sandbox erforderlich — Benutzer-MCP-Server benötigen die Docker-Sandbox (wenden Sie sich an Ihren Administrator)",
         "process_exited": "Der Server wurde beim Start beendet",
+        "broken_runner_cache": "Der Paket-Cache des Starters (npx) ist beschädigt, daher konnte der Server nicht starten — wenn das weiter passiert, entfernen Sie den Server und installieren Sie ihn neu (er startet dann mit einem frischen Cache)",
         "plugin_var_unsupported": "Verwendet eine hier nicht unterstützte Plugin-Pfadvariable und kann nicht ausgeführt werden",
         "unknown": "Verbindung fehlgeschlagen"
       }

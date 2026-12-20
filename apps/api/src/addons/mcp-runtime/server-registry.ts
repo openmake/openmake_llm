@@ -27,6 +27,7 @@ import type { MCPServerConfig, MCPConnectionStatus } from '../../tool-contract/t
 import type { MCPServerRow, McpServerRowSource } from './data/mcp-server-repository';
 import { decryptToken } from '../../utils/token-crypto';
 import { MCP_GLOBAL_RECONNECT } from '../../config/timeouts';
+import { isMcpShutdownStarted } from './shutdown-state';
 import { createLogger } from '../../utils/logger';
 
 const logger = createLogger('MCPRegistry');
@@ -276,7 +277,8 @@ export class MCPServerRegistry {
      * 이미 예약돼 있으면 중복 예약하지 않는다.
      */
     private scheduleReconnect(serverId: string, config: MCPServerConfig): void {
-        if (this.reconnectTimers.has(serverId)) return;
+        // 종료 신호 뒤의 끊김은 종료의 일부다 — 다시 띄우지 않는다(shutdown-state)
+        if (this.reconnectTimers.has(serverId) || isMcpShutdownStarted()) return;
         const attempt = (this.reconnectAttempts.get(serverId) ?? 0) + 1;
         if (attempt > MCP_GLOBAL_RECONNECT.MAX_ATTEMPTS) {
             if (MCP_GLOBAL_RECONNECT.MAX_ATTEMPTS > 0) {
@@ -289,6 +291,8 @@ export class MCPServerRegistry {
         logger.warn(`"${config.name}" 재연결 예약 ${attempt}/${MCP_GLOBAL_RECONNECT.MAX_ATTEMPTS} — ${delay}ms 후`);
         const timer = setTimeout(() => {
             this.reconnectTimers.delete(serverId);
+            // 예약한 뒤 종료가 시작됐다 — disconnectAll 이 타이머를 거두기 전에 울려도 띄우지 않는다
+            if (isMcpShutdownStarted()) return;
             this.openConnection(serverId, config).then(() => {
                 this.reconnectAttempts.delete(serverId);
                 logger.info(`"${config.name}" 재연결 성공 (${attempt}회차)`);

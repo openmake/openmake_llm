@@ -9,6 +9,8 @@
  * Crash detection (P7-D5):
  *   - ExternalMCPClient (EventEmitter) 의 'exit'/'error' 이벤트 listen
  *   - crash 감지 시: 풀에서 제거 + mcp_server_instances 에 'crashed' 기록
+ *   - 종료 절차가 시작된 뒤(shutdown-state — 종료 신호 직후)의 끊김은 크래시가 아니다: 'stopped' 로 남기고 새로 띄우지 않는다
+ *     (종료 신호가 자식에게도 가 shutdownAll 보다 먼저 끝나는 서버가 배포마다 거짓 크래시로 쌓였다, 2026-12-20)
  *
  * 자동 재시작 (P7-D8): off by default — crash 시 풀 제거만, 명시적 /start 만 재시작.
  * 유휴 회수 (R6): 채팅·작업 참조 없이 TTL 을 넘긴 사용자 풀은 sweepIdleUsers 가 닫는다(타이머는 runtime-boot).
@@ -22,6 +24,8 @@ import { createLogger } from '../../utils/logger';
 import { classifyConnectError, connectFailure, serializeConnectError } from './connect-error';
 import { MCP_SANDBOX_EGRESS_REQUIRED_CODE, MCP_SANDBOX_REQUIRED_CODE } from './sandbox-docker';
 import { McpServerDisabledError } from './server-disabled.error';
+import { isMcpShutdownStarted, MCP_SHUTDOWN_STOP_NOTE } from './shutdown-state';
+import { repairBrokenRunnerCache, type RunnerCacheRepairOutcome } from './runner-cache-repair';
 import { recordSecurityAudit } from '../../runtime-ports/audit-port';
 import { USER_POOL_IDLE_TTL_MS } from '../../config/timeouts';
 import { EXTENSION_REMOTE_MCP_CODES } from '../../runtime-ports/extension-remote-mcp';
@@ -55,6 +59,8 @@ interface SupervisorDeps {
     repo: Pick<McpCatalogRepository, 'listUserServers' | 'recordToolsRefreshed' | 'getServerById' | 'decryptEnvForSpawn' | 'recordInstanceTransition' | 'getCatalogToolAllowlist' | 'listAutoSpawnUserIds' | 'closeOrphanInstances'>
         & Partial<Pick<McpCatalogRepository, 'getServerStatus'>>;
     clientFactory: ClientFactory;
+    /** 깨진 실행기 캐시 정리 — 미지정 시 runner-cache-repair(같은 런타임 이미지의 일회용 컨테이너) */
+    repairRunnerCache?: (serverId: string, error: unknown) => Promise<RunnerCacheRepairOutcome>;
 }
 
 interface LifecycleSupervisor {
@@ -106,10 +112,18 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
     /** 종료를 시작했다 — 그 뒤의 시작은 띄우지 않는다 */
     private closing = false;
 
+    /** 풀 정리(shutdownAll)를 시작했거나 프로세스가 종료 절차에 들어갔다(shutdown-state) — 끊김은 크래시가 아니고, 새로 띄우지 않는다 */
+    private isClosing(): boolean {
+        return this.closing || isMcpShutdownStarted();
+    }
+
+    private readonly runnerCacheRepair: NonNullable<SupervisorDeps['repairRunnerCache']>;
+
     constructor(deps: SupervisorDeps) {
         this.userPool = deps.userPool;
         this.repo = deps.repo;
         this.clientFactory = deps.clientFactory;
+        this.runnerCacheRepair = deps.repairRunnerCache ?? repairBrokenRunnerCache;
     }
 
     async onUserLogin(userId: string): Promise<void> {
@@ -337,7 +351,7 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
         const key = `${userId}:${serverId}`;
         const pending = this.inFlightSpawns.get(key);
         if (pending && !pending.run.stopped) return pending.done;
-        const run: Spawn['run'] = { stopped: this.closing, client: null };
+        const run: Spawn['run'] = { stopped: this.isClosing(), client: null };
         const before = pending?.done.catch(() => undefined) ?? Promise.resolve();
         const done = before.then(() => this.doSpawn(userId, serverId, run))
             .finally(() => { if (this.inFlightSpawns.get(key)?.run === run) this.inFlightSpawns.delete(key); });
@@ -405,15 +419,74 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
 
         if (run.stopped) throw stopped();
         await this.repo.recordInstanceTransition(serverId, userId, 'starting').catch(() => { /* noop */ });
-        if (run.stopped) throw stopped();
-        const client = this.clientFactory(config);
-        run.client = client;
+        // 깨진 실행기(npx) 캐시는 이 연결 시도 안에서 한 번만 치우고 다시 띄운다 — 또 실패하면 그 실패를 그대로 남긴다
+        for (let repaired = false; ; repaired = true) {
+            if (run.stopped || this.isClosing()) throw stopped();
+            const client = this.clientFactory(config);
+            run.client = client;
+            this.watchClient(client, userId, serverId);
+            // 연결 실패를 **영속화**한 뒤 rethrow — 실패한 client 는 풀에 등록되지 않으므로
+            // 기록하지 않으면 목록 API 가 `connectionError: null` 을 돌려주고, 화면에는 원인
+            // 없는 "연결 안 됨"만 남는다(승인은 됐는데 도구가 영영 0개인 상태를 알아챌 수 없다).
+            try {
+                await client.connect();
+            } catch (e) {
+                // 연결 절차 중간에 실패해도 띄운 프로세스가 남지 않게 닫는다
+                await closeQuietly(client);
+                // 종료 신호로 시작 중에 끝난 것도 크래시가 아니다 — 남은 starting 행은 shutdownAll(또는 다음 부팅)의 고아 정리가 stopped 로 마감한다
+                if (run.stopped || this.isClosing()) throw stopped();
+                const failure = connectFailure(e, { remote: config.transport_type !== 'stdio' });
+                const classified = classifyConnectError(failure);
+                logger.warn(`connect 실패 u=${userId} s=${serverId} code=${classified.code}: ${classified.message}`);
+                await this.repo
+                    .recordInstanceTransition(serverId, userId, 'crashed', undefined, serializeConnectError(classified))
+                    .catch(() => { /* 기록 실패가 원인 전파를 막지 않게 한다 */ });
+                const code = (e as { code?: string }).code;
+                if (code === MCP_SANDBOX_REQUIRED_CODE || code === MCP_SANDBOX_EGRESS_REQUIRED_CODE) {
+                    const reason = code === MCP_SANDBOX_REQUIRED_CODE ? 'sandbox_required' : 'egress_proxy_required';
+                    void recordSecurityAudit({ action: 'mcp_server.spawn_refused', userId, resourceType: 'mcp_server', resourceId: serverId, details: { reason } });
+                }
+                if (repaired || classified.code !== 'broken_runner_cache' || !(await this.repairRunnerCache(userId, serverId, e))) throw failure;
+                await this.repo.recordInstanceTransition(serverId, userId, 'starting').catch(() => { /* noop */ });
+                continue;
+            }
+            if (run.stopped) {
+                await closeQuietly(client);
+                throw stopped();
+            }
+            this.userPool.add(userId, serverId, client);
+            // pid 를 함께 남긴다 — 이게 없어서 운영 instance 행이 전부 pid NULL 이었고,
+            // 헬스체크(verifyRunningInstancesByPid)가 항상 missingPid 만 반환해
+            // 죽은 프로세스를 판별하지 못했다. 원격 transport 는 pid 가 없어 종전대로 null.
+            const pid = client.getPid?.() ?? undefined;
+            await this.repo.recordInstanceTransition(serverId, userId, 'running', pid).catch(() => { /* noop */ });
+            logger.info(`spawn 완료 u=${userId} s=${serverId} pid=${pid ?? 'n/a'}`);
+            return client;
+        }
+    }
 
+    /** 깨진 실행기 캐시 — 그 폴더만 치운다. 치웠으면 true(호출자가 한 번 다시 띄운다), 못 치웠으면 이유를 남기고 false */
+    private async repairRunnerCache(userId: string, serverId: string, error: unknown): Promise<boolean> {
+        const outcome = await this.runnerCacheRepair(serverId, error)
+            .catch((e: unknown): RunnerCacheRepairOutcome => ({ repaired: false, reason: 'failed', detail: e instanceof Error ? e.message : String(e) }));
+        if (outcome.repaired) logger.info(`깨진 실행기 캐시를 치웠다 u=${userId} s=${serverId} npx=${outcome.entry} — 한 번 다시 띄운다`);
+        else logger.warn(`깨진 실행기 캐시 — 치우지 않음 u=${userId} s=${serverId} reason=${outcome.reason}${outcome.detail ? `: ${outcome.detail}` : ''}`);
+        return outcome.repaired;
+    }
+
+    /** 띄운 서버의 끊김·도구 목록 갱신을 지켜본다 */
+    private watchClient(client: ExternalMCPClient, userId: string, serverId: string): void {
         // Crash detection — transport 의 exit/error 이벤트 forward
         const onExit = (code?: number, _signal?: NodeJS.Signals | null, reason?: string): void => {
             const last = `exit code=${code ?? '?'} reason=${reason ?? ''}`.trim();
-            logger.warn(`crash 감지 u=${userId} s=${serverId}: ${last}`);
-            this.repo.recordInstanceTransition(serverId, userId, 'crashed', undefined, last).catch(() => { /* noop */ });
+            if (this.isClosing()) {
+                // 종료 신호가 자식에게도 갔다 — 정리보다 먼저 끝난 것은 크래시가 아니다(재시도도 없다: 새 시작은 isClosing 이 막는다)
+                logger.info(`종료 중 끊김 u=${userId} s=${serverId}: ${last} — 크래시로 세지 않음`);
+                this.repo.recordInstanceTransition(serverId, userId, 'stopped', undefined, `${MCP_SHUTDOWN_STOP_NOTE}: ${last}`).catch(() => { /* noop */ });
+            } else {
+                logger.warn(`crash 감지 u=${userId} s=${serverId}: ${last}`);
+                this.repo.recordInstanceTransition(serverId, userId, 'crashed', undefined, last).catch(() => { /* noop */ });
+            }
             void this.userPool.remove(userId, serverId);
         };
         client.on?.('exit', onExit);
@@ -422,41 +495,6 @@ export class MCPLifecycleSupervisor implements LifecycleSupervisor {
         client.on?.('tools_changed', (ev: { count: number }) => {
             this.repo.recordToolsRefreshed(serverId, userId, ev.count).catch(() => { /* noop */ });
         });
-
-        // 연결 실패를 **영속화**한 뒤 rethrow — 실패한 client 는 풀에 등록되지 않으므로
-        // 기록하지 않으면 목록 API 가 `connectionError: null` 을 돌려주고, 화면에는 원인
-        // 없는 "연결 안 됨"만 남는다(승인은 됐는데 도구가 영영 0개인 상태를 알아챌 수 없다).
-        try {
-            await client.connect();
-        } catch (e) {
-            // 연결 절차 중간에 실패해도 띄운 프로세스가 남지 않게 닫는다
-            await closeQuietly(client);
-            if (run.stopped) throw stopped();
-            const failure = connectFailure(e, { remote: config.transport_type !== 'stdio' });
-            const classified = classifyConnectError(failure);
-            logger.warn(`connect 실패 u=${userId} s=${serverId} code=${classified.code}: ${classified.message}`);
-            await this.repo
-                .recordInstanceTransition(serverId, userId, 'crashed', undefined, serializeConnectError(classified))
-                .catch(() => { /* 기록 실패가 원인 전파를 막지 않게 한다 */ });
-            const code = (e as { code?: string }).code;
-            if (code === MCP_SANDBOX_REQUIRED_CODE || code === MCP_SANDBOX_EGRESS_REQUIRED_CODE) {
-                const reason = code === MCP_SANDBOX_REQUIRED_CODE ? 'sandbox_required' : 'egress_proxy_required';
-                void recordSecurityAudit({ action: 'mcp_server.spawn_refused', userId, resourceType: 'mcp_server', resourceId: serverId, details: { reason } });
-            }
-            throw failure;
-        }
-        if (run.stopped) {
-            await closeQuietly(client);
-            throw stopped();
-        }
-        this.userPool.add(userId, serverId, client);
-        // pid 를 함께 남긴다 — 이게 없어서 운영 instance 행이 전부 pid NULL 이었고,
-        // 헬스체크(verifyRunningInstancesByPid)가 항상 missingPid 만 반환해
-        // 죽은 프로세스를 판별하지 못했다. 원격 transport 는 pid 가 없어 종전대로 null.
-        const pid = client.getPid?.() ?? undefined;
-        await this.repo.recordInstanceTransition(serverId, userId, 'running', pid).catch(() => { /* noop */ });
-        logger.info(`spawn 완료 u=${userId} s=${serverId} pid=${pid ?? 'n/a'}`);
-        return client;
     }
 }
 

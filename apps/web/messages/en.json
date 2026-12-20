@@ -3136,6 +3136,7 @@
         "protocol": "MCP protocol response error",
         "sandbox_required": "Sandbox required — user MCP servers need the Docker sandbox (contact your administrator)",
         "process_exited": "The server exited before it could start",
+        "broken_runner_cache": "The runner's (npx) package cache is broken, so the server could not start — if it keeps happening, remove and reinstall the server (it starts with a fresh cache)",
         "plugin_var_unsupported": "Uses a plugin path variable this environment does not support, so it cannot run",
         "unknown": "Connection failed"
       }

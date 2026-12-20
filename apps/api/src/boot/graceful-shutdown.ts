@@ -7,7 +7,8 @@
  * 등록되지 않았다(cli 는 SIGINT 에 stop()+exit(0) 만 했다).
  *
  * 종료 순서:
- *   ⓪ 새 에이전트 작업 시작 차단(표시만 — 기다리지 않는다)
+ *   ⓪ 도구 런타임에 종료 시작 알림 · 새 에이전트 작업 시작 차단(둘 다 표시만 — 기다리지 않는다). 종료 신호는 프로세스 관리자가
+ *      자식 프로세스(외부 도구 서버)에도 함께 보낼 수 있어 ③보다 먼저 끊긴다 — 그 끊김을 장애로 세지 않고 다시 띄우지 않게 맨 먼저 알린다
  *   ① 새 연결 수신 중단 + 진행 중 요청·WebSocket 정리(server.stop() — 끝날 때까지 기다린다)
  *   ② 실행 중 에이전트 작업 중단·정리 대기(상한 AGENT_TASK_DRAIN_TIMEOUT_MS) — 작업이 도구 런타임·DB 를 쓰므로 그 앞
  *   ②' add-on 런타임 정지(drain, 상한 ADDON_DRAIN_TIMEOUT_MS) — 신규 작업 차단·진행 중 작업 마무리·호스트 타이머 회수
@@ -147,6 +148,14 @@ export function createGracefulShutdown(
 /** 서버 프로세스의 종료 단계 — 순서가 곧 종료 순서다(모듈 주석 참고). */
 function serverShutdownSteps(server: { stop(): Promise<void> }): ShutdownStep[] {
     return [
+        {
+            // 종료 신호가 자식 프로세스에도 갔으면 정리 단계(③)보다 먼저 끊긴다 — 그 끊김을 장애로 기록하거나 다시 띄우지 않게 표시만
+            name: '도구 런타임에 종료 시작 알림',
+            run: async () => {
+                const { getToolRuntime } = await import('../runtime-ports/tool-runtime');
+                getToolRuntime().beginShutdown?.();
+            },
+        },
         {
             // 연결 정리를 기다리는 동안(최악 10초) 들어오는 요청·예약 발화·대기열의 다음 항목이 새 실행을 시작하지 않게
             name: '새 에이전트 작업 시작 차단',

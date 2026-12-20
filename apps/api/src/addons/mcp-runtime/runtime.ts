@@ -23,6 +23,7 @@ import { MCP_META_TOOL_NAMES } from './mcp-meta-tools';
 import { removeSandboxCacheVolume } from './sandbox-bootstrap';
 import { removeServerBundle } from './bundle-files';
 import { defaultSandboxConfig, MCP_SANDBOX_REQUIRED_MESSAGE } from './sandbox-docker';
+import { beginMcpShutdown } from './shutdown-state';
 
 const logger = createLogger('McpToolRuntime');
 
@@ -186,6 +187,12 @@ export const mcpToolRuntime: ToolRuntime = {
     async onServerReady(): Promise<void> {
         const { startMcpLifecycleSupervisor } = await import('./runtime-boot');
         await startMcpLifecycleSupervisor();
+    },
+
+    /** 종료 신호 직후 — 이후 끊긴 서버는 크래시가 아니라 stopped, 새 연결·재연결은 걸지 않는다(shutdown-state) */
+    beginShutdown(): void {
+        beginMcpShutdown();
+        logger.info('종료 시작 — 이후 MCP 서버 끊김은 크래시로 세지 않고 다시 띄우지 않는다');
     },
 
     async shutdown(): Promise<void> {
