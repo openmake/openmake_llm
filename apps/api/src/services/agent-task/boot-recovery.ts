@@ -29,6 +29,7 @@ import { AgentTaskService, type AgentTaskInputFile } from '../AgentTaskService';
 import { dispatchAgentTask, getAgentTaskQueue } from './task-queue';
 import { withOrgApprovalFloor } from './org-approval-floor';
 import { storedApprovalPolicy } from './approval-policy-restore';
+import { storedThinkingLevel } from './thinking-level-restore';
 import type { ChatMessage } from '../../llm/types';
 import type { AgentTaskUserRole } from './types';
 import { leaseOwner } from './task-lease';
@@ -123,6 +124,8 @@ async function recoverTask(
     // 저장된 정책에 조직 하한(129)을 건다 — 처음부터 다시 시작하는 첫 체크포인트 전 중단·대기열 증발분도 저장값을 쓴다(대기열 작업은
     // 디스패치가 대기열에 넣을 때 요청 정책을 남겼다). 저장값이 없을 때만 실행기 기본값. 종전엔 처음부터면 저장값을 무시했다.
     const approvalPolicy = await withOrgApprovalFloor(String(task.user_id), storedApprovalPolicy(task.approval_policy), task.executor);
+    // 추론 수준도 저장값으로 — 처음부터 다시 실행하면 실행이 저장값을 보지 않으므로(재개가 아니다) 입력으로 넘긴다. 종전엔 'off' 로 돌았다.
+    const thinkingLevel = storedThinkingLevel(task.thinking_level);
 
     // detached 재개 — /resume 라우트와 동일 계약. 큐(3-B) 활성 시 상한 초과분은 'queued' 로 대기.
     const service = new AgentTaskService();
@@ -132,7 +135,7 @@ async function recoverTask(
         priority: task.priority, // 증발한 대기열의 순위를 그대로(131)
         // 증발한 대기열의 등록 시각 — 'queued' 로 바뀐 뒤엔 행이 갱신되지 않아 updated_at 이 곧 대기 등록 시각이다(pg 는 Date 로 줄 수 있다)
         ...(wasQueued && Number.isFinite(new Date(task.updated_at).getTime()) ? { enqueuedAt: new Date(task.updated_at).getTime() } : {}),
-        approval: { approvalPolicy, resume: hasCheckpoint },
+        persist: { approvalPolicy, thinkingLevel, resume: hasCheckpoint },
         run: () => service.execute({
             taskId: task.id,
             goal: task.goal,
@@ -142,6 +145,7 @@ async function recoverTask(
             files: Array.isArray(task.input_files) ? task.input_files as AgentTaskInputFile[] : undefined,
             images: Array.isArray(task.input_images) ? task.input_images as string[] : undefined,
             approvalPolicy,
+            thinkingLevel,
             ...(hasCheckpoint ? {
                 resume: {
                     conversation: cp!.conversation as ChatMessage[],

@@ -28,11 +28,6 @@ jest.mock('../data/models/unified-database', () => ({
         deleteAgentTaskSteps: jest.fn().mockResolvedValue(undefined),
     }),
 }));
-// 추론 수준 저장(persistThinkingLevel)은 DB 풀을 쓴다 — 이 스위트는 루프 연결만 보므로 저장을 건너뛴다.
-jest.mock('../services/agent-task/thinking-level-restore', () => ({
-    ...jest.requireActual('../services/agent-task/thinking-level-restore'),
-    persistThinkingLevel: jest.fn().mockResolvedValue(undefined),
-}));
 jest.mock('../runtime-ports/tool-runtime', () => ({
     ...jest.requireActual('../runtime-ports/tool-runtime'),
     getToolRuntime: () => ({

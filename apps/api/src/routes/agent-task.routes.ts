@@ -22,6 +22,7 @@ import { getRequestId } from '../utils/request-context';
  */
 import { withOrgApprovalFloor } from '../services/agent-task/org-approval-floor';
 import { storedApprovalPolicy } from '../services/agent-task/approval-policy-restore';
+import { storedThinkingLevel } from '../services/agent-task/thinking-level-restore';
 import { Router, Request, Response } from 'express';
 import { createLogger } from '../utils/logger';
 import { success, badRequest, conflict } from '../utils/api-response';
@@ -329,7 +330,7 @@ router.post('/:taskId/execute', validate(executeAgentTaskSchema), asyncHandler(a
         taskId: task.id,
         userId: String(req.user!.id),
         priority: resolveQueuePriority(priority, role === 'admin'),
-        approval: { approvalPolicy }, // 행에 남긴다 — 정하지 않았으면 이전 실행의 값을 비운다(이번 실행은 실행기 기본값)
+        persist: { approvalPolicy, thinkingLevel }, // 행에 남긴다 — 정하지 않았으면 이전 실행의 값을 비운다(이번 실행은 실행기 기본값·추론 off)
         run: () => service.execute({
             taskId: task.id,
             goal: task.goal,
@@ -392,6 +393,7 @@ router.post('/:taskId/resume', asyncHandler(async (req: Request, res: Response) 
     const steps = await db.getAgentTaskSteps(task.id);
     // 재개는 저장된 정책을 잇고(분기 작업은 원본 정책을 복사해 둔다) 조직 하한을 다시 건다 — 시작 뒤 하한이 올랐거나 저장값이 없을 때.
     const approvalPolicy = await withOrgApprovalFloor(String(req.user!.id), storedApprovalPolicy(task.approval_policy), task.executor);
+    const thinkingLevel = storedThinkingLevel(task.thinking_level); // 추론 수준도 저장값을 잇는다(분기 작업은 원본 값을 복사해 둔다)
 
     // 실행 시작 claim(2026-10-09 점검 ①) — execute 와 같은 이유. 재개는 progress 를 잇는다.
     const runRepo = new AgentTaskRunRepository(getPool());
@@ -404,7 +406,7 @@ router.post('/:taskId/resume', asyncHandler(async (req: Request, res: Response) 
         taskId: task.id,
         userId: String(req.user!.id),
         priority: task.priority, // 재개는 처음 실행의 우선순위를 잇는다(131)
-        approval: { approvalPolicy, resume: true }, // 하한이 올렸을 때만 행에 남긴다
+        persist: { approvalPolicy, thinkingLevel, resume: true }, // 정책은 하한이 올렸을 때만 행에 남긴다(추론 수준은 재개가 덮지 않는다)
         run: () => service.execute({
             taskId: task.id,
             goal: task.goal,
@@ -417,6 +419,7 @@ router.post('/:taskId/resume', asyncHandler(async (req: Request, res: Response) 
             deviceId: task.device_id ?? undefined,
             folderRel: task.folder_rel ?? undefined,
             approvalPolicy,
+            thinkingLevel,
             resume: {
                 conversation: cp.conversation as ChatMessage[],
                 fromTurn: (cp.completedTurn ?? 0) + 1,

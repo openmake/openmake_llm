@@ -16,7 +16,9 @@ import { createLogger } from '../../utils/logger';
 import { getConfig } from '../../config/env';
 import { getMetrics } from '../../monitoring/metrics';
 import { persistApprovalPolicy } from './approval-policy-restore';
+import { persistThinkingLevel } from './thinking-level-restore';
 import type { TaskSandboxApprovalPolicy } from '../../config/task-sandbox';
+import type { AgentTaskThinkingLevel } from './types';
 
 const logger = createLogger('AgentTaskQueue');
 
@@ -283,26 +285,44 @@ export function resolveQueuePriority(requested: unknown, isAdmin: boolean, max: 
     return Math.min(upper, Math.max(AGENT_TASK_LIMITS.QUEUE_PRIORITY_SCHEDULED, requested));
 }
 
-/** dispatchAgentTask 입력 — 큐 항목에 이 실행의 승인 정책을 더한다. */
+/**
+ * 디스패치가 작업 행에 남기는 실행 입력 — run 이 실행 입력으로 넘기는 값과 같다. resume 은 체크포인트에서 이어 가는지.
+ * 처음부터 다시 시작하는 복구(주차 재개·부팅 복구)는 요청 본문 없이 행만으로 실행 입력을 다시 만들므로, 대기열에 넣는 시점에 남겨야
+ * 재시작으로 대기열이 사라져도 같은 값으로 돈다. 두 값 모두 키를 빠뜨릴 수 없다 — 정하지 않았으면 undefined(처음 시작이면 행을 비운다).
+ * 규칙은 값마다 한 곳: 승인 정책 persistApprovalPolicy(재개는 조직 하한이 올렸을 때만), 추론 수준 persistThinkingLevel(재개는 쓰지 않는다).
+ */
+export interface DispatchRunInputs {
+    approvalPolicy: TaskSandboxApprovalPolicy | undefined;
+    thinkingLevel: AgentTaskThinkingLevel | undefined;
+    resume?: boolean;
+}
+
+/** dispatchAgentTask 입력 — 큐 항목에 행에 남길 이 실행의 입력을 더한다. */
 export interface AgentTaskDispatchEntry extends QueueEntry {
     /**
-     * 이 실행의 승인 정책 — run 이 실행 입력으로 넘기는 approvalPolicy 와 같은 값, resume 은 체크포인트에서 이어 가는지.
-     * 디스패치가 작업 행에 남긴다(persistApprovalPolicy — 저장은 여기 한 곳): 재시작으로 대기열이 사라져도 부팅 복구가 같은
-     * 정책으로 돌고, 재개에서 조직 하한이 올린 값이 화면에 보인다. 작업을 시작하는 진입점은 모두 싣는다(dispatch-approval-wiring 시험이
-     * 본다). 없으면 행을 건드리지 않는다(큐 동작 시험).
+     * 행에 남길 실행 입력(승인 정책·추론 수준) — 저장은 디스패치 한 곳이다. 재시작으로 대기열이 사라져도 부팅 복구가 같은 값으로 돌고,
+     * 재개에서 조직 하한이 올린 정책이 화면에 보인다. 작업을 시작하는 진입점은 모두 싣는다(dispatch-approval-wiring 시험이 본다).
+     * 없으면 행을 건드리지 않는다(큐 동작 시험).
      */
-    approval?: { approvalPolicy?: TaskSandboxApprovalPolicy; resume?: boolean };
+    persist?: DispatchRunInputs;
+}
+
+/** 실행 입력을 행에 남긴다 — 각 저장 함수가 실패를 삼키므로 디스패치를 막지 않는다. */
+async function persistRunInputs(taskId: string, inputs: DispatchRunInputs | undefined): Promise<void> {
+    if (!inputs) return;
+    await persistApprovalPolicy(taskId, inputs);
+    await persistThinkingLevel(taskId, inputs);
 }
 
 /**
  * 실행 디스패치 통합 진입점 — /execute·/resume·부팅복구가 공통 사용.
  * 큐 비활성(기본)이면 즉시 detached 발사(같은 작업이 아직 실행·종료 정리 중이면 'duplicate'). 활성이면 큐 제출 후 대기 시 'queued' 로 표기.
- * 버려진 제출('duplicate')이 아니면 승인 정책을 행에 남긴다 — 대기열에 들어간 작업도 시작한 작업도 같다.
+ * 버려진 제출('duplicate')이 아니면 실행 입력(승인 정책·추론 수준)을 행에 남긴다 — 대기열에 들어간 작업도 시작한 작업도 같다.
  */
 export async function dispatchAgentTask(entry: AgentTaskDispatchEntry): Promise<'started' | 'queued' | 'duplicate'> {
     if (!AGENT_TASK_LIMITS.QUEUE_ENABLED) {
         const direct = getAgentTaskQueue().runDirect(entry);
-        if (direct !== 'duplicate' && entry.approval) await persistApprovalPolicy(entry.taskId, entry.approval);
+        if (direct !== 'duplicate') await persistRunInputs(entry.taskId, entry.persist);
         return direct;
     }
     const outcome = getAgentTaskQueue().submit(entry);
@@ -313,7 +333,7 @@ export async function dispatchAgentTask(entry: AgentTaskDispatchEntry): Promise<
         await getUnifiedDatabase().updateAgentTask(entry.taskId, { ...(outcome === 'queued' ? { status: 'queued' as const } : {}), ...priority })
             .catch((e) => logger.warn(`[Queue] queued 상태 기록 실패(부팅 복구가 소유권으로 집는다): ${entry.taskId} — ${e instanceof Error ? e.message : e}`));
     }
-    // 승인 정책도 같은 이유로 남긴다 — duplicate 는 위와 같이 건드리지 않는다(실행 중인 작업의 정책을 덮지 않는다)
-    if (outcome !== 'duplicate' && entry.approval) await persistApprovalPolicy(entry.taskId, entry.approval);
+    // 실행 입력(승인 정책·추론 수준)도 같은 이유로 남긴다 — duplicate 는 위와 같이 건드리지 않는다(실행 중인 작업의 값을 덮지 않는다)
+    if (outcome !== 'duplicate') await persistRunInputs(entry.taskId, entry.persist);
     return outcome;
 }

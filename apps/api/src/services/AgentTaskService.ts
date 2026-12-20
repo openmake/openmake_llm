@@ -65,7 +65,7 @@ import { pickNoToolNudge, isFirstModelTurn } from './agent-task/turn-stall';
 import { applyPendingSteering } from './agent-task/steering';
 import { resolveExecutorPlan } from './agent-task/executor-select';
 import { effectiveApprovalPolicy } from './agent-task/approval-policy-restore';
-import { effectiveThinkingLevel, persistThinkingLevel } from './agent-task/thinking-level-restore';
+import { effectiveThinkingLevel } from './agent-task/thinking-level-restore';
 import { noteThinkingSuccess } from './agent-task/thinking-downgrade';
 import { createSandboxWaiting, handleSandboxUnavailable } from './agent-task/sandbox-unavailable';
 import { executeTurnToolCalls } from './agent-task/turn-executor';
@@ -223,9 +223,8 @@ export class AgentTaskService {
             // (task-queue dispatchAgentTask → persistApprovalPolicy — 대기열에 넣는 시점이라 재시작으로 대기열이 사라져도 복구가 같은 정책으로 돈다).
             const approvalPolicy = effectiveApprovalPolicy(input, preTask?.approval_policy);
             userCtx.approvalPolicy = approvalPolicy; // 도구 호출 감사의 판정 근거(tool-execution-guard toolCallPolicyBasis)
-            // 추론 수준(184) — 승인 정책과 같은 규칙(처음 시작이면 남기고, 재개면 남긴 값). 역할 상태는 위에서 'off' 로 만들어졌으므로 여기서 덮는다.
+            // 추론 수준(184) — 승인 정책과 같은 규칙(요청 값, 재개면 남긴 값 — 행에 남기는 것도 디스패치가 한다). 역할 상태는 위에서 'off' 로 만들어졌으므로 여기서 덮는다.
             roleState.thinkingLevel = effectiveThinkingLevel(input, preTask?.thinking_level);
-            await persistThinkingLevel(taskId, input);
 
             // resume 은 checkpoint(end-of-turn conversation)에서 복원, 새 시작은 system 에 활성 스킬
             // 지식(prompt_md)+크로스-task 학습(5-2, 플래그 OFF/실패 시 '') 주입. resume 은 old system 유지.
