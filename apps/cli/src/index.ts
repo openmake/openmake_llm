@@ -20,7 +20,7 @@ import { loadConfig, saveConfig, hostId, deviceIdFor } from './config';
 import { CliBridge, type ConfirmFn } from './bridge';
 import { PORTS } from '@openmake/config';
 import { ApiClient, type ApiTask, type ApiTaskStep } from './api';
-import { structuredQuestions, approvalQuestionText, renderQuestion, renderInputHint, interpretAnswer, composeAnswer, type StructuredQuestion } from './ask-human';
+import { handlePendingApproval, type Terminal } from './pending-approval';
 import { execConfirmAnswer, execConfirmChoices, prompt, requireConfig } from './cli-common';
 import { cmdShare } from './share';
 
@@ -33,6 +33,11 @@ const BRIDGE_REGISTER_WAIT_MS = 15000;
 const CONFIRM_PREVIEW_CHARS = 800;
 /** 작업 진행 상태 폴링 간격(ms). */
 const TASK_POLL_INTERVAL_MS = 2000;
+/**
+ * --yes(와 비대화형 실행)가 켜는 작업 단위 서버 자동 승인의 안내. 서버 `ApprovalRegistry.autoApproves` 는 질문
+ * (HITL_ALWAYS_WAIT_TOOLS)과 바닥 호출(approval-floor)을 풀지 않아 그것들은 계속 묻는다 — 셸 실행 확인은 별개 축이다.
+ */
+const AUTO_APPROVE_ACTIVE_TEXT = '서버 도구 승인 자동화 활성(--yes/비대화형) — 질문과 자격증명·지시 파일 쓰기·외부 MCP 도구 등은 자동 승인하지 않습니다(비대화형이면 거절)';
 
 /** 터미널 confirmExec — 대화형이면 y/a/n(a 는 일괄 승인을 받는 환경에서만), 비대화형(TTY 아님)이면 자동 거부(fail-safe). */
 const terminalConfirm: ConfirmFn = async (command, taskId, folderRoot) => {
@@ -123,10 +128,16 @@ function shouldSkipExecute(deduplicated: boolean | undefined, status: string): b
 }
 
 function shouldAutoApprove(autoApprove: boolean): boolean {
-    // --yes 또는 비대화형(비-TTY)이면 서버 승인을 작업 단위로 자동화한다 — 그렇지 않으면
-    // 파일 쓰기류 서버 HITL 이 매번 y/N 을 요구해 헤드리스/CI 실행이 막힌다. 셸/파이썬은
-    // 별도로 디바이스 confirmExec 이 게이트하므로(OMK_BRIDGE_AUTO_APPROVE), 이 플래그는 서버측만.
+    // --yes 또는 비대화형(비-TTY)이면 서버 승인을 작업 단위로 자동화한다 — 그렇지 않으면 정책이 묻는 도구 호출마다
+    // y/N 을 요구해 헤드리스/CI 실행이 막힌다. 서버는 질문(ask_human·mcp_elicit·model_switch)과 바닥 호출(자격증명·지시
+    // 파일 쓰기·외부 MCP 도구·메모리 저장·허용 목록 밖 사이트 쓰기·PC 파일 올리기)을 자동 승인에서 빼므로 그것들은 계속
+    // 묻고(비대화형이면 followTask 가 거절), 셸/파이썬은 별도로 디바이스 confirmExec 이 게이트한다(OMK_BRIDGE_AUTO_APPROVE).
     return autoApprove || !process.stdin.isTTY;
+}
+
+/** 승인 대기에 답할 터미널 — TTY 여부는 부를 때마다 본다. */
+function terminal(): Terminal {
+    return { interactive: process.stdin.isTTY === true, ask: prompt, say: (line) => console.log(line) };
 }
 
 /**
@@ -164,26 +175,11 @@ async function cmdRun(goal: string, dir: string, autoApprove: boolean): Promise<
     const alreadyStarted = shouldSkipExecute(creation.deduplicated, created.status);
     if (serverAutoApprove) {
         await api.setAutoApprove(taskId, true);
-        console.log('\x1b[2m서버 승인 자동화 활성(--yes/비대화형) — 파일 쓰기류 HITL 자동 승인\x1b[0m');
+        console.log(`\x1b[2m${AUTO_APPROVE_ACTIVE_TEXT}\x1b[0m`);
     }
     if (!alreadyStarted) await api.executeTask(taskId);
     console.log(`\x1b[36m작업 ${taskId} 실행 중…\x1b[0m (Ctrl+C 로 CLI 종료)`);
     await followTask(api, bridge, taskId);
-}
-
-/** 구조화 질문을 차례로 묻는다 — 번호로 고르거나 직접 입력, Enter 는 권장안. 답들을 글 하나로 엮어 돌려준다. */
-async function askStructured(asked: { intro: string; questions: StructuredQuestion[] }): Promise<string> {
-    console.log(`\n\x1b[33m질문\x1b[0m${asked.intro ? `: ${asked.intro}` : ''}`);
-    const picks: string[] = [];
-    for (const [i, q] of asked.questions.entries()) {
-        console.log(renderQuestion(q, i, asked.questions.length));
-        for (;;) {
-            const got = interpretAnswer(q, await prompt(`  ${renderInputHint(q)}`));
-            if (got.ok) { picks.push(got.answer); break; }
-            console.log(`  ${got.message}`);
-        }
-    }
-    return composeAnswer(asked.questions, picks);
 }
 
 /**
@@ -206,16 +202,19 @@ async function followTask(api: ApiClient, bridge: CliBridge, taskId: string): Pr
         }
         await new Promise((r) => setTimeout(r, TASK_POLL_INTERVAL_MS));
         // 이 작업의 승인 대기 처리 (confirmExec 은 브리지가 별도로 처리 — 여기선 서버 HITL 게이트).
+        // 도구 승인은 y/n, 질문은 종류마다 답을 받는다(pending-approval). 비대화형이면 모두 거절.
         try {
             const { pending } = await api.listPending();
             for (const p of pending.filter((p) => p.taskId === taskId && !seenApprovals.has(p.approvalId))) {
                 seenApprovals.add(p.approvalId);
-                // 구조화 질문(선택지·권장안)은 번호 목록으로 묻고 글로 답한다. 구조가 없으면 종전 y/n.
-                const asked = process.stdin.isTTY ? structuredQuestions(p.toolName, p.args) : null;
-                if (asked) { await api.answerQuestion(p.approvalId, await askStructured(asked)); continue; }
-                const desc = p.question || approvalQuestionText(p.args) || `${p.toolName}${p.kind ? ` (${p.kind})` : ''}`;
-                const ans = process.stdin.isTTY ? (await prompt(`\n\x1b[33m승인 필요\x1b[0m: ${desc}\n  y=승인 / n=거부: `)).toLowerCase() : 'n';
-                await api.answerApproval(p.approvalId, ans === 'y' || ans === 'yes' ? 'approve' : 'reject');
+                try {
+                    await handlePendingApproval(p, api, terminal());
+                } catch (e) {
+                    // 보내지 못했다(선택지 밖 답·너무 긴 답·네트워크 등) — 사유를 보이고 다음 폴링에서 다시 묻는다.
+                    // 이미 닫힌 항목(만료·웹에서 답함)은 대기 목록에 다시 오지 않는다.
+                    seenApprovals.delete(p.approvalId);
+                    console.error(`  \x1b[31m답을 보내지 못했습니다: ${(e as Error).message}\x1b[0m`);
+                }
             }
         } catch { /* 폴링 실패 무시 */ }
 
@@ -374,7 +373,7 @@ async function cmdResume(taskId: string, dir: string, autoApprove: boolean): Pro
     }
     if (shouldAutoApprove(autoApprove)) {
         await api.setAutoApprove(taskId, true);
-        console.log('\x1b[2m서버 승인 자동화 활성(--yes/비대화형)\x1b[0m');
+        console.log(`\x1b[2m${AUTO_APPROVE_ACTIVE_TEXT}\x1b[0m`);
     }
     try {
         const r = await api.resumeTask(taskId);
@@ -435,10 +434,13 @@ async function main(): Promise<void> {
   openmake-code connect [dir]      폴더 상주 연결 (웹에서 작업을 시작할 수 있게 됨)
   openmake-code status             연결 상태·디바이스 조회
   openmake-code "목표" [--dir .] [--yes]   로컬 에이전트 작업 1회 실행
-                                   (--yes: 파일 쓰기류 서버 승인 자동화. 셸은 별도 확인)
+                                   (--yes: 이 작업의 서버 도구 승인을 묻지 않고 넘김. 질문(답 필요)과
+                                    자격증명·지시 파일 쓰기, 외부 MCP 도구, 메모리 저장, 허용 목록 밖 사이트로
+                                    보내기·PC 파일 올리기는 계속 묻고, 셸 실행은 따로 확인.
+                                    비대화형 실행은 --yes 와 같고, 묻는 항목과 셸 실행은 거절됨)
   openmake-code tasks [--all] [--dir .]   이 폴더의 로컬 작업 목록 (종료 작업은 --all)
   openmake-code show <taskId> [--steps] [--diff]   작업 결과 다시 보기 (실행 없음·연결 불필요)
-  openmake-code resume <taskId> [--dir .] [--yes]   checkpoint 에서 이어하기 (같은 worktree 재부착)
+  openmake-code resume <taskId> [--dir .] [--yes]   checkpoint 에서 이어하기 (같은 worktree 재부착, --yes 는 위와 같음)
   openmake-code share <taskId> [--link] [--preview] [--off]   결과를 읽기 전용 링크로 공유
                                    (미리보기 출력 → 확인 후 게시. 기본 공개 범위는 로그인 사용자,
                                     --link 는 링크를 아는 누구나. --no-steps/--no-diff/--no-artifacts 로 범위 축소,
