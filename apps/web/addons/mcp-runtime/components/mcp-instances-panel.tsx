@@ -15,6 +15,7 @@ import type { ApiSuccess as ApiEnvelope } from "@openmake/shared-types";
 import { ApiClient } from "@/lib/api-client";
 import { useErrorText } from "@/lib/error-text";
 import { confirmDialog } from "@/lib/confirm-dialog";
+import { instanceNoteView, type InstanceNoteView } from "../instance-note";
 
 /**
  * MCP 인스턴스 상태 패널 — 프로세스 lifecycle(시작·중지·pid 헬스체크) 관리.
@@ -61,6 +62,23 @@ const STATUS_TONE: Record<McpInstanceRow["status"], "success" | "danger" | "warn
   stopped: "neutral",
   crashed: "danger",
 };
+
+/**
+ * 이력의 사유 글 — crashed 행만 오류 색, 그 밖(starting·running·stopped)은 읽을 수 있는 보조 글씨(text-muted — faint 는 글자 대비가
+ * 모자라 쓰지 않는다). 알려진 사유(실행 캐시 정리)는 번역 문구로 보이고, 원문은 title 에 남긴다(해시 등 진단용).
+ */
+function InstanceNote({ status, note, label }: {
+  status: McpInstanceRow["status"];
+  note: string;
+  label: (key: NonNullable<InstanceNoteView["messageKey"]>) => string;
+}) {
+  const view = instanceNoteView(status, note);
+  return (
+    <span className={`block truncate ${view.error ? "text-danger" : "text-muted"}`} title={note}>
+      {view.messageKey ? label(view.messageKey) : note}
+    </span>
+  );
+}
 
 function fmtDateTime(s?: string | null) {
   if (!s) return "—";
@@ -278,7 +296,7 @@ export function McpInstancesPanel({ servers }: { servers: Array<{ id: string; na
                   <Td className="whitespace-nowrap font-mono text-xs">{fmtDateTime(i.stopped_at)}</Td>
                   <Td className="max-w-[280px]">
                     {i.last_error
-                      ? <span className="block truncate text-danger" title={i.last_error}>{i.last_error}</span>
+                      ? <InstanceNote status={i.status} note={i.last_error} label={(key) => t(key)} />
                       : <span className="text-faint">—</span>}
                   </Td>
                 </tr>

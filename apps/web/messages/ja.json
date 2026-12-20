@@ -3353,7 +3353,8 @@
     "colPid": "PID",
     "colStarted": "開始",
     "colStopped": "終了",
-    "colError": "エラー"
+    "colError": "エラー・メモ",
+    "runnerCacheRepaired": "実行キャッシュを整理して再接続しました"
   },
   "approvals": {
     "title": "承認待ち",
