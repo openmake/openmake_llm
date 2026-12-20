@@ -25,6 +25,12 @@
 * **agent-task:** 역할 모델 전환 질문(model_switch)을 위험 등급 control 로 분류한다 ([02edd27](https://github.com/openmake/openmake_llm/commit/02edd273b89b19214582846f8d6e8bb656ec1f4a))
 * **agent-task:** 질문형 승인의 푸시 알림을 "답을 기다립니다" 꼴로 보낸다 ([c34c332](https://github.com/openmake/openmake_llm/commit/c34c3327c47c0e88a85d4a67c219795ca3237853))
 
+### 📝 이 판 다음(1.197.2)에 실리는 변경
+
+자동 노트에서 빠지는 커밋이다(release-please 설정에서 `chore` 는 숨김 범주라 릴리스 PR 을 열지 않고 노트에도 싣지 않는다). 서버 코드 변경은 없고 컴패니언 앱 판만 올린다 — 운영이 이 판을 설치하면 파이프라인이 macOS 0.7.2 를 게시한다.
+
+* **companion:** 앱 버전을 올린다 — macOS 0.7.2, Windows 0.1.11 (질문형 승인 알림) ([0705eb9](https://github.com/openmake/openmake_llm/commit/0705eb9b9ad12dbda3034e9901287b423295d923)) — [#2711](https://github.com/openmake/openmake_llm/pull/2711)
+
 ## [1.196.4](https://github.com/openmake/openmake_llm/compare/v1.196.3...v1.196.4) (2026-12-19)
 
 
