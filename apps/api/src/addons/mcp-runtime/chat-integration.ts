@@ -42,4 +42,13 @@ export const mcpRuntimeChatIntegration: ChatTurnIntegration = {
         const parts = [servers, guides].filter((p): p is string => !!p);
         return parts.length > 0 ? parts.join('\n\n') : undefined;
     },
+    /**
+     * 에이전트 작업 — 목록이 실릴 사용자(연결된 서버가 하나 이상)의 작업에만 두 메타 도구를 싣는다. 작업 도구는 목표 낱말로 골라서
+     * 목표에 서버 이름이 없으면 서버에 닿을 길이 없었다. 두 도구를 다 실을 수 있을 때만(정책 none·내부 전용이면 이미 빠져 있다) —
+     * 그러면 위 `userSystemPromptPart` 가 같은 목록을 싣는다. 목록을 끄면(`MCP_CONNECTED_SERVERS_MAX=0`) 도구도 더하지 않는다.
+     */
+    async agentTaskIncludeTools({ userId, toolNames }) {
+        if (!MCP_PROGRESSIVE_DISCLOSURE_ENABLED || !canReachServers(toolNames)) return [];
+        return (await connectedServersPrompt(userId)) ? [...MCP_META_TOOL_NAMES] : [];
+    },
 };
