@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.200.1](https://github.com/openmake/openmake_llm/compare/v1.200.0...v1.200.1) (2026-12-21)
+
+
+### 🐛 버그 수정
+
+* **chat:** 산출물 턴의 MCP 메타 도구를 다른 곳의 자료를 쓰라는 말이 있을 때로 좁힌다 ([5c8c612](https://github.com/openmake/openmake_llm/commit/5c8c612b2c5d6f84a2cdfa10c626d80cd754ea6d))
+
 ## [1.200.0](https://github.com/openmake/openmake_llm/compare/v1.199.1...v1.200.0) (2026-12-21)
 
 
