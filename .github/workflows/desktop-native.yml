@@ -2,6 +2,7 @@
 # Desktop Native — OpenMake Code CI (plan §2 레포 배치)
 # ==============================================================
 # path-filter: apps/desktop-native, Rust 헬퍼(apps/openmake-code) 또는 브리지 코어(packages/local-bridge-core) 변경 시에만 실행.
+# Rust 사본(apps/openmake-code)은 동결(2026-12-22, 개발은 openmake/openmake_code) — 이 워크플로는 앱을 다시 빌드할 때의 게이트로 남는다.
 # 앱에 넣는 omk-helper 릴리스 빌드 + 하네스, Node 헬퍼 번들 + 하네스(PR-2.2 까지)가 깨지는 커밋을 여기서 잡는다 (iOS ci 패턴 준용).
 # CI 는 빌드 검증 뒤 ad-hoc 서명 dmg 를 만들어 실행 결과로 남긴다.
 # main push 중 apps/desktop-native/VERSION 이 바뀐 것만 release job 이 그 dmg 를 사전 릴리스 desktop-native-v<버전>

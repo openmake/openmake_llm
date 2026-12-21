@@ -1,11 +1,11 @@
 # 연결 적합성 fixture (`conn-*.json`)
 
-브리지 연결부 — TS `connection.ts`·`endpoints.ts`·헬퍼의 deviceId 계산 — 를 TS 와 Rust(`apps/openmake-code/crates/omk-bridge-conn`)가 똑같이 하는지 보는 사례다. 공통 규칙(기준은 TS 의 현재 동작, 보이지 않는 문자는 `\uXXXX`, `{{TMP}}`·`setup`, 사례 id 중복·빈 묶음 실패)은 `README.md` 와 같다.
+브리지 연결부 — TS `connection.ts`·`endpoints.ts`·헬퍼의 deviceId 계산 — 를 TS 와 Rust([openmake_code](https://github.com/openmake/openmake_code) 저장소의 `crates/omk-bridge-conn`)가 똑같이 하는지 보는 사례다. 공통 규칙(기준은 TS 의 현재 동작, 보이지 않는 문자는 `\uXXXX`, `{{TMP}}`·`setup`, 사례 id 중복·빈 묶음 실패)은 `README.md` 와 같다.
 
 | 러너 | 위치 | 실행 |
 |---|---|---|
 | TS | `packages/local-bridge-core/src/__tests__/conformance-conn.test.ts` | `npx jest -c packages/local-bridge-core/jest.config.js conformance-conn` |
-| Rust | `apps/openmake-code/crates/omk-bridge-conn/tests/conformance.rs` | `cd apps/openmake-code && cargo test --locked -p omk-bridge-conn --test conformance` |
+| Rust | openmake_code 저장소의 `crates/omk-bridge-conn/tests/conformance.rs` | openmake_code 저장소 루트에서 `cargo test --locked -p omk-bridge-conn --test conformance` |
 
 ## 규칙
 

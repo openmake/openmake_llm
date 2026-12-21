@@ -249,7 +249,7 @@ flowchart TB
 | Daten | PostgreSQL über rohes, parametrisiertes SQL (kein ORM), Redis |
 | LLM | vLLM, LiteLLM-Gateway, `openai` SDK |
 | Agenten & Tools | Model Context Protocol Client v2, Docker-isolierte Sandboxes |
-| Native Clients | OpenMake Code für macOS verbindet SwiftUI über UniFFI mit dem Rust-Crate `omk-ffi` in `apps/openmake-code`. Die Node-CLI und der Electron-Client OpenMake Companion für Windows verwenden `packages/local-bridge-core`. Der SwiftUI-Client für iOS ist in Entwicklung. |
+| Native Clients | OpenMake Code für macOS verbindet SwiftUI über UniFFI mit dem Rust-Crate `omk-ffi` in `apps/openmake-code`. Die Entwicklung des Rust-Workspace ist nach [openmake/openmake_code](https://github.com/openmake/openmake_code) umgezogen; `apps/openmake-code` ist eine eingefrorene Kopie, die nur zum erneuten Bauen der macOS-App 0.7.2 dient. Die Node-CLI und der Electron-Client OpenMake Companion für Windows verwenden `packages/local-bridge-core`. Der SwiftUI-Client für iOS ist in Entwicklung. |
 
 ### Designprinzipien
 
@@ -344,7 +344,7 @@ apps/
 ├── cli/             OpenMake Code — Local-Bridge-CLI
 ├── desktop-native/  OpenMake Code — SwiftUI-Menüleisten-App (macOS)
 ├── desktop-windows/ OpenMake Companion — Electron (Windows)
-├── openmake-code/   Rust-Workspace mit dem UniFFI-Crate omk-ffi für macOS
+├── openmake-code/   Rust-Workspace mit dem UniFFI-Crate omk-ffi für macOS (eingefrorene Kopie — Entwicklung unter https://github.com/openmake/openmake_code)
 ├── ios/             SwiftUI-iOS-Client (in Arbeit)
 └── discord-bot/     Discord-Gateway-Bot
 packages/            gemeinsame Typen, API-Verträge, Konfiguration, API-Client, Local-Bridge-Kern, Add-on-Verträge (plugin-contracts)

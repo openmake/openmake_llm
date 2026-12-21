@@ -248,7 +248,7 @@ flowchart TB
 | Data | PostgreSQL through raw parameterized SQL (no ORM), Redis |
 | LLM | vLLM, LiteLLM gateway, `openai` SDK |
 | Agents & tools | Model Context Protocol client v2, Docker-isolated sandboxes |
-| Native clients | OpenMake Code for macOS uses SwiftUI with the Rust `omk-ffi` crate in `apps/openmake-code` through UniFFI. The Node CLI and Electron-based OpenMake Companion for Windows use `packages/local-bridge-core`. The SwiftUI iOS client is in progress. |
+| Native clients | OpenMake Code for macOS uses SwiftUI with the Rust `omk-ffi` crate in `apps/openmake-code` through UniFFI. Development of the Rust workspace has moved to [openmake/openmake_code](https://github.com/openmake/openmake_code); `apps/openmake-code` is a frozen copy kept only to rebuild the macOS app 0.7.2. The Node CLI and Electron-based OpenMake Companion for Windows use `packages/local-bridge-core`. The SwiftUI iOS client is in progress. |
 
 ### Design principles
 
@@ -351,7 +351,7 @@ apps/
 ├── cli/             OpenMake Code — local bridge CLI
 ├── desktop-native/  OpenMake Code — SwiftUI menu-bar app (macOS)
 ├── desktop-windows/ OpenMake Companion — Electron (Windows)
-├── openmake-code/   Rust workspace, including the macOS UniFFI crate omk-ffi
+├── openmake-code/   Rust workspace, including the macOS UniFFI crate omk-ffi (frozen copy — developed at https://github.com/openmake/openmake_code)
 ├── ios/             SwiftUI iOS client (in progress)
 └── discord-bot/     Discord gateway bot
 packages/            shared types, API contracts, config, API client, local-bridge core, and add-on contracts (plugin-contracts)

@@ -249,7 +249,7 @@ flowchart TB
 | データ | パラメーター化した生 SQL による PostgreSQL(ORM なし)、Redis |
 | LLM | vLLM、LiteLLM ゲートウェイ、`openai` SDK |
 | エージェント・ツール | Model Context Protocol クライアント v2、Docker で隔離したサンドボックス |
-| ネイティブクライアント | macOS 版 OpenMake Code は SwiftUI から、`apps/openmake-code` にある Rust クレート `omk-ffi` を UniFFI 経由で利用します。Node CLI と Electron 製の Windows 版 OpenMake Companion は `packages/local-bridge-core` を利用します。SwiftUI の iOS クライアントは開発中です。 |
+| ネイティブクライアント | macOS 版 OpenMake Code は SwiftUI から、`apps/openmake-code` にある Rust クレート `omk-ffi` を UniFFI 経由で利用します。Rust ワークスペースの開発は [openmake/openmake_code](https://github.com/openmake/openmake_code) に移り、`apps/openmake-code` は macOS 版アプリ 0.7.2 を再ビルドするためだけの凍結コピーです。Node CLI と Electron 製の Windows 版 OpenMake Companion は `packages/local-bridge-core` を利用します。SwiftUI の iOS クライアントは開発中です。 |
 
 ### 設計原則
 
@@ -344,7 +344,7 @@ apps/
 ├── cli/             OpenMake Code — ローカルブリッジ CLI
 ├── desktop-native/  OpenMake Code — SwiftUI メニューバーアプリ (macOS)
 ├── desktop-windows/ OpenMake Companion — Electron (Windows)
-├── openmake-code/   macOS 向けの UniFFI クレート omk-ffi を含む Rust ワークスペース
+├── openmake-code/   macOS 向けの UniFFI クレート omk-ffi を含む Rust ワークスペース（凍結コピー — 開発は https://github.com/openmake/openmake_code）
 ├── ios/             SwiftUI iOS クライアント (開発中)
 └── discord-bot/     Discord ゲートウェイボット
 packages/            共有型、API 契約、設定、API クライアント、ローカルブリッジコア, アドオン契約 (plugin-contracts)
