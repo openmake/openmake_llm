@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.200.4](https://github.com/openmake/openmake_llm/compare/v1.200.3...v1.200.4) (2026-12-21)
+
+
+### 🐛 버그 수정
+
+* **chat:** 계획 단계가 연결된 자료원을 알고 웹 검색을 먼저 붙이지 않는다 ([ee1f666](https://github.com/openmake/openmake_llm/commit/ee1f666d12eb85b04f56df7bf58a83eeb26b8378))
+
 ## [1.200.3](https://github.com/openmake/openmake_llm/compare/v1.200.2...v1.200.3) (2026-12-21)
 
 
