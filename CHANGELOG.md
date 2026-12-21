@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.201.0](https://github.com/openmake/openmake_llm/compare/v1.200.4...v1.201.0) (2026-12-21)
+
+
+### ✨ 기능
+
+* **chat:** 승인 카드에서 "이 대화에서 이 서버 계속 허용"을 고를 수 있다 ([e7687e3](https://github.com/openmake/openmake_llm/commit/e7687e30102d2b56518813d792acd9d028ac470e))
+
 ## [1.200.4](https://github.com/openmake/openmake_llm/compare/v1.200.3...v1.200.4) (2026-12-21)
 
 
