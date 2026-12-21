@@ -5,7 +5,7 @@
  * 진짜 비전 모델(meta/llama-4-maverick…)을 vision:false 로 오판 → 이미지 요청이
  * 400 으로 조기 차단됐다. 카탈로그 우선 해석과 출처 표기를 고정한다.
  */
-import { resolveModelCapabilities, toCachedModelEntry } from '../model-capabilities';
+import { chatModelCallsTools, resolveModelCapabilities, toCachedModelEntry } from '../model-capabilities';
 import type { ProviderModel } from '../../../providers/i-provider';
 import type { ResolvedProvider } from '../../../providers/provider-router';
 import type { ProviderCapabilities } from '../../../providers/i-provider';
@@ -163,5 +163,21 @@ describe('toCachedModelEntry — 캐시 쓰기 형태가 읽기 채택 조건을
     it('응답에 필요한 표시 필드(displayName·isFree·pricing)도 함께 남긴다', () => {
         const row = toCachedModelEntry(makeModel({ isFree: true, pricing: { input: 1, output: 2 } }));
         expect(row).toMatchObject({ id: 'm', fullId: 'p:m', displayName: 'M', isFree: true, pricing: { input: 1, output: 2 } });
+    });
+});
+
+describe('chatModelCallsTools — 계획 단계가 자료원을 알릴지 정하는 도구 능력', () => {
+    it('본 모델과 같은 해석을 쓴다', async () => {
+        const resolved = makeResolved('custom', 'plain-model');
+        const { caps } = await resolveModelCapabilities(resolved, 'u1', makeRepo(null));
+        expect(await chatModelCallsTools(resolved, 'u1', makeRepo(null))).toBe(caps.toolCalling);
+        expect(caps.toolCalling).toBe(true);
+    });
+
+    it('도구를 못 부르는 모델이거나 알아내지 못하면 false — 던지지 않는다', async () => {
+        const resolved = makeResolved('custom', 'plain-model');
+        const provider = (getCapabilities: () => ProviderCapabilities) => ({ ...resolved, provider: { ...resolved.provider, getCapabilities } }) as ResolvedProvider;
+        expect(await chatModelCallsTools(provider(() => ({ ...HEURISTIC, toolCalling: false })), 'u1', makeRepo(null))).toBe(false);
+        expect(await chatModelCallsTools(provider(() => { throw new Error('unknown model'); }), 'u1', makeRepo(null))).toBe(false);
     });
 });

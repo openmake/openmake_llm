@@ -86,3 +86,17 @@ export async function connectedServersPrompt(userId: string, limits: Limits = MC
     const { rows, total } = await source.listConnectedServers(userId, limits.MAX_SERVERS);
     return formatConnectedServers(rows, total, limits);
 }
+
+/** 요청(Base 가 넘기는 요청 객체) → 그 요청의 목록 글 — 요청이 끝나면 함께 사라진다 */
+const promptOfTurn = new WeakMap<object, Promise<string | undefined>>();
+
+/** 한 요청 안에서는 목록을 한 번만 조회한다(계획 단계 문맥 → 시스템 프롬프트). 요청 객체가 없으면 그때그때 조회하고, 실패는 남기지 않는다 */
+export function connectedServersPromptOfTurn(userId: string, turn: object | undefined): Promise<string | undefined> {
+    if (!turn) return connectedServersPrompt(userId);
+    const known = promptOfTurn.get(turn);
+    if (known) return known;
+    const prompt = connectedServersPrompt(userId);
+    promptOfTurn.set(turn, prompt);
+    prompt.catch(() => promptOfTurn.delete(turn));
+    return prompt;
+}

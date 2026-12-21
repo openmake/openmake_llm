@@ -18,6 +18,7 @@ import type { ChatMessageRequest } from '../chat-service-types';
 import { planRequest } from './planner';
 import { gatesWithin, runMediaGateShadow, runSearchGateShadow, shouldSkipPlanner } from './media-gate';
 import { MEDIA_GATE } from '../../config/decision';
+import { connectedSourcesOf, type ConnectedSourcesInput } from './connected-sources';
 import { validatePlan, type ValidatedPlan } from './plan-schema';
 import { executePlan } from './executor';
 import { preflightPlan } from './preflight';
@@ -379,10 +380,8 @@ export function recordUsage(userId: string | undefined, results: TaskResult[], t
     else if (localTokens > 0) void recordUserUsage(userId, localTokens, now).catch(() => undefined);
 }
 
-interface RunOrchestratorInput {
-    req: ChatMessageRequest;
+interface RunOrchestratorInput extends ConnectedSourcesInput {
     lang: string;
-    userId?: string;
     requestId?: string;
     signal?: AbortSignal;
     onProgress?: (event: OrchestratorProgressEvent) => void;
@@ -393,6 +392,8 @@ interface RunOrchestratorInput {
 export async function runOrchestrator(input: RunOrchestratorInput): Promise<OrchestratorOutcome> {
     const { req, lang, userId, onProgress } = input;
     const attachments = collectAttachments(req);
+    // 아래 작업 조회와 나란히 돈다 — Planner 를 부르기 직전에 기다린다
+    const connectedSources = connectedSourcesOf(input);
     await collectPendingJobs(userId, req.sessionId, attachments);
     onProgress?.({ type: 'orchestrator_status', phase: 'planning' });
 
@@ -415,6 +416,7 @@ export async function runOrchestrator(input: RunOrchestratorInput): Promise<Orch
     }
     const planned = await planRequest({
         message: req.message ?? '', attachments: toPlannerMeta(attachments), recentTurns: recentTurns(req), lang, userId, signal: input.signal,
+        connectedSources: await connectedSources,
     });
 
     if (planned.error === 'cancelled') {

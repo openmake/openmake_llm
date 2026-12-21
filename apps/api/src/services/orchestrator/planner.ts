@@ -28,6 +28,8 @@ interface PlannerInput {
     attachments: PlannerAttachmentMeta[];
     recentTurns: Array<{ role: string; content: string }>;
     lang: string;
+    /** 이 턴에 채팅 모델이 답하면서 직접 조회할 수 있는 연결된 자료원 — 없으면 user 프롬프트는 이 칸이 없던 때와 같다 */
+    connectedSources?: readonly string[];
     userId?: string;
     signal?: AbortSignal;
 }

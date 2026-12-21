@@ -36,7 +36,7 @@ const orchSources = [[{ n: 11, title: '날씨', url: 'https://orch.example/11', 
 
 function fakeService(captured: { ctx?: StreamFromExternalContext; reqCtx?: RequestContext }) {
     return {
-        providerRouter: {},
+        providerRouter: { getExternalKeysRepo: () => undefined },
         client: { model: 'local-default' },
         buildUserContext: (userId: string) => ({ userId, role: 'user', tier: 'free' }),
         resolveLanguagePolicy: () => ({ resolvedLanguage: 'ko' }),
@@ -81,6 +81,21 @@ describe('runMessagePipeline — 오케스트레이터 출처 배선', () => {
         expect(captured.ctx!.orchestratorBlockInjected).toBeUndefined();
         expect(captured.ctx!.sourceContextText).toBe(captured.ctx!.enhancedMessage);
         expect(captured.reqCtx!.userContext.sourceNumberBase).toBe(10);
+    });
+
+    // 연결된 자료원을 Planner 에 알릴지 정하는 두 값 — 빠지면 산출물 턴·도구를 못 부르는 모델에서 웹 검색만 사라진다(2026-12-21).
+    it.each([
+        ['근로기준법 연차휴가 조문 찾아줘', false],
+        ['버튼을 누르면 숫자가 1씩 커지는 HTML 한 파일을 만들어줘', true],
+    ])('산출물 턴 여부와 채팅 모델의 도구 능력을 오케스트레이터에 넘긴다: %s', async (message, artifact) => {
+        runOrchestrator.mockResolvedValue({ mode: 'simple', mediaMarkdowns: [], plannerMs: 1 });
+        const captured: { ctx?: StreamFromExternalContext; reqCtx?: RequestContext } = {};
+        await runMessagePipeline(fakeService(captured), { message, userId: 'u1', userRole: 'user' } as never, () => undefined);
+        const input = runOrchestrator.mock.calls[0][0] as { artifactTurn?: boolean; chatModelCallsTools?: () => Promise<boolean> };
+        expect(!!input.artifactTurn).toBe(artifact);
+        expect(!!input.artifactTurn).toBe(!!captured.reqCtx!.artifactTurn);
+        // 가짜 모델에는 능력 정보가 없다 — 모르면 못 부르는 것으로 본다(던지지 않는다)
+        expect(await input.chatModelCallsTools!()).toBe(false);
     });
 
     const LISTED = [{ role: 'assistant', content: choicesAnswer('https://github.com/o/r', { name: 'r', choices: [{ name: 'docs' }, { name: 'blog' }] }, 'ko') }];
