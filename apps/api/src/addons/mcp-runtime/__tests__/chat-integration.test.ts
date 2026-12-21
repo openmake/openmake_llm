@@ -30,13 +30,21 @@ it('산출물을 쓰는 턴에 찾아볼 서버가 없으면 싣지 않는다', 
     expect(included(ARTIFACT, true)).toEqual([]);
 });
 
-it('그 밖의 턴에는 늘 싣는다', () => {
+it('그 밖의 턴에는 늘 싣는다 — 연결된 서버가 있어도 없어도', () => {
     expect(included(ARTIFACT, false)).toEqual(META);
     expect(included('오늘 할 일 정리하는 법 알려줘', false)).toEqual(META);
+    expect(included('민법 제750조 내용 알려줘', false, [...BUILTIN, SERVER])).toEqual(META);
 });
 
-it('쓸 수 있는 서버가 있으면 산출물 턴에도 싣는다 — 이 턴에 그 서버의 도구가 실리지 않았어도', () => {
-    expect(included(ARTIFACT, true, [...BUILTIN, SERVER])).toEqual(META);
+// 2026-12-21: 종전(#2134)엔 부를 수 있는 서버 도구가 하나라도 있으면 산출물 턴에도 실려, 법령 서버를 연결한 사용자의 산출물 4건 중
+// 3건이 그 서버를 불렀다(qwen3.8-flash-next 실측). 산출물 턴은 다른 곳의 자료를 쓰라는 말이 있을 때만 싣는다.
+it('연결된 서버가 있어도 산출물 턴에는 싣지 않는다 — 다른 곳의 자료를 쓰라는 말이 없으면', () => {
+    expect(included(ARTIFACT, true, [...BUILTIN, SERVER])).toEqual([]);
+    expect(included('근로기준법 개정 내용을 보고서로 정리해줘', true, [...BUILTIN, SERVER])).toEqual([]);
+});
+
+it('연결된 서버가 있고 다른 곳의 자료를 쓰라고 하면 산출물 턴에도 싣는다', () => {
+    expect(included('연결된 법령 서버에서 근로기준법 제60조를 찾아 안내문을 html 로 만들어줘', true, [...BUILTIN, SERVER])).toEqual(META);
 });
 
 it.each([
@@ -65,6 +73,23 @@ it('스킬이 꼭 쓰겠다고 묶은 도구는 남는다', () => {
     expect(included(ARTIFACT, true, BUILTIN, [tool('mcp_call')])).toEqual(['mcp_call']);
 });
 
+describe('서버 이름을 말한 산출물 턴 — 그 서버 도구는 직접 실리고 메타 도구는 의도로만(2026-12-21)', () => {
+    const OD = ['open-design::list_projects', 'open-design::get_artifact'].map(tool);
+    const LAW_TOOL = tool('law-mcp::search_law');
+    const turn = (message: string, direct: typeof BUILTIN) =>
+        selectTurnTools({ allTools: [...BUILTIN, ...OD, LAW_TOOL], merged: [], userMcpAutoOn: direct, message, artifactTurn: true }).map((t) => t.function.name);
+
+    it('직접 실린 서버 도구는 그대로, 메타 도구는 싣지 않는다 — 서버 이름만으로는 의도 패턴에 걸리지 않는다', () => {
+        const names = turn('open-design 으로 회사 소개 랜딩 페이지를 html 로 만들어줘', OD);
+        expect(names).toEqual(expect.arrayContaining(OD.map((t) => t.function.name)));
+        expect(names.filter((n) => META.includes(n as typeof META[number]))).toEqual([]);
+    });
+
+    it('이름에 mcp 가 든 서버(law-mcp)를 말하면 그 말이 의도 패턴(\\bmcp\\b)에 걸려 메타 도구도 실린다', () => {
+        expect(turn('law-mcp 로 근로기준법 제60조 안내문을 html 로 만들어줘', [LAW_TOOL])).toEqual(expect.arrayContaining(['law-mcp::search_law', ...META]));
+    });
+});
+
 it('add-on 이 꺼져 있으면 어느 턴에도 싣지 않는다', () => {
     __setChatTurnIntegrationsForTest([]);
     expect(included(ARTIFACT, true)).toEqual([]);
@@ -87,9 +112,13 @@ describe('연결된 서버 목록(userSystemPromptPart) — 두 메타 도구가
         expect(await part(turnTools('민법 제750조 내용 알려줘', false))).toContain('- law-mcp: 법령 검색');
     });
 
-    it('찾아볼 서버가 없는 산출물 턴(#2134)에는 메타 도구가 빠지므로 목록도 없다 — 조회하지 않는다', async () => {
+    it('의도 없는 산출물 턴에는 메타 도구가 빠지므로 목록도 없다 — 조회하지 않는다', async () => {
         expect(await part(turnTools(ARTIFACT, true))).toBeUndefined();
         expect(listConnectedServers).not.toHaveBeenCalled();
+    });
+
+    it('다른 곳의 자료를 쓰라는 산출물 턴에는 목록을 싣는다', async () => {
+        expect(await part(turnTools('연동된 법령 서버로 근로기준법 안내문을 html 로 만들어줘', true))).toContain('- law-mcp: 법령 검색');
     });
 
     it('내부 전용 턴은 바깥으로 보내는 mcp_call 을 빼므로 목록도 없다', async () => {
@@ -145,10 +174,35 @@ describe('사용자별 조각 — 연결된 서버 목록 뒤에 서버별 산�
         expect(await mcp.userSystemPromptPart!({ userId: 'u1', toolNames: META, language: 'en', artifactGuide: true })).toBe(GUIDE.en);
     });
 
-    it('서버 도구가 풀에 있는 사용자의 산출물 턴(#2134 — 메타 도구 실림)에도 싣는다', async () => {
-        useServers(['open-design']);
-        const toolNames = turnTools(ARTIFACT, true, [...BUILTIN, tool('open-design::list_projects')]);
+    it('그 서버가 풀에 있어도 의도 없는 산출물 턴은 메타 도구가 빠져 목록도 안내도 없다 — 조회하지 않는다(2026-12-21)', async () => {
+        const listConnectedServers = jest.fn(async () => ({ rows: rows(['law-mcp', 'open-design']), total: 2 }));
+        const listConnectedServerNames = jest.fn(async () => ['law-mcp', 'open-design']);
+        setConnectedServerSource({ listConnectedServers });
+        setServerGuideSource({ listConnectedServerNames });
+        const toolNames = turnTools(ARTIFACT, true, [...BUILTIN, tool('open-design::list_projects'), tool('law-mcp::search_law')]);
+        expect(toolNames.filter((n) => META.includes(n as typeof META[number]))).toEqual([]);
+        expect(await mcp.userSystemPromptPart!({ userId: 'u1', toolNames, language: 'ko', artifactGuide: true })).toBeUndefined();
+        expect(listConnectedServers).not.toHaveBeenCalled();
+        expect(listConnectedServerNames).not.toHaveBeenCalled();
+    });
+
+    it('다른 곳의 자료를 쓰라는 산출물 턴이면 목록 다음에 안내를 싣는다', async () => {
+        useServers(['law-mcp', 'open-design']);
+        const toolNames = turnTools('노션에서 회의록을 읽고 html 로 만들어줘', true, [...BUILTIN, tool('open-design::list_projects')]);
         expect(toolNames).toEqual(expect.arrayContaining(META));
-        expect(await mcp.userSystemPromptPart!({ userId: 'u1', toolNames, language: 'ko', artifactGuide: true })).toContain(GUIDE.ko);
+        const out = await mcp.userSystemPromptPart!({ userId: 'u1', toolNames, language: 'ko', artifactGuide: true });
+        expect(out).toContain('- law-mcp: law-mcp 소개');
+        expect(out!.endsWith(`</mcp_server_list>\n\n${GUIDE.ko}`)).toBe(true);
+    });
+
+    it('서버 이름을 말한 산출물 턴 — 목록은 없고(메타 도구 없음) 직접 실린 그 서버의 안내만 싣는다', async () => {
+        useServers(['law-mcp', 'open-design']);
+        const od = tool('open-design::list_projects');
+        const toolNames = selectTurnTools({
+            allTools: [...BUILTIN, od, tool('law-mcp::search_law')], merged: [], userMcpAutoOn: [od],
+            message: 'open-design 으로 회사 소개 랜딩 페이지를 html 로 만들어줘', artifactTurn: true,
+        }).map((t) => t.function.name);
+        expect(toolNames).toContain('open-design::list_projects');
+        expect(await mcp.userSystemPromptPart!({ userId: 'u1', toolNames, language: 'ko', artifactGuide: true })).toBe(GUIDE.ko);
     });
 });

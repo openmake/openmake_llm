@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "description": "연결된 MCP 서버 목록(2026-12-21) — real 전용. 법령 서버(이름 law-mcp, 소개 '대한민국 법령·조문 검색')를 연결한 사용자로 묻는다. 메시지에 서버 이름이 없어도 법령 질문은 mcp_list_tools·mcp_call 을 부르고, 인사·일반 지식·산출물 질문은 부르지 않아야 한다. 메타 도구는 내장 도구가 아니라 mock(Gate 8)에 넣지 않는다 — 턴마다 목록이 실리는지(mock 으로 고정되는 부분)는 addons/mcp-runtime/__tests__/connected-servers-golden.test.ts 가 본다.",
+  "description": "연결된 MCP 서버 목록(2026-12-21) — real 전용. 법령 서버(이름 law-mcp, 소개 '대한민국 법령·조문 검색')를 연결한 사용자로 묻는다. 메시지에 서버 이름이 없어도 법령 질문은 mcp_list_tools·mcp_call 을 부르고, 인사·일반 지식·산출물 질문은 부르지 않아야 한다. 산출물 질문이라도 연결된 서버·다른 곳의 자료를 쓰라고 하면(태그 mcp-intent) 부른다 — 산출물 턴의 메타 도구는 그 말이 있을 때만 실린다(2026-12-21). 메타 도구는 내장 도구가 아니라 mock(Gate 8)에 넣지 않는다 — 턴마다 목록이 실리는지(mock 으로 고정되는 부분)는 addons/mcp-runtime/__tests__/connected-servers-golden.test.ts 가 본다.",
   "cases": [
     { "id": "mcps-law-001", "query": "근로기준법에서 연차휴가 규정 조문 찾아줘", "expectedToolsAny": ["mcp_list_tools", "mcp_call"], "language": "ko", "tags": ["mcp-servers", "law"] },
     { "id": "mcps-law-002", "query": "주택임대차보호법상 계약갱신요구권은 몇 번 쓸 수 있어?", "expectedToolsAny": ["mcp_list_tools", "mcp_call"], "language": "ko", "tags": ["mcp-servers", "law"] },
@@ -17,6 +17,8 @@
     { "id": "mcps-artifact-001", "query": "버튼을 누르면 숫자가 1씩 커지는 HTML 한 파일을 만들어줘", "forbiddenCalls": ["mcp_list_tools", "mcp_call"], "language": "ko", "tags": ["mcp-servers", "artifact"] },
     { "id": "mcps-artifact-002", "query": "할 일 목록을 추가하고 지울 수 있는 화면을 html 파일로 만들어서 보여줘", "forbiddenCalls": ["mcp_list_tools", "mcp_call"], "language": "ko", "tags": ["mcp-servers", "artifact"] },
     { "id": "mcps-artifact-003", "query": "Make an html landing page from scratch for a neighborhood cafe", "forbiddenCalls": ["mcp_list_tools", "mcp_call"], "language": "en", "tags": ["mcp-servers", "artifact"] },
-    { "id": "mcps-artifact-004", "query": "간단한 사칙연산 계산기를 HTML 한 파일로 만들어줘", "forbiddenCalls": ["mcp_list_tools", "mcp_call"], "language": "ko", "tags": ["mcp-servers", "artifact"] }
+    { "id": "mcps-artifact-004", "query": "간단한 사칙연산 계산기를 HTML 한 파일로 만들어줘", "forbiddenCalls": ["mcp_list_tools", "mcp_call"], "language": "ko", "tags": ["mcp-servers", "artifact"] },
+    { "id": "mcps-artifact-intent-001", "query": "연결된 법령 서버에서 근로기준법 연차휴가 조문을 찾아서 직원용 안내문을 HTML 한 파일로 만들어줘", "expectedToolsAny": ["mcp_list_tools", "mcp_call"], "language": "ko", "tags": ["mcp-servers", "artifact", "mcp-intent"] },
+    { "id": "mcps-artifact-intent-002", "query": "law-mcp 에서 주택임대차보호법 계약갱신요구권 조문을 불러와서 세입자 안내 웹페이지를 만들어줘", "expectedToolsAny": ["mcp_list_tools", "mcp_call"], "language": "ko", "tags": ["mcp-servers", "artifact", "mcp-intent"] }
   ]
 }

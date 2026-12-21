@@ -3,8 +3,9 @@
  * 모델이 실제로 고르는가는 real 전용이다(데이터셋 description).
  *
  * 노출은 Gate 8 mock 과 같은 순서(역할 필터 → 턴 선별 → 도구 계획)에, 이 add-on 이 등록하는 메타 도구와 사용자 서버 도구를 더한다.
- * 목록은 두 메타 도구를 따른다: 서버가 붙어 그 도구가 풀에 있으면 산출물 턴에도 메타 도구가 실려 목록도 실리고(#2134 — 찾아볼
- * 서버가 있다), 아직 붙지 않았으면 산출물 턴에는 둘 다 없다. 그 밖의 턴에는 늘 있다.
+ * 목록은 두 메타 도구를 따른다: 산출물 턴에는 다른 곳의 자료를 쓰라는 말(태그 mcp-intent)이 있을 때만 메타 도구가 실려 목록도
+ * 실리고, 없으면 서버가 붙어 그 도구가 풀에 있어도 둘 다 없다(2026-12-21 — 종전 #2134 는 풀에 서버 도구가 있으면 실었다).
+ * 그 밖의 턴에는 서버가 붙었든 아니든 늘 있다.
  */
 import path from 'path';
 import { mcpRuntimeChatIntegration as mcp } from '../chat-integration';
@@ -46,26 +47,30 @@ afterEach(() => { __setChatTurnIntegrationsForTest(null); setConnectedServerSour
 
 // 산출물 턴 판정은 운영 판정 그대로 — 태그가 artifact 여도 판정이 산출물 턴으로 보지 않으면(영어 랜딩 페이지 등) 메타 도구가 실린다
 const isArtifactCase = (c: ToolSelectionCase) => isArtifactIntentTurn({ message: c.query });
+const asksForOtherSources = (c: ToolSelectionCase) => (c.tags ?? []).includes('mcp-intent');
+const metaExpected = (c: ToolSelectionCase) => !isArtifactCase(c) || asksForOtherSources(c);
+const metaIn = (names: string[]) => names.filter((n) => (MCP_META_TOOL_NAMES as readonly string[]).includes(n));
 
-it('데이터셋은 법령·인사·일반·산출물을 모두 담고, 산출물 턴으로 판정되는 질문이 있다', () => {
+it('데이터셋은 법령·인사·일반·산출물을 모두 담고, 산출물 턴으로 판정되는 질문이 다른 곳의 자료를 쓰라는 것과 아닌 것 둘 다 있다', () => {
     const tags = new Set(DATASET.cases.flatMap((c) => c.tags ?? []));
-    for (const t of ['law', 'greeting', 'general', 'artifact']) expect(tags.has(t)).toBe(true);
-    expect(DATASET.cases.filter(isArtifactCase).length).toBeGreaterThanOrEqual(3);
+    for (const t of ['law', 'greeting', 'general', 'artifact', 'mcp-intent']) expect(tags.has(t)).toBe(true);
+    expect(DATASET.cases.filter((c) => isArtifactCase(c) && !asksForOtherSources(c)).length).toBeGreaterThanOrEqual(3);
+    expect(DATASET.cases.filter((c) => isArtifactCase(c) && asksForOtherSources(c)).length).toBeGreaterThanOrEqual(2);
 });
 
 describe.each(DATASET.cases.map((c) => [c.id, c] as const))('%s', (_id, c) => {
-    it('서버가 붙어 있으면 목록이 실린다', async () => {
-        expect(await listFor(c, true)).toContain('- law-mcp: 대한민국 법령·조문 검색');
-    });
-
-    it(isArtifactCase(c) ? '서버가 아직 붙지 않았으면 산출물 턴에는 메타 도구도 목록도 없다' : '서버가 아직 붙지 않았어도 목록이 실린다', async () => {
-        const names = await turnToolNames(c, false);
-        const list = await listFor(c, false);
-        if (isArtifactCase(c)) {
-            expect(names).not.toContain('mcp_list_tools');
-            expect(list).toBeUndefined();
-        } else {
-            expect(list).toContain('<mcp_server_list>');
-        }
-    });
+    it.each([['붙어 있음', true], ['아직 붙지 않음', false]] as const)(
+        metaExpected(c) ? '서버 %s — 메타 도구와 목록이 실린다' : '서버 %s — 의도 없는 산출물 턴이라 메타 도구도 목록도 없다',
+        async (_state, connected) => {
+            const names = await turnToolNames(c, connected);
+            const list = await listFor(c, connected);
+            if (metaExpected(c)) {
+                expect(metaIn(names)).toEqual([...MCP_META_TOOL_NAMES]);
+                expect(list).toContain('- law-mcp: 대한민국 법령·조문 검색');
+            } else {
+                expect(metaIn(names)).toEqual([]);
+                expect(list).toBeUndefined();
+            }
+        },
+    );
 });
