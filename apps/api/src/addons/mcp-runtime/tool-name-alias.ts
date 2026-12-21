@@ -38,6 +38,16 @@ function splitAlias(name: string, sep: string): { key: string; tool: string } | 
     return tool ? { key: name.slice(0, i), tool } : null;
 }
 
+/**
+ * 서버 이름이 별칭 키(`<키>::<도구>` 의 `<키>`)가 가리키는 서버인가 — 아래 해석과 같은 서버 규칙: 정규화해 키와 같거나
+ * `_<키>` 로 끝난다(충돌 접미 `-xxxxxx` 는 떼고 본다). 도구 부분·후보 유일성은 보지 않는다(서버 판정만).
+ */
+export function serverMatchesAliasKey(server: string, aliasKey: string): boolean {
+    const key = norm(aliasKey);
+    if (!key) return false;
+    return [norm(server), norm(server.replace(COLLISION_SUFFIX, ''))].some(f => f === key || f.endsWith(`_${key}`));
+}
+
 export interface ToolAliasResolution {
     /** 유일하게 해석된 실제 이름 */
     resolved?: string;

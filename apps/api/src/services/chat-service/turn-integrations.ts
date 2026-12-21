@@ -95,6 +95,18 @@ export interface UserPromptPartInput {
     userId: string;
     /** 이 턴에 모델에게 실리는 도구 이름 — 부를 수 없는 것을 알려 주지 않게 통합이 스스로 거른다 */
     toolNames: readonly string[];
+    /** 이 턴의 응답 언어 판정값(산출물 안내와 같은 값, 없으면 미지정) — 언어별 글을 고르는 데만 쓴다 */
+    language?: string;
+    /** 이 턴에 Base 산출물 안내(`<artifact>` 형식 가이드)가 실렸는가 — 산출물 작성에 딸린 안내는 이때만 싣는다(꺼진 사용자·보고서 턴 제외) */
+    artifactGuide?: boolean;
+}
+
+/** 에이전트 작업 도구 조립에서 통합이 더 실을 도구를 고르는 입력 — 일반 필드만 */
+export interface AgentTaskToolIncludeInput {
+    /** 작업 소유자 */
+    userId: string;
+    /** 이 작업이 실을 수 있는 카탈로그 도구 이름(내부 전용·승인 정책 바닥으로 뺀 것은 없다) — 통합은 이 안에서만 고른다 */
+    toolNames: readonly string[];
 }
 
 export interface ChatTurnIntegration {
@@ -149,6 +161,11 @@ export interface ChatTurnIntegration {
     orchestrationTool?: ContributedOrchestrationTool;
     /** 에이전트 작업 스텝에 기여하는 도구 — 노출 여부(플래그)는 add-on 이 판단해 빈 배열로 끈다 */
     agentTaskTools?(): ContributedAgentTaskTool[];
+    /**
+     * 에이전트 작업에 목표 관련성 선별과 무관하게 실을 카탈로그 도구 이름 — 그 도구로 할 일이 있는 사용자에게만 돌려준다(상시 추가 금지).
+     * 사용자 상태를 읽을 수 있고(I/O), 던지거나 시간 상한을 넘기면 Base 가 그 통합만 건너뛴다.
+     */
+    agentTaskIncludeTools?(input: AgentTaskToolIncludeInput): Promise<readonly string[]>;
 }
 
 let integrations: ChatTurnIntegration[] | null = null;
@@ -220,21 +237,41 @@ export function collectIntegrationSystemPromptParts(req: TurnIntegrationRequest)
  */
 export async function collectUserSystemPromptParts(input: UserPromptPartInput): Promise<string[]> {
     if (!input.userId || input.userId === 'guest') return [];
-    const parts = await Promise.all(getActiveChatTurnIntegrations().map(async (integration) => {
-        if (!integration.userSystemPromptPart) return undefined;
-        let timedOut = false;
-        try {
-            return await withTurnContextTimeout((async () => {
-                const gate = await integrationGate(integration.id, input.userId);
-                if (!gate.allowed || timedOut) return undefined;
-                return integration.userSystemPromptPart!(input);
-            })(), integration.id, () => { timedOut = true; });
-        } catch (err) {
-            turnContextLog.warn(`[TurnContext] '${integration.id}' 사용자별 프롬프트 조각 실패 — 이 통합 없이 진행: ${err instanceof Error ? err.message : String(err)}`);
-            return undefined;
-        }
-    }));
+    const parts = await Promise.all(getActiveChatTurnIntegrations().map((integration) => (integration.userSystemPromptPart
+        ? callGatedUserHook(integration.id, input.userId, '사용자별 프롬프트 조각', () => integration.userSystemPromptPart!(input))
+        : undefined)));
     return parts.map((p) => p?.trim() ?? '').filter((p) => p.length > 0);
+}
+
+/**
+ * 활성 통합이 에이전트 작업에 실으라고 고른 도구 이름(통합 순서, 중복 없음) — 실을 수 있는 도구(`input.toolNames`) 안의 것만 돌려준다.
+ * 게스트는 없다. 사용자별 프롬프트 조각과 같은 게이트·시간 상한·실패 격리(실패한 통합은 고른 것이 없는 것과 같다).
+ */
+export async function collectAgentTaskIncludeTools(input: AgentTaskToolIncludeInput): Promise<string[]> {
+    if (!input.userId || input.userId === 'guest') return [];
+    const picked = await Promise.all(getActiveChatTurnIntegrations().map((integration) => (integration.agentTaskIncludeTools
+        ? callGatedUserHook(integration.id, input.userId, '작업 도구 고르기', () => integration.agentTaskIncludeTools!(input))
+        : undefined)));
+    const usable = new Set(input.toolNames);
+    return [...new Set(picked.flatMap((names) => [...(names ?? [])]))].filter((name) => usable.has(name));
+}
+
+/**
+ * 사용자 문맥 훅 하나를 기능 훅 게이트(관리자 토글·조직 사용권) 뒤에, 통합의 시간 상한 안에서 부른다.
+ * 게이트에 막히거나 던지거나 상한을 넘기면 undefined — 호출처는 그 통합 없이 진행한다. 상한 뒤에 게이트가 풀려도 훅을 부르지 않는다.
+ */
+async function callGatedUserHook<T>(id: string, userId: string, what: string, call: () => Promise<T | undefined>): Promise<T | undefined> {
+    let timedOut = false;
+    try {
+        return await withTurnContextTimeout((async () => {
+            const gate = await integrationGate(id, userId);
+            if (!gate.allowed || timedOut) return undefined;
+            return call();
+        })(), id, () => { timedOut = true; });
+    } catch (err) {
+        turnContextLog.warn(`[TurnContext] '${id}' ${what} 실패 — 이 통합 없이 진행: ${err instanceof Error ? err.message : String(err)}`);
+        return undefined;
+    }
 }
 
 /** 통합별 결정적 첨부 블록 상태 (턴 상태에 둔다). */

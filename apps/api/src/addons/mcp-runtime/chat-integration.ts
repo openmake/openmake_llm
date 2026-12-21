@@ -11,6 +11,7 @@ import type { ChatTurnIntegration } from '../../services/chat-service/turn-integ
 import { MCP_PROGRESSIVE_DISCLOSURE_ENABLED, MCP_RESOURCE_INTENT_PATTERNS, MCP_USE_INTENT_PATTERNS, CHAT_TOOL_INTENT_GATE_ENABLED } from '../../config/runtime-limits';
 import { isServerToolName, MCP_META_TOOL_NAMES, MCP_RESOURCE_META_TOOL_NAMES } from './mcp-meta-tools';
 import { canReachServers, connectedServersPrompt } from './connected-servers';
+import { serverGuidesPrompt } from './server-guides';
 
 export const mcpRuntimeChatIntegration: ChatTurnIntegration = {
     id: 'mcp-runtime',
@@ -31,9 +32,23 @@ export const mcpRuntimeChatIntegration: ChatTurnIntegration = {
     /**
      * 연결된 서버의 짧은 목록 — 메시지에 서버 이름이 없어도 모델이 같은 턴에 메타 도구로 골라 부를 수 있게.
      * 두 메타 도구가 이 턴에 실릴 때만 싣는다(산출물 턴 규칙·내부 전용 턴·도구를 못 쓰는 모델에서 빠지면 목록도 뺀다).
+     * 그 뒤에 서버별 산출물 안내 — 그 서버를 이 턴에 부를 수 있고 산출물 안내가 실린 턴에만(`server-guides`).
      */
-    async userSystemPromptPart({ userId, toolNames }) {
-        if (!canReachServers(toolNames)) return undefined;
-        return connectedServersPrompt(userId);
+    async userSystemPromptPart({ userId, toolNames, language, artifactGuide }) {
+        const [servers, guides] = await Promise.all([
+            canReachServers(toolNames) ? connectedServersPrompt(userId) : undefined,
+            serverGuidesPrompt({ userId, toolNames, language, artifactGuide }),
+        ]);
+        const parts = [servers, guides].filter((p): p is string => !!p);
+        return parts.length > 0 ? parts.join('\n\n') : undefined;
+    },
+    /**
+     * 에이전트 작업 — 목록이 실릴 사용자(연결된 서버가 하나 이상)의 작업에만 두 메타 도구를 싣는다. 작업 도구는 목표 낱말로 골라서
+     * 목표에 서버 이름이 없으면 서버에 닿을 길이 없었다. 두 도구를 다 실을 수 있을 때만(정책 none·내부 전용이면 이미 빠져 있다) —
+     * 그러면 위 `userSystemPromptPart` 가 같은 목록을 싣는다. 목록을 끄면(`MCP_CONNECTED_SERVERS_MAX=0`) 도구도 더하지 않는다.
+     */
+    async agentTaskIncludeTools({ userId, toolNames }) {
+        if (!MCP_PROGRESSIVE_DISCLOSURE_ENABLED || !canReachServers(toolNames)) return [];
+        return (await connectedServersPrompt(userId)) ? [...MCP_META_TOOL_NAMES] : [];
     },
 };
