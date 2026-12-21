@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.200.0](https://github.com/openmake/openmake_llm/compare/v1.199.1...v1.200.0) (2026-12-21)
+
+
+### ✨ 기능
+
+* **agent-task:** 에이전트 작업에서도 연결된 MCP 서버를 이름 없이 스스로 고르게 한다 ([31ac904](https://github.com/openmake/openmake_llm/commit/31ac9045f732e267fc53f7950c7848460f5bee34))
+
+
+### 🐛 버그 수정
+
+* **chat:** 디자인 서버 안내를 그 서버를 쓸 수 있는 턴에만 싣는다 ([19454e6](https://github.com/openmake/openmake_llm/commit/19454e692c7454acb61ab9fa65e5b382fca57bf6))
+
 ## [1.199.1](https://github.com/openmake/openmake_llm/compare/v1.199.0...v1.199.1) (2026-12-21)
 
 
