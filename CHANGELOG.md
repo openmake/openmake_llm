@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.200.3](https://github.com/openmake/openmake_llm/compare/v1.200.2...v1.200.3) (2026-12-21)
+
+
+### 🐛 버그 수정
+
+* **deps:** bump the minor-and-patch group across 1 directory with 22 updates ([e7881d8](https://github.com/openmake/openmake_llm/commit/e7881d8f9bc3517d23d1b34c181a69a9f22c10e3))
+* **deps:** bump the opentelemetry group across 1 directory with 7 updates ([0e6ada5](https://github.com/openmake/openmake_llm/commit/0e6ada537cc05191b8c0a09339239f4bddbef1ed))
+* **deps:** bump the opentelemetry group across 1 directory with 7 updates ([cfac362](https://github.com/openmake/openmake_llm/commit/cfac362989e1e0c65bbd1d5b1645ba6ae3603ae1))
+
 ## [1.200.2](https://github.com/openmake/openmake_llm/compare/v1.200.1...v1.200.2) (2026-12-21)
 
 
