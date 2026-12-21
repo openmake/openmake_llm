@@ -1,16 +1,16 @@
 # 브라우저 적합성 fixture (`browser-*.json`)
 
-로컬 브라우저(Companion P2)의 **기기 쪽 판정** — 사이트 정책(`@openmake/config` `browser-site-policy.ts`)·제어 흐름(`browser-flow.ts`·`browser/browser-flow.ts`)·요청 도우미(`browser/local-browser-defs.ts`)·차단 표식(`policy-block.ts`)·업로드 파일 검사(`upload-files.ts`)·다운로드 저장(`download-place.ts`) — 을 TS 와 Rust(`apps/openmake-code/crates/omk-bridge-core/src/browser/`)가 똑같이 하는지 보는 사례다. 공통 규칙(기준은 TS 의 현재 동작, 기대값은 TS 를 돌려 채운다, 보이지 않는 문자는 `\uXXXX`, 사례 id 중복·빈 묶음 실패)은 `README.md` 와 같다.
+로컬 브라우저(Companion P2)의 **기기 쪽 판정** — 사이트 정책(`@openmake/config` `browser-site-policy.ts`)·제어 흐름(`browser-flow.ts`·`browser/browser-flow.ts`)·요청 도우미(`browser/local-browser-defs.ts`)·차단 표식(`policy-block.ts`)·업로드 파일 검사(`upload-files.ts`)·다운로드 저장(`download-place.ts`) — 을 TS 와 Rust([openmake_code](https://github.com/openmake/openmake_code) 저장소의 `crates/omk-bridge-core/src/browser/`)가 똑같이 하는지 보는 사례다. 공통 규칙(기준은 TS 의 현재 동작, 기대값은 TS 를 돌려 채운다, 보이지 않는 문자는 `\uXXXX`, 사례 id 중복·빈 묶음 실패)은 `README.md` 와 같다.
 
 | 러너 | 위치 | 실행 |
 |---|---|---|
 | TS | `packages/local-bridge-core/src/__tests__/conformance-browser.test.ts`(+ `conformance-browser-support.ts`), `browser-run` 은 `conformance-browser-run.test.ts`(+ `conformance-browser-run-support.ts`) | `npx jest -c packages/local-bridge-core/jest.config.js conformance-browser` |
-| Rust | `apps/openmake-code/crates/omk-bridge-core/tests/conformance_browser.rs`(+ `tests/conformance_browser/*.rs`) | `cd apps/openmake-code && cargo test --locked -j 2 -p omk-bridge-core --test conformance_browser` |
+| Rust | openmake_code 저장소의 `crates/omk-bridge-core/tests/conformance_browser.rs`(+ `tests/conformance_browser/*.rs`) | openmake_code 저장소 루트에서 `cargo test --locked -j 2 -p omk-bridge-core --test conformance_browser` |
 
 ## 규칙
 
 - **파일 나눔**: `browser-` 로 시작하는 파일은 브라우저 러너 몫이고, 코어 러너(`conformance.test.ts`·`tests/conformance.rs`)는 건너뛴다. 두 브라우저 러너는 `browser-*.json` 목록이 자기가 아는 suite 와 정확히 같은지 본다 — 모르는 파일·빠진 파일은 실패한다.
-- **모양 검사**: 두 러너가 같은 표로 최상위 키·묶음 이름·사례 키(`id`·`input`·`expect`, 파일 suite 는 `setup`·`after` 를 더한다)·입력 키(필수·선택)를 본다. 모르는 키·빠진 키·빈 묶음·id 중복은 실패한다. 새 키는 두 러너의 표를 같은 PR 에서 늘린다.
+- **모양 검사**: 두 러너가 같은 표로 최상위 키·묶음 이름·사례 키(`id`·`input`·`expect`, 파일 suite 는 `setup`·`after` 를 더한다)·입력 키(필수·선택)를 본다. 모르는 키·빠진 키·빈 묶음·id 중복은 실패한다. 새 키는 TS 러너의 표를 fixture 와 같은 openmake_llm PR 에서, Rust 러너의 표를 그 fixture 가 `main` 에 오른 뒤 openmake_code 의 동기화 PR(`contracts-sync`)에서 늘린다 — 그 사이 Rust 러너는 모르는 키로 실패한다(`README.md` 규칙과 같다).
 - **입력의 "없음"**: JS `undefined` 는 키를 빼서 적는다(`{"input": {}}` → `classifyBrowserAction(undefined)`). `null` 은 `null` 이다.
 - **`divergence`·`rustExpect` 를 쓰지 않는다**(있으면 실패). Rust 가 일부러 다르게 하는 자리는 fixture 에 넣지 않고 Rust 단위 테스트로 고정한다(아래 "fixture 에 넣지 않는 차이").
 - 주소는 `example.com`·`example.org`(하위 이름 포함)·`localhost`·`127.0.0.1`·`[::1]` 만, 경로는 `/work/…` 합성 경로나 `{{TMP}}` 만 쓴다.

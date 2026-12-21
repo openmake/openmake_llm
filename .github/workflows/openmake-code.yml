@@ -1,7 +1,10 @@
 # ==============================================================
-# openmake_code Rust 코어 CI (설계 2026-11-12 §2.5)
+# openmake_code Rust 코어 CI — 동결 사본 (설계 2026-11-12 §2.5, 동결 2026-12-22)
 # ==============================================================
-# path-filter: Rust workspace(apps/openmake-code) 또는 공용 적합성 fixture·REST 계약(openapi.v1.json — omk-api 계약 대조) 변경 시에만 실행.
+# 동결 사본 — 개발·계약 대조는 openmake/openmake_code(https://github.com/openmake/openmake_code)에서 한다.
+# path-filter: 이 폴더(apps/openmake-code)나 이 워크플로 파일이 바뀔 때만 돈다. 공용 적합성 fixture·REST 계약(openapi.v1.json)·
+# 브라우저 흐름 사례·헬퍼 하네스가 바뀌어도 깨우지 않는다 — 사본은 그것들을 더 따라가지 않고(대조는 openmake_code 가 매일 사본을 당겨 한다),
+# 의존성도 올리지 않아 cargo deny 의 새 권고가 서버 계약만 바꾼 PR 을 막으면 안 된다.
 # 코어의 검증 대상(sandbox-exec·/private/tmp realpath 등)이 macOS 고유라 macOS 러너에서 돈다.
 # TS 러너(conformance.test.ts)는 ci.yml Gate 1(bridge 선정)이 맡고, 여기서는 Rust 쪽만 본다.
 # 툴체인은 apps/openmake-code/rust-toolchain.toml 로 고정한다(러너 이미지의 rustup 이 그 판을 받는다).
@@ -15,19 +18,11 @@ on:
     branches: [main, dev]
     paths:
       - 'apps/openmake-code/**'
-      - 'packages/local-bridge-core/conformance/**'
-      - 'packages/api-contracts/openapi.v1.json'
-      - 'infra/task-runtime/__fixtures__/browser-flow-cases.json'
-      - 'apps/desktop-native/helper/harness.cjs'
       - '.github/workflows/openmake-code.yml'
   pull_request:
     branches: [main, dev]
     paths:
       - 'apps/openmake-code/**'
-      - 'packages/local-bridge-core/conformance/**'
-      - 'packages/api-contracts/openapi.v1.json'
-      - 'infra/task-runtime/__fixtures__/browser-flow-cases.json'
-      - 'apps/desktop-native/helper/harness.cjs'
       - '.github/workflows/openmake-code.yml'
 
 permissions:

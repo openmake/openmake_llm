@@ -18,7 +18,7 @@ check-l10n.sh            # 다국어 표 게이트 (build.sh·CI 공용)
 build.sh                 # omk-helper 릴리스 빌드(cargo) → 하네스(--helper, 게이트) → l10n 게이트 → lib/ffi.sh → swift build → .app 조립 → ad-hoc 서명·검증 → dmg
 ```
 
-- 브리지 보안 코어(경로 스코프·exec 3단 방어·git 고정 조립·worktree)는 Swift 로 재구현하지 않는다(plan §6 게이트). 앱에 넣는 배포본은 `apps/openmake-code` 의 Rust 코어(0.4.0~0.5.x 는 사이드카 `omk-helper`, 0.6.0 부터 같은 프로세스 안 `omk-ffi`)이고, 계약 원본·적합성 fixture 는 종전대로 `packages/local-bridge-core` 에 있다.
+- 브리지 보안 코어(경로 스코프·exec 3단 방어·git 고정 조립·worktree)는 Swift 로 재구현하지 않는다(plan §6 게이트). 앱에 넣는 배포본은 `apps/openmake-code` 의 Rust 코어(0.4.0~0.5.x 는 사이드카 `omk-helper`, 0.6.0 부터 같은 프로세스 안 `omk-ffi`)이고, 계약 원본·적합성 fixture 는 종전대로 `packages/local-bridge-core` 에 있다. `apps/openmake-code` 는 2026-12-22 부터 이 앱(0.7.2)을 다시 빌드할 때만 쓰는 동결 사본이다 — Rust 코어 개발은 https://github.com/openmake/openmake_code 에서 한다.
 - 앱↔호스트 계약은 0.6.0 부터 UniFFI 표면(`BridgeHost`·`HostListener`·`HostEvent`, `apps/openmake-code/crates/omk-ffi/README.md`)이다. 이벤트·명령의 뜻은 종전 stdio 계약(`helper.mjs` 상단 주석, `omk-helper` README)과 같다. confirm 응답은 항상 앱(사용자 다이얼로그)만 발원.
 - **서버 주소(설정)**: 주소 하나를 자유 입력한다 — 브라우저에서 OpenMake 를 여는 주소(또는 API 주소). 헬퍼가 그 주소의 `GET /api/desktop/config` 로 서버의 API·웹 포트를 물어 연결 주소와 웹 주소를 정한다(`packages/local-bridge-core` 의 `endpoints`). 넣은 포트가 웹 포트면 연결은 API 포트로, API 포트면 웹은 웹 포트로, 둘 다 아니면(앞단 프록시) 넣은 주소 그대로. 조회 경로가 없는 구버전 서버는 넣은 주소를 그대로 쓴다. 종전의 선택지 2개(chat.example.com / localhost:52416)는 없앴고, "로컬"로 저장돼 있던 설정은 `http://localhost:52416` 으로 옮긴다.
 - 인증: API key(`omk_live_*`, bridge 스코프) → Keychain 저장, 호스트엔 `BridgeHost.start` 의 인자로만 전달(설정·환경·로그에 넣지 않는다 — 0.5.x 까지는 헬퍼 stdin 의 `auth`). 키 발급은 웹의 **API 액세스 페이지(`/api-access`)** — 설정 화면의 "API 액세스 페이지 열기" 버튼이 연다.
