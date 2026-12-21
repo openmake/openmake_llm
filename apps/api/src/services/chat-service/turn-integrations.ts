@@ -99,6 +99,19 @@ export interface UserPromptPartInput {
     language?: string;
     /** 이 턴에 Base 산출물 안내(`<artifact>` 형식 가이드)가 실렸는가 — 산출물 작성에 딸린 안내는 이때만 싣는다(꺼진 사용자·보고서 턴 제외) */
     artifactGuide?: boolean;
+    /** 이 요청을 가리키는 객체 — 같은 요청의 `plannerContextPart` 와 같은 객체다. 두 훅이 같은 조회를 한 번만 하게 하는 열쇠로만 쓴다(내용을 읽지 않는다) */
+    turn?: object;
+}
+
+/** 계획 단계 문맥 조각의 입력 — 일반 필드만. 이 턴에 실리는 도구는 계획 뒤에 정해지므로 이름 대신 도구 선별과 같은 값(메시지·산출물 턴)을 준다 */
+export interface PlannerContextPartInput {
+    /** 인증 사용자 */
+    userId: string;
+    message: string;
+    /** 산출물을 이 답변에 바로 쓰는 턴 — `ToolSelectionTurn.artifact` 와 같은 값 */
+    artifact: boolean;
+    /** 이 요청을 가리키는 객체(`UserPromptPartInput.turn` 과 같은 것) */
+    turn?: object;
 }
 
 /** 에이전트 작업 도구 조립에서 통합이 더 실을 도구를 고르는 입력 — 일반 필드만 */
@@ -143,6 +156,12 @@ export interface ChatTurnIntegration {
      * 순수 훅과 달리 I/O 를 할 수 있고, 던지거나 시간 상한을 넘기면 Base 가 그 통합만 건너뛴다.
      */
     userSystemPromptPart?(input: UserPromptPartInput): Promise<string | undefined>;
+    /**
+     * 요청을 계획하는 단계(오케스트레이터)에 알릴 글 — 이 턴에 채팅 모델이 답하면서 직접 조회할 수 있는 연결된 자료원. 계획은 그 자료를 찾는
+     * 웹 검색을 따로 세우지 않으므로, 채팅 모델이 실제로 조회할 수 있는 턴에만 돌려준다(그 도구를 싣는 규칙과 같은 규칙으로 — 아니면 검색만 빠진다).
+     * I/O 를 할 수 있고, 던지거나 시간 상한을 넘기면 Base 가 그 통합만 건너뛴다(그 글 없이 계획한다).
+     */
+    plannerContextPart?(input: PlannerContextPartInput): Promise<string | undefined>;
     /** 기기 위치가 첨부된 턴의 위치 안내 뒤에 이어 붙일 문장 (도구 인자 사용법 등) */
     userLocationHint?(): string | undefined;
     /** 사용자 메시지(LLM 전용 enhancedMessage) 앞에 붙일 접두 */
@@ -236,10 +255,22 @@ export function collectIntegrationSystemPromptParts(req: TurnIntegrationRequest)
  * 지난 통합만, 통합마다 시간 상한을 두고, 실패·초과한 통합은 건너뛴다(채팅은 계속).
  */
 export async function collectUserSystemPromptParts(input: UserPromptPartInput): Promise<string[]> {
+    return collectUserTextParts(input, '사용자별 프롬프트 조각', (integration) => integration.userSystemPromptPart);
+}
+
+/** 활성 통합이 계획 단계에 알리는 글(통합 순서) — 게스트 제외·게이트·시간 상한·실패 격리는 사용자별 시스템 프롬프트 조각과 같다. */
+export async function collectPlannerContextParts(input: PlannerContextPartInput): Promise<string[]> {
+    return collectUserTextParts(input, '계획 단계 문맥', (integration) => integration.plannerContextPart);
+}
+
+async function collectUserTextParts<I extends { userId: string }>(
+    input: I, what: string, hookOf: (integration: ChatTurnIntegration) => ((input: I) => Promise<string | undefined>) | undefined,
+): Promise<string[]> {
     if (!input.userId || input.userId === 'guest') return [];
-    const parts = await Promise.all(getActiveChatTurnIntegrations().map((integration) => (integration.userSystemPromptPart
-        ? callGatedUserHook(integration.id, input.userId, '사용자별 프롬프트 조각', () => integration.userSystemPromptPart!(input))
-        : undefined)));
+    const parts = await Promise.all(getActiveChatTurnIntegrations().map((integration) => {
+        const hook = hookOf(integration);
+        return hook ? callGatedUserHook(integration.id, input.userId, what, () => hook.call(integration, input)) : undefined;
+    }));
     return parts.map((p) => p?.trim() ?? '').filter((p) => p.length > 0);
 }
 

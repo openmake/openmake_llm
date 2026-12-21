@@ -30,6 +30,7 @@ import { resolveAnswerFormatProfile, getAnswerFormatGuard } from '../../chat/ans
 import { REPORT_INTENT_PATTERNS } from '../../config/runtime-limits';
 import { ORCHESTRATOR } from '../../config/capabilities';
 import { runProviderGate, servedModelLabel } from './provider-gate';
+import { chatModelCallsTools } from './model-capabilities';
 import { checkUserQuota } from '../../llm/user-quota';
 import { QuotaExceededError } from '../../errors/quota-exceeded.error';
 import { resolveDegradeMap, resolveDegradeTarget } from '../../config/quota-degrade-policy';
@@ -476,12 +477,11 @@ export async function runMessagePipeline(svc: ChatService,
         const { runOrchestrator, orchestratorStreamFields } = await import('../orchestrator/orchestrate');
         const outcome = await runOrchestrator({
             req, lang: extLang, userId, signal: req.abortSignal, sourceNumberBase: reqCtx.userContext.sourceNumberBase,
+            artifactTurn: reqCtx.artifactTurn, chatModelCallsTools: () => chatModelCallsTools(externalResolved, userId, svc.providerRouter?.getExternalKeysRepo()),
             onProgress: (event) => _onSystemEvent?.({ type: event.type, message: '', metadata: event as unknown as Record<string, unknown> }),
         });
         if (outcome.mode === 'cancelled') throw new Error('ABORTED');
-        if (outcome.contextBlock) {
-            orchestratedMessage = `${finalEnhancedMessage || message || ''}\n\n${outcome.contextBlock}`;
-        }
+        if (outcome.contextBlock) orchestratedMessage = `${finalEnhancedMessage || message || ''}\n\n${outcome.contextBlock}`;
         if (outcome.mode === 'executed') orchestratorMedia = outcome.mediaMarkdowns;
         // 검색 작업 출처 → 턴 번호표(번호 기준을 민다), 블록 주입 표시 → 최종 본문 내부 표식 정리
         orchestratorFields = orchestratorStreamFields(outcome, reqCtx.userContext);
