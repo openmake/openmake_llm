@@ -1,24 +1,28 @@
 # 적합성 fixture (conformance)
 
-브리지 코어의 판정을 TS 구현(`packages/local-bridge-core/src`)과 Rust 구현(`apps/openmake-code/crates/omk-bridge-core`)이 똑같이 내는지 확인하는 공용 사례다.
+브리지 코어의 판정을 TS 구현(openmake_llm 저장소의 `packages/local-bridge-core/src`)과 Rust 구현([openmake_code](https://github.com/openmake/openmake_code) 저장소의 `crates/omk-bridge-core`)이 똑같이 내는지 확인하는 공용 사례다.
 연결부(`conn-*.json`)의 형식과 러너는 [`CONN.md`](CONN.md) 에 따로 적는다.
 브라우저 suite(`browser-*.json`)의 형식과 러너는 [`BROWSER.md`](BROWSER.md) 에 따로 적는다.
 
 | 러너 | 위치 | 실행 |
 |---|---|---|
-| TS | `packages/local-bridge-core/src/__tests__/conformance.test.ts` | `npm test --workspace=@openmake/local-bridge-core` |
-| Rust | `apps/openmake-code/crates/omk-bridge-core/tests/conformance.rs` | `cd apps/openmake-code && cargo test --locked` |
+| TS | openmake_llm 저장소의 `packages/local-bridge-core/src/__tests__/conformance.test.ts` | `npm test --workspace=@openmake/local-bridge-core` |
+| Rust | openmake_code 저장소의 `crates/omk-bridge-core/tests/conformance.rs` | openmake_code 저장소 루트에서 `cargo test --locked` |
+
+**원본은 openmake_llm 의 이 폴더(`packages/local-bridge-core/conformance/`)다.** Rust 는 이 폴더의 사본을 매일 당겨 간다(openmake_code 의 `contracts/conformance/`, `contracts-sync` 워크플로 — 매일 06:17 KST 에 원본 `main` 을 본다).
+fixture 를 바꾸면 그 변경이 `main` 에 오른 뒤 하루 안에 openmake_code 에 동기화 PR 이 열린다. Rust 가 깨질 변경이면 fixture 를 바꾸는 openmake_llm PR 본문에 적는다.
+openmake_llm 의 `apps/openmake-code` 는 동결 사본이라 이 폴더가 바뀌어도 그 Rust 검사(`openmake-code.yml`)는 돌지 않는다.
 
 ## 규칙
 
 - **기준은 TS 의 현재 동작이다.** 기대값은 손으로 쓰지 않고, 사례 입력을 적은 뒤 TS 구현을 돌려 나온 값을 넣고 사람이 읽어 확인한다. TS 동작이 이상해 보여도 이식 PR 에서 고치지 않는다.
-- 두 러너는 이 폴더의 `*.json` 을 모두 열거한다. 자기가 모르는 suite 가 있으면 실패한다. suite 는 두 러너와 같은 PR 에서만 더한다.
+- 두 러너는 이 폴더의 `*.json` 을 모두 열거한다. 자기가 모르는 suite 가 있으면 실패한다. suite 를 더할 때 TS 러너는 fixture 와 같은 openmake_llm PR 에서 늘리고, Rust 러너는 그 fixture 가 `main` 에 오른 뒤 openmake_code 의 동기화 PR(`contracts-sync` — 예약을 기다리지 않고 손으로 부를 수 있다)에 Rust 변경을 함께 올려 늘린다. Rust 러너는 suite 목록과 키를 정확히 대조해 모르는 것을 만나면 실패하므로, 그 사이 동기화 PR 의 Rust 검사는 Rust 변경이 함께 오를 때까지 깨진다.
 - 판정 사례뿐 아니라 규칙 표(차단 패턴의 `source`·`flags`·사유, 환경변수 허용 목록 등)도 fixture 에 두고 양쪽이 자기 표와 같은지 본다.
 - 공통 머리: `{ "suite": "<파일 이름>", "version": 1, ... }`.
 - 보이지 않는 문자(제어 문자·유니코드 공백 등)는 `\uXXXX` 로 적는다.
 - 경로는 합성 경로(`/work/repo`)만 쓴다. 홈은 자리표시 `{{HOME}}` 이고 러너가 채운다(TS 는 실제 홈의 realpath, Rust 는 인자로 넘기는 임의 홈).
 - 사례 id 는 묶음 안에서 겹치지 않는다. 사례가 0개인 묶음은 실패한다(두 러너 모두).
-- `scope`·`file-kinds`·`request-guard` 는 두 러너가 모양도 본다 — 최상위 묶음 이름, 사례·요청·단계·`after` 의 키(정해진 키만, 오타는 실패), `requests`·`steps` 가 0개인 사례는 실패. 새 키를 쓰려면 두 러너의 허용 목록을 같은 PR 에서 늘린다.
+- `scope`·`file-kinds`·`request-guard` 는 두 러너가 모양도 본다 — 최상위 묶음 이름, 사례·요청·단계·`after` 의 키(정해진 키만, 오타는 실패), `requests`·`steps` 가 0개인 사례는 실패. 새 키도 suite 와 같다 — TS 러너의 허용 목록은 fixture 와 같은 openmake_llm PR 에서, Rust 러너의 허용 목록은 그 동기화 PR 에서 늘린다(그 사이 Rust 러너는 모르는 키로 실패한다).
 
 ### 파일 시스템을 만지는 suite (`scope.fs`·`file-kinds`)
 
@@ -109,7 +113,7 @@ Rust 는 차단 패턴을 ECMAScript 정규식 크레이트 `regress` 로 컴파
 - 폴더 `delete` 가 하위 항목에서 막힐 때(예: 하위 폴더가 0555): TS(`fsp.rm` recursive)는 막힌 항목의 syscall·경로를 적고(`EACCES: permission denied, unlink '<폴더>/q/f'`), Rust(`remove_dir_all`)는 지우려던 폴더를 적는다(`EACCES: permission denied, rmdir '<폴더>'`). 오류 코드와 실패 여부는 같다. chmod 사례라 fixture 에 넣지 않는다.
 - 읽기 전용 도구(PR-1.4) — fixture 로 관찰할 수 없거나 두 엔진이 다른 것. Rust 단위·통합 테스트가 고정한다.
   - grep 정규식 엔진(`regress` 대 V8): 구문 오류의 꼬리 문구가 다르다(접두 `정규식이 올바르지 않습니다: ` 만 같다 — fixture 는 `error-prefix`). `u` 없는 `\u{61}` 를 regress 는 `a` 로 읽는다(JS 는 `u` 61번). `i` 에서 ſ(U+017F)를 `s` 로, 클래스(`[a-z]`·`\w`) 안의 K(U+212A)를 `k` 로 접는다(리터럴 `k` 는 두 엔진 모두 접지 않는다). 비유니코드 `i` 접기 표도 다르다(BMP 전수 비교) — regress 만 `i`·`I` ↔ ı(U+0131)와 그리스 이오타 첨자 쌍(U+1F80–1FAF, 1FB3/1FBC, 1FC3/1FCC, 1FF3/1FFC — JS 는 대문자가 여러 글자라 접지 않는다)을 접고, 새 유니코드 쌍 U+0277↔A7DD·027C↔A7E2·AB4B↔AB6C·AB4C↔AB6D 는 regress 만 접지 못한다(표가 Node 의 유니코드 18 보다 옛 것). 단언에 수량자(`\b*`·`(?=…)*`)를 붙이면 V8 은 구문 오류, regress 는 통과한다. 클래스 안에서 `-` 와 맞닿은 보충 문자는 Rust 만 거절한다(JS 는 `[a-😀]` 만 통과). 접기 차이는 맞추지 않는다(2026-11-16 결정) — TS 코어를 지우면(PR-5.3) 사라지고, 지금 차단 규칙 기준으로 차단은 Rust 가 더 엄격한 쪽이다(`i` 규칙에 글자를 뺀 부정 클래스·`\w`·`\W` 를 새로 쓰면 다시 본다).
-  - regress 의 판정 결함 두 개는 저장소 안 사본에서 고쳤다(`apps/openmake-code/vendor/regress/OMK-PATCHES.md` — 루프 재진입·그룹 끝의 역추적 복원 누락). 고치기 전에는 중첩 수량자 역추적에서 JS 가 맞는 것을 놓치고(`((?:x{1,2})+){2}` 대 `xx`), 빈 매치를 반복하는 중첩 수량자(`((/*){1,2}){1,2}a{2}`)가 짧은 줄에서도 메모리를 끝없이 썼다. 재현 꼴 13건은 fixture `grep-regex-backtracking` 이 두 러너로 본다. 고친 엔진은 무작위 패턴 20만 개(판정 2천만 번)에서 Node 와 판정 차이 0 이다.
+  - regress 의 판정 결함 두 개는 저장소 안 사본에서 고쳤다(openmake_code 저장소의 `vendor/regress/OMK-PATCHES.md` — 루프 재진입·그룹 끝의 역추적 복원 누락). 고치기 전에는 중첩 수량자 역추적에서 JS 가 맞는 것을 놓치고(`((?:x{1,2})+){2}` 대 `xx`), 빈 매치를 반복하는 중첩 수량자(`((/*){1,2}){1,2}a{2}`)가 짧은 줄에서도 메모리를 끝없이 썼다. 재현 꼴 13건은 fixture `grep-regex-backtracking` 이 두 러너로 본다. 고친 엔진은 무작위 패턴 20만 개(판정 2천만 번)에서 Node 와 판정 차이 0 이다.
   - 끝나지 않거나 깊은 정규식(ReDoS): TS 는 끝나지 않는 판정에서 이벤트 루프가 멎어 그 헬퍼의 모든 연결이 끊기고, 깊은 판정(`((a?){9999}){9999}`)은 `re.test` 의 스택 초과(`RangeError`)를 잡아 요청 오류 `정규식 판정이 너무 깊어 중단했습니다 (역추적 한도 초과) — 패턴을 단순하게 바꾸세요` 로 답한다. Rust 는 한도를 둔 엔진으로 한 줄 안에서도 멈춘다 — 시간 예산에 닿으면 그 줄에서 `truncated: true`(+ 그때까지의 매치), 역추적 스택 상한(1,048,575 항목, 판정 하나 최대 약 43MB)을 넘으면 요청 오류 `정규식 판정이 너무 깊어 중단했습니다 (역추적 한도 초과) — 패턴을 단순하게 바꾸세요`. 깊은 판정은 두 코어가 같은 문구로 답한다 — 대표 꼴(`((a?){9999}){9999}`, 이어지는 정상 grep 까지)은 fixture `grep-regex-too-deep` 이 두 러너로 본다. 남는 차이는 한도에 걸리는 문턱이 엔진마다 다르다는 것이다(V8 은 스택, Rust 는 역추적 항목 1,048,575) — 문턱 근처 패턴(예 `((a?){999}){999}` — Node 는 통과)은 한쪽만 오류일 수 있어 fixture 에 넣지 않는다. 시간 예산 잘림도 문턱이 엔진마다 달라 fixture 에 넣지 않는다(Rust `tools_redos`·`js_regex` 테스트가 고정). 판정 스레드는 예산 시각(늦어도 0.2초 안팎 — 엔진이 긴 줄에서는 줄 길이에 맞춰 더 자주 예산을 묻는다)에 code_nav 전용 관문(2칸)을 돌려주므로 묶인 스레드가 남지 않는다. 시간 예산은 파일 사이에 더해 줄마다·줄 안에서도 본다.
   - 막힌 볼륨: TS 는 `lsp_diagnostics`·`test_runner` 의 파일 확인과 `code_nav` 의 스코프 확인이 시간 제한 밖이라 응답하지 못한다. Rust 는 `<라벨> 시간 초과 (15s) — …` 로 끝난다.
   - 도구 자식(tsc·python3)은 두 구현 모두 exec 와 같은 프로파일의 샌드박스 안에서 돈다(TS #1745). 프로파일이 없거나 감싼 자식에서 sandbox-exec 자체가 실패하면(종료 코드 65·71 + stderr `sandbox-exec:`) exec 와 같은 문구 + `exitCode 126` 으로 거절한다 — 자식을 띄워야 할 때만. python3 는 띄우기 전에 PATH 에서 찾고(없으면 빈 진단·`none` — 단 프로파일이 없으면 찾기 전에 거절, TS 와 같다), 두 구현 모두 넘겨받는 PATH 가 **절대경로 항목뿐**이다(설계 2026-11-14 D-5·D-14 — Rust 는 찾을 때도 절대경로 항목만 본다).

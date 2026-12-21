@@ -1,5 +1,9 @@
 # openmake-code (Rust)
 
+> **동결 사본.** 개발은 https://github.com/openmake/openmake_code 에서 한다. 이 폴더는 OpenMake Code 0.7.2(macOS)를 다시 빌드할 때만 쓴다 — 기능·의존성 올림을 여기에 넣지 않는다. 분리 기준 커밋 `54fa53e54fea436c0642f84d71ae93ba7dfdd0bd`.
+>
+> 그래서 `.github/workflows/openmake-code.yml` 은 이 폴더(와 그 워크플로 파일)가 바뀔 때만 돌고, 공용 적합성 fixture·`openapi.v1.json` 이 바뀌어도 깨우지 않는다. 아래 설명은 분리 시점의 기록이다.
+
 로컬 브리지 코어를 Rust 로 옮기는 Cargo workspace 다. 지금 `omk-bridge-core` 에는 판정 순수 함수(차단 목록·exec 환경·플랫폼 분기·샌드박스 프로파일 텍스트·상수)와
 파일 kind 처리(경로 스코프·`read` `write` `list` `listAll` `delete` `folders`·`task_end`·시간 제한·요청 만료/중복 판정),
 `exec`(차단 → 사용자 확인 → macOS 샌드박스의 3단 방어·일괄 승인·exec PATH 계산·샌드박스 프로파일 파일)와 `worktree`(`add`·`diff`·`remove`),

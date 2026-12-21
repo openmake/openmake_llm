@@ -249,7 +249,7 @@ flowchart TB
 | 데이터 | 파라미터화 raw SQL 로 쓰는 PostgreSQL(ORM 없음), Redis |
 | LLM | vLLM, LiteLLM 게이트웨이, `openai` SDK |
 | 에이전트·도구 | Model Context Protocol 클라이언트 v2, Docker 격리 샌드박스 |
-| 네이티브 클라이언트 | macOS용 OpenMake Code는 SwiftUI와 `apps/openmake-code`의 Rust 크레이트 `omk-ffi`를 UniFFI로 연결합니다. Node CLI와 Electron 기반 Windows용 OpenMake Companion은 `packages/local-bridge-core`를 사용합니다. SwiftUI iOS 클라이언트는 개발 중입니다. |
+| 네이티브 클라이언트 | macOS용 OpenMake Code는 SwiftUI와 `apps/openmake-code`의 Rust 크레이트 `omk-ffi`를 UniFFI로 연결합니다. Rust 워크스페이스 개발은 [openmake/openmake_code](https://github.com/openmake/openmake_code)로 옮겼고, `apps/openmake-code`는 macOS 앱 0.7.2를 다시 빌드할 때만 쓰는 동결 사본입니다. Node CLI와 Electron 기반 Windows용 OpenMake Companion은 `packages/local-bridge-core`를 사용합니다. SwiftUI iOS 클라이언트는 개발 중입니다. |
 
 ### 설계 원칙
 
@@ -344,7 +344,7 @@ apps/
 ├── cli/             OpenMake Code — 로컬 브리지 CLI
 ├── desktop-native/  OpenMake Code — SwiftUI 메뉴 막대 앱 (macOS)
 ├── desktop-windows/ OpenMake Companion — Electron (Windows)
-├── openmake-code/   macOS UniFFI 크레이트 omk-ffi를 포함한 Rust 워크스페이스
+├── openmake-code/   macOS UniFFI 크레이트 omk-ffi를 포함한 Rust 워크스페이스(동결 사본 — 개발은 https://github.com/openmake/openmake_code)
 ├── ios/             SwiftUI iOS 클라이언트 (개발 중)
 └── discord-bot/     Discord 게이트웨이 봇
 packages/            공유 타입, API 계약, 설정, API 클라이언트, 로컬 브리지 코어, 애드온 계약(plugin-contracts)

@@ -248,7 +248,7 @@ flowchart TB
 | 数据 | 通过参数化原生 SQL 访问 PostgreSQL（不使用 ORM）、Redis |
 | LLM | vLLM、LiteLLM 网关、`openai` SDK |
 | 智能体与工具 | Model Context Protocol 客户端 v2、Docker 隔离沙箱 |
-| 原生客户端 | macOS 版 OpenMake Code 使用 SwiftUI，通过 UniFFI 调用 `apps/openmake-code` 中的 Rust crate `omk-ffi`。Node CLI 和基于 Electron 的 Windows 版 OpenMake Companion 使用 `packages/local-bridge-core`。SwiftUI iOS 客户端仍在开发中。 |
+| 原生客户端 | macOS 版 OpenMake Code 使用 SwiftUI，通过 UniFFI 调用 `apps/openmake-code` 中的 Rust crate `omk-ffi`。Rust 工作区的开发已迁至 [openmake/openmake_code](https://github.com/openmake/openmake_code)，`apps/openmake-code` 是仅用于重新构建 macOS 应用 0.7.2 的冻结副本。Node CLI 和基于 Electron 的 Windows 版 OpenMake Companion 使用 `packages/local-bridge-core`。SwiftUI iOS 客户端仍在开发中。 |
 
 ### 设计原则
 
@@ -343,7 +343,7 @@ apps/
 ├── cli/             OpenMake Code — 本地桥接 CLI
 ├── desktop-native/  OpenMake Code — SwiftUI 菜单栏应用 (macOS)
 ├── desktop-windows/ OpenMake Companion — Electron (Windows)
-├── openmake-code/   Rust 工作区，包含 macOS 使用的 UniFFI crate omk-ffi
+├── openmake-code/   Rust 工作区，包含 macOS 使用的 UniFFI crate omk-ffi（冻结副本 — 开发见 https://github.com/openmake/openmake_code）
 ├── ios/             SwiftUI iOS 客户端 (开发中)
 └── discord-bot/     Discord 网关机器人
 packages/            共享类型、API 契约、配置、API 客户端、本地桥接核心, 附加组件契约（plugin-contracts）

@@ -1,16 +1,16 @@
 # 연결 적합성 fixture (`conn-*.json`)
 
-브리지 연결부 — TS `connection.ts`·`endpoints.ts`·헬퍼의 deviceId 계산 — 를 TS 와 Rust(`apps/openmake-code/crates/omk-bridge-conn`)가 똑같이 하는지 보는 사례다. 공통 규칙(기준은 TS 의 현재 동작, 보이지 않는 문자는 `\uXXXX`, `{{TMP}}`·`setup`, 사례 id 중복·빈 묶음 실패)은 `README.md` 와 같다.
+브리지 연결부 — TS `connection.ts`·`endpoints.ts`·헬퍼의 deviceId 계산 — 를 TS 와 Rust([openmake_code](https://github.com/openmake/openmake_code) 저장소의 `crates/omk-bridge-conn`)가 똑같이 하는지 보는 사례다. 공통 규칙(기준은 TS 의 현재 동작, 보이지 않는 문자는 `\uXXXX`, `{{TMP}}`·`setup`, 사례 id 중복·빈 묶음 실패)은 `README.md` 와 같다.
 
 | 러너 | 위치 | 실행 |
 |---|---|---|
 | TS | `packages/local-bridge-core/src/__tests__/conformance-conn.test.ts` | `npx jest -c packages/local-bridge-core/jest.config.js conformance-conn` |
-| Rust | `apps/openmake-code/crates/omk-bridge-conn/tests/conformance.rs` | `cd apps/openmake-code && cargo test --locked -p omk-bridge-conn --test conformance` |
+| Rust | openmake_code 저장소의 `crates/omk-bridge-conn/tests/conformance.rs` | openmake_code 저장소 루트에서 `cargo test --locked -p omk-bridge-conn --test conformance` |
 
 ## 규칙
 
 - **파일 나눔**: `conn-` 로 시작하는 파일은 연결 러너 몫이고, 코어 러너(`conformance.test.ts`·`omk-bridge-core/tests/conformance.rs`)는 건너뛴다. 네 러너 모두 자기 몫의 목록을 아는 suite 와 정확히 대조한다 — 어느 쪽에도 없는 파일은 실패한다.
-- **모양 검사**: 두 러너가 같은 표로 최상위 묶음 이름·사례 키·`steps` 형식을 본다. 모르는 키·빠진 키·빈 목록은 실패한다. 새 키는 두 러너의 표를 같은 PR 에서 늘린다.
+- **모양 검사**: 두 러너가 같은 표로 최상위 묶음 이름·사례 키·`steps` 형식을 본다. 모르는 키·빠진 키·빈 목록은 실패한다. 새 키는 TS 러너의 표를 fixture 와 같은 openmake_llm PR 에서, Rust 러너의 표를 그 fixture 가 `main` 에 오른 뒤 openmake_code 의 동기화 PR(`contracts-sync`)에서 늘린다 — 그 사이 Rust 러너는 모르는 키로 실패한다(`README.md` 규칙과 같다).
 - **`divergence`·`rustExpect` 를 쓰지 않는다**(있으면 실패). Rust 가 일부러 다르게 하는 자리는 fixture 에 넣지 않고 Rust 단위 테스트로 고정한다(아래 "fixture 에 넣지 않는 차이").
 - 주소는 `example.com`(하위 이름 포함)·`localhost`·`127.0.0.1`·`[::1]` 만, 키는 `omk_test`, 경로는 `/work/…` 합성 경로나 `{{TMP}}` 만 쓴다.
 
