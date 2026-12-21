@@ -46,6 +46,16 @@ async function buildSkillPromptBlock(userId: string): Promise<string> {
  * 각 블록은 실패 시 '' 라 조립을 막지 않는다. (resume 은 old system 유지)
  */
 export async function buildAgentTaskSystemContent(userId: string, goal: string, taskId: string): Promise<string> {
+    const { head, tail } = await buildAgentTaskSystemParts(userId, goal, taskId);
+    return head + tail;
+}
+
+/**
+ * 신규 task 의 system 을 두 토막으로 — head 는 작업마다 같은 공통 정적 부분(작업 프롬프트·병렬 안내·산출물 안내),
+ * tail 은 목표에 따라 바뀌는 부분(보고서 안내·목표 순위 메모리·스킬·학습·절차). 사용자별 고정 조각(연결된 서버 목록 등)은
+ * 둘 사이에 끼운다(agent-task/user-prompt-parts) — 같은 사용자의 작업끼리 그 조각까지 앞부분이 같다.
+ */
+export async function buildAgentTaskSystemParts(userId: string, goal: string, taskId: string): Promise<{ head: string; tail: string }> {
     // 설정 "장기 기억" OFF 는 에이전트 작업에도 적용(memory-policy — 그전엔 채팅 경로만 게이팅).
     // 순위 매김(기본 켜짐)은 최신순 대신 목표 관련도 × 신뢰도 × 시간 감쇠 순으로 싣는다(memory-rank).
     const memory = (await resolveMemoryLearning(userId))
@@ -67,14 +77,16 @@ export async function buildAgentTaskSystemContent(userId: string, goal: string, 
     const artifactGuide = await buildArtifactGuideBlock(userId, goalLang, { deliverableClause: false });
     // 병렬 분담 안내
     const parallelGuide = getAgentTaskParallelGuide();
-    return getAgentTaskSystemPrompt()
-        + parallelGuide
-        + artifactGuide
-        + reportGuide
-        + memory
-        + (await buildSkillPromptBlock(userId))
-        + (await buildLearningBlock(userId, goal, taskId))
-        + (await getSkillRuntime().buildProceduralSkillBlock(userId, goal));
+    return {
+        head: getAgentTaskSystemPrompt()
+            + parallelGuide
+            + artifactGuide,
+        tail: reportGuide
+            + memory
+            + (await buildSkillPromptBlock(userId))
+            + (await buildLearningBlock(userId, goal, taskId))
+            + (await getSkillRuntime().buildProceduralSkillBlock(userId, goal)),
+    };
 }
 
 /**

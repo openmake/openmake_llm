@@ -89,6 +89,13 @@ describeOrSkip('McpServerIntroductionRepository', () => {
         await pool.end();
     });
 
+    test('이름 조회(서버별 산출물 안내 판정)는 목록과 같은 서버를 상한 없이 설치 순으로', async () => {
+        expect(await repo.listConnectedServerNames(UID)).toEqual(['intro-old', 'intro-ext', 'intro-new']);
+        const { rows } = await repo.listConnectedServers(UID, 30);
+        expect([...await repo.listConnectedServerNames(UID)].sort()).toEqual(rows.map((r) => r.name).sort());
+        expect(await repo.listConnectedServerNames(`${UID}-none`)).toEqual([]);
+    });
+
     test('목록은 쓸 수 있고 켜진 본인 서버만, 최근 설치 순 — 꺼짐·수동·승인 전·회수·남의 것·전역은 빠진다', async () => {
         await repo.upsertIntroduction(intro(sid('new'), { title: '새 서버', description: '서버 설명', instructionsLine: '안내', toolNames: ['a', 'b'] }));
         const { rows, total } = await repo.listConnectedServers(UID, 30);

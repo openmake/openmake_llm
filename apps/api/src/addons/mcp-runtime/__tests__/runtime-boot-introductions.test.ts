@@ -10,8 +10,9 @@ jest.mock('../../../runtime-ports/component-insights', () => ({ registerComponen
 import { startToolRuntime } from '../runtime-boot';
 import { connectedServersPrompt, setConnectedServerSource } from '../connected-servers';
 import { recordIntroduction, setIntroductionSink } from '../server-introduction';
+import { serverGuidesPrompt, setServerGuideSource } from '../server-guides';
 
-afterAll(() => { setConnectedServerSource(null); setIntroductionSink(null); });
+afterAll(() => { setConnectedServerSource(null); setIntroductionSink(null); setServerGuideSource(null); });
 
 it('외부 서버 초기화 전에 소개 저장소를 기록처·목록 조회처로 등록한다', async () => {
     await expect(startToolRuntime()).rejects.toThrow('stop-after-registration');
@@ -22,4 +23,9 @@ it('외부 서버 초기화 전에 소개 저장소를 기록처·목록 조회�
 
     expect(await connectedServersPrompt('u1')).toBeUndefined(); // 빈 결과 → 목록 없음
     expect(query.mock.calls.some(([sql, params]) => sql.includes('FROM mcp_servers s') && (params ?? [])[0] === 'u1')).toBe(true);
+
+    // 서버별 산출물 안내 판정도 같은 저장소의 이름 조회로 간다
+    query.mockClear();
+    expect(await serverGuidesPrompt({ userId: 'u2', toolNames: ['mcp_list_tools', 'mcp_call'], artifactGuide: true })).toBeUndefined();
+    expect(query.mock.calls.some(([sql, params]) => sql.startsWith('SELECT s.name FROM mcp_servers s') && (params ?? [])[0] === 'u2')).toBe(true);
 });

@@ -1,30 +1,30 @@
 {
   "contexts": {
     "base-ko": {
-      "staticChars": 4961,
-      "fullChars": 5925
+      "staticChars": 4939,
+      "fullChars": 5903
     },
     "concise-en": {
-      "staticChars": 7624,
-      "fullChars": 9332
+      "staticChars": 7545,
+      "fullChars": 9253
     },
     "structured-ko": {
-      "staticChars": 5233,
-      "fullChars": 6197
+      "staticChars": 5211,
+      "fullChars": 6175
     },
     "report-ko": {
       "staticChars": 2614,
       "fullChars": 3578
     },
     "agent-memory-ko": {
-      "staticChars": 4961,
-      "fullChars": 6017
+      "staticChars": 4939,
+      "fullChars": 5995
     },
     "ios-compact-ko": {
-      "staticChars": 5231,
-      "fullChars": 6195
+      "staticChars": 5209,
+      "fullChars": 6173
     }
   },
   "alwaysOnToolSchemaBytes": 2836,
-  "updatedAt": "2026-12-15T12:29:25.683Z"
+  "updatedAt": "2026-12-20T23:37:16.255Z"
 }

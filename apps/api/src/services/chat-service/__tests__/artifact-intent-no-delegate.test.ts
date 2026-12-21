@@ -44,23 +44,28 @@ describe('getArtifactGuide — 산출물은 응답 아티팩트로 직접', () =
 });
 
 describe('getArtifactGuide — 산출물 전달 절은 채팅 턴에만 (에이전트 작업 프롬프트와 충돌 분리)', () => {
-    it('기본(채팅)은 산출물 전달 절과 디자인 워크스페이스 저장 제한을 싣는다', () => {
+    it('기본(채팅)은 산출물 전달 절을 싣는다', () => {
         expect(getArtifactGuide('ko')).toContain('산출물 전달 — 이 응답의 아티팩트로 직접');
-        expect(getArtifactGuide('ko')).toContain('사용자가 명시적으로 요청할 때만 하세요');
         expect(getArtifactGuide('en')).toContain('Deliverable delivery — directly as this response');
-        expect(getArtifactGuide('en')).toContain('only when the user explicitly asks');
     });
 
-    it('deliverableClause:false 면 두 문장을 빼고 나머지 가이드는 유지한다 — 에이전트 작업은 파일·open-design 저장이 본업', () => {
+    it('deliverableClause:false 면 산출물 전달 절을 빼고 나머지 가이드는 유지한다 — 에이전트 작업은 파일·디자인 저장이 본업', () => {
         for (const lang of ['ko', 'en']) {
             const g = getArtifactGuide(lang, { deliverableClause: false });
             expect(g).not.toMatch(/산출물 전달|Deliverable delivery/);
             expect(g).not.toMatch(/백그라운드 작업 위임|delegating to a background task/);
-            expect(g).not.toMatch(/명시적으로 요청할 때만|explicitly asks/);
             expect(g).not.toContain('create_artifact');
-            // 디자인 컨텍스트 조회 안내·형식 규칙은 그대로
-            expect(g).toContain('open-design::get_artifact');
             expect(g).toContain('kind="html"');
+        }
+    });
+
+    // 특정 MCP 서버의 조회·저장 안내(디자인 서버)는 정적 가이드에 없다 — 그 서버를 부를 수 있는 턴에만 add-on 이 사용자별 조각으로 싣는다(2026-12-21)
+    it('정적 가이드에는 특정 MCP 서버의 조회·저장 안내가 없다(채팅·에이전트 작업 모두)', () => {
+        for (const lang of ['ko', 'en']) {
+            for (const deliverableClause of [true, false]) {
+                const g = getArtifactGuide(lang, { deliverableClause });
+                expect(g).not.toMatch(/::get_artifact|list_projects|명시적으로 요청할 때만|explicitly asks/);
+            }
         }
     });
 
