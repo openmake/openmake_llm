@@ -52,16 +52,17 @@ export const DESIGN_TOKEN_CSS_BLOCK = `\`\`\`css
 
 /**
  * 채팅 턴 전용 절 — 산출물은 이 응답의 아티팩트로 직접(MCP 생성 도구·백그라운드 위임 금지).
- * 에이전트 작업 프롬프트(agent-task-prompt)는 파일 산출·open-design 저장이 본업이라 이 절과
+ * 에이전트 작업 프롬프트(agent-task-prompt)는 파일 산출·디자인 워크스페이스 저장이 본업이라 이 절과
  * 충돌하므로 거기엔 싣지 않는다(getArtifactGuide 의 deliverableClause:false).
+ *
+ * 특정 MCP 서버를 쓰는 안내(예: 디자인 서버의 기존 토큰 조회·저장 규칙)는 이 정적 가이드에 두지 않는다(2026-12-21) —
+ * 모든 사용자·모든 턴에 실려, 그 서버가 없는 사용자의 턴에서도 모델이 없는 서버를 조회했다(앞 묶음 실측 3/4·4/4).
+ * 그 안내는 서버를 다루는 add-on 이 그 서버를 이 턴에 부를 수 있을 때만 사용자별 조각(`userSystemPromptPart` —
+ * 동적 경계 뒤)으로 싣는다. 여기에 서버 이름을 다시 넣으면 사용자 사이 공유 정적 prefix 와 그 판정이 함께 깨진다.
  */
-const KO_DESIGN_SAVE_RULE = '. 완성본은 응답 아티팩트로 내고, 워크스페이스 저장(`open-design::create_artifact`·`write_file`)은 사용자가 명시적으로 요청할 때만 하세요';
-
 const KO_DELIVERABLE_CLAUSE = `
 **산출물 전달 — 이 응답의 아티팩트로 직접:** HTML·문서·코드 산출물은 이 응답의 \`<artifact>\` 로 직접 출력하세요. MCP 생성 도구(\`create_artifact\` 류)나 백그라운드 작업 위임으로 대신 만들지 마세요 — 채팅에 전달되지 않습니다.
 `;
-
-const EN_DESIGN_SAVE_RULE = '. Deliver the finished design as a response artifact; save to the workspace (`open-design::create_artifact` / `write_file`) only when the user explicitly asks';
 
 const EN_DELIVERABLE_CLAUSE = `
 **Deliverable delivery — directly as this response's artifact:** output HTML/document/code deliverables directly as an \`<artifact>\` in this response; do not build them through an MCP tool (\`create_artifact\`-style) or by delegating to a background task — those never reach the chat.
@@ -86,8 +87,6 @@ const koGuide = (d: boolean): string => `
 - 지도·차트·과학 도식처럼 정답 형태가 있는 것은 대충 그린 근사 금지 — 실제 좌표·GeoJSON·표준값과 검증된 라이브러리(D3·Three.js·Chart.js·Plotly, cdnjs/unpkg/jsdelivr \`<script src>\`)로.
 - 외부 주소는 cdnjs·unpkg·jsdelivr 만 — 미리보기·공유 뷰어는 그 밖의 이미지·글꼴·API 를 막는다(공유 뷰어는 fetch·XHR 도). 데이터는 코드 안에 인라인 임베드. 사용자가 준 실제 데이터는 **전부** 채워 넣는다 — 빈 배열·더미 몇 건·"나중에 넣으세요" 안내 금지. 너무 커서 다 못 넣으면 어디까지 넣었는지 밝힌다.
 - 즉시 동작하는 완성품으로. 정밀값을 모르면 지어내지 말고 표준값 + 근사 표기.
-
-**open-design:: 도구가 있으면** HTML 작성 전에 \`open-design::get_artifact\`·\`list_projects\` 로 기존 디자인 토큰을 조회해 맞추세요${d ? KO_DESIGN_SAVE_RULE : ''}.
 ${d ? KO_DELIVERABLE_CLAUSE : ''}
 ⚠️ 코드펜스만 출력 ❌ · 닫는 태그는 \`</artifact>\` ❌\`</artifact id>\` · \`[[artifact:id]]\` 는 시스템이 저장 후 넣는 내부 표기라 히스토리에 보여도 **직접 쓰지 말고** 항상 \`<artifact>\` 로 본문 전체를 생성.
 
@@ -120,8 +119,6 @@ const enGuide = (d: boolean): string => `
 - Maps, charts, and scientific diagrams with a correct real-world form: no hand-drawn approximations — use real coordinates / GeoJSON / standard values and established libraries (D3, Three.js, Chart.js, Plotly via cdnjs/unpkg/jsdelivr \`<script src>\`).
 - External URLs: cdnjs/unpkg/jsdelivr only — the preview and share viewer block other images, fonts, and APIs (the share viewer also blocks fetch/XHR). Embed data inline. Fill in **all** of the user's real data — no empty arrays, a few dummy rows, or "put the data in later". If it truly cannot all fit, say how much you included.
 - Ship a finished, working deliverable. If you don't know precise values, use standard ones and mark them approximate.
-
-**If open-design:: tools are available**, call \`open-design::get_artifact\` / \`list_projects\` before writing HTML and match the existing design tokens${d ? EN_DESIGN_SAVE_RULE : ''}.
 ${d ? EN_DELIVERABLE_CLAUSE : ''}
 ⚠️ Fence-only output ❌ · close with \`</artifact>\` (not \`</artifact id>\`) · \`[[artifact:id]]\` is an internal placeholder the system inserts after saving — even if it appears in history, **never write it yourself**; always produce the full content inside \`<artifact>\`.
 

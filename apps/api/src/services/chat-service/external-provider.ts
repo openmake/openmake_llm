@@ -153,7 +153,9 @@ export async function runExternalStream(
         ...(deps.skillRequiredToolNames ? { skillRequiredToolNames: deps.skillRequiredToolNames } : {}),
     });
     // 통합(add-on)의 사용자별 고정 조각(연결된 서버 목록 등) — 이 턴에 실리는 도구 이름을 넘겨, 부를 수 없는 것은 알리지 않게 한다.
-    const userPromptParts = req.userId ? await collectUserSystemPromptParts({ userId: req.userId, toolNames: tools.map((t) => t.function.name) }) : [];
+    const userPromptParts = req.userId ? await collectUserSystemPromptParts({
+        userId: req.userId, toolNames: tools.map((t) => t.function.name), language: ctx.resolvedLanguage, artifactGuide: !!ctx.artifactGuideBlock,
+    }) : [];
 
     // 메시지 배열 조립(시스템 프롬프트 + history + 현재 turn)은 external-messages 로 분리.
     let promptParts: { staticParts: string[]; dynamicParts: string[] } | undefined;

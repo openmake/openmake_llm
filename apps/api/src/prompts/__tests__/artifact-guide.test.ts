@@ -61,10 +61,16 @@ describe('getArtifactGuide', () => {
     it.each(LANGS)('%s: 채팅 전용 절은 deliverableClause 를 따른다(에이전트 작업은 빠진다)', (lang) => {
         const chat = getArtifactGuide(lang, { deliverableClause: true });
         const task = getArtifactGuide(lang, { deliverableClause: false });
-        expect(chat).toContain('open-design::create_artifact');
+        expect(chat).toContain('`create_artifact`');
         expect(task).not.toContain('create_artifact');
-        expect(task).toContain('open-design::get_artifact');
         expect(chat.length).toBeGreaterThan(task.length);
+    });
+
+    // 모든 사용자·모든 턴의 공유 정적 블록이라 특정 서버 이름을 싣지 않는다 — 서버별 안내는 add-on 의 사용자별 조각(2026-12-21)
+    it.each(LANGS)('%s: MCP 서버 이름(`서버::도구`)을 싣지 않는다', (lang) => {
+        for (const deliverableClause of [true, false]) {
+            expect(getArtifactGuide(lang, { deliverableClause })).not.toMatch(/[a-z0-9-]+::[a-z_]+/i);
+        }
     });
 
     it.each(LANGS)('%s: 길이 상한 안에 있다', (lang) => {
