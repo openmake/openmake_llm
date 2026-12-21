@@ -152,6 +152,10 @@ export interface PendingChatApproval {
   riskClass: ToolRiskClass;
   /** 무응답 만료 시각(epoch ms) — 지나면 서버가 거절(timeout)로 끝낸다 */
   expiresAt: number;
+  /** 이 호출이 갈 외부 서버의 표시 이름 */
+  serverName?: string;
+  /** 이 대화에서 그 서버를 계속 허용할 수 있는가 — 서버가 허락한 호출에만 선택지를 보인다 */
+  canAllowServer?: boolean;
 }
 
 /** 채팅 모드(add-on) 진행상황 — 모양은 그 모드의 웹 add-on 이 정한다(addons/types.ts ChatModeExtension.toProgress). */

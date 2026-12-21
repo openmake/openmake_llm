@@ -734,7 +734,12 @@
       "tempBlocked": "일시 차단",
       "deniedCircuit": "반복 실패로 잠시 막음",
       "retryInMinutes": "약 {minutes}분 뒤 다시",
-      "retryWithinMinute": "1분 이내 다시"
+      "retryWithinMinute": "1분 이내 다시",
+      "serverAllowed": "이 대화에서 허용됨",
+      "serverAllowedNote": "‘{server}’ 서버의 도구는 이 대화에서 묻지 않고 실행해요.",
+      "serverAllowUndo": "허용 취소",
+      "serverAllowUndone": "허용을 취소했어요. ‘{server}’ 서버의 다음 호출부터 다시 물어요.",
+      "serverAllowUndoFailed": "허용을 취소하지 못했어요: {error}"
     }
   },
   "compare": {
@@ -3441,7 +3446,9 @@
     "denied": "응답 시간이 지나 거절됐어요",
     "expired": "이 승인 요청은 만료됐거나 이미 처리됐어요.",
     "waiting": "답변이 이 도구 실행의 승인을 기다리고 있어요",
-    "rejectReasonPlaceholder": "거절 사유(선택) — 적으면 모델에 전달돼요"
+    "rejectReasonPlaceholder": "거절 사유(선택) — 적으면 모델에 전달돼요",
+    "allowServer": "이 대화에서 이 서버 계속 허용",
+    "allowServerHint": "계속 허용하면 ‘{server}’ 서버의 모든 도구를 이 대화에서는 묻지 않고 실행해요. 자료를 바꾸거나 보내는 도구도 포함되고, 웹 검색 결과처럼 외부 내용을 읽은 뒤에도 묻지 않아요."
   },
   "marketplacePublish": {
     "title": "마켓플레이스에 게시",

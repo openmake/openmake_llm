@@ -24,6 +24,8 @@ export interface ToolCallView {
   deniedRetryAfterMs?: number;
   /** 그 결과를 받은 시각(이 브라우저 시계 epoch ms) — 남은 시간을 지금 기준으로 다시 셈하는 기준(lib/tool-denial-labels) */
   deniedAt?: number;
+  /** 사용자가 이 대화에서 계속 허용한 외부 서버의 호출 — 도구 줄이 "이 대화에서 허용됨" 을 붙이고 거기서 거둔다 */
+  allowedServer?: { key: string; name: string };
 }
 
 /** 서버가 보내는 도구 호출 요약(WS 계약 mcp_tool_result.summary) */
@@ -61,6 +63,7 @@ export function finishToolCall(calls: ToolCallView[], toolName: string, summary?
     ...(summary ? { durationMs: summary.durationMs } : {}),
     ...(summary?.args ? { args: summary.args } : {}),
     ...(summary?.preview ? { preview: summary.preview } : {}),
+    ...(summary?.allowedServerKey ? { allowedServer: { key: summary.allowedServerKey, name: summary.allowedServerName ?? "" } } : {}),
   };
   return closeRunning(calls, toolName, done);
 }

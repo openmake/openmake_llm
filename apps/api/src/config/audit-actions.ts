@@ -172,6 +172,9 @@ const BASE_AUDIT_ACTION_SEVERITY = {
     'security.ssrf_blocked': 'warning',
     'security.tool_args_blocked': 'warning',
     'security.approval_auto_rejected': null,
+    // 채팅 승인 카드에서 "이 대화에서 이 서버 계속 허용" 을 골랐다 / 거뒀다 — 허용으로 묻지 않은 호출은 mcp_tool_call 의 details.approvalBasis
+    'security.chat_server_allowed': null,
+    'security.chat_server_allow_revoked': null,
     // BYOK 외부 키 등록·삭제·켜고 끄기
     'external_key.set': 'info',
     'external_key.delete': 'warning',

@@ -10,7 +10,7 @@
 import type { MCPToolResult, UserContext } from '../../tool-contract/types';
 import { MCP_NAMESPACE_SEPARATOR } from '../../tool-contract/types';
 import type { ToolDefinition } from '../../llm/types';
-import type { McpServerConnection, ToolRuntime, ToolSummary, ToolUserInputContext } from '../../runtime-ports/tool-runtime';
+import type { McpServerConnection, ToolCallServer, ToolRuntime, ToolSummary, ToolUserInputContext } from '../../runtime-ports/tool-runtime';
 import { createLogger } from '../../utils/logger';
 import { getPool } from '../../runtime-ports/db-access';
 import { MCP_SETTINGS_PATH } from '../../config/mcp-oauth';
@@ -19,7 +19,7 @@ import { parseConnectError } from './connect-error';
 import { getUnifiedMCPClient } from './index';
 import { getLifecycleSupervisor } from './lifecycle-supervisor';
 import { runWithElicitationContext } from './elicitation-bridge';
-import { MCP_META_TOOL_NAMES } from './mcp-meta-tools';
+import { MCP_META_TOOL_NAMES, mcpCallNames, mcpCallTarget } from './mcp-meta-tools';
 import { removeSandboxCacheVolume } from './sandbox-bootstrap';
 import { removeServerBundle } from './bundle-files';
 import { defaultSandboxConfig, MCP_SANDBOX_REQUIRED_MESSAGE } from './sandbox-docker';
@@ -74,6 +74,21 @@ export const mcpToolRuntime: ToolRuntime = {
             name: `${String(args.server ?? '')}${MCP_NAMESPACE_SEPARATOR}${String(args.tool ?? '')}`,
             args: inner,
         };
+    },
+
+    /** 실행과 같은 해석으로 이 호출이 갈 서버를 찾는다 — mcp_call 은 server 인자, 그 밖은 이름(별칭 포함). */
+    async resolveCallServer(userId: string, name: string, args: Record<string, unknown>): Promise<ToolCallServer | null> {
+        const router = getUnifiedMCPClient().getToolRouter();
+        let target = name;
+        if (name === MCP_CALL_TOOL_NAME) {
+            const { server, tool } = mcpCallNames(args);
+            const call = server && tool ? mcpCallTarget(router, userId, server, tool) : null;
+            if (!call) return null;
+            target = call.namespaced;
+        }
+        const toolName = await router.resolveExecutionName(target, userId);
+        const server = await router.serverOf(toolName, userId);
+        return server ? { ...server, toolName } : null;
     },
 
     getUserToolGroups(userId: string): Array<{ displayName: string; tools: string[]; shortNames: string[] }> {

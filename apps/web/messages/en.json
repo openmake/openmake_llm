@@ -734,7 +734,12 @@
       "tempBlocked": "Temporarily blocked",
       "deniedCircuit": "Paused after repeated failures",
       "retryInMinutes": "{minutes, plural, one {retry in about # minute} other {retry in about # minutes}}",
-      "retryWithinMinute": "retry within a minute"
+      "retryWithinMinute": "retry within a minute",
+      "serverAllowed": "Allowed in this chat",
+      "serverAllowedNote": "Tools of the “{server}” server run in this chat without asking.",
+      "serverAllowUndo": "Stop allowing",
+      "serverAllowUndone": "No longer allowed. You will be asked again from the next call to the “{server}” server.",
+      "serverAllowUndoFailed": "Could not stop allowing: {error}"
     }
   },
   "compare": {
@@ -3441,7 +3446,9 @@
     "denied": "Rejected — no response in time",
     "expired": "This approval request has expired or already been handled.",
     "waiting": "The answer is waiting for your approval to run this tool",
-    "rejectReasonPlaceholder": "Reason for rejecting (optional) — passed on to the model"
+    "rejectReasonPlaceholder": "Reason for rejecting (optional) — passed on to the model",
+    "allowServer": "Always allow this server in this chat",
+    "allowServerHint": "If you always allow it, every tool of the “{server}” server runs in this chat without asking. That includes tools that change or send data, and it applies even after the answer has read outside content such as web search results."
   },
   "marketplacePublish": {
     "title": "Publish to marketplace",

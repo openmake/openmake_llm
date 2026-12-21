@@ -217,6 +217,7 @@ export function toolCallPolicyBasis(toolName: string, args: Record<string, unkno
         argsHash,
         ...(riskClass ? { riskClass } : {}),
         ...(context.approvalPolicy ? { approvalPolicy: context.approvalPolicy } : {}),
+        ...(context.approvalBasis ? { approvalBasis: context.approvalBasis } : {}),
         ...(context.auditTaskId ? { taskId: context.auditTaskId } : {}),
         ...(context.egressInternalOnly ? { egressInternalOnly: true } : {}),
     };

@@ -240,6 +240,8 @@ export interface UserContext {
     auditTaskId?: string;
     /** 감사 근거 — 이 호출에 적용된 승인 정책(all·high-risk·none). 판정 자체는 승인 게이트가 하고 여기는 기록용이다. */
     approvalPolicy?: string;
+    /** 감사 근거 — 사람에게 묻지 않고 실행한 까닭이 사용자의 앞선 선택일 때(채팅 "이 대화에서 이 서버 계속 허용"). 물어서 승인받은 호출엔 없다. */
+    approvalBasis?: 'chat_server_allowed';
     /** 답변 언어(ko·en …) — 사용자에게 보일 문구(`MCPToolResult.answer`)를 만드는 도구가 쓴다. */
     language?: string;
 }
