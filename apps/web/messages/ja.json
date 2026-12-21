@@ -734,7 +734,12 @@
       "tempBlocked": "一時ブロック",
       "deniedCircuit": "失敗が続いたため一時停止中",
       "retryInMinutes": "約{minutes}分後に再試行",
-      "retryWithinMinute": "1分以内に再試行"
+      "retryWithinMinute": "1分以内に再試行",
+      "serverAllowed": "この会話で許可済み",
+      "serverAllowedNote": "「{server}」サーバーのツールは、この会話では確認なしで実行します。",
+      "serverAllowUndo": "許可を取り消す",
+      "serverAllowUndone": "許可を取り消しました。「{server}」サーバーの次の呼び出しから再び確認します。",
+      "serverAllowUndoFailed": "許可を取り消せませんでした: {error}"
     }
   },
   "compare": {
@@ -3441,7 +3446,9 @@
     "denied": "応答がなかったため拒否されました",
     "expired": "この承認リクエストは期限切れか、すでに処理されています。",
     "waiting": "回答はこのツール実行の承認を待っています",
-    "rejectReasonPlaceholder": "拒否の理由(任意)— 入力するとモデルに伝わります"
+    "rejectReasonPlaceholder": "拒否の理由(任意)— 入力するとモデルに伝わります",
+    "allowServer": "この会話ではこのサーバーを常に許可",
+    "allowServerHint": "常に許可すると、「{server}」サーバーのすべてのツールをこの会話では確認なしで実行します。データを変更・送信するツールも含まれ、ウェブ検索結果などの外部の内容を読んだ後も確認しません。"
   },
   "marketplacePublish": {
     "title": "マーケットプレイスに公開",

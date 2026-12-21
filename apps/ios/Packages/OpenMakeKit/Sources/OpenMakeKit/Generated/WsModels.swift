@@ -70,6 +70,8 @@ public struct WsServerEvent: Codable {
     /// 안에서 정책이나 서킷이 막은 호출의 종류(ToolPolicyDenialKind, circuit 이면 "일시 차단") — 시작 알림 뒤에 온다(그 "실행 중"
     /// 항목을 닫는다). deniedReason 과 함께 실리지 않는다. deniedRetryAfterMs: 서킷 차단(deniedPolicy circuit)에만 —
     /// 막힌 순간 기준 차단이 풀릴 때까지 남은 시간(ms, 0 이상 정수). 받은 시각 기준으로 "약 N분 뒤 다시"를 붙인다. 모르면 없다.
+    /// allowedServerKey·allowedServerName: 사용자가 이 대화에서 계속 허용한 외부 서버의 호출 — 묻지 않고 실행했거나, 방금 카드에서
+    /// 계속 허용을 골랐다. 허용 취소(DELETE /api/chat/approvals/allowed/:sessionId/:serverKey)에 쓴다.
     public let summary: SummaryUnion?
     public let issues: String?
     public let sessionID: String?
@@ -122,7 +124,12 @@ public struct WsServerEvent: Codable {
     public let approvalID: String?
     /// 승인 카드에 보일 인자 — 비밀 값을 가린 사본(실행은 원래 인자로 한다)
     public let args: [String: JSONAny]?
+    /// 이 대화에서 그 서버를 계속 허용할 수 있는가 — true 일 때만 카드가 선택지를 보인다. 고르면 approve 본문에 `allowServerInChat:
+    /// true` 를 싣고, 그 뒤 이 대화에서 그 서버의 모든 도구는 승인을 묻지 않는다. 정책이 모든 호출을 묻게 돼 있거나 다른 까닭으로도 묻는 호출이면 없다.
+    public let canAllowServer: Bool?
     public let riskClass: ToolRiskClass?
+    /// 이 호출이 갈 외부 서버의 표시 이름 — 외부 서버 도구가 아니거나 서버를 찾지 못하면 없다
+    public let serverName: String?
     public let decision: Decision?
     /// 승인·계획 변경 알림 사유 — 받은 클라이언트는 승인함(·계획)을 다시 읽는다. "isolation" 은 종료 뒤 worktree 정리
     /// 결과(isolation.outcome)를 알린다 — 받은 쪽은 격리 표시만 갱신한다
@@ -190,7 +197,9 @@ public struct WsServerEvent: Codable {
         case toolName = "toolName"
         case approvalID = "approvalId"
         case args = "args"
+        case canAllowServer = "canAllowServer"
         case riskClass = "riskClass"
+        case serverName = "serverName"
         case decision = "decision"
         case reason = "reason"
         case resources = "resources"
@@ -209,7 +218,7 @@ public struct WsServerEvent: Codable {
         case waitReason = "waitReason"
     }
 
-    public init(token: String?, type: WsServerEventType, messageID: String?, summary: SummaryUnion?, issues: String?, sessionID: String?, model: String?, buildID: String?, message: String?, captureID: String?, expiresAt: ExpiresAt?, ttlHours: Double?, payload: Payload?, cleanedContent: String?, deduplicated: Bool?, metrics: Metrics?, taskSuggestion: TaskSuggestion?, streamID: String?, content: String?, finished: Bool?, gap: Bool?, lastSeq: Double?, servedModel: String?, thinking: String?, t: Double?, sources: [SearchSourceRef]?, count: Double?, errorType: String?, keysInCooldown: Double?, resetTime: String?, retryAfter: Double?, totalKeys: Double?, capabilities: WsServerCapabilities?, data: JSONAny?, agent: Agent?, skillNames: [String]?, skillNamesEn: [String: String]?, toolName: String?, approvalID: String?, args: [String: JSONAny]?, riskClass: ToolRiskClass?, decision: Decision?, reason: ReasonEnum?, resources: [MCPToolResource]?, modeID: String?, progress: Progress?, artifact: ArtifactMeta?, delta: String?, id: String?, currentTurn: Double?, isolation: AgentTaskIsolation?, seq: Double?, status: String?, step: Step?, taskID: String?, ts: Double?, waitReason: String?) {
+    public init(token: String?, type: WsServerEventType, messageID: String?, summary: SummaryUnion?, issues: String?, sessionID: String?, model: String?, buildID: String?, message: String?, captureID: String?, expiresAt: ExpiresAt?, ttlHours: Double?, payload: Payload?, cleanedContent: String?, deduplicated: Bool?, metrics: Metrics?, taskSuggestion: TaskSuggestion?, streamID: String?, content: String?, finished: Bool?, gap: Bool?, lastSeq: Double?, servedModel: String?, thinking: String?, t: Double?, sources: [SearchSourceRef]?, count: Double?, errorType: String?, keysInCooldown: Double?, resetTime: String?, retryAfter: Double?, totalKeys: Double?, capabilities: WsServerCapabilities?, data: JSONAny?, agent: Agent?, skillNames: [String]?, skillNamesEn: [String: String]?, toolName: String?, approvalID: String?, args: [String: JSONAny]?, canAllowServer: Bool?, riskClass: ToolRiskClass?, serverName: String?, decision: Decision?, reason: ReasonEnum?, resources: [MCPToolResource]?, modeID: String?, progress: Progress?, artifact: ArtifactMeta?, delta: String?, id: String?, currentTurn: Double?, isolation: AgentTaskIsolation?, seq: Double?, status: String?, step: Step?, taskID: String?, ts: Double?, waitReason: String?) {
         self.token = token
         self.type = type
         self.messageID = messageID
@@ -250,7 +259,9 @@ public struct WsServerEvent: Codable {
         self.toolName = toolName
         self.approvalID = approvalID
         self.args = args
+        self.canAllowServer = canAllowServer
         self.riskClass = riskClass
+        self.serverName = serverName
         self.decision = decision
         self.reason = reason
         self.resources = resources
@@ -329,7 +340,9 @@ public extension WsServerEvent {
         toolName: String?? = nil,
         approvalID: String?? = nil,
         args: [String: JSONAny]?? = nil,
+        canAllowServer: Bool?? = nil,
         riskClass: ToolRiskClass?? = nil,
+        serverName: String?? = nil,
         decision: Decision?? = nil,
         reason: ReasonEnum?? = nil,
         resources: [MCPToolResource]?? = nil,
@@ -388,7 +401,9 @@ public extension WsServerEvent {
             toolName: toolName ?? self.toolName,
             approvalID: approvalID ?? self.approvalID,
             args: args ?? self.args,
+            canAllowServer: canAllowServer ?? self.canAllowServer,
             riskClass: riskClass ?? self.riskClass,
+            serverName: serverName ?? self.serverName,
             decision: decision ?? self.decision,
             reason: reason ?? self.reason,
             resources: resources ?? self.resources,
@@ -1243,8 +1258,12 @@ public enum SummaryUnion: Codable {
 /// 안에서 정책이나 서킷이 막은 호출의 종류(ToolPolicyDenialKind, circuit 이면 "일시 차단") — 시작 알림 뒤에 온다(그 "실행 중"
 /// 항목을 닫는다). deniedReason 과 함께 실리지 않는다. deniedRetryAfterMs: 서킷 차단(deniedPolicy circuit)에만 —
 /// 막힌 순간 기준 차단이 풀릴 때까지 남은 시간(ms, 0 이상 정수). 받은 시각 기준으로 "약 N분 뒤 다시"를 붙인다. 모르면 없다.
+/// allowedServerKey·allowedServerName: 사용자가 이 대화에서 계속 허용한 외부 서버의 호출 — 묻지 않고 실행했거나, 방금 카드에서
+/// 계속 허용을 골랐다. 허용 취소(DELETE /api/chat/approvals/allowed/:sessionId/:serverKey)에 쓴다.
 // MARK: - SummaryClass
 public struct SummaryClass: Codable {
+    public let allowedServerKey: String?
+    public let allowedServerName: String?
     public let args: String?
     public let denied: Bool?
     public let deniedPolicy: ToolPolicyDenialKind?
@@ -1255,6 +1274,8 @@ public struct SummaryClass: Codable {
     public let preview: String?
 
     public enum CodingKeys: String, CodingKey {
+        case allowedServerKey = "allowedServerKey"
+        case allowedServerName = "allowedServerName"
         case args = "args"
         case denied = "denied"
         case deniedPolicy = "deniedPolicy"
@@ -1265,7 +1286,9 @@ public struct SummaryClass: Codable {
         case preview = "preview"
     }
 
-    public init(args: String?, denied: Bool?, deniedPolicy: ToolPolicyDenialKind?, deniedReason: DeniedReasonEnum?, deniedRetryAfterMS: Double?, durationMS: Double, ok: Bool, preview: String?) {
+    public init(allowedServerKey: String?, allowedServerName: String?, args: String?, denied: Bool?, deniedPolicy: ToolPolicyDenialKind?, deniedReason: DeniedReasonEnum?, deniedRetryAfterMS: Double?, durationMS: Double, ok: Bool, preview: String?) {
+        self.allowedServerKey = allowedServerKey
+        self.allowedServerName = allowedServerName
         self.args = args
         self.denied = denied
         self.deniedPolicy = deniedPolicy
@@ -1296,6 +1319,8 @@ public extension SummaryClass {
     }
 
     func with(
+        allowedServerKey: String?? = nil,
+        allowedServerName: String?? = nil,
         args: String?? = nil,
         denied: Bool?? = nil,
         deniedPolicy: ToolPolicyDenialKind?? = nil,
@@ -1306,6 +1331,8 @@ public extension SummaryClass {
         preview: String?? = nil
     ) -> SummaryClass {
         return SummaryClass(
+            allowedServerKey: allowedServerKey ?? self.allowedServerKey,
+            allowedServerName: allowedServerName ?? self.allowedServerName,
             args: args ?? self.args,
             denied: denied ?? self.denied,
             deniedPolicy: deniedPolicy ?? self.deniedPolicy,

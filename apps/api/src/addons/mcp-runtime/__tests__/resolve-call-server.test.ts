@@ -1,0 +1,101 @@
+/**
+ * 도구 호출이 갈 외부 서버(ToolRuntime.resolveCallServer) — 채팅 승인의 "이 대화에서 이 서버 계속 허용" 이 이 id 로 묶는다(2026-12-21).
+ * 실행과 다른 서버를 가리키면 허용하지 않은 서버가 묻지 않고 실행되므로, 실제 라우터로 실행까지 해 보고 같은 서버인지 맞춘다.
+ */
+import { UserMCPPool } from '../user-pool';
+import type { ExternalMCPClient } from '../external-client';
+import { ToolRouter } from '../tool-router';
+
+const pool = new UserMCPPool();
+let router: ToolRouter;
+const ensureUserServers = jest.fn(async () => undefined);
+jest.mock('../user-pool', () => ({ ...jest.requireActual('../user-pool'), getUserMCPPool: () => pool }));
+jest.mock('../lifecycle-supervisor', () => ({ getLifecycleSupervisor: () => ({ ensureUserServers }) }));
+jest.mock('../unified-client', () => ({ getUnifiedMCPClient: () => ({ getToolRouter: () => router }) }));
+
+import { mcpToolRuntime } from '../runtime';
+import { mcpMetaTools } from '../mcp-meta-tools';
+
+const USER = { userId: '3', role: 'user' as const };
+const tool = (name: string) => ({ name, description: '', inputSchema: { type: 'object' as const, properties: {} } });
+/** 호출이 닿은 서버 id — 실행기가 적는다 */
+const reached: string[] = [];
+
+function addMine(serverId: string, name: string, tools: string[], status = 'connected', userId = '3'): void {
+    pool.add(userId, serverId, {
+        getStatus: () => ({ serverId, serverName: name, status, toolCount: tools.length }),
+        getTools: () => tools.map(tool),
+        getConfig: () => ({ id: serverId, name, transport_type: 'stdio' }),
+        callTool: async () => { reached.push(serverId); return { content: [{ type: 'text', text: 'ok' }] }; },
+        disconnect: async () => undefined,
+    } as unknown as ExternalMCPClient);
+}
+function addShared(serverId: string, name: string, tools: string[]): void {
+    router.registerExternalTools(serverId, name, tools.map(tool), async () => { reached.push(serverId); return { content: [{ type: 'text', text: 'ok' }] }; });
+}
+const resolve = (name: string, args: Record<string, unknown> = {}) => mcpToolRuntime.resolveCallServer!('3', name, args);
+const mcpCall = mcpMetaTools.find((d) => d.tool.name === 'mcp_call')!;
+
+beforeEach(async () => {
+    await pool.closeAll();
+    router = new ToolRouter({ userPool: pool });
+    reached.length = 0;
+});
+
+describe('resolveCallServer', () => {
+    it('직접 이름 · 별칭 · mcp_call 이 모두 같은 서버로 모이고, 실제 실행도 그 서버로 간다', async () => {
+        addMine('mcp-a1', 'gws-calendar', ['create_event']);
+        addShared('srv-g', 'everything', ['echo']);
+        const expected = { serverId: 'mcp-a1', serverName: 'gws-calendar', toolName: 'gws-calendar::create_event' };
+        expect(await resolve('gws-calendar::create_event')).toEqual(expected);
+        expect(await resolve('mcp__calendar__create_event')).toEqual(expected);
+        expect(await resolve('mcp_call', { server: 'GWS-Calendar', tool: 'create_event' })).toEqual(expected);
+        expect(await resolve('mcp_call', { server: 'everything', tool: 'echo' })).toMatchObject({ serverId: 'srv-g' });
+
+        await router.executeTool(expected.toolName, {}, USER);
+        await mcpCall.handler({ server: 'gws-calendar', tool: 'create_event', arguments: {} }, USER);
+        await mcpCall.handler({ server: 'everything', tool: 'echo', arguments: {} }, USER);
+        expect(reached).toEqual(['mcp-a1', 'mcp-a1', 'srv-g']);
+    });
+
+    it('같은 이름이면 내 서버가 전역보다 먼저다(실행과 같다)', async () => {
+        addMine('mcp-mine', 'crm', ['search']);
+        addShared('srv-g', 'crm', ['search', 'export']);
+        expect((await resolve('crm::search'))?.serverId).toBe('mcp-mine');
+        expect((await resolve('crm::export'))?.serverId).toBe('srv-g');
+        await router.executeTool('crm::search', {}, USER);
+        await router.executeTool('crm::export', {}, USER);
+        expect(reached).toEqual(['mcp-mine', 'srv-g']);
+    });
+
+    it('내 서버가 끊겨 실행이 전역으로 넘어갈 수 있으면 정하지 않는다', async () => {
+        addMine('mcp-mine', 'crm', ['search'], 'disconnected');
+        expect((await resolve('crm::search'))?.serverId).toBe('mcp-mine'); // 전역에 없으면 되살려 그 서버로 간다
+        addShared('srv-g', 'crm', ['search']);
+        expect(await resolve('crm::search')).toBeNull();
+        await router.executeTool('crm::search', {}, USER);
+        expect(reached).toEqual(['srv-g']);
+    });
+
+    it('전역 서버에 없는 도구는 정하지 않는다 — 꺼져 있던 같은 이름의 내 서버가 되살아나 받을 수 있다', async () => {
+        addShared('srv-g', 'crm', ['search']);
+        expect(await resolve('crm::delete_all')).toBeNull();
+        ensureUserServers.mockImplementationOnce(async () => { addMine('mcp-mine', 'crm', ['delete_all']); return undefined; });
+        await router.executeTool('crm::delete_all', {}, USER);
+        expect(reached).toEqual(['mcp-mine']);
+    });
+
+    it('내 서버에 없는 도구 이름은 그 서버로 본다', async () => {
+        addMine('mcp-a1', 'crm', ['search']);
+        expect(await resolve('mcp_call', { server: 'crm', tool: 'serch' })).toEqual({ serverId: 'mcp-a1', serverName: 'crm', toolName: 'crm::serch' });
+    });
+
+    it('내장 도구 · 모르는 서버 · 빈 인자 · 남의 서버는 null', async () => {
+        addMine('mcp-other', 'crm', ['search'], 'connected', '4');
+        expect(await resolve('web_search', { query: 'x' })).toBeNull();
+        expect(await resolve('crm::search')).toBeNull();
+        expect(await resolve('mcp_call', { server: 'crm', tool: 'search' })).toBeNull();
+        expect(await resolve('mcp_call', { server: 'crm' })).toBeNull();
+        expect(await resolve('mcp_list_tools', {})).toBeNull();
+    });
+});

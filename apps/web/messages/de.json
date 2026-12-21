@@ -734,7 +734,12 @@
       "tempBlocked": "Vorübergehend gesperrt",
       "deniedCircuit": "Nach wiederholten Fehlern kurz pausiert",
       "retryInMinutes": "{minutes, plural, one {erneut in etwa # Minute} other {erneut in etwa # Minuten}}",
-      "retryWithinMinute": "erneut in unter einer Minute"
+      "retryWithinMinute": "erneut in unter einer Minute",
+      "serverAllowed": "In diesem Chat erlaubt",
+      "serverAllowedNote": "Tools des Servers „{server}“ laufen in diesem Chat ohne Rückfrage.",
+      "serverAllowUndo": "Erlaubnis aufheben",
+      "serverAllowUndone": "Erlaubnis aufgehoben. Ab dem nächsten Aufruf des Servers „{server}“ werden Sie wieder gefragt.",
+      "serverAllowUndoFailed": "Erlaubnis konnte nicht aufgehoben werden: {error}"
     }
   },
   "compare": {
@@ -3441,7 +3446,9 @@
     "denied": "Abgelehnt – keine Antwort innerhalb der Frist",
     "expired": "Diese Genehmigungsanfrage ist abgelaufen oder wurde bereits bearbeitet.",
     "waiting": "Die Antwort wartet auf Ihre Freigabe für dieses Tool",
-    "rejectReasonPlaceholder": "Grund der Ablehnung (optional) – wird an das Modell weitergegeben"
+    "rejectReasonPlaceholder": "Grund der Ablehnung (optional) – wird an das Modell weitergegeben",
+    "allowServer": "Diesen Server in diesem Chat immer erlauben",
+    "allowServerHint": "Wenn Sie dies immer erlauben, laufen alle Tools des Servers „{server}“ in diesem Chat ohne Rückfrage. Das schließt Tools ein, die Daten ändern oder senden, und gilt auch, nachdem die Antwort fremde Inhalte wie Websuchergebnisse gelesen hat."
   },
   "marketplacePublish": {
     "title": "Auf dem Marktplatz veröffentlichen",

@@ -630,9 +630,9 @@ export function useChatSocket() {
           break;
         // 채팅 도구 승인(W3 S3) — 대기는 스트리밍 답변 아래 카드로, 결정(승인·거절·만료)이 오면 카드를 뺀다.
         case "chat_approval_pending": {
-          const { approvalId, toolName, args, riskClass, expiresAt } = data;
+          const { approvalId, toolName, args, riskClass, expiresAt, serverName, canAllowServer } = data;
           useAppStore.setState((s) => ({
-            pendingChatApprovals: [...s.pendingChatApprovals.filter((a) => a.approvalId !== approvalId), { approvalId, toolName, args, riskClass, expiresAt }],
+            pendingChatApprovals: [...s.pendingChatApprovals.filter((a) => a.approvalId !== approvalId), { approvalId, toolName, args, riskClass, expiresAt, serverName, canAllowServer }],
           }));
           break;
         }

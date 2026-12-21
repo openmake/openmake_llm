@@ -312,6 +312,16 @@ manifest 없는 확장의 권한 상태 명시화(→ §11 에서 구현), 기�
 
 **이 표가 보장하지 않는 것**: 같은 DB 안의 코드 경계이며 물리 SQL 권한 격리가 아니다(§8.6). DB 밖 부작용(임베딩 호출·파일 삭제·외부 MCP 호출)은 멈출 뿐 되돌리지 않는다 — exactly-once 가 아니다. 토글과 실행 시작의 원자적 직렬화는 하지 않는다(§7.2 "토글 전파 범위").
 
+### 12.1 채팅 승인 — "이 대화에서 이 서버 계속 허용"
+
+외부 서버 도구(`서버::도구`·`mcp_call`)는 정책 high-risk 에서 읽기·쓰기와 상관없이 호출마다 묻는다. 승인 카드에서 "이 대화에서 이 서버 계속 허용"을 고르면 (대화, 사용자, 서버 id) 한 행을 `chat_approval_grants`(코어 236)에 남기고, 그 대화에서 그 서버의 호출은 쓰기 도구까지 다시 묻지 않는다. 판정은 `services/chat-service/chat-approval-grant.ts` 한 곳이다.
+
+- **거두는 것은 "외부 서버 도구라서 묻는 승인" 하나다.** 정책 all(조직 하한 포함)·none, 등급표(`TOOL_RISK_OVERRIDES_JSON`)가 위험 등급으로 올린 도구, 다른 서버, 내장 도구는 그대로다. 역할·반출·서킷 같은 실행 게이트는 승인과 따로 돌고, 서브에이전트에 주는 도구(`stripApprovalGatedTools`)도 넓히지 않는다.
+- **오염된 문맥에서도 거둔다.** 그 서버의 첫 결과부터 문맥이 오염되므로 거두지 않으면 두 번째 호출부터 다시 묻는다. 웹 페이지 등 다른 외부 내용에 섞인 지시가 허용한 서버의 쓰기 도구를 부를 수 있다는 위험은 남고, 카드가 그 범위를 적어 알린다.
+- **서버는 id 로 묶는다.** 어느 서버로 가는지는 `ToolRuntime.resolveCallServer` 가 실행과 같은 순서로 알려 준다. 하나로 정해지지 않으면 null 이고 Base 는 선택지 없이 묻는다. 지우고 같은 이름으로 다시 설치하면 새 id 라 이어지지 않는다.
+- **거두기**: 도구 줄의 "허용 취소"(`DELETE /api/chat/approvals/allowed/:sessionId/:serverKey`). 대화를 지우면 함께 지워지고, 새 대화·복제본에는 이어지지 않는다.
+- **감사**: 고른 순간 `security.chat_server_allowed`, 거둔 순간 `security.chat_server_allow_revoked`. 묻지 않고 실행한 호출은 `mcp_tool_call` 의 `details.approvalBasis = 'chat_server_allowed'` 로 구분한다.
+
 ## 13. 검증 증거 규약
 
 검증 도구(`scripts/bench/*`, `scripts/release/*`)와 e2e 는 결과를 저장소 밖 증거 디렉터리에 남긴다 — `.omo/` 는 `.gitignore` 에 있어 커밋되지 않는다.

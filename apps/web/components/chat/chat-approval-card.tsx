@@ -61,13 +61,13 @@ export function ChatApprovalCards() {
   const now = useNow(approvals.length > 0);
   if (approvals.length === 0) return null;
 
-  async function decide(a: PendingChatApproval, decision: "approve" | "reject") {
+  async function decide(a: PendingChatApproval, decision: "approve" | "reject", allowServerInChat = false) {
     setInFlight((prev) => ({ ...prev, [a.approvalId]: true }));
     setErrors((prev) => ({ ...prev, [a.approvalId]: "" }));
     const reason = decision === "reject" ? (rejectReasons[a.approvalId] ?? "").trim() : "";
     try {
       // id 에 콜론이 들어간다(apv_chat:<chatId>_<n>) — 경로 조각으로 인코딩한다.
-      await ApiClient.post(`/api/chat/approvals/${encodeURIComponent(a.approvalId)}/${decision}`, reason ? { reason } : {});
+      await ApiClient.post(`/api/chat/approvals/${encodeURIComponent(a.approvalId)}/${decision}`, allowServerInChat ? { allowServerInChat } : reason ? { reason } : {});
     } catch (e) {
       // 늦게 온 실패 — 카드가 이미 사라졌으면(결정·스트림 종료·대화 전환) 버린다.
       const store = useAppStore.getState();
@@ -105,7 +105,7 @@ export function ChatApprovalCards() {
         const disabled = expired || !!inFlight[a.approvalId];
         return (
           <div key={a.approvalId} className="space-y-1.5 rounded-md border border-border bg-surface-1 p-2">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
                 <span className="font-mono text-xs text-fg-2">{a.toolName}</span>
                 <Badge tone={riskTone(a.riskClass)} className="ml-2 px-2 py-0 text-[11px]">{tApprovals(`tasks.risk.${a.riskClass}`)}</Badge>
@@ -113,12 +113,20 @@ export function ChatApprovalCards() {
                 <ApprovalArgsFull full={summary.full} label={tChat("approvals.fullArgs", { chars: summary.full?.length ?? 0 })} />
               </div>
               {!expired && (
-                <div className="flex shrink-0 gap-1">
+                <div className="flex flex-wrap gap-1">
                   <button
                     disabled={disabled}
                     onClick={() => void decide(a, "reject")}
                     className="rounded-md border border-border px-2.5 py-1 text-xs text-muted hover:bg-surface-2 disabled:opacity-50"
                   >{t("reject")}</button>
+                  {a.canAllowServer && (
+                    <button
+                      disabled={disabled}
+                      onClick={() => void decide(a, "approve", true)}
+                      aria-describedby={`allow-server-${a.approvalId}`}
+                      className="rounded-md border border-border px-2.5 py-1 text-xs text-fg-2 hover:bg-surface-2 disabled:opacity-50"
+                    >{t("allowServer")}</button>
+                  )}
                   <button
                     disabled={disabled}
                     onClick={() => void decide(a, "approve")}
@@ -131,6 +139,9 @@ export function ChatApprovalCards() {
               <p className="text-[11px] text-danger">{t("denied")}</p>
             ) : (
               <>
+                {a.canAllowServer && (
+                  <p id={`allow-server-${a.approvalId}`} className="break-words text-[11px] text-muted">{t("allowServerHint", { server: a.serverName ?? "" })}</p>
+                )}
                 <p className="flex items-center gap-1 text-[11px] text-muted">
                   <Clock className="h-3 w-3" aria-hidden /> {t("waiting")} · {t("expiresIn", { seconds })}
                 </p>

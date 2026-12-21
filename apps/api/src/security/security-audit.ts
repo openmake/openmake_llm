@@ -25,6 +25,8 @@ export type SecurityAuditAction =
     | 'security.ssrf_blocked'
     | 'security.tool_args_blocked'
     | 'security.approval_auto_rejected'
+    | 'security.chat_server_allowed'
+    | 'security.chat_server_allow_revoked'
     | 'external_key.set'
     | 'external_key.delete'
     | 'external_key.set_enabled'
