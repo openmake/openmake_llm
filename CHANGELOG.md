@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.201.1](https://github.com/openmake/openmake_llm/compare/v1.201.0...v1.201.1) (2026-12-21)
+
+
+### 🐛 버그 수정
+
+* **deps:** bump googleapis/release-please-action from 5.0.3 to 5.0.4 ([347662f](https://github.com/openmake/openmake_llm/commit/347662f5b2bb89c2a952dd1c8445dbfd0e7973a2))
+* **deps:** bump release-please ([4db7ddd](https://github.com/openmake/openmake_llm/commit/4db7dddcdf4ebf00c8ece87a2b22a0c6676a14a9))
+
 ## [1.201.0](https://github.com/openmake/openmake_llm/compare/v1.200.4...v1.201.0) (2026-12-21)
 
 
