@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.200.2](https://github.com/openmake/openmake_llm/compare/v1.200.1...v1.200.2) (2026-12-21)
+
+
+### 🐛 버그 수정
+
+* **deps:** bump nginx in /infra/artifact-viewer ([2284a48](https://github.com/openmake/openmake_llm/commit/2284a483fea735c0b3b78ee9709a8fc9377b93ec))
+
 ## [1.200.1](https://github.com/openmake/openmake_llm/compare/v1.200.0...v1.200.1) (2026-12-21)
 
 
