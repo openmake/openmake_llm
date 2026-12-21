@@ -19,7 +19,7 @@ import { copyToolPolicyDenial } from '../../tool-contract/tool-denial';
 import { recordToolResultTruncation } from '../tool-result-truncation-recorder';
 import { getToolRuntime } from '../../runtime-ports/tool-runtime';
 import { isPersistableUserId } from '../../utils/user-id-validation';
-import { runToolCallWithNotice, type ToolSideOutput } from './tool-call-notice';
+import { runToolCallWithNotice, type AllowedServer, type ToolSideOutput } from './tool-call-notice';
 import type { ResolvedProvider } from '../../providers/provider-router';
 import type { ExternalProviderDeps } from './external-provider-types';
 
@@ -33,6 +33,7 @@ export { summarizeToolCall, abortedToolResult } from './tool-call-notice';
  * (알림 짝 — tool-call-notice.runToolCallWithNotice, 이미 중단된 요청은 시작하지 않는다).
  * toolSources·answers 를 넘기면 이 호출의 출처 목록·답변 조각을 거기에 쌓는다 — 답변 끝에 붙이는 데 쓴다(콜백 유무와 무관).
  * signal: 채팅 요청의 중단 신호(#1474) — 런타임 포트 → 라우터 → 외부 MCP 호출까지 그대로 내려간다.
+ * allowedServer: 사용자가 이 대화에서 계속 허용한 서버의 호출 — 도구 카드에 표시하고, 묻지 않고 실행한 것이면 감사(mcp_tool_call)에 남긴다.
  */
 export async function executeExternalTool(
     deps: ExternalProviderDeps,
@@ -41,8 +42,9 @@ export async function executeExternalTool(
     toolSources?: NonNullable<ToolSideOutput['sources']>[],
     signal?: AbortSignal,
     answers?: string[],
+    allowedServer?: AllowedServer,
 ): Promise<string> {
-    const side: ToolSideOutput = { resources: [] };
+    const side: ToolSideOutput = { resources: [], ...(allowedServer ? { allowedServer } : {}) };
     const text = await runToolCallWithNotice(deps, toolName, toolArgs, (s) => runExternalTool(deps, toolName, toolArgs, s, signal), {
         side, ...(signal ? { signal } : {}),
     });
@@ -61,10 +63,12 @@ async function runExternalTool(
 ): Promise<string> {
     try {
         const mcpClient = getToolRuntime();
-        const userCtx = deps.currentUserContext || {
+        const baseCtx = deps.currentUserContext || {
             userId: 'guest',
             role: 'guest' as const,
         };
+        // 사본에 싣는다 — 문맥은 턴이 함께 쓴다(다음 호출의 감사까지 따라가면 안 된다). 외부 서버 호출이라 문맥의 출처 번호를 미는 일도 없다.
+        const userCtx = side.allowedServer && !side.allowedServer.asked ? { ...baseCtx, approvalBasis: 'chat_server_allowed' as const } : baseCtx;
 
         const result = signal ? await mcpClient.executeTool(toolName, toolArgs, userCtx, { signal }) : await mcpClient.executeTool(toolName, toolArgs, userCtx);
 

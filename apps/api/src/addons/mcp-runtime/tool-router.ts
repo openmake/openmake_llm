@@ -44,6 +44,7 @@ import { isToolCircuitOpen } from '../../tool-contract/tool-health';
 import type { UserMCPPool } from './user-pool';
 import type { ExternalMCPClient } from './external-client';
 import { collectUserPoolTools } from './user-pool-tools';
+import { serverOfToolName } from './mcp-meta-tools';
 import { parallelBatch } from '../../workflow/graph-engine';
 import { MCP_TOOL_REFRESH_CONCURRENCY } from '../../config/runtime-limits';
 
@@ -346,6 +347,28 @@ export class ToolRouter implements ExternalToolDispatch {
             logger.warn(`도구 이름 별칭 해석 실패 — 원래 이름으로 진행 [${name}]: ${e instanceof Error ? e.message : String(e)}`);
             return name;
         }
+    }
+
+    /**
+     * 이 이름(`서버::도구`, 별칭은 푼 뒤)의 호출이 갈 서버 — 아래 `execute` 와 같은 순서(사용자 풀 → 전역)로 찾는다.
+     * 내 서버에 없는 도구 이름이면 이름 앞부분의 내 서버로 본다(실행기는 없는 도구라고만 답한다).
+     * `execute` 가 어디로 갈지 하나로 정해지지 않으면 undefined 다: 내 서버가 끊겨 있는데 같은 이름의 전역 도구가 있거나(전역으로 넘어간다),
+     * 전역에 없는 도구라 꺼져 있던 내 서버를 되살려 찾는 경우.
+     */
+    async serverOf(name: string, userId?: string): Promise<{ serverId: string; serverName: string } | undefined> {
+        const { getUserMCPPool } = await import('./user-pool');
+        const pool = getUserMCPPool();
+        const own = userId ? collectUserPoolTools(pool, userId) : [];
+        const mine = own.find((e) => e.tool.name === name);
+        const shared = this.externalTools.get(name);
+        if (mine) {
+            if (shared && pool.get(userId!, mine.serverId)?.getStatus().status !== 'connected') return undefined;
+            return { serverId: mine.serverId, serverName: mine.displayName };
+        }
+        if (shared) return { serverId: shared.serverId, serverName: shared.serverName };
+        const server = serverOfToolName(name);
+        const mineByName = own.find((e) => e.displayName === server);
+        return mineByName ? { serverId: mineByName.serverId, serverName: mineByName.displayName } : undefined;
     }
 
     /**

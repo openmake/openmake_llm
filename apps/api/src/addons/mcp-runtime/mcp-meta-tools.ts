@@ -11,6 +11,7 @@
 import type { MCPToolDefinition, MCPToolResult } from '../../tool-contract/types';
 import { MCP_NAMESPACE_SEPARATOR } from '../../tool-contract/types';
 import { TOOL_NAME_SUGGEST } from '../../config/tool-name-suggest';
+import type { ToolRouter } from './tool-router';
 
 export const MCP_META_TOOL_NAMES = ['mcp_list_tools', 'mcp_call'] as const;
 /** resources/prompts 메타 도구(F13.2) — 상시 노출이 아니라 의도 턴(MCP_RESOURCE_INTENT_PATTERNS)에만. */
@@ -34,6 +35,23 @@ function norm(s: string): string {
 /** 모델이 적은 서버 이름과 displayName 이 같은 서버를 가리키는가. */
 function sameServer(displayName: string, server: string): boolean {
     return norm(displayName) === norm(server) || displayName.toLowerCase() === server.toLowerCase();
+}
+
+/**
+ * mcp_call 의 `server`·`tool` 인자가 가리키는 서버와 실행할 이름(`서버::도구`) — 사용자가 설치한 서버가 먼저, 없으면 전역 서버.
+ * 실행(아래 mcp_call)과 승인 판정(runtime.resolveCallServer)이 같은 해석을 쓴다. 서버를 못 찾으면 null.
+ */
+export function mcpCallTarget(router: Pick<ToolRouter, 'getUserPoolToolGroups' | 'getGlobalToolGroups'>, userId: string, server: string, tool: string) {
+    const userGroup = router.getUserPoolToolGroups(userId).find(x => sameServer(x.displayName, server));
+    const globalGroup = userGroup ? undefined : router.getGlobalToolGroups().find(x => sameServer(x.displayName, server));
+    const g = userGroup ?? globalGroup;
+    return g ? { displayName: g.displayName, globalGroup, namespaced: `${g.displayName}${MCP_NAMESPACE_SEPARATOR}${tool}` } : null;
+}
+
+/** mcp_call 의 서버·도구 이름 인자 — 문자열이 아니면 빈 글 */
+export function mcpCallNames(args: Record<string, unknown>): { server: string; tool: string } {
+    const read = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
+    return { server: read(args.server), tool: read(args.tool) };
 }
 
 /**
@@ -138,21 +156,18 @@ const mcpCallTool: MCPToolDefinition = {
     handler: async (args, context, opts): Promise<MCPToolResult> => {
         const userId = context?.userId != null ? String(context.userId) : undefined;
         if (!context || !userId || userId === 'guest') return text('로그인 사용자만 MCP 도구를 호출할 수 있습니다.');
-        const server = typeof args.server === 'string' ? args.server.trim() : '';
-        const tool = typeof args.tool === 'string' ? args.tool.trim() : '';
+        const { server, tool } = mcpCallNames(args);
         if (!server || !tool) return text('server 와 tool 이 필요합니다.');
         const toolArgs = (args.args && typeof args.args === 'object') ? args.args as Record<string, unknown> : {};
 
         const { getUnifiedMCPClient } = await import('./unified-client');
         const router = getUnifiedMCPClient().getToolRouter();
-        const userGroup = router.getUserPoolToolGroups(userId).find(x => sameServer(x.displayName, server));
-        const globalGroup = userGroup ? undefined : router.getGlobalToolGroups().find(x => sameServer(x.displayName, server));
-        const g = userGroup ?? globalGroup;
+        const g = mcpCallTarget(router, userId, server, tool);
         if (!g) return text(`서버 '${server}' 를 찾을 수 없습니다.`);
 
         // 네임스페이스 이름으로 재구성 → executeTool 의 해석 경로 재사용(사용자 풀 우선, 없으면 전역).
         // 바깥 실행의 중단 신호를 그대로 넘긴다(#1474) — 이미 중단됐으면 디스패처가 외부 호출을 시작하지 않는다.
-        const namespaced = `${g.displayName}${MCP_NAMESPACE_SEPARATOR}${tool}`;
+        const { namespaced, globalGroup } = g;
 
         // 서버는 있는데 그 도구가 없으면 실행기·인자 검사 전에 그 서버의 도구 이름을 돌려준다(2026-12-19).
         // 종전에는 인자 차단이 먼저 나와 모델이 원인을 잘못 읽었고, 비슷한 이름이 없는 오답(execute_command ↔ start_process)

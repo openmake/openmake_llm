@@ -734,7 +734,12 @@
       "tempBlocked": "暂时阻止",
       "deniedCircuit": "多次失败，暂时停用",
       "retryInMinutes": "约 {minutes} 分钟后重试",
-      "retryWithinMinute": "1 分钟内重试"
+      "retryWithinMinute": "1 分钟内重试",
+      "serverAllowed": "此对话中已允许",
+      "serverAllowedNote": "“{server}”服务器的工具在此对话中直接执行，不再询问。",
+      "serverAllowUndo": "取消允许",
+      "serverAllowUndone": "已取消允许。从“{server}”服务器的下一次调用起会再次询问。",
+      "serverAllowUndoFailed": "无法取消允许：{error}"
     }
   },
   "compare": {
@@ -3441,7 +3446,9 @@
     "denied": "未及时响应，已拒绝",
     "expired": "此审批请求已过期或已处理。",
     "waiting": "回答正在等待您批准执行此工具",
-    "rejectReasonPlaceholder": "拒绝理由(可选)— 填写后会转达给模型"
+    "rejectReasonPlaceholder": "拒绝理由(可选)— 填写后会转达给模型",
+    "allowServer": "在此对话中始终允许此服务器",
+    "allowServerHint": "始终允许后，“{server}”服务器的所有工具在此对话中都会直接执行，不再询问。其中包括会修改或发送数据的工具；即使回答已读取网页搜索结果等外部内容，也不再询问。"
   },
   "marketplacePublish": {
     "title": "发布到市场",

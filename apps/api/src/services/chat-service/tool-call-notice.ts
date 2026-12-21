@@ -55,6 +55,7 @@ function clip(text: string, max: number): string {
  * deniedPolicy: 실행부 안 정책 거절·서킷 차단의 종류(MCPToolResult.denial.kind) — 시작 알림 뒤에 온다. deniedReason 과 함께 실리지 않는다.
  * deniedRetryAfterMs: 서킷 차단(deniedPolicy circuit)에만 — 막힌 순간 기준 차단이 풀릴 때까지 남은 시간(ms, MCPToolResult.denial.retryAfterMs).
  *   웹은 받은 시각 기준으로 "약 N분 뒤 다시"를 붙인다. 모르면 싣지 않는다.
+ * allowedServerKey·allowedServerName: 사용자가 이 대화에서 계속 허용한 외부 서버의 호출(chat-approval-grant) — 웹이 표시하고 거기서 허용을 거둔다.
  */
 export interface ToolCallSummary {
     ok: boolean;
@@ -65,6 +66,8 @@ export interface ToolCallSummary {
     deniedReason?: ApprovalRejectReason;
     deniedPolicy?: ToolPolicyDenialKind;
     deniedRetryAfterMs?: number;
+    allowedServerKey?: string;
+    allowedServerName?: string;
 }
 
 /**
@@ -102,6 +105,9 @@ export function summarizePolicyDeniedToolCall(
     return { ...summary, denied: true, deniedPolicy: denial.kind, ...(retryAfterMs !== undefined ? { deniedRetryAfterMs: retryAfterMs } : {}) };
 }
 
+/** 사용자가 이 대화에서 계속 허용한 외부 서버 — asked 는 이번 호출을 카드로 물었는가(카드에서 계속 허용을 고른 그 호출) */
+export interface AllowedServer { key: string; name: string; asked: boolean }
+
 /**
  * 실행부가 결과 글 말고 화면·답변에 따로 내는 것 — 리소스 카드, 웹검색 출처, 답변 조각, 불러온 스킬,
  * 정책 거절 표지(도구 결과의 denial — 도구 카드가 "실패" 대신 "거절됨 · 사유"로 닫는다).
@@ -112,6 +118,8 @@ export interface ToolSideOutput {
     answer?: string;
     activatedSkills?: string[];
     denial?: ToolPolicyDenial;
+    /** 이 대화에서 계속 허용한 서버의 호출이면 그 서버 */
+    allowedServer?: AllowedServer;
 }
 
 /** 알림 짝이 쓰는 콜백 — 채팅 경로의 deps 에서 두 개만 본다. */
@@ -131,7 +139,10 @@ function notifyResult(deps: ToolCallNoticeDeps, toolName: string, toolArgs: Reco
         ...(side.activatedSkills ? { activatedSkills: side.activatedSkills } : {}),
         summary: side.denial
             ? summarizePolicyDeniedToolCall(toolArgs, text, durationMs, side.denial)
-            : summarizeToolCall(toolArgs, text, durationMs),
+            : {
+                ...summarizeToolCall(toolArgs, text, durationMs),
+                ...(side.allowedServer ? { allowedServerKey: side.allowedServer.key, allowedServerName: side.allowedServer.name } : {}),
+            },
     }));
 }
 

@@ -23,7 +23,7 @@ export interface ExternalProviderDeps {
     /** MCP tool 호출 시작 콜백 (frontend "실행 중" 진행 표시용) */
     mcpToolStartCallback?: (data: { toolName: string }) => void;
     /** 채팅 도구 승인 대기 시작(W3 S3) — 사람의 승인 전엔 실행하지 않는다. args 는 비밀 값을 가린 사본 */
-    chatApprovalPendingCallback?: (p: { approvalId: string; toolName: string; args: Record<string, unknown>; riskClass: ToolRiskClass; expiresAt: number }) => void;
+    chatApprovalPendingCallback?: (p: { approvalId: string; toolName: string; args: Record<string, unknown>; riskClass: ToolRiskClass; expiresAt: number; /** 외부 서버 도구면 그 서버의 표시 이름 */ serverName?: string; /** 카드가 "이 대화에서 이 서버 계속 허용" 을 보일 수 있는가 */ canAllowServer?: boolean }) => void;
     /** 채팅 도구 승인 결정(W3 S3) — 승인·거절·만료·중단 모두 */
     chatApprovalDecidedCallback?: (p: { approvalId: string; decision: 'approved' | 'rejected'; reason?: ApprovalRejectReason }) => void;
     /** Provider usage 누적 — ChatService.lastProviderUsage setter */

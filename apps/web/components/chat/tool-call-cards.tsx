@@ -7,6 +7,7 @@ import type { ToolCallView } from "@/lib/tool-calls";
 import { retryAtOf, useDeniedLabel, useRetryNow } from "@/lib/tool-denial-labels";
 import { buildTurnSteps, type TurnStep } from "@/lib/turn-steps";
 import { cn } from "@/lib/utils";
+import { AllowedServerNote } from "./allowed-server-note";
 
 /** 단계 점 — 시안 .x-steps li::before: 7 · 세로 선(왼쪽 1.5) 위. 끝남 fg-2, 도는 중 accent + 고리, 실패 danger, 거절 warn */
 const DOT =
@@ -22,6 +23,7 @@ const ICONS = { search: Search, pages: FileText, tool: Wrench } as const;
 /**
  * 답 한 번의 단계 — 도구 호출을 사람이 읽는 줄로(시안 v2 .x-steps, L9): "웹 검색 · “검색어”" · "페이지 3곳 읽음 · 도메인" · 그 밖의 도구 이름 · 상태 · 시간.
  * 인자 · 결과 앞부분(서버가 가리고 자른 요약)이 있는 줄은 눌러 펼친다 — 종전 도구 카드가 보이던 것을 그대로 남긴다.
+ * 사용자가 이 대화에서 계속 허용한 서버의 호출은 줄에 "이 대화에서 허용됨" 을 붙이고, 펼치면 허용을 거둘 수 있다.
  * 목록 이름(aria-label)은 종전 "도구 호출" 그대로.
  */
 export function ToolCallCards({ calls, sources = [] }: { calls: readonly ToolCallView[]; sources?: readonly SearchSourceRef[] }) {
@@ -46,6 +48,7 @@ export function ToolCallCards({ calls, sources = [] }: { calls: readonly ToolCal
       {steps.map((s, i) => {
         const Icon = ICONS[s.kind];
         const details = s.calls.filter((c) => c.args || c.preview);
+        const allowed = s.calls.find((c) => c.allowedServer)?.allowedServer;
         const line = (
           <>
             <Icon className="h-[13px] w-[13px] shrink-0" aria-hidden />
@@ -54,17 +57,19 @@ export function ToolCallCards({ calls, sources = [] }: { calls: readonly ToolCal
               {s.kind === "tool" ? `· ${labelOf(s)}` : labelOf(s)}
             </span>
             {s.kind !== "tool" && s.status === "error" && <span className="shrink-0 text-danger">· {t("failed")}</span>}
+            {allowed && <span className="shrink-0 text-muted">· {t("serverAllowed")}</span>}
           </>
         );
         return (
           <li key={i} data-step-kind={s.kind} data-step-status={s.status} className={cn("relative list-none", DOT, DOT_TONE[s.status])}>
-            {details.length > 0 ? (
+            {details.length > 0 || allowed ? (
               <details className="group">
                 <summary className="flex cursor-pointer list-none items-center gap-2 rounded-sm [&::-webkit-details-marker]:hidden">
                   {line}
                   <ChevronRight className="h-3 w-3 shrink-0 text-faint transition group-open:rotate-90" aria-hidden />
                 </summary>
                 <div className="mt-1.5 space-y-1.5">
+                  {allowed && <AllowedServerNote server={allowed} />}
                   {details.map((c, j) => (
                     <div key={j} className="space-y-1.5">
                       {c.args && <ToolCallBlock title={t("args")} body={c.args} />}

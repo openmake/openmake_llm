@@ -1073,6 +1073,14 @@
               "type": "number",
               "description": "무응답 만료 시각(epoch ms) — 지나면 거절(timeout)로 끝난다"
             },
+            "serverName": {
+              "type": "string",
+              "description": "이 호출이 갈 외부 서버의 표시 이름 — 외부 서버 도구가 아니거나 서버를 찾지 못하면 없다"
+            },
+            "canAllowServer": {
+              "type": "boolean",
+              "description": "이 대화에서 그 서버를 계속 허용할 수 있는가 — true 일 때만 카드가 선택지를 보인다. 고르면 approve 본문에 `allowServerInChat: true` 를 싣고, 그 뒤 이 대화에서 그 서버의 모든 도구는 승인을 묻지 않는다. 정책이 모든 호출을 묻게 돼 있거나 다른 까닭으로도 묻는 호출이면 없다."
+            },
             "messageId": {
               "type": "string"
             }
@@ -1158,13 +1166,19 @@
                 },
                 "deniedRetryAfterMs": {
                   "type": "number"
+                },
+                "allowedServerKey": {
+                  "type": "string"
+                },
+                "allowedServerName": {
+                  "type": "string"
                 }
               },
               "required": [
                 "ok",
                 "durationMs"
               ],
-              "description": "도구 호출 요약 — 채팅의 도구 카드가 보여 준다. 결과 전문이 아니라 앞부분(서버가 자름)이다. denied: 승인을 받지 못했거나 정책·서킷이 막아 실행하지 않은 호출(ok 는 false · preview 는 모델에게 돌려준 거절 글). deniedReason: 승인 거절의 사유 — chat_approval_decided.reason 과 같은 어휘(user 사람이 거절 · timeout/parked 무응답 · unattended 승인 창을 띄울 수 없는 클라이언트 · policy_floor 정책 바닥). 시작 알림 없이 이 결과만 온다(durationMs 0). deniedPolicy: 도구 실행 안에서 정책이나 서킷이 막은 호출의 종류(ToolPolicyDenialKind, circuit 이면 \"일시 차단\") — 시작 알림 뒤에 온다(그 \"실행 중\" 항목을 닫는다). deniedReason 과 함께 실리지 않는다. deniedRetryAfterMs: 서킷 차단(deniedPolicy circuit)에만 — 막힌 순간 기준 차단이 풀릴 때까지 남은 시간(ms, 0 이상 정수). 받은 시각 기준으로 \"약 N분 뒤 다시\"를 붙인다. 모르면 없다."
+              "description": "도구 호출 요약 — 채팅의 도구 카드가 보여 준다. 결과 전문이 아니라 앞부분(서버가 자름)이다. denied: 승인을 받지 못했거나 정책·서킷이 막아 실행하지 않은 호출(ok 는 false · preview 는 모델에게 돌려준 거절 글). deniedReason: 승인 거절의 사유 — chat_approval_decided.reason 과 같은 어휘(user 사람이 거절 · timeout/parked 무응답 · unattended 승인 창을 띄울 수 없는 클라이언트 · policy_floor 정책 바닥). 시작 알림 없이 이 결과만 온다(durationMs 0). deniedPolicy: 도구 실행 안에서 정책이나 서킷이 막은 호출의 종류(ToolPolicyDenialKind, circuit 이면 \"일시 차단\") — 시작 알림 뒤에 온다(그 \"실행 중\" 항목을 닫는다). deniedReason 과 함께 실리지 않는다. deniedRetryAfterMs: 서킷 차단(deniedPolicy circuit)에만 — 막힌 순간 기준 차단이 풀릴 때까지 남은 시간(ms, 0 이상 정수). 받은 시각 기준으로 \"약 N분 뒤 다시\"를 붙인다. 모르면 없다. allowedServerKey·allowedServerName: 사용자가 이 대화에서 계속 허용한 외부 서버의 호출 — 묻지 않고 실행했거나, 방금 카드에서 계속 허용을 골랐다. 허용 취소(DELETE /api/chat/approvals/allowed/:sessionId/:serverKey)에 쓴다."
             },
             "messageId": {
               "type": "string"

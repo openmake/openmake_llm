@@ -62,6 +62,15 @@ export interface McpServerConnection {
     managePath?: string;
 }
 
+/** 도구 호출이 갈 외부 서버 — 이름은 바뀔 수 있어 같은 서버인지는 serverId 로 본다 */
+export interface ToolCallServer {
+    serverId: string;
+    /** 화면에 보일 이름 */
+    serverName: string;
+    /** 실행될 도구의 이름(`서버::도구`) — 별칭·메타 도구를 푼 뒤 */
+    toolName: string;
+}
+
 export interface ToolRuntime {
     /** LLM function-calling 형식의 도구 목록. userContext 가 있으면 그 사용자의 외부 도구도 포함된다. */
     listLLMTools(userContext?: { userId: string }): Promise<ToolDefinition[]>;
@@ -110,6 +119,12 @@ export interface ToolRuntime {
      * 푸는 자리. 런타임이 없거나 감쌀 것이 없으면 입력 그대로 돌려준다(순수 함수).
      */
     normalizeToolCall(name: string, args: Record<string, unknown>): { name: string; args: Record<string, unknown> };
+    /**
+     * 이 호출이 실제로 갈 외부 서버 — 실행 경로와 같은 해석(메타 도구의 서버 인자·별칭·사용자 서버 우선)이다. 채팅 승인의 "이 대화에서
+     * 이 서버 계속 허용" 이 묶음을 정할 때 쓴다. 외부 서버 호출이 아니거나 어느 서버인지 하나로 정해지지 않으면 null(호출부는 묻는다).
+     * 선택 — 외부 서버가 없는 런타임에는 없다.
+     */
+    resolveCallServer?(userId: string, name: string, args: Record<string, unknown>): Promise<ToolCallServer | null>;
     /**
      * 사용자 외부 도구의 서버별 묶음 — "설치=기본 ON" 자동 노출(cap·breadth slot)의 입력.
      * 내장 전용 런타임에는 외부 서버가 없으므로 빈 배열.

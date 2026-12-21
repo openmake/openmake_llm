@@ -17,7 +17,7 @@ import { CHAT_DELEGATE_TOOL_NAME, runChatDelegate } from './chat-delegate';
 import { SPAWN_AGENTS_TOOL_NAME, runChatSpawnAgents } from '../agent-spawn/spawn-agents';
 import { isOrchestrationTool, runOrchestrationTool } from './orchestration-dispatch';
 import { executeExternalTool } from './external-tool-exec';
-import { abortedToolResult, isToolErrorResult, notifyToolCallDenied, runToolCallWithNotice } from './tool-call-notice';
+import { abortedToolResult, isToolErrorResult, notifyToolCallDenied, runToolCallWithNotice, type AllowedServer } from './tool-call-notice';
 import { recordDelegatedTask } from './delegated-task-record';
 import { captureOdArtifactHtml, normalizeOdToolCall, type OdArtifactCapture } from './external-deterministic-append';
 import { prefetchReadOnlyCalls } from '../tool-parallel';
@@ -36,6 +36,7 @@ import type { TaskSandboxApprovalPolicy } from '../../config/task-sandbox';
 import { requiresApproval, stripApprovalGatedTools, type ApprovalRejectReason } from '../task-sandbox/approval-gate';
 import { floorDeniedUnderPolicy } from '../task-sandbox/approval-floor';
 import { hasChatApprovalChannel, rejectWithoutApprovalChannel, requestChatApproval, resolveChatApprovalPolicy } from './chat-approval';
+import { callServerOf, closeGrantOffer, grantOfferFor, isGranted, openGrantOffer } from './chat-approval-grant';
 import { wroteAddressOf } from './install-intent';
 import { batchTaintJudge, notePostTaintResultUrls, noteSearchResultUrls, type TaintedQueryBudget, type TaintedQueryRule } from './chat-taint-rules';
 import { getChatApprovalDeniedResult } from '../../prompts/chat-approval';
@@ -159,6 +160,7 @@ interface ChatToolDenial { text: string; reason: ApprovalRejectReason | undefine
  * 승인 채널·앞선 무응답과 무관하게 레지스트리가 대기 없이 policy_floor 로 거절하고 감사한다(바닥은 정책으로 내려가지 않는다 — #1469,
  * 설계 2026-10-22 §2.3). 묻는 바닥(memory_save·사이트 쓰기)은 none 에서도 종전 승인 경로를 탄다.
  * 대기 없이 끝난 거절(승인 채널 없음·앞선 무응답·policy_floor)은 알릴 대기 카드가 없어 decided 를 보내지 않는다.
+ * 사용자가 이 대화에서 계속 허용한 외부 서버의 호출은 묻지 않는다 — 승인 채널이 없거나 앞선 승인이 무응답이어도 이미 받은 허락이다(chat-approval-grant).
  */
 async function gateChatToolCall(p: {
     deps: ExternalProviderDeps;
@@ -175,11 +177,20 @@ async function gateChatToolCall(p: {
     queryRule?: TaintedQueryRule;
     /** 승인 대상이었고 승인(사람의 결정·대화 자동승인·이어받은 승인)으로 끝났을 때 — 오염 뒤 검색의 결과를 근거로 남길지 정한다. */
     onApproved?: () => void;
+    /** 이 대화에서 계속 허용한 서버의 호출일 때 — 기록이 있어 묻지 않았거나(asked false), 이 카드에서 계속 허용을 골랐다(asked true). */
+    onServerAllowed?: (server: AllowedServer) => void;
 }): Promise<ChatToolDenial | null> {
     const { deps, req, tc, policy, userId } = p;
     const args = tc.args as Record<string, unknown>;
     if (!requiresApproval(policy, tc.name, args, { taintedContext: p.taintedContext })) return null;
     const chatId = req.sessionId || userId;
+    const server = await callServerOf(userId, tc.name, args);
+    const offer = grantOfferFor({ policy, sessionId: req.sessionId, userId, role: deps.currentUserContext?.role, toolName: tc.name, args, server });
+    if (offer && await isGranted(offer)) {
+        logger.info(`[chat:${chatId}] 이 대화에서 계속 허용한 서버라 묻지 않는다: ${server?.toolName}`);
+        p.onServerAllowed?.({ key: offer.scopeKey, name: offer.scopeLabel, asked: false });
+        return null;
+    }
     // 검색어 자체는 남기지 않는다 — 비밀이 실렸을 수 있다(규칙 이름만)
     if (p.queryRule) logger.info(`[chat:${chatId}] 오염 뒤 검색어 규칙(${p.queryRule})으로 승인 필요: ${tc.name}`);
     const floorDenied = floorDeniedUnderPolicy(policy, tc.name, args) !== null;
@@ -203,9 +214,11 @@ async function gateChatToolCall(p: {
         ...(req.abortSignal ? { signal: req.abortSignal } : {}),
         onPending: (pa) => {
             shown.approvalId = pa.approvalId;
+            if (offer) openGrantOffer(pa.approvalId, offer);
             notifySafely('대기', () => deps.chatApprovalPendingCallback?.({
                 approvalId: pa.approvalId, toolName: pa.toolName, args: pa.args, riskClass: pa.riskClass,
                 expiresAt: pa.createdAt + CHAT_TOOL_APPROVAL.TIMEOUT_MS,
+                ...(server ? { serverName: server.serverName } : {}), ...(offer ? { canAllowServer: true } : {}),
             }));
         },
     });
@@ -213,10 +226,12 @@ async function gateChatToolCall(p: {
     if (r.reason === 'timeout') p.state.approvalUnanswered = true;
     const approvalId = shown.approvalId;
     if (approvalId) {
+        closeGrantOffer(approvalId);
         notifySafely('결정', () => deps.chatApprovalDecidedCallback?.({ approvalId, decision: r.decision, ...(r.reason ? { reason: r.reason } : {}) }));
     }
     if (r.decision === 'approved') {
         p.onApproved?.();
+        if (offer && await isGranted(offer)) p.onServerAllowed?.({ key: offer.scopeKey, name: offer.scopeLabel, asked: true });
         return null;
     }
     return deny(r.reason);
@@ -289,9 +304,10 @@ export async function runToolCallBatch(params: {
     // 오염되지 않았으면 오염 전 근거(한 번에 부른 호출들은 배치 시작 문맥을 보고 정해졌다 — taintedAtStart), 오염돼 있었으면 검색어 규칙을 통과해
     // 승인 없이 나갔거나 사용자가 승인한 검색만 오염 뒤 근거(judge.resultBasis). 규칙에 걸린 채 나간 검색어는 외부 내용이 결과를 가리키게 할 수 있다.
     const approvedByUser = new Set<ExternalToolCall>();
+    const allowedServers = new Map<ExternalToolCall, AllowedServer>();
     const runTool = async (tc: ExternalToolCall): Promise<string> => {
         const sources: SearchSourceRef[][] = [];
-        const text = await executeExternalTool(deps, tc.name, tc.args as Record<string, unknown>, sources, req.abortSignal, state.answers);
+        const text = await executeExternalTool(deps, tc.name, tc.args as Record<string, unknown>, sources, req.abortSignal, state.answers, allowedServers.get(tc));
         state.toolSources.push(...sources);
         const basis = judge.resultBasis(tc, approvedByUser.has(tc));
         if (basis === 'pre') noteSearchResultUrls(state, sources.flat());
@@ -335,6 +351,7 @@ export async function runToolCallBatch(params: {
                 deps, req, tc, policy, taintedContext: taintedFor(tc), hasChannel, userId,
                 langCode: ctx.resolvedLanguage || req.userLanguagePreference, state, queryRule: judge.queryRule(tc),
                 onApproved: () => { approvedByUser.add(tc); },
+                onServerAllowed: (server) => { allowedServers.set(tc, server); },
             });
         const denied = tc.name === ASK_USER_TOOL_NAME ? ASK_USER_NOT_A_QUESTION : denial?.text ?? null;
         if (denied === null && skipIfAborted(tc)) continue; // 승인 대기 중 중단 — 승인이 났어도 실행하지 않는다(거절이면 그 문구를 그대로 쓴다)
