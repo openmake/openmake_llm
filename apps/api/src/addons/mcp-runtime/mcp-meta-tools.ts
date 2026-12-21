@@ -16,9 +16,6 @@ export const MCP_META_TOOL_NAMES = ['mcp_list_tools', 'mcp_call'] as const;
 /** resources/prompts 메타 도구(F13.2) — 상시 노출이 아니라 의도 턴(MCP_RESOURCE_INTENT_PATTERNS)에만. */
 export const MCP_RESOURCE_META_TOOL_NAMES = ['mcp_list_resources', 'mcp_read_resource', 'mcp_get_prompt'] as const;
 
-/** 연결된 서버의 도구인가 (`서버::도구`) */
-export const isServerToolName = (name: string): boolean => name.includes(MCP_NAMESPACE_SEPARATOR);
-
 /** 서버 도구의 서버 이름(`서버::도구` 의 앞부분) — 서버 도구가 아니면 null */
 export const serverOfToolName = (name: string): string | null => {
     const i = name.indexOf(MCP_NAMESPACE_SEPARATOR);

@@ -13,6 +13,8 @@ jest.mock('../../../services/addon/integration-gate', () => ({ integrationGate: 
 
 import { streamFromExternalProvider } from '../../../services/chat-service/external-fallback';
 import { __setChatTurnIntegrationsForTest } from '../../../services/chat-service/turn-integrations';
+import { selectTurnTools } from '../../../services/chat-service/chat-tool-selection';
+import { isArtifactIntentTurn } from '../../../services/chat-service/external-tool-plan';
 import { getArtifactGuide } from '../../../prompts/artifact-guide';
 import { mcpRuntimeChatIntegration } from '../chat-integration';
 import { setConnectedServerSource } from '../connected-servers';
@@ -60,7 +62,7 @@ describe('그 서버가 없는 사용자 — 시스템 프롬프트 어디에도
     it.each([['ko', LANDING], ['ko', LAW], ['en', 'Make an HTML landing page for my company']] as const)('%s: %s', async (lang, message) => {
         const system = await systemPromptOf({ servers: ['law-mcp'], message, lang });
         expect(system).toContain('📦 Artifacts'); // 산출물 안내는 그대로 실렸다
-        expect(system).toContain('- law-mcp: law-mcp 소개'); // 메타 도구가 실린 턴(목록이 보이는 최악의 조건)
+        expect(system).toContain('- law-mcp: law-mcp 소개'); // 메타 도구를 넣어 본 턴(목록이 보이는 최악의 조건 — 앱은 산출물 턴이면 의도가 있을 때만 싣는다, 아래)
         expect(system).not.toMatch(/open-design/i);
     });
 
@@ -100,6 +102,51 @@ describe('그 서버가 있는 사용자 — 안내가 실리고, 연속 두 턴
     it('메타 도구가 없는 턴이라도 그 서버 도구가 직접 실렸으면 싣는다', async () => {
         const system = await systemPromptOf({ servers: [], message: 'open-design 으로 랜딩 페이지 만들어줘', tools: ['open-design::list_projects', 'web_search'] });
         expect(system).toContain(GUIDE.ko);
+    });
+});
+
+// 2026-12-21: 산출물 턴의 메타 도구는 다른 곳의 자료를 쓰라는 말이 있을 때만 — 위는 도구를 넣어 준 조각 판정, 여기는 앱이 고른 도구 그대로.
+describe('앱이 고른 도구 그대로 — 의도 없는 산출물 턴에는 메타 도구·서버 목록·서버별 안내가 없다', () => {
+    const POOL = ['law-mcp::search_law', 'open-design::list_projects'];
+    const pick = (message: string, direct: string[] = []) => selectTurnTools({
+        allTools: ['mcp_list_tools', 'mcp_call', 'web_search', ...POOL].map(tool), merged: [], userMcpAutoOn: direct.map(tool),
+        message, artifactTurn: isArtifactIntentTurn({ message }),
+    }).map((t) => t.function.name);
+    const servers = ['law-mcp', 'open-design'];
+
+    it('산출물 턴 + 서버 연결 + 의도 없음 → 메타 도구 0 · 목록 0 · 서버별 안내 0', async () => {
+        const tools = pick(LANDING);
+        expect(tools.filter((n) => n.startsWith('mcp_'))).toEqual([]);
+        const system = await systemPromptOf({ servers, message: LANDING, tools });
+        expect(system).toContain('📦 Artifacts');
+        expect(system).not.toContain('mcp_server_list');
+        expect(system).not.toMatch(/open-design|law-mcp/i);
+    });
+
+    it('산출물 턴 + 다른 곳의 자료를 쓰라는 말 → 메타 도구·목록·서버별 안내가 실린다', async () => {
+        const message = '연결된 법령 서버에서 근로기준법 연차휴가 조문을 찾아서 직원용 안내문을 HTML 한 파일로 만들어줘';
+        const tools = pick(message);
+        expect(tools).toEqual(expect.arrayContaining(['mcp_list_tools', 'mcp_call']));
+        const system = await systemPromptOf({ servers, message, tools });
+        expect(system).toContain('- law-mcp: law-mcp 소개');
+        expect(system).toContain(GUIDE.ko);
+    });
+
+    it('일반 턴 → 종전과 같다(메타 도구·목록)', async () => {
+        const tools = pick(LAW);
+        expect(tools).toEqual(expect.arrayContaining(['mcp_list_tools', 'mcp_call']));
+        expect(await systemPromptOf({ servers, message: LAW, tools })).toContain('- law-mcp: law-mcp 소개');
+    });
+
+    it('서버 이름을 말한 산출물 턴 → 그 서버 도구는 직접 실리고, 메타 도구·목록 없이 그 서버 안내만', async () => {
+        const message = 'open-design 으로 회사 소개 랜딩 페이지를 HTML 한 파일로 만들어줘';
+        const tools = pick(message, ['open-design::list_projects']);
+        expect(tools).toContain('open-design::list_projects');
+        expect(tools.filter((n) => n.startsWith('mcp_'))).toEqual([]);
+        const system = await systemPromptOf({ servers, message, tools });
+        expect(system).toContain(GUIDE.ko);
+        expect(system).not.toContain('mcp_server_list');
+        expect(system).not.toContain('law-mcp');
     });
 });
 
