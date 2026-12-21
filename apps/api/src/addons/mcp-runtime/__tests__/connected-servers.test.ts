@@ -1,7 +1,7 @@
 /**
  * 연결된 MCP 서버 목록 — 한 줄 소개 고르기·다듬기·상한·순서, 그리고 같은 상태면 같은 글(prefix cache).
  */
-import { canReachServers, connectedServersPrompt, formatConnectedServers, introductionOf } from '../connected-servers';
+import { canReachServers, connectedServersPrompt, connectedServersPromptOfTurn, formatConnectedServers, introductionOf, setConnectedServerSource } from '../connected-servers';
 import type { ConnectedServerRow, ConnectedServerSource } from '../data/mcp-server-introduction-repository';
 
 const LIMITS = { MAX_SERVERS: 30, MAX_CHARS: 3000, INTRO_MAX_CHARS: 100, NAME_MAX_CHARS: 64, FALLBACK_TOOL_NAMES: 3 };
@@ -109,5 +109,31 @@ describe('connectedServersPrompt', () => {
         expect(await connectedServersPrompt('u1', { ...LIMITS, MAX_SERVERS: 0 }, s)).toBeUndefined();
         expect(await connectedServersPrompt('guest', LIMITS, s)).toBeUndefined();
         expect(s.listConnectedServers).not.toHaveBeenCalled();
+    });
+
+    describe('connectedServersPromptOfTurn — 한 요청에 한 번', () => {
+        afterEach(() => setConnectedServerSource(null));
+
+        it('같은 요청 객체면 동시에 물어도 한 번만 조회하고, 요청 객체가 없으면 그때그때 조회한다', async () => {
+            const s = source([row('a', { title: '첫째' })]);
+            setConnectedServerSource(s);
+            const turn = {};
+            const [first, second] = await Promise.all([connectedServersPromptOfTurn('u1', turn), connectedServersPromptOfTurn('u1', turn)]);
+            expect(first).toContain('- a: 첫째');
+            expect(second).toBe(first);
+            expect(s.listConnectedServers).toHaveBeenCalledTimes(1);
+            await connectedServersPromptOfTurn('u1', undefined);
+            await connectedServersPromptOfTurn('u1', undefined);
+            expect(s.listConnectedServers).toHaveBeenCalledTimes(3);
+        });
+
+        it('실패는 남기지 않는다 — 계획 단계 조회가 실패해도 본 모델은 다시 조회한다', async () => {
+            const s = source([row('a')]);
+            s.listConnectedServers.mockRejectedValueOnce(new Error('db down'));
+            setConnectedServerSource(s);
+            const turn = {};
+            await expect(connectedServersPromptOfTurn('u1', turn)).rejects.toThrow('db down');
+            expect(await connectedServersPromptOfTurn('u1', turn)).toContain('- a');
+        });
     });
 });

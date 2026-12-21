@@ -9,6 +9,7 @@ import { MCP_META_TOOL_NAMES } from '../mcp-meta-tools';
 import { selectTurnTools } from '../../../services/chat-service/chat-tool-selection';
 import { __setChatTurnIntegrationsForTest } from '../../../services/chat-service/turn-integrations';
 import { allowedWhenInternalOnly } from '../../../config/egress-policy';
+import { MCP_CONNECTED_SERVERS } from '../../../config/mcp-connected-servers';
 import { setConnectedServerSource } from '../connected-servers';
 import { setServerGuideSource } from '../server-guides';
 import { SERVER_ARTIFACT_GUIDES } from '../server-guides-prompt';
@@ -129,6 +130,54 @@ describe('연결된 서버 목록(userSystemPromptPart) — 두 메타 도구가
 
     it('도구를 못 쓰는 모델(도구 없음)에도 없다', async () => {
         expect(await part([])).toBeUndefined();
+    });
+
+    // 계획 단계는 도구 목록이 정해지기 전이다 — 메타 도구가 빠질 턴에 목록을 알리면 웹 검색만 빠지고 서버도 못 부른다.
+    describe('계획 단계 문맥(plannerContextPart) — 도구 선별과 같은 판정', () => {
+        const planner = (message: string, artifact: boolean, turn?: object) => mcp.plannerContextPart!({ userId: 'u1', message, artifact, turn });
+
+        it.each([
+            ['일반 턴', '민법 제750조 내용 알려줘', false],
+            ['인사', '안녕', false],
+            ['의도 없는 산출물 턴', ARTIFACT, true],
+            ['자료를 정리하는 보고서 턴', '근로기준법 개정 내용을 보고서로 정리해줘', true],
+            ['다른 곳의 자료를 쓰라는 산출물 턴', '연동된 법령 서버로 근로기준법 안내문을 html 로 만들어줘', true],
+        ])('%s: 메타 도구가 실리는 턴에만, 본 모델이 받는 것과 같은 글을 낸다', async (_what, message, artifact) => {
+            const tools = turnTools(message, artifact);
+            expect(await planner(message, artifact)).toBe(await part(tools));
+            expect((await planner(message, artifact)) !== undefined).toBe(META.every((m) => tools.includes(m)));
+        });
+
+        it('의도 없는 산출물 턴에는 조회하지 않는다', async () => {
+            expect(await planner(ARTIFACT, true)).toBeUndefined();
+            expect(listConnectedServers).not.toHaveBeenCalled();
+        });
+
+        it('연결된 서버가 없으면 없다', async () => {
+            listConnectedServers.mockResolvedValueOnce({ rows: [], total: 0 });
+            expect(await planner('민법 제750조 내용 알려줘', false)).toBeUndefined();
+        });
+
+        it('목록을 끄면(MCP_CONNECTED_SERVERS_MAX=0) 계획 단계에도 없다', async () => {
+            const limits = MCP_CONNECTED_SERVERS as { MAX_SERVERS: number };
+            const kept = limits.MAX_SERVERS;
+            limits.MAX_SERVERS = 0;
+            try {
+                expect(await planner('민법 제750조 내용 알려줘', false)).toBeUndefined();
+            } finally {
+                limits.MAX_SERVERS = kept;
+            }
+            expect(listConnectedServers).not.toHaveBeenCalled();
+        });
+
+        it('한 요청에서 계획 단계와 시스템 프롬프트가 목록을 한 번만 조회한다 — 다른 요청은 다시 조회한다', async () => {
+            const [turn, tools] = [{}, turnTools('민법 제750조 내용 알려줘', false)];
+            const planned = await planner('민법 제750조 내용 알려줘', false, turn);
+            expect(await mcp.userSystemPromptPart!({ userId: 'u1', toolNames: tools, turn })).toBe(planned);
+            expect(listConnectedServers).toHaveBeenCalledTimes(1);
+            await planner('민법 제750조 내용 알려줘', false, {});
+            expect(listConnectedServers).toHaveBeenCalledTimes(2);
+        });
     });
 });
 

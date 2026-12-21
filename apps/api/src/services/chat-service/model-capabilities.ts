@@ -143,6 +143,16 @@ export async function resolveModelCapabilities(
     return { caps: heuristic, source: 'heuristic' };
 }
 
+/** 이 채팅 모델이 도구를 부를 수 있는가 — 도구 계획(`runExternalStream`)과 같은 해석. 알 수 없으면 false */
+export async function chatModelCallsTools(...args: Parameters<typeof resolveModelCapabilities>): Promise<boolean> {
+    try {
+        return (await resolveModelCapabilities(...args)).caps.toolCalling;
+    } catch (e) {
+        logger.debug(`도구 호출 가능 여부 판정 실패 — 못 부르는 것으로 본다: ${e instanceof Error ? e.message : e}`);
+        return false;
+    }
+}
+
 /**
  * 외부 모델의 vision 만 프로필 → 운영자 카탈로그 순으로 본다(resolveModelCapabilities 의 ③·③' 와 같은 우선순위).
  * provider 객체가 없는 호출부(작업 role 해석 결과)용 — 적힌 값이 없으면 undefined(모름)이고, 휴리스틱은 쓰지 않는다.
