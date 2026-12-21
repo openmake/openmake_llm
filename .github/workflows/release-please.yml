@@ -40,7 +40,7 @@ jobs:
             echo "::error::Set OMK_AUTOMATION_TOKEN (GitHub App or PAT); release PRs need a separate credential to trigger CI. OMK_PROMOTE_TOKEN is accepted for migration."
             exit 1
           fi
-      - uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
+      - uses: googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759 # v5.0.3
         id: release
         with:
           token: ${{ secrets.OMK_AUTOMATION_TOKEN || secrets.OMK_PROMOTE_TOKEN }}
