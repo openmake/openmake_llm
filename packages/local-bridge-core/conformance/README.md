@@ -16,13 +16,13 @@ openmake_llm 의 `apps/openmake-code` 는 동결 사본이라 이 폴더가 바�
 ## 규칙
 
 - **기준은 TS 의 현재 동작이다.** 기대값은 손으로 쓰지 않고, 사례 입력을 적은 뒤 TS 구현을 돌려 나온 값을 넣고 사람이 읽어 확인한다. TS 동작이 이상해 보여도 이식 PR 에서 고치지 않는다.
-- 두 러너는 이 폴더의 `*.json` 을 모두 열거한다. 자기가 모르는 suite 가 있으면 실패한다. suite 는 두 러너와 같은 PR 에서만 더한다.
+- 두 러너는 이 폴더의 `*.json` 을 모두 열거한다. 자기가 모르는 suite 가 있으면 실패한다. suite 를 더할 때 TS 러너는 fixture 와 같은 openmake_llm PR 에서 늘리고, Rust 러너는 그 fixture 가 `main` 에 오른 뒤 openmake_code 의 동기화 PR(`contracts-sync` — 예약을 기다리지 않고 손으로 부를 수 있다)에 Rust 변경을 함께 올려 늘린다. Rust 러너는 suite 목록과 키를 정확히 대조해 모르는 것을 만나면 실패하므로, 그 사이 동기화 PR 의 Rust 검사는 Rust 변경이 함께 오를 때까지 깨진다.
 - 판정 사례뿐 아니라 규칙 표(차단 패턴의 `source`·`flags`·사유, 환경변수 허용 목록 등)도 fixture 에 두고 양쪽이 자기 표와 같은지 본다.
 - 공통 머리: `{ "suite": "<파일 이름>", "version": 1, ... }`.
 - 보이지 않는 문자(제어 문자·유니코드 공백 등)는 `\uXXXX` 로 적는다.
 - 경로는 합성 경로(`/work/repo`)만 쓴다. 홈은 자리표시 `{{HOME}}` 이고 러너가 채운다(TS 는 실제 홈의 realpath, Rust 는 인자로 넘기는 임의 홈).
 - 사례 id 는 묶음 안에서 겹치지 않는다. 사례가 0개인 묶음은 실패한다(두 러너 모두).
-- `scope`·`file-kinds`·`request-guard` 는 두 러너가 모양도 본다 — 최상위 묶음 이름, 사례·요청·단계·`after` 의 키(정해진 키만, 오타는 실패), `requests`·`steps` 가 0개인 사례는 실패. 새 키를 쓰려면 두 러너의 허용 목록을 같은 PR 에서 늘린다.
+- `scope`·`file-kinds`·`request-guard` 는 두 러너가 모양도 본다 — 최상위 묶음 이름, 사례·요청·단계·`after` 의 키(정해진 키만, 오타는 실패), `requests`·`steps` 가 0개인 사례는 실패. 새 키도 suite 와 같다 — TS 러너의 허용 목록은 fixture 와 같은 openmake_llm PR 에서, Rust 러너의 허용 목록은 그 동기화 PR 에서 늘린다(그 사이 Rust 러너는 모르는 키로 실패한다).
 
 ### 파일 시스템을 만지는 suite (`scope.fs`·`file-kinds`)
 

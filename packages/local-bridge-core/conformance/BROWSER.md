@@ -10,7 +10,7 @@
 ## 규칙
 
 - **파일 나눔**: `browser-` 로 시작하는 파일은 브라우저 러너 몫이고, 코어 러너(`conformance.test.ts`·`tests/conformance.rs`)는 건너뛴다. 두 브라우저 러너는 `browser-*.json` 목록이 자기가 아는 suite 와 정확히 같은지 본다 — 모르는 파일·빠진 파일은 실패한다.
-- **모양 검사**: 두 러너가 같은 표로 최상위 키·묶음 이름·사례 키(`id`·`input`·`expect`, 파일 suite 는 `setup`·`after` 를 더한다)·입력 키(필수·선택)를 본다. 모르는 키·빠진 키·빈 묶음·id 중복은 실패한다. 새 키는 두 러너의 표를 같은 PR 에서 늘린다.
+- **모양 검사**: 두 러너가 같은 표로 최상위 키·묶음 이름·사례 키(`id`·`input`·`expect`, 파일 suite 는 `setup`·`after` 를 더한다)·입력 키(필수·선택)를 본다. 모르는 키·빠진 키·빈 묶음·id 중복은 실패한다. 새 키는 TS 러너의 표를 fixture 와 같은 openmake_llm PR 에서, Rust 러너의 표를 그 fixture 가 `main` 에 오른 뒤 openmake_code 의 동기화 PR(`contracts-sync`)에서 늘린다 — 그 사이 Rust 러너는 모르는 키로 실패한다(`README.md` 규칙과 같다).
 - **입력의 "없음"**: JS `undefined` 는 키를 빼서 적는다(`{"input": {}}` → `classifyBrowserAction(undefined)`). `null` 은 `null` 이다.
 - **`divergence`·`rustExpect` 를 쓰지 않는다**(있으면 실패). Rust 가 일부러 다르게 하는 자리는 fixture 에 넣지 않고 Rust 단위 테스트로 고정한다(아래 "fixture 에 넣지 않는 차이").
 - 주소는 `example.com`·`example.org`(하위 이름 포함)·`localhost`·`127.0.0.1`·`[::1]` 만, 경로는 `/work/…` 합성 경로나 `{{TMP}}` 만 쓴다.
