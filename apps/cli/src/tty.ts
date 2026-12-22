@@ -46,7 +46,10 @@ export class Tty {
     private async ask(question: string): Promise<string | null> {
         const { input, output } = this;
         const ended = (): boolean => input.readableEnded || input.destroyed;
-        if (input.isTTY && !ended()) await this.dropTypedAhead();
+        if (input.isTTY && !ended() && await this.dropTypedAhead()) {
+            this.interrupt();
+            return new Promise(() => { /* 아래 SIGINT 와 같다 — 답으로 치지 않는다 */ });
+        }
         if (ended()) return null;
         return new Promise((resolve) => {
             const rl = readline.createInterface({ input, output });
@@ -59,19 +62,27 @@ export class Tty {
         });
     }
 
-    /** 이미 친 글을 버린다. 아직 Enter 를 치지 않은 글자도 다음 질문의 답 앞에 붙으므로, 줄 단위 처리를 끄고 함께 읽어 버린다. */
-    private async dropTypedAhead(): Promise<void> {
+    /**
+     * 이미 친 글을 버린다. 아직 Enter 를 치지 않은 글자도 다음 질문의 답 앞에 붙으므로, 줄 단위 처리를 끄고 함께 읽어 버린다.
+     * 그 사이에 Ctrl+C 를 쳤으면 true — 도중에 무엇이 던져도 터미널을 되돌리고 나서 부른 쪽이 처리한다.
+     */
+    private async dropTypedAhead(): Promise<boolean> {
         const { input } = this;
-        const drop = (chunk: Buffer | string): void => { if (chunk.toString().includes(CTRL_C)) this.interrupt(); };
+        let interrupted = false;
+        const drop = (chunk: Buffer | string): void => { interrupted ||= chunk.toString().includes(CTRL_C); };
         input.setRawMode(true);
-        input.on('data', drop);
-        input.resume();
-        await new Promise((r) => { setTimeout(r, TYPED_AHEAD_DROP_MS); });
-        // 이벤트 루프가 막혀 있었으면 타이머가 읽기보다 먼저 온다 — 읽을 차례를 한 번 준다.
-        await new Promise((r) => { setImmediate(r); });
-        input.off('data', drop);
-        input.pause();
-        input.setRawMode(false);
+        try {
+            input.on('data', drop);
+            input.resume();
+            await new Promise((r) => { setTimeout(r, TYPED_AHEAD_DROP_MS); });
+            // 이벤트 루프가 막혀 있었으면 타이머가 읽기보다 먼저 온다 — 읽을 차례를 한 번 준다.
+            await new Promise((r) => { setImmediate(r); });
+        } finally {
+            input.off('data', drop);
+            input.pause();
+            input.setRawMode(false);
+        }
+        return interrupted;
     }
 }
 

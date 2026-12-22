@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
-import { DIST } from './fake-server.mjs';
+import { DIST, fakeServer, runCli, tempHome } from './fake-server.mjs';
 
 const require = createRequire(import.meta.url);
 const { visibleLine, visibleText, visibleQuestion, visibleNumbered } = require(join(DIST, 'visible.js'));
@@ -23,6 +23,18 @@ test('ordinary text is unchanged; only long text keeps its line breaks', () => {
     for (const f of [visibleLine, visibleText, visibleQuestion]) assert.equal(f(s), s);
   }
   assert.equal(visibleText('가\n\n나\r\n'), '가\n\n나\\r\n');
+});
+
+test('show --diff keeps the tabs of the changes, and nothing else hidden; the result above it shows its tabs', async (t) => {
+  const server = await fakeServer(t, (_method, url) => {
+    if (url === '/api/agent-tasks/task-1') return { task: { id: 'task-1', status: 'completed', result: 'a\tb' } };
+    if (url === '/api/agent-tasks/task-1/steps') return { steps: [{ step_number: 1, step_type: 'diff', content: '+\tif ok {\r\n+\t\trun()\x1b[2K\u202e' }], total: 1 };
+    return undefined;
+  });
+  const { code, out } = await runCli(tempHome(t, { serverUrl: server.url }), ['show', 'task-1', '--diff']);
+  assert.equal(code, 0);
+  assert.ok(out.includes('+\tif ok {\\r\n+\t\trun()\\x1b[2K\\u{202e}\n'), JSON.stringify(out));
+  assert.ok(out.includes('\na\\tb\n'), JSON.stringify(out));
 });
 
 test('lines of a command are numbered and lines of a question are marked', () => {

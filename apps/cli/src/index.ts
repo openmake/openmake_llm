@@ -25,7 +25,7 @@ import { prompt, requireConfig } from './cli-common';
 import { execConfirm } from './exec-confirm';
 import { cmdShare } from './share';
 import { tty } from './tty';
-import { visibleLine, visibleText } from './visible';
+import { visibleDiff, visibleLine, visibleText } from './visible';
 
 /**
  * 자기 소켓의 브리지 등록(bridge_ready)을 기다리는 상한(ms) — hello 지연 0.3초 + 서버 생존 확인 5초 + 같은 기기에
@@ -330,7 +330,7 @@ async function cmdShow(taskId: string, opts: { steps: boolean; diff: boolean }):
     }
     if (opts.diff) {
         console.log('\n\x1b[1m변경분\x1b[0m');
-        console.log(diffs.length ? visibleText(diffs.map((d) => d.content ?? '').join('\n')) : '  (변경분 없음 — worktree 격리가 없었거나 변경이 없었다)');
+        console.log(diffs.length ? visibleDiff(diffs.map((d) => d.content ?? '').join('\n')) : '  (변경분 없음 — worktree 격리가 없었거나 변경이 없었다)');
     }
     if (!opts.steps && !opts.diff && (steps.length > 0 || diffs.length > 0)) {
         console.log(`\n\x1b[2m--steps 로 진행 기록, --diff 로 변경분을 볼 수 있습니다.\x1b[0m`);

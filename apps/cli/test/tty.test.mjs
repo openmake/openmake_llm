@@ -102,8 +102,26 @@ test('Ctrl+C is not an answer — it goes to the process, also in the moment bef
   const other = open();
   other.input.write('\x03');
   void ask(other.tty, 'q? ');
-  await wait(20);
+  await wait(150);
   assert.equal(other.interrupts(), 1);
+  assert.equal(other.text(), '');
+  assert.equal(other.input.isRaw, false);
+});
+
+test('the terminal is put back when something throws while typed-ahead text is dropped', async () => {
+  const broken = fakeTty();
+  const listeners = broken.listenerCount('data');
+  broken.resume = () => { assert.equal(broken.isRaw, true); throw new Error('resume failed'); };
+  await assert.rejects(ask(open({ input: broken }).tty, 'q? '), /resume failed/);
+  assert.equal(broken.isRaw, false);
+  assert.equal(broken.listenerCount('data'), listeners);
+
+  const input = fakeTty();
+  const tty = new Tty(input, new PassThrough(), () => { throw new Error('interrupt failed'); });
+  input.write('\x03');
+  await assert.rejects(ask(tty, 'q? '), /interrupt failed/);
+  assert.equal(input.isRaw, false);
+  assert.equal(input.listenerCount('data'), 0);
 });
 
 test('without a terminal nothing is dropped, and ended input is no answer', async () => {
