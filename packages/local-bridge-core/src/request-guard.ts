@@ -6,10 +6,19 @@
  *    있으므로 EXPIRY_SKEW_TOLERANCE_MS 만큼은 지나도 통과시킨다. `expiresAt` 가 없으면(구버전 서버) 검사하지 않는다.
  *  - 중복: 이미 처리한 `reqId` 가 다시 오면 실행하지 않는다. 기억하는 수는 SEEN_REQ_MAX 로 제한한다(오래된 것부터 잊는다).
  *
- * 판정만 한다 — 실행·응답 전송은 connection.ts 가 맡는다.
+ * 만료는 두 번 본다 — 도착할 때(check)와, 사용자 확인을 기다린 exec 를 실행하기 직전(core.ts 가 expiredResult 를 부른다).
+ * 판정만 한다 — 실행·응답 전송은 connection.ts·core.ts 가 맡는다.
  */
 import { EXPIRY_SKEW_TOLERANCE_MS, SEEN_REQ_MAX } from './constants';
 import type { BridgeResult } from './types';
+
+/** 만료됐으면 서버로 돌려줄 결과, 아니면 null. */
+export function expiredResult(m: { expiresAt?: number }, now: number = Date.now()): BridgeResult | null {
+    if (typeof m.expiresAt === 'number' && Number.isFinite(m.expiresAt) && now > m.expiresAt + EXPIRY_SKEW_TOLERANCE_MS) {
+        return { ok: false, rejected: 'expired', error: '만료된 요청이라 실행하지 않았습니다' };
+    }
+    return null;
+}
 
 export class RequestGuard {
     /** 삽입 순서를 유지하는 Set — 맨 앞이 가장 오래된 reqId */
@@ -17,9 +26,8 @@ export class RequestGuard {
 
     /** 통과면 null, 거절이면 서버로 돌려줄 결과. 통과한 reqId 는 기억한다. */
     check(m: { reqId?: string; expiresAt?: number }, now: number = Date.now()): BridgeResult | null {
-        if (typeof m.expiresAt === 'number' && Number.isFinite(m.expiresAt) && now > m.expiresAt + EXPIRY_SKEW_TOLERANCE_MS) {
-            return { ok: false, rejected: 'expired', error: '만료된 요청이라 실행하지 않았습니다' };
-        }
+        const expired = expiredResult(m, now);
+        if (expired) return expired;
         if (typeof m.reqId !== 'string' || !m.reqId) return null;
         if (this.seen.has(m.reqId)) {
             return { ok: false, rejected: 'duplicate', error: '이미 처리한 요청이라 다시 실행하지 않았습니다' };
