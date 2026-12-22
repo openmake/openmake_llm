@@ -11,7 +11,8 @@
  * 그래서 질문은 종류마다 답을 받는 방식을 따로 둔다 — 웹 `components/approvals/task-approvals.tsx`·iOS
  * `AgentTaskQuestionAnswer.swift` 와 같은 판단이다(넘겨받기는 iOS 처럼 안내와 거절만).
  */
-import { clean, structuredQuestions, type StructuredQuestion } from './ask-human';
+import { structuredQuestions, type StructuredQuestion } from './ask-human';
+import { visibleLine } from './visible';
 
 /** 질문형 승인 도구 — 서버 `config/tool-policy.ts` `HITL_ALWAYS_WAIT_TOOLS` 와 같은 집합(시험이 원본과 대조한다). */
 export const HITL_QUESTION_TOOLS: ReadonlySet<string> = new Set(['ask_human', 'mcp_elicit', 'model_switch']);
@@ -31,6 +32,7 @@ export const BROWSER_HANDOFF = 'browser';
  */
 export type PendingAnswerKind = 'tool' | 'choices' | 'approval' | 'browserHandoff' | 'structured' | 'elicit' | 'text';
 
+/** label 은 보이는 꼴이다 — 화면에 찍고, 이름으로 답하면 이것과 견준다. 보내는 답은 원문 id. */
 export interface AnswerChoice { id: string; label: string }
 
 /** 역할 모델 전환 선택지 이름 — 웹 `messages/ko.json` `modelSwitch.choices`·iOS·서버 `MODEL_SWITCH_CHOICE_LABELS` 와 같은 말(시험이 대조). */
@@ -73,7 +75,7 @@ export function answerChoices(toolName: string, args?: unknown): AnswerChoice[] 
     return raw.filter((c): c is string => typeof c === 'string' && c.length > 0).map((id) => {
         const known = toolName === MODEL_SWITCH_QUESTION_TOOL ? MODEL_SWITCH_CHOICE_LABELS[id] : undefined;
         const sent = typeof labels[id] === 'string' && labels[id] ? labels[id] as string : undefined;
-        return { id, label: clean(known ?? sent ?? id) };
+        return { id, label: visibleLine(known ?? sent ?? id) };
     });
 }
 
@@ -156,7 +158,7 @@ interface ElicitSchemaLike { properties?: Record<string, { type?: string }>; req
 
 /**
  * mcp_elicit 답변 안내 — 서버 이름·항목(필수는 *)·항목이 둘 이상이면 JSON 예시. 웹 `elicitationHint` 와 같은 글.
- * 항목 이름은 외부 MCP 서버가 정한 글이라 터미널 제어 문자를 지운다.
+ * 항목 이름은 외부 MCP 서버가 정한 글이라 보이는 꼴 한 줄로 찍는다.
  */
 export function elicitHint(args?: unknown): string {
     const a = asArgs(args);
@@ -165,7 +167,7 @@ export function elicitHint(args?: unknown): string {
     const required = new Set(schema.required ?? []);
     const fields = keys.map((k) => (required.has(k) ? `${k}*` : k)).join(', ') || '-';
     const head = TEXT.elicitHint(typeof a?.server === 'string' ? a.server : '', fields);
-    if (keys.length <= 1) return clean(head);
+    if (keys.length <= 1) return visibleLine(head);
     const example = Object.fromEntries(keys.map((k) => [k, schema.properties?.[k]?.type === 'string' || !schema.properties?.[k]?.type ? '…' : 0]));
-    return clean(`${head} · ${TEXT.elicitJsonHint(JSON.stringify(example))}`);
+    return visibleLine(`${head} · ${TEXT.elicitJsonHint(JSON.stringify(example))}`);
 }
