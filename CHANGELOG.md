@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.202.0](https://github.com/openmake/openmake_llm/compare/v1.201.3...v1.202.0) (2026-12-22)
+
+
+### ✨ 기능
+
+* **chat:** 새로 고침해도 보던 대화를 그대로 연다 ([d2a0bee](https://github.com/openmake/openmake_llm/commit/d2a0bee45fa2a6828a34cb8592f6550a28efd28d))
+
 ## [1.201.3](https://github.com/openmake/openmake_llm/compare/v1.201.2...v1.201.3) (2026-12-22)
 
 
