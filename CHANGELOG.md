@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.201.3](https://github.com/openmake/openmake_llm/compare/v1.201.2...v1.201.3) (2026-12-22)
+
+
+### 🐛 버그 수정
+
+* **bridge:** 확인 창이 떠 있는 동안 만료된 명령을 실행하지 않는다 ([38db673](https://github.com/openmake/openmake_llm/commit/38db6735b9d95265de707bb7158e3f7b8935b009))
+
 ## [1.201.2](https://github.com/openmake/openmake_llm/compare/v1.201.1...v1.201.2) (2026-12-22)
 
 
