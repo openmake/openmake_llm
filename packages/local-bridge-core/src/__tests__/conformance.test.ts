@@ -1,5 +1,5 @@
 /**
- * 적합성 fixture(conformance/*.json) TS 러너 — 같은 fixture 를 Rust 코어(apps/openmake-code)도 통과해야 한다.
+ * 적합성 fixture(conformance/*.json) TS 러너 — 같은 fixture 를 Rust 코어(openmake_code 저장소)도 통과해야 한다.
  * 기준은 TS 의 현재 동작이다. 모르는 suite 가 있으면 실패해 한쪽 러너만 늘어나는 것을 막는다.
  */
 import * as fs from 'fs';

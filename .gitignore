@@ -19,8 +19,6 @@ data/mcp/
 dist/
 build/
 *.tsbuildinfo
-apps/openmake-code/target/
-apps/openmake-code/vendor/regress/target/
 
 # Logs
 *.log
@@ -93,8 +91,6 @@ __pycache__/
 !frontend/web/public/**/*.jpg
 # iOS 앱 아이콘/에셋 카탈로그 — 커밋 필수 (없으면 CI/다른 머신 빌드에서 빈 아이콘)
 !apps/ios/OpenMakeApp/Assets.xcassets/**/*.png
-# Windows Companion 아이콘(트레이·설치 파일) — 커밋 필수 (없으면 번들 단계가 실패한다)
-!apps/desktop-windows/assets/*.png
 !frontend/web/public/**/*.jpeg
 !apps/web/public/**/*.png
 !apps/web/public/**/*.jpg
@@ -181,10 +177,3 @@ data/desktop-updates/
 
 # 도구 세션 상태(run-continuation) — 저장소와 무관
 .omo/
-
-# SwiftUI 네이티브 컴패니언 빌드 산출물 (apps/desktop-native)
-apps/desktop-native/dist/
-apps/desktop-native/helper/dist/
-apps/desktop-native/OpenMakeCompanion/.build/
-# omk-ffi 생성물(XCFramework·Swift 바인딩) — apps/desktop-native/lib/ffi.sh 가 만든다(PR-3.2 D-230)
-apps/desktop-native/OpenMakeCompanion/Generated*/

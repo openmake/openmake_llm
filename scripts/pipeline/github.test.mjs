@@ -28,13 +28,13 @@ test('Dependabot PRs merge only for patch/minor updates by dependabot itself', (
     assert.equal(eligiblePull({ ...pr, title: 'chore(deps-dev): bump the minor-and-patch group with 2 updates' }, 'a', 'o/r'), true);
     assert.equal(eligiblePull({ ...pr, title: 'fix(deps): bump redis from 7.4.12-alpine to 8.10.3-alpine in /infra' }, 'a', 'o/r'), false);
     assert.equal(eligiblePull({ ...pr, title: 'build(deps): bump redis from 7.4.12-alpine to 8.10.3-alpine in /infra' }, 'a', 'o/r'), false);
-    assert.equal(eligiblePull({ ...pr, title: 'build(deps-dev): bump electron from 38.8.6 to 45.3.4 in /apps/desktop-windows' }, 'a', 'o/r'), false);
+    assert.equal(eligiblePull({ ...pr, title: 'build(deps-dev): bump typescript from 5.9.3 to 6.0.2 in /scripts/pipeline/release-please' }, 'a', 'o/r'), false);
     assert.equal(eligiblePull({ ...pr, user: { login: 'someone' } }, 'a', 'o/r'), false);
     assert.equal(eligiblePull({ ...pr, base: { ref: 'main' } }, 'a', 'o/r'), false);
     assert.equal(eligiblePull({ ...pr, title: 'build(deps): bump something' }, 'a', 'o/r'), false);
 });
 test('Dependabot update width: 0.x minor and any major change need review', () => {
-    assert.equal(dependabotUpdate('build(deps-dev): bump electron-builder from 26.15.3 to 26.18.0 in /apps/desktop-windows'), 'minor');
+    assert.equal(dependabotUpdate('build(deps-dev): bump typescript from 5.8.3 to 5.9.3 in /scripts/pipeline/release-please'), 'minor');
     assert.equal(dependabotUpdate('build(deps): bump actions/checkout from v7.0.1 to v8.0.0'), 'major');
     assert.equal(dependabotUpdate('build(deps): bump x from 0.8.3 to 0.9.0'), 'major');
     assert.equal(dependabotUpdate('build(deps): bump x from 0.8.3 to 0.8.4'), 'minor');
@@ -499,9 +499,10 @@ test('unstable merges only while the optional macOS check is unfinished or never
     assert.equal(await unstableFeatureMerges(runsOf(ciPassed, workflowRun('ci-macos.yml', null), workflowRun('ios.yml', 'success', {id: 12}), workflowRun('ios.yml', 'failure', {id: 11}))), 1);
 });
 
-test('unstable never merges past a failed or unfinished iOS, openmake-code or real macOS check', async () => {
+test('unstable never merges past a failed or unfinished iOS, unlisted or real macOS check', async () => {
     const macPending = workflowRun('ci-macos.yml', null);
-    for (const file of ['ios.yml', 'openmake-code.yml']) {
+    // 예외는 ci-macos.yml 하나다 — 이름을 모르는 검사도 끝나서 통과해야 한다.
+    for (const file of ['ios.yml', 'some-other-check.yml']) {
         for (const conclusion of ['failure', 'cancelled', 'timed_out', null]) {
             assert.equal(await unstableFeatureMerges(runsOf(ciPassed, macPending, workflowRun(file, conclusion))), 0, `${file} ${conclusion}`);
         }

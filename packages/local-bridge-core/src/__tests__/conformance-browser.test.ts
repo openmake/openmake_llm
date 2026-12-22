@@ -1,6 +1,6 @@
 /**
  * 브라우저 적합성 fixture(conformance/browser-*.json) TS 러너 — 같은 fixture 를 Rust 코어
- * (apps/openmake-code/crates/omk-bridge-core/tests/conformance_browser.rs)도 통과해야 한다. 형식은 conformance/BROWSER.md.
+ * (openmake_code 저장소의 crates/omk-bridge-core/tests/conformance_browser.rs)도 통과해야 한다. 형식은 conformance/BROWSER.md.
  * `browser-` 로 시작하는 파일은 이 러너 몫이고 코어 러너(conformance.test.ts)는 건너뛴다. Chrome 없이 돈다(CI 에서 전부 실행).
  */
 import * as fs from 'fs';

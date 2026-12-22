@@ -1,7 +1,7 @@
 /**
  * conformance-browser.test.ts 의 도우미 — 테스트 파일이 아니다(jest testMatch 밖, 패키지 빌드에서도 빠진다).
  * 브라우저 suite(`browser-*.json`)의 모양 표와 파일 suite 의 setup·after. 형식은 conformance/BROWSER.md.
- * Rust 러너(apps/openmake-code/crates/omk-bridge-core/tests/conformance_browser.rs)가 같은 표를 따로 적는다.
+ * Rust 러너(openmake_code 저장소의 crates/omk-bridge-core/tests/conformance_browser.rs)가 같은 표를 따로 적는다.
  */
 import * as fs from 'fs';
 import * as os from 'os';

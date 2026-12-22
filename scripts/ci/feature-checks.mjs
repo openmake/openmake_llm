@@ -14,10 +14,16 @@ const manifest = JSON.parse(readFileSync(new URL('./feature-checks.manifest.json
 // Jest bootstrap files are imported by no test, yet every apps/api suite runs through them: a change selects every suite.
 // The dependency extractor decides which tests are "related" at all, so it is bootstrap too.
 const JEST_BOOTSTRAP = ['apps/api/jest.config.js', 'apps/api/jest.setup.ts', 'apps/api/jest.setup-after-env.ts', 'apps/api/jest.dependency-extractor.mjs', 'apps/api/__mocks__/web-push.js'];
+// A folder that moved to another repository: the deletion diff still lists each old path, and nothing here can run for it.
+// The manifest "deletedFolders" names the folder with a reason. A file that exists again under it is not skipped — it stays
+// unmapped (and fails) until it gets a suite of its own.
+export function inDeletedFolder(file, folders = manifest.deletedFolders, root = repoRoot) {
+  return Object.entries(folders ?? {}).some(([prefix, reason]) => prefix.endsWith('/') && file.startsWith(prefix) && Boolean(reason)) && !existsSync(resolve(root, file));
+}
 export function selectFeatures(files) {
-  const result = { api: [], web: false, pipeline: false, releasePr: false, infra: false, bridge: false, discordBot: false, desktopWindows: false, desktopHelper: false, desktopBuild: false, cli: false, hostSetup: false, iosScripts: false, e2e: selectE2E(files) };
+  const result = { api: [], web: false, pipeline: false, releasePr: false, infra: false, bridge: false, discordBot: false, cli: false, hostSetup: false, iosScripts: false, e2e: selectE2E(files) };
   for (const file of files) {
-    if (result.e2e.some(spec => spec.file === file) || isDeletedE2E(file)) continue;
+    if (result.e2e.some(spec => spec.file === file) || isDeletedE2E(file) || inDeletedFolder(file)) continue;
     if (JEST_BOOTSTRAP.includes(file)) { result.api.push(file); continue; }
     if (file.startsWith('apps/api/src/') && /\.[cm]?[jt]sx?$/.test(file)) { result.api.push(file); continue; }
     if (manifest.specs[file]) { result[manifest.specs[file]] = true; continue; }
@@ -193,24 +199,6 @@ export function runFeatures(files, options = {}) {
   if (selection.bridge) run('npm', ['test', '--workspace=@openmake/local-bridge-core']);
   // apps/discord-bot is its own workspace (node --test, see its package.json), not part of the apps/api Jest project.
   if (selection.discordBot) run('npm', ['test', '--workspace=openmake-discord-bot']);
-  // apps/desktop-windows is not a root workspace: its own node --test suite (Electron is not loaded by the tests).
-  if (selection.desktopWindows) run('npm', ['test'], { cwd: resolve(root, 'apps/desktop-windows') });
-  // Same bundle + harness as the desktop-native workflow (Gate 1), on the bundled helper.
-  // The harness asserts the macOS sandbox (sandbox-exec), so off macOS only the bundle is built here and the
-  // harness is left to the mac job (desktop-native workflow, which also runs on dev/main pushes) — like hostSetup.
-  let desktopHelper;
-  if (selection.desktopHelper) {
-    const platform = options.platform || process.platform;
-    run(resolve(root, 'node_modules/.bin/esbuild'), ['apps/desktop-native/helper/src/helper.mjs', '--bundle', '--platform=node', '--target=node20', '--format=cjs', '--outfile=apps/desktop-native/helper/dist/helper.cjs']);
-    if (platform === 'darwin') run(process.execPath, ['apps/desktop-native/helper/harness.cjs']);
-    const harness = 'apps/desktop-native/helper/harness.cjs';
-    desktopHelper = { platform, bundled: true, executed: platform === 'darwin' ? [harness] : [], delegatedToMacJob: platform === 'darwin' ? [] : [harness] };
-  }
-  // build.sh's node bundling functions (lib/node-bundle.sh): fake otool/curl/uname on PATH, so it runs on any platform.
-  // build.sh's omk-ffi binding step (lib/ffi.sh): fake cargo/xcodebuild on PATH, so it also runs on any platform (PR-3.2 D-235).
-  // The rest of build.sh (swift, codesign, hdiutil) is exercised by the desktop-native workflow's mac build.
-  // The successor replace script and its shell test were removed from main (plan-pr2.5 D-155); their mapping stays for the deletion diff.
-  if (selection.desktopBuild) run(process.execPath, ['--test', 'apps/desktop-native/lib/node-bundle.test.mjs', 'apps/desktop-native/lib/ffi.test.mjs']);
   // The CLI workspace has no Jest project: its tsc build, then the fixtures that drive the built CLI.
   if (selection.cli) {
     run('npm', ['run', 'build', '--workspace=@openmake/cli']);
@@ -232,7 +220,7 @@ export function runFeatures(files, options = {}) {
     for (const file of executed) run('bash', [file]);
     iosScripts = { platform, executed, delegatedToMacJob: [...(platform === 'darwin' ? [] : macOnly), ...macJobOnly] };
   }
-  return { selection, relatedTests: [...tests].map(path => relative(root, path)), typeOnly, ...(hostSetup ? { hostSetup } : {}), ...(desktopHelper ? { desktopHelper } : {}), ...(iosScripts ? { iosScripts } : {}) };
+  return { selection, relatedTests: [...tests].map(path => relative(root, path)), typeOnly, ...(hostSetup ? { hostSetup } : {}), ...(iosScripts ? { iosScripts } : {}) };
 }
 const isMain = isEntrypoint(import.meta.url);
 if (isMain && process.argv[2] === '--select-only') {

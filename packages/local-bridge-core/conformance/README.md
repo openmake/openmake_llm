@@ -11,7 +11,7 @@
 
 **원본은 openmake_llm 의 이 폴더(`packages/local-bridge-core/conformance/`)다.** Rust 는 이 폴더의 사본을 매일 당겨 간다(openmake_code 의 `contracts/conformance/`, `contracts-sync` 워크플로 — 매일 06:17 KST 에 원본 `main` 을 본다).
 fixture 를 바꾸면 그 변경이 `main` 에 오른 뒤 하루 안에 openmake_code 에 동기화 PR 이 열린다. Rust 가 깨질 변경이면 fixture 를 바꾸는 openmake_llm PR 본문에 적는다.
-openmake_llm 의 `apps/openmake-code` 는 동결 사본이라 이 폴더가 바뀌어도 그 Rust 검사(`openmake-code.yml`)는 돌지 않는다.
+openmake_llm 의 CI 는 TS 러너만 돌린다 — Rust 검사는 그 동기화 PR 에서 돈다.
 
 ## 규칙
 

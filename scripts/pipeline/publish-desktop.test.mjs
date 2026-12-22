@@ -114,23 +114,23 @@ test('매니페스트가 없던 폴더의 첫 게시 — 세 경로 각각 자�
     }
 });
 
-// plan-pr2.5 D-163: 인자 없는 기본값은 dist 의 OpenMake-Code-*.dmg 중 최신 — 옛 정체성 dmg 가 더 새것이어도 고르지 않는다.
-test('인자 없이 돌면 dist 의 OpenMake-Code-*.dmg 중 최신을 macos 로 게시한다', (t) => {
-    const root = mkdtempSync(path.join(tmpdir(), 'publish-desktop-default-'));
+// 앱은 openmake/openmake_code 가 만든다 — 체크아웃에 옛 빌드 산출물이 남아 있어도 스스로 골라 게시하지 않는다.
+test('파일을 넘기지 않으면 사용법을 알리고 1 — 옛 빌드 폴더의 파일을 게시하지 않는다', (t) => {
+    const root = mkdtempSync(path.join(tmpdir(), 'publish-desktop-noarg-'));
     t.after(() => rmSync(root, { recursive: true, force: true }));
-    const dist = path.join(root, 'apps/desktop-native/dist'), dir = path.join(root, 'updates');
-    spawnSync('mkdir', ['-p', dist, path.join(root, 'scripts')]);
-    writeFileSync(path.join(root, 'scripts/publish-desktop.sh'), readFileSync(MAC_SCRIPT));
-    const put = (name, mtime) => {
-        writeFileSync(path.join(dist, name), `bytes of ${name}`);
-        spawnSync('touch', ['-t', mtime, path.join(dist, name)]);
-    };
-    put('OpenMake-Code-0.5.0-arm64.dmg', '202601010000');
-    put('OpenMake-Code-0.5.1-arm64.dmg', '202601020000');
-    put('OpenMake-Companion-0.4.9-arm64.dmg', '202601030000');
-    const r = spawnSync('bash', [path.join(root, 'scripts/publish-desktop.sh')], { env: { ...process.env, DESKTOP_UPDATE_DIR: dir }, encoding: 'utf8' });
-    assert.equal(r.status, 0, r.stdout + r.stderr);
-    const manifest = JSON.parse(readFileSync(path.join(dir, 'latest.json'), 'utf8'));
-    assert.deepEqual(Object.keys(manifest), ['macos']);
-    assert.equal(manifest.macos.file, 'OpenMake-Code-0.5.1-arm64.dmg');
+    const dir = path.join(root, 'updates');
+    const cases = [
+        [MAC_SCRIPT, 'apps/desktop-native/dist', 'OpenMake-Code-0.5.1-arm64.dmg'],
+        [WIN_SCRIPT, 'apps/desktop-windows/release', 'OpenMake-Companion-Setup-0.1.1.exe'],
+    ];
+    for (const [script, folder, name] of cases) {
+        spawnSync('mkdir', ['-p', path.join(root, folder), path.join(root, 'scripts')]);
+        writeFileSync(path.join(root, folder, name), `bytes of ${name}`);
+        const copy = path.join(root, 'scripts', path.basename(script));
+        writeFileSync(copy, readFileSync(script));
+        const r = spawnSync('bash', [copy], { env: { ...process.env, DESKTOP_UPDATE_DIR: dir }, encoding: 'utf8' });
+        assert.equal(r.status, 1, r.stdout + r.stderr);
+        assert.match(r.stdout, /사용법: bash scripts\/publish-desktop/);
+        assert.ok(!existsSync(dir), name);
+    }
 });
