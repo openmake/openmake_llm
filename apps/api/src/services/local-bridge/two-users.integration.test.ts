@@ -10,7 +10,7 @@ import * as os from 'os';
 import * as path from 'path';
 import type { AddressInfo } from 'net';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { BridgeConnection, BridgeCore } from '@openmake/local-bridge-core';
+import { BridgeConnection, BridgeCore, type BridgeCoreOptions } from '@openmake/local-bridge-core';
 
 jest.mock('../../config/local-bridge', () => ({
     LOCAL_BRIDGE: { ...jest.requireActual('../../config/local-bridge').LOCAL_BRIDGE, ENABLED: true, MAX_DEVICES: 3, WORKTREE_ENABLED: false },
@@ -20,6 +20,7 @@ jest.mock('../agent-task/device-wait', () => ({ resumeDeviceWaitingTasks: async 
 import { handleBridgeMessage } from '../../sockets/ws-bridge-handler';
 import { getLocalBridgeRegistry } from './registry';
 import { RemoteExecutor } from './remote-executor';
+import type { TaskExecutor } from '../task-sandbox/executor';
 import type { WSMessage, ExtendedWebSocket } from '../../sockets/ws-types';
 
 const KEYS: Record<string, string> = { 'Bearer key-alice': 'alice', 'Bearer key-bob': 'bob' };
@@ -31,8 +32,8 @@ describe('두 사용자·두 기기 — 실제 WebSocket', () => {
     const conns: BridgeConnection[] = [];
     const reg = getLocalBridgeRegistry();
 
-    async function connect(user: string, deviceId: string): Promise<BridgeConnection> {
-        const core = new BridgeCore({ folder: folders[user], confirm: async () => 'yes', sandboxProfileDir: os.tmpdir(), autoApproveAll: true });
+    async function connect(user: string, deviceId: string, opts: Partial<BridgeCoreOptions> = {}): Promise<BridgeConnection> {
+        const core = new BridgeCore({ folder: folders[user], confirm: async () => 'yes', sandboxProfileDir: os.tmpdir(), autoApproveAll: true, ...opts });
         const ready = new Promise<void>((resolve) => {
             const conn = new BridgeConnection({
                 serverUrl: url, core, deviceId, hostId: `${user}-pc`, label: `${user}-pc · work`,
@@ -114,6 +115,30 @@ describe('두 사용자·두 기기 — 실제 WebSocket', () => {
         await connect('bob', 'bob-dev');
         await expect(new RemoteExecutor('task-b-0000003', 'bob').readFile('secret.txt')).resolves.toBe('bob 의 자료');
     }, 30000);
+
+    it('확인 창이 떠 있는 동안 작업을 취소하면, 뒤늦게 허용해도 기기가 실행하지 않고 알린다', async () => {
+        let allow!: () => void;
+        let taskEnded!: () => void;
+        const ended = new Promise<void>((r) => { taskEnded = r; });
+        const abandoned: string[] = [];
+        let shown!: () => void;
+        const asked = new Promise<void>((r) => { shown = r; });
+        await connect('alice', 'alice-ask', {
+            autoApproveAll: false,
+            confirm: () => new Promise((r) => { allow = () => r('yes'); shown(); }),
+            onTaskEnd: () => taskEnded(),
+            onExecAbandoned: (error) => { abandoned.push(error); },
+        });
+        const executor: TaskExecutor = new RemoteExecutor('task-a-0000005', 'alice', 'alice-ask');
+        const run = executor.exec('echo hi > cancelled.txt');
+        await asked;
+        executor.abortRunning?.(); // 작업 취소 — TaskRuntime 이 부른다
+        await ended;               // 사용자가 답하기 전에 기기가 안다
+        allow();
+        expect((await run).exitCode).not.toBe(0);
+        expect(abandoned).toHaveLength(1);
+        expect(fs.existsSync(path.join(folders.alice, 'cancelled.txt'))).toBe(false);
+    }, 10000);
 
     it('만료 시각이 지난 요청은 기기가 실행하지 않는다', async () => {
         const ws = reg.getDevice('alice', 'alice-dev')!.ws;
