@@ -22,7 +22,7 @@ import { gaEvent, GA_EVENTS } from "./analytics";
 import { getAnonSessionId } from "./anon-session";
 import { recoverFinishedAnswer } from "./session-loader";
 import { openChatSession } from "./open-chat-session";
-import { canResumeInto, saveStreamResumeMarker, takeStreamResumeMarker, tabStorage } from "./stream-resume-marker";
+import { canResumeInto, isReloadedPage, saveOpenChatMarker, saveStreamResumeMarker, takeOpenChatMarker, takeStreamResumeMarker, tabStorage } from "./stream-resume-marker";
 import { CLIENT_TIMING } from "./config";
 import { announceAgentTaskChange } from "./agent-task-change";
 import { trackAgentTaskStart } from "./agent-task-chat-reroute";
@@ -892,7 +892,11 @@ export function useChatSocket() {
     const onPageHide = (e: PageTransitionEvent) => {
       if (e.persisted) return; // 뒤로 가기 캐시 — 그대로 돌아와 종전 재연결 경로가 잇는다
       const s = useAppStore.getState();
-      if (!s.isGenerating || !s.currentSessionId || pendingSendRef.current) return;
+      if (!s.currentSessionId || pendingSendRef.current) return;
+      if (!s.isGenerating) {
+        saveOpenChatMarker(tabStorage(), s.currentSessionId, Date.now());
+        return;
+      }
       saveStreamResumeMarker(tabStorage(), { lane: laneRef.current, sessionId: s.currentSessionId, streamId: streamCursorRef.current.streamId, at: Date.now() });
     };
     window.addEventListener("pagehide", onPageHide);
@@ -901,7 +905,14 @@ export function useChatSocket() {
   useEffect(() => {
     if (!authResolved) return;
     const marker = takeStreamResumeMarker(tabStorage(), Date.now(), CLIENT_TIMING.STREAM_RESUME_MARKER_MAX_AGE_MS);
-    if (!marker) return;
+    // 생성 중이 아니었으면 새로고침일 때만 보던 대화를 다시 연다. 그 사이 다른 대화를 열었거나 메시지를 보냈으면 두고,
+    // 열지 못하면(지운 대화 · 다른 계정) 종전대로 새 대화로 남는다.
+    const openChatId = takeOpenChatMarker(tabStorage(), Date.now(), CLIENT_TIMING.OPEN_CHAT_MARKER_MAX_AGE_MS);
+    if (!marker) {
+      const s = useAppStore.getState();
+      if (openChatId && isReloadedPage() && !s.currentSessionId && s.chatHistory.length === 0) void openChatSession(openChatId);
+      return;
+    }
     void openChatSession(marker.sessionId).then((result) => {
       const s = useAppStore.getState();
       if (result !== "opened" || unmountedRef.current || s.isGenerating || !canResumeInto(s.chatHistory)) return;
