@@ -22,7 +22,7 @@ import { PORTS } from '@openmake/config';
 import { ApiClient, type ApiTask, type ApiTaskStep } from './api';
 import { handlePendingApproval } from './pending-approval';
 import { prompt, requireConfig } from './cli-common';
-import { execConfirm } from './exec-confirm';
+import { execAbandonedLine, execConfirm } from './exec-confirm';
 import { cmdShare } from './share';
 import { tty } from './tty';
 import { visibleDiff, visibleLine, visibleText } from './visible';
@@ -86,6 +86,7 @@ function connectBridge(cfg: { serverUrl: string; apiKey: string }, folder: strin
     const bridge = new CliBridge({
         serverUrl: cfg.serverUrl, apiKey: cfg.apiKey, folder,
         confirm: execConfirm(tty().dialog),
+        onExecAbandoned: (error) => tty().note(execAbandonedLine(error)),
         onStatus: (s) => console.log(`\x1b[36m[bridge]\x1b[0m ${visibleLine(s)}`),
     });
     bridge.connect();

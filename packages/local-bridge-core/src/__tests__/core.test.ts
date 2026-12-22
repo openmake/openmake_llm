@@ -344,6 +344,110 @@ describe('BridgeCore', () => {
         });
     });
 
+    describe('확인 창이 떠 있는 동안 서버가 포기한 exec', () => {
+        const ABANDONED = { ok: false, rejected: 'expired', error: '만료된 요청이라 실행하지 않았습니다' };
+        const touch = (extra?: Partial<BridgeMsg>): BridgeMsg => ({ kind: 'exec', command: 'touch ran', taskId: 't-1', ...extra });
+        const ran = (): boolean => fs.existsSync(path.join(base, 'ran'));
+        /** 답하기 전에 act 가 일어나는 확인 창 */
+        const confirmAfter = (act: (core: BridgeCore) => unknown, answer: 'yes' | 'all' | 'no', core: () => BridgeCore) =>
+            jest.fn(async () => { await act(core()); return answer; });
+        const endTask = (taskId?: string) => (core: BridgeCore): Promise<BridgeResult> => run(core, { kind: 'task_end', taskId });
+
+        it.each([
+            ['그 작업이 끝났으면(task_end)', endTask('t-1')],
+            ['연결이 끊겼으면', (core: BridgeCore): void => core.cancelPendingExecs()],
+        ])('%s 허용해도 실행하지 않고 만료와 같은 응답을 보낸다', async (_name, act) => {
+            const core: BridgeCore = makeCore(base, { confirm: confirmAfter(act, 'yes', () => core) });
+            core.prepare();
+            expect(await run(core, touch())).toEqual(ABANDONED);
+            expect(ran()).toBe(false);
+        });
+
+        it('다른 작업이 끝난 것은 상관없고, 작업이 없는 명령은 task_end 로 취소되지 않는다', async () => {
+            const other: BridgeCore = makeCore(base, { confirm: confirmAfter(endTask('t-2'), 'yes', () => other) });
+            other.prepare();
+            expect(await run(other, touch())).toMatchObject({ ok: true, exitCode: 0 });
+            const none: BridgeCore = makeCore(base, { confirm: confirmAfter(endTask(undefined), 'yes', () => none) });
+            none.prepare();
+            expect(await run(none, touch({ taskId: undefined }))).toMatchObject({ ok: true, exitCode: 0 });
+        });
+
+        it('거부하면 종전 거부 응답이다', async () => {
+            const core: BridgeCore = makeCore(base, { confirm: confirmAfter(endTask('t-1'), 'no', () => core) });
+            core.prepare();
+            expect(await run(core, touch())).toEqual({ ok: false, error: '사용자가 명령 실행을 거부했습니다', exitCode: 126 });
+        });
+
+        // 주차된 작업은 task_end 뒤 같은 taskId 로 재개한다. 프로파일을 준비하지 않아 관문을 지난 명령은 126 이다(Linux 에서도 돈다).
+        it("늦게 고른 'all' 은 등록하지 않는다 — 같은 작업이 재개되면 다시 묻고, 그 명령은 앞의 취소에 걸리지 않는다", async () => {
+            await coreWith('on', async (Core) => {
+                const changes: number[] = [];
+                let act: (core: BridgeCore) => unknown = endTask('t-1');
+                const confirm = jest.fn(async () => { await act(core); return 'all' as const; });
+                const core: BridgeCore = new Core({ folder: base, confirm, sandboxProfileDir: base, onAutoApproveChange: () => changes.push(core.autoApprovedCount()) });
+                expect(await run(core, touch())).toEqual(ABANDONED);
+                expect(core.autoApprovedCount()).toBe(0);
+                expect(changes).toEqual([]);
+                act = () => undefined;
+                const resumed = await run(core, touch());
+                expect(resumed).toMatchObject({ ok: false, exitCode: 126 });
+                expect(resumed.rejected).toBeUndefined();
+                expect(confirm).toHaveBeenCalledTimes(2);
+                expect(core.autoApprovedCount()).toBe(1);
+            });
+        });
+
+        describe('허용한 사람에게 알리기(onExecAbandoned)', () => {
+            const LONG_AGO = 1; // 만료 판정에 늘 걸리는 expiresAt — 도착 때의 판정은 연결 쪽이 하므로 코어는 관문 뒤에만 본다
+            const notices = () => jest.fn<void, [string]>();
+
+            it.each([
+                ['yes', '취소', touch(), endTask('t-1')],
+                ['all', '취소', touch(), endTask('t-1')],
+                ['yes', '만료', touch({ expiresAt: LONG_AGO }), (): void => undefined],
+                ['all', '만료', touch({ expiresAt: LONG_AGO }), (): void => undefined],
+            ] as const)("'%s' 로 허용했는데 %s로 실행하지 않으면 응답과 같은 글로 한 번, 응답보다 먼저 부른다", async (answer, _why, m, act) => {
+                const order: string[] = [];
+                const onExecAbandoned = jest.fn((error: string) => { order.push(`알림 ${error}`); });
+                const core: BridgeCore = makeCore(base, { confirm: confirmAfter(act, answer, () => core), onExecAbandoned });
+                core.prepare();
+                // 'all' 을 받지 않는 환경(샌드박스가 꺼진 Linux)에서도 이번 명령을 허용한 것이라 같다.
+                await core.handleExec(m, (r) => { order.push(`응답 ${r.error}`); });
+                expect(order).toEqual([`알림 ${ABANDONED.error}`, `응답 ${ABANDONED.error}`]);
+                expect(ran()).toBe(false);
+            });
+
+            it('거부했거나 실행했으면 부르지 않는다', async () => {
+                const onExecAbandoned = notices();
+                const denied: BridgeCore = makeCore(base, { confirm: confirmAfter(endTask('t-1'), 'no', () => denied), onExecAbandoned });
+                denied.prepare();
+                expect(await run(denied, touch({ expiresAt: LONG_AGO }))).toMatchObject({ ok: false, exitCode: 126 });
+                const executed = makeCore(base, { onExecAbandoned });
+                executed.prepare();
+                expect(await run(executed, touch())).toMatchObject({ ok: true, exitCode: 0 });
+                expect(onExecAbandoned).not.toHaveBeenCalled();
+            });
+
+            it('묻지 않고 지나간 요청(자동 승인·테스트 훅·일괄 승인)이면 부르지 않는다', async () => {
+                const onExecAbandoned = notices();
+                const late = touch({ expiresAt: LONG_AGO });
+                expect(await run(makeCore(base, { autoApproveAll: true, onExecAbandoned }), late)).toEqual(ABANDONED);
+                await withEnv({ OMK_BRIDGE_AUTO_APPROVE: '1' }, async () => {
+                    expect(await run(makeCore(base, { onExecAbandoned }), late)).toEqual(ABANDONED);
+                });
+                await coreWith('on', async (Core) => {
+                    const confirm = jest.fn(async () => 'all' as const);
+                    const core = new Core({ folder: base, confirm, sandboxProfileDir: base, onExecAbandoned });
+                    await run(core, touch());
+                    expect(core.autoApprovedCount()).toBe(1);
+                    expect(await run(core, late)).toEqual(ABANDONED);
+                    expect(confirm).toHaveBeenCalledTimes(1);
+                });
+                expect(onExecAbandoned).not.toHaveBeenCalled();
+            });
+        });
+    });
+
     it('folders: 숨김·심링크 제외, 상한 초과 시 truncated', async () => {
         fs.symlinkSync(os.tmpdir(), path.join(base, 'sym'));
         const core = makeCore(base);

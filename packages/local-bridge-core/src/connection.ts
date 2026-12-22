@@ -137,6 +137,7 @@ export class BridgeConnection {
         const wsUrl = this.opts.serverUrl.replace(/^http/, 'ws');
         this.stopLiveness();
         this.cancelHello();
+        this.opts.core.cancelPendingExecs(); // 앞 소켓으로 온 요청 — 아래에서 리스너를 떼므로 close 핸들러가 불리지 않는다
         try { if (this.ws) { this.ws.removeAllListeners(); this.ws.close(); } } catch { /* noop */ }
         // headers() 실패(예: 데스크톱 세션 토큰 부재)는 소켓 생성 전이므로 재연결 루프를
         // 걸지 않고 멈춘다 — 종전 데스크톱 의미(로그인 후 사용자가 다시 연결) 보존.
@@ -213,6 +214,7 @@ export class BridgeConnection {
             this.stopLiveness();
             this.cancelHello();
             this.openCleanup?.(); this.openCleanup = null;
+            this.opts.core.cancelPendingExecs(); // 서버는 연결이 끊기면 이 기기의 요청을 모두 포기한다 — 확인 창에 늦게 답해도 실행하지 않는다
             const reconnect = !this.closed && (this.opts.shouldReconnect?.() ?? true);
             if (!reconnect) {
                 if (this.closed) this.status('종료', 'closed'); else this.status('미연결', 'idle');
@@ -272,6 +274,7 @@ export class BridgeConnection {
         this.reconnectAttempt = 0;
         if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
         this.opts.core.clearAutoApprove(); // 연결이 끊기면 일괄 승인도 회수한다(다음 연결로 새지 않게).
+        this.opts.core.cancelPendingExecs();
         try { if (this.ws) this.ws.close(); } catch { /* noop */ }
         this.ws = null;
     }

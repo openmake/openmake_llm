@@ -25,6 +25,10 @@ export type OpenDialog = <T>(talk: (term: Terminal) => Promise<T>) => Promise<T>
 export class Tty {
     /** 마지막으로 연 대화 — 끝나면(성공·실패 모두) 풀린다. */
     private last: Promise<unknown> = Promise.resolve();
+    /** 지금 열려 있는 대화가 있는가. */
+    private talking = false;
+    /** 대화가 열려 있는 동안 온 알림 — 그 대화가 끝나면 찍는다. */
+    private readonly held: string[] = [];
 
     constructor(
         private readonly input: NodeJS.ReadStream,
@@ -36,12 +40,32 @@ export class Tty {
         const term: Terminal = {
             interactive: this.input.isTTY === true,
             ask: (question) => this.ask(question),
-            say: (line) => { this.output.write(`${line}\n`); },
+            say: (line) => { this.say(line); },
         };
-        const turn = this.last.then(() => talk(term));
-        this.last = turn.catch(() => undefined);
+        const turn = this.last.then(async () => {
+            this.talking = true;
+            try {
+                return await talk(term);
+            } finally {
+                this.talking = false;
+                for (const line of this.held.splice(0)) this.say(line);
+            }
+        });
+        // 다음 대화는 이벤트 루프 한 바퀴 뒤에 연다 — 방금 받은 답에 대한 알림(note)이 다음 질문보다 먼저 찍히게.
+        const breath = (): Promise<void> => new Promise((r) => { setImmediate(r); });
+        this.last = turn.then(breath, breath);
         return turn;
     };
+
+    /**
+     * 묻지 않고 한 줄 알린다. 열려 있는 대화에는 끼어들지 않고(끝나면 찍는다), 기다리는 대화보다는 먼저 찍는다 — 차례를 맨 뒤에
+     * 서면 다음 질문에 답한 뒤에 나와 그 답에 대한 말로 읽힌다.
+     */
+    readonly note = (line: string): void => {
+        if (this.talking) this.held.push(line); else this.say(line);
+    };
+
+    private say(line: string): void { this.output.write(`${line}\n`); }
 
     private async ask(question: string): Promise<string | null> {
         const { input, output } = this;

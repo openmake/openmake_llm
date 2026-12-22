@@ -24,6 +24,8 @@ interface BridgeOptions {
     /** 연결 폴더(단일) — 서버는 디바이스당 폴더 하나만 지원한다. */
     folder: string;
     confirm: ConfirmFn;
+    /** 허용한 명령이 만료·취소돼 실행되지 않았다(코어 onExecAbandoned). */
+    onExecAbandoned?: (error: string) => void;
     onStatus?: (s: string) => void;
     autoApproveAll?: boolean; // 테스트/비대화형 훅
 }
@@ -58,6 +60,7 @@ export class CliBridge {
             confirm: opts.confirm,
             sandboxProfileDir: os.tmpdir(),
             ...browserOption(process.env, CONFIG_DIR),
+            ...(opts.onExecAbandoned ? { onExecAbandoned: opts.onExecAbandoned } : {}),
             ...(opts.autoApproveAll !== undefined ? { autoApproveAll: opts.autoApproveAll } : {}),
         });
         this.connection = new BridgeConnection({
