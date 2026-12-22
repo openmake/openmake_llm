@@ -18,6 +18,7 @@ import { useAppStore } from '../../apps/web/lib/store';
 import { canResumeInto, saveStreamResumeMarker, takeStreamResumeMarker } from '../../apps/web/lib/stream-resume-marker';
 
 const KEY = 'omk.streamResume.v1';
+const OPEN_KEY = 'omk.openChat.v1';
 
 class FakeWebSocket {
   static readonly CONNECTING = 0;
@@ -61,10 +62,13 @@ class MemoryStorage {
 
 type Msg = { role: string; content: string };
 
-async function mountSocket(opts: { marker?: Record<string, unknown>; messages?: Msg[]; holdMessages?: Promise<void> } = {}) {
+async function mountSocket(opts: { marker?: Record<string, unknown>; openMarker?: Record<string, unknown>; navigation?: string; status?: number; before?: () => void; messages?: Msg[]; holdMessages?: Promise<void> } = {}) {
   const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/' });
   FakeWebSocket.all = [];
   if (opts.marker) dom.window.sessionStorage.setItem(KEY, JSON.stringify(opts.marker));
+  if (opts.openMarker) dom.window.sessionStorage.setItem(OPEN_KEY, JSON.stringify(opts.openMarker));
+  const entries = performance.getEntriesByType;
+  performance.getEntriesByType = ((type: string) => (type === 'navigation' ? [{ type: opts.navigation ?? 'navigate' }] : [])) as typeof entries;
   Object.assign(globalThis, {
     window: dom.window, self: dom.window, document: dom.window.document, location: dom.window.location,
     localStorage: dom.window.localStorage, sessionStorage: dom.window.sessionStorage, WebSocket: FakeWebSocket, IS_REACT_ACT_ENVIRONMENT: true,
@@ -76,12 +80,14 @@ async function mountSocket(opts: { marker?: Record<string, unknown>; messages?: 
     fetched.push(path);
     if (/^\/api\/chat\/sessions\/[^/]+\/messages$/.test(path)) {
       if (opts.holdMessages) await opts.holdMessages;
+      if (opts.status) return Response.json({ success: false, error: { message: 'x' } }, { status: opts.status });
       return Response.json({ success: true, data: { messages: opts.messages ?? [] } });
     }
     return Response.json({ success: true, data: {} });
   }) as typeof fetch;
   useAppStore.getState().clearChat();
   useAppStore.setState({ authResolved: true, isGenerating: false });
+  opts.before?.();
   function Probe() {
     useChatSocket();
     return null;
@@ -106,6 +112,7 @@ async function mountSocket(opts: { marker?: Record<string, unknown>; messages?: 
     cleanup: async () => {
       await act(async () => root.unmount());
       globalThis.fetch = originalFetch;
+      performance.getEntriesByType = entries;
     },
   };
 }
@@ -224,6 +231,73 @@ test('생성 중에 페이지를 떠나면 표식을 적고, 생성 중이 아�
     assert.equal(typeof saved.at, 'number');
   } finally {
     useAppStore.setState({ isGenerating: false });
+    await h.cleanup();
+  }
+});
+
+test('생성 중이 아닐 때 새로고침하면 보던 대화를 다시 연다 — resume 은 보내지 않고 표식은 한 번만 쓴다', async () => {
+  const h = await mountSocket({ openMarker: { sessionId: 's5', at: Date.now() }, navigation: 'reload', messages: history });
+  try {
+    await act(async () => h.ws().open());
+    await h.settle(10);
+    assert.equal(useAppStore.getState().currentSessionId, 's5');
+    assert.equal(useAppStore.getState().chatHistory.length, history.length);
+    assert.equal(h.ws().resumes().length, 0);
+    assert.equal(h.dom.window.sessionStorage.getItem(OPEN_KEY), null);
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test('새로고침이 아니거나 표식이 낡았거나 이미 다른 대화가 열려 있으면 보던 대화를 열지 않는다', async () => {
+  const fresh = { sessionId: 's5', at: Date.now() };
+  for (const opts of [
+    { openMarker: fresh, navigation: 'navigate' },
+    { openMarker: fresh, navigation: 'back_forward' },
+    { openMarker: { ...fresh, at: Date.now() - 10 * 60_000 }, navigation: 'reload' },
+    { openMarker: fresh, navigation: 'reload', before: () => useAppStore.setState({ currentSessionId: 'other' }) },
+    { openMarker: fresh, navigation: 'reload', before: () => useAppStore.setState({ chatHistory: [{ role: 'user', content: '방금 보낸 질문' }] }) },
+  ]) {
+    const h = await mountSocket({ ...opts, messages: history });
+    try {
+      await act(async () => h.ws().open());
+      await h.settle(10);
+      assert.equal(h.fetched.filter((p) => p.startsWith('/api/chat/sessions/s5')).length, 0, JSON.stringify(opts));
+      assert.equal(h.dom.window.sessionStorage.getItem(OPEN_KEY), null, '쓰지 않아도 지운다');
+    } finally {
+      await h.cleanup();
+    }
+  }
+});
+
+test('보던 대화를 열지 못하면(지운 대화 · 다른 계정) 새 대화로 남는다', async () => {
+  const h = await mountSocket({ openMarker: { sessionId: 's5', at: Date.now() }, navigation: 'reload', status: 404 });
+  try {
+    await act(async () => h.ws().open());
+    await h.settle(10);
+    assert.equal(useAppStore.getState().currentSessionId, null);
+    assert.equal(useAppStore.getState().chatHistory.length, 0);
+  } finally {
+    await h.cleanup();
+  }
+});
+
+test('생성 중이 아닐 때 떠나면 보던 대화만 적고, 새 대화면 아무것도 적지 않는다', async () => {
+  const h = await mountSocket();
+  try {
+    await act(async () => h.ws().open());
+    const hide = () => {
+      const ev = new h.dom.window.Event('pagehide');
+      Object.defineProperty(ev, 'persisted', { value: false });
+      h.dom.window.dispatchEvent(ev);
+    };
+    hide();
+    assert.equal(h.dom.window.sessionStorage.getItem(OPEN_KEY), null);
+    useAppStore.setState({ currentSessionId: 's7' });
+    hide();
+    assert.equal(JSON.parse(h.dom.window.sessionStorage.getItem(OPEN_KEY)!).sessionId, 's7');
+    assert.equal(h.dom.window.sessionStorage.getItem(KEY), null);
+  } finally {
     await h.cleanup();
   }
 });

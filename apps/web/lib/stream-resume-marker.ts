@@ -65,3 +65,42 @@ export function takeStreamResumeMarker(storage: StorageLike | null, now: number,
 export function canResumeInto(history: ReadonlyArray<{ role: string }>): boolean {
   return history.length > 0 && history[history.length - 1].role === "user";
 }
+
+/**
+ * 새로고침 뒤 보던 대화 다시 열기 표식 — 생성 중이 아닐 때 페이지를 떠나면 적는다. 생성 중 표식과 칸을 나눠,
+ * 이쪽은 대화만 다시 열고 `resume` 은 보내지 않는다. 읽으면 지우므로 한 번만 쓰인다.
+ */
+const OPEN_CHAT_KEY = "omk.openChat.v1";
+
+export function saveOpenChatMarker(storage: StorageLike | null, sessionId: string, at: number): void {
+  try {
+    storage?.setItem(OPEN_CHAT_KEY, JSON.stringify({ sessionId, at }));
+  } catch {
+    /* 저장소가 가득 찼거나 막혔다 — 다시 열기만 포기한다 */
+  }
+}
+
+/** 표식의 대화 id(한 번만 — 읽으면 지운다). 형식이 틀렸거나 유효 시간이 지났으면 null */
+export function takeOpenChatMarker(storage: StorageLike | null, now: number, maxAgeMs: number): string | null {
+  try {
+    const raw = storage?.getItem(OPEN_CHAT_KEY) ?? null;
+    if (raw === null) return null;
+    storage?.removeItem(OPEN_CHAT_KEY);
+    const v = JSON.parse(raw) as { sessionId?: unknown; at?: unknown } | null;
+    if (typeof v?.sessionId !== "string" || !v.sessionId || typeof v.at !== "number") return null;
+    const age = now - v.at;
+    return age < 0 || age > maxAgeMs ? null : v.sessionId;
+  } catch {
+    return null;
+  }
+}
+
+/** 이 문서가 새로고침으로 열렸는가 — 주소를 새로 열거나 탭을 복제한 것은 아니다(그때는 새 대화로 시작한다) */
+export function isReloadedPage(): boolean {
+  try {
+    const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+    return nav?.type === "reload";
+  } catch {
+    return false;
+  }
+}
