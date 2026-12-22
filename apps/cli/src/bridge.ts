@@ -5,7 +5,7 @@
  * (2026-08-22 코어 추출 — 종전에는 데스크톱 bridge.js 의 이식 복제본 415줄이 여기 있었다).
  * CLI 가 주입하는 호스트 차이만 남는다:
  *   - 인증: API key(omk_live_*) Authorization 헤더
- *   - confirmExec: 터미널 y/a/n 프롬프트 (index.ts 의 ConfirmFn)
+ *   - confirmExec: 터미널 y/a/n 프롬프트 (exec-confirm.ts)
  *   - sandbox 프로파일 위치: tmpdir
  */
 import * as os from 'os';
@@ -15,7 +15,7 @@ import { CONFIG_DIR, deviceIdFor, hostId } from './config';
 import { acquireBrowserOwner, releaseBrowserOwner } from './browser-owner';
 import { RegistrationWatch, type RegisterOutcome } from './register-wait';
 
-/** 터미널 confirm 어댑터 시그니처 — 코어 계약을 그대로 재노출 (index.ts 하위호환). */
+/** 터미널 confirm 어댑터 시그니처 — 코어 계약을 그대로 재노출 (exec-confirm.ts 가 쓴다). */
 export type ConfirmFn = CoreConfirmFn;
 
 interface BridgeOptions {

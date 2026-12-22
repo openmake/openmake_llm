@@ -10,6 +10,7 @@ import { WebSocketServer } from 'ws';
 
 export const CLI = fileURLToPath(new URL('../dist/index.js', import.meta.url));
 export const DIST = fileURLToPath(new URL('../dist/', import.meta.url));
+const FAKE_TTY = new URL('./fake-tty.mjs', import.meta.url).href;
 
 /** Temporary HOME. `serverUrl` (optional) is saved to ~/.openmake/config.json. */
 export function tempHome(t, { serverUrl, hostId } = {}) {
@@ -37,13 +38,36 @@ export function runCli(home, args, { cwd, timeoutMs = 20000, env = {} } = {}) {
 }
 
 /**
+ * Runs the built CLI with a stdin that looks like a terminal (fake-tty.mjs). `type(text)` types into it, `text()` is what
+ * was printed so far (stdout and stderr), `until(find, what)` waits until `find(text())` is truthy, `exited` resolves to
+ * the exit code.
+ */
+export function ttyCli(t, home, args) {
+  const child = spawn(process.execPath, ['--import', FAKE_TTY, CLI, ...args], { env: { PATH: process.env.PATH, HOME: home }, stdio: ['pipe', 'pipe', 'pipe'] });
+  t.after(() => child.kill('SIGKILL'));
+  let text = '';
+  child.stdout.setEncoding('utf8').on('data', d => { text += d; });
+  child.stderr.setEncoding('utf8').on('data', d => { text += d; });
+  const until = async (find, what, timeoutMs = 15000) => {
+    const end = Date.now() + timeoutMs;
+    while (!find(text)) {
+      if (Date.now() > end) throw new Error(`timed out waiting for ${what}: ${JSON.stringify(text)}`);
+      await new Promise(r => setTimeout(r, 20));
+    }
+  };
+  return { type: s => child.stdin.write(s), text: () => text, until, exited: new Promise(r => child.on('exit', r)) };
+}
+
+/**
  * Fake OpenMake server. `routes(method, url, body)` may return a JSON value to override the default.
  * Records every HTTP request and every bridge_hello. Sends bridge_ready after each hello and lists
- * connected hellos in /api/local-bridge/status.
+ * connected hellos in /api/local-bridge/status. `exec(command)` asks the connected CLI to run a shell command; what it
+ * answers is collected in `results`.
  */
 export async function fakeServer(t, routes = () => undefined) {
   const requests = [];
   const hellos = [];
+  const results = [];
   const server = createServer((req, res) => {
     let raw = '';
     req.on('data', d => { raw += d; });
@@ -68,9 +92,13 @@ export async function fakeServer(t, routes = () => undefined) {
     ws.on('message', d => {
       const m = JSON.parse(String(d));
       if (m.type === 'bridge_hello') { hellos.push(m); ws.send(JSON.stringify({ type: 'bridge_ready' })); }
+      if (m.type === 'bridge_result') results.push(m);
     });
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   t.after(() => new Promise(r => { for (const c of wss.clients) c.terminate(); wss.close(); server.close(r); }));
-  return { url: `http://127.0.0.1:${server.address().port}`, requests, hellos };
+  const exec = (command, taskId = 'task-1') => {
+    for (const c of wss.clients) c.send(JSON.stringify({ type: 'bridge_exec', reqId: `req-${results.length + 1}`, kind: 'exec', command, taskId }));
+  };
+  return { url: `http://127.0.0.1:${server.address().port}`, requests, hellos, results, exec };
 }

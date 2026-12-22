@@ -2,13 +2,13 @@
  * CLI 공용 터미널 헬퍼 — 입력 프롬프트·설정 확인·실행 확인 창 선택지.
  * index.ts 에서 분리(파일 크기 가드). 명령 모듈(index·share)이 함께 쓴다.
  */
-import * as readline from 'readline';
 import { bulkApprovalAllowed } from '@openmake/local-bridge-core';
 import { loadConfig } from './config';
+import { tty } from './tty';
 
-export function prompt(q: string): Promise<string> {
-    const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-    return new Promise((resolve) => rl.question(q, (a) => { rl.close(); resolve(a.trim()); }));
+/** 한 가지만 묻는다. 입력이 끝났으면(Ctrl+D) null. */
+export function prompt(q: string): Promise<string | null> {
+    return tty().dialog((term) => term.ask(q));
 }
 
 export function requireConfig(): { serverUrl: string; apiKey: string } {

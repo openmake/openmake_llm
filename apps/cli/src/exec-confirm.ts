@@ -1,0 +1,38 @@
+/**
+ * 셸 명령 실행 확인 창(코어의 비우회 관문) — 대화형이면 y/a/n(a 는 일괄 승인을 받는 환경에서만), 비대화형(TTY 아님)이면 자동
+ * 거부(fail-safe). index.ts 에서 분리.
+ */
+import type { ConfirmFn } from './bridge';
+import { execConfirmAnswer, execConfirmChoices } from './cli-common';
+import type { OpenDialog } from './tty';
+import { visibleLine, visibleNumbered } from './visible';
+
+/** 먼저 보이는 명령 글자 수 — 넘으면 전체 보기(v)를 안내한다. */
+const CONFIRM_PREVIEW_CHARS = 800;
+
+/** 한 줄이면 그대로, 여러 줄이면 줄 수를 알리고 줄마다 번호를 붙인다. `lines` 는 명령 전체의 줄 수(`shown` 은 앞부분만일 수 있다). */
+function visibleCommand(shown: string, lines: number): string {
+    return lines <= 1 ? visibleLine(shown) : `여러 줄 명령 (${lines}줄):\n${visibleNumbered(shown, lines)}`;
+}
+
+export function execConfirm(open: OpenDialog): ConfirmFn {
+    return (command, taskId, folderRoot) => open(async (term) => {
+        if (!term.interactive) return 'no';
+        // 긴 명령은 앞부분만 보이되 잘렸음을 알리고, 전문을 본 뒤 정하게 한다 — 뒤쪽을 못 본 채 허용하지 않게.
+        // 원문을 자른 뒤 보이는 꼴로 바꾼다. 바꾼 뒤에 자르면 `\x1b` 한가운데서 끊겨 다른 글자로 보이고, 안내하는 글자 수가 실행되는
+        // 명령의 것이 아니게 된다. 바꾼 글은 원문보다 짧아지지 않으므로 잘림 안내 없이 빠지는 글자는 없다.
+        const cut = command.length > CONFIRM_PREVIEW_CHARS;
+        const lines = command.split('\n').length;
+        const shown = cut
+            ? `${visibleCommand(command.slice(0, CONFIRM_PREVIEW_CHARS), lines)}\n  \x1b[33m… 전체 ${command.length}자 중 ${CONFIRM_PREVIEW_CHARS}자만 표시 (v=전체 보기)\x1b[0m`
+            : visibleCommand(command, lines);
+        term.say(`\n\x1b[33m⚠ 에이전트가 셸 명령을 실행하려 합니다\x1b[0m (폴더: ${visibleLine(folderRoot)})\n  ${shown}`);
+        const { line: opt, allowAll } = execConfirmChoices(taskId, cut);
+        for (;;) {
+            const ans = (await term.ask(`  ${opt}: `))?.toLowerCase();
+            if (ans === undefined) return 'no'; // 입력이 끝났다 — 답할 사람이 없다.
+            if (ans === 'v' && cut) { term.say(`\n${visibleCommand(command, lines)}\n`); continue; }
+            return execConfirmAnswer(ans, allowAll);
+        }
+    });
+}
