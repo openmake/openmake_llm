@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.201.2](https://github.com/openmake/openmake_llm/compare/v1.201.1...v1.201.2) (2026-12-22)
+
+
+### 🐛 버그 수정
+
+* **cli:** 미리 친 글을 버리다 실패해도 터미널을 되돌리고 show --diff 의 탭은 그대로 둔다 ([5a47198](https://github.com/openmake/openmake_llm/commit/5a4719873791489857029b00eb83ed44272edb05))
+* **cli:** 확인 창에 본 것과 실행되는 것을 같게 하고 터미널 질문을 하나씩 묻는다 ([0d72433](https://github.com/openmake/openmake_llm/commit/0d72433091e5b00aaba567f5e4911ea6bf202300))
+* **deps:** bump the minor-and-patch group across 1 directory with 10 updates ([c2cb947](https://github.com/openmake/openmake_llm/commit/c2cb947fec14e1761461a15d48800c020abe3040))
+* **deps:** 디자인 시스템 0.7.29 에 맞춰 컴포넌트 참조를 다시 만든다 ([7343718](https://github.com/openmake/openmake_llm/commit/734371859566bb3ba07d4586ada80c5f4a28f6f5))
+
 ## [1.201.1](https://github.com/openmake/openmake_llm/compare/v1.201.0...v1.201.1) (2026-12-21)
 
 
