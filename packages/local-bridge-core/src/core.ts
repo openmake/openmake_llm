@@ -33,7 +33,7 @@ import { safeFromAsync } from './scope';
 import { handleWorktree } from './worktree';
 import { findChrome } from './browser/chrome';
 import { bulkApprovalAllowed, shellInvocation } from './platform';
-import { expiredResult } from './request-guard';
+import { abandonedResult, expiredResult } from './request-guard';
 import { LocalBrowser } from './browser/local-browser';
 import { placeDownload } from './browser/download-place';
 import { resolveUploadFiles } from './browser/upload-files';
@@ -57,6 +57,12 @@ function withReadPath(e: unknown, abs: string): unknown {
     return e;
 }
 
+/** 도착해서 아직 실행하지 않은 exec — 그 사이 작업이 끝나거나 연결이 끊기면 cancelled 가 선다. */
+interface PendingExec { readonly taskId: string | undefined; cancelled: boolean }
+
+/** 확인 관문의 결과 — allowed: 사용자에게 물어 허용받았다, unasked: 묻지 않고 지나갔다(일괄·자동 승인), denied: 거부. */
+type ExecGate = 'allowed' | 'unasked' | 'denied';
+
 export class BridgeCore {
     readonly folderRoot: string;
     /**
@@ -74,6 +80,7 @@ export class BridgeCore {
     private protect: GitPaths[] = [];
     private execPathCache: string | null = null;
     private readonly autoApproveTasks = new Set<string>();
+    private readonly pendingExecs = new Set<PendingExec>();
 
     /** 로컬 브라우저 — 호스트가 전용 프로필을 줬을 때만. 여러 연결 폴더가 같은 프로필이면 같은 브라우저를 공유한다. */
     private readonly browser: LocalBrowser | null;
@@ -147,22 +154,33 @@ export class BridgeCore {
         this.opts.onAutoApproveChange?.();
     }
 
+    /**
+     * 아직 실행하지 않은 exec 를 모두 취소한다 — 연결이 끊기면 서버는 기다리던 요청을 전부 포기한다(connection.ts 가 부른다).
+     * 떠 있는 확인 창은 닫지 않는다. 나중에 허용해도 실행하지 않는다.
+     */
+    cancelPendingExecs(): void {
+        for (const p of this.pendingExecs) p.cancelled = true;
+    }
+
     /** exec 실행 전 사용자 확인(비우회). 'all' 선택은 그 작업 동안만 유효. */
-    private async confirmExec(command: string, taskId: string | undefined, base: string): Promise<boolean> {
+    private async confirmExec(command: string, pending: PendingExec, base: string): Promise<ExecGate> {
+        const { taskId } = pending;
         // 테스트 훅(개발/E2E 전용): 확인 없이 자동 승인 (다른 OMK_BRIDGE_* 훅과 동일 계열).
-        if (this.opts.autoApproveAll || process.env.OMK_BRIDGE_AUTO_APPROVE === '1') return true;
-        if (taskId && this.autoApproveTasks.has(taskId)) return true;
+        if (this.opts.autoApproveAll || process.env.OMK_BRIDGE_AUTO_APPROVE === '1') return 'unasked';
+        if (taskId && this.autoApproveTasks.has(taskId)) return 'unasked';
         // 확인 창엔 유효 실행 폴더(base)를 보여준다 — 어느 폴더에서 도는지 투명하게.
         const ans = await this.opts.confirm(command, taskId, base);
         // 일괄 승인은 exec 샌드박스가 실제로 켜져 있을 때만 받는다(아래 ③ 과 같은 SANDBOX_ENABLED) — 꺼져 있으면(Linux·Windows,
         // OMK_BRIDGE_SANDBOX=0 인 macOS) 이번 명령만 허용으로 낮춘다. 다음 명령은 다시 묻는다.
-        if (ans === 'all' && !bulkApprovalAllowed(process.platform, SANDBOX_ENABLED)) return true;
+        if (ans === 'all' && !bulkApprovalAllowed(process.platform, SANDBOX_ENABLED)) return 'allowed';
         if (ans === 'all' && taskId) {
+            // 기다리는 동안 작업이 끝났거나 연결이 끊겼으면 등록하지 않는다 — 회수(task_end·해제)가 이미 지나가, 같은 작업이 재개되면 묻지 않고 실행된다.
+            if (pending.cancelled) return 'allowed';
             this.autoApproveTasks.add(taskId);
             this.opts.onAutoApproveChange?.();
-            return true;
+            return 'allowed';
         }
-        return ans === 'yes';
+        return ans === 'yes' ? 'allowed' : 'denied';
     }
 
     /**
@@ -209,6 +227,12 @@ export class BridgeCore {
     }
 
     async handleExec(m: BridgeMsg, done: (r: BridgeResult) => void): Promise<void> {
+        const pending: PendingExec = { taskId: m.taskId, cancelled: false };
+        if (m.kind === 'exec') this.pendingExecs.add(pending);
+        try { await this.dispatch(m, done, pending); } finally { this.pendingExecs.delete(pending); }
+    }
+
+    private async dispatch(m: BridgeMsg, done: (r: BridgeResult) => void, pending: PendingExec): Promise<void> {
         // 폴더 선택(folder 필드) — 유효 base 를 먼저 확정. 미지정은 연결 루트(현행 동작).
         const base = await this.timedFs('실행 폴더 확인', () => this.resolveBase(m));
         switch (m.kind) {
@@ -220,13 +244,17 @@ export class BridgeCore {
                 const denied = matchDenylist(command);
                 if (denied) { done({ ok: false, error: `위험 명령으로 차단됨: ${denied}`, exitCode: 126 }); return; }
                 // ② 나머지는 실행 전 사용자 확인 (비우회). 같은 작업 안에서는 사용자가 일괄 승인할 수 있다.
-                if (!(await this.confirmExec(command, m.taskId, base))) {
+                const gate = await this.confirmExec(command, pending, base);
+                if (gate === 'denied') {
                     done({ ok: false, error: '사용자가 명령 실행을 거부했습니다', exitCode: 126 }); return;
                 }
-                //    확인 창이 떠 있는 동안 서버가 이 요청을 포기했을 수 있다 — 도착 때와 같은 만료 조건을 다시 보고, 지났으면 실행하지 않는다.
-                //    'all' 을 골랐으면 일괄 승인은 남는다(이 명령이 아니라 그 작업에 준 허락이다).
-                const expired = expiredResult(m);
-                if (expired) { done(expired); return; }
+                //    확인 창이 떠 있는 동안 서버가 이 요청을 포기했을 수 있다 — 작업이 끝났거나 연결이 끊겼는지, 도착 때와 같은 만료 조건에
+                //    걸리는지 보고 그렇다면 실행하지 않는다. 만료만 됐으면 'all' 의 일괄 승인은 남는다(이 명령이 아니라 그 작업에 준 허락이다).
+                const abandoned = pending.cancelled ? abandonedResult() : expiredResult(m);
+                if (abandoned) {
+                    if (gate === 'allowed') this.opts.onExecAbandoned?.(abandoned.error); // 방금 허용한 사람은 실행된 줄 안다
+                    done(abandoned); return;
+                }
                 // ③ OS 샌드박스로 감싸 실행 — 폴더 밖 쓰기·비밀 읽기를 커널이 차단한다.
                 //    프로파일 준비 실패 시 fail-closed(비격리 실행 거부). 해제는 OMK_BRIDGE_SANDBOX=0.
                 if (SANDBOX_ENABLED && !this.sandboxProfile) {
@@ -381,6 +409,7 @@ export class BridgeCore {
                 this.opts.onTaskEnd?.(m.taskId); // 호스트 정리(데스크톱=브라우저 패널 닫기)
                 // 일괄 승인은 그 작업에만 유효 — 종료 즉시 회수한다.
                 if (m.taskId && this.autoApproveTasks.delete(m.taskId)) this.opts.onAutoApproveChange?.();
+                if (m.taskId) for (const p of this.pendingExecs) if (p.taskId === m.taskId) p.cancelled = true;
                 void this.browser?.closeTask(m.taskId); // 이 작업의 브라우저 탭을 닫는다(로그인 정보는 프로필에 남는다)
                 done({ ok: true }); return;
             default: done({ ok: false, error: `지원하지 않는 kind: ${m.kind}` });

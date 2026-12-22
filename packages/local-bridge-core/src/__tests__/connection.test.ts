@@ -10,7 +10,7 @@ import { WebSocket, WebSocketServer, type WebSocket as ServerWs } from 'ws';
 import { BridgeConnection, parseNotice } from '../connection';
 import { BridgeCore } from '../core';
 import { AUTH_CLOSE_REASONS, AUTH_CLOSE_TEXT, BRIDGE_KINDS, DEVICE_CONFLICT_REASON, DEVICE_CONFLICT_TEXT, RECONNECT_MAX_MS, EXPIRY_SKEW_TOLERANCE_MS, HANDSHAKE_TIMEOUT_MS, HELLO_DELAY_MS, NOTICE_TOOL_NAME_MAX, WORKTREE_KEEP_IGNORED_CAPABILITY } from '../constants';
-import type { BridgeNotice, ConfirmFn } from '../types';
+import type { BridgeNotice, BridgeResult, ConfirmFn } from '../types';
 
 interface Frame { type?: string; reqId?: string; result?: Record<string, unknown>; deviceId?: string; label?: string; folderName?: string }
 
@@ -92,6 +92,7 @@ describe('BridgeConnection (가짜 WS 서버)', () => {
     let server: FakeServer;
     let base: string;
     let conn: BridgeConnection | null = null;
+    let core: BridgeCore; // makeConn 이 만든 코어
     const statuses: string[] = [];
 
     beforeEach(async () => {
@@ -113,7 +114,7 @@ describe('BridgeConnection (가짜 WS 서버)', () => {
     }
 
     function makeConn(reconnectMs = 100, confirm: ConfirmFn = async () => 'all'): BridgeConnection {
-        const core = new BridgeCore({
+        core = new BridgeCore({
             folder: base,
             confirm,
             sandboxProfileDir: os.tmpdir(),
@@ -193,6 +194,57 @@ describe('BridgeConnection (가짜 WS 서버)', () => {
             jest.restoreAllMocks();
             if (saved !== undefined) process.env.OMK_BRIDGE_AUTO_APPROVE = saved;
         }
+    });
+
+    describe('확인 창이 떠 있는 동안 연결이 끊긴 exec', () => {
+        const saved = process.env.OMK_BRIDGE_AUTO_APPROVE;
+        beforeEach(() => { delete process.env.OMK_BRIDGE_AUTO_APPROVE; });
+        afterEach(() => { if (saved !== undefined) process.env.OMK_BRIDGE_AUTO_APPROVE = saved; });
+
+        const ABANDONED = { ok: false, rejected: 'expired', error: '만료된 요청이라 실행하지 않았습니다' };
+
+        /** exec 를 보내 확인 창이 뜬 상태로 만든다 — answer 로 나중에 답하고, results 에는 코어가 돌려준 결과가 쌓인다. */
+        async function askAndHold(reconnectMs = 100): Promise<{ answer: (a: 'yes' | 'all') => void; results: BridgeResult[] }> {
+            let answer: ((a: 'yes' | 'all') => void) | null = null;
+            const confirm = jest.fn(() => new Promise<'yes' | 'all'>((r) => { answer = r; }));
+            const c = makeConn(reconnectMs, confirm);
+            const results: BridgeResult[] = [];
+            const handleExec = core.handleExec.bind(core);
+            jest.spyOn(core, 'handleExec').mockImplementation((m, done) => handleExec(m, (r) => { results.push(r); done(r); }));
+            await c.connect();
+            await server.waitFor((f) => f.type === 'bridge_hello');
+            server.send({ type: 'bridge_exec', kind: 'exec', command: 'touch late-ran', taskId: 't-1', reqId: 'r-hold', expiresAt: Date.now() + 60_000 });
+            await until('확인 창', () => answer !== null);
+            return { answer: answer!, results };
+        }
+        const ran = (): boolean => fs.existsSync(path.join(base, 'late-ran'));
+
+        it.each([
+            ['서버 쪽에서 끊겨 다시 연결됐으면', () => server.dropAll()],
+            ['호스트가 연결을 새로 만들었으면', () => conn!.connect()],
+        ])('%s 허용해도 실행하지 않는다', async (_name, act) => {
+            const { answer } = await askAndHold();
+            await act();
+            await until('두 번째 hello', () => hellos() === 2);
+            answer('all');
+            const res = await server.waitFor((f) => f.type === 'bridge_result' && f.reqId === 'r-hold');
+            expect(res.result).toEqual({ durationMs: expect.any(Number), ...ABANDONED });
+            expect(ran()).toBe(false);
+            expect(core.autoApprovedCount()).toBe(0);
+        });
+
+        it.each([
+            ['끊긴 뒤 다시 연결되기 전이면', async () => { server.dropAll(); await until('끊김 상태', () => statuses.includes('끊김 — 재연결 대기')); }],
+            ['사용자가 연결을 해제했으면', async () => conn!.disconnect()],
+        ])('%s 허용해도 실행하지 않고 일괄 승인도 남지 않는다', async (_name, act) => {
+            const { answer, results } = await askAndHold(60_000); // 시험 동안 다시 연결하지 않는다
+            await act();
+            answer('all');
+            await until('처리 결과', () => results.length === 1); // 응답을 보낼 소켓이 없어 코어의 결과로 본다
+            expect(results).toEqual([ABANDONED]);
+            expect(ran()).toBe(false);
+            expect(core.autoApprovedCount()).toBe(0);
+        });
     });
 
     it('같은 reqId 가 다시 오면 두 번 실행하지 않는다', async () => {

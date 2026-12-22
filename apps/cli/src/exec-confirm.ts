@@ -15,6 +15,11 @@ function visibleCommand(shown: string, lines: number): string {
     return lines <= 1 ? visibleLine(shown) : `여러 줄 명령 (${lines}줄):\n${visibleNumbered(shown, lines)}`;
 }
 
+/** 허용한 명령을 코어가 실행하지 않았다(기다리는 동안 만료·취소) — 확인 창 아래에 이어 찍는 줄. `error` 는 코어의 응답 글 그대로다. */
+export function execAbandonedLine(error: string): string {
+    return `  \x1b[33m${error}\x1b[0m`;
+}
+
 export function execConfirm(open: OpenDialog): ConfirmFn {
     return (command, taskId, folderRoot) => open(async (term) => {
         if (!term.interactive) return 'no';

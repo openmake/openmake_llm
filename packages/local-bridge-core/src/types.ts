@@ -175,6 +175,11 @@ export interface BridgeCoreOptions {
     /** 일괄 승인 집합 변경 알림 (데스크톱=메뉴 라벨 갱신). */
     onAutoApproveChange?: () => void;
     /**
+     * 사용자가 confirm 에서 허용('yes'·'all')했는데 그 사이 만료·취소돼 실행하지 않는다 — 허용한 사람에게 알리는 용도(응답 직전에 한 번).
+     * error 는 서버로 보내는 응답의 글과 같다. 묻지 않고 지나간 요청(일괄·자동 승인)과 거부한 요청에는 부르지 않는다.
+     */
+    onExecAbandoned?: (error: string) => void;
+    /**
      * 로컬 브라우저 전용 프로필 디렉토리 — 주면 browser 요청을 처리한다(Chrome 이 있을 때). 없으면 브라우저 미지원.
      * 사용자의 평소 Chrome 프로필이 아닌 **별도 디렉토리**여야 한다(호스트가 앱 데이터 폴더 아래에 만든다).
      */

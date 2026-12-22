@@ -153,7 +153,9 @@ describe('handleWorktree', () => {
             fs.writeFileSync(path.join(bin, 'git'), [
                 '#!/bin/sh',
                 // 앞 네 인자는 고정 인자(-c core.fsmonitor=false -c core.hooksPath=/dev/null)다.
-                `if [ "$5" = rev-parse ] && [ "$6" = --absolute-git-dir ] && [ -e '${swap}' ]; then sh '${swap}'; rm -f '${swap}'; fi`,
+                // 바꿔치기는 시스템 도구로만 한다 — 이 스크립트는 도구 프로파일 안에서 돌아, PATH 앞의 `rm` 이 프로파일이 막는 곳
+                // (~/.claude 등 — 코딩 에이전트가 끼워 넣는 rm)에 있으면 실행되지 않고 swap 이 남는다.
+                `if [ "$5" = rev-parse ] && [ "$6" = --absolute-git-dir ] && [ -e '${swap}' ]; then (PATH=/usr/bin:/bin; sh '${swap}'; rm -f '${swap}'); fi`,
                 `exec '${realGit}' "$@"`, '',
             ].join('\n'), { mode: 0o755 });
             savedPath = process.env.PATH;

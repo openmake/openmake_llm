@@ -8,6 +8,7 @@ import { fakeServer, tempHome, ttyCli } from './fake-server.mjs';
 
 const CONFIRM = '에이전트가 셸 명령을 실행하려 합니다';
 const APPROVAL = '승인 필요';
+const ABANDONED = '  \x1b[33m만료된 요청이라 실행하지 않았습니다\x1b[0m\n';
 const PENDING = '/api/agent-tasks/approvals/pending';
 
 /** A run whose task waits on one tool approval (from the first poll on) until it is decided, then completes. */
@@ -64,6 +65,46 @@ describe('terminal questions end to end', { concurrency: true }, () => {
     await new Promise(r => setTimeout(r, 300));
     assert.deepEqual(decisions(), ['reject']);
     assert.deepEqual(server.results, []);
+  });
+
+  test('a command allowed after its task ended is not run, and the terminal says so before the next question', async (t) => {
+    const { server, cli, home, polled } = await start(t);
+    server.exec('touch ran.txt');
+    await cli.until(s => s.includes('y=실행'), 'the shell confirm');
+    await cli.until(polled, 'the approval to arrive');
+    server.taskEnd();
+    await cli.until(() => server.results.length === 1, 'the end of the task to be handled');
+    await new Promise(r => setTimeout(r, 300));
+    assert.ok(!cli.text().includes(ABANDONED), 'said before anything was answered');
+
+    cli.type('y\n');
+    await cli.until(s => s.includes(APPROVAL), 'the approval question');
+    const text = cli.text();
+    assert.equal(text.split(ABANDONED).length, 2, JSON.stringify(text)); // once
+    assert.ok(text.indexOf(ABANDONED) < text.indexOf(APPROVAL), JSON.stringify(text));
+    await cli.until(() => server.results.length === 2, 'the command result');
+    assert.equal(server.results[1].result.rejected, 'expired', JSON.stringify(server.results[1]));
+    assert.ok(!existsSync(join(home, 'ran.txt')));
+
+    // refusing is not followed by the notice
+    cli.type('n\n');
+    assert.equal(await cli.exited, 0);
+    assert.equal(cli.text().split(ABANDONED).length, 2);
+  });
+
+  test('a command refused after its task ended is just refused', async (t) => {
+    const { server, cli } = await start(t);
+    server.exec('touch ran.txt');
+    await cli.until(s => s.includes('y=실행'), 'the shell confirm');
+    server.taskEnd();
+    await cli.until(() => server.results.length === 1, 'the end of the task to be handled');
+    cli.type('n\n');
+    await cli.until(() => server.results.length === 2, 'the command result');
+    assert.equal(server.results[1].result.exitCode, 126, JSON.stringify(server.results[1]));
+    await cli.until(s => s.includes(APPROVAL), 'the approval question');
+    cli.type('n\n');
+    assert.equal(await cli.exited, 0);
+    assert.ok(!cli.text().includes(ABANDONED), JSON.stringify(cli.text()));
   });
 
   test('the shell confirm shows control characters instead of obeying them; nothing the server sends reaches the terminal raw', async (t) => {
