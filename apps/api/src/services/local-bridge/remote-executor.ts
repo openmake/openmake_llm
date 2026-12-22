@@ -288,6 +288,15 @@ export class RemoteExecutor implements TaskExecutor {
     }
 
     /**
+     * TaskExecutor.abortRunning — 작업이 취소되면 기기에 바로 끝났다고 알린다. cleanup 의 통지는 기기의 응답을 기다린 뒤라,
+     * 그때까지 떠 있는 실행 확인 창에 늦게 '허용' 하면 취소한 작업의 명령이 돌았다(2026-12-23 라이브). 이미 도는 명령은 멈추지 않는다 —
+     * 응답도 그대로 기다린다(먼저 끝내면 아직 도는 명령 아래에서 worktree 정리가 시작된다).
+     */
+    abortRunning(): void {
+        void this.req({ kind: 'task_end', taskId: this.taskId }).catch(() => { /* best-effort — cleanup 이 다시 보낸다 */ });
+    }
+
+    /**
      * worktree 변경분 diff — 레포의 실제 HEAD 가 기준점이라 인위적 baseline 커밋이 필요 없다.
      * 격리가 없거나 실패하면 null(호출부는 diff 스텝을 남기지 않는다).
      */
