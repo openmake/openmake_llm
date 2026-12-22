@@ -111,7 +111,7 @@ test('choices: numbers in the server forms, ids and names pick a choice; empty a
 });
 
 /** Runs one approval through the handler with scripted terminal input; records prompts, lines and requests. */
-async function handle(item, inputs, { interactive = true } = {}) {
+async function handle(item, inputs, { interactive = true } = {}) { // an input of null = the input ended
   const asked = [];
   const said = [];
   const sent = [];
@@ -125,7 +125,7 @@ async function handle(item, inputs, { interactive = true } = {}) {
     answerApproval: async (id, decision) => { sent.push({ path: `/api/agent-tasks/approvals/${id}/${decision}` }); },
     answerQuestion: async (id, text) => { sent.push({ path: `/api/agent-tasks/approvals/${id}/answer`, body: { text } }); },
   };
-  const outcome = await P().handlePendingApproval(item, api, term);
+  const outcome = await P().handlePendingApproval(item, api, (talk) => talk(term));
   assert.equal(queue.length, 0, 'not every input was used');
   // the colour codes the handler writes are stripped before matching text
   return { outcome, asked, said, sent, out: [...said, ...asked].join('\n').replace(/\x1b\[[0-9;]*m/g, '') };
@@ -191,6 +191,40 @@ test('tool approvals keep the y/n prompt: y approves, anything else rejects', as
   assert.deepEqual(r.sent, [{ path: '/api/agent-tasks/approvals/apv-t/approve' }]);
   assert.match(r.out, /승인 필요: file_write[\s\S]*y=승인 \/ n=거부/);
   assert.deepEqual((await handle(tool, [''])).sent, [{ path: '/api/agent-tasks/approvals/apv-t/reject' }]);
+});
+
+test('every part of a question is shown in the visible form; what is sent is the original text', async () => {
+  const bad = 'a\x1b[2K\r\u202eb';
+  const seen = 'a\\x1b[2K\\r\\u{202e}b';
+  const two = ask({ question: 'q', intro: bad, questions: [{ question: `${bad}\n  y=승인: `, options: [`${bad}\n  2) 안전`, 'x'] }] });
+  const item = (toolName, args, more = {}) => ({ approvalId: 'apv-v', toolName, args, ...more });
+  for (const [p, input] of [
+    [item(bad, {}), 'n'],
+    [item('file_write', {}, { kind: bad }), 'n'],
+    [item('file_write', {}, { question: bad }), 'n'],
+    [item('file_write', { question: bad }), 'n'],
+    [ask({ question: bad }), '답'],
+    [ask({ question: bad, answerMode: 'approval' }), 'n'],
+    [ask({ question: bad, handoff: 'browser' }), 'n'],
+    [item('model_switch', { question: bad, answerChoices: [bad] }), '1'],
+    [item('mcp_elicit', { question: 'q', server: bad, requestedSchema: { properties: { [bad]: {}, c: {} } } }), '답'],
+    [two, '1'],
+  ]) {
+    const { out } = await handle(p, [input]);
+    assert.ok(out.includes(seen), `${p.toolName}: ${JSON.stringify(out)}`);
+    assert.doesNotMatch(out, /[\x1b\r\u202e]/, p.toolName);
+  }
+  const r = await handle(two, ['1']);
+  assert.equal(r.said[2], `${seen}\n  │   y=승인: \n  1) ${seen}\\n  2) 안전\n  2) x`);
+  assert.deepEqual(r.sent, [{ path: '/api/agent-tasks/approvals/apv-ask/answer', body: { text: `${bad}\n  2) 안전` } }]);
+  assert.deepEqual((await handle(item('model_switch', { answerChoices: [bad] }), ['1'])).sent, [{ path: '/api/agent-tasks/approvals/apv-v/answer', body: { text: bad } }]);
+});
+
+test('ended input (Ctrl+D) rejects every wait, like a run without a terminal', async () => {
+  for (const item of [modelSwitch(), ask(), ask({ answerMode: 'approval' }), ask({ handoff: 'browser' }), { approvalId: 'apv-t', toolName: 'file_write', args: {} }]) {
+    const { sent } = await handle(item, [null]);
+    assert.deepEqual(sent, [{ path: `/api/agent-tasks/approvals/${item.approvalId}/reject` }], item.toolName);
+  }
 });
 
 test('non-interactive runs (also what --yes leaves behind) reject every wait — no question is approved or answered', async () => {

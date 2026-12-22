@@ -17,20 +17,21 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { loadConfig, saveConfig, hostId, deviceIdFor } from './config';
-import { CliBridge, type ConfirmFn } from './bridge';
+import { CliBridge } from './bridge';
 import { PORTS } from '@openmake/config';
 import { ApiClient, type ApiTask, type ApiTaskStep } from './api';
-import { handlePendingApproval, type Terminal } from './pending-approval';
-import { execConfirmAnswer, execConfirmChoices, prompt, requireConfig } from './cli-common';
+import { handlePendingApproval } from './pending-approval';
+import { prompt, requireConfig } from './cli-common';
+import { execConfirm } from './exec-confirm';
 import { cmdShare } from './share';
+import { tty } from './tty';
+import { visibleDiff, visibleLine, visibleText } from './visible';
 
 /**
  * 자기 소켓의 브리지 등록(bridge_ready)을 기다리는 상한(ms) — hello 지연 0.3초 + 서버 생존 확인 5초 + 같은 기기에
  * 진행 중인 확인 한 번(5초)을 덮는다(설계 2026-11-19 r4).
  */
 const BRIDGE_REGISTER_WAIT_MS = 15000;
-/** 실행 확인 창에 먼저 보이는 명령 글자 수 — 넘으면 전체 보기(v)를 안내한다. */
-const CONFIRM_PREVIEW_CHARS = 800;
 /** 작업 진행 상태 폴링 간격(ms). */
 const TASK_POLL_INTERVAL_MS = 2000;
 /**
@@ -39,28 +40,17 @@ const TASK_POLL_INTERVAL_MS = 2000;
  */
 const AUTO_APPROVE_ACTIVE_TEXT = '서버 도구 승인 자동화 활성(--yes/비대화형) — 질문과 자격증명·지시 파일 쓰기·외부 MCP 도구 등은 자동 승인하지 않습니다(비대화형이면 거절)';
 
-/** 터미널 confirmExec — 대화형이면 y/a/n(a 는 일괄 승인을 받는 환경에서만), 비대화형(TTY 아님)이면 자동 거부(fail-safe). */
-const terminalConfirm: ConfirmFn = async (command, taskId, folderRoot) => {
-    if (!process.stdin.isTTY) return 'no';
-    // 긴 명령은 앞부분만 보이되 잘렸음을 알리고, 전문을 본 뒤 정하게 한다 — 뒤쪽을 못 본 채 허용하지 않게.
-    const cut = command.length > CONFIRM_PREVIEW_CHARS;
-    const shown = cut ? `${command.slice(0, CONFIRM_PREVIEW_CHARS)}\n  \x1b[33m… 전체 ${command.length}자 중 ${CONFIRM_PREVIEW_CHARS}자만 표시 (v=전체 보기)\x1b[0m` : command;
-    process.stdout.write(`\n\x1b[33m⚠ 에이전트가 셸 명령을 실행하려 합니다\x1b[0m (폴더: ${folderRoot})\n  ${shown}\n`);
-    const { line: opt, allowAll } = execConfirmChoices(taskId, cut);
-    for (;;) {
-        const ans = (await prompt(`  ${opt}: `)).toLowerCase();
-        if (ans === 'v' && cut) { process.stdout.write(`\n${command}\n\n`); continue; }
-        return execConfirmAnswer(ans, allowAll);
-    }
-};
-
 const DEFAULT_SERVER_URL = `http://localhost:${PORTS.API}`;
 
 async function cmdLogin(): Promise<void> {
     const existing = loadConfig();
-    const serverUrl = (await prompt(`서버 URL [${existing?.serverUrl ?? DEFAULT_SERVER_URL}]: `))
-        || existing?.serverUrl || DEFAULT_SERVER_URL;
-    const apiKey = (await prompt('API key (omk_live_...): ')) || existing?.apiKey || '';
+    // 입력이 끝나면(Ctrl+D) 저장하지 않고 끝낸다.
+    const url = await prompt(`서버 URL [${existing?.serverUrl ?? DEFAULT_SERVER_URL}]: `);
+    if (url === null) return;
+    const key = await prompt('API key (omk_live_...): ');
+    if (key === null) return;
+    const serverUrl = url || existing?.serverUrl || DEFAULT_SERVER_URL;
+    const apiKey = key || existing?.apiKey || '';
     if (!apiKey.startsWith('omk_live_')) {
         console.error('\x1b[31mAPI key 형식이 올바르지 않습니다 (omk_live_ 로 시작). 설정에서 발급하세요.\x1b[0m');
         process.exit(1);
@@ -82,9 +72,9 @@ async function cmdStatus(): Promise<void> {
         const devices = s.devices ?? [];
         if (devices.length === 0) { console.log('접속 디바이스: 없음 — `openmake-code connect` 로 연결하세요.'); return; }
         console.log('접속 디바이스:');
-        for (const d of devices) console.log(`  - ${d.label} (${d.deviceId.slice(0, 8)}…) → ${d.folderName}`);
+        for (const d of devices) console.log(visibleLine(`  - ${d.label} (${d.deviceId.slice(0, 8)}…) → ${d.folderName}`));
     } catch (e) {
-        console.error(`상태 조회 실패: ${(e as Error).message}`);
+        console.error(`상태 조회 실패: ${visibleText((e as Error).message)}`);
         process.exit(1);
     }
 }
@@ -95,8 +85,8 @@ function connectBridge(cfg: { serverUrl: string; apiKey: string }, folder: strin
     }
     const bridge = new CliBridge({
         serverUrl: cfg.serverUrl, apiKey: cfg.apiKey, folder,
-        confirm: terminalConfirm,
-        onStatus: (s) => console.log(`\x1b[36m[bridge]\x1b[0m ${s}`),
+        confirm: execConfirm(tty().dialog),
+        onStatus: (s) => console.log(`\x1b[36m[bridge]\x1b[0m ${visibleLine(s)}`),
     });
     bridge.connect();
     return bridge;
@@ -135,11 +125,6 @@ function shouldAutoApprove(autoApprove: boolean): boolean {
     return autoApprove || !process.stdin.isTTY;
 }
 
-/** 승인 대기에 답할 터미널 — TTY 여부는 부를 때마다 본다. */
-function terminal(): Terminal {
-    return { interactive: process.stdin.isTTY === true, ask: prompt, say: (line) => console.log(line) };
-}
-
 /**
  * 폴더를 브리지로 연결하고 **자기 소켓**이 등록될 때까지 기다린다(최대 BRIDGE_REGISTER_WAIT_MS). 서버 기기 목록은 판정에
  * 쓰지 않는다 — 같은 id 의 다른 프로세스가 붙어 있어도 목록에 보인다(2026-11-19 r4). 충돌·인증 실패·시간 초과면 작업을
@@ -155,8 +140,8 @@ async function connectAndRegister(cfg: { serverUrl: string; apiKey: string }, ap
     if (r.kind === 'ok') return bridge;
     bridge.disconnect();
     if (r.kind === 'conflict') console.error('같은 기기 id 로 다른 OpenMake Companion·CLI 가 이미 연결돼 있어 작업을 시작하지 않았습니다 — 그쪽을 종료한 뒤 다시 실행하세요.');
-    else if (r.kind === 'auth') console.error(r.text);
-    else console.error(`브리지 연결에 실패했습니다.${r.serverError ? ` 서버 오류: ${r.serverError}` : ''}`);
+    else if (r.kind === 'auth') console.error(visibleLine(r.text));
+    else console.error(`브리지 연결에 실패했습니다.${r.serverError ? ` 서버 오류: ${visibleLine(r.serverError)}` : ''}`);
     process.exit(1);
 }
 
@@ -178,7 +163,7 @@ async function cmdRun(goal: string, dir: string, autoApprove: boolean): Promise<
         console.log(`\x1b[2m${AUTO_APPROVE_ACTIVE_TEXT}\x1b[0m`);
     }
     if (!alreadyStarted) await api.executeTask(taskId);
-    console.log(`\x1b[36m작업 ${taskId} 실행 중…\x1b[0m (Ctrl+C 로 CLI 종료)`);
+    console.log(`\x1b[36m작업 ${visibleLine(taskId)} 실행 중…\x1b[0m (Ctrl+C 로 CLI 종료)`);
     await followTask(api, bridge, taskId);
 }
 
@@ -208,12 +193,12 @@ async function followTask(api: ApiClient, bridge: CliBridge, taskId: string): Pr
             for (const p of pending.filter((p) => p.taskId === taskId && !seenApprovals.has(p.approvalId))) {
                 seenApprovals.add(p.approvalId);
                 try {
-                    await handlePendingApproval(p, api, terminal());
+                    await handlePendingApproval(p, api, tty().dialog);
                 } catch (e) {
                     // 보내지 못했다(선택지 밖 답·너무 긴 답·네트워크 등) — 사유를 보이고 다음 폴링에서 다시 묻는다.
                     // 이미 닫힌 항목(만료·웹에서 답함)은 대기 목록에 다시 오지 않는다.
                     seenApprovals.delete(p.approvalId);
-                    console.error(`  \x1b[31m답을 보내지 못했습니다: ${(e as Error).message}\x1b[0m`);
+                    console.error(`  \x1b[31m답을 보내지 못했습니다: ${visibleText((e as Error).message)}\x1b[0m`);
                 }
             }
         } catch { /* 폴링 실패 무시 */ }
@@ -223,19 +208,20 @@ async function followTask(api: ApiClient, bridge: CliBridge, taskId: string): Pr
         if (task.status !== lastStatus || (task.progress ?? 0) !== lastProgress) {
             lastStatus = task.status;
             lastProgress = task.progress ?? 0;
-            console.log(`  [${task.status}] ${Math.round((task.progress ?? 0))}%`);
+            console.log(`  [${visibleLine(task.status)}] ${Math.round((task.progress ?? 0))}%`);
         }
         if (['completed', 'failed', 'cancelled'].includes(task.status)) {
-            console.log(`\n\x1b[1m결과 (${task.status})\x1b[0m`);
-            if (task.result) console.log(task.result);
-            if (task.error) console.error(`\x1b[31m${task.error}\x1b[0m`);
+            console.log(`\n\x1b[1m결과 (${visibleLine(task.status)})\x1b[0m`);
+            if (task.result) console.log(visibleText(task.result));
+            if (task.error) console.error(`\x1b[31m${visibleText(task.error)}\x1b[0m`);
             bridge.disconnect();
             process.exit(task.status === 'completed' ? 0 : 1);
         }
     }
 }
 
-function shortId(id: string): string { return id.length > 12 ? `${id.slice(0, 8)}…` : id; }
+/** 화면에 찍는 짧은 작업 id. */
+function shortId(id: string): string { return visibleLine(id.length > 12 ? `${id.slice(0, 8)}…` : id); }
 function fmtWhen(iso?: string): string {
     if (!iso) return '-';
     const d = new Date(iso);
@@ -260,9 +246,9 @@ async function cmdTasks(all: boolean, dir: string): Promise<void> {
     console.log(`이 폴더(${real}, 디바이스 ${myId.slice(0, 8)}…)의 로컬 작업 ${rows.length}건${all ? '' : ' — 종료 작업은 --all'}:`);
     for (const t of rows) {
         const flag = t.resumable ? ' \x1b[32m[resume 가능]\x1b[0m' : (t.status === 'running' || t.status === 'paused' || t.status === 'queued') ? ' \x1b[36m[진행 중]\x1b[0m' : '';
-        const folder = t.folder_rel ? ` · 폴더 ${t.folder_rel}` : '';
-        console.log(`  ${shortId(t.id).padEnd(10)} ${t.status.padEnd(9)} ${String(Math.round(t.progress ?? 0)).padStart(3)}%  ${fmtWhen(t.created_at)}  omk-task/${t.id.slice(0, 8)}${folder}${flag}`);
-        if (t.goal) console.log(`             ${t.goal.replace(/\s+/g, ' ').slice(0, 60)}`);
+        const folder = t.folder_rel ? ` · 폴더 ${visibleLine(t.folder_rel)}` : '';
+        console.log(`  ${shortId(t.id).padEnd(10)} ${visibleLine(t.status).padEnd(9)} ${String(Math.round(t.progress ?? 0)).padStart(3)}%  ${fmtWhen(t.created_at)}  omk-task/${visibleLine(t.id.slice(0, 8))}${folder}${flag}`);
+        if (t.goal) console.log(`             ${visibleLine(t.goal.replace(/\s+/g, ' ').slice(0, 60))}`);
     }
 }
 
@@ -278,13 +264,14 @@ async function pickResumeTarget(api: ApiClient, folder: string): Promise<{ task:
 /** 스텝 요약 한 줄 — 도구 결과·진단·판정을 사람이 읽는 형태로 압축. */
 function stepLine(s: ApiTaskStep): string | null {
     const c = (s.content ?? '').replace(/\s+/g, ' ').trim();
+    const head = (n: number): string => visibleLine(c.slice(0, n));
     switch (s.step_type) {
-        case 'tool_result': return c ? `  ${s.tool_name ?? 'tool'}: ${c.slice(0, 100)}` : null;
-        case 'judge': return `  \x1b[35m판정\x1b[0m: ${c.slice(0, 140)}`;
-        case 'retry': return `  \x1b[33m재시도\x1b[0m: ${c.slice(0, 100)}`;
+        case 'tool_result': return c ? `  ${visibleLine(s.tool_name ?? 'tool')}: ${head(100)}` : null;
+        case 'judge': return `  \x1b[35m판정\x1b[0m: ${head(140)}`;
+        case 'retry': return `  \x1b[33m재시도\x1b[0m: ${head(100)}`;
         case 'hitl_degrade': return `  \x1b[33m승인 무응답 강등\x1b[0m`;
-        case 'steering': return `  \x1b[36m지시 추가\x1b[0m: ${c.slice(0, 100)}`;
-        case 'artifact': return `  \x1b[32m아티팩트\x1b[0m: ${c.slice(0, 100)}`;
+        case 'steering': return `  \x1b[36m지시 추가\x1b[0m: ${head(100)}`;
+        case 'artifact': return `  \x1b[32m아티팩트\x1b[0m: ${head(100)}`;
         default: return null; // assistant_tool_call/plan/assistant/diff 는 별도 집계·출력
     }
 }
@@ -300,13 +287,13 @@ async function cmdShow(taskId: string, opts: { steps: boolean; diff: boolean }):
     const { steps } = await api.listSteps(taskId).catch(() => ({ steps: [] as ApiTaskStep[] }));
 
     const tone = task.status === 'completed' ? '\x1b[32m' : task.status === 'running' ? '\x1b[36m' : '\x1b[31m';
-    console.log(`\x1b[1m${shortId(task.id)}\x1b[0m  ${tone}${task.status}\x1b[0m ${Math.round(task.progress ?? 0)}%  ${fmtWhen(task.created_at)}`);
+    console.log(`\x1b[1m${shortId(task.id)}\x1b[0m  ${tone}${visibleLine(task.status)}\x1b[0m ${Math.round(task.progress ?? 0)}%  ${fmtWhen(task.created_at)}`);
     if (task.goal) {
         const g = task.goal.replace(/\s+/g, ' ');
-        console.log(`목표: ${g.length > 200 ? `${g.slice(0, 200)}… (${g.length}자)` : g}`);
+        console.log(`목표: ${visibleLine(g.length > 200 ? `${g.slice(0, 200)}… (${g.length}자)` : g)}`);
     }
-    if (task.folder_rel) console.log(`폴더: ${task.folder_rel}`);
-    if (task.executor === 'local') console.log(`브랜치: omk-task/${task.id.slice(0, 8)}`);
+    if (task.folder_rel) console.log(`폴더: ${visibleLine(task.folder_rel)}`);
+    if (task.executor === 'local') console.log(`브랜치: omk-task/${visibleLine(task.id.slice(0, 8))}`);
 
     // 진행 요약 — 도구 호출 수·턴·재시도는 한 줄로.
     const calls = steps.filter((s) => s.step_type === 'assistant_tool_call').length;
@@ -314,13 +301,13 @@ async function cmdShow(taskId: string, opts: { steps: boolean; diff: boolean }):
     const diffs = steps.filter((s) => s.step_type === 'diff');
     console.log(`\x1b[2m스텝 ${steps.length}개 · 도구 호출 ${calls}회${retries ? ` · 재시도 ${retries}회` : ''}${diffs.length ? ` · diff ${diffs.length}건` : ''}\x1b[0m`);
 
-    if (task.result) console.log(`\n\x1b[1m결과\x1b[0m\n${task.result}`);
+    if (task.result) console.log(`\n\x1b[1m결과\x1b[0m\n${visibleText(task.result)}`);
     // completed 인데 error 가 남은 행은 2026-08-26 이전 데이터다(PR #638 이 완료 시 error 를
     // 지우기 전). 성공을 실패처럼 보이지 않게 흐리게 "이전 시도"로 표기한다.
     if (task.error) {
         console.log(task.status === 'completed'
-            ? `\n\x1b[2m(이전 시도 사유: ${task.error})\x1b[0m`
-            : `\n\x1b[31m오류: ${task.error}\x1b[0m`);
+            ? `\n\x1b[2m(이전 시도 사유: ${visibleText(task.error)})\x1b[0m`
+            : `\n\x1b[31m오류: ${visibleText(task.error)}\x1b[0m`);
     }
 
     if (opts.steps) {
@@ -333,17 +320,17 @@ async function cmdShow(taskId: string, opts: { steps: boolean; diff: boolean }):
             console.log(`\n\x1b[1m서브에이전트 활동\x1b[0m (${traces.length}건)`);
             for (const tr of traces) {
                 const head = tr.origin === 'spawn_agents' ? `병렬 서브 #${tr.subIndex + 1}` : '전문가 위임';
-                console.log(`  \x1b[36m${head}\x1b[0m${tr.label ? ` · ${tr.label}` : ''} (${tr.steps.length}단계)`);
+                console.log(`  \x1b[36m${head}\x1b[0m${tr.label ? ` · ${visibleLine(tr.label)}` : ''} (${tr.steps.length}단계)`);
                 for (const st of tr.steps) {
                     const tone = st.type === 'error' ? '\x1b[31m' : st.type === 'final' ? '\x1b[32m' : '\x1b[2m';
-                    console.log(`    ${tone}${st.tool ?? st.type}\x1b[0m: ${(st.content ?? '').replace(/\s+/g, ' ').slice(0, 120)}`);
+                    console.log(`    ${tone}${visibleLine(st.tool ?? st.type)}\x1b[0m: ${visibleLine((st.content ?? '').replace(/\s+/g, ' ').slice(0, 120))}`);
                 }
             }
         }
     }
     if (opts.diff) {
         console.log('\n\x1b[1m변경분\x1b[0m');
-        console.log(diffs.length ? diffs.map((d) => d.content ?? '').join('\n') : '  (변경분 없음 — worktree 격리가 없었거나 변경이 없었다)');
+        console.log(diffs.length ? visibleDiff(diffs.map((d) => d.content ?? '').join('\n')) : '  (변경분 없음 — worktree 격리가 없었거나 변경이 없었다)');
     }
     if (!opts.steps && !opts.diff && (steps.length > 0 || diffs.length > 0)) {
         console.log(`\n\x1b[2m--steps 로 진행 기록, --diff 로 변경분을 볼 수 있습니다.\x1b[0m`);
@@ -363,12 +350,12 @@ async function cmdResume(taskId: string, dir: string, autoApprove: boolean): Pro
             console.error('이 작업은 폴더별 디바이스 id 를 쓰기 전의 CLI 로 만든 것이라 이어할 수 없습니다. 새 작업으로 다시 시작하세요.');
             process.exit(1);
         }
-        console.error(`이 작업은 다른 디바이스(${task.device_id.slice(0, 8)}…)에서 만든 것입니다. 그 디바이스·폴더에서 resume 하세요 (--dir 로 작업 폴더 지정).`);
+        console.error(`이 작업은 다른 디바이스(${visibleLine(task.device_id.slice(0, 8))}…)에서 만든 것입니다. 그 디바이스·폴더에서 resume 하세요 (--dir 로 작업 폴더 지정).`);
         process.exit(1);
     }
     const bridge = await connectAndRegister(cfg, api, folder);
     if (task.status === 'running' || task.status === 'paused' || task.status === 'queued') {
-        console.log(`\x1b[36m작업 ${taskId} 는 진행 중 — 재개 대신 진행을 따라갑니다.\x1b[0m`);
+        console.log(`\x1b[36m작업 ${visibleLine(taskId)} 는 진행 중 — 재개 대신 진행을 따라갑니다.\x1b[0m`);
         await followTask(api, bridge, taskId);
     }
     if (shouldAutoApprove(autoApprove)) {
@@ -377,10 +364,10 @@ async function cmdResume(taskId: string, dir: string, autoApprove: boolean): Pro
     }
     try {
         const r = await api.resumeTask(taskId);
-        console.log(`\x1b[32m✓ ${r.message ?? '작업을 이어서 시작했습니다.'}\x1b[0m (${taskId}${task.folder_rel ? `, 폴더 ${task.folder_rel}` : ''})`);
+        console.log(`\x1b[32m✓ ${visibleText(r.message ?? '작업을 이어서 시작했습니다.')}\x1b[0m (${visibleLine(taskId)}${task.folder_rel ? `, 폴더 ${visibleLine(task.folder_rel)}` : ''})`);
     } catch (e) {
         // 서버 400 사유(디바이스 미연결·checkpoint 없음·이미 완료 등)를 그대로 보여준다
-        console.error(`\x1b[31m재개 실패: ${(e as Error).message}\x1b[0m`);
+        console.error(`\x1b[31m재개 실패: ${visibleText((e as Error).message)}\x1b[0m`);
         bridge.disconnect();
         process.exit(1);
     }
@@ -471,4 +458,4 @@ async function main(): Promise<void> {
     return cmdRun(goal, dir, autoApprove);
 }
 
-main().catch((e) => { console.error(`\x1b[31m오류: ${(e as Error).message}\x1b[0m`); process.exit(1); });
+main().catch((e) => { console.error(`\x1b[31m오류: ${visibleText((e as Error).message)}\x1b[0m`); process.exit(1); });

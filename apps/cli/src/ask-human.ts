@@ -5,7 +5,9 @@
  * 같은 내용을 줄글로 엮어 `question` 에도 넣는다. CLI 는 승인 대기 목록(REST)으로 그 인자를 그대로 받는다.
  * 구조가 있으면 번호 목록으로 보여 주고 번호 입력으로 고르게 한다. 없으면(옛 서버·질문 하나) 호출부가 종전 표시를 쓴다.
  * 웹 `apps/web/lib/hitl-question.ts` 와 짝 — 답변 글의 모양이 같아야 모델이 같은 결과를 받는다.
+ * 질문·선택지는 모델이 쓴 글이라 보이는 꼴(`visible`)로 찍고, 답으로 보내는 값은 원문이다.
  */
+import { visibleLine, visibleQuestion } from './visible';
 
 export interface StructuredQuestion {
     question: string;
@@ -22,11 +24,6 @@ const TEXT = {
     needAnswer: '답을 입력하세요.',
     outOfRange: (n: number) => `1-${n} 사이의 번호를 고르거나 답을 직접 입력하세요.`,
 } as const;
-
-/** 터미널 제어 문자(ESC·BEL 등)를 지운다 — 질문·선택지는 모델이 쓴 글이다. 줄바꿈·탭은 둔다. */
-export function clean(s: string): string {
-    return s.replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '');
-}
 
 /** 승인 인자의 `questions` 를 읽는다. 없거나 모양이 다르면 null. */
 export function structuredQuestions(toolName: string, args?: unknown): { intro: string; questions: StructuredQuestion[] } | null {
@@ -47,16 +44,16 @@ export function structuredQuestions(toolName: string, args?: unknown): { intro: 
     return { intro: typeof a.intro === 'string' ? a.intro : '', questions };
 }
 
-/** 승인 인자의 줄글 질문(`question`) — 구조가 없을 때 보여 준다. */
+/** 승인 인자의 줄글 질문(`question`)의 원문 — 구조가 없을 때 보여 준다. 찍을 때는 `visible` 을 거친다. */
 export function approvalQuestionText(args?: unknown): string {
     const q = (args as { question?: unknown } | null | undefined)?.question;
-    return typeof q === 'string' ? clean(q).trim() : '';
+    return typeof q === 'string' ? q.trim() : '';
 }
 
 /** 질문 하나의 표시 글 — 선택지는 번호 목록, 권장안에는 표시. 질문이 여럿이면 순번을 앞에 붙인다. */
 export function renderQuestion(q: StructuredQuestion, index: number, total: number): string {
-    const head = `${total > 1 ? `[${index + 1}/${total}] ` : ''}${clean(q.question)}`;
-    const lines = (q.options ?? []).map((o, i) => `  ${i + 1}) ${clean(o)}${o === q.recommended ? TEXT.recommended : ''}`);
+    const head = `${total > 1 ? `[${index + 1}/${total}] ` : ''}${visibleQuestion(q.question)}`;
+    const lines = (q.options ?? []).map((o, i) => `  ${i + 1}) ${visibleLine(o)}${o === q.recommended ? TEXT.recommended : ''}`);
     return [head, ...lines].join('\n');
 }
 
