@@ -47,8 +47,8 @@ describe('cli ask-human — 표시', () => {
     it('질문이 여럿이면 순번을 앞에 붙인다', () => {
         expect(lib.renderQuestion(budget, 1, 2)).toBe('[2/2] 예산 상한은요?');
     });
-    it('터미널 제어 문자는 지운다(모델이 쓴 글이다)', () => {
-        expect(lib.renderQuestion({ question: 'a\x1b[2Jb', options: ['x\x07y'] }, 0, 1)).toBe('a[2Jb\n  1) xy');
+    it('터미널 제어 문자는 보이는 꼴로 바꾼다(모델이 쓴 글이다)', () => {
+        expect(lib.renderQuestion({ question: 'a\x1b[2Jb', options: ['x\x07y'] }, 0, 1)).toBe('a\\x1b[2Jb\n  1) x\\x07y');
     });
     it('입력 안내 — 선택지·권장안 유무에 따라 다르다', () => {
         expect(lib.renderInputHint(region)).toBe('번호(1-3) 또는 직접 입력, Enter=권장안: ');
