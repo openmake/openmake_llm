@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.203.1](https://github.com/openmake/openmake_llm/compare/v1.203.0...v1.203.1) (2026-12-22)
+
+
+### 🐛 버그 수정
+
+* **bridge:** 작업을 취소하면 기기에 바로 알려 늦은 허용이 실행되지 않게 한다 ([449f22a](https://github.com/openmake/openmake_llm/commit/449f22afaca8f227452cf5de24479f2509348d52))
+
 ## [1.203.0](https://github.com/openmake/openmake_llm/compare/v1.202.0...v1.203.0) (2026-12-22)
 
 
