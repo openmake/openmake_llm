@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.203.0](https://github.com/openmake/openmake_llm/compare/v1.202.0...v1.203.0) (2026-12-22)
+
+
+### ✨ 기능
+
+* **cli:** 허용한 명령이 만료·취소로 실행되지 않으면 터미널에 알린다 ([3605086](https://github.com/openmake/openmake_llm/commit/3605086b0f6784ccdf51c389006baf8534ea6187))
+
+
+### 🐛 버그 수정
+
+* **bridge:** 작업이 끝나거나 연결이 끊긴 뒤에는 늦게 허용한 명령을 실행하지 않는다 ([cefe283](https://github.com/openmake/openmake_llm/commit/cefe283a98c2b8a9a378ad40a0e1317389da0a68))
+
 ## [1.202.0](https://github.com/openmake/openmake_llm/compare/v1.201.3...v1.202.0) (2026-12-22)
 
 
