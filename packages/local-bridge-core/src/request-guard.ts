@@ -12,10 +12,18 @@
 import { EXPIRY_SKEW_TOLERANCE_MS, SEEN_REQ_MAX } from './constants';
 import type { BridgeResult } from './types';
 
+/**
+ * 서버가 더 기다리지 않는 요청에 돌려줄 결과 — 만료됐거나, 확인을 기다리는 동안 그 작업이 끝났거나 연결이 끊겼다(core.ts).
+ * 이유를 나누지 않는다: 서버는 이미 포기한 요청이라 어느 쪽이든 실행하지 않았다는 것만 뜻이 있다.
+ */
+export function abandonedResult(): BridgeResult {
+    return { ok: false, rejected: 'expired', error: '만료된 요청이라 실행하지 않았습니다' };
+}
+
 /** 만료됐으면 서버로 돌려줄 결과, 아니면 null. */
 export function expiredResult(m: { expiresAt?: number }, now: number = Date.now()): BridgeResult | null {
     if (typeof m.expiresAt === 'number' && Number.isFinite(m.expiresAt) && now > m.expiresAt + EXPIRY_SKEW_TOLERANCE_MS) {
-        return { ok: false, rejected: 'expired', error: '만료된 요청이라 실행하지 않았습니다' };
+        return abandonedResult();
     }
     return null;
 }

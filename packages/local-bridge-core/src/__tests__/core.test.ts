@@ -344,6 +344,60 @@ describe('BridgeCore', () => {
         });
     });
 
+    describe('확인 창이 떠 있는 동안 서버가 포기한 exec', () => {
+        const ABANDONED = { ok: false, rejected: 'expired', error: '만료된 요청이라 실행하지 않았습니다' };
+        const touch = (extra?: Partial<BridgeMsg>): BridgeMsg => ({ kind: 'exec', command: 'touch ran', taskId: 't-1', ...extra });
+        const ran = (): boolean => fs.existsSync(path.join(base, 'ran'));
+        /** 답하기 전에 act 가 일어나는 확인 창 */
+        const confirmAfter = (act: (core: BridgeCore) => unknown, answer: 'yes' | 'all' | 'no', core: () => BridgeCore) =>
+            jest.fn(async () => { await act(core()); return answer; });
+        const endTask = (taskId?: string) => (core: BridgeCore): Promise<BridgeResult> => run(core, { kind: 'task_end', taskId });
+
+        it.each([
+            ['그 작업이 끝났으면(task_end)', endTask('t-1')],
+            ['연결이 끊겼으면', (core: BridgeCore): void => core.cancelPendingExecs()],
+        ])('%s 허용해도 실행하지 않고 만료와 같은 응답을 보낸다', async (_name, act) => {
+            const core: BridgeCore = makeCore(base, { confirm: confirmAfter(act, 'yes', () => core) });
+            core.prepare();
+            expect(await run(core, touch())).toEqual(ABANDONED);
+            expect(ran()).toBe(false);
+        });
+
+        it('다른 작업이 끝난 것은 상관없고, 작업이 없는 명령은 task_end 로 취소되지 않는다', async () => {
+            const other: BridgeCore = makeCore(base, { confirm: confirmAfter(endTask('t-2'), 'yes', () => other) });
+            other.prepare();
+            expect(await run(other, touch())).toMatchObject({ ok: true, exitCode: 0 });
+            const none: BridgeCore = makeCore(base, { confirm: confirmAfter(endTask(undefined), 'yes', () => none) });
+            none.prepare();
+            expect(await run(none, touch({ taskId: undefined }))).toMatchObject({ ok: true, exitCode: 0 });
+        });
+
+        it('거부하면 종전 거부 응답이다', async () => {
+            const core: BridgeCore = makeCore(base, { confirm: confirmAfter(endTask('t-1'), 'no', () => core) });
+            core.prepare();
+            expect(await run(core, touch())).toEqual({ ok: false, error: '사용자가 명령 실행을 거부했습니다', exitCode: 126 });
+        });
+
+        // 주차된 작업은 task_end 뒤 같은 taskId 로 재개한다. 프로파일을 준비하지 않아 관문을 지난 명령은 126 이다(Linux 에서도 돈다).
+        it("늦게 고른 'all' 은 등록하지 않는다 — 같은 작업이 재개되면 다시 묻고, 그 명령은 앞의 취소에 걸리지 않는다", async () => {
+            await coreWith('on', async (Core) => {
+                const changes: number[] = [];
+                let act: (core: BridgeCore) => unknown = endTask('t-1');
+                const confirm = jest.fn(async () => { await act(core); return 'all' as const; });
+                const core: BridgeCore = new Core({ folder: base, confirm, sandboxProfileDir: base, onAutoApproveChange: () => changes.push(core.autoApprovedCount()) });
+                expect(await run(core, touch())).toEqual(ABANDONED);
+                expect(core.autoApprovedCount()).toBe(0);
+                expect(changes).toEqual([]);
+                act = () => undefined;
+                const resumed = await run(core, touch());
+                expect(resumed).toMatchObject({ ok: false, exitCode: 126 });
+                expect(resumed.rejected).toBeUndefined();
+                expect(confirm).toHaveBeenCalledTimes(2);
+                expect(core.autoApprovedCount()).toBe(1);
+            });
+        });
+    });
+
     it('folders: 숨김·심링크 제외, 상한 초과 시 truncated', async () => {
         fs.symlinkSync(os.tmpdir(), path.join(base, 'sym'));
         const core = makeCore(base);
