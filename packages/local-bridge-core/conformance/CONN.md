@@ -1,6 +1,6 @@
 # 연결 적합성 fixture (`conn-*.json`)
 
-브리지 연결부 — TS `connection.ts`·`endpoints.ts`·헬퍼의 deviceId 계산 — 를 TS 와 Rust([openmake_code](https://github.com/openmake/openmake_code) 저장소의 `crates/omk-bridge-conn`)가 똑같이 하는지 보는 사례다. 공통 규칙(기준은 TS 의 현재 동작, 보이지 않는 문자는 `\uXXXX`, `{{TMP}}`·`setup`, 사례 id 중복·빈 묶음 실패)은 `README.md` 와 같다.
+브리지 연결부 — TS `connection.ts`·`endpoints.ts`·폴더별 deviceId 계산 — 를 TS 와 Rust([openmake_code](https://github.com/openmake/openmake_code) 저장소의 `crates/omk-bridge-conn`)가 똑같이 하는지 보는 사례다. 공통 규칙(기준은 TS 의 현재 동작, 보이지 않는 문자는 `\uXXXX`, `{{TMP}}`·`setup`, 사례 id 중복·빈 묶음 실패)은 `README.md` 와 같다.
 
 | 러너 | 위치 | 실행 |
 |---|---|---|
@@ -25,7 +25,7 @@
 | `conn-device-id` | `rootDeviceId` · `realpathSync` · `baseId` | `realpathSync` 는 Node `fs.realpathSync`(JS 구현) — 오류는 Node 문구 그대로. 기준 판은 툴체인의 Node 다: 26.14 부터 링크를 뒤따르는 `..` 보다 먼저 풀어(nodejs/node#65457) 커널 `realpath(3)` 과 같고, 그 전 판은 `..` 를 글자로 먼저 접어 `symlink-then-dot-dot`·`dot-dot-over-missing`·`symlink-target-symlink-dot-dot*` 이 다르다(대소문자·유니코드 정규화 글자를 입력 그대로 두는 것은 같다). `baseId` 의 지원 폴더는 `{{TMP}}/support`, 파일은 그 안의 `device-id`. `expect` 는 `{id}`(파일을 읽은 값) 또는 `{generated: true, written}`(UUID v4 를 만들었고, `written` = 파일에 그 값이 쓰였는가) |
 | `conn-frames` | `cases` | 아래 |
 
-TS 러너는 헬퍼(`apps/desktop-native/helper/src/helper.mjs`)를 가져올 수 없어(ESM, 가져오는 순간 인자·환경을 읽고 폴더를 만든다) 헬퍼의 식을 같은 글자로 실행하고, 그 식들이 헬퍼 소스에 그대로 있는지 확인한다.
+`conn-device-id` 의 식은 옛 macOS 앱의 Node 헬퍼에서 왔다. 그 헬퍼는 openmake_code 로 이전하며 지웠고, TS 러너가 같은 식을 직접 실행한다 — 이미 깔린 앱의 기기 id 가 이 규칙이라 기대값을 바꾸지 않는다.
 
 ### `conn-frames`
 

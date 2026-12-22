@@ -116,7 +116,7 @@ const OPTIONAL_WORKFLOW = '.github/workflows/ci-macos.yml';
 const NON_CHECK_EVENTS = new Set(['workflow_run', 'schedule', 'workflow_dispatch', 'release']);
 const PASSED = new Set(['success', 'skipped', 'neutral']);
 // unstable 을 clean 처럼 다뤄도 되는가: 통과하지 못한 것이 선택 macOS 검사뿐이고, 그것도 시험이 실패한 것이 아니라
-// 대기 중이거나 러너를 받지 못해 시작하지 못했을 때만. iOS·openmake-code 등 다른 검사는 끝나서 통과해야 한다.
+// 대기 중이거나 러너를 받지 못해 시작하지 못했을 때만. iOS 등 다른 검사는 끝나서 통과해야 한다.
 // 읽지 못했거나 목록이 잘렸으면 병합하지 않는다.
 export function onlyOptionalUnfinished(response, sha, jobsOf) {
     const runs = response?.workflow_runs;

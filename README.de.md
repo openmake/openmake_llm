@@ -53,7 +53,7 @@ Auf einem frischen Rechner richtet das Installationsskript die Voraussetzungen u
 
 Öffnen Sie anschließend die ausgegebene URL, melden Sie sich als Administrator an und verbinden Sie ein Modell — einen lokalen vLLM- oder Ollama-Server oder einen beliebigen OpenAI-kompatiblen Endpunkt.
 
-Der Server läuft unter Linux und macOS sowie unter Windows in WSL2. OpenMake Companion ist ein Client zur lokalen Ausführung und läuft direkt unter Windows. Manuelle Einrichtung, Optionen, Updates und Hinweise zum Reverse Proxy stehen im **[Self-Hosting-Leitfaden](https://openmake.cc/en/docs/)**.
+Der Server läuft unter Linux und macOS sowie unter Windows in WSL2. Die Desktop-App OpenMake Code ist ein Client zur lokalen Ausführung und läuft direkt unter Windows. Manuelle Einrichtung, Optionen, Updates und Hinweise zum Reverse Proxy stehen im **[Self-Hosting-Leitfaden](https://openmake.cc/en/docs/)**.
 
 Der Einzeiler übergibt an das Installationsskript Ihres Betriebssystems — `install_linux.sh` unter Linux/WSL2, `install_mac.sh` unter macOS. Auf einem frischen Rechner stellt es seine Fragen einmal vorab und richtet dann die Voraussetzungen (macOS: Xcode Command Line Tools, Homebrew, Colima (Docker) · Linux: Distributionspakete, Docker Engine) und den kompletten Stack über `scripts/env/omk.sh` ein: LiteLLM-Gateway, SearXNG, Sandbox-Images, internes HTTPS, Backups und Autostart nach einem Neustart. Für eine Installation ohne Rückfragen geben Sie auch das Modell-Backend an: `--yes --dgx-host <host> --vllm-api-key <key>` oder `--yes --llm-provider <name> --llm-model <id> --llm-api-key <key>`.
 
@@ -101,7 +101,7 @@ Eine einfache Frage geht direkt an Ihr Chat-Modell. Eine Anfrage, die mehr brauc
 - **Ein Bild, eine Sprachausgabe oder eine Transkription anfordern** — jede Anfrage geht an das Modell, das dieser Fähigkeit zugewiesen ist.
 - **Einem Agenten ein Ziel übergeben** — er plant, recherchiert im Web, bearbeitet Dateien, führt Code in einer Docker-Sandbox aus und wartet vor riskanten Schritten auf eine Freigabe.
 - **Externe Dienste über MCP anbinden** oder Plugins und Skills im Claude-Code-Format installieren.
-- **Agentenaufgaben in einem Ordner auf Ihrem Rechner ausführen** — mit OpenMake Code (macOS), OpenMake Companion (Windows) oder der OpenMake Code CLI.
+- **Agentenaufgaben in einem Ordner auf Ihrem Rechner ausführen** — mit der Desktop-App OpenMake Code (macOS und Windows) oder der OpenMake Code CLI.
 
 | Bereich | Umfang |
 |---|---|
@@ -166,7 +166,7 @@ Eine Agentenaufgabe verfolgt ein Ziel über viele Runden mit Tool-Aufrufen. Agen
 - ✓ Ein **Freigaben**-Postfach für Agentenschritte, Skills, Erweiterungen und MCP-Server
 - ✓ Aufgaben können auf eine Freigabe warten und nach der Entscheidung fortgesetzt werden
 - ✓ Vorlagen, geplante Ausführungen und teilbare Aufgabenergebnisse
-- ✓ Lokale Ausführung mit OpenMake Code (macOS), OpenMake Companion (Windows) oder der OpenMake Code CLI, mit Pfadbegrenzung, Bestätigung für Befehle und Isolation per Git-Worktree
+- ✓ Lokale Ausführung mit der Desktop-App OpenMake Code (macOS und Windows) oder der OpenMake Code CLI, mit Pfadbegrenzung, Bestätigung für Befehle und Isolation per Git-Worktree
 - ✓ Ein persistentes Journal für Tool-Aufrufe ermöglicht die Wiederaufnahme innerhalb einer Runde. Ergebnisse abgeschlossener Aufrufe werden wiederverwendet. Bei Aufrufen mit unbekanntem Ausgang kann OpenMake vor einem erneuten Versuch eine Bestätigung anfordern.
 - ✓ Planschritte können vorausgehende Schritte und ein Abschlusskriterium angeben; der Ziel-Prüfer gleicht das Ergebnis mit diesen Kriterien ab. Die Aufgabe selbst läuft weiterhin Runde für Runde nacheinander.
 
@@ -177,7 +177,7 @@ Die Warteschlange für Agentenaufgaben ist in Produktion standardmäßig aktiv u
 | Einstellung | Aktiviert | Voraussetzung |
 |---|---|---|
 | `TASK_SANDBOX_ENABLED=true` | Persistenter Docker-Workspace pro Aufgabe | Zuerst `infra/mcp-runtime`, dann `infra/task-runtime` bauen |
-| `LOCAL_EXECUTOR_ENABLED=true` | Tool-Aufrufe auf dem Rechner eines Nutzers | OpenMake Code, OpenMake Companion oder die CLI mit einem API-Schlüssel mit `bridge`-Scope |
+| `LOCAL_EXECUTOR_ENABLED=true` | Tool-Aufrufe auf dem Rechner eines Nutzers | Desktop-App oder CLI von OpenMake Code mit einem API-Schlüssel mit `bridge`-Scope |
 | `AGENT_TASK_QUEUE_ENABLED=true` | Globale Limits und Limits pro Nutzer für parallele Aufgaben | — |
 
 ```bash
@@ -215,7 +215,7 @@ docker build -t openmake-task-runtime:latest infra/task-runtime
 flowchart TB
     subgraph clients["Clients"]
         WEB["Web-App · Next.js"]
-        NATIVE["OpenMake Code (macOS)<br/>OpenMake Companion (Windows)<br/>OpenMake Code CLI"]
+        NATIVE["OpenMake Code (macOS, Windows)<br/>OpenMake Code CLI"]
         APIC["OpenAI-kompatible API · Discord-Bot"]
     end
     clients -->|"REST · WebSocket"| API["API-Server · Express 5 + TypeScript"]
@@ -249,7 +249,7 @@ flowchart TB
 | Daten | PostgreSQL über rohes, parametrisiertes SQL (kein ORM), Redis |
 | LLM | vLLM, LiteLLM-Gateway, `openai` SDK |
 | Agenten & Tools | Model Context Protocol Client v2, Docker-isolierte Sandboxes |
-| Native Clients | OpenMake Code für macOS verbindet SwiftUI über UniFFI mit dem Rust-Crate `omk-ffi` in `apps/openmake-code`. Die Entwicklung des Rust-Workspace ist nach [openmake/openmake_code](https://github.com/openmake/openmake_code) umgezogen; `apps/openmake-code` ist eine eingefrorene Kopie, die nur zum erneuten Bauen der macOS-App 0.7.2 dient. Die Node-CLI und der Electron-Client OpenMake Companion für Windows verwenden `packages/local-bridge-core`. Der SwiftUI-Client für iOS ist in Entwicklung. |
+| Native Clients | Die Desktop-App OpenMake Code für macOS und Windows (Rust, Tauri 2) wird in [openmake/openmake_code](https://github.com/openmake/openmake_code) entwickelt. Die Node-CLI in `apps/cli` verwendet `packages/local-bridge-core`. Der SwiftUI-Client für iOS ist in Entwicklung. |
 
 ### Designprinzipien
 
@@ -342,9 +342,6 @@ apps/
 ├── api/             Express-5-API — Chat-Pipeline, Orchestrator, Agenten, MCP, Daten
 ├── web/             Next.js-Web-App
 ├── cli/             OpenMake Code — Local-Bridge-CLI
-├── desktop-native/  OpenMake Code — SwiftUI-Menüleisten-App (macOS)
-├── desktop-windows/ OpenMake Companion — Electron (Windows)
-├── openmake-code/   Rust-Workspace mit dem UniFFI-Crate omk-ffi für macOS (eingefrorene Kopie — Entwicklung unter https://github.com/openmake/openmake_code)
 ├── ios/             SwiftUI-iOS-Client (in Arbeit)
 └── discord-bot/     Discord-Gateway-Bot
 packages/            gemeinsame Typen, API-Verträge, Konfiguration, API-Client, Local-Bridge-Kern, Add-on-Verträge (plugin-contracts)

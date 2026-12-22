@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
-# Windows Companion 설치 파일 게시 — latest.json 의 windows 블록만 갱신한다(다른 블록 — macOS native·macos 등 값이 객체인
+# Windows 앱 설치 파일 게시 —latest.json 의 windows 블록만 갱신한다(다른 블록 — macOS native·macos 등 값이 객체인
 # 최상위 키 — 는 그대로 두고, 값이 객체가 아닌 최상위 키(구 Electron 필드)는 버린다).
-#   기본:  apps/desktop-windows/release 의 최신 OpenMake-Companion-Setup-*.exe
+#   사용법: bash scripts/publish-desktop-windows.sh <설치 파일 경로>
+#   설치 파일은 openmake/openmake_code 릴리스에서 받는다 — 절차는 scripts/env/README.md "데스크톱 앱 게시".
 # 산출: $DESKTOP_UPDATE_DIR(기본 data/desktop-updates)/ 에 설치 파일 복사 + latest.json({ windows }) 갱신.
 # 앱은 GET /api/desktop/latest 의 windows 블록으로 새 버전을 확인하고, 받은 파일의 sha256 을 대조한 뒤에만 설치한다.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DIR="${DESKTOP_UPDATE_DIR:-$ROOT/data/desktop-updates}"
-EXE="${1:-$(ls -t "$ROOT"/apps/desktop-windows/release/OpenMake-Companion-Setup-*.exe 2>/dev/null | head -1)}"
+[ $# -eq 1 ] || { echo "사용법: bash scripts/publish-desktop-windows.sh <설치 파일 경로>"; exit 1; }
+EXE="$1"
 [ -f "$EXE" ] || { echo "설치 파일 없음: $EXE"; exit 1; }
 FILE="$(basename "$EXE")"
 [[ "$FILE" =~ ^OpenMake-Companion-Setup-[A-Za-z0-9.-]+\.exe$ ]] || { echo "OpenMake-Companion-Setup-*.exe 만 게시할 수 있습니다: $FILE"; exit 1; }

@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Managed pipeline: staging update → smoke → [desktop publish] → configured validation → human hold (none for release metadata commits);
-# online captured release → verification gate → backup/update → smoke/identity → [desktop publish].
-# [desktop publish] runs only with OMK_DESKTOP_PUBLISH=1 in the environment .env (scripts/pipeline/desktop-publish.mjs).
+# Managed pipeline: staging update → smoke → configured validation → human hold (none for release metadata commits);
+# online captured release → verification gate → backup/update → smoke/identity.
 # Configuration is local: OMK_VALIDATION_CONFIG or <env-dir>/.pipeline/checks.json.
 pipeline_dir() { printf '%s/.pipeline' "$(env_dir "$1")"; }
 pipeline_locked() ( # A single host-local lock covers every mutating pipeline command.
@@ -65,15 +64,6 @@ pipeline_release_metadata_only() { # $1=env $2=installed SHA
     [[ "$base" =~ ^[a-f0-9]{40}$ && "$base" != "$2" ]] || return 1
     release_gate_offending "$(llm_dir "$1")" "$base" "$2" >/dev/null
 }
-# Publishes the release-asset dmg of the checkout's apps/desktop-native/VERSION when it is ahead of the served one.
-# Its failure never records an update failure: that marker would redeploy the product.
-pipeline_desktop_publish() { # $1=env $2=installed SHA → 0 done/off, 75 release asset pending, else failed
-    local ldir dir; ldir="$(llm_dir "$1")"
-    [[ "$(dotenv_get "$ldir/.env" OMK_DESKTOP_PUBLISH)" == 1 ]] || return 0
-    dir="$(dotenv_get "$ldir/.env" DESKTOP_UPDATE_DIR)"; [[ -n "$dir" ]] || dir="$ldir/data/desktop-updates"
-    node "$SCRIPT_DIR/../pipeline/desktop-publish.mjs" publish --cwd "$ldir" --sha "$2" --dir "$dir" \
-        --repo "$(status_repo_slug "$ldir")" --output "$(pipeline_dir "$1")/desktop-publish.json"
-}
 # A fresh Bash process preserves updater errexit even in conditional callers.
 # The parent retains the shared lock while the child uses that exact ownership.
 # A failed update is remembered so the next run redeploys even when HEAD already matches.
@@ -107,7 +97,6 @@ pipeline_run() {
         pipeline_update_step "$env" || return $?
         sha="$(git -C "$ldir" rev-parse HEAD)"
         cmd_env_smoke "$env" || return $?
-        pipeline_desktop_publish "$env" "$sha" || return $?
         pipeline_validate "$env" || return $?
         [[ "$sha" == "$(git -C "$ldir" rev-parse HEAD)" ]] || die 'Staging SHA changed'
         if pipeline_release_metadata_only "$env" "$sha"; then
@@ -131,7 +120,6 @@ pipeline_run() {
         [[ "$(git -C "$ldir" rev-parse HEAD)" == "$captured" ]] || die 'Installed release differs from captured tag'
         cmd_env_smoke "$env" || return $?
         pipeline_identity "$env" "$captured" || return $?
-        pipeline_desktop_publish "$env" "$captured"
     fi
 }
 

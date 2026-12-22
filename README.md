@@ -51,7 +51,7 @@ On a fresh machine the installer sets up the prerequisites and the full stack (d
 
 Then open the URL it prints, sign in as the administrator, and connect a model — a local vLLM or Ollama server, or any OpenAI-compatible endpoint.
 
-The server runs on Linux and macOS, and under WSL2 on Windows. OpenMake Companion runs directly on Windows as a local execution client. Manual setup, flags, updates, and reverse-proxy notes are in the **[self-hosting guide](https://openmake.cc/en/docs/)**.
+The server runs on Linux and macOS, and under WSL2 on Windows. The OpenMake Code desktop app runs directly on Windows as a local execution client. Manual setup, flags, updates, and reverse-proxy notes are in the **[self-hosting guide](https://openmake.cc/en/docs/)**.
 
 The one-liner hands off to the installer for your OS — `install_linux.sh` on Linux/WSL2, `install_mac.sh` on macOS. On a fresh machine it asks its questions once, then sets up the prerequisites (macOS: Xcode Command Line Tools, Homebrew, Colima (Docker) · Linux: distro packages, Docker Engine) and the full stack through `scripts/env/omk.sh`: LiteLLM gateway, SearXNG, sandbox images, internal HTTPS, backups, and auto-start after reboot. For a non-interactive install, pass the model backend too: `--yes --dgx-host <host> --vllm-api-key <key>` or `--yes --llm-provider <name> --llm-model <id> --llm-api-key <key>`.
 
@@ -99,7 +99,7 @@ A simple question goes straight to your chat model. A request that needs more �
 - **Ask for an image, a voice reading, or a transcript** — each request goes to the model assigned to that capability.
 - **Hand an agent a goal** — it plans, browses, edits files, runs code in a Docker sandbox, and stops for approval before risky steps.
 - **Connect external services through MCP** or install Claude Code–style plugins and skills.
-- **Run agent work on a folder on your own machine** through OpenMake Code (macOS), OpenMake Companion (Windows), or the OpenMake Code CLI.
+- **Run agent work on a folder on your own machine** through the OpenMake Code desktop app (macOS and Windows) or the OpenMake Code CLI.
 
 | Domain | What it covers |
 |---|---|
@@ -164,7 +164,7 @@ An agent task pursues a goal across many tool-calling turns. Agents can:
 - ✓ An **Approvals** inbox for agent steps, skills, extensions, and MCP servers
 - ✓ Tasks can wait for approval and resume after a decision
 - ✓ Templates, scheduled runs, and shareable task results
-- ✓ Local execution through OpenMake Code (macOS), OpenMake Companion (Windows), or the OpenMake Code CLI, with path scoping, command confirmation, and Git worktree isolation
+- ✓ Local execution through the OpenMake Code desktop app (macOS and Windows) or the OpenMake Code CLI, with path scoping, command confirmation, and Git worktree isolation
 - ✓ Sub-turn durability through a persistent tool-call journal. Resumed turns reuse completed results and can request confirmation before retrying a call with an unknown outcome.
 - ✓ Plan steps can name prerequisite steps and a completion criterion, and the goal judge checks the result against those criteria. The task itself still runs one turn at a time.
 
@@ -175,7 +175,7 @@ The agent task queue is enabled by default in production and disabled in develop
 | Setting | Enables | Prerequisite |
 |---|---|---|
 | `TASK_SANDBOX_ENABLED=true` | Persistent Docker workspace per task | Build `infra/mcp-runtime`, then `infra/task-runtime` |
-| `LOCAL_EXECUTOR_ENABLED=true` | Tool calls on a user's own machine | OpenMake Code, OpenMake Companion, or the CLI with a `bridge`-scoped API key |
+| `LOCAL_EXECUTOR_ENABLED=true` | Tool calls on a user's own machine | The OpenMake Code desktop app or CLI with a `bridge`-scoped API key |
 | `AGENT_TASK_QUEUE_ENABLED=true` | Global and per-user concurrency limits | — |
 
 ```bash
@@ -214,7 +214,7 @@ docker --context colima-openmake build -t openmake-task-runtime:latest infra/tas
 flowchart TB
     subgraph clients["Clients"]
         WEB["Web app · Next.js"]
-        NATIVE["OpenMake Code (macOS)<br/>OpenMake Companion (Windows)<br/>OpenMake Code CLI"]
+        NATIVE["OpenMake Code (macOS, Windows)<br/>OpenMake Code CLI"]
         APIC["OpenAI-compatible API · Discord bot"]
     end
     clients -->|"REST · WebSocket"| API["API server · Express 5 + TypeScript"]
@@ -248,7 +248,7 @@ flowchart TB
 | Data | PostgreSQL through raw parameterized SQL (no ORM), Redis |
 | LLM | vLLM, LiteLLM gateway, `openai` SDK |
 | Agents & tools | Model Context Protocol client v2, Docker-isolated sandboxes |
-| Native clients | OpenMake Code for macOS uses SwiftUI with the Rust `omk-ffi` crate in `apps/openmake-code` through UniFFI. Development of the Rust workspace has moved to [openmake/openmake_code](https://github.com/openmake/openmake_code); `apps/openmake-code` is a frozen copy kept only to rebuild the macOS app 0.7.2. The Node CLI and Electron-based OpenMake Companion for Windows use `packages/local-bridge-core`. The SwiftUI iOS client is in progress. |
+| Native clients | The OpenMake Code desktop app for macOS and Windows (Rust, Tauri 2) is developed in [openmake/openmake_code](https://github.com/openmake/openmake_code). The Node CLI in `apps/cli` uses `packages/local-bridge-core`. The SwiftUI iOS client is in progress. |
 
 ### Design principles
 
@@ -349,9 +349,6 @@ apps/
 ├── api/             Express 5 API — chat pipeline, orchestrator, agents, MCP, data
 ├── web/             Next.js web app
 ├── cli/             OpenMake Code — local bridge CLI
-├── desktop-native/  OpenMake Code — SwiftUI menu-bar app (macOS)
-├── desktop-windows/ OpenMake Companion — Electron (Windows)
-├── openmake-code/   Rust workspace, including the macOS UniFFI crate omk-ffi (frozen copy — developed at https://github.com/openmake/openmake_code)
 ├── ios/             SwiftUI iOS client (in progress)
 └── discord-bot/     Discord gateway bot
 packages/            shared types, API contracts, config, API client, local-bridge core, and add-on contracts (plugin-contracts)

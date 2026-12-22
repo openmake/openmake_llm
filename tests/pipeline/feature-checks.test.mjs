@@ -13,7 +13,7 @@ test('web and known pipeline spec use fixed suites, unknown specs fail closed', 
   assert.throws(() => selectFeatures(['docs/specs/new-feature.md']), /Unmapped/);
 });
 test('documentation only does not invent changed feature coverage', () => {
-  assert.deepEqual(selectFeatures(['README.md']), { api: [], web: false, pipeline: false, releasePr: false, infra: false, bridge: false, discordBot: false, desktopWindows: false, desktopHelper: false, desktopBuild: false, cli: false, hostSetup: false, iosScripts: false, e2e: [] });
+  assert.deepEqual(selectFeatures(['README.md']), { api: [], web: false, pipeline: false, releasePr: false, infra: false, bridge: false, discordBot: false, cli: false, hostSetup: false, iosScripts: false, e2e: [] });
   assert.deepEqual(selectFeatures(['apps/api/src/evaluation/README.md']).api, []);
   assert.deepEqual(selectFeatures(['apps/api/src/evaluation/redteam/golden-redteam.json']).api, []);
   assert.deepEqual(selectFeatures(['packages/api-client/package.json']).api, []);
@@ -65,10 +65,6 @@ test('the BYOK reconcile ops script selects the pipeline suite that runs its tes
   assert.match(readFileSync(testFile, 'utf8'), /require\('\.\.\/ops\/byok-reconcile\.cjs'\)/);
   // Other ops scripts stay unmapped until they have their own coverage.
   assert.throws(() => selectFeatures(['scripts/ops/new-audit.cjs']), /Unmapped changed source: scripts\/ops\/new-audit\.cjs/);
-});
-test('Rust core sources select the bridge suite so the TS conformance runner re-checks the shared fixture', () => {
-  const r = selectFeatures(['apps/openmake-code/crates/omk-bridge-core/src/denylist.rs', 'apps/openmake-code/Cargo.toml']);
-  assert.equal(r.bridge, true); assert.deepEqual(r.api, []); assert.equal(r.pipeline, false);
 });
 test('the shared browser-flow fixture selects both the infra and bridge suites', () => {
   const r = selectFeatures(['infra/task-runtime/__fixtures__/browser-flow-cases.json']);
@@ -470,13 +466,6 @@ test('the org-specific removal change set selects a real suite for every non-API
   const cases = {
     'apps/cli/src/index.ts': 'cli',
     'apps/cli/test/login-default.test.mjs': 'cli',
-    'apps/desktop-native/helper/src/helper.mjs': 'desktopHelper',
-    'apps/desktop-native/build.sh': 'desktopBuild',
-    'apps/desktop-native/lib/node-bundle.sh': 'desktopBuild',
-    'apps/desktop-native/lib/node-bundle.test.mjs': 'desktopBuild',
-    'apps/desktop-native/lib/ffi.sh': 'desktopBuild',
-    'apps/desktop-native/lib/ffi.test.mjs': 'desktopBuild',
-    'apps/desktop-windows/src/store.mjs': 'desktopWindows',
     'db/init/004-admin-user.sh': 'infra',
     'infra/db-init-admin-user.test.mjs': 'infra',
     'scripts/release/lib.test.mjs': 'infra',
@@ -493,100 +482,41 @@ test('the org-specific removal change set selects a real suite for every non-API
   }
   const all = selectFeatures(Object.keys(cases));
   for (const suite of new Set(Object.values(cases))) assert.equal(all[suite], true, suite);
-  // Other db/init and apps/desktop-native sources stay unmapped until they have coverage.
-  for (const file of ['db/init/005-new.sh', 'apps/desktop-native/check-l10n.sh', 'apps/desktop-native/lib/new.sh']) assert.throws(() => selectFeatures([file]), /Unmapped changed source/, file);
+  // Other db/init sources stay unmapped until they have coverage.
+  assert.throws(() => selectFeatures(['db/init/005-new.sh']), /Unmapped changed source/);
 });
 
-// plan-pr2.4: 후속 앱 교체 스크립트와 그 셸 테스트는 build.sh 와 같은 desktopBuild 로 묶었다. plan-pr2.5 가 두 파일을 지웠지만
-// main 기준 diff 에 지운 경로가 남으므로(Unmapped 로 막히지 않게) 매핑은 둔다 — 다리 계약은 release/desktop-bridge 가 지킨다.
-test('the deleted successor replace script and its shell test still map to desktopBuild', () => {
-  for (const file of ['apps/desktop-native/scripts/successor-replace.sh', 'apps/desktop-native/tests/successor-replace.test.sh']) {
-    const selection = selectFeatures([file]);
-    assert.equal(selection.desktopBuild, true, file);
-    assert.deepEqual(selection.api, [], file);
+// 데스크톱 앱·Rust 코어는 openmake/openmake_code 로 옮겼다. main 기준 diff 에는 지운 경로가 남으므로 폴더째 넘기되,
+// 그 자리에 파일이 다시 생기면 넘기지 않는다 — 시험이 정해질 때까지 Unmapped 로 막힌다.
+test('files of a folder recorded in deletedFolders are skipped only while they are gone', async t => {
+  const { inDeletedFolder } = await import('../../scripts/ci/feature-checks.mjs');
+  const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const none = selectFeatures([]);
+  for (const file of ['apps/desktop-native/build.sh', 'apps/desktop-native/helper/src/helper.mjs', 'apps/desktop-windows/src/main.mjs', 'apps/openmake-code/Cargo.toml']) {
+    assert.deepEqual(selectFeatures([file]), none, file);
   }
-  assert.throws(() => selectFeatures(['apps/desktop-native/scripts/other.sh']), /Unmapped changed source/);
+  const root = mkdtempSync(join(tmpdir(), 'omk-deleted-folder-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, 'apps/moved'), { recursive: true });
+  writeFileSync(join(root, 'apps/moved/back.mjs'), '');
+  const folders = { 'apps/moved/': 'moved to another repository', 'apps/no-reason/': '' };
+  assert.equal(inDeletedFolder('apps/moved/gone.mjs', folders, root), true);
+  assert.equal(inDeletedFolder('apps/moved/back.mjs', folders, root), false);
+  assert.equal(inDeletedFolder('apps/no-reason/gone.mjs', folders, root), false);
+  assert.equal(inDeletedFolder('apps/moved-elsewhere/gone.mjs', folders, root), false);
+  // 기록하지 않은 폴더의 삭제는 전처럼 막힌다.
+  assert.throws(() => selectFeatures(['apps/other-app/gone.mjs']), /Unmapped changed source/);
 });
 
-// plan-pr2.5 D-161·D-171: BRIDGE_VERSION 은 게시기(scripts/pipeline/desktop-publish.mjs)가 읽는다 — 같은 pipeline 스위트.
-test('apps/desktop-native/BRIDGE_VERSION maps to the pipeline suite', () => {
-  const selection = selectFeatures(['apps/desktop-native/BRIDGE_VERSION']);
-  assert.equal(selection.pipeline, true);
-  assert.deepEqual(selection.api, []);
-});
-
-test('desktop, CLI and admin-init fixtures referenced by the new suites exist', async () => {
+test('CLI and admin-init fixtures referenced by the new suites exist', async () => {
   const { existsSync } = await import('node:fs');
   const { fileURLToPath } = await import('node:url');
   const root = fileURLToPath(new URL('../../', import.meta.url));
-  for (const file of ['apps/desktop-windows/test/store.test.mjs', 'apps/desktop-native/helper/harness.cjs', 'apps/desktop-native/lib/node-bundle.test.mjs', 'apps/desktop-native/lib/ffi.test.mjs', 'apps/cli/test/login-default.test.mjs',
+  for (const file of ['apps/cli/test/login-default.test.mjs',
     'infra/db-init-admin-user.test.mjs', 'scripts/setup/gen-env.test.mjs', 'scripts/setup/colima-selection.test.sh']) {
     assert.ok(existsSync(`${root}${file}`), file);
-  }
-});
-
-// dev 머지 검사는 Linux 러너에서 돈다. helper 하네스는 macOS 샌드박스(sandbox-exec)를 전제로 하므로
-// Linux 에서는 번들만 만들고 하네스는 macOS 작업(desktop-native 워크플로)에 넘긴다 — hostSetup 과 같은 방식.
-async function fakeHelperRoot(t, { failing } = {}) {
-  const { mkdtempSync, mkdirSync, writeFileSync, chmodSync, rmSync } = await import('node:fs');
-  const { join } = await import('node:path');
-  const { tmpdir } = await import('node:os');
-  const root = mkdtempSync(join(tmpdir(), 'omk-helper-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const log = join(root, 'ran.log');
-  mkdirSync(join(root, 'node_modules/.bin'), { recursive: true });
-  mkdirSync(join(root, 'apps/desktop-native/helper/src'), { recursive: true });
-  writeFileSync(join(root, 'node_modules/.bin/esbuild'), `#!/bin/sh\nprintf 'bundle\\n' >> ${JSON.stringify(log)}\nexit ${failing === 'bundle' ? 1 : 0}\n`);
-  chmodSync(join(root, 'node_modules/.bin/esbuild'), 0o755);
-  writeFileSync(join(root, 'apps/desktop-native/helper/harness.cjs'), `require('node:fs').appendFileSync(${JSON.stringify(log)}, 'harness\\n');${failing === 'harness' ? ' process.exit(1);' : ''}\n`);
-  return { root, log };
-}
-
-test('desktop helper on Linux bundles the helper and delegates the macOS-sandbox harness to the mac job', async t => {
-  const { runFeatures } = await import('../../scripts/ci/feature-checks.mjs');
-  const { readFileSync } = await import('node:fs');
-  const { root, log } = await fakeHelperRoot(t);
-  const report = runFeatures(['apps/desktop-native/helper/src/helper.mjs'], { cwd: root, platform: 'linux', stdio: 'ignore', env: childEnv });
-  assert.deepEqual(readFileSync(log, 'utf8').trim().split('\n'), ['bundle']);
-  assert.deepEqual(report.desktopHelper, { platform: 'linux', bundled: true, executed: [], delegatedToMacJob: ['apps/desktop-native/helper/harness.cjs'] });
-});
-
-test('desktop helper on macOS bundles and runs the harness', async t => {
-  const { runFeatures } = await import('../../scripts/ci/feature-checks.mjs');
-  const { readFileSync } = await import('node:fs');
-  const { root, log } = await fakeHelperRoot(t);
-  const report = runFeatures(['apps/desktop-native/helper/src/helper.mjs'], { cwd: root, platform: 'darwin', stdio: 'ignore', env: childEnv });
-  assert.deepEqual(readFileSync(log, 'utf8').trim().split('\n'), ['bundle', 'harness']);
-  assert.deepEqual(report.desktopHelper, { platform: 'darwin', bundled: true, executed: ['apps/desktop-native/helper/harness.cjs'], delegatedToMacJob: [] });
-});
-
-test('desktop helper fails when the bundle fails (any platform) or the harness fails on macOS', async t => {
-  const { runFeatures } = await import('../../scripts/ci/feature-checks.mjs');
-  const files = ['apps/desktop-native/helper/src/helper.mjs'];
-  const bundle = await fakeHelperRoot(t, { failing: 'bundle' });
-  assert.throws(() => runFeatures(files, { cwd: bundle.root, platform: 'linux', stdio: 'ignore', env: childEnv }), /failed \(1\)/);
-  const harness = await fakeHelperRoot(t, { failing: 'harness' });
-  assert.throws(() => runFeatures(files, { cwd: harness.root, platform: 'darwin', stdio: 'ignore', env: childEnv }), /failed \(1\)/);
-});
-
-// build.sh → the node-bundle and ffi fixtures (fake otool/curl, fake cargo/xcodebuild, so no darwin split); a failing fixture fails the run.
-test('desktop build runs the node-bundle and ffi fixtures on every platform and fails when either fails', async t => {
-  const { runFeatures } = await import('../../scripts/ci/feature-checks.mjs');
-  const { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } = await import('node:fs');
-  const { join } = await import('node:path');
-  const { tmpdir } = await import('node:os');
-  for (const failing of [null, 'node-bundle', 'ffi']) {
-    const root = mkdtempSync(join(tmpdir(), 'omk-desktop-build-'));
-    t.after(() => rmSync(root, { recursive: true, force: true }));
-    const log = join(root, 'ran.log');
-    mkdirSync(join(root, 'apps/desktop-native/lib'), { recursive: true });
-    for (const name of ['node-bundle', 'ffi']) {
-      writeFileSync(join(root, `apps/desktop-native/lib/${name}.test.mjs`), `import { appendFileSync } from 'node:fs';\nappendFileSync(${JSON.stringify(log)}, '${name}\\n');${failing === name ? ' process.exit(1);' : ''}\n`);
-    }
-    const run = () => runFeatures(['apps/desktop-native/build.sh'], { cwd: root, platform: 'linux', stdio: 'ignore', env: childEnv });
-    if (failing) assert.throws(run, /failed \(1\)/);
-    else run();
-    assert.deepEqual(readFileSync(log, 'utf8').split('\n').filter(Boolean).sort(), ['ffi', 'node-bundle']);
   }
 });
 

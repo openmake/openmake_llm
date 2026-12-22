@@ -10,10 +10,10 @@
 | 2 | GitHub | PR 최신 변경의 CI·자동 구조 검사를 충족하면 dev로 일반 병합. 사람 PR 승인 단계는 없습니다. |
 | 3 | GitHub runner | **실제로 병합된 dev SHA**의 소스·DB·빌드·lint와 임시 앱의 **기본 스모크+변경 기능/관련 소스 테스트**. 전체 브라우저 테스트를 무조건 실행하지 않습니다. |
 | 4 | GitHub | 현재 dev의 push CI 통과 후 dev→main PR 생성·자동 병합. 최신 main 조합의 PR CI도 필요합니다. 실패·SHA 변경 시 중단/재검사합니다. |
-| 5 | staging | main 설치 → 스모크 → (켰으면) 데스크톱 앱 게시 → 구성된 필수 고강도 검증 → 정확한 SHA의 결과 저장 → 사람 실사용을 위해 설치본 고정. |
+| 5 | staging | main 설치 → 스모크 → 구성된 필수 고강도 검증 → 정확한 SHA의 결과 저장 → 사람 실사용을 위해 설치본 고정. |
 | 6 | 사람 + staging 명령 | 사람이 staging을 직접 사용해 OK하면 `omk env approve staging --sha FULL_SHA --yes`. 고정 SHA·실행 빌드·통과 근거를 다시 확인하고 verify ref를 기록합니다. |
 | 7 | GitHub | verify한 코드에 연결된 release-please PR만 자동 병합 → 버전 태그·릴리스·공급망 증명 발행. verify 이후 기능 변경은 허용하지 않습니다. |
-| 8 | online | 한 번 선택한 릴리스 태그의 SHA 고정 → verify 계보 검사 → 백업 → 관리형 갱신 → 설치 SHA 일치·운영 스모크 확인 → (켰으면) 데스크톱 앱 게시. |
+| 8 | online | 한 번 선택한 릴리스 태그의 SHA 고정 → verify 계보 검사 → 백업 → 관리형 갱신 → 설치 SHA 일치·운영 스모크 확인. |
 
 ```text
 local: 개발·관련 테스트·PR
@@ -104,7 +104,7 @@ omk env verify staging --list
 
 | 대상 | 고정한 곳 | 올리는 것 | 서버 반영 |
 |---|---|---|---|
-| npm(루트·`apps/desktop-windows`)·cargo·GitHub Actions·Docker 이미지(node 제외)·compose 이미지 | lockfile·Dockerfile·compose | Dependabot (매주 월) | 배포의 `npm ci`·이미지 재빌드 |
+| npm(루트)·GitHub Actions·Docker 이미지(node 제외)·compose 이미지 | lockfile·Dockerfile·compose | Dependabot (매주 월) | 배포의 `npm ci`·이미지 재빌드 |
 | Node | `.node-version`(+`mise.toml`·runtime Dockerfile) — 지금 메이저 안에서만 | `toolchain-bump.yml` (매주 월) | `env update` 가 mise 또는 공식 배포본으로 설치, PM2 데몬 교체 |
 | pm2 | `.pm2-version` | `toolchain-bump.yml` | `env update` 가 그 판을 깔고 데몬 판이 다르면 `pm2 update` |
 | npm | `.npm-version` | `toolchain-bump.yml` | `env update` 가 그 node 의 npm 을 그 판으로(`npm i -g npm@X`), CI 는 `setup-node` 뒤에 같은 판 |
@@ -117,21 +117,29 @@ staging·online pipeline의 갱신 단계가 실패하면 `env update --report`�
 
 ### 데스크톱 앱 게시
 
-macOS 앱(dmg)은 **앱 버전마다 한 번** 만든 빌드를 스테이징이 먼저, 운영이 나중에 같은 바이트로 게시합니다. 서버에서 손으로 도는 단계는 없습니다(Windows 설치 파일은 그대로 수동 `scripts/publish-desktop-windows.sh`).
+앱(macOS·Windows)은 [openmake/openmake_code](https://github.com/openmake/openmake_code) 가 만들고, 서버에는 그 릴리스 파일을 **손으로** 게시합니다. 파이프라인은 앱을 게시하지 않습니다. 사용자의 앱은 자기 서버의 `GET /api/desktop/latest` 만 보므로, 릴리스를 만들어도 게시하기 전에는 업데이트가 나가지 않습니다. staging 에서 두 OS 의 업데이트를 확인한 뒤 운영에 같은 파일을 게시합니다.
 
-1. `apps/desktop-native/VERSION` 을 올린 커밋이 main 에 들어가면 `desktop-native.yml` 의 `release` job 이 그 실행의 dmg 를 사전 릴리스 `desktop-native-v<버전>`(최신 표시 아님) 자산으로 올립니다 — dmg, `desktop-native.json`(`version`·`file`·`sha256`·빌드 커밋 `gitSha`), 빌드 출처 증명. 같은 버전의 릴리스가 이미 있으면 아무것도 하지 않고, 자산을 덮어쓰지 않습니다. VERSION 을 올리지 않은 앱 변경은 게시되지 않습니다.
-2. `omk env pipeline staging|online` 은 환경 `.env` 에 `OMK_DESKTOP_PUBLISH=1` 이 있을 때만 게시 단계를 돕니다(기본 꺼짐 — 없으면 순서·종료 코드가 종전과 같습니다). 체크아웃의 VERSION 이 게시본(`latest.json` 의 macOS 두 블록 — `native`(옛 정체성 OpenMake Companion)·`macos`(새 정체성 OpenMake Code) — 중 높은 버전)보다 높으면 릴리스 자산을 토큰 없이 받아, 빌드 커밋이 설치된 SHA 의 조상인지·sha256 이 같은지 확인한 뒤 `latest.json` 을 `latest.json.prev` 로 남기고 `scripts/publish-desktop.sh` 로 게시합니다(파일명 접두로 블록을 고르고 다른 블록은 남깁니다). 게시 폴더는 API 와 같은 규칙(`.env` 의 `DESKTOP_UPDATE_DIR`, 없으면 `<llm>/data/desktop-updates`)이고 API 재시작은 필요 없습니다.
-   - **다리 보충(먼저)**: 체크아웃에 `apps/desktop-native/BRIDGE_VERSION`(옛 정체성 OpenMake Companion 의 다리 버전 한 줄)이 있으면 위 판정보다 먼저 `native` 블록을 맞춥니다. `native` 가 없거나 더 낮으면 `desktop-native-v<BRIDGE_VERSION>` 자산을 같은 검사(버전·계보·sha256, 파일명 접두 `OpenMake-Companion-`)로 받아 `native` 에만 게시하고, 같으면 넘어가고 더 높으면 내리지 않습니다. 다리가 대기(자산 404 — 자동화 이전 건너뜀 없이 늘 75)·실패(1, `BRIDGE_VERSION` 형식 오류 포함)면 본 게시를 하지 않고 그 코드로 끝납니다 — 옛 앱이 넘어올 길 없이 새 앱만 실리지 않게. 파일이 없는 체크아웃은 이 단계를 건너뜁니다.
-3. 위치: staging 은 스모크 뒤·필수 검증 앞(대기·실패면 hold 가 걸리지 않아 verify 할 수 없습니다), online 은 설치 SHA 확인 뒤(실패해도 제품은 올라가 있고 파이프라인만 0 이 아닌 코드로 끝납니다). 게시 실패는 갱신 실패 표식을 남기지 않습니다 — 다음 주기에 게시만 다시 시도합니다.
+```bash
+# 1) 릴리스 파일을 받아 해시를 맞춰 본다
+mkdir omk-release && cd omk-release
+gh release download vX.Y.Z -R openmake/openmake_code
+shasum -a 256 -c SHA256SUMS
 
-| 결과 | 종료 코드 | 뜻 |
-|---|---|---|
-| 꺼짐 · 게시본과 같음 · 게시본이 더 높음(내리지 않는다) · 릴리스가 만들어지지 않는 버전(릴리스 자동화 이전에 정해진 VERSION) | 0 | 할 일 없음 |
-| 게시됨 | 0 | `latest.json` 이 새 버전·sha256 |
-| 대기 | 75 | 릴리스가 기대되는 버전인데 그 릴리스 자산이 아직 없다(릴리스 job 진행 중·실패) — 다음 주기에 다시 |
-| 실패 | 1 | 자산 형식·버전 불일치, 계보 밖 빌드, sha256 불일치, 게시 스크립트 실패 — `latest.json` 은 직전 내용 그대로 |
+# 2) 그 서버의 체크아웃(<llm>)에서 게시한다. 게시 폴더는 .env 의 DESKTOP_UPDATE_DIR, 없으면 <llm>/data/desktop-updates
+export DESKTOP_UPDATE_DIR=<게시 폴더>
+cp "$DESKTOP_UPDATE_DIR/latest.json" "$DESKTOP_UPDATE_DIR/latest.json.before-X.Y.Z"
+bash scripts/publish-desktop.sh         <받은 폴더>/OpenMake-Code-X.Y.Z-arm64.dmg
+bash scripts/publish-desktop-windows.sh <받은 폴더>/OpenMake-Companion-Setup-X.Y.Z.exe
 
-결과는 `<환경 디렉터리>/.pipeline/desktop-publish.json` 영수증(설치 SHA·버전·파일·sha256·빌드 커밋·블록(`block`: `native`|`macos`)·상태·시각, 게시하지 않은 주기에는 지금 게시된 `published.file`·`sha256`, 다리 보충 결과 `bridge`(`version`·`status`(`skipped`·`unchanged`·`ahead`·`published`·`pending`·`failed`)·게시했으면 `file`·`sha256`·`gitSha`))에 남습니다. 자산이 없는데 설치 SHA 의 첫 부모 줄에서 VERSION 을 마지막으로 바꾼 커밋에 게시 자동화(`scripts/pipeline/desktop-publish.mjs`)가 없으면 릴리스가 만들어지지 않는 버전으로 보고 상태는 `unreleased` 이고 `latest.json` 은 그대로입니다(git 으로 판단할 수 없으면 대기). 자동 게시를 켠 서버에서는 손 게시(`scripts/publish-desktop.sh` 직접 실행)를 하지 않습니다 — 같은 버전이면 파이프라인은 바이트를 다시 보지 않고 넘어갑니다. 릴리스 job 이 실패하거나 main 의 다음 push 로 취소되면(워크플로 `concurrency`) 그 실행을 다시 돌립니다(같은 SHA). 자산을 올리다 끊긴 실행은 초안(draft) 릴리스를 남길 수 있는데, 그러면 gate 가 오류로 멈추니 그 초안을 지운 뒤 다시 돌립니다. 게시한 앱에 결함이 있으면 **더 높은 VERSION** 으로 고친 앱을 냅니다(업데이터는 높은 버전으로만 간다). 아직 받지 않은 사용자를 멈추려면 **먼저 그 서버 `.env` 의 `OMK_DESKTOP_PUBLISH` 를 내리고**(켜 둔 채 되돌리면 다음 주기에 체크아웃 VERSION 이 게시본보다 높아 같은 자산을 다시 게시합니다) `latest.json.prev` 를 되돌립니다. `.prev` 는 **마지막 게시 단계 직전** 사본이라, 한 주기에 다리 보충과 본 게시가 함께 돌았다면 "다리만 게시된 상태"(`macos` 만 빠진 상태)입니다. 다리에 결함이 있으면 `release/desktop-bridge` 가지(없으면 태그 `desktop-native-v<지금 BRIDGE_VERSION>` 커밋에서 딴다)에 수정 + 옛 정체성 다음 패치 `VERSION` 을 push 해 사전 릴리스를 만든 뒤, `origin/dev` 에서 딴 가지에서 `git merge -s ours origin/release/desktop-bridge` 와 `BRIDGE_VERSION` 올림을 **한 PR** 로 냅니다(계보 검사가 그 병합으로 성립합니다). 제품을 `macos` 블록을 모르는 이전 판으로 되돌린 서버에서는 그 판의 게시 스크립트(`publish-desktop*.sh`)를 돌리지 않습니다 — 이전 판은 다른 블록을 지웁니다. 더 높은 VERSION 이 게시 준비되면 다시 켭니다. `pipeline.sh` 는 실행 시작 때 읽히므로 이 단계를 바꾼 판은 설치된 **다음 주기**부터 적용됩니다.
+# 3) 서버가 내주는 macos·windows 블록의 version·sha256 이 SHA256SUMS 와 같은지 본다
+curl -fsS https://<서버>/api/desktop/latest
+```
+
+- 게시 스크립트는 파일을 게시 폴더에 복사하고 `latest.json` 의 자기 블록만 바꿉니다. 다른 블록은 남기고, API 재시작은 필요 없습니다.
+- 블록은 파일 이름으로 정해집니다: `OpenMake-Code-*.dmg` → `macos`, `OpenMake-Companion-Setup-*.exe` → `windows`, `OpenMake-Companion-*.dmg` → `native`.
+- `native` 는 옛 macOS 앱(OpenMake Companion, 0.4.x 이하)이 새 앱으로 넘어오는 다리입니다. 이미 게시된 블록은 그대로 제공됩니다. 파이프라인이 더 채워 주지 않으므로 `latest.json` 을 새로 만들거나 게시 폴더를 옮길 때 이 블록과 그 dmg 를 함께 옮깁니다.
+- 되돌리기와 릴리스 만들기는 openmake_code README 의 "릴리스와 게시" 에 있습니다. 앱은 높은 판으로만 올라가므로, 되돌려도 이미 받은 사용자에게는 닿지 않습니다.
+- 서버 `.env` 의 `OMK_DESKTOP_PUBLISH` 는 더 읽지 않습니다. 남아 있어도 파이프라인은 끝까지 갑니다.
 
 ## 설치 — 아무것도 없는 PC 에서 한 줄
 
@@ -632,8 +640,6 @@ omk env status online
 | `OMK_BACKUP_CRON` | `30 3 * * *` | `omk env backup --schedule` 의 기본 주기 |
 | `OMK_SMOKE_TIMEOUT` / `OMK_GITHUB_API` | `120` / `https://api.github.com` | 스모크 요청 하나의 제한 시간(초) · 결과 표지를 올릴 API |
 | `OMK_DISPATCH_TOKEN` (`.env`) | 없음 | staging approve 뒤 `release-verified` 워크플로를 깨우는 토큰, 저장소 Actions 쓰기 권한만 |
-| `OMK_DESKTOP_PUBLISH` (`.env`) | 없음(꺼짐) | `1` 이면 staging·online pipeline 이 데스크톱 앱 릴리스 자산을 게시한다(위 "데스크톱 앱 게시") |
-| `OMK_GITHUB_WEB` | `https://github.com` | 데스크톱 앱 릴리스 자산을 받는 곳(토큰 없이) |
 | `OMK_SMOKE_READY_WAIT` | `60` | 스모크의 `/ready` 가 200 이 될 때까지 기다리는 최대 시간(초) — 재기동 직후 LLM 노드 첫 확인 |
 | `OMK_CADDY_VERSION` | `2.11.9` | omk 가 직접 받는 caddy 판. PATH 에 brew 등의 caddy 가 있으면 그것을 쓴다 — macOS 설치(`install_mac.sh`)는 brew 로 caddy 를 깔므로 판은 brew 가 정하고 이 고정값은 적용되지 않는다. 기본값은 매주 갱신 PR 이 올린다 |
 | `OMK_CADDY_ADMIN` | `localhost:2019` | caddy admin 주소 |

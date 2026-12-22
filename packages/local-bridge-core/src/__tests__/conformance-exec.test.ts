@@ -1,6 +1,6 @@
 /**
  * 적합성 fixture TS 러너 — exec·worktree 계열 suite(exec-gate·exec-path·worktree). 같은 fixture 를 Rust 러너
- * (apps/openmake-code/crates/omk-bridge-core/tests/conformance/exec_*.rs·worktree.rs)도 통과해야 한다.
+ * (openmake_code 저장소의 crates/omk-bridge-core/tests/conformance/exec_*.rs·worktree.rs)도 통과해야 한다.
  * suite 목록·사례 id·알려진 차이 자리는 conformance.test.ts 가 본다.
  */
 import * as fs from 'fs';

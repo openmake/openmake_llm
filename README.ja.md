@@ -53,7 +53,7 @@ curl -fsSL https://raw.githubusercontent.com/openmake/openmake_llm/main/install.
 
 表示された URL を開いて管理者としてサインインし、モデルを接続してください — ローカルの vLLM・Ollama サーバー、または OpenAI 互換エンドポイントが使えます。
 
-サーバーは Linux と macOS で動作し、Windows では WSL2 上で動作します。ローカル実行クライアントの OpenMake Companion は Windows 上で直接動作します。手動セットアップ、オプション、アップデート、リバースプロキシについては **[セルフホスティングガイド](https://openmake.cc/ja/docs/)** を参照してください。
+サーバーは Linux と macOS で動作し、Windows では WSL2 上で動作します。ローカル実行クライアントの OpenMake Code デスクトップアプリは Windows 上で直接動作します。手動セットアップ、オプション、アップデート、リバースプロキシについては **[セルフホスティングガイド](https://openmake.cc/ja/docs/)** を参照してください。
 
 ワンライナーは OS に合ったインストーラーに引き継ぎます — Linux・WSL2 は `install_linux.sh`、macOS は `install_mac.sh`。新しいマシンでは最初に質問をまとめて受け付け、前提条件(macOS: Xcode コマンドラインツール・Homebrew・Colima(Docker) · Linux: ディストリビューションのパッケージ・Docker Engine)とフルスタック(`scripts/env/omk.sh` — LiteLLM ゲートウェイ・SearXNG・サンドボックスイメージ・社内 HTTPS・バックアップ・再起動後の自動起動)をセットアップします。対話なしでインストールするには、モデルバックエンドも指定してください: `--yes --dgx-host <host> --vllm-api-key <key>` または `--yes --llm-provider <name> --llm-model <id> --llm-api-key <key>`。
 
@@ -101,7 +101,7 @@ flowchart TB
 - **画像生成、読み上げ、文字起こしを依頼する** — リクエストごとに、その機能に割り当てたモデルが処理します。
 - **エージェントに目標を任せる** — 計画を立て、Web を調べ、ファイルを編集し、Docker サンドボックスでコードを実行し、リスクのある手順の前には承認を待ちます。
 - **MCP で外部サービスに接続する**、または Claude Code 形式のプラグインやスキルをインストールする。
-- **自分のマシンのフォルダーでエージェント作業を実行する** — OpenMake Code（macOS）、OpenMake Companion（Windows）、OpenMake Code CLI を利用できます。
+- **自分のマシンのフォルダーでエージェント作業を実行する** — OpenMake Code デスクトップアプリ（macOS・Windows）または OpenMake Code CLI を利用できます。
 
 | 領域 | 対象 |
 |---|---|
@@ -166,7 +166,7 @@ OpenMake
 - ✓ エージェントの手順・スキル・拡張機能・MCP サーバーをまとめて扱う **承認** 画面
 - ✓ 承認を待機し、判断が下された後にタスクを再開
 - ✓ テンプレート、スケジュール実行、タスク結果の共有
-- ✓ OpenMake Code（macOS）、OpenMake Companion（Windows）、OpenMake Code CLI によるローカル実行。パス範囲の制限、コマンド実行前の確認、Git worktree による隔離に対応
+- ✓ OpenMake Code デスクトップアプリ（macOS・Windows）と OpenMake Code CLI によるローカル実行。パス範囲の制限、コマンド実行前の確認、Git worktree による隔離に対応
 - ✓ ツール呼び出しの履歴を永続化し、ターンの途中から再開できます。完了済みの呼び出し結果を再利用し、結果が不明な呼び出しは、再実行する前にユーザーに確認できます。
 - ✓ 計画の各ステップに先行ステップと完了条件を指定でき、目標判定がその条件と結果を照合します。タスク自体は引き続きターンを 1 つずつ順に実行します。
 
@@ -177,7 +177,7 @@ OpenMake
 | 設定 | 有効になる機能 | 前提条件 |
 |---|---|---|
 | `TASK_SANDBOX_ENABLED=true` | タスクごとの永続 Docker ワークスペース | `infra/mcp-runtime` をビルドしてから `infra/task-runtime` をビルド |
-| `LOCAL_EXECUTOR_ENABLED=true` | ユーザーのマシンでのツール実行 | `bridge` スコープの API キーで接続した OpenMake Code、OpenMake Companion、または CLI |
+| `LOCAL_EXECUTOR_ENABLED=true` | ユーザーのマシンでのツール実行 | `bridge` スコープの API キーで接続した OpenMake Code デスクトップアプリまたは CLI |
 | `AGENT_TASK_QUEUE_ENABLED=true` | 全体・ユーザー単位の同時実行上限 | — |
 
 ```bash
@@ -215,7 +215,7 @@ docker build -t openmake-task-runtime:latest infra/task-runtime
 flowchart TB
     subgraph clients["クライアント"]
         WEB["Web アプリ · Next.js"]
-        NATIVE["OpenMake Code (macOS)<br/>OpenMake Companion (Windows)<br/>OpenMake Code CLI"]
+        NATIVE["OpenMake Code (macOS, Windows)<br/>OpenMake Code CLI"]
         APIC["OpenAI 互換 API · Discord ボット"]
     end
     clients -->|"REST · WebSocket"| API["API サーバー · Express 5 + TypeScript"]
@@ -249,7 +249,7 @@ flowchart TB
 | データ | パラメーター化した生 SQL による PostgreSQL(ORM なし)、Redis |
 | LLM | vLLM、LiteLLM ゲートウェイ、`openai` SDK |
 | エージェント・ツール | Model Context Protocol クライアント v2、Docker で隔離したサンドボックス |
-| ネイティブクライアント | macOS 版 OpenMake Code は SwiftUI から、`apps/openmake-code` にある Rust クレート `omk-ffi` を UniFFI 経由で利用します。Rust ワークスペースの開発は [openmake/openmake_code](https://github.com/openmake/openmake_code) に移り、`apps/openmake-code` は macOS 版アプリ 0.7.2 を再ビルドするためだけの凍結コピーです。Node CLI と Electron 製の Windows 版 OpenMake Companion は `packages/local-bridge-core` を利用します。SwiftUI の iOS クライアントは開発中です。 |
+| ネイティブクライアント | macOS・Windows 版の OpenMake Code デスクトップアプリ（Rust、Tauri 2）は [openmake/openmake_code](https://github.com/openmake/openmake_code) で開発しています。`apps/cli` の Node CLI は `packages/local-bridge-core` を利用します。SwiftUI の iOS クライアントは開発中です。 |
 
 ### 設計原則
 
@@ -342,9 +342,6 @@ apps/
 ├── api/             Express 5 API — チャットパイプライン、オーケストレーター、エージェント、MCP、データ
 ├── web/             Next.js Web アプリ
 ├── cli/             OpenMake Code — ローカルブリッジ CLI
-├── desktop-native/  OpenMake Code — SwiftUI メニューバーアプリ (macOS)
-├── desktop-windows/ OpenMake Companion — Electron (Windows)
-├── openmake-code/   macOS 向けの UniFFI クレート omk-ffi を含む Rust ワークスペース（凍結コピー — 開発は https://github.com/openmake/openmake_code）
 ├── ios/             SwiftUI iOS クライアント (開発中)
 └── discord-bot/     Discord ゲートウェイボット
 packages/            共有型、API 契約、設定、API クライアント、ローカルブリッジコア, アドオン契約 (plugin-contracts)

@@ -18,25 +18,11 @@ test('CI workflow ends with the required gate; macOS fixtures run in a separate 
     assert.match(macos, /runs-on: macos-latest/);
 });
 
-// 병합은 다른 검사(iOS·openmake-code)의 통과를 기다린다. 그 검사가 CI 보다 늦게 끝나도 다시 불려야 멈추지 않는다.
+// 병합은 다른 검사(iOS)의 통과를 기다린다. 그 검사가 CI 보다 늦게 끝나도 다시 불려야 멈추지 않는다.
 test('auto-merge and promote re-evaluate when any gating workflow completes', () => {
-    const names = ['ci.yml', 'ci-macos.yml', 'ios.yml', 'openmake-code.yml'].map(file => /^name: (.+)$/m.exec(read(file))[1].trim());
+    const names = ['ci.yml', 'ci-macos.yml', 'ios.yml'].map(file => /^name: (.+)$/m.exec(read(file))[1].trim());
     for (const file of ['auto-merge.yml', 'promote.yml']) {
         const listed = /workflow_run:[\s\S]*?workflows: \[([^\]]+)\]/.exec(read(file))[1].split(',').map(s => s.trim());
         assert.deepEqual(listed.sort(), [...names].sort(), file);
     }
-});
-
-// apps/openmake-code 는 동결 사본이다(개발은 openmake/openmake_code, 2026-12-22). fixture·openapi.v1.json 만 바꾼 PR 이
-// 더 따라가지 않는 사본의 Rust 검사(cargo deny 의 새 권고 등)에 막히지 않도록, 그 폴더와 워크플로 자신이 바뀔 때만 돈다.
-test('openmake-code runs only when the frozen Rust copy or the workflow itself changes', () => {
-    const workflow = read('openmake-code.yml');
-    for (const event of ['push', 'pull_request']) {
-        const block = new RegExp(`^  ${event}:\\n    branches: \\[main, dev\\]\\n    paths:\\n((?:      - .+\\n)+)`, 'm').exec(workflow);
-        assert.ok(block, event);
-        const paths = block[1].split('\n').filter(Boolean).map(line => /^      - '([^']+)'$/.exec(line)?.[1] ?? line);
-        assert.deepEqual(paths, ['apps/openmake-code/**', '.github/workflows/openmake-code.yml'], event);
-    }
-    const triggers = /^on:\n((?: {2}.*\n|\n)+)/m.exec(workflow)?.[1] ?? '';
-    assert.deepEqual([...triggers.matchAll(/^ {2}(\w+):/gm)].map(m => m[1]), ['push', 'pull_request']);
 });

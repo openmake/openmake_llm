@@ -23,7 +23,7 @@ export type DeviceLoss = 'rerunnable' | 'unknown' | 'browser_takeover';
 /**
  * 디바이스가 모르는 kind 를 받았을 때 돌려주는 오류 문구의 접두(`지원하지 않는 kind: <kind>`).
  * 출처: TS `packages/local-bridge-core/src/core.ts` 의 dispatch default 가지, Rust
- * `apps/openmake-code/crates/omk-bridge-core/src/core.rs` 의 `unsupported()`, 적합성 fixture
+ * openmake_code 저장소 `crates/omk-bridge-core/src/core.rs` 의 `unsupported()`, 적합성 fixture
  * `packages/local-bridge-core/conformance/file-kinds.json`(device-errors.test 가 대조한다).
  * 디바이스 코어와 짝인 프로토콜 문구라 env 로 바꾸지 않는다.
  */
@@ -43,7 +43,7 @@ export function isUnsupportedKindError(error: string): boolean {
 
 /**
  * 디바이스가 worktree add 를 git 저장소가 아니어서 거절할 때 돌려주는 오류 문구(완전 일치).
- * 출처: TS `packages/local-bridge-core/src/worktree.ts` 의 NOT_A_REPO, Rust `omk-bridge-core/src/worktree.rs`, 적합성 fixture
+ * 출처: TS `packages/local-bridge-core/src/worktree.ts` 의 NOT_A_REPO, Rust(openmake_code 저장소) `crates/omk-bridge-core/src/worktree.rs`, 적합성 fixture
  * `packages/local-bridge-core/conformance/worktree.json` 의 `add-not-a-repo`(device-errors.test 가 대조한다).
  * 문구가 바뀌면 격리 상태가 not_repo 대신 unavailable(경고)로 떨어진다 — 과잉 경고 쪽이라 안전하다. env 로 바꾸지 않는다.
  */
