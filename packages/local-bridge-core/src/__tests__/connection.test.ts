@@ -10,7 +10,7 @@ import { WebSocket, WebSocketServer, type WebSocket as ServerWs } from 'ws';
 import { BridgeConnection, parseNotice } from '../connection';
 import { BridgeCore } from '../core';
 import { AUTH_CLOSE_REASONS, AUTH_CLOSE_TEXT, BRIDGE_KINDS, DEVICE_CONFLICT_REASON, DEVICE_CONFLICT_TEXT, RECONNECT_MAX_MS, EXPIRY_SKEW_TOLERANCE_MS, HANDSHAKE_TIMEOUT_MS, HELLO_DELAY_MS, NOTICE_TOOL_NAME_MAX, WORKTREE_KEEP_IGNORED_CAPABILITY } from '../constants';
-import type { BridgeNotice } from '../types';
+import type { BridgeNotice, ConfirmFn } from '../types';
 
 interface Frame { type?: string; reqId?: string; result?: Record<string, unknown>; deviceId?: string; label?: string; folderName?: string }
 
@@ -112,10 +112,10 @@ describe('BridgeConnection (가짜 WS 서버)', () => {
         await until(`${n}번째 hello`, () => hellos() === n);
     }
 
-    function makeConn(reconnectMs = 100): BridgeConnection {
+    function makeConn(reconnectMs = 100, confirm: ConfirmFn = async () => 'all'): BridgeConnection {
         const core = new BridgeCore({
             folder: base,
-            confirm: async () => 'all',
+            confirm,
             sandboxProfileDir: os.tmpdir(),
         });
         conn = new BridgeConnection({
@@ -172,6 +172,27 @@ describe('BridgeConnection (가짜 WS 서버)', () => {
         const res = await server.waitFor((f) => f.type === 'bridge_result' && f.reqId === 'r-late');
         expect(res.result).toMatchObject({ ok: false, rejected: 'expired' });
         expect(fs.existsSync(path.join(base, 'late.txt'))).toBe(false);
+    });
+
+    it('도착 때는 유효했지만 확인 창이 떠 있는 동안 만료된 exec 는 허용해도 실행하지 않고 같은 거절을 보낸다', async () => {
+        const saved = process.env.OMK_BRIDGE_AUTO_APPROVE;
+        delete process.env.OMK_BRIDGE_AUTO_APPROVE; // 훅이 켜져 있으면 확인 창을 거치지 않는다
+        try {
+            const waitMs = 60_000 + EXPIRY_SKEW_TOLERANCE_MS + 1_000;
+            const real = Date.now.bind(Date);
+            const confirm = jest.fn(async () => { jest.spyOn(Date, 'now').mockImplementation(() => real() + waitMs); return 'yes' as const; });
+            await makeConn(100, confirm).connect();
+            await server.waitFor((f) => f.type === 'bridge_hello');
+            server.send({ type: 'bridge_exec', kind: 'exec', command: 'touch late-ran', taskId: 't-1', reqId: 'r-wait', expiresAt: Date.now() + 60_000 });
+            const res = await server.waitFor((f) => f.type === 'bridge_result' && f.reqId === 'r-wait');
+            expect(confirm).toHaveBeenCalledTimes(1);
+            // 도착 때 만료와 같은 꼴 — durationMs 만 도착부터 잰 시간(기다린 시간 포함)이다.
+            expect(res.result).toEqual({ durationMs: expect.any(Number), ok: false, rejected: 'expired', error: '만료된 요청이라 실행하지 않았습니다' });
+            expect(fs.existsSync(path.join(base, 'late-ran'))).toBe(false);
+        } finally {
+            jest.restoreAllMocks();
+            if (saved !== undefined) process.env.OMK_BRIDGE_AUTO_APPROVE = saved;
+        }
     });
 
     it('같은 reqId 가 다시 오면 두 번 실행하지 않는다', async () => {

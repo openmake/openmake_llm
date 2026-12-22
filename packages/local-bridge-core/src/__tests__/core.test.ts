@@ -4,8 +4,9 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { BRIDGE_KINDS, BROWSER_KIND, SANDBOX_ENABLED, sbq, WORKTREE_KEEP_IGNORED_CAPABILITY } from '../constants';
+import { BRIDGE_KINDS, BROWSER_KIND, EXPIRY_SKEW_TOLERANCE_MS, SANDBOX_ENABLED, sbq, WORKTREE_KEEP_IGNORED_CAPABILITY } from '../constants';
 import { BridgeCore } from '../core';
+import { RequestGuard } from '../request-guard';
 import { buildSandboxProfile } from '../sandbox';
 import type { BridgeMsg, BridgeResult, ConfirmFn } from '../types';
 import { withEnv, withPlatform } from './conformance-exec-support';
@@ -269,6 +270,77 @@ describe('BridgeCore', () => {
             expect(confirm).toHaveBeenCalledTimes(1);
             expect(core.autoApprovedCount()).toBe(1);
             expect(changes).toEqual([1]);
+        });
+    });
+
+    describe('확인 창이 떠 있는 동안 만료된 exec', () => {
+        /** 도착 때는 유효하고, 확인 창에 이만큼 머물면 만료되는 요청 */
+        const TTL_MS = 60_000;
+        const PAST_EXPIRY_MS = TTL_MS + EXPIRY_SKEW_TOLERANCE_MS + 1_000;
+        let shift = 0;
+        beforeEach(() => {
+            shift = 0;
+            const real = Date.now.bind(Date);
+            jest.spyOn(Date, 'now').mockImplementation(() => real() + shift);
+        });
+        afterEach(() => { jest.restoreAllMocks(); });
+        /** waitMs 만큼 머문 뒤 답하는 확인 창 — 벽시계로 기다리지 않고 시각만 민다. */
+        const lateConfirm = (waitMs: number, answer: 'yes' | 'all' | 'no') => jest.fn(async () => { shift += waitMs; return answer; });
+        const touch = (extra?: Partial<BridgeMsg>): BridgeMsg => ({ kind: 'exec', command: 'touch ran', taskId: 't-1', reqId: 'r-1', expiresAt: Date.now() + TTL_MS, ...extra });
+        const ran = (): boolean => fs.existsSync(path.join(base, 'ran'));
+
+        it("허용해도 실행하지 않고, 도착 때 만료와 같은 응답을 보낸다", async () => {
+            const confirm = lateConfirm(PAST_EXPIRY_MS, 'yes');
+            const core = makeCore(base, { confirm });
+            core.prepare();
+            const m = touch();
+            expect(new RequestGuard().check(m)).toBeNull(); // 도착 때는 유효했다
+            const r = await run(core, m);
+            expect(confirm).toHaveBeenCalledTimes(1);
+            expect(ran()).toBe(false);
+            expect(r.rejected).toBe('expired');
+            expect(r).toEqual(new RequestGuard().check(m));
+        });
+
+        it('시계 오차 허용 범위 안이거나 expiresAt 가 없으면(구버전 서버) 종전대로 실행한다', async () => {
+            const within = makeCore(base, { confirm: lateConfirm(TTL_MS + EXPIRY_SKEW_TOLERANCE_MS - 10_000, 'yes') });
+            within.prepare();
+            expect(await run(within, touch())).toMatchObject({ ok: true, exitCode: 0 });
+            expect(ran()).toBe(true);
+            fs.rmSync(path.join(base, 'ran'));
+            const legacy = makeCore(base, { confirm: lateConfirm(PAST_EXPIRY_MS * 10, 'yes') });
+            legacy.prepare();
+            expect(await run(legacy, touch({ expiresAt: undefined }))).toMatchObject({ ok: true, exitCode: 0 });
+            expect(ran()).toBe(true);
+        });
+
+        it('거부하면 만료됐어도 종전 거부 응답이다', async () => {
+            const core = makeCore(base, { confirm: lateConfirm(PAST_EXPIRY_MS, 'no') });
+            core.prepare();
+            expect(await run(core, touch())).toEqual({ ok: false, error: '사용자가 명령 실행을 거부했습니다', exitCode: 126 });
+        });
+
+        it('묻지 않고 허용하는 경로(자동 승인)도 만료된 요청은 실행하지 않는다', async () => {
+            const core = makeCore(base, { autoApproveAll: true });
+            core.prepare();
+            const m = touch();
+            shift = PAST_EXPIRY_MS;
+            expect(await run(core, m)).toMatchObject({ ok: false, rejected: 'expired' });
+            expect(ran()).toBe(false);
+        });
+
+        // 프로파일을 준비하지 않아 관문을 지난 명령은 126 으로 거절된다(자식을 띄우지 않는다 — Linux 에서도 돈다). 만료 응답이 그보다 먼저다.
+        it("'all' 을 고른 요청이 만료됐으면 그 명령만 실행하지 않고 일괄 승인은 남는다", async () => {
+            await coreWith('on', async (Core) => {
+                const confirm = lateConfirm(PAST_EXPIRY_MS, 'all');
+                const core = new Core({ folder: base, confirm, sandboxProfileDir: base });
+                expect(await run(core, touch())).toMatchObject({ ok: false, rejected: 'expired' });
+                expect(core.autoApprovedCount()).toBe(1);
+                const next = await run(core, touch({ reqId: 'r-2' }));
+                expect(next).toMatchObject({ ok: false, exitCode: 126 });
+                expect(next.rejected).toBeUndefined();
+                expect(confirm).toHaveBeenCalledTimes(1);
+            });
         });
     });
 

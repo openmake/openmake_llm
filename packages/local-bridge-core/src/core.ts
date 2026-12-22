@@ -33,6 +33,7 @@ import { safeFromAsync } from './scope';
 import { handleWorktree } from './worktree';
 import { findChrome } from './browser/chrome';
 import { bulkApprovalAllowed, shellInvocation } from './platform';
+import { expiredResult } from './request-guard';
 import { LocalBrowser } from './browser/local-browser';
 import { placeDownload } from './browser/download-place';
 import { resolveUploadFiles } from './browser/upload-files';
@@ -222,6 +223,10 @@ export class BridgeCore {
                 if (!(await this.confirmExec(command, m.taskId, base))) {
                     done({ ok: false, error: '사용자가 명령 실행을 거부했습니다', exitCode: 126 }); return;
                 }
+                //    확인 창이 떠 있는 동안 서버가 이 요청을 포기했을 수 있다 — 도착 때와 같은 만료 조건을 다시 보고, 지났으면 실행하지 않는다.
+                //    'all' 을 골랐으면 일괄 승인은 남는다(이 명령이 아니라 그 작업에 준 허락이다).
+                const expired = expiredResult(m);
+                if (expired) { done(expired); return; }
                 // ③ OS 샌드박스로 감싸 실행 — 폴더 밖 쓰기·비밀 읽기를 커널이 차단한다.
                 //    프로파일 준비 실패 시 fail-closed(비격리 실행 거부). 해제는 OMK_BRIDGE_SANDBOX=0.
                 if (SANDBOX_ENABLED && !this.sandboxProfile) {
