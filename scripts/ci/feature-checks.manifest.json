@@ -14,13 +14,15 @@
     ".github/workflows/": "pipeline",
     "infra/": "infra",
     "packages/local-bridge-core/": "bridge",
-    "apps/openmake-code/": "bridge",
     "apps/discord-bot/": "discordBot",
-    "apps/desktop-windows/": "desktopWindows",
-    "apps/desktop-native/helper/": "desktopHelper",
     "apps/cli/": "cli",
     "scripts/release/": "infra",
     "scripts/bench/": "infra"
+  },
+  "deletedFolders": {
+    "apps/openmake-code/": "openmake/openmake_code 로 이전(2026-12) — 대체 시험은 그 저장소의 CI(ci.yml)가 돌린다",
+    "apps/desktop-native/": "openmake/openmake_code 의 상주 앱(crates/omk-app)으로 대체(2026-12) — 대체 시험은 그 저장소의 CI(ci.yml)가 돌린다",
+    "apps/desktop-windows/": "openmake/openmake_code 의 상주 앱(crates/omk-app)으로 대체(2026-12) — 대체 시험은 그 저장소의 CI(ci.yml)가 돌린다"
   },
   "deletedTests": {
     "apps/api/src/services/task-sandbox/browser-session-write.test.ts": "일회성 세션 스크립트 쓰기를 제거했다. 공유 데몬 입력은 browser-handover.test.ts와 shared-browser-flow.db.test.ts가 검증한다",
@@ -244,8 +246,6 @@
   },
   "exactFiles": {
     "scripts/pipeline/release-pr.mjs": ["pipeline", "releasePr"],
-    "apps/desktop-native/build.sh": "desktopBuild",
-    "apps/desktop-native/BRIDGE_VERSION": "pipeline",
     ".github/dependabot.yml": "pipeline",
     ".pm2-version": "pipeline",
     ".npm-version": "pipeline",
@@ -253,12 +253,6 @@
     "scripts/lib/node-version.sh": "pipeline",
     "scripts/lib/web-port.sh": ["pipeline", "hostSetup"],
     "scripts/setup/linux-web-port.test.sh": "hostSetup",
-    "apps/desktop-native/lib/node-bundle.sh": "desktopBuild",
-    "apps/desktop-native/lib/node-bundle.test.mjs": "desktopBuild",
-    "apps/desktop-native/lib/ffi.sh": "desktopBuild",
-    "apps/desktop-native/lib/ffi.test.mjs": "desktopBuild",
-    "apps/desktop-native/scripts/successor-replace.sh": "desktopBuild",
-    "apps/desktop-native/tests/successor-replace.test.sh": "desktopBuild",
     "apps/ios/scripts/archive-testflight.sh": "iosScripts",
     "apps/ios/scripts/archive-testflight.test.sh": "iosScripts",
     "apps/ios/scripts/generate-openmakekit.sh": "iosScripts",

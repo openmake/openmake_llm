@@ -2,7 +2,7 @@
  * conformance-browser-run.test.ts 의 도우미 — 테스트 파일이 아니다(jest testMatch 밖). `browser-run` 사례 하나를 돌린다:
  * 루프백에 가짜 CDP(`ws` 서버)를 띄우고 프로필에 `DevToolsActivePort` 를 써서 "떠 있는 Chrome 에 붙기" 길로 LocalBrowser 를 탄다
  * (모의 없음, Chrome 없음). 서버는 받은 명령마다 규칙 표(사례 `cdp` → `defaults`)에서 처음 맞는 규칙으로 답한다. 형식은 conformance/BROWSER.md.
- * Rust 러너(apps/openmake-code/crates/omk-bridge-core/tests/conformance_browser/run.rs)가 같은 규칙을 따로 적는다.
+ * Rust 러너(openmake_code 저장소의 crates/omk-bridge-core/tests/conformance_browser/run.rs)가 같은 규칙을 따로 적는다.
  */
 import * as fs from 'fs';
 import type { AddressInfo } from 'net';

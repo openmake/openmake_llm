@@ -1,6 +1,6 @@
 /**
  * 적합성 fixture TS 러너 — 읽기 전용 도구 suite(glob·code-nav·diagnostics-parse·test-runner). 같은 fixture 를 Rust 러너
- * (apps/openmake-code/crates/omk-bridge-core/tests/conformance/code_nav.rs·diagnostics.rs·test_runner.rs)도 통과해야 한다.
+ * (openmake_code 저장소의 crates/omk-bridge-core/tests/conformance/code_nav.rs·diagnostics.rs·test_runner.rs)도 통과해야 한다.
  * suite 목록·사례 id·알려진 차이 자리는 conformance.test.ts 가 본다.
  */
 import * as fs from 'fs';

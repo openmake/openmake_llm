@@ -14,7 +14,6 @@ import { BridgeCore } from '../core';
 import type { BridgeMsg, BridgeNotice } from '../types';
 
 const DIR = path.join(__dirname, '..', '..', 'conformance');
-const HELPER = path.join(__dirname, '..', '..', '..', '..', 'apps', 'desktop-native', 'helper', 'src', 'helper.mjs');
 const KNOWN_CONN_SUITES = ['conn-constants', 'conn-device-id', 'conn-endpoints', 'conn-frames', 'conn-notice', 'conn-reconnect-delay'];
 /**
  * 실 소켓 대기 한도(벽시계) — 조건이 서면 바로 끝나는 최대 대기라 평소 실행 시간은 늘지 않는다. 운영 서비스·Jest 여러
@@ -205,18 +204,7 @@ describe('conn-device-id', () => {
         realpathSync: { id: string; setup: SetupItem[]; input: { path: string }; expect: { path: string } | { error: string } }[];
         baseId: { id: string; setup: SetupItem[]; expect: { id: string } | { generated: true; written: boolean } }[];
     };
-    // 헬퍼(ESM, 가져오면 인자·환경을 읽고 폴더를 만든다)는 가져올 수 없다 — 아래 식들을 같은 글자로 실행하고, 헬퍼 소스에 그 식이 그대로 있는지 본다.
-    it('helper.mjs 의 deviceId 식이 이 러너가 실행하는 식과 같은 글자다', () => {
-        const src = fs.readFileSync(HELPER, 'utf8');
-        for (const expr of [
-            "try { return fs.readFileSync(p, 'utf8').trim(); } catch { /* 최초 생성 */ }",
-            'const id = crypto.randomUUID();',
-            'try { fs.writeFileSync(p, id); } catch { /* noop */ }',
-            "return `${baseDeviceId()}-r-${crypto.createHash('sha256').update(root).digest('hex').slice(0, 12)}`;",
-            "const p = path.join(SUPPORT_DIR, 'device-id');",
-            'try { real = fs.realpathSync(folder); } catch (e) {',
-        ]) expect({ expr, inHelper: src.includes(expr) }).toEqual({ expr, inHelper: true });
-    });
+    // 이 식들의 원본은 옛 macOS 앱의 Node 헬퍼다(openmake_code 로 이전하며 삭제). 기대값이 기기 id 의 규약이므로 식을 여기 그대로 둔다.
     it.each(doc.rootDeviceId.map((c) => [c.id, c] as const))('rootDeviceId/%s', (_id, c) => {
         const deviceId = `${c.input.base}-r-${crypto.createHash('sha256').update(c.input.root).digest('hex').slice(0, 12)}`;
         expect({ deviceId }).toEqual(c.expect);

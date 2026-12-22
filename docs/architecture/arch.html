@@ -186,13 +186,13 @@ const T = {
 const D = {
   clients: [
     [I.globe(), 'apps/web', { ko: 'Next.js SPA · 운영 UI<br>REST(ApiClient) · WS(use-chat-socket)', en: 'Next.js SPA · operator UI<br>REST (ApiClient) · WS (use-chat-socket)' }],
-    [I.menubar(), 'apps/desktop-native', { ko: 'SwiftUI 메뉴바 컴패니언<br>브리지 코어 동봉 · native 업데이트', en: 'SwiftUI menu-bar companion<br>bundles the bridge core · native updates' }],
+    [I.menubar(), 'openmake_code', { ko: '데스크톱 앱 (macOS · Windows)<br>별도 저장소 · Rust 브리지 코어', en: 'Desktop app (macOS · Windows)<br>separate repo · Rust bridge core' }],
     [I.terminal(), 'apps/cli', { ko: 'openmake-code · 터미널 브리지<br>턴은 서버가 돌린다', en: 'openmake-code · terminal bridge<br>the server drives the turns' }],
     [I.phone(), 'apps/ios', { ko: '네이티브 클라이언트<br>위치·카메라·음성', en: 'Native client<br>Location · camera · voice' }],
     [I.discord(), 'apps/discord-bot', { ko: 'Discord 릴레이<br>자체 PM2 프로세스', en: 'Discord relay<br>its own PM2 process' }],
   ],
   packages: [
-    [I.netshield('#7c3aed', 30), 'local-bridge-core', { ko: '브리지 프로토콜 · 경로 realpath 스코프 · exec 3단 방어 · sandbox-exec 프로파일 · worktree 격리 — 컴패니언과 CLI 가 같은 구현을 쓴다', en: 'Bridge protocol · realpath path scoping · three-layer exec defense · sandbox-exec profile · worktree isolation — Companion and CLI run one implementation' }],
+    [I.netshield('#7c3aed', 30), 'local-bridge-core', { ko: '브리지 프로토콜 · 경로 realpath 스코프 · exec 3단 방어 · sandbox-exec 프로파일 · worktree 격리 — CLI 가 쓰고, 데스크톱 앱의 Rust 코어와 같은 적합성 사례로 맞춘다', en: 'Bridge protocol · realpath path scoping · three-layer exec defense · sandbox-exec profile · worktree isolation — used by the CLI, held to the same conformance cases as the desktop app’s Rust core' }],
     [I.check('#7c3aed', 30), 'api-contracts', { ko: 'OpenAPI v1 단일 진실 공급원<br>CI Gate 0 가 drift 를 막는다', en: 'OpenAPI v1 source of truth<br>CI Gate 0 blocks drift' }],
     [I.pkg(), 'api-client · shared-types · config', { ko: '생성 클라이언트 · 공유 타입 · 런타임 설정', en: 'Generated client · shared types · runtime config' }],
   ],
