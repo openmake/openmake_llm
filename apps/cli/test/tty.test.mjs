@@ -76,6 +76,32 @@ test('a dialog keeps the terminal until all its questions are answered, and lets
   assert.equal(await next, 'ok');
 });
 
+test('a note does not cut into the open question, and comes before the questions that wait', async () => {
+  const { tty, input, shown, text } = open();
+  tty.note('idle'); // nothing is open: printed right away
+  assert.equal(text(), 'idle\n');
+  // what is said about an answer once it has been worked through is printed before the next question
+  const first = ask(tty, 'first? ').then(async (a) => { await null; await null; await null; tty.note(`about ${a}`); });
+  const second = tty.dialog(async (term) => { term.say('second'); return term.ask('second? '); });
+  await shown('first? ');
+  tty.note('held'); // a question is open: printed when it is over
+  await wait(50);
+  assert.ok(!text().includes('held'));
+  input.write('y\n');
+  await first;
+  await shown('second? ');
+  const at = ['first? ', 'held\n', 'about y\n', 'second\n'].map((s) => text().indexOf(s));
+  assert.ok(at.every((n, i) => n >= 0 && (i === 0 || n > at[i - 1])), JSON.stringify([at, text()]));
+  input.write('n\n');
+  assert.equal(await second, 'n');
+});
+
+test('a note that came during a dialog is printed even when the dialog fails', async () => {
+  const { tty, text } = open();
+  await assert.rejects(tty.dialog(async () => { tty.note('held'); throw new Error('talk failed'); }), /talk failed/);
+  assert.equal(text(), 'held\n');
+});
+
 test('Ctrl+D is no answer (null) and the next question is still asked', async () => {
   const { tty, input, shown } = open();
   const first = ask(tty, 'first? ');

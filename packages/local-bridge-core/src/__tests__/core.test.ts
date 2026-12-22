@@ -396,6 +396,56 @@ describe('BridgeCore', () => {
                 expect(core.autoApprovedCount()).toBe(1);
             });
         });
+
+        describe('허용한 사람에게 알리기(onExecAbandoned)', () => {
+            const LONG_AGO = 1; // 만료 판정에 늘 걸리는 expiresAt — 도착 때의 판정은 연결 쪽이 하므로 코어는 관문 뒤에만 본다
+            const notices = () => jest.fn<void, [string]>();
+
+            it.each([
+                ['yes', '취소', touch(), endTask('t-1')],
+                ['all', '취소', touch(), endTask('t-1')],
+                ['yes', '만료', touch({ expiresAt: LONG_AGO }), (): void => undefined],
+                ['all', '만료', touch({ expiresAt: LONG_AGO }), (): void => undefined],
+            ] as const)("'%s' 로 허용했는데 %s로 실행하지 않으면 응답과 같은 글로 한 번, 응답보다 먼저 부른다", async (answer, _why, m, act) => {
+                const order: string[] = [];
+                const onExecAbandoned = jest.fn((error: string) => { order.push(`알림 ${error}`); });
+                const core: BridgeCore = makeCore(base, { confirm: confirmAfter(act, answer, () => core), onExecAbandoned });
+                core.prepare();
+                // 'all' 을 받지 않는 환경(샌드박스가 꺼진 Linux)에서도 이번 명령을 허용한 것이라 같다.
+                await core.handleExec(m, (r) => { order.push(`응답 ${r.error}`); });
+                expect(order).toEqual([`알림 ${ABANDONED.error}`, `응답 ${ABANDONED.error}`]);
+                expect(ran()).toBe(false);
+            });
+
+            it('거부했거나 실행했으면 부르지 않는다', async () => {
+                const onExecAbandoned = notices();
+                const denied: BridgeCore = makeCore(base, { confirm: confirmAfter(endTask('t-1'), 'no', () => denied), onExecAbandoned });
+                denied.prepare();
+                expect(await run(denied, touch({ expiresAt: LONG_AGO }))).toMatchObject({ ok: false, exitCode: 126 });
+                const executed = makeCore(base, { onExecAbandoned });
+                executed.prepare();
+                expect(await run(executed, touch())).toMatchObject({ ok: true, exitCode: 0 });
+                expect(onExecAbandoned).not.toHaveBeenCalled();
+            });
+
+            it('묻지 않고 지나간 요청(자동 승인·테스트 훅·일괄 승인)이면 부르지 않는다', async () => {
+                const onExecAbandoned = notices();
+                const late = touch({ expiresAt: LONG_AGO });
+                expect(await run(makeCore(base, { autoApproveAll: true, onExecAbandoned }), late)).toEqual(ABANDONED);
+                await withEnv({ OMK_BRIDGE_AUTO_APPROVE: '1' }, async () => {
+                    expect(await run(makeCore(base, { onExecAbandoned }), late)).toEqual(ABANDONED);
+                });
+                await coreWith('on', async (Core) => {
+                    const confirm = jest.fn(async () => 'all' as const);
+                    const core = new Core({ folder: base, confirm, sandboxProfileDir: base, onExecAbandoned });
+                    await run(core, touch());
+                    expect(core.autoApprovedCount()).toBe(1);
+                    expect(await run(core, late)).toEqual(ABANDONED);
+                    expect(confirm).toHaveBeenCalledTimes(1);
+                });
+                expect(onExecAbandoned).not.toHaveBeenCalled();
+            });
+        });
     });
 
     it('folders: 숨김·심링크 제외, 상한 초과 시 truncated', async () => {

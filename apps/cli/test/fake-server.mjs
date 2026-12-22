@@ -61,8 +61,8 @@ export function ttyCli(t, home, args) {
 /**
  * Fake OpenMake server. `routes(method, url, body)` may return a JSON value to override the default.
  * Records every HTTP request and every bridge_hello. Sends bridge_ready after each hello and lists
- * connected hellos in /api/local-bridge/status. `exec(command)` asks the connected CLI to run a shell command; what it
- * answers is collected in `results`.
+ * connected hellos in /api/local-bridge/status. `exec(command)` asks the connected CLI to run a shell command and
+ * `taskEnd()` tells it the task is over; what it answers is collected in `results`.
  */
 export async function fakeServer(t, routes = () => undefined) {
   const requests = [];
@@ -97,8 +97,12 @@ export async function fakeServer(t, routes = () => undefined) {
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   t.after(() => new Promise(r => { for (const c of wss.clients) c.terminate(); wss.close(); server.close(r); }));
-  const exec = (command, taskId = 'task-1') => {
-    for (const c of wss.clients) c.send(JSON.stringify({ type: 'bridge_exec', reqId: `req-${results.length + 1}`, kind: 'exec', command, taskId }));
+  let sent = 0;
+  const send = (frame) => {
+    sent += 1;
+    for (const c of wss.clients) c.send(JSON.stringify({ type: 'bridge_exec', reqId: `req-${sent}`, ...frame }));
   };
-  return { url: `http://127.0.0.1:${server.address().port}`, requests, hellos, results, exec };
+  const exec = (command, taskId = 'task-1') => send({ kind: 'exec', command, taskId });
+  const taskEnd = (taskId = 'task-1') => send({ kind: 'task_end', taskId });
+  return { url: `http://127.0.0.1:${server.address().port}`, requests, hellos, results, exec, taskEnd };
 }
