@@ -16,7 +16,7 @@
  */
 import { randomUUID } from 'crypto';
 import { mkdir, rm, readdir, stat, realpath } from 'fs/promises';
-import { resolve, sep, join, dirname, relative } from 'path';
+import { basename, resolve, sep, join, dirname, relative } from 'path';
 import { getTaskSandboxConfig, type TaskSandboxConfig } from '../../config/task-sandbox';
 import type { TaskExecutor, ExecResult } from './executor';
 import { wrapPipeline, readPipeStatus, PIPE_STATUS_TAG_PREFIX } from './pipe-status';
@@ -24,7 +24,8 @@ import { SANDBOX_WORKSPACE_DIR } from './workspace-path';
 import { createLogger } from '../../utils/logger';
 import { withLiveTerminal } from './live-terminal';
 import { sanitizeId, buildRunArgs, buildWriteArgs, EXEC_ID_ENV, buildKillExecArgs, runProcess } from './sandbox-docker-cli';
-import { safeRealWorkspacePath, dirSizeBytes, listWorkspaceFilesAt, readWorkspaceFileBounded, removeWorkspaceEntry } from './sandbox-workspace-fs';
+import { withHeldDir } from './held-dir';
+import { safeRealWorkspacePath, dirSizeBytes, listWorkspaceDir, listWorkspaceFilesAt, readWorkspaceFileBounded, removeWorkspaceEntry } from './sandbox-workspace-fs';
 import { writeFileAtomicNoFollow, copyFileNoFollow, ensurePrivateRoot } from './sandbox-host-write';
 import { clearLegacyBrowser } from './browser-legacy-cleanup';
 import { reapStaleLoginStates, removeLoginState } from './browser-login-state';
@@ -191,8 +192,7 @@ export class TaskSandbox implements TaskExecutor {
             if (r.exitCode === 0) return;
             logger.warn(`[${this.taskId}] 컨테이너 쓰기 실패 → 호스트에서 씁니다 (${relPath}): ${(r.stderr || r.stdout).trim().slice(0, 200)}`);
         }
-        await mkdir(dirname(abs), { recursive: true });
-        await writeFileAtomicNoFollow(abs, content, opts);
+        await withHeldDir(this.hostWorkdir, dirname(abs), (dir) => writeFileAtomicNoFollow(dir.at(basename(abs)), content, opts), { create: true });
     }
 
     /** 호스트 파일을 workspace 로 복사 (대용량 입력 첨부 — Buffer 메모리 적재 없이 fs copy).
@@ -204,8 +204,7 @@ export class TaskSandbox implements TaskExecutor {
         if (size + st.size > this.cfg.workspaceQuota) {
             throw new Error(`workspace 디스크 쿼터 초과(상한 ${Math.round(this.cfg.workspaceQuota / 1024 / 1024)}MB) — 파일이 너무 큽니다.`);
         }
-        await mkdir(dirname(abs), { recursive: true });
-        await copyFileNoFollow(srcAbsPath, abs);
+        await withHeldDir(this.hostWorkdir, dirname(abs), (dir) => copyFileNoFollow(srcAbsPath, dir.at(basename(abs))), { create: true });
     }
 
     /** workspace 내 파일 읽기 — readFileBytes 와 같은 가드. 작업 폴더 쿼터보다 큰 파일은 읽지 않는다. */
@@ -220,11 +219,9 @@ export class TaskSandbox implements TaskExecutor {
 
     /** workspace 내 디렉토리 목록. 경로 가드(어휘+실경로) 적용. */
     async listDir(relPath = '.'): Promise<string[]> {
-        const abs = await safeRealWorkspacePath(this.hostWorkdir, relPath);
         // 디렉토리는 이름 뒤에 '/' — 이름만 주면 모델이 폴더를 파일로 오인해 read 하다
         // EISDIR 로 실패하고 하위 파일에 영영 못 닿는다(2026-07-26 보고).
-        const entries = await readdir(abs, { withFileTypes: true });
-        return entries.map((e) => (e.isDirectory() ? `${e.name}/` : e.name));
+        return listWorkspaceDir(this.hostWorkdir, relPath);
     }
 
     /** 산출물 회수용 — workspace 전체 파일을 상대경로로 재귀 나열. */

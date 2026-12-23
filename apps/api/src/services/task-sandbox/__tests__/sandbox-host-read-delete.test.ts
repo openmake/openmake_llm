@@ -46,7 +46,7 @@ describe('readFile', () => {
         await expect(box.readFile('sub/a.txt')).rejects.toMatchObject({ code: 'ELOOP' });
     });
 
-    it('검사한 뒤 여는 사이에 상위 폴더가 바뀌면 읽지 않는다 — 되돌려 놓아도 다른 파일이라 거절한다', async () => {
+    it('검사한 뒤 여는 사이에 상위 폴더가 바뀌면 읽지 않는다 — 되돌려 놓으면 안쪽 파일만 읽는다', async () => {
         const swap = async () => {
             await fsp.rename(path.join(ws, 'sub'), path.join(ws, 'moved'));
             await fsp.symlink(outside, path.join(ws, 'sub'));
@@ -60,7 +60,7 @@ describe('readFile', () => {
             await fsp.rm(path.join(ws, 'sub'));
             await fsp.rename(path.join(ws, 'moved'), path.join(ws, 'sub'));
         });
-        await expect(box.readFile('sub/a.txt')).rejects.toBeInstanceOf(WorkspacePathEscapeError);
+        await expect(box.readFile('sub/a.txt')).resolves.toBe('안쪽');
     });
 
     it('폴더와 쿼터보다 큰 파일은 읽지 않는다', async () => {
