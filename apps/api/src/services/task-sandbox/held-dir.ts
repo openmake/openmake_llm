@@ -10,7 +10,8 @@
  *
  * @module services/task-sandbox/held-dir
  */
-import { constants, lstat, mkdir, open, realpath, stat, type FileHandle } from 'fs/promises';
+import { constants } from 'fs';
+import { lstat, mkdir, open, realpath, stat, type FileHandle } from 'fs/promises';
 import { join, relative, resolve, sep } from 'path';
 import { WorkspacePathEscapeError } from './executor';
 
