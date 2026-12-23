@@ -11,6 +11,7 @@
 import { z } from 'zod';
 import { SERVER_CONFIG } from './constants';
 import { DEFAULT_CONFIG } from './env-defaults';
+import { isRelaxedEnv, UNSET_NODE_ENV } from './secure-defaults';
 import { LLM_TIMEOUT_MAX_MS } from './timeouts';
 import { smtpPort } from './alert-smtp';
 
@@ -21,22 +22,17 @@ export const supportedLanguageSchema = z.enum([
     'hi', 'it', 'nl', 'sv', 'da', 'no', 'fi', 'th', 'vi', 'tr'
 ]);
 
-// dev/test 외 모든 환경 (production, staging, uat, qa, ...) 은 시크릿 강제 — token-crypto.ts SAFE_TO_SKIP_ENVS 와 일관.
-// staging/uat/qa 가 누락된 white-list 였던 기존 enum 은 deploy 시 silent token plaintext 위험을 만들었음.
+// staging·uat·qa 도 받는다 — development·test 가 아닌 환경은 모두 시크릿을 강제한다(config/secure-defaults isRelaxedEnv).
 const nodeEnvSchema = z.enum(['development', 'test', 'production', 'staging', 'uat', 'qa']);
-const SAFE_ENVS_FOR_MISSING_SECRETS = new Set(['development', 'test']);
-function isUnsafeEnv(env: string | undefined): boolean {
-    return !SAFE_ENVS_FOR_MISSING_SECRETS.has(env ?? '');
-}
 const logLevelSchema = z.enum(['debug', 'info', 'warn', 'error']);
 
 /**
  * BLACKLIST_FAIL_MODE(블랙리스트 DB 조회 실패 시 refresh 처리) 파생 — 명시값('open'/'safe')은 그대로 쓰고,
- * 미설정이면 NODE_ENV=production 은 'safe'(거부: 탈취 refresh 재사용 창 봉쇄), 그 밖은 'open'(통과).
+ * 미설정이면 development·test 만 'open'(통과), 그 밖은 'safe'(거부: 탈취 refresh 재사용 창 봉쇄).
  */
 export function resolveBlacklistFailMode(raw: string | undefined, nodeEnv: string | undefined): 'open' | 'safe' {
     if (raw === 'open' || raw === 'safe') return raw;
-    return nodeEnv === 'production' ? 'safe' : 'open';
+    return isRelaxedEnv(nodeEnv ?? '') ? 'open' : 'safe';
 }
 
 const booleanFromString = (defaultValue: boolean) =>
@@ -71,7 +67,7 @@ const percentTargetOptional = z.preprocess(
 export const envSchema = z
     .object({
         // Core
-        NODE_ENV: nodeEnvSchema.default('development'),
+        NODE_ENV: nodeEnvSchema.default(UNSET_NODE_ENV),
         PORT: positiveIntWithDefault(SERVER_CONFIG.DEFAULT_PORT),
         SERVER_HOST: z.string().default('0.0.0.0'),
         // API 수신 바인드 주소(2026-11-07 점검) — 미설정이면 env-defaults 의 0.0.0.0. SERVER_HOST(표시용)와 별개.
@@ -274,7 +270,7 @@ export const envSchema = z
     .superRefine((data, ctx) => {
         // dev/test 가 아닌 모든 환경 (production, staging, uat, qa, ...) 에서 시크릿 강제.
         // 화이트리스트 (production 만 검사) 패턴은 staging silent fallback 위험을 만들어 사용 안 함.
-        if (!isUnsafeEnv(data.NODE_ENV)) {
+        if (isRelaxedEnv(data.NODE_ENV)) {
             return;
         }
 
