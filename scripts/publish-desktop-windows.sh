@@ -15,17 +15,19 @@ FILE="$(basename "$EXE")"
 [[ "$FILE" =~ ^OpenMake-Companion-Setup-[A-Za-z0-9.-]+\.exe$ ]] || { echo "OpenMake-Companion-Setup-*.exe 만 게시할 수 있습니다: $FILE"; exit 1; }
 VERSION="$(echo "$FILE" | sed -E 's/OpenMake-Companion-Setup-([0-9.]+)\.exe/\1/')"
 SHA=$(shasum -a 256 "$EXE" | awk '{print $1}')
+# 복사 전에 본다 — 옆의 SIGNATURES.json 이 이 파일과 맞지 않으면 여기서 멈춘다(없으면 서명 없이 게시).
+SIGNED="$(node "$ROOT/scripts/desktop-signature.mjs" "$EXE" "$VERSION" "$SHA")"
 mkdir -p "$DIR"
 cp "$EXE" "$DIR/$FILE"
 
-VERSION="$VERSION" FILE="$FILE" SHA="$SHA" MANIFEST="$DIR/latest.json" node -e '
+VERSION="$VERSION" FILE="$FILE" SHA="$SHA" SIGNED="$SIGNED" MANIFEST="$DIR/latest.json" node -e '
 const fs = require("fs");
-const { VERSION, FILE, SHA, MANIFEST } = process.env;
+const { VERSION, FILE, SHA, SIGNED, MANIFEST } = process.env;
 let prev = {};
 try { prev = JSON.parse(fs.readFileSync(MANIFEST, "utf8")); } catch { /* 첫 게시 */ }
 const next = {};
 for (const [key, value] of Object.entries(prev && typeof prev === "object" ? prev : {})) if (value && typeof value === "object" && !Array.isArray(value)) next[key] = value;
-next.windows = { version: VERSION, file: FILE, sha256: SHA };
+next.windows = { version: VERSION, file: FILE, sha256: SHA, ...JSON.parse(SIGNED) };
 fs.writeFileSync(MANIFEST, JSON.stringify(next) + "\n");
 '
 echo "게시됨(windows): v$VERSION → $DIR/$FILE"

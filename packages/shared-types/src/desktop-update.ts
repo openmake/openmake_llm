@@ -10,6 +10,9 @@ export interface DesktopReleaseBlock {
   /** 매니페스트에 해시가 없으면 null. */
   sha256: string | null;
   url: string;
+  /** 파일 크기(바이트)와 배포자의 Ed25519 서명들(16진 128자) — 서명해 게시한 판에만 둘이 함께 실린다. 확인은 공개 키를 가진 앱이 한다. */
+  size?: number;
+  signatures?: string[];
 }
 
 /**

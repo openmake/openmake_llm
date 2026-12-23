@@ -14,7 +14,7 @@
  *
  * GET /api/desktop/latest          → { version?, file?, sha256?, url?, native?: { 같은 값 }, macos?: {…}, windows?: { version, file, sha256, url } }
  *   macos 는 `OpenMake-Code-*.dmg` 가, windows 는 Windows 설치 파일(`OpenMake-Companion-Setup-*.exe`)이 게시돼 있을 때만 싣는다.
- *   세 블록이 모두 없으면 404.
+ *   세 블록이 모두 없으면 404. 서명해 게시한 블록에는 size·signatures 가 함께 실린다(앱이 묻어 둔 공개 키로 확인한다).
  * GET /api/desktop/download/:file  → 설치 파일 스트림 (세 패턴 중 하나에 맞는 파일명만)
  * GET /api/desktop/config          → { apiPort, webPort } — 앱이 사용자가 넣은 주소 하나에서 연결 주소·웹 주소를 정하는 근거
  *
@@ -32,12 +32,20 @@ import { createLogger } from '../utils/logger';
 const logger = createLogger('DesktopUpdate');
 const router = Router();
 
-interface ManifestBlock { version?: string; file?: string; sha256?: string }
+interface ManifestBlock { version?: string; file?: string; sha256?: string; size?: unknown; signatures?: unknown }
+
+/** PURE: 서명 값 — 크기가 양의 정수이고 서명이 모두 16진 128자일 때만 둘을 함께 싣는다. 하나라도 어긋나면 둘 다 뺀다. */
+function signatureFields({ size, signatures }: ManifestBlock): Pick<DesktopReleaseBlock, 'size' | 'signatures'> {
+    const isSignature = (s: unknown): s is string => typeof s === 'string' && DESKTOP_UPDATE.SIGNATURE_PATTERN.test(s);
+    if (typeof size !== 'number' || !Number.isSafeInteger(size) || size <= 0) return {};
+    if (!Array.isArray(signatures) || signatures.length === 0 || !signatures.every(isSignature)) return {};
+    return { size, signatures };
+}
 
 /** PURE: 매니페스트 블록 → 응답 블록. 버전·파일명이 없거나 파일명이 그 OS 의 패턴에 맞지 않으면 null. */
 function toBlock(b: ManifestBlock | undefined, pattern: RegExp): DesktopReleaseBlock | null {
     if (!b?.version || !b.file || !pattern.test(b.file)) return null;
-    return { version: b.version, file: b.file, sha256: b.sha256 ?? null, url: `/api/desktop/download/${b.file}` };
+    return { version: b.version, file: b.file, sha256: b.sha256 ?? null, url: `/api/desktop/download/${b.file}`, ...signatureFields(b) };
 }
 
 router.get('/latest', (_req: Request, res: Response) => {

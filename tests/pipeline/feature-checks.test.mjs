@@ -44,7 +44,7 @@ test('the root eslint config selects the pipeline suite', () => {
   assert.equal(r.pipeline, true); assert.deepEqual(r.api, []); assert.equal(r.web, false);
 });
 test('the desktop publish scripts select the pipeline suite', () => {
-  const r = selectFeatures(['scripts/publish-desktop.sh', 'scripts/publish-desktop-windows.sh']);
+  const r = selectFeatures(['scripts/publish-desktop.sh', 'scripts/publish-desktop-windows.sh', 'scripts/desktop-signature.mjs']);
   assert.equal(r.pipeline, true); assert.deepEqual(r.api, []); assert.equal(r.web, false);
 });
 test('the contract export script selects the pipeline suite', () => {
