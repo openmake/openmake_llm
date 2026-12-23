@@ -14,15 +14,17 @@ import { requireAuth, requireAdmin } from '../../../auth';
 import { validate } from '../../../middlewares/validation';
 import { assignSkillSchema } from '../../../schemas/agents.schema';
 import { getSkillManager } from '../skill-manager';
+import { assertAgentSkillsReadable } from '../data/skill-authz';
 
 const router = Router();
 
 /**
  * GET /api/agents/:agentId/skills
- * 에이전트에 연결된 스킬 목록
+ * 에이전트에 연결된 스킬 목록 — `user:<id>`(개인 배정)는 본인·관리자만
  */
 router.get('/:agentId/skills', requireAuth, asyncHandler(async (req: Request, res: Response) => {
     const { agentId } = req.params;
+    assertAgentSkillsReadable(agentId, { userId: String(req.user?.id ?? ''), userRole: req.user?.role || 'user' });
     const skills = await getSkillManager().getSkillsForAgent(agentId);
     res.json(success(skills));
 }));
