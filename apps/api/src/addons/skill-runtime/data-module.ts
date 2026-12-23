@@ -36,5 +36,8 @@ export const skillDataModule: AddonDataModule = {
         // (created_by=NULL)로 바뀌어 다른 사용자에게 implicit grant 된다. SET NULL 이 발동하기 전에 is_public=false 를 강제해
         // 어떤 사용자에게도 노출되지 않는 행으로 남긴다(운영자가 처음부터 system 으로 만든 manifest 는 영향 없음).
         await tx.query('UPDATE skill_manifests SET is_public = FALSE WHERE created_by = $1 AND is_public = TRUE', [userId]);
+        // 스킬 사용 기록·자동 선택 기록 — user_id 가 NOT NULL 이고 FK 가 없어 지우지 않으면 누가 무엇을 썼는지가 남는다
+        await tx.query('DELETE FROM skill_audit_log WHERE user_id = $1', [userId]);
+        await tx.query('DELETE FROM skill_auto_select_log WHERE user_id = $1', [userId]);
     },
 };

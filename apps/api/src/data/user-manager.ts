@@ -24,6 +24,7 @@ import { createLogger } from '../utils/logger';
 import { getLocalBridgeRegistry } from '../services/local-bridge/registry';
 import { getAgentLearningSystem } from '../agents/learning';
 import { collectDeletedUserFiles, removeDeletedUserFiles } from './user-manager-file-cleanup';
+import { deleteUserRows } from './user-manager-row-cleanup';
 import { isLockoutActive, recordFailedLogin, recordSuccessfulLogin, selectLoginRow } from './user-login-lockout';
 import { updateUsersInvalidatingTokens } from './user-manager-token-invalidation';
 import { emitRevokedIfUpdated, emitUserAuthRevoked, prepareUpdateUserRevocations } from './user-manager-auth-revocation';
@@ -515,26 +516,11 @@ class UserManagerImpl {
             }
 
             // ── 2. 사용자 데이터 정리 ──
-            await client.query('DELETE FROM user_memories WHERE user_id = $1', [userId]);
-            // 모델 배정(역할·기능 통합) — scope 가 '__global__' 도 담아 FK 를 못 걸므로 여기서 정리
-            // (2026-09-24 170 이 user_model_roles·capability_models 를 model_assignments 로 합쳤다 — 사용자 배정은 scope=userId)
-            await client.query('DELETE FROM model_assignments WHERE scope = $1', [userId]);
-            // 오케스트레이터 셰도우(계획 원문·user_id) — 계정 삭제 시 함께 제거
-            await client.query('DELETE FROM orchestrator_runs WHERE user_id = $1', [userId]);
-            await client.query('DELETE FROM orchestrator_jobs WHERE user_id = $1', [userId]);
             // 생성 산출물(삭제 표시 → 링크 404)·예약 리포트 게시 slug — 사용자 행·스케줄 행(CASCADE)이 지워지기 전에 모으고,
             // 디스크 파일은 COMMIT 뒤에 지운다(data/user-manager-file-cleanup)
             const userFiles = await collectDeletedUserFiles(client, userId);
-
-            await client.query('DELETE FROM external_connections WHERE user_id = $1', [userId]);
-            await client.query('DELETE FROM user_api_keys WHERE user_id = $1', [userId]);
-            await client.query('DELETE FROM message_feedback WHERE user_id = $1', [userId]);
-            // 사용자가 쓴 글(피드백 코멘트·질문·답변, 사용 로그의 질문·응답 미리보기) — FK 가 ON DELETE SET NULL 이라
-            // 지우지 않으면 user_id 만 NULL 이 된 채 글이 남는다. 자가개선 집계는 이 행만큼 줄어든다(agents/learning).
-            await client.query('DELETE FROM agent_feedback WHERE user_id = $1', [userId]);
-            await client.query('DELETE FROM agent_usage_logs WHERE user_id = $1', [userId]);
-            await client.query('DELETE FROM research_sessions WHERE user_id = $1', [userId]);
-            await client.query('DELETE FROM conversation_sessions WHERE user_id = $1', [userId]);
+            // Base 표의 사용자 행 삭제·비용 원장 익명화(data/user-manager-row-cleanup)
+            await deleteUserRows(client, userId);
 
             // ── 3. 사용자 삭제 ──
             const result = await client.query('DELETE FROM users WHERE id = $1', [userId]);
