@@ -39,10 +39,10 @@ describe('isIssuedBeforeInvalidation', () => {
         expect(isIssuedBeforeInvalidation(VALID_AFTER_SEC, new Date(mid))).toBe(false);
     });
 
-    it('무효화 직후 같은 초에 발급한 토큰은 통과한다(비밀번호 변경 뒤 이 기기 재발급)', () => {
+    it('무효화 시각과 같은 초에 발급한 토큰은 통과한다 — 그래서 무효화 시각은 다음 초 경계로 잡는다', () => {
         jest.useFakeTimers({ now: new Date('2026-10-25T06:00:00.700Z') });
         try {
-            const validAfter = new Date(); // user-manager changePassword 와 같은 ms 시각
+            const validAfter = new Date();
             jest.setSystemTime(new Date('2026-10-25T06:00:00.900Z'));
             const token = generateToken({ id: 'u1', email: 'same-second@example.com', role: 'user', created_at: validAfter.toISOString(), is_active: true });
             const iat = (jwt.decode(token) as { iat: number }).iat;

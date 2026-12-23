@@ -8,13 +8,13 @@ import * as os from 'os';
 import * as path from 'path';
 import { EventEmitter } from 'events';
 import { LocalBrowser, type BrowserRunOptions } from '../browser/local-browser';
-import { CdpClient } from '../browser/cdp';
+import type { CdpClient } from '../browser/cdp';
 import { DownloadRejectedError } from '../browser/download-place';
 import * as chrome from '../browser/chrome';
 import { BROWSER_POPUP_TRACK_MAX } from '../constants';
 
 jest.mock('../constants', () => ({ ...jest.requireActual('../constants'), BROWSER_DOWNLOAD_WAIT_MS: 150 }));
-jest.mock('../browser/chrome', () => ({ ...jest.requireActual('../browser/chrome'), readDevToolsEndpoint: jest.fn(), launchChrome: jest.fn() }));
+jest.mock('../browser/chrome', () => ({ ...jest.requireActual('../browser/chrome'), launchChrome: jest.fn() }));
 
 type Handler = (params: Record<string, unknown>, sessionId?: string) => void;
 
@@ -60,17 +60,23 @@ beforeEach(() => {
     tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'omk-dltrack-')));
     profile = path.join(tmp, 'profile');
     staging = `${profile}-downloads`;
-    (chrome.readDevToolsEndpoint as jest.Mock).mockReturnValue('ws://127.0.0.1:1/devtools/browser/x');
 });
 afterEach(() => {
     jest.restoreAllMocks();
     fs.rmSync(tmp, { recursive: true, force: true });
 });
 
+const fakeProc = () => Object.assign(new EventEmitter(), { exitCode: 0, kill: () => true });
+/** 다음부터 띄우는 Chrome 은 이 연결이다 — onLaunch 는 띄우는 순간 불린다. */
+const launches = (cdp: CdpClient, onLaunch?: () => void) => (chrome.launchChrome as jest.Mock).mockReset().mockImplementation(async () => {
+    onLaunch?.();
+    return { cdp, proc: fakeProc() };
+});
+
 /** 액션 실행 — `hook` 이 있는 wait 액션은 실행 중에 그 함수를 부른다(다운로드 이벤트를 보내는 자리). gate 는 테스트가 풀 때까지 멈춘다. */
-function setup(navigate?: Record<string, unknown>, mockActions = true) {
+function setup(navigate?: Record<string, unknown>, mockActions = true, onLaunch?: () => void) {
     const f = fakeCdp(navigate);
-    jest.spyOn(CdpClient, 'connect').mockResolvedValue(f.cdp);
+    launches(f.cdp, onLaunch);
     const hooks = new Map<string, () => void | Promise<void>>();
     const gates = new Map<string, Promise<void>>();
     const open = new Map<string, () => void>();
@@ -247,21 +253,17 @@ describe('LocalBrowser 다운로드(가짜 CDP)', () => {
         await browser.dispose();
     });
 
-    it('대기 폴더는 Chrome 을 새로 띄울 때만 비운다 — 떠 있는 Chrome 에 붙을 때는 남긴다', async () => {
+    it('대기 폴더는 Chrome 을 띄울 때 비운다 — 이미 띄운 Chrome 을 쓰는 다음 호출은 건드리지 않는다', async () => {
         fs.mkdirSync(staging, { recursive: true });
         stage('left');
-        const attached = setup();
-        await attached.browser.run(act(), opts('A', async () => 'x'));
-        expect(fs.readdirSync(staging)).toEqual(['left']);
-        await attached.browser.dispose();
-
-        (chrome.readDevToolsEndpoint as jest.Mock).mockReturnValue(null);
-        const proc = Object.assign(new EventEmitter(), { exitCode: 0, kill: () => true });
-        (chrome.launchChrome as jest.Mock).mockResolvedValue({ wsUrl: 'ws://127.0.0.1:1/devtools/browser/y', proc });
-        const launched = setup();
-        await launched.browser.run(act(), opts('A', async () => 'x'));
+        const { browser } = setup();
+        await browser.run(act(), opts('A', async () => 'x'));
         expect(fs.readdirSync(staging)).toEqual([]);
-        await launched.browser.dispose();
+        stage('receiving');
+        await browser.run(act(), opts('A', async () => 'x'));
+        expect(fs.readdirSync(staging)).toEqual(['receiving']);
+        expect(chrome.launchChrome).toHaveBeenCalledTimes(1);
+        await browser.dispose();
     });
 });
 
@@ -269,25 +271,14 @@ describe('LocalBrowser 다운로드(가짜 CDP)', () => {
 describe('LocalBrowser 다운로드 — 기본값·설정 실패(B-8)', () => {
     const prefsPath = () => path.join(profile, 'Default', 'Preferences');
     const prefs = () => JSON.parse(fs.readFileSync(prefsPath(), 'utf8')) as Record<string, unknown>;
-    /** Chrome 을 새로 띄우는 길(떠 있는 Chrome 없음) — launchChrome 이 불렸을 때의 Preferences 를 기록한다 */
-    function launchMode() {
-        (chrome.readDevToolsEndpoint as jest.Mock).mockReturnValue(null);
-        const atLaunch: Array<string | null> = [];
-        const proc = Object.assign(new EventEmitter(), { exitCode: 0, kill: () => true });
-        (chrome.launchChrome as jest.Mock).mockReset().mockImplementation(async () => {
-            atLaunch.push(fs.existsSync(prefsPath()) ? fs.readFileSync(prefsPath(), 'utf8') : null);
-            return { wsUrl: 'ws://127.0.0.1:1/devtools/browser/y', proc };
-        });
-        return atLaunch;
-    }
     const DL = { default_directory: '', prompt_for_download: false };
 
     it('새로 띄우기 전 — Preferences 가 없으면 기본 다운로드 폴더를 대기 폴더로 둔 새 파일(대기 폴더도 만든다)', async () => {
-        const atLaunch = launchMode();
-        const { browser } = setup();
+        const atLaunch: string[] = [];
+        const { browser } = setup(undefined, true, () => atLaunch.push(fs.readFileSync(prefsPath(), 'utf8')));
         await browser.run(act(), opts('A', async () => 'x'));
         expect(atLaunch).toHaveLength(1);
-        expect(JSON.parse(atLaunch[0]!)).toEqual({ download: { ...DL, default_directory: staging } });
+        expect(JSON.parse(atLaunch[0])).toEqual({ download: { ...DL, default_directory: staging } });
         expect(fs.statSync(staging).isDirectory()).toBe(true);
         await browser.dispose();
     });
@@ -295,7 +286,6 @@ describe('LocalBrowser 다운로드 — 기본값·설정 실패(B-8)', () => {
     it('있으면 JSON 병합 — 다른 키는 그대로, 두 키만 바꾼다', async () => {
         fs.mkdirSync(path.dirname(prefsPath()), { recursive: true });
         fs.writeFileSync(prefsPath(), JSON.stringify({ profile: { name: 'p' }, download: { default_directory: '/elsewhere', prompt_for_download: true, directory_upgrade: true } }));
-        launchMode();
         const { browser } = setup();
         await browser.run(act(), opts('A', async () => 'x'));
         expect(prefs()).toEqual({ profile: { name: 'p' }, download: { default_directory: staging, prompt_for_download: false, directory_upgrade: true } });
@@ -305,7 +295,6 @@ describe('LocalBrowser 다운로드 — 기본값·설정 실패(B-8)', () => {
     it('깨진 JSON 이면 두 키만 든 새 파일', async () => {
         fs.mkdirSync(path.dirname(prefsPath()), { recursive: true });
         fs.writeFileSync(prefsPath(), '{"download": [broken');
-        launchMode();
         const { browser } = setup();
         await browser.run(act(), opts('A', async () => 'x'));
         expect(prefs()).toEqual({ download: { ...DL, default_directory: staging } });
@@ -319,7 +308,6 @@ describe('LocalBrowser 다운로드 — 기본값·설정 실패(B-8)', () => {
         fs.mkdirSync(path.dirname(prefsPath()), { recursive: true });
         fs.writeFileSync(prefsPath(), JSON.stringify({ profile: { name: 'p' } }));
         const before = fs.statSync(prefsPath()).ino;
-        launchMode();
         const { browser } = setup();
         await browser.run(act(), opts('A', async () => 'x'));
         expect(fs.statSync(prefsPath()).ino).not.toBe(before);
@@ -333,14 +321,12 @@ describe('LocalBrowser 다운로드 — 기본값·설정 실패(B-8)', () => {
         fs.mkdirSync(path.dirname(prefsPath()), { recursive: true });
         fs.writeFileSync(prefsPath(), JSON.stringify({ profile: { name: 'p' } }), { mode: 0o600 });
         fs.chmodSync(prefsPath(), 0o600);
-        launchMode();
         const first = setup();
         await first.browser.run(act(), opts('A', async () => 'x'));
         expect(fs.statSync(prefsPath()).mode & 0o777).toBe(0o600);
         await first.browser.dispose();
 
         fs.rmSync(prefsPath());
-        launchMode();
         const second = setup();
         await second.browser.run(act(), opts('A', async () => 'x'));
         expect(fs.statSync(prefsPath()).mode & 0o777).toBe(0o600);
@@ -350,7 +336,6 @@ describe('LocalBrowser 다운로드 — 기본값·설정 실패(B-8)', () => {
     it('JSON 이 객체가 아니면 두 키만 든 새 파일', async () => {
         fs.mkdirSync(path.dirname(prefsPath()), { recursive: true });
         fs.writeFileSync(prefsPath(), '[1,2]');
-        launchMode();
         const { browser } = setup();
         await browser.run(act(), opts('A', async () => 'x'));
         expect(prefs()).toEqual({ download: { ...DL, default_directory: staging } });
@@ -365,7 +350,6 @@ describe('LocalBrowser 다운로드 — 기본값·설정 실패(B-8)', () => {
         }],
     ])('그 밖의 읽기 실패 — %s 면 띄우지 않고 기존 내용 그대로, 임시 파일 없음', async (_label, arrange) => {
         arrange();
-        launchMode();
         const { browser, runAction } = setup();
         const r = await browser.run(act(), opts('A', async () => 'x'));
         expect(r.ok).toBe(false);
@@ -385,20 +369,12 @@ describe('LocalBrowser 다운로드 — 기본값·설정 실패(B-8)', () => {
     it('쓰지 못하면 Chrome 을 띄우지 않고 오류 — 액션 0개', async () => {
         fs.mkdirSync(profile, { recursive: true });
         fs.writeFileSync(path.join(profile, 'Default'), 'not a dir'); // Default/Preferences 를 만들 수 없다
-        launchMode();
         const { browser, runAction } = setup();
         const r = await browser.run(act(), opts('A', async () => 'x'));
         expect(r.ok).toBe(false);
         expect(r.error).toMatch(/다운로드 기본 폴더/);
         expect(chrome.launchChrome).not.toHaveBeenCalled();
         expect(runAction).not.toHaveBeenCalled();
-        await browser.dispose();
-    });
-
-    it('떠 있는 Chrome 에 붙을 때는 Preferences 를 쓰지 않는다', async () => {
-        const { browser } = setup();
-        await browser.run(act(), opts('A', async () => 'x'));
-        expect(fs.existsSync(prefsPath())).toBe(false);
         await browser.dispose();
     });
 
@@ -453,7 +429,7 @@ describe('LocalBrowser 다운로드 — 생명주기(B-8 Low)', () => {
         const r1 = await browser.run(act({ hook: 'dl' }), opts('A', async () => 'x'));
         expect(r1.downloads).toEqual([{ name: 'big.bin', state: 'inProgress' }]);
         (cdp as unknown as { isOpen: boolean }).isOpen = false;
-        jest.spyOn(CdpClient, 'connect').mockResolvedValue(fakeCdp().cdp);
+        launches(fakeCdp().cdp);
         const r2 = await browser.run(act(), opts('A', async () => 'x'));
         expect(r2.downloads).toEqual([{ name: 'big.bin', state: 'failed', error: '브라우저 연결이 끊겨 받지 못했습니다' }]);
         expect(fs.readdirSync(staging)).toEqual([]);

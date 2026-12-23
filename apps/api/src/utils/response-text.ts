@@ -57,16 +57,16 @@ async function readCappedBytes(reader: ReadableStreamDefaultReader<Uint8Array>, 
 }
 
 /**
- * 응답 본문을 선언된 문자셋으로 푼 글자. maxBytes 를 주면 그만큼만 읽는다.
+ * 응답 본문을 선언된 문자셋으로 푼 글자. `maxBytes` 까지만 읽는다 — 상한 없이 부를 수 없게 필수로 받는다.
  * 본문 스트림도 arrayBuffer 도 없는 응답(시험 대역 등)은 `text()` 로 — 종전 동작.
  */
-export async function readResponseText(response: Response, maxBytes = Number.POSITIVE_INFINITY): Promise<string> {
+export async function readResponseText(response: Response, maxBytes: number): Promise<string> {
     const contentType = response.headers?.get?.('content-type') ?? '';
     const reader = response.body?.getReader?.();
     if (reader) return decodeBody(await readCappedBytes(reader, maxBytes), contentType);
     if (typeof response.arrayBuffer === 'function') {
         const bytes = new Uint8Array(await response.arrayBuffer());
-        return decodeBody(Number.isFinite(maxBytes) ? bytes.subarray(0, maxBytes) : bytes, contentType);
+        return decodeBody(bytes.subarray(0, maxBytes), contentType);
     }
     return response.text();
 }

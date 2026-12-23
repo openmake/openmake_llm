@@ -6,9 +6,11 @@
  *
  * 보안 불변식 (양쪽 구현에서 그대로 이관 — 변경 금지):
  *  - 고정 kind 화이트리스트만 처리 (임의 RPC 거부)
- *  - 파일 kind 경로는 연결 폴더 realpath 스코프 안에서만 해석 (심링크 탈출 차단, scope.ts)
+ *  - 파일 kind 경로는 연결 폴더 realpath 스코프 안에서만 해석 (심링크 탈출 차단, scope.ts), 읽기·쓰기는 연 파일을 다시 대조한 뒤에만(scoped-file.ts)
  *  - exec 3단 방어: ① EXEC_DENYLIST hard-block ② confirmExec(비우회, 호스트 어댑터)
  *    ③ sandbox-exec — 프로파일 준비 실패 시 fail-closed
+ *  - 폴더의 코드를 실행할 수 있는 도구 자식(lsp_diagnostics·test_runner)은 도구 프로파일 안에서만 확인 없이 뜬다.
+ *    샌드박스가 꺼진 기기에서는 exec 와 같은 ② 를 거친다(tool-gate.ts)
  *  - 일괄 승인('all')은 그 작업 한정, task_end·해제 시 회수. 서버가 켤 수 없다(선택 주체=사용자)
  *  - worktree 는 서버 op 만 받아 git 인자를 디바이스가 고정 조립 (worktree.ts)
  */
@@ -16,20 +18,21 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { execFile } from 'child_process';
-import { types as utilTypes } from 'util';
 import {
-    BRIDGE_KINDS, BROWSER_KIND, BROWSER_UPLOAD_CAPABILITY, WORKTREE_KEEP_IGNORED_CAPABILITY, DIAG_MAX_TOTAL, EXEC_TIMEOUT_MS, execStopNotice, FOLDERS_MAX_ENTRIES, FS_OP_TIMEOUT_MS, LIST_ALL_MAX, MAX_BUFFER,
-    EXEC_NO_COMMAND_ERROR, SANDBOX_BIN, SANDBOX_ENABLED, SANDBOX_PROFILE_MISSING_ERROR,
+    BRIDGE_KINDS, BROWSER_KIND, BROWSER_UPLOAD_CAPABILITY, WORKTREE_KEEP_IGNORED_CAPABILITY, DIAG_CONFIRM_TITLE, DIAG_MAX_TOTAL, EXEC_TIMEOUT_MS, execStopNotice, FOLDERS_MAX_ENTRIES, FS_OP_TIMEOUT_MS, LIST_ALL_MAX, MAX_BUFFER,
+    EXEC_NO_COMMAND_ERROR, SANDBOX_BIN, SANDBOX_ENABLED, SANDBOX_PROFILE_MISSING_ERROR, TEST_RUNNER_CONFIRM_TITLE, UPLOAD_FILES_CHANGED_ERROR,
 } from './constants';
 import { collectDiagnostics } from './diagnostics';
-import { runCodeNav } from './code-nav';
+import { isReadRestricted, runCodeNav } from './code-nav';
 import { detectTestRunner } from './test-runner';
 import { matchDenylist } from './denylist';
-import { resolveExecPath } from './exec-path';
+import { resolveExecPath, unsandboxedExecPath } from './exec-path';
 import { buildExecEnv } from './exec-env';
-import { assertGitPathAllowed, detectGitTop, gitConfigReads, protectedGitDirs, type GitGuard, type GitPaths } from './git-trust';
-import { buildSandboxProfiles, miseEnvDirs, SandboxProfileMissingError, SandboxSpawnError, type ReadScope } from './sandbox';
+import { detectGitTop, gitConfigReads, protectedGitDirs, type GitGuard, type GitPaths } from './git-trust';
+import { buildSandboxProfiles, ensureCacheDirs, miseEnvDirs, SandboxProfileMissingError, SandboxSpawnError, type ReadScope } from './sandbox';
 import { safeFromAsync } from './scope';
+import { deleteScoped, readScoped, writeScoped } from './scoped-file';
+import { ToolRefusedError, toolConfirmText, uploadConfirmText, type ToolGate } from './tool-gate';
 import { handleWorktree } from './worktree';
 import { findChrome } from './browser/chrome';
 import { bulkApprovalAllowed, shellInvocation } from './platform';
@@ -37,27 +40,15 @@ import { abandonedResult, expiredResult } from './request-guard';
 import { LocalBrowser } from './browser/local-browser';
 import { placeDownload } from './browser/download-place';
 import { resolveUploadFiles } from './browser/upload-files';
-import type { BridgeCoreOptions, BridgeMsg, BridgeResult } from './types';
+import { copyUploads } from './browser/upload-staging';
+import type { BridgeCoreOptions, BridgeMsg, BridgeResult, ConfirmKind } from './types';
 
 const fsp = fs.promises;
 
-/**
- * `read` kind 의 읽기 단계 오류에 경로를 붙인다 — 파일 kind 실패 문구는 모델이 읽으므로 Node 판에 따라 바뀌면 안 된다.
- * 폴더를 `fsp.readFile` 하면 26.13 은 `EISDIR: …, read '<경로>'` 지만 24(Windows Companion 의 Electron)와 26.14 는
- * 경로 없이 `…, read` 다 — 26.14(nodejs/node#66940)부터 크기 0 인 비정규 파일은 fd 로 받아 `FileHandle.read` 가 읽고, 그 오류에는
- * 경로가 없다. Rust(`fs_kinds::read`)·fixture 와 같은 경로 붙은 꼴(Node `uvException` 의 ` '<경로>'`)로 고정한다.
- */
-function withReadPath(e: unknown, abs: string): unknown {
-    const err = e as NodeJS.ErrnoException;
-    // instanceof 가 아니라 isNativeError — Node 내부가 만든 오류는 다른 realm(jest vm 등)의 Error 일 수 있다.
-    if (utilTypes.isNativeError(err) && err.syscall === 'read' && err.path === undefined && typeof err.code === 'string') {
-        err.path = abs;
-        err.message = `${err.message} '${abs}'`;
-    }
-    return e;
-}
+/** 뺀 항목 수 — 없으면 필드를 싣지 않는다. */
+const skippedField = (skipped: number): { skipped?: number } => (skipped > 0 ? { skipped } : {});
 
-/** 도착해서 아직 실행하지 않은 exec — 그 사이 작업이 끝나거나 연결이 끊기면 cancelled 가 선다. */
+/** 도착해서 아직 끝나지 않은 요청 — 확인 창이 떠 있는 사이 작업이 끝나거나 연결이 끊기면 cancelled 가 선다. */
 interface PendingExec { readonly taskId: string | undefined; cancelled: boolean }
 
 /** 확인 관문의 결과 — allowed: 사용자에게 물어 허용받았다, unasked: 묻지 않고 지나갔다(일괄·자동 승인), denied: 거부. */
@@ -113,6 +104,7 @@ export class BridgeCore {
         const found = detectGitTop(this.folderRoot);
         this.git = found?.git ?? null;
         this.protect = protectedGitDirs(this.git, this.folderRoot);
+        if (SANDBOX_ENABLED) ensureCacheDirs(os.homedir());
         // 도구 프로파일 홈 읽기 입력(설계 2026-11-16 D-18·D-19·§8 M2) — git 설정 탐지는 믿는 git 이 있을 때만.
         const built = SANDBOX_ENABLED ? buildSandboxProfiles(this.folderRoot, this.git, this.protect, {
             top: found?.top ?? null,
@@ -134,11 +126,28 @@ export class BridgeCore {
         return SANDBOX_ENABLED ? this.toolProfile : undefined;
     }
 
-    /** 도구 실행 — 프로파일이 없어 자식을 띄우지 않았거나 감싼 실행 파일을 띄우지 못했으면(71, 설계 D-8) 126 으로 거절하고 null. */
+    /** exec·도구 자식의 PATH — 연결마다 한 번 계산한다. */
+    private execPath(): string {
+        return this.execPathCache ??= SANDBOX_ENABLED ? resolveExecPath(this.folderRoot, this.toolProfile) : unsandboxedExecPath();
+    }
+
+    /** 샌드박스 없이 띄우는 도구 자식의 확인 관문 — exec 와 같은 확인·거부·만료 규칙(tool-gate.ts). */
+    private toolGate(title: string, m: BridgeMsg, pending: PendingExec, base: string): ToolGate {
+        return async (commands) => {
+            const refused = await this.approve(toolConfirmText(title, commands), m, pending, base, 'tool');
+            if (refused) throw new ToolRefusedError(refused);
+        };
+    }
+
+    /**
+     * 도구 실행 — 프로파일이 없어 자식을 띄우지 않았거나 감싼 실행 파일을 띄우지 못했으면(71, 설계 D-8) 126 으로, 사용자가
+     * 거부했거나 그 사이 만료·취소됐으면 그 응답으로 답하고 null.
+     */
     private async toolSandboxed<T>(done: (r: BridgeResult) => void, fn: () => Promise<T>): Promise<T | null> {
         try {
             return await fn();
         } catch (e) {
+            if (e instanceof ToolRefusedError) { done(e.result); return null; }
             if (!(e instanceof SandboxProfileMissingError || e instanceof SandboxSpawnError)) throw e;
             done({ ok: false, error: e.message, exitCode: 126 });
             return null;
@@ -155,7 +164,7 @@ export class BridgeCore {
     }
 
     /**
-     * 아직 실행하지 않은 exec 를 모두 취소한다 — 연결이 끊기면 서버는 기다리던 요청을 전부 포기한다(connection.ts 가 부른다).
+     * 아직 실행하지 않은 요청을 모두 취소한다 — 연결이 끊기면 서버는 기다리던 요청을 전부 포기한다(connection.ts 가 부른다).
      * 떠 있는 확인 창은 닫지 않는다. 나중에 허용해도 실행하지 않는다.
      */
     cancelPendingExecs(): void {
@@ -163,13 +172,14 @@ export class BridgeCore {
     }
 
     /** exec 실행 전 사용자 확인(비우회). 'all' 선택은 그 작업 동안만 유효. */
-    private async confirmExec(command: string, pending: PendingExec, base: string): Promise<ExecGate> {
-        const { taskId } = pending;
+    private async confirmExec(command: string, pending: PendingExec, base: string, kind: ConfirmKind): Promise<ExecGate> {
+        // 업로드는 언제나 따로 묻는다 — 셸 명령에 준 일괄 승인이 파일을 웹사이트에 올리는 허락은 아니다.
+        const taskId = kind === 'upload' ? undefined : pending.taskId;
         // 테스트 훅(개발/E2E 전용): 확인 없이 자동 승인 (다른 OMK_BRIDGE_* 훅과 동일 계열).
         if (this.opts.autoApproveAll || process.env.OMK_BRIDGE_AUTO_APPROVE === '1') return 'unasked';
         if (taskId && this.autoApproveTasks.has(taskId)) return 'unasked';
         // 확인 창엔 유효 실행 폴더(base)를 보여준다 — 어느 폴더에서 도는지 투명하게.
-        const ans = await this.opts.confirm(command, taskId, base);
+        const ans = await this.opts.confirm(command, taskId, base, kind);
         // 일괄 승인은 exec 샌드박스가 실제로 켜져 있을 때만 받는다(아래 ③ 과 같은 SANDBOX_ENABLED) — 꺼져 있으면(Linux·Windows,
         // OMK_BRIDGE_SANDBOX=0 인 macOS) 이번 명령만 허용으로 낮춘다. 다음 명령은 다시 묻는다.
         if (ans === 'all' && !bulkApprovalAllowed(process.platform, SANDBOX_ENABLED)) return 'allowed';
@@ -181,6 +191,33 @@ export class BridgeCore {
             return 'allowed';
         }
         return ans === 'yes' ? 'allowed' : 'denied';
+    }
+
+    /**
+     * 띄우기 직전의 확인 — 허용이면 null, 아니면 서버로 돌려줄 응답. 확인 창이 떠 있는 동안 서버가 이 요청을 포기했을 수 있다: 작업이
+     * 끝났거나 연결이 끊겼는지, 도착 때와 같은 만료 조건에 걸리는지 보고 그렇다면 허용해도 실행하지 않는다. 만료만 됐으면 'all' 의
+     * 일괄 승인은 남는다(이 명령이 아니라 그 작업에 준 허락이다).
+     */
+    private async approve(command: string, m: BridgeMsg, pending: PendingExec, base: string, kind: ConfirmKind): Promise<BridgeResult | null> {
+        const gate = await this.confirmExec(command, pending, base, kind);
+        if (gate === 'denied') return { ok: false, error: kind === 'upload' ? '사용자가 파일 업로드를 거부했습니다' : '사용자가 명령 실행을 거부했습니다', exitCode: 126 };
+        const abandoned = pending.cancelled ? abandonedResult() : expiredResult(m);
+        if (abandoned && gate === 'allowed') this.opts.onExecAbandoned?.(abandoned.error); // 방금 허용한 사람은 실행된 줄 안다
+        return abandoned;
+    }
+
+    /**
+     * 브라우저가 올릴 파일 — 폴더 안의 올릴 수 있는 파일인지 검사하고, 사이트와 파일을 보이며 사용자에게 묻는다(보안 점검 B-6). 서버가 보낸
+     * `approvedUploads` 만 믿으면 서버가 장악됐을 때 폴더의 파일이 아무 사이트로나 나간다. 묻는 동안 파일이 바뀌었으면 올리지 않는다.
+     * 돌려주는 것은 `stage` 폴더에 뜬 사본이다 — Chrome 은 나중에 경로로 다시 열기 때문이다(F-5).
+     */
+    private async approvedUploadFiles(files: unknown, host: string | null, stage: () => Promise<string>, m: BridgeMsg, pending: PendingExec, base: string): Promise<string[]> {
+        const paths = await resolveUploadFiles(base, files);
+        const refused = await this.approve(uploadConfirmText(host, paths), m, pending, base, 'upload');
+        if (refused) throw new Error(refused.error);
+        const now = await resolveUploadFiles(base, files);
+        if (now.some((p, i) => p !== paths[i])) throw new Error(UPLOAD_FILES_CHANGED_ERROR);
+        return copyUploads(await stage(), paths);
     }
 
     /**
@@ -216,19 +253,21 @@ export class BridgeCore {
         return base;
     }
 
-    private async walk(dir: string, base: string, out: string[]): Promise<string[]> {
+    /** 하위 파일 전부 — 자격증명 이름은 code_nav 처럼 빼고 `skipped` 에 센다(보안 점검 B-5). */
+    private async walk(dir: string, base: string, out: { entries: string[]; skipped: number }): Promise<{ entries: string[]; skipped: number }> {
         for (const e of await fsp.readdir(dir, { withFileTypes: true })) {
             const p = path.join(dir, e.name);
             if (e.isSymbolicLink()) continue; // 심링크는 나열하지 않음
-            if (e.isDirectory()) await this.walk(p, base, out); else out.push(path.relative(base, p));
-            if (out.length >= LIST_ALL_MAX) return out;
+            if (isReadRestricted(e.name)) { out.skipped++; continue; }
+            if (e.isDirectory()) await this.walk(p, base, out); else out.entries.push(path.relative(base, p));
+            if (out.entries.length >= LIST_ALL_MAX) return out;
         }
         return out;
     }
 
     async handleExec(m: BridgeMsg, done: (r: BridgeResult) => void): Promise<void> {
         const pending: PendingExec = { taskId: m.taskId, cancelled: false };
-        if (m.kind === 'exec') this.pendingExecs.add(pending);
+        this.pendingExecs.add(pending);
         try { await this.dispatch(m, done, pending); } finally { this.pendingExecs.delete(pending); }
     }
 
@@ -244,17 +283,8 @@ export class BridgeCore {
                 const denied = matchDenylist(command);
                 if (denied) { done({ ok: false, error: `위험 명령으로 차단됨: ${denied}`, exitCode: 126 }); return; }
                 // ② 나머지는 실행 전 사용자 확인 (비우회). 같은 작업 안에서는 사용자가 일괄 승인할 수 있다.
-                const gate = await this.confirmExec(command, pending, base);
-                if (gate === 'denied') {
-                    done({ ok: false, error: '사용자가 명령 실행을 거부했습니다', exitCode: 126 }); return;
-                }
-                //    확인 창이 떠 있는 동안 서버가 이 요청을 포기했을 수 있다 — 작업이 끝났거나 연결이 끊겼는지, 도착 때와 같은 만료 조건에
-                //    걸리는지 보고 그렇다면 실행하지 않는다. 만료만 됐으면 'all' 의 일괄 승인은 남는다(이 명령이 아니라 그 작업에 준 허락이다).
-                const abandoned = pending.cancelled ? abandonedResult() : expiredResult(m);
-                if (abandoned) {
-                    if (gate === 'allowed') this.opts.onExecAbandoned?.(abandoned.error); // 방금 허용한 사람은 실행된 줄 안다
-                    done(abandoned); return;
-                }
+                const refused = await this.approve(command, m, pending, base, 'exec');
+                if (refused) { done(refused); return; }
                 // ③ OS 샌드박스로 감싸 실행 — 폴더 밖 쓰기·비밀 읽기를 커널이 차단한다.
                 //    프로파일 준비 실패 시 fail-closed(비격리 실행 거부). 해제는 OMK_BRIDGE_SANDBOX=0.
                 if (SANDBOX_ENABLED && !this.sandboxProfile) {
@@ -262,11 +292,10 @@ export class BridgeCore {
                     return;
                 }
                 // 시간 초과·출력 상한 때 Node 는 직접 자식만 끝낸다(손자는 남는다). Rust 는 그룹째 끝낸다 — 결과는 같고 부수 효과만 다르다(conformance README).
-                if (!this.execPathCache) this.execPathCache = resolveExecPath(this.folderRoot, this.toolSandbox());
                 const opts = {
                     cwd: base, timeout: EXEC_TIMEOUT_MS, maxBuffer: MAX_BUFFER, encoding: 'utf8' as const,
                     // allowlist(exec-env) — 비밀 상속 차단
-                    env: buildExecEnv(process.env, this.execPathCache),
+                    env: buildExecEnv(process.env, this.execPath()),
                 };
                 const cb = (err: import('child_process').ExecFileException | null, stdout: string, stderr: string): void => {
                     const exitCode = err ? (typeof err.code === 'number' ? err.code : 1) : 0;
@@ -295,37 +324,27 @@ export class BridgeCore {
                 return;
             }
             case 'read': {
-                const content = await this.timedFs('read', async () => {
-                    const abs = await safeFromAsync(base, m.path);
-                    return fsp.readFile(abs, 'utf8').catch((e: unknown) => { throw withReadPath(e, abs); });
-                });
+                const content = await this.timedFs('read', () => readScoped(base, m.path));
                 done({ ok: true, content }); return;
             }
             case 'write': {
-                await this.timedFs('write', async () => {
-                    const abs = await safeFromAsync(base, m.path);
-                    await assertGitPathAllowed(this.gitGuard, abs, m.path, false); // exec 프로파일과 같은 git 금지 경로(D-4)
-                    await fsp.mkdir(path.dirname(abs), { recursive: true });
-                    await fsp.writeFile(abs, Buffer.from(m.contentB64 || '', 'base64'));
-                });
+                await this.timedFs('write', () => writeScoped(base, m.path, Buffer.from(m.contentB64 || '', 'base64'), this.gitGuard, true));
                 done({ ok: true }); return;
             }
             case 'list': {
                 // 디렉토리는 '/' 접미사 — 모델이 폴더를 파일로 오인해 read 하다 EISDIR 로
                 // 실패하고 하위 파일에 못 닿는 문제 방지 (샌드박스 실행기와 동일 규약).
-                const entries = await this.timedFs('list', async () =>
-                    (await fsp.readdir(await safeFromAsync(base, m.path), { withFileTypes: true }))
-                        .map((e) => (e.isDirectory() ? `${e.name}/` : e.name)));
-                done({ ok: true, entries }); return;
+                const found = await this.timedFs('list', async () => fsp.readdir(await safeFromAsync(base, m.path), { withFileTypes: true }));
+                // 자격증명 이름은 code_nav 처럼 빼고 센다 — 뺀 것이 있으면 수를 알린다(추가 전용 필드).
+                const shown = found.filter((e) => !isReadRestricted(e.name));
+                done({ ok: true, entries: shown.map((e) => (e.isDirectory() ? `${e.name}/` : e.name)), ...skippedField(found.length - shown.length) }); return;
             }
-            case 'listAll': done({ ok: true, entries: await this.timedFs('listAll', () => this.walk(base, base, [])) }); return;
+            case 'listAll': {
+                const { entries, skipped } = await this.timedFs('listAll', () => this.walk(base, base, { entries: [], skipped: 0 }));
+                done({ ok: true, entries, ...skippedField(skipped) }); return;
+            }
             case 'delete': {
-                await this.timedFs('delete', async () => {
-                    const abs = await safeFromAsync(base, m.path);
-                    if (abs === base) throw new Error('연결 폴더 루트는 삭제할 수 없습니다');
-                    await assertGitPathAllowed(this.gitGuard, abs, m.path, true);
-                    await fsp.rm(abs, { recursive: true, force: true });
-                });
+                await this.timedFs('delete', () => deleteScoped(base, m.path, this.gitGuard));
                 done({ ok: true }); return;
             }
             case 'folders': {
@@ -345,24 +364,24 @@ export class BridgeCore {
                 done({ ok: true, ...r }); return;
             }
             case 'lsp_diagnostics': {
-                // 읽기 전용 검사라 confirmExec 대상이 아니다 — 실행 파일·인자는 코어가 고정 조립하고
-                // (모델/서버 입력이 명령줄에 들어가지 않음) 경로는 safe() 로 스코프를 확정한 뒤 넘긴다.
+                // 실행 파일·인자는 코어가 고정 조립하고(모델/서버 입력이 명령줄에 들어가지 않음) 경로는 safe() 로 스코프를 확정한 뒤 넘긴다.
                 // tsc·python3 는 폴더의 코드를 실행할 수 있어 도구 프로파일(exec 프로파일 + 네트워크 차단) 안에서 돈다(없으면 fail-closed).
+                // 샌드박스가 꺼진 기기에서는 가둘 것이 없으므로 띄우기 직전 사용자 확인을 거친다(tool-gate.ts).
                 const rel = Array.isArray(m.paths) ? m.paths.slice(0, DIAG_MAX_TOTAL) : [];
                 const abs: string[] = [];
                 for (const p of rel) abs.push(await safeFromAsync(base, p));
-                if (!this.execPathCache) this.execPathCache = resolveExecPath(this.folderRoot, this.toolSandbox());
-                const r = await this.toolSandboxed(done, () => collectDiagnostics(base, abs, this.execPathCache!, this.toolSandbox(), SANDBOX_ENABLED ? this.toolReach : null));
+                const r = await this.toolSandboxed(done, () => collectDiagnostics(
+                    base, abs, this.execPath(), this.toolSandbox(), SANDBOX_ENABLED ? this.toolReach : null, this.toolGate(DIAG_CONFIRM_TITLE, m, pending, base)));
                 if (r) done({ ok: true, ...r });
                 return;
             }
             case 'test_runner': {
-                // 테스트 러너 탐지 — 읽기 전용이라 confirmExec 대상이 아니다(서버 문자열을 실행하지 않는다, test-runner.ts).
+                // 테스트 러너 탐지 — 서버 문자열을 실행하지 않는다(test-runner.ts).
                 // 탐지된 테스트의 실행은 exec 로 따로 오고 사용자 확인을 거친다.
-                // pytest 탐지의 python3 도 lsp_diagnostics 와 같은 도구 프로파일 안에서 돈다.
+                // pytest 탐지의 python3 도 lsp_diagnostics 와 같은 도구 프로파일 안에서(샌드박스가 꺼졌으면 확인을 거쳐) 돈다.
                 const dirAbs = await safeFromAsync(base, m.path || '.');
-                if (!this.execPathCache) this.execPathCache = resolveExecPath(this.folderRoot, this.toolSandbox());
-                const testRunner = await this.toolSandboxed(done, () => detectTestRunner(dirAbs, this.execPathCache!, this.toolSandbox()));
+                const testRunner = await this.toolSandboxed(done, () => detectTestRunner(
+                    dirAbs, this.execPath(), this.toolSandbox(), this.toolGate(TEST_RUNNER_CONFIRM_TITLE, m, pending, base)));
                 if (testRunner) done({ ok: true, testRunner });
                 return;
             }
@@ -382,15 +401,11 @@ export class BridgeCore {
                     {
                         ...(m.taskId ? { taskId: m.taskId } : {}),
                         // 폴더 안 심링크로 .git/config 를 가리켜 두면 덮어쓰므로 write 와 같은 git 가드를 지난다(리뷰 F7).
-                        saveFile: async (name, data) => {
-                            const abs = await safeFromAsync(base, name);
-                            await assertGitPathAllowed(this.gitGuard, abs, name, false);
-                            await fsp.writeFile(abs, data);
-                        },
+                        saveFile: (name, data) => writeScoped(base, name, data, this.gitGuard, false),
                         // 다운로드도 같은 가드 — Chrome 은 폴더 밖 대기 폴더에 guid 이름으로 받고, 완료 뒤 이 함수가 이름을 판정해 옮긴다(덮어쓰지 않는다).
                         placeDownload: (name, staged) => placeDownload(base, this.gitGuard, name, staged),
-                        // 업로드는 실행 폴더 안의 파일만(폴더 밖·숨김·크기·개수 거절)
-                        resolveUploadFiles: (files) => resolveUploadFiles(base, files),
+                        // 업로드는 실행 폴더 안의 파일만(폴더 밖·숨김·크기·개수 거절), 그리고 사용자가 이 기기에서 허용한 것만
+                        resolveUploadFiles: (files, host, stage) => this.approvedUploadFiles(files, host, stage, m, pending, base),
                     },
                 );
                 // 결과는 서버 샌드박스 러너와 같은 JSON 을 stdout 에 싣는다 — 서버의 browser 도구가 그대로 읽는다.

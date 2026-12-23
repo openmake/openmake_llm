@@ -21,18 +21,22 @@ import * as bcrypt from 'bcryptjs';
 import { getPool } from './models/unified-database';
 import { getConfig } from '../config/env';
 import { createLogger } from '../utils/logger';
-import { getLocalBridgeRegistry } from '../services/local-bridge/registry';
 import { getAgentLearningSystem } from '../agents/learning';
 import { collectDeletedUserFiles, removeDeletedUserFiles } from './user-manager-file-cleanup';
+import { deleteUserRows } from './user-manager-row-cleanup';
 import { isLockoutActive, recordFailedLogin, recordSuccessfulLogin, selectLoginRow } from './user-login-lockout';
-import { updateUsersInvalidatingTokens } from './user-manager-token-invalidation';
+import { cutTokensWith, raiseTokensValidAfter, updateUsersInvalidatingTokens } from './user-manager-token-invalidation';
 import { emitRevokedIfUpdated, emitUserAuthRevoked, prepareUpdateUserRevocations } from './user-manager-auth-revocation';
 import { withTransaction } from './retry-wrapper';
 import { assertNotLastActiveAdmin } from './last-admin-guard';
 import { AppError } from '../utils/error-handler';
-import { buildUpdateUserStatement } from './user-manager-update';
+import { containsPattern, LIKE_ESCAPE } from '../utils/sql-like';
+import { saveUserUpdate } from './user-manager-update';
+import { cancelUserTasks } from './user-delegated-access';
+import { stopClosedAccount } from './user-account-closing';
 import { createUserInsertFailure } from './user-manager-username-conflict';
 import { removeUserMessageImages } from './message-images';
+import { markEmailVerified, resetUnverifiedAccount, type StopRunningAccess, type UnverifiedResetResult } from './user-email-verification';
 
 const logger = createLogger('UserManager');
 
@@ -101,6 +105,8 @@ interface CreateUserInput {
     password: string;
     /** 사용자 역할 (기본값: 'user') */
     role?: UserRole;
+    /** 이메일 소유를 믿을 수 있는 생성 경로(OAuth·첫 실행 셋업·관리자)만 true — 셀프 가입은 비운다(보안 점검 A1-1) */
+    emailVerified?: boolean;
 }
 
 interface UserRow {
@@ -117,6 +123,8 @@ interface UserRow {
     locked_now?: boolean;
     /** 마이그레이션 194 — pg 는 TIMESTAMPTZ 를 Date 로 준다. 194 미적용이면 undefined. */
     tokens_valid_after?: Date | string | null;
+    /** 마이그레이션 237 — 이메일 소유 확인 시각. NULL·열 없음은 미확인. */
+    email_verified_at?: Date | string | null;
 }
 
 /**
@@ -230,7 +238,8 @@ class UserManagerImpl {
         await this.createUser({
             email: adminEmail,
             password: cfgAdminPassword,
-            role: 'admin'
+            role: 'admin',
+            emailVerified: true
         });
     }
 
@@ -308,6 +317,7 @@ class UserManagerImpl {
                  VALUES ($1, $2, $3, $4, $5, TRUE, $6, $7)`,
                 [id, displayName, passwordHash, input.email, role, now, now]
             );
+            if (input.emailVerified) await markEmailVerified(id);
 
             const result = await pool.query('SELECT * FROM users WHERE id = $1', [id]);
             const row = result.rows[0] as UserRow | undefined;
@@ -367,7 +377,7 @@ class UserManagerImpl {
         return row ? this.rowToPublicUser(row) : null;
     }
 
-    async getUserByEmail(email: string): Promise<{ id: string; email: string; password: string; role: UserRole } | null> {
+    async getUserByEmail(email: string): Promise<{ id: string; email: string; password: string; role: UserRole; emailVerified: boolean } | null> {
         const pool = getPool();
         // username 이 email 로 남아있는 legacy 계정(email 컬럼 미기입)도 찾아야 하므로 username 폴백 조회
         // (createUser 의 중복 체크와 기준이 달라 OAuth 로그인이 막히던 결함, 2026-08-13).
@@ -387,7 +397,8 @@ class UserManagerImpl {
             id: row.id,
             email: row.email ?? row.username,
             password: row.password_hash,
-            role: row.role as UserRole
+            role: row.role as UserRole,
+            emailVerified: row.email_verified_at != null
         };
     }
 
@@ -402,9 +413,9 @@ class UserManagerImpl {
             params.push(options.role);
         }
         if (options?.search) {
-            conditions.push(`(LOWER(username) LIKE $${paramIdx} OR LOWER(COALESCE(email, '')) LIKE $${paramIdx})`);
+            conditions.push(`(LOWER(username) LIKE $${paramIdx} ${LIKE_ESCAPE} OR LOWER(COALESCE(email, '')) LIKE $${paramIdx} ${LIKE_ESCAPE})`);
             paramIdx++;
-            params.push(`%${options.search.toLowerCase()}%`);
+            params.push(containsPattern(options.search.toLowerCase()));
         }
 
         const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
@@ -432,17 +443,27 @@ class UserManagerImpl {
         };
     }
 
-    async changePassword(userId: string, newPassword: string): Promise<boolean> {
+    /**
+     * @param verifiedAt 현재 비밀번호를 확인하기 시작한 시각 — 그 뒤 무효화된 계정은 바꾸지 않는다(보안 점검 G-3)
+     * @returns 이전 토큰을 끊은 시각(ms, 다음 초 경계 — 보안 점검 H-10). 바꾸지 못했으면 null
+     */
+    async changePassword(userId: string, newPassword: string, verifiedAt = new Date()): Promise<number | null> {
         const pool = getPool();
         // 🔒 새 비밀번호도 해싱하여 저장
         const passwordHash = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
         // 보안 점검 A2 — 이전에 발급된 토큰 무효화(tokens_valid_after)를 같은 UPDATE 로 — 비밀번호만 바뀌는 상태가 없다.
-        const result = await pool.query(
-            'UPDATE users SET password_hash = $1, updated_at = $2, tokens_valid_after = $3 WHERE id = $4',
-            [passwordHash, new Date().toISOString(), new Date(), userId]
-        );
+        const cutAt = await cutTokensWith(userId, async (at) => (await pool.query(
+            `UPDATE users SET password_hash = $1, updated_at = $2, ${raiseTokensValidAfter('$3')} WHERE id = $4 AND (tokens_valid_after IS NULL OR tokens_valid_after <= $5)`,
+            [passwordHash, new Date().toISOString(), at, userId, verifiedAt]
+        )).rowCount);
         // 열린 채팅 소켓도 닫는다(ws-user-eviction) — 남은 토큰은 위 tokens_valid_after 가 끊는다.
-        return emitRevokedIfUpdated(result.rowCount, userId, 'password_changed');
+        if (cutAt !== null) emitUserAuthRevoked({ userId, reason: 'password_changed' });
+        return cutAt;
+    }
+
+    /** 미확인 계정에 OAuth 로그인이 붙을 때 기존 자격증명과 실행 통로를 폐기한다(보안 점검 A1-1·G-1). 이미 확인됐으면 null. */
+    async resetUnverifiedAccount(userId: string, stopRunning: StopRunningAccess): Promise<UnverifiedResetResult | null> {
+        return resetUnverifiedAccount(userId, BCRYPT_ROUNDS, stopRunning);
     }
 
     async changeRole(userId: string, newRole: UserRole): Promise<PublicUser | null> {
@@ -468,17 +489,11 @@ class UserManagerImpl {
     async updateUser(userId: string, updates: { email?: string; role?: UserRole; is_active?: boolean; password?: string }): Promise<PublicUser | null> {
         const pool = getPool();
         const passwordHash = updates.password !== undefined ? await bcrypt.hash(updates.password, BCRYPT_ROUNDS) : undefined;
-        const { sql, params } = buildUpdateUserStatement(userId, updates, passwordHash);
 
         const emitRevocations = await prepareUpdateUserRevocations(userId, updates);
-        // 마지막 활성 관리자 보호(2026-11-07 점검) — 가드와 UPDATE 를 한 트랜잭션으로, 부수효과는 COMMIT 뒤.
-        const rowCount = await withTransaction(pool, async (client) => {
-            await assertNotLastActiveAdmin(client, userId, { role: updates.role, is_active: updates.is_active });
-            return (await client.query(sql, params)).rowCount;
-        });
-        if ((rowCount || 0) === 0) return null;
-        // 브리지 연결은 연결할 때만 계정을 검증한다 — 비활성화하면 이미 붙어 있는 연결을 여기서 닫는다.
-        if (updates.is_active === false) getLocalBridgeRegistry().disconnectByUser(userId, 'account_disabled');
+        const saved = await saveUserUpdate(pool, userId, updates, passwordHash);
+        if (!saved) return null; // 부수효과는 COMMIT 뒤
+        if (updates.is_active === false) await stopClosedAccount(userId, 'account_disabled', saved.cancelledTaskIds);
         emitRevocations();
 
         const userResult = await pool.query('SELECT * FROM users WHERE id = $1', [userId]);
@@ -492,6 +507,8 @@ class UserManagerImpl {
         try {
             await client.query('BEGIN');
             await assertNotLastActiveAdmin(client, userId, { is_active: false });
+            // 행이 지워지기 전에 멈출 작업을 모은다 — 가드가 사용자 행을 잠가 그 사이 새 작업이 들어오지 못한다
+            const taskIds = await cancelUserTasks(client, userId);
 
             // ── 1. add-on 데이터 의무 — add-on 이 소유한 테이블의 정리(예: 스킬의 GDPR 비공개 전환)는 그 add-on 이 하고,
             // 꺼진 add-on 도 호스트가 불러온다. 모듈을 불러오지 못했거나 정리가 실패하면 삭제 전체를 되돌린다(fail-closed —
@@ -502,36 +519,21 @@ class UserManagerImpl {
             }
 
             // ── 2. 사용자 데이터 정리 ──
-            await client.query('DELETE FROM user_memories WHERE user_id = $1', [userId]);
-            // 모델 배정(역할·기능 통합) — scope 가 '__global__' 도 담아 FK 를 못 걸므로 여기서 정리
-            // (2026-09-24 170 이 user_model_roles·capability_models 를 model_assignments 로 합쳤다 — 사용자 배정은 scope=userId)
-            await client.query('DELETE FROM model_assignments WHERE scope = $1', [userId]);
-            // 오케스트레이터 셰도우(계획 원문·user_id) — 계정 삭제 시 함께 제거
-            await client.query('DELETE FROM orchestrator_runs WHERE user_id = $1', [userId]);
-            await client.query('DELETE FROM orchestrator_jobs WHERE user_id = $1', [userId]);
             // 생성 산출물(삭제 표시 → 링크 404)·예약 리포트 게시 slug — 사용자 행·스케줄 행(CASCADE)이 지워지기 전에 모으고,
             // 디스크 파일은 COMMIT 뒤에 지운다(data/user-manager-file-cleanup)
             const userFiles = await collectDeletedUserFiles(client, userId);
-
-            await client.query('DELETE FROM external_connections WHERE user_id = $1', [userId]);
-            await client.query('DELETE FROM user_api_keys WHERE user_id = $1', [userId]);
-            await client.query('DELETE FROM message_feedback WHERE user_id = $1', [userId]);
-            // 사용자가 쓴 글(피드백 코멘트·질문·답변, 사용 로그의 질문·응답 미리보기) — FK 가 ON DELETE SET NULL 이라
-            // 지우지 않으면 user_id 만 NULL 이 된 채 글이 남는다. 자가개선 집계는 이 행만큼 줄어든다(agents/learning).
-            await client.query('DELETE FROM agent_feedback WHERE user_id = $1', [userId]);
-            await client.query('DELETE FROM agent_usage_logs WHERE user_id = $1', [userId]);
-            await client.query('DELETE FROM research_sessions WHERE user_id = $1', [userId]);
-            await client.query('DELETE FROM conversation_sessions WHERE user_id = $1', [userId]);
+            // Base 표의 사용자 행 삭제·비용 원장 익명화(data/user-manager-row-cleanup)
+            await deleteUserRows(client, userId);
 
             // ── 3. 사용자 삭제 ──
             const result = await client.query('DELETE FROM users WHERE id = $1', [userId]);
             const deleted = (result.rowCount || 0) > 0;
 
             await client.query('COMMIT');
+            // 파일을 지우기 전에 멈춘다 — 돌고 있던 작업이 지운 자리에 다시 쓰지 않게
+            if (deleted) await stopClosedAccount(userId, 'account_deleted', taskIds);
             // 메시지 첨부 이미지 파일(225) — 소유자 디렉토리째. 파일은 되돌릴 수 없어 커밋 뒤에 지우고, 던지지 않는다(실패는 로그·고아 스윕)
             if (deleted) await removeUserMessageImages(userId);
-            if (deleted) getLocalBridgeRegistry().disconnectByUser(userId, 'account_deleted');
-            if (deleted) emitUserAuthRevoked({ userId, reason: 'account_deleted' });
             // 자가개선 메모리 사본(부팅 때만 DB 에서 다시 채운다) — 이 프로세스 것만 비운다(agents/learning forgetUser 주석)
             if (deleted) getAgentLearningSystem().forgetUser(userId);
             // 디스크 파일(생성 산출물·예약 리포트 게시본) — 던지지 않는다. 실패는 로그, 산출물은 보존 스윕이 뒤처리

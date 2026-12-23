@@ -15,6 +15,7 @@ export const ADDRESS_MESSAGES = {
     GIST_UNSUPPORTED: 'Gist 는 설치할 수 없습니다. GitHub 저장소 주소를 넣어 주세요.',
     DIRECTORY_PAGE: '소개 페이지 주소입니다. 그 페이지에 적힌 GitHub 저장소 주소나 MCP 설정을 넣어 주세요.',
     CLIENT_LINK: '다른 앱 전용 설치 링크입니다. GitHub 저장소 주소나 MCP 설정 JSON 을 넣어 주세요.',
+    ARCHIVE_HTTPS_REQUIRED: 'zip 파일은 https 주소에서만 설치할 수 있습니다.',
     REMOTE_HTTPS_REQUIRED: '원격 MCP 서버는 https 주소만 연결할 수 있습니다.',
     REMOTE_URL_TEMPLATE: '주소에 채워야 할 자리({…}·<…>)가 남아 있습니다. 실제 값으로 바꿔 넣어 주세요.',
     PACKAGE_INVALID: '패키지 이름이나 버전을 읽을 수 없습니다. npm:이름@1.2.3 · pypi:이름==1.2.3 꼴로 넣어 주세요.',

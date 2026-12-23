@@ -40,6 +40,7 @@ import { ensureSession, saveUserMessage, saveAssistantMessage } from './request-
 import { persistResponseArtifacts } from './request-artifacts';
 import { validateBranchMeta } from './request-branch-meta';
 import { handleToolCallingPath } from './tool-calling-path';
+import { withLiveChat } from './live-chats';
 import { createThinkingSummarySession } from '../services/chat-service/thinking-summarizer';
 import { getConversationDB } from '../data/conversation-db';
 import { resolveInboundImages, resolveHistoryImages, InboundImageError, type InboundImageErrorCode } from './inbound-images';
@@ -170,6 +171,10 @@ export class ChatRequestHandler {
      * @throws 사용 가능한 노드 없음, 중단 등
      */
     static async processChat(params: ChatRequestParams): Promise<ChatResult> {
+        return withLiveChat(params.userContext.authenticatedUserId, params.abortSignal, (abortSignal) => this.runChat({ ...params, abortSignal }));
+    }
+
+    private static async runChat(params: ChatRequestParams): Promise<ChatResult> {
         const {
             message: rawMessage,
             model,

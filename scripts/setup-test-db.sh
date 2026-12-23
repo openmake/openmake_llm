@@ -73,6 +73,8 @@ console.log(u.toString());
 fi
 
 # 3) 코어 마이그레이션 — url 방식은 CLI 의 스키마 준비(ensureReady → 002-schema)가 baseline 을 함께 만든다
+# NODE_ENV 를 비우면 설정이 운영 검사를 해 시크릿 없는 로컬에서 멈춘다(apps/api/src/config/secure-defaults) — 시험용 DB 라 test 로 돈다.
+export NODE_ENV="${NODE_ENV:-test}"
 ( cd "$SCRIPT_DIR/apps/api" && DATABASE_URL="$TEST_URL" npx ts-node src/data/migrations/cli.ts migrate )
 echo "  코어 마이그레이션 적용 완료"
 

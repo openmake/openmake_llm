@@ -113,9 +113,9 @@ describe('stripApprovalGatedTools (HITL 무응답 강등)', () => {
         expect(names(stripApprovalGatedTools(tools, 'high-risk'))).toEqual(['web_search']);
     });
 
-    it('정책 none — 바닥인 mcp_call 과 함께 mcp_list_tools 도 제거, resources·prompts 메타 도구는 유지', () => {
+    it('정책 none — 인자를 외부 서버로 보내는 메타 도구는 바닥이라 제거(mcp_list_tools 도 함께), 리소스 목록은 유지', () => {
         const tools = ['mcp_list_tools', 'mcp_call', 'mcp_list_resources', 'mcp_read_resource', 'mcp_get_prompt', 'web_search'].map(tool);
-        expect(names(stripApprovalGatedTools(tools, 'none'))).toEqual(['mcp_list_resources', 'mcp_read_resource', 'mcp_get_prompt', 'web_search']);
+        expect(names(stripApprovalGatedTools(tools, 'none'))).toEqual(['mcp_list_resources', 'web_search']);
     });
 
     it('필요 도구 중 하나라도 남으면 유지 · 판정은 이름으로(세트에 없어도 빠지는 이름이면 제거) · 사람 대기 도구도 빠지는 쪽으로 센다', () => {

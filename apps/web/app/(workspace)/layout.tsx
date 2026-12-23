@@ -4,6 +4,7 @@ import { WorkspaceMain } from "@/components/workspace-main";
 import { CommandPalette } from "@/components/command-palette";
 import { ToastHost } from "@/components/toast-host";
 import { ConfirmHost } from "@/components/confirm-host";
+import { AccountProtectionNotice } from "@/components/account-protection-notice";
 
 export default function WorkspaceLayout({
   children,
@@ -41,6 +42,7 @@ export default function WorkspaceLayout({
       {/* 시안 v2 — 명령 팔레트(⌘K, 열렸을 때만 그린다)·토스트 자리(notify)·확인 대화상자 자리(confirmDialog) */}
       <CommandPalette />
       <ToastHost />
+      <AccountProtectionNotice />
       <ConfirmHost />
     </div>
   );

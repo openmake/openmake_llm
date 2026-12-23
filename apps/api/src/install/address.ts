@@ -127,6 +127,7 @@ function withoutCredentials(u: URL): URL {
 }
 
 function archive(u: URL): InstallAddress {
+    if (u.protocol !== 'https:') return unsupported('ARCHIVE_HTTPS_REQUIRED');
     return { kind: 'archive', url: withoutCredentials(u).href };
 }
 

@@ -17,7 +17,7 @@ export const DEFAULT_CONNECTION_NOTICE_LANGUAGE = 'ko';
 export type WsConnectionErrorKey =
     | 'originRejected' | 'connectionRateLimited' | 'userConnectionRateLimited' | 'connectionLimitExceeded'
     | 'tokenExpired' | 'messageTooLarge' | 'invalidMessage' | 'messageRateLimited'
-    | 'authRefreshFailed' | 'refreshUserMismatch' | 'earlyBufferOverflow';
+    | 'authRefreshFailed' | 'refreshUserMismatch' | 'earlyBufferOverflow' | 'apiKeyScopeDenied';
 
 /** 연결 단계 오류 안내 — 언어 코드는 WS_ERROR_MESSAGES 와 같은 7개 */
 export const WS_CONNECTION_ERROR_MESSAGES: Record<string, Record<WsConnectionErrorKey, string>> = {
@@ -32,6 +32,7 @@ export const WS_CONNECTION_ERROR_MESSAGES: Record<string, Record<WsConnectionErr
         messageRateLimited: '메시지 전송이 너무 빨라요. 잠시 후 다시 시도해 주세요.',
         authRefreshFailed: '인증 갱신에 실패했어요. 다시 로그인해 주세요.',
         refreshUserMismatch: '다른 사용자 토큰으로는 세션을 갱신할 수 없어요.',
+        apiKeyScopeDenied: '이 API 키의 스코프로는 할 수 없는 요청이에요. 필요한 스코프의 키를 발급해 주세요.',
         earlyBufferOverflow: '인증이 끝나기 전에 보낸 메시지가 너무 많거나 커요. 연결 후 init 을 받고 다시 보내 주세요.',
     },
     en: {
@@ -45,6 +46,7 @@ export const WS_CONNECTION_ERROR_MESSAGES: Record<string, Record<WsConnectionErr
         messageRateLimited: 'You are sending messages too quickly. Please try again shortly.',
         authRefreshFailed: 'Failed to refresh your sign-in. Please sign in again.',
         refreshUserMismatch: 'Refreshing the session with another user\'s token is not allowed.',
+        apiKeyScopeDenied: 'This API key\'s scope does not allow this request. Create a key with the required scope.',
         earlyBufferOverflow: 'Too many or too large messages were sent before authentication finished. Wait for init after connecting, then send again.',
     },
     ja: {
@@ -58,6 +60,7 @@ export const WS_CONNECTION_ERROR_MESSAGES: Record<string, Record<WsConnectionErr
         messageRateLimited: 'メッセージの送信が速すぎます。しばらくしてからもう一度お試しください。',
         authRefreshFailed: '認証の更新に失敗しました。もう一度ログインしてください。',
         refreshUserMismatch: '別のユーザーのトークンでセッションを更新することはできません。',
+        apiKeyScopeDenied: 'このAPIキーのスコープでは許可されていないリクエストです。必要なスコープのキーを発行してください。',
         earlyBufferOverflow: '認証が完了する前に送信されたメッセージが多すぎるか、大きすぎます。接続後に init を受け取ってから再送してください。',
     },
     zh: {
@@ -71,6 +74,7 @@ export const WS_CONNECTION_ERROR_MESSAGES: Record<string, Record<WsConnectionErr
         messageRateLimited: '消息发送过快，请稍后再试。',
         authRefreshFailed: '认证刷新失败，请重新登录。',
         refreshUserMismatch: '不允许使用其他用户的令牌刷新会话。',
+        apiKeyScopeDenied: '此 API 密钥的权限范围不允许该请求。请创建具有所需权限范围的密钥。',
         earlyBufferOverflow: '认证完成前发送的消息过多或过大。请在连接后收到 init 再重新发送。',
     },
     es: {
@@ -84,6 +88,7 @@ export const WS_CONNECTION_ERROR_MESSAGES: Record<string, Record<WsConnectionErr
         messageRateLimited: 'Está enviando mensajes demasiado rápido. Inténtelo de nuevo en unos momentos.',
         authRefreshFailed: 'No se pudo renovar la autenticación. Inicie sesión de nuevo.',
         refreshUserMismatch: 'No se permite renovar la sesión con el token de otro usuario.',
+        apiKeyScopeDenied: 'El alcance de esta clave de API no permite esta solicitud. Cree una clave con el alcance necesario.',
         earlyBufferOverflow: 'Se enviaron demasiados mensajes, o mensajes demasiado grandes, antes de completar la autenticación. Espere a recibir init tras conectarse y vuelva a enviarlos.',
     },
     de: {
@@ -97,6 +102,7 @@ export const WS_CONNECTION_ERROR_MESSAGES: Record<string, Record<WsConnectionErr
         messageRateLimited: 'Sie senden Nachrichten zu schnell. Bitte versuchen Sie es gleich noch einmal.',
         authRefreshFailed: 'Die Anmeldung konnte nicht erneuert werden. Bitte melden Sie sich erneut an.',
         refreshUserMismatch: 'Die Sitzung darf nicht mit dem Token eines anderen Benutzers erneuert werden.',
+        apiKeyScopeDenied: 'Der Geltungsbereich dieses API-Schlüssels erlaubt diese Anfrage nicht. Erstellen Sie einen Schlüssel mit dem erforderlichen Geltungsbereich.',
         earlyBufferOverflow: 'Vor Abschluss der Anmeldung wurden zu viele oder zu große Nachrichten gesendet. Warten Sie nach dem Verbinden auf init und senden Sie sie dann erneut.',
     },
     fr: {
@@ -110,6 +116,7 @@ export const WS_CONNECTION_ERROR_MESSAGES: Record<string, Record<WsConnectionErr
         messageRateLimited: 'Vous envoyez des messages trop rapidement. Veuillez réessayer dans un instant.',
         authRefreshFailed: 'Impossible de renouveler l\'authentification. Veuillez vous reconnecter.',
         refreshUserMismatch: 'Il n\'est pas permis de renouveler la session avec le jeton d\'un autre utilisateur.',
+        apiKeyScopeDenied: 'La portée de cette clé API n\'autorise pas cette requête. Créez une clé avec la portée requise.',
         earlyBufferOverflow: 'Trop de messages, ou des messages trop volumineux, ont été envoyés avant la fin de l\'authentification. Attendez init après la connexion, puis renvoyez-les.',
     },
 };

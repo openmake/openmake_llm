@@ -159,11 +159,11 @@ export interface TaskExecutor {
      */
     readFileBytes?(relPath: string, maxBytes: number): Promise<Buffer>;
 
-    /** workspace 디렉토리 목록. 경로 가드 적용. */
-    listDir(relPath?: string): Promise<string[]>;
+    /** workspace 디렉토리 목록. 경로 가드 적용. onHidden 은 실행기가 일부러 뺀 파일이 있을 때만 그 수로 불린다(로컬 브리지의 자격증명 파일). */
+    listDir(relPath?: string, onHidden?: (count: number) => void): Promise<string[]>;
 
-    /** 산출물 회수용 — workspace 파일 상대경로 재귀 나열. strict 는 조회 오류를 빈 목록으로 숨기지 않는다. */
-    listWorkspaceFiles(strict?: boolean): Promise<string[]>;
+    /** 산출물 회수용 — workspace 파일 상대경로 재귀 나열. strict 는 조회 오류를 빈 목록으로 숨기지 않는다. onHidden 은 listDir 와 같다. */
+    listWorkspaceFiles(strict?: boolean, onHidden?: (count: number) => void): Promise<string[]>;
 
     /** workspace 파일/디렉토리 삭제. 루트 삭제 금지. */
     deleteFile(relPath: string): Promise<void>;

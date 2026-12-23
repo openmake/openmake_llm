@@ -436,7 +436,7 @@ export class AgentTaskService {
                 }
 
                 // 도구 호출 정리(마무리 턴 차단·텍스트 도구 호출 승격·id 정리) — agent-task/turn-response.
-                const screened = await normalizeTurnToolCalls({ result, finalTurnReason, taskId, turn, conversation, stepNumber, emitStep, sharedBrowser: !!taskRuntime?.usesSharedBrowser });
+                const screened = await normalizeTurnToolCalls({ result, finalTurnReason, taskId, userId: String(userId), turn, conversation, stepNumber, emitStep, sharedBrowser: !!taskRuntime?.usesSharedBrowser });
                 stepNumber = screened.stepNumber;
                 if (screened.skip) continue;
 

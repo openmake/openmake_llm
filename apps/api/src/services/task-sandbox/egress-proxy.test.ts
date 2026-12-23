@@ -21,6 +21,11 @@ describe('buildEgressProxyRunArgs', () => {
         expect(r[r.length - 1]).toBe(cfg.egressProxyImage);
     });
 
+    it('메모리·스왑·프로세스 수 상한을 걸어 띄운다', () => {
+        const j = buildEgressProxyRunArgs({ ...cfg, egressProxyMemory: '200m', egressProxyPidsLimit: 50 }).join(' ');
+        expect(j).toContain('--memory 200m --memory-swap 200m --pids-limit 50');
+    });
+
     it('허용 목록이 비고 public 모드면 EGRESS_ALLOWLIST_MODE=public 을 넘긴다', () => {
         const j = buildEgressProxyRunArgs({ ...cfg, egressAllowlist: [], egressPublicWhenEmpty: true }).join(' ');
         expect(j).toContain('-e EGRESS_ALLOWLIST_MODE=public');
@@ -132,6 +137,9 @@ describe('ensureEgressProxy 준비 대기 (리뷰 Minor 반영, 2026-11-08 점�
         await expect(ensureEgressProxy(base, f.exec)).resolves.toBe(`http://${base.egressProxyContainer}:${base.egressProxyPort}`);
         expect(f.count('run:-d')).toBe(0);
         expect(f.count('logs')).toBe(1);
+        // 상한 없이 떠 있던 이전 판의 프록시에도 다시 띄우지 않고 상한을 맞춘다
+        expect(f.calls.find((a) => a[0] === 'update')).toEqual(['update', '--memory', base.egressProxyMemory, '--memory-swap', base.egressProxyMemory,
+            '--pids-limit', String(base.egressProxyPidsLimit), base.egressProxyContainer]);
     });
 
     it('(b) 떠 있지만 아직 listen 전이면 listening 이 보일 때까지 기다린다', async () => {

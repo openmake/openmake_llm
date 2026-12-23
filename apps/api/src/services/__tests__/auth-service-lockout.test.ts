@@ -3,9 +3,10 @@
  */
 
 const mockAuthenticateDetailed = jest.fn();
+const mockGetUserById = jest.fn();
 
 jest.mock('../../data/user-manager', () => ({
-    getUserManager: jest.fn(() => ({ authenticateDetailed: mockAuthenticateDetailed })),
+    getUserManager: jest.fn(() => ({ authenticateDetailed: mockAuthenticateDetailed, getUserById: mockGetUserById })),
     USER_ROLES: { ADMIN: 'admin', USER: 'user', GUEST: 'guest' },
 }));
 jest.mock('../../auth', () => ({ generateToken: jest.fn().mockReturnValue('jwt-token') }));
@@ -34,7 +35,9 @@ describe('AuthService.login — 계정 잠금', () => {
     });
 
     test('성공 — 토큰 발급', async () => {
-        mockAuthenticateDetailed.mockResolvedValueOnce({ user: { id: '1', email: 'a@example.com', role: 'user' }, locked: false });
+        const user = { id: '1', email: 'a@example.com', role: 'user', is_active: true };
+        mockAuthenticateDetailed.mockResolvedValueOnce({ user, locked: false });
+        mockGetUserById.mockResolvedValueOnce(user); // 발급 직전 재확인(보안 점검 G-3)
         const ok = await new AuthService().login({ email: 'a@example.com', password: 'x' });
         expect(ok).toEqual(expect.objectContaining({ success: true, token: 'jwt-token' }));
     });

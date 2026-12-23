@@ -2,15 +2,13 @@
  * 실시간 작업 화면 읽기 — 터미널은 작업 폴더의 숨김 파일(LIVE_VIEW.TERMINAL_FILE)에서, 브라우저 화면은 공유 브라우저에서.
  *
  * 에이전트 bash 는 작업 폴더를 마음대로 쓸 수 있다 — 숨김 파일을 심링크·거대 파일·FIFO·깨진 JSON·틀린 타입으로
- * 바꿀 수 있다고 가정한다. 실경로 검사(safeRealWorkspacePath)로 폴더 밖을 거부하고, O_NOFOLLOW·O_NONBLOCK 으로
- * 열어(검사 뒤 심링크로 바꿔치기·FIFO 대기 차단) 연 파일의 fstat 으로 종류·크기를 읽기 전에 확인한다.
+ * 바꿀 수 있다고 가정한다. 작업 폴더 밖·일반 파일 아님·상한 초과는 readWorkspaceFileBounded 가 거절한다(바꿔치기 포함).
  * 어떤 실패든 예외가 아니라 그 부분을 null 로 떨어뜨린다.
  *
  * @module services/task-sandbox/live-view
  */
-import { open, constants } from 'fs/promises';
 import type { BrowserControl } from '@openmake/shared-types';
-import { safeRealWorkspacePath } from './sandbox';
+import { readWorkspaceFileBounded } from './sandbox-workspace-fs';
 import type { LiveTerminalState } from './live-terminal';
 import { readLiveBrowserControl, readLiveBrowserFrame } from './live-browser-frame';
 import { LIVE_VIEW } from '../../config/agent-task-live-view';
@@ -31,27 +29,8 @@ export interface LiveViewData {
     terminal: LiveTerminalState | null;
 }
 
-/** 작업 폴더 안의 일반 파일을 maxBytes 이하일 때만 읽는다 — 아니면 null. */
-async function readBounded(hostWorkdir: string, rel: string, maxBytes: number): Promise<Buffer | null> {
-    try {
-        const real = await safeRealWorkspacePath(hostWorkdir, rel);
-        const fh = await open(real, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-        try {
-            const st = await fh.stat();
-            if (!st.isFile() || st.size > maxBytes) return null;
-            const buf = Buffer.alloc(st.size);
-            const { bytesRead } = await fh.read(buf, 0, st.size, 0);
-            return buf.subarray(0, bytesRead);
-        } finally {
-            await fh.close();
-        }
-    } catch {
-        return null;
-    }
-}
-
 async function readJson(hostWorkdir: string, rel: string): Promise<Record<string, unknown> | null> {
-    const buf = await readBounded(hostWorkdir, rel, JSON_MAX_BYTES);
+    const buf = await readWorkspaceFileBounded(hostWorkdir, rel, JSON_MAX_BYTES).catch(() => null);
     if (!buf) return null;
     try {
         const v: unknown = JSON.parse(buf.toString('utf8'));

@@ -15,6 +15,16 @@
 import type { PoolClient } from 'pg';
 import type { AddonComponentStores } from './component-stores';
 
+/** 자격증명 폐기 때 add-on 이 닫은 것 */
+export interface CredentialsRevokedResult {
+    /** 닫은 것의 종류별 수 — 감사 기록에 그대로 실린다 */
+    closed: Record<string, number>;
+    /** 지우지 않고 남긴 내용물 중 주인이 살펴볼 것의 종류별 수 — 감사 기록과 주인에게 보이는 알림에 실린다. Base 의 키와 겹치면 Base 가 이긴다 */
+    review?: Record<string, number>;
+    /** 커밋 뒤 떠 있는 연결을 닫을 도구 서버(ToolRuntime.releaseServers) */
+    toolServerIds?: readonly string[];
+}
+
 export interface AddonDataModule {
     /**
      * GDPR 20조 이동권 — 이 add-on 이 가진 사용자 데이터. 키는 내보내기 응답의 최상위 키(예: `skillManifests`)이고
@@ -23,6 +33,11 @@ export interface AddonDataModule {
     exportUserData?(userId: string): Promise<Record<string, unknown[]>>;
     /** 사용자 삭제 트랜잭션 안의 정리 — `tx` 로만 쓴다. 던지면 사용자 삭제 전체가 되돌려진다 */
     onUserDelete?(tx: Pick<PoolClient, 'query'>, userId: string): Promise<void>;
+    /**
+     * 계정의 옛 자격증명이 폐기될 때(남이 먼저 만든 계정에 이메일 주인이 처음 로그인) 로그인 없이 그 계정으로 실행되는 통로를
+     * 끄고 저장된 비밀값을 버린다 — `tx` 로만 쓰고 사용자의 내용물은 지우지 않는다(세어서 `review` 로 돌려준다). 던지면 그 로그인이 거절된다.
+     */
+    onCredentialsRevoked?(tx: Pick<PoolClient, 'query'>, userId: string): Promise<CredentialsRevokedResult>;
     /** 이 대화의 발화를 전역 메모리로 보내지 않아야 하는가(보호 훅) — 던지면 격리로 본다 */
     isMemoryIsolatedSession?(userId: string, sessionId: string): Promise<boolean>;
     /** 주기 보존 정리(`data/db-retention.ts` 가 부른다) — 지운·바꾼 행 수를 돌려준다. 실패는 그 작업만 건너뛴다 */

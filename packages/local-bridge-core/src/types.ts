@@ -78,6 +78,8 @@ export interface BridgeResult {
     exitCode?: number;
     content?: string;
     entries?: string[];
+    /** list·listAll 에서 자격증명 이름이라 `entries` 에서 뺀 항목 수 — 0 이면 싣지 않는다(code_nav 의 skipped 와 같은 뜻, 2026-12-23 추가). */
+    skipped?: number;
     error?: string;
     durationMs?: number;
     worktreeRel?: string;
@@ -155,10 +157,15 @@ export type BridgeAuthCloseReason = 'api_key_revoked' | 'api_key_invalid' | 'api
 
 /**
  * confirmExec 어댑터 — 실행 전 사용자 확인(비우회 게이트)의 호스트 구현.
+ * command 는 셸 명령이거나, 샌드박스가 꺼진 기기에서 도구 자식을 띄우기 전의 안내다(`# 설명` 한 줄 + 띄울 명령 줄, tool-gate.ts).
  * 데스크톱 = dialog 3버튼, CLI = 터미널 y/a/n. 비대화형은 'no'(fail-safe).
  * 'all' 은 **그 작업 동안만** 일괄 승인 — 회수(task_end·연결 해제)는 코어가 관리한다.
+ * kind 는 무엇을 묻는지다(제목 문구용, 2026-12-23 추가) — command 의 글은 서버가 정할 수 있어 그것으로 구분하면 셸 명령이 업로드 안내로
+ * 보이게 꾸밀 수 있다. 업로드는 일괄 승인 대상이 아니라 taskId 없이 부른다.
  */
-export type ConfirmFn = (command: string, taskId: string | undefined, folderRoot: string) => Promise<'yes' | 'all' | 'no'>;
+export type ConfirmFn = (command: string, taskId: string | undefined, folderRoot: string, kind?: ConfirmKind) => Promise<'yes' | 'all' | 'no'>;
+/** 확인 창이 묻는 것 — 셸 명령 / 샌드박스 없이 띄우는 개발 도구 / 폴더 파일을 웹사이트에 올리기. */
+export type ConfirmKind = 'exec' | 'tool' | 'upload';
 
 export interface BridgeCoreOptions {
     /** 연결 폴더 — 코어가 realpath 로 확정한다. */

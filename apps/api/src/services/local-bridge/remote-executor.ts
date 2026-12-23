@@ -37,6 +37,11 @@ function isUnknownOutcomeRequest(payload: BridgeRequestPayload): boolean {
     return UNKNOWN_OUTCOME_KINDS.has(payload.kind);
 }
 
+/** 기기가 목록에서 뺀 파일 수를 알린다 — 필드가 없는 옛 기기는 종전 그대로. */
+function reportHidden(r: BridgeResult, onHidden?: (count: number) => void): void {
+    if (r.ok && Number.isInteger(r.skipped) && r.skipped! > 0) onHidden?.(r.skipped!);
+}
+
 /** 디바이스가 돌려줄 수 있는 test_runner 값 — 그 밖의 문자열은 믿지 않는다. */
 const TEST_RUNNER_TOKENS: readonly string[] = ['npm', 'pytest', 'go', 'none'];
 
@@ -384,17 +389,19 @@ export class RemoteExecutor implements TaskExecutor {
         return (r.content ?? '').slice(0, LOCAL_BRIDGE.OUTPUT_CAP);
     }
 
-    async listDir(relPath = '.'): Promise<string[]> {
+    async listDir(relPath = '.', onHidden?: (count: number) => void): Promise<string[]> {
         const r = await this.req({ kind: 'list', path: this.scoped(relPath) });
         if (!r.ok) throw new Error(r.error ?? '로컬 디렉토리 조회 실패');
+        reportHidden(r, onHidden);
         return r.entries ?? [];
     }
 
-    /** listAll 은 연결 폴더 전체를 훑으므로, 격리 시 worktree 하위만 남기고 prefix 를 벗긴다. */
-    async listWorkspaceFiles(strict = false): Promise<string[]> {
+    /** listAll 은 연결 폴더 전체를 훑으므로, 격리 시 worktree 하위만 남기고 prefix 를 벗긴다. 뺀 파일 수(onHidden)는 연결 폴더 전체 기준이다. */
+    async listWorkspaceFiles(strict = false, onHidden?: (count: number) => void): Promise<string[]> {
         const r = await this.req({ kind: 'listAll' });
         if (strict && !r.ok) throw new Error(r.error ?? '로컬 디렉토리 조회 실패');
         const all = r.ok ? (r.entries ?? []) : [];
+        reportHidden(r, onHidden);
         if (!this.worktreeRel) return all;
         const prefix = `${this.worktreeRel}/`;
         return all.filter((p) => p.startsWith(prefix)).map((p) => p.slice(prefix.length));

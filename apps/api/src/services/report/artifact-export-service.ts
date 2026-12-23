@@ -18,6 +18,7 @@ import { createLogger } from '../../utils/logger';
 import { cappedUtf8Text } from '../../utils/capped-utf8-text';
 import { resolveDocker } from '../../utils/docker-path';
 import { ARTIFACT_EXPORT } from '../../config/artifact-export';
+import { oneShotContainer, removeOneShotContainer } from '../one-shot-container';
 import { REPORT_DOCX_SCRIPT } from './docx-script';
 import { REPORT_XLSX_SCRIPT } from './xlsx-script';
 
@@ -47,11 +48,11 @@ export class ArtifactExportError extends Error {
     }
 }
 
-/** PURE: docker run 인자 조립 (유닛테스트 대상). command 는 이미지 뒤 실행 명령. */
-export function buildExportDockerArgs(command: string[]): string[] {
+/** PURE: docker run 인자 조립 (유닛테스트 대상). command 는 이미지 뒤 실행 명령, identity 는 이름·라벨 인자(oneShotContainer). */
+export function buildExportDockerArgs(command: string[], identity: readonly string[] = []): string[] {
     const c = ARTIFACT_EXPORT;
     return [
-        'run', '--rm', '-i', '--init',
+        'run', '--rm', '-i', '--init', ...identity,
         '--network', 'none',
         '--cap-drop', 'ALL',
         '--security-opt', 'no-new-privileges',
@@ -141,7 +142,10 @@ async function runExport(command: string[], stdinData: string, format: ExportFor
     }
     inFlight++;
     try {
-        const r = await runDocker(dockerPath, buildExportDockerArgs(command), stdinData);
+        const container = oneShotContainer('export', ARTIFACT_EXPORT.timeoutMs);
+        const r = await runDocker(dockerPath, buildExportDockerArgs(command, container.args), stdinData);
+        // CLI 가 스스로 끝나지 않았으면(시간 초과·신호) 컨테이너가 남아 있다 — 지운 뒤에 자리를 푼다
+        if (r.timedOut || r.exitCode === null) await removeOneShotContainer(dockerPath, container.name);
         if (r.timedOut) {
             throw new ArtifactExportError(`변환 시간 초과 (${ARTIFACT_EXPORT.timeoutMs}ms)`, 504, 'EXPORT_TIMEOUT');
         }

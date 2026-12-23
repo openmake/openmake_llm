@@ -262,20 +262,13 @@ router.post('/auto-create', requireAuth, skillCreateMonthlyLimiter, skillCreateB
  * 설치 시 적응 Phase 3 — 외부 생태계 스킬 본문을 이 환경 문맥으로 다듬는 **제안** 생성.
  * 저장하지 않는다: 원문과 제안을 함께 돌려주고, 사용자가 승인 화면에서 diff 를 확인한 뒤
  * 기존 `PUT /:skillId` 로 적용한다 (LLM 재작성의 자동 적용 금지 — C형 후단 판정).
- * 실패·무변경은 200 + proposal:null (fail-open).
+ * 실패·무변경은 200 + proposal:null (fail-open). 소유자·관리자만(시스템 스킬은 관리자만) — 적용(PUT)과 같은 범위다.
  */
 router.post('/:skillId/rewrite-proposal', requireAuth, asyncHandler(async (req: Request, res: Response) => {
-    const { skillId } = req.params;
-    const userId = (req.user && 'userId' in req.user ? (req.user as { userId: string }).userId : req.user?.id?.toString());
-
-    const skill = await getSkillManager().getSkillById(skillId);
-    if (!skill) {
-        res.status(404).json(notFound('스킬'));
-        return;
-    }
-    if (skill.createdBy) {
-        assertResourceOwnerOrAdmin(String(skill.createdBy), String(userId), req.user?.role || 'user');
-    }
+    // 결과를 적용할 수 있는 사람만 — 응답에 원문이 실리고(비공개 시스템 스킬·승인 전 초안 포함) 운영자 모델을 부른다
+    const ctx = await loadEditableSkill(req, res, { adminForSystem: true });
+    if (!ctx) return;
+    const { skill, actor } = ctx;
 
     const { proposeSkillRewrite } = await import('../../../agents/git-ingest/skill-rewriter');
     const { buildUnifiedDiff, diffStats } = await import('../../../utils/unified-diff');
@@ -285,9 +278,9 @@ router.post('/:skillId/rewrite-proposal', requireAuth, asyncHandler(async (req: 
         { name: skill.name, content: skill.content, model: model || 'default' },
     );
 
-    logger.info(`rewrite-proposal: ${skillId} → ${proposal ? '제안 있음' : '변경 없음'} (user=${userId})`);
+    logger.info(`rewrite-proposal: ${skill.id} → ${proposal ? '제안 있음' : '변경 없음'} (user=${actor.userId})`);
     res.json(success({
-        skillId,
+        skillId: skill.id,
         name: skill.name,
         original: skill.content,
         proposal: proposal

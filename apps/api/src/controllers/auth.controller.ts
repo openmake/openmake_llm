@@ -12,13 +12,14 @@ import { getAuthService } from '../services/AuthService';
 import { getUserManager } from '../data/user-manager';
 import { requireAuth, optionalAuth, extractToken, blacklistToken, verifySignatureIgnoringExpiry, setTokenCookie, clearTokenCookie, setRefreshTokenCookie, generateRefreshToken, generateToken, verifyRefreshToken, removeSessionFromMap } from '../auth';
 import jwt from 'jsonwebtoken';
-import { isIssuedBeforeInvalidation } from '../auth/token-invalidation';
+import { isIssuedBeforeInvalidation, tokenIssueTime } from '../auth/token-invalidation';
 import { activeOrgFor } from '../services/org/membership-cache';
 import { createLogger } from '../utils/logger';
 import { success, badRequest, unauthorized, conflict, internalError } from '../utils/api-response';
 import { getConfig } from '../config/env';
 import { AUTH_COOKIES } from '../config/security';
 import { validate } from '../middlewares/validation';
+import { refreshLimiter } from '../middlewares/refresh-limiter';
 import { loginSchema, registerSchema, changePasswordSchema } from '../schemas';
 import { createAuthOAuthController } from './auth-oauth.controller';
 import { auditLoginSucceeded } from './auth-login-audit';
@@ -63,7 +64,7 @@ class AuthController {
         this.router.put('/password', requireAuth, validate(changePasswordSchema), this.changePassword.bind(this));
 
         // ===== Token Refresh =====
-        this.router.post('/refresh', this.refresh.bind(this));
+        this.router.post('/refresh', refreshLimiter, this.refresh.bind(this));
 
         // ===== OAuth API (auth-oauth.controller.ts에서 분리된 라우트) =====
         this.router.use('/', createAuthOAuthController(serverPort));
@@ -157,17 +158,18 @@ class AuthController {
             // 모바일(iOS) 신호: returnRefreshToken=true 면 쿠키 미설정, refresh token 을 body 로 반환 (축 2)
             const mobileMode = req.body?.returnRefreshToken === true;
             if (result.token && result.user && mobileMode) {
-                res.json(success({ ...result, refreshToken: generateRefreshToken(result.user) }));
+                const { issuedAtSec, ...mobileBody } = result;
+                res.json(success({ ...mobileBody, refreshToken: generateRefreshToken(result.user, issuedAtSec) }));
                 return;
             }
             if (result.token) {
                 setTokenCookie(res, result.token);
                 if (result.user) {
-                    setRefreshTokenCookie(res, generateRefreshToken(result.user));
+                    setRefreshTokenCookie(res, generateRefreshToken(result.user, result.issuedAtSec));
                 }
             }
             // 보안 점검 A4 — 쿠키 모드는 access 토큰을 httpOnly 쿠키에만 둔다(본문에 실으면 XSS 로 반출 가능)
-            const { token: _cookieOnlyToken, ...body } = result;
+            const { token: _cookieOnlyToken, issuedAtSec: _issuedAtSec, ...body } = result;
             res.json(success(body));
         } catch (error) {
             log.error('[Login] 오류:', error);
@@ -295,23 +297,23 @@ class AuthController {
                 } catch (e) { log.warn('[audit] password.changed 기록 실패:', e); }
             })();
             // 보안 점검 A2 — 기존 토큰(다른 기기 포함)은 방금 무효화됐다(AuthService.changePassword). 비밀번호를 바꾼
-            // 이 기기에는 새 access·refresh 를 준다 — 무효화와 같은 초에 발급돼도 통과한다(token-invalidation 초 단위 비교).
+            // 이 기기에는 새 access·refresh 를 준다 — 서비스가 무효화 시각까지 기다린 뒤의 계정을 돌려준다. 그 사이 다시 끊겼으면 없다.
             // 쿠키로 인증한 요청(웹)은 쿠키로만, 헤더로 인증한 요청(모바일·CLI)은 본문으로 준다.
-            const fresh = await getUserManager().getUserById(String(user.id));
+            const { user: fresh, issuedAtSec, ...body } = result;
             if (!fresh) {
                 clearTokenCookie(res);
-                res.json(success(result));
+                res.json(success(body));
                 return;
             }
-            const newAccessToken = generateToken(fresh);
-            const newRefreshToken = generateRefreshToken(fresh);
+            const newAccessToken = generateToken(fresh, issuedAtSec);
+            const newRefreshToken = generateRefreshToken(fresh, issuedAtSec);
             if (!req.cookies?.[AUTH_COOKIES.ACCESS]) {
-                res.json(success({ ...result, token: newAccessToken, refreshToken: newRefreshToken }));
+                res.json(success({ ...body, token: newAccessToken, refreshToken: newRefreshToken }));
                 return;
             }
             setTokenCookie(res, newAccessToken);
             setRefreshTokenCookie(res, newRefreshToken);
-            res.json(success(result));
+            res.json(success(body));
         } catch (error) {
             log.error('[ChangePassword] 오류:', error);
             res.status(500).json(internalError('비밀번호 변경 중 오류가 발생했습니다'));
@@ -344,6 +346,7 @@ class AuthController {
             }
 
             const userManager = getUserManager();
+            const issuedAtSec = tokenIssueTime();
             const user = await userManager.getUserById(payload.userId);
 
             if (!user || !user.is_active) {
@@ -369,8 +372,8 @@ class AuthController {
             }
 
             // 새 액세스 + 리프레시 토큰 발급
-            const newAccessToken = generateToken(user);
-            const newRefreshToken = generateRefreshToken(user);
+            const newAccessToken = generateToken(user, issuedAtSec);
+            const newRefreshToken = generateRefreshToken(user, issuedAtSec);
 
             if (mobileMode) {
                 log.info(`[Auth] 토큰 갱신 성공 (mobile): ${user.email}`);

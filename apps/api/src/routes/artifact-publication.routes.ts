@@ -29,6 +29,7 @@ import {
     removePublication,
     mintAccessToken,
     authorizeViewer,
+    parseViewerRequest,
     resolveAuthorLabel,
     exportPublicationViewer,
     composeShareUrl,
@@ -207,24 +208,13 @@ router.get('/artifacts/pub/:pubId/open', requireAuth, asyncHandler(async (req: R
 
 /**
  * GET /api/viewer-authz   (nginx auth_request 전용 — 본문 없이 200/403 만)
- * query: pub=<publicationId> & k=<token>
+ * header: X-Original-URI = 뷰어가 받은 문서 주소(/a/<publicationId>/?k=<token>). 정해진 꼴이 아니면 403.
  * link → share_token 일치, authenticated/private → 서명 접근토큰 검증.
  */
 router.get('/viewer-authz', asyncHandler(async (req: Request, res: Response) => {
-    // nginx 는 정적 proxy_pass(쿼리 미전달) + X-Original-URI 헤더만 넘긴다.
-    // pub(경로) 과 k(쿼리) 를 모두 X-Original-URI(/a/<pubId>/?k=<token>) 에서 파싱.
-    const orig = req.get('x-original-uri') || '';
-    let pubId = typeof req.query.pub === 'string' ? req.query.pub : '';
-    if (!pubId) {
-        const m = orig.match(/\/a\/([A-Za-z0-9-]+)/);
-        pubId = m ? m[1] : '';
-    }
-    let token = typeof req.query.k === 'string' ? req.query.k : '';
-    if (!token) {
-        const km = orig.match(/[?&]k=([^&]+)/);
-        token = km ? decodeURIComponent(km[1]) : '';
-    }
-    if (!pubId) { res.status(403).end(); return; }
+    const viewerRequest = parseViewerRequest(req.get('x-original-uri') ?? '');
+    if (!viewerRequest) { res.status(403).end(); return; }
+    const { pubId, token } = viewerRequest;
     // 작업 공유 산출물(`share-<shareId>-<n>`)은 게시 행이 없다 — 공유 인가를 통과한 뒤
     // `/shared-tasks/:id/artifacts/:n/open` 이 발급한 서명 접근토큰만으로 판정한다.
     if (parseShareViewerPubId(pubId)) {

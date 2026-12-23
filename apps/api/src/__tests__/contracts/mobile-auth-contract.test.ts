@@ -67,6 +67,7 @@ jest.mock('../../data/models/unified-database', () => ({
     },
 }));
 
+jest.mock('../../middlewares/refresh-limiter', () => ({ refreshLimiter: (_req: Request, _res: Response, next: NextFunction) => next() }));
 jest.mock('../../middlewares/rate-limiters', () => ({
     authLimiter: (_req: Request, _res: Response, next: NextFunction) => next(),
 }));
@@ -110,6 +111,7 @@ import {
     issueMobileExchangeRedirect,
 } from '../../controllers/auth-oauth-helpers';
 import { verifyRefreshToken, blacklistToken, removeSessionFromMap } from '../../auth';
+import { fakeBrowser } from './oauth-browser';
 
 describe('모바일 인증 (iOS 축 2)', () => {
     let app: express.Express;
@@ -213,17 +215,20 @@ describe('모바일 인증 (iOS 축 2)', () => {
 
     describe('OAuth state client 귀속 (인메모리 폴백 경로)', () => {
         test('client=ios 저장 → 소비 시 client 반환 + 일회성', async () => {
-            const state = await generateSecureState('google', 'ios');
-            const first = await validateAndConsumeState(state, 'google');
+            const browser = fakeBrowser();
+            const state = await generateSecureState(browser.res, 'google', 'ios');
+            const cookies = browser.req();
+            const first = await validateAndConsumeState(cookies, browser.res, state, 'google');
             expect(first).toEqual({ valid: true, client: 'ios' });
-            // 재사용 불가
-            const second = await validateAndConsumeState(state, 'google');
+            // 재사용 불가 — 쿠키를 다시 실어도
+            const second = await validateAndConsumeState(cookies, browser.res, state, 'google');
             expect(second.valid).toBe(false);
         });
 
         test('client 미지정 = 웹 (null)', async () => {
-            const state = await generateSecureState('google');
-            expect(await validateAndConsumeState(state, 'google')).toEqual({ valid: true, client: null });
+            const browser = fakeBrowser();
+            const state = await generateSecureState(browser.res, 'google');
+            expect(await validateAndConsumeState(browser.req(), browser.res, state, 'google')).toEqual({ valid: true, client: null });
         });
     });
 
@@ -283,6 +288,15 @@ describe('모바일 인증 (iOS 축 2)', () => {
             await new Promise((resolve) => setTimeout(resolve, 30));
             const r = await request(app).post('/api/auth/mobile/exchange').send({ code });
             expect(r.status).toBe(401);
+        });
+
+        test('토큰 무효화 이전에 발급된 코드 → 401, 이후에 발급된 코드 → 200 (보안 점검 A1-1)', async () => {
+            const planted = await issueCode();
+            mockUserManager.getUserById.mockResolvedValue({ ...sampleUser, tokens_valid_after: new Date(Date.now() + 5_000).toISOString() });
+            expect((await request(app).post('/api/auth/mobile/exchange').send({ code: planted })).status).toBe(401);
+            mockUserManager.getUserById.mockResolvedValue({ ...sampleUser, tokens_valid_after: new Date(Date.now() - 5_000).toISOString() });
+            const fresh = await issueCode();
+            expect((await request(app).post('/api/auth/mobile/exchange').send({ code: fresh })).status).toBe(200);
         });
 
         test('비활성 사용자 → 401', async () => {

@@ -12,6 +12,7 @@ import * as os from 'os';
 import * as path from 'path';
 import type { AddressInfo } from 'net';
 import { findChrome } from '../browser/chrome';
+import { copyUploads } from '../browser/upload-staging';
 import { LocalBrowser, BROWSER_USER_CONTROL_ERROR, screenshotName, type BrowserRunOptions } from '../browser/local-browser';
 import { BridgeCore } from '../core';
 import type { BridgeMsg, BridgeResult } from '../types';
@@ -316,6 +317,18 @@ describeIfChrome('LocalBrowser (실제 Chrome)', () => {
             expect(r.results[3].text).toBe('one:hello.txt=안녕');
         }, 60000);
 
+        it('넘긴 사본은 액션이 끝난 뒤 페이지가 읽어도 확인한 내용이다 — 원래 파일을 바꿔도(보안 점검 F-5)', async () => {
+            const file = path.join(outDir, 'later.txt');
+            fs.writeFileSync(file, 'CHECKED');
+            const r = await browser.run({ actions: [{ type: 'goto', url: `${origin}/upload` }, { type: 'uploadFile', selector: '#one', files: ['later.txt'] }],
+                sitePolicy: allowAll(), approvedUploads: approved(['later.txt']) },
+                { ...opts('t-up'), resolveUploadFiles: async (_f, _h, stage) => copyUploads(await stage(), [fs.realpathSync(file)]) });
+            expect(r).toMatchObject({ ok: true });
+            fs.writeFileSync(file, 'SWAPPED');
+            const b = browser as unknown as { cdp: unknown; tabs: Map<string, unknown>; evaluate(c: unknown, t: unknown, e: string): Promise<string> };
+            expect(await b.evaluate(b.cdp, b.tabs.get('t-up'), "new Response(document.querySelector('#one').files[0]).text()")).toBe('CHECKED');
+        }, 60000);
+
         it('여러 파일은 multiple 칸에만 넣는다', async () => {
             const a = path.join(outDir, 'a.txt'); const b = path.join(outDir, 'b.txt');
             fs.writeFileSync(a, 'A'); fs.writeFileSync(b, 'B');
@@ -355,6 +368,20 @@ describeIfChrome('LocalBrowser (실제 Chrome)', () => {
                 expect(r.policyBlock).toEqual({ kind: 'upload_unapproved', host: '127.0.0.1', action: 'uploadFile' });
                 expect(resolve).not.toHaveBeenCalled();
             }
+        }, 60000);
+
+        it('사용자에게 묻는 동안 브라우저를 넘겨받았으면 올리지 않는다 — 묻는 쪽에는 지금 탭의 사이트를 준다', async () => {
+            const file = path.join(outDir, 'asked.txt');
+            fs.writeFileSync(file, 'A');
+            const ask = jest.fn(async () => { browser.setUserControl(true); return [file]; });
+            try {
+                const r = await browser.run({ actions: [{ type: 'goto', url: `${origin}/upload` }, { type: 'uploadFile', selector: '#one', files: ['asked.txt'] }],
+                    sitePolicy: allowAll(), approvedUploads: approved(['asked.txt']) }, { ...opts('t-up'), resolveUploadFiles: ask });
+                expect(ask).toHaveBeenCalledWith(['asked.txt'], '127.0.0.1', expect.any(Function));
+                expect(r.results[1]).toMatchObject({ ok: false, error: BROWSER_USER_CONTROL_ERROR });
+            } finally { browser.setUserControl(false); }
+            const seen = await browser.run({ actions: [{ type: 'extractText', selector: '#up' }], sitePolicy: allowAll() }, opts('t-up'));
+            expect(seen.results[0].text).toBe('');
         }, 60000);
 
         it('파일 검사에서 거절되면 실행하지 않고 upload_rejected 를 남긴다', async () => {
@@ -592,14 +619,20 @@ describeIfChrome('BridgeCore — 다운로드 (실제 Chrome)', () => {
         expect(staged()).toEqual([]);
     }, 60000);
 
-    // 마지막에 둔다 — 연결을 닫는다. CDP 설정은 연결에 묶여 닫히면 Chrome 기본값으로 돌아간다(설계 B-8).
-    it('내려받는 페이지를 띄워 둔 채 연결이 닫혀도 연결 폴더에 쓰지 않는다 — 기본 폴더도 대기 폴더', async () => {
+    // 마지막에 둔다 — 연결을 닫는다. 파이프가 닫히면 Chrome 이 스스로 끝난다(보안 점검 F-1) — 호스트가 갑자기 죽었을 때와 같다.
+    it('내려받는 페이지를 띄워 둔 채 연결이 닫히면 Chrome 이 스스로 끝나고 연결 폴더에 쓰지 않는다', async () => {
         const out = await browse('closed', [{ type: 'goto', url: `${origin}/later?ms=1500` }]);
         expect(out.ok).toBe(true);
-        (LocalBrowser.forProfile(profile) as unknown as { cdp: { close(): void } }).cdp.close(); // 헬퍼의 연결만 끊긴다 — Chrome·페이지는 남는다
-        await new Promise((r) => setTimeout(r, 4000));
+        const b = LocalBrowser.forProfile(profile) as unknown as { cdp: { close(): void }; proc: import('child_process').ChildProcess };
+        const { proc } = b;
+        const exited = new Promise((r) => { proc.once('exit', r); });
+        b.cdp.close();
+        await exited;
+        expect(proc.killed).toBe(false); // 우리가 끈 것이 아니다
+        await new Promise((r) => setTimeout(r, 2000));
         expect(fs.readdirSync(path.join(folder, 'closed'))).toEqual([]);
-        expect(staged()).toEqual(['report.txt']); // 서버 이름 그대로 대기 폴더에 남는다 — 누구도 옮기지 않고 다음 기동이 지운다
+        // 다음 요청은 새로 띄운다
+        expect((await browse('closed', [{ type: 'goto', url: `${origin}/` }])).ok).toBe(true);
     }, 60000);
 });
 

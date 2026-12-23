@@ -93,4 +93,14 @@ describeOrSkip('UserManager.getAllUsers — 최근 가입순 정렬 (TEMP 표)',
         expect(await ids({ search: 'U-0', page: 2, limit: 3 })).toEqual({ ids: ['u-03', 'u-02', 'u-01'], total: 6 });
         expect(await ids({ role: 'user', search: 'tie' })).toEqual({ ids: ['u-tie-b', 'u-tie-a'], total: 2 });
     });
+
+    it('⑤ 검색어의 % _ \\ 는 글자 그대로 찾는다', async () => {
+        for (const search of ['%', 'u_tie', 'u%tie', '\\']) expect({ search, ...(await ids({ search })) }).toEqual({ search, ids: [], total: 0 });
+        await client.query(`INSERT INTO users (id, username, password_hash, role, created_at) VALUES ('u-lit', '100%_\\x', 'x', 'user', '2026-10-08T00:00:00Z')`);
+        try {
+            for (const search of ['0%_', '_\\X']) expect({ search, ...(await ids({ search })) }).toEqual({ search, ids: ['u-lit'], total: 1 });
+        } finally {
+            await client.query(`DELETE FROM users WHERE id = 'u-lit'`);
+        }
+    });
 });

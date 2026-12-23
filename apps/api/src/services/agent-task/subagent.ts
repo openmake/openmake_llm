@@ -20,6 +20,7 @@ import type { LLMClient } from '../../llm';
 import type { ChatMessage, ToolCall, ToolDefinition, UsageMetrics } from '../../llm/types';
 import { getToolRuntime } from '../../runtime-ports/tool-runtime';
 import type { UserContext } from '../../tool-contract/types';
+import { canonicalizeToolNames } from '../../tool-contract/canonical-tool-name';
 import type { TaskSandboxConfig } from '../../config/task-sandbox';
 import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
 import { requiresApproval, getApprovalRegistry, auditAutoRejected } from '../task-sandbox/approval-gate';
@@ -260,6 +261,8 @@ export async function runSubagent(p: SubagentParams): Promise<string> {
                 return partialSubagentResult('tokens', result.content || '');
             }
 
+            // 노출 목록 대조·승인 판정·기록·실행이 모두 같은 이름을 보게 별칭부터 실제 이름으로 바꾼다
+            await canonicalizeToolNames(mcp, String(p.userCtx.userId), (result.tool_calls ?? []).map((tc) => tc.function));
             conversation.push({
                 role: 'assistant',
                 content: result.content,

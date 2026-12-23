@@ -10,8 +10,9 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { execFileSync } from 'child_process';
-import { FALLBACK_CHILD_PATH, PATH_PROBE_ENV_EXTRA_POSIX, PATH_PROBE_TIMEOUT_MS } from './constants';
+import { FALLBACK_CHILD_PATH, MISE_SHIMS_SUBPATH, PATH_PROBE_ENV_EXTRA_POSIX, PATH_PROBE_TIMEOUT_MS } from './constants';
 import { buildExecEnv } from './exec-env';
+import { pathListSeparator } from './platform';
 import { wrapInSandbox } from './sandbox';
 
 /** execPath(`:` 구분) 안에 실행 가능한 bin 이 있는가. */
@@ -19,6 +20,24 @@ export function onPath(bin: string, execPath: string): boolean {
     return execPath.split(':').filter(Boolean).some((d) => {
         try { fs.accessSync(path.join(d, bin), fs.constants.X_OK); return true; } catch { return false; }
     });
+}
+
+/**
+ * execPath 에서 실행 파일 bin 의 절대경로(없으면 null) — 샌드박스 없이 띄우는 자식은 이름이 아니라 이 경로로 띄운다. Windows 는 이름만
+ * 주면 PATH 보다 **자식의 cwd(연결 폴더)를 먼저** 뒤져(libuv `search_path`), 서버가 폴더에 쓴 `git.exe` 가 떴다(보안 점검 B-1).
+ * notUnder 를 주면 그 폴더(realpath) 안의 것은 고르지 않는다 — 확인을 거치지 않는 git 용(npx 는 폴더의 `node_modules/.bin` 을 PATH 에 넣는다).
+ */
+export function findOnPath(bin: string, execPath: string, notUnder?: string, platform: NodeJS.Platform = process.platform): string | null {
+    const under = (p: string): boolean => notUnder !== undefined && (p === notUnder || p.startsWith(notUnder + path.sep));
+    for (const d of execPath.split(pathListSeparator(platform))) {
+        if (!path.isAbsolute(d)) continue;
+        const p = path.join(d, platform === 'win32' ? `${bin}.exe` : bin);
+        try {
+            fs.accessSync(p, fs.constants.X_OK);
+            if (fs.statSync(p).isFile() && !under(p) && !under(fs.realpathSync.native(p))) return p;
+        } catch { /* 이 항목에는 없다 */ }
+    }
+    return null;
 }
 
 const isAbsEntry = (p: string): boolean => p.startsWith('/');
@@ -48,7 +67,7 @@ export function resolveExecPath(folderRoot: string | null, toolSandbox?: string 
     } catch { /* 로그인 셸 실패 → 아래 폴백만 사용 */ }
     parts.push(...(process.env.PATH || '').split(':'));
     parts.push('/opt/homebrew/bin', '/usr/local/bin',
-        path.join(os.homedir(), '.local/bin'), path.join(os.homedir(), '.local/share/mise/shims'));
+        path.join(os.homedir(), '.local/bin'), path.join(os.homedir(), MISE_SHIMS_SUBPATH));
     // 절대경로 항목만 — 상대 항목(`.`·`bin`)은 자식 cwd(연결 폴더) 기준으로 풀려 폴더의 파일을 고를 수 있다(설계 D-5).
     const base = [...new Set(parts.filter(isAbsEntry))].join(':');
     let merged = base;
@@ -62,4 +81,16 @@ export function resolveExecPath(folderRoot: string | null, toolSandbox?: string 
         merged = [...new Set([...misePaths, ...base.split(':')])].join(':');
     } catch { /* mise 부재/미신뢰 설정/감싼 실행 실패(65·71 포함) — base 만 사용 */ }
     return merged;
+}
+
+/**
+ * 샌드박스가 꺼진 기기의 exec PATH — `mise bin-paths` 를 띄우지 않는다. 연결 폴더의 mise 설정은 `exec()` 로 명령을 돌리고, 신뢰는 내용이
+ * 아니라 **경로**에 걸려 서버가 `write` 로 고친 설정이 확인 없이 돌았다(2026-12-23 실측, 보안 점검 B-1). 대신 mise shim 폴더를 맨 앞에
+ * 둔다 — 프로젝트 판은 shim 이 뜰 때, 곧 사용자가 확인한 명령 안에서 고른다. Windows 는 resolveExecPath 와 같다(mise 관행 없음).
+ */
+export function unsandboxedExecPath(): string {
+    const base = resolveExecPath(null, null);
+    const shims = path.join(os.homedir(), MISE_SHIMS_SUBPATH);
+    if (process.platform === 'win32' || !fs.existsSync(shims)) return base;
+    return [shims, ...base.split(':').filter((p) => p !== shims)].join(':');
 }

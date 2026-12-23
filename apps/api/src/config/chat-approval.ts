@@ -6,7 +6,7 @@
  * @module config/chat-approval
  */
 import type { TaskSandboxApprovalPolicy } from './task-sandbox';
-import { boolEnvDefault, isProductionEnv } from './secure-defaults';
+import { boolEnvDefault, isRelaxedEnv } from './secure-defaults';
 
 /** PURE: env 승인 정책 — 'all'|'high-risk'|'none' 만 받고 그 밖은 undefined(기본을 쓰게). */
 export function parseApprovalPolicy(raw: string | undefined): TaskSandboxApprovalPolicy | undefined {
@@ -227,7 +227,7 @@ const USER_SITE_READ = {
 
 export const CHAT_TOOL_APPROVAL = {
     /** 채팅 기본 승인 정책 — CHAT_TOOL_APPROVAL_POLICY. 조직 하한(TOOL_APPROVAL_POLICY_MIN)과 더 엄격한 쪽을 쓴다. */
-    POLICY: parseApprovalPolicy(process.env.CHAT_TOOL_APPROVAL_POLICY) ?? (isProductionEnv() ? 'high-risk' : 'none'),
+    POLICY: parseApprovalPolicy(process.env.CHAT_TOOL_APPROVAL_POLICY) ?? (isRelaxedEnv() ? 'none' : 'high-risk'),
     /** 승인 대기 상한(ms) — 넘으면 거절(timeout)로 끝낸다. 대화 중이라 agent-task(30분)보다 짧다. CHAT_TOOL_APPROVAL_TIMEOUT_MS */
     TIMEOUT_MS: positiveIntOr(process.env.CHAT_TOOL_APPROVAL_TIMEOUT_MS, 120_000),
     /** 오염 문맥 판정 — 외부 내용(검색·MCP·브라우저 결과)이 들어온 대화에서 읽기 아닌 도구도 묻는다. CHAT_TOOL_APPROVAL_TAINT */

@@ -21,6 +21,12 @@ const mockGetUserById = jest.fn();
 const mockChangePassword = jest.fn();
 const mockChangeRole = jest.fn();
 const mockUpdateLastLogin = jest.fn();
+const mockResetUnverifiedAccount = jest.fn();
+const mockLogAudit = jest.fn();
+
+jest.mock('../services/AuditService', () => ({
+    getAuditService: () => ({ logAudit: (...args: unknown[]) => mockLogAudit(...args) }),
+}));
 
 jest.mock('../data/user-manager', () => ({
     getUserManager: jest.fn().mockReturnValue({
@@ -84,6 +90,7 @@ function makePublicUser(overrides: Partial<PublicUser> = {}): PublicUser {
         id: 'user-001',
         email: 'user@example.com',
         role: 'user',
+        is_active: true,
         created_at: '2026-01-01T00:00:00.000Z',
         ...overrides,
     } as PublicUser;
@@ -108,7 +115,11 @@ beforeEach(() => {
         changePassword: mockChangePassword,
         changeRole: mockChangeRole,
         updateLastLogin: mockUpdateLastLogin,
+        resetUnverifiedAccount: mockResetUnverifiedAccount,
     });
+    mockResetUnverifiedAccount.mockReset().mockResolvedValue({ revokedApiKeys: 0 });
+    mockLogAudit.mockReset().mockResolvedValue(undefined);
+    (generateToken as jest.Mock).mockReset();
 
     (generateToken as jest.Mock).mockReturnValue('jwt-token-abc');
 
@@ -124,7 +135,7 @@ beforeEach(() => {
     mockAuthenticate.mockResolvedValue(null);
     mockGetUserByEmail.mockResolvedValue(null);
     mockGetUserById.mockResolvedValue(null);
-    mockChangePassword.mockResolvedValue(false);
+    mockChangePassword.mockResolvedValue(null);
     mockChangeRole.mockResolvedValue(null);
     mockUpdateLastLogin.mockResolvedValue(undefined);
 });
@@ -263,6 +274,7 @@ describe('AuthService', () => {
 
         test('성공 시 success=true, token, user를 반환한다', async () => {
             mockAuthenticate.mockResolvedValue(makePublicUser());
+            mockGetUserById.mockResolvedValue(makePublicUser());
             const result = await service.login({ email: 'user@example.com', password: VALID_PASSWORD });
             expect(result.success).toBe(true);
             expect(result.token).toBe('jwt-token-abc');
@@ -272,8 +284,20 @@ describe('AuthService', () => {
         test('성공 시 generateToken이 user와 함께 호출된다', async () => {
             const user = makePublicUser();
             mockAuthenticate.mockResolvedValue(user);
-            await service.login({ email: 'user@example.com', password: VALID_PASSWORD });
-            expect(generateToken).toHaveBeenCalledWith(user);
+            mockGetUserById.mockResolvedValue(user);
+            const result = await service.login({ email: 'user@example.com', password: VALID_PASSWORD });
+            expect(generateToken).toHaveBeenCalledWith(user, result.issuedAtSec);
+        });
+
+        test.each([
+            ['무효화 시각이 바뀌었으면', { tokens_valid_after: new Date().toISOString() }],
+            ['비활성으로 바뀌었으면', { is_active: false }],
+        ])('비밀번호를 맞춘 뒤 다시 읽은 계정의 %s 같은 문구로 거절한다(보안 점검 G-3)', async (_name, changed) => {
+            mockAuthenticate.mockResolvedValue(makePublicUser());
+            mockGetUserById.mockResolvedValue({ ...makePublicUser(), ...changed });
+            const result = await service.login({ email: 'user@example.com', password: VALID_PASSWORD });
+            expect(result).toEqual({ success: false, error: '이메일 또는 비밀번호가 올바르지 않습니다' });
+            expect(generateToken).not.toHaveBeenCalled();
         });
     });
 
@@ -287,6 +311,8 @@ describe('AuthService', () => {
             currentPassword: VALID_PASSWORD,
             newPassword: 'NewSecure@456',
         };
+
+        const CUT_AT = Date.UTC(2026, 0, 1);
 
         test('현재 비밀번호가 없으면 실패를 반환한다', async () => {
             const result = await service.changePassword({ ...baseData, currentPassword: '' });
@@ -313,23 +339,42 @@ describe('AuthService', () => {
 
         test('성공 시 success를 반환한다', async () => {
             mockAuthenticate.mockResolvedValue(makePublicUser());
-            mockChangePassword.mockResolvedValue(true);
+            mockChangePassword.mockResolvedValue(CUT_AT);
             const result = await service.changePassword(baseData);
             expect(result.success).toBe(true);
         });
 
+        // 보안 점검 H-10 — 이전 토큰을 끊은 시각이 다음 초라 그때까지 기다린 뒤 발급할 시각을 정한다
+        test('끊은 시각이 지난 뒤의 발급 시각과 계정을 돌려준다', async () => {
+            const cutAt = Date.now() + 120;
+            mockAuthenticate.mockResolvedValue(makePublicUser());
+            mockChangePassword.mockResolvedValue(cutAt);
+            mockGetUserById.mockResolvedValue(makePublicUser({ tokens_valid_after: new Date(cutAt).toISOString() }));
+            const result = await service.changePassword(baseData);
+            expect(Date.now()).toBeGreaterThanOrEqual(cutAt);
+            expect(result.user?.id).toBe('user-001');
+            expect(result.issuedAtSec).toBeGreaterThanOrEqual(Math.floor(cutAt / 1000));
+        });
+
+        test('기다리는 사이 다시 끊겼으면 계정도 발급 시각도 돌려주지 않는다', async () => {
+            mockAuthenticate.mockResolvedValue(makePublicUser());
+            mockChangePassword.mockResolvedValue(CUT_AT);
+            mockGetUserById.mockResolvedValue(makePublicUser({ tokens_valid_after: new Date(CUT_AT + 1).toISOString() }));
+            expect(await service.changePassword(baseData)).toEqual({ success: true });
+        });
+
         test('userManager.changePassword에 userId와 새 비밀번호를 전달한다', async () => {
             mockAuthenticate.mockResolvedValue(makePublicUser());
-            mockChangePassword.mockResolvedValue(true);
+            mockChangePassword.mockResolvedValue(CUT_AT);
             await service.changePassword(baseData);
-            expect(mockChangePassword).toHaveBeenCalledWith('user-001', 'NewSecure@456');
+            expect(mockChangePassword).toHaveBeenCalledWith('user-001', 'NewSecure@456', expect.any(Date));
         });
 
         // 보안 점검 A2 — 비밀번호를 바꾸면 그 전에 발급된 토큰·세션은 모두 못 쓴다. 토큰 무효화 기준 시각은
         // userManager.changePassword 의 같은 UPDATE 가 쓰고(user-manager-auth-lookup.test), 서비스는 세션 맵을 비운다.
         test('성공 시 세션 맵을 userId 로 1회 비운다', async () => {
             mockAuthenticate.mockResolvedValue(makePublicUser());
-            mockChangePassword.mockResolvedValue(true);
+            mockChangePassword.mockResolvedValue(CUT_AT);
             await service.changePassword(baseData);
             expect(clearSessionsForUser).toHaveBeenCalledTimes(1);
             expect(clearSessionsForUser).toHaveBeenCalledWith('user-001');
@@ -339,7 +384,7 @@ describe('AuthService', () => {
             mockAuthenticate.mockResolvedValue(null);
             await service.changePassword(baseData);
             mockAuthenticate.mockResolvedValue(makePublicUser());
-            mockChangePassword.mockResolvedValue(false);
+            mockChangePassword.mockResolvedValue(null);
             await service.changePassword(baseData);
             expect(clearSessionsForUser).not.toHaveBeenCalled();
         });
@@ -351,7 +396,7 @@ describe('AuthService', () => {
     describe('findOrCreateOAuthUser', () => {
         test('기존 사용자가 있으면 신규 생성하지 않는다', async () => {
             const existingUser = makePublicUser({ email: 'user@example.com', role: 'user' });
-            mockGetUserByEmail.mockResolvedValue({ id: 'user-001', email: 'user@example.com', password: 'hash', role: 'user' });
+            mockGetUserByEmail.mockResolvedValue({ id: 'user-001', email: 'user@example.com', password: 'hash', role: 'user', emailVerified: true });
             mockGetUserById.mockResolvedValue(existingUser);
 
             const result = await service.findOrCreateOAuthUser('user@example.com', 'google');
@@ -361,7 +406,7 @@ describe('AuthService', () => {
         });
 
         test('기존 사용자이면 token이 생성된다', async () => {
-            mockGetUserByEmail.mockResolvedValue({ id: 'user-001', email: 'user@example.com', password: 'hash', role: 'user' });
+            mockGetUserByEmail.mockResolvedValue({ id: 'user-001', email: 'user@example.com', password: 'hash', role: 'user', emailVerified: true });
             mockGetUserById.mockResolvedValue(makePublicUser());
 
             const result = await service.findOrCreateOAuthUser('user@example.com', 'google');
@@ -427,7 +472,7 @@ describe('AuthService', () => {
 
         test('기존 사용자가 어드민 이메일이고 user 역할이면 어드민으로 승격된다', async () => {
             const existingUser = makePublicUser({ email: 'admin@example.com', role: 'user' });
-            mockGetUserByEmail.mockResolvedValue({ id: 'user-001', email: 'admin@example.com', password: 'hash', role: 'user' });
+            mockGetUserByEmail.mockResolvedValue({ id: 'user-001', email: 'admin@example.com', password: 'hash', role: 'user', emailVerified: true });
             mockGetUserById.mockResolvedValue(existingUser);
             mockChangeRole.mockResolvedValue(makePublicUser({ role: 'admin' }));
 
@@ -438,12 +483,71 @@ describe('AuthService', () => {
 
         test('기존 사용자가 이미 어드민이면 승격 호출 안 함', async () => {
             const existingUser = makePublicUser({ email: 'admin@example.com', role: 'admin' });
-            mockGetUserByEmail.mockResolvedValue({ id: 'user-001', email: 'admin@example.com', password: 'hash', role: 'admin' });
+            mockGetUserByEmail.mockResolvedValue({ id: 'user-001', email: 'admin@example.com', password: 'hash', role: 'admin', emailVerified: true });
             mockGetUserById.mockResolvedValue(existingUser);
 
             await service.findOrCreateOAuthUser('admin@example.com', 'google');
 
             expect(mockChangeRole).not.toHaveBeenCalled();
+        });
+
+        // 보안 점검 A1-1 — 셀프 가입은 이메일 소유를 확인하지 않으므로, 미확인 계정의 기존 자격증명은 붙이기 전에 폐기한다.
+        test('신규 OAuth 계정은 이메일 확인됨으로 만든다', async () => {
+            mockCreateUser.mockResolvedValue(makePublicUser());
+            await service.findOrCreateOAuthUser('newuser@example.com', 'google');
+            expect(mockCreateUser).toHaveBeenCalledWith(expect.objectContaining({ emailVerified: true }));
+        });
+
+        test('셀프 가입은 이메일 확인됨으로 표시하지 않는다', async () => {
+            mockCreateUser.mockResolvedValue(makePublicUser());
+            await service.register({ email: 'user@example.com', password: VALID_PASSWORD });
+            expect(mockCreateUser.mock.calls[0][0].emailVerified).toBeUndefined();
+        });
+
+        test('미확인 기존 계정이면 자격증명 폐기 → 승격 → 토큰 발급 순서이고 감사에 남긴다', async () => {
+            const order: string[] = [];
+            mockGetUserByEmail.mockResolvedValue({ id: 'user-001', email: 'admin@example.com', password: 'hash', role: 'user', emailVerified: false });
+            mockGetUserById.mockResolvedValue(makePublicUser({ email: 'admin@example.com', role: 'user' }));
+            mockResetUnverifiedAccount.mockImplementation(async () => { order.push('reset'); return { revokedApiKeys: 2 }; });
+            mockChangeRole.mockImplementation(async () => { order.push('promote'); return null; });
+            (generateToken as jest.Mock).mockImplementation(() => { order.push('token'); return 'jwt-token-abc'; });
+
+            const result = await service.findOrCreateOAuthUser('admin@example.com', 'google');
+
+            expect(result.success).toBe(true);
+            expect(order).toEqual(['reset', 'promote', 'token']);
+            expect(clearSessionsForUser).toHaveBeenCalledWith('user-001');
+            expect(mockLogAudit).toHaveBeenCalledWith(expect.objectContaining({
+                action: 'user.unverified_credentials_revoked',
+                userId: 'user-001',
+                details: { provider: 'google', revokedApiKeys: 2 },
+            }));
+        });
+
+        test('확인된 기존 계정이면 자격증명을 건드리지 않는다', async () => {
+            mockGetUserByEmail.mockResolvedValue({ id: 'user-001', email: 'user@example.com', password: 'hash', role: 'user', emailVerified: true });
+            mockGetUserById.mockResolvedValue(makePublicUser());
+            await service.findOrCreateOAuthUser('user@example.com', 'google');
+            expect(mockResetUnverifiedAccount).not.toHaveBeenCalled();
+            expect(clearSessionsForUser).not.toHaveBeenCalled();
+            expect(mockLogAudit).not.toHaveBeenCalled();
+        });
+
+        test('폐기에 실패하면 승격도 토큰 발급도 하지 않는다', async () => {
+            mockGetUserByEmail.mockResolvedValue({ id: 'user-001', email: 'admin@example.com', password: 'hash', role: 'user', emailVerified: false });
+            mockGetUserById.mockResolvedValue(makePublicUser({ email: 'admin@example.com' }));
+            mockResetUnverifiedAccount.mockRejectedValue(new Error('db down'));
+            await expect(service.findOrCreateOAuthUser('admin@example.com', 'google')).rejects.toThrow('db down');
+            expect(mockChangeRole).not.toHaveBeenCalled();
+            expect(generateToken).not.toHaveBeenCalled();
+        });
+
+        test('감사 기록이 실패해도 폐기가 끝난 로그인은 성공한다', async () => {
+            mockGetUserByEmail.mockResolvedValue({ id: 'user-001', email: 'user@example.com', password: 'hash', role: 'user', emailVerified: false });
+            mockGetUserById.mockResolvedValue(makePublicUser());
+            mockLogAudit.mockRejectedValue(new Error('audit down'));
+            const result = await service.findOrCreateOAuthUser('user@example.com', 'google');
+            expect(result.success).toBe(true);
         });
     });
 

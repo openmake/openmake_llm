@@ -15,13 +15,12 @@ import { Router, Request, Response } from 'express';
 import { createLogger } from '../utils/logger';
 import { success, badRequest, notFound, serviceUnavailable } from '../utils/api-response';
 import { asyncHandler } from '../utils/error-handler';
-import { assertResourceOwnerOrAdmin } from '../auth/ownership';
 import { getPool } from '../data/models/unified-database';
 import { AgentTaskRepository } from '../data/repositories/agent-task-repository';
 import { getApprovalRegistry } from '../services/task-sandbox/approval-gate';
 import { answerHandoffQuestion } from '../services/task-sandbox/browser-handoff-answer';
 import { isBrowserHandoffQuestion } from '../data/repositories/agent-task-approval-repository';
-import { AGENT_TASK_LIMITS, APPROVAL_RECENT_WINDOW_MS } from '../config/runtime-limits';
+import { AGENT_TASK_LIMITS } from '../config/runtime-limits';
 import { loadOwnedTask } from './agent-task.helpers';
 import { membershipsFor } from '../services/org/membership-cache';
 import { OrganizationRepository } from '../data/repositories/organization-repository';
@@ -107,13 +106,14 @@ router.get('/approvals/pending', asyncHandler(async (req: Request, res: Response
  */
 router.post('/approvals/:approvalId/revoke', asyncHandler(async (req: Request, res: Response) => {
     const { approvalId } = req.params;
-    const recent = await getApprovalRegistry().recent(String(req.user!.id), APPROVAL_RECENT_WINDOW_MS);
-    const row = recent.find((r) => r.approval_id === approvalId);
-    if (row) assertResourceOwnerOrAdmin(row.user_id, String(req.user!.id), req.user!.role || 'user');
-    const result = await getApprovalRegistry().revoke(approvalId, String(req.user!.id));
+    const registry = getApprovalRegistry();
+    const approval = await registry.find(approvalId);
+    if (!approval) return res.status(404).json(notFound('철회할 승인을 찾을 수 없습니다.'));
+    assertApprovalActor(approval, req.user!);
+    const result = await registry.revoke(approvalId, String(req.user!.id), req.user!.role === 'admin');
     if (result === 'not_found') return res.status(404).json(notFound('철회할 승인을 찾을 수 없습니다.'));
     if (result === 'consumed') return res.status(409).json(badRequest('이미 실행에 사용된 승인은 철회할 수 없습니다.'));
-    if (row) void notifyApprovalChange({ userId: row.user_id, taskId: row.task_id, approvalId, reason: 'revoked' });
+    void notifyApprovalChange({ userId: approval.userId, taskId: approval.taskId, approvalId, reason: 'revoked' });
     res.json(success({ approvalId, status: 'revoked' }));
 }));
 

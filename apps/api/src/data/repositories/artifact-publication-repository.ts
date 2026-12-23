@@ -55,15 +55,13 @@ function isUuid(s: string): boolean {
 export class ArtifactPublicationRepository extends BaseRepository {
     /**
      * publication upsert — 논리적 artifact 당 1건. 같은 (session_id, artifact_id) 가 있으면 UPDATE.
-     * visibility='link' 이고 기존 토큰이 없으면 새 share_token 생성(멱등 재사용).
+     *
+     * share_token 은 link 인 동안만 산다. link 를 그대로 다시 게시하면 토큰을 유지하고(이미 나눠 준 주소가 계속 열린다),
+     * 다른 공개 범위로 바꾸면 지운다 — 다시 link 로 바꿔도 새 토큰이라 예전에 나눠 준 `?k=` 는 되살아나지 않는다.
+     * 판정은 저장된 행을 보고 SQL 안에서 한다(읽고 쓰는 사이에 다른 요청이 끼어도 옛 토큰이 남지 않게).
      */
     async upsert(input: UpsertPublicationInput): Promise<ArtifactPublicationRow> {
-        const existing = await this.getByArtifact(input.sessionId, input.artifactId);
-        // link 면 토큰 유지/생성, 그 외 visibility 면 토큰 보존(나중에 다시 link 전환 시 재사용).
-        let shareToken = existing?.share_token ?? null;
-        if (input.visibility === 'link' && !shareToken) {
-            shareToken = generateShareToken();
-        }
+        const shareToken = input.visibility === 'link' ? generateShareToken() : null;
 
         const r = await this.query<ArtifactPublicationRow>(
             `INSERT INTO artifact_publications
@@ -71,7 +69,9 @@ export class ArtifactPublicationRepository extends BaseRepository {
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
              ON CONFLICT (session_id, artifact_id) DO UPDATE SET
                 visibility    = EXCLUDED.visibility,
-                share_token   = EXCLUDED.share_token,
+                share_token   = CASE WHEN EXCLUDED.visibility = 'link' AND artifact_publications.visibility = 'link'
+                                     THEN COALESCE(artifact_publications.share_token, EXCLUDED.share_token)
+                                     ELSE EXCLUDED.share_token END,
                 shared_version = EXCLUDED.shared_version,
                 icon          = COALESCE(EXCLUDED.icon, artifact_publications.icon),
                 title         = COALESCE(EXCLUDED.title, artifact_publications.title),

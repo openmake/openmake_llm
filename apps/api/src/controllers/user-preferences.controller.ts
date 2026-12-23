@@ -12,6 +12,7 @@
  * Endpoints:
  *   GET  /api/users/me/custom-instructions   — { customInstructions: string | null }
  *   PUT  /api/users/me/custom-instructions   — { customInstructions: string } body
+ *   DELETE /api/users/me/account-protection-notice — 확인한 보안 알림 치우기(H-2)
  *   GET  /api/users/me/organizations         — { organizations: OrgMembership[], activeOrgId } (F22 Phase A)
  *   PUT  /api/users/me/active-organization   — { orgId: string | null } — 멤버인 조직만 활성화 가능
  *
@@ -28,6 +29,7 @@ import { requireAuth } from '../auth/middleware';
 import { validate } from '../middlewares/validation';
 import { getPool } from '../data/models/unified-database';
 import { UserRepository } from '../data/repositories/user-repository';
+import { ACCOUNT_PROTECTION_NOTICE_KEY } from '../data/account-protection-notice';
 import { createLogger } from '../utils/logger';
 import { success, internalError, unauthorized, badRequest } from '../utils/api-response';
 import { membershipsFor, activeOrgFor, clearOrgMembershipCache } from '../services/org/membership-cache';
@@ -165,6 +167,25 @@ export function createUserPreferencesController(): Router {
         } catch (err) {
             log.error('preferences 갱신 실패:', err);
             res.status(500).json(internalError('설정 저장 실패'));
+        }
+    });
+
+    /**
+     * DELETE /api/users/me/account-protection-notice — 확인한 보안 알림을 치운다(보안 점검 H-2).
+     * 알림은 서버가 적고 GET /preferences 의 accountProtectionNotice 로 내려간다. 없어도 성공이다.
+     */
+    router.delete('/account-protection-notice', requireAuth, async (req: Request, res: Response) => {
+        const userId = getUserId(req);
+        if (!userId) {
+            res.status(401).json(unauthorized('사용자 식별 실패'));
+            return;
+        }
+        try {
+            await new UserRepository(getPool()).removePreference(userId, ACCOUNT_PROTECTION_NOTICE_KEY);
+            res.json(success({ dismissed: true }));
+        } catch (err) {
+            log.error('보안 알림 확인 처리 실패:', err);
+            res.status(500).json(internalError('알림 확인 처리 실패'));
         }
     });
 

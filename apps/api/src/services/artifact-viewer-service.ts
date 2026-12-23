@@ -7,7 +7,8 @@
  * 별도 오리진 nginx 컨테이너가 strict CSP 로 서빙(외부요청 0).
  *
  * 보안 모델:
- *   - 별도 오리진 = 앱과 격리 (쿠키/스토리지 분리)
+ *   - 별도 오리진 + 샌드박스(nginx 응답 헤더 `sandbox`, allow-same-origin 없음) = 문서가 불투명 출처라 앱과
+ *     같은 상위 도메인에 있어도 쿠키를 심지 못하고, 게시물끼리 저장소를 읽지 못한다
  *   - strict CSP: default-src 'none'; connect-src 'none' (네트워크 차단);
  *     script-src 'self' + (html 자체 인라인 스크립트는 sha256 해시 화이트리스트)
  *   - 라이브러리(mermaid/chart/react)는 뷰어 오리진에 self-host(/vendor) → 외부 CDN 0
@@ -156,35 +157,32 @@ function buildHtmlKind(input: BuildInput): BuiltViewer {
     while ((m = SCRIPT_RE.exec(raw)) !== null) {
         hashes.push(cspHash(m[1]));
     }
-    const scriptSrc = ["'self'", ...hashes].join(' ');
-    const csp = cspContent(scriptSrc);
-    const chromeStyle = `<style>${CHROME_CSS}</style>`;
-    const meta = `<meta http-equiv="Content-Security-Policy" content="${csp}">`;
-    const bar = chromeBar(input);
+    // 보안 정책은 본문에서 자리를 찾아 끼우지 않고 문서 맨 앞에 둔다 — 주석 속 `<head>` 나 `<header>` 에 걸리면
+    // 정책이 통째로 사라진다. 뒤에 오는 본문의 <html>·<head> 는 브라우저가 이미 연 문서에 합친다.
+    const prologue = [
+        '<!doctype html>',
+        '<meta charset="utf-8">',
+        `<meta http-equiv="Content-Security-Policy" content="${cspContent(hashes)}">`,
+        `<style>${CHROME_CSS}</style>`,
+    ].join('\n');
+    const body = raw.replace(LEADING_BOM_AND_DOCTYPE, '');
+    return { html: `${prologue}\n${withChromeBar(body, chromeBar(input))}`, needsUnsafeEval: false };
+}
 
-    // <head> 에 meta+style 주입, <body> 직후 chrome 바 주입. 없으면 셸로 감쌈.
-    let html = raw;
-    if (/<head[^>]*>/i.test(html)) {
-        html = html.replace(/<head[^>]*>/i, (h) => `${h}\n${meta}\n${chromeStyle}`);
-    } else if (/<html[^>]*>/i.test(html)) {
-        html = html.replace(/<html[^>]*>/i, (h) => `${h}<head>${meta}${chromeStyle}</head>`);
-    } else {
-        html = `<!doctype html><html><head><meta charset="utf-8">${meta}${chromeStyle}</head><body>${html}</body></html>`;
-    }
-    if (/<body[^>]*>/i.test(html)) {
-        html = html.replace(/<body[^>]*>/i, (b) => `${b}\n${bar}`);
-    } else {
-        html = html.replace(/<\/head>/i, `</head><body>${bar}`);
-    }
-    return { html, needsUnsafeEval: false };
+/** 문서 맨 앞의 BOM 과 doctype — 앞에 우리 것을 붙이므로 떼어 낸다. */
+const LEADING_BOM_AND_DOCTYPE = /^\uFEFF?\s*(?:<!doctype[^>]*>)?/i;
+
+/** 제목 바를 `<body>` 바로 뒤(없으면 `</head>` 뒤, 그것도 없으면 맨 앞)에 넣는다. 표시용이라 자리를 잘못 찾아도 안전하다. */
+function withChromeBar(html: string, bar: string): string {
+    if (/<body[^>]*>/i.test(html)) return html.replace(/<body[^>]*>/i, (tag) => `${tag}\n${bar}`);
+    if (/<\/head>/i.test(html)) return html.replace(/<\/head>/i, (tag) => `${tag}<body>${bar}`);
+    return `${bar}\n${html}`;
 }
 
 /** 그 외 종류 — 템플릿 + data island + vendored bootstrap. */
 function buildTemplatedKind(input: BuildInput, bootstrap: string, runtimeTags = ''): BuiltViewer {
     const needsUnsafeEval = input.kind === 'react' && ARTIFACT_VIEWER.reactNeedsUnsafeEval;
-    const scriptSrcParts = ["'self'"];
-    if (needsUnsafeEval) scriptSrcParts.push("'unsafe-eval'");
-    const csp = cspContent(scriptSrcParts.join(' '));
+    const csp = cspContent(needsUnsafeEval ? ["'unsafe-eval'"] : []);
 
     const dataIsland = `<script type="application/json" id="__av_data">${escJson(JSON.stringify({
         kind: input.kind,
@@ -212,18 +210,22 @@ ${runtimeTags}<script src="${escHtml(bootstrap)}"></script>
 }
 
 /**
- * strict CSP 본문 — scriptSrc 만 종류별로 다름.
+ * strict CSP 본문 — 허용 스크립트(인라인 해시·'unsafe-eval')만 종류별로 다름.
  * 신뢰 CDN(안 B)을 script/style/img/font 에 허용하되 connect-src 는 'none' 유지
  * (데이터 유출·임의 호스트 fetch 차단). Three.js 등 CDN 라이브러리 렌더 가능.
+ *
+ * 문서는 샌드박스(불투명 출처)로 열린다 — 'self' 를 문서 주소로 볼지 출처로 볼지가 브라우저마다 다를 수 있어
+ * 뷰어 주소를 함께 적는다. connect-src·object-src·base-uri·form-action 은 뷰어 nginx 의 응답 헤더에도 같은 값으로 있다.
  */
-function cspContent(scriptSrc: string): string {
+function cspContent(extraScriptSources: string[]): string {
+    const viewer = `'self' ${ARTIFACT_VIEWER.origin}`;
     const cdn = ARTIFACT_VIEWER.trustedCdns.length ? ' ' + ARTIFACT_VIEWER.trustedCdns.join(' ') : '';
     return [
         "default-src 'none'",
-        `script-src ${scriptSrc}${cdn}`,
-        `style-src 'self' 'unsafe-inline'${cdn}`,
-        `img-src 'self' data:${cdn}`,
-        `font-src 'self' data:${cdn}`,
+        `script-src ${[viewer, ...extraScriptSources].join(' ')}${cdn}`,
+        `style-src ${viewer} 'unsafe-inline'${cdn}`,
+        `img-src ${viewer} data:${cdn}`,
+        `font-src ${viewer} data:${cdn}`,
         "media-src data:",
         "connect-src 'none'",
         "object-src 'none'",
@@ -381,6 +383,26 @@ export function verifyAccessToken(pubId: string, token: string): boolean {
     const a = Buffer.from(sig);
     const b = Buffer.from(expected);
     return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/**
+ * 뷰어가 서빙하는 문서 주소는 이 둘뿐이다 — `/a/<pubId>/` 와 `/a/<pubId>/index.html`.
+ * 그 밖의 꼴(`..`·`%2e`·`%2f`·역슬래시·이중 슬래시 등)은 뷰어가 다른 파일로 풀 수 있으므로 받지 않는다:
+ * 인가한 게시물과 실제로 나가는 게시물이 달라지면 안 된다.
+ */
+const VIEWER_DOCUMENT_PATH = /^\/a\/([A-Za-z0-9-]+)\/(?:index\.html)?$/;
+
+/**
+ * 뷰어가 인가를 물을 때 넘긴 주소(`X-Original-URI`)에서 게시 id 와 접근토큰을 읽는다.
+ * 문서 주소의 꼴이 아니면 null — 호출부는 거절한다.
+ */
+export function parseViewerRequest(originalUri: string): { pubId: string; token: string } | null {
+    const queryAt = originalUri.indexOf('?');
+    const path = queryAt === -1 ? originalUri : originalUri.slice(0, queryAt);
+    const pubId = VIEWER_DOCUMENT_PATH.exec(path)?.[1];
+    if (!pubId) return null;
+    const query = queryAt === -1 ? '' : originalUri.slice(queryAt + 1);
+    return { pubId, token: new URLSearchParams(query).get('k') ?? '' };
 }
 
 /**

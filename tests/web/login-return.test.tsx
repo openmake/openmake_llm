@@ -174,6 +174,33 @@ test('설정된 제공자가 0개면 OAuth 구분선을 숨긴다', async () => 
   }
 });
 
+test('비밀번호가 거절되면(401) 소셜 로그인 길을 안내하고, 다른 실패나 제공자 0개면 안내하지 않는다', async () => {
+  const router = { push() {}, replace() {}, refresh() {}, back() {}, forward() {}, prefetch() {} };
+  const hint = (providers: string) => ko.auth.login.socialLoginHint.replace('{providers}', providers);
+  const cases = [
+    { providers: ['google', 'kakao'], login: () => fail(401, 'UNAUTHORIZED', '이메일 또는 비밀번호가 올바르지 않습니다'), shown: true },
+    { providers: ['google', 'kakao'], login: () => fail(500, 'INTERNAL_ERROR', '로그인 처리 중 오류가 발생했습니다'), shown: false },
+    { providers: [], login: () => fail(401, 'UNAUTHORIZED', '이메일 또는 비밀번호가 올바르지 않습니다'), shown: false },
+  ];
+  for (const { providers, login, shown } of cases) {
+    const v = await mount(
+      <AppRouterContext.Provider value={router as never}><LoginPage /></AppRouterContext.Provider>,
+      { 'GET /api/setup/status': () => ok({ setupNeeded: false }), 'GET /api/auth/providers': () => ok({ providers }), 'POST /api/auth/login': login },
+      { url: 'http://localhost/login' },
+    );
+    try {
+      assert.equal(v.text().includes(hint('Google · Kakao')), false, '누르기 전에는 보이지 않는다');
+      await v.type(v.window.document.querySelector<HTMLInputElement>('input[type="email"]')!, 'u@example.com');
+      await v.type(v.window.document.querySelector<HTMLInputElement>('input[type="password"]')!, 'pw');
+      await v.click(v.window.document.querySelector('button[type="submit"]')!);
+      await v.until(() => v.window.document.querySelector('.bg-danger-soft') !== null, '오류 표시');
+      assert.equal(v.text().includes(hint('Google · Kakao')), shown);
+    } finally {
+      await v.cleanup();
+    }
+  }
+});
+
 test('알 수 없는 제공자 ID와 중복 ID를 무시한다', async () => {
   const view = await mountLogin(() => ok({ providers: ['unknown', 'github', 'constructor', 'github'] }));
   try {

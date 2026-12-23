@@ -1,5 +1,5 @@
 /**
- * BLACKLIST_FAIL_MODE 기본값(보안 점검 A7) — 미설정이면 NODE_ENV=production 은 'safe'(거부), 그 밖은 'open'(통과).
+ * BLACKLIST_FAIL_MODE 기본값(보안 점검 A7) — 미설정이면 development·test 만 'open'(통과), 그 밖은 'safe'(거부, unknown-node-env.test).
  * 명시값은 환경과 무관하게 그대로 쓴다.
  */
 import { envSchema, resolveBlacklistFailMode } from '../env.schema';
@@ -11,9 +11,8 @@ describe('resolveBlacklistFailMode', () => {
     it('미설정 + development → open', () => {
         expect(resolveBlacklistFailMode(undefined, 'development')).toBe('open');
     });
-    it('미설정 + test·NODE_ENV 없음 → open', () => {
+    it('미설정 + test → open', () => {
         expect(resolveBlacklistFailMode(undefined, 'test')).toBe('open');
-        expect(resolveBlacklistFailMode(undefined, undefined)).toBe('open');
     });
     it('명시값은 그대로 — production 에서 open, development 에서 safe', () => {
         expect(resolveBlacklistFailMode('open', 'production')).toBe('open');

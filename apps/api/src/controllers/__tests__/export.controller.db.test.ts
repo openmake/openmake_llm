@@ -28,6 +28,7 @@ jest.mock('../../services/AuditService', () => ({ getAuditService: () => ({ logA
 jest.mock('../../addon-host/addon-data', () => ({ getAddonDataModules: () => [] }));
 
 import { getPool } from '../../data/models/unified-database';
+import { DATA_EXPORT_LIMITS } from '../../config/http-data-limits';
 import { createExportController } from '../export.controller';
 
 const CONN = process.env.TEST_DATABASE_URL;
@@ -93,6 +94,14 @@ describeOrSkip('export controller — 실제 스키마에서 Base 조회 (일회
             [id('t-own'), OWNER, id('t-own-org'), ORG, id('t-oth'), OTHER]);
 
         await pool.query(`INSERT INTO user_memories (id, user_id, content) VALUES ($1, $2, '고양이를 키운다')`, [id('m-own'), OWNER]);
+
+        // 에이전트 작업 — 본인 둘(끝난 것은 결과가 요약 한도보다 길다)과 남의 것
+        await pool.query(
+            `INSERT INTO agent_tasks (id, user_id, goal, status, result, created_at) VALUES
+                ($1, $2, '긴 보고서', 'completed', repeat('가', $3::int), NOW() - INTERVAL '1 hour'),
+                ($4, $2, '아직 도는 작업', 'running', NULL, NOW()),
+                ($5, $6, '남의 작업', 'completed', '남의 결과', NOW())`,
+            [id('k-long'), OWNER, DATA_EXPORT_LIMITS.TASK_RESULT_SUMMARY_CHARS + 1, id('k-run'), id('k-oth'), OTHER]);
     });
 
     afterAll(async () => {
@@ -144,8 +153,18 @@ describeOrSkip('export controller — 실제 스키마에서 Base 조회 (일회
 
         expect(body.userMemories.map((m: { id: string }) => m.id)).toEqual([id('m-own')]);
 
+        // 작업 — 목표·상태·결과 요약. 요약 한도를 넘는 결과는 잘리고 잘렸음을 알린다
+        expect(body.agentTasks).toEqual([
+            expect.objectContaining({ id: id('k-run'), goal: '아직 도는 작업', status: 'running', result_summary: null, result_truncated: false }),
+            expect.objectContaining({
+                id: id('k-long'), goal: '긴 보고서', status: 'completed',
+                result_summary: '가'.repeat(DATA_EXPORT_LIMITS.TASK_RESULT_SUMMARY_CHARS), result_truncated: true,
+            }),
+        ]);
+
         expect(body._meta.counts).toEqual({
             conversationSessions: 1, conversationFolders: 1, customAgents: 1, modelAssignments: 1, agentTaskTemplates: 2, userMemories: 1,
+            agentTasks: 2,
         });
     });
 
@@ -158,5 +177,6 @@ describeOrSkip('export controller — 실제 스키마에서 Base 조회 (일회
         expect(body.modelAssignments.map((m: { full_id: string }) => m.full_id)).toEqual(['openrouter:other-image']);
         expect(body.conversationFolders.map((f: { id: string }) => f.id)).toEqual([id('f-oth')]);
         expect(body.userMemories).toEqual([]);
+        expect(body.agentTasks.map((t: { id: string }) => t.id)).toEqual([id('k-oth')]);
     });
 });

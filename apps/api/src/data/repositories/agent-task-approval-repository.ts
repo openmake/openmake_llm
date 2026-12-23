@@ -79,17 +79,24 @@ export class AgentTaskApprovalRepository extends BaseRepository {
     /**
      * 철회(138) — approved 이면서 아직 소비되지 않은 결정만 되돌린다(프로세스가 내려간 사이 내린 승인).
      * 살아 있는 waiter 는 결정 즉시 실행돼 되돌릴 수 없다 → 'consumed'.
+     * 소유자·담당자·관리자(asAdmin)가 아니면 행이 없는 것과 같다('not_found') — 라우트의 검사와 겹치는 두 번째 문이다(보안 점검 A1-4).
      */
-    async revokeUnconsumed(approvalId: string, actorId: string): Promise<'revoked' | 'consumed' | 'not_found'> {
+    async revokeUnconsumed(approvalId: string, actorId: string, asAdmin = false): Promise<'revoked' | 'consumed' | 'not_found'> {
+        const mine = 'approval_id = $1 AND ($3::boolean OR user_id = $2 OR assignee_user_id = $2)';
         const r = await this.query(
             `UPDATE agent_task_approvals SET status = 'revoked', revoked_at = NOW(), decided_by = $2
-             WHERE approval_id = $1 AND status = 'approved' AND consumed_at IS NULL`,
-            [approvalId, actorId],
+             WHERE ${mine} AND status = 'approved' AND consumed_at IS NULL`,
+            [approvalId, actorId, asAdmin],
         );
         if ((r.rowCount ?? 0) > 0) return 'revoked';
-        const exists = await this.query<{ status: string; consumed_at: string | null }>('SELECT status, consumed_at FROM agent_task_approvals WHERE approval_id = $1', [approvalId]);
-        if (!exists.rows[0]) return 'not_found';
-        return 'consumed';
+        const exists = await this.query(`SELECT 1 FROM agent_task_approvals WHERE ${mine}`, [approvalId, actorId, asAdmin]);
+        return exists.rows[0] ? 'consumed' : 'not_found';
+    }
+
+    /** 상태와 상관없이 승인 행 하나 — 철회처럼 이미 결정된 승인의 주체를 확인할 때 쓴다. */
+    async getById(approvalId: string): Promise<ApprovalRow | undefined> {
+        const r = await this.query<ApprovalRow>('SELECT * FROM agent_task_approvals WHERE approval_id = $1', [approvalId]);
+        return r.rows[0];
     }
 
     /** 최근 결정(승인함 "최근 결정" 섹션) — approved/revoked, 소유자 기준. revocable = approved 이고 미소비. */

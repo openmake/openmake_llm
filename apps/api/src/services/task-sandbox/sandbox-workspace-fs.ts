@@ -1,13 +1,14 @@
 /**
  * Task Sandbox workspace 파일시스템 — sandbox.ts 에서 분리 (max-lines 가드).
- * workspace 경로 가드(어휘·실경로)·상한 있는 바이트 읽기·사용량 합산·파일 나열.
+ * workspace 경로 가드(어휘·실경로)·상한 있는 바이트 읽기·삭제·사용량 합산·파일 나열.
  *
  * @module services/task-sandbox/sandbox-workspace-fs
  */
-import { readdir, stat, lstat, realpath, open, constants } from 'fs/promises';
+import { readdir, stat, lstat, realpath, open, rmdir, unlink, constants, type FileHandle } from 'fs/promises';
 import { resolve, sep, join, dirname, basename, relative } from 'path';
 import { stripWorkspacePrefix } from './workspace-path';
 import { WorkspaceFileReadError, WorkspacePathEscapeError } from './executor';
+import { withHeldDir, type HeldDir } from './held-dir';
 
 /**
  * PURE: workspace 내부로만 해석되는 안전 경로 반환 (유닛테스트 대상).
@@ -76,30 +77,85 @@ export async function safeRealWorkspacePath(hostWorkdir: string, userPath: strin
 }
 
 /**
+ * workspace 의 일반 파일을 열어 연 채로 run 을 돌린다 — 호스트가 작업 폴더의 파일을 읽는 모든 자리가 이것을 쓴다.
+ * 실경로 검사(safeRealWorkspacePath)로 폴더 밖·밖을 가리키는 심링크를 거부하고, 상위 폴더를 연 채(held-dir) O_NOFOLLOW·O_NONBLOCK 으로
+ * 열어 검사 뒤 바꿔치기·FIFO 대기를 막는다. 일반 파일이 아니면 WorkspaceFileReadError, 없는 파일은 fs 의 ENOENT 그대로.
+ * @param run relPath 는 작업 폴더 기준의 실경로(심링크를 푼 것)
+ */
+export async function withWorkspaceFile<T>(
+    hostWorkdir: string, userPath: string, run: (file: { handle: FileHandle; relPath: string; size: number }) => Promise<T>,
+): Promise<T> {
+    const real = await safeRealWorkspacePath(hostWorkdir, userPath);
+    const relPath = relative(await realpath(resolve(hostWorkdir)), real);
+    if (!relPath) throw new WorkspaceFileReadError('not_file', `일반 파일이 아닙니다: ${userPath}`);
+    const handle = await withHeldDir(hostWorkdir, dirname(real), (dir) => open(dir.at(basename(real)), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK));
+    try {
+        const st = await handle.stat();
+        if (!st.isFile()) throw new WorkspaceFileReadError('not_file', `일반 파일이 아닙니다: ${userPath}`);
+        return await run({ handle, relPath, size: st.size });
+    } finally {
+        await handle.close();
+    }
+}
+
+/**
  * workspace 파일을 바이트 그대로, maxBytes 이하일 때만 읽는다(TaskExecutor.readFileBytes — 이미지 보기).
- * 실경로 검사(safeRealWorkspacePath)로 폴더 밖·밖을 가리키는 심링크를 거부하고, O_NOFOLLOW·O_NONBLOCK 으로 열어
- * 검사 뒤 심링크로 바꿔치기·FIFO 대기를 막는다(live-view 의 숨김 파일 읽기와 같은 방식). 종류·크기는 연 파일의 fstat 으로
- * 읽기 전에 확인한다 — 일반 파일 아님·상한 초과는 WorkspaceFileReadError, 없는 파일은 fs 의 ENOENT 그대로.
+ * 크기는 연 파일의 fstat 으로 읽기 전에 확인한다 — 상한 초과는 WorkspaceFileReadError.
  */
 export async function readWorkspaceFileBounded(hostWorkdir: string, userPath: string, maxBytes: number): Promise<Buffer> {
-    const real = await safeRealWorkspacePath(hostWorkdir, userPath);
-    const fh = await open(real, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-    try {
-        const st = await fh.stat();
-        if (!st.isFile()) throw new WorkspaceFileReadError('not_file', `일반 파일이 아닙니다: ${userPath}`);
-        if (st.size > maxBytes) throw new WorkspaceFileReadError('too_large', `파일이 너무 큽니다(${st.size}B > ${maxBytes}B): ${userPath}`, st.size);
-        const buf = Buffer.alloc(st.size);
-        const { bytesRead } = await fh.read(buf, 0, st.size, 0);
+    return withWorkspaceFile(hostWorkdir, userPath, async ({ handle, size }) => {
+        if (size > maxBytes) throw new WorkspaceFileReadError('too_large', `파일이 너무 큽니다(${size}B > ${maxBytes}B): ${userPath}`, size);
+        const buf = Buffer.alloc(size);
+        const { bytesRead } = await handle.read(buf, 0, size, 0);
         return buf.subarray(0, bytesRead);
+    });
+}
+
+/** 재귀 삭제·나열이 내려가는 깊이 상한 — 단계마다 폴더 하나를 연 채로 둔다 */
+const MAX_DEPTH = 256;
+
+/** 없는 것은 넘어간다 */
+const ignoreMissing = (e: NodeJS.ErrnoException): void => { if (e.code !== 'ENOENT') throw e; };
+
+/**
+ * workspace 파일·폴더를 지운다. 대상이 심링크면 가리키는 곳이 아니라 링크 자체를 지운다. 폴더는 하나씩 연 채로 그 안을 지우며
+ * 내려가, 지우는 도중에 폴더가 심링크로 바뀌어도 밖으로 나가지 않는다. 없는 것은 조용히 넘어가고 루트는 지우지 않는다.
+ */
+export async function removeWorkspaceEntry(hostWorkdir: string, userPath: string): Promise<void> {
+    const root = resolve(hostWorkdir);
+    const abs = safeResolveWorkspacePath(hostWorkdir, userPath);
+    if (abs === root) throw new Error('workspace 루트는 삭제할 수 없습니다');
+    const parent = await safeRealWorkspacePath(hostWorkdir, relative(root, dirname(abs)) || '.');
+    await withHeldDir(hostWorkdir, parent, async (dir) => {
+        const st = await lstat(dir.at(basename(abs)));
+        await removeEntry(dir, basename(abs), st.isDirectory(), 0);
+    }).catch(ignoreMissing);
+}
+
+async function removeEntry(parent: HeldDir, name: string, isDirectory: boolean, depth: number): Promise<void> {
+    if (!isDirectory) return unlink(parent.at(name)).catch(ignoreMissing); // 심링크로 바뀌었어도 링크만 지운다
+    if (depth >= MAX_DEPTH) throw new Error(`폴더가 너무 깊어 지우지 않습니다(상한 ${MAX_DEPTH}단계)`);
+    const dir = await parent.child(name);
+    try {
+        for (const e of await readdir(dir.path, { withFileTypes: true })) await removeEntry(dir, e.name, e.isDirectory(), depth + 1);
     } finally {
-        await fh.close();
+        await dir.close();
     }
+    await rmdir(parent.at(name)).catch(ignoreMissing); // 심링크로 바뀌었으면 ENOTDIR
+}
+
+/** workspace 폴더 하나의 항목 — 폴더는 이름 뒤에 '/' 를 붙인다. */
+export async function listWorkspaceDir(hostWorkdir: string, userPath: string): Promise<string[]> {
+    const real = await safeRealWorkspacePath(hostWorkdir, userPath);
+    const entries = await withHeldDir(hostWorkdir, real, (dir) => readdir(dir.path, { withFileTypes: true }));
+    return entries.map((e) => (e.isDirectory() ? `${e.name}/` : e.name));
 }
 
 /**
  * 디렉토리 사용량(byte) 재귀 합산 — workspace 디스크 쿼터 검사용.
  * cap 초과가 확정되면 조기 중단한다(반환값은 "cap 이상" 판정에만 유효).
- * 심링크는 따라가지 않는다(Dirent 는 심링크를 file/dir 로 분류하지 않음).
+ * 심링크는 따라가지 않는다(Dirent 는 심링크를 file/dir 로 분류하지 않음). 경로로 내려가므로 도중에 폴더가 바꿔치기되면
+ * 밖의 크기가 섞일 수 있다 — 이름·내용은 나가지 않고 쿼터 판정만 어긋난다. 쓸 때마다 전체를 훑어 폴더마다 여는 비용을 들이지 않는다.
  */
 export async function dirSizeBytes(root: string, cap = Number.MAX_SAFE_INTEGER): Promise<number> {
     let total = 0;
@@ -132,21 +188,21 @@ export const WORKSPACE_LIST_MAX_FILES = 1000;
  */
 export async function listWorkspaceFilesAt(root: string, maxFiles = WORKSPACE_LIST_MAX_FILES, strict = false): Promise<string[]> {
     const out: string[] = [];
-    async function walk(dir: string): Promise<void> {
-        if (out.length >= maxFiles) return;
-        let entries;
-        try { entries = await readdir(dir, { withFileTypes: true }); } catch (e) { if (strict) throw e; return; }
-        for (const e of entries) {
+    async function walk(dir: HeldDir, prefix: string, depth: number): Promise<void> {
+        if (out.length >= maxFiles || depth >= MAX_DEPTH) return;
+        for (const e of await readdir(dir.path, { withFileTypes: true })) {
             if (out.length >= maxFiles) return;
             if (e.name.startsWith('.')) continue; // 숨김 파일/디렉토리(.git·.verify_* 등) 제외
-            const full = join(dir, e.name);
-            if (e.isDirectory()) {
-                await walk(full);
-            } else {
-                out.push(relative(root, full));
-            }
+            const rel = join(prefix, e.name);
+            if (!e.isDirectory()) { out.push(rel); continue; }
+            try {
+                const child = await dir.child(e.name);
+                try { await walk(child, rel, depth + 1); } finally { await child.close(); }
+            } catch (err) { if (strict) throw err; }
         }
     }
-    await walk(resolve(root));
+    try {
+        await withHeldDir(root, await realpath(resolve(root)), (dir) => walk(dir, '', 0));
+    } catch (err) { if (strict) throw err; }
     return out.sort();
 }

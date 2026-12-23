@@ -47,8 +47,16 @@ export interface AgentTaskProgressEvent {
 
 /** 사용자 인증 철회(보안 점검 A3 보조 방어) — 데이터 계층이 발행, ws 계층(ws-user-eviction)이 그 사용자의 열린 채팅 소켓을 닫는다 */
 export const USER_AUTH_REVOKED = 'user_auth_revoked';
-export const USER_AUTH_REVOKED_REASONS = ['account_disabled', 'account_deleted', 'role_changed', 'password_changed'] as const;
+export const USER_AUTH_REVOKED_REASONS = ['account_disabled', 'account_deleted', 'role_changed', 'password_changed', 'credentials_revoked'] as const;
 export type UserAuthRevokedEvent = { userId: string; reason: (typeof USER_AUTH_REVOKED_REASONS)[number] };
+
+/**
+ * 진행 중이던 채팅·생성까지 유예 없이 멈출 사유인가 — 계정을 더 쓸 수 없거나(비활성화·삭제) 연결된 쪽이 주인이 아닌(자격증명 폐기)
+ * 경우다. 역할·비밀번호 변경은 같은 사람이 계속 쓰므로 소켓만 닫고 이어받을 시간을 둔다.
+ */
+export function stopsLiveWork(reason: UserAuthRevokedEvent['reason']): boolean {
+    return reason === 'account_disabled' || reason === 'account_deleted' || reason === 'credentials_revoked';
+}
 
 const bus = new EventEmitter();
 bus.setMaxListeners(50);

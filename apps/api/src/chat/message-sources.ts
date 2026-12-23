@@ -23,12 +23,17 @@ function sweep(now: number): void {
     }
 }
 
-/** PURE: 저장용 정규화 — 개수·문자열 길이 상한 */
+/** 화면이 그대로 링크로 거는 주소다 — http·https 가 아니면(javascript: 등) 비운다. */
+function linkableUrl(url: string): string {
+    return /^https?:\/\//i.test(url) ? url : '';
+}
+
+/** PURE: 저장·전송용 정규화 — 개수·문자열 길이 상한, 링크로 걸 수 없는 주소는 비운다(항목은 남긴다 — 화면이 번호를 자리로 찾는다) */
 export function normalizeSources(sources: SearchSourceRef[]): SearchSourceRef[] {
     return sources.slice(0, MESSAGE_SOURCES_LIMITS.MAX_SOURCES).map((s) => ({
         n: s.n,
         title: String(s.title ?? '').slice(0, MESSAGE_SOURCES_LIMITS.MAX_TITLE_CHARS),
-        url: String(s.url ?? '').slice(0, MESSAGE_SOURCES_LIMITS.MAX_URL_CHARS),
+        url: linkableUrl(String(s.url ?? '')).slice(0, MESSAGE_SOURCES_LIMITS.MAX_URL_CHARS),
         snippet: [...String(s.snippet ?? '')].slice(0, MESSAGE_SOURCES_LIMITS.MAX_SNIPPET_CHARS).join(''),
         ...(s.source ? { source: String(s.source).slice(0, MESSAGE_SOURCES_LIMITS.MAX_TITLE_CHARS) } : {}),
     }));

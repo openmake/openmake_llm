@@ -126,6 +126,29 @@ describe('InFlightStreamRegistry', () => {
         expect(reg.attach('u:u1', fakeWs(), { streamId: previous.streamId }, { exact: true })).toBe(false);
     });
 
+    it('abortUser 는 그 사용자의 스트림을 레인·끊긴 것·보관 중인 결과까지 버리고, 아이디가 앞부분만 같은 사용자는 두어 이어받게 한다', () => {
+        const reg = new InFlightStreamRegistry(60_000, 60_000);
+        const open = (key: string, userId: string) => {
+            const ws = fakeWs(userId);
+            const ctrl = new AbortController();
+            return { ws, ctrl, entry: reg.open(key, ws, ctrl) };
+        };
+        const [attached, lane, detached, finished, other, guest] = [
+            open('u:u1', 'u1'), open('u:u1#b', 'u1'), open('u:u1#c', 'u1'), open('u:u1#d', 'u1'), open('u:u10', 'u10'), open('a:u1u1u1u1u1u1u1u1', 'x'),
+        ];
+        reg.detach(detached.ws);
+        reg.detach(finished.ws);
+        reg.send(finished.entry, { type: 'done' });
+        reg.close(finished.entry);
+
+        reg.abortUser('u1');
+
+        expect([attached, lane, detached, finished, other, guest].map((s) => s.ctrl.signal.aborted)).toEqual([true, true, true, false, false, false]);
+        for (const key of ['u:u1', 'u:u1#b', 'u:u1#c', 'u:u1#d']) expect(reg.attach(key, fakeWs('u1'))).toBe(false);
+        expect(reg.attach('u:u10', fakeWs('u10'))).toBe(true);
+        reg.abortUser('u10');
+    });
+
     it('다른 소켓이 스트림을 대체하면 이전 소켓에 다음 순번으로 중단을 한 번 보낸다', () => {
         const reg = new InFlightStreamRegistry();
         const oldWs = fakeWs();

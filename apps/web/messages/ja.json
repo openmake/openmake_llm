@@ -1815,6 +1815,30 @@
     "userServersError": "ユーザーサーバー一覧を読み込めませんでした"
   },
   "auth": {
+    "accountProtection": {
+      "message": "このメールアドレスで先に作成されていたアカウントのため、安全対策を行いました",
+      "removed": "{apiKeys, plural, =0 {以前のパスワードを削除しました。} other {以前のパスワードと API キー # 個を削除しました。}}",
+      "closed": "オフまたは削除したもの: {items}。",
+      "applied": "チャットに自動で使われるため、心当たりのない内容がないか先に確認してください: {items}。",
+      "optional": "選んで使うものも確認してください: {items}。",
+      "separator": "、",
+      "item": {
+        "schedules": "予約 {count} 件",
+        "triggers": "トリガー {count} 件",
+        "tasks": "進行中だったタスク {count} 件",
+        "toolServers": "ツールサーバー {count} 件",
+        "externalKeys": "外部モデルキー {count} 件",
+        "shares": "共有リンク {count} 件",
+        "pushDevices": "通知を受け取るデバイス {count} 台",
+        "memories": "メモリ {count} 件",
+        "customInstructions": "カスタム指示",
+        "agents": "エージェント {count} 件",
+        "assignedSkills": "個人スキル {count} 件",
+        "skills": "割り当てていないスキル {count} 件",
+        "extensions": "拡張機能 {count} 件",
+        "taskTemplates": "タスクテンプレート {count} 件"
+      }
+    },
     "login": {
       "homepage": "OpenMake ホームページ",
       "bench": "ベンチマーク",
@@ -1826,7 +1850,10 @@
       "continueAsGuest": "ゲストとして続ける",
       "noAccount": "アカウントをお持ちでないですか？",
       "signUp": "新規登録",
-      "loginFailed": "ログインに失敗しました。"
+      "loginFailed": "ログインに失敗しました。",
+      "socialLoginHint": "下の {providers} ボタンでログインしたことがある場合は、その方法でログインしてください。登録時のパスワードは使えなくなっていることがあります。",
+      "oauthFailed": "ソーシャルログインを完了できませんでした。もう一度お試しください。",
+      "oauthEmailRequired": "GitHub アカウントに確認済みのプライマリメールがないため、ログインできません。GitHub の設定でプライマリメールを確認してから、もう一度お試しください。"
     },
     "register": {
       "subtitle": "アカウントを作成して始めましょう",
@@ -3169,6 +3196,7 @@
       "GIST_UNSUPPORTED": "Gist はインストールできません。GitHub リポジトリの URL を入力してください。",
       "DIRECTORY_PAGE": "紹介ページの URL です。そのページにある GitHub リポジトリの URL か MCP 設定を入力してください。",
       "CLIENT_LINK": "他のアプリ専用のインストールリンクです。GitHub リポジトリの URL か MCP 設定の JSON を入力してください。",
+      "ARCHIVE_HTTPS_REQUIRED": "zip ファイルは https の URL からだけインストールできます。",
       "REMOTE_HTTPS_REQUIRED": "リモート MCP サーバーは https の URL だけ接続できます。",
       "REMOTE_URL_TEMPLATE": "アドレスに埋めるべき箇所が残っています。実際の値に置き換えてください。",
       "REMOTE_NOT_MCP": "この URL は MCP サーバーではありません。MCP サーバーの URL か GitHub リポジトリの URL を入力してください。",

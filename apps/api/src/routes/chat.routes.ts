@@ -22,7 +22,8 @@ import { success, serviceUnavailable, unauthorized, forbidden, ErrorCodes } from
 import { asyncHandler } from '../utils/error-handler';
 import { optionalAuth } from '../auth';
 import { isPersistableUserId } from '../utils/user-id-validation';
-import { optionalApiKey } from '../middlewares/api-key-auth';
+import { optionalApiKey, requireScope } from '../middlewares/api-key-auth';
+import { API_KEY_ACCESS } from '../config/api-key-scopes';
 import { chatRateLimiter } from '../middlewares/chat-rate-limiter';
 import { validateWithSecurity } from '../middlewares/validation';
 import { chatRequestSchema } from '../schemas';
@@ -56,6 +57,8 @@ import { chatApprovalsRouter } from './chat-approvals.routes';
 
 const logger = createLogger('ChatRoutes');
 const router = Router();
+/** API 키로 왔으면 chat 스코프가 있어야 한다(보안 점검 A1-5) — 쿠키·JWT·게스트는 그대로 통과 */
+const requireChatScope = requireScope(API_KEY_ACCESS.chat);
 // 채팅 도구 승인(W3 S3) — /api/chat/approvals/* (인증은 그 라우터의 라우트마다)
 router.use(chatApprovalsRouter);
 let clusterManager: ClusterManager;
@@ -72,7 +75,7 @@ export function setClusterManager(cluster: ClusterManager): void {
  * 일반 채팅 API (non-streaming)
  * 🔒 Phase 2 보안 패치: optionalAuth 미들웨어 적용
  */
-router.post('/', optionalApiKey, optionalAuth, chatRateLimiter, validateWithSecurity(chatRequestSchema, { preserveFormattingFields: ['message', 'history'] }), asyncHandler(async (req: Request, res: Response) => {
+router.post('/', optionalApiKey, requireChatScope, optionalAuth, chatRateLimiter, validateWithSecurity(chatRequestSchema, { preserveFormattingFields: ['message', 'history'] }), asyncHandler(async (req: Request, res: Response) => {
     const { message, model, nodeId, history, sessionId, tools, tool_choice } = req.body;
 
     // 인증 확인 (ChatRequestHandler로 통합)
@@ -166,7 +169,7 @@ router.post('/', optionalApiKey, optionalAuth, chatRateLimiter, validateWithSecu
  * ✅ ChatService 경유: DB 로깅, Discussion, Deep Research, Agent Loop, Memory 지원
  * NOTE: SSE 엔드포인트는 asyncHandler로 감싸지 않음 (수동 에러 처리 필요)
  */
-router.post('/stream', optionalApiKey, optionalAuth, chatRateLimiter, validateWithSecurity(chatRequestSchema, { preserveFormattingFields: ['message', 'history'] }), async (req: Request, res: Response) => {
+router.post('/stream', optionalApiKey, requireChatScope, optionalAuth, chatRateLimiter, validateWithSecurity(chatRequestSchema, { preserveFormattingFields: ['message', 'history'] }), async (req: Request, res: Response) => {
     const { message, model, nodeId, sessionId, tools, tool_choice } = req.body;
 
     // 인증 확인 (ChatRequestHandler로 통합)
@@ -278,7 +281,7 @@ router.post('/stream', optionalApiKey, optionalAuth, chatRateLimiter, validateWi
  * 스트리밍 기본 경로(/stream)와 별개 — 완성형 카드/리포트가 필요한 호출 전용.
  * 응답: { intent, structured(StructuredAnswer JSON), markdown }.
  */
-router.post('/structured', optionalApiKey, optionalAuth, chatRateLimiter, asyncHandler(async (req: Request, res: Response) => {
+router.post('/structured', optionalApiKey, requireChatScope, optionalAuth, chatRateLimiter, asyncHandler(async (req: Request, res: Response) => {
     const { message, sessionId } = req.body;
     if (typeof message !== 'string' || !message.trim()) {
         res.status(400).json({ error: 'message 는 필수입니다' });

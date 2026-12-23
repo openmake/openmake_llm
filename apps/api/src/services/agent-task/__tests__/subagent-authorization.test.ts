@@ -6,9 +6,11 @@
  * 에이전트 작업 서브(플래그 없음)는 종전대로 실제 승인 게이트에서 기다린다.
  */
 const executeTool = jest.fn();
+/** 별칭 해석 — 이 사용자의 서버 srv 만 안다 */
+const resolveCallName = async (_userId: string, name: string) => name.replace(/^mcp__srv__/, 'srv::');
 jest.mock('../../../runtime-ports/tool-runtime', () => ({
     ...jest.requireActual('../../../runtime-ports/tool-runtime'),
-    getToolRuntime: () => ({ executeTool }),
+    getToolRuntime: () => ({ executeTool, resolveCallName }),
 }));
 jest.mock('../task-steps', () => ({
     runTool: async (mcp: { executeTool: (n: string, a: unknown, u: unknown) => Promise<{ content: string }> }, name: string, args: unknown, u: unknown) =>
@@ -81,6 +83,23 @@ describe('runSubagent — 노출 목록 밖 이름', () => {
         expect(executeTool).not.toHaveBeenCalled();
         expect(request).not.toHaveBeenCalled();
         expect(m.content).toContain('mcp_call');
+    });
+});
+
+describe('runSubagent — 별칭 이름(mcp__서버__도구)', () => {
+    it('노출된 외부 도구의 별칭은 실제 이름으로 판정한다 — 채팅 서브는 바닥으로 거절하고 감사에 실제 이름을 남긴다', async () => {
+        const { toolMessages } = run({ policy: 'none', skip: true, tools: ['srv::create_item'], calls: [{ id: 'c1', name: 'mcp__srv__create_item', args: {} }] });
+        const [m] = await toolMessages();
+        expect(executeTool).not.toHaveBeenCalled();
+        expect(m.content).toBe(getApprovalRejectedNotice('srv::create_item', 'policy_floor'));
+        expect(autoRejections()).toEqual([expect.objectContaining({ details: expect.objectContaining({ reason: 'policy_floor', toolName: 'srv::create_item' }) })]);
+    });
+
+    it('노출 목록 밖 외부 도구의 별칭은 실행하지 않는다', async () => {
+        const { toolMessages } = run({ policy: 'high-risk', tools: ['web_search'], calls: [{ id: 'c1', name: 'mcp__srv__create_item', args: {} }] });
+        const [m] = await toolMessages();
+        expect(executeTool).not.toHaveBeenCalled();
+        expect(m.content).toContain('srv::create_item');
     });
 });
 

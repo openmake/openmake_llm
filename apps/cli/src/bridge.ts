@@ -13,6 +13,7 @@ import * as path from 'path';
 import { BridgeConnection, BridgeCore, LocalBrowser, type ConfirmFn as CoreConfirmFn } from '@openmake/local-bridge-core';
 import { CONFIG_DIR, deviceIdFor, hostId } from './config';
 import { acquireBrowserOwner, releaseBrowserOwner } from './browser-owner';
+import { insecureHttpAllowed } from './insecure-http';
 import { RegistrationWatch, type RegisterOutcome } from './register-wait';
 
 /** 터미널 confirm 어댑터 시그니처 — 코어 계약을 그대로 재노출 (exec-confirm.ts 가 쓴다). */
@@ -65,6 +66,7 @@ export class CliBridge {
         });
         this.connection = new BridgeConnection({
             serverUrl: opts.serverUrl,
+            allowInsecureHttp: insecureHttpAllowed(),
             core,
             ...ids,
             label: `${os.hostname()} · ${path.basename(core.folderRoot)}`,

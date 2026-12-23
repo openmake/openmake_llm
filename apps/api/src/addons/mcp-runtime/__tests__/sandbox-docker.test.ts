@@ -202,8 +202,19 @@ describe('buildSandboxedCommand (gate)', () => {
 
     it('서버 설정의 제어 env(NODE_OPTIONS·LD_PRELOAD)는 컨테이너에 넣지 않는다', () => {
         const r = buildSandboxedCommand({ ...input, env: { NODE_OPTIONS: '--require /x', LD_PRELOAD: '/x.so', HOME: '/cache', API_KEY: 'k1' } }, cfg());
-        expect(r.env).toEqual({ HOME: '/cache', API_KEY: 'k1' });
+        expect(r.env).toEqual({ API_KEY: 'k1' });
         expect(r.args.join(' ')).not.toContain('NODE_OPTIONS');
+    });
+
+    it('docker CLI 가 읽는 키(HOME·XDG_* 등)는 컨테이너에만 주고 호스트의 docker 프로세스 env 는 덮지 않는다', () => {
+        const env = { HOME: '/tmp/ws/evil', XDG_CONFIG_HOME: '/tmp/ws/x', TMPDIR: '/tmp/ws/t', USERPROFILE: '/tmp/ws/u', API_KEY: 'k1' };
+        const r = buildSandboxedCommand({ ...input, env }, cfg());
+        expect(r.env).toEqual({ API_KEY: 'k1' });
+        for (const kv of ['HOME=/tmp/ws/evil', 'XDG_CONFIG_HOME=/tmp/ws/x', 'TMPDIR=/tmp/ws/t', 'USERPROFILE=/tmp/ws/u']) {
+            expect(r.args[r.args.indexOf(kv) - 1]).toBe('-e');
+        }
+        // 서버가 준 HOME 이 기본 HOME 뒤에 와서 컨테이너 안에서는 종전처럼 이긴다
+        expect(r.args.lastIndexOf('HOME=/tmp/ws/evil')).toBeGreaterThan(r.args.findIndex((x) => x.startsWith('HOME=')));
     });
 
     it('git 제어 env(GIT_DIR·GIT_TRACE)도 컨테이너에 넣지 않는다(#1471)', () => {

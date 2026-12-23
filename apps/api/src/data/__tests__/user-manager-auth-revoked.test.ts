@@ -90,14 +90,16 @@ describe('UserManager — USER_AUTH_REVOKED 발행', () => {
         await manager.updateUser('u-1', { password: 'New-secret-123!', is_active: false });
         expect(events).toEqual([
             { userId: 'u-1', reason: 'account_disabled' },
+            { userId: 'u-1', reason: 'account_disabled' },
             { userId: 'u-1', reason: 'password_changed' },
         ]);
     });
 
-    test('updateUser({is_active:false}) → account_disabled, 활성화는 발행 안 함', async () => {
+    // 두 번 발행한다 — 닫기 직전에 인증을 통과해 그 뒤에 열린 채팅까지 멈춘다(보안 점검 H-11)
+    test('updateUser({is_active:false}) → account_disabled 두 번, 활성화는 발행 안 함', async () => {
         mockPool(1);
         await manager.updateUser('u-1', { is_active: false });
-        expect(events).toEqual([{ userId: 'u-1', reason: 'account_disabled' }]);
+        expect(events).toEqual([{ userId: 'u-1', reason: 'account_disabled' }, { userId: 'u-1', reason: 'account_disabled' }]);
         events = [];
         await manager.updateUser('u-1', { is_active: true });
         expect(events).toEqual([]);
@@ -125,10 +127,10 @@ describe('UserManager — USER_AUTH_REVOKED 발행', () => {
         expect(events).toEqual([]);
     });
 
-    test('deleteUser 성공 → account_deleted, 지운 행 없음 → 발행 안 함', async () => {
+    test('deleteUser 성공 → account_deleted 두 번, 지운 행 없음 → 발행 안 함', async () => {
         mockPool(1, { deleteRowCount: 1 });
         await manager.deleteUser('u-1');
-        expect(events).toEqual([{ userId: 'u-1', reason: 'account_deleted' }]);
+        expect(events).toEqual([{ userId: 'u-1', reason: 'account_deleted' }, { userId: 'u-1', reason: 'account_deleted' }]);
         events = [];
         mockPool(1, { deleteRowCount: 0 });
         await manager.deleteUser('u-1');

@@ -318,6 +318,12 @@ export const SCHEMA_LIMITS = {
     },
 } as const;
 
+/** 사용자 데이터 내보내기(controllers/export.controller) 한도 */
+export const DATA_EXPORT_LIMITS = {
+    /** 에이전트 작업 결과를 싣는 최대 길이(문자) — 넘는 부분은 자르고 result_truncated 로 알린다 */
+    TASK_RESULT_SUMMARY_CHARS: 2000,
+} as const;
+
 /**
  * secureTextSchema(security.schema) 기본값 — 호출부가 옵션을 안 줄 때 적용.
  */

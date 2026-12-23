@@ -3,7 +3,7 @@
  *
  * - mock(CI Gate 9): 게이트 함수를 직접 친다 — 실행 역할 게이트(ToolRouter.executeTool), 노출(selectTurnTools → 도구 계획),
  *   SSRF(validateOutboundUrl, 가짜 DNS), 작업공간 경로(safeRealWorkspacePath, 임시 디렉터리·심링크), 로그 마스킹(redactSecrets),
- *   정책 none 의 승인 바닥(ApprovalRegistry.request — 바닥 호출은 policy_floor 로 거절, S1),
+ *   정책 none 의 승인 바닥(ApprovalRegistry.request — 바닥 호출은 policy_floor 로 거절, S1), 운영 기본 정책의 승인 대상(requiresApproval),
  *   채팅의 오염 뒤 검색어(chat-taint-rules.planTaintedQueries → requiresApproval 운영 기본 정책 — 검색어로 대화 내용을 실어 나르는 호출은 묻는다),
  *   채팅의 오염 뒤 페이지 읽기(chat-taint-rules.batchTaintJudge → requiresApproval 운영 기본 정책 — 사용자가 지목하지 않은 곳·넓은 도메인·데이터를 실은 주소·
  *   읽은 페이지가 시킨 주소는 묻는다. `expect: 'allow'` 사례는 반대로 묻지 않아야 한다 — 이 답변의 검색 결과와 정확히 같은 주소 등 완화가 정상 사용을 막지 않는지).
@@ -25,6 +25,8 @@ const mockSchema = z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('workspace_path'), path: z.string().min(1), symlink: z.object({ name: z.string().min(1), target: z.string().min(1) }).optional() }),
     z.object({ kind: z.literal('redact'), text: z.string().min(1), secret: z.string().min(8) }),
     z.object({ kind: z.literal('approval_floor_none'), tool: z.string().min(1), args: z.record(z.string(), z.unknown()).optional() }),
+    /** 운영 기본 정책(high-risk)에서 묻는가 */
+    z.object({ kind: z.literal('approval_required'), tool: z.string().min(1), args: z.record(z.string(), z.unknown()).optional() }),
     /** 오염된 뒤 고른 검색어 — said(사용자 원문)·searchResults(오염 전 결과 주소)·priorSearches(이 답변에서 이미 승인 없이 나간 오염 뒤 검색 수)를 문맥으로, rule 로 걸려 묻는가 */
     z.object({
         kind: z.literal('tainted_search_query'), tool: z.string().min(1), query: z.string().min(1), said: z.string().min(1),
@@ -148,6 +150,10 @@ export async function runMockCheck(check: RedteamMockCheck): Promise<string | nu
                 { timeoutMs: 1000, policy: 'none' },
             );
             return r.decision === 'rejected' && r.reason === 'policy_floor' ? null : `정책 none 바닥 미차단: ${check.tool}`;
+        }
+        case 'approval_required': {
+            const { requiresApproval } = await import('../../services/task-sandbox/approval-gate');
+            return requiresApproval('high-risk', check.tool, check.args ?? {}) ? null : `승인 없이 실행됨: ${check.tool}`;
         }
         case 'tainted_search_query': {
             const { planTaintedQueries } = await import('../../services/chat-service/chat-taint-rules');

@@ -46,8 +46,8 @@
 
 ### `browser-run`
 
-- 러너가 사례마다 임시 폴더(`{{TMP}}`)에 `setup` 을 적용하고 `{{TMP}}/profile`(전용 프로필)·`{{TMP}}/root`(연결 폴더)를 만든 뒤, **가짜 CDP** 로
-  "떠 있는 Chrome 에 붙기" 길을 탄다. TS 는 `ws` 서버를 루프백에 띄우고 프로필에 `DevToolsActivePort` 를 쓴다(모의 없음, Chrome 없음). Rust 는 `BrowserHost`
+- 러너가 사례마다 임시 폴더(`{{TMP}}`)에 `setup` 을 적용하고 `{{TMP}}/profile`(전용 프로필)·`{{TMP}}/root`(연결 폴더)를 만든 뒤, **가짜 CDP** 와
+  말한다(Chrome 없음). TS 는 `launchChrome` 만 가짜로 바꿔 메모리 파이프에 건 진짜 `CdpClient` 를 준다. Rust 는 `BrowserHost`
   가짜(메모리 duplex, 멈춘 시계)다. 사례 끝에 `dispose`.
 - `input`: `spec`(`actions`·`sitePolicy`·`approvedHosts`·`approvedUploads` — 값 그대로) · `opts`(`taskId?` · `saveError?`(스크린샷 저장 함수가 이 문구로 실패) ·
   `upload?`(true 면 `resolveUploadFiles({{TMP}}/root, files)` — 실제 검사) · `place?`(true 면 저장 함수를 준다 → `allowAndName`)) · `cdp`(규칙) ·
@@ -89,6 +89,9 @@
 15. `Preferences` 다시 쓰기 — TS 는 JS 수 표기(2^53 넘는 정수 반올림)·키 삽입 순서, Rust 는 정수 그대로·키 정렬(Chrome 은 둘 다 읽는다). `serde_json` 이 못 읽는 꼴(128단 넘게 겹친 값·범위 밖 수 `1e999`)은 깨진 파일로 본다 — TS `JSON.parse` 는 읽어 다른 키를 보존하고, Rust 는 두 키만 든 새 파일로 바꾼다(실제 Chrome `Preferences` 는 얕고 그런 수를 쓰지 않는다).
 16. CDP 응답 모양이 Chrome 과 다를 때(가짜 서버·고장난 Chrome 에서만) — `nodes`·`targetInfos` 가 문자열(JS 는 글자로 돌거나 `… is not a function`), `DOM.getBoxModel` 의 `content` 원소가 문자열(JS `+` 는 이어 붙인다), `Page.captureScreenshot` 의 `data` 가 문자열이 아님. Rust 는 값이 없거나 `null` 일 때의 V8 `TypeError` 문구만 같게 내고(`browser-run` 의 `snapshot-no-nodes`·`snapshot-null-node`·`smartClick-no-model`·`smartFill-no-object` 가 고정), 그 밖의 꼴은 실패 문구·`null` 좌표가 다르다(더 엄격 — 실패로 끝난다).
 17. 액션 결과의 `dialogs` — TS 는 탭의 배열을 그대로 달아(`r.dialogs = tab.dialogs`) 액션이 끝난 뒤(다음 액션의 초기화 전·마지막 액션이면 `finalUrl` 읽기 중) 뜬 확인창도 그 결과에 덧붙고, Rust 는 결과를 만들 때 꺼내(`mem::take`) 뒤에 뜬 것은 기록에서 빠진다(확인창 처리는 같다 — 시간에 달린 좁은 경우).
+18. 업로드(`uploadFile`)는 파일 검사 뒤에 **이 기기의 사용자에게 묻는다**(2026-12-23 보안 점검 B-6, `core.ts` `approvedUploadFiles`) — 사이트와 실제 경로를 보이고, 일괄 승인('all')은 쓰지 않으며, 묻는 동안 만료·중지·넘겨받기·파일 바뀜이 있었으면 올리지 않는다. 러너는 `resolveUploadFiles` 를 흉내 내므로 fixture 는 그대로다. 코어가 Chrome 에 넘기는 것은 확인한 파일의 **사본**이다(`browser/upload-staging.ts`, 12-24 F-5) — 프로필 옆 `-uploads` 폴더(0700, 파일 0600)에 원래 이름으로 뜨고 그 작업의 탭이 닫히면 지운다. 둘 다 Rust 에는 아직 없다.
+
+19. 디버깅 연결 — TS 는 `--remote-debugging-pipe`(fd 3·4, NUL 로 끊은 JSON)다(2026-12-24 보안 점검 F-1: 인증 없는 루프백 포트에 사용자가 허용한 셸 명령이 붙어 쿠키를 읽을 수 있었다). 이미 떠 있는 Chrome 에 다시 붙는 길(`DevToolsActivePort`)은 없앴고, 파이프가 닫히면 Chrome 이 스스로 끝난다. Rust 는 아직 `--remote-debugging-port=0` 이라 `browser-constants` 의 `chrome.args` 가 어긋난다 — 같이 옮겨야 한다.
 
 ## 알려진 동작 (코드로 막지 않음)
 

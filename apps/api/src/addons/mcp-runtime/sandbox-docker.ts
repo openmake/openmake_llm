@@ -109,7 +109,7 @@ export const MCP_SANDBOX_PID_LABEL_KEY = 'openmake.pid';
 // docker 경로 해석은 Base 유틸(utils/docker-path)로 옮겼다 — 아티팩트 실행·보고서 내보내기도 같은 것을 쓴다 (2026-09-19).
 import { resolveDocker } from '../../utils/docker-path';
 import { boolEnvDefault } from '../../config/secure-defaults';
-import { isControlEnvKey } from '../../security/spawn-env-policy';
+import { isControlEnvKey, isHostCliEnvKey } from '../../security/spawn-env-policy';
 import { MCP_SANDBOX_BUNDLES } from '../../config/mcp-sandbox-bundles';
 import {
     expandPluginDataVar, expandPluginRootVar, PLUGIN_VAR_UNSUPPORTED_CODE, unsupportedPluginVars, usesPluginDataVar,
@@ -147,7 +147,7 @@ export const SANDBOX_HOME_SETUP_SCRIPT =
 
 /** 환경에서 SandboxConfig 조립 (No-Hardcoding — env override). */
 export function defaultSandboxConfig(): SandboxConfig {
-    // 운영(NODE_ENV=production)은 미설정이면 ON(W3) — 끄려면 false 명시. dev/test 는 종전대로 OFF.
+    // 미설정이면 ON(W3) — 끄려면 false 명시. NODE_ENV 가 development·test 일 때만 기본 OFF.
     const enabled = boolEnvDefault(process.env.MCP_SANDBOX_ENABLED, true);
     const dockerPath = enabled ? resolveDocker(process.env.MCP_SANDBOX_DOCKER_PATH || 'docker') : null;
     return {
@@ -212,15 +212,17 @@ function loopbackRewriter(input: SandboxInput): (s: string) => string {
 /**
  * PURE: 컨테이너에 전달할 env 값 조립 (loopback 치환 적용).
  * buildDockerArgs 가 `-e KEY`(이름만) 를 넣으므로, 실제 값은 이 결과를 docker 프로세스의
- * spawn env 로 넘겨야 컨테이너까지 도달한다.
+ * spawn env 로 넘겨야 컨테이너까지 도달한다. docker CLI 자신이 읽는 키(HOME 등)는 여기 넣지 않는다 —
+ * buildDockerArgs 가 값까지 인자로 넣어 컨테이너에만 준다.
  */
 export function buildSandboxedEnv(input: SandboxInput): Record<string, string> {
-    const out: Record<string, string> = {};
+    return Object.fromEntries(Object.entries(containerEnv(input)).filter(([k]) => !isHostCliEnvKey(k)));
+}
+
+/** 컨테이너 안에서 서버가 볼 env 값 전체 */
+function containerEnv(input: SandboxInput): Record<string, string> {
     const toContainer = containerValue(input);
-    for (const [k, v] of Object.entries(serverEnv(input))) {
-        out[k] = toContainer(String(v));
-    }
-    return out;
+    return Object.fromEntries(Object.entries(serverEnv(input)).map(([k, v]) => [k, toContainer(String(v))]));
 }
 
 /** 값 하나를 컨테이너 안 값으로 — loopback 치환, `${CLAUDE_PLUGIN_DATA}`·(동봉 파일이 있을 때) `${CLAUDE_PLUGIN_ROOT}` 를 컨테이너 경로로 */
@@ -300,8 +302,9 @@ export function buildDockerArgs(input: SandboxInput, cfg: SandboxConfig): string
     // 🔒 값은 인자에 넣지 않는다 — `-e KEY`(이름만) 형태면 docker 가 호출 프로세스의 env 에서
     //    값을 읽어 컨테이너로 전달하므로, `ps` 로 읽히는 커맨드라인에 비밀이 남지 않는다.
     //    값 자체는 buildSandboxedEnv() 가 돌려주고 호출자가 spawn env 로 넘긴다.
-    for (const k of Object.keys(serverEnv(input))) {
-        a.push('-e', k);
+    //    docker CLI 자신이 읽는 키(HOME·XDG_* 등)만 값까지 적는다 — 이름만 주려면 호스트의 docker 프로세스 env 를 덮어야 한다.
+    for (const [k, v] of Object.entries(containerEnv(input))) {
+        a.push('-e', isHostCliEnvKey(k) ? `${k}=${v}` : k);
     }
     // 프록시 env 는 서버 env 뒤에 — 서버 config 의 *_PROXY 는 제어 키라 이미 빠졌고, 런타임 값만 유효하다.
     if (egress) a.push(...egressProxyEnvArgs(egress.proxyUrl));

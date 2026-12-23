@@ -27,7 +27,7 @@ describeOrSkip('chat_approval_grants(236) — 일회용 스키마', () => {
     beforeAll(async () => {
         admin = new Pool({ connectionString: CONN, max: 1 });
         await admin.query(`CREATE SCHEMA ${SCHEMA}`);
-        pool = new Pool({ connectionString: CONN, max: 4, options: `-c search_path=${SCHEMA},public` });
+        pool = new Pool({ connectionString: CONN, max: 4, options: `-c search_path=${SCHEMA}` }); // public 을 넣으면 두 번째 롤백이 공용 표를 지운다
         (getPool as jest.Mock).mockReturnValue(pool);
         await pool.query('CREATE TABLE users (id TEXT PRIMARY KEY)');
         await pool.query('CREATE TABLE conversation_sessions (id TEXT PRIMARY KEY, user_id TEXT REFERENCES users(id) ON DELETE CASCADE)');

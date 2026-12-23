@@ -14,7 +14,7 @@ function response(content: string) {
     codec.register(MCP);
     return codec.bindResponse({ content });
 }
-const base = { finalTurnReason: null, taskId: 't', turn: 0, conversation: [], stepNumber: 1, emitStep: jest.fn() };
+const base = { finalTurnReason: null, taskId: 't', userId: 'u', turn: 0, conversation: [], stepNumber: 1, emitStep: jest.fn() };
 
 describe('normalizeTurnToolCalls — 글로 새어 나온 호출의 이름', () => {
     it('Hermes 형식 본문의 wire 이름을 보낸 도구의 원래 이름으로 되돌린다', async () => {

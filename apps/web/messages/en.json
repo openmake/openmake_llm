@@ -1815,6 +1815,30 @@
     "userServersError": "Could not load user servers"
   },
   "auth": {
+    "accountProtection": {
+      "message": "We secured this account because it was created before you verified this email",
+      "removed": "{apiKeys, plural, =0 {The previous password was removed.} one {The previous password and # API key were removed.} other {The previous password and # API keys were removed.}}",
+      "closed": "Turned off or deleted: {items}.",
+      "applied": "Check these first for anything you don't recognize, because they are added to your chats automatically: {items}.",
+      "optional": "Also check what can be picked for use: {items}.",
+      "separator": ", ",
+      "item": {
+        "schedules": "{count, plural, one {# schedule} other {# schedules}}",
+        "triggers": "{count, plural, one {# trigger} other {# triggers}}",
+        "tasks": "{count, plural, one {# task in progress} other {# tasks in progress}}",
+        "toolServers": "{count, plural, one {# tool server} other {# tool servers}}",
+        "externalKeys": "{count, plural, one {# external model key} other {# external model keys}}",
+        "shares": "{count, plural, one {# share link} other {# share links}}",
+        "pushDevices": "{count, plural, one {# notification device} other {# notification devices}}",
+        "memories": "{count, plural, one {# memory} other {# memories}}",
+        "customInstructions": "custom instructions",
+        "agents": "{count, plural, one {# agent} other {# agents}}",
+        "assignedSkills": "{count, plural, one {# personal skill} other {# personal skills}}",
+        "skills": "{count, plural, one {# unassigned skill} other {# unassigned skills}}",
+        "extensions": "{count, plural, one {# extension} other {# extensions}}",
+        "taskTemplates": "{count, plural, one {# task template} other {# task templates}}"
+      }
+    },
     "login": {
       "homepage": "OpenMake homepage",
       "bench": "Benchmark",
@@ -1826,7 +1850,10 @@
       "continueAsGuest": "Continue as guest",
       "noAccount": "Don't have an account?",
       "signUp": "Sign up",
-      "loginFailed": "Sign in failed."
+      "loginFailed": "Sign in failed.",
+      "socialLoginHint": "If you have signed in with {providers} before, use that button below. The password you chose at sign-up may no longer work.",
+      "oauthFailed": "Social sign-in could not be completed. Please try again.",
+      "oauthEmailRequired": "Your GitHub account has no verified primary email, so we can't sign you in. Verify your primary email in GitHub settings, then try again."
     },
     "register": {
       "subtitle": "Create an account to get started",
@@ -3169,6 +3196,7 @@
       "GIST_UNSUPPORTED": "Gists cannot be installed. Enter a GitHub repository URL.",
       "DIRECTORY_PAGE": "This is a listing page. Enter the GitHub repository URL or MCP config shown on it.",
       "CLIENT_LINK": "This install link is for another app. Enter a GitHub repository URL or MCP config JSON.",
+      "ARCHIVE_HTTPS_REQUIRED": "Zip files can only be installed from an https URL.",
       "REMOTE_HTTPS_REQUIRED": "Remote MCP servers must use an https URL.",
       "REMOTE_URL_TEMPLATE": "The address still has placeholders. Replace them with real values.",
       "REMOTE_NOT_MCP": "This URL is not an MCP server. Enter an MCP server URL or a GitHub repository URL.",

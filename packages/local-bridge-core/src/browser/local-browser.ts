@@ -19,7 +19,7 @@
  *   - 쿠키·저장된 비밀번호·프로필 파일을 돌려주는 동작은 없다.
  *
  * 보안 불변식(변경 금지): http(s)·about:blank 밖으로 이동하지 않는다 · 사이트 정책 판정을 건너뛰는 경로가 없다 ·
- * 스크린샷은 호출부가 준 폴더 안에만, 다운로드는 그것을 시작한 탭(또는 그 탭이 연 창)의 작업이 준 저장 함수로만 쓴다(없으면 받지 않는다, 설정 실패면 실행하지 않는다) · 업로드는 승인된 호스트·파일 목록과 같고 호출부의 파일 검사를 통과한 것만 넣는다.
+ * 스크린샷은 호출부가 준 폴더 안에만, 다운로드는 그것을 시작한 탭(또는 그 탭이 연 창)의 작업이 준 저장 함수로만 쓴다(없으면 받지 않는다, 설정 실패면 실행하지 않는다) · 업로드는 승인된 호스트·파일 목록과 같고 호출부의 파일 검사를 통과한 것의 사본만 넣는다(upload-staging.ts).
  */
 import type { ChildProcess } from 'child_process';
 import { browserHostOf, checkBrowserAction, parseBrowserSitePolicy, validateBrowserFlow, type BrowserSitePolicy } from '@openmake/config';
@@ -27,14 +27,15 @@ import {
     BROWSER_ACTION_TIMEOUT_MS, BROWSER_CLICK_SETTLE_MS, BROWSER_EXIT_WAIT_MS, BROWSER_DIALOG_MESSAGE_MAX, BROWSER_DIALOG_RECORD_MAX,
     BROWSER_EXTRACT_MAX_CHARS, BROWSER_EXTRACT_READY_MS, BROWSER_INTERACTIVE_ROLES, BROWSER_MAX_ACTIONS, BROWSER_MAX_TABS, BROWSER_POLL_MS,
     BROWSER_SNAPSHOT_MAX_ELEMENTS, BROWSER_SNAPSHOT_NAME_MAX, BROWSER_WAIT_MAX_MS, BROWSER_FILL_ECHO_MAX_CHARS,
-    BROWSER_DOWNLOAD_STAGING_SUFFIX, BROWSER_POPUP_TRACK_MAX,
+    BROWSER_DOWNLOAD_STAGING_SUFFIX, BROWSER_POPUP_TRACK_MAX, BROWSER_UPLOAD_STAGING_SUFFIX,
 } from '../constants';
 import { condExpression, runBrowserFlow } from './browser-flow';
-import { CdpClient } from './cdp';
-import { killAndWaitSync, launchChrome, readDevToolsEndpoint } from './chrome';
+import type { CdpClient } from './cdp';
+import { killAndWaitSync, launchChrome } from './chrome';
 import { DownloadTracker, downloadTaskOf, popupTaskOf } from './downloads';
 import { BrowserScheduler } from './local-browser-scheduler';
 import { browserPolicyBlockOf, uploadRejectedPolicyBlock, userControlPolicyBlock } from './policy-block';
+import { UploadStaging } from './upload-staging';
 import type { BrowserPolicyBlock } from '../types';
 import {
     type Action, type BrowserActionResult, type BrowserRunOptions, type BrowserRunResult, type BrowserSpec, type Tab,
@@ -85,8 +86,11 @@ export class LocalBrowser {
     private readonly disposing = new AbortController();
     /** 다운로드 추적 — 대기 폴더·guid 별 저장 함수·귀속(downloads.ts) */
     private readonly downloads: DownloadTracker;
+    /** 업로드할 파일의 사본 — 작업의 탭이 닫히면 지운다(upload-staging.ts) */
+    private readonly uploads: UploadStaging;
 
     private constructor(private readonly profileDir: string) {
+        this.uploads = new UploadStaging(`${profileDir}${BROWSER_UPLOAD_STAGING_SUFFIX}`);
         this.downloads = new DownloadTracker(`${profileDir}${BROWSER_DOWNLOAD_STAGING_SUFFIX}`,
             (sid, frameId) => downloadTaskOf([...this.tabs.entries()], [...this.popups.entries()], sid, frameId));
     }
@@ -115,9 +119,9 @@ export class LocalBrowser {
         this.downloads.forget(key);
         for (const [id, k] of this.popups) if (k === key) this.popups.delete(id);
         const tab = this.tabs.get(key);
-        if (!tab) return;
         this.tabs.delete(key);
-        await this.cdp?.send('Target.closeTarget', { targetId: tab.targetId }).catch(() => undefined);
+        if (tab) await this.cdp?.send('Target.closeTarget', { targetId: tab.targetId }).catch(() => undefined);
+        await this.uploads.forget(key);
     }
 
     /**
@@ -137,19 +141,23 @@ export class LocalBrowser {
             clearTimeout(timer);
         }
         this.tabs.clear();
+        LocalBrowser.instances.delete(this.profileDir);
+        await this.stopChrome();
+        this.uploads.clear();
+    }
+
+    /** 연결을 닫고 이 인스턴스가 띄운 Chrome 을 끈다 — 끝날 때까지 기다린다(프로필에 쓰는 도중에 호출부가 디렉토리를 정리하면 엇갈린다). */
+    private async stopChrome(): Promise<void> {
         this.cdp?.close();
         this.cdp = null;
         const proc = this.proc;
         this.proc = null;
-        LocalBrowser.instances.delete(this.profileDir);
-        if (proc && proc.exitCode === null) {
-            // 끝날 때까지 기다린다 — Chrome 이 프로필에 쓰는 도중에 호출부가 디렉토리를 정리하면 엇갈린다.
-            await new Promise<void>((resolve) => {
-                const timer = setTimeout(resolve, BROWSER_EXIT_WAIT_MS);
-                proc.once('exit', () => { clearTimeout(timer); resolve(); });
-                try { proc.kill(); } catch { clearTimeout(timer); resolve(); }
-            });
-        }
+        if (!proc || proc.exitCode !== null || proc.signalCode) return;
+        await new Promise<void>((resolve) => {
+            const timer = setTimeout(resolve, BROWSER_EXIT_WAIT_MS);
+            proc.once('exit', () => { clearTimeout(timer); resolve(); });
+            try { proc.kill(); } catch { clearTimeout(timer); resolve(); }
+        });
     }
 
     // ── 연결·탭 ────────────────────────────────────────────────
@@ -165,37 +173,34 @@ export class LocalBrowser {
         this.tabs.clear();
         this.popups.clear();
         await this.downloads.abandon(); // 옛 연결의 받는 중 다운로드 — 완료 이벤트가 더는 오지 않는다
-        // 이미 떠 있는 전용 프로필 Chrome 이 있으면 거기에 붙는다(헬퍼만 다시 뜬 경우).
-        const existing = readDevToolsEndpoint(this.profileDir);
-        let cdp: CdpClient | null = null;
-        if (existing) cdp = await CdpClient.connect(existing, 2000).catch(() => null);
-        if (!cdp) {
-            await this.downloads.clear(); // 새로 띄울 때만 — 떠 있는 Chrome 은 받는 중일 수 있다
-            await this.downloads.setLaunchDefaults(this.profileDir); // 기본 다운로드 폴더도 대기 폴더로 — 쓰지 못하면 띄우지 않는다
-            // 호스트 프로세스가 끝나면 띄운 Chrome 도 끈다 — 자식 프로세스는 저절로 끝나지 않는다.
-            // 프로세스가 생긴 직후부터 건다 — 주소를 기다리는 중에 끝나도(Ctrl+C) 그 Chrome 을 끄고 확인한다.
-            // 호스트의 다른 종료 훅보다 먼저 돌고 Chrome 이 끝날 때까지 기다린다 — CLI 는 그 뒤에 브라우저 주인 잠금을 놓는다.
-            // 강제로 꺼도 끝난 것을 확인하지 못하면 그 pid 를 남긴다 — 호스트가 프로필을 넘기지 않게(lingeringPid).
-            const profileDir = this.profileDir;
-            const onSpawn = (proc: ChildProcess): void => {
-                const onHostExit = (): void => {
-                    if (!killAndWaitSync(proc, BROWSER_EXIT_WAIT_MS) && proc.pid !== undefined) LocalBrowser.lingering.set(profileDir, proc.pid);
-                };
-                process.prependOnceListener('exit', onHostExit);
-                proc.once('exit', () => process.removeListener('exit', onHostExit)); // 끝난 Chrome 의 훅은 쌓이지 않게
+        await this.stopChrome(); // 연결만 끊기고 남은 Chrome — 같은 프로필로 둘을 띄울 수 없고, 파이프라 다시 붙을 수도 없다
+        await this.downloads.clear();
+        this.uploads.clear();
+        await this.downloads.setLaunchDefaults(this.profileDir); // 기본 다운로드 폴더도 대기 폴더로 — 쓰지 못하면 띄우지 않는다
+        // 호스트 프로세스가 끝나면 띄운 Chrome 도 끄고 끝난 것을 확인한다 — 파이프가 닫히면 Chrome 이 스스로 끝나지만 언제 끝났는지는 모른다.
+        // 프로세스가 생긴 직후부터 건다 — 첫 답을 기다리는 중에 끝나도(Ctrl+C) 그 Chrome 을 끄고 확인한다.
+        // 호스트의 다른 종료 훅보다 먼저 돌고 Chrome 이 끝날 때까지 기다린다 — CLI 는 그 뒤에 브라우저 주인 잠금을 놓는다.
+        // 강제로 꺼도 끝난 것을 확인하지 못하면 그 pid 를 남긴다 — 호스트가 프로필을 넘기지 않게(lingeringPid).
+        const profileDir = this.profileDir;
+        const onSpawn = (proc: ChildProcess): void => {
+            const onHostExit = (): void => {
+                if (!killAndWaitSync(proc, BROWSER_EXIT_WAIT_MS) && proc.pid !== undefined) LocalBrowser.lingering.set(profileDir, proc.pid);
+                this.uploads.clear();
             };
-            const launched = await launchChrome(this.profileDir, this.disposing.signal, onSpawn).catch((e: unknown) => {
-                throw this.disposed ? new Error(BROWSER_DISPOSED_ERROR) : e;
-            });
-            // 정리가 기다림 상한을 넘겨 먼저 끝났으면 상태에 넣지 않고 끈다
-            if (this.disposed) {
-                try { launched.proc.kill(); } catch { /* noop */ }
-                throw new Error(BROWSER_DISPOSED_ERROR);
-            }
-            this.proc = launched.proc;
-            cdp = await CdpClient.connect(launched.wsUrl);
+            process.prependOnceListener('exit', onHostExit);
+            proc.once('exit', () => process.removeListener('exit', onHostExit)); // 끝난 Chrome 의 훅은 쌓이지 않게
+        };
+        const { cdp, proc } = await launchChrome(this.profileDir, this.disposing.signal, onSpawn).catch((e: unknown) => {
+            throw this.disposed ? new Error(BROWSER_DISPOSED_ERROR) : e;
+        });
+        // 정리가 기다림 상한을 넘겨 먼저 끝났으면 상태에 넣지 않고 끈다
+        if (this.disposed) {
+            cdp.close();
+            try { proc.kill(); } catch { /* noop */ }
+            throw new Error(BROWSER_DISPOSED_ERROR);
         }
-        cdp.on('Page.javascriptDialogOpening', (params, sessionId) => { void this.onDialog(cdp!, params, sessionId); });
+        this.proc = proc;
+        cdp.on('Page.javascriptDialogOpening', (params, sessionId) => { void this.onDialog(cdp, params, sessionId); });
         this.downloads.listen(cdp);
         cdp.on('Target.targetCreated', (params) => this.onTargetCreated(params));
         // 새 창이 만들어질 때 연 탭을 알려면 필요하다 — 실패하면 새 창의 다운로드를 귀속하지 못해 저장하지 않을 뿐이다
@@ -252,6 +257,7 @@ export class LocalBrowser {
             const [oldKey, old] = idle[0];
             this.tabs.delete(oldKey);
             await cdp.send('Target.closeTarget', { targetId: old.targetId }).catch(() => undefined);
+            await this.uploads.forget(oldKey);
         }
         // 작업마다 뒤쪽 창 하나 — 숨은 탭의 화면 캡처·타이머 지연을 피하고 사용자 창의 초점을 빼앗지 않는다. 안 되면 탭으로.
         this.creatingTabs++; // 검사를 지난 그 자리에서 올린다(기다림 없이) — 성공·실패 모두 내린다
@@ -423,15 +429,19 @@ export class LocalBrowser {
         } catch (e) {
             return { ok: false, results, error: e instanceof Error ? e.message : String(e) };
         }
+        const assertRunning = (a: Action): void => {
+            if (!stopped()) return;
+            if (this.userControl) policyBlock = userControlPolicyBlock(a);
+            throw new Error(this.userControl ? BROWSER_USER_CONTROL_ERROR : STOPPED_ERROR);
+        };
         // 단순 액션 하나 — 중지·사이트 정책·빈 페이지·업로드 검사를 if·repeat 안에서도 액션마다 그대로 거친다.
         const runSimple = async (a: Action, i: number, step: string | undefined): Promise<BrowserActionResult> => {
             tab.dialogs = [];
             let r: BrowserActionResult;
+            let staged: string | undefined;
+            const stage = async (): Promise<string> => (staged ??= await this.uploads.create(opts.taskId || DEFAULT_TAB));
             try {
-                if (stopped()) {
-                    if (this.userControl) policyBlock = userControlPolicyBlock(a);
-                    throw new Error(this.userControl ? BROWSER_USER_CONTROL_ERROR : STOPPED_ERROR);
-                }
+                assertRunning(a);
                 const url = await this.currentUrl(cdp, tab);
                 // 사이트 정책 — 실제 탭의 주소로 판정한다. 통과하지 못하면 실행하지 않는다.
                 const host = browserHostOf(url);
@@ -441,14 +451,16 @@ export class LocalBrowser {
                     throw new Error(denied);
                 }
                 if (PAGE_ACTIONS.has(str(a.type)) && url === 'about:blank') throw new Error(BLANK_PAGE_ERROR);
-                // 업로드 — 승인을 통과한 뒤 파일을 검사한다(폴더 밖·숨김·크기·개수). 걸리면 감사 기록용 표식을 남긴다.
+                // 업로드 — 승인을 통과한 뒤 파일을 검사하고(폴더 밖·숨김·크기·개수) 이 기기의 사용자에게 묻는다. 걸리면 감사 기록용 표식을 남긴다.
                 const upload = { paths: [] as string[], host };
                 if (a.type === 'uploadFile') {
                     if (!opts.resolveUploadFiles) throw new Error(UPLOAD_UNSUPPORTED_ERROR);
-                    try { upload.paths = await opts.resolveUploadFiles(a.files); } catch (e) { policyBlock = uploadRejectedPolicyBlock(host); throw e; }
+                    try { upload.paths = await opts.resolveUploadFiles(a.files, host, stage); } catch (e) { policyBlock = uploadRejectedPolicyBlock(host); throw e; }
+                    assertRunning(a); // 사용자에게 묻는 동안 중지했거나 넘겨받았으면 올리지 않는다
                 }
                 r = await this.runAction(cdp, tab, a, i, opts, upload, step);
             } catch (e) {
+                if (staged) await this.uploads.remove(opts.taskId || DEFAULT_TAB, staged); // 넣지 못했다
                 r = { i, type: a.type, ok: false, error: e instanceof Error ? e.message : String(e) };
             }
             if (tab.dialogs.length) r.dialogs = tab.dialogs;

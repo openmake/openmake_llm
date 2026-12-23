@@ -28,6 +28,15 @@ describe('message-sources', () => {
         expect(takeMessageSources('m3', 1)).toBeUndefined();
     });
 
+    it('정규화 — http·https 가 아닌 주소는 비우되, 번호 자리는 그대로 둔다', () => {
+        const bad = ['javascript:alert(1)', ' javascript:alert(1)', 'data:text/html,x', 'file:///etc/passwd', '//e.example/x', ''];
+        const n = normalizeSources([src(1), ...bad.map((url, i) => ({ ...src(i + 2), url })), { ...src(8), url: 'HTTP://e.example/8' }]);
+        expect(n.map((s) => s.n)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+        expect(n.map((s) => s.url)).toEqual(['https://e.example/1', '', '', '', '', '', '', 'HTTP://e.example/8']);
+        expect(recordMessageSources('m4', [{ ...src(1), url: bad[0] }], 0)[0].url).toBe('');
+        expect(takeMessageSources('m4', 1)?.[0].url).toBe('');
+    });
+
     // 읽은 페이지 표시(readPage)는 답변 끝 출처 목록을 고르는 서버 내부용이다 — 저장·전송하는 배열의 모양·순서는 그대로(웹 칩은 sources[n - 1])
     it('정규화 — 서버 내부 표시 readPage 는 빼고, 순서와 번호는 그대로 둔다', () => {
         const n = normalizeSources([src(1), { ...src(2), readPage: true }, src(3)]);

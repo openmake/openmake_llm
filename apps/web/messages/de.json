@@ -1815,6 +1815,30 @@
     "userServersError": "Benutzerserver konnten nicht geladen werden"
   },
   "auth": {
+    "accountProtection": {
+      "message": "Dieses Konto wurde gesichert, weil es vor der Bestätigung Ihrer E-Mail-Adresse angelegt wurde",
+      "removed": "{apiKeys, plural, =0 {Das bisherige Passwort wurde entfernt.} one {Das bisherige Passwort und # API-Schlüssel wurden entfernt.} other {Das bisherige Passwort und # API-Schlüssel wurden entfernt.}}",
+      "closed": "Deaktiviert oder gelöscht: {items}.",
+      "applied": "Prüfen Sie zuerst, was automatisch in Ihre Chats einfließt, auf Unbekanntes: {items}.",
+      "optional": "Prüfen Sie auch, was ausgewählt werden kann: {items}.",
+      "separator": ", ",
+      "item": {
+        "schedules": "{count, plural, one {# Zeitplan} other {# Zeitpläne}}",
+        "triggers": "{count, plural, one {# Trigger} other {# Trigger}}",
+        "tasks": "{count, plural, one {# laufende Aufgabe} other {# laufende Aufgaben}}",
+        "toolServers": "{count, plural, one {# Tool-Server} other {# Tool-Server}}",
+        "externalKeys": "{count, plural, one {# externer Modellschlüssel} other {# externe Modellschlüssel}}",
+        "shares": "{count, plural, one {# Freigabelink} other {# Freigabelinks}}",
+        "pushDevices": "{count, plural, one {# Benachrichtigungsgerät} other {# Benachrichtigungsgeräte}}",
+        "memories": "{count, plural, one {# Erinnerung} other {# Erinnerungen}}",
+        "customInstructions": "eigene Anweisungen",
+        "agents": "{count, plural, one {# Agent} other {# Agenten}}",
+        "assignedSkills": "{count, plural, one {# persönlicher Skill} other {# persönliche Skills}}",
+        "skills": "{count, plural, one {# nicht zugewiesener Skill} other {# nicht zugewiesene Skills}}",
+        "extensions": "{count, plural, one {# Erweiterung} other {# Erweiterungen}}",
+        "taskTemplates": "{count, plural, one {# Aufgabenvorlage} other {# Aufgabenvorlagen}}"
+      }
+    },
     "login": {
       "homepage": "OpenMake-Startseite",
       "bench": "Benchmark",
@@ -1826,7 +1850,10 @@
       "continueAsGuest": "Als Gast fortfahren",
       "noAccount": "Noch kein Konto?",
       "signUp": "Registrieren",
-      "loginFailed": "Anmeldung fehlgeschlagen."
+      "loginFailed": "Anmeldung fehlgeschlagen.",
+      "socialLoginHint": "Wenn Sie sich schon einmal mit {providers} angemeldet haben, nutzen Sie bitte die Schaltfläche unten. Das bei der Registrierung gewählte Passwort gilt möglicherweise nicht mehr.",
+      "oauthFailed": "Die Anmeldung über den externen Dienst konnte nicht abgeschlossen werden. Bitte versuchen Sie es erneut.",
+      "oauthEmailRequired": "Ihr GitHub-Konto hat keine bestätigte primäre E-Mail-Adresse, daher ist keine Anmeldung möglich. Bestätigen Sie sie in den GitHub-Einstellungen und versuchen Sie es erneut."
     },
     "register": {
       "subtitle": "Erstellen Sie ein Konto, um loszulegen",
@@ -3169,6 +3196,7 @@
       "GIST_UNSUPPORTED": "Gists können nicht installiert werden. Geben Sie eine GitHub-Repository-URL ein.",
       "DIRECTORY_PAGE": "Das ist eine Übersichtsseite. Geben Sie die dort genannte GitHub-Repository-URL oder MCP-Konfiguration ein.",
       "CLIENT_LINK": "Dieser Installationslink ist für eine andere App. Geben Sie eine GitHub-Repository-URL oder MCP-Konfigurations-JSON ein.",
+      "ARCHIVE_HTTPS_REQUIRED": "Zip-Dateien können nur über eine https-URL installiert werden.",
       "REMOTE_HTTPS_REQUIRED": "Remote-MCP-Server müssen eine https-URL verwenden.",
       "REMOTE_URL_TEMPLATE": "Die Adresse enthält noch Platzhalter. Ersetzen Sie sie durch echte Werte.",
       "REMOTE_NOT_MCP": "Diese URL ist kein MCP-Server. Geben Sie eine MCP-Server-URL oder eine GitHub-Repository-URL ein.",

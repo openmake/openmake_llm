@@ -207,3 +207,35 @@ describe('executeTurnToolCalls — 노출 목록 밖 호스트 호출', () => {
         expect(taskRuntime.executeTaskTool).not.toHaveBeenCalled();
     });
 });
+
+describe('executeTurnToolCalls — 별칭 이름(mcp__서버__도구)', () => {
+    // 실행 단계에서야 풀리던 별칭 — 판정·승인함·기록·실행이 모두 실제 이름을 본다
+    const mcp = { resolveCallName: async (_userId: string, name: string) => (name === 'mcp__srv__create_item' ? 'srv::create_item' : name) };
+    const alias = [{ id: 'c1', name: 'mcp__srv__create_item', args: { title: 'x' } }];
+
+    it('high-risk: 실제 이름으로 승인을 묻고, 승인하면 실제 이름으로 실행·기록한다', async () => {
+        const { args, conversation } = await legacyInput('high-risk', alias, { mcp });
+        const done = executeTurnToolCalls(args);
+        const pending = await waitForPending();
+        expect(pending.map((p) => p.toolName)).toEqual(['srv::create_item']);
+        expect(runTool).not.toHaveBeenCalled();
+        await registry.approve(pending[0].approvalId, 'u1');
+        await done;
+        expect(runTool.mock.calls.map((c) => c[1])).toEqual(['srv::create_item']);
+        expect(conversation.filter((m) => m.role === 'tool').map((m) => m.tool_name)).toEqual(['srv::create_item']);
+        expect([...args.usedTools]).toEqual(['srv::create_item']);
+    });
+
+    it('none + 자동승인: 병렬 선실행으로도 나가지 않고 바닥으로 거절한다', async () => {
+        registry.setAutoApprove('t1', true);
+        const { args } = await legacyInput('none', [...alias, { ...alias[0], id: 'c2', args: { title: 'y' } }], { mcp });
+        await executeTurnToolCalls(args);
+        expect(runTool).not.toHaveBeenCalled();
+    });
+
+    it('풀지 못한 별칭도 외부 도구로 보고 묻는다(실행 단계에서 풀릴 수 있다)', async () => {
+        const { args } = await legacyInput('none', alias, { mcp: { resolveCallName: async () => { throw new Error('풀 조회 실패'); } } });
+        await executeTurnToolCalls(args);
+        expect(runTool).not.toHaveBeenCalled();
+    });
+});

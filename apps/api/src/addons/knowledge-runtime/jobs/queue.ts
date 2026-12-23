@@ -40,3 +40,17 @@ export async function enqueueJob(input: EnqueueJobInput, client?: PoolClient): P
     );
     return id;
 }
+
+/**
+ * 계정 삭제로 tombstone 한 Space 들의 정리 작업 — 사용자 삭제 트랜잭션 안에서만 부른다(account-data).
+ * add-on 이 꺼져 옛 스키마인 채로도 들어가게 001 의 컬럼만 쓴다: actor 를 비운 행은 시스템 작업이고(jobs/admission),
+ * 요청자로 적을 사용자는 이 트랜잭션에서 사라진다. add-on 이 꺼져 있으면 다시 켤 때 worker 가 집는다.
+ */
+export async function enqueueSpaceCleanups(tx: Pick<PoolClient, 'query'>, spaceIds: readonly string[], runAfter: Date): Promise<void> {
+    const kind: KnowledgeJobKind = 'cleanup';
+    await tx.query(
+        `INSERT INTO knowledge_ingestion_jobs (id, kind, space_id, run_after)
+         SELECT job_id, $1, space_id, $2::timestamptz FROM unnest($3::text[], $4::text[]) AS t(job_id, space_id)`,
+        [kind, runAfter.toISOString(), spaceIds.map(() => randomUUID()), spaceIds],
+    );
+}

@@ -4,10 +4,11 @@
  * @module routes/agent-task.helpers
  */
 import { Request, Response } from 'express';
-import { realpath } from 'fs/promises';
-import { basename, relative } from 'path';
+import { basename, dirname, extname, sep } from 'path';
 import { badRequest, notFound, error } from '../utils/api-response';
-import { safeRealWorkspacePath } from '../services/task-sandbox/sandbox';
+import { WorkspaceFileReadError, WorkspacePathEscapeError } from '../services/task-sandbox/executor';
+import { heldPath } from '../services/task-sandbox/held-dir';
+import { withWorkspaceFile } from '../services/task-sandbox/sandbox-workspace-fs';
 import { assertResourceOwnerOrAdmin } from '../auth/ownership';
 import { getPool, getUnifiedDatabase } from '../data/models/unified-database';
 import { AgentTaskParkRepository } from '../data/repositories/agent-task-park-repository';
@@ -43,31 +44,44 @@ export function validateLocalExecutorInput(userId: string, deviceId?: string, fo
     return null;
 }
 
-/** workspace 내 단일 파일을 첨부로 내려보낸다 — 경로 탈출이면 400, 파일이 없으면 404. */
+/** 그 자리에 내려보낼 파일이 없다 — ELOOP 는 검사한 뒤 파일이 심링크로 바뀐 것이다 */
+const MISSING_FILE_CODES: ReadonlySet<string> = new Set(['ENOENT', 'ENOTDIR', 'ENAMETOOLONG', 'ELOOP']);
+
+/**
+ * workspace 내 단일 파일을 첨부로 내려보낸다 — 경로 탈출이면 400, 파일이 없거나 점 파일이면 404.
+ *
+ * 컨테이너가 도는 동안에도 부른다. send 에 경로를 넘기면 검사한 뒤 중간 폴더나 파일 자신을 밖을 가리키는 심링크로 바꿔 놓을 수
+ * 있어(실측: 2,032번 중 109번 — 보안 점검 H-9), 연 파일 자체를 가리키는 경로(heldPath)를 넘긴다. 다 보낼 때까지 열어 둔다.
+ */
 export async function sendWorkspaceFile(res: Response, wp: string, rel: string): Promise<void> {
-    let abs: string;
     try {
-        // 실경로 검증 — 에이전트가 workspace 안에 만든 심링크를 따라 호스트 파일이 유출되는 것을 차단.
-        abs = await safeRealWorkspacePath(wp, rel);
-    } catch {
-        res.status(400).json(badRequest('잘못된 경로입니다.'));
-        return;
+        await withWorkspaceFile(wp, rel, async ({ handle, relPath }) => {
+            // send 의 점 파일 거절은 넘기는 경로가 이 이름이 아니라서 걸리지 않는다 — 여기서 본다
+            if (relPath.split(sep).some((part) => part.startsWith('.'))) throw new WorkspaceFileReadError('not_file', '점 파일은 내려보내지 않습니다');
+            const opened = await heldPath(handle);
+            // 전역 setupSecurity 가 /api 응답에 Content-Type: application/json 을 미리 박아 둔다. 넘기는 경로에는 확장자가 없으니 파일 이름으로 정한다.
+            res.type(extname(relPath) || 'application/octet-stream');
+            // root 를 주면 send 가 그 아래에서만 점 파일을 찾는다 — macOS 의 연 파일 경로(`/.vol/…`)는 점 폴더로 시작한다
+            await new Promise<void>((done) => {
+                res.download(basename(opened), basename(rel), { root: dirname(opened) }, (err: (Error & { status?: number }) | undefined) => {
+                    if (err && !res.headersSent) replyDownloadError(res, err.status ?? 404);
+                    done();
+                });
+            });
+        });
+    } catch (e) {
+        const code = (e as NodeJS.ErrnoException).code ?? '';
+        if (e instanceof WorkspacePathEscapeError || code === 'ERR_INVALID_ARG_VALUE') res.status(400).json(badRequest('잘못된 경로입니다.'));
+        else if (e instanceof WorkspaceFileReadError || MISSING_FILE_CODES.has(code)) replyDownloadError(res, 404);
+        else throw e;
     }
-    // 전역 setupSecurity 가 /api 응답에 Content-Type: application/json 을 미리 박아두므로,
-    // res.download(sendFile)이 확장자 기반 MIME 으로 덮어쓰지 못한다(이미 설정된 헤더는 유지).
-    // 헤더를 제거해 sendFile 의 확장자 자동 감지(.xlsx/.pdf 등)를 복원한다.
-    res.removeHeader('Content-Type');
-    // root 를 주고 workspace 상대경로로 넘긴다 — root 없이 절대경로를 넘기면 send 가 경로의 모든 조각에서
-    // 점 파일을 찾아, 설치본의 workspace 조상 폴더(`~/.openmake/…`) 때문에 모든 파일이 404 가 된다.
-    const root = await realpath(wp);
-    res.download(relative(root, abs), basename(rel), { root }, (err: (Error & { status?: number }) | undefined) => {
-        if (!err || res.headersSent) return;
-        // send 가 먼저 넣은 파일용 헤더를 지워 JSON 오류 응답에 남지 않게 하고, 416·412 등 send 의 상태 코드는 유지한다.
-        for (const h of ['Content-Disposition', 'Content-Type', 'Content-Range']) res.removeHeader(h);
-        const status = err.status ?? 404;
-        if (status === 404) res.status(404).json(notFound('파일을 찾을 수 없습니다.'));
-        else res.status(status).json(error(`HTTP_${status}`, '파일을 내려보낼 수 없습니다.'));
-    });
+}
+
+/** send 가 먼저 넣은 파일용 헤더를 지워 JSON 오류 응답에 남지 않게 하고, 416·412 등 send 의 상태 코드는 유지한다. */
+function replyDownloadError(res: Response, status: number): void {
+    for (const h of ['Content-Disposition', 'Content-Type', 'Content-Range']) res.removeHeader(h);
+    if (status === 404) res.status(404).json(notFound('파일을 찾을 수 없습니다.'));
+    else res.status(status).json(error(`HTTP_${status}`, '파일을 내려보낼 수 없습니다.'));
 }
 
 /** 소유권 검증 후 작업 반환 — 없거나 권한 없으면 응답 종료하고 undefined 반환 */

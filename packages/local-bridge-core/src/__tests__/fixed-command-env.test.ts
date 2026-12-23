@@ -133,7 +133,9 @@ posix('고정 명령의 자식 환경', () => {
     it('worktree git: git 자식에 비밀이 없고 PATH·HOME 은 있다', async () => {
         fakeBin('git');
         process.env.PATH = `${bin}:${saved.PATH ?? ''}`;
-        expect((await gitRun(['status', '--porcelain'], base, undefined)).code).toBe(0);
+        const work = path.join(base, 'work'); // 연결 폴더 — 가짜 git 은 그 밖에 둔다(폴더 안의 git 은 고르지 않는다)
+        fs.mkdirSync(work);
+        expect((await gitRun(['status', '--porcelain'], work, undefined)).code).toBe(0);
         const env = childEnv('git');
         expectNoSecrets(env);
         expect(env.PATH).toBe(process.env.PATH);

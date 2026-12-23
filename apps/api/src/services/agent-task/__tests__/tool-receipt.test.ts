@@ -27,7 +27,8 @@ describe('needsReceipt', () => {
     it('외부 등급(표 밖 도구 = MCP·호스트 내장)만 대상이다', () => {
         expect(needsReceipt('od::create', {})).toBe(true);
         expect(needsReceipt('bash', { command: 'ls' })).toBe(false); // 샌드박스 안 실행
-        expect(needsReceipt('mcp_read_resource', {})).toBe(false); // 읽기
+        expect(needsReceipt('mcp_read_resource', {})).toBe(true); // 인자를 외부 서버로 보낸다
+        expect(needsReceipt('mcp_list_resources', {})).toBe(false); // 읽기
         expect(needsReceipt('ask_human', {})).toBe(false); // 제어
     });
 });

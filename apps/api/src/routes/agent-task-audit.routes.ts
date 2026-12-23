@@ -11,7 +11,7 @@
  */
 import { Router, Request, Response } from 'express';
 import { requireAuthOrApiKeyScope } from '../middlewares/api-key-auth';
-import { API_KEY_SCOPES } from '../config/api-key-scopes';
+import { API_KEY_ACCESS } from '../config/api-key-scopes';
 import { success } from '../utils/api-response';
 import { asyncHandler } from '../utils/error-handler';
 import { getUnifiedDatabase } from '../data/models/unified-database';
@@ -21,7 +21,7 @@ import { loadOwnedTask } from './agent-task.helpers';
 
 export const agentTaskAuditRouter = Router();
 
-agentTaskAuditRouter.get('/:taskId/audit', requireAuthOrApiKeyScope(API_KEY_SCOPES.BRIDGE), asyncHandler(async (req: Request, res: Response) => {
+agentTaskAuditRouter.get('/:taskId/audit', requireAuthOrApiKeyScope(API_KEY_ACCESS.agentTasks), asyncHandler(async (req: Request, res: Response) => {
     const task = await loadOwnedTask(req, res, req.params.taskId);
     if (!task) return;
     const sources = await new AgentTaskAuditRepository(getUnifiedDatabase().getPool()).loadSources(req.params.taskId);

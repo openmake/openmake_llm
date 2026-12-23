@@ -24,6 +24,8 @@ export interface ToastRequest {
   action?: ToastAction;
   /** 같은 id 의 토스트는 새로 쌓지 않고 바꿔 쓴다 */
   id?: string;
+  /** 사용자가 닫기를 눌렀을 때 — 저절로 사라진 것은 부르지 않는다 */
+  onClose?: () => void;
 }
 
 type ToastListener = (request: ToastRequest) => void;

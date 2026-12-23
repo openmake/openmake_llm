@@ -142,6 +142,8 @@ export interface BridgeResult {
     content?: string;
     /** list/listAll 결과 */
     entries?: string[];
+    /** list/listAll 결과 — 자격증명 이름이라 entries 에서 뺀 파일 수(0 이거나 옛 기기면 없음). */
+    skipped?: number;
     error?: string;
     durationMs?: number;
     /** worktree add 결과 — 연결 폴더 기준 상대경로(서버는 이 prefix 로 파일·exec 를 라우팅). */
