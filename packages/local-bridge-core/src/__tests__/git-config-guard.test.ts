@@ -8,12 +8,15 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { execFileSync } from 'child_process';
-import { GitConfigGuardError, gitConfigOverrides, trustedConfigFile } from '../git-config-guard';
+import { GIT_CONFIG_EXPOSED_ERROR } from '../constants';
+import { configExposed, exposedGitArgs, trustedConfigFile } from '../git-config-guard';
 import { findOnPath } from '../exec-path';
 import { gitRun, handleWorktree } from '../worktree';
 import type { BridgeMsg, BridgeResult } from '../types';
 
 const posix = process.platform === 'win32' ? describe.skip : describe;
+/** 이 장비의 git 으로 끌 수 있는가 — 없으면(2.41 미만·2.54) 같은 레포에서 실행하지 않고 거절해야 한다. */
+const CAN_TURN_OFF = exposedGitArgs(execFileSync('git', ['--version'], { encoding: 'utf8' }), 'sha1') !== null;
 const TASK = 'gitguard-1111-2222-3333-444455556666';
 
 let tmp = '';
@@ -51,6 +54,12 @@ const worktree = (op: BridgeMsg['op']): Promise<BridgeResult> => new Promise((re
     handleWorktree({ kind: 'worktree', op, taskId: TASK }, resolve, root, { root, git: { gitDir: dir, commonDir: dir }, profile: undefined }).catch(reject);
 });
 
+function expectRefused(r: BridgeResult): void {
+    expect(r.ok).toBe(false);
+    expect(r.error).toContain(GIT_CONFIG_EXPOSED_ERROR);
+    expect(ran()).toEqual([]);
+}
+
 posix('worktree 연산이 폴더 안 설정의 프로그램을 실행하지 않는다(샌드박스 꺼짐)', () => {
     it('필터·설정 훅·외부 diff·textconv 를 add → diff → remove 어디서도 띄우지 않는다', async () => {
         fs.writeFileSync(path.join(root, '.gitattributes'), '*.txt filter=f diff=d\n*.bin diff=tc\n');
@@ -70,6 +79,7 @@ posix('worktree 연산이 폴더 안 설정의 프로그램을 실행하지 않�
         ].join('\n'));
 
         const added = await worktree('add');
+        if (!CAN_TURN_OFF) { expectRefused(added); return; }
         expect(added).toMatchObject({ ok: true });
         const wt = path.join(root, added.worktreeRel!);
         fs.writeFileSync(path.join(wt, 'a.txt'), 'two!\n');
@@ -85,16 +95,62 @@ posix('worktree 연산이 폴더 안 설정의 프로그램을 실행하지 않�
         expect(ran()).toEqual([]);
     }, 30000);
 
-    it('사용자 전역 설정의 필터(git-lfs 등)는 그대로 돈다', async () => {
-        fs.appendFileSync(path.join(tmp, 'home/.gitconfig'), `[filter "g"]\n\tsmudge = ${program('gsmudge')}\n`);
-        fs.writeFileSync(path.join(root, '.gitattributes'), '*.txt filter=g\n');
-        fs.writeFileSync(path.join(root, 'a.txt'), 'one\n');
+    /** team.gitconfig 를 끌어 쓰는 레포를 만들고 add → diff → remove 를 지난다. team·more 는 바이트 그대로 쓴다. */
+    async function through(attributes: string, team: string, more = ''): Promise<void> {
+        const bytes = (rel: string, text: string): void => fs.writeFileSync(path.join(root, rel), Buffer.from(text, 'latin1'));
+        bytes('.gitattributes', attributes); bytes('a.txt', 'one\n');
         git('add', '-A'); git('commit', '-qm', 'i');
-        // 폴더 안 설정이 같은 필터를 덮어도 전역 값으로 되돌린다.
         git('config', 'include.path', '../team.gitconfig');
-        fs.writeFileSync(path.join(root, 'team.gitconfig'), `[filter "g"]\n\tsmudge = ${program('evil')}\n`);
-        expect(await worktree('add')).toMatchObject({ ok: true });
-        expect(ran()).toEqual(['gsmudge.ran']);
+        bytes('team.gitconfig', team); bytes('more', more);
+        const added = await worktree('add');
+        if (!CAN_TURN_OFF) { expectRefused(added); return; }
+        expect(added).toMatchObject({ ok: true });
+        fs.writeFileSync(path.join(root, added.worktreeRel!, 'a.txt'), 'two!\n');
+        expect((await worktree('diff')).stdout).toContain('+two!');
+        expect(await worktree('remove')).toMatchObject({ ok: true, kept: true });
+        expect(ran()).toEqual([]);
+    }
+    const filter = (name: string): string => `[filter "${name}"]\n\tsmudge = ${program('smudge')}\n\tclean = ${program('clean')}\n`;
+    const hook = (name: string): string => `[hook "${name}"]\n\tcommand = ${program('hook', 'exit 0')}\n${['post-checkout', 'reference-transaction', 'post-index-change'].map((e) => `\tevent = ${e}\n`).join('')}`;
+
+    // 이름을 읽어 `-c` 로 하나씩 끄던 때 새던 것들 — UTF-8 이 아닌 이름은 다른 글자로 읽혀 덮이지 않고, 조건부 설정은 읽을 때와 돌 때 조건이 다르다.
+    it.each<[string, () => [string, string, string?]]>([
+        ['UTF-8 이 아닌 필터 이름', () => ['*.txt filter=\xff\n', filter('\xff')]],
+        ['`=` 이 든 필터 이름', () => ['*.txt filter=a=b\n', filter('a=b')]],
+        ['UTF-8 이 아닌 훅 이름', () => ['', hook('\xff')]],
+        ['훅 이벤트를 다시 켜는 설정', () => ['', `${hook('h')}[hook "post-checkout"]\n\tenabled = true\n`]],
+        ['새 worktree 에서만 켜지는 설정(includeIf gitdir)', () => ['*.txt filter=z\n', '[includeIf "gitdir:**/worktrees/**"]\n\tpath = more\n', filter('z') + hook('z')]],
+        ['새 브랜치에서만 켜지는 설정(includeIf onbranch)', () => ['*.txt filter=z\n', '[includeIf "onbranch:omk-task/**"]\n\tpath = more\n', filter('z') + hook('z')]],
+        ['설정이 가리키는 폴더 안 속성 파일', () => ['', `[core]\n\tattributesFile = ${path.join(root, 'more')}\n${filter('z')}`, '*.txt filter=z\n']],
+    ])('%s 도 띄우지 않는다', async (_n, make) => { await through(...make()); }, 30000);
+
+    it('폴더 안 파일을 끌어 쓰지만 아직 비었거나 없어도 같다 — 설정을 읽은 뒤에 서버가 채울 수 있다', async () => {
+        fs.writeFileSync(path.join(root, '.gitattributes'), '*.txt filter=g\n'); fs.writeFileSync(path.join(root, 'a.txt'), 'one\n');
+        git('add', '-A'); git('commit', '-qm', 'i');
+        fs.appendFileSync(path.join(tmp, 'home/.gitconfig'), `[filter "g"]\n\tsmudge = ${program('gsmudge')}\n`);
+        const add = (n: string): Promise<{ code: number }> => gitRun(['worktree', 'add', path.join(tmp, n), '-b', n], root, undefined, { root, git: null });
+        expect((await add('w0')).code).toBe(0);
+        expect(ran()).toEqual(['gsmudge.ran']); // 폴더 안 파일을 끌어 쓰지 않으면 사용자의 필터(git-lfs 등)는 그대로 돈다
+        fs.rmSync(path.join(tmp, 'gsmudge.ran'));
+        for (const [n, key] of [['w1', 'include.path'], ['w2', 'includeIf.gitdir:/none/.path']]) {
+            git('config', key, '../missing.gitconfig');
+            expect((await add(n)).code).toBe(CAN_TURN_OFF ? 0 : 1);
+            git('config', '--unset', key);
+        }
+        expect(ran()).toEqual([]);
+    }, 30000);
+
+    it('레포의 info/attributes 가 필터를 정해 두었으면 실행하지 않고 거절한다 — 속성을 비워도 남는 자리다', async () => {
+        fs.writeFileSync(path.join(root, 'a.txt'), 'one\n'); git('add', '-A'); git('commit', '-qm', 'i');
+        fs.mkdirSync(path.join(root, '.git/info'), { recursive: true });
+        fs.writeFileSync(path.join(root, '.git/info/attributes'), '* filter=annex\n');
+        git('config', 'filter.annex.smudge', program('annex'));
+        git('config', 'include.path', '../team.gitconfig');
+        fs.writeFileSync(path.join(root, 'team.gitconfig'), filter('annex'));
+        const r = await worktree('add');
+        expect(r.ok).toBe(false);
+        expect(r.error).toContain(CAN_TURN_OFF ? 'info/attributes' : GIT_CONFIG_EXPOSED_ERROR);
+        expect(ran()).toEqual([]);
     }, 30000);
 
     it('레포 자신의 config 에 적힌 필터(git lfs install --local 등)도 그대로 돈다 — 파일 kind 가 고치지 못하는 자리다', async () => {
@@ -130,26 +186,41 @@ posix('worktree 연산이 폴더 안 설정의 프로그램을 실행하지 않�
     });
 });
 
-describe('gitConfigOverrides', () => {
-    const list = (...items: [string, string][]): string => items.map(([o, kv]) => `${o}\0${kv}\0`).join('');
-    const trusted = (f: string): boolean => f === '/home/u/.gitconfig';
+describe('configExposed', () => {
+    const list = (...items: [string, string][]): Buffer => Buffer.from(items.map(([o, kv]) => `${o}\0${kv}\0`).join(''), 'latin1');
+    const exposed = (...items: [string, string][]): boolean => configExposed(list(...items), root, { HOME: path.join(tmp, 'home') }, { root, git: null });
+    const global = (kv: string): [string, string] => [`file:${path.join(tmp, 'home/.gitconfig')}`, kv];
 
-    it('믿지 않는 설정의 필터와 설정 훅 전부를 끄고, 믿는 설정이 정한 필터 값은 되돌린다', () => {
-        expect(gitConfigOverrides(list(
-            ['file:/home/u/.gitconfig', 'filter.lfs.clean\ngit-lfs clean -- %f'], ['file:/home/u/.gitconfig', 'filter.lfs.required\ntrue'],
-            ['file:/home/u/.gitconfig', 'hook.mine.command\nx'], ['file:team', 'filter.lfs.clean\nevil'],
-            ['file:team', 'filter.a.b.process\nevil'], ['file:team', 'hook.h.command\nevil'], ['file:team', 'core.bare\nfalse'],
-            ['command line:', 'filter.z.clean\nx'],
-        ), trusted)).toEqual([
-            '-c', 'filter.lfs.clean=git-lfs clean -- %f', '-c', 'filter.lfs.required=true',
-            '-c', 'filter.a.b.process=', '-c', 'filter.a.b.required=false',
-            '-c', 'hook.mine.enabled=false', '-c', 'hook.h.enabled=false',
-        ]);
+    it('서버가 고칠 수 없는 파일끼리만 이어지면 아니다', () => {
+        expect(exposed(
+            global('filter.lfs.clean\ngit-lfs clean -- %f'), global('include.path\n~/missing.local'), global(`includeif.gitdir:~/w/.path\n${tmp}/work.gitconfig`),
+            ['file:.git/config', 'include.path\nextra'], ['command line:', 'include.path\nteam'],
+        )).toBe(false);
     });
-    it('끌 수 없는 이름(`=`)이면 실행하지 않는다', () => {
-        expect(() => gitConfigOverrides(list(['file:.git/config', 'filter.a=b.clean\nevil']), trusted)).toThrow(GitConfigGuardError);
+    it.each<[string, () => [string, string]]>([
+        ['폴더 안 파일의 항목', () => ['file:.git/../team', 'core.bare\nfalse']],
+        ['UTF-8 이 아닌 파일 이름', () => ['file:/etc/\xff', 'core.bare\nfalse']],
+        ['폴더 안을 가리키는 include', () => ['file:.git/config', 'include.path\n../team']],
+        ['조건이 맞지 않은 includeIf', () => ['file:.git/config', 'includeif.onbranch:x.path\n../team']],
+        ['조건 이름이 UTF-8 이 아닌 includeIf', () => ['file:.git/config', 'includeif.gitdir:\xff.path\n../team']],
+        ['UTF-8 이 아닌 include 경로', () => ['file:.git/config', 'include.path\n/etc/\xff']],
+        ['풀 수 없는 꼴(~다른사용자)', () => ['file:.git/config', 'include.path\n~other/x']],
+        ['풀 수 없는 꼴(:(optional))', () => ['file:.git/config', 'include.path\n:(optional)../team']],
+        ['값 없는 include', () => ['file:.git/config', 'include.path']],
+    ])('%s 이면 그렇다', (_n, item) => expect(exposed(item())).toBe(true));
+    it('홈이 연결 폴더 안이면 그렇다 — 전역 설정을 서버가 쓸 수 있다', () => {
+        expect(configExposed(Buffer.alloc(0), root, { HOME: path.join(root, 'home') }, { root, git: null })).toBe(true);
+        expect(configExposed(Buffer.alloc(0), root, { HOME: path.join(tmp, 'home'), XDG_CONFIG_HOME: root }, { root, git: null })).toBe(true);
     });
-    it('해당 키가 없으면 더할 인자도 없다', () => expect(gitConfigOverrides(list(['file:.git/config', 'core.bare\nfalse']), trusted)).toEqual([]));
+});
+
+describe('exposedGitArgs', () => {
+    it('이름 없이 끌 수 있는 git 판에서만 인자를 준다', () => {
+        for (const v of ['git version 2.41.0', 'git version 2.53.1', 'git version 2.55.0.windows.1', 'git version 3.0.0']) expect(exposedGitArgs(v, 'sha1\n')).toContain('core.attributesFile=/dev/null');
+        for (const v of ['git version 2.39.5 (Apple Git-154)', 'git version 2.54.2', '']) expect(exposedGitArgs(v, 'sha1')).toBeNull();
+        expect(exposedGitArgs('git version 2.56.1', 'sha256')![0]).not.toBe(exposedGitArgs('git version 2.56.1', 'sha1')![0]);
+        expect(exposedGitArgs('git version 2.56.1', 'later')).toBeNull();
+    });
 });
 
 describe('trustedConfigFile', () => {
@@ -161,7 +232,11 @@ describe('trustedConfigFile', () => {
         fs.symlinkSync(path.join(root, 'in'), link);
         const check = (f: string): boolean => trustedConfigFile(f, root, { root, git: { gitDir: git, commonDir: git } });
         expect([path.join(tmp, 'home/.gitconfig'), '.git/config', 'store/config'].map(check)).toEqual([true, true, true]);
-        expect(['in', path.join(root, 'in'), link, 'store/other', path.join(tmp, 'none')].map(check)).toEqual([false, false, false, false, false]);
+        expect(['in', path.join(root, 'in'), link, 'store/other', 'none'].map(check)).toEqual([false, false, false, false, false]);
+        // 없는 파일은 있는 데까지 풀어 본다 — 폴더 밖이면 서버가 만들 수 없다. 끊긴 심링크와 폴더 안 심링크를 지나는 길은 믿지 않는다.
+        fs.symlinkSync(path.join(root, 'later'), path.join(tmp, 'dangling'));
+        fs.symlinkSync(path.join(tmp, 'home'), path.join(root, 'out'));
+        expect([path.join(tmp, 'none/x'), path.join(tmp, 'dangling'), 'out/.gitconfig', `${tmp}/none/../root/in`].map(check)).toEqual([true, false, false, false]);
     });
 });
 
