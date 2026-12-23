@@ -163,7 +163,7 @@ interface Waiter {
 /** 영속 저장소 계약(124) — 테스트는 생략(메모리만), 운영은 AgentTaskApprovalRepository. */
 export type ApprovalStore = Pick<AgentTaskApprovalRepository,
     'insertPending' | 'markDecided' | 'listPending' | 'getPending' | 'takeoverForCall' | 'expirePendingForTask'>
-    & Partial<Pick<AgentTaskApprovalRepository, 'revokeUnconsumed' | 'listRecentDecisions' | 'recordEvent' | 'reassign' | 'extendPending' | 'voidUnconsumedForTask' | 'markConsumed' | 'consumeDecidedForCall'>>;
+    & Partial<Pick<AgentTaskApprovalRepository, 'getById' | 'revokeUnconsumed' |'listRecentDecisions' | 'recordEvent' | 'reassign' | 'extendPending' | 'voidUnconsumedForTask' | 'markConsumed' | 'consumeDecidedForCall'>>;
 
 /** 기본 슬롯 포트 — 동시성 큐. 첫 사용 때 불러온다(테스트·채팅 경로가 큐 모듈을 끌어오지 않게). */
 function defaultSlotPort(): ApprovalSlotPort {
@@ -224,6 +224,14 @@ export class ApprovalRegistry {
         const live = this.waiters.get(approvalId)?.pending;
         if (live) return live;
         const row = await this.persist((s) => s.getPending(approvalId));
+        return row ? rowToPending(row) : undefined;
+    }
+
+    /** 이미 결정된 것까지 포함한 승인 한 건 — 철회의 주체 확인용(get 은 대기 중만 돌려준다). */
+    async find(approvalId: string): Promise<PendingApproval | undefined> {
+        const live = this.waiters.get(approvalId)?.pending;
+        if (live) return live;
+        const row = await this.persist(async (s) => s.getById?.(approvalId));
         return row ? rowToPending(row) : undefined;
     }
 
@@ -447,12 +455,12 @@ export class ApprovalRegistry {
 
     /**
      * 철회(138) — "아직 실행되지 않은 허가" 만 되돌린다: 살아 있는 waiter 는 결정 즉시 도구가 실행되므로
-     * 'consumed', 저장소의 미소비 approved 행(프로세스가 내려간 사이 내린 승인)만 'revoked'.
+     * 'consumed', 저장소의 미소비 approved 행(프로세스가 내려간 사이 내린 승인)만 'revoked'. 주체 확인은 호출부(find)와 저장소가 한다.
      */
-    async revoke(approvalId: string, actorId: string): Promise<'revoked' | 'consumed' | 'not_found'> {
+    async revoke(approvalId: string, actorId: string, asAdmin = false): Promise<'revoked' | 'consumed' | 'not_found'> {
         if (this.waiters.has(approvalId)) return 'consumed';
         if (!this.store?.revokeUnconsumed) return 'not_found';
-        const r = (await this.persist((s) => s.revokeUnconsumed!(approvalId, actorId))) ?? 'not_found';
+        const r = (await this.persist((s) => s.revokeUnconsumed!(approvalId, actorId, asAdmin))) ?? 'not_found';
         if (r === 'revoked') void this.event(approvalId, 'revoked', actorId);
         return r;
     }
@@ -549,7 +557,8 @@ export function getApprovalRegistry(): ApprovalRegistry {
             getPending: (id) => lazy().getPending(id),
             takeoverForCall: (t, n, h) => lazy().takeoverForCall(t, n, h),
             expirePendingForTask: (t, s) => lazy().expirePendingForTask(t, s),
-            revokeUnconsumed: (id, a) => lazy().revokeUnconsumed(id, a),
+            getById: (id) => lazy().getById(id),
+            revokeUnconsumed: (id, a, admin) => lazy().revokeUnconsumed(id, a, admin),
             listRecentDecisions: (u, ms, l) => lazy().listRecentDecisions(u, ms, l),
             recordEvent: (id, k, a, d) => lazy().recordEvent(id, k, a, d),
             reassign: (id, to, o) => lazy().reassign(id, to, o),

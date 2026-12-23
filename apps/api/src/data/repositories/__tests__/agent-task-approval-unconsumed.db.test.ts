@@ -277,4 +277,24 @@ describeOrSkip('AgentTaskApprovalRepository — 미소비 결정 이어받기·�
             await expect(repo.takeoverForCall(t, 'browser', argsHash)).resolves.toBeUndefined();
         });
     });
+
+    it('철회 UPDATE 는 소유자·담당자·관리자만 통과한다 — 남에게는 없는 행이다(보안 점검 A1-4)', async () => {
+        await inTx(async (repo, c, task) => {
+            const t = await task('revoke-actor');
+            const approved = async (key: string) => {
+                const id = await pending(repo, t, key);
+                await repo.markDecided(id, 'approved', undefined, userId, false);
+                return id;
+            };
+            const id = await approved('s');
+            await expect(repo.revokeUnconsumed(id, `${tag}-stranger`)).resolves.toBe('not_found');
+            expect((await row(c, id)).status).toBe('approved');
+            expect(await repo.getById(id)).toMatchObject({ approval_id: id, user_id: userId, status: 'approved' });
+
+            await c.query(`INSERT INTO users (id, username, password_hash) VALUES ($1, $1, 'x')`, [`${tag}-peer`]);
+            await c.query('UPDATE agent_task_approvals SET assignee_user_id = $2 WHERE approval_id = $1', [id, `${tag}-peer`]);
+            await expect(repo.revokeUnconsumed(id, `${tag}-peer`)).resolves.toBe('revoked');
+            await expect(repo.revokeUnconsumed(await approved('a'), `${tag}-root`, true)).resolves.toBe('revoked');
+        });
+    });
 });
