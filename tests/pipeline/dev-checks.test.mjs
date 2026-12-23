@@ -58,10 +58,10 @@ test('selected feature suites get their own time limit, overridable by env and n
   assert.match(call, /timeoutMs: featureTimeoutMs/);
 });
 
-test('the feature time limit ends before the CI job limit, so a hang still leaves its evidence file', () => {
-  // Everything else in the job took up to ~13 min on a slow runner (gates before, isolated build and migrations, gates after).
+test('the feature time limit ends before the Dev checks job limit, so a hang still leaves its evidence file', () => {
+  // Everything else in the job: containers, install, isolated build and migrations. Measured under 3 min; the rest is slack for slow runners.
   const otherStepsMinutes = 15;
-  const jobMinutes = [...source('.github/workflows/ci.yml').matchAll(/^ {4}timeout-minutes: (\d+)$/gm)].map(match => Number(match[1]));
+  const jobMinutes = [...source('.github/workflows/dev-checks.yml').matchAll(/^ {4}timeout-minutes: (\d+)$/gm)].map(match => Number(match[1]));
   assert.equal(jobMinutes.length, 1);
   assert.ok(FEATURE_CHECKS_TIMEOUT_MS / 60_000 + otherStepsMinutes <= jobMinutes[0], `${FEATURE_CHECKS_TIMEOUT_MS / 60_000} + ${otherStepsMinutes} > ${jobMinutes[0]}`);
 });

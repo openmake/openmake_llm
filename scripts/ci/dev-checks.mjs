@@ -20,8 +20,8 @@ const require = createRequire(new URL('../../apps/api/package.json', import.meta
 const { Client } = require('pg');
 // feature-checks runs every selected suite in one process, so its limit follows the size of dev's diff against main, not one
 // command. A 323-file diff measured ~11.5 min on a CI runner (selection 100s, 1382 Jest suites 365s, web 80s, pipeline 25s,
-// infra 35s, bridge 30s, CLI 50s); the same suites vary by ~1.4x between runners. It must stay below the ci.yml job limit with
-// room for the other gates, so that a hang ends here and still leaves its evidence file.
+// infra 35s, bridge 30s, CLI 50s); the same suites vary by ~1.4x between runners. It must stay below the dev-checks.yml job limit
+// with room for the install and the basic app checks, so that a hang ends here and still leaves its evidence file.
 export const FEATURE_CHECKS_TIMEOUT_MS = 25 * 60_000;
 const MAX_TIMER_MS = 2 ** 31 - 1; // setTimeout fires at once above this.
 export function featureChecksTimeoutMs(value = process.env.OMK_DEV_CHECKS_FEATURE_TIMEOUT_MS) {
