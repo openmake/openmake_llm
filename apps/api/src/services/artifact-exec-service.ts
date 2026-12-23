@@ -5,7 +5,7 @@
  * 보안: `docker run --rm -i --init --network none --cap-drop ALL
  *   --security-opt no-new-privileges --pids-limit --memory --cpus --user 1000:1000
  *   --read-only --tmpfs /tmp` 로 격리. 코드는 인자가 아닌 **stdin** 으로 전달(셸 인젝션
- *   표면 최소화). network none → 외부 exfil 불가. timeout 초과 시 SIGKILL.
+ *   표면 최소화). network none → 외부 exfil 불가. timeout 초과 시 CLI 를 죽이고 컨테이너를 이름으로 지운다.
  *
  * @module services/artifact-exec-service
  */
@@ -14,6 +14,7 @@ import { createLogger } from '../utils/logger';
 import { cappedUtf8Text } from '../utils/capped-utf8-text';
 import { resolveDocker } from '../utils/docker-path';
 import { ARTIFACT_EXEC, ARTIFACT_EXEC_RUNTIMES } from '../config/artifact-exec';
+import { oneShotContainer, removeOneShotContainer } from './one-shot-container';
 
 const log = createLogger('ArtifactExec');
 
@@ -33,11 +34,11 @@ export function resolveRuntime(lang: string | null | undefined): string | null {
   return ARTIFACT_EXEC_RUNTIMES[lang.toLowerCase().trim()] ?? null;
 }
 
-/** PURE: docker run 인자 조립 (유닛테스트 대상). */
-export function buildExecDockerArgs(runtime: string): string[] {
+/** PURE: docker run 인자 조립 (유닛테스트 대상). `identity` 는 이름·라벨 인자(oneShotContainer). */
+export function buildExecDockerArgs(runtime: string, identity: readonly string[] = []): string[] {
   const c = ARTIFACT_EXEC;
   return [
-    'run', '--rm', '-i', '--init',
+    'run', '--rm', '-i', '--init', ...identity,
     '--network', 'none',
     '--cap-drop', 'ALL',
     '--security-opt', 'no-new-privileges',
@@ -79,7 +80,7 @@ export function runOnce(
 
     const timer = setTimeout(() => {
       timedOut = true;
-      child.kill('SIGKILL'); // docker run 종료 → --rm 컨테이너 정리
+      child.kill('SIGKILL'); // CLI 만 죽는다 — 컨테이너는 호출부가 이름으로 지운다
     }, ARTIFACT_EXEC.timeoutMs);
 
     child.stdout.on('data', (d: Buffer) => out.write(d));
@@ -137,7 +138,11 @@ export async function executeArtifactCode(lang: string, code: string): Promise<A
   }
   inFlight++;
   try {
-    return await runOnce(dockerPath, buildExecDockerArgs(runtime), runtime, code);
+    const container = oneShotContainer('exec', ARTIFACT_EXEC.timeoutMs);
+    const result = await runOnce(dockerPath, buildExecDockerArgs(runtime, container.args), runtime, code);
+    // CLI 가 스스로 끝나지 않았으면(시간 초과·신호) 컨테이너가 남아 있다 — 지운 뒤에 자리를 푼다
+    if (result.timedOut || result.exitCode === null) await removeOneShotContainer(dockerPath, container.name);
+    return result;
   } finally {
     inFlight--;
   }

@@ -14,6 +14,7 @@ import { startPeriodicCleanup, stopPeriodicCleanup } from '../utils/token-cleanu
 import { createLogger } from '../utils/logger';
 import { CLEANUP_INTERVALS } from '../config/timeouts';
 import { markLoopRegistered } from '../services/agent-task/background-liveness';
+import { startContainerSweeps } from './container-sweeps';
 import { singleFlight } from './single-flight';
 
 const logger = createLogger('Schedulers');
@@ -123,25 +124,8 @@ export async function startAllSchedulers(): Promise<void> {
         logger.warn('Job Runtime 시작 실패 (계속):', err);
     }
 
-    // 7. Task 샌드박스 정리 (플래그 ON 시) — 고아 컨테이너(부팅 1회) + stale workspace(부팅 + 6h 주기).
-    try {
-        const { getTaskSandboxConfig } = await import('../config/task-sandbox');
-        if (getTaskSandboxConfig().enabled) {
-            const { reapOrphanTaskSandboxes, reapStaleWorkspaces } = await import('../services/task-sandbox/sandbox');
-            await reapOrphanTaskSandboxes();
-            await reapStaleWorkspaces(Date.now());
-            track(setInterval(() => { void reapStaleWorkspaces(Date.now()).catch(() => { /* noop */ }); }, CLEANUP_INTERVALS.MAINTENANCE_SWEEP_MS));
-            // 공유 브라우저 — 끝난 작업의 컨테이너(부팅·10분)와 유휴·사라진 것(1분). 둘 다 던지지 않는다
-            const { checkSharedBrowsers, reapOrphanBrowsers } = await import('../services/task-sandbox/browser-lifecycle');
-            const { BROWSER_LIFECYCLE } = await import('../config/agent-task-browser-web');
-            await reapOrphanBrowsers();
-            track(setInterval(() => { void reapOrphanBrowsers(); }, BROWSER_LIFECYCLE.ORPHAN_SWEEP_INTERVAL_MS));
-            track(setInterval(() => { void checkSharedBrowsers(); }, BROWSER_LIFECYCLE.CHECK_INTERVAL_MS));
-            logger.debug('TaskSandbox 정리 스케줄 등록 완료');
-        }
-    } catch (err) {
-        logger.warn('TaskSandbox 정리 실패(무시):', err);
-    }
+    // 7. 컨테이너 정리 — 일회성 컨테이너, Task 샌드박스·공유 브라우저(플래그 ON 시). 던지지 않는다.
+    await startContainerSweeps(track);
 
     // 7-a. 채팅 요청 사실 테이블 보존 정리(F24.2, 142) — 요청 행 90일·미사용 지문 180일
     try {
