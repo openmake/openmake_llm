@@ -1826,7 +1826,8 @@
       "continueAsGuest": "Als Gast fortfahren",
       "noAccount": "Noch kein Konto?",
       "signUp": "Registrieren",
-      "loginFailed": "Anmeldung fehlgeschlagen."
+      "loginFailed": "Anmeldung fehlgeschlagen.",
+      "socialLoginHint": "Wenn Sie sich schon einmal mit {providers} angemeldet haben, nutzen Sie bitte die Schaltfläche unten. Das bei der Registrierung gewählte Passwort gilt möglicherweise nicht mehr."
     },
     "register": {
       "subtitle": "Erstellen Sie ein Konto, um loszulegen",

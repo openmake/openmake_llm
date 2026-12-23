@@ -1826,7 +1826,8 @@
       "continueAsGuest": "ゲストとして続ける",
       "noAccount": "アカウントをお持ちでないですか？",
       "signUp": "新規登録",
-      "loginFailed": "ログインに失敗しました。"
+      "loginFailed": "ログインに失敗しました。",
+      "socialLoginHint": "下の {providers} ボタンでログインしたことがある場合は、その方法でログインしてください。登録時のパスワードは使えなくなっていることがあります。"
     },
     "register": {
       "subtitle": "アカウントを作成して始めましょう",

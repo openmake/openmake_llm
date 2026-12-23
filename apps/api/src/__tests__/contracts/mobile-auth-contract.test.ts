@@ -285,6 +285,15 @@ describe('모바일 인증 (iOS 축 2)', () => {
             expect(r.status).toBe(401);
         });
 
+        test('토큰 무효화 이전에 발급된 코드 → 401, 이후에 발급된 코드 → 200 (보안 점검 A1-1)', async () => {
+            const planted = await issueCode();
+            mockUserManager.getUserById.mockResolvedValue({ ...sampleUser, tokens_valid_after: new Date(Date.now() + 5_000).toISOString() });
+            expect((await request(app).post('/api/auth/mobile/exchange').send({ code: planted })).status).toBe(401);
+            mockUserManager.getUserById.mockResolvedValue({ ...sampleUser, tokens_valid_after: new Date(Date.now() - 5_000).toISOString() });
+            const fresh = await issueCode();
+            expect((await request(app).post('/api/auth/mobile/exchange').send({ code: fresh })).status).toBe(200);
+        });
+
         test('비활성 사용자 → 401', async () => {
             mockUserManager.getUserById.mockResolvedValue({ ...sampleUser, is_active: false });
             const code = await issueCode();

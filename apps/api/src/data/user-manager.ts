@@ -33,6 +33,7 @@ import { AppError } from '../utils/error-handler';
 import { buildUpdateUserStatement } from './user-manager-update';
 import { createUserInsertFailure } from './user-manager-username-conflict';
 import { removeUserMessageImages } from './message-images';
+import { markEmailVerified, resetUnverifiedAccount } from './user-email-verification';
 
 const logger = createLogger('UserManager');
 
@@ -101,6 +102,8 @@ interface CreateUserInput {
     password: string;
     /** 사용자 역할 (기본값: 'user') */
     role?: UserRole;
+    /** 이메일 소유를 믿을 수 있는 생성 경로(OAuth·첫 실행 셋업·관리자)만 true — 셀프 가입은 비운다(보안 점검 A1-1) */
+    emailVerified?: boolean;
 }
 
 interface UserRow {
@@ -117,6 +120,8 @@ interface UserRow {
     locked_now?: boolean;
     /** 마이그레이션 194 — pg 는 TIMESTAMPTZ 를 Date 로 준다. 194 미적용이면 undefined. */
     tokens_valid_after?: Date | string | null;
+    /** 마이그레이션 237 — 이메일 소유 확인 시각. NULL·열 없음은 미확인. */
+    email_verified_at?: Date | string | null;
 }
 
 /**
@@ -230,7 +235,8 @@ class UserManagerImpl {
         await this.createUser({
             email: adminEmail,
             password: cfgAdminPassword,
-            role: 'admin'
+            role: 'admin',
+            emailVerified: true
         });
     }
 
@@ -308,6 +314,7 @@ class UserManagerImpl {
                  VALUES ($1, $2, $3, $4, $5, TRUE, $6, $7)`,
                 [id, displayName, passwordHash, input.email, role, now, now]
             );
+            if (input.emailVerified) await markEmailVerified(id);
 
             const result = await pool.query('SELECT * FROM users WHERE id = $1', [id]);
             const row = result.rows[0] as UserRow | undefined;
@@ -367,7 +374,7 @@ class UserManagerImpl {
         return row ? this.rowToPublicUser(row) : null;
     }
 
-    async getUserByEmail(email: string): Promise<{ id: string; email: string; password: string; role: UserRole } | null> {
+    async getUserByEmail(email: string): Promise<{ id: string; email: string; password: string; role: UserRole; emailVerified: boolean } | null> {
         const pool = getPool();
         // username 이 email 로 남아있는 legacy 계정(email 컬럼 미기입)도 찾아야 하므로 username 폴백 조회
         // (createUser 의 중복 체크와 기준이 달라 OAuth 로그인이 막히던 결함, 2026-08-13).
@@ -387,7 +394,8 @@ class UserManagerImpl {
             id: row.id,
             email: row.email ?? row.username,
             password: row.password_hash,
-            role: row.role as UserRole
+            role: row.role as UserRole,
+            emailVerified: row.email_verified_at != null
         };
     }
 
@@ -443,6 +451,11 @@ class UserManagerImpl {
         );
         // 열린 채팅 소켓도 닫는다(ws-user-eviction) — 남은 토큰은 위 tokens_valid_after 가 끊는다.
         return emitRevokedIfUpdated(result.rowCount, userId, 'password_changed');
+    }
+
+    /** 미확인 계정에 OAuth 로그인이 붙을 때 기존 비밀번호·토큰·API 키를 폐기한다(보안 점검 A1-1). 이미 확인됐으면 null. */
+    async resetUnverifiedAccount(userId: string): Promise<{ revokedApiKeys: number } | null> {
+        return resetUnverifiedAccount(userId, BCRYPT_ROUNDS);
     }
 
     async changeRole(userId: string, newRole: UserRole): Promise<PublicUser | null> {

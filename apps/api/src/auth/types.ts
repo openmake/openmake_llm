@@ -71,7 +71,9 @@ export interface GoogleUserInfo {
     name?: string;
     /** 프로필 사진 URL */
     picture?: string;
-    /** 이메일 인증 여부 */
+    /** 이메일 인증 여부 — v2 userinfo(GOOGLE_OAUTH.USERINFO_URL)가 주는 이름 */
+    verified_email?: boolean;
+    /** 이메일 인증 여부 — OIDC(v3 userinfo·id_token)의 이름 */
     email_verified?: boolean;
 }
 

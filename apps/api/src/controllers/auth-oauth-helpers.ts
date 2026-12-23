@@ -282,7 +282,7 @@ async function createExchangeCode(userId: string, provider: string): Promise<str
     const code = crypto.randomBytes(MOBILE_AUTH.EXCHANGE_CODE_BYTES).toString('hex');
     await getKeyValueStore().set(
         MOBILE_AUTH.EXCHANGE_KEY_PREFIX + code,
-        { userId, provider },
+        { userId, provider, issuedAtSec: Math.floor(Date.now() / 1000) },
         MOBILE_AUTH.EXCHANGE_CODE_TTL_MS,
     );
     return code;
@@ -291,12 +291,13 @@ async function createExchangeCode(userId: string, provider: string): Promise<str
 /**
  * exchange code 소비 (일회성) — 유효하면 payload 반환 후 즉시 삭제, 아니면 null.
  * get→del 이 비원자적이지만 단일 프로세스 운영 + 60s TTL + 암호학적 코드라 위험은 미미.
+ * issuedAtSec 는 토큰 무효화(users.tokens_valid_after) 이전에 발급된 코드를 호출부가 거르는 데 쓴다.
  */
-export async function consumeMobileExchangeCode(code: string): Promise<{ userId: string; provider: string } | null> {
+export async function consumeMobileExchangeCode(code: string): Promise<{ userId: string; provider: string; issuedAtSec?: number } | null> {
     const { getKeyValueStore } = await import('../storage');
     const store = getKeyValueStore();
     const key = MOBILE_AUTH.EXCHANGE_KEY_PREFIX + code;
-    const entry = await store.get<{ userId: string; provider: string }>(key);
+    const entry = await store.get<{ userId: string; provider: string; issuedAtSec?: number }>(key);
     if (!entry || typeof entry.userId !== 'string') return null;
     await store.del(key);
     return entry;

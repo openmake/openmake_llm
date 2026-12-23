@@ -12,6 +12,7 @@ import { Request, Response, Router } from 'express';
 import { getAuthService } from '../services/AuthService';
 import type { OAuthTokenResponse, GoogleUserInfo, GitHubUser, GitHubEmail, KakaoUserInfo } from '../auth/types';
 import { setTokenCookie, setRefreshTokenCookie, generateRefreshToken, generateToken, optionalAuth } from '../auth';
+import { isIssuedBeforeInvalidation } from '../auth/token-invalidation';
 import { getUserManager } from '../data/user-manager';
 import { createLogger } from '../utils/logger';
 import { success, badRequest, unauthorized, serviceUnavailable, internalError } from '../utils/api-response';
@@ -144,6 +145,12 @@ class AuthOAuthController {
             if (!user || !user.is_active) {
                 this.auditMobileExchange(req, false, entry.userId, 'user_not_found_or_inactive');
                 res.status(401).json(unauthorized('사용자를 찾을 수 없습니다'));
+                return;
+            }
+            // 토큰 무효화(비밀번호 변경·미확인 계정 자격증명 폐기) 전에 받아 둔 코드로 새 세션을 만들지 못하게 한다(보안 점검 A1-1)
+            if (isIssuedBeforeInvalidation(entry.issuedAtSec, user.tokens_valid_after)) {
+                this.auditMobileExchange(req, false, entry.userId, 'issued_before_invalidation');
+                res.status(401).json(unauthorized('유효하지 않거나 만료된 코드입니다'));
                 return;
             }
 
@@ -297,10 +304,9 @@ class AuthOAuthController {
 
             const userInfo = await userInfoRes.json() as GoogleUserInfo;
             if (!userInfo.email) throw new Error('이메일 정보를 가져올 수 없습니다');
-            // 계정 병합은 이메일 소유권을 신뢰하는 행위 — Google 이 명시적으로 미검증(email_verified===false)
-            // 이라 표시한 이메일은 거부해 크로스-프로바이더 계정 병합 탈취를 막는다(카카오 콜백과 대칭).
-            // (Google 은 통상 검증된 이메일만 릴리스하지만 방어적 하드닝.)
-            if (userInfo.email_verified === false) throw new Error('이메일이 인증되지 않았습니다');
+            // 계정 병합은 이메일 소유권을 신뢰하는 행위 — Google 이 검증됐다고 명시한(true) 이메일만 받는다(카카오 콜백과 같은
+            // 기준). v2 userinfo 의 필드는 verified_email 이다 — email_verified 만 보면 미검증 표시를 놓친다(보안 점검 A1-1).
+            if ((userInfo.verified_email ?? userInfo.email_verified) !== true) throw new Error('이메일이 인증되지 않았습니다');
 
             const authService = getAuthService();
             const result = await authService.findOrCreateOAuthUser(userInfo.email, 'google');

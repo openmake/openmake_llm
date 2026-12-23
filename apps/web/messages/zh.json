@@ -1826,7 +1826,8 @@
       "continueAsGuest": "以访客身份继续",
       "noAccount": "还没有账户？",
       "signUp": "注册",
-      "loginFailed": "登录失败。"
+      "loginFailed": "登录失败。",
+      "socialLoginHint": "如果您曾用下方的 {providers} 按钮登录过，请继续使用该方式登录。注册时设置的密码可能已失效。"
     },
     "register": {
       "subtitle": "创建账户开始使用",

@@ -320,7 +320,8 @@ export class AuthService {
             publicUser = await this.userManager.createUser({
                 email,
                 password: randomPassword,
-                role
+                role,
+                emailVerified: true
             });
 
             if (!publicUser) {
@@ -329,6 +330,10 @@ export class AuthService {
 
             log.info(`[OAuth] ${provider} 신규 사용자 생성: ${email}`);
         } else {
+            // 보안 점검 A1-1 — 셀프 가입은 이메일 소유를 확인하지 않는다. 미확인 계정이면 먼저 심어 둔 비밀번호·토큰·API 키를
+            // 폐기한 뒤에만 승격·토큰 발급으로 넘어간다(폐기가 실패하면 던져서 로그인 자체를 거절한다).
+            if (!user?.emailVerified) await this.revokeUnverifiedCredentials(publicUser, provider);
+
             // 기존 계정 관리자 승격 체크
             const adminEmails = getConfig().adminEmails
                 .split(',')
@@ -346,6 +351,28 @@ export class AuthService {
         log.info(`[OAuth] ${provider} 로그인 성공: ${email}`);
 
         return { success: true, token, user: publicUser };
+    }
+
+    /** 미확인 계정의 기존 자격증명을 폐기하고 감사 기록(+알림)을 남긴다. 다른 요청이 먼저 폐기했으면 아무것도 하지 않는다. */
+    private async revokeUnverifiedCredentials(user: PublicUser, provider: string): Promise<void> {
+        const reset = await this.userManager.resetUnverifiedAccount(user.id);
+        if (!reset) return;
+        clearSessionsForUser(user.id);
+        log.warn(`[OAuth] 미확인 계정의 기존 자격증명 폐기: user=${user.id} provider=${provider} apiKeys=${reset.revokedApiKeys}`);
+        try {
+            const { getAuditService } = await import('./AuditService');
+            await getAuditService().logAudit({
+                action: 'user.unverified_credentials_revoked',
+                userId: user.id,
+                resourceType: 'user',
+                resourceId: user.id,
+                actor: { email: user.email, username: user.username, role: user.role },
+                details: { provider, revokedApiKeys: reset.revokedApiKeys },
+            });
+        } catch (err) {
+            // 폐기는 이미 끝났다 — 기록 실패로 주인의 로그인을 막지 않는다.
+            log.error(`[OAuth] 자격증명 폐기 감사 기록 실패 (user=${user.id}):`, err);
+        }
     }
 
     /**

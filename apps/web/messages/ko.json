@@ -1826,7 +1826,8 @@
       "continueAsGuest": "게스트로 계속하기",
       "noAccount": "계정이 없으신가요?",
       "signUp": "회원가입",
-      "loginFailed": "로그인에 실패했어요."
+      "loginFailed": "로그인에 실패했어요.",
+      "socialLoginHint": "아래 {providers} 버튼으로 로그인한 적이 있다면 그 방법으로 로그인해 주세요. 가입할 때 정한 비밀번호는 더 이상 쓸 수 없을 수 있어요."
     },
     "register": {
       "subtitle": "계정을 만들고 시작하세요",
