@@ -55,11 +55,6 @@ const CLOSE_STATEMENTS: ReadonlyArray<readonly [key: string, sql: string]> = [
     ['artifactPublications', 'DELETE FROM artifact_publications WHERE owner_user_id = $1'],
 ];
 
-const CANCEL_TASKS_SQL = `
-    UPDATE agent_tasks SET status = 'cancelled', auto_approve = FALSE, completed_at = NOW(), updated_at = NOW()
-     WHERE user_id = $1 AND status IN ('pending', 'queued', 'running', 'paused')
-     RETURNING id, chain_root_task_id`;
-
 /** 장기 실행 체인의 취소 표식은 루트에 둔다 — 없으면 중단 직전의 구간이 다음 구간을 만들 수 있다 */
 const CANCEL_CHAINS_SQL = `
     UPDATE agent_tasks SET long_running = COALESCE(long_running, '{}'::jsonb) || '{"cancelled":true}'::jsonb WHERE id = ANY($1::text[])`;
@@ -90,7 +85,12 @@ export async function closeDelegatedAccess(tx: Tx, userId: string): Promise<Clos
     );
     count('schedules', schedules.rowCount);
 
-    const tasks = await tx.query(CANCEL_TASKS_SQL, [userId]);
+    const tasks = await tx.query(
+        `UPDATE agent_tasks SET status = 'cancelled', auto_approve = FALSE, completed_at = NOW(), updated_at = NOW()
+          WHERE user_id = $1 AND status IN ('pending', 'queued', 'running', 'paused')
+          RETURNING id, chain_root_task_id`,
+        [userId],
+    );
     count('tasks', tasks.rowCount);
     const cancelled = tasks.rows as Array<{ id: string; chain_root_task_id: string | null }>;
     const chainRoots = [...new Set(cancelled.flatMap((r) => r.chain_root_task_id ?? []))];
