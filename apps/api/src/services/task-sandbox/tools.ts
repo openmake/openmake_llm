@@ -23,7 +23,7 @@ import { interpretExitCode } from './exit-code';
 import { maskedPipeFailureNote } from './pipe-status';
 import { ASK_HUMAN_STRUCTURED_SCHEMA, normalizeAskHuman, withAskHumanHandoff } from './ask-human';
 import { ASK_HUMAN } from '../../config/agent-task-tools';
-import { ASK_HUMAN_STRUCTURED_DESCRIPTION } from '../../prompts/agent-task-tools';
+import { ASK_HUMAN_STRUCTURED_DESCRIPTION, getHiddenCredentialFilesNote } from '../../prompts/agent-task-tools';
 import { FILE_VIEW_MAX_CHARS } from '../../config/runtime-limits';
 import { EditLedger } from './edit-ledger';
 import { getEditConflictNotice } from '../../prompts/edit-conflict';
@@ -313,16 +313,21 @@ export function createTaskTools(
                     await wrote(path, str(args.content));
                     return withDiagnostics(sandbox, path, `기록됨: ${path}`);
                 }
-                if (op === 'list') return textResult((await sandbox.listDir(path || '.')).join('\n') || '(빈 디렉토리)');
+                let hidden = '';
+                const onHidden = (count: number) => { hidden = getHiddenCredentialFilesNote(count); };
+                if (op === 'list') {
+                    const names = await sandbox.listDir(path || '.', onHidden);
+                    return textResult([...names, hidden].filter(Boolean).join('\n') || '(빈 디렉토리)');
+                }
                 if (op === 'tree') {
                     // 하위 폴더 포함 전체 목록 — list 로 한 단계씩 파고들다 폴더를 놓치는
                     // 문제를 한 번에 해소한다. 상한(1000)에 걸리면 잘렸음을 명시한다.
-                    const all = await sandbox.listWorkspaceFiles();
-                    if (all.length === 0) return textResult('(빈 workspace)');
+                    const all = await sandbox.listWorkspaceFiles(false, onHidden);
+                    if (all.length === 0) return textResult(hidden || '(빈 workspace)');
                     const capped = all.length >= FILE_TREE_MAX
                         ? `\n… 목록이 ${FILE_TREE_MAX}개에서 잘렸습니다. 하위 경로를 list 로 좁혀 확인하세요.`
                         : '';
-                    return textResult(all.join('\n') + capped);
+                    return textResult(all.join('\n') + capped + (hidden && `\n${hidden}`));
                 }
                 if (op === 'delete') {
                     const blocked = await conflict(path);
