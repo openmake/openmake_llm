@@ -174,6 +174,14 @@ export const AUTH_COOKIES = {
     REFRESH: AUTH.REFRESH_COOKIE_NAME,
 } as const;
 
+/** OAuth 로그인을 시작한 브라우저를 콜백에서 알아보는 쿠키(보안 점검 A1-2) — 콜백 경로에만 전송한다 */
+export const OAUTH_NONCE_COOKIE = {
+    NAME: 'oauth_state',
+    PATH: '/api/auth/callback',
+    /** 쿠키 값의 엔트로피(바이트) */
+    BYTES: 32,
+} as const;
+
 /**
  * 모바일 인증 (iOS 축 2) — OAuth exchange code 흐름.
  *

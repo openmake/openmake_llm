@@ -107,6 +107,7 @@ jest.mock('../../config', () => ({ getConfig: () => testConfig }));
 import { createAuthController } from '../../controllers/auth.controller';
 import { generateSecureState, validateAndConsumeState } from '../../controllers/auth-oauth-helpers';
 import { SSO_CLIENTS } from '../../config/security';
+import { fakeBrowser } from './oauth-browser';
 
 describe('웹 SSO 클라이언트 (sso/authorize)', () => {
     let app: express.Express;
@@ -167,12 +168,16 @@ describe('웹 SSO 클라이언트 (sso/authorize)', () => {
         expect(r.status).toBe(302);
         const state = new URL(r.headers.location).searchParams.get('state');
         expect(state).toBeTruthy();
-        const consumed = await validateAndConsumeState(state as string, 'google');
+        const browser = fakeBrowser();
+        const [name, value] = r.headers['set-cookie'][0].split(';')[0].split('=');
+        browser.res.cookie(name, value);
+        const consumed = await validateAndConsumeState(browser.req(), browser.res, state as string, 'google');
         expect(consumed).toEqual({ valid: true, client: 'sso:bench' });
     });
 
     test('OAuth 시작 client 미지정 → 웹(null) 유지', async () => {
-        const state = await generateSecureState('google');
-        expect(await validateAndConsumeState(state, 'google')).toEqual({ valid: true, client: null });
+        const browser = fakeBrowser();
+        const state = await generateSecureState(browser.res, 'google');
+        expect(await validateAndConsumeState(browser.req(), browser.res, state, 'google')).toEqual({ valid: true, client: null });
     });
 });

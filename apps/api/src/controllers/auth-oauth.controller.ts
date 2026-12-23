@@ -24,13 +24,8 @@ import { authLimiter } from '../middlewares/rate-limiters';
 import { validate } from '../middlewares/validation';
 import { mobileExchangeSchema } from '../schemas';
 import {
-    generateSecureState,
-    validateAndConsumeState,
-    buildRedirectUri,
-    sendOAuthSuccessRedirect,
-    issueMobileExchangeRedirect,
-    issueSsoExchangeRedirect,
-    consumeMobileExchangeCode,
+    generateSecureState, validateAndConsumeState, buildRedirectUri, redirectToCanonicalLogin,
+    sendOAuthSuccessRedirect, issueMobileExchangeRedirect, issueSsoExchangeRedirect, consumeMobileExchangeCode,
 } from './auth-oauth-helpers';
 import { auditLoginSucceeded } from './auth-login-audit';
 
@@ -207,8 +202,9 @@ class AuthOAuthController {
             return;
         }
 
+        if (redirectToCanonicalLogin(req, res, 'google', redirectUri, this.serverPort)) return;
         // 🔒 Phase 2 보안 패치: 암호학적으로 안전한 state 생성 (?client=ios 는 state 에 귀속 — 콜백 분기용)
-        const state = await generateSecureState('google', this.resolveStateClient(req));
+        const state = await generateSecureState(res, 'google', this.resolveStateClient(req));
         const authUrl = new URL(GOOGLE_OAUTH.AUTH_URL);
         authUrl.searchParams.set('client_id', clientId);
         authUrl.searchParams.set('redirect_uri', redirectUri);
@@ -234,8 +230,9 @@ class AuthOAuthController {
             return;
         }
 
+        if (redirectToCanonicalLogin(req, res, 'github', redirectUri, this.serverPort)) return;
         // 🔒 Phase 2 보안 패치: 암호학적으로 안전한 state 생성 (?client=ios 는 state 에 귀속 — 콜백 분기용)
-        const state = await generateSecureState('github', this.resolveStateClient(req));
+        const state = await generateSecureState(res, 'github', this.resolveStateClient(req));
         const authUrl = new URL(GITHUB_OAUTH.AUTH_URL);
         authUrl.searchParams.set('client_id', clientId);
         authUrl.searchParams.set('redirect_uri', redirectUri);
@@ -264,7 +261,7 @@ class AuthOAuthController {
         }
 
         // 🔒 Phase 2 CSRF 방어: state 검증 (Phase 3: DB 기반 비동기)
-        const stateResult = await validateAndConsumeState(state, 'google');
+        const stateResult = await validateAndConsumeState(req, res, state, 'google');
         if (!stateResult.valid) {
             log.error('[OAuth] Google callback: Invalid or expired state');
             res.redirect('/login?error=invalid_state');
@@ -351,7 +348,7 @@ class AuthOAuthController {
         }
 
         // 🔒 Phase 2 CSRF 방어: state 검증 (Phase 3: DB 기반 비동기)
-        const stateResult = await validateAndConsumeState(state, 'github');
+        const stateResult = await validateAndConsumeState(req, res, state, 'github');
         if (!stateResult.valid) {
             log.error('[OAuth] GitHub callback: Invalid or expired state');
             res.redirect('/login?error=invalid_state');
@@ -454,8 +451,9 @@ class AuthOAuthController {
             return;
         }
 
+        if (redirectToCanonicalLogin(req, res, 'kakao', redirectUri, this.serverPort)) return;
         // 🔒 암호학적으로 안전한 state 생성 (CSRF 방어, ?client=ios 는 state 에 귀속 — 콜백 분기용)
-        const state = await generateSecureState('kakao', this.resolveStateClient(req));
+        const state = await generateSecureState(res, 'kakao', this.resolveStateClient(req));
         const authUrl = new URL(KAKAO_OAUTH.AUTH_URL);
         authUrl.searchParams.set('client_id', clientId);
         authUrl.searchParams.set('redirect_uri', redirectUri);
@@ -487,7 +485,7 @@ class AuthOAuthController {
         }
 
         // 🔒 CSRF 방어: state 검증 (일회성, DB 기반)
-        const stateResult = await validateAndConsumeState(state, 'kakao');
+        const stateResult = await validateAndConsumeState(req, res, state, 'kakao');
         if (!stateResult.valid) {
             log.error('[OAuth] Kakao callback: Invalid or expired state');
             res.redirect('/login?error=invalid_state');

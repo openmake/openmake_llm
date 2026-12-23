@@ -110,6 +110,7 @@ import {
     issueMobileExchangeRedirect,
 } from '../../controllers/auth-oauth-helpers';
 import { verifyRefreshToken, blacklistToken, removeSessionFromMap } from '../../auth';
+import { fakeBrowser } from './oauth-browser';
 
 describe('모바일 인증 (iOS 축 2)', () => {
     let app: express.Express;
@@ -213,17 +214,20 @@ describe('모바일 인증 (iOS 축 2)', () => {
 
     describe('OAuth state client 귀속 (인메모리 폴백 경로)', () => {
         test('client=ios 저장 → 소비 시 client 반환 + 일회성', async () => {
-            const state = await generateSecureState('google', 'ios');
-            const first = await validateAndConsumeState(state, 'google');
+            const browser = fakeBrowser();
+            const state = await generateSecureState(browser.res, 'google', 'ios');
+            const cookies = browser.req();
+            const first = await validateAndConsumeState(cookies, browser.res, state, 'google');
             expect(first).toEqual({ valid: true, client: 'ios' });
-            // 재사용 불가
-            const second = await validateAndConsumeState(state, 'google');
+            // 재사용 불가 — 쿠키를 다시 실어도
+            const second = await validateAndConsumeState(cookies, browser.res, state, 'google');
             expect(second.valid).toBe(false);
         });
 
         test('client 미지정 = 웹 (null)', async () => {
-            const state = await generateSecureState('google');
-            expect(await validateAndConsumeState(state, 'google')).toEqual({ valid: true, client: null });
+            const browser = fakeBrowser();
+            const state = await generateSecureState(browser.res, 'google');
+            expect(await validateAndConsumeState(browser.req(), browser.res, state, 'google')).toEqual({ valid: true, client: null });
         });
     });
 
