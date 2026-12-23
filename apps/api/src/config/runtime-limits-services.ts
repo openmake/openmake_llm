@@ -373,7 +373,8 @@ const nonNegIntEnv = (v: string | undefined, def: number): number => {
  * dev/test 기본 OFF — 끄려면 false 명시. 각 기간은 0 이면 그 항목만 끈다. DRY_RUN 이면 건수만 세고 지우지 않는다.
  */
 export const AGENT_TASK_RETENTION = {
-    ENABLED: boolEnvDefault(process.env.AGENT_TASK_RETENTION_ENABLED, true),
+    // 되돌릴 수 없는 삭제라 안전장치와 반대로 판정한다 — NODE_ENV 를 빠뜨렸거나 이름이 다른 환경에서는 켜지 않는다
+    ENABLED: boolEnvDefault(process.env.AGENT_TASK_RETENTION_ENABLED, isProductionEnv()),
     /** 명시 없이 운영 기본값(W3)으로 켜졌는가 — 스케줄러 등록 때 경고 1줄(되돌릴 수 없는 삭제를 알린다) */
     DEFAULT_ON: isProductionEnv() && !['true', 'false'].includes(process.env.AGENT_TASK_RETENTION_ENABLED?.trim().toLowerCase() ?? ''),
     /** true 명시 때만 — 지우는 대신 같은 조건의 건수만 세어 로그에 남긴다(ENABLED 가 꺼져 있어도 스윕은 돈다) */
@@ -387,7 +388,7 @@ export const AGENT_TASK_RETENTION = {
     /** 화면 캡처로 보는 확장자(소문자) — 브라우저 도구 screenshot 은 jpeg/png */
     SCREENSHOT_EXTENSIONS: ['.png', '.jpg', '.jpeg', '.webp'] as readonly string[],
     /** 끝난(completed·failed·cancelled) 작업의 체크포인트를 작업마다 마지막 턴만 남기고 지운다 — 운영 기본 ON(W3) */
-    CHECKPOINT_COMPACT_ENABLED: boolEnvDefault(process.env.AGENT_TASK_CHECKPOINT_COMPACT_ENABLED, true),
+    CHECKPOINT_COMPACT_ENABLED: boolEnvDefault(process.env.AGENT_TASK_CHECKPOINT_COMPACT_ENABLED, isProductionEnv()),
     /** 끝난 지 이만큼(ms) 지난 작업만 압축 — 기본 24시간 */
     CHECKPOINT_COMPACT_AFTER_MS: nonNegIntEnv(process.env.AGENT_TASK_CHECKPOINT_COMPACT_AFTER_MS, 24 * 60 * 60_000),
 };

@@ -147,7 +147,7 @@ export const SANDBOX_HOME_SETUP_SCRIPT =
 
 /** 환경에서 SandboxConfig 조립 (No-Hardcoding — env override). */
 export function defaultSandboxConfig(): SandboxConfig {
-    // 운영(NODE_ENV=production)은 미설정이면 ON(W3) — 끄려면 false 명시. dev/test 는 종전대로 OFF.
+    // 미설정이면 ON(W3) — 끄려면 false 명시. NODE_ENV 가 development·test 일 때만 기본 OFF.
     const enabled = boolEnvDefault(process.env.MCP_SANDBOX_ENABLED, true);
     const dockerPath = enabled ? resolveDocker(process.env.MCP_SANDBOX_DOCKER_PATH || 'docker') : null;
     return {

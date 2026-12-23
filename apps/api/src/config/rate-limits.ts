@@ -52,7 +52,7 @@ export const RL_AUTH = {
 
 /**
  * 로그인 실패 계정 잠금(W3 S7) — IP 가 아닌 계정 단위. 연속 THRESHOLD 회 틀리면 LOCK_MS 동안 로그인 거부.
- * 운영(production) 기본 ON, dev/test 기본 OFF — `AUTH_LOCKOUT_ENABLED=true|false` 로 명시 가능.
+ * 기본 ON, NODE_ENV 가 development·test 일 때만 기본 OFF —`AUTH_LOCKOUT_ENABLED=true|false` 로 명시 가능.
  */
 export const AUTH_LOCKOUT = {
     ENABLED: boolEnvDefault(process.env.AUTH_LOCKOUT_ENABLED, true),
