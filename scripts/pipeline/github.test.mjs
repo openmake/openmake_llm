@@ -51,7 +51,7 @@ import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { metadataRange } from './github.mjs';
+import { headChecksFailed, metadataRange, onlyMetadataSince } from './github.mjs';
 test('per-commit gate rejects code edits even when later reverted and trusts baseline allowlist', () => {
     const cwd = process.cwd(), dir = mkdtempSync(join(tmpdir(), 'pipeline-metadata-'));
     const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
@@ -523,6 +523,58 @@ test('unstable does not merge when the check list is empty, truncated or unreada
     assert.equal(await unstableFeatureMerges({}), 0);
     assert.equal(await unstableFeatureMerges({total_count: 101, workflow_runs: [ciPassed]}), 0);
     assert.equal(await unstableFeatureMerges(runsOf(workflowRun('ci.yml', 'success', {head_sha: 'b'}))), 0);
+});
+
+// 승격 후보 교체(promotion.mjs)는 "실패했다"만 묻는다 — 진행 중이거나 알 수 없으면 실패가 아니다.
+test('head checks count as failed only for a finished failure that would block the merge', () => {
+    const failed = (runs, jobs = []) => headChecksFailed(runs, 'a', () => jobs);
+    assert.equal(failed(runsOf(ciPassed)), false);
+    for (const file of ['ci.yml', 'ios.yml']) {
+        for (const conclusion of ['failure', 'cancelled', 'timed_out']) assert.equal(failed(runsOf(workflowRun(file, conclusion, {id: 50}))), true, `${file} ${conclusion}`);
+        assert.equal(failed(runsOf(workflowRun(file, null))), false, `${file} running`);
+    }
+    // 다시 돌리는 중이거나 다시 돌려 통과했으면 실패가 아니다.
+    assert.equal(failed(runsOf(ciPassed, workflowRun('ios.yml', 'failure', {id: 11}), workflowRun('ios.yml', null, {id: 12}))), false);
+    // 러너를 받지 못한 macOS 는 병합을 막지 않으므로 실패도 아니다. 실제로 돌아 실패한 것은 막는다.
+    assert.equal(failed(runsOf(ciPassed, workflowRun('ci-macos.yml', 'cancelled')), [{conclusion: 'cancelled', steps: []}]), false);
+    assert.equal(failed(runsOf(ciPassed, workflowRun('ci-macos.yml', 'failure')), [{conclusion: 'failure', steps: [{name: 'x'}]}]), true);
+    // 다른 커밋·자동화 실행은 보지 않고, 목록을 다 읽지 못했으면 단정하지 않는다.
+    assert.equal(failed(runsOf(ciPassed, workflowRun('ios.yml', 'failure', {head_sha: 'b'}), workflowRun('promote.yml', 'failure', {event: 'workflow_run'}))), false);
+    assert.equal(failed({total_count: 101, workflow_runs: [workflowRun('ios.yml', 'failure')]}), false);
+    assert.equal(failed({}), false);
+});
+
+test('main-only changes are judged by net difference, so earlier promotion merges do not count as code', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pipeline-main-only-')), cwd = process.cwd();
+    const git = (...args) => execFileSync('git', args, {cwd: dir, encoding: 'utf8'}).trim();
+    const write = (path, text, message) => { writeFileSync(join(dir, path), text); git('add', '-A'); git('commit', '-qm', message); return git('rev-parse', 'HEAD'); };
+    try {
+        git('init', '-q', '-b', 'main'); git('config', 'user.email', 'test@example.com'); git('config', 'user.name', 'test');
+        writeFileSync(join(dir, 'release-please-config.json'), '{"packages":{".":{"extra-files":[]}}}');
+        writeFileSync(join(dir, 'CHANGELOG.md'), '1.0.0');
+        write('package.json', '{"version":"1.0.0"}', 'initial');
+        git('checkout', '-qb', 'dev');
+        write('code.js', 'one', 'feature one');
+        git('checkout', '-q', 'main'); git('merge', '-q', '--no-ff', '-m', 'promotion', 'dev');
+        writeFileSync(join(dir, 'CHANGELOG.md'), '1.1.0');
+        const released = write('package.json', '{"version":"1.1.0"}', 'release');
+        git('checkout', '-q', 'dev');
+        const dev = write('code.js', 'two', 'feature two');
+        git('checkout', '-q', 'main');
+        process.chdir(dir);
+        assert.equal(onlyMetadataSince(dev, released), true, 'release metadata only');
+        const dependency = write('package.json', '{"version":"1.1.0","dependencies":{"x":"1"}}', 'dependency');
+        assert.equal(onlyMetadataSince(dev, dependency), false, 'a dependency change is code');
+        git('reset', '-q', '--hard', released);
+        const hotfix = write('hotfix.js', 'x', 'hotfix');
+        assert.equal(onlyMetadataSince(dev, hotfix), false, 'a hotfix is code');
+        // dev 가 main 을 받으면 다시 참이 된다.
+        git('checkout', '-q', 'dev'); git('merge', '-q', '--no-edit', 'main');
+        assert.equal(onlyMetadataSince(git('rev-parse', 'HEAD'), hotfix), true, 'synced dev');
+    } finally {
+        process.chdir(cwd);
+        rmSync(dir, {recursive: true, force: true});
+    }
 });
 
 test('release merge re-reads a lagging mergeable_state and merges once it is clean', async () => {
