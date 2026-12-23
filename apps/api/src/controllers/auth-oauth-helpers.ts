@@ -305,9 +305,9 @@ export function buildRedirectUri(req: Request, provider: 'google' | 'github' | '
 /**
  * OAuth 로그인 성공 후 리다이렉트 (Set-Cookie 동반).
  *
- * 302 redirect 대신 200 HTML(meta refresh)로 응답한다 — Next.js dev rewrites(프록시)가
- * 3xx 응답의 Set-Cookie 헤더를 브라우저로 전파하지 못해 외부 접속 시 로그인 세션이
- * 게스트로 떨어지던 문제를 우회한다. 200 응답의 Set-Cookie 는 정상 전파됨.
+ * 302 redirect 대신 200 HTML(meta refresh)로 응답한다 — 예전 Next.js dev rewrites(프록시)에서 3xx 응답의 Set-Cookie 가
+ * 브라우저에 닿지 않아 외부 접속 시 로그인 세션이 게스트로 떨어졌다. Next 16.5.3 은 전달하는 것을 재어 확인했다(2026-12-24) —
+ * 그래서 로그인 시작(state nonce 쿠키)은 302 그대로 두고, 성공 응답은 이 방식을 유지한다.
  * path 는 내부 고정 경로만 전달 (open redirect / XSS 불가).
  */
 /**

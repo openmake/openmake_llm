@@ -1831,7 +1831,9 @@
       "noAccount": "Noch kein Konto?",
       "signUp": "Registrieren",
       "loginFailed": "Anmeldung fehlgeschlagen.",
-      "socialLoginHint": "Wenn Sie sich schon einmal mit {providers} angemeldet haben, nutzen Sie bitte die Schaltfläche unten. Das bei der Registrierung gewählte Passwort gilt möglicherweise nicht mehr."
+      "socialLoginHint": "Wenn Sie sich schon einmal mit {providers} angemeldet haben, nutzen Sie bitte die Schaltfläche unten. Das bei der Registrierung gewählte Passwort gilt möglicherweise nicht mehr.",
+      "oauthFailed": "Die Anmeldung über den externen Dienst konnte nicht abgeschlossen werden. Bitte versuchen Sie es erneut.",
+      "oauthEmailRequired": "Ihr GitHub-Konto hat keine bestätigte primäre E-Mail-Adresse, daher ist keine Anmeldung möglich. Bestätigen Sie sie in den GitHub-Einstellungen und versuchen Sie es erneut."
     },
     "register": {
       "subtitle": "Erstellen Sie ein Konto, um loszulegen",

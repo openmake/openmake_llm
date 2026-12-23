@@ -10,7 +10,7 @@
 
 import { Request, Response, Router } from 'express';
 import { getAuthService } from '../services/AuthService';
-import type { OAuthTokenResponse, GoogleUserInfo, GitHubUser, GitHubEmail, KakaoUserInfo } from '../auth/types';
+import type { OAuthTokenResponse, GoogleUserInfo, GitHubEmail, KakaoUserInfo } from '../auth/types';
 import { setTokenCookie, setRefreshTokenCookie, generateRefreshToken, generateToken, optionalAuth } from '../auth';
 import { isIssuedBeforeInvalidation, tokenIssueTime } from '../auth/token-invalidation';
 import { getUserManager } from '../data/user-manager';
@@ -382,37 +382,20 @@ class AuthOAuthController {
             const tokenData = await tokenRes.json() as OAuthTokenResponse;
             if (!tokenData.access_token) throw new Error('토큰 교환 실패');
 
-            // 사용자 정보 가져오기
-            const userRes = await fetch(GITHUB_API.USER_INFO, {
+            // 🔒 확인된(verified) 기본(primary) 이메일만 쓴다 — Google(email_verified)·Kakao(is_email_verified)와 같은 기준.
+            // 공개 프로필 이메일(GET /user)은 확인 여부를 알려 주지 않아 쓰지 않는다(보안 점검 G-5).
+            const emailRes = await fetch(GITHUB_API.USER_EMAILS, {
                 headers: {
                     Authorization: `Bearer ${tokenData.access_token}`,
                     'User-Agent': APP_USER_AGENT
                 }
             });
-
-            const githubUser = await userRes.json() as GitHubUser;
-            let email = githubUser.email;
-
-            // 이메일 없으면 별도 API 호출
+            const emails = await emailRes.json() as GitHubEmail[] | { message?: string };
+            const email = Array.isArray(emails) ? emails.find(e => e.primary && e.verified)?.email : undefined;
             if (!email) {
-                const emailRes = await fetch(GITHUB_API.USER_EMAILS, {
-                    headers: {
-                        Authorization: `Bearer ${tokenData.access_token}`,
-                        'User-Agent': APP_USER_AGENT
-                    }
-                });
-                const emails = await emailRes.json() as GitHubEmail[];
-                // 🔒 verified 된 primary 이메일만 신뢰 — Google(email_verified)/Kakao(is_email_verified)
-                //   와 대칭. 미검증 이메일로 기존 계정과 병합되는 계정 탈취를 차단한다.
-                const primaryEmail = emails.find(e => e.primary && e.verified);
-                // BUG-R3-003: 가짜 @github.local 도메인 대신 이메일 비공개 사용자는 로그인 거부
-                // 검증된 primary 이메일이 없으면 거부(공개 이메일 없거나 미검증 포함)
-                if (!primaryEmail?.email) {
-                    log.warn(`[OAuth GitHub] 검증된 primary 이메일 없음 — 로그인 거부: login=${githubUser.login}`);
-                    res.redirect('/login?error=email_required');
-                    return;
-                }
-                email = primaryEmail.email;
+                log.warn('[OAuth GitHub] 확인된 기본 이메일 없음 — 로그인 거부');
+                res.redirect('/login?error=email_required');
+                return;
             }
 
             const authService = getAuthService();

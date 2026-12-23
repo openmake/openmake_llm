@@ -1831,7 +1831,9 @@
       "noAccount": "还没有账户？",
       "signUp": "注册",
       "loginFailed": "登录失败。",
-      "socialLoginHint": "如果您曾用下方的 {providers} 按钮登录过，请继续使用该方式登录。注册时设置的密码可能已失效。"
+      "socialLoginHint": "如果您曾用下方的 {providers} 按钮登录过，请继续使用该方式登录。注册时设置的密码可能已失效。",
+      "oauthFailed": "第三方登录未能完成，请重试。",
+      "oauthEmailRequired": "您的 GitHub 账号没有已验证的主邮箱，无法登录。请在 GitHub 设置中验证主邮箱后重试。"
     },
     "register": {
       "subtitle": "创建账户开始使用",

@@ -65,6 +65,11 @@ export default function LoginPage() {
   const ssoQuery = ssoClient ? `?client=${encodeURIComponent(ssoClient)}` : "";
   // 공유 대화·설치 화면에서 온 로그인: 정해진 화면으로만 돌아간다(그 밖의 값은 무시).
   const [returnPath, setReturnPath] = useState<string | null>(null);
+  // 소셜 로그인 콜백이 실패하면 ?error=<코드> 로 돌아온다 — 코드 원문은 주소에서 온 값이라 화면에 싣지 않는다.
+  useEffect(() => {
+    const code = new URLSearchParams(window.location.search).get("error");
+    if (code) setError(t(code === "email_required" ? "oauthEmailRequired" : "oauthFailed"));
+  }, [t]);
   useEffect(() => {
     setReturnPath(safeReturnPath(new URLSearchParams(window.location.search).get("next")));
   }, []);
