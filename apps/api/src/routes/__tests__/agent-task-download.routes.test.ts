@@ -17,6 +17,7 @@ jest.mock('../../data/models/unified-database', () => ({
 jest.mock('../../auth/ownership', () => ({ assertResourceOwnerOrAdmin: jest.fn() }));
 jest.mock('../../middlewares/api-key-auth', () => ({
     requireAuthOrApiKeyScope: () => (req: any, _res: any, next: any) => { req.user = { id: 'u1', role: 'user' }; next(); },
+    requireScope: () => (_req: any, _res: any, next: any) => next(),
 }));
 
 import router from '../agent-task.routes';

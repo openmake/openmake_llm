@@ -53,6 +53,8 @@ import { replyToAppPing } from './ws-app-ping';
 import { handleRequestAgents } from './ws-agents-handler';
 import { getLocalBridgeRegistry } from '../services/local-bridge/registry';
 import { handleBridgeMessage, closeExpiredBridge } from './ws-bridge-handler';
+import { allowApiKeyMessage, connectionHasScope } from './ws-api-key-gate';
+import { API_KEY_ACCESS } from '../config/api-key-scopes';
 import { withSpan } from '../observability/otel';
 import { getAnalyticsSystem } from '../monitoring/analytics';
 import { getEventBus, AGENT_TASK_PROGRESS, type AgentTaskProgressEvent } from '../utils/event-bus';
@@ -340,6 +342,8 @@ export class WebSocketHandler {
             return;
         }
 
+        if (!allowApiKeyMessage(ws, typedMsg.type)) return; // API 키 연결은 키의 스코프가 허용하는 메시지만(ws-api-key-gate)
+
         // 에이전트 작업 진행 이벤트 이어받기 — 재연결한 클라이언트가 마지막으로 받은 순번을 보낸다(agent-task-progress-log).
         if (typedMsg.type === 'agent_task_resume') {
             replayAgentTaskProgress(ws, (ws as ExtendedWebSocket)._authenticatedUserId ?? undefined, typedMsg.afterSeq);
@@ -561,13 +565,13 @@ export class WebSocketHandler {
     }
 
     /**
-     * 특정 user 의 모든 활성 ws 연결에 메시지 전송 (진행상황 relay).
+     * 특정 user 의 모든 활성 ws 연결에 메시지 전송 (진행상황 relay — 작업을 볼 수 없는 스코프의 API 키 연결은 뺀다).
      * 연결이 없으면 no-op — 발행자는 누가 듣는지 신경 쓰지 않는다 (순수 read-overlay).
      */
     public sendToUser(userId: string, data: Record<string, unknown>): void {
         if (!userId) return;
-        const connections = this.guard.getUserConnections(userId);
-        if (connections.size === 0) return;
+        const connections = [...this.guard.getUserConnections(userId)].filter((c) => connectionHasScope(c, API_KEY_ACCESS.agentTasks));
+        if (connections.length === 0) return;
         sendToConnections(connections, data, this.slowClientCounters);
     }
 }
