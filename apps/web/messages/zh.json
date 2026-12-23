@@ -301,8 +301,9 @@
     "rotateConfirm": "轮换密钥「{name}」？旧密钥将立即失效。",
     "deleteConfirm": "删除密钥「{name}」？此操作无法撤销。",
     "reveal": {
-      "title": "仅此一次显示的明文密钥",
+      "title": "已签发的密钥",
       "warning": "此密钥不会再次显示。请立即复制到安全的地方。",
+      "viewLater": "请复制到安全的地方。之后可在密钥列表中点击“查看密钥”，验证身份后再次查看。",
       "dismiss": "关闭",
       "copyKey": "复制密钥",
       "copied": "已复制",
@@ -324,6 +325,8 @@
       "inactive": "停用"
     },
     "action": {
+      "view": "查看密钥",
+      "viewUnavailable": "此密钥无法再次查看，轮换后即可查看",
       "activate": "启用",
       "deactivate": "停用",
       "rotate": "轮换",
@@ -341,6 +344,29 @@
         "bridge": "仅用于 OpenMake Code CLI 本地执行 — 无法使用推理 API / 消耗令牌。",
         "chat": "仅限 OpenAI 兼容推理 API。",
         "discord": "仅用于 Discord 机器人 — 同时签发设置接收(discord)与推理 API(chat)两个范围。"
+      }
+    },
+    "viewUnavailableConfirm": "密钥「{name}」的值未被保存，无法再次查看。轮换（重新签发）后会得到新密钥，之后可以再次查看。旧密钥将立即失效。",
+    "view": {
+      "title": "查看密钥「{name}」",
+      "description": "请输入当前密码以查看密钥。每次查看都会留下记录。",
+      "password": "当前密码",
+      "submit": "确认",
+      "cancel": "取消",
+      "oauthHint": "如果您通过社交账号注册，或首次使用社交账号登录时原密码已失效，重新登录后可立即免密码确认。",
+      "signInAgain": "重新登录",
+      "withoutPassword": "免密码确认",
+      "show": "显示值",
+      "hide": "隐藏值",
+      "closeNote": "关闭窗口后，该值会从屏幕上清除。",
+      "error": {
+        "REAUTH_FAILED": "密码不正确。",
+        "PASSWORD_REQUIRED": "此账号已设置密码。仅通过社交账号登录无法查看，请输入密码。",
+        "REAUTH_REQUIRED": "需要验证身份。请输入密码，或通过社交账号重新登录。",
+        "REAUTH_LOCKED": "密码多次输入错误。请稍后再试。",
+        "rateLimited": "请求过多。请稍后再试。",
+        "notRevealable": "无法查看此密钥。它已停用、已过期，或其值未被保存。",
+        "failed": "无法获取密钥。请稍后再试。"
       }
     }
   },

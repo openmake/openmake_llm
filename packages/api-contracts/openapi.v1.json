@@ -997,6 +997,67 @@
         }
       }
     },
+    "/api/api-keys/{id}/reveal": {
+      "post": {
+        "tags": [
+          "API Keys"
+        ],
+        "summary": "발급한 API Key 값 다시 확인",
+        "description": "웹 로그인 세션 전용입니다. API 키가 실린 요청은 거절합니다. 현재 비밀번호를 보내거나, OAuth 로그인을 방금 마친 세션이어야 합니다. 응답은 저장하지 않습니다(Cache-Control: no-store).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "password": {
+                    "type": "string",
+                    "format": "password",
+                    "description": "현재 비밀번호. OAuth 로그인을 방금 마쳤으면 생략할 수 있습니다."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "평문 키 반환"
+          },
+          "401": {
+            "description": "로그인 필요"
+          },
+          "403": {
+            "description": "소유자가 아님(FORBIDDEN) · API 키 인증(SESSION_REQUIRED) · 본인 확인 필요(REAUTH_REQUIRED) · 비밀번호가 있는 계정이 비밀번호를 보내지 않음(PASSWORD_REQUIRED) · 비밀번호 틀림(REAUTH_FAILED)"
+          },
+          "404": {
+            "description": "키를 찾을 수 없음"
+          },
+          "409": {
+            "description": "비활성(KEY_INACTIVE) · 만료(KEY_EXPIRED) · 원문이 없는 키(KEY_NOT_REVEALABLE)"
+          },
+          "429": {
+            "description": "요청 한도 초과 · 비밀번호 실패 횟수 초과(REAUTH_LOCKED)"
+          }
+        }
+      }
+    },
     "/api/v1/usage": {
       "get": {
         "tags": [

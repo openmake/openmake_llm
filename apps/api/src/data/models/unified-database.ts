@@ -456,6 +456,7 @@ export class UnifiedDatabase {
         id: string;
         userId: string;
         keyHash: string;
+        encryptedKey: string | null;
         keyPrefix: string;
         last4: string;
         name: string;
@@ -498,8 +499,12 @@ export class UnifiedDatabase {
         return this.apiKeyRepository.deleteApiKey(keyId);
     }
 
-    async rotateApiKey(keyId: string, newKeyHash: string, newLast4: string): Promise<UserApiKey | undefined> {
-        return this.apiKeyRepository.rotateApiKey(keyId, newKeyHash, newLast4);
+    async rotateApiKey(keyId: string, newKeyHash: string, newLast4: string, encryptedKey: string | null): Promise<UserApiKey | undefined> {
+        return this.apiKeyRepository.rotateApiKey(keyId, newKeyHash, newLast4, encryptedKey);
+    }
+
+    async getRevealableApiKeySecret(keyId: string, userId: string): Promise<{ encrypted_key: string; key_hash: string } | undefined> {
+        return this.apiKeyRepository.getRevealableApiKeySecret(keyId, userId);
     }
 
     async recordApiKeyUsage(keyId: string, tokens: number): Promise<void> {

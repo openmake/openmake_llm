@@ -291,6 +291,8 @@ export interface UserApiKey {
     total_requests: number;
     /** 누적 토큰 사용량 */
     total_tokens: number;
+    /** 암호화한 원문이 있는가(239) — 암호문 자체는 저장소 밖으로 싣지 않는다. 읽기는 getRevealableApiKeySecret 만 */
+    has_encrypted_key?: boolean;
 }
 
 /** API Key 생성 시 반환할 공개 정보 (해시 제외) */
@@ -310,6 +312,8 @@ export interface UserApiKeyPublic {
     updated_at: string;
     total_requests: number;
     total_tokens: number;
+    /** 웹에서 값을 다시 볼 수 있는가(활성·만료 전·암호화한 원문 있음) */
+    revealable: boolean;
 }
 
 /**
