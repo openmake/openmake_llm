@@ -122,13 +122,19 @@ git 에 두지 않는다(운영 호스트 로컬 보관).
     service: http://localhost:8088
 ```
 
-> 포트 분리(`:8443`)가 아니라 호스트네임 분리이므로, 앱 도메인과 쿠키 스코프가 완전히
-> 갈린다. 본 뷰어는 strict CSP(`connect-src 'none'`)로 네트워크도 차단한다.
+> 같은 상위 도메인의 서브도메인(`chat.example.com` 과 `artifacts.example.com`)은 출처는 갈리지만 **쿠키 범위는
+> 갈리지 않는다** — 서브도메인의 스크립트는 `Domain=example.com` 쿠키를 심어 앱의 세션 쿠키를 덮을 수 있다. 그래서 이
+> 배치는 `nginx.conf` 가 `/a/` 문서에 보내는 `Content-Security-Policy: sandbox …`(allow-same-origin 없음)를 전제로 한다.
+> 앞단(터널·프록시)에서 이 헤더를 지우거나 바꾸지 않는다. 뷰어를 다른 서버로 옮겨도 같은 헤더를 보내야 한다.
 
 ## 보안 모델 요약
 
-- **별도 오리진**: 앱(:3000/:52416)과 격리 — 쿠키/스토리지 분리
-- **strict CSP**(meta): `default-src 'none'; connect-src 'none'; script-src 'self' [+sha256 / +'unsafe-eval'(react)]; img-src 'self' data:`
+- **별도 오리진 + 샌드박스**(nginx header `sandbox`): 문서가 불투명 출처로 열린다 — `document.cookie`·`localStorage`·
+  `indexedDB` 접근이 `SecurityError` 로 막혀 앱 쿠키를 심거나 다른 게시물의 저장소를 읽지 못한다(채팅 화면 미리보기
+  iframe 과 같은 조건). 새 창(`target="_blank"`)도 이 샌드박스를 물려받는다. `/vendor` 는 이 문서들이 교차 출처로
+  받으므로 `Cross-Origin-Resource-Policy: cross-origin`·`Access-Control-Allow-Origin: *` 를 보낸다
+- **strict CSP**(meta — 문서 맨 앞, 게시자의 내용보다 먼저): `default-src 'none'; connect-src 'none'; script-src 'self' <뷰어 주소> [+sha256 / +'unsafe-eval'(react)]; img-src 'self' <뷰어 주소> data:`.
+  모든 종류에서 값이 같은 `connect-src`·`object-src`·`base-uri`·`form-action` 은 nginx header 로도 보낸다
 - **frame-ancestors 'none'**(nginx header): clickjacking 차단
 - **외부요청 0**: 라이브러리 self-host(`/vendor`), 이미지 data: URI
 - **접근제어**: `link`=share_token, `authenticated/private`=백엔드 발급 HMAC 단기토큰 (nginx auth_request 검증)

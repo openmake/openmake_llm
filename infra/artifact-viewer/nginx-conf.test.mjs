@@ -22,6 +22,33 @@ test('인가에는 원문 주소가 아니라 파일을 찾는 정규화된 주�
   assert.match(location('= /_authz'), /proxy_set_header X-Original-URI \$viewer_document;/);
 });
 
+/** 블록 안의 `add_header <이름> "<값>" always;` 값 */
+function header(block, name) {
+  return new RegExp(`add_header ${name} "([^"]*)" always;`).exec(block)?.[1];
+}
+
+test('게시 문서는 불투명 출처로 샌드박스한다 — allow-same-origin 이 없고 COOP 를 함께 보내지 않는다', () => {
+  const csp = header(location(DOCUMENT), 'Content-Security-Policy').split('; ');
+  assert.deepEqual(csp.find((d) => d.startsWith('sandbox')).split(' '),
+    ['sandbox', 'allow-scripts', 'allow-popups', 'allow-modals', 'allow-downloads', 'allow-forms']);
+  assert.ok(csp.includes("frame-ancestors 'none'"));
+  assert.equal(header(location(DOCUMENT), 'Cross-Origin-Opener-Policy'), undefined);
+});
+
+test('헤더에 함께 둔 지시문은 게시 문서의 <meta> CSP 와 값이 같다', () => {
+  const service = readFileSync(new URL('../../apps/api/src/services/artifact-viewer-service.ts', import.meta.url), 'utf8');
+  for (const directive of header(location(DOCUMENT), 'Content-Security-Policy').split('; ')) {
+    if (directive.startsWith('sandbox')) continue;
+    assert.ok(service.includes(`"${directive}"`), `cspContent 에 없는 지시문: ${directive}`);
+  }
+});
+
+test('라이브러리는 샌드박스 문서(교차 출처)가 받을 수 있게 연다', () => {
+  assert.equal(header(location('/vendor/'), 'Cross-Origin-Resource-Policy'), 'cross-origin');
+  assert.equal(header(location('/vendor/'), 'Access-Control-Allow-Origin'), '*');
+  assert.equal(header(location('/vendor/'), 'X-Content-Type-Options'), 'nosniff');
+});
+
 test('게시 문서는 인가를 거치고, 라이브러리와 게시 문서가 아닌 주소는 내지 않는다', () => {
   assert.match(location(DOCUMENT), /auth_request \/_authz;/);
   const heads = [...conf.matchAll(/location ([^{]+) \{/g)].map((m) => m[1]);
