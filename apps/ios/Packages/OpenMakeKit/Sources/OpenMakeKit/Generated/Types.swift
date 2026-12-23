@@ -22,24 +22,22 @@ public protocol APIProtocol: Sendable {
     ///
     /// OpenAI Python SDK compatible endpoint. Supports streaming (SSE) and non-streaming responses.
     ///
-    /// **Default mode** runs the OpenMake chat pipeline: the server adds its own system prompt, stores the conversation in a server session, drops `tool_calls` and `tool_call_id` from `messages`, and answers the last `user` message (messages after it are not sent). It is not suitable for a client that runs its own tool loop.
+    /// **Default mode** runs the OpenMake chat pipeline: the server adds its own system prompt, stores the conversation in a server session, drops `tool_calls` and `tool_call_id` from `messages`, and answers the last `user` message (messages after it are not sent). Tool parameters are reduced to top-level `type`, `description` and string `enum`. It is not suitable for a client that runs its own tool loop.
     ///
     /// **Raw mode** (`X-OpenMake-Raw: 1`) calls the requested model only. Guarantees:
     ///
     /// - No system prompt, persona, memory, built-in tool or session is added, and no fallback model is used.
     /// - `messages` keep their order, count and `role`. The last message may be a `tool` result.
     /// - `tool_call_id` and the `id`, name and arguments of assistant `tool_calls` are forwarded (arguments are re-serialized JSON).
-    /// - `tools` are forwarded with name, description, `required` and each top-level parameter's `type`, `description` and string `enum`.
+    /// - `tools` are forwarded with name, description and the complete `parameters` JSON Schema, unchanged (nested `properties`, `items`, `enum`, `type` lists, `$defs`, ...). Local models enforce the schema (`strict`) unless `function.strict` is `false`; a `$ref` that cannot be resolved is removed for them.
     /// - `tool_choice` is forwarded to local models when `tools` is not empty.
-    /// - Streaming: the first chunk has `delta.role`, text arrives as `delta.content`, then all tool calls arrive complete in one `delta.tool_calls` chunk (`id`, `type`, `function.name`, full `function.arguments` string). The last chunk has `finish_reason` (`tool_calls`, `length` or `stop`) and `usage`, followed by `data: [DONE]`.
+    /// - Streaming: the first chunk has `delta.role`, text arrives as `delta.content`, then all tool calls arrive complete in one `delta.tool_calls` chunk (`index`, `id`, `type`, `function.name`, full `function.arguments` string). The last chunk has `finish_reason` (`tool_calls`, `length` or `stop`) and `usage`, followed by `data: [DONE]`.
+    /// - Truncated output: `finish_reason` is `length`. A tool call whose arguments were cut off is left out; calls completed before the cut are kept. `tool_calls` therefore means every call is complete.
     /// - A failure after streaming started is sent as `data: {"error": {...}}` followed by `data: [DONE]`, without a `finish_reason`.
     ///
     /// Current limits of raw mode (may be lifted; do not rely on them):
     ///
-    /// - Streamed `tool_calls` entries may have no `index`. Clients should accept entries with or without it.
-    /// - Nested parameter schemas (`items`, nested `properties`, `anyOf`, `$ref`, ...) and non-string `enum` values are not forwarded, and a `type` list such as `["integer","null"]` becomes `string`.
     /// - `tool_choice`, `top_p` and `stop` are not forwarded to external provider models.
-    /// - Tool call arguments that are not valid JSON (for example cut off by `max_tokens`) arrive as `{}`, and `finish_reason` is still `tool_calls`.
     /// - With a local model that returns no separate reasoning, text written before the tool calls may be missing from the response.
     /// - Only text content is forwarded; image parts are dropped.
     /// - For the default local model, the oldest messages may be dropped when the prompt exceeds the server context budget.
@@ -222,24 +220,22 @@ extension APIProtocol {
     ///
     /// OpenAI Python SDK compatible endpoint. Supports streaming (SSE) and non-streaming responses.
     ///
-    /// **Default mode** runs the OpenMake chat pipeline: the server adds its own system prompt, stores the conversation in a server session, drops `tool_calls` and `tool_call_id` from `messages`, and answers the last `user` message (messages after it are not sent). It is not suitable for a client that runs its own tool loop.
+    /// **Default mode** runs the OpenMake chat pipeline: the server adds its own system prompt, stores the conversation in a server session, drops `tool_calls` and `tool_call_id` from `messages`, and answers the last `user` message (messages after it are not sent). Tool parameters are reduced to top-level `type`, `description` and string `enum`. It is not suitable for a client that runs its own tool loop.
     ///
     /// **Raw mode** (`X-OpenMake-Raw: 1`) calls the requested model only. Guarantees:
     ///
     /// - No system prompt, persona, memory, built-in tool or session is added, and no fallback model is used.
     /// - `messages` keep their order, count and `role`. The last message may be a `tool` result.
     /// - `tool_call_id` and the `id`, name and arguments of assistant `tool_calls` are forwarded (arguments are re-serialized JSON).
-    /// - `tools` are forwarded with name, description, `required` and each top-level parameter's `type`, `description` and string `enum`.
+    /// - `tools` are forwarded with name, description and the complete `parameters` JSON Schema, unchanged (nested `properties`, `items`, `enum`, `type` lists, `$defs`, ...). Local models enforce the schema (`strict`) unless `function.strict` is `false`; a `$ref` that cannot be resolved is removed for them.
     /// - `tool_choice` is forwarded to local models when `tools` is not empty.
-    /// - Streaming: the first chunk has `delta.role`, text arrives as `delta.content`, then all tool calls arrive complete in one `delta.tool_calls` chunk (`id`, `type`, `function.name`, full `function.arguments` string). The last chunk has `finish_reason` (`tool_calls`, `length` or `stop`) and `usage`, followed by `data: [DONE]`.
+    /// - Streaming: the first chunk has `delta.role`, text arrives as `delta.content`, then all tool calls arrive complete in one `delta.tool_calls` chunk (`index`, `id`, `type`, `function.name`, full `function.arguments` string). The last chunk has `finish_reason` (`tool_calls`, `length` or `stop`) and `usage`, followed by `data: [DONE]`.
+    /// - Truncated output: `finish_reason` is `length`. A tool call whose arguments were cut off is left out; calls completed before the cut are kept. `tool_calls` therefore means every call is complete.
     /// - A failure after streaming started is sent as `data: {"error": {...}}` followed by `data: [DONE]`, without a `finish_reason`.
     ///
     /// Current limits of raw mode (may be lifted; do not rely on them):
     ///
-    /// - Streamed `tool_calls` entries may have no `index`. Clients should accept entries with or without it.
-    /// - Nested parameter schemas (`items`, nested `properties`, `anyOf`, `$ref`, ...) and non-string `enum` values are not forwarded, and a `type` list such as `["integer","null"]` becomes `string`.
     /// - `tool_choice`, `top_p` and `stop` are not forwarded to external provider models.
-    /// - Tool call arguments that are not valid JSON (for example cut off by `max_tokens`) arrive as `{}`, and `finish_reason` is still `tool_calls`.
     /// - With a local model that returns no separate reasoning, text written before the tool calls may be missing from the response.
     /// - Only text content is forwarded; image parts are dropped.
     /// - For the default local model, the oldest messages may be dropped when the prompt exceeds the server context budget.
@@ -1613,24 +1609,22 @@ public enum Operations {
     ///
     /// OpenAI Python SDK compatible endpoint. Supports streaming (SSE) and non-streaming responses.
     ///
-    /// **Default mode** runs the OpenMake chat pipeline: the server adds its own system prompt, stores the conversation in a server session, drops `tool_calls` and `tool_call_id` from `messages`, and answers the last `user` message (messages after it are not sent). It is not suitable for a client that runs its own tool loop.
+    /// **Default mode** runs the OpenMake chat pipeline: the server adds its own system prompt, stores the conversation in a server session, drops `tool_calls` and `tool_call_id` from `messages`, and answers the last `user` message (messages after it are not sent). Tool parameters are reduced to top-level `type`, `description` and string `enum`. It is not suitable for a client that runs its own tool loop.
     ///
     /// **Raw mode** (`X-OpenMake-Raw: 1`) calls the requested model only. Guarantees:
     ///
     /// - No system prompt, persona, memory, built-in tool or session is added, and no fallback model is used.
     /// - `messages` keep their order, count and `role`. The last message may be a `tool` result.
     /// - `tool_call_id` and the `id`, name and arguments of assistant `tool_calls` are forwarded (arguments are re-serialized JSON).
-    /// - `tools` are forwarded with name, description, `required` and each top-level parameter's `type`, `description` and string `enum`.
+    /// - `tools` are forwarded with name, description and the complete `parameters` JSON Schema, unchanged (nested `properties`, `items`, `enum`, `type` lists, `$defs`, ...). Local models enforce the schema (`strict`) unless `function.strict` is `false`; a `$ref` that cannot be resolved is removed for them.
     /// - `tool_choice` is forwarded to local models when `tools` is not empty.
-    /// - Streaming: the first chunk has `delta.role`, text arrives as `delta.content`, then all tool calls arrive complete in one `delta.tool_calls` chunk (`id`, `type`, `function.name`, full `function.arguments` string). The last chunk has `finish_reason` (`tool_calls`, `length` or `stop`) and `usage`, followed by `data: [DONE]`.
+    /// - Streaming: the first chunk has `delta.role`, text arrives as `delta.content`, then all tool calls arrive complete in one `delta.tool_calls` chunk (`index`, `id`, `type`, `function.name`, full `function.arguments` string). The last chunk has `finish_reason` (`tool_calls`, `length` or `stop`) and `usage`, followed by `data: [DONE]`.
+    /// - Truncated output: `finish_reason` is `length`. A tool call whose arguments were cut off is left out; calls completed before the cut are kept. `tool_calls` therefore means every call is complete.
     /// - A failure after streaming started is sent as `data: {"error": {...}}` followed by `data: [DONE]`, without a `finish_reason`.
     ///
     /// Current limits of raw mode (may be lifted; do not rely on them):
     ///
-    /// - Streamed `tool_calls` entries may have no `index`. Clients should accept entries with or without it.
-    /// - Nested parameter schemas (`items`, nested `properties`, `anyOf`, `$ref`, ...) and non-string `enum` values are not forwarded, and a `type` list such as `["integer","null"]` becomes `string`.
     /// - `tool_choice`, `top_p` and `stop` are not forwarded to external provider models.
-    /// - Tool call arguments that are not valid JSON (for example cut off by `max_tokens`) arrive as `{}`, and `finish_reason` is still `tool_calls`.
     /// - With a local model that returns no separate reasoning, text written before the tool calls may be missing from the response.
     /// - Only text content is forwarded; image parts are dropped.
     /// - For the default local model, the oldest messages may be dropped when the prompt exceeds the server context budget.
@@ -1787,7 +1781,7 @@ public enum Operations {
             /// ```
             /// data: {"object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant"},"finish_reason":null}]}
             ///
-            /// data: {"object":"chat.completion.chunk","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_1","type":"function","function":{"name":"read","arguments":"{\"path\":\"a.txt\"}"}}]},"finish_reason":null}]}
+            /// data: {"object":"chat.completion.chunk","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read","arguments":"{\"path\":\"a.txt\"}"}}]},"finish_reason":null}]}
             ///
             /// data: {"object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}
             ///
@@ -1803,7 +1797,7 @@ public enum Operations {
             /// ```
             /// data: {"object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant"},"finish_reason":null}]}
             ///
-            /// data: {"object":"chat.completion.chunk","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_1","type":"function","function":{"name":"read","arguments":"{\"path\":\"a.txt\"}"}}]},"finish_reason":null}]}
+            /// data: {"object":"chat.completion.chunk","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read","arguments":"{\"path\":\"a.txt\"}"}}]},"finish_reason":null}]}
             ///
             /// data: {"object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}
             ///
