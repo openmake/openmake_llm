@@ -11,6 +11,20 @@ import type { QueryResult } from 'pg';
 import { BaseRepository, QueryParam } from './base-repository';
 import type { UserApiKey } from '../models/unified-database.types';
 
+/** 표의 행 — 암호문(encrypted_key)은 toApiKey 에서 떼어 낸다 */
+type ApiKeyRow = UserApiKey & { encrypted_key?: string | null };
+
+/** 행 → 엔티티. 암호문은 "있는가"만 남긴다 — 인증 문맥(req.apiKeyRecord)·목록으로 흘러가지 않게 한다. */
+function toApiKey({ encrypted_key, ...row }: ApiKeyRow): UserApiKey {
+    return {
+        ...row,
+        scopes: row.scopes || ['*'],
+        allowed_models: row.allowed_models || ['*'],
+        is_active: !!row.is_active,
+        has_encrypted_key: !!encrypted_key,
+    };
+}
+
 export class ApiKeyRepository extends BaseRepository {
     async recordApiUsage(date: string, apiKeyId: string, requests: number, tokens: number, errors: number, avgResponseTime: number, models: Record<string, unknown>): Promise<QueryResult> {
         return this.query(
@@ -43,6 +57,7 @@ export class ApiKeyRepository extends BaseRepository {
         id: string;
         userId: string;
         keyHash: string;
+        encryptedKey: string | null;
         keyPrefix: string;
         last4: string;
         name: string;
@@ -51,10 +66,10 @@ export class ApiKeyRepository extends BaseRepository {
         allowedModels?: string[];
         expiresAt?: string;
     }): Promise<UserApiKey> {
-        const result = await this.query<UserApiKey>(
+        const result = await this.query<ApiKeyRow>(
             `INSERT INTO user_api_keys
-            (id, user_id, key_hash, key_prefix, last_4, name, description, scopes, allowed_models, expires_at)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+            (id, user_id, key_hash, key_prefix, last_4, name, description, scopes, allowed_models, expires_at, encrypted_key)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
             RETURNING *`,
             [
                 params.id,
@@ -66,45 +81,31 @@ export class ApiKeyRepository extends BaseRepository {
                 params.description || null,
                 JSON.stringify(params.scopes || ['*']),
                 JSON.stringify(params.allowedModels || ['*']),
-                params.expiresAt || null
+                params.expiresAt || null,
+                params.encryptedKey
             ]
         );
         const row = result.rows[0];
-        return {
-            ...row,
-            scopes: row.scopes || ['*'],
-            allowed_models: row.allowed_models || ['*'],
-            is_active: !!row.is_active
-        };
+        return toApiKey(row);
     }
 
     async getApiKeyByHash(keyHash: string): Promise<UserApiKey | undefined> {
-        const result = await this.query<UserApiKey>(
+        const result = await this.query<ApiKeyRow>(
             'SELECT * FROM user_api_keys WHERE key_hash = $1 AND is_active = TRUE',
             [keyHash]
         );
         const row = result.rows[0];
         if (!row) return undefined;
 
-        return {
-            ...row,
-            scopes: row.scopes || ['*'],
-            allowed_models: row.allowed_models || ['*'],
-            is_active: !!row.is_active
-        };
+        return toApiKey(row);
     }
 
     async getApiKeyById(keyId: string): Promise<UserApiKey | undefined> {
-        const result = await this.query<UserApiKey>('SELECT * FROM user_api_keys WHERE id = $1', [keyId]);
+        const result = await this.query<ApiKeyRow>('SELECT * FROM user_api_keys WHERE id = $1', [keyId]);
         const row = result.rows[0];
         if (!row) return undefined;
 
-        return {
-            ...row,
-            scopes: row.scopes || ['*'],
-            allowed_models: row.allowed_models || ['*'],
-            is_active: !!row.is_active
-        };
+        return toApiKey(row);
     }
 
     async listUserApiKeys(userId: string, options?: {
@@ -131,13 +132,8 @@ export class ApiKeyRepository extends BaseRepository {
             params.push(options.offset);
         }
 
-        const result = await this.query<UserApiKey>(query, params);
-        return result.rows.map((row) => ({
-            ...row,
-            scopes: row.scopes || ['*'],
-            allowed_models: row.allowed_models || ['*'],
-            is_active: !!row.is_active
-        }));
+        const result = await this.query<ApiKeyRow>(query, params);
+        return result.rows.map(toApiKey);
     }
 
     async updateApiKey(keyId: string, updates: {
@@ -171,6 +167,8 @@ export class ApiKeyRepository extends BaseRepository {
         if (updates.isActive !== undefined) {
             sets.push(`is_active = $${paramIdx++}`);
             params.push(updates.isActive);
+            // 비활성화하면 원문도 지운다 — 다시 켜도 값은 돌아오지 않는다(재발급하면 채워진다).
+            if (!updates.isActive) sets.push('encrypted_key = NULL');
         }
         if (updates.expiresAt !== undefined) {
             sets.push(`expires_at = $${paramIdx++}`);
@@ -178,7 +176,7 @@ export class ApiKeyRepository extends BaseRepository {
         }
 
         params.push(keyId);
-        const result = await this.query<UserApiKey>(
+        const result = await this.query<ApiKeyRow>(
             `UPDATE user_api_keys SET ${sets.join(', ')} WHERE id = $${paramIdx} RETURNING *`,
             params
         );
@@ -186,12 +184,7 @@ export class ApiKeyRepository extends BaseRepository {
         const row = result.rows[0];
         if (!row) return undefined;
 
-        return {
-            ...row,
-            scopes: row.scopes || ['*'],
-            allowed_models: row.allowed_models || ['*'],
-            is_active: !!row.is_active
-        };
+        return toApiKey(row);
     }
 
     async deleteApiKey(keyId: string): Promise<boolean> {
@@ -199,24 +192,30 @@ export class ApiKeyRepository extends BaseRepository {
         return (result.rowCount || 0) > 0;
     }
 
-    async rotateApiKey(keyId: string, newKeyHash: string, newLast4: string): Promise<UserApiKey | undefined> {
-        const result = await this.query<UserApiKey>(
+    async rotateApiKey(keyId: string, newKeyHash: string, newLast4: string, encryptedKey: string | null): Promise<UserApiKey | undefined> {
+        const result = await this.query<ApiKeyRow>(
             `UPDATE user_api_keys 
-            SET key_hash = $1, last_4 = $2, updated_at = NOW()
-            WHERE id = $3 AND is_active = TRUE
+            SET key_hash = $1, last_4 = $2, encrypted_key = $3, updated_at = NOW()
+            WHERE id = $4 AND is_active = TRUE
             RETURNING *`,
-            [newKeyHash, newLast4, keyId]
+            [newKeyHash, newLast4, encryptedKey, keyId]
         );
 
         const row = result.rows[0];
         if (!row) return undefined;
 
-        return {
-            ...row,
-            scopes: row.scopes || ['*'],
-            allowed_models: row.allowed_models || ['*'],
-            is_active: !!row.is_active
-        };
+        return toApiKey(row);
+    }
+
+    /** 확인 API 전용 — 소유·활성·만료·원문 있음을 한 문장에서 다시 확인하고 암호문을 읽는다. */
+    async getRevealableApiKeySecret(keyId: string, userId: string): Promise<{ encrypted_key: string; key_hash: string } | undefined> {
+        const result = await this.query<{ encrypted_key: string; key_hash: string }>(
+            `SELECT encrypted_key, key_hash FROM user_api_keys
+              WHERE id = $1 AND user_id = $2 AND is_active = TRUE AND encrypted_key IS NOT NULL
+                AND (expires_at IS NULL OR expires_at > NOW())`,
+            [keyId, userId],
+        );
+        return result.rows[0];
     }
 
     async recordApiKeyUsage(keyId: string, tokens: number): Promise<void> {

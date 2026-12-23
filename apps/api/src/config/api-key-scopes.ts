@@ -39,7 +39,7 @@ export const API_KEY_ACCESS = {
     sharedTasks: API_KEY_SCOPES.BRIDGE,
     /** 작업 브라우저 넘겨받기·화면 보기 — 사용자가 로그인해 둔 화면이라 좁힌 키에는 열지 않는다 */
     browserSession: FULL_ACCESS_SCOPE,
-    /** 키 발급·수정 — 좁힌 키가 전체 권한 키를 만들지 못하게 한다 */
+    /** 키 발급·수정 — 좁힌 키가 전체 권한 키를 만들지 못하게 한다. 키 값 확인(reveal)은 이 표에 없다 — 전체 권한 키도 거절한다(routes/api-keys.routes) */
     apiKeys: FULL_ACCESS_SCOPE,
 } as const satisfies Readonly<Record<string, ApiKeyScope>>;
 

@@ -33,6 +33,7 @@ import chatRouter from '../../routes/chat.routes';
 import agentTaskRouter from '../../routes/agent-task.routes';
 import { agentTaskShareRouter } from '../../routes/agent-task-share.routes';
 import { agentTaskSubagentRouter } from '../../routes/agent-task-subagent.routes';
+import apiKeysRouter from '../../routes/api-keys.routes';
 import localBridgeRouter from '../../routes/local-bridge.routes';
 import v1Router from '../../routes/v1';
 import { errorHandler } from '../../utils/error-handler';
@@ -41,6 +42,7 @@ const app = express();
 app.use(express.json());
 app.use('/api/chat', chatRouter);
 app.use('/api/v1', v1Router);
+app.use('/api/api-keys', apiKeysRouter);
 app.use('/api', agentTaskShareRouter);
 app.use('/api/agent-tasks', agentTaskSubagentRouter);
 app.use('/api/agent-tasks', agentTaskRouter);
@@ -106,6 +108,23 @@ describe('chat 키', () => {
         expect((await create('chat')).status).toBe(403);
         expect((await create('both')).status).toBe(403);
         expect((await create('full')).status).not.toBe(403);
+    });
+});
+
+describe('키 값 확인(reveal)은 웹 세션 전용 — 스코프 표의 "키 발급·수정" 을 물려받지 않는다', () => {
+    const reveal = (base: string, key: string, header: 'X-API-Key' | 'Authorization') => request(app).post(`${base}/k1/reveal`)
+        .set(header, header === 'Authorization' ? `Bearer omk_live_${key}` : `omk_live_${key}`).send({ password: 'x' });
+
+    test.each(['X-API-Key', 'Authorization'] as const)('전체 권한 키도 두 마운트에서 모두 거절한다 (%s)', async (header) => {
+        for (const base of ['/api/api-keys', '/api/v1/api-keys']) {
+            const r = await reveal(base, 'full', header);
+            expect(r.status).toBe(403);
+            expect(r.body.error.code).toBe('SESSION_REQUIRED');
+        }
+    });
+
+    test.each(['bridge', 'chat', 'both'])('좁힌 키(%s)도 두 마운트에서 모두 거절한다', async (key) => {
+        for (const base of ['/api/api-keys', '/api/v1/api-keys']) expect((await reveal(base, key, 'X-API-Key')).status).toBe(403);
     });
 });
 

@@ -66,14 +66,16 @@ if (!JWT_SECRET) {
  * JWT 액세스 토큰 생성
  * #8 연동: jti (JWT ID) 추가로 블랙리스트 지원
  * @param issuedAtSec iat — 계정을 읽기 전에 잡은 시각(auth/token-invalidation tokenIssueTime). 생략하면 지금
+ * @param opts.oauthLogin - 방금 OAuth 로그인을 마친 세션이면 true. 재인증(auth/reauth)이 보는 시각을 싣는다
  */
-export function generateToken(user: PublicUser, issuedAtSec?: number): string {
+export function generateToken(user: PublicUser, issuedAtSec?: number, opts?: { oauthLogin?: boolean }): string {
     const payload: JWTPayload = {
         ...(issuedAtSec === undefined ? {} : { iat: issuedAtSec }),
         userId: user.id,
         email: user.email,
         role: user.role,
-        type: 'access' as const
+        type: 'access' as const,
+        ...(opts?.oauthLogin ? { oauth_at: Math.floor(Date.now() / 1000) } : {})
     };
 
     // jti(JWT ID)를 추가하여 토큰 단위 블랙리스트 지원

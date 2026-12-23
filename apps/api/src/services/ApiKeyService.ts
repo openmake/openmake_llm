@@ -15,6 +15,7 @@ import { createLogger } from '../utils/logger';
 import { apiKeyHasScope, API_KEY_SCOPES } from '../config/api-key-scopes';
 import { getLocalBridgeRegistry } from './local-bridge/registry';
 import { getAuditService } from './AuditService';
+import { encryptApiKeyForStorage, isApiKeyRevealable } from './api-key-secret';
 
 const logger = createLogger('ApiKeyService');
 
@@ -28,9 +29,9 @@ interface CreateApiKeyParams {
     expiresAt?: string;
 }
 
-/** API Key 생성 결과 (평문 키 포함 — 최초 1회만 반환) */
+/** API Key 생성 결과 (평문 키 포함) */
 interface CreateApiKeyResult {
-    /** 평문 API Key — 이 응답에서만 노출됨 */
+    /** 평문 API Key — 이후에는 재인증을 거친 확인 API(services/api-key-reveal)로만 볼 수 있다 */
     plainKey: string;
     /** 저장된 키 메타데이터 */
     apiKey: UserApiKeyPublic;
@@ -66,6 +67,7 @@ function toPublic(key: UserApiKey): UserApiKeyPublic {
         updated_at: key.updated_at,
         total_requests: key.total_requests,
         total_tokens: key.total_tokens,
+        revealable: isApiKeyRevealable(key),
     };
 }
 
@@ -116,6 +118,7 @@ export class ApiKeyService {
             id: keyId,
             userId: params.userId,
             keyHash,
+            encryptedKey: encryptApiKeyForStorage(plainKey),
             keyPrefix: API_KEY_PREFIX,
             last4,
             name: params.name,
@@ -247,7 +250,7 @@ export class ApiKeyService {
         const newKeyHash = hashApiKey(newPlainKey);
         const newLast4 = extractLast4(newPlainKey);
 
-        const rotated = await db.rotateApiKey(keyId, newKeyHash, newLast4);
+        const rotated = await db.rotateApiKey(keyId, newKeyHash, newLast4, encryptApiKeyForStorage(newPlainKey));
         if (!rotated) {
             return null;
         }

@@ -35,6 +35,8 @@ export interface JWTPayload {
     exp?: number;
     /** JWT ID - 블랙리스트 지원용 고유 식별자 */
     jti?: string;
+    /** OAuth 로그인을 마친 시각(epoch seconds) — 콜백이 직접 발급한 access 토큰에만 있다. refresh 로 갱신하면 사라진다(auth/reauth) */
+    oauth_at?: number;
 }
 
 // Auth request/response types -> services/AuthService.ts (RegisterRequest, LoginRequest, AuthResult)
