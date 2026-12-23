@@ -7,7 +7,9 @@ for (const [file, group] of [['auto-merge.yml', 'pipeline-auto-merge'], ['promot
     test(`${file}: runs that will be skipped get their own concurrency group, using the job if condition`, () => {
         const workflow = readFileSync(new URL(`../../.github/workflows/${file}`, import.meta.url), 'utf8');
         const condition = workflow.match(/^\s{4}if: (.+)$/m)?.[1] ?? '';
-        assert.ok(condition.includes("github.event.workflow_run.conclusion == 'success'"), 'job if still requires successful CI');
+        assert.ok(condition, 'job has an if condition');
+        // 승격은 실패로도 깨어난다(실패한 후보를 바꾼다) — ci-merge-gate-workflow.test.mjs 가 본다.
+        if (file === 'auto-merge.yml') assert.ok(condition.includes("github.event.workflow_run.conclusion == 'success'"), 'job if still requires successful CI');
         assert.equal(workflow.match(/^\s{2}group: (.+)$/m)?.[1], `\${{ (${condition}) && '${group}' || format('${group}-skip-{0}', github.run_id) }}`);
         assert.match(workflow, /^\s{2}cancel-in-progress: false$/m);
     });

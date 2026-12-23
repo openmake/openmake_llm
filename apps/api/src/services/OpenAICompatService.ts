@@ -259,6 +259,11 @@ export class OpenAICompatService {
         };
     }
 
+    /** 스트리밍 `delta.tool_calls` 항목 — OpenAI 클라이언트는 `index` 로 같은 호출의 조각을 모은다(비스트리밍 응답에는 없다) */
+    static toStreamToolCalls<T extends object>(toolCalls: readonly T[]): Array<T & { index: number }> {
+        return toolCalls.map((call, index) => ({ index, ...call }));
+    }
+
     static buildDoneEvent(): string {
         return 'data: [DONE]\n\n';
     }

@@ -270,19 +270,22 @@ export class ResponsesStreamCollector {
     }
 
     finalize(callbacks: ChatStreamCallbacks, aborted: boolean): ChatStreamResult {
-        const toolCalls: Array<{ id: string; name: string; args: unknown }> = [];
+        const toolCalls: NonNullable<ChatStreamResult['toolCalls']> = [];
         for (const buf of this.toolBuffers.values()) {
             let args: unknown = {};
+            let invalid = this.finishReason === 'length' && !buf.jsonBuffer; // 인자가 오기 전에 출력 상한에 닿았다
             try {
                 args = buf.jsonBuffer ? JSON.parse(buf.jsonBuffer) : {};
             } catch {
                 // 파싱 실패 시 {} 강등 — openai-compat-provider 와 동일 정책
+                invalid = true;
             }
             const call = {
                 id: buf.callId,
                 // 정규화된 이름 → 원래 이름 복원 (도구 dispatch 는 원래 이름 기준)
                 name: this.codec ? this.codec.restore(buf.name) : buf.name,
                 args,
+                ...(invalid && { argumentsInvalid: true }),
             };
             toolCalls.push(call);
             callbacks.onToolCall?.(call);

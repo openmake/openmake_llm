@@ -1,7 +1,7 @@
 // CI 의 DB 시험(Gate 1.5)은 배포되는 DB 이미지로 돌아야 한다 — compose 기본 이미지(infra/docker-compose.yml 의
 // ${POSTGRES_IMAGE:-…})와 ci.yml 의 서비스 컨테이너 이미지가 다르면, compose 를 올린 PR 의 CI 통과가 새 판을 시험한
 // 것이 아니다(#2565 pgvector 0.8.7 → 1.0.0 이 그랬다). .env.example 의 안내 판도 같이 맞춘다.
-// Dependabot 은 compose 만 올리므로 그 PR 은 여기서 실패한다 — ci.yml·.env.example 을 같은 판으로 고친 커밋을 얹는다.
+// Dependabot 은 compose 만 올리므로 그 PR 은 여기서 실패한다 — ci.yml·dev-checks.yml·.env.example 을 같은 판으로 고친 커밋을 얹는다.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -32,9 +32,11 @@ export function pinnedPgvectorTags(text) {
 test('CI 의 DB 시험 이미지가 compose 기본 DB 이미지와 같다', () => {
   const want = composeDefaultImage(read('infra/docker-compose.yml'));
   assert.match(want, /^pgvector\/pgvector:\d/, 'compose 기본은 판이 적힌 pgvector 이미지');
-  const images = workflowPostgresImages(read('.github/workflows/ci.yml'));
-  assert.ok(images.length > 0, 'ci.yml 에 postgres 서비스가 있다');
-  for (const [job, image] of images) assert.equal(image, want, `ci.yml job ${job} 의 services.postgres.image`);
+  for (const file of ['ci.yml', 'dev-checks.yml']) {
+    const images = workflowPostgresImages(read(`.github/workflows/${file}`));
+    assert.ok(images.length > 0, `${file} 에 postgres 서비스가 있다`);
+    for (const [job, image] of images) assert.equal(image, want, `${file} job ${job} 의 services.postgres.image`);
+  }
 });
 
 test('.env.example 이 안내하는 DB 이미지 판이 compose 기본과 같다', () => {

@@ -18,7 +18,7 @@ import { getProviderCatalogEntry } from '../config/external-providers';
 import { ExternalKeysRepository } from '../data/repositories/external-keys-repo';
 import { OpenAICompatSessionRepository } from '../data/repositories/oaicompat-session-repo';
 import { getPool } from '../data/models/unified-database';
-import { handleRawCompletion, isRawRequest, resolveRawTarget } from './openai-compat-raw';
+import { handleRawCompletion, isRawRequest, resolveRawTarget, toRawTools } from './openai-compat-raw';
 import { OPENAI_COMPAT_SESSION } from '../config/openai-compat';
 import { createLogger } from '../utils/logger';
 import { abortOnClientDisconnect } from '../utils/abort-on-client-disconnect';
@@ -300,7 +300,7 @@ openaiCompatRouter.post('/chat/completions', asyncHandler(async (req: Request, r
     if (isRawRequest(req, body)) {
         await handleRawCompletion(req, res, body, {
             userId: req.apiKeyRecord?.user_id?.toString() || null,
-            tools: convertTools(body),
+            tools: toRawTools(body.tools),
         });
         return;
     }
@@ -387,7 +387,7 @@ openaiCompatRouter.post('/chat/completions', asyncHandler(async (req: Request, r
                 res.write(`data: ${JSON.stringify(OpenAICompatService.buildStreamChunk({
                     id: completionId,
                     model: resultModel,
-                    delta: { tool_calls: result.tool_calls },
+                    delta: { tool_calls: OpenAICompatService.toStreamToolCalls(result.tool_calls) },
                     finishReason: null,
                 }))}\n\n`);
             }

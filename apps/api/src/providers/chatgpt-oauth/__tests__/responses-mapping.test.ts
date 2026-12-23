@@ -226,6 +226,23 @@ describe('ResponsesStreamCollector', () => {
         expect(collector.finalize(callbacks, false).finishReason).toBe('length');
     });
 
+    it.each([['인자 JSON 이 중간에서 잘림', '{"q":"seo'], ['인자가 오기 전에 잘림', '']])('출력 상한에서 %s → 그 호출만 argumentsInvalid', (_label, partial) => {
+        const { callbacks } = makeCallbacks();
+        const collector = new ResponsesStreamCollector();
+        const events: ResponsesStreamEvent[] = [
+            { type: 'response.output_item.added', item: { type: 'function_call', id: 'i1', call_id: 'c1', name: 'f' } },
+            { type: 'response.function_call_arguments.delta', item_id: 'i1', delta: '{"q":1}' },
+            { type: 'response.output_item.added', item: { type: 'function_call', id: 'i2', call_id: 'c2', name: 'f' } },
+            { type: 'response.function_call_arguments.delta', item_id: 'i2', delta: partial },
+            { type: 'response.incomplete', response: { status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' } } },
+        ];
+        for (const e of events) collector.handleEvent(e, callbacks);
+        expect(collector.finalize(callbacks, false).toolCalls).toEqual([
+            { id: 'c1', name: 'f', args: { q: 1 } },
+            { id: 'c2', name: 'f', args: {}, argumentsInvalid: true },
+        ]);
+    });
+
     it('실패 이벤트는 getFailure 로 노출된다', () => {
         const { callbacks } = makeCallbacks();
         const collector = new ResponsesStreamCollector();

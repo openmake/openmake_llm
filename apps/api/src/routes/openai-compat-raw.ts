@@ -65,14 +65,51 @@ function safeJson(s: string): Record<string, unknown> {
     try { const v = JSON.parse(s) as unknown; return v && typeof v === 'object' ? v as Record<string, unknown> : {}; } catch { return {}; }
 }
 
+/**
+ * 요청 도구 → 내부 ToolDefinition. 인자 정의(JSON Schema)는 손대지 않고 그대로 모델에 보낸다 — `items`·중첩 `properties`·숫자 enum·
+ * `["integer","null"]` 같은 타입 목록·`$defs` 까지. 기본 모드의 convertTools(최상위 type·description·enum 만 남긴다)와 다른 점이다.
+ * 로컬 모델은 `strict` 를 비우면 서버가 켠다(llm/tool-strict) — 클라이언트가 준 값이 있으면 그 값을 따른다.
+ */
+export function toRawTools(tools: OpenAIChatCompletionRequest['tools']): ToolDefinition[] | undefined {
+    if (!tools?.length) return undefined;
+    return tools.map(({ function: fn }) => {
+        const strict = (fn as { strict?: unknown }).strict;
+        return {
+            type: 'function',
+            function: {
+                name: fn.name,
+                description: fn.description,
+                // 내부 타입은 1단계 정의만 표현한다 — 값은 MCP 도구처럼 임의의 JSON Schema 다
+                parameters: (fn.parameters ?? { type: 'object', properties: {} }) as ToolDefinition['function']['parameters'],
+                ...(typeof strict === 'boolean' && { strict }),
+            },
+        };
+    });
+}
+
 type OpenAIToolCall = { id: string; type: 'function'; function: { name: string; arguments: string } };
 
 interface RawResult {
     content: string;
     thinking?: string;
+    /** 인자가 온전한 호출만 — 잘린 호출은 dropIncompleteCalls 가 뺀다 */
     toolCalls: OpenAIToolCall[];
     usage: UsageMetrics;
-    finishReason: 'stop' | 'length' | 'tool_calls' | 'error';
+    finishReason: 'stop' | 'length' | 'tool_calls';
+}
+
+/**
+ * PURE: 출력이 잘려 인자가 불완전한 호출을 뺀다. 어댑터는 깨진 인자를 `{}` 로 바꿔 주므로 그대로 내보내면 클라이언트가 빈 인자로 실행한다.
+ * 출력 상한에 닿은 턴의 **마지막** 호출이 빈 인자면 인자가 오기 전에 잘린 것으로 본다(인자 없는 호출과 구분할 수 없어 안전한 쪽).
+ * 하나라도 빠졌으면 상류가 다른 사유를 줬어도 finish 는 length 다 — 도구 호출이 완성됐다는 tool_calls 로 끝내지 않는다.
+ */
+export function dropIncompleteCalls(
+    calls: Array<{ call: OpenAIToolCall; invalid: boolean }>, hitLimit: boolean,
+): { toolCalls: OpenAIToolCall[]; finishReason: 'length' | 'tool_calls' | 'stop' } {
+    const complete = calls.filter(({ call, invalid }, i) =>
+        !invalid && !(hitLimit && i === calls.length - 1 && call.function.arguments === '{}'));
+    const cut = hitLimit || complete.length < calls.length;
+    return { toolCalls: complete.map(({ call }) => call), finishReason: cut ? 'length' : complete.length > 0 ? 'tool_calls' : 'stop' };
 }
 
 interface RawTarget {
@@ -150,12 +187,12 @@ export async function handleRawCompletion(
     const promptTokens = result.usage.prompt_tokens ?? OpenAICompatService.estimateTokens(messages.map((m) => m.content).join('\n'));
     const completionTokens = result.usage.completion_tokens ?? OpenAICompatService.estimateTokens(result.content);
     const usage = { prompt_tokens: promptTokens, completion_tokens: completionTokens, total_tokens: promptTokens + completionTokens };
-    const finish = result.toolCalls.length > 0 ? 'tool_calls' : result.finishReason === 'length' ? 'length' : 'stop';
+    const finish = result.finishReason;
     log.info(`raw ${target.kind} ${body.model} ${Date.now() - startedAt}ms in=${promptTokens} out=${completionTokens} finish=${finish}`);
 
     if (body.stream === true) {
         if (abortSignal.aborted) { res.end(); return; }
-        if (result.toolCalls.length > 0) writeChunk({ tool_calls: result.toolCalls }, null);
+        if (result.toolCalls.length > 0) writeChunk({ tool_calls: OpenAICompatService.toStreamToolCalls(result.toolCalls) }, null);
         // 마지막 청크에 usage 동봉 (stream_options.include_usage 와 같은 위치) — 벤치가 정확 토큰 수를 읽는다
         writeChunk({}, finish, { usage });
         res.write(OpenAICompatService.buildDoneEvent());
@@ -211,9 +248,12 @@ async function callTarget(
         return {
             content: r.content,
             thinking: r.thinking ?? (thinking || undefined),
-            toolCalls: (r.toolCalls ?? []).map((t) => ({ id: t.id, type: 'function', function: { name: t.name, arguments: JSON.stringify(t.args ?? {}) } })),
             usage: r.usage ?? {},
-            finishReason: r.finishReason === 'length' ? 'length' : r.finishReason === 'tool_calls' ? 'tool_calls' : r.finishReason === 'error' ? 'error' : 'stop',
+            // 어댑터의 finishReason 은 계산값이라 상한 도달이 stop·tool_calls 로 보인다 — 상류 원문도 함께 본다
+            ...dropIncompleteCalls((r.toolCalls ?? []).map((t) => ({
+                call: { id: t.id, type: 'function', function: { name: t.name, arguments: JSON.stringify(t.args ?? {}) } },
+                invalid: t.argumentsInvalid === true,
+            })), r.finishReason === 'length' || r.upstreamFinishReason === 'length'),
         };
     }
 
@@ -225,21 +265,22 @@ async function callTarget(
         (token) => { if (token) onToken(token); },
         { tools: opts.tools, tool_choice: body.tool_choice, signal },
     );
-    const toolCalls: OpenAIToolCall[] = (r.tool_calls ?? []).map((t, i) => {
+    const calls = (r.tool_calls ?? []).map((t, i): { call: OpenAIToolCall; invalid: boolean } => {
         const tc = t as unknown as { id?: string; function?: { name?: string; arguments?: unknown } };
         const args = tc.function?.arguments;
         return {
-            id: tc.id ?? `call_${i}`,
-            type: 'function',
-            function: { name: tc.function?.name ?? '', arguments: typeof args === 'string' ? args : JSON.stringify(args ?? {}) },
+            call: {
+                id: tc.id ?? `call_${i}`,
+                type: 'function',
+                function: { name: tc.function?.name ?? '', arguments: typeof args === 'string' ? args : JSON.stringify(args ?? {}) },
+            },
+            invalid: t.argumentsInvalid === true,
         };
     });
-    const fr = r.metrics?.finish_reason;
     return {
         content: r.content ?? '',
         thinking: r.thinking,
-        toolCalls,
         usage: r.metrics ?? {},
-        finishReason: fr === 'length' ? 'length' : toolCalls.length > 0 ? 'tool_calls' : 'stop',
+        ...dropIncompleteCalls(calls, r.metrics?.finish_reason === 'length'),
     };
 }

@@ -76,6 +76,7 @@ describe('ApiKeyRepository', () => {
                 id: 'key-1',
                 userId: 'user-1',
                 keyHash: 'hash',
+                encryptedKey: 'v1:cipher',
                 keyPrefix: 'omk_',
                 last4: '1234',
                 name: 'test key'
@@ -178,7 +179,7 @@ describe('ApiKeyRepository', () => {
             expect(result?.name).toBe('new name');
             expect(result?.is_active).toBe(false);
             expect(mockPool.query).toHaveBeenCalledWith(
-                expect.stringContaining('UPDATE user_api_keys SET updated_at = NOW(), name = $1, is_active = $2 WHERE id = $3'),
+                expect.stringContaining('UPDATE user_api_keys SET updated_at = NOW(), name = $1, is_active = $2, encrypted_key = NULL WHERE id = $3'),
                 ['new name', false, 'key-1']
             );
         });
@@ -219,12 +220,12 @@ describe('ApiKeyRepository', () => {
             const mockRow = { id: 'key-1', key_hash: 'new-hash', last_4: '5678' };
             (mockPool.query as jest.Mock).mockResolvedValueOnce({ rows: [mockRow] });
 
-            const result = await apiKeyRepository.rotateApiKey('key-1', 'new-hash', '5678');
+            const result = await apiKeyRepository.rotateApiKey('key-1', 'new-hash', '5678', 'v1:cipher');
 
             expect(result?.key_hash).toBe('new-hash');
             expect(mockPool.query).toHaveBeenCalledWith(
                 expect.stringContaining('UPDATE user_api_keys'),
-                ['new-hash', '5678', 'key-1']
+                ['new-hash', '5678', 'v1:cipher', 'key-1']
             );
         });
     });

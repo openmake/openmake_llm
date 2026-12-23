@@ -257,6 +257,25 @@ export const RL_API_KEY_MGMT = {
 } as const;
 
 /**
+ * API 키 값 다시 확인 레이트 리밋 — 사용자당 짧은 창. 비밀번호 실패 횟수는 아래 REAUTH 가 따로 센다.
+ */
+export const RL_API_KEY_REVEAL = {
+    windowMs: WINDOW_1M,
+    ipLimit: Number(process.env.RL_API_KEY_REVEAL_IP) || 5,
+    userLimit: Number(process.env.RL_API_KEY_REVEAL_USER) || 5,
+} as const;
+
+/**
+ * 민감한 값 확인 전 재인증(auth/reauth) — 사용자당 FAILURE_WINDOW_MS 안에 MAX_FAILURES 회 틀리면 창이 끝날 때까지 거절.
+ * OAUTH_LOGIN_WINDOW_MS: OAuth 로그인을 마친 지 이 시간 안이면 비밀번호 대신 인정한다.
+ */
+export const REAUTH = {
+    MAX_FAILURES: Number(process.env.REAUTH_MAX_FAILURES) || 5,
+    FAILURE_WINDOW_MS: Number(process.env.REAUTH_FAILURE_WINDOW_MS) || WINDOW_15M,
+    OAUTH_LOGIN_WINDOW_MS: Number(process.env.REAUTH_OAUTH_LOGIN_WINDOW_MS) || 5 * 60_000,
+} as const;
+
+/**
  * 푸시 알림 레이트 리밋
  */
 export const RL_PUSH = {
@@ -338,6 +357,7 @@ const _windowMsInvariant = [
     { name: 'RL_MEMORY', cfg: RL_MEMORY },
     { name: 'RL_MCP', cfg: RL_MCP },
     { name: 'RL_API_KEY_MGMT', cfg: RL_API_KEY_MGMT },
+    { name: 'RL_API_KEY_REVEAL', cfg: RL_API_KEY_REVEAL },
     { name: 'RL_SKILL_CREATE', cfg: RL_SKILL_CREATE },
     { name: 'RL_SKILL_CREATE_SHORT', cfg: RL_SKILL_CREATE_SHORT },
     { name: 'RL_INSTALL', cfg: RL_INSTALL },

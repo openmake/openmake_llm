@@ -1,3 +1,5 @@
+import { RAW_HEADER_PARAMETER, RAW_MODE_DESCRIPTION, RAW_STREAM_EXAMPLE } from './openai-compat-raw-doc';
+
 /**
  * OpenAPI Paths: Chat REST, Documents, OpenAI-compat
  *
@@ -122,8 +124,9 @@ export const chatPaths = {
         post: {
             tags: ['Chat'],
             summary: 'OpenAI-compatible chat completions',
-            description: 'OpenAI Python SDK compatible endpoint. Supports streaming (SSE) and non-streaming responses.',
+            description: 'OpenAI Python SDK compatible endpoint. Supports streaming (SSE) and non-streaming responses.\n\n' + RAW_MODE_DESCRIPTION,
             security: [{ apiKeyAuth: [] }],
+            parameters: [RAW_HEADER_PARAMETER],
             requestBody: {
                 required: true,
                 content: {
@@ -139,7 +142,16 @@ export const chatPaths = {
                                         type: 'object',
                                         properties: {
                                             role: { type: 'string', enum: ['system', 'user', 'assistant', 'tool'] },
-                                            content: { type: 'string' }
+                                            content: { type: 'string' },
+                                            tool_calls: {
+                                                type: 'array',
+                                                description: 'Tool calls of an earlier assistant turn. Forwarded to the model only in raw mode.',
+                                                items: { type: 'object' }
+                                            },
+                                            tool_call_id: {
+                                                type: 'string',
+                                                description: 'For role=tool: the id of the assistant tool call this result answers. Forwarded to the model only in raw mode.'
+                                            }
                                         }
                                     }
                                 },
@@ -154,9 +166,17 @@ export const chatPaths = {
                 }
             },
             responses: {
-                '200': { description: 'Chat completion response (OpenAI format)' },
+                '200': {
+                    description: 'Chat completion response (OpenAI format). With `stream: true` the body is `text/event-stream`; raw-mode example:\n\n'
+                        + '```\n' + RAW_STREAM_EXAMPLE + '\n```'
+                },
                 '400': { description: 'Invalid request' },
-                '401': { description: 'API Key required' }
+                '401': { description: 'API Key required' },
+                '403': { description: 'The API key lacks the `chat` scope, or no key is registered for the requested external provider' },
+                '404': { description: 'Unknown model' },
+                '429': { description: 'Rate limit or user quota exceeded' },
+                '502': { description: 'Raw mode only, non-streaming: the model call failed (`error.code` = `raw_upstream_failed`). No fallback model is tried' },
+                '503': { description: 'Quota storage or model cluster unavailable' }
             }
         }
     }
