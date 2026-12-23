@@ -10,11 +10,13 @@ jest.mock('../../data/conversation-session-lookup', () => ({
 jest.mock('../../data/user-email-lookup', () => ({ getUserEmails: jest.fn() }));
 jest.mock('../../data/migrations/runner', () => ({ isMigrationApplied: jest.fn() }));
 jest.mock('../../data/models/unified-database', () => ({ getPool: () => 'pool' }));
+jest.mock('../../services/org/membership-cache', () => ({ membershipsForStrict: jest.fn() }));
 
 import { baseDataPort } from '../base-data-port';
 import * as lookup from '../../data/conversation-session-lookup';
 import * as runner from '../../data/migrations/runner';
 import * as userEmails from '../../data/user-email-lookup';
+import * as membership from '../../services/org/membership-cache';
 
 const listSessionIdsByOwner = lookup.listSessionIdsByOwner as jest.Mock;
 const getSessionOwnerId = lookup.getSessionOwnerId as jest.Mock;
@@ -124,5 +126,19 @@ describe('users.emailsByIds', () => {
         getUserEmails.mockResolvedValueOnce(new Map([['u1', 'a@example.com']]));
         await expect(baseDataPort.users.emailsByIds(['u1', 'u1', 'u2'])).resolves.toEqual(new Map([['u1', 'a@example.com']]));
         expect(getUserEmails).toHaveBeenCalledWith(['u1', 'u2']);
+    });
+});
+
+describe('organizations.idsOfMember', () => {
+    const membershipsForStrict = membership.membershipsForStrict as jest.Mock;
+
+    it('속한 조직의 id 만 돌려준다', async () => {
+        membershipsForStrict.mockResolvedValueOnce([{ orgId: 'o1', name: '가' }, { orgId: 'o2', name: '나' }]);
+        await expect(baseDataPort.organizations.idsOfMember('u1')).resolves.toEqual(['o1', 'o2']);
+    });
+
+    it('조회 실패는 던진다 — 소속이 없는 것으로 읽지 않는다', async () => {
+        membershipsForStrict.mockRejectedValueOnce(new Error('connect ECONNREFUSED'));
+        await expect(baseDataPort.organizations.idsOfMember('u1')).rejects.toThrow('ECONNREFUSED');
     });
 });
