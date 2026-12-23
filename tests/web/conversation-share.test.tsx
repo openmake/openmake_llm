@@ -15,7 +15,6 @@ import { rememberReturnPath, safeReturnPath, takeReturnPath } from '../../apps/w
 import LoginPage from '../../apps/web/app/login/page';
 import { Providers } from '../../apps/web/app/providers';
 import { useAppStore } from '../../apps/web/lib/store';
-import { connectToastHost, type ToastRequest } from '../../apps/web/lib/toast';
 
 const PREVIEW_ID = '0b7f0a0e-1111-4222-8333-944445555666';
 const SHARE_ID = '1b7f0a0e-1111-4222-8333-944445555666';
