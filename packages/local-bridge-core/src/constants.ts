@@ -121,7 +121,21 @@ export const GIT_PATH_DENIED_PREFIX = 'git 디렉터리 보호 경로는 쓰거�
 /** 코어가 직접 읽는 gitfile(`gitdir: <경로>`) 크기 상한(바이트) — 경로 한 줄이면 충분하다(PATH_MAX 1024). 넘으면 gitfile 이 아니다. */
 export const GITFILE_MAX_BYTES = 4096;
 
-/** 워크스페이스 밖이지만 쓰기를 허용해야 하는 툴 캐시 — 없으면 npm/pip/cargo 계열이 깨진다. */
+/**
+ * exec 프로파일이 홈에서 쓰기를 여는 툴 캐시 — 없으면 npm/pip/cargo/gradle 계열이 깨진다. **데이터 자리만** 연다: 폴더째 열면 승인된 명령
+ * 하나가 `.cargo/env`(셸 rc 가 읽는다)·`.cargo/bin`·`.cargo/config.toml`·`.gradle/init.d`·`.m2/settings.xml` 을 심어 사용자가 다음에
+ * 셸·cargo·gradle 을 켤 때 샌드박스 밖에서 돌았다(2026-12-23 보안 점검 B-2). 실측(가짜 홈 + 이 목록): cargo 는 registry 만으로(잠금 파일은
+ * 못 써도 진행), maven 은 repository 만으로 빌드한다. gradle 9.9 는 `native`·`daemon`·`.tmp` 가 없으면 시작하지 못한다.
+ * 도구 프로파일은 홈 캐시를 하나도 열지 않는다(tsc·python3·pytest 탐지·mise bin-paths 모두 쓰지 않고 돈다 — 실측).
+ */
+export const EXEC_CACHE_WRITE_SUBPATHS = [
+    '.npm', '.cache', 'Library/Caches', '.cargo/registry', '.cargo/git',
+    '.gradle/caches', '.gradle/wrapper', '.gradle/native', '.gradle/daemon', '.gradle/.tmp', '.m2/repository', '.yarn', '.pnpm-store', 'go/pkg',
+];
+/**
+ * 툴 캐시 폴더 전체 — 연결 때 이 안의 심링크는 따라가지 않는다(`linkFollowable`). 쓰기를 여는 목록보다 넓다: 이 폴더째 쓰기를 열던 예전 판의
+ * 자식이 심어 둔 링크도 믿지 않는다.
+ */
 export const CACHE_SUBPATHS = ['.npm', '.cache', 'Library/Caches', '.cargo', '.gradle', '.m2', '.yarn', '.pnpm-store', 'go/pkg'];
 /** 읽기를 차단할 비밀 경로. */
 export const SECRET_SUBPATHS = ['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.config/gcloud', 'Library/Keychains'];

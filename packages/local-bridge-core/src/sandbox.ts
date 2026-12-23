@@ -9,7 +9,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import {
-    CACHE_SUBPATHS, GIT_CONFIG_READ_MAX, HOME_PRIVACY_SUBPATHS, PATH_PROBE_ENV_EXTRA_POSIX, SANDBOX_BIN, SANDBOX_PROFILE_MISSING_ERROR,
+    CACHE_SUBPATHS, EXEC_CACHE_WRITE_SUBPATHS, GIT_CONFIG_READ_MAX, HOME_PRIVACY_SUBPATHS, PATH_PROBE_ENV_EXTRA_POSIX, SANDBOX_BIN, SANDBOX_PROFILE_MISSING_ERROR,
     LINK_HOP_MAX, SANDBOX_SPAWN_ERROR_PREFIX, SECRET_SUBPATHS, sbq, sbSub, TOOL_ANCESTOR_MAX, TOOL_ANCESTOR_READ_NAMES, TOOL_HOME_READ_SUBPATHS,
     TOOL_READ_EXTRA_MAX, TOOL_SECRET_SUBPATHS,
 } from './constants';
@@ -115,7 +115,7 @@ const subs = (list: string[]): string => list.map((p) => `(subpath ${sbq(p)})`).
 /**
  * 프로파일 텍스트. 정책: 기본 allow → 쓰기는 폴더·임시·툴캐시로 제한, 비밀 경로는 읽기 차단.
  * (SBPL 은 last-match-wins 이라 deny 뒤에 allow 를 두어야 예외가 성립한다.)
- * tool: 확인 없이 뜨는 자식(worktree git·tsc·py_compile·pytest 탐지)용 **도구 프로파일** — exec 프로파일의 모든 줄 +
+ * tool: 확인 없이 뜨는 자식(worktree git·tsc·py_compile·pytest 탐지)용 **도구 프로파일** — exec 프로파일에서 홈 캐시 쓰기를 뺀 줄 +
  * 홈 읽기 허용 목록(D-15, 나머지 홈은 메타데이터만) + 자격 파일 읽기 금지(`TOOL_SECRET_SUBPATHS`, 설계 D-7) + 비밀의 메타데이터
  * 금지(D-17) + `(deny network*)`(설계 D-1). exec 프로파일은 승인된 명령용이라 네트워크와 그 파일 읽기를 연다(npm·git push).
  * 두 프로파일 모두 개인 폴더 내용 읽기를 막고(D-16) 연결 폴더·git 디렉터리·top 은 다시 연다(D-19). 읽기 규칙은 `file-read*`
@@ -144,7 +144,7 @@ export function sandboxProfileText(root: string, git: GitPaths | null, home: str
         ...(g ? [`(allow file-write* (subpath ${sbq(g.gitDir)}))`] : []),
         ...(separate ? [`(allow file-write* (subpath ${sbq(common)}))`] : []),
         '(allow file-write* (subpath "/private/tmp") (subpath "/private/var/folders") (subpath "/dev"))',
-        `(allow file-write* ${sbSub(home, CACHE_SUBPATHS)})`,
+        ...(tool ? [] : [`(allow file-write* ${sbSub(home, EXEC_CACHE_WRITE_SUBPATHS)})`]),
         `(deny file-read* ${privacy})`,
         `(allow file-read-metadata ${privacy})`,
         ...(tool ? toolRead() : []),
