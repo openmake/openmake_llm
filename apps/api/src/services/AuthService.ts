@@ -77,8 +77,6 @@ interface AuthResult {
     pendingGuardianConsent?: boolean;
     // W3 S7 — 잠긴 계정의 로그인 실패(응답 문구는 일반 실패와 같다, 감사 구분용)
     locked?: boolean;
-    /** OAuth — 이 로그인이 먼저 만들어진 계정의 통로를 닫았다(보안 점검 G-1). 첫 화면이 주인에게 알린다 */
-    accountReset?: boolean;
     /** 비밀번호 로그인 — access 토큰의 iat. 컨트롤러가 refresh 토큰에도 같은 값을 쓴다(응답에는 싣지 않는다) */
     issuedAtSec?: number;
 }
@@ -322,7 +320,6 @@ export class AuthService {
     async findOrCreateOAuthUser(email: string, provider: 'google' | 'github' | 'kakao'): Promise<AuthResult> {
         const user = await this.userManager.getUserByEmail(email);
         let publicUser = user ? await this.userManager.getUserById(user.id) : null;
-        let accountReset = false;
 
         if (!publicUser) {
             // OAuth 사용자는 암호학적으로 안전한 랜덤 비밀번호로 생성
@@ -350,7 +347,7 @@ export class AuthService {
         } else {
             // 보안 점검 A1-1·G-1 — 셀프 가입은 이메일 소유를 확인하지 않는다. 미확인 계정이면 먼저 심어 둔 자격증명과 실행 통로를
             // 폐기한 뒤에만 승격·토큰 발급으로 넘어간다(폐기가 실패하면 던져서 로그인 자체를 거절한다).
-            if (!user?.emailVerified) accountReset = await this.revokeUnverifiedCredentials(publicUser, provider);
+            if (!user?.emailVerified) await this.revokeUnverifiedCredentials(publicUser, provider);
 
             // 기존 계정 관리자 승격 체크
             const adminEmails = getConfig().adminEmails
@@ -369,16 +366,15 @@ export class AuthService {
         const token = generateToken(publicUser);
         log.info(`[OAuth] ${provider} 로그인 성공: ${email}`);
 
-        return { success: true, token, user: publicUser, ...(accountReset ? { accountReset } : {}) };
+        return { success: true, token, user: publicUser };
     }
 
     /**
      * 미확인 계정의 기존 자격증명을 폐기하고 감사 기록(+운영 알림)을 남긴다. 다른 요청이 먼저 폐기했으면 아무것도 하지 않는다.
-     * @returns 로그인 없이 실행되던 통로까지 닫았는지 — 주인에게 알릴지 정한다
      */
-    private async revokeUnverifiedCredentials(user: PublicUser, provider: string): Promise<boolean> {
+    private async revokeUnverifiedCredentials(user: PublicUser, provider: string): Promise<void> {
         const reset = await this.userManager.resetUnverifiedAccount(user.id);
-        if (!reset) return false;
+        if (!reset) return;
         clearSessionsForUser(user.id);
         const { access } = reset;
         if (access) await this.stopRunningAccess(user.id, access);
@@ -401,7 +397,6 @@ export class AuthService {
             // 폐기는 이미 끝났다 — 기록 실패로 주인의 로그인을 막지 않는다.
             log.error(`[OAuth] 자격증명 폐기 감사 기록 실패 (user=${user.id}):`, err);
         }
-        return !!access && Object.keys(access.closed).length > 0;
     }
 
     /** DB 에서 끈 통로의 실행 중인 몫을 멈춘다 — 행은 이미 꺼져 있어 실패해도 다시 살아나지 않으므로 로그만 남긴다 */

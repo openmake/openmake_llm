@@ -365,11 +365,6 @@ export async function consumeMobileExchangeCode(code: string): Promise<{ userId:
     return entry;
 }
 
-/** 로그인 뒤 돌아갈 화면 — 이 로그인이 먼저 만들어진 계정의 통로를 닫았으면 첫 화면이 주인에게 알리게 한다(웹 app/providers.tsx) */
-export function oauthReturnPath(result: { accountReset?: boolean }): string {
-    return result.accountReset ? '/?auth=callback&account=reset' : '/?auth=callback';
-}
-
 export function sendOAuthSuccessRedirect(res: Response, path: string): void {
     const href = path.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
     res.status(200).type('html').send(

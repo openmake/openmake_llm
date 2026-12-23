@@ -1815,9 +1815,25 @@
     "userServersError": "사용자 서버 목록을 불러오지 못했어요"
   },
   "auth": {
-    "accountReset": {
+    "accountProtection": {
       "message": "이 이메일로 먼저 만들어진 계정이라 보안 조치를 했어요",
-      "detail": "이전 비밀번호와 API 키를 없애고 예약·트리거·외부 연결·공유 링크를 껐어요. 메모리와 맞춤 지침에 모르는 내용이 없는지 확인하고, 필요한 것만 다시 켜 주세요."
+      "removed": "{apiKeys, plural, =0 {이전 비밀번호를 없앴어요.} other {이전 비밀번호와 API 키 #개를 없앴어요.}}",
+      "closed": "끄거나 지운 것: {items}.",
+      "applied": "대화에 자동으로 들어가니 모르는 내용이 없는지 먼저 확인하세요: {items}.",
+      "optional": "골라 쓰는 것도 확인하세요: {items}.",
+      "separator": ", ",
+      "item": {
+        "schedules": "예약 {count}개",
+        "triggers": "트리거 {count}개",
+        "tasks": "진행 중이던 작업 {count}개",
+        "toolServers": "도구 서버 {count}개",
+        "externalKeys": "외부 모델 키 {count}개",
+        "shares": "공유 링크 {count}개",
+        "pushDevices": "알림 받는 기기 {count}대",
+        "memories": "메모리 {count}개",
+        "customInstructions": "맞춤 지침",
+        "agents": "에이전트 {count}개"
+      }
     },
     "login": {
       "homepage": "OpenMake 홈페이지",

@@ -1815,9 +1815,25 @@
     "userServersError": "Could not load user servers"
   },
   "auth": {
-    "accountReset": {
+    "accountProtection": {
       "message": "We secured this account because it was created before you verified this email",
-      "detail": "The previous password and API keys were removed, and schedules, triggers, external connections and share links were turned off. Check your memories and custom instructions for anything you don't recognize, then turn back on only what you need."
+      "removed": "{apiKeys, plural, =0 {The previous password was removed.} one {The previous password and # API key were removed.} other {The previous password and # API keys were removed.}}",
+      "closed": "Turned off or deleted: {items}.",
+      "applied": "Check these first for anything you don't recognize, because they are added to your chats automatically: {items}.",
+      "optional": "Also check what can be picked for use: {items}.",
+      "separator": ", ",
+      "item": {
+        "schedules": "{count, plural, one {# schedule} other {# schedules}}",
+        "triggers": "{count, plural, one {# trigger} other {# triggers}}",
+        "tasks": "{count, plural, one {# task in progress} other {# tasks in progress}}",
+        "toolServers": "{count, plural, one {# tool server} other {# tool servers}}",
+        "externalKeys": "{count, plural, one {# external model key} other {# external model keys}}",
+        "shares": "{count, plural, one {# share link} other {# share links}}",
+        "pushDevices": "{count, plural, one {# notification device} other {# notification devices}}",
+        "memories": "{count, plural, one {# memory} other {# memories}}",
+        "customInstructions": "custom instructions",
+        "agents": "{count, plural, one {# agent} other {# agents}}"
+      }
     },
     "login": {
       "homepage": "OpenMake homepage",

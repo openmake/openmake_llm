@@ -6,6 +6,7 @@
  *  ② 기록이 있으면(주인이 쓰던 계정) 비밀번호·토큰·API 키만 폐기한다
  *  ③ 비밀번호 세션으로 받은 기록은 근거가 아니다
  *  ④ 기록 조회가 실패하면 닫는다 · add-on 을 불러오지 못하면 로그인을 거절한다
+ *  ⑥ 닫은 것은 주인이 확인할 때까지 서버에 남는 알림이 된다(H-2)
  *  ⑤ 폐기와 같은 초에 발급된 토큰, 폐기 도중에 끝난 요청이 만든 키도 살아남지 않는다
  */
 import express from 'express';
@@ -46,6 +47,7 @@ import { encryptToken } from '../../utils/token-crypto';
 import { signTriggerPayload } from '../../services/agent-task/trigger-service';
 import { triggerReceiverRouter } from '../../routes/agent-task-trigger.routes';
 import { createAuthController } from '../auth.controller';
+import { createUserPreferencesController } from '../user-preferences.controller';
 
 const describeOrSkip = CONN ? describe : describe.skip;
 const PASSWORD = 'Secure@123';
@@ -118,6 +120,8 @@ describeOrSkip('이메일 주인의 첫 OAuth 로그인 — 실행 통로 닫기
                 (SELECT COUNT(*)::int FROM agent_task_approvals WHERE user_id = $1 AND status IN ('pending','approved')) AS approvals`, [id]);
     const ALL_CLOSED = { triggers: 0, schedules: 0, servers: 0, server_logins: 0, external_keys: 0, push: 0, grants: 0, shares: 0, tasks: 0, approvals: 0 };
     const ALL_OPEN = { triggers: 1, schedules: 1, servers: 1, server_logins: 2, external_keys: 1, push: 2, grants: 1, shares: 3, tasks: 3, approvals: 2 };
+    /** 주인이 아직 확인하지 않은 알림(users.preferences) */
+    const notice = async (id: string) => (await one(`SELECT preferences -> 'accountProtectionNotice' AS n FROM users WHERE id = $1`, [id])).n;
     const apiKeys = async (id: string) => (await q('SELECT id FROM user_api_keys WHERE user_id = $1', [id])).length;
 
     beforeAll(async () => {
@@ -132,6 +136,7 @@ describeOrSkip('이메일 주인의 첫 OAuth 로그인 — 실행 통로 닫기
         app.use(cookieParser());
         app.use(express.json());
         app.use('/api/auth', createAuthController(0));
+        app.use('/api/users/me', createUserPreferencesController());
     });
     beforeEach(() => { mockLogAudit.mockClear(); mockStopTasks.mockClear(); releaseServers.mockClear(); });
     afterAll(async () => {
@@ -151,7 +156,7 @@ describeOrSkip('이메일 주인의 첫 OAuth 로그인 — 실행 통로 닫기
 
         const result = await oauth(email);
 
-        expect(result).toMatchObject({ success: true, accountReset: true });
+        expect(result.success).toBe(true);
         expect(await openCounts(id)).toEqual(ALL_CLOSED);
         expect((await fire(ids.trigger)).status).toBe(401);
         // 주인이 트리거를 다시 켜도 옛 비밀값은 통하지 않는다(꺼 두었던 것도)
@@ -180,6 +185,52 @@ describeOrSkip('이메일 주인의 첫 OAuth 로그인 — 실행 통로 닫기
             },
             review: { memories: 1, agents: 1, customInstructions: true },
         }]);
+        // 주인에게 보일 알림은 감사 기록과 같은 수다
+        const [{ provider: _provider, ...numbers }] = revokedDetails();
+        expect(await notice(id)).toEqual({ at: expect.any(String), ...numbers });
+    });
+
+    describe('⑥ 확인하지 않은 보안 알림 (H-2)', () => {
+        const preferences = async (token: string) => (await request(app).get('/api/users/me/preferences').set('Authorization', `Bearer ${token}`)).body.data.preferences;
+
+        it('로그인한 주인이 읽고, 설정 저장으로는 바꿀 수 없고, 닫으면 알림만 지워진다', async () => {
+            const { id, email } = await signUp('notice');
+            await plant(id);
+            const auth = { Authorization: `Bearer ${(await oauth(email)).token}` };
+            const stored = await notice(id);
+            expect((await preferences(auth.Authorization.slice(7))).accountProtectionNotice).toEqual(stored);
+
+            await request(app).put('/api/users/me/preferences').set(auth).send({ theme: 'dark', accountProtectionNotice: { at: 'x', closed: {}, review: {} } });
+            expect(await notice(id)).toEqual(stored);
+            expect((await request(app).delete('/api/users/me/account-protection-notice')).status).toBe(401);
+            expect(await notice(id)).toEqual(stored);
+
+            for (let i = 0; i < 2; i++) expect((await request(app).delete('/api/users/me/account-protection-notice').set(auth)).status).toBe(200);
+            expect(await preferences(auth.Authorization.slice(7))).toEqual({ theme: 'dark' });
+        });
+
+        it('끈 것이 없어도 맞춤 지침이 심겨 있으면 알리고, 아무것도 없으면 알리지 않는다', async () => {
+            const planted = await signUp('notice-ci');
+            await q(`UPDATE users SET custom_instructions = 'hello' WHERE id = $1`, [planted.id]);
+            await oauth(planted.email);
+            expect(await notice(planted.id)).toMatchObject({ revokedApiKeys: 0, closed: {}, review: { customInstructions: true } });
+
+            const clean = await signUp('notice-clean');
+            await oauth(clean.email);
+            expect(await notice(clean.id)).toBeNull();
+        });
+
+        it('두 번째 정리에서 실패해도 첫 정리에서 닫은 것이 남아 다음 로그인의 알림에 합쳐진다', async () => {
+            const { id, email } = await signUp('notice-retry');
+            await plant(id);
+            mockAddonModules.mockReturnValueOnce(undefined).mockReturnValueOnce([{ addonId: 'broken', data: null, error: 'boom' }]);
+            await expect(oauth(email)).rejects.toThrow('boom');
+            await q(`INSERT INTO agent_task_schedules (id, user_id, goal, interval_seconds, next_run_at) VALUES ($1, $2, 'g', 3600, NOW() + INTERVAL '1 hour')`, [randomUUID(), id]);
+
+            await oauth(email);
+
+            expect(await notice(id)).toMatchObject({ revokedApiKeys: 1, closed: { triggers: 1, schedules: 2, tasks: 3 } });
+        });
     });
 
     it.each([
@@ -195,7 +246,7 @@ describeOrSkip('이메일 주인의 첫 OAuth 로그인 — 실행 통로 닫기
         const result = await oauth(email);
 
         expect(result.success).toBe(true);
-        expect(result.accountReset).toBeUndefined();
+        expect(await notice(id)).toBeNull(); // 주인이 쓰던 계정 — 끈 것이 없다
         expect(await openCounts(id)).toEqual(ALL_OPEN);
         expect(await apiKeys(id)).toBe(0);
         expect((await getAuthService().login({ email, password: PASSWORD })).success).toBe(false);
@@ -209,7 +260,7 @@ describeOrSkip('이메일 주인의 첫 OAuth 로그인 — 실행 통로 닫기
         await recordLogin(id, { detail: 'sso:bench:session' }, 'auth.mobile_exchange');
         await recordLogin(id, { method: 'password' });
         await plant(id);
-        expect((await oauth(email)).accountReset).toBe(true);
+        expect((await oauth(email)).success).toBe(true);
         expect(await openCounts(id)).toEqual(ALL_CLOSED);
     });
 
@@ -221,7 +272,7 @@ describeOrSkip('이메일 주인의 첫 OAuth 로그인 — 실행 통로 닫기
         const spy = jest.spyOn(mockPool, 'query').mockImplementation(((...args: unknown[]) =>
             (String(args[0]).includes('FROM audit_logs') ? Promise.reject(new Error('audit down')) : realQuery(...args))) as never);
         try {
-            expect((await oauth(email)).accountReset).toBe(true);
+            expect((await oauth(email)).success).toBe(true);
         } finally { spy.mockRestore(); }
         expect(await openCounts(id)).toEqual(ALL_CLOSED);
     });
@@ -236,7 +287,7 @@ describeOrSkip('이메일 주인의 첫 OAuth 로그인 — 실행 통로 닫기
         expect((await one('SELECT email_verified_at FROM users WHERE id = $1', [id])).email_verified_at).toBeNull();
         expect((await getAuthService().login({ email, password: PASSWORD })).success).toBe(false); // 비밀번호는 이미 죽었다
 
-        expect((await oauth(email)).accountReset).toBe(true);
+        expect((await oauth(email)).success).toBe(true);
         expect(await openCounts(id)).toEqual(ALL_CLOSED);
     });
 

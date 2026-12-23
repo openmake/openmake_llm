@@ -1815,9 +1815,25 @@
     "userServersError": "无法加载用户服务器列表"
   },
   "auth": {
-    "accountReset": {
+    "accountProtection": {
       "message": "此账号在您验证邮箱之前就已创建，我们已采取安全措施",
-      "detail": "已移除之前的密码和 API 密钥，并关闭了定时任务、触发器、外部连接和分享链接。请检查记忆和自定义指令中是否有陌生内容，然后只重新开启需要的项目。"
+      "removed": "{apiKeys, plural, =0 {已移除之前的密码。} other {已移除之前的密码和 # 个 API 密钥。}}",
+      "closed": "已关闭或删除：{items}。",
+      "applied": "以下内容会自动用于您的对话，请先检查是否有陌生内容：{items}。",
+      "optional": "也请检查可供选用的内容：{items}。",
+      "separator": "、",
+      "item": {
+        "schedules": "{count} 个定时任务",
+        "triggers": "{count} 个触发器",
+        "tasks": "{count} 个进行中的任务",
+        "toolServers": "{count} 个工具服务器",
+        "externalKeys": "{count} 个外部模型密钥",
+        "shares": "{count} 个分享链接",
+        "pushDevices": "{count} 台通知设备",
+        "memories": "{count} 条记忆",
+        "customInstructions": "自定义指令",
+        "agents": "{count} 个智能体"
+      }
     },
     "login": {
       "homepage": "OpenMake 主页",

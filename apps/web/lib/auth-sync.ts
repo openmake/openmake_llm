@@ -6,6 +6,7 @@ import { flushOAuthLoginPending, gaSetVisitor } from "./analytics";
 import { isChatStyle, useAppStore } from "./store";
 import { CLIENT_TIMING } from "./config";
 import { adoptLegacyModelOwner } from "./default-model-sync";
+import { parseAccountProtectionNotice } from "./account-protection-notice";
 
 /**
  * "이 브라우저에서 로그인한 적 있음" 흔적 — 만료된 auth_token 쿠키는 브라우저가 purge 해
@@ -181,6 +182,8 @@ async function syncAuthOnce(): Promise<boolean> {
       if (typeof p.saveHistory === "boolean") patch.saveHistory = p.saveHistory;
       if (typeof p.memoryLearning === "boolean") patch.memoryLearning = p.memoryLearning;
       if (Object.keys(patch).length > 0) useAppStore.getState().setPrivacyPrefs(patch);
+      const notice = parseAccountProtectionNotice(p.accountProtectionNotice);
+      useAppStore.setState({ accountProtection: notice && { userId, notice } });
       // 기본 모델(selectedModel)은 여기서 쓰지 않는다 — 서버가 `GET /api/models` 의 defaultModelSelection 으로
       // 판정하고 컴포저(lib/default-model-sync)만 적용한다. 여기서도 쓰면 목록 응답과 도착 순서 경쟁이 난다(2026-11-18).
     })

@@ -107,6 +107,7 @@ describe('제공자가 검증한 이메일만 계정에 붙는다', () => {
             { email: 'public@example.com', primary: false, verified: false }, { email: sampleUser.email, primary: true, verified: true },
         ]));
         expect(r.status).toBe(200);
+        expect(r.text).toContain('content="0;url=/?auth=callback"');
         expect(mockFindOrCreate.mock.calls).toEqual([[sampleUser.email, 'github']]);
     });
 
@@ -120,13 +121,6 @@ describe('제공자가 검증한 이메일만 계정에 붙는다', () => {
         expect(r.status).toBe(302);
         expect(r.headers.location).toBe('/login?error=email_required');
         expect(mockFindOrCreate).not.toHaveBeenCalled();
-    });
-
-    test('계정 보호 조치를 한 로그인은 첫 화면이 알리도록 표시를 싣는다', async () => {
-        const info = { email: sampleUser.email, verified_email: true };
-        expect((await loginThrough('google', info)).text).toContain('content="0;url=/?auth=callback"');
-        mockFindOrCreate.mockResolvedValue({ success: true, token: 'access', user: sampleUser, accountReset: true });
-        expect((await loginThrough('google', info)).text).toContain('content="0;url=/?auth=callback&amp;account=reset"');
     });
 
     test('kakao 는 유효·인증이 모두 true 인 이메일만 쓰고, 아니면 회원번호 계정으로 격리한다', async () => {

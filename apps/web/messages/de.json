@@ -1815,9 +1815,25 @@
     "userServersError": "Benutzerserver konnten nicht geladen werden"
   },
   "auth": {
-    "accountReset": {
+    "accountProtection": {
       "message": "Dieses Konto wurde gesichert, weil es vor der Bestätigung Ihrer E-Mail-Adresse angelegt wurde",
-      "detail": "Das bisherige Passwort und die API-Schlüssel wurden entfernt, Zeitpläne, Trigger, externe Verbindungen und Freigabelinks deaktiviert. Prüfen Sie Erinnerungen und eigene Anweisungen auf Unbekanntes und aktivieren Sie nur, was Sie brauchen."
+      "removed": "{apiKeys, plural, =0 {Das bisherige Passwort wurde entfernt.} one {Das bisherige Passwort und # API-Schlüssel wurden entfernt.} other {Das bisherige Passwort und # API-Schlüssel wurden entfernt.}}",
+      "closed": "Deaktiviert oder gelöscht: {items}.",
+      "applied": "Prüfen Sie zuerst, was automatisch in Ihre Chats einfließt, auf Unbekanntes: {items}.",
+      "optional": "Prüfen Sie auch, was ausgewählt werden kann: {items}.",
+      "separator": ", ",
+      "item": {
+        "schedules": "{count, plural, one {# Zeitplan} other {# Zeitpläne}}",
+        "triggers": "{count, plural, one {# Trigger} other {# Trigger}}",
+        "tasks": "{count, plural, one {# laufende Aufgabe} other {# laufende Aufgaben}}",
+        "toolServers": "{count, plural, one {# Tool-Server} other {# Tool-Server}}",
+        "externalKeys": "{count, plural, one {# externer Modellschlüssel} other {# externe Modellschlüssel}}",
+        "shares": "{count, plural, one {# Freigabelink} other {# Freigabelinks}}",
+        "pushDevices": "{count, plural, one {# Benachrichtigungsgerät} other {# Benachrichtigungsgeräte}}",
+        "memories": "{count, plural, one {# Erinnerung} other {# Erinnerungen}}",
+        "customInstructions": "eigene Anweisungen",
+        "agents": "{count, plural, one {# Agent} other {# Agenten}}"
+      }
     },
     "login": {
       "homepage": "OpenMake-Startseite",

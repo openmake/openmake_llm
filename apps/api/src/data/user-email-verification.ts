@@ -20,6 +20,7 @@ import { waitForInvalidation } from '../auth/token-invalidation';
 import {
     closeDelegatedAccess, countReviewItems, hasPriorOAuthLogin, type AccountReviewItems, type ClosedAccess,
 } from './user-delegated-access';
+import { recordAccountProtectionNotice } from './account-protection-notice';
 import { getLocalBridgeRegistry } from '../services/local-bridge/registry';
 import { createLogger } from '../utils/logger';
 
@@ -79,6 +80,7 @@ async function closeAccess(
         const access = opts.closeChannels
             ? { ...await closeDelegatedAccess(client, userId), review: await countReviewItems(client, userId) }
             : undefined;
+        if (access) await recordAccountProtectionNotice(client, userId, { revokedApiKeys: keys.rows.length, closed: access.closed, review: access.review });
         if (opts.verifyIfCutAt !== undefined) {
             const { tokens_valid_after: cutAt } = row.rows[0] as { tokens_valid_after: Date | null };
             if (!cutAt || cutAt.getTime() < opts.verifyIfCutAt) throw new Error('토큰 무효화 시각이 앞당겨져 계정을 확인됨으로 적지 않습니다');
