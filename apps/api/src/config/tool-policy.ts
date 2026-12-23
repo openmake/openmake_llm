@@ -24,12 +24,12 @@
  *
  * 재분류는 배포 없이 env `TOOL_RISK_OVERRIDES_JSON`('{"도구명":"등급"}') 으로(L1). 표 밖 도구는
  * `external` 이다. 그중 외부 MCP 서버 도구(`server::tool`)는 제3자 코드라 high-risk 에서도 승인하고,
- * 내장 도구는 종전대로 정책 all 에서만 승인한다. 범용 MCP 실행기 `mcp_call` 도 제3자 도구로 본다(isThirdPartyTool).
+ * 내장 도구는 종전대로 정책 all 에서만 승인한다. 인자를 외부 서버로 보낸다고 선언된 add-on 메타 도구도 제3자 도구로 본다(isThirdPartyTool).
  *
  * @module config/tool-policy
  */
 import type { TaskSandboxApprovalPolicy } from './task-sandbox';
-import { contributedToolRisk, contributedToolRequires } from '../addon-host/contributions';
+import { contributedThirdPartyTools, contributedToolRisk, contributedToolRequires } from '../addon-host/contributions';
 import { MCP_NAMESPACE_SEPARATOR } from '../tool-contract/types';
 import { MODEL_SWITCH_QUESTION_TOOL } from './role-model-fallback';
 import { createLogger } from '../utils/logger';
@@ -60,13 +60,6 @@ const TOOL_RISK: Readonly<Record<string, RiskRule>> = {
     // 내부 전용 작업은 내부 비전 모델로만 보낸다(capability-resolver internalOnly) — 그래서 allowedWhenInternalOnly 도 남긴다.
     analyze_image: 'read',
     vision_ocr: 'read',
-    // 외부 MCP resources/prompts 메타 도구(F13.2) — 읽기 전용
-    mcp_list_resources: 'read',
-    mcp_read_resource: 'read',
-    mcp_get_prompt: 'read',
-    // 범용 MCP 메타 도구(addons/mcp-runtime/mcp-meta-tools) — 목록 조회는 읽기, mcp_call 은 외부 MCP 서버 도구 실행(isThirdPartyTool)
-    mcp_list_tools: 'read',
-    mcp_call: 'external',
     // 과거 작업 검색(agent-task/task-history-tool) — 본인 작업 읽기 전용
     task_history: 'read',
     skill_save: 'write',
@@ -168,8 +161,12 @@ export const HITL_ALWAYS_WAIT_TOOLS: ReadonlySet<string> = new Set(['ask_human',
  */
 export const HITL_PARK_ALWAYS_TOOLS: ReadonlySet<string> = new Set([MODEL_SWITCH_QUESTION_TOOL]);
 
-/** 범용 MCP 실행기 — `server` 인자가 가리키는 사용자·전역 MCP 서버의 도구를 실행한다(addons/mcp-runtime/mcp-meta-tools). */
-const MCP_GENERIC_CALL_TOOL = 'mcp_call';
+/** add-on 이 선언한 "인자를 외부 서버로 보내는" 도구(addon-host/contributions thirdPartyTools). 첫 사용 시 한 번 읽는다. */
+let thirdPartyCache: ReadonlySet<string> | null = null;
+function contributedThirdParty(): ReadonlySet<string> {
+    thirdPartyCache ??= new Set(contributedThirdPartyTools());
+    return thirdPartyCache;
+}
 
 /** PURE: 외부 MCP 서버가 낸 도구 이름(`server::tool` 꼴, tool-router 와 같은 판정)인가 — 범용 실행기는 들지 않는다. */
 export function isMcpServerToolName(toolName: string): boolean {
@@ -183,12 +180,12 @@ export function isMcpServerToolName(toolName: string): boolean {
 const MCP_TOOL_ALIAS_NAME = /^mcp__.+__./;
 
 /**
- * PURE: 외부 MCP 서버가 제공한 도구를 실행하는 호출인가 — 이름이 `server::tool` 꼴(isMcpServerToolName)이나 그 별칭 꼴이거나
- * 범용 실행기 mcp_call 이다. mcp_call 은 인자와 무관하게(늘 MCP 서버 도구를 부른다) true — 인자를 모르는 도구 선별
- * (stripApprovalGatedTools 의 `{}` 판정)에서도 걸러지게. args 는 호출 판정 경로의 계약을 맞추려 받는다.
+ * PURE: 모델이 고른 인자를 외부 MCP 서버로 보내는 호출인가 — 이름이 `server::tool` 꼴(isMcpServerToolName)이나 그 별칭 꼴이거나,
+ * add-on 이 그렇다고 선언한 메타 도구(범용 실행기·리소스 읽기·프롬프트 가져오기)다. 메타 도구는 인자와 무관하게 true —
+ * 인자를 모르는 도구 선별(stripApprovalGatedTools 의 `{}` 판정)에서도 걸러지게. args 는 호출 판정 경로의 계약을 맞추려 받는다.
  */
 export function isThirdPartyTool(toolName: string, _args: Record<string, unknown> = {}): boolean {
-    return isMcpServerToolName(toolName) || MCP_TOOL_ALIAS_NAME.test(toolName) || toolName === MCP_GENERIC_CALL_TOOL;
+    return isMcpServerToolName(toolName) || MCP_TOOL_ALIAS_NAME.test(toolName) || contributedThirdParty().has(toolName);
 }
 
 /** PURE: 이 도구의 결과가 대화를 오염시키는가(W3 S3) — 외부 내용을 들여오는 등급(external·network)이거나 외부 MCP 도구.

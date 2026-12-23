@@ -5,14 +5,21 @@
  * @module addons/mcp-runtime/contributions
  */
 import type { AddonContribution } from '../../addon-host/contributions';
-import { MCP_META_TOOL_NAMES } from './mcp-meta-tools';
+import { MCP_META_TOOL_NAMES, MCP_RESOURCE_META_TOOL_NAMES } from './mcp-meta-tools';
 
 const [MCP_LIST_TOOLS_NAME, MCP_CALL_NAME] = MCP_META_TOOL_NAMES;
+const [MCP_LIST_RESOURCES_NAME, MCP_READ_RESOURCE_NAME, MCP_GET_PROMPT_NAME] = MCP_RESOURCE_META_TOOL_NAMES;
 
 export const mcpRuntimeContributions: AddonContribution = {
     // 목록 조회 결과는 "mcp_call 로 호출하라"는 도구 목록뿐이라, mcp_call 이 막힌 실행(정책 none 등)에서는 받아 놓고 쓸 수 없다.
-    // resources·prompts 메타 도구는 그 자체로 읽기가 끝나므로 선언하지 않는다.
+    // 리소스 목록은 그 자체가 답이 될 수 있어 선언하지 않는다.
     toolRequires: { [MCP_LIST_TOOLS_NAME]: [MCP_CALL_NAME] },
+    // 목록 조회는 서버 이름만 고르므로 읽기다. 실행·리소스 읽기·프롬프트 가져오기는 모델이 고른 글(도구 인자·uri·프롬프트 인자)이 그 서버로 나간다.
+    toolRisk: {
+        [MCP_LIST_TOOLS_NAME]: 'read', [MCP_LIST_RESOURCES_NAME]: 'read',
+        [MCP_CALL_NAME]: 'external', [MCP_READ_RESOURCE_NAME]: 'external', [MCP_GET_PROMPT_NAME]: 'external',
+    },
+    thirdPartyTools: [MCP_CALL_NAME, MCP_READ_RESOURCE_NAME, MCP_GET_PROMPT_NAME],
     cliCommands: [
         { name: 'mcp', description: 'MCP 서버 모드로 실행', entry: 'cli-mcp-server#runMcpServerMode' },
     ],
