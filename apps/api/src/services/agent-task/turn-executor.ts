@@ -44,6 +44,7 @@ import { touchProgress } from './progress-tracker';
 import type { TaskRuntime } from '../task-sandbox/runtime';
 import type { TaskSandboxConfig } from '../../config/task-sandbox';
 import type { UserContext } from '../../tool-contract/types';
+import { canonicalizeToolNames } from '../../tool-contract/canonical-tool-name';
 import type { ChatMessage, ToolCall } from '../../llm/types';
 
 const logger = createLogger('AgentTaskService');
@@ -112,6 +113,8 @@ export async function executeTurnToolCalls(input: TurnToolExecInput): Promise<Tu
         turn, conversation, usedTools, signal, getCurStatus, update, emitStep,
     } = input;
     const db = getUnifiedDatabase();
+    // 아래의 승인 판정·기록·실행이 모두 같은 이름을 보게 별칭부터 실제 이름으로 바꾼다(재개한 호출은 체크포인트의 이름 그대로 온다).
+    await canonicalizeToolNames(mcp, userId, toolCalls.map((tc) => tc.function));
     let { stepNumber, searchCalls, browserCalls, pausedMs, approvalTimeouts } = input;
     // 승인 무응답 카운트 — task 도구(runtime 내부 게이트)·extra 도구(아래 명시 게이트) 공용.
     const onApprovalRejected = (info: { toolName: string; reason: string }): void => {

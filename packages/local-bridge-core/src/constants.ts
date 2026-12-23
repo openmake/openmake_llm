@@ -84,6 +84,11 @@ export const TSC_LINK_SCAN_MAX = 2000;
 export const SANDBOX_BIN = '/usr/bin/sandbox-exec';
 /** sandbox-exec 는 macOS 전용 — 타 플랫폼은 게이트 자체가 꺼진다(데스크톱은 mac 전용 앱이라 등가). */
 export const SANDBOX_ENABLED = process.platform === 'darwin' && process.env.OMK_BRIDGE_SANDBOX !== '0';
+/** mise shim 폴더(홈 기준 기본 위치) — exec PATH 의 폴백 항목이자, 샌드박스가 꺼진 기기에서는 맨 앞 항목(exec-path.ts). */
+export const MISE_SHIMS_SUBPATH = '.local/share/mise/shims';
+/** 샌드박스가 꺼진 기기에서 도구 자식을 띄우기 전 확인 창의 첫 줄(tool-gate.ts). */
+export const DIAG_CONFIRM_TITLE = '편집 후 진단 — 연결 폴더의 코드가 실행될 수 있습니다(샌드박스 없음)';
+export const TEST_RUNNER_CONFIRM_TITLE = '테스트 러너 탐지 — python3 로 pytest 가 있는지 봅니다(샌드박스 없음)';
 /** 샌드박스가 켜졌는데 프로파일이 없을 때의 거부 문구(fail-closed) — exec 와 도구 자식(test_runner·lsp_diagnostics)이 같이 쓴다. */
 export const SANDBOX_PROFILE_MISSING_ERROR = 'exec 샌드박스 프로파일을 준비하지 못해 실행을 거부했습니다(폴더 재연결 필요). 비격리 실행이 필요하면 OMK_BRIDGE_SANDBOX=0 으로 실행하세요.';
 /** exec 의 command 가 JS 거짓 값(없음·null·false·0·""·NaN)일 때의 거절 문구 — 차단 검사·확인 창 앞에서 낸다(종료 코드 126). */
@@ -97,6 +102,31 @@ export const SANDBOX_SPAWN_ERROR_PREFIX = '샌드박스 안에서 실행 파일�
  */
 export const GIT_FIXED_ARGS: readonly string[] = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null'];
 /**
+ * 확인 없이 띄우는 git 의 환경에 더하는 값 — 부분 클론(promisor)이 없는 객체를 내려받는 길을 닫는다. 그 내려받기는 레포 설정의
+ * `remote.*.uploadpack`·`core.sshCommand` 를 실행한다(실측 2026-12-23). GIT_NO_LAZY_FETCH 는 git 2.45 부터라, 어느 판이나 읽는
+ * GIT_ALLOW_PROTOCOL(허용 목록 — 'none' 이라는 프로토콜은 없다)도 준다. 여기서 쓰는 연산은 모두 로컬이다.
+ */
+export const GIT_CHILD_ENV: Readonly<Record<string, string>> = { GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none' };
+/**
+ * 샌드박스 없이 띄우는 git 에 붙여 설정으로 적은 훅(`hook.<이름>.command`)을 이벤트째 끈다 — 이름을 몰라도 닫힌다(git 2.55 부터, 그 전 판은 모르는
+ * 키로 넘긴다). githooks(5) 의 이벤트 전부다(git 2.56).
+ */
+export const GIT_HOOKS_OFF_ARGS: readonly string[] = [
+    'applypatch-msg', 'pre-applypatch', 'post-applypatch', 'pre-commit', 'pre-merge-commit', 'prepare-commit-msg', 'commit-msg', 'post-commit', 'pre-rebase',
+    'post-checkout', 'post-merge', 'pre-push', 'pre-receive', 'update', 'proc-receive', 'post-receive', 'post-update', 'reference-transaction', 'push-to-checkout',
+    'pre-auto-gc', 'post-rewrite', 'sendemail-validate', 'fsmonitor-watchman', 'p4-changelist', 'p4-prepare-changelist', 'p4-post-changelist', 'p4-pre-submit',
+    'post-index-change',
+].flatMap((e) => ['-c', `hook.${e}.enabled=false`]);
+/** 빈 트리의 객체 id(`rev-parse --show-object-format` 이 주는 이름별) — 속성의 출처로 줘 레포의 `.gitattributes` 를 읽지 않게 한다. */
+export const GIT_EMPTY_TREE: Readonly<Record<string, string>> = {
+    sha1: '4b825dc642cb6eb9a060e54bf8d69288fbee4904',
+    sha256: '6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321',
+};
+/** 서버가 고칠 수 있는 설정이 섞인 레포에서 필터를 끌 수 없어 git 을 띄우지 않는 문구(git-config-guard.ts). */
+export const GIT_CONFIG_EXPOSED_ERROR = '레포의 git 설정이 연결 폴더 안의 파일을 끌어 쓰는데 그 파일의 필터·훅을 끌 수 없어 실행하지 않았습니다';
+/** worktree diff 에 늘 붙이는 인자 — 레포 설정의 외부 diff·textconv 와, 서브모듈 안에서 그것을 다시 여는 `diff.submodule=diff` 를 끈다. */
+export const GIT_DIFF_FIXED_ARGS: readonly string[] = ['--no-ext-diff', '--no-textconv', '--submodule=short'];
+/**
  * 연결 시점 git 탐지(rev-parse·config 조회)를 감싸는 인라인 프로파일 — 프로파일 파일을 쓰기 전이라 고정 글자를 `sandbox-exec -p` 로 넘긴다.
  * git 은 표준 입출력을 /dev/null 로 다시 열어 그 쓰기만 연다(없으면 "could not open '/dev/null'" 로 실패 — 2026-11-14 실측).
  */
@@ -105,13 +135,61 @@ export const GIT_PROBE_PROFILE = '(version 1)(allow default)(deny file-write*)(a
 export const GIT_DIR_MISMATCH_ERROR = 'git 디렉터리가 연결할 때와 달라 worktree 연산을 거부했습니다(폴더 재연결 필요).';
 /** 파일 kind 가 git 디렉터리의 금지 경로(자신·config·hooks, worktree 의 .git)를 쓰거나 지우려 할 때의 거절 문구 머리. */
 export const GIT_PATH_DENIED_PREFIX = 'git 디렉터리 보호 경로는 쓰거나 지울 수 없습니다: ';
+/** 암호화 없는 원격 서버 주소를 거절하는 문구(connection.ts·CLI, 보안 점검 B-6). */
+export const PLAIN_REMOTE_REFUSED_ERROR = '서버 주소가 암호화되지 않은 http:// 입니다 — 인증 정보와 파일 내용이 그대로 드러나 연결하지 않습니다. https:// 주소를 쓰세요';
+/** 업로드 확인을 기다리는 사이 파일이 다른 것으로 바뀌었다(심링크 갈아 끼우기 등) — 본 것과 다른 파일은 올리지 않는다. */
+export const UPLOAD_FILES_CHANGED_ERROR = '확인하는 사이 파일 경로가 바뀌어 업로드하지 않았습니다';
+/** read 가 자격증명 파일을 거절하는 문구 머리(보안 점검 B-5) — 모델이 읽는다. */
+export const SECRET_READ_DENIED_PREFIX = '자격증명 파일로 보여 읽지 않습니다(내용이 필요하면 사용자에게 물어보세요): ';
+/** worktree diff 에서 자격증명 파일의 본문 자리에 넣는 줄(worktree-diff.ts). */
+export const DIFF_SECRET_OMITTED_LINE = '# 내용 생략 — 자격증명 파일';
 /** 코어가 직접 읽는 gitfile(`gitdir: <경로>`) 크기 상한(바이트) — 경로 한 줄이면 충분하다(PATH_MAX 1024). 넘으면 gitfile 이 아니다. */
 export const GITFILE_MAX_BYTES = 4096;
 
-/** 워크스페이스 밖이지만 쓰기를 허용해야 하는 툴 캐시 — 없으면 npm/pip/cargo 계열이 깨진다. */
+/**
+ * exec 프로파일이 홈에서 쓰기를 여는 툴 캐시 — 없으면 npm/pip/cargo/gradle 계열이 깨진다. **데이터 자리만** 연다: 폴더째 열면 승인된 명령
+ * 하나가 `.cargo/env`(셸 rc 가 읽는다)·`.cargo/bin`·`.cargo/config.toml`·`.gradle/init.d`·`.m2/settings.xml` 을 심어 사용자가 다음에
+ * 셸·cargo·gradle 을 켤 때 샌드박스 밖에서 돌았다(2026-12-23 보안 점검 B-2). 실측(가짜 홈 + 이 목록): cargo 는 registry 만으로(잠금 파일은
+ * 못 써도 진행), maven 은 repository 만으로 빌드한다. gradle 9.9 는 `native`·`daemon`·`.tmp` 가 없으면 시작하지 못한다.
+ * 도구 프로파일은 홈 캐시를 하나도 열지 않는다(tsc·python3·pytest 탐지·mise bin-paths 모두 쓰지 않고 돈다 — 실측).
+ */
+export const EXEC_CACHE_WRITE_SUBPATHS = [
+    '.npm', '.cache', 'Library/Caches', '.cargo/registry', '.cargo/git',
+    '.gradle/caches', '.gradle/wrapper', '.gradle/native', '.gradle/daemon', '.gradle/.tmp', '.m2/repository', '.yarn/berry', '.pnpm-store', 'go/pkg',
+];
+/**
+ * 위에서 연 캐시 폴더 안이지만 사용자가 나중에 샌드박스 밖에서 **실행하는** 자리 — exec 프로파일이 허용 줄 뒤에서 다시 막는다(2026-12-24 보안 점검
+ * F-2). `_npx`: 같은 이름의 다음 npx 가 그대로 실행한다. `node`: corepack 이 받아 둔 yarn·pnpm. `gitstatus`: 셸 프롬프트가 켜는 실행 파일.
+ * `pre-commit`: 커밋할 때 도는 훅 환경. `.yarn` 은 여기 없다 — `bin`(PATH)·`releases`·`plugins`(홈의 `.yarnrc.yml`)가 실행되는 자리라 허용을
+ * 데이터 자리(`.yarn/berry`)로 좁혔다.
+ */
+export const EXEC_CACHE_DENY_SUBPATHS = ['.npm/_npx', '.cache/node', '.cache/gitstatus', '.cache/pre-commit'];
+/**
+ * 같은 이유로 막는 이름 규칙 — [홈 기준 폴더, 그 아래 경로의 정규식]. `p10k-…`: 셸이 켜질 때 읽는 스크립트. `<앱>.ShipIt`: 앱이 갱신을 풀어 두고
+ * 설치하는 자리.
+ */
+export const EXEC_CACHE_DENY_NAMES: readonly (readonly [string, string])[] = [['.cache', 'p10k-'], ['Library/Caches', '[^/]*\\.ShipIt(/|$)']];
+/**
+ * 위 자리를 품은 폴더 **자신** — 이름 바꾸기·지우기를 막는다. 금지는 경로 글자 기준이라, 폴더를 통째로 비켜 놓고 안에 심어 둔 다른 폴더를 그
+ * 이름으로 넣으면 빗나갔다(실측). 만들기도 막히므로 없는 것은 연결할 때 코어가 만든다(`ensureCacheDirs`).
+ */
+export const EXEC_CACHE_PINNED_DIRS = ['.npm', '.cache', 'Library/Caches'];
+/**
+ * 툴 캐시 폴더 전체 — 연결 때 이 안의 심링크는 따라가지 않는다(`linkFollowable`). 쓰기를 여는 목록보다 넓다: 이 폴더째 쓰기를 열던 예전 판의
+ * 자식이 심어 둔 링크도 믿지 않는다.
+ */
 export const CACHE_SUBPATHS = ['.npm', '.cache', 'Library/Caches', '.cargo', '.gradle', '.m2', '.yarn', '.pnpm-store', 'go/pkg'];
-/** 읽기를 차단할 비밀 경로. */
-export const SECRET_SUBPATHS = ['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.config/gcloud', 'Library/Keychains'];
+/**
+ * 읽기를 차단할 비밀 경로. `.openmake/…` 는 CLI·데스크톱 앱 자신의 자격이다(API 키가 든 설정, 로그인 쿠키가 든 브라우저 프로필과 그
+ * 다운로드 대기·업로드 사본 폴더 — 보안 점검 B-4·F-5. 데스크톱 앱의 로컬 에이전트가 만드는 MCP 서버 토큰·헤더 `agent.json` 과 대화 기록
+ * `sessions` — H-8). `.openmake` 를 폴더째 막지 않는다: 이 금지는 연결 폴더 재허용 줄보다 뒤라 이기므로, 홈을 연결하면 작업이 도는
+ * `~/.openmake/worktrees/<taskId>`(WORKTREE_DIR)와 그 아래 설치본(`~/.openmake/<환경>/llm`)·도구(`~/.openmake/node`)까지 못 읽게 된다.
+ */
+export const SECRET_SUBPATHS = [
+    '.ssh', '.aws', '.gnupg', '.kube', '.docker', '.config/gcloud', 'Library/Keychains',
+    '.openmake/config.json', '.openmake/browser-profile', '.openmake/browser-profile-downloads', '.openmake/browser-profile-uploads',
+    '.openmake/agent.json', '.openmake/sessions',
+];
 /**
  * 도구 프로파일에서만 더 막는 자격 파일 — 확인 없이 뜨는 자식(폴더의 tsc 등)은 이 파일이 필요 없다(설계 D-7).
  * exec 프로파일에는 넣지 않는다 — 승인된 `npm install`·`gh` 가 쓴다. 목록이라 빠지는 이름이 생긴다(닫는 길은 허용 목록, PR-C).
@@ -289,6 +367,11 @@ export const CODE_NAV_REGEX_TOO_DEEP_ERROR = '정규식 판정이 너무 깊어 
  * 파일뿐 아니라 **같은 이름의 디렉토리도** 건너뛴다(셸 find -prune·rg -g 와 결과를 맞추기 위해).
  */
 export { SENSITIVE_FILE_PATTERNS as CODE_NAV_EXCLUDED_FILES } from '@openmake/config';
+/**
+ * 자격증명 패턴(`.env.*`)에 걸리지만 값이 비어 있는 본보기 파일 — read·list·diff 는 그대로 통과시킨다(소문자로 비교). code_nav 는 서버 셸
+ * 폴백(rg 제외 글롭)과 결과가 같아야 해서 이 예외를 쓰지 않는다.
+ */
+export const SECRET_TEMPLATE_NAMES: readonly string[] = ['.env.example', '.env.sample', '.env.template', '.env.dist'];
 
 /** 탐색에서 제외하는 디렉토리 — 서버 TASK_CODE_NAV.EXCLUDED_DIRS 와 같은 목록(양쪽 강제). */
 export const CODE_NAV_EXCLUDED_DIRS: readonly string[] = [
@@ -305,6 +388,11 @@ export const FS_OP_TIMEOUT_MS = Number(process.env.OMK_BRIDGE_FS_TIMEOUT_MS || 1
 /** SBPL 문자열 리터럴 escape. */
 export function sbq(p: string): string {
     return `"${String(p).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+}
+
+/** SBPL 정규식에 글자 그대로 넣을 경로 — 정규식 글자를 이스케이프한다. */
+export function sbReEscape(p: string): string {
+    return p.replace(/[\\.*+?^${}()|[\]]/g, '\\$&');
 }
 
 /** 홈 하위 경로 목록을 SBPL subpath 절로. */
@@ -338,7 +426,9 @@ export const BROWSER_UPLOAD_MAX_FILES = 10;
 export const BROWSER_UPLOAD_MAX_FILE_BYTES = Number(process.env.OMK_BRIDGE_UPLOAD_MAX_FILE_BYTES || 8 * 1024 * 1024);
 /** CDP 명령 1회 응답 상한(ms) */
 export const BROWSER_CDP_TIMEOUT_MS = 30000;
-/** Chrome 기동 후 디버깅 포트가 열릴 때까지의 대기 상한(ms) */
+/** CDP 메시지 하나의 크기 상한(bytes) — 페이지가 만든 큰 응답이 메모리를 끝없이 쓰지 않게. 넘으면 연결을 끊는다 */
+export const BROWSER_CDP_MAX_MESSAGE_BYTES = 100 * 1024 * 1024;
+/** Chrome 기동 후 디버깅 파이프로 첫 답이 올 때까지의 대기 상한(ms) */
 export const BROWSER_LAUNCH_TIMEOUT_MS = 20000;
 /** 정리할 때 Chrome 종료를 기다리는 상한(ms) */
 export const BROWSER_EXIT_WAIT_MS = 5000;
@@ -361,6 +451,8 @@ export const BROWSER_POPUP_TRACK_MAX = 64;
 export const BROWSER_DOWNLOAD_NAME_TRIES = 100;
 /** 다운로드 대기 폴더 = 전용 프로필 폴더 + 이 접미사(연결 폴더 밖, Chrome 은 여기에 `<guid>` 이름으로만 받는다) */
 export const BROWSER_DOWNLOAD_STAGING_SUFFIX = '-downloads';
+/** 업로드할 파일의 사본을 두는 폴더 이름 = 프로필 디렉토리 + 이 접미사(browser/upload-staging.ts) */
+export const BROWSER_UPLOAD_STAGING_SUFFIX = '-uploads';
 /** 전용 Chrome 을 띄우는 프로필 — 기동 전에 이 프로필의 `Preferences` 기본 다운로드 폴더를 대기 폴더로 맞춘다(설계 B-9, 둘은 같아야 한다) */
 export const BROWSER_PROFILE_DIRECTORY = 'Default';
 /** 다운로드 제안 이름이 경로 글자(/ \ NUL)를 품거나 빈·점 이름일 때 쓰는 이름 */

@@ -17,9 +17,23 @@ import { safeFetch } from '../security/ssrf-guard';
 import { impersonateFetch } from './impersonate-fetch';
 import { SCRAPER_CONFIG, browserHeaders } from '../config/web-scraper';
 import { createLogger } from './logger';
+import { readResponseText } from './response-text';
 import type { ScrapeResult } from './web-scraper';
 
 const logger = createLogger('ScraperHandlers');
+
+/** 보조 경로의 가져오기 — 시간과 본문 크기에 상한을 둔다. 성공 응답이 아니면 null. */
+async function fetchCappedText(url: string, maxBytes: number): Promise<string | null> {
+    const res = await safeFetch(url, {
+        headers: browserHeaders(),
+        signal: AbortSignal.timeout(SCRAPER_CONFIG.AUX_FETCH_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+        await res.body?.cancel?.().catch(() => undefined);
+        return null;
+    }
+    return readResponseText(res, maxBytes);
+}
 
 // ============================================
 // 구조화 소스 핸들러 (공개 API)
@@ -28,9 +42,9 @@ const logger = createLogger('ScraperHandlers');
 /** YouTube → oEmbed 메타(제목·채널). 자막은 불안정해 미포함(best-effort 메타만). */
 async function youtubeHandler(url: string): Promise<ScrapeResult | null> {
     const oembed = `https://www.youtube.com/oembed?url=${encodeURIComponent(url)}&format=json`;
-    const res = await safeFetch(oembed, { headers: browserHeaders() });
-    if (!res.ok) return null;
-    const j = await res.json() as { title?: string; author_name?: string; author_url?: string; thumbnail_url?: string };
+    const text = await fetchCappedText(oembed, SCRAPER_CONFIG.STRUCTURED_MAX_BODY_BYTES);
+    if (text === null) return null;
+    const j = JSON.parse(text) as { title?: string; author_name?: string; author_url?: string; thumbnail_url?: string };
     if (!j.title) return null;
     const markdown = `# ${j.title}\n\n` +
         (j.author_name ? `**채널:** ${j.author_name}\n\n` : '') +
@@ -69,9 +83,9 @@ function renderHnComments(items: HnItem[] | undefined, depth: number, budget: { 
 async function hnHandler(url: string): Promise<ScrapeResult | null> {
     const m = url.match(/item\?id=(\d+)/);
     if (!m) return null;
-    const res = await safeFetch(`https://hn.algolia.com/api/v1/items/${m[1]}`, { headers: browserHeaders() });
-    if (!res.ok) return null;
-    const item = await res.json() as HnItem;
+    const text = await fetchCappedText(`https://hn.algolia.com/api/v1/items/${m[1]}`, SCRAPER_CONFIG.STRUCTURED_MAX_BODY_BYTES);
+    if (text === null) return null;
+    const item = JSON.parse(text) as HnItem;
     if (!item.title) return null;
     const body = (item.text || '').replace(/<[^>]+>/g, '');
     const comments = renderHnComments(item.children, 0, { left: 30 });
@@ -175,9 +189,8 @@ export function parseChatGptShareHtml(html: string): ScrapeResult | null {
 
 /** ChatGPT 공유 대화 → 임베드 turbo-stream 데이터 파싱 (SPA 라 Readability 로는 본문 0). */
 async function chatgptShareHandler(url: string): Promise<ScrapeResult | null> {
-    const res = await safeFetch(url, { headers: browserHeaders() });
-    if (!res.ok) return null;
-    return parseChatGptShareHtml(await res.text());
+    const html = await fetchCappedText(url, SCRAPER_CONFIG.STRUCTURED_MAX_BODY_BYTES);
+    return html === null ? null : parseChatGptShareHtml(html);
 }
 
 // ============================================
@@ -340,16 +353,13 @@ export async function tryRssFallback(url: string): Promise<ScrapeResult | null> 
     // 원 페이지 HTML 에서 피드 링크 탐지 (실패해도 관례 경로 시도)
     let html = '';
     try {
-        const res = await safeFetch(url, { headers: browserHeaders() });
-        if (res.ok) html = await res.text();
+        html = await fetchCappedText(url, SCRAPER_CONFIG.MAX_BODY_BYTES) ?? '';
     } catch { /* 관례 경로로 진행 */ }
 
     for (const feedUrl of findFeedCandidates(html, u.origin)) {
         try {
-            const res = await safeFetch(feedUrl, { headers: browserHeaders() });
-            if (!res.ok) continue;
-            const xml = await res.text();
-            if (!/<(rss|feed|channel)\b/i.test(xml)) continue;
+            const xml = await fetchCappedText(feedUrl, SCRAPER_CONFIG.MAX_BODY_BYTES);
+            if (xml === null || !/<(rss|feed|channel)\b/i.test(xml)) continue;
             const parsed = parseFeed(xml);
             if (parsed && parsed.markdown.trim().length > 0) {
                 logger.info(`[rss] 폴백 성공: ${feedUrl}`);

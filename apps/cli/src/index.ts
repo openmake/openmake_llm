@@ -21,11 +21,12 @@ import { CliBridge } from './bridge';
 import { PORTS } from '@openmake/config';
 import { ApiClient, type ApiTask, type ApiTaskStep } from './api';
 import { handlePendingApproval } from './pending-approval';
-import { prompt, requireConfig } from './cli-common';
+import { prompt, refuseInsecureHttp, requireConfig } from './cli-common';
 import { execAbandonedLine, execConfirm } from './exec-confirm';
+import { takeInsecureHttpFlag } from './insecure-http';
 import { cmdShare } from './share';
 import { tty } from './tty';
-import { visibleDiff, visibleLine, visibleText } from './visible';
+import { visibleCount, visibleDiff, visibleLine, visibleText } from './visible';
 
 /**
  * 자기 소켓의 브리지 등록(bridge_ready)을 기다리는 상한(ms) — hello 지연 0.3초 + 서버 생존 확인 5초 + 같은 기기에
@@ -47,9 +48,10 @@ async function cmdLogin(): Promise<void> {
     // 입력이 끝나면(Ctrl+D) 저장하지 않고 끝낸다.
     const url = await prompt(`서버 URL [${existing?.serverUrl ?? DEFAULT_SERVER_URL}]: `);
     if (url === null) return;
+    const serverUrl = url || existing?.serverUrl || DEFAULT_SERVER_URL;
+    refuseInsecureHttp(serverUrl); // 키를 묻기 전에
     const key = await prompt('API key (omk_live_...): ');
     if (key === null) return;
-    const serverUrl = url || existing?.serverUrl || DEFAULT_SERVER_URL;
     const apiKey = key || existing?.apiKey || '';
     if (!apiKey.startsWith('omk_live_')) {
         console.error('\x1b[31mAPI key 형식이 올바르지 않습니다 (omk_live_ 로 시작). 설정에서 발급하세요.\x1b[0m');
@@ -318,10 +320,10 @@ async function cmdShow(taskId: string, opts: { steps: boolean; diff: boolean }):
         // 서브에이전트 활동(109) — 부모 기록엔 결과만 남으므로 따로 보여준다.
         const { traces } = await api.listSubagents(taskId).catch(() => ({ traces: [] as import('./api').SubagentTraceView[] }));
         if (traces.length) {
-            console.log(`\n\x1b[1m서브에이전트 활동\x1b[0m (${traces.length}건)`);
+            console.log(`\n\x1b[1m서브에이전트 활동\x1b[0m (${visibleCount(traces.length)}건)`);
             for (const tr of traces) {
-                const head = tr.origin === 'spawn_agents' ? `병렬 서브 #${tr.subIndex + 1}` : '전문가 위임';
-                console.log(`  \x1b[36m${head}\x1b[0m${tr.label ? ` · ${visibleLine(tr.label)}` : ''} (${tr.steps.length}단계)`);
+                const head = tr.origin === 'spawn_agents' ? `병렬 서브 #${visibleCount(tr.subIndex) + 1}` : '전문가 위임';
+                console.log(`  \x1b[36m${head}\x1b[0m${tr.label ? ` · ${visibleLine(tr.label)}` : ''} (${visibleCount(tr.steps.length)}단계)`);
                 for (const st of tr.steps) {
                     const tone = st.type === 'error' ? '\x1b[31m' : st.type === 'final' ? '\x1b[32m' : '\x1b[2m';
                     console.log(`    ${tone}${visibleLine(st.tool ?? st.type)}\x1b[0m: ${visibleLine((st.content ?? '').replace(/\s+/g, ' ').slice(0, 120))}`);
@@ -376,7 +378,7 @@ async function cmdResume(taskId: string, dir: string, autoApprove: boolean): Pro
 }
 
 async function main(): Promise<void> {
-    const argv = process.argv.slice(2);
+    const argv = takeInsecureHttpFlag(process.argv.slice(2));
     const cmd = argv[0];
     if (cmd === 'login') return cmdLogin();
     if (cmd === 'status') return cmdStatus();
@@ -433,7 +435,11 @@ async function main(): Promise<void> {
                                    (미리보기 출력 → 확인 후 게시. 기본 공개 범위는 로그인 사용자,
                                     --link 는 링크를 아는 누구나. --no-steps/--no-diff/--no-artifacts 로 범위 축소,
                                     --open 은 공유된 산출물의 열람 URL 발급)
-  openmake-code "목표" --resume    재개 가능한 최근 작업이 있으면 그것을 이어감 (없으면 새 작업)`);
+  openmake-code "목표" --resume    재개 가능한 최근 작업이 있으면 그것을 이어감 (없으면 새 작업)
+
+모든 명령에 쓰는 옵션:
+  --insecure-http                  이 PC 밖의 서버에 http:// 로 연결하는 것을 허용 (기본은 거절 — API key 가 암호화 없이
+                                   나갑니다. OMK_INSECURE_HTTP=1 과 같음)`);
         return;
     }
     // 나머지는 목표 실행 — "목표" [--dir path]

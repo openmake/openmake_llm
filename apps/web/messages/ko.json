@@ -1815,6 +1815,30 @@
     "userServersError": "사용자 서버 목록을 불러오지 못했어요"
   },
   "auth": {
+    "accountProtection": {
+      "message": "이 이메일로 먼저 만들어진 계정이라 보안 조치를 했어요",
+      "removed": "{apiKeys, plural, =0 {이전 비밀번호를 없앴어요.} other {이전 비밀번호와 API 키 #개를 없앴어요.}}",
+      "closed": "끄거나 지운 것: {items}.",
+      "applied": "대화에 자동으로 들어가니 모르는 내용이 없는지 먼저 확인하세요: {items}.",
+      "optional": "골라 쓰는 것도 확인하세요: {items}.",
+      "separator": ", ",
+      "item": {
+        "schedules": "예약 {count}개",
+        "triggers": "트리거 {count}개",
+        "tasks": "진행 중이던 작업 {count}개",
+        "toolServers": "도구 서버 {count}개",
+        "externalKeys": "외부 모델 키 {count}개",
+        "shares": "공유 링크 {count}개",
+        "pushDevices": "알림 받는 기기 {count}대",
+        "memories": "메모리 {count}개",
+        "customInstructions": "맞춤 지침",
+        "agents": "에이전트 {count}개",
+        "assignedSkills": "개인 스킬 {count}개",
+        "skills": "배정하지 않은 스킬 {count}개",
+        "extensions": "확장 {count}개",
+        "taskTemplates": "작업 템플릿 {count}개"
+      }
+    },
     "login": {
       "homepage": "OpenMake 홈페이지",
       "bench": "벤치마크",
@@ -1826,7 +1850,10 @@
       "continueAsGuest": "게스트로 계속하기",
       "noAccount": "계정이 없으신가요?",
       "signUp": "회원가입",
-      "loginFailed": "로그인에 실패했어요."
+      "loginFailed": "로그인에 실패했어요.",
+      "socialLoginHint": "아래 {providers} 버튼으로 로그인한 적이 있다면 그 방법으로 로그인해 주세요. 가입할 때 정한 비밀번호는 더 이상 쓸 수 없을 수 있어요.",
+      "oauthFailed": "소셜 로그인을 마치지 못했어요. 다시 시도해 주세요.",
+      "oauthEmailRequired": "GitHub 계정에 확인된 기본 이메일이 없어 로그인할 수 없어요. GitHub 설정에서 기본 이메일을 확인한 뒤 다시 시도해 주세요."
     },
     "register": {
       "subtitle": "계정을 만들고 시작하세요",
@@ -3169,6 +3196,7 @@
       "GIST_UNSUPPORTED": "Gist 는 설치할 수 없어요. GitHub 저장소 주소를 넣어 주세요.",
       "DIRECTORY_PAGE": "소개 페이지 주소예요. 그 페이지에 적힌 GitHub 저장소 주소나 MCP 설정을 넣어 주세요.",
       "CLIENT_LINK": "다른 앱 전용 설치 링크예요. GitHub 저장소 주소나 MCP 설정 JSON 을 넣어 주세요.",
+      "ARCHIVE_HTTPS_REQUIRED": "zip 파일은 https 주소에서만 설치할 수 있어요.",
       "REMOTE_HTTPS_REQUIRED": "원격 MCP 서버는 https 주소만 연결할 수 있어요.",
       "REMOTE_URL_TEMPLATE": "주소에 채워야 할 자리가 남아 있어요. 실제 값으로 바꿔 넣어 주세요.",
       "REMOTE_NOT_MCP": "이 주소는 MCP 서버가 아니에요. MCP 서버 주소나 GitHub 저장소 주소를 넣어 주세요.",

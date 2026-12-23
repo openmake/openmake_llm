@@ -59,6 +59,7 @@ jest.mock('../../data/models/unified-database', () => ({
     },
 }));
 
+jest.mock('../../middlewares/refresh-limiter', () => ({ refreshLimiter: (_req: Request, _res: Response, next: NextFunction) => next() }));
 jest.mock('../../middlewares/rate-limiters', () => ({
     authLimiter: (_req: Request, _res: Response, next: NextFunction) => next(),
 }));
@@ -78,6 +79,7 @@ jest.mock('../../config', () => ({ getConfig: () => testConfig }));
 import { createAuthController } from '../../controllers/auth.controller';
 import { generateSecureState, issueMobileExchangeRedirect } from '../../controllers/auth-oauth-helpers';
 import { verifyRefreshToken } from '../../auth';
+import { fakeBrowser } from './oauth-browser';
 
 /** fire-and-forget 기록이 끝날 때까지 이벤트 루프를 몇 바퀴 돌린다 */
 async function flush(): Promise<void> {
@@ -180,8 +182,9 @@ describe('성공 로그인 감사 기록 (login.succeeded)', () => {
         test('웹(쿠키) 콜백 성공 → method=oauth, provider 를 남긴다', async () => {
             mockGoogleFetch();
             mockAuthService.findOrCreateOAuthUser.mockResolvedValue({ success: true, token: 'SECRET-ACCESS-TOKEN', user: sampleUser });
-            const state = await generateSecureState('google');
-            const r = await request(app).get('/api/auth/callback/google').query({ code: 'SECRET-OAUTH-CODE', state });
+            const browser = fakeBrowser();
+            const state = await generateSecureState(browser.res, 'google');
+            const r = await request(app).get('/api/auth/callback/google').query({ code: 'SECRET-OAUTH-CODE', state }).set('Cookie', browser.cookieHeader());
             expect(r.status).toBe(200);
             await flush();
 
@@ -198,9 +201,11 @@ describe('성공 로그인 감사 기록 (login.succeeded)', () => {
         test('모바일 콜백은 코드만 발급한다 — 세션이 생기는 교환 시점에 남긴다', async () => {
             mockGoogleFetch();
             mockAuthService.findOrCreateOAuthUser.mockResolvedValue({ success: true, token: 'SECRET-ACCESS-TOKEN', user: sampleUser });
-            const state = await generateSecureState('google', 'ios');
-            const r = await request(app).get('/api/auth/callback/google').query({ code: 'SECRET-OAUTH-CODE', state });
+            const browser = fakeBrowser();
+            const state = await generateSecureState(browser.res, 'google', 'ios');
+            const r = await request(app).get('/api/auth/callback/google').query({ code: 'SECRET-OAUTH-CODE', state }).set('Cookie', browser.cookieHeader());
             expect(r.status).toBe(302);
+            expect(r.headers.location).toMatch(/^openmake:\/\/auth\/callback\?code=/);
             await flush();
             expect(succeededCalls()).toHaveLength(0);
         });
@@ -208,9 +213,11 @@ describe('성공 로그인 감사 기록 (login.succeeded)', () => {
         test('OAuth 실패는 남기지 않는다', async () => {
             mockGoogleFetch();
             mockAuthService.findOrCreateOAuthUser.mockResolvedValue({ success: false, error: '비활성 계정' });
-            const state = await generateSecureState('google');
-            await request(app).get('/api/auth/callback/google').query({ code: 'SECRET-OAUTH-CODE', state });
+            const browser = fakeBrowser();
+            const state = await generateSecureState(browser.res, 'google');
+            await request(app).get('/api/auth/callback/google').query({ code: 'SECRET-OAUTH-CODE', state }).set('Cookie', browser.cookieHeader());
             await flush();
+            expect(mockAuthService.findOrCreateOAuthUser).toHaveBeenCalled();
             expect(succeededCalls()).toHaveLength(0);
         });
     });

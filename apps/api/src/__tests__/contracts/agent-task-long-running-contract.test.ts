@@ -10,6 +10,7 @@ import { expectContract } from './contract-validator';
 const lr = { ENABLED: true, DEFAULT_MS: 8 * 3_600_000, MAX_MS: 24 * 3_600_000, DEFAULT_TOKENS: 5_000_000, MAX_TOKENS: 20_000_000, DEFAULT_SEGMENTS: 12, MAX_SEGMENTS: 48 };
 jest.mock('../../config/agent-task-long-running', () => ({ AGENT_TASK_LONG_RUNNING: lr }));
 jest.mock('../../middlewares/api-key-auth', () => ({
+    requireScope: () => (_req: Request, _res: Response, next: NextFunction) => next(),
     requireAuthOrApiKeyScope: () => (req: Request, _res: Response, next: NextFunction) => {
         req.user = { id: 'u1', email: 'user@example.com', role: 'user', created_at: '2026-12-16T00:00:00.000Z', is_active: true } as never;
         next();

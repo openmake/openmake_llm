@@ -13,6 +13,7 @@ import * as path from 'path';
 import { envSchema, resolveBlacklistFailMode } from './env.schema';
 import { parseEnvFile } from './env-file';
 import { validateConfig } from './env-validate';
+import { RELAXED_ENV_HINT } from './secure-defaults';
 import { DEFAULT_CONFIG } from './env-defaults';
 import { isRoleModelFallbackMode, type RoleModelFallbackMode } from './role-model-fallback';
 import type { SupportedLanguageCode } from '../chat/language-policy';
@@ -364,7 +365,7 @@ export function loadConfig(): EnvConfig {
                 return `- ${field}: ${issue.message}`;
             })
             .join('\n');
-        throw new Error(`Environment configuration validation failed:\n${details}`);
+        throw new Error(`Environment configuration validation failed:\n${details}\n${RELAXED_ENV_HINT}`);
     }
 
     const parsed = parsedResult.data;

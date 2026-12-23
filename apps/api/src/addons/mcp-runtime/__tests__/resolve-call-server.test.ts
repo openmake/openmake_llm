@@ -99,3 +99,15 @@ describe('resolveCallServer', () => {
         expect(await resolve('mcp_list_tools', {})).toBeNull();
     });
 });
+
+describe('resolveCallName — 승인 판정이 볼 실제 이름', () => {
+    it('별칭은 실행될 이름으로 풀고, 내장 도구·이미 실제 이름·모르는 이름은 그대로 둔다', async () => {
+        addMine('mcp-a1', 'gws-calendar', ['create_event']);
+        const name = (n: string) => mcpToolRuntime.resolveCallName!('3', n);
+        expect(await name('mcp__calendar__create_event')).toBe('gws-calendar::create_event');
+        expect(await name('mcp__plugin_google_gws-calendar__create_event')).toBe('gws-calendar::create_event');
+        expect(await name('gws-calendar::create_event')).toBe('gws-calendar::create_event');
+        expect(await name('web_search')).toBe('web_search');
+        expect(await name('mcp__nowhere__create_event')).toBe('mcp__nowhere__create_event');
+    });
+});

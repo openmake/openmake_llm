@@ -119,7 +119,7 @@ class AdminController {
             const username = typeof rawUsername === 'string' ? rawUsername.trim() || undefined : undefined;
             const userRole: UserRole = isUserRole(role) ? role : USER_ROLES.USER;
 
-            const newUser = await userManager.createUser({ username, email, password, role: userRole });
+            const newUser = await userManager.createUser({ username, email, password, role: userRole, emailVerified: true });
             if (!newUser) {
                 res.status(409).json(badRequest('이미 사용 중인 이메일입니다'));
                 return;

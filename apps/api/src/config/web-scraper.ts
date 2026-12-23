@@ -54,6 +54,39 @@ export const SCRAPER_CONFIG = {
     /** Playwright 폴백 브라우저 동시 실행 상한 — 넘치면 이 단계를 건너뛰고 다음 폴백으로 간다 (기본 2) */
     PLAYWRIGHT_MAX_CONCURRENT: parseInt(process.env.SCRAPER_PLAYWRIGHT_MAX_CONCURRENT || '2', 10),
 
+    /** 프록시 예외 목록 — `<-loopback>` 은 루프백 주소도 프록시를 지나게 한다(기본은 직접 연결이라 가드를 비켜 간다) */
+    BROWSER_PROXY_BYPASS: '<-loopback>',
+
+    /**
+     * 프록시를 비켜 가는 연결을 닫는 실행 인자 — QUIC(UDP), 브라우저 자체 이름 풀이(프록시 주소만 예외),
+     * WebRTC 의 직접 UDP(인자 이름이 브라우저 종류마다 다르다 — headless shell 은 `force-` 가 붙은 쪽, Chrome 은 안 붙은 쪽).
+     */
+    BROWSER_NETWORK_ARGS: [
+        '--disable-quic',
+        '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1',
+        '--webrtc-ip-handling-policy=disable_non_proxied_udp',
+        '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
+    ] as readonly string[],
+
+    /**
+     * 받는 본문 상한 — 넘으면 앞부분만 쓴다(기본 2MB, extract_webpage 의 PAGE_READER_LIMITS.MAX_BODY_BYTES 와 같은 값).
+     * 렌더링한 HTML 은 글자 수로 센다.
+     */
+    MAX_BODY_BYTES: parseInt(process.env.SCRAPER_MAX_BODY_BYTES || String(2 * 1024 * 1024), 10),
+
+    /**
+     * 구조화 소스(oEmbed·HN 댓글 트리·공유 대화)의 본문 상한 — 잘리면 해석할 수 없어 페이지보다 넉넉히 둔다
+     * (기본 5MB, 차단 우회 응답 상한과 같은 값).
+     */
+    STRUCTURED_MAX_BODY_BYTES: parseInt(process.env.SCRAPER_STRUCTURED_MAX_BODY_BYTES || '5000000', 10),
+
+    /** 보조 요청(구조화 소스·사이트맵·RSS 후보) 하나의 타임아웃 (ms) — 여러 번 이어지므로 본 요청보다 짧다 */
+    AUX_FETCH_TIMEOUT_MS: parseInt(process.env.SCRAPER_AUX_FETCH_TIMEOUT_MS || '15000', 10),
+
+    /** 모델이 정할 수 있는 요청 타임아웃 범위 (ms) — 벗어나면 가까운 끝값으로 자른다 */
+    REQUEST_TIMEOUT_MIN_MS: 1_000,
+    REQUEST_TIMEOUT_MAX_MS: parseInt(process.env.SCRAPER_REQUEST_TIMEOUT_MAX_MS || '60000', 10),
+
     /** python3 실행 경로 (curl_cffi 호출용) */
     PYTHON_BIN: process.env.SCRAPER_PYTHON_BIN || 'python3',
 

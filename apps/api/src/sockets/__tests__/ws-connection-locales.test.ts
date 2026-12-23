@@ -21,6 +21,7 @@ const KO: Record<WsConnectionErrorKey, string> = {
     messageRateLimited: '메시지 전송이 너무 빨라요. 잠시 후 다시 시도해 주세요.',
     authRefreshFailed: '인증 갱신에 실패했어요. 다시 로그인해 주세요.',
     refreshUserMismatch: '다른 사용자 토큰으로는 세션을 갱신할 수 없어요.',
+    apiKeyScopeDenied: '이 API 키의 스코프로는 할 수 없는 요청이에요. 필요한 스코프의 키를 발급해 주세요.',
     earlyBufferOverflow: '인증이 끝나기 전에 보낸 메시지가 너무 많거나 커요. 연결 후 init 을 받고 다시 보내 주세요.',
 };
 

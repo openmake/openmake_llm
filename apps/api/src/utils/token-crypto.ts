@@ -13,6 +13,7 @@
  * 키 생성 방법: openssl rand -hex 32
  */
 import crypto from 'node:crypto';
+import { isRelaxedEnv, RELAXED_ENV_HINT } from '../config/secure-defaults';
 import { createLogger } from './logger';
 
 const logger = createLogger('TokenCrypto');
@@ -25,20 +26,13 @@ const ENCRYPTED_PREFIX = 'v1:';
 
 let _keyWarningLogged = false;
 
-/**
- * 키 강제가 필요 없는 환경 (블랙리스트).
- * 그 외 모든 환경 (production, staging, uat, qa, ...) 은 키 필수.
- * 화이트리스트 (production 만 강제) 패턴은 staging 환경에서 silent 평문 저장 위험이 있어 사용 안 함.
- */
-const SAFE_TO_SKIP_ENVS = new Set(['development', 'test']);
-
 /** 비-dev 환경에서 암호화·복호화가 실패했을 때 던지는 오류 (2026-10-22 S9). */
 export class TokenCryptoError extends Error {
     override name = 'TokenCryptoError';
 }
 
 function isUnsafeEnvironment(): boolean {
-    return !SAFE_TO_SKIP_ENVS.has(process.env.NODE_ENV ?? '');
+    return !isRelaxedEnv();
 }
 
 function getKey(): Buffer | null {
@@ -50,7 +44,7 @@ function getKey(): Buffer | null {
             throw new Error(
                 `TOKEN_ENCRYPTION_KEY 환경 변수가 ${process.env.NODE_ENV ?? '<unset>'} 환경에서 필수입니다. ` +
                 'OAuth 토큰 평문 저장 방지를 위해 설정하세요. (openssl rand -hex 32) ' +
-                '키 강제 우회 환경: ' + Array.from(SAFE_TO_SKIP_ENVS).join(', ')
+                RELAXED_ENV_HINT
             );
         }
         if (!_keyWarningLogged) {

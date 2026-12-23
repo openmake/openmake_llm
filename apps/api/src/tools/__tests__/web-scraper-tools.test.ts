@@ -19,6 +19,8 @@ jest.mock('../../security/ssrf-guard', () => ({
     validateOutboundUrl: jest.fn(() => Promise.resolve(new URL('https://example.com'))),
 }));
 
+import { LLM_TIMEOUTS } from '../../config/timeouts';
+import { SCRAPER_CONFIG } from '../../config/web-scraper';
 import {
     webScrapeTool,
     webMapTool,
@@ -58,6 +60,20 @@ describe('web-scraper MCP tools', () => {
     // ==============================
     // web_scrape
     // ==============================
+
+    it.each([
+        ['없음', undefined, LLM_TIMEOUTS.WEB_SCRAPE_TIMEOUT_MS],
+        ['범위 안', 20_000, 20_000],
+        ['너무 김', 86_400_000, SCRAPER_CONFIG.REQUEST_TIMEOUT_MAX_MS],
+        ['너무 짧음', 1, SCRAPER_CONFIG.REQUEST_TIMEOUT_MIN_MS],
+        ['음수', -5, LLM_TIMEOUTS.WEB_SCRAPE_TIMEOUT_MS],
+        ['숫자 아님', 'forever', LLM_TIMEOUTS.WEB_SCRAPE_TIMEOUT_MS],
+        ['무한대', Infinity, LLM_TIMEOUTS.WEB_SCRAPE_TIMEOUT_MS],
+    ])('모델이 준 timeout 을 설정 범위로 자른다 — %s', async (_label, timeout, expected) => {
+        mockScrapePage.mockResolvedValueOnce({ markdown: '#', title: 't', links: [] });
+        await webScrapeTool.handler({ url: 'https://example.com', timeout });
+        expect(mockScrapePage).toHaveBeenCalledWith('https://example.com', expect.objectContaining({ timeoutMs: expected }));
+    });
 
     it('webScrapeTool returns markdown content on success', async () => {
         mockScrapePage.mockResolvedValueOnce({

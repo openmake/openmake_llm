@@ -9,6 +9,7 @@
  */
 import { normalizeScrapeUrl, scrapePage } from '../web-scraper';
 import { acquirePlaywrightSlot, renderPageHtml } from '../web-scraper-playwright';
+import { SCRAPER_CONFIG } from '../../config/web-scraper';
 import { MemoryStore } from '../../storage/memory-store';
 
 // 실 Redis 격리: 운영 .env 가 STORAGE_BACKEND=redis 면 getKeyValueStore 가 실 Redis 에
@@ -22,7 +23,6 @@ jest.mock('../../storage', () => ({
 jest.mock('../../security/ssrf-guard', () => ({
     safeFetch: jest.fn(),
     validateOutboundUrl: jest.fn().mockResolvedValue(undefined),
-    resolveOutboundUrl: jest.fn(async (u: string) => ({ url: new URL(u), address: mockResolvedAddress })),
     isBlockedIP: jest.fn().mockReturnValue(false),
 }));
 
@@ -35,7 +35,6 @@ jest.mock('../web-scraper-handlers', () => ({
 
 // 2단계 Playwright fallback 이 실제 브라우저를 띄우지 않도록 차단 (동적 import 대상 mock).
 // 기본은 기동 실패 — 폴백 경로를 보는 테스트만 가짜 브라우저를 한 번씩 돌려준다.
-let mockResolvedAddress = '93.184.216.34';
 const mockLaunch = jest.fn().mockRejectedValue(new Error('playwright disabled in test'));
 jest.mock('playwright-core', () => ({
     chromium: { launch: (...args: unknown[]) => mockLaunch(...args) },
@@ -121,17 +120,20 @@ describe('Playwright 폴백 브라우저 설정 (2026-11-08 점검 후속 보강
 
     beforeEach(() => {
         mockLaunch.mockClear();
-        mockResolvedAddress = '93.184.216.34';
     });
 
-    it('대상 호스트를 검증한 주소에 고정하고 서비스 워커·WebSocket 을 막는다', async () => {
+    it('모든 연결을 주소 고정 프록시로 보내고 서비스 워커·WebSocket 을 막는다', async () => {
         const { browser, page } = fakeBrowser('https://spa.example.com/');
         mockLaunch.mockResolvedValueOnce(browser);
 
         expect(await renderPageHtml('https://spa.example.com/', 1000)).toBe(HTML);
 
-        const launchOpts = mockLaunch.mock.calls[0][0] as { args?: string[] };
-        expect(launchOpts.args).toContain('--host-resolver-rules=MAP spa.example.com 93.184.216.34');
+        const launchOpts = mockLaunch.mock.calls[0][0] as { args?: string[]; proxy?: { server: string; bypass: string } };
+        expect(launchOpts.proxy?.server).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+        expect(launchOpts.proxy?.bypass).toBe('<-loopback>'); // 루프백도 프록시를 지난다
+        expect(launchOpts.args).toEqual(expect.arrayContaining([
+            '--disable-quic', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1',
+        ]));
         expect(browser.newContext).toHaveBeenCalledWith(expect.objectContaining({ serviceWorkers: 'block' }));
         expect(browser.newPage).not.toHaveBeenCalled();
         expect(page.routeWebSocket).toHaveBeenCalledWith('**', expect.any(Function));
@@ -142,14 +144,22 @@ describe('Playwright 폴백 브라우저 설정 (2026-11-08 점검 후속 보강
         expect(browser.close).toHaveBeenCalled();
     });
 
-    it('IPv6 주소는 대괄호로 감싸 고정한다', async () => {
-        mockResolvedAddress = '2606:2800:220:1::1';
-        const { browser } = fakeBrowser('https://v6.example.com/');
-        mockLaunch.mockResolvedValueOnce(browser);
+    it('프록시는 브라우저 실행마다 새로 띄우고, 렌더링이 실패해도 닫는다', async () => {
+        const proxyServers: string[] = [];
+        for (const goto of [async () => undefined, async () => { throw new Error('goto failed'); }]) {
+            mockLaunch.mockResolvedValueOnce(fakeBrowser('https://spa.example.com/', goto).browser);
+            await renderPageHtml('https://spa.example.com/', 1000).catch(() => undefined);
+            proxyServers.push((mockLaunch.mock.calls.at(-1)?.[0] as { proxy: { server: string } }).proxy.server);
+        }
+        expect(proxyServers).toHaveLength(2);
+        for (const server of proxyServers) await expect(fetch(server)).rejects.toThrow();
+    });
 
-        await renderPageHtml('https://v6.example.com/', 1000);
-        const launchOpts = mockLaunch.mock.calls[0][0] as { args?: string[] };
-        expect(launchOpts.args).toContain('--host-resolver-rules=MAP v6.example.com [2606:2800:220:1::1]');
+    it('렌더링한 HTML 은 상한까지만 돌려준다', async () => {
+        const { browser, page } = fakeBrowser('https://spa.example.com/');
+        page.content.mockResolvedValue('가'.repeat(SCRAPER_CONFIG.MAX_BODY_BYTES + 10));
+        mockLaunch.mockResolvedValueOnce(browser);
+        expect(await renderPageHtml('https://spa.example.com/', 1000)).toHaveLength(SCRAPER_CONFIG.MAX_BODY_BYTES);
     });
 
     it('동시 실행 상한(기본 2)을 넘으면 브라우저를 띄우지 않고 던지고, 끝나면 자리를 돌려준다', async () => {

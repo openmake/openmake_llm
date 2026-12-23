@@ -43,12 +43,18 @@ function isPublicMode(cfg: TaskSandboxConfig): boolean {
     return cfg.egressAllowlist.length === 0 && cfg.egressPublicWhenEmpty;
 }
 
+/** PURE: 프록시 컨테이너 자원 상한 — `docker run` 과 `docker update` 가 같은 이름으로 받는다. */
+function resourceLimitArgs(cfg: TaskSandboxConfig): string[] {
+    return ['--memory', cfg.egressProxyMemory, '--memory-swap', cfg.egressProxyMemory, '--pids-limit', String(cfg.egressProxyPidsLimit)];
+}
+
 /** PURE: 프록시 컨테이너 실행 인자 — internal 망, 권한 축소, 허용 도메인·허용 포트(목록이 비면 public 모드 선택). */
 export function buildEgressProxyRunArgs(cfg: TaskSandboxConfig): string[] {
     return [
         'run', '-d', '--name', cfg.egressProxyContainer,
         '--network', cfg.egressNetwork,
         '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--read-only',
+        ...resourceLimitArgs(cfg),
         '-e', `EGRESS_ALLOWLIST=${cfg.egressAllowlist.join(',')}`,
         ...(isPublicMode(cfg) ? ['-e', 'EGRESS_ALLOWLIST_MODE=public'] : []),
         '-e', `EGRESS_ALLOWED_PORTS=${cfg.egressAllowedPorts.join(',')}`,
@@ -191,6 +197,10 @@ export async function ensureEgressProxy(cfg: TaskSandboxConfig, exec: DockerRun 
             logger.warn(`egress 프록시 bridge 연결 경고: ${connect.stderr}`);
         }
         logger.info(`egress 프록시 기동 (${cfg.egressProxyContainer}, allowlist=${cfg.egressAllowlist.length}개${isPublicMode(cfg) ? ', mode=public' : ''})`);
+    } else {
+        // 상한 없이 띄운 이전 판의 프록시가 계속 쓰일 수 있다 — 다시 띄우지 않고 상한만 맞춘다(쓰는 중인 연결을 끊지 않는다).
+        const limited = await exec(d, ['update', ...resourceLimitArgs(cfg), cfg.egressProxyContainer]);
+        if (limited.code !== 0) logger.warn(`egress 프록시 자원 상한 적용 실패: ${limited.stderr}`);
     }
     // 이미 떠 있던 프록시도 listen 을 확인한다 — 다른 경로가 방금 띄워 아직 listen 전일 수 있다(2026-11-08 점검).
     await waitProxyReady(cfg, exec);

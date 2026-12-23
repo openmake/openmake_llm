@@ -13,7 +13,7 @@ import { hashApiKey, isValidApiKeyFormat, API_KEY_PREFIX } from '../auth/api-key
 import { getUnifiedDatabase } from '../data/models/unified-database';
 import { error as apiError, ErrorCodes } from '../utils/api-response';
 import { createLogger } from '../utils/logger';
-import { apiKeyHasScope, type ApiKeyScope } from '../config/api-key-scopes';
+import { apiKeyHasScope, FULL_ACCESS_SCOPE, type ApiKeyScope } from '../config/api-key-scopes';
 import { auditHttpDenied } from '../security/security-audit';
 
 const logger = createLogger('ApiKeyAuth');
@@ -164,7 +164,9 @@ function enforceApiKeyScope(req: Request, res: Response, scope: ApiKeyScope): bo
     auditHttpDenied(req, 'api_key_scope', { details: { scope, apiKeyId: req.apiKeyId } });
     res.status(403).json(apiError(
         ErrorCodes.FORBIDDEN,
-        `이 API key 는 '${scope}' 스코프가 없습니다. 해당 스코프의 키를 발급하세요.`,
+        scope === FULL_ACCESS_SCOPE
+            ? '이 기능은 전체 권한 API key 로만 쓸 수 있습니다.'
+            : `이 API key 는 '${scope}' 스코프가 없습니다. 해당 스코프의 키를 발급하세요.`,
     ));
     return false;
 }

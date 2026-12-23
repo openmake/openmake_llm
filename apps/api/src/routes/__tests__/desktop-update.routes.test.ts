@@ -227,3 +227,44 @@ describe('macos 블록 (OpenMake Code)', () => {
         expect(script).toContain(DESKTOP_UPDATE.MACOS_FILE_PATTERN.source);
     });
 });
+
+describe('업데이트 서명 (size·signatures)', () => {
+    const MACOS = { version: '0.9.0', file: 'OpenMake-Code-0.9.0-arm64.dmg', sha256: 'd'.repeat(64) };
+    const WIN = { version: '0.9.0', file: 'OpenMake-Companion-Setup-0.9.0.exe', sha256: 'c'.repeat(64) };
+    const SIG = '0a'.repeat(64);
+    const url = (file: string) => `/api/desktop/download/${file}`;
+    const latest = async () => (await request(app).get('/api/desktop/latest')).body.data;
+
+    it('서명해 게시한 블록에는 두 필드를 그대로 싣고, 서명 없는 블록에는 필드가 없다', async () => {
+        const signed = { size: 12345, signatures: [SIG, 'F'.repeat(128)] };
+        writeManifest({ macos: { ...MACOS, ...signed }, windows: WIN });
+        expect(await latest()).toEqual({
+            macos: { ...MACOS, url: url(MACOS.file), ...signed },
+            windows: { ...WIN, url: url(WIN.file) },
+        });
+    });
+
+    it.each([
+        ['size 없음', { signatures: [SIG] }],
+        ['signatures 없음', { size: 7 }],
+        ['size 0', { size: 0, signatures: [SIG] }],
+        ['size 음수', { size: -1, signatures: [SIG] }],
+        ['size 소수', { size: 1.5, signatures: [SIG] }],
+        ['size 문자열', { size: '7', signatures: [SIG] }],
+        ['빈 배열', { size: 7, signatures: [] }],
+        ['배열이 아닌 서명', { size: 7, signatures: SIG }],
+        ['127자', { size: 7, signatures: [SIG.slice(1)] }],
+        ['끝에 줄바꿈', { size: 7, signatures: [`${SIG}\n`] }],
+        ['16진이 아닌 글자', { size: 7, signatures: ['g'.repeat(128)] }],
+        ['하나만 잘못됨', { size: 7, signatures: [SIG, 1] }],
+    ])('꼴이 틀리면 두 필드를 모두 빼고 블록은 싣는다 — %s', async (_name, fields) => {
+        writeManifest({ macos: { ...MACOS, ...fields } });
+        expect(await latest()).toEqual({ macos: { ...MACOS, url: url(MACOS.file) } });
+    });
+
+    it('게시 스크립트의 서명 검사는 서버 패턴과 글자 그대로 같다', async () => {
+        const { DESKTOP_UPDATE } = await import('../../config/desktop-update');
+        const script = fs.readFileSync(path.resolve(__dirname, '../../../../../scripts/desktop-signature.mjs'), 'utf8');
+        expect(script).toContain(DESKTOP_UPDATE.SIGNATURE_PATTERN.source);
+    });
+});

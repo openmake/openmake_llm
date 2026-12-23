@@ -76,6 +76,10 @@ export const mcpToolRuntime: ToolRuntime = {
         };
     },
 
+    resolveCallName(userId: string, name: string): Promise<string> {
+        return getUnifiedMCPClient().getToolRouter().resolveExecutionName(name, userId);
+    },
+
     /** 실행과 같은 해석으로 이 호출이 갈 서버를 찾는다 — mcp_call 은 server 인자, 그 밖은 이름(별칭 포함). */
     async resolveCallServer(userId: string, name: string, args: Record<string, unknown>): Promise<ToolCallServer | null> {
         const router = getUnifiedMCPClient().getToolRouter();

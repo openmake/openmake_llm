@@ -132,6 +132,8 @@ describe('패키지·원격·그 밖의 원본', () => {
         ['docs/foo/bar.md', 'ADDRESS_UNKNOWN'],
         ['https://github.com/a/b 랑 https://github.com/c/d 설치해줘', 'ADDRESS_AMBIGUOUS'],
         ['http://mcp.example.org/mcp', 'REMOTE_HTTPS_REQUIRED'],
+        ['http://files.example.org/skill.zip', 'ARCHIVE_HTTPS_REQUIRED'],
+        ['http://github.com/a/b/releases/download/v1/skill.zip', 'ARCHIVE_HTTPS_REQUIRED'],
         ['https://mcp.example.org/{tenant}/mcp', 'REMOTE_URL_TEMPLATE'],
         ['https://mcp.example.org/mcp?key=<your-key>', 'REMOTE_URL_TEMPLATE'],
         ['https://smithery.ai/server/foo', 'DIRECTORY_PAGE'],

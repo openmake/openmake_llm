@@ -19,6 +19,7 @@ import { asyncHandler } from '../../../utils/error-handler';
 import { success, notFound, unauthorized } from '../../../utils/api-response';
 import { assignSkillSchema } from '../../../schemas/agents.schema';
 import { getSkillManager } from '../skill-manager';
+import { canViewSkill } from '../data/skill-authz';
 import { createLogger } from '../../../utils/logger';
 
 const logger = createLogger('SkillsUserAssignRoutes');
@@ -49,8 +50,9 @@ router.post('/:skillId/user-assign', requireAuth, validate(assignSkillSchema), a
         return;
     }
 
+    // 배정한 스킬의 본문은 내 프롬프트와 목록에 실린다 — 볼 수 없는 스킬은 없는 것과 같게 답한다
     const skill = await getSkillManager().getSkillById(skillId);
-    if (!skill) {
+    if (!skill || !canViewSkill(skill, { userId, userRole: req.user?.role || 'user' })) {
         res.status(404).json(notFound('스킬'));
         return;
     }

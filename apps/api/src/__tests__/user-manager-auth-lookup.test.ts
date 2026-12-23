@@ -123,17 +123,37 @@ describe('UserManager 계정 조회·비밀번호 변경', () => {
         });
 
         // 보안 점검 A2 — 비밀번호와 토큰 무효화 기준 시각을 한 UPDATE 로 쓴다(둘 중 하나만 반영되는 상태 없음).
-        test('password 전달 시 같은 UPDATE 에 tokens_valid_after(지금)를 함께 쓴다', async () => {
+        test('password 전달 시 같은 UPDATE 에 tokens_valid_after(다음 초 경계)를 함께 쓴다', async () => {
             const before = Date.now();
             await manager.updateUser('92', { password: 'new-secret-1' });
-            const updates = queries.filter(q => q.sql.startsWith('UPDATE users'));
+            const updates = queries.filter(q => q.sql.startsWith('UPDATE users') && q.sql.includes('password_hash'));
             expect(updates).toHaveLength(1);
             expect(updates[0].sql).toContain('password_hash');
-            const m = updates[0].sql.match(/tokens_valid_after = \$(\d+)/);
+            const m = updates[0].sql.match(/tokens_valid_after = GREATEST\(tokens_valid_after \+ INTERVAL '1 millisecond', \$(\d+)\)/);
             expect(m).not.toBeNull();
             const at = (updates[0].params as unknown[])[Number(m![1]) - 1];
             expect(at).toBeInstanceOf(Date);
-            expect((at as Date).getTime()).toBeGreaterThanOrEqual(before);
+            expect((at as Date).getTime()).toBeGreaterThan(before);
+            expect((at as Date).getTime() % 1000).toBe(0);
+        });
+
+        test('저장이 정한 시각보다 늦게 끝나면 무효화 시각만 다시 올린다 — 비밀번호·역할은 두 번 쓰지 않는다', async () => {
+            const start = Date.UTC(2026, 11, 24, 6, 0, 0, 900);
+            const now = jest.spyOn(Date, 'now').mockReturnValue(start);
+            mockQuery.mockImplementation(async (sql: string, params?: unknown[]) => {
+                queries.push({ sql, params });
+                if (sql.startsWith('UPDATE users') && sql.includes('password_hash')) now.mockReturnValue(start + 300);
+                return { rowCount: 1, rows: [USER_ROW] };
+            });
+            try {
+                await manager.updateUser('92', { password: 'new-secret-1', role: 'admin' });
+            } finally {
+                now.mockRestore();
+            }
+            const updates = queries.filter(q => q.sql.startsWith('UPDATE users'));
+            expect(updates).toHaveLength(2);
+            expect(updates[1].sql).toBe("UPDATE users SET tokens_valid_after = GREATEST(tokens_valid_after + INTERVAL '1 millisecond', $1) WHERE id = $2 AND tokens_valid_after = $3");
+            expect(updates[1].params).toEqual([new Date(Date.UTC(2026, 11, 24, 6, 0, 2)), '92', new Date(Date.UTC(2026, 11, 24, 6, 0, 1))]);
         });
     });
 
@@ -166,15 +186,18 @@ describe('UserManager 계정 조회·비밀번호 변경', () => {
     describe('changePassword — 토큰 무효화 원자성', () => {
         test('한 UPDATE 에 password_hash 와 tokens_valid_after 를 함께 쓴다', async () => {
             const before = Date.now();
-            await expect(manager.changePassword('92', 'new-secret-1')).resolves.toBe(true);
-            const updates = queries.filter(q => q.sql.startsWith('UPDATE users'));
+            const cutAt = await manager.changePassword('92', 'new-secret-1');
+            const updates = queries.filter(q => q.sql.startsWith('UPDATE users') && q.sql.includes('password_hash'));
             expect(updates).toHaveLength(1);
-            expect(updates[0].sql).toBe('UPDATE users SET password_hash = $1, updated_at = $2, tokens_valid_after = $3 WHERE id = $4');
-            const [hash, , at, id] = updates[0].params as [string, string, Date, string];
+            expect(updates[0].sql).toBe("UPDATE users SET password_hash = $1, updated_at = $2, tokens_valid_after = GREATEST(tokens_valid_after + INTERVAL '1 millisecond', $3) WHERE id = $4 AND (tokens_valid_after IS NULL OR tokens_valid_after <= $5)");
+            const [hash, , at, id, verifiedAt] = updates[0].params as [string, string, Date, string, Date];
             expect(await bcrypt.compare('new-secret-1', hash)).toBe(true);
             expect(at).toBeInstanceOf(Date);
-            expect(at.getTime()).toBeGreaterThanOrEqual(before);
+            expect(at.getTime()).toBeGreaterThan(before);
+            expect(at.getTime() % 1000).toBe(0);
+            expect(cutAt).toBeGreaterThanOrEqual(at.getTime());
             expect(id).toBe('92');
+            expect(verifiedAt.getTime()).toBeLessThanOrEqual(at.getTime());
         });
 
         test('UPDATE 가 실패하면(예: 194 미적용) 던지고 다른 UPDATE 로 비밀번호만 바꾸지 않는다', async () => {

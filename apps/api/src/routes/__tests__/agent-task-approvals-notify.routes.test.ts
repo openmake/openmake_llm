@@ -6,7 +6,7 @@ const pending = { approvalId: 'apv1', taskId: 't1', userId: 'owner', toolName: '
 const registry = {
     get: jest.fn(async () => pending),
     reassign: jest.fn(async () => true),
-    recent: jest.fn(async () => [{ approval_id: 'apv1', task_id: 't1', user_id: 'owner' }]),
+    find: jest.fn(async (): Promise<Record<string, unknown> | undefined> => pending),
     revoke: jest.fn(async () => 'revoked'),
 };
 jest.mock('../../services/task-sandbox/approval-gate', () => ({ getApprovalRegistry: () => registry }));
@@ -63,5 +63,36 @@ describe('승인 변경 알림', () => {
         await handler('/approvals/:approvalId/reassign')({ params: { approvalId: 'apv1' }, body: { toUserId: 'peer' }, user: { id: 'admin1', role: 'admin' } }, res2, jest.fn());
         expect(res2.statusCode).toBe(404);
         expect(notify).not.toHaveBeenCalled();
+    });
+});
+
+/** 보안 점검 A1-4 — 종전에는 남의 승인 id 를 알면 철회할 수 있었다(최근 목록에 없으면 검사를 건너뛰었다). */
+describe('승인 철회의 주체', () => {
+    const revoke = async (user: { id: string; role: string }) => {
+        const res = mockRes();
+        const next = jest.fn();
+        await handler('/approvals/:approvalId/revoke')({ params: { approvalId: 'apv1' }, body: {}, user }, res, next);
+        return { res, error: next.mock.calls[0]?.[0] };
+    };
+
+    it('소유자도 담당자도 아니면 거절하고, 철회도 알림도 하지 않는다', async () => {
+        const { error } = await revoke({ id: 'stranger', role: 'user' });
+        expect(error?.message).toBe('이 승인에 대한 권한이 없습니다');
+        expect(registry.revoke).not.toHaveBeenCalled();
+        expect(notify).not.toHaveBeenCalled();
+    });
+
+    it('담당자는 철회할 수 있고 소유자에게 알린다', async () => {
+        registry.find.mockResolvedValueOnce({ ...pending, assigneeUserId: 'peer' });
+        expect((await revoke({ id: 'peer', role: 'user' })).res.statusCode).toBe(200);
+        expect(registry.revoke).toHaveBeenCalledWith('apv1', 'peer', false);
+        expect(notify).toHaveBeenCalledWith({ userId: 'owner', taskId: 't1', approvalId: 'apv1', reason: 'revoked' });
+    });
+
+    it('관리자는 관리자 자격으로 철회하고, 없는 승인은 404 다', async () => {
+        expect((await revoke({ id: 'root', role: 'admin' })).res.statusCode).toBe(200);
+        expect(registry.revoke).toHaveBeenCalledWith('apv1', 'root', true);
+        registry.find.mockResolvedValueOnce(undefined);
+        expect((await revoke({ id: 'root', role: 'admin' })).res.statusCode).toBe(404);
     });
 });

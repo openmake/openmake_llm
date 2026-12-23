@@ -65,7 +65,7 @@ describe('executeTurnToolCalls — 실행 중 표식', () => {
     });
 
     it('읽기 전용 도구는 표식을 남기지 않는다', async () => {
-        const { args } = input({ toolCalls: [{ id: 'c1', function: { name: 'mcp_read_resource', arguments: {} } }] });
+        const { args } = input({ toolCalls: [{ id: 'c1', function: { name: 'task_history', arguments: {} } }] });
         await executeTurnToolCalls(args);
         expect(order).toEqual(['run', 'step']);
     });
@@ -89,7 +89,7 @@ describe('executeTurnToolCalls — 실행 중 표식', () => {
 describe('executeTurnToolCalls — 결과 불명 호출', () => {
     const calls = [
         { id: 'c1', function: { name: 'od::create', arguments: { title: 'a' } } },
-        { id: 'c2', function: { name: 'mcp_read_resource', arguments: {} } },
+        { id: 'c2', function: { name: 'task_history', arguments: {} } },
     ];
     const toolMessages = (conversation: ChatMessage[]) => conversation.filter((m) => m.role === 'tool');
 
@@ -178,7 +178,7 @@ describe('executeTurnToolCalls — 외부 도구 실행 영수증·멱등 키', 
     });
 
     it('읽기 전용 도구는 영수증도 멱등 키도 없다', async () => {
-        const { args } = input({ toolCalls: [{ id: 'c1', function: { name: 'mcp_read_resource', arguments: {} } }] });
+        const { args } = input({ toolCalls: [{ id: 'c1', function: { name: 'task_history', arguments: {} } }] });
         await executeTurnToolCalls(args);
         expect(startReceipt).not.toHaveBeenCalled();
         expect(keysSeen).toEqual([undefined]);

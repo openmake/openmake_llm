@@ -51,8 +51,19 @@ export const RL_AUTH = {
 } as const;
 
 /**
+ * 토큰 갱신(POST /api/auth/refresh) 레이트 리밋(보안 점검 H-1) — 한 사람이 한 주소에서 부르는 횟수다. 정상 클라이언트는 액세스
+ * 토큰(15분)이 만료될 때만 부르고 탭끼리는 잠금으로 한 번만 부르므로, 세션 상한(5개)이 한 주소에 모두 있어도 창마다 열 번 안팎이다.
+ * 서명이 맞는 refresh 가 없는 요청은 주소로만 센다(같은 공유기 뒤의 만료된 화면들이 나눠 쓰므로 넉넉하게).
+ */
+export const RL_AUTH_REFRESH = {
+    windowMs: WINDOW_15M,
+    ipLimit: Number(process.env.RL_AUTH_REFRESH_IP) || 300,
+    userLimit: Number(process.env.RL_AUTH_REFRESH_USER) || 60,
+} as const;
+
+/**
  * 로그인 실패 계정 잠금(W3 S7) — IP 가 아닌 계정 단위. 연속 THRESHOLD 회 틀리면 LOCK_MS 동안 로그인 거부.
- * 운영(production) 기본 ON, dev/test 기본 OFF — `AUTH_LOCKOUT_ENABLED=true|false` 로 명시 가능.
+ * 기본 ON, NODE_ENV 가 development·test 일 때만 기본 OFF —`AUTH_LOCKOUT_ENABLED=true|false` 로 명시 가능.
  */
 export const AUTH_LOCKOUT = {
     ENABLED: boolEnvDefault(process.env.AUTH_LOCKOUT_ENABLED, true),
@@ -314,6 +325,7 @@ const SAFE_32BIT_MS = 2_147_483_647;
 const _windowMsInvariant = [
     { name: 'RL_GENERAL', cfg: RL_GENERAL },
     { name: 'RL_AUTH', cfg: RL_AUTH },
+    { name: 'RL_AUTH_REFRESH', cfg: RL_AUTH_REFRESH },
     { name: 'RL_CHAT', cfg: RL_CHAT },
     { name: 'RL_MESSAGE_IMAGES', cfg: RL_MESSAGE_IMAGES },
     { name: 'RL_RESEARCH', cfg: RL_RESEARCH },

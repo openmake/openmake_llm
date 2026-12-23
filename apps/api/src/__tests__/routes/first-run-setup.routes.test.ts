@@ -80,7 +80,7 @@ describe('first-run-setup.routes', () => {
         expect(r.status).toBe(200);
         expect(r.body.data.completed).toBe(true);
         expect(createUser).toHaveBeenCalledWith({
-            email: 'owner@example.com', password: 'Str0ng!pass', role: 'admin',
+            email: 'owner@example.com', password: 'Str0ng!pass', role: 'admin', emailVerified: true,
         });
         expect(settingsUpdate).toHaveBeenCalledWith(
             { LLM_BASE_URL: 'http://127.0.0.1:13401', LLM_API_KEY: 'sk-master-key' },

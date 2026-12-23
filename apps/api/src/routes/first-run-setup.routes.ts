@@ -85,6 +85,7 @@ async function runSetup(req: Request, res: Response): Promise<void> {
         email: body.adminEmail,
         password: body.adminPassword,
         role: 'admin',
+        emailVerified: true,
     });
     if (!admin) {
         res.status(400).json(badRequest('해당 이메일의 사용자가 이미 존재합니다'));

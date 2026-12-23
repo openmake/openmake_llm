@@ -411,7 +411,7 @@ describe('file-kinds', () => {
             try {
                 fs.writeFileSync(path.join(tmp, 'hello.txt'), 'world');
                 // 블록된 FS 호출 — 끝나지 않는 약속으로 바꾼다(fs-timeout.test.ts 와 같은 방식).
-                jest.spyOn(nodeFs.promises, c.input.kind === 'read' ? 'readFile' : 'readdir').mockImplementation((() => new Promise(() => { /* never */ })) as never);
+                jest.spyOn(nodeFs.promises, c.input.kind === 'read' ? 'open' : 'readdir').mockImplementation((() => new Promise(() => { /* never */ })) as never);
                 const core = new Core({ folder: tmp, confirm: async () => 'no', sandboxProfileDir: tmp });
                 const m: BridgeMsg = c.input.kind === 'read' ? { kind: 'read', path: 'hello.txt' } : { kind: c.input.kind };
                 expect(await exec(core, m)).toStrictEqual({ ok: false, error: c.expect.error });

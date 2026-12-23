@@ -32,6 +32,9 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // 비밀번호가 거절됐는지(401) — 소셜 로그인이 붙으면서 가입 때 비밀번호가 폐기된 계정일 수 있어 그 길을 안내한다.
+  // 계정이 있는지는 알 수 없으므로 모든 401 에 같은 문구를 보인다.
+  const [passwordRejected, setPasswordRejected] = useState(false);
   const [availableProviders, setAvailableProviders] = useState<string[]>([]);
   useEffect(() => {
     const request = new AbortController();
@@ -62,6 +65,11 @@ export default function LoginPage() {
   const ssoQuery = ssoClient ? `?client=${encodeURIComponent(ssoClient)}` : "";
   // 공유 대화·설치 화면에서 온 로그인: 정해진 화면으로만 돌아간다(그 밖의 값은 무시).
   const [returnPath, setReturnPath] = useState<string | null>(null);
+  // 소셜 로그인 콜백이 실패하면 ?error=<코드> 로 돌아온다 — 코드 원문은 주소에서 온 값이라 화면에 싣지 않는다.
+  useEffect(() => {
+    const code = new URLSearchParams(window.location.search).get("error");
+    if (code) setError(t(code === "email_required" ? "oauthEmailRequired" : "oauthFailed"));
+  }, [t]);
   useEffect(() => {
     setReturnPath(safeReturnPath(new URLSearchParams(window.location.search).get("next")));
   }, []);
@@ -92,6 +100,7 @@ export default function LoginPage() {
   const submit = async () => {
     setLoading(true);
     setError(null);
+    setPasswordRejected(false);
     try {
       await ApiClient.post(AUTH_LOGIN_PATH, { email, password });
       gaEvent(GA_EVENTS.login, { method: "password" });
@@ -101,6 +110,7 @@ export default function LoginPage() {
       afterLogin();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : t("loginFailed"));
+      setPasswordRejected(err instanceof ApiError && err.status === 401);
     } finally {
       setLoading(false);
     }
@@ -148,6 +158,11 @@ export default function LoginPage() {
           {error && (
             <div className="mb-4 rounded-md bg-danger-soft px-3 py-2 text-xs text-danger">
               {error}
+              {passwordRejected && oauthButtons.length > 0 && (
+                <p className="mt-1 text-fg-2">
+                  {t("socialLoginHint", { providers: oauthButtons.map(([, { label }]) => label).join(" · ") })}
+                </p>
+              )}
             </div>
           )}
 

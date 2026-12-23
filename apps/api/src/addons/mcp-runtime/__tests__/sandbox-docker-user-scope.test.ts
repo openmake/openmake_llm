@@ -125,6 +125,11 @@ describe('MCP 샌드박스 운영 기본값·사용자 서버 격리 (S2)', () =
         process.env.NODE_ENV = 'test';
         delete process.env.MCP_SANDBOX_ENABLED;
         expect(defaultSandboxConfig().enabled).toBe(false);
+        // NODE_ENV 를 빠뜨렸거나 다른 이름을 쓴 서버는 운영과 같다
+        process.env.NODE_ENV = 'staging';
+        expect(defaultSandboxConfig().enabled).toBe(true);
+        delete process.env.NODE_ENV;
+        expect(defaultSandboxConfig().enabled).toBe(true);
     });
 
     it('(f) 사용자 서버 spawn 이 MCP_SANDBOX_REQUIRED 로 거부되면 mcp_server.spawn_refused 감사 1건', async () => {

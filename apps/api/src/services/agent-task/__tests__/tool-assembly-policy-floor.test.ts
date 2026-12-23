@@ -96,8 +96,8 @@ describe('assembleAgentTools — 결과를 쓰려면 다른 도구가 필요한 
 
     it('none: 필요 도구가 모두 막힌 도구는 빠지고, 하나라도 열렸거나 선언이 없는 도구는 남는다', async () => {
         // mcp_list_tools(→ mcp_call)·srv_lister(→ srv:: 둘) 는 빠진다. mixed_lister 는 web_search 가 열려 남고,
-        // resources·prompts 메타 도구와 web_search 는 선언이 없어 영향이 없다.
-        expect(names(await legacy('none'))).toEqual(['absent_lister', 'mcp_get_prompt', 'mcp_list_resources', 'mcp_read_resource', 'mixed_lister', 'web_search']);
+        // 리소스 읽기·프롬프트 가져오기는 인자를 외부 서버로 보내 바닥으로 빠지고, 리소스 목록과 web_search 는 영향이 없다.
+        expect(names(await legacy('none'))).toEqual(['absent_lister', 'mcp_list_resources', 'mixed_lister', 'web_search']);
     });
 
     it.each(['high-risk', 'all'] as const)('%s: 바닥 거절이 없으니 선언된 도구도 그대로 노출한다', async (policy) => {
@@ -114,7 +114,7 @@ describe('assembleAgentTools — 결과를 쓰려면 다른 도구가 필요한 
         const r = await assembleAgentTools({ mcpTools: listers, taskRuntime: runtime, sandboxCfg, goal: 'g' });
         expect(names(r)).not.toContain('mcp_list_tools');
         expect(r.extraToolNames.has('mcp_list_tools')).toBe(false);
-        expect(names(r)).toEqual(expect.arrayContaining(['mcp_list_resources', 'mcp_read_resource', 'mcp_get_prompt', 'web_search']));
+        expect(names(r)).toEqual(expect.arrayContaining(['mcp_list_resources', 'web_search']));
     });
 
     it('목록에서만 뺀다 — 이름으로 불러도 실행 게이트는 막지 않는다(읽기 전용이라 바닥이 아니다)', () => {

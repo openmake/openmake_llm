@@ -55,6 +55,7 @@ function ToastBridge({ onBeforeShow }: { onBeforeShow: () => void }) {
         const action = request.action;
         dismiss = showToast({
           uniqueID: request.id,
+          onHide: (reason) => { if (reason === "manual") request.onClose?.(); },
           type: tone === "error" ? "error" : "info",
           // 되돌리기가 있는 알림은 누를 틈을 조금 더 준다(error 는 Astryx 기본대로 닫을 때까지 남는다)
           ...(action && tone !== "error" ? { autoHideDuration: TOAST_ACTION_HIDE_MS } : {}),

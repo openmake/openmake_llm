@@ -81,6 +81,14 @@
         "adm-zip": "^0.6.1",
         "kordoc": {
             "zod": "^4.6.6"
+        },
+        "glob@13": "^14.0.9",
+        "test-exclude": {
+            "glob": "^14.0.9",
+            "minimatch": "^11.0.22"
+        },
+        "linkedom": {
+            "htmlparser2": "^11.0.0"
         }
     },
     "allowScripts": {

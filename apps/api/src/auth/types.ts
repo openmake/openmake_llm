@@ -10,7 +10,7 @@
  * @description
  * - JWTPayload: 액세스/리프레시 토큰 페이로드
  * - OAuthTokenResponse: OAuth 토큰 교환 응답
- * - GoogleUserInfo / GitHubUser / GitHubEmail: 소셜 로그인 사용자 정보
+ * - GoogleUserInfo / GitHubEmail: 소셜 로그인 사용자 정보
  */
 
 import { UserRole } from '../data/user-manager';
@@ -71,26 +71,10 @@ export interface GoogleUserInfo {
     name?: string;
     /** 프로필 사진 URL */
     picture?: string;
-    /** 이메일 인증 여부 */
+    /** 이메일 인증 여부 — v2 userinfo(GOOGLE_OAUTH.USERINFO_URL)가 주는 이름 */
+    verified_email?: boolean;
+    /** 이메일 인증 여부 — OIDC(v3 userinfo·id_token)의 이름 */
     email_verified?: boolean;
-}
-
-/**
- * GitHub OAuth 사용자 정보
- * GitHub user API 응답
- * @interface GitHubUser
- */
-export interface GitHubUser {
-    /** GitHub 사용자 숫자 ID */
-    id: number;
-    /** GitHub 로그인 사용자명 */
-    login: string;
-    /** 공개 이메일 (비공개일 수 있음) */
-    email?: string;
-    /** 표시 이름 */
-    name?: string;
-    /** 프로필 아바타 URL */
-    avatar_url?: string;
 }
 
 /**

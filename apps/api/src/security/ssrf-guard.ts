@@ -28,7 +28,11 @@ const BLOCKED_IPV4_CIDRS = [
 
 const REDIRECT_STATUS_CODES = new Set([301, 302, 303, 307, 308]);
 
-export type DnsResolver = (hostname: string) => Promise<{ address: string }>;
+/** 이름 → 주소. 여러 주소를 돌려주면 전부 검사한다(하나라도 차단 대역이면 거절 — 허용목록 예외는 resolveAllowedAddress). */
+export type DnsResolver = (hostname: string) => Promise<{ address: string } | readonly { address: string }[]>;
+
+/** 기본 조회 — 첫 주소만 보면 공개 주소와 내부 주소를 함께 내는 이름이 통과하므로 모든 주소를 받는다. */
+const lookupAllAddresses: DnsResolver = (hostname) => dns.lookup(hostname, { all: true });
 
 function ipToNumber(ip: string): number {
     const octets = ip.split('.').map(part => Number(part));
@@ -325,7 +329,42 @@ export function isAllowlistedHost(hostname: string, address: string, port?: stri
     return false;
 }
 
-export async function validateOutboundUrl(rawUrl: string, resolver: DnsResolver = dns.lookup): Promise<URL> {
+/**
+ * 스킴과 해석된 **모든** 주소를 검사하고, 연결을 고정할 주소를 돌려준다. 하나라도 차단 대역이면(허용목록 예외 제외)
+ * 던진다 — 공개 주소와 내부 주소를 함께 내는 이름은 믿지 않는다.
+ *
+ * 허용목록이 연 주소가 있고 나머지가 **모두** 차단 대역이면 거절하지 않고 연 주소로만 고정한다(H-6) — `localhost` 는
+ * `127.0.0.1` 과 `::1` 을 함께 내는데 허용목록의 IPv4·CIDR 항목은 `::1` 에 걸리지 않는다. 열지 않은 주소로는 연결하지 않는다.
+ */
+async function resolveAllowedAddress(url: URL, rawUrl: string, resolver: DnsResolver): Promise<string> {
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+        const message = `${SSRF_BLOCKED_PREFIX}: scheme not allowed: ${url.protocol}`;
+        logger.warn(message, { rawUrl: redactUrlForLog(rawUrl) });
+        throw new Error(message);
+    }
+
+    const resolved = await resolver(url.hostname);
+    const addresses = (Array.isArray(resolved) ? resolved : [resolved]).map((entry: { address: string }) => entry.address);
+    if (addresses.length === 0) {
+        const message = `${SSRF_BLOCKED_PREFIX}: no address resolved`;
+        logger.warn(message, { rawUrl: redactUrlForLog(rawUrl), hostname: url.hostname });
+        throw new Error(message);
+    }
+    const listed = addresses.filter((address) => isAllowlistedHost(url.hostname, address, effectivePort(url)));
+    const blocked = addresses.filter((address) => isBlockedIP(address) && !listed.includes(address));
+    if (blocked.length > 0 && (listed.length === 0 || listed.length + blocked.length < addresses.length)) {
+        const message = `${SSRF_BLOCKED_PREFIX}: resolved to blocked IP range: ${blocked[0]}`;
+        logger.warn(message, { rawUrl: redactUrlForLog(rawUrl), hostname: url.hostname, address: blocked[0] });
+        throw new Error(message);
+    }
+    const address = blocked.length > 0 ? listed[0] : addresses[0];
+    if (isBlockedIP(address)) {
+        logger.info('SSRF allowlist bypass: host explicitly allowed', { rawUrl: redactUrlForLog(rawUrl), hostname: url.hostname, address });
+    }
+    return address;
+}
+
+export async function validateOutboundUrl(rawUrl: string, resolver: DnsResolver = lookupAllAddresses): Promise<URL> {
     return (await resolveOutboundUrl(rawUrl, resolver)).url;
 }
 
@@ -335,28 +374,10 @@ export async function validateOutboundUrl(rawUrl: string, resolver: DnsResolver 
  */
 export async function resolveOutboundUrl(
     rawUrl: string,
-    resolver: DnsResolver = dns.lookup,
+    resolver: DnsResolver = lookupAllAddresses,
 ): Promise<{ url: URL; address: string }> {
     const url = new URL(rawUrl);
-
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-        const message = `${SSRF_BLOCKED_PREFIX}: scheme not allowed: ${url.protocol}`;
-        logger.warn(message, { rawUrl: redactUrlForLog(rawUrl) });
-        throw new Error(message);
-    }
-
-    const { address } = await resolver(url.hostname);
-    if (isBlockedIP(address)) {
-        if (isAllowlistedHost(url.hostname, address, effectivePort(url))) {
-            logger.info('SSRF allowlist bypass: host explicitly allowed', { rawUrl: redactUrlForLog(rawUrl), hostname: url.hostname, address });
-        } else {
-            const message = `${SSRF_BLOCKED_PREFIX}: resolved to blocked IP range: ${address}`;
-            logger.warn(message, { rawUrl: redactUrlForLog(rawUrl), hostname: url.hostname, address });
-            throw new Error(message);
-        }
-    }
-
-    return { url, address };
+    return { url, address: await resolveAllowedAddress(url, rawUrl, resolver) };
 }
 
 /**
@@ -408,28 +429,13 @@ export function stripCredentialHeaders(headers: HeadersInit): Record<string, str
 export async function safeFetch(
     rawUrl: string,
     init?: RequestInit,
-    resolver: DnsResolver = dns.lookup
+    resolver: DnsResolver = lookupAllAddresses
 ): Promise<Response> {
     let currentUrl = rawUrl;
 
     for (let redirectCount = 0; redirectCount < SSRF_LIMITS.MAX_REDIRECTS; redirectCount += 1) {
         const url = new URL(currentUrl);
-        if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-            const message = `${SSRF_BLOCKED_PREFIX}: scheme not allowed: ${url.protocol}`;
-            logger.warn(message, { rawUrl: redactUrlForLog(currentUrl) });
-            throw new Error(message);
-        }
-
-        const { address } = await resolver(url.hostname);
-        if (isBlockedIP(address)) {
-            if (isAllowlistedHost(url.hostname, address, effectivePort(url))) {
-                logger.info('SSRF allowlist bypass: host explicitly allowed', { rawUrl: redactUrlForLog(currentUrl), hostname: url.hostname, address });
-            } else {
-                const message = `${SSRF_BLOCKED_PREFIX}: resolved to blocked IP range: ${address}`;
-                logger.warn(message, { rawUrl: redactUrlForLog(currentUrl), hostname: url.hostname, address });
-                throw new Error(message);
-            }
-        }
+        const address = await resolveAllowedAddress(url, currentUrl, resolver);
 
         // DNS Rebinding 방어: undici Agent의 connect.lookup으로 resolved IP를 고정.
         // URL hostname이 보존되므로 HTTPS SNI/인증서 검증이 정상 동작.
@@ -489,7 +495,7 @@ export async function safeFetch(
  * MCP SDK 는 이 fetch 를 redirect:'manual' 로 불러 same-origin 리다이렉트만 따라간다 — `safeFetch` 가 그 값을 존중한다.
  */
 export function createPinnedFetch(
-    resolver: DnsResolver = dns.lookup,
+    resolver: DnsResolver = lookupAllAddresses,
 ): (input: string | URL | Request, init?: RequestInit) => Promise<Response> {
     return async (input, init) => {
         if (typeof input === 'string' || input instanceof URL) {

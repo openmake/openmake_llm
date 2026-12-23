@@ -11,6 +11,7 @@ import { Request, Response } from 'express';
 import { csvCell } from '../utils/csv';
 import { getPool } from '../data/models/unified-database';
 import { createLogger } from '../utils/logger';
+import { containsPattern, LIKE_ESCAPE } from '../utils/sql-like';
 import { success, internalError } from '../utils/api-response';
 import { CAPACITY } from '../config/runtime-limits';
 import { PAGINATION } from '../config/http-data-limits';
@@ -30,7 +31,7 @@ export async function getConversations(req: Request, res: Response): Promise<voi
         const endDate = req.query.endDate as string | undefined;
         const date = req.query.date as string | undefined; // Legacy single date support
         const role = req.query.role as string | undefined;
-        const search = req.query.search as string | undefined;
+        const search = typeof req.query.search === 'string' ? req.query.search : undefined;
 
         const conditions: string[] = [];
         const params: unknown[] = [];
@@ -54,8 +55,8 @@ export async function getConversations(req: Request, res: Response): Promise<voi
             params.push(role);
         }
         if (search) {
-            conditions.push(`cm.content ILIKE $${paramIdx++}`);
-            params.push(`%${search}%`);
+            conditions.push(`cm.content ILIKE $${paramIdx++} ${LIKE_ESCAPE}`);
+            params.push(containsPattern(search));
         }
 
         const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';

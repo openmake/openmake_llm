@@ -334,7 +334,7 @@ async function scrapeWithFetch(
         }
 
         // 페이지가 선언한 문자셋으로 푼다 — text() 는 늘 UTF-8 이라 EUC-KR 페이지가 깨졌다
-        const html = await readResponseText(response);
+        const html = await readResponseText(response, SCRAPER_CONFIG.MAX_BODY_BYTES);
         const result = parseHtmlToMarkdown(html, url, onlyMainContent);
         const finalUrl = finalPageUrl(url, response.url);
         return finalUrl === url ? result : { ...result, finalUrl };
@@ -426,10 +426,11 @@ export async function mapSiteUrls(url: string, options: MapOptions = {}): Promis
         const sitemapUrl = `${baseOrigin}/sitemap.xml`;
         const response = await safeFetch(sitemapUrl, {
             headers: { 'User-Agent': SCRAPER_CONFIG.USER_AGENT },
+            signal: AbortSignal.timeout(SCRAPER_CONFIG.AUX_FETCH_TIMEOUT_MS),
         });
 
         if (response.ok) {
-            const xml = await response.text();
+            const xml = await readResponseText(response, SCRAPER_CONFIG.MAX_BODY_BYTES);
             const locRegex = /<loc>(.*?)<\/loc>/gi;
             let match;
             while ((match = locRegex.exec(xml)) !== null && urls.size < limit) {
@@ -448,10 +449,11 @@ export async function mapSiteUrls(url: string, options: MapOptions = {}): Promis
         try {
             const response = await safeFetch(url, {
                 headers: { 'User-Agent': SCRAPER_CONFIG.USER_AGENT },
+                signal: AbortSignal.timeout(SCRAPER_CONFIG.AUX_FETCH_TIMEOUT_MS),
             });
 
             if (response.ok) {
-                const html = await response.text();
+                const html = await readResponseText(response, SCRAPER_CONFIG.MAX_BODY_BYTES);
                 const hrefRegex = /href="(https?:\/\/[^"]+)"/gi;
                 let match;
                 while ((match = hrefRegex.exec(html)) !== null && urls.size < limit) {

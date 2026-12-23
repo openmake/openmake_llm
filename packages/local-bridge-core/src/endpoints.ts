@@ -51,6 +51,11 @@ export function isPlainRemoteHttp(address: unknown): boolean {
     return !!u && u.protocol === 'http:' && !LOOPBACK_HOSTS.has(u.hostname);
 }
 
+/** PURE: 브리지가 붙을 주소가 암호화 없이 이 PC 밖으로 나가는가 — `ws://` 로 적은 주소도 `http://` 와 같게 본다. */
+export function isPlainRemoteBridge(serverUrl: string): boolean {
+    return isPlainRemoteHttp(serverUrl.trim().replace(/^ws/i, 'http'));
+}
+
 const validPort = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v > 0 && v < 65536;
 
 /** PURE: 넣은 주소 + 서버가 알려 준 포트 → 연결 주소와 웹 주소. 주소가 잘못됐으면 던진다. */

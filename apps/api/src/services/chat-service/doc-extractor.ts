@@ -17,6 +17,7 @@ import { promisify } from 'util';
 import { createLogger } from '../../utils/logger';
 import { DOC_EXTRACT_LIMITS, FILE_ATTACH_LIMITS } from '../../config/runtime-limits';
 import type { AttachedFileInput } from './attach-context';
+import { extractPdfMarkdown } from './pdf-text-process';
 import type { SupportedFileType } from 'officeparser';
 
 const logger = createLogger('DocExtractor');
@@ -72,7 +73,7 @@ export function isTextAttachment(name: string, type: string | undefined, buf: Bu
 
 /**
  * Promise 에 타임아웃을 건다. 초과 시 reject (원 작업은 백그라운드에 남을 수 있으나 호출자가 graceful 처리).
- * PDF 는 JVM child process 라 강제 종료가 어려워, 과대 파일은 MAX_BYTES_PER_FILE 로 사전 차단한다.
+ * 자식 프로세스를 띄우는 추출은 여기에 기대지 않고 스스로 끝낸다(PDF — pdf-text-process, OCR — execFile timeout).
  */
 function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
     return new Promise<T>((resolve, reject) => {
@@ -84,33 +85,21 @@ function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
     });
 }
 
-/** PDF → markdown (opendataloader-pdf, JVM). 입력은 파일 경로만 받으므로 임시파일 경유. */
+/** PDF → markdown (opendataloader-pdf, JVM — pdf-text-process). 텍스트가 거의 없으면 스캔본으로 보고 OCR. */
 async function extractPdf(buf: Buffer): Promise<string> {
-    const { convert } = await import('@opendataloader/pdf');
-    const tmp = path.join(os.tmpdir(), `om-pdf-${crypto.randomUUID()}.pdf`);
-    await fs.writeFile(tmp, buf);
+    const text = await extractPdfMarkdown(buf, DOC_EXTRACT_LIMITS.PDF_TIMEOUT_MS);
+    // 텍스트 레이어가 충분하면 그대로 사용. 추출량이 매우 적으면 스캔본(이미지 PDF)으로
+    // 보고 OCR 폴백 — opendataloader 는 OCR 미지원이므로 officeparser+tesseract 로 재시도.
+    if (text.trim().length >= DOC_EXTRACT_LIMITS.PDF_MIN_TEXT_CHARS || !DOC_EXTRACT_LIMITS.OCR_ENABLED) {
+        return text;
+    }
+    logger.info(`[DocExtract] PDF 텍스트 레이어 부족(${text.trim().length}자) — 스캔본 의심, OCR 폴백 시도`);
     try {
-        const out = await withTimeout(
-            convert(tmp, { format: 'markdown', toStdout: true, quiet: true }),
-            DOC_EXTRACT_LIMITS.PDF_TIMEOUT_MS,
-            'PDF',
-        );
-        const text = typeof out === 'string' ? out : '';
-        // 텍스트 레이어가 충분하면 그대로 사용. 추출량이 매우 적으면 스캔본(이미지 PDF)으로
-        // 보고 OCR 폴백 — opendataloader 는 OCR 미지원이므로 officeparser+tesseract 로 재시도.
-        if (text.trim().length >= DOC_EXTRACT_LIMITS.PDF_MIN_TEXT_CHARS || !DOC_EXTRACT_LIMITS.OCR_ENABLED) {
-            return text;
-        }
-        logger.info(`[DocExtract] PDF 텍스트 레이어 부족(${text.trim().length}자) — 스캔본 의심, OCR 폴백 시도`);
-        try {
-            const ocrText = await extractPdfOcr(buf);
-            return ocrText.trim().length > text.trim().length ? ocrText : text;
-        } catch (e) {
-            logger.warn(`[DocExtract] PDF OCR 폴백 실패: ${e instanceof Error ? e.message : e}`);
-            return text;
-        }
-    } finally {
-        await fs.unlink(tmp).catch(() => { /* noop */ });
+        const ocrText = await extractPdfOcr(buf);
+        return ocrText.trim().length > text.trim().length ? ocrText : text;
+    } catch (e) {
+        logger.warn(`[DocExtract] PDF OCR 폴백 실패: ${e instanceof Error ? e.message : e}`);
+        return text;
     }
 }
 

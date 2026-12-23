@@ -45,6 +45,11 @@ export interface AddonContribution {
     /** add-on 이 기여한 도구의 승인 위험 등급 (config/tool-policy.ts 의 등급 이름) */
     toolRisk?: Readonly<Record<string, string>>;
     /**
+     * 모델이 준 인자를 외부 서버(제3자 코드)로 보내는 도구 — 이름이 `서버::도구` 가 아니어도 승인·반출 판정이 외부 서버 도구와 같게 본다
+     * (config/tool-policy.ts isThirdPartyTool).
+     */
+    thirdPartyTools?: readonly string[];
+    /**
      * 키 도구의 결과를 쓰려면 모델이 부를 수 있어야 하는 도구들 (config/tool-policy.ts 가 읽는다).
      * 값 도구가 모두 막힌 실행에서는 키 도구도 모델에서 뺀다 — 결과를 받아 놓고 쓸 길이 없는 막다른 길을 두지 않는다.
      */
@@ -112,6 +117,10 @@ export function runFirstRunHooks(envPath: string): Array<{ label: string; applie
 
 export function contributedToolRisk(): Record<string, string> {
     return Object.assign({}, ...enabledContributions().map(c => c.toolRisk ?? {}));
+}
+
+export function contributedThirdPartyTools(): string[] {
+    return enabledContributions().flatMap(c => [...(c.thirdPartyTools ?? [])]);
 }
 
 export function contributedToolRequires(): Record<string, readonly string[]> {

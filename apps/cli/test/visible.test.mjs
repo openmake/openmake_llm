@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { DIST, fakeServer, runCli, tempHome } from './fake-server.mjs';
 
 const require = createRequire(import.meta.url);
-const { visibleLine, visibleText, visibleQuestion, visibleNumbered } = require(join(DIST, 'visible.js'));
+const { visibleCount, visibleLine, visibleText, visibleQuestion, visibleNumbered } = require(join(DIST, 'visible.js'));
 
 test('every hidden character becomes visible', () => {
   assert.equal(visibleLine('a\x1b[2K\rb\x08\x7f\t\n\0\x9b\x85'), 'a\\x1b[2K\\rb\\x08\\x7f\\t\\n\\x00\\u{9b}\\u{85}');
@@ -35,6 +35,31 @@ test('show --diff keeps the tabs of the changes, and nothing else hidden; the re
   assert.equal(code, 0);
   assert.ok(out.includes('+\tif ok {\\r\n+\t\trun()\\x1b[2K\\u{202e}\n'), JSON.stringify(out));
   assert.ok(out.includes('\na\\tb\n'), JSON.stringify(out));
+});
+
+test('a number from the server is printed as a number whatever its type', async (t) => {
+  for (const [v, n] of [[3, 3], [0, 0], ['7', 7], ['\x1b[2K', 0], ['3\x1b[2K', 0], [1.5, 0], [NaN, 0], [Infinity, 0], [null, 0], [undefined, 0], [['\x1b'], 0], [{ length: 1 }, 0]]) assert.equal(visibleCount(v), n, JSON.stringify(v));
+  const ESC = '\x1b]0;x\x07\x1b[2K';
+  const server = await fakeServer(t, (_method, url) => {
+    if (url.startsWith('/api/agent-tasks/task-1/share/preview')) {
+      return { preview: {
+        taskId: 'task-1', goal: 'g', result: 'r', status: 'completed', summary: { turns: ESC, toolCalls: `4${ESC}`, retries: ESC, diffs: 2, artifacts: ESC },
+        steps: [{ n: ESC, type: 'note', text: 't' }], diffs: ['ab', { length: ESC }], artifacts: [{ id: 'a', title: 'T', kind: 'md', body: { length: ESC } }],
+      } };
+    }
+    if (url === '/api/agent-tasks/task-1/subagents') return { traces: [{ traceId: 'x', origin: 'spawn_agents', subIndex: ESC, label: null, steps: { length: ESC, [Symbol.iterator]: null } }] };
+    if (url === '/api/agent-tasks/task-1/steps') return { steps: [], total: 0 };
+    if (url === '/api/agent-tasks/task-1') return { task: { id: 'task-1', status: 'completed' } };
+    return undefined;
+  });
+  const home = tempHome(t, { serverUrl: server.url });
+  const share = await runCli(home, ['share', 'task-1', '--preview']);
+  assert.match(share.out, /턴 0 · 도구 호출 0회 · diff 2건/);
+  assert.match(share.out, /본문 0자/);
+  assert.match(share.out, /변경분\x1b\[0m 2건 \(2자\)/);
+  const show = await runCli(home, ['show', 'task-1', '--steps']);
+  assert.match(show.out, /병렬 서브 #1/);
+  for (const { out } of [share, show]) assert.ok(!out.includes('\x1b]0;') && !out.includes('\x1b[2K'), JSON.stringify(out));
 });
 
 test('lines of a command are numbered and lines of a question are marked', () => {

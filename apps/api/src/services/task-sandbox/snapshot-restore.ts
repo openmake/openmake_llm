@@ -9,6 +9,7 @@ import type { TaskSandboxConfig } from '../../config/task-sandbox';
 import { SANDBOX_WORKSPACE_DIR } from './workspace-path';
 import { runProcess } from './sandbox';
 import { createLogger } from '../../utils/logger';
+import { oneShotContainer, removeOneShotContainer } from '../one-shot-container';
 
 const logger = createLogger('TaskSandbox');
 const WORKSPACE = SANDBOX_WORKSPACE_DIR;
@@ -28,9 +29,10 @@ export function buildSnapshotRestoreArgs(
     dstHostWorkdir: string,
     ref: string,
     cfg: TaskSandboxConfig,
+    identity: readonly string[] = [],
 ): string[] {
     if (!SNAPSHOT_REF_RE.test(ref)) throw new Error(`스냅숏 ref 형식이 아닙니다: ${ref}`);
-    const a: string[] = ['run', '--rm', '--init'];
+    const a: string[] = ['run', '--rm', '--init', ...identity];
     a.push('--network', 'none');
     a.push('--cap-drop', 'ALL', '--security-opt', 'no-new-privileges');
     a.push('--pids-limit', String(cfg.pidsLimit), '--memory', cfg.memory, '--memory-swap', cfg.memory, '--cpus', cfg.cpus);
@@ -54,8 +56,11 @@ export async function restoreWorkspaceSnapshot(
     cfg: TaskSandboxConfig,
 ): Promise<boolean> {
     try { await stat(join(srcHostWorkdir, '.git')); } catch { return false; }
-    const r = await runProcess(cfg.dockerPath, buildSnapshotRestoreArgs(srcHostWorkdir, dstHostWorkdir, ref, cfg),
+    const container = oneShotContainer('snapshot', cfg.execTimeoutMs);
+    const r = await runProcess(cfg.dockerPath, buildSnapshotRestoreArgs(srcHostWorkdir, dstHostWorkdir, ref, cfg, container.args),
         { timeoutMs: cfg.execTimeoutMs, outputCap: 8192 });
+    // CLI 만 죽으면 컨테이너가 새 작업 공간에 계속 쓴다 — 빈 작업 공간으로 진행하기 전에 지운다
+    if (r.timedOut) await removeOneShotContainer(cfg.dockerPath, container.name);
     if (r.exitCode !== 0) logger.info(`작업 공간 스냅숏 복원 안 됨 (${ref}): ${(r.stderr || r.stdout).trim().slice(0, 200)}`);
     return r.exitCode === 0;
 }

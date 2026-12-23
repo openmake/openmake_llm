@@ -328,3 +328,26 @@ test('OAuth 복귀(/?auth=callback) 뒤 로그인이 확인되면 보관한 공�
     }
   }
 });
+
+test('소셜 로그인이 거절돼 돌아오면(?error=) 이유를 알리고, 주소의 원문은 싣지 않는다', async () => {
+  const text = messages.auth.login;
+  const cases: Array<[string, string | null]> = [
+    ['?error=email_required', text.oauthEmailRequired],
+    ['?error=invalid_state', text.oauthFailed],
+    [`?error=${encodeURIComponent('<b>injected</b>')}`, text.oauthFailed],
+    ['', null],
+  ];
+  for (const [search, expected] of cases) {
+    const s = setup(`http://localhost/login${search}`);
+    try {
+      s.setHandler((c) => (c.path === '/api/auth/providers' ? ok({ providers: ['github'] }) : ok({ setupNeeded: false })));
+      await s.render(<LoginPage />);
+      await s.flush();
+      const shown = document.body.textContent ?? '';
+      for (const line of [text.oauthEmailRequired, text.oauthFailed]) assert.equal(shown.includes(line), line === expected, `${search} ${line}`);
+      assert.ok(!shown.includes('injected'));
+    } finally {
+      await s.cleanup();
+    }
+  }
+});

@@ -15,6 +15,7 @@
  */
 import * as crypto from 'crypto';
 import { safeFetch } from '../../security/ssrf-guard';
+import { ADDRESS_MESSAGES } from '../../config/install-address';
 import { createLogger } from '../../utils/logger';
 import { readBodyCapped } from './capped-body';
 import type { TreeEntry, TreeResult } from './git-fetcher';
@@ -108,6 +109,8 @@ export class ArchiveFetcher {
     private async doLoad(): Promise<{ sha: string; files: Map<string, Uint8Array> }> {
         const { maxArchiveBytes, maxTotalBytes, timeoutMs } = this.limits;
         const shown = this.url.split('?')[0]; // `?…` 에는 접근 값이 있을 수 있다
+        // 평문으로 받은 압축 파일은 중간에서 바꿔 넣을 수 있고, 그 안의 스킬·서버를 설치한다(https → http 리다이렉트는 safeFetch 가 막는다)
+        if (!/^https:/i.test(this.url.trim())) throw new Error(`ARCHIVE_HTTPS_REQUIRED: ${ADDRESS_MESSAGES.ARCHIVE_HTTPS_REQUIRED} (${shown})`);
         const res = await safeFetch(this.url, { signal: AbortSignal.timeout(timeoutMs) });
         if (!res.ok) {
             await res.body?.cancel().catch(() => undefined);

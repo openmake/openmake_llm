@@ -29,6 +29,30 @@ describe('buildReplayBundle', () => {
         expect(b.truncated).toBe(false);
     });
 
+    it('도구 호출 인자의 자격증명도 가린다 — 객체든 JSON 문자열이든, 다시 보낼 수 있는 모양은 지킨다', () => {
+        const secret = 'sk-abcdefghijklmnopqrstuvwxyz';
+        const args = {
+            command: `export OPENAI_API_KEY=${secret}`, headers: { Authorization: `Bearer ${secret}` }, api_key: 'plain-value',
+            env: [`TOKEN=${secret}`], key: 'Enter', keywords: ['검색어'], max_tokens: 10,
+        };
+        const redacted = {
+            command: 'export OPENAI_API_KEY=<redacted>', headers: { Authorization: 'Bearer <redacted:api-key>' }, api_key: '<redacted>',
+            env: ['TOKEN=<redacted:api-key>'], key: 'Enter', keywords: ['검색어'], max_tokens: 10,
+        };
+        const calls = [
+            { id: 'c1', type: 'function', function: { name: 'shell_exec', arguments: args } },
+            { id: 'c2', type: 'function', function: { name: 'shell_exec', arguments: JSON.stringify(args) } },
+            { id: 'c3', type: 'function', function: { name: 'shell_exec', arguments: `{잘린 JSON ${secret}` } },
+        ];
+        const b = buildReplayBundle(input({ messages: [{ role: 'assistant', content: '', tool_calls: calls }] }));
+        const out = b.messages[0].tool_calls as typeof calls;
+        expect(JSON.stringify(b)).not.toContain('abcdefghijklmnop');
+        expect(out[0]).toEqual({ id: 'c1', type: 'function', function: { name: 'shell_exec', arguments: redacted } });
+        expect(JSON.parse(out[1].function.arguments as string)).toEqual(redacted);
+        expect(out[2].function.arguments).toBe('{잘린 JSON <redacted:api-key>');
+        expect(args.api_key).toBe('plain-value'); // 원래 요청은 바꾸지 않는다
+    });
+
     it('상한을 넘으면 도구 결과부터, 그다음 오래된 대화를 자르고 system·마지막 user 는 남긴다', () => {
         const b = buildReplayBundle(input(), 800);
         expect(b.truncated).toBe(true);

@@ -115,7 +115,7 @@ describe('executeTurnToolCalls — 래퍼가 켜진 같은 결과 반복(W3 S4)'
         const conversation: ChatMessage[] = [{ role: 'user', content: 'g' }];
         const results: string[] = [];
         for (let i = 0; i < AGENT_TASK_LIMITS.TOOL_LOOP_WARN_SAME_RESULT; i++) {
-            const toolCalls = [call(`c${i}`, 'mcp_read_resource', { uri: 'res://same' })];
+            const toolCalls = [call(`c${i}`, 'mcp_list_resources', { uri: 'res://same' })];
             conversation.push({ role: 'assistant', content: '', tool_calls: toolCalls });
             await executeTurnToolCalls({
                 toolCalls, taskRuntime: null, sandboxCfg: { approvalPolicy: 'none', approvalTimeoutMs: 1000 },
@@ -126,7 +126,7 @@ describe('executeTurnToolCalls — 래퍼가 켜진 같은 결과 반복(W3 S4)'
             } as unknown as Parameters<typeof executeTurnToolCalls>[0]);
             results.push(String(conversation[conversation.length - 1].content));
         }
-        expect(results[0].startsWith('<tool_output tool="mcp_read_resource">')).toBe(true);
+        expect(results[0].startsWith('<tool_output tool="mcp_list_resources">')).toBe(true);
         expect(results.slice(0, -1).some((r) => r.includes('[반복 안내]'))).toBe(false);
         expect(results[results.length - 1]).toContain('[반복 안내]');
     });

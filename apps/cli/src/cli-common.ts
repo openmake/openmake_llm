@@ -4,6 +4,7 @@
  */
 import { bulkApprovalAllowed } from '@openmake/local-bridge-core';
 import { loadConfig } from './config';
+import { insecureHttpRefusal } from './insecure-http';
 import { tty } from './tty';
 
 /** 한 가지만 묻는다. 입력이 끝났으면(Ctrl+D) null. */
@@ -11,9 +12,16 @@ export function prompt(q: string): Promise<string | null> {
     return tty().dialog((term) => term.ask(q));
 }
 
+/** 암호화 없는 원격 주소면 이유를 알리고 끝낸다(insecure-http.ts). */
+export function refuseInsecureHttp(serverUrl: string): void {
+    const refusal = insecureHttpRefusal(serverUrl);
+    if (refusal) { console.error(`\x1b[31m${refusal}\x1b[0m`); process.exit(1); }
+}
+
 export function requireConfig(): { serverUrl: string; apiKey: string } {
     const cfg = loadConfig();
     if (!cfg) { console.error('먼저 `openmake-code login` 을 실행하세요.'); process.exit(1); }
+    refuseInsecureHttp(cfg.serverUrl);
     return cfg;
 }
 

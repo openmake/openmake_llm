@@ -13,6 +13,7 @@ import type {
 import { enqueueFollowup, removeFollowup, type QueuedFollowup } from "./followup-queue";
 import { startToolCall, finishToolCall, settleToolCalls, type ToolCallView, type ToolCallSummary } from "./tool-calls";
 import { uuid } from "./local-id";
+import type { AccountProtectionNotice } from "./account-protection-notice";
 
 /**
  * 채팅 메시지 (기존 state.js chatHistory 항목 대응).
@@ -391,6 +392,8 @@ interface AppState {
   auth: { currentUser: AuthUser | null; isGuestMode: boolean };
   /** /api/auth/me 1회 동기화가 끝났는가 — 끝나기 전엔 게스트로 보이므로 role 가드가 판정을 미룬다 */
   authResolved: boolean;
+  /** 서버가 적어 둔, 아직 확인하지 않은 보안 알림(components/account-protection-notice) — 다른 계정으로 바뀌면 보이지 않는다 */
+  accountProtection: { userId: string; notice: AccountProtectionNotice } | null;
 
   // actions
   setChatHistory: (fn: (prev: ChatMessage[]) => ChatMessage[]) => void;
@@ -613,6 +616,7 @@ export const useAppStore = create<AppState>()(
 
   auth: { currentUser: null, isGuestMode: true },
   authResolved: false,
+  accountProtection: null,
 
   setPrivacyPrefs: (patch) => set(() => ({ ...patch })),
   finalizeLastAssistant: (messageId, cleanedContent) =>

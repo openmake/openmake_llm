@@ -16,24 +16,29 @@
  * 보안: 실행 파일·인자는 **코어가 고정 조립**한다(모델·서버 입력이 명령줄에 들어가지 않는다).
  * 경로는 호출측이 `safeFromAsync` 로 스코프를 확정한 절대경로만 넘긴다. tsc 는 폴더가 주는 실행 파일이므로
  * 자식은 도구 프로파일(exec 프로파일 + 네트워크 차단) 안에서 띄운다(`wrapInSandbox`, 프로파일이 없으면 띄우지 않고 거절).
+ * 샌드박스가 꺼진 기기에서는 띄울 자식을 모두 정한 뒤 사용자 확인을 거친다(`gate`, tool-gate.ts).
  */
 import * as fs from 'fs';
 import * as path from 'path';
 import { execFile } from 'child_process';
 import { DIAG_MAX_PER_FILE, DIAG_MAX_TOTAL, DIAG_MSG_MAX, DIAG_TIMEOUT_MS, MAX_BUFFER, PY_FATAL_MARKER, TSC_CONFIG_UNREADABLE, TSC_LINK_SCAN_MAX } from './constants';
 import { buildExecEnv } from './exec-env';
-import { absPathEntries, onPath } from './exec-path';
+import { absPathEntries, findOnPath, onPath } from './exec-path';
 import { reachable, sandboxExecError, sandboxExecFailed, wrapInSandbox, type ReadScope } from './sandbox';
+import type { ToolGate } from './tool-gate';
 import type { BridgeDiagnostic } from './types';
 
 const TS_EXT = new Set(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']);
 const PY_EXT = new Set(['.py']);
 
+/** 도구 자식의 PATH — 없으면 프로세스 PATH 의 절대경로 항목. */
+const toolPath = (execPath?: string): string => execPath || absPathEntries(process.env.PATH || process.env.Path || '');
+
 /** ok: 정상 종료(코드 0)였나 — 띄우지 못함·시간 초과·신호·0 아닌 코드는 false. */
 function run(file: string, args: string[], cwd: string, extraPath: string | undefined, sandbox: string | null | undefined): Promise<{ stdout: string; stderr: string; ok: boolean }> {
     const cmd = wrapInSandbox(file, args, sandbox); // 프로파일 없음이면 여기서 throw — 자식을 띄우지 않는다
     const wrapped = typeof sandbox === 'string';
-    const envPath = extraPath || absPathEntries(process.env.PATH || process.env.Path || '');
+    const envPath = toolPath(extraPath);
     // 감쌀 때 이름으로 띄우는 실행 파일(python3)은 먼저 찾는다 — 없으면 sandbox-exec 의 execvp 실패(71)가 아니라
     // 종전과 같은 "띄우지 못함"(빈 출력)이다.
     if (wrapped && !file.includes('/') && !onPath(file, envPath)) return Promise.resolve({ stdout: '', stderr: '', ok: false });
@@ -183,6 +188,7 @@ function unreachableLink(tsc: string, scope: ReadScope): boolean {
  * @param reach 도구 프로파일 읽기 범위(샌드박스가 켜졌을 때 코어가 준다, 설계 D-22) — 있으면 닿지 않는 의존이 보이는 tsconfig 묶음은
  *   tsc 를 띄우지 않고, 출력에 TSC_CONFIG_UNREADABLE 이 있는 묶음의 진단은 버린다. 검사하지 못한 도구는 serverKind 에서 뺀다
  *   (§9 N1 — py_compile 은 모든 파일이 "검사 못 함"일 때).
+ * @param gate 감싸지 않은 자식을 띄우기 전의 확인 — 띄울 것이 있을 때 한 번 부르고, 물은 그대로 띄운다. 거부면 던진다
  */
 export async function collectDiagnostics(
     base: string,
@@ -190,6 +196,7 @@ export async function collectDiagnostics(
     execPath?: string,
     sandbox?: string | null,
     reach?: ReadScope | null,
+    gate?: ToolGate,
 ): Promise<{ diagnostics: BridgeDiagnostic[]; truncated: boolean; serverKind: string }> {
     // base 의 엄격한 하위만 — 대상이 연결 폴더 자신이면(`paths: ['.']`, 이름이 `.ts` 로 끝나는 폴더) 위로 찾기가 폴더 **밖**에서
     // 시작해 조상의 tsconfig·tsc 를 실행했다(설계 D-9). 그 밖은 조용히 건너뛴다(디렉터리는 진단 대상이 아니다).
@@ -199,31 +206,33 @@ export async function collectDiagnostics(
     const all: BridgeDiagnostic[] = [];
     const kinds: string[] = [];
 
+    // 띄울 것을 먼저 모두 정한다 — 확인 창에 보인 것과 띄우는 것이 같아야 한다.
     // TS/JS — tsconfig 단위로 1회만 실행(같은 프로젝트의 여러 파일을 한 번에 검사).
-    if (ts.length > 0) {
-        const byProject = new Map<string, string>(); // tsconfig → tsc 실행파일
-        for (const f of ts) {
-            const cfg = nearestTsconfig(f, base);
-            const tsc = findLocalTsc(f, base);
-            if (cfg && tsc && !byProject.has(cfg)) byProject.set(cfg, tsc);
-        }
-        for (const [cfg, tsc] of byProject) {
-            if (reach && unreachableLink(tsc, reach)) continue;
-            const cwd = path.dirname(cfg);
-            const { stdout, stderr } = await run(tsc, ['--noEmit', '--pretty', 'false', '-p', cfg], cwd, execPath, sandbox);
-            const out = `${stdout}\n${stderr}`;
-            if (reach && out.includes(TSC_CONFIG_UNREADABLE)) continue;
-            all.push(...parseTsc(out, base, cwd));
-            kinds.push('tsc');
-        }
+    const byProject = new Map<string, string>(); // tsconfig → tsc 실행파일
+    for (const f of ts) {
+        const cfg = nearestTsconfig(f, base);
+        const tsc = findLocalTsc(f, base);
+        if (cfg && tsc && !byProject.has(cfg)) byProject.set(cfg, tsc);
     }
+    const tscJobs = [...byProject].map(([cfg, tsc]) => ({ cwd: path.dirname(cfg), file: tsc, args: ['--noEmit', '--pretty', 'false', '-p', cfg] }));
+    // Python — 파일 단위 문법 검사(py_compile 은 표준 라이브러리라 별도 설치가 없다). 감싸지 않으면 절대경로로 띄우고, 없으면 "검사 못 함"이다.
+    const python = sandbox === undefined && py.length > 0 ? findOnPath('python3', toolPath(execPath)) : 'python3';
+    const pyJobs = python === null ? [] : py.map((f) => ({ target: f, file: python, args: ['-I', '-m', 'py_compile', f] }));
+    if (sandbox === undefined && tscJobs.length + pyJobs.length > 0) await gate?.([...tscJobs, ...pyJobs]);
 
-    // Python — 파일 단위 문법 검사(py_compile 은 표준 라이브러리라 별도 설치가 없다).
-    for (const f of py) {
-        const { stdout, stderr, ok } = await run('python3', ['-I', '-m', 'py_compile', f], base, execPath, sandbox);
+    for (const { file, args, cwd } of tscJobs) {
+        if (reach && unreachableLink(file, reach)) continue;
+        const { stdout, stderr } = await run(file, args, cwd, execPath, sandbox);
+        const out = `${stdout}\n${stderr}`;
+        if (reach && out.includes(TSC_CONFIG_UNREADABLE)) continue;
+        all.push(...parseTsc(out, base, cwd));
+        kinds.push('tsc');
+    }
+    for (const { target, file, args } of pyJobs) {
+        const { stdout, stderr, ok } = await run(file, args, base, execPath, sandbox);
         const out = `${stdout}\n${stderr}`;
         if (pyUnchecked(out, ok)) continue;
-        if (/Error|error/.test(out)) all.push(...parsePyCompile(out, base, f));
+        if (/Error|error/.test(out)) all.push(...parsePyCompile(out, base, target));
         kinds.push('py_compile');
     }
 

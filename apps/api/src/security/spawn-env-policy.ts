@@ -4,7 +4,8 @@
  * 카탈로그 설치·env 교체(updateEnv)에서 입력을 거부하고, 실행기(호스트 spawn·docker
  * 샌드박스)에서도 한 번 더 걷어낸다(심층 방어 — 과거에 저장된 행도 막는다). 2026-10-09 점검 ④.
  *
- * HOME 은 포함하지 않는다 — 카탈로그 env_schema default 가 readonly 샌드박스의 캐시 경로로 쓴다.
+ * HOME 은 거부하지 않는다 — 카탈로그 env_schema default 가 readonly 샌드박스의 캐시 경로로 쓴다. 다만 컨테이너로만 보내고
+ * 호스트의 docker 프로세스에는 주지 않는다(아래 HOST_CLI_ENV_KEY_PATTERNS).
  * GIT_TOKEN 같은 자격증명 이름은 막지 않는다(제어 변수만).
  *
  * @module security/spawn-env-policy
@@ -28,6 +29,20 @@ export const CONTROL_ENV_KEY_PATTERNS: readonly RegExp[] = [
     /_PROXY$/i,
     /^(SSL_CERT_FILE|SSL_CERT_DIR|REQUESTS_CA_BUNDLE|CURL_CA_BUNDLE|AWS_CA_BUNDLE|PYTHONHTTPSVERIFY)$/i,
 ];
+
+/**
+ * 호스트의 docker CLI 자신이 읽는 키 — 서버에는 필요할 수 있어 거부하지 않지만, `-e KEY`(이름만)로 넘기려고 docker 프로세스의
+ * env 에 넣으면 CLI 가 그 값을 먼저 쓴다. HOME 은 `~/.docker/config.json`(자격증명 도우미·플러그인 = 호스트에서 실행되는 프로그램)의
+ * 자리라, 작업 폴더를 가리키게 하면 호스트 코드 실행이 된다. 이 키들은 `-e KEY=값` 으로 컨테이너에만 준다(경로라 비밀이 아니다).
+ * PATH·DOCKER_* 는 위 목록이 아예 버린다.
+ */
+const HOST_CLI_ENV_KEY_PATTERNS: readonly RegExp[] = [
+    /^HOME$/i, /^XDG_/i, /^USERPROFILE$/i, /^(LOCAL)?APPDATA$/i, /^TMPDIR$/i, /^GODEBUG$/i, /^GOCOVERDIR$/i,
+];
+
+export function isHostCliEnvKey(key: string): boolean {
+    return HOST_CLI_ENV_KEY_PATTERNS.some((re) => re.test(key));
+}
 
 export function isControlEnvKey(key: string): boolean {
     return CONTROL_ENV_KEY_PATTERNS.some((re) => re.test(key));

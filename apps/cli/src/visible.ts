@@ -2,7 +2,7 @@
  * 서버·에이전트가 준 글의 표시. 그대로 찍으면 제어 문자로 앞 글자를 지우거나 순서를 뒤집어, 본 것과 실행되는 것이 달라질 수
  * 있다. 보이지 않는 글자를 보이는 꼴(`\x1b`·`\u{202e}`)로 바꾼다. **표시에만** 쓴다 — 실행하거나 서버에 보내는 값은 원문이다.
  * Rust 판(openmake_code `omk-bridge-host/src/visible.rs`)과 같은 규칙이다 — 같은 입력에 같은 글이 나온다
- * (`visibleDiff` 만 Rust 판에 없다).
+ * (`visibleDiff`·`visibleCount` 는 Rust 판에 없다).
  */
 
 /**
@@ -16,6 +16,12 @@ const NAMED: Readonly<Record<string, string>> = { '\n': '\\n', '\r': '\\r', '\t'
 function escape(c: string): string {
     const code = c.codePointAt(0) ?? 0;
     return NAMED[c] ?? (code < 0x80 ? `\\x${code.toString(16).padStart(2, '0')}` : `\\u{${code.toString(16)}}`);
+}
+
+/** 서버가 준 숫자(횟수·번호·길이) — 형은 약속일 뿐이라 글이 올 수 있다. 정수로 읽히지 않으면 0 으로 찍는다. */
+export function visibleCount(v: unknown): number {
+    const n = typeof v === 'number' || typeof v === 'string' ? Number(v) : NaN;
+    return Number.isSafeInteger(n) ? n : 0;
 }
 
 /** 한 줄이어야 하는 글(폴더·도구 이름·선택지) — 줄바꿈도 `\n` 으로 보인다. 선택지 하나가 둘로 보이지 않는다. */

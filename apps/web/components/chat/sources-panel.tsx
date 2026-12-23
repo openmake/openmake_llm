@@ -69,7 +69,7 @@ function SourceCard({ source }: { source: SearchSourceRef }) {
   const domain = sourceDomain(source);
   return (
     <a
-      href={source.url}
+      href={source.url || undefined}
       target="_blank"
       rel="noopener noreferrer"
       data-source-n={source.n}

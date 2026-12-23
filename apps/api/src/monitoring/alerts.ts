@@ -23,6 +23,7 @@ import { createLogger } from '../utils/logger';
 import { ALERT_THRESHOLDS } from '../config/timeouts';
 import { ALERT_DEFAULTS } from '../config/core-runtime-limits';
 import { getConfig } from '../config/env';
+import { safeFetch } from '../security/ssrf-guard';
 import { createEmailTransport, resolveEmailConfig, sendAlertEmail, type AlertEmailConfig } from './alert-email';
 import type { AgentTaskAlertType } from './agent-task-alerts';
 
@@ -395,11 +396,14 @@ export class AlertSystem {
             timestamp: alert.timestamp.toISOString()
         };
 
-        const response = await fetch(targetUrl, {
+        // 관리자 화면에서 바꿀 수 있는 주소다 — 내부망·메타데이터 주소로 서버가 요청을 보내지 않게 한다
+        const response = await safeFetch(targetUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload)
         });
+
+        await response.body?.cancel().catch(() => undefined); // 응답 본문은 쓰지 않는다 — 연결을 바로 놓는다
 
         if (!response.ok) {
             throw new Error(`Webhook 응답 오류: ${response.status}`);

@@ -86,6 +86,11 @@ export class UserRepository extends BaseRepository {
         return result.rows[0]?.preferences ?? {};
     }
 
+    /** preferences 의 키 하나를 지운다 — 서버가 적어 둔 값(확인하지 않은 알림 등)을 사용자가 치울 때 */
+    async removePreference(userId: string, key: string): Promise<void> {
+        await this.query('UPDATE users SET preferences = preferences - $1::text, updated_at = NOW() WHERE id = $2', [key, userId]);
+    }
+
     /**
      * Artifacts on/off 설정 조회 (Anthropic Settings > Capabilities 동등, 2026-05-26).
      * 미설정 시 기본 true (035 마이그레이션의 DEFAULT TRUE 반영).

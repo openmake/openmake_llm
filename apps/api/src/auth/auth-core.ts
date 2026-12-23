@@ -19,10 +19,11 @@ import { JWTPayload } from './types';
 import { PublicUser, UserRole, isAdminRole } from '../data/user-manager';
 import * as crypto from 'crypto';
 import { getTokenBlacklist, type BlacklistReason } from '../data/models/token-blacklist';
-import { invalidateTokensBefore } from '../data/user-manager-token-invalidation';
+import { invalidateReusedTokenFamily } from '../data/user-manager-token-invalidation';
 import { getConfig } from '../config/env';
 import { AUTH_CONFIG } from '../config/constants';
 import { AUTH_COOKIES } from '../config/security';
+import { resolveCookieSecure } from './cookie-secure';
 import { createLogger } from '../utils/logger';
 
 // JWT 비밀키 (환경변수 필수)
@@ -64,9 +65,11 @@ if (!JWT_SECRET) {
 /**
  * JWT 액세스 토큰 생성
  * #8 연동: jti (JWT ID) 추가로 블랙리스트 지원
+ * @param issuedAtSec iat — 계정을 읽기 전에 잡은 시각(auth/token-invalidation tokenIssueTime). 생략하면 지금
  */
-export function generateToken(user: PublicUser): string {
+export function generateToken(user: PublicUser, issuedAtSec?: number): string {
     const payload: JWTPayload = {
+        ...(issuedAtSec === undefined ? {} : { iat: issuedAtSec }),
         userId: user.id,
         email: user.email,
         role: user.role,
@@ -100,8 +103,9 @@ export function generateToken(user: PublicUser): string {
 // 사용자별 활성 세션 추적 (인메모리, 서버 재시작 시 초기화)
 const activeSessionMap = new Map<string, Array<{ jti: string; createdAt: number }>>();
 
-export function generateRefreshToken(user: PublicUser): string {
+export function generateRefreshToken(user: PublicUser, issuedAtSec?: number): string {
     const payload = {
+        ...(issuedAtSec === undefined ? {} : { iat: issuedAtSec }),
         userId: user.id,
         email: user.email,
         role: user.role,
@@ -167,7 +171,8 @@ export function clearSessionsForUser(userId: string): void {
 
 /**
  * refresh 재사용 탐지(보안 점검 A7) — 회전으로 폐기된(reason 'rotated') refresh 가 다시 오면
- * 탈취 토큰의 재사용으로 보고 그 사용자의 토큰 전체(access·refresh)를 users.tokens_valid_after 로 끊는다.
+ * 탈취 토큰의 재사용으로 보고 그 사용자의 토큰 전체(access·refresh)를 users.tokens_valid_after 로 끊는다. 이미 끊긴 토큰이 다시
+ * 온 것이면 거부만 한다 — 옛 토큰을 쥔 사람이 새로 로그인한 주인을 계속 로그아웃시키지 못하게(보안 점검 H-1).
  * 로그아웃·세션 상한 정리·비밀번호 변경('revoked')은 대상이 아니다(밀려난 기기의 refresh 로 전 기기 로그아웃 방지).
  * 서명이 맞는 refresh 만 대상 — jwt.decode 값만 믿으면 위조 토큰(남의 userId + 아는 블랙리스트 jti)으로
  * 다른 사용자를 강제 로그아웃시킬 수 있다. 무효화 실패는 경고만 — 호출부의 거부는 그대로다.
@@ -177,8 +182,8 @@ async function revokeFamilyOnReuse(token: string): Promise<void> {
     if (signed?.type !== 'refresh' || signed.userId === undefined || signed.userId === null) return;
     const userId = String(signed.userId);
     try {
-        await invalidateTokensBefore(userId);
-        logger.warn('refresh 재사용 탐지 — 사용자 토큰 전체 무효화', { userId });
+        const cut = await invalidateReusedTokenFamily(userId, signed.iat);
+        logger.warn(cut ? 'refresh 재사용 탐지 — 사용자 토큰 전체 무효화' : 'refresh 재사용 탐지 — 이미 끊긴 토큰이라 거부만 한다', { userId });
     } catch (err) {
         logger.warn('refresh 재사용 탐지 — 토큰 무효화 실패(거부는 유지)',
             { userId, error: err instanceof Error ? err.message : String(err) });
@@ -323,7 +328,7 @@ export function verifyTokenSignature(token: string): JWTPayload | null {
 }
 
 /** verifySignatureIgnoringExpiry 결과 — 서명이 확인된 클레임 */
-export type SignedTokenClaims = Record<string, unknown> & { jti?: string; userId?: string | number; type?: string; exp?: number };
+export type SignedTokenClaims = Record<string, unknown> & { jti?: string; userId?: string | number; type?: string; exp?: number; iat?: number };
 
 /**
  * 서버 secret(HS256) 서명만 검증하고 만료는 무시한다 — 로그아웃·블랙리스트 전용.
@@ -393,22 +398,6 @@ export function extractToken(authHeader?: string): string | null {
  */
 export function isAdmin(role: UserRole): boolean {
     return isAdminRole(role);
-}
-
-/**
- * 쿠키 Secure 플래그 결정.
- *
- * COOKIE_SECURE=true 를 기본으로 따르되, 로컬 개발(localhost/127.0.0.1, 평문 http)에서는
- * Secure 를 끈다 — 브라우저는 http 에서 Secure 쿠키를 저장·전송하지 않아 로컬 로그인이 깨지기
- * 때문. req.hostname 은 trust proxy 로 x-forwarded-host 를 반영하므로 외부 공개 도메인
- * (chat.example.com) 은 Secure 유지, 로컬만 완화된다. COOKIE_SECURE=false 면 항상 false.
- */
-function resolveCookieSecure(res: Response): boolean {
-    if (!getConfig().cookieSecure) {
-        return false;
-    }
-    const host = res.req?.hostname;
-    return host !== 'localhost' && host !== '127.0.0.1';
 }
 
 /**

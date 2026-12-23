@@ -24,18 +24,20 @@ else
 fi
 VERSION="$(echo "$FILE" | sed -E 's/^OpenMake-(Companion|Code)-([0-9.]+)-.*/\2/')"
 SHA=$(shasum -a 256 "$DMG" | awk '{print $1}')
+# 복사 전에 본다 — 옆의 SIGNATURES.json 이 이 파일과 맞지 않으면 여기서 멈춘다(없으면 서명 없이 게시).
+SIGNED="$(node "$ROOT/scripts/desktop-signature.mjs" "$DMG" "$VERSION" "$SHA")"
 mkdir -p "$DIR"
 cp "$DMG" "$DIR/$FILE"
 
-BLOCK="$BLOCK" VERSION="$VERSION" FILE="$FILE" SHA="$SHA" MANIFEST="$DIR/latest.json" node -e '
+BLOCK="$BLOCK" VERSION="$VERSION" FILE="$FILE" SHA="$SHA" SIGNED="$SIGNED" MANIFEST="$DIR/latest.json" node -e '
 const fs = require("fs");
-const { BLOCK, VERSION, FILE, SHA, MANIFEST } = process.env;
+const { BLOCK, VERSION, FILE, SHA, SIGNED, MANIFEST } = process.env;
 // 다른 블록(값이 객체인 최상위 키)은 남긴다 — 한 OS·정체성의 게시가 다른 배포 정보를 지우지 않게.
 let prev = {};
 try { prev = JSON.parse(fs.readFileSync(MANIFEST, "utf8")); } catch { /* 첫 게시 */ }
 const next = {};
 for (const [key, value] of Object.entries(prev && typeof prev === "object" ? prev : {})) if (value && typeof value === "object" && !Array.isArray(value)) next[key] = value;
-next[BLOCK] = { version: VERSION, file: FILE, sha256: SHA };
+next[BLOCK] = { version: VERSION, file: FILE, sha256: SHA, ...JSON.parse(SIGNED) };
 fs.writeFileSync(MANIFEST, JSON.stringify(next) + "\n");
 '
 echo "게시됨($BLOCK): v$VERSION → $DIR/$FILE"

@@ -65,6 +65,11 @@ export const GREP_REGEX_DIALECT_HINTS = {
     rg: '(이 실행 환경의 정규식은 rg(Rust regex) 문법입니다 — lookaround((?=…)·(?<=…))와 역참조(\\1)는 쓸 수 없습니다. 패턴을 단순하게 바꾸거나 나눠서 찾으세요)',
 } as const;
 
+/** 로컬 기기가 자격증명 이름이라 목록에서 뺀 파일 수 — 없는 파일로 알고 새로 써서 덮지 않게 목록 뒤에 붙인다. */
+export function getHiddenCredentialFilesNote(count: number): string {
+    return `(연결 폴더의 자격증명 파일 ${count}개는 표시하지 않음 — 목록에 없다고 없는 파일로 보고 새로 만들지 마세요)`;
+}
+
 /** 편집 후 문법 검사 — 쓰기 결과 뒤에 붙는다. tool 은 검사한 도구 이름, report 는 오류 출력 끝부분. */
 export function getEditSyntaxErrorNote(path: string, tool: string, report: string): string {
     return `[문법 오류 — 방금 쓴 ${path} 가 ${tool} 문법 검사를 통과하지 못했습니다. 파일은 저장됐습니다. 다음 작업 전에 고치세요]\n${report}`;

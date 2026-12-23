@@ -46,7 +46,7 @@ const v1Log = createLogger('V1Models');
 import { buildFullModelId } from '../../providers/i-provider';
 import { success, unauthorized } from '../../utils/api-response';
 import { requireApiKey, requireScope } from '../../middlewares/api-key-auth';
-import { API_KEY_SCOPES } from '../../config/api-key-scopes';
+import { API_KEY_ACCESS } from '../../config/api-key-scopes';
 import { apiKeyRateLimiter, apiKeyTPMLimiter } from '../../middlewares/api-key-limiter';
 import { asyncHandler } from '../../utils/error-handler';
 import { ApiKeyRepository } from '../../data/repositories/api-key-repository';
@@ -61,7 +61,7 @@ v1Router.use(requireApiKey);
 // 스코프 게이트 — v1 은 외부 개발자 추론 API 면이라 'chat' 스코프를 요구한다(와일드카드 '*'
 // 포함 키는 통과). CLI 브리지 전용('bridge') 키는 여기서 차단돼 토큰 소진을 못 한다.
 // CLI 는 /api/v1 을 쓰지 않고 /api/local-bridge·/api/agent-tasks 만 쓴다.
-v1Router.use(requireScope(API_KEY_SCOPES.CHAT));
+v1Router.use(requireScope(API_KEY_ACCESS.chat));
 
 // API 키 기반 RPM 제한 (인증 이후에 적용되어 키 단위 카운트 보장)
 v1Router.use(apiKeyRateLimiter);
@@ -161,7 +161,7 @@ v1Router.use('/audit', auditRouter);
 mountAddonV1Routes(v1Router); // add-on 의 v1 라우트 — 위 인증·스코프 미들웨어 뒤
 v1Router.use('/external', externalRouter);
 v1Router.use('/push', pushRouter);
-v1Router.use('/api-keys', apiKeysRouter);
+v1Router.use('/api-keys', requireScope(API_KEY_ACCESS.apiKeys), apiKeysRouter);
 
 // §9 모델 목록 (외부 API Key 사용자용)
 v1Router.get('/models', asyncHandler(async (req, res) => {

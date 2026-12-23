@@ -4,28 +4,29 @@
  */
 import { ApiClient, type ShareDocument } from './api';
 import { prompt, requireConfig } from './cli-common';
-import { visibleLine, visibleText } from './visible';
+import { visibleCount, visibleLine, visibleText } from './visible';
 
 /** 공유 문서를 사람이 읽을 형태로 — "무엇이 공개되는지"를 게시 전에 그대로 보여준다. 게시할지 이 글을 보고 정하므로 보이는 꼴로 찍는다. */
 function printSharePreview(doc: ShareDocument): void {
     console.log('\x1b[1m─ 공개될 내용 ─────────────────────────\x1b[0m');
-    console.log(`상태: ${visibleLine(doc.status)} · 턴 ${doc.summary.turns} · 도구 호출 ${doc.summary.toolCalls}회`
-        + `${doc.summary.retries ? ` · 재시도 ${doc.summary.retries}회` : ''}`
-        + `${doc.summary.diffs ? ` · diff ${doc.summary.diffs}건` : ''}`);
+    const [turns, toolCalls, retries, diffs] = [doc.summary.turns, doc.summary.toolCalls, doc.summary.retries, doc.summary.diffs].map(visibleCount);
+    console.log(`상태: ${visibleLine(doc.status)} · 턴 ${turns} · 도구 호출 ${toolCalls}회`
+        + `${retries ? ` · 재시도 ${retries}회` : ''}`
+        + `${diffs ? ` · diff ${diffs}건` : ''}`);
     if (doc.goal) console.log(`\n\x1b[1m목표\x1b[0m\n${visibleText(doc.goal)}`);
     if (doc.result) console.log(`\n\x1b[1m결과\x1b[0m\n${visibleText(doc.result)}`);
     if (doc.steps.length) {
-        console.log(`\n\x1b[1m진행 기록\x1b[0m (${doc.steps.length}건)`);
-        for (const st of doc.steps.slice(0, 20)) console.log(`  \x1b[2m${st.n}\x1b[0m ${visibleLine(st.tool ?? st.type)}: ${visibleText(st.text)}`);
+        console.log(`\n\x1b[1m진행 기록\x1b[0m (${visibleCount(doc.steps.length)}건)`);
+        for (const st of doc.steps.slice(0, 20)) console.log(`  \x1b[2m${visibleCount(st.n)}\x1b[0m ${visibleLine(st.tool ?? st.type)}: ${visibleText(st.text)}`);
         if (doc.steps.length > 20) console.log(`  \x1b[2m… 외 ${doc.steps.length - 20}건\x1b[0m`);
     }
     if (doc.artifacts.length) {
-        console.log(`\n\x1b[1m산출물\x1b[0m (${doc.artifacts.length}건)`);
+        console.log(`\n\x1b[1m산출물\x1b[0m (${visibleCount(doc.artifacts.length)}건)`);
         for (const a of doc.artifacts) {
-            console.log(`  ${visibleLine(a.title)} \x1b[2m(${visibleLine(a.kind)}${a.body ? `, 본문 ${a.body.length}자` : ', 본문 제외'})\x1b[0m`);
+            console.log(`  ${visibleLine(a.title)} \x1b[2m(${visibleLine(a.kind)}${a.body ? `, 본문 ${visibleCount(a.body.length)}자` : ', 본문 제외'})\x1b[0m`);
         }
     }
-    if (doc.diffs.length) console.log(`\n\x1b[1m변경분\x1b[0m ${doc.diffs.length}건 (${doc.diffs.reduce((n, d) => n + d.length, 0)}자)`);
+    if (doc.diffs.length) console.log(`\n\x1b[1m변경분\x1b[0m ${visibleCount(doc.diffs.length)}건 (${doc.diffs.reduce((n, d) => n + visibleCount(d.length), 0)}자)`);
     console.log('\x1b[1m──────────────────────────────────────\x1b[0m');
     console.log('\x1b[2m경로·자격증명은 자동 정화되지만 완전하지 않습니다 — 위 내용을 직접 확인하세요.\x1b[0m');
 }
@@ -58,7 +59,7 @@ export async function cmdShare(taskId: string, opts: {
             const [title, kind] = [visibleLine(a.title), visibleLine(a.kind)];
             if (!a.viewerId) {
                 // 뷰어가 없는 경우(뷰어 기능 off·본문 없음) — 본문이 문서에 있으면 그걸로 대신한다.
-                console.log(`  ${i}. ${title} \x1b[2m(${kind} — 뷰어 없음${a.body ? `, 본문 ${a.body.length}자는 공유 페이지에서` : ''})\x1b[0m`);
+                console.log(`  ${i}. ${title} \x1b[2m(${kind} — 뷰어 없음${a.body ? `, 본문 ${visibleCount(a.body.length)}자는 공유 페이지에서` : ''})\x1b[0m`);
                 continue;
             }
             try {
@@ -100,6 +101,6 @@ export async function cmdShare(taskId: string, opts: {
     const r = await api.publishShare(taskId, { visibility, ...toggles });
     console.log(`\x1b[32m✓ 공유됨\x1b[0m (${scope})`);
     console.log(`  ${cfg.serverUrl}${visibleLine(r.path)}`);
-    if (preview.artifacts.length) console.log(`\x1b[2m산출물 ${preview.artifacts.length}건 열람 URL: openmake-code share ${taskId} --open\x1b[0m`);
+    if (preview.artifacts.length) console.log(`\x1b[2m산출물 ${visibleCount(preview.artifacts.length)}건 열람 URL: openmake-code share ${taskId} --open\x1b[0m`);
     console.log('\x1b[2m해제: openmake-code share ' + taskId + ' --off\x1b[0m');
 }

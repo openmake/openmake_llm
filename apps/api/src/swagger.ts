@@ -10,6 +10,7 @@
 import { Application, Request, Response, NextFunction } from 'express';
 import { getConfig } from './config/env';
 import { APP_VERSION } from './config/constants';
+import { isRelaxedEnv } from './config/secure-defaults';
 import { createLogger } from './utils/logger';
 import { requireAuth, requireAdmin } from './auth';
 import { SWAGGER_CDN } from './config/external-services';
@@ -85,11 +86,9 @@ function generateSwaggerHTML(): string {
 }
 
 export function setupSwaggerRoutes(app: Application): void {
-    const isProduction = process.env.NODE_ENV === 'production';
-
-    const swaggerGuard = isProduction
-        ? [requireAuth, requireAdmin]
-        : [(_req: Request, _res: Response, next: NextFunction) => next()];
+    const swaggerGuard = isRelaxedEnv()
+        ? [(_req: Request, _res: Response, next: NextFunction) => next()]
+        : [requireAuth, requireAdmin];
     app.get('/api/openapi.json', ...swaggerGuard, (_req: Request, res: Response) => {
         res.json(openApiSpec);
     });

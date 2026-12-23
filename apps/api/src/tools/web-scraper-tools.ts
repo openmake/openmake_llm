@@ -17,6 +17,7 @@ import { MCPToolDefinition, MCPToolResult, UserContext } from '../tool-contract/
 import { TRUNCATION, TOOL_RESULT_COMPACTION } from '../config/runtime-limits';
 import { WEB_SCRAPER_TOOL_DEFAULTS } from '../config/addon-tool-limits';
 import { LLM_TIMEOUTS } from '../config/timeouts';
+import { SCRAPER_CONFIG } from '../config/web-scraper';
 import { scrapePage, mapSiteUrls, crawlSite } from '../utils/web-scraper';
 import { validateOutboundUrl } from '../security/ssrf-guard';
 import { auditSecurityEvent, isSsrfBlockedError } from '../security/security-audit';
@@ -48,6 +49,13 @@ function scrapeFailure(failureText: string, error: unknown): MCPToolResult {
         isError: true,
         ...(blocked ? { denial: { kind: 'ssrf' as const } } : {}),
     };
+}
+
+/** 모델이 준 타임아웃을 설정 범위로 자른다 — 숫자가 아니거나 0 이하면 기본값. */
+function requestTimeoutMs(requested: unknown): number {
+    const value = Number(requested);
+    if (!Number.isFinite(value) || value <= 0) return LLM_TIMEOUTS.WEB_SCRAPE_TIMEOUT_MS;
+    return Math.min(Math.max(value, SCRAPER_CONFIG.REQUEST_TIMEOUT_MIN_MS), SCRAPER_CONFIG.REQUEST_TIMEOUT_MAX_MS);
 }
 
 // ============================================
@@ -86,7 +94,7 @@ export const webScrapeTool: MCPToolDefinition = {
 
             const result = await scrapePage(url, {
                 onlyMainContent: args.onlyMainContent !== false,
-                timeoutMs: (args.timeout as number) || LLM_TIMEOUTS.WEB_SCRAPE_TIMEOUT_MS,
+                timeoutMs: requestTimeoutMs(args.timeout),
             });
 
             // P3-b: LLM Pre-Synthesis — 긴 콘텐츠를 소형 모델로 사전 요약

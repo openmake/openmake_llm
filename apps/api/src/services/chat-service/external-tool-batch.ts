@@ -31,6 +31,8 @@ import { CHAT_TOOL_APPROVAL } from '../../config/chat-approval';
 import { INSTALL_TOOL_NAME } from '../../config/install';
 import { addressPlace } from '../../install/address';
 import { bringsExternalContent, hasSideEffects } from '../../config/tool-policy';
+import { canonicalizeToolNames } from '../../tool-contract/canonical-tool-name';
+import { getToolRuntime } from '../../runtime-ports/tool-runtime';
 import { noteToolStart, takePriorResult } from './fallback-tool-ledger';
 import type { TaskSandboxApprovalPolicy } from '../../config/task-sandbox';
 import { requiresApproval, stripApprovalGatedTools, type ApprovalRejectReason } from '../task-sandbox/approval-gate';
@@ -235,6 +237,11 @@ async function gateChatToolCall(p: {
         return null;
     }
     return deny(r.reason);
+}
+
+/** 별칭으로 부른 호출을 실제로 실행될 이름으로 바꾼다 — 승인 판정·대화 기록·실행이 같은 이름을 보게 대화에 싣기 전에 부른다. */
+export function resolveToolCallNames(deps: ExternalProviderDeps, toolCalls: ExternalToolCall[]): Promise<void> {
+    return canonicalizeToolNames(getToolRuntime(), String(deps.currentUserContext?.userId ?? 'guest'), toolCalls);
 }
 
 /**

@@ -38,6 +38,7 @@ import { getAnalyticsSystem } from './monitoring/analytics';
 import { setupSecurity, setupStaticFiles, setupParsersAndLimiting, setupErrorHandling } from './middlewares/setup';
 import { setupApiRoutes } from './routes/setup';
 import { getConfig } from './config';
+import { isProductionEnv } from './config/secure-defaults';
 import { HTTP_SERVER_TIMEOUTS, WS_LIMITS } from './config/timeouts';
 import { validateModels } from './config/model-roles';
 import { probeLocalModelAvailability } from './config/local-models';
@@ -179,10 +180,10 @@ export class DashboardServer {
         await this.cluster.start();
 
         // 모델 설정 검증 — 미설치 모델 / 잘못된 cloud 참조 조기 감지
-        // production 환경에서는 fail-fast, 그 외에는 경고만
+        // NODE_ENV=production 을 명시했을 때만 fail-fast(안전장치가 아니라 가용성 판단), 그 외에는 경고만
         try {
             const cfg = getConfig();
-            await validateModels(cfg.llmBaseUrl, cfg.nodeEnv === 'production');
+            await validateModels(cfg.llmBaseUrl, isProductionEnv());
         } catch (err) {
             console.error('[Server] 모델 검증 실패 — Fail-Fast:', err);
             process.exit(1);

@@ -12,6 +12,7 @@ import { promises as fs } from 'fs';
 import path from 'path';
 import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
 import { createLogger } from '../../utils/logger';
+import { readWorkspaceFileBounded } from '../task-sandbox/sandbox-workspace-fs';
 
 const logger = createLogger('SchedulePublish');
 
@@ -42,13 +43,17 @@ export async function publishScheduleOutput(
         return null;
     }
 
-    const src = path.join(workspacePath, AGENT_TASK_LIMITS.SCHEDULE_PUBLISH_FILE);
+    // 게시본은 인증 없이 열린다. 작업 폴더의 파일은 작업이 심링크로 바꿔 둘 수 있으므로 산출물 다운로드와 같은 기준으로 읽는다 —
+    // 실경로가 작업 폴더 안인 일반 파일만, 크기 상한까지.
+    const file = AGENT_TASK_LIMITS.SCHEDULE_PUBLISH_FILE;
     let html: Buffer;
     try {
-        html = await fs.readFile(src);
-    } catch {
-        // 산출물 미생성(목표 미달성·실패) — 게시하지 않고 기존 latest 를 유지한다.
-        logger.warn(`[Publish] 산출물 없음, 게시 생략: ${src}`);
+        html = await readWorkspaceFileBounded(workspacePath, file, AGENT_TASK_LIMITS.SCHEDULE_PUBLISH_MAX_BYTES);
+    } catch (err) {
+        // 산출물 미생성(목표 미달성·실패)이거나 게시할 수 없는 파일 — 게시하지 않고 기존 latest 를 유지한다.
+        const missing = (err as NodeJS.ErrnoException).code === 'ENOENT';
+        logger.warn(`[Publish] ${missing ? '산출물 없음' : '게시할 수 없는 산출물'}, 게시 생략: ${path.join(workspacePath, file)}`
+            + (missing ? '' : ` (${err instanceof Error ? err.message : String(err)})`));
         return null;
     }
 

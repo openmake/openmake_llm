@@ -11,8 +11,9 @@ import { randomUUID } from 'crypto';
 import WebSocket from 'ws';
 import {
     AUTH_CLOSE_REASONS, AUTH_CLOSE_TEXT, AUTH_RETRY_MS, BROWSER_KIND, DEVICE_CONFLICT_REASON, DEVICE_CONFLICT_TEXT, HANDSHAKE_TIMEOUT_MS, HELLO_DELAY_MS, LIVENESS_PING_MS, LIVENESS_TIMEOUT_MS,
-    NOTICE_KINDS, NOTICE_QUESTION_EXCERPT_MAX, NOTICE_QUESTION_FALLBACK, NOTICE_QUESTION_KINDS, NOTICE_TOOL_NAME_MAX, RECONNECT_MAX_MS, RECONNECT_MS, TASK_ID_RE,
+    NOTICE_KINDS, NOTICE_QUESTION_EXCERPT_MAX, NOTICE_QUESTION_FALLBACK, NOTICE_QUESTION_KINDS, NOTICE_TOOL_NAME_MAX, PLAIN_REMOTE_REFUSED_ERROR, RECONNECT_MAX_MS, RECONNECT_MS, TASK_ID_RE,
 } from './constants';
+import { isPlainRemoteBridge } from './endpoints';
 import { RequestGuard } from './request-guard';
 import { folderNameOf } from './platform';
 import type { BridgeCore } from './core';
@@ -21,6 +22,8 @@ import type { BridgeAuthCloseReason, BridgeMsg, BridgeNotice, BridgeResult, Brid
 export interface BridgeConnectionOptions {
     /** 서버 http(s) URL — ws(s) 로 변환해 접속한다 (서버 WSS 는 { server } 라 경로 무관). */
     serverUrl: string;
+    /** 이 PC 밖의 서버에 암호화 없이(http·ws) 붙는 것을 허용한다 — 사용자가 명시했을 때만 true. 기본은 거절(2026-12-23 보안 점검 B-6). */
+    allowInsecureHttp?: boolean;
     core: BridgeCore;
     deviceId: string;
     /**
@@ -133,6 +136,11 @@ export class BridgeConnection {
 
     async connect(): Promise<void> {
         this.closed = false;
+        // 소켓도 헤더도 만들지 않고 멈춘다 — 접속 헤더에 API key·세션이 실린다. 주소가 바뀌지 않는 한 결과가 같아 재연결도 걸지 않는다.
+        if (!this.opts.allowInsecureHttp && isPlainRemoteBridge(this.opts.serverUrl)) {
+            this.status(PLAIN_REMOTE_REFUSED_ERROR, 'auth_error', PLAIN_REMOTE_REFUSED_ERROR);
+            return;
+        }
         this.opts.core.prepare();
         const wsUrl = this.opts.serverUrl.replace(/^http/, 'ws');
         this.stopLiveness();
