@@ -148,16 +148,15 @@ function latestCheckRuns(response, sha) {
     }
     return [...latest.values()];
 }
+// 통과하지 못한 작업이 모두 러너를 받지 못한 것인가. GitHub 은 macOS 러너를 15~20분 안에 구하지 못하면 포기하고,
+// 작업은 단계 없이 cancelled, 실행은 failure 로 끝난다 — 시험이 실패한 것이 아니다.
+export function neverStarted(jobs) {
+    const unfinished = Array.isArray(jobs) ? jobs.filter(job => !PASSED.has(job.conclusion)) : [];
+    return unfinished.length > 0 && unfinished.every(job => job.conclusion === 'cancelled' && !(job.steps || []).length);
+}
 // 끝난 실행이 병합을 막는가. 선택 macOS 검사는 러너를 받지 못해 시작하지 못했을 때만 막지 않는다.
 function blocksMerge(run, jobsOf) {
-    if (PASSED.has(run.conclusion)) {
-        return false;
-    }
-    if (run.path !== OPTIONAL_WORKFLOW) {
-        return true;
-    }
-    const jobs = jobsOf(run.id);
-    return !(Array.isArray(jobs) && jobs.length > 0 && jobs.every(job => PASSED.has(job.conclusion) || job.conclusion === 'cancelled' && !(job.steps || []).length));
+    return !PASSED.has(run.conclusion) && !(run.path === OPTIONAL_WORKFLOW && neverStarted(jobsOf(run.id)));
 }
 // unstable 을 clean 처럼 다뤄도 되는가: 통과하지 못한 것이 선택 macOS 검사뿐이고, 그것도 시험이 실패한 것이 아니라
 // 대기 중이거나 러너를 받지 못해 시작하지 못했을 때만. iOS 등 다른 검사는 끝나서 통과해야 한다.
@@ -168,7 +167,7 @@ export function onlyOptionalUnfinished(response, sha, jobsOf) {
 }
 // 끝난 검사 중 병합을 막는 실패가 있는가. 진행 중이거나 알 수 없으면 실패로 단정하지 않는다.
 export function headChecksFailed(response, sha, jobsOf) {
-    return !!latestCheckRuns(response, sha)?.some(run => run.conclusion && blocksMerge(run, jobsOf));
+    return !!latestCheckRuns(response, sha)?.some(run => run.conclusion && !PASSED.has(run.conclusion) && !neverStarted(jobsOf(run.id)));
 }
 // GitHub 은 병합 상태를 조회 시점에 늦게 계산한다 — 직후 조회는 unknown(잠깐 blocked)일 수 있다.
 const MERGEABLE_RETRIES = 6;
