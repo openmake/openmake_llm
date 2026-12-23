@@ -521,14 +521,14 @@ export class OpenAICompatProvider implements IProvider {
 
             const toolCalls: NonNullable<ChatStreamResult['toolCalls']> = [];
             for (const buf of toolBuffers.values()) {
-                let args: unknown = {};
+                let args: unknown = {}, invalid = false;
                 try {
                     args = buf.jsonBuffer ? JSON.parse(buf.jsonBuffer) : {};
                 } catch (parseErr) {
-                    droppedToolFragment = true;
+                    droppedToolFragment = invalid = true;
                     logger.warn(`tool_call arguments 파싱 실패 — {} 로 강등: tool=${buf.name} raw=${buf.jsonBuffer.slice(0, 200)} (${parseErr})`);
                 }
-                const call = { id: buf.id, name: codec.restore(buf.name), args, ...(buf.extra && { extra_content: buf.extra }) };
+                const call = { id: buf.id, name: codec.restore(buf.name), args, ...(invalid && { argumentsInvalid: true }), ...(buf.extra && { extra_content: buf.extra }) };
                 toolCalls.push(call);
                 callbacks.onToolCall?.(call);
             }

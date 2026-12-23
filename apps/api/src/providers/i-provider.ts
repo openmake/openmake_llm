@@ -165,8 +165,9 @@ export interface ChatStreamResult {
     /**
      * 발생한 툴 호출 목록 (선택). extra_content 는 OpenAI 호환 응답이 준 불투명 값(Gemini 3 thought signature 등) —
      * 다음 턴 assistant.tool_calls 에 그대로 되돌린다(ChatMessage ToolCall.extra_content).
+     * argumentsInvalid 는 인자 JSON 이 깨져(출력 절단 등) args 가 {} 로 강등된 호출에만 true(ChatMessage ToolCall 과 같은 뜻).
      */
-    toolCalls?: Array<{ id: string; name: string; args: unknown; extra_content?: Record<string, unknown> }>;
+    toolCalls?: Array<{ id: string; name: string; args: unknown; argumentsInvalid?: boolean; extra_content?: Record<string, unknown> }>;
     /** OpenRouter 추론 블록(delta.reasoning_details 를 받은 순서대로 이어 붙인 것) — 다음 턴 assistant 메시지에 그대로 되돌린다(ChatMessage.reasoning_details) */
     reasoningDetails?: unknown[];
     /** 사용량 메트릭 */
