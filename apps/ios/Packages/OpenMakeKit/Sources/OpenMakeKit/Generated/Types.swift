@@ -22,6 +22,28 @@ public protocol APIProtocol: Sendable {
     ///
     /// OpenAI Python SDK compatible endpoint. Supports streaming (SSE) and non-streaming responses.
     ///
+    /// **Default mode** runs the OpenMake chat pipeline: the server adds its own system prompt, stores the conversation in a server session, drops `tool_calls` and `tool_call_id` from `messages`, and answers the last `user` message (messages after it are not sent). It is not suitable for a client that runs its own tool loop.
+    ///
+    /// **Raw mode** (`X-OpenMake-Raw: 1`) calls the requested model only. Guarantees:
+    ///
+    /// - No system prompt, persona, memory, built-in tool or session is added, and no fallback model is used.
+    /// - `messages` keep their order, count and `role`. The last message may be a `tool` result.
+    /// - `tool_call_id` and the `id`, name and arguments of assistant `tool_calls` are forwarded (arguments are re-serialized JSON).
+    /// - `tools` are forwarded with name, description, `required` and each top-level parameter's `type`, `description` and string `enum`.
+    /// - `tool_choice` is forwarded to local models when `tools` is not empty.
+    /// - Streaming: the first chunk has `delta.role`, text arrives as `delta.content`, then all tool calls arrive complete in one `delta.tool_calls` chunk (`id`, `type`, `function.name`, full `function.arguments` string). The last chunk has `finish_reason` (`tool_calls`, `length` or `stop`) and `usage`, followed by `data: [DONE]`.
+    /// - A failure after streaming started is sent as `data: {"error": {...}}` followed by `data: [DONE]`, without a `finish_reason`.
+    ///
+    /// Current limits of raw mode (may be lifted; do not rely on them):
+    ///
+    /// - Streamed `tool_calls` entries may have no `index`. Clients should accept entries with or without it.
+    /// - Nested parameter schemas (`items`, nested `properties`, `anyOf`, `$ref`, ...) and non-string `enum` values are not forwarded, and a `type` list such as `["integer","null"]` becomes `string`.
+    /// - `tool_choice`, `top_p` and `stop` are not forwarded to external provider models.
+    /// - Tool call arguments that are not valid JSON (for example cut off by `max_tokens`) arrive as `{}`, and `finish_reason` is still `tool_calls`.
+    /// - With a local model that returns no separate reasoning, text written before the tool calls may be missing from the response.
+    /// - Only text content is forwarded; image parts are dropped.
+    /// - For the default local model, the oldest messages may be dropped when the prompt exceeds the server context budget.
+    ///
     /// - Remark: HTTP `POST /api/v1/chat/completions`.
     /// - Remark: Generated from `#/paths//api/v1/chat/completions/post`.
     func post_sol_api_sol_v1_sol_chat_sol_completions(_ input: Operations.post_sol_api_sol_v1_sol_chat_sol_completions.Input) async throws -> Operations.post_sol_api_sol_v1_sol_chat_sol_completions.Output
@@ -200,10 +222,38 @@ extension APIProtocol {
     ///
     /// OpenAI Python SDK compatible endpoint. Supports streaming (SSE) and non-streaming responses.
     ///
+    /// **Default mode** runs the OpenMake chat pipeline: the server adds its own system prompt, stores the conversation in a server session, drops `tool_calls` and `tool_call_id` from `messages`, and answers the last `user` message (messages after it are not sent). It is not suitable for a client that runs its own tool loop.
+    ///
+    /// **Raw mode** (`X-OpenMake-Raw: 1`) calls the requested model only. Guarantees:
+    ///
+    /// - No system prompt, persona, memory, built-in tool or session is added, and no fallback model is used.
+    /// - `messages` keep their order, count and `role`. The last message may be a `tool` result.
+    /// - `tool_call_id` and the `id`, name and arguments of assistant `tool_calls` are forwarded (arguments are re-serialized JSON).
+    /// - `tools` are forwarded with name, description, `required` and each top-level parameter's `type`, `description` and string `enum`.
+    /// - `tool_choice` is forwarded to local models when `tools` is not empty.
+    /// - Streaming: the first chunk has `delta.role`, text arrives as `delta.content`, then all tool calls arrive complete in one `delta.tool_calls` chunk (`id`, `type`, `function.name`, full `function.arguments` string). The last chunk has `finish_reason` (`tool_calls`, `length` or `stop`) and `usage`, followed by `data: [DONE]`.
+    /// - A failure after streaming started is sent as `data: {"error": {...}}` followed by `data: [DONE]`, without a `finish_reason`.
+    ///
+    /// Current limits of raw mode (may be lifted; do not rely on them):
+    ///
+    /// - Streamed `tool_calls` entries may have no `index`. Clients should accept entries with or without it.
+    /// - Nested parameter schemas (`items`, nested `properties`, `anyOf`, `$ref`, ...) and non-string `enum` values are not forwarded, and a `type` list such as `["integer","null"]` becomes `string`.
+    /// - `tool_choice`, `top_p` and `stop` are not forwarded to external provider models.
+    /// - Tool call arguments that are not valid JSON (for example cut off by `max_tokens`) arrive as `{}`, and `finish_reason` is still `tool_calls`.
+    /// - With a local model that returns no separate reasoning, text written before the tool calls may be missing from the response.
+    /// - Only text content is forwarded; image parts are dropped.
+    /// - For the default local model, the oldest messages may be dropped when the prompt exceeds the server context budget.
+    ///
     /// - Remark: HTTP `POST /api/v1/chat/completions`.
     /// - Remark: Generated from `#/paths//api/v1/chat/completions/post`.
-    public func post_sol_api_sol_v1_sol_chat_sol_completions(body: Operations.post_sol_api_sol_v1_sol_chat_sol_completions.Input.Body) async throws -> Operations.post_sol_api_sol_v1_sol_chat_sol_completions.Output {
-        try await post_sol_api_sol_v1_sol_chat_sol_completions(Operations.post_sol_api_sol_v1_sol_chat_sol_completions.Input(body: body))
+    public func post_sol_api_sol_v1_sol_chat_sol_completions(
+        headers: Operations.post_sol_api_sol_v1_sol_chat_sol_completions.Input.Headers = .init(),
+        body: Operations.post_sol_api_sol_v1_sol_chat_sol_completions.Input.Body
+    ) async throws -> Operations.post_sol_api_sol_v1_sol_chat_sol_completions.Output {
+        try await post_sol_api_sol_v1_sol_chat_sol_completions(Operations.post_sol_api_sol_v1_sol_chat_sol_completions.Input(
+            headers: headers,
+            body: body
+        ))
     }
     /// OpenAI-compatible model list
     ///
@@ -1563,11 +1613,48 @@ public enum Operations {
     ///
     /// OpenAI Python SDK compatible endpoint. Supports streaming (SSE) and non-streaming responses.
     ///
+    /// **Default mode** runs the OpenMake chat pipeline: the server adds its own system prompt, stores the conversation in a server session, drops `tool_calls` and `tool_call_id` from `messages`, and answers the last `user` message (messages after it are not sent). It is not suitable for a client that runs its own tool loop.
+    ///
+    /// **Raw mode** (`X-OpenMake-Raw: 1`) calls the requested model only. Guarantees:
+    ///
+    /// - No system prompt, persona, memory, built-in tool or session is added, and no fallback model is used.
+    /// - `messages` keep their order, count and `role`. The last message may be a `tool` result.
+    /// - `tool_call_id` and the `id`, name and arguments of assistant `tool_calls` are forwarded (arguments are re-serialized JSON).
+    /// - `tools` are forwarded with name, description, `required` and each top-level parameter's `type`, `description` and string `enum`.
+    /// - `tool_choice` is forwarded to local models when `tools` is not empty.
+    /// - Streaming: the first chunk has `delta.role`, text arrives as `delta.content`, then all tool calls arrive complete in one `delta.tool_calls` chunk (`id`, `type`, `function.name`, full `function.arguments` string). The last chunk has `finish_reason` (`tool_calls`, `length` or `stop`) and `usage`, followed by `data: [DONE]`.
+    /// - A failure after streaming started is sent as `data: {"error": {...}}` followed by `data: [DONE]`, without a `finish_reason`.
+    ///
+    /// Current limits of raw mode (may be lifted; do not rely on them):
+    ///
+    /// - Streamed `tool_calls` entries may have no `index`. Clients should accept entries with or without it.
+    /// - Nested parameter schemas (`items`, nested `properties`, `anyOf`, `$ref`, ...) and non-string `enum` values are not forwarded, and a `type` list such as `["integer","null"]` becomes `string`.
+    /// - `tool_choice`, `top_p` and `stop` are not forwarded to external provider models.
+    /// - Tool call arguments that are not valid JSON (for example cut off by `max_tokens`) arrive as `{}`, and `finish_reason` is still `tool_calls`.
+    /// - With a local model that returns no separate reasoning, text written before the tool calls may be missing from the response.
+    /// - Only text content is forwarded; image parts are dropped.
+    /// - For the default local model, the oldest messages may be dropped when the prompt exceeds the server context budget.
+    ///
     /// - Remark: HTTP `POST /api/v1/chat/completions`.
     /// - Remark: Generated from `#/paths//api/v1/chat/completions/post`.
     public enum post_sol_api_sol_v1_sol_chat_sol_completions {
         public static let id: Swift.String = "post/api/v1/chat/completions"
         public struct Input: Sendable, Hashable {
+            /// - Remark: Generated from `#/paths/api/v1/chat/completions/POST/header`.
+            public struct Headers: Sendable, Hashable {
+                /// Set to `1` to call the requested model directly (raw mode, see the description above). `true` and `yes` also work; any other value, or no header, selects the default mode. Body field `openmake: { "raw": true }` is equivalent.
+                ///
+                /// - Remark: Generated from `#/paths/api/v1/chat/completions/POST/header/X-OpenMake-Raw`.
+                public var X_hyphen_OpenMake_hyphen_Raw: Swift.String?
+                /// Creates a new `Headers`.
+                ///
+                /// - Parameters:
+                ///   - X_hyphen_OpenMake_hyphen_Raw: Set to `1` to call the requested model directly (raw mode, see the description above). `true` and `yes` also work; any other value, or no header, selects the default mode. Body field `openmake: { "raw": true }` is equivalent.
+                public init(X_hyphen_OpenMake_hyphen_Raw: Swift.String? = nil) {
+                    self.X_hyphen_OpenMake_hyphen_Raw = X_hyphen_OpenMake_hyphen_Raw
+                }
+            }
+            public var headers: Operations.post_sol_api_sol_v1_sol_chat_sol_completions.Input.Headers
             /// - Remark: Generated from `#/paths/api/v1/chat/completions/POST/requestBody`.
             @frozen public enum Body: Sendable, Hashable {
                 /// - Remark: Generated from `#/paths/api/v1/chat/completions/POST/requestBody/json`.
@@ -1589,21 +1676,37 @@ public enum Operations {
                         public var role: Operations.post_sol_api_sol_v1_sol_chat_sol_completions.Input.Body.jsonPayload.messagesPayloadPayload.rolePayload?
                         /// - Remark: Generated from `#/paths/api/v1/chat/completions/POST/requestBody/json/messagesPayload/content`.
                         public var content: Swift.String?
+                        /// Tool calls of an earlier assistant turn. Forwarded to the model only in raw mode.
+                        ///
+                        /// - Remark: Generated from `#/paths/api/v1/chat/completions/POST/requestBody/json/messagesPayload/tool_calls`.
+                        public var tool_calls: [OpenAPIRuntime.OpenAPIObjectContainer]?
+                        /// For role=tool: the id of the assistant tool call this result answers. Forwarded to the model only in raw mode.
+                        ///
+                        /// - Remark: Generated from `#/paths/api/v1/chat/completions/POST/requestBody/json/messagesPayload/tool_call_id`.
+                        public var tool_call_id: Swift.String?
                         /// Creates a new `messagesPayloadPayload`.
                         ///
                         /// - Parameters:
                         ///   - role:
                         ///   - content:
+                        ///   - tool_calls: Tool calls of an earlier assistant turn. Forwarded to the model only in raw mode.
+                        ///   - tool_call_id: For role=tool: the id of the assistant tool call this result answers. Forwarded to the model only in raw mode.
                         public init(
                             role: Operations.post_sol_api_sol_v1_sol_chat_sol_completions.Input.Body.jsonPayload.messagesPayloadPayload.rolePayload? = nil,
-                            content: Swift.String? = nil
+                            content: Swift.String? = nil,
+                            tool_calls: [OpenAPIRuntime.OpenAPIObjectContainer]? = nil,
+                            tool_call_id: Swift.String? = nil
                         ) {
                             self.role = role
                             self.content = content
+                            self.tool_calls = tool_calls
+                            self.tool_call_id = tool_call_id
                         }
                         public enum CodingKeys: String, CodingKey {
                             case role
                             case content
+                            case tool_calls
+                            case tool_call_id
                         }
                     }
                     /// - Remark: Generated from `#/paths/api/v1/chat/completions/POST/requestBody/json/messages`.
@@ -1664,8 +1767,13 @@ public enum Operations {
             /// Creates a new `Input`.
             ///
             /// - Parameters:
+            ///   - headers:
             ///   - body:
-            public init(body: Operations.post_sol_api_sol_v1_sol_chat_sol_completions.Input.Body) {
+            public init(
+                headers: Operations.post_sol_api_sol_v1_sol_chat_sol_completions.Input.Headers = .init(),
+                body: Operations.post_sol_api_sol_v1_sol_chat_sol_completions.Input.Body
+            ) {
+                self.headers = headers
                 self.body = body
             }
         }
@@ -1674,13 +1782,33 @@ public enum Operations {
                 /// Creates a new `Ok`.
                 public init() {}
             }
-            /// Chat completion response (OpenAI format)
+            /// Chat completion response (OpenAI format). With `stream: true` the body is `text/event-stream`; raw-mode example:
+            ///
+            /// ```
+            /// data: {"object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant"},"finish_reason":null}]}
+            ///
+            /// data: {"object":"chat.completion.chunk","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_1","type":"function","function":{"name":"read","arguments":"{\"path\":\"a.txt\"}"}}]},"finish_reason":null}]}
+            ///
+            /// data: {"object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}
+            ///
+            /// data: [DONE]
+            /// ```
             ///
             /// - Remark: Generated from `#/paths//api/v1/chat/completions/post/responses/200`.
             ///
             /// HTTP response code: `200 ok`.
             case ok(Operations.post_sol_api_sol_v1_sol_chat_sol_completions.Output.Ok)
-            /// Chat completion response (OpenAI format)
+            /// Chat completion response (OpenAI format). With `stream: true` the body is `text/event-stream`; raw-mode example:
+            ///
+            /// ```
+            /// data: {"object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant"},"finish_reason":null}]}
+            ///
+            /// data: {"object":"chat.completion.chunk","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_1","type":"function","function":{"name":"read","arguments":"{\"path\":\"a.txt\"}"}}]},"finish_reason":null}]}
+            ///
+            /// data: {"object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}
+            ///
+            /// data: [DONE]
+            /// ```
             ///
             /// - Remark: Generated from `#/paths//api/v1/chat/completions/post/responses/200`.
             ///
@@ -1770,6 +1898,181 @@ public enum Operations {
                     default:
                         try throwUnexpectedResponseStatus(
                             expectedStatus: "unauthorized",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct Forbidden: Sendable, Hashable {
+                /// Creates a new `Forbidden`.
+                public init() {}
+            }
+            /// The API key lacks the `chat` scope, or no key is registered for the requested external provider
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/chat/completions/post/responses/403`.
+            ///
+            /// HTTP response code: `403 forbidden`.
+            case forbidden(Operations.post_sol_api_sol_v1_sol_chat_sol_completions.Output.Forbidden)
+            /// The API key lacks the `chat` scope, or no key is registered for the requested external provider
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/chat/completions/post/responses/403`.
+            ///
+            /// HTTP response code: `403 forbidden`.
+            public static var forbidden: Self {
+                .forbidden(.init())
+            }
+            /// The associated value of the enum case if `self` is `.forbidden`.
+            ///
+            /// - Throws: An error if `self` is not `.forbidden`.
+            /// - SeeAlso: `.forbidden`.
+            public var forbidden: Operations.post_sol_api_sol_v1_sol_chat_sol_completions.Output.Forbidden {
+                get throws {
+                    switch self {
+                    case let .forbidden(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "forbidden",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct NotFound: Sendable, Hashable {
+                /// Creates a new `NotFound`.
+                public init() {}
+            }
+            /// Unknown model
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/chat/completions/post/responses/404`.
+            ///
+            /// HTTP response code: `404 notFound`.
+            case notFound(Operations.post_sol_api_sol_v1_sol_chat_sol_completions.Output.NotFound)
+            /// Unknown model
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/chat/completions/post/responses/404`.
+            ///
+            /// HTTP response code: `404 notFound`.
+            public static var notFound: Self {
+                .notFound(.init())
+            }
+            /// The associated value of the enum case if `self` is `.notFound`.
+            ///
+            /// - Throws: An error if `self` is not `.notFound`.
+            /// - SeeAlso: `.notFound`.
+            public var notFound: Operations.post_sol_api_sol_v1_sol_chat_sol_completions.Output.NotFound {
+                get throws {
+                    switch self {
+                    case let .notFound(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "notFound",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct TooManyRequests: Sendable, Hashable {
+                /// Creates a new `TooManyRequests`.
+                public init() {}
+            }
+            /// Rate limit or user quota exceeded
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/chat/completions/post/responses/429`.
+            ///
+            /// HTTP response code: `429 tooManyRequests`.
+            case tooManyRequests(Operations.post_sol_api_sol_v1_sol_chat_sol_completions.Output.TooManyRequests)
+            /// Rate limit or user quota exceeded
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/chat/completions/post/responses/429`.
+            ///
+            /// HTTP response code: `429 tooManyRequests`.
+            public static var tooManyRequests: Self {
+                .tooManyRequests(.init())
+            }
+            /// The associated value of the enum case if `self` is `.tooManyRequests`.
+            ///
+            /// - Throws: An error if `self` is not `.tooManyRequests`.
+            /// - SeeAlso: `.tooManyRequests`.
+            public var tooManyRequests: Operations.post_sol_api_sol_v1_sol_chat_sol_completions.Output.TooManyRequests {
+                get throws {
+                    switch self {
+                    case let .tooManyRequests(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "tooManyRequests",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct BadGateway: Sendable, Hashable {
+                /// Creates a new `BadGateway`.
+                public init() {}
+            }
+            /// Raw mode only, non-streaming: the model call failed (`error.code` = `raw_upstream_failed`). No fallback model is tried
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/chat/completions/post/responses/502`.
+            ///
+            /// HTTP response code: `502 badGateway`.
+            case badGateway(Operations.post_sol_api_sol_v1_sol_chat_sol_completions.Output.BadGateway)
+            /// Raw mode only, non-streaming: the model call failed (`error.code` = `raw_upstream_failed`). No fallback model is tried
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/chat/completions/post/responses/502`.
+            ///
+            /// HTTP response code: `502 badGateway`.
+            public static var badGateway: Self {
+                .badGateway(.init())
+            }
+            /// The associated value of the enum case if `self` is `.badGateway`.
+            ///
+            /// - Throws: An error if `self` is not `.badGateway`.
+            /// - SeeAlso: `.badGateway`.
+            public var badGateway: Operations.post_sol_api_sol_v1_sol_chat_sol_completions.Output.BadGateway {
+                get throws {
+                    switch self {
+                    case let .badGateway(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "badGateway",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct ServiceUnavailable: Sendable, Hashable {
+                /// Creates a new `ServiceUnavailable`.
+                public init() {}
+            }
+            /// Quota storage or model cluster unavailable
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/chat/completions/post/responses/503`.
+            ///
+            /// HTTP response code: `503 serviceUnavailable`.
+            case serviceUnavailable(Operations.post_sol_api_sol_v1_sol_chat_sol_completions.Output.ServiceUnavailable)
+            /// Quota storage or model cluster unavailable
+            ///
+            /// - Remark: Generated from `#/paths//api/v1/chat/completions/post/responses/503`.
+            ///
+            /// HTTP response code: `503 serviceUnavailable`.
+            public static var serviceUnavailable: Self {
+                .serviceUnavailable(.init())
+            }
+            /// The associated value of the enum case if `self` is `.serviceUnavailable`.
+            ///
+            /// - Throws: An error if `self` is not `.serviceUnavailable`.
+            /// - SeeAlso: `.serviceUnavailable`.
+            public var serviceUnavailable: Operations.post_sol_api_sol_v1_sol_chat_sol_completions.Output.ServiceUnavailable {
+                get throws {
+                    switch self {
+                    case let .serviceUnavailable(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "serviceUnavailable",
                             response: self
                         )
                     }
