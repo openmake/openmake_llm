@@ -65,6 +65,28 @@ function safeJson(s: string): Record<string, unknown> {
     try { const v = JSON.parse(s) as unknown; return v && typeof v === 'object' ? v as Record<string, unknown> : {}; } catch { return {}; }
 }
 
+/**
+ * 요청 도구 → 내부 ToolDefinition. 인자 정의(JSON Schema)는 손대지 않고 그대로 모델에 보낸다 — `items`·중첩 `properties`·숫자 enum·
+ * `["integer","null"]` 같은 타입 목록·`$defs` 까지. 기본 모드의 convertTools(최상위 type·description·enum 만 남긴다)와 다른 점이다.
+ * 로컬 모델은 `strict` 를 비우면 서버가 켠다(llm/tool-strict) — 클라이언트가 준 값이 있으면 그 값을 따른다.
+ */
+export function toRawTools(tools: OpenAIChatCompletionRequest['tools']): ToolDefinition[] | undefined {
+    if (!tools?.length) return undefined;
+    return tools.map(({ function: fn }) => {
+        const strict = (fn as { strict?: unknown }).strict;
+        return {
+            type: 'function',
+            function: {
+                name: fn.name,
+                description: fn.description,
+                // 내부 타입은 1단계 정의만 표현한다 — 값은 MCP 도구처럼 임의의 JSON Schema 다
+                parameters: (fn.parameters ?? { type: 'object', properties: {} }) as ToolDefinition['function']['parameters'],
+                ...(typeof strict === 'boolean' && { strict }),
+            },
+        };
+    });
+}
+
 type OpenAIToolCall = { id: string; type: 'function'; function: { name: string; arguments: string } };
 
 interface RawResult {

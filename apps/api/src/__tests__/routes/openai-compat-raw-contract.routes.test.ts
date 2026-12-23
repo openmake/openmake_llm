@@ -4,7 +4,7 @@
  * 자체 도구 루프를 도는 클라이언트(openmake_code 의 omk-agent)가 이 모드에 기댄다. 핸들러의 변환 함수만 보면 라우트 배선이나
  * LLMClient·provider 의 요청 조립이 바뀌어도 모르므로, 실제 라우터 → 실제 클라이언트 → 가짜 업스트림이 **받은 본문**으로 판정한다.
  *
- * 지금의 한계(중첩 인자 정의 유실)는 보장이 아니라 고정하지 않는다 — 고쳐도 이 시험은 통과해야 한다.
+ * 문서에 "Current limits" 로 적은 것은 보장이 아니라 고정하지 않는다 — 고쳐도 이 시험은 통과해야 한다.
  */
 import express, { type NextFunction, type Request, type Response } from 'express';
 import request from 'supertest';
@@ -84,9 +84,21 @@ const READ_FUNCTION = {
         properties: {
             path: { type: 'string', description: '상대 경로' },
             mode: { type: 'string', enum: ['text', 'lines'] },
-            limit: { type: 'integer' },
+            limit: { type: ['integer', 'null'], minimum: 1 },
+            level: { type: 'integer', enum: [1, 2] },
+            edits: {
+                type: 'array',
+                items: {
+                    type: 'object',
+                    properties: { line: { type: 'integer' }, range: { $ref: '#/$defs/range' } },
+                    required: ['line'],
+                    additionalProperties: false,
+                },
+            },
         },
         required: ['path'],
+        additionalProperties: false,
+        $defs: { range: { type: 'object', properties: { from: { type: 'integer' }, to: { type: 'integer' } } } },
     },
 };
 const TOOLS = [{ type: 'function', function: READ_FUNCTION }];
@@ -173,10 +185,12 @@ describe.each([['로컬 모델', LOCAL_MODEL], ['외부 provider 모델', EXTERN
         expect(fixture.requests[0].tools).toBeUndefined();
     });
 
-    it('tools 의 이름·설명·required 와 최상위 인자의 type·description·enum 을 전달한다', async () => {
+    it('tools 의 이름·설명과 인자 JSON Schema 전체를 중첩까지 그대로 전달한다', async () => {
         await send({ model, messages: TOOL_LOOP_MESSAGES, tools: TOOLS });
         expect(fixture.requests[0].tools).toHaveLength(1);
-        expect(fixture.requests[0].tools).toMatchObject(TOOLS);
+        const sent = (fixture.requests[0].tools as typeof TOOLS)[0].function;
+        expect(sent).toMatchObject({ name: 'read', description: READ_FUNCTION.description });
+        expect(sent.parameters).toEqual(READ_FUNCTION.parameters);
     });
 
     it('스트리밍: role → 본문 → 완성된 tool_calls 한 조각 → finish_reason·usage → [DONE]', async () => {
@@ -245,6 +259,22 @@ describe('raw 모드 계약 — tool_choice·문서', () => {
             expect(fixture.requests[0].tool_choice).toEqual(toolChoice);
         },
     );
+
+    it('로컬 모델의 strict 는 클라이언트가 준 값이 우선한다', async () => {
+        await send({ model: LOCAL_MODEL, messages: TOOL_LOOP_MESSAGES, tools: [{ type: 'function', function: { ...READ_FUNCTION, strict: false } }] });
+        expect(fixture.requests[0].tools).toMatchObject([{ function: { strict: false } }]);
+    });
+
+    it('인자 정의가 없는 도구는 빈 객체 스키마로 보낸다', async () => {
+        await send({ model: LOCAL_MODEL, messages: TOOL_LOOP_MESSAGES, tools: [{ type: 'function', function: { name: 'now' } }] });
+        expect(fixture.requests[0].tools).toMatchObject([{ function: { name: 'now', parameters: { type: 'object', properties: {} } } }]);
+    });
+
+    it('기본 모드의 도구 변환은 그대로다 — 최상위 type·description·enum 만', async () => {
+        processChat.mockResolvedValue({ response: 'ok', sessionId: 's' });
+        await request(app()).post('/api/v1/chat/completions').send({ model: LOCAL_MODEL, messages: [{ role: 'user', content: 'x' }], tools: TOOLS });
+        expect(processChat.mock.calls[0][0].tools[0].function.parameters.properties.edits).toEqual({ type: 'array' });
+    });
 
     it('swagger 에 헤더·보장이 있고, 문서의 스트리밍 예시는 실제 조각과 같은 키를 쓴다', async () => {
         const op = specPaths['/api/v1/chat/completions'].post;
