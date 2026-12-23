@@ -155,7 +155,7 @@ export async function handleRawCompletion(
 
     if (body.stream === true) {
         if (abortSignal.aborted) { res.end(); return; }
-        if (result.toolCalls.length > 0) writeChunk({ tool_calls: result.toolCalls }, null);
+        if (result.toolCalls.length > 0) writeChunk({ tool_calls: OpenAICompatService.toStreamToolCalls(result.toolCalls) }, null);
         // 마지막 청크에 usage 동봉 (stream_options.include_usage 와 같은 위치) — 벤치가 정확 토큰 수를 읽는다
         writeChunk({}, finish, { usage });
         res.write(OpenAICompatService.buildDoneEvent());

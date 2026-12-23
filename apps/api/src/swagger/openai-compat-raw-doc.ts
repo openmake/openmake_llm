@@ -25,12 +25,11 @@ export const RAW_MODE_DESCRIPTION = [
         + '- `tools` are forwarded with name, description, `required` and each top-level parameter\'s `type`, `description` and string `enum`.\n'
         + '- `tool_choice` is forwarded to local models when `tools` is not empty.\n'
         + '- Streaming: the first chunk has `delta.role`, text arrives as `delta.content`, then all tool calls arrive complete in one '
-        + '`delta.tool_calls` chunk (`id`, `type`, `function.name`, full `function.arguments` string). The last chunk has `finish_reason` '
+        + '`delta.tool_calls` chunk (`index`, `id`, `type`, `function.name`, full `function.arguments` string). The last chunk has `finish_reason` '
         + '(`tool_calls`, `length` or `stop`) and `usage`, followed by `data: [DONE]`.\n'
         + '- A failure after streaming started is sent as `data: {"error": {...}}` followed by `data: [DONE]`, without a `finish_reason`.',
     'Current limits of raw mode (may be lifted; do not rely on them):',
-    '- Streamed `tool_calls` entries may have no `index`. Clients should accept entries with or without it.\n'
-        + '- Nested parameter schemas (`items`, nested `properties`, `anyOf`, `$ref`, ...) and non-string `enum` values are not forwarded, and a `type` list such as `["integer","null"]` becomes `string`.\n'
+    '- Nested parameter schemas (`items`, nested `properties`, `anyOf`, `$ref`, ...) and non-string `enum` values are not forwarded, and a `type` list such as `["integer","null"]` becomes `string`.\n'
         + '- `tool_choice`, `top_p` and `stop` are not forwarded to external provider models.\n'
         + '- Tool call arguments that are not valid JSON (for example cut off by `max_tokens`) arrive as `{}`, and `finish_reason` is still `tool_calls`.\n'
         + '- With a local model that returns no separate reasoning, text written before the tool calls may be missing from the response.\n'
@@ -41,7 +40,7 @@ export const RAW_MODE_DESCRIPTION = [
 /** 스트리밍에서 도구 호출이 오는 꼴 — id·created·model 은 줄였다 */
 export const RAW_STREAM_EXAMPLE = [
     'data: {"object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant"},"finish_reason":null}]}',
-    'data: {"object":"chat.completion.chunk","choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_1","type":"function","function":{"name":"read","arguments":"{\\"path\\":\\"a.txt\\"}"}}]},"finish_reason":null}]}',
+    'data: {"object":"chat.completion.chunk","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read","arguments":"{\\"path\\":\\"a.txt\\"}"}}]},"finish_reason":null}]}',
     'data: {"object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}',
     'data: [DONE]',
 ].join('\n\n');

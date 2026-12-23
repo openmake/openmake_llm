@@ -387,7 +387,7 @@ openaiCompatRouter.post('/chat/completions', asyncHandler(async (req: Request, r
                 res.write(`data: ${JSON.stringify(OpenAICompatService.buildStreamChunk({
                     id: completionId,
                     model: resultModel,
-                    delta: { tool_calls: result.tool_calls },
+                    delta: { tool_calls: OpenAICompatService.toStreamToolCalls(result.tool_calls) },
                     finishReason: null,
                 }))}\n\n`);
             }

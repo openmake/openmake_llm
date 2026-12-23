@@ -4,7 +4,7 @@
  * 자체 도구 루프를 도는 클라이언트(openmake_code 의 omk-agent)가 이 모드에 기댄다. 핸들러의 변환 함수만 보면 라우트 배선이나
  * LLMClient·provider 의 요청 조립이 바뀌어도 모르므로, 실제 라우터 → 실제 클라이언트 → 가짜 업스트림이 **받은 본문**으로 판정한다.
  *
- * 지금의 한계(스트리밍 tool_calls 에 index 없음 · 중첩 인자 정의 유실)는 보장이 아니라 고정하지 않는다 — 고쳐도 이 시험은 통과해야 한다.
+ * 지금의 한계(중첩 인자 정의 유실)는 보장이 아니라 고정하지 않는다 — 고쳐도 이 시험은 통과해야 한다.
  */
 import express, { type NextFunction, type Request, type Response } from 'express';
 import request from 'supertest';
@@ -193,10 +193,9 @@ describe.each([['로컬 모델', LOCAL_MODEL], ['외부 provider 모델', EXTERN
 
         const withTools = chunks.filter((c) => c.choices[0].delta.tool_calls);
         expect(withTools).toHaveLength(1);
-        expect(withTools[0].choices[0].delta.tool_calls).toHaveLength(2);
-        expect(withTools[0].choices[0].delta.tool_calls).toMatchObject([
-            { id: 'call_1', type: 'function', function: { name: 'read', arguments: '{"path":"a.txt"}' } },
-            { id: 'call_2', type: 'function', function: { name: 'read', arguments: '{"path":"b.txt"}' } },
+        expect(withTools[0].choices[0].delta.tool_calls).toEqual([
+            { index: 0, id: 'call_1', type: 'function', function: { name: 'read', arguments: '{"path":"a.txt"}' } },
+            { index: 1, id: 'call_2', type: 'function', function: { name: 'read', arguments: '{"path":"b.txt"}' } },
         ]);
 
         const last = chunks[chunks.length - 1];
@@ -218,6 +217,24 @@ describe.each([['로컬 모델', LOCAL_MODEL], ['외부 provider 모델', EXTERN
         expect(plain.status).toBe(502);
         expect(plain.body.error.code).toBe('raw_upstream_failed');
         expect(processChat).not.toHaveBeenCalled();
+    });
+});
+
+describe('스트리밍 tool_calls 의 index', () => {
+    const calls = ['call_1', 'call_2'].map((id) => ({ id, type: 'function' as const, function: { name: 'read', arguments: '{}' } }));
+
+    it('기본 모드 스트리밍도 항목마다 index 를 싣는다', async () => {
+        processChat.mockResolvedValue({ response: '', sessionId: 's', tool_calls: calls, finish_reason: 'tool_calls' });
+        const res = await request(app()).post('/api/v1/chat/completions')
+            .send({ model: LOCAL_MODEL, messages: [{ role: 'user', content: 'x' }], tools: TOOLS, stream: true });
+        const chunk = sseChunks(res.text).find((c) => c.choices[0].delta.tool_calls);
+        expect(chunk?.choices[0].delta.tool_calls).toEqual([{ index: 0, ...calls[0] }, { index: 1, ...calls[1] }]);
+    });
+
+    it('비스트리밍 응답의 tool_calls 에는 index 가 없다', async () => {
+        reply = toolReply;
+        const res = await send({ model: LOCAL_MODEL, messages: TOOL_LOOP_MESSAGES, tools: TOOLS });
+        expect(res.body.choices[0].message.tool_calls[0]).not.toHaveProperty('index');
     });
 });
 
