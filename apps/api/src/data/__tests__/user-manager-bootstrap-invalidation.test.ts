@@ -2,8 +2,8 @@
  * 부팅 관리자 승격(ensureAdminUser) 시 기존 토큰 무효화(보안 점검 A11).
  *
  * DEFAULT_ADMIN_EMAIL·ADMIN_PASSWORD 로 기존 계정을 관리자로 올리거나 비밀번호를 덮어쓰면, 그 계정의 이전 토큰은
- * 같은 UPDATE 에서 tokens_valid_after = NOW() 로 끊는다. 부팅 순서상 이 단계는 마이그레이션 자동 적용보다 먼저라
- * 194 가 아직 없을 수 있다 — 그때(42703 undefined_column)는 열 없이 승격만 하고 부팅을 막지 않는다.
+ * 같은 UPDATE 에서 끊는다. 토큰의 iat 는 초 단위라 무효화 시각은 다음 초 경계다 — "지금"이면 같은 초에 발급된 토큰이 살아남는다.
+ * DB_AUTO_MIGRATE=false 면 194 가 아직 없을 수 있다 — 그때(42703 undefined_column)는 열 없이 승격만 하고 부팅을 막지 않는다.
  */
 const mockQuery = jest.fn();
 jest.mock('../models/unified-database', () => ({
@@ -40,36 +40,47 @@ async function boot(): Promise<void> {
     await mgr!.ensureReady();
 }
 
-const updates = (): string[] => mockQuery.mock.calls.map(([sql]) => sql as string).filter((sql) => sql.startsWith('UPDATE users SET'));
+const updateCalls = (): Array<[string, unknown[]]> =>
+    (mockQuery.mock.calls as Array<[string, unknown[]]>).filter(([sql]) => sql.startsWith('UPDATE users SET'));
+const updates = (): string[] => updateCalls().map(([sql]) => sql);
+const PROMOTE = "UPDATE users SET role = $2, password_hash = $3, updated_at = $4, tokens_valid_after = GREATEST(tokens_valid_after + INTERVAL '1 millisecond', $5) WHERE id = $1";
 
 beforeEach(() => {
     mockQuery.mockReset();
     mockWarn.mockReset();
 });
 
-describe('ensureAdminUser — 승격·비밀번호 덮어쓰기 UPDATE 에 tokens_valid_after = NOW()', () => {
+describe('ensureAdminUser — 승격·비밀번호 덮어쓰기 UPDATE 가 이전 토큰을 끊는다', () => {
     it('이메일 계정만 있고 관리자가 아니면 관리자 승격 UPDATE 가 토큰도 끊는다', async () => {
         route({ legacy: [], existing: [{ id: 'u-1', role: 'user' }] });
         await boot();
-        expect(updates()).toEqual([
-            "UPDATE users SET role = $1, password_hash = $2, updated_at = $3, tokens_valid_after = GREATEST(tokens_valid_after + INTERVAL '1 millisecond', NOW()) WHERE username = $4",
-        ]);
+        expect(updates()).toEqual([PROMOTE]);
+        expect(updateCalls()[0][1][0]).toBe('u-1');
+    });
+
+    it('무효화 시각은 다음 초 경계다 — 같은 초에 발급된 토큰도 끊긴다', async () => {
+        route({ legacy: [], existing: [{ id: 'u-1', role: 'user' }] });
+        const before = Date.now();
+        await boot();
+        const at = updateCalls()[0][1].at(-1) as Date;
+        expect(at.getTime() % 1000).toBe(0);
+        expect(at.getTime()).toBeGreaterThan(before);
     });
 
     it('레거시 admin 과 이메일 계정이 함께 있으면(권한 이전) 이메일 계정 UPDATE 가 토큰도 끊는다', async () => {
         route({ legacy: [{ id: 'legacy' }], existing: [{ id: 'u-1', role: 'user' }] });
         await boot();
-        expect(updates()).toEqual([
-            "UPDATE users SET role = $1, password_hash = $2, updated_at = $3, tokens_valid_after = GREATEST(tokens_valid_after + INTERVAL '1 millisecond', NOW()) WHERE username = $4",
-        ]);
+        expect(updates()).toEqual([PROMOTE]);
+        expect(updateCalls()[0][1][0]).toBe('u-1');
     });
 
     it('레거시 admin 만 있으면(이메일로 이름 변경 + 비밀번호 덮어쓰기) 토큰도 끊는다', async () => {
         route({ legacy: [{ id: 'legacy' }], existing: [] });
         await boot();
         expect(updates()).toEqual([
-            "UPDATE users SET username = $1, email = $2, password_hash = $3, updated_at = $4, tokens_valid_after = GREATEST(tokens_valid_after + INTERVAL '1 millisecond', NOW()) WHERE username = $5 AND role = $6",
+            "UPDATE users SET username = $2, email = $3, password_hash = $4, updated_at = $5, tokens_valid_after = GREATEST(tokens_valid_after + INTERVAL '1 millisecond', $6) WHERE id = $1",
         ]);
+        expect(updateCalls()[0][1][0]).toBe('legacy');
     });
 
     it('이미 관리자면 UPDATE 하지 않는다(매 부팅 무효화 없음)', async () => {
@@ -95,8 +106,8 @@ describe('ensureAdminUser — 194 미적용(부팅 순서상 마이그레이션 
         route({ legacy: [], existing: [{ id: 'u-1', role: 'user' }] }, Object.assign(new Error('column "tokens_valid_after" does not exist'), { code: '42703' }));
         await expect(boot()).resolves.toBeUndefined();
         expect(updates()).toEqual([
-            "UPDATE users SET role = $1, password_hash = $2, updated_at = $3, tokens_valid_after = GREATEST(tokens_valid_after + INTERVAL '1 millisecond', NOW()) WHERE username = $4",
-            'UPDATE users SET role = $1, password_hash = $2, updated_at = $3 WHERE username = $4',
+            PROMOTE,
+            'UPDATE users SET role = $2, password_hash = $3, updated_at = $4 WHERE id = $1',
         ]);
         expect(mockWarn).toHaveBeenCalledTimes(1);
     });
