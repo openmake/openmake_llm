@@ -58,7 +58,7 @@ function SourcePreview({ n, source, showNumber }: { n: number; source: SearchSou
       <span className="block">
         <a
           data-cite-open=""
-          href={source.url}
+          href={source.url || undefined}
           target="_blank"
           rel="noopener noreferrer"
           className="-ml-2 inline-flex h-[26px] items-center gap-1.5 rounded-[var(--radius-element)] px-2.5 text-[13px] font-medium text-fg-2 transition-colors hover:bg-[var(--color-overlay-hover)] hover:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent pointer-coarse:h-11"
