@@ -1,10 +1,10 @@
 /**
  * Task Sandbox workspace 파일시스템 — sandbox.ts 에서 분리 (max-lines 가드).
- * workspace 경로 가드(어휘·실경로)·상한 있는 바이트 읽기·사용량 합산·파일 나열.
+ * workspace 경로 가드(어휘·실경로)·상한 있는 바이트 읽기·삭제·사용량 합산·파일 나열.
  *
  * @module services/task-sandbox/sandbox-workspace-fs
  */
-import { readdir, stat, lstat, realpath, open, constants } from 'fs/promises';
+import { readdir, stat, lstat, realpath, open, rm, constants } from 'fs/promises';
 import { resolve, sep, join, dirname, basename, relative } from 'path';
 import { stripWorkspacePrefix } from './workspace-path';
 import { WorkspaceFileReadError, WorkspacePathEscapeError } from './executor';
@@ -80,12 +80,15 @@ export async function safeRealWorkspacePath(hostWorkdir: string, userPath: strin
  * 실경로 검사(safeRealWorkspacePath)로 폴더 밖·밖을 가리키는 심링크를 거부하고, O_NOFOLLOW·O_NONBLOCK 으로 열어
  * 검사 뒤 심링크로 바꿔치기·FIFO 대기를 막는다(live-view 의 숨김 파일 읽기와 같은 방식). 종류·크기는 연 파일의 fstat 으로
  * 읽기 전에 확인한다 — 일반 파일 아님·상한 초과는 WorkspaceFileReadError, 없는 파일은 fs 의 ENOENT 그대로.
+ * O_NOFOLLOW 는 마지막 이름만 본다 — 검사와 열기 사이에 상위 폴더가 심링크로 바뀌는 것은 연 뒤 경로를 다시 풀어 같은 파일인지로 막는다.
  */
 export async function readWorkspaceFileBounded(hostWorkdir: string, userPath: string, maxBytes: number): Promise<Buffer> {
     const real = await safeRealWorkspacePath(hostWorkdir, userPath);
     const fh = await open(real, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     try {
         const st = await fh.stat();
+        const now = await lstat(await safeRealWorkspacePath(hostWorkdir, userPath));
+        if (now.dev !== st.dev || now.ino !== st.ino) throw new WorkspacePathEscapeError(`workspace 경로 탈출 차단(읽는 사이 경로가 바뀜): ${userPath}`);
         if (!st.isFile()) throw new WorkspaceFileReadError('not_file', `일반 파일이 아닙니다: ${userPath}`);
         if (st.size > maxBytes) throw new WorkspaceFileReadError('too_large', `파일이 너무 큽니다(${st.size}B > ${maxBytes}B): ${userPath}`, st.size);
         const buf = Buffer.alloc(st.size);
@@ -94,6 +97,18 @@ export async function readWorkspaceFileBounded(hostWorkdir: string, userPath: st
     } finally {
         await fh.close();
     }
+}
+
+/**
+ * workspace 파일·폴더를 지운다. 상위 폴더의 실경로를 확정하고 그 안의 이름을 지운다 — 대상이 심링크면 가리키는 곳이 아니라
+ * 링크 자체를 지운다(rm 은 마지막 이름과 하위의 심링크를 따라가지 않는다). 없는 것은 조용히 넘어가고 루트는 지우지 않는다.
+ */
+export async function removeWorkspaceEntry(hostWorkdir: string, userPath: string): Promise<void> {
+    const root = resolve(hostWorkdir);
+    const abs = safeResolveWorkspacePath(hostWorkdir, userPath);
+    if (abs === root) throw new Error('workspace 루트는 삭제할 수 없습니다');
+    const parent = await safeRealWorkspacePath(hostWorkdir, relative(root, dirname(abs)) || '.');
+    await rm(join(parent, basename(abs)), { recursive: true, force: true });
 }
 
 /**

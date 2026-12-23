@@ -15,7 +15,7 @@
  * @module services/task-sandbox/sandbox
  */
 import { randomUUID } from 'crypto';
-import { mkdir, rm, readFile as fsReadFile, readdir, stat, realpath } from 'fs/promises';
+import { mkdir, rm, readdir, stat, realpath } from 'fs/promises';
 import { resolve, sep, join, dirname, relative } from 'path';
 import { getTaskSandboxConfig, type TaskSandboxConfig } from '../../config/task-sandbox';
 import type { TaskExecutor, ExecResult } from './executor';
@@ -24,7 +24,7 @@ import { SANDBOX_WORKSPACE_DIR } from './workspace-path';
 import { createLogger } from '../../utils/logger';
 import { withLiveTerminal } from './live-terminal';
 import { sanitizeId, buildRunArgs, buildWriteArgs, EXEC_ID_ENV, buildKillExecArgs, runProcess } from './sandbox-docker-cli';
-import { safeRealWorkspacePath, dirSizeBytes, listWorkspaceFilesAt, readWorkspaceFileBounded } from './sandbox-workspace-fs';
+import { safeRealWorkspacePath, dirSizeBytes, listWorkspaceFilesAt, readWorkspaceFileBounded, removeWorkspaceEntry } from './sandbox-workspace-fs';
 import { writeFileAtomicNoFollow, copyFileNoFollow, ensurePrivateRoot } from './sandbox-host-write';
 import { clearLegacyBrowser } from './browser-legacy-cleanup';
 import { reapStaleLoginStates, removeLoginState } from './browser-login-state';
@@ -208,10 +208,9 @@ export class TaskSandbox implements TaskExecutor {
         await copyFileNoFollow(srcAbsPath, abs);
     }
 
-    /** workspace 내 파일 읽기. 경로 가드(어휘+실경로) 적용. */
+    /** workspace 내 파일 읽기 — readFileBytes 와 같은 가드. 작업 폴더 쿼터보다 큰 파일은 읽지 않는다. */
     async readFile(relPath: string): Promise<string> {
-        const abs = await safeRealWorkspacePath(this.hostWorkdir, relPath);
-        return fsReadFile(abs, 'utf8');
+        return (await this.readFileBytes(relPath, this.cfg.workspaceQuota)).toString('utf8');
     }
 
     /** workspace 파일을 바이트 그대로 — 경로 가드 + O_NOFOLLOW + 크기 상한(readWorkspaceFileBounded). */
@@ -233,11 +232,9 @@ export class TaskSandbox implements TaskExecutor {
         return listWorkspaceFilesAt(this.hostWorkdir, undefined, strict);
     }
 
-    /** workspace 내 파일/디렉토리 삭제. 경로 가드(어휘+실경로) 적용. */
+    /** workspace 내 파일/디렉토리 삭제 — 심링크는 링크만 지운다(removeWorkspaceEntry). */
     async deleteFile(relPath: string): Promise<void> {
-        const abs = await safeRealWorkspacePath(this.hostWorkdir, relPath);
-        if (abs === await realpath(resolve(this.hostWorkdir))) throw new Error('workspace 루트는 삭제할 수 없습니다');
-        await rm(abs, { recursive: true, force: true });
+        await removeWorkspaceEntry(this.hostWorkdir, relPath);
     }
 
     /**
