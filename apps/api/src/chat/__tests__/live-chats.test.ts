@@ -22,9 +22,16 @@ describe('withLiveChat', () => {
         await Promise.all([a1, a2, b].map((c) => c.finish()));
     });
 
-    it('비밀번호 변경 같은 다른 철회 사유는 진행 중 답변을 끊지 않는다', async () => {
+    it.each(['account_disabled', 'account_deleted'] as const)('%s 도 진행 중 채팅을 중단한다(보안 점검 H-11)', async (reason) => {
         const chat = openChat('A');
-        for (const reason of ['account_disabled', 'role_changed', 'password_changed'] as const) emitUserAuthRevoked({ userId: 'A', reason });
+        emitUserAuthRevoked({ userId: 'A', reason });
+        expect(chat.signal!.aborted).toBe(true);
+        await chat.finish();
+    });
+
+    it('역할·비밀번호 변경은 진행 중 답변을 끊지 않는다', async () => {
+        const chat = openChat('A');
+        for (const reason of ['role_changed', 'password_changed'] as const) emitUserAuthRevoked({ userId: 'A', reason });
         expect(chat.signal!.aborted).toBe(false);
         await chat.finish();
     });

@@ -21,7 +21,6 @@ import * as bcrypt from 'bcryptjs';
 import { getPool } from './models/unified-database';
 import { getConfig } from '../config/env';
 import { createLogger } from '../utils/logger';
-import { getLocalBridgeRegistry } from '../services/local-bridge/registry';
 import { getAgentLearningSystem } from '../agents/learning';
 import { collectDeletedUserFiles, removeDeletedUserFiles } from './user-manager-file-cleanup';
 import { deleteUserRows } from './user-manager-row-cleanup';
@@ -33,6 +32,8 @@ import { assertNotLastActiveAdmin } from './last-admin-guard';
 import { AppError } from '../utils/error-handler';
 import { containsPattern, LIKE_ESCAPE } from '../utils/sql-like';
 import { saveUserUpdate } from './user-manager-update';
+import { cancelUserTasks } from './user-delegated-access';
+import { stopClosedAccount } from './user-account-closing';
 import { createUserInsertFailure } from './user-manager-username-conflict';
 import { removeUserMessageImages } from './message-images';
 import { markEmailVerified, resetUnverifiedAccount, type StopRunningAccess, type UnverifiedResetResult } from './user-email-verification';
@@ -490,9 +491,9 @@ class UserManagerImpl {
         const passwordHash = updates.password !== undefined ? await bcrypt.hash(updates.password, BCRYPT_ROUNDS) : undefined;
 
         const emitRevocations = await prepareUpdateUserRevocations(userId, updates);
-        if (!(await saveUserUpdate(pool, userId, updates, passwordHash))) return null; // 부수효과는 COMMIT 뒤
-        // 브리지 연결은 연결할 때만 계정을 검증한다 — 비활성화하면 이미 붙어 있는 연결을 여기서 닫는다.
-        if (updates.is_active === false) getLocalBridgeRegistry().disconnectByUser(userId, 'account_disabled');
+        const saved = await saveUserUpdate(pool, userId, updates, passwordHash);
+        if (!saved) return null; // 부수효과는 COMMIT 뒤
+        if (updates.is_active === false) await stopClosedAccount(userId, 'account_disabled', saved.cancelledTaskIds);
         emitRevocations();
 
         const userResult = await pool.query('SELECT * FROM users WHERE id = $1', [userId]);
@@ -506,6 +507,8 @@ class UserManagerImpl {
         try {
             await client.query('BEGIN');
             await assertNotLastActiveAdmin(client, userId, { is_active: false });
+            // 행이 지워지기 전에 멈출 작업을 모은다 — 가드가 사용자 행을 잠가 그 사이 새 작업이 들어오지 못한다
+            const taskIds = await cancelUserTasks(client, userId);
 
             // ── 1. add-on 데이터 의무 — add-on 이 소유한 테이블의 정리(예: 스킬의 GDPR 비공개 전환)는 그 add-on 이 하고,
             // 꺼진 add-on 도 호스트가 불러온다. 모듈을 불러오지 못했거나 정리가 실패하면 삭제 전체를 되돌린다(fail-closed —
@@ -527,10 +530,10 @@ class UserManagerImpl {
             const deleted = (result.rowCount || 0) > 0;
 
             await client.query('COMMIT');
+            // 파일을 지우기 전에 멈춘다 — 돌고 있던 작업이 지운 자리에 다시 쓰지 않게
+            if (deleted) await stopClosedAccount(userId, 'account_deleted', taskIds);
             // 메시지 첨부 이미지 파일(225) — 소유자 디렉토리째. 파일은 되돌릴 수 없어 커밋 뒤에 지우고, 던지지 않는다(실패는 로그·고아 스윕)
             if (deleted) await removeUserMessageImages(userId);
-            if (deleted) getLocalBridgeRegistry().disconnectByUser(userId, 'account_deleted');
-            if (deleted) emitUserAuthRevoked({ userId, reason: 'account_deleted' });
             // 자가개선 메모리 사본(부팅 때만 DB 에서 다시 채운다) — 이 프로세스 것만 비운다(agents/learning forgetUser 주석)
             if (deleted) getAgentLearningSystem().forgetUser(userId);
             // 디스크 파일(생성 산출물·예약 리포트 게시본) — 던지지 않는다. 실패는 로그, 산출물은 보존 스윕이 뒤처리

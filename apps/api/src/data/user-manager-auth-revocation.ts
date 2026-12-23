@@ -20,16 +20,16 @@ export function emitRevokedIfUpdated(rowCount: number | null, userId: string, re
 /**
  * updateUser 용 — UPDATE **전에** 부르고, 돌려받은 함수를 UPDATE 성공 뒤에 부른다.
  * 관리 화면은 저장할 때마다 role 을 보내므로 이전 role 을 읽어 두고 실제로 바뀐 때만 role_changed 를 낸다.
+ * 비활성화(account_disabled)는 진행 중 작업까지 멈추는 data/user-account-closing 이 낸다.
  */
 export async function prepareUpdateUserRevocations(
     userId: string,
-    updates: { role?: string; is_active?: boolean; password?: string },
+    updates: { role?: string; password?: string },
 ): Promise<() => void> {
     const prevRole = updates.role === undefined
         ? undefined
         : (await getPool().query('SELECT role FROM users WHERE id = $1', [userId])).rows[0]?.role;
     return () => {
-        if (updates.is_active === false) emitUserAuthRevoked({ userId, reason: 'account_disabled' });
         if (updates.role !== undefined && prevRole !== updates.role) emitUserAuthRevoked({ userId, reason: 'role_changed' });
         if (updates.password !== undefined) emitUserAuthRevoked({ userId, reason: 'password_changed' });
     };

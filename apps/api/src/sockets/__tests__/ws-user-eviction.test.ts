@@ -88,13 +88,13 @@ describe('subscribeUserAuthRevoked', () => {
         expect(plain._abortController).toBeNull();
     });
 
-    test('자격증명 폐기는 열린 소켓이 없어도 그 사용자의 스트림을 유예 없이 중단한다 — 다른 사유는 유예를 둔다', () => {
+    test('자격증명 폐기·비활성화·삭제는 열린 소켓이 없어도 그 사용자의 스트림을 유예 없이 중단한다 — 다른 사유는 유예를 둔다', () => {
         unsubscribe = subscribeUserAuthRevoked(fakeGuard(new Map()), jest.fn());
-        for (const reason of ['account_disabled', 'account_deleted', 'role_changed', 'password_changed'] as const) emitUserAuthRevoked({ userId: 'A', reason });
+        for (const reason of ['role_changed', 'password_changed'] as const) emitUserAuthRevoked({ userId: 'A', reason });
         expect(mockAbortUser).not.toHaveBeenCalled();
 
-        emitUserAuthRevoked({ userId: 'A', reason: 'credentials_revoked' });
-        expect(mockAbortUser.mock.calls).toEqual([['A']]);
+        for (const reason of ['credentials_revoked', 'account_disabled', 'account_deleted'] as const) emitUserAuthRevoked({ userId: 'A', reason });
+        expect(mockAbortUser.mock.calls).toEqual([['A'], ['A'], ['A']]);
     });
 
     test('한 소켓 정리가 실패해도 emit 은 던지지 않고 나머지 소켓을 닫는다', () => {

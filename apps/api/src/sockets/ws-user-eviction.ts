@@ -13,7 +13,7 @@
  */
 import { WebSocket } from 'ws';
 import { createLogger } from '../utils/logger';
-import { getEventBus, USER_AUTH_REVOKED, type UserAuthRevokedEvent } from '../utils/event-bus';
+import { getEventBus, stopsLiveWork, USER_AUTH_REVOKED, type UserAuthRevokedEvent } from '../utils/event-bus';
 import { getInFlightStreamRegistry } from './ws-stream-registry';
 import type { WsConnectionGuard } from './ws-connection-guard';
 import type { ExtendedWebSocket } from './ws-types';
@@ -29,8 +29,8 @@ export function subscribeUserAuthRevoked(
     unregister: (ws: WebSocket) => void,
 ): () => void {
     const listener = ({ userId, reason }: UserAuthRevokedEvent): void => {
-        // 자격증명 폐기는 지금 연결된 쪽이 주인이 아니라는 뜻이다 — 유예 없이, 소켓이 이미 끊긴 생성까지 중단한다.
-        if (reason === 'credentials_revoked') getInFlightStreamRegistry().abortUser(userId);
+        // 계정이 닫혔거나 지금 연결된 쪽이 주인이 아니면 유예 없이, 소켓이 이미 끊긴 생성까지 중단한다.
+        if (stopsLiveWork(reason)) getInFlightStreamRegistry().abortUser(userId);
         // unregister 가 레지스트리 Set 을 바꾸므로 복사해서 순회한다.
         const connections = Array.from(guard.getUserConnections(userId));
         let closed = 0;

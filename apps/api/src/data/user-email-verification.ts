@@ -51,7 +51,7 @@ export interface UnverifiedResetResult {
 export type StopRunningAccess = (userId: string, access: Pick<ClosedAccess, 'cancelledTaskIds' | 'toolServerIds'>) => Promise<void>;
 
 /** 토큰을 끊은 뒤 마지막 정리까지 두는 최소 간격(ms) — 이미 인증을 통과한 요청이 키·작업을 만들고 끝날 시간 */
-const IN_FLIGHT_GRACE_MS = 200;
+export const IN_FLIGHT_GRACE_MS = 200;
 
 /**
  * 비밀번호를 아무도 모르는 값으로 바꾸고, 지금 이 초에 발급된 것까지 옛 토큰을 끊는다(보안 점검 G-3).

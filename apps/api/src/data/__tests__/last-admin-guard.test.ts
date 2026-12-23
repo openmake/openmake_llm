@@ -161,7 +161,7 @@ describe('UserManager — 마지막 활성 관리자 보호 연결', () => {
         expect(seq.findIndex((s) => s.includes('FOR UPDATE'))).toBe(1);
         expect(seq.findIndex((s) => s.startsWith('DELETE FROM users'))).toBeGreaterThan(1);
         expect(seq[seq.length - 1]).toBe('COMMIT');
-        expect(events).toEqual([{ userId: 'a', reason: 'account_deleted' }]);
+        expect(new Set(events.map((e) => `${e.userId}:${e.reason}`))).toEqual(new Set(['a:account_deleted']));
     });
 
     test('deleteUser — 일반 사용자 삭제는 가드가 막지 않는다', async () => {

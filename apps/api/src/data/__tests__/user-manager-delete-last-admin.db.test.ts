@@ -57,6 +57,8 @@ describeOrSkip('UserManager.deleteUser — 마지막 활성 관리자 동시 삭
         await admin.query(`CREATE TABLE ${SCHEMA}.generated_artifacts (file_name TEXT, owner_user_id TEXT, deleted_at TIMESTAMPTZ)`);
         // 지우지 않고 사용자 참조만 떼는 표(비용 원장)
         await admin.query(`CREATE TABLE ${SCHEMA}.cost_ledger (id BIGSERIAL, user_id TEXT, idempotency_key TEXT)`);
+        // 행이 지워지기 전에 멈출 작업을 모으는 표
+        await admin.query(`CREATE TABLE ${SCHEMA}.agent_tasks (id TEXT, user_id TEXT, status TEXT, chain_root_task_id TEXT, completed_at TIMESTAMPTZ, updated_at TIMESTAMPTZ)`);
         // 예약 리포트 게시 slug 를 모으는 표(사용자 행과 함께 CASCADE 로 지워지기 전에 읽는다)
         await admin.query(`CREATE TABLE ${SCHEMA}.agent_task_schedules (user_id TEXT, publish_slug TEXT)`);
 

@@ -12,6 +12,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import type { PoolClient } from 'pg';
+import type { TransactionClient } from './retry-wrapper';
 import { getPool } from './models/unified-database';
 import { getAddonDataModules } from '../addon-host/addon-data';
 import { getScheduleOwnerChangedReason } from '../prompts/agent-task-schedule';
@@ -71,6 +72,20 @@ const VOID_APPROVALS_SQL = `
     UPDATE agent_task_approvals SET status = 'aborted', decided_at = COALESCE(decided_at, NOW())
      WHERE user_id = $1 AND (status = 'pending' OR (status = 'approved' AND consumed_at IS NULL))`;
 
+/** 그 사용자의 끝나지 않은 작업을 취소로 적는다. 커밋 뒤 돌려받은 작업의 실행을 멈춘다(services/agent-task/stop-cancelled-tasks) */
+export async function cancelUserTasks(tx: Pick<TransactionClient, 'query'>, userId: string): Promise<string[]> {
+    const { rows } = await tx.query(
+        `UPDATE agent_tasks SET status = 'cancelled', completed_at = NOW(), updated_at = NOW()
+          WHERE user_id = $1 AND status IN ('pending', 'queued', 'running', 'paused')
+          RETURNING id, chain_root_task_id`,
+        [userId],
+    );
+    const cancelled = rows as Array<{ id: string; chain_root_task_id: string | null }>;
+    const chainRoots = [...new Set(cancelled.flatMap((r) => r.chain_root_task_id ?? []))];
+    if (chainRoots.length > 0) await tx.query(CANCEL_CHAINS_SQL, [chainRoots]);
+    return cancelled.map((r) => r.id);
+}
+
 export async function closeDelegatedAccess(tx: Tx, userId: string): Promise<ClosedAccess> {
     const counts: Record<string, number> = {};
     const count = (key: string, n: number | null): void => { if (n) counts[key] = (counts[key] ?? 0) + n; };
@@ -92,16 +107,10 @@ export async function closeDelegatedAccess(tx: Tx, userId: string): Promise<Clos
     );
     count('schedules', schedules.rowCount);
 
-    const tasks = await tx.query(
-        `UPDATE agent_tasks SET status = 'cancelled', auto_approve = FALSE, completed_at = NOW(), updated_at = NOW()
-          WHERE user_id = $1 AND status IN ('pending', 'queued', 'running', 'paused')
-          RETURNING id, chain_root_task_id`,
-        [userId],
-    );
-    count('tasks', tasks.rowCount);
-    const cancelled = tasks.rows as Array<{ id: string; chain_root_task_id: string | null }>;
-    const chainRoots = [...new Set(cancelled.flatMap((r) => r.chain_root_task_id ?? []))];
-    if (chainRoots.length > 0) await tx.query(CANCEL_CHAINS_SQL, [chainRoots]);
+    const cancelledTaskIds = await cancelUserTasks(tx, userId);
+    count('tasks', cancelledTaskIds.length);
+    // 주인이 취소한 작업을 다시 실행해도 남이 켜 둔 자동 승인으로 돌지 않게
+    if (cancelledTaskIds.length > 0) await tx.query('UPDATE agent_tasks SET auto_approve = FALSE WHERE id = ANY($1::text[])', [cancelledTaskIds]);
     count('approvals', (await tx.query(VOID_APPROVALS_SQL, [userId])).rowCount);
     for (const [key, sql] of CLOSE_STATEMENTS) count(key, (await tx.query(sql, [userId])).rowCount);
 
@@ -118,7 +127,7 @@ export async function closeDelegatedAccess(tx: Tx, userId: string): Promise<Clos
     }
 
     const review = { ...addonReview, ...await countReviewItems(tx, userId) };
-    return { closed: counts, cancelledTaskIds: cancelled.map((r) => r.id), toolServerIds, review };
+    return { closed: counts, cancelledTaskIds, toolServerIds, review };
 }
 
 async function countReviewItems(tx: Tx, userId: string): Promise<AccountReviewItems> {
