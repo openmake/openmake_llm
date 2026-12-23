@@ -17,15 +17,20 @@ import { WorkspacePathEscapeError } from './executor';
 
 const DIR_FLAGS = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
 
+/** 연 파일·폴더 자체를 가리키는 경로 — 여는 동안 이름이 바뀌거나 그 자리가 바꿔치기돼도 그대로다 */
+export async function heldPath(handle: FileHandle): Promise<string> {
+    if (process.platform === 'linux') return `/proc/self/fd/${handle.fd}`;
+    const { dev, ino } = await handle.stat({ bigint: true });
+    return `/.vol/${dev}/${ino}`;
+}
+
 export class HeldDir {
     private constructor(private readonly handle: FileHandle, /** 연 폴더 자체를 가리키는 경로 */ readonly path: string) {}
 
     static async open(path: string): Promise<HeldDir> {
         const handle = await open(path, DIR_FLAGS);
         try {
-            if (process.platform === 'linux') return new HeldDir(handle, `/proc/self/fd/${handle.fd}`);
-            const { dev, ino } = await handle.stat({ bigint: true });
-            return new HeldDir(handle, `/.vol/${dev}/${ino}`);
+            return new HeldDir(handle, await heldPath(handle));
         } catch (e) {
             await handle.close();
             throw e;

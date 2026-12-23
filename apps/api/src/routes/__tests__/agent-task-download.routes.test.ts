@@ -5,7 +5,9 @@
  */
 import express from 'express';
 import request from 'supertest';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'fs';
+import { mkdtempSync, mkdirSync, symlinkSync, writeFileSync, rmSync } from 'fs';
+import http from 'http';
+import type { AddressInfo } from 'net';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
@@ -21,6 +23,8 @@ jest.mock('../../middlewares/api-key-auth', () => ({
 }));
 
 import router from '../agent-task.routes';
+import { sendWorkspaceFile } from '../agent-task.helpers';
+import { race, startSwapping, stopSwapping } from '../../services/task-sandbox/__tests__/swap-support';
 
 const app = express().use('/api/agent-tasks', router);
 let base: string;
@@ -67,5 +71,57 @@ describe('GET /:taskId/files/download', () => {
     it('workspace 밖 경로는 400', async () => {
         workspaceUnder('plain');
         expect((await download('../../etc/passwd')).status).toBe(400);
+    });
+    it('파일 형식은 이름의 확장자로 정하고, 작업 폴더 안의 심링크는 따라간다', async () => {
+        const wp = workspaceUnder('plain');
+        writeFileSync(join(wp, 'out', 'sheet.xlsx'), 'x');
+        symlinkSync(join('out', 'result.txt'), join(wp, 'latest'));
+        expect((await download('out/result.txt')).headers['content-type']).toBe('text/plain; charset=utf-8');
+        expect((await download('out/sheet.xlsx')).headers['content-type']).toContain('spreadsheetml');
+        const linked = await download('latest');
+        expect([linked.status, linked.text]).toEqual([200, 'hello']);
+        expect(linked.headers['content-disposition']).toContain('latest');
+    });
+    it('없는 파일·폴더·밖을 가리키는 심링크는 파일을 주지 않는다', async () => {
+        const wp = workspaceUnder('plain');
+        symlinkSync('/etc/hosts', join(wp, 'leak'));
+        expect((await download('out/none.txt')).status).toBe(404);
+        expect((await download('out')).status).toBe(404);
+        expect((await download('leak')).status).toBe(400);
+    });
+    it('받는 쪽이 도중에 끊어도 연 파일을 닫는다', async () => {
+        const wp = workspaceUnder('plain');
+        writeFileSync(join(wp, 'big.bin'), Buffer.alloc(30_000_000));
+        let finished: Promise<void> | undefined;
+        const server = express().get('/f', (_req, res) => { finished = sendWorkspaceFile(res, wp, 'big.bin'); }).listen(0, '127.0.0.1');
+        await new Promise((resolve) => server.once('listening', resolve));
+        const req = http.get({ host: '127.0.0.1', port: (server.address() as AddressInfo).port, path: '/f' }, (res) => { res.once('data', () => req.destroy()); });
+        await new Promise((resolve) => req.once('close', resolve));
+        await finished; // 끝나지 않으면 파일이 열린 채로 남는다
+        await new Promise((resolve) => server.close(resolve));
+    });
+});
+
+describe('작업 폴더를 바꿔치기하는 동안(보안 점검 H-9)', () => {
+    afterEach(stopSwapping);
+    it.each([['중간 폴더를', 'out', ''], ['파일 자신을', 'out/secret', 'secret']])('%s 바꿔 놓아도 밖의 내용이 나가지 않는다', async (_name, at, target) => {
+        const wp = workspaceUnder('swap', at.replace('/', '-')); // 멈춘 바꿔치기가 남긴 것을 다음 시험이 물려받지 않게
+        const outside = mkdtempSync(join(base, 'outside-'));
+        writeFileSync(join(outside, 'secret'), 'HOST');
+        writeFileSync(join(wp, 'out', 'secret'), '안쪽');
+        const server = express().get('/f', (_req, res, next) => { sendWorkspaceFile(res, wp, 'out/secret').catch(next); }).listen(0, '127.0.0.1');
+        await new Promise((resolve) => server.once('listening', resolve));
+        const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/f`;
+        await startSwapping(join(wp, at), join(wp, '.aside'), join(outside, target));
+        let inside = 0;
+        const r = await race(async () => {
+            const text = await (await fetch(url)).text();
+            if (text === '안쪽') inside++;
+            return text;
+        }, async (text) => text === 'HOST');
+        server.closeAllConnections();
+        await new Promise((resolve) => server.close(resolve));
+        expect(r.escapes).toBe(0);
+        expect(inside).toBeGreaterThan(0);
     });
 });

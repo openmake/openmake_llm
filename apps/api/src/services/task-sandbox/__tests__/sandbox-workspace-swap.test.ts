@@ -1,36 +1,20 @@
 /**
  * 작업 폴더의 중간 폴더를 실제 폴더와 바깥을 가리키는 심링크로 쉬지 않고 바꿔 놓는 프로세스가 있어도(컨테이너의 셸이 할 수 있다)
- * 호스트의 삭제·쓰기·복사·읽기·목록이 작업 폴더 밖에 닿지 않는다(보안 점검 H-5).
+ * 호스트의 삭제·쓰기·복사·읽기·목록(H-5)과 실시간 화면(H-9)이 작업 폴더 밖에 닿지 않는다(보안 점검). 내려받기는 routes 쪽 시험이 본다.
  */
-import { spawn, type ChildProcess } from 'child_process';
 import * as fsp from 'fs/promises';
 import * as os from 'os';
 import * as path from 'path';
 import { getTaskSandboxConfig } from '../../../config/task-sandbox';
+import { LIVE_VIEW } from '../../../config/agent-task-live-view';
+import { readLiveView } from '../live-view';
 import { TaskSandbox } from '../sandbox';
-
-/** 한 시험이 경쟁하는 시간 — 고치기 전에는 이 안에 수십~수천 번 밖에 닿았다 */
-const RACE_MS = 1_200;
-/**
- * argv: 바꿀 자리, 치워 둘 자리, 바깥 폴더. 그 자리를 심링크와 실제 폴더(안에 secret)로 번갈아 바꾸고 무작위로 잠깐씩 머문다 —
- * 여러 단계가 이어지는 작업의 틈도 맞고, 쓰는 쪽이 그 자리에 폴더를 만들어도 되찾는다
- */
-const SWAPPER = `
-const fs = require('fs'); const [at, aside, outside] = process.argv.slice(1);
-const go = (run) => { try { run(); } catch {} };
-const dwell = () => { for (const until = process.hrtime.bigint() + BigInt(Math.floor(Math.random() * 400_000)); process.hrtime.bigint() < until;); };
-process.stdout.write('ready');
-for (;;) {
-    go(() => fs.renameSync(at, aside)); go(() => fs.symlinkSync(outside, at)); dwell();
-    go(() => fs.unlinkSync(at)); go(() => fs.renameSync(aside, at)); go(() => fs.writeFileSync(at + '/secret', '안쪽', { flag: 'wx' })); dwell();
-    go(() => fs.rmSync(aside, { recursive: true, force: true }));
-}`;
+import { race, startSwapping, stopSwapping } from './swap-support';
 
 let base: string;
 let ws: string;
 let outside: string;
 let box: TaskSandbox;
-let swapper: ChildProcess | undefined;
 
 beforeEach(async () => {
     base = await fsp.realpath(await fsp.mkdtemp(path.join(os.tmpdir(), 'ws-swap-')));
@@ -48,28 +32,7 @@ afterEach(async () => {
     await fsp.rm(base, { recursive: true, force: true });
 });
 
-async function swap(rel: string): Promise<void> {
-    const child = spawn(process.execPath, ['-e', SWAPPER, path.join(ws, rel), path.join(ws, '.aside'), outside], { stdio: ['ignore', 'pipe', 'ignore'] });
-    swapper = child;
-    await new Promise((resolve) => child.stdout.once('data', resolve));
-}
-async function stopSwapping(): Promise<void> {
-    const child = swapper;
-    swapper = undefined;
-    if (!child) return;
-    const exited = new Promise((resolve) => child.once('exit', resolve));
-    child.kill('SIGKILL');
-    await exited;
-}
-/** 경쟁하는 동안 되풀이하고 밖에 닿은 횟수를 센다. 거절(예외)은 정상이다. 한 번이라도 제대로 된 결과가 있어야 시험이 뜻이 있다 */
-async function race(attempt: () => Promise<unknown>, escaped: (result: unknown) => Promise<boolean>): Promise<{ escapes: number; succeeded: number }> {
-    const counts = { escapes: 0, succeeded: 0 };
-    for (const until = Date.now() + RACE_MS; Date.now() < until;) {
-        const result = await attempt().then((value) => { counts.succeeded++; return value; }, () => undefined);
-        if (await escaped(result)) counts.escapes++;
-    }
-    return counts;
-}
+const swap = (rel: string): Promise<void> => startSwapping(path.join(ws, rel), path.join(ws, '.aside'), outside);
 const lost = async (p: string): Promise<boolean> => fsp.lstat(p).then(() => false, () => true);
 
 it('삭제 — 상위 폴더를 바꿔 놓아도 밖의 폴더는 지워지지 않는다', async () => {
@@ -131,4 +94,20 @@ it('목록 — 밖의 파일 이름이 나오지 않는다', async () => {
     const files = await race(() => box.listWorkspaceFiles(), async (list) => !!(list as string[] | undefined)?.includes(path.join('d', 'x', 'keep')));
     expect(files.escapes).toBe(0);
     expect(files.succeeded).toBeGreaterThan(0);
+});
+
+it('실시간 화면 — 터미널 파일이 작업 폴더 안의 링크여도 밖의 내용이 나오지 않는다', async () => {
+    const state = (output: string): string => JSON.stringify({ command: 'ls', output, truncatedHead: false, startedAt: 1, endedAt: null, exitCode: null });
+    await fsp.writeFile(path.join(outside, 'secret'), state('HOST'));
+    await fsp.writeFile(path.join(ws, 'd', 'secret'), state('안쪽'));
+    await fsp.symlink(path.join('d', 'secret'), path.join(ws, LIVE_VIEW.TERMINAL_FILE));
+    await swap('d');
+    let inside = 0;
+    const r = await race(async () => {
+        const output = (await readLiveView('t1', ws, { skipFrame: true })).terminal?.output;
+        if (output === '안쪽') inside++;
+        return output;
+    }, async (output) => output === 'HOST');
+    expect(r.escapes).toBe(0);
+    expect(inside).toBeGreaterThan(0);
 });
