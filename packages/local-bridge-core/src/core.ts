@@ -6,7 +6,7 @@
  *
  * 보안 불변식 (양쪽 구현에서 그대로 이관 — 변경 금지):
  *  - 고정 kind 화이트리스트만 처리 (임의 RPC 거부)
- *  - 파일 kind 경로는 연결 폴더 realpath 스코프 안에서만 해석 (심링크 탈출 차단, scope.ts)
+ *  - 파일 kind 경로는 연결 폴더 realpath 스코프 안에서만 해석 (심링크 탈출 차단, scope.ts), 읽기·쓰기는 연 파일을 다시 대조한 뒤에만(scoped-file.ts)
  *  - exec 3단 방어: ① EXEC_DENYLIST hard-block ② confirmExec(비우회, 호스트 어댑터)
  *    ③ sandbox-exec — 프로파일 준비 실패 시 fail-closed
  *  - 폴더의 코드를 실행할 수 있는 도구 자식(lsp_diagnostics·test_runner)은 도구 프로파일 안에서만 확인 없이 뜬다.
@@ -18,7 +18,6 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { execFile } from 'child_process';
-import { types as utilTypes } from 'util';
 import {
     BRIDGE_KINDS, BROWSER_KIND, BROWSER_UPLOAD_CAPABILITY, WORKTREE_KEEP_IGNORED_CAPABILITY, DIAG_CONFIRM_TITLE, DIAG_MAX_TOTAL, EXEC_TIMEOUT_MS, execStopNotice, FOLDERS_MAX_ENTRIES, FS_OP_TIMEOUT_MS, LIST_ALL_MAX, MAX_BUFFER,
     EXEC_NO_COMMAND_ERROR, SANDBOX_BIN, SANDBOX_ENABLED, SANDBOX_PROFILE_MISSING_ERROR, TEST_RUNNER_CONFIRM_TITLE,
@@ -29,9 +28,10 @@ import { detectTestRunner } from './test-runner';
 import { matchDenylist } from './denylist';
 import { resolveExecPath, unsandboxedExecPath } from './exec-path';
 import { buildExecEnv } from './exec-env';
-import { assertGitPathAllowed, detectGitTop, gitConfigReads, protectedGitDirs, type GitGuard, type GitPaths } from './git-trust';
+import { detectGitTop, gitConfigReads, protectedGitDirs, type GitGuard, type GitPaths } from './git-trust';
 import { buildSandboxProfiles, miseEnvDirs, SandboxProfileMissingError, SandboxSpawnError, type ReadScope } from './sandbox';
 import { safeFromAsync } from './scope';
+import { deleteScoped, readScoped, writeScoped } from './scoped-file';
 import { ToolRefusedError, toolConfirmText, type ToolGate } from './tool-gate';
 import { handleWorktree } from './worktree';
 import { findChrome } from './browser/chrome';
@@ -43,22 +43,6 @@ import { resolveUploadFiles } from './browser/upload-files';
 import type { BridgeCoreOptions, BridgeMsg, BridgeResult } from './types';
 
 const fsp = fs.promises;
-
-/**
- * `read` kind 의 읽기 단계 오류에 경로를 붙인다 — 파일 kind 실패 문구는 모델이 읽으므로 Node 판에 따라 바뀌면 안 된다.
- * 폴더를 `fsp.readFile` 하면 26.13 은 `EISDIR: …, read '<경로>'` 지만 24(Windows Companion 의 Electron)와 26.14 는
- * 경로 없이 `…, read` 다 — 26.14(nodejs/node#66940)부터 크기 0 인 비정규 파일은 fd 로 받아 `FileHandle.read` 가 읽고, 그 오류에는
- * 경로가 없다. Rust(`fs_kinds::read`)·fixture 와 같은 경로 붙은 꼴(Node `uvException` 의 ` '<경로>'`)로 고정한다.
- */
-function withReadPath(e: unknown, abs: string): unknown {
-    const err = e as NodeJS.ErrnoException;
-    // instanceof 가 아니라 isNativeError — Node 내부가 만든 오류는 다른 realm(jest vm 등)의 Error 일 수 있다.
-    if (utilTypes.isNativeError(err) && err.syscall === 'read' && err.path === undefined && typeof err.code === 'string') {
-        err.path = abs;
-        err.message = `${err.message} '${abs}'`;
-    }
-    return e;
-}
 
 /** 도착해서 아직 끝나지 않은 요청 — 확인 창이 떠 있는 사이 작업이 끝나거나 연결이 끊기면 cancelled 가 선다. */
 interface PendingExec { readonly taskId: string | undefined; cancelled: boolean }
@@ -318,19 +302,11 @@ export class BridgeCore {
                 return;
             }
             case 'read': {
-                const content = await this.timedFs('read', async () => {
-                    const abs = await safeFromAsync(base, m.path);
-                    return fsp.readFile(abs, 'utf8').catch((e: unknown) => { throw withReadPath(e, abs); });
-                });
+                const content = await this.timedFs('read', () => readScoped(base, m.path));
                 done({ ok: true, content }); return;
             }
             case 'write': {
-                await this.timedFs('write', async () => {
-                    const abs = await safeFromAsync(base, m.path);
-                    await assertGitPathAllowed(this.gitGuard, abs, m.path, false); // exec 프로파일과 같은 git 금지 경로(D-4)
-                    await fsp.mkdir(path.dirname(abs), { recursive: true });
-                    await fsp.writeFile(abs, Buffer.from(m.contentB64 || '', 'base64'));
-                });
+                await this.timedFs('write', () => writeScoped(base, m.path, Buffer.from(m.contentB64 || '', 'base64'), this.gitGuard, true));
                 done({ ok: true }); return;
             }
             case 'list': {
@@ -343,12 +319,7 @@ export class BridgeCore {
             }
             case 'listAll': done({ ok: true, entries: await this.timedFs('listAll', () => this.walk(base, base, [])) }); return;
             case 'delete': {
-                await this.timedFs('delete', async () => {
-                    const abs = await safeFromAsync(base, m.path);
-                    if (abs === base) throw new Error('연결 폴더 루트는 삭제할 수 없습니다');
-                    await assertGitPathAllowed(this.gitGuard, abs, m.path, true);
-                    await fsp.rm(abs, { recursive: true, force: true });
-                });
+                await this.timedFs('delete', () => deleteScoped(base, m.path, this.gitGuard));
                 done({ ok: true }); return;
             }
             case 'folders': {
@@ -405,11 +376,7 @@ export class BridgeCore {
                     {
                         ...(m.taskId ? { taskId: m.taskId } : {}),
                         // 폴더 안 심링크로 .git/config 를 가리켜 두면 덮어쓰므로 write 와 같은 git 가드를 지난다(리뷰 F7).
-                        saveFile: async (name, data) => {
-                            const abs = await safeFromAsync(base, name);
-                            await assertGitPathAllowed(this.gitGuard, abs, name, false);
-                            await fsp.writeFile(abs, data);
-                        },
+                        saveFile: (name, data) => writeScoped(base, name, data, this.gitGuard, false),
                         // 다운로드도 같은 가드 — Chrome 은 폴더 밖 대기 폴더에 guid 이름으로 받고, 완료 뒤 이 함수가 이름을 판정해 옮긴다(덮어쓰지 않는다).
                         placeDownload: (name, staged) => placeDownload(base, this.gitGuard, name, staged),
                         // 업로드는 실행 폴더 안의 파일만(폴더 밖·숨김·크기·개수 거절)
