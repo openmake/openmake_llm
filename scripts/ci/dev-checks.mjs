@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Local: TEST_DATABASE_URL=postgresql://.../openmake_llm_test npm run test:dev -- <full SHA>
 // Requires local PostgreSQL role with CREATEDB + pgvector. Never reads .env or operational DB.
+// OMK_DEV_CHECKS_FEATURE_TIMEOUT_MS overrides the time limit of the selected feature suites (slower machine, larger diff).
 import { spawn } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, rm, writeFile, rename } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -17,6 +18,18 @@ import { isolatedDatabase, startModelFixture, assertChat, assertHealthIdentity, 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
 const { Client } = require('pg');
+// feature-checks runs every selected suite in one process, so its limit follows the size of dev's diff against main, not one
+// command. A 323-file diff measured ~11.5 min on a CI runner (selection 100s, 1382 Jest suites 365s, web 80s, pipeline 25s,
+// infra 35s, bridge 30s, CLI 50s); the same suites vary by ~1.4x between runners. It must stay below the ci.yml job limit with
+// room for the other gates, so that a hang ends here and still leaves its evidence file.
+export const FEATURE_CHECKS_TIMEOUT_MS = 25 * 60_000;
+const MAX_TIMER_MS = 2 ** 31 - 1; // setTimeout fires at once above this.
+export function featureChecksTimeoutMs(value = process.env.OMK_DEV_CHECKS_FEATURE_TIMEOUT_MS) {
+  if (!value) return FEATURE_CHECKS_TIMEOUT_MS;
+  const ms = Number(value);
+  if (!Number.isInteger(ms) || ms <= 0 || ms > MAX_TIMER_MS) throw new Error(`OMK_DEV_CHECKS_FEATURE_TIMEOUT_MS must be a positive integer up to ${MAX_TIMER_MS}`);
+  return ms;
+}
 async function atomicEvidence(output, evidence) {
   await mkdir(resolve(output, '..'), { recursive: true });
   const pending = `${output}.${process.pid}.tmp`;
@@ -65,7 +78,7 @@ export async function main(sha, { output = resolve(root, 'logs/dev-checks.json')
   process.once('SIGTERM', onTerm); process.once('SIGINT', onInt);
   let temporary, admin, connected = false, created = false, api, web, fixture;
   const dbName = `pipeline_${Date.now()}_${process.pid}_test`;
-  const command = (bin, args, cwd, env) => runCommand(bin, args, { cwd, env, signal: controller.signal });
+  const command = (bin, args, cwd, env, limits = {}) => runCommand(bin, args, { cwd, env, signal: controller.signal, ...limits });
   const request = (url, options = {}) => httpRequest(url, { ...options, signal: AbortSignal.any([controller.signal, options.signal || AbortSignal.timeout(90_000)]) });
   const abortApps = () => {
     void stopGroup(api); void stopGroup(web);
@@ -76,6 +89,7 @@ export async function main(sha, { output = resolve(root, 'logs/dev-checks.json')
   try {
     const db = isolatedDatabase(process.env.TEST_DATABASE_URL);
     const change = changedFiles(sha);
+    const featureTimeoutMs = featureChecksTimeoutMs();
     evidence.base = change.base;
     temporary = await mkdtemp(join(tmpdir(), 'omk-dev-checks-'));
     const checkout = join(temporary, 'checkout');
@@ -114,7 +128,7 @@ export async function main(sha, { output = resolve(root, 'logs/dev-checks.json')
     evidence.checks.push('isolated-db-migrations');
     const featureInput = join(temporary, 'feature-input.json'), featureReport = join(temporary, 'feature-report.json');
     await writeFile(featureInput, JSON.stringify({ sha, files: change.files }));
-    await command(process.execPath, ['scripts/ci/feature-checks.mjs', '--files', featureInput, '--report', featureReport], checkout, env);
+    await command(process.execPath, ['scripts/ci/feature-checks.mjs', '--files', featureInput, '--report', featureReport], checkout, env, { timeoutMs: featureTimeoutMs });
     evidence.features = JSON.parse(await readFile(featureReport));
     evidence.checks.push('selected-feature-tests');
     api = spawn(process.execPath, ['apps/api/dist/server.js'], { cwd: checkout, env, stdio: 'inherit', detached: true });
