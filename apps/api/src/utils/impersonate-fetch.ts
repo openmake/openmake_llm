@@ -8,8 +8,9 @@
  *
  * **보안(SSRF) 정합** — curl_cffi 는 별도 프로세스라 safeFetch 의 SSRF 가드를 우회하므로:
  *   1. 도메인 화이트리스트(SCRAPER_CONFIG.IMPERSONATE_WHITELIST)에만 허용
- *   2. DNS resolve 후 차단 IP 대역(isBlockedIP) 거부
- *   3. resolve 한 공인 IP 를 curl `--resolve` 로 고정 → DNS rebinding 차단
+ *   2. DNS 가 준 모든 주소를 검사(resolveOutboundUrl — 하나라도 차단 대역이면 거부)
+ *   3. 검사한 공인 IP 를 curl `--resolve` 로 고정 → DNS rebinding 차단. curl 에는 검사한 URL 의 정규형을 준다 —
+ *      원문을 주면 `https://허용도메인\@내부주소/` 처럼 WHATWG 파서와 curl 이 호스트를 다르게 읽는 주소로 우회된다
  *   4. allow_redirects=False → 단일 hop (리다이렉트로 내부망 우회 방지)
  *
  * 기본 OFF(SCRAPER_CONFIG.IMPERSONATE_ENABLED). curl_cffi 미설치 시 graceful null.
@@ -17,8 +18,7 @@
  * @module utils/impersonate-fetch
  */
 import { execFile } from 'child_process';
-import dns from 'node:dns/promises';
-import { isBlockedIP } from '../security/ssrf-guard';
+import { resolveOutboundUrl } from '../security/ssrf-guard';
 import { SCRAPER_CONFIG } from '../config/web-scraper';
 import { createLogger } from './logger';
 
@@ -99,18 +99,15 @@ export async function impersonateFetch(rawUrl: string): Promise<ImpersonateResul
     // 2. DNS resolve + 차단 IP 거부, 3. 고정 IP 확보
     let address: string;
     try {
-        ({ address } = await dns.lookup(u.hostname));
-    } catch {
-        return null;
-    }
-    if (isBlockedIP(address)) {
-        logger.warn(`[impersonate] 차단 IP 대역 거부: ${u.hostname} → ${address}`);
+        ({ address } = await resolveOutboundUrl(u.href));
+    } catch (e) {
+        logger.warn(`[impersonate] 주소 검사 거부: ${u.hostname} — ${e instanceof Error ? e.message : e}`);
         return null;
     }
     const port = u.port || (u.protocol === 'https:' ? '443' : '80');
 
     const payload = JSON.stringify({
-        url: rawUrl,
+        url: u.href,
         target: SCRAPER_CONFIG.IMPERSONATE_TARGET,
         timeout: Math.ceil(SCRAPER_CONFIG.IMPERSONATE_TIMEOUT_MS / 1000),
         maxBytes: SCRAPER_CONFIG.IMPERSONATE_MAX_BYTES,
