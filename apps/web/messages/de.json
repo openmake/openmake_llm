@@ -301,8 +301,9 @@
     "rotateConfirm": "Schlüssel „{name}“ rotieren? Der alte Schlüssel funktioniert sofort nicht mehr.",
     "deleteConfirm": "Schlüssel „{name}“ löschen? Dies kann nicht rückgängig gemacht werden.",
     "reveal": {
-      "title": "Klartext-Schlüssel — nur einmal angezeigt",
+      "title": "Ausgestellter Schlüssel",
       "warning": "Sie können diesen Schlüssel nicht erneut anzeigen. Kopieren Sie ihn jetzt an einen sicheren Ort.",
+      "viewLater": "Kopieren Sie ihn an einen sicheren Ort. Später können Sie ihn in der Schlüsselliste über „Schlüssel anzeigen“ nach einer Identitätsprüfung erneut ansehen.",
       "dismiss": "Schließen",
       "copyKey": "Schlüssel kopieren",
       "copied": "Kopiert",
@@ -324,6 +325,8 @@
       "inactive": "Inaktiv"
     },
     "action": {
+      "view": "Schlüssel anzeigen",
+      "viewUnavailable": "Dieser Schlüssel kann nicht mehr angezeigt werden – nach dem Rotieren ist das möglich",
       "activate": "Aktivieren",
       "deactivate": "Deaktivieren",
       "rotate": "Rotieren",
@@ -341,6 +344,28 @@
         "bridge": "Nur für die lokale Ausführung von OpenMake Code CLI — keine Inferenz-API / Token-Nutzung.",
         "chat": "Nur OpenAI-kompatible Inferenz-API.",
         "discord": "Nur für den Discord-Bot — vergibt die Bereiche Einstellungsabruf (discord) und Inferenz-API (chat) zusammen."
+      }
+    },
+    "viewUnavailableConfirm": "Der Wert von „{name}“ wurde nicht gespeichert und kann nicht erneut angezeigt werden. Beim Rotieren erhalten Sie einen neuen Schlüssel, den Sie später wieder ansehen können. Der alte Schlüssel funktioniert sofort nicht mehr.",
+    "view": {
+      "title": "Schlüssel „{name}“ anzeigen",
+      "description": "Geben Sie Ihr aktuelles Passwort ein, um den Schlüssel zu sehen. Jede Anzeige wird protokolliert.",
+      "password": "Aktuelles Passwort",
+      "submit": "Bestätigen",
+      "cancel": "Abbrechen",
+      "oauthHint": "Sie haben sich über ein soziales Konto registriert und kein Passwort? Melden Sie sich erneut an, dann können Sie direkt danach ohne Passwort bestätigen.",
+      "signInAgain": "Erneut anmelden",
+      "withoutPassword": "Ohne Passwort bestätigen",
+      "show": "Wert anzeigen",
+      "hide": "Wert verbergen",
+      "closeNote": "Der Wert wird beim Schließen des Fensters vom Bildschirm entfernt.",
+      "error": {
+        "REAUTH_FAILED": "Das Passwort ist falsch.",
+        "REAUTH_REQUIRED": "Bitte bestätigen Sie Ihre Identität. Geben Sie Ihr Passwort ein oder melden Sie sich erneut über Ihr soziales Konto an.",
+        "REAUTH_LOCKED": "Zu viele falsche Passwörter. Versuchen Sie es später erneut.",
+        "rateLimited": "Zu viele Anfragen. Versuchen Sie es später erneut.",
+        "notRevealable": "Dieser Schlüssel kann nicht angezeigt werden. Er ist inaktiv, abgelaufen oder sein Wert wurde nicht gespeichert.",
+        "failed": "Der Schlüssel konnte nicht geladen werden. Versuchen Sie es später erneut."
       }
     }
   },

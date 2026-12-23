@@ -301,8 +301,9 @@
     "rotateConfirm": "Rotate the key ''{name}''? The old key stops working immediately.",
     "deleteConfirm": "Delete the key ''{name}''? This cannot be undone.",
     "reveal": {
-      "title": "Plaintext key — shown only once",
+      "title": "Your API key",
       "warning": "You won't be able to see this key again. Copy it somewhere safe now.",
+      "viewLater": "Copy it somewhere safe. You can view it again later with \"View key\" in the key list after confirming your identity.",
       "dismiss": "Dismiss",
       "copyKey": "Copy key",
       "copied": "Copied",
@@ -324,6 +325,8 @@
       "inactive": "Inactive"
     },
     "action": {
+      "view": "View key",
+      "viewUnavailable": "This key can no longer be viewed — rotate it to get a viewable one",
       "activate": "Activate",
       "deactivate": "Deactivate",
       "rotate": "Rotate",
@@ -341,6 +344,28 @@
         "bridge": "For OpenMake Code CLI local execution only — no inference API / token usage.",
         "chat": "OpenAI-compatible inference API only.",
         "discord": "For the Discord bot — issues both settings delivery (discord) and inference API (chat) scopes."
+      }
+    },
+    "viewUnavailableConfirm": "The value of ''{name}'' was not stored, so it can''t be shown again. Rotating issues a new key that you can view later. The old key stops working immediately.",
+    "view": {
+      "title": "View key “{name}”",
+      "description": "Enter your current password to see the key. Each view is recorded.",
+      "password": "Current password",
+      "submit": "Confirm",
+      "cancel": "Cancel",
+      "oauthHint": "No password because you signed up with a social account? Sign in again and you can confirm without a password right afterwards.",
+      "signInAgain": "Sign in again",
+      "withoutPassword": "Confirm without password",
+      "show": "Show value",
+      "hide": "Hide value",
+      "closeNote": "The value is cleared from the screen when you close this window.",
+      "error": {
+        "REAUTH_FAILED": "The password is incorrect.",
+        "REAUTH_REQUIRED": "Please confirm your identity. Enter your password or sign in again with your social account.",
+        "REAUTH_LOCKED": "Too many incorrect passwords. Try again later.",
+        "rateLimited": "Too many requests. Try again later.",
+        "notRevealable": "This key can’t be viewed. It is inactive, expired, or its value was not stored.",
+        "failed": "Couldn’t load the key. Try again later."
       }
     }
   },

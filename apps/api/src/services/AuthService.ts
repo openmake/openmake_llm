@@ -369,7 +369,7 @@ export class AuthService {
 
         await this.userManager.updateLastLogin(publicUser.id);
         await waitForInvalidation(publicUser.tokens_valid_after);
-        const token = generateToken(publicUser);
+        const token = generateToken(publicUser, undefined, { oauthLogin: true });
         log.info(`[OAuth] ${provider} 로그인 성공: ${email}`);
 
         return { success: true, token, user: publicUser };

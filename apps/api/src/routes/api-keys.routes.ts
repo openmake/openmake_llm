@@ -6,7 +6,7 @@
  * 외부 개발자용 API Key의 발급, 조회, 수정, 삭제, 순환(rotate) 및
  * 사용량 조회를 담당하는 REST API입니다.
  * 사용자당 단일 상한(apiKeyMaxPerUser)으로 키 발급 수량을 제한하며,
- * 평문 키는 생성/순환 시 한 번만 노출됩니다.
+ * 평문 키는 생성/순환 응답과 재인증을 거친 확인(reveal) 응답에만 실립니다.
  *
  * @module routes/api-keys.routes
  * @description
@@ -20,6 +20,7 @@
  * - PATCH  /api-keys/:id          - API Key 수정 (인증, Zod 검증)
  * - DELETE /api-keys/:id          - API Key 삭제 (인증)
  * - POST   /api-keys/:id/rotate   - API Key 순환 (인증)
+ * - POST   /api-keys/:id/reveal   - 발급한 키 값 다시 확인 (로그인 세션만 + 재인증)
  * - GET    /api-keys/:id/usage    - API Key 사용량 조회 (인증)
  *
  * @requires requireAuth - JWT 인증 미들웨어
@@ -27,15 +28,19 @@
  * @requires ApiKeyService - API Key 라이프사이클 서비스
  */
 
-import { Router, Request, Response } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import { requireAuth } from '../auth';
 import { validate } from '../middlewares/validation';
-import { asyncHandler } from '../utils/error-handler';
+import { asyncHandler, AppError } from '../utils/error-handler';
 import { success, notFound, badRequest, unauthorized, rateLimited } from '../utils/api-response';
 import { getApiKeyService, ApiKeyError } from '../services/ApiKeyService';
+import { revealApiKey } from '../services/api-key-reveal';
+import { extractApiKey } from '../middlewares/api-key-auth';
+import { createAdvancedRateLimiter, getRequestIP } from '../middlewares/rate-limiters';
 import { ALLOWED_API_KEY_SCOPES } from '../config/api-key-scopes';
 import { PAGINATION } from '../config/http-data-limits';
+import { RL_API_KEY_REVEAL } from '../config/rate-limits';
 
 /** 발급/수정 시 허용 스코프 화이트리스트 검증 — 미지 스코프(오타·권한 오해)를 거부. */
 const scopesSchema = z.array(z.string().refine((s) => ALLOWED_API_KEY_SCOPES.has(s), {
@@ -78,6 +83,11 @@ const updateApiKeySchema = z.object({
     allowed_models: z.array(z.string()).optional(),
     is_active: z.boolean().optional(),
     expires_at: z.string().datetime().nullable().optional(),
+});
+
+/** 키 값 확인 요청 — 비밀번호는 OAuth 로 방금 로그인했으면 생략할 수 있다(auth/reauth). */
+const revealApiKeySchema = z.object({
+    password: z.string().min(1).optional(),
 });
 
 // ===== Helper =====
@@ -125,7 +135,7 @@ router.post('/',
                 expiresAt: req.body.expires_at,
             });
 
-            // 평문 키는 이 응답에서만 노출됨
+            // 평문 키 — 이후에는 reveal 로만 다시 볼 수 있다
             const baseUrl = `${req.protocol}://${req.get('host')}`;
             res.status(201).json(success({
                 key: result.plainKey,
@@ -283,6 +293,67 @@ router.post('/:id/rotate',
             }
             throw err;
         }
+    })
+);
+
+/**
+ * 웹 로그인 세션(쿠키/JWT)만 통과 — API 키가 실린 요청은 세션이 함께 있어도 거절한다.
+ * 키 하나가 새면 그 키로 다른 키의 값까지 읽히지 않게 한다(/api/v1/api-keys 마운트는 늘 여기서 걸린다).
+ */
+function rejectApiKeyAuth(req: Request, _res: Response, next: NextFunction): void {
+    if (req.authMethod === 'api-key' || req.apiKeyId || extractApiKey(req)) {
+        next(new AppError('API 키로는 키 값을 확인할 수 없습니다. 웹에서 로그인한 뒤 확인하세요.', 403, true, 'SESSION_REQUIRED'));
+        return;
+    }
+    next();
+}
+
+function noStore(_req: Request, res: Response, next: NextFunction): void {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+}
+
+/** requireAuth 뒤에 둔다 — 로그인한 사용자 단위로 센다. */
+const apiKeyRevealLimiter = createAdvancedRateLimiter({
+    name: 'api-key-reveal',
+    windowMs: RL_API_KEY_REVEAL.windowMs,
+    ipLimit: RL_API_KEY_REVEAL.ipLimit,
+    userLimit: RL_API_KEY_REVEAL.userLimit,
+    apiKeyActor: false,
+    message: '키 확인 요청이 너무 많습니다. 잠시 후 다시 시도하세요.',
+});
+
+/**
+ * POST /api-keys/:id/reveal — 발급한 키 값 다시 확인 (로그인 세션 + 재인증)
+ */
+router.post('/:id/reveal',
+    noStore,
+    rejectApiKeyAuth,
+    requireAuth,
+    apiKeyRevealLimiter,
+    validate(revealApiKeySchema),
+    asyncHandler(async (req: Request, res: Response) => {
+        const userId = getUserId(req);
+        if (!userId) {
+            res.status(401).json(unauthorized('User ID not found.'));
+            return;
+        }
+
+        const key = await revealApiKey({
+            keyId: req.params.id,
+            userId,
+            password: req.body.password,
+            token: req.token,
+            ipAddress: getRequestIP(req),
+            userAgent: req.headers['user-agent'],
+        });
+
+        if (key === null) {
+            res.status(404).json(notFound('API Key'));
+            return;
+        }
+
+        res.json(success({ key }));
     })
 );
 

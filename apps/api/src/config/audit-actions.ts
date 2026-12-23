@@ -56,10 +56,11 @@ const BASE_AUDIT_ACTION_SEVERITY = {
     // Article 20 — 데이터 export 요청 (operator 인지용)
     'export.requested': 'warning',
 
-    // ── API 키 ── ApiKeyService.audit() 가 emit 하는 문자열 (api_key.<create|update|delete|rotate>).
+    // ── API 키 ── ApiKeyService.audit() 가 emit 하는 문자열 (api_key.<create|update|delete|rotate>). reveal 은 services/api-key-reveal.
     // 키 삭제·회전은 보안 이벤트라 warning 채널(webhook 알림), 생성·수정은 audit 만.
     'api_key.create': 'info',
     'api_key.update': 'info',
+    'api_key.reveal': 'info',
     'api_key.delete': 'warning',
     'api_key.rotate': 'warning',
 

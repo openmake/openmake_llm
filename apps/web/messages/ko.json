@@ -301,8 +301,9 @@
     "rotateConfirm": "''{name}'' 키를 순환하시겠어요? 기존 키는 즉시 무효화돼요.",
     "deleteConfirm": "''{name}'' 키를 삭제하시겠어요? 되돌릴 수 없어요.",
     "reveal": {
-      "title": "지금만 표시되는 평문 키",
+      "title": "발급된 키",
       "warning": "이 키는 다시 볼 수 없어요. 지금 안전한 곳에 복사해 두세요.",
+      "viewLater": "안전한 곳에 복사해 두세요. 나중에는 키 목록의 ‘키 보기’에서 본인 확인을 거쳐 다시 볼 수 있어요.",
       "dismiss": "닫기",
       "copyKey": "키 복사",
       "copied": "복사됨",
@@ -324,6 +325,8 @@
       "inactive": "비활성"
     },
     "action": {
+      "view": "키 보기",
+      "viewUnavailable": "다시 볼 수 없는 키 — 순환(재발급)하면 볼 수 있어요",
       "activate": "활성화",
       "deactivate": "비활성화",
       "rotate": "순환",
@@ -341,6 +344,28 @@
         "bridge": "OpenMake Code CLI 의 로컬 실행 전용 — 추론 API·토큰 소비는 불가.",
         "chat": "OpenAI 호환 추론 API 전용.",
         "discord": "Discord 봇 전용 — 봇 설정 수신(discord)과 추론 API(chat) 스코프를 함께 발급해요."
+      }
+    },
+    "viewUnavailableConfirm": "''{name}'' 키의 값은 저장돼 있지 않아 다시 볼 수 없어요. 순환(재발급)하면 새 키를 받고, 그 뒤로는 다시 볼 수 있어요. 기존 키는 즉시 무효화돼요.",
+    "view": {
+      "title": "‘{name}’ 키 보기",
+      "description": "키 값을 보려면 현재 비밀번호를 입력하세요. 확인한 기록이 남아요.",
+      "password": "현재 비밀번호",
+      "submit": "확인",
+      "cancel": "취소",
+      "oauthHint": "소셜 로그인으로 가입해 비밀번호가 없다면, 다시 로그인한 직후에 비밀번호 없이 확인할 수 있어요.",
+      "signInAgain": "다시 로그인",
+      "withoutPassword": "비밀번호 없이 확인",
+      "show": "값 보이기",
+      "hide": "값 가리기",
+      "closeNote": "창을 닫으면 값이 화면에서 지워져요.",
+      "error": {
+        "REAUTH_FAILED": "비밀번호가 올바르지 않아요.",
+        "REAUTH_REQUIRED": "본인 확인이 필요해요. 비밀번호를 입력하거나 소셜 로그인으로 다시 로그인하세요.",
+        "REAUTH_LOCKED": "비밀번호를 여러 번 틀렸어요. 잠시 후 다시 시도하세요.",
+        "rateLimited": "요청이 너무 많아요. 잠시 후 다시 시도하세요.",
+        "notRevealable": "이 키는 다시 볼 수 없어요. 비활성화됐거나 만료됐거나, 값이 저장되지 않은 키예요.",
+        "failed": "키를 확인하지 못했어요. 잠시 후 다시 시도하세요."
       }
     }
   },
