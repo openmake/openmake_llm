@@ -21,14 +21,14 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { execFile } from 'child_process';
-import { EXEC_TIMEOUT_MS, GIT_CHILD_ENV, GIT_CONFIG_EXPOSED_ERROR, GIT_DIFF_FIXED_ARGS, GIT_DIR_MISMATCH_ERROR, GIT_FIXED_ARGS, GIT_HOOKS_OFF_ARGS, GITFILE_MAX_BYTES, MAX_BUFFER, TASK_ID_RE, WORKTREE_BRANCH_PREFIX, WORKTREE_DIR } from './constants';
+import { EXEC_TIMEOUT_MS, GIT_CHILD_ENV, GIT_CONFIG_EXPOSED_ERROR, GIT_DIR_MISMATCH_ERROR, GIT_FIXED_ARGS, GIT_HOOKS_OFF_ARGS, GITFILE_MAX_BYTES, MAX_BUFFER, TASK_ID_RE, WORKTREE_BRANCH_PREFIX, WORKTREE_DIR } from './constants';
 import { buildExecEnv } from './exec-env';
 import { absPathEntries, findOnPath } from './exec-path';
 import { configExposed, exposedGitArgs, type GitArea } from './git-config-guard';
 import { readRegularFile, type GitPaths } from './git-trust';
 import { SandboxProfileMissingError, SandboxSpawnError, sandboxExecError, sandboxExecFailed, wrapInSandbox } from './sandbox';
 import { safeFrom, safeFromAsync } from './scope';
-import { excludePathspec, omittedSections, secretDiffPaths } from './worktree-diff';
+import { redactDiff, worktreeDiffArgs } from './worktree-diff';
 import { REMOVE_STATUS_ARGS, removeVerdict } from './worktree-status';
 import type { BridgeMsg, BridgeResult } from './types';
 
@@ -40,10 +40,10 @@ const NOT_A_REPO = 'git 레포가 아닙니다';
  */
 export interface WorktreeCtx { root: string; git: GitPaths | null; profile: string | null | undefined }
 
-type GitOut = { code: number; stdout: string; stderr: string };
-
 /** bytes 는 stdout 의 바이트 그대로다 — 글(stdout)은 UTF-8 이 아닌 바이트를 다른 글자로 바꾼다. */
-function spawnGit(file: string, args: string[], cwd: string, PATH: string, extraEnv: Readonly<Record<string, string>> = {}): Promise<GitOut & { bytes: Buffer }> {
+type GitOut = { code: number; stdout: string; stderr: string; bytes: Buffer };
+
+function spawnGit(file: string, args: string[], cwd: string, PATH: string, extraEnv: Readonly<Record<string, string>> = {}): Promise<GitOut> {
     return new Promise((resolve) => {
         // 자식 환경은 exec 와 같은 allowlist 로 제한한다. 여기서 쓰는 연산은 모두 로컬이라 SSH·GPG 가 필요 없고, 내려받기는 끈다(GIT_CHILD_ENV).
         const env = { ...buildExecEnv(process.env, PATH), ...GIT_CHILD_ENV, ...extraEnv };
@@ -56,7 +56,7 @@ function spawnGit(file: string, args: string[], cwd: string, PATH: string, extra
     });
 }
 
-const refusedGit = (stderr: string): GitOut => ({ code: 1, stdout: '', stderr });
+const refusedGit = (stderr: string): GitOut => ({ code: 1, stdout: '', stderr, bytes: Buffer.alloc(0) });
 
 /**
  * 샌드박스 없이 git 하나 — 연결 폴더 밖의 git 을 절대경로로 띄우고, 설정이 정한 훅과 (서버가 고칠 수 있는 설정이 섞일 수 있으면) 필터를
@@ -66,9 +66,9 @@ const refusedGit = (stderr: string): GitOut => ({ code: 1, stdout: '', stderr })
 async function gitPlain(args: string[], cwd: string, area: GitArea): Promise<GitOut> {
     const PATH = absPathEntries(process.env.PATH ?? process.env.Path ?? '');
     const file = findOnPath('git', PATH, area.root);
-    if (file === null) return { code: 127, stdout: '', stderr: 'git 을 찾지 못했습니다' };
+    if (file === null) return { ...refusedGit('git 을 찾지 못했습니다'), code: 127 };
     const fixed = [...GIT_FIXED_ARGS, ...GIT_HOOKS_OFF_ARGS];
-    const git = (a: string[], extraEnv?: Readonly<Record<string, string>>): Promise<GitOut & { bytes: Buffer }> => spawnGit(file, [...fixed, ...a], cwd, PATH, extraEnv);
+    const git = (a: string[], extraEnv?: Readonly<Record<string, string>>): Promise<GitOut> => spawnGit(file, [...fixed, ...a], cwd, PATH, extraEnv);
     if (args[0] === 'rev-parse') return git(args);
     const listed = await git(['config', '--includes', '--show-origin', '--list', '-z']);
     if (listed.code !== 0) return refusedGit(`git 설정을 읽지 못해 실행하지 않았습니다: ${listed.stderr.trim()}`);
@@ -286,13 +286,9 @@ export async function handleWorktree(m: BridgeMsg, done: (r: BridgeResult) => vo
         // 기준점은 **worktree 생성 시점의 커밋**이다. HEAD 를 쓰면 에이전트가 중간에 커밋했을 때
         // 그 변경이 diff 에서 사라진다(2026-08-09 라이브 E2E 에서 실제 발생 — 모델이 작업을 커밋해
         // diff 에 마지막 미커밋 파일 하나만 남았다).
-        const from = ['diff', ...GIT_DIFF_FIXED_ARGS, await readBaseSha(git, abs, repo)];
-        // 자격증명 파일의 내용은 싣지 않는다 — 이름을 먼저 뽑아 본문에서 빼고 머리만 붙인다(보안 점검 B-5).
-        const names = await git([...from, '--name-status', '-z'], abs);
-        const secrets = secretDiffPaths(names.stdout);
-        const r = names.code === 0 ? await git([...from, ...excludePathspec(secrets)], abs) : names;
+        const r = await git(worktreeDiffArgs(await readBaseSha(git, abs, repo)), abs);
         if (r.code !== 0) { done({ ok: false, error: `diff 실패: ${(r.stderr || '').trim().slice(0, 200)}` }); return; }
-        done({ ok: true, stdout: r.stdout + omittedSections(secrets), branch });
+        done({ ok: true, stdout: redactDiff(r.bytes), branch }); // 자격증명 파일의 내용은 싣지 않는다(보안 점검 B-5)
         return;
     }
 

@@ -8,7 +8,7 @@ import * as path from 'path';
 import { execFileSync } from 'child_process';
 import { isReadRestricted } from '../code-nav';
 import { BridgeCore } from '../core';
-import { excludePathspec, omittedSections, secretDiffPaths } from '../worktree-diff';
+import { omittedSections } from '../worktree-diff';
 import type { BridgeMsg, BridgeResult } from '../types';
 
 const SECRET = 'TOP-SECRET-VALUE';
@@ -84,10 +84,5 @@ describe('worktree diff', () => {
         for (const p of ['config/.env', 'new.pem', 'id_rsa', 'plain.txt']) expect(r.stdout).toContain(`diff --git a/${p} b/${p}\n# 내용 생략 — 자격증명 파일\n`);
     }, 30000);
 
-    it('자격증명 파일이 없으면 git 이 낸 글 그대로다', () => expect([excludePathspec([]), omittedSections([])]).toEqual([[], '']));
-    it('secretDiffPaths — 이름 바꾸기는 한쪽만 걸려도 둘 다 뺀다', () => {
-        expect(secretDiffPaths('M\0a.txt\0R090\0.env\0b.txt\0A\0k/x.pem\0')).toEqual(['.env', 'b.txt', 'k/x.pem']);
-        expect(secretDiffPaths('')).toEqual([]);
-    });
     it('이름의 줄바꿈이 diff 줄로 새지 않는다', () => expect(omittedSections(['a\n+x/.env'])).toBe('diff --git a/a\\n+x/.env b/a\\n+x/.env\n# 내용 생략 — 자격증명 파일\n'));
 });
