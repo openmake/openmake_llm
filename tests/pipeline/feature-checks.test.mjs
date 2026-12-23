@@ -609,7 +609,8 @@ test('the iOS workflow runs every iOS script check the selection delegates to it
     assert.ok(block, event);
     assert.match(block[1], /^      - 'apps\/ios\/\*\*'$/m, event);
   }
-  assert.match(workflow, /runs-on: macos-latest/);
+  // arm64(macos-latest) 러너는 부족해 시작도 못 하는 일이 잦다. 이 검사는 필수라 승격이 멈춘다.
+  assert.match(workflow, /runs-on: macos-26-intel$/m);
   const { macOnly, macJobOnly } = iosScriptTests();
   for (const file of macOnly) assert.match(workflow, new RegExp(`^\\s+run: bash ${file.replaceAll('.', '\\.')}$`, 'm'), file);
   // 생성 스크립트: 다시 생성한 뒤 Generated 가 바뀌었으면 실패하는 단계.
