@@ -384,6 +384,26 @@ export function verifyAccessToken(pubId: string, token: string): boolean {
 }
 
 /**
+ * 뷰어가 서빙하는 문서 주소는 이 둘뿐이다 — `/a/<pubId>/` 와 `/a/<pubId>/index.html`.
+ * 그 밖의 꼴(`..`·`%2e`·`%2f`·역슬래시·이중 슬래시 등)은 뷰어가 다른 파일로 풀 수 있으므로 받지 않는다:
+ * 인가한 게시물과 실제로 나가는 게시물이 달라지면 안 된다.
+ */
+const VIEWER_DOCUMENT_PATH = /^\/a\/([A-Za-z0-9-]+)\/(?:index\.html)?$/;
+
+/**
+ * 뷰어가 인가를 물을 때 넘긴 주소(`X-Original-URI`)에서 게시 id 와 접근토큰을 읽는다.
+ * 문서 주소의 꼴이 아니면 null — 호출부는 거절한다.
+ */
+export function parseViewerRequest(originalUri: string): { pubId: string; token: string } | null {
+    const queryAt = originalUri.indexOf('?');
+    const path = queryAt === -1 ? originalUri : originalUri.slice(0, queryAt);
+    const pubId = VIEWER_DOCUMENT_PATH.exec(path)?.[1];
+    if (!pubId) return null;
+    const query = queryAt === -1 ? '' : originalUri.slice(queryAt + 1);
+    return { pubId, token: new URLSearchParams(query).get('k') ?? '' };
+}
+
+/**
  * 뷰어 접근 인가 판정 (nginx auth_request 백엔드용).
  * @returns 허용 여부
  */

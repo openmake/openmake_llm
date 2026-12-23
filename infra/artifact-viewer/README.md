@@ -9,7 +9,8 @@ publish 된 artifact 를 **self-contained HTML** 로 export → **별도 오리�
 | 파일 | 역할 |
 |---|---|
 | `docker-compose.yml` | 하드닝 nginx(`read_only`/`cap_drop`/`no-new-privileges`), `:8088` 노출, data 디렉토리 read-only 서빙 |
-| `nginx.conf` | strict CSP 헤더(frame-ancestors 등) + `/a/<pubId>/` auth_request + `/vendor/` 공개 |
+| `nginx.conf` | strict CSP 헤더(frame-ancestors 등) + `/a/<pubId>/` auth_request + `/vendor/` 공개. 서빙하는 주소는 `/a/<pubId>/`(`index.html`)와 `/vendor/` 뿐이다 |
+| `nginx-conf.test.mjs` | 인가를 묻는 경로와 파일을 찾는 경로가 같은지 등 `nginx.conf` 의 보안 규칙 (`npm run test:infra`) |
 | `vendor/bootstrap.js` | 데이터 아일랜드 → 종류별 렌더 (svg/mermaid/chart/react/markdown/csv/code). 라이브러리 캐시 키 자리(`/*@vendor-v@*/`)는 fetch-vendor.sh 가 채운다 |
 | `fetch-vendor.sh` | 라이브러리(mermaid/chart/react/babel/marked) + bootstrap 을 `data/vendor` 에 준비 — 라이브러리는 전부 판·sha256 고정, 이미 맞으면 받지 않음, `--check` 는 확인만. 디자인 시스템 런타임(`astryx-runtime.js`·`.css`)은 받지 않고 `infra/artifact-runtime/build.mjs` 로 저장소의 node_modules 에서 빌드한다(같으면 그대로) |
 | `fetch-vendor.test.mjs` | 고정 목록이 bootstrap.js 가 부르는 파일과 같은지, 맞으면 받지 않는지, 실패 때 있던 파일을 두고 bootstrap.js 는 맞추는지, 캐시 키(`?v=`)가 남은 파일의 sha256 에서 나오는지 (`npm run test:infra`) |
