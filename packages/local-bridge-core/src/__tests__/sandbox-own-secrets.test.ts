@@ -11,13 +11,19 @@ import { spawnSync } from 'child_process';
 import { SANDBOX_BIN, SANDBOX_ENABLED, SECRET_SUBPATHS, WORKTREE_DIR } from '../constants';
 import { sandboxProfileText } from '../sandbox';
 
-const OWN = ['.openmake/config.json', '.openmake/browser-profile/Default/Cookies', '.openmake/browser-profile-downloads/guid'];
+const OWN = [
+    '.openmake/config.json', '.openmake/browser-profile/Default/Cookies', '.openmake/browser-profile-downloads/guid',
+    // 데스크톱 앱의 로컬 에이전트가 만든다 — MCP 서버 토큰·헤더와 대화 기록(보안 점검 H-8)
+    '.openmake/agent.json', '.openmake/sessions/2026/session-1.jsonl',
+];
+/** 막지 않는 자리 — `.openmake` 를 폴더째 막으면 홈 연결의 작업 폴더와 그 아래 설치본·도구까지 못 읽는다 */
+const OPEN = [`${WORKTREE_DIR}/task-1/a.txt`, '.openmake/online/llm/package.json', '.openmake/node/bin/node'];
 
 describe('비밀 목록', () => {
-    it('CLI 자신의 자격을 담고, 작업 폴더(worktree)는 담지 않는다', () => {
+    it('CLI·데스크톱 앱 자신의 자격을 담고, 작업 폴더(worktree)·설치본·도구는 담지 않는다', () => {
         const hit = (p: string): boolean => SECRET_SUBPATHS.some((s) => p === s || p.startsWith(`${s}/`));
         expect(OWN.filter(hit)).toEqual(OWN);
-        expect(hit(`${WORKTREE_DIR}/task-1/a.txt`)).toBe(false);
+        expect(OPEN.filter(hit)).toEqual([]);
     });
 });
 
@@ -25,7 +31,7 @@ describe('비밀 목록', () => {
     let home = '';
     beforeEach(() => {
         home = fs.mkdtempSync(path.join(fs.realpathSync(os.userInfo().homedir), '.omk-own-secrets-'));
-        for (const p of [...OWN, `${WORKTREE_DIR}/task-1/a.txt`]) {
+        for (const p of [...OWN, ...OPEN]) {
             fs.mkdirSync(path.dirname(path.join(home, p)), { recursive: true });
             fs.writeFileSync(path.join(home, p), 'body');
         }
@@ -35,9 +41,9 @@ describe('비밀 목록', () => {
     const readable = (root: string, tool: boolean, p: string): boolean =>
         spawnSync(SANDBOX_BIN, ['-p', sandboxProfileText(root, null, home, tool), '/bin/cat', path.join(home, p)], { encoding: 'utf8' }).stdout === 'body';
 
-    it.each([['exec', false], ['도구', true]] as const)('%s 프로파일: 홈을 연결해도 자격은 못 읽고 worktree 파일은 읽는다', (_n, tool) => {
+    it.each([['exec', false], ['도구', true]] as const)('%s 프로파일: 홈을 연결해도 자격은 못 읽고 worktree·설치본 파일은 읽는다', (_n, tool) => {
         expect(OWN.filter((p) => readable(home, tool, p))).toEqual([]);
-        expect(readable(home, tool, `${WORKTREE_DIR}/task-1/a.txt`)).toBe(true);
+        expect(OPEN.filter((p) => readable(home, tool, p))).toEqual(OPEN);
     });
 
     it('exec 프로파일: 다른 폴더를 연결했을 때도 자격을 못 읽는다', () => {
