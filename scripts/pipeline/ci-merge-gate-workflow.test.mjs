@@ -32,13 +32,15 @@ test('auto-merge and promote re-evaluate when any gating workflow completes', ()
 });
 
 // 실패한 후보를 바꾸려면 실패로도 깨어나야 하고, 이벤트를 놓쳐도 이어져야 한다.
-test('promote wakes on failures and on a schedule, and only for dev checks or promotion branches', () => {
+test('promote wakes on failures and on a schedule, and only for dev checks, main or promotion branches', () => {
     const text = read('promote.yml');
     const condition = /^\s{4}if: (.+)$/m.exec(text)[1];
     assert.doesNotMatch(condition, /conclusion/);
     assert.match(condition, /github\.event_name != 'workflow_run'/);
     assert.match(condition, /workflow_run\.name == 'Dev checks'/);
     assert.match(condition, /startsWith\(github\.event\.workflow_run\.head_branch, 'promote\/'\)/);
-    assert.match(text, /^\s+schedule:\n\s+- cron: /m);
+    // main 이 움직이면(릴리스 병합 등) 다시 판단한다 — 예약 실행은 GitHub 사정으로 몇 시간씩 늦어 기댈 수 없다.
+    assert.match(condition, /workflow_run\.head_branch == 'main'/);
+    assert.match(text, /^\s+schedule:\n\s+- cron: '7,22,37,52 \* \* \* \*'$/m);
     assert.match(text, /^\s+workflow_dispatch:$/m);
 });

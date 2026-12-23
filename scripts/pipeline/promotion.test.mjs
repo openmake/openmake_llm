@@ -32,7 +32,7 @@ test('Dev checks state follows the latest push run of the exact commit, includin
 
 test('the next promotion step is decided from current state alone', () => {
     const base = { dev: Y, devCheck: 'pending', hasChanges: true, metadataOnly: true, candidate: null };
-    const candidate = { sha: X, draft: false, conflicted: false, failed: false, devCheck: 'passed', metadataOnly: true };
+    const candidate = { sha: X, draft: false, foreign: false, conflicted: false, failed: false, devCheck: 'passed', metadataOnly: true };
     const cases = [
         ['no candidate', {}, 'create'],
         ['passed dev head', { devCheck: 'passed' }, 'create'],
@@ -50,6 +50,7 @@ test('the next promotion step is decided from current state alone', () => {
         ['dev checks failed, newer dev', { candidate: { ...candidate, devCheck: 'failed' } }, 'close'],
         ['main gained code', { candidate: { ...candidate, metadataOnly: false } }, 'close'],
         ['main gained code, dev unchanged', { dev: X, candidate: { ...candidate, metadataOnly: false } }, 'close'],
+        ['someone pushed onto the promotion branch', { candidate: { ...candidate, foreign: true } }, 'close'],
         ['conflicts with main', { candidate: { ...candidate, conflicted: true } }, 'close'],
         ['conflicts with main, dev unchanged', { dev: X, candidate: { ...candidate, conflicted: true } }, 'close'],
         // 후보가 멀쩡하면 dev 머리의 상태는 상관없다.
@@ -73,7 +74,8 @@ const REQUIRED = 'CI Gate (Test → Build → Size → Lint)';
 // main: 1.0.0 → dev 의 one 을 승격 → 1.1.0 릴리스. dev: one → X(two) → Y(three).
 async function withRepo(body) {
     const saved = { ...process.env }, cwd = process.cwd();
-    const dir = mkdtempSync(join(tmpdir(), 'pipeline-pinned-'));
+    // 스크립트는 빈 작업 저장소에서 돈다 — 필요한 커밋을 스스로 fetch 하지 않으면 실패한다.
+    const dir = mkdtempSync(join(tmpdir(), 'pipeline-pinned-')), work = mkdtempSync(join(tmpdir(), 'pipeline-work-'));
     const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
     const commit = (branch, path, text) => {
         git('checkout', '-q', branch); writeFileSync(join(dir, path), text); git('add', '-A'); git('commit', '-qm', `${branch}: ${path} ${text}`);
@@ -81,7 +83,7 @@ async function withRepo(body) {
     };
     try {
         git('init', '-q', '-b', 'main'); git('config', 'user.email', 'test@example.com'); git('config', 'user.name', 'test');
-        git('remote', 'add', 'origin', dir);
+        execFileSync('git', ['init', '-q', work]); execFileSync('git', ['-C', work, 'remote', 'add', 'origin', dir]);
         writeFileSync(join(dir, 'release-please-config.json'), '{"packages":{".":{"extra-files":[]}}}');
         writeFileSync(join(dir, 'package.json'), '{"version":"1.0.0"}'); git('add', '-A'); git('commit', '-qm', 'initial');
         git('branch', 'dev'); commit('dev', 'code.js', 'one');
@@ -90,17 +92,31 @@ async function withRepo(body) {
         const x = commit('dev', 'code.js', 'two'), y = commit('dev', 'code.js', 'three');
         Object.assign(process.env, { OMK_AUTOMATION_TOKEN: 'test-token', GITHUB_REPOSITORY: 'o/r' });
         delete process.env.GITHUB_EVENT_PATH; // 주기 실행에는 workflow_run 이벤트가 없다 — 모든 시험이 이벤트 없이 돈다.
-        process.chdir(dir);
-        await body({ git, commit, main, x, y });
+        process.chdir(work);
+        // GitHub 의 merges API 처럼 체크아웃 없이 병합 커밋을 만든다.
+        const mergeInto = (ref, sha) => {
+            const tree = git('merge-tree', '--write-tree', ref, sha).split('\n')[0];
+            git('update-ref', `refs/heads/${ref}`, git('commit-tree', tree, '-p', ref, '-p', sha, '-m', `Merge main into ${ref}`));
+            return git('rev-parse', ref);
+        };
+        // 열려 있는 승격: promote/<sha> = sha + main. extra 는 그 위에 누가 더 올린 파일.
+        const pinned = (sha, { extra, ...patch } = {}) => {
+            const ref = `promote/${sha}`;
+            git('update-ref', `refs/heads/${ref}`, sha);
+            let head = mergeInto(ref, git('rev-parse', 'main'));
+            if (extra) head = commit(ref, extra, 'extra');
+            return { pulls: [{ number: 7, draft: false, state: 'open', head: { ref, sha: head, repo: { full_name: 'o/r' } }, base: { ref: 'main' }, ...patch }], refs: [ref] };
+        };
+        await body({ git, commit, main, x, y, pinned, hub: options => fakeGitHub({ git, mergeInto, ...options }) });
     } finally {
         process.chdir(cwd);
         for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
         Object.assign(process.env, saved);
-        rmSync(dir, { recursive: true, force: true });
+        for (const d of [dir, work]) rmSync(d, { recursive: true, force: true });
     }
 }
 
-function fakeGitHub({ main, dev, ...rest }) {
+function fakeGitHub({ git, mergeInto, main, dev, ...rest }) {
     const state = { main, dev, devChecks: {}, checks: {}, mergeable: {}, jobs: [], pulls: [], refs: [], mergeError: null, staleList: false, nextPull: 70, ...rest };
     const writes = [];
     const ok = (id, path, extra) => ({ id, path: `.github/workflows/${path}`, event: 'pull_request', conclusion: 'success', ...extra });
@@ -112,7 +128,7 @@ function fakeGitHub({ main, dev, ...rest }) {
             if (args[1] === 'create') {
                 const ref = flag('--head');
                 assert.ok(state.refs.includes(ref), `PR head ${ref} exists`);
-                state.pulls.push({ number: state.nextPull++, title: flag('--title'), draft: false, state: 'open', head: { ref, sha: `head-of-${ref}`, repo: { full_name: 'o/r' } }, base: { ref: flag('--base') } });
+                state.pulls.push({ number: state.nextPull++, title: flag('--title'), draft: false, state: 'open', head: { ref, sha: git('rev-parse', ref), repo: { full_name: 'o/r' } }, base: { ref: flag('--base') } });
                 return '';
             }
             assert.equal(args[1], 'merge');
@@ -127,28 +143,31 @@ function fakeGitHub({ main, dev, ...rest }) {
         const path = args.find(a => a.startsWith('repos/')).replace('repos/o/r/', '');
         if (method !== 'GET') {
             writes.push(`${method} ${path}`);
-            if (path === 'git/refs') { state.refs.push(field('ref').replace('refs/heads/', '')); state.refSha = field('sha'); return '{}'; }
+            if (path === 'git/refs') { state.refs.push(field('ref').replace('refs/heads/', '')); state.refSha = field('sha'); git('update-ref', field('ref'), field('sha')); return '{}'; }
             if (method === 'DELETE') {
                 const ref = path.replace('git/refs/heads/', '');
+                if (state.deleteError) throw Object.assign(new Error('Command failed'), { stderr: state.deleteError });
                 if (!state.refs.includes(ref)) throw Object.assign(new Error('Command failed'), { stderr: 'gh: Reference does not exist (HTTP 422)' });
                 state.refs = state.refs.filter(r => r !== ref); return '';
             }
             if (path === 'merges') {
                 assert.ok(state.refs.includes(field('base'))); state.mergedInto = field('head');
                 if (state.mergeError) throw Object.assign(new Error('Command failed: gh api'), { stderr: state.mergeError });
+                mergeInto(field('base'), field('head'));
                 return '{}';
             }
+            if (method === 'PUT') { state.updatedBranch = field('expected_head_sha'); return '{}'; }
             if (method === 'PATCH') { assert.equal(field('state'), 'closed'); state.pulls.find(p => path === `pulls/${p.number}`).state = 'closed'; return '{}'; }
             if (path.endsWith('/comments')) { state.comment = field('body'); return '{}'; }
             throw new Error(`Unexpected ${args}`);
         }
         const json = value => JSON.stringify(value);
         const query = new URLSearchParams(path.split('?')[1]);
-        if (path === 'branches/dev' || path === 'branches/main') return json({ commit: { sha: state[path.slice(9)] } });
-        if (path.endsWith('/protection')) return json({ required_status_checks: { strict: true, contexts: [REQUIRED] } });
+        if (path === 'branches/dev' || path === 'branches/main') { state.onBranch?.(path.slice(9), state); return json({ commit: { sha: state[path.slice(9)] } }); }
+        if (path.endsWith('/protection')) return json({ required_status_checks: { strict: true, contexts: state.required ?? [REQUIRED] } });
         if (path === 'compare/main...dev') return json(state.compare ?? { ahead_by: 1, files: [{ filename: 'code.js' }] });
         if (path.startsWith('pulls?')) return json(state.pulls.filter(p => p.base.ref === query.get('base') && (p.state === 'open' || state.staleList)));
-        if (path.startsWith('pulls/')) { const p = state.pulls.find(q => path === `pulls/${q.number}`); return json({ ...p, mergeable_state: state.mergeable[p.number] ?? 'clean' }); }
+        if (path.startsWith('pulls/')) { const p = state.pulls.find(q => path === `pulls/${q.number}`); return json({ ...p, ...state.fresh, mergeable_state: state.mergeable[p.number] ?? 'clean' }); }
         if (path.startsWith('actions/workflows/dev-checks.yml/runs?')) {
             const sha = query.get('head_sha');
             return json({ workflow_runs: sha in state.devChecks ? [{ id: 1, head_sha: sha, event: 'push', conclusion: state.devChecks[sha] }] : [] });
@@ -156,7 +175,7 @@ function fakeGitHub({ main, dev, ...rest }) {
         if (path.startsWith('actions/workflows/ci.yml/runs?')) return json({ workflow_runs: [{ id: 2, head_sha: query.get('head_sha'), conclusion: state.checks['ci.yml'] ?? 'success' }] });
         if (path.startsWith('actions/runs?')) {
             const sha = query.get('head_sha');
-            const runs = Object.entries({ 'ci.yml': 'success', ...state.checks }).map(([file, conclusion], i) => ok(10 + i, file, { head_sha: sha, conclusion: conclusion === 'running' ? null : conclusion }));
+            const runs = [...(state.pushRuns ?? []).filter(r => !query.get('event') || r.event === query.get('event')).map(r => ({ ...r, head_sha: sha })), ...Object.entries({ 'ci.yml': 'success', ...state.checks }).map(([file, conclusion], i) => ok(10 + i, file, { head_sha: sha, conclusion: conclusion === 'running' ? null : conclusion }))];
             return json({ total_count: runs.length, workflow_runs: runs });
         }
         if (/^actions\/runs\/\d+\/jobs/.test(path)) return json({ jobs: state.jobs });
@@ -165,55 +184,53 @@ function fakeGitHub({ main, dev, ...rest }) {
     };
     return { state, writes, run: () => orchestrate('promote', gh, async () => {}), open: base => state.pulls.filter(p => p.state === 'open' && p.base.ref === base).map(p => p.head.ref) };
 }
-const pull = (sha, extra = {}) => ({ number: 7, draft: false, state: 'open', head: { ref: `promote/${sha}`, sha: 'h7', repo: { full_name: 'o/r' } }, base: { ref: 'main' }, ...extra });
-const pinned = (sha, extra) => ({ pulls: [pull(sha, extra)], refs: [`promote/${sha}`] });
 
-test('a new promotion pins the exact dev head, brings main in and opens the PR while Dev checks still run', () => withRepo(async ({ main, y }) => {
-    const hub = fakeGitHub({ main, dev: y, devChecks: { [y]: null } });
-    await hub.run();
-    assert.deepEqual(hub.writes, ['POST git/refs', 'POST merges', 'pr create']);
-    assert.equal(hub.state.refSha, y);
-    assert.equal(hub.state.mergedInto, main);
-    assert.deepEqual(hub.open('main'), [`promote/${y}`]);
-    assert.equal(hub.state.pulls[0].title, 'release: dev → main');
+test('a new promotion pins the exact dev head, brings main in and opens the PR while Dev checks still run', () => withRepo(async ({ main, y, hub, pinned }) => {
+    const github = hub({ main, dev: y, devChecks: { [y]: null } });
+    await github.run();
+    assert.deepEqual(github.writes, ['POST git/refs', 'POST merges', 'pr create']);
+    assert.equal(github.state.refSha, y);
+    assert.equal(github.state.mergedInto, main);
+    assert.deepEqual(github.open('main'), [`promote/${y}`]);
+    assert.equal(github.state.pulls[0].title, 'release: dev → main');
     // 다시 깨어나도 같은 후보를 두고 기다린다.
-    await hub.run();
-    assert.equal(hub.writes.length, 3);
+    await github.run();
+    assert.equal(github.writes.length, 3);
 }));
 
-test('nothing is created when dev has nothing new, its checks never started or they failed', () => withRepo(async ({ main, y }) => {
+test('nothing is created when dev has nothing new, its checks never started or they failed', () => withRepo(async ({ main, y, hub, pinned }) => {
     for (const patch of [{ compare: { ahead_by: 0, files: [] } }, { compare: { ahead_by: 2, files: [] } }, { devChecks: {} }, { devChecks: { [y]: 'failure' } }]) {
-        const hub = fakeGitHub({ main, dev: y, devChecks: { [y]: null }, ...patch });
-        await hub.run();
-        assert.deepEqual(hub.writes, [], JSON.stringify(patch));
+        const github = hub({ main, dev: y, devChecks: { [y]: null }, ...patch });
+        await github.run();
+        assert.deepEqual(github.writes, [], JSON.stringify(patch));
     }
 }));
 
-test('dev moving on does not disturb the pinned promotion, and the next one starts in the same run', () => withRepo(async ({ main, x, y }) => {
-    const hub = fakeGitHub({ main, dev: y, devChecks: { [x]: 'success', [y]: null }, ...pinned(x) });
-    await hub.run();
-    assert.deepEqual(hub.state.merged, [`promote/${x}`]);
-    assert.deepEqual(hub.open('main'), [`promote/${y}`]);
+test('dev moving on does not disturb the pinned promotion, and the next one starts in the same run', () => withRepo(async ({ main, x, y, hub, pinned }) => {
+    const github = hub({ main, dev: y, devChecks: { [x]: 'success', [y]: null }, ...pinned(x) });
+    await github.run();
+    assert.deepEqual(github.state.merged, [`promote/${x}`]);
+    assert.deepEqual(github.open('main'), [`promote/${y}`]);
 }));
 
-test('both the pinned Dev checks and the promotion PR CI are required', () => withRepo(async ({ main, x, y }) => {
+test('both the pinned Dev checks and the promotion PR CI are required', () => withRepo(async ({ main, x, y, hub, pinned }) => {
     for (const patch of [{ devChecks: { [x]: null } }, { devChecks: {} }, { devChecks: { [x]: 'success' }, checks: { 'ci.yml': 'running' }, mergeable: { 7: 'blocked' } }, { devChecks: { [x]: 'success' }, checks: { 'ios.yml': 'running' }, mergeable: { 7: 'unstable' } }]) {
-        const hub = fakeGitHub({ main, dev: y, ...pinned(x), ...patch });
-        await hub.run();
-        assert.deepEqual(hub.writes, [], JSON.stringify(patch));
+        const github = hub({ main, dev: y, ...pinned(x), ...patch });
+        await github.run();
+        assert.deepEqual(github.writes, [], JSON.stringify(patch));
     }
 }));
 
-test('the commit just promoted is never pinned again while GitHub still lists the old state', () => withRepo(async ({ main, x }) => {
-    const hub = fakeGitHub({ main, dev: x, devChecks: { [x]: 'success' }, staleList: true, ...pinned(x) });
-    await hub.run();
-    assert.deepEqual(hub.writes, ['pr merge']);
+test('the commit just promoted is never pinned again while GitHub still lists the old state', () => withRepo(async ({ main, x, hub, pinned }) => {
+    const github = hub({ main, dev: x, devChecks: { [x]: 'success' }, staleList: true, ...pinned(x) });
+    await github.run();
+    assert.deepEqual(github.writes, ['pr merge']);
 }));
 
-test('a failed promotion is replaced only when dev has something newer', () => withRepo(async ({ main, x, y }) => {
+test('a failed promotion is replaced only when dev has something newer', () => withRepo(async ({ main, x, y, hub, pinned }) => {
     const failures = [{ checks: { 'ios.yml': 'failure' } }, { checks: { 'ci.yml': 'failure' } }, { devChecks: { [x]: 'failure', [y]: null } }];
     for (const failure of failures) {
-        const make = dev => fakeGitHub({ main, dev, devChecks: { [x]: 'success', [y]: null }, ...pinned(x), ...failure });
+        const make = dev => hub({ main, dev, devChecks: { [x]: 'success', [y]: null }, ...pinned(x), ...failure });
         const newer = make(y);
         await newer.run();
         assert.deepEqual(newer.open('main'), [`promote/${y}`]);
@@ -226,53 +243,140 @@ test('a failed promotion is replaced only when dev has something newer', () => w
     }
 }));
 
-test('code that only main has goes back to dev through one sync PR before promoting', () => withRepo(async ({ commit, x, y }) => {
+test('code that only main has goes back to dev through one sync PR before promoting', () => withRepo(async ({ commit, x, y, hub, pinned }) => {
     const main = commit('main', 'hotfix.js', 'x');
     for (const start of [{}, pinned(x)]) {
-        const hub = fakeGitHub({ main, dev: y, devChecks: { [x]: 'success', [y]: 'success' }, ...start });
-        await hub.run(); await hub.run();
-        assert.deepEqual(hub.open('main'), []);
-        assert.deepEqual(hub.open('dev'), [`chore/sync-main-${main.slice(0, 9)}`]);
-        assert.equal(hub.state.refSha, main);
-        assert.equal(hub.state.merged, undefined);
+        const github = hub({ main, dev: y, devChecks: { [x]: 'success', [y]: 'success' }, ...start });
+        await github.run(); await github.run();
+        assert.deepEqual(github.open('main'), []);
+        assert.deepEqual(github.open('dev'), [`chore/sync-main-${main.slice(0, 9)}`]);
+        assert.equal(github.state.refSha, main);
+        assert.equal(github.state.merged, undefined);
     }
 }));
 
-test('a conflict with main leaves no half-made promotion and asks for a sync', () => withRepo(async ({ main, x, y }) => {
+test('a conflict with main leaves no half-made promotion and asks for a sync', () => withRepo(async ({ main, x, y, hub, pinned }) => {
     // 만들 때 충돌하거나, 열린 뒤 main 이 바뀌어 충돌하거나.
     for (const start of [{}, { ...pinned(x), mergeable: { 7: 'dirty' } }]) {
-        const hub = fakeGitHub({ main, dev: y, devChecks: { [x]: 'success', [y]: null }, mergeError: 'gh: Merge conflict (HTTP 409)', ...start });
-        await hub.run(); await hub.run();
-        assert.deepEqual(hub.open('main'), []);
-        assert.deepEqual(hub.state.refs, [`chore/sync-main-${main.slice(0, 9)}`]);
-        assert.deepEqual(hub.open('dev'), [`chore/sync-main-${main.slice(0, 9)}`]);
+        const github = hub({ main, dev: y, devChecks: { [x]: 'success', [y]: null }, mergeError: 'gh: Merge conflict (HTTP 409)', ...start });
+        await github.run(); await github.run();
+        assert.deepEqual(github.open('main'), []);
+        assert.deepEqual(github.state.refs, [`chore/sync-main-${main.slice(0, 9)}`]);
+        assert.deepEqual(github.open('dev'), [`chore/sync-main-${main.slice(0, 9)}`]);
     }
 }));
 
-test('an unrelated failure while merging main in is reported, not treated as a conflict', () => withRepo(async ({ main, y }) => {
-    const hub = fakeGitHub({ main, dev: y, devChecks: { [y]: null }, mergeError: 'gh: Server Error (HTTP 502)' });
-    await assert.rejects(hub.run(), /Command failed/);
-    assert.deepEqual([hub.open('main'), hub.open('dev')], [[], []]);
-    hub.state.mergeError = null;
-    await hub.run();
-    assert.deepEqual(hub.open('main'), [`promote/${y}`]);
+test('an unrelated failure while merging main in is reported, not treated as a conflict', () => withRepo(async ({ main, y, hub, pinned }) => {
+    const github = hub({ main, dev: y, devChecks: { [y]: null }, mergeError: 'gh: Server Error (HTTP 502)' });
+    await assert.rejects(github.run(), /Command failed/);
+    assert.deepEqual([github.open('main'), github.open('dev')], [[], []]);
+    github.state.mergeError = null;
+    await github.run();
+    assert.deepEqual(github.open('main'), [`promote/${y}`]);
 }));
 
-test('a branch left by an interrupted run is cleared before pinning again', () => withRepo(async ({ main, x, y }) => {
+test('a branch left by an interrupted run is cleared before pinning again', () => withRepo(async ({ main, x, y, hub, pinned }) => {
     for (const left of [x, y]) {
-        const hub = fakeGitHub({ main, dev: y, devChecks: { [y]: null }, refs: [`promote/${left}`] });
-        await hub.run();
-        assert.deepEqual(hub.state.refs, [`promote/${y}`]);
-        assert.deepEqual(hub.open('main'), [`promote/${y}`]);
+        const github = hub({ main, dev: y, devChecks: { [y]: null }, refs: [`promote/${left}`] });
+        await github.run();
+        assert.deepEqual(github.state.refs, [`promote/${y}`]);
+        assert.deepEqual(github.open('main'), [`promote/${y}`]);
     }
 }));
 
-test('a promote/* PR from a fork or a paused draft is never merged or closed', () => withRepo(async ({ main, x, y }) => {
-    const fork = fakeGitHub({ main, dev: y, devChecks: { [x]: 'success', [y]: null }, pulls: [pull(x, { head: { ref: `promote/${x}`, sha: 'evil', repo: { full_name: 'someone/r' } } })] });
+test('a promote/* PR from a fork or a paused draft is never merged or closed', () => withRepo(async ({ main, x, y, hub, pinned }) => {
+    const fork = hub({ main, dev: y, devChecks: { [x]: 'success', [y]: null }, pulls: pinned(x, { head: { ref: `promote/${x}`, sha: 'evil', repo: { full_name: 'someone/r' } } }).pulls });
     await fork.run();
     assert.equal(fork.state.pulls[0].state, 'open');
     assert.equal(fork.state.merged, undefined);
-    const draft = fakeGitHub({ main, dev: y, devChecks: { [x]: 'success' }, checks: { 'ios.yml': 'failure' }, ...pinned(x, { draft: true }) });
+    const draft = hub({ main, dev: y, devChecks: { [x]: 'success' }, checks: { 'ios.yml': 'failure' }, ...pinned(x, { draft: true }) });
     await draft.run();
     assert.deepEqual(draft.writes, []);
+}));
+
+// 병합 조건은 브랜치 이름이 아니라 내용에 걸린다 — 고정한 커밋과 main 말고 다른 것이 얹혔으면 Dev checks 를 거치지 않은 코드다.
+test('commits pushed onto a promotion branch, or a pin that is not on dev, never reach main', () => withRepo(async ({ git, commit, main, x, y, hub, pinned }) => {
+    git('checkout', '-q', '-b', 'elsewhere', x);
+    const stray = commit('elsewhere', 'stray.js', 'x');
+    for (const [sha, extra] of [[x, 'evil.js'], [stray, undefined]]) {
+        const github = hub({ main, dev: y, devChecks: { [sha]: 'success', [y]: null }, ...pinned(sha, { extra }) });
+        const head = github.state.pulls[0].head.sha;
+        await github.run();
+        assert.equal(github.state.merged, undefined);
+        assert.deepEqual(github.open('main'), [`promote/${y}`]);
+        assert.match(github.state.comment, new RegExp(head), 'the closing comment says where the commits are');
+        assert.match(github.state.comment, /PR to dev/);
+    }
+}));
+
+test('release metadata landing on main while a promotion is open keeps it, re-checking only the PR', () => withRepo(async ({ commit, main, x, y, hub, pinned }) => {
+    const start = pinned(x);
+    const released = commit('main', 'package.json', '{"version":"1.2.0"}');
+    const github = hub({ main: released, dev: y, devChecks: { [x]: 'success' }, mergeable: { 7: 'behind' }, ...start });
+    await github.run();
+    assert.notEqual(released, main);
+    assert.equal(github.state.updatedBranch, start.pulls[0].head.sha);
+    assert.deepEqual(github.open('main'), [`promote/${x}`]);
+    assert.equal(github.state.merged, undefined);
+}));
+
+test('main moving during the merge is handled in the same run, because nothing else would wake it', () => withRepo(async ({ commit, main, x, y, hub, pinned }) => {
+    const start = pinned(x);
+    const released = commit('main', 'package.json', '{"version":"1.2.0"}');
+    let reads = 0;
+    const github = hub({ main, dev: y, devChecks: { [x]: 'success' }, ...start, onBranch: (name, state) => {
+        if (name === 'main' && ++reads === 2) { state.main = released; state.mergeable[7] = 'behind'; }
+    } });
+    await github.run();
+    assert.equal(github.state.merged, undefined);
+    assert.equal(github.state.updatedBranch, start.pulls[0].head.sha);
+}));
+
+test('a stale PR list or a cancelled dev-push run does not close a healthy promotion', () => withRepo(async ({ git, commit, x, y, main, hub, pinned }) => {
+    // 목록은 옛 머리를, 단건 조회는 새 머리를 준다.
+    const start = pinned(x), fresh = { ...start.pulls[0].head };
+    start.pulls[0].head = { ...fresh, sha: x };
+    const lagging = hub({ main, dev: y, devChecks: { [x]: 'success' }, checks: { 'ci.yml': 'running' }, mergeable: { 7: 'blocked' }, ...start, fresh: { head: fresh } });
+    await lagging.run();
+    assert.deepEqual(lagging.writes, []);
+    // 이미 닫힌 PR 이 목록에 남아 있으면 없는 것으로 본다.
+    const closed = hub({ main, dev: y, devChecks: { [x]: 'success', [y]: null }, ...pinned(x), fresh: { state: 'closed' } });
+    await closed.run();
+    assert.equal(closed.state.merged, undefined);
+    assert.ok(closed.open('main').includes(`promote/${y}`));
+    const cancelled = hub({ main, dev: y, devChecks: { [x]: null }, ...pinned(x), pushRuns: [{ id: 90, path: '.github/workflows/ci.yml', event: 'push', conclusion: 'cancelled' }] });
+    await cancelled.run();
+    assert.deepEqual(cancelled.writes, []);
+}));
+
+test('only branches this script generates are cleaned up', () => withRepo(async ({ git, commit, y, main, hub }) => {
+    const mine = ['promote/keep-me', 'chore/sync-main-notes'];
+    for (const ref of mine) git('update-ref', `refs/heads/${ref}`, y);
+    const create = hub({ main, dev: y, devChecks: { [y]: null }, refs: [...mine] });
+    await create.run();
+    assert.deepEqual(create.state.refs, [...mine, `promote/${y}`]);
+    const sync = hub({ main: commit('main', 'hotfix.js', 'x'), dev: y, devChecks: { [y]: null }, refs: [...mine, 'chore/sync-main-012345678'] });
+    await sync.run();
+    assert.deepEqual(sync.state.refs, [...mine, `chore/sync-main-${sync.state.main.slice(0, 9)}`]);
+}));
+
+test('a sync PR opened from a fork does not count as ours', () => withRepo(async ({ commit, y, hub }) => {
+    const main = commit('main', 'hotfix.js', 'x');
+    const github = hub({ main, dev: y, devChecks: { [y]: null }, pulls: [{ number: 9, draft: false, state: 'open', head: { ref: 'chore/sync-main-012345678', sha: 'f', repo: { full_name: 'someone/r' } }, base: { ref: 'dev' } }] });
+    await github.run();
+    assert.ok(github.open('dev').includes(`chore/sync-main-${main.slice(0, 9)}`));
+}));
+
+test('promotion refuses to act when main does not require the CI gate', () => withRepo(async ({ main, x, y, hub, pinned }) => {
+    const github = hub({ main, dev: y, devChecks: { [x]: 'success' }, required: [], ...pinned(x) });
+    await assert.rejects(github.run(), /must require strict CI Gate/);
+    assert.deepEqual(github.writes, []);
+}));
+
+test('a branch GitHub already deleted is fine, any other delete failure is reported', () => withRepo(async ({ main, x, y, hub, pinned }) => {
+    const failed = error => hub({ main, dev: y, devChecks: { [x]: 'failure', [y]: null }, ...pinned(x), deleteError: error });
+    const gone = failed('gh: Reference does not exist (HTTP 422)');
+    await gone.run();
+    assert.ok(gone.open('main').includes(`promote/${y}`));
+    await assert.rejects(failed('gh: Server Error (HTTP 502)').run(), /Command failed/);
 }));

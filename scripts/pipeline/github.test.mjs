@@ -138,6 +138,7 @@ test('a lockfile larger than 1 MiB is still compared, not treated as missing', (
 });
 import { orchestrate } from './github.mjs';
 // 승격 시험용 저장소: main 과 dev 가 같은 커밋이고 origin 은 자기 자신이다. 승격할 커밋의 SHA 를 돌려준다.
+const child = (dir, parent, message) => execFileSync('git', ['commit-tree', `${parent}^{tree}`, '-p', parent, '-m', message], {cwd: dir, encoding: 'utf8'}).trim();
 function promotionRepo(dir) {
     const git = (...args) => execFileSync('git', args, {cwd: dir, encoding: 'utf8'}).trim();
     git('init', '-q', '-b', 'main'); git('config', 'user.email', 'test@example.com'); git('config', 'user.name', 'test');
@@ -261,13 +262,13 @@ test('promotion merges the pinned commit immediately once both its checks pass, 
     const saved = {...process.env};
     const cwd = process.cwd(), dir = mkdtempSync(join(tmpdir(), 'pipeline-promote-'));
     const pinned = promotionRepo(dir);
-    const newer = execFileSync('git', ['commit-tree', `${pinned}^{tree}`, '-p', pinned, '-m', 'newer'], {cwd: dir, encoding: 'utf8'}).trim();
+    const newer = child(dir, pinned, 'newer'), head = child(dir, pinned, 'promotion head');
     Object.assign(process.env, {OMK_AUTOMATION_TOKEN: 'test-token', GITHUB_REPOSITORY: 'o/r'});
     try {
         process.chdir(dir);
         for (const scenario of ['ready', 'delayed-pr-ci', 'new-dev-head', 'failed-push', 'blocked']) {
             const calls = [];
-            const pr = {number: 1, draft: false, head: {sha: 'a', ref: `promote/${pinned}`, repo: {full_name: 'o/r'}}, base: {ref: 'main'}, mergeable_state: scenario === 'blocked' ? 'blocked' : 'clean'};
+            const pr = {number: 1, state: 'open', draft: false, head: {sha: head, ref: `promote/${pinned}`, repo: {full_name: 'o/r'}}, base: {ref: 'main'}, mergeable_state: scenario === 'blocked' ? 'blocked' : 'clean'};
             await orchestrate('promote', args => {
                 calls.push(args);
                 if (args[0] === 'pr') return '';
@@ -275,7 +276,7 @@ test('promotion merges the pinned commit immediately once both its checks pass, 
                 if (path.endsWith('/branches/dev')) return JSON.stringify({commit: {sha: scenario === 'new-dev-head' ? newer : pinned}});
                 if (path.endsWith('/branches/main')) return JSON.stringify({commit: {sha: pinned}});
                 if (path.includes('/dev-checks.yml/runs?')) return JSON.stringify({workflow_runs: [{id: 3, head_sha: pinned, event: 'push', conclusion: scenario === 'failed-push' ? 'failure' : 'success'}]});
-                if (path.includes('/runs?')) return JSON.stringify({workflow_runs: [{id: 2, head_sha: 'a', path: '.github/workflows/ci.yml', event: 'pull_request', conclusion: scenario === 'delayed-pr-ci' ? null : 'success'}]});
+                if (path.includes('/runs?')) return JSON.stringify({workflow_runs: [{id: 2, head_sha: head, path: '.github/workflows/ci.yml', event: 'pull_request', conclusion: scenario === 'delayed-pr-ci' ? null : 'success'}]});
                 if (path.endsWith('/protection')) return JSON.stringify({required_status_checks: {strict: true, contexts: ['CI Gate (Test → Build → Size → Lint)']}});
                 if (path.endsWith('/compare/main...dev')) return '{"ahead_by":0}';
                 if (path.includes('/pulls?')) return JSON.stringify([pr]);
@@ -286,7 +287,7 @@ test('promotion merges the pinned commit immediately once both its checks pass, 
             assert.equal(merges.length, ['ready', 'new-dev-head'].includes(scenario) ? 1 : 0, scenario);
             if (merges.length) {
                 assert.ok(!merges[0].includes('--auto'));
-                assert.deepEqual(merges[0].slice(-5), ['--merge', '--match-head-commit', 'a', '--body', 'Merged head a']);
+                assert.deepEqual(merges[0].slice(-5), ['--merge', '--match-head-commit', head, '--body', `Merged head ${head}`]);
                 // 머지 커밋 본문이 PR 제목(fix(..): ..)이면 release-please 가 같은 변경을 두 번 적는다.
                 assert.doesNotMatch(merges[0].at(-1), /^[a-z]+(\(.+\))?!?: /);
             }
@@ -303,18 +304,20 @@ test('promotion re-reads a lagging mergeable_state but never merges without clea
     const saved = {...process.env};
     const cwd = process.cwd(), dir = mkdtempSync(join(tmpdir(), 'pipeline-promote-retry-'));
     const pinned = promotionRepo(dir);
+    const head = child(dir, pinned, 'promotion head'), pushed = child(dir, head, 'pushed'), moved = child(dir, pinned, 'main moved');
     Object.assign(process.env, {OMK_AUTOMATION_TOKEN: 'test-token', GITHUB_REPOSITORY: 'o/r'});
     const cases = {
         'unknown-then-clean': {states: ['unknown', 'clean'], merges: 1, waits: 1},
         'stays-blocked': {states: ['blocked'], merges: 0, waits: 6},
         'delayed-pr-ci': {states: ['unknown'], merges: 0, waits: 0, prCI: null},
-        'head-changed-during-retry': {states: ['unknown', 'clean'], heads: ['a', 'b'], merges: 0, waits: 1, error: /head changed/},
+        'head-changed-during-retry': {states: ['unknown', 'clean'], heads: [head, pushed], merges: 0, waits: 1, error: /head changed/},
         // 충돌한 후보를 닫고 draft 를 두는 것은 promotion.test.mjs 가 본다 — 여기서는 판정 뒤에 상태가 바뀐 경우다.
         'dirty': {states: ['dirty'], merges: 0, waits: 0},
         'draft': {states: ['draft'], merges: 0, waits: 0},
-        // main 조회 순서: expectedBase(호출부) → 1회차 → 2회차.
-        'base-changed-during-retry': {states: ['unknown', 'clean'], mains: [pinned, pinned, 'moved'], merges: 0, waits: 1, log: /Base changed for PR #1/},
+        // main 조회 순서: expectedBase(호출부) → 1회차 → 2회차. 바뀐 main 으로 다시 판단해 브랜치를 갱신한다.
+        'base-changed-during-retry': {states: ['unknown', 'clean', 'behind'], mains: [pinned, pinned, moved], merges: 0, waits: 1, updates: 1, log: /Base changed for PR #1/},
     };
+    const pr = {number: 1, state: 'open', draft: false, head: {sha: head, ref: `promote/${pinned}`, repo: {full_name: 'o/r'}}, base: {ref: 'main'}};
     try {
         process.chdir(dir);
         for (const [name, c] of Object.entries(cases)) {
@@ -329,19 +332,18 @@ test('promotion re-reads a lagging mergeable_state but never merges without clea
             try {
                 await orchestrate('promote', args => {
                     calls.push(args);
-                    if (args[0] === 'pr') return '';
+                    if (args[0] === 'pr' || args.includes('PUT')) return '';
                     const path = args[1];
                     if (path.endsWith('/branches/dev')) return JSON.stringify({commit: {sha: pinned}});
                     if (path.endsWith('/branches/main')) return JSON.stringify({commit: {sha: pick(c.mains || [pinned], mainReads++)}});
                     if (path.includes('/dev-checks.yml/runs?')) return JSON.stringify({workflow_runs: [{id: 3, head_sha: pinned, event: 'push', conclusion: 'success'}]});
-                    if (path.includes('/runs?')) return JSON.stringify({workflow_runs: [{id: 2, head_sha: 'a', path: '.github/workflows/ci.yml', event: 'pull_request', conclusion: 'prCI' in c ? c.prCI : 'success'}]});
+                    if (path.includes('/runs?')) return JSON.stringify({workflow_runs: [{id: 2, head_sha: head, path: '.github/workflows/ci.yml', event: 'pull_request', conclusion: 'prCI' in c ? c.prCI : 'success'}]});
                     if (path.endsWith('/protection')) return JSON.stringify({required_status_checks: {strict: true, contexts: ['CI Gate (Test → Build → Size → Lint)']}});
                     if (path.endsWith('/compare/main...dev')) return '{"ahead_by":0}';
-                    if (path.includes('/pulls?')) return JSON.stringify([{number: 1, draft: false, head: {sha: 'a', ref: `promote/${pinned}`, repo: {full_name: 'o/r'}}, base: {ref: 'main'}}]);
+                    if (path.includes('/pulls?')) return JSON.stringify([pr]);
                     if (path.endsWith('/pulls/1')) {
                         const i = reads++;
-                        if (i < 0) return JSON.stringify({number: 1, mergeable_state: 'unknown'});
-                        return JSON.stringify({number: 1, head: {sha: pick(c.heads || ['a'], i)}, base: {ref: 'main'}, mergeable_state: pick(c.states, i)});
+                        return JSON.stringify({...pr, head: {...pr.head, sha: pick(c.heads || [head], Math.max(i, 0))}, mergeable_state: i < 0 ? 'unknown' : pick(c.states, i)});
                     }
                     throw new Error(`Unexpected ${args}`);
                 }, deferredWait).then(() => assert.equal(c.error, undefined, name), error => {
@@ -353,6 +355,7 @@ test('promotion re-reads a lagging mergeable_state but never merges without clea
             }
             assert.equal(calls.filter(args => args[0] === 'pr' && args[1] === 'merge').length, c.merges, name);
             assert.equal(waits, c.waits, name);
+            assert.equal(calls.filter(args => args.includes('PUT')).length, c.updates ?? 0, name);
             if (c.log) {
                 assert.ok(logs.some(line => c.log.test(line)), `${name}: ${logs.join(' | ')}`);
             } else if (!c.merges && !c.error) {

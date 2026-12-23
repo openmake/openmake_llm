@@ -116,6 +116,7 @@ export function metadataRange(base, head) {
     }
     return true;
 }
+export const isAncestor = (sha, of) => git('merge-base', sha, of) === sha;
 // dev 커밋에 없는 main 의 변경이 릴리스 메타데이터뿐인가. 커밋마다 보지 않고 순 변경분을 본다 —
 // 앞 승격의 병합 커밋은 첫 부모 기준으로 코드 변경 전체로 보여 커밋마다 보면 늘 거짓이 된다.
 export function onlyMetadataSince(devSha, mainSha) {
@@ -285,7 +286,7 @@ export async function orchestrate(mode, commandGh, wait = sleep) {
     }
     else if (mode === 'promote') {
         const jobsOf = id => api(`actions/runs/${id}/jobs?per_page=100`).jobs;
-        await advancePromotion({ api, gh, git, repo, branch, pulls, merge, protection, jobsOf, onlyMetadataSince, headChecksFailed });
+        await advancePromotion({ api, gh, git, repo, branch, pulls, merge, protection, jobsOf, onlyMetadataSince, isAncestor, headChecksFailed });
     }
     else if (mode === 'release') {
         const main = branch('main');
