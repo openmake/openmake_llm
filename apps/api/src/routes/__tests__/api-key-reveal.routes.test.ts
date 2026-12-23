@@ -18,6 +18,8 @@ interface FakeRow {
 }
 const rows = new Map<string, FakeRow>();
 const passwordHashes = new Map<string, string>();
+/** 감사 기록으로 비밀번호가 확인되는 사용자(hasKnownPassword — 조건은 user-password-check.db.test 가 본다) */
+const knownPasswordUsers = new Set<string>();
 const entity = ({ encrypted_key, ...row }: FakeRow) => ({ ...row, has_encrypted_key: !!encrypted_key });
 const db = {
     countUserApiKeys: async () => 0,
@@ -42,7 +44,12 @@ const db = {
 jest.mock('../../data/models/unified-database', () => ({
     ...jest.requireActual('../../data/models/unified-database'),
     getUnifiedDatabase: () => db,
-    getPool: () => ({ query: async (_sql: string, [id]: string[]) => ({ rows: passwordHashes.has(id) ? [{ password_hash: passwordHashes.get(id) }] : [] }) }),
+    getPool: () => ({
+        query: async (sql: string, [id]: string[]) => {
+            if (sql.includes('audit_logs')) return { rows: [{ known: knownPasswordUsers.has(id) }] };
+            return { rows: passwordHashes.has(id) ? [{ password_hash: passwordHashes.get(id) }] : [] };
+        },
+    }),
 }));
 jest.mock('../../data/models/token-blacklist', () => ({
     getTokenBlacklist: () => ({ has: async () => false, getReason: async () => null, add: async () => undefined }),
@@ -177,6 +184,16 @@ describe('POST /api-keys/:id/reveal', () => {
         const stale = generateToken(user(userId), undefined, { oauthLogin: true });
         clock.mockRestore();
         expect((await reveal(userId, keyId, {}, stale)).body.error.code).toBe('REAUTH_REQUIRED');
+    });
+
+    test('비밀번호가 있는 계정은 방금 OAuth 로 로그인했어도 비밀번호를 요구한다', async () => {
+        const { userId, keyId, plainKey } = await issue();
+        knownPasswordUsers.add(userId);
+        const token = generateToken(user(userId), undefined, { oauthLogin: true });
+        const res = await reveal(userId, keyId, {}, token);
+        expect(res.status).toBe(403);
+        expect(res.body.error.code).toBe('PASSWORD_REQUIRED');
+        expect((await reveal(userId, keyId, { password: PASSWORD }, token)).body.data).toEqual({ key: plainKey });
     });
 
     test('방금 OAuth 로 로그인했어도 틀린 비밀번호를 보내면 거절한다', async () => {

@@ -440,7 +440,7 @@ export const platformPaths = {
             responses: {
                 '200': { description: '평문 키 반환' },
                 '401': { description: '로그인 필요' },
-                '403': { description: '소유자가 아님(FORBIDDEN) · API 키 인증(SESSION_REQUIRED) · 본인 확인 필요(REAUTH_REQUIRED) · 비밀번호 틀림(REAUTH_FAILED)' },
+                '403': { description: '소유자가 아님(FORBIDDEN) · API 키 인증(SESSION_REQUIRED) · 본인 확인 필요(REAUTH_REQUIRED) · 비밀번호가 있는 계정이 비밀번호를 보내지 않음(PASSWORD_REQUIRED) · 비밀번호 틀림(REAUTH_FAILED)' },
                 '404': { description: '키를 찾을 수 없음' },
                 '409': { description: '비활성(KEY_INACTIVE) · 만료(KEY_EXPIRED) · 원문이 없는 키(KEY_NOT_REVEALABLE)' },
                 '429': { description: '요청 한도 초과 · 비밀번호 실패 횟수 초과(REAUTH_LOCKED)' }

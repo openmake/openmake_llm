@@ -361,6 +361,7 @@
       "closeNote": "关闭窗口后，该值会从屏幕上清除。",
       "error": {
         "REAUTH_FAILED": "密码不正确。",
+        "PASSWORD_REQUIRED": "此账号已设置密码。仅通过社交账号登录无法查看，请输入密码。",
         "REAUTH_REQUIRED": "需要验证身份。请输入密码，或通过社交账号重新登录。",
         "REAUTH_LOCKED": "密码多次输入错误。请稍后再试。",
         "rateLimited": "请求过多。请稍后再试。",

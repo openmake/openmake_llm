@@ -4,14 +4,14 @@
  * 수단은 둘이다.
  *  ① 현재 비밀번호 — 보내면 이것으로만 판정한다.
  *  ② 방금 끝난 OAuth 로그인 — 이 요청의 access 토큰이 OAuth 콜백에서 직접 발급됐고(`oauth_at`) 창 안일 때.
- *     OAuth 로 만든 계정은 임의 비밀번호를 받아(AuthService.findOrCreateOAuthUser) DB 로는 비밀번호 계정과 구분되지 않는다.
+ *     비밀번호가 있다고 확인되는 계정(hasKnownPassword)은 이 수단을 쓸 수 없다 — 늘 ①이다.
  *     users.last_login 은 쓰지 않는다 — 계정 단위 값이라 훔친 세션이 본인의 다른 기기 로그인에 얹혀 통과한다.
  *     refresh 로 갱신한 토큰에는 `oauth_at` 이 없어 오래된 세션은 통과하지 못한다.
  *
  * @module auth/reauth
  */
 import { verifyToken } from './auth-core';
-import { verifyUserPassword } from '../data/user-password-check';
+import { hasKnownPassword, verifyUserPassword } from '../data/user-password-check';
 import { REAUTH } from '../config/rate-limits';
 import { STORAGE_POLICY } from '../config/security';
 import { getKeyValueStore } from '../storage';
@@ -45,7 +45,7 @@ async function hasRecentOAuthLogin(userId: string, token: string | undefined): P
     return ageMs <= REAUTH.OAUTH_LOGIN_WINDOW_MS;
 }
 
-/** 재인증을 통과하면 쓴 수단을, 아니면 AppError(403 REAUTH_REQUIRED·REAUTH_FAILED / 429 REAUTH_LOCKED)를 던진다. */
+/** 재인증을 통과하면 쓴 수단을, 아니면 AppError(403 REAUTH_REQUIRED·PASSWORD_REQUIRED·REAUTH_FAILED / 429 REAUTH_LOCKED)를 던진다. */
 export async function requireReauth(params: { userId: string; password?: string; token?: string }): Promise<ReauthMethod> {
     const { userId, password, token } = params;
     if (password) {
@@ -56,6 +56,9 @@ export async function requireReauth(params: { userId: string; password?: string;
         }
         await getKeyValueStore().del(attemptKey);
         return 'password';
+    }
+    if (await hasKnownPassword(userId)) {
+        throw new AppError('비밀번호를 입력하세요.', HTTP_FORBIDDEN, true, 'PASSWORD_REQUIRED');
     }
     if (await hasRecentOAuthLogin(userId, token)) return 'recent_oauth_login';
     throw new AppError('본인 확인이 필요합니다. 비밀번호를 입력하거나 소셜 로그인으로 다시 로그인하세요.', HTTP_FORBIDDEN, true, 'REAUTH_REQUIRED');

@@ -16,6 +16,7 @@ const MASK = "•".repeat(24);
 const ERROR_KEYS: Record<string, string> = {
   REAUTH_FAILED: "REAUTH_FAILED",
   REAUTH_REQUIRED: "REAUTH_REQUIRED",
+  PASSWORD_REQUIRED: "PASSWORD_REQUIRED",
   REAUTH_LOCKED: "REAUTH_LOCKED",
   KEY_INACTIVE: "notRevealable",
   KEY_EXPIRED: "notRevealable",

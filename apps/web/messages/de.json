@@ -361,6 +361,7 @@
       "closeNote": "Der Wert wird beim Schließen des Fensters vom Bildschirm entfernt.",
       "error": {
         "REAUTH_FAILED": "Das Passwort ist falsch.",
+        "PASSWORD_REQUIRED": "Dieses Konto hat ein Passwort. Die Anmeldung über ein soziales Konto reicht nicht aus. Geben Sie Ihr Passwort ein.",
         "REAUTH_REQUIRED": "Bitte bestätigen Sie Ihre Identität. Geben Sie Ihr Passwort ein oder melden Sie sich erneut über Ihr soziales Konto an.",
         "REAUTH_LOCKED": "Zu viele falsche Passwörter. Versuchen Sie es später erneut.",
         "rateLimited": "Zu viele Anfragen. Versuchen Sie es später erneut.",

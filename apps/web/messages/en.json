@@ -361,6 +361,7 @@
       "closeNote": "The value is cleared from the screen when you close this window.",
       "error": {
         "REAUTH_FAILED": "The password is incorrect.",
+        "PASSWORD_REQUIRED": "This account has a password. A social sign-in alone is not enough, so enter your password.",
         "REAUTH_REQUIRED": "Please confirm your identity. Enter your password or sign in again with your social account.",
         "REAUTH_LOCKED": "Too many incorrect passwords. Try again later.",
         "rateLimited": "Too many requests. Try again later.",

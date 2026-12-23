@@ -91,9 +91,9 @@ test('틀린 비밀번호는 안내를 띄우고 칸을 비우며, 한 번만 �
 });
 
 test('비밀번호 없이 확인은 빈 본문으로 보내고, 오류는 서버 문구가 아니라 화면 언어로 알린다', async () => {
-  const h = await mount([fail(403, 'REAUTH_REQUIRED'), fail(429, 'RATE_LIMITED'), fail(409, 'KEY_EXPIRED'), fail(500, 'INTERNAL_ERROR'), ok]);
+  const h = await mount([fail(403, 'REAUTH_REQUIRED'), fail(403, 'PASSWORD_REQUIRED'), fail(429, 'RATE_LIMITED'), fail(409, 'KEY_EXPIRED'), fail(500, 'INTERNAL_ERROR'), ok]);
   try {
-    for (const expected of [t.view.error.REAUTH_REQUIRED, t.view.error.rateLimited, t.view.error.notRevealable, t.view.error.failed]) {
+    for (const expected of [t.view.error.REAUTH_REQUIRED, t.view.error.PASSWORD_REQUIRED, t.view.error.rateLimited, t.view.error.notRevealable, t.view.error.failed]) {
       await h.click(t.view.withoutPassword);
       assert.equal(document.querySelector('[role="alert"]')!.textContent, expected);
     }
