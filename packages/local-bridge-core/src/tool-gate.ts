@@ -27,6 +27,11 @@ function shownArg(a: string): string {
     return PLAIN_ARG.test(a) ? a : JSON.stringify(a);
 }
 
+/** 업로드 확인 창의 글 — 어느 사이트에 어떤 파일을 올리는지(파일은 심링크를 푼 절대 경로, 보안 점검 B-6). */
+export function uploadConfirmText(host: string | null, paths: readonly string[]): string {
+    return [`# 이 파일을 웹사이트에 올립니다 — ${shownArg(host ?? '주소를 알 수 없는 페이지')}`, ...paths.map(shownArg)].join('\n');
+}
+
 /** 확인 창의 글 — 첫 줄은 무엇을 왜 띄우는지(`#` 로 시작), 이어서 자식마다 한 줄. */
 export function toolConfirmText(title: string, commands: readonly ToolCommand[]): string {
     return [`# ${title}`, ...commands.map((c) => [c.file, ...c.args].map(shownArg).join(' '))].join('\n');

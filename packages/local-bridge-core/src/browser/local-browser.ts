@@ -423,15 +423,17 @@ export class LocalBrowser {
         } catch (e) {
             return { ok: false, results, error: e instanceof Error ? e.message : String(e) };
         }
+        const assertRunning = (a: Action): void => {
+            if (!stopped()) return;
+            if (this.userControl) policyBlock = userControlPolicyBlock(a);
+            throw new Error(this.userControl ? BROWSER_USER_CONTROL_ERROR : STOPPED_ERROR);
+        };
         // 단순 액션 하나 — 중지·사이트 정책·빈 페이지·업로드 검사를 if·repeat 안에서도 액션마다 그대로 거친다.
         const runSimple = async (a: Action, i: number, step: string | undefined): Promise<BrowserActionResult> => {
             tab.dialogs = [];
             let r: BrowserActionResult;
             try {
-                if (stopped()) {
-                    if (this.userControl) policyBlock = userControlPolicyBlock(a);
-                    throw new Error(this.userControl ? BROWSER_USER_CONTROL_ERROR : STOPPED_ERROR);
-                }
+                assertRunning(a);
                 const url = await this.currentUrl(cdp, tab);
                 // 사이트 정책 — 실제 탭의 주소로 판정한다. 통과하지 못하면 실행하지 않는다.
                 const host = browserHostOf(url);
@@ -441,11 +443,12 @@ export class LocalBrowser {
                     throw new Error(denied);
                 }
                 if (PAGE_ACTIONS.has(str(a.type)) && url === 'about:blank') throw new Error(BLANK_PAGE_ERROR);
-                // 업로드 — 승인을 통과한 뒤 파일을 검사한다(폴더 밖·숨김·크기·개수). 걸리면 감사 기록용 표식을 남긴다.
+                // 업로드 — 승인을 통과한 뒤 파일을 검사하고(폴더 밖·숨김·크기·개수) 이 기기의 사용자에게 묻는다. 걸리면 감사 기록용 표식을 남긴다.
                 const upload = { paths: [] as string[], host };
                 if (a.type === 'uploadFile') {
                     if (!opts.resolveUploadFiles) throw new Error(UPLOAD_UNSUPPORTED_ERROR);
-                    try { upload.paths = await opts.resolveUploadFiles(a.files); } catch (e) { policyBlock = uploadRejectedPolicyBlock(host); throw e; }
+                    try { upload.paths = await opts.resolveUploadFiles(a.files, host); } catch (e) { policyBlock = uploadRejectedPolicyBlock(host); throw e; }
+                    assertRunning(a); // 사용자에게 묻는 동안 중지했거나 넘겨받았으면 올리지 않는다
                 }
                 r = await this.runAction(cdp, tab, a, i, opts, upload, step);
             } catch (e) {

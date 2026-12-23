@@ -20,7 +20,7 @@ import * as path from 'path';
 import { execFile } from 'child_process';
 import {
     BRIDGE_KINDS, BROWSER_KIND, BROWSER_UPLOAD_CAPABILITY, WORKTREE_KEEP_IGNORED_CAPABILITY, DIAG_CONFIRM_TITLE, DIAG_MAX_TOTAL, EXEC_TIMEOUT_MS, execStopNotice, FOLDERS_MAX_ENTRIES, FS_OP_TIMEOUT_MS, LIST_ALL_MAX, MAX_BUFFER,
-    EXEC_NO_COMMAND_ERROR, SANDBOX_BIN, SANDBOX_ENABLED, SANDBOX_PROFILE_MISSING_ERROR, TEST_RUNNER_CONFIRM_TITLE,
+    EXEC_NO_COMMAND_ERROR, SANDBOX_BIN, SANDBOX_ENABLED, SANDBOX_PROFILE_MISSING_ERROR, TEST_RUNNER_CONFIRM_TITLE, UPLOAD_FILES_CHANGED_ERROR,
 } from './constants';
 import { collectDiagnostics } from './diagnostics';
 import { isReadRestricted, runCodeNav } from './code-nav';
@@ -32,7 +32,7 @@ import { detectGitTop, gitConfigReads, protectedGitDirs, type GitGuard, type Git
 import { buildSandboxProfiles, miseEnvDirs, SandboxProfileMissingError, SandboxSpawnError, type ReadScope } from './sandbox';
 import { safeFromAsync } from './scope';
 import { deleteScoped, readScoped, writeScoped } from './scoped-file';
-import { ToolRefusedError, toolConfirmText, type ToolGate } from './tool-gate';
+import { ToolRefusedError, toolConfirmText, uploadConfirmText, type ToolGate } from './tool-gate';
 import { handleWorktree } from './worktree';
 import { findChrome } from './browser/chrome';
 import { bulkApprovalAllowed, shellInvocation } from './platform';
@@ -40,7 +40,7 @@ import { abandonedResult, expiredResult } from './request-guard';
 import { LocalBrowser } from './browser/local-browser';
 import { placeDownload } from './browser/download-place';
 import { resolveUploadFiles } from './browser/upload-files';
-import type { BridgeCoreOptions, BridgeMsg, BridgeResult } from './types';
+import type { BridgeCoreOptions, BridgeMsg, BridgeResult, ConfirmKind } from './types';
 
 const fsp = fs.promises;
 
@@ -132,7 +132,7 @@ export class BridgeCore {
     /** 샌드박스 없이 띄우는 도구 자식의 확인 관문 — exec 와 같은 확인·거부·만료 규칙(tool-gate.ts). */
     private toolGate(title: string, m: BridgeMsg, pending: PendingExec, base: string): ToolGate {
         return async (commands) => {
-            const refused = await this.approve(toolConfirmText(title, commands), m, pending, base);
+            const refused = await this.approve(toolConfirmText(title, commands), m, pending, base, 'tool');
             if (refused) throw new ToolRefusedError(refused);
         };
     }
@@ -170,13 +170,14 @@ export class BridgeCore {
     }
 
     /** exec 실행 전 사용자 확인(비우회). 'all' 선택은 그 작업 동안만 유효. */
-    private async confirmExec(command: string, pending: PendingExec, base: string): Promise<ExecGate> {
-        const { taskId } = pending;
+    private async confirmExec(command: string, pending: PendingExec, base: string, kind: ConfirmKind): Promise<ExecGate> {
+        // 업로드는 언제나 따로 묻는다 — 셸 명령에 준 일괄 승인이 파일을 웹사이트에 올리는 허락은 아니다.
+        const taskId = kind === 'upload' ? undefined : pending.taskId;
         // 테스트 훅(개발/E2E 전용): 확인 없이 자동 승인 (다른 OMK_BRIDGE_* 훅과 동일 계열).
         if (this.opts.autoApproveAll || process.env.OMK_BRIDGE_AUTO_APPROVE === '1') return 'unasked';
         if (taskId && this.autoApproveTasks.has(taskId)) return 'unasked';
         // 확인 창엔 유효 실행 폴더(base)를 보여준다 — 어느 폴더에서 도는지 투명하게.
-        const ans = await this.opts.confirm(command, taskId, base);
+        const ans = await this.opts.confirm(command, taskId, base, kind);
         // 일괄 승인은 exec 샌드박스가 실제로 켜져 있을 때만 받는다(아래 ③ 과 같은 SANDBOX_ENABLED) — 꺼져 있으면(Linux·Windows,
         // OMK_BRIDGE_SANDBOX=0 인 macOS) 이번 명령만 허용으로 낮춘다. 다음 명령은 다시 묻는다.
         if (ans === 'all' && !bulkApprovalAllowed(process.platform, SANDBOX_ENABLED)) return 'allowed';
@@ -195,12 +196,25 @@ export class BridgeCore {
      * 끝났거나 연결이 끊겼는지, 도착 때와 같은 만료 조건에 걸리는지 보고 그렇다면 허용해도 실행하지 않는다. 만료만 됐으면 'all' 의
      * 일괄 승인은 남는다(이 명령이 아니라 그 작업에 준 허락이다).
      */
-    private async approve(command: string, m: BridgeMsg, pending: PendingExec, base: string): Promise<BridgeResult | null> {
-        const gate = await this.confirmExec(command, pending, base);
-        if (gate === 'denied') return { ok: false, error: '사용자가 명령 실행을 거부했습니다', exitCode: 126 };
+    private async approve(command: string, m: BridgeMsg, pending: PendingExec, base: string, kind: ConfirmKind): Promise<BridgeResult | null> {
+        const gate = await this.confirmExec(command, pending, base, kind);
+        if (gate === 'denied') return { ok: false, error: kind === 'upload' ? '사용자가 파일 업로드를 거부했습니다' : '사용자가 명령 실행을 거부했습니다', exitCode: 126 };
         const abandoned = pending.cancelled ? abandonedResult() : expiredResult(m);
         if (abandoned && gate === 'allowed') this.opts.onExecAbandoned?.(abandoned.error); // 방금 허용한 사람은 실행된 줄 안다
         return abandoned;
+    }
+
+    /**
+     * 브라우저가 올릴 파일 — 폴더 안의 올릴 수 있는 파일인지 검사하고, 사이트와 파일을 보이며 사용자에게 묻는다(보안 점검 B-6). 서버가 보낸
+     * `approvedUploads` 만 믿으면 서버가 장악됐을 때 폴더의 파일이 아무 사이트로나 나간다. 묻는 동안 파일이 바뀌었으면 올리지 않는다.
+     */
+    private async approvedUploadFiles(files: unknown, host: string | null, m: BridgeMsg, pending: PendingExec, base: string): Promise<string[]> {
+        const paths = await resolveUploadFiles(base, files);
+        const refused = await this.approve(uploadConfirmText(host, paths), m, pending, base, 'upload');
+        if (refused) throw new Error(refused.error);
+        const now = await resolveUploadFiles(base, files);
+        if (now.some((p, i) => p !== paths[i])) throw new Error(UPLOAD_FILES_CHANGED_ERROR);
+        return paths;
     }
 
     /**
@@ -266,7 +280,7 @@ export class BridgeCore {
                 const denied = matchDenylist(command);
                 if (denied) { done({ ok: false, error: `위험 명령으로 차단됨: ${denied}`, exitCode: 126 }); return; }
                 // ② 나머지는 실행 전 사용자 확인 (비우회). 같은 작업 안에서는 사용자가 일괄 승인할 수 있다.
-                const refused = await this.approve(command, m, pending, base);
+                const refused = await this.approve(command, m, pending, base, 'exec');
                 if (refused) { done(refused); return; }
                 // ③ OS 샌드박스로 감싸 실행 — 폴더 밖 쓰기·비밀 읽기를 커널이 차단한다.
                 //    프로파일 준비 실패 시 fail-closed(비격리 실행 거부). 해제는 OMK_BRIDGE_SANDBOX=0.
@@ -387,8 +401,8 @@ export class BridgeCore {
                         saveFile: (name, data) => writeScoped(base, name, data, this.gitGuard, false),
                         // 다운로드도 같은 가드 — Chrome 은 폴더 밖 대기 폴더에 guid 이름으로 받고, 완료 뒤 이 함수가 이름을 판정해 옮긴다(덮어쓰지 않는다).
                         placeDownload: (name, staged) => placeDownload(base, this.gitGuard, name, staged),
-                        // 업로드는 실행 폴더 안의 파일만(폴더 밖·숨김·크기·개수 거절)
-                        resolveUploadFiles: (files) => resolveUploadFiles(base, files),
+                        // 업로드는 실행 폴더 안의 파일만(폴더 밖·숨김·크기·개수 거절), 그리고 사용자가 이 기기에서 허용한 것만
+                        resolveUploadFiles: (files, host) => this.approvedUploadFiles(files, host, m, pending, base),
                     },
                 );
                 // 결과는 서버 샌드박스 러너와 같은 JSON 을 stdout 에 싣는다 — 서버의 browser 도구가 그대로 읽는다.

@@ -357,6 +357,20 @@ describeIfChrome('LocalBrowser (실제 Chrome)', () => {
             }
         }, 60000);
 
+        it('사용자에게 묻는 동안 브라우저를 넘겨받았으면 올리지 않는다 — 묻는 쪽에는 지금 탭의 사이트를 준다', async () => {
+            const file = path.join(outDir, 'asked.txt');
+            fs.writeFileSync(file, 'A');
+            const ask = jest.fn(async () => { browser.setUserControl(true); return [file]; });
+            try {
+                const r = await browser.run({ actions: [{ type: 'goto', url: `${origin}/upload` }, { type: 'uploadFile', selector: '#one', files: ['asked.txt'] }],
+                    sitePolicy: allowAll(), approvedUploads: approved(['asked.txt']) }, { ...opts('t-up'), resolveUploadFiles: ask });
+                expect(ask).toHaveBeenCalledWith(['asked.txt'], '127.0.0.1');
+                expect(r.results[1]).toMatchObject({ ok: false, error: BROWSER_USER_CONTROL_ERROR });
+            } finally { browser.setUserControl(false); }
+            const seen = await browser.run({ actions: [{ type: 'extractText', selector: '#up' }], sitePolicy: allowAll() }, opts('t-up'));
+            expect(seen.results[0].text).toBe('');
+        }, 60000);
+
         it('파일 검사에서 거절되면 실행하지 않고 upload_rejected 를 남긴다', async () => {
             const r = await browser.run({ actions: [{ type: 'uploadFile', selector: '#one', files: ['.env'] }], sitePolicy: allowAll(), approvedUploads: approved(['.env']) },
                 { ...opts('t-up'), resolveUploadFiles: async () => { throw new Error('숨김 파일은 올릴 수 없습니다: .env'); } });
