@@ -20,9 +20,27 @@ test('CI workflow ends with the required gate; macOS fixtures run in a separate 
 
 // 병합은 다른 검사(iOS)의 통과를 기다린다. 그 검사가 CI 보다 늦게 끝나도 다시 불려야 멈추지 않는다.
 test('auto-merge and promote re-evaluate when any gating workflow completes', () => {
-    const names = ['ci.yml', 'ci-macos.yml', 'ios.yml'].map(file => /^name: (.+)$/m.exec(read(file))[1].trim());
-    for (const file of ['auto-merge.yml', 'promote.yml']) {
-        const listed = /workflow_run:[\s\S]*?workflows: \[([^\]]+)\]/.exec(read(file))[1].split(',').map(s => s.trim());
-        assert.deepEqual(listed.sort(), [...names].sort(), file);
-    }
+    const nameOf = file => /^name: (.+)$/m.exec(read(file))[1].trim();
+    const gating = ['ci.yml', 'ci-macos.yml', 'ios.yml'].map(nameOf);
+    const triggers = file => {
+        const [, workflows, types] = /workflow_run:[\s\S]*?workflows: \[([^\]]+)\]\s*\n\s+types: \[([^\]]+)\]/.exec(read(file));
+        return [workflows, types].map(list => list.split(',').map(s => s.trim()).sort());
+    };
+    assert.deepEqual(triggers('auto-merge.yml'), [[...gating].sort(), ['completed']]);
+    // 승격은 고정한 dev 커밋의 Dev checks 도 기다리고, 그 검사가 시작할 때 후보를 만든다.
+    assert.deepEqual(triggers('promote.yml'), [[...gating, nameOf('dev-checks.yml')].sort(), ['completed', 'requested']]);
+});
+
+// 실패한 후보를 바꾸려면 실패로도 깨어나야 하고, 이벤트를 놓쳐도 이어져야 한다.
+test('promote wakes on failures and on a schedule, and only for dev checks, main or promotion branches', () => {
+    const text = read('promote.yml');
+    const condition = /^\s{4}if: (.+)$/m.exec(text)[1];
+    assert.doesNotMatch(condition, /conclusion/);
+    assert.match(condition, /github\.event_name != 'workflow_run'/);
+    assert.match(condition, /workflow_run\.name == 'Dev checks'/);
+    assert.match(condition, /startsWith\(github\.event\.workflow_run\.head_branch, 'promote\/'\)/);
+    // main 이 움직이면(릴리스 병합 등) 다시 판단한다 — 예약 실행은 GitHub 사정으로 몇 시간씩 늦어 기댈 수 없다.
+    assert.match(condition, /workflow_run\.head_branch == 'main'/);
+    assert.match(text, /^\s+schedule:\n\s+- cron: '7,22,37,52 \* \* \* \*'$/m);
+    assert.match(text, /^\s+workflow_dispatch:$/m);
 });
