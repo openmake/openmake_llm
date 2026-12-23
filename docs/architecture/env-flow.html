@@ -265,9 +265,9 @@
 
 <!-- ═══════════════════════════ 01 개요 ═══════════════════════════ -->
 <section class="page" id="overview" data-title="개발에서 운영까지 · 8단계"><h1>개발에서 운영까지 · 8단계</h1><p>local 개발 장비에서 개발하고 GitHub가 dev/main 검사를 처리합니다. staging은 main을 설치·검증하고, 사람의 실사용 OK 후 검증된 릴리스만 online으로 이어집니다.</p><p><a href="../../scripts/env/README.md">실행 명령과 활성화 조건</a></p><div class="code"><pre>local 개발·테스트·PR → PR CI·dev 자동 병합
- → 병합 dev CI·기본/변경 기능 검사 → main 자동 승격
+ → 병합 dev 기본/변경 기능 검사 → 고정한 dev 커밋을 main 자동 승격
  → staging 설치·검증·SHA 고정 → 사람 실사용 OK·verify
- → 검증 릴리스 자동 발행 → online 고정 태그 설치·스모크</pre></div><table><thead><tr><th>단계</th><th>담당</th><th>하는 일</th><th>진입점</th></tr></thead><tbody><tr><th>1</th><td>local · 사람+에이전트</td><td>개발·관련 테스트·PR</td><td><code>omk dev up</code></td></tr><tr><th>2</th><td>GitHub · 자동</td><td>작업 PR → dev</td><td><code>auto-merge workflow</code></td></tr><tr><th>3</th><td>GitHub runner · 자동</td><td>병합 dev 소스·기능 검사</td><td><code>npm run test:dev -- FULL_SHA</code></td></tr><tr><th>4</th><td>GitHub · 자동</td><td>dev → main 승격</td><td><code>promote workflow</code></td></tr><tr><th>5</th><td>staging · 자동</td><td>설치·스모크·필수 검증</td><td><code>omk env pipeline staging</code></td></tr><tr><th>6</th><td>사람 + staging 명령</td><td>실사용 OK → verify</td><td><code>omk env approve staging --sha FULL_SHA --yes</code></td></tr><tr><th>7</th><td>GitHub · 자동</td><td>검증 릴리스 발행</td><td><code>release-verified / release-please</code></td></tr><tr><th>8</th><td>online · 자동</td><td>고정 태그 설치·운영 스모크</td><td><code>omk env pipeline online</code></td></tr></tbody></table><h2>역할과 판정</h2><p>별도 배포 dev 서버는 필수 구성에서 폐지됐습니다. dev는 Git 브랜치이며 local은 개발 호스트입니다. 사람의 판단은 1번과 6번에 있습니다.</p><p>문서·소스 구현, 로컬 검사, 원격 활성화, 실제 단계 완료를 구분합니다.</p></section>
+ → 검증 릴리스 자동 발행 → online 고정 태그 설치·스모크</pre></div><table><thead><tr><th>단계</th><th>담당</th><th>하는 일</th><th>진입점</th></tr></thead><tbody><tr><th>1</th><td>local · 사람+에이전트</td><td>개발·관련 테스트·PR</td><td><code>omk dev up</code></td></tr><tr><th>2</th><td>GitHub · 자동</td><td>작업 PR → dev</td><td><code>auto-merge workflow</code></td></tr><tr><th>3</th><td>GitHub runner · 자동</td><td>병합 dev 기본·변경 기능 검사(Dev checks)</td><td><code>npm run test:dev -- FULL_SHA</code></td></tr><tr><th>4</th><td>GitHub · 자동</td><td>dev → main 승격</td><td><code>promote workflow</code></td></tr><tr><th>5</th><td>staging · 자동</td><td>설치·스모크·필수 검증</td><td><code>omk env pipeline staging</code></td></tr><tr><th>6</th><td>사람 + staging 명령</td><td>실사용 OK → verify</td><td><code>omk env approve staging --sha FULL_SHA --yes</code></td></tr><tr><th>7</th><td>GitHub · 자동</td><td>검증 릴리스 발행</td><td><code>release-verified / release-please</code></td></tr><tr><th>8</th><td>online · 자동</td><td>고정 태그 설치·운영 스모크</td><td><code>omk env pipeline online</code></td></tr></tbody></table><h2>역할과 판정</h2><p>별도 배포 dev 서버는 필수 구성에서 폐지됐습니다. dev는 Git 브랜치이며 local은 개발 호스트입니다. 사람의 판단은 1번과 6번에 있습니다.</p><p>문서·소스 구현, 로컬 검사, 원격 활성화, 실제 단계 완료를 구분합니다.</p></section>
 
 <!-- ═══════════════════════════ 02 단계 ═══════════════════════════ -->
 <section class="page" id="steps" data-title="단계별 실행과 다음 조건">
@@ -303,7 +303,7 @@
 <div class="no">4</div>
 <div class="where">GitHub · 자동</div>
 <h3>dev → main 승격</h3>
-<p>현재 dev push CI 통과와 최신 main 조합의 PR CI가 모두 필요합니다. 폐지된 별도 dev 서버나 omk/env-dev 표지는 요구하지 않습니다.</p>
+<p>dev 커밋 하나를 <code>promote/&lt;SHA&gt;</code> 브랜치에 고정합니다. 그 커밋의 Dev checks와 최신 main 조합의 PR CI가 모두 필요하고, 그 사이 dev에 병합된 변경은 다음 승격에 실립니다. 폐지된 별도 dev 서버나 omk/env-dev 표지는 요구하지 않습니다.</p>
 <div class="code">
 <pre>promote workflow</pre>
 </div>
@@ -424,7 +424,7 @@ scripts/env/omk.sh dev setup --no-runtime-images \
 <!-- ═══════════════════════════ 04 병합 dev 검사 ═══════════════════════════ -->
 <section class="page" id="env-dev" data-title="병합 dev 검사 · GitHub runner">
 <h1>병합 dev 검사 · GitHub runner</h1>
-<p>전용 개발 서버 설치를 main 승격의 전제로 두지 않습니다. GitHub에서 실제 병합 dev SHA의 CI를 수행합니다.</p>
+<p>전용 개발 서버 설치를 main 승격의 전제로 두지 않습니다. GitHub에서 실제 병합 dev SHA마다 Dev checks를 수행합니다. 소스·DB·빌드·lint는 최신 기준 PR CI가 이미 본 내용이라 되풀이하지 않습니다.</p>
 <h2>소스와 실행 기능</h2>
 <ul>
 <li>기존 단위/DB 통합 테스트·빌드·lint·Base/Add-on 경계 검사를 유지합니다.</li>

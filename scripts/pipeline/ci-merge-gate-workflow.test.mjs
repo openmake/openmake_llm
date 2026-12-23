@@ -14,7 +14,6 @@ test('CI workflow ends with the required gate; macOS fixtures run in a separate 
     const macos = read('ci-macos.yml');
     assert.match(macos, /macOS host repair fixtures/);
     assert.match(macos, /pull_request:\s*\n\s+branches: \[main, dev\]/);
-    assert.match(macos, /push:\s*\n\s+branches: \[main, dev\]/);
     assert.match(macos, /runs-on: macos-latest/);
 });
 
@@ -43,4 +42,15 @@ test('promote wakes on failures and on a schedule, and only for dev checks, main
     assert.match(condition, /workflow_run\.head_branch == 'main'/);
     assert.match(text, /^\s+schedule:\n\s+- cron: '7,22,37,52 \* \* \* \*'$/m);
     assert.match(text, /^\s+workflow_dispatch:$/m);
+});
+
+// PR 은 최신 기준(strict) CI 를 지나 dev 에 들어가므로 dev push 에서 같은 검사를 되풀이하지 않는다.
+// 승격 PR 이 main 에 들어가기 전에 공통 검사를 모두 다시 돈다.
+test('shared gates run on PRs and main only; merged dev keeps just Dev checks', () => {
+    for (const file of ['ci.yml', 'ci-macos.yml', 'ios.yml']) {
+        assert.match(read(file), /push:\s*\n\s+branches: \[main\]/, file);
+        assert.match(read(file), /pull_request:\s*\n\s+branches: \[main, dev\]/, file);
+    }
+    assert.doesNotMatch(read('ci.yml'), /npm run test:dev/);
+    assert.match(read('dev-checks.yml'), /npm run test:dev/);
 });
