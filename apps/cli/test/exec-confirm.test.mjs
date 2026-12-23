@@ -48,12 +48,12 @@ test('by default a is offered only on macOS, where the exec sandbox is on', () =
 });
 
 /** Opens the confirm window with scripted input (null = input ended); returns the answer and what was printed. */
-async function confirm(command, inputs, { folder = '/w', taskId, interactive = true } = {}) {
+async function confirm(command, inputs, { folder = '/w', taskId, interactive = true, kind } = {}) {
   const { execConfirm } = require(join(DIST, 'exec-confirm.js'));
   const said = [];
   const queue = [...inputs];
   const term = { interactive, ask: async () => { assert.ok(queue.length > 0, 'unexpected prompt'); return queue.shift(); }, say: (line) => { said.push(line); } };
-  return { answer: await execConfirm((talk) => talk(term))(command, taskId, folder), said };
+  return { answer: await execConfirm((talk) => talk(term))(command, taskId, folder, kind), said };
 }
 const HEAD = '\n\x1b[33m⚠ 에이전트가 셸 명령을 실행하려 합니다\x1b[0m (폴더: /w)\n  ';
 
@@ -66,6 +66,18 @@ test('what is shown is what runs: erased, reordered and multi-line commands are 
   ]) assert.deepEqual((await confirm(command, ['n'])).said, [HEAD + seen]);
   const { said } = await confirm('rm a', ['n'], { folder: '/w)\n  ls\x1b[8m' });
   assert.ok(said[0].endsWith('(폴더: /w)\\n  ls\\x1b[8m)\n  rm a'), said[0]);
+});
+
+test('the title follows the kind given by the core, never the text (which the server can choose)', async () => {
+  const title = async (command, kind) => (await confirm(command, ['n'], { kind })).said[0].split('\n')[1];
+  assert.match(await title('# 이 파일을 웹사이트에 올립니다 — a.example.com'), /셸 명령을 실행하려/);
+  assert.match(await title('x', 'exec'), /셸 명령을 실행하려/);
+  assert.match(await title('x', 'tool'), /개발 도구를 실행하려/);
+  assert.match(await title('x', 'upload'), /이 PC 의 파일을 웹사이트에 올리려/);
+  assert.match(await title('x', 'later-kind'), /셸 명령을 실행하려/);
+  const { said, answer } = await confirm('# 올립니다 — a.example.com\n/w/a.txt', ['a'], { kind: 'upload' });
+  assert.ok(said[0].endsWith('  내용 (2줄):\n  1 │ # 올립니다 — a.example.com\n  2 │ /w/a.txt'), said[0]);
+  assert.equal(answer, 'no');
 });
 
 test('a long command is cut by its own length, says so, and v shows all of it in the visible form', async () => {

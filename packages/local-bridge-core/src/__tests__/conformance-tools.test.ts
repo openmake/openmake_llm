@@ -6,7 +6,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { BridgeCore } from '../core';
-import { CODE_NAV_EXCLUDED_DIRS, CODE_NAV_EXCLUDED_FILES, codeNavBudgetMs } from '../constants';
+import { CODE_NAV_EXCLUDED_DIRS, CODE_NAV_EXCLUDED_FILES, codeNavBudgetMs, SANDBOX_ENABLED } from '../constants';
 import { globToRegExp, isSecretFile, walkFiles } from '../code-nav';
 import { collectDiagnostics } from '../diagnostics';
 import { detectTestRunner } from '../test-runner';
@@ -102,8 +102,14 @@ describe('fixture 모양 — 묶음 이름·키 허용 목록·빈 목록', () =
     });
 });
 
-/** 도구 kind 는 묻지 않는다 — 확인 콜백이 불리면 실패한다. */
-const noConfirm = (): Promise<'no'> => { throw new Error('읽기 전용 도구가 확인을 물었다'); };
+/**
+ * 도구 kind 는 묻지 않는다 — 확인 콜백이 불리면 실패한다. 샌드박스가 꺼진 기기(Linux CI)에서는 도구 자식을 띄우기 전에 묻는 것이
+ * 정상이라(보안 점검 B-1, tool-confirm.test.ts) 허용으로 답한다 — 사례의 기대 결과는 두 곳이 같다.
+ */
+const noConfirm = async (command: string): Promise<'yes'> => {
+    if (SANDBOX_ENABLED || !command.startsWith('# ')) throw new Error('읽기 전용 도구가 확인을 물었다');
+    return 'yes';
+};
 
 async function runCoreCase(suite: string, kind: string, c: CoreCase): Promise<void> {
     const tmp = makeTmp();

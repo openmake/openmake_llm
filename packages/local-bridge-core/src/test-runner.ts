@@ -2,7 +2,7 @@
  * 테스트 러너 탐지 — 서버의 완료 관문(workspace-test-verify)이 "이 폴더에 돌릴 테스트가 있는가"를 물을 때 쓴다.
  *
  * 종전에는 서버가 탐지용 셸 한 줄을 exec 로 보내, 사용자가 시키지 않은 명령의 확인 창이 떴다.
- * 탐지는 읽기 전용이므로 lsp_diagnostics·code_nav 처럼 전용 kind 로 받아 확인 없이 처리한다 —
+ * 탐지는 읽기 전용이므로 lsp_diagnostics·code_nav 처럼 전용 kind 로 받아 확인 없이 처리한다(샌드박스가 꺼진 기기에서 python3 를 띄울 때만 묻는다) —
  * 서버 문자열을 실행하지 않고(파일 확인 + 고정 인자의 pytest 탐지 `python3 -I -c …` 한 번), 테스트 실행 자체는
  * 종전대로 exec(사용자 확인)를 거친다.
  *
@@ -13,9 +13,10 @@ import * as path from 'path';
 import { execFile } from 'child_process';
 import { MAX_BUFFER, TEST_RUNNER_PROBE_TIMEOUT_MS } from './constants';
 import { buildExecEnv } from './exec-env';
-import { onPath } from './exec-path';
+import { findOnPath, onPath } from './exec-path';
 import { readRegularFile } from './git-trust';
 import { sandboxExecError, sandboxExecFailed, wrapInSandbox } from './sandbox';
+import type { ToolGate } from './tool-gate';
 
 export type TestRunnerToken = 'npm' | 'pytest' | 'go' | 'none';
 
@@ -59,11 +60,16 @@ function hasPytestMarker(dir: string): boolean {
  */
 const PYTEST_PROBE = "import importlib.util,site,sys; sys.path.append(site.getusersitepackages()); sys.exit(0 if importlib.util.find_spec('pytest') else 1)";
 
-function canImportPytest(dir: string, execPath: string, sandbox: string | null | undefined): Promise<boolean> {
-    const cmd = wrapInSandbox('python3', ['-I', '-c', PYTEST_PROBE], sandbox); // 프로파일 없음이면 throw — 띄우지 않는다
+async function canImportPytest(dir: string, execPath: string, sandbox: string | null | undefined, gate: ToolGate | undefined): Promise<boolean> {
+    // 감싸지 않으면 절대경로로 띄운다(findOnPath). 없으면 묻지도 띄우지도 않는다 — "못 찾음"이다.
+    const file = sandbox === undefined ? findOnPath('python3', execPath) : 'python3';
+    if (file === null) return false;
+    const args = ['-I', '-c', PYTEST_PROBE];
+    const cmd = wrapInSandbox(file, args, sandbox); // 프로파일 없음이면 throw — 띄우지 않는다
     const wrapped = typeof sandbox === 'string';
     // 감쌀 때는 python3 를 먼저 찾는다 — 없으면 sandbox-exec 의 execvp 실패(71)가 아니라 종전대로 "못 찾음"이다.
-    if (wrapped && !onPath('python3', execPath)) return Promise.resolve(false);
+    if (wrapped && !onPath('python3', execPath)) return false;
+    if (!wrapped) await gate?.([{ file, args }]);
     return new Promise((resolve, reject) => {
         execFile(cmd.file, cmd.args,
             { cwd: dir, timeout: TEST_RUNNER_PROBE_TIMEOUT_MS, env: buildExecEnv(process.env, execPath) },
@@ -78,10 +84,11 @@ function canImportPytest(dir: string, execPath: string, sandbox: string | null |
 /**
  * dirAbs 는 호출측이 스코프를 확정한 절대경로, execPath 는 exec 와 같은 보강 PATH.
  * sandbox 는 python3 를 감쌀 도구 프로파일 — undefined 면 감싸지 않고, null 이면 python3 를 띄워야 할 때 거절한다.
+ * gate 는 감싸지 않은 python3 를 띄우기 직전의 확인(tool-gate.ts) — 띄울 일이 없으면 부르지 않는다.
  */
-export async function detectTestRunner(dirAbs: string, execPath: string, sandbox?: string | null): Promise<TestRunnerToken> {
+export async function detectTestRunner(dirAbs: string, execPath: string, sandbox?: string | null, gate?: ToolGate): Promise<TestRunnerToken> {
     if (hasNpmTest(dirAbs)) return 'npm';
-    if (hasPytestMarker(dirAbs) && await canImportPytest(dirAbs, execPath, sandbox)) return 'pytest';
+    if (hasPytestMarker(dirAbs) && await canImportPytest(dirAbs, execPath, sandbox, gate)) return 'pytest';
     if (exists(path.join(dirAbs, 'go.mod')) && onPath('go', execPath)) return 'go';
     return 'none';
 }

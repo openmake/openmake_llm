@@ -1,12 +1,15 @@
 /**
- * 전용 프로필 Chrome 기동 — 디버깅 포트는 OS 가 고르게(0) 하고 프로필 디렉토리의 `DevToolsActivePort` 로 읽는다.
- * 포트는 루프백에만 열린다(Chrome 기본). 사용자의 평소 프로필은 건드리지 않는다 — Chrome 136 부터 기본 프로필에는
- * 디버깅 포트를 열 수 없고, 평소 로그인 정보를 에이전트에 그대로 넘기지 않으려는 뜻이기도 하다.
+ * 전용 프로필 Chrome 기동 — 디버깅 연결은 이 프로세스만 쥔 파이프(`--remote-debugging-pipe`, fd 3·4)다. 포트는 열지 않는다(cdp.ts 머리말).
+ * 파이프는 띄운 프로세스의 것이라 이미 떠 있는 Chrome 에 다시 붙을 수 없다. 대신 호스트가 갑자기 죽어도 파이프가 닫혀 Chrome 이 스스로 끝난다.
+ * 사용자의 평소 프로필은 건드리지 않는다 — Chrome 136 부터 기본 프로필에는 디버깅 연결을 열 수 없고, 평소 로그인 정보를 에이전트에 그대로
+ * 넘기지 않으려는 뜻이기도 하다.
  */
 import * as fs from 'fs';
 import * as path from 'path';
 import { spawn, spawnSync, type ChildProcess } from 'child_process';
-import { BROWSER_HEADLESS, BROWSER_LAUNCH_TIMEOUT_MS, BROWSER_POLL_MS, BROWSER_PROFILE_DIRECTORY } from '../constants';
+import type { Readable, Writable } from 'stream';
+import { BROWSER_HEADLESS, BROWSER_LAUNCH_TIMEOUT_MS, BROWSER_PROFILE_DIRECTORY } from '../constants';
+import { CdpClient } from './cdp';
 
 /** 플랫폼별 Chromium 계열 실행 파일 후보 — 앞의 것부터 찾는다. */
 function candidates(): string[] {
@@ -36,34 +39,25 @@ export function findChrome(): string | null {
     return candidates().find((p) => fs.existsSync(p)) ?? null;
 }
 
-const ACTIVE_PORT_FILE = 'DevToolsActivePort';
-
-/** 프로필 디렉토리의 DevToolsActivePort → 브라우저 수준 WebSocket 주소. 파일이 없거나 형식이 다르면 null. */
-export function readDevToolsEndpoint(profileDir: string): string | null {
-    try {
-        const [port, wsPath] = fs.readFileSync(path.join(profileDir, ACTIVE_PORT_FILE), 'utf8').split('\n').map((s) => s.trim());
-        return /^\d+$/.test(port) && wsPath?.startsWith('/') ? `ws://127.0.0.1:${port}${wsPath}` : null;
-    } catch { return null; }
-}
-
 export interface LaunchedChrome {
-    wsUrl: string;
+    /** 준비를 확인한 연결 */
+    cdp: CdpClient;
     /** 이 호출이 띄운 프로세스 — 정리할 때 끈다 */
     proc: ChildProcess;
 }
 
+const EXITED_ERROR = 'Chrome 이 시작 직후 종료됐습니다 — 같은 전용 프로필을 쓰는 Chrome 이 이미 떠 있을 수 있습니다';
+
 /**
- * 전용 프로필로 Chrome 을 띄우고 디버깅 주소가 준비될 때까지 기다린다.
- * `onSpawn` 은 프로세스가 생긴 직후(주소 대기 전) 불린다 — 대기 중 호스트가 끝나도 그 Chrome 을 끄고 확인할 수 있게.
+ * 전용 프로필로 Chrome 을 띄우고 파이프로 첫 답이 올 때까지 기다린다. 준비되지 않으면 띄운 것을 끄고 던진다.
+ * `onSpawn` 은 프로세스가 생긴 직후(첫 답 대기 전) 불린다 — 대기 중 호스트가 끝나도 그 Chrome 을 끄고 확인할 수 있게.
  */
 export async function launchChrome(profileDir: string, signal?: AbortSignal, onSpawn?: (proc: ChildProcess) => void): Promise<LaunchedChrome> {
     const bin = findChrome();
     if (!bin) throw new Error('Chrome 을 찾지 못했습니다 — Google Chrome 을 설치하거나 OMK_BRIDGE_CHROME 에 실행 파일 경로를 지정하세요');
     fs.mkdirSync(profileDir, { recursive: true });
-    // 지난 실행이 남긴 주소 파일은 지운다 — 새 프로세스가 쓴 값만 읽는다.
-    fs.rmSync(path.join(profileDir, ACTIVE_PORT_FILE), { force: true });
     const proc = spawn(bin, [
-        '--remote-debugging-port=0',
+        '--remote-debugging-pipe',
         `--user-data-dir=${profileDir}`,
         // 기동 전에 Preferences 를 고친 프로필로 띄운다 — 없으면 Local State 의 마지막 사용 프로필로 뜬다(설계 B-9).
         `--profile-directory=${BROWSER_PROFILE_DIRECTORY}`,
@@ -71,25 +65,29 @@ export async function launchChrome(profileDir: string, signal?: AbortSignal, onS
         '--no-default-browser-check',
         ...(BROWSER_HEADLESS ? ['--headless=new'] : []),
         'about:blank',
-    ], { stdio: 'ignore', detached: false });
-    let exited = false;
-    proc.once('exit', () => { exited = true; });
-    proc.once('error', () => { exited = true; });
+    ], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], detached: false });
+    const stopped = new Promise<never>((_, reject) => {
+        const exited = (): void => reject(new Error(EXITED_ERROR));
+        proc.once('exit', exited);
+        proc.once('error', exited);
+        // 호출부가 기동을 그만뒀다(LocalBrowser.dispose)
+        const aborted = (): void => reject(new Error('Chrome 기동을 그만뒀습니다'));
+        if (signal?.aborted) aborted(); else signal?.addEventListener('abort', aborted, { once: true });
+    });
+    stopped.catch(() => undefined); // 준비된 뒤의 종료는 연결(cdp)이 알린다
     onSpawn?.(proc);
-    const deadline = Date.now() + BROWSER_LAUNCH_TIMEOUT_MS;
-    while (Date.now() < deadline) {
-        // 호출부가 기동을 그만뒀다(LocalBrowser.dispose) — 띄우던 자식을 끄고 그만둔다
-        if (signal?.aborted) {
-            try { proc.kill(); } catch { /* noop */ }
-            throw new Error('Chrome 기동을 그만뒀습니다');
-        }
-        const wsUrl = readDevToolsEndpoint(profileDir);
-        if (wsUrl) return { wsUrl, proc };
-        if (exited) throw new Error('Chrome 이 시작 직후 종료됐습니다 — 같은 전용 프로필을 쓰는 Chrome 이 이미 떠 있을 수 있습니다');
-        await new Promise((r) => setTimeout(r, BROWSER_POLL_MS));
+    const [, , , toChrome, fromChrome] = proc.stdio;
+    const cdp = new CdpClient({ toChrome: toChrome as Writable, fromChrome: fromChrome as Readable });
+    const answered = cdp.send('Browser.getVersion', {}, undefined, BROWSER_LAUNCH_TIMEOUT_MS)
+        .catch(() => { throw new Error(cdp.isOpen ? 'Chrome 이 응답하지 않습니다(시간 초과)' : EXITED_ERROR); });
+    try {
+        await Promise.race([answered, stopped]);
+        return { cdp, proc };
+    } catch (e) {
+        cdp.close();
+        try { proc.kill(); } catch { /* noop */ }
+        throw e;
     }
-    try { proc.kill(); } catch { /* noop */ }
-    throw new Error('Chrome 디버깅 포트가 열리지 않았습니다(시간 초과)');
 }
 
 /**

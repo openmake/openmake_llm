@@ -150,13 +150,13 @@ sbDescribe('도구 자식 샌드박스 — 프로파일이 없으면 자식을 �
         expect(await run(core, { kind: 'lsp_diagnostics', paths: ['c.ts'] })).toMatchObject(refused);
     });
 
-    it('OMK_BRIDGE_SANDBOX=0 이면 감싸지 않고 거부하지도 않는다(종전 동작)', async () => {
+    it('OMK_BRIDGE_SANDBOX=0 이면 감싸지 않고, 확인을 거쳐 띄운다(B-1 — 자세한 규칙은 tool-confirm.test.ts)', async () => {
         const saved = process.env.OMK_BRIDGE_SANDBOX;
         process.env.OMK_BRIDGE_SANDBOX = '0';
         try {
             let Core!: typeof BridgeCore;
             jest.isolateModules(() => { Core = (require('../core') as typeof import('../core')).BridgeCore; });
-            const core = new Core({ folder: base, confirm: async () => 'no', sandboxProfileDir: prof });
+            const core = new Core({ folder: base, confirm: async () => 'yes', sandboxProfileDir: prof });
             write('a.py', 'x = 1\n');
             expect(await run(core, { kind: 'lsp_diagnostics', paths: ['a.py'] })).toMatchObject({ ok: true, serverKind: 'py_compile' });
         } finally {

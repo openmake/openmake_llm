@@ -11,7 +11,7 @@
  * 그래도 git 은 연결 폴더 안의 파일(`.git/config`·`.gitattributes`·worktree 의 gitfile)을 설정으로 읽는다 — 폴더 안은
  * 에이전트가 쓸 수 있어 설정을 고치면 확인 없이 코드가 돌았다(설계 2026-11-14 E1·E1c). 그래서 ① 모든 git 을 도구
  * 프로파일 안에서 띄우고(폴더 밖 쓰기·네트워크 차단, 프로파일이 없으면 띄우지 않는다) ② `GIT_FIXED_ARGS` 로
- * fsmonitor·훅을 끄며 ③ 연산 직전 git 디렉터리가 연결 때 믿기로 한 값(git-trust.ts)과 같은지 대조한다(다르면 띄우지 않는다).
+ * fsmonitor·훅을 끄며(샌드박스가 꺼진 기기는 설정의 필터·훅도 — git-config-guard.ts) ③ 연산 직전 git 디렉터리가 연결 때 믿기로 한 값(git-trust.ts)과 같은지 대조한다(다르면 띄우지 않는다).
  *
  * 경로는 글자로 이어 붙인 뒤 **파일 kind 와 같은 realpath 스코프**로 검사한다(위치 확인과 exclude 쓰기는 이 프로세스가 한다). 연결 폴더 안 파일은 에이전트가 쓸 수 있어, `.openmake`·`worktrees`·`<taskId>`(또는 worktree 안의
  * 하위 폴더)를 폴더 밖 심링크로 바꿔 두면 add·remove 가 폴더 밖에 만들고 지울 수 있었다(2026-11-13).
@@ -21,12 +21,14 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { execFile } from 'child_process';
-import { EXEC_TIMEOUT_MS, GIT_DIR_MISMATCH_ERROR, GIT_FIXED_ARGS, GITFILE_MAX_BYTES, MAX_BUFFER, TASK_ID_RE, WORKTREE_BRANCH_PREFIX, WORKTREE_DIR } from './constants';
+import { EXEC_TIMEOUT_MS, GIT_CHILD_ENV, GIT_CONFIG_EXPOSED_ERROR, GIT_DIR_MISMATCH_ERROR, GIT_FIXED_ARGS, GIT_HOOKS_OFF_ARGS, GITFILE_MAX_BYTES, MAX_BUFFER, TASK_ID_RE, WORKTREE_BRANCH_PREFIX, WORKTREE_DIR } from './constants';
 import { buildExecEnv } from './exec-env';
-import { absPathEntries } from './exec-path';
+import { absPathEntries, findOnPath } from './exec-path';
+import { configExposed, exposedGitArgs, type GitArea } from './git-config-guard';
 import { readRegularFile, type GitPaths } from './git-trust';
 import { SandboxProfileMissingError, SandboxSpawnError, sandboxExecError, sandboxExecFailed, wrapInSandbox } from './sandbox';
 import { safeFrom, safeFromAsync } from './scope';
+import { redactDiff, worktreeDiffArgs } from './worktree-diff';
 import { REMOVE_STATUS_ARGS, removeVerdict } from './worktree-status';
 import type { BridgeMsg, BridgeResult } from './types';
 
@@ -38,24 +40,62 @@ const NOT_A_REPO = 'git 레포가 아닙니다';
  */
 export interface WorktreeCtx { root: string; git: GitPaths | null; profile: string | null | undefined }
 
-type GitOut = { code: number; stdout: string; stderr: string };
+/** bytes 는 stdout 의 바이트 그대로다 — 글(stdout)은 UTF-8 이 아닌 바이트를 다른 글자로 바꾼다. */
+type GitOut = { code: number; stdout: string; stderr: string; bytes: Buffer };
+
+function spawnGit(file: string, args: string[], cwd: string, PATH: string, extraEnv: Readonly<Record<string, string>> = {}): Promise<GitOut> {
+    return new Promise((resolve) => {
+        // 자식 환경은 exec 와 같은 allowlist 로 제한한다. 여기서 쓰는 연산은 모두 로컬이라 SSH·GPG 가 필요 없고, 내려받기는 끈다(GIT_CHILD_ENV).
+        const env = { ...buildExecEnv(process.env, PATH), ...GIT_CHILD_ENV, ...extraEnv };
+        execFile(file, args, { cwd, timeout: EXEC_TIMEOUT_MS, maxBuffer: MAX_BUFFER, encoding: 'buffer', env }, (err, stdout, stderr) => {
+            resolve({
+                code: err ? ((err as NodeJS.ErrnoException & { code?: number }).code ?? 1) : 0,
+                stdout: stdout.toString('utf8'), stderr: stderr.toString('utf8'), bytes: stdout,
+            });
+        });
+    });
+}
+
+const refusedGit = (stderr: string): GitOut => ({ code: 1, stdout: '', stderr, bytes: Buffer.alloc(0) });
+
+/**
+ * 샌드박스 없이 git 하나 — 연결 폴더 밖의 git 을 절대경로로 띄우고, 설정이 정한 훅과 (서버가 고칠 수 있는 설정이 섞일 수 있으면) 필터를
+ * 끈다(git-config-guard.ts). git 을 못 찾거나 설정을 읽지 못하거나 끌 수 없으면 띄우지 않고 실패로 돌려준다. rev-parse 는 설정의 프로그램을
+ * 실행하지 않아 훑지 않는다.
+ */
+async function gitPlain(args: string[], cwd: string, area: GitArea): Promise<GitOut> {
+    const PATH = absPathEntries(process.env.PATH ?? process.env.Path ?? '');
+    const file = findOnPath('git', PATH, area.root);
+    if (file === null) return { ...refusedGit('git 을 찾지 못했습니다'), code: 127 };
+    const fixed = [...GIT_FIXED_ARGS, ...GIT_HOOKS_OFF_ARGS];
+    const git = (a: string[], extraEnv?: Readonly<Record<string, string>>): Promise<GitOut> => spawnGit(file, [...fixed, ...a], cwd, PATH, extraEnv);
+    if (args[0] === 'rev-parse') return git(args);
+    const listed = await git(['config', '--includes', '--show-origin', '--list', '-z']);
+    if (listed.code !== 0) return refusedGit(`git 설정을 읽지 못해 실행하지 않았습니다: ${listed.stderr.trim()}`);
+    // origin 의 상대경로는 cwd 가 아니라 작업 트리 맨 위 기준이다(git 이 그리로 옮겨 간다 — 하위 폴더를 연결한 레포에서 실측).
+    const top = await git(['rev-parse', '--show-toplevel']);
+    const from = top.code === 0 ? top.stdout.replace(/\r?\n$/, '') : cwd;
+    if (!configExposed(listed.bytes, from, buildExecEnv(process.env, PATH), area)) return git(args);
+    const off = exposedGitArgs((await git(['--version'])).stdout, (await git(['rev-parse', '--show-object-format'])).stdout);
+    if (off === null) return refusedGit(`${GIT_CONFIG_EXPOSED_ERROR}(git 2.55 이상이 필요합니다)`);
+    // 속성을 비워도 이 파일은 읽는다. 여기 적힌 필터 이름의 명령을 폴더 안 설정이 바꿀 수 있으므로 필터가 있으면 실행하지 않는다.
+    const info = await git(['rev-parse', '--path-format=absolute', '--git-path', 'info/attributes']);
+    const attributes = info.code === 0
+        ? await fs.promises.readFile(info.stdout.replace(/\r?\n$/, ''), 'latin1').catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? '' : null)) : null;
+    if (attributes === null || attributes.includes('filter')) return refusedGit(`${GIT_CONFIG_EXPOSED_ERROR}(.git/info/attributes 의 filter)`);
+    return git([...off, ...args], { GIT_ATTR_NOSYSTEM: '1' });
+}
 
 /**
  * git 하나 — `GIT_FIXED_ARGS` 를 붙이고 도구 프로파일로 감싼다. 프로파일이 없으면 띄우지 않고, sandbox-exec 자체가
  * 실패하면(65·71) 결과를 삼키지 않고 SandboxProfileMissingError·SandboxSpawnError 를 던진다(코어가 도구와 같은 126 거절로 바꾼다).
+ * area(연결 폴더·믿는 git)는 샌드박스가 꺼졌을 때(profile undefined)만 쓴다.
  */
-export async function gitRun(args: string[], cwd: string, profile: string | null | undefined): Promise<GitOut> {
+export async function gitRun(args: string[], cwd: string, profile: string | null | undefined, area: GitArea = { root: cwd, git: null }): Promise<GitOut> {
+    if (profile === undefined) return gitPlain(args, cwd, area);
     const cmd = wrapInSandbox('git', [...GIT_FIXED_ARGS, ...args], profile);
-    const r = await new Promise<GitOut>((resolve) => {
-        // 자식 환경은 exec 와 같은 allowlist 로 제한한다. 여기서 쓰는 연산은 모두 로컬이라 SSH·GPG·GIT_* 가 필요 없다.
-        execFile(cmd.file, cmd.args, { cwd, timeout: EXEC_TIMEOUT_MS, maxBuffer: MAX_BUFFER, env: buildExecEnv(process.env, absPathEntries(process.env.PATH ?? '')) }, (err, stdout, stderr) => {
-            resolve({
-                code: err ? ((err as NodeJS.ErrnoException & { code?: number }).code ?? 1) : 0,
-                stdout: String(stdout), stderr: String(stderr),
-            });
-        });
-    });
-    if (r.code !== 0 && sandboxExecFailed(profile !== undefined, r.code, r.stderr)) throw sandboxExecError(r.code, 'git');
+    const r = await spawnGit(cmd.file, cmd.args, cwd, absPathEntries(process.env.PATH ?? ''));
+    if (r.code !== 0 && sandboxExecFailed(true, r.code, r.stderr)) throw sandboxExecError(r.code, 'git');
     return r;
 }
 
@@ -194,7 +234,7 @@ export async function handleWorktree(m: BridgeMsg, done: (r: BridgeResult) => vo
     const rel = `${WORKTREE_DIR}/${taskId}`;
     const abs = path.join(base, rel);
     const branch = `${WORKTREE_BRANCH_PREFIX}${taskId.slice(0, 8)}`;
-    const git: Git = (args, cwd) => gitRun(args, cwd, ctx.profile);
+    const git: Git = (args, cwd) => gitRun(args, cwd, ctx.profile, ctx);
 
     if (m.op === 'add' || m.op === 'diff' || m.op === 'remove') {
         const err = await scopeError(base, rel);
@@ -246,9 +286,9 @@ export async function handleWorktree(m: BridgeMsg, done: (r: BridgeResult) => vo
         // 기준점은 **worktree 생성 시점의 커밋**이다. HEAD 를 쓰면 에이전트가 중간에 커밋했을 때
         // 그 변경이 diff 에서 사라진다(2026-08-09 라이브 E2E 에서 실제 발생 — 모델이 작업을 커밋해
         // diff 에 마지막 미커밋 파일 하나만 남았다).
-        const r = await git(['diff', await readBaseSha(git, abs, repo)], abs);
+        const r = await git(worktreeDiffArgs(await readBaseSha(git, abs, repo)), abs);
         if (r.code !== 0) { done({ ok: false, error: `diff 실패: ${(r.stderr || '').trim().slice(0, 200)}` }); return; }
-        done({ ok: true, stdout: r.stdout, branch });
+        done({ ok: true, stdout: redactDiff(r.bytes), branch }); // 자격증명 파일의 내용은 싣지 않는다(보안 점검 B-5)
         return;
     }
 

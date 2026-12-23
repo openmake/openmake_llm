@@ -177,9 +177,8 @@ test('on exit the owner keeps the lock until the Chrome it launched has exited',
   const bin = join(home, 'fake-chrome');
   writeFileSync(bin, [
     '#!/bin/sh',
-    'for a in "$@"; do case "$a" in --user-data-dir=*) d="${a#--user-data-dir=}";; esac; done',
     `trap 'sleep 0.3; if [ -e "${join(dir, LOCK)}" ]; then echo held > "${out}"; else echo free > "${out}"; fi; kill $s 2>/dev/null; exit 0' TERM`,
-    'printf \'1\\n/devtools/browser/x\\n\' > "$d/DevToolsActivePort"',
+    'printf \'{"id":1,"result":{}}\\000\' >&4; exec 3<&- 4>&-', // ready, then hangs up: the run fails at once and the host exits
     'sleep 60 & s=$!',
     'wait $s',
   ].join('\n'), { mode: 0o755 });
@@ -200,7 +199,7 @@ LocalBrowser.forProfile(o.browserProfileDir)
   assert.equal(readFileSync(out, 'utf8').trim(), 'held');
 });
 
-// r5 (Astra): Ctrl+C while the launched Chrome has not yet written DevToolsActivePort. That Chrome exists already,
+// r5 (Astra): Ctrl+C while the launched Chrome has not yet answered on its debugging pipe. That Chrome exists already,
 // so the owner must still see it gone before letting go of the lock — tracking must start right after the spawn.
 test('Ctrl+C while Chrome is still starting keeps the lock until that Chrome has exited', { skip: process.platform === 'win32' && 'POSIX shell fake' }, async t => {
   const home = tempHome(t);
@@ -212,7 +211,7 @@ test('Ctrl+C while Chrome is still starting keeps the lock until that Chrome has
     '#!/bin/sh',
     `trap 'sleep 0.3; if [ -e "${join(dir, LOCK)}" ]; then echo held > "${out}"; else echo free > "${out}"; fi; kill $s 2>/dev/null; exit 0' TERM`,
     'sleep 60 & s=$!',
-    `echo $$ > "${pidFile}"`, // never writes DevToolsActivePort: still starting
+    `echo $$ > "${pidFile}"`, // never answers on fd 4: still starting
     'wait $s',
   ].join('\n'), { mode: 0o755 });
   const core = require.resolve('@openmake/local-bridge-core', { paths: [DIST] });
@@ -266,10 +265,9 @@ test('on exit a Chrome that ignores SIGTERM is killed before the lock is let go'
   const bin = join(home, 'fake-chrome');
   writeFileSync(bin, [
     '#!/bin/sh',
-    'for a in "$@"; do case "$a" in --user-data-dir=*) d="${a#--user-data-dir=}";; esac; done',
     "trap '' TERM",
     `echo $$ > "${pidFile}"`,
-    'printf \'1\\n/devtools/browser/x\\n\' > "$d/DevToolsActivePort"',
+    'printf \'{"id":1,"result":{}}\\000\' >&4; exec 3<&- 4>&-', // ready, then hangs up: the run fails at once and the host exits
     'exec sleep 60',
   ].join('\n'), { mode: 0o755 });
   const core = require.resolve('@openmake/local-bridge-core', { paths: [DIST] });
