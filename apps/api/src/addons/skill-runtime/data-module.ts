@@ -9,7 +9,29 @@ import type { AddonDataModule } from '../../runtime-ports/addon-data';
 import { getPool } from '../../runtime-ports/db-access';
 import { skillComponentStore } from './data/skill-component-store';
 
+/**
+ * 남이 먼저 만든 계정에 남아 있는 스킬을 센다(지우거나 끄지 않는다 — 주인이 보고 정한다).
+ * assignedSkills 는 본인에게 배정된 활성 스킬로 모든 대화에 자동으로 들어간다(누가 만들었든). skills 는 배정하지 않은 본인
+ * 스킬로 주인이나 모델이 골라야 쓰인다 — 승인 전 초안도 세고, 보관된 것은 세지 않는다.
+ */
+const countPlantedSkills: NonNullable<AddonDataModule['onCredentialsRevoked']> = async (tx, userId) => {
+    const row = (await tx.query(
+        `WITH mine AS (
+             SELECT s.status, s.created_by,
+                    EXISTS (SELECT 1 FROM agent_skill_assignments a WHERE a.skill_id = s.id AND a.agent_id = $2) AS assigned
+               FROM agent_skills s
+              WHERE s.created_by = $1 OR s.id IN (SELECT skill_id FROM agent_skill_assignments WHERE agent_id = $2)
+         )
+         SELECT COUNT(*) FILTER (WHERE assigned AND status = 'active')::int AS assigned_skills,
+                COUNT(*) FILTER (WHERE created_by = $1 AND status <> 'archived' AND NOT (assigned AND status = 'active'))::int AS skills
+           FROM mine`,
+        [userId, `user:${userId}`],
+    )).rows[0] as { assigned_skills: number; skills: number };
+    return { closed: {}, review: { assignedSkills: row.assigned_skills, skills: row.skills } };
+};
+
 export const skillDataModule: AddonDataModule = {
+    onCredentialsRevoked: countPlantedSkills,
     stores: { skills: skillComponentStore },
 
     async exportUserData(userId) {

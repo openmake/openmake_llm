@@ -1832,7 +1832,11 @@
         "pushDevices": "{count} 台通知设备",
         "memories": "{count} 条记忆",
         "customInstructions": "自定义指令",
-        "agents": "{count} 个智能体"
+        "agents": "{count} 个智能体",
+        "assignedSkills": "{count} 个个人技能",
+        "skills": "{count} 个未分配的技能",
+        "extensions": "{count} 个扩展",
+        "taskTemplates": "{count} 个任务模板"
       }
     },
     "login": {

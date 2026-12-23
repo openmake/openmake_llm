@@ -22,7 +22,7 @@ import { fail, mount, ok, type Routes, type View } from './install-harness';
 const NOTICE = {
   at: '2026-12-24T00:00:00.000Z', revokedApiKeys: 2,
   closed: { schedules: 1, triggers: 2, approvals: 4, conversationShares: 1, taskShares: 2, conversationSharePreviews: 5 },
-  review: { memories: 3, customInstructions: true, agents: 1 },
+  review: { memories: 3, customInstructions: true, assignedSkills: 2, skills: 4, agents: 1, extensions: 1, taskTemplates: 0 },
 };
 const DISMISS = 'DELETE /api/users/me/account-protection-notice';
 
@@ -67,7 +67,7 @@ test('서버가 적어 둔 알림은 어떤 경로로 들어와도 띄우고, �
     assert.deepEqual(shown(v)[0], [
       ko.auth.accountProtection.message,
       '이전 비밀번호와 API 키 2개를 없앴어요. 끄거나 지운 것: 예약 1개, 트리거 2개, 공유 링크 3개. '
-        + '대화에 자동으로 들어가니 모르는 내용이 없는지 먼저 확인하세요: 메모리 3개, 맞춤 지침. 골라 쓰는 것도 확인하세요: 에이전트 1개.',
+        + '대화에 자동으로 들어가니 모르는 내용이 없는지 먼저 확인하세요: 개인 스킬 2개, 맞춤 지침, 메모리 3개. 골라 쓰는 것도 확인하세요: 배정하지 않은 스킬 4개, 확장 1개, 에이전트 1개.',
     ]);
     assert.equal(dismissals(v), 0, '띄운 것만으로는 확인한 것이 아니다');
     await v.click(dismissButton(v));
@@ -105,7 +105,7 @@ test('로그인하지 않았거나, 다른 계정으로 바뀌었거나, 값의 
 });
 
 test('다섯 언어 모두 수를 넣어 그려지고, 0 인 항목은 싣지 않는다', () => {
-  const all = { ...NOTICE, closed: { schedules: 1, triggers: 1, tasks: 1, toolServers: 1, externalKeys: 1, conversationShares: 1, webPushSubscriptions: 1 } };
+  const all = { ...NOTICE, closed: { schedules: 1, triggers: 1, tasks: 1, toolServers: 1, externalKeys: 1, conversationShares: 1, webPushSubscriptions: 1 }, review: { ...NOTICE.review, taskTemplates: 1 } };
   for (const [locale, messages] of Object.entries({ ko, en, ja, zh, de })) {
     const errors: string[] = [];
     const t = createTranslator({ locale, messages, namespace: 'auth.accountProtection', onError: (e) => errors.push(e.message) }) as never;

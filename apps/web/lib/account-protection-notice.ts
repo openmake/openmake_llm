@@ -31,9 +31,9 @@ const CLOSED_ITEMS = {
 } as const;
 
 /** 대화를 시작하면 저절로 쓰이는 것 — 모르는 내용이 있으면 답에 바로 영향을 준다 */
-const APPLIED_ITEMS = ["memories", "customInstructions"] as const;
+const APPLIED_ITEMS = ["assignedSkills", "customInstructions", "memories"] as const;
 /** 주인이나 모델이 골라야 쓰이는 것 */
-const OPTIONAL_ITEMS = ["agents"] as const;
+const OPTIONAL_ITEMS = ["skills", "extensions", "agents", "taskTemplates"] as const;
 
 type ItemKey = keyof typeof CLOSED_ITEMS | (typeof APPLIED_ITEMS)[number] | (typeof OPTIONAL_ITEMS)[number];
 type Translate = (key: "removed" | "closed" | "applied" | "optional" | "separator" | `item.${ItemKey}`, values?: Record<string, string | number>) => string;

@@ -1832,7 +1832,11 @@
         "pushDevices": "알림 받는 기기 {count}대",
         "memories": "메모리 {count}개",
         "customInstructions": "맞춤 지침",
-        "agents": "에이전트 {count}개"
+        "agents": "에이전트 {count}개",
+        "assignedSkills": "개인 스킬 {count}개",
+        "skills": "배정하지 않은 스킬 {count}개",
+        "extensions": "확장 {count}개",
+        "taskTemplates": "작업 템플릿 {count}개"
       }
     },
     "login": {

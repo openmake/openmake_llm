@@ -71,6 +71,20 @@ describeOrSkip('이메일 주인의 첫 OAuth 로그인 — 실행 통로 닫기
         q('INSERT INTO audit_logs (action, user_id, details) VALUES ($1, $2, $3)', [action, userId, JSON.stringify(details)]);
     const revokedDetails = () => mockLogAudit.mock.calls.map(([a]) => a).filter((a) => a.action === 'user.unverified_credentials_revoked').map((a) => a.details);
 
+    /**
+     * 스킬 — [주인, 상태, 본인 배정]. 배정한 활성 스킬 2개(하나는 남이 공개한 것)는 대화에 자동으로 들어가고, 배정하지 않은 것과
+     * 승인 전 초안 2개는 골라야 쓰인다. 보관된 것·남의 것은 세지 않는다.
+     */
+    const plantSkills = async (id: string) => {
+        const other = await signUp(`author-${randomUUID().slice(0, 6)}`);
+        for (const [owner, status, assigned] of [
+            [id, 'active', true], [other.id, 'active', true], [id, 'active', false], [id, 'draft', true], [id, 'archived', true], [other.id, 'active', false],
+        ] as const) {
+            const skillId = `skill-${randomUUID()}`;
+            await q(`INSERT INTO agent_skills (id, name, content, created_by, status) VALUES ($1, $1, 'c', $2, $3)`, [skillId, owner, status]);
+            if (assigned) await q('INSERT INTO agent_skill_assignments (agent_id, skill_id) VALUES ($1, $2)', [`user:${id}`, skillId]);
+        }
+    };
     /** 선점자가 걸어 둘 수 있는 것 전부 + 남겨야 하는 내용물 */
     const plant = async (id: string) => {
         const ids = { trigger: randomUUID(), offTrigger: randomUUID(), schedule: randomUUID(), session: randomUUID(), server: `srv-${randomUUID()}`, globalServer: `srv-${randomUUID()}` };
@@ -98,6 +112,10 @@ describeOrSkip('이메일 주인의 첫 OAuth 로그인 — 실행 통로 닫기
         await q(`INSERT INTO user_memories (id, user_id, content) VALUES (gen_random_uuid(), $1, 'm')`, [id]);
         await q(`INSERT INTO user_agents (id, user_id, name, system_prompt) VALUES (gen_random_uuid(), $1, 'a', 'p')`, [id]);
         await q(`UPDATE users SET custom_instructions = 'hello' WHERE id = $1`, [id]);
+        await q(`INSERT INTO user_extensions (id, user_id, name, version, source_url, source_ref, source_path, source_hash, manifest, status)
+                 VALUES ($1, $3, 'a', '1', 'https://example.com', 'r', 'p', 'h', '{}', 'active'), ($2, $3, 'b', '1', 'https://example.com', 'r', 'p', 'h', '{}', 'removed')`, [`ext-${randomUUID()}`, `ext-${randomUUID()}`, id]);
+        await q(`INSERT INTO agent_task_templates (id, user_id, name, goal_template) VALUES ($1, $2, 't', 'g')`, [randomUUID(), id]);
+        await plantSkills(id);
         return ids;
     };
     const fire = (triggerId: string) => {
@@ -177,13 +195,17 @@ describeOrSkip('이메일 주인의 첫 OAuth 로그인 — 실행 통로 닫기
             `SELECT (SELECT COUNT(*)::int FROM user_memories WHERE user_id = $1) AS memories, (SELECT COUNT(*)::int FROM user_agents WHERE user_id = $1) AS agents,
                     (SELECT COUNT(*)::int FROM conversation_sessions WHERE user_id = $1) AS sessions, (SELECT custom_instructions FROM users WHERE id = $1) AS ci`, [id]);
         expect(content).toEqual({ memories: 1, agents: 1, sessions: 1, ci: 'hello' });
+        expect(await one(
+            `SELECT (SELECT COUNT(*)::int FROM agent_skills WHERE created_by = $1) AS skills, (SELECT COUNT(*)::int FROM agent_skill_assignments WHERE agent_id = $2) AS assigned,
+                    (SELECT COUNT(*)::int FROM user_extensions WHERE user_id = $1) AS extensions, (SELECT COUNT(*)::int FROM agent_task_templates WHERE user_id = $1) AS templates`,
+            [id, `user:${id}`])).toEqual({ skills: 4, assigned: 4, extensions: 2, templates: 1 });
         expect(revokedDetails()).toEqual([{
             provider: 'google', revokedApiKeys: 1,
             closed: {
                 triggers: 1, schedules: 1, tasks: 3, approvals: 2, externalKeys: 1, approvalGrants: 1, webPushSubscriptions: 1, mobilePushTokens: 1,
                 taskShares: 1, conversationShares: 1, artifactPublications: 1, toolServers: 1, toolServerLogins: 2,
             },
-            review: { memories: 1, agents: 1, customInstructions: true },
+            review: { memories: 1, customInstructions: true, assignedSkills: 2, skills: 2, agents: 1, extensions: 1, taskTemplates: 1 },
         }]);
         // 주인에게 보일 알림은 감사 기록과 같은 수다
         const [{ provider: _provider, ...numbers }] = revokedDetails();
@@ -218,6 +240,13 @@ describeOrSkip('이메일 주인의 첫 OAuth 로그인 — 실행 통로 닫기
             const clean = await signUp('notice-clean');
             await oauth(clean.email);
             expect(await notice(clean.id)).toBeNull();
+        });
+
+        it('개인 스킬만 심겨 있어도 알린다 — 스킬 add-on 이 센다', async () => {
+            const { id, email } = await signUp('notice-skill');
+            await plantSkills(id);
+            await oauth(email);
+            expect(await notice(id)).toMatchObject({ closed: {}, review: { assignedSkills: 2, skills: 2 } });
         });
 
         it('두 번째 정리에서 실패해도 첫 정리에서 닫은 것이 남아 다음 로그인의 알림에 합쳐진다', async () => {

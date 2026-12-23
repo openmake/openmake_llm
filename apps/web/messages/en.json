@@ -1832,7 +1832,11 @@
         "pushDevices": "{count, plural, one {# notification device} other {# notification devices}}",
         "memories": "{count, plural, one {# memory} other {# memories}}",
         "customInstructions": "custom instructions",
-        "agents": "{count, plural, one {# agent} other {# agents}}"
+        "agents": "{count, plural, one {# agent} other {# agents}}",
+        "assignedSkills": "{count, plural, one {# personal skill} other {# personal skills}}",
+        "skills": "{count, plural, one {# unassigned skill} other {# unassigned skills}}",
+        "extensions": "{count, plural, one {# extension} other {# extensions}}",
+        "taskTemplates": "{count, plural, one {# task template} other {# task templates}}"
       }
     },
     "login": {

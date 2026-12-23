@@ -3,7 +3,7 @@
  *
  * 남의 주소로 먼저 가입한 사람은 비밀번호·토큰·API 키를 잃어도 미리 걸어 둔 웹훅 트리거·예약·도구 서버로 계속 그 계정을 쓸 수
  * 있다. 실행 통로는 끄기만 하고(주인이 보고 다시 켤 수 있다) 푸시 구독·공유 링크처럼 남에게 닿는 것은 지운다.
- * 대화·메모리·맞춤 지침·에이전트 같은 내용물은 건드리지 않고, 주인이 살펴볼 것으로 수만 센다.
+ * 대화·메모리·맞춤 지침·에이전트·스킬 같은 내용물은 건드리지 않고, 주인이 살펴볼 것으로 수만 센다.
  *
  * add-on 이 소유한 표는 각 add-on 의 데이터 모듈(onCredentialsRevoked)이 맡는다.
  * 호출부: data/user-email-verification.ts — 그 트랜잭션 안에서만 쓴다(하나라도 실패하면 로그인을 거절한다).
@@ -25,11 +25,17 @@ type Tx = Pick<PoolClient, 'query'>;
 /** 새 웹훅 비밀값의 바이트 수 — 아무에게도 알려 주지 않는다(주인이 다시 쓰려면 재발급한다) */
 const TRIGGER_SECRET_BYTES = 32;
 
-/** 주인이 직접 살펴볼 것 — 폐기가 건드리지 않은 내용물 */
+/** 주인이 직접 살펴볼 것 — 폐기가 건드리지 않은 내용물. add-on 이 가진 내용물은 그 데이터 모듈이 센 수가 함께 실린다 */
 export interface AccountReviewItems {
+    /** 대화에 자동으로 들어간다 */
     memories: number;
+    /** 대화에 자동으로 들어간다 */
     customInstructions: boolean;
     agents: number;
+    /** 설치된 확장 */
+    extensions: number;
+    taskTemplates: number;
+    [addonItem: string]: number | boolean;
 }
 
 export interface ClosedAccess {
@@ -39,6 +45,7 @@ export interface ClosedAccess {
     cancelledTaskIds: string[];
     /** 커밋 뒤 떠 있는 연결을 닫을 도구 서버(ToolRuntime.releaseServers) */
     toolServerIds: string[];
+    review: AccountReviewItems;
 }
 
 /** 매개변수는 사용자 id 하나 */
@@ -100,25 +107,33 @@ export async function closeDelegatedAccess(tx: Tx, userId: string): Promise<Clos
 
     // 꺼진 add-on 도 행은 남아 있어 다시 켜면 살아난다 — 불러오지 못했으면 닫지 못한 채로 두지 않고 전체를 되돌린다
     const toolServerIds: string[] = [];
+    const addonReview: Record<string, number> = {};
     for (const { addonId, data, error } of getAddonDataModules()) {
         if (error) throw new Error(`add-on '${addonId}' 데이터 모듈을 불러오지 못해 계정 통로를 닫지 못했습니다: ${error}`);
         const result = await data?.onCredentialsRevoked?.(tx, userId);
         if (!result) continue;
         for (const [key, n] of Object.entries(result.closed)) count(key, n);
         toolServerIds.push(...(result.toolServerIds ?? []));
+        Object.assign(addonReview, result.review);
     }
 
-    return { closed: counts, cancelledTaskIds: cancelled.map((r) => r.id), toolServerIds };
+    const review = { ...addonReview, ...await countReviewItems(tx, userId) };
+    return { closed: counts, cancelledTaskIds: cancelled.map((r) => r.id), toolServerIds, review };
 }
 
-export async function countReviewItems(tx: Tx, userId: string): Promise<AccountReviewItems> {
+async function countReviewItems(tx: Tx, userId: string): Promise<AccountReviewItems> {
     const row = (await tx.query(
         `SELECT (SELECT COUNT(*)::int FROM user_memories WHERE user_id = $1) AS memories,
                 (SELECT COUNT(*)::int FROM user_agents WHERE user_id = $1) AS agents,
+                (SELECT COUNT(*)::int FROM user_extensions WHERE user_id = $1 AND status = 'active') AS extensions,
+                (SELECT COUNT(*)::int FROM agent_task_templates WHERE user_id = $1) AS task_templates,
                 COALESCE((SELECT BTRIM(custom_instructions) <> '' FROM users WHERE id = $1), FALSE) AS custom_instructions`,
         [userId],
-    )).rows[0] as { memories: number; agents: number; custom_instructions: boolean };
-    return { memories: row.memories, agents: row.agents, customInstructions: row.custom_instructions };
+    )).rows[0] as { memories: number; agents: number; extensions: number; task_templates: number; custom_instructions: boolean };
+    return {
+        memories: row.memories, customInstructions: row.custom_instructions,
+        agents: row.agents, extensions: row.extensions, taskTemplates: row.task_templates,
+    };
 }
 
 /**

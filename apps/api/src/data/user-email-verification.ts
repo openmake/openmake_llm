@@ -17,9 +17,7 @@ import { withTransaction } from './retry-wrapper';
 import { emitUserAuthRevoked } from './user-manager-auth-revocation';
 import { cutTokensOfThisSecond, raiseTokensValidAfter } from './user-manager-token-invalidation';
 import { waitForInvalidation } from '../auth/token-invalidation';
-import {
-    closeDelegatedAccess, countReviewItems, hasPriorOAuthLogin, type AccountReviewItems, type ClosedAccess,
-} from './user-delegated-access';
+import { closeDelegatedAccess, hasPriorOAuthLogin, type ClosedAccess } from './user-delegated-access';
 import { recordAccountProtectionNotice } from './account-protection-notice';
 import { getLocalBridgeRegistry } from '../services/local-bridge/registry';
 import { createLogger } from '../utils/logger';
@@ -46,7 +44,7 @@ export async function markEmailVerified(userId: string): Promise<void> {
 export interface UnverifiedResetResult {
     revokedApiKeys: number;
     /** 이전 OAuth 로그인 기록이 없어 실행 통로까지 닫았을 때만 있다 */
-    access?: ClosedAccess & { review: AccountReviewItems };
+    access?: ClosedAccess;
 }
 
 /** 토큰을 끊은 뒤 마지막 정리까지 두는 최소 간격(ms) — 이미 인증을 통과한 요청이 키·작업을 만들고 끝날 시간 */
@@ -77,9 +75,7 @@ async function closeAccess(
         const row = await client.query('SELECT tokens_valid_after FROM users WHERE id = $1 AND email_verified_at IS NULL FOR UPDATE', [userId]);
         if (row.rows.length === 0) return null;
         const keys = await client.query('DELETE FROM user_api_keys WHERE user_id = $1 RETURNING id', [userId]);
-        const access = opts.closeChannels
-            ? { ...await closeDelegatedAccess(client, userId), review: await countReviewItems(client, userId) }
-            : undefined;
+        const access = opts.closeChannels ? await closeDelegatedAccess(client, userId) : undefined;
         if (access) await recordAccountProtectionNotice(client, userId, { revokedApiKeys: keys.rows.length, closed: access.closed, review: access.review });
         if (opts.verifyIfCutAt !== undefined) {
             const { tokens_valid_after: cutAt } = row.rows[0] as { tokens_valid_after: Date | null };

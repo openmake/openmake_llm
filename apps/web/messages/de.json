@@ -1832,7 +1832,11 @@
         "pushDevices": "{count, plural, one {# Benachrichtigungsgerät} other {# Benachrichtigungsgeräte}}",
         "memories": "{count, plural, one {# Erinnerung} other {# Erinnerungen}}",
         "customInstructions": "eigene Anweisungen",
-        "agents": "{count, plural, one {# Agent} other {# Agenten}}"
+        "agents": "{count, plural, one {# Agent} other {# Agenten}}",
+        "assignedSkills": "{count, plural, one {# persönlicher Skill} other {# persönliche Skills}}",
+        "skills": "{count, plural, one {# nicht zugewiesener Skill} other {# nicht zugewiesene Skills}}",
+        "extensions": "{count, plural, one {# Erweiterung} other {# Erweiterungen}}",
+        "taskTemplates": "{count, plural, one {# Aufgabenvorlage} other {# Aufgabenvorlagen}}"
       }
     },
     "login": {

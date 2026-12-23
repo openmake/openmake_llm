@@ -1832,7 +1832,11 @@
         "pushDevices": "通知を受け取るデバイス {count} 台",
         "memories": "メモリ {count} 件",
         "customInstructions": "カスタム指示",
-        "agents": "エージェント {count} 件"
+        "agents": "エージェント {count} 件",
+        "assignedSkills": "個人スキル {count} 件",
+        "skills": "割り当てていないスキル {count} 件",
+        "extensions": "拡張機能 {count} 件",
+        "taskTemplates": "タスクテンプレート {count} 件"
       }
     },
     "login": {
