@@ -40,6 +40,7 @@ import { abandonedResult, expiredResult } from './request-guard';
 import { LocalBrowser } from './browser/local-browser';
 import { placeDownload } from './browser/download-place';
 import { resolveUploadFiles } from './browser/upload-files';
+import { copyUploads } from './browser/upload-staging';
 import type { BridgeCoreOptions, BridgeMsg, BridgeResult, ConfirmKind } from './types';
 
 const fsp = fs.promises;
@@ -208,14 +209,15 @@ export class BridgeCore {
     /**
      * 브라우저가 올릴 파일 — 폴더 안의 올릴 수 있는 파일인지 검사하고, 사이트와 파일을 보이며 사용자에게 묻는다(보안 점검 B-6). 서버가 보낸
      * `approvedUploads` 만 믿으면 서버가 장악됐을 때 폴더의 파일이 아무 사이트로나 나간다. 묻는 동안 파일이 바뀌었으면 올리지 않는다.
+     * 돌려주는 것은 `stage` 폴더에 뜬 사본이다 — Chrome 은 나중에 경로로 다시 열기 때문이다(F-5).
      */
-    private async approvedUploadFiles(files: unknown, host: string | null, m: BridgeMsg, pending: PendingExec, base: string): Promise<string[]> {
+    private async approvedUploadFiles(files: unknown, host: string | null, stage: () => Promise<string>, m: BridgeMsg, pending: PendingExec, base: string): Promise<string[]> {
         const paths = await resolveUploadFiles(base, files);
         const refused = await this.approve(uploadConfirmText(host, paths), m, pending, base, 'upload');
         if (refused) throw new Error(refused.error);
         const now = await resolveUploadFiles(base, files);
         if (now.some((p, i) => p !== paths[i])) throw new Error(UPLOAD_FILES_CHANGED_ERROR);
-        return paths;
+        return copyUploads(await stage(), paths);
     }
 
     /**
@@ -403,7 +405,7 @@ export class BridgeCore {
                         // 다운로드도 같은 가드 — Chrome 은 폴더 밖 대기 폴더에 guid 이름으로 받고, 완료 뒤 이 함수가 이름을 판정해 옮긴다(덮어쓰지 않는다).
                         placeDownload: (name, staged) => placeDownload(base, this.gitGuard, name, staged),
                         // 업로드는 실행 폴더 안의 파일만(폴더 밖·숨김·크기·개수 거절), 그리고 사용자가 이 기기에서 허용한 것만
-                        resolveUploadFiles: (files, host) => this.approvedUploadFiles(files, host, m, pending, base),
+                        resolveUploadFiles: (files, host, stage) => this.approvedUploadFiles(files, host, stage, m, pending, base),
                     },
                 );
                 // 결과는 서버 샌드박스 러너와 같은 JSON 을 stdout 에 싣는다 — 서버의 browser 도구가 그대로 읽는다.

@@ -29,9 +29,9 @@ export interface BrowserRunOptions {
     placeDownload?: PlaceDownload;
     /**
      * 업로드할 파일 — 폴더 기준 상대 경로를 검사해(upload-files.ts) 실제 경로로 풀고 **사용자에게 묻는다**(host 는 지금 탭의 사이트). 걸리거나
-     * 거부하면 던진다. 없으면 업로드를 실행하지 않는다
+     * 거부하면 던진다. `stage` 가 만드는 전용 폴더에 사본을 떠 그 경로를 돌려준다(upload-staging.ts — 지우는 것은 브라우저가 한다). 없으면 업로드를 실행하지 않는다
      */
-    resolveUploadFiles?: (files: unknown, host: string | null) => Promise<string[]>;
+    resolveUploadFiles?: (files: unknown, host: string | null, stage: () => Promise<string>) => Promise<string[]>;
 }
 
 export interface BrowserActionResult {

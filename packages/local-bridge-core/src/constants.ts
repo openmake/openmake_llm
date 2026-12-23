@@ -180,13 +180,13 @@ export const EXEC_CACHE_PINNED_DIRS = ['.npm', '.cache', 'Library/Caches'];
  */
 export const CACHE_SUBPATHS = ['.npm', '.cache', 'Library/Caches', '.cargo', '.gradle', '.m2', '.yarn', '.pnpm-store', 'go/pkg'];
 /**
- * 읽기를 차단할 비밀 경로. `.openmake/…` 셋은 CLI 자신의 자격이다(API 키가 든 설정, 로그인 쿠키가 든 브라우저 프로필과 그 다운로드 대기
- * 폴더 — 보안 점검 B-4). `.openmake` 를 폴더째 막지 않는다: 이 금지는 연결 폴더 재허용 줄보다 뒤라 이기므로, 홈을 연결하면 작업이 도는
+ * 읽기를 차단할 비밀 경로. `.openmake/…` 넷은 CLI 자신의 자격이다(API 키가 든 설정, 로그인 쿠키가 든 브라우저 프로필과 그 다운로드 대기·
+ * 업로드 사본 폴더 — 보안 점검 B-4·F-5). `.openmake` 를 폴더째 막지 않는다: 이 금지는 연결 폴더 재허용 줄보다 뒤라 이기므로, 홈을 연결하면 작업이 도는
  * `~/.openmake/worktrees/<taskId>`(WORKTREE_DIR)까지 못 읽게 된다.
  */
 export const SECRET_SUBPATHS = [
     '.ssh', '.aws', '.gnupg', '.kube', '.docker', '.config/gcloud', 'Library/Keychains',
-    '.openmake/config.json', '.openmake/browser-profile', '.openmake/browser-profile-downloads',
+    '.openmake/config.json', '.openmake/browser-profile', '.openmake/browser-profile-downloads', '.openmake/browser-profile-uploads',
 ];
 /**
  * 도구 프로파일에서만 더 막는 자격 파일 — 확인 없이 뜨는 자식(폴더의 tsc 등)은 이 파일이 필요 없다(설계 D-7).
@@ -449,6 +449,8 @@ export const BROWSER_POPUP_TRACK_MAX = 64;
 export const BROWSER_DOWNLOAD_NAME_TRIES = 100;
 /** 다운로드 대기 폴더 = 전용 프로필 폴더 + 이 접미사(연결 폴더 밖, Chrome 은 여기에 `<guid>` 이름으로만 받는다) */
 export const BROWSER_DOWNLOAD_STAGING_SUFFIX = '-downloads';
+/** 업로드할 파일의 사본을 두는 폴더 이름 = 프로필 디렉토리 + 이 접미사(browser/upload-staging.ts) */
+export const BROWSER_UPLOAD_STAGING_SUFFIX = '-uploads';
 /** 전용 Chrome 을 띄우는 프로필 — 기동 전에 이 프로필의 `Preferences` 기본 다운로드 폴더를 대기 폴더로 맞춘다(설계 B-9, 둘은 같아야 한다) */
 export const BROWSER_PROFILE_DIRECTORY = 'Default';
 /** 다운로드 제안 이름이 경로 글자(/ \ NUL)를 품거나 빈·점 이름일 때 쓰는 이름 */

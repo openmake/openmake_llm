@@ -12,6 +12,7 @@ import * as os from 'os';
 import * as path from 'path';
 import type { AddressInfo } from 'net';
 import { findChrome } from '../browser/chrome';
+import { copyUploads } from '../browser/upload-staging';
 import { LocalBrowser, BROWSER_USER_CONTROL_ERROR, screenshotName, type BrowserRunOptions } from '../browser/local-browser';
 import { BridgeCore } from '../core';
 import type { BridgeMsg, BridgeResult } from '../types';
@@ -316,6 +317,18 @@ describeIfChrome('LocalBrowser (실제 Chrome)', () => {
             expect(r.results[3].text).toBe('one:hello.txt=안녕');
         }, 60000);
 
+        it('넘긴 사본은 액션이 끝난 뒤 페이지가 읽어도 확인한 내용이다 — 원래 파일을 바꿔도(보안 점검 F-5)', async () => {
+            const file = path.join(outDir, 'later.txt');
+            fs.writeFileSync(file, 'CHECKED');
+            const r = await browser.run({ actions: [{ type: 'goto', url: `${origin}/upload` }, { type: 'uploadFile', selector: '#one', files: ['later.txt'] }],
+                sitePolicy: allowAll(), approvedUploads: approved(['later.txt']) },
+                { ...opts('t-up'), resolveUploadFiles: async (_f, _h, stage) => copyUploads(await stage(), [fs.realpathSync(file)]) });
+            expect(r).toMatchObject({ ok: true });
+            fs.writeFileSync(file, 'SWAPPED');
+            const b = browser as unknown as { cdp: unknown; tabs: Map<string, unknown>; evaluate(c: unknown, t: unknown, e: string): Promise<string> };
+            expect(await b.evaluate(b.cdp, b.tabs.get('t-up'), "new Response(document.querySelector('#one').files[0]).text()")).toBe('CHECKED');
+        }, 60000);
+
         it('여러 파일은 multiple 칸에만 넣는다', async () => {
             const a = path.join(outDir, 'a.txt'); const b = path.join(outDir, 'b.txt');
             fs.writeFileSync(a, 'A'); fs.writeFileSync(b, 'B');
@@ -364,7 +377,7 @@ describeIfChrome('LocalBrowser (실제 Chrome)', () => {
             try {
                 const r = await browser.run({ actions: [{ type: 'goto', url: `${origin}/upload` }, { type: 'uploadFile', selector: '#one', files: ['asked.txt'] }],
                     sitePolicy: allowAll(), approvedUploads: approved(['asked.txt']) }, { ...opts('t-up'), resolveUploadFiles: ask });
-                expect(ask).toHaveBeenCalledWith(['asked.txt'], '127.0.0.1');
+                expect(ask).toHaveBeenCalledWith(['asked.txt'], '127.0.0.1', expect.any(Function));
                 expect(r.results[1]).toMatchObject({ ok: false, error: BROWSER_USER_CONTROL_ERROR });
             } finally { browser.setUserControl(false); }
             const seen = await browser.run({ actions: [{ type: 'extractText', selector: '#up' }], sitePolicy: allowAll() }, opts('t-up'));
