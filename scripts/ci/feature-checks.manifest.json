@@ -290,6 +290,7 @@
     "scripts/memory-report.sh": "pipeline",
     "scripts/setup-test-db.sh": "pipeline",
     "scripts/nightly-eval.sh": "pipeline",
+    "scripts/desktop-signature.mjs": "pipeline",
     "scripts/publish-desktop.sh": "pipeline",
     "scripts/publish-desktop-windows.sh": "pipeline",
     "scripts/resolve-ports.cjs": "pipeline",
