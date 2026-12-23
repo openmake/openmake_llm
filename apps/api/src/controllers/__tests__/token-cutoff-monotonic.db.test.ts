@@ -29,6 +29,7 @@ import { createAuthController } from '../auth.controller';
 
 const describeOrSkip = CONN ? describe : describe.skip;
 const PASSWORD = 'Secure@123';
+const CHANGED = 'Changed@456';
 
 describeOrSkip('토큰 무효화 시각은 앞으로만 간다 (실제 Postgres)', () => {
     let app: express.Express;
@@ -40,7 +41,7 @@ describeOrSkip('토큰 무효화 시각은 앞으로만 간다 (실제 Postgres)
         created.push(r.user!.id);
         return { id: r.user!.id, email };
     };
-    const login = async (email: string) => (await request(app).post('/api/auth/login').send({ email, password: PASSWORD, returnRefreshToken: true })).body.data as { token: string; refreshToken: string };
+    const login = async (email: string, password = PASSWORD) => (await request(app).post('/api/auth/login').send({ email, password, returnRefreshToken: true })).body.data as { token: string; refreshToken: string };
     const refresh = (refreshToken: string) => request(app).post('/api/auth/refresh').send({ refreshToken });
     const works = async (token: string) => (await request(app).get('/api/auth/me').set('Authorization', `Bearer ${token}`)).body?.data?.user != null;
     const cutoff = async (id: string) => (await mockPool.query('SELECT tokens_valid_after FROM users WHERE id = $1', [id])).rows[0].tokens_valid_after as Date | null;
@@ -96,7 +97,7 @@ describeOrSkip('토큰 무효화 시각은 앞으로만 간다 (실제 Postgres)
         const later = new Date(Date.now() + 5_000);
         await setCutoff(id, later);
         await write(id, email);
-        expect((await cutoff(id))!.getTime()).toBe(later.getTime());
+        expect((await cutoff(id))!.getTime()).toBe(later.getTime() + 1); // 같은 초에 두 번 끊어도 값은 달라진다(H-10)
     });
 
     it('확인됨으로 적기 전에 무효화 시각이 앞당겨져 있으면 로그인을 거절하고 미확인으로 남긴다', async () => {
@@ -117,6 +118,38 @@ describeOrSkip('토큰 무효화 시각은 앞으로만 간다 (실제 Postgres)
 
         expect(await works(thief.token)).toBe(false);
         expect((await refresh(thief.refreshToken)).status).toBe(401);
+        expect(await works(owner.token)).toBe(true);
+        expect((await refresh(owner.refreshToken)).status).toBe(200);
+    });
+
+    it('비밀번호를 바꾸면 같은 초에 발급된 다른 기기의 토큰도 끊기고, 바꾼 기기가 받은 토큰은 통한다(H-10)', async () => {
+        const { email } = await signUp('change-same-second');
+        const first = await login(email);
+        await startOfNextSecond();
+        const other = (await refresh(first.refreshToken)).body.data as { token: string; refreshToken: string };
+
+        const changed = await request(app).put('/api/auth/password').set('Authorization', `Bearer ${other.token}`)
+            .send({ currentPassword: PASSWORD, newPassword: CHANGED });
+
+        expect(changed.status).toBe(200);
+        expect(await works(other.token)).toBe(false);
+        expect((await refresh(other.refreshToken)).status).toBe(401);
+        expect(await works(changed.body.data.token)).toBe(true);
+        expect((await refresh(changed.body.data.refreshToken)).status).toBe(200);
+        expect(Object.keys(changed.body.data).sort()).toEqual(['refreshToken', 'success', 'token']);
+    });
+
+    it('관리자가 비밀번호를 초기화하면 같은 초에 발급된 토큰도 끊기고, 새 비밀번호로 바로 로그인된다(H-10)', async () => {
+        const { id, email } = await signUp('reset-same-second');
+        const first = await login(email);
+        await startOfNextSecond();
+        const live = (await refresh(first.refreshToken)).body.data as { token: string; refreshToken: string };
+
+        await getUserManager().updateUser(id, { password: CHANGED });
+        const owner = await login(email, CHANGED);
+
+        expect(await works(live.token)).toBe(false);
+        expect((await refresh(live.refreshToken)).status).toBe(401);
         expect(await works(owner.token)).toBe(true);
         expect((await refresh(owner.refreshToken)).status).toBe(200);
     });

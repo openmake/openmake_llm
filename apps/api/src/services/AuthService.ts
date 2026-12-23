@@ -306,12 +306,18 @@ export class AuthService {
         }
 
         // 확인한 뒤 그 비밀번호가 폐기됐으면 바꾸지 않는다 — 먼저 가입한 사람이 새 비밀번호를 심지 못하게(보안 점검 G-3)
-        const success = await this.userManager.changePassword(userId, newPassword, verifiedAt);
-        if (!success) return { success: false, error: '현재 비밀번호가 올바르지 않습니다' };
+        const cutAt = await this.userManager.changePassword(userId, newPassword, verifiedAt);
+        if (cutAt === null) return { success: false, error: '현재 비밀번호가 올바르지 않습니다' };
         // 보안 점검 A2 — 이전에 발급된 토큰(이 요청의 토큰 포함)은 위 UPDATE 가 tokens_valid_after 로 함께 끊었다.
         // 남은 리프레시 세션도 정리한다. 비밀번호를 바꾼 기기의 새 토큰은 컨트롤러(PUT /api/auth/password)가 발급한다.
         clearSessionsForUser(userId);
-        return { success };
+        // 무효화 시각이 다음 초라 그때까지 기다린다. 그 사이 다시 끊겼으면(이메일 주인의 폐기 등) 이 요청에는 새 토큰을 주지
+        // 않는다 — 읽기 전 시각을 iat 로 쓰는 것은 로그인과 같다(보안 점검 G-3·H-10).
+        await waitForInvalidation(new Date(cutAt));
+        const issuedAtSec = tokenIssueTime();
+        const fresh = await this.userManager.getUserById(userId);
+        if (!fresh || !isSameInvalidation(fresh.tokens_valid_after, new Date(cutAt))) return { success: true };
+        return { success: true, user: fresh, issuedAtSec };
     }
 
     /**

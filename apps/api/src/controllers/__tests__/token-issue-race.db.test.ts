@@ -52,6 +52,7 @@ describeOrSkip('토큰 발급과 폐기가 겹칠 때 (실제 Postgres)', () => 
             return result;
         }) as never);
     };
+    const startOfNextSecond = () => new Promise((resolve) => setTimeout(resolve, 1000 - (Date.now() % 1000) + 5));
     const readsUser = (sql: string) => /^SELECT \* FROM users WHERE id = \$1/.test(sql.trim());
     const ownerArrives = (id: string) => () => getUserManager().resetUnverifiedAccount(id, async () => undefined);
     const works = async (token: string) => (await request(app).get('/api/auth/me').set('Authorization', `Bearer ${token}`)).body?.data?.user != null;
@@ -120,6 +121,31 @@ describeOrSkip('토큰 발급과 폐기가 겹칠 때 (실제 Postgres)', () => 
         expect(result.success).toBe(false);
         jest.restoreAllMocks();
         expect((await login(email, NEW_PASSWORD)).status).toBe(401);
+    });
+
+    // 저장이 초 경계를 넘기면 무효화 시각을 다시 올린다 — 그때 다른 쪽의 폐기를 덮어 없던 일로 만들지 않아야 한다
+    it.each<[string, () => Promise<unknown>]>([
+        ['같은 초에', async () => undefined],
+        ['초 경계를 넘기며', () => startOfNextSecond()],
+    ])('바꾼 기기가 새 토큰을 기다리는 사이 %s 계정이 폐기되면 새 토큰을 주지 않는다(H-10)', async (_name, then) => {
+        const { id, email } = await signUp(`change-wait-${randomUUID().slice(0, 6)}`);
+        const before = (await login(email)).body.data;
+        await startOfNextSecond();
+        holdAfter((sql) => sql.startsWith('UPDATE users SET password_hash'), async () => { await ownerArrives(id)(); await then(); });
+        const changed = await request(app).put('/api/auth/password').set('Authorization', `Bearer ${before.token}`)
+            .send({ currentPassword: PASSWORD, newPassword: NEW_PASSWORD });
+        expect(changed.status).toBe(200);
+        expect(changed.body.data).toEqual({ success: true });
+    });
+
+    it('이미 다음 초로 정해진 무효화를 기다리는 사이 같은 초에 폐기돼도 로그인을 거절한다(H-10)', async () => {
+        const { id, email } = await signUp('login-wait');
+        await startOfNextSecond();
+        await mockPool.query('UPDATE users SET tokens_valid_after = $1 WHERE id = $2', [new Date((Math.floor(Date.now() / 1000) + 1) * 1000), id]);
+        holdAfter((sql) => sql.startsWith('UPDATE users SET last_login'), ownerArrives(id));
+        const res = await login(email);
+        expect(res.status).toBe(401);
+        expect(res.body.data?.token).toBeUndefined();
     });
 
     it('비밀번호를 바꾼 기기는 새 토큰을 받고, 바로 다시 로그인해도 된다', async () => {

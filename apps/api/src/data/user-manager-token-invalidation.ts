@@ -13,9 +13,12 @@ import { createLogger } from '../utils/logger';
 
 const logger = createLogger('UserTokenInvalidation');
 
-/** SET 절 조각 — 이미 더 뒤의 시각이 적혀 있으면 그대로 둔다. value 는 매개변수 자리(`$3`)나 `NOW()` 만 넘긴다 */
+/**
+ * SET 절 조각 — 시각은 앞당겨지지 않고, 무효화할 때마다 적어도 1ms 앞으로 간다. 같은 초에 두 번 끊어도 값이 달라야 그 사이에
+ * 발급하려던 쪽이 알아챈다(isSameInvalidation, 보안 점검 H-10). value 는 매개변수 자리(`$3`)나 `NOW()` 만 넘긴다
+ */
 export function raiseTokensValidAfter(value: string): string {
-    return `tokens_valid_after = GREATEST(COALESCE(tokens_valid_after, ${value}), ${value})`;
+    return `tokens_valid_after = GREATEST(tokens_valid_after + INTERVAL '1 millisecond', ${value})`;
 }
 
 /** 토큰을 끊는 시도 횟수 — 커밋이 초 경계를 넘기면 다시 잡는다 */
@@ -37,6 +40,35 @@ export async function cutTokensOfThisSecond(write: (at: Date) => Promise<number>
 }
 
 /**
+ * 비밀번호처럼 다른 열과 함께 끊는다 — 저장이 경계보다 늦게 끝났으면 무효화 시각만 다시 올린다(다른 열을 두 번 쓰지 않는다).
+ * @param write 받은 시각을 함께 적는 UPDATE. 바뀐 행 수를 돌려준다
+ * @returns 이 호출이 정한 무효화 시각(ms) — 바꿀 행이 없으면 null. 다시 올리기 전에 다른 쪽이 끊었으면 그 전의 값을 돌려줘,
+ *   저장된 값과 견주는 쪽(isSameInvalidation)이 알아채게 한다
+ */
+export async function cutTokensWith(userId: string, write: (at: Date) => Promise<number | null>): Promise<number | null> {
+    let ours: Date | undefined;
+    let cutByOthers = false;
+    const cutAt = await cutTokensOfThisSecond(async (at) => {
+        if (ours) {
+            cutByOthers ||= (await raiseCutoff(userId, at, ours)) === 0;
+            if (cutByOthers) return raiseCutoff(userId, at);
+        } else if (!(await write(at))) return 0;
+        ours = at;
+        return 1;
+    });
+    return cutByOthers && ours ? ours.getTime() : cutAt;
+}
+
+/** @param from 있으면 무효화 시각이 이 값 그대로일 때만 올린다 */
+async function raiseCutoff(userId: string, at: Date, from?: Date): Promise<number> {
+    const sql = `UPDATE users SET ${raiseTokensValidAfter('$1')} WHERE id = $2`;
+    const result = from
+        ? await getPool().query(`${sql} AND tokens_valid_after = $3`, [at, userId, from])
+        : await getPool().query(sql, [at, userId]);
+    return result.rowCount ?? 0;
+}
+
+/**
  * refresh 재사용이 드러났을 때 그 사용자의 토큰을 모두 끊는다. 다시 온 토큰이 이미 무효화 시각 전에 발급된 것이면 아무것도 하지
  * 않는다 — 그 토큰에서 갱신된 것은 모두 죽어 있고, 다시 끊으면 옛 토큰을 쥔 사람이 새로 로그인한 주인을 계속 로그아웃시킬 수 있다.
  * @param issuedAtSec 다시 온 refresh 의 iat(서명을 확인한 값)
@@ -45,9 +77,7 @@ export async function cutTokensOfThisSecond(write: (at: Date) => Promise<number>
 export async function invalidateReusedTokenFamily(userId: string, issuedAtSec: number | undefined): Promise<boolean> {
     const row = (await getPool().query('SELECT tokens_valid_after FROM users WHERE id = $1', [userId])).rows[0] as { tokens_valid_after: Date | null } | undefined;
     if (!row || isIssuedBeforeInvalidation(issuedAtSec, row.tokens_valid_after)) return false;
-    const cutAt = await cutTokensOfThisSecond(async (at) =>
-        (await getPool().query(`UPDATE users SET ${raiseTokensValidAfter('$1')} WHERE id = $2`, [at, userId])).rowCount ?? 0);
-    return cutAt !== null;
+    return (await cutTokensOfThisSecond((at) => raiseCutoff(userId, at))) !== null;
 }
 
 /**

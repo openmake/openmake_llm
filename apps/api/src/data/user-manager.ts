@@ -26,13 +26,13 @@ import { getAgentLearningSystem } from '../agents/learning';
 import { collectDeletedUserFiles, removeDeletedUserFiles } from './user-manager-file-cleanup';
 import { deleteUserRows } from './user-manager-row-cleanup';
 import { isLockoutActive, recordFailedLogin, recordSuccessfulLogin, selectLoginRow } from './user-login-lockout';
-import { raiseTokensValidAfter, updateUsersInvalidatingTokens } from './user-manager-token-invalidation';
+import { cutTokensWith, raiseTokensValidAfter, updateUsersInvalidatingTokens } from './user-manager-token-invalidation';
 import { emitRevokedIfUpdated, emitUserAuthRevoked, prepareUpdateUserRevocations } from './user-manager-auth-revocation';
 import { withTransaction } from './retry-wrapper';
 import { assertNotLastActiveAdmin } from './last-admin-guard';
 import { AppError } from '../utils/error-handler';
 import { containsPattern, LIKE_ESCAPE } from '../utils/sql-like';
-import { buildUpdateUserStatement } from './user-manager-update';
+import { saveUserUpdate } from './user-manager-update';
 import { createUserInsertFailure } from './user-manager-username-conflict';
 import { removeUserMessageImages } from './message-images';
 import { markEmailVerified, resetUnverifiedAccount, type StopRunningAccess, type UnverifiedResetResult } from './user-email-verification';
@@ -442,18 +442,22 @@ class UserManagerImpl {
         };
     }
 
-    /** @param verifiedAt 현재 비밀번호를 확인하기 시작한 시각 — 그 뒤 무효화된 계정은 바꾸지 않는다(보안 점검 G-3) */
-    async changePassword(userId: string, newPassword: string, verifiedAt = new Date()): Promise<boolean> {
+    /**
+     * @param verifiedAt 현재 비밀번호를 확인하기 시작한 시각 — 그 뒤 무효화된 계정은 바꾸지 않는다(보안 점검 G-3)
+     * @returns 이전 토큰을 끊은 시각(ms, 다음 초 경계 — 보안 점검 H-10). 바꾸지 못했으면 null
+     */
+    async changePassword(userId: string, newPassword: string, verifiedAt = new Date()): Promise<number | null> {
         const pool = getPool();
         // 🔒 새 비밀번호도 해싱하여 저장
         const passwordHash = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
         // 보안 점검 A2 — 이전에 발급된 토큰 무효화(tokens_valid_after)를 같은 UPDATE 로 — 비밀번호만 바뀌는 상태가 없다.
-        const result = await pool.query(
+        const cutAt = await cutTokensWith(userId, async (at) => (await pool.query(
             `UPDATE users SET password_hash = $1, updated_at = $2, ${raiseTokensValidAfter('$3')} WHERE id = $4 AND (tokens_valid_after IS NULL OR tokens_valid_after <= $5)`,
-            [passwordHash, new Date().toISOString(), new Date(), userId, verifiedAt]
-        );
+            [passwordHash, new Date().toISOString(), at, userId, verifiedAt]
+        )).rowCount);
         // 열린 채팅 소켓도 닫는다(ws-user-eviction) — 남은 토큰은 위 tokens_valid_after 가 끊는다.
-        return emitRevokedIfUpdated(result.rowCount, userId, 'password_changed');
+        if (cutAt !== null) emitUserAuthRevoked({ userId, reason: 'password_changed' });
+        return cutAt;
     }
 
     /** 미확인 계정에 OAuth 로그인이 붙을 때 기존 자격증명과 실행 통로를 폐기한다(보안 점검 A1-1·G-1). 이미 확인됐으면 null. */
@@ -484,15 +488,9 @@ class UserManagerImpl {
     async updateUser(userId: string, updates: { email?: string; role?: UserRole; is_active?: boolean; password?: string }): Promise<PublicUser | null> {
         const pool = getPool();
         const passwordHash = updates.password !== undefined ? await bcrypt.hash(updates.password, BCRYPT_ROUNDS) : undefined;
-        const { sql, params } = buildUpdateUserStatement(userId, updates, passwordHash);
 
         const emitRevocations = await prepareUpdateUserRevocations(userId, updates);
-        // 마지막 활성 관리자 보호(2026-11-07 점검) — 가드와 UPDATE 를 한 트랜잭션으로, 부수효과는 COMMIT 뒤.
-        const rowCount = await withTransaction(pool, async (client) => {
-            await assertNotLastActiveAdmin(client, userId, { role: updates.role, is_active: updates.is_active });
-            return (await client.query(sql, params)).rowCount;
-        });
-        if ((rowCount || 0) === 0) return null;
+        if (!(await saveUserUpdate(pool, userId, updates, passwordHash))) return null; // 부수효과는 COMMIT 뒤
         // 브리지 연결은 연결할 때만 계정을 검증한다 — 비활성화하면 이미 붙어 있는 연결을 여기서 닫는다.
         if (updates.is_active === false) getLocalBridgeRegistry().disconnectByUser(userId, 'account_disabled');
         emitRevocations();

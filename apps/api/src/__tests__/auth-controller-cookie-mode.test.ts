@@ -190,7 +190,7 @@ describe('쿠키 모드 인증 응답 (A4) · 로그아웃 (A6)', () => {
         const body = { currentPassword: 'OldPassw0rd!x', newPassword: 'NewPassw0rd!x' };
 
         beforeEach(() => {
-            mockAuthService.changePassword.mockResolvedValue({ success: true });
+            mockAuthService.changePassword.mockResolvedValue({ success: true, user: { id: 'u1' }, issuedAtSec: 1_700_000_000 });
         });
 
         test('쿠키 모드 — auth_token·refresh_token 을 새 값으로 설정, 본문에 토큰 없음', async () => {
@@ -214,6 +214,14 @@ describe('쿠키 모드 인증 응답 (A4) · 로그아웃 (A6)', () => {
             expect(r.status).toBe(200);
             expect(r.body.data).toEqual({ success: true, token: 'new-access-token', refreshToken: 'new-refresh-token' });
             expect(setCookies(r)).toEqual([]);
+        });
+
+        test('바꾼 직후 계정이 다시 끊겨 서비스가 계정을 주지 않으면 — 새 토큰 없이 쿠키를 지운다(보안 점검 H-10)', async () => {
+            mockAuthService.changePassword.mockResolvedValue({ success: true });
+            const r = await request(app).put('/api/auth/password').set('Cookie', [`auth_token=${validAccessToken()}`]).send(body);
+            expect(r.status).toBe(200);
+            expect(r.body.data).toEqual({ success: true });
+            expect(cookieNamed(r, 'auth_token')).toMatch(/Expires=Thu, 01 Jan 1970/);
         });
 
         test('실패 — 새 토큰도 쿠키 변경도 없다', async () => {

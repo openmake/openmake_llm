@@ -135,7 +135,7 @@ beforeEach(() => {
     mockAuthenticate.mockResolvedValue(null);
     mockGetUserByEmail.mockResolvedValue(null);
     mockGetUserById.mockResolvedValue(null);
-    mockChangePassword.mockResolvedValue(false);
+    mockChangePassword.mockResolvedValue(null);
     mockChangeRole.mockResolvedValue(null);
     mockUpdateLastLogin.mockResolvedValue(undefined);
 });
@@ -312,6 +312,8 @@ describe('AuthService', () => {
             newPassword: 'NewSecure@456',
         };
 
+        const CUT_AT = Date.UTC(2026, 0, 1);
+
         test('현재 비밀번호가 없으면 실패를 반환한다', async () => {
             const result = await service.changePassword({ ...baseData, currentPassword: '' });
             expect(result.success).toBe(false);
@@ -337,14 +339,33 @@ describe('AuthService', () => {
 
         test('성공 시 success를 반환한다', async () => {
             mockAuthenticate.mockResolvedValue(makePublicUser());
-            mockChangePassword.mockResolvedValue(true);
+            mockChangePassword.mockResolvedValue(CUT_AT);
             const result = await service.changePassword(baseData);
             expect(result.success).toBe(true);
         });
 
+        // 보안 점검 H-10 — 이전 토큰을 끊은 시각이 다음 초라 그때까지 기다린 뒤 발급할 시각을 정한다
+        test('끊은 시각이 지난 뒤의 발급 시각과 계정을 돌려준다', async () => {
+            const cutAt = Date.now() + 120;
+            mockAuthenticate.mockResolvedValue(makePublicUser());
+            mockChangePassword.mockResolvedValue(cutAt);
+            mockGetUserById.mockResolvedValue(makePublicUser({ tokens_valid_after: new Date(cutAt).toISOString() }));
+            const result = await service.changePassword(baseData);
+            expect(Date.now()).toBeGreaterThanOrEqual(cutAt);
+            expect(result.user?.id).toBe('user-001');
+            expect(result.issuedAtSec).toBeGreaterThanOrEqual(Math.floor(cutAt / 1000));
+        });
+
+        test('기다리는 사이 다시 끊겼으면 계정도 발급 시각도 돌려주지 않는다', async () => {
+            mockAuthenticate.mockResolvedValue(makePublicUser());
+            mockChangePassword.mockResolvedValue(CUT_AT);
+            mockGetUserById.mockResolvedValue(makePublicUser({ tokens_valid_after: new Date(CUT_AT + 1).toISOString() }));
+            expect(await service.changePassword(baseData)).toEqual({ success: true });
+        });
+
         test('userManager.changePassword에 userId와 새 비밀번호를 전달한다', async () => {
             mockAuthenticate.mockResolvedValue(makePublicUser());
-            mockChangePassword.mockResolvedValue(true);
+            mockChangePassword.mockResolvedValue(CUT_AT);
             await service.changePassword(baseData);
             expect(mockChangePassword).toHaveBeenCalledWith('user-001', 'NewSecure@456', expect.any(Date));
         });
@@ -353,7 +374,7 @@ describe('AuthService', () => {
         // userManager.changePassword 의 같은 UPDATE 가 쓰고(user-manager-auth-lookup.test), 서비스는 세션 맵을 비운다.
         test('성공 시 세션 맵을 userId 로 1회 비운다', async () => {
             mockAuthenticate.mockResolvedValue(makePublicUser());
-            mockChangePassword.mockResolvedValue(true);
+            mockChangePassword.mockResolvedValue(CUT_AT);
             await service.changePassword(baseData);
             expect(clearSessionsForUser).toHaveBeenCalledTimes(1);
             expect(clearSessionsForUser).toHaveBeenCalledWith('user-001');
@@ -363,7 +384,7 @@ describe('AuthService', () => {
             mockAuthenticate.mockResolvedValue(null);
             await service.changePassword(baseData);
             mockAuthenticate.mockResolvedValue(makePublicUser());
-            mockChangePassword.mockResolvedValue(false);
+            mockChangePassword.mockResolvedValue(null);
             await service.changePassword(baseData);
             expect(clearSessionsForUser).not.toHaveBeenCalled();
         });

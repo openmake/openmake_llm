@@ -166,8 +166,7 @@ describe('Auth 응답 계약', () => {
     // 쿠키 없이(헤더로) 인증한 요청은 본문으로 받는다(쿠키 모드는 auth-controller-cookie-mode.test).
     test('PUT /api/auth/password 200 (헤더 모드) — 본문에 새 token·refreshToken, 쿠키는 건드리지 않는다', async () => {
         currentUser = sampleUser;
-        mockUserManager.getUserById.mockResolvedValue(sampleUser);
-        mockAuthService.changePassword.mockResolvedValue({ success: true });
+        mockAuthService.changePassword.mockResolvedValue({ success: true, user: sampleUser, issuedAtSec: 1_700_000_000 });
         const r = await request(app).put('/api/auth/password').send({ currentPassword: 'a', newPassword: 'b' });
         expect(r.status).toBe(200);
         expect(r.body).toMatchObject({ success: true, data: { success: true, token: 'new-access-token', refreshToken: 'new-refresh-token' } });

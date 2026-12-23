@@ -297,24 +297,23 @@ class AuthController {
                 } catch (e) { log.warn('[audit] password.changed 기록 실패:', e); }
             })();
             // 보안 점검 A2 — 기존 토큰(다른 기기 포함)은 방금 무효화됐다(AuthService.changePassword). 비밀번호를 바꾼
-            // 이 기기에는 새 access·refresh 를 준다 — 무효화와 같은 초에 발급돼도 통과한다(token-invalidation 초 단위 비교).
+            // 이 기기에는 새 access·refresh 를 준다 — 서비스가 무효화 시각까지 기다린 뒤의 계정을 돌려준다. 그 사이 다시 끊겼으면 없다.
             // 쿠키로 인증한 요청(웹)은 쿠키로만, 헤더로 인증한 요청(모바일·CLI)은 본문으로 준다.
-            const issuedAtSec = tokenIssueTime();
-            const fresh = await getUserManager().getUserById(String(user.id));
+            const { user: fresh, issuedAtSec, ...body } = result;
             if (!fresh) {
                 clearTokenCookie(res);
-                res.json(success(result));
+                res.json(success(body));
                 return;
             }
             const newAccessToken = generateToken(fresh, issuedAtSec);
             const newRefreshToken = generateRefreshToken(fresh, issuedAtSec);
             if (!req.cookies?.[AUTH_COOKIES.ACCESS]) {
-                res.json(success({ ...result, token: newAccessToken, refreshToken: newRefreshToken }));
+                res.json(success({ ...body, token: newAccessToken, refreshToken: newRefreshToken }));
                 return;
             }
             setTokenCookie(res, newAccessToken);
             setRefreshTokenCookie(res, newRefreshToken);
-            res.json(success(result));
+            res.json(success(body));
         } catch (error) {
             log.error('[ChangePassword] 오류:', error);
             res.status(500).json(internalError('비밀번호 변경 중 오류가 발생했습니다'));
