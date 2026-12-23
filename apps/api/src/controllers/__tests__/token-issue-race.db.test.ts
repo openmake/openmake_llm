@@ -53,7 +53,7 @@ describeOrSkip('토큰 발급과 폐기가 겹칠 때 (실제 Postgres)', () => 
         }) as never);
     };
     const readsUser = (sql: string) => /^SELECT \* FROM users WHERE id = \$1/.test(sql.trim());
-    const ownerArrives = (id: string) => () => getUserManager().resetUnverifiedAccount(id);
+    const ownerArrives = (id: string) => () => getUserManager().resetUnverifiedAccount(id, async () => undefined);
     const works = async (token: string) => (await request(app).get('/api/auth/me').set('Authorization', `Bearer ${token}`)).body?.data?.user != null;
     const login = (email: string, password = PASSWORD) => request(app).post('/api/auth/login').send({ email, password, returnRefreshToken: true });
     const refresh = (refreshToken: string) => request(app).post('/api/auth/refresh').send({ refreshToken });

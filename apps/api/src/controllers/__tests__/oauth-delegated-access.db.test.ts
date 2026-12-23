@@ -6,6 +6,7 @@
  *  ② 기록이 있으면(주인이 쓰던 계정) 비밀번호·토큰·API 키만 폐기한다
  *  ③ 비밀번호 세션으로 받은 기록은 근거가 아니다
  *  ④ 기록 조회가 실패하면 닫는다 · add-on 을 불러오지 못하면 로그인을 거절한다
+ *  ⑦ 폐기 순간에 돌고 있던 채팅·작업도 멈춘다(H-4)
  *  ⑥ 닫은 것은 주인이 확인할 때까지 서버에 남는 알림이 된다(H-2)
  *  ⑤ 폐기와 같은 초에 발급된 토큰, 폐기 도중에 끝난 요청이 만든 키도 살아남지 않는다
  */
@@ -46,6 +47,10 @@ import { getToolRuntime } from '../../runtime-ports/tool-runtime';
 import { encryptToken } from '../../utils/token-crypto';
 import { signTriggerPayload } from '../../services/agent-task/trigger-service';
 import { triggerReceiverRouter } from '../../routes/agent-task-trigger.routes';
+import { withLiveChat } from '../../chat/live-chats';
+import { getInFlightStreamRegistry } from '../../sockets/ws-stream-registry';
+import { subscribeUserAuthRevoked } from '../../sockets/ws-user-eviction';
+import type { ExtendedWebSocket } from '../../sockets/ws-types';
 import { createAuthController } from '../auth.controller';
 import { createUserPreferencesController } from '../user-preferences.controller';
 
@@ -140,6 +145,14 @@ describeOrSkip('이메일 주인의 첫 OAuth 로그인 — 실행 통로 닫기
     const ALL_OPEN = { triggers: 1, schedules: 1, servers: 1, server_logins: 2, external_keys: 1, push: 2, grants: 1, shares: 3, tasks: 3, approvals: 2 };
     /** 주인이 아직 확인하지 않은 알림(users.preferences) */
     const notice = async (id: string) => (await one(`SELECT preferences -> 'accountProtectionNotice' AS n FROM users WHERE id = $1`, [id])).n;
+    /** 첫 정리가 끝나고(무효화 시각이 적힌 뒤) 마지막 정리 전까지 기다린다 */
+    const untilCut = async (id: string) => {
+        for (let i = 0; i < 200; i++) {
+            if ((await getUserManager().getUserById(id))!.tokens_valid_after) break;
+            await new Promise((resolve) => setTimeout(resolve, 5));
+        }
+        await new Promise((resolve) => setTimeout(resolve, 60));
+    };
     const apiKeys = async (id: string) => (await q('SELECT id FROM user_api_keys WHERE user_id = $1', [id])).length;
 
     beforeAll(async () => {
@@ -210,6 +223,68 @@ describeOrSkip('이메일 주인의 첫 OAuth 로그인 — 실행 통로 닫기
         // 주인에게 보일 알림은 감사 기록과 같은 수다
         const [{ provider: _provider, ...numbers }] = revokedDetails();
         expect(await notice(id)).toEqual({ at: expect.any(String), ...numbers });
+    });
+
+    describe('⑦ 폐기 순간에 돌고 있던 채팅·작업 (H-4)', () => {
+        /** 중단될 때까지 백그라운드 작업을 위임하는 채팅 — delegate_agent_task 를 되풀이해 부르는 도구 루프와 같다 */
+        const delegateUntilAborted = async (id: string, signal: AbortSignal) => {
+            for (let i = 0; i < 400 && !signal.aborted; i++) {
+                await q(`INSERT INTO agent_tasks (id, user_id, goal, status) VALUES ($1, $2, 'g', 'pending')`, [randomUUID(), id]);
+                await new Promise((resolve) => setTimeout(resolve, 10));
+            }
+        };
+        const activeTasks = async (id: string) => (await q(`SELECT 1 FROM agent_tasks WHERE user_id = $1 AND status IN ('pending', 'queued', 'running', 'paused')`, [id])).length;
+        let unsubscribe: () => void;
+        beforeAll(() => { unsubscribe = subscribeUserAuthRevoked({ getUserConnections: () => new Set() }, () => undefined); });
+        afterAll(() => unsubscribe());
+
+        it('소켓이 끊긴 채 이어지던 WS 채팅은 멈추고, 그 채팅이 위임한 작업도 남지 않는다', async () => {
+            const { id, email } = await signUp('detached-chat');
+            const ws = { readyState: 1, OPEN: 1, send: () => undefined } as unknown as ExtendedWebSocket;
+            const ctrl = new AbortController();
+            getInFlightStreamRegistry().open(`u:${id}`, ws, ctrl);
+            getInFlightStreamRegistry().detach(ws);
+            const chat = delegateUntilAborted(id, ctrl.signal);
+            try {
+                await oauth(email);
+                expect(ctrl.signal.aborted).toBe(true);
+                expect(getInFlightStreamRegistry().attach(`u:${id}`, ws)).toBe(false); // 주인이 남의 생성을 이어받지 않는다
+            } finally { ctrl.abort(); await chat; }
+            expect(await activeTasks(id)).toBe(0);
+        });
+
+        it('API 키·REST 로 돌고 있던 채팅도 멈춘다', async () => {
+            const { id, email } = await signUp('rest-chat');
+            const client = new AbortController();
+            const chat = withLiveChat(id, client.signal, (signal) => delegateUntilAborted(id, signal!));
+            try {
+                await oauth(email);
+                await Promise.race([chat, new Promise((_, reject) => setTimeout(() => reject(new Error('채팅이 멈추지 않았다')), 300))]);
+            } finally { client.abort(); await chat; }
+            expect(await activeTasks(id)).toBe(0);
+        });
+
+        it('끊기 직전에 인증을 통과해 첫 정리 뒤에 시작된 채팅도 멈춘다', async () => {
+            const { id, email } = await signUp('late-chat');
+            const client = new AbortController();
+            const pending = oauth(email);
+            await untilCut(id);
+            const chat = withLiveChat(id, client.signal, (signal) => delegateUntilAborted(id, signal!));
+            try {
+                await pending;
+                await Promise.race([chat, new Promise((_, reject) => setTimeout(() => reject(new Error('채팅이 멈추지 않았다')), 300))]);
+            } finally { client.abort(); await chat; }
+            expect(await activeTasks(id)).toBe(0);
+        });
+
+        it('작업은 첫 정리 직후에 멈춘다 — 마지막 정리가 실패해도 멈춰 있다', async () => {
+            const { id, email } = await signUp('stop-first');
+            await plant(id);
+            mockAddonModules.mockReturnValueOnce(undefined).mockReturnValueOnce([{ addonId: 'broken', data: null, error: 'boom' }]);
+            await expect(oauth(email)).rejects.toThrow('boom');
+            expect(new Set(mockStopTasks.mock.calls.flatMap(([ids]) => ids))).toEqual(new Set(['running', 'queued', 'paused'].map((s) => `${id}-${s}`)));
+            expect(releaseServers).toHaveBeenCalledTimes(1);
+        });
     });
 
     describe('⑥ 확인하지 않은 보안 알림 (H-2)', () => {
@@ -346,12 +421,7 @@ describeOrSkip('이메일 주인의 첫 OAuth 로그인 — 실행 통로 닫기
     it('⑤ 폐기 전에 인증을 통과한 요청이 도중에 만든 키·트리거도 닫는다', async () => {
         const { id, email } = await signUp('in-flight');
         const pending = oauth(email);
-        // 첫 정리가 끝나고(무효화 시각이 적힌 뒤) 마지막 정리 전에 끼어든다
-        for (let i = 0; i < 200; i++) {
-            if ((await getUserManager().getUserById(id))!.tokens_valid_after) break;
-            await new Promise((resolve) => setTimeout(resolve, 5));
-        }
-        await new Promise((resolve) => setTimeout(resolve, 60));
+        await untilCut(id);
         await plant(id);
         await pending;
         expect(await apiKeys(id)).toBe(0);

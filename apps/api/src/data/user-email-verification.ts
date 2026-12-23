@@ -47,6 +47,9 @@ export interface UnverifiedResetResult {
     access?: ClosedAccess;
 }
 
+/** DB 에서 닫은 통로의 실행 중인 몫(작업·도구 서버 연결)을 멈춘다 — 정리할 때마다 커밋 직후에 부른다. 던지지 않는다 */
+export type StopRunningAccess = (userId: string, access: Pick<ClosedAccess, 'cancelledTaskIds' | 'toolServerIds'>) => Promise<void>;
+
 /** 토큰을 끊은 뒤 마지막 정리까지 두는 최소 간격(ms) — 이미 인증을 통과한 요청이 키·작업을 만들고 끝날 시간 */
 const IN_FLIGHT_GRACE_MS = 200;
 
@@ -105,22 +108,29 @@ function mergeResults(results: ReadonlyArray<NonNullable<Awaited<ReturnType<type
  *
  * 정리를 두 번 한다: 토큰을 끊기 직전에 인증을 통과한 요청이 정리 뒤에 새 키·작업을 만들 수 있어, 잠깐 기다렸다가 한 번 더 닫고
  * 그때 확인됨으로 적는다. 중간에 실패하면 미확인으로 남아 다음 OAuth 로그인이 처음부터 다시 한다.
+ * 닫을 때마다 바로 실행도 멈춘다 — 마지막 정리가 실패해도 이미 닫은 작업이 계속 돌지 않는다.
  * 돌아온 뒤에 발급하는 토큰은 무효화 시각을 지났다 — 이미 확인된 계정(null)도 다른 콜백이 정한 시각까지 기다린다.
  * @returns 이미 확인된 계정이거나 동시에 온 다른 콜백이 끝냈으면 null
  */
-export async function resetUnverifiedAccount(userId: string, bcryptRounds: number): Promise<UnverifiedResetResult | null> {
+export async function resetUnverifiedAccount(
+    userId: string, bcryptRounds: number, stopRunning: StopRunningAccess,
+): Promise<UnverifiedResetResult | null> {
     const passwordHash = await bcrypt.hash(randomBytes(RANDOM_PASSWORD_BYTES).toString('base64url'), bcryptRounds);
     const closeChannels = !(await hasPriorOAuthLogin(userId));
 
     let result: UnverifiedResetResult | null = null;
     const boundaryMs = await cutCredentials(userId, passwordHash);
     if (boundaryMs !== null) {
-        emitUserAuthRevoked({ userId, reason: 'password_changed' });
+        // 열린 소켓과 진행 중 채팅·작업을 먼저 멈춘다 — 살아 있으면 마지막 정리 뒤에도 작업을 위임하고 도구를 부른다(보안 점검 H-4)
+        emitUserAuthRevoked({ userId, reason: 'credentials_revoked' });
         const first = await closeAccess(userId, { closeChannels });
         disconnectBridges(first?.keyIds);
+        if (first?.access) await stopRunning(userId, first.access);
         await delay(Math.max(boundaryMs - Date.now(), IN_FLIGHT_GRACE_MS));
+        emitUserAuthRevoked({ userId, reason: 'credentials_revoked' }); // 끊기 직전에 인증을 통과해 그 뒤에 열린 소켓·채팅
         const last = first && await closeAccess(userId, { closeChannels, verifyIfCutAt: boundaryMs });
         disconnectBridges(last?.keyIds);
+        if (last?.access) await stopRunning(userId, last.access);
         if (first && last) result = mergeResults([first, last]);
     }
 

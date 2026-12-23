@@ -292,6 +292,17 @@ export class InFlightStreamRegistry {
     }
 
     /**
+     * 그 사용자의 스트림을 모두 버린다 — 레인별 스트림, 소켓이 이미 끊긴 생성, 보관 중인 결과까지(보안 점검 H-4).
+     * 남겨 두면 계정을 되찾은 주인의 소켓이 남이 시작한 생성을 이어받는다.
+     */
+    abortUser(userId: string): void {
+        const key = `u:${userId}`;
+        for (const entry of [...this.entries.values()]) {
+            if (entry.key === key || entry.key.startsWith(`${key}#`)) this.dispose(entry, !entry.finished);
+        }
+    }
+
+    /**
      * 핸들러 종료 시 호출. attached 면 즉시 정리, detached 로 끝났으면 결과 스냅샷을
      * 보존 시간 동안 남겨 늦은 재연결이 이어받게 한다.
      */

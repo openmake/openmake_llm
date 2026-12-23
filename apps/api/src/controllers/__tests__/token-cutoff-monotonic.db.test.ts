@@ -90,7 +90,7 @@ describeOrSkip('토큰 무효화 시각은 앞으로만 간다 (실제 Postgres)
         ['비밀번호 변경', (id) => getUserManager().changePassword(id, 'Changed@456', new Date(Date.now() + 60_000))],
         ['관리자 비밀번호 초기화', (id) => getUserManager().updateUser(id, { password: 'Changed@456' })],
         ['부팅 관리자 승격', (_id, email) => updateUsersInvalidatingTokens('updated_at = $1', 'email = $2', [new Date().toISOString(), email])],
-        ['미확인 계정 폐기', (id) => getUserManager().resetUnverifiedAccount(id)],
+        ['미확인 계정 폐기', (id) => getUserManager().resetUnverifiedAccount(id, async () => undefined)],
     ])('%s 이 더 뒤로 정해 둔 시각을 앞당기지 않는다', async (_name, write) => {
         const { id, email } = await signUp(`keep-${randomUUID().slice(0, 6)}`);
         const later = new Date(Date.now() + 5_000);

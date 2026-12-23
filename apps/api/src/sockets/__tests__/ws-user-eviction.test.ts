@@ -2,8 +2,9 @@
  * 인증 철회(강등·비활성화·삭제·비밀번호 변경) → 그 사용자의 열린 채팅 WS 즉시 종료 (보안 점검 A3 보조 방어).
  */
 const mockDetach = jest.fn().mockReturnValue(false);
+const mockAbortUser = jest.fn();
 jest.mock('../ws-stream-registry', () => ({
-    getInFlightStreamRegistry: () => ({ detach: (...a: unknown[]) => mockDetach(...a) }),
+    getInFlightStreamRegistry: () => ({ detach: (...a: unknown[]) => mockDetach(...a), abortUser: (...a: unknown[]) => mockAbortUser(...a) }),
 }));
 jest.mock('../../utils/logger', () => ({
     createLogger: () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() }),
@@ -36,6 +37,7 @@ describe('subscribeUserAuthRevoked', () => {
         unsubscribe?.();
         unsubscribe = null;
         mockDetach.mockReset().mockReturnValue(false);
+        mockAbortUser.mockReset();
     });
 
     test('철회된 사용자의 소켓만 정리하고 1008 auth_revoked 로 닫는다', () => {
@@ -84,6 +86,15 @@ describe('subscribeUserAuthRevoked', () => {
         expect(mockDetach).toHaveBeenCalledWith(plain);
         expect(ctrl.signal.aborted).toBe(true);
         expect(plain._abortController).toBeNull();
+    });
+
+    test('자격증명 폐기는 열린 소켓이 없어도 그 사용자의 스트림을 유예 없이 중단한다 — 다른 사유는 유예를 둔다', () => {
+        unsubscribe = subscribeUserAuthRevoked(fakeGuard(new Map()), jest.fn());
+        for (const reason of ['account_disabled', 'account_deleted', 'role_changed', 'password_changed'] as const) emitUserAuthRevoked({ userId: 'A', reason });
+        expect(mockAbortUser).not.toHaveBeenCalled();
+
+        emitUserAuthRevoked({ userId: 'A', reason: 'credentials_revoked' });
+        expect(mockAbortUser.mock.calls).toEqual([['A']]);
     });
 
     test('한 소켓 정리가 실패해도 emit 은 던지지 않고 나머지 소켓을 닫는다', () => {

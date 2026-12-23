@@ -47,7 +47,7 @@ export interface AgentTaskProgressEvent {
 
 /** 사용자 인증 철회(보안 점검 A3 보조 방어) — 데이터 계층이 발행, ws 계층(ws-user-eviction)이 그 사용자의 열린 채팅 소켓을 닫는다 */
 export const USER_AUTH_REVOKED = 'user_auth_revoked';
-export const USER_AUTH_REVOKED_REASONS = ['account_disabled', 'account_deleted', 'role_changed', 'password_changed'] as const;
+export const USER_AUTH_REVOKED_REASONS = ['account_disabled', 'account_deleted', 'role_changed', 'password_changed', 'credentials_revoked'] as const;
 export type UserAuthRevokedEvent = { userId: string; reason: (typeof USER_AUTH_REVOKED_REASONS)[number] };
 
 const bus = new EventEmitter();

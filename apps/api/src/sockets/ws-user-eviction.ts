@@ -2,7 +2,7 @@
  * ============================================================
  * 인증 철회 → 열린 채팅 WebSocket 즉시 종료 (보안 점검 A3 보조 방어)
  * ============================================================
- * 강등·비활성화·삭제·비밀번호 변경(data/user-manager 가 USER_AUTH_REVOKED 발행) 시 그 사용자의 열린 소켓을
+ * 강등·비활성화·삭제·비밀번호 변경·자격증명 폐기(data/user-manager 가 USER_AUTH_REVOKED 발행) 시 그 사용자의 열린 소켓을
  * 정리하고 1008 'auth_revoked' 로 닫는다. 웹 클라이언트는 onclose 재연결 → 쿠키 재인증 → DB 기준 role 로 다시 붙는다.
  * handler.ts 에서 분리(파일 크기 가드) — handler 는 생성 시 1회 구독하고 종료 시 해제한다.
  *
@@ -29,6 +29,8 @@ export function subscribeUserAuthRevoked(
     unregister: (ws: WebSocket) => void,
 ): () => void {
     const listener = ({ userId, reason }: UserAuthRevokedEvent): void => {
+        // 자격증명 폐기는 지금 연결된 쪽이 주인이 아니라는 뜻이다 — 유예 없이, 소켓이 이미 끊긴 생성까지 중단한다.
+        if (reason === 'credentials_revoked') getInFlightStreamRegistry().abortUser(userId);
         // unregister 가 레지스트리 Set 을 바꾸므로 복사해서 순회한다.
         const connections = Array.from(guard.getUserConnections(userId));
         let closed = 0;

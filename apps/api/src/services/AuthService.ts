@@ -373,11 +373,10 @@ export class AuthService {
      * 미확인 계정의 기존 자격증명을 폐기하고 감사 기록(+운영 알림)을 남긴다. 다른 요청이 먼저 폐기했으면 아무것도 하지 않는다.
      */
     private async revokeUnverifiedCredentials(user: PublicUser, provider: string): Promise<void> {
-        const reset = await this.userManager.resetUnverifiedAccount(user.id);
+        const reset = await this.userManager.resetUnverifiedAccount(user.id, (userId, access) => this.stopRunningAccess(userId, access));
         if (!reset) return;
         clearSessionsForUser(user.id);
         const { access } = reset;
-        if (access) await this.stopRunningAccess(user.id, access);
         log.warn(`[OAuth] 미확인 계정의 기존 자격증명 폐기: user=${user.id} provider=${provider} apiKeys=${reset.revokedApiKeys} closed=${JSON.stringify(access?.closed ?? null)}`);
         try {
             const { getAuditService } = await import('./AuditService');
