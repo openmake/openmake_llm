@@ -20,7 +20,7 @@ const TERMINAL_SQL_WRITES: Record<string, string> = {
     'data/repositories/agent-task-run-repository.ts#failRecoveryLimit': REFLECTED, // 부팅 복구·소유권 점검의 복구 상한
     'data/repositories/agent-task-run-repository.ts#failUnstartedClaim': REFLECTED, // 소유권을 못 잡은 claim 닫기
     'data/models/schema-initializer.ts#initSchema': '부팅 좀비 마킹(server restarted) — 복구가 이어 실행하면 그 실행의 종료가 반영한다',
-    'data/user-delegated-access.ts#closeDelegatedAccess': '자격증명 폐기 — 사용자 취소와 같다. 예약도 함께 끄고, 결과 알림이 먼저 가입한 사람의 기기로 가지 않게 한다',
+    'data/user-delegated-access.ts#cancelUserTasks': '자격증명 폐기·계정 비활성화·삭제 — 사용자 취소와 같다. 결과 알림이 먼저 가입한 사람의 기기나 닫힌 계정으로 가지 않게 한다',
 };
 
 /** 위 반영 대상 함수를 부르는 서비스 — 파일별 호출 수(모두 endTaskOutOfRun 안) */
