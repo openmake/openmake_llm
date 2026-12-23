@@ -28,7 +28,7 @@ const BLOCKED_IPV4_CIDRS = [
 
 const REDIRECT_STATUS_CODES = new Set([301, 302, 303, 307, 308]);
 
-/** 이름 → 주소. 여러 주소를 돌려주면 전부 검사한다(하나라도 차단 대역이면 거절). */
+/** 이름 → 주소. 여러 주소를 돌려주면 전부 검사한다(하나라도 차단 대역이면 거절 — 허용목록 예외는 resolveAllowedAddress). */
 export type DnsResolver = (hostname: string) => Promise<{ address: string } | readonly { address: string }[]>;
 
 /** 기본 조회 — 첫 주소만 보면 공개 주소와 내부 주소를 함께 내는 이름이 통과하므로 모든 주소를 받는다. */
@@ -330,8 +330,11 @@ export function isAllowlistedHost(hostname: string, address: string, port?: stri
 }
 
 /**
- * 스킴과 해석된 **모든** 주소를 검사하고, 연결을 고정할 주소(첫 주소)를 돌려준다. 하나라도 차단 대역이면(허용목록 예외 제외)
- * 던진다 — 어느 주소로 연결할지는 클라이언트가 고르므로 첫 주소만 보면 나머지로 새어 나간다.
+ * 스킴과 해석된 **모든** 주소를 검사하고, 연결을 고정할 주소를 돌려준다. 하나라도 차단 대역이면(허용목록 예외 제외)
+ * 던진다 — 공개 주소와 내부 주소를 함께 내는 이름은 믿지 않는다.
+ *
+ * 허용목록이 연 주소가 있고 나머지가 **모두** 차단 대역이면 거절하지 않고 연 주소로만 고정한다(H-6) — `localhost` 는
+ * `127.0.0.1` 과 `::1` 을 함께 내는데 허용목록의 IPv4·CIDR 항목은 `::1` 에 걸리지 않는다. 열지 않은 주소로는 연결하지 않는다.
  */
 async function resolveAllowedAddress(url: URL, rawUrl: string, resolver: DnsResolver): Promise<string> {
     if (url.protocol !== 'http:' && url.protocol !== 'https:') {
@@ -342,22 +345,23 @@ async function resolveAllowedAddress(url: URL, rawUrl: string, resolver: DnsReso
 
     const resolved = await resolver(url.hostname);
     const addresses = (Array.isArray(resolved) ? resolved : [resolved]).map((entry: { address: string }) => entry.address);
-    for (const address of addresses) {
-        if (!isBlockedIP(address)) continue;
-        if (isAllowlistedHost(url.hostname, address, effectivePort(url))) {
-            logger.info('SSRF allowlist bypass: host explicitly allowed', { rawUrl: redactUrlForLog(rawUrl), hostname: url.hostname, address });
-            continue;
-        }
-        const message = `${SSRF_BLOCKED_PREFIX}: resolved to blocked IP range: ${address}`;
-        logger.warn(message, { rawUrl: redactUrlForLog(rawUrl), hostname: url.hostname, address });
-        throw new Error(message);
-    }
     if (addresses.length === 0) {
         const message = `${SSRF_BLOCKED_PREFIX}: no address resolved`;
         logger.warn(message, { rawUrl: redactUrlForLog(rawUrl), hostname: url.hostname });
         throw new Error(message);
     }
-    return addresses[0];
+    const listed = addresses.filter((address) => isAllowlistedHost(url.hostname, address, effectivePort(url)));
+    const blocked = addresses.filter((address) => isBlockedIP(address) && !listed.includes(address));
+    if (blocked.length > 0 && (listed.length === 0 || listed.length + blocked.length < addresses.length)) {
+        const message = `${SSRF_BLOCKED_PREFIX}: resolved to blocked IP range: ${blocked[0]}`;
+        logger.warn(message, { rawUrl: redactUrlForLog(rawUrl), hostname: url.hostname, address: blocked[0] });
+        throw new Error(message);
+    }
+    const address = blocked.length > 0 ? listed[0] : addresses[0];
+    if (isBlockedIP(address)) {
+        logger.info('SSRF allowlist bypass: host explicitly allowed', { rawUrl: redactUrlForLog(rawUrl), hostname: url.hostname, address });
+    }
+    return address;
 }
 
 export async function validateOutboundUrl(rawUrl: string, resolver: DnsResolver = lookupAllAddresses): Promise<URL> {
