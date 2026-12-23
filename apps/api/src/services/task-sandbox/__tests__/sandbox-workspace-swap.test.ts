@@ -102,9 +102,10 @@ it('실시간 화면 — 터미널 파일이 작업 폴더 안의 링크여도 �
     await fsp.writeFile(path.join(ws, 'd', 'secret'), state('안쪽'));
     await fsp.symlink(path.join('d', 'secret'), path.join(ws, LIVE_VIEW.TERMINAL_FILE));
     await swap('d');
+    const noBrowser = async () => ({ browserControl: 'none' as const, frame: null }); // 브라우저(docker)를 부르지 않는다
     let inside = 0;
     const r = await race(async () => {
-        const output = (await readLiveView('t1', ws, { skipFrame: true })).terminal?.output;
+        const output = (await readLiveView('t1', ws, { skipFrame: true }, undefined, noBrowser)).terminal?.output;
         if (output === '안쪽') inside++;
         return output;
     }, async (output) => output === 'HOST');
