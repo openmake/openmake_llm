@@ -118,6 +118,8 @@ export const GIT_PROBE_PROFILE = '(version 1)(allow default)(deny file-write*)(a
 export const GIT_DIR_MISMATCH_ERROR = 'git 디렉터리가 연결할 때와 달라 worktree 연산을 거부했습니다(폴더 재연결 필요).';
 /** 파일 kind 가 git 디렉터리의 금지 경로(자신·config·hooks, worktree 의 .git)를 쓰거나 지우려 할 때의 거절 문구 머리. */
 export const GIT_PATH_DENIED_PREFIX = 'git 디렉터리 보호 경로는 쓰거나 지울 수 없습니다: ';
+/** 암호화 없는 원격 서버 주소를 거절하는 문구(connection.ts·CLI, 보안 점검 B-6). */
+export const PLAIN_REMOTE_REFUSED_ERROR = '서버 주소가 암호화되지 않은 http:// 입니다 — 인증 정보와 파일 내용이 그대로 드러나 연결하지 않습니다. https:// 주소를 쓰세요';
 /** read 가 자격증명 파일을 거절하는 문구 머리(보안 점검 B-5) — 모델이 읽는다. */
 export const SECRET_READ_DENIED_PREFIX = '자격증명 파일로 보여 읽지 않습니다(내용이 필요하면 사용자에게 물어보세요): ';
 /** worktree diff 에서 자격증명 파일의 본문 자리에 넣는 줄(worktree-diff.ts). */

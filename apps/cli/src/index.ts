@@ -21,8 +21,9 @@ import { CliBridge } from './bridge';
 import { PORTS } from '@openmake/config';
 import { ApiClient, type ApiTask, type ApiTaskStep } from './api';
 import { handlePendingApproval } from './pending-approval';
-import { prompt, requireConfig } from './cli-common';
+import { prompt, refuseInsecureHttp, requireConfig } from './cli-common';
 import { execAbandonedLine, execConfirm } from './exec-confirm';
+import { takeInsecureHttpFlag } from './insecure-http';
 import { cmdShare } from './share';
 import { tty } from './tty';
 import { visibleDiff, visibleLine, visibleText } from './visible';
@@ -47,9 +48,10 @@ async function cmdLogin(): Promise<void> {
     // 입력이 끝나면(Ctrl+D) 저장하지 않고 끝낸다.
     const url = await prompt(`서버 URL [${existing?.serverUrl ?? DEFAULT_SERVER_URL}]: `);
     if (url === null) return;
+    const serverUrl = url || existing?.serverUrl || DEFAULT_SERVER_URL;
+    refuseInsecureHttp(serverUrl); // 키를 묻기 전에
     const key = await prompt('API key (omk_live_...): ');
     if (key === null) return;
-    const serverUrl = url || existing?.serverUrl || DEFAULT_SERVER_URL;
     const apiKey = key || existing?.apiKey || '';
     if (!apiKey.startsWith('omk_live_')) {
         console.error('\x1b[31mAPI key 형식이 올바르지 않습니다 (omk_live_ 로 시작). 설정에서 발급하세요.\x1b[0m');
@@ -376,7 +378,7 @@ async function cmdResume(taskId: string, dir: string, autoApprove: boolean): Pro
 }
 
 async function main(): Promise<void> {
-    const argv = process.argv.slice(2);
+    const argv = takeInsecureHttpFlag(process.argv.slice(2));
     const cmd = argv[0];
     if (cmd === 'login') return cmdLogin();
     if (cmd === 'status') return cmdStatus();
@@ -433,7 +435,11 @@ async function main(): Promise<void> {
                                    (미리보기 출력 → 확인 후 게시. 기본 공개 범위는 로그인 사용자,
                                     --link 는 링크를 아는 누구나. --no-steps/--no-diff/--no-artifacts 로 범위 축소,
                                     --open 은 공유된 산출물의 열람 URL 발급)
-  openmake-code "목표" --resume    재개 가능한 최근 작업이 있으면 그것을 이어감 (없으면 새 작업)`);
+  openmake-code "목표" --resume    재개 가능한 최근 작업이 있으면 그것을 이어감 (없으면 새 작업)
+
+모든 명령에 쓰는 옵션:
+  --insecure-http                  이 PC 밖의 서버에 http:// 로 연결하는 것을 허용 (기본은 거절 — API key 가 암호화 없이
+                                   나갑니다. OMK_INSECURE_HTTP=1 과 같음)`);
         return;
     }
     // 나머지는 목표 실행 — "목표" [--dir path]
