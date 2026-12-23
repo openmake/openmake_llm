@@ -185,7 +185,7 @@ function fakeGitHub({ git, mergeInto, main, dev, ...rest }) {
     return { state, writes, run: () => orchestrate('promote', gh, async () => {}), open: base => state.pulls.filter(p => p.state === 'open' && p.base.ref === base).map(p => p.head.ref) };
 }
 
-test('a new promotion pins the exact dev head, brings main in and opens the PR while Dev checks still run', () => withRepo(async ({ main, y, hub, pinned }) => {
+test('a new promotion pins the exact dev head, brings main in and opens the PR while Dev checks still run', () => withRepo(async ({ main, y, hub }) => {
     const github = hub({ main, dev: y, devChecks: { [y]: null } });
     await github.run();
     assert.deepEqual(github.writes, ['POST git/refs', 'POST merges', 'pr create']);
@@ -198,7 +198,7 @@ test('a new promotion pins the exact dev head, brings main in and opens the PR w
     assert.equal(github.writes.length, 3);
 }));
 
-test('nothing is created when dev has nothing new, its checks never started or they failed', () => withRepo(async ({ main, y, hub, pinned }) => {
+test('nothing is created when dev has nothing new, its checks never started or they failed', () => withRepo(async ({ main, y, hub }) => {
     for (const patch of [{ compare: { ahead_by: 0, files: [] } }, { compare: { ahead_by: 2, files: [] } }, { devChecks: {} }, { devChecks: { [y]: 'failure' } }]) {
         const github = hub({ main, dev: y, devChecks: { [y]: null }, ...patch });
         await github.run();
@@ -266,7 +266,7 @@ test('a conflict with main leaves no half-made promotion and asks for a sync', (
     }
 }));
 
-test('an unrelated failure while merging main in is reported, not treated as a conflict', () => withRepo(async ({ main, y, hub, pinned }) => {
+test('an unrelated failure while merging main in is reported, not treated as a conflict', () => withRepo(async ({ main, y, hub }) => {
     const github = hub({ main, dev: y, devChecks: { [y]: null }, mergeError: 'gh: Server Error (HTTP 502)' });
     await assert.rejects(github.run(), /Command failed/);
     assert.deepEqual([github.open('main'), github.open('dev')], [[], []]);
@@ -275,7 +275,7 @@ test('an unrelated failure while merging main in is reported, not treated as a c
     assert.deepEqual(github.open('main'), [`promote/${y}`]);
 }));
 
-test('a branch left by an interrupted run is cleared before pinning again', () => withRepo(async ({ main, x, y, hub, pinned }) => {
+test('a branch left by an interrupted run is cleared before pinning again', () => withRepo(async ({ main, x, y, hub }) => {
     for (const left of [x, y]) {
         const github = hub({ main, dev: y, devChecks: { [y]: null }, refs: [`promote/${left}`] });
         await github.run();
@@ -332,7 +332,7 @@ test('main moving during the merge is handled in the same run, because nothing e
     assert.equal(github.state.updatedBranch, start.pulls[0].head.sha);
 }));
 
-test('a stale PR list or a cancelled dev-push run does not close a healthy promotion', () => withRepo(async ({ git, commit, x, y, main, hub, pinned }) => {
+test('a stale PR list or a cancelled dev-push run does not close a healthy promotion', () => withRepo(async ({ x, y, main, hub, pinned }) => {
     // 목록은 옛 머리를, 단건 조회는 새 머리를 준다.
     const start = pinned(x), fresh = { ...start.pulls[0].head };
     start.pulls[0].head = { ...fresh, sha: x };
