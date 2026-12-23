@@ -26,7 +26,7 @@ import { execAbandonedLine, execConfirm } from './exec-confirm';
 import { takeInsecureHttpFlag } from './insecure-http';
 import { cmdShare } from './share';
 import { tty } from './tty';
-import { visibleDiff, visibleLine, visibleText } from './visible';
+import { visibleCount, visibleDiff, visibleLine, visibleText } from './visible';
 
 /**
  * 자기 소켓의 브리지 등록(bridge_ready)을 기다리는 상한(ms) — hello 지연 0.3초 + 서버 생존 확인 5초 + 같은 기기에
@@ -320,10 +320,10 @@ async function cmdShow(taskId: string, opts: { steps: boolean; diff: boolean }):
         // 서브에이전트 활동(109) — 부모 기록엔 결과만 남으므로 따로 보여준다.
         const { traces } = await api.listSubagents(taskId).catch(() => ({ traces: [] as import('./api').SubagentTraceView[] }));
         if (traces.length) {
-            console.log(`\n\x1b[1m서브에이전트 활동\x1b[0m (${traces.length}건)`);
+            console.log(`\n\x1b[1m서브에이전트 활동\x1b[0m (${visibleCount(traces.length)}건)`);
             for (const tr of traces) {
-                const head = tr.origin === 'spawn_agents' ? `병렬 서브 #${tr.subIndex + 1}` : '전문가 위임';
-                console.log(`  \x1b[36m${head}\x1b[0m${tr.label ? ` · ${visibleLine(tr.label)}` : ''} (${tr.steps.length}단계)`);
+                const head = tr.origin === 'spawn_agents' ? `병렬 서브 #${visibleCount(tr.subIndex) + 1}` : '전문가 위임';
+                console.log(`  \x1b[36m${head}\x1b[0m${tr.label ? ` · ${visibleLine(tr.label)}` : ''} (${visibleCount(tr.steps.length)}단계)`);
                 for (const st of tr.steps) {
                     const tone = st.type === 'error' ? '\x1b[31m' : st.type === 'final' ? '\x1b[32m' : '\x1b[2m';
                     console.log(`    ${tone}${visibleLine(st.tool ?? st.type)}\x1b[0m: ${visibleLine((st.content ?? '').replace(/\s+/g, ' ').slice(0, 120))}`);
