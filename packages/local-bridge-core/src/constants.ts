@@ -155,8 +155,25 @@ export const GITFILE_MAX_BYTES = 4096;
  */
 export const EXEC_CACHE_WRITE_SUBPATHS = [
     '.npm', '.cache', 'Library/Caches', '.cargo/registry', '.cargo/git',
-    '.gradle/caches', '.gradle/wrapper', '.gradle/native', '.gradle/daemon', '.gradle/.tmp', '.m2/repository', '.yarn', '.pnpm-store', 'go/pkg',
+    '.gradle/caches', '.gradle/wrapper', '.gradle/native', '.gradle/daemon', '.gradle/.tmp', '.m2/repository', '.yarn/berry', '.pnpm-store', 'go/pkg',
 ];
+/**
+ * 위에서 연 캐시 폴더 안이지만 사용자가 나중에 샌드박스 밖에서 **실행하는** 자리 — exec 프로파일이 허용 줄 뒤에서 다시 막는다(2026-12-24 보안 점검
+ * F-2). `_npx`: 같은 이름의 다음 npx 가 그대로 실행한다. `node`: corepack 이 받아 둔 yarn·pnpm. `gitstatus`: 셸 프롬프트가 켜는 실행 파일.
+ * `pre-commit`: 커밋할 때 도는 훅 환경. `.yarn` 은 여기 없다 — `bin`(PATH)·`releases`·`plugins`(홈의 `.yarnrc.yml`)가 실행되는 자리라 허용을
+ * 데이터 자리(`.yarn/berry`)로 좁혔다.
+ */
+export const EXEC_CACHE_DENY_SUBPATHS = ['.npm/_npx', '.cache/node', '.cache/gitstatus', '.cache/pre-commit'];
+/**
+ * 같은 이유로 막는 이름 규칙 — [홈 기준 폴더, 그 아래 경로의 정규식]. `p10k-…`: 셸이 켜질 때 읽는 스크립트. `<앱>.ShipIt`: 앱이 갱신을 풀어 두고
+ * 설치하는 자리.
+ */
+export const EXEC_CACHE_DENY_NAMES: readonly (readonly [string, string])[] = [['.cache', 'p10k-'], ['Library/Caches', '[^/]*\\.ShipIt(/|$)']];
+/**
+ * 위 자리를 품은 폴더 **자신** — 이름 바꾸기·지우기를 막는다. 금지는 경로 글자 기준이라, 폴더를 통째로 비켜 놓고 안에 심어 둔 다른 폴더를 그
+ * 이름으로 넣으면 빗나갔다(실측). 만들기도 막히므로 없는 것은 연결할 때 코어가 만든다(`ensureCacheDirs`).
+ */
+export const EXEC_CACHE_PINNED_DIRS = ['.npm', '.cache', 'Library/Caches'];
 /**
  * 툴 캐시 폴더 전체 — 연결 때 이 안의 심링크는 따라가지 않는다(`linkFollowable`). 쓰기를 여는 목록보다 넓다: 이 폴더째 쓰기를 열던 예전 판의
  * 자식이 심어 둔 링크도 믿지 않는다.
@@ -369,6 +386,11 @@ export const FS_OP_TIMEOUT_MS = Number(process.env.OMK_BRIDGE_FS_TIMEOUT_MS || 1
 /** SBPL 문자열 리터럴 escape. */
 export function sbq(p: string): string {
     return `"${String(p).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+}
+
+/** SBPL 정규식에 글자 그대로 넣을 경로 — 정규식 글자를 이스케이프한다. */
+export function sbReEscape(p: string): string {
+    return p.replace(/[\\.*+?^${}()|[\]]/g, '\\$&');
 }
 
 /** 홈 하위 경로 목록을 SBPL subpath 절로. */

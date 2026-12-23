@@ -29,7 +29,7 @@ import { matchDenylist } from './denylist';
 import { resolveExecPath, unsandboxedExecPath } from './exec-path';
 import { buildExecEnv } from './exec-env';
 import { detectGitTop, gitConfigReads, protectedGitDirs, type GitGuard, type GitPaths } from './git-trust';
-import { buildSandboxProfiles, miseEnvDirs, SandboxProfileMissingError, SandboxSpawnError, type ReadScope } from './sandbox';
+import { buildSandboxProfiles, ensureCacheDirs, miseEnvDirs, SandboxProfileMissingError, SandboxSpawnError, type ReadScope } from './sandbox';
 import { safeFromAsync } from './scope';
 import { deleteScoped, readScoped, writeScoped } from './scoped-file';
 import { ToolRefusedError, toolConfirmText, uploadConfirmText, type ToolGate } from './tool-gate';
@@ -103,6 +103,7 @@ export class BridgeCore {
         const found = detectGitTop(this.folderRoot);
         this.git = found?.git ?? null;
         this.protect = protectedGitDirs(this.git, this.folderRoot);
+        if (SANDBOX_ENABLED) ensureCacheDirs(os.homedir());
         // 도구 프로파일 홈 읽기 입력(설계 2026-11-16 D-18·D-19·§8 M2) — git 설정 탐지는 믿는 git 이 있을 때만.
         const built = SANDBOX_ENABLED ? buildSandboxProfiles(this.folderRoot, this.git, this.protect, {
             top: found?.top ?? null,

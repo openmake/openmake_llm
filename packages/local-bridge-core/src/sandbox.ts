@@ -9,8 +9,8 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import {
-    CACHE_SUBPATHS, EXEC_CACHE_WRITE_SUBPATHS, GIT_CONFIG_READ_MAX, HOME_PRIVACY_SUBPATHS, PATH_PROBE_ENV_EXTRA_POSIX, SANDBOX_BIN, SANDBOX_PROFILE_MISSING_ERROR,
-    LINK_HOP_MAX, SANDBOX_SPAWN_ERROR_PREFIX, SECRET_SUBPATHS, sbq, sbSub, TOOL_ANCESTOR_MAX, TOOL_ANCESTOR_READ_NAMES, TOOL_HOME_READ_SUBPATHS,
+    CACHE_SUBPATHS, EXEC_CACHE_DENY_NAMES, EXEC_CACHE_DENY_SUBPATHS, EXEC_CACHE_PINNED_DIRS, EXEC_CACHE_WRITE_SUBPATHS, GIT_CONFIG_READ_MAX, HOME_PRIVACY_SUBPATHS, PATH_PROBE_ENV_EXTRA_POSIX, SANDBOX_BIN, SANDBOX_PROFILE_MISSING_ERROR,
+    LINK_HOP_MAX, SANDBOX_SPAWN_ERROR_PREFIX, SECRET_SUBPATHS, sbq, sbReEscape, sbSub, TOOL_ANCESTOR_MAX, TOOL_ANCESTOR_READ_NAMES, TOOL_HOME_READ_SUBPATHS,
     TOOL_READ_EXTRA_MAX, TOOL_SECRET_SUBPATHS,
 } from './constants';
 import type { GitPaths } from './git-trust';
@@ -110,6 +110,26 @@ export function toolReadScope(root: string, git: GitPaths | null, home: string, 
     return { home, allow: [...allow, ...reopen(root, g, home, read.top)], literals };
 }
 
+/** exec 프로파일의 홈 캐시 쓰기 — 데이터 자리를 열고, 바로 뒤 줄에서 그 안의 실행되는 자리와 그것을 품은 폴더 자신을 막는다(뒤 규칙이 이긴다). */
+function cacheWrites(home: string): string[] {
+    const pinned = EXEC_CACHE_PINNED_DIRS.map((d) => `(literal ${sbq(path.join(home, d))})`);
+    const names = EXEC_CACHE_DENY_NAMES.map(([d, re]) => `(regex ${sbq(`^${sbReEscape(path.join(home, d))}/${re}`)})`);
+    return [
+        `(allow file-write* ${sbSub(home, EXEC_CACHE_WRITE_SUBPATHS)})`,
+        `(deny file-write* ${pinned.join(' ')} ${sbSub(home, EXEC_CACHE_DENY_SUBPATHS)} ${names.join(' ')})`,
+    ];
+}
+
+/**
+ * 폴더 자신을 막은 캐시 폴더 가운데 아직 없는 것을 만든다(연결할 때 한 번, 샌드박스 밖) — 없으면 샌드박스 안의 첫 `npm install` 이 `~/.npm` 을
+ * 만들지 못해 실패한다. 못 만들어도 연결은 계속한다(그 도구만 실패한다). 끊긴 심링크도 있는 것으로 보고 건드리지 않는다.
+ */
+export function ensureCacheDirs(home: string): void {
+    for (const d of EXEC_CACHE_PINNED_DIRS) {
+        try { fs.mkdirSync(path.join(home, d), { mode: 0o700 }); } catch { /* 이미 있거나 만들 수 없다 */ }
+    }
+}
+
 const subs = (list: string[]): string => list.map((p) => `(subpath ${sbq(p)})`).join(' ');
 
 /**
@@ -144,7 +164,7 @@ export function sandboxProfileText(root: string, git: GitPaths | null, home: str
         ...(g ? [`(allow file-write* (subpath ${sbq(g.gitDir)}))`] : []),
         ...(separate ? [`(allow file-write* (subpath ${sbq(common)}))`] : []),
         '(allow file-write* (subpath "/private/tmp") (subpath "/private/var/folders") (subpath "/dev"))',
-        ...(tool ? [] : [`(allow file-write* ${sbSub(home, EXEC_CACHE_WRITE_SUBPATHS)})`]),
+        ...(tool ? [] : cacheWrites(home)),
         `(deny file-read* ${privacy})`,
         `(allow file-read-metadata ${privacy})`,
         ...(tool ? toolRead() : []),
