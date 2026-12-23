@@ -10,6 +10,7 @@
 import { v4 as uuidv4 } from 'uuid';
 import { getPool, getUnifiedDatabase } from '../../data/models/unified-database';
 import { AgentTaskScheduleRepository, type AgentTaskSchedule } from '../../data/repositories/agent-task-schedule-repository';
+import { isAccountActive } from '../../data/account-active';
 import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
 import { createLogger } from '../../utils/logger';
 import { AgentTaskService } from '../AgentTaskService';
@@ -49,6 +50,13 @@ async function fireSchedule(repo: AgentTaskScheduleRepository, s: AgentTaskSched
     // 연속 실패를 실행 결과로 세면(schedule-outcome) 제출 성공만으로는 카운터를 풀지 않는다.
     const resetOnSubmit = !AGENT_TASK_SCHEDULE.RUN_OUTCOME_ENABLED;
     try {
+        // 비활성 계정의 예약은 실행하지 않는다 — 설정은 켠 채 발화 시각만 넘겨, 다시 활성화하면 밀린 발화 없이 다음 시각부터 이어진다.
+        // 실행 이력은 남기지 않는다(비활성인 동안 발화마다 한 행씩 쌓인다).
+        if (s.user_id && !(await isAccountActive(s.user_id))) {
+            await repo.markSkipped(s.id, nextRunAtMs);
+            logger.info(`[Schedule] 건너뜀: ${s.id} — 소유자 계정이 비활성`);
+            return;
+        }
         const db = getUnifiedDatabase();
         // 이전 실행이 아직 돌고 있으면 이번 발화는 건너뛴다 — 같은 리포트의 중복 생성·게시 파일 덮어쓰기 방지(schedule-fire).
         const last = await repo.getLastTaskState(s.last_task_id).catch(() => null);

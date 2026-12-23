@@ -10,6 +10,8 @@ const repo = {
     recordRun: jest.fn(async () => undefined),
 };
 jest.mock('../../../data/repositories/agent-task-schedule-repository', () => ({ AgentTaskScheduleRepository: jest.fn(() => repo) }));
+const isAccountActive = jest.fn(async (_userId: string) => true);
+jest.mock('../../../data/account-active', () => ({ isAccountActive: (userId: string) => isAccountActive(userId) }));
 const createAgentTask = jest.fn();
 const findAgentTaskByCreateKey = jest.fn();
 jest.mock('../../../data/models/unified-database', () => ({
@@ -44,6 +46,14 @@ const schedule = (over: Record<string, unknown> = {}) => ({
 beforeEach(() => { jest.clearAllMocks(); createAgentTask.mockResolvedValue(true); });
 
 describe('runScheduleTick — 발화', () => {
+    it('계정 상태를 확인하지 못하면 실행하지 않고 실패로 남긴다 — 확인되지 않은 계정으로 돌지 않게', async () => {
+        repo.getDue.mockResolvedValue([schedule()]);
+        isAccountActive.mockRejectedValueOnce(new Error('db down'));
+        await runScheduleTick(NOW);
+        expect(createAgentTask).not.toHaveBeenCalled();
+        expect(repo.markFailure).toHaveBeenCalledTimes(1);
+    });
+
     it('이전 실행이 아직 돌고 있으면 작업을 만들지 않고 건너뛴 사실을 남긴다', async () => {
         repo.getDue.mockResolvedValue([schedule()]);
         repo.getLastTaskState.mockResolvedValue({ status: 'running', updatedAt: new Date(NOW - 60_000) });
