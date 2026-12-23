@@ -10,7 +10,8 @@
  *  - 외부 실행 파일을 쓰지 않는다(ripgrep 미설치 Mac 에서도 동일하게 동작). 셸을 거치지 않으므로
  *    명령 주입 표면이 없고, 서버가 보내는 값은 정규식·글롭·경로뿐이다.
  *  - 경로는 호출부(core.ts)가 safeFromAsync 로 스코프를 확정한 뒤 넘긴다. walk 는 심링크를
- *    따라가지 않는다(scope 밖 탈출 차단 — listAll 의 walk 와 같은 규칙).
+ *    따라가지 않는다(scope 밖 탈출 차단 — listAll 의 walk 와 같은 규칙). 훑은 뒤 여는 사이에 바뀐 것도
+ *    따라가지 않는다 — 시작 경로를 한 번 풀어 그 실경로 아래로만 열고(open-real.ts), 열리지 않으면 뺀다(보안 점검 F-3).
  *  - 폭주 방지는 전적으로 캡이다(승인 게이트가 없으므로): 파일 수·파일 크기·매치 수·시간 예산.
  *  - 자격증명 파일(CODE_NAV_EXCLUDED_FILES)은 훑지 않는다 — 승인이 도구 단위라 사용자는 어떤
  *    파일을 읽을지 보지 못한다. 건너뛴 수는 결과에 실어 "없음" 오판을 막는다(조용한 실패 방지).
@@ -28,6 +29,7 @@ import {
     FS_OP_TIMEOUT_MS,
     SECRET_TEMPLATE_NAMES,
 } from './constants';
+import { isOpenedAt, openReal } from './open-real';
 import type { BridgeCodeNav, BridgeMsg } from './types';
 
 const fsp = fs.promises;
@@ -71,32 +73,36 @@ interface WalkResult {
     /** 민감 파일 정책으로 건너뛴 수. */
     skipped: number;
 }
+/** startReal 은 훑기 시작 때 푼 실경로 — 파일은 이 아래로만 연다. 없는 경로면 빈 문자열. */
+type Walked = WalkResult & { startReal: string };
 
 /**
  * base 아래 파일을 나열한다. 제외 디렉토리·심링크는 건너뛰고, 파일 수 상한에서 자른다.
  * startAbs 가 파일이면 그 파일 하나만 대상이 된다(경로로 한 파일을 지목한 경우).
  */
 export async function walkFiles(baseAbs: string, startAbs: string, deadline: number): Promise<WalkResult> {
-    const st = await fsp.stat(startAbs).catch(() => null);
-    if (!st) return { files: [], truncated: false, skipped: 0 };
+    const { files, truncated, skipped } = await walk(baseAbs, startAbs, deadline);
+    return { files, truncated, skipped };
+}
+
+async function walk(baseAbs: string, startAbs: string, deadline: number): Promise<Walked> {
+    const [startReal, baseReal] = await Promise.all([fsp.realpath(startAbs), fsp.realpath(baseAbs)]).catch(() => ['', '']);
+    const none = (skipped: number): Walked => ({ files: [], startReal, truncated: false, skipped });
+    const st = startReal ? await fsp.stat(startReal).catch(() => null) : null;
+    if (!st) return none(0);
+    const rel = (abs: string): string => path.relative(baseAbs, abs).split(path.sep).join('/');
+    // 호출부의 스코프 확인 뒤에 바뀌었을 수 있다 — 여기서 푼 값으로 다시 보고, 이 값 아래로만 연다.
+    if (startReal !== baseReal && !startReal.startsWith(baseReal + path.sep)) throw new Error(`심링크 스코프 탈출 거부: ${rel(startAbs)}`);
     // 시작 경로가 심링크면 가리키는 대상의 이름으로도 판정한다 — `notes.txt → .env` 를 path 로 지목하면 받은 이름만 보고 제외를
     // 지났다(훑기 중의 심링크는 따라가지 않으므로 남은 길은 시작 경로뿐, 설계 D-10). 파일·디렉터리 모두, realpath 실패는 "없음".
-    if ((await fsp.lstat(startAbs).catch(() => null))?.isSymbolicLink()) {
-        const real = await fsp.realpath(startAbs).catch(() => null);
-        if (!real) return { files: [], truncated: false, skipped: 0 };
-        if (isSecretFile(path.basename(real))) return { files: [], truncated: false, skipped: 1 };
-    }
-    const rel = (abs: string): string => path.relative(baseAbs, abs).split(path.sep).join('/');
-    if (st.isFile()) {
-        return isSecretFile(path.basename(startAbs))
-            ? { files: [], truncated: false, skipped: 1 }
-            : { files: [rel(startAbs)], truncated: false, skipped: 0 };
-    }
+    const linked = path.basename(startReal) !== path.basename(startAbs) || (await fsp.lstat(startAbs).catch(() => null))?.isSymbolicLink();
+    if (linked && isSecretFile(path.basename(startReal))) return none(1);
+    if (st.isFile()) return isSecretFile(path.basename(startAbs)) ? none(1) : { ...none(0), files: [rel(startAbs)] };
 
     const files: string[] = [];
     let truncated = false;
     let skipped = 0;
-    const stack: string[] = [startAbs];
+    const stack: string[] = [startReal];
     while (stack.length > 0) {
         if (files.length >= CODE_NAV_MAX_FILES || Date.now() > deadline) { truncated = true; break; }
         const dir = stack.pop() as string;
@@ -114,12 +120,29 @@ export async function walkFiles(baseAbs: string, startAbs: string, deadline: num
                 stack.push(path.join(dir, e.name));
             } else if (e.isFile()) {
                 if (files.length >= CODE_NAV_MAX_FILES) { truncated = true; break; }
-                files.push(rel(path.join(dir, e.name)));
+                files.push(rel(path.join(startAbs, path.relative(startReal, path.join(dir, e.name)))));
             }
         }
     }
     files.sort();
-    return { files, truncated, skipped };
+    return { files, startReal, truncated, skipped };
+}
+
+/**
+ * 훑은 파일의 내용을 한 번 열어 읽는다. `gone` 은 그 자리에 그 파일이 없다(사라졌거나 심링크로 바뀜 — 이름도 싣지 않는다), `null` 은 있지만
+ * 읽지 않았다(권한 없음·크기 상한 초과). 여는 사이 FIFO 로 바뀌어도 멈추지 않게 `O_NONBLOCK` 으로 연다.
+ */
+async function readWalked(baseAbs: string, startAbs: string, startReal: string, rel: string): Promise<Buffer | null | 'gone'> {
+    const real = path.join(startReal, path.relative(startAbs, path.join(baseAbs, rel)));
+    let fh: fs.promises.FileHandle;
+    try { fh = await openReal(real, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0)); } catch (e) {
+        return ['EACCES', 'EPERM'].includes((e as NodeJS.ErrnoException).code ?? '') ? null : 'gone';
+    }
+    try {
+        const st = await fh.stat();
+        if (!st.isFile() || !(await isOpenedAt(fh, real))) return 'gone';
+        return st.size > CODE_NAV_MAX_FILE_BYTES ? null : await fh.readFile().catch(() => null);
+    } finally { await fh.close(); }
 }
 
 /** grep — 파일을 훑어 "상대경로:줄번호:내용" 목록을 만든다. */
@@ -137,17 +160,14 @@ async function grep(baseAbs: string, startAbs: string, m: BridgeMsg, deadline: n
         CODE_NAV_MAX_MATCHES,
     );
 
-    const walked = await walkFiles(baseAbs, startAbs, deadline);
+    const walked = await walk(baseAbs, startAbs, deadline);
     const matches: string[] = [];
     let truncated = walked.truncated;
     for (const rel of walked.files) {
         if (matches.length >= cap || Date.now() > deadline) { truncated = true; break; }
         if (globFilter && !globFilter.re.test(globFilter.basenameOnly ? path.posix.basename(rel) : rel)) continue;
-        const abs = path.join(baseAbs, rel);
-        const st = await fsp.stat(abs).catch(() => null);
-        if (!st || st.size > CODE_NAV_MAX_FILE_BYTES) continue;
-        const buf = await fsp.readFile(abs).catch(() => null);
-        if (!buf || looksBinary(buf)) continue;
+        const buf = await readWalked(baseAbs, startAbs, walked.startReal, rel);
+        if (!buf || buf === 'gone' || looksBinary(buf)) continue;
         const lines = buf.toString('utf8').split('\n');
         let perFile = 0;
         for (let i = 0; i < lines.length; i++) {
@@ -170,16 +190,13 @@ async function grep(baseAbs: string, startAbs: string, m: BridgeMsg, deadline: n
 
 /** files — 파일별 줄 수(구조 개요용). 내용은 돌려주지 않는다. */
 async function files(baseAbs: string, startAbs: string, deadline: number): Promise<BridgeCodeNav> {
-    const walked = await walkFiles(baseAbs, startAbs, deadline);
+    const walked = await walk(baseAbs, startAbs, deadline);
     const out: { path: string; lines: number }[] = [];
     let truncated = walked.truncated;
     for (const rel of walked.files) {
         if (Date.now() > deadline) { truncated = true; break; }
-        const abs = path.join(baseAbs, rel);
-        const st = await fsp.stat(abs).catch(() => null);
-        if (!st) continue;
-        if (st.size > CODE_NAV_MAX_FILE_BYTES) { out.push({ path: rel, lines: 0 }); continue; }
-        const buf = await fsp.readFile(abs).catch(() => null);
+        const buf = await readWalked(baseAbs, startAbs, walked.startReal, rel);
+        if (buf === 'gone') continue;
         if (!buf || looksBinary(buf)) { out.push({ path: rel, lines: 0 }); continue; }
         const text = buf.toString('utf8');
         out.push({ path: rel, lines: text === '' ? 0 : text.split('\n').length - (text.endsWith('\n') ? 1 : 0) });
