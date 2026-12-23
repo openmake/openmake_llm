@@ -1,18 +1,24 @@
 # Privileged orchestration executes only trusted default-branch code.
+# dev 커밋 하나를 promote/<SHA> 에 고정해 main 으로 올린다(scripts/pipeline/promotion.mjs). 깨어날 때마다 지금 상태로 다음 걸음을
+# 정하므로, 어떤 이벤트로 몇 번 깨어나도 된다. 실패로도 깨어난다 — 실패한 후보를 새 커밋으로 바꾼다.
 name: promote
 on:
   workflow_run:
-    # CI 보다 늦게 끝나는 검사가 마지막이어도 다시 판단한다(CI 완료에만 걸면 병합이 멈춘다). 이 검사들은 통과해야 병합한다.
-    workflows: [CI, CI macOS, iOS]
-    types: [completed]
+    # Dev checks 가 시작하면 후보를 만들고, 후보의 검사가 끝날 때마다 다시 판단한다.
+    workflows: [CI, CI macOS, iOS, Dev checks]
+    types: [requested, completed]
+  # 이벤트를 놓쳤을 때의 대비책.
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: ${{ ((github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'pull_request') && github.event.workflow_run.head_branch == 'dev' && github.event.workflow_run.conclusion == 'success') && 'pipeline-promote' || format('pipeline-promote-skip-{0}', github.run_id) }}
+  group: ${{ (github.event_name != 'workflow_run' || github.event.workflow_run.name == 'Dev checks' || (github.event.action == 'completed' && startsWith(github.event.workflow_run.head_branch, 'promote/'))) && 'pipeline-promote' || format('pipeline-promote-skip-{0}', github.run_id) }}
   cancel-in-progress: false
 jobs:
   orchestrate:
-    if: (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'pull_request') && github.event.workflow_run.head_branch == 'dev' && github.event.workflow_run.conclusion == 'success'
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.name == 'Dev checks' || (github.event.action == 'completed' && startsWith(github.event.workflow_run.head_branch, 'promote/'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

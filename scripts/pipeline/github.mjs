@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { isEntrypoint } from '../ci/entrypoint.mjs';
+import { advancePromotion } from './promotion.mjs';
 export function requireToken(env = process.env) {
     const token = env.OMK_AUTOMATION_TOKEN || env.OMK_PROMOTE_TOKEN;
     if (!token) {
@@ -188,6 +189,7 @@ export async function orchestrate(mode, commandGh, wait = sleep) {
     const ci = (sha, event) => latestCI(api(`actions/workflows/ci.yml/runs?head_sha=${sha}&event=${event}&per_page=100`).workflow_runs, sha);
     const pulls = (base, head) => api(`pulls?state=open&base=${base}${head ? `&head=${repo.split('/')[0]}:${head}` : ''}&per_page=100`);
     const optionalOnly = (sha) => onlyOptionalUnfinished(api(`actions/runs?head_sha=${sha}&per_page=100`), sha, id => api(`actions/runs/${id}/jobs?per_page=100`).jobs);
+    // 실제로 병합했을 때만 true.
     const merge = async (pr, sha, expectedBase) => {
         for (let attempt = 0; ; attempt++) {
             const fresh = api(`pulls/${pr.number}`);
@@ -221,6 +223,7 @@ export async function orchestrate(mode, commandGh, wait = sleep) {
         console.log(`Performing ordinary merge PR #${pr.number} exact head ${sha}`);
         // 본문을 직접 준다 — 기본값(PR 제목)이 `fix(..): ..` 이면 release-please 가 원래 커밋과 함께 두 번 적는다.
         gh(['pr', 'merge', String(pr.number), '--merge', '--match-head-commit', sha, '--body', `Merged head ${sha}`]);
+        return true;
     };
     const protection = (name) => {
         const p = api(`branches/${name}/protection`);
@@ -281,28 +284,8 @@ export async function orchestrate(mode, commandGh, wait = sleep) {
         }
     }
     else if (mode === 'promote') {
-        const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
-        const run = event.workflow_run;
-        if (run?.conclusion !== 'success' || !['push', 'pull_request'].includes(run.event) || run.head_branch !== 'dev') {
-            return;
-        }
-        const sha = branch('dev');
-        if (sha !== run.head_sha || !ci(sha, 'push')) {
-            return;
-        }
-        protection('main');
-        if (api('compare/main...dev').ahead_by === 0) {
-            return;
-        }
-        let pr = pulls('main', 'dev')[0];
-        if (!pr) {
-            gh(['pr', 'create', '--base', 'main', '--head', 'dev', '--title', 'release: dev → main', '--body', `Promote dev ${sha}. Required current-base CI must pass before ordinary merge.`]);
-            pr = pulls('main', 'dev')[0];
-        }
-        if (pr.head.sha !== sha || branch('dev') !== sha) {
-            throw new Error('dev changed during promotion');
-        }
-        await merge(pr, sha, branch('main'));
+        const jobsOf = id => api(`actions/runs/${id}/jobs?per_page=100`).jobs;
+        await advancePromotion({ api, gh, git, repo, branch, pulls, merge, protection, jobsOf, onlyMetadataSince, headChecksFailed });
     }
     else if (mode === 'release') {
         const main = branch('main');

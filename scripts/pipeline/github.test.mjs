@@ -137,26 +137,38 @@ test('a lockfile larger than 1 MiB is still compared, not treated as missing', (
     }
 });
 import { orchestrate } from './github.mjs';
+// 승격 시험용 저장소: main 과 dev 가 같은 커밋이고 origin 은 자기 자신이다. 승격할 커밋의 SHA 를 돌려준다.
+function promotionRepo(dir) {
+    const git = (...args) => execFileSync('git', args, {cwd: dir, encoding: 'utf8'}).trim();
+    git('init', '-q', '-b', 'main'); git('config', 'user.email', 'test@example.com'); git('config', 'user.name', 'test');
+    git('remote', 'add', 'origin', dir);
+    writeFileSync(join(dir, 'release-please-config.json'), '{"packages":{".":{"extra-files":[]}}}');
+    git('add', 'release-please-config.json'); git('commit', '-qm', 'initial'); git('branch', 'dev');
+    return git('rev-parse', 'HEAD');
+}
 test('GitHub responses larger than 1 MiB do not stop promotion', async () => {
     const saved = { ...process.env };
-    const dir = mkdtempSync(join(tmpdir(), 'pipeline-large-')), eventPath = join(dir, 'event.json'), log = join(dir, 'calls');
-    writeFileSync(eventPath, JSON.stringify({ workflow_run: { event: 'push', conclusion: 'success', head_branch: 'dev', head_sha: 'a' } }));
+    const cwd = process.cwd(), dir = mkdtempSync(join(tmpdir(), 'pipeline-large-')), log = join(dir, 'calls');
+    const sha = promotionRepo(dir);
     // 진짜 gh 자리에 두는 가짜 — 주입(commandGh)하면 기본 래퍼를 지나지 않는다.
     writeFileSync(join(dir, 'gh'), `#!${process.execPath}
 const path = process.argv[3];
 require('node:fs').appendFileSync(${JSON.stringify(log)}, path + ' ');
-const reply = path.endsWith('/branches/dev') ? { commit: { sha: 'a' } }
-    : path.includes('/runs?') ? { workflow_runs: [{ id: 1, head_sha: 'a', conclusion: 'success' }] }
+const reply = path.includes('/branches/') && !path.endsWith('/protection') ? { commit: { sha: ${JSON.stringify(sha)} } }
+    : path.includes('/pulls?') ? []
+    : path.includes('/runs?') ? { workflow_runs: [{ id: 1, head_sha: ${JSON.stringify(sha)}, event: 'push', conclusion: 'success' }] }
     : path.endsWith('/protection') ? { required_status_checks: { strict: true, contexts: ['CI Gate (Test → Build → Size → Lint)'] } }
     : { ahead_by: 0, files: [{ patch: 'x'.repeat(3 * 1024 * 1024) }] };
 process.stdout.write(JSON.stringify(reply));
 `, { mode: 0o755 });
-    Object.assign(process.env, { OMK_AUTOMATION_TOKEN: 'test-token', GITHUB_REPOSITORY: 'o/r', GITHUB_EVENT_PATH: eventPath, PATH: `${dir}:${process.env.PATH}` });
+    Object.assign(process.env, { OMK_AUTOMATION_TOKEN: 'test-token', GITHUB_REPOSITORY: 'o/r', PATH: `${dir}:${process.env.PATH}` });
     try {
+        process.chdir(dir);
         await orchestrate('promote');
         assert.match(readFileSync(log, 'utf8'), /compare\/main\.\.\.dev/);
     }
     finally {
+        process.chdir(cwd);
         for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
         Object.assign(process.env, saved);
         rmSync(dir, { recursive: true, force: true });
@@ -245,31 +257,33 @@ test('metadata-only release branch and its ordinary main merge retain verified a
     }
 });
 
-test('promotion merges immediately only for current dev head and both latest CI events', async () => {
+test('promotion merges the pinned commit immediately once both its checks pass, whatever dev head is', async () => {
     const saved = {...process.env};
-    const dir = mkdtempSync(join(tmpdir(), 'pipeline-promote-'));
-    const eventPath = join(dir, 'event.json');
-    Object.assign(process.env, {OMK_AUTOMATION_TOKEN: 'test-token', GITHUB_REPOSITORY: 'o/r', GITHUB_EVENT_PATH: eventPath});
+    const cwd = process.cwd(), dir = mkdtempSync(join(tmpdir(), 'pipeline-promote-'));
+    const pinned = promotionRepo(dir);
+    const newer = execFileSync('git', ['commit-tree', `${pinned}^{tree}`, '-p', pinned, '-m', 'newer'], {cwd: dir, encoding: 'utf8'}).trim();
+    Object.assign(process.env, {OMK_AUTOMATION_TOKEN: 'test-token', GITHUB_REPOSITORY: 'o/r'});
     try {
+        process.chdir(dir);
         for (const scenario of ['ready', 'delayed-pr-ci', 'new-dev-head', 'failed-push', 'blocked']) {
-            writeFileSync(eventPath, JSON.stringify({workflow_run: {event: 'pull_request', conclusion: 'success', head_branch: 'dev', head_sha: 'a'}}));
             const calls = [];
-            const pr = {number: 1, head: {sha: 'a'}, base: {ref: 'main'}, mergeable_state: scenario === 'blocked' ? 'blocked' : 'clean'};
+            const pr = {number: 1, draft: false, head: {sha: 'a', ref: `promote/${pinned}`, repo: {full_name: 'o/r'}}, base: {ref: 'main'}, mergeable_state: scenario === 'blocked' ? 'blocked' : 'clean'};
             await orchestrate('promote', args => {
                 calls.push(args);
                 if (args[0] === 'pr') return '';
                 const path = args[1];
-                if (path.endsWith('/branches/dev')) return JSON.stringify({commit: {sha: scenario === 'new-dev-head' ? 'b' : 'a'}});
-                if (path.endsWith('/branches/main')) return JSON.stringify({commit: {sha: 'base'}});
-                if (path.includes('/runs?')) return JSON.stringify({workflow_runs: [{id: 2, head_sha: 'a', conclusion: path.includes('event=push') && scenario === 'failed-push' ? 'failure' : path.includes('event=pull_request') && scenario === 'delayed-pr-ci' ? null : 'success'}]});
+                if (path.endsWith('/branches/dev')) return JSON.stringify({commit: {sha: scenario === 'new-dev-head' ? newer : pinned}});
+                if (path.endsWith('/branches/main')) return JSON.stringify({commit: {sha: pinned}});
+                if (path.includes('/dev-checks.yml/runs?')) return JSON.stringify({workflow_runs: [{id: 3, head_sha: pinned, event: 'push', conclusion: scenario === 'failed-push' ? 'failure' : 'success'}]});
+                if (path.includes('/runs?')) return JSON.stringify({workflow_runs: [{id: 2, head_sha: 'a', path: '.github/workflows/ci.yml', event: 'pull_request', conclusion: scenario === 'delayed-pr-ci' ? null : 'success'}]});
                 if (path.endsWith('/protection')) return JSON.stringify({required_status_checks: {strict: true, contexts: ['CI Gate (Test → Build → Size → Lint)']}});
-                if (path.endsWith('/compare/main...dev')) return '{"ahead_by":1}';
+                if (path.endsWith('/compare/main...dev')) return '{"ahead_by":0}';
                 if (path.includes('/pulls?')) return JSON.stringify([pr]);
                 if (path.endsWith('/pulls/1')) return JSON.stringify(pr);
                 throw new Error(`Unexpected ${args}`);
             }, async () => {});
             const merges = calls.filter(args => args[0] === 'pr' && args[1] === 'merge');
-            assert.equal(merges.length, scenario === 'ready' ? 1 : 0, scenario);
+            assert.equal(merges.length, ['ready', 'new-dev-head'].includes(scenario) ? 1 : 0, scenario);
             if (merges.length) {
                 assert.ok(!merges[0].includes('--auto'));
                 assert.deepEqual(merges[0].slice(-5), ['--merge', '--match-head-commit', 'a', '--body', 'Merged head a']);
@@ -278,6 +292,7 @@ test('promotion merges immediately only for current dev head and both latest CI 
             }
         }
     } finally {
+        process.chdir(cwd);
         for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
         Object.assign(process.env, saved);
         rmSync(dir, { recursive: true, force: true });
@@ -286,24 +301,25 @@ test('promotion merges immediately only for current dev head and both latest CI 
 
 test('promotion re-reads a lagging mergeable_state but never merges without clean and PR CI', async () => {
     const saved = {...process.env};
-    const dir = mkdtempSync(join(tmpdir(), 'pipeline-promote-retry-'));
-    const eventPath = join(dir, 'event.json');
-    writeFileSync(eventPath, JSON.stringify({workflow_run: {event: 'push', conclusion: 'success', head_branch: 'dev', head_sha: 'a'}}));
-    Object.assign(process.env, {OMK_AUTOMATION_TOKEN: 'test-token', GITHUB_REPOSITORY: 'o/r', GITHUB_EVENT_PATH: eventPath});
+    const cwd = process.cwd(), dir = mkdtempSync(join(tmpdir(), 'pipeline-promote-retry-'));
+    const pinned = promotionRepo(dir);
+    Object.assign(process.env, {OMK_AUTOMATION_TOKEN: 'test-token', GITHUB_REPOSITORY: 'o/r'});
     const cases = {
         'unknown-then-clean': {states: ['unknown', 'clean'], merges: 1, waits: 1},
         'stays-blocked': {states: ['blocked'], merges: 0, waits: 6},
         'delayed-pr-ci': {states: ['unknown'], merges: 0, waits: 0, prCI: null},
         'head-changed-during-retry': {states: ['unknown', 'clean'], heads: ['a', 'b'], merges: 0, waits: 1, error: /head changed/},
+        // 충돌한 후보를 닫고 draft 를 두는 것은 promotion.test.mjs 가 본다 — 여기서는 판정 뒤에 상태가 바뀐 경우다.
         'dirty': {states: ['dirty'], merges: 0, waits: 0},
         'draft': {states: ['draft'], merges: 0, waits: 0},
         // main 조회 순서: expectedBase(호출부) → 1회차 → 2회차.
-        'base-changed-during-retry': {states: ['unknown', 'clean'], mains: ['base', 'base', 'moved'], merges: 0, waits: 1, log: /Base changed for PR #1/},
+        'base-changed-during-retry': {states: ['unknown', 'clean'], mains: [pinned, pinned, 'moved'], merges: 0, waits: 1, log: /Base changed for PR #1/},
     };
     try {
+        process.chdir(dir);
         for (const [name, c] of Object.entries(cases)) {
             const calls = [];
-            let reads = 0, mainReads = 0, waits = 0;
+            let reads = -1, mainReads = 0, waits = 0; // 첫 조회(-1)는 판정이 충돌을 보는 것이다.
             const pick = (list, i) => list[Math.min(i, list.length - 1)];
             const logs = [];
             const log = console.log;
@@ -315,14 +331,16 @@ test('promotion re-reads a lagging mergeable_state but never merges without clea
                     calls.push(args);
                     if (args[0] === 'pr') return '';
                     const path = args[1];
-                    if (path.endsWith('/branches/dev')) return JSON.stringify({commit: {sha: 'a'}});
-                    if (path.endsWith('/branches/main')) return JSON.stringify({commit: {sha: pick(c.mains || ['base'], mainReads++)}});
-                    if (path.includes('/runs?')) return JSON.stringify({workflow_runs: [{id: 2, head_sha: 'a', conclusion: path.includes('event=pull_request') && 'prCI' in c ? c.prCI : 'success'}]});
+                    if (path.endsWith('/branches/dev')) return JSON.stringify({commit: {sha: pinned}});
+                    if (path.endsWith('/branches/main')) return JSON.stringify({commit: {sha: pick(c.mains || [pinned], mainReads++)}});
+                    if (path.includes('/dev-checks.yml/runs?')) return JSON.stringify({workflow_runs: [{id: 3, head_sha: pinned, event: 'push', conclusion: 'success'}]});
+                    if (path.includes('/runs?')) return JSON.stringify({workflow_runs: [{id: 2, head_sha: 'a', path: '.github/workflows/ci.yml', event: 'pull_request', conclusion: 'prCI' in c ? c.prCI : 'success'}]});
                     if (path.endsWith('/protection')) return JSON.stringify({required_status_checks: {strict: true, contexts: ['CI Gate (Test → Build → Size → Lint)']}});
-                    if (path.endsWith('/compare/main...dev')) return '{"ahead_by":1}';
-                    if (path.includes('/pulls?')) return JSON.stringify([{number: 1, head: {sha: 'a'}, base: {ref: 'main'}}]);
+                    if (path.endsWith('/compare/main...dev')) return '{"ahead_by":0}';
+                    if (path.includes('/pulls?')) return JSON.stringify([{number: 1, draft: false, head: {sha: 'a', ref: `promote/${pinned}`, repo: {full_name: 'o/r'}}, base: {ref: 'main'}}]);
                     if (path.endsWith('/pulls/1')) {
                         const i = reads++;
+                        if (i < 0) return JSON.stringify({number: 1, mergeable_state: 'unknown'});
                         return JSON.stringify({number: 1, head: {sha: pick(c.heads || ['a'], i)}, base: {ref: 'main'}, mergeable_state: pick(c.states, i)});
                     }
                     throw new Error(`Unexpected ${args}`);
@@ -342,6 +360,7 @@ test('promotion re-reads a lagging mergeable_state but never merges without clea
             }
         }
     } finally {
+        process.chdir(cwd);
         for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
         Object.assign(process.env, saved);
         rmSync(dir, { recursive: true, force: true });
