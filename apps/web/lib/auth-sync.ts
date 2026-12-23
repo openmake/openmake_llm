@@ -104,7 +104,7 @@ async function syncAuthInner(): Promise<boolean> {
     if (e instanceof ApiError && e.status === 401) {
       clearHadSession();
       if (useAppStore.getState().auth.currentUser) useAppStore.getState().setAuth({ currentUser: null, isGuestMode: true });
-    } else if (!(e instanceof ApiError) || e.status >= 500) {
+    } else if (!(e instanceof ApiError) || e.status >= 500 || e.status === 429) {
       scheduleRetry();
     }
     gaSetVisitor(null, "guest");
@@ -124,7 +124,9 @@ async function syncAuthOnce(): Promise<boolean> {
       res = await fetchMe();
       u = res?.data?.user;
     } else {
-      clearHadSession(); // refresh 수명도 끝 — 다음 마운트부터 헛 시도 없음
+      // refresh 수명도 끝 — 다음 마운트부터 헛 시도 없음. 지금 갱신하지 못한 것(429·서버 오류)은 여기로 오지 않고 던져져, 흔적을
+      // 남긴 채 잠시 뒤 다시 묻는다.
+      clearHadSession();
     }
   }
   if (!u) {
