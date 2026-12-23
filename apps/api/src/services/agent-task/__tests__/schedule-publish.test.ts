@@ -13,6 +13,7 @@ const mockLimits = {
     SCHEDULE_PUBLISH_URL_PREFIX: '/generated/reports',
     SCHEDULE_PUBLISH_FILE: 'report.html',
     SCHEDULE_PUBLISH_TZ: 'Asia/Seoul',
+    SCHEDULE_PUBLISH_MAX_BYTES: 1024,
 };
 jest.mock('../../../config/runtime-limits', () => ({ get AGENT_TASK_LIMITS() { return mockLimits; } }));
 const warn = jest.fn();
@@ -38,6 +39,7 @@ beforeEach(async () => {
         SCHEDULE_PUBLISH_URL_PREFIX: '/generated/reports',
         SCHEDULE_PUBLISH_FILE: 'report.html',
         SCHEDULE_PUBLISH_TZ: 'Asia/Seoul',
+        SCHEDULE_PUBLISH_MAX_BYTES: 1024,
     });
 });
 
@@ -82,6 +84,56 @@ describe('publishScheduleOutput — 게시 대상이 아니면 아무것도 하�
 
     it('workspace 자체가 없어도 throw 하지 않고 null', async () => {
         await expect(publishScheduleOutput('daily', path.join(scratch, 'gone'), NOW)).resolves.toBeNull();
+    });
+});
+
+describe('publishScheduleOutput — 작업이 바꿔 둘 수 있는 파일은 게시하지 않는다', () => {
+    const latest = () => fs.readFile(path.join(publishDir, 'daily', 'latest.html'), 'utf8');
+    beforeEach(async () => {
+        await fs.mkdir(path.join(publishDir, 'daily'), { recursive: true });
+        await fs.writeFile(path.join(publishDir, 'daily', 'latest.html'), 'yesterday');
+    });
+
+    it('작업 폴더 밖 파일을 가리키는 심링크는 거절하고 기존 latest 를 그대로 둔다', async () => {
+        const secret = path.join(scratch, 'secret.env');
+        await fs.writeFile(secret, 'HOST_ONLY=1');
+        await fs.symlink(secret, path.join(workspace, 'report.html'));
+        await expect(publishScheduleOutput('daily', workspace, NOW)).resolves.toBeNull();
+        expect(await latest()).toBe('yesterday');
+        expect(await fs.readdir(path.join(publishDir, 'daily'))).toEqual(['latest.html']);
+        expect(warn.mock.calls[0][0]).toContain('게시할 수 없는 산출물');
+    });
+
+    it('상위 폴더가 밖을 가리키는 심링크여도 거절한다', async () => {
+        const outside = path.join(scratch, 'outside');
+        await fs.mkdir(outside);
+        await fs.writeFile(path.join(outside, 'report.html'), 'HOST_ONLY=1');
+        await fs.symlink(outside, path.join(workspace, 'out'));
+        mockLimits.SCHEDULE_PUBLISH_FILE = 'out/report.html';
+        await expect(publishScheduleOutput('daily', workspace, NOW)).resolves.toBeNull();
+        expect(await latest()).toBe('yesterday');
+    });
+
+    it('작업 폴더 안을 가리키는 심링크는 그 파일을 게시한다', async () => {
+        await writeReport('inside', 'final.html');
+        await fs.symlink('final.html', path.join(workspace, 'report.html'));
+        await expect(publishScheduleOutput('daily', workspace, NOW)).resolves.toBe('/generated/reports/daily/latest.html');
+        expect(await latest()).toBe('inside');
+    });
+
+    it.each([
+        ['폴더', () => fs.mkdir(path.join(workspace, 'report.html'))],
+        ['상한을 넘는 파일', () => writeReport('x'.repeat(1025))],
+    ])('%s 는 게시하지 않는다', async (_n, make) => {
+        await make();
+        await expect(publishScheduleOutput('daily', workspace, NOW)).resolves.toBeNull();
+        expect(await latest()).toBe('yesterday');
+        expect(warn.mock.calls[0][0]).toContain('게시할 수 없는 산출물');
+    });
+
+    it('상한과 같은 크기는 게시한다', async () => {
+        await writeReport('x'.repeat(1024));
+        await expect(publishScheduleOutput('daily', workspace, NOW)).resolves.not.toBeNull();
     });
 });
 

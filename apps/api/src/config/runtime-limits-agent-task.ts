@@ -475,6 +475,9 @@ export const AGENT_TASK_LIMITS = {
     /** workspace 에서 게시 대상으로 집어올 산출물 파일명.
      *  AGENT_TASK_SCHEDULE_PUBLISH_FILE(기본 report.html). */
     SCHEDULE_PUBLISH_FILE: process.env.AGENT_TASK_SCHEDULE_PUBLISH_FILE || 'report.html',
+    /** 게시할 파일 크기 상한(바이트) — 넘으면 게시하지 않고 기존 latest 를 둔다(파일 전체를 메모리에 올려 복사한다).
+     *  AGENT_TASK_SCHEDULE_PUBLISH_MAX_BYTES(기본 20MB — 그림을 본문에 넣은 HTML 리포트도 들어간다). */
+    SCHEDULE_PUBLISH_MAX_BYTES: parseInt(process.env.AGENT_TASK_SCHEDULE_PUBLISH_MAX_BYTES || '', 10) || 20 * 1024 * 1024,
     /** 게시 파일명 날짜의 기준 TZ — 서버·컨테이너가 UTC 여도 날짜가 하루 밀리지 않게 명시.
      *  AGENT_TASK_SCHEDULE_PUBLISH_TZ(기본 Asia/Seoul). */
     SCHEDULE_PUBLISH_TZ: process.env.AGENT_TASK_SCHEDULE_PUBLISH_TZ || 'Asia/Seoul',
