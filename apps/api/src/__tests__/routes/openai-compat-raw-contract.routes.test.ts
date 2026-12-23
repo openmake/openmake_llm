@@ -234,6 +234,51 @@ describe.each([['로컬 모델', LOCAL_MODEL], ['외부 provider 모델', EXTERN
     });
 });
 
+describe.each([['로컬 모델', LOCAL_MODEL], ['외부 provider 모델', EXTERNAL_MODEL]])('raw 모드 계약 — 잘린 출력 — %s', (_label, model) => {
+    const toolDelta = (index: number, args: string) => sseChunk({ tool_calls: [{ index, id: `call_${index}`, type: 'function', function: { name: 'read', arguments: args } }] });
+    const cutReply = (finish: string, ...args: string[]) => (): FixtureReply => ({ kind: 'stream', chunks: [
+        reasoningChunk(), ...args.map((a, i) => toolDelta(i, a)), sseChunk({}, { finish_reason: finish }),
+    ] });
+    const both = async () => {
+        const body = { model, messages: TOOL_LOOP_MESSAGES, tools: TOOLS };
+        const chunks = sseChunks((await send({ ...body, stream: true })).text);
+        const plain = (await send(body)).body.choices[0];
+        return {
+            streamed: { ids: chunks.flatMap((c) => c.choices[0].delta.tool_calls ?? []).map((c) => c.id), finish: chunks.at(-1)!.choices[0].finish_reason },
+            plain: { ids: (plain.message.tool_calls ?? []).map((c: { id: string }) => c.id), finish: plain.finish_reason },
+        };
+    };
+    const expectBoth = async (ids: string[], finish: string) => {
+        const r = await both();
+        expect(r).toEqual({ streamed: { ids, finish }, plain: { ids, finish } });
+    };
+
+    it('인자가 잘린 호출은 내보내지 않고 length 로 끝낸다', async () => {
+        reply = cutReply('length', '{"path":"a');
+        await expectBoth([], 'length');
+    });
+    it('잘리기 전에 완성된 호출은 남긴다', async () => {
+        reply = cutReply('length', '{"path":"a.txt"}', '{"path":"b');
+        await expectBoth(['call_0'], 'length');
+    });
+    it('상류가 tool_calls 로 끝냈다고 해도 인자가 깨졌으면 length 다', async () => {
+        reply = cutReply('tool_calls', '{"path":"a');
+        await expectBoth([], 'length');
+    });
+    it('인자가 오기 전에 상한에 닿은 마지막 호출도 뺀다', async () => {
+        reply = cutReply('length', '{"path":"a.txt"}', '');
+        await expectBoth(['call_0'], 'length');
+    });
+    it('인자 없는 정상 호출은 그대로 tool_calls 다', async () => {
+        reply = cutReply('tool_calls', '');
+        await expectBoth(['call_0'], 'tool_calls');
+    });
+    it('도구 없이 본문만 잘려도 length 다', async () => {
+        reply = () => ({ kind: 'stream', chunks: [reasoningChunk(), sseChunk({ content: '잘린 본' }, { finish_reason: 'length' })] });
+        await expectBoth([], 'length');
+    });
+});
+
 describe('스트리밍 tool_calls 의 index', () => {
     const calls = ['call_1', 'call_2'].map((id) => ({ id, type: 'function' as const, function: { name: 'read', arguments: '{}' } }));
 

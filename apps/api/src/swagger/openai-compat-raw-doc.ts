@@ -29,10 +29,11 @@ export const RAW_MODE_DESCRIPTION = [
         + '- Streaming: the first chunk has `delta.role`, text arrives as `delta.content`, then all tool calls arrive complete in one '
         + '`delta.tool_calls` chunk (`index`, `id`, `type`, `function.name`, full `function.arguments` string). The last chunk has `finish_reason` '
         + '(`tool_calls`, `length` or `stop`) and `usage`, followed by `data: [DONE]`.\n'
+        + '- Truncated output: `finish_reason` is `length`. A tool call whose arguments were cut off is left out; calls completed before the cut are kept. '
+        + '`tool_calls` therefore means every call is complete.\n'
         + '- A failure after streaming started is sent as `data: {"error": {...}}` followed by `data: [DONE]`, without a `finish_reason`.',
     'Current limits of raw mode (may be lifted; do not rely on them):',
     '- `tool_choice`, `top_p` and `stop` are not forwarded to external provider models.\n'
-        + '- Tool call arguments that are not valid JSON (for example cut off by `max_tokens`) arrive as `{}`, and `finish_reason` is still `tool_calls`.\n'
         + '- With a local model that returns no separate reasoning, text written before the tool calls may be missing from the response.\n'
         + '- Only text content is forwarded; image parts are dropped.\n'
         + '- For the default local model, the oldest messages may be dropped when the prompt exceeds the server context budget.',

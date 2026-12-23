@@ -92,9 +92,24 @@ type OpenAIToolCall = { id: string; type: 'function'; function: { name: string; 
 interface RawResult {
     content: string;
     thinking?: string;
+    /** 인자가 온전한 호출만 — 잘린 호출은 dropIncompleteCalls 가 뺀다 */
     toolCalls: OpenAIToolCall[];
     usage: UsageMetrics;
-    finishReason: 'stop' | 'length' | 'tool_calls' | 'error';
+    finishReason: 'stop' | 'length' | 'tool_calls';
+}
+
+/**
+ * PURE: 출력이 잘려 인자가 불완전한 호출을 뺀다. 어댑터는 깨진 인자를 `{}` 로 바꿔 주므로 그대로 내보내면 클라이언트가 빈 인자로 실행한다.
+ * 출력 상한에 닿은 턴의 **마지막** 호출이 빈 인자면 인자가 오기 전에 잘린 것으로 본다(인자 없는 호출과 구분할 수 없어 안전한 쪽).
+ * 하나라도 빠졌으면 상류가 다른 사유를 줬어도 finish 는 length 다 — 도구 호출이 완성됐다는 tool_calls 로 끝내지 않는다.
+ */
+export function dropIncompleteCalls(
+    calls: Array<{ call: OpenAIToolCall; invalid: boolean }>, hitLimit: boolean,
+): { toolCalls: OpenAIToolCall[]; finishReason: 'length' | 'tool_calls' | 'stop' } {
+    const complete = calls.filter(({ call, invalid }, i) =>
+        !invalid && !(hitLimit && i === calls.length - 1 && call.function.arguments === '{}'));
+    const cut = hitLimit || complete.length < calls.length;
+    return { toolCalls: complete.map(({ call }) => call), finishReason: cut ? 'length' : complete.length > 0 ? 'tool_calls' : 'stop' };
 }
 
 interface RawTarget {
@@ -172,7 +187,7 @@ export async function handleRawCompletion(
     const promptTokens = result.usage.prompt_tokens ?? OpenAICompatService.estimateTokens(messages.map((m) => m.content).join('\n'));
     const completionTokens = result.usage.completion_tokens ?? OpenAICompatService.estimateTokens(result.content);
     const usage = { prompt_tokens: promptTokens, completion_tokens: completionTokens, total_tokens: promptTokens + completionTokens };
-    const finish = result.toolCalls.length > 0 ? 'tool_calls' : result.finishReason === 'length' ? 'length' : 'stop';
+    const finish = result.finishReason;
     log.info(`raw ${target.kind} ${body.model} ${Date.now() - startedAt}ms in=${promptTokens} out=${completionTokens} finish=${finish}`);
 
     if (body.stream === true) {
@@ -233,9 +248,12 @@ async function callTarget(
         return {
             content: r.content,
             thinking: r.thinking ?? (thinking || undefined),
-            toolCalls: (r.toolCalls ?? []).map((t) => ({ id: t.id, type: 'function', function: { name: t.name, arguments: JSON.stringify(t.args ?? {}) } })),
             usage: r.usage ?? {},
-            finishReason: r.finishReason === 'length' ? 'length' : r.finishReason === 'tool_calls' ? 'tool_calls' : r.finishReason === 'error' ? 'error' : 'stop',
+            // 어댑터의 finishReason 은 계산값이라 상한 도달이 stop·tool_calls 로 보인다 — 상류 원문도 함께 본다
+            ...dropIncompleteCalls((r.toolCalls ?? []).map((t) => ({
+                call: { id: t.id, type: 'function', function: { name: t.name, arguments: JSON.stringify(t.args ?? {}) } },
+                invalid: t.argumentsInvalid === true,
+            })), r.finishReason === 'length' || r.upstreamFinishReason === 'length'),
         };
     }
 
@@ -247,21 +265,22 @@ async function callTarget(
         (token) => { if (token) onToken(token); },
         { tools: opts.tools, tool_choice: body.tool_choice, signal },
     );
-    const toolCalls: OpenAIToolCall[] = (r.tool_calls ?? []).map((t, i) => {
+    const calls = (r.tool_calls ?? []).map((t, i): { call: OpenAIToolCall; invalid: boolean } => {
         const tc = t as unknown as { id?: string; function?: { name?: string; arguments?: unknown } };
         const args = tc.function?.arguments;
         return {
-            id: tc.id ?? `call_${i}`,
-            type: 'function',
-            function: { name: tc.function?.name ?? '', arguments: typeof args === 'string' ? args : JSON.stringify(args ?? {}) },
+            call: {
+                id: tc.id ?? `call_${i}`,
+                type: 'function',
+                function: { name: tc.function?.name ?? '', arguments: typeof args === 'string' ? args : JSON.stringify(args ?? {}) },
+            },
+            invalid: t.argumentsInvalid === true,
         };
     });
-    const fr = r.metrics?.finish_reason;
     return {
         content: r.content ?? '',
         thinking: r.thinking,
-        toolCalls,
         usage: r.metrics ?? {},
-        finishReason: fr === 'length' ? 'length' : toolCalls.length > 0 ? 'tool_calls' : 'stop',
+        ...dropIncompleteCalls(calls, r.metrics?.finish_reason === 'length'),
     };
 }
