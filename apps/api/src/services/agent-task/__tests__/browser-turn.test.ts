@@ -53,7 +53,7 @@ describe('assignBrowserCallIds', () => {
 });
 
 describe('normalizeTurnToolCalls — 공유 브라우저 여부', () => {
-    const base = { finalTurnReason: null, taskId: 't', turn: 2, conversation: [], stepNumber: 1, emitStep: jest.fn() };
+    const base = { finalTurnReason: null, taskId: 't', userId: 'u', turn: 2, conversation: [], stepNumber: 1, emitStep: jest.fn() };
 
     it('로컬 실행기 등 공유 브라우저가 아니면 id 를 바꾸지 않고 행도 넣지 않는다', async () => {
         const result = { content: '', tool_calls: [call('call_9', 'browser')] };

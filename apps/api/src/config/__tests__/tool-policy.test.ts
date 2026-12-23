@@ -67,6 +67,11 @@ describe('isThirdPartyTool', () => {
         expect(isThirdPartyTool('web_search')).toBe(false);
         expect(isThirdPartyTool('bash')).toBe(false);
     });
+    it('별칭 꼴(mcp__서버__도구)도 외부 MCP 서버 도구다 — 실행 단계에서 풀릴 수 있다', () => {
+        expect(isThirdPartyTool('mcp__notion__create_page')).toBe(true);
+        expect(isThirdPartyTool('mcp__plugin_acme_notion__create_page')).toBe(true);
+        expect(isThirdPartyTool('mcp_list_resources')).toBe(false);
+    });
     it('범용 MCP 실행기 mcp_call 은 인자와 무관하게 외부 MCP 서버 도구다 — 목록 조회(mcp_list_tools)는 아니다', () => {
         expect(isThirdPartyTool('mcp_call', { server: 'x', tool: 'y' })).toBe(true);
         expect(isThirdPartyTool('mcp_call')).toBe(true);

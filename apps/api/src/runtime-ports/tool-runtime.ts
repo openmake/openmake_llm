@@ -120,6 +120,11 @@ export interface ToolRuntime {
      */
     normalizeToolCall(name: string, args: Record<string, unknown>): { name: string; args: Record<string, unknown> };
     /**
+     * 모델이 부른 이름이 실제로 실행될 이름 — 별칭이면 이 사용자의 도구 이름으로 풀고, 풀 것이 없으면 입력 그대로다. 승인 판정·기록이
+     * 실행과 같은 이름을 보게 도구 루프가 판정 전에 부른다(tool-contract/canonical-tool-name). 선택 — 별칭이 없는 런타임에는 없다.
+     */
+    resolveCallName?(userId: string, name: string): Promise<string>;
+    /**
      * 이 호출이 실제로 갈 외부 서버 — 실행 경로와 같은 해석(메타 도구의 서버 인자·별칭·사용자 서버 우선)이다. 채팅 승인의 "이 대화에서
      * 이 서버 계속 허용" 이 묶음을 정할 때 쓴다. 외부 서버 호출이 아니거나 어느 서버인지 하나로 정해지지 않으면 null(호출부는 묻는다).
      * 선택 — 외부 서버가 없는 런타임에는 없다.

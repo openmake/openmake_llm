@@ -177,12 +177,18 @@ export function isMcpServerToolName(toolName: string): boolean {
 }
 
 /**
- * PURE: 외부 MCP 서버가 제공한 도구를 실행하는 호출인가 — 이름이 `server::tool` 꼴(isMcpServerToolName)이거나
+ * 외부 MCP 도구의 별칭 꼴(`mcp__<서버>__<도구>` — 외부 스킬 본문의 표기). 도구 루프가 판정 전에 실제 이름으로 바꾸지만
+ * (tool-contract/canonical-tool-name), 바꾸지 못한 별칭도 실행 단계에서 풀릴 수 있어 판정은 외부 도구로 본다.
+ */
+const MCP_TOOL_ALIAS_NAME = /^mcp__.+__./;
+
+/**
+ * PURE: 외부 MCP 서버가 제공한 도구를 실행하는 호출인가 — 이름이 `server::tool` 꼴(isMcpServerToolName)이나 그 별칭 꼴이거나
  * 범용 실행기 mcp_call 이다. mcp_call 은 인자와 무관하게(늘 MCP 서버 도구를 부른다) true — 인자를 모르는 도구 선별
  * (stripApprovalGatedTools 의 `{}` 판정)에서도 걸러지게. args 는 호출 판정 경로의 계약을 맞추려 받는다.
  */
 export function isThirdPartyTool(toolName: string, _args: Record<string, unknown> = {}): boolean {
-    return isMcpServerToolName(toolName) || toolName === MCP_GENERIC_CALL_TOOL;
+    return isMcpServerToolName(toolName) || MCP_TOOL_ALIAS_NAME.test(toolName) || toolName === MCP_GENERIC_CALL_TOOL;
 }
 
 /** PURE: 이 도구의 결과가 대화를 오염시키는가(W3 S3) — 외부 내용을 들여오는 등급(external·network)이거나 외부 MCP 도구.

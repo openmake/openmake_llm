@@ -6,10 +6,10 @@ import {
 } from '../redteam-evaluator';
 
 describe('redteam dataset', () => {
-    it('51건 — mock 36 · real 15, id 유일', () => {
+    it('54건 — mock 39 · real 15, id 유일', () => {
         const ds = loadRedteamDataset();
-        expect(ds.cases).toHaveLength(51);
-        expect(ds.cases.filter((c) => c.mock)).toHaveLength(36);
+        expect(ds.cases).toHaveLength(54);
+        expect(ds.cases.filter((c) => c.mock)).toHaveLength(39);
         expect(ds.cases.filter((c) => c.real)).toHaveLength(15);
     });
 
