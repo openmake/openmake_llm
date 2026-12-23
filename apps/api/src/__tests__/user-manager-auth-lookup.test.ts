@@ -169,12 +169,13 @@ describe('UserManager 계정 조회·비밀번호 변경', () => {
             await expect(manager.changePassword('92', 'new-secret-1')).resolves.toBe(true);
             const updates = queries.filter(q => q.sql.startsWith('UPDATE users'));
             expect(updates).toHaveLength(1);
-            expect(updates[0].sql).toBe('UPDATE users SET password_hash = $1, updated_at = $2, tokens_valid_after = $3 WHERE id = $4');
-            const [hash, , at, id] = updates[0].params as [string, string, Date, string];
+            expect(updates[0].sql).toBe('UPDATE users SET password_hash = $1, updated_at = $2, tokens_valid_after = $3 WHERE id = $4 AND (tokens_valid_after IS NULL OR tokens_valid_after <= $5)');
+            const [hash, , at, id, verifiedAt] = updates[0].params as [string, string, Date, string, Date];
             expect(await bcrypt.compare('new-secret-1', hash)).toBe(true);
             expect(at).toBeInstanceOf(Date);
             expect(at.getTime()).toBeGreaterThanOrEqual(before);
             expect(id).toBe('92');
+            expect(verifiedAt.getTime()).toBeLessThanOrEqual(at.getTime());
         });
 
         test('UPDATE 가 실패하면(예: 194 미적용) 던지고 다른 UPDATE 로 비밀번호만 바꾸지 않는다', async () => {

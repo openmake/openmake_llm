@@ -90,6 +90,7 @@ function makePublicUser(overrides: Partial<PublicUser> = {}): PublicUser {
         id: 'user-001',
         email: 'user@example.com',
         role: 'user',
+        is_active: true,
         created_at: '2026-01-01T00:00:00.000Z',
         ...overrides,
     } as PublicUser;
@@ -273,6 +274,7 @@ describe('AuthService', () => {
 
         test('성공 시 success=true, token, user를 반환한다', async () => {
             mockAuthenticate.mockResolvedValue(makePublicUser());
+            mockGetUserById.mockResolvedValue(makePublicUser());
             const result = await service.login({ email: 'user@example.com', password: VALID_PASSWORD });
             expect(result.success).toBe(true);
             expect(result.token).toBe('jwt-token-abc');
@@ -282,8 +284,20 @@ describe('AuthService', () => {
         test('성공 시 generateToken이 user와 함께 호출된다', async () => {
             const user = makePublicUser();
             mockAuthenticate.mockResolvedValue(user);
-            await service.login({ email: 'user@example.com', password: VALID_PASSWORD });
-            expect(generateToken).toHaveBeenCalledWith(user);
+            mockGetUserById.mockResolvedValue(user);
+            const result = await service.login({ email: 'user@example.com', password: VALID_PASSWORD });
+            expect(generateToken).toHaveBeenCalledWith(user, result.issuedAtSec);
+        });
+
+        test.each([
+            ['무효화 시각이 바뀌었으면', { tokens_valid_after: new Date().toISOString() }],
+            ['비활성으로 바뀌었으면', { is_active: false }],
+        ])('비밀번호를 맞춘 뒤 다시 읽은 계정의 %s 같은 문구로 거절한다(보안 점검 G-3)', async (_name, changed) => {
+            mockAuthenticate.mockResolvedValue(makePublicUser());
+            mockGetUserById.mockResolvedValue({ ...makePublicUser(), ...changed });
+            const result = await service.login({ email: 'user@example.com', password: VALID_PASSWORD });
+            expect(result).toEqual({ success: false, error: '이메일 또는 비밀번호가 올바르지 않습니다' });
+            expect(generateToken).not.toHaveBeenCalled();
         });
     });
 
@@ -332,7 +346,7 @@ describe('AuthService', () => {
             mockAuthenticate.mockResolvedValue(makePublicUser());
             mockChangePassword.mockResolvedValue(true);
             await service.changePassword(baseData);
-            expect(mockChangePassword).toHaveBeenCalledWith('user-001', 'NewSecure@456');
+            expect(mockChangePassword).toHaveBeenCalledWith('user-001', 'NewSecure@456', expect.any(Date));
         });
 
         // 보안 점검 A2 — 비밀번호를 바꾸면 그 전에 발급된 토큰·세션은 모두 못 쓴다. 토큰 무효화 기준 시각은

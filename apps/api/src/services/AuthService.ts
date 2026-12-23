@@ -14,6 +14,7 @@ import { PASSWORD_POLICY } from '../config/runtime-limits';
 import { getPool } from '../data/models/unified-database';
 import { withTransaction } from '../data/retry-wrapper';
 import { CURRENT_POLICY_VERSION } from '../config/policy';
+import { isSameInvalidation, tokenIssueTime } from '../auth/token-invalidation';
 import { getToolRuntime } from '../runtime-ports/tool-runtime';
 import { getAgeThreshold, calculateAge } from '../config/age-thresholds';
 
@@ -78,6 +79,8 @@ interface AuthResult {
     locked?: boolean;
     /** OAuth — 이 로그인이 먼저 만들어진 계정의 통로를 닫았다(보안 점검 G-1). 첫 화면이 주인에게 알린다 */
     accountReset?: boolean;
+    /** 비밀번호 로그인 — access 토큰의 iat. 컨트롤러가 refresh 토큰에도 같은 값을 쓴다(응답에는 싣지 않는다) */
+    issuedAtSec?: number;
 }
 
 /**
@@ -266,10 +269,18 @@ export class AuthService {
             return { success: false, error: '이메일 또는 비밀번호가 올바르지 않습니다', locked };
         }
 
-        const token = generateToken(user);
+        // 보안 점검 G-3 — 비밀번호를 비교하는 사이 이메일 주인의 로그인이 그 비밀번호를 폐기했을 수 있다. 발급 직전에 다시 읽고,
+        // 읽은 뒤에 폐기돼도 새 토큰이 거부되도록 읽기 전 시각을 iat 로 쓴다.
+        const issuedAtSec = tokenIssueTime();
+        const current = await this.userManager.getUserById(user.id);
+        if (!current?.is_active || !isSameInvalidation(current.tokens_valid_after, user.tokens_valid_after)) {
+            return { success: false, error: '이메일 또는 비밀번호가 올바르지 않습니다' };
+        }
+
+        const token = generateToken(user, issuedAtSec);
         log.info(`로그인 성공: ${email}`);
 
-        return { success: true, token, user };
+        return { success: true, token, user, issuedAtSec };
     }
 
     /**
@@ -288,17 +299,18 @@ export class AuthService {
         }
 
         // 현재 비밀번호 확인
+        const verifiedAt = new Date();
         const user = await this.userManager.authenticate(currentEmail, currentPassword);
         if (!user) {
             return { success: false, error: '현재 비밀번호가 올바르지 않습니다' };
         }
 
-        const success = await this.userManager.changePassword(userId, newPassword);
-        if (success) {
-            // 보안 점검 A2 — 이전에 발급된 토큰(이 요청의 토큰 포함)은 위 UPDATE 가 tokens_valid_after 로 함께 끊었다.
-            // 남은 리프레시 세션도 정리한다. 비밀번호를 바꾼 기기의 새 토큰은 컨트롤러(PUT /api/auth/password)가 발급한다.
-            clearSessionsForUser(userId);
-        }
+        // 확인한 뒤 그 비밀번호가 폐기됐으면 바꾸지 않는다 — 먼저 가입한 사람이 새 비밀번호를 심지 못하게(보안 점검 G-3)
+        const success = await this.userManager.changePassword(userId, newPassword, verifiedAt);
+        if (!success) return { success: false, error: '현재 비밀번호가 올바르지 않습니다' };
+        // 보안 점검 A2 — 이전에 발급된 토큰(이 요청의 토큰 포함)은 위 UPDATE 가 tokens_valid_after 로 함께 끊었다.
+        // 남은 리프레시 세션도 정리한다. 비밀번호를 바꾼 기기의 새 토큰은 컨트롤러(PUT /api/auth/password)가 발급한다.
+        clearSessionsForUser(userId);
         return { success };
     }
 

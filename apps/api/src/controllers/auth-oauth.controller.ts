@@ -12,7 +12,7 @@ import { Request, Response, Router } from 'express';
 import { getAuthService } from '../services/AuthService';
 import type { OAuthTokenResponse, GoogleUserInfo, GitHubUser, GitHubEmail, KakaoUserInfo } from '../auth/types';
 import { setTokenCookie, setRefreshTokenCookie, generateRefreshToken, generateToken, optionalAuth } from '../auth';
-import { isIssuedBeforeInvalidation } from '../auth/token-invalidation';
+import { isIssuedBeforeInvalidation, tokenIssueTime } from '../auth/token-invalidation';
 import { getUserManager } from '../data/user-manager';
 import { createLogger } from '../utils/logger';
 import { success, badRequest, unauthorized, serviceUnavailable, internalError } from '../utils/api-response';
@@ -136,6 +136,7 @@ class AuthOAuthController {
                 return;
             }
 
+            const issuedAtSec = tokenIssueTime();
             const user = await getUserManager().getUserById(entry.userId);
             if (!user || !user.is_active) {
                 this.auditMobileExchange(req, false, entry.userId, 'user_not_found_or_inactive');
@@ -149,8 +150,8 @@ class AuthOAuthController {
                 return;
             }
 
-            const token = generateToken(user);
-            const refreshToken = generateRefreshToken(user);
+            const token = generateToken(user, issuedAtSec);
+            const refreshToken = generateRefreshToken(user, issuedAtSec);
             this.auditMobileExchange(req, true, user.id, entry.provider);
             auditLoginSucceeded(req, user, { method: 'exchange', provider: entry.provider });
             log.info(`[OAuth] 모바일 exchange 성공: ${user.email} (${entry.provider})`);
