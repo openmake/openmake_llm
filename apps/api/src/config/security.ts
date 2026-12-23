@@ -20,6 +20,19 @@ export const SSRF_LIMITS = {
     REQUEST_TIMEOUT_MS: 30_000,
 } as const;
 
+function positiveIntEnv(name: string, fallback: number): number {
+    const value = Number(process.env[name]);
+    return Number.isInteger(value) && value > 0 ? value : fallback;
+}
+
+/** 주소 고정 프록시(security/pinned-forward-proxy) 하나의 상한 — 브라우저 실행마다 프록시를 하나 띄우므로 실행 한 번의 상한이다 */
+export const PINNED_PROXY_LIMITS = {
+    /** 동시에 여는 연결 — 브라우저 쪽과 목적지 쪽을 따로 센다(Chrome 은 프록시 하나에 32개까지 연다) */
+    MAX_CONNECTIONS: positiveIntEnv('PINNED_PROXY_MAX_CONNECTIONS', 64),
+    /** 주고받는 본문의 합(바이트) — 넘으면 열린 연결을 모두 끊고 더 받지 않는다 */
+    MAX_TOTAL_BYTES: positiveIntEnv('PINNED_PROXY_MAX_TOTAL_BYTES', 200 * 1024 * 1024),
+};
+
 /**
  * SSRF 가드(security/ssrf-guard)가 던지는 차단 오류의 머리 — `SSRF blocked: <사유>`.
  * 이 머리가 곧 표지다: 감사(security-audit `isSsrfBlockedError`)·설치 원본 오류·확장 원격 MCP 등록이 차단을 알아보고,
