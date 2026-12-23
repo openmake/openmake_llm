@@ -365,11 +365,17 @@ export async function consumeMobileExchangeCode(code: string): Promise<{ userId:
     return entry;
 }
 
+/** 로그인 뒤 돌아갈 화면 — 이 로그인이 먼저 만들어진 계정의 통로를 닫았으면 첫 화면이 주인에게 알리게 한다(웹 app/providers.tsx) */
+export function oauthReturnPath(result: { accountReset?: boolean }): string {
+    return result.accountReset ? '/?auth=callback&account=reset' : '/?auth=callback';
+}
+
 export function sendOAuthSuccessRedirect(res: Response, path: string): void {
+    const href = path.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
     res.status(200).type('html').send(
         '<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8">' +
-        `<meta http-equiv="refresh" content="0;url=${path}">` +
+        `<meta http-equiv="refresh" content="0;url=${href}">` +
         '<title>로그인 완료</title></head>' +
-        `<body style="font-family:sans-serif">로그인 완료. 이동 중…<br><a href="${path}">계속하기</a></body></html>`,
+        `<body style="font-family:sans-serif">로그인 완료. 이동 중…<br><a href="${href}">계속하기</a></body></html>`,
     );
 }

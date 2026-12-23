@@ -10,6 +10,11 @@ export function getScheduleDisabledReason(failures: number, failureClass: string
     return `실행이 연속 ${failures}회 실패해 자동으로 꺼졌습니다 (${failureClass})`;
 }
 
+/** 이메일 주인이 처음 확인되면서 꺼진 예약의 사유(보안 점검 G-1). */
+export function getScheduleOwnerChangedReason(): string {
+    return '이메일 주인이 처음 확인되어, 그 전에 만들어진 예약을 껐습니다. 내용을 확인한 뒤 다시 켜세요';
+}
+
 /** 예약 자동 비활성 알림. */
 export function getScheduleDisabledPush(goal: string, failures: number): { title: string; body: string; url: string } {
     return {

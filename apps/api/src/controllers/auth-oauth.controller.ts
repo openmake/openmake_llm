@@ -25,7 +25,7 @@ import { validate } from '../middlewares/validation';
 import { mobileExchangeSchema } from '../schemas';
 import {
     generateSecureState, validateAndConsumeState, buildRedirectUri, redirectToCanonicalLogin,
-    sendOAuthSuccessRedirect, issueMobileExchangeRedirect, issueSsoExchangeRedirect, consumeMobileExchangeCode,
+    sendOAuthSuccessRedirect, oauthReturnPath, issueMobileExchangeRedirect, issueSsoExchangeRedirect, consumeMobileExchangeCode,
 } from './auth-oauth-helpers';
 import { auditLoginSucceeded } from './auth-login-audit';
 
@@ -323,7 +323,7 @@ class AuthOAuthController {
             setTokenCookie(res, result.token);
             setRefreshTokenCookie(res, generateRefreshToken(result.user));
             auditLoginSucceeded(req, result.user, { method: 'oauth', provider: 'google' });
-            sendOAuthSuccessRedirect(res, '/?auth=callback');
+            sendOAuthSuccessRedirect(res, oauthReturnPath(result));
         } catch (error) {
             log.error('[OAuth Google Callback] 오류:', error);
             res.redirect('/login?error=oauth_failed');
@@ -432,7 +432,7 @@ class AuthOAuthController {
             setTokenCookie(res, result.token);
             setRefreshTokenCookie(res, generateRefreshToken(result.user));
             auditLoginSucceeded(req, result.user, { method: 'oauth', provider: 'github' });
-            sendOAuthSuccessRedirect(res, '/?auth=callback');
+            sendOAuthSuccessRedirect(res, oauthReturnPath(result));
         } catch (error) {
             log.error('[OAuth GitHub Callback] 오류:', error);
             res.redirect('/login?error=oauth_failed');
@@ -558,7 +558,7 @@ class AuthOAuthController {
             setTokenCookie(res, result.token);
             setRefreshTokenCookie(res, generateRefreshToken(result.user));
             auditLoginSucceeded(req, result.user, { method: 'oauth', provider: 'kakao' });
-            sendOAuthSuccessRedirect(res, '/?auth=callback');
+            sendOAuthSuccessRedirect(res, oauthReturnPath(result));
         } catch (error) {
             log.error('[OAuth Kakao Callback] 오류:', error);
             res.redirect('/login?error=oauth_failed');

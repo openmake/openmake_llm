@@ -35,7 +35,7 @@ import { containsPattern, LIKE_ESCAPE } from '../utils/sql-like';
 import { buildUpdateUserStatement } from './user-manager-update';
 import { createUserInsertFailure } from './user-manager-username-conflict';
 import { removeUserMessageImages } from './message-images';
-import { markEmailVerified, resetUnverifiedAccount } from './user-email-verification';
+import { markEmailVerified, resetUnverifiedAccount, type UnverifiedResetResult } from './user-email-verification';
 
 const logger = createLogger('UserManager');
 
@@ -455,8 +455,8 @@ class UserManagerImpl {
         return emitRevokedIfUpdated(result.rowCount, userId, 'password_changed');
     }
 
-    /** 미확인 계정에 OAuth 로그인이 붙을 때 기존 비밀번호·토큰·API 키를 폐기한다(보안 점검 A1-1). 이미 확인됐으면 null. */
-    async resetUnverifiedAccount(userId: string): Promise<{ revokedApiKeys: number } | null> {
+    /** 미확인 계정에 OAuth 로그인이 붙을 때 기존 자격증명과 실행 통로를 폐기한다(보안 점검 A1-1·G-1). 이미 확인됐으면 null. */
+    async resetUnverifiedAccount(userId: string): Promise<UnverifiedResetResult | null> {
         return resetUnverifiedAccount(userId, BCRYPT_ROUNDS);
     }
 

@@ -15,6 +15,7 @@ import { rememberReturnPath, safeReturnPath, takeReturnPath } from '../../apps/w
 import LoginPage from '../../apps/web/app/login/page';
 import { Providers } from '../../apps/web/app/providers';
 import { useAppStore } from '../../apps/web/lib/store';
+import { connectToastHost, type ToastRequest } from '../../apps/web/lib/toast';
 
 const PREVIEW_ID = '0b7f0a0e-1111-4222-8333-944445555666';
 const SHARE_ID = '1b7f0a0e-1111-4222-8333-944445555666';
@@ -324,6 +325,39 @@ test('OAuth 복귀(/?auth=callback) 뒤 로그인이 확인되면 보관한 공�
       assert.deepEqual(s.nav, expected, `${url} ${stored} ${signedIn}`);
       assert.equal(sessionStorage.getItem(RETURN_KEY), null, '어느 경우든 보관값은 지운다');
     } finally {
+      await s.cleanup();
+    }
+  }
+});
+
+test('OAuth 복귀가 계정 보호 조치를 알리면(account=reset) 닫을 때까지 남는 알림을 한 번 띄운다', async () => {
+  const me = () => ok({ user: { id: 7, email: 'u@example.com', username: 'u', role: 'user' }, activeOrganization: null });
+  const cases: Array<[string, boolean, number]> = [
+    ['http://localhost/?auth=callback&account=reset', true, 1],
+    ['http://localhost/?auth=callback', true, 0],
+    ['http://localhost/?auth=callback&account=reset', false, 0],
+    ['http://localhost/?account=reset', true, 0],
+  ];
+  for (const [url, signedIn, expected] of cases) {
+    const s = setup(url);
+    const shown: ToastRequest[] = [];
+    const disconnect = connectToastHost((request) => { shown.push(request); });
+    try {
+      (s.dom.window as any).matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
+      useAppStore.setState({ auth: { currentUser: null, isGuestMode: true } });
+      s.setHandler((c) => (c.path === '/api/auth/me' ? (signedIn ? me() : ok({ user: null })) : ok({})));
+      await s.render(<Providers><div /></Providers>);
+      await s.flush();
+      const notices = shown.filter((r) => r.id === 'account-reset');
+      assert.equal(notices.length, expected, `${url} ${signedIn}`);
+      if (expected) {
+        assert.equal(notices[0].tone, 'error');
+        assert.equal(notices[0].message, messages.auth.accountReset.message);
+        assert.equal(notices[0].detail, messages.auth.accountReset.detail);
+        assert.equal(s.dom.window.location.search, '', '새로고침에 다시 뜨지 않는다');
+      }
+    } finally {
+      disconnect();
       await s.cleanup();
     }
   }

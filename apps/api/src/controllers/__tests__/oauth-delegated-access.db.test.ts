@@ -1,0 +1,288 @@
+/**
+ * 미확인 계정에 이메일 주인이 처음 OAuth 로 들어올 때 로그인 없이 실행되는 통로를 닫는다(보안 점검 G-1·G-3)
+ * — 실제 Postgres(TEST_DATABASE_URL — 일회용 DB 전용, 없으면 skip).
+ *
+ *  ① OAuth 로그인 기록이 없으면 트리거·예약·도구 서버·외부 키·푸시·공유·작업을 닫고, 내용물은 남긴다
+ *  ② 기록이 있으면(주인이 쓰던 계정) 비밀번호·토큰·API 키만 폐기한다
+ *  ③ 비밀번호 세션으로 받은 기록은 근거가 아니다
+ *  ④ 기록 조회가 실패하면 닫는다 · add-on 을 불러오지 못하면 로그인을 거절한다
+ *  ⑤ 폐기와 같은 초에 발급된 토큰, 폐기 도중에 끝난 요청이 만든 키도 살아남지 않는다
+ */
+import express from 'express';
+import request from 'supertest';
+import cookieParser from 'cookie-parser';
+import jwt from 'jsonwebtoken';
+import { Pool } from 'pg';
+import { randomUUID } from 'node:crypto';
+
+const CONN = process.env.TEST_DATABASE_URL;
+const TAG = randomUUID().replace(/-/g, '').slice(0, 10);
+
+let mockPool: Pool;
+jest.mock('../../data/models/unified-database', () => ({
+    ...jest.requireActual('../../data/models/unified-database'),
+    getPool: () => mockPool,
+}));
+const mockLogAudit = jest.fn().mockResolvedValue(undefined);
+jest.mock('../../services/AuditService', () => ({ getAuditService: () => ({ logAudit: (...a: unknown[]) => mockLogAudit(...a) }) }));
+// 발화는 작업 실행까지 이어진다 — 서명 검증을 통과했는지만 본다
+jest.mock('../../services/agent-task/trigger-service', () => ({
+    ...jest.requireActual('../../services/agent-task/trigger-service'),
+    fireTrigger: jest.fn().mockResolvedValue({ taskId: 'task-fired', queued: true }),
+}));
+const mockStopTasks = jest.fn().mockResolvedValue(undefined);
+jest.mock('../../services/agent-task/stop-cancelled-tasks', () => ({ stopCancelledTasks: (...a: unknown[]) => mockStopTasks(...a) }));
+const mockAddonModules = jest.fn();
+jest.mock('../../addon-host/addon-data', () => {
+    const actual = jest.requireActual('../../addon-host/addon-data');
+    return { ...actual, getAddonDataModules: () => mockAddonModules() ?? actual.getAddonDataModules() };
+});
+
+import { getAuthService } from '../../services/AuthService';
+import { getUserManager } from '../../data/user-manager';
+import { getConfig } from '../../config/env';
+import { getToolRuntime } from '../../runtime-ports/tool-runtime';
+import { encryptToken } from '../../utils/token-crypto';
+import { signTriggerPayload } from '../../services/agent-task/trigger-service';
+import { triggerReceiverRouter } from '../../routes/agent-task-trigger.routes';
+import { createAuthController } from '../auth.controller';
+
+const describeOrSkip = CONN ? describe : describe.skip;
+const PASSWORD = 'Secure@123';
+const TRIGGER_SECRET = 'planted-secret-planted-secret-00';
+
+describeOrSkip('이메일 주인의 첫 OAuth 로그인 — 실행 통로 닫기 (실제 Postgres)', () => {
+    let app: express.Express;
+    const created: string[] = [];
+    const releaseServers = jest.spyOn(getToolRuntime(), 'releaseServers');
+
+    const q = async (sql: string, params: unknown[] = []) => (await mockPool.query(sql, params)).rows;
+    const one = async (sql: string, params: unknown[] = []) => (await q(sql, params))[0];
+    const signUp = async (name: string) => {
+        const email = `${name}-${TAG}@example.com`;
+        const r = await getAuthService().register({ email, password: PASSWORD });
+        created.push(r.user!.id);
+        return { id: r.user!.id, email };
+    };
+    const oauth = (email: string) => getAuthService().findOrCreateOAuthUser(email, 'google');
+    const recordLogin = (userId: string, details: object, action = 'login.succeeded') =>
+        q('INSERT INTO audit_logs (action, user_id, details) VALUES ($1, $2, $3)', [action, userId, JSON.stringify(details)]);
+    const revokedDetails = () => mockLogAudit.mock.calls.map(([a]) => a).filter((a) => a.action === 'user.unverified_credentials_revoked').map((a) => a.details);
+
+    /** 선점자가 걸어 둘 수 있는 것 전부 + 남겨야 하는 내용물 */
+    const plant = async (id: string) => {
+        const ids = { trigger: randomUUID(), offTrigger: randomUUID(), schedule: randomUUID(), session: randomUUID(), server: `srv-${randomUUID()}`, globalServer: `srv-${randomUUID()}` };
+        const secret = encryptToken(TRIGGER_SECRET);
+        await q(`INSERT INTO agent_task_triggers (id, user_id, template_id, name, secret_encrypted, enabled) VALUES ($1, $3, 'tpl', 'a', $4, TRUE), ($2, $3, 'tpl', 'b', $4, FALSE)`, [ids.trigger, ids.offTrigger, id, secret]);
+        await q(`INSERT INTO agent_task_schedules (id, user_id, goal, interval_seconds, next_run_at) VALUES ($1, $2, 'g', 3600, NOW() + INTERVAL '1 hour')`, [ids.schedule, id]);
+        for (const [server, visibility] of [[ids.server, 'user_private'], [ids.globalServer, 'global']]) {
+            await q(`INSERT INTO mcp_servers (id, name, transport_type, url, enabled, user_id, visibility, manifest_meta) VALUES ($1, $1, 'streamable-http', 'https://example.com/mcp', TRUE, $2, $3, '{"serverKey":"k"}')`, [server, id, visibility]);
+            await q(`INSERT INTO mcp_oauth_credentials (mcp_server_id, user_id) VALUES ($1, $2)`, [server, id]);
+        }
+        await q(`INSERT INTO user_external_api_keys (user_id, provider_id, sdk_type, display_name, base_url, encrypted_key, key_prefix) VALUES ($1, 'p', 'openai-compatible', 'p', 'https://example.com', 'x', 'x')`, [id]);
+        await q(`INSERT INTO push_subscriptions_store (user_key, endpoint, p256dh, auth_key, user_id) VALUES ($1, 'https://example.com/push', 'a', 'b', $2)`, [`${id}:push`, id]);
+        await q(`INSERT INTO mobile_push_tokens (device_token, user_id, environment, bundle_id) VALUES ($1, $2, 'production', 'b')`, [`dev-${id}-${TAG}`, id]);
+        await q(`INSERT INTO conversation_sessions (id, user_id, title) VALUES ($1, $2, 't')`, [ids.session, id]);
+        await q(`INSERT INTO chat_approval_grants (session_id, user_id, scope_key, scope_label) VALUES ($1, $2, 's', 's')`, [ids.session, id]);
+        await q(`INSERT INTO conversation_shares (share_id, session_id, owner_user_id, visibility, share_token, snapshot, snapshot_captured_at) VALUES ($1, $1, $2, 'link', 'tok', '{}', NOW())`, [ids.session, id]);
+        await q(`INSERT INTO artifact_publications (session_id, artifact_id, owner_user_id, visibility, share_token) VALUES ($1, 'art', $2, 'link', 'tok')`, [ids.session, id]);
+        for (const status of ['running', 'queued', 'paused', 'completed']) {
+            await q(`INSERT INTO agent_tasks (id, user_id, goal, status, auto_approve) VALUES ($1, $2, 'g', $3, TRUE)`, [`${id}-${status}`, id, status]);
+        }
+        await q(`INSERT INTO agent_task_shares (share_id, task_id, owner_user_id, visibility, share_token, snapshot) VALUES ($1, $2, $3, 'link', 'tok', '{}')`, [randomUUID(), `${id}-completed`, id]);
+        await q(`INSERT INTO agent_task_approvals (approval_id, task_id, user_id, tool_name, args_hash, status, expires_at) VALUES ($1, $3, $4, 't', 'h', 'pending', NOW() + INTERVAL '1 hour'), ($2, $3, $4, 't', 'h', 'approved', NOW() + INTERVAL '1 hour')`, [randomUUID(), randomUUID(), `${id}-paused`, id]);
+        await q(`INSERT INTO user_api_keys (id, user_id, key_hash, last_4, name) VALUES ($1, $2, $1, '0000', 'k')`, [`key-${randomUUID()}`, id]);
+        // 내용물 — 지우지 않는다
+        await q(`INSERT INTO user_memories (id, user_id, content) VALUES (gen_random_uuid(), $1, 'm')`, [id]);
+        await q(`INSERT INTO user_agents (id, user_id, name, system_prompt) VALUES (gen_random_uuid(), $1, 'a', 'p')`, [id]);
+        await q(`UPDATE users SET custom_instructions = 'hello' WHERE id = $1`, [id]);
+        return ids;
+    };
+    const fire = (triggerId: string) => {
+        const body = Buffer.from('{}');
+        const ts = String(Math.floor(Date.now() / 1000));
+        return request(app).post(`/api/triggers/${triggerId}`).set('Content-Type', 'application/json')
+            .set('X-Openmake-Timestamp', ts).set('X-Openmake-Signature', signTriggerPayload(TRIGGER_SECRET, ts, body)).send('{}');
+    };
+    const openCounts = async (id: string) => one(
+        `SELECT (SELECT COUNT(*)::int FROM agent_task_triggers WHERE user_id = $1 AND enabled) AS triggers,
+                (SELECT COUNT(*)::int FROM agent_task_schedules WHERE user_id = $1 AND enabled) AS schedules,
+                (SELECT COUNT(*)::int FROM mcp_servers WHERE user_id = $1 AND visibility <> 'global' AND enabled) AS servers,
+                (SELECT COUNT(*)::int FROM mcp_oauth_credentials WHERE user_id = $1) AS server_logins,
+                (SELECT COUNT(*)::int FROM user_external_api_keys WHERE user_id = $1 AND enabled) AS external_keys,
+                (SELECT COUNT(*)::int FROM push_subscriptions_store WHERE user_id = $1) + (SELECT COUNT(*)::int FROM mobile_push_tokens WHERE user_id = $1) AS push,
+                (SELECT COUNT(*)::int FROM chat_approval_grants WHERE user_id = $1) AS grants,
+                (SELECT COUNT(*)::int FROM conversation_shares WHERE owner_user_id = $1) + (SELECT COUNT(*)::int FROM artifact_publications WHERE owner_user_id = $1)
+                    + (SELECT COUNT(*)::int FROM agent_task_shares WHERE owner_user_id = $1) AS shares,
+                (SELECT COUNT(*)::int FROM agent_tasks WHERE user_id = $1 AND status IN ('pending','queued','running','paused')) AS tasks,
+                (SELECT COUNT(*)::int FROM agent_task_approvals WHERE user_id = $1 AND status IN ('pending','approved')) AS approvals`, [id]);
+    const ALL_CLOSED = { triggers: 0, schedules: 0, servers: 0, server_logins: 0, external_keys: 0, push: 0, grants: 0, shares: 0, tasks: 0, approvals: 0 };
+    const ALL_OPEN = { triggers: 1, schedules: 1, servers: 1, server_logins: 2, external_keys: 1, push: 2, grants: 1, shares: 3, tasks: 3, approvals: 2 };
+    const apiKeys = async (id: string) => (await q('SELECT id FROM user_api_keys WHERE user_id = $1', [id])).length;
+
+    beforeAll(async () => {
+        mockPool = new Pool({ connectionString: CONN, max: 6 });
+        await getUserManager().ensureReady().catch(() => undefined);
+        app = express();
+        app.use('/api/triggers', express.raw({ type: '*/*' }), triggerReceiverRouter);
+        app.use((err: { statusCode?: number }, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+            if (!err) { next(); return; }
+            res.status(err.statusCode ?? 500).json({});
+        });
+        app.use(cookieParser());
+        app.use(express.json());
+        app.use('/api/auth', createAuthController(0));
+    });
+    beforeEach(() => { mockLogAudit.mockClear(); mockStopTasks.mockClear(); releaseServers.mockClear(); });
+    afterAll(async () => {
+        await q('DELETE FROM artifact_publications WHERE owner_user_id = ANY($1::text[])', [created]);
+        await q('DELETE FROM push_subscriptions_store WHERE user_id = ANY($1::text[])', [created]);
+        await q('DELETE FROM audit_logs WHERE user_id = ANY($1::text[])', [created]);
+        await q('DELETE FROM users WHERE id = ANY($1::text[])', [created]);
+        await mockPool.end();
+    });
+
+    it('① OAuth 로그인 기록이 없으면 통로를 모두 닫고 내용물은 남긴다', async () => {
+        const { id, email } = await signUp('planted');
+        await recordLogin(id, { method: 'password' });
+        const ids = await plant(id);
+        expect(await openCounts(id)).toEqual(ALL_OPEN);
+        expect((await fire(ids.trigger)).status).toBe(202); // 원래는 통한다
+
+        const result = await oauth(email);
+
+        expect(result).toMatchObject({ success: true, accountReset: true });
+        expect(await openCounts(id)).toEqual(ALL_CLOSED);
+        expect((await fire(ids.trigger)).status).toBe(401);
+        // 주인이 트리거를 다시 켜도 옛 비밀값은 통하지 않는다(꺼 두었던 것도)
+        await q('UPDATE agent_task_triggers SET enabled = TRUE WHERE user_id = $1', [id]);
+        expect((await fire(ids.trigger)).status).toBe(401);
+        expect((await fire(ids.offTrigger)).status).toBe(401);
+        expect((await one('SELECT disabled_reason FROM agent_task_schedules WHERE id = $1', [ids.schedule])).disabled_reason).toContain('이메일 주인');
+        // 모두가 쓰는 전역 서버는 만든 사람이 누구든 끄지 않는다
+        expect((await one('SELECT enabled FROM mcp_servers WHERE id = $1', [ids.globalServer])).enabled).toBe(true);
+
+        // 돌고 있던 몫 — 실행 중·대기 중 작업과 도구 서버 연결
+        expect(new Set(mockStopTasks.mock.calls[0][0])).toEqual(new Set(['running', 'queued', 'paused'].map((s) => `${id}-${s}`)));
+        expect(releaseServers).toHaveBeenCalledWith(id, [ids.server]);
+        expect((await one('SELECT status, auto_approve FROM agent_tasks WHERE id = $1', [`${id}-running`]))).toEqual({ status: 'cancelled', auto_approve: false });
+        expect((await one('SELECT status FROM agent_tasks WHERE id = $1', [`${id}-completed`])).status).toBe('completed');
+
+        const content = await one(
+            `SELECT (SELECT COUNT(*)::int FROM user_memories WHERE user_id = $1) AS memories, (SELECT COUNT(*)::int FROM user_agents WHERE user_id = $1) AS agents,
+                    (SELECT COUNT(*)::int FROM conversation_sessions WHERE user_id = $1) AS sessions, (SELECT custom_instructions FROM users WHERE id = $1) AS ci`, [id]);
+        expect(content).toEqual({ memories: 1, agents: 1, sessions: 1, ci: 'hello' });
+        expect(revokedDetails()).toEqual([{
+            provider: 'google', revokedApiKeys: 1,
+            closed: {
+                triggers: 1, schedules: 1, tasks: 3, approvals: 2, externalKeys: 1, approvalGrants: 1, webPushSubscriptions: 1, mobilePushTokens: 1,
+                taskShares: 1, conversationShares: 1, artifactPublications: 1, toolServers: 1, toolServerLogins: 2,
+            },
+            review: { memories: 1, agents: 1, customInstructions: true },
+        }]);
+    });
+
+    it.each([
+        ['웹 OAuth 로그인', { method: 'oauth', provider: 'google' }, 'login.succeeded'],
+        ['모바일 교환 코드', { method: 'exchange', provider: 'github' }, 'login.succeeded'],
+        ['OAuth 로 시작한 SSO', { method: 'exchange', provider: 'sso:bench:kakao' }, 'login.succeeded'],
+        ['보존 기간이 지나지 않은 모바일 교환 기록', { detail: 'google' }, 'auth.mobile_exchange'],
+    ])('② %s 기록이 있으면 비밀번호·토큰·API 키만 폐기한다', async (_name, details, action) => {
+        const { id, email } = await signUp(`existing-${randomUUID().slice(0, 6)}`);
+        await recordLogin(id, details, action);
+        await plant(id);
+
+        const result = await oauth(email);
+
+        expect(result.success).toBe(true);
+        expect(result.accountReset).toBeUndefined();
+        expect(await openCounts(id)).toEqual(ALL_OPEN);
+        expect(await apiKeys(id)).toBe(0);
+        expect((await getAuthService().login({ email, password: PASSWORD })).success).toBe(false);
+        expect(revokedDetails()).toEqual([{ provider: 'google', revokedApiKeys: 1 }]);
+        expect(mockStopTasks).not.toHaveBeenCalled();
+    });
+
+    it('③ 비밀번호 세션으로 받은 SSO 교환 기록은 이메일 소유의 근거가 아니다', async () => {
+        const { id, email } = await signUp('sso-session');
+        await recordLogin(id, { method: 'exchange', provider: 'sso:bench:session' });
+        await recordLogin(id, { detail: 'sso:bench:session' }, 'auth.mobile_exchange');
+        await recordLogin(id, { method: 'password' });
+        await plant(id);
+        expect((await oauth(email)).accountReset).toBe(true);
+        expect(await openCounts(id)).toEqual(ALL_CLOSED);
+    });
+
+    it('④ 기록 조회가 실패하면 닫는 쪽으로 간다', async () => {
+        const { id, email } = await signUp('audit-down');
+        await recordLogin(id, { method: 'oauth', provider: 'google' });
+        await plant(id);
+        const realQuery = mockPool.query.bind(mockPool) as (...a: unknown[]) => Promise<unknown>;
+        const spy = jest.spyOn(mockPool, 'query').mockImplementation(((...args: unknown[]) =>
+            (String(args[0]).includes('FROM audit_logs') ? Promise.reject(new Error('audit down')) : realQuery(...args))) as never);
+        try {
+            expect((await oauth(email)).accountReset).toBe(true);
+        } finally { spy.mockRestore(); }
+        expect(await openCounts(id)).toEqual(ALL_CLOSED);
+    });
+
+    it('④ add-on 데이터 모듈을 불러오지 못하면 로그인을 거절하고, 다음 로그인이 처음부터 다시 한다', async () => {
+        const { id, email } = await signUp('addon-down');
+        await plant(id);
+        mockAddonModules.mockReturnValue([{ addonId: 'broken', data: null, error: 'boom' }]);
+        try {
+            await expect(oauth(email)).rejects.toThrow('boom');
+        } finally { mockAddonModules.mockReset(); }
+        expect((await one('SELECT email_verified_at FROM users WHERE id = $1', [id])).email_verified_at).toBeNull();
+        expect((await getAuthService().login({ email, password: PASSWORD })).success).toBe(false); // 비밀번호는 이미 죽었다
+
+        expect((await oauth(email)).accountReset).toBe(true);
+        expect(await openCounts(id)).toEqual(ALL_CLOSED);
+    });
+
+    it('장기 실행 체인의 구간을 취소하면 루트에 취소 표식을 남겨 다음 구간이 만들어지지 않게 한다', async () => {
+        const { id, email } = await signUp('chain');
+        await q(`INSERT INTO agent_tasks (id, user_id, goal, status, long_running) VALUES ($1, $2, 'g', 'completed', '{"maxSegments":3}')`, [`${id}-root`, id]);
+        await q(`INSERT INTO agent_tasks (id, user_id, goal, status, chain_root_task_id) VALUES ($1, $2, 'g', 'running', $3)`, [`${id}-seg`, id, `${id}-root`]);
+        await oauth(email);
+        expect((await one('SELECT long_running FROM agent_tasks WHERE id = $1', [`${id}-root`])).long_running).toEqual({ maxSegments: 3, cancelled: true });
+    });
+
+    it('⑤ 폐기와 같은 초에 발급된 토큰은 거부하고, 주인의 새 토큰은 통한다', async () => {
+        const { id, email } = await signUp('same-second');
+        await new Promise((resolve) => setTimeout(resolve, 1000 - (Date.now() % 1000) + 5)); // 초의 처음에 맞춘다
+        const planted = jwt.sign({ userId: id, email, role: 'user', type: 'refresh' }, getConfig().jwtSecret, { expiresIn: '7d', jwtid: randomUUID() });
+        const iat = (jwt.decode(planted) as { iat: number }).iat;
+
+        const result = await oauth(email);
+
+        expect((await request(app).post('/api/auth/refresh').send({ refreshToken: planted })).status).toBe(401);
+        const validAfter = new Date((await getUserManager().getUserById(id))!.tokens_valid_after!).getTime() / 1000;
+        expect(validAfter).toBeGreaterThan(iat);
+        expect((jwt.decode(result.token!) as { iat: number }).iat).toBeGreaterThanOrEqual(validAfter);
+        expect((await request(app).get('/api/auth/me').set('Authorization', `Bearer ${result.token}`)).body.data.user.id).toBe(id);
+    });
+
+    it('⑤ 폐기 전에 인증을 통과한 요청이 도중에 만든 키·트리거도 닫는다', async () => {
+        const { id, email } = await signUp('in-flight');
+        const pending = oauth(email);
+        // 첫 정리가 끝나고(무효화 시각이 적힌 뒤) 마지막 정리 전에 끼어든다
+        for (let i = 0; i < 200; i++) {
+            if ((await getUserManager().getUserById(id))!.tokens_valid_after) break;
+            await new Promise((resolve) => setTimeout(resolve, 5));
+        }
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        await plant(id);
+        await pending;
+        expect(await apiKeys(id)).toBe(0);
+        expect(await openCounts(id)).toEqual(ALL_CLOSED);
+    });
+
+    it('⑤ 콜백 둘이 겹쳐도 두 토큰이 모두 통한다', async () => {
+        const { email } = await signUp('race');
+        const results = await Promise.all([oauth(email), oauth(email)]);
+        for (const r of results) {
+            expect((await request(app).get('/api/auth/me').set('Authorization', `Bearer ${r.token}`)).status).toBe(200);
+        }
+    });
+});

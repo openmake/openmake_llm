@@ -1815,6 +1815,10 @@
     "userServersError": "Could not load user servers"
   },
   "auth": {
+    "accountReset": {
+      "message": "We secured this account because it was created before you verified this email",
+      "detail": "The previous password and API keys were removed, and schedules, triggers, external connections and share links were turned off. Check your memories and custom instructions for anything you don't recognize, then turn back on only what you need."
+    },
     "login": {
       "homepage": "OpenMake homepage",
       "bench": "Benchmark",

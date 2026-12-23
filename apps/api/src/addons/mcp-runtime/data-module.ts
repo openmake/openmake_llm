@@ -1,7 +1,7 @@
 /**
  * MCP add-on 의 데이터 의무 — 꺼져 있어도 호스트가 불러온다(addon-host/data-data.ts). 런타임 없이 SQL 만 쓴다.
  * 종전 Base 보존 작업(data/db-retention.ts)에 있던 MCP 인스턴스 이력 정리와, Base 확장 플랫폼이 쓰는 MCP 서버 구성요소
- * 저장 연산(stores.mcpServers)을 싣는다(2026-10-18).
+ * 저장 연산(stores.mcpServers)을 싣는다(2026-10-18). 자격증명이 폐기되면 사용자 서버를 끈다(보안 점검 G-1).
  *
  * @module addons/mcp-runtime/data-module
  */
@@ -30,7 +30,26 @@ async function trimInstanceHistory(): Promise<number> {
     return r.rowCount ?? 0;
 }
 
+/**
+ * 사용자 서버(임의 명령·원격 주소)를 끄고 외부 로그인 토큰을 지운다 — 주인이 다시 켜면 로그인부터 새로 한다.
+ * 전역 서버는 모두가 쓰므로 만든 사람이 누구든 두고 로그인만 지운다. 'disabledByPermission' 표식도 뗀다 — 남겨 두면 다음 확장
+ * 업데이트가 서버를 다시 켠다(data/mcp-server-component-store replaceInstalled).
+ */
+const revokeUserServers: NonNullable<AddonDataModule['onCredentialsRevoked']> = async (tx, userId) => {
+    const servers = await tx.query(
+        `UPDATE mcp_servers SET enabled = FALSE, manifest_meta = manifest_meta - 'disabledByPermission', updated_at = NOW()
+          WHERE user_id = $1 AND visibility <> 'global' AND (enabled = TRUE OR manifest_meta ? 'disabledByPermission') RETURNING id`,
+        [userId],
+    );
+    const logins = await tx.query('DELETE FROM mcp_oauth_credentials WHERE user_id = $1', [userId]);
+    return {
+        closed: { toolServers: servers.rowCount ?? 0, toolServerLogins: logins.rowCount ?? 0 },
+        toolServerIds: servers.rows.map((r) => String(r.id)),
+    };
+};
+
 export const mcpDataModule: AddonDataModule = {
     retention: [{ name: 'MCP 인스턴스 이력(최신 transition 보존)', run: trimInstanceHistory }],
+    onCredentialsRevoked: revokeUserServers,
     stores: { mcpServers: mcpServerComponentStore },
 };
