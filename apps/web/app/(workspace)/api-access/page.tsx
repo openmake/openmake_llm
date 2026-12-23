@@ -12,6 +12,8 @@ import {
   RotateCw,
   AlertTriangle,
   Power,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import {
   Button,
@@ -33,6 +35,7 @@ import { COPY_FEEDBACK_RESET_MS } from "@/lib/constants/ui-limits";
 import { useEnabledWebAddons } from "@/addons/registry";
 import { DeveloperTabs } from "@/components/hub-tabs";
 import { confirmDialog } from "@/lib/confirm-dialog";
+import { ViewKeyDialog } from "@/components/api-access/view-key-dialog";
 
 /* ── 타입 (백엔드 /api/api-keys 응답) ──────────────── */
 interface ApiKeyRow {
@@ -45,10 +48,14 @@ interface ApiKeyRow {
   last_used_at: string | null;
   total_requests: number;
   scopes?: string[];
+  expires_at?: string | null;
+  /** 값을 다시 볼 수 있는가 — 이 기능 전에 만들었거나 비활성화한 적 있는 키는 값이 저장돼 있지 않다 */
+  revealable?: boolean;
 }
 
 interface CreatedKey {
   key: string;
+  api_key?: { revealable?: boolean };
   quick_start?: { curl: string; models_url: string; docs_url: string };
   /** 브리지(CLI·Companion) 전용 키 — 추론 API 예시 대신 연결 안내를 보인다(화면에서 정한다) */
   bridgeOnly?: boolean;
@@ -56,6 +63,8 @@ interface CreatedKey {
 
 /** PURE: 브리지 스코프만 가진 키인가 — 이런 키는 추론 API 를 부를 수 없다. */
 const isBridgeOnly = (scopes: readonly string[] | undefined): boolean => !!scopes && scopes.length > 0 && scopes.every((x) => x === "bridge");
+
+const isExpired = (iso: string | null | undefined): boolean => !!iso && new Date(iso).getTime() <= Date.now();
 
 function formatDate(iso: string | null | undefined, locale: string) {
   if (!iso) return "-";
@@ -92,9 +101,11 @@ export default function ApiAccessPage() {
   };
   const [creating, setCreating] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
-  // 발급/순환 직후 평문 키 1회 노출 (재조회 불가)
+  // 발급/순환 직후의 평문 키
   const [revealed, setRevealed] = useState<CreatedKey | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
+  // "키 보기" 창 — 닫으면 언마운트돼 받은 값도 사라진다
+  const [viewing, setViewing] = useState<ApiKeyRow | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -147,8 +158,8 @@ export default function ApiAccessPage() {
     }
   };
 
-  const rotate = async (k: ApiKeyRow) => {
-    if (!(await confirmDialog({ message: t("rotateConfirm", { name: k.name }), confirmLabel: t("action.rotate"), tone: "danger" }))) return;
+  const rotate = async (k: ApiKeyRow, messageKey: "rotateConfirm" | "viewUnavailableConfirm" = "rotateConfirm") => {
+    if (!(await confirmDialog({ message: t(messageKey, { name: k.name }), confirmLabel: t("action.rotate"), tone: "danger" }))) return;
     setBusyId(k.id);
     setError(null);
     try {
@@ -201,7 +212,7 @@ export default function ApiAccessPage() {
           </div>
         )}
 
-        {/* 발급/순환 직후 평문 키 1회 노출 배너 */}
+        {/* 발급/순환 직후 평문 키 배너 */}
         {revealed && (
           <Card className="border-warn">
             <CardHeader className="flex items-center justify-between">
@@ -217,7 +228,7 @@ export default function ApiAccessPage() {
               </button>
             </CardHeader>
             <CardContent className="space-y-3">
-              <p className="text-xs text-muted">{t("reveal.warning")}</p>
+              <p className="text-xs text-muted">{t(revealed.api_key?.revealable ? "reveal.viewLater" : "reveal.warning")}</p>
               <div className="flex items-center gap-2">
                 <code className="flex-1 overflow-x-auto rounded-md border border-border bg-surface-2 px-3 py-2 font-mono text-xs text-fg">
                   {revealed.key}
@@ -341,6 +352,27 @@ export default function ApiAccessPage() {
                       <Td className="text-right tabular-nums">{k.total_requests}</Td>
                       <Td className="text-right">
                         <div className="inline-flex items-center gap-1">
+                          {k.revealable ? (
+                            <button
+                              onClick={() => setViewing(k)}
+                              disabled={busyId === k.id}
+                              title={t("action.view")}
+                              aria-label={t("action.view")}
+                              className="grid h-7 w-7 place-items-center rounded-md text-muted transition hover:bg-surface-2 hover:text-fg disabled:opacity-40"
+                            >
+                              <Eye className="h-3.5 w-3.5" />
+                            </button>
+                          ) : k.is_active && !isExpired(k.expires_at) ? (
+                            <button
+                              onClick={() => rotate(k, "viewUnavailableConfirm")}
+                              disabled={busyId === k.id}
+                              title={t("action.viewUnavailable")}
+                              aria-label={t("action.viewUnavailable")}
+                              className="grid h-7 w-7 place-items-center rounded-md text-muted transition hover:bg-surface-2 hover:text-fg disabled:opacity-40"
+                            >
+                              <EyeOff className="h-3.5 w-3.5" />
+                            </button>
+                          ) : null}
                           <button
                             onClick={() => toggle(k)}
                             disabled={busyId === k.id}
@@ -374,6 +406,16 @@ export default function ApiAccessPage() {
             )}
           </CardContent>
         </Card>
+        {viewing && (
+          <ViewKeyDialog
+            key={viewing.id}
+            keyId={viewing.id}
+            name={viewing.name}
+            copied={copied === "view"}
+            onCopy={(value) => copy(value, "view")}
+            onClose={() => setViewing(null)}
+          />
+        )}
       </PageBody>
     </PageFrame>
   );

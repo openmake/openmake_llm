@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { isEntrypoint } from '../ci/entrypoint.mjs';
+import { advancePromotion } from './promotion.mjs';
 export function requireToken(env = process.env) {
     const token = env.OMK_AUTOMATION_TOKEN || env.OMK_PROMOTE_TOKEN;
     if (!token) {
@@ -79,7 +80,8 @@ function blob(ref, path) {
         return null;
     }
 }
-export function metadataRange(base, head) {
+// 릴리스가 바꿔도 되는 경로 — 기준 커밋의 release-please 설정에서 읽는다(바뀐 쪽이 스스로 허용 범위를 넓히지 못한다).
+function metadataRules(base) {
     const config = JSON.parse(git('show', `${base}:release-please-config.json`));
     const allowed = new Set(['package.json', 'package-lock.json', '.release-please-manifest.json', 'CHANGELOG.md']);
     const lockWorkspaces = [];
@@ -93,6 +95,10 @@ export function metadataRange(base, head) {
             lockWorkspaces.push(ws[1]);
         }
     }
+    return { allowed, lockWorkspaces };
+}
+export function metadataRange(base, head) {
+    const { allowed, lockWorkspaces } = metadataRules(base);
     if (!git('merge-base', base, head).includes(base)) {
         return false;
     }
@@ -110,18 +116,25 @@ export function metadataRange(base, head) {
     }
     return true;
 }
+export const isAncestor = (sha, of) => git('merge-base', sha, of) === sha;
+// dev 커밋에 없는 main 의 변경이 릴리스 메타데이터뿐인가. 커밋마다 보지 않고 순 변경분을 본다 —
+// 앞 승격의 병합 커밋은 첫 부모 기준으로 코드 변경 전체로 보여 커밋마다 보면 늘 거짓이 된다.
+export function onlyMetadataSince(devSha, mainSha) {
+    const base = git('merge-base', devSha, mainSha);
+    const { allowed, lockWorkspaces } = metadataRules(base);
+    return git('diff', '--no-renames', '--name-only', base, mainSha).split('\n').filter(Boolean)
+        .every(path => metadataOnly(blob(base, path), blob(mainSha, path), path, allowed, lockWorkspaces));
+}
 // 병합을 기다리게 하지 않는 유일한 검사다(macOS 러너 부족으로 시작도 못 하는 일이 잦다). 이 검사만 예외다.
 const OPTIONAL_WORKFLOW = '.github/workflows/ci-macos.yml';
 // PR·push 검사가 아닌 실행(자동화 자신·예약)은 병합 판단에 넣지 않는다.
 const NON_CHECK_EVENTS = new Set(['workflow_run', 'schedule', 'workflow_dispatch', 'release']);
 const PASSED = new Set(['success', 'skipped', 'neutral']);
-// unstable 을 clean 처럼 다뤄도 되는가: 통과하지 못한 것이 선택 macOS 검사뿐이고, 그것도 시험이 실패한 것이 아니라
-// 대기 중이거나 러너를 받지 못해 시작하지 못했을 때만. iOS 등 다른 검사는 끝나서 통과해야 한다.
-// 읽지 못했거나 목록이 잘렸으면 병합하지 않는다.
-export function onlyOptionalUnfinished(response, sha, jobsOf) {
+// 커밋의 검사 실행 중 워크플로·이벤트마다 최신 것. 읽지 못했거나 목록이 잘렸으면 null — 알 수 없다.
+function latestCheckRuns(response, sha) {
     const runs = response?.workflow_runs;
-    if (!Array.isArray(runs) || !runs.length || (response.total_count ?? runs.length) > runs.length) {
-        return false;
+    if (!Array.isArray(runs) || (response.total_count ?? runs.length) > runs.length) {
+        return null;
     }
     const latest = new Map();
     for (const run of runs) {
@@ -133,22 +146,29 @@ export function onlyOptionalUnfinished(response, sha, jobsOf) {
             latest.set(key, run);
         }
     }
-    if (!latest.size) {
+    return [...latest.values()];
+}
+// 끝난 실행이 병합을 막는가. 선택 macOS 검사는 러너를 받지 못해 시작하지 못했을 때만 막지 않는다.
+function blocksMerge(run, jobsOf) {
+    if (PASSED.has(run.conclusion)) {
         return false;
     }
-    return [...latest.values()].every(run => {
-        if (PASSED.has(run.conclusion)) {
-            return true;
-        }
-        if (run.path !== OPTIONAL_WORKFLOW) {
-            return false;
-        }
-        if (!run.conclusion) {
-            return true;
-        }
-        const jobs = jobsOf(run.id);
-        return Array.isArray(jobs) && jobs.length > 0 && jobs.every(job => PASSED.has(job.conclusion) || job.conclusion === 'cancelled' && !(job.steps || []).length);
-    });
+    if (run.path !== OPTIONAL_WORKFLOW) {
+        return true;
+    }
+    const jobs = jobsOf(run.id);
+    return !(Array.isArray(jobs) && jobs.length > 0 && jobs.every(job => PASSED.has(job.conclusion) || job.conclusion === 'cancelled' && !(job.steps || []).length));
+}
+// unstable 을 clean 처럼 다뤄도 되는가: 통과하지 못한 것이 선택 macOS 검사뿐이고, 그것도 시험이 실패한 것이 아니라
+// 대기 중이거나 러너를 받지 못해 시작하지 못했을 때만. iOS 등 다른 검사는 끝나서 통과해야 한다.
+// 읽지 못했거나 목록이 잘렸으면 병합하지 않는다.
+export function onlyOptionalUnfinished(response, sha, jobsOf) {
+    const latest = latestCheckRuns(response, sha);
+    return !!latest?.length && latest.every(run => run.conclusion ? !blocksMerge(run, jobsOf) : run.path === OPTIONAL_WORKFLOW);
+}
+// 끝난 검사 중 병합을 막는 실패가 있는가. 진행 중이거나 알 수 없으면 실패로 단정하지 않는다.
+export function headChecksFailed(response, sha, jobsOf) {
+    return !!latestCheckRuns(response, sha)?.some(run => run.conclusion && blocksMerge(run, jobsOf));
 }
 // GitHub 은 병합 상태를 조회 시점에 늦게 계산한다 — 직후 조회는 unknown(잠깐 blocked)일 수 있다.
 const MERGEABLE_RETRIES = 6;
@@ -170,6 +190,7 @@ export async function orchestrate(mode, commandGh, wait = sleep) {
     const ci = (sha, event) => latestCI(api(`actions/workflows/ci.yml/runs?head_sha=${sha}&event=${event}&per_page=100`).workflow_runs, sha);
     const pulls = (base, head) => api(`pulls?state=open&base=${base}${head ? `&head=${repo.split('/')[0]}:${head}` : ''}&per_page=100`);
     const optionalOnly = (sha) => onlyOptionalUnfinished(api(`actions/runs?head_sha=${sha}&per_page=100`), sha, id => api(`actions/runs/${id}/jobs?per_page=100`).jobs);
+    // 실제로 병합했을 때만 true.
     const merge = async (pr, sha, expectedBase) => {
         for (let attempt = 0; ; attempt++) {
             const fresh = api(`pulls/${pr.number}`);
@@ -203,6 +224,7 @@ export async function orchestrate(mode, commandGh, wait = sleep) {
         console.log(`Performing ordinary merge PR #${pr.number} exact head ${sha}`);
         // 본문을 직접 준다 — 기본값(PR 제목)이 `fix(..): ..` 이면 release-please 가 원래 커밋과 함께 두 번 적는다.
         gh(['pr', 'merge', String(pr.number), '--merge', '--match-head-commit', sha, '--body', `Merged head ${sha}`]);
+        return true;
     };
     const protection = (name) => {
         const p = api(`branches/${name}/protection`);
@@ -263,28 +285,8 @@ export async function orchestrate(mode, commandGh, wait = sleep) {
         }
     }
     else if (mode === 'promote') {
-        const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
-        const run = event.workflow_run;
-        if (run?.conclusion !== 'success' || !['push', 'pull_request'].includes(run.event) || run.head_branch !== 'dev') {
-            return;
-        }
-        const sha = branch('dev');
-        if (sha !== run.head_sha || !ci(sha, 'push')) {
-            return;
-        }
-        protection('main');
-        if (api('compare/main...dev').ahead_by === 0) {
-            return;
-        }
-        let pr = pulls('main', 'dev')[0];
-        if (!pr) {
-            gh(['pr', 'create', '--base', 'main', '--head', 'dev', '--title', 'release: dev → main', '--body', `Promote dev ${sha}. Required current-base CI must pass before ordinary merge.`]);
-            pr = pulls('main', 'dev')[0];
-        }
-        if (pr.head.sha !== sha || branch('dev') !== sha) {
-            throw new Error('dev changed during promotion');
-        }
-        await merge(pr, sha, branch('main'));
+        const jobsOf = id => api(`actions/runs/${id}/jobs?per_page=100`).jobs;
+        await advancePromotion({ api, gh, git, repo, branch, pulls, merge, protection, jobsOf, onlyMetadataSince, isAncestor, headChecksFailed });
     }
     else if (mode === 'release') {
         const main = branch('main');

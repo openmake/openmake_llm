@@ -1,0 +1,88 @@
+# ==============================================================
+# Dev checks — 병합된 dev 커밋마다 도는 검사
+# ==============================================================
+# 실제로 병합된 dev SHA 를 임시 DB·임시 앱으로 띄워 기본 동작과 바뀐 기능의 시험을 본다(scripts/ci/dev-checks.mjs).
+# 승격(scripts/pipeline/promotion.mjs)은 고정한 dev 커밋의 이 결과와 승격 PR 의 CI Gate 를 함께 요구한다.
+# 커밋마다 끝까지 돈다 — 뒤의 병합이 앞 커밋의 실행을 취소하면 고정한 승격이 근거를 잃는다.
+# 이름(Dev checks)과 파일 이름은 promote.yml·promotion.mjs 가 찾는다. 바꾸면 함께 고친다.
+# ==============================================================
+
+name: Dev checks
+
+on:
+  push:
+    branches: [dev]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dev-checks-${{ github.sha }}
+  cancel-in-progress: false
+
+env:
+  NODE_ENV: test
+  JWT_SECRET: ci-test-secret-for-testing-only
+  # 암호화 경로 테스트용 더미 키(hex 32B). 미설정이면 token-crypto 가 test 환경에서 no-op 이
+  # 되어 "secret 을 암호화한다" 류 테스트가 실패한다. **운영 키와 무관한 고정 더미값**이다.
+  TOKEN_ENCRYPTION_KEY: '00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff'
+
+jobs:
+  dev-checks:
+    name: Dev checks (merged dev)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    # 일회용 PostgreSQL — 이미지는 ci.yml·infra/docker-compose.yml 과 같은 판(scripts/ci/db-image-pin.test.mjs).
+    services:
+      postgres:
+        image: pgvector/pgvector:1.0.0-pg16-trixie
+        env:
+          POSTGRES_USER: openmake
+          POSTGRES_PASSWORD: openmake_test
+          POSTGRES_DB: openmake_llm_test
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U openmake -d openmake_llm_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: '.node-version'
+          cache: 'npm'
+      # npm 은 .npm-version 판으로 — 서버(omk env update)·설치기와 같은 판을 쓴다(node 에 딸린 판은 node 판마다 다르다).
+      - name: npm (.npm-version)
+        shell: bash
+        run: npm install -g --no-audit --no-fund "npm@$(tr -d '[:space:]' < .npm-version)" && npm -v
+
+      # 모노레포 npm workspaces — 루트 npm ci 한 번이면 모든 workspace 설치 + hoisting.
+      # (apps/api 에서 중복 npm ci 하면 hoisting 이 깨져 web-scraper 의 playwright-core
+      #  dynamic import 가 tsc 에서 TS2307 로 실패함 — 루트 설치만 유지)
+      - name: Install dependencies
+        run: npm ci
+
+      - name: "Merged dev: isolated basic app and changed-feature checks"
+        env:
+          TEST_DATABASE_URL: postgresql://openmake:openmake_test@localhost:5433/openmake_llm_test
+          TESTED_SHA: ${{ github.sha }}
+        run: npm run test:dev -- "$TESTED_SHA"
+
+      - name: Upload merged-dev check evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dev-checks-${{ github.sha }}
+          path: logs/dev-checks.json
+          if-no-files-found: error
+          retention-days: 30
