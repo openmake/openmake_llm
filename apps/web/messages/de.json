@@ -353,7 +353,7 @@
       "password": "Aktuelles Passwort",
       "submit": "Bestätigen",
       "cancel": "Abbrechen",
-      "oauthHint": "Sie haben sich über ein soziales Konto registriert und kein Passwort? Melden Sie sich erneut an, dann können Sie direkt danach ohne Passwort bestätigen.",
+      "oauthHint": "Sie haben sich über ein soziales Konto registriert, oder Ihr altes Passwort wurde bei der ersten Anmeldung über ein soziales Konto ungültig? Melden Sie sich erneut an, dann können Sie direkt danach ohne Passwort bestätigen.",
       "signInAgain": "Erneut anmelden",
       "withoutPassword": "Ohne Passwort bestätigen",
       "show": "Wert anzeigen",

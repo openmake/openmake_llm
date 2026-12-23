@@ -24,7 +24,7 @@ describeWithDb('hasKnownPassword', () => {
         await pool.query("INSERT INTO users (id, username, password_hash) VALUES ($1, $1, 'x')", [id]);
         for (const [i, [action, details]] of entries.entries()) {
             await pool.query(
-                "INSERT INTO audit_logs (action, user_id, details, timestamp) VALUES ($1, $2, $3, NOW() - INTERVAL '1 hour' + $4 * INTERVAL '1 minute')",
+                "INSERT INTO audit_logs (action, user_id, resource_id, details, timestamp) VALUES ($1, $2, $2, $3, NOW() - INTERVAL '1 hour' + $4 * INTERVAL '1 minute')",
                 [action, id, details ? JSON.stringify(details) : null, i],
             );
         }
@@ -54,6 +54,13 @@ describeWithDb('hasKnownPassword', () => {
     ];
     test.each(cases)('%s', async (_name, entries, expected) => {
         expect(await hasKnownPassword(await userWith(entries))).toBe(expected);
+    });
+
+    test('관리자가 초기화하면 관리자가 아니라 비밀번호가 바뀐 계정의 증거다', async () => {
+        const [admin, target] = [await userWith([]), await userWith([])];
+        await pool.query("INSERT INTO audit_logs (action, user_id, resource_type, resource_id) VALUES ('password.changed', $1, 'user', $2)", [admin, target]);
+        expect(await hasKnownPassword(target)).toBe(true);
+        expect(await hasKnownPassword(admin)).toBe(false);
     });
 
     test('남의 기록은 세지 않는다', async () => {

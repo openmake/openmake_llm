@@ -18,8 +18,10 @@ export async function verifyUserPassword(userId: string, password: string): Prom
     return hash ? bcrypt.compare(password, hash) : false;
 }
 
-/** 이 기록이 있으면 사용자가 아는 비밀번호가 있다 — 셀프 가입·비밀번호 변경·첫 실행 셋업. OAuth 가입은 어느 것도 남기지 않는다. */
-const PASSWORD_SET_ACTIONS = ['user.register', 'password.changed', 'setup.completed'];
+/** 이 기록이 있으면 사용자가 아는 비밀번호가 있다 — 셀프 가입·첫 실행 셋업. OAuth 가입은 어느 것도 남기지 않는다. */
+const PASSWORD_SET_ACTIONS = ['user.register', 'setup.completed'];
+/** 비밀번호를 바꾼 기록 — 관리자가 초기화하면 user_id 는 관리자이고, 비밀번호가 바뀐 계정은 resource_id 다 */
+const PASSWORD_CHANGED_ACTION = 'password.changed';
 /** details.method 가 password 일 때만 증거가 되는 기록 (login.succeeded 는 보존 기간이 지나면 지워진다) */
 const PASSWORD_USED_ACTIONS = ['login.succeeded', 'api_key.reveal'];
 /** 비밀번호를 임의 값으로 바꾼 기록 — 그 앞의 증거는 더 이상 맞지 않는다 */
@@ -34,12 +36,12 @@ export async function hasKnownPassword(userId: string): Promise<boolean> {
     const result = await getPool().query<{ known: boolean }>(
         `SELECT EXISTS (
              SELECT 1 FROM audit_logs
-              WHERE user_id = $1
-                AND (action = ANY($2) OR (action = ANY($3) AND details->>'method' = 'password'))
+              WHERE ((user_id = $1 AND (action = ANY($2) OR (action = ANY($3) AND details->>'method' = 'password')))
+                     OR (action = $5 AND resource_id = $1))
                 AND timestamp > COALESCE(
                     (SELECT MAX(timestamp) FROM audit_logs WHERE user_id = $1 AND action = $4), '-infinity')
          ) AS known`,
-        [userId, PASSWORD_SET_ACTIONS, PASSWORD_USED_ACTIONS, PASSWORD_REVOKED_ACTION],
+        [userId, PASSWORD_SET_ACTIONS, PASSWORD_USED_ACTIONS, PASSWORD_REVOKED_ACTION, PASSWORD_CHANGED_ACTION],
     );
     return result.rows[0].known;
 }

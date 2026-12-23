@@ -353,7 +353,7 @@
       "password": "Current password",
       "submit": "Confirm",
       "cancel": "Cancel",
-      "oauthHint": "No password because you signed up with a social account? Sign in again and you can confirm without a password right afterwards.",
+      "oauthHint": "No password because you signed up with a social account, or your old password was cleared when you first used social sign-in? Sign in again and you can confirm without a password right afterwards.",
       "signInAgain": "Sign in again",
       "withoutPassword": "Confirm without password",
       "show": "Show value",

@@ -5,7 +5,12 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { Pool } from 'pg';
+
+let pool: Pool;
+jest.mock('../../../data/models/unified-database', () => ({ ...jest.requireActual('../../../data/models/unified-database'), getPool: () => pool }));
+
 import { ApiKeyRepository } from '../../../data/repositories/api-key-repository';
+import { resetUnverifiedAccount } from '../../../data/user-email-verification';
 
 const connectionString = process.env.TEST_DATABASE_URL;
 const describeWithDb = connectionString ? describe : describe.skip;
@@ -13,7 +18,6 @@ const MIGRATIONS = resolve(__dirname, '../../../../../../db/migrations');
 const FILE = '239_user_api_keys_encrypted_key.sql';
 
 describeWithDb('user_api_keys.encrypted_key', () => {
-    let pool: Pool;
     let repo: ApiKeyRepository;
     const userId = randomUUID();
     const otherUserId = randomUUID();
@@ -74,6 +78,14 @@ describeWithDb('user_api_keys.encrypted_key', () => {
         await repo.createApiKey({ id: keyId, userId: owner, keyHash: keyId, encryptedKey: 'v1:x', keyPrefix: 'omk_live_', last4: '0000', name: 'test' });
         await pool.query('DELETE FROM users WHERE id = $1', [owner]);
         expect(await stored(keyId)).toBeUndefined();
+    });
+
+    test('미확인 계정에 OAuth 가 붙어 자격증명이 폐기되면 키 값도 읽을 수 없다', async () => {
+        const { id } = await create();
+        expect(await repo.getRevealableApiKeySecret(id, userId)).toBeDefined();
+        expect(await resetUnverifiedAccount(userId, 4, async () => undefined)).toMatchObject({ revokedApiKeys: expect.any(Number) });
+        expect(await repo.getRevealableApiKeySecret(id, userId)).toBeUndefined();
+        expect(await stored(id)).toBeUndefined();
     });
 
     test('마이그레이션은 두 번 돌려도 되고, 되돌리면 칸만 없어진다', async () => {
