@@ -68,6 +68,9 @@ jest.mock('../../controllers/auth-oauth.controller', () => ({
     stopOAuthCleanup: jest.fn(),
 }));
 
+jest.mock('../../middlewares/refresh-limiter', () => ({
+    refreshLimiter: (_req: unknown, _res: unknown, next: () => void) => next(),
+}));
 jest.mock('../../middlewares/validation', () => ({
     validate: () => (_req: Request, _res: Response, next: NextFunction) => next(),
 }));

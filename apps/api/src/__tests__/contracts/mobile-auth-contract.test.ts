@@ -67,6 +67,7 @@ jest.mock('../../data/models/unified-database', () => ({
     },
 }));
 
+jest.mock('../../middlewares/refresh-limiter', () => ({ refreshLimiter: (_req: Request, _res: Response, next: NextFunction) => next() }));
 jest.mock('../../middlewares/rate-limiters', () => ({
     authLimiter: (_req: Request, _res: Response, next: NextFunction) => next(),
 }));

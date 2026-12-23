@@ -19,6 +19,7 @@ import { success, badRequest, unauthorized, conflict, internalError } from '../u
 import { getConfig } from '../config/env';
 import { AUTH_COOKIES } from '../config/security';
 import { validate } from '../middlewares/validation';
+import { refreshLimiter } from '../middlewares/refresh-limiter';
 import { loginSchema, registerSchema, changePasswordSchema } from '../schemas';
 import { createAuthOAuthController } from './auth-oauth.controller';
 import { auditLoginSucceeded } from './auth-login-audit';
@@ -63,7 +64,7 @@ class AuthController {
         this.router.put('/password', requireAuth, validate(changePasswordSchema), this.changePassword.bind(this));
 
         // ===== Token Refresh =====
-        this.router.post('/refresh', this.refresh.bind(this));
+        this.router.post('/refresh', refreshLimiter, this.refresh.bind(this));
 
         // ===== OAuth API (auth-oauth.controller.ts에서 분리된 라우트) =====
         this.router.use('/', createAuthOAuthController(serverPort));

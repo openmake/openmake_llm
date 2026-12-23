@@ -27,6 +27,7 @@ jest.mock('../../services/AuthService', () => ({
 jest.mock('../../data/user-manager', () => ({ getUserManager: () => ({ getUserById: jest.fn() }) }));
 jest.mock('../../services/AuditService', () => ({ getAuditService: () => ({ logAudit: jest.fn().mockResolvedValue(undefined) }) }));
 jest.mock('../../data/models/unified-database', () => ({ getPool: () => { throw new Error('no db in test'); } }));
+jest.mock('../../middlewares/refresh-limiter', () => ({ refreshLimiter: (_req: Request, _res: Response, next: NextFunction) => next() }));
 jest.mock('../../middlewares/rate-limiters', () => ({ authLimiter: (_req: Request, _res: Response, next: NextFunction) => next() }));
 
 const testConfig = {

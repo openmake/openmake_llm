@@ -95,7 +95,7 @@ function isLoopbackPeer(ip: string): boolean {
  * 때만** 이 헤더를 채택한다. 외부 클라이언트는 Cloudflare 가 값을 덮어쓰므로 위조할 수 없고,
  * LAN 직결(:33000)만 위조 여지가 있는데 그 경로는 내부 전용이다.
  */
-function getRequestIP(req: Request): string {
+export function getRequestIP(req: Request): string {
     const peer = req.ip || 'unknown';
     if (isLoopbackPeer(peer)) {
         const raw = req.headers['cf-connecting-ip'] ?? req.headers['true-client-ip'];
