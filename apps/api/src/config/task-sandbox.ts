@@ -100,6 +100,9 @@ export interface TaskSandboxConfig {
     egressProxyContainer: string;
     /** egress 프록시 포트. */
     egressProxyPort: number;
+    /** egress 프록시 컨테이너의 메모리(스왑도 같은 값으로 막는다)·프로세스 수 상한 — 작업이 연결을 쏟아부어도 호스트로 번지지 않게. */
+    egressProxyMemory: string;
+    egressProxyPidsLimit: number;
     /** egress 프록시가 연결을 허용하는 목적지 포트. 허용 도메인이라도 이 밖의 포트는 거절한다. */
     egressAllowedPorts: number[];
     /** 새로 띄운 egress 프록시가 listen 할 때까지 기다리는 상한(ms). 넘기면 보장 실패(fail-closed). */
@@ -180,6 +183,8 @@ export function getTaskSandboxConfig(): TaskSandboxConfig {
         egressNetwork: process.env.TASK_SANDBOX_EGRESS_NETWORK || 'omk-egress-internal',
         egressProxyContainer: process.env.TASK_SANDBOX_EGRESS_PROXY_CONTAINER || 'omk-egress-proxy',
         egressProxyPort: intEnv(process.env.TASK_SANDBOX_EGRESS_PROXY_PORT, 8888),
+        egressProxyMemory: process.env.TASK_SANDBOX_EGRESS_PROXY_MEMORY || '256m',
+        egressProxyPidsLimit: intEnv(process.env.TASK_SANDBOX_EGRESS_PROXY_PIDS_LIMIT, 128),
         egressAllowedPorts: (process.env.TASK_SANDBOX_EGRESS_ALLOWED_PORTS || '80,443')
             .split(',').map((s) => Number(s.trim())).filter((n) => Number.isInteger(n) && n > 0 && n <= 65535),
         egressReadyTimeoutMs: intEnv(process.env.TASK_SANDBOX_EGRESS_READY_TIMEOUT_MS, 10_000),
