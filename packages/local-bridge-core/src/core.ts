@@ -9,6 +9,8 @@
  *  - 파일 kind 경로는 연결 폴더 realpath 스코프 안에서만 해석 (심링크 탈출 차단, scope.ts)
  *  - exec 3단 방어: ① EXEC_DENYLIST hard-block ② confirmExec(비우회, 호스트 어댑터)
  *    ③ sandbox-exec — 프로파일 준비 실패 시 fail-closed
+ *  - 폴더의 코드를 실행할 수 있는 도구 자식(lsp_diagnostics·test_runner)은 도구 프로파일 안에서만 확인 없이 뜬다.
+ *    샌드박스가 꺼진 기기에서는 exec 와 같은 ② 를 거친다(tool-gate.ts)
  *  - 일괄 승인('all')은 그 작업 한정, task_end·해제 시 회수. 서버가 켤 수 없다(선택 주체=사용자)
  *  - worktree 는 서버 op 만 받아 git 인자를 디바이스가 고정 조립 (worktree.ts)
  */
@@ -18,18 +20,19 @@ import * as path from 'path';
 import { execFile } from 'child_process';
 import { types as utilTypes } from 'util';
 import {
-    BRIDGE_KINDS, BROWSER_KIND, BROWSER_UPLOAD_CAPABILITY, WORKTREE_KEEP_IGNORED_CAPABILITY, DIAG_MAX_TOTAL, EXEC_TIMEOUT_MS, execStopNotice, FOLDERS_MAX_ENTRIES, FS_OP_TIMEOUT_MS, LIST_ALL_MAX, MAX_BUFFER,
-    EXEC_NO_COMMAND_ERROR, SANDBOX_BIN, SANDBOX_ENABLED, SANDBOX_PROFILE_MISSING_ERROR,
+    BRIDGE_KINDS, BROWSER_KIND, BROWSER_UPLOAD_CAPABILITY, WORKTREE_KEEP_IGNORED_CAPABILITY, DIAG_CONFIRM_TITLE, DIAG_MAX_TOTAL, EXEC_TIMEOUT_MS, execStopNotice, FOLDERS_MAX_ENTRIES, FS_OP_TIMEOUT_MS, LIST_ALL_MAX, MAX_BUFFER,
+    EXEC_NO_COMMAND_ERROR, SANDBOX_BIN, SANDBOX_ENABLED, SANDBOX_PROFILE_MISSING_ERROR, TEST_RUNNER_CONFIRM_TITLE,
 } from './constants';
 import { collectDiagnostics } from './diagnostics';
 import { runCodeNav } from './code-nav';
 import { detectTestRunner } from './test-runner';
 import { matchDenylist } from './denylist';
-import { resolveExecPath } from './exec-path';
+import { resolveExecPath, unsandboxedExecPath } from './exec-path';
 import { buildExecEnv } from './exec-env';
 import { assertGitPathAllowed, detectGitTop, gitConfigReads, protectedGitDirs, type GitGuard, type GitPaths } from './git-trust';
 import { buildSandboxProfiles, miseEnvDirs, SandboxProfileMissingError, SandboxSpawnError, type ReadScope } from './sandbox';
 import { safeFromAsync } from './scope';
+import { ToolRefusedError, toolConfirmText, type ToolGate } from './tool-gate';
 import { handleWorktree } from './worktree';
 import { findChrome } from './browser/chrome';
 import { bulkApprovalAllowed, shellInvocation } from './platform';
@@ -57,7 +60,7 @@ function withReadPath(e: unknown, abs: string): unknown {
     return e;
 }
 
-/** 도착해서 아직 실행하지 않은 exec — 그 사이 작업이 끝나거나 연결이 끊기면 cancelled 가 선다. */
+/** 도착해서 아직 끝나지 않은 요청 — 확인 창이 떠 있는 사이 작업이 끝나거나 연결이 끊기면 cancelled 가 선다. */
 interface PendingExec { readonly taskId: string | undefined; cancelled: boolean }
 
 /** 확인 관문의 결과 — allowed: 사용자에게 물어 허용받았다, unasked: 묻지 않고 지나갔다(일괄·자동 승인), denied: 거부. */
@@ -134,11 +137,28 @@ export class BridgeCore {
         return SANDBOX_ENABLED ? this.toolProfile : undefined;
     }
 
-    /** 도구 실행 — 프로파일이 없어 자식을 띄우지 않았거나 감싼 실행 파일을 띄우지 못했으면(71, 설계 D-8) 126 으로 거절하고 null. */
+    /** exec·도구 자식의 PATH — 연결마다 한 번 계산한다. */
+    private execPath(): string {
+        return this.execPathCache ??= SANDBOX_ENABLED ? resolveExecPath(this.folderRoot, this.toolProfile) : unsandboxedExecPath();
+    }
+
+    /** 샌드박스 없이 띄우는 도구 자식의 확인 관문 — exec 와 같은 확인·거부·만료 규칙(tool-gate.ts). */
+    private toolGate(title: string, m: BridgeMsg, pending: PendingExec, base: string): ToolGate {
+        return async (commands) => {
+            const refused = await this.approve(toolConfirmText(title, commands), m, pending, base);
+            if (refused) throw new ToolRefusedError(refused);
+        };
+    }
+
+    /**
+     * 도구 실행 — 프로파일이 없어 자식을 띄우지 않았거나 감싼 실행 파일을 띄우지 못했으면(71, 설계 D-8) 126 으로, 사용자가
+     * 거부했거나 그 사이 만료·취소됐으면 그 응답으로 답하고 null.
+     */
     private async toolSandboxed<T>(done: (r: BridgeResult) => void, fn: () => Promise<T>): Promise<T | null> {
         try {
             return await fn();
         } catch (e) {
+            if (e instanceof ToolRefusedError) { done(e.result); return null; }
             if (!(e instanceof SandboxProfileMissingError || e instanceof SandboxSpawnError)) throw e;
             done({ ok: false, error: e.message, exitCode: 126 });
             return null;
@@ -155,7 +175,7 @@ export class BridgeCore {
     }
 
     /**
-     * 아직 실행하지 않은 exec 를 모두 취소한다 — 연결이 끊기면 서버는 기다리던 요청을 전부 포기한다(connection.ts 가 부른다).
+     * 아직 실행하지 않은 요청을 모두 취소한다 — 연결이 끊기면 서버는 기다리던 요청을 전부 포기한다(connection.ts 가 부른다).
      * 떠 있는 확인 창은 닫지 않는다. 나중에 허용해도 실행하지 않는다.
      */
     cancelPendingExecs(): void {
@@ -181,6 +201,19 @@ export class BridgeCore {
             return 'allowed';
         }
         return ans === 'yes' ? 'allowed' : 'denied';
+    }
+
+    /**
+     * 띄우기 직전의 확인 — 허용이면 null, 아니면 서버로 돌려줄 응답. 확인 창이 떠 있는 동안 서버가 이 요청을 포기했을 수 있다: 작업이
+     * 끝났거나 연결이 끊겼는지, 도착 때와 같은 만료 조건에 걸리는지 보고 그렇다면 허용해도 실행하지 않는다. 만료만 됐으면 'all' 의
+     * 일괄 승인은 남는다(이 명령이 아니라 그 작업에 준 허락이다).
+     */
+    private async approve(command: string, m: BridgeMsg, pending: PendingExec, base: string): Promise<BridgeResult | null> {
+        const gate = await this.confirmExec(command, pending, base);
+        if (gate === 'denied') return { ok: false, error: '사용자가 명령 실행을 거부했습니다', exitCode: 126 };
+        const abandoned = pending.cancelled ? abandonedResult() : expiredResult(m);
+        if (abandoned && gate === 'allowed') this.opts.onExecAbandoned?.(abandoned.error); // 방금 허용한 사람은 실행된 줄 안다
+        return abandoned;
     }
 
     /**
@@ -228,7 +261,7 @@ export class BridgeCore {
 
     async handleExec(m: BridgeMsg, done: (r: BridgeResult) => void): Promise<void> {
         const pending: PendingExec = { taskId: m.taskId, cancelled: false };
-        if (m.kind === 'exec') this.pendingExecs.add(pending);
+        this.pendingExecs.add(pending);
         try { await this.dispatch(m, done, pending); } finally { this.pendingExecs.delete(pending); }
     }
 
@@ -244,17 +277,8 @@ export class BridgeCore {
                 const denied = matchDenylist(command);
                 if (denied) { done({ ok: false, error: `위험 명령으로 차단됨: ${denied}`, exitCode: 126 }); return; }
                 // ② 나머지는 실행 전 사용자 확인 (비우회). 같은 작업 안에서는 사용자가 일괄 승인할 수 있다.
-                const gate = await this.confirmExec(command, pending, base);
-                if (gate === 'denied') {
-                    done({ ok: false, error: '사용자가 명령 실행을 거부했습니다', exitCode: 126 }); return;
-                }
-                //    확인 창이 떠 있는 동안 서버가 이 요청을 포기했을 수 있다 — 작업이 끝났거나 연결이 끊겼는지, 도착 때와 같은 만료 조건에
-                //    걸리는지 보고 그렇다면 실행하지 않는다. 만료만 됐으면 'all' 의 일괄 승인은 남는다(이 명령이 아니라 그 작업에 준 허락이다).
-                const abandoned = pending.cancelled ? abandonedResult() : expiredResult(m);
-                if (abandoned) {
-                    if (gate === 'allowed') this.opts.onExecAbandoned?.(abandoned.error); // 방금 허용한 사람은 실행된 줄 안다
-                    done(abandoned); return;
-                }
+                const refused = await this.approve(command, m, pending, base);
+                if (refused) { done(refused); return; }
                 // ③ OS 샌드박스로 감싸 실행 — 폴더 밖 쓰기·비밀 읽기를 커널이 차단한다.
                 //    프로파일 준비 실패 시 fail-closed(비격리 실행 거부). 해제는 OMK_BRIDGE_SANDBOX=0.
                 if (SANDBOX_ENABLED && !this.sandboxProfile) {
@@ -262,11 +286,10 @@ export class BridgeCore {
                     return;
                 }
                 // 시간 초과·출력 상한 때 Node 는 직접 자식만 끝낸다(손자는 남는다). Rust 는 그룹째 끝낸다 — 결과는 같고 부수 효과만 다르다(conformance README).
-                if (!this.execPathCache) this.execPathCache = resolveExecPath(this.folderRoot, this.toolSandbox());
                 const opts = {
                     cwd: base, timeout: EXEC_TIMEOUT_MS, maxBuffer: MAX_BUFFER, encoding: 'utf8' as const,
                     // allowlist(exec-env) — 비밀 상속 차단
-                    env: buildExecEnv(process.env, this.execPathCache),
+                    env: buildExecEnv(process.env, this.execPath()),
                 };
                 const cb = (err: import('child_process').ExecFileException | null, stdout: string, stderr: string): void => {
                     const exitCode = err ? (typeof err.code === 'number' ? err.code : 1) : 0;
@@ -345,24 +368,24 @@ export class BridgeCore {
                 done({ ok: true, ...r }); return;
             }
             case 'lsp_diagnostics': {
-                // 읽기 전용 검사라 confirmExec 대상이 아니다 — 실행 파일·인자는 코어가 고정 조립하고
-                // (모델/서버 입력이 명령줄에 들어가지 않음) 경로는 safe() 로 스코프를 확정한 뒤 넘긴다.
+                // 실행 파일·인자는 코어가 고정 조립하고(모델/서버 입력이 명령줄에 들어가지 않음) 경로는 safe() 로 스코프를 확정한 뒤 넘긴다.
                 // tsc·python3 는 폴더의 코드를 실행할 수 있어 도구 프로파일(exec 프로파일 + 네트워크 차단) 안에서 돈다(없으면 fail-closed).
+                // 샌드박스가 꺼진 기기에서는 가둘 것이 없으므로 띄우기 직전 사용자 확인을 거친다(tool-gate.ts).
                 const rel = Array.isArray(m.paths) ? m.paths.slice(0, DIAG_MAX_TOTAL) : [];
                 const abs: string[] = [];
                 for (const p of rel) abs.push(await safeFromAsync(base, p));
-                if (!this.execPathCache) this.execPathCache = resolveExecPath(this.folderRoot, this.toolSandbox());
-                const r = await this.toolSandboxed(done, () => collectDiagnostics(base, abs, this.execPathCache!, this.toolSandbox(), SANDBOX_ENABLED ? this.toolReach : null));
+                const r = await this.toolSandboxed(done, () => collectDiagnostics(
+                    base, abs, this.execPath(), this.toolSandbox(), SANDBOX_ENABLED ? this.toolReach : null, this.toolGate(DIAG_CONFIRM_TITLE, m, pending, base)));
                 if (r) done({ ok: true, ...r });
                 return;
             }
             case 'test_runner': {
-                // 테스트 러너 탐지 — 읽기 전용이라 confirmExec 대상이 아니다(서버 문자열을 실행하지 않는다, test-runner.ts).
+                // 테스트 러너 탐지 — 서버 문자열을 실행하지 않는다(test-runner.ts).
                 // 탐지된 테스트의 실행은 exec 로 따로 오고 사용자 확인을 거친다.
-                // pytest 탐지의 python3 도 lsp_diagnostics 와 같은 도구 프로파일 안에서 돈다.
+                // pytest 탐지의 python3 도 lsp_diagnostics 와 같은 도구 프로파일 안에서(샌드박스가 꺼졌으면 확인을 거쳐) 돈다.
                 const dirAbs = await safeFromAsync(base, m.path || '.');
-                if (!this.execPathCache) this.execPathCache = resolveExecPath(this.folderRoot, this.toolSandbox());
-                const testRunner = await this.toolSandboxed(done, () => detectTestRunner(dirAbs, this.execPathCache!, this.toolSandbox()));
+                const testRunner = await this.toolSandboxed(done, () => detectTestRunner(
+                    dirAbs, this.execPath(), this.toolSandbox(), this.toolGate(TEST_RUNNER_CONFIRM_TITLE, m, pending, base)));
                 if (testRunner) done({ ok: true, testRunner });
                 return;
             }

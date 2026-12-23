@@ -155,6 +155,7 @@ export type BridgeAuthCloseReason = 'api_key_revoked' | 'api_key_invalid' | 'api
 
 /**
  * confirmExec 어댑터 — 실행 전 사용자 확인(비우회 게이트)의 호스트 구현.
+ * command 는 셸 명령이거나, 샌드박스가 꺼진 기기에서 도구 자식을 띄우기 전의 안내다(`# 설명` 한 줄 + 띄울 명령 줄, tool-gate.ts).
  * 데스크톱 = dialog 3버튼, CLI = 터미널 y/a/n. 비대화형은 'no'(fail-safe).
  * 'all' 은 **그 작업 동안만** 일괄 승인 — 회수(task_end·연결 해제)는 코어가 관리한다.
  */

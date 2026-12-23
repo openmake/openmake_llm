@@ -84,6 +84,11 @@ export const TSC_LINK_SCAN_MAX = 2000;
 export const SANDBOX_BIN = '/usr/bin/sandbox-exec';
 /** sandbox-exec 는 macOS 전용 — 타 플랫폼은 게이트 자체가 꺼진다(데스크톱은 mac 전용 앱이라 등가). */
 export const SANDBOX_ENABLED = process.platform === 'darwin' && process.env.OMK_BRIDGE_SANDBOX !== '0';
+/** mise shim 폴더(홈 기준 기본 위치) — exec PATH 의 폴백 항목이자, 샌드박스가 꺼진 기기에서는 맨 앞 항목(exec-path.ts). */
+export const MISE_SHIMS_SUBPATH = '.local/share/mise/shims';
+/** 샌드박스가 꺼진 기기에서 도구 자식을 띄우기 전 확인 창의 첫 줄(tool-gate.ts). */
+export const DIAG_CONFIRM_TITLE = '편집 후 진단 — 연결 폴더의 코드가 실행될 수 있습니다(샌드박스 없음)';
+export const TEST_RUNNER_CONFIRM_TITLE = '테스트 러너 탐지 — python3 로 pytest 가 있는지 봅니다(샌드박스 없음)';
 /** 샌드박스가 켜졌는데 프로파일이 없을 때의 거부 문구(fail-closed) — exec 와 도구 자식(test_runner·lsp_diagnostics)이 같이 쓴다. */
 export const SANDBOX_PROFILE_MISSING_ERROR = 'exec 샌드박스 프로파일을 준비하지 못해 실행을 거부했습니다(폴더 재연결 필요). 비격리 실행이 필요하면 OMK_BRIDGE_SANDBOX=0 으로 실행하세요.';
 /** exec 의 command 가 JS 거짓 값(없음·null·false·0·""·NaN)일 때의 거절 문구 — 차단 검사·확인 창 앞에서 낸다(종료 코드 126). */
@@ -96,6 +101,14 @@ export const SANDBOX_SPAWN_ERROR_PREFIX = '샌드박스 안에서 실행 파일�
  * 경계는 도구 프로파일(샌드박스)이 맡고, 이것은 값싼 겹방어다. 위험한 키를 전부 나열해 끄는 방식은 빠지는 키가 생겨 택하지 않는다.
  */
 export const GIT_FIXED_ARGS: readonly string[] = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null'];
+/**
+ * 확인 없이 띄우는 git 의 환경에 더하는 값 — 부분 클론(promisor)이 없는 객체를 내려받는 길을 닫는다. 그 내려받기는 레포 설정의
+ * `remote.*.uploadpack`·`core.sshCommand` 를 실행한다(실측 2026-12-23). GIT_NO_LAZY_FETCH 는 git 2.45 부터라, 어느 판이나 읽는
+ * GIT_ALLOW_PROTOCOL(허용 목록 — 'none' 이라는 프로토콜은 없다)도 준다. 여기서 쓰는 연산은 모두 로컬이다.
+ */
+export const GIT_CHILD_ENV: Readonly<Record<string, string>> = { GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none' };
+/** worktree diff 에 늘 붙이는 인자 — 레포 설정의 외부 diff·textconv 와, 서브모듈 안에서 그것을 다시 여는 `diff.submodule=diff` 를 끈다. */
+export const GIT_DIFF_FIXED_ARGS: readonly string[] = ['--no-ext-diff', '--no-textconv', '--submodule=short'];
 /**
  * 연결 시점 git 탐지(rev-parse·config 조회)를 감싸는 인라인 프로파일 — 프로파일 파일을 쓰기 전이라 고정 글자를 `sandbox-exec -p` 로 넘긴다.
  * git 은 표준 입출력을 /dev/null 로 다시 열어 그 쓰기만 연다(없으면 "could not open '/dev/null'" 로 실패 — 2026-11-14 실측).

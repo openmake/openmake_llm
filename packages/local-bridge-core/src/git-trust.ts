@@ -15,24 +15,31 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { execFileSync } from 'child_process';
-import { GIT_CONFIG_READ_MAX, GIT_FIXED_ARGS, GIT_PATH_DENIED_PREFIX, GIT_PROBE_PROFILE, GITFILE_MAX_BYTES, GIT_PROBE_TIMEOUT_MS, SANDBOX_BIN, SANDBOX_ENABLED } from './constants';
+import { GIT_CHILD_ENV, GIT_CONFIG_READ_MAX, GIT_FIXED_ARGS, GIT_PATH_DENIED_PREFIX, GIT_PROBE_PROFILE, GITFILE_MAX_BYTES, GIT_PROBE_TIMEOUT_MS, SANDBOX_BIN, SANDBOX_ENABLED } from './constants';
 import { buildExecEnv } from './exec-env';
-import { absPathEntries } from './exec-path';
+import { absPathEntries, findOnPath } from './exec-path';
 
 const fsp = fs.promises;
 
 /** 믿기로 한 git 디렉터리(둘 다 realpath). 일반 레포·서브모듈은 둘이 같다. */
 export interface GitPaths { gitDir: string; commonDir: string }
 
-/** 탐지 git 하나 — 실패·시간 초과는 null. stderr 는 버린다(레포가 아닌 폴더의 fatal 문구가 부모 터미널로 새지 않게). */
+/**
+ * 탐지 git 하나 — 실패·시간 초과는 null. stderr 는 버린다(레포가 아닌 폴더의 fatal 문구가 부모 터미널로 새지 않게).
+ * 쓰는 연산(rev-parse·config 조회)은 레포 설정의 프로그램을 실행하지 않는다(실측 — git-config-guard.ts 표). 샌드박스가 꺼져 있으면
+ * cwd(연결 폴더) 밖의 git 을 절대경로로 띄운다. cwd 는 realpath 다.
+ */
 function probe(args: string[], cwd: string): string | null {
     const argv = [...GIT_FIXED_ARGS, ...args];
-    const [file, full] = SANDBOX_ENABLED ? [SANDBOX_BIN, ['-p', GIT_PROBE_PROFILE, 'git', ...argv]] : ['git', argv];
+    const PATH = absPathEntries(process.env.PATH ?? process.env.Path ?? '');
+    const plain = SANDBOX_ENABLED ? null : findOnPath('git', PATH, cwd);
+    if (!SANDBOX_ENABLED && plain === null) return null;
+    const [file, full] = plain === null ? [SANDBOX_BIN, ['-p', GIT_PROBE_PROFILE, 'git', ...argv]] : [plain, argv];
     try {
         // 자식 환경은 exec 와 같은 allowlist 로 제한한다(호스트 env 의 비밀을 넘기지 않는다).
         return execFileSync(file, full, {
             cwd, encoding: 'utf8', timeout: GIT_PROBE_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'ignore'],
-            env: buildExecEnv(process.env, absPathEntries(process.env.PATH ?? '')),
+            env: { ...buildExecEnv(process.env, PATH), ...GIT_CHILD_ENV },
         });
     } catch { return null; }
 }

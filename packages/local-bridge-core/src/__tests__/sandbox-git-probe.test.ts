@@ -41,5 +41,5 @@ it('git 레포면 git 디렉터리를 돌려준다 — 자식 환경에 비밀�
     expect(opts.env?.PATH).toBe(process.env.PATH);
     const gitArgs = [...GIT_FIXED_ARGS, 'rev-parse', '--absolute-git-dir', '--path-format=absolute', '--git-common-dir', '--show-toplevel'];
     if (SANDBOX_ENABLED) expect([file, args]).toEqual([SANDBOX_BIN, ['-p', GIT_PROBE_PROFILE, 'git', ...gitArgs]]);
-    else expect([file, args]).toEqual(['git', gitArgs]);
+    else expect([path.isAbsolute(file), path.basename(file), args]).toEqual([true, 'git', gitArgs]); // 이름이 아니라 폴더 밖의 절대경로(B-1)
 });
