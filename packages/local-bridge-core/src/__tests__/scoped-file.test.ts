@@ -39,12 +39,14 @@ function swapBeforeOpen(swap: () => void, n = 1): void {
 }
 const swapDir = (): void => { fs.renameSync(path.join(root, 'sub'), path.join(root, 'old')); fs.symlinkSync(path.join(out, 'sub'), path.join(root, 'sub')); };
 const swapFile = (): void => { fs.rmSync(path.join(root, 'sub/a.txt')); fs.symlinkSync(path.join(out, 'sub/a.txt'), path.join(root, 'sub/a.txt')); };
+/** macOS 는 커널이 열지 않고(경로가 바뀜), 그 밖은 연 뒤 다시 풀어 알아낸다(스코프 탈출) */
+const REFUSED = /심링크 스코프 탈출 거부|경로가 바뀌어 거부/;
 const outside = (): string => fs.readFileSync(path.join(out, 'sub/a.txt'), 'utf8');
 
 posix('검사 뒤 바꿔치기(B-3)', () => {
     it.each([['중간 폴더', swapDir], ['파일', swapFile]] as const)('read: %s 자리를 폴더 밖 심링크로 바꾸면 내용을 돌려주지 않는다', async (_n, swap) => {
         swapBeforeOpen(swap);
-        await expect(run({ kind: 'read', path: 'sub/a.txt' })).rejects.toThrow(/심링크 스코프 탈출 거부|ELOOP/);
+        await expect(run({ kind: 'read', path: 'sub/a.txt' })).rejects.toThrow(REFUSED);
     });
 
     it('read: 연 뒤 원래대로 되돌려도 다른 파일이면 거절한다', async () => {
@@ -61,15 +63,29 @@ posix('검사 뒤 바꿔치기(B-3)', () => {
         await expect(run({ kind: 'read', path: 'sub/a.txt' })).rejects.toThrow('확인하는 사이 경로가 바뀌어 거부했습니다: sub/a.txt');
     });
 
+    // 2026-12-24 — 확인이 "다시 풀기"와 "stat" 두 번이라, 그 사이에 폴더와 심링크를 번갈아 놓으면 둘 다 지났다(쉬지 않고 번갈아 놓는 프로세스로 실측).
+    it('read: 다시 푸는 순간에는 되돌리고 stat 하는 순간에는 또 바꿔도 폴더 밖 내용을 돌려주지 않는다', async () => {
+        const [sub, old] = [path.join(root, 'sub'), path.join(root, 'old')];
+        const restore = (): void => { if (fs.existsSync(old)) { fs.unlinkSync(sub); fs.renameSync(old, sub); } };
+        let opened = false;
+        const open = fsp.open.bind(fsp);
+        jest.spyOn(fsp, 'open').mockImplementation(async (...a) => { swapDir(); try { return await open(...a); } finally { opened = true; } });
+        const realpath = fsp.realpath.bind(fsp) as (p: string) => Promise<string>;
+        jest.spyOn(fsp, 'realpath').mockImplementation((async (p: string) => { if (opened) restore(); return realpath(p); }) as never);
+        const stat = fsp.stat.bind(fsp) as (p: string, o?: fs.StatOptions) => Promise<fs.Stats>;
+        jest.spyOn(fsp, 'stat').mockImplementation((async (p: string, o?: fs.StatOptions) => { if (opened && !fs.existsSync(old)) swapDir(); return stat(p, o); }) as never);
+        await expect(run({ kind: 'read', path: 'sub/a.txt' })).rejects.toThrow('경로가 바뀌어 거부했습니다: sub/a.txt');
+    });
+
     it.each([['중간 폴더', swapDir], ['파일', swapFile]] as const)('write: %s 자리를 바꿔도 폴더 밖 파일을 자르거나 쓰지 않는다', async (_n, swap) => {
         swapBeforeOpen(swap);
-        await expect(run(write('sub/a.txt', 'x'))).rejects.toThrow(/심링크 스코프 탈출 거부|ELOOP/);
+        await expect(run(write('sub/a.txt', 'x'))).rejects.toThrow(REFUSED);
         expect(outside()).toBe('OUTSIDE');
     });
 
     it('write(새 파일): 폴더 밖에 만들어졌으면 지우고 거절한다', async () => {
         swapBeforeOpen(swapDir, 2); // 첫 open 은 "없음", 둘째가 배타적 생성
-        await expect(run(write('sub/new.txt', 'x'))).rejects.toThrow('심링크 스코프 탈출 거부: sub/new.txt');
+        await expect(run(write('sub/new.txt', 'x'))).rejects.toThrow(REFUSED);
         expect(fs.readdirSync(path.join(out, 'sub'))).toEqual(['a.txt']);
     });
 

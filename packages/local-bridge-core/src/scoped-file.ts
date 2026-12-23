@@ -3,13 +3,13 @@
  *
  * 스코프 검사(scope.ts)와 실제 fs 호출 사이에 폴더 안의 다른 프로세스(승인된 명령이 띄워 둔 자식 등)가 경로를 심링크로 바꿔치기하면,
  * 검사한 것과 다른 파일을 읽고 덮어썼다. 읽기 내용은 서버로 가므로 샌드박스 밖 읽기가 됐다. 그래서:
- *  - 스코프 안으로 푼 **실경로**를 마지막 심링크를 따라가지 않게(`O_NOFOLLOW`) 연다.
- *  - 연 파일(fd)의 dev·ino 가, 경로를 다시 풀어 스코프 안에서 찾은 파일과 같을 때만 내용을 돌려주거나 자르고 쓴다.
+ *  - 스코프 안으로 푼 **실경로**를 심링크를 따라가지 않게 연다(open-real.ts).
+ *  - 연 파일이 그 실경로의 파일이고, 경로를 다시 풀어 스코프 안에서 찾은 파일과 같을 때만 내용을 돌려주거나 자르고 쓴다.
  *
  * 남는 틈 — Node 에는 `openat` 이 없어 중간 폴더를 fd 로 붙잡지 못한다:
- *  - 읽기: 없다(폴더 밖 파일이 열려도 검증에서 떨어지고 내용은 나가지 않는다).
- *  - 쓰기: 기존 파일은 검증 전에 건드리지 않는다. 새 파일은 여는 순간 만들어지므로 중간 폴더가 바뀌면 폴더 밖에 **빈 파일**이 생길 수
- *    있다(바로 지운다). `mkdir -p` 도 폴더 밖에 빈 폴더를 만들 수 있다.
+ *  - 읽기: macOS·Linux 는 없다(폴더 밖 파일이 열려도 검증에서 떨어지고 내용은 나가지 않는다). Windows 는 open-real.ts 머리말.
+ *  - 쓰기: 기존 파일은 검증 전에 건드리지 않는다. 새 파일은 여는 순간 만들어지므로 macOS 밖에서는 중간 폴더가 바뀌면 폴더 밖에
+ *    **빈 파일**이 생길 수 있다(바로 지운다). `mkdir -p` 도 폴더 밖에 빈 폴더를 만들 수 있다.
  *  - 지우기: 폴더는 재확인과 `rm` 사이에 상위 폴더가 바뀌면 다른 폴더가 지워질 수 있다.
  */
 import * as fs from 'fs';
@@ -18,20 +18,19 @@ import { types as utilTypes } from 'util';
 import { isReadRestricted } from './code-nav';
 import { assertGitPathAllowed, type GitGuard } from './git-trust';
 import { SECRET_READ_DENIED_PREFIX } from './constants';
+import { isOpenedAt, openReal, sameFile } from './open-real';
 import { safeFromAsync } from './scope';
 
 const fsp = fs.promises;
-/** Windows 에는 없다 — 그때는 연 뒤의 dev·ino 비교만 남는다. */
-const NOFOLLOW = fs.constants.O_NOFOLLOW ?? 0;
 
 const codeOf = (e: unknown): string | undefined => (e as NodeJS.ErrnoException)?.code;
 const lexists = (p: string): Promise<boolean> => fsp.lstat(p).then(() => true, () => false);
 
-/** 같은 파일인가 — Windows 는 stat 과 fstat 이 볼륨 번호를 64비트·32비트로 따로 줄 수 있어 아래 32비트만 본다. */
-function sameFile(a: fs.BigIntStats, b: fs.BigIntStats): boolean {
-    const dev = (s: fs.BigIntStats): bigint => (process.platform === 'win32' ? BigInt.asUintN(32, s.dev) : s.dev);
-    return a.ino === b.ino && dev(a) === dev(b);
-}
+const changedError = (rel: string | undefined): Error => new Error(`확인하는 사이 경로가 바뀌어 거부했습니다: ${rel}`);
+
+/** 실경로로 연다 — 푼 뒤 심링크가 끼어들었으면(ELOOP) 경로가 바뀐 것이다. */
+const openAt = (real: string, flags: number, rel: string | undefined, mode?: number): Promise<fs.promises.FileHandle> =>
+    openReal(real, flags, mode).catch((e: unknown) => { throw codeOf(e) === 'ELOOP' ? changedError(rel) : e; });
 
 /** 스코프 안으로 푼 실경로 — 있는 것은 realpath, 없는 것은 부모의 realpath + 이름(부모도 없으면 `abs` 그대로 — 여는 쪽이 ENOENT 를 낸다). */
 async function realInScope(baseAbs: string, abs: string, rel: string | undefined): Promise<string> {
@@ -46,9 +45,7 @@ async function realInScope(baseAbs: string, abs: string, rel: string | undefined
 async function verifyOpened(fh: fs.promises.FileHandle, baseAbs: string, abs: string, real: string, rel: string | undefined): Promise<fs.BigIntStats> {
     const opened = await fh.stat({ bigint: true });
     const again = await realInScope(baseAbs, abs, rel);
-    if (again !== real || !sameFile(opened, await fsp.stat(again, { bigint: true }))) {
-        throw new Error(`확인하는 사이 경로가 바뀌어 거부했습니다: ${rel}`);
-    }
+    if (again !== real || !sameFile(opened, await fsp.stat(again, { bigint: true })) || !(await isOpenedAt(fh, real))) throw changedError(rel);
     return opened;
 }
 
@@ -73,7 +70,7 @@ export async function readScoped(baseAbs: string, rel: string | undefined): Prom
     if ([abs, real].some((p) => isReadRestricted(path.basename(p))) && !(await fsp.stat(real).then((s) => s.isDirectory(), () => false))) {
         throw new Error(`${SECRET_READ_DENIED_PREFIX}${rel}`);
     }
-    const fh = await fsp.open(real, fs.constants.O_RDONLY | NOFOLLOW);
+    const fh = await openAt(real, fs.constants.O_RDONLY, rel);
     try {
         await verifyOpened(fh, baseAbs, abs, real, rel);
         return await fh.readFile('utf8').catch((e: unknown) => { throw withReadPath(e, abs); });
@@ -81,11 +78,11 @@ export async function readScoped(baseAbs: string, rel: string | undefined): Prom
 }
 
 /** 기존 파일은 자르지 않고 열고, 없으면 배타적으로 만든다. */
-async function openForWrite(real: string): Promise<{ fh: fs.promises.FileHandle; created: boolean }> {
+async function openForWrite(real: string, rel: string | undefined): Promise<{ fh: fs.promises.FileHandle; created: boolean }> {
     try {
-        return { fh: await fsp.open(real, fs.constants.O_WRONLY | NOFOLLOW), created: false };
+        return { fh: await openAt(real, fs.constants.O_WRONLY, rel), created: false };
     } catch (e) { if (codeOf(e) !== 'ENOENT') throw e; }
-    return { fh: await fsp.open(real, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | NOFOLLOW, 0o666), created: true };
+    return { fh: await openAt(real, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL, rel, 0o666), created: true };
 }
 
 /** 내용으로 바꿔 쓴다. git 가드는 요청 경로와 푼 실경로 둘 다 지난다. mkdir 이면 상위 폴더를 만든다. */
@@ -95,7 +92,7 @@ export async function writeScoped(baseAbs: string, rel: string | undefined, data
     if (mkdir) await fsp.mkdir(path.dirname(abs), { recursive: true });
     const real = await realInScope(baseAbs, abs, rel);
     if (real !== abs) await assertGitPathAllowed(guard, real, rel, false);
-    const { fh, created } = await openForWrite(real);
+    const { fh, created } = await openForWrite(real, rel);
     try {
         let st: fs.BigIntStats;
         try { st = await verifyOpened(fh, baseAbs, abs, real, rel); } catch (e) {
@@ -124,6 +121,6 @@ export async function deleteScoped(baseAbs: string, rel: string | undefined, gua
     const st = await fsp.lstat(target).catch((e: unknown) => { if (codeOf(e) === 'ENOENT') return null; throw e; });
     if (!st) return;
     if (target !== abs) await assertGitPathAllowed(guard, target, rel, true);
-    if (st.isDirectory() && await realInScope(baseAbs, target, rel) !== target) throw new Error(`확인하는 사이 경로가 바뀌어 거부했습니다: ${rel}`);
+    if (st.isDirectory() && await realInScope(baseAbs, target, rel) !== target) throw changedError(rel);
     await fsp.rm(target, { recursive: true, force: true });
 }
