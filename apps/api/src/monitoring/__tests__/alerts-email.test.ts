@@ -11,6 +11,8 @@ jest.mock('nodemailer', () => ({
     __esModule: true,
     default: { createTransport: (options: unknown) => createTransport(options) },
 }));
+const safeFetch = jest.fn();
+jest.mock('../../security/ssrf-guard', () => ({ safeFetch: (...args: unknown[]) => safeFetch(...args) }));
 jest.mock('../../utils/logger', () => ({
     createLogger: () => ({ debug: jest.fn(), info: jest.fn(), error: (...args: unknown[]) => logError(...args) }),
 }));
@@ -210,7 +212,7 @@ describe('알림 메일 채널', () => {
 
     it('메일이 응답을 기다리거나 거절되어도 알림 기록과 웹훅을 마친다', async () => {
         applySettingsOverlay(SMTP);
-        const fetchSpy = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 204 }));
+        safeFetch.mockResolvedValue(new Response(null, { status: 204 }));
         const alerts = createAlertSystem({ channels: ['console', 'email', 'webhook'], webhookUrl: 'https://example.com/hook' });
         sendMail.mockReturnValueOnce(new Promise(() => undefined));
         sendMail.mockRejectedValueOnce(new Error(`SMTP error for ${SMTP.SMTP_USER}: ${SMTP.SMTP_PASSWORD}`));
@@ -218,7 +220,7 @@ describe('알림 메일 채널', () => {
         await alerts.sendAlert('error_rate_spike', 'critical', 'title', 'message');
         await alerts.sendAlert('slo_burn_rate', 'critical', 'title', 'message');
         expect(sendMail).toHaveBeenCalledTimes(2);
-        expect(fetchSpy).toHaveBeenCalledTimes(2);
+        expect(safeFetch).toHaveBeenCalledTimes(2);
         expect(alerts.getAlertHistory()).toHaveLength(2);
         expect(logError.mock.calls).toEqual([['알림 발송 실패 (email)']]);
     });
