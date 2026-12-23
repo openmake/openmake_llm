@@ -10,16 +10,15 @@
 
 import { Request, Response, Router } from 'express';
 import { getAuthService } from '../services/AuthService';
-import type { OAuthTokenResponse, GoogleUserInfo, GitHubEmail, KakaoUserInfo } from '../auth/types';
+import type { OAuthTokenResponse, GoogleUserInfo, KakaoUserInfo } from '../auth/types';
 import { setTokenCookie, setRefreshTokenCookie, generateRefreshToken, generateToken, optionalAuth } from '../auth';
 import { isIssuedBeforeInvalidation, tokenIssueTime } from '../auth/token-invalidation';
 import { getUserManager } from '../data/user-manager';
 import { createLogger } from '../utils/logger';
 import { success, badRequest, unauthorized, serviceUnavailable, internalError } from '../utils/api-response';
 import { getConfig } from '../config/env';
-import { APP_USER_AGENT } from '../config/constants';
 import { MOBILE_AUTH, SSO_CLIENTS } from '../config/security';
-import { GOOGLE_OAUTH, GITHUB_OAUTH, GITHUB_API, KAKAO_OAUTH } from '../config/external-services';
+import { GOOGLE_OAUTH, GITHUB_OAUTH, KAKAO_OAUTH } from '../config/external-services';
 import { authLimiter } from '../middlewares/rate-limiters';
 import { validate } from '../middlewares/validation';
 import { mobileExchangeSchema } from '../schemas';
@@ -27,6 +26,7 @@ import {
     generateSecureState, validateAndConsumeState, buildRedirectUri, redirectToCanonicalLogin,
     sendOAuthSuccessRedirect, issueMobileExchangeRedirect, issueSsoExchangeRedirect, consumeMobileExchangeCode,
 } from './auth-oauth-helpers';
+import { githubLoginEmail, kakaoLoginEmail } from './auth-oauth-identity';
 import { auditLoginSucceeded } from './auth-login-audit';
 
 // server.ts 종료 훅이 참조하는 정리 함수 (auth.controller.ts 경유 re-export 체인 유지)
@@ -382,16 +382,8 @@ class AuthOAuthController {
             const tokenData = await tokenRes.json() as OAuthTokenResponse;
             if (!tokenData.access_token) throw new Error('토큰 교환 실패');
 
-            // 🔒 확인된(verified) 기본(primary) 이메일만 쓴다 — Google(email_verified)·Kakao(is_email_verified)와 같은 기준.
-            // 공개 프로필 이메일(GET /user)은 확인 여부를 알려 주지 않아 쓰지 않는다(보안 점검 G-5).
-            const emailRes = await fetch(GITHUB_API.USER_EMAILS, {
-                headers: {
-                    Authorization: `Bearer ${tokenData.access_token}`,
-                    'User-Agent': APP_USER_AGENT
-                }
-            });
-            const emails = await emailRes.json() as GitHubEmail[] | { message?: string };
-            const email = Array.isArray(emails) ? emails.find(e => e.primary && e.verified)?.email : undefined;
+            // 🔒 제공자가 확인한 이메일만 쓴다 — 공개 프로필 이메일은 확인된 목록에 있을 때만(auth-oauth-identity)
+            const email = await githubLoginEmail(tokenData.access_token);
             if (!email) {
                 log.warn('[OAuth GitHub] 확인된 기본 이메일 없음 — 로그인 거부');
                 res.redirect('/login?error=email_required');
@@ -510,19 +502,8 @@ class AuthOAuthController {
             const kakaoUser = await userInfoRes.json() as KakaoUserInfo;
 
             // 비즈앱 전환으로 이메일(account_email) 필수 동의 활성화 → 실이메일로 식별한다(Google 등
-            // 타 provider 와 동일 이메일이면 계정 병합). 단, 계정 병합은 이메일 소유권을 신뢰하는
-            // 행위이므로 카카오가 유효(is_email_valid)하고 인증(is_email_verified)했다고 확인한
-            // 이메일만 병합에 사용한다. 미검증/무효/미동의 이메일은 회원번호(id) 기반 합성 이메일로
-            // 격리 — 이렇게 하지 않으면 공격자가 피해자 이메일을 미검증 상태로 걸어 계정을 탈취할 수 있다.
-            // (회원번호는 '사용자 아이디 고정'(기본 ON)이라 안정적.)
-            const kakaoId = kakaoUser.id;
-            if (!kakaoId) throw new Error('카카오 사용자 정보를 가져올 수 없습니다');
-            const kakaoAccount = kakaoUser.kakao_account;
-            const hasVerifiedEmail =
-                !!kakaoAccount?.email &&
-                kakaoAccount.is_email_valid === true &&
-                kakaoAccount.is_email_verified === true;
-            const email = hasVerifiedEmail ? kakaoAccount!.email! : `kakao_${kakaoId}@kakao.local`;
+            // 타 provider 와 동일 이메일이면 계정 병합). 카카오가 확인한 이메일만 쓴다(auth-oauth-identity)
+            const email = await kakaoLoginEmail(kakaoUser);
 
             const authService = getAuthService();
             const result = await authService.findOrCreateOAuthUser(email, 'kakao');

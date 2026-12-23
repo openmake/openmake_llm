@@ -20,6 +20,8 @@ export const GITHUB_API = {
     SEARCH_CODE: 'https://api.github.com/search/code',
     /** GitHub 리포지토리 콘텐츠 API (prefix) */
     REPO_CONTENTS: 'https://api.github.com/repos',
+    /** GitHub 사용자 정보 API */
+    USER_INFO: 'https://api.github.com/user',
     /** GitHub 사용자 이메일 API */
     USER_EMAILS: 'https://api.github.com/user/emails',
 } as const;
