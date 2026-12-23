@@ -30,8 +30,8 @@ import {
     BROWSER_DOWNLOAD_STAGING_SUFFIX, BROWSER_POPUP_TRACK_MAX,
 } from '../constants';
 import { condExpression, runBrowserFlow } from './browser-flow';
-import { CdpClient } from './cdp';
-import { killAndWaitSync, launchChrome, readDevToolsEndpoint } from './chrome';
+import type { CdpClient } from './cdp';
+import { killAndWaitSync, launchChrome } from './chrome';
 import { DownloadTracker, downloadTaskOf, popupTaskOf } from './downloads';
 import { BrowserScheduler } from './local-browser-scheduler';
 import { browserPolicyBlockOf, uploadRejectedPolicyBlock, userControlPolicyBlock } from './policy-block';
@@ -137,19 +137,22 @@ export class LocalBrowser {
             clearTimeout(timer);
         }
         this.tabs.clear();
+        LocalBrowser.instances.delete(this.profileDir);
+        await this.stopChrome();
+    }
+
+    /** 연결을 닫고 이 인스턴스가 띄운 Chrome 을 끈다 — 끝날 때까지 기다린다(프로필에 쓰는 도중에 호출부가 디렉토리를 정리하면 엇갈린다). */
+    private async stopChrome(): Promise<void> {
         this.cdp?.close();
         this.cdp = null;
         const proc = this.proc;
         this.proc = null;
-        LocalBrowser.instances.delete(this.profileDir);
-        if (proc && proc.exitCode === null) {
-            // 끝날 때까지 기다린다 — Chrome 이 프로필에 쓰는 도중에 호출부가 디렉토리를 정리하면 엇갈린다.
-            await new Promise<void>((resolve) => {
-                const timer = setTimeout(resolve, BROWSER_EXIT_WAIT_MS);
-                proc.once('exit', () => { clearTimeout(timer); resolve(); });
-                try { proc.kill(); } catch { clearTimeout(timer); resolve(); }
-            });
-        }
+        if (!proc || proc.exitCode !== null || proc.signalCode) return;
+        await new Promise<void>((resolve) => {
+            const timer = setTimeout(resolve, BROWSER_EXIT_WAIT_MS);
+            proc.once('exit', () => { clearTimeout(timer); resolve(); });
+            try { proc.kill(); } catch { clearTimeout(timer); resolve(); }
+        });
     }
 
     // ── 연결·탭 ────────────────────────────────────────────────
@@ -165,37 +168,32 @@ export class LocalBrowser {
         this.tabs.clear();
         this.popups.clear();
         await this.downloads.abandon(); // 옛 연결의 받는 중 다운로드 — 완료 이벤트가 더는 오지 않는다
-        // 이미 떠 있는 전용 프로필 Chrome 이 있으면 거기에 붙는다(헬퍼만 다시 뜬 경우).
-        const existing = readDevToolsEndpoint(this.profileDir);
-        let cdp: CdpClient | null = null;
-        if (existing) cdp = await CdpClient.connect(existing, 2000).catch(() => null);
-        if (!cdp) {
-            await this.downloads.clear(); // 새로 띄울 때만 — 떠 있는 Chrome 은 받는 중일 수 있다
-            await this.downloads.setLaunchDefaults(this.profileDir); // 기본 다운로드 폴더도 대기 폴더로 — 쓰지 못하면 띄우지 않는다
-            // 호스트 프로세스가 끝나면 띄운 Chrome 도 끈다 — 자식 프로세스는 저절로 끝나지 않는다.
-            // 프로세스가 생긴 직후부터 건다 — 주소를 기다리는 중에 끝나도(Ctrl+C) 그 Chrome 을 끄고 확인한다.
-            // 호스트의 다른 종료 훅보다 먼저 돌고 Chrome 이 끝날 때까지 기다린다 — CLI 는 그 뒤에 브라우저 주인 잠금을 놓는다.
-            // 강제로 꺼도 끝난 것을 확인하지 못하면 그 pid 를 남긴다 — 호스트가 프로필을 넘기지 않게(lingeringPid).
-            const profileDir = this.profileDir;
-            const onSpawn = (proc: ChildProcess): void => {
-                const onHostExit = (): void => {
-                    if (!killAndWaitSync(proc, BROWSER_EXIT_WAIT_MS) && proc.pid !== undefined) LocalBrowser.lingering.set(profileDir, proc.pid);
-                };
-                process.prependOnceListener('exit', onHostExit);
-                proc.once('exit', () => process.removeListener('exit', onHostExit)); // 끝난 Chrome 의 훅은 쌓이지 않게
+        await this.stopChrome(); // 연결만 끊기고 남은 Chrome — 같은 프로필로 둘을 띄울 수 없고, 파이프라 다시 붙을 수도 없다
+        await this.downloads.clear();
+        await this.downloads.setLaunchDefaults(this.profileDir); // 기본 다운로드 폴더도 대기 폴더로 — 쓰지 못하면 띄우지 않는다
+        // 호스트 프로세스가 끝나면 띄운 Chrome 도 끄고 끝난 것을 확인한다 — 파이프가 닫히면 Chrome 이 스스로 끝나지만 언제 끝났는지는 모른다.
+        // 프로세스가 생긴 직후부터 건다 — 첫 답을 기다리는 중에 끝나도(Ctrl+C) 그 Chrome 을 끄고 확인한다.
+        // 호스트의 다른 종료 훅보다 먼저 돌고 Chrome 이 끝날 때까지 기다린다 — CLI 는 그 뒤에 브라우저 주인 잠금을 놓는다.
+        // 강제로 꺼도 끝난 것을 확인하지 못하면 그 pid 를 남긴다 — 호스트가 프로필을 넘기지 않게(lingeringPid).
+        const profileDir = this.profileDir;
+        const onSpawn = (proc: ChildProcess): void => {
+            const onHostExit = (): void => {
+                if (!killAndWaitSync(proc, BROWSER_EXIT_WAIT_MS) && proc.pid !== undefined) LocalBrowser.lingering.set(profileDir, proc.pid);
             };
-            const launched = await launchChrome(this.profileDir, this.disposing.signal, onSpawn).catch((e: unknown) => {
-                throw this.disposed ? new Error(BROWSER_DISPOSED_ERROR) : e;
-            });
-            // 정리가 기다림 상한을 넘겨 먼저 끝났으면 상태에 넣지 않고 끈다
-            if (this.disposed) {
-                try { launched.proc.kill(); } catch { /* noop */ }
-                throw new Error(BROWSER_DISPOSED_ERROR);
-            }
-            this.proc = launched.proc;
-            cdp = await CdpClient.connect(launched.wsUrl);
+            process.prependOnceListener('exit', onHostExit);
+            proc.once('exit', () => process.removeListener('exit', onHostExit)); // 끝난 Chrome 의 훅은 쌓이지 않게
+        };
+        const { cdp, proc } = await launchChrome(this.profileDir, this.disposing.signal, onSpawn).catch((e: unknown) => {
+            throw this.disposed ? new Error(BROWSER_DISPOSED_ERROR) : e;
+        });
+        // 정리가 기다림 상한을 넘겨 먼저 끝났으면 상태에 넣지 않고 끈다
+        if (this.disposed) {
+            cdp.close();
+            try { proc.kill(); } catch { /* noop */ }
+            throw new Error(BROWSER_DISPOSED_ERROR);
         }
-        cdp.on('Page.javascriptDialogOpening', (params, sessionId) => { void this.onDialog(cdp!, params, sessionId); });
+        this.proc = proc;
+        cdp.on('Page.javascriptDialogOpening', (params, sessionId) => { void this.onDialog(cdp, params, sessionId); });
         this.downloads.listen(cdp);
         cdp.on('Target.targetCreated', (params) => this.onTargetCreated(params));
         // 새 창이 만들어질 때 연 탭을 알려면 필요하다 — 실패하면 새 창의 다운로드를 귀속하지 못해 저장하지 않을 뿐이다

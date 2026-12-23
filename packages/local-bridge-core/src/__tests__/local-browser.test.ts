@@ -606,14 +606,20 @@ describeIfChrome('BridgeCore — 다운로드 (실제 Chrome)', () => {
         expect(staged()).toEqual([]);
     }, 60000);
 
-    // 마지막에 둔다 — 연결을 닫는다. CDP 설정은 연결에 묶여 닫히면 Chrome 기본값으로 돌아간다(설계 B-8).
-    it('내려받는 페이지를 띄워 둔 채 연결이 닫혀도 연결 폴더에 쓰지 않는다 — 기본 폴더도 대기 폴더', async () => {
+    // 마지막에 둔다 — 연결을 닫는다. 파이프가 닫히면 Chrome 이 스스로 끝난다(보안 점검 F-1) — 호스트가 갑자기 죽었을 때와 같다.
+    it('내려받는 페이지를 띄워 둔 채 연결이 닫히면 Chrome 이 스스로 끝나고 연결 폴더에 쓰지 않는다', async () => {
         const out = await browse('closed', [{ type: 'goto', url: `${origin}/later?ms=1500` }]);
         expect(out.ok).toBe(true);
-        (LocalBrowser.forProfile(profile) as unknown as { cdp: { close(): void } }).cdp.close(); // 헬퍼의 연결만 끊긴다 — Chrome·페이지는 남는다
-        await new Promise((r) => setTimeout(r, 4000));
+        const b = LocalBrowser.forProfile(profile) as unknown as { cdp: { close(): void }; proc: import('child_process').ChildProcess };
+        const { proc } = b;
+        const exited = new Promise((r) => { proc.once('exit', r); });
+        b.cdp.close();
+        await exited;
+        expect(proc.killed).toBe(false); // 우리가 끈 것이 아니다
+        await new Promise((r) => setTimeout(r, 2000));
         expect(fs.readdirSync(path.join(folder, 'closed'))).toEqual([]);
-        expect(staged()).toEqual(['report.txt']); // 서버 이름 그대로 대기 폴더에 남는다 — 누구도 옮기지 않고 다음 기동이 지운다
+        // 다음 요청은 새로 띄운다
+        expect((await browse('closed', [{ type: 'goto', url: `${origin}/` }])).ok).toBe(true);
     }, 60000);
 });
 
