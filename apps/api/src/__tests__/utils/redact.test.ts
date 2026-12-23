@@ -123,6 +123,24 @@ describe('capText', () => {
     test('빈 문자열 안전', () => expect(capText('', 10)).toBe(''));
 });
 
+describe('redactSecrets — 접두로 알아보는 제공자 키(키 이름 없이 값만 나온 로그)', () => {
+    /** 실제 키처럼 보이는 글자를 저장소에 남기지 않게 실행 때 만든다 */
+    const body = (length: number): string => 'aB3dE9gH'.repeat(8).slice(0, length);
+
+    test.each([['nvapi-', 64], ['lfu_', 40], ['AIza', 35], ['tvly-', 32], ['tvly-dev-', 32], ['sk-orca-', 40], ['sk-orca-', 12]])(
+        '%s… (%i자) → 마스킹', (prefix, length) => {
+            const secret = `${prefix}${body(length)}`;
+            const out = redactSecrets(`provider 401: invalid key ${secret}, retry`);
+            expect(out).toBe('provider 401: invalid key <redacted:api-key>, retry');
+        });
+
+    test.each([
+        'nvapi-client 모듈을 부른다', 'nvapi- 로 시작하는 키', 'AIza 로 시작하는 키', 'AIzaShort', 'tvly-search', 'sk-orca-1.2', 'lfu_cache_evict', 'xAIza',
+    ])('키가 아닌 글은 그대로 둔다: %s', (text) => {
+        expect(redactSecrets(text)).toBe(text);
+    });
+});
+
 describe('redactSecrets — 로그 한 줄(F24.6)', () => {
     // 로그에 실제로 나오는 형태 — 값만 가리고 키·경로·URL·이메일·일반 식별자는 남아야 한다
     test.each([

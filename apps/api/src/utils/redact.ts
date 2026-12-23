@@ -21,6 +21,11 @@ const CREDENTIAL_PATTERNS: { re: RegExp; to: string }[] = [
     { re: /\bgh[pousr]_[A-Za-z0-9]{16,}/g, to: '<redacted:token>' },
     { re: /\bxox[abprs]-[A-Za-z0-9-]{10,}/g, to: '<redacted:token>' },
     { re: /\bAKIA[0-9A-Z]{16}\b/g, to: '<redacted:aws-key>' },
+    // 그 밖의 모델·검색 제공자 키 — 접두만으로는 파일 이름·설명 글(`nvapi-client`, `AIza 로 시작`)도 걸려 길이를 함께 본다(sk-orca- 는 위 sk- 가 잡는다)
+    { re: /\bnvapi-[A-Za-z0-9_-]{20,}/g, to: '<redacted:api-key>' },
+    { re: /\blfu_[A-Za-z0-9_-]{20,}/g, to: '<redacted:api-key>' },
+    { re: /\bAIza[A-Za-z0-9_-]{35,}/g, to: '<redacted:api-key>' },
+    { re: /\btvly-[A-Za-z0-9_-]{20,}/g, to: '<redacted:api-key>' },
     // JWT (헤더.페이로드.서명)
     { re: /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, to: '<redacted:jwt>' },
     // Authorization 헤더 값

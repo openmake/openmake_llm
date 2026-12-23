@@ -5,7 +5,7 @@
  * 보낸 본문(모델·messages·tools·tool_choice·thinking)을 보관해 같은 입력으로 다시 보낸다 — 입력은 결정적, 출력은
  * 샘플링 탓에 준결정적이다.
  *
- * - 인증 헤더는 애초에 본문에 없고, 메시지 문자열은 `redactSecrets`, 이미지는 크기만 남기고 뺀다(개인정보·용량).
+ * - 인증 헤더는 애초에 본문에 없고, 메시지 문자열과 도구 호출 인자는 `redactSecrets`, 이미지는 크기만 남기고 뺀다(개인정보·용량).
  * - 상한을 넘으면 도구 결과(긴 것부터) → 오래된 대화(system·마지막 user 는 유지) 순으로 자른다.
  * - 채팅 경로(`captureReplay`)는 이미지만 빼고 참조를 보관한다 — 마스킹·직렬화·절단은 오류·신고 시(`takeReplayBundle`)에만 한다(핫패스 비용 0에 가깝게).
  * - 저장은 메모리 LRU(세션별 마지막 N턴) → 오류·신고 시 꺼내 디버그 큐 행에 싣는다.
@@ -48,12 +48,35 @@ export interface ReplayInput {
 
 const byteLen = (v: unknown): number => Buffer.byteLength(JSON.stringify(v), 'utf8');
 
+/** 값이 통째로 비밀인 키인가 — redactSecrets 의 `"api_key": "값"`·`API_KEY=값` 규칙을 키 이름에 그대로 묻는다 */
+function isSecretKey(key: string): boolean {
+    return [`"${key}": "xxxxxxxx"`, `${key}=xxxxxxxx`].some((probe) => redactSecrets(probe) !== probe);
+}
+
+/**
+ * PURE: 도구 호출의 인자까지 마스킹한 사본. 인자는 객체이거나 JSON 문자열이다 — 문자열째로 가리면 셸 명령 속 `KEY=값` 규칙이
+ * 뒤따르는 따옴표·괄호까지 삼켜 다시 보낼 수 없는 JSON 이 되므로, 풀어서 값마다 가리고 다시 묶는다.
+ */
+function redactDeep(value: unknown): unknown {
+    if (typeof value === 'string') {
+        if (/^\s*[{[]/.test(value)) {
+            try { return JSON.stringify(redactDeep(JSON.parse(value))); } catch { /* JSON 이 아니면 아래에서 글로 가린다 */ }
+        }
+        return redactSecrets(value);
+    }
+    if (Array.isArray(value)) return value.map(redactDeep);
+    if (value && typeof value === 'object') {
+        return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, typeof v === 'string' && v && isSecretKey(k) ? '<redacted>' : redactDeep(v)]));
+    }
+    return value;
+}
+
 /** PURE: 요청 본문 → 번들(마스킹·이미지 제거·상한 절단). */
 export function buildReplayBundle(input: ReplayInput, maxBytes: number = REPLAY_CAPTURE.MAX_BYTES, now: Date = new Date()): ReplayBundle {
     const messages: ReplayMessage[] = input.messages.map((m) => ({
         role: m.role,
         content: redactSecrets(m.content ?? ''),
-        ...(m.tool_calls ? { tool_calls: m.tool_calls } : {}),
+        ...(m.tool_calls ? { tool_calls: redactDeep(m.tool_calls) } : {}),
         ...(m.tool_call_id ? { tool_call_id: m.tool_call_id } : {}),
         ...(m.tool_name ? { tool_name: m.tool_name } : {}),
         ...(m.images?.length ? { images_omitted: { count: m.images.length, bytes: m.images.reduce((n, i) => n + i.length, 0) } } : m.images_omitted ? { images_omitted: m.images_omitted } : {}),
