@@ -2,6 +2,7 @@
  * 일회성 컨테이너 정리 — 시간 초과로 CLI 를 죽이면 이름으로 컨테이너를 지우고 그 뒤에 동시 실행 자리를 푼다.
  * 서버가 먼저 죽어 남은 것은 라벨의 기한으로 고른다. docker 는 호출을 적는 가짜 실행 파일로 대신한다.
  */
+import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -34,6 +35,8 @@ rm) echo "rm $3" >> ${log}; ${rm}; echo "rm-done $3" >> ${log} ;;
 ps) echo "ps $*" >> ${log}; cat "${dir}/ps" ;;
 esac
 `, { mode: 0o755 });
+    // macOS 는 새 실행 파일의 첫 실행을 검사하느라 수백 ms 를 쓴다 — 미리 한 번 돌려, 시간 제한(300ms)이 호출을 적기 전에 끊지 않게 한다.
+    execFileSync(docker);
 }
 
 beforeEach(() => {

@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { isolatedDatabase, fixtureResponse, assertChat } from '../../scripts/ci/dev-checks-fixture.mjs';
+import { FEATURE_CHECKS_TIMEOUT_MS, featureChecksTimeoutMs } from '../../scripts/ci/dev-checks.mjs';
+const source = path => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
 test('disposable DB requires explicit local _test URL, never DATABASE_URL fallback', () => {
   for (const url of [undefined, 'postgresql://u:p@db.example/a_test', 'postgresql://u:p@localhost/production']) assert.throws(() => isolatedDatabase(url), /TEST_DATABASE_URL/);
   assert.equal(isolatedDatabase('postgresql://u:p@127.0.0.1:5433/pipeline_test').pathname, '/pipeline_test');
@@ -44,4 +47,21 @@ test('health identity must be the successful data.build object, never an unrelat
   const health = { success: true, data: { status: 'healthy', build: { gitHash: hash } } };
   assert.doesNotThrow(() => assertHealthIdentity(health, sha, hash));
   for (const invalid of [{ message: hash }, { success: true, build: { gitHash: hash } }, { success: false, data: health.data }, { success: true, data: { status: 'healthy', build: { gitHash: 'bbbbbbb' }, message: hash } }]) assert.throws(() => assertHealthIdentity(invalid, sha, hash), /identity/);
+});
+
+test('selected feature suites get their own time limit, overridable by env and never disabled', () => {
+  assert.equal(featureChecksTimeoutMs(''), FEATURE_CHECKS_TIMEOUT_MS);
+  assert.equal(featureChecksTimeoutMs('3600000'), 3_600_000);
+  // 0 and values above the 32-bit timer range would fire immediately or drop the limit.
+  for (const invalid of ['0', '-1', '1.5', 'Infinity', 'none', '2147483648']) assert.throws(() => featureChecksTimeoutMs(invalid), /OMK_DEV_CHECKS_FEATURE_TIMEOUT_MS/);
+  const call = source('scripts/ci/dev-checks.mjs').split('\n').find(line => line.includes("'scripts/ci/feature-checks.mjs', '--files'"));
+  assert.match(call, /timeoutMs: featureTimeoutMs/);
+});
+
+test('the feature time limit ends before the CI job limit, so a hang still leaves its evidence file', () => {
+  // Everything else in the job took up to ~13 min on a slow runner (gates before, isolated build and migrations, gates after).
+  const otherStepsMinutes = 15;
+  const jobMinutes = [...source('.github/workflows/ci.yml').matchAll(/^ {4}timeout-minutes: (\d+)$/gm)].map(match => Number(match[1]));
+  assert.equal(jobMinutes.length, 1);
+  assert.ok(FEATURE_CHECKS_TIMEOUT_MS / 60_000 + otherStepsMinutes <= jobMinutes[0], `${FEATURE_CHECKS_TIMEOUT_MS / 60_000} + ${otherStepsMinutes} > ${jobMinutes[0]}`);
 });
