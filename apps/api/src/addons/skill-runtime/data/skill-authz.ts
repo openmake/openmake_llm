@@ -6,7 +6,7 @@
  * 저장형 프롬프트 인젝션과 같다. (2026-09-02 보안 리뷰 H1: 종전엔 아무 인증 사용자가 통과했다)
  */
 import { assertResourceOwnerOrAdmin } from '../../../auth/ownership';
-import { canAccess } from '../../../security/authorize';
+import { canAccess } from '../../../runtime-ports/resource-access';
 import { AuthorizationError } from '../../../utils/error-handler';
 
 interface SkillActor { userId: string; userRole: string }
