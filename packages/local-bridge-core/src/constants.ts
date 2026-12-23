@@ -137,8 +137,15 @@ export const EXEC_CACHE_WRITE_SUBPATHS = [
  * 자식이 심어 둔 링크도 믿지 않는다.
  */
 export const CACHE_SUBPATHS = ['.npm', '.cache', 'Library/Caches', '.cargo', '.gradle', '.m2', '.yarn', '.pnpm-store', 'go/pkg'];
-/** 읽기를 차단할 비밀 경로. */
-export const SECRET_SUBPATHS = ['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.config/gcloud', 'Library/Keychains'];
+/**
+ * 읽기를 차단할 비밀 경로. `.openmake/…` 셋은 CLI 자신의 자격이다(API 키가 든 설정, 로그인 쿠키가 든 브라우저 프로필과 그 다운로드 대기
+ * 폴더 — 보안 점검 B-4). `.openmake` 를 폴더째 막지 않는다: 이 금지는 연결 폴더 재허용 줄보다 뒤라 이기므로, 홈을 연결하면 작업이 도는
+ * `~/.openmake/worktrees/<taskId>`(WORKTREE_DIR)까지 못 읽게 된다.
+ */
+export const SECRET_SUBPATHS = [
+    '.ssh', '.aws', '.gnupg', '.kube', '.docker', '.config/gcloud', 'Library/Keychains',
+    '.openmake/config.json', '.openmake/browser-profile', '.openmake/browser-profile-downloads',
+];
 /**
  * 도구 프로파일에서만 더 막는 자격 파일 — 확인 없이 뜨는 자식(폴더의 tsc 등)은 이 파일이 필요 없다(설계 D-7).
  * exec 프로파일에는 넣지 않는다 — 승인된 `npm install`·`gh` 가 쓴다. 목록이라 빠지는 이름이 생긴다(닫는 길은 허용 목록, PR-C).
