@@ -23,6 +23,16 @@ function mockBody(body: Uint8Array | ReadableStream, headers: Record<string, str
     (safeFetch as jest.Mock).mockResolvedValueOnce(new Response(body as BodyInit, { status, headers }));
 }
 
+describe('ArchiveFetcher — https 만', () => {
+    it.each(['http://example.com/ext.zip', ' HTTP://example.com/ext.zip?token=abc'])('%s 는 요청하지 않고 거절한다(주소의 접근 값은 오류에 싣지 않는다)', async (url) => {
+        (safeFetch as jest.Mock).mockClear();
+        const err = await new ArchiveFetcher(url, LIMITS).listTree('x', 'y', 'z').then(() => null, (e: Error) => e);
+        expect(err?.message).toMatch(/^ARCHIVE_HTTPS_REQUIRED: .*https/);
+        expect(err?.message).not.toContain('token=abc');
+        expect(safeFetch).not.toHaveBeenCalled();
+    });
+});
+
 describe('isArchiveUrl / archivePseudoRepo', () => {
     it('.zip URL 판별 (query 허용, git URL 은 미판별)', () => {
         expect(isArchiveUrl('https://example.com/ext.zip')).toBe(true);

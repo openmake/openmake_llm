@@ -3170,6 +3170,7 @@
       "GIST_UNSUPPORTED": "Gist はインストールできません。GitHub リポジトリの URL を入力してください。",
       "DIRECTORY_PAGE": "紹介ページの URL です。そのページにある GitHub リポジトリの URL か MCP 設定を入力してください。",
       "CLIENT_LINK": "他のアプリ専用のインストールリンクです。GitHub リポジトリの URL か MCP 設定の JSON を入力してください。",
+      "ARCHIVE_HTTPS_REQUIRED": "zip ファイルは https の URL からだけインストールできます。",
       "REMOTE_HTTPS_REQUIRED": "リモート MCP サーバーは https の URL だけ接続できます。",
       "REMOTE_URL_TEMPLATE": "アドレスに埋めるべき箇所が残っています。実際の値に置き換えてください。",
       "REMOTE_NOT_MCP": "この URL は MCP サーバーではありません。MCP サーバーの URL か GitHub リポジトリの URL を入力してください。",

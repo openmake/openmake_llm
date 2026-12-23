@@ -3170,6 +3170,7 @@
       "GIST_UNSUPPORTED": "无法安装 Gist，请输入 GitHub 仓库地址。",
       "DIRECTORY_PAGE": "这是介绍页面。请输入页面上的 GitHub 仓库地址或 MCP 配置。",
       "CLIENT_LINK": "这是其他应用专用的安装链接。请输入 GitHub 仓库地址或 MCP 配置 JSON。",
+      "ARCHIVE_HTTPS_REQUIRED": "zip 文件只能从 https 地址安装。",
       "REMOTE_HTTPS_REQUIRED": "远程 MCP 服务器只支持 https 地址。",
       "REMOTE_URL_TEMPLATE": "地址中仍有待填写的部分，请替换为实际值。",
       "REMOTE_NOT_MCP": "该地址不是 MCP 服务器。请输入 MCP 服务器地址或 GitHub 仓库地址。",

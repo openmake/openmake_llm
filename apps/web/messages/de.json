@@ -3170,6 +3170,7 @@
       "GIST_UNSUPPORTED": "Gists können nicht installiert werden. Geben Sie eine GitHub-Repository-URL ein.",
       "DIRECTORY_PAGE": "Das ist eine Übersichtsseite. Geben Sie die dort genannte GitHub-Repository-URL oder MCP-Konfiguration ein.",
       "CLIENT_LINK": "Dieser Installationslink ist für eine andere App. Geben Sie eine GitHub-Repository-URL oder MCP-Konfigurations-JSON ein.",
+      "ARCHIVE_HTTPS_REQUIRED": "Zip-Dateien können nur über eine https-URL installiert werden.",
       "REMOTE_HTTPS_REQUIRED": "Remote-MCP-Server müssen eine https-URL verwenden.",
       "REMOTE_URL_TEMPLATE": "Die Adresse enthält noch Platzhalter. Ersetzen Sie sie durch echte Werte.",
       "REMOTE_NOT_MCP": "Diese URL ist kein MCP-Server. Geben Sie eine MCP-Server-URL oder eine GitHub-Repository-URL ein.",
