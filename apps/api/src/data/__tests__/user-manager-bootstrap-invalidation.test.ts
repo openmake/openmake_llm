@@ -79,6 +79,17 @@ describe('ensureAdminUser — 승격·비밀번호 덮어쓰기 UPDATE 에 token
     });
 });
 
+describe('ensureAdminUser — 새 관리자 생성', () => {
+    it('ADMIN_PASSWORD 로 만든 관리자는 이메일 확인됨으로 적는다(첫 OAuth 로그인이 그 비밀번호를 폐기하지 않게)', async () => {
+        route({ legacy: [], existing: [] });
+        const base = mockQuery.getMockImplementation()!;
+        mockQuery.mockImplementation(async (sql: string, params: unknown[]) =>
+            (sql.includes("nextval('users_id_seq')") ? { rows: [{ id: '7' }], rowCount: 1 } : base(sql, params)));
+        await boot();
+        expect(mockQuery).toHaveBeenCalledWith('UPDATE users SET email_verified_at = NOW() WHERE id = $1 AND email_verified_at IS NULL', ['7']);
+    });
+});
+
 describe('ensureAdminUser — 194 미적용(부팅 순서상 마이그레이션 전)', () => {
     it('42703 이면 열 없이 같은 승격을 다시 실행하고 경고를 남긴다 — 부팅은 계속', async () => {
         route({ legacy: [], existing: [{ id: 'u-1', role: 'user' }] }, Object.assign(new Error('column "tokens_valid_after" does not exist'), { code: '42703' }));
