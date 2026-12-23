@@ -26,6 +26,7 @@ import {
     CODE_NAV_EXCLUDED_DIRS, CODE_NAV_EXCLUDED_FILES, CODE_NAV_LINE_MAX_CHARS, CODE_NAV_MAX_FILE_BYTES, CODE_NAV_MAX_FILES,
     CODE_NAV_MAX_MATCHES, CODE_NAV_MAX_PER_FILE, CODE_NAV_PATTERN_MAX_CHARS, CODE_NAV_REGEX_TOO_DEEP_ERROR, CODE_NAV_TIMEOUT_MS, codeNavBudgetMs,
     FS_OP_TIMEOUT_MS,
+    SECRET_TEMPLATE_NAMES,
 } from './constants';
 import type { BridgeCodeNav, BridgeMsg } from './types';
 
@@ -51,6 +52,11 @@ const SECRET_FILE_RES = CODE_NAV_EXCLUDED_FILES.map((g) => new RegExp(globToRegE
 /** 자격증명 파일인지 — 파일명(basename)만 본다. 서버 셸 폴백의 rg -g '!…' 와 같은 패턴. */
 export function isSecretFile(name: string): boolean {
     return SECRET_FILE_RES.some((re) => re.test(name));
+}
+
+/** 내용을 서버로 보내지 않는 파일 이름인가(read·list·diff — 보안 점검 B-5) — 자격증명 이름이되 본보기 파일은 뺀다. */
+export function isReadRestricted(name: string): boolean {
+    return isSecretFile(name) && !SECRET_TEMPLATE_NAMES.includes(name.toLowerCase());
 }
 
 /** 바이너리 추정 — 앞부분에 NUL 이 있으면 텍스트가 아니다(grep -I 과 같은 판정). */

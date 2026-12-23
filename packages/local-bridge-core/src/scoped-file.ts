@@ -15,7 +15,9 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { types as utilTypes } from 'util';
+import { isReadRestricted } from './code-nav';
 import { assertGitPathAllowed, type GitGuard } from './git-trust';
+import { SECRET_READ_DENIED_PREFIX } from './constants';
 import { safeFromAsync } from './scope';
 
 const fsp = fs.promises;
@@ -64,10 +66,13 @@ function withReadPath(e: unknown, abs: string): unknown {
     return e;
 }
 
-/** 파일 내용(UTF-8). */
+/** 파일 내용(UTF-8). 자격증명 이름이면 거절한다 — 요청한 이름과 심링크를 푼 이름 둘 다 본다(code_nav 와 같은 규칙, 보안 점검 B-5). */
 export async function readScoped(baseAbs: string, rel: string | undefined): Promise<string> {
     const abs = await safeFromAsync(baseAbs, rel);
     const real = await realInScope(baseAbs, abs, rel);
+    if ([abs, real].some((p) => isReadRestricted(path.basename(p))) && !(await fsp.stat(real).then((s) => s.isDirectory(), () => false))) {
+        throw new Error(`${SECRET_READ_DENIED_PREFIX}${rel}`);
+    }
     const fh = await fsp.open(real, fs.constants.O_RDONLY | NOFOLLOW);
     try {
         await verifyOpened(fh, baseAbs, abs, real, rel);

@@ -78,6 +78,8 @@ export interface BridgeResult {
     exitCode?: number;
     content?: string;
     entries?: string[];
+    /** list·listAll 에서 자격증명 이름이라 `entries` 에서 뺀 항목 수 — 0 이면 싣지 않는다(code_nav 의 skipped 와 같은 뜻, 2026-12-23 추가). */
+    skipped?: number;
     error?: string;
     durationMs?: number;
     worktreeRel?: string;

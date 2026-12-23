@@ -23,7 +23,7 @@ import {
     EXEC_NO_COMMAND_ERROR, SANDBOX_BIN, SANDBOX_ENABLED, SANDBOX_PROFILE_MISSING_ERROR, TEST_RUNNER_CONFIRM_TITLE,
 } from './constants';
 import { collectDiagnostics } from './diagnostics';
-import { runCodeNav } from './code-nav';
+import { isReadRestricted, runCodeNav } from './code-nav';
 import { detectTestRunner } from './test-runner';
 import { matchDenylist } from './denylist';
 import { resolveExecPath, unsandboxedExecPath } from './exec-path';
@@ -43,6 +43,9 @@ import { resolveUploadFiles } from './browser/upload-files';
 import type { BridgeCoreOptions, BridgeMsg, BridgeResult } from './types';
 
 const fsp = fs.promises;
+
+/** 뺀 항목 수 — 없으면 필드를 싣지 않는다. */
+const skippedField = (skipped: number): { skipped?: number } => (skipped > 0 ? { skipped } : {});
 
 /** 도착해서 아직 끝나지 않은 요청 — 확인 창이 떠 있는 사이 작업이 끝나거나 연결이 끊기면 cancelled 가 선다. */
 interface PendingExec { readonly taskId: string | undefined; cancelled: boolean }
@@ -233,12 +236,14 @@ export class BridgeCore {
         return base;
     }
 
-    private async walk(dir: string, base: string, out: string[]): Promise<string[]> {
+    /** 하위 파일 전부 — 자격증명 이름은 code_nav 처럼 빼고 `skipped` 에 센다(보안 점검 B-5). */
+    private async walk(dir: string, base: string, out: { entries: string[]; skipped: number }): Promise<{ entries: string[]; skipped: number }> {
         for (const e of await fsp.readdir(dir, { withFileTypes: true })) {
             const p = path.join(dir, e.name);
             if (e.isSymbolicLink()) continue; // 심링크는 나열하지 않음
-            if (e.isDirectory()) await this.walk(p, base, out); else out.push(path.relative(base, p));
-            if (out.length >= LIST_ALL_MAX) return out;
+            if (isReadRestricted(e.name)) { out.skipped++; continue; }
+            if (e.isDirectory()) await this.walk(p, base, out); else out.entries.push(path.relative(base, p));
+            if (out.entries.length >= LIST_ALL_MAX) return out;
         }
         return out;
     }
@@ -312,12 +317,15 @@ export class BridgeCore {
             case 'list': {
                 // 디렉토리는 '/' 접미사 — 모델이 폴더를 파일로 오인해 read 하다 EISDIR 로
                 // 실패하고 하위 파일에 못 닿는 문제 방지 (샌드박스 실행기와 동일 규약).
-                const entries = await this.timedFs('list', async () =>
-                    (await fsp.readdir(await safeFromAsync(base, m.path), { withFileTypes: true }))
-                        .map((e) => (e.isDirectory() ? `${e.name}/` : e.name)));
-                done({ ok: true, entries }); return;
+                const found = await this.timedFs('list', async () => fsp.readdir(await safeFromAsync(base, m.path), { withFileTypes: true }));
+                // 자격증명 이름은 code_nav 처럼 빼고 센다 — 뺀 것이 있으면 수를 알린다(추가 전용 필드).
+                const shown = found.filter((e) => !isReadRestricted(e.name));
+                done({ ok: true, entries: shown.map((e) => (e.isDirectory() ? `${e.name}/` : e.name)), ...skippedField(found.length - shown.length) }); return;
             }
-            case 'listAll': done({ ok: true, entries: await this.timedFs('listAll', () => this.walk(base, base, [])) }); return;
+            case 'listAll': {
+                const { entries, skipped } = await this.timedFs('listAll', () => this.walk(base, base, { entries: [], skipped: 0 }));
+                done({ ok: true, entries, ...skippedField(skipped) }); return;
+            }
             case 'delete': {
                 await this.timedFs('delete', () => deleteScoped(base, m.path, this.gitGuard));
                 done({ ok: true }); return;

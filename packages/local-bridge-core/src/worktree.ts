@@ -28,6 +28,7 @@ import { GitConfigGuardError, gitConfigOverrides, trustedConfigFile, type GitAre
 import { readRegularFile, type GitPaths } from './git-trust';
 import { SandboxProfileMissingError, SandboxSpawnError, sandboxExecError, sandboxExecFailed, wrapInSandbox } from './sandbox';
 import { safeFrom, safeFromAsync } from './scope';
+import { excludePathspec, omittedSections, secretDiffPaths } from './worktree-diff';
 import { REMOVE_STATUS_ARGS, removeVerdict } from './worktree-status';
 import type { BridgeMsg, BridgeResult } from './types';
 
@@ -276,9 +277,13 @@ export async function handleWorktree(m: BridgeMsg, done: (r: BridgeResult) => vo
         // 기준점은 **worktree 생성 시점의 커밋**이다. HEAD 를 쓰면 에이전트가 중간에 커밋했을 때
         // 그 변경이 diff 에서 사라진다(2026-08-09 라이브 E2E 에서 실제 발생 — 모델이 작업을 커밋해
         // diff 에 마지막 미커밋 파일 하나만 남았다).
-        const r = await git(['diff', ...GIT_DIFF_FIXED_ARGS, await readBaseSha(git, abs, repo)], abs);
+        const from = ['diff', ...GIT_DIFF_FIXED_ARGS, await readBaseSha(git, abs, repo)];
+        // 자격증명 파일의 내용은 싣지 않는다 — 이름을 먼저 뽑아 본문에서 빼고 머리만 붙인다(보안 점검 B-5).
+        const names = await git([...from, '--name-status', '-z'], abs);
+        const secrets = secretDiffPaths(names.stdout);
+        const r = names.code === 0 ? await git([...from, ...excludePathspec(secrets)], abs) : names;
         if (r.code !== 0) { done({ ok: false, error: `diff 실패: ${(r.stderr || '').trim().slice(0, 200)}` }); return; }
-        done({ ok: true, stdout: r.stdout, branch });
+        done({ ok: true, stdout: r.stdout + omittedSections(secrets), branch });
         return;
     }
 

@@ -118,6 +118,10 @@ export const GIT_PROBE_PROFILE = '(version 1)(allow default)(deny file-write*)(a
 export const GIT_DIR_MISMATCH_ERROR = 'git 디렉터리가 연결할 때와 달라 worktree 연산을 거부했습니다(폴더 재연결 필요).';
 /** 파일 kind 가 git 디렉터리의 금지 경로(자신·config·hooks, worktree 의 .git)를 쓰거나 지우려 할 때의 거절 문구 머리. */
 export const GIT_PATH_DENIED_PREFIX = 'git 디렉터리 보호 경로는 쓰거나 지울 수 없습니다: ';
+/** read 가 자격증명 파일을 거절하는 문구 머리(보안 점검 B-5) — 모델이 읽는다. */
+export const SECRET_READ_DENIED_PREFIX = '자격증명 파일로 보여 읽지 않습니다(내용이 필요하면 사용자에게 물어보세요): ';
+/** worktree diff 에서 자격증명 파일의 본문 자리에 넣는 줄(worktree-diff.ts). */
+export const DIFF_SECRET_OMITTED_LINE = '# 내용 생략 — 자격증명 파일';
 /** 코어가 직접 읽는 gitfile(`gitdir: <경로>`) 크기 상한(바이트) — 경로 한 줄이면 충분하다(PATH_MAX 1024). 넘으면 gitfile 이 아니다. */
 export const GITFILE_MAX_BYTES = 4096;
 
@@ -323,6 +327,11 @@ export const CODE_NAV_REGEX_TOO_DEEP_ERROR = '정규식 판정이 너무 깊어 
  * 파일뿐 아니라 **같은 이름의 디렉토리도** 건너뛴다(셸 find -prune·rg -g 와 결과를 맞추기 위해).
  */
 export { SENSITIVE_FILE_PATTERNS as CODE_NAV_EXCLUDED_FILES } from '@openmake/config';
+/**
+ * 자격증명 패턴(`.env.*`)에 걸리지만 값이 비어 있는 본보기 파일 — read·list·diff 는 그대로 통과시킨다(소문자로 비교). code_nav 는 서버 셸
+ * 폴백(rg 제외 글롭)과 결과가 같아야 해서 이 예외를 쓰지 않는다.
+ */
+export const SECRET_TEMPLATE_NAMES: readonly string[] = ['.env.example', '.env.sample', '.env.template', '.env.dist'];
 
 /** 탐색에서 제외하는 디렉토리 — 서버 TASK_CODE_NAV.EXCLUDED_DIRS 와 같은 목록(양쪽 강제). */
 export const CODE_NAV_EXCLUDED_DIRS: readonly string[] = [
