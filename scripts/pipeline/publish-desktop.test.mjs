@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -33,8 +33,10 @@ function setup(t) {
         spawnSync('mkdir', ['-p', dir]);
         writeFileSync(latest, typeof value === 'string' ? value : JSON.stringify(value));
     };
+    /** 설치 파일 옆의 SIGNATURES.json — openmake_code tools/release.mjs sign 이 쓰는 꼴. */
+    const sign = (value) => writeFileSync(path.join(root, 'SIGNATURES.json'), typeof value === 'string' ? value : `${JSON.stringify(value, null, 2)}\n`);
     const manifest = () => JSON.parse(readFileSync(latest, 'utf8'));
-    return { dir, latest, artifact, run, setManifest, manifest };
+    return { dir, latest, artifact, run, setManifest, sign, manifest };
 }
 
 test('Companion dmg → native 만 바뀌고 macos·windows·모르는 객체 블록이 그대로다', (t) => {
@@ -132,5 +134,66 @@ test('파일을 넘기지 않으면 사용법을 알리고 1 — 옛 빌드 폴�
         assert.equal(r.status, 1, r.stdout + r.stderr);
         assert.match(r.stdout, /사용법: bash scripts\/publish-desktop/);
         assert.ok(!existsSync(dir), name);
+    }
+});
+
+const SIGNED_CASES = [
+    [MAC_SCRIPT, 'OpenMake-Code-0.9.0-arm64.dmg', 'macos'],
+    [WIN_SCRIPT, 'OpenMake-Companion-Setup-0.9.0.exe', 'windows'],
+];
+const entryOf = (file, os) => ({ version: '0.9.0', os, sha256: file.sha256, size: statSync(file.path).size, signatures: ['0a'.repeat(64), 'bc'.repeat(64)] });
+
+test('옆에 SIGNATURES.json 이 있으면 자기 항목의 size·signatures 를 블록에 싣는다', (t) => {
+    for (const [script, name, block] of SIGNED_CASES) {
+        const s = setup(t);
+        const file = s.artifact(name), entry = entryOf(file, block);
+        s.setManifest({ native: NATIVE });
+        s.sign({ 'openmake-code-0.9.0-macos-arm64': { ...entry, size: 1 }, [name]: entry });
+        const r = s.run(script, file.path);
+        assert.equal(r.status, 0, r.stdout + r.stderr);
+        assert.doesNotMatch(r.stdout + r.stderr, /서명 없음/);
+        assert.deepEqual(s.manifest(), {
+            native: NATIVE,
+            [block]: { version: '0.9.0', file: name, sha256: file.sha256, size: entry.size, signatures: entry.signatures },
+        });
+    }
+});
+
+test('SIGNATURES.json 이 없으면 서명 없음을 알리고 게시한다 — 전 판의 서명은 남지 않는다', (t) => {
+    for (const [script, name, block] of SIGNED_CASES) {
+        const s = setup(t);
+        const file = s.artifact(name);
+        s.setManifest({ [block]: { version: '0.8.0', file: 'old', sha256: 'a'.repeat(64), size: 3, signatures: ['0a'.repeat(64)] } });
+        const r = s.run(script, file.path);
+        assert.equal(r.status, 0, r.stdout + r.stderr);
+        assert.match(r.stderr, /서명 없음/);
+        assert.deepEqual(s.manifest(), { [block]: { version: '0.9.0', file: name, sha256: file.sha256 } });
+    }
+});
+
+test('SIGNATURES.json 이 이 파일과 맞지 않으면 1 — latest.json 도 게시 폴더도 그대로다', (t) => {
+    const before = JSON.stringify({ native: NATIVE }) + '\n';
+    for (const [script, name, block] of SIGNED_CASES) {
+        const s = setup(t);
+        const file = s.artifact(name), entry = entryOf(file, block);
+        s.setManifest(before);
+        const bad = {
+            '항목 없음': { 'other.dmg': entry },
+            'sha256 다름': { [name]: { ...entry, sha256: 'f'.repeat(64) } },
+            'version 다름': { [name]: { ...entry, version: '0.8.9' } },
+            'size 다름': { [name]: { ...entry, size: entry.size + 1 } },
+            '서명 꼴 틀림': { [name]: { ...entry, signatures: ['xyz'] } },
+            '서명 빈 배열': { [name]: { ...entry, signatures: [] } },
+            'JSON 아님': '{',
+            'null': 'null',
+        };
+        for (const [why, value] of Object.entries(bad)) {
+            s.sign(value);
+            const r = s.run(script, file.path);
+            assert.equal(r.status, 1, `${name} ${why}: ${r.stdout}${r.stderr}`);
+            assert.match(r.stderr, /게시하지 않았습니다/, why);
+            assert.equal(readFileSync(s.latest, 'utf8'), before, why);
+            assert.ok(!existsSync(path.join(s.dir, name)), why);
+        }
     }
 });
