@@ -31,6 +31,7 @@ import { emitRevokedIfUpdated, emitUserAuthRevoked, prepareUpdateUserRevocations
 import { withTransaction } from './retry-wrapper';
 import { assertNotLastActiveAdmin } from './last-admin-guard';
 import { AppError } from '../utils/error-handler';
+import { containsPattern, LIKE_ESCAPE } from '../utils/sql-like';
 import { buildUpdateUserStatement } from './user-manager-update';
 import { createUserInsertFailure } from './user-manager-username-conflict';
 import { removeUserMessageImages } from './message-images';
@@ -411,9 +412,9 @@ class UserManagerImpl {
             params.push(options.role);
         }
         if (options?.search) {
-            conditions.push(`(LOWER(username) LIKE $${paramIdx} OR LOWER(COALESCE(email, '')) LIKE $${paramIdx})`);
+            conditions.push(`(LOWER(username) LIKE $${paramIdx} ${LIKE_ESCAPE} OR LOWER(COALESCE(email, '')) LIKE $${paramIdx} ${LIKE_ESCAPE})`);
             paramIdx++;
-            params.push(`%${options.search.toLowerCase()}%`);
+            params.push(containsPattern(options.search.toLowerCase()));
         }
 
         const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
