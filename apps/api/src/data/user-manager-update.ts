@@ -4,6 +4,7 @@
  * @module data/user-manager-update
  */
 import type { UserRole } from './user-manager';
+import { raiseTokensValidAfter } from './user-manager-token-invalidation';
 
 /** passwordHash 는 updates.password 가 있을 때 호출부가 bcrypt 로 만든 값. */
 export function buildUpdateUserStatement(
@@ -33,7 +34,7 @@ export function buildUpdateUserStatement(
         sets.push(`password_hash = $${paramIdx++}`);
         params.push(passwordHash);
         // 보안 점검 A2 — 관리자 재설정도 같은 UPDATE 로 이전 토큰을 끊는다.
-        sets.push(`tokens_valid_after = $${paramIdx++}`);
+        sets.push(raiseTokensValidAfter(`$${paramIdx++}`));
         params.push(new Date());
     }
 

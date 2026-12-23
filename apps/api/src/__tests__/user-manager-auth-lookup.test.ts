@@ -129,7 +129,7 @@ describe('UserManager 계정 조회·비밀번호 변경', () => {
             const updates = queries.filter(q => q.sql.startsWith('UPDATE users'));
             expect(updates).toHaveLength(1);
             expect(updates[0].sql).toContain('password_hash');
-            const m = updates[0].sql.match(/tokens_valid_after = \$(\d+)/);
+            const m = updates[0].sql.match(/tokens_valid_after = GREATEST\(COALESCE\(tokens_valid_after, \$(\d+)\), \$\1\)/);
             expect(m).not.toBeNull();
             const at = (updates[0].params as unknown[])[Number(m![1]) - 1];
             expect(at).toBeInstanceOf(Date);
@@ -169,7 +169,7 @@ describe('UserManager 계정 조회·비밀번호 변경', () => {
             await expect(manager.changePassword('92', 'new-secret-1')).resolves.toBe(true);
             const updates = queries.filter(q => q.sql.startsWith('UPDATE users'));
             expect(updates).toHaveLength(1);
-            expect(updates[0].sql).toBe('UPDATE users SET password_hash = $1, updated_at = $2, tokens_valid_after = $3 WHERE id = $4 AND (tokens_valid_after IS NULL OR tokens_valid_after <= $5)');
+            expect(updates[0].sql).toBe('UPDATE users SET password_hash = $1, updated_at = $2, tokens_valid_after = GREATEST(COALESCE(tokens_valid_after, $3), $3) WHERE id = $4 AND (tokens_valid_after IS NULL OR tokens_valid_after <= $5)');
             const [hash, , at, id, verifiedAt] = updates[0].params as [string, string, Date, string, Date];
             expect(await bcrypt.compare('new-secret-1', hash)).toBe(true);
             expect(at).toBeInstanceOf(Date);

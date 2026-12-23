@@ -1,6 +1,6 @@
 /**
  * refresh 재사용 탐지(보안 점검 A7) — 회전으로 폐기된(reason 'rotated') refresh 토큰이 다시 제시되면
- * 탈취로 보고 그 사용자의 토큰 전체를 invalidateTokensBefore 로 끊는다. 거부(null)는 그대로.
+ * 탈취로 보고 그 사용자의 토큰 전체를 invalidateReusedTokenFamily 로 끊는다. 거부(null)는 그대로.
  * 로그아웃·세션 상한 정리·비밀번호 변경으로 폐기된('revoked') 토큰은 거부만 한다(전 기기 로그아웃 오탐 방지).
  * 서명이 맞지 않는(위조) 토큰으로는 남의 토큰을 끊을 수 없어야 한다.
  */
@@ -13,7 +13,7 @@ jest.mock('../../data/models/token-blacklist', () => ({
     getTokenBlacklist: () => ({ getReason: (...a: unknown[]) => mockGetReason(...a) }),
 }));
 jest.mock('../../data/user-manager-token-invalidation', () => ({
-    invalidateTokensBefore: (...a: unknown[]) => mockInvalidate(...a),
+    invalidateReusedTokenFamily: (...a: unknown[]) => mockInvalidate(...a),
 }));
 jest.mock('../../utils/logger', () => ({
     createLogger: () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() }),
@@ -32,7 +32,7 @@ const refresh = (userId: string, jti: string, key = secret): string =>
 
 beforeEach(() => {
     mockGetReason.mockReset();
-    mockInvalidate.mockReset().mockResolvedValue(undefined);
+    mockInvalidate.mockReset().mockResolvedValue(true);
     mockFailMode = 'open';
 });
 
@@ -43,7 +43,7 @@ describe('verifyRefreshToken — refresh 재사용 탐지', () => {
         expect(result).toBeNull();
         expect(mockGetReason).toHaveBeenCalledWith('jti-reused');
         expect(mockInvalidate).toHaveBeenCalledTimes(1);
-        expect(mockInvalidate).toHaveBeenCalledWith('u-reuse');
+        expect(mockInvalidate).toHaveBeenCalledWith('u-reuse', expect.any(Number));
     });
 
     it("로그아웃 등으로 폐기된('revoked') refresh 는 거부만 — 무효화 없음", async () => {
@@ -56,14 +56,14 @@ describe('verifyRefreshToken — refresh 재사용 탐지', () => {
         mockGetReason.mockResolvedValue('rotated');
         const token = jwt.sign({ userId: 42, type: 'refresh' }, secret, { jwtid: 'jti-num', expiresIn: '7d' });
         expect(await verifyRefreshToken(token)).toBeNull();
-        expect(mockInvalidate).toHaveBeenCalledWith('42');
+        expect(mockInvalidate).toHaveBeenCalledWith('42', expect.any(Number));
     });
 
     it('무효화가 실패해도 거부는 유지한다(throw 하지 않음)', async () => {
         mockGetReason.mockResolvedValue('rotated');
         mockInvalidate.mockRejectedValue(new Error('DB down'));
         await expect(verifyRefreshToken(refresh('u-fail', 'jti-fail'))).resolves.toBeNull();
-        expect(mockInvalidate).toHaveBeenCalledWith('u-fail');
+        expect(mockInvalidate).toHaveBeenCalledWith('u-fail', expect.any(Number));
     });
 
     it('무효화 실패는 BLACKLIST_FAIL_MODE=open 이어도 통과로 바뀌지 않는다', async () => {

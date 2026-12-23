@@ -5,14 +5,25 @@
  * 기준을 알 수 없으므로 거부(fail-closed).
  * 비교는 초 단위다 — iat 는 초로 내림이라, ms 로 비교하면 무효화와 같은 초에 새로 발급한 토큰(비밀번호 변경 뒤 이 기기
  * 재발급, 직후 재로그인)까지 거부한다. 같은 초에 무효화 직전 발급된 토큰이 통과하는 최대 1초 창은 iat 정밀도의 trade-off.
- * 남이 심은 자격증명을 폐기하는 경로는 이 창도 닫는다 — 무효화 시각을 다음 초 경계로 올린다(data/user-email-verification.ts).
+ * 남이 심은 자격증명을 폐기하는 경로와 refresh 재사용 탐지는 이 창도 닫는다 — 무효화 시각을 다음 초 경계로 올리고
+ * (data/user-manager-token-invalidation.ts cutTokensOfThisSecond), 로그인은 그 시각이 지난 뒤에 발급한다(waitForInvalidation).
  * 발급하는 쪽은 계정을 읽기 전에 tokenIssueTime 을 잡아 iat 로 쓴다 — 읽은 뒤 무효화되면 새 토큰도 그 전 발급으로 거부된다.
  * 호출부: auth/middleware.ts(optionalAuth·requireAuth), controllers/auth.controller.ts(refresh).
- * 갱신: data/user-manager.ts changePassword·updateUser(password, 같은 UPDATE), data/user-manager-token-invalidation.ts
- *       invalidateTokensBefore·updateUsersInvalidatingTokens(부팅 승격).
+ * 갱신: 모두 data/user-manager-token-invalidation.ts 의 raiseTokensValidAfter 조각을 쓴다(값은 앞으로만 간다 — 보안 점검 H-1).
  *
  * @module auth/token-invalidation
  */
+import { setTimeout as delay } from 'node:timers/promises';
+
+/** 저장된 무효화 시각을 기다리는 상한(ms) — 정상이면 다음 초 경계라 1초를 넘지 않는다 */
+const MAX_INVALIDATION_WAIT_MS = 1_500;
+
+/** 무효화 시각이 아직 오지 않았으면 그때까지 기다린다 — 그 전에 발급한 토큰은 받자마자 거부된다. 새 세션을 만드는 로그인이 발급 전에 부른다 */
+export async function waitForInvalidation(tokensValidAfter: string | Date | null | undefined): Promise<void> {
+    if (tokensValidAfter == null) return;
+    const until = Math.min(new Date(tokensValidAfter).getTime(), Date.now() + MAX_INVALIDATION_WAIT_MS);
+    for (let left = until - Date.now(); left > 0; left = until - Date.now()) await delay(left);
+}
 
 /** 새 토큰의 iat(epoch seconds) — 계정을 읽기 **전에** 부른다. 발급 직전에 잡으면 그 사이의 무효화를 비켜 간다(보안 점검 G-3) */
 export function tokenIssueTime(): number {

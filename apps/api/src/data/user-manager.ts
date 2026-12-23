@@ -26,7 +26,7 @@ import { getAgentLearningSystem } from '../agents/learning';
 import { collectDeletedUserFiles, removeDeletedUserFiles } from './user-manager-file-cleanup';
 import { deleteUserRows } from './user-manager-row-cleanup';
 import { isLockoutActive, recordFailedLogin, recordSuccessfulLogin, selectLoginRow } from './user-login-lockout';
-import { updateUsersInvalidatingTokens } from './user-manager-token-invalidation';
+import { raiseTokensValidAfter, updateUsersInvalidatingTokens } from './user-manager-token-invalidation';
 import { emitRevokedIfUpdated, emitUserAuthRevoked, prepareUpdateUserRevocations } from './user-manager-auth-revocation';
 import { withTransaction } from './retry-wrapper';
 import { assertNotLastActiveAdmin } from './last-admin-guard';
@@ -449,7 +449,7 @@ class UserManagerImpl {
         const passwordHash = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
         // 보안 점검 A2 — 이전에 발급된 토큰 무효화(tokens_valid_after)를 같은 UPDATE 로 — 비밀번호만 바뀌는 상태가 없다.
         const result = await pool.query(
-            'UPDATE users SET password_hash = $1, updated_at = $2, tokens_valid_after = $3 WHERE id = $4 AND (tokens_valid_after IS NULL OR tokens_valid_after <= $5)',
+            `UPDATE users SET password_hash = $1, updated_at = $2, ${raiseTokensValidAfter('$3')} WHERE id = $4 AND (tokens_valid_after IS NULL OR tokens_valid_after <= $5)`,
             [passwordHash, new Date().toISOString(), new Date(), userId, verifiedAt]
         );
         // 열린 채팅 소켓도 닫는다(ws-user-eviction) — 남은 토큰은 위 tokens_valid_after 가 끊는다.

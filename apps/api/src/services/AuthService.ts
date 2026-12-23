@@ -14,7 +14,7 @@ import { PASSWORD_POLICY } from '../config/runtime-limits';
 import { getPool } from '../data/models/unified-database';
 import { withTransaction } from '../data/retry-wrapper';
 import { CURRENT_POLICY_VERSION } from '../config/policy';
-import { isSameInvalidation, tokenIssueTime } from '../auth/token-invalidation';
+import { isSameInvalidation, tokenIssueTime, waitForInvalidation } from '../auth/token-invalidation';
 import { getToolRuntime } from '../runtime-ports/tool-runtime';
 import { getAgeThreshold, calculateAge } from '../config/age-thresholds';
 
@@ -270,7 +270,9 @@ export class AuthService {
         }
 
         // 보안 점검 G-3 — 비밀번호를 비교하는 사이 이메일 주인의 로그인이 그 비밀번호를 폐기했을 수 있다. 발급 직전에 다시 읽고,
-        // 읽은 뒤에 폐기돼도 새 토큰이 거부되도록 읽기 전 시각을 iat 로 쓴다.
+        // 읽은 뒤에 폐기돼도 새 토큰이 거부되도록 읽기 전 시각을 iat 로 쓴다. refresh 재사용이 방금 드러난 계정은 무효화 시각이
+        // 다음 초라 그때까지 기다린다(보안 점검 H-1).
+        await waitForInvalidation(user.tokens_valid_after);
         const issuedAtSec = tokenIssueTime();
         const current = await this.userManager.getUserById(user.id);
         if (!current?.is_active || !isSameInvalidation(current.tokens_valid_after, user.tokens_valid_after)) {
@@ -363,6 +365,7 @@ export class AuthService {
         }
 
         await this.userManager.updateLastLogin(publicUser.id);
+        await waitForInvalidation(publicUser.tokens_valid_after);
         const token = generateToken(publicUser);
         log.info(`[OAuth] ${provider} 로그인 성공: ${email}`);
 

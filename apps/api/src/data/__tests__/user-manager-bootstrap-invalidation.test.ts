@@ -52,7 +52,7 @@ describe('ensureAdminUser — 승격·비밀번호 덮어쓰기 UPDATE 에 token
         route({ legacy: [], existing: [{ id: 'u-1', role: 'user' }] });
         await boot();
         expect(updates()).toEqual([
-            'UPDATE users SET role = $1, password_hash = $2, updated_at = $3, tokens_valid_after = NOW() WHERE username = $4',
+            'UPDATE users SET role = $1, password_hash = $2, updated_at = $3, tokens_valid_after = GREATEST(COALESCE(tokens_valid_after, NOW()), NOW()) WHERE username = $4',
         ]);
     });
 
@@ -60,7 +60,7 @@ describe('ensureAdminUser — 승격·비밀번호 덮어쓰기 UPDATE 에 token
         route({ legacy: [{ id: 'legacy' }], existing: [{ id: 'u-1', role: 'user' }] });
         await boot();
         expect(updates()).toEqual([
-            'UPDATE users SET role = $1, password_hash = $2, updated_at = $3, tokens_valid_after = NOW() WHERE username = $4',
+            'UPDATE users SET role = $1, password_hash = $2, updated_at = $3, tokens_valid_after = GREATEST(COALESCE(tokens_valid_after, NOW()), NOW()) WHERE username = $4',
         ]);
     });
 
@@ -68,7 +68,7 @@ describe('ensureAdminUser — 승격·비밀번호 덮어쓰기 UPDATE 에 token
         route({ legacy: [{ id: 'legacy' }], existing: [] });
         await boot();
         expect(updates()).toEqual([
-            'UPDATE users SET username = $1, email = $2, password_hash = $3, updated_at = $4, tokens_valid_after = NOW() WHERE username = $5 AND role = $6',
+            'UPDATE users SET username = $1, email = $2, password_hash = $3, updated_at = $4, tokens_valid_after = GREATEST(COALESCE(tokens_valid_after, NOW()), NOW()) WHERE username = $5 AND role = $6',
         ]);
     });
 
@@ -95,7 +95,7 @@ describe('ensureAdminUser — 194 미적용(부팅 순서상 마이그레이션 
         route({ legacy: [], existing: [{ id: 'u-1', role: 'user' }] }, Object.assign(new Error('column "tokens_valid_after" does not exist'), { code: '42703' }));
         await expect(boot()).resolves.toBeUndefined();
         expect(updates()).toEqual([
-            'UPDATE users SET role = $1, password_hash = $2, updated_at = $3, tokens_valid_after = NOW() WHERE username = $4',
+            'UPDATE users SET role = $1, password_hash = $2, updated_at = $3, tokens_valid_after = GREATEST(COALESCE(tokens_valid_after, NOW()), NOW()) WHERE username = $4',
             'UPDATE users SET role = $1, password_hash = $2, updated_at = $3 WHERE username = $4',
         ]);
         expect(mockWarn).toHaveBeenCalledTimes(1);

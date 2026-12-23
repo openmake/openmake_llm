@@ -15,6 +15,8 @@ import type { PoolClient } from 'pg';
 import { getPool } from './models/unified-database';
 import { withTransaction } from './retry-wrapper';
 import { emitUserAuthRevoked } from './user-manager-auth-revocation';
+import { cutTokensOfThisSecond, raiseTokensValidAfter } from './user-manager-token-invalidation';
+import { waitForInvalidation } from '../auth/token-invalidation';
 import {
     closeDelegatedAccess, countReviewItems, hasPriorOAuthLogin, type AccountReviewItems, type ClosedAccess,
 } from './user-delegated-access';
@@ -46,49 +48,42 @@ export interface UnverifiedResetResult {
     access?: ClosedAccess & { review: AccountReviewItems };
 }
 
-/** 비밀번호를 바꾸고 옛 토큰을 끊는 시도 횟수 — 커밋이 초 경계를 넘기면 다시 잡는다 */
-const TOKEN_CUT_ATTEMPTS = 5;
 /** 토큰을 끊은 뒤 마지막 정리까지 두는 최소 간격(ms) — 이미 인증을 통과한 요청이 키·작업을 만들고 끝날 시간 */
 const IN_FLIGHT_GRACE_MS = 200;
-/** 저장된 무효화 시각을 기다리는 상한(ms) — 정상이면 다음 초 경계라 1초를 넘지 않는다 */
-const MAX_TOKEN_WAIT_MS = 1_500;
-
-async function waitUntil(atMs: number): Promise<void> {
-    for (let left = atMs - Date.now(); left > 0; left = atMs - Date.now()) await delay(left);
-}
 
 /**
- * 비밀번호를 아무도 모르는 값으로 바꾸고 옛 토큰을 끊는다. 토큰의 iat 는 초 단위라 무효화 시각을 다음 초 경계로 올려, 지금 이 초에
- * 발급된 토큰까지 거부한다(보안 점검 G-3). 저장이 그 경계보다 늦게 끝났으면 그 사이 옛 상태를 읽고 발급된 토큰이 살아남으므로 다시 한다.
+ * 비밀번호를 아무도 모르는 값으로 바꾸고, 지금 이 초에 발급된 것까지 옛 토큰을 끊는다(보안 점검 G-3).
  * @returns 무효화 시각(ms) — 이미 확인된 계정이면 null
  */
 async function cutCredentials(userId: string, passwordHash: string): Promise<number | null> {
-    for (let attempt = 0; attempt < TOKEN_CUT_ATTEMPTS; attempt++) {
-        const boundaryMs = (Math.floor(Date.now() / 1000) + 1) * 1000;
-        const updated = await getPool().query(
-            `UPDATE users SET password_hash = $1, tokens_valid_after = $2, updated_at = NOW()
-             WHERE id = $3 AND email_verified_at IS NULL`,
-            [passwordHash, new Date(boundaryMs), userId],
-        );
-        if ((updated.rowCount || 0) === 0) return null;
-        if (Date.now() < boundaryMs) return boundaryMs;
-    }
-    throw new Error('토큰 무효화 시각을 확정하지 못했습니다');
+    return cutTokensOfThisSecond(async (at) => (await getPool().query(
+        `UPDATE users SET password_hash = $1, ${raiseTokensValidAfter('$2')}, updated_at = NOW()
+         WHERE id = $3 AND email_verified_at IS NULL`,
+        [passwordHash, at, userId],
+    )).rowCount ?? 0);
 }
 
-/** 한 트랜잭션으로 API 키(와 실행 통로)를 닫는다. markVerified 면 확인됨으로 적는다. 다른 콜백이 먼저 끝냈으면 null */
+/**
+ * 한 트랜잭션으로 API 키(와 실행 통로)를 닫는다. 다른 콜백이 먼저 끝냈으면 null.
+ * @param opts.verifyIfCutAt 있으면 확인됨으로 적는다 — 무효화 시각이 이 값(ms)보다 앞당겨져 있으면 옛 토큰이 살아 있다는
+ *   뜻이라 던진다(보안 점검 H-1). 미확인으로 남아 다음 OAuth 로그인이 처음부터 다시 한다.
+ */
 async function closeAccess(
-    userId: string, opts: { closeChannels: boolean; markVerified: boolean },
+    userId: string, opts: { closeChannels: boolean; verifyIfCutAt?: number },
 ): Promise<{ keyIds: string[]; access?: UnverifiedResetResult['access'] } | null> {
     return withTransaction(getPool(), async (tx) => {
         const client = tx as PoolClient; // getPool().connect() 가 준 실제 pg 클라이언트 — withTransaction 의 타입만 좁다
-        const row = await client.query('SELECT 1 FROM users WHERE id = $1 AND email_verified_at IS NULL FOR UPDATE', [userId]);
+        const row = await client.query('SELECT tokens_valid_after FROM users WHERE id = $1 AND email_verified_at IS NULL FOR UPDATE', [userId]);
         if (row.rows.length === 0) return null;
         const keys = await client.query('DELETE FROM user_api_keys WHERE user_id = $1 RETURNING id', [userId]);
         const access = opts.closeChannels
             ? { ...await closeDelegatedAccess(client, userId), review: await countReviewItems(client, userId) }
             : undefined;
-        if (opts.markVerified) await client.query('UPDATE users SET email_verified_at = NOW() WHERE id = $1', [userId]);
+        if (opts.verifyIfCutAt !== undefined) {
+            const { tokens_valid_after: cutAt } = row.rows[0] as { tokens_valid_after: Date | null };
+            if (!cutAt || cutAt.getTime() < opts.verifyIfCutAt) throw new Error('토큰 무효화 시각이 앞당겨져 계정을 확인됨으로 적지 않습니다');
+            await client.query('UPDATE users SET email_verified_at = NOW() WHERE id = $1', [userId]);
+        }
         return { keyIds: (keys.rows as Array<{ id: string }>).map((r) => r.id), access };
     });
 }
@@ -123,18 +118,17 @@ export async function resetUnverifiedAccount(userId: string, bcryptRounds: numbe
     const boundaryMs = await cutCredentials(userId, passwordHash);
     if (boundaryMs !== null) {
         emitUserAuthRevoked({ userId, reason: 'password_changed' });
-        const first = await closeAccess(userId, { closeChannels, markVerified: false });
+        const first = await closeAccess(userId, { closeChannels });
         disconnectBridges(first?.keyIds);
-        await waitUntil(Math.max(boundaryMs, Date.now() + IN_FLIGHT_GRACE_MS));
-        const last = first && await closeAccess(userId, { closeChannels, markVerified: true });
+        await delay(Math.max(boundaryMs - Date.now(), IN_FLIGHT_GRACE_MS));
+        const last = first && await closeAccess(userId, { closeChannels, verifyIfCutAt: boundaryMs });
         disconnectBridges(last?.keyIds);
         if (first && last) result = mergeResults([first, last]);
     }
 
     // 동시에 온 콜백이 무효화 시각을 더 뒤로 옮겼을 수 있다 — 마지막 값을 읽어 기다린다
     const row = (await getPool().query('SELECT tokens_valid_after FROM users WHERE id = $1', [userId])).rows[0] as { tokens_valid_after: Date | null } | undefined;
-    const validAfterMs = row?.tokens_valid_after ? new Date(row.tokens_valid_after).getTime() : 0;
-    await waitUntil(Math.min(validAfterMs, Date.now() + MAX_TOKEN_WAIT_MS));
+    await waitForInvalidation(row?.tokens_valid_after);
     return result;
 }
 
