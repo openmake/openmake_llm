@@ -6,6 +6,7 @@
  *  ② 두 번째 OAuth 로그인부터는 아무것도 폐기하지 않는다(확인됨으로 기록)
  *  ③ 확인된 행(관리자가 만든 계정): 비밀번호·API 키 유지
  *  ④ 콜백 두 개가 동시에 와도 폐기는 한 번
+ *  ⑤ 237 이전부터 관리자였던 행(미확인)도 잠기지 않는다 — OAuth 로는 계속 들어오고, 비밀번호로만 쓰면 아무것도 바뀌지 않는다
  */
 import express from 'express';
 import request from 'supertest';
@@ -130,5 +131,37 @@ describeOrSkip('미확인 계정에 붙는 OAuth 로그인 (실제 Postgres)', (
         ]);
         expect(results.every((r) => r.success)).toBe(true);
         expect(revokedAudits()).toHaveLength(1);
+    });
+
+    /** 237 이전부터 있던 관리자 — 역할은 관리자인데 이메일은 미확인이다 */
+    const existingAdmin = async (name: string) => {
+        const email = `${name}-${TAG}@example.com`;
+        const user = await getUserManager().createUser({ email, password: PASSWORD, role: 'admin' });
+        created.push(user!.id);
+        await addKey(user!.id);
+        return { id: user!.id, email };
+    };
+
+    it('⑤ OAuth 로 쓰던 기존 관리자는 옛 비밀번호·API 키만 잃고 관리자로 계속 들어온다', async () => {
+        const { id, email } = await existingAdmin('oauth-admin');
+        await mockPool.query(`INSERT INTO audit_logs (action, user_id, details) VALUES ('login.succeeded', $1, '{"method":"oauth","provider":"google"}')`, [id]);
+        await mockPool.query(`INSERT INTO agent_task_schedules (id, user_id, goal, interval_seconds, next_run_at) VALUES ($1, $1, 'g', 3600, NOW() + INTERVAL '1 hour')`, [id]);
+        for (let i = 0; i < 2; i++) {
+            expect(await getAuthService().findOrCreateOAuthUser(email, 'google')).toMatchObject({ success: true, user: { id, role: 'admin' } });
+        }
+        expect((await getAuthService().login({ email, password: PASSWORD })).success).toBe(false);
+        expect(await keysOf(id)).toBe(0);
+        expect((await mockPool.query('SELECT enabled FROM agent_task_schedules WHERE id = $1', [id])).rows[0].enabled).toBe(true);
+        expect(revokedAudits()).toHaveLength(1);
+    });
+
+    it('⑤ 비밀번호로만 쓰는 기존 관리자는 비밀번호·API 키를 그대로 쓴다', async () => {
+        const { id, email } = await existingAdmin('password-admin');
+        for (let i = 0; i < 2; i++) {
+            expect(await getAuthService().login({ email, password: PASSWORD })).toMatchObject({ success: true, user: { id, role: 'admin' } });
+        }
+        expect(await keysOf(id)).toBe(1);
+        expect((await rowOf(id)).email_verified_at).toBeNull();
+        expect(revokedAudits()).toHaveLength(0);
     });
 });

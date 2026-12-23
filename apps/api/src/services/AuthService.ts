@@ -14,6 +14,8 @@ import { PASSWORD_POLICY } from '../config/runtime-limits';
 import { getPool } from '../data/models/unified-database';
 import { withTransaction } from '../data/retry-wrapper';
 import { CURRENT_POLICY_VERSION } from '../config/policy';
+import { isSameInvalidation, tokenIssueTime } from '../auth/token-invalidation';
+import { getToolRuntime } from '../runtime-ports/tool-runtime';
 import { getAgeThreshold, calculateAge } from '../config/age-thresholds';
 
 const log = createLogger('AuthService');
@@ -75,6 +77,10 @@ interface AuthResult {
     pendingGuardianConsent?: boolean;
     // W3 S7 — 잠긴 계정의 로그인 실패(응답 문구는 일반 실패와 같다, 감사 구분용)
     locked?: boolean;
+    /** OAuth — 이 로그인이 먼저 만들어진 계정의 통로를 닫았다(보안 점검 G-1). 첫 화면이 주인에게 알린다 */
+    accountReset?: boolean;
+    /** 비밀번호 로그인 — access 토큰의 iat. 컨트롤러가 refresh 토큰에도 같은 값을 쓴다(응답에는 싣지 않는다) */
+    issuedAtSec?: number;
 }
 
 /**
@@ -263,10 +269,18 @@ export class AuthService {
             return { success: false, error: '이메일 또는 비밀번호가 올바르지 않습니다', locked };
         }
 
-        const token = generateToken(user);
+        // 보안 점검 G-3 — 비밀번호를 비교하는 사이 이메일 주인의 로그인이 그 비밀번호를 폐기했을 수 있다. 발급 직전에 다시 읽고,
+        // 읽은 뒤에 폐기돼도 새 토큰이 거부되도록 읽기 전 시각을 iat 로 쓴다.
+        const issuedAtSec = tokenIssueTime();
+        const current = await this.userManager.getUserById(user.id);
+        if (!current?.is_active || !isSameInvalidation(current.tokens_valid_after, user.tokens_valid_after)) {
+            return { success: false, error: '이메일 또는 비밀번호가 올바르지 않습니다' };
+        }
+
+        const token = generateToken(user, issuedAtSec);
         log.info(`로그인 성공: ${email}`);
 
-        return { success: true, token, user };
+        return { success: true, token, user, issuedAtSec };
     }
 
     /**
@@ -285,17 +299,18 @@ export class AuthService {
         }
 
         // 현재 비밀번호 확인
+        const verifiedAt = new Date();
         const user = await this.userManager.authenticate(currentEmail, currentPassword);
         if (!user) {
             return { success: false, error: '현재 비밀번호가 올바르지 않습니다' };
         }
 
-        const success = await this.userManager.changePassword(userId, newPassword);
-        if (success) {
-            // 보안 점검 A2 — 이전에 발급된 토큰(이 요청의 토큰 포함)은 위 UPDATE 가 tokens_valid_after 로 함께 끊었다.
-            // 남은 리프레시 세션도 정리한다. 비밀번호를 바꾼 기기의 새 토큰은 컨트롤러(PUT /api/auth/password)가 발급한다.
-            clearSessionsForUser(userId);
-        }
+        // 확인한 뒤 그 비밀번호가 폐기됐으면 바꾸지 않는다 — 먼저 가입한 사람이 새 비밀번호를 심지 못하게(보안 점검 G-3)
+        const success = await this.userManager.changePassword(userId, newPassword, verifiedAt);
+        if (!success) return { success: false, error: '현재 비밀번호가 올바르지 않습니다' };
+        // 보안 점검 A2 — 이전에 발급된 토큰(이 요청의 토큰 포함)은 위 UPDATE 가 tokens_valid_after 로 함께 끊었다.
+        // 남은 리프레시 세션도 정리한다. 비밀번호를 바꾼 기기의 새 토큰은 컨트롤러(PUT /api/auth/password)가 발급한다.
+        clearSessionsForUser(userId);
         return { success };
     }
 
@@ -305,6 +320,7 @@ export class AuthService {
     async findOrCreateOAuthUser(email: string, provider: 'google' | 'github' | 'kakao'): Promise<AuthResult> {
         const user = await this.userManager.getUserByEmail(email);
         let publicUser = user ? await this.userManager.getUserById(user.id) : null;
+        let accountReset = false;
 
         if (!publicUser) {
             // OAuth 사용자는 암호학적으로 안전한 랜덤 비밀번호로 생성
@@ -330,9 +346,9 @@ export class AuthService {
 
             log.info(`[OAuth] ${provider} 신규 사용자 생성: ${email}`);
         } else {
-            // 보안 점검 A1-1 — 셀프 가입은 이메일 소유를 확인하지 않는다. 미확인 계정이면 먼저 심어 둔 비밀번호·토큰·API 키를
+            // 보안 점검 A1-1·G-1 — 셀프 가입은 이메일 소유를 확인하지 않는다. 미확인 계정이면 먼저 심어 둔 자격증명과 실행 통로를
             // 폐기한 뒤에만 승격·토큰 발급으로 넘어간다(폐기가 실패하면 던져서 로그인 자체를 거절한다).
-            if (!user?.emailVerified) await this.revokeUnverifiedCredentials(publicUser, provider);
+            if (!user?.emailVerified) accountReset = await this.revokeUnverifiedCredentials(publicUser, provider);
 
             // 기존 계정 관리자 승격 체크
             const adminEmails = getConfig().adminEmails
@@ -350,15 +366,20 @@ export class AuthService {
         const token = generateToken(publicUser);
         log.info(`[OAuth] ${provider} 로그인 성공: ${email}`);
 
-        return { success: true, token, user: publicUser };
+        return { success: true, token, user: publicUser, ...(accountReset ? { accountReset } : {}) };
     }
 
-    /** 미확인 계정의 기존 자격증명을 폐기하고 감사 기록(+알림)을 남긴다. 다른 요청이 먼저 폐기했으면 아무것도 하지 않는다. */
-    private async revokeUnverifiedCredentials(user: PublicUser, provider: string): Promise<void> {
+    /**
+     * 미확인 계정의 기존 자격증명을 폐기하고 감사 기록(+운영 알림)을 남긴다. 다른 요청이 먼저 폐기했으면 아무것도 하지 않는다.
+     * @returns 로그인 없이 실행되던 통로까지 닫았는지 — 주인에게 알릴지 정한다
+     */
+    private async revokeUnverifiedCredentials(user: PublicUser, provider: string): Promise<boolean> {
         const reset = await this.userManager.resetUnverifiedAccount(user.id);
-        if (!reset) return;
+        if (!reset) return false;
         clearSessionsForUser(user.id);
-        log.warn(`[OAuth] 미확인 계정의 기존 자격증명 폐기: user=${user.id} provider=${provider} apiKeys=${reset.revokedApiKeys}`);
+        const { access } = reset;
+        if (access) await this.stopRunningAccess(user.id, access);
+        log.warn(`[OAuth] 미확인 계정의 기존 자격증명 폐기: user=${user.id} provider=${provider} apiKeys=${reset.revokedApiKeys} closed=${JSON.stringify(access?.closed ?? null)}`);
         try {
             const { getAuditService } = await import('./AuditService');
             await getAuditService().logAudit({
@@ -367,11 +388,29 @@ export class AuthService {
                 resourceType: 'user',
                 resourceId: user.id,
                 actor: { email: user.email, username: user.username, role: user.role },
-                details: { provider, revokedApiKeys: reset.revokedApiKeys },
+                details: {
+                    provider, revokedApiKeys: reset.revokedApiKeys,
+                    // 이전 OAuth 로그인 기록이 있으면 통로를 닫지 않았다 — closed 가 없는 기록이 그 경우다
+                    ...(access ? { closed: access.closed, review: access.review } : {}),
+                },
             });
         } catch (err) {
             // 폐기는 이미 끝났다 — 기록 실패로 주인의 로그인을 막지 않는다.
             log.error(`[OAuth] 자격증명 폐기 감사 기록 실패 (user=${user.id}):`, err);
+        }
+        return !!access && Object.keys(access.closed).length > 0;
+    }
+
+    /** DB 에서 끈 통로의 실행 중인 몫을 멈춘다 — 행은 이미 꺼져 있어 실패해도 다시 살아나지 않으므로 로그만 남긴다 */
+    private async stopRunningAccess(userId: string, access: { cancelledTaskIds: string[]; toolServerIds: string[] }): Promise<void> {
+        try {
+            if (access.cancelledTaskIds.length > 0) {
+                const { stopCancelledTasks } = await import('./agent-task/stop-cancelled-tasks');
+                await stopCancelledTasks(access.cancelledTaskIds);
+            }
+            if (access.toolServerIds.length > 0) await getToolRuntime().releaseServers(userId, access.toolServerIds);
+        } catch (err) {
+            log.error(`[OAuth] 닫은 통로의 실행 정리 실패 (user=${userId}):`, err);
         }
     }
 

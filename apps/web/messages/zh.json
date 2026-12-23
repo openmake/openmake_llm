@@ -1815,6 +1815,10 @@
     "userServersError": "无法加载用户服务器列表"
   },
   "auth": {
+    "accountReset": {
+      "message": "此账号在您验证邮箱之前就已创建，我们已采取安全措施",
+      "detail": "已移除之前的密码和 API 密钥，并关闭了定时任务、触发器、外部连接和分享链接。请检查记忆和自定义指令中是否有陌生内容，然后只重新开启需要的项目。"
+    },
     "login": {
       "homepage": "OpenMake 主页",
       "bench": "基准测试",
@@ -1827,7 +1831,9 @@
       "noAccount": "还没有账户？",
       "signUp": "注册",
       "loginFailed": "登录失败。",
-      "socialLoginHint": "如果您曾用下方的 {providers} 按钮登录过，请继续使用该方式登录。注册时设置的密码可能已失效。"
+      "socialLoginHint": "如果您曾用下方的 {providers} 按钮登录过，请继续使用该方式登录。注册时设置的密码可能已失效。",
+      "oauthFailed": "第三方登录未能完成，请重试。",
+      "oauthEmailRequired": "您的 GitHub 账号没有已验证的主邮箱，无法登录。请在 GitHub 设置中验证主邮箱后重试。"
     },
     "register": {
       "subtitle": "创建账户开始使用",

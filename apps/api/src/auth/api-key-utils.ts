@@ -17,6 +17,7 @@
 
 import crypto from 'node:crypto';
 import { getConfig } from '../config/env';
+import { isRelaxedEnv } from '../config/secure-defaults';
 import { createLogger } from '../utils/logger';
 
 const logger = createLogger('ApiKeyUtils');
@@ -52,8 +53,8 @@ export function hashApiKey(plainKey: string): string {
             .digest('hex');
     }
 
-    // pepper 미설정 시: 프로덕션에서는 에러, 그 외 환경에서는 단순 SHA-256 폴백
-    if (getConfig().nodeEnv === 'production') {
+    // pepper 미설정 시: development·test 에서만 임시 pepper 로 대신한다
+    if (!isRelaxedEnv(getConfig().nodeEnv)) {
         throw new Error('[ApiKeyUtils] API_KEY_PEPPER 환경변수는 프로덕션에서 필수입니다. .env에 설정하세요.');
     }
 

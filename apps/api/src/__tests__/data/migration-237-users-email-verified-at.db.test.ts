@@ -1,8 +1,8 @@
 /**
  * 마이그레이션 237 — users.email_verified_at. 실제 Postgres 의 일회용 스키마에서 237 파일과 롤백 파일을 그대로 돌린다
  * (트랜잭션 안이라 끝나면 ROLLBACK 으로 아무것도 남지 않는다).
- *  ① 백필은 지금 관리자인 행만 — 일반·게스트는 NULL
- *  ② 다시 돌려도 안전 — 그 뒤 승격된 미확인 계정을 확인됨으로 바꾸지 않고, 이미 채운 시각도 그대로
+ *  ① 백필하지 않는다 — 관리자도 NULL(선점 가입 뒤 승격된 관리자를 확인됨으로 적지 않는다, 보안 점검 G-2)
+ *  ② 다시 돌려도 안전 — 이미 채운 시각은 그대로
  *  ③ 롤백은 열을 걷는다(다시 돌려도 안전)
  */
 import { readFileSync } from 'node:fs';
@@ -38,14 +38,15 @@ describeIfDatabase('migration 237 — 이메일 소유 확인 시각', () => {
         await pool.end();
     });
 
-    it('① 관리자만 백필한다 ② 다시 돌려도 바뀌지 않는다 ③ 롤백은 열을 걷는다', async () => {
+    it('① 관리자도 백필하지 않는다 ② 다시 돌려도 바뀌지 않는다 ③ 롤백은 열을 걷는다', async () => {
         await client.query(migration);
-        const first = await verified();
-        expect(first).toEqual({ admin1: expect.any(String), guest1: null, user1: null });
+        expect(await verified()).toEqual({ admin1: null, guest1: null, user1: null });
 
-        await client.query(`UPDATE users SET role = 'admin' WHERE id = 'user1'`);
+        await client.query(`UPDATE users SET email_verified_at = NOW() WHERE id = 'user1'`);
+        const marked = await verified();
         await client.query(migration);
-        expect(await verified()).toEqual(first);
+        expect(await verified()).toEqual(marked);
+        expect(marked).toEqual({ admin1: null, guest1: null, user1: expect.any(String) });
 
         await client.query(rollback);
         await client.query(rollback);

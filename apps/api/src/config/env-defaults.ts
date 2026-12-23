@@ -6,11 +6,12 @@
  */
 import { SERVER_CONFIG } from './constants';
 import { ROLE_MODEL_FALLBACK_DEFAULT_MODE } from './role-model-fallback';
+import { UNSET_NODE_ENV } from './secure-defaults';
 import type { EnvConfig } from './env';
 
 export const DEFAULT_CONFIG: EnvConfig = {
     // Node
-    nodeEnv: 'development',
+    nodeEnv: UNSET_NODE_ENV,
 
     // Server
     port: SERVER_CONFIG.DEFAULT_PORT,

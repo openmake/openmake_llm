@@ -1815,6 +1815,10 @@
     "userServersError": "Could not load user servers"
   },
   "auth": {
+    "accountReset": {
+      "message": "We secured this account because it was created before you verified this email",
+      "detail": "The previous password and API keys were removed, and schedules, triggers, external connections and share links were turned off. Check your memories and custom instructions for anything you don't recognize, then turn back on only what you need."
+    },
     "login": {
       "homepage": "OpenMake homepage",
       "bench": "Benchmark",
@@ -1827,7 +1831,9 @@
       "noAccount": "Don't have an account?",
       "signUp": "Sign up",
       "loginFailed": "Sign in failed.",
-      "socialLoginHint": "If you have signed in with {providers} before, use that button below. The password you chose at sign-up may no longer work."
+      "socialLoginHint": "If you have signed in with {providers} before, use that button below. The password you chose at sign-up may no longer work.",
+      "oauthFailed": "Social sign-in could not be completed. Please try again.",
+      "oauthEmailRequired": "Your GitHub account has no verified primary email, so we can't sign you in. Verify your primary email in GitHub settings, then try again."
     },
     "register": {
       "subtitle": "Create an account to get started",

@@ -31,14 +31,14 @@ jest.mock('../../middlewares/rate-limiters', () => ({ authLimiter: (_req: Reques
 
 const testConfig = {
     port: 0, cookieSecure: false, csrfProtection: 'off', storageBackend: 'memory', oauthRedirectUri: '',
-    googleClientId: 'gid', googleClientSecret: 'gsecret', githubClientId: '', githubClientSecret: '', kakaoClientId: 'kid', kakaoClientSecret: 'ksecret',
+    googleClientId: 'gid', googleClientSecret: 'gsecret', githubClientId: 'hid', githubClientSecret: 'hsecret', kakaoClientId: 'kid', kakaoClientSecret: 'ksecret',
 };
 jest.mock('../../config/env', () => ({ getConfig: () => testConfig }));
 jest.mock('../../config', () => ({ getConfig: () => testConfig }));
 
 import { createAuthController } from '../../controllers/auth.controller';
 
-type Provider = 'google' | 'kakao';
+type Provider = 'google' | 'github' | 'kakao';
 const realFetch = global.fetch;
 let app: express.Express;
 
@@ -54,19 +54,27 @@ beforeEach(() => {
 });
 afterEach(() => { global.fetch = realFetch; });
 
-function stubProvider(userInfo: Record<string, unknown>): void {
+function stubProvider(userInfo: unknown): void {
     global.fetch = jest.fn()
         .mockResolvedValueOnce({ json: async () => ({ access_token: 'provider-token' }) })
         .mockResolvedValueOnce({ json: async () => userInfo }) as unknown as typeof fetch;
 }
 
+/** GitHub — 주소마다 답한다. 공개 프로필 이메일(/user)은 확인 여부를 알려 주지 않는다 */
+function stubGithub(profileEmail: string | null, emails: unknown): void {
+    global.fetch = jest.fn(async (url: string) => ({
+        json: async () => (url.endsWith('/user/emails') ? emails : url.endsWith('/user') ? { id: 7, login: 'octo', email: profileEmail } : { access_token: 'provider-token' }),
+    })) as unknown as typeof fetch;
+}
+
 /** 브라우저처럼 시작 경로부터 밟는다 — 쿠키를 물고 콜백으로 돌아온다 */
-async function loginThrough(provider: Provider, userInfo: Record<string, unknown>) {
+async function loginThrough(provider: Provider, userInfo: unknown) {
     const agent = request.agent(app);
     const start = await agent.get(`/api/auth/login/${provider}`);
     expect(start.status).toBe(302);
     const state = new URL(start.headers.location).searchParams.get('state')!;
-    stubProvider(userInfo);
+    if (typeof userInfo === 'function') userInfo();
+    else stubProvider(userInfo);
     return agent.get(`/api/auth/callback/${provider}`).query({ code: 'c', state });
 }
 
@@ -91,6 +99,33 @@ describe('제공자가 검증한 이메일만 계정에 붙는다', () => {
         expect(r.status).toBe(302);
         expect(r.headers.location).toBe('/login?error=oauth_failed');
         expect(mockFindOrCreate).not.toHaveBeenCalled();
+    });
+
+    test('github 는 공개 프로필 이메일이 아니라 확인된 기본 이메일로 붙는다', async () => {
+        const r = await loginThrough('github', () => stubGithub('public@example.com', [
+            { email: 'public@example.com', primary: false, verified: false }, { email: sampleUser.email, primary: true, verified: true },
+        ]));
+        expect(r.status).toBe(200);
+        expect(mockFindOrCreate.mock.calls).toEqual([[sampleUser.email, 'github']]);
+    });
+
+    test.each([
+        ['기본 이메일이 미확인', [{ email: sampleUser.email, primary: true, verified: false }]],
+        ['확인된 이메일이 기본이 아님', [{ email: sampleUser.email, primary: false, verified: true }]],
+        ['목록이 비었음', []],
+        ['목록 조회 거절', { message: 'Not Found' }],
+    ])('github %s → 거절하고 이유를 알린다', async (_name, emails) => {
+        const r = await loginThrough('github', () => stubGithub(sampleUser.email, emails));
+        expect(r.status).toBe(302);
+        expect(r.headers.location).toBe('/login?error=email_required');
+        expect(mockFindOrCreate).not.toHaveBeenCalled();
+    });
+
+    test('계정 보호 조치를 한 로그인은 첫 화면이 알리도록 표시를 싣는다', async () => {
+        const info = { email: sampleUser.email, verified_email: true };
+        expect((await loginThrough('google', info)).text).toContain('content="0;url=/?auth=callback"');
+        mockFindOrCreate.mockResolvedValue({ success: true, token: 'access', user: sampleUser, accountReset: true });
+        expect((await loginThrough('google', info)).text).toContain('content="0;url=/?auth=callback&amp;account=reset"');
     });
 
     test('kakao 는 유효·인증이 모두 true 인 이메일만 쓰고, 아니면 회원번호 계정으로 격리한다', async () => {

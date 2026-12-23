@@ -65,9 +65,11 @@ if (!JWT_SECRET) {
 /**
  * JWT 액세스 토큰 생성
  * #8 연동: jti (JWT ID) 추가로 블랙리스트 지원
+ * @param issuedAtSec iat — 계정을 읽기 전에 잡은 시각(auth/token-invalidation tokenIssueTime). 생략하면 지금
  */
-export function generateToken(user: PublicUser): string {
+export function generateToken(user: PublicUser, issuedAtSec?: number): string {
     const payload: JWTPayload = {
+        ...(issuedAtSec === undefined ? {} : { iat: issuedAtSec }),
         userId: user.id,
         email: user.email,
         role: user.role,
@@ -101,8 +103,9 @@ export function generateToken(user: PublicUser): string {
 // 사용자별 활성 세션 추적 (인메모리, 서버 재시작 시 초기화)
 const activeSessionMap = new Map<string, Array<{ jti: string; createdAt: number }>>();
 
-export function generateRefreshToken(user: PublicUser): string {
+export function generateRefreshToken(user: PublicUser, issuedAtSec?: number): string {
     const payload = {
+        ...(issuedAtSec === undefined ? {} : { iat: issuedAtSec }),
         userId: user.id,
         email: user.email,
         role: user.role,

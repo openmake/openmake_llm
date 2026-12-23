@@ -4,11 +4,13 @@ import { ThemeProvider } from "next-themes";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { syncAuthFromServer } from "@/lib/auth-sync";
 import { refreshOnce } from "@/lib/api-client";
 import { useAppStore } from "@/lib/store";
 import { CLIENT_TIMING } from "@/lib/config";
 import { takeReturnPath } from "@/lib/login-return";
+import { notify } from "@/lib/toast";
 
 /**
  * 앱 마운트 시 /api/auth/me 로 현재 로그인 사용자를 store 에 동기화.
@@ -22,16 +24,24 @@ import { takeReturnPath } from "@/lib/login-return";
  */
 function AuthSync() {
   const router = useRouter();
+  const t = useTranslations("auth.accountReset");
   const isLoggedIn = useAppStore((s) => !!s.auth.currentUser);
   useEffect(() => {
     // 로그인 화면이 OAuth 직전에 보관한 돌아갈 경로 — 매 마운트에 꺼내 지우고, OAuth 복귀 화면에서
     // 로그인이 확인됐을 때만 이동한다(남은 값이 나중 새로고침에서 엉뚱하게 이동시키지 않게).
     const returnPath = takeReturnPath();
-    const oauthReturn = new URLSearchParams(window.location.search).get("auth") === "callback";
+    const query = new URLSearchParams(window.location.search);
+    const oauthReturn = query.get("auth") === "callback";
     void syncAuthFromServer().then((signedIn) => {
-      if (signedIn && oauthReturn && returnPath) router.replace(returnPath);
+      if (!signedIn || !oauthReturn) return;
+      // 서버가 이 로그인에서 먼저 만들어진 계정의 자격증명·예약·연결을 닫았다 — 닫을 때까지 남는 알림으로 알린다
+      if (query.get("account") === "reset") {
+        notify({ id: "account-reset", tone: "error", message: t("message"), detail: t("detail") });
+        window.history.replaceState(null, "", window.location.pathname); // 새로고침에 다시 뜨지 않게
+      }
+      if (returnPath) router.replace(returnPath);
     });
-  }, [router]);
+  }, [router, t]);
   useEffect(() => {
     if (!isLoggedIn) return;
     const timer = setInterval(() => {
