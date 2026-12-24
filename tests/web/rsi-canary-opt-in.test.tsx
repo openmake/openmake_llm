@@ -53,6 +53,31 @@ test('참여 중인데 서버가 더 받지 않으면 끌 수 있고, 끄면 사
   } finally { await v.cleanup(); }
 });
 
+test('신호 수집을 껐으면: 숨기지 않고 무엇을 켜야 하는지 적되 켤 수는 없다. 이미 참여 중이면 지금은 받지 않는다고 적고 끌 수 있다', async () => {
+  const off = { available: false, blocked_by: 'collection_off' };
+  const v = await open({ opted_in: true, ...off }, { [`PUT ${PATH}`]: () => ok({ opted_in: false, ...off }) });
+  try {
+    assert.ok(v.text().includes(t.collectionOffJoined) && !v.text().includes(t.notAccepting), v.text());
+    assert.notEqual(toggle(v)!.getAttribute('aria-disabled'), 'true');
+    await v.click(toggle(v)!);
+    await v.until(() => !toggle(v)!.checked, '꺼짐');
+    assert.ok(v.text().includes(t.collectionOff) && !v.text().includes(t.collectionOffJoined), v.text());
+    assert.equal(toggle(v)!.getAttribute('aria-disabled'), 'true');
+    await v.click(toggle(v)!);
+    await v.settle(20);
+    assert.deepEqual(puts(v), [{ opted_in: false }]);
+    assert.deepEqual(v.intlErrors, []);
+  } finally { await v.cleanup(); }
+});
+
+test('서버가 참여를 받지 않는 것(not_open)이면 종전처럼 보이지 않는다', async () => {
+  const v = await open({ opted_in: false, available: false, blocked_by: 'not_open' });
+  try {
+    await v.settle(20);
+    assert.equal(v.text(), '');
+  } finally { await v.cleanup(); }
+});
+
 test('바꾸지 못하면 이유를 보이고 상태는 그대로다', async () => {
   const v = await open({ opted_in: false, available: true }, { [`PUT ${PATH}`]: () => fail(409, 'CONFLICT', '지금은 참여를 받지 않습니다') });
   try {

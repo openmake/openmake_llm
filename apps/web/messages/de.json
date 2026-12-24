@@ -306,6 +306,18 @@
       "title": "Neue Hinweise vorab erhalten",
       "description": "Wendet aus früheren Fehlern gelernte Hinweise auf Ihre Chats und Agentenaufgaben an, bevor alle sie erhalten. Sie werden noch getestet: Antworten können sich ändern oder schlechter werden. Zur Bewertung nutzen wir nur Signale wie Erfolg oder Fehlschlag, Fehlerarten und Werkzeugnamen und speichern den Text Ihrer Gespräche nicht. Sie können dies jederzeit ausschalten.",
       "notAccepting": "Derzeit werden keine neuen Teilnehmenden aufgenommen. Wenn Sie dies ausschalten, können Sie es bis dahin nicht wieder einschalten.",
+      "failed": "Änderung nicht möglich. Versuchen Sie es gleich noch einmal.",
+      "collectionOff": "Schalten Sie die Signale zur Verbesserung ein, um teilzunehmen.",
+      "collectionOffJoined": "Die Signale zur Verbesserung sind ausgeschaltet, daher erhalten Sie derzeit keine Hinweise, die noch getestet werden. Nach dem Einschalten erhalten Sie sie wieder."
+    },
+    "rsiCollection": {
+      "title": "Signale zur Verbesserung",
+      "description": "Sammelt Signale aus Ihren Chats und Agentenaufgaben, um Hinweise zu erstellen, die frühere Fehler verringern. Der Text Ihrer Gespräche und Ihr Code werden nicht gesammelt. Gespeichert werden nur Ergebnisse wie Erfolg, Fehlschlag oder Abbruch, Werkzeugnamen, Fehlerarten und Häufigkeiten, und zwar für einen festgelegten Zeitraum (standardmäßig 90 Tage). Beim Ausschalten werden auch bereits gesammelte Signale gelöscht.",
+      "inactive": "Dieser Server sammelt derzeit keine Signale. Sie können die Einstellung trotzdem im Voraus ändern.",
+      "confirmTitle": "Signalerfassung ausschalten?",
+      "confirm": "Die bisher gesammelten Signale werden gelöscht. Dies lässt sich nicht rückgängig machen.\nHinweise, die nur auf Ihren Signalen beruhen, werden innerhalb einer Stunde gelöscht, und Sie erhalten keine Hinweise mehr, die noch getestet werden.\nWenn Sie dies wieder einschalten, werden Signale aus der Zwischenzeit nicht nachträglich gesammelt.",
+      "turnOff": "Ausschalten und löschen",
+      "turnedOff": "Die Signalerfassung ist ausgeschaltet. Gelöschte Signale: {count}.",
       "failed": "Änderung nicht möglich. Versuchen Sie es gleich noch einmal."
     }
   },

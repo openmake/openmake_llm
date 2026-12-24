@@ -306,6 +306,18 @@
       "title": "Get new guidance early",
       "description": "Applies guidance learned from past failures to your chats and agent tasks before everyone gets it. It is still being tested, so answers may change or get worse. To evaluate it, we use only signals such as success or failure, error types and tool names, and do not store the text of your conversations. You can turn this off at any time.",
       "notAccepting": "New participants are not being accepted right now. If you turn this off, you can't turn it back on until they are.",
+      "failed": "Couldn't change this. Try again in a moment.",
+      "collectionOff": "Turn on improvement signals to take part.",
+      "collectionOffJoined": "Improvement signals are off, so you aren't receiving guidance that is still being tested. You will again once you turn them on."
+    },
+    "rsiCollection": {
+      "title": "Improvement signals",
+      "description": "Collects signals from your chats and agent tasks to write guidance that reduces past failures. The text of your conversations and code is not collected. Only outcomes such as success, failure or cancellation, tool names, error types and counts are kept, for a set period (90 days by default). Turning this off also deletes the signals already collected.",
+      "inactive": "This server isn't collecting signals right now. You can still set this in advance.",
+      "confirmTitle": "Turn off signal collection?",
+      "confirm": "The signals collected so far are deleted. This can't be undone.\nGuidance based only on your signals is deleted within an hour, and you stop receiving guidance that is still being tested.\nIf you turn this back on, signals from the time it was off are not collected.",
+      "turnOff": "Turn off and delete",
+      "turnedOff": "Signal collection is off. Signals deleted: {count}.",
       "failed": "Couldn't change this. Try again in a moment."
     }
   },
