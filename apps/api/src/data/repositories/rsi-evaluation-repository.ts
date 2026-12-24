@@ -80,9 +80,9 @@ const METRIC_COLUMNS: ReadonlyArray<[keyof RsiEvaluationMetrics, string]> = [
     ['baselineLatencyMs', 'baseline_latency_ms'], ['candidateLatencyMs', 'candidate_latency_ms'], ['latencyDelta', 'latency_delta'],
 ];
 
-type DbRow = Record<string, string | number | Date | null | Record<string, unknown>>;
+export type RsiEvaluationDbRow = Record<string, string | number | Date | null | Record<string, unknown>>;
 
-function toRow(r: DbRow): RsiEvaluationRow {
+export function toEvaluationRow(r: RsiEvaluationDbRow): RsiEvaluationRow {
     return {
         runId: String(r.run_id), split: r.split as RsiEvaluationRow['split'], candidateId: String(r.candidate_id), candidateHash: String(r.candidate_hash),
         protocolHash: String(r.protocol_hash), protocol: r.protocol as Record<string, unknown>, splitManifestHash: String(r.split_manifest_hash),
@@ -95,6 +95,15 @@ function toRow(r: DbRow): RsiEvaluationRow {
         caseResults: r.case_results as unknown as RsiEvaluationRow['caseResults'],
         startedAt: (r.started_at as Date).toISOString(),
     };
+}
+
+/**
+ * PURE: 계획에 등록한 탐색·봉인 모델로 잰 기록인가. 모델군의 다른 모델이 남긴 기록은 모델 정렬(evaluation/rsi/model-alignment)만 읽고 승격 판정에는
+ * 쓰지 않는다. 모델군이 없는 기록은 모두 참이다.
+ */
+export function isRegisteredModelRow(r: Pick<RsiEvaluationRow, 'protocol' | 'split' | 'modelId'>): boolean {
+    const plan = r.protocol as { group?: unknown } & Partial<Record<'pilot' | 'holdout', { model?: { id?: string } }>>;
+    return !plan.group || r.modelId === (r.split === 'pilot' ? plan.pilot : plan.holdout)?.model?.id;
 }
 
 export class RsiEvaluationRepository extends BaseRepository {
@@ -123,7 +132,7 @@ export class RsiEvaluationRepository extends BaseRepository {
 
     /** 같은 내용의 후보가 거친 평가 — 오래된 것부터 */
     async listByCandidate(candidateHash: string): Promise<RsiEvaluationRow[]> {
-        const r = await this.query<DbRow>('SELECT * FROM rsi_evaluations WHERE candidate_hash = $1 ORDER BY id', [candidateHash]);
-        return r.rows.map(toRow);
+        const r = await this.query<RsiEvaluationDbRow>('SELECT * FROM rsi_evaluations WHERE candidate_hash = $1 ORDER BY id', [candidateHash]);
+        return r.rows.map(toEvaluationRow);
     }
 }
