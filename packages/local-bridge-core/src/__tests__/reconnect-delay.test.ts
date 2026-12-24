@@ -60,7 +60,7 @@ describe('BridgeConnection 재연결 백오프', () => {
 
     it('서버가 계속 죽어 있으면 간격이 늘어난다', async () => {
         // 닫힌 포트 — 접속이 매번 실패한다
-        const probe = new WebSocketServer({ port: 0 });
+        const probe = new WebSocketServer({ host: '127.0.0.1', port: 0 });
         await new Promise<void>((r) => probe.once('listening', r));
         const port = (probe.address() as { port: number }).port;
         await new Promise<void>((r) => probe.close(() => r()));
@@ -76,7 +76,7 @@ describe('BridgeConnection 재연결 백오프', () => {
     });
 
     it('연결에 성공하면(bridge_ready) 다음 끊김은 다시 기준 간격부터 시작한다', async () => {
-        const wss = new WebSocketServer({ port: 0 });
+        const wss = new WebSocketServer({ host: '127.0.0.1', port: 0 });
         await new Promise<void>((r) => wss.once('listening', r));
         const port = (wss.address() as { port: number }).port;
         let accept = false;

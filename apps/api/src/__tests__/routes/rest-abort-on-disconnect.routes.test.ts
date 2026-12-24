@@ -73,7 +73,7 @@ describe('REST 채팅 — 클라이언트 끊김 시 processChat abortSignal', (
             errorForwarded(err);
             res.status(500).end();
         });
-        server = app.listen(0, () => { port = (server.address() as AddressInfo).port; done(); });
+        server = app.listen(0, '127.0.0.1', () => { port = (server.address() as AddressInfo).port; done(); });
     });
     afterAll((done) => { server.closeAllConnections(); server.close(() => done()); });
 
@@ -94,7 +94,7 @@ describe('REST 채팅 — 클라이언트 끊김 시 processChat abortSignal', (
     afterEach(() => spy.mockRestore());
 
     const post = (path: string, body: Record<string, unknown>) => {
-        const req = http.request({ port, path, method: 'POST', headers: { 'content-type': 'application/json' }, agent: false });
+        const req = http.request({ host: '127.0.0.1', port, path, method: 'POST', headers: { 'content-type': 'application/json' }, agent: false });
         req.on('error', () => { /* destroy 로 인한 ECONNRESET 무시 */ });
         req.end(JSON.stringify(body));
         return req;
