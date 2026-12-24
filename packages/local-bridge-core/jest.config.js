@@ -2,6 +2,9 @@
 module.exports = {
     testEnvironment: 'node',
     roots: ['<rootDir>/src'],
+    // 전용 도구 캐시(exec-cache.ts)를 임시 폴더로 — 시험이 개발자의 ~/.openmake 를 건드리지 않게 한다.
+    globalSetup: '<rootDir>/jest.exec-cache-setup.ts',
+    globalTeardown: '<rootDir>/jest.exec-cache-teardown.ts',
     testMatch: ['**/__tests__/**/*.test.ts'],
     transform: {
         '^.+\\.ts$': ['ts-jest', {

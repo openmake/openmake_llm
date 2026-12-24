@@ -48,12 +48,12 @@ test('by default a is offered only on macOS, where the exec sandbox is on', () =
 });
 
 /** Opens the confirm window with scripted input (null = input ended); returns the answer and what was printed. */
-async function confirm(command, inputs, { folder = '/w', taskId, interactive = true, kind } = {}) {
+async function confirm(command, inputs, { folder = '/w', taskId, interactive = true, kind, confined } = {}) {
   const { execConfirm } = require(join(DIST, 'exec-confirm.js'));
   const said = [];
   const queue = [...inputs];
   const term = { interactive, ask: async () => { assert.ok(queue.length > 0, 'unexpected prompt'); return queue.shift(); }, say: (line) => { said.push(line); } };
-  return { answer: await execConfirm((talk) => talk(term))(command, taskId, folder, kind), said };
+  return { answer: await execConfirm((talk) => talk(term))(command, taskId, folder, kind, confined), said };
 }
 const HEAD = '\n\x1b[33m⚠ 에이전트가 셸 명령을 실행하려 합니다\x1b[0m (폴더: /w)\n  ';
 
@@ -95,4 +95,20 @@ test('a long command is cut by its own length, says so, and v shows all of it in
 test('no terminal and ended input refuse', async () => {
   assert.deepEqual(await confirm('ls', [], { interactive: false }), { answer: 'no', said: [] });
   assert.equal((await confirm('ls', [null])).answer, 'no');
+});
+
+test('a command that will run without the OS sandbox says so, right under the title and before the command', async () => {
+  const { said } = await confirm('cat notes', ['n'], { confined: false });
+  const [, title, notice, shown] = said[0].split('\n');
+  assert.match(title, /셸 명령을 실행하려/);
+  assert.match(notice, /격리 없이 실행됩니다.*로그인 토큰·대화 기록·SSH 키도 읽을 수 있습니다/);
+  assert.equal(shown, '  cat notes');
+  for (const confined of [true, undefined]) assert.deepEqual((await confirm('cat notes', ['n'], { confined })).said, [`${HEAD}cat notes`]);
+});
+
+test('the notice says how to get the sandbox back only where that is true', () => {
+  const { unconfinedNotice } = require(join(DIST, 'exec-confirm.js'));
+  assert.match(unconfinedNotice('darwin', true), /OMK_BRIDGE_SANDBOX=0 을 지우면/);
+  assert.match(unconfinedNotice('linux', false), /bubblewrap/);
+  assert.doesNotMatch(unconfinedNotice('win32', false), /bubblewrap|OMK_BRIDGE_SANDBOX/);
 });

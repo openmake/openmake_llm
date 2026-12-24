@@ -6,6 +6,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { EXEC_DENYLIST, matchDenylist, normalizeForDenylist } from '../denylist';
+import { execCacheBase, execCacheDir, execCacheEnv } from '../exec-cache';
 import { buildExecEnv } from '../exec-env';
 import { bulkApprovalAllowed, folderNameOf, pathListSeparator, shellInvocation } from '../platform';
 import { linkFollowable, miseEnvDirs, reachable, readGuard, sandboxProfileText } from '../sandbox';
@@ -17,7 +18,7 @@ import type { BridgeMsg, BridgeResult } from '../types';
 import * as constants from '../constants';
 
 const DIR = path.join(__dirname, '..', '..', 'conformance');
-const KNOWN_SUITES = ['code-nav', 'constants', 'denylist', 'diagnostics-parse', 'exec-env', 'exec-gate', 'exec-path', 'file-kinds', 'glob', 'home-read', 'platform', 'request-guard', 'sandbox-profile', 'scope', 'test-runner', 'worktree'];
+const KNOWN_SUITES = ['code-nav', 'constants', 'denylist', 'diagnostics-parse', 'exec-cache', 'exec-env', 'exec-gate', 'exec-path', 'file-kinds', 'glob', 'home-read', 'platform', 'request-guard', 'sandbox-profile', 'scope', 'test-runner', 'worktree'];
 /** Rust 만 다른 판정을 내도 되는 차이 — conformance/README.md "알려진 차이". 자리(suite/묶음)마다 쓸 수 있는 이름이 하나다. */
 const KNOWN_DIVERGENCES: Record<string, string> = {
     'denylist/cases': 'regress-nonunicode-i-fold',
@@ -167,6 +168,16 @@ describe('exec-env', () => {
     });
 });
 
+describe('exec-cache', () => {
+    const doc = load<{
+        base: Case<{ home: string; override: string | null }, string>[]; dir: Case<{ base: string; root: string }, string>[]; env: Case<{ dir: string }, Record<string, string>>[];
+    }>('exec-cache');
+    // override 의 null 은 "환경변수 없음"이다 — 빈 문자열과 같은 결과라 그렇게 넘긴다(인자를 빼면 이 프로세스의 환경변수를 읽는다).
+    it.each(doc.base.map((c) => [c.id, c] as const))('base/%s', (_id, c) => { expect(execCacheBase(c.input.home, c.input.override ?? '')).toBe(c.expect); });
+    it.each(doc.dir.map((c) => [c.id, c] as const))('dir/%s', (_id, c) => { expect(execCacheDir(c.input.base, c.input.root)).toBe(c.expect); });
+    it.each(doc.env.map((c) => [c.id, c] as const))('env/%s', (_id, c) => { expect(execCacheEnv(c.input.dir)).toEqual(c.expect); });
+});
+
 describe('platform', () => {
     const doc = load<{
         shellInvocation: Case<{ command: string; platform: Platform; comSpec: string | null }, { file: string; args: string[] }>[];
@@ -205,14 +216,16 @@ describe('sandbox-profile', () => {
     const doc = load<{ cases: Case<In, { profile: string }>[] }>('sandbox-profile');
     // `{{HOME}}` 자리에 넣는 임의 홈 — 실제 홈에 의존하지 않는다(Rust 러너와 같은 값, 입력 글자에도 넣는다).
     const FAKE_HOME = '/synthetic/fakehome';
-    const h = (s: string): string => s.split('{{HOME}}').join(FAKE_HOME);
+    const h = (s: string): string => s.split('{{HOME}}').join(FAKE_HOME).split('{{CACHE}}').join(FAKE_CACHE);
+    /** `{{CACHE}}` — 이 연결 폴더의 전용 캐시 자리(키 계산은 exec-cache 스위트가 본다). */
+    const FAKE_CACHE = '/synthetic/fakecache';
 
     it.each(doc.cases.map((c) => [c.id, c] as const))('%s — 프로파일 전체 텍스트가 같다', (_id, c) => {
         const { root, gitDir, commonDir, tool, protect, top, extra, literals } = c.input;
         // commonDir 를 적지 않으면 git dir 와 같다(일반 레포). 빈 gitDir 은 git 없음(종전 규칙). protect(목록)를 적지 않으면 [git].
         const git = gitDir ? { gitDir: h(gitDir), commonDir: h(commonDir ?? gitDir) } : null;
         const read = { top: top === undefined ? null : h(top), extra: (extra ?? []).map(h), literals: (literals ?? []).map(h) };
-        const got = sandboxProfileText(h(root), git, FAKE_HOME, tool === true, protect ?? (git ? [git] : []), read);
+        const got = sandboxProfileText(h(root), git, FAKE_HOME, tool === true, protect ?? (git ? [git] : []), read, FAKE_CACHE);
         expect(got).toBe(h(c.expect.profile));
     });
 });
