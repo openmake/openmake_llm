@@ -139,3 +139,8 @@ it('다음 턴의 이력에서 맡긴 턴은 도구를 부른 턴이다', async 
     expect(calls[0].messages.some((m) => m.role === 'tool' && String(m.content).includes('task-1'))).toBe(true);
     expect(calls[0].messages.some((m) => String(m.content).includes('하실 일'))).toBe(false);
 });
+
+it('답이 시작되기 전에 중단된 턴의 빈 답은 이력에 싣지 않는다', async () => {
+    const { calls } = await chat({ message: '다시 설명해줘', history: [{ role: 'user', content: '설명해줘' }, { role: 'assistant', content: '' }, { role: 'assistant', content: '받은 데까지' }] });
+    expect(calls[0].messages.filter((m) => m.role === 'assistant').map((m) => m.content)).toEqual(['받은 데까지']);
+});

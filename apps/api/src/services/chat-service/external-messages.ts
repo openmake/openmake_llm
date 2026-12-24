@@ -74,6 +74,8 @@ export function buildExternalMessages(params: {
             : 'user';
         // 본문 없이 끝난 턴의 안내문은 모델이 쓴 글이 아니다 — 이력에 두면 흉내 낸다(하네스 C3, #2136)
         if (role === 'assistant' && isEmptyAnswerNotice(h.content)) continue;
+        // 답이 시작되기 전에 중단된 턴(chat/interrupted-answer) — 빈 assistant 메시지를 거절하는 공급자가 있다
+        if (role === 'assistant' && typeof h.content === 'string' && !h.content.trim() && !h.images?.length) continue;
         const installed = params.toolCalling && role === 'assistant' && typeof h.content === 'string' ? installTurn(h.content, at) : null;
         const restored = installed ?? (role === 'assistant' && typeof h.content === 'string'
             ? delegatedTurn({ answer: h.content, at, asked: req.history?.[at - 1], toolCalling: params.toolCalling })

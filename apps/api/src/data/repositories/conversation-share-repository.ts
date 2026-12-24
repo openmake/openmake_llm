@@ -84,7 +84,7 @@ export class ShareTx {
     async loadMessages(sessionId: string, limit: number): Promise<Array<{ role: string; content: string }>> {
         return this.rows(
             `SELECT role, content FROM conversation_messages
-              WHERE session_id = $1 AND role IN ('user', 'assistant')
+              WHERE session_id = $1 AND role IN ('user', 'assistant') AND NOT (interrupted AND content = '')
               ORDER BY created_at ASC, id ASC LIMIT $2`,
             [sessionId, limit],
         );

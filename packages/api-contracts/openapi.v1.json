@@ -5218,6 +5218,13 @@
             "type": "integer",
             "minimum": 1,
             "description": "이 답의 웹 검색 횟수(D12) — 사전 검색 1회 + 검색 도구 호출 수, 생성 중 WS search_count 와 같은 값. 검색이 없었거나 이 기능 이전의 답에는 필드가 없다"
+          },
+          "interrupted": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "끝까지 받지 못하고 중단된 답(사용자 중지 · 새 요청의 대체 · 연결 끊김) — content 는 그때까지 받은 글이며 없으면 빈 글이다. 끝난 답에는 필드가 없다"
           }
         }
       },

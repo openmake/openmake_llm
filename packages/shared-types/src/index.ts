@@ -114,6 +114,8 @@ export interface ChatMessage {
   feedback?: "thumbs_up" | "thumbs_down";
   /** 이 답의 웹 검색 횟수(D12) — 생성 중 search_count 와 같은 값. 이력 조회에만, 검색이 없었거나 옛 답에는 없다 */
   searchCount?: number;
+  /** 끝까지 받지 못하고 중단된 답 — content 는 그때까지 받은 글(없으면 빈 글). 끝난 답에는 없다 */
+  interrupted?: boolean;
 }
 
 /* ── WebSocket 채팅 프로토콜 (sockets/ws-chat-handler 와 페어) ───────── */

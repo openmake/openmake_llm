@@ -79,6 +79,8 @@ export interface ConversationMessage {
     feedback?: 'thumbs_up' | 'thumbs_down';
     /** 이 답이 한 웹 검색 횟수(시안 D12, 228) — 생성 중 search_count 와 같은 값. 검색이 없었거나 이 기능 이전의 답은 필드 없음 */
     searchCount?: number;
+    /** 끝까지 받지 못하고 중단된 답(241) — 본문은 그때까지 받은 글(없으면 빈 글). 끝난 답에는 필드 없음 */
+    interrupted?: true;
 }
 
 /**
@@ -104,6 +106,8 @@ export interface MessageOptions {
     sources?: import('../tools/web-search/types').SearchSourceRef[];
     /** 이 답이 한 웹 검색 횟수(D12, 228) — 없거나 0 이면 NULL 로 저장 */
     searchCount?: number;
+    /** 중단된 답(241)이면 중단된 때 — 이 시각으로 저장해 뒤이은 요청의 사용자 메시지보다 앞에 놓는다 */
+    interruptedAt?: Date;
 }
 
 // Internal row types for PostgreSQL mapping
@@ -156,6 +160,8 @@ export interface MessageRow {
     client_message_id?: string | null;
     /** 228 — 적용 전 DB 에는 없다 */
     search_count?: number | null;
+    /** 241 — 적용 전 DB 에는 없다 */
+    interrupted?: boolean | null;
 }
 
 /**
@@ -177,6 +183,7 @@ export function rowToMessage(row: MessageRow): ConversationMessage {
         // 피드백 키는 답에만 — user 행의 값은 요청 멱등 키(clientRequestId)라 내보내지 않는다
         ...(row.role === 'assistant' && row.client_message_id ? { clientMessageId: row.client_message_id } : {}),
         ...(row.role === 'assistant' && typeof row.search_count === 'number' && row.search_count > 0 ? { searchCount: row.search_count } : {}),
+        ...(row.role === 'assistant' && row.interrupted === true ? { interrupted: true as const } : {}),
     };
 }
 

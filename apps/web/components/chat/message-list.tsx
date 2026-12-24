@@ -422,6 +422,7 @@ function InterruptedNote({
   onRetryWithModel?: (modelId: string) => void;
 }) {
   const t = useTranslations("chat");
+  const tStopped = useTranslations("chatSocket");
   const error = kind === "error";
   const Icon = error ? AlertTriangle : Hand;
   // 서버가 준 원인 문구는 접어 둔다 — 안내는 한 줄(시안 v2 오류 안내), 원인은 "자세히"로 펼쳐 본다(L13)
@@ -445,7 +446,8 @@ function InterruptedNote({
               {keptPartial && <> {t("activity.keptPartial")}</>}
             </>
           ) : (
-            content
+            // 다시 연 기록의 중단된 답은 문구 없이 온다 — 생성 중 멈췄을 때와 같은 문구를 넣는다
+            content || tStopped("streamStopped")
           )}
         </p>
         {cause && showCause && (

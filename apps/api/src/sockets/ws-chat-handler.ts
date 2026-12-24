@@ -462,13 +462,14 @@ export async function handleChatMessage(
         });
 
     } catch (error: unknown) {
-        historyEvent(abortController.signal.aborted || (error instanceof Error && error.message === 'ABORTED')
-            ? 'chat_cancelled' : 'chat_error', { requestId: historyId });
+        // 공급자는 중단을 자기 오류로 바꿔 던지기도 하므로 신호를 함께 본다 — 중단된 턴에 오류 안내·부분 응답을 또 남기지 않게
+        const cancelled = abortController.signal.aborted || (error instanceof Error && error.message === 'ABORTED');
+        historyEvent(cancelled ? 'chat_cancelled' : 'chat_error', { requestId: historyId });
         // 중단 컨트롤러 정리 — 자기 것일 때만(중단 뒤 시작한 다음 요청의 컨트롤러를 지우지 않는다)
         if (extWs._abortController === abortController) extWs._abortController = null;
 
-        // 중단된 경우
-        if (error instanceof Error && error.message === 'ABORTED') {
+        // 중단된 경우 — 받은 데까지의 답은 request-handler 가 "중단됨" 상태로 저장했다(chat/interrupted-answer)
+        if (cancelled) {
             log.info('[Chat] 사용자에 의해 중단됨');
             // aborted 메시지는 handleAbort에서 이미 전송됨
             return;

@@ -528,8 +528,8 @@ export async function cloneSession(
                 [id, opts.userId || null, opts.anonSessionId || null, title, now.toISOString(), JSON.stringify(buildCloneMetadata(srcId, opts.uptoMessageId ? String(opts.uptoMessageId) : null, now))],
             );
             const r = await client.query(
-                `INSERT INTO conversation_messages (session_id, role, content, model, agent_id, thinking, tokens, response_time_ms, created_at, reasoning_summary, images)
-                 SELECT $1, role, content, model, agent_id, thinking, tokens, response_time_ms, created_at, reasoning_summary, CASE WHEN $5::boolean THEN images END
+                `INSERT INTO conversation_messages (session_id, role, content, model, agent_id, thinking, tokens, response_time_ms, created_at, reasoning_summary, images, interrupted)
+                 SELECT $1, role, content, model, agent_id, thinking, tokens, response_time_ms, created_at, reasoning_summary, CASE WHEN $5::boolean THEN images END, interrupted
                  FROM (SELECT * FROM conversation_messages WHERE session_id = $2 AND ($3::int IS NULL OR id <= $3::int) ORDER BY created_at ASC, id ASC LIMIT $4) m
                  RETURNING images`,
                 [id, srcId, opts.uptoMessageId ?? null, SESSION_BRANCH.CLONE_MAX_MESSAGES, imageOwner !== null],
