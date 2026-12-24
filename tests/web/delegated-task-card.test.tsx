@@ -1,6 +1,6 @@
 /**
  * 문서 파일 제작 요청의 채팅 화면.
- *  - 이미지만 붙인 제작 요청도 에이전트 작업으로 보낸다(종전엔 파일 첨부가 있을 때만 위임해 채팅 모델이 생각만 하다 끝났다).
+ *  - 이미지만 붙인 제작 요청은 웹이 정하지 않고 채팅으로 보낸다 — 서버가 로그인·샌드박스까지 보고 작업으로 맡긴다.
  *  - "채팅으로 다시 보내기" 는 위임 도구를 끄고 보낸다 — 서버가 같은 요청을 다시 위임하지 않게.
  *  - 서버가 맡긴 작업(system_event agent_task_started)도 답변이 끝나면 카드가 열리고, 승인·결과 파일이 카드에서 보인다.
  */
@@ -9,7 +9,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act } from 'react';
 import ko from '../../apps/web/messages/ko.json';
-import { useAppStore } from '../../apps/web/lib/store';
 import { ok, type Routes } from './install-harness';
 import { history, withComposer, type Harness } from './composer-socket-harness';
 
@@ -49,20 +48,20 @@ async function askAndStart(h: Harness) {
   await h.serverSays({ type: 'token', token: '작업을 맡겼습니다.' });
 }
 
-test('이미지만 붙인 파일 제작 요청 — 채팅이 아니라 에이전트 작업으로 보내고 이미지를 함께 싣는다', async () => {
-  useAppStore.setState({ agentApprovalMode: 'all', agentApprovalModeChosen: false });
+test('이미지만 붙인 파일 제작 요청 — 웹이 작업을 만들지 않고 이미지를 실어 채팅으로 보내, 서버가 맡길지 정한다', async () => {
   await withComposer(async (h) => {
     await open(h);
     await h.attach(png(h));
     await h.type(GOAL);
     await h.send();
-    await h.view.until(() => posts(h, `${TASK}/execute`).length === 1, '자동 위임해 실행한다');
-    assert.equal(h.ws().chats().length, 0, '채팅 WS 로는 보내지 않는다');
-    const body = posts(h, '/api/agent-tasks')[0].body as { goal?: string };
-    assert.equal(body.goal, GOAL);
-    assert.match(JSON.stringify([body, posts(h, `${TASK}/execute`)[0].body]), /data:image\/png;base64,/, '이미지가 작업 입력으로 간다');
+    await h.view.until(() => h.ws().chats().length === 1, '채팅으로 보낸다');
+    const chat = h.ws().chats()[0] as { message?: string; images?: string[]; taskCards?: boolean; enabledTools?: Record<string, boolean> };
+    assert.equal(chat.message, GOAL);
+    assert.match(chat.images?.[0] ?? '', /^data:image\/png;base64,/, '서버가 작업 입력으로 넘길 이미지를 싣는다');
+    assert.equal(chat.taskCards, true, '카드를 그린다고 알려야 서버가 바로 맡긴다');
+    assert.notEqual(chat.enabledTools?.delegate_agent_task, false);
+    assert.equal(posts(h, '/api/agent-tasks').length, 0, '웹이 작업을 만들지 않는다 — 게스트나 샌드박스 없는 서버에서 오류로 끝나지 않게');
     assert.equal(history().find((m) => m.role === 'user')?.images?.length, 1, '말풍선에 붙인 이미지가 남는다');
-    assert.equal(cards()[0]?.agentTask?.autoDelegated, 'file');
   }, server({ status: 'running' }));
 });
 
@@ -82,7 +81,7 @@ test('이미지를 붙였어도 파일을 만들어 달라는 말이 아니면 �
 test('"채팅으로 다시 보내기" — 이미지를 그대로 싣고 위임 도구를 끈다', async () => {
   await withComposer(async (h) => {
     await open(h);
-    await h.attach(png(h));
+    await h.attach(png(h), h.file('table.csv', 'a,b\n1,2', 'text/csv')); // 파일이 있어야 웹이 직접 맡긴다
     await h.type(GOAL);
     await h.send();
     await h.view.until(() => posts(h, `${TASK}/execute`).length === 1 && cards().length === 1, '자동 위임한다');
