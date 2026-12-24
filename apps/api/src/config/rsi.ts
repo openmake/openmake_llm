@@ -85,6 +85,8 @@ export const RSI_EVIDENCE = {
     PURGE_MS: 60 * 60_000,
     /** payload 전체 크기 상한(바이트) — 넘으면 내용을 버리고 넘쳤다는 표시만 남긴다 */
     PAYLOAD_MAX_BYTES: 2_048,
+    /** 상한을 넘어도 남기는 값 — 카나리 감시가 세는 데 쓴다. 버리면 지침을 받은 질문이 받지 않은 것으로 세진다. 저마다 개수와 길이의 상한이 있다 */
+    OVERSIZED_KEPT_KEYS: ['question', 'guidance_ids', 'guidance_dropped_ids', 'policy'] as readonly string[],
     /** 문자열 하나를 마스킹할 때 보는 길이와, 마스킹한 뒤 남기는 길이 */
     TEXT_SCAN_CHARS: 4_000,
     TEXT_MAX_CHARS: 300,
@@ -128,8 +130,8 @@ export const RSI_RUBRIC = {
 
 /** 후보 제안(rsi/proposer) — 대상·편집 예산·LLM 호출의 상한. 사이클당 5건·대기 20건은 프로토콜 6절 */
 export const RSI_PROPOSAL = {
-    /** 루브릭과 후보를 만드는 표면 — code_agent 는 봉인 평가가 생길 때까지 증거만 모은다(프로토콜 1절) */
-    SURFACES: ['agent_task', 'chat'] as readonly string[],
+    /** 루브릭과 후보를 만드는 표면 — code_agent 는 RSI_CODE_AGENT_SURFACE_ENABLED 를 켰을 때 더한다(rsi/surfaces) */
+    SURFACES: ['agent_task', 'chat'] as const,
     /** 근거 증거를 낸 사용자가 이만큼이거나, 관리자가 고른 루브릭만 후보로 올린다 — 한 사람의 증거로 모두의 규칙을 만들지 않는다. 한 조직이 그들의 전부이거나 한 명을 뺀 전부면 여럿이어도 올리지 않는다(RSI_ALLOW_SINGLE_ORG_EVIDENCE) */
     MIN_USERS: 2,
     /** 사이클 하나가 새로 만드는 후보 수 */
@@ -304,6 +306,8 @@ export const rsiEnvShape = {
     RSI_ALLOW_SAME_MODEL_CRITIC: flag,
     /** 한 조직 사용자들의 증거로 만든 루브릭도 관리자가 고르지 않고 후보로 올린다. 조직이 하나뿐인 설치에서만 켠다 — 여럿이면 한 조직의 말이 다른 조직의 지침이 된다 */
     RSI_ALLOW_SINGLE_ORG_EVIDENCE: flag,
+    /** 코드 에이전트(openmake_code 등)의 실패로도 루브릭과 후보를 만들고, 승격한 지침을 내려 준다. 꺼져 있으면 증거만 모은다. 이 표면의 평가셋이 생긴 뒤에 켠다 */
+    RSI_CODE_AGENT_SURFACE_ENABLED: flag,
     /** 스킬 개정도 제안한다. 봉인 평가가 스킬 본문의 변경을 재지 못해 게이트에서 늘 보류되므로 기본은 제안하지 않는다 */
     RSI_PROPOSE_SKILL_REVISIONS: flag,
     /** 옛 F2 휴리스틱 제안을 멈추고 RSI 제안기만 쓴다. RSI_ENABLED 가 꺼져 있으면 효과가 없다(F2 는 그대로) */
@@ -343,6 +347,8 @@ export interface RsiConfig {
     allowSameModelCritic: boolean;
     /** 한 조직 사용자들의 증거만으로도 후보를 만드는가 */
     allowSingleOrgEvidence: boolean;
+    /** 코드 에이전트의 지침을 만들고 내려 주는가 */
+    codeAgentSurface: boolean;
     /** 스킬 개정을 제안하는가 */
     proposesSkillRevisions: boolean;
     /** 늘 false — 타입으로도 고정한다 */
@@ -363,6 +369,7 @@ export function toRsiConfig(env: RsiEnv): RsiConfig {
         replacesF2: env.RSI_ENABLED === 'true' && env.RSI_REPLACE_F2 === 'true',
         allowSameModelCritic: env.RSI_ALLOW_SAME_MODEL_CRITIC === 'true',
         allowSingleOrgEvidence: env.RSI_ALLOW_SINGLE_ORG_EVIDENCE === 'true',
+        codeAgentSurface: env.RSI_CODE_AGENT_SURFACE_ENABLED === 'true',
         proposesSkillRevisions: env.RSI_PROPOSE_SKILL_REVISIONS === 'true',
         autoPromote: false,
         cycleBudgetTokens: env.RSI_CYCLE_BUDGET_TOKENS,

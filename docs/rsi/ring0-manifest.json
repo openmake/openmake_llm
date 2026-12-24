@@ -1,15 +1,15 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "9047dadb5eecdb906909bee14b6f9471c2b1aeb95ef1796bcf19963499863a0d",
+  "ring0Hash": "c08e0b7aad3ab05dff7eba26e9ee7d85a91fa768f30522f1782426c42b33cd29",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
-      "sha256": "fee5cda2818c04c3b8a60c699a3709ce7290483b2ca4fea509d0febc05309dcf"
+      "sha256": "26258cd99135407b2cd33f0b129386726bec528ee36823d8c63c284901bb1f20"
     },
     "apps/api/src/data/repositories/rsi-canary-watch-repository.ts": {
       "role": "control",
-      "sha256": "0177d35de47b2aa91b225ca92c7ae161566f7ac41c41279c76a45aa3024ba643"
+      "sha256": "3b28d75a8fd6ad458c752c9890cbc1c51d62ed8e9f25b7ed836afff1bf94dbda"
     },
     "apps/api/src/data/repositories/rsi-collection-repository.ts": {
       "role": "control",
@@ -45,7 +45,7 @@
     },
     "apps/api/src/data/repositories/rsi-promotion-repository.ts": {
       "role": "gate",
-      "sha256": "449bcc8e6a7699566f8a783c74c8d1f1d3f38dc02f279f1b700bf4c42204d469"
+      "sha256": "f7dc4edae4f7b58433db257931632c64bc6418bcd4e311e8509b285383833535"
     },
     "apps/api/src/data/repositories/rsi-suggestion-repository.ts": {
       "role": "gate",
@@ -221,7 +221,7 @@
     },
     "apps/api/src/evaluation/rsi/arm-probe.ts": {
       "role": "grader",
-      "sha256": "d5b00e638491734df6e01900d69b0b2bc21b43ef5b07b18f7e784a6750b46c7a"
+      "sha256": "ade3a50c90b9d2226f330165ed9a1107ca7f6ef37c4c9d83c646533719e35518"
     },
     "apps/api/src/evaluation/rsi/candidate.ts": {
       "role": "grader",
@@ -407,11 +407,11 @@
     },
     "apps/api/src/rsi/kill-switch.ts": {
       "role": "control",
-      "sha256": "a4b9f5080b8f30cde3b075b53b69ba45bcb12550e80ebc06c7883aa1ea1c113d"
+      "sha256": "9cb8028dec4ef6475ea3121a40d34cfc72b424ff556d0ef588e028c059cfc3f7"
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "f14c9009d158532a9fe4942bca1df2837bc4f41097450ee9cd490a12ce740f00"
+      "sha256": "f179edfdc3eb91fab7eb3ba09731043ade6247327e33b7b7949e370aa8fe804e"
     }
   },
   "history": [
@@ -594,6 +594,11 @@
       "date": "2026-12-24",
       "reason": "한 표면이나 한 사용자의 실패가 사이클의 자리를 다 채우지 못하게 표면끼리 나눈다(프로토콜 1.16)",
       "ring0Hash": "9047dadb5eecdb906909bee14b6f9471c2b1aeb95ef1796bcf19963499863a0d"
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "코드 에이전트 표면을 따로 켜는 플래그(평가는 플래그와 상관없이 잰다), 클라이언트 결과는 한 사용자 20건까지(프로토콜 1.17)",
+      "ring0Hash": "c08e0b7aad3ab05dff7eba26e9ee7d85a91fa768f30522f1782426c42b33cd29"
     }
   ]
 }

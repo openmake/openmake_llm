@@ -18,6 +18,7 @@ import { guidanceBlock } from '../prompts/rsi-guidance';
 import { publicObserved } from './canary-rules';
 import { CANDIDATE_STATUSES, evaluationInput, JUDGEABLE_STATUSES, PENDING_STATUSES } from './candidate-types';
 import { isUnexplained, rsiConflict, type BlockedBy } from './conflict';
+import type { EvidenceSurface } from './evidence-types';
 import type { GateReport } from './gate';
 import { readRing0Hash } from './gate-runner';
 import { GUIDANCE_SCOPE_TYPES } from './guidance';
@@ -58,9 +59,9 @@ type Decidable = Pick<CandidateRow, 'status' | 'kind' | 'scope_type' | 'expires_
 /** 후보 밖의 사정 — ring0Hash 는 지금 배포본의 것(읽지 못하면 null) */
 export interface ActionContext { stages: readonly RsiCanaryStage[]; now: number; killSwitch: boolean; injectionOff: boolean; ring0Hash: string | null }
 
-async function actionContext(): Promise<ActionContext> {
+async function actionContext(surface: EvidenceSurface): Promise<ActionContext> {
     const [{ engaged: killSwitch }, ring0Hash] = await Promise.all([readKillSwitch(), readRing0Hash()]);
-    return { stages: getConfig().rsi.canaryStages, now: Date.now(), killSwitch, injectionOff: isInjectionOff(), ring0Hash };
+    return { stages: getConfig().rsi.canaryStages, now: Date.now(), killSwitch, injectionOff: isInjectionOff(surface), ring0Hash };
 }
 
 /** PURE: 지금 이 후보에 할 수 있는 일과, 없으면 그 까닭 */
@@ -102,7 +103,7 @@ export type CandidateAction = keyof ReturnType<typeof allowedActions>;
 export async function explainConflict(pool: Pool, candidateId: string, name: CandidateAction, error: unknown): Promise<unknown> {
     if (!isUnexplained(error)) return error;
     const c = await new RsiReviewRepository(pool).getCandidate(candidateId);
-    const why = c && allowedActions(c, await actionContext())[name].blocked_by;
+    const why = c && allowedActions(c, await actionContext(c.surface))[name].blocked_by;
     // 승인·넓히기·재개는 kill-switch 를 먼저 보고 그 코드로 거절한다. 여기서 켜져 있으면 그사이 켠 것이다
     return rsiConflict(why && why !== 'kill_switch' ? why : 'changed', error.message);
 }
@@ -166,7 +167,7 @@ export async function reviewCandidate(pool: Pool, id: string) {
     const [rubric, summaries, evaluations, reports, rejection, siblings, merges, remeasures, context] = await Promise.all([
         repo.getRubric(c.rubric_id), repo.summarizeEvidence([c.rubric_id], { instanceKeys: RSI_EVIDENCE.INSTANCE_KEYS, limit: RSI_REVIEW.MAX_EVIDENCE_KINDS }),
         repo.listEvaluations(c.id), new RsiGateRepository(pool).listReports(c.id, RSI_REVIEW.MAX_GATE_REPORTS), repo.getRejection(c.candidate_hash),
-        repo.listSiblings({ rubricId: c.rubric_id, candidateId: c.id, limit: RSI_REVIEW.MAX_SIBLINGS }), new RsiSuggestionRepository(pool).listMerges(c.id), new RsiPromotionRepository(pool).listRemeasures(c.id), actionContext(),
+        repo.listSiblings({ rubricId: c.rubric_id, candidateId: c.id, limit: RSI_REVIEW.MAX_SIBLINGS }), new RsiSuggestionRepository(pool).listMerges(c.id), new RsiPromotionRepository(pool).listRemeasures(c.id), actionContext(c.surface),
     ]);
     const { content, replaces, cycle_id, parent_version, generator_model, editor_id, budget_used, review_hash } = c;
     const item = queueItem(c, context.ring0Hash);

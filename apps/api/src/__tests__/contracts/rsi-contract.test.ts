@@ -255,7 +255,7 @@ describe('GET /api/rsi/guidance', () => {
         id: 'c1', kind: 'prompt', scope: { type: 'agent', id: 'build' }, text: '긴 명령은 나눠 실행한다', expires_at: new Date(Date.now() + 60_000).toISOString(), stage: 'canary', ...over,
     });
     const source = jest.fn<ReturnType<GuidanceSource>, Parameters<GuidanceSource>>();
-    const allow = () => applySettingsOverlay({ RSI_ENABLED: 'true', RSI_INJECTION_ENABLED: 'true' });
+    const allow = () => applySettingsOverlay({ RSI_ENABLED: 'true', RSI_INJECTION_ENABLED: 'true', RSI_CODE_AGENT_SURFACE_ENABLED: 'true' });
     beforeEach(() => { source.mockReset(); source.mockResolvedValue([item()]); });
 
     it('승격된 것이 아직 없으면 켜져 있어도 빈 목록이다', async () => {
@@ -268,8 +268,9 @@ describe('GET /api/rsi/guidance', () => {
 
     it.each([
         ['기본값(모두 꺼짐)', {}, undefined, false],
-        ['주입만 꺼짐', { RSI_ENABLED: 'true' }, undefined, false],
-        ['kill-switch', { RSI_ENABLED: 'true', RSI_INJECTION_ENABLED: 'true' }, 'true', true],
+        ['주입만 꺼짐', { RSI_ENABLED: 'true', RSI_CODE_AGENT_SURFACE_ENABLED: 'true' }, undefined, false],
+        ['코드 에이전트 표면만 닫힘', { RSI_ENABLED: 'true', RSI_INJECTION_ENABLED: 'true' }, undefined, false],
+        ['kill-switch', { RSI_ENABLED: 'true', RSI_INJECTION_ENABLED: 'true', RSI_CODE_AGENT_SURFACE_ENABLED: 'true' }, 'true', true],
     ])('막혀 있으면 승격된 지침이 있어도 내주지 않고 조회도 하지 않는다: %s', async (_name, overlay, engaged, reported) => {
         applySettingsOverlay(overlay);
         killSwitch(engaged);

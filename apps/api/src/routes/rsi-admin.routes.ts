@@ -37,6 +37,7 @@ import { RsiCanaryRepository } from '../data/repositories/rsi-canary-repository'
 import { RsiCandidateRepository } from '../data/repositories/rsi-candidate-repository';
 import { RsiCycleRepository } from '../data/repositories/rsi-cycle-repository';
 import { RsiEvidenceRepository } from '../data/repositories/rsi-evidence-repository';
+import { RsiPromotionRepository } from '../data/repositories/rsi-promotion-repository';
 import { RsiRejectionRepository } from '../data/repositories/rsi-rejection-repository';
 import { RsiReviewRepository } from '../data/repositories/rsi-review-repository';
 import { RsiRubricRepository } from '../data/repositories/rsi-rubric-repository';
@@ -180,7 +181,7 @@ router.get('/rejections', validateQuery(listQuerySchema), asyncHandler(async (re
 router.get('/config', asyncHandler(async (_req: Request, res: Response) => {
     const c = getConfig().rsi;
     res.json(success({
-        enabled: c.enabled, injection_enabled: c.injectionEnabled, replaces_f2: c.replacesF2, proposes_skill_revisions: c.proposesSkillRevisions, auto_promote: c.autoPromote, kill_switch: (await readKillSwitch()).engaged,
+        enabled: c.enabled, injection_enabled: c.injectionEnabled, replaces_f2: c.replacesF2, proposes_skill_revisions: c.proposesSkillRevisions, code_agent_surface: c.codeAgentSurface, auto_promote: c.autoPromote, kill_switch: (await readKillSwitch()).engaged,
         cycle_budget_tokens: c.cycleBudgetTokens, eval_budget_tokens: c.evalBudgetTokens, candidate_ttl_days: c.candidateTtlDays,
         evidence_retention_days: c.evidenceRetentionDays, rubric_draft_retention_days: c.rubricDraftRetentionDays, canary_stages: c.canaryStages,
         canary_limits: { success_drop: RSI_CANARY_LIMITS.SUCCESS_DROP, denial_rise: RSI_CANARY_LIMITS.DENIAL_RISE, tokens_rise: RSI_CANARY_LIMITS.TOKENS_RISE, min_samples: RSI_CANARY_LIMITS.MIN_SAMPLES,
@@ -228,8 +229,8 @@ function decision(path: CandidateAction, schema: typeof decisionSchema | typeof 
 
 decision('judge', decisionSchema, 'rsi.candidate_judged', async (d) => ({ verdict: (await judgeCandidate(getPool(), d.candidateId)).verdict }));
 decision('approve', approveSchema, 'rsi.candidate_approved', async (d) => {
-    await approveCandidate(getPool(), { candidateId: d.candidateId, approver: d.by, reviewHash: d.reviewHash ?? '', reason: d.reason });
-    return { injection_off: isInjectionOff() };
+    const id = await approveCandidate(getPool(), { candidateId: d.candidateId, approver: d.by, reviewHash: d.reviewHash ?? '', reason: d.reason });
+    return { injection_off: isInjectionOff((await new RsiPromotionRepository(getPool()).get(id))?.surface) };
 });
 decision('reject', decisionSchema, 'rsi.candidate_rejected', async (d) => {
     if (!(await new RsiCandidateRepository(getPool()).reject(d.candidateId, d.reason))) throw rsiConflict('already_decided', '이미 결정된 후보입니다 — 승인한 뒤에는 강등하세요');

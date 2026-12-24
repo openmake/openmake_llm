@@ -42,6 +42,9 @@ const END_KEY_SQL = `'agent_task:' || t.id || ':' || (EXTRACT(EPOCH FROM t.compl
 const notEvalSql = (param: string): string => `COALESCE(t.create_idempotency_key, '') NOT LIKE ${param}`;
 const EVAL_TASK_KEY_PATTERN = `${EVAL_TASK_KEY_PREFIX}%`;
 
+/** 같은 실패인지 가르는 값(SQL). 지문에는 범위가 들어 있어 저장소 범위의 것은 저장소마다 다르다 — 그런 것은 요약으로 가른다. keys 는 INSTANCE_KEYS 를 받은 인자다 */
+export const FAILURE_KIND = (e: string, keys: string): string => `CASE ${e}.scope_type WHEN 'repo' THEN md5((${e}.masked_payload - ${keys}::text[])::text) ELSE ${e}.hash END`;
+
 export class RsiEvidenceRepository extends BaseRepository {
     /** 한 문장으로, 받은 차례대로 넣는다 — 일부만 들어가는 일이 없다. 이미 있는 dedupe_key 와, 수집을 끈 사용자의 신호는 건너뛴다. */
     async insertMany(rows: readonly EvidenceRow[]): Promise<number> {

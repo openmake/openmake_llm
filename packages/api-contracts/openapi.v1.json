@@ -5964,7 +5964,8 @@
                         "canary_stages",
                         "canary_limits",
                         "proposal_limits",
-                        "allows_single_org_evidence"
+                        "allows_single_org_evidence",
+                        "code_agent_surface"
                       ],
                       "properties": {
                         "enabled": {
@@ -6083,6 +6084,10 @@
                         },
                         "allows_single_org_evidence": {
                           "type": "boolean"
+                        },
+                        "code_agent_surface": {
+                          "type": "boolean",
+                          "description": "코드 에이전트의 지침을 만들고 내려 주는가(RSI_CODE_AGENT_SURFACE_ENABLED) — false 면 그 표면은 증거만 모은다"
                         }
                       }
                     },
@@ -7264,7 +7269,7 @@
                             },
                             "injection_off": {
                               "type": "boolean",
-                              "description": "지침을 싣는 것이 꺼져 있는가(RSI_ENABLED 나 RSI_INJECTION_ENABLED) — true 면 승인·적용 중이어도 아무에게도 실리지 않고, 켤 때까지 넓힐 수 없다"
+                              "description": "지침을 싣는 것이 꺼져 있는가(RSI_ENABLED 나 RSI_INJECTION_ENABLED, 코드 에이전트의 지침이면 RSI_CODE_AGENT_SURFACE_ENABLED 도) — true 면 승인·적용 중이어도 아무에게도 실리지 않고, 켤 때까지 넓힐 수 없다"
                             },
                             "history": {
                               "type": "array",
@@ -8397,7 +8402,7 @@
                         },
                         "injection_off": {
                           "type": "boolean",
-                          "description": "지침을 싣는 것이 꺼져 있는가(RSI_ENABLED 나 RSI_INJECTION_ENABLED) — true 면 승인·적용 중이어도 아무에게도 실리지 않고, 켤 때까지 넓힐 수 없다"
+                          "description": "지침을 싣는 것이 꺼져 있는가(RSI_ENABLED 나 RSI_INJECTION_ENABLED, 코드 에이전트의 지침이면 RSI_CODE_AGENT_SURFACE_ENABLED 도) — true 면 승인·적용 중이어도 아무에게도 실리지 않고, 켤 때까지 넓힐 수 없다"
                         }
                       }
                     },

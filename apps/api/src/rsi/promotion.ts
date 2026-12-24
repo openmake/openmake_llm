@@ -95,7 +95,10 @@ async function shift(pool: Pool, p: StepChange, pick: typeof nextStep, blocked: 
     if (widens && row.paused_at) throw rsiConflict('paused', '멈춰 둔 지침은 넓힐 수 없습니다 — 먼저 재개하거나 강등하세요');
     const to = pick(from, getConfig().rsi.canaryStages);
     if (!to) throw from.stage === 'demoted' ? rsiConflict('already_decided', '이미 강등한 지침입니다') : rsiConflict(widens ? 'widest' : 'narrowest', blocked(stepName(from)));
-    if (widens && isInjectionOff()) throw rsiConflict('injection_off', '지침을 싣는 것이 꺼져 있어 넓힐 수 없습니다 — RSI_ENABLED 와 RSI_INJECTION_ENABLED 를 켠 뒤 넓히세요');
+    if (widens && isInjectionOff(row.surface)) {
+        const flags = row.surface === 'code_agent' ? 'RSI_ENABLED, RSI_INJECTION_ENABLED, RSI_CODE_AGENT_SURFACE_ENABLED' : 'RSI_ENABLED 와 RSI_INJECTION_ENABLED';
+        throw rsiConflict('injection_off', `지침을 싣는 것이 꺼져 있어 넓힐 수 없습니다 — ${flags} 를 켠 뒤 넓히세요`);
+    }
     if (p.to !== undefined && p.to !== stepName(to)) throw rsiConflict('changed', `그사이 단계가 바뀌었습니다(지금 ${stepName(from)}) — 다시 불러온 뒤 결정하세요`);
     if (!(await repo.move({ ...p, from, to, widens }))) throw refused('단계를 옮길 수 없습니다 — 관리자만 할 수 있고, 그사이 단계가 바뀌었거나 만료됐을 수 있습니다');
     clearGuidanceCache();

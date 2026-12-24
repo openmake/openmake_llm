@@ -79,7 +79,7 @@ export function installArmProbe(): ArmProbe {
     let active: ActiveArm | null = null;
 
     // 팔이 도는 동안에는 이 팔의 지침만 있다 — 승격 표도, 주입 스위치도 보지 않는다(운영에서 끈 것과 상관없이 재야 하고, 이 프로세스 밖에는 영향이 없다)
-    switchModule.isRsiInjectionAllowed = async () => (active ? true : original.allowed());
+    switchModule.isRsiInjectionAllowed = async (surface) => (active ? true : original.allowed(surface));
     guidanceModule.selectGuidance = async (audience) => {
         const arm = active;
         const picked = await original.select(audience);

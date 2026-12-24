@@ -106,7 +106,7 @@ function inScope(scope: GuidanceScope, audience: GuidanceAudience): boolean {
 
 /** 이 요청에 맞는 지침. 합친 지침이 맞으면 그 원본은 뺀다 — 합친 것이 멈추거나 내려가면 원본이 다시 실린다 */
 async function allowedItems(audience: GuidanceAudience): Promise<readonly GuidanceItem[]> {
-    if (!(await isRsiInjectionAllowed())) return [];
+    if (!(await isRsiInjectionAllowed(audience.surface))) return [];
     try {
         const now = Date.now();
         const fitting = (await source(audience)).filter((item) => GUIDANCE_SCOPE_TYPES.includes(item.scope.type) && inScope(item.scope, audience) && Date.parse(item.expires_at) > now);

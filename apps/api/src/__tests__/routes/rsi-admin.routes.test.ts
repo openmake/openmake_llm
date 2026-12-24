@@ -28,6 +28,7 @@ const rubrics = { review: jest.fn() };
 const getCycle = jest.fn();
 const listCycles = jest.fn();
 const listRejections = jest.fn();
+jest.mock('../../data/repositories/rsi-promotion-repository', () => ({ RsiPromotionRepository: jest.fn().mockImplementation(() => ({ get: async () => ({ surface: 'chat' }) })) }));
 jest.mock('../../data/repositories/rsi-rejection-repository', () => ({ RsiRejectionRepository: jest.fn().mockImplementation(() => ({ list: listRejections })) }));
 const startRsiCycle = jest.fn();
 const cycleBlockedBy = jest.fn();

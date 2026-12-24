@@ -19,6 +19,7 @@ export interface PromotionRow {
     id: string;
     candidate_id: string;
     candidate_hash: string;
+    surface: EvidenceSurface;
     stage: PromotionStage;
     canary_stage: RsiCanaryStage | null;
     approved_by: string;
@@ -103,7 +104,7 @@ export class RsiPromotionRepository extends BaseRepository {
 
     async get(id: string): Promise<PromotionRow | null> {
         const result = await this.query<PromotionRow>(
-            `SELECT p.id::text, p.candidate_id::text, c.candidate_hash, p.stage, p.canary_stage, p.approved_by, p.stage_changed_at, p.paused_at
+            `SELECT p.id::text, p.candidate_id::text, c.candidate_hash, c.surface, p.stage, p.canary_stage, p.approved_by, p.stage_changed_at, p.paused_at
                FROM rsi_promotions p JOIN rsi_candidates c ON c.id = p.candidate_id WHERE p.id = $1`,
             [id],
         );

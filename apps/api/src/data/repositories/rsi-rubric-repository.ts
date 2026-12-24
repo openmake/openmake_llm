@@ -6,6 +6,7 @@ import { RSI_EVIDENCE } from '../../config/rsi';
 import { PENDING_STATUSES } from '../../rsi/candidate-types';
 import type { EvidenceOutcome, EvidenceScopeType, EvidenceSignalType, EvidenceSurface } from '../../rsi/evidence-types';
 import { BaseRepository } from './base-repository';
+import { FAILURE_KIND } from './rsi-evidence-repository';
 
 /** 같은 범위에서 되풀이된 실패의 한 종류(같은 지문) */
 export interface FailureKindRow {
@@ -53,16 +54,24 @@ export interface RubricListRow {
 export class RsiRubricRepository extends BaseRepository {
     /**
      * 아직 루브릭의 근거가 되지 않은 실패 증거를 범위·지문별로 묶는다. 횟수(count)는 클라이언트 값일 수 있어 범위를 자른다.
-     * 차례는 표면마다 따로 매긴다 — minUsers 명 이상이 겪은 범위가 먼저, 그다음 많이 난 순서. 한 표면이나 한 사용자의 실패가 많아도 나머지를 밀어내지 못한다.
+     * 저장소 범위의 실패는 그 에이전트의 것으로 묶는다 — 저장소의 해시는 클라이언트마다 달라 지침의 범위가 될 수 없다. 에이전트를 모르는 것(하위 에이전트)은 뺀다.
+     * 근거로 남길 증거는 사용자마다 돌아가며 고른다 — 한 사람이 많이 겪었어도 다른 사람의 것이 함께 남아야 여러 명의 실패로 인정된다.
+     * 차례는 표면마다 따로 매긴다 — minUsers 명 이상이 겪은 범위가 먼저, 그다음 많이 난 순서. 범위 안의 종류도 같은 차례다. 한 표면이나 한 사용자의 실패가 많아도 나머지를 밀어내지 못한다.
      */
     async listFailureKinds(p: {
         surfaces: readonly string[]; lookbackDays: number; minOccurrences: number; minUsers: number; scopesPerSurface: number; kindsPerScope: number; evidencePerKind: number;
     }): Promise<FailureKindRow[]> {
         const result = await this.query<Omit<FailureKindRow, 'occurrences'> & { occurrences: string }>(
-            `WITH failures AS (
+            `WITH scoped AS (
+                SELECT id, user_id, surface, signal_type, outcome, masked_payload, recorded_at, ${FAILURE_KIND('r', '$3')} AS hash,
+                       CASE scope_type WHEN 'repo' THEN 'agent' ELSE scope_type END AS scope_type,
+                       CASE scope_type WHEN 'repo' THEN agent_id ELSE scope_id END AS scope_id
+                  FROM rsi_evidence r WHERE scope_type <> 'repo' OR agent_id IS NOT NULL
+             ), failures AS (
                 SELECT id, user_id, surface, scope_type, scope_id, signal_type, outcome, hash, masked_payload,
+                       ROW_NUMBER() OVER (PARTITION BY surface, scope_type, scope_id, signal_type, outcome, hash, user_id ORDER BY id DESC) AS nth,
                        CASE WHEN jsonb_typeof(masked_payload->'count') = 'number' THEN LEAST(GREATEST((masked_payload->>'count')::numeric, 1), 100) ELSE 1 END AS times
-                  FROM rsi_evidence e
+                  FROM scoped e
                  WHERE outcome IN ('failure', 'timeout', 'denied') AND surface = ANY($4::text[]) AND recorded_at > NOW() - make_interval(days => $1)
                    AND NOT EXISTS (SELECT 1 FROM rsi_rubric_evidence l WHERE l.evidence_id = e.id)
              ), scopes AS (
@@ -72,8 +81,8 @@ export class RsiRubricRepository extends BaseRepository {
              ), kinds AS (
                 SELECT f.surface, f.scope_type, f.scope_id, s.place, f.signal_type, f.outcome, SUM(f.times)::int::text AS occurrences,
                        (ARRAY_AGG(f.masked_payload - $3::text[] ORDER BY f.id DESC))[1] AS payload,
-                       ((ARRAY_AGG(f.id ORDER BY f.id DESC))[1:$2::int])::text[] AS evidence_ids,
-                       ROW_NUMBER() OVER (PARTITION BY f.surface, f.scope_type, f.scope_id ORDER BY SUM(f.times) DESC, MAX(f.id) DESC) AS turn
+                       ((ARRAY_AGG(f.id ORDER BY f.nth, f.id DESC))[1:$2::int])::text[] AS evidence_ids,
+                       ROW_NUMBER() OVER (PARTITION BY f.surface, f.scope_type, f.scope_id ORDER BY COUNT(DISTINCT f.user_id) >= $5 DESC, SUM(f.times) DESC, MAX(f.id) DESC) AS turn
                   FROM failures f JOIN scopes s USING (surface, scope_type, scope_id) WHERE s.place <= $7
                  GROUP BY f.surface, f.scope_type, f.scope_id, s.place, f.signal_type, f.outcome, f.hash
              )

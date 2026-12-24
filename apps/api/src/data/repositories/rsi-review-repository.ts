@@ -9,6 +9,7 @@ import type { GateReport } from '../../rsi/gate';
 import type { PromotionStage } from '../../rsi/promotion';
 import type { Observed, PublicObserved } from '../../rsi/canary-rules';
 import { BaseRepository } from './base-repository';
+import { FAILURE_KIND } from './rsi-evidence-repository';
 import { REVIEW_HASH } from './rsi-promotion-repository';
 import { WITHIN_ONE_ORG } from './rsi-candidate-repository';
 import type { RejectionStage } from './rsi-rejection-repository';
@@ -186,7 +187,7 @@ export class RsiReviewRepository extends BaseRepository {
                     SELECT l.rubric_id, e.signal_type, e.outcome, COUNT(*)::int AS count, (ARRAY_AGG(e.masked_payload - $2::text[] ORDER BY e.id DESC))[1] AS detail,
                            ROW_NUMBER() OVER (PARTITION BY l.rubric_id ORDER BY COUNT(*) DESC, MAX(e.id) DESC) AS n
                       FROM rsi_rubric_evidence l JOIN rsi_evidence e ON e.id = l.evidence_id WHERE l.rubric_id = ANY($1::bigint[])
-                     GROUP BY l.rubric_id, e.signal_type, e.outcome, e.hash) k WHERE n <= $3 ORDER BY rubric_id, n`, [[...rubricIds], [...p.instanceKeys], p.limit]),
+                     GROUP BY l.rubric_id, e.signal_type, e.outcome, ${FAILURE_KIND('e', '$2')}) k WHERE n <= $3 ORDER BY rubric_id, n`, [[...rubricIds], [...p.instanceKeys], p.limit]),
         ]);
         return new Map(totals.rows.map(({ rubric_id: id, ...total }) =>
             [id, { ...total, kinds: kinds.rows.filter((k) => k.rubric_id === id).map(({ signal_type, outcome, count, detail }) => ({ signal_type, outcome, count, detail })) }]));

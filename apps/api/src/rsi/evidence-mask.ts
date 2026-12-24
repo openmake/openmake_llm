@@ -49,9 +49,10 @@ function maskObject(value: Record<string, unknown>, depth: number): Record<strin
     return Object.fromEntries(entries.filter(([, v]) => v !== undefined));
 }
 
-/** payload 전체를 마스킹한다. 크기 상한을 넘으면 내용을 버리고 넘쳤다는 표시만 남긴다. */
+/** payload 전체를 마스킹한다. 크기 상한을 넘으면 세는 데 쓰는 값(OVERSIZED_KEPT_KEYS)과 넘쳤다는 표시만 남긴다. */
 export function maskEvidencePayload(payload: Record<string, unknown> | undefined): Record<string, unknown> {
     const masked = maskObject(payload ?? {}, 0);
     const bytes = Buffer.byteLength(JSON.stringify(masked), 'utf8');
-    return bytes > RSI_EVIDENCE.PAYLOAD_MAX_BYTES ? { oversized: true, bytes } : masked;
+    if (bytes <= RSI_EVIDENCE.PAYLOAD_MAX_BYTES) return masked;
+    return { ...Object.fromEntries(Object.entries(masked).filter(([key]) => RSI_EVIDENCE.OVERSIZED_KEPT_KEYS.includes(key))), oversized: true, bytes };
 }

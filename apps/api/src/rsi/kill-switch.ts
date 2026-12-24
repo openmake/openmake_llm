@@ -14,6 +14,8 @@ import { SystemSettingsRepository } from '../data/repositories/system-settings-r
 import { getSystemSettingsService } from '../services/system-settings-service';
 import { AppError } from '../utils/error-handler';
 import { createLogger } from '../utils/logger';
+import type { EvidenceSurface } from './evidence-types';
+import { isSurfaceOpen } from './surfaces';
 
 const logger = createLogger('RsiKillSwitch');
 
@@ -77,13 +79,13 @@ export async function assertKillSwitchReleased(): Promise<void> {
     }
 }
 
-/** 플래그 하나라도 꺼져 있어 지금은 어떤 지침도 실리지 않는가 — 카나리 감시도 돌지 않는다 */
-export function isInjectionOff(): boolean {
+/** 플래그 하나라도 꺼져 있어 지금은 지침이 실리지 않는가 — 카나리 감시도 돌지 않는다. 표면을 주면 그 표면이 닫혀 있는지도 본다 */
+export function isInjectionOff(surface?: EvidenceSurface): boolean {
     const { enabled, injectionEnabled } = getConfig().rsi;
-    return !enabled || !injectionEnabled;
+    return !enabled || !injectionEnabled || (surface !== undefined && !isSurfaceOpen(surface));
 }
 
-/** 승격된 지침을 주입해도 되는가 — 두 플래그가 모두 켜져 있고 kill-switch 가 꺼져 있을 때만. 플래그가 꺼져 있으면 DB 를 읽지 않는다 */
-export async function isRsiInjectionAllowed(): Promise<boolean> {
-    return !isInjectionOff() && !(await readKillSwitch()).engaged;
+/** 승격된 지침을 주입해도 되는가 — 두 플래그가 모두 켜져 있고 kill-switch 가 꺼져 있을 때만. 표면을 주면 그 표면도 열려 있어야 한다. 플래그가 꺼져 있으면 DB 를 읽지 않는다 */
+export async function isRsiInjectionAllowed(surface?: EvidenceSurface): Promise<boolean> {
+    return !isInjectionOff(surface) && !(await readKillSwitch()).engaged;
 }

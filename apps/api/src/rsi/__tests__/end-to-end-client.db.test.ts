@@ -2,8 +2,7 @@
  * RSI 의 클라이언트 표면(code_agent)을 한 줄기로 — API 키로 올린 증거 → 원장 → 루브릭 → 제안 → 평가 → 승인 → 카나리 → GET /api/rsi/guidance → 자동 강등.
  * 모는 방법은 end-to-end.db.test 와 같다. 클라이언트가 하는 일은 POST /evidence 와 GET /guidance 뿐이므로 그 둘만 API 키로 부른다.
  *
- * 서버는 아직 이 표면의 후보를 만들지 않는다(프로토콜 1절 — 봉인 평가가 생길 때까지 증거만 모은다). 그 뒤의 길은 openSurface 로 표면을 연 셈 치고 본다.
- * it.failing 은 지금 끊겨 있는 곳이다 — 고치면 그 시험이 실패로 알려 주니 it 으로 바꾼다.
+ * 이 표면은 RSI_CODE_AGENT_SURFACE_ENABLED 를 켜기 전에는 증거만 모은다(프로토콜 1절). 앞의 시험은 끈 채로, openSurface 부터는 켠 채로 본다.
  */
 import { randomUUID } from 'node:crypto';
 import { CHAT_RULE, CODE_RULE, createLab, FAILS, labEnv, MODELS, ok, scriptedReply, until, type User } from './helpers/end-to-end-lab';
@@ -16,6 +15,8 @@ const DETAIL_MAX_BYTES = 2_048;
 const BATCH_MAX = 100;
 /** 카나리 감시가 비율을 견주는 데 필요한 표본(40)보다 조금 많게 */
 const SAMPLES = 44;
+/** 카나리 감시가 코드 에이전트 사용자 한 명의 것으로 세는 최대 건수 */
+const PER_USER = 20;
 /** 한 사이클이 보는 묶음 수 */
 const GROUPS_PER_CYCLE = 10;
 
@@ -44,6 +45,7 @@ const repoOf = (user: User, n = 0): { type: 'repo'; id: string } => ({ type: 're
     }, 180_000);
 
     afterAll(async () => {
+        delete process.env.RSI_CODE_AGENT_SURFACE_ENABLED;
         await server?.stop();
         await model.stop();
     }, 60_000);
@@ -140,7 +142,7 @@ const repoOf = (user: User, n = 0): { type: 'repo'; id: string } => ({ type: 're
         expect(bytes({ ...over, ...SENDER })).toBeGreaterThan(DETAIL_MAX_BYTES);
         expect(await upload(ann, [{ task_ref: 'fits', outcome: 'success', detail: fits }, { task_ref: 'over', outcome: 'success', detail: over }])).toEqual({ accepted: 2, dropped: 0 });
         expect((await evidence(`task_ref = 'fits'`))[0].masked_payload.guidance_ids).toEqual(ids);
-        expect((await evidence(`task_ref = 'over'`))[0].masked_payload).toEqual({ oversized: true, bytes: expect.any(Number) });
+        expect((await evidence(`task_ref = 'over'`))[0].masked_payload).toEqual({ oversized: true, bytes: expect.any(Number), question: expect.any(Number), guidance_ids: ids });
     }, 30_000);
 
     it('표면을 열기 전에는 실패를 모으기만 한다 — 채팅의 실패만 루브릭과 후보가 된다', async () => {
@@ -177,18 +179,19 @@ const repoOf = (user: User, n = 0): { type: 'repo'; id: string } => ({ type: 're
         expect(await receives(admin, ann)).toEqual([false, false]);
     }, 60_000);
 
-    /** 코드 에이전트의 평가셋이 생겨 이 표면을 연 날 — 설정의 표면 목록에 넣는 것 말고는 바꾸지 않는다 */
+    /** 코드 에이전트의 평가셋이 생겨 이 표면을 연 날 — 플래그 하나만 바꾼다 */
     async function openSurface(): Promise<void> {
-        const { RSI_PROPOSAL } = await import('../../config/rsi');
-        (RSI_PROPOSAL.SURFACES as string[]).push('code_agent');
+        process.env.RSI_CODE_AGENT_SURFACE_ENABLED = 'true';
+        (await import('../../config/env')).resetConfig();
     }
 
     it('표면을 열면 앞서 모은 실패가 루브릭과 후보가 되고, 재서 통과하면 승인된다', async () => {
         await openSurface();
-        expect((await runCycle()).result.proposals.saved).toBe(1);
+        expect((await runCycle()).result).toMatchObject({ rubrics: { saved: 2 }, proposals: { saved: 2 } });
         const { candidates } = await get('/api/admin/rsi/candidates?surface=code_agent');
-        expect(candidates).toHaveLength(1);
-        candidate.code = candidates[0].id;
+        const byAgent = Object.fromEntries(candidates.map((c: { id: string; scope: { type: string; id: string } }) => [`${c.scope.type}:${c.scope.id}`, c.id]));
+        expect(Object.keys(byAgent).sort()).toEqual(['agent:build', 'agent:plan']);
+        candidate.code = byAgent['agent:build'];
         const seen = await detail(candidate.code);
         expect(seen.candidate.scope).toEqual({ type: 'agent', id: 'build' });
         expect(seen.evidence.users).toBe(2);
@@ -198,10 +201,15 @@ const repoOf = (user: User, n = 0): { type: 'repo'; id: string } => ({ type: 're
         expect(await receives(admin, ann)).toEqual([false, false]);
     }, 30_000);
 
-    it.failing('끊긴 곳: 실제 클라이언트가 올리는 모양(저장소 범위)의 증거도 여러 사용자의 것이 모이면 후보가 된다', async () => {
+    it('실제 클라이언트가 올리는 모양(저장소 범위)의 증거도 여러 사용자의 것이 모이면 후보가 된다', async () => {
         const { rows } = await server.pool.query(
             `SELECT c.id FROM rsi_candidates c JOIN rsi_rubric_evidence l ON l.rubric_id = c.rubric_id JOIN rsi_evidence e ON e.id = l.evidence_id WHERE e.agent_id = 'plan' AND e.scope_type = 'repo'`);
         expect(rows.length).toBeGreaterThan(0);
+        // 저장소가 달라도 같은 실패는 관리자 화면에 한 줄로 나오고, 저장소의 해시는 나오지 않는다
+        const { rubrics } = await get('/api/admin/rsi/rubrics');
+        expect(rubrics.map((r: { scope_type: string }) => r.scope_type)).not.toContain('repo');
+        const plan = rubrics.find((r: { surface: string; scope_id: string }) => r.surface === 'code_agent' && r.scope_id === 'plan');
+        expect(plan.evidence_summary).toMatchObject({ users: 2, kinds: [{ outcome: 'denied', count: 8 }] });
     });
 
     it('카나리 단계마다 그 대상의 API 키에만 지침이 내려가고, 채팅과 에이전트 작업에는 실리지 않는다', async () => {
@@ -260,7 +268,7 @@ const repoOf = (user: User, n = 0): { type: 'repo'; id: string } => ({ type: 're
         await round();
         const after = await detail(candidate.code);
         expect(after.candidate.status).toBe('demoted');
-        expect(after.promotion.observed).toMatchObject({ state: 'breached', samples: SAMPLES, success_rate: 0.5, violations: ['success_drop'], baseline: { success_rate: 1 } });
+        expect(after.promotion.observed).toMatchObject({ state: 'breached', samples: 2 * PER_USER, success_rate: 0.5, violations: ['success_drop'], baseline: { success_rate: 1 } });
         expect(after.rejection).toMatchObject({ stage: 'canary', reasons: ['success_drop'] });
         expect(await receives(admin, ann, ben)).toEqual([false, false, false]);
         expect((await detail(candidate.chat)).candidate.status).toBe('canary');

@@ -298,6 +298,19 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
         expect((await act(waiting, 'reject')).status).toBe(200);
     });
 
+    it('코드 에이전트 표면이 닫혀 있으면 그 지침만 실리지 않는다고 알리고 넓히지 않는다', async () => {
+        const [chat, code] = [await candidate({ surface: 'chat', scope: 'talk' }), await candidate({ surface: 'code_agent', scope: 'code' })];
+        const off = async (id: string): Promise<unknown> => (await act(id, 'approve')).body.data.injection_off;
+        expect([await off(chat), await off(code)]).toEqual([false, true]);
+        expect((await act(chat, 'advance', { to: 'canary:admin' })).status).toBe(200);
+        const { promotion, actions } = await detail(code);
+        expect([promotion.injection_off, actions.advance.blocked_by]).toEqual([true, 'injection_off']);
+        const refused = await act(code, 'advance', { to: 'canary:admin' });
+        expect([refused.status, refused.body.error.code, refused.body.error.message]).toEqual([409, 'RSI_INJECTION_OFF', expect.stringContaining('RSI_CODE_AGENT_SURFACE_ENABLED')]);
+        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_INJECTION_ENABLED: 'true', RSI_CODE_AGENT_SURFACE_ENABLED: 'true' });
+        expect((await act(code, 'advance', { to: 'canary:admin' })).status).toBe(200);
+    });
+
     it.each<Record<string, string>>([{ RSI_ENABLED: 'true' }, { RSI_INJECTION_ENABLED: 'true' }])('주입이 꺼져 있으면(%j 만 켜짐) 승인은 되지만 실리지 않는다고 알리고, 넓히기는 409 다. 좁히기·강등은 된다', async (flags) => {
         const [waiting, live] = [await candidate(), await candidate()];
         expect((await act(live, 'approve')).body.data.injection_off).toBe(false);

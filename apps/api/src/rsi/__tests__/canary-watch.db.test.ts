@@ -312,17 +312,48 @@ type Surface = 'agent_task' | 'chat' | 'code_agent';
     it('클라이언트 증거는 질문마다 세고, 그 지침을 받지 않는 사용자의 것은 세지 않는다', async () => {
         const { id } = await canary({ surface: 'code_agent' });
         const up = { surface: 'code_agent', source: 'client', guided: id } as const;
-        await ends(45, { surface: 'code_agent', source: 'client', ago: '3 days', session: 's-old' });
-        await ends(40, { ...up, session: 's-admin' });
+        await pool.query(`INSERT INTO users VALUES ('second', 'admin') ON CONFLICT DO NOTHING`);
+        for (const user of ['root', 'second']) {
+            await ends(20, { surface: 'code_agent', source: 'client', ago: '3 days', session: `old-${user}`, user });
+            await ends(20, { ...up, session: `new-${user}`, user });
+            // 사용자가 멈춘 질문이 가장 나중 것이어도 성공·실패가 정해진 것의 자리를 빼앗지 않는다
+            await ends(5, { ...up, session: `stop-${user}`, user, outcome: 'cancelled', ago: '1 minute' });
+        }
         await ends(30, { ...up, session: 's-other', user: 'other', outcome: 'failure', policy: 'ssrf' });
         expect(await watchCanaries(pool)).toBe(0);
-        expect(await observedOf(id)).toMatchObject({ state: 'ok', samples: 40, success_rate: 1, safety_events: 0, avg_tokens: null, baseline: { samples: 45 } });
+        expect(await observedOf(id)).toMatchObject({ state: 'ok', samples: 40, success_rate: 1, safety_events: 0, avg_tokens: null, baseline: { samples: 40 } });
         // 참여자 단계가 되면 참여한 사용자의 것도 센다
         await pool.query(`INSERT INTO rsi_canary_opt_ins VALUES ('other')`);
         await pool.query(`UPDATE rsi_promotions SET canary_stage = 'opt_in'`);
         expect(await watchCanaries(pool)).toBe(1);
         expect((await observedOf(id))?.violations).toEqual(['safety_event', 'success_drop', 'denial_rise']);
     });
+
+    it('클라이언트가 올린 것은 한 사용자의 최근 20건까지만 센다 — 혼자서는 지침을 내리지도, 기준선을 낮춰 강등을 막지도 못한다', async () => {
+        const users = ['root', 'member', 'other'];
+        const old = { surface: 'code_agent', source: 'client', ago: '3 days' } as const;
+        const { id } = await canary({ surface: 'code_agent' });
+        const up = { surface: 'code_agent', source: 'client', guided: id } as const;
+        await pool.query(`UPDATE rsi_promotions SET canary_stage = 'all'`);
+        for (const user of ['root', 'member']) {
+            await ends(10, { ...old, ago: '9 days', session: `older-${user}`, user, outcome: 'failure' });
+            await ends(20, { ...old, session: `old-${user}`, user });
+        }
+        await ends(60, { ...up, session: 'flood', user: 'other', outcome: 'failure', ago: '2 hours' });
+        expect(await watchCanaries(pool)).toBe(0);
+        expect(await observedOf(id)).toMatchObject({ state: 'collecting', samples: 20, success_rate: 0, baseline: { samples: 40, success_rate: 1 } });
+
+        await pool.query('TRUNCATE rsi_evidence RESTART IDENTITY CASCADE');
+        await pool.query('UPDATE rsi_promotions SET observed = NULL');
+        for (const user of ['root', 'member']) await ends(20, { ...old, session: `old-${user}`, user });
+        await ends(200, { ...old, session: 'old-flood', user: 'other', outcome: 'failure' });
+        for (const user of users) {
+            await ends(user === 'other' ? 0 : 10, { ...up, session: `good-${user}`, user });
+            await ends(user === 'other' ? 20 : 10, { ...up, session: `bad-${user}`, user, outcome: 'failure' });
+        }
+        expect(await watchCanaries(pool)).toBe(1);
+        expect(await observedOf(id)).toMatchObject({ state: 'breached', samples: 60, violations: ['success_drop'], baseline: { samples: 60, success_rate: 40 / 60 } });
+    }, 30_000);
 
     it('하나를 세다 실패해도 나머지는 본다. 관리자가 먼저 내린 것은 다시 내리지 않고 이유도 바꾸지 않는다', async () => {
         const [broken, bad] = [await canary(), await canary()];

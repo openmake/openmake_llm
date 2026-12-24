@@ -58,7 +58,7 @@ const queueFields: Record<string, Schema> = {
     judgment_outdated: described(flag, '통과했지만 그 뒤에 게이트 규칙이나 Ring 0 이 바뀌어 승인할 수 없다 — 다시 재야 한다'),
     step: described(orNull(step), '승격 단계 — 승인된 뒤에만 있다'), step_changed_at: orNull(time), paused_at: pausedAt, created_at: time, updated_at: time, expires_at: time,
 };
-const injectionOff = described(flag, '지침을 싣는 것이 꺼져 있는가(RSI_ENABLED 나 RSI_INJECTION_ENABLED) — true 면 승인·적용 중이어도 아무에게도 실리지 않고, 켤 때까지 넓힐 수 없다');
+const injectionOff = described(flag, '지침을 싣는 것이 꺼져 있는가(RSI_ENABLED 나 RSI_INJECTION_ENABLED, 코드 에이전트의 지침이면 RSI_CODE_AGENT_SURFACE_ENABLED 도) — true 면 승인·적용 중이어도 아무에게도 실리지 않고, 켤 때까지 넓힐 수 없다');
 const action = object({ allowed: flag, blocked_by: orNull(oneOf(V.blockedBy)) });
 const move = object({ allowed: flag, blocked_by: orNull(oneOf(V.blockedBy)), to: described(orNull(step), '옮겨 갈 단계 — 요청의 `to` 로 그대로 보낸다') });
 
@@ -182,6 +182,7 @@ const config = object({
     evidence_retention_days: count, rubric_draft_retention_days: count, canary_stages: list(oneOf(['admin', 'opt_in', 'all'])),
     canary_limits: object({ success_drop: number, denial_rise: number, tokens_rise: number, min_samples: count, min_standard_errors: number, safety_demote_users: count }, '카나리 감시의 기준'),
     proposal_limits: object({ max_per_cycle: count, max_pending: count }), allows_single_org_evidence: flag,
+    code_agent_surface: described(flag, '코드 에이전트의 지침을 만들고 내려 주는가(RSI_CODE_AGENT_SURFACE_ENABLED) — false 면 그 표면은 증거만 모은다'),
 });
 
 const query = (name: string, schema: Schema, description: string) => ({ name, in: 'query', required: false, schema, description });

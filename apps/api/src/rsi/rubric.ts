@@ -22,6 +22,7 @@ import { getRubricMessages, type RubricPromptItem } from '../prompts/rsi-rubric'
 import { extractJson } from '../services/agent-spawn/output-schema';
 import { createLogger } from '../utils/logger';
 import { callWithinBudget, createRsiCall, type RsiLlmCall } from './llm-json';
+import { openSurfaces } from './surfaces';
 import { unsafeTextReason } from './text-guard';
 
 const logger = createLogger('RsiRubric');
@@ -169,7 +170,7 @@ export async function draftRubrics(repo: RsiRubricRepository, p: { call?: RsiLlm
     const call = p.call ?? createRsiCall({ model, feature: 'rsi_rubric', format: RESPONSE_FORMAT, limits: RSI_RUBRIC });
     const budget = p.tokenBudget ?? config.cycleBudgetTokens;
     const groups = groupFailures(await repo.listFailureKinds({
-        surfaces: RSI_PROPOSAL.SURFACES, lookbackDays: RSI_RUBRIC.LOOKBACK_DAYS, minOccurrences: RSI_RUBRIC.MIN_OCCURRENCES, minUsers: RSI_PROPOSAL.MIN_USERS,
+        surfaces: openSurfaces(), lookbackDays: RSI_RUBRIC.LOOKBACK_DAYS, minOccurrences: RSI_RUBRIC.MIN_OCCURRENCES, minUsers: RSI_PROPOSAL.MIN_USERS,
         scopesPerSurface: RSI_RUBRIC.MAX_GROUPS, kindsPerScope: RSI_RUBRIC.MAX_ITEMS, evidencePerKind: RSI_RUBRIC.MAX_EVIDENCE_PER_ITEM,
     }));
     for (const group of groups) {
