@@ -92,8 +92,8 @@ const DEFAULTS = {
     /** 사이클 1회(진단·루브릭·제안 생성)의 토큰 상한 — 평가는 제외. 근거는 프로토콜 6절 */
     CYCLE_BUDGET_TOKENS: 200_000,
     /** 후보 1개 평가(파일럿+봉인+앵커)의 토큰 상한 — 표면마다 케이스 수와 한 건의 비용이 크게 달라 따로 둔다. 근거는 프로토콜 6절 */
-    EVAL_BUDGET_AGENT_TASK_TOKENS: 3_000_000,
-    EVAL_BUDGET_CHAT_TOKENS: 6_000_000,
+    EVAL_BUDGET_AGENT_TASK_TOKENS: 14_000_000,
+    EVAL_BUDGET_CHAT_TOKENS: 10_000_000,
     CANDIDATE_TTL_DAYS: 90,
     EVIDENCE_RETENTION_DAYS: 90,
     RUBRIC_DRAFT_RETENTION_DAYS: 90,

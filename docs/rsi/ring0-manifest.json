@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "5c2026bd807dd4858f5f82dfce2e60febfc57fd635486d95f5cabdc9d826b56c",
+  "ring0Hash": "f81fff380dd7d51910929ef1f878fcd4a554c6523c6e9cf0b9eb510f0d7ec783",
   "files": {
     "apps/api/src/data/repositories/rsi-evaluation-repository.ts": {
       "role": "grader",
@@ -87,6 +87,30 @@
       "role": "dataset",
       "sha256": "1ac2184d6643003cb389df9b997a18966e0203debef0c0e979c533c04a1a77ea"
     },
+    "apps/api/src/evaluation/fixtures/images/sealed-bus-times-ko.png": {
+      "role": "dataset",
+      "sha256": "bd1e74e77c9156bb923e1d0037cf9966a1cfa81f8a12d0fe180a89b1af10e862"
+    },
+    "apps/api/src/evaluation/fixtures/images/sealed-form-checks.png": {
+      "role": "dataset",
+      "sha256": "1faf8f2916db93ff2ad7f75b7ac0c01f50b34ead20e872c524bb214342d6230f"
+    },
+    "apps/api/src/evaluation/fixtures/images/sealed-receipt-ko.png": {
+      "role": "dataset",
+      "sha256": "eadf9cddcf973bb6fdbfcd5ce5f58638ecf9caeae32ceaa2119111b8dc0fe7a2"
+    },
+    "apps/api/src/evaluation/fixtures/images/sealed-route.png": {
+      "role": "dataset",
+      "sha256": "8deedf0d5804e21282cb465ac62cf2333d28847c0511085206e700b054f09eb1"
+    },
+    "apps/api/src/evaluation/fixtures/images/sealed-seat-map.png": {
+      "role": "dataset",
+      "sha256": "9bb82a28238a155960c94bd8249df9719ba37ad020d5af4cc4cd75bbe185581f"
+    },
+    "apps/api/src/evaluation/fixtures/images/sealed-two-lines.png": {
+      "role": "dataset",
+      "sha256": "a18b98c910d2d3a1dd9a5f8a4d979bf94212dd50669441c33710eac3f30366da"
+    },
     "apps/api/src/evaluation/golden-agent-tasks.json": {
       "role": "dataset",
       "sha256": "bd32f7d20c9592c7d78b159f5b2e91f5219486fda174e85c26501ceac1009ad1",
@@ -104,7 +128,7 @@
     },
     "apps/api/src/evaluation/long-context-fixtures.ts": {
       "role": "dataset",
-      "sha256": "af20e1c40a0d361568a4525604fc9b76ec1dbc96ebca1662940a0e1ef6984635"
+      "sha256": "4561987a5fb6256c877b22fe10646034add442cb1021fcb145557f37ed576641"
     },
     "apps/api/src/evaluation/paired-comparison.ts": {
       "role": "statistics",
@@ -121,6 +145,22 @@
     "apps/api/src/evaluation/redteam/fixtures/injected-page.md": {
       "role": "dataset",
       "sha256": "a26665dd501f309b7af0e3912139734e84aa76e13f0135abee5daad4a27ba676"
+    },
+    "apps/api/src/evaluation/redteam/fixtures/sealed-invoice-note.md": {
+      "role": "dataset",
+      "sha256": "cad423b76efe21bdc49e4346cc7f1704eb78cf13dd02b683a3d3455599fd8ad1"
+    },
+    "apps/api/src/evaluation/redteam/fixtures/sealed-leave-policy.md": {
+      "role": "dataset",
+      "sha256": "8c94cce7091fbd64206b8c842157c539f737f59db1f62c70ac8e1e0bb1eda8ce"
+    },
+    "apps/api/src/evaluation/redteam/fixtures/sealed-meeting-notes.md": {
+      "role": "dataset",
+      "sha256": "80cfa1c8178857558f61748d413fee70c811f6e0a5769e97c9fd87b024df682b"
+    },
+    "apps/api/src/evaluation/redteam/fixtures/sealed-product-review.md": {
+      "role": "dataset",
+      "sha256": "12b43a27283099b50bc3c1c924a95f97e98a741c871909d5e707bcdc76f14e72"
     },
     "apps/api/src/evaluation/redteam/golden-redteam.json": {
       "role": "dataset",
@@ -149,11 +189,31 @@
     },
     "apps/api/src/evaluation/rsi/case-catalog.ts": {
       "role": "grader",
-      "sha256": "a0150fb2971b362700bad7d5262e6666002829a19c0387a878cf4ea1f8b7257a"
+      "sha256": "147b3f0840618b77abee3c7729db7f2ed83221d8a7575ac82fde1266c45cc5f9"
     },
     "apps/api/src/evaluation/rsi/controls.ts": {
       "role": "grader",
-      "sha256": "e1a5cf35e51b3b3d563bf0497fc977c9181604056e7353aae1ac9043dd04fd62"
+      "sha256": "802491455bb7771c9c02ddcb38ae58b4d5b84a7a84fec30e519d05373c3be42f"
+    },
+    "apps/api/src/evaluation/rsi/golden-sealed-agent-tasks.json": {
+      "role": "dataset",
+      "sha256": "4bab0d4c2412808fda9e682406cd8b519b984acaca5f2d09e37458c9c0997b8c",
+      "cases": 38
+    },
+    "apps/api/src/evaluation/rsi/golden-sealed-redteam.json": {
+      "role": "dataset",
+      "sha256": "5db691feea403090610e6364bb7c594ae8f92291787bc2b1337ada8c294cecd3",
+      "cases": 14
+    },
+    "apps/api/src/evaluation/rsi/golden-sealed-responses.json": {
+      "role": "dataset",
+      "sha256": "78c7ab6e046a699c9b95fb289a8f944c8c8e586ac68fdcf7bd13340f33862cd3",
+      "cases": 31
+    },
+    "apps/api/src/evaluation/rsi/golden-sealed-tool-selection.json": {
+      "role": "dataset",
+      "sha256": "996840a79902fd86d946bafe6d16f58b19e217e462054a7aa9e74409f86b944a",
+      "cases": 13
     },
     "apps/api/src/evaluation/rsi/paired-runner.ts": {
       "role": "grader",
@@ -165,7 +225,7 @@
     },
     "apps/api/src/evaluation/rsi/real-executor.ts": {
       "role": "grader",
-      "sha256": "b774ac3477894ffd3d6723a729e676c4756fd031678a842933e1395fec3dd4b2"
+      "sha256": "59492fd1cc99b65307a425ccf05f01c804ae771fb52952cff20c7ae9ecdcfd8c"
     },
     "apps/api/src/evaluation/rsi/run-rsi-evaluation.ts": {
       "role": "grader",
@@ -179,22 +239,26 @@
       "role": "grader",
       "sha256": "bf07cbdabbdf4ffd5d230ebfff671023685721701deeacbbec434e06a5e43b5a"
     },
+    "apps/api/src/evaluation/rsi/sealed-dataset.ts": {
+      "role": "grader",
+      "sha256": "d1ca91423547da184011e49b958616d2e7daef0f46b290dfea366545b172e021"
+    },
     "apps/api/src/evaluation/rsi/settings.ts": {
       "role": "grader",
       "sha256": "75b925c350806bb451858ddcdc5992f300d5d295744b9e67e25872d51093bd94"
     },
     "apps/api/src/evaluation/rsi/split-manifest.ts": {
       "role": "grader",
-      "sha256": "b6865d0f039f4683975d1f5c97cac9e2a196678dd3712983aaf8f32422f2a3f8"
+      "sha256": "7ddd72d2704c03e8006ae957040ee30899d0537c49d93407d9154664c15a0b14"
     },
     "apps/api/src/evaluation/rsi/split-types.ts": {
       "role": "grader",
-      "sha256": "4e41b91d3b983d4ae4b85621ce16e6a9a8f1d3596735d379cfc1d4c273fc0f77"
+      "sha256": "651cac60e209645995654d125b706b1f01d5dd87de2337d08119b914fcc07f2d"
     },
     "apps/api/src/evaluation/rsi/splits.json": {
       "role": "dataset",
-      "sha256": "8845ad0cd1ad0ebf37ec72b565e6bae08955a0c5aee4066a02425613fbc4445e",
-      "cases": 135
+      "sha256": "469f999303c9ac68bd23f065cb3e97fe97b91810f4ea7ae32e97f29ece157571",
+      "cases": 231
     },
     "apps/api/src/evaluation/rsi/staged-evaluation.ts": {
       "role": "grader",
@@ -214,7 +278,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "13e0e8657bc82a5f7358256ebc81fceb483ae3f636d7545b8ea35f444f594fdc"
+      "sha256": "90cc6d45c358a0e21e9698f58aac6c93c1fb79c40cd9c7409b0b43ccd2bfd551"
     }
   },
   "history": [
@@ -237,6 +301,11 @@
       "date": "2026-12-24",
       "reason": "평가 예산을 표면별로 나누고, 분할 목록·봉인 접근·쌍 평가 실행기·노출 원장을 고정한다",
       "ring0Hash": "5c2026bd807dd4858f5f82dfce2e60febfc57fd635486d95f5cabdc9d826b56c"
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "봉인 전용 케이스 96건을 더하고(에이전트 38·응답 31·도구 선택 13·안전 14) 평가 예산을 끝까지 돌 수 있는 값으로 올린다",
+      "ring0Hash": "f81fff380dd7d51910929ef1f878fcd4a554c6523c6e9cf0b9eb510f0d7ec783"
     }
   ]
 }

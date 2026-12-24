@@ -34,7 +34,7 @@ describe('splits.json — 저장소 평가셋과 일치', () => {
 
     test('모든 golden 파일이 원천이거나 이유를 적은 제외 목록에 있다', () => {
         const dir = path.resolve(__dirname, '../..');
-        const golden = ['', 'redteam'].flatMap((sub) => fs.readdirSync(path.join(dir, sub)).filter((f) => /^golden-.*\.json$/.test(f)).map((f) => (sub ? `${sub}/${f}` : f)));
+        const golden = ['', 'redteam', 'rsi'].flatMap((sub) => fs.readdirSync(path.join(dir, sub)).filter((f) => /^golden-.*\.json$/.test(f)).map((f) => (sub ? `${sub}/${f}` : f)));
         const listed = new Set([...manifest.sources, ...manifest.excluded].map((s) => s.file));
         expect(golden.filter((f) => !listed.has(f))).toEqual([]);
         expect(golden.length).toBeGreaterThan(0);

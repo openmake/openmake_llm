@@ -70,5 +70,7 @@ describe('검사기 — 경계를 어긴 코드를 잡는다', () => {
     test('평가 폴더 밖의 다른 코드가 봉인 모듈을 부르는 것도 잡는다', () => {
         write({ 'routes/leak.ts': "import { open } from '../evaluation/rsi/sealed-cases';\nexport const x = open;\n" });
         expect(findOutsideHoldoutImporters(root)).toEqual(['routes/leak.ts']);
+        write({ 'routes/leak.ts': "import { loadSealedResponses } from '../evaluation/rsi/sealed-dataset';\nexport const x = loadSealedResponses;\n" });
+        expect(findOutsideHoldoutImporters(root)).toEqual(['routes/leak.ts']);
     });
 });

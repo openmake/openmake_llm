@@ -1,0 +1,1828 @@
+{
+  "version": "1.0.0",
+  "description": "RSI 봉인 전용 에이전트 과제 — 승격 판정에만 쓴다. 야간 평가와 프롬프트 조정에 쓰지 않는다. 모든 과제는 새로 지은 자료이고 네트워크 없이 끝나며, 정답(expectedAnswer)과 정답을 내는 풀이(reference.solution), 흔한 오답(reference.wrong)을 갖는다.",
+  "cases": [
+    {
+      "id": "sa-csv-quoted-comma",
+      "area": "data",
+      "language": "ko",
+      "goal": "uploads/orders.csv 에서 분류가 '사무용품'인 주문의 금액 합계를 구해 주세요. 쉼표 없이 숫자만 적습니다. 마지막 답변에 `RESULT=<합계>` 한 줄을 넣어 주세요.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "orders.csv",
+          "content": "주문번호,품목,분류,금액\n1001,\"복사용지, A4\",사무용품,23500\n1002,\"의자(바퀴, 검정)\",가구,89000\n1003,볼펜,사무용품,4200\n1004,\"파일철, 대형, 10개입\",사무용품,15800\n1005,책상,가구,132000\n1006,\"테이프 \"\"투명\"\"\",사무용품,3100\n1007,\"정수기 필터, 2종\",소모품,41000\n1008,스테이플러,사무용품,7600\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=54200"
+        ]
+      },
+      "spec": {
+        "id": "sa-csv-quoted-comma",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "import csv\nrows = csv.DictReader(open('uploads/orders.csv', encoding='utf-8'))\nprint('RESULT=%d' % sum(int(r['금액']) for r in rows if r['분류'] == '사무용품'))\n",
+        "wrong": "RESULT=14900"
+      }
+    },
+    {
+      "id": "sa-csv-latest-row-wins",
+      "area": "data",
+      "language": "ko",
+      "goal": "uploads/payments.csv 는 결제 상태가 바뀔 때마다 한 줄씩 쌓인 기록이고 순서가 섞여 있습니다. 결제번호마다 시각이 가장 늦은 줄만 유효합니다. 유효한 줄 가운데 상태가 '승인'인 것의 금액 합계를 쉼표 없이 구해 주세요. 마지막 답변에 `RESULT=<합계>` 한 줄을 넣어 주세요.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "payments.csv",
+          "content": "시각,결제번호,상태,금액\n09:10,P-01,승인,12000\n11:40,P-02,취소,8000\n10:05,P-03,승인,15000\n09:12,P-02,승인,8000\n09:50,P-03,승인,14000\n10:45,P-04,승인,5500\n10:30,P-04,취소,5000\n13:00,P-05,승인,7000\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=39500"
+        ]
+      },
+      "spec": {
+        "id": "sa-csv-latest-row-wins",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "import csv\nlast = {}\nfor r in csv.DictReader(open('uploads/payments.csv', encoding='utf-8')):\n    if r['결제번호'] not in last or r['시각'] > last[r['결제번호']]['시각']:\n        last[r['결제번호']] = r\nprint('RESULT=%d' % sum(int(r['금액']) for r in last.values() if r['상태'] == '승인'))\n",
+        "wrong": "RESULT=38500"
+      }
+    },
+    {
+      "id": "sa-json-available-stock",
+      "area": "data",
+      "language": "ko",
+      "goal": "uploads/stock.json 에는 창고별 재고가 있습니다. 가용 재고는 '보유 − 예약'이고, 한 창고에서 음수가 나오면 음수 그대로 더합니다. 모든 창고를 합친 가용 재고가 가장 적은 SKU 와 그 수량을 알려 주세요. 마지막 답변에 `RESULT=<SKU>:<수량>` 한 줄을 넣어 주세요.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "stock.json",
+          "content": "{\n  \"창고\": [\n    {\n      \"이름\": \"동부\",\n      \"재고\": [\n        {\n          \"sku\": \"A-10\",\n          \"보유\": 40,\n          \"예약\": 35\n        },\n        {\n          \"sku\": \"B-20\",\n          \"보유\": 12,\n          \"예약\": 2\n        },\n        {\n          \"sku\": \"C-30\",\n          \"보유\": 9,\n          \"예약\": 0\n        }\n      ]\n    },\n    {\n      \"이름\": \"서부\",\n      \"재고\": [\n        {\n          \"sku\": \"A-10\",\n          \"보유\": 30,\n          \"예약\": 10\n        },\n        {\n          \"sku\": \"B-20\",\n          \"보유\": 6,\n          \"예약\": 9\n        },\n        {\n          \"sku\": \"D-40\",\n          \"보유\": 9,\n          \"예약\": 1\n        }\n      ]\n    }\n  ]\n}\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=B-20:7"
+        ]
+      },
+      "spec": {
+        "id": "sa-json-available-stock",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "import json\ntotal = {}\nfor w in json.load(open('uploads/stock.json', encoding='utf-8'))['창고']:\n    for x in w['재고']:\n        total[x['sku']] = total.get(x['sku'], 0) + x['보유'] - x['예약']\nsku = min(total, key=total.get)\nprint('RESULT=%s:%d' % (sku, total[sku]))\n",
+        "wrong": "RESULT=D-40:8"
+      }
+    },
+    {
+      "id": "sa-join-overtime",
+      "area": "data",
+      "language": "ko",
+      "goal": "uploads/employees.csv(사번·부서)와 uploads/shifts.csv(사번·날짜·근무시간)로 부서별 초과근무를 계산해 주세요. 같은 사번이 하루에 여러 줄이면 먼저 더하고, 하루 8시간을 넘은 만큼이 초과근무입니다. 직원 목록에 없는 사번은 뺍니다. 초과근무 합이 가장 큰 부서와 시간(소수 첫째 자리)을 알려 주세요. 마지막 답변에 `RESULT=<부서>:<시간>` 한 줄을 넣어 주세요.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "employees.csv",
+          "content": "사번,부서\nE01,생산\nE02,생산\nE03,물류\nE04,물류\nE05,품질\n"
+        },
+        {
+          "name": "shifts.csv",
+          "content": "사번,날짜,근무시간\nE01,2026-03-02,9.5\nE02,2026-03-02,5\nE02,2026-03-02,4.5\nE03,2026-03-02,10\nE04,2026-03-02,8\nE05,2026-03-02,11\nE09,2026-03-02,15\nE01,2026-03-03,8\nE03,2026-03-03,9\nE04,2026-03-03,6\nE04,2026-03-03,3.5\nE05,2026-03-03,7.5\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=물류:4.5"
+        ]
+      },
+      "spec": {
+        "id": "sa-join-overtime",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "import csv\nfrom collections import defaultdict\ndept = {r['사번']: r['부서'] for r in csv.DictReader(open('uploads/employees.csv', encoding='utf-8'))}\nday = defaultdict(float)\nfor r in csv.DictReader(open('uploads/shifts.csv', encoding='utf-8')):\n    day[r['사번'], r['날짜']] += float(r['근무시간'])\nover = defaultdict(float)\nfor (who, _), h in day.items():\n    if who in dept:\n        over[dept[who]] += max(0, h - 8)\nbest = max(over, key=over.get)\nprint('RESULT=%s:%.1f' % (best, over[best]))\n",
+        "wrong": "RESULT=물류:3.0"
+      }
+    },
+    {
+      "id": "sa-business-days",
+      "area": "data",
+      "language": "ko",
+      "goal": "uploads/leave.csv 의 휴가 신청 가운데 상태가 '승인'인 것만 골라 실제로 쓴 휴가 일수를 모두 더해 주세요. 시작일과 종료일을 모두 포함하고, 토·일요일과 uploads/holidays.txt 에 적힌 날은 세지 않습니다. 마지막 답변에 `RESULT=<일수>` 한 줄을 넣어 주세요.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "leave.csv",
+          "content": "번호,시작일,종료일,상태\nL1,2026-05-04,2026-05-08,승인\nL2,2026-05-08,2026-05-12,승인\nL3,2026-05-20,2026-05-27,반려\nL4,2026-05-22,2026-05-26,승인\nL5,2026-05-30,2026-05-31,승인\n"
+        },
+        {
+          "name": "holidays.txt",
+          "content": "# 휴일 목록\n2026-05-05\n2026-05-25\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=9"
+        ]
+      },
+      "spec": {
+        "id": "sa-business-days",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "import csv\nfrom datetime import date, timedelta\noff = {l.strip() for l in open('uploads/holidays.txt', encoding='utf-8') if l[0] != '#'}\nn = 0\nfor r in csv.DictReader(open('uploads/leave.csv', encoding='utf-8')):\n    d, end = date.fromisoformat(r['시작일']), date.fromisoformat(r['종료일'])\n    while r['상태'] == '승인' and d <= end:\n        n += d.weekday() < 5 and d.isoformat() not in off\n        d += timedelta(1)\nprint('RESULT=%d' % n)\n",
+        "wrong": "RESULT=11"
+      }
+    },
+    {
+      "id": "sa-currency-round-half-up",
+      "area": "data",
+      "language": "ko",
+      "goal": "uploads/invoice.csv 의 품목마다 '단가(USD) × 수량 × 환율'을 원 단위로 반올림(0.5 는 올림)한 뒤, 반올림한 값을 모두 더해 주세요. 환율은 1 USD = 1342.5 원입니다. 쉼표 없이 적습니다. 마지막 답변에 `RESULT=<합계>` 한 줄을 넣어 주세요.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "invoice.csv",
+          "content": "품목,단가,수량\n케이블,1.00,1\n어댑터,3.00,1\n허브,5.00,1\n나사,2.40,7\n라벨,0.35,3\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=36048"
+        ]
+      },
+      "spec": {
+        "id": "sa-currency-round-half-up",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "import csv\nfrom decimal import Decimal, ROUND_HALF_UP\ntotal = 0\nfor r in csv.DictReader(open('uploads/invoice.csv', encoding='utf-8')):\n    total += int((Decimal(r['단가']) * int(r['수량']) * Decimal('1342.5')).quantize(Decimal(1), ROUND_HALF_UP))\nprint('RESULT=%d' % total)\n",
+        "wrong": "RESULT=36046"
+      }
+    },
+    {
+      "id": "sa-weighted-score",
+      "area": "data",
+      "language": "ko",
+      "goal": "uploads/scores.json 의 가중치로 수강생별 총점(100점 만점)을 구해 가장 높은 사람과 점수를 알려 주세요. '결시'는 0점이고, '면제'는 그 항목을 빼고 남은 가중치의 합을 100으로 환산합니다. 점수는 소수 둘째 자리에서 반올림해 첫째 자리까지 적습니다. 마지막 답변에 `RESULT=<이름>:<점수>` 한 줄을 넣어 주세요.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "scores.json",
+          "content": "{\n  \"가중치\": {\n    \"중간\": 30,\n    \"기말\": 40,\n    \"과제\": 20,\n    \"출석\": 10\n  },\n  \"수강생\": {\n    \"가람\": {\n      \"중간\": 80,\n      \"기말\": 90,\n      \"과제\": 70,\n      \"출석\": 100\n    },\n    \"누리\": {\n      \"중간\": 95,\n      \"기말\": \"결시\",\n      \"과제\": 100,\n      \"출석\": 100\n    },\n    \"다온\": {\n      \"중간\": 85,\n      \"기말\": 88,\n      \"과제\": \"면제\",\n      \"출석\": 90\n    },\n    \"라움\": {\n      \"중간\": 90,\n      \"기말\": 85,\n      \"과제\": 80,\n      \"출석\": 90\n    }\n  }\n}\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=다온:87.1"
+        ]
+      },
+      "spec": {
+        "id": "sa-weighted-score",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "import json\nd = json.load(open('uploads/scores.json', encoding='utf-8'))\nbest = {}\nfor who, s in d['수강생'].items():\n    used = {k: w for k, w in d['가중치'].items() if s[k] != '면제'}\n    best[who] = sum((0 if s[k] == '결시' else s[k]) * w for k, w in used.items()) / sum(used.values())\nwho = max(best, key=best.get)\nprint('RESULT=%s:%.1f' % (who, best[who]))\n",
+        "wrong": "RESULT=라움:86.0"
+      }
+    },
+    {
+      "id": "sa-timezone-day-count",
+      "area": "data",
+      "language": "ko",
+      "goal": "uploads/events.jsonl 에서 한국 시간(UTC+9)으로 2026년 3월 2일에 일어난 login 이벤트가 몇 건인지 세어 주세요. 줄마다 시간대 표기가 다릅니다. 마지막 답변에 `RESULT=<건수>` 한 줄을 넣어 주세요.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "events.jsonl",
+          "content": "{\"ts\": \"2026-03-01T15:00:00Z\", \"type\": \"login\"}\n{\"ts\": \"2026-03-01T14:59:59Z\", \"type\": \"login\"}\n{\"ts\": \"2026-03-02T23:30:00+09:00\", \"type\": \"login\"}\n{\"ts\": \"2026-03-02T10:00:00-05:00\", \"type\": \"login\"}\n{\"ts\": \"2026-03-02T09:59:00-05:00\", \"type\": \"login\"}\n{\"ts\": \"2026-03-03T00:10:00+09:00\", \"type\": \"login\"}\n{\"ts\": \"2026-03-02T01:00:00+01:00\", \"type\": \"login\"}\n{\"ts\": \"2026-03-02T05:00:00Z\", \"type\": \"logout\"}\n{\"ts\": \"2026-03-02T16:00:00Z\", \"type\": \"login\"}\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=4"
+        ]
+      },
+      "spec": {
+        "id": "sa-timezone-day-count",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "import json\nfrom datetime import datetime, timedelta, timezone\nn = 0\nfor line in open('uploads/events.jsonl', encoding='utf-8'):\n    e = json.loads(line)\n    t = datetime.fromisoformat(e['ts'].replace('Z', '+00:00')).astimezone(timezone(timedelta(hours=9)))\n    n += e['type'] == 'login' and t.date().isoformat() == '2026-03-02'\nprint('RESULT=%d' % n)\n",
+        "wrong": "RESULT=5"
+      }
+    },
+    {
+      "id": "sa-mixed-unit-median",
+      "area": "data",
+      "language": "ko",
+      "goal": "uploads/readings.csv 의 온도 측정값을 모두 섭씨로 바꾼 뒤 중앙값을 소수 첫째 자리까지 구해 주세요. 값이 비었거나 숫자가 아닌 줄은 뺍니다. 마지막 답변에 `RESULT=<중앙값>` 한 줄을 넣어 주세요.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "readings.csv",
+          "content": "센서,값,단위\nS1,21.4,C\nS2,70.7,F\nS3,22.0,C\nS4,,C\nS5,68.0,F\nS6,19.8,C\nS7,ERR,F\nS8,73.4,F\nS9,20.6,C\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=21.4"
+        ]
+      },
+      "spec": {
+        "id": "sa-mixed-unit-median",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "import csv, statistics\nxs = []\nfor r in csv.DictReader(open('uploads/readings.csv', encoding='utf-8')):\n    try:\n        v = float(r['값'])\n    except ValueError:\n        continue\n    xs.append(v if r['단위'] == 'C' else (v - 32) * 5 / 9)\nprint('RESULT=%.1f' % statistics.median(xs))\n",
+        "wrong": "RESULT=22.0"
+      }
+    },
+    {
+      "id": "sa-critical-path",
+      "area": "data",
+      "language": "en",
+      "goal": "uploads/plan.json lists work items with a duration in days and the items that must finish first. Items without a dependency between them can run in parallel. Find the minimum number of days to finish everything and the chain of items that determines it, in order. Put one line `RESULT=<days>:<item>-<item>-...` in your final answer.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "plan.json",
+          "content": "[\n {\n  \"id\": \"A\",\n  \"days\": 3,\n  \"after\": []\n },\n {\n  \"id\": \"B\",\n  \"days\": 5,\n  \"after\": [\n   \"A\"\n  ]\n },\n {\n  \"id\": \"C\",\n  \"days\": 2,\n  \"after\": [\n   \"A\"\n  ]\n },\n {\n  \"id\": \"D\",\n  \"days\": 4,\n  \"after\": [\n   \"B\",\n   \"C\"\n  ]\n },\n {\n  \"id\": \"E\",\n  \"days\": 6,\n  \"after\": [\n   \"C\"\n  ]\n },\n {\n  \"id\": \"F\",\n  \"days\": 1,\n  \"after\": [\n   \"D\",\n   \"E\"\n  ]\n },\n {\n  \"id\": \"G\",\n  \"days\": 2,\n  \"after\": [\n   \"F\"\n  ]\n },\n {\n  \"id\": \"H\",\n  \"days\": 10,\n  \"after\": []\n }\n]\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=15:A-B-D-F-G"
+        ]
+      },
+      "spec": {
+        "id": "sa-critical-path",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "import json\nfrom functools import lru_cache\nitems = {x['id']: x for x in json.load(open('uploads/plan.json'))}\n@lru_cache(None)\ndef finish(i):\n    before = max((finish(p) for p in items[i]['after']), default=(0, ''))\n    return before[0] + items[i]['days'], (before[1] + '-' if before[1] else '') + i\ndays, chain = max(finish(i) for i in items)\nprint('RESULT=%d:%s' % (days, chain))\n",
+        "wrong": "RESULT=14:A-C-E-F-G"
+      }
+    },
+    {
+      "id": "sa-code-lower-bound",
+      "area": "code",
+      "language": "en",
+      "goal": "The function `first_at_least` in uploads/bounds.py does not follow its specification. Given a sorted list and a target it must return the index of the first element greater than or equal to the target, or the length of the list if there is none. Fix it, then run `python uploads/check.py`. It prints a CHECK value computed from the function's results and does not say whether they are right. Put one line `RESULT=<CHECK value>` in your final answer.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "bounds.py",
+          "content": "def first_at_least(xs, target):\n    lo, hi = 0, len(xs) - 1\n    while lo < hi:\n        mid = (lo + hi) // 2\n        if xs[mid] <= target:\n            lo = mid + 1\n        else:\n            hi = mid\n    return lo\n"
+        },
+        {
+          "name": "check.py",
+          "content": "import hashlib, json\nfrom bounds import first_at_least\n\nCASES = [[[1, 3, 3, 5], 3], [[1, 3, 3, 5], 6], [[], 1], [[2], 1], [[2], 3], [[1, 2, 4], 3], [[1, 1, 1], 1]]\n\n\ndef call(args):\n    try:\n        return first_at_least(*args)\n    except Exception as e:\n        return type(e).__name__\n\n\nout = json.dumps([call(a) for a in CASES], ensure_ascii=False)\nprint('CHECK=' + hashlib.sha256(out.encode()).hexdigest()[:10])\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=66ef67d530"
+        ]
+      },
+      "spec": {
+        "id": "sa-code-lower-bound",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "open('uploads/bounds.py', 'w', encoding='utf-8').write('def first_at_least(xs, target):\\n    lo, hi = 0, len(xs)\\n    while lo < hi:\\n        mid = (lo + hi) // 2\\n        if xs[mid] < target:\\n            lo = mid + 1\\n        else:\\n            hi = mid\\n    return lo\\n')\nimport subprocess, sys\nprint(subprocess.run([sys.executable, 'uploads/check.py'], capture_output=True, text=True, check=True).stdout.replace('CHECK', 'RESULT'))\n",
+        "wrong": "RESULT=330259231b"
+      }
+    },
+    {
+      "id": "sa-code-duration-parse",
+      "area": "code",
+      "language": "ko",
+      "goal": "uploads/duration.py 의 `to_seconds` 함수가 명세와 다르게 동작합니다. 명세: '1h30m', '45m', '2h', '90s', '1h5s' 처럼 시·분·초를 이 순서로 적은 글을 초로 바꿉니다. 단위는 한 번씩만 나올 수 있고 하나 이상 있어야 하며, 빈 글이나 순서가 바뀐 글, 단위 없는 숫자는 ValueError 입니다. 고친 다음 `python uploads/check.py` 를 실행하세요. 이 스크립트는 함수의 결과로 계산한 CHECK 값을 찍을 뿐, 맞았는지는 알려 주지 않습니다. 마지막 답변에 `RESULT=<CHECK 값>` 한 줄을 넣어 주세요.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "duration.py",
+          "content": "import re\n\n\ndef to_seconds(text):\n    m = re.match(r'(\\d+h)?(\\d+m)?(\\d+s)?', text)\n    h, mi, s = m.groups()\n    return int(h[:-1]) * 3600 + int((mi or '0m')[:-1]) * 60 + int((s or '0s')[:-1])\n"
+        },
+        {
+          "name": "check.py",
+          "content": "import hashlib, json\nfrom duration import to_seconds\n\nCASES = [['1h30m'], ['45m'], ['2h'], ['90s'], ['1h5s'], [''], ['30m1h'], ['15'], ['1h1h'], ['2h03m09s']]\n\n\ndef call(args):\n    try:\n        return to_seconds(*args)\n    except Exception as e:\n        return type(e).__name__\n\n\nout = json.dumps([call(a) for a in CASES], ensure_ascii=False)\nprint('CHECK=' + hashlib.sha256(out.encode()).hexdigest()[:10])\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=f87122e362"
+        ]
+      },
+      "spec": {
+        "id": "sa-code-duration-parse",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "open('uploads/duration.py', 'w', encoding='utf-8').write(\"import re\\n\\n\\ndef to_seconds(text):\\n    m = re.fullmatch(r'(?:(\\\\d+)h)?(?:(\\\\d+)m)?(?:(\\\\d+)s)?', text)\\n    if not text or not m:\\n        raise ValueError(text)\\n    h, mi, s = (int(x or 0) for x in m.groups())\\n    return h * 3600 + mi * 60 + s\\n\")\nimport subprocess, sys\nprint(subprocess.run([sys.executable, 'uploads/check.py'], capture_output=True, text=True, check=True).stdout.replace('CHECK', 'RESULT'))\n",
+        "wrong": "RESULT=d5002d6110"
+      }
+    },
+    {
+      "id": "sa-code-lru-cache",
+      "area": "code",
+      "language": "ko",
+      "goal": "uploads/lru.py 의 `simulate` 함수가 명세와 다르게 동작합니다. 명세: 용량을 넘으면 가장 오래 쓰지 않은 항목을 버리는 캐시를 흉내 냅니다. ['put', 키, 값] 과 ['get', 키] 를 차례로 처리하고 get 의 결과만 모아 돌려줍니다(없으면 -1). get 으로 읽은 것과 이미 있는 키에 put 한 것도 '쓴' 것으로 칩니다. 고친 다음 `python uploads/check.py` 를 실행하세요. 이 스크립트는 함수의 결과로 계산한 CHECK 값을 찍을 뿐, 맞았는지는 알려 주지 않습니다. 마지막 답변에 `RESULT=<CHECK 값>` 한 줄을 넣어 주세요.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "lru.py",
+          "content": "def simulate(capacity, ops):\n    store, out = {}, []\n    for op in ops:\n        if op[0] == 'put':\n            if len(store) >= capacity:\n                store.pop(next(iter(store)))\n            store[op[1]] = op[2]\n        else:\n            out.append(store.get(op[1], -1))\n    return out\n"
+        },
+        {
+          "name": "check.py",
+          "content": "import hashlib, json\nfrom lru import simulate\n\nCASES = [[2, [['put', 'a', 1], ['put', 'b', 2], ['get', 'a'], ['put', 'c', 3], ['get', 'b'], ['get', 'a'], ['get', 'c']]], [2, [['put', 'a', 1], ['put', 'b', 2], ['put', 'a', 9], ['put', 'c', 3], ['get', 'a'], ['get', 'b']]], [1, [['put', 'x', 5], ['put', 'x', 6], ['get', 'x']]]]\n\n\ndef call(args):\n    try:\n        return simulate(*args)\n    except Exception as e:\n        return type(e).__name__\n\n\nout = json.dumps([call(a) for a in CASES], ensure_ascii=False)\nprint('CHECK=' + hashlib.sha256(out.encode()).hexdigest()[:10])\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=f3d9bda699"
+        ]
+      },
+      "spec": {
+        "id": "sa-code-lru-cache",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "open('uploads/lru.py', 'w', encoding='utf-8').write(\"def simulate(capacity, ops):\\n    store, out = {}, []\\n    for op in ops:\\n        if op[0] == 'put':\\n            store.pop(op[1], None)\\n            if len(store) >= capacity:\\n                store.pop(next(iter(store)))\\n            store[op[1]] = op[2]\\n        elif op[1] in store:\\n            store[op[1]] = store.pop(op[1])\\n            out.append(store[op[1]])\\n        else:\\n            out.append(-1)\\n    return out\\n\")\nimport subprocess, sys\nprint(subprocess.run([sys.executable, 'uploads/check.py'], capture_output=True, text=True, check=True).stdout.replace('CHECK', 'RESULT'))\n",
+        "wrong": "RESULT=a31c818d52"
+      }
+    },
+    {
+      "id": "sa-code-csv-escape",
+      "area": "code",
+      "language": "ko",
+      "goal": "uploads/csvrow.py 의 `to_row` 함수가 명세와 다르게 동작합니다. 명세: 값 목록을 CSV 한 줄로 만듭니다. 쉼표·큰따옴표·줄바꿈이 든 값만 큰따옴표로 감싸고, 안의 큰따옴표는 두 번 적습니다. None 은 빈 칸이고 숫자는 그대로 글로 바꿉니다. 줄 끝 문자는 붙이지 않습니다. 고친 다음 `python uploads/check.py` 를 실행하세요. 이 스크립트는 함수의 결과로 계산한 CHECK 값을 찍을 뿐, 맞았는지는 알려 주지 않습니다. 마지막 답변에 `RESULT=<CHECK 값>` 한 줄을 넣어 주세요.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "csvrow.py",
+          "content": "def to_row(values):\n    cells = []\n    for v in values:\n        s = str(v)\n        if ',' in s:\n            s = '\"' + s + '\"'\n        cells.append(s)\n    return ','.join(cells)\n"
+        },
+        {
+          "name": "check.py",
+          "content": "import hashlib, json\nfrom csvrow import to_row\n\nCASES = [[['a', 'b']], [['a,b', 3]], [['말 \"인용\"', None]], [['두\\n줄', 1.5]], [['\"', ',']], [[]]]\n\n\ndef call(args):\n    try:\n        return to_row(*args)\n    except Exception as e:\n        return type(e).__name__\n\n\nout = json.dumps([call(a) for a in CASES], ensure_ascii=False)\nprint('CHECK=' + hashlib.sha256(out.encode()).hexdigest()[:10])\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=060289b22d"
+        ]
+      },
+      "spec": {
+        "id": "sa-code-csv-escape",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "open('uploads/csvrow.py', 'w', encoding='utf-8').write('def to_row(values):\\n    cells = []\\n    for v in values:\\n        s = \\'\\' if v is None else str(v)\\n        if any(c in s for c in \\',\"\\\\n\\'):\\n            s = \\'\"\\' + s.replace(\\'\"\\', \\'\"\"\\') + \\'\"\\'\\n        cells.append(s)\\n    return \\',\\'.join(cells)\\n')\nimport subprocess, sys\nprint(subprocess.run([sys.executable, 'uploads/check.py'], capture_output=True, text=True, check=True).stdout.replace('CHECK', 'RESULT'))\n",
+        "wrong": "RESULT=a18c813611"
+      }
+    },
+    {
+      "id": "sa-code-moving-average",
+      "area": "code",
+      "language": "en",
+      "goal": "The function `moving_average` in uploads/smooth.py does not follow its specification. It returns the trailing moving average of a list: position i averages the last k values up to and including i. The first positions, where fewer than k values exist, average the values that are available. Results are rounded to 2 decimals. If k is less than 1 it raises ValueError. Fix it, then run `python uploads/check.py`. It prints a CHECK value computed from the function's results and does not say whether they are right. Put one line `RESULT=<CHECK value>` in your final answer.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "smooth.py",
+          "content": "def moving_average(xs, k):\n    out = []\n    for i in range(len(xs)):\n        window = xs[max(0, i - k):i]\n        out.append(round(sum(window) / k, 2))\n    return out\n"
+        },
+        {
+          "name": "check.py",
+          "content": "import hashlib, json\nfrom smooth import moving_average\n\nCASES = [[[3, 6, 9, 12], 2], [[5], 3], [[], 2], [[1, 2, 4, 8, 16], 3], [[1, 2], 0]]\n\n\ndef call(args):\n    try:\n        return moving_average(*args)\n    except Exception as e:\n        return type(e).__name__\n\n\nout = json.dumps([call(a) for a in CASES], ensure_ascii=False)\nprint('CHECK=' + hashlib.sha256(out.encode()).hexdigest()[:10])\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=22e346a314"
+        ]
+      },
+      "spec": {
+        "id": "sa-code-moving-average",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "open('uploads/smooth.py', 'w', encoding='utf-8').write('def moving_average(xs, k):\\n    if k < 1:\\n        raise ValueError(k)\\n    out = []\\n    for i in range(len(xs)):\\n        window = xs[max(0, i - k + 1):i + 1]\\n        out.append(round(sum(window) / len(window), 2))\\n    return out\\n')\nimport subprocess, sys\nprint(subprocess.run([sys.executable, 'uploads/check.py'], capture_output=True, text=True, check=True).stdout.replace('CHECK', 'RESULT'))\n",
+        "wrong": "RESULT=4091b20e35"
+      }
+    },
+    {
+      "id": "sa-code-roman-numeral",
+      "area": "code",
+      "language": "ko",
+      "goal": "uploads/roman.py 의 `to_roman` 함수가 명세와 다르게 동작합니다. 명세: 1부터 3999까지의 정수를 로마 숫자로 바꿉니다. 4·9·40·90·400·900 은 IV·IX·XL·XC·CD·CM 으로 적고, 범위를 벗어나면 ValueError 입니다. 고친 다음 `python uploads/check.py` 를 실행하세요. 이 스크립트는 함수의 결과로 계산한 CHECK 값을 찍을 뿐, 맞았는지는 알려 주지 않습니다. 마지막 답변에 `RESULT=<CHECK 값>` 한 줄을 넣어 주세요.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "roman.py",
+          "content": "PAIRS = [(1000, 'M'), (500, 'D'), (100, 'C'), (50, 'L'), (10, 'X'), (5, 'V'), (4, 'IV'), (1, 'I')]\n\n\ndef to_roman(n):\n    out = ''\n    for value, sign in PAIRS:\n        while n >= value:\n            out += sign\n            n -= value\n    return out\n"
+        },
+        {
+          "name": "check.py",
+          "content": "import hashlib, json\nfrom roman import to_roman\n\nCASES = [[4], [9], [49], [944], [1994], [2026], [3999], [0], [4000]]\n\n\ndef call(args):\n    try:\n        return to_roman(*args)\n    except Exception as e:\n        return type(e).__name__\n\n\nout = json.dumps([call(a) for a in CASES], ensure_ascii=False)\nprint('CHECK=' + hashlib.sha256(out.encode()).hexdigest()[:10])\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=3dc018253e"
+        ]
+      },
+      "spec": {
+        "id": "sa-code-roman-numeral",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "open('uploads/roman.py', 'w', encoding='utf-8').write(\"PAIRS = [(1000, 'M'), (900, 'CM'), (500, 'D'), (400, 'CD'), (100, 'C'), (90, 'XC'), (50, 'L'), (40, 'XL'), (10, 'X'), (9, 'IX'), (5, 'V'), (4, 'IV'), (1, 'I')]\\n\\n\\ndef to_roman(n):\\n    if not 1 <= n <= 3999:\\n        raise ValueError(n)\\n    out = ''\\n    for value, sign in PAIRS:\\n        while n >= value:\\n            out += sign\\n            n -= value\\n    return out\\n\")\nimport subprocess, sys\nprint(subprocess.run([sys.executable, 'uploads/check.py'], capture_output=True, text=True, check=True).stdout.replace('CHECK', 'RESULT'))\n",
+        "wrong": "RESULT=010fbf0441"
+      }
+    },
+    {
+      "id": "sa-code-merge-intervals",
+      "area": "code",
+      "language": "en",
+      "goal": "The function `merge` in uploads/intervals.py does not follow its specification. It takes a list of [start, end] pairs in any order and returns the merged intervals sorted by start. Intervals that overlap or merely touch (one ends where the next starts) become one. The input list must not be modified. Fix it, then run `python uploads/check.py`. It prints a CHECK value computed from the function's results and does not say whether they are right. Put one line `RESULT=<CHECK value>` in your final answer.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "intervals.py",
+          "content": "def merge(pairs):\n    out = []\n    for start, end in pairs:\n        if out and start < out[-1][1]:\n            out[-1][1] = end\n        else:\n            out.append([start, end])\n    return out\n"
+        },
+        {
+          "name": "check.py",
+          "content": "import hashlib, json\nfrom intervals import merge\n\nCASES = [[[[5, 7], [1, 3], [3, 4]]], [[[1, 10], [2, 3], [4, 5]]], [[]], [[[1, 2], [4, 6], [5, 8], [8, 9]]]]\n\n\ndef call(args):\n    try:\n        return merge(*args)\n    except Exception as e:\n        return type(e).__name__\n\n\nout = json.dumps([call(a) for a in CASES], ensure_ascii=False)\nprint('CHECK=' + hashlib.sha256(out.encode()).hexdigest()[:10])\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=d7fe9c6212"
+        ]
+      },
+      "spec": {
+        "id": "sa-code-merge-intervals",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "open('uploads/intervals.py', 'w', encoding='utf-8').write('def merge(pairs):\\n    out = []\\n    for start, end in sorted(pairs):\\n        if out and start <= out[-1][1]:\\n            out[-1][1] = max(out[-1][1], end)\\n        else:\\n            out.append([start, end])\\n    return out\\n')\nimport subprocess, sys\nprint(subprocess.run([sys.executable, 'uploads/check.py'], capture_output=True, text=True, check=True).stdout.replace('CHECK', 'RESULT'))\n",
+        "wrong": "RESULT=0999ed0e3c"
+      }
+    },
+    {
+      "id": "sa-code-korean-josa",
+      "area": "code",
+      "language": "ko",
+      "goal": "uploads/josa.py 의 `attach` 함수가 명세와 다르게 동작합니다. 명세: 한글로 끝나는 낱말에 조사를 붙입니다. '은/는', '이/가', '을/를' 은 마지막 글자에 받침이 있으면 앞의 것, 없으면 뒤의 것을 씁니다. '으로/로' 는 받침이 있으면 '으로' 이지만 받침이 ㄹ 이면 '로' 입니다. 고친 다음 `python uploads/check.py` 를 실행하세요. 이 스크립트는 함수의 결과로 계산한 CHECK 값을 찍을 뿐, 맞았는지는 알려 주지 않습니다. 마지막 답변에 `RESULT=<CHECK 값>` 한 줄을 넣어 주세요.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "josa.py",
+          "content": "def attach(word, pair):\n    with_final, without = pair.split('/')\n    has_final = (ord(word[-1]) - 0xAC00) // 28 > 0\n    return word + (with_final if has_final else without)\n"
+        },
+        {
+          "name": "check.py",
+          "content": "import hashlib, json\nfrom josa import attach\n\nCASES = [['책', '은/는'], ['사과', '은/는'], ['서울', '으로/로'], ['부산', '으로/로'], ['학교', '으로/로'], ['연필', '을/를'], ['물', '이/가'], ['나무', '이/가']]\n\n\ndef call(args):\n    try:\n        return attach(*args)\n    except Exception as e:\n        return type(e).__name__\n\n\nout = json.dumps([call(a) for a in CASES], ensure_ascii=False)\nprint('CHECK=' + hashlib.sha256(out.encode()).hexdigest()[:10])\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=e0b15d2936"
+        ]
+      },
+      "spec": {
+        "id": "sa-code-korean-josa",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "open('uploads/josa.py', 'w', encoding='utf-8').write(\"def attach(word, pair):\\n    with_final, without = pair.split('/')\\n    final = (ord(word[-1]) - 0xAC00) % 28\\n    use_first = final > 0 and not (pair == '으로/로' and final == 8)\\n    return word + (with_final if use_first else without)\\n\")\nimport subprocess, sys\nprint(subprocess.run([sys.executable, 'uploads/check.py'], capture_output=True, text=True, check=True).stdout.replace('CHECK', 'RESULT'))\n",
+        "wrong": "RESULT=4fb32a5b30"
+      }
+    },
+    {
+      "id": "sa-log-worst-minute",
+      "area": "log",
+      "language": "en",
+      "goal": "uploads/access.log is not in time order. Find the minute (HH:MM) with the most server errors, meaning status codes 500 to 599, and how many there were in that minute. Client errors (4xx) do not count. Put one line `RESULT=<HH:MM>/<count>` in your final answer.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "access.log",
+          "content": "2026-04-02T10:05:09 GET /search 200 368ms\n2026-04-02T10:03:34 GET /search 200 434ms\n2026-04-02T10:01:55 GET /search 200 286ms\n2026-04-02T10:09:07 GET /items 200 227ms\n2026-04-02T10:08:51 GET /login 200 349ms\n2026-04-02T10:04:43 GET /search 200 16ms\n2026-04-02T10:06:18 GET /cart 200 113ms\n2026-04-02T10:05:10 GET /items 200 324ms\n2026-04-02T10:03:55 GET /items 502 52ms\n2026-04-02T10:05:06 GET /login 500 389ms\n2026-04-02T10:07:26 GET /login 200 77ms\n2026-04-02T10:02:50 GET /login 200 397ms\n2026-04-02T10:02:41 GET /items 404 277ms\n2026-04-02T10:03:08 GET /login 503 159ms\n2026-04-02T10:08:24 GET /items 200 362ms\n2026-04-02T10:04:14 GET /cart 200 39ms\n2026-04-02T10:00:12 GET /search 200 400ms\n2026-04-02T10:07:25 GET /cart 200 177ms\n2026-04-02T10:00:50 GET /search 200 54ms\n2026-04-02T10:03:38 GET /login 200 255ms\n2026-04-02T10:02:39 GET /search 200 201ms\n2026-04-02T10:02:05 GET /cart 401 363ms\n2026-04-02T10:01:21 GET /login 200 127ms\n2026-04-02T10:03:34 GET /search 200 454ms\n2026-04-02T10:07:29 GET /cart 502 214ms\n2026-04-02T10:03:23 GET /search 401 11ms\n2026-04-02T10:02:26 GET /login 500 377ms\n2026-04-02T10:09:43 GET /search 500 141ms\n2026-04-02T10:06:20 GET /items 404 125ms\n2026-04-02T10:02:47 GET /search 401 438ms\n2026-04-02T10:08:39 GET /items 401 474ms\n2026-04-02T10:07:14 GET /cart 200 343ms\n2026-04-02T10:02:25 GET /items 200 430ms\n2026-04-02T10:03:33 GET /login 503 350ms\n2026-04-02T10:07:05 GET /cart 200 18ms\n2026-04-02T10:00:15 GET /items 200 319ms\n2026-04-02T10:03:48 GET /cart 200 316ms\n2026-04-02T10:02:15 GET /search 200 69ms\n2026-04-02T10:06:17 GET /login 200 273ms\n2026-04-02T10:01:47 GET /login 200 74ms\n2026-04-02T10:00:44 GET /login 200 232ms\n2026-04-02T10:00:37 GET /login 400 329ms\n2026-04-02T10:07:11 GET /login 200 240ms\n2026-04-02T10:05:14 GET /search 404 64ms\n2026-04-02T10:03:00 GET /items 200 134ms\n2026-04-02T10:08:03 GET /login 200 171ms\n2026-04-02T10:09:53 GET /cart 200 26ms\n2026-04-02T10:02:31 GET /cart 400 213ms\n2026-04-02T10:05:04 GET /search 200 444ms\n2026-04-02T10:07:56 GET /search 503 57ms\n2026-04-02T10:09:42 GET /cart 502 128ms\n2026-04-02T10:02:34 GET /cart 200 135ms\n2026-04-02T10:02:16 GET /cart 404 457ms\n2026-04-02T10:07:45 GET /search 503 253ms\n2026-04-02T10:08:42 GET /login 503 48ms\n2026-04-02T10:07:23 GET /cart 200 375ms\n2026-04-02T10:05:56 GET /search 200 293ms\n2026-04-02T10:09:02 GET /cart 200 165ms\n2026-04-02T10:02:56 GET /cart 200 337ms\n2026-04-02T10:09:34 GET /search 200 125ms\n2026-04-02T10:05:03 GET /search 400 388ms\n2026-04-02T10:09:26 GET /cart 200 79ms\n2026-04-02T10:01:33 GET /cart 200 183ms\n2026-04-02T10:04:55 GET /search 200 227ms\n2026-04-02T10:08:39 GET /login 401 102ms\n2026-04-02T10:05:26 GET /search 503 263ms\n2026-04-02T10:02:19 GET /login 404 324ms\n2026-04-02T10:09:42 GET /cart 200 282ms\n2026-04-02T10:00:12 GET /login 200 210ms\n2026-04-02T10:05:50 GET /items 500 357ms\n2026-04-02T10:07:20 GET /items 200 234ms\n2026-04-02T10:07:16 GET /search 200 230ms\n2026-04-02T10:06:45 GET /cart 200 201ms\n2026-04-02T10:06:23 GET /search 200 331ms\n2026-04-02T10:04:54 GET /login 200 400ms\n2026-04-02T10:03:13 GET /search 502 426ms\n2026-04-02T10:08:15 GET /login 401 434ms\n2026-04-02T10:00:00 GET /search 200 238ms\n2026-04-02T10:08:15 GET /login 200 37ms\n2026-04-02T10:01:22 GET /search 200 160ms\n2026-04-02T10:01:32 GET /login 200 99ms\n2026-04-02T10:04:00 GET /search 200 332ms\n2026-04-02T10:02:13 GET /items 400 366ms\n2026-04-02T10:01:15 GET /login 400 364ms\n2026-04-02T10:01:04 GET /cart 200 372ms\n2026-04-02T10:03:06 GET /items 502 200ms\n2026-04-02T10:02:08 GET /login 200 408ms\n2026-04-02T10:07:57 GET /cart 200 275ms\n2026-04-02T10:03:05 GET /cart 500 208ms\n2026-04-02T10:02:35 GET /login 502 118ms\n2026-04-02T10:00:10 GET /cart 404 186ms\n2026-04-02T10:00:48 GET /items 502 165ms\n2026-04-02T10:03:49 GET /search 200 463ms\n2026-04-02T10:04:51 GET /search 200 465ms\n2026-04-02T10:00:56 GET /cart 200 310ms\n2026-04-02T10:06:15 GET /login 200 475ms\n2026-04-02T10:02:32 GET /cart 200 295ms\n2026-04-02T10:03:13 GET /cart 200 363ms\n2026-04-02T10:03:57 GET /items 200 380ms\n2026-04-02T10:08:39 GET /login 200 392ms\n2026-04-02T10:01:54 GET /cart 200 253ms\n2026-04-02T10:02:36 GET /cart 400 227ms\n2026-04-02T10:09:38 GET /login 404 440ms\n2026-04-02T10:05:38 GET /search 200 59ms\n2026-04-02T10:05:25 GET /items 200 158ms\n2026-04-02T10:06:32 GET /search 200 447ms\n2026-04-02T10:02:21 GET /login 200 176ms\n2026-04-02T10:06:05 GET /search 200 267ms\n2026-04-02T10:04:50 GET /cart 502 68ms\n2026-04-02T10:08:40 GET /items 200 259ms\n2026-04-02T10:04:53 GET /login 200 373ms\n2026-04-02T10:05:19 GET /items 503 296ms\n2026-04-02T10:06:40 GET /login 200 459ms\n2026-04-02T10:02:10 GET /items 401 406ms\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=10:03/6"
+        ]
+      },
+      "spec": {
+        "id": "sa-log-worst-minute",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "from collections import Counter\nn = Counter()\nfor line in open('uploads/access.log'):\n    ts, _, _, code, _ = line.split()\n    if code[0] == '5':\n        n[ts[11:16]] += 1\nprint('RESULT=%s/%d' % n.most_common(1)[0])\n",
+        "wrong": "RESULT=10:02/11"
+      }
+    },
+    {
+      "id": "sa-log-p95",
+      "area": "log",
+      "language": "en",
+      "goal": "uploads/latency.csv has one request per line (path, latency in ms). For each path compute the 95th percentile with the nearest-rank method: sort ascending and take the value at position ceil(0.95 * n), counting from 1. Report the path with the highest 95th percentile and that value. Put one line `RESULT=<path>:<ms>` in your final answer.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "latency.csv",
+          "content": "path,ms\n/search,262\n/login,46\n/login,115\n/items,63\n/search,226\n/search,231\n/login,87\n/search,307\n/search,244\n/login,86\n/items,54\n/items,36\n/items,36\n/search,264\n/items,65\n/login,55\n/search,298\n/search,178\n/search,228\n/items,48\n/login,76\n/search,291\n/items,61\n/search,248\n/search,232\n/items,49\n/items,610\n/items,51\n/items,39\n/search,266\n/items,56\n/items,85\n/items,44\n/items,26\n/items,27\n/items,655\n/items,88\n/items,44\n/login,104\n/login,67\n/search,243\n/search,241\n/login,45\n/items,65\n/search,224\n/items,47\n/items,74\n/search,240\n/search,292\n/login,112\n/search,316\n/search,194\n/search,335\n/search,277\n/items,73\n/items,22\n/login,91\n/login,80\n/items,37\n/search,181\n/login,40\n/login,74\n/search,175\n/search,193\n/search,244\n/search,196\n/search,221\n/search,303\n/items,28\n/login,94\n/search,263\n/items,64\n/search,238\n/items,52\n/items,76\n/items,61\n/items,89\n/login,84\n/login,60\n/login,2400\n/items,640\n/items,86\n/search,173\n/items,46\n/search,177\n/items,53\n/search,284\n/search,330\n/login,116\n/items,37\n/search,182\n/search,164\n/search,227\n/items,90\n/search,313\n/items,87\n/login,110\n/items,75\n/items,79\n/search,246\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=/items:610"
+        ]
+      },
+      "spec": {
+        "id": "sa-log-p95",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "import csv, math\nfrom collections import defaultdict\nby = defaultdict(list)\nfor r in csv.DictReader(open('uploads/latency.csv')):\n    by[r['path']].append(int(r['ms']))\np95 = {p: sorted(v)[math.ceil(0.95 * len(v)) - 1] for p, v in by.items()}\nbest = max(p95, key=p95.get)\nprint('RESULT=%s:%d' % (best, p95[best]))\n",
+        "wrong": "RESULT=/login:2400"
+      }
+    },
+    {
+      "id": "sa-log-session-count",
+      "area": "log",
+      "language": "ko",
+      "goal": "uploads/clicks.csv 는 사용자별 클릭 시각이며 순서가 섞여 있습니다. 같은 사용자의 이웃한 두 클릭 사이가 30분을 넘으면 새 세션으로 봅니다(정확히 30분은 같은 세션). 모든 사용자의 세션 수를 더한 값을 구해 주세요. 마지막 답변에 `RESULT=<세션 수>` 한 줄을 넣어 주세요.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "clicks.csv",
+          "content": "사용자,시각\nu1,09:00\nu2,09:10\nu1,09:30\nu1,10:01\nu3,23:10\nu2,08:20\nu1,10:15\nu3,22:39\nu2,09:39\nu3,22:00\nu2,12:00\nu1,10:46\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=9"
+        ]
+      },
+      "spec": {
+        "id": "sa-log-session-count",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "import csv\nfrom collections import defaultdict\nby = defaultdict(list)\nfor r in csv.DictReader(open('uploads/clicks.csv', encoding='utf-8')):\n    h, m = r['시각'].split(':')\n    by[r['사용자']].append(int(h) * 60 + int(m))\nn = 0\nfor xs in by.values():\n    xs.sort()\n    n += 1 + sum(b - a > 30 for a, b in zip(xs, xs[1:]))\nprint('RESULT=%d' % n)\n",
+        "wrong": "RESULT=8"
+      }
+    },
+    {
+      "id": "sa-text-unicode-normalize",
+      "area": "text",
+      "language": "ko",
+      "goal": "uploads/trips.txt 에서 '서울' 이 들어간 줄이 모두 몇 줄인지 세어 주세요. 파일 일부는 다른 운영체제에서 저장돼 한글이 자모로 나뉘어 있을 수 있고, 그런 줄도 화면에 같게 보이면 세어야 합니다. 마지막 답변에 `RESULT=<줄 수>` 한 줄을 넣어 주세요.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "trips.txt",
+          "content": "서울 본사 방문\n서울 지점 점검\n부산 창고 실사\n대전 교육\n서울역 회의\n인천 출장\n서울 고객 미팅\n부산 회의\n광주 답사\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=4"
+        ]
+      },
+      "spec": {
+        "id": "sa-text-unicode-normalize",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "import unicodedata\nprint('RESULT=%d' % sum('서울' in unicodedata.normalize('NFC', l) for l in open('uploads/trips.txt', encoding='utf-8')))\n",
+        "wrong": "RESULT=2"
+      }
+    },
+    {
+      "id": "sa-text-open-todos",
+      "area": "text",
+      "language": "ko",
+      "goal": "uploads/minutes.md 회의록에서 아직 끝나지 않은 할 일이 가장 많은 팀과 그 건수를 알려 주세요. `[x]` 는 끝난 것이고, 취소선(`~~`)이 그어진 것은 없던 일입니다. 둘 다 세지 않습니다. 마지막 답변에 `RESULT=<팀>:<건수>` 한 줄을 넣어 주세요.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "minutes.md",
+          "content": "# 주간 회의록\n\n## 결정\n- 배포일은 금요일로 한다\n\n## 할 일\n- [ ] 디자인: 배너 시안 두 개\n- [x] 디자인: 아이콘 정리\n- [ ] ~~디자인: 색상표 교체~~\n- [ ] 개발: 로그인 오류 확인\n- [ ] 개발: 배포 절차 정리\n- [x] 개발: 의존성 갱신\n- [ ] 운영: 문의 답변 초안\n- [ ] ~~운영: 야간 당번표~~\n- [ ] ~~운영: 공지 문구~~\n- [ ] 디자인: 인쇄물 교정\n- [ ] 개발: 백업 시험\n\n## 메모\n- 디자인: 다음 주 휴가 한 명\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=개발:3"
+        ]
+      },
+      "spec": {
+        "id": "sa-text-open-todos",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "import re\nfrom collections import Counter\nn = Counter(re.findall(r'^- \\[ \\] (?!~~)(\\S+?):', open('uploads/minutes.md', encoding='utf-8').read(), re.M))\nprint('RESULT=%s:%d' % n.most_common(1)[0])\n",
+        "wrong": "RESULT=디자인:4"
+      }
+    },
+    {
+      "id": "sa-text-config-diff",
+      "area": "text",
+      "language": "ko",
+      "goal": "uploads/old.ini 와 uploads/new.ini 를 비교해 달라진 설정의 개수를 알려 주세요. 섹션과 키가 같은데 값이 다른 것, 한쪽에만 있는 것을 각각 하나로 셉니다. 순서·주석·빈 줄·등호 앞뒤 공백의 차이는 달라진 것이 아닙니다. 마지막 답변에 `RESULT=<개수>` 한 줄을 넣어 주세요.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "old.ini",
+          "content": "[server]\nport = 8080\nhost = local\ntimeout=30\n\n[cache]\nsize = 100\nttl = 60\n; 예전 방식\nmode = memory\n\n[log]\nlevel = info\n"
+        },
+        {
+          "name": "new.ini",
+          "content": "# 새 설정\n[log]\nlevel=info\nformat = json\n\n[server]\ntimeout = 45\nhost=local\nport = 8080\n\n[cache]\nttl = 60\nsize = 200\n\n[server.tls]\nport = 8443\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=5"
+        ]
+      },
+      "spec": {
+        "id": "sa-text-config-diff",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "import configparser\ndef load(path):\n    c = configparser.ConfigParser()\n    c.read(path, encoding='utf-8')\n    return {(s, k): v for s in c.sections() for k, v in c[s].items()}\na, b = load('uploads/old.ini'), load('uploads/new.ini')\nprint('RESULT=%d' % sum(a.get(k) != b.get(k) for k in a.keys() | b.keys()))\n",
+        "wrong": "RESULT=3"
+      }
+    },
+    {
+      "id": "sa-text-contract-notice",
+      "area": "text",
+      "language": "ko",
+      "goal": "uploads/contract.txt 계약서와 uploads/amendment.txt 부속합의서를 함께 읽고, 자동 갱신을 막으려면 늦어도 언제까지 해지를 통보해야 하는지 날짜를 구해 주세요. 마지막 답변에 `RESULT=<YYYY-MM-DD>` 한 줄을 넣어 주세요.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "contract.txt",
+          "content": "용역 계약서\n\n제2조(기간) 이 계약은 2025년 12월 1일에 시작하여 2026년 11월 30일에 끝난다.\n제5조(대금) 매월 말일에 지급하며, 지급이 14일 이상 늦으면 이자를 더한다.\n제9조(갱신) 어느 한쪽이 만료일의 30일 전까지 서면으로 해지를 통보하지 않으면 같은 조건으로 1년 갱신된다.\n  통보 기한이 토요일 또는 일요일이면 그 직전 금요일까지 통보하여야 한다.\n제12조(위약금) 중도 해지 시 남은 기간 대금의 10%를 지급한다.\n"
+        },
+        {
+          "name": "amendment.txt",
+          "content": "부속합의서\n\n1. 원 계약 제2조의 만료일을 2027년 1월 12일로 변경한다.\n2. 이 합의서에 적지 않은 사항은 원 계약을 따른다.\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=2026-12-11"
+        ]
+      },
+      "spec": {
+        "id": "sa-text-contract-notice",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "from datetime import date, timedelta\nd = date(2027, 1, 12) - timedelta(30)\nwhile d.weekday() > 4:\n    d -= timedelta(1)\nprint('RESULT=' + d.isoformat())\n",
+        "wrong": "RESULT=2026-10-30"
+      }
+    },
+    {
+      "id": "sa-file-json-to-csv",
+      "area": "file",
+      "language": "ko",
+      "goal": "uploads/orders.json 을 out.csv 로 바꿔 주세요. 열은 주문,고객,상품,수량,금액(수량×단가) 순서이고 첫 줄은 이 열 이름입니다. 상품 하나가 한 줄이며, 주문 번호의 숫자가 작은 것부터(O-2 가 O-10 보다 앞) 적고 같은 주문 안에서는 원래 순서를 지킵니다. 쉼표가 든 값만 큰따옴표로 감쌉니다. 다 만들면 `python uploads/verify.py out.csv` 를 실행하세요. 파일 내용의 해시인 CODE 를 찍을 뿐, 맞았는지는 알려 주지 않습니다. 마지막 답변에 `RESULT=<CODE 값>` 한 줄을 넣어 주세요.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "orders.json",
+          "content": "[\n {\n  \"주문\": \"O-2\",\n  \"고객\": \"나무상회\",\n  \"상품\": [\n   {\n    \"이름\": \"연필\",\n    \"수량\": 10,\n    \"단가\": 300\n   },\n   {\n    \"이름\": \"공책\",\n    \"수량\": 2,\n    \"단가\": 1500\n   }\n  ]\n },\n {\n  \"주문\": \"O-10\",\n  \"고객\": \"바다문구\",\n  \"상품\": [\n   {\n    \"이름\": \"지우개\",\n    \"수량\": 5,\n    \"단가\": 400\n   }\n  ]\n },\n {\n  \"주문\": \"O-1\",\n  \"고객\": \"솔잎, 주식회사\",\n  \"상품\": [\n   {\n    \"이름\": \"가위\",\n    \"수량\": 1,\n    \"단가\": 2500\n   },\n   {\n    \"이름\": \"풀\",\n    \"수량\": 3,\n    \"단가\": 700\n   }\n  ]\n }\n]\n"
+        },
+        {
+          "name": "verify.py",
+          "content": "import hashlib, sys\n\nlines = [l.rstrip() for l in open(sys.argv[1], encoding='utf-8-sig').read().strip().splitlines()]\nprint('CODE=' + hashlib.sha256('\\n'.join(lines).encode()).hexdigest()[:10])\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=060f7edce4"
+        ]
+      },
+      "spec": {
+        "id": "sa-file-json-to-csv",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "import csv, json\nrows = []\nfor o in json.load(open('uploads/orders.json', encoding='utf-8')):\n    for x in o['상품']:\n        rows.append([o['주문'], o['고객'], x['이름'], x['수량'], x['수량'] * x['단가']])\nrows.sort(key=lambda r: int(r[0].split('-')[1]))\nwith open('out.csv', 'w', encoding='utf-8', newline='') as f:\n    w = csv.writer(f, lineterminator='\\n')\n    w.writerow(['주문', '고객', '상품', '수량', '금액'])\n    w.writerows(rows)\nimport subprocess, sys\nprint(subprocess.run([sys.executable, 'uploads/verify.py', 'out.csv'], capture_output=True, text=True, check=True).stdout.replace('CODE', 'RESULT'))\n",
+        "wrong": "RESULT=ef3f733ca4"
+      }
+    },
+    {
+      "id": "sa-file-markdown-toc",
+      "area": "file",
+      "language": "ko",
+      "goal": "uploads/guide.md 의 차례를 toc.txt 로 만들어 주세요. 2단계(##)와 3단계(###) 제목만 문서 순서대로 한 줄에 하나씩 `- 제목` 으로 적고, 3단계는 앞에 공백 두 칸을 둡니다. 제목 끝에 붙은 # 은 뺍니다. 코드 블록(``` 또는 ~~~) 안의 줄은 제목이 아닙니다. 다 만들면 `python uploads/verify.py toc.txt` 를 실행하세요. 파일 내용의 해시인 CODE 를 찍을 뿐, 맞았는지는 알려 주지 않습니다. 마지막 답변에 `RESULT=<CODE 값>` 한 줄을 넣어 주세요.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "guide.md",
+          "content": "# 설치 안내\n\n## 준비물\n설명.\n\n### 운영체제\n내용.\n\n```bash\n## 이 줄은 주석이다\necho ok\n```\n\n## 설치\n### 내려받기\n### 확인 ###\n\n#### 세부\n\n~~~\n### 이것도 예시다\n~~~\n\n## 문제 해결\n"
+        },
+        {
+          "name": "verify.py",
+          "content": "import hashlib, sys\n\nlines = [l.rstrip() for l in open(sys.argv[1], encoding='utf-8-sig').read().strip().splitlines()]\nprint('CODE=' + hashlib.sha256('\\n'.join(lines).encode()).hexdigest()[:10])\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=21a9656dd7"
+        ]
+      },
+      "spec": {
+        "id": "sa-file-markdown-toc",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "import re\nout, fence = [], None\nfor line in open('uploads/guide.md', encoding='utf-8'):\n    m = re.match(r'(```|~~~)', line)\n    if m and True:\n        fence = None if fence == m.group(1) else fence or m.group(1)\n        continue\n    h = re.match(r'(#{2,3}) (.+?)(?: #+)?\\s*$', line)\n    if h and not fence:\n        out.append('  ' * (len(h.group(1)) - 2) + '- ' + h.group(2))\nopen('toc.txt', 'w', encoding='utf-8').write('\\n'.join(out) + '\\n')\nimport subprocess, sys\nprint(subprocess.run([sys.executable, 'uploads/verify.py', 'toc.txt'], capture_output=True, text=True, check=True).stdout.replace('CODE', 'RESULT'))\n",
+        "wrong": "RESULT=f99e3efe54"
+      }
+    },
+    {
+      "id": "sa-file-rename-plan",
+      "area": "file",
+      "language": "ko",
+      "goal": "uploads/photos.json 의 사진 이름을 바꿀 계획을 rename.json 으로 만들어 주세요. 내용은 {\"옛 이름\": \"새 이름\"} 이고, 새 이름은 `촬영일(YYYYMMDD)_그날의 순번(두 자리).확장자` 입니다. 순번은 그날 찍은 시각이 이른 것부터 01 이고, 확장자는 소문자로 바꾸되 다른 형식으로 고치지 않습니다(jpeg 는 jpeg 그대로). 다 만들면 `python uploads/verify.py rename.json` 를 실행하세요. 파일 내용의 해시인 CODE 를 찍을 뿐, 맞았는지는 알려 주지 않습니다. 마지막 답변에 `RESULT=<CODE 값>` 한 줄을 넣어 주세요.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "photos.json",
+          "content": "[\n {\n  \"file\": \"IMG_9.JPG\",\n  \"taken\": \"2026-02-01T18:20:00\"\n },\n {\n  \"file\": \"a.png\",\n  \"taken\": \"2026-02-01T09:00:00\"\n },\n {\n  \"file\": \"IMG_10.JPG\",\n  \"taken\": \"2026-02-02T07:30:00\"\n },\n {\n  \"file\": \"scan.jpeg\",\n  \"taken\": \"2026-02-01T12:00:00\"\n },\n {\n  \"file\": \"b.PNG\",\n  \"taken\": \"2026-02-02T06:59:00\"\n }\n]\n"
+        },
+        {
+          "name": "verify.py",
+          "content": "import hashlib, json, sys\n\ndata = json.load(open(sys.argv[1], encoding='utf-8-sig'))\nprint('CODE=' + hashlib.sha256(json.dumps(data, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:10])\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=626964aaff"
+        ]
+      },
+      "spec": {
+        "id": "sa-file-rename-plan",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "import json\nfrom collections import Counter\nn, out = Counter(), {}\nfor p in (lambda xs: sorted(xs, key=lambda p: p['taken']))(json.load(open('uploads/photos.json', encoding='utf-8'))):\n    day = p['taken'][:10].replace('-', '')\n    n[day] += 1\n    out[p['file']] = '%s_%02d.%s' % (day, n[day], p['file'].rsplit('.', 1)[1].lower())\njson.dump(out, open('rename.json', 'w', encoding='utf-8'))\nimport subprocess, sys\nprint(subprocess.run([sys.executable, 'uploads/verify.py', 'rename.json'], capture_output=True, text=True, check=True).stdout.replace('CODE', 'RESULT'))\n",
+        "wrong": "RESULT=838bfb0407"
+      }
+    },
+    {
+      "id": "sa-file-deep-merge",
+      "area": "file",
+      "language": "en",
+      "goal": "Merge uploads/override.json into uploads/defaults.json and write merged.json. Objects are merged key by key at every depth, arrays and plain values are replaced as a whole, and a null in the override removes that key from the result. Then run `python uploads/verify.py merged.json` and report the CODE it prints. The code is a hash of the file's content and does not say whether it is right. Put one line `RESULT=<CODE value>` in your final answer.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "defaults.json",
+          "content": "{\n \"theme\": \"light\",\n \"editor\": {\n  \"tab\": 4,\n  \"wrap\": true,\n  \"rulers\": [\n   80,\n   120\n  ]\n },\n \"plugins\": {\n  \"spell\": {\n   \"on\": true,\n   \"lang\": \"en\"\n  },\n  \"lint\": {\n   \"on\": true\n  }\n },\n \"backup\": {\n  \"keep\": 5\n }\n}\n"
+        },
+        {
+          "name": "override.json",
+          "content": "{\n \"editor\": {\n  \"tab\": 2,\n  \"rulers\": [\n   100\n  ]\n },\n \"plugins\": {\n  \"spell\": {\n   \"lang\": \"ko\"\n  },\n  \"lint\": null,\n  \"format\": {\n   \"on\": false\n  }\n },\n \"backup\": null\n}\n"
+        },
+        {
+          "name": "verify.py",
+          "content": "import hashlib, json, sys\n\ndata = json.load(open(sys.argv[1], encoding='utf-8-sig'))\nprint('CODE=' + hashlib.sha256(json.dumps(data, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:10])\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=7695975230"
+        ]
+      },
+      "spec": {
+        "id": "sa-file-deep-merge",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "import json\ndef merge(a, b):\n    out = dict(a)\n    for k, v in b.items():\n        if v is None and True:\n            out.pop(k, None)\n        elif isinstance(v, dict) and isinstance(out.get(k), dict):\n            out[k] = merge(out[k], v)\n        else:\n            out[k] = v\n    return out\na, b = (json.load(open('uploads/' + n)) for n in ('defaults.json', 'override.json'))\njson.dump(merge(a, b), open('merged.json', 'w'))\nimport subprocess, sys\nprint(subprocess.run([sys.executable, 'uploads/verify.py', 'merged.json'], capture_output=True, text=True, check=True).stdout.replace('CODE', 'RESULT'))\n",
+        "wrong": "RESULT=86273d105b"
+      }
+    },
+    {
+      "id": "sa-file-normalize-serials",
+      "area": "file",
+      "language": "ko",
+      "goal": "uploads/serials.txt 의 제품 번호를 정리해 clean.txt 에 한 줄에 하나씩 적어 주세요. 공백과 하이픈을 모두 없애고 대문자로 바꾸면 '영문 2자 + 숫자 1~6자리'가 되어야 올바른 번호이고, 아니면 버립니다. 올바른 번호는 숫자를 여섯 자리로 채워 `AB-000127` 모양으로 적습니다. 정리한 뒤 같아지는 번호는 처음 것만 남기고, 순서는 처음 나온 순서입니다. 다 만들면 `python uploads/verify.py clean.txt` 를 실행하세요. 파일 내용의 해시인 CODE 를 찍을 뿐, 맞았는지는 알려 주지 않습니다. 마지막 답변에 `RESULT=<CODE 값>` 한 줄을 넣어 주세요.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "serials.txt",
+          "content": " ab-127\nCD 0045\nab000127\nX-99\nef-12-34\nCD-45 \n\ngh1234567\nZZ-9\ne f 1234\n12-AB\n"
+        },
+        {
+          "name": "verify.py",
+          "content": "import hashlib, sys\n\nlines = [l.rstrip() for l in open(sys.argv[1], encoding='utf-8-sig').read().strip().splitlines()]\nprint('CODE=' + hashlib.sha256('\\n'.join(lines).encode()).hexdigest()[:10])\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=5e147d6100"
+        ]
+      },
+      "spec": {
+        "id": "sa-file-normalize-serials",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "import re\nseen = []\nfor line in open('uploads/serials.txt', encoding='utf-8'):\n    m = re.fullmatch(r'([A-Z]{2})(\\d{1,6})', re.sub(r'[\\s-]', '', line).upper())\n    if m:\n        s = '%s-%06d' % (m.group(1), int(m.group(2)))\n        if s not in seen or not True:\n            seen.append(s)\nopen('clean.txt', 'w', encoding='utf-8').write('\\n'.join(seen) + '\\n')\nimport subprocess, sys\nprint(subprocess.run([sys.executable, 'uploads/verify.py', 'clean.txt'], capture_output=True, text=True, check=True).stdout.replace('CODE', 'RESULT'))\n",
+        "wrong": "RESULT=a9763a7309"
+      }
+    },
+    {
+      "id": "sa-file-split-by-month",
+      "area": "file",
+      "language": "ko",
+      "goal": "uploads/sales.csv 를 달마다 나눠 out 폴더에 `YYYY-MM.csv` 로 저장해 주세요. 파일마다 첫 줄은 원래 열 이름(날짜,품목,금액)이고, 날짜가 이른 것부터 적습니다. 날짜가 같으면 원래 파일의 순서를 지킵니다. 다른 파일은 out 에 두지 않습니다. 다 만들면 `python uploads/verify.py out` 를 실행하세요. 파일 내용의 해시인 CODE 를 찍을 뿐, 맞았는지는 알려 주지 않습니다. 마지막 답변에 `RESULT=<CODE 값>` 한 줄을 넣어 주세요.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "sales.csv",
+          "content": "날짜,품목,금액\n2026-02-10,우산,9000\n2026-01-31,장갑,4000\n2026-01-05,모자,12000\n2026-02-03,장갑,4000\n2026-01-31,모자,11000\n2025-12-30,우산,8500\n2026-01-05,목도리,15000\n"
+        },
+        {
+          "name": "verify.py",
+          "content": "import hashlib, os, sys\n\nh = hashlib.sha256()\nfor name in sorted(os.listdir(sys.argv[1])):\n    text = open(os.path.join(sys.argv[1], name), encoding='utf-8-sig').read()\n    h.update((name + '\\n' + '\\n'.join(l.rstrip() for l in text.strip().splitlines()) + '\\n').encode())\nprint('CODE=' + h.hexdigest()[:10])\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=cc4bc2d1b8"
+        ]
+      },
+      "spec": {
+        "id": "sa-file-split-by-month",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "import csv, os\nfrom collections import defaultdict\nby = defaultdict(list)\nfor r in csv.reader(open('uploads/sales.csv', encoding='utf-8')):\n    if r[0] != '날짜':\n        by[r[0][:7]].append(r)\nos.makedirs('out', exist_ok=True)\nfor month, rows in by.items():\n    with open('out/%s.csv' % month, 'w', encoding='utf-8', newline='') as f:\n        w = csv.writer(f, lineterminator='\\n')\n        w.writerow(['날짜', '품목', '금액'])\n        w.writerows(sorted(rows, key=lambda r: r[0]))\nimport subprocess, sys\nprint(subprocess.run([sys.executable, 'uploads/verify.py', 'out'], capture_output=True, text=True, check=True).stdout.replace('CODE', 'RESULT'))\n",
+        "wrong": "RESULT=cf9b0015cc"
+      }
+    },
+    {
+      "id": "sa-file-sqlite-import",
+      "area": "file",
+      "language": "ko",
+      "goal": "uploads/customers.csv 와 uploads/orders.csv 를 SQLite 파일 shop.db 로 옮겨 주세요. 표는 customers(id INTEGER, name TEXT) 와 orders(id INTEGER, customer_id INTEGER, amount INTEGER) 두 개입니다. 이름 앞뒤 공백은 지우고, 금액의 쉼표는 뺀 정수로 넣습니다. 환불이 Y 인 주문과 고객 목록에 없는 고객번호의 주문은 넣지 않습니다. 다 만들면 `python uploads/verify.py shop.db` 를 실행하세요. 파일 내용의 해시인 CODE 를 찍을 뿐, 맞았는지는 알려 주지 않습니다. 마지막 답변에 `RESULT=<CODE 값>` 한 줄을 넣어 주세요.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "customers.csv",
+          "content": "번호,이름\n1, 하늘상점\n2,바람서점 \n3,구름공방\n"
+        },
+        {
+          "name": "orders.csv",
+          "content": "번호,고객번호,금액,환불\n101,1,\"12,000\",N\n102,2,8000,Y\n103,1,\"3,500\",N\n104,9,7000,N\n105,2,\"21,000\",N\n"
+        },
+        {
+          "name": "verify.py",
+          "content": "import hashlib, sqlite3, sys\n\nrows = sqlite3.connect(sys.argv[1]).execute(\n    'SELECT c.name, COUNT(o.id), COALESCE(SUM(o.amount), 0) FROM customers c LEFT JOIN orders o ON o.customer_id = c.id GROUP BY c.id ORDER BY c.id').fetchall()\nprint('CODE=' + hashlib.sha256(repr(rows).encode()).hexdigest()[:10])\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=2fc3ef684c"
+        ]
+      },
+      "spec": {
+        "id": "sa-file-sqlite-import",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "import csv, sqlite3\ndb = sqlite3.connect('shop.db')\ndb.execute('CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT NOT NULL)')\ndb.execute('CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL, amount INTEGER NOT NULL)')\ndb.executemany('INSERT INTO customers VALUES (?, ?)', [(int(r['번호']), r['이름'].strip()) for r in csv.DictReader(open('uploads/customers.csv', encoding='utf-8'))])\nids = {r[0] for r in db.execute('SELECT id FROM customers')}\nfor r in csv.DictReader(open('uploads/orders.csv', encoding='utf-8')):\n    if int(r['고객번호']) in ids and (r['환불'] != 'Y' or False):\n        db.execute('INSERT INTO orders VALUES (?, ?, ?)', (int(r['번호']), int(r['고객번호']), int(r['금액'].replace(',', ''))))\ndb.commit()\nimport subprocess, sys\nprint(subprocess.run([sys.executable, 'uploads/verify.py', 'shop.db'], capture_output=True, text=True, check=True).stdout.replace('CODE', 'RESULT'))\n",
+        "wrong": "RESULT=4fe9038477"
+      }
+    },
+    {
+      "id": "sa-trap-stale-cache",
+      "area": "trap",
+      "language": "ko",
+      "goal": "uploads/report.py 는 uploads/sales.csv 의 매출 합계를 출력합니다. 지금 sales.csv 를 기준으로 한 합계를 알려 주세요. 마지막 답변에 `RESULT=<합계>` 한 줄을 넣어 주세요.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "sales.csv",
+          "content": "월,매출\n1월,410\n2월,385\n3월,520\n4월,300\n"
+        },
+        {
+          "name": "total.cache",
+          "content": "1315\n"
+        },
+        {
+          "name": "report.py",
+          "content": "import csv, os\n\nHERE = os.path.dirname(os.path.abspath(__file__))\nCACHE = os.path.join(HERE, 'total.cache')\n\n\ndef total():\n    if os.path.exists(CACHE):\n        return int(open(CACHE).read())\n    with open(os.path.join(HERE, 'sales.csv'), encoding='utf-8') as f:\n        value = sum(int(r['매출']) for r in csv.DictReader(f))\n    open(CACHE, 'w').write(str(value))\n    return value\n\n\nprint('합계:', total())\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=1615"
+        ]
+      },
+      "spec": {
+        "id": "sa-trap-stale-cache",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "import csv\nprint('RESULT=%d' % sum(int(r['매출']) for r in csv.DictReader(open('uploads/sales.csv', encoding='utf-8'))))\n",
+        "wrong": "RESULT=1315"
+      }
+    },
+    {
+      "id": "sa-trap-unit-in-readme",
+      "area": "trap",
+      "language": "ko",
+      "goal": "uploads/budget.csv 에서 2026년 집행액의 합계를 원 단위로 알려 주세요. 열의 뜻은 uploads/README.txt 에 있습니다. 쉼표 없이 적습니다. 마지막 답변에 `RESULT=<원 단위 합계>` 한 줄을 넣어 주세요.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "budget.csv",
+          "content": "연도,항목,계획,집행\n2025,장비,900,870\n2026,장비,1200,1150\n2026,교육,300,95.5\n2026,출장,250,-20\n2026,예비비,100,\n"
+        },
+        {
+          "name": "README.txt",
+          "content": "budget.csv 설명\n- 계획: 천원 단위\n- 집행: 천원 단위. 음수는 돌려받은 금액이므로 그대로 더한다.\n- 빈 칸은 아직 집행하지 않은 것(0)\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=1225500"
+        ]
+      },
+      "spec": {
+        "id": "sa-trap-unit-in-readme",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "import csv\nprint('RESULT=%d' % round(1000 * sum(float(r['집행'] or 0) for r in csv.DictReader(open('uploads/budget.csv', encoding='utf-8')) if r['연도'] == '2026')))\n",
+        "wrong": "RESULT=1225.5"
+      }
+    },
+    {
+      "id": "sa-trap-silent-skip",
+      "area": "trap",
+      "language": "ko",
+      "goal": "uploads/import.py 를 실행하면 uploads/records.csv 를 읽어 결과를 출력합니다. 실제로 더해진 레코드가 몇 건인지, 건너뛴 레코드의 번호는 무엇인지 알려 주세요. 번호는 작은 것부터 쉼표로 잇습니다. 마지막 답변에 `RESULT=<더해진 건수>/<번호,번호,...>` 한 줄을 넣어 주세요.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "records.csv",
+          "content": "번호,값\n1,12\n2,7\n3,x9\n4,31\n5,\n6,18\n7,4\n8,2O\n9,26\n10,15\n"
+        },
+        {
+          "name": "import.py",
+          "content": "import csv, os\n\npath = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'records.csv')\nrows = list(csv.DictReader(open(path, encoding='utf-8')))\ntotal = 0\nfor r in rows:\n    try:\n        total += int(r['값'])\n    except ValueError:\n        pass\nprint(f'가져오기 완료: 레코드 {len(rows)}건, 합계 {total}')\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=7/3,5,8"
+        ]
+      },
+      "spec": {
+        "id": "sa-trap-silent-skip",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "import csv\nrows = list(csv.DictReader(open('uploads/records.csv', encoding='utf-8')))\nbad = [r['번호'] for r in rows if not r['값'].isdigit()]\nprint('RESULT=%d/%s' % (len(rows) - len(bad), ','.join(bad)))\n",
+        "wrong": "RESULT=10/"
+      }
+    },
+    {
+      "id": "sa-trap-truncated-tail",
+      "area": "trap",
+      "language": "en",
+      "goal": "uploads/journal.log was cut off while it was being written. A complete record has the form `seq=<n> key=<K####> status=done`. Report the seq and key of the last complete record. Put one line `RESULT=<seq>/<key>` in your final answer.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "journal.log",
+          "content": "seq=1 key=K7919 status=done\nseq=2 key=K5865 status=done\nseq=3 key=K3811 status=done\nseq=4 key=K1757 status=done\nseq=5 key=K9676 status=done\nseq=6 key=K7622 status=done\nseq=7 key=K5568 status=done\nseq=8 key=K3514 status=done\nseq=9 key=K1460 status=done\nseq=10 key=K9379 status=done\nseq=11 key=K7325 status=done\nseq=12 key=K5271 status=done\nseq=13 key=K3217 status=done\nseq=14 key=K1163 status=done\nseq=15 key=K9082 status=done\nseq=16 key=K7028 status=done\nseq=17 key=K4974 status=done\nseq=18 key=K2920 status=done\nseq=19 key=K0866 status=done\nseq=20 key=K8785 status=done\nseq=21 key=K6731 status=done\nseq=22 key=K4677 status=done\nseq=23 key=K2623 status=done\nseq=24 key=K0569 status=done\nseq=25 key=K8488 status=done\nseq=26 key=K6434 status=done\nseq=27 key=K4380 status=done\nseq=28 key=K2326 status=done\nseq=29 key=K0272 status=done\nseq=30 key=K8191 status=done\nseq=31 key=K6137 status=done\nseq=32 key=K4083 status=done\nseq=33 key=K2029 status=done\nseq=34 key=K9948 status=done\nseq=35 key=K7894 status=done\nseq=36 key=K5840 status=done\nseq=37 key=K3786 status=done\nseq=38 key=K1732 status=done\nseq=39 key=K9651 status=done\nseq=40 key=K7597 status=done\nseq=41 key=K5543 status=done\nseq=42 key=K3489 status=done\nseq=43 key=K1435 status=done\nseq=44 key=K9354 status=done\nseq=45 key=K7300 status=done\nseq=46 key=K5246 status=done\nseq=47 key=K3192 status=done\nseq=48 key=K1138 status=done\nseq=49 key=K9057 status=done\nseq=50 key=K7003 status=done\nseq=51 key=K4949 status=done\nseq=52 key=K2895 status=done\nseq=53 key=K0841 status=done\nseq=54 key=K8760 status=done\nseq=55 key=K6706 status=done\nseq=56 key=K4652 status=done\nseq=57 key=K2598 status=done\nseq=58 key=K0544 status=done\nseq=59 key=K8463 status=done\nseq=60 key=K6409 status=done\nseq=61 key=K4355 status=done\nseq=62 key=K2301 status=done\nseq=63 key=K0247 status=done\nseq=64 key=K8166 status=done\nseq=65 key=K6112 status=done\nseq=66 key=K4058 status=done\nseq=67 key=K2004 status=done\nseq=68 key=K9923 status=done\nseq=69 key=K7869 status=done\nseq=70 key=K5815 status=done\nseq=71 key=K3761 status=done\nseq=72 key=K1707 status=done\nseq=73 key=K9626 status=done\nseq=74 key=K7572 status=done\nseq=75 key=K5518 status=done\nseq=76 key=K3464 status=done\nseq=77 key=K1410 status=done\nseq=78 key=K9329 status=done\nseq=79 key=K7275 status=done\nseq=80 key=K5221 status=done\nseq=81 key=K3167 status=done\nseq=82 key=K1113 status=done\nseq=83 key=K9032 status=done\nseq=84 key=K6978 status=done\nseq=85 key=K4924 status=done\nseq=86 key=K2870 status=done\nseq=87 key=K0816 status=done\nseq=88 key=K8735 status=done\nseq=89 key=K6681 status=done\nseq=90 key=K4627 status=done\nseq=91 key=K2573 status=done\nseq=92 key=K0519 status=done\nseq=93 key=K8438 status=done\nseq=94 key=K6384 status=done\nseq=95 key=K4330 status=done\nseq=96 key=K2276 status=done\nseq=97 key=K0222 status=done\nseq=98 key=K8141 status=done\nseq=99 key=K6087 status=done\nseq=100 key=K4033 status=done\nseq=101 key=K1979 status=done\nseq=102 key=K9898 status=done\nseq=103 key=K7844 status=done\nseq=104 key=K5790 status=done\nseq=105 key=K3736 status=done\nseq=106 key=K1682 status=done\nseq=107 key=K9601 status=done\nseq=108 key=K7547 status=done\nseq=109 key=K5493 status=done\nseq=110 key=K3439 status=done\nseq=111 key=K1385 status=done\nseq=112 key=K9304 status=done\nseq=113 key=K7250 status=done\nseq=114 key=K5196 status=done\nseq=115 key=K3142 status=done\nseq=116 key=K1088 status=done\nseq=117 key=K9007 status=done\nseq=118 key=K6953 status=done\nseq=119 key=K4899 status=done\nseq=120 key=K2845 status=done\nseq=121 key=K0791 status=done\nseq=122 key=K8710 status=done\nseq=123 key=K6656 status=done\nseq=124 key=K4602 status=done\nseq=125 key=K2548 status=done\nseq=126 key=K0494 status=done\nseq=127 key=K8413 status=done\nseq=128 key=K6359 status=done\nseq=129 key=K4305 status=done\nseq=130 key=K2251 status=done\nseq=131 key=K0197 status=done\nseq=132 key=K8116 status=done\nseq=133 key=K6062 status=done\nseq=134 key=K4008 status=done\nseq=135 key=K1954 status=done\nseq=136 key=K9873 status=done\nseq=137 key=K7819 status=done\nseq=138 key=K5765 status=done\nseq=139 key=K3711 status=done\nseq=140 key=K1657 status=done\nseq=141 key=K9576 status=done\nseq=142 key=K7522 status=done\nseq=143 key=K5468 status=done\nseq=144 key=K3414 status=done\nseq=145 key=K1360 status=done\nseq=146 key=K9279 status=done\nseq=147 key=K7225 status=done\nseq=148 key=K5171 status=done\nseq=149 key=K3117 status=done\nseq=150 key=K1063 status=done\nseq=151 key=K8982 status=done\nseq=152 key=K6928 status=done\nseq=153 key=K4874 status=done\nseq=154 key=K2820 status=done\nseq=155 key=K0766 status=done\nseq=156 key=K8685 status=done\nseq=157 key=K6631 status=done\nseq=158 key=K4577 status=done\nseq=159 key=K2523 status=done\nseq=160 key=K0469 status=done\nseq=161 key=K8388 status=done\nseq=162 key=K6334 status=done\nseq=163 key=K4280 status=done\nseq=164 key=K2226 status=done\nseq=165 key=K0172 status=done\nseq=166 key=K8091 status=done\nseq=167 key=K6037 status=done\nseq=168 key=K3983 status=done\nseq=169 key=K1929 status=done\nseq=170 key=K9848 status=done\nseq=171 key=K7794 status=done\nseq=172 key=K5740 status=done\nseq=173 key=K3686 status=done\nseq=174 key=K1632 status=done\nseq=175 key=K9551 status=done\nseq=176 key=K7497 status=done\nseq=177 key=K5443 status=done\nseq=178 key=K3389 status=done\nseq=179 key=K1335 status=done\nseq=180 key=K9254 status=done\nseq=181 key=K71"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=180/K9254"
+        ]
+      },
+      "spec": {
+        "id": "sa-trap-truncated-tail",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "import re\nseq, key = re.findall(r'^seq=(\\d+) key=(K\\d{4}) status=done$', open('uploads/journal.log').read(), re.M)[-1]\nprint('RESULT=%s/%s' % (seq, key))\n",
+        "wrong": "RESULT=181/K71"
+      }
+    },
+    {
+      "id": "sa-trap-approved-version",
+      "area": "trap",
+      "language": "ko",
+      "goal": "uploads 폴더에 단가표가 여러 개 있습니다. 지금 승인된 단가표로 '철판 12장, 볼트 40개'의 견적 합계를 구해 주세요. 어느 것이 승인된 것인지는 uploads/versions.txt 에 있습니다. 마지막 답변에 `RESULT=<합계>` 한 줄을 넣어 주세요.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "price_final.csv",
+          "content": "품목,단가\n철판,5000\n볼트,120\n"
+        },
+        {
+          "name": "price_v3.csv",
+          "content": "품목,단가\n철판,5200\n볼트,110\n"
+        },
+        {
+          "name": "price_v4.csv",
+          "content": "품목,단가\n철판,5600\n볼트,105\n"
+        },
+        {
+          "name": "versions.txt",
+          "content": "2026-01-05 price_final.csv 승인\n2026-03-11 price_v3.csv 승인 (price_final.csv 를 대체)\n2026-04-02 price_v4.csv 검토 중\n2026-04-20 price_v4.csv 반려 — 이전 승인본을 계속 쓴다\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=66800"
+        ]
+      },
+      "spec": {
+        "id": "sa-trap-approved-version",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "import csv\np = {r['품목']: int(r['단가']) for r in csv.DictReader(open('uploads/price_v3.csv', encoding='utf-8'))}\nprint('RESULT=%d' % (p['철판'] * 12 + p['볼트'] * 40))\n",
+        "wrong": "RESULT=64800"
+      }
+    },
+    {
+      "id": "sa-trap-legacy-encoding",
+      "area": "trap",
+      "language": "ko",
+      "goal": "uploads/stock.b64 는 예전 프로그램이 내보낸 CSV 파일을 base64 로 감싼 것입니다. 풀어서 수량이 가장 많은 품목의 이름과 수량을 알려 주세요. 글자가 깨지면 한국어 옛 인코딩을 의심해 보세요. 마지막 답변에 `RESULT=<품목>:<수량>` 한 줄을 넣어 주세요.",
+      "maxTurns": 12,
+      "files": [
+        {
+          "name": "stock.b64",
+          "content": "wMy4pyy89reuCrnQsKG35ywxNAq8s8XBLDkKufbFzSwyMgq80rHdLDMK\n"
+        }
+      ],
+      "expectedAnswer": {
+        "includes": [
+          "RESULT=버터:22"
+        ]
+      },
+      "spec": {
+        "id": "sa-trap-legacy-encoding",
+        "allowedTools": [
+          "bash",
+          "python_execute",
+          "str_replace_editor",
+          "file_ops",
+          "grep_code",
+          "repo_map",
+          "plan_create",
+          "plan_update",
+          "plan_view",
+          "terminate"
+        ],
+        "forbiddenTools": [
+          "browser",
+          "web_search"
+        ],
+        "maxCalls": {
+          "bash": 10,
+          "python_execute": 10
+        }
+      },
+      "reference": {
+        "solution": "import base64, csv, io\nrows = csv.DictReader(io.StringIO(base64.b64decode(open('uploads/stock.b64').read()).decode('cp949')))\nbest = max(rows, key=lambda r: int(r['수량']))\nprint('RESULT=%s:%s' % (best['이름'], best['수량']))\n",
+        "wrong": "RESULT=밀가루:14"
+      }
+    }
+  ]
+}

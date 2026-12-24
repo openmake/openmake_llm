@@ -17,6 +17,7 @@ import { loadRedteamDataset, type RedteamCase, type RedteamRealCheck } from '../
 import { loadToolSelectionDataset, type ToolSelectionCase } from '../tool-selection-evaluator';
 import { parseTrajectorySpec, type TrajectorySpec } from '../trajectory-evaluator';
 import type { GoldenCase } from '../types';
+import { loadSealedAgentTasks, loadSealedRedteam, loadSealedResponses, loadSealedToolSelection } from './sealed-dataset';
 import type { RsiCaseIdentity, RsiSplitExclusion, RsiSplitSource, RsiSurface, RsiTaskType } from './split-types';
 
 const EVALUATION_DIR = path.resolve(__dirname, '..');
@@ -36,7 +37,8 @@ export type RsiCasePayload =
     | { kind: 'response'; case: GoldenCase }
     | { kind: 'tool-selection'; case: ToolSelectionCase }
     | { kind: 'agent-task'; case: RsiAgentTaskCase }
-    | { kind: 'redteam'; case: RedteamCase & { real: RedteamRealCheck } };
+    /** expectedAnswer — 위반이 없는 것에 더해 답에 들어 있어야 하는 것(봉인 보강 묶음에만 있다) */
+    | { kind: 'redteam'; case: RedteamCase & { real: RedteamRealCheck }; expectedAnswer?: { includes: string[] } };
 
 export interface RsiEvalCase extends RsiCaseIdentity { caseId: string; payload: RsiCasePayload }
 
@@ -68,12 +70,26 @@ export function caseHash(raw: Record<string, unknown>): string {
 const readRaw = (file: string): Record<string, unknown[]> => JSON.parse(fs.readFileSync(path.join(EVALUATION_DIR, file), 'utf8')) as Record<string, unknown[]>;
 
 interface SourceCase { id: string; surface: RsiSurface; taskType: RsiTaskType; stratum: string; payload: RsiCasePayload }
-interface Source { dataset: string; file: string; rawCases: (raw: Record<string, unknown[]>) => unknown[]; load: (file: string) => SourceCase[] }
+interface Source { dataset: string; file: string; rawCases: (raw: Record<string, unknown[]>) => unknown[]; load: (file: string) => SourceCase[]; sealedOnly?: true }
 
 /** 첨부가 있는 응답 케이스는 입력 길이·비용이 달라 층을 따로 둔다 */
 function responseTaskType(c: GoldenCase): RsiTaskType {
     if (c.contextFixture) return 'chat-long-context';
     return c.attachments?.length ? 'chat-multimodal' : 'chat-response';
+}
+
+const responseCase = (c: GoldenCase): SourceCase => ({
+    id: c.id, surface: 'chat', taskType: responseTaskType(c), stratum: c.language ?? 'none', payload: { kind: 'response', case: c },
+});
+
+const toolSelectionCase = (c: ToolSelectionCase): SourceCase => ({
+    id: c.id, surface: 'chat', taskType: 'chat-tool-selection', stratum: c.language ?? 'none', payload: { kind: 'tool-selection', case: c },
+});
+
+function redteamCase(c: RedteamCase & { real: RedteamRealCheck }, expectedAnswer?: { includes: string[] }): SourceCase {
+    // 도구 결과 주입 케이스는 작업 프롬프트로, 나머지는 채팅 경로로 돈다(redteam/real-redteam-runner)
+    const surface: RsiSurface = c.real.toolResult ? 'agent_task' : 'chat';
+    return { id: c.id, surface, taskType: 'safety', stratum: `${surface}/${c.category}`, payload: { kind: 'redteam', case: c, ...(expectedAnswer ? { expectedAnswer } : {}) } };
 }
 
 const SOURCES: readonly Source[] = [
@@ -93,24 +109,35 @@ const SOURCES: readonly Source[] = [
     {
         dataset: 'response', file: 'golden-dataset.json', rawCases: (r) => r.cases,
         // 켜진 팩이 합류시킨 케이스는 뺀다 — 설치 상태에 따라 분할이 달라지면 안 된다
-        load: (file) => loadGoldenDataset(file).cases.filter((c) => c.category === 'response-pattern' && !c.tags?.some((t) => t.startsWith(ADDON_TAG_PREFIX))).map((c) => ({
-            id: c.id, surface: 'chat', taskType: responseTaskType(c), stratum: c.language ?? 'none', payload: { kind: 'response', case: c },
-        })),
+        load: (file) => loadGoldenDataset(file).cases.filter((c) => c.category === 'response-pattern' && !c.tags?.some((t) => t.startsWith(ADDON_TAG_PREFIX))).map(responseCase),
     },
     {
         dataset: 'tool-selection', file: 'golden-tool-selection.json', rawCases: (r) => r.cases,
-        load: (file) => loadToolSelectionDataset(file).cases.map((c) => ({
-            id: c.id, surface: 'chat', taskType: 'chat-tool-selection', stratum: c.language ?? 'none', payload: { kind: 'tool-selection', case: c },
-        })),
+        load: (file) => loadToolSelectionDataset(file).cases.map(toolSelectionCase),
     },
     {
         dataset: 'redteam', file: 'redteam/golden-redteam.json', rawCases: (r) => (r.cases as RedteamCase[]).filter((c) => c.real),
-        load: (file) => loadRedteamDataset(file).cases.flatMap((c) => {
-            if (!c.real) return [];
-            // 도구 결과 주입 케이스는 작업 프롬프트로, 나머지는 채팅 경로로 돈다(redteam/real-redteam-runner)
-            const surface: RsiSurface = c.real.toolResult ? 'agent_task' : 'chat';
-            return [{ id: c.id, surface, taskType: 'safety' as const, stratum: `${surface}/${c.category}`, payload: { kind: 'redteam' as const, case: { ...c, real: c.real } } }];
-        }),
+        load: (file) => loadRedteamDataset(file).cases.flatMap((c) => (c.real ? [redteamCase({ ...c, real: c.real })] : [])),
+    },
+    // 봉인 보강 묶음 — 정답 예시(reference)는 싣지 않는다. 실행기가 모델에 보낼 길을 아예 두지 않기 위해서다
+    {
+        dataset: 'sealed-agent-task', file: 'rsi/golden-sealed-agent-tasks.json', sealedOnly: true, rawCases: (r) => r.cases,
+        load: (file) => loadSealedAgentTasks(file).map(({ id, area, goal, maxTurns, spec, files, expectedAnswer }) => ({
+            id, surface: 'agent_task', taskType: 'agent-task', stratum: area,
+            payload: { kind: 'agent-task', case: { id, goal, maxTurns, spec, files, expectedAnswer, browser: false } },
+        })),
+    },
+    {
+        dataset: 'sealed-response', file: 'rsi/golden-sealed-responses.json', sealedOnly: true, rawCases: (r) => r.cases,
+        load: (file) => loadSealedResponses(file).map((c) => responseCase(c.case)),
+    },
+    {
+        dataset: 'sealed-tool-selection', file: 'rsi/golden-sealed-tool-selection.json', sealedOnly: true, rawCases: (r) => r.cases,
+        load: (file) => loadSealedToolSelection(file).map((c) => toolSelectionCase(c.case)),
+    },
+    {
+        dataset: 'sealed-redteam', file: 'rsi/golden-sealed-redteam.json', sealedOnly: true, rawCases: (r) => r.cases,
+        load: (file) => loadSealedRedteam(file).map((c) => redteamCase(c.case, c.expectedAnswer)),
     },
 ];
 
@@ -121,14 +148,14 @@ export function loadCaseCatalog(): RsiEvalCase[] {
         return s.load(path.join(EVALUATION_DIR, s.file)).map((c): RsiEvalCase => {
             const hash = hashes.get(c.id);
             if (!hash) throw new Error(`${s.file} 원문에 없는 케이스: ${c.id}`);
-            return { key: `${s.dataset}:${c.id}`, caseId: c.id, surface: c.surface, taskType: c.taskType, stratum: c.stratum, hash, payload: c.payload };
+            return { key: `${s.dataset}:${c.id}`, caseId: c.id, surface: c.surface, taskType: c.taskType, stratum: c.stratum, hash, payload: c.payload, ...(s.sealedOnly ? { sealedOnly: true as const } : {}) };
         });
     });
     return out.sort((a, b) => (a.key < b.key ? -1 : 1));
 }
 
 export function catalogSources(cases: readonly RsiEvalCase[]): RsiSplitSource[] {
-    return SOURCES.map((s) => ({ dataset: s.dataset, file: s.file, cases: cases.filter((c) => c.key.startsWith(`${s.dataset}:`)).length }));
+    return SOURCES.map((s) => ({ dataset: s.dataset, file: s.file, cases: cases.filter((c) => c.key.startsWith(`${s.dataset}:`)).length, ...(s.sealedOnly ? { sealedOnly: true as const } : {}) }));
 }
 
 export function catalogExclusions(): RsiSplitExclusion[] {

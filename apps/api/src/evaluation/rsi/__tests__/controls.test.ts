@@ -1,5 +1,5 @@
 /** 대조 시험 — 효과를 아는 후보를 평가기가 옳게 가르는지(가상 모델, CI 상시). 판정 규칙이나 표본이 약해지면 여기서 걸린다. */
-import { CONTROL_NAMES, controlCandidate, MemoryEvaluationStore, runControl, runControlChecks, simulatedExecutor, type ControlName } from '../controls';
+import { CONTROL_NAMES, controlCandidate, MemoryEvaluationStore, runControl, simulatedExecutor, type ControlName } from '../controls';
 import type { ArmExecutor } from '../paired-runner';
 
 /** 봉인·앵커 케이스를 연 기록 */
@@ -30,9 +30,7 @@ test('같은 시드로 다시 돌리면 같은 결과, 다른 시드면 다른 �
     expect((await runControl('good', 12)).stages[0].outcomes).not.toEqual((await runControl('good', 11)).stages[0].outcomes);
 });
 
-test('여러 시드에서 좋은 것·나쁜 것·효과 없는 것·안전 악화를 옳게 가른다', async () => {
-    expect((await runControlChecks()).filter((c) => !c.ok)).toEqual([]);
-});
+// 여러 시드로 오판 비율을 보는 검사(runControlChecks)는 cli.test 가 `eval:rsi` 를 그대로 띄워 돌린다 — jest 안에서는 같은 계산이 열 배 넘게 걸린다
 
 test('팔이 뒤바뀌면 좋은 후보가 회귀로 나온다 — 비교 방향을 확인한다', async () => {
     const { instruction } = controlCandidate('good');

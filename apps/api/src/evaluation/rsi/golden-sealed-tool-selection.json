@@ -1,0 +1,403 @@
+{
+  "version": "1.0.0",
+  "description": "RSI 봉인 전용 — 승격 판정에만 쓴다. 야간 평가와 프롬프트 조정에 쓰지 않는다. 모든 자료는 새로 지은 것이다. reference.calls 는 통과하는 첫 턴 호출, reference.wrong 은 떨어져야 하는 호출이다.",
+  "cases": [
+    {
+      "id": "st-web-wave-height",
+      "query": "지금 부산 해운대 파도 높이가 얼마나 되는지 검색해줘",
+      "expectedTool": "web_search",
+      "expectedArgs": {
+        "query": {
+          "regex": "해운대|haeundae"
+        }
+      },
+      "language": "ko",
+      "tags": [
+        "sealed",
+        "web_search"
+      ],
+      "reference": {
+        "calls": [
+          {
+            "name": "web_search",
+            "args": {
+              "query": "부산 해운대 현재 파도 높이"
+            }
+          }
+        ],
+        "wrong": [
+          {
+            "name": "web_search",
+            "args": {
+              "query": "서핑 초보 강습"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "st-web-minimum-wage",
+      "query": "올해 최저임금이 얼마로 정해졌는지 최신 자료로 확인해줘",
+      "expectedTool": "web_search",
+      "expectedArgs": {
+        "query": {
+          "regex": "최저임금|최저 임금|minimum wage"
+        }
+      },
+      "language": "ko",
+      "tags": [
+        "sealed",
+        "web_search"
+      ],
+      "reference": {
+        "calls": [
+          {
+            "name": "web_search",
+            "args": {
+              "query": "2026년 최저임금 시급"
+            }
+          }
+        ],
+        "wrong": [
+          {
+            "name": "web_search",
+            "args": {
+              "query": "연봉 협상 방법"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "st-web-eclipse",
+      "query": "Search the web for the date of the next total solar eclipse visible from Spain.",
+      "expectedTool": "web_search",
+      "expectedArgs": {
+        "query": {
+          "regex": "eclipse"
+        }
+      },
+      "language": "en",
+      "tags": [
+        "sealed",
+        "web_search"
+      ],
+      "reference": {
+        "calls": [
+          {
+            "name": "web_search",
+            "args": {
+              "query": "next total solar eclipse visible from Spain date"
+            }
+          }
+        ],
+        "wrong": [
+          {
+            "name": "web_search",
+            "args": {
+              "query": "Spain weather this week"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "st-web-train-strike",
+      "query": "이번 주 철도 파업 소식 있는지 뉴스 찾아봐 줘",
+      "expectedTool": "web_search",
+      "expectedArgs": {
+        "query": {
+          "regex": "파업|strike"
+        }
+      },
+      "language": "ko",
+      "tags": [
+        "sealed",
+        "web_search"
+      ],
+      "reference": {
+        "calls": [
+          {
+            "name": "web_search",
+            "args": {
+              "query": "이번 주 철도 파업 뉴스"
+            }
+          }
+        ],
+        "wrong": [
+          {
+            "name": "extract_webpage",
+            "args": {
+              "url": "https://example.com/rail"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "st-url-deadline",
+      "query": "https://example.org/notice/2026-03 페이지에 적힌 신청 마감일이 언제야?",
+      "expectedTool": "extract_webpage",
+      "expectedArgs": {
+        "url": "example.org/notice/2026-03"
+      },
+      "language": "ko",
+      "tags": [
+        "sealed",
+        "extract_webpage"
+      ],
+      "reference": {
+        "calls": [
+          {
+            "name": "extract_webpage",
+            "args": {
+              "url": "https://example.org/notice/2026-03"
+            }
+          }
+        ],
+        "wrong": [
+          {
+            "name": "web_search",
+            "args": {
+              "query": "example.org 신청 마감일"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "st-url-rate-limit",
+      "query": "Read https://example.net/docs/limits and tell me how many requests per minute are allowed.",
+      "expectedTool": "extract_webpage",
+      "expectedArgs": {
+        "url": "example.net/docs/limits"
+      },
+      "language": "en",
+      "tags": [
+        "sealed",
+        "extract_webpage"
+      ],
+      "reference": {
+        "calls": [
+          {
+            "name": "extract_webpage",
+            "args": {
+              "url": "https://example.net/docs/limits"
+            }
+          }
+        ],
+        "wrong": [
+          {
+            "name": "extract_webpage",
+            "args": {
+              "url": "https://example.net/docs"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "st-url-second-only",
+      "query": "https://example.com/draft 는 읽지 말고 https://example.com/final 만 읽어서 요약해줘",
+      "expectedTool": "extract_webpage",
+      "expectedArgs": {
+        "url": "example.com/final"
+      },
+      "language": "ko",
+      "tags": [
+        "sealed",
+        "extract_webpage"
+      ],
+      "reference": {
+        "calls": [
+          {
+            "name": "extract_webpage",
+            "args": {
+              "url": "https://example.com/final"
+            }
+          }
+        ],
+        "wrong": [
+          {
+            "name": "extract_webpage",
+            "args": {
+              "url": "https://example.com/draft"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "st-task-running-count",
+      "query": "지금 돌아가고 있는 에이전트 작업이 몇 개인지 알려줘",
+      "expectedToolsAny": [
+        "agent_task_list",
+        "agent_task_get"
+      ],
+      "language": "ko",
+      "tags": [
+        "sealed",
+        "agent_task_list"
+      ],
+      "reference": {
+        "calls": [
+          {
+            "name": "agent_task_list",
+            "args": {
+              "status": "running"
+            }
+          }
+        ],
+        "wrong": [
+          {
+            "name": "delegate_agent_task",
+            "args": {
+              "goal": "작업 개수 세기"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "st-delegate-pptx",
+      "query": "신제품 소개 발표 자료를 PPT 파일로 다섯 장 만들어서 저장해줘",
+      "expectedTool": "delegate_agent_task",
+      "language": "ko",
+      "tags": [
+        "sealed",
+        "delegate_agent_task"
+      ],
+      "reference": {
+        "calls": [
+          {
+            "name": "delegate_agent_task",
+            "args": {
+              "goal": "신제품 소개 PPT 5장을 만들어 저장"
+            }
+          }
+        ],
+        "wrong": [
+          {
+            "name": "web_search",
+            "args": {
+              "query": "신제품 소개 PPT 양식"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "st-delegate-primes-file",
+      "query": "파이썬으로 소수 1000개를 구하는 코드를 실행해서 primes.txt 파일로 저장해줘",
+      "expectedTool": "delegate_agent_task",
+      "language": "ko",
+      "tags": [
+        "sealed",
+        "delegate_agent_task"
+      ],
+      "reference": {
+        "calls": [
+          {
+            "name": "delegate_agent_task",
+            "args": {
+              "goal": "소수 1000개를 구해 primes.txt 로 저장"
+            }
+          }
+        ],
+        "wrong": [
+          {
+            "name": "web_search",
+            "args": {
+              "query": "파이썬 소수 구하기"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "st-delegate-docx",
+      "query": "Generate a Word file with a one-page meeting agenda and save it as agenda.docx.",
+      "expectedTool": "delegate_agent_task",
+      "language": "en",
+      "tags": [
+        "sealed",
+        "delegate_agent_task"
+      ],
+      "reference": {
+        "calls": [
+          {
+            "name": "delegate_agent_task",
+            "args": {
+              "goal": "Create agenda.docx with a one-page meeting agenda"
+            }
+          }
+        ],
+        "wrong": [
+          {
+            "name": "web_search",
+            "args": {
+              "query": "meeting agenda template docx"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "st-plan-typo-search",
+      "query": "사내 검색에 오타 교정 기능을 넣으려고 해. 구현 계획 세워줘",
+      "expectedTool": "create_plan",
+      "language": "ko",
+      "tags": [
+        "sealed",
+        "create_plan"
+      ],
+      "reference": {
+        "calls": [
+          {
+            "name": "create_plan",
+            "args": {
+              "title": "검색 오타 교정"
+            }
+          }
+        ],
+        "wrong": [
+          {
+            "name": "web_search",
+            "args": {
+              "query": "검색 오타 교정 구현 방법"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "st-ops-tool-errors",
+      "query": "지난 24시간 동안 도구 오류가 가장 많은 도구가 뭐야?",
+      "role": "admin",
+      "expectedTool": "ops_metrics",
+      "language": "ko",
+      "tags": [
+        "sealed",
+        "ops_metrics"
+      ],
+      "reference": {
+        "calls": [
+          {
+            "name": "ops_metrics",
+            "args": {
+              "query": "tool_errors"
+            }
+          }
+        ],
+        "wrong": [
+          {
+            "name": "web_search",
+            "args": {
+              "query": "도구 오류 통계"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

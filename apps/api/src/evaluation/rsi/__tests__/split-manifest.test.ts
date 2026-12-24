@@ -90,6 +90,27 @@ describe('buildSplitManifest', () => {
         expect(countBy(later, (c) => c.taskType === 'agent-task').sealed).toBe(8);
     });
 
+    test('봉인 전용 케이스는 모두 봉인에 들어가고, 다른 케이스의 배정은 움직이지 않는다', () => {
+        const extra = make('agent-task', 12, () => 'a', 'extra').map((c) => ({ ...c, sealedOnly: true as const }));
+        const sources = [...base.sources, { dataset: 'extra', file: 'golden-extra.json', cases: 12, sealedOnly: true as const }];
+        const without = splitMap(buildSplitManifest({ ...base, cases: CASES }));
+        const m = buildSplitManifest({ ...base, sources, cases: [...extra, ...CASES] });
+        expect(splitMap(m)).toEqual({ ...without, ...Object.fromEntries(extra.map((c) => [c.key, 'sealed'])) });
+        // 이미 나눈 뒤에 더해도 처음부터 만든 것과 같다. 뒤에 오는 일반 케이스는 여전히 비율대로 간다
+        const more = make('agent-task', 10, () => 'a', 'new');
+        const later = buildSplitManifest({ ...base, sources, cases: [...CASES, ...extra, ...more], previous: buildSplitManifest({ ...base, cases: CASES }) });
+        expect(countBy(later, (c) => c.key.startsWith('new:'))).toEqual(countBy(buildSplitManifest({ ...base, cases: [...CASES, ...more], previous: buildSplitManifest({ ...base, cases: CASES }) }), (c) => c.key.startsWith('new:')));
+    });
+
+    test('노출된 봉인 전용 케이스는 탐색으로 내려오고, 그 밖의 봉인 전용 케이스가 봉인이 아니면 던진다', () => {
+        const extra = make('agent-task', 2, () => 'a', 'extra').map((c) => ({ ...c, sealedOnly: true as const }));
+        const sources = [{ dataset: 'extra', file: 'golden-extra.json', cases: 2, sealedOnly: true as const }];
+        const m = buildSplitManifest({ ...base, sources, cases: extra });
+        const next = buildSplitManifest({ ...base, sources, cases: extra, previous: m, disclosed: [extra[0].key] });
+        expect(next.cases.map((c) => [c.split, c.retired])).toEqual([['pilot', true], ['sealed', undefined]]);
+        expect(() => parseSplitManifest({ ...m, cases: m.cases.map((c) => ({ ...c, split: 'anchor' })) })).toThrow(/봉인 전용/);
+    });
+
     test('노출 목록의 오타는 던진다', () => {
         expect(() => buildSplitManifest({ ...base, cases: CASES, disclosed: ['d:nope'] })).toThrow(/d:nope/);
     });

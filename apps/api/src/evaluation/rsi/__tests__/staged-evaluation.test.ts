@@ -171,14 +171,15 @@ describe('예산이 모자랄 때', () => {
 });
 
 test('예산은 탐색·봉인·앵커를 나눠 돌려도 이어서 센다', async () => {
-    const small = createPlan(candidate, { ...input, budgetTokens: 1_000 });
+    const LIMIT = 4_000; // 탐색 때의 토큰으로 어림한 봉인·앵커(약 3,500)는 들어가지만 실제로는 모자란다
+    const small = createPlan(candidate, { ...input, budgetTokens: LIMIT });
     const { store, deps } = setup();
     const pilot = await runPilot(candidate, small, deps());
     // 봉인에서는 탐색 때보다 훨씬 비싸진다 — 어림을 빠져나가도 상한이 막는다
     const report = await runHoldout(candidate, small, deps({ execute: async (r) => ({ ...(await better(r)), tokens: 100 }) }));
     expect(report.stages.map((s) => [s.split, s.status])).toEqual([['sealed', 'budget_exceeded']]);
-    expect(pilot.stages[0].spentTokens + report.stages[0].spentTokens).toBeLessThanOrEqual(1_000);
-    expect(pilot.stages[0].spentTokens + report.stages[0].spentTokens).toBeGreaterThan(900);
+    expect(pilot.stages[0].spentTokens + report.stages[0].spentTokens).toBeLessThanOrEqual(LIMIT);
+    expect(pilot.stages[0].spentTokens + report.stages[0].spentTokens).toBeGreaterThan(LIMIT * 0.9);
     expect(store.rows.at(-1)).toMatchObject({ status: 'budget_exceeded', metrics: null });
     await expect(runHoldout(candidate, small, deps())).rejects.toThrow(/이미 거쳤다/); // 일부라도 봉인을 봤다
 });

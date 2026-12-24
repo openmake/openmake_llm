@@ -96,6 +96,6 @@ export function findHoldoutAccess(srcRoot: string): string[] {
 export function findOutsideHoldoutImporters(srcRoot: string): string[] {
     return listSources(srcRoot)
         .filter((f) => !path.relative(srcRoot, f).startsWith(`${EVALUATION_DIR}${path.sep}`))
-        .filter((f) => /evaluation\/rsi\/(?:sealed-cases|case-catalog)/.test(fs.readFileSync(f, 'utf8')))
+        .filter((f) => /evaluation\/rsi\/(?:sealed-cases|sealed-dataset|case-catalog)/.test(fs.readFileSync(f, 'utf8')))
         .map((f) => path.relative(srcRoot, f));
 }
