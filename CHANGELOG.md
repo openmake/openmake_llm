@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.209.2](https://github.com/openmake/openmake_llm/compare/v1.209.1...v1.209.2) (2026-12-24)
+
+
+### 🐛 버그 수정
+
+* **agent-task:** 검사 실패가 많아도 보고가 상한 안에 들게 한다 ([ca042c7](https://github.com/openmake/openmake_llm/commit/ca042c7ccaabd7d43286bdadec1192a7ac611460))
+* **skills:** 악보 형식 문서의 예시를 검사가 통과하는 것으로 바로잡는다 ([5bae225](https://github.com/openmake/openmake_llm/commit/5bae2258e5ac9ed94b10793c64eef125dd8df91c))
+
 ## [1.209.1](https://github.com/openmake/openmake_llm/compare/v1.209.0...v1.209.1) (2026-12-24)
 
 
