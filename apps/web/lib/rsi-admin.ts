@@ -190,6 +190,8 @@ export interface RsiCandidateDetail {
   candidate: RsiCandidate & {
     content: string; replaces: string; cycle_id: string | null; parent_version: string | null;
     generator_model: string | null; editor_id: string; budget_used: number;
+    /** 글·범위·마지막 판정의 지문 — 승인할 때 본 것을 그대로 보낸다 */
+    review_hash?: string;
   };
   rubric: { id: string; behavior: string; context: string; boundary: string; counterexamples: string[]; status: string; created_at: string } | null;
   evidence: RsiEvidence | null;
@@ -323,8 +325,8 @@ export const RsiAdminApi = {
   candidates: ({ status, scope, surface }: RsiCandidateFilter) =>
     read<RsiCandidateList>(`${BASE}/candidates${queryOf({ status, scope, surface })}`, "candidates", completeList),
   candidate: (id: string) => read<RsiCandidateDetail>(`${BASE}/candidates/${encodeURIComponent(id)}`, "candidate", completeDetail),
-  /** `to` 는 화면이 보여 준 다음 단계 — 그사이 단계가 바뀌었으면 서버가 409 로 막는다 */
-  act: (id: string, action: RsiAction, body: { reason: string; to?: string }) =>
+  /** `to` 는 화면이 보여 준 다음 단계, `review_hash` 는 승인자가 본 내용의 지문(승인에만) — 그사이 바뀌었으면 서버가 409 로 막는다 */
+  act: (id: string, action: RsiAction, body: { reason: string; to?: string; review_hash?: string }) =>
     ApiClient.post(`${BASE}/candidates/${encodeURIComponent(id)}/${action}`, body),
   /** 승인을 기다리는 후보 수 — 세지 못하면 null */
   waiting: async () => (await read<RsiCandidateList>(`${BASE}/candidates${queryOf({ status: "gated", limit: "1" })}`, "counts"))?.counts.gated ?? null,

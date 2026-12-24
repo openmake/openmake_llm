@@ -1,5 +1,5 @@
 /**
- * RSI 화면 시험 공용 — 서버 응답 견본(관리자 API v1.1)과 화면을 감싸는 틀. rsi-*.test.tsx 가 함께 쓴다(단독으로 돌지 않는다).
+ * RSI 화면 시험 공용 — 서버 응답 견본(관리자 API v2)과 화면을 감싸는 틀. rsi-*.test.tsx 가 함께 쓴다(단독으로 돌지 않는다).
  */
 import './dom-before-react';
 import React, { act, type ReactNode } from 'react';
@@ -57,7 +57,7 @@ export const detail = (over: Partial<RsiCandidateDetail> = {}, row: Partial<RsiC
   candidate: {
     ...candidate('12', { hypothesis: '파일을 고치기 전에 읽으면 편집 실패가 준다', ...row }),
     content: '파일을 고치기 전에 먼저 읽는다.', replaces: '', cycle_id: '7', parent_version: null,
-    generator_model: 'model-a', editor_id: 'editor-1', budget_used: 5200,
+    generator_model: 'model-a', editor_id: 'editor-1', budget_used: 5200, review_hash: 'a'.repeat(64),
   },
   rubric: { id: '4', behavior: '고칠 파일을 먼저 읽는다', context: '있는 파일을 고칠 때', boundary: '새 파일을 만들 때는 아니다', counterexamples: ['빈 폴더에서 시작', '사용자가 덮어쓰라고 함'], status: 'accepted', created_at: AT },
   evidence: { total: 14, users: 3, one_organization: false, first_at: AT, last_at: AT, kinds: [{ signal_type: 'tool_error', outcome: 'failure', count: 9, detail: { tool: 'edit_file', error_kind: 'not_found' } }] },

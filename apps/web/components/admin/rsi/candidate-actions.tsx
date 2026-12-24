@@ -29,9 +29,9 @@ export function CandidateActions({ detail, conflict, onConflict }: {
   const { t, label } = useRsiFormat();
   const errorText = useErrorText();
   const client = useQueryClient();
-  /** 연 순간의 동작과 단계 — 그사이 단계가 바뀌면 서버가 409 로 막는다 */
-  const [asking, setAsking] = useState<{ action: RsiAction; to: string | null } | null>(null);
-  const { candidate, actions, gate } = detail;
+  /** 연 순간의 동작과 상세 — 뒤에서 다시 읽혀도 창에 보인 글과 보내는 지문이 어긋나지 않는다. 그사이 바뀌었으면 서버가 409 로 막는다 */
+  const [asking, setAsking] = useState<{ action: RsiAction; to: string | null; seen: RsiCandidateDetail } | null>(null);
+  const { actions } = detail;
   const stateOf = (action: RsiAction): RsiActionState => actions?.[action] ?? { allowed: false, blocked_by: null };
   // 판정이 이미 끝난 후보에 "이미 결정됨"인 판정 단추를 두면 승인까지 끝난 것으로 읽힌다
   const group = detail.promotion ? AFTER_APPROVAL : BEFORE_APPROVAL.filter((a) => a !== "judge" || stateOf(a).blocked_by !== "already_decided");
@@ -39,14 +39,14 @@ export function CandidateActions({ detail, conflict, onConflict }: {
     to ? t(`actions.${action}To`, { step: label("steps", to) }) : t(`actions.${action}`);
 
   /** 어기지는 않았지만 사람이 보아야 할 것 — 비용 상한 초과, 되풀이해 깨진 앵커 */
-  const toReview = gate?.conditions.flatMap((c) => (c.result === "review" ? c.reasons.map((r) => `${c.id}:${r}`) : [])) ?? [];
+  const toReview = asking?.seen.gate?.conditions.flatMap((c) => (c.result === "review" ? c.reasons.map((r) => `${c.id}:${r}`) : [])) ?? [];
 
   const run = async (reason: string) => {
     if (!asking) return;
-    const { action, to } = asking;
+    const { action, to, seen: { candidate } } = asking;
     onConflict(null);
     try {
-      await RsiAdminApi.act(candidate.id, action, { reason, ...(to ? { to } : {}) });
+      await RsiAdminApi.act(candidate.id, action, { reason, ...(to ? { to } : {}), ...(action === "approve" && candidate.review_hash ? { review_hash: candidate.review_hash } : {}) });
       setAsking(null);
       notify({ tone: "success", message: t(`actions.${action}Done`) });
     } catch (e) {
@@ -73,7 +73,7 @@ export function CandidateActions({ detail, conflict, onConflict }: {
                 variant={DANGER.includes(action) ? "danger" : action === "approve" || action === "advance" ? "default" : "outline"}
                 disabled={!state.allowed}
                 aria-describedby={state.allowed ? undefined : `rsi-blocked-${action}`}
-                onClick={() => { onConflict(null); setAsking({ action, to: state.to ?? null }); }}
+                onClick={() => { onConflict(null); setAsking({ action, to: state.to ?? null, seen: detail }); }}
               >
                 {nameOf(action, state.to)}
               </Button>
@@ -91,7 +91,7 @@ export function CandidateActions({ detail, conflict, onConflict }: {
             <>
               <p>{t(`actions.${asking.action}Confirm`)}</p>
               {asking.action === "approve" && toReview.length > 0 && <div><p className="text-warn">{t("actions.approveReview")}</p><ReasonList codes={toReview} /></div>}
-              {asking.action === "approve" && <LeakCheck text={detail.diff.added} evidence={detail.evidence} />}
+              {asking.action === "approve" && <LeakCheck text={asking.seen.diff.added} evidence={asking.seen.evidence} />}
               {asking.action === "advance" && asking.to && EVERYONE_STEPS.includes(asking.to) && <p className="text-warn">{t("actions.advanceEveryone")}</p>}
             </>
           }

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import React, { act } from 'react';
 import { fail, mount, ok, type Routes, type View } from './install-harness';
-import { BASE, confirmWith, detail, dialog, frame, GATED_ACTIONS, gate, observed, promoted, routes, testId } from './rsi-fixtures';
+import { BASE, confirmWith, detail, dialog, frame, GATED_ACTIONS, gate, newClient, observed, promoted, routes, testId } from './rsi-fixtures';
 import { CandidateDetail } from '../../apps/web/components/admin/rsi/candidate-detail';
 import { connectToastHost } from '../../apps/web/lib/toast';
 import type { RsiCandidateDetail } from '../../apps/web/lib/rsi-admin';
@@ -61,7 +61,7 @@ test('승인: 사유가 없으면 막히고, 적으면 보내고 상세를 다�
     const before = reads(v);
     await confirmWith(v, '근거가 충분함');
     await v.until(() => action(v, 'advance') !== null, '승인 뒤 단추');
-    assert.deepEqual(posts(v), [{ path: `${PATH}/approve`, body: { reason: '근거가 충분함' } }]);
+    assert.deepEqual(posts(v), [{ path: `${PATH}/approve`, body: { reason: '근거가 충분함', review_hash: detail().candidate.review_hash } }]);
     assert.ok(reads(v) > before, '상세를 다시 읽는다');
     assert.equal(action(v, 'approve'), null);
     assert.deepEqual(v.intlErrors, []);
@@ -100,6 +100,26 @@ test('누출 확인: 증거와 더해지는 글이 나란히 있고, 승인 확�
     await v.click(v.button(t.dialog.cancel));
     await v.click(action(v, 'reject')!);
     assert.equal(testId(v, 'rsi-leak-check'), null, '거부할 때는 묻지 않는다');
+  } finally { await v.cleanup(); }
+});
+
+test('승인은 본 내용에 묶인다 — 창을 연 뒤 상세가 바뀌어도 창에 보인 글과 그때의 지문을 보내고, 어긋나면(409) 새 내용을 보인다', async () => {
+  const client = newClient();
+  const changed = detail({ diff: { ...detail().diff, added: '바뀐 지침' } });
+  let current = detail();
+  const v = await mount(frame(<CandidateDetail id="12" />, { client }), routes({
+    [`GET ${PATH}`]: () => ok(current), [`POST ${PATH}/approve`]: () => fail(409, 'CONFLICT', '보신 내용이 바뀌었습니다'),
+  }));
+  try {
+    await v.click(action(v, 'approve')!);
+    current = { ...changed, candidate: { ...changed.candidate, review_hash: 'b'.repeat(64) } };
+    await act(async () => { await client.refetchQueries(); });
+    await v.until(() => testId(v, 'rsi-side-by-side')!.textContent!.includes('바뀐 지침'), '뒤에서 다시 읽음');
+    assert.ok(testId(v, 'rsi-leak-check')!.textContent!.includes(detail().diff.added) && !testId(v, 'rsi-leak-check')!.textContent!.includes('바뀐 지침'));
+    await confirmWith(v, '근거가 충분함');
+    await v.until(() => testId(v, 'rsi-actions')!.querySelector('[role="alert"]') !== null, '까닭');
+    assert.deepEqual(posts(v), [{ path: `${PATH}/approve`, body: { reason: '근거가 충분함', review_hash: 'a'.repeat(64) } }]);
+    assert.equal(dialog(v), null);
   } finally { await v.cleanup(); }
 });
 
