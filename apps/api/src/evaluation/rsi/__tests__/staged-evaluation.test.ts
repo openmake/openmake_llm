@@ -2,13 +2,17 @@
 import { getConfig } from '../../../config/env';
 import type { RsiEvaluationMetrics } from '../../../data/repositories/rsi-evaluation-repository';
 import type { RsiCandidate } from '../candidate';
-import { MemoryEvaluationStore } from '../controls';
+import { MemoryEvaluationStore, runControl } from '../controls';
 import type { ArmExecutor } from '../paired-runner';
 import { loadPilotCases } from '../pilot-cases';
+import { RSI_EVAL_DEFAULTS, RSI_MAX_SEALED_OPENINGS } from '../settings';
 import { loadSplitManifest } from '../split-manifest';
-import { createPlan, estimateHoldoutTokens, planHash, runHoldout, runPilot, samplePilotCases, stopReason, type EvaluationDeps, type EvaluationPlan, type PlanInput } from '../staged-evaluation';
+import {
+    createPlan, estimateHoldoutTokens, pilotStopReason, planHash, runHoldout, runPilot, samplePilotCases, stopReason,
+    type EvaluationDeps, type EvaluationPlan, type EvaluationReport, type HoldoutLedger, type PlanInput,
+} from '../staged-evaluation';
 
-const candidate: RsiCandidate = { id: 'c1', surfaces: ['agent_task'], instruction: '확인하고 답한다' };
+const candidate: RsiCandidate = { id: 'c1', rubricId: 'rubric-1', surfaces: ['agent_task'], instruction: '확인하고 답한다' };
 const model = { id: 'm', version: '1' };
 const input: PlanInput = { models: { pilot: model, holdout: model }, prompts: { baseline: 'b', candidate: 'c' } };
 const plan = createPlan(candidate, input);
@@ -19,23 +23,40 @@ const failing = (split: string, error: Error): ArmExecutor => async (r) => { if 
 
 function setup(over: Partial<EvaluationDeps> = {}) {
     const store = new MemoryEvaluationStore();
-    const opened: Array<{ split: string; candidateId?: string | null; runId?: string | null; exposure: string }> = [];
+    const opened: Array<{ split: string; candidateId?: string | null; runId?: string | null; exposure: string; purpose: string }> = [];
+    // 실제 저장소(listOpenings)와 같은 뜻 — 원장에 적힌 실행 가운데 같은 글이거나 같은 계보인 것
+    const ledger: HoldoutLedger = {
+        record: async (xs) => { opened.push(...xs); },
+        listOpenings: async (p) => store.rows.flatMap((r) => {
+            const plan = r.protocol as unknown as EvaluationPlan;
+            const related = plan.contentKey === p.contentKey || plan.rubricId === p.rubricId || (p.parentVersion !== null && plan.parentVersion === p.parentVersion);
+            if (r.split === 'pilot' || !related || !opened.some((x) => x.runId === r.runId && x.split === r.split)) return [];
+            return [{ runId: r.runId, split: r.split, status: r.status, sameContent: plan.contentKey === p.contentKey }];
+        }),
+    };
     let n = 0;
-    const deps = (more: Partial<EvaluationDeps> = {}): EvaluationDeps => ({
-        execute: better, store, ledger: { record: async (xs) => { opened.push(...xs); } }, runId: `r${++n}`, gitHash: 'g', ...over, ...more,
-    });
-    return { store, opened, deps, splits: () => [...new Set(opened.map((x) => x.split))] };
+    const deps = (more: Partial<EvaluationDeps> = {}): EvaluationDeps => ({ execute: better, store, ledger, preregister: async () => undefined, runId: `r${++n}`, gitHash: 'g', ...over, ...more });
+    /** 탐색부터 봉인까지 — 후보마다 계획을 새로 등록한다 */
+    const full = async (c: RsiCandidate, opts?: { rerunReason?: string }, more: Partial<EvaluationDeps> = {}) => {
+        const p = createPlan(c, input);
+        await runPilot(c, p, deps());
+        return runHoldout(c, p, deps(more), opts);
+    };
+    return { store, opened, ledger, deps, full, splits: () => [...new Set(opened.map((x) => x.split))] };
 }
 
 describe('평가 계획', () => {
     test('판정에 영향을 주는 값이 하나라도 다르면 해시가 다르다', () => {
         const variants: Array<Partial<PlanInput>> = [
-            {}, { seed: 1 }, { holdoutRepeats: 5 }, { pilotRepeats: 2 }, { pilotCasesPerTaskType: 3 }, { budgetTokens: 1_000 }, { excludeStrata: ['browser'] }, { ring0Hash: 'x' }, { protocolDocHash: 'x' },
+            {}, { seed: 1 }, { holdoutRepeats: 5 }, { pilotRepeats: 5 }, { pilotCasesPerTaskType: 3 }, { budgetTokens: 1_000 }, { excludeStrata: ['browser'] }, { ring0Hash: 'x' }, { protocolDocHash: 'x' },
             { models: { pilot: model, holdout: { id: 'm', version: '2' } } }, { models: { pilot: { id: 'n', version: '1' }, holdout: model } }, { prompts: { baseline: 'b2', candidate: 'c' } },
         ];
         const hashes = variants.map((v) => planHash(createPlan(candidate, { ...input, ...v })));
         expect(new Set(hashes).size).toBe(variants.length);
         expect(planHash(createPlan({ ...candidate, id: 'renamed' }, input))).toBe(hashes[0]);
+        // 계보를 바꿔 적으면 다른 계획이다 — 봉인 횟수를 피하려고 나중에 고쳐 적지 못한다
+        for (const over of [{ rubricId: 'rubric-2' }, { parentVersion: 'v1' }]) expect(hashes).not.toContain(planHash(createPlan({ ...candidate, ...over }, input)));
+        expect(createPlan(candidate, input).pilot).toMatchObject({ minNetFixes: RSI_EVAL_DEFAULTS.pilotMinNetFixes, minSignal: RSI_EVAL_DEFAULTS.pilotMinSignal });
     });
 
     test('예산을 주지 않으면 후보가 바꾸는 표면의 상한을 더한다', () => {
@@ -59,6 +80,26 @@ describe('다음 단계로 갈지', () => {
         if (expected === null) expect(stopReason(metrics)).toBeNull();
         else expect(stopReason(metrics)).toMatch(expected);
     });
+
+    const rule = { minNetFixes: 2, minSignal: 0.84 };
+    const p = (over: Partial<RsiEvaluationMetrics>) => ({ ...m({}), fixCount: 3, breakCount: 1, ciLow: -0.05, ciHigh: 0.25, ...over });
+    test.each([
+        ['두 건 이상 더 고치고 폭이 흔들림보다 큼', p({}), null], ['한 건만 더 고침', p({ fixCount: 2 }), /1건 많을 뿐/], ['흔들림에 묻힘', p({ ciLow: -0.2, ciHigh: 0.4 }), /흔들림에 묻힌다/],
+        ['모든 케이스가 똑같이 나아짐', p({ fixCount: 12, breakCount: 0, meanDiff: 1, ciLow: 1, ciHigh: 1 }), null], ['평균이 내려감', p({ meanDiff: -0.1 }), /나빠졌다/], ['끝까지 못 돌림', null, /끝까지/],
+    ] as const)('탐색 — %s', (_n, metrics, expected) => {
+        if (expected === null) expect(pilotStopReason(metrics, rule)).toBeNull();
+        else expect(pilotStopReason(metrics, rule)).toMatch(expected);
+    });
+
+    test('효과 없는 후보가 탐색을 지나가는 일이 드물다 — 평균이 0 보다 큰지만 보면 절반 가까이 지나간다', async () => {
+        const SEEDS = 40;
+        const pilots: EvaluationReport[] = [];
+        for (let seed = 1; seed <= SEEDS; seed++) pilots.push(await runControl('placebo', seed));
+        const looksBetter = pilots.filter((r) => (r.stages[0].summary?.accuracy.meanDiff ?? 0) > 0).length;
+        const passed = pilots.filter((r) => r.stages.length > 1).length;
+        expect(looksBetter / SEEDS).toBeGreaterThan(0.35);
+        expect(passed / SEEDS).toBeLessThan(0.33);
+    });
 });
 
 test('탐색 표본은 작업유형마다 n 건이고 시드로 정해진다', () => {
@@ -68,6 +109,14 @@ test('탐색 표본은 작업유형마다 n 건이고 시드로 정해진다', (
     expect(pick(1)).not.toEqual(pick(2));
     const byType = samplePilotCases(cases, 2, 1).reduce<Record<string, number>>((n, c) => ({ ...n, [c.taskType]: (n[c.taskType] ?? 0) + 1 }), {});
     expect(Object.values(byType)).toEqual([2, 2, 2, 2, 2, 2]);
+});
+
+test('탐색 표본의 에이전트 과제는 정답이 있는 것부터 고른다', () => {
+    const cases = loadPilotCases({ taskTypes: ['agent-task'], excludeStrata: ['browser'] });
+    const graded = (c: (typeof cases)[number]): boolean => c.payload.kind === 'agent-task' && c.payload.case.expectedAnswer !== undefined;
+    expect(cases.some((c) => !graded(c))).toBe(true);
+    for (const seed of [1, 2, 3]) expect(samplePilotCases(cases, RSI_EVAL_DEFAULTS.pilotCasesPerTaskType, seed).every(graded)).toBe(true);
+    expect(samplePilotCases(cases, cases.length, 1)).toHaveLength(cases.length);
 });
 
 describe('봉인이 열리는 조건', () => {
@@ -120,23 +169,82 @@ describe('봉인이 열리는 조건', () => {
         expect(splits()).toEqual(['sealed']);
     });
 
-    test('재지 못한(invalid) 봉인은 다시 돌릴 수 있고, 앵커만 못 쟀으면 앵커부터 잇는다', async () => {
-        const { store, deps } = setup();
+    test('재지 못한(invalid) 봉인·앵커는 사람이 사유를 적어야 다시 돌릴 수 있고, 사유는 원장에 남는다', async () => {
+        const { store, opened, deps } = setup();
+        const rerunReason = '모델 서버가 재시작돼 끊겼다';
         await runPilot(candidate, plan, deps());
         expect((await runHoldout(candidate, plan, deps({ execute: failing('sealed', new Error('끊김')) }))).stages[0].status).toBe('invalid');
-        expect((await runHoldout(candidate, plan, deps({ execute: failing('anchor', new Error('끊김')) }))).stoppedBecause).toMatch(/끝까지/);
-        expect((await runHoldout(candidate, plan, deps())).stages.map((s) => s.split)).toEqual(['anchor']);
+        const seen = opened.length;
+        for (const reason of [undefined, '   ', '그냥']) await expect(runHoldout(candidate, plan, deps(), { rerunReason: reason })).rejects.toThrow(/사유/);
+        expect(opened).toHaveLength(seen);
+        expect((await runHoldout(candidate, plan, deps({ execute: failing('anchor', new Error('끊김')) }), { rerunReason })).stoppedBecause).toMatch(/끝까지/);
+        expect(opened.slice(0, seen).some((x) => x.purpose.includes('재실행'))).toBe(false);
+        expect(opened.slice(seen).every((x) => x.purpose.endsWith(`재실행 사유: ${rerunReason}`))).toBe(true);
+        // 봉인은 마쳤으므로 앵커부터 잇는다 — 이것도 다시 여는 것이라 사유가 있어야 한다
+        await expect(runHoldout(candidate, plan, deps())).rejects.toThrow(/사유/);
+        expect((await runHoldout(candidate, plan, deps(), { rerunReason })).stages.map((s) => s.split)).toEqual(['anchor']);
         expect(store.rows.map((r) => `${r.split}:${r.status}`)).toEqual(['pilot:completed', 'sealed:invalid', 'sealed:completed', 'anchor:invalid', 'anchor:completed']);
+    });
+
+    test('띄어쓰기·문장부호·작업유형만 바꾼 후보는 같은 후보다 — 봉인을 다시 열지 않는다', async () => {
+        const { opened, full } = setup();
+        await full(candidate);
+        const before = opened.length;
+        // 루브릭까지 바꿔 적어도 글이 같으면 막힌다
+        for (const over of [{ instruction: '확인하고, 답한다.' }, { taskTypes: ['agent-task' as const] }, { instruction: '확인하고  답한다', rubricId: 'rubric-2' }]) {
+            await expect(full({ ...candidate, id: 'c2', ...over })).rejects.toThrow(/이미 거쳤다/);
+        }
+        expect(opened).toHaveLength(before);
+    });
+
+    test('같은 루브릭이나 같은 부모에서 나온 후보들은 봉인을 정한 횟수까지만 연다', async () => {
+        const { opened, full } = setup();
+        const variant = (i: number, over: Partial<RsiCandidate> = {}): RsiCandidate => ({ ...candidate, id: `v${i}`, instruction: `확인하고 답한다 ${i}`, ...over });
+        for (let i = 0; i < RSI_MAX_SEALED_OPENINGS - 1; i++) await full(variant(i, { parentVersion: 'p1' }));
+        // 재지 못하고 끝난 것도 봉인을 본 것이라 센다
+        await full(variant(8, { rubricId: 'rubric-2', parentVersion: 'p1' }), undefined, { execute: failing('sealed', new Error('끊김')) });
+        const before = opened.length;
+        await expect(full(variant(9, { rubricId: 'rubric-3', parentVersion: 'p1' }))).rejects.toThrow(/이미 3번 열었다/);
+        expect(opened).toHaveLength(before);
+        // 루브릭만 같은 후보에게는 부모가 달랐던 한 번이 세어지지 않아 한 번 남는다. 계보가 다르면 처음부터 센다
+        await full(variant(10));
+        await expect(full(variant(11))).rejects.toThrow(/이미 3번 열었다/);
+        expect((await full(variant(12, { rubricId: 'rubric-9' }))).stoppedBecause).toBeNull();
     });
 
     test('원장에 적지 못하면 돌리지 않고, 후보가 봉인을 거친 것으로 남지도 않는다', async () => {
         const execute = jest.fn(better);
-        const { store, deps } = setup();
+        const { store, ledger, deps } = setup();
         await runPilot(candidate, plan, deps());
-        await expect(runHoldout(candidate, plan, deps({ execute, ledger: { record: async () => { throw new Error('원장 없음'); } } }))).rejects.toThrow('원장 없음');
+        await expect(runHoldout(candidate, plan, deps({ execute, ledger: { ...ledger, record: async () => { throw new Error('원장 없음'); } } }))).rejects.toThrow('원장 없음');
         expect(execute).not.toHaveBeenCalled();
         expect(store.rows.at(-1)).toMatchObject({ split: 'sealed', status: 'invalid' });
+        // 본 케이스가 없으니 사유도 필요 없다
         expect((await runHoldout(candidate, plan, deps())).stoppedBecause).toBeNull();
+    });
+
+    test('사전 등록은 봉인을 열기 직전에 한다 — 탐색에서는 하지 않고, 등록하지 못하면 봉인도 열지 않고 기록도 남기지 않는다', async () => {
+        const { store, opened, deps } = setup();
+        const seen: Array<[string, string, number]> = [];
+        const preregister: EvaluationDeps['preregister'] = async (c, p) => { seen.push([c.id, planHash(p), opened.length]); };
+        await runPilot(candidate, plan, deps({ preregister }));
+        expect(seen).toEqual([]);
+        await expect(runHoldout(candidate, plan, deps({ preregister: async () => { throw new Error('후보 표에 없는 후보다'); } }))).rejects.toThrow(/후보 표에 없는/);
+        expect([opened.length, store.rows.map((r) => r.split)]).toEqual([0, ['pilot']]);
+        await runHoldout(candidate, plan, deps({ preregister }));
+        expect(seen).toEqual([['c1', planHash(plan), 0]]);
+    });
+
+    test('앵커의 재측정은 계획이 정한다 — 짝 차이로 판정하는 게이트에서는 내려간 것만 다시 재지 않는다', async () => {
+        const [flaky] = loadSplitManifest().cases.filter((c) => c.split === 'anchor' && c.surface === 'agent_task' && c.taskType === 'agent-task').map((c) => c.key);
+        const execute: ArmExecutor = async (r) => (r.split === 'anchor' ? { ...(await better(r)), passed: r.case.key !== flaky || r.arm === 'baseline' || r.repeat > 0 } : better(r));
+        const runs = async (retestAnchorDrops: boolean): Promise<number | undefined> => {
+            const { deps } = setup({ execute });
+            const p = { ...plan, holdout: { ...plan.holdout, retestAnchorDrops } };
+            await runPilot(candidate, p, deps());
+            return (await runHoldout(candidate, p, deps())).stages.at(-1)?.outcomes.find((o) => o.key === flaky)?.runs;
+        };
+        expect([await runs(true), await runs(false)]).toEqual([6, 3]);
     });
 
     test('다른 후보의 계획이나 옛 분할로 만든 계획은 받지 않는다', async () => {
@@ -148,17 +256,20 @@ describe('봉인이 열리는 조건', () => {
     });
 });
 
+/** 이 후보의 봉인·앵커를 10토큰짜리 실행으로 끝까지 돌릴 때 드는 토큰 */
+const HOLDOUT_TOKENS = loadSplitManifest().cases.filter((c) => c.surface === 'agent_task' && c.split !== 'pilot').length * 2 * 3 * 10;
+
 describe('예산이 모자랄 때', () => {
     test('탐색에서 잰 비용으로 끝낼 수 없으면 봉인을 열지 않고, 예산만 올려 다시 등록하면 탐색 결과를 그대로 쓴다', async () => {
-        const small = createPlan(candidate, { ...input, budgetTokens: 400 });
+        const LIMIT = 1_000;
+        const small = createPlan(candidate, { ...input, budgetTokens: LIMIT });
         const { store, deps, splits } = setup();
         const pilot = await runPilot(candidate, small, deps());
-        // 에이전트 표면의 봉인 8건·앵커 4건 × 두 팔 × 반복 3회 × 10토큰
-        const holdoutPairs = loadSplitManifest().cases.filter((c) => c.surface === 'agent_task' && c.split !== 'pilot').length;
-        expect(pilot.holdoutTokens).toEqual({ estimated: holdoutPairs * 2 * 3 * 10, remaining: 400 - pilot.stages[0].spentTokens });
+        // 에이전트 표면의 봉인·앵커 × 두 팔 × 반복 3회 × 10토큰
+        expect(pilot.holdoutTokens).toEqual({ estimated: HOLDOUT_TOKENS, remaining: LIMIT - pilot.stages[0].spentTokens });
         await expect(runHoldout(candidate, small, deps())).rejects.toThrow(/봉인을 열지 않는다/);
         expect([splits(), store.rows.length]).toEqual([[], 1]);
-        expect((await runHoldout(candidate, createPlan(candidate, { ...input, budgetTokens: 5_000 }), deps())).stoppedBecause).toBeNull();
+        expect((await runHoldout(candidate, createPlan(candidate, { ...input, budgetTokens: HOLDOUT_TOKENS + LIMIT }), deps())).stoppedBecause).toBeNull();
     });
 
     test('작업유형마다 비용이 다르면 유형별로 어림한다', () => {
@@ -171,7 +282,7 @@ describe('예산이 모자랄 때', () => {
 });
 
 test('예산은 탐색·봉인·앵커를 나눠 돌려도 이어서 센다', async () => {
-    const LIMIT = 4_000; // 탐색 때의 토큰으로 어림한 봉인·앵커(약 3,500)는 들어가지만 실제로는 모자란다
+    const LIMIT = HOLDOUT_TOKENS + 1_000; // 탐색 때의 토큰으로 어림한 봉인·앵커는 들어가지만 실제로는 모자란다
     const small = createPlan(candidate, { ...input, budgetTokens: LIMIT });
     const { store, deps } = setup();
     const pilot = await runPilot(candidate, small, deps());

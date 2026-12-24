@@ -37,8 +37,9 @@ export interface ToolSignalRow {
 }
 
 const END_KEY_SQL = `'agent_task:' || t.id || ':' || (EXTRACT(EPOCH FROM t.completed_at) * 1000000)::bigint`;
-/** 평가가 만든 작업은 사용자의 작업이 아니다 — 증거에도, 커버리지의 분모에도 넣지 않는다 */
-const notEvalSql = (param: string): string => `NOT starts_with(COALESCE(t.create_idempotency_key, ''), ${param})`;
+/** 평가가 만든 작업은 사용자의 작업이 아니다 — 증거에도, 커버리지의 분모에도 넣지 않는다. starts_with() 는 PostgreSQL 11 부터라 쓰지 않는다 */
+const notEvalSql = (param: string): string => `COALESCE(t.create_idempotency_key, '') NOT LIKE ${param}`;
+const EVAL_TASK_KEY_PATTERN = `${EVAL_TASK_KEY_PREFIX}%`;
 
 export class RsiEvidenceRepository extends BaseRepository {
     /** 한 문장으로 넣는다 — 일부만 들어가는 일이 없다. 이미 있는 dedupe_key 는 건너뛴다. */
@@ -66,7 +67,7 @@ export class RsiEvidenceRepository extends BaseRepository {
                 AND ${notEvalSql('$3')}
                 AND NOT EXISTS (SELECT 1 FROM rsi_evidence e WHERE e.dedupe_key = encode(sha256(convert_to(${END_KEY_SQL}, 'UTF8')), 'hex'))
               ORDER BY t.completed_at LIMIT $2`,
-            [p.lookbackHours, p.limit, EVAL_TASK_KEY_PREFIX],
+            [p.lookbackHours, p.limit, EVAL_TASK_KEY_PATTERN],
         );
         return result.rows;
     }
@@ -97,7 +98,7 @@ export class RsiEvidenceRepository extends BaseRepository {
                FROM agent_tasks t
               WHERE t.status IN ('completed', 'failed', 'cancelled') AND t.completed_at > NOW() - make_interval(hours => $1)
                 AND ${notEvalSql('$2')}`,
-            [hours, EVAL_TASK_KEY_PREFIX],
+            [hours, EVAL_TASK_KEY_PATTERN],
         );
         return { terminal: Number(result.rows[0]?.terminal ?? 0), recorded: Number(result.rows[0]?.recorded ?? 0) };
     }

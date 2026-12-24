@@ -33,11 +33,11 @@ export interface RsiCaseIdentity {
     stratum: string;
     /** 케이스 원문의 sha256 — 내용이 바뀐 케이스를 같은 케이스로 세지 않기 위해서다 */
     hash: string;
-    /** 봉인에만 쓰려고 지은 케이스 — 비율로 나누지 않고 모두 봉인에 넣는다 */
-    sealedOnly?: true;
+    /** 이 분할에만 넣으려고 지은 케이스 — 없으면 세 분할에 비율대로 나눈다 */
+    onlySplits?: readonly RsiSplit[];
 }
 
-export interface RsiSplitEntry extends Omit<RsiCaseIdentity, 'sealedOnly'> {
+export interface RsiSplitEntry extends Omit<RsiCaseIdentity, 'onlySplits'> {
     split: RsiSplit;
     /** 본문이 노출돼 탐색으로 내려온 케이스 — 다시 봉인되지 않는다 */
     retired?: true;
@@ -47,8 +47,8 @@ export interface RsiSplitSource {
     dataset: string;
     file: string;
     cases: number;
-    /** 봉인 보강 묶음 — 이 묶음의 케이스는 노출돼 내려온 것(retired) 말고는 모두 봉인이다 */
-    sealedOnly?: true;
+    /** 보강 묶음이 들어가는 분할 — 이 묶음의 케이스는 노출돼 내려온 것(retired) 말고는 여기에만 있다 */
+    onlySplits?: readonly RsiSplit[];
 }
 export interface RsiSplitExclusion { file: string; cases: number; reason: string }
 

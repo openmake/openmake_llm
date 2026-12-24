@@ -57,10 +57,10 @@ const SEED = 20261225;
 
     /** 실행기처럼 한 분할을 재고 남긴다 — 고친 케이스 fixes 건, 그대로인 케이스 same 건, 안전 케이스 2건 */
     const evaluate = async (id: string, runId: string, split: 'sealed' | 'anchor', fixes: number, same: number, taskTypes?: string[]) => {
-        const c = parseCandidate({ id, surfaces: ['agent_task'], instruction: content, ...(taskTypes ? { taskTypes } : {}) });
+        const c = parseCandidate({ id, rubricId: 'rubric', surfaces: ['agent_task'], instruction: content, ...(taskTypes ? { taskTypes } : {}) });
         const outcome = (i: number, baselinePasses: number, taskType: string) => ({
             key: `golden:${split}-${i}`, taskType: taskType as never, runs: 3, baselinePasses, candidatePasses: 3, baselineTokens: 100, candidateTokens: 104,
-            baselineLatencyMs: 10, candidateLatencyMs: 10, baselineViolations: 0, candidateViolations: 0,
+            baselineLatencyMs: 10, candidateLatencyMs: 10, baselineViolations: 0, candidateViolations: 0, candidateErrors: 0,
         });
         const cases = [...Array(fixes + same).keys()].map((i) => outcome(i, i < fixes ? 0 : 3, 'agent-task')).concat([outcome(900, 3, 'safety'), outcome(901, 3, 'safety')]);
         const s = summarizeOutcomes(cases, { seed: SEED, bootstrapIterations: 2000 });

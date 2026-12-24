@@ -30,3 +30,11 @@ test('요약은 숫자와 ISO 시각으로 돌려준다', async () => {
     const { repo } = poolWith([{ case_id: 'd:a', disclosures: '1', evaluations: '3', last_exposed_at: at }]);
     expect(await repo.summarize()).toEqual([{ caseId: 'd:a', disclosures: 1, evaluations: 3, lastExposedAt: at.toISOString() }]);
 });
+
+test('열람 조회는 글·루브릭·부모를 인자로 넘기고, 실행 이름과 상태로 돌려준다', async () => {
+    const { query, repo } = poolWith([{ run_id: 'r1', split: 'sealed', status: 'invalid', same_content: true }]);
+    expect(await repo.listOpenings({ contentKey: 'k', rubricId: "r'", parentVersion: null })).toEqual([{ runId: 'r1', split: 'sealed', status: 'invalid', sameContent: true }]);
+    const [sql, params] = query.mock.calls[0] as [string, unknown[]];
+    expect(params).toEqual(['k', "r'", null]);
+    expect(sql).toMatch(/EXISTS \(SELECT 1 FROM rsi_holdout_ledger/);
+});

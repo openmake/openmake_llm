@@ -1,7 +1,8 @@
 /**
  * 두 단계 평가 — 탐색 소표본을 먼저 재고, 나아진 후보만 봉인을 연다. 봉인에서 나아졌을 때만 앵커를 연다.
  *
- * 봉인 케이스는 볼 때마다 닳는다(그 점수에 맞춰지기 쉽다). 그래서 가망 없는 후보에는 열지 않고, 같은 내용의 후보에는 한 번만 연다.
+ * 봉인 케이스는 볼 때마다 닳는다(그 점수에 맞춰지기 쉽다). 그래서 가망 없는 후보에는 열지 않고, 같은 글의 후보에는 한 번만 열고,
+ * 한 루브릭이나 한 부모에서 나온 후보들이 여는 횟수를 함께 센다 — 조금씩 고쳐 여러 번 열면 효과가 없어도 언젠가 통과한다.
  * 무엇을 어떤 조건으로 잴지(EvaluationPlan)는 돌리기 전에 정하고 그 해시를 기록에 남긴다 — 결과를 보고 조건을 바꾸면 해시가 달라진다.
  *
  * 승격 판정은 하지 않는다. 여기서 나온 숫자를 승격 게이트가 읽는다.
@@ -10,18 +11,27 @@
  */
 import { createHash } from 'crypto';
 import { getConfig } from '../../config/env';
+import { RSI_GATE_VERSION } from '../../config/rsi-gate';
 import type { RsiEvaluationFinish, RsiEvaluationMetrics, RsiEvaluationRow, RsiEvaluationStart } from '../../data/repositories/rsi-evaluation-repository';
-import { candidateFilter, candidateHash, type RsiCandidate } from './candidate';
+import type { HoldoutLineage, HoldoutOpening } from '../../data/repositories/rsi-holdout-ledger-repository';
+import { candidateFilter, candidateHash, contentKey, type RsiCandidate } from './candidate';
 import type { RsiEvalCase } from './case-catalog';
 import { derivedSeed, runPairedEvaluation, TokenBudget, type ArmExecutor, type PairedRunResult } from './paired-runner';
 import { loadPilotCases } from './pilot-cases';
 import { HOLDOUT_EVALUATOR, openHoldoutCases, type HoldoutLedgerWriter } from './sealed-cases';
-import { RSI_EVAL_DEFAULTS, RSI_MIN_HOLDOUT_REPEATS } from './settings';
+import { RSI_EVAL_DEFAULTS, RSI_MAX_SEALED_OPENINGS, RSI_MIN_HOLDOUT_REPEATS, RSI_RERUN_REASON_MIN_CHARS } from './settings';
 import { loadSplitManifest, splitManifestHash } from './split-manifest';
-import { HOLDOUT_SPLITS, matchesFilter, type HoldoutSplit, type RsiSplit, type RsiTaskType } from './split-types';
+import { HOLDOUT_SPLITS, matchesFilter, type HoldoutSplit, type RsiCaseFilter, type RsiSplit, type RsiTaskType } from './split-types';
 
-const PLAN_VERSION = 1;
+const PLAN_VERSION = 3;
+/**
+ * 앵커를 "한 건도 깨지면 안 된다" 로 보는 게이트(1판)에서는 반복 안에서 갈리며 내려간 케이스를 더 잰다. 짝 차이의 하한으로 보는 게이트(2판부터)에서는
+ * 하지 않는다 — 내려간 것만 다시 재면 차이가 후보에게 유리하게 치우친다(효과가 없어도 +2~4%p).
+ */
+const RETEST_ANCHOR_DROPS = RSI_GATE_VERSION < 2;
 const STATUS_REASON_MAX_CHARS = 300;
+/** 95% 구간의 너비 = 표준오차 × 이 값 */
+const CI_WIDTH_IN_SE = 2 * 1.96;
 
 export interface PlannedModel { id: string; version: string }
 
@@ -29,6 +39,10 @@ export interface PlannedModel { id: string; version: string }
 export interface EvaluationPlan {
     version: number;
     candidateHash: string;
+    /** 같은 글인지 보는 해시와 계보 — 봉인을 다시 열거나 너무 자주 여는 것을 이 값으로 찾는다 */
+    contentKey: string;
+    rubricId: string;
+    parentVersion: string | null;
     surfaces: readonly string[];
     taskTypes: readonly string[] | null;
     excludeStrata: readonly string[];
@@ -38,8 +52,8 @@ export interface EvaluationPlan {
     ring0Hash: string | null;
     baselinePromptHash: string;
     candidatePromptHash: string;
-    pilot: { model: PlannedModel; repeats: number; casesPerTaskType: number };
-    holdout: { model: PlannedModel; repeats: number };
+    pilot: { model: PlannedModel; repeats: number; casesPerTaskType: number; minNetFixes: number; minSignal: number };
+    holdout: { model: PlannedModel; repeats: number; retestAnchorDrops: boolean };
     seed: number;
     budgetTokens: number;
     bootstrapIterations: number;
@@ -69,6 +83,9 @@ export function createPlan(candidate: RsiCandidate, input: PlanInput): Evaluatio
     const plan: EvaluationPlan = {
         version: PLAN_VERSION,
         candidateHash: candidateHash(candidate),
+        contentKey: contentKey(candidate),
+        rubricId: candidate.rubricId,
+        parentVersion: candidate.parentVersion ?? null,
         surfaces: candidate.surfaces,
         taskTypes: candidate.taskTypes ?? null,
         excludeStrata: [...(input.excludeStrata ?? [])].sort(),
@@ -81,8 +98,10 @@ export function createPlan(candidate: RsiCandidate, input: PlanInput): Evaluatio
             model: input.models.pilot,
             repeats: input.pilotRepeats ?? RSI_EVAL_DEFAULTS.pilotRepeats,
             casesPerTaskType: input.pilotCasesPerTaskType ?? RSI_EVAL_DEFAULTS.pilotCasesPerTaskType,
+            minNetFixes: RSI_EVAL_DEFAULTS.pilotMinNetFixes,
+            minSignal: RSI_EVAL_DEFAULTS.pilotMinSignal,
         },
-        holdout: { model: input.models.holdout, repeats: input.holdoutRepeats ?? RSI_EVAL_DEFAULTS.holdoutRepeats },
+        holdout: { model: input.models.holdout, repeats: input.holdoutRepeats ?? RSI_EVAL_DEFAULTS.holdoutRepeats, retestAnchorDrops: RETEST_ANCHOR_DROPS },
         seed: input.seed ?? RSI_EVAL_DEFAULTS.seed,
         budgetTokens: input.budgetTokens ?? defaultBudgetTokens(candidate),
         bootstrapIterations: RSI_EVAL_DEFAULTS.bootstrapIterations,
@@ -108,12 +127,24 @@ export interface EvaluationStore {
     listByCandidate(candidateHash: string): Promise<RsiEvaluationRow[]>;
 }
 
+/** 노출 원장 — 적고, 같은 글·같은 계보의 후보가 연 적이 있는지 본다 */
+export interface HoldoutLedger extends HoldoutLedgerWriter {
+    listOpenings(lineage: HoldoutLineage): Promise<HoldoutOpening[]>;
+}
+
 export interface EvaluationDeps {
     execute: ArmExecutor;
     store: EvaluationStore;
-    ledger: HoldoutLedgerWriter;
+    ledger: HoldoutLedger;
+    /**
+     * 봉인을 열기 직전에 후보와 계획을 사전 등록한다(프로토콜 7절). 등록하지 못했거나 이미 등록한 것과 다르면 던지고, 봉인은 열리지 않는다 —
+     * 승격 게이트는 등록이 없거나 봉인보다 늦은 평가를 물리므로, 등록 없이 열면 봉인만 닳는다.
+     */
+    preregister: (candidate: RsiCandidate, plan: EvaluationPlan) => Promise<void>;
     runId: string;
     gitHash: string | null;
+    /** 대조 시험의 가상 케이스 — 주면 평가셋의 본문을 읽지 않고 이것으로 돈다. 실제 모델 평가에는 주지 않는다 */
+    virtualCases?: (split: RsiSplit, filter: RsiCaseFilter) => RsiEvalCase[];
 }
 
 export interface StageResult extends PairedRunResult { split: RsiSplit }
@@ -135,12 +166,32 @@ export function stopReason(m: Pick<RsiEvaluationMetrics, 'meanDiff' | 'verdict' 
     return m.meanDiff > 0 ? null : '기준보다 나아지지 않았다';
 }
 
-/** PURE: 탐색 소표본 — 작업유형마다 시드로 고른 n 건 */
+/**
+ * PURE: 탐색에서 봉인으로 갈 만한가 — 위 조건에 더해, 나아진 폭이 흔들림보다 크다. 탐색은 표본이 작아 평균 차이가 0 보다 크다는 것만으로는
+ * 효과 없는 후보의 절반 가까이가 지나간다. 표준오차는 기록에 남는 95% 구간에서 되짚는다 — 봉인을 열 때 기록만으로 같은 판정을 다시 내린다.
+ */
+export function pilotStopReason(
+    m: Pick<RsiEvaluationMetrics, 'meanDiff' | 'verdict' | 'safetyDelta' | 'fixCount' | 'breakCount' | 'ciLow' | 'ciHigh'> | null,
+    rule: Pick<EvaluationPlan['pilot'], 'minNetFixes' | 'minSignal'>,
+): string | null {
+    const stop = stopReason(m);
+    if (stop || !m) return stop;
+    const net = m.fixCount - m.breakCount;
+    if (net < rule.minNetFixes) return `고친 케이스가 깨진 것보다 ${net}건 많을 뿐이다 — ${rule.minNetFixes}건 이상이어야 흔들림과 가른다`;
+    const signal = m.meanDiff / ((m.ciHigh - m.ciLow) / CI_WIDTH_IN_SE);
+    return signal < rule.minSignal ? `나아진 폭이 흔들림에 묻힌다(표준오차의 ${signal.toFixed(2)}배, 기준 ${rule.minSignal}배)` : null;
+}
+
+/** 정답 없이 끝난 것만 보는 과제 — "모르겠습니다" 로도 통과해 지침의 차이가 드러나지 않는다 */
+const hasAnswerKey = ({ payload }: RsiEvalCase): boolean => payload.kind !== 'agent-task' || payload.case.expectedAnswer !== undefined;
+
+/** PURE: 탐색 소표본 — 작업유형마다 시드로 고른 n 건. 정답이 있는 과제부터 고른다 */
 export function samplePilotCases(cases: readonly RsiEvalCase[], perTaskType: number, seed: number): RsiEvalCase[] {
     const byType = new Map<RsiTaskType, RsiEvalCase[]>();
     for (const c of cases) byType.set(c.taskType, [...(byType.get(c.taskType) ?? []), c]);
     const rank = (c: RsiEvalCase): number => derivedSeed(seed, 'pilot', c.key);
-    return [...byType.values()].flatMap((xs) => xs.sort((a, b) => rank(a) - rank(b)).slice(0, perTaskType)).sort((a, b) => (a.key < b.key ? -1 : 1));
+    const order = (a: RsiEvalCase, b: RsiEvalCase): number => Number(hasAnswerKey(b)) - Number(hasAnswerKey(a)) || rank(a) - rank(b);
+    return [...byType.values()].flatMap((xs) => xs.sort(order).slice(0, perTaskType)).sort((a, b) => (a.key < b.key ? -1 : 1));
 }
 
 function toMetrics(r: PairedRunResult): RsiEvaluationMetrics | null {
@@ -177,7 +228,7 @@ async function runStage(split: RsiSplit, candidate: RsiCandidate, plan: Evaluati
     }
     const result = await runPairedEvaluation({
         cases, split, instruction: candidate.instruction, execute: deps.execute, model: stage.model.id, repeats: stage.repeats, seed: plan.seed, budget,
-        bootstrapIterations: plan.bootstrapIterations, maxExcludedRatio: plan.maxExcludedRatio, retestFlakyDrops: split === 'anchor',
+        bootstrapIterations: plan.bootstrapIterations, maxExcludedRatio: plan.maxExcludedRatio, retestFlakyDrops: split === 'anchor' && plan.holdout.retestAnchorDrops,
     });
     await deps.store.finish(deps.runId, split, {
         status: result.status, statusReason: result.statusReason?.slice(0, STATUS_REASON_MAX_CHARS) ?? null, plannedCases: result.plannedCases,
@@ -216,9 +267,10 @@ export async function runPilot(candidate: RsiCandidate, plan: EvaluationPlan, de
     assertPlan(candidate, plan);
     const budget = budgetFor(plan, await deps.store.listByCandidate(plan.candidateHash));
     const filter = candidateFilter(candidate, plan.excludeStrata);
-    const pilot = await runStage('pilot', candidate, plan, budget, deps, async () => samplePilotCases(loadPilotCases(filter), plan.pilot.casesPerTaskType, plan.seed));
+    const pilot = await runStage('pilot', candidate, plan, budget, deps, async () => samplePilotCases(
+        deps.virtualCases?.('pilot', filter) ?? loadPilotCases(filter), plan.pilot.casesPerTaskType, plan.seed));
     return {
-        protocolHash: planHash(plan), stages: [pilot], stoppedBecause: stopReason(toMetrics(pilot)),
+        protocolHash: planHash(plan), stages: [pilot], stoppedBecause: pilotStopReason(toMetrics(pilot), plan.pilot),
         ...(pilot.outcomes.length ? { holdoutTokens: { estimated: estimateHoldoutTokens(toCaseResults(pilot), plan, candidate, HOLDOUT_SPLITS), remaining: budget.remaining } } : {}),
     };
 }
@@ -226,20 +278,35 @@ export async function runPilot(candidate: RsiCandidate, plan: EvaluationPlan, de
 /**
  * 봉인 → 앵커 평가. 같은 계획으로 탐색을 통과한 기록이 있어야 하고(예산만 올려 다시 등록한 계획은 같은 계획으로 본다), 봉인을 이미 거친 후보는
  * 받지 않는다. 남은 예산으로 끝내지 못할 것 같으면 열지 않는다 — 도중에 멈추면 판정 없이 봉인만 본 셈이 된다.
- * invalid(재지 못함)로 끝난 평가는 판정을 내지 않았으므로 다시 돌릴 수 있다. 봉인을 마친 뒤 앵커만 못 쟀으면 앵커부터 잇는다.
+ * 봉인을 마친 뒤 앵커만 못 쟀으면 앵커부터 잇는다.
+ *
+ * invalid(재지 못함)로 끝난 평가는 판정을 내지 않았지만 케이스는 봤고 케이스별 수도 남았다. 다시 돌리려면 사람이 사유(rerunReason)를 적어야 하고,
+ * 그 사유는 케이스를 열기 전에 원장에 남는다. 같은 글·같은 계보의 열람은 원장으로 센다.
  */
-export async function runHoldout(candidate: RsiCandidate, plan: EvaluationPlan, deps: EvaluationDeps): Promise<EvaluationReport> {
+export async function runHoldout(candidate: RsiCandidate, plan: EvaluationPlan, deps: EvaluationDeps, opts: { rerunReason?: string } = {}): Promise<EvaluationReport> {
     assertPlan(candidate, plan);
     const protocolHash = planHash(plan);
     const rows = await deps.store.listByCandidate(plan.candidateHash);
     const pilot = rows.filter((r) => r.split === 'pilot' && r.protocolHash === planHash({ ...plan, budgetTokens: r.budgetTokens }) && r.status === 'completed').at(-1);
     if (!pilot) throw new Error('같은 계획으로 끝낸 탐색 평가가 없다 — 봉인을 열지 않는다');
-    const pilotStop = stopReason(pilot.metrics);
+    const pilotStop = pilotStopReason(pilot.metrics, plan.pilot);
     if (pilotStop) throw new Error(`탐색을 통과하지 못한 후보다(${pilotStop}) — 봉인을 열지 않는다`);
     const used = (split: HoldoutSplit): RsiEvaluationRow | undefined => rows.find((r) => r.split === split && r.status !== 'invalid');
     const sealedBefore = used('sealed');
-    if (used('anchor') || (sealedBefore && (sealedBefore.status !== 'completed' || sealedBefore.protocolHash !== protocolHash))) {
-        throw new Error('이 후보는 봉인 평가를 이미 거쳤다 — 고친 후보는 새 후보로 탐색부터 다시 한다');
+    const openings = await deps.ledger.listOpenings({ contentKey: plan.contentKey, rubricId: plan.rubricId, parentVersion: plan.parentVersion });
+    const sameContent = openings.filter((o) => o.sameContent);
+    if (used('anchor') || (sealedBefore && (sealedBefore.status !== 'completed' || sealedBefore.protocolHash !== protocolHash))
+        || sameContent.some((o) => o.status !== 'invalid' && o.runId !== sealedBefore?.runId)) {
+        throw new Error('이 후보(또는 띄어쓰기·문장부호·범위만 다른 같은 글)는 봉인 평가를 이미 거쳤다 — 고친 후보는 새 후보로 탐색부터 다시 한다');
+    }
+    const sealedOpenings = openings.filter((o) => o.split === 'sealed').length;
+    if (!sealedBefore && sealedOpenings >= RSI_MAX_SEALED_OPENINGS) {
+        throw new Error(`같은 루브릭이나 같은 부모에서 나온 후보들이 봉인을 이미 ${sealedOpenings}번 열었다(상한 ${RSI_MAX_SEALED_OPENINGS}번) — 더 열면 효과가 없어도 통과하는 후보가 나온다`);
+    }
+    const rerun = sameContent.some((o) => o.status === 'invalid');
+    const reason = opts.rerunReason?.trim() ?? '';
+    if (rerun && reason.length < RSI_RERUN_REASON_MIN_CHARS) {
+        throw new Error(`재지 못하고 끝난 봉인·앵커 평가가 있다 — 다시 열려면 사람이 사유를 ${RSI_RERUN_REASON_MIN_CHARS}자 이상 적어야 한다(원장에 남는다)`);
     }
 
     const budget = budgetFor(plan, rows);
@@ -247,12 +314,15 @@ export async function runHoldout(candidate: RsiCandidate, plan: EvaluationPlan, 
     if (needed > budget.remaining) {
         throw new Error(`남은 예산 ${budget.remaining} 토큰으로는 봉인·앵커(약 ${needed})를 끝낼 수 없다 — 봉인을 열지 않는다. 예산을 올린 계획을 다시 등록해야 한다`);
     }
-    const run = (split: HoldoutSplit): Promise<StageResult> => runStage(split, candidate, plan, budget, deps, () => openHoldoutCases(
+    const filter = candidateFilter(candidate, plan.excludeStrata);
+    const purpose = (split: HoldoutSplit): string => `${split} 쌍 평가${rerun ? ` — 재실행 사유: ${reason}` : ''}`;
+    const run = (split: HoldoutSplit): Promise<StageResult> => runStage(split, candidate, plan, budget, deps, async () => deps.virtualCases?.(split, filter) ?? openHoldoutCases(
         split,
-        { exposedTo: HOLDOUT_EVALUATOR, exposure: 'evaluation', purpose: `${split} 쌍 평가`, candidateId: candidate.id, runId: deps.runId },
+        { exposedTo: HOLDOUT_EVALUATOR, exposure: 'evaluation', purpose: purpose(split), candidateId: candidate.id, runId: deps.runId },
         deps.ledger,
-        candidateFilter(candidate, plan.excludeStrata),
+        filter,
     ));
+    await deps.preregister(candidate, plan);
     const stages: StageResult[] = [];
     let sealedMetrics = sealedBefore?.metrics ?? null;
     if (!sealedBefore) {
