@@ -91,7 +91,8 @@ export * from "./browser-site-policy";
 export * from "./browser-flow";
 /** 백그라운드 작업 위임 의도 (웹 자동 위임·서버 위임 도구 공용 판정). */
 export {
-  TASK_DELEGATE_INTENT_PATTERNS,
   detectPresentationChatIntent,
+  hasTaskDelegateIntent,
+  needsTaskSandbox,
 } from "./task-delegate-intent";
 export { isFileDeliverableRequest } from "./file-deliverable-request";

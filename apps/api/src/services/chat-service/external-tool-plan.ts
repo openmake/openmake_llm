@@ -17,11 +17,12 @@
 import { getActiveChatTurnIntegrations } from './turn-integrations';
 import {
     ARTIFACT_REQUEST_SUPPRESSED_TOOLS,
-    TASK_DELEGATE_INTENT_PATTERNS,
     SPAWN_INTENT_PATTERNS, CHAT_TOOL_INTENT_GATE_ENABLED,
     PLAN_INTENT_PATTERNS, CHAT_ASK_USER,
 } from '../../config/runtime-limits';
 import { INSTALL_TOOL_NAME } from '../../config/install';
+import { getTaskSandboxConfig } from '../../config/task-sandbox';
+import { hasTaskDelegateIntent, needsTaskSandbox } from '@openmake/config';
 import { detectInstallIntent, installTalkOf, picksAfterReading, type InstallIntent } from './install-intent';
 import { buildChatDelegateTool } from './chat-delegate';
 import { buildAskUserTool } from './ask-user';
@@ -54,8 +55,19 @@ export function detectOrchestrationIntents(message: string | undefined): Orchest
     const msg = message ?? '';
     return {
         contributedTools: contributedOrchestrationTools().filter((t) => t.detectIntent(msg)).map((t) => t.name),
-        taskDelegate: TASK_DELEGATE_INTENT_PATTERNS.some((re) => re.test(msg)),
+        taskDelegate: hasTaskDelegateIntent(msg),
     };
+}
+
+/**
+ * 이 턴에 실제로 보일 배정 의도 — 맡겨도 할 수 없는 턴이면 위임 도구를 보이지 않는다(위임 확정과 같은 조건, confirmed-delegation).
+ * 작업은 로그인한 사용자만 만들 수 있다. 파일·코드 실행은 샌드박스에서만 되지만, 조사처럼 도구만 쓰는 백그라운드 일은 샌드박스 없이도 된다.
+ */
+export function offeredOrchestration(intents: OrchestrationIntents, req: Pick<ChatMessageRequest, 'message' | 'userId' | 'enabledTools'>): OrchestrationIntents {
+    if (!intents.taskDelegate) return intents;
+    const offered = !!req.userId && req.userId !== 'guest' && req.enabledTools?.[DELEGATE_AGENT_TASK_TOOL_NAME] !== false
+        && (getTaskSandboxConfig().enabled || !needsTaskSandbox(req.message ?? ''));
+    return offered ? intents : { ...intents, taskDelegate: false };
 }
 
 type PresetToolCalls = ReadonlyArray<{ name: string; args: Record<string, unknown> }>;

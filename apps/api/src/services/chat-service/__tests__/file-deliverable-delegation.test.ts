@@ -198,6 +198,30 @@ describe('작업 카드를 그리지 않는 클라이언트(iOS·REST·디스코
     });
 });
 
+describe('맡겨도 할 수 없는 턴에는 위임 도구를 보이지 않는다 — 위임 확정과 같은 조건', () => {
+    const offers = async (req: Parameters<typeof chat>[0]) => {
+        const { calls } = await chat({ taskCards: undefined, ...req });
+        const guided = JSON.stringify(calls[0].messages).includes(DELEGATE_AGENT_TASK_TOOL_NAME);
+        const shown = calls[0].tools?.some((t) => t.function.name === DELEGATE_AGENT_TASK_TOOL_NAME) ?? false;
+        expect(guided).toBe(shown); // 안내문만 남아 없는 도구를 부르게 하지 않는다
+        return shown;
+    };
+
+    it('샌드박스가 꺼진 서버 — 파일 제작은 보이지 않고, 도구만 쓰는 백그라운드 일은 보인다', async () => {
+        expect(await offers({ message: '엑셀 파일을 만들어줘' })).toBe(true);
+        process.env.TASK_SANDBOX_ENABLED = 'false';
+        expect(await offers({ message: '엑셀 파일을 만들어줘' })).toBe(false);
+        expect(await offers({ message: '스크립트를 실행해줘' })).toBe(false);
+        expect(await offers({ message: '백그라운드로 경쟁사를 조사해줘' })).toBe(true);
+        expect(await offers({ message: '백그라운드로 매출을 엑셀 파일로 만들어줘' })).toBe(false);
+    });
+
+    it('로그인하지 않았거나 위임 도구를 끈 턴', async () => {
+        for (const userId of [undefined, 'guest']) expect(await offers({ message: '백그라운드로 경쟁사를 조사해줘', userId })).toBe(false);
+        expect(await offers({ message: '엑셀 파일을 만들어줘', enabledTools: { delegate_agent_task: false } })).toBe(false);
+    });
+});
+
 it('웹 검색을 켠 턴은 검색을 작업이 한다고 알린다', async () => {
     const line = '이 답변에서는 검색하지 않았어요';
     expect((await chat({ message: MAKE_PPTX, attachments: { images: [IMAGE] } }, { webSearchOn: true })).content).toContain(line);

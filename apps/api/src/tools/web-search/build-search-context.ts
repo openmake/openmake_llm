@@ -25,7 +25,8 @@ import { performWebSearch } from './search-orchestrator';
 import { cleanSearchQuery } from './query-cleaner';
 import { formatSearchSources, toSourceRefs } from './format-sources';
 import type { SearchSourceRef } from './types';
-import { ARTIFACT_INTENT_PATTERNS, REPORT_INTENT_PATTERNS, TASK_DELEGATE_INTENT_PATTERNS, WEB_SEARCH_INJECTION } from '../../config/runtime-limits';
+import { ARTIFACT_INTENT_PATTERNS, REPORT_INTENT_PATTERNS, WEB_SEARCH_INJECTION } from '../../config/runtime-limits';
+import { hasTaskDelegateIntent } from '@openmake/config';
 import { getStaleDataWarning } from '../../config/stale-data-warning';
 import {
     CURRENT_EVENTS_KEYWORDS,
@@ -53,7 +54,7 @@ function preSearchQuery(message: string, hasUserUrls: boolean): string | undefin
 
 /** PURE: 결과물(파일·문서·아티팩트·보고서)을 만들어 달라는 말인가 — 채팅이 이미 쓰는 산출물 의도 목록 그대로 */
 function asksForDeliverable(message: string): boolean {
-    return [TASK_DELEGATE_INTENT_PATTERNS, ARTIFACT_INTENT_PATTERNS, REPORT_INTENT_PATTERNS].some((list) => list.some((re) => re.test(message)));
+    return hasTaskDelegateIntent(message) || [ARTIFACT_INTENT_PATTERNS, REPORT_INTENT_PATTERNS].some((list) => list.some((re) => re.test(message)));
 }
 
 interface BuildWebSearchContextResult {
