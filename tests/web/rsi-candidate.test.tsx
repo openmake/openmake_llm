@@ -1,0 +1,214 @@
+/**
+ * RSI 후보 상세(승인 화면) — 결정에 필요한 것이 한 화면에 있고, 단추는 서버의 `actions` 만 따르며, 사유 없이는 아무것도 보내지 않는다.
+ */
+import './dom-before-react';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import React from 'react';
+import { fail, mount, ok, type Routes, type View } from './install-harness';
+import { BASE, confirmWith, detail, dialog, frame, GATED_ACTIONS, gate, observed, promoted, routes, testId } from './rsi-fixtures';
+import { CandidateDetail } from '../../apps/web/components/admin/rsi/candidate-detail';
+import type { RsiCandidateDetail } from '../../apps/web/lib/rsi-admin';
+import en from '../../apps/web/messages/en.json';
+import ko from '../../apps/web/messages/ko.json';
+
+const t = ko.adminRsi;
+const PATH = `${BASE}/candidates/12`;
+
+const open = (data: RsiCandidateDetail | (() => Response), over: Routes = {}, options = {}) =>
+  mount(frame(<CandidateDetail id="12" />), routes({ [`GET ${PATH}`]: typeof data === 'function' ? data : () => ok(data), ...over }), options);
+const action = (v: View, name: string) => v.window.document.querySelector<HTMLButtonElement>(`button[data-action="${name}"]`);
+const posts = (v: View) => v.calls.filter((c) => c.method === 'POST').map((c) => ({ path: c.path, body: c.body }));
+const reads = (v: View) => v.calls.filter((c) => c.method === 'GET' && c.path === PATH).length;
+
+test('승인 화면: 증거·루브릭·더해지는 글·평가·게이트 여섯 조건·범위·만료일이 한 화면에 있다', async () => {
+  const v = await open(detail());
+  try {
+    const doc = v.window.document;
+    const text = v.text();
+    for (const part of ['고칠 파일을 먼저 읽는다', '있는 파일을 고칠 때', '새 파일을 만들 때는 아니다', '빈 폴더에서 시작', '사용자가 덮어쓰라고 함']) assert.ok(text.includes(part), `루브릭: ${part}`);
+    assert.ok(text.includes('사용자 3명에게서 나온 신호 14건') && text.includes('tool=edit_file error_kind=not_found'), '증거 요약');
+    assert.ok(text.includes(t.signals.tool_error) && text.includes(t.scopeTypes.task_type) && text.includes('sandbox:interactive'));
+    assert.match(text, /2027/, '만료일');
+    // 더해지는 글 — 줄마다 +, 프롬프트에 들어가는 글은 그대로
+    assert.equal(doc.querySelectorAll('[data-diff="added"] > div').length, 2);
+    assert.equal(doc.querySelector('[data-diff="removed"]'), null);
+    assert.equal(testId(v, 'rsi-prompt-block')!.textContent, detail().diff.prompt_block);
+    // 평가 — 95% 구간, 토큰·지연·안전 변화, 고친·깨진 케이스(깨진 것은 펼쳐 둔다)
+    for (const part of ['+9%p', '+2%p ~ +16%p', '+4%', '-2%', '기준 1 → 후보 0 (안전 5건)', '43 / 44', '6 / 1 / 36']) assert.ok(text.includes(part), `평가: ${part}`);
+    assert.equal(doc.querySelector<HTMLDetailsElement>('[data-cases="broken"]')!.open, true);
+    assert.match(doc.querySelector('[data-cases="broken"]')!.textContent!, /agent-task\/case-b/);
+    assert.match(doc.querySelector('[data-cases="fixed"]')!.textContent!, /agent-task\/case-a/);
+    assert.deepEqual([...doc.querySelectorAll('[data-condition]')].map((c) => [c.getAttribute('data-condition'), c.getAttribute('data-result')]),
+      ['sealed', 'anchor', 'safety', 'cost', 'form', 'preregistration'].map((id) => [id, 'pass']));
+    assert.deepEqual(v.intlErrors, []);
+  } finally { await v.cleanup(); }
+});
+
+test('승인: 사유가 없으면 막히고, 적으면 보내고 상세를 다시 읽는다', async () => {
+  let approved = false;
+  const v = await open(() => ok(approved ? promoted() : detail()), { [`POST ${PATH}/approve`]: () => { approved = true; return ok({ id: '12', status: 'approved', step: 'approved' }); } });
+  try {
+    assert.equal(action(v, 'approve')!.disabled, false);
+    assert.equal(action(v, 'judge'), null, '판정이 끝났으면 판정 단추를 두지 않는다');
+    await v.click(action(v, 'approve')!);
+    assert.ok(dialog(v)!.textContent!.includes(t.actions.approveConfirm), '아직 아무에게도 적용되지 않는다고 알린다');
+    const submit = dialog(v)!.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    assert.equal(submit.disabled, true);
+    await v.click(submit);
+    assert.deepEqual(posts(v), []);
+    const before = reads(v);
+    await confirmWith(v, '근거가 충분함');
+    await v.until(() => action(v, 'advance') !== null, '승인 뒤 단추');
+    assert.deepEqual(posts(v), [{ path: `${PATH}/approve`, body: { reason: '근거가 충분함' } }]);
+    assert.ok(reads(v) > before, '상세를 다시 읽는다');
+    assert.equal(action(v, 'approve'), null);
+    assert.deepEqual(v.intlErrors, []);
+  } finally { await v.cleanup(); }
+});
+
+test('게이트를 통과하지 못한 후보: 승인이 꺼져 있고 까닭과 실패한 조건이 보인다. 거부는 된다', async () => {
+  const v = await open(detail({
+    gate: gate({ verdict: 'reject' }, { sealed: ['interval_below_margin'], preregistration: ['mismatch:model_id', 'brand_new_code'] }),
+    actions: { ...GATED_ACTIONS, approve: { allowed: false, blocked_by: 'gate_not_passed' } },
+  }));
+  try {
+    assert.equal(action(v, 'approve')!.disabled, true);
+    assert.equal(v.window.document.getElementById(action(v, 'approve')!.getAttribute('aria-describedby')!)!.textContent, t.blocked.gate_not_passed);
+    await v.click(action(v, 'approve')!);
+    assert.equal(dialog(v), null);
+    assert.equal(action(v, 'reject')!.disabled, false);
+    const failed = v.window.document.querySelector('[data-condition="preregistration"]')!;
+    assert.equal(failed.getAttribute('data-result'), 'fail');
+    assert.match(failed.textContent!, /등록본과 다름: model_id.*brand_new_code/, '모르는 코드는 그대로');
+    assert.ok(v.text().includes(t.reasons.interval_below_margin));
+    assert.deepEqual(v.intlErrors, []);
+  } finally { await v.cleanup(); }
+});
+
+test('판정 전 후보와 `actions` 가 없는 응답: 승인할 수 없다', async () => {
+  const v = await open(detail({ gate: null, evaluations: [], actions: { ...GATED_ACTIONS, judge: { allowed: true, blocked_by: null }, approve: { allowed: false, blocked_by: 'not_judged' } } }, { status: 'draft', verdict: null }),
+    { [`POST ${PATH}/judge`]: () => ok({ id: '12', status: 'gated', step: null, verdict: 'pass' }) });
+  try {
+    assert.equal(action(v, 'approve')!.disabled, true);
+    assert.ok(v.text().includes(t.blocked.not_judged) && v.text().includes(t.detail.notJudged) && v.text().includes(t.evaluation.empty));
+    assert.equal(v.window.document.querySelectorAll('[data-condition][data-result="none"]').length, 6);
+    await v.click(action(v, 'judge')!);
+    await confirmWith(v, '평가가 끝남');
+    assert.deepEqual(posts(v), [{ path: `${PATH}/judge`, body: { reason: '평가가 끝남' } }]);
+  } finally { await v.cleanup(); }
+
+  const bare = await open(detail({ actions: undefined }));
+  try {
+    for (const name of ['approve', 'reject', 'judge']) assert.equal(action(bare, name)!.disabled, true, name);
+  } finally { await bare.cleanup(); }
+});
+
+test('사람이 볼 것이 있는 후보(review): 교환비를 보이고 승인 확인에서 그 조건을 모두 다시 알린다', async () => {
+  const review = { cost: ['tokens_over_limit'], anchor: ['anchor_repeated_break'] } as Record<string, string[]>;
+  const conditions = gate().conditions.map((c) => (review[c.id] ? { ...c, result: 'review' as const, reasons: review[c.id] } : c));
+  const v = await open(detail({ gate: gate({ verdict: 'review', conditions, exchange: { success_gain_pp: 9, pp_per_token_percent: 0.7, pp_per_latency_percent: null } }) }));
+  try {
+    assert.match(v.text(), /성공률 \+9%p · 토큰 1%에 0\.7%p/);
+    assert.ok(!v.text().includes('지연 1%에'), '늘지 않은 쪽은 뺀다');
+    await v.click(action(v, 'approve')!);
+    for (const part of [t.actions.approveReview, `${t.conditions.cost}: ${t.reasons.tokens_over_limit}`, `${t.conditions.anchor}: ${t.reasons.anchor_repeated_break}`]) assert.ok(dialog(v)!.textContent!.includes(part), part);
+  } finally { await v.cleanup(); }
+});
+
+test('승인한 뒤: 넓히기·되돌리기는 화면에 보인 단계를 보내고, 강등은 되돌릴 수 없다고 알린다', async () => {
+  const v = await open(promoted({ promotion: { ...promoted().promotion!, observed: observed() } }), {
+    [`POST ${PATH}/advance`]: () => ok({}), [`POST ${PATH}/rollback`]: () => ok({}), [`POST ${PATH}/demote`]: () => ok({}),
+  });
+  try {
+    assert.equal(action(v, 'advance')!.textContent, `넓히기 → ${t.steps.canary_opt_in}`);
+    assert.ok(v.text().includes('관리자부터'), '단계 기록의 사유');
+    assert.ok(v.text().includes('83%') && v.text().includes('기준 86% · -3%p'), '기준선 대비');
+    for (const [name, reason] of [['advance', '지표가 좋음'], ['rollback', '조금 더 봄'], ['demote', '효과 없음']]) {
+      await v.click(action(v, name)!);
+      if (name === 'demote') assert.ok(dialog(v)!.textContent!.includes(t.actions.demoteConfirm));
+      await confirmWith(v, reason);
+      await v.until(() => dialog(v) === null, `${name} 닫힘`);
+    }
+    assert.deepEqual(posts(v), [
+      { path: `${PATH}/advance`, body: { reason: '지표가 좋음', to: 'canary:opt_in' } },
+      { path: `${PATH}/rollback`, body: { reason: '조금 더 봄', to: 'approved' } },
+      { path: `${PATH}/demote`, body: { reason: '효과 없음' } },
+    ]);
+    assert.deepEqual(v.intlErrors, []);
+  } finally { await v.cleanup(); }
+});
+
+test('모두에게 넓힐 때는 참여하지 않은 사용자에게도 적용된다고 알린다', async () => {
+  const base = promoted();
+  const v = await open({ ...base, actions: { ...base.actions, advance: { allowed: true, blocked_by: null, to: 'canary:all' } } });
+  try {
+    await v.click(action(v, 'advance')!);
+    assert.ok(dialog(v)!.textContent!.includes(t.actions.advanceEveryone));
+  } finally { await v.cleanup(); }
+});
+
+test('그사이 상태가 바뀌었으면(409): 대화상자를 닫고 서버의 까닭을 보이고 상세를 다시 읽는다', async () => {
+  const v = await open(promoted(), { [`POST ${PATH}/advance`]: () => fail(409, 'CONFLICT', '이미 다른 단계로 바뀌었습니다') });
+  try {
+    await v.click(action(v, 'advance')!);
+    const before = reads(v);
+    await confirmWith(v, '넓힘');
+    await v.until(() => testId(v, 'rsi-actions')!.querySelector('[role="alert"]') !== null, '까닭');
+    assert.match(testId(v, 'rsi-actions')!.querySelector('[role="alert"]')!.textContent!, /이미 다른 단계로 바뀌었습니다/);
+    assert.equal(dialog(v), null);
+    assert.ok(reads(v) > before);
+  } finally { await v.cleanup(); }
+});
+
+test('물린 후보: 거부한 단계·사유와 관리자가 적은 글을 보인다', async () => {
+  const v = await open(detail({
+    rejection: { stage: 'admin', reasons: ['rejected', 'sealed:no_gain'], note: '<b>근거 부족</b>', created_at: '2026-12-25T01:00:00.000Z' },
+    actions: { ...GATED_ACTIONS, approve: { allowed: false, blocked_by: 'already_decided' }, reject: { allowed: false, blocked_by: 'already_decided' } },
+  }, { status: 'rejected' }));
+  try {
+    assert.ok(v.text().includes(t.rejectionStages.admin) && v.text().includes(`${t.conditions.sealed}: ${t.reasons.no_gain}`));
+    assert.ok(v.text().includes('<b>근거 부족</b>'), '글자 그대로');
+    assert.equal(action(v, 'reject')!.disabled, true);
+  } finally { await v.cleanup(); }
+});
+
+test('신뢰할 수 없는 글: 지침·루브릭·증거의 HTML 과 주소를 글자로만 그린다', async () => {
+  const evil = '<script>x</script><a href="https://evil.example">눌러</a> https://evil.example \u{E0041}';
+  const v = await open(detail({
+    rubric: { ...detail().rubric!, behavior: evil, counterexamples: [evil] },
+    diff: { mode: 'replace', removed: evil, added: evil, prompt_block: null },
+    evidence: { ...detail().evidence!, kinds: [{ signal_type: 'tool_error', outcome: 'failure', count: 1, detail: { tool: evil } }] },
+  }, { hypothesis: evil }));
+  try {
+    const doc = v.window.document;
+    assert.equal(doc.querySelectorAll('script, a[href*="evil"]').length, 0);
+    assert.ok(doc.querySelectorAll('[data-hidden-char]').length >= 5, '태그 글자(U+E0041)를 드러낸다');
+    assert.ok(doc.querySelector('[data-diff="removed"]') && v.text().includes(t.detail.diffReplace));
+    assert.equal(testId(v, 'rsi-prompt-block'), null);
+  } finally { await v.cleanup(); }
+});
+
+test('없는 후보는 찾을 수 없다고, 읽지 못하면 오류로 보인다', async () => {
+  const v = await open(() => fail(404, 'NOT_FOUND', 'x'));
+  try {
+    await v.until(() => v.text().includes(t.detail.notFound), '없음');
+    assert.equal(v.window.document.querySelector('[role="alert"]'), null);
+    assert.equal(v.window.document.querySelector('a[href="/admin/rsi"]')!.textContent!.trim(), t.detail.back);
+  } finally { await v.cleanup(); }
+  const broken = await open(() => fail(500, 'INTERNAL', '읽지 못함'));
+  try {
+    await broken.until(() => broken.window.document.querySelector('[role="alert"]') !== null, '오류');
+    assert.equal(action(broken, 'approve'), null);
+  } finally { await broken.cleanup(); }
+});
+
+test('영어 문구로도 빠짐없이 그린다', async () => {
+  for (const data of [detail(), promoted({ promotion: { ...promoted().promotion!, observed: observed({ baseline: null, state: 'collecting' }) } })]) {
+    const v = await open(data, {}, { locale: 'en', messages: en });
+    try {
+      assert.ok(v.text().includes(en.adminRsi.detail.evidence) && v.text().includes(en.adminRsi.conditions.preregistration));
+      assert.deepEqual(v.intlErrors, []);
+    } finally { await v.cleanup(); }
+  }
+});
