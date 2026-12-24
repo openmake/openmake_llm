@@ -4608,6 +4608,7 @@
       "released": "停止を解除しました。"
     },
     "queue": {
+      "outdated": "判定が古い · 再測定が必要",
       "status": "状態",
       "allStatuses": "すべての状態",
       "withCount": "{name} ({count})",
@@ -4751,6 +4752,11 @@
       "reasonHint": "必須です。監査ログに残ります。",
       "cancel": "キャンセル",
       "failed": "処理できませんでした。"
+    },
+    "refused": {
+      "rubric_has_candidate": "このルーブリックはすでに候補になっています。候補の画面で決めてください。",
+      "cycle_running": "すでに実行中のサイクルがあります。終わってから開始してください。",
+      "suggestion_decided": "すでに決定済みか、対象の指針が適用から外れました。一覧を読み込み直しました。"
     },
     "blocked": {
       "unknown": "現在は実行できません。",

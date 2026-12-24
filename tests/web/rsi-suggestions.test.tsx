@@ -132,6 +132,25 @@ test('결정한 제안: 누가 왜 정했는지와 생긴 후보를 보이고 �
   } finally { await v.cleanup(); }
 });
 
+test('강등하면 후보는 `expired` 로 닫힌다 — 어느 쪽을 강등했는지 확실하면 만료가 아니라 강등이라고 적는다', async () => {
+  const ended = (id: string, status = 'expired') => member(id, { status });
+  const cases: Array<[RsiSuggestion, string[]]> = [
+    [conflict({ status: 'accepted', members: [ended('31', 'active'), ended('32')] }), [t.statuses.active, t.statuses.demoted]],
+    // 남은 쪽도 나중에 닫혔으면 가릴 수 없다
+    [conflict({ status: 'accepted', members: [ended('31'), ended('32')] }), [t.statuses.expired, t.statuses.expired]],
+    [retire('unused', { status: 'accepted', members: [ended('31')] }), [t.statuses.demoted]],
+    [retire('unused', { status: 'dismissed', members: [ended('31')] }), [t.statuses.expired]],
+    [merge({ status: 'accepted', draft: null, members: [ended('31'), ended('32', 'active')] }), [t.statuses.expired, t.statuses.active]],
+  ];
+  for (const [item, labels] of cases) {
+    const v = await open(<SuggestionsView />, { [LIST]: () => ok({ suggestions: [item] }) });
+    try {
+      const rows = [...card(v, item.id)!.querySelectorAll('[data-member]')];
+      assert.deepEqual(rows.map((r) => labels.find((l) => r.textContent!.includes(l))), labels, `${item.kind} ${item.status}`);
+    } finally { await v.cleanup(); }
+  }
+});
+
 test('정리 제안과 이슈 초안을 섞지 않는다 — 아직 모르는 종류는 보이되 물리기만 둔다', async () => {
   const mixed = { [LIST]: () => ok({ suggestions: [issue(), retire(), suggestion('9', 'split')] }) };
   const v = await open(<SuggestionsView />, mixed);

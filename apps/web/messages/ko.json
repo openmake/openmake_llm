@@ -4608,6 +4608,7 @@
       "released": "중단을 풀었습니다."
     },
     "queue": {
+      "outdated": "판정이 낡음 · 다시 재야 함",
       "status": "상태",
       "allStatuses": "모든 상태",
       "withCount": "{name} ({count})",
@@ -4751,6 +4752,11 @@
       "reasonHint": "필수입니다. 감사 기록에 남습니다.",
       "cancel": "취소",
       "failed": "처리하지 못했습니다."
+    },
+    "refused": {
+      "rubric_has_candidate": "이미 후보로 옮겨진 루브릭입니다. 후보에서 결정하세요.",
+      "cycle_running": "이미 돌고 있는 사이클이 있습니다. 끝난 뒤에 다시 시작하세요.",
+      "suggestion_decided": "이미 결정됐거나, 그사이 대상 지침이 적용에서 빠졌습니다. 목록을 다시 불러왔습니다."
     },
     "blocked": {
       "unknown": "지금은 할 수 없습니다.",

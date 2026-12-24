@@ -4608,6 +4608,7 @@
       "released": "已解除停止。"
     },
     "queue": {
+      "outdated": "判定已过时 · 需重新测量",
       "status": "状态",
       "allStatuses": "全部状态",
       "withCount": "{name}（{count}）",
@@ -4751,6 +4752,11 @@
       "reasonHint": "必填，会保留在审计日志中。",
       "cancel": "取消",
       "failed": "处理失败。"
+    },
+    "refused": {
+      "rubric_has_candidate": "此评分准则已转为候选。请在候选中作出决定。",
+      "cycle_running": "已有周期正在运行。请在其结束后再启动。",
+      "suggestion_decided": "此建议已有决定，或其指引已不再应用。列表已重新加载。"
     },
     "blocked": {
       "unknown": "目前无法执行。",

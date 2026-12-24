@@ -86,6 +86,8 @@ export interface RsiCandidate {
   hypothesis: string;
   verdict: RsiVerdict | null;
   judged_at: string | null;
+  /** 통과했지만 그 뒤에 규칙이 바뀌어 승인할 수 없다 */
+  judgment_outdated?: boolean;
   step: string | null;
   step_changed_at: string | null;
   /** 일시 중지한 때 — 단계는 그대로인데 아무에게도 실리지 않는다 */
@@ -264,7 +266,8 @@ export interface RsiCandidateDetail {
   promotion: {
     id: string; step: string; approved_by: string; approved_at: string; step_changed_at: string; paused_at?: string | null;
     /** `event` 는 `paused`·`resumed` — 단계가 바뀐 줄이면 null */
-    history: Array<{ step: string; event?: string | null; by: string; at: string; reason: string | null }>;
+    /** `reasons`·`observed` 는 감시가 내리거나 멈춘 까닭의 코드와 그때의 수치다 */
+    history: Array<{ step: string; event?: string | null; by: string; at: string; reason: string | null; reasons?: string[]; observed?: RsiObserved | null }>;
     observed: RsiObserved | null;
   } | null;
   rejection: { stage: string; reasons: string[]; note: string | null; created_at: string } | null;
@@ -299,7 +302,7 @@ export interface RsiMetrics {
     }>;
     /** `live` 는 그 범위에서 적용 중인 지침, `overflow` 는 그 기간에 양이 넘쳐 다 싣지 못한 채팅 턴·작업의 수. v2.8 부터 지침이 걸린 수(`turns`)와 넘침이 잦은지(`crowded`)도 온다 */
     scopes: Array<{ surface: string; scope: RsiScope; live: number; overflow: number; turns?: number; crowded?: boolean }>;
-    demotions: Array<{ candidate_id: string; at: string; from: string | null; by: string | null; reasons: string[]; note: string | null }>;
+    demotions: Array<{ candidate_id: string; at: string; from: string | null; by: string | null; reasons: string[]; note: string | null; observed?: RsiObserved | null }>;
   };
   expiry: {
     expired: number; demoted: number; auto_demoted: number;
@@ -348,6 +351,7 @@ const readSuggestions = (status: string, kind?: string) =>
     ({ suggestions: list(suggestions).map(completeSuggestion).filter((s) => (s.kind === ISSUE) === (kind === ISSUE)) }));
 
 const completeObserved = (o: RsiObserved | null | undefined): RsiObserved | null => (o ? { ...o, violations: list(o.violations) } : null);
+const completeCause = <T extends { reasons?: string[]; observed?: RsiObserved | null }>(r: T) => ({ ...r, reasons: list(r.reasons), observed: completeObserved(r.observed) });
 const completeDetail = (d: RsiCandidateDetail): RsiCandidateDetail => ({
   ...d,
   candidate: completeCandidate(d.candidate),
@@ -361,7 +365,7 @@ const completeDetail = (d: RsiCandidateDetail): RsiCandidateDetail => ({
     conditions: list(d.gate.conditions).map((c) => ({ ...c, reasons: list(c.reasons) })),
     breaks: { ...d.gate.breaks, sealed: list(d.gate.breaks?.sealed), anchor: list(d.gate.breaks?.anchor), anchor_repeated: list(d.gate.breaks?.anchor_repeated) },
   } : null,
-  promotion: d.promotion ? { ...d.promotion, history: list(d.promotion.history), observed: completeObserved(d.promotion.observed) } : null,
+  promotion: d.promotion ? { ...d.promotion, history: list(d.promotion.history).map(completeCause), observed: completeObserved(d.promotion.observed) } : null,
   rejection: d.rejection ? { ...d.rejection, reasons: list(d.rejection.reasons) } : null,
   lineage: d.lineage ? { ...d.lineage, edges: list(d.lineage.edges).filter((e) => e?.from && e.to) } : null,
 });
@@ -378,7 +382,7 @@ const completeMetrics = (m: RsiMetrics): RsiMetrics => ({
     paused: m.canary?.paused ?? 0,
     scopes: list(m.canary?.scopes).map((s) => ({ ...s, scope: s.scope ?? NO_SCOPE })),
     live:list(m.canary?.live).map((l) => ({ ...l, scope: l.scope ?? NO_SCOPE, observed: completeObserved(l.observed) })),
-    demotions: list(m.canary?.demotions).map((d) => ({ ...d, reasons: list(d.reasons) })),
+    demotions: list(m.canary?.demotions).map(completeCause),
   },
   expiry: { ...m.expiry, expiring: list(m.expiry?.expiring) },
 });
@@ -386,9 +390,11 @@ const completeMetrics = (m: RsiMetrics): RsiMetrics => ({
 /** 그사이 상태가 바뀌어 할 수 없게 된 요청 — 같은 물음을 다시 보내도 되지 않는다 */
 export const isRsiConflict = (e: unknown): e is ApiError => e instanceof ApiError && e.status === 409;
 
-/** 그사이 전체 적용 중단이 켜져 막힌 요청 */
-export const isKillSwitchConflict = (e: unknown): boolean =>
-  isRsiConflict(e) && (e.body as { error?: { code?: unknown } } | null | undefined)?.error?.code === "RSI_KILL_SWITCH_ENGAGED";
+/** 거절한 까닭의 코드 — `RSI_ALREADY_DECIDED` 면 `already_decided`. 까닭을 코드로 주지 않는 서버면 null */
+export function rsiConflictCode(e: unknown): string | null {
+  const code = isRsiConflict(e) ? (e.body as { error?: { code?: unknown } } | null | undefined)?.error?.code : null;
+  return typeof code === "string" && code.startsWith("RSI_") ? code.slice("RSI_".length).toLowerCase() : null;
+}
 
 /**
  * 조회 — 경로가 없으면(404) null. `key` 는 그 응답이 꼭 갖는 필드로, 없으면 다른 모양의 응답이라 역시 null 이다.

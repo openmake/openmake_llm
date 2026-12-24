@@ -10,14 +10,13 @@ import Link from "next/link";
 import { keepPreviousData, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { Copy } from "lucide-react";
 import { Button, Card, CardContent, CardHeader, CardTitle, NativeSelect, StatusBadge, type StatusTone } from "@/components/ui/primitives";
-import { useErrorText } from "@/lib/error-text";
 import {
   isRsiConflict, RSI_IDLE_DAYS, RSI_SUGGESTION_STATUSES, RsiAdminApi, rsiKeys,
   type RsiSuggestion, type RsiSuggestionList, type RsiSuggestionMember, type RsiSuggestionOutcome,
 } from "@/lib/rsi-admin";
 import { notify } from "@/lib/toast";
 import { candidateHref } from "./candidate-queue";
-import { Actor, CandidateStatusBadge, ReasonDialog, RsiEmpty, RsiQuery, ScopeLabel, UntrustedText, useRsiFormat } from "./rsi-ui";
+import { Actor, CandidateStatusBadge, ReasonDialog, RsiEmpty, RsiQuery, ScopeLabel, UntrustedText, useRefusalText, useRsiFormat } from "./rsi-ui";
 
 const OPEN = "open";
 const TONE: Record<string, StatusTone> = { open: "accent", accepted: "success", dismissed: "neutral" };
@@ -48,7 +47,7 @@ function Decisions({ status, onStatus, query, statuses, empty, emptyFiltered, on
   children: (item: RsiSuggestion, ask: Ask) => ReactNode;
 }) {
   const { t, label } = useRsiFormat();
-  const errorText = useErrorText();
+  const refusal = useRefusalText();
   const client = useQueryClient();
   const [asking, setAsking] = useState<Asking | null>(null);
 
@@ -62,7 +61,7 @@ function Decisions({ status, onStatus, query, statuses, empty, emptyFiltered, on
     } catch (e) {
       // 그사이 다른 관리자가 결정했거나 지침이 내려갔다 — 닫고 새 상태를 보인다
       if (!isRsiConflict(e)) throw e;
-      notify({ tone: "error", message: errorText(e, t("dialog.failed")) || t("dialog.failed") });
+      notify({ tone: "error", message: refusal(e) });
     }
     setAsking(null);
     await client.invalidateQueries({ queryKey: rsiKeys.all });
@@ -160,13 +159,15 @@ function GuidanceSuggestion({ item: s, ask }: { item: RsiSuggestion; ask: Ask })
     title: t("suggestions.demote", { id: m.candidate_id }), done: t("suggestions.demoteDone"),
     description: <><p>{t("suggestions.demoteConfirm")}</p><UntrustedText text={m.content} className={`block ${GUIDANCE_TEXT}`} /></>,
   });
+  // 여기서 강등한 지침은 거부 원장에 남지 않게 `expired` 로 닫힌다. 닫힌 것이 하나뿐이면 그것이 강등한 쪽이다
+  const closed = s.status === "accepted" && s.kind !== "merge" ? s.members.filter((m) => m.status === "expired") : [];
   const members = (
     <ul className={s.kind === "conflict" ? "grid gap-3 md:grid-cols-2" : "space-y-3"}>
       {s.members.map((m) => (
         <li key={m.candidate_id} data-member={m.candidate_id} className="flex min-w-0 flex-col rounded-md border border-border px-3 py-2.5">
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
             <Link href={candidateHref(m.candidate_id)} className="font-medium text-accent hover:underline">#{m.candidate_id}</Link>
-            <CandidateStatusBadge status={m.status} />
+            <CandidateStatusBadge status={closed.length === 1 && closed[0] === m ? "demoted" : m.status} />
             <span className="text-muted">{label("kinds", m.kind)}</span>
             {m.target && <UntrustedText text={m.target} className="break-all font-mono text-muted" />}
             {!s.scope && <ScopeLabel scope={m.scope} />}

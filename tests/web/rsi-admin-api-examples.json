@@ -61,6 +61,7 @@
         "hypothesis": "파일을 고치기 전에 읽으면 편집 실패가 준다",
         "verdict": "pass",
         "judged_at": "2026-12-25T01:00:00.000Z",
+        "judgment_outdated": false,
         "step": null,
         "step_changed_at": null,
         "paused_at": null,
@@ -85,6 +86,7 @@
       "hypothesis": "파일을 고치기 전에 읽으면 편집 실패가 준다",
       "verdict": "pass",
       "judged_at": "2026-12-25T01:00:00.000Z",
+      "judgment_outdated": false,
       "step": null,
       "step_changed_at": null,
       "paused_at": null,
@@ -266,14 +268,18 @@
           "event": null,
           "by": "<사용자 id>",
           "at": "…",
-          "reason": "…"
+          "reason": "…",
+          "reasons": [],
+          "observed": null
         },
         {
           "step": "canary:admin",
           "event": null,
           "by": "<사용자 id>",
           "at": "…",
-          "reason": "…"
+          "reason": "…",
+          "reasons": [],
+          "observed": null
         }
       ],
       "observed": null
@@ -437,7 +443,8 @@
           "reasons": [
             "success_drop"
           ],
-          "note": "…"
+          "note": "…",
+          "observed": null
         }
       ],
       "scopes": [

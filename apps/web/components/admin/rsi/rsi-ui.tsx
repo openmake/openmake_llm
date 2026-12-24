@@ -12,7 +12,7 @@ import { toBcp47 } from "@/i18n/config";
 import { formatFull } from "@/lib/date-format";
 import { useErrorText } from "@/lib/error-text";
 import { cn } from "@/lib/utils";
-import { RSI_GATE_CONDITIONS, RSI_REASON_MAX, type RsiConfig, type RsiScope } from "@/lib/rsi-admin";
+import { RSI_GATE_CONDITIONS, RSI_REASON_MAX, rsiConflictCode, type RsiConfig, type RsiObserved, type RsiScope } from "@/lib/rsi-admin";
 
 /* ── 신뢰할 수 없는 글 ───────────────────────────────────── */
 
@@ -179,6 +179,42 @@ export function RsiFact({ name, children }: { name: string; children: ReactNode 
 export function Actor({ by }: { by: string | null | undefined }) {
   const { actor } = useRsiFormat();
   return <UntrustedText text={actor(by)} />;
+}
+
+/** 거절된 까닭 가운데 다른 자리에 이미 글이 있는 것 */
+const REFUSED_KEYS: Record<string, string> = {
+  changed: "actions.changed", kill_switch_engaged: "actions.stoppedMeanwhile",
+  cycle_disabled: "cycleBlocked.disabled", cycle_same_model_critic: "cycleBlocked.same_model_critic",
+};
+
+/** 실패한 요청의 까닭 — 거절(409)이면 서버의 코드를 화면의 말로 푼다. 코드가 없거나 모르는 코드면 서버의 문장 그대로다 */
+export function useRefusalText(): (e: unknown) => string {
+  const { t } = useRsiFormat();
+  const errorText = useErrorText();
+  return (e) => {
+    const code = rsiConflictCode(e);
+    const key = code && [REFUSED_KEYS[code], `refused.${code}`, `blocked.${code}`].find((k) => k && t.has(k));
+    return key ? t(key) : errorText(e, t("dialog.failed")) || t("dialog.failed");
+  };
+}
+
+/** 단계를 바꾼 까닭 — 감시가 바꾼 것은 코드와 그때의 수치로 화면의 말로 적는다. 사람이 바꿨거나 수치가 없는 기록이면 `children` */
+export function StageCause({ by, reasons = [], observed, children }: { by: string | null; reasons?: string[]; observed?: RsiObserved | null; children: ReactNode }) {
+  const { t, reason, int, pct, tokens } = useRsiFormat();
+  if (!by?.startsWith("system:") || !observed || reasons.length === 0 || reasons.some((code) => reason(code) === code)) return <>{children}</>;
+  const { baseline: base } = observed;
+  const numbers: Record<string, string> = {
+    safety_event: t("paused.eventsValue", { events: int(observed.safety_events), users: int(observed.safety_users) }),
+    success_drop: `${pct(base?.success_rate)} → ${pct(observed.success_rate)}`,
+    denial_rise: `${pct(base?.denial_rate)} → ${pct(observed.denial_rate)}`,
+    tokens_rise: `${tokens(base?.median_tokens)} → ${tokens(observed.median_tokens)}`,
+  };
+  return (
+    <span data-testid="rsi-stage-cause">
+      {reasons.map((code) => <span key={code} className="block">{reason(code)}{numbers[code] && ` (${numbers[code]})`}</span>)}
+      <span className="block text-muted">{t("canary.samples")} {int(observed.samples)}</span>
+    </span>
+  );
 }
 
 export function ReasonList({ codes }: { codes: string[] }) {

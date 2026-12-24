@@ -4608,6 +4608,7 @@
       "released": "Der Stopp ist aufgehoben."
     },
     "queue": {
+      "outdated": "Veraltet · neu messen",
       "status": "Status",
       "allStatuses": "Alle Status",
       "withCount": "{name} ({count})",
@@ -4751,6 +4752,11 @@
       "reasonHint": "Erforderlich. Wird im Audit-Protokoll gespeichert.",
       "cancel": "Abbrechen",
       "failed": "Vorgang nicht möglich."
+    },
+    "refused": {
+      "rubric_has_candidate": "Aus dieser Rubrik ist bereits ein Kandidat entstanden. Entscheiden Sie beim Kandidaten.",
+      "cycle_running": "Es läuft bereits ein Zyklus. Starten Sie den nächsten, wenn er beendet ist.",
+      "suggestion_decided": "Darüber wurde bereits entschieden oder der Hinweis ist nicht mehr aktiv. Die Liste wurde neu geladen."
     },
     "blocked": {
       "unknown": "Derzeit nicht möglich.",

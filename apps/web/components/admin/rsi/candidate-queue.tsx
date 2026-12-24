@@ -80,7 +80,7 @@ function QueueTable({ candidates }: { candidates: RsiCandidate[] }) {
                 <CandidateStatusBadge status={c.status} /> <PausedBadge at={c.paused_at} />
                 {c.status === "canary" && c.step && <span className="mt-1 block text-xs text-muted">{label("steps", c.step)}</span>}
               </Td>
-              <Td className="whitespace-nowrap">{c.verdict ? <VerdictBadge value={c.verdict} group="verdicts" /> : <span className="text-xs text-muted">{t("queue.notJudged")}</span>}</Td>
+              <Td className="whitespace-nowrap">{c.verdict ? <><VerdictBadge value={c.verdict} group="verdicts" />{c.judgment_outdated && <span className="mt-1 block text-xs text-warn">{t("queue.outdated")}</span>}</> : <span className="text-xs text-muted">{t("queue.notJudged")}</span>}</Td>
               <Td className="min-w-24 text-xs">{date(c.created_at)}</Td>
               <Td className="min-w-24 text-xs">{date(c.expires_at)}</Td>
             </tr>

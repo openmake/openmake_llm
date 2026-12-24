@@ -4608,6 +4608,7 @@
       "released": "The stop is released."
     },
     "queue": {
+      "outdated": "Outdated · measure again",
       "status": "Status",
       "allStatuses": "All statuses",
       "withCount": "{name} ({count})",
@@ -4751,6 +4752,11 @@
       "reasonHint": "Required. It is kept in the audit log.",
       "cancel": "Cancel",
       "failed": "Couldn't complete this."
+    },
+    "refused": {
+      "rubric_has_candidate": "This rubric already became a candidate. Decide on the candidate instead.",
+      "cycle_running": "A cycle is already running. Start another when it finishes.",
+      "suggestion_decided": "This was already decided, or its guidance is no longer in use. The list has been reloaded."
     },
     "blocked": {
       "unknown": "Not available right now.",

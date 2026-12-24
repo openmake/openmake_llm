@@ -9,10 +9,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { Button, Card, CardContent, CardHeader, CardTitle, Input, StatusBadge, type StatusTone } from "@/components/ui/primitives";
 import { CLIENT_TIMING } from "@/lib/config";
-import { useErrorText } from "@/lib/error-text";
 import { RSI_METRICS_DEFAULT_DAYS, RsiAdminApi, rsiKeys, type RsiConfig, type RsiCycle } from "@/lib/rsi-admin";
 import { notify } from "@/lib/toast";
-import { RsiEmpty, RsiFact, RsiQuery, UntrustedText, useRsiFormat } from "./rsi-ui";
+import { RsiEmpty, RsiFact, RsiQuery, UntrustedText, useRefusalText, useRsiFormat } from "./rsi-ui";
 
 const RUNNING = "running";
 const SAME_MODEL = "same_model_critic";
@@ -37,7 +36,7 @@ export function CycleRuns({ config }: { config: RsiConfig | null | undefined }) 
 
 function RunCard({ max, blocked }: { max: number; blocked: string | null }) {
   const { t, label, int } = useRsiFormat();
-  const errorText = useErrorText();
+  const refusal = useRefusalText();
   const client = useQueryClient();
   const id = useId();
   const [budget, setBudget] = useState("");
@@ -57,8 +56,7 @@ function RunCard({ max, blocked }: { max: number; blocked: string | null }) {
       notify({ tone: "success", message: t("cycles.started", { id: started }) });
       setBudget("");
     } catch (err) {
-      // 이미 도는 것이 있거나 모델 배정에 막혔으면 서버가 까닭을 문장으로 준다
-      setError(errorText(err, t("dialog.failed")) || t("dialog.failed"));
+      setError(refusal(err));
     } finally {
       setBusy(false);
     }
