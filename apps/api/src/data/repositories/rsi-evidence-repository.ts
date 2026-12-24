@@ -1,0 +1,104 @@
+/**
+ * @module data/repositories/rsi-evidence-repository
+ * @description `rsi_evidence`(242) 적재·보존 정리와, 증거로 옮길 끝난 에이전트 작업 읽기. 정규화·마스킹은 rsi/evidence-ledger 가 한다.
+ */
+import type { EvidenceRow } from '../../rsi/evidence-types';
+import type { AgentTaskStepDenial } from '../../services/agent-task/step-denial';
+import { BaseRepository } from './base-repository';
+
+/** 끝난 작업 한 건 — 본문(goal·result)은 읽지 않는다 */
+export interface TerminalTaskRow {
+    id: string;
+    user_id: string | null;
+    status: 'completed' | 'failed' | 'cancelled';
+    model: string | null;
+    error: string | null;
+    failure_class: string | null;
+    completion_path: string | null;
+    judge_verdict: string | null;
+    verification_status: string | null;
+    executor: string | null;
+    unattended_origin: string | null;
+    completed_at: Date;
+    /** 이 종료의 열쇠 — 다시 실행해 다시 끝나면 새 열쇠가 된다 */
+    end_key: string;
+}
+
+export interface ToolSignalRow {
+    task_id: string;
+    tool_name: string | null;
+    denial: AgentTaskStepDenial | null;
+    /** 분류에만 쓰는 오류 글 앞부분 — 저장하지 않는다 */
+    error_head: string | null;
+    created_at: Date;
+}
+
+const END_KEY_SQL = `'agent_task:' || t.id || ':' || (EXTRACT(EPOCH FROM t.completed_at) * 1000000)::bigint`;
+
+export class RsiEvidenceRepository extends BaseRepository {
+    /** 한 문장으로 넣는다 — 일부만 들어가는 일이 없다. 이미 있는 dedupe_key 는 건너뛴다. */
+    async insertMany(rows: readonly EvidenceRow[]): Promise<number> {
+        if (rows.length === 0) return 0;
+        const result = await this.query(
+            `INSERT INTO rsi_evidence (ts, user_id, surface, source, signal_type, outcome, scope_type, scope_id, agent_id, model_id, task_ref, masked_payload, hash, dedupe_key)
+             SELECT ts, user_id, surface, source, signal_type, outcome, scope_type, scope_id, agent_id, model_id, task_ref, masked_payload, hash, dedupe_key
+               FROM jsonb_to_recordset($1::jsonb) AS r(ts timestamptz, user_id text, surface text, source text, signal_type text, outcome text,
+                    scope_type text, scope_id text, agent_id text, model_id text, task_ref text, masked_payload jsonb, hash text, dedupe_key text)
+             ON CONFLICT (dedupe_key) DO NOTHING`,
+            [JSON.stringify(rows)],
+        );
+        return result.rowCount ?? 0;
+    }
+
+    /** 아직 증거로 옮기지 않은 끝난 작업 — 오래된 것부터. */
+    async listUnrecordedTerminalTasks(p: { lookbackHours: number; limit: number }): Promise<TerminalTaskRow[]> {
+        const result = await this.query<TerminalTaskRow>(
+            `SELECT t.id, t.user_id, t.status, t.model, t.error, t.failure_class, t.completion_path, t.judge_verdict, t.verification_status,
+                    t.executor, t.unattended_origin, t.completed_at, ${END_KEY_SQL} AS end_key
+               FROM agent_tasks t
+              WHERE t.status IN ('completed', 'failed', 'cancelled')
+                AND t.completed_at > NOW() - make_interval(hours => $1)
+                AND NOT EXISTS (SELECT 1 FROM rsi_evidence e WHERE e.dedupe_key = encode(sha256(convert_to(${END_KEY_SQL}, 'UTF8')), 'hex'))
+              ORDER BY t.completed_at LIMIT $2`,
+            [p.lookbackHours, p.limit],
+        );
+        return result.rows;
+    }
+
+    /** 작업들의 도구 오류·거절 스텝 — 같은 작업이 이미 옮긴 앞선 종료까지의 스텝은 뺀다. */
+    async listToolSignals(taskIds: readonly string[]): Promise<ToolSignalRow[]> {
+        if (taskIds.length === 0) return [];
+        const result = await this.query<ToolSignalRow>(
+            `SELECT s.task_id, s.tool_name, s.denial, CASE WHEN s.denial IS NULL THEN LEFT(s.content, 500) END AS error_head, s.created_at
+               FROM agent_task_steps s
+               JOIN agent_tasks t ON t.id = s.task_id
+              WHERE s.task_id = ANY($1::text[]) AND s.step_type = 'tool_result'
+                AND (s.denial IS NOT NULL OR s.content LIKE 'Error:%')
+                AND s.created_at <= t.completed_at
+                AND s.created_at > COALESCE((SELECT MAX(e.ts) FROM rsi_evidence e
+                                              WHERE e.task_ref = s.task_id AND e.surface = 'agent_task' AND e.signal_type = 'task_outcome'), '-infinity'::timestamptz)
+              ORDER BY s.created_at`,
+            [[...taskIds]],
+        );
+        return result.rows;
+    }
+
+    /** 끝난 작업 가운데 결과 증거가 있는 비율의 분자·분모 — Phase 1 통과 기준(95%) 측정용 */
+    async agentTaskCoverage(hours: number): Promise<{ terminal: number; recorded: number }> {
+        const result = await this.query<{ terminal: string; recorded: string }>(
+            `SELECT COUNT(*)::text AS terminal,
+                    COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM rsi_evidence e
+                                                    WHERE e.dedupe_key = encode(sha256(convert_to(${END_KEY_SQL}, 'UTF8')), 'hex')))::text AS recorded
+               FROM agent_tasks t
+              WHERE t.status IN ('completed', 'failed', 'cancelled') AND t.completed_at > NOW() - make_interval(hours => $1)`,
+            [hours],
+        );
+        return { terminal: Number(result.rows[0]?.terminal ?? 0), recorded: Number(result.rows[0]?.recorded ?? 0) };
+    }
+
+    /** 보존 기간이 지난 증거를 지운다. 신호 시각은 클라이언트가 정하므로 기록한 때를 기준으로 한다. */
+    async purge(retentionDays: number): Promise<number> {
+        const result = await this.query('DELETE FROM rsi_evidence WHERE recorded_at < NOW() - make_interval(days => $1)', [retentionDays]);
+        return result.rowCount ?? 0;
+    }
+}

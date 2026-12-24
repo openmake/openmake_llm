@@ -16,6 +16,7 @@ import { recordByokCallUsage } from '../cost/byok-usage';
 import { toolResultMaxChars } from '../../tools/tool-results';
 import { toolContentToText } from '../../tool-contract/tool-content-text';
 import { copyToolPolicyDenial } from '../../tool-contract/tool-denial';
+import { recordChatToolEvidence } from '../../rsi/chat-evidence';
 import { recordToolResultTruncation } from '../tool-result-truncation-recorder';
 import { getToolRuntime } from '../../runtime-ports/tool-runtime';
 import { isPersistableUserId } from '../../utils/user-id-validation';
@@ -53,6 +54,8 @@ export async function executeExternalTool(
     return text;
 }
 
+const toolUserId = (deps: ExternalProviderDeps): string | undefined => (deps.currentUserContext ? String(deps.currentUserContext.userId) : undefined);
+
 /** 도구 실행 본체 — 결과를 LLM 컨텍스트 문자열로 돌려주고, 리소스·출처는 side 에 담는다. 절대 throw 하지 않는다. */
 async function runExternalTool(
     deps: ExternalProviderDeps,
@@ -86,7 +89,9 @@ async function runExternalTool(
             // 정책이나 서킷이 막아 실행하지 않은 호출 — 거절한 자리가 실은 표지를 도구 카드 요약으로 넘긴다(모델에게 가는 글은 그대로).
             // 종류와 서킷의 남은 차단 시간만 옮긴다(copyToolPolicyDenial).
             if (result.denial) side.denial = copyToolPolicyDenial(result.denial);
-            return `Error: ${toolContentToText(result.content)}`;
+            const message = toolContentToText(result.content);
+            if (!signal?.aborted) recordChatToolEvidence({ userId: toolUserId(deps), toolName, message, denial: result.denial });
+            return `Error: ${message}`;
         }
         // 실패한 호출의 스킬은 쓰이지 않았으니 성공했을 때만 알린다
         const activated = (result.activatedSkills ?? []).filter((n) => typeof n === 'string' && n.trim());
@@ -126,6 +131,7 @@ async function runExternalTool(
     } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         logger.warn(`외부 LLM 도구 실행 실패 (${toolName}): ${msg}`);
+        if (!signal?.aborted) recordChatToolEvidence({ userId: toolUserId(deps), toolName, message: msg });
         return `Error: ${msg}`;
     }
 }

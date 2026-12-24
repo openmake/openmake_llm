@@ -20,12 +20,37 @@ export const RSI_KILL_SWITCH_CACHE_MS = 5_000;
 /** kill-switch 전환 사유 최대 글자 수 */
 export const RSI_REASON_MAX_CHARS = 500;
 
+/** 증거 원장(rsi/evidence-ledger) — 크기 상한과 수집 주기 */
+export const RSI_EVIDENCE = {
+    /** 끝난 에이전트 작업을 읽어 오는 주기(ms) */
+    SWEEP_MS: 60_000,
+    /** 한 번에 읽는 끝난 작업 수 */
+    SWEEP_BATCH: 100,
+    /** 이보다 오래전에 끝난 작업은 읽지 않는다 — 수집을 켰을 때 과거 기록을 거슬러 모으지 않고, 재시작 공백은 메운다 */
+    SWEEP_LOOKBACK_HOURS: 24,
+    /** 작업 하나에서 남기는 도구 신호 묶음(도구·오류 종류별) 최대 수 */
+    MAX_TOOL_GROUPS: 20,
+    /** 보존 정리 주기(ms) */
+    PURGE_MS: 60 * 60_000,
+    /** payload 전체 크기 상한(바이트) — 넘으면 내용을 버리고 넘쳤다는 표시만 남긴다 */
+    PAYLOAD_MAX_BYTES: 2_048,
+    /** 문자열 하나를 마스킹할 때 보는 길이와, 마스킹한 뒤 남기는 길이 */
+    TEXT_SCAN_CHARS: 4_000,
+    TEXT_MAX_CHARS: 300,
+    /** 식별자(에이전트·모델·범위·작업 참조) 길이 */
+    ID_MAX_CHARS: 200,
+    /** payload 모양 상한 */
+    MAX_DEPTH: 3,
+    MAX_ENTRIES: 30,
+} as const;
+
 const DEFAULTS = {
     /** 사이클 1회(진단·루브릭·제안 생성)의 토큰 상한 — 평가는 제외. 근거는 프로토콜 6절 */
     CYCLE_BUDGET_TOKENS: 200_000,
     /** 후보 1개 평가(파일럿+봉인+앵커)의 토큰 상한 */
     EVAL_BUDGET_TOKENS: 2_000_000,
     CANDIDATE_TTL_DAYS: 90,
+    EVIDENCE_RETENTION_DAYS: 90,
     /** 전체 공개(all)는 명시해야 켜진다 — 데이터가 쌓이기 전까지 opt-in 을 유지한다 */
     CANARY_STAGES: 'admin,opt_in',
 } as const;
@@ -52,6 +77,8 @@ export const rsiEnvShape = {
     RSI_CYCLE_BUDGET_TOKENS: positiveInt(DEFAULTS.CYCLE_BUDGET_TOKENS),
     RSI_EVAL_BUDGET_TOKENS: positiveInt(DEFAULTS.EVAL_BUDGET_TOKENS),
     RSI_CANDIDATE_TTL_DAYS: positiveInt(DEFAULTS.CANDIDATE_TTL_DAYS),
+    /** 증거 보존 일수 — 수집을 꺼도 정리는 계속한다 */
+    RSI_EVIDENCE_RETENTION_DAYS: positiveInt(DEFAULTS.EVIDENCE_RETENTION_DAYS),
     RSI_CANARY_STAGES: z.string().default(DEFAULTS.CANARY_STAGES)
         .transform(parseStages)
         .refine(stagesInOrder, `RSI_CANARY_STAGES 는 ${RSI_CANARY_STAGE_ORDER.join(' → ')} 순서의 쉼표 목록이어야 합니다`),
@@ -76,6 +103,7 @@ export interface RsiConfig {
     cycleBudgetTokens: number;
     evalBudgetTokens: number;
     candidateTtlDays: number;
+    evidenceRetentionDays: number;
     canaryStages: readonly RsiCanaryStage[];
 }
 
@@ -87,6 +115,7 @@ export function toRsiConfig(env: RsiEnv): RsiConfig {
         cycleBudgetTokens: env.RSI_CYCLE_BUDGET_TOKENS,
         evalBudgetTokens: env.RSI_EVAL_BUDGET_TOKENS,
         candidateTtlDays: env.RSI_CANDIDATE_TTL_DAYS,
+        evidenceRetentionDays: env.RSI_EVIDENCE_RETENTION_DAYS,
         canaryStages: env.RSI_CANARY_STAGES as RsiCanaryStage[],
     };
 }
