@@ -6,9 +6,10 @@
  * 파생 리포지토리에 안전한 쿼리 실행 메서드를 제공합니다.
  *
  * - `query<T>()`: 파라미터화 SQL 실행 + 자동 리트라이 (`withRetry`)
+ * - `inTransaction<T>()`: 여러 문장을 한 트랜잭션으로 실행 + 같은 리트라이(처음부터 다시)
  */
 import { Pool, QueryResult, QueryResultRow } from 'pg';
-import { withRetry } from '../retry-wrapper';
+import { withRetry, withTransaction, type TransactionClient } from '../retry-wrapper';
 
 // Buffer(BYTEA 원본 바이트) 와 string[](`= ANY($1::text[])`) 는 pg 가 네이티브로
 // 바인딩한다 — 우회 직렬화(base64/JSON) 없이 그대로 넘기기 위해 유니온에 포함.
@@ -26,5 +27,9 @@ export class BaseRepository {
             () => this.pool.query<T>(sql, params),
             { operation: sql.substring(0, 50) }
         );
+    }
+
+    protected inTransaction<T>(operation: string, fn: (tx: TransactionClient) => Promise<T>): Promise<T> {
+        return withRetry(() => withTransaction(this.pool, fn), { operation });
     }
 }

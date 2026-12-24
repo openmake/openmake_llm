@@ -3,7 +3,8 @@
  *
  * 닫기는 새 요청만 막는다 — 이미 인증을 통과한 채팅은 도구 루프를 끝까지 돌고, 돌고 있던 작업도 계속 도구를 부른다.
  * 자격증명 폐기(data/user-email-verification)와 같은 순서다: 열린 연결·채팅을 끊고 작업의 실행을 멈춘 뒤, 닫기 직전에 인증을
- * 통과한 요청이 그 뒤에 연 것을 잠깐 뒤 한 번 더 멈춘다. 이 프로세스의 것만 멈춘다(utils/event-bus 와 같은 한계).
+ * 통과한 요청이 그 뒤에 연 것을 잠깐 뒤 한 번 더 멈춘다. 닫힌 계정에 새 작업이 남지 않는 것은 이 기다림이 아니라 작업을 만들고
+ * 다시 실행하는 쪽의 잠금이 맡는다(data/active-account-lock). 이 프로세스의 것만 멈춘다(utils/event-bus 와 같은 한계).
  *
  * @module data/user-account-closing
  */
@@ -32,7 +33,7 @@ export async function stopClosedAccount(
         await stopTasks(taskIds);
         await delay(IN_FLIGHT_GRACE_MS);
         emitUserAuthRevoked({ userId, reason });
-        // 삭제한 계정에는 작업을 더 넣을 수 없다(FK) — 비활성화한 계정에 그 사이 생긴 것만 나온다
+        // 닫을 때 이미 실행을 시작하던 작업이 취소를 덮고 running 으로 올랐을 수 있다 — 새 작업·재실행은 잠금이 막아 여기 오지 않는다
         const late = await withTransaction(getPool(), (tx) => cancelUserTasks(tx, userId));
         // 처음 것도 다시 — 대기열에 오르기 전에 취소된 작업은 그 뒤에 실행을 시작했을 수 있다
         await stopTasks([...taskIds, ...late]);
