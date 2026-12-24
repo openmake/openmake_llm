@@ -1,0 +1,92 @@
+"use client";
+
+/**
+ * 후보 큐 — 상태·범위·표면으로 거른다. 순서는 서버가 정한다(승인 대기 → 평가 전·중 → 승인됨 → 끝남).
+ */
+import { useState } from "react";
+import Link from "next/link";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { Card, Input, NativeSelect, Table, Td, Th } from "@/components/ui/primitives";
+import { RSI_SCOPE_TYPES, RSI_STATUSES, RSI_SURFACES, RsiAdminApi, rsiKeys, type RsiCandidate, type RsiCandidateFilter } from "@/lib/rsi-admin";
+import { cn } from "@/lib/utils";
+import { CandidateStatusBadge, RsiEmpty, RsiQuery, ScopeLabel, UntrustedText, useRsiFormat, VerdictBadge } from "./rsi-ui";
+
+/** 후보 상세 주소 — 뒤로 가기와 링크 공유가 되게 주소에 둔다 */
+export const candidateHref = (id: string): string => `/admin/rsi?candidate=${encodeURIComponent(id)}`;
+
+export function CandidateQueue({ filter, onFilter }: { filter: RsiCandidateFilter; onFilter: (next: RsiCandidateFilter) => void }) {
+  const { t, label, int } = useRsiFormat();
+  const query = useQuery({
+    queryKey: rsiKeys.candidates(filter), queryFn: () => RsiAdminApi.candidates(filter), staleTime: 0, placeholderData: keepPreviousData,
+  });
+  const counts = query.data?.counts;
+  // `<유형>` 또는 `<유형>:<id>` — id 에도 `:` 이 들어간다
+  const [scopeType, ...scopeRest] = (filter.scope ?? "").split(":");
+  const [scopeId, setScopeId] = useState(scopeRest.join(":"));
+  const setScope = (type: string, id: string) => onFilter({ ...filter, scope: type && id.trim() ? `${type}:${id.trim()}` : type || undefined });
+  const filtered = Boolean(filter.status || filter.scope || filter.surface);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-end gap-2">
+        <NativeSelect className="w-auto" aria-label={t("queue.status")} value={filter.status ?? ""} onChange={(e) => onFilter({ ...filter, status: e.target.value || undefined })}>
+          <option value="">{t("queue.allStatuses")}</option>
+          {RSI_STATUSES.map((s) => <option key={s} value={s}>{counts ? t("queue.withCount", { name: label("statuses", s), count: int(counts[s] ?? 0) }) : label("statuses", s)}</option>)}
+        </NativeSelect>
+        <NativeSelect className="w-auto" aria-label={t("queue.surface")} value={filter.surface ?? ""} onChange={(e) => onFilter({ ...filter, surface: e.target.value || undefined })}>
+          <option value="">{t("queue.allSurfaces")}</option>
+          {RSI_SURFACES.map((s) => <option key={s} value={s}>{label("surfaces", s)}</option>)}
+        </NativeSelect>
+        <NativeSelect className="w-auto" aria-label={t("queue.scope")} value={scopeType} onChange={(e) => { setScopeId(""); setScope(e.target.value, ""); }}>
+          <option value="">{t("queue.allScopes")}</option>
+          {RSI_SCOPE_TYPES.map((s) => <option key={s} value={s}>{label("scopeTypes", s)}</option>)}
+        </NativeSelect>
+        {scopeType && (
+          <form className="min-w-0 flex-[0_1_16rem]" onSubmit={(e) => { e.preventDefault(); setScope(scopeType, scopeId); }}>
+            <Input aria-label={t("queue.scopeId")} placeholder={t("queue.scopeIdPlaceholder")} value={scopeId}
+              onChange={(e) => setScopeId(e.target.value)} onBlur={() => setScope(scopeType, scopeId)} />
+          </form>
+        )}
+      </div>
+      <RsiQuery query={query}>
+        {({ candidates }) => candidates.length === 0
+          ? <RsiEmpty title={t(filtered ? "queue.emptyFiltered" : "queue.empty")} hint={filtered ? undefined : t("queue.emptyHint")} />
+          : <QueueTable candidates={candidates} />}
+      </RsiQuery>
+    </div>
+  );
+}
+
+function QueueTable({ candidates }: { candidates: RsiCandidate[] }) {
+  const { t, label, date } = useRsiFormat();
+  return (
+    <Card>
+      <Table>
+        <thead>
+          <tr>
+            <Th>{t("queue.th.proposal")}</Th><Th>{t("queue.th.scope")}</Th><Th>{t("queue.th.status")}</Th><Th>{t("queue.th.verdict")}</Th>
+            <Th>{t("queue.th.created")}</Th><Th>{t("queue.th.expires")}</Th>
+          </tr>
+        </thead>
+        <tbody>
+          {candidates.map((c) => (
+            <tr key={c.id} data-candidate={c.id} className={cn("hover:bg-surface-2", c.status === "gated" && "bg-accent-soft/40")}>
+              <Td className="min-w-64">
+                <Link href={candidateHref(c.id)} className="font-medium text-fg hover:text-accent hover:underline"><UntrustedText text={c.hypothesis} /></Link>
+                <span className="mt-0.5 block text-xs text-muted">{label("kinds", c.kind)} · {label("surfaces", c.surface)}</span>
+              </Td>
+              <Td><ScopeLabel scope={c.scope} /></Td>
+              <Td className="whitespace-nowrap">
+                <CandidateStatusBadge status={c.status} />
+                {c.status === "canary" && c.step && <span className="mt-1 block text-xs text-muted">{label("steps", c.step)}</span>}
+              </Td>
+              <Td className="whitespace-nowrap">{c.verdict ? <VerdictBadge value={c.verdict} group="verdicts" /> : <span className="text-xs text-muted">{t("queue.notJudged")}</span>}</Td>
+              <Td className="whitespace-nowrap text-xs">{date(c.created_at)}</Td>
+              <Td className="whitespace-nowrap text-xs">{date(c.expires_at)}</Td>
+            </tr>
+          ))}
+        </tbody>
+      </Table>
+    </Card>
+  );
+}
