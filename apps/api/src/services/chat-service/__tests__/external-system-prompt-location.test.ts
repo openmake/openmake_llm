@@ -9,11 +9,11 @@ import type { ResolvedProvider } from '../../../providers/provider-router';
 
 const resolved = { fullId: 'local-llm:qwen3.6-35b-a3b' } as ResolvedProvider;
 
-function build(req: Partial<ChatMessageRequest>) {
+function build(req: Partial<ChatMessageRequest>, ctx: object = {}) {
     return buildExternalSystemPrompt({
         req: { message: '내 주변 카페 찾아줘', ...req } as ChatMessageRequest,
         resolved,
-        ctx: { resolvedLanguage: 'ko' } as never,
+        ctx: { resolvedLanguage: 'ko', ...ctx } as never,
         integrationPromptParts: collectIntegrationSystemPromptParts({ message: '지도에서 위치 알려줘' }),
         orchestration: { contributedTools: [], taskDelegate: false },
     });
@@ -35,4 +35,11 @@ describe('buildExternalSystemPrompt — userLocation 주입', () => {
         expect(p).not.toContain('기기 GPS');
         expect(p).not.toContain('위도 ');
     });
+});
+
+it('승격된 지침(RSI) 구획은 통합 조각 바로 뒤에 싣고, 나머지 글은 그대로다', () => {
+    const req = { turnSystemPromptPart: '소유자 지침' };
+    const withGuidance = build(req, { guidance: { block: '<reference_guidance>\n참고\n</reference_guidance>', ids: ['3'] } });
+    expect(withGuidance).toContain('소유자 지침\n\n<reference_guidance>\n참고\n</reference_guidance>');
+    expect(withGuidance.replace('\n\n<reference_guidance>\n참고\n</reference_guidance>', '')).toBe(build(req));
 });

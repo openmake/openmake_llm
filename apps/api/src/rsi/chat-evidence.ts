@@ -13,9 +13,12 @@ import { getRequestId } from '../utils/request-context';
 import { recordEvidence } from './evidence-ledger';
 import type { EvidenceEvent } from './evidence-types';
 
+/** 채팅 전체를 가리키는 범위 */
+export const CHAT_TASK_TYPE = 'chat';
+
 /** 담당 에이전트를 알면 그 에이전트로, 모르면 채팅 전체로 범위를 잡는다 */
 function chatScope(agentId: string | null | undefined): EvidenceEvent['scope'] {
-    return agentId ? { type: 'agent', id: agentId } : { type: 'task_type', id: 'chat' };
+    return agentId ? { type: 'agent', id: agentId } : { type: 'task_type', id: CHAT_TASK_TYPE };
 }
 
 export interface ChatTurnEnd {
@@ -28,12 +31,15 @@ export interface ChatTurnEnd {
     /** 재요청까지 본문 없이 추론만 나온 채 끝났다 */
     reasoningOnly?: boolean;
     toolTurns?: number;
+    /** 이 턴에 넣은 승격된 지침 */
+    guidanceIds?: readonly string[];
 }
 
-/** PURE: 턴의 끝 → 증거. 정상으로 끝난 턴은 남기지 않는다(분모는 chat_requests 에 있다). */
+/** PURE: 턴의 끝 → 증거. 정상으로 끝난 턴은 지침을 넣었을 때만 남긴다 — 지침을 쓴 턴의 성공률을 재야 한다. 나머지의 분모는 chat_requests 에 있다. */
 export function chatTurnEvents(turn: ChatTurnEnd): EvidenceEvent[] {
-    if (turn.status === 'ok') return [];
-    const kind = turn.status === 'aborted'
+    const guided = (turn.guidanceIds?.length ?? 0) > 0;
+    if (turn.status === 'ok' && !guided) return [];
+    const kind = turn.status === 'ok' ? { signalType: 'task_outcome', outcome: 'success' } as const : turn.status === 'aborted'
         ? { signalType: 'turn_interrupted', outcome: 'cancelled' } as const
         : { signalType: turn.reasoningOnly ? 'reasoning_only' : 'task_outcome', outcome: 'failure' } as const;
     return [{
@@ -42,12 +48,13 @@ export function chatTurnEvents(turn: ChatTurnEnd): EvidenceEvent[] {
         payload: {
             ...(turn.errorCode ? { error_code: turn.errorCode } : {}),
             ...(turn.toolTurns !== undefined ? { tool_turns: turn.toolTurns } : {}),
+            ...(guided ? { guidance_ids: turn.guidanceIds } : {}),
         },
     }];
 }
 
 export function recordChatTurnEvidence(turn: ChatTurnEnd): void {
-    if (turn.status !== 'ok') recordEvidence(() => chatTurnEvents(turn));
+    recordEvidence(() => chatTurnEvents(turn));
 }
 
 /** 채팅 도구 호출의 실패·거절. 사용자가 멈춘 호출은 도구 오류가 아니므로 부르는 쪽이 거른다. */

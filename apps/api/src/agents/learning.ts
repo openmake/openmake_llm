@@ -20,6 +20,7 @@
 
 import crypto from 'node:crypto';
 import { createLogger } from '../utils/logger';
+import { getConfig } from '../config/env';
 import { AGENT_SELF_IMPROVE } from '../config/runtime-limits';
 import {
     type PromptSuggestionRow,
@@ -401,6 +402,8 @@ export class AgentLearningSystem {
      * 주기적 호출 권장 (예: 일 1회).
      */
     async runSelfImprovementCycle(): Promise<{ improvedAgents: string[]; suggestions: number }> {
+        // RSI 제안기가 이 루프를 대신하도록 정했으면 새 제안을 만들지 않는다. 이미 승인된 제안은 그대로 쓰인다.
+        if (getConfig().rsi.replacesF2) return { improvedAgents: [], suggestions: 0 };
         const agentIds = [...new Set(this.feedbacks.map(f => f.agentId))];
         const improvedAgents: string[] = [];
         let totalSuggestions = 0;

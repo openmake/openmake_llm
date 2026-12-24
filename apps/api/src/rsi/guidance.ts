@@ -1,40 +1,48 @@
 /**
- * 클라이언트에 내려 줄 승격된 지침 — 주입이 막혀 있으면 언제나 빈 목록이다.
+ * 승격된 지침의 조회 — 클라이언트에 내려 주는 것(resolveGuidance)과 서버가 프롬프트에 싣는 것(selectGuidance)이 같은 규칙을 쓴다.
  *
- * 후보·승격 모듈이 아직 없어 지금은 늘 비어 있다. 그 모듈은 setGuidanceSource 로 "이 사용자에게 줄 지침" 을 꽂는다 —
- * 카나리 대상인지는 그쪽이 가리고, 여기서는 주입 가능 여부·만료·실패만 본다.
+ * 주입이 막혀 있으면(플래그·kill-switch) 언제나 빈 목록이고 DB 도 읽지 않는다. 카나리 대상인지는 저장소가, 범위·만료는 여기서 가린다.
+ * 조회에 실패해도 던지지 않는다 — 지침 없이도 채팅과 작업은 그대로 돈다.
  *
  * @module rsi/guidance
  */
 import { createHash } from 'node:crypto';
+import { getConfig } from '../config/env';
+import { RSI_GUIDANCE } from '../config/rsi';
+import { getPool } from '../data/models/unified-database';
+import { RsiPromotionRepository } from '../data/repositories/rsi-promotion-repository';
 import { createLogger } from '../utils/logger';
 import type { EvidenceScopeType, EvidenceSurface } from './evidence-types';
 import { isRsiInjectionAllowed, readKillSwitch } from './kill-switch';
 
 const logger = createLogger('RsiGuidance');
 
+/** 클라이언트에 내려 주는 종류 — 절차(procedural)는 서버만 쓴다 */
 export const GUIDANCE_KINDS = ['prompt', 'tool_guide'] as const;
 export const GUIDANCE_STAGES = ['canary', 'active'] as const;
 /** 지침이 적용될 수 있는 범위 — 저장소는 뺀다. 클라이언트마다 해시가 달라 서로 맞지 않는다 */
 export const GUIDANCE_SCOPE_TYPES = ['agent', 'task_type', 'model'] as const satisfies readonly EvidenceScopeType[];
+type GuidanceScope = { type: (typeof GUIDANCE_SCOPE_TYPES)[number]; id: string };
 
 /** 지침 하나 — 응답에 그대로 실린다 */
 export interface GuidanceItem {
     id: string;
-    kind: (typeof GUIDANCE_KINDS)[number];
-    scope: { type: (typeof GUIDANCE_SCOPE_TYPES)[number]; id: string };
+    kind: (typeof GUIDANCE_KINDS)[number] | 'procedural';
+    scope: GuidanceScope;
     text: string;
     /** ISO-8601 */
     expires_at: string;
     stage: (typeof GUIDANCE_STAGES)[number];
 }
 
+/** 누구의 무슨 일에 쓸 지침인가. 범위 값이 undefined 면 알려 주지 않은 것이라 거르지 않고(받는 쪽이 scope 를 보고 가린다), null 이면 없는 것이라 거른다 */
 export interface GuidanceAudience {
     userId: string;
     client: string;
     surface: EvidenceSurface;
-    agentId?: string;
-    modelId?: string;
+    agentId?: string | null;
+    taskType?: string | null;
+    modelId?: string | null;
 }
 
 export type GuidanceSource = (audience: GuidanceAudience) => Promise<readonly GuidanceItem[]>;
@@ -46,30 +54,61 @@ export interface Guidance {
     items: readonly GuidanceItem[];
 }
 
-const none: GuidanceSource = async () => [];
-let source = none;
+const promoted: GuidanceSource = ({ surface, userId }) =>
+    new RsiPromotionRepository(getPool()).listApplicable({ surface, userId, canaryStages: getConfig().rsi.canaryStages, limit: RSI_GUIDANCE.MAX_ROWS });
+let source = promoted;
 
-/** 승격 모듈이 자기 조회를 꽂는다. 인자 없이 부르면 비운다. */
-export function setGuidanceSource(next: GuidanceSource = none): void {
+/** 조회를 바꿔 끼운다(시험용). 인자 없이 부르면 승격 표로 돌아간다. */
+export function setGuidanceSource(next: GuidanceSource = promoted): void {
     source = next;
+}
+
+/** PURE: 모델 범위는 모델군도 받는다 — `qwen3` 은 `local-llm:qwen3-35b` 에 맞고 `qwen35` 에는 맞지 않는다 */
+export function modelInScope(scopeId: string, modelId: string): boolean {
+    const [scope, model] = [scopeId.toLowerCase(), modelId.toLowerCase()];
+    for (let at = model.indexOf(scope); at >= 0; at = model.indexOf(scope, at + 1)) {
+        const [before, after] = [model[at - 1], model[at + scope.length]];
+        if ((before === undefined || before === ':' || before === '/') && (after === undefined || !/[a-z0-9]/.test(after))) return true;
+    }
+    return false;
+}
+
+function inScope(scope: GuidanceScope, audience: GuidanceAudience): boolean {
+    const value = { agent: audience.agentId, task_type: audience.taskType, model: audience.modelId }[scope.type];
+    if (value === undefined) return true;
+    return value !== null && (scope.type === 'model' ? modelInScope(scope.id, value) : scope.id === value);
 }
 
 async function allowedItems(audience: GuidanceAudience): Promise<readonly GuidanceItem[]> {
     if (!(await isRsiInjectionAllowed())) return [];
     try {
         const now = Date.now();
-        return (await source(audience)).filter((item) => GUIDANCE_SCOPE_TYPES.includes(item.scope.type) && Date.parse(item.expires_at) > now);
+        return (await source(audience)).filter((item) => GUIDANCE_SCOPE_TYPES.includes(item.scope.type) && inScope(item.scope, audience) && Date.parse(item.expires_at) > now);
     } catch (e) {
-        // 지침 없이도 클라이언트는 그대로 돈다 — 조회 실패를 요청 실패로 만들지 않는다
-        logger.warn(`지침 조회 실패(빈 목록으로 답한다): ${e instanceof Error ? e.message : String(e)}`);
+        logger.warn(`지침 조회 실패(없는 것으로 본다): ${e instanceof Error ? e.message : String(e)}`);
         return [];
     }
 }
 
 /** 이 사용자에게 줄 지침. kill-switch 상태가 revision 에 들어가므로, 켜지면 304 로 가려지지 않는다. */
 export async function resolveGuidance(audience: GuidanceAudience): Promise<Guidance> {
-    const items = await allowedItems(audience);
+    const items = (await allowedItems(audience)).filter((item) => (GUIDANCE_KINDS as readonly string[]).includes(item.kind));
     const killSwitch = (await readKillSwitch()).engaged;
     const body = { kill_switch: killSwitch, items: killSwitch ? [] : items };
     return { revision: createHash('sha256').update(JSON.stringify(body)).digest('hex').slice(0, 32), ...body };
+}
+
+/** 서버가 프롬프트에 실을 지침 — 앞에서부터 상한까지만. 넘는 것은 자르지 않고 뺀다(경계 문장이 잘리면 뜻이 달라진다). */
+export async function selectGuidance(audience: Omit<GuidanceAudience, 'client'>): Promise<readonly GuidanceItem[]> {
+    const picked: GuidanceItem[] = [];
+    let chars = 0;
+    for (const item of await allowedItems({ ...audience, client: 'server' })) {
+        if (picked.length >= RSI_GUIDANCE.MAX_ITEMS || chars + item.text.length > RSI_GUIDANCE.MAX_CHARS) {
+            logger.debug(`지침 ${item.id} 은 상한을 넘어 싣지 않는다`);
+            continue;
+        }
+        picked.push(item);
+        chars += item.text.length;
+    }
+    return picked;
 }
