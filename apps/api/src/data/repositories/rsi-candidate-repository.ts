@@ -158,11 +158,11 @@ export class RsiCandidateRepository extends BaseRepository {
         return result.rows.length > 0;
     }
 
-    /** 만료일이 지난 후보를 닫고, 끝난 지 retentionDays 가 지난 후보를 지운다. */
+    /** 만료일이 지난 결정 전 후보를 닫고(승인된 것은 rsi/expiry 가 정한다), 끝난 지 retentionDays 가 지난 후보를 지운다. */
     async expire(retentionDays: number): Promise<{ expired: number; purged: number }> {
         const expired = await this.query(
             `UPDATE rsi_candidates SET status = 'expired', updated_at = NOW() WHERE status = ANY($1::text[]) AND expires_at <= NOW()`,
-            [[...PENDING_STATUSES, ...LIVE_STATUSES]],
+            [[...PENDING_STATUSES]],
         );
         const purged = await this.query(
             `DELETE FROM rsi_candidates WHERE status IN ('expired', 'rejected', 'demoted') AND updated_at < NOW() - make_interval(days => $1)`,

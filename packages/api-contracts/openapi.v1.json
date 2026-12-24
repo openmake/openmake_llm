@@ -9797,7 +9797,37 @@
                             "expiring": {
                               "type": "array",
                               "items": {
-                                "type": "object"
+                                "type": "object",
+                                "required": [
+                                  "candidate_id",
+                                  "step",
+                                  "expires_at",
+                                  "reevaluated"
+                                ],
+                                "properties": {
+                                  "candidate_id": {
+                                    "type": "string"
+                                  },
+                                  "step": {
+                                    "type": "string",
+                                    "enum": [
+                                      "approved",
+                                      "canary:admin",
+                                      "canary:opt_in",
+                                      "canary:all",
+                                      "active",
+                                      "demoted"
+                                    ]
+                                  },
+                                  "expires_at": {
+                                    "type": "string",
+                                    "format": "date-time"
+                                  },
+                                  "reevaluated": {
+                                    "type": "boolean",
+                                    "description": "만료일을 늘릴 봉인 재평가가 있는가 — false 면 만료일에 강등된다"
+                                  }
+                                }
                               }
                             }
                           }

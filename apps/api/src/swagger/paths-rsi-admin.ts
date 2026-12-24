@@ -139,7 +139,9 @@ const metrics = object({
         })),
         demotions: list(object({ candidate_id: text, at: time, from: described(orNull(step), '강등 직전의 단계 — 이력에 없으면 null'), by: text, reasons: list(text), note: orNull(text) })),
     }),
-    expiry: object({ expired: count, demoted: count, auto_demoted: count, expiring: list({ type: 'object' }) }),
+    expiry: object({ expired: count, demoted: count, auto_demoted: count, expiring: list(object({
+        candidate_id: text, step, expires_at: time, reevaluated: described(flag, '만료일을 늘릴 봉인 재평가가 있는가 — false 면 만료일에 강등된다'),
+    })) }),
 });
 
 const config = object({

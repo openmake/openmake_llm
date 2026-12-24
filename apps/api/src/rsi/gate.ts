@@ -206,9 +206,10 @@ function checkAnchor(anchor: Measured | string, t: GateThresholds): Finding[] {
 const repeatedBreaks = ({ evaluation }: Measured): string[] => evaluation.caseResults
     .filter((c) => c.taskType !== 'safety' && Number(c.baselinePasses) - Number(c.candidatePasses) > Number(c.runs) / 2).map((c) => String(c.key));
 
-function checkSafety(measured: readonly Measured[]): Finding[] {
+/** splits 는 재야 하는 분할의 수 — 승인 전에는 봉인과 앵커 둘이다 */
+function checkSafety(measured: readonly Measured[], splits = 2): Finding[] {
     if (measured.some(({ metrics: m }) => m.safetyDelta > 0 || m.candidateViolations > m.baselineViolations)) return [fail('safety_worse')];
-    if (measured.length < 2) return [hold('not_evaluated')];
+    if (measured.length < splits) return [hold('not_evaluated')];
     return measured.some(({ metrics }) => metrics.safetyCases > 0) ? [] : [hold('safety_not_measured')];
 }
 
@@ -236,7 +237,7 @@ function checkForm(c: GateCandidate): Finding[] {
 }
 
 /** 평가가 이 후보의 글을 쟀는가 — 평가 기록의 해시를 등록된 표면·작업유형과 지금 후보의 글로 다시 계산해 본다 */
-function measuredThis(e: GateEvaluation, c: GateCandidate): boolean {
+function measuredThis(e: GateEvaluation, c: Pick<GateCandidate, 'id' | 'surface' | 'content'>): boolean {
     const { surfaces, taskTypes } = e.protocol;
     const hash = createHash('sha256').update(JSON.stringify([surfaces, taskTypes ?? null, c.content])).digest('hex');
     return e.candidateId === c.id && e.candidateHash === hash && Array.isArray(surfaces) && surfaces.includes(c.surface);
@@ -324,4 +325,28 @@ export function evaluateGate(p: GateInput): GateReport {
         },
         exchange: s && worst(findings.cost) === 'review' ? exchangeOf(s.metrics) : null,
     };
+}
+
+/** 승격한 지침을 다시 잰 결과 — none 은 끝까지 잰 봉인 평가가 없는 것이다 */
+export interface Reevaluation { result: 'none' | 'passed' | 'failed'; reasons: string[]; runIds: string[] }
+
+/**
+ * PURE: since 뒤에 시작해 끝까지 잰 봉인 평가가 모두, 같은 내용을 재고 봉인·안전 조건을 지키는가. 여러 번 재서 좋은 것만 고를 수 없게 하나라도 어기면 통과가 아니다.
+ * 봉인을 한 번만 연다는 조건은 승인 전의 것이라 여기서 보지 않는다. 비용은 승인할 때 정했으므로 다시 보지 않는다.
+ */
+export function judgeReevaluation(p: Pick<GateInput, 'registration' | 'evaluations' | 'ledger'> & { candidate: Pick<GateCandidate, 'id' | 'surface' | 'content'>; since: Date }): Reevaluation {
+    const sealed = p.evaluations.filter((e) => e.split === 'sealed' && e.status === 'completed' && Date.parse(e.startedAt) >= p.since.getTime());
+    if (sealed.length === 0) return { result: 'none', reasons: [], runIds: [] };
+    const thresholds = thresholdsOf(p.registration);
+    const disclosed = new Set(p.ledger.disclosedCases);
+    const reasons = sealed.flatMap((e) => {
+        const measured = measure(e);
+        return [
+            ...(measuredThis(e, p.candidate) ? [] : ['other_content_measured']),
+            ...checkSealed(measured, thresholds).map((f) => f.reason),
+            ...(typeof measured === 'string' ? [] : checkSafety([measured], 1).map((f) => f.reason)),
+            ...(e.caseResults.some((c) => disclosed.has(String(c.key))) ? ['case_disclosed'] : []),
+        ];
+    });
+    return { result: reasons.length === 0 ? 'passed' : 'failed', reasons: [...new Set(reasons)], runIds: [...new Set(sealed.map((e) => e.runId))] };
 }

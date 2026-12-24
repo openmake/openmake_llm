@@ -88,6 +88,7 @@ const BASE_AUDIT_ACTION_SEVERITY = {
     'rsi.candidate_advanced': null,
     'rsi.candidate_rolled_back': null,
     'rsi.candidate_demoted': 'warning',
+    'rsi.candidate_renewed': null,
     // 쿼터 초과 승인·수동 부여 (F25 PR-3b)
     'quota.overage_decided': 'warning',
     'quota.grant_manual': 'warning',

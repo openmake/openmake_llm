@@ -1,11 +1,11 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "2ce77bfe56826a5140e03c1e95134802192889c22808ae346cabf9d5ecd34efd",
+  "ring0Hash": "666f007e8047e34c89ee77b0471e46a3ae7ae70b985dfe06c0b95e593fe9cc52",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
-      "sha256": "5bd753d2046af45bcce1797e873bfbfd84fa923d804de92c786dfea42eb4ab36"
+      "sha256": "284bf40468cba56e4e691f97e3217fbdf136a1ab5aaf813bbb00223718d7664c"
     },
     "apps/api/src/data/repositories/rsi-canary-watch-repository.ts": {
       "role": "control",
@@ -14,6 +14,10 @@
     "apps/api/src/data/repositories/rsi-evaluation-repository.ts": {
       "role": "grader",
       "sha256": "a79c54061c635bce88c7d8ff3c188b294141920c94680958d525ef349caf7602"
+    },
+    "apps/api/src/data/repositories/rsi-expiry-repository.ts": {
+      "role": "control",
+      "sha256": "accaf42ac08d58cef7b1985775b302069225f70f215467a725f80a6a501b0141"
     },
     "apps/api/src/data/repositories/rsi-holdout-ledger-repository.ts": {
       "role": "grader",
@@ -305,13 +309,17 @@
       "role": "control",
       "sha256": "3912b969b471c1d54ef773c9abc6e900460cce92f46464d059dda74d2ab787e6"
     },
+    "apps/api/src/rsi/expiry.ts": {
+      "role": "control",
+      "sha256": "23c233095c0939be51e7626a5d81f04f9e2c05f46386a70ee7b50a4c1da45d11"
+    },
     "apps/api/src/rsi/gate-runner.ts": {
       "role": "gate",
       "sha256": "fb68dd742e3d01e905ea12ac43c10bb356933aac7376885b9455f84370369e00"
     },
     "apps/api/src/rsi/gate.ts": {
       "role": "gate",
-      "sha256": "9c3ca96a82823c43f1a51a93c453b00c281aa7a59f1b51dae66af39b4088996b"
+      "sha256": "47f91f37e0b436cf42644b92cb318012e06d46076ef36078aefc70c0f791114d"
     },
     "apps/api/src/rsi/kill-switch.ts": {
       "role": "control",
@@ -319,7 +327,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "744229aab68256c4118b234279ce906ae8d660bad45b5d47fedde4abad28e080"
+      "sha256": "754d0447bc8d6e289b15b2355b9bd23438f1fea2beb9d97292b301b3f9649714"
     }
   },
   "history": [
@@ -392,6 +400,11 @@
       "date": "2026-12-24",
       "reason": "카나리 감시의 규칙·집계와 자동 강등을 더하고 고정함",
       "ring0Hash": "2ce77bfe56826a5140e03c1e95134802192889c22808ae346cabf9d5ecd34efd"
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "만료 정리와 재평가 판정을 더하고 고정함",
+      "ring0Hash": "666f007e8047e34c89ee77b0471e46a3ae7ae70b985dfe06c0b95e593fe9cc52"
     }
   ]
 }

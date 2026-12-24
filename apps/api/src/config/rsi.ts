@@ -48,6 +48,14 @@ export const RSI_CANARY_WATCH = {
     BASELINE_REFRESH_MS: 60 * 60_000,
 } as const;
 
+/** 승격한 지침의 만료 정리(rsi/expiry) — 증거의 보존 정리와 같은 회차에 돈다 */
+export const RSI_EXPIRY = {
+    /** 다시 잰 지침의 만료일을 이만큼(일) 먼저 늘린다 — 만료일과 회차 사이에 지침이 잠깐 빠지지 않게 */
+    RENEW_AHEAD_DAYS: 1,
+    /** 한 번에 보는 수. 지표의 목록에도 쓴다 */
+    MAX_LISTED: 50,
+} as const;
+
 /** 승격된 지침의 주입(rsi/guidance) — 채팅 한 턴과 작업 하나에 싣는 양의 상한. 넘는 지침은 자르지 않고 통째로 뺀다 */
 export const RSI_GUIDANCE = {
     MAX_ITEMS: 5,

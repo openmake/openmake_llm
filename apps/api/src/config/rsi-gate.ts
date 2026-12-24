@@ -42,6 +42,9 @@ export const RSI_CANARY_LIMITS = {
     SAFETY_POLICIES: ['ssrf', 'args'] as readonly string[],
 } as const;
 
+/** 승격한 지침의 재평가로 치는 기간 — 만료일 앞의 이만큼(일) 안에 시작한 봉인 평가만 센다. 만료 임박을 알리는 때이기도 하다 */
+export const RSI_REEVALUATION_DAYS = 30;
+
 /** 편집 예산 — 종류마다 더하는 글(경계 줄 포함)의 글자 수와 줄 수. 지우는 글도 같은 글자 상한을 쓴다 */
 export const RSI_EDIT_BUDGET = {
     MAX_CHARS: { prompt: 600, tool_guide: 400, procedural: 2_000, skill: 1_200 },

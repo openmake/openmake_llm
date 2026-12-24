@@ -23,6 +23,7 @@ const mockAudit = jest.fn();
 jest.mock('../../services/AuditService', () => ({ getAuditService: () => ({ logAudit: mockAudit }) }));
 
 import { RSI_CYCLE } from '../../config/rsi';
+import { applySettingsOverlay } from '../../config/env';
 import { expectContract } from '../../__tests__/contracts/contract-validator';
 import { RsiEvaluationRepository } from '../../data/repositories/rsi-evaluation-repository';
 import { RsiEvidenceRepository } from '../../data/repositories/rsi-evidence-repository';
@@ -32,6 +33,7 @@ import rsiAdminRouter from '../../routes/rsi-admin.routes';
 import rsiRouter from '../../routes/rsi.routes';
 import { errorHandler } from '../../utils/error-handler';
 import { toEvidenceRow } from '../evidence-ledger';
+import { settleExpiringPromotions } from '../expiry';
 import { demotePromotion } from '../promotion';
 
 const CONN = process.env.TEST_DATABASE_URL;
@@ -311,6 +313,24 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
         expect(m.canary.demotions).toEqual([expect.objectContaining({ candidate_id: id, from: 'canary:admin', by: 'system:canary', reasons: ['safety_event'], note: '감시' })]);
         expect([m.expiry.auto_demoted, m.rejections.by_stage.canary]).toEqual([1, 1]);
         expect((await detail(id)).rejection).toMatchObject({ stage: 'canary', reasons: ['safety_event'], note: '감시' });
+    });
+
+    it('만료가 30일 안인 승격만 지표에 나오고, 만료로 내린 것도 자동 강등으로 센다', async () => {
+        const [near, far] = [await candidate(), await candidate({ scope: 'other' })];
+        for (const id of [near, far]) await act(id, 'approve');
+        await mockPool.query(`UPDATE rsi_candidates SET expires_at = NOW() + CASE WHEN id = $1 THEN INTERVAL '29 days' ELSE INTERVAL '31 days' END`, [near]);
+        const { expiry } = await read('/metrics');
+        expect(expiry.expiring).toEqual([{ candidate_id: near, step: 'approved', expires_at: (await detail(near)).candidate.expires_at, reevaluated: false }]);
+        await mockPool.query('UPDATE rsi_candidates SET expires_at = NOW() WHERE id = $1', [near]);
+        applySettingsOverlay({ RSI_ENABLED: 'true' });
+        try {
+            expect(await settleExpiringPromotions(mockPool)).toEqual({ renewed: 0, demoted: 1 });
+        } finally {
+            applySettingsOverlay({});
+        }
+        const m = await read('/metrics');
+        expect([m.expiry.expiring, m.expiry.auto_demoted, m.rejections.by_stage.expiry]).toEqual([[], 1, 1]);
+        expect((await detail(near)).rejection).toMatchObject({ stage: 'expiry', reasons: ['not_reevaluated'] });
     });
 
     it('카나리 참여자는 관리자만 보고, 계정이 지워지면 빠진다', async () => {

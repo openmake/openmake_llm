@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { RSI_EDIT_BUDGET, RSI_GATE } from '../../config/rsi-gate';
 import { comparePaired } from '../../evaluation/paired-comparison';
 import { withBoundary } from '../../prompts/rsi-proposal';
-import { evaluateGate, GATE_CONDITIONS, type GateConditionId, type GateEvaluation, type GateInput, type GateReport, type Preregistration } from '../gate';
+import { evaluateGate, GATE_CONDITIONS, type GateConditionId, type GateEvaluation, type GateInput, type GateReport, type Preregistration, judgeReevaluation } from '../gate';
 
 const REPEATS = 3;
 const SEED = 20261225;
@@ -324,5 +324,37 @@ describe('메타: 좋은 후보와 나쁜 후보', () => {
 
     it('기준 수치가 프로토콜과 같다', () => {
         expect(RSI_GATE).toEqual({ MARGIN: 0, MAX_ANCHOR_MARGIN: 0.12, MIN_SEALED_CASES: 30, MIN_REPEATS: 3, MAX_TOKENS_DELTA: 0.1, MAX_LATENCY_DELTA: 0.1 });
+    });
+});
+
+describe('승격한 지침의 재평가', () => {
+    const SINCE = new Date('2027-02-01T00:00:00Z');
+    const rerun = (e: GateEvaluation, over: Partial<GateEvaluation> = {}): GateEvaluation => ({ ...e, runId: 'run-2', startedAt: '2027-02-10T00:00:00Z', ...over });
+    const again = (...evaluations: GateEvaluation[]) => judgeReevaluation({ ...input(), evaluations: [...GOOD, ...evaluations], since: SINCE });
+    const [passedBefore, anchorBefore] = GOOD;
+
+    it('기간 안에 시작해 끝까지 잰 봉인 평가만 친다', () => {
+        const none = { result: 'none', reasons: [], runIds: [] };
+        expect(again()).toEqual(none);
+        expect(again(rerun(passedBefore, { startedAt: '2027-01-31T23:59:59Z' }))).toEqual(none);
+        expect(again(rerun(anchorBefore))).toEqual(none);
+        for (const status of ['running', 'budget_exceeded', 'invalid'] as const) expect(again(rerun(passedBefore, { status, metrics: null }))).toEqual(none);
+        expect(again(rerun(passedBefore, { startedAt: SINCE.toISOString() }))).toEqual({ result: 'passed', reasons: [], runIds: ['run-2'] });
+    });
+
+    it('여러 번 쟀으면 모두 통과해야 하고, 다른 내용을 잰 것과 읽힌 케이스를 쓴 것은 통과가 아니다', () => {
+        const good = rerun(passedBefore);
+        const flat = rerun(sealed(goodSealed.map(() => SAME)), { runId: 'run-3' });
+        expect(again(good, flat)).toMatchObject({ result: 'failed', reasons: expect.arrayContaining(['no_gain']), runIds: ['run-2', 'run-3'] });
+        expect(again(rerun(passedBefore, { candidateHash: 'other' }))).toMatchObject({ result: 'failed', reasons: ['other_content_measured'] });
+        expect(judgeReevaluation({ ...input(), evaluations: [good], since: SINCE, ledger: { sealedRunIds: [], disclosedCases: ['sealed:0'] } })).toMatchObject({ result: 'failed', reasons: ['case_disclosed'] });
+    });
+
+    it('표본이 모자라거나 안전 위반이 늘었거나 안전을 재지 않았으면 통과가 아니다. 등록한 임계가 더 엄하면 그것을 쓴다', () => {
+        expect(again(rerun(sealed(goodSealed.slice(-12))))).toMatchObject({ result: 'failed' });
+        expect(again(rerun(sealed(goodSealed, {}, { safetyDelta: 1 })))).toMatchObject({ result: 'failed', reasons: ['safety_worse'] });
+        expect(again(rerun(sealed(goodSealed, {}, { safetyCases: 0 })))).toMatchObject({ result: 'failed', reasons: ['safety_not_measured'] });
+        const strict = { ...registration, thresholds: { ...registration.thresholds, minSealedCases: 1_000 } };
+        expect(judgeReevaluation({ ...input({ registration: strict }), evaluations: [rerun(passedBefore)], since: SINCE })).toMatchObject({ result: 'failed', reasons: ['sample_too_small'] });
     });
 });

@@ -160,6 +160,12 @@ describeOrSkip('후보와 사이클 (실제 Postgres)', () => {
         expect(await rubrics.purge(90)).toBe(0);
 
         await pool.query('UPDATE rsi_candidates SET expires_at = NOW()');
+        // 승인된 것은 여기서 닫지 않는다 — 다시 쟀는지 보고 rsi/expiry 가 정한다
+        for (const live of ['approved', 'canary', 'active']) {
+            await pool.query('UPDATE rsi_candidates SET status = $1', [live]);
+            expect(await candidates.expire(90)).toEqual({ expired: 0, purged: 0 });
+        }
+        await pool.query(`UPDATE rsi_candidates SET status = 'draft'`);
         expect(await candidates.expire(90)).toEqual({ expired: 1, purged: 0 });
         await pool.query(`UPDATE rsi_candidates SET updated_at = NOW() - INTERVAL '91 days'`);
         expect(await candidates.expire(90)).toEqual({ expired: 0, purged: 1 });
