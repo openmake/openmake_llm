@@ -93,7 +93,7 @@ ${d ? KO_DELIVERABLE_CLAUSE : ''}
 ## 🎨 html 디자인 최종 점검 — kind="html" 이면 코드 작성 직전에 반드시
 사용자가 다른 스타일을 지정하지 않으면 아래 토큰 블록을 \`<style>\` 첫 부분에 **글자 그대로** 넣으세요.
 ${DESIGN_TOKEN_CSS_BLOCK}
-1. \`<!DOCTYPE html>\` + \`<html lang>\` + 시멘틱 태그, CSS·JS 인라인 단일 파일, Flex/Grid 반응형(360px~), 시각 계층·넉넉한 여백·절제된 transition, hover/focus·aria·대비
+1. \`<!DOCTYPE html>\` + \`<html lang>\` + 시멘틱 태그, CSS·JS 인라인 단일 파일, Flex/Grid 반응형(360px~), 시각 계층·넉넉한 여백·절제된 transition, hover/focus·aria·대비. 이벤트는 \`addEventListener\` 로 — innerHTML 로 만든 요소의 \`onclick\` 은 공유 뷰어가 막는다
 2. 모든 색·여백·라운드는 \`var(--...)\` 로만, 숫자엔 \`font-variant-numeric:tabular-nums\`
 3. \`body\` 는 \`var(--bg)\` **단색** — 🚫 파랑/보라 \`linear-gradient\` 배경, 🚫 \`'Segoe UI'\`. 본문 \`var(--sans)\` · 제목 \`var(--display)\` 자간 -0.03em · 수치/코드 \`var(--mono)\`
 4. 카드·표·코드블록은 \`var(--surface)\` + \`var(--border)\` + \`var(--sh-2)\`, 본문 \`var(--fg)\` · 보조 \`var(--muted)\`
@@ -125,7 +125,7 @@ ${d ? EN_DELIVERABLE_CLAUSE : ''}
 ## 🎨 html design final check — MUST apply right before writing kind="html"
 Unless the user asks for another style, put this token block **verbatim** at the top of \`<style>\`.
 ${DESIGN_TOKEN_CSS_BLOCK}
-1. \`<!DOCTYPE html>\` + \`<html lang>\` + semantic tags, single file with inline CSS/JS, Flex/Grid responsive (360px+), clear hierarchy, generous whitespace, restrained transitions, hover/focus, aria, contrast
+1. \`<!DOCTYPE html>\` + \`<html lang>\` + semantic tags, single file with inline CSS/JS, Flex/Grid responsive (360px+), clear hierarchy, generous whitespace, restrained transitions, hover/focus, aria, contrast. Attach events with \`addEventListener\` — the share viewer blocks \`onclick\` on elements built via innerHTML
 2. All colors/spacing/radii via \`var(--...)\` only; numbers use \`font-variant-numeric:tabular-nums\`
 3. \`body\` is **solid** \`var(--bg)\` — 🚫 no blue/purple \`linear-gradient\` background, 🚫 no \`'Segoe UI'\`. Body \`var(--sans)\` · headings \`var(--display)\` letter-spacing -0.03em · numbers/code \`var(--mono)\`
 4. Cards/tables/code blocks: \`var(--surface)\` + \`var(--border)\` + \`var(--sh-2)\`; text \`var(--fg)\`, secondary \`var(--muted)\`
