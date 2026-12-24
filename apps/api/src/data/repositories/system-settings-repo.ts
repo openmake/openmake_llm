@@ -53,6 +53,12 @@ export class SystemSettingsRepository extends BaseRepository {
         return result.rows.map(toRow);
     }
 
+    /** 키 하나 조회 — overlay 를 거치지 않고 지금 저장된 값을 봐야 하는 소비자용 */
+    async findByKey(key: string): Promise<SystemSettingRow | null> {
+        const result = await this.query<DbRow>(`SELECT * FROM system_settings WHERE key = $1`, [key]);
+        return result.rows[0] ? toRow(result.rows[0]) : null;
+    }
+
     /** 등록/갱신 — 시크릿은 즉시 암호화 저장 */
     async upsert(key: string, value: string, isSecret: boolean, updatedBy: string | null): Promise<void> {
         const stored = isSecret ? encryptToken(value) : value;

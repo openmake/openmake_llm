@@ -19,6 +19,7 @@ import { ARBITRARY_URL_INSTALL_MODES, EXTENSION_SOURCE_POLICY_KEYS, extensionSou
 import { EXTENSION_MCP_SERVER_POLICY_KEYS, extensionMcpServerPolicyProblems } from './extension-mcp-server-policy';
 import { EXTENSION_CATALOG_SYNC_KEYS } from './extension-catalog-sync';
 import { ROLE_MODEL_FALLBACK_MODES } from './role-model-fallback';
+import { RSI_LIVE_FLAG_KEYS } from './rsi';
 import { smtpAddress, smtpHost, smtpPort, smtpRecipients } from './alert-smtp';
 
 /** Base 그룹 또는 add-on 이 기여한 그룹 이름 */
@@ -168,6 +169,9 @@ const BASE_SYSTEM_SETTINGS: SystemSettingDef[] = [
     // 확장 카탈로그 주기 동기화(M4, opt-in) — 5분 점검 tick 이 호출 시점에 읽는다(실시간). 간격은 양의 정수 ms
     { key: EXTENSION_CATALOG_SYNC_KEYS.AUTO_SYNC_ENABLED, group: 'agent', secret: false, requiresRestart: false, validate: z.enum(['true', 'false']) },
     { key: EXTENSION_CATALOG_SYNC_KEYS.SYNC_INTERVAL_MS, group: 'agent', secret: false, requiresRestart: false, validate: positiveIntString },
+
+    // ── RSI(자기개선) — 수집·주입 플래그와 kill-switch. 예산·카나리 단계는 env 로만 바꾼다(config/rsi) ──
+    ...RSI_LIVE_FLAG_KEYS.map((key): SystemSettingDef => ({ key, group: 'agent', secret: false, requiresRestart: false, validate: z.enum(['true', 'false']) })),
 
     // ── SLO 목표(F24.8, 145) — 5분 평가 tick 이 호출 시점에 읽는다(실시간) ──
     { key: 'SLO_CHAT_AVAILABILITY_TARGET', group: 'slo', secret: false, requiresRestart: false, validate: percentTarget },

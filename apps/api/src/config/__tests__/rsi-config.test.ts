@@ -1,0 +1,80 @@
+/**
+ * RSI 설정 — 기본값이 전부 안전측인지, 잘못된 값이 부팅에서 막히는지.
+ */
+import { applySettingsOverlay, loadConfig } from '../env';
+import { RSI_LIVE_FLAG_KEYS } from '../rsi';
+import { SETTING_DEFS_BY_KEY } from '../system-settings-registry';
+
+const KEYS = ['RSI_ENABLED', 'RSI_INJECTION_ENABLED', 'RSI_AUTO_PROMOTE', 'RSI_CYCLE_BUDGET_TOKENS', 'RSI_EVAL_BUDGET_TOKENS', 'RSI_CANDIDATE_TTL_DAYS', 'RSI_EVIDENCE_RETENTION_DAYS', 'RSI_RUBRIC_DRAFT_RETENTION_DAYS', 'RSI_CANARY_STAGES', 'RSI_KILL_SWITCH'];
+
+describe('RSI 설정', () => {
+    const original = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
+    beforeEach(() => { for (const k of KEYS) delete process.env[k]; });
+    afterEach(() => {
+        applySettingsOverlay({});
+        for (const k of KEYS) {
+            if (original[k] === undefined) delete process.env[k];
+            else process.env[k] = original[k];
+        }
+    });
+
+    it('아무것도 설정하지 않으면 수집·주입이 꺼져 있고 카나리에 전체 공개가 없다', () => {
+        expect(loadConfig().rsi).toEqual({
+            enabled: false,
+            injectionEnabled: false,
+            autoPromote: false,
+            cycleBudgetTokens: 200_000,
+            evalBudgetTokens: 2_000_000,
+            candidateTtlDays: 90,
+            evidenceRetentionDays: 90,
+            rubricDraftRetentionDays: 90,
+            canaryStages: ['admin', 'opt_in'],
+        });
+    });
+
+    it('env 값이 반영된다', () => {
+        process.env.RSI_ENABLED = 'true';
+        process.env.RSI_INJECTION_ENABLED = 'true';
+        process.env.RSI_CYCLE_BUDGET_TOKENS = '1000';
+        process.env.RSI_EVAL_BUDGET_TOKENS = '2000';
+        process.env.RSI_CANDIDATE_TTL_DAYS = '7';
+        process.env.RSI_EVIDENCE_RETENTION_DAYS = '30';
+        process.env.RSI_RUBRIC_DRAFT_RETENTION_DAYS = '14';
+        process.env.RSI_CANARY_STAGES = 'admin, opt_in, all';
+        expect(loadConfig().rsi).toEqual({
+            enabled: true, injectionEnabled: true, autoPromote: false,
+            cycleBudgetTokens: 1000, evalBudgetTokens: 2000, candidateTtlDays: 7, evidenceRetentionDays: 30, rubricDraftRetentionDays: 14,
+            canaryStages: ['admin', 'opt_in', 'all'],
+        });
+    });
+
+    it('자동 승격은 켤 수 없다 — true 를 주면 부팅이 이유와 함께 멈춘다', () => {
+        process.env.RSI_AUTO_PROMOTE = 'true';
+        expect(() => loadConfig()).toThrow(/RSI_AUTO_PROMOTE 는 켤 수 없습니다/);
+        process.env.RSI_AUTO_PROMOTE = 'false';
+        expect(loadConfig().rsi.autoPromote).toBe(false);
+    });
+
+    it.each([
+        ['RSI_ENABLED', '1'],
+        ['RSI_KILL_SWITCH', 'on'],
+        ['RSI_CYCLE_BUDGET_TOKENS', '0'],
+        ['RSI_EVAL_BUDGET_TOKENS', '-1'],
+        ['RSI_CANDIDATE_TTL_DAYS', '1.5'],
+        ['RSI_CANARY_STAGES', 'opt_in,admin'],
+        ['RSI_CANARY_STAGES', 'admin,admin'],
+        ['RSI_CANARY_STAGES', 'admin,everyone'],
+        ['RSI_CANARY_STAGES', ','],
+    ])('잘못된 값은 부팅에서 막는다: %s=%s', (key, value) => {
+        process.env[key] = value;
+        expect(() => loadConfig()).toThrow(new RegExp(key));
+    });
+
+    it('관리자 화면에서 바꾸는 키는 플래그와 kill-switch 뿐이고, 자동 승격은 설정 키가 아니다', () => {
+        const registered = [...SETTING_DEFS_BY_KEY.keys()].filter((k) => k.startsWith('RSI_'));
+        expect(registered.sort()).toEqual([...RSI_LIVE_FLAG_KEYS].sort());
+        expect(registered).not.toContain('RSI_AUTO_PROMOTE');
+        applySettingsOverlay({ RSI_ENABLED: 'true' });
+        expect(loadConfig().rsi).toMatchObject({ enabled: true, injectionEnabled: false });
+    });
+});

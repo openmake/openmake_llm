@@ -1,0 +1,79 @@
+/**
+ * 채팅 신호 → 증거. 실행 경로에서 부르므로 모두 기다리지 않고 던지지 않는다(evidence-ledger.recordEvidence).
+ *
+ * 질문·답변·도구 결과의 글은 어느 것도 싣지 않는다 — 오류 코드·도구 이름·오류 종류와, 원본을 찾을 요청·메시지 id 만 남긴다.
+ *
+ * @module rsi/chat-evidence
+ */
+import { getPool } from '../data/models/unified-database';
+import { ConversationRepository } from '../data/repositories/conversation-repository';
+import type { ToolPolicyDenial } from '../tool-contract/types';
+import { classifyToolError } from '../tool-contract/tool-error-classifier';
+import { getRequestId } from '../utils/request-context';
+import { recordEvidence } from './evidence-ledger';
+import type { EvidenceEvent } from './evidence-types';
+
+/** 담당 에이전트를 알면 그 에이전트로, 모르면 채팅 전체로 범위를 잡는다 */
+function chatScope(agentId: string | null | undefined): EvidenceEvent['scope'] {
+    return agentId ? { type: 'agent', id: agentId } : { type: 'task_type', id: 'chat' };
+}
+
+export interface ChatTurnEnd {
+    requestId: string;
+    userId?: string;
+    agentId?: string;
+    model: string;
+    status: 'ok' | 'error' | 'aborted';
+    errorCode?: string | null;
+    /** 재요청까지 본문 없이 추론만 나온 채 끝났다 */
+    reasoningOnly?: boolean;
+    toolTurns?: number;
+}
+
+/** PURE: 턴의 끝 → 증거. 정상으로 끝난 턴은 남기지 않는다(분모는 chat_requests 에 있다). */
+export function chatTurnEvents(turn: ChatTurnEnd): EvidenceEvent[] {
+    if (turn.status === 'ok') return [];
+    const kind = turn.status === 'aborted'
+        ? { signalType: 'turn_interrupted', outcome: 'cancelled' } as const
+        : { signalType: turn.reasoningOnly ? 'reasoning_only' : 'task_outcome', outcome: 'failure' } as const;
+    return [{
+        ...kind, surface: 'chat', scope: chatScope(turn.agentId), userId: turn.userId, agentId: turn.agentId, modelId: turn.model,
+        taskRef: turn.requestId, dedupeKey: `chat:${turn.requestId}:turn`,
+        payload: {
+            ...(turn.errorCode ? { error_code: turn.errorCode } : {}),
+            ...(turn.toolTurns !== undefined ? { tool_turns: turn.toolTurns } : {}),
+        },
+    }];
+}
+
+export function recordChatTurnEvidence(turn: ChatTurnEnd): void {
+    if (turn.status !== 'ok') recordEvidence(() => chatTurnEvents(turn));
+}
+
+/** 채팅 도구 호출의 실패·거절. 사용자가 멈춘 호출은 도구 오류가 아니므로 부르는 쪽이 거른다. */
+export function recordChatToolEvidence(p: { userId?: string; toolName: string; message: string; denial?: ToolPolicyDenial }): void {
+    const requestId = getRequestId();
+    recordEvidence(() => {
+        const kind = classifyToolError(p.message).category;
+        const denied = p.denial !== undefined && p.denial.kind !== 'circuit';
+        return [{
+            surface: 'chat', signalType: 'tool_error', outcome: denied ? 'denied' : kind === 'timeout' ? 'timeout' : 'failure',
+            scope: chatScope(undefined), userId: p.userId, taskRef: requestId,
+            payload: { tool: p.toolName, ...(p.denial ? { policy: p.denial.kind } : { error_kind: kind }) },
+        }];
+    });
+}
+
+type FeedbackSignal = 'thumbs_up' | 'thumbs_down' | 'regenerate';
+
+/** 좋아요·싫어요·재생성. 담당 에이전트와 모델은 저장된 답변 행에서 찾는다 — 같은 버튼을 여러 번 눌러도 한 건이다. */
+export function recordChatFeedbackEvidence(p: { clientMessageId: string; userId?: string; signal: FeedbackSignal }): void {
+    recordEvidence(async () => {
+        const row = await new ConversationRepository(getPool()).getAssistantMessageByClientId(p.clientMessageId);
+        return [{
+            surface: 'chat', signalType: 'user_feedback', outcome: p.signal === 'thumbs_up' ? 'success' : 'failure',
+            scope: chatScope(row?.agent_id), userId: p.userId, agentId: row?.agent_id, taskRef: p.clientMessageId,
+            dedupeKey: `chat:${p.clientMessageId}:feedback:${p.userId ?? 'guest'}:${p.signal}`, payload: { signal: p.signal },
+        }];
+    });
+}

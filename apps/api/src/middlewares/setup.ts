@@ -38,6 +38,7 @@ import {
 } from './index';
 import { requestIdMiddleware } from './request-id';
 import { skipMessageImageReads } from './message-image-limiter';
+import { rsiLimiter } from './rsi-limiter';
 import { errorHandler, notFoundHandler } from '../utils/error-handler';
 import { getConfig } from '../config';
 import { buildPermissionsPolicyHeader, HSTS_POLICY } from '../config/security';
@@ -178,6 +179,7 @@ export function setupParsersAndLimiting(app: Application): void {
     app.use('/api/api-keys', apiKeyManagementLimiter);
     app.use('/api/push', pushLimiter);
     app.use('/api/admin', adminLimiter);
+    app.use('/api/rsi', rsiLimiter);
     // 에이전트 작업 — Docker 샌드박스 spawn + LLM 루프라 비용 최상급, 전용 리미터로 생성을 제한
     app.use('/api/agent-tasks', agentTaskLimiter);
     // generalLimiter는 전용 리미터가 없는 경로에만 적용 (이중 카운팅 방지)
@@ -185,7 +187,7 @@ export function setupParsersAndLimiting(app: Application): void {
         '/api/auth/', '/api/chat', '/api/research', '/api/upload',
         '/api/web-search', '/api/users/me/memories', '/api/mcp',
         '/api/api-keys', '/api/push', '/api/admin', '/api/monitoring', '/api/metrics',
-        '/api/agent-tasks',
+        '/api/agent-tasks', '/api/rsi/',
         // OpenAI 호환 API — routes/v1 이 키별 RPM(apiKeyRateLimiter)·TPM(apiKeyTPMLimiter)을 건다
         '/api/v1/',
     ];

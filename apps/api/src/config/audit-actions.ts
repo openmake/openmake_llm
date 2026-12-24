@@ -77,6 +77,8 @@ const BASE_AUDIT_ACTION_SEVERITY = {
     // admin 시스템 설정 변경 (routes/admin-system-settings) — 운영 설정 변조 감지용
     'system_settings.updated': 'warning',
     'system_settings.reset': 'warning',
+    // RSI 주입 중단·재개 (routes/rsi-admin)
+    'rsi.kill_switch_changed': 'warning',
     // 쿼터 초과 승인·수동 부여 (F25 PR-3b)
     'quota.overage_decided': 'warning',
     'quota.grant_manual': 'warning',
