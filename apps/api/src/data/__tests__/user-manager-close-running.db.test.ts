@@ -4,7 +4,7 @@
  *
  * 새 요청은 인증에서 막히지만, 이미 인증을 통과한 채팅은 도구 루프를 끝까지 돌며 작업을 위임하고, 돌고 있던 작업은 계속 도구를 부른다.
  */
-import { Pool, type PoolClient } from 'pg';
+import { Pool } from 'pg';
 import { randomUUID } from 'node:crypto';
 
 const CONN = process.env.TEST_DATABASE_URL;
@@ -25,6 +25,7 @@ import { withLiveChat } from '../../chat/live-chats';
 import { getInFlightStreamRegistry } from '../../sockets/ws-stream-registry';
 import { subscribeUserAuthRevoked } from '../../sockets/ws-user-eviction';
 import type { ExtendedWebSocket } from '../../sockets/ws-types';
+import { heldCommitPool, waitsForUserRow } from '../../__tests__/helpers/held-commit-pool';
 
 const describeOrSkip = CONN ? describe : describe.skip;
 const ACTIVE = ['pending', 'queued', 'running', 'paused'];
@@ -53,31 +54,6 @@ describeOrSkip('계정을 닫으면 진행 중 채팅·작업이 바로 멈춘�
             await delegate(userId).catch(() => undefined);
             await new Promise((resolve) => setTimeout(resolve, 10));
         }
-    };
-    /** COMMIT 을 붙잡아 두는 pool — 커밋되지 않은 트랜잭션과 겹치는 순서를 기다림 없이 만든다 */
-    const heldPool = () => {
-        const real = mockPool;
-        let [arrive, release] = [() => {}, () => {}];
-        const reached = new Promise<void>((resolve) => { arrive = resolve; });
-        const released = new Promise<void>((resolve) => { release = resolve; });
-        const connect = async () => {
-            const client = await real.connect();
-            const query = async (sql: string, params?: unknown[]) => {
-                if (sql === 'COMMIT') { arrive(); await released; }
-                return client.query(sql, params);
-            };
-            return { query, release: () => client.release() } as unknown as PoolClient;
-        };
-        return { pool: { connect, query: real.query.bind(real) } as unknown as Pool, reached, release };
-    };
-    /** 이 사용자 행의 잠금을 기다리는 연결이 생길 때까지 — 사용자 id 는 이 파일이 만든 것이라 다른 시험과 겹치지 않는다 */
-    const waitsForUserRow = async () => {
-        for (let i = 0; i < 200; i++) {
-            const { rows } = await q(`SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%users%'`);
-            if (rows.length > 0) return;
-            await new Promise((resolve) => setTimeout(resolve, 10));
-        }
-        throw new Error('사용자 행의 잠금을 기다리는 연결이 없다');
     };
     const stopped = () => mockStopTasks.mock.calls.flatMap(([ids]) => [...ids]);
 
@@ -140,11 +116,11 @@ describeOrSkip('계정을 닫으면 진행 중 채팅·작업이 바로 멈춘�
     // 닫기와 작업 만들기는 사용자 행에서 줄을 선다(data/active-account-lock) — 어느 쪽이 먼저든 닫힌 계정에 대기 작업이 남지 않는다
     describe('작업을 만드는 트랜잭션과 겹칠 때', () => {
         it('아직 커밋되지 않은 작업은 닫기가 기다렸다가 취소한다', async () => {
-            const [id, taskId, held] = [await signUp('create-first'), randomUUID(), heldPool()];
+            const [id, taskId, held] = [await signUp('create-first'), randomUUID(), heldCommitPool(mockPool)];
             const creating = delegate(id, taskId, held.pool);
             await held.reached;
             const closing = getUserManager().updateUser(id, { is_active: false });
-            await waitsForUserRow().finally(held.release);
+            await waitsForUserRow(mockPool).finally(held.release);
             await Promise.all([creating, closing]);
             expect(await statusOf(taskId)).toBe('cancelled');
             expect(stopped()).toContain(taskId);
@@ -156,12 +132,12 @@ describeOrSkip('계정을 닫으면 진행 중 채팅·작업이 바로 멈춘�
         ])('닫기가 커밋되기 전에 온 %s 은 기다렸다가 거절된다', async (_name, act) => {
             const [id, taskId] = [await signUp('close-first'), randomUUID()];
             await addTask(taskId, id, 'running');
-            const [real, held] = [mockPool, heldPool()];
+            const [real, held] = [mockPool, heldCommitPool(mockPool)];
             mockPool = held.pool;
             const closing = getUserManager().updateUser(id, { is_active: false });
             await held.reached.finally(() => { mockPool = real; });
             const late = act(id, taskId).then(() => 'accepted', (err: { code?: string }) => err.code);
-            await waitsForUserRow().finally(held.release);
+            await waitsForUserRow(mockPool).finally(held.release);
             expect(await late).toBe('ACCOUNT_INACTIVE');
             await closing;
             expect(await activeTasks(id)).toBe(0);
