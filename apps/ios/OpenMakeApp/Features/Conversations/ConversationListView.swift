@@ -94,6 +94,14 @@ struct ConversationListView: View {
                 .padding(.bottom, 10)
                 .accessibilityLabel("새 대화")
             }
+            // NavigationStack 밖에서 감싸면 메뉴 줄을 덮거나(safeAreaInset) 화면이 두 번 줄어든다(VStack)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if let notice = model.accountProtectionNotice {
+                    AccountProtectionBanner(notice: notice) {
+                        Task { await model.dismissAccountProtectionNotice() }
+                    }
+                }
+            }
             .background(Instrument.bg)
             .toolbar {
                 ToolbarItem(placement: .principal) {

@@ -15,6 +15,9 @@ final class AppModel {
     private(set) var authState: AuthState = .checking
     let client: OpenMakeClient
     private let tokenStore: TokenStore
+    private var accountProtection = AccountProtectionInbox()
+    /// 확인하지 않은 보안 알림 — 서버가 적어 둔 것만 보인다
+    var accountProtectionNotice: AccountProtectionNotice? { accountProtection.notice }
 
     // 모델/에이전트 선택 (축 3 Step 5) — nil = 서버 기본/에이전트 미지정
     private(set) var modelCatalog: ModelCatalog?
@@ -138,11 +141,33 @@ final class AppModel {
         await client.logout()
         // 받아 둔 이미지는 메모리에만 있다 — 다음 계정에 보이지 않게 비운다
         ServerMediaLoader.shared.reset()
+        accountProtection.clear()
         authState = .loggedOut
         modelCatalog = nil
         agents = []
         selectedModelId = nil
         selectedAgentId = nil
+    }
+
+    /// 로그인한 뒤와 앱이 앞으로 올 때 부른다. 읽지 못했으면 보이던 것을 그대로 둔다.
+    func loadAccountProtectionNotice() async {
+        guard case .loggedIn = authState else { return }
+        let ticket = accountProtection.ticket
+        do {
+            accountProtection.receive(try await client.accountProtectionNotice(), ticket: ticket)
+        } catch {
+            // 다음에 앞으로 올 때 다시 읽는다
+        }
+    }
+
+    /// 알림을 닫는다 — 서버에서 지우지 못했으면 다음에 앞으로 올 때 다시 보인다.
+    func dismissAccountProtectionNotice() async {
+        accountProtection.clear()
+        do {
+            try await client.dismissAccountProtectionNotice()
+            // 지우는 사이에 시작한 조회가 지우기 전 값을 들고 올 수 있다
+            accountProtection.clear()
+        } catch {}
     }
 
     /// 모델/에이전트 카탈로그 로드 — 실패해도 채팅은 서버 기본으로 동작 (fail-open)
