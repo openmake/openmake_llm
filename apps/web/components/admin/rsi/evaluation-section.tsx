@@ -5,13 +5,29 @@
  * 끝까지 재지 못한 실행은 수치 대신 까닭을 보인다.
  */
 import type { ReactNode } from "react";
-import { Card, CardContent, CardHeader, CardTitle, Table, Td, Th } from "@/components/ui/primitives";
+import { Copy } from "lucide-react";
+import { Button, Card, CardContent, CardHeader, CardTitle, Table, Td, Th } from "@/components/ui/primitives";
 import type { RsiEvaluation } from "@/lib/rsi-admin";
+import { notify } from "@/lib/toast";
 import { UntrustedText, useRsiFormat } from "./rsi-ui";
 
 type Metrics = NonNullable<RsiEvaluation["metrics"]>;
 
-export function EvaluationSection({ evaluations }: { evaluations: RsiEvaluation[] }) {
+/** 평가 명령에 넘길 후보 파일을 그대로 복사한다 — 평가는 서버에서 명령으로 돌린다 */
+function CopyInput({ input }: { input: Record<string, unknown> }) {
+  const { t } = useRsiFormat();
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(input, null, 2));
+      notify({ tone: "success", message: t("evaluation.inputCopied") });
+    } catch {
+      notify({ tone: "error", message: t("evaluation.inputCopyFailed") });
+    }
+  };
+  return <Button size="sm" variant="outline" onClick={() => void copy()}><Copy className="h-3.5 w-3.5" aria-hidden /> {t("evaluation.copyInput")}</Button>;
+}
+
+export function EvaluationSection({ evaluations, input }: { evaluations: RsiEvaluation[]; input: Record<string, unknown> | null }) {
   const { t, label, int, tokens, points, change, date } = useRsiFormat();
   const measured = (cell: (m: Metrics) => ReactNode) => (e: RsiEvaluation): ReactNode => (e.metrics ? cell(e.metrics) : "—");
   const rows: Array<[string, (e: RsiEvaluation) => ReactNode]> = [
@@ -30,7 +46,7 @@ export function EvaluationSection({ evaluations }: { evaluations: RsiEvaluation[
   ];
   return (
     <Card>
-      <CardHeader><CardTitle>{t("evaluation.title")}</CardTitle></CardHeader>
+      <CardHeader><CardTitle className="flex flex-wrap items-center justify-between gap-2"><span>{t("evaluation.title")}</span>{input && <CopyInput input={input} />}</CardTitle></CardHeader>
       <CardContent>
         {evaluations.length === 0 ? <p className="text-xs text-muted">{t("evaluation.empty")}</p> : (
           <>
