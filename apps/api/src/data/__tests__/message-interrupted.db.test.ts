@@ -7,7 +7,7 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { Pool } from 'pg';
 import { getPool } from '../models/unified-database';
-import { addMessage, getMessages } from '../conversation-messages';
+import { addMessage, getMessages, loadMessagesForSessions } from '../conversation-messages';
 import { ConversationRepository } from '../repositories/conversation-repository';
 
 const CONN = process.env.TEST_DATABASE_URL;
@@ -74,6 +74,11 @@ describeOrSkip('중단된 답(241) — 일회용 스키마', () => {
         const order = (await getMessages('s2')).map((m) => m.content);
         expect(order).toEqual(['첫 질문', '', '다시 질문']);
         expect((await new ConversationRepository(pool).getSessionMessages('s2')).map((m) => m.content)).toEqual(order);
+        // 최근 몇 건만 자를 때도 같은 순서의 뒤쪽을 남긴다
+        const rows = (await pool.query(`SELECT * FROM conversation_sessions WHERE id = 's2'`)).rows;
+        const last = async (n: number) => (await loadMessagesForSessions(rows, { maxMessagesPerSession: n }))[0].messages?.map((m) => m.content);
+        expect(await last(1)).toEqual(['다시 질문']);
+        expect(await last(2)).toEqual(['', '다시 질문']);
     });
 
     it('글 없이 중단된 답은 수에 들지 않고, 일부라도 받은 답은 든다', async () => {

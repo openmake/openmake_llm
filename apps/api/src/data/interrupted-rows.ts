@@ -12,3 +12,5 @@ export const notBlankInterrupted = (alias = 'conversation_messages'): string => 
 
 /** 대화 순서 — 새 질문이 앞 답을 중단시키므로, 같은 밀리초에 저장됐으면 중단된 답이 그 질문보다 먼저다. 나머지는 저장한 순서 */
 export const MESSAGE_ORDER = 'created_at ASC, interrupted DESC, id ASC';
+/** 같은 순서를 뒤에서부터 — 최근 몇 건만 자를 때 쓴다 */
+export const MESSAGE_ORDER_NEWEST_FIRST = 'created_at DESC, interrupted ASC, id DESC';

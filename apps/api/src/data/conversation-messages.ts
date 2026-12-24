@@ -11,7 +11,7 @@
 import { getPool } from './models/unified-database';
 import { CONVERSATION_LIMITS } from '../config/runtime-limits';
 import { withRetry, withTransaction } from './retry-wrapper';
-import { MESSAGE_ORDER } from './interrupted-rows';
+import { MESSAGE_ORDER, MESSAGE_ORDER_NEWEST_FIRST } from './interrupted-rows';
 import {
     ConversationMessage,
     MessageOptions,
@@ -56,7 +56,7 @@ export async function loadMessagesForSessions(
         const msgResult = await pool.query(
             `SELECT * FROM (
                 SELECT *, ROW_NUMBER() OVER (
-                    PARTITION BY session_id ORDER BY created_at DESC
+                    PARTITION BY session_id ORDER BY ${MESSAGE_ORDER_NEWEST_FIRST}
                 ) AS rn
                 FROM conversation_messages WHERE session_id IN (${placeholders})
             ) ranked WHERE rn <= $${ids.length + 1}

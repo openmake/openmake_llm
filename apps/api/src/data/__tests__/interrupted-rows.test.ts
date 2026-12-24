@@ -9,12 +9,12 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import type { Pool } from 'pg';
 import type { Request, Response } from 'express';
-import { getMessages } from '../conversation-messages';
+import { getMessages, loadMessagesForSessions } from '../conversation-messages';
 import { getSession } from '../conversation-sessions';
 import { ConversationRepository } from '../repositories/conversation-repository';
 import { ShareTx } from '../repositories/conversation-share-repository';
 import { exportConversations, getStats, getConversations } from '../../controllers/admin-conversations.controller';
-import { MESSAGE_ORDER, notBlankInterrupted } from '../interrupted-rows';
+import { MESSAGE_ORDER, MESSAGE_ORDER_NEWEST_FIRST, notBlankInterrupted } from '../interrupted-rows';
 
 const pool = { query: (sql: string, params?: unknown[]) => query(sql, params) } as unknown as Pool;
 /** conversation_messages 를 읽은 조회 문장 */
@@ -77,6 +77,12 @@ it('대화를 읽는 곳은 모두 같은 순서를 쓴다', async () => {
     const ordered = reads().filter((sql) => /ORDER BY/.test(sql));
     expect(ordered).toHaveLength(4);
     for (const sql of ordered) expect(sql).toContain(`ORDER BY ${MESSAGE_ORDER}`);
+});
+
+it('세션마다 최근 몇 건만 자를 때도 같은 순서를 뒤에서부터 센다', async () => {
+    await loadMessagesForSessions([{ id: 's1', created_at: new Date(), updated_at: new Date() }] as never, { maxMessagesPerSession: 2 });
+    expect(reads()[0]).toContain(`PARTITION BY session_id ORDER BY ${MESSAGE_ORDER_NEWEST_FIRST}`);
+    expect(reads()[0]).toContain(`ORDER BY session_id, ${MESSAGE_ORDER}`);
 });
 
 it('마이그레이션 241 은 잠금을 잠깐만 기다린다 — 열을 더하기 전에 상한을 건다', () => {
