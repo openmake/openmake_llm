@@ -140,7 +140,7 @@ staging·online pipeline의 갱신 단계가 실패하면 `env update --report`�
 mkdir omk-release && cd omk-release
 gh release download vX.Y.Z -R openmake/openmake_code
 shasum -a 256 -c SHA256SUMS
-# 서명한 릴리스에는 SIGNATURES.json 도 있다. 설치 파일과 같은 폴더에 그대로 둔다(파일만 옮기면 서명 없이 게시된다)
+# 서명한 릴리스에는 SIGNATURES.json 도 있다. 설치 파일과 같은 폴더에 그대로 둔다(파일만 옮기면 게시가 멈춘다)
 
 # 2) 그 서버의 체크아웃(<llm>)에서 게시한다. 게시 폴더는 .env 의 DESKTOP_UPDATE_DIR, 없으면 <llm>/data/desktop-updates
 export DESKTOP_UPDATE_DIR=<게시 폴더>
@@ -153,7 +153,8 @@ curl -fsS https://<서버>/api/desktop/latest
 ```
 
 - 게시 스크립트는 파일을 게시 폴더에 복사하고 `latest.json` 의 자기 블록만 바꿉니다. 다른 블록은 남기고, API 재시작은 필요 없습니다.
-- 설치 파일 옆에 `SIGNATURES.json` 이 있으면 그 파일 항목의 판·sha256·크기를 대조해 `size`·`signatures` 를 블록에 싣습니다. 항목이 없거나 다르면 아무것도 바꾸지 않고 멈춥니다. `SIGNATURES.json` 이 없으면 "서명 없음" 을 알리고 서명 없이 게시합니다. 공개 키가 든 앱은 서명 없는 업데이트를 받지 않으므로, 그런 앱을 내보낸 뒤에는 이 안내가 나오면 안 됩니다.
+- 설치 파일 옆에 `SIGNATURES.json` 이 있으면 그 파일 항목의 판·sha256·크기를 대조해 `size`·`signatures` 를 블록에 싣습니다. 항목이 없거나 다르면 아무것도 바꾸지 않고 멈춥니다.
+- 0.9.0 보다 높은 판은 `SIGNATURES.json` 이 없어도 멈춥니다. 그 판의 앱에는 공개 키가 들어 있어 서명 없는 업데이트를 받지 않기 때문입니다. 0.9.0 까지는 "서명 없음" 을 알리고 게시합니다. 그래도 서명 없이 게시해야 하면 파일 앞에 `--allow-unsigned` 를 붙입니다. 이 플래그는 서명이 없는 것만 넘기고, 있는 서명이 파일과 다르면 그대로 멈춥니다.
 - 블록은 파일 이름으로 정해집니다: `OpenMake-Code-*.dmg` → `macos`, `OpenMake-Companion-Setup-*.exe` → `windows`, `OpenMake-Companion-*.dmg` → `native`.
 - `native` 는 옛 macOS 앱(OpenMake Companion, 0.4.x 이하)이 새 앱으로 넘어오는 다리입니다. 이미 게시된 블록은 그대로 제공됩니다. 파이프라인이 더 채워 주지 않으므로 `latest.json` 을 새로 만들거나 게시 폴더를 옮길 때 이 블록과 그 dmg 를 함께 옮깁니다.
 - 되돌리기와 릴리스 만들기는 openmake_code README 의 "릴리스와 게시" 에 있습니다. 앱은 높은 판으로만 올라가므로, 되돌려도 이미 받은 사용자에게는 닿지 않습니다.
