@@ -11,7 +11,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
 import {
-    BWRAP_PATHS, BWRAP_PROBE_TIMEOUT_MS, EXEC_CACHE_SHARED_TMP_SUFFIX, HOME_PRIVACY_SUBPATHS, LINUX_SANDBOX_REQUESTED, OWN_DIR, OWN_READ_SUBPATHS, SECRET_SUBPATHS,
+    BWRAP_PATHS, BWRAP_PROBE_TIMEOUT_MS, EXEC_CACHE_SHARED_TMP_SUFFIX, HOME_PRIVACY_SUBPATHS, LINUX_SANDBOX_REQUESTED, OWN_DIR, OWN_READ_SUBPATHS, SECRET_SUBPATHS, SETPRIV_PATHS,
 } from './constants';
 import type { GitPaths } from './git-trust';
 import { realOrNull as real, within } from './sandbox';
@@ -21,11 +21,23 @@ export interface LinuxSandboxSpec { root: string; protect: GitPaths[]; home: str
 /**
  * 사용자 네임스페이스는 반드시 나눈다 — 그래야 같은 사용자의 다른 프로세스를 `/proc/<pid>/root`·ptrace 로 거쳐 나가지 못한다(setuid 로 설치된 bwrap 은
  * 말하지 않으면 나누지 않는다). pid 는 나누지 않는다: 나누면 명령이 끝날 때 뒤에 띄워 둔 개발 서버까지 죽는다.
- * 시간 초과·취소로 bwrap 이 죽으면 안의 셸도 함께 끝난다(`--die-with-parent`).
+ * 시간 초과·Ctrl-C 로 bwrap 이 죽으면 안의 셸도 함께 끝나야 한다 — `--die-with-parent` 만으로는 모자라 dieWithBwrap 을 함께 쓴다.
  */
 const FIXED = ['--die-with-parent', '--unshare-user', '--unshare-ipc', '--new-session', '--ro-bind', '/', '/', '--dev', '/dev'];
 /** git 디렉터리 안에서 나중에 샌드박스 밖의 git 이 읽고 실행하는 것 — macOS 의 git 금지 줄과 같다. */
 const GIT_RUNS_LATER = ['hooks', 'config', 'config.worktree', 'commondir'];
+
+/**
+ * 안의 셸에 부모 종료 신호를 다시 거는 앞말. `--die-with-parent` 가 건 신호는 bwrap 이 셸을 띄우는 순간 지워질 수 있다 — AppArmor 가 exec 에서 라벨을
+ * 바꾸면 커널이 지우는데, Ubuntu 가 기본으로 싣는 bwrap 프로파일이 그렇게 한다. 그러면 시간이 초과됐다고 답한 명령이 뒤에서 계속 돈다.
+ * 라벨이 바뀐 뒤에 건 것은 남으므로 샌드박스 **안에서** 건다. 이 옵션이 없는 setpriv(busybox)뿐이면 붙이지 않는다.
+ */
+let dieWithBwrapArgs: string[] | null = null;
+function dieWithBwrap(): string[] {
+    dieWithBwrapArgs ??= SETPRIV_PATHS.map((p) => [p, '--pdeathsig', 'KILL', '--'])
+        .find(([p, ...rest]) => fs.existsSync(p) && spawnSync(p, [...rest, '/bin/sh', '-c', ':'], { stdio: 'ignore', timeout: BWRAP_PROBE_TIMEOUT_MS }).status === 0) ?? [];
+    return dieWithBwrapArgs;
+}
 
 const isDir = (p: string): boolean => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
 /** 있는 자리를 빈 것으로 덮는다 — 심링크면 가리키는 곳을 덮는다(링크 자신에는 마운트하지 못한다). 없으면 덮을 것도 없다. */
@@ -88,7 +100,7 @@ export function bwrapArgs(spec: LinuxSandboxSpec, cwd: string): string[] {
         ...HOME_PRIVACY_SUBPATHS.flatMap((d) => hide(path.join(home, d))),
         ...(inOwn ? closed : []), ...bind(root), ...(inOwn ? [] : closed), ...bind(cache),
         ...gitProtect(git), ...secrets.flatMap(hide),
-        '--chdir', cwd, '--',
+        '--chdir', cwd, '--', ...dieWithBwrap(),
     ];
 }
 

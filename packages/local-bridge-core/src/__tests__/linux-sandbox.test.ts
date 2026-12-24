@@ -114,12 +114,18 @@ const OPEN = ['.openmake/bin/omk', '.openmake/node/bin/node', '.npmrc'];
             expect(() => process.kill(pid, 0)).not.toThrow();
             process.kill(pid, 'SIGKILL');
         });
-        it('bwrap 이 끝나면(시간 초과·취소) 안의 셸도 끝난다', async () => {
-            const child = spawn(bin!, [...bwrapArgs(spec, spec.root), '/bin/sh', '-c', 'echo $$; while :; do sleep 0.05; done'], { stdio: ['ignore', 'pipe', 'ignore'] });
+        // AppArmor 가 exec 에서 라벨을 바꾸는 PC(Ubuntu)는 bwrap 이 건 부모 종료 신호를 잃는다 — 그 프로파일이 없는 PC 에서도 같은 상태를 만들어 본다.
+        const setpriv = ['/usr/bin/setpriv', '/bin/setpriv'].find((p) => spawnSync(p, ['--pdeathsig', 'clear', '/bin/true']).status === 0);
+        it.each([['', []], ...(setpriv ? [[' — bwrap 이 건 신호가 셸을 띄울 때 지워져도', [setpriv, '--pdeathsig', 'clear', '--']]] : [])] as [string, string[]][])('bwrap 이 끝나면(시간 초과·Ctrl-C) 안의 셸도 끝난다%s', async (_name, lost) => {
+            const args = bwrapArgs(spec, spec.root);
+            args.splice(args.indexOf('--') + 1, 0, ...lost);
+            const child = spawn(bin!, [...args, '/bin/sh', '-c', 'echo $$; while :; do sleep 0.05; done'], { stdio: ['ignore', 'pipe', 'ignore'] });
             const pid = Number(await new Promise((r) => child.stdout.once('data', r)));
             child.kill('SIGKILL');
             const gone = async (): Promise<boolean> => { for (let i = 0; i < 40; i++) { try { process.kill(pid, 0); } catch { return true; } await new Promise((r) => setTimeout(r, 25)); } return false; };
-            expect(await gone()).toBe(true);
+            const died = await gone();
+            if (!died) process.kill(pid, 'SIGKILL');
+            expect(died).toBe(true);
         });
         it('캐시 안의 임시 폴더를 비밀 폴더로 가는 심링크로 바꿔 두어도 다음 명령에 드러나지 않는다', () => {
             sh('rm -r "$1/tmp" && ln -s "$2/.ssh" "$1/tmp"', spec.cache, home);

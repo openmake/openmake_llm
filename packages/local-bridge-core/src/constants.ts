@@ -89,6 +89,8 @@ export const LINUX_SANDBOX_REQUESTED = process.platform === 'linux' && process.e
 /** bwrap 을 찾는 자리 — PATH 는 보지 않는다(연결 폴더가 끼어들 수 있다). */
 export const BWRAP_PATHS = ['/usr/bin/bwrap', '/bin/bwrap', '/usr/local/bin/bwrap', '/run/current-system/sw/bin/bwrap'];
 export const BWRAP_PROBE_TIMEOUT_MS = 5000;
+/** 부모 종료 신호를 거는 util-linux 의 setpriv — bwrap 과 같은 이유로 PATH 는 보지 않는다. */
+export const SETPRIV_PATHS = ['/usr/bin/setpriv', '/bin/setpriv', '/run/current-system/sw/bin/setpriv'];
 /** mise shim 폴더(홈 기준 기본 위치) — exec PATH 의 폴백 항목이자, 샌드박스가 꺼진 기기에서는 맨 앞 항목(exec-path.ts). */
 export const MISE_SHIMS_SUBPATH = '.local/share/mise/shims';
 /** 샌드박스가 꺼진 기기에서 도구 자식을 띄우기 전 확인 창의 첫 줄(tool-gate.ts). */
