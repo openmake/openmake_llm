@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.208.0](https://github.com/openmake/openmake_llm/compare/v1.207.2...v1.208.0) (2026-12-24)
+
+
+### ✨ 기능
+
+* **auth:** 연결된 로그인을 보고 끊는 화면을 더하고 내보내기에 싣는다 ([3551e82](https://github.com/openmake/openmake_llm/commit/3551e82b4fc28c0a61db543902252ee502185460))
+* **auth:** 연결된 로그인을 보고 끊는 화면을 더하고 내보내기에 싣는다 ([258e89a](https://github.com/openmake/openmake_llm/commit/258e89ab893d6ee69e9eed2112cbfffcbf4720a6))
+
+
+### 🐛 버그 수정
+
+* **agent-task:** 부팅 복구가 닫힌 계정의 작업을 되살리지 않고 취소로 적는다 ([31691e7](https://github.com/openmake/openmake_llm/commit/31691e7ed43679c90292c79896bbe76d703f674c))
+* **agent-task:** 부팅 복구가 닫힌 계정의 작업을 되살리지 않고 취소로 적는다 ([af53ab1](https://github.com/openmake/openmake_llm/commit/af53ab110fdd6f287a8ecc5e7d6e0e39e7ea25cb))
+* **auth:** scopes 를 생략한 API 키 발급을 400 으로 거절한다 ([dcba8aa](https://github.com/openmake/openmake_llm/commit/dcba8aadf59747ca36c50b9d08f0207e16e3fe34))
+* **auth:** scopes 를 생략한 API 키 발급을 400 으로 거절한다 ([98fbc42](https://github.com/openmake/openmake_llm/commit/98fbc42c1b441a089dc0ff1847bfb39dec492fda))
+* **ci:** CI 에서 돌 수 없는 시험을 고쳐도 Dev checks 가 승격을 막지 않게 한다 ([fd8900b](https://github.com/openmake/openmake_llm/commit/fd8900b91a9303d29546ad9932cd43bba3135b08))
+* **ci:** CI 에서 돌 수 없는 시험을 고쳐도 Dev checks 가 승격을 막지 않게 한다 ([e4eac96](https://github.com/openmake/openmake_llm/commit/e4eac961f7a193a1d180c27dbb203e06e81ddae7))
+* **slo:** 기본 모델이 답한 요청과 사용자 중단을 채팅 실패로 세지 않는다 ([f2d013b](https://github.com/openmake/openmake_llm/commit/f2d013baa77f6c0fb9e5308e29786c9c7aabd016))
+* **slo:** 기본 모델이 답한 요청과 사용자 중단을 채팅 실패로 세지 않는다 ([5318a81](https://github.com/openmake/openmake_llm/commit/5318a81462f88804dc336fc826706302da6d73f1))
+
 ## [1.207.2](https://github.com/openmake/openmake_llm/compare/v1.207.1...v1.207.2) (2026-12-24)
 
 
