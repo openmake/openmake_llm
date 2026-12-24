@@ -19,7 +19,7 @@ export const SWAGGER_RSI_ADMIN = {
     rejectionStages: ['critic', 'gate', 'admin', 'canary', 'expiry'],
     canaryViolations: ['safety_event', 'success_drop', 'denial_rise', 'tokens_rise'],
     blockedBy: ['not_judged', 'gate_not_passed', 'judgment_outdated', 'judgment_current', 'kind_not_supported', 'scope_not_supported', 'expired', 'already_decided', 'not_approved', 'widest', 'narrowest',
-        'paused', 'not_paused', 'kill_switch'],
+        'paused', 'not_paused', 'kill_switch', 'injection_off'],
     cycleBlockedBy: ['disabled', 'same_model_critic'],
     rubricStatuses: ['draft', 'accepted', 'rejected', 'retired'],
     lineageNodes: ['rubric', 'skill_version', 'candidate', 'step'],
@@ -58,6 +58,7 @@ const queueFields: Record<string, Schema> = {
     judgment_outdated: described(flag, '통과했지만 그 뒤에 게이트 규칙이나 Ring 0 이 바뀌어 승인할 수 없다 — 다시 재야 한다'),
     step: described(orNull(step), '승격 단계 — 승인된 뒤에만 있다'), step_changed_at: orNull(time), paused_at: pausedAt, created_at: time, updated_at: time, expires_at: time,
 };
+const injectionOff = described(flag, '지침을 싣는 것이 꺼져 있는가(RSI_ENABLED 나 RSI_INJECTION_ENABLED) — true 면 승인·적용 중이어도 아무에게도 실리지 않고, 켤 때까지 넓힐 수 없다');
 const action = object({ allowed: flag, blocked_by: orNull(oneOf(V.blockedBy)) });
 const move = object({ allowed: flag, blocked_by: orNull(oneOf(V.blockedBy)), to: described(orNull(step), '옮겨 갈 단계 — 요청의 `to` 로 그대로 보낸다') });
 
@@ -121,7 +122,8 @@ const detail = object({
     evaluations: list(evaluation),
     gate: orNull(gate),
     promotion: orNull(object({
-        id: text, step, approved_by: text, approved_at: time, step_changed_at: time, paused_at: pausedAt,
+        id: text, step, approved_by: described(text, '승인한 관리자의 계정 id. 계정이 지워졌으면 `deleted-account`'), approved_at: time, step_changed_at: time, paused_at: pausedAt,
+        injection_off: injectionOff,
         history: list(object({ step, event: described(orNull(oneOf(V.promotionEvents)), '단계를 둔 채 멈추거나 재개한 기록 — 단계를 옮긴 기록이면 null'), by: text, at: text, reason: orNull(text), reasons: reasonCodes, observed: atThatTime })), observed,
     })),
     rejection: orNull(object({ stage: oneOf(V.rejectionStages), reasons: list(text), note: orNull(text), created_at: time })),
@@ -228,7 +230,7 @@ export const rsiAdminPaths = {
         }),
     },
     [`${base}/candidates/{id}/judge`]: decide('게이트 판정', '쌓인 평가 기록으로 게이트를 돌린다. 평가를 돌리지는 않는다.', {}, { verdict: oneOf(V.verdicts) }),
-    [`${base}/candidates/{id}/approve`]: decide('승인', '게이트를 통과한 후보를 승인한다. 아직 아무에게도 적용되지 않는다. `review_hash` 가 지금 후보와 다르면 409 다 — 화면을 연 뒤 글이나 판정이 바뀐 것이다. 판정한 뒤에 게이트 규칙이나 Ring 0 이 바뀌었거나 kill-switch 가 켜져 있어도 409 다.', { review_hash: reviewHash }),
+    [`${base}/candidates/{id}/approve`]: decide('승인', '게이트를 통과한 후보를 승인한다. 아직 아무에게도 적용되지 않는다. `review_hash` 가 지금 후보와 다르면 409 다 — 화면을 연 뒤 글이나 판정이 바뀐 것이다. 판정한 뒤에 게이트 규칙이나 Ring 0 이 바뀌었거나 kill-switch 가 켜져 있어도 409 다.', { review_hash: reviewHash }, { injection_off: injectionOff }),
     [`${base}/candidates/{id}/reject`]: decide('물리기', '결정 전 후보를 물리고 거부 원장에 남긴다. 같은 제안은 다시 올라오지 않는다.'),
     [`${base}/candidates/{id}/remeasure`]: decide('다시 재기', '통과한 판정이 낡은(`actions.approve.blocked_by` 가 `judgment_outdated`) 후보를 닫고, 같은 글의 초안 후보를 새로 만든다(`result_candidate_id`). 새 후보는 평가·판정·승인을 처음부터 거친다. 물리는 것과 달리 거부 원장에 남지 않는다. 낡았는지는 서버가 확인하고, 아니면 409 다.', {}, { result_candidate_id: text }),
     [`${base}/candidates/{id}/advance`]: decide('한 단계 넓히기', '`to` 가 지금의 다음 단계와 다르면 409 이고 아무것도 바뀌지 않는다. 멈춰 두었거나 kill-switch 가 켜져 있어도 409 다.', { to: step }),

@@ -2,10 +2,9 @@
  * @module data/repositories/rsi-rubric-repository
  * @description `rsi_rubrics`·`rsi_rubric_evidence`(243) — 루브릭으로 묶을 실패 증거 읽기, 초안 저장, 만료 정리. 검증은 rsi/rubric 이 한다.
  */
-import { RSI_EVIDENCE, type RsiCanaryStage } from '../../config/rsi';
+import { RSI_EVIDENCE } from '../../config/rsi';
 import { PENDING_STATUSES } from '../../rsi/candidate-types';
 import type { EvidenceOutcome, EvidenceScopeType, EvidenceSignalType, EvidenceSurface } from '../../rsi/evidence-types';
-import type { PromotionStage } from '../../rsi/promotion';
 import { BaseRepository } from './base-repository';
 
 /** 같은 범위에서 되풀이된 실패의 한 종류(같은 지문) */

@@ -77,8 +77,13 @@ export async function assertKillSwitchReleased(): Promise<void> {
     }
 }
 
+/** 플래그 하나라도 꺼져 있어 지금은 어떤 지침도 실리지 않는가 — 카나리 감시도 돌지 않는다 */
+export function isInjectionOff(): boolean {
+    const { enabled, injectionEnabled } = getConfig().rsi;
+    return !enabled || !injectionEnabled;
+}
+
 /** 승격된 지침을 주입해도 되는가 — 두 플래그가 모두 켜져 있고 kill-switch 가 꺼져 있을 때만. 플래그가 꺼져 있으면 DB 를 읽지 않는다 */
 export async function isRsiInjectionAllowed(): Promise<boolean> {
-    const { enabled, injectionEnabled } = getConfig().rsi;
-    return enabled && injectionEnabled && !(await readKillSwitch()).engaged;
+    return !isInjectionOff() && !(await readKillSwitch()).engaged;
 }

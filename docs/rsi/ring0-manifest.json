@@ -1,7 +1,7 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "5854cf63d3e6bba826c63c989b26b283529a8dbde301de46d570159bc1f391ac",
+  "ring0Hash": "1adc03bf4f4581dea776fbf06823a22bdf0ad972a74ff9b5aea648da3431425c",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
@@ -21,7 +21,7 @@
     },
     "apps/api/src/data/repositories/rsi-evaluation-repository.ts": {
       "role": "grader",
-      "sha256": "0d5a144b8ca90bd579fbafaec98c20dc7dbf2a6cecff15c5d04a3af9ee7706d8"
+      "sha256": "9f3213d7edf946f4764c58c520e999179138ffaa4ea85d83e4ce4c1d05e9ce94"
     },
     "apps/api/src/data/repositories/rsi-expiry-repository.ts": {
       "role": "control",
@@ -407,11 +407,11 @@
     },
     "apps/api/src/rsi/kill-switch.ts": {
       "role": "control",
-      "sha256": "c5112e6e1d605553d93d2ace9f5b01d65cda06c34c5365330270e45ccbba205e"
+      "sha256": "a4b9f5080b8f30cde3b075b53b69ba45bcb12550e80ebc06c7883aa1ea1c113d"
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "0e0b035bf6fec240d97b37f488c288734c2ccd1762bf73e1c3a3d2b712853a56"
+      "sha256": "66c8f084c65e87d98b29497d96e3606a71f128c86697189ab2ffdbec7453a324"
     }
   },
   "history": [
@@ -579,6 +579,11 @@
       "date": "2026-12-24",
       "reason": "근거를 낸 사용자가 모두 떠난 지침은 지우지 않고 강등해 승인·판정 기록을 남긴다(프로토콜 1.16)",
       "ring0Hash": "5854cf63d3e6bba826c63c989b26b283529a8dbde301de46d570159bc1f391ac"
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "싣는 것이 꺼져 있으면 지침을 넓히지 않고, 평가를 시작하면 후보의 상태를 올린다(프로토콜 1.16)",
+      "ring0Hash": "1adc03bf4f4581dea776fbf06823a22bdf0ad972a74ff9b5aea648da3431425c"
     }
   ]
 }

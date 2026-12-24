@@ -130,13 +130,17 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
     });
     beforeEach(async () => {
         mockAudit.mockReset().mockResolvedValue(undefined);
+        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_INJECTION_ENABLED: 'true' });
         clearKillSwitchCache();
         await mockPool.query(`TRUNCATE system_settings, users, organization_members, agent_tasks, rsi_evidence, rsi_rubrics, rsi_evaluations, rsi_candidates, rsi_suggestions, rsi_cycles, rsi_rejections, rsi_gate_reports, rsi_promotions,
             rsi_canary_opt_ins RESTART IDENTITY CASCADE`);
         await mockPool.query(`INSERT INTO users VALUES ('root', 'root-name', 'admin'), ('u1', 'first', 'user'), ('u2', 'second', 'user'), ('u3', 'third', 'user')`);
     });
 
+    afterEach(() => applySettingsOverlay({}));
+
     it('아무것도 없고 꺼져 있어도 읽기는 200 이고, 나눌 것이 없는 비율은 null 이다', async () => {
+        applySettingsOverlay({});
         expect(await read('/config')).toMatchObject({ enabled: false, injection_enabled: false, auto_promote: false, kill_switch: false, canary_stages: ['admin', 'opt_in'], canary_limits: { success_drop: 0.05, denial_rise: 0.05, tokens_rise: 0.5, min_samples: 40, min_standard_errors: 2.5, safety_demote_users: 2 }, allows_single_org_evidence: false });
         const { counts, candidates } = await read('/candidates');
         expect([Object.values(counts), candidates]).toEqual([Array(10).fill(0), []]);
@@ -253,7 +257,7 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
         }
         steps.push((await act(id, 'demote')).body.data);
         expect(steps).toEqual([
-            { id, status: 'approved', step: 'approved' }, { id, status: 'canary', step: 'canary:admin' }, { id, status: 'canary', step: 'canary:opt_in' }, { id, status: 'canary', step: 'canary:admin' },
+            { id, status: 'approved', step: 'approved', injection_off: false }, { id, status: 'canary', step: 'canary:admin' }, { id, status: 'canary', step: 'canary:opt_in' }, { id, status: 'canary', step: 'canary:admin' },
             { id, status: 'canary', step: 'canary:opt_in' }, { id, status: 'demoted', step: 'demoted' },
         ]);
         expect(mockAudit.mock.calls.map(([e]) => [e.action.replace('rsi.candidate_', ''), e.userId, e.resourceId, e.details.reason, e.details.step])).toEqual([
@@ -292,6 +296,24 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
         expect((await act(live, 'rollback', { to: 'approved' })).status).toBe(200);
         expect((await act(paused, 'demote')).status).toBe(200);
         expect((await act(waiting, 'reject')).status).toBe(200);
+    });
+
+    it.each<Record<string, string>>([{ RSI_ENABLED: 'true' }, { RSI_INJECTION_ENABLED: 'true' }])('주입이 꺼져 있으면(%j 만 켜짐) 승인은 되지만 실리지 않는다고 알리고, 넓히기는 409 다. 좁히기·강등은 된다', async (flags) => {
+        const [waiting, live] = [await candidate(), await candidate()];
+        expect((await act(live, 'approve')).body.data.injection_off).toBe(false);
+        for (const to of ['canary:admin', 'canary:opt_in']) await act(live, 'advance', { to });
+        applySettingsOverlay(flags);
+        expect((await act(waiting, 'approve')).body.data).toMatchObject({ step: 'approved', injection_off: true });
+        for (const [id, blockedBy] of [[waiting, 'injection_off'], [live, 'widest']]) {
+            const { promotion, actions } = await detail(id);
+            expect([promotion.injection_off, actions.advance.blocked_by]).toEqual([true, blockedBy]);
+        }
+        const res = await act(waiting, 'advance', { to: 'canary:admin' });
+        expect([res.status, res.body.error.code]).toEqual([409, 'RSI_INJECTION_OFF']);
+        expect((await act(live, 'rollback', { to: 'canary:admin' })).status).toBe(200);
+        expect((await act(live, 'demote')).status).toBe(200);
+        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_INJECTION_ENABLED: 'true' });
+        expect((await act(waiting, 'advance', { to: 'canary:admin' })).status).toBe(200);
     });
 
     it('판정한 뒤에 게이트 판이나 Ring 0 이 바뀐 후보는 승인할 수 없다고 알린다', async () => {
@@ -333,7 +355,7 @@ const CONTENT = withBoundary('파일을 고치기 전에 먼저 읽는다', '새
                 seen.add(why);
             }
         }
-        expect([...seen].sort()).toEqual(BLOCKED_BY.filter((why) => why !== 'kill_switch' && why !== 'scope_not_supported').sort());
+        expect([...seen].sort()).toEqual(BLOCKED_BY.filter((why) => !['kill_switch', 'injection_off', 'scope_not_supported'].includes(why)).sort());
         expect(mockAudit).not.toHaveBeenCalled();
 
         // 할 수 있는 상태인데 화면이 본 것과 다르다

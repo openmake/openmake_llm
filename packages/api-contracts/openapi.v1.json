@@ -7225,6 +7225,7 @@
                             "approved_at",
                             "step_changed_at",
                             "paused_at",
+                            "injection_off",
                             "history",
                             "observed"
                           ],
@@ -7244,7 +7245,8 @@
                               ]
                             },
                             "approved_by": {
-                              "type": "string"
+                              "type": "string",
+                              "description": "승인한 관리자의 계정 id. 계정이 지워졌으면 `deleted-account`"
                             },
                             "approved_at": {
                               "type": "string",
@@ -7259,6 +7261,10 @@
                               "format": "date-time",
                               "nullable": true,
                               "description": "주입을 멈춘 때 — 멈추지 않았으면 null. 단계는 그대로다"
+                            },
+                            "injection_off": {
+                              "type": "boolean",
+                              "description": "지침을 싣는 것이 꺼져 있는가(RSI_ENABLED 나 RSI_INJECTION_ENABLED) — true 면 승인·적용 중이어도 아무에게도 실리지 않고, 켤 때까지 넓힐 수 없다"
                             },
                             "history": {
                               "type": "array",
@@ -7785,6 +7791,7 @@
                                     "paused",
                                     "not_paused",
                                     "kill_switch",
+                                    "injection_off",
                                     null
                                   ],
                                   "nullable": true
@@ -7818,6 +7825,7 @@
                                     "paused",
                                     "not_paused",
                                     "kill_switch",
+                                    "injection_off",
                                     null
                                   ],
                                   "nullable": true
@@ -7851,6 +7859,7 @@
                                     "paused",
                                     "not_paused",
                                     "kill_switch",
+                                    "injection_off",
                                     null
                                   ],
                                   "nullable": true
@@ -7884,6 +7893,7 @@
                                     "paused",
                                     "not_paused",
                                     "kill_switch",
+                                    "injection_off",
                                     null
                                   ],
                                   "nullable": true
@@ -7918,6 +7928,7 @@
                                     "paused",
                                     "not_paused",
                                     "kill_switch",
+                                    "injection_off",
                                     null
                                   ],
                                   "nullable": true
@@ -7966,6 +7977,7 @@
                                     "paused",
                                     "not_paused",
                                     "kill_switch",
+                                    "injection_off",
                                     null
                                   ],
                                   "nullable": true
@@ -8013,6 +8025,7 @@
                                     "paused",
                                     "not_paused",
                                     "kill_switch",
+                                    "injection_off",
                                     null
                                   ],
                                   "nullable": true
@@ -8046,6 +8059,7 @@
                                     "paused",
                                     "not_paused",
                                     "kill_switch",
+                                    "injection_off",
                                     null
                                   ],
                                   "nullable": true
@@ -8346,7 +8360,8 @@
                       "required": [
                         "id",
                         "status",
-                        "step"
+                        "step",
+                        "injection_off"
                       ],
                       "properties": {
                         "id": {
@@ -8379,6 +8394,10 @@
                             null
                           ],
                           "nullable": true
+                        },
+                        "injection_off": {
+                          "type": "boolean",
+                          "description": "지침을 싣는 것이 꺼져 있는가(RSI_ENABLED 나 RSI_INJECTION_ENABLED) — true 면 승인·적용 중이어도 아무에게도 실리지 않고, 켤 때까지 넓힐 수 없다"
                         }
                       }
                     },

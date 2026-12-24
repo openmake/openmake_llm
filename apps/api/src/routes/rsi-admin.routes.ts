@@ -47,7 +47,7 @@ import { EVIDENCE_SCOPE_TYPES, EVIDENCE_SURFACES } from '../rsi/evidence-types';
 import { judgeCandidate } from '../rsi/gate-runner';
 import { collectingSince } from '../rsi/collecting-since';
 import { rsiConflict } from '../rsi/conflict';
-import { readKillSwitch, setKillSwitch } from '../rsi/kill-switch';
+import { isInjectionOff, readKillSwitch, setKillSwitch } from '../rsi/kill-switch';
 import { rsiMetrics } from '../rsi/metrics';
 import { advancePromotion, approveCandidate, demotePromotion, remeasureCandidate, resumePromotion, rollbackPromotion } from '../rsi/promotion';
 import { explainConflict, listCandidates, listRubrics, reviewCandidate, type CandidateAction } from '../rsi/review';
@@ -229,6 +229,7 @@ function decision(path: CandidateAction, schema: typeof decisionSchema | typeof 
 decision('judge', decisionSchema, 'rsi.candidate_judged', async (d) => ({ verdict: (await judgeCandidate(getPool(), d.candidateId)).verdict }));
 decision('approve', approveSchema, 'rsi.candidate_approved', async (d) => {
     await approveCandidate(getPool(), { candidateId: d.candidateId, approver: d.by, reviewHash: d.reviewHash ?? '', reason: d.reason });
+    return { injection_off: isInjectionOff() };
 });
 decision('reject', decisionSchema, 'rsi.candidate_rejected', async (d) => {
     if (!(await new RsiCandidateRepository(getPool()).reject(d.candidateId, d.reason))) throw rsiConflict('already_decided', '이미 결정된 후보입니다 — 승인한 뒤에는 강등하세요');

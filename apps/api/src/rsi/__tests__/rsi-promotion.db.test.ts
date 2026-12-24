@@ -66,7 +66,7 @@ const hash = () => randomBytes(32).toString('hex');
     });
     beforeEach(async () => {
         process.env.RSI_CANARY_STAGES = 'admin,opt_in,all';
-        applySettingsOverlay({});
+        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_INJECTION_ENABLED: 'true' });
         released = jest.spyOn(killSwitch, 'assertKillSwitchReleased').mockResolvedValue(undefined);
         jest.spyOn(gateRunner, 'readRing0Hash').mockResolvedValue('r');
         await pool.query('TRUNCATE users, rsi_rubrics, rsi_candidates, rsi_rejections, rsi_promotions, rsi_gate_reports, rsi_canary_opt_ins RESTART IDENTITY CASCADE');
@@ -168,8 +168,8 @@ const hash = () => randomBytes(32).toString('hex');
         const id = await approveCandidate(pool, { candidateId: await candidate(), approver: 'root' });
         for (let i = 0; i < 3; i++) await advancePromotion(pool, { id, by: 'root' });
         process.env.RSI_CANARY_STAGES = 'admin,opt_in';
-        applySettingsOverlay({});
-        await expect(advancePromotion(pool, { id, by: 'root' })).rejects.toMatchObject({ statusCode: 409 });
+        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_INJECTION_ENABLED: 'true' });
+        await expect(advancePromotion(pool, { id, by: 'root' })).rejects.toMatchObject({ statusCode: 409, code: 'RSI_WIDEST' });
         expect(await promotions.get(id)).toMatchObject({ stage: 'canary', canary_stage: 'all' });
     });
 

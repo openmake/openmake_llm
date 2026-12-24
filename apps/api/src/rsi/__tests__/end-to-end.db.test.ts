@@ -6,7 +6,7 @@
  *   · 주기 작업 — schedulers/index 가 부르는 순서 그대로 한 회차씩 부른다(round)
  *   · 평가 — 평가 명령(run-rsi-evaluation)이 쓰는 함수와 저장소로 돌리고, 케이스와 실행기만 가상이다(evaluate)
  *
- * 단계는 앞 단계의 결과를 그대로 받아 이어지므로 순서대로 돈다. it.failing 은 지금 끊겨 있는 곳이다 — 고치면 그 시험이 실패로 알려 주니 it 으로 바꾼다.
+ * 단계는 앞 단계의 결과를 그대로 받아 이어지므로 순서대로 돈다. 새로 끊긴 곳을 찾으면 it.failing 으로 적어 둔다 — 고치면 그 시험이 실패로 알려 주니 it 으로 바꾼다.
  */
 import { FakeModel, lastUserOf, startE2eServer, systemOf, type ApiReply, type E2eServer, type ModelReply, type ModelRequest } from './helpers/end-to-end-server';
 
@@ -377,12 +377,11 @@ type User = Awaited<ReturnType<E2eServer['createUser']>>;
         expect(await guided(admin)).toEqual([true, true]);
     }, 60_000);
 
-    it.failing('끊긴 곳: 주입이 꺼져 있으면 넓히기를 받지 않는다', async () => {
+    it('주입이 꺼져 있으면 넓히기를 받지 않는다', async () => {
         await setFlags(true, false);
-        const { status } = await decide(candidate.task, 'advance', { to: 'canary:all' });
-        if (status === 200) await ok(decide(candidate.task, 'rollback', { to: 'canary:opt_in' }));
+        const { status, error } = await decide(candidate.task, 'advance', { to: 'canary:all' });
         await setFlags(true);
-        expect(status).toBe(409);
+        expect([status, error?.code]).toEqual([409, 'RSI_INJECTION_OFF']);
     });
 
     it('모두에게 넓힌 채팅 지침이 성공률을 떨어뜨리면 자동으로 강등되고 거부 원장에 남는다', async () => {

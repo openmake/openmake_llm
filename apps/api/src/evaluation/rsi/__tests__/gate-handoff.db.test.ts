@@ -100,6 +100,29 @@ const SEED = 20261225;
         expect(await statusOf(id)).toBe('gated');
     });
 
+    it('평가를 시작하면 후보의 상태가 예비(pilot)·봉인(sealed)으로 올라간다. 뒤로 가지 않고, 결정됐거나 적용 중인 것은 그대로다', async () => {
+        const start = async (id: string, runId: string, split: 'pilot' | 'sealed' | 'anchor') => new RsiEvaluationRepository(pool).begin({
+            runId, split, candidateId: id, candidateHash: hash(), protocolHash: H1, protocol: {}, splitManifestHash: H2, baselinePromptHash: H3, candidatePromptHash: H4,
+            modelId: 'm', modelVersion: '1', seed: SEED, repeats: 3, budgetTokens: 1_000_000, gitHash: null,
+        });
+        const id = await newCandidate();
+        const seen = [await statusOf(id)];
+        for (const [runId, split] of [['run-1', 'pilot'], ['run-2', 'anchor'], ['run-2', 'sealed'], ['run-3', 'pilot']] as const) {
+            await start(id, runId, split);
+            seen.push(await statusOf(id));
+        }
+        expect(seen).toEqual(['draft', 'pilot', 'pilot', 'sealed', 'sealed']);
+
+        for (const status of ['gated', 'active', 'rejected', 'expired']) {
+            const decided = await newCandidate();
+            await pool.query('UPDATE rsi_candidates SET status = $2 WHERE id = $1', [decided, status]);
+            await start(decided, `run-${status}`, 'sealed');
+            expect(await statusOf(decided)).toBe(status);
+        }
+        // 후보 표에 없는, 파일로만 있는 후보도 잴 수 있다
+        await expect(start('from-a-file', 'run-file', 'sealed')).resolves.toBeUndefined();
+    });
+
     it('효과가 없는 후보와, 봉인을 두 번 연 후보는 물린다', async () => {
         const flat = await newCandidate();
         await register(flat);
@@ -132,6 +155,6 @@ const SEED = 20261225;
         await evaluate(id, 'run-1', 'anchor', 0, 12);
         await new RsiHoldoutLedgerRepository(pool).record([{ split: 'sealed', caseId: 'golden:sealed-3', caseHash: 'h', exposedTo: 'someone', exposure: 'disclosure', purpose: '확인', candidateId: null, runId: null }]);
         expect(await problems(id)).toEqual(['hold', ['preregistration:case_disclosed']]);
-        expect(await statusOf(id)).toBe('draft');
+        expect(await statusOf(id)).toBe('sealed');
     });
 });

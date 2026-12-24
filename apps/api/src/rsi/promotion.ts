@@ -5,6 +5,7 @@
  * 승인하고 넓히는 것은 관리자만 한다. 저장소의 SQL 이 계정의 역할을 확인하므로 스케줄러나 설정(RSI_AUTO_PROMOTE)으로는 단계가 올라가지 않는다.
  * 강등은 자동으로도 할 수 있다. 강등한 제안은 거부 원장에 남겨 다시 올라오지 않게 한다. 되돌리기(rollback)는 좁히기만 하고 원장에 남기지 않는다.
  * kill-switch 가 켜져 있으면 승인·넓히기·재개를 받지 않는다. 좁히고 내리는 것은 언제나 된다.
+ * 주입이 꺼져 있으면 승인은 받지만 넓히지 못한다 — 아무에게도 실리지 않고 감시도 돌지 않는 동안 단계만 올라가면, 켜는 순간 겪어 보지 않은 지침이 모두에게 실린다.
  *
  * @module rsi/promotion
  */
@@ -20,7 +21,7 @@ import type { PublicObserved } from './canary-rules';
 import { refused, rsiConflict } from './conflict';
 import { readRing0Hash } from './gate-runner';
 import { clearGuidanceCache, GUIDANCE_SCOPE_TYPES } from './guidance';
-import { assertKillSwitchReleased } from './kill-switch';
+import { assertKillSwitchReleased, isInjectionOff } from './kill-switch';
 
 const logger = createLogger('RsiPromotion');
 
@@ -94,6 +95,7 @@ async function shift(pool: Pool, p: StepChange, pick: typeof nextStep, blocked: 
     if (widens && row.paused_at) throw rsiConflict('paused', '멈춰 둔 지침은 넓힐 수 없습니다 — 먼저 재개하거나 강등하세요');
     const to = pick(from, getConfig().rsi.canaryStages);
     if (!to) throw from.stage === 'demoted' ? rsiConflict('already_decided', '이미 강등한 지침입니다') : rsiConflict(widens ? 'widest' : 'narrowest', blocked(stepName(from)));
+    if (widens && isInjectionOff()) throw rsiConflict('injection_off', '지침을 싣는 것이 꺼져 있어 넓힐 수 없습니다 — RSI_ENABLED 와 RSI_INJECTION_ENABLED 를 켠 뒤 넓히세요');
     if (p.to !== undefined && p.to !== stepName(to)) throw rsiConflict('changed', `그사이 단계가 바뀌었습니다(지금 ${stepName(from)}) — 다시 불러온 뒤 결정하세요`);
     if (!(await repo.move({ ...p, from, to, widens }))) throw refused('단계를 옮길 수 없습니다 — 관리자만 할 수 있고, 그사이 단계가 바뀌었거나 만료됐을 수 있습니다');
     clearGuidanceCache();

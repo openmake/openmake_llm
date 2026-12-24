@@ -68,7 +68,7 @@ export class FakeModel {
     }
 }
 
-export interface ApiReply { status: number; data: any; error?: { message?: string } }
+export interface ApiReply { status: number; data: any; error?: { message?: string; code?: string } }
 export interface ChatEnd { messageId?: string; error?: string }
 
 export interface E2eServer {

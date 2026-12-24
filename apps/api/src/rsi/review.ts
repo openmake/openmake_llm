@@ -21,7 +21,7 @@ import { isUnexplained, rsiConflict, type BlockedBy } from './conflict';
 import type { GateReport } from './gate';
 import { readRing0Hash } from './gate-runner';
 import { GUIDANCE_SCOPE_TYPES } from './guidance';
-import { readKillSwitch } from './kill-switch';
+import { isInjectionOff, readKillSwitch } from './kill-switch';
 import { lineageEdges } from './lineage';
 import { nextStep, previousStep, stepName } from './promotion';
 
@@ -56,15 +56,15 @@ const action = (blockedBy: BlockedBy | null): Action => ({ allowed: blockedBy ==
 
 type Decidable = Pick<CandidateRow, 'status' | 'kind' | 'scope_type' | 'expires_at' | 'verdict' | 'gate_version' | 'ring0_hash' | 'stage' | 'canary_stage' | 'paused_at'>;
 /** 후보 밖의 사정 — ring0Hash 는 지금 배포본의 것(읽지 못하면 null) */
-export interface ActionContext { stages: readonly RsiCanaryStage[]; now: number; killSwitch: boolean; ring0Hash: string | null }
+export interface ActionContext { stages: readonly RsiCanaryStage[]; now: number; killSwitch: boolean; injectionOff: boolean; ring0Hash: string | null }
 
 async function actionContext(): Promise<ActionContext> {
     const [{ engaged: killSwitch }, ring0Hash] = await Promise.all([readKillSwitch(), readRing0Hash()]);
-    return { stages: getConfig().rsi.canaryStages, now: Date.now(), killSwitch, ring0Hash };
+    return { stages: getConfig().rsi.canaryStages, now: Date.now(), killSwitch, injectionOff: isInjectionOff(), ring0Hash };
 }
 
 /** PURE: 지금 이 후보에 할 수 있는 일과, 없으면 그 까닭 */
-export function allowedActions(c: Decidable, { stages, now, killSwitch, ring0Hash }: ActionContext) {
+export function allowedActions(c: Decidable, { stages, now, killSwitch, injectionOff, ring0Hash }: ActionContext) {
     const lapsed = c.status === 'expired' || c.expires_at.getTime() <= now;
     const pending = includes(PENDING_STATUSES, c.status);
     const undecided: BlockedBy | null = !pending && c.status !== 'expired' ? 'already_decided' : lapsed ? 'expired' : null;
@@ -89,7 +89,7 @@ export function allowedActions(c: Decidable, { stages, now, killSwitch, ring0Has
         approve: action(approveBlock()),
         reject: action(pending ? null : 'already_decided'),
         remeasure: action(undecided ?? judged ?? (current || ring0Hash === null ? 'judgment_current' : null)),
-        advance: move(nextStep, 'widest', c.paused_at ? 'paused' : killSwitch ? 'kill_switch' : null),
+        advance: move(nextStep, 'widest', c.paused_at ? 'paused' : killSwitch ? 'kill_switch' : injectionOff ? 'injection_off' : null),
         rollback: move(previousStep, 'narrowest', null),
         resume: action(live ?? (!c.paused_at ? 'not_paused' : killSwitch ? 'kill_switch' : null)),
         demote: action(!c.stage ? 'not_approved' : c.stage === 'demoted' ? 'already_decided' : c.status === 'expired' ? 'expired' : null),
@@ -180,7 +180,7 @@ export async function reviewCandidate(pool: Pool, id: string) {
         evaluations: evaluations.map(evaluationItem), gate: gateItem(reports),
         promotion: c.promotion_id === null ? null : {
             id: c.promotion_id, step: item.step, approved_by: c.approved_by, approved_at: c.approved_at, step_changed_at: c.stage_changed_at, paused_at: c.paused_at,
-            history, observed: publicObserved(c.observed),
+            injection_off: context.injectionOff, history, observed: publicObserved(c.observed),
         },
         rejection,
         lineage: {

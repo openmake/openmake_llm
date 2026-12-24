@@ -205,7 +205,8 @@ it('재평가로 치는 기간은 만료일 앞 30일이고, 승인 전과 앞�
     it('승인만 된 것과 전체 적용된 것도 같다. 만료된 지침은 정리 전에도 실리지 않고, 넓힐 수 없다', async () => {
         const [approved, active] = [await promoted('-1 minute', { stage: 'approved' }), await promoted('-1 minute', { stage: 'active' })];
         expect(await new RsiPromotionRepository(pool).listApplicable({ surface: 'agent_task', userId: 'root', canaryStages: ['admin', 'opt_in', 'all'], limit: 10 })).toEqual([]);
-        await expect(advancePromotion(pool, { id: approved.id, by: 'root' })).rejects.toMatchObject({ statusCode: 409 });
+        applySettingsOverlay({ RSI_ENABLED: 'true', RSI_INJECTION_ENABLED: 'true' });
+        await expect(advancePromotion(pool, { id: approved.id, by: 'root' })).rejects.toMatchObject({ statusCode: 409, code: 'RSI_REFUSED' });
         expect(await settleExpiringPromotions(pool)).toEqual({ renewed: 0, demoted: 2 });
         expect([(await last(approved.id)).stage, (await last(active.id)).stage]).toEqual(['demoted', 'demoted']);
     });

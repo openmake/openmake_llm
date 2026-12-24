@@ -13,7 +13,7 @@ const row = (over: Partial<Row> = {}): Row => ({
     status: 'gated', kind: 'prompt', scope_type: 'task_type', expires_at: new Date(NOW + 1000), verdict: 'pass', gate_version: RSI_GATE_VERSION, ring0_hash: 'r', stage: null, canary_stage: null, paused_at: null, ...over,
 });
 const blocks = (over: Partial<Row>, context: Partial<ActionContext> = {}) =>
-    Object.fromEntries(Object.entries(allowedActions(row(over), { stages: ['admin', 'opt_in'], now: NOW, killSwitch: false, ring0Hash: 'r', ...context })).map(([k, v]) => { expect(v.allowed).toBe(v.blocked_by === null); return [k, v.blocked_by ?? ('to' in v ? v.to : 'ok')]; }));
+    Object.fromEntries(Object.entries(allowedActions(row(over), { stages: ['admin', 'opt_in'], now: NOW, killSwitch: false, injectionOff: false, ring0Hash: 'r', ...context })).map(([k, v]) => { expect(v.allowed).toBe(v.blocked_by === null); return [k, v.blocked_by ?? ('to' in v ? v.to : 'ok')]; }));
 
 const CANARY = { status: 'canary', stage: 'canary', canary_stage: 'admin' } as const;
 it.each<[string, Partial<Row>, object, Partial<ActionContext>?]>([
@@ -42,6 +42,11 @@ it.each<[string, Partial<Row>, object, Partial<ActionContext>?]>([
     ['kill-switch 중 승인 대기', {}, { approve: 'kill_switch', reject: 'ok' }, { killSwitch: true }],
     ['kill-switch 중 카나리', CANARY, { advance: 'kill_switch', rollback: 'approved', demote: 'ok' }, { killSwitch: true }],
     ['kill-switch 중 멈춤', { ...CANARY, paused_at: new Date(NOW) }, { resume: 'kill_switch', demote: 'ok' }, { killSwitch: true }],
+    ['주입이 꺼진 채 승인 대기', {}, { approve: 'ok', reject: 'ok' }, { injectionOff: true }],
+    ['주입이 꺼진 채 승인됨', { status: 'approved', stage: 'approved' }, { advance: 'injection_off', demote: 'ok' }, { injectionOff: true }],
+    ['주입이 꺼진 채 멈춤', { ...CANARY, paused_at: new Date(NOW) }, { advance: 'paused', rollback: 'approved', resume: 'ok', demote: 'ok' }, { injectionOff: true }],
+    ['주입이 꺼진 채 설정의 끝 단계', { status: 'canary', stage: 'canary', canary_stage: 'opt_in' }, { advance: 'widest', rollback: 'canary:admin' }, { injectionOff: true }],
+    ['주입도 꺼지고 kill-switch 도 켜짐', CANARY, { advance: 'kill_switch' }, { injectionOff: true, killSwitch: true }],
 ])('%s', (_name, over, want, context = {}) => {
     expect(blocks(over, context)).toMatchObject(want);
 });
