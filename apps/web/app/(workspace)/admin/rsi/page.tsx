@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * /admin/rsi — 자기 개선(RSI) 관리: 후보 큐와 승인, 카나리, 지표, 계보, 설정.
+ * /admin/rsi — 자기 개선(RSI) 관리: 후보 큐와 승인, 루브릭 검토, 카나리, 지표, 계보, 설정.
  * 요청·응답은 lib/rsi-admin 에만 있다. 보기와 고른 후보는 주소(`?view=`·`?candidate=`)에 두고, 큐 말고는 열 때 내려받는다.
  * RSI 가 꺼져 있어도 읽기 경로는 빈 값을 준다 — 꺼져 있다고 알리고 화면은 그대로 둔다.
  */
@@ -20,12 +20,13 @@ import { RsiAdminApi, rsiKeys, type RsiCandidateFilter } from "@/lib/rsi-admin";
 import { cn } from "@/lib/utils";
 
 const CandidateDetail = lazy(() => import("@/components/admin/rsi/candidate-detail").then((m) => ({ default: m.CandidateDetail })));
+const RubricReview = lazy(() => import("@/components/admin/rsi/rubric-review").then((m) => ({ default: m.RubricReview })));
 const CanaryDashboard = lazy(() => import("@/components/admin/rsi/canary-dashboard").then((m) => ({ default: m.CanaryDashboard })));
 const MetricsView = lazy(() => import("@/components/admin/rsi/metrics-view").then((m) => ({ default: m.MetricsView })));
 const LineageView = lazy(() => import("@/components/admin/rsi/lineage-view").then((m) => ({ default: m.LineageView })));
 const SettingsView = lazy(() => import("@/components/admin/rsi/settings-view").then((m) => ({ default: m.SettingsView })));
 
-const VIEWS = ["queue", "canary", "metrics", "lineage", "settings"] as const;
+const VIEWS = ["queue", "rubrics", "canary", "metrics", "lineage", "settings"] as const;
 type View = (typeof VIEWS)[number];
 
 export default function AdminRsiPage() {
@@ -75,6 +76,7 @@ function RsiScreen() {
         </nav>
         <Suspense fallback={<RsiLoading />}>
           {view === "queue" && (candidate ? <CandidateDetail key={candidate} id={candidate} /> : <CandidateQueue filter={filter} onFilter={setFilter} />)}
+          {view === "rubrics" && <RubricReview />}
           {view === "canary" && <CanaryDashboard config={config.data} />}
           {view === "metrics" && <MetricsView />}
           {view === "lineage" && <LineageView />}
