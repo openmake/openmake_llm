@@ -1,6 +1,7 @@
 #!/bin/bash
 # macOS 앱 dmg 를 업데이트 배포 디렉토리에 게시한다 (자체 업데이터용).
-#   사용법: bash scripts/publish-desktop.sh <dmg경로>
+#   사용법: bash scripts/publish-desktop.sh [--allow-unsigned] <dmg경로>
+#   0.9.0 보다 높은 판은 옆에 이 파일의 서명이 든 SIGNATURES.json 이 있어야 한다. 없으면 멈춘다 — 서명 없이 게시하려면 --allow-unsigned.
 #   dmg 는 openmake/openmake_code 릴리스에서 받는다 — 절차는 scripts/env/README.md "데스크톱 앱 게시".
 # 산출: $DESKTOP_UPDATE_DIR(기본 data/desktop-updates)/ 에 dmg 복사 + latest.json 의 블록 하나 갱신.
 #
@@ -11,7 +12,9 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DIR="${DESKTOP_UPDATE_DIR:-$ROOT/data/desktop-updates}"
-[ $# -eq 1 ] || { echo "사용법: bash scripts/publish-desktop.sh <dmg경로>"; exit 1; }
+ALLOW_UNSIGNED=""
+if [ "${1:-}" = "--allow-unsigned" ]; then ALLOW_UNSIGNED="$1"; shift; fi
+[ $# -eq 1 ] || { echo "사용법: bash scripts/publish-desktop.sh [--allow-unsigned] <dmg경로>"; exit 1; }
 DMG="$1"
 [ -f "$DMG" ] || { echo "dmg 없음: $DMG"; exit 1; }
 FILE="$(basename "$DMG")"
@@ -24,8 +27,8 @@ else
 fi
 VERSION="$(echo "$FILE" | sed -E 's/^OpenMake-(Companion|Code)-([0-9.]+)-.*/\2/')"
 SHA=$(shasum -a 256 "$DMG" | awk '{print $1}')
-# 복사 전에 본다 — 옆의 SIGNATURES.json 이 이 파일과 맞지 않으면 여기서 멈춘다(없으면 서명 없이 게시).
-SIGNED="$(node "$ROOT/scripts/desktop-signature.mjs" "$DMG" "$VERSION" "$SHA")"
+# 복사 전에 본다 — 서명이 있어야 하는 판인데 없거나, 옆의 SIGNATURES.json 이 이 파일과 맞지 않으면 여기서 멈춘다.
+SIGNED="$(node "$ROOT/scripts/desktop-signature.mjs" "$DMG" "$VERSION" "$SHA" ${ALLOW_UNSIGNED:+"$ALLOW_UNSIGNED"})"
 mkdir -p "$DIR"
 cp "$DMG" "$DIR/$FILE"
 
