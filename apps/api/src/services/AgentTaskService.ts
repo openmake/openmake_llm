@@ -49,6 +49,7 @@ import { injectTaskInputs } from './agent-task/task-inputs';
 import { finalizeTask, finalizeMaxTurnsExhausted, type VerifyHold } from './agent-task/finalize';
 import { initialVerifyRetries, bumpVerifyRetries } from './agent-task/verify-retry';
 import { sandboxEnvironment } from './agent-task/sandbox-environment';
+import { markRunStart } from './agent-task/workspace-result-files';
 import { buildJudgeToolEvidence } from './agent-task/goal-judge';
 import { loadChainContext, gateTurnWithContinuation, prepareSegmentWorkspace, effectiveSegmentTimeoutMs, finishIfAlreadyContinued } from './agent-task/continuation-hook';
 import { cleanupTaskRun } from './agent-task/run-cleanup';
@@ -312,6 +313,7 @@ export class AgentTaskService {
                         logger.warn(`[${taskId}] 도구 이름 교정 목록 주입 실패(무시): ${e instanceof Error ? e.message : String(e)}`);
                     }
                     stepNumber = await createSandboxWaiting(taskRuntime, { taskId, signal, stepNumber, emitStep, conversation });
+                    await markRunStart(taskRuntime);
                     await db.updateAgentTask(taskId, {
                         sandboxContainerId: taskRuntime.containerName,
                         workspacePath: taskRuntime.localWorkdir ?? undefined,
