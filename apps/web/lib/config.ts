@@ -21,6 +21,8 @@ export const CLIENT_TIMING = {
   RESEARCH_POLL_RETRY_MS: envNum(process.env.NEXT_PUBLIC_RESEARCH_POLL_RETRY_MS, 4000),
   /** MCP 모니터링 자동 새로고침 간격(ms) */
   MCP_MONITORING_REFRESH_MS: envNum(process.env.NEXT_PUBLIC_MCP_MONITORING_REFRESH_MS, 30_000),
+  /** RSI 카나리 지표 자동 새로고침 간격(ms) */
+  RSI_CANARY_REFRESH_MS: envNum(process.env.NEXT_PUBLIC_RSI_CANARY_REFRESH_MS, 30_000),
   /** WebSocket 재연결 backoff 기본값(ms) — 실제 지연 = base * 2^attempt (MAX 상한) */
   WS_RECONNECT_BASE_MS: envNum(process.env.NEXT_PUBLIC_WS_RECONNECT_BASE_MS, 1000),
   /** 로그인 세션 선제 토큰 갱신 주기(ms) — 액세스 토큰 수명(기본 15분)보다 짧게.

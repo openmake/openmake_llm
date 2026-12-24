@@ -44,6 +44,7 @@ import { ModelPicker } from "@/components/model-picker";
 import { FieldRow } from "@/components/settings/field-row";
 import { MemorySection } from "@/components/settings/memory-section";
 import { OrganizationSection } from "@/components/settings/organization-section";
+import { RsiCanaryOptIn } from "@/components/settings/rsi-canary-opt-in";
 import { LinkedLogins } from "@/components/settings/linked-logins";
 import { PasswordForm } from "@/components/settings/password-form";
 import { ProviderKeysSection } from "@/components/settings/provider-keys-section";
@@ -757,6 +758,7 @@ export default function SettingsPage() {
               </Card>
             )}
             {activeTab === "general" && <OrganizationSection />}
+            {activeTab === "general" && !isGuest && <RsiCanaryOptIn />}
 
             {activeTab === "model" && (
               <>

@@ -58,6 +58,7 @@ const ADMIN_NAVIGATION = [
     { href: "/admin/model-roles", labelKey: "nav.items.modelRolesAdmin" },
     { href: "/admin/evaluations", labelKey: "nav.items.evaluationsAdmin" },
     { href: "/admin/extensions", labelKey: "nav.items.extensionsAdmin" },
+    { href: "/admin/rsi", labelKey: "nav.items.rsiAdmin" },
   ] },
   { id: "tasks", pages: [
     { href: "/admin/agent-task-metrics", labelKey: "nav.items.agentTaskMetricsAdmin" },

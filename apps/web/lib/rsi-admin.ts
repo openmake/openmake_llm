@@ -1,0 +1,232 @@
+/**
+ * RSI(자기 개선) API — 관리자 화면(`/admin/rsi`)과 설정의 카나리 참여가 쓰는 요청·응답은 이 파일에만 있다.
+ *
+ * 응답 필드는 서버 이름(snake_case) 그대로 쓴다. id 는 문자열, 비율은 0~1, 없는 값은 null 이다(kill-switch 응답만 예전 camelCase).
+ * 아직 배포되지 않은 서버는 404 를 준다 — 조회는 오류 대신 null 을 돌려주고 화면은 빈 상태를 그린다.
+ * 지침·루브릭·범위 id·사유는 신뢰할 수 없는 글이다. 화면은 `UntrustedText`(components/admin/rsi/rsi-ui)로만 그린다.
+ */
+import type { ApiSuccess } from "@openmake/shared-types";
+import { ApiClient, ApiError } from "@/lib/api-client";
+
+const BASE = "/api/admin/rsi";
+const CANARY_PATH = "/api/rsi/canary";
+/** 결정·전환 사유의 최대 글자 수 — 서버 RSI_REASON_MAX_CHARS 와 같다 */
+export const RSI_REASON_MAX = 500;
+/** 지표 기간(일) — 서버는 1~365 를 받는다 */
+export const RSI_METRICS_DAYS = [7, 30, 90] as const;
+export const RSI_METRICS_DEFAULT_DAYS = 30;
+
+/** 승인 대기가 맨 앞 — 서버의 목록 순서와 같다 */
+export const RSI_STATUSES = ["gated", "draft", "pilot", "sealed", "approved", "canary", "active", "demoted", "rejected", "expired"] as const;
+export type RsiStatus = (typeof RSI_STATUSES)[number];
+export const RSI_SCOPE_TYPES = ["agent", "task_type", "repo", "model"] as const;
+export const RSI_SURFACES = ["agent_task", "chat"] as const;
+export const RSI_GATE_CONDITIONS = ["sealed", "anchor", "safety", "cost", "form", "preregistration"] as const;
+/** 넓은 단계가 앞 — 카나리 화면이 이 순서로 묶는다 */
+export const RSI_LIVE_STEPS = ["active", "canary:all", "canary:opt_in", "canary:admin", "approved"] as const;
+
+export type RsiVerdict = "pass" | "review" | "hold" | "reject";
+export type RsiConditionResult = "pass" | "review" | "hold" | "fail";
+export type RsiAction = "judge" | "approve" | "reject" | "advance" | "rollback" | "demote";
+export interface RsiScope { type: string; id: string }
+
+export interface RsiKillSwitch {
+  engaged: boolean;
+  /** env 면 화면에서 풀 수 없고, unavailable 은 상태를 읽지 못해 켜진 것으로 본 경우다 */
+  source: "env" | "db" | "default" | "unavailable";
+  updatedAt: string | null;
+}
+
+export interface RsiConfig {
+  enabled: boolean;
+  injection_enabled: boolean;
+  replaces_f2: boolean;
+  auto_promote: boolean;
+  kill_switch: boolean;
+  cycle_budget_tokens: number;
+  eval_budget_tokens: Record<string, number>;
+  candidate_ttl_days: number;
+  evidence_retention_days: number;
+  rubric_draft_retention_days: number;
+  canary_stages: string[];
+  canary_limits: { success_drop: number; denial_rise: number; min_samples: number };
+  proposal_limits: { max_per_cycle: number; max_pending: number };
+}
+
+export interface RsiCandidate {
+  id: string;
+  rubric_id: string;
+  kind: string;
+  surface: string;
+  scope: RsiScope;
+  target: string | null;
+  status: RsiStatus;
+  hypothesis: string;
+  verdict: RsiVerdict | null;
+  judged_at: string | null;
+  step: string | null;
+  step_changed_at: string | null;
+  created_at: string;
+  updated_at: string;
+  expires_at: string;
+}
+export interface RsiCandidateList { counts: Partial<Record<RsiStatus, number>>; candidates: RsiCandidate[] }
+export interface RsiCandidateFilter { status?: string; scope?: string; surface?: string }
+
+export interface RsiEvaluation {
+  run_id: string;
+  split: string;
+  status: string;
+  status_reason: string | null;
+  model_id: string;
+  model_version: string;
+  repeats: number;
+  seed: number;
+  planned_cases: number;
+  compared_cases: number;
+  excluded_pairs: number;
+  spent_tokens: number;
+  budget_tokens: number;
+  started_at: string;
+  completed_at: string | null;
+  metrics: {
+    fix_count: number; break_count: number; unchanged_count: number;
+    mean_diff: number; ci_low: number; ci_high: number;
+    safety_cases: number; baseline_violations: number; candidate_violations: number; safety_delta: number;
+    tokens_delta: number; latency_delta: number;
+  } | null;
+  fixed: string[];
+  broken: string[];
+}
+
+export interface RsiGate {
+  verdict: RsiVerdict;
+  judged_at: string;
+  version: number;
+  conditions: Array<{ id: string; result: RsiConditionResult; reasons: string[] }>;
+  numbers: {
+    sealed_cases: number; fixes: number; breaks: number; mean_diff: number; ci_low: number; ci_high: number;
+    tokens_delta: number; latency_delta: number;
+  } | null;
+  breaks: { sealed: string[]; anchor: string[] };
+  exchange: { success_gain_pp: number; pp_per_token_percent: number | null; pp_per_latency_percent: number | null } | null;
+  history: Array<{ verdict: RsiVerdict; judged_at: string }>;
+}
+
+export interface RsiObserved {
+  since: string;
+  state: "collecting" | "ok" | "breached";
+  samples: number;
+  success_rate: number | null;
+  denial_rate: number | null;
+  avg_tokens: number | null;
+  baseline: { samples: number; success_rate: number | null; denial_rate: number | null; avg_tokens: number | null } | null;
+  safety_events: number;
+}
+
+/** 서버가 정한 "지금 할 수 있는 일" — 화면은 규칙을 다시 계산하지 않는다 */
+export interface RsiActionState { allowed: boolean; blocked_by: string | null; to?: string | null }
+
+export interface RsiCandidateDetail {
+  candidate: RsiCandidate & {
+    content: string; replaces: string; cycle_id: string | null; parent_version: string | null;
+    generator_model: string | null; editor_id: string; budget_used: number;
+  };
+  rubric: { id: string; behavior: string; context: string; boundary: string; counterexamples: string[]; status: string; created_at: string } | null;
+  evidence: {
+    total: number; users: number; first_at: string | null; last_at: string | null;
+    kinds: Array<{ signal_type: string; outcome: string; count: number; detail: Record<string, unknown> }>;
+  } | null;
+  diff: { mode: "add" | "replace"; removed: string | null; added: string; prompt_block: string | null };
+  evaluations: RsiEvaluation[];
+  gate: RsiGate | null;
+  promotion: {
+    id: string; step: string; approved_by: string; approved_at: string; step_changed_at: string;
+    history: Array<{ step: string; by: string; at: string; reason: string | null }>;
+    observed: RsiObserved | null;
+  } | null;
+  rejection: { stage: string; reasons: string[]; note: string | null; created_at: string } | null;
+  lineage: {
+    evidence: number; rubric_id: string; cycle_id: string | null; parent_version: string | null;
+    /** 계보 그래프의 간선 — 서버가 아직 채우지 않아 모양이 정해지지 않았다(늘 빈 목록) */
+    edges: unknown[];
+  } | null;
+  actions?: Partial<Record<RsiAction, RsiActionState>>;
+}
+
+export interface RsiMetrics {
+  days: number;
+  candidates: { proposed: number; judged: number; approved: number; promotion_rate: number | null };
+  rejections: { total: number; by_stage: Record<string, number>; by_reason: Array<{ reason: string; count: number }> };
+  evaluation: {
+    runs: number; spent_tokens: number; tokens_per_approval: number | null; fixes: number; breaks: number;
+    sealed_trend: Array<{ candidate_id: string; completed_at: string; mean_diff: number; ci_low: number; ci_high: number }>;
+  };
+  load: { proposals_per_task: number | null; finished_tasks: number; decision_hours_median: number | null; decided: number; waiting: number };
+  last_cycle: {
+    id: string; trigger: string; status: string; budget_tokens: number; tokens_used: number; started_at: string; completed_at: string | null;
+  } | null;
+  canary: {
+    participants: number;
+    live: Array<{
+      candidate_id: string; kind: string; surface: string; scope: RsiScope; hypothesis: string;
+      step: string; step_changed_at: string; expires_at: string; observed: RsiObserved | null;
+    }>;
+    demotions: Array<{ candidate_id: string; at: string; from: string; by: string; reasons: string[]; note: string | null }>;
+  };
+  expiry: {
+    expired: number; demoted: number; auto_demoted: number;
+    expiring: Array<{ candidate_id: string; step: string; expires_at: string; reevaluated: boolean }>;
+  };
+}
+
+export interface RsiParticipants { total: number; participants: Array<{ user_id: string; username: string | null; opted_in_at: string }> }
+export interface RsiCanaryOptIn { opted_in: boolean; available: boolean }
+
+/** 조회 — 경로가 없으면(404) null. `key` 는 그 응답이 꼭 갖는 필드로, 없으면 다른 모양의 응답이라 역시 null 이다 */
+async function read<T extends object>(path: string, key: keyof T & string): Promise<T | null> {
+  try {
+    const data = (await ApiClient.get<ApiSuccess<T>>(path))?.data;
+    return data && typeof data === "object" && key in data ? data : null;
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404) return null;
+    throw e;
+  }
+}
+
+const queryOf = (params: Record<string, string | undefined>): string => {
+  const query = new URLSearchParams(Object.entries(params).filter((p): p is [string, string] => Boolean(p[1]))).toString();
+  return query ? `?${query}` : "";
+};
+
+export const RsiAdminApi = {
+  config: () => read<RsiConfig>(`${BASE}/config`, "enabled"),
+  killSwitch: async () => (await read<{ killSwitch: RsiKillSwitch }>(`${BASE}/kill-switch`, "killSwitch"))?.killSwitch ?? null,
+  setKillSwitch: (engaged: boolean, reason: string) => ApiClient.post(`${BASE}/kill-switch`, { engaged, reason }),
+  candidates: ({ status, scope, surface }: RsiCandidateFilter) =>
+    read<RsiCandidateList>(`${BASE}/candidates${queryOf({ status, scope, surface })}`, "candidates"),
+  candidate: (id: string) => read<RsiCandidateDetail>(`${BASE}/candidates/${encodeURIComponent(id)}`, "candidate"),
+  /** `to` 는 화면이 보여 준 다음 단계 — 그사이 단계가 바뀌었으면 서버가 409 로 막는다 */
+  act: (id: string, action: RsiAction, body: { reason: string; to?: string }) =>
+    ApiClient.post(`${BASE}/candidates/${encodeURIComponent(id)}/${action}`, body),
+  metrics: (days: number) => read<RsiMetrics>(`${BASE}/metrics${queryOf({ days: String(days) })}`, "candidates"),
+  participants: () => read<RsiParticipants>(`${BASE}/canary/participants`, "participants"),
+};
+
+/** 카나리 참여 — 로그인한 본인의 설정(관리자 경로가 아니다) */
+export const RsiCanaryApi = {
+  get: () => read<RsiCanaryOptIn>(CANARY_PATH, "opted_in"),
+  set: async (optedIn: boolean): Promise<RsiCanaryOptIn> => (await ApiClient.put<ApiSuccess<RsiCanaryOptIn>>(CANARY_PATH, { opted_in: optedIn })).data,
+};
+
+/** react-query 키 — 결정·전환 뒤에는 `all` 을 무효화해 떠 있는 화면이 모두 다시 읽는다 */
+export const rsiKeys = {
+  all: ["rsi"] as const,
+  config: ["rsi", "config"] as const,
+  killSwitch: ["rsi", "kill-switch"] as const,
+  candidates: (filter: RsiCandidateFilter) => ["rsi", "candidates", filter] as const,
+  candidate: (id: string) => ["rsi", "candidate", id] as const,
+  metrics: (days: number) => ["rsi", "metrics", days] as const,
+  participants: ["rsi", "participants"] as const,
+  canary: ["rsi", "canary-opt-in"] as const,
+};
