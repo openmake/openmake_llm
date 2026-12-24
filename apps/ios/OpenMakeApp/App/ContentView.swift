@@ -4,6 +4,7 @@ import OpenMakeKit
 
 struct ContentView: View {
     @State private var model = AppModel()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         #if DEBUG
@@ -27,6 +28,11 @@ struct ContentView: View {
                 LoginView()
             case .loggedIn:
                 ConversationListView()
+                    .task { await model.loadAccountProtectionNotice() }
+                    .onChange(of: scenePhase) { _, phase in
+                        guard phase == .active else { return }
+                        Task { await model.loadAccountProtectionNotice() }
+                    }
             }
         }
         .environment(model)
