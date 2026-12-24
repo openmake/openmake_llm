@@ -13,6 +13,7 @@ import type { ConversationShareVisibility } from '@openmake/shared-types';
 import type { AuditAction } from '../../config/audit-actions';
 import { BaseRepository } from './base-repository';
 import { insertAuditRow } from '../audit-chain';
+import { MESSAGE_ORDER, notBlankInterrupted } from '../interrupted-rows';
 import { withRetry, withTransaction, type TransactionClient } from '../retry-wrapper';
 
 export interface ConversationShareRow {
@@ -84,8 +85,8 @@ export class ShareTx {
     async loadMessages(sessionId: string, limit: number): Promise<Array<{ role: string; content: string }>> {
         return this.rows(
             `SELECT role, content FROM conversation_messages
-              WHERE session_id = $1 AND role IN ('user', 'assistant')
-              ORDER BY created_at ASC, id ASC LIMIT $2`,
+              WHERE session_id = $1 AND role IN ('user', 'assistant') AND ${notBlankInterrupted()}
+              ORDER BY ${MESSAGE_ORDER} LIMIT $2`,
             [sessionId, limit],
         );
     }

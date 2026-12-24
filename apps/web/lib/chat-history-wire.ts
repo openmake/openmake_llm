@@ -43,6 +43,8 @@ export function toWireHistory(
     const m = history[i];
     if (m.notice) continue;
     const images = historyImages(m.images);
+    // 본문 없이 중단된 답(생각만 남은 답) — 빈 답을 모델에 다시 보내지 않는다
+    if (m.role === "assistant" && !m.content.trim() && !images) continue;
     const n = images?.length ?? 0;
     if (n > 0 && n <= budget) {
       budget -= n;

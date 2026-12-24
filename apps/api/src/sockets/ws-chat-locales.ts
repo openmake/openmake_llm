@@ -19,6 +19,20 @@ export const CURRENT_EVENTS_KEYWORDS: Record<string, string[]> = {
     fr: ['président', 'premier ministre', 'ministre', 'actuel', 'aujourd\'hui', 'récent', 'actualités', 'élections', 'politique', 'parlement', 'gouvernement', 'destitution', 'investiture'],
 };
 
+/**
+ * 위 목록 가운데 때만 가리키는 말 — "현재 화면 비율을 유지해서", "지금 올린 파일로" 처럼 시사와 무관하게 쓰인다.
+ * 첨부를 주고 결과물을 만들어 달라는 메시지에서는 이 말만으로 시사 질의로 보지 않는다(build-search-context).
+ */
+export const CURRENT_EVENTS_TIME_WORDS: ReadonlySet<string> = new Set([
+    '현재', '지금', '오늘', '최근',
+    'current', 'today', 'recent',
+    '現在', '今日', '最近',
+    '现在', '今天',
+    'actual', 'hoy', 'reciente',
+    'aktuell', 'heute', 'neulich',
+    'actuel', 'aujourd\'hui', 'récent',
+]);
+
 // 다국어 웹 검색 컨텍스트 템플릿
 export const WEB_SEARCH_TEMPLATES: Record<string, { header: string; instruction: string; sourceLabel: string; contentLabel: string; locale: string }> = {
     ko: { header: '웹 검색 결과', instruction: '다음은 최신 웹 검색 결과입니다. 현직 인물·직책·날짜·수치처럼 검증 가능한 1차 사실은, 당신의 학습 지식과 다르더라도 반드시 검색 결과를 따르세요 — 학습 데이터가 오래됐을 뿐이며, 검색 결과를 "오타"나 "착오"로 단정해 무시해서는 안 됩니다. 반면 해석·평가·전망이거나, 개인 블로그·포럼·출처 불명 등 단일 저품질 출처에만 근거한 미확인·자극적 주장은 사실로 단정하지 말고 "미확인"으로 표시하세요. 즉 검증 가능한 사실은 검색 결과를 우선하고, 주장·해석에만 비판적 판단을 적용합니다. 검색 결과에 없는 내용은 지어내지 마세요. 그리고 답변에서 근거로 삼은 사실 뒤에는 [출처 1], [출처 2] 처럼 해당 출처 번호를 표기해 인용하세요. 인용 번호는 아래에 실제로 제공된 출처 번호만 사용해야 하며, 아래 목록에 없는 번호를 지어내서는 절대 안 됩니다. 출처 목록이나 "출처" 섹션은 직접 작성하지 마세요 — 시스템이 인용된 번호를 바탕으로 정확한 목록을 자동으로 첨부합니다:', sourceLabel: '출처', contentLabel: '내용', locale: 'ko-KR' },

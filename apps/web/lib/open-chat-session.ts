@@ -1,7 +1,7 @@
 import type { ApiSuccess, SearchSourceRef } from "@openmake/shared-types";
 import { appendAnonSessionId } from "./anon-session";
 import { ApiClient } from "./api-client";
-import { savedElapsed, savedFeedback, savedSearchCount } from "./saved-answer";
+import { savedElapsed, savedFeedback, savedSearchCount, withStoppedNotice } from "./saved-answer";
 import { useAppStore, type ChatRole } from "./store";
 
 interface LoadedMessage {
@@ -17,6 +17,8 @@ interface LoadedMessage {
   clientMessageId?: string;
   feedback?: "thumbs_up" | "thumbs_down";
   searchCount?: number;
+  /** 끝까지 받지 못하고 중단된 답 */
+  interrupted?: boolean;
 }
 
 let latestLoad = 0;
@@ -72,7 +74,7 @@ export async function openChatSession(
   }
   const history = messages
     .filter((message) => message.role === "user" || message.role === "assistant" || message.role === "system")
-    .map((message) => ({
+    .flatMap((message) => withStoppedNotice(message, {
       role: message.role as ChatRole,
       content: message.content,
       images: message.images,

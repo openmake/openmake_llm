@@ -205,6 +205,7 @@ export class ResponsesStreamCollector {
             case 'response.output_item.added': {
                 const item = event.item;
                 if (item?.type === 'function_call' && item.id) {
+                    if (this.toolBuffers.size === 0) callbacks.onToolCallStart?.();
                     this.toolBuffers.set(item.id, {
                         callId: item.call_id ?? item.id,
                         name: item.name ?? '',

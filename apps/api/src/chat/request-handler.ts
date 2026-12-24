@@ -37,6 +37,7 @@ import { ProviderRouter } from '../providers/provider-router';
 import { ExternalKeysRepository } from '../data/repositories/external-keys-repo';
 import { getPool } from '../data/models/unified-database';
 import { ensureSession, saveUserMessage, saveAssistantMessage } from './request-persistence';
+import { trackInterruptibleTurn } from './interrupted-answer';
 import { persistResponseArtifacts } from './request-artifacts';
 import { validateBranchMeta } from './request-branch-meta';
 import { handleToolCallingPath } from './tool-calling-path';
@@ -290,11 +291,16 @@ export class ChatRequestHandler {
         // 붙인 이미지는 로그인 사용자가 소유한 대화에만 파일로 남긴다(225 — 다시 연 대화의 말풍선용, 모델 입력과 무관)
         await saveUserMessage(currentSessionId, auditUserId, userFacingMessage, maskedModel, persistContent, params.clientRequestId, { images });
 
-        // 저장 대기 중 중단됐으면 늦은 세션 알림·모델 실행 없이 기존 ABORTED 경로로 끝낸다.
-        if (abortSignal?.aborted) throw new Error('ABORTED');
-        params.onSessionReady?.(currentSessionId);
-
         const startTime = Date.now();
+        // 사용자 메시지를 저장한 뒤 중단된 턴은 답 행도 남긴다("중단됨") — 답 없는 질문만 남지 않게
+        const turn = trackInterruptibleTurn(abortSignal);
+        const interruptedBase = { sessionId: currentSessionId, userId: auditUserId, persistContent, startedAt: startTime, clientMessageId: params.clientMessageId };
+        // 저장 대기 중 중단됐으면 늦은 세션 알림·모델 실행 없이 기존 ABORTED 경로로 끝낸다.
+        if (abortSignal?.aborted) {
+            await turn.saveIfInterrupted({ ...interruptedBase, model: servedModel });
+            throw new Error('ABORTED');
+        }
+        params.onSessionReady?.(currentSessionId);
 
         // ═══════════════════════════════════════════════════════
         // §10 외부 Tool Calling 경로 — tools 파라미터가 제공된 경우
@@ -332,11 +338,14 @@ export class ChatRequestHandler {
         }
 
         // 작업 게이트(A형 예외 — chat/task-gate-session.ts): 답과 나란히 판정한다. 답은 기다리지 않는다.
-        const taskGate = startTaskGateSession(buildTaskGateSessionInput({
+        const startTaskGate = (delegated: boolean) => startTaskGateSession(buildTaskGateSessionInput({
             message: userFacingMessage, images, mediaFiles, fastPathMatched: fastPath.matched,
             authenticatedUserId: userContext.authenticatedUserId, apiKeyId: params.apiKeyId, imageMode, modes,
+            delegated,
             hasTools: !!tools?.length, suggestable: params.taskSuggestionDeliverable === true, signal: abortSignal,
         }));
+        const { delegation } = params;
+        let taskGate = startTaskGate(delegation !== undefined);
 
         // 사전 요약 캐시 조회: 이전 턴 종료 후 백그라운드로 미리 요약된 결과가 있으면 사용.
         // hit 조건은 (sessionId, history.length) 정확 일치. mismatch 시 ChatService 가
@@ -380,6 +389,9 @@ export class ChatRequestHandler {
             enabledTools,
             contextRefs: params.contextRefs,
             ...(params.approvalCards ? { approvalCards: true } : {}),
+            ...(params.taskCards ? { taskCards: true } : {}),
+            // 맡기지 못해 일반 경로로 답하게 되면 그때부터는 보통 턴이다 — 작업 게이트도 그때 판정한다
+            ...(delegation ? { delegation: { ...delegation, prepare: () => { taskGate = startTaskGate(false); return delegation.prepare(); } } } : {}),
             abortSignal,
             userLanguagePreference,
             // 언어 감지용 원문 — WS 는 확장 전 원문을 넘기고, REST 는 여기서 확장하므로 입력이 곧 원문
@@ -409,7 +421,8 @@ export class ChatRequestHandler {
                 sawFirstToken = true;
                 void summarySession.startFinal(); // 첫 응답 토큰 = 생각 종료 → 최종 요약 시작
             }
-            onToken(token);
+            onToken(token); // 중단된 뒤의 조각은 여기서 던진다 — 화면에 나간 글만 센다
+            turn.onToken(token);
         };
         const onThinkingWithSummary = (thinking: string) => {
             summarySession.onThinking(thinking);
@@ -429,7 +442,10 @@ export class ChatRequestHandler {
             params.onMcpToolStart,
             params.onChatApprovalPending,
             params.onChatApprovalDecided,
-        );
+        ).catch(async (e: unknown) => {
+            await turn.saveIfInterrupted({ ...interruptedBase, model: servedModel, thinking: summarySession.getThinking(), agentId: resolvedAgentId });
+            throw e;
+        });
 
         const endTime = Date.now();
         const responseTime = endTime - startTime;

@@ -11,6 +11,7 @@
 import { getPool } from './models/unified-database';
 import { CONVERSATION_LIMITS } from '../config/runtime-limits';
 import { withRetry, withTransaction } from './retry-wrapper';
+import { MESSAGE_ORDER, MESSAGE_ORDER_NEWEST_FIRST } from './interrupted-rows';
 import {
     ConversationMessage,
     MessageOptions,
@@ -44,7 +45,7 @@ export async function loadMessagesForSessions(
     if (maxPerSession === undefined || maxPerSession <= 0) {
         // 기존 동작 (하위 호환): 세션당 메시지 무제한
         const msgResult = await pool.query(
-            `SELECT * FROM conversation_messages WHERE session_id IN (${placeholders}) ORDER BY created_at ASC`,
+            `SELECT * FROM conversation_messages WHERE session_id IN (${placeholders}) ORDER BY ${MESSAGE_ORDER}`,
             ids
         );
         msgRows = msgResult.rows as MessageRow[];
@@ -55,11 +56,11 @@ export async function loadMessagesForSessions(
         const msgResult = await pool.query(
             `SELECT * FROM (
                 SELECT *, ROW_NUMBER() OVER (
-                    PARTITION BY session_id ORDER BY created_at DESC
+                    PARTITION BY session_id ORDER BY ${MESSAGE_ORDER_NEWEST_FIRST}
                 ) AS rn
                 FROM conversation_messages WHERE session_id IN (${placeholders})
             ) ranked WHERE rn <= $${ids.length + 1}
-            ORDER BY session_id, created_at ASC`,
+            ORDER BY session_id, ${MESSAGE_ORDER}`,
             [...ids, maxPerSession]
         );
         msgRows = msgResult.rows as MessageRow[];
@@ -87,7 +88,7 @@ export async function getMessages(sessionId: string, limit: number = CONVERSATIO
     const safeLimit = Math.min(limit || CONVERSATION_LIMITS.MESSAGES_DEFAULT, CONVERSATION_LIMITS.MESSAGES_MAX);
     const pool = getPool();
     const result = await pool.query(
-        'SELECT * FROM conversation_messages WHERE session_id = $1 ORDER BY created_at ASC LIMIT $2',
+        `SELECT * FROM conversation_messages WHERE session_id = $1 ORDER BY ${MESSAGE_ORDER} LIMIT $2`,
         [sessionId, safeLimit]
     );
 
@@ -110,6 +111,7 @@ export async function addMessage(
     if (sessionResult.rows.length === 0) return null;
 
     const now = new Date().toISOString();
+    const createdAt = options?.interruptedAt?.toISOString() ?? now;
 
     // INSERT + 세션 updated_at 갱신을 단일 트랜잭션으로 처리 (원자성 보장).
     // 재시도는 트랜잭션 '전체'를 감싼다 — 트랜잭션 내부의 단일 statement 만 재시도하면
@@ -117,8 +119,8 @@ export async function addMessage(
     // ("current transaction is aborted")로 오보고된다. 새 BEGIN 부터 다시 시도해야 한다.
     const result = await withRetry(() => withTransaction(pool, async (client) => {
         const insertResult = await client.query(`
-            INSERT INTO conversation_messages (session_id, role, content, model, thinking, tokens, response_time_ms, created_at, agent_id, client_message_id, sources, search_count)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12)
+            INSERT INTO conversation_messages (session_id, role, content, model, thinking, tokens, response_time_ms, created_at, agent_id, client_message_id, sources, search_count, interrupted)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13)
             ON CONFLICT (session_id, client_message_id, role) WHERE client_message_id IS NOT NULL DO NOTHING
             RETURNING id
         `, [
@@ -129,7 +131,7 @@ export async function addMessage(
             options?.thinking || null,
             options?.tokensUsed || null,
             options?.responseTime || null,
-            now,
+            createdAt,
             // agent_id/client_message_id 는 오랫동안 INSERT 에서 누락돼 전량 NULL 이었다(마이그 099 주석).
             // 자가개선 루프가 피드백을 에이전트에 귀속시키려면 이 두 값이 필요하다.
             options?.agentId || null,
@@ -137,6 +139,7 @@ export async function addMessage(
             options?.sources?.length ? JSON.stringify(options.sources) : null,
             // 검색 횟수(D12, 228) — 검색이 없었으면 NULL(이 기능 이전의 답과 같게 필드 없이 내려간다)
             options?.searchCount && options.searchCount > 0 ? options.searchCount : null,
+            options?.interruptedAt !== undefined,
         ]);
 
         await client.query(
@@ -161,11 +164,12 @@ export async function addMessage(
         sessionId,
         role,
         content,
-        timestamp: now,
+        timestamp: createdAt,
         model: options?.model || undefined,
         thinking: options?.thinking || undefined,
         ...(options?.sources?.length ? { sources: options.sources } : {}),
         ...(options?.searchCount && options.searchCount > 0 ? { searchCount: options.searchCount } : {}),
+        ...(options?.interruptedAt ? { interrupted: true as const } : {}),
     };
 }
 
