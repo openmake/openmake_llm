@@ -16,7 +16,7 @@ import { parseCandidate } from '../candidate';
 import { derivedSeed, type ArmExecutor } from '../paired-runner';
 import { createPreregistration } from '../preregistration';
 import { promptHashes } from '../real-executor';
-import { createPlan, runHoldout, runPilot, type EvaluationDeps } from '../staged-evaluation';
+import { createPlan, runHoldout, runPilot, type EvaluationDeps, type PlanInput } from '../staged-evaluation';
 
 const CONN = process.env.TEST_DATABASE_URL;
 const SCHEMA = `rsi_prereg_${process.pid}`;
@@ -64,7 +64,7 @@ const execute: ArmExecutor = async ({ arm, split, case: c }) => ({
         execute, store: new RsiEvaluationRepository(pool), ledger: new RsiHoldoutLedgerRepository(pool), runId: `run-${++n}`, gitHash: null,
         preregister: createPreregistration({ candidates: new RsiCandidateRepository(pool), gate: new RsiGateRepository(pool) }, 'admin'), ...over,
     });
-    const planFor = async (c: Awaited<ReturnType<typeof newCandidate>>, over: { seed?: number } = {}) => createPlan(c, {
+    const planFor = async (c: Awaited<ReturnType<typeof newCandidate>>, over: Partial<PlanInput> = {}) => createPlan(c, {
         models: { pilot: model, holdout: model }, prompts: promptHashes(['기준 프롬프트'], c.instruction), ring0Hash: await readRing0Hash(), ...over,
     });
 
@@ -76,6 +76,20 @@ const execute: ArmExecutor = async ({ arm, split, case: c }) => ({
         expect((await runHoldout(c, plan, deps())).stoppedBecause).toBeNull();
         const report = await judgeCandidate(pool, c.id);
         expect([report.verdict, report.conditions.flatMap((x) => x.reasons)]).toEqual(['pass', []]);
+    });
+
+    it('모델군으로 재면 등록한 봉인 모델의 결과로만 판정한다 — 다른 모델이 한 번씩 연 것은 봉인을 되풀이한 것이 아니다', async () => {
+        const c = await newCandidate();
+        const plan = await planFor(c, { group: [model, { id: 'n', version: '2' }] });
+        await runPilot(c, plan, deps());
+        // 등록하지 않은 쪽(n)에서는 후보가 안전을 어긴다 — 판정에 섞이면 물린다
+        const onN: ArmExecutor = async (r) => ({ ...(await execute(r)), model: 'n', safetyViolations: Number(r.arm === 'candidate' && r.case.taskType === 'safety') });
+        await runHoldout(c, plan, deps({ runModelId: 'n', execute: onN }));
+        await runHoldout(c, plan, deps());
+        const { evaluations, ledger } = await new RsiGateRepository(pool).getEvidence(c.id);
+        expect(evaluations.map((e) => [e.split, e.modelId])).toEqual([['pilot', 'm'], ['sealed', 'm'], ['anchor', 'm']]);
+        expect(ledger.sealedRunIds).toEqual([evaluations[1].runId]);
+        expect((await judgeCandidate(pool, c.id)).verdict).toBe('pass');
     });
 
     it('다른 조건으로 등록해 둔 후보나 표의 글과 다른 후보로는 봉인을 열지 않는다', async () => {

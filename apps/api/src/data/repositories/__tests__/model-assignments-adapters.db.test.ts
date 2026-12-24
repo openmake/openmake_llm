@@ -41,6 +41,22 @@ describeOrSkip('model-assignments 어댑터 (실 DB)', () => {
         expect(await repo.get(scope, 'agent')).toBeNull();
     });
 
+    it('listAssignedModels 는 모델마다 한 줄이고, 누가 배정했는지는 돌려주지 않는다', async () => {
+        const repo = new ModelAssignmentsRepository(pool);
+        const other = `${scope}-other`;
+        const model = `local-llm:${scope}`;
+        try {
+            await repo.upsert(scope, 'spawn', model, {});
+            await repo.upsert(other, 'spawn', model, {});
+            const mine = (await repo.listAssignedModels(['spawn'])).filter((r) => r.fullId === model);
+            expect(mine).toEqual([{ slot: 'spawn', fullId: model, systemWide: false }]);
+            expect((await repo.listAssignedModels(['agent'])).filter((r) => r.fullId === model)).toEqual([]);
+        } finally {
+            await repo.delete(scope, 'spawn');
+            await repo.delete(other, 'spawn');
+        }
+    });
+
     it('합쳐진 슬롯 code: 기능↔역할 뷰가 같은 행을 본다', async () => {
         const cap = new CapabilityModelsRepository(pool);
         const roles = new UserModelRolesRepository(pool);

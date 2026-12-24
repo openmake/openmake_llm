@@ -1,6 +1,6 @@
 /** 두 단계 평가 — 봉인이 언제 열리고 언제 열리지 않는지, 계획 해시, 예산의 이어짐. */
 import { getConfig } from '../../../config/env';
-import type { RsiEvaluationMetrics } from '../../../data/repositories/rsi-evaluation-repository';
+import { isRegisteredModelRow, type RsiEvaluationMetrics } from '../../../data/repositories/rsi-evaluation-repository';
 import type { RsiCandidate } from '../candidate';
 import { MemoryEvaluationStore, runControl } from '../controls';
 import type { ArmExecutor } from '../paired-runner';
@@ -8,7 +8,7 @@ import { loadPilotCases } from '../pilot-cases';
 import { RSI_EVAL_DEFAULTS, RSI_MAX_SEALED_OPENINGS } from '../settings';
 import { loadSplitManifest } from '../split-manifest';
 import {
-    createPlan, estimateHoldoutTokens, pilotStopReason, planHash, runHoldout, runPilot, samplePilotCases, stopReason,
+    countSealedOpenings, createPlan, estimateHoldoutTokens, pilotStopReason, planHash, runHoldout, runPilot, samplePilotCases, stopReason,
     type EvaluationDeps, type EvaluationPlan, type EvaluationReport, type HoldoutLedger, type PlanInput,
 } from '../staged-evaluation';
 
@@ -31,7 +31,7 @@ function setup(over: Partial<EvaluationDeps> = {}) {
             const plan = r.protocol as unknown as EvaluationPlan;
             const related = plan.contentKey === p.contentKey || plan.rubricId === p.rubricId || (p.parentVersion !== null && plan.parentVersion === p.parentVersion);
             if (r.split === 'pilot' || !related || !opened.some((x) => x.runId === r.runId && x.split === r.split)) return [];
-            return [{ runId: r.runId, split: r.split, status: r.status, sameContent: plan.contentKey === p.contentKey }];
+            return [{ runId: r.runId, split: r.split, status: r.status, sameContent: plan.contentKey === p.contentKey, protocolHash: r.protocolHash, modelId: r.modelId }];
         }),
     };
     let n = 0;
@@ -258,6 +258,98 @@ describe('봉인이 열리는 조건', () => {
 
 /** 이 후보의 봉인·앵커를 10토큰짜리 실행으로 끝까지 돌릴 때 드는 토큰 */
 const HOLDOUT_TOKENS = loadSplitManifest().cases.filter((c) => c.surface === 'agent_task' && c.split !== 'pilot').length * 2 * 3 * 10;
+
+describe('모델군', () => {
+    const [m, n] = [model, { id: 'n', version: '7' }];
+    const grouped = createPlan(candidate, { ...input, group: [n, m] });
+    const on = (id: string): ArmExecutor => async (r) => ({ ...(await better(r)), model: id });
+    const spentBy = (store: MemoryEvaluationStore, id: string): number => store.rows.filter((r) => r.modelId === id).reduce((sum, r) => sum + r.spentTokens, 0);
+
+    test('등록한 모델군은 해시에 들어가고, 한 모델뿐이면 모델군이 없는 계획과 같다', () => {
+        expect(planHash(grouped)).not.toBe(planHash(plan));
+        expect(planHash(createPlan(candidate, { ...input, group: [m, n] }))).toBe(planHash(grouped));
+        expect(planHash(createPlan(candidate, { ...input, group: [m] }))).toBe(planHash(plan));
+        expect(() => createPlan(candidate, { ...input, group: [n, { id: 'o', version: '1' }] })).toThrow(/봉인 모델 m\(1\)이 없다/);
+        expect(() => createPlan(candidate, { ...input, group: [m, { ...m, version: '2' }] })).toThrow(/두 번/);
+    });
+
+    test('탐색 한 번으로 모델마다 봉인을 한 번씩 연다 — 같은 모델로는 다시 열지 않는다', async () => {
+        const { store, deps } = setup();
+        await runPilot(candidate, grouped, deps());
+        expect((await runHoldout(candidate, grouped, deps())).stoppedBecause).toBeNull();
+        expect((await runHoldout(candidate, grouped, deps({ runModelId: 'n', execute: on('n') }))).stoppedBecause).toBeNull();
+        expect(store.rows.map((r) => [r.split, r.modelId, r.modelVersion])).toEqual([['pilot', 'm', '1'], ['sealed', 'm', '1'], ['anchor', 'm', '1'], ['sealed', 'n', '7'], ['anchor', 'n', '7']]);
+        for (const runModelId of ['m', 'n']) await expect(runHoldout(candidate, grouped, deps({ runModelId }))).rejects.toThrow(/이미 거쳤다/);
+    });
+
+    test('모델군이 모델마다 연 것은 한 번으로 세고, 같은 모델로 다시 연 것은 따로 센다', async () => {
+        const open = (protocolHash: string, modelId: string, split: 'sealed' | 'anchor' = 'sealed') => ({ runId: 'r', split, status: 'completed' as const, sameContent: false, protocolHash, modelId });
+        expect(countSealedOpenings([])).toBe(0);
+        expect(countSealedOpenings([open('p', 'm'), open('p', 'n'), open('p', 'm', 'anchor')])).toBe(1);
+        expect(countSealedOpenings([open('p', 'm'), open('p', 'm'), open('p', 'n'), open('q', 'n')])).toBe(3);
+
+        // 계보의 마지막 한 번을 모델군으로 쓰면, 첫 모델이 연 것이 나머지 모델을 막지 않는다. 그 뒤의 다른 후보는 막힌다
+        const { deps, full } = setup();
+        for (let i = 1; i < RSI_MAX_SEALED_OPENINGS; i++) await full({ ...candidate, id: `v${i}`, instruction: `확인하고 답한다 ${i}` });
+        await runPilot(candidate, grouped, deps());
+        await runHoldout(candidate, grouped, deps());
+        expect((await runHoldout(candidate, grouped, deps({ runModelId: 'n', execute: on('n') }))).stoppedBecause).toBeNull();
+        await expect(full({ ...candidate, id: 'last', instruction: '하나 더' })).rejects.toThrow(/이미 3번 열었다/);
+    });
+
+    test('한 모델이 재지 못하고 끝나도 다른 모델은 사유 없이 열고, 그 모델만 사유를 요구한다', async () => {
+        const { deps } = setup();
+        await runPilot(candidate, grouped, deps());
+        await runHoldout(candidate, grouped, deps({ execute: failing('sealed', new Error('끊김')) }));
+        expect((await runHoldout(candidate, grouped, deps({ runModelId: 'n', execute: on('n') }))).stoppedBecause).toBeNull();
+        await expect(runHoldout(candidate, grouped, deps())).rejects.toThrow(/사유/);
+        expect((await runHoldout(candidate, grouped, deps(), { rerunReason: '모델 서버가 재시작돼 끊겼다' })).stoppedBecause).toBeNull();
+    });
+
+    test('등록하지 않은 모델로는 돌리지 않고, 봉인을 본 뒤에 모델군을 넣어 다시 열 수도 없다', async () => {
+        const { store, deps } = setup();
+        await runPilot(candidate, plan, deps());
+        await expect(runHoldout(candidate, plan, deps({ runModelId: 'n', execute: on('n') }))).rejects.toThrow(/등록하지 않은 모델/);
+        await runHoldout(candidate, plan, deps());
+        await runPilot(candidate, grouped, deps());
+        const before = store.rows.length;
+        await expect(runHoldout(candidate, grouped, deps({ runModelId: 'n', execute: on('n') }))).rejects.toThrow(/이미 거쳤다/);
+        expect(store.rows).toHaveLength(before);
+    });
+
+    test('예산은 모델마다 따로 세고, 함께 쓰는 탐색은 모두에 든다', async () => {
+        const { store, deps } = setup();
+        await runPilot(candidate, grouped, deps());
+        await runHoldout(candidate, grouped, deps());
+        const limit = spentBy(store, 'm');
+        // 모델 하나를 끝까지 돌릴 만큼만 준다 — 앞 모델이 쓴 것까지 세면 다음 모델은 봉인을 열지 못한다
+        const tight = createPlan(candidate, { ...input, group: [m, n], budgetTokens: limit });
+        const again = setup();
+        await runPilot(candidate, tight, again.deps());
+        await runHoldout(candidate, tight, again.deps());
+        expect((await runHoldout(candidate, tight, again.deps({ runModelId: 'n', execute: on('n') }))).stoppedBecause).toBeNull();
+        expect(spentBy(again.store, 'n')).toBe(limit - store.rows[0].spentTokens);
+    });
+
+    test('탐색도 모델군의 다른 모델로 돌릴 수 있지만, 봉인을 여는 근거는 계획의 탐색 모델이 낸 결과뿐이다', async () => {
+        const { store, deps } = setup();
+        await runPilot(candidate, grouped, deps({ runModelId: 'n', execute: on('n') }));
+        expect(store.rows[0]).toMatchObject({ split: 'pilot', modelId: 'n', status: 'completed' });
+        await expect(runHoldout(candidate, grouped, deps())).rejects.toThrow(/탐색 평가가 없다/);
+    });
+
+    test('승격 게이트에는 계획에 적은 모델의 기록만 넘긴다', async () => {
+        const { store, deps } = setup();
+        await runPilot(candidate, grouped, deps());
+        await runPilot(candidate, grouped, deps({ runModelId: 'n', execute: on('n') }));
+        await runHoldout(candidate, grouped, deps({ runModelId: 'n', execute: on('n') }));
+        await runHoldout(candidate, grouped, deps());
+        expect(store.rows.filter(isRegisteredModelRow).map((r) => [r.split, r.modelId])).toEqual([['pilot', 'm'], ['sealed', 'm'], ['anchor', 'm']]);
+        const single = setup();
+        await runPilot(candidate, plan, single.deps());
+        expect(single.store.rows.every(isRegisteredModelRow)).toBe(true);
+    });
+});
 
 describe('예산이 모자랄 때', () => {
     test('탐색에서 잰 비용으로 끝낼 수 없으면 봉인을 열지 않고, 예산만 올려 다시 등록하면 탐색 결과를 그대로 쓴다', async () => {
