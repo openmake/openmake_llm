@@ -4737,6 +4737,8 @@
       "remeasure": "지금 규칙으로 다시 재기",
       "remeasureConfirm": "이 후보를 닫고 같은 글로 새 후보를 만듭니다. 새 후보는 평가와 판정, 승인을 처음부터 다시 거칩니다. 거부한 것이 아니므로 거부 원장에는 남지 않습니다.",
       "remeasureDone": "새 후보를 만들었습니다. 평가부터 다시 하세요.",
+      "openNext": "새 후보 #{id} 보기",
+      "stoppedMeanwhile": "그사이 전체 적용 중단이 켜져 이 결정은 반영되지 않았습니다.",
       "resume": "재개",
       "resumeConfirm": "멈추기 전과 같은 단계로 다시 적용합니다. 아래 안전 이벤트는 확인한 것으로 보고 다시 세지 않습니다. 새로 생기면 다시 멈춥니다.",
       "resumeDone": "재개했습니다."
@@ -4810,6 +4812,8 @@
       "scopes": "범위별 적용량 (최근 {days}일)",
       "scopesHelp": "한 번에 실을 수 있는 양을 넘으면 일부 지침은 빠집니다. 한 번에 여러 범위의 지침이 함께 실리므로, 지침이 적은 범위에서도 넘칠 수 있습니다.",
       "scopeLive": "적용 중",
+      "scopeTurns": "지침이 걸린 횟수",
+      "scopeCrowded": "자주 넘침",
       "scopeOverflow": "넘쳐서 빠진 횟수"
     },
     "metrics": {
@@ -4822,7 +4826,7 @@
       "decisionHours": "승인 소요 (중앙값)",
       "expired": "만료",
       "demoted": "강등",
-      "autoDemoted": "그중 자동 강등",
+      "autoDemoted": "자동 강등",
       "flow": "후보와 평가",
       "proposed": "새 제안",
       "judged": "판정이 끝난 후보",

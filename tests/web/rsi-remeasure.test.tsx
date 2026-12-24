@@ -48,7 +48,8 @@ test('낡은 판정: 거부하지 않고 다시 잴 수 있다 — 무슨 일이
     const notice = testId(v, 'rsi-remeasured')!;
     assert.ok(notice.textContent!.includes(t.detail.remeasured));
     assert.deepEqual(links(notice), [['#31', '/admin/rsi?candidate=31']]);
-    assert.equal(shownActions(v).some(([name]) => name === 'remeasure'), false, '이미 닫은 후보를 또 닫지 않는다');
+    assert.deepEqual(shownActions(v), [], '닫힌 후보에 누를 수 없는 단추를 늘어놓지 않는다');
+    assert.deepEqual(links(testId(v, 'rsi-actions')!), [[t.actions.openNext.replace('{id}', '31'), '/admin/rsi?candidate=31']], '단추를 누른 자리에서 새 후보로 간다');
     assert.deepEqual(v.intlErrors, []);
   } finally { release(); await v.cleanup(); }
 });
@@ -65,8 +66,11 @@ test('판정이 지금 규칙의 것이거나 다시 재기를 모르는 서버�
 });
 
 test('계보: 다시 재거나 합친 후보를 승인 단계로 그리지 않고, 앞과 뒤의 후보로 이어 준다', async () => {
+  const rubric = lineageEdges()[0].from;
   const v = await open(() => withEdges([
     ...lineageEdges(),
+    // 앞뒤의 후보도 같은 루브릭에서 나왔다
+    ...['9', '40'].map((id): RsiLineageEdge => ({ ...lineageEdges()[0], from: rubric, to: { type: 'candidate', id, status: 'expired' } })),
     succession('remeasured', '9', '12'),
     succession('consolidated', '12', '40', 'gated'),
     // 함께 합쳐진 다른 원본 — 이 후보의 앞도 뒤도 아니다
@@ -83,15 +87,19 @@ test('계보: 다시 재거나 합친 후보를 승인 단계로 그리지 않�
     assert.ok(levels.at(-1)!.textContent!.includes(t.lineage.after.consolidated));
     assert.deepEqual(links(levels.at(-1)!), [['#40', '/admin/rsi?candidate=40']]);
     assert.equal(testId(v, 'rsi-lineage')!.textContent!.includes('#13'), false);
+    assert.deepEqual(links(testId(v, 'rsi-lineage-siblings')!), [['#11', '/admin/rsi?candidate=11']], '앞뒤로 적은 후보를 두 번 적지 않는다');
+    assert.notDeepEqual(shownActions(v), [], '합쳐진 원본은 닫힌 것이 아니라 스스로 결정한다');
     assert.equal(testId(v, 'rsi-remeasured'), null, '합쳐진 것은 다시 재는 것이 아니다');
     assert.deepEqual(v.intlErrors, []);
   } finally { await v.cleanup(); }
 });
 
 test('영어 문구로도 그린다', async () => {
-  const v = await open(() => withEdges([succession('remeasured', '12', '31'), succession('consolidated', '8', '12')], { actions: OUTDATED }), { locale: 'en', messages: en });
+  const before = await open(() => detail({ actions: OUTDATED }), { locale: 'en', messages: en });
+  try { assert.ok(before.text().includes(en.adminRsi.actions.remeasure)); } finally { await before.cleanup(); }
+  const v = await open(() => withEdges([succession('remeasured', '12', '31'), succession('consolidated', '8', '12')]), { locale: 'en', messages: en });
   try {
-    for (const text of [en.adminRsi.actions.remeasure, en.adminRsi.detail.remeasured, en.adminRsi.lineage.after.remeasured, en.adminRsi.lineage.before.consolidated]) assert.ok(v.text().includes(text), text);
+    for (const text of [en.adminRsi.actions.openNext.replace('{id}', '31'), en.adminRsi.detail.remeasured, en.adminRsi.lineage.after.remeasured, en.adminRsi.lineage.before.consolidated]) assert.ok(v.text().includes(text), text);
     assert.deepEqual(v.intlErrors, []);
   } finally { await v.cleanup(); }
 });

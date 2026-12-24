@@ -4737,6 +4737,8 @@
       "remeasure": "Measure again under current rules",
       "remeasureConfirm": "Closes this candidate and creates a new one with the same text. The new candidate goes through evaluation, the gate and approval from the start. This isn't a rejection, so nothing is added to the rejection ledger.",
       "remeasureDone": "New candidate created. Start again from evaluation.",
+      "openNext": "Open new candidate #{id}",
+      "stoppedMeanwhile": "All guidance was stopped in the meantime, so this decision was not applied.",
       "resume": "Resume",
       "resumeConfirm": "Applies it again at the stage it was in. The safety events below count as reviewed and aren't counted again. It pauses again if a new one occurs.",
       "resumeDone": "Resumed."
@@ -4810,6 +4812,8 @@
       "scopes": "Guidance per scope (last {days} days)",
       "scopesHelp": "When guidance exceeds what fits in one turn, some of it is left out. A turn can carry several scopes at once, so even a scope with little guidance can overflow.",
       "scopeLive": "Applied",
+      "scopeTurns": "Times it applied",
+      "scopeCrowded": "Often overflows",
       "scopeOverflow": "Times left out"
     },
     "metrics": {
@@ -4822,7 +4826,7 @@
       "decisionHours": "Time to decision (median)",
       "expired": "Expired",
       "demoted": "Demoted",
-      "autoDemoted": "Of those, automatic",
+      "autoDemoted": "Demoted automatically",
       "flow": "Candidates and evaluation",
       "proposed": "New proposals",
       "judged": "Candidates judged",

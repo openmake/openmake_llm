@@ -248,7 +248,7 @@ export interface RsiMetrics {
     runs: number; spent_tokens: number; tokens_per_approval: number | null; fixes: number; breaks: number;
     sealed_trend: Array<{ candidate_id: string; completed_at: string; mean_diff: number; ci_low: number; ci_high: number }>;
   };
-  load: { proposals_per_task: number | null; finished_tasks: number; decision_hours_median: number | null; decided: number; waiting: number };
+  load: { proposals_per_task: number | null; finished_tasks: number; decision_hours_median: number | null; decided: number; waiting: number; /** 결정을 기다리는 정리 제안(v2.8) */ open_suggestions?: number };
   last_cycle: {
     id: string; trigger: string; status: string; budget_tokens: number; tokens_used: number; started_at: string; completed_at: string | null;
   } | null;
@@ -262,8 +262,8 @@ export interface RsiMetrics {
       candidate_id: string; kind: string; surface: string; scope: RsiScope; hypothesis: string;
       step: string; step_changed_at: string; paused_at?: string | null; expires_at: string; observed: RsiObserved | null;
     }>;
-    /** `live` 는 그 범위에서 적용 중인 지침, `overflow` 는 그 기간에 양이 넘쳐 다 싣지 못한 채팅 턴·작업의 수 */
-    scopes: Array<{ surface: string; scope: RsiScope; live: number; overflow: number }>;
+    /** `live` 는 그 범위에서 적용 중인 지침, `overflow` 는 그 기간에 양이 넘쳐 다 싣지 못한 채팅 턴·작업의 수. v2.8 부터 지침이 걸린 수(`turns`)와 넘침이 잦은지(`crowded`)도 온다 */
+    scopes: Array<{ surface: string; scope: RsiScope; live: number; overflow: number; turns?: number; crowded?: boolean }>;
     demotions: Array<{ candidate_id: string; at: string; from: string | null; by: string | null; reasons: string[]; note: string | null }>;
   };
   expiry: {
@@ -334,7 +334,11 @@ const completeMetrics = (m: RsiMetrics): RsiMetrics => ({
 });
 
 /** 그사이 상태가 바뀌어 할 수 없게 된 요청 — 같은 물음을 다시 보내도 되지 않는다 */
-export const isRsiConflict = (e: unknown): boolean => e instanceof ApiError && e.status === 409;
+export const isRsiConflict = (e: unknown): e is ApiError => e instanceof ApiError && e.status === 409;
+
+/** 그사이 전체 적용 중단이 켜져 막힌 요청 */
+export const isKillSwitchConflict = (e: unknown): boolean =>
+  isRsiConflict(e) && (e.body as { error?: { code?: unknown } } | null | undefined)?.error?.code === "RSI_KILL_SWITCH_ENGAGED";
 
 /**
  * 조회 — 경로가 없으면(404) null. `key` 는 그 응답이 꼭 갖는 필드로, 없으면 다른 모양의 응답이라 역시 null 이다.

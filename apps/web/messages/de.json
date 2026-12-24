@@ -4737,6 +4737,8 @@
       "remeasure": "Nach aktuellen Regeln neu messen",
       "remeasureConfirm": "Schließt diesen Kandidaten und legt einen neuen mit demselben Text an. Der neue Kandidat durchläuft Bewertung, Gate und Genehmigung von vorn. Das ist keine Ablehnung und wird nicht im Ablehnungsregister vermerkt.",
       "remeasureDone": "Neuer Kandidat angelegt. Beginnen Sie wieder mit der Bewertung.",
+      "openNext": "Neuen Kandidaten #{id} öffnen",
+      "stoppedMeanwhile": "Inzwischen wurden alle Hinweise gestoppt, daher wurde diese Entscheidung nicht übernommen.",
       "resume": "Fortsetzen",
       "resumeConfirm": "Wendet die Hinweise wieder in derselben Stufe an. Die Sicherheitsereignisse unten gelten als geprüft und zählen nicht mehr. Bei einem neuen Ereignis wird erneut pausiert.",
       "resumeDone": "Fortgesetzt."
@@ -4810,6 +4812,8 @@
       "scopes": "Hinweise je Geltungsbereich (letzte {days} Tage)",
       "scopesHelp": "Passt nicht alles in einen Durchgang, entfällt ein Teil der Hinweise. Ein Durchgang kann mehrere Geltungsbereiche umfassen, daher kann auch ein Bereich mit wenigen Hinweisen überlaufen.",
       "scopeLive": "Angewendet",
+      "scopeTurns": "Betroffene Durchgänge",
+      "scopeCrowded": "Läuft oft über",
       "scopeOverflow": "Überläufe"
     },
     "metrics": {
@@ -4822,7 +4826,7 @@
       "decisionHours": "Zeit bis zur Entscheidung (Median)",
       "expired": "Abgelaufen",
       "demoted": "Zurückgestuft",
-      "autoDemoted": "Davon automatisch",
+      "autoDemoted": "Automatisch zurückgestuft",
       "flow": "Kandidaten und Bewertung",
       "proposed": "Neue Vorschläge",
       "judged": "Beurteilte Kandidaten",

@@ -65,7 +65,7 @@ function Detail({ detail }: { detail: RsiCandidateDetail }) {
     setConflict(t("actions.changed"));
   }
   const remeasured = successorsOf(c.id, detail.lineage?.edges ?? []).find((e) => e.kind === "remeasured");
-  const actions = <CandidateActions detail={detail} asking={asking} onAsk={setAsking} conflict={conflict} onConflict={setConflict} />;
+  const actions = <CandidateActions detail={detail} next={remeasured?.to.id ?? null} asking={asking} onAsk={setAsking} conflict={conflict} onConflict={setConflict} />;
   return (
     <>
       <header>

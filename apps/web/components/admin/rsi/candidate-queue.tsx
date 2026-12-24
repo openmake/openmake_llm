@@ -81,8 +81,8 @@ function QueueTable({ candidates }: { candidates: RsiCandidate[] }) {
                 {c.status === "canary" && c.step && <span className="mt-1 block text-xs text-muted">{label("steps", c.step)}</span>}
               </Td>
               <Td className="whitespace-nowrap">{c.verdict ? <VerdictBadge value={c.verdict} group="verdicts" /> : <span className="text-xs text-muted">{t("queue.notJudged")}</span>}</Td>
-              <Td className="whitespace-nowrap text-xs">{date(c.created_at)}</Td>
-              <Td className="whitespace-nowrap text-xs">{date(c.expires_at)}</Td>
+              <Td className="min-w-24 text-xs">{date(c.created_at)}</Td>
+              <Td className="min-w-24 text-xs">{date(c.expires_at)}</Td>
             </tr>
           ))}
         </tbody>

@@ -56,10 +56,12 @@ export function LineageGraph({ id, edges }: { id: string; edges: RsiLineageEdge[
   if (edges.length === 0) return null;
   const isSelf = (n: RsiLineageNode) => n.type === "candidate" && n.id === id;
   const origins = distinct(edges.filter((e) => ORIGIN_KINDS.includes(e.kind)).map((e) => e.from));
-  const siblings = distinct(edges.filter((e) => e.kind === "proposed" && !isSelf(e.to)).map((e) => e.to));
   const self = edges.flatMap((e) => [e.from, e.to]).find(isSelf);
   const before = edges.filter((e) => isSuccession(e) && isSelf(e.to));
   const after = successorsOf(id, edges);
+  // 앞뒤로 이어진 후보도 같은 루브릭에서 나왔다 — 두 번 적지 않는다
+  const linked = new Set([id, ...before.map((e) => e.from.id), ...after.map((e) => e.to.id)]);
+  const siblings = distinct(edges.filter((e) => e.kind === "proposed" && !linked.has(e.to.id)).map((e) => e.to));
   const steps = edges.filter((e) => !ORIGIN_KINDS.includes(e.kind) && !isSuccession(e));
   return (
     <ol data-testid="rsi-lineage" className="text-xs text-fg">

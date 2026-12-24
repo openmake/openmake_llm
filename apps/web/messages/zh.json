@@ -4737,6 +4737,8 @@
       "remeasure": "按当前规则重新测量",
       "remeasureConfirm": "关闭此候选，并用相同的文本创建新候选。新候选会从头经过评估、判定和批准。这不是拒绝，因此不会记入拒绝台账。",
       "remeasureDone": "已创建新候选。请从评估重新开始。",
+      "openNext": "查看新候选 #{id}",
+      "stoppedMeanwhile": "在此期间全部指引已被停止，此决定未生效。",
       "resume": "恢复",
       "resumeConfirm": "将以暂停前的阶段重新应用。以下安全事件视为已确认，不再计数。若再次发生则会再次暂停。",
       "resumeDone": "已恢复。"
@@ -4810,6 +4812,8 @@
       "scopes": "各范围的指引量（最近 {days} 天）",
       "scopesHelp": "超过单次可携带的量时，部分指引不会被带入。一次可能同时携带多个范围的指引，因此指引较少的范围也可能超出。",
       "scopeLive": "应用中",
+      "scopeTurns": "适用次数",
+      "scopeCrowded": "经常超量",
       "scopeOverflow": "因超量未带入的次数"
     },
     "metrics": {
@@ -4822,7 +4826,7 @@
       "decisionHours": "决定耗时（中位数）",
       "expired": "已到期",
       "demoted": "已降级",
-      "autoDemoted": "其中自动降级",
+      "autoDemoted": "自动降级",
       "flow": "候选与评估",
       "proposed": "新提议",
       "judged": "已判定的候选",
