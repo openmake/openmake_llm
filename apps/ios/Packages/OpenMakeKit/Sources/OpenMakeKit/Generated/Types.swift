@@ -917,6 +917,10 @@ public enum Components {
             ///
             /// - Remark: Generated from `#/components/schemas/ChatMessage/searchCount`.
             public var searchCount: Swift.Int?
+            /// 끝까지 받지 못하고 중단된 답(사용자 중지 · 새 요청의 대체 · 연결 끊김) — content 는 그때까지 받은 글이며 없으면 빈 글이다. 끝난 답에는 필드가 없다
+            ///
+            /// - Remark: Generated from `#/components/schemas/ChatMessage/interrupted`.
+            public var interrupted: Swift.Bool?
             /// Creates a new `ChatMessage`.
             ///
             /// - Parameters:
@@ -932,6 +936,7 @@ public enum Components {
             ///   - clientMessageId: assistant 답의 스트림 messageId(WS done 이벤트와 같은 값) — 피드백 POST 의 messageId. 이력 조회에만 있고, 키 없이 저장된 답(REST · 분기로 복사한 답 등)에는 없다
             ///   - feedback: 요청한 로그인 사용자가 이 답에 남긴 마지막 피드백(D10) — 이력 조회에만, 남긴 적이 없거나 잇지 못하면 필드가 없다
             ///   - searchCount: 이 답의 웹 검색 횟수(D12) — 사전 검색 1회 + 검색 도구 호출 수, 생성 중 WS search_count 와 같은 값. 검색이 없었거나 이 기능 이전의 답에는 필드가 없다
+            ///   - interrupted: 끝까지 받지 못하고 중단된 답(사용자 중지 · 새 요청의 대체 · 연결 끊김) — content 는 그때까지 받은 글이며 없으면 빈 글이다. 끝난 답에는 필드가 없다
             public init(
                 id: Swift.String? = nil,
                 role: Components.Schemas.ChatMessage.rolePayload,
@@ -944,7 +949,8 @@ public enum Components {
                 responseTimeMs: Swift.Int? = nil,
                 clientMessageId: Swift.String? = nil,
                 feedback: Components.Schemas.ChatMessage.feedbackPayload? = nil,
-                searchCount: Swift.Int? = nil
+                searchCount: Swift.Int? = nil,
+                interrupted: Swift.Bool? = nil
             ) {
                 self.id = id
                 self.role = role
@@ -958,6 +964,7 @@ public enum Components {
                 self.clientMessageId = clientMessageId
                 self.feedback = feedback
                 self.searchCount = searchCount
+                self.interrupted = interrupted
             }
             public enum CodingKeys: String, CodingKey {
                 case id
@@ -972,6 +979,7 @@ public enum Components {
                 case clientMessageId
                 case feedback
                 case searchCount
+                case interrupted
             }
         }
         /// - Remark: Generated from `#/components/schemas/SearchSourceRef`.

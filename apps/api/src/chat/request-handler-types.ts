@@ -98,6 +98,10 @@ export interface ChatRequestParams {
     client?: 'ios';
     /** 클라이언트가 채팅 도구 승인 카드를 그린다(W3 S3, WS approvalCards) — 아니면 승인이 필요한 호출은 기다리지 않고 거절된다 */
     approvalCards?: boolean;
+    /** 클라이언트가 맡긴 에이전트 작업의 카드를 그린다(WS taskCards) — 아니면 맡긴 턴도 종전대로 모델이 답한다 */
+    taskCards?: boolean;
+    /** 위임이 확정된 턴 — 카드를 그리는 웹 채팅만 싣는다(sockets/ws-chat-handler). 못 맡기면 message-pipeline 이 미룬 사전 작업을 하고 일반 경로로 간다 */
+    delegation?: import('../services/chat-service/confirmed-delegation').TurnDelegation;
     /**
      * 메시지 본문을 conversation_messages 에 저장할지 여부.
      * undefined/true → 저장 (기본). false → 본문 저장 스킵, audit log 만 기록.

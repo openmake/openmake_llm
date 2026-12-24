@@ -114,6 +114,8 @@ export interface ChatMessage {
   feedback?: "thumbs_up" | "thumbs_down";
   /** 이 답의 웹 검색 횟수(D12) — 생성 중 search_count 와 같은 값. 이력 조회에만, 검색이 없었거나 옛 답에는 없다 */
   searchCount?: number;
+  /** 끝까지 받지 못하고 중단된 답 — content 는 그때까지 받은 글(없으면 빈 글). 끝난 답에는 없다 */
+  interrupted?: boolean;
 }
 
 /* ── WebSocket 채팅 프로토콜 (sockets/ws-chat-handler 와 페어) ───────── */
@@ -182,6 +184,11 @@ export interface WsChatRequest {
    * 미지정이면(카드를 못 그리는 클라이언트) 그런 호출은 기다리지 않고 거절된다.
    */
   approvalCards?: boolean;
+  /**
+   * 채팅에서 맡긴 에이전트 작업의 카드(진행·승인·결과 파일)를 그리는 클라이언트 — true 일 때만 서버가 문서 파일 제작 요청을 모델 답변 없이
+   * 바로 작업으로 맡기고, 맡긴 턴을 정해진 안내로 끝낸다. 미지정이면 종전대로 모델이 고르고 모델이 답한다.
+   */
+  taskCards?: boolean;
   /** 비교 모드(두 모델 동시 답변) 패널 식별자. 같은 사용자의 스트림 키에 접미사로 붙어 레인별로 독립 스트림을 가진다. 형식 `^[a-z0-9_-]{1,16}$`, 그 외는 무시(레인 없음). (2026-09-09) */
   lane?: string;
   /**

@@ -258,6 +258,20 @@ export class ApprovalRegistry {
         logger.info(`[${taskId}] 자동승인 활성 — 이후 도구 호출은 승인 없이 진행 (ask_human·mcp_elicit·바닥 호출 제외)`);
     }
 
+    /**
+     * 주차된 작업(승인을 기다리다 실행 자리를 반납해 살아 있는 대기자가 없다)의 저장된 승인 대기를 자동승인으로 닫는다.
+     * 계속 물어야 하는 호출(질문·바닥 호출)이 남으면 재개해도 그 자리에서 다시 멈추므로 false — 모두 닫았을 때만 true(부르는 쪽이 재개한다).
+     */
+    async approveParked(taskId: string, userId: string): Promise<boolean> {
+        if ([...this.waiters.values()].some((w) => w.pending.taskId === taskId)) return false; // 살아 있는 대기는 setAutoApprove 가 해소한다
+        return (await this.persist(async (s) => {
+            const rows = (await s.listPending(userId)).filter((r) => r.task_id === taskId);
+            const kept = rows.filter((r) => HITL_ALWAYS_WAIT_TOOLS.has(r.tool_name) || approvalFloorReason(r.tool_name, r.args ?? {}) !== null);
+            for (const r of rows) if (!kept.includes(r)) await s.markDecided(r.approval_id, 'approved', undefined, userId);
+            return rows.length > 0 && kept.length === 0;
+        })) ?? false;
+    }
+
     isAutoApprove(taskId: string): boolean { return this.autoApproveTasks.has(taskId); }
 
     /** 무인 작업 표시 — 실행 서비스가 예약 출처 실행의 시작 때 켠다(config/agent-task-approval marksUnattendedApproval). 작업 종료(closeTask) 때 풀린다. */

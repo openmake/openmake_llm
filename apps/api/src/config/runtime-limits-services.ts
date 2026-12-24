@@ -75,14 +75,9 @@ export const ORCHESTRATION_DISPATCH = {
  *  2026-08-01 벤치마크 교정: 초판은 산출물 명사와 생성 동사가 **인접**해야만 매칭돼
  *  "xlsx 파일을 만들어줘"(조사)·"스크립트를 만들어서 돌려줘"·"텍스트 파일로 회의록을 생성"
  *  같은 실제 어순을 놓쳤다(미탐 5건). 명사~동사 사이 최대 20자를 허용하되 동사는
- *  생성 계열로 한정해 "이 파일 설명해줘" 류 조회 질의는 계속 배제한다. */
-export const TASK_DELEGATE_INTENT_PATTERNS: readonly RegExp[] = [
-    /백그라운드|에이전트\s*작업/i,
-    /(파일|엑셀|스프레드시트|xlsx|csv|pdf|pptx?|docx?|스크립트|프로그램)[^\n]{0,20}?(만들|생성|작성|저장|변환|출력)/i,
-    /코드를?\s*(실행|돌려|구동)|스크립트를?\s*(실행|돌려|구동)/i,
-    /장시간|(시간이?\s*)?오래\s*걸(리|려)|시간\s*오래/i,
-    /in\s+the\s+background|as\s+an?\s+agent\s+task|(create|generate|build|write)\s+(a\s+)?[^\n]{0,15}?(file|excel|csv|pdf|script)/i,
-];
+ *  생성 계열로 한정해 "이 파일 설명해줘" 류 조회 질의는 계속 배제한다.
+ *  목록은 웹의 자동 위임과 같이 쓰도록 packages/config/src/task-delegate-intent.ts 에 있다. */
+export { TASK_DELEGATE_INTENT_PATTERNS } from '@openmake/config';
 
 /** 계획수립 의도 프리필터 — create_plan 강제 포함 + 첫 턴 tool_choice 강제 게이트.
  *  create_plan(review role 소비처)은 always-on/스킬바인딩/토글 어디에도 없어 채팅에서

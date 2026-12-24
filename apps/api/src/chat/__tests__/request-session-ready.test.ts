@@ -9,6 +9,7 @@ const mockSaveAssistant = jest.fn();
 const mockProcessMessage = jest.fn();
 const mockToolPath = jest.fn();
 const mockLoadStored = jest.fn();
+const mockThinking = jest.fn(() => '');
 
 jest.mock('../../utils/logger', () => ({
     createLogger: () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() }),
@@ -45,7 +46,7 @@ jest.mock('../request-artifacts', () => ({
 jest.mock('../request-branch-meta', () => ({ validateBranchMeta: async () => undefined }));
 jest.mock('../../data/message-images', () => ({ loadStoredMessageImages: (...a: unknown[]) => mockLoadStored(...a) }));
 jest.mock('../../services/chat-service/thinking-summarizer', () => ({
-    createThinkingSummarySession: () => ({ startFinal: async () => undefined, onThinking: () => undefined, getThinking: () => '' }),
+    createThinkingSummarySession: () => ({ startFinal: async () => undefined, onThinking: () => undefined, getThinking: () => mockThinking() }),
 }));
 
 import { ChatRequestHandler } from '../request-handler';
@@ -196,5 +197,58 @@ describe('processChat onSessionReady', () => {
         await ChatRequestHandler.processChat(params({ tools: [{ type: 'function', function: { name: 'f', parameters: {} } }] }));
         expect(ready).toHaveBeenCalledWith('s-new-0001');
         expect(ready.mock.invocationCallOrder[0]).toBeLessThan(mockToolPath.mock.invocationCallOrder[0]);
+    });
+});
+
+describe('processChat 중단된 턴 — 답 행도 남긴다', () => {
+    const FAR = { clientMessageId: 'm-1', sessionId: 's-existing-01' };
+
+    it('받은 데까지의 글·추론을 "중단됨" 상태로 저장하고 중단을 그대로 알린다', async () => {
+        const abort = new AbortController();
+        mockThinking.mockReturnValue('생각한 것');
+        mockProcessMessage.mockImplementation(async (_req: unknown, onToken: (t: string) => void) => {
+            onToken('여기까지 <artifact id="a1" type="text/html" title="t">태그</artifact>');
+            abort.abort();
+            throw new Error('ABORTED');
+        });
+        const before = Date.now();
+        await expect(ChatRequestHandler.processChat(params({ ...FAR, abortSignal: abort.signal }))).rejects.toThrow('ABORTED');
+        expect(mockSaveAssistant).toHaveBeenCalledTimes(1);
+        const [sid, , content, , , persist, thinking, meta] = mockSaveAssistant.mock.calls[0];
+        expect([sid, content.trim(), persist, thinking]).toEqual(['s-existing-01', '여기까지', true, '생각한 것']);
+        expect(meta).toMatchObject({ clientMessageId: 'm-1' });
+        expect(meta.interruptedAt.getTime()).toBeGreaterThanOrEqual(before);
+    });
+
+    it('답이 시작되기 전에 중단되면 빈 본문으로 남긴다 — 추론을 본문으로 올리지 않는다', async () => {
+        const abort = new AbortController();
+        mockThinking.mockReturnValue('생각만 했다');
+        // 공급자가 중단을 자기 오류로 바꿔 던져도 신호로 판정한다
+        mockProcessMessage.mockImplementation(async () => { abort.abort(); throw new Error('LLM 호출이 중단되었습니다'); });
+        await expect(ChatRequestHandler.processChat(params({ ...FAR, abortSignal: abort.signal }))).rejects.toThrow();
+        expect(mockSaveAssistant.mock.calls[0][2]).toBe('');
+        expect(mockSaveAssistant.mock.calls[0][6]).toBe('생각만 했다');
+    });
+
+    it('사용자 메시지를 저장하는 사이 중단돼도 답 행을 남긴다', async () => {
+        const abort = new AbortController();
+        mockSaveUser.mockImplementation(async () => { abort.abort(); });
+        await expect(ChatRequestHandler.processChat(params({ ...FAR, abortSignal: abort.signal }))).rejects.toThrow('ABORTED');
+        expect(mockProcessMessage).not.toHaveBeenCalled();
+        expect(mockSaveAssistant).toHaveBeenCalledTimes(1);
+    });
+
+    it('본문을 저장하지 않는 대화면 그 정책 그대로이고, 저장이 실패해도 중단은 중단이다', async () => {
+        const abort = new AbortController();
+        mockProcessMessage.mockImplementation(async () => { abort.abort(); throw new Error('ABORTED'); });
+        mockSaveAssistant.mockRejectedValue(new Error('db'));
+        await expect(ChatRequestHandler.processChat(params({ ...FAR, abortSignal: abort.signal, saveHistory: false }))).rejects.toThrow('ABORTED');
+        expect(mockSaveAssistant.mock.calls[0][5]).toBe(false);
+    });
+
+    it('중단이 아닌 오류는 여기서 저장하지 않는다', async () => {
+        mockProcessMessage.mockRejectedValue(new Error('upstream'));
+        await expect(ChatRequestHandler.processChat(params({ ...FAR, abortSignal: new AbortController().signal }))).rejects.toThrow('upstream');
+        expect(mockSaveAssistant).not.toHaveBeenCalled();
     });
 });

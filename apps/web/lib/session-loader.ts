@@ -5,7 +5,7 @@
 import type { ApiSuccess, ChatRole } from "@openmake/shared-types";
 import { ApiClient } from "./api-client";
 import { appendAnonSessionId } from "./anon-session";
-import { mergeSavedAnswer, savedElapsed, savedFeedback, savedSearchCount, type WireMessage } from "./saved-answer";
+import { mergeSavedAnswer, savedElapsed, savedFeedback, savedSearchCount, withStoppedNotice, type WireMessage } from "./saved-answer";
 import { useAppStore } from "./store";
 
 async function fetchSessionMessages(sid: string): Promise<WireMessage[]> {
@@ -46,7 +46,7 @@ export async function loadSessionIntoStore(sid: string, { title }: { title?: str
     st.setChatHistory(() =>
       msgs
         .filter((m) => m.role === "user" || m.role === "assistant" || m.role === "system")
-        .map((m) => ({
+        .flatMap((m) => withStoppedNotice(m, {
           role: m.role as ChatRole,
           content: m.content,
           images: m.images,

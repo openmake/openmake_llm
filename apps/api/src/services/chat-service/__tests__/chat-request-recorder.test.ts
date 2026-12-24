@@ -8,12 +8,28 @@ jest.mock('../../../data/repositories/chat-request-repository', () => ({ ChatReq
 jest.mock('../../../config/build-id', () => ({ getBuildInfo: () => ({ version: '9.9.9', gitHash: 'abc123' }) }));
 jest.mock('../../../observability/otel', () => ({ getCurrentTraceId: () => 'trace-1' }));
 
-import { buildChatProvenance, classifyChatOutcome, recordChatRequestFireAndForget } from '../chat-request-recorder';
+import { buildChatProvenance, chatErrorCodeOf, classifyChatOutcome, recordChatRequestFireAndForget } from '../chat-request-recorder';
 
 const flush = () => new Promise((r) => setImmediate(r));
 const resolved = { providerId: 'local-llm', fullId: 'retired-chat-model' } as never;
 
 beforeEach(() => jest.clearAllMocks());
+
+describe('chatErrorCodeOf', () => {
+    it('컨텍스트 초과는 메시지로 가린다 — 다시 시도해도 같은 실패라 따로 안내한다', () => {
+        expect(chatErrorCodeOf(new Error('litellm.ContextWindowExceededError: too long'))).toBe('CONTEXT_TOO_LARGE');
+        expect(chatErrorCodeOf('maximum context length is 8192')).toBe('CONTEXT_TOO_LARGE');
+    });
+    it('provider 가 준 코드를 그대로 쓰고, 없으면 업스트림 장애로 남긴다', () => {
+        expect(chatErrorCodeOf(Object.assign(new Error('x'), { code: 'RATE_LIMITED' }))).toBe('RATE_LIMITED');
+        expect(chatErrorCodeOf(new Error('500'))).toBe('UPSTREAM_ERROR');
+        expect(chatErrorCodeOf(undefined)).toBe('UPSTREAM_ERROR');
+    });
+    it('사용자가 멈춘 요청은 provider 가 준 코드보다 먼저 본다', () => {
+        const stopped = new AbortController(); stopped.abort();
+        expect(chatErrorCodeOf(Object.assign(new Error('x'), { code: 'UPSTREAM_ERROR' }), stopped.signal)).toBe('CLIENT_ABORTED');
+    });
+});
 
 describe('classifyChatOutcome', () => {
     it('AbortError·aborted 메시지는 중단, 그 외는 오류', () => {

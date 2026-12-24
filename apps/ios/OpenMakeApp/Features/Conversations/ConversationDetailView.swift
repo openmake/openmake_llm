@@ -402,6 +402,12 @@ private struct MessageRow: View {
             VStack(alignment: .leading, spacing: 6) {
                 AssistantHead(pulsing: false)
                 assistantBody
+                // 끝까지 받지 못하고 중단된 답(241) — 본문이 비어 있을 수 있어 까닭을 적는다
+                if message.interrupted == true {
+                    Text("중단됨")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Instrument.muted)
+                }
                 // 이 답변을 실제로 생성한 모델(히스토리는 저장된 응답 model, 방금 받은 답은 served_model)
                 if let served = message.model, !served.isEmpty { ServedModelCaption(model: served) }
                 SourcesDisclosure(content: message.content, sources: (message.sources ?? []).map(ChatSourceItem.init))

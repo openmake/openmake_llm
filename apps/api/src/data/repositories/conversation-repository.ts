@@ -9,6 +9,7 @@
  */
 import type { QueryResult } from 'pg';
 import { BaseRepository } from './base-repository';
+import { MESSAGE_ORDER, notBlankInterrupted } from '../interrupted-rows';
 import type { ConversationMessage, ConversationSession } from '../models/unified-database.types';
 
 export class ConversationRepository extends BaseRepository {
@@ -45,7 +46,7 @@ export class ConversationRepository extends BaseRepository {
 
     async getSessionMessages(sessionId: string, limit: number = 100): Promise<ConversationMessage[]> {
         const result = await this.query<ConversationMessage>(
-            'SELECT * FROM conversation_messages WHERE session_id = $1 ORDER BY created_at ASC LIMIT $2',
+            `SELECT * FROM conversation_messages WHERE session_id = $1 ORDER BY ${MESSAGE_ORDER} LIMIT $2`,
             [sessionId, limit]
         );
         return result.rows as ConversationMessage[];
@@ -88,7 +89,7 @@ export class ConversationRepository extends BaseRepository {
                     COUNT(DISTINCT session_id) AS sessions,
                     COUNT(*) FILTER (WHERE role = 'user') AS queries
              FROM conversation_messages
-             WHERE created_at >= NOW() - ($1 || ' days')::interval
+             WHERE created_at >= NOW() - ($1 || ' days')::interval AND ${notBlankInterrupted()}
              GROUP BY 1
              ORDER BY 1`,
             [String(days)]
@@ -103,7 +104,7 @@ export class ConversationRepository extends BaseRepository {
                     COUNT(*) AS count
              FROM conversation_messages
              WHERE created_at >= NOW() - ($1 || ' days')::interval
-               AND role = 'assistant'
+               AND role = 'assistant' AND ${notBlankInterrupted()}
              GROUP BY 1
              ORDER BY count DESC`,
             [String(days)]
@@ -181,7 +182,7 @@ export class ConversationRepository extends BaseRepository {
              FROM conversation_messages m
              JOIN conversation_sessions s ON m.session_id = s.id
              WHERE s.user_id = $1
-               AND m.created_at >= NOW() - ($2 || ' days')::interval
+               AND m.created_at >= NOW() - ($2 || ' days')::interval AND ${notBlankInterrupted('m')}
              GROUP BY 1
              ORDER BY 1`,
             [userId, String(days)]

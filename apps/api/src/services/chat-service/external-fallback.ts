@@ -19,6 +19,7 @@ import { EXTERNAL_CHAT_FALLBACK } from '../../config/runtime-limits';
 import { getConfig } from '../../config/env';
 import { createLogger } from '../../utils/logger';
 import { startFallbackAttempt } from './fallback-tool-ledger';
+import { DelegationNotMadeError } from './confirmed-delegation';
 import {
     runExternalStream,
     type ExternalProviderDeps,
@@ -79,7 +80,8 @@ export async function streamFromExternalProvider(
     try {
         return await streamWithLocalFallback(deps, resolved, req, onToken, ctx);
     } catch (err) {
-        ctx.recordFailure?.();
+        // 확정한 위임을 하지 못한 요청은 일반 경로로 다시 답한다(message-pipeline) — 요청 기록은 다시 간 쪽이 남긴다
+        if (!(err instanceof DelegationNotMadeError)) ctx.recordFailure?.();
         throw err;
     }
 }
