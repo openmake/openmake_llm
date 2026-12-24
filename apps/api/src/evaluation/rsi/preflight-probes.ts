@@ -13,7 +13,7 @@ import { getTaskSandboxConfig } from '../../config/task-sandbox';
 import { ExternalKeysRepository } from '../../data/repositories/external-keys-repo';
 import { GlobalModelRolesRepository } from '../../data/repositories/global-model-roles-repo';
 import { RsiCandidateRepository } from '../../data/repositories/rsi-candidate-repository';
-import { RsiEvaluationRepository } from '../../data/repositories/rsi-evaluation-repository';
+import { RsiEvaluationRepository, type RsiRunConditions } from '../../data/repositories/rsi-evaluation-repository';
 import { RsiGateRepository } from '../../data/repositories/rsi-gate-repository';
 import { RsiHoldoutLedgerRepository } from '../../data/repositories/rsi-holdout-ledger-repository';
 import { ServerExternalKeysRepository } from '../../data/repositories/server-external-keys-repo';
@@ -26,6 +26,7 @@ import { toModelId } from './model-group';
 import type { PreflightContext, PreflightProbes } from './preflight';
 import { isTableId, registrationRefusal } from './preregistration';
 import { inspectReevaluation } from './reevaluation';
+import { sealedConditionsRefusal } from './run-conditions';
 import { driftedHoldoutCases } from './sealed-cases';
 import { inspectHoldout } from './staged-evaluation';
 
@@ -61,7 +62,7 @@ export interface ProbeOptions {
     /** 없으면 DB 를 보는 확인이 모두 막힘으로 나온다 */
     pool: Pool | null;
     repoRoot: string;
-    gitHash: string | null;
+    conditions: RsiRunConditions;
     userId: string;
     runModelId?: string;
 }
@@ -75,7 +76,7 @@ export function createPreflightProbes({ candidate, plan, running }: PreflightCon
         return o.pool;
     })());
     const evaluations = async (): Promise<RsiEvaluationRepository> => new RsiEvaluationRepository(await db());
-    const holdoutDeps = async () => ({ store: await evaluations(), ledger: new RsiHoldoutLedgerRepository(await db()), gitHash: o.gitHash, runModelId: o.runModelId });
+    const holdoutDeps = async () => ({ store: await evaluations(), ledger: new RsiHoldoutLedgerRepository(await db()), conditions: o.conditions, runModelId: o.runModelId });
     return {
         env: process.env,
         pendingMigrations: async () => pendingRsiMigrations(fs.readdirSync(path.join(o.repoRoot, 'db/migrations')), await (await evaluations()).listMigrations()),
@@ -83,11 +84,7 @@ export function createPreflightProbes({ candidate, plan, running }: PreflightCon
             const { code, output } = await runCommand(process.execPath, ['scripts/ci/rsi-ring0.mjs'], o.repoRoot);
             return code === 0 ? null : output.slice(0, OUTPUT_MAX_CHARS);
         },
-        hasLocalChanges: async () => {
-            const { code, output } = await runCommand('git', ['status', '--porcelain', '--untracked-files=no'], o.repoRoot);
-            if (code !== 0) throw new Error(output.slice(0, OUTPUT_MAX_CHARS));
-            return output !== '';
-        },
+        treeProblem: async () => sealedConditionsRefusal(o.conditions),
         registrationRefusal: async () => registrationRefusal(candidate, plan, { candidates: new RsiCandidateRepository(await db()), gate: new RsiGateRepository(await db()) }),
         formProblems: async () => {
             const candidates = new RsiCandidateRepository(await db());

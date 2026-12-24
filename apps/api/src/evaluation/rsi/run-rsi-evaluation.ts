@@ -24,7 +24,9 @@
  * --control bad|placebo 는 후보 파일 대신 대조 지침을 쓴다(탐색 단계만).
  *
  * 처음 돌리는 순서와 멈추는 법은 docs/rsi/first-run.md 에 있다. 실제 단계는 시작하기 전에 같은 점검을 하고, 막히면 돌리지 않는다.
- * 끊기거나(재시작·네트워크) 중지 신호로 멈춘 평가는 같은 커밋에서 같은 명령을 다시 돌리면 이어진다 — 이미 잰 짝은 다시 재지 않고, 봉인 횟수도 늘지 않는다.
+ * 끊기거나(재시작·네트워크) 중지 신호로 멈춘 평가는 같은 조건(커밋·제한 시간·토큰 상한·환경 변수)에서 같은 명령을 다시 돌리면 이어진다 — 이미 잰 짝은 다시
+ * 재지 않고, 봉인 횟수도 늘지 않는다. 이은 횟수와 버린 짝은 기록에 남고, 많으면 승격 게이트가 보류한다. 봉인·앵커는 커밋하지 않은 변경이 있으면 열리지 않는다.
+ *   … --stage abandon --rerun-reason "<사유>"   # 이을 수 없게 된 평가를 끝낸다. 봉인을 연 것은 그대로 세고, 케이스를 하나라도 쟀으면 같은 글로 다시 열 수 없다
  *
  * 봉인은 같은 글에 한 번, 같은 루브릭이나 같은 부모에서 나온 후보들에 합해서 세 번까지 열린다(노출 원장으로 센다). 재지 못하고(invalid) 끝난 봉인·앵커를
  * 다시 돌리려면 사람이 --rerun-reason "<사유>" 를 적어야 하고, 사유는 원장에 남는다.
@@ -80,7 +82,8 @@ if (isMain) {
 
 import { createHash, randomUUID } from 'crypto';
 import type { Pool } from 'pg';
-import { currentGitHash } from '../eval-run-recorder';
+import { RSI_GATE } from '../../config/rsi-gate';
+import type { RsiRunConditions } from '../../data/repositories/rsi-evaluation-repository';
 import { formatPaired } from '../paired-comparison';
 import { candidateHash, parseCandidate, type RsiCandidate } from './candidate';
 import { readCompanions, renderGuidance, surfacesWithoutRoom, type Companions } from './companion-guidance';
@@ -90,16 +93,18 @@ import { alignModels, renderAlignment } from './model-alignment';
 import { EvaluationPausedError } from './paired-runner';
 import { blockersFor, PREFLIGHT_STAGES, renderPreflight, runPreflight, type PreflightContext, type PreflightReport, type PreflightStage } from './preflight';
 import { reevaluationRefusal, runReevaluation } from './reevaluation';
+import { readRunConditions } from './run-conditions';
 import { RSI_MIN_SEALED_CASES } from './settings';
 import { runSmoke } from './smoke';
 import { loadSplitManifest, splitManifestHash } from './split-manifest';
 import { RSI_SPLITS, type RsiSplit } from './split-types';
-import { createPlan, planHash, runHoldout, runningModel, runPilot, type EvaluationPlan, type EvaluationReport, type PlannedModel, type StageResult } from './staged-evaluation';
+import { abandonEvaluation, createPlan, planHash, runHoldout, runningModel, runPilot, type EvaluationPlan, type EvaluationReport, type PlannedModel, type StageResult } from './staged-evaluation';
 
 const LOGS_DIR = path.resolve(__dirname, '../../../logs');
 const DEFAULT_USER_ID = 'admin-default-001';
 const TIMEOUT_MS_DEFAULT = 180_000;
 const MAX_TOKENS_PER_CASE_DEFAULT = 2_000;
+const ABANDON_STAGE = 'abandon';
 const BROWSER_STRATUM = 'browser';
 const RING0_MANIFEST = 'docs/rsi/ring0-manifest.json';
 const PROTOCOL_DOC = 'docs/rsi/protocol.md';
@@ -272,19 +277,19 @@ async function loadReevaluation(candidate: RsiCandidate): Promise<{ expiresAt: s
 }
 
 /** 터미널이나 관리 도구의 중지 신호 — 처음에는 잰 데까지를 남기고 멈추고, 한 번 더 오면 곧바로 끝낸다 */
-function watchStopSignals(): { shouldStop: () => boolean; dispose: () => void } {
+export function watchStopSignals(): { shouldStop: () => boolean; dispose: () => void } {
     let asked = false;
     const onSignal = (): void => {
         if (asked) process.exit(1);
         asked = true;
-        console.log('\n멈춘다 — 지금 도는 실행이 끝나면 잰 데까지를 남기고 끝낸다(그 짝은 버린다). 곧바로 끝내려면 한 번 더 보낸다.');
+        console.log(`\n멈춘다 — 지금 도는 실행이 끝나면 잰 데까지를 남기고 끝낸다. 재던 짝은 버린 짝으로 남는다(봉인·앵커는 ${RSI_GATE.MAX_DISCARDED_PAIRS}개를 넘으면 승격이 보류된다). 곧바로 끝내려면 한 번 더 보낸다.`);
     };
     for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, onSignal);
     return { shouldStop: () => asked, dispose: () => { for (const signal of ['SIGINT', 'SIGTERM'] as const) process.off(signal, onSignal); } };
 }
 
 /** 사전 점검. 표는 점검만 할 때 전부, 실제 단계 앞에서는 괜찮지 않은 것과 비용만 보인다 */
-async function checkBeforeRun(stage: PreflightStage, context: PreflightContext, options: { pool: Pool | null; gitHash: string | null; userId: string; runModelId?: string }): Promise<boolean> {
+async function checkBeforeRun(stage: PreflightStage, context: PreflightContext, options: { pool: Pool | null; conditions: RsiRunConditions; userId: string; runModelId?: string }): Promise<boolean> {
     const { createPreflightProbes } = await import('./preflight-probes');
     const report = await runPreflight(context, createPreflightProbes(context, { ...options, repoRoot: REPO_ROOT }));
     const blockers = blockersFor(report.items, stage);
@@ -294,13 +299,30 @@ async function checkBeforeRun(stage: PreflightStage, context: PreflightContext, 
     return blockers.length === 0;
 }
 
-async function runReal(): Promise<boolean> {
+/** 이을 수 없게 된 평가를 끝낸다. 계획은 만들지 않는다 — 시작할 때와 조건이 달라져서 끝내는 것이다 */
+async function runAbandon(candidate: RsiCandidate): Promise<boolean> {
+    if (!process.env.DATABASE_URL) throw new Error('평가 기록을 고치려면 DATABASE_URL 이 필요합니다');
+    const { Pool } = await import('pg');
+    const { RsiEvaluationRepository } = await import('../../data/repositories/rsi-evaluation-repository');
+    const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 3 });
+    try {
+        const ended = await abandonEvaluation({ candidateHash: candidateHash(candidate) }, { id: argValue('--run-model') ?? required('--model') }, required('--rerun-reason'), { store: new RsiEvaluationRepository(pool) });
+        for (const e of ended) console.log(`${e.split} 평가(실행 ${e.runId})를 끝냈다 — ${e.measured ? '케이스를 잰 것이라 결과를 본 것으로 센다. 봉인이면 같은 글로 다시 열 수 없다' : '하나도 재지 못했다. 봉인이면 사유를 적고 다시 열 수 있다'}`);
+        if (!ended.length) console.log('끝낼 평가가 없다 — 이 후보와 모델에 끊긴 평가가 없다');
+        return ended.length > 0;
+    } finally {
+        await pool.end();
+    }
+}
+
+export async function runReal(): Promise<boolean> {
     if (readsAssignments) return runModelReport();
     const control = argValue('--control');
     const candidate = readCandidate(control);
     const planOnly = process.argv.includes('--plan');
     const stage = planOnly ? argValue('--stage') : required('--stage');
-    if (stage !== undefined && !isStage(stage)) throw new Error(`--stage 는 ${PREFLIGHT_STAGES.join('|')} 중 하나입니다: ${stage}`);
+    if (stage === ABANDON_STAGE) return runAbandon(candidate);
+    if (stage !== undefined && !isStage(stage)) throw new Error(`--stage 는 ${[...PREFLIGHT_STAGES, ABANDON_STAGE].join('|')} 중 하나입니다: ${stage}`);
     const { basePromptTexts, createCaseRunner, createRealExecutor, promptHashes, removeLeftoverTasks } = await import('./real-executor');
     const holdoutModel: PlannedModel = { id: required('--model'), version: required('--model-version') };
     const registeredPilot: PlannedModel = argValue('--pilot-model') ? { id: required('--pilot-model'), version: required('--pilot-model-version') } : holdoutModel;
@@ -337,13 +359,14 @@ async function runReal(): Promise<boolean> {
     const { Pool } = await import('pg');
     const running = runningModel(smoke || stage === 'pilot' ? 'pilot' : 'sealed', plan, { runModelId });
     const userId = process.env.OMK_EVAL_ABLATION_USER_ID ?? DEFAULT_USER_ID;
-    const gitHash = currentGitHash();
+    const limits = { timeoutMs: intArg('--timeout-ms') ?? TIMEOUT_MS_DEFAULT, maxTokensPerCase: intArg('--max-tokens-per-case') ?? MAX_TOKENS_PER_CASE_DEFAULT };
+    const conditions = await readRunConditions({ repoRoot: REPO_ROOT, env: process.env, ...limits });
     const context: PreflightContext = { candidate, plan, running, usesJudge: process.argv.includes('--judge'), rerunReason: argValue('--rerun-reason') };
     if (stage === 'preflight') {
         const pool = process.env.DATABASE_URL ? new Pool({ connectionString: process.env.DATABASE_URL, max: 2 }) : null;
         const unpin = runModelId && pool ? await pinRunModel(pool, runModelId, candidate) : undefined;
         console.log(`RSI 사전 점검 — 후보 ${candidate.id}, 모델 ${running.id}(${running.version})\n프로토콜 해시: ${hash}\n`);
-        return checkBeforeRun(stage, context, { pool, gitHash, userId, runModelId }).finally(async () => { unpin?.(); await pool?.end(); });
+        return checkBeforeRun(stage, context, { pool, conditions, userId, runModelId }).finally(async () => { unpin?.(); await pool?.end(); });
     }
 
     const { RsiEvaluationRepository } = await import('../../data/repositories/rsi-evaluation-repository');
@@ -357,8 +380,8 @@ async function runReal(): Promise<boolean> {
     const { createOutcomeFilter } = await import('./outcome-filter');
     const { createOutcomeJudge } = await import('./outcome-judge');
     const { installArmProbe } = await import('./arm-probe');
-    // 잠금이 연결 하나를 끝까지 쥔다
-    const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 3 });
+    // 잠금이 연결 하나를 끝까지 쥔다. 짝 하나가 몇 분이라 그 연결은 오래 논다 — 중간의 장비가 끊지 않게 살려 둔다
+    const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 4, keepAlive: true });
     // 쉬는 연결이 끊겼다고 도는 평가를 죽이지 않는다 — 다음 질의가 새로 잇거나, 못 이으면 그 자리에서 멈춘다
     pool.on('error', (e) => console.warn(`[eval-rsi] DB 연결이 끊겼다: ${e.message}`));
     const probe = installArmProbe();
@@ -366,24 +389,19 @@ async function runReal(): Promise<boolean> {
     let unpin: (() => void) | undefined;
     try {
         if (runModelId) unpin = await pinRunModel(pool, runModelId, candidate);
-        if (!(await checkBeforeRun(stage, context, { pool, gitHash, userId, runModelId }))) return false;
-        const owner = runOwner(plan, running);
-        const runCase = await createCaseRunner({
-            timeoutMs: intArg('--timeout-ms') ?? TIMEOUT_MS_DEFAULT,
-            maxTokensPerCase: intArg('--max-tokens-per-case') ?? MAX_TOKENS_PER_CASE_DEFAULT,
-            userId, owner,
-        });
-        const runId = randomUUID();
         const store = new RsiEvaluationRepository(pool);
+        const ready = await checkBeforeRun(stage, context, { pool, conditions, userId, runModelId });
+        // 점검이 막아도 치운다 — 봉인 과제의 목표 글이 작업 표에 남아 있을 수 있다. DB 가 막힌 것이면 점검이 이미 알렸다
+        const removed = await pool.query('SELECT 1').then(() => removeLeftoverTasks(store)).catch((e: unknown) => { if (ready) throw e; return 0; });
+        if (removed) console.log(`강제로 끝난 앞의 실행이 남긴 작업 ${removed}개를 지웠다`);
+        if (!ready) return false;
+        const runCase = await createCaseRunner({ ...limits, userId, owner: runOwner(plan) });
+        const runId = randomUUID();
         const deps = {
             shouldStop: stop.shouldStop, notify: (message: string) => console.log(message),
-            cleanUp: async () => {
-                const removed = await removeLeftoverTasks(store, owner);
-                if (removed) console.log(`강제로 끝난 앞의 실행이 남긴 작업 ${removed}개를 지웠다`);
-            },
             execute: createRealExecutor(probe, runCase, { companions }), store, ledger: new RsiHoldoutLedgerRepository(pool),
             preregister: createPreregistration({ candidates: new RsiCandidateRepository(pool), gate: new RsiGateRepository(pool) }, 'admin'),
-            runId, gitHash, ...(runModelId ? { runModelId } : {}),
+            runId, conditions, ...(runModelId ? { runModelId } : {}),
             beforeSealed: createOutcomeFilter(new RsiPredictionRepository(pool), {
                 override: process.argv.includes('--ignore-filter'), ...(process.argv.includes('--judge') ? { judge: createOutcomeJudge() } : {}),
             }),
@@ -412,7 +430,7 @@ async function runReal(): Promise<boolean> {
         return report.stages.every((s) => s.status === 'completed');
     } catch (e) {
         if (!(e instanceof EvaluationPausedError) || smoke) throw e;
-        console.log(`\n멈췄다: ${e.message}\n잰 데까지는 평가 기록에 남아 있다. 같은 커밋에서 같은 명령을 다시 돌리면 이어진다.`);
+        console.log(`\n멈췄다: ${e.message}\n잰 것이 있으면 평가 기록에 남아 있다. 같은 조건(커밋·선택지·환경 변수)으로 같은 명령을 다시 돌리면 이어진다.`);
         return false;
     } finally {
         stop.dispose();

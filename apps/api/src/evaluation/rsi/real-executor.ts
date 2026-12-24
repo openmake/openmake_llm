@@ -21,6 +21,7 @@ import { evaluateTrajectory, stepsToTrajectory, type TrajectoryStepRow } from '.
 import type { ArmProbe } from './arm-probe';
 import type { RsiAgentTaskCase, RsiCasePayload } from './case-catalog';
 import type { Companions } from './companion-guidance';
+import type { LockingStore } from './evaluation-resume';
 import { ArmUnmeasuredError, BudgetExceededError, type ArmExecutor } from './paired-runner';
 import { RSI_SURFACES, type RsiSurface } from './split-types';
 import { hasExpectedValues, judgeStrictAnswer } from './strict-answer';
@@ -112,14 +113,27 @@ async function runAgentTask(c: RsiAgentTaskCase, { userId, owner }: Pick<RealRun
     }
 }
 
-/** 강제로 끝난 같은 실행(owner)이 치우지 못한 작업을 지운다. 지운 수를 돌려준다 — 그 실행이 돌고 있지 않을 때만 부른다 */
-export async function removeLeftoverTasks(store: { listLeftoverTasks(owner: string): Promise<string[]> }, owner: string): Promise<number> {
-    const ids = await store.listLeftoverTasks(owner);
-    if (!ids.length) return 0;
-    const { getUnifiedDatabase } = await import('../../data/models/unified-database');
-    const db = getUnifiedDatabase();
-    for (const id of ids) await db.deleteAgentTask(id);
-    return ids.length;
+/**
+ * 강제로 끝난 평가가 치우지 못한 작업을 지운다. 지운 수를 돌려준다. 어느 후보의 것이든 지운다 — 봉인 과제의 목표 글이 남아 있는데 그 후보를 다시
+ * 돌릴 때만 치우면 영영 남을 수 있다. 그 실행의 잠금을 잡아 보고, 잡히지 않으면(지금 돌고 있으면) 건드리지 않는다.
+ */
+export async function removeLeftoverTasks(store: LockingStore & { listLeftoverOwners(): Promise<string[]>; listLeftoverTasks(owner: string): Promise<string[]> }): Promise<number> {
+    let removed = 0;
+    for (const owner of await store.listLeftoverOwners()) {
+        const lock = await store.tryLock(owner);
+        if (!lock) continue;
+        try {
+            const { getUnifiedDatabase } = await import('../../data/models/unified-database');
+            const db = getUnifiedDatabase();
+            for (const id of await store.listLeftoverTasks(owner)) {
+                await db.deleteAgentTask(id);
+                removed++;
+            }
+        } finally {
+            await lock.release();
+        }
+    }
+    return removed;
 }
 
 /** 기존 평가 실행기로 케이스를 돌린다 */

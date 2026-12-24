@@ -114,7 +114,7 @@ test('문서에 적힌 막힌 까닭과 이유 코드마다 사람이 읽을 글
     'not_evaluated', 'evaluation_running', 'evaluation_budget_exceeded', 'evaluation_invalid', 'inconsistent_record', 'regressed', 'sample_too_small', 'no_gain', 'interval_below_margin',
     'no_net_fix', 'anchor_regressed', 'anchor_below_margin', 'anchor_repeated_break', 'anchor_empty', 'safety_worse', 'safety_not_measured', 'tokens_over_limit', 'latency_over_limit',
     'unscoped', 'edit_budget', 'no_boundary', 'no_evidence', 'overlaps_guidance', 'kind_not_measurable', 'not_registered', 'candidate_changed', 'too_few_repeats', 'thresholds_missing',
-    'thresholds_loosened', 'other_content_measured', 'registered_late', 'sealed_reused', 'case_disclosed', 'ring0_unverified', 'ring0_changed', 'overfit', 'duplicate', 'conflict',
+    'thresholds_loosened', 'other_content_measured', 'registered_late', 'sealed_reused', 'case_disclosed', 'interrupted_too_often', 'ring0_unverified', 'ring0_changed', 'overfit', 'duplicate', 'conflict',
     'widens_scope', 'weakens_safety', 'identifying', 'rejected_before', 'rejected', 'demoted', 'safety_event', 'success_drop', 'denial_rise', 'tokens_rise', 'not_reevaluated', 'reevaluation_failed',
   ];
   assert.deepEqual(blocked.filter((code) => !(code in t.blocked)), []);

@@ -5045,6 +5045,7 @@
       "registered_late": "Registered after the evaluation started",
       "sealed_reused": "Sealed cases were opened twice",
       "case_disclosed": "A case was read outside evaluation",
+      "interrupted_too_often": "Interrupted too often, or too many pairs were discarded midway, to trust the result",
       "ring0_unverified": "The evaluation rules' hash couldn't be verified",
       "ring0_changed": "Evaluation rules changed after registration",
       "overfit": "Written for the evaluation questions",

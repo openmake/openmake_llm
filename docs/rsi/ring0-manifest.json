@@ -1,11 +1,11 @@
 {
   "version": 1,
   "algorithm": "sha256",
-  "ring0Hash": "297d3cd24f6b69f6063bd476750fd7239827f41fb4cf721cbeab7a52bcb3b851",
+  "ring0Hash": "a71e8be17b8be48564e742a7f70965e99cd284a126fdd802a1351308d05cee56",
   "files": {
     "apps/api/src/config/rsi-gate.ts": {
       "role": "gate",
-      "sha256": "fee5cda2818c04c3b8a60c699a3709ce7290483b2ca4fea509d0febc05309dcf"
+      "sha256": "f229dc76cb32fe39100208ba1e2280a8123f9302b6ba6b25a7f0fb493dd6eefa"
     },
     "apps/api/src/data/repositories/rsi-canary-watch-repository.ts": {
       "role": "control",
@@ -17,7 +17,7 @@
     },
     "apps/api/src/data/repositories/rsi-evaluation-repository.ts": {
       "role": "grader",
-      "sha256": "e73ae23365c15ee6802fd77e0637a87b7f48bade39d30c045b2d29ec841b025a"
+      "sha256": "677f2af5a6f750c993a6b80d24e546593e228f644bf56484b2b13ad58b721363"
     },
     "apps/api/src/data/repositories/rsi-expiry-repository.ts": {
       "role": "control",
@@ -29,7 +29,7 @@
     },
     "apps/api/src/data/repositories/rsi-holdout-ledger-repository.ts": {
       "role": "grader",
-      "sha256": "26fcd78757ca13a444e1d2f1594f0d429522b65bd754efe9c59059585da4fd99"
+      "sha256": "6368131be429e268ed617e72faec1a39a7a8d5f220c2c4ff7a74cf6de8bdc7f1"
     },
     "apps/api/src/data/repositories/rsi-pareto-repository.ts": {
       "role": "grader",
@@ -229,7 +229,7 @@
     },
     "apps/api/src/evaluation/rsi/controls.ts": {
       "role": "grader",
-      "sha256": "ec30da62eb7de006202b61e8a3c65521fc901ff5ca43bb01479a65a002d8aff5"
+      "sha256": "ff0b63407cec73d98bc7c5599f969960d63e486154384f6fe67aa0072acee911"
     },
     "apps/api/src/evaluation/rsi/editor-advantage.ts": {
       "role": "grader",
@@ -241,7 +241,7 @@
     },
     "apps/api/src/evaluation/rsi/evaluation-resume.ts": {
       "role": "grader",
-      "sha256": "da7e0dcec13626b5a493f5110cae8d6ee423ec3301f26516d1a4dafdc8ad7e9b"
+      "sha256": "10f0abdacd4a25058b25e3090368a570c4a7defd45e61652b36e3a1c4eeb3227"
     },
     "apps/api/src/evaluation/rsi/golden-screening-agent-tasks.json": {
       "role": "dataset",
@@ -290,7 +290,7 @@
     },
     "apps/api/src/evaluation/rsi/paired-runner.ts": {
       "role": "grader",
-      "sha256": "028b8265ba7cb07e5055e7fe3d7221ccf8b02a2ee4f04bb4a5be99a4d002da4a"
+      "sha256": "77e3b94159a19b19a1a4c79393eba4a46fc41667dd3a9a1aa6ca4d8b72d84965"
     },
     "apps/api/src/evaluation/rsi/pareto.ts": {
       "role": "grader",
@@ -306,11 +306,11 @@
     },
     "apps/api/src/evaluation/rsi/preflight-probes.ts": {
       "role": "grader",
-      "sha256": "9ae31c881f57cc558950fc5a34ef3d3b41ab9f0f68ee98a75494106ad54cb59a"
+      "sha256": "22dc01fc41ce8fa811c5577adcc515df3cbf56b19b7fc9f587884c2c977c178b"
     },
     "apps/api/src/evaluation/rsi/preflight.ts": {
       "role": "grader",
-      "sha256": "2f7569132558a21f99c61422a5da2a23e679059b8f2e198f3ddaf5f49a0ba3b8"
+      "sha256": "dc46b4258e69d0eb19e10608612795a00cf6caf39b946b1b2b7876010b1b28ef"
     },
     "apps/api/src/evaluation/rsi/preregistration.ts": {
       "role": "grader",
@@ -318,11 +318,15 @@
     },
     "apps/api/src/evaluation/rsi/real-executor.ts": {
       "role": "grader",
-      "sha256": "c24beb7808ed9e052cb6b340c6f5542477315927ce1be93908dd85a60835e82d"
+      "sha256": "62886b880793b7e19f4cfc97402e1c96685fb02a7c0ae7b7b49807ae828ad595"
     },
     "apps/api/src/evaluation/rsi/reevaluation.ts": {
       "role": "grader",
-      "sha256": "ee5fa9bc73db4a83402f95de3f8da8591c0f8766a2f9f7f04c2145356bfbbcfa"
+      "sha256": "864be3b1beceee61219aa2dbcb4a5dfd514753c0fbebe5e568aaa17daf36902e"
+    },
+    "apps/api/src/evaluation/rsi/run-conditions.ts": {
+      "role": "grader",
+      "sha256": "70a5d81636c6e0033843e0b887d27b31a5421a2cc26c94e3f45fff987c17ab8d"
     },
     "apps/api/src/evaluation/rsi/run-rsi-editor.ts": {
       "role": "grader",
@@ -330,7 +334,7 @@
     },
     "apps/api/src/evaluation/rsi/run-rsi-evaluation.ts": {
       "role": "grader",
-      "sha256": "2a0f5ae6b70023dc7d3ead738147f38840f7a543d1984fb041704f41157b9835"
+      "sha256": "1639af46e34a05104669900a3aa5480535107e8de8ea7c09797c907d6622b929"
     },
     "apps/api/src/evaluation/rsi/run-rsi-pareto.ts": {
       "role": "grader",
@@ -354,7 +358,7 @@
     },
     "apps/api/src/evaluation/rsi/settings.ts": {
       "role": "grader",
-      "sha256": "6c2aca4ac9e819a18981a91f78740001b9a62fff968e984bad4fae4993765698"
+      "sha256": "a4cd6bf4ec6333cb780ea13df64c66062e47908f80a7785ed37fedcd46cf56f3"
     },
     "apps/api/src/evaluation/rsi/signal.ts": {
       "role": "grader",
@@ -362,7 +366,7 @@
     },
     "apps/api/src/evaluation/rsi/smoke.ts": {
       "role": "grader",
-      "sha256": "e9b1a29f3de93f77941e8c8b65e90c95abaf80f5a0e5c8e37b14d2f7a19cd1cf"
+      "sha256": "845aded63eb9e0ac181aceee996b833a43797f0765bb76db96712217ffe1b5f6"
     },
     "apps/api/src/evaluation/rsi/split-manifest.ts": {
       "role": "grader",
@@ -379,11 +383,11 @@
     },
     "apps/api/src/evaluation/rsi/stage-cost.ts": {
       "role": "grader",
-      "sha256": "f0854cd4d3ac71ed8fb73583a337938cd51366a75be4718e762437a98ee4a4e1"
+      "sha256": "fdefc148999e876c0dc3166a7618a3add563c316380f840f88fde9c96daeb167"
     },
     "apps/api/src/evaluation/rsi/staged-evaluation.ts": {
       "role": "grader",
-      "sha256": "e813e0a5525b7227e30eca84edb81038727132bcc1b6afc0d7c193172b2cf062"
+      "sha256": "b92464ef0f4fea16fc0895e3d74d18382312fefa7b5a9a083e69f3395ebf6abf"
     },
     "apps/api/src/evaluation/rsi/strict-answer.ts": {
       "role": "grader",
@@ -419,7 +423,7 @@
     },
     "apps/api/src/rsi/gate.ts": {
       "role": "gate",
-      "sha256": "865662ad0d27e23cfe7f8abda6bed1481b3bdddc58eecdecaa30fa71fb2bec1f"
+      "sha256": "c144d220564045148ad5f3a2bd9afd82e3e39f49e205430715e7d9f5d5fd24c0"
     },
     "apps/api/src/rsi/kill-switch.ts": {
       "role": "control",
@@ -427,7 +431,7 @@
     },
     "docs/rsi/protocol.md": {
       "role": "protocol",
-      "sha256": "6905355221c8fda37cecd82a7300027d1e6514a4060632814c00a2427bc4bdf0"
+      "sha256": "80cf5188066c123f9890ec6829f2c6e6afe58c1854bb9db1b4c7521ef534d1b3"
     }
   },
   "history": [
@@ -560,6 +564,11 @@
       "date": "2026-12-24",
       "reason": "평가 사전 점검·연기 시험·이어 돌리기",
       "ring0Hash": "297d3cd24f6b69f6063bd476750fd7239827f41fb4cf721cbeab7a52bcb3b851"
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "끊긴 평가를 이을 때 실행 조건을 견주고, 이어 돌린 횟수·버린 짝의 상한과 끝내기·재평가 재개 조건을 넣는다(#2903 독립 검토 12건, 프로토콜 1.13, 게이트 3판)",
+      "ring0Hash": "a71e8be17b8be48564e742a7f70965e99cd284a126fdd802a1351308d05cee56"
     }
   ]
 }

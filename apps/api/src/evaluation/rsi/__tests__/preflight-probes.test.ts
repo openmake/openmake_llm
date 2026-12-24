@@ -1,11 +1,11 @@
 /** 사전 점검이 환경에서 읽는 것 — DB 는 질의마다 답하는 대역, 저장소는 임시 폴더. 무엇을 읽든 아무것도 적지 않는지 함께 본다. */
-import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Pool } from 'pg';
 import { withBoundary } from '../../../prompts/rsi-proposal';
 import { candidateHash, type RsiCandidate } from '../candidate';
+import { CONTROL_CONDITIONS } from '../controls';
 import { pinAgentModel } from '../model-group';
 import type { PreflightContext } from '../preflight';
 import { createPreflightProbes, type ProbeOptions } from '../preflight-probes';
@@ -33,7 +33,7 @@ const stored = (over: object = {}) => ({
 });
 const probesOf = (answers: Record<string, unknown[]> = {}, over: Partial<ProbeOptions> = {}) => {
     const { pool, query } = fakePool(answers);
-    return { query, probes: createPreflightProbes(context, { pool, repoRoot: repo, gitHash: 'g', userId: 'u', ...over }) };
+    return { query, probes: createPreflightProbes(context, { pool, repoRoot: repo, conditions: CONTROL_CONDITIONS, userId: 'u', ...over }) };
 };
 
 let repo: string;
@@ -41,7 +41,6 @@ beforeAll(() => {
     repo = mkdtempSync(join(tmpdir(), 'rsi-preflight-'));
     for (const dir of ['db/migrations', 'scripts/ci']) mkdirSync(join(repo, dir), { recursive: true });
     for (const f of ['244_rsi_holdout_ledger.sql', '245_rsi_evaluations.sql', '246_other.sql']) writeFileSync(join(repo, 'db/migrations', f), '');
-    execFileSync('git', ['init', '-q'], { cwd: repo });
 });
 afterAll(() => rmSync(repo, { recursive: true, force: true }));
 
@@ -54,7 +53,7 @@ test('DB 가 없으면 DB 를 보는 확인은 모두 던진다 — 괜찮다고
 
 test('DB 에 닿지 않으면 한 번만 두드리고 모두 같은 까닭으로 던진다', async () => {
     const query = jest.fn().mockRejectedValue(Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }));
-    const probes = createPreflightProbes(context, { pool: { query } as unknown as Pool, repoRoot: repo, gitHash: 'g', userId: 'u' });
+    const probes = createPreflightProbes(context, { pool: { query } as unknown as Pool, repoRoot: repo, conditions: CONTROL_CONDITIONS, userId: 'u' });
     for (const probe of [probes.pendingMigrations, probes.holdout, probes.agentModel, probes.accountExists, probes.measured]) await expect(probe()).rejects.toThrow('ECONNREFUSED');
     expect(query).toHaveBeenCalledTimes(1);
 });
@@ -63,7 +62,7 @@ test('저장소의 RSI 마이그레이션을 적용된 번호와 견준다', asy
     expect(await probesOf({ migration_versions: [{ version: '244' }] }).probes.pendingMigrations()).toEqual(['245_rsi_evaluations.sql']);
 });
 
-test('Ring 0 은 검사 스크립트의 종료 코드로 정하고, 커밋하지 않은 변경은 git 이 안다', async () => {
+test('Ring 0 은 검사 스크립트의 종료 코드로 정하고, 작업 트리는 읽어 둔 실행 조건으로 정한다', async () => {
     const { probes } = probesOf();
     const script = join(repo, 'scripts/ci/rsi-ring0.mjs');
     writeFileSync(script, 'process.exit(0)');
@@ -73,10 +72,8 @@ test('Ring 0 은 검사 스크립트의 종료 코드로 정하고, 커밋하지
     rmSync(script);
     expect(await probes.ring0Problem()).toMatch(/Cannot find module/);
 
-    // 추적하지 않는 파일은 재는 코드가 아니다
-    expect(await probes.hasLocalChanges()).toBe(false);
-    execFileSync('git', ['add', 'db'], { cwd: repo });
-    expect(await probes.hasLocalChanges()).toBe(true);
+    expect(await probes.treeProblem()).toBeNull();
+    expect(await probesOf({}, { conditions: { ...CONTROL_CONDITIONS, localChanges: 'd' } }).probes.treeProblem()).toMatch(/커밋하지 않은 변경/);
 });
 
 describe('게이트의 형식 조건', () => {
@@ -120,7 +117,7 @@ test('비용은 이번에 돌릴 모델의 탐색으로, 없으면 연기 시험
     const smoke = row({ protocol: { smoke: { cases: 3 } } }, 'smoke');
     const measured = async (rows: unknown[], running = model) => {
         const { pool } = fakePool({ 'FROM rsi_evaluations': rows });
-        return (await createPreflightProbes({ ...context, running }, { pool, repoRoot: repo, gitHash: 'g', userId: 'u' }).measured()).map((r) => r.taskType);
+        return (await createPreflightProbes({ ...context, running }, { pool, repoRoot: repo, conditions: CONTROL_CONDITIONS, userId: 'u' }).measured()).map((r) => r.taskType);
     };
     expect(await measured([smoke])).toEqual(['smoke']);
     expect(await measured([smoke, row({}, 'pilot')])).toEqual(['pilot']);

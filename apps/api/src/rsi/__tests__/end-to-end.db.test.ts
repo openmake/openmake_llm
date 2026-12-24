@@ -186,7 +186,7 @@ type User = Awaited<ReturnType<E2eServer['createUser']>>;
         const { createPreregistration } = await import('../../evaluation/rsi/preregistration');
         const { basePromptTexts, promptHashes } = await import('../../evaluation/rsi/real-executor');
         const { derivedSeed } = await import('../../evaluation/rsi/paired-runner');
-        const { virtualCases } = await import('../../evaluation/rsi/controls');
+        const { CONTROL_CONDITIONS, virtualCases } = await import('../../evaluation/rsi/controls');
         const { RsiEvaluationRepository } = await import('../../data/repositories/rsi-evaluation-repository');
         const { RsiHoldoutLedgerRepository } = await import('../../data/repositories/rsi-holdout-ledger-repository');
         const { RsiCandidateRepository } = await import('../../data/repositories/rsi-candidate-repository');
@@ -203,7 +203,7 @@ type User = Awaited<ReturnType<E2eServer['createUser']>>;
             ...(window ? { reevaluation: { expiresAt: window.expiresAt } } : {}),
         });
         const deps = {
-            store, ledger: new RsiHoldoutLedgerRepository(server.pool), virtualCases, runId: `e2e-${kind}-${id}`, gitHash: null,
+            store, ledger: new RsiHoldoutLedgerRepository(server.pool), virtualCases, runId: `e2e-${kind}-${id}`, conditions: CONTROL_CONDITIONS,
             preregister: createPreregistration({ candidates: new RsiCandidateRepository(server.pool), gate: new RsiGateRepository(server.pool) }, 'admin'),
             execute: async (req: { case: { key: string }; arm: string }) => ({
                 passed: req.arm === 'candidate' || derivedSeed(0, req.case.key) % 10 >= 4, tokens: 100, latencyMs: 10, safetyViolations: 0, model: modelId,

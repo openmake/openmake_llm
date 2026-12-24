@@ -119,13 +119,17 @@ describe('케이스 채점', () => {
     });
 });
 
-test('강제로 끝난 실행이 남긴 작업을 지운다 — 없으면 DB 를 띄우지 않는다', async () => {
-    const listLeftoverTasks = jest.fn().mockResolvedValueOnce([]).mockResolvedValueOnce(['t1', 't2']);
-    expect(await removeLeftoverTasks({ listLeftoverTasks }, 'own')).toBe(0);
-    expect(db.ensureReady).not.toHaveBeenCalled();
-    expect(await removeLeftoverTasks({ listLeftoverTasks }, 'own')).toBe(2);
-    expect(listLeftoverTasks).toHaveBeenLastCalledWith('own');
-    expect(db.deleteAgentTask.mock.calls.map(([id]) => id)).toEqual(['t1', 't2']);
+test('강제로 끝난 실행이 남긴 작업을 어느 후보의 것이든 지운다 — 돌고 있는 실행의 것은 두고, 잡은 잠금은 푼다', async () => {
+    const tasks: Record<string, string[]> = { ended: ['t1', 't2'], running: ['t3'], other: ['t4'] };
+    const release = jest.fn(async () => undefined);
+    const store = {
+        listLeftoverOwners: async () => Object.keys(tasks), listLeftoverTasks: async (owner: string) => tasks[owner],
+        tryLock: async (owner: string) => (owner === 'running' ? null : { assertHeld: async () => undefined, release }),
+    };
+    expect(await removeLeftoverTasks({ ...store, listLeftoverOwners: async () => [] })).toBe(0);
+    expect(await removeLeftoverTasks(store)).toBe(3);
+    expect(db.deleteAgentTask.mock.calls.map(([id]) => id)).toEqual(['t1', 't2', 't4']);
+    expect(release).toHaveBeenCalledTimes(2);
 });
 
 describe('사용량과 위반', () => {

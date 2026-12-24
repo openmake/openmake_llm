@@ -9,9 +9,11 @@
  *
  * @module evaluation/rsi/preflight
  */
+import { RSI_GATE } from '../../config/rsi-gate';
 import type { RsiEvaluationRow } from '../../data/repositories/rsi-evaluation-repository';
 import type { RsiCandidate } from './candidate';
 import type { EvaluationPlan, PlannedModel } from './evaluation-plan';
+import { interruptedTooOften, resumedRun } from './evaluation-resume';
 import type { TokenBudget } from './paired-runner';
 import type { ReevaluationState } from './reevaluation';
 import { RSI_CANDIDATE_MAX_CHARS, RSI_MAX_SEALED_OPENINGS, RSI_MIN_SEALED_CASES, RSI_RERUN_REASON_MIN_CHARS, RSI_SMOKE } from './settings';
@@ -52,8 +54,8 @@ export interface PreflightProbes {
     pendingMigrations(): Promise<string[]>;
     /** Ring 0 검증 — 맞으면 null, 아니면 무엇이 다른가 */
     ring0Problem(): Promise<string | null>;
-    /** 커밋하지 않은 변경이 있나 */
-    hasLocalChanges(): Promise<boolean>;
+    /** 봉인을 이 커밋과 작업 트리로 열 수 없는 이유 */
+    treeProblem(): Promise<string | null>;
     registrationRefusal(): Promise<string | null>;
     /** 게이트가 글의 형식만으로 물릴 이유 — 점수와 관계없이 떨어진다 */
     formProblems(): Promise<string[]>;
@@ -98,7 +100,11 @@ function checkEnv(env: NodeJS.ProcessEnv): Verdict {
 function checkOpenings(s: HoldoutState): Verdict {
     const used = `같은 계보에서 ${s.sealedOpenings}번 열었다(남은 횟수 ${Math.max(0, RSI_MAX_SEALED_OPENINGS - s.sealedOpenings)}번)`;
     if (s.openingRefusal) return block(s.openingRefusal);
-    if (s.unfinished) return ok(`${used} · 끊긴 ${s.unfinished.split} 평가(실행 ${s.unfinished.runId})를 이어 돌린다 — 새로 여는 것이 아니다`);
+    if (s.unfinished) {
+        const { run } = resumedRun(s.unfinished, []);
+        const resuming = `${used} · 끊긴 ${s.unfinished.split} 평가(실행 ${s.unfinished.runId})를 이어 돌린다 — 새로 여는 것이 아니다. 이어 돌리기 ${run.resumes}번째, 버린 짝 ${run.discarded.length}개`;
+        return interruptedTooOften(run) ? warn(`${resuming} — 상한(${RSI_GATE.MAX_RESUMES}번·${RSI_GATE.MAX_DISCARDED_PAIRS}개)을 넘어 끝까지 재도 승격이 보류된다`) : ok(resuming);
+    }
     return ok(`${used}${s.sealedBefore ? ' · 봉인은 마쳤고 앵커만 남았다' : ''}`);
 }
 
@@ -195,8 +201,7 @@ export async function runPreflight(context: PreflightContext, probes: PreflightP
         await check('샌드박스', 'run', async () => { const problem = await probes.sandboxProblem(); return problem ? block(problem) : ok('쓸 수 있다'); });
     }
     await check('Ring 0', 'evaluate', async () => { const problem = await probes.ring0Problem(); return problem ? block(problem) : ok('고정한 해시와 같다'); });
-    await check('작업 트리', 'evaluate', async () => ((await probes.hasLocalChanges())
-        ? warn('커밋하지 않은 변경이 있다 — 끊긴 평가는 커밋이 같을 때만 이어지고, 바뀐 것이 있었는지는 가려내지 못한다') : ok('커밋한 그대로다')));
+    await check('작업 트리', 'holdout', async () => { const problem = await probes.treeProblem(); return problem ? block(problem) : ok('커밋한 그대로다'); });
     await check('후보 글', 'evaluate', () => {
         const length = candidate.instruction.length;
         return length > RSI_CANDIDATE_MAX_CHARS ? block(`${count(length)}자 — 상한 ${count(RSI_CANDIDATE_MAX_CHARS)}자를 넘어 운영에 실리지 않는다`) : ok(`${count(length)}자(상한 ${count(RSI_CANDIDATE_MAX_CHARS)}자)`);

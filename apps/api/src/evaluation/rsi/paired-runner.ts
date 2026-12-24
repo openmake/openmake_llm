@@ -84,6 +84,9 @@ export class TokenBudget {
         if (this.remaining < need) throw new BudgetExceededError(`토큰 예산 ${this.limit} 중 ${this.used} 을 써서 다음 실행(약 ${need})을 시작하지 않았다`);
     }
 
+    /** 끊긴 실행이 썼을 토큰의 어림을 더한다 — 다음 실행의 크기를 재는 데는 쓰지 않는다 */
+    charge(tokens: number): void { this.used += tokens; }
+
     spend(taskType: RsiTaskType, tokens: number): void {
         this.used += tokens;
         this.largest.set(taskType, Math.max(this.largest.get(taskType) ?? 1, tokens));
@@ -116,7 +119,20 @@ type CaseCounts = Omit<CaseOutcome, 'pairs'>;
  * 도중까지의 집계 — 케이스마다 pairs 의 길이가 끝낸 반복 수다. 여기서는 뺀 짝을 둘로 나눠 적는다(- 기준만, = 양쪽 다 재지 못함).
  * 뺀 짝만 있는 케이스도 runs 0 으로 들어 있다.
  */
-export interface PairedProgress { cases: CaseOutcome[]; spentTokens: number }
+export interface PairedProgress {
+    cases: CaseOutcome[];
+    spentTokens: number;
+    /** 지금 재고 있는 짝 — 이것이 남은 채 끊겼으면 결과를 모른 채 버려진 것이다 */
+    inFlight: string | null;
+    /** 재다가 버린 짝. 다시 재면 처음 결과와 다를 수 있으므로 몇 개였는지 남긴다 */
+    discarded: string[];
+    /** 케이스마다 장애로 보고 멈추게 한 횟수 */
+    outages: Record<string, number>;
+}
+
+const PAIR_SEPARATOR = '#';
+const pairIdOf = (key: string, repeat: number): string => `${key}${PAIR_SEPARATOR}${repeat}`;
+export const caseKeyOf = (pairId: string): string => pairId.slice(0, pairId.lastIndexOf(PAIR_SEPARATOR));
 
 const EXCLUDED_BASELINE = '-';
 const EXCLUDED_BOTH = '=';
@@ -174,12 +190,15 @@ export interface PairedRunOptions {
     maxExcludedRatio: number;
     /** 끊긴 실행이 남긴 집계 — 여기 있는 짝은 다시 재지 않는다 */
     resume?: PairedProgress;
-    /** 짝 하나를 끝낼 때마다 부른다. 던지면 거기서 멈춘다 — 남기지 못한 채 더 재면 끊겼을 때 잃는 것이 커진다 */
+    /** 짝 하나를 시작할 때와 끝낼 때 부른다. 던지면 거기서 멈춘다 — 남기지 못한 채 더 재면 끊겼을 때 잃는 것이 커진다 */
     onPair?: (progress: PairedProgress) => Promise<void>;
-    /** 양쪽 다 재지 못한 짝이 잇달아 이만큼 나오면 그 짝들을 무르고 멈춘다(EvaluationPausedError). 생략하면 뺀 짝으로 세며 계속 간다 */
-    pauseAfterOutage?: number;
     /**
-     * 실행 하나를 시작하기 전과 짝을 적기 전에 묻는다 — 참이면 도는 짝을 버리고 멈춘다(EvaluationPausedError). 터미널의 중지 신호는 그 짝이 띄운
+     * 양쪽 다 재지 못한 짝이 잇달아 pairs 개 나오면 그 짝들을 무르고 멈춘다(EvaluationPausedError). 생략하면 뺀 짝으로 세며 계속 간다.
+     * 이미 strikes 번 멈추게 한 케이스는 장애가 아니라 그 케이스의 문제로 보고 뺀 짝으로 센다 — 아니면 이을 때마다 같은 자리에서 멈춰 끝나지 않는다.
+     */
+    outage?: { pairs: number; strikes: number };
+    /**
+     * 실행 하나를 시작하기 전과 짝을 적기 전에 묻는다 — 참이면 도는 짝을 버린 짝으로 적고 멈춘다(EvaluationPausedError). 터미널의 중지 신호는 그 짝이 띄운
      * 프로세스(샌드박스 명령)에도 닿으므로, 신호가 온 짝의 실패는 어느 팔의 실패도 아니다.
      */
     shouldStop?: () => boolean;
@@ -262,6 +281,9 @@ export async function runPairedEvaluation(opts: PairedRunOptions): Promise<Paire
     let lastCandidateError = candidateErrors() ? BEFORE_RESUME : null;
     /** 잇달아 양쪽 다 재지 못한 케이스 — 한 짝이라도 재면 비운다 */
     let outage: string[] = [];
+    const strikes = { ...opts.resume?.outages };
+    const discarded = [...(opts.resume?.discarded ?? [])];
+    let inFlight: string | null = null;
     const maxExcluded = Math.floor(cases.length * repeats * opts.maxExcludedRatio);
 
     const runArm = async (c: RsiEvalCase, arm: RsiArm, repeat: number): Promise<ArmObservation> => {
@@ -293,28 +315,37 @@ export async function runPairedEvaluation(opts: PairedRunOptions): Promise<Paire
     const progress = (): PairedProgress => ({
         spentTokens: budget.spent - spentBefore,
         cases: cases.filter((c) => pairs.has(c.key)).map((c) => ({ ...(outcomes.get(c.key) ?? emptyCounts(c)), pairs: pairs.get(c.key) ?? '' })),
+        inFlight, discarded: [...discarded], outages: { ...strikes },
     });
+    /** 짝을 재던 중이면 그 짝은 버린 것으로 적는다 — 쓴 토큰도 쓴 것이다 */
     const stopIfAsked = async (): Promise<void> => {
         if (!opts.shouldStop?.()) return;
-        // 버리는 짝에 쓴 토큰도 쓴 것이다
-        await opts.onPair?.(progress());
+        if (inFlight !== null) {
+            discarded.push(inFlight);
+            inFlight = null;
+            await opts.onPair?.(progress());
+        }
         throw new EvaluationPausedError('멈추라는 신호를 받았다');
     };
 
     const runPair = async (c: RsiEvalCase, repeat: number): Promise<void> => {
         const order: RsiArm[] = derivedSeed(seed, 'order', c.key, repeat) % 2 ? ['candidate', 'baseline'] : ['baseline', 'candidate'];
         const seen = {} as Record<RsiArm, ArmObservation | ArmUnmeasuredError>;
-        for (const arm of order) {
-            await stopIfAsked();
-            seen[arm] = await tryArm(c, arm, repeat);
-        }
         await stopIfAsked();
+        inFlight = pairIdOf(c.key, repeat);
+        await opts.onPair?.(progress());
+        for (const arm of order) {
+            seen[arm] = await tryArm(c, arm, repeat);
+            await stopIfAsked();
+        }
+        inFlight = null;
         const { baseline } = seen;
         if (baseline instanceof ArmUnmeasuredError) {
             const both = seen.candidate instanceof ArmUnmeasuredError;
             lastExclusion = baseline.message;
             mark(c.key, both ? EXCLUDED_BOTH : EXCLUDED_BASELINE);
-            outage = both ? [...outage, c.key] : [];
+            if (!both) outage = [];
+            else if (opts.outage && (strikes[c.key] ?? 0) < opts.outage.strikes) outage = [...outage, c.key];
             return;
         }
         outage = [];
@@ -348,6 +379,7 @@ export async function runPairedEvaluation(opts: PairedRunOptions): Promise<Paire
 
     /** 끊긴 동안의 짝은 어느 팔에 대해서도 알려 주는 것이 없다 — 무르고 나중에 다시 재도 한쪽에 유리해지지 않는다 */
     const pauseForOutage = async (): Promise<never> => {
+        for (const key of new Set(outage)) strikes[key] = (strikes[key] ?? 0) + 1;
         for (const key of outage) {
             const kept = (pairs.get(key) ?? '').slice(0, -1);
             if (kept) pairs.set(key, kept); else pairs.delete(key);
@@ -368,10 +400,10 @@ export async function runPairedEvaluation(opts: PairedRunOptions): Promise<Paire
             for (const c of cases) {
                 if ((pairs.get(c.key)?.length ?? 0) > repeat) continue;
                 await runPair(c, repeat);
-                if (outage.length === opts.pauseAfterOutage) await pauseForOutage();
+                if (outage.length === opts.outage?.pairs) await pauseForOutage();
                 await opts.onPair?.(progress());
                 // 장애가 이어지는 중일 수 있으면 다음 짝을 보고 정한다 — 장애였으면 그 짝들은 무른다
-                const invalid = opts.pauseAfterOutage !== undefined && outage.length ? null : tooManyExcluded();
+                const invalid = outage.length ? null : tooManyExcluded();
                 if (invalid) return invalid;
             }
         }

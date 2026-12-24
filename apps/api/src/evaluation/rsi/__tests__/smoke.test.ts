@@ -2,7 +2,7 @@
 import type { RsiEvaluationRow } from '../../../data/repositories/rsi-evaluation-repository';
 import { evaluateGate, type GateInput } from '../../../rsi/gate';
 import type { RsiCandidate } from '../candidate';
-import { MemoryEvaluationStore } from '../controls';
+import { CONTROL_CONDITIONS, MemoryEvaluationStore } from '../controls';
 import { alignModels } from '../model-alignment';
 import type { ArmExecutor } from '../paired-runner';
 import { loadPilotCases } from '../pilot-cases';
@@ -23,11 +23,11 @@ function setup() {
     const ledger: EvaluationDeps['ledger'] = {
         record: async (xs) => { opened.push(...xs); },
         listOpenings: async () => store.rows.filter((r) => r.split !== 'pilot').map((r) => ({
-            runId: r.runId, split: r.split as 'sealed' | 'anchor', status: r.status, sameContent: true, protocolHash: r.protocolHash, modelId: r.modelId, reevaluation: null,
+            runId: r.runId, split: r.split as 'sealed' | 'anchor', status: r.status, sameContent: true, protocolHash: r.protocolHash, modelId: r.modelId, reevaluation: null, abandoned: false,
         })),
     };
     let n = 0;
-    const deps = (over: Partial<EvaluationDeps> = {}): EvaluationDeps => ({ execute: better, store, ledger, preregister: async () => undefined, runId: `r${++n}`, gitHash: 'g', ...over });
+    const deps = (over: Partial<EvaluationDeps> = {}): EvaluationDeps => ({ execute: better, store, ledger, preregister: async () => undefined, runId: `r${++n}`, conditions: CONTROL_CONDITIONS, ...over });
     return { store, opened, deps };
 }
 
@@ -59,6 +59,54 @@ test('한 짝이라도 재지 못하면 실패다 — 틀린 답은 실패가 �
     expect(await run(async (r) => ({ ...(await better(r)), passed: false }))).toBeNull();
     expect(await run(async (r) => ({ ...(await better(r)), tokens: RSI_SMOKE.budgetTokens + 1 }))).toMatch(/토큰 예산/);
     expect(smokeFailure({ status: 'invalid', statusReason: '돌릴 케이스가 없다', excludedPairs: 0, lastExclusion: null, candidateErrors: 0, lastCandidateError: null })).toBe('돌릴 케이스가 없다');
+});
+
+describe('후보마다 상한이 있다', () => {
+    const smokeWith = (seed: number) => createPlan(candidate, { ...input, smoke: true, seed });
+
+    test('시드를 바꿔도 같은 케이스만 보고, 케이스를 잰 실행은 정한 횟수까지다', async () => {
+        const { store, deps } = setup();
+        const execute = jest.fn(better);
+        for (let seed = 1; seed <= RSI_SMOKE.maxRuns; seed++) await runSmoke(candidate, smokeWith(seed), deps({ execute }));
+        expect(new Set(execute.mock.calls.map(([r]) => r.case.key)).size).toBe(RSI_SMOKE.cases);
+        await expect(runSmoke(candidate, smokeWith(99), deps({ execute }))).rejects.toThrow(/이미 3번 했다/);
+        expect(store.rows).toHaveLength(RSI_SMOKE.maxRuns);
+        // 다른 후보는 막히지 않는다
+        const other = { ...candidate, id: 'c2', instruction: '다르게 답한다' };
+        expect((await runSmoke(other, createPlan(other, { ...input, smoke: true }), deps())).stoppedBecause).toBeNull();
+    });
+
+    test('하나도 재지 못한 실행은 횟수로 세지 않는다 — 배관을 고친 뒤 다시 볼 수 있다', async () => {
+        const { deps } = setup();
+        for (let i = 0; i <= RSI_SMOKE.maxRuns; i++) await runSmoke(candidate, smokePlan, deps({ execute: async () => { throw new Error('ECONNREFUSED'); } }));
+        expect((await runSmoke(candidate, smokePlan, deps())).stoppedBecause).toBeNull();
+    });
+
+    test('누적 토큰을 다 쓰면 시작하지 않고, 조금 남았으면 남은 만큼만 쓴다', async () => {
+        const { store, deps } = setup();
+        await runSmoke(candidate, smokePlan, deps());
+        store.rows[0].spentTokens = RSI_SMOKE.totalBudgetTokens - 25;
+        expect((await runSmoke(candidate, smokePlan, deps())).stoppedBecause).toMatch(/토큰 예산/);
+        store.rows[0].spentTokens = RSI_SMOKE.totalBudgetTokens;
+        await expect(runSmoke(candidate, smokePlan, deps())).rejects.toThrow(/토큰\(1,000,000\)을 다 썼다/);
+    });
+
+    test('멈춘 것은 그 자리에서, 강제로 끝난 것은 다음에 시작할 때 끝난 것으로 닫는다', async () => {
+        const { store, deps } = setup();
+        let calls = 0;
+        await expect(runSmoke(candidate, smokePlan, deps({ execute: async (r) => { calls++; return better(r); }, shouldStop: () => calls >= 3 }))).rejects.toThrow(/멈추라는 신호/);
+        expect(store.rows[0]).toMatchObject({ status: 'invalid', finish: { comparedCases: 1, statusReason: expect.stringContaining('멈추라는 신호') } });
+
+        const { progress } = MemoryEvaluationStore.prototype;
+        let saved = 0;
+        store.progress = async function (...args) { if (++saved > 2) throw new Error('강제 종료'); return progress.apply(this, args); };
+        await expect(runSmoke(candidate, smokePlan, deps())).rejects.toThrow('강제 종료');
+        store.progress = progress;
+        expect(store.rows[1].status).toBe('running');
+        await runSmoke(candidate, smokePlan, deps());
+        expect(store.rows.map((r) => r.status)).toEqual(['invalid', 'invalid', 'completed']);
+        expect(store.rows[1].finish).toMatchObject({ statusReason: '도중에 강제로 끝났다', comparedCases: 1, excludedPairs: 0 });
+    });
 });
 
 describe('판정에 쓰이지 않는다', () => {

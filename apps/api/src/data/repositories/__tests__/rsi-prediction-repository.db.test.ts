@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { Pool } from 'pg';
+import { CONTROL_CONDITIONS } from '../../../evaluation/rsi/controls';
 import { RsiEvaluationRepository, type RsiEvaluationMetrics, type RsiEvaluationStart } from '../rsi-evaluation-repository';
 import { RsiPredictionRepository, type OutcomePrediction } from '../rsi-prediction-repository';
 
@@ -27,7 +28,7 @@ describeWithDb('rsi_outcome_predictions (실제 Postgres)', () => {
         const { meanDiff = 0.2, status = 'completed', run = `${TAG}-${name}` } = over;
         await evaluations.begin({
             runId: run, split, candidateId: TAG, candidateHash: `${TAG}-${name}`, protocolHash: 'p', protocol: over.protocol ?? plan(name), splitManifestHash: 's', baselinePromptHash: 'b', candidatePromptHash: 'c',
-            modelId: over.modelId ?? (split === 'pilot' ? 'pilot-m' : 'sealed-m'), modelVersion: '1', seed: 1, repeats: 2, budgetTokens: 1, gitHash: null,
+            modelId: over.modelId ?? (split === 'pilot' ? 'pilot-m' : 'sealed-m'), modelVersion: '1', seed: 1, repeats: 2, budgetTokens: 1, gitHash: null, conditions: CONTROL_CONDITIONS,
         });
         const metrics: RsiEvaluationMetrics = {
             fixCount: 1, breakCount: 0, unchangedCount: 1, baselineUnsolvedCount: 1, meanDiff, ciLow: meanDiff - 0.1, ciHigh: meanDiff + 0.1, verdict: meanDiff > 0.1 ? 'improved' : 'no-change', safetyCases: 0,

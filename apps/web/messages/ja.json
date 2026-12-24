@@ -5045,6 +5045,7 @@
       "registered_late": "評価の開始後に登録した",
       "sealed_reused": "封印ケースを2回開いた",
       "case_disclosed": "評価の外で読まれたケースがある",
+      "interrupted_too_often": "中断が多い、または測定途中で捨てたペアが多く、結果を信頼できない",
       "ring0_unverified": "評価ルールのハッシュを確認できなかった",
       "ring0_changed": "登録後に評価ルールが変わった",
       "overfit": "評価問題に合わせた文章",

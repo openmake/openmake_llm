@@ -17,6 +17,7 @@ import { RsiEvaluationRepository } from '../../data/repositories/rsi-evaluation-
 import { RsiExpiryRepository } from '../../data/repositories/rsi-expiry-repository';
 import { RsiPromotionRepository } from '../../data/repositories/rsi-promotion-repository';
 import { RsiRejectionRepository } from '../../data/repositories/rsi-rejection-repository';
+import { CONTROL_CONDITIONS } from '../../evaluation/rsi/controls';
 import { createEvidenceTick } from '../evidence-scheduler';
 import { listExpiringPromotions, reevaluationSince, settleExpiringPromotions } from '../expiry';
 import { advancePromotion } from '../promotion';
@@ -63,7 +64,7 @@ it('재평가로 치는 기간은 만료일 앞 30일이고, 승인 전과 앞�
         const row = (key: string, base: number, taskType = 'agent-task') => ({ key, taskType, runs: 3, baselinePasses: base, candidatePasses: 3, baselineTokens: 10, candidateTokens: 10 });
         await store.begin({
             runId, split: 'sealed', candidateId: candidate, candidateHash: createHash('sha256').update(JSON.stringify([['agent_task'], null, CONTENT])).digest('hex'), protocolHash: hash(),
-            protocol: { surfaces: ['agent_task'], taskTypes: null }, splitManifestHash: hash(), baselinePromptHash: hash(), candidatePromptHash: hash(), modelId: 'm', modelVersion: '1', seed: 1, repeats: 3, budgetTokens: 1_000, gitHash: null,
+            protocol: { surfaces: ['agent_task'], taskTypes: null }, splitManifestHash: hash(), baselinePromptHash: hash(), candidatePromptHash: hash(), modelId: 'm', modelVersion: '1', seed: 1, repeats: 3, budgetTokens: 1_000, gitHash: null, conditions: CONTROL_CONDITIONS,
         });
         await store.finish(runId, 'sealed', {
             status: 'completed', statusReason: null, plannedCases: 41, comparedCases: 41, excludedPairs: 0, spentTokens: 1,

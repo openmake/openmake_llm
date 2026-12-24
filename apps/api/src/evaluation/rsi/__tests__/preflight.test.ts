@@ -1,7 +1,7 @@
 /** 사전 점검 — 무엇이 어느 단계를 막는지, 모르는 것을 괜찮다고 하지 않는지, 비용을 무엇으로 어림하는지(환경은 대역). */
 import type { RsiEvaluationRow } from '../../../data/repositories/rsi-evaluation-repository';
 import type { RsiCandidate } from '../candidate';
-import { MemoryEvaluationStore } from '../controls';
+import { CONTROL_CONDITIONS, MemoryEvaluationStore } from '../controls';
 import { EvaluationPausedError, TokenBudget, type ArmExecutor } from '../paired-runner';
 import { blockersFor, renderPreflight, runPreflight, type PreflightContext, type PreflightProbes, type PreflightStage } from '../preflight';
 import { pendingRsiMigrations } from '../preflight-probes';
@@ -24,17 +24,17 @@ function world() {
     const ledger: EvaluationDeps['ledger'] = {
         record: async (xs) => { opened.push(...xs); },
         listOpenings: async () => [
-            ...Array.from({ length: extra }, (_, i) => ({ runId: `x${i}`, split: 'sealed' as const, status: 'completed' as const, sameContent: false, protocolHash: `p${i}`, modelId: 'm', reevaluation: null })),
+            ...Array.from({ length: extra }, (_, i) => ({ runId: `x${i}`, split: 'sealed' as const, status: 'completed' as const, sameContent: false, protocolHash: `p${i}`, modelId: 'm', reevaluation: null, abandoned: false })),
             ...store.rows.filter((r) => r.split !== 'pilot' && opened.some((o) => o.runId === r.runId && o.split === r.split)).map((r) => ({
-                runId: r.runId, split: r.split as 'sealed' | 'anchor', status: r.status, sameContent: true, protocolHash: r.protocolHash, modelId: r.modelId, reevaluation: null,
+                runId: r.runId, split: r.split as 'sealed' | 'anchor', status: r.status, sameContent: true, protocolHash: r.protocolHash, modelId: r.modelId, reevaluation: null, abandoned: false,
             })),
         ],
     };
     let n = 0;
-    const deps = (over: Partial<EvaluationDeps> = {}): EvaluationDeps => ({ execute: better, store, ledger, preregister: async () => undefined, runId: `r${++n}`, gitHash: 'g', ...over });
+    const deps = (over: Partial<EvaluationDeps> = {}): EvaluationDeps => ({ execute: better, store, ledger, preregister: async () => undefined, runId: `r${++n}`, conditions: CONTROL_CONDITIONS, ...over });
     const probes = (over: Partial<PreflightProbes> = {}, p = plan): PreflightProbes => ({
         env: { DATABASE_URL: SECRET, JWT_SECRET: 'very-secret-too' } as unknown as NodeJS.ProcessEnv,
-        pendingMigrations: async () => [], ring0Problem: async () => null, hasLocalChanges: async () => false, registrationRefusal: async () => null, formProblems: async () => [],
+        pendingMigrations: async () => [], ring0Problem: async () => null, treeProblem: async () => null, registrationRefusal: async () => null, formProblems: async () => [],
         holdout: () => inspectHoldout(candidate, p, deps()), reevaluation: async () => { throw new Error('재평가가 아니다'); },
         proposalModel: async () => 'proposer', judgeModel: () => 'judge', agentModel: async () => ({ modelId: 'm' }), gatewayModels: async () => ['m'],
         accountExists: async () => true, sandboxProblem: async () => null, driftedCases: () => [], measured: async () => [], ...over,
@@ -65,6 +65,7 @@ test.each<[string, Partial<PreflightProbes>, PreflightStage[], RegExp]>([
     ['실행 계정', { accountExists: async () => false }, ALL, /계정이 DB 에 없다/],
     ['샌드박스', { sandboxProblem: async () => '이미지가 없다' }, ALL, /이미지가 없다/],
     ['Ring 0', { ring0Problem: async () => '바뀜: gate.ts' }, NOT_SMOKE, /바뀜: gate\.ts/],
+    ['작업 트리', { treeProblem: async () => '커밋하지 않은 변경이 있다' }, HOLDOUT, /커밋하지 않은 변경/],
     ['케이스', { driftedCases: () => ['d:1'] }, HOLDOUT, /d:1/],
     ['사전 등록', { registrationRefusal: async () => '후보 표에 없는 후보다' }, HOLDOUT, /후보 표에 없는/],
     ['게이트 형식 조건', { formProblems: async () => ['글이 상한을 넘는다'] }, HOLDOUT, /게이트가 물린다: 글이 상한을 넘는다/],
@@ -149,7 +150,12 @@ describe('봉인', () => {
         await expect(runHoldout(candidate, plan, cut.deps({ execute: async (r) => { if (++calls > 8) throw new Error('끊김'); return better(r); } }))).rejects.toThrow(EvaluationPausedError);
         const resumed = await runPreflight(context(), cut.probes());
         expect(names(resumed, 'holdout')).toEqual([]);
-        expect(resumed.items.find((i) => i.name === '봉인 열람')?.detail).toContain('이어 돌린다');
+        expect(resumed.items.find((i) => i.name === '봉인 열람')).toMatchObject({ status: 'ok', detail: expect.stringMatching(/이어 돌린다.*이어 돌리기 1번째, 버린 짝 0개/) });
+        // 상한을 넘었으면 막지는 않지만, 끝까지 재도 승격이 보류된다고 알린다
+        cut.store.rows.at(-1)!.run = { resumes: 0, discarded: ['a#0', 'b#0', 'c#0'], inFlight: 'd#0', outages: {} };
+        const often = await runPreflight(context(), cut.probes());
+        expect(names(often, 'holdout')).toEqual([]);
+        expect(often.items.find((i) => i.name === '봉인 열람')).toMatchObject({ status: 'warn', detail: expect.stringMatching(/버린 짝 4개.*승격이 보류된다/) });
 
         const failed = world();
         await runPilot(candidate, plan, failed.deps());

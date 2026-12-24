@@ -2,7 +2,7 @@
 import { getConfig } from '../../../config/env';
 import type { RsiEvaluationMetrics } from '../../../data/repositories/rsi-evaluation-repository';
 import type { RsiCandidate } from '../candidate';
-import { MemoryEvaluationStore, runControl } from '../controls';
+import { CONTROL_CONDITIONS, MemoryEvaluationStore, runControl } from '../controls';
 import type { ArmExecutor } from '../paired-runner';
 import { loadPilotCases } from '../pilot-cases';
 import { RSI_EVAL_DEFAULTS, RSI_MAX_SEALED_OPENINGS } from '../settings';
@@ -32,11 +32,11 @@ function setup(over: Partial<EvaluationDeps> = {}) {
             const plan = r.protocol as unknown as EvaluationPlan;
             const related = plan.contentKey === p.contentKey || plan.rubricId === p.rubricId || (p.parentVersion !== null && plan.parentVersion === p.parentVersion);
             if (r.split === 'pilot' || !related || !opened.some((x) => x.runId === r.runId && x.split === r.split)) return [];
-            return [{ runId: r.runId, split: r.split, status: r.status, sameContent: plan.contentKey === p.contentKey, protocolHash: r.protocolHash, modelId: r.modelId, reevaluation: plan.reevaluation?.expiresAt ?? null }];
+            return [{ runId: r.runId, split: r.split, status: r.status, sameContent: plan.contentKey === p.contentKey, protocolHash: r.protocolHash, modelId: r.modelId, reevaluation: plan.reevaluation?.expiresAt ?? null, abandoned: false }];
         }),
     };
     let n = 0;
-    const deps = (more: Partial<EvaluationDeps> = {}): EvaluationDeps => ({ execute: better, store, ledger, preregister: async () => undefined, runId: `r${++n}`, gitHash: 'g', ...over, ...more });
+    const deps = (more: Partial<EvaluationDeps> = {}): EvaluationDeps => ({ execute: better, store, ledger, preregister: async () => undefined, runId: `r${++n}`, conditions: CONTROL_CONDITIONS, ...over, ...more });
     /** 탐색부터 봉인까지 — 후보마다 계획을 새로 등록한다 */
     const full = async (c: RsiCandidate, opts?: { rerunReason?: string }, more: Partial<EvaluationDeps> = {}) => {
         const p = createPlan(c, input);
@@ -130,7 +130,7 @@ describe('봉인이 열리는 조건', () => {
         expect(splits()).toEqual(['sealed', 'anchor']);
         expect(opened.every((x) => x.candidateId === 'c1' && x.runId === 'r2' && x.exposure === 'evaluation')).toBe(true);
         expect(store.rows.map((r) => [r.split, r.status, r.runId])).toEqual([['pilot', 'completed', 'r1'], ['sealed', 'completed', 'r2'], ['anchor', 'completed', 'r2']]);
-        expect(store.rows[1]).toMatchObject({ candidateHash: plan.candidateHash, modelId: 'm', modelVersion: '1', seed: plan.seed, repeats: 3, baselinePromptHash: 'b', candidatePromptHash: 'c', gitHash: 'g' });
+        expect(store.rows[1]).toMatchObject({ candidateHash: plan.candidateHash, modelId: 'm', modelVersion: '1', seed: plan.seed, repeats: 3, baselinePromptHash: 'b', candidatePromptHash: 'c', gitHash: CONTROL_CONDITIONS.commit, conditions: CONTROL_CONDITIONS });
         expect(store.rows[1].finish?.caseResults.length).toBe(report.stages[0].outcomes.length);
     });
 
@@ -162,7 +162,7 @@ describe('봉인이 열리는 조건', () => {
         await expect(runHoldout(candidate, plan, deps())).rejects.toThrow('DB 끊김');
         store.finish = finish;
         const before = opened.length;
-        await expect(runHoldout(candidate, plan, deps({ gitHash: 'other' }), { rerunReason: '서버가 재시작돼 끊겼다' })).rejects.toThrow(/이미 거쳤다.*커밋이 다르다/);
+        await expect(runHoldout(candidate, plan, deps({ conditions: { ...CONTROL_CONDITIONS, commit: 'other' } }), { rerunReason: '서버가 재시작돼 끊겼다' })).rejects.toThrow(/이미 거쳤다.*커밋이 다르다/);
         expect(opened).toHaveLength(before);
     });
 
@@ -284,7 +284,7 @@ describe('모델군', () => {
     });
 
     test('모델군이 모델마다 연 것은 한 번으로 세고, 같은 모델로 다시 연 것은 따로 센다', async () => {
-        const open = (protocolHash: string, modelId: string, split: 'sealed' | 'anchor' = 'sealed') => ({ runId: 'r', split, status: 'completed' as const, sameContent: false, protocolHash, modelId, reevaluation: null });
+        const open = (protocolHash: string, modelId: string, split: 'sealed' | 'anchor' = 'sealed') => ({ runId: 'r', split, status: 'completed' as const, sameContent: false, protocolHash, modelId, reevaluation: null, abandoned: false });
         expect(countSealedOpenings([])).toBe(0);
         expect(countSealedOpenings([open('p', 'm'), { ...open('q', 'm'), reevaluation: '2027-01-01T00:00:00.000Z' }])).toBe(1);
         expect(countSealedOpenings([open('p', 'm'), open('p', 'n'), open('p', 'm', 'anchor')])).toBe(1);

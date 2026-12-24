@@ -44,6 +44,10 @@ function measuredPair(measured: CaseResults, taskType: string): { tokens: number
     return { tokens: mean('baselineTokens', 'candidateTokens'), latencyMs: mean('baselineLatencyMs', 'candidateLatencyMs') };
 }
 
+/** PURE: 이 케이스 한 짝에 들 토큰의 어림 — 같은 작업유형을 잰 기록이 있으면 그 평균 */
+export const expectedPairTokens = (c: Pick<RsiCaseIdentity, 'surface' | 'taskType'>, measured: CaseResults): number =>
+    Math.ceil(measuredPair(measured, c.taskType)?.tokens ?? assumedPairTokens(c));
+
 /** 이 단계가 돌릴 케이스 — 탐색은 작업유형마다 정한 수까지, 연기 시험은 정한 건수까지만 */
 function plannedCases(candidate: RsiCandidate, plan: EvaluationPlan, split: RsiSplit): RsiCaseIdentity[] {
     const filter = candidateFilter(candidate, plan.excludeStrata);

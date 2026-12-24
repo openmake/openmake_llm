@@ -9,17 +9,18 @@
  *
  * @module evaluation/rsi/staged-evaluation
  */
-import type { RsiEvaluationFinish, RsiEvaluationMetrics, RsiEvaluationProgress, RsiEvaluationRow, RsiEvaluationStart, RsiRunLock } from '../../data/repositories/rsi-evaluation-repository';
+import { FRESH_RUN_STATE, type AbandonedEvaluation, type RsiEvaluationRepository, type RsiEvaluationFinish, type RsiEvaluationMetrics, type RsiEvaluationProgress, type RsiEvaluationRow, type RsiEvaluationStart, type RsiRunConditions, type RsiRunLock } from '../../data/repositories/rsi-evaluation-repository';
 import type { HoldoutLineage, HoldoutOpening } from '../../data/repositories/rsi-holdout-ledger-repository';
 import { candidateFilter, type RsiCandidate } from './candidate';
 import type { RsiEvalCase } from './case-catalog';
 import type { PlannedGuidance } from './companion-guidance';
 import { assertPlan, isSamePlan, isSmokeRow, planHash, repeatsOf, type EvaluationPlan, type PlannedModel } from './evaluation-plan';
-import { resumeNotice, resumeRefusal, runOwner, savedProgress, toProgressRow, withRunLock, type LockingStore } from './evaluation-resume';
-import { derivedSeed, runPairedEvaluation, TokenBudget, type ArmExecutor, type PairedRunResult } from './paired-runner';
+import { resumedRun, resumeNotice, resumeRefusal, runOwner, savedProgress, toProgressRow, withRunLock, type LockingStore } from './evaluation-resume';
+import { derivedSeed, EvaluationPausedError, runPairedEvaluation, TokenBudget, type ArmExecutor, type PairedProgress, type PairedRunResult } from './paired-runner';
 import { loadPilotCases } from './pilot-cases';
+import { sealedConditionsRefusal } from './run-conditions';
 import { HOLDOUT_EVALUATOR, openHoldoutCases, type HoldoutLedgerWriter } from './sealed-cases';
-import { RSI_MAX_SEALED_OPENINGS, RSI_OUTAGE_PAIRS, RSI_RERUN_REASON_MIN_CHARS } from './settings';
+import { RSI_MAX_SEALED_OPENINGS, RSI_OUTAGE_PAIRS, RSI_OUTAGE_STRIKES, RSI_RERUN_REASON_MIN_CHARS } from './settings';
 import { accuracySignal } from './signal';
 import { loadSplitManifest } from './split-manifest';
 import { HOLDOUT_SPLITS, matchesFilter, type HoldoutSplit, type RsiCaseFilter, type RsiSplit, type RsiTaskType } from './split-types';
@@ -51,15 +52,14 @@ export interface EvaluationDeps {
      */
     preregister: (candidate: RsiCandidate, plan: EvaluationPlan) => Promise<void>;
     runId: string;
-    gitHash: string | null;
+    /** 지금의 실행 조건 — 시작할 때 기록에 적고, 끊긴 것을 이을 때 견준다 */
+    conditions: RsiRunConditions;
     /** 대조 시험의 가상 케이스 — 주면 평가셋의 본문을 읽지 않고 이것으로 돈다. 실제 모델 평가에는 주지 않는다 */
     virtualCases?: (split: RsiSplit, filter: RsiCaseFilter) => RsiEvalCase[];
     /** 이번에 돌릴 모델 — 생략하면 계획의 탐색·봉인 모델. 계획에 등록한 모델군 안에서만 고를 수 있다 */
     runModelId?: string;
     /** 봉인을 열기 직전에 묻는다 — 이유를 돌려주면 열지 않는다. 거부가 아니라 평가하지 않은 것이고, 후보는 봉인을 쓰지 않은 채로 남는다 */
     beforeSealed?: (ctx: BeforeSealed) => Promise<string | null>;
-    /** 앞서 강제로 끝난 같은 실행이 남긴 것을 치운다 — 잠금을 쥔 뒤에 부른다 */
-    cleanUp?: () => Promise<void>;
     /** 사람이 멈추라고 했나 — 짝 하나를 끝낼 때마다 묻는다 */
     shouldStop?: () => boolean;
     /** 이어 돌리는지, 끊긴 기록을 두고 새로 시작하는지 알린다 */
@@ -67,7 +67,7 @@ export interface EvaluationDeps {
 }
 
 /** 분할 하나를 돌리는 데 필요한 것 */
-export type StageDeps = Pick<EvaluationDeps, 'execute' | 'store' | 'runId' | 'gitHash' | 'runModelId' | 'virtualCases' | 'cleanUp' | 'shouldStop' | 'notify'>;
+export type StageDeps = Pick<EvaluationDeps, 'execute' | 'store' | 'runId' | 'conditions' | 'runModelId' | 'virtualCases' | 'shouldStop' | 'notify'>;
 
 /** 한 분할을 어느 잠금 아래에서, 새로 돌리나 끊긴 기록을 잇나 */
 export interface StageRun { lock: RsiRunLock; resume?: RsiEvaluationRow }
@@ -166,11 +166,18 @@ export async function runStage(split: RsiSplit, candidate: RsiCandidate, plan: E
     const repeats = repeatsOf(plan, split);
     const model = runningModel(split, plan, deps);
     const runId = resume?.runId ?? deps.runId;
+    if (split !== 'pilot') {
+        const refusal = sealedConditionsRefusal(deps.conditions);
+        if (refusal) throw new Error(refusal);
+    }
+    // 점검하는 사이에 온 신호다 — 기록을 만들면 봉인을 연 것이 된다
+    if (deps.shouldStop?.()) throw new EvaluationPausedError(resume ? '멈추라는 신호를 받았다' : `${split} 평가를 시작하기 전에 멈추라는 신호를 받았다 — 이 단계는 아무것도 열지 않았다`);
     if (!resume) {
         await deps.store.begin({
             runId, split, candidateId: candidate.id, candidateHash: plan.candidateHash, protocolHash: planHash(plan), protocol: { ...plan },
             splitManifestHash: plan.splitManifestHash, baselinePromptHash: plan.baselinePromptHash, candidatePromptHash: plan.candidatePromptHash,
-            modelId: model.id, modelVersion: model.version, seed: plan.seed, repeats, budgetTokens: plan.budgetTokens, gitHash: deps.gitHash,
+            modelId: model.id, modelVersion: model.version, seed: plan.seed, repeats, budgetTokens: plan.budgetTokens, gitHash: deps.conditions.commit,
+            conditions: deps.conditions,
         });
     }
     let cases: RsiEvalCase[];
@@ -186,18 +193,36 @@ export async function runStage(split: RsiSplit, candidate: RsiCandidate, plan: E
         }
         throw e;
     }
-    const result = await runPairedEvaluation({
-        cases, split, instruction: candidate.instruction, execute: deps.execute, model: model.id, repeats, seed: plan.seed, budget,
-        bootstrapIterations: plan.bootstrapIterations, maxExcludedRatio: plan.maxExcludedRatio, shouldStop: deps.shouldStop,
-        // 연기 시험은 몇 건뿐이라 이을 것이 없다 — 첫 실패에서 끝낸다
-        ...(plan.smoke ? {} : { pauseAfterOutage: RSI_OUTAGE_PAIRS }),
-        ...(resume ? { resume: savedProgress(resume) } : {}),
-        onPair: async (progress) => {
-            lock.assertHeld();
-            await deps.store.progress(runId, split, toProgressRow(progress, cases.length));
-        },
-    });
-    lock.assertHeld();
+    const { run, lostTokens } = resume ? resumedRun(resume, cases) : { run: FRESH_RUN_STATE, lostTokens: 0 };
+    const saved = resume && savedProgress(resume, run, lostTokens);
+    let last: PairedProgress | undefined = saved;
+    const save = async (progress: PairedProgress): Promise<void> => {
+        await lock.assertHeld();
+        await deps.store.progress(runId, split, toProgressRow(progress, cases.length, run.resumes));
+        last = progress;
+    };
+    // 이었다는 것을 먼저 적는다 — 첫 짝에서 다시 끊겨도 횟수가 남는다
+    if (saved) await save(saved);
+    budget.charge(lostTokens);
+    let result: PairedRunResult;
+    try {
+        result = await runPairedEvaluation({
+            cases, split, instruction: candidate.instruction, execute: deps.execute, model: model.id, repeats, seed: plan.seed, budget,
+            bootstrapIterations: plan.bootstrapIterations, maxExcludedRatio: plan.maxExcludedRatio, shouldStop: deps.shouldStop,
+            // 연기 시험은 몇 건뿐이라 이을 것이 없다 — 첫 실패에서 끝낸다
+            ...(plan.smoke ? {} : { outage: { pairs: RSI_OUTAGE_PAIRS, strikes: RSI_OUTAGE_STRIKES } }),
+            ...(saved ? { resume: saved } : {}),
+            onPair: save,
+        });
+    } catch (e) {
+        // 연기 시험은 잇지 않는다 — running 으로 남기면 끝나지 않은 기록만 쌓인다
+        if (plan.smoke && e instanceof EvaluationPausedError) {
+            const measured = toProgressRow(last ?? { cases: [], spentTokens: 0, inFlight: null, discarded: [], outages: {} }, cases.length, 0);
+            await deps.store.finish(runId, split, { ...measured, status: 'invalid', statusReason: e.message, metrics: null });
+        }
+        throw e;
+    }
+    await lock.assertHeld();
     await deps.store.finish(runId, split, {
         status: result.status, statusReason: result.statusReason?.slice(0, STATUS_REASON_MAX_CHARS) ?? null, plannedCases: result.plannedCases,
         comparedCases: result.outcomes.length, excludedPairs: result.excludedPairs, spentTokens: result.spentTokens, metrics: toMetrics(result),
@@ -269,11 +294,11 @@ export async function runPilot(candidate: RsiCandidate, plan: EvaluationPlan, de
     assertPlan(candidate, plan);
     if (plan.smoke) throw new Error('연기 시험으로 만든 계획이다 — 탐색 평가에 쓰지 않는다');
     const model = runningModel('pilot', plan, deps);
-    return withRunLock(deps, runOwner(plan, model), async (lock) => {
+    return withRunLock(deps, runOwner(plan), async (lock) => {
         const rows = await evaluationRows(plan, deps);
         const last = rows.filter((r) => r.split === 'pilot' && r.protocolHash === planHash(plan) && r.modelId === model.id).at(-1);
         const unfinished = last?.status === 'running' ? last : undefined;
-        const refusal = unfinished ? resumeRefusal(unfinished, plan, model, deps.gitHash) : null;
+        const refusal = unfinished ? resumeRefusal(unfinished, plan, model, deps.conditions) : null;
         if (unfinished) deps.notify?.(refusal ? `끊긴 탐색(실행 ${unfinished.runId})을 잇지 않고 새로 시작한다 — ${refusal}` : resumeNotice(unfinished));
         const budget = budgetFor(plan, rows, model);
         const filter = candidateFilter(candidate, plan.excludeStrata);
@@ -308,17 +333,22 @@ export interface HoldoutState {
     budgetRefusal: string | null;
 }
 
+/** PURE: 케이스를 하나라도 잰 기록인가 */
+export const hasMeasured = (r: Pick<RsiEvaluationRow, 'caseResults'>): boolean => r.caseResults.some((c) => Number(c.runs) > 0);
+/** PURE: 케이스를 재던 도중에 사람이 끝낸 것인가 — 무효지만 결과를 본 것이다 */
+const abandonedMidway = (r: RsiEvaluationRow): boolean => r.run?.abandoned === true && hasMeasured(r);
+
 /** 이 후보의 봉인을 지금 열 수 있는지 본다. 아무것도 열거나 적지 않는다 */
-export async function inspectHoldout(candidate: RsiCandidate, plan: EvaluationPlan, deps: Pick<EvaluationDeps, 'store' | 'ledger' | 'gitHash' | 'runModelId'>): Promise<HoldoutState> {
+export async function inspectHoldout(candidate: RsiCandidate, plan: EvaluationPlan, deps: Pick<EvaluationDeps, 'store' | 'ledger' | 'conditions' | 'runModelId'>): Promise<HoldoutState> {
     const running = runningModel('sealed', plan, deps);
     const rows = await evaluationRows(plan, deps);
     const pilot = rows.filter((r) => r.split === 'pilot' && r.modelId === plan.pilot.model.id && isSamePlan(r, plan) && r.status === 'completed').at(-1);
     const pilotStop = pilot && pilotStopReason(pilot.metrics, plan.pilot);
-    const used = (split: HoldoutSplit): RsiEvaluationRow | undefined => rows.find((r) => r.split === split && r.status !== 'invalid' && !isSiblingRow(r, plan, running));
+    const used = (split: HoldoutSplit): RsiEvaluationRow | undefined => rows.find((r) => r.split === split && (r.status !== 'invalid' || abandonedMidway(r)) && !isSiblingRow(r, plan, running));
     const sealedBefore = used('sealed');
     const anchorBefore = used('anchor');
     const unfinished = [sealedBefore, anchorBefore].find((r) => r?.status === 'running');
-    const cannotResume = unfinished ? resumeRefusal(unfinished, plan, running, deps.gitHash) : null;
+    const cannotResume = unfinished ? resumeRefusal(unfinished, plan, running, deps.conditions) : null;
     // 모델군의 다른 모델이 연 것은 이 모델의 열람이 아니다
     const siblings = new Set(rows.filter((r) => isSiblingRow(r, plan, running)).map((r) => r.runId));
     const openings = (await deps.ledger.listOpenings({ contentKey: plan.contentKey, rubricId: plan.rubricId, parentVersion: plan.parentVersion })).filter((o) => !siblings.has(o.runId));
@@ -326,7 +356,7 @@ export async function inspectHoldout(candidate: RsiCandidate, plan: EvaluationPl
     const mine = [sealedBefore?.runId, unfinished?.runId];
     const alreadyDone = (anchorBefore && anchorBefore !== unfinished)
         || (sealedBefore && sealedBefore !== unfinished && (sealedBefore.status !== 'completed' || sealedBefore.protocolHash !== planHash(plan)))
-        || sameContent.some((o) => o.status !== 'invalid' && !mine.includes(o.runId));
+        || sameContent.some((o) => (o.status !== 'invalid' || o.abandoned) && !mine.includes(o.runId));
     const sealedOpenings = countSealedOpenings(openings);
     // 기록만 만들고 케이스를 열기 전에 끊겼으면 아직 연 것이 아니다 — 이번에 여는 것으로 센다
     const opensSealed = !sealedBefore || (sealedBefore === unfinished && !openings.some((o) => o.split === 'sealed' && o.runId === unfinished.runId));
@@ -338,7 +368,7 @@ export async function inspectHoldout(candidate: RsiCandidate, plan: EvaluationPl
         pilot, sealedBefore, unfinished, sealedOpenings, budget, needed, rerun: !unfinished && sameContent.some((o) => o.status === 'invalid'),
         pilotRefusal: !pilot ? '같은 계획으로 끝낸 탐색 평가가 없다 — 봉인을 열지 않는다' : pilotStop ? `탐색을 통과하지 못한 후보다(${pilotStop}) — 봉인을 열지 않는다` : null,
         openingRefusal: unfinished && cannotResume
-            ? `이 후보는 봉인 평가를 이미 거쳤다 — 끊긴 ${unfinished.split} 평가(실행 ${unfinished.runId})가 있지만 이을 수 없다: ${cannotResume}. 시작할 때의 계획과 커밋으로 같은 명령을 돌려야 이어진다`
+            ? `이 후보는 봉인 평가를 이미 거쳤다 — 끊긴 ${unfinished.split} 평가(실행 ${unfinished.runId})가 있지만 이을 수 없다: ${cannotResume}. 시작할 때의 조건으로 같은 명령을 돌려야 이어진다. 돌아갈 수 없으면 --stage abandon 으로 끝낸다`
             : alreadyDone ? '이 후보(또는 띄어쓰기·문장부호·범위만 다른 같은 글)는 봉인 평가를 이미 거쳤다 — 고친 후보는 새 후보로 탐색부터 다시 한다'
                 : opensSealed && sealedOpenings >= RSI_MAX_SEALED_OPENINGS
                     ? `같은 루브릭이나 같은 부모에서 나온 후보들이 봉인을 이미 ${sealedOpenings}번 열었다(상한 ${RSI_MAX_SEALED_OPENINGS}번) — 더 열면 효과가 없어도 통과하는 후보가 나온다`
@@ -362,7 +392,21 @@ export async function runHoldout(candidate: RsiCandidate, plan: EvaluationPlan, 
     assertPlan(candidate, plan);
     if (plan.reevaluation) throw new Error('재평가로 등록한 계획이다 — 처음 평가에 쓰지 않는다');
     if (plan.smoke) throw new Error('연기 시험으로 만든 계획이다 — 봉인을 열지 않는다');
-    return withRunLock(deps, runOwner(plan, runningModel('sealed', plan, deps)), (lock) => holdoutUnderLock(candidate, plan, deps, opts, lock));
+    const refusal = sealedConditionsRefusal(deps.conditions);
+    if (refusal) throw new Error(refusal);
+    return withRunLock(deps, runOwner(plan), (lock) => holdoutUnderLock(candidate, plan, deps, opts, lock));
+}
+
+/**
+ * 끊긴 평가를 사람이 끝낸다 — 원래 조건으로 돌아갈 수 없어 이을 수 없을 때. 봉인을 연 것은 그대로 센다. 케이스를 하나라도 쟀으면 결과를 본 것이므로
+ * 같은 글로 봉인을 다시 열 수 없다(재평가면 통과하지 못한 것으로 남는다). 하나도 재지 못했으면 사유를 적고 다시 열 수 있다.
+ */
+export async function abandonEvaluation(
+    plan: Pick<EvaluationPlan, 'candidateHash'>, model: Pick<PlannedModel, 'id'>, reason: string,
+    deps: { store: LockingStore & Pick<RsiEvaluationRepository, 'abandon'> },
+): Promise<AbandonedEvaluation[]> {
+    if (reason.trim().length < RSI_RERUN_REASON_MIN_CHARS) throw new Error(`끝내려면 사유를 ${RSI_RERUN_REASON_MIN_CHARS}자 이상 적어야 한다(기록에 남는다)`);
+    return withRunLock(deps, runOwner(plan), () => deps.store.abandon(plan.candidateHash, model.id, `사람이 끝냄: ${reason.trim()}`.slice(0, STATUS_REASON_MAX_CHARS)));
 }
 
 async function holdoutUnderLock(candidate: RsiCandidate, plan: EvaluationPlan, deps: EvaluationDeps, opts: { rerunReason?: string }, lock: RsiRunLock): Promise<EvaluationReport> {
@@ -372,6 +416,7 @@ async function holdoutUnderLock(candidate: RsiCandidate, plan: EvaluationPlan, d
     const reason = opts.rerunReason?.trim() ?? '';
     if (rerun && reason.length < RSI_RERUN_REASON_MIN_CHARS) throw new Error(HOLDOUT_REASON_NEEDED);
     if (state.budgetRefusal) throw new Error(state.budgetRefusal);
+    if (deps.shouldStop?.()) throw new EvaluationPausedError('봉인을 열기 전에 멈추라는 신호를 받았다 — 아무것도 열지 않았다');
     // 모델군의 다른 모델은 거르지 않는다 — 게이트가 읽는 것은 계획에 적은 봉인 모델의 결과이고 예측도 그것을 맞힌다
     if (!sealedBefore && runningModel('sealed', plan, deps).id === plan.holdout.model.id) {
         const skip = await deps.beforeSealed?.({ candidate, plan, protocolHash, pilot, runId: deps.runId, estimatedTokens: needed, rerun });

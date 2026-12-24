@@ -8,16 +8,18 @@
  *
  * @module evaluation/rsi/controls
  */
-import type { RsiEvaluationFinish, RsiEvaluationProgress, RsiEvaluationRow, RsiEvaluationStart, RsiRunLock } from '../../data/repositories/rsi-evaluation-repository';
+import { FRESH_RUN_STATE, type AbandonedEvaluation, type RsiEvaluationFinish, type RsiEvaluationProgress, type RsiEvaluationRow, type RsiEvaluationStart, type RsiRunConditions, type RsiRunLock } from '../../data/repositories/rsi-evaluation-repository';
 import type { RsiCandidate } from './candidate';
 import { derivedSeed, runPairedEvaluation, TokenBudget, type ArmExecutor, type PairedRunResult } from './paired-runner';
 import type { RsiEvalCase } from './case-catalog';
 import { RSI_EVAL_DEFAULTS } from './settings';
 import { loadSplitManifest } from './split-manifest';
 import { matchesFilter, type RsiCaseFilter, type RsiSplit } from './split-types';
-import { createPlan, runHoldout, runPilot, type EvaluationDeps, type EvaluationReport, type EvaluationStore, type HoldoutLedger } from './staged-evaluation';
+import { createPlan, hasMeasured, runHoldout, runPilot, type EvaluationDeps, type EvaluationReport, type EvaluationStore, type HoldoutLedger } from './staged-evaluation';
 
 export const SIMULATED_MODEL = 'simulated-model';
+/** 가상 모델은 코드·환경에 기대지 않는다 — 봉인이 요구하는 모양만 갖춘다 */
+export const CONTROL_CONDITIONS: RsiRunConditions = { commit: 'simulated', localChanges: null, timeoutMs: 0, maxTokensPerCase: 0, env: {} };
 
 interface SimulatedEffect {
     /** 통과 확률에 더하는 값 */
@@ -84,7 +86,7 @@ export class MemoryEvaluationStore implements EvaluationStore {
     private readonly locks = new Set<string>();
 
     async begin(start: RsiEvaluationStart): Promise<void> {
-        this.rows.push({ ...start, status: 'running', spentTokens: 0, metrics: null, caseResults: [], startedAt: new Date(0).toISOString() });
+        this.rows.push({ ...start, status: 'running', spentTokens: 0, metrics: null, caseResults: [], startedAt: new Date(0).toISOString(), run: { ...FRESH_RUN_STATE } });
     }
 
     async finish(runId: string, split: RsiEvaluationStart['split'], finish: RsiEvaluationFinish): Promise<void> {
@@ -94,13 +96,22 @@ export class MemoryEvaluationStore implements EvaluationStore {
     }
 
     async voidUnfinished(runIds: readonly string[], reason: string): Promise<void> {
-        for (const row of this.rows) if (runIds.includes(row.runId) && (row.status === 'running' || row.status === 'budget_exceeded')) Object.assign(row, { status: 'invalid', statusReason: reason });
+        for (const row of this.rows) {
+            if (runIds.includes(row.runId) && !hasMeasured(row) && (row.status === 'running' || row.status === 'budget_exceeded')) Object.assign(row, { status: 'invalid', statusReason: reason });
+        }
+    }
+
+    async abandon(hash: string, modelId: string, reason: string): Promise<AbandonedEvaluation[]> {
+        return this.rows.filter((r) => r.candidateHash === hash && r.modelId === modelId && r.status === 'running').map((row) => {
+            Object.assign(row, { status: 'invalid', statusReason: reason, run: { ...(row.run ?? FRESH_RUN_STATE), abandoned: true } });
+            return { runId: row.runId, split: row.split, measured: hasMeasured(row) };
+        });
     }
 
     async progress(runId: string, split: RsiEvaluationStart['split'], p: RsiEvaluationProgress): Promise<void> {
         const row = this.rows.find((r) => r.runId === runId && r.split === split && r.status === 'running');
         if (!row) throw new Error(`진행 중인 평가 기록이 없다: ${runId}/${split}`);
-        Object.assign(row, { spentTokens: p.spentTokens, caseResults: p.caseResults });
+        Object.assign(row, { spentTokens: p.spentTokens, caseResults: p.caseResults, run: p.run });
     }
 
     async listByCandidate(hash: string): Promise<RsiEvaluationRow[]> { return this.rows.filter((r) => r.candidateHash === hash); }
@@ -108,7 +119,7 @@ export class MemoryEvaluationStore implements EvaluationStore {
     async tryLock(key: string): Promise<RsiRunLock | null> {
         if (this.locks.has(key)) return null;
         this.locks.add(key);
-        return { assertHeld: () => undefined, release: async () => { this.locks.delete(key); } };
+        return { assertHeld: async () => undefined, release: async () => { this.locks.delete(key); } };
     }
 }
 
@@ -125,7 +136,7 @@ export async function runControl(name: ControlName, seed: number = RSI_EVAL_DEFA
     const candidate = controlCandidate(name);
     const model = { id: SIMULATED_MODEL, version: '1' };
     const plan = createPlan(candidate, { models: { pilot: model, holdout: model }, prompts: { baseline: 'simulated', candidate: `simulated+${name}` }, seed });
-    const deps: EvaluationDeps = { execute: simulatedExecutor, store: new MemoryEvaluationStore(), ledger: NO_LEDGER, preregister: NO_REGISTRATION, runId: `control-${name}-${seed}`, gitHash: null, virtualCases, ...over };
+    const deps: EvaluationDeps = { execute: simulatedExecutor, store: new MemoryEvaluationStore(), ledger: NO_LEDGER, preregister: NO_REGISTRATION, runId: `control-${name}-${seed}`, conditions: CONTROL_CONDITIONS, virtualCases, ...over };
     const pilot = await runPilot(candidate, plan, deps);
     if (pilot.stoppedBecause) return pilot;
     const holdout = await runHoldout(candidate, plan, deps);
