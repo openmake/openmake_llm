@@ -1,5 +1,5 @@
 /**
- * 증거 원장의 주기 작업 — 끝난 에이전트 작업 옮기기와, 증거·루브릭 초안의 보존 정리. schedulers/index 가 타이머를 등록한다.
+ * 증거 원장의 주기 작업 — 끝난 에이전트 작업 옮기기와, 후보 만료, 증거·루브릭 초안의 보존 정리. schedulers/index 가 타이머를 등록한다.
  *
  * RSI_ENABLED 는 재시작 없이 바뀌므로 타이머는 늘 걸고 회차마다 읽는다. 꺼져 있으면 DB 를 건드리지 않는다. 다만 켰다가 끈 설치에
  * 남은 증거는 보존 기간을 지켜야 하므로, 꺼진 채 뜬 프로세스는 남은 것이 있는지 한 번만 확인하고 있을 때만 정리한다.
@@ -9,6 +9,7 @@
 import type { Pool } from 'pg';
 import { getConfig } from '../config/env';
 import { RSI_EVIDENCE } from '../config/rsi';
+import { RsiCandidateRepository } from '../data/repositories/rsi-candidate-repository';
 import { RsiEvidenceRepository } from '../data/repositories/rsi-evidence-repository';
 import { RsiRubricRepository } from '../data/repositories/rsi-rubric-repository';
 import { createLogger } from '../utils/logger';
@@ -22,7 +23,7 @@ export function createEvidenceTick(getPool: () => Pool): () => Promise<void> {
     /** 꺼져 있고 지울 것도 없다 — 다시 켜질 때까지 아무것도 하지 않는다 */
     let idle = false;
     return async () => {
-        const { enabled, rubricDraftRetentionDays, evidenceRetentionDays } = getConfig().rsi;
+        const { enabled, candidateTtlDays, rubricDraftRetentionDays, evidenceRetentionDays } = getConfig().rsi;
         if (enabled) idle = false;
         else if (idle) return;
         try {
@@ -36,10 +37,13 @@ export function createEvidenceTick(getPool: () => Pool): () => Promise<void> {
         try {
             const evidence = new RsiEvidenceRepository(getPool());
             if (!enabled && !(await evidence.hasStored())) { idle = true; return; }
-            // 루브릭을 먼저 지운다 — 인용이 풀린 증거까지 같은 회차에 정리된다
+            // 후보 → 루브릭 → 증거 순서로 지운다 — 앞의 것이 잡고 있던 것까지 같은 회차에 정리된다
+            const candidates = await new RsiCandidateRepository(getPool()).expire(candidateTtlDays);
             const rubrics = await new RsiRubricRepository(getPool()).purge(rubricDraftRetentionDays);
             const purged = await evidence.purge(evidenceRetentionDays);
-            if (rubrics + purged > 0) logger.info(`보존 정리 — 루브릭 ${rubrics}건, 증거 ${purged}건 삭제`);
+            if (candidates.expired + candidates.purged + rubrics + purged > 0) {
+                logger.info(`보존 정리 — 후보 ${candidates.expired}건 만료·${candidates.purged}건 삭제, 루브릭 ${rubrics}건, 증거 ${purged}건 삭제`);
+            }
         } catch (e) {
             logger.warn(`증거·루브릭 보존 정리 실패(다음 주기에 재시도): ${e instanceof Error ? e.message : String(e)}`);
         }

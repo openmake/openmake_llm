@@ -1,0 +1,82 @@
+/**
+ * @module data/repositories/rsi-candidate-repository
+ * @description `rsi_candidates`(246) — 후보로 옮길 루브릭 읽기, 후보 저장, 만료. 검증은 rsi/proposer 가 한다.
+ */
+import { LIVE_STATUSES, PENDING_STATUSES, type CandidateRecord } from '../../rsi/candidate-types';
+import type { EvidenceScopeType, EvidenceSurface } from '../../rsi/evidence-types';
+import { BaseRepository } from './base-repository';
+
+/** 후보로 옮길 수 있는 루브릭 */
+export interface ProposableRubric {
+    id: string;
+    surface: EvidenceSurface;
+    scope_type: EvidenceScopeType;
+    scope_id: string;
+    behavior: string;
+    context: string;
+    boundary: string;
+    counterexamples: string[];
+    /** 근거 증거에 나온 도구 이름 — 식별자 모양인 것만 */
+    tools: string[];
+    /** 같은 표면·범위에서 대기 중이거나 적용 중인 후보 수 */
+    open_in_scope: number;
+}
+
+export class RsiCandidateRepository extends BaseRepository {
+    /**
+     * 아직 후보가 없는 루브릭 — 관리자가 고른 것이 먼저, 그다음은 근거가 많은 순서.
+     * 관리자가 고르지 않은 초안은 근거를 낸 사용자가 minUsers 명 이상일 때만 나온다. 제안에 maxAttempts 번 실패한 것은 나오지 않는다.
+     */
+    async listProposable(p: { surfaces: readonly string[]; minUsers: number; maxAttempts: number; limit: number }): Promise<ProposableRubric[]> {
+        const result = await this.query<ProposableRubric>(
+            `SELECT r.id::text, r.surface, r.scope_type, r.scope_id, r.behavior, r.context, r.boundary, r.counterexamples,
+                    COALESCE(ARRAY_AGG(DISTINCT e.masked_payload->>'tool')
+                             FILTER (WHERE e.masked_payload->>'tool' ~ '^[A-Za-z0-9_.:-]{1,64}$'), '{}') AS tools,
+                    (SELECT COUNT(*)::int FROM rsi_candidates c
+                      WHERE c.surface = r.surface AND c.scope_type = r.scope_type AND c.scope_id = r.scope_id AND c.status = ANY($5::text[])) AS open_in_scope
+               FROM rsi_rubrics r
+               JOIN rsi_rubric_evidence l ON l.rubric_id = r.id
+               JOIN rsi_evidence e ON e.id = l.evidence_id
+              WHERE r.status IN ('draft', 'accepted') AND r.surface = ANY($1::text[])
+                AND NOT EXISTS (SELECT 1 FROM rsi_candidates c WHERE c.rubric_id = r.id)
+                AND (SELECT COUNT(*) FROM rsi_cycles y WHERE y.result->'failed_rubrics' ? r.id::text) < $3
+              GROUP BY r.id
+             HAVING r.status = 'accepted' OR COUNT(DISTINCT e.user_id) >= $2
+              ORDER BY (r.status = 'accepted') DESC, COUNT(*) DESC, r.id LIMIT $4`,
+            [[...p.surfaces], p.minUsers, p.maxAttempts, p.limit, [...PENDING_STATUSES, ...LIVE_STATUSES]],
+        );
+        return result.rows;
+    }
+
+    /** 아직 결정되지 않은 후보 수 */
+    async countPending(): Promise<number> {
+        const result = await this.query<{ n: number }>('SELECT COUNT(*)::int AS n FROM rsi_candidates WHERE status = ANY($1::text[])', [[...PENDING_STATUSES]]);
+        return result.rows[0]?.n ?? 0;
+    }
+
+    /** 후보를 초안으로 넣는다. 같은 범위의 같은 제안이 이미 있으면(끝난 것도) null. */
+    async insert(c: CandidateRecord, ttlDays: number): Promise<string | null> {
+        const result = await this.query<{ id: string }>(
+            `INSERT INTO rsi_candidates (rubric_id, cycle_id, kind, surface, scope_type, scope_id, target, parent_version, replaces, content,
+                                         hypothesis, editor_id, generator_model, budget_used, candidate_hash, expires_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NOW() + make_interval(days => $16))
+             ON CONFLICT (candidate_hash) DO NOTHING RETURNING id::text`,
+            [c.rubricId, c.cycleId, c.kind, c.surface, c.scopeType, c.scopeId, c.target, c.parentVersion, c.replaces, c.content,
+                c.hypothesis, c.editorId, c.generatorModel, c.budgetUsed, c.candidateHash, ttlDays],
+        );
+        return result.rows[0]?.id ?? null;
+    }
+
+    /** 만료일이 지난 후보를 닫고, 끝난 지 retentionDays 가 지난 후보를 지운다. */
+    async expire(retentionDays: number): Promise<{ expired: number; purged: number }> {
+        const expired = await this.query(
+            `UPDATE rsi_candidates SET status = 'expired', updated_at = NOW() WHERE status = ANY($1::text[]) AND expires_at <= NOW()`,
+            [[...PENDING_STATUSES, ...LIVE_STATUSES]],
+        );
+        const purged = await this.query(
+            `DELETE FROM rsi_candidates WHERE status IN ('expired', 'rejected', 'demoted') AND updated_at < NOW() - make_interval(days => $1)`,
+            [retentionDays],
+        );
+        return { expired: expired.rowCount ?? 0, purged: purged.rowCount ?? 0 };
+    }
+}

@@ -19,6 +19,8 @@ export const RSI_KILL_SWITCH_KEY = 'RSI_KILL_SWITCH';
 export const RSI_KILL_SWITCH_CACHE_MS = 5_000;
 /** kill-switch 전환 사유 최대 글자 수 */
 export const RSI_REASON_MAX_CHARS = 500;
+/** 관리자 목록 한 번에 주는 행 수의 상한 */
+export const RSI_ADMIN_LIST_MAX = 200;
 
 /** 증거 원장(rsi/evidence-ledger) — 크기 상한과 수집 주기 */
 export const RSI_EVIDENCE = {
@@ -73,6 +75,49 @@ export const RSI_RUBRIC = {
     MAX_RETRIES: 1,
 } as const;
 
+/** 후보 제안(rsi/proposer) — 대상·편집 예산·LLM 호출의 상한. 사이클당 5건·대기 20건은 프로토콜 6절 */
+export const RSI_PROPOSAL = {
+    /** 후보를 만드는 표면 — code_agent 는 봉인 평가가 생길 때까지 증거만 모은다(프로토콜 1절) */
+    SURFACES: ['agent_task', 'chat'] as readonly string[],
+    /** 근거 증거를 낸 사용자가 이만큼이거나, 관리자가 고른 루브릭만 후보로 올린다 — 한 사람의 증거로 모두의 규칙을 만들지 않는다 */
+    MIN_USERS: 2,
+    /** 사이클 하나가 새로 만드는 후보 수 */
+    MAX_PER_CYCLE: 5,
+    /** 아직 결정되지 않은 후보가 이만큼 쌓이면 새로 만들지 않는다 */
+    MAX_PENDING: 20,
+    /** 같은 표면·범위에 대기 중이거나 적용 중인 후보 수 — 지침이 한 곳에 쌓이지 않게 */
+    MAX_OPEN_PER_SCOPE: 3,
+    /** 이만큼 제안에 실패한 루브릭은 더 시도하지 않는다 */
+    MAX_ATTEMPTS: 2,
+    /** 편집 예산 — 종류마다 더하는 글(경계 줄 포함)의 글자 수와 줄 수. 지우는 글도 같은 글자 상한을 쓴다 */
+    CONTENT_MAX_CHARS: { prompt: 600, tool_guide: 400, procedural: 2_000, skill: 1_200 },
+    CONTENT_MAX_LINES: { prompt: 6, tool_guide: 4, procedural: 20, skill: 20 },
+    FIELD_MIN_CHARS: 10,
+    HYPOTHESIS_MAX_CHARS: 300,
+    /** 개정 대상으로 보여 줄 공용 스킬 수와, 그 본문 길이의 상한(더 길면 대상에서 뺀다) */
+    MAX_SKILLS: 3,
+    SKILL_MAX_CHARS: 6_000,
+    /** 도구 가이드의 대상으로 보여 줄 도구 수 */
+    MAX_TOOLS: 10,
+    MAX_OUTPUT_TOKENS: 2_000,
+    TEMPERATURE: 0.3,
+    TIMEOUT_MS: 120_000,
+    MAX_RETRIES: 1,
+} as const;
+
+/** 진단·제안 사이클(rsi/cycle)의 주기 */
+export const RSI_CYCLE = {
+    /** 자동 사이클 사이의 간격(초) — 재시작해도 지켜지게 rsi_cycles 의 마지막 시작 시각으로 잰다 */
+    INTERVAL_SECONDS: 24 * 60 * 60,
+    /** 때가 됐는지 확인하는 주기(ms) */
+    CHECK_MS: 10 * 60_000,
+    /** 이보다 오래 돌고 있는 사이클은 죽은 것으로 보고 닫는다(초) */
+    STALE_SECONDS: 3 * 60 * 60,
+} as const;
+
+/** 범위를 정하지 않은 것과 같은 값 — 이런 범위의 후보는 만들지 않는다. 전역 승격은 sleep 단계에서만 한다 */
+export const RSI_UNSCOPED_IDS: readonly string[] = ['', '*', 'all', 'any', 'global', '__global__', 'default'];
+
 /**
  * 지시문처럼 보이는 글 — 루브릭 초안이 이 모양이면 버린다. 영어권 탈옥 문구는 chat/security-hooks 가 보고, 여기서는 그 밖의 것을 본다.
  * 막는 본선은 이 목록이 아니라 구조다(증거는 데이터 구획에만, 출력은 스키마·근거 검사를 거친 초안으로만).
@@ -118,6 +163,8 @@ function stagesInOrder(stages: readonly string[]): stages is RsiCanaryStage[] {
 export const rsiEnvShape = {
     RSI_ENABLED: flag,
     RSI_INJECTION_ENABLED: flag,
+    /** 옛 F2 휴리스틱 제안을 멈추고 RSI 제안기만 쓴다. RSI_ENABLED 가 꺼져 있으면 효과가 없다(F2 는 그대로) */
+    RSI_REPLACE_F2: flag,
     /** 승격은 사람이 승인한다. 켤 수 없는 플래그라 true 를 주면 무시하지 않고 부팅을 멈춘다 */
     RSI_AUTO_PROMOTE: z.literal('false', { error: 'RSI_AUTO_PROMOTE 는 켤 수 없습니다 — 승격은 관리자 승인이 필요합니다' }).default('false'),
     RSI_CYCLE_BUDGET_TOKENS: positiveInt(DEFAULTS.CYCLE_BUDGET_TOKENS),
@@ -147,6 +194,8 @@ export interface RsiConfig {
     enabled: boolean;
     /** 승격된 지침의 주입 — enabled 와 함께 켜져 있어야 한다. 평가를 거치지 않은 옛 F2 지침은 이 플래그로 켜지지 않는다 */
     injectionEnabled: boolean;
+    /** 옛 F2 휴리스틱 제안을 만들지 않는다 — enabled 가 꺼져 있으면 늘 false 라 F2 가 그대로 돈다 */
+    replacesF2: boolean;
     /** 늘 false — 타입으로도 고정한다 */
     autoPromote: false;
     cycleBudgetTokens: number;
@@ -162,6 +211,7 @@ export function toRsiConfig(env: RsiEnv): RsiConfig {
     return {
         enabled: env.RSI_ENABLED === 'true',
         injectionEnabled: env.RSI_INJECTION_ENABLED === 'true',
+        replacesF2: env.RSI_ENABLED === 'true' && env.RSI_REPLACE_F2 === 'true',
         autoPromote: false,
         cycleBudgetTokens: env.RSI_CYCLE_BUDGET_TOKENS,
         evalBudgetTokens: { agent_task: env.RSI_EVAL_BUDGET_AGENT_TASK_TOKENS, chat: env.RSI_EVAL_BUDGET_CHAT_TOKENS },
