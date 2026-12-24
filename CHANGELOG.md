@@ -1,5 +1,28 @@
 # Changelog
 
+## [1.205.2](https://github.com/openmake/openmake_llm/compare/v1.205.1...v1.205.2) (2026-12-24)
+
+
+### 🐛 버그 수정
+
+* **agent-task:** 비활성 계정의 예약과 웹훅 트리거가 새 작업을 만들지 않게 한다 ([971321f](https://github.com/openmake/openmake_llm/commit/971321f2b149162eda0aa5bd3dee2ae1afe3deb2))
+* **artifact:** 게시 페이지에서 작성자의 로그인 이름을 뺀다 ([f5ef3a9](https://github.com/openmake/openmake_llm/commit/f5ef3a93ea603c5b513f1ac29f01ddf86002271d))
+* **auth:** GitHub·Kakao 로그인이 쓰던 계정을 두고 새 계정을 열지 않게 한다 ([203f041](https://github.com/openmake/openmake_llm/commit/203f0413317c75e98abe1c2bb310a0c6a99cc35d))
+* **auth:** 미확인 계정의 OAuth 로그인 기록은 보존 정리에서 남긴다 ([af0a281](https://github.com/openmake/openmake_llm/commit/af0a281c5770a60515c06cd2b9422a9ada03ac6b))
+* **auth:** 부팅 때 관리자로 올리면 같은 초에 발급된 토큰도 끊는다 ([74d9308](https://github.com/openmake/openmake_llm/commit/74d9308648ae616680cb8b5c0ec64e785901bcf9))
+* **auth:** 비활성 계정의 자동 실행을 막고 계정 삭제에서 빠진 데이터를 정리한다 ([29dbb1e](https://github.com/openmake/openmake_llm/commit/29dbb1efca0ae867488f50cd191a7bb70aaef524))
+* **auth:** 빈 스코프 키와 로그인 계정 찾기, 토큰 갱신 실패 처리를 바로잡는다 ([d6e1628](https://github.com/openmake/openmake_llm/commit/d6e1628781cf8b9af528c15a6f385b9c571d24db))
+* **auth:** 스코프를 모두 비운 API 키가 전체 권한이 되지 않게 한다 ([4fc2aa4](https://github.com/openmake/openmake_llm/commit/4fc2aa44977de094f9addc1e613897ee5243054a))
+* **bridge:** Ubuntu 에서 시간이 초과된 명령이 샌드박스 안에서 계속 돌지 않게 한다 ([84e95f1](https://github.com/openmake/openmake_llm/commit/84e95f14a216944ef555e569df051137aadf2544))
+* **bridge:** 허용한 명령이 비밀을 읽거나 폴더 밖에서 실행될 것을 심지 못하게 한다 ([83feccf](https://github.com/openmake/openmake_llm/commit/83feccff0f20db55468187db4b5a3532cd678efa))
+* **bridge:** 허용한 명령이 비밀을 읽거나 폴더 밖에서 실행될 것을 심지 못하게 한다 ([7d5ca83](https://github.com/openmake/openmake_llm/commit/7d5ca8317bae9bd63b7c33462e5e65fd16811691))
+* **privacy:** 계정 삭제에서 빠진 표를 정리하고 지식 공간 내보내기를 채운다 ([e2914d8](https://github.com/openmake/openmake_llm/commit/e2914d8c2a7e97b268e6dbf13fa7fb7284638bf4))
+* **push:** 없는 열을 쓰던 죽은 코드를 지운다 ([3bd4e4e](https://github.com/openmake/openmake_llm/commit/3bd4e4ef1e96e0bd79e5cd05c03660d8ed5d4a47))
+* **task-sandbox:** 컨테이너를 정말 지웠을 때만 작업 폴더를 지운다 ([a6be117](https://github.com/openmake/openmake_llm/commit/a6be1179875cc3a827d0e685bd228859ccdf6fd9))
+* **web-scraper:** 크롤링 도구에 상한을 두고 서버를 멈추는 정규식을 없앤다 ([167717a](https://github.com/openmake/openmake_llm/commit/167717a8679800a74965475d010e1c106afd853d))
+* **web:** 토큰 갱신이 잠시 막혔을 때 로그아웃된 것으로 다루지 않는다 ([764f83f](https://github.com/openmake/openmake_llm/commit/764f83fdb6714958954621cb66487346afa03549))
+* 크롤링 도구 상한, 샌드박스 정리 확인, 게시 페이지 작성자 (보안 후속) ([0e095f8](https://github.com/openmake/openmake_llm/commit/0e095f86c510b63bbc05198c6e4680e1fe88634f))
+
 ## [1.205.1](https://github.com/openmake/openmake_llm/compare/v1.205.0...v1.205.1) (2026-12-24)
 
 
