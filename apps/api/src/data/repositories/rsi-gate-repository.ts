@@ -5,8 +5,20 @@
 import { JUDGEABLE_STATUSES } from '../../rsi/candidate-types';
 import type { GateInput, GateReport, Preregistration } from '../../rsi/gate';
 import { BaseRepository } from './base-repository';
-import { isRegisteredModelRow, RsiEvaluationRepository } from './rsi-evaluation-repository';
+import { RsiEvaluationRepository, type RsiEvaluationRow } from './rsi-evaluation-repository';
 import { RsiHoldoutLedgerRepository } from './rsi-holdout-ledger-repository';
+
+/**
+ * PURE: 등록한 계획의 모델군에서 봉인 모델이 아닌 모델이 남긴 봉인·앵커 기록인가. 그런 기록은 모델 정렬(evaluation/rsi/model-alignment)만 읽는다.
+ * 등록한 프로토콜로 잰 것만 그렇게 본다 — 기록이 스스로 모델군이라고 적었어도 프로토콜이 다르면 게이트에 그대로 보인다.
+ */
+export function isGroupSibling(
+    row: Pick<RsiEvaluationRow, 'split' | 'protocol' | 'protocolHash' | 'modelId'>, registration: Pick<Preregistration, 'protocolHash' | 'modelId'> | null,
+): boolean {
+    if (!registration || row.split === 'pilot' || row.protocolHash !== registration.protocolHash || row.modelId === registration.modelId) return false;
+    const { group } = row.protocol as { group?: unknown };
+    return Array.isArray(group) && group.some((m: { id?: unknown } | null) => m?.id === row.modelId);
+}
 
 /** 판정이 후보를 옮기는 상태 — 보류는 그대로 둔다. 승인된 상태로 옮기는 값은 없다 */
 const NEXT_STATUS: Record<GateReport['verdict'], 'gated' | 'rejected' | null> = { pass: 'gated', review: 'gated', reject: 'rejected', hold: null };
@@ -37,20 +49,21 @@ export class RsiGateRepository extends BaseRepository {
 
     /**
      * 이 후보의 평가 기록(오래된 것부터)과 노출 기록. 다른 후보로 적힌 평가는 같은 글을 쟀어도 넣지 않는다.
-     * 모델군으로 잰 후보는 등록한 모델의 기록과 실행만 넣는다 — 다른 모델이 한 번씩 연 것을 봉인을 되풀이해 연 것으로 세지 않는다.
+     * 등록한 계획의 모델군에서 다른 모델이 연 봉인·앵커는 뺀다 — 봉인을 되풀이해 연 것으로 세지 않는다. 등록과 프로토콜이 다른 기록은 모두 넣는다.
      */
     async getEvidence(candidateId: string): Promise<Pick<GateInput, 'evaluations' | 'ledger'>> {
         const evaluations = new RsiEvaluationRepository(this.pool);
-        const [hashes, runs, disclosedCases] = await Promise.all([
+        const [registration, hashes, runs, disclosedCases] = await Promise.all([
+            this.getRegistration(candidateId),
             this.query<{ candidate_hash: string }>('SELECT DISTINCT candidate_hash FROM rsi_evaluations WHERE candidate_id = $1', [candidateId]),
             this.query<{ run_id: string }>(`SELECT DISTINCT run_id FROM rsi_holdout_ledger WHERE candidate_id = $1 AND split = 'sealed' AND run_id IS NOT NULL`, [candidateId]),
             new RsiHoldoutLedgerRepository(this.pool).listDisclosed(),
         ]);
         const own = (await Promise.all(hashes.rows.map((h) => evaluations.listByCandidate(h.candidate_hash)))).flat().filter((r) => r.candidateId === candidateId);
-        const otherModelRuns = new Set(own.filter((r) => !isRegisteredModelRow(r)).map((r) => r.runId));
+        const siblingRuns = new Set(own.filter((r) => isGroupSibling(r, registration)).map((r) => r.runId));
         return {
-            evaluations: own.filter(isRegisteredModelRow).sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt)),
-            ledger: { disclosedCases, sealedRunIds: runs.rows.map((r) => r.run_id).filter((id) => !otherModelRuns.has(id)) },
+            evaluations: own.filter((r) => !isGroupSibling(r, registration)).sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt)),
+            ledger: { disclosedCases, sealedRunIds: runs.rows.map((r) => r.run_id).filter((id) => !siblingRuns.has(id)) },
         };
     }
 

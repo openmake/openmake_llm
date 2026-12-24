@@ -14,8 +14,13 @@ describeWithDb('rsi_editor_evaluations (실제 Postgres)', () => {
     let pool: Pool;
     let repo: RsiEditorRepository;
     const clean = () => pool.query("DELETE FROM rsi_editor_evaluations WHERE run_id LIKE $1", [`${TAG}-%`]);
+    /** `이름` 또는 `이름:글` — 글을 적지 않으면 이름마다 다른 글이다 */
+    const editor = (spec: string) => {
+        const [name, text = name] = spec.split(':');
+        return { name: `${TAG}-${name}`, key: `${TAG}-text-${text}` };
+    };
     const begin = (name: string, initial = 'v1', revised = 'v2') =>
-        repo.begin({ runId: `${TAG}-${name}`, initialEditor: `${TAG}-${initial}`, revisedEditor: `${TAG}-${revised}`, plan: { seed: 1 }, gitHash: null });
+        repo.begin({ runId: `${TAG}-${name}`, initial: editor(initial), revised: editor(revised), plan: { seed: 1 }, gitHash: null });
     const finish = (name: string, over: Partial<EditorEvaluationFinish> = {}) => repo.finish(`${TAG}-${name}`, {
         status: 'completed', decision: 'keep_frozen', reason: "이득 'x' 없음", comparedTargets: 16, advantage: { mean: 0.01, ciLow: -0.02, ciHigh: 0.04 }, violationsDelta: 0,
         editorTokens: { initial: 1, revised: 2 }, spentTokens: 5_000_000_000, targets: [{ id: 't', note: null }], ...over,
@@ -39,6 +44,20 @@ describeWithDb('rsi_editor_evaluations (실제 Postgres)', () => {
         expect(together.sort()).toEqual([1, 2, 3]);
     });
 
+    test('이름만 바꾸거나 글만 조금 고쳐도 시도 횟수가 처음으로 돌아가지 않는다', async () => {
+        expect(await begin('first', 'v1:원래 글')).toBe(1);
+        expect(await begin('renamed', 'baseline:원래 글')).toBe(2);
+        expect(await begin('edited', 'v1:원래 글.')).toBe(3);
+        expect(await begin('unrelated', 'z:다른 글')).toBe(1);
+        // 이름을 바꾼 뒤 글까지 고쳐도 이어진다. 따로 세던 두 갈래가 한 editor 로 이어지면 둘을 더한다
+        expect(await begin('both', 'baseline:새로 쓴 글')).toBe(4);
+        expect(await begin('joined', 'z:새로 쓴 글')).toBe(6);
+        expect((await repo.list()).find((r) => r.runId === `${TAG}-renamed`)).toMatchObject({ initial: editor('baseline:원래 글'), revised: editor('v2') });
+        // 이름을 바꿔 동시에 시작해도 같은 번호를 받지 않는다
+        const together = await Promise.all(['a', 'b', 'c'].map((n) => begin(n, `${n}:함께 쓰는 글`)));
+        expect(together.sort()).toEqual([1, 2, 3]);
+    });
+
     test('끝을 적으면 목록에 나오고, 한 번만 적을 수 있다', async () => {
         await begin('run');
         await finish('run');
@@ -52,7 +71,7 @@ describeWithDb('rsi_editor_evaluations (실제 Postgres)', () => {
     test('재지 못한 비교로 바꾸자고 적을 수 없고, 같은 editor 끼리는 견주지 않는다', async () => {
         await begin('bad');
         await expect(finish('bad', { status: 'invalid', decision: 'adopt_candidate' })).rejects.toThrow(/check/i);
-        await expect(begin('same', 'v1', 'v1')).rejects.toThrow(/check/i);
+        await expect(begin('same', 'v1:같은 글', 'v2:같은 글')).rejects.toThrow(/check/i);
         await expect(begin('bad')).rejects.toThrow(/unique|duplicate/i);
     });
 

@@ -129,7 +129,8 @@ function recommend(models: readonly AlignedModel[], improvedEverywhere: boolean,
 
 /** PURE: 한 후보의 기록을 모델끼리 맞춘다. rows 는 같은 후보·같은 분할의 기록이다(오래된 것부터) */
 export function alignModels(rows: readonly RsiEvaluationRow[], assigned: readonly AssignedModel[], opts: AlignOptions): ModelAlignment {
-    const inSplit = rows.filter((r) => r.split === opts.split);
+    // 재평가는 봉인 모델 하나로만 재므로 모델끼리 견줄 수 없다
+    const inSplit = rows.filter((r) => r.split === opts.split && (r.protocol as { reevaluation?: unknown }).reevaluation === undefined);
     // 가장 나중에 끝까지 잰 기록의 프롬프트에 맞춘다 — 그 뒤로 기준 프롬프트가 바뀐 모델은 다시 재야 한다
     const usable = inSplit.filter((r) => r.splitManifestHash === opts.splitManifestHash && assigned.some((m) => m.modelId === r.modelId));
     const like: Comparable = usable.filter((r) => r.status === 'completed').at(-1) ?? usable.at(-1) ?? { splitManifestHash: opts.splitManifestHash, baselinePromptHash: '', candidatePromptHash: '' };

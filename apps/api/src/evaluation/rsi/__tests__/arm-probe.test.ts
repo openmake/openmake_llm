@@ -11,6 +11,7 @@ jest.mock('../../../llm', () => {
 // 운영에서 지침이 실리는 조건 — 이 시험은 DB 없이 승격된 지침 하나를 돌려주게 한다
 jest.mock('../../../rsi/kill-switch', () => ({ isRsiInjectionAllowed: async () => true, readKillSwitch: async () => ({ engaged: false }) }));
 
+import { RSI_GUIDANCE } from '../../../config/rsi';
 import { LLMClient } from '../../../llm';
 import type { ChatMessage } from '../../../llm/types';
 import { guidanceBlock } from '../../../prompts/rsi-guidance';
@@ -18,7 +19,9 @@ import { setGuidanceSource, type GuidanceItem } from '../../../rsi/guidance';
 import { createTaskGuidance } from '../../../services/agent-task/rsi-guidance';
 import { rsiTurnContext } from '../../../services/chat-service/rsi-guidance';
 import { installArmProbe, type ArmProbe } from '../arm-probe';
+import { surfacesWithoutRoom, type Companions } from '../companion-guidance';
 import { promptHashes } from '../real-executor';
+import type { RsiSurface } from '../split-types';
 
 const client = (model = 'm', external = false): LLMClient => new (LLMClient as unknown as new (m: string, e: boolean) => LLMClient)(model, external);
 const messages = [{ role: 'user' as const, content: '가'.repeat(30) }];
@@ -64,8 +67,42 @@ describe('재는 글 = 승격한 뒤에 싣는 글', () => {
         setGuidanceSource(async (a) => [{ ...promoted('chat'), scope: { type: 'task_type', id: String(a.taskType) } }]);
         expect(await during({ instruction: null, surface: 'chat' }, chatBlock)).toBeUndefined();
         expect(await during({ instruction: '새 지침', surface: 'chat' }, chatBlock)).toBe(guidanceBlock(['새 지침']));
-        // 팔이 끝나면 운영 그대로다
-        expect(await chatBlock()).toBe(guidanceBlock([TEXT]));
+        // 팔이 끝나면 승격 표를 읽는 운영의 길로 돌아간다(이 시험에는 DB 가 없어 아무것도 싣지 않는다)
+        expect(await chatBlock()).toBeUndefined();
+    });
+
+    describe('적용 중인 지침과 함께', () => {
+        const active = (surface: 'chat' | 'agent_task', texts: readonly string[]): GuidanceItem[] =>
+            texts.map((text, i) => ({ ...promoted(surface), id: String(i + 1), scope: surface === 'chat' ? { type: 'model', id: 'm' } : { type: 'task_type', id: 'sandbox:interactive' }, text }));
+        const together = (surface: 'chat' | 'agent_task', texts: readonly string[]): Companions => ({ agent_task: [], chat: [], [surface]: active(surface, texts) });
+
+        test.each([['chat', chatBlock], ['agent_task', taskSystem]] as const)('%s: 기준에도 싣고, 후보는 새로 승격한 지침이 놓일 자리에 놓인다', async (surface, build) => {
+            const companions = together(surface, ['먼저 적용한 지침', '둘째 지침']);
+            setGuidanceSource(async (a) => (a.surface === surface ? [...active(surface, ['먼저 적용한 지침', '둘째 지침', TEXT])] : []));
+            const live = await build();
+            expect(live).toContain(guidanceBlock(['먼저 적용한 지침', '둘째 지침', TEXT]));
+            expect(await during({ instruction: TEXT, surface, companions }, build)).toBe(live);
+            expect(await during({ instruction: null, surface, companions }, build)).toContain(guidanceBlock(['먼저 적용한 지침', '둘째 지침']));
+        });
+
+        test('자리가 없으면 운영처럼 후보가 빠지고, 그 사실을 알린다 — 기준 팔에서는 알릴 것이 없다', async () => {
+            const candidate = { surfaces: ['chat'] as RsiSurface[], instruction: '새 지침' };
+            for (const texts of [Array.from({ length: RSI_GUIDANCE.MAX_ITEMS }, (_, i) => `지침 ${i}`), ['가'.repeat(RSI_GUIDANCE.MAX_CHARS)]]) {
+                const companions = together('chat', texts);
+                const run = async (instruction: string | null) => probe.run(arm({ instruction, surface: 'chat', companions }), chatBlock);
+                expect(await run('새 지침')).toMatchObject({ ok: true, value: guidanceBlock(texts), usage: { candidateLeftOut: true } });
+                expect((await run(null)).usage.candidateLeftOut).toBe(false);
+                expect(await surfacesWithoutRoom(probe, candidate, companions, 'm')).toEqual(['chat']);
+            }
+            expect(await surfacesWithoutRoom(probe, candidate, together('chat', ['하나']), 'm')).toEqual([]);
+        });
+
+        test('무엇과 함께 쟀는지에 따라 프롬프트 해시가 다르다', () => {
+            const hashes = (texts: readonly string[]) => promptHashes(['p'], TEXT, { companions: together('chat', texts), surfaces: ['chat'] });
+            expect(hashes(['가']).baseline).not.toBe(hashes(['나']).baseline);
+            expect(hashes(['가']).candidate).not.toBe(hashes(['가']).baseline);
+            expect(hashes(['가'])).toEqual(hashes(['가']));
+        });
     });
 
     test('다른 표면에는 싣지 않는다 — 채팅 후보는 채팅이 띄운 작업에 실리지 않는다', async () => {
@@ -81,7 +118,7 @@ describe('재는 글 = 승격한 뒤에 싣는 글', () => {
 
 test('모델을 여러 번 불러도 모두 더하고, 가장 많이 쓴 모델을 알려 준다', async () => {
     const { usage } = await probe.run(arm(), async () => { await client('small').chat(messages); await client('main').chat(messages); await client('main').chat(messages); });
-    expect(usage).toEqual({ tokens: 300, unreportedCalls: 0, model: 'main', budgetExceeded: false });
+    expect(usage).toEqual({ tokens: 300, unreportedCalls: 0, model: 'main', budgetExceeded: false, candidateLeftOut: false });
 });
 
 test('로컬 모델에만 표본 시드를 싣고, 호출자가 정한 시드는 덮지 않는다', async () => {

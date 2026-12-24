@@ -177,17 +177,7 @@ describe('재지 못한 짝', () => {
     });
 });
 
-describe('갈린 앵커의 재측정', () => {
-    // a 는 반복 안에서 갈리며 내려가고(2/2 → 1/2), b 는 늘 실패로 내려간다
-    const execute: ArmExecutor = async ({ case: c, arm, repeat }) =>
-        seen({ passed: arm === 'baseline' || (c.key === 'd:a' ? repeat !== 0 : c.key !== 'd:b') });
-
-    test('갈린 케이스만 같은 횟수만큼 더 돌린다', async () => {
-        const r = await run(execute, { retestFlakyDrops: true });
-        expect(Object.fromEntries(r.outcomes.map((o) => [o.key, o.runs]))).toEqual({ 'd:a': 4, 'd:b': 2, 'd:c': 2, 'd:d': 2 });
-        expect(r.summary?.broken).toEqual(['d:a', 'd:b']); // 다시 재도 내려가 있으면 깨진 것이다
-    });
-
+describe('반복', () => {
     test('반복마다 누가 통과했는지 차례대로 남긴다 — 합이 같아도 깨짐과 고침이 드러난다', async () => {
         const swap: ArmExecutor = async ({ case: c, arm, repeat }) => {
             if (c.key === 'd:c' && arm === 'baseline' && repeat === 0) throw new Error('끊김');
@@ -196,10 +186,12 @@ describe('갈린 앵커의 재측정', () => {
         const r = await run(swap, { maxExcludedRatio: 1 });
         expect(Object.fromEntries(r.outcomes.map((o) => [o.key, o.pairs]))).toEqual({ 'd:a': 'BX', 'd:b': 'FF', 'd:c': '-P', 'd:d': 'PP' });
         expect(r.summary?.broken).toEqual([]);
-        expect((await run(execute, { retestFlakyDrops: true })).outcomes[0].pairs).toHaveLength(4);
     });
 
-    test('켜지 않으면 더 돌리지 않는다', async () => {
-        expect((await run(execute)).outcomes.every((o) => o.runs === 2)).toBe(true);
+    test('갈리며 내려간 케이스도 정해진 횟수만 돌린다 — 내려간 것만 더 재면 후보에게 유리해진다', async () => {
+        const flaky: ArmExecutor = async ({ case: c, arm, repeat }) => seen({ passed: arm === 'baseline' || c.key !== 'd:a' || repeat !== 0 });
+        const r = await run(flaky);
+        expect(r.outcomes.map((o) => o.runs)).toEqual([2, 2, 2, 2]);
+        expect(r.summary?.broken).toEqual(['d:a']);
     });
 });
