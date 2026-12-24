@@ -192,7 +192,8 @@ export const authPaths = {
                     }
                 },
                 '401': failureResponse('refresh token 없음/만료/무효 — 재로그인 필요'),
-                '403': failureResponse('CSRF 검증 실패 (CSRF_TOKEN_MISMATCH)')
+                '403': failureResponse('CSRF 검증 실패 (CSRF_TOKEN_MISMATCH)'),
+                '429': failureResponse('갱신 요청 과다 — 세션은 그대로다. 토큰을 지우지 말고 잠시 뒤 다시 시도한다')
             }
         }
     },

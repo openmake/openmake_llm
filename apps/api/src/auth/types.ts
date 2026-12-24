@@ -10,7 +10,7 @@
  * @description
  * - JWTPayload: 액세스/리프레시 토큰 페이로드
  * - OAuthTokenResponse: OAuth 토큰 교환 응답
- * - GoogleUserInfo / GitHubEmail: 소셜 로그인 사용자 정보
+ * - GoogleUserInfo / GitHubUser / GitHubEmail: 소셜 로그인 사용자 정보
  */
 
 import { UserRole } from '../data/user-manager';
@@ -104,6 +104,18 @@ export interface KakaoUserInfo {
             profile_image_url?: string;
         };
     };
+}
+
+/**
+ * GitHub 사용자 정보
+ * GitHub user API 응답 — 계정을 고르는 데 쓰는 값만
+ * @interface GitHubUser
+ */
+export interface GitHubUser {
+    /** GitHub 사용자 숫자 ID — 조회가 거절되면 없다 */
+    id?: number;
+    /** 공개 프로필 이메일(비공개면 null) — 확인 여부는 알려 주지 않는다 */
+    email?: string | null;
 }
 
 /**
