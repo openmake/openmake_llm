@@ -6,12 +6,7 @@ jest.mock('../../../config/local-bridge', () => ({ LOCAL_BRIDGE: { ...jest.requi
 import type { Pool } from 'pg';
 import { AgentTaskRepository, parkedTaskCondition } from '../agent-task-repository';
 import { AgentTaskParkRepository } from '../agent-task-park-repository';
-
-function fakePool(results: Array<{ rows: unknown[]; rowCount?: number }>) {
-    const calls: Array<{ sql: string; params: unknown[] }> = [];
-    const pool = { query: jest.fn(async (sql: string, params: unknown[] = []) => { calls.push({ sql, params }); return results.shift() ?? { rows: [], rowCount: 0 }; }) };
-    return { pool: pool as unknown as Pool, calls };
-}
+import { scriptedPool as fakePool } from '../../../__tests__/helpers/scripted-pool';
 
 describe('AgentTaskRepository — 주차(F16.7)', () => {
     it('parkedTaskCondition 은 paused + 마지막 이벤트 사유가 주차 사유(질문 응답 대기·기기 대기·브라우저 넘겨받기·모델 대기)', () => {

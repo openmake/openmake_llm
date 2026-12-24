@@ -8,6 +8,7 @@ import { BaseRepository } from './base-repository';
 import type { AgentTask } from '../models/unified-database.types';
 import { parkedTaskCondition } from './agent-task-repository';
 import { claimableLeaseSql, expiredLeaseSql } from './agent-task-lease-sql';
+import { lockActiveTaskOwner } from '../active-account-lock';
 
 /** 지난 소유권 조건은 agent-task-lease-sql 로 옮겼다(#1473) — 기존 import 를 위해 다시 내보낸다. */
 export { expiredLeaseSql };
@@ -96,13 +97,16 @@ export class AgentTaskLeaseRepository extends BaseRepository {
      * 오래된 행만, 여러 복구자 중 한 곳만 잡는다(claim 이 updated_at 을 지금으로 올리므로 같은 기준의 다음 claim 은 0행). lease 를 주면 같은 문장에서 소유권을 쓴다(실행이 같은 owner 로 이어 잡는다).
      * 없으면(소유권 꺼짐) updated_at 만 갱신한다 — 다른 복구자는 "방금 갱신(디스패치 중)" 으로 보고, 꺼진 R2 만 기다리는 소유권
      * 표식은 남기지 않는다. 소유권이 있는 행(살아 있든 지났든)은 대상이 아니다 — 지난 것은 takeOverExpiredLease(R2)가 맡는다.
+     * 부팅 복구의 다른 claim 과 같이 주인의 계정을 먼저 잠근다.
+     * @throws AccountInactiveError 주인의 계정이 꺼졌을 때
      */
     async claimUnleasedPendingForRedispatch(taskId: string, cutoff: UnleasedClaimCutoff, lease?: { owner: string; leaseMs: number }): Promise<boolean> {
         const c = cutoffSql(cutoff, 2);
-        const r = await this.query(
-            `UPDATE agent_tasks SET updated_at = NOW()${lease ? ', lease_owner = $3, lease_until = NOW() + make_interval(secs => $4)' : ''}
-             WHERE id = $1 AND status = 'pending' AND lease_until IS NULL AND ${c.sql}`,
-            lease ? [taskId, c.param, lease.owner, lease.leaseMs / 1000] : [taskId, c.param]);
-        return (r.rowCount ?? 0) > 0;
+        const sql = `UPDATE agent_tasks SET updated_at = NOW()${lease ? ', lease_owner = $3, lease_until = NOW() + make_interval(secs => $4)' : ''}
+             WHERE id = $1 AND status = 'pending' AND lease_until IS NULL AND ${c.sql}`;
+        return this.inTransaction('claimUnleasedPendingForRedispatch', async (tx) => {
+            await lockActiveTaskOwner(tx, taskId);
+            return ((await tx.query(sql, lease ? [taskId, c.param, lease.owner, lease.leaseMs / 1000] : [taskId, c.param])).rowCount ?? 0) > 0;
+        });
     }
 }

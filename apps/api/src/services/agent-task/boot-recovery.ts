@@ -11,6 +11,7 @@
  *   - checkpoint 없음 + 아무것도 실행하지 않음(도구 결과·실행 중 표식·실행 영수증 없음) → 처음부터 다시 실행(하네스 R1).
  *   - checkpoint 없음 + 실행 흔적 있음 → 잔존 running/paused 만 failed(interrupted) 로 정리,
  *     restart 마킹은 이미 failed 이므로 그대로 둔다(수동 재실행 — 부작용이 겹칠 수 있다).
+ *   - 되살리려는 작업의 주인 계정이 닫혔음 → 되살리지 않고 cancelled 로 적는다.
  *
  * ⚠️ 호출 순서: reapOrphanTaskSandboxes()(고아 컨테이너 무조건 제거) **이후**에 호출할 것 —
  *    먼저 실행하면 resume 이 만든 fresh 컨테이너를 reap 이 곧바로 죽인다.
@@ -22,6 +23,9 @@ import { AgentTaskRepository } from '../../data/repositories/agent-task-reposito
 import { AgentTaskRunRepository } from '../../data/repositories/agent-task-run-repository';
 import { AgentTaskParkRepository } from '../../data/repositories/agent-task-park-repository';
 import { AgentTaskLeaseRepository } from '../../data/repositories/agent-task-lease-repository';
+import { AccountInactiveError } from '../../data/active-account-lock';
+import { withTransaction } from '../../data/retry-wrapper';
+import { cancelInterruptedTaskOfClosedAccount } from '../../data/user-delegated-access';
 import { LOCAL_BRIDGE } from '../../config/local-bridge';
 import { AGENT_TASK_LIMITS } from '../../config/runtime-limits';
 import { createLogger } from '../../utils/logger';
@@ -43,6 +47,18 @@ import type { AgentTask } from '../../data/models/unified-database.types';
 import { redispatchUnleasedSuccessor } from './continuation';
 
 const logger = createLogger('AgentTaskBootRecovery');
+
+/**
+ * 되살리는 claim 이 주인 계정이 닫혔다고 거절한 작업을 취소로 적는다. 다른 오류는 그대로 던진다.
+ * 확인과 claim 은 한 트랜잭션이라(data/active-account-lock) 여기 온 작업은 되살아나지 않았다.
+ */
+async function cancelIfAccountClosed(taskId: string, error: unknown): Promise<'skipped'> {
+    if (!(error instanceof AccountInactiveError)) throw error;
+    if (await withTransaction(getPool(), (tx) => cancelInterruptedTaskOfClosedAccount(tx, taskId))) {
+        logger.info(`[BootRecovery] 닫힌 계정의 작업 → 되살리지 않고 취소: ${taskId}`);
+    }
+    return 'skipped';
+}
 
 /**
  * 중단된 작업 하나를 복구한다 — 체크포인트가 있으면 원자적 claim 후 재개, 없으면 실행 중이던 것만 failed(interrupted).
@@ -202,7 +218,7 @@ async function recoveryLimitReached(taskId: string): Promise<boolean> {
 
 /**
  * 부팅 시 중단된 task 복구. 실패해도 서버 기동을 막지 않도록 절대 throw 하지 않는다.
- * @returns { resumed, failed, skipped, parked } 처리 건수 — skipped: 복구하지 않고 둔 것(체크포인트 없는 재시작 마킹·이미 큐에 있음·claim 경합 등),
+ * @returns { resumed, failed, skipped, parked } 처리 건수 — skipped: 복구하지 않은 것(체크포인트 없는 재시작 마킹·이미 큐에 있음·claim 경합·닫힌 계정이라 취소함 등),
  *          parked: 로컬 실행 작업을 기기 대기로 주차한 것
  */
 export async function recoverInterruptedAgentTasks(): Promise<{ resumed: number; failed: number; skipped: number; parked: number }> {
@@ -231,7 +247,7 @@ export async function recoverInterruptedAgentTasks(): Promise<{ resumed: number;
 
     for (const task of interrupted) {
         try {
-            const outcome = await recoverTask(task, db, taskRepo, lease);
+            const outcome = await recoverTask(task, db, taskRepo, lease).catch((e) => cancelIfAccountClosed(task.id, e));
             if (outcome === 'resumed') resumed++;
             else if (outcome === 'failed') failed++;
             else if (outcome === 'skipped') skipped++;
@@ -271,7 +287,9 @@ async function recoverUnleasedSuccessors(db: ReturnType<typeof getUnifiedDatabas
             const seeded = (task.checkpoint as { conversation?: unknown } | null | undefined)?.conversation;
             if (!Array.isArray(seeded) || getAgentTaskQueue().has(task.id)) continue;
             try {
-                if (await redispatchUnleasedSuccessor(task, seeded as ChatMessage[], await resolveUserRole(db, task.user_id), { updatedBefore: startedAt })) {
+                const userRole = await resolveUserRole(db, task.user_id);
+                if (await redispatchUnleasedSuccessor(task, seeded as ChatMessage[], userRole, { updatedBefore: startedAt })
+                    .catch((e) => cancelIfAccountClosed(task.id, e).then(() => false))) {
                     resumed++;
                     logger.info(`[BootRecovery] 디스패치되지 못한 이어가기 후속 재디스패치: ${task.id}`);
                 }
@@ -310,7 +328,8 @@ export async function sweepExpiredTaskLeases(): Promise<{ resumed: number; faile
             logger.info(`[LeaseSweep] 소유권이 지난 작업을 가져옴: ${task.id} (이전 소유자 ${task.lease_owner ?? '-'})`);
             const takeoverAlert = { taskId: task.id, previousOwner: task.lease_owner ?? null };
             void sendAgentTaskAlert('agent_task_lease_takeover', ALERT_TEXT.agent_task_lease_takeover.title, ALERT_TEXT.agent_task_lease_takeover.message(takeoverAlert), takeoverAlert);
-            const outcome = await recoverTask(task, db, taskRepo, { owner: leaseOwner(), leaseMs: AGENT_TASK_LIMITS.LEASE_MS });
+            const outcome = await recoverTask(task, db, taskRepo, { owner: leaseOwner(), leaseMs: AGENT_TASK_LIMITS.LEASE_MS })
+                .catch((e) => cancelIfAccountClosed(task.id, e));
             if (outcome === 'resumed') out.resumed++;
             else if (outcome === 'failed') out.failed++;
         } catch (e) {

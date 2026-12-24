@@ -3,23 +3,7 @@
  */
 import type { Pool } from 'pg';
 import { AgentTaskRunRepository, nothingExecutedSql, recoverableRestartCondition } from '../agent-task-run-repository';
-
-/** calls 는 트랜잭션 제어·계정 잠금을 뺀 문장, tx 는 연결에서 돈 문장 전부(순서 그대로) */
-function fakePool(results: Array<{ rows: unknown[]; rowCount?: number }>, ownerActive = true) {
-    const calls: Array<{ sql: string; params: unknown[] }> = [];
-    const tx: string[] = [];
-    const query = jest.fn(async (sql: string, params: unknown[] = []) => { calls.push({ sql, params }); return results.shift() ?? { rows: [], rowCount: 0 }; });
-    const client = {
-        query: async (sql: string, params?: unknown[]) => {
-            tx.push(sql);
-            if (/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql)) return { rows: [], rowCount: null };
-            if (sql.includes('JOIN users')) return { rows: [{ is_active: ownerActive }], rowCount: 1 };
-            return query(sql, params);
-        },
-        release: () => undefined,
-    };
-    return { pool: { query, connect: async () => client } as unknown as Pool, calls, tx };
-}
+import { scriptedPool as fakePool } from '../../../__tests__/helpers/scripted-pool';
 
 const NO_END = { error: null, failureClass: null, completedAt: null };
 const ENDED = { error: 'aborted', failureClass: null, completedAt: '2026-10-10 02:00:00.654321+00' };
