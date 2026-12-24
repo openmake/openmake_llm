@@ -12,7 +12,7 @@ import { Switch } from "@astryxdesign/core/Switch";
 import { Card, CardContent } from "@/components/ui/primitives";
 import { FieldRow } from "@/components/settings/field-row";
 import { useErrorText } from "@/lib/error-text";
-import { RsiCanaryApi, rsiKeys } from "@/lib/rsi-admin";
+import { RsiCanaryApi, rsiConflictCode, rsiKeys } from "@/lib/rsi-admin";
 
 export function RsiCanaryOptIn() {
   const t = useTranslations("settings.rsiCanary");
@@ -31,7 +31,8 @@ export function RsiCanaryOptIn() {
     try {
       client.setQueryData(rsiKeys.canary, await RsiCanaryApi.set(next));
     } catch (e) {
-      setError(errorText(e, t("failed")) || t("failed"));
+      const code = rsiConflictCode(e);
+      setError(code === "canary_not_open" ? t("notAccepting") : code === "canary_collection_off" ? t("collectionOff") : errorText(e, t("failed")) || t("failed"));
     } finally {
       setSaving(false);
     }

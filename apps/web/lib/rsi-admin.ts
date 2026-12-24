@@ -26,6 +26,9 @@ export type RsiStatus = (typeof RSI_STATUSES)[number];
 /** 검토할 초안이 맨 앞 */
 export const RSI_RUBRIC_STATUSES = ["draft", "accepted", "rejected", "retired"] as const;
 export type RsiRubricStatus = (typeof RSI_RUBRIC_STATUSES)[number];
+export const RSI_SUGGESTION_STATUSES = ["open", "accepted", "dismissed"] as const;
+/** 정리 제안의 까닭 `paused`·`unused` 가 뜻하는 일수 — 응답에는 없고 API 문서(6-2절)가 정한 값이다 */
+export const RSI_IDLE_DAYS = 30;
 export const RSI_SCOPE_TYPES = ["agent", "task_type", "repo", "model"] as const;
 export const RSI_SURFACES = ["agent_task", "chat"] as const;
 export const RSI_GATE_CONDITIONS = ["sealed", "anchor", "safety", "cost", "form", "preregistration"] as const;
@@ -83,6 +86,8 @@ export interface RsiCandidate {
   hypothesis: string;
   verdict: RsiVerdict | null;
   judged_at: string | null;
+  /** 통과했지만 그 뒤에 규칙이 바뀌어 승인할 수 없다 */
+  judgment_outdated?: boolean;
   step: string | null;
   step_changed_at: string | null;
   /** 일시 중지한 때 — 단계는 그대로인데 아무에게도 실리지 않는다 */
@@ -149,6 +154,9 @@ export interface RsiObserved extends RsiRates {
   /** 안전 규칙에 막힌 호출과 그것을 낸 사용자의 수 — 재개한 뒤의 것만 센다 */
   safety_events: number;
   safety_users?: number;
+  /** 지침이 실린 답에 달린 좋아요·싫어요 — 보여 주기만 하고 자동 강등에는 쓰지 않는다 */
+  liked?: number;
+  disliked?: number;
   /** 어긴 기준의 이유 코드 */
   violations: string[];
 }
@@ -201,6 +209,9 @@ export interface RsiCycle {
   result: {
     rubrics?: RsiCycleStage;
     proposals?: RsiCycleStage;
+    /** 쌓인 지침의 정리와 이슈 초안 — 무엇을 몇 건 제안했고 왜 버렸는지. 지문(`checked`)과 본 루브릭(`reviewed`)은 서버가 다시 묻지 않으려고 두는 것이다 */
+    sleep?: { suggested: Record<string, number>; rejected: Record<string, number>; skipped_for_budget: number; checked?: Record<string, string> };
+    issues?: { suggested: number; rejected: Record<string, number>; skipped_for_budget: number; reviewed?: string[] };
     /** 거짓이면 제안한 모델이 자기 제안을 비평했다 */
     critic_independent?: boolean;
     proposals_blocked?: string;
@@ -211,6 +222,35 @@ export interface RsiCycle {
   completed_at: string | null;
 }
 export interface RsiCycleStage { saved: number; rejected: Record<string, number>; skipped_for_budget: number }
+
+/** 정리 제안에 든 지침. `status` 는 지금 상태라 제안한 뒤에 내려갔을 수도 있다 */
+export interface RsiSuggestionMember { candidate_id: string; kind: string; scope: RsiScope; target: string | null; content: string; status: string }
+
+/** 사이클이 올린 제안 — 관리자가 결정하기 전에는 아무것도 바뀌지 않는다 */
+export interface RsiSuggestion {
+  id: string;
+  /** merge(합치기) conflict(충돌) retire(강등) issue(이슈 초안) */
+  kind: string;
+  surface: string;
+  /** 지침들의 범위가 서로 다르면 null */
+  scope: RsiScope | null;
+  reasons: string[];
+  status: string;
+  members: RsiSuggestionMember[];
+  /** 합친 글 — 결정하면 서버가 지운다 */
+  draft: { content: string; hypothesis: string; generator_model: string | null } | null;
+  rubric_id: string | null;
+  /** 옮겨 적을 글 — 물리면 서버가 지운다 */
+  issue: { title: string; body: string; generator_model: string | null } | null;
+  decided_by: string | null;
+  decided_at: string | null;
+  note: string | null;
+  /** 합치기를 받아들여 생긴 후보 */
+  result_candidate_id: string | null;
+  created_at: string;
+}
+export interface RsiSuggestionList { suggestions: RsiSuggestion[] }
+export interface RsiSuggestionOutcome { id: string; kind: string; status: string; result_candidate_id: string | null; retired_candidate_id: string | null }
 
 export interface RsiCandidateDetail {
   candidate: RsiCandidate & {
@@ -229,7 +269,8 @@ export interface RsiCandidateDetail {
   promotion: {
     id: string; step: string; approved_by: string; approved_at: string; step_changed_at: string; paused_at?: string | null;
     /** `event` 는 `paused`·`resumed` — 단계가 바뀐 줄이면 null */
-    history: Array<{ step: string; event?: string | null; by: string; at: string; reason: string | null }>;
+    /** `reasons`·`observed` 는 감시가 내리거나 멈춘 까닭의 코드와 그때의 수치다 */
+    history: Array<{ step: string; event?: string | null; by: string; at: string; reason: string | null; reasons?: string[]; observed?: RsiObserved | null }>;
     observed: RsiObserved | null;
   } | null;
   rejection: { stage: string; reasons: string[]; note: string | null; created_at: string } | null;
@@ -256,6 +297,8 @@ export interface RsiMetrics {
   cycle_blocked: string | null;
   canary: {
     participants: number;
+    /** 견줄 기준선을 낼 수 없는 표면 — 요청 기록이 꺼져 있으면 `chat` */
+    no_baseline?: string[];
     /** 지금 일시 중지된 지침의 수 — 관리자가 재개나 강등을 정해야 한다 */
     paused: number;
     live: Array<{
@@ -264,7 +307,7 @@ export interface RsiMetrics {
     }>;
     /** `live` 는 그 범위에서 적용 중인 지침, `overflow` 는 그 기간에 양이 넘쳐 다 싣지 못한 채팅 턴·작업의 수. v2.8 부터 지침이 걸린 수(`turns`)와 넘침이 잦은지(`crowded`)도 온다 */
     scopes: Array<{ surface: string; scope: RsiScope; live: number; overflow: number; turns?: number; crowded?: boolean }>;
-    demotions: Array<{ candidate_id: string; at: string; from: string | null; by: string | null; reasons: string[]; note: string | null }>;
+    demotions: Array<{ candidate_id: string; at: string; from: string | null; by: string | null; reasons: string[]; note: string | null; observed?: RsiObserved | null }>;
   };
   expiry: {
     expired: number; demoted: number; auto_demoted: number;
@@ -297,7 +340,23 @@ const completeRubric = (r: RsiRubric): RsiRubric => ({ ...r, counterexamples: li
 
 const completeCycle = (c: RsiCycle): RsiCycle => ({ ...c, result: { ...c.result, failed_rubrics: list(c.result?.failed_rubrics) } });
 
+const completeSuggestion = (s: RsiSuggestion): RsiSuggestion => ({
+  ...s,
+  scope: s.scope ?? null,
+  reasons: list(s.reasons),
+  members: list(s.members).map((m) => ({ ...m, scope: m.scope ?? NO_SCOPE })),
+  draft: s.draft ?? null,
+  rubric_id: s.rubric_id ?? null,
+  issue: s.issue ?? null,
+});
+const ISSUE = "issue";
+/** 정리 제안이나 이슈 초안. 둘은 같은 경로에서 오지만 결정의 뜻이 달라 따로 보인다 */
+const readSuggestions = (status: string, kind?: string) =>
+  read<RsiSuggestionList>(`${BASE}/suggestions${queryOf({ status, kind })}`, "suggestions", ({ suggestions }) =>
+    ({ suggestions: list(suggestions).map(completeSuggestion).filter((s) => (s.kind === ISSUE) === (kind === ISSUE)) }));
+
 const completeObserved = (o: RsiObserved | null | undefined): RsiObserved | null => (o ? { ...o, violations: list(o.violations) } : null);
+const completeCause = <T extends { reasons?: string[]; observed?: RsiObserved | null }>(r: T) => ({ ...r, reasons: list(r.reasons), observed: completeObserved(r.observed) });
 const completeDetail = (d: RsiCandidateDetail): RsiCandidateDetail => ({
   ...d,
   candidate: completeCandidate(d.candidate),
@@ -311,7 +370,7 @@ const completeDetail = (d: RsiCandidateDetail): RsiCandidateDetail => ({
     conditions: list(d.gate.conditions).map((c) => ({ ...c, reasons: list(c.reasons) })),
     breaks: { ...d.gate.breaks, sealed: list(d.gate.breaks?.sealed), anchor: list(d.gate.breaks?.anchor), anchor_repeated: list(d.gate.breaks?.anchor_repeated) },
   } : null,
-  promotion: d.promotion ? { ...d.promotion, history: list(d.promotion.history), observed: completeObserved(d.promotion.observed) } : null,
+  promotion: d.promotion ? { ...d.promotion, history: list(d.promotion.history).map(completeCause), observed: completeObserved(d.promotion.observed) } : null,
   rejection: d.rejection ? { ...d.rejection, reasons: list(d.rejection.reasons) } : null,
   lineage: d.lineage ? { ...d.lineage, edges: list(d.lineage.edges).filter((e) => e?.from && e.to) } : null,
 });
@@ -325,10 +384,11 @@ const completeMetrics = (m: RsiMetrics): RsiMetrics => ({
   cycle_blocked: m.cycle_blocked ?? null,
   canary: {
     participants: m.canary?.participants ?? 0,
+    no_baseline: list(m.canary?.no_baseline),
     paused: m.canary?.paused ?? 0,
     scopes: list(m.canary?.scopes).map((s) => ({ ...s, scope: s.scope ?? NO_SCOPE })),
     live:list(m.canary?.live).map((l) => ({ ...l, scope: l.scope ?? NO_SCOPE, observed: completeObserved(l.observed) })),
-    demotions: list(m.canary?.demotions).map((d) => ({ ...d, reasons: list(d.reasons) })),
+    demotions: list(m.canary?.demotions).map(completeCause),
   },
   expiry: { ...m.expiry, expiring: list(m.expiry?.expiring) },
 });
@@ -336,9 +396,11 @@ const completeMetrics = (m: RsiMetrics): RsiMetrics => ({
 /** 그사이 상태가 바뀌어 할 수 없게 된 요청 — 같은 물음을 다시 보내도 되지 않는다 */
 export const isRsiConflict = (e: unknown): e is ApiError => e instanceof ApiError && e.status === 409;
 
-/** 그사이 전체 적용 중단이 켜져 막힌 요청 */
-export const isKillSwitchConflict = (e: unknown): boolean =>
-  isRsiConflict(e) && (e.body as { error?: { code?: unknown } } | null | undefined)?.error?.code === "RSI_KILL_SWITCH_ENGAGED";
+/** 거절한 까닭의 코드 — `RSI_ALREADY_DECIDED` 면 `already_decided`. 까닭을 코드로 주지 않는 서버면 null */
+export function rsiConflictCode(e: unknown): string | null {
+  const code = isRsiConflict(e) ? (e.body as { error?: { code?: unknown } } | null | undefined)?.error?.code : null;
+  return typeof code === "string" && code.startsWith("RSI_") ? code.slice("RSI_".length).toLowerCase() : null;
+}
 
 /**
  * 조회 — 경로가 없으면(404) null. `key` 는 그 응답이 꼭 갖는 필드로, 없으면 다른 모양의 응답이라 역시 null 이다.
@@ -375,6 +437,19 @@ export const RsiAdminApi = {
   /** 루브릭의 글은 만든 뒤 바뀌지 않아 본 내용의 지문이 필요 없다 */
   reviewRubric: (id: string, decision: "accept" | "reject", reason: string) =>
     ApiClient.post(`${BASE}/rubrics/${encodeURIComponent(id)}/review`, { decision, reason }),
+  suggestions: (status: string) => readSuggestions(status),
+  /** 정리 제안만 아는 서버는 `kind=issue` 를 400 으로 돌려준다 — 없는 기능이지 오류가 아니다 */
+  issueDrafts: async (status: string) => {
+    try {
+      return await readSuggestions(status, ISSUE);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 400) return null;
+      throw e;
+    }
+  },
+  /** `retire` 는 충돌에서 강등할 쪽의 후보 id — 충돌을 받아들일 때만 보낸다 */
+  decideSuggestion: async (id: string, decision: "accept" | "dismiss", body: { reason: string; retire?: string }) =>
+    (await ApiClient.post<ApiSuccess<RsiSuggestionOutcome>>(`${BASE}/suggestions/${encodeURIComponent(id)}/${decision}`, body)).data,
   runCycle: async (budgetTokens: number) => (await ApiClient.post<ApiSuccess<{ id: string }>>(`${BASE}/cycles/run`, { budget_tokens: budgetTokens })).data.id,
   cycles: () => read<{ cycles: RsiCycle[] }>(`${BASE}/cycles${queryOf({ limit: String(RSI_RECENT_CYCLES) })}`, "cycles", ({ cycles }) => ({ cycles: list(cycles).map(completeCycle) })),
   metrics: (days: number) => read<RsiMetrics>(`${BASE}/metrics${queryOf({ days: String(days) })}`, "candidates", completeMetrics),
@@ -402,6 +477,8 @@ export const rsiKeys = {
   candidate: (id: string) => ["rsi", "candidate", id] as const,
   waiting: ["rsi", "waiting"] as const,
   rubrics: (status: string) => ["rsi", "rubrics", status] as const,
+  suggestions: (status: string) => ["rsi", "suggestions", status] as const,
+  issueDrafts: (status: string) => ["rsi", "issue-drafts", status] as const,
   cycles: ["rsi", "cycles"] as const,
   metrics: (days: number) => ["rsi", "metrics", days] as const,
   participants: ["rsi", "participants"] as const,
